@@ -22,6 +22,17 @@ in seconds and B keeps pulling them.
     e  B may not resume what the estate suspended, and says whose it is; kept running and
        resumed by the command line at A (the binary leg): B's rule is heavy and running at B,
        stays so through more passes than suspended it, and asks again
+    f  sec 2097: no longer kept running, B suspends it alone again and A takes it up; with B
+       stopped and its alarm still saying so at A, a person resumes it at A -- and A does not
+       suspend it again from that alarm, older than the resume, through five of its walks
+    g  sec 2097: B started again suspends it alone once more after the resume, in an alarm raised
+       anew -- and A takes that one up; the command line's rule-evaluate at B says who suspended
+       it, and whose word it is
+    h  sec 2097: resumed at A, B started again reading the estate's holds only every ten
+       minutes; A suspends it by hand, and as soon as that word has arrived B's rule-evaluate
+       reads afresh and says it suspended by hand, A's word, and once A's resume has arrived
+       says it running; suspended again at A, B, asked to resume it as soon as that word has
+       arrived, reads afresh and refuses
 
 At a fuzznet without budgets, phase a is answered as a verb it does not know.
 
@@ -44,7 +55,7 @@ from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noq
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 420.0
+live_trim.DEADLINE = time.monotonic() + 900.0
 
 ROUND_S = "2"
 SETTLE = 150.0
@@ -268,6 +279,9 @@ def main(argv):
 			p = fuzznet("b", "rule-evaluate")
 			if p.returncode != 2 or rid not in p.stdout or "suspended" not in p.stdout:
 				raise failed("d: fuzznet rule-evaluate: rc %d, %r %r" % (p.returncode, p.stdout[-800:], p.stderr[-300:]))
+			# WHO SUSPENDED IT, sec 2097: B alone, taken up by A, in the binary row.
+			if "suspended for the estate: auto by " not in p.stdout or "the word of host " not in p.stdout:
+				raise failed("d: fuzznet rule-evaluate does not say who suspended it: %r" % p.stdout[-800:])
 			print("livecheck: d: the prune refused suspension (%s); rule-evaluate lists %d rule(s), the "
 			      "suspended keep first, and exits 2" % (got, len(evaluated)))
 
@@ -293,6 +307,121 @@ def main(argv):
 				raise failed("e: fuzznet rule-budget: rc %d, %r" % (p.returncode, p.stdout[-800:]))
 			print("livecheck: e: B refused the resume; kept running and resumed at A, B's rule is heavy, "
 			      "running, and asks again")
+
+			def heavy_rows(who):
+				"""B's alarms for the rule as `who` holds them: (host, level, since) each."""
+				out = []
+				for w in alarms(who).split():
+					f = w.split(",")
+					if len(f) >= 4 and f[1] == "fzn.rule.heavy." + rid:
+						out.append((f[0], f[2], int(f[3])))
+				return out
+
+			def estate_word():
+				return urllib.parse.unquote(said("a", "get setting estate rule/suspended/" + rid))
+
+			# f: B suspends it alone again, A takes it up; B stopped, a person resumes it at A, and B's
+			# alarm, older than the resume, does not suspend it again.
+			p = fuzznet("a", "rule-unkeep", "--rule", rid)
+			if p.returncode != 0:
+				raise failed("f: fuzznet rule-unkeep: rc %d, %r %r" % (p.returncode, p.stdout, p.stderr))
+			polled(lambda: estate_word().startswith("ok ") and " auto" in estate_word(),
+			       lambda: "f: A did not take up B's suspension again: %r" % estate_word(), 90.0)
+			polled(lambda: any(r[1] == "error" for r in heavy_rows("a")),
+			       lambda: "f: A holds no alarm of B's saying it suspended: %r" % heavy_rows("a"), 60.0)
+			does("a", "set setting estate rule/suspend/after 1h")
+			polled(lambda: "1h" in said("b", "get setting estate rule/suspend/after"),
+			       lambda: "f: B never read the hour: %r" % said("b", "get setting estate rule/suspend/after"), 60.0)
+			started["b"].stop()
+			b_host = [r[0] for r in heavy_rows("a") if r[1] == "error"]
+			if not b_host:
+				raise failed("f: B's alarm at A no longer says suspended: %r" % heavy_rows("a"))
+			b_host = b_host[0]
+			resumed_s = int(time.time())
+			p = fuzznet("a", "rule-resume", "--rule", rid)
+			if p.returncode != 0:
+				raise failed("f: fuzznet rule-resume at A: rc %d, %r %r" % (p.returncode, p.stdout, p.stderr))
+			for _ in range(10):
+				time.sleep(1.0)
+				if " auto" in estate_word() or estate_word().startswith("ok hand"):
+					raise failed("f: A suspended it again from B's alarm older than the resume: %r, alarms %r"
+					             % (estate_word(), heavy_rows("a")))
+			if not [r for r in heavy_rows("a") if r[0] == b_host and r[1] == "error"]:
+				raise failed("f: B's alarm went from A, so the resume was never tried against it: %r" % heavy_rows("a"))
+			print("livecheck: f: resumed at A while B's alarm said it suspended; A did not take it up "
+			      "again in 10 s (%r)" % estate_word())
+
+			# g: B again: a new suspension after the resume is taken up, and B says who suspended it.
+			up("b", "b-again")
+			polled(lambda: not [r for r in heavy_rows("a") if r[0] == b_host and r[1] == "error"],
+			       lambda: "g: B's alarm older than the resume still says suspended: %r at A, %r at B, B's rule %r"
+			               % (heavy_rows("a"), heavy_rows("b"), mine("b", RULE_B)), 90.0)
+			does("a", "set setting estate rule/suspend/after 2s")
+			polled(lambda: estate_word().startswith("ok ") and " auto" in estate_word(),
+			       lambda: "g: A did not take up B's new suspension: %r, alarms %r" % (estate_word(), heavy_rows("a")),
+			       120.0)
+			raised = [r for r in heavy_rows("a") if r[0] == b_host and r[1] == "error"]
+			if not raised or raised[0][2] < resumed_s:
+				raise failed("g: B's new suspension is not an alarm raised anew, since %r against the resume at %d"
+				             % (raised, resumed_s))
+			polled(lambda: " auto" in urllib.parse.unquote(said("b", "get setting estate rule/suspended/" + rid)),
+			       lambda: "g: the estate's word never reached B", 60.0)
+			p = fuzznet("b", "rule-evaluate")
+			want = "suspended for the estate: auto by %s, the word of host " % b_host[:8]
+			if want not in p.stdout:
+				raise failed("g: rule-evaluate at B does not say %r: %r" % (want, p.stdout[-800:]))
+			setter = p.stdout.split(want, 1)[1][:8]
+			if setter == b_host[:8]:
+				raise failed("g: rule-evaluate at B says the word is B's own: %r" % p.stdout[-800:])
+			print("livecheck: g: a suspension after the resume taken up (alarm since %d, resumed %d), said "
+			      "suspended by %s, the word of %s" % (raised[0][2], resumed_s, b_host[:8], setter))
+
+			# h: B, holding the estate's word ten minutes between reads, asked to resume what the estate
+			# suspended as soon as that word has arrived: it reads afresh, and refuses.
+			does("a", "set setting estate rule/suspend/after 1h")
+			polled(lambda: "1h" in said("b", "get setting estate rule/suspend/after"),
+			       lambda: "h: B never read the hour: %r" % said("b", "get setting estate rule/suspend/after"), 60.0)
+			p = fuzznet("a", "rule-resume", "--rule", rid)
+			if p.returncode != 0:
+				raise failed("h: fuzznet rule-resume at A: rc %d, %r %r" % (p.returncode, p.stdout, p.stderr))
+			polled(lambda: " auto" not in urllib.parse.unquote(said("b", "get setting estate rule/suspended/" + rid)),
+			       lambda: "h: the resume never reached B", 60.0)
+			started["b"].stop()
+			os.environ["FZN_TUNE_RULE_HOLDS_READ_MS"] = "600000"
+			try:
+				up("b", "b-slow")
+			finally:
+				os.environ["FZN_TUNE_RULE_HOLDS_READ_MS"] = "2000"
+			# B'S HOLDS READ once, as it judges its rule, before the estate's word is written.
+			polled(lambda: (mine("b", RULE_B) or {}).get("state") == "heavy",
+			       lambda: "h: B's rule not running and heavy after its start: %r" % mine("b", RULE_B), 90.0)
+			does("a", "add rule-suspend " + rid)
+			polled(lambda: urllib.parse.unquote(said("b", "get setting estate rule/suspended/" + rid)).startswith("ok ")
+			               and "hand" in said("b", "get setting estate rule/suspended/" + rid),
+			       lambda: "h: A's suspension never reached B: %r" % said("b", "get setting estate rule/suspended/" + rid),
+			       60.0)
+			p = fuzznet("b", "rule-evaluate")
+			want = "suspended for the estate: hand, the word of host "
+			if want not in p.stdout or p.stdout.split(want, 1)[1][:8] != setter:
+				raise failed("h: rule-evaluate at B does not say %r and %s: %r" % (want, setter, p.stdout[-800:]))
+			# AND AGAIN for the resume: resumed at A and suspended again by hand, B asked to resume it as
+			# soon as that word has arrived.
+			does("a", "remove rule-suspend " + rid)
+			polled(lambda: "hand" not in said("b", "get setting estate rule/suspended/" + rid),
+			       lambda: "h: A's resume never reached B", 60.0)
+			p = fuzznet("b", "rule-evaluate")
+			mine_lines = p.stdout.split(rid, 1)[1].split("\n", 2)[:2] if rid in p.stdout else []
+			if not mine_lines or " suspended " in mine_lines[0] or "suspended for the estate" in mine_lines[1]:
+				raise failed("h: rule-evaluate at B says the rule still suspended once its resume arrived: %r"
+				             % p.stdout[-800:])
+			does("a", "add rule-suspend " + rid)
+			polled(lambda: "hand" in said("b", "get setting estate rule/suspended/" + rid),
+			       lambda: "h: A's second suspension never reached B", 60.0)
+			got = said("b", "remove rule-suspend " + rid)
+			if not got.startswith("denied") or "admin" not in got:
+				raise failed("h: B, asked to resume what the estate had just suspended, answered %r" % got)
+			print("livecheck: h: B, its holds read ten minutes apart, says the rule suspended by hand, the "
+			      "word of %s, as soon as that word has arrived, and refuses to resume it (%s)" % (setter, got))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

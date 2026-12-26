@@ -29,7 +29,7 @@ struct budget_row size=61..157 mutate=Shifting repr=ValueConverted atomic=NonAto
   budget_row.label_len                   offset=AbsoluteStatic(0x3C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
   budget_row.label                       offset=AbsoluteStatic(0x3D) size=Bounded(0, 96) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
-struct evaluate_row size=62..318 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+struct evaluate_row size=96..416 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   evaluate_row.id                        offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   evaluate_row.scope                     offset=AbsoluteStatic(0x08) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   evaluate_row.data                      offset=AbsoluteStatic(0x09) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -43,6 +43,10 @@ struct evaluate_row size=62..318 mutate=Shifting repr=ValueConverted atomic=NonA
   evaluate_row.held_us                   offset=AbsoluteStatic(0x34) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
   evaluate_row.rule_len                  offset=AbsoluteStatic(0x3C) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   evaluate_row.rule                      offset=AbsoluteStatic(0x3E) size=Bounded(0, 256) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  evaluate_row.held                      offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  evaluate_row.by_len                    offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  evaluate_row.by                        offset=Dynamic size=Bounded(0, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  evaluate_row.setter                    offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
 struct fork_row size=44..420 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fork_row.subject_len                   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -220,7 +224,7 @@ struct message size=2..1404 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.budget_row.label_len      offset=AbsoluteStatic(0x3E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.budget_row.label          offset=AbsoluteStatic(0x3F) size=Bounded(0, 96) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.rule_evaluate             offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
-  message.body.evaluate_row              offset=AbsoluteStatic(0x02) size=Bounded(62, 318) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.evaluate_row              offset=AbsoluteStatic(0x02) size=Bounded(96, 416) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.evaluate_row.id           offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.evaluate_row.scope        offset=AbsoluteStatic(0x0A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.evaluate_row.data         offset=AbsoluteStatic(0x0B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -234,6 +238,10 @@ struct message size=2..1404 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.evaluate_row.held_us      offset=AbsoluteStatic(0x36) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.evaluate_row.rule_len     offset=AbsoluteStatic(0x3E) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.evaluate_row.rule         offset=AbsoluteStatic(0x40) size=Bounded(0, 256) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.evaluate_row.held         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.evaluate_row.by_len       offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.evaluate_row.by           offset=Dynamic size=Bounded(0, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.evaluate_row.setter       offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
 struct nothing size=0
 

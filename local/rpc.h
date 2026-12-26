@@ -1633,6 +1633,16 @@ typedef struct fzn_rpc_rule_evaluated {
 	uint64_t est_stored, est_moved, est_grows;
 	uint64_t moved, stored, held_us;
 	char rule[FZN_RPC_RULE_MAX + 1];
+	/* WHO SUSPENDED IT, sec 2097: `held` 0 not suspended (or a node from
+	 * before, which does not say), 1 by the estate's word, 2 on that host
+	 * alone; `by` the hold's words -- "hand", "auto MEASURE PACE BUDGET"
+	 * for one suspended by its load, "auto by HOST" for one a device
+	 * suspended alone and a root or an admin took up, HOST its first four
+	 * bytes in hex; `setter` in hex the host whose word it is, "" where
+	 * none is said. */
+	int held;
+	char by[65];
+	char setter[65];
 } fzn_rpc_rule_evaluated_t;
 typedef int (*fzn_rpc_rule_evaluated_fn)(void *ctx, const fzn_rpc_rule_evaluated_t *rule);
 int fzn_rpc_rule_evaluate(fzn_rpc_t *c, fzn_rpc_rule_evaluated_fn each, void *ctx);

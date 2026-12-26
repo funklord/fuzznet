@@ -1572,6 +1572,10 @@ static inline situ_err_t fzn_settings_local_evaluate_row_build(
 		uint64_t held_us,
 		const uint8_t *rule_,
 		uint32_t rule__len,
+		uint8_t held,
+		const uint8_t *by_,
+		uint32_t by__len,
+		const uint8_t *setter,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -1679,6 +1683,42 @@ static inline situ_err_t fzn_settings_local_evaluate_row_build(
 		situ_put(situ_out + situ_at, rule_, rule__len);
 	}
 	situ_at += rule__len;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)held;
+	situ_at += 1u;
+
+	/* by_len: the length of `by_`, which the schema states. */
+	if (by__len > 255u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)by__len;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < by__len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (by__len != 0u) {
+		if (by_ == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, by_, by__len);
+	}
+	situ_at += by__len;
+
+	if (setter == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, setter, 32u);
+	situ_at += 32u;
 
 	/* Constraints are the view's to state and this reuses them
 	 * rather than restating them: two checks of one schema is how

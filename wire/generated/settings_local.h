@@ -3563,11 +3563,11 @@ situ_err_t fzn_settings_local_budget_row_check(situ_view_t view, uint32_t *which
 
 /* ---- struct evaluate_row ---- */
 
-#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MIN   62u
-#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MAX   318u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MIN   96u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MAX   416u
 
 /* INVALIDATION: a evaluate_row view, and every view derived from
- * it, is invalidated by writing `rule_len` -- those decide where the
+ * it, is invalidated by writing `by_len`, `rule_len` -- those decide where the
  * members after them start. Use the setters at the end of this
  * struct's section, which bump the message generation; a stale view
  * is then caught on use in a SITU_CHECKED build.
@@ -3776,6 +3776,142 @@ static inline uint8_t *fzn_settings_local_evaluate_row_rule_ptr(situ_view_t view
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_HELD_VALUE_MAX 2u
+
+/** evaluate_row.held : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_settings_local_evaluate_row_held_offset(situ_view_t view)
+{
+	uint32_t offset = 62u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u)))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_settings_local_evaluate_row_held_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_settings_local_evaluate_row_held_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_settings_local_evaluate_row_held_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_settings_local_evaluate_row_held_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_settings_local_evaluate_row_held_offset(view));
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_settings_local_evaluate_row_held_set(situ_view_t view, uint8_t value)
+{
+	if (situ_in_bounds(view, fzn_settings_local_evaluate_row_held_offset(view), 1u)) {
+		((situ_base(view) + fzn_settings_local_evaluate_row_held_offset(view)))[0u] = (uint8_t)value;
+	}
+}
+
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_BY_LEN_VALUE_MAX 64u
+
+/** evaluate_row.by_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_settings_local_evaluate_row_by_len_offset(situ_view_t view)
+{
+	uint32_t offset = 62u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_settings_local_evaluate_row_by_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_settings_local_evaluate_row_by_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_settings_local_evaluate_row_by_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_settings_local_evaluate_row_by_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_settings_local_evaluate_row_by_len_offset(view));
+}
+/* No plain setter: `by_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_settings_local_evaluate_row_by_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** evaluate_row.by : u8  at Dynamic
+ * size=Bounded(0, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_settings_local_evaluate_row_by_offset(situ_view_t view)
+{
+	uint32_t offset = 62u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_settings_local_evaluate_row_by_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_settings_local_evaluate_row_by_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_settings_local_evaluate_row_by_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_settings_local_evaluate_row_by_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_settings_local_evaluate_row_by_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** evaluate_row.setter : u8  at Dynamic
+ * size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_settings_local_evaluate_row_setter_offset(situ_view_t view)
+{
+	uint32_t offset = 62u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u)))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_settings_local_evaluate_row_by_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SETTER_COUNT 32u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_settings_local_evaluate_row_setter_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_settings_local_evaluate_row_setter_offset(view), 32u)
+		? situ_base(view) + fzn_settings_local_evaluate_row_setter_offset(view)
+		: NULL;
+}
+
 /** How many bytes one `evaluate_row` occupies at this view's base.
  *
  * A run of these is walked rather than indexed, and the walk needs
@@ -3784,14 +3920,15 @@ static inline uint8_t *fzn_settings_local_evaluate_row_rule_ptr(situ_view_t view
  */
 static inline uint32_t fzn_settings_local_evaluate_row_extent(situ_view_t view)
 {
-	uint8_t padded[63];
+	uint8_t padded[96];
 
-	if (!situ_in_bounds(view, 0u, 63u)) {
-		view = situ_view_padded(view, padded, 63u);
+	if (!situ_in_bounds(view, 0u, 96u)) {
+		view = situ_view_padded(view, padded, 96u);
 	}
 
-	uint32_t extent = 62u;
+	uint32_t extent = 96u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 60u)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_settings_local_evaluate_row_by_len_get(view)))));
 	return extent;
 }
 
@@ -3806,7 +3943,8 @@ static inline uint32_t fzn_settings_local_evaluate_row_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_settings_local_evaluate_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 62u;
+	uint32_t at = 96u;
+	uint32_t pos = 62u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -3826,6 +3964,20 @@ static inline situ_err_t fzn_settings_local_evaluate_row_required(const uint8_t 
 		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 60u)));
 
 		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 2u);
+
+	/* evaluate_row.by: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_settings_local_evaluate_row_by_len_get(view)));
+
+		at = situ_need_u32(at, len);
 	}
 
 	*need = at;
@@ -3837,6 +3989,14 @@ static inline situ_err_t fzn_settings_local_evaluate_row_required(const uint8_t 
  * views. In a SITU_CHECKED build a stale view is then caught on
  * use; in a release build the check compiles out.
  */
+static inline void fzn_settings_local_evaluate_row_by_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_settings_local_evaluate_row_by_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_settings_local_evaluate_row_by_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
 static inline void fzn_settings_local_evaluate_row_rule_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
 {
 	situ_put_be16(situ_base(view) + 60u, (uint16_t)value);
@@ -3863,6 +4023,10 @@ situ_err_t fzn_settings_local_evaluate_row_check(situ_view_t view, uint32_t *whi
 #define FZN_SETTINGS_LOCAL_EVALUATE_ROW_STATE_CHECK 3u
 #define FZN_SETTINGS_LOCAL_EVALUATE_ROW_RULE_LEN_CHECK 4u
 #define FZN_SETTINGS_LOCAL_EVALUATE_ROW_RULE_CHECK 5u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_HELD_CHECK 6u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_BY_LEN_CHECK 7u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_BY_CHECK 8u
+#define FZN_SETTINGS_LOCAL_EVALUATE_ROW_SETTER_CHECK 9u
 
 /* ---- struct fork_settle ---- */
 
@@ -5601,7 +5765,7 @@ static inline situ_err_t fzn_settings_local_message_body_evaluate_row_view(situ_
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_settings_local_evaluate_row_extent(whole);
-	if (size < 62u) {
+	if (size < 96u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -5616,6 +5780,10 @@ static inline situ_err_t fzn_settings_local_message_body_evaluate_row_view(situ_
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_STATE_VALUE_MAX 2u
 
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_RULE_LEN_VALUE_MAX 256u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_HELD_VALUE_MAX 2u
+
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_EVALUATE_ROW_BY_LEN_VALUE_MAX 64u
 
 /** How many bytes a whole `message` needs, given `have` of them.
  *

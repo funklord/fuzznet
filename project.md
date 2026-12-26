@@ -104893,3 +104893,75 @@ said so and in the host's words, and `fzn:file/0303030303030303/12 bill.pdf` sho
 `hidden-file-unreadable-raw` and `hidden-file-unreadable-untold` (both views' tests).
 
 **Left for sec 2094's files:** fuzzypickles to take the hook's new first argument.
+
+## 2097. A rule resumed stays resumed, a device asked to resume reads afresh, and who suspended it is said, 2026-12-26 {#rule-resume-stands}
+
+Status:  settled 2026-12-26
+Decides: rule-resume-stands
+
+Three findings of fuzzypickles' about sec 2081's budgets (their 20261226T0442Z), each with what
+was done.
+
+- **A resume by hand was undone within the half minute.** A device that suspends a rule alone
+  says so in its alarm, `fzn.rule.heavy.ID` at ERROR, and a root or an admin takes it up for the
+  estate (`rule_adopt`). When a person resumed the rule at that root, the device's alarm still
+  stood there at ERROR -- until the device had heard of the resume and said its alarm again, a
+  round or more later, never while it is off -- and the root's next walk of the alarms took the
+  suspension up again from it. **A person's word now stands over an alarm older than it**: when
+  a host reads a rule resumed for the estate (`rule_holds_read`, by hand there or anywhere), it
+  notes each alarm standing at ERROR for that rule then, by its host and its since, and no
+  noted alarm suspends the rule again; a note goes once its alarm no longer stands at ERROR with
+  that since. A suspension made after the resume is a new alarm: the host that suspends a rule
+  now clears its alarm before the pass raises it at ERROR, so its since is the suspension's and
+  not the heavy warning's before it (an alarm keeps its since across a change of level, sec
+  1817), and it is judged as any.
+- **A device asked to resume said "resumed" within 30 s of the estate's suspension arriving.**
+  The rules suspended and kept are read from the settings every 30 s (sec 2081, bounded so), and
+  the resume asked whether the estate held the rule from that memory: a suspension that had
+  arrived since was not seen, the device lifted its own hold and answered `ok ID here`, and the
+  rule stayed suspended everywhere. **A person's resume or suspension reads the holds afresh**
+  before it answers, and so does `rule-evaluate`, which says who holds each rule -- one walk of
+  the settings, at a person's pace. `list rule-budget`, which a view may ask on a timer, reads as
+  before.
+- **Who suspended a rule, in `rule_evaluated`.** `fzn_rpc_rule_evaluated_t` gains `held` (0 not
+  suspended, 1 by the estate's word, 2 on that host alone), `by` (the hold's words: `hand`,
+  `auto MEASURE PACE BUDGET` for one suspended by its load, `auto by HOST` for a device's taken
+  up) and `setter` (the host whose word it is, in hex: the estate cell's setter, or the host
+  itself for a hold there alone). Binary `evaluate_row` gains HELD, BY and SETTER, appended:
+  a client from before reads the row by its front (checked with the code situc 1.20 generated
+  before this, which views, validates and reads the new row), and this client reads an older
+  node's row, which ends at the rule's words, whole, as held by nobody -- by its length, as sec
+  2054's call rows. `fuzznet rule-evaluate` says "suspended for the estate: auto by 1a2b3c4d,
+  the word of host 5e6f...".
+
+*Rejected:* comparing the alarm's since with the resume's time (the two are different hosts'
+clocks, and an estate allows them a minute apart, sec 719; the since an alarm already carries
+is compared only with itself); changing every alarm's since to restart at a change of level
+(sec 1817 keeps how long a problem has stood, and only a suspension needs to read as new);
+reading the holds on every question (each read walks every setting, the reason sec 2081 spaced
+them; only a person's act reads afresh); BY in `list rule-evaluate`'s words (a twelfth comma
+there is read into the rule's words by every reader before this one; a node that has BY reads
+binary, so the words' fallback meets only nodes that do not have it).
+
+**Left:** a resume read at a host after the device has already suspended the rule again --
+within the half minute the resume takes to reach it, under a `rule/suspend/after` shorter than
+that -- notes the new alarm as old too, and that suspension stays the device's alone until its
+alarm next leaves ERROR; with the default hour it cannot happen. `fzn_rpc_rule_budget_t`, and
+the retention view, do not say who yet: the view's test answers by the words, which carry no BY.
+
+**Tests**, each failing without its change: `tool/live_rule_budget.py` f -- no longer kept
+running, B suspends its rule alone and A takes it up; B stopped, its alarm at A still saying
+suspended, the rule resumed at A by the command line, and A's estate word stays clear through
+ten seconds, five of A's walks; g -- B started again suspends it alone once more, its alarm's
+since after the resume, and A takes that one up; `fuzznet rule-evaluate` at B says "auto by" B
+and the word of another host; h -- resumed at A, B started again holding the estate's word ten
+minutes between reads (`FZN_TUNE_RULE_HOLDS_READ_MS`): A suspends it by hand, and as soon as
+that word has arrived B's rule-evaluate says it suspended by hand, A's word; A resumes it, and
+B's says it running; A suspends it again, and B, asked `remove rule-suspend` as soon as that
+word has arrived, answers denied. d now reads who in the command line's rule-evaluate too.
+`rpc_test` `test_rule_evaluated_by`: a row with who, an older node's row read whole, a newer
+node's longer row read by its front. `settings_local` vectors for the two shapes. Sabotage:
+`rule-resume-retaken-from-old-alarm` (live f), `rule-suspension-alarm-not-anew` (live g),
+`rule-resume-reads-stale` (live h), `rule-evaluate-reads-stale` (live h),
+`rule-evaluated-by-unsaid` (live d), and
+`rpc-evaluated-old-row-unread` (rpc_test).

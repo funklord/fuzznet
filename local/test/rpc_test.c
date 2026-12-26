@@ -7000,6 +7000,67 @@ static void test_identity_calls_in_binary(void)
 	}
 }
 
+/* AN EVALUATED RULE framed onto answer `i`, sec 2097: `cut` bytes taken off
+ * its end -- 34, HELD, BY's length and SETTER, for a node from before -- or
+ * `more` bytes of 0xEE added, for a node from after. */
+static void evaluated_onto(struct bscript *s, size_t i, const char *rule, uint8_t held, const char *by, uint8_t setter_byte,
+                           size_t cut, size_t more)
+{
+	uint8_t id[8], setter[32], row[420], m[440];
+	uint32_t row_len = 0, n = 0;
+
+	memset(id, 0x5a, sizeof(id));
+	id[7] = (uint8_t)strlen(rule);
+	memset(setter, setter_byte, sizeof(setter));
+	if (fzn_settings_local_evaluate_row_build(row, sizeof(row), id, 1u, 0u, 1u, held ? 2u : 1u, 10u, 20u, 0u, 30u, 40u, 50u,
+	                                          (const uint8_t *)rule, (uint32_t)strlen(rule), held, (const uint8_t *)by,
+	                                          (uint32_t)strlen(by), setter, &row_len)
+	            != SITU_OK
+	    || fzn_settings_local_message_build_evaluate_row(m, (uint32_t)(sizeof(m) - more), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n)
+	               != SITU_OK)
+		return;
+	memset(m + n, 0xee, more);
+	framed(s, i, m, n - cut + more);
+}
+
+static fzn_rpc_rule_evaluated_t evaluated_got[4];
+static size_t evaluated_n;
+
+static int evaluated_take(void *ctx, const fzn_rpc_rule_evaluated_t *r)
+{
+	(void)ctx;
+	if (evaluated_n < sizeof(evaluated_got) / sizeof(evaluated_got[0]))
+		evaluated_got[evaluated_n++] = *r;
+	return 1;
+}
+
+/* WHO SUSPENDED A RULE, sec 2097: read from the evaluated row's appended
+ * HELD, BY and SETTER; a row from a node before them read whole, as held by
+ * nobody; a longer row from a node after read by its front. */
+static void test_rule_evaluated_by(void)
+{
+	static struct bscript rows;
+
+	evaluated_onto(&rows, 0, "keep * copy count 40", 1u, "auto by 1a2b3c4d", 0x22, 0u, 0u);
+	evaluated_onto(&rows, 0, "keep * age 9d", 0u, "", 0x00, 34u, 0u);
+	evaluated_onto(&rows, 0, "keep * age 30d", 2u, "hand", 0x33, 0u, 5u);
+	status_onto(&rows, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &rows);
+	evaluated_n = 0;
+	CHECK(fzn_rpc_rule_evaluate(&c, evaluated_take, NULL) == FZN_RPC_OK && evaluated_n == 3u,
+	      "the evaluated rows were not all read, a node from before's or after's among them");
+	CHECK(evaluated_n > 0u && evaluated_got[0].held == 1 && !strcmp(evaluated_got[0].by, "auto by 1a2b3c4d")
+	              && strlen(evaluated_got[0].setter) == 64u && !strncmp(evaluated_got[0].setter, "2222", 4)
+	              && !strcmp(evaluated_got[0].rule, "keep * copy count 40") && evaluated_got[0].state == 2,
+	      "who suspended a rule for the estate was not read from its row");
+	CHECK(evaluated_n > 1u && evaluated_got[1].held == 0 && !evaluated_got[1].by[0] && !evaluated_got[1].setter[0]
+	              && !strcmp(evaluated_got[1].rule, "keep * age 9d") && evaluated_got[1].held_us == 50u,
+	      "a row from a node before sec 2097 was not read whole, as held by nobody");
+	CHECK(evaluated_n > 2u && evaluated_got[2].held == 2 && !strcmp(evaluated_got[2].by, "hand")
+	              && !strncmp(evaluated_got[2].setter, "3333", 4) && !strcmp(evaluated_got[2].rule, "keep * age 30d"),
+	      "a longer row from a newer node was not read by its front");
+}
+
 /* A DECLARATION framed onto answer `i`, sec 2019. */
 static void schema_onto(struct bscript *s, size_t i, const char *key, uint8_t type, uint8_t scopes, uint16_t flags,
                         const char *def, const char *summary)
@@ -8764,6 +8825,7 @@ int main(void)
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
 	test_rest_contacts_in_binary();
+	test_rule_evaluated_by();
 	test_rest_files_in_binary();
 	test_rest_request_send_in_binary();
 	test_backup_waited_on();

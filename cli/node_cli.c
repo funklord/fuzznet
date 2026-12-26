@@ -6833,6 +6833,12 @@ static int do_rule_evaluate(const cli_opts_t *o) {
 		fzn_rpc_tty_escape(e->r.rule, strlen(e->r.rule), rule, sizeof rule);
 		printf("%s %s %s: %s\n", e->r.id, e->r.state >= 0 && e->r.state <= 2 ? rule_states[e->r.state] : "?",
 		       e->r.scope >= 0 && e->r.scope <= 2 ? scopes[e->r.scope] : "?", rule);
+		if (e->r.held) {
+			char by[4 * sizeof e->r.by];
+			fzn_rpc_tty_escape(e->r.by, strlen(e->r.by), by, sizeof by);
+			printf("  suspended %s: %s%s%.8s\n", e->r.held == 1 ? "for the estate" : "on that host alone", by[0] ? by : "-",
+			       e->r.setter[0] ? ", the word of host " : "", e->r.setter);
+		}
 		if (e->r.scope == 2) printf("  weighed: nothing to weigh, it is what no rule names\n");
 		else if (!e->r.weighed) printf("  weighed: not weighed, nothing of its kind is counted here yet\n");
 		else

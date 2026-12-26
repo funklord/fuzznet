@@ -60,6 +60,48 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"rule-resume-retaken-from-old-alarm",
+		"node/daemon.c",
+		"\t\tif (rule_resumed_since(h->id, h->host, h->since)) {\n",
+		"\t\tif (0 && rule_resumed_since(h->id, h->host, h->since)) {\n",
+		"a rule resumed by a person is suspended again for the estate, within the next walk, from a device's alarm older than the resume; make livecheck's live_rule_budget f -- sec 2097",
+	),
+	(
+		"rule-suspension-alarm-not-anew",
+		"node/daemon.c",
+		"\t\t\t\tif (fzn_node_alarm_clear(&node_alarms, subject) < 0)\n",
+		"\t\t\t\tif (0)\n",
+		"a suspension after a resume keeps the since of the warning before it, and a host that saw the resume never takes it up; make livecheck's live_rule_budget g -- sec 2097",
+	),
+	(
+		"rule-resume-reads-stale",
+		"node/daemon.c",
+		"\t\trule_holds.stale = 1;\n\t\trule_holds_read();\n\t\tconst int estate_held",
+		"\t\trule_holds_read();\n\t\tconst int estate_held",
+		"a device says resumed, for up to half a minute, a rule the estate has just suspended; make livecheck's live_rule_budget h -- sec 2097",
+	),
+	(
+		"rule-evaluate-reads-stale",
+		"node/daemon.c",
+		"\t * now -- not as the holds read up to half a minute ago. */\n\trule_holds.stale = 1;\n",
+		"\t * now -- not as the holds read up to half a minute ago. */\n",
+		"rule-evaluate says a rule suspended, or by whom, as the holds stood up to half a minute ago; make livecheck's live_rule_budget h -- sec 2097",
+	),
+	(
+		"rule-evaluated-by-unsaid",
+		"node/daemon.c",
+		"\tif (i < rule_holds.suspended.n) {\n\t\te->held = 1;\n",
+		"\tif (i < rule_holds.suspended.n) {\n\t\te->held = 0;\n",
+		"an evaluated rule suspended for the estate says nobody suspended it; make livecheck's live_rule_budget d and g -- sec 2097",
+	),
+	(
+		"rpc-evaluated-old-row-unread",
+		"local/rpc.c",
+		"\t    && len == fixed_before + ((size_t)msg[fixed_before - 2u] << 8 | msg[fixed_before - 1u])) {\n",
+		"\t    && 0) {\n",
+		"a node from before sec 2097 has its evaluated rules refused as unreadable; rpc_test -- sec 2097",
+	),
+	(
 		"attachment-hidden-unread",
 		"messages/attachment.c",
 		"\tif (!out || !parse(text, len, &ref, &hiding) || !hiding)\n",

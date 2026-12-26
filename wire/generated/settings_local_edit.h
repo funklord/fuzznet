@@ -881,6 +881,11 @@ typedef struct {
 	uint16_t rule_len;
 	const uint8_t *rule;	/* into your backing */
 	uint32_t rule_span;
+	uint8_t held;
+	uint8_t by_len;
+	const uint8_t *by;	/* into your backing */
+	uint32_t by_span;
+	uint8_t setter[32u];
 } fzn_settings_local_evaluate_row_edit_t;
 
 /* How much backing a whole one needs, from the bytes. */
@@ -895,6 +900,7 @@ static inline situ_err_t fzn_settings_local_evaluate_row_edit_backing(const situ
 
 	*need = 0u;
 	*need += fzn_settings_local_evaluate_row_rule_len(view);
+	*need += fzn_settings_local_evaluate_row_by_len(view);
 	return SITU_OK;
 }
 
@@ -945,6 +951,21 @@ static inline situ_err_t fzn_settings_local_evaluate_row_edit_decode(const situ_
 		backing[at + i] = fzn_settings_local_evaluate_row_rule_ptr(view)[i];
 	}
 	at += out->rule_span;
+	out->held = (uint8_t)fzn_settings_local_evaluate_row_held_get(view);
+	out->by_len = (uint8_t)fzn_settings_local_evaluate_row_by_len_get(view);
+	out->by_span = fzn_settings_local_evaluate_row_by_len(view);
+	out->by     = backing + at;
+	for (uint32_t i = 0u; i < out->by_span; i++) {
+		backing[at + i] = fzn_settings_local_evaluate_row_by_ptr(view)[i];
+	}
+	at += out->by_span;
+	{
+		const uint8_t *from = fzn_settings_local_evaluate_row_setter_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->setter[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
 	(void)at;
 	return SITU_OK;
 }

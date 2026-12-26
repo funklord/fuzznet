@@ -13163,6 +13163,20 @@ static void rule_rows_each(void *ctx, const uint8_t *msg, size_t len) {
 		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
 		return;
 	}
+	/* AN EVALUATED ROW FROM AN OLDER NODE, fuzznet sec 2097: evaluate_row grew
+	 * by appending HELD, BY and SETTER, and a node from before writes the row
+	 * it knew, ending at its rule's words. Read as the whole row with nobody
+	 * said to hold it: by its length, the row carrying no version to tell it
+	 * by. A longer row from a newer node is read by its front. */
+	uint8_t whole[FZN_SETTINGS_LOCAL_MESSAGE_SIZE_MIN + FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MAX];
+	const size_t fixed_before = FZN_SETTINGS_LOCAL_MESSAGE_SIZE_MIN + FZN_SETTINGS_LOCAL_EVALUATE_ROW_SIZE_MIN - 34u;
+	if (len >= fixed_before && msg[0] == FZN_CMD_SETTINGS && msg[1] == FZN_SETTINGS_LOCAL_OP_EVALUATE_ROW
+	    && len == fixed_before + ((size_t)msg[fixed_before - 2u] << 8 | msg[fixed_before - 1u])) {
+		memset(whole, 0, sizeof whole);
+		memcpy(whole, msg, len);
+		msg = whole;
+		len += 34u;
+	}
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (a->status_seen || len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_settings_local_message_validate(v) != SITU_OK) {
@@ -13212,6 +13226,12 @@ static void rule_rows_each(void *ctx, const uint8_t *msg, size_t len) {
 		r.stored = fzn_settings_local_evaluate_row_stored_get(b);
 		r.held_us = fzn_settings_local_evaluate_row_held_us_get(b);
 		memcpy(r.rule, fzn_settings_local_evaluate_row_rule_ptr(b), n < sizeof r.rule ? n : sizeof r.rule - 1u);
+		r.held = fzn_settings_local_evaluate_row_held_get(b);
+		if (r.held) {
+			const size_t by = fzn_settings_local_evaluate_row_by_len(b);
+			memcpy(r.by, fzn_settings_local_evaluate_row_by_ptr(b), by < sizeof r.by ? by : sizeof r.by - 1u);
+			fzn_hex_encode(fzn_settings_local_evaluate_row_setter_ptr(b), 32, r.setter);
+		}
 		if (!a->evaluated(a->ctx, &r)) a->stopped = 1;
 		return;
 	}

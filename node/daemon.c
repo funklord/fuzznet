@@ -49423,8 +49423,14 @@ static int local_weigh(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 #define RULE_ADOPT_EVERY_MS FZN_TUNE("RULE_ADOPT_EVERY_MS", 30000u, 600000u)
 
 static fzn_rule_watches_t rule_watches;
+/* WHO SUSPENDED A RULE, sec 2097: the words of its hold -- `hand`, `auto MEASURE PACE BUDGET`,
+ * `auto by HOST` -- and the host whose word it is, the estate cell's setter or this host for a
+ * hold here alone; all zero where a list does not say. */
+#define RULE_BY_MAX 64u
 struct rule_ids {
 	uint8_t (*ids)[FZN_RULE_ID_LEN];
+	char (*by)[RULE_BY_MAX + 1u];
+	uint8_t (*setter)[FZN_PUBKEY_LEN];
 	size_t n, cap;
 };
 /* THE ESTATE'S SUSPENDED AND KEPT, as last read; SUSPENDED HERE ALONE, where this host could not
@@ -49452,26 +49458,69 @@ static int rule_ids_add(struct rule_ids *l, const uint8_t id[FZN_RULE_ID_LEN])
 	if (l->n == l->cap) {
 		const size_t cap = l->cap ? 2u * l->cap : 16u;
 		uint8_t (*ids)[FZN_RULE_ID_LEN] = realloc(l->ids, cap * sizeof(*ids));
+		char (*by)[RULE_BY_MAX + 1u];
+		uint8_t (*setter)[FZN_PUBKEY_LEN];
 
 		if (!ids)
 			return 0;
 		l->ids = ids;
+		by = realloc(l->by, cap * sizeof(*by));
+		if (!by)
+			return 0;
+		l->by = by;
+		setter = realloc(l->setter, cap * sizeof(*setter));
+		if (!setter)
+			return 0;
+		l->setter = setter;
 		l->cap = cap;
 	}
-	memcpy(l->ids[l->n++], id, FZN_RULE_ID_LEN);
+	memcpy(l->ids[l->n], id, FZN_RULE_ID_LEN);
+	l->by[l->n][0] = '\0';
+	memset(l->setter[l->n], 0, FZN_PUBKEY_LEN);
+	l->n++;
 	return 1;
 }
 
-static void rule_ids_drop(struct rule_ids *l, const uint8_t id[FZN_RULE_ID_LEN])
+/* WHO HOLDS `id` in `l`: its words, `len` bytes, and the host whose word it is (NULL for none). */
+static void rule_ids_by(struct rule_ids *l, const uint8_t id[FZN_RULE_ID_LEN], const char *by, size_t len,
+                        const uint8_t *setter)
 {
 	size_t i;
 
 	for (i = 0; i < l->n; i++)
 		if (memcmp(l->ids[i], id, FZN_RULE_ID_LEN) == 0) {
-			memmove(l->ids[i], l->ids[i + 1u], (l->n - i - 1u) * sizeof(l->ids[0]));
-			l->n--;
+			if (len > RULE_BY_MAX)
+				len = RULE_BY_MAX;
+			memcpy(l->by[i], by, len);
+			l->by[i][len] = '\0';
+			if (setter)
+				memcpy(l->setter[i], setter, FZN_PUBKEY_LEN);
+			else
+				memset(l->setter[i], 0, FZN_PUBKEY_LEN);
 			return;
 		}
+}
+
+/* The index of `id` in `l`, or `l->n` where it is not there. */
+static size_t rule_ids_at(const struct rule_ids *l, const uint8_t id[FZN_RULE_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < l->n && memcmp(l->ids[i], id, FZN_RULE_ID_LEN) != 0; i++)
+		;
+	return i;
+}
+
+static void rule_ids_drop(struct rule_ids *l, const uint8_t id[FZN_RULE_ID_LEN])
+{
+	const size_t i = rule_ids_at(l, id);
+
+	if (i == l->n)
+		return;
+	memmove(l->ids[i], l->ids[i + 1u], (l->n - i - 1u) * sizeof(l->ids[0]));
+	memmove(l->by[i], l->by[i + 1u], (l->n - i - 1u) * sizeof(l->by[0]));
+	memmove(l->setter[i], l->setter[i + 1u], (l->n - i - 1u) * sizeof(l->setter[0]));
+	l->n--;
 }
 
 static void rule_holds_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
@@ -49484,13 +49533,103 @@ static void rule_holds_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t
 		return;
 	if (s->key_len == sizeof(RULE_SUSPENDED_KEY) - 1u + FZN_RULE_ID_HEX
 	    && !memcmp(s->key, RULE_SUSPENDED_KEY, sizeof(RULE_SUSPENDED_KEY) - 1u)
-	    && fzn_rule_id_parse((const char *)s->key + sizeof(RULE_SUSPENDED_KEY) - 1u, FZN_RULE_ID_HEX, id))
-		*unread += (size_t)!rule_ids_add(&rule_holds.suspended, id);
+	    && fzn_rule_id_parse((const char *)s->key + sizeof(RULE_SUSPENDED_KEY) - 1u, FZN_RULE_ID_HEX, id)) {
+		if (rule_ids_add(&rule_holds.suspended, id))
+			rule_ids_by(&rule_holds.suspended, id, (const char *)s->value, s->value_len, s->setter);
+		else
+			(*unread)++;
+	}
 	else if (s->key_len == sizeof(RULE_KEEP_KEY) - 1u + FZN_RULE_ID_HEX
 	         && !memcmp(s->key, RULE_KEEP_KEY, sizeof(RULE_KEEP_KEY) - 1u)
 	         && fzn_rule_id_parse((const char *)s->key + sizeof(RULE_KEEP_KEY) - 1u, FZN_RULE_ID_HEX, id)
 	         && fzn_schema_flag(s->value, s->value_len) == 1)
 		*unread += (size_t)!rule_ids_add(&rule_holds.kept, id);
+}
+
+/* A PERSON'S RESUME STANDS OVER AN ALARM OLDER THAN IT, sec 2097. Another host's suspension here
+ * alone, said in its alarm at ERROR, is taken up for the estate (rule_adopt) -- and that alarm
+ * still stands here after a person resumed the rule, until its host has heard of the resume and
+ * said its alarm again. So the alarms standing at ERROR for a rule when its resume is read here
+ * are noted, each by its host and since, and none of them suspends it again; a suspension made
+ * after the resume is a new alarm -- its host raises it anew, so its since is its own -- and is
+ * judged as any. A note goes once its alarm no longer stands at ERROR with that since. By the
+ * alarm's own since and not a clock compared across hosts: two hosts' clocks may differ. */
+struct rule_resumed {
+	uint8_t id[FZN_RULE_ID_LEN];
+	uint8_t host[FZN_NODE_ALARM_ID_LEN];
+	uint64_t since;
+};
+static struct {
+	struct rule_resumed *rows;
+	size_t n, cap;
+} rule_resumed;
+
+struct rule_resumed_walk {
+	const uint8_t *id;
+	size_t noted;
+};
+
+static void rule_resumed_one(void *ctx, const fzn_node_alarm_t *x)
+{
+	static const char prefix[] = "fzn.rule.heavy.";
+	struct rule_resumed_walk *w = ctx;
+	uint8_t id[FZN_RULE_ID_LEN];
+	size_t i;
+
+	if (x->level != FZN_NODE_ALARM_ERROR || strncmp(x->subject, prefix, sizeof(prefix) - 1u) != 0
+	    || strlen(x->subject) != sizeof(prefix) - 1u + FZN_RULE_ID_HEX
+	    || !fzn_rule_id_parse(x->subject + sizeof(prefix) - 1u, FZN_RULE_ID_HEX, id) || memcmp(id, w->id, FZN_RULE_ID_LEN) != 0)
+		return;
+	for (i = 0; i < rule_resumed.n; i++)
+		if (!memcmp(rule_resumed.rows[i].id, id, FZN_RULE_ID_LEN)
+		    && !memcmp(rule_resumed.rows[i].host, x->host, FZN_NODE_ALARM_ID_LEN)) {
+			rule_resumed.rows[i].since = x->since;
+			w->noted++;
+			return;
+		}
+	if (rule_resumed.n == rule_resumed.cap) {
+		const size_t cap = rule_resumed.cap ? 2u * rule_resumed.cap : 16u;
+		struct rule_resumed *rows = realloc(rule_resumed.rows, cap * sizeof(*rows));
+
+		if (!rows) {
+			say(FZN_ENTRY_WARNING, "node/rule-budget", "no memory to note an alarm older than a rule's resume: "
+			    "it may suspend the rule again");
+			return;
+		}
+		rule_resumed.rows = rows;
+		rule_resumed.cap = cap;
+	}
+	memcpy(rule_resumed.rows[rule_resumed.n].id, id, FZN_RULE_ID_LEN);
+	memcpy(rule_resumed.rows[rule_resumed.n].host, x->host, FZN_NODE_ALARM_ID_LEN);
+	rule_resumed.rows[rule_resumed.n].since = x->since;
+	rule_resumed.n++;
+	w->noted++;
+}
+
+/* `id` RESUMED: every alarm standing at ERROR for it now is older than the resume. */
+static void rule_resumed_note(const uint8_t id[FZN_RULE_ID_LEN])
+{
+	struct rule_resumed_walk w = { id, 0 };
+	char hex[FZN_RULE_ID_HEX + 1u];
+
+	(void)fzn_node_alarms_each(&node_alarms, rule_resumed_one, &w);
+	if (!w.noted)
+		return;
+	fzn_rule_id_hex(id, hex);
+	say(FZN_ENTRY_NOTE, "node/rule-budget", "the rule %s resumed while %zu host(s)' alarm(s) still say it suspended "
+	    "there: each is older than the resume, and none suspends it for the estate again", hex, w.noted);
+}
+
+/* 1 where host `host`'s alarm for `id`, standing since `since`, is one a resume here is newer than. */
+static int rule_resumed_since(const uint8_t id[FZN_RULE_ID_LEN], const uint8_t host[FZN_NODE_ALARM_ID_LEN], uint64_t since)
+{
+	size_t i;
+
+	for (i = 0; i < rule_resumed.n; i++)
+		if (!memcmp(rule_resumed.rows[i].id, id, FZN_RULE_ID_LEN)
+		    && !memcmp(rule_resumed.rows[i].host, host, FZN_NODE_ALARM_ID_LEN) && rule_resumed.rows[i].since == since)
+			return 1;
+	return 0;
 }
 
 static void rule_holds_read(void)
@@ -49529,6 +49668,7 @@ static void rule_holds_read(void)
 			fzn_rule_watches_restart(&rule_watches, before.ids[i], wall_clock());
 			fzn_rule_id_hex(before.ids[i], hex);
 			say(FZN_ENTRY_NOTE, "node/rule-budget", "the rule %s resumed for the estate: it runs here again", hex);
+			rule_resumed_note(before.ids[i]);
 		}
 }
 
@@ -49709,7 +49849,10 @@ static int rule_hold_write(const uint8_t id[FZN_RULE_ID_LEN], int suspend, const
 	(void)snprintf(err, err_cap, "%s", node_settings.estate ? fzn_node_settings_err_str(e) : "this host stands in no estate");
 	if (!suspend)
 		return 2;
-	return rule_ids_add(&rule_holds.here, id) ? 2 : 0;
+	if (!rule_ids_add(&rule_holds.here, id))
+		return 0;
+	rule_ids_by(&rule_holds.here, id, why, strlen(why), contact_id ? contact_id->pubkey : NULL);
+	return 2;
 }
 
 /* A HOST THAT SUSPENDED A RULE HERE ALONE, sec 2081 -- a device that may not write the estate's
@@ -49725,6 +49868,7 @@ struct rule_heard {
 	uint8_t id[FZN_RULE_ID_LEN];
 	uint8_t host[FZN_NODE_ALARM_ID_LEN];
 	int alone; /* at ERROR: suspended there alone */
+	uint64_t since;
 	char text[160];
 };
 struct rule_adopt {
@@ -49760,6 +49904,7 @@ static void rule_adopt_one(void *ctx, const fzn_node_alarm_t *x)
 		return;
 	memcpy(h->host, x->host, sizeof(h->host));
 	h->alone = x->level == FZN_NODE_ALARM_ERROR;
+	h->since = x->since;
 	(void)snprintf(h->text, sizeof(h->text), "%s", x->text);
 	a->n++;
 }
@@ -49775,6 +49920,23 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 
 	(void)fzn_node_alarms_each(&node_alarms, rule_adopt_one, &a);
 	rule_untaken_n = 0;
+	/* A RESUME'S NOTES GO with the alarms they name: one no longer at ERROR with that since has
+	 * been said again since the resume, and what it says from now is newer than it. */
+	for (i = 0; i < rule_resumed.n;) {
+		const struct rule_resumed *r = &rule_resumed.rows[i];
+
+		for (j = 0; j < a.n; j++)
+			if (a.rows[j].alone && a.rows[j].since == r->since && !memcmp(a.rows[j].id, r->id, FZN_RULE_ID_LEN)
+			    && !memcmp(a.rows[j].host, r->host, FZN_NODE_ALARM_ID_LEN))
+				break;
+		if (j < a.n) {
+			i++;
+			continue;
+		}
+		say(FZN_ENTRY_DEBUG, "node/rule-budget", "%02x%02x%02x%02x's alarm older than a resume is said again or gone: "
+		    "a suspension it says from now is judged as any", r->host[0], r->host[1], r->host[2], r->host[3]);
+		rule_resumed.rows[i] = rule_resumed.rows[--rule_resumed.n];
+	}
 	may = contact_id && node_settings.estate
 	      && fzn_node_apply_rank(&node_apply, contact_id->pubkey, FZN_SCOPE_ESTATE, node_settings.estate, &rank) == 1;
 	for (i = 0; i < a.n && tried < 5u; i++) {
@@ -49793,6 +49955,12 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 		if (spares)
 			continue;
 		fzn_rule_id_hex(h->id, hex);
+		/* A PERSON RESUMED IT after this alarm was raised: their word stands over it. */
+		if (rule_resumed_since(h->id, h->host, h->since)) {
+			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%02x%02x%02x%02x's alarm says the rule %s suspended there alone, "
+			    "and is older than its resume: not taken up", h->host[0], h->host[1], h->host[2], h->host[3], hex);
+			continue;
+		}
 		if (!may) {
 			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone; this host may not "
 			    "suspend it for the estate", h->host[0], h->host[1], h->host[2], h->host[3], hex);
@@ -49917,6 +50085,13 @@ static void rule_budget_alarms(void)
 			if (took) {
 				v.state = FZN_RULE_SUSPENDED;
 				suspended = 1;
+				/* A SUSPENSION IS A NEW ALARM, sec 2097: raised anew, so its since is the
+				 * suspension's and not the heavy warning's before it -- a host that noted the
+				 * alarm standing at a resume tells this one from that by it. */
+				(void)snprintf(subject, sizeof(subject), "fzn.rule.heavy.%s", hex);
+				if (fzn_node_alarm_clear(&node_alarms, subject) < 0)
+					say(FZN_ENTRY_WARNING, "node/rule-budget", "the alarm %s was not cleared to be raised anew: a "
+					    "host that saw the rule resumed may not take this suspension up", subject);
 			}
 		}
 		if (v.state == FZN_RULE_OK || v.worst == FZN_RULE_MEASURES)
@@ -50044,7 +50219,31 @@ struct rule_evaluated {
 	uint64_t est_stored, est_moved, est_grows;
 	uint64_t moved, stored, held_us;
 	char text[FZN_RETAIN_TEXT_MAX];
+	/* WHO SUSPENDED IT, sec 2097: HELD 0 none, 1 the estate's word, 2 here alone; BY its words
+	 * and SETTER the host whose word it is. */
+	int held;
+	char by[RULE_BY_MAX + 1u];
+	uint8_t setter[FZN_PUBKEY_LEN];
 };
+
+/* WHO HOLDS `id` SUSPENDED: the estate's word first, then this host's alone. */
+static void rule_evaluated_by(struct rule_evaluated *e)
+{
+	size_t i = rule_ids_at(&rule_holds.suspended, e->id);
+
+	if (i < rule_holds.suspended.n) {
+		e->held = 1;
+		memcpy(e->by, rule_holds.suspended.by[i], sizeof(e->by));
+		memcpy(e->setter, rule_holds.suspended.setter[i], sizeof(e->setter));
+		return;
+	}
+	i = rule_ids_at(&rule_holds.here, e->id);
+	if (i < rule_holds.here.n) {
+		e->held = 2;
+		memcpy(e->by, rule_holds.here.by[i], sizeof(e->by));
+		memcpy(e->setter, rule_holds.here.setter[i], sizeof(e->setter));
+	}
+}
 
 /* THE LAST EVALUATION, kept for its pages: made again at FROM 0, or when a minute old. */
 static struct {
@@ -50081,6 +50280,9 @@ static int rule_evaluate(void)
 	uint64_t began = mono_ms();
 
 	n_force = rules_in_force(force);
+	/* READ FRESH, sec 2097: a person asked, and is owed whether, and by whom, each rule is suspended
+	 * now -- not as the holds read up to half a minute ago. */
+	rule_holds.stale = 1;
 	rows = calloc(n_force + rule_load.n + 1u, sizeof(*rows));
 	if (!rows)
 		return 0;
@@ -50107,6 +50309,7 @@ static int rule_evaluate(void)
 		e->stored = m.day[FZN_RULE_KEPT];
 		e->held_us = m.day[FZN_RULE_HELD];
 		e->state = rule_state_of(force[i].id, &m, &budget, &v);
+		rule_evaluated_by(e);
 	}
 	/* EACH KIND'S DEFAULT that made load: no rule, and its load is real. */
 	for (i = 0; i < rule_load.n; i++) {
@@ -50126,6 +50329,7 @@ static int rule_evaluate(void)
 		e->stored = m.day[FZN_RULE_KEPT];
 		e->held_us = m.day[FZN_RULE_HELD];
 		e->state = rule_state_of(row->id, &m, &budget, &v);
+		rule_evaluated_by(e);
 	}
 	qsort(rows, n, sizeof(*rows), evaluated_order);
 	free(rule_evaluation.rows);
@@ -50236,6 +50440,10 @@ static size_t rule_budget_local(fzn_origin_t origin, const fzn_request_t *reques
 				return (size_t)snprintf(reply, cap, "error that rule lets go: suspending it would make the load grow; "
 				                                    "remove it instead\n");
 			}
+		/* READ FRESH, sec 2097: the holds are read every half minute, and a person's answer is
+		 * owed what the estate says now -- a suspension that arrived since the last read is the
+		 * estate's, and not this host's to lift. */
+		rule_holds.stale = 1;
 		rule_holds_read();
 		const int estate_held = rule_ids_has(&rule_holds.suspended, id);
 		took = rule_hold_write(id, add, "hand", err, sizeof(err));
@@ -50342,7 +50550,7 @@ static int local_rule_rows(int fd, fzn_origin_t origin, int evaluate)
 		p = end;
 		for (;;) {
 			char field[12][FZN_RETAIN_TEXT_MAX * 3u + 2u], text[FZN_RETAIN_TEXT_MAX + 1u];
-			uint8_t id[FZN_RULE_ID_LEN], row[FZN_RETAIN_TEXT_MAX + 128u], out[FZN_RETAIN_TEXT_MAX + 160u];
+			uint8_t id[FZN_RULE_ID_LEN], row[FZN_RETAIN_TEXT_MAX + 192u], out[FZN_RETAIN_TEXT_MAX + 224u];
 			uint32_t row_len = 0, out_len = 0;
 			size_t f = 0, k = 0, text_len = 0;
 			int ok;
@@ -50369,13 +50577,25 @@ static int local_rule_rows(int fd, fzn_origin_t origin, int evaluate)
 			if (strcmp(field[11], "-") != 0 && !fzn_unescape((const uint8_t *)field[11], strlen(field[11]), (uint8_t *)text, sizeof(text) - 1u, &text_len))
 				return local_binary_status(fd, FZN_STATUS_ERROR, "a rule's words did not read"), 0;
 			if (evaluate) {
+				/* WHO SUSPENDED IT, from the evaluation the words were listed from (sec 2097): the
+				 * words' row does not carry it, an older reader taking a field more into the
+				 * rule's words. */
+				static const uint8_t nobody[FZN_PUBKEY_LEN];
+				const struct rule_evaluated *who = NULL;
+				size_t e;
+
+				for (e = 0; e < rule_evaluation.n && !who; e++)
+					if (!memcmp(rule_evaluation.rows[e].id, id, FZN_RULE_ID_LEN))
+						who = &rule_evaluation.rows[e];
 				ok = fzn_settings_local_evaluate_row_build(
 				             row, sizeof(row), id,
 				             (uint8_t)(!strcmp(field[1], "estate") ? 1 : !strcmp(field[1], "default") ? 2 : 0),
 				             (uint8_t)strtoul(field[2], NULL, 10),
 				             (uint8_t)(field[3][0] == '1'), (uint8_t)rule_state_word(field[4]), strtoull(field[5], NULL, 10),
 				             strtoull(field[6], NULL, 10), strtoull(field[7], NULL, 10), strtoull(field[8], NULL, 10),
-				             strtoull(field[9], NULL, 10), strtoull(field[10], NULL, 10), (const uint8_t *)text, (uint32_t)text_len, &row_len)
+				             strtoull(field[9], NULL, 10), strtoull(field[10], NULL, 10), (const uint8_t *)text, (uint32_t)text_len,
+				             (uint8_t)(who ? who->held : 0), (const uint8_t *)(who ? who->by : ""),
+				             (uint32_t)(who ? strlen(who->by) : 0u), who ? who->setter : nobody, &row_len)
 				             == SITU_OK
 				     && fzn_settings_local_message_build_evaluate_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len,
 				                                                      &out_len)

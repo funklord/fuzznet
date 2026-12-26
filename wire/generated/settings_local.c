@@ -998,6 +998,44 @@ situ_err_t fzn_settings_local_evaluate_row_check(situ_view_t view, uint32_t *whi
 		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_RULE_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* evaluate_row.held: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_settings_local_evaluate_row_held_offset(view), 1u)) {
+		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_HELD_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* evaluate_row.held [max = 2] */
+	if (fzn_settings_local_evaluate_row_held_get(view) > 2) {
+		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_HELD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* evaluate_row.by_len: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_settings_local_evaluate_row_by_len_offset(view), 1u)) {
+		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_BY_LEN_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* evaluate_row.by_len [max = 64] */
+	if (fzn_settings_local_evaluate_row_by_len_get(view) > 64) {
+		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_BY_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* evaluate_row.by: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_settings_local_evaluate_row_by_offset(view)) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_settings_local_evaluate_row_by_len_get(view))))) {
+		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_BY_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* evaluate_row.setter: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_settings_local_evaluate_row_setter_offset(view), 32u)) {
+		*which = FZN_SETTINGS_LOCAL_EVALUATE_ROW_SETTER_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
 	return SITU_OK;
 }
 

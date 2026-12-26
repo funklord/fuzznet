@@ -232,6 +232,10 @@ struct budget_row {
 // What it is weighed to add to the estate (sec 2069): bytes held, moved a
 // day, grown a day without end; what it made here in the last day, as
 // budget_row's. RULE its words.
+// Who suspended it (sec 2097), appended, so a client from before reads the
+// row by its front: HELD 0 not suspended, 1 by the estate's word, 2 here
+// alone; BY the hold's words, `hand`, `auto MEASURE PACE BUDGET` or `auto by
+// HOST`; SETTER the host whose word it is, zero where HELD is 0.
 struct evaluate_row {
 	u8   id[8];
 	u8   scope [max = 2];
@@ -246,6 +250,10 @@ struct evaluate_row {
 	u64  held_us;
 	u16  rule_len [max = 256];
 	u8   rule[rule_len];
+	u8   held [max = 2];
+	u8   by_len [max = 64];
+	u8   by[by_len];
+	u8   setter[32];
 }
 
 // A FORK SETTLED: SUBJECT, a setting's key, set again for the estate to
