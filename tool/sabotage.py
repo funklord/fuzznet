@@ -38986,6 +38986,20 @@ SABOTAGES = [
 		"the loop sleeps its second between the pass's slices, a segment of 96 MiB packed over minutes; live_log_pack a -- sec 2085",
 	),
 	(
+		"round-parts-gap-dropped",
+		"node/daemon.c",
+		"\t\tround_parts.waited[round_parts.step] += began - round_parts.step_ended;\n",
+		"\t\t(void)0;\n",
+		"a step's wait for its peers' answers, between it and the next, is named by no part, and a round's parts no longer add up to it; live_round_parts a -- sec 2108",
+	),
+	(
+		"round-parts-wait-in-turn-as-own",
+		"node/daemon.c",
+		"\t\tround_parts.own[step] += now - began - in_turn;\n\t\tround_parts.waited[step] += in_turn;\n",
+		"\t\tround_parts.own[step] += now - began;\n",
+		"a step's waits for its peers in turn read as its own work -- at 300 hosts, 11 to 14 s of reconciliation's a round; live_round_parts b -- sec 2108",
+	),
+	(
 		"rule-budget-never-heavy",
 		"node/rule_budget.c",
 		"\tif (out->worst != FZN_RULE_MEASURES && out->measured > out->budget)\n\t\tout->state = FZN_RULE_HEAVY;\n",

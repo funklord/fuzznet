@@ -105038,10 +105038,23 @@ Sabotage: `class-sums-never-asked`, `class-sums-every-bucket-differs`, `class-su
 (live_rules_read); `reach-rows-never-rebuilt`, `reach-rows-past-the-way` (live_fetch_serving,
 sec 2075's index of the reach table by address, which had none).
 
-**Left:** measured at 300 hosts it is not -- the ml350 was loaded, and the run is the
-coordinator's (`tool/scale_estate.py` at 300 on an idle NAS): whether reconciliation falls from
-most of a round, and which message is left, `reconcile_by_message` will say. Resident memory at
-300 (75 MiB in sec 2075) with the setters' positions alone, the same run.
+**Measured at 300 hosts** (added with sec 2108), on the NAS, rounds of 10 s. First at e867f4e8
+(a few commits past this section), the coordinator's run, as the script then counted: KiB a
+member a round 13.7 median, 21.7 max, root 32.4; reconciliation 1.9 of them; resident memory
+28.9 MiB median, 33.9 max, root 48.3; every member asked every sibling (median 259 s); one
+setting everywhere in 13 s at most; `list responsible` 575 ms, `list setting-holders` 2564 ms.
+Those per-round figures are too low by an unknown factor: the script read the 300 logs so late
+that it counted 145 rounds in a 76 s window (sec 2108). Counted again by the lines' own stamps
+(sec 2108's run c, at 128707b3 with sec 2108's diagnostics alone, the NAS at load 120-160):
+
+| hosts | CPU a member-round | KiB a member-round | journal | members | reconcile | root's KiB a round | RSS, member / root | a round's own time | asked all | setting everywhere | listings, ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 300 | 0.336 s | 111 (155 max) | 52.5 | 27.3 | 15.0 | 81 | 17.5 / 26.8 MiB | median 3.4 s, max 19.5 s | every one, median 39 rounds | every one, median 23 s | 4096, 6953 |
+
+Reconciliation fell from 1152-1265 KiB a member a round (sec 2075) to 15; what is left of it
+is `buckets records`, 16 asks and 1.4 KiB answered a member a round, and the digests, 2.6. Resident
+memory from 75 MiB to 17.5. The listings were slower than in sec 2075 at that load; they are
+not judged at 300.
 
 ## 2098. A directory found twice by the watcher is watched, not lost, 2026-12-26 {#journal-found-twice}
 
@@ -105726,3 +105739,95 @@ probe out to one would be left awaited on a caller rebuilt under it.
 
 **Tests:** `reach_test` (probe_due), `tool/live_together.py` e. Sabotage: `probe-not-settled`,
 `probe-silence-asked-soon` (reach_test), `way-probe-never-sent` (live_together e only).
+
+## 2108. A round's parts named, and a run of 300 hosts that fits its deadline, 2026-12-26 {#round-parts}
+
+Status:  settled 2026-12-26
+Decides: round-parts
+
+**Why.** A run of `make scale` at 300 hosts on the NAS (at e867f4e8) said "a round's own time,
+every host: median 2449 ms, p90 4596 ms, max 21273 ms" with rounds every 10 s, and then make's
+`timeout 3600` killed it (rc 124) after it had printed every figure. "A round's end, N ms" named
+nothing of where the 21 s went, and the run's own time had no account either.
+
+**A round's parts** (`round_parts_*` in the daemon): each step of a round is timed, its own work
+apart from its waits -- the waits for its peers in turn inside the step (`wait_answering`,
+reconciliation and the grants' push), and the time from its end to the next step's start, which
+is its peers' answers, a tick held, and the loop answering others meanwhile. Summed by step over
+a round, and said at debug just before the round's end: `a round's parts, N ms: reconcile
+137+12061, contacts 475+1193, ..., 40 ms the rest` -- OWN+WAITED, longest first, parts under 10 ms
+together. They add up to the round. `tool/scale_estate.py` reads them and says, over every round
+of the window and over its slowest tenth, each step's share of their time, and the slowest three
+rounds as their hosts said them.
+
+**The 21 s, named.** At 300 hosts on the NAS (run c below), a round's median was 3.4 s and its
+longest 19.5 s, and reconciliation was 36 per cent of every round's time and of the slowest
+tenth's -- 2 per cent its own work, 34 per cent waiting; in the three slowest rounds, 11.3 to
+12.1 s waited and 137 to 195 ms worked. Next were contacts (4+12), the journal (1+7), the notes
+(1+5). Reconciliation is the one step that still asks its peers one after another
+(`reconcile_estate`, through `fzn_reconcile_round`, a blocking ask each): a digest, then buckets
+for each of four kinds, records twice -- some six trips a peer, eight siblings in turn and the root's
+host, some 54 trips in a row, while every other step asks all its peers at once (sec 636). Each
+trip waited about 210 ms for a peer that 300 daemons on 24 threads, at load 120-170, scheduled
+late; the steps that ask all at once waited the slowest of nine one trip, 0.6-0.9 s. A member's
+own CPU was 0.34 s a round. So the time is the machine's latency, taken 54 times in a row by
+the one serial step: not a fault that grows with the estate -- turns stay eight siblings at any
+size -- and no wait that should not be there. On real machines each trip is a network's round
+trip instead: 54 of 50 ms would be 2.7 s a round. Not fixed here; see Left.
+
+**The run's own time** (`tool/scale_estate.py`), three faults of the script, each fixed:
+
+- *Its reader starved.* 300 daemons at the same priority left the script one claimant in 300 on
+  24 threads, and its passes over their logs took most of an hour: the run at e867f4e8 measured
+  everything and was killed reading the last of them. The daemons now run at `--nice` 19; the
+  script says how long each of its phases took and how much of it was reading.
+- *Rounds counted past the window.* What the window counted was read at its end, host after host,
+  minutes late for the last: that run counted 145 rounds in a 76 s window, and so divided every
+  per-round figure (CPU, KiB, reconciliation) by too many. The window's reads now stop at the
+  first line stamped past its end (`stamped_by`, a bisection over the lines' own stamps); the rest
+  waits for the next read. Reconciliation's counts were also kept from the start of the asked
+  phase and divided by the window's rounds; they now start with the window.
+- *The deadline.* The asked phase could run to the deadline and leave the window, the spread,
+  the listings and the reads past it. It now ends early enough to keep them inside
+  (`asked_deadline`): the window, the spread's rounds, a minute and a second a host.
+
+**`make scale`**'s deadline comes from the host count, `SCALE_DEADLINE ?= 900 + 10 a host` (1200
+at 30, 3900 at 300, 10900 at 1000), and its `timeout` is 300 s past it, for a script that hung;
+`scale-gate`, at 100 hosts, keeps its 3500.
+
+**Measured, 300 hosts on the NAS** (`test-run --on nas`, rounds of 10 s):
+
+| run | build | the NAS | a round, median / p90 / max | reconcile, % own+waited | the run | phases, s |
+|---|---|---|---|---|---|---|
+| before | e867f4e8, daemons at nice 0 | idle but for the run | 2449 / 4596 / 21273 ms, over 145 "rounds" in 76 s | not said | killed by `timeout 3600`, rc 124 | not said |
+| b | parts, own counting in-turn waits; nice 19 | load 105-170, the coordinator's builds beside it | 8893 / 13751 / 23736 ms | 39+4 (waits in turn read as own) | rc 0, some 1140 s (its phases) | join 22, start 5, asked 833, window 165, spread 52, listings 3, last read 15, stopped 44; reading 249 |
+| c | this section, `make scale SCALE_HOSTS=300` | load 12 at its start, 116-162 during | 3424 / 5273 / 19540 ms | 2+34 | rc 0, 820 s, deadline 3900 | join 13, start 2, asked 534, window 118, spread 78, listings 11, last read 19, stopped 40; reading 234 |
+
+Run c's other figures are in sec 2093's Measured. Its window also said 246 loop-held warnings,
+the longest 3.6 s at a round's start (`round step 1` 1.2-1.5 s), and over the whole run holds of
+11-12 s in `apply_journal` at the start, which the gate passes over as a start's.
+
+*Rejected:* timing a round's steps from a profile -- callgrind times one member's instructions,
+and what held the round was waiting, not work; giving the daemons and the script the same
+priority and a longer deadline instead -- the reader would still have counted rounds past the
+window; making reconciliation ask its peers at once here -- see Left.
+
+**Tests.** `tool/live_round_parts.py` (in `livecheck-faults`): a root and three members, rounds of
+3 s, M2 answering a reconciliation's digest 1500 ms late (`FZN_TUNE_RECONCILE_LATE_MS`, the fault
+build's); (a) every round's parts at M0 and M1 add up to its time (here 0 ms off); (b) M0's rounds
+name M2's lateness as reconciliation's wait, its own work under 700 ms (here 5 of 6 rounds, 3019-4571
+ms waited, 10 ms worked). `tool/scale_estate.py` at 12 hosts and at 300 (runs b and c).
+
+Sabotage: `round-parts-gap-dropped` (live_round_parts a: "a round of 791 ms named 32 ms"),
+`round-parts-wait-in-turn-as-own` (live_round_parts b: reconciliation's own 3040-4547 ms), each
+checked by hand.
+
+**Left:**
+- Reconciliation asked of a round's peers at once, as every other step is: its client, a blocking
+  ask per trip, made a conversation (`node/talk.h`, as the members' pull is), so a round waits
+  the slowest peer's six trips rather than all 54. A day's work over `node/reconcile.c`; on the
+  NAS at 300 it would take some 11 s out of a 19.5 s round, on real machines some 2.5 s of 50 ms
+  trips. Whether it is worth that before an estate of real machines says so is the coordinator's
+  call.
+- Fewer trips a peer: the four kinds' buckets asked in one message rather than four -- a wire
+  message and an older host's answer to keep.

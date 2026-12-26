@@ -9785,9 +9785,16 @@ SCALE_GATE_MEMBERS_KIB ?= 0.4
 # every round it moved 7-64 a host at 100 (sec 2067); in its turn, 0.41 (sec
 # 2075).
 SCALE_GATE_ROOT_KIB ?= 3.0
+# THE RUN'S OWN DEADLINE, seconds, from the host count (sec 2108): 900 and 10
+# a host -- 1200 at 30, 1900 at 100, 3900 at 300, 10900 at 1000; or
+# SCALE_DEADLINE. The script ends its asked phase early enough to keep its
+# window, spread, reads and stopping inside it, and ends there; `timeout`, 300 s
+# past it, is only for a script that hung. A run of 300 measured everything and
+# was then killed by the hour this line used to give every size.
+SCALE_DEADLINE ?= $(shell echo $$((900 + 10 * $(SCALE_HOSTS))))
 scale: fuzznetd-faults
-	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts $(SCALE_HOSTS) \
-	 --deadline 3500 $(BUILD_DIR)/faults/fuzznetd
+	@TMPDIR=/dev/shm timeout $$(($(SCALE_DEADLINE) + 300)) python3 tool/scale_estate.py \
+	 --hosts $(SCALE_HOSTS) --deadline $(SCALE_DEADLINE) $(BUILD_DIR)/faults/fuzznetd
 scale-gate: fuzznetd-faults
 	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts 100 --gate \
 	 --journal-kib $(SCALE_GATE_JOURNAL_KIB) --members-kib $(SCALE_GATE_MEMBERS_KIB) \
@@ -9820,6 +9827,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CLOSED SEGMENT OF 96 MiB PACKED while `status` is answered, sec 2085.
 	@TMPDIR=/dev/shm timeout 330 python3 tool/live_log_pack.py $(BUILD_DIR)/faults/fuzznetd
+	@# A ROUND'S PARTS, sec 2108: they add up to the round, and a sibling's late
+	@# reconciliation reads as a wait, not as work.
+	@TMPDIR=/dev/shm timeout 280 python3 tool/live_round_parts.py $(BUILD_DIR)/faults/fuzznetd
 	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
 	@# came from, said on both; minutes apart made seconds by the knob.
 	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 540 python3 tool/live_twin.py $(BUILD_DIR)/faults/fuzznetd

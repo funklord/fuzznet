@@ -637,6 +637,10 @@ static void visit_calls_step(int fd);
  * its end that long -- a call's 3 s ran to 4.9 and its client, waiting 5, heard
  * nothing (live_together a, b and d on the NAS). So the wait is cut where one is
  * due, and each is looked at there. */
+/* TIME WAITED IN TURN, all told: a round's parts (sec 2108) count a step's
+ * waits on its peers apart from its own work. */
+static uint64_t waited_in_turn_ms;
+
 static int wait_answering(int fd, unsigned ms)
 {
 	const fzn_daemon_visiting_t *const visiting = visit_running;
@@ -659,6 +663,7 @@ static int wait_answering(int fd, unsigned ms)
 	}
 	visit_running = visiting;
 	node_auth.by_grant = by_grant;
+	waited_in_turn_ms += mono_ms() - began;
 	if (answering_local)
 		loop_waited(began);
 	return heard;
@@ -4233,6 +4238,124 @@ static const int fresh_messages_plan[] = {
 
 static const int deliver_plan[] = { ROUND_DELIVER, 0 };
 
+/* A ROUND'S PARTS, sec 2108: each step's own time, and its wait -- its peers
+ * waited for in turn within it, and the time from its end to the next step's
+ * start: its peers' answers, a tick held, the loop answering meanwhile --
+ * summed by step over a round and said at its end. At 300 hosts a
+ * round took up to 21 s and "a round's end, N ms" named nothing of it. A step
+ * of a fresh write's plan run inside the round counts under its own name. */
+static const char *const round_step_names[] = {
+	[ROUND_START] = "start",
+	[ROUND_JOURNAL] = "journal",
+	[ROUND_JOURNAL_SETTLE] = "journal-settle",
+	[ROUND_RECONCILE] = "reconcile",
+	[ROUND_ROUTING] = "routing",
+	[ROUND_ROUTING_AFTER] = "routing-after",
+	[ROUND_GRANTS] = "grants",
+	[ROUND_MESSAGES] = "messages",
+	[ROUND_MESSAGES_AFTER] = "messages-after",
+	[ROUND_MEMBERS] = "members",
+	[ROUND_NOTES] = "notes",
+	[ROUND_NOTES_SETTLE] = "notes-settle",
+	[ROUND_RECEIVED_IN_ROUND] = "received",
+	[ROUND_RECEIVED_SETTLE_IN_ROUND] = "received-settle",
+	[ROUND_CONTACTS] = "contacts",
+	[ROUND_CONTACTS_SETTLE] = "contacts-settle",
+	[ROUND_GROUPS] = "groups",
+	[ROUND_GROUPS_SETTLE] = "groups-settle",
+	[ROUND_GROUP_LINES_SETTLE] = "group-lines-settle",
+	[ROUND_GROUP_SHARES_SETTLE] = "group-shares-settle",
+	[ROUND_REFERENCES] = "references",
+	[ROUND_REFERENCES_SETTLE] = "references-settle",
+	[ROUND_END] = "end",
+	[ROUND_MESSAGES_ROUND] = "messages-round",
+	[ROUND_DELIVER] = "deliver",
+	[ROUND_STREAMS] = "streams",
+	[ROUND_STREAMS_SETTLE] = "streams-settle",
+	[ROUND_RECEIVED] = "received-share",
+	[ROUND_SHARES_SETTLE] = "shares-settle",
+	[ROUND_ADDRESS] = "address",
+	[ROUND_ADDRESS_SETTLE] = "address-settle",
+};
+#define ROUND_STEPS (sizeof(round_step_names) / sizeof(round_step_names[0]))
+
+static struct {
+	uint64_t own[ROUND_STEPS], waited[ROUND_STEPS];
+	/* The step last run, and when it ended: 0 before the round's first. */
+	int step;
+	uint64_t step_ended;
+	/* `waited_in_turn_ms` as the step began. */
+	uint64_t in_turn_at;
+} round_parts;
+
+static void round_parts_begin(void)
+{
+	memset(&round_parts, 0, sizeof(round_parts));
+}
+
+/* A STEP BEGUN at `began`: the wait since the last step's end is the last step's. */
+static void round_parts_step(int step, uint64_t began)
+{
+	if (round_parts.step > 0 && (size_t)round_parts.step < ROUND_STEPS && began >= round_parts.step_ended)
+		round_parts.waited[round_parts.step] += began - round_parts.step_ended;
+	round_parts.step = step;
+	round_parts.in_turn_at = waited_in_turn_ms;
+}
+
+static void round_parts_step_done(int step, uint64_t began)
+{
+	const uint64_t now = mono_ms();
+	/* ITS PEERS WAITED FOR IN TURN, within the step, are its wait too. */
+	uint64_t in_turn = waited_in_turn_ms - round_parts.in_turn_at;
+
+	if (in_turn > now - began)
+		in_turn = now - began;
+	if (step > 0 && (size_t)step < ROUND_STEPS) {
+		round_parts.own[step] += now - began - in_turn;
+		round_parts.waited[step] += in_turn;
+	}
+	round_parts.in_turn_at = waited_in_turn_ms;
+	round_parts.step_ended = now;
+}
+
+/* SAID AT THE ROUND'S END, at debug: every step that took 10 ms or more, its
+ * own time and its wait as OWN+WAITED, longest first, then the rest together. */
+static void round_parts_say(uint64_t round_ms)
+{
+	char line[640];
+	size_t at = 0, shown = 0, i;
+	uint64_t rest = 0;
+	int said[ROUND_STEPS];
+
+	memset(said, 0, sizeof(said));
+	for (;;) {
+		size_t best = 0;
+		uint64_t best_ms = 0;
+
+		for (i = 1; i < ROUND_STEPS; i++) {
+			const uint64_t ms = round_parts.own[i] + round_parts.waited[i];
+
+			if (!said[i] && round_step_names[i] && ms > best_ms) {
+				best = i;
+				best_ms = ms;
+			}
+		}
+		if (!best)
+			break;
+		said[best] = 1;
+		if (best_ms < 10u || at + 64u >= sizeof(line)) {
+			rest += best_ms;
+			continue;
+		}
+		at += (size_t)snprintf(line + at, sizeof(line) - at, "%s%s %llu+%llu", shown ? ", " : "",
+		                       round_step_names[best], (unsigned long long)round_parts.own[best],
+		                       (unsigned long long)round_parts.waited[best]);
+		shown++;
+	}
+	say(FZN_ENTRY_DEBUG, "node/round", "a round's parts, %llu ms: %s%s%llu ms the rest",
+	    (unsigned long long)round_ms, shown ? line : "", shown ? ", " : "", (unsigned long long)rest);
+}
+
 /* NEWS TAKEN HERE PASSED ON, sec 1918. */
 static const int onward_plan[] = {
 	ROUND_JOURNAL, ROUND_JOURNAL_SETTLE, ROUND_MESSAGES_ROUND, ROUND_NOTES, ROUND_NOTES_SETTLE, 0
@@ -6786,6 +6909,21 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 
 	if (!sender)
 		return 0;
+#ifdef FZN_TEST_FAULTS
+	/* A RECONCILIATION ANSWERED LATE, in the fault build alone (sec 2108): its
+	 * digest held FZN_TUNE_RECONCILE_LATE_MS, so a test sees an asker's
+	 * reconciliation wait for this host in turn and its round say so as a
+	 * wait, not as its own work. */
+	if (FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
+	    && request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY) {
+		const unsigned late = FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u);
+		const struct timespec held = { (time_t)(late / 1000u), (long)(late % 1000u) * 1000000L };
+
+		say(FZN_ENTRY_DEBUG, "reconcile", "a digest asked, answered %u ms late (FZN_TUNE_RECONCILE_LATE_MS)",
+		    late);
+		(void)nanosleep(&held, NULL);
+	}
+#endif
 	/* ONE OF THIS ESTATE about to leave it, sec 1883. */
 	if ((n = apart_answer(request, request_len, reply, reply_cap)) != 0)
 		return n;
@@ -63348,6 +63486,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				round_step = plan[0];
 				round_now = now;
 				round_began_ms = mono_ms();
+				round_parts_begin();
 				tick_held_since = 0;
 			}
 			/* THE ROUND A STEP AT A TIME, sec 636: one step each pass of
@@ -63375,6 +63514,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (round_step && !round_pending && !step_held) {
 				const uint64_t step_began = mono_ms();
 
+				if (plan == round_plan || held_at)
+					round_parts_step(round_step, step_began);
 				/* THE ROUND'S END NAMED, sec 2085: `make scale-gate` judges a
 				 * hold there at any time, a start's included. */
 				(void)snprintf(loop_longest_step, sizeof(loop_longest_step),
@@ -63719,6 +63860,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					/* THE ROUND'S END, said: a round answers between its
 					 * steps, so what it produced is read once this is
 					 * logged, not at a marker on the way (sec 637). */
+					round_parts_step_done(ROUND_END, step_began);
+					round_parts_say(mono_ms() - round_began_ms);
 					say(FZN_ENTRY_DEBUG, "node/round", "a round's end, %llu ms",
 					    (unsigned long long)(mono_ms() - round_began_ms));
 					/* PIECES ASKED AGAIN, sec 1214: said when any were, so a
@@ -63737,6 +63880,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					sync_load_round(mono_ms() - round_began_ms, pull_every, wall_clock());
 					break;
 				}
+				if (plan == round_plan || held_at)
+					round_parts_step_done(round_step, step_began);
 				loop_note(loop_longest_step, step_began);
 				round_step = plan[++plan_at];
 				if (!round_step && held_at) {

@@ -17,6 +17,15 @@ per daemon:
     spread    how long one setting, written on one member, took to read on
               every other host
     held      the loop-held warnings (secs 993/994), and the longest
+    parts     where a round's time went, by step, its own work and its
+              waits apart, over every round and the slowest tenth (sec 2108)
+    phases    how long each of this script's own phases took, and its
+              reading of the logs (sec 2108)
+
+The daemons run at --nice (19): 300 of them on 24 cores left this script one
+claimant among 300, and it read their logs for most of an hour. What a round
+counts is cut at the window's end by the lines' own stamps, however late the
+reader comes to them.
 
 Rounds are FZN_TUNE_PULL_EVERY seconds (--round, 10 by default), so the
 daemon must be the fault build's (`make fuzznetd-faults`). What a round costs
@@ -37,7 +46,8 @@ before its daemon binds -- live_siblings and live_estate_turns failed so
 beside a run of 300 (sec 2067). `~/.claude/tool/test-run` gives a run a
 loopback of its own; on a shared machine, use it.
 
-BOUNDED FROM INSIDE: one deadline over the whole run (--deadline), every
+BOUNDED FROM INSIDE: one deadline over the whole run (--deadline), the asked
+phase ended early enough to leave the rest of the run inside it, every
 daemon in its own process group and TERMinated with this script
 (PR_SET_PDEATHSIG), stopped and reaped on every path out and checked gone;
 scratch is one TemporaryDirectory, its logs cut at --log-segment each, two
@@ -67,6 +77,9 @@ CAPABILITY = ["--fuzznet-service=1", "--fuzznet-product=1"]
 ASKED_RE = re.compile(r"a sibling in this round's turn: 127\.0\.0\.1 port (\d+)")
 HELD_RE = re.compile(r"held (?:it|the loop) (\d+) ms")
 ROUND_END_RE = re.compile(r"a round's end, (\d+) ms")
+# A ROUND'S PARTS, sec 2108: each step's own time and its wait, OWN+WAITED.
+ROUND_PARTS_RE = re.compile(r"a round's parts, (\d+) ms: ([^\n]*)")
+ROUND_PART_RE = re.compile(r"([a-z-]+) (\d+)\+(\d+)")
 # THE ESTATE'S WRITERS REFUSED, sec 2074: members a pull could not take, and
 # wrap keys a sibling would not exchange -- past a table of 80 writers, both.
 UNPROVED_RE = re.compile(r"(\d+) member\(s\) from \S+ did not prove")
@@ -159,11 +172,12 @@ class host:
 		self.asked = set()
 		self.held = []
 		self.rounds = []
+		self.parts = []
 		self.unproved = []
 		self.wrap_failed = []
 		self.reconcile = {}
 
-	def start(self, fuzznetd, extra, env, segment, wrap=()):
+	def start(self, fuzznetd, extra, env, segment, wrap=(), nice=0):
 		os.makedirs(self.log_dir, exist_ok=True)
 		argv = list(wrap) + [fuzznetd, "--socket=" + self.sock, "--fuzznet-dir=" + self.store,
 		        "--log-dir=" + self.log_dir, "--log-level=debug",
@@ -174,8 +188,15 @@ class host:
 			# under valgrind /proc/self/exe is valgrind's own tool.
 			env = dict(env)
 			env["FZN_HUGE_PAGES_REFUSED"] = "1"
+		def prepared():
+			goes_with_us()
+			# BEHIND THIS SCRIPT, sec 2108: 300 daemons on 24 cores left the
+			# reader one claimant in 300, and it read their logs for an hour.
+			if nice:
+				os.nice(nice)
+
 		self.proc = subprocess.Popen(argv, stdout=self.err, stderr=subprocess.STDOUT, env=env,
-		                             start_new_session=True, preexec_fn=goes_with_us)
+		                             start_new_session=True, preexec_fn=prepared)
 
 	def stop(self):
 		if self.log_fh:
@@ -207,8 +228,19 @@ class host:
 			return None
 		return os.path.join(self.log_dir, sorted(names)[-1]) if names else None
 
-	def read_log(self):
-		"""What the log said since the last read, read once."""
+	def read_log(self, until=None):
+		"""What the log said since the last read, read once -- up to the
+		line stamped past `until` (wall seconds), where given, the rest kept
+		for the next read."""
+		began = time.monotonic()
+		try:
+			self.read_log_timed(until)
+		finally:
+			host.reading_s += time.monotonic() - began
+
+	reading_s = 0.0
+
+	def read_log_timed(self, until):
 		data = b""
 		for _ in range(4):
 			if self.log_fh:
@@ -229,6 +261,11 @@ class host:
 		data = self.log_rest + data
 		# A LINE NOT YET ENDED is kept for the next read.
 		cut = data.rfind(b"\n") + 1
+		# AND WHAT WAS SAID PAST THE WINDOW'S END, sec 2108: a starved reader
+		# came to the last of 300 logs minutes after the window closed, and
+		# counted 145 rounds in a window of 76 s.
+		if until is not None:
+			cut = stamped_by(data, cut, until)
 		self.log_rest = data[cut:]
 		text = data[:cut].decode(errors="replace")
 		# EACH PATTERN OVER THE WHOLE TEXT, not each line through every one:
@@ -238,6 +275,9 @@ class host:
 			self.asked.add(int(p))
 		for m in ROUND_END_RE.finditer(text):
 			self.rounds.append(int(m.group(1)))
+		for m in ROUND_PARTS_RE.finditer(text):
+			self.parts.append((int(m.group(1)), {name: (int(own), int(waited)) for name, own, waited
+			                                     in ROUND_PART_RE.findall(m.group(2))}))
 		for m in UNPROVED_RE.finditer(text):
 			self.unproved.append(int(m.group(1)))
 		for regex, into in ((HELD_RE, self.held), (WRAP_FAILED_RE, self.wrap_failed)):
@@ -289,6 +329,31 @@ class host:
 		return up, down, family
 
 
+def stamp_text(wall):
+	"""A wall time as the log stamps a line, 2026-12-26T15:18:44.449947Z: such
+	stamps compare as their strings do."""
+	return (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall)) + ".%06dZ" % (int(wall * 1e6) % 1000000)).encode()
+
+
+def stamped_by(data, end, until):
+	"""Where in data[:end] the first line stamped past `until` begins, or end:
+	lines are in time order, so a bisection over their starts finds it. A line
+	with no stamp (a segment's header) reads as before it."""
+	limit = stamp_text(until)
+	lo, hi = 0, end
+	while lo < hi:
+		mid = (lo + hi) // 2
+		start = data.rfind(b"\n", 0, mid) + 1
+		if data[start:start + len(limit)] > limit:
+			hi = start
+		else:
+			nl = data.find(b"\n", mid, end)
+			if nl < 0:
+				break
+			lo = nl + 1
+	return min(lo, end)
+
+
 def quantiles(values):
 	v = sorted(values)
 	if not v:
@@ -307,6 +372,13 @@ def fmt(q, unit="", digits=1):
 def run(args):
 	live_trim.DEADLINE = time.monotonic() + args.deadline
 	deadline = live_trim.DEADLINE
+	phases = {}
+	phase_at = [time.monotonic()]
+
+	def phase(name):
+		now = time.monotonic()
+		phases[name] = round(now - phase_at[0], 1)
+		phase_at[0] = now
 	fuzznetd = os.path.abspath(args.fuzznetd)
 	n = args.hosts
 	members = n - 1
@@ -353,6 +425,7 @@ def run(args):
 				list(pool.map(lambda hc: cmd(["--fuzznet-dir=" + hc[0].store, "--accept=" + hc[1],
 				                               "--join"]), zip(mem, cards)))
 			result["join_s"] = round(time.monotonic() - began, 1)
+			phase("join")
 			print("scale: %d members joined to the root in %.0f s" % (members, result["join_s"]),
 			      flush=True)
 
@@ -368,7 +441,7 @@ def run(args):
 				wrap = ["valgrind", "--tool=callgrind", "--instr-atstart=no",
 				        "--callgrind-out-file=" + os.path.abspath(args.callgrind)] \
 				       if h is profiled else ()
-				h.start(fuzznetd, extra, env, args.log_segment, wrap)
+				h.start(fuzznetd, extra, env, args.log_segment, wrap, args.nice)
 
 			def answering(h):
 				"""Waited for until it answers; started again on another port where
@@ -405,6 +478,7 @@ def run(args):
 					raise failed("%s: setting its address answered %r" % (h.tag, a))
 			started = time.monotonic()
 			result["start_s"] = round(started - began, 1)
+			phase("start")
 			print("scale: %d daemons answering in %.0f s, rounds every %d s"
 			      % (n, result["start_s"], args.round), flush=True)
 
@@ -417,6 +491,11 @@ def run(args):
 			# its period on a loaded machine is still one round, and a turn a round.
 			asked_limit = args.asked_rounds or (3 * turns + 6)
 			asked_by = started + 4 * asked_limit * args.round
+			# THE REST OF THE RUN KEPT OUT OF THE DEADLINE, sec 2108: the window,
+			# the spread's rounds, and a minute and a second a host for the reads,
+			# listings and stopping. An asked phase that ran to the deadline left
+			# the rest to run past it, into make's `timeout`.
+			asked_deadline = deadline - (args.window + (turns + 6) * args.round + 60 + n)
 			for h in hosts:
 				h.read_log()
 				h.rounds = []
@@ -429,19 +508,20 @@ def run(args):
 						continue
 					# THE DEADLINE INSIDE THE PASS: one over 300 hosts' logs on a
 					# loaded machine took longer than what was left of it.
-					if time.monotonic() > deadline:
+					if time.monotonic() > asked_deadline:
 						break
 					h.read_log()
 					if want[h.tag] <= h.asked:
-						asked_at[h.tag] = now - started
+						asked_at[h.tag] = time.monotonic() - started
 						asked_rounds[h.tag] = len(h.rounds)
 				waiting = [h for h in mem if h.tag not in asked_at and h is not profiled]
 				if not waiting or all(len(h.rounds) > asked_limit for h in waiting) \
-				   or now > asked_by or now > deadline:
+				   or now > asked_by or now > asked_deadline:
 					break
 				time.sleep(1.0)
 			short = {h.tag: len(want[h.tag] - h.asked) for h in mem
 			         if h.tag not in asked_at and h is not profiled}
+			phase("asked")
 			result["asked_s"] = quantiles(list(asked_at.values()))
 			result["asked_rounds"] = quantiles(list(asked_rounds.values()))
 			result["asked_short"] = short
@@ -453,20 +533,25 @@ def run(args):
 			         "; short: " + ", ".join("%s %d" % kv for kv in sorted(short.items())[:12])),
 			      flush=True)
 
-			# THE WINDOW: CPU, transfer and rounds over --window seconds.
-			for h in hosts:
-				h.read_log()
-				h.rounds = []
-			held_before = {h.tag: len(h.held) for h in hosts}
+			# THE WINDOW: CPU, transfer and rounds over --window seconds -- the
+			# rounds, their parts and reconciliation counted from the lines the
+			# hosts stamped within it, however late the reader comes to them.
+			w0_wall = time.time()
 			t0 = {h.tag: h.ticks() for h in hosts}
 			x0 = {h.tag: h.transfer() for h in hosts}
 			w0 = time.monotonic()
+			for h in hosts:
+				h.read_log(until=w0_wall)
+				h.rounds = []
+				h.parts = []
+				h.reconcile = {}
+			held_before = {h.tag: len(h.held) for h in hosts}
 			# THE PROFILE OVER THE WINDOW ALONE: a start, which applies the whole
 			# journal, is not what a round costs.
 			if profiled:
 				subprocess.run(["callgrind_control", "-i", "on", str(profiled.proc.pid)],
 				               capture_output=True, timeout=60)
-			time.sleep(max(0.0, min(args.window, deadline - time.monotonic() - 60)))
+			time.sleep(max(0.0, min(args.window - (time.monotonic() - w0), deadline - time.monotonic() - 60)))
 			if profiled:
 				subprocess.run(["callgrind_control", "-d", str(profiled.proc.pid)],
 				               capture_output=True, timeout=120)
@@ -475,11 +560,13 @@ def run(args):
 			t1 = {h.tag: h.ticks() for h in hosts}
 			x1 = {h.tag: h.transfer() for h in hosts}
 			w1 = time.monotonic()
+			w1_wall = time.time()
+			phase("window")
 			hz = os.sysconf("SC_CLK_TCK")
 			span = w1 - w0
 			cpu, rss, per_round, round_ms, cpu_round, rounds_seen = {}, {}, {}, [], {}, {}
 			for h in hosts:
-				h.read_log()
+				h.read_log(until=w1_wall)
 				if h is profiled:
 					continue
 				round_ms += h.rounds
@@ -510,6 +597,13 @@ def run(args):
 			in_window = [ms for h in hosts if h is not profiled for ms, _ in h.held[held_before[h.tag]:]]
 			result["held_in_window"] = len(in_window)
 			result["held_in_window_max"] = max(in_window) if in_window else 0
+			# THE LONGEST IN THE WINDOW, said apart from a start's (sec 2108).
+			held_window = sorted(((ms, h.tag, w) for h in hosts if h is not profiled
+			                      for ms, w in h.held[held_before[h.tag]:]), reverse=True)
+			if held_window:
+				print("scale: loop held in the window: %d warning(s), the longest:%s"
+				      % (len(held_window), "".join("\nscale:   %s %d ms: %s" % (t, ms, w)
+				                                   for ms, t, w in held_window[:3])), flush=True)
 			result["cpu_pct"] = quantiles([v for k, v in cpu.items() if k != "r"])
 			result["cpu_pct_root"] = cpu.get("r")
 			result["cpu_s_per_round"] = quantiles([v for k, v in cpu_round.items() if k != "r"])
@@ -534,6 +628,7 @@ def run(args):
 			                                                   key=lambda kv: -kv[1])))
 			print("scale: a round's own time, every host: %s" % fmt(result["round_ms"], " ms", 0),
 			      flush=True)
+			round_parts(hosts, profiled, result)
 			# RECONCILIATION BY MESSAGE, counted once at the member that asked:
 			# asks and KiB asked and answered per member a round (sec 2093).
 			moved = {}
@@ -582,6 +677,7 @@ def run(args):
 			# THE LISTINGS THAT NAME EVERY HOST, each page asked until the last:
 			# `list responsible` and `list setting-holders` (secs 820, 811), each of
 			# which read every sibling again for each host it named (sec 2067).
+			phase("spread")
 			result["listing_ms"] = {}
 			for verb in ("list responsible x/scale", "list setting-holders x/scale"):
 				began_l, at, pages, named = time.monotonic(), 0, 0, 0
@@ -601,8 +697,10 @@ def run(args):
 				print("scale: `%s` named %d host(s) in %d page(s), %.0f ms" % (verb, named, pages, ms),
 				      flush=True)
 
+			phase("listings")
 			for h in hosts:
 				h.read_log()
+			phase("the last read")
 			held = sorted(((ms, h.tag, what) for h in hosts if h is not profiled for ms, what in h.held),
 			              reverse=True)
 			result["held_count"] = len(held)
@@ -698,6 +796,13 @@ def run(args):
 			alive = [h.tag for h in hosts if h.proc and h.proc.poll() is None]
 			if alive:
 				result.setdefault("failed", []).append("not gone: %s" % alive)
+	phase("stopped")
+	result["phases_s"] = phases
+	result["log_reading_s"] = round(host.reading_s, 1)
+	# WHERE THE RUN'S OWN TIME WENT, sec 2108: a run of 300 hosts outlasted
+	# make's hour with nothing to say which phase held it.
+	print("scale: the run's phases, s: %s; reading the logs %.0f s of them"
+	      % (", ".join("%s %.0f" % kv for kv in phases.items()), host.reading_s), flush=True)
 	if args.json:
 		with open(args.json, "w") as f:
 			json.dump(result, f, indent=1)
@@ -706,6 +811,39 @@ def run(args):
 		return 1 if (args.gate or "not gone" in str(result["failed"])) else 0
 	print("scale: an estate of %d hosts measured" % n)
 	return 0
+
+
+def round_parts(hosts, profiled, result):
+	"""WHERE A ROUND'S TIME WENT, sec 2108, from each host's "a round's parts"
+	in the window: over every round, and over the slowest tenth -- each step's
+	own time and the wait after it, as a share of those rounds' time -- and
+	the slowest three rounds as their hosts said them."""
+	every = [(total, parts, h.tag) for h in hosts if h is not profiled for total, parts in h.parts]
+	if not every:
+		print("scale: a round's parts: none said in the window", flush=True)
+		return
+	every.sort(key=lambda r: -r[0])
+	result["round_parts"] = {}
+	for label, rounds in (("every round", every), ("the slowest tenth", every[:max(1, len(every) // 10)])):
+		total = sum(r[0] for r in rounds) or 1
+		own, waited = {}, {}
+		for _, parts, _ in rounds:
+			for name, (o, w) in parts.items():
+				own[name] = own.get(name, 0) + o
+				waited[name] = waited.get(name, 0) + w
+		top = sorted(own, key=lambda k: -(own[k] + waited[k]))[:8]
+		result["round_parts"][label] = {k: [round(own[k] / len(rounds)), round(waited[k] / len(rounds))]
+		                                for k in top}
+		print("scale: a round's parts, %s (%d, from %d ms), %% of their time own+waited: %s"
+		      % (label, len(rounds), rounds[-1][0], ", ".join("%s %.0f+%.0f" % (k, 100.0 * own[k] / total,
+		                                                                       100.0 * waited[k] / total)
+		                                                      for k in top)), flush=True)
+	result["round_parts_slowest"] = [{"host": t, "ms": total, "parts": parts} for total, parts, t in every[:3]]
+	for total, parts, t in every[:3]:
+		print("scale:   %s %d ms: %s" % (t, total, ", ".join("%s %d+%d" % (k, o, w) for k, (o, w) in
+		                                                         sorted(parts.items(),
+		                                                                key=lambda kv: -sum(kv[1]))[:6])),
+		      flush=True)
 
 
 def profile(hosts, args):
@@ -749,6 +887,8 @@ def main(argv):
 	               help="with --gate, KiB the root's host may move a round, for each host")
 	p.add_argument("--gate", action="store_true", help="fail on a figure past its bound")
 	p.add_argument("--jobs", type=int, default=8)
+	p.add_argument("--nice", type=int, default=19,
+	               help="the daemons' niceness, so this script keeps a share of the machine to read them")
 	p.add_argument("--log-segment", type=int, default=16 << 20)
 	p.add_argument("--deadline", type=float, default=1800.0)
 	p.add_argument("--profile", type=int, default=0, help="gdb samples of one member")
