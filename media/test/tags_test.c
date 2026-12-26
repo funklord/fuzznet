@@ -9,6 +9,7 @@
  * character. Run from the tree's root, where the fixtures are.
  */
 #include "../tags.h"
+#include "../../wire/generated/mp4.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -661,6 +662,22 @@ int main(void)
 		CHECK(!odd, "of a mangled maker's block, IPTC or Matroska a span lies past it");
 		free(mkv);
 		free(plain);
+	}
+
+	/* AN MP4 ITEM'S NEED SAID WHOLE, sec 2095: a `data` box claiming 2^31 + 16
+	 * bytes needs that many, not 2^31 - 1. situc 1.20 held the size to its
+	 * leaf bound before subtracting the header (situ 26.1685); every caller
+	 * here hands its real buffer, which a need past 2^31 exceeds either way. */
+	{
+		static const uint8_t head[16] = { 0x80, 0x00, 0x00, 0x10, 'd', 'a', 't', 'a' };
+		uint32_t need = 0;
+
+		CHECK(fzn_mp4_item_data_required(head, 16u, &need) == SITU_ERR_TRUNCATED && need == 0x80000010u,
+		      "an MP4 item's need past 2^31 was not said whole");
+		if (need != 0x80000010u)
+			fprintf(stderr, "    need %#x\n", need);
+		CHECK(fzn_mp4_item_data_required(head, 3u, &need) == SITU_ERR_TRUNCATED && need == 16u,
+		      "an MP4 item's need was read before its size had arrived");
 	}
 
 	/* Nothing a catalogue reads. */

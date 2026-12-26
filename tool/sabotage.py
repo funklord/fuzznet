@@ -8713,6 +8713,14 @@ SABOTAGES = [
 		"? base + index * stride : base + index * stride;",
 		"element 2^27 of a 32-byte run is element 0 to an unvalidated view -- sec 2060",
 	),
+	# AN ARM'S NEED SAID WHOLE, sec 2095: situc 1.21's `required`.
+	(
+		"situ-required-need-held-to-leaf",
+		"wire/generated/mp4.h",
+		"situ_nonneg_u32(situ_saturate_i64(fzn_mp4_item_data_size_get(view)) - 16)",
+		"situ_nonneg_u32(situ_leaf_u64(fzn_mp4_item_data_size_get(view)) - 16)",
+		"an MP4 item claiming 2^31 + 16 bytes is said to need 2^31 - 1 -- sec 2095",
+	),
 	(
 		"list-deciding-record-kept",
 		"node/records.c",

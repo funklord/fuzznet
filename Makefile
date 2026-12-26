@@ -9367,7 +9367,7 @@ coverage:
 # A DEVELOPER'S SOURCE TREE instead: `make schema SITU_DIR=../situ`, checked
 # against its HEAD (below).
 SITUC ?= situc
-SITU_MIN := 1.20
+SITU_MIN := 1.21
 SITU_DIR ?=
 
 # The spec schemas: hand-written layouts also described as situ schemas and

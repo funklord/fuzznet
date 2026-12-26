@@ -104750,3 +104750,33 @@ listings 58 and 139 ms, no loop held in the window.
 s) alone, so the table holds the ways heard in the last ten minutes -- a pair a host and way, sized
 to the estate -- and its pairs lapse to be taken again. Nothing that never lapses is learnt
 there.
+
+## 2095. The generated code taken to situc 1.21, 2026-12-26 {#situc-1-21}
+
+Status:  settled 2026-12-26
+Decides: situc-1-21
+
+situ 1.21 changes C for eight schemas: a run in a sized arm is walked before its
+elements (situ 26.1683), and `required` says an arm's length and an arithmetic size whole
+rather than held to 2^31 - 1 (26.1685). All 393 generated files under `wire/generated/` are
+1.21's, written by the schema target's own commands as sec 2060 took 1.20; the vendored
+runtime is byte for byte 1.21's and unchanged, its banners now saying so. `SITU_MIN` is 1.21.
+
+**What changed.** Every first line, and in seven headers one line each in a `required`:
+a length read through `situ_leaf_u64` now reads through `situ_saturate_i64` -- `exif`'s JPEG
+segment, `id3`'s v2.4 extended header, `mp4`'s item `data`, `piece_wire`'s erasure cut,
+and the contact estate row and listed act in `contact_card_record`, `contact_devices_wire`
+and `group_act_record`. `contact_request_record`'s C did not move; nor did any validate,
+accessor or walk here, nor any `.situ.wire` or `.situ.map`. The tree commits no C++, Rust,
+Python, PicoLisp or dissector output.
+
+**No input is taken or refused differently.** Every length but one is a `u8` or a `u16`,
+which no bound reached. The one is `mp4`'s `item_data.size`, a `u32`: a box claiming
+2^31 + 16 bytes was said to need 2^31 - 1 and now needs 2^31 + 16. Both of `media/tags.c`'s
+callers hand the real buffer, never 2^31, so both answers are TRUNCATED and the item is
+passed over as before.
+
+**Tests.** `tags_test` asks an item's need past 2^31 directly: at master it fails, `need
+0x7fffffff`; now 0 failures in 67 checks. `make schema` passes against the installed 1.21.
+Sabotage: `situ-required-need-held-to-leaf`, the 1.20 line put back, applied by hand and
+caught by `tags_test`.

@@ -131,7 +131,7 @@ run, a view into a stack buffer whose scope had ended, in a test that had
 passed everything else a dozen times because the bytes were still there.
 
 `make schema` checks the committed schema artifacts against the installed
-`situc` (the situc package, 1.20 or later; `SITU_DIR=../situ` checks against a
+`situc` (the situc package, 1.21 or later; `SITU_DIR=../situ` checks against a
 source tree's commit instead), and `make codegencheck` checks that two security-critical
 functions still compile to the shape they must.
 
