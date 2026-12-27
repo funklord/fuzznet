@@ -92,7 +92,15 @@ struct fzn_gui_catalog {
 	};
 	QList<version> all;
 	QHash<QString, version> known;
-	uint64_t next = 0; /* the version being read, counting down */
+	uint64_t next = 0; /* the version being read, counting down to `floor`, */
+	uint64_t floor = 0; /* the newest listed before, */
+	int at = 0;         /* and the row it goes in */
+	/* HOW THE STORE WAS when it was listed, which a refresh sets beside how it
+	 * is: what opening it said, and its newest version. */
+	fzn_file_catalog_err_t opened = FZN_FILE_CATALOG_OK;
+	uint64_t latest = 0;
+	bool listed = false;
+	QString unanswered; /* what the node last refused to list, said once */
 	bool counting = false;
 
 	/* A READING OF ONE VERSION, or of two side by side. */
@@ -649,8 +657,15 @@ void fzn_catalog_view::read_node()
 
 	m_on->watches.clear();
 	if (fzn_rpc_catalog_watches_each(&m_rpc->c, watch_kept, m_on) != FZN_RPC_OK) {
-		log(tr("The node did not list its watchers: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+		/* AT EVERY REFRESH the same: said when it begins. */
+		const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+		if (why != m_on->unanswered)
+			log(tr("The node did not list its watchers: %1").arg(why));
+		m_on->unanswered = why;
 		m_on->watches.clear();
+	} else {
+		m_on->unanswered.clear();
 	}
 	if (!m_between->isChecked())
 		return;
@@ -659,6 +674,8 @@ void fzn_catalog_view::read_node()
 		log(tr("The node did not list its grants: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		m_on->grants.clear();
 	}
+	const auto were = m_on->hosts;
+
 	m_on->hosts.clear();
 	if (fzn_gui_sibling_list(&m_rpc->c, &siblings) == FZN_RPC_OK)
 		for (size_t i = 0; i < siblings.count; i++) {
@@ -669,15 +686,25 @@ void fzn_catalog_view::read_node()
 			h.name = e.name_len ? QString::fromUtf8(e.name, (int)e.name_len) : hex_of(e.host_pubkey).left(8);
 			m_on->hosts.append(h);
 		}
-	for (QComboBox *c : { m_grant_host, m_pull_host }) {
-		const QSignalBlocker quiet(c);
-		const int was = c->currentIndex();
+	/* THE HOST CHOSEN KEPT, by its key; and with the same hosts a chooser is
+	 * not touched, which may stand open. */
+	const auto same = [](const fzn_gui_catalog::host &a, const fzn_gui_catalog::host &b) {
+		return a.name == b.name && !memcmp(a.key, b.key, 32);
+	};
+	if (!std::equal(were.begin(), were.end(), m_on->hosts.begin(), m_on->hosts.end(), same))
+		for (QComboBox *c : { m_grant_host, m_pull_host }) {
+			const QSignalBlocker quiet(c);
+			const int was = c->currentIndex();
+			int at = 0;
 
-		c->clear();
-		for (const auto &h : std::as_const(m_on->hosts))
-			c->addItem(h.name);
-		c->setCurrentIndex(was >= 0 && was < c->count() ? was : 0);
-	}
+			c->clear();
+			for (const auto &h : std::as_const(m_on->hosts)) {
+				if (was >= 0 && was < (int)were.size() && !memcmp(h.key, were[was].key, 32))
+					at = c->count();
+				c->addItem(h.name);
+			}
+			c->setCurrentIndex(at);
+		}
 	fill_grants();
 	find_pull();
 }
@@ -839,15 +866,52 @@ bool fzn_catalog_view::refresh()
 			all << QString::fromUtf8(g.store);
 		all << m_on->extra;
 		all.removeDuplicates();
-		const QSignalBlocker quiet(m_store);
-		m_store->clear();
-		for (const QString &d : std::as_const(all))
-			m_store->addItem(d == first ? tr("%1 (the usual place)").arg(d) : d, d);
-		const int at = m_store->findData(was);
-		m_store->setCurrentIndex(at >= 0 ? at : 0);
+		QStringList now;
+
+		for (int i = 0; i < m_store->count(); i++)
+			now << m_store->itemData(i).toString();
+		if (all != now) {
+			const QSignalBlocker quiet(m_store);
+
+			m_store->clear();
+			for (const QString &d : std::as_const(all))
+				m_store->addItem(d == first ? tr("%1 (the usual place)").arg(d) : d, d);
+			const int at = m_store->findData(was);
+			m_store->setCurrentIndex(at >= 0 ? at : 0);
+		}
 	}
-	list_versions();
+	take_new();
 	return answered;
+}
+
+/* WHAT IS NEW IN THE STORE, sec 2149, asked at every poll: nothing chosen,
+ * read or shown is let go for it. A version is never written over, so a
+ * store whose newest is the one listed has nothing new; one that opens
+ * otherwise than it did is listed afresh. */
+void fzn_catalog_view::take_new()
+{
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_err_t err;
+	uint64_t latest;
+
+	if (!m_on->listed || m_on->dir != store() || m_on->dir.isEmpty()) {
+		list_versions();
+		return;
+	}
+	memset(&s, 0, sizeof s);
+	err = fzn_file_catalog_store_open(&s, m_on->dir.toUtf8().constData(), 0, &m_on->hash, &m_on->aead, &m_on->rng);
+	latest = err == FZN_FILE_CATALOG_OK ? s.latest : 0;
+	if (err == FZN_FILE_CATALOG_OK)
+		fzn_file_catalog_store_close(&s);
+	if (err != m_on->opened || latest < m_on->latest) {
+		log(tr("The store %1 is not as it was: listed again.").arg(m_on->dir));
+		list_versions();
+		return;
+	}
+	if (latest > m_on->latest)
+		m_on->relist = true;
+	watcher_line();
+	shown_acts();
 }
 
 void fzn_catalog_view::set_store(const QString &dir)
@@ -864,12 +928,14 @@ void fzn_catalog_view::set_store(const QString &dir)
 }
 
 /* THE STORE CHOSEN, opened, and its versions read in steps: the newest
- * first, each counted once. */
-void fzn_catalog_view::list_versions(bool keep_rows)
+ * first, each counted once. With `news` those newer than the newest listed
+ * are put in above it, and what is chosen and shown stays. */
+void fzn_catalog_view::list_versions(bool news)
 {
 	const QString dir = store();
 	fzn_file_catalog_err_t err;
 
+	news = news && m_on->open && m_on->dir == dir;
 	m_on->relist = false;
 	m_on->read->cancel();
 	if (m_on->a_open)
@@ -880,12 +946,19 @@ void fzn_catalog_view::list_versions(bool keep_rows)
 	if (m_on->open)
 		fzn_file_catalog_store_close(&m_on->store);
 	m_on->open = false;
-	m_on->all.clear();
-	m_on->root.clear();
+	/* A LIST STOPPED before it was whole is not gone on with. */
+	m_on->floor = news ? m_on->latest : 0;
+	m_on->at = 0;
+	m_on->listed = true;
+	m_on->latest = 0;
 	m_on->dir = dir;
-	m_versions->setRowCount(0);
 	m_none->hide();
-	if (m_on->mode != fzn_gui_catalog::UNSET && !keep_rows) {
+	if (!news) {
+		m_on->all.clear();
+		m_on->root.clear();
+		m_versions->setRowCount(0);
+	}
+	if (m_on->mode != fzn_gui_catalog::UNSET && !news) {
 		m_rows->hide();
 		m_find->hide();
 		close_detail();
@@ -898,6 +971,12 @@ void fzn_catalog_view::list_versions(bool keep_rows)
 	} else if ((err = fzn_file_catalog_store_open(&m_on->store, dir.toUtf8().constData(), 0, &m_on->hash, &m_on->aead,
 	                                              &m_on->rng))
 	           != FZN_FILE_CATALOG_OK) {
+		/* GONE BETWEEN the poll and this: what was listed is let go. */
+		if (news) {
+			list_versions();
+			return;
+		}
+		m_on->opened = err;
 		m_none->setText(err == FZN_FILE_CATALOG_ERR_ABSENT
 		                        ? tr("No versions are kept in %1 yet. Make the first here, of any folder; diskcfgd's backups "
 		                             "make them every night.")
@@ -911,7 +990,8 @@ void fzn_catalog_view::list_versions(bool keep_rows)
 		log(m_none->text());
 	} else {
 		m_on->open = true;
-		m_on->next = m_on->store.latest;
+		m_on->opened = FZN_FILE_CATALOG_OK;
+		m_on->latest = m_on->next = m_on->store.latest;
 		if (!m_on->store.latest) {
 			m_none->setText(tr("No versions are kept in %1 yet.").arg(dir));
 			m_none->show();
@@ -924,7 +1004,7 @@ void fzn_catalog_view::list_versions(bool keep_rows)
 			}
 			m_on->counting = false;
 			m_on->done = 0;
-			m_on->of = m_on->store.latest;
+			m_on->of = m_on->latest - m_on->floor;
 			m_progress->setRange(0, (int)qMin<uint64_t>(m_on->of, INT32_MAX));
 			m_progress->setValue(0);
 			m_on->reading = true;
@@ -967,7 +1047,7 @@ int fzn_catalog_view::step_versions()
 	auto *on = m_on;
 	const QString key = on->dir + QLatin1Char('\n') + QString::number(on->next);
 
-	if (!on->next) {
+	if (on->next <= on->floor) {
 		on->reading = false;
 		m_progress->hide();
 		m_stop->setVisible(m_on->working);
@@ -978,7 +1058,7 @@ int fzn_catalog_view::step_versions()
 	m_progress->show();
 	m_stop->show();
 	if (!on->counting && on->known.contains(key)) {
-		on->all.append(on->known.value(key));
+		on->all.insert(on->at, on->known.value(key));
 	} else {
 		if (!on->counting) {
 			fzn_gui_catalog::version v;
@@ -988,7 +1068,7 @@ int fzn_catalog_view::step_versions()
 				v.number = on->next;
 				v.damaged = true;
 				v.why = QString::fromUtf8(fzn_file_catalog_err_str(err));
-				on->all.append(v);
+				on->all.insert(on->at, v);
 				log(tr("The version %1 of %2 could not be read: %3").arg(on->next).arg(on->dir, v.why));
 				goto next;
 			}
@@ -1027,12 +1107,14 @@ int fzn_catalog_view::step_versions()
 			fzn_file_catalog_reader_close(&on->a);
 			on->a_open = false;
 			on->counting = false;
-			on->all.append(v);
+			on->all.insert(on->at, v);
 		}
 	}
 next:
-	m_versions->setRowCount((int)on->all.size());
-	version_row(m_versions, (int)on->all.size() - 1, on->all.last());
+	/* A ROW PUT IN moves those below with what is chosen of them. */
+	m_versions->insertRow(on->at);
+	version_row(m_versions, on->at, on->all[on->at]);
+	on->at++;
 	if (on->all.size() == 1)
 		m_versions->selectRow(0);
 	on->next--;

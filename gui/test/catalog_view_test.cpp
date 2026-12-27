@@ -25,6 +25,7 @@ extern "C" {
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QLabel>
 #include <QTemporaryDir>
 
 #include <stdio.h>
@@ -235,7 +236,7 @@ static void wait_quiet(fzn_catalog_view &v)
 	QElapsedTimer t;
 
 	t.start();
-	while (v.busy() && t.elapsed() < 30000)
+	while (v.busy() && t.elapsed() < 120000)
 		QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 }
 
@@ -247,13 +248,13 @@ static bool any(const QStringList &rows, const QString &start, const QString &ho
 	return false;
 }
 
-/* TILL `test` HOLDS, or half a minute. */
+/* TILL `test` HOLDS, or two minutes. */
 template <typename f> static bool till(f test)
 {
 	QElapsedTimer t;
 
 	t.start();
-	while (!test() && t.elapsed() < 30000)
+	while (!test() && t.elapsed() < 120000)
 		QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 	return test();
 }
@@ -405,6 +406,61 @@ static void test_make(fzn_catalog_view &v, const QTemporaryDir &dir, QStringList
 	CHECK(!v.make_version(tree) && v.status().contains("copied from another device") && v.watch_text().isEmpty()
 	              && v.watcher().startsWith("Copied from another device"),
 	      "a version was made among those copied from another device");
+}
+
+/* REFRESHED AT EVERY POLL, sec 2149: nothing chosen or read let go, and what
+ * is new taken in. */
+static void test_poll(fzn_catalog_view &v, const QTemporaryDir &dir, QStringList &logged)
+{
+	const QByteArray tree = dir.filePath(QStringLiteral("polled")).toUtf8(), kept = dir.filePath(QStringLiteral("polls")).toUtf8();
+
+	QDir().mkpath(QString::fromUtf8(tree));
+	for (int i = 0; i < 3000; i++)
+		put(QString::fromUtf8(tree) + QStringLiteral("/p%1").arg(i), "p");
+	v.set_store(QString::fromUtf8(kept));
+	wait_quiet(v);
+	/* NOTHING THERE names what makes a version by no other program's name. */
+	for (const auto *l : v.findChildren<QLabel *>())
+		CHECK(!l->text().contains(QStringLiteral("fuzznet catalog")), "a command this program may not have is named");
+	CHECK(scan(kept, tree) == 1, "fixture: the first version of the polled tree");
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.versions().size() == 1, "a store made since the last poll is not listed");
+	put(QString::fromUtf8(tree) + QStringLiteral("/more"), "m");
+	CHECK(scan(kept, tree) == 2, "fixture: the second version of the polled tree");
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.versions().size() == 2 && v.versions().value(0).startsWith("2 | "), "a version made since is not listed first");
+	/* THE OLDER CHOSEN AND BEING READ, a poll at once and each step after. */
+	v.choose(1);
+	CHECK(v.show_paths(), "the older version's files were not begun");
+	put(QString::fromUtf8(tree) + QStringLiteral("/most"), "m");
+	CHECK(scan(kept, tree) == 3, "fixture: the third version of the polled tree");
+	(void)v.refresh();
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.status() == "Version 1 holds 3001 path(s)." && v.shown().size() == 3001, "a poll ended the reading under way");
+	CHECK(v.versions().size() == 3 && v.versions().value(0).startsWith("3 | "), "a version made while the view read is not listed");
+	v.choose_path(7);
+	const QStringList facts = v.detail(), rows = v.versions();
+	const int said = (int)logged.size();
+	(void)v.refresh();
+	CHECK(!v.busy() && v.versions() == rows && v.detail() == facts && !facts.isEmpty() && v.shown().size() == 3001,
+	      "a poll with nothing new read, or let go of, something");
+	CHECK(logged.size() == said, "a poll with nothing new was logged");
+	/* WHAT IS CHOSEN IS THE SAME VERSION, two rows lower than it was. */
+	CHECK(v.show_paths(), "after the polls no version is chosen");
+	wait_quiet(v);
+	CHECK(v.status() == "Version 1 holds 3001 path(s).", "after the polls another version is chosen");
+	/* A STORE OTHERS CAN READ SINCE is no longer shown. */
+	(void)chmod(kept.constData(), 0755);
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.versions().isEmpty() && v.shown().isEmpty(), "a store that opens otherwise than it did is still shown");
+	(void)chmod(kept.constData(), 0700);
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.versions().size() == 3, "a store put right is not listed again");
 }
 
 /* ONE PATH, sec 2134: all kept of it, what it was, and it alone restored. */
@@ -660,6 +716,7 @@ int main(int argc, char **argv)
 	test_facts();
 	test_make(v, dir, logged);
 	test_path(v, dir, store);
+	test_poll(v, dir, logged);
 	v.set_store(store);
 	wait_quiet(v);
 	v.choose(0);

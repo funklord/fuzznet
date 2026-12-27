@@ -39961,6 +39961,27 @@ SABOTAGES = [
 		"a pull the node forgot by starting again is waited for without end; catalog_view_test -- sec 2135",
 	),
 	(
+		"catalog-view-poll-lists-afresh",
+		"gui/catalog_view.cpp",
+		"\tif (!m_on->listed || m_on->dir != store() || m_on->dir.isEmpty()) {\n",
+		"\tif (1) {\n",
+		"a refresh, called at every poll, lets go of the version chosen and the files being read; catalog_view_test -- sec 2149",
+	),
+	(
+		"catalog-view-poll-sees-nothing-new",
+		"gui/catalog_view.cpp",
+		"\tif (latest > m_on->latest)\n\t\tm_on->relist = true;\n",
+		"",
+		"a version made since the page opened is not listed; catalog_view_test -- sec 2149",
+	),
+	(
+		"catalog-view-poll-store-exposed-since",
+		"gui/catalog_view.cpp",
+		"\tif (err != m_on->opened || latest < m_on->latest) {\n",
+		"\tif (err == FZN_FILE_CATALOG_OK && latest < m_on->latest) {\n",
+		"a store others can read since it was listed is still shown; catalog_view_test -- sec 2149",
+	),
+	(
 		"qtty-render-run-unbounded",
 		"gui/test/qtty_render_test.cpp",
 		"\talarm(RUN_BOUND_S);\n",

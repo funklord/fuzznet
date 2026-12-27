@@ -107667,3 +107667,35 @@ every fetch, and is not the pull's. A catalog kept up comes as a delta (sec 2104
 meet it. The source answers one ask in up to 0.24 s while it makes a million-path version ready;
 the node keeps one pull at a time and does not say from which host; small files packed into shared
 pieces, a pull on a schedule, and encryption by the sender stay with sec 2059's list.
+
+## 2149. The file catalog's view refreshed at every poll, 2026-12-27 {#catalog-view-poll}
+
+Status:  settled 2026-12-27
+Decides: catalog-view-poll
+
+fuzzypickles shows the view since today and asked for two things (its note of 2004Z).
+
+**A refresh let go of what a person was doing.** It cleared the list, the version chosen, the
+files being read and the facts shown, so the page could call it only as it opened, and a version
+made by the nightly backup was not seen until then. It now asks the store how it opens and what
+its newest version is: with nothing new it reads nothing and says nothing; versions made since are
+put in above those listed, what is chosen staying chosen; while files are being read it waits
+until they are. The choosers of a store and of a host are filled again only where what they hold
+changed, since one may stand open, and a node that lists no watchers is logged once and not at
+every poll. A store that opens otherwise than it did, or whose newest is an older one, is listed
+afresh.
+
+**`fuzznet catalog-scan` was named where no version is kept**, in a program whose package has no
+`fuzznet`. The words went with sec 2133: a version is made from the window, and the view says
+that. *Rejected:* a setter for the program's name, as `fzn_catalog_cli` takes one -- no text of
+the view would use it; the test holds that none names a command.
+
+**A list stopped by the person** stays as far as it came; the store chosen again lists it whole.
+
+*Rejected:* inotify on the store -- a second way to learn what a poll already asks, for one
+directory read a poll.
+
+**Tests:** `catalog_view_test` (`test_poll`: a store and versions made between polls, the older
+version chosen and read through two polls, its facts kept, nothing logged, a store others may read
+since). Sabotage: `catalog-view-poll-lists-afresh`, `catalog-view-poll-sees-nothing-new`,
+`catalog-view-poll-store-exposed-since`.

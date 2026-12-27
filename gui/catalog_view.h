@@ -82,8 +82,10 @@ public:
 	void on_log(std::function<void(const QString &line)> log);
 
 	/* The stores, the watcher, the grants and the hosts read afresh, and the
-	 * versions of the store chosen read again in steps. Whether the node
-	 * answered; the store is read whether it did or not. */
+	 * versions made since read in steps above those listed. What is chosen,
+	 * shown or being read stays, so it is called at every poll, as the other
+	 * views' is (sec 2149). Whether the node answered; the store is read
+	 * whether it did or not. */
 	bool refresh();
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
@@ -132,7 +134,8 @@ private:
 	void say(const QString &line);
 	void log(const QString &line);
 	void read_node();
-	void list_versions(bool keep_rows = false);
+	void list_versions(bool news = false);
+	void take_new();
 	int step_versions();
 	int step_paths();
 	int step_changes();
