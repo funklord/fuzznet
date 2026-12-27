@@ -177,8 +177,11 @@ def main(argv):
 				             + bytes([len(title)]) + title)
 				if not got or got[-1][:2] != bytes([0x13, 0]):
 					raise failed("a2: a note added in binary answered %r" % got)
-				got = binary(sock, bytes([0x08, 0x8B]) + bytes([0x5e]) * 32 + bytes([7, 0, 0]))
-				if not got or got[-1][:2] == bytes([0x13, 0]):
+				# WHOLE, with the version and the one seen of sec 2023: without
+				# them it was refused as no notes request, and told nothing.
+				got = binary(sock, bytes([0x08, 0x8B]) + bytes([0x5e]) * 32 + bytes([7, 0, 0])
+				             + bytes(2) + bytes(16))
+				if not got or got[-1][:2] != bytes([0x13, 3]):
 					raise failed("a2: a change to nobody's note was answered %r" % got)
 				expect(sock, "a2", "set setting host x/seen 3", "ok")
 				for sub in subs:

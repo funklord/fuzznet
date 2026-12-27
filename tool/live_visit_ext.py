@@ -160,7 +160,8 @@ def main(argv):
 			if fuzznet:
 				started["h"].stop()
 				up("h", "h3", "1", ["--udp-port=" + port["h"]])
-				if h("get visit-subjects") != "ok whovisits":
+				# `said` among them since the program's own verb takes a visitor.
+				if h("get visit-subjects") != "ok whovisits said":
 					raise failed("e: what takes a visitor here is %r" % h("get visit-subjects"))
 				h("remove setting host visit/audience")
 

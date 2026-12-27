@@ -593,16 +593,19 @@ def main(argv):
 
 			# p: A CLOCK AHEAD, sec 1950: a turn-off stamped by A's clock is older than R's start by
 			# R's, and was never acted on (diskcfgd's hull check). faketime, where there is one.
-			if not shutil.which("faketime"):
-				print("livecheck: p: skipped: no faketime here to put R's clock ahead")
+			# R AT ITS PORT AGAIN either way (sec 2128): what took it over was started without one,
+			# so A could not find it, and q failed wherever this phase was passed over.
+			ahead = "+3600s" if shutil.which("faketime") else None
+			started.pop("rf").stop()
+			os.unlink(r_off)
+			socks["r"] = os.path.join(sock_dir, "r")
+			os.environ["FZN_MACHINE_ID"] = "live-hostup-r"
+			started["r"] = daemon(run, "r7", dirs["r"], socks["r"], fake=ahead,
+			                      extra=["--udp-port=" + port["r"]])
+			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+			if not ahead:
+				print("livecheck: p: SKIPPED: no faketime here to put R's clock ahead")
 			else:
-				started.pop("rf").stop()
-				os.unlink(r_off)
-				socks["r"] = os.path.join(sock_dir, "r")
-				os.environ["FZN_MACHINE_ID"] = "live-hostup-r"
-				started["r"] = daemon(run, "r7", dirs["r"], socks["r"], fake="+3600s",
-				                      extra=["--udp-port=" + port["r"]])
-				polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
 				# CAUGHT UP FIRST: what it holds by then is what it heard while it was off.
 				time.sleep(20.0)
 				began = time.monotonic()
@@ -617,7 +620,6 @@ def main(argv):
 			# silent at once: one sends the wakes, the other says the claim is another's (sec 1947);
 			# the one waking stopped, the other takes the claim and wakes. B joins only now, so no
 			# phase before reads its silence.
-			r_tag = "r" if "r" in started else "rf"
 			os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run")
 			dirs["b"] = os.path.join(scratch, "b")
 			socks["b"] = os.path.join(sock_dir, "b")
@@ -668,7 +670,7 @@ def main(argv):
 			mine_re = re.compile(r"this program wakes the estate's machines")
 			theirs_re = re.compile(r"another program of this machine wakes the estate's machines: not this one")
 			before = {k: len(woke_re.findall(started[k].log())) for k in ("a", "b")}
-			started.pop(r_tag).stop()
+			started.pop("r").stop()
 			packets = 0
 			began = time.monotonic()
 			while time.monotonic() - began < 25.0:

@@ -220,7 +220,9 @@ def main(argv):
 			made = got[0][2:34].hex()
 			renamed = b"renamed in binary"
 			got = binary(socks["s"], bytes([0x08, 0x8B]) + bytes.fromhex(made) + bytes([1])
-			             + len(renamed).to_bytes(2, "big") + renamed)
+			             + len(renamed).to_bytes(2, "big") + renamed
+			             # no version chosen, and none said to be seen (sec 2023)
+			             + bytes(2) + bytes(16))
 			said = ask(socks["s"], "get note " + made)
 			if len(got) != 1 or got[0][:2] != bytes([0x13, 0]) or not said.endswith("renamed%20in%20binary"):
 				raise failed("c4: a title changed in binary answered %r, and the verb %r" % (got, said))
@@ -229,7 +231,8 @@ def main(argv):
 			for at in range(0, len(text), 8000):
 				piece = text[at:at + 8000]
 				got = binary(socks["s"], bytes([0x08, 0x8D]) + bytes.fromhex(made) + len(text).to_bytes(4, "big")
-				             + at.to_bytes(4, "big") + len(piece).to_bytes(2, "big") + piece)
+				             + at.to_bytes(4, "big") + len(piece).to_bytes(2, "big") + piece
+				             + bytes(2) + bytes(16))
 				if len(got) != 1 or got[0][:2] != bytes([0x13, 0]):
 					raise failed("c4: a piece of text at %d answered %r" % (at, got))
 			got = binary(socks["s"], bytes([0x08, 0x86]) + bytes(32) + bytes.fromhex(made))
