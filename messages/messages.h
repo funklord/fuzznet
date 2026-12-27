@@ -163,6 +163,10 @@ typedef struct fzn_messages {
 	 * clients the lines ended. NULL for none. */
 	void (*on_trimmed)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *on_trimmed_ctx;
+	/* EACH MONTH A TRIM LET GO, sec 2136: its lines' bytes and the rule that
+	 * had them go. NULL for none. */
+	fzn_retain_gone_fn on_gone;
+	void *on_gone_ctx;
 	/* WHETHER `contact`'S LINES EVER SETTLE, sec 2007: a group's never do,
 	 * delivered once sealed (sec 629), so they are not put among the lines
 	 * still to settle (sec 1989) -- where 1500 of them were let go at the
@@ -590,6 +594,16 @@ fzn_messages_err_t fzn_messages_wanted(const fzn_messages_t *m, const fzn_retain
                                        size_t n_rules, uint64_t now_ms,
                                        const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
                                        int *wanted);
+
+/* THE RULE THAT HOLDS `contact`'S MONTH `epoch` HERE, sec 2136, among
+ * `rules` (selected as above), into `*rule`: 1; 0 where none does -- no
+ * message rule reaches it, and it is held because nothing lets it go. The
+ * first keep reaching it, an age held against the month's end; else the
+ * keep policy. A size or a count holds a month as far as it is asked here:
+ * which of a conversation's months a count still reaches is the trim's walk
+ * of its lines, and what is fetched is what `wanted` let through. */
+int fzn_messages_holder(const fzn_retain_rule_t *rules, size_t n_rules, uint64_t now_ms,
+                        const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, fzn_retain_rule_t *rule);
 
 /* A LINE'S ITEM, sec 615: the line `device` wrote ending at `seq` (a
  * listing's `device` and `seq`), as its device signed it -- the bytes

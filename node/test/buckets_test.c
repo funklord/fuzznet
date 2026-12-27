@@ -959,9 +959,45 @@ static void note_took_for(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN],
 static fzn_reconcile_err_t push_a_to_b_counted(fzn_reconcile_bucket_tally_t *t)
 {
 	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
-	const fzn_reconcile_sent_t sent = { NULL, NULL, note_took_for };
+	const fzn_reconcile_sent_t sent = { NULL, NULL, note_took_for, NULL };
 
 	return fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, NULL, &sent, to_b, NULL, reply, sizeof(reply), t);
+}
+
+/* A KIND THAT DOES NOT SEND A MONTH, sec 2137: passed over with nothing asked of the peer for
+ * it, and the others sent. */
+static size_t sends_asked;
+
+static int not_month_781(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+{
+	(void)ctx;
+	(void)subject;
+	sends_asked++;
+	return month != 781u;
+}
+
+static void test_a_push_passes_over_what_is_not_sent(void)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	const fzn_reconcile_sent_t sent = { NULL, NULL, NULL, not_month_781 };
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t t;
+
+	fresh();
+	memset(sender_a, 0xa0, sizeof(sender_a));
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	wanted_months_below = 0;
+	sends_asked = 0;
+	subject_of(s1, 50);
+	subject_of(s2, 51);
+	CHECK(add_n(&A, s1, 780u, 0u, 25u) && add_n(&A, s2, 781u, 1u, 25u), "fixture: one item in each of two months");
+	CHECK(fzn_reconcile_push(&A, FZN_BUCKETS_MESSAGES, NULL, NULL, &sent, to_b, NULL, reply, sizeof(reply), &t)
+	              == FZN_RECONCILE_OK && t.sent == 1u && t.passed == 1u && sends_asked == 2u,
+	      "the month the kind does not send went, or the other did not");
+	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && t.sent == 1u,
+	      "the month passed over was not sent once the kind sends it");
 }
 
 /* THE PUSHER COUNTS FOR THE RECEIVER'S RULE, sec 2102: each piece B takes,
@@ -2587,6 +2623,7 @@ int main(void)
 	test_a_push_to_a_bucket_let_go();
 	test_a_push_tells_its_kind();
 	test_a_push_counted_for_the_peers_rule();
+	test_a_push_passes_over_what_is_not_sent();
 	test_what_is_settled_is_not_asked_again();
 	test_a_bucket_is_gone_on_with();
 	test_ids_served_leave_the_buckets_room();

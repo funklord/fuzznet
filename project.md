@@ -104171,14 +104171,11 @@ a bucket and when it is done (`fzn_reconcile_filer_t.taking`); the daemon enters
 holds the month there (`fzn_log_buckets_holder`: the first keep that covers it, else a log policy
 that keeps, else the default), so a copy's fetch, its time and the bytes it lands are that rule's.
 
-**Not attributed yet**, each a `rule_enter` round its work and a class already named
-(`fzn_rule_class_t`): records and streams trims' pruned bytes (`fzn_node_records_trim` reports
-none per rule), message and attachment rules' fetches, named files (sec 1821, whose fetch runs in
-the files' steps after `named_pass` asks it), file catalog pulls (sec 2056), stream and load
-watches, calls at the estate or a group, alarms. A push carries no rule: the pusher does not know
-which of the receiver's rules wants it, so the receiver counts the bytes it kept -- and, since sec
-2099, each piece it takes as served for the rule that took it -- and, since sec 2102, names that
-rule in its answer, so the pusher counts its sending for it too.
+**The other kinds**: attributed since sec 2136 (#rule-load-kinds), and judged and suspended since
+sec 2137. A push carries no rule: the pusher does not know which of the receiver's rules wants it,
+so the receiver counts the bytes it kept -- and, since sec 2099, each piece it takes as served for
+the rule that took it -- and, since sec 2102, names that rule in its answer, so the pusher counts
+its sending for it too.
 
 *Rejected:* the rule's id in the version 3 envelope itself -- a round with no name (a build
 without a log file) would then send none; a rule's index or a store key as its id -- one rule
@@ -105360,8 +105357,7 @@ counted is worse than nothing; asking once a bucket in a message of its own -- a
 more for every bucket pushed, where the answer already goes back; counting the pusher's
 sending as served -- it asked, and served nothing.
 
-**Left:** the other kinds pushed (messages, records) still count nothing per rule (sec 2068);
-they name theirs once they are counted, through the same `pushed`.
+**Left:** nothing: the other kinds pushed, lines and records, name theirs since sec 2136.
 
 **Tests:** `buckets_test` `test_a_push_counted_for_the_peers_rule`: two small items and one in
 pieces pushed counting, and one of a month not wanted; the pusher told of every piece the
@@ -107727,3 +107723,133 @@ The command, a source the census counts now, has `catalog-scan-command-deaf-to-s
 **Left:** headers named with no source of theirs still: `node/stickers`, `node/stickers_binary`,
 `node/log_buckets`, `node/pieces`, `node/piece_buckets`, `node/mend`, `node/fork_follow`,
 `node/twin` and `node/duplicates`, which a consumer of the `daemon` line needs.
+
+## 2136. Every kind of rule's load attributed: lines, records, named files, library copies, catalog pulls, watches, and what each trim lets go, 2026-12-27 {#rule-load-kinds}
+
+Status:  settled 2026-12-27
+Decides: rule-load-kinds
+
+**Why.** The holder, 2026-12-25: "we need to be able to see the load created by a new rule". The
+count of sec 2068 attributed log copies alone, so a rule of any other kind that flooded an estate
+was neither seen (sec 2068) nor judged by a budget (sec 2081).
+
+**Each kind's rule, asked and answered under it.** The asker enters the rule round its asking, so
+both ends count by the one id (sec 2068), and what lands is counted stored:
+
+| load | class | the rule's id is of | label |
+|---|---|---|---|
+| a conversation's month fetched | retain | the first keep that holds the month here (an age against the month's end), else the policy that keeps | the rule |
+| the same with no such rule | default | "lines" | lines no rule lets go |
+| records, alarms, objects | default | "records" | every host's records, alarms and objects |
+| a named file | named | its name | named file NAME |
+| `library/keep`'s copies | default | "library/keep" | copies library/keep has made |
+| a catalog's pull | catalog | the host's key and the root | catalog of xxxxxxxx's ROOT |
+| every host's load | watch | "load" | every host's load watched |
+| a stream of the estate's own hosts | watch | "stream NAME" | stream NAME watched |
+
+A push of lines or records is counted at both ends as a log copy's is (secs 2099, 2102): the
+receiver names its rule in its answer and the pusher counts its sending for it.
+
+**What a trim lets go** is counted as pruned bytes for the rule that had it go -- the first prune
+the newest item is past, else the policy that drops -- told by the module as it goes (`on_gone`,
+messages, attachments, records and streams): a conversation's month with its lines' bytes, a file
+as it leaves the disk, a record, a stream's record.
+
+**What has no load of its own, found in reading.** An attachment rule fetches and pushes nothing:
+a file sent in a conversation is fetched when a person asks for it, so what an attachment rule
+does is let go, which is counted. A messages rule decides what the exchange of conversations
+brings; the estate's journal brings the newest lines to every host whatever the rules say, and
+that share is the journal's, not told apart by rule. A records rule changes what is let go and
+not what is fetched, so the exchange of records is one default and no rule's.
+
+**A file just published waited an hour.** `library/keep` set a file aside for an hour where it
+could not be fetched, and a file's catalogue entry may come a moment before its reference (31 ms,
+measured): it is now looked for at the next pass, and set aside only for what is a refusal.
+
+*Rejected:* counting a person's `fetch file` for a rule -- no rule asked it, and a budget must
+not stop what a person asks once; a contact's or a group's stream as a watch -- outside the
+estate, whose counts are not added up with its hosts'; an id for the records' exchange by kind of
+key -- one exchange brings them all, and an answer names one rule.
+
+**Measured** (`tool/live_rule_kinds.py`, two stores over loopback, the faults build):
+asks at B and served at A agree for every kind, but that an ask sent again is served twice.
+
+| kind | B asked | A served | B stored, bytes |
+|---|---|---|---|
+| three lines | 4 | 4 | 807 |
+| a named file of 300000 bytes | 6 | 6 | 300000 |
+| a library copy of 300000 | 6 | 6 | 300000 |
+| a catalog's pull, one file of 400000 | 15 | 15 | 400000 |
+| a stream watched | 3 | 3 | - |
+| every host's load, looked at once | 1 | 1 | - |
+| records, over the whole run | 373 | 373 | (counted) |
+
+One line pushed alone: B counted one served and 538 bytes stored and asked nothing, A one ask, by
+B's rule's id.
+
+**Tests:** `messages_test` (a month told with its bytes and its rule, a policy's as the policy's;
+the rule that holds a month), `attachments_test`, `records_test` and `streams_test` (what is let
+go told once with its bytes and its rule); `live_rule_kinds` (livecheck-faults): each kind counted
+at both ends by one id, lines pushed counted at the receiver as served and at the pusher as its
+asking, and a records rule's trim counted. Sabotage, each built and run by hand: `trim-gone-bytes-untold`,
+`trim-gone-another-rules`, `attachment-gone-untold`, `messages-holder-ageless` (each by its unit
+test), `keep-set-aside-for-its-reference` (by `live_rule_kinds`).
+
+**Left:**
+- A log's own prunes and a note's history trims count no pruned bytes yet.
+- A stream's records are not counted as stored: a ring of 1024 small records, whose asking and
+  answers are.
+- Calls and alarms (classes named by sec 2068) make no load of their own to count: a call's
+  frames are a call's, and an alarm travels as a record.
+
+## 2137. Every kind's rule judged by its budget, stopped by its suspension and resumed, 2026-12-27 {#rule-suspend-kinds}
+
+Status:  settled 2026-12-27
+Decides: rule-suspend-kinds
+
+**Why.** The holder's "evaluation and panic deactivation of impossible (too heavy) rules"
+(2026-12-25): with every kind counted (sec 2136) sec 2081's budgets judge each, and a suspension
+has to stop each.
+
+**A suspension stops the asking**, at the host whose rule it is, so the other end is not asked at
+all; the refusal at the serving end (sec 2081) stays for a host that has not heard. By kind:
+
+- lines: a month the suspended rule holds is not fetched, not taken where it is pushed, and not
+  pushed (`fzn_reconcile_sent_t.sends`, asked before anything is asked of the peer about it).
+  The journal still brings the newest lines to every host.
+- a named file: not asked for, its landing said as waiting on the resume; a fetch begun ends
+  where it stands, its pieces kept.
+- `library/keep`: no copy begun, and the one begun waits. A copy whose reference came is kept.
+- a catalog's pull: refused naming the resume; one running stops, saying so, and a pull after
+  the resume holds what had come.
+- a stream: `fetch stream` refused naming the resume. The load's watch asks no host and sends no
+  sample, and a view shows how old what it has is.
+- **the records are never suspended**, by the budget or by hand, and by hand is refused in words:
+  the suspension itself, its resume and every alarm travel as records and settings, so a
+  suspended exchange of records could not be seen, nor ended from another host.
+
+Resumed, each asks again at its next pass, and what waited is done. The defaults, the named
+files, catalogs and watches are listed by `rule-budget` and `rule-evaluate` beside the rules.
+The bounds' defaults are unchanged: they are the holder's open question (dirigent 88).
+
+*Rejected:* a suspended kind's work taken from the serving end alone -- the asker would ask each
+round for nothing, 1000 hosts of them; dropping what a suspended rule had fetched -- a suspension
+is never a prune (sec 2081).
+
+**Measured** (`tool/live_rule_kinds.py`): under a budget of one byte moved a day and suspension
+at ten times it, each kind was found heavy, suspended by B alone, and taken up by A for the
+estate; over 12 s (the load's watch 66), at a round every 2 s and with new work waiting, B asked nothing and A served
+nothing for it; resumed, the work was done.
+
+**Tests:** `buckets_test` (a month the kind does not send is passed over and sent once it does);
+`live_rule_kinds`. Sabotage, each built and run by hand: `push-sends-unasked` (by
+`buckets_test`), `lines-rule-suspended-runs`, `records-suspended`, `files-suspended-fetched` (by
+the named file's and by the library's copies), `stream-suspended-asked`,
+`load-watch-suspended-asked`, `catalog-pull-suspended-runs`. Two first tries were not caught and
+said why: a named file and a kept copy were each stopped twice over, by what wants a file and by
+the queue that fetches it, so both now ask one question (`files_suspended`); and the load's watch
+was looked at for 12 s, where a host that refused it once is asked again only a minute later, so
+it is held still for 66 s.
+
+**Left:** a load view on a suspended watch shows old rows and not why (`load-show` says nothing
+of it); at a pusher from before this section a push's bytes still arrive, and are not taken.

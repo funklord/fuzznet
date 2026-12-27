@@ -1541,6 +1541,65 @@ static void count_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 	told_y += memcmp(contact, Y, FZN_PUBKEY_LEN) == 0;
 }
 
+/* WHAT A TRIM LET GO, sec 2136: the bytes and the times told, and the last rule. */
+static uint64_t gone_bytes;
+static size_t gone_told;
+static fzn_retain_rule_t gone_by;
+
+static void note_gone(void *ctx, const fzn_retain_rule_t *by, uint64_t bytes)
+{
+	(void)ctx;
+	gone_told++;
+	gone_bytes += bytes;
+	memset(&gone_by, 0, sizeof(gone_by));
+	if (by)
+		gone_by = *by;
+}
+
+/* EACH MONTH LET GO TOLD WITH ITS BYTES AND THE RULE THAT HAD IT GO, sec 2136: the first prune
+ * its newest line is past, and the drop policy where no keep holds it. */
+static void test_a_trim_told_what_it_let_go(void)
+{
+	fzn_retain_rule_t r[2];
+
+	setup();
+	A.m.on_gone = note_gone;
+	gone_told = 0;
+	gone_bytes = 0;
+	CHECK(write_in(&A, 678u, X, 1u, "july") && write_in(&A, 678u, X, 2u, "july too")
+	              && write_in(&A, 679u, X, 3u, "august") && write_in(&A, 681u, X, 4u, "october"),
+	      "fixture: two lines in July, one in August and one in October");
+	r[0] = rule_of("prune messages count 9");
+	r[1] = rule_of("prune messages age 60d");
+	CHECK(trim(&A, r, 2u) && gone_told == 1u && gone_bytes == 12u && gone_by.limit == FZN_RETAIN_AGE,
+	      "July's two lines were not told as twelve bytes the age let go");
+	r[0] = rule_of("policy messages drop");
+	CHECK(trim(&A, r, 1u) && gone_told == 2u && gone_bytes == 18u && gone_by.kind == FZN_RETAIN_POLICY,
+	      "August was not told as let go by the policy, or July or October was told again");
+	A.m.on_gone = NULL;
+}
+
+/* THE RULE THAT HOLDS A MONTH HERE, sec 2136, for whose load its lines' fetching is. */
+static void test_the_rule_that_holds_a_month(void)
+{
+	fzn_retain_rule_t r[3], held;
+
+	r[0] = rule_of("prune messages age 10d");
+	CHECK(!fzn_messages_holder(r, 1u, OCTOBER_2026, X, 681u, &held), "a prune was said to hold a month");
+	r[0] = rule_of("policy messages drop");
+	r[1] = rule_of("keep messages age 50d");
+	r[2] = rule_of("keep messages contact=5858585858585858585858585858585858585858585858585858585858585858 age 1000d");
+	CHECK(fzn_messages_holder(r, 3u, OCTOBER_2026, X, 681u, &held) && !held.has_contact,
+	      "the first keep reaching the month was not named");
+	CHECK(fzn_messages_holder(r, 3u, OCTOBER_2026, X, 670u, &held) && held.has_contact,
+	      "past the first keep's age, the second was not named");
+	CHECK(!fzn_messages_holder(r, 3u, OCTOBER_2026, Y, 670u, &held),
+	      "another's month was said to be held by x's rule, or by a keep it is past");
+	r[0] = rule_of("policy messages keep");
+	CHECK(fzn_messages_holder(r, 3u, OCTOBER_2026, Y, 670u, &held) && held.kind == FZN_RETAIN_POLICY && !held.drop,
+	      "no keep reaching it, the keep policy was not named");
+}
+
 static void test_trimming_by_age(void)
 {
 	fzn_retain_rule_t r;
@@ -3299,6 +3358,8 @@ int main(void)
 	test_the_same_line_far_apart();
 	test_lines_from_before_marks();
 	test_trimming_by_age();
+	test_a_trim_told_what_it_let_go();
+	test_the_rule_that_holds_a_month();
 	test_the_store_outlives_the_journal();
 	test_a_trimmed_month_keeps_heads_only();
 	test_a_trim_cut_after_the_removal();

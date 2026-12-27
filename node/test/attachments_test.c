@@ -168,6 +168,21 @@ static uint64_t now_ms(void)
 	return fzn_message_epoch_start(681u) + 9ull * 86400000u;
 }
 
+/* WHAT A TRIM LET GO, sec 2136: how often told, the bytes, and the last rule. */
+static uint64_t gone_bytes;
+static size_t gone_told;
+static fzn_retain_rule_t gone_by;
+
+static void note_gone(void *ctx, const fzn_retain_rule_t *by, uint64_t bytes)
+{
+	(void)ctx;
+	gone_told++;
+	gone_bytes += bytes;
+	memset(&gone_by, 0, sizeof(gone_by));
+	if (by)
+		gone_by = *by;
+}
+
 static fzn_attachments_tally_t tally;
 
 static int trim(const fzn_retain_rule_t *r, size_t n)
@@ -207,6 +222,26 @@ static void test_a_hold_is_claimed_and_released_once(void)
 	      "releasing a file not held writes nothing");
 	CHECK(!fzn_file_holds_begun(&H) && fzn_file_holds_begin(&H) && fzn_file_holds_begun(&H),
 	      "the record begins once, and says so");
+}
+
+/* A FILE A RULE LETS GO TOLD WITH ITS BYTES, sec 2136, once: where it leaves the disk, not
+ * where another line of it is let go first. */
+static void test_a_file_let_go_told(void)
+{
+	const fzn_retain_rule_t age = rule("prune attachments age 30d");
+	int added = 0;
+
+	fresh();
+	A.on_gone = note_gone;
+	gone_told = 0;
+	gone_bytes = 0;
+	CHECK(take(0xc1, 1, 678u, 0x01, 10u, &added) && take(0xc2, 2, 678u, 0x01, 10u, &added)
+	              && take(0xc1, 3, 678u, 0x02, 7u, &added) && take(0xc1, 4, 681u, 0x03, 5u, &added),
+	      "fixture: a file of two conversations in July, another in July, and one in October");
+	CHECK(trim(&age, 1u) && tally.removed == 2u && gone_told == 2u && gone_bytes == 17u
+	              && gone_by.limit == FZN_RETAIN_AGE,
+	      "the two files let go were not told, each once with its bytes and the rule");
+	A.on_gone = NULL;
 }
 
 static void test_a_line_noted_once(void)
@@ -436,6 +471,7 @@ int main(void)
 	H.store = &STORE;
 	H.hash = &HASH;
 	test_a_hold_is_claimed_and_released_once();
+	test_a_file_let_go_told();
 	test_a_line_noted_once();
 	test_a_received_name_kept();
 	test_the_rules_let_go_by_the_month();

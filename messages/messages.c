@@ -4044,6 +4044,9 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 	static struct {
 		uint32_t epoch;
 		int stays;
+		uint64_t bytes;
+		/* THE RULE that had its newest line go, for `on_gone`. */
+		const fzn_retain_rule_t *by;
 	} months[TRIM_MONTHS];
 	uint8_t contact[FZN_PUBKEY_LEN];
 	int applies[FZN_RETAIN_RULES_MAX], any = 0, trimmed = 0;
@@ -4067,6 +4070,7 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 	for (i = count_of(m, contact); i > 0u; i--) {
 		entry_t e;
 		int pruned = 0, kept = 0;
+		const fzn_retain_rule_t *by = NULL;
 
 		if (!index_entry(m, contact, i - 1u, &e))
 			return FZN_MESSAGES_ERR_BACKEND;
@@ -4078,8 +4082,11 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 			within = rules[r].all_contacts
 			                 ? all_within(&rules[r], totals, e.epoch, now_us)
 			                 : trim_within(&rules[r], &e, counted[r], bytes[r], now_us);
-			if (rules[r].kind == FZN_RETAIN_PRUNE && !within)
+			if (rules[r].kind == FZN_RETAIN_PRUNE && !within) {
+				if (!pruned)
+					by = &rules[r];
 				pruned = 1;
+			}
 			if (rules[r].kind == FZN_RETAIN_KEEP && within)
 				kept = 1;
 			counted[r]++;
@@ -4092,8 +4099,11 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 				continue;
 			months[n_months].epoch = e.epoch;
 			months[n_months].stays = 0;
+			months[n_months].bytes = 0;
+			months[n_months].by = by;
 			n_months++;
 		}
+		months[k].bytes += e.size;
 		if (kept || (!pruned && !drops))
 			months[k].stays = 1;
 	}
@@ -4112,6 +4122,10 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 			return FZN_MESSAGES_ERR_BACKEND;
 		tally->months++;
 		trimmed = 1;
+		if (m->on_gone)
+			m->on_gone(m->on_gone_ctx,
+			           months[k].by ? months[k].by : fzn_retain_drop_of(rules, n_rules, FZN_RETAIN_MESSAGES),
+			           months[k].bytes);
 	}
 	tally->conversations += (size_t)trimmed;
 	/* TOLD, sec 2012: the lines are shells now, and a list kept open shows
@@ -4246,6 +4260,30 @@ int fzn_messages_keeps(const fzn_retain_rule_t *rules, size_t n_rules,
 		if (rules[r].kind == FZN_RETAIN_KEEP
 		    && fzn_retain_applies_to(rules, n_rules, r, FZN_RETAIN_MESSAGES, contact))
 			return 1;
+	return 0;
+}
+
+int fzn_messages_holder(const fzn_retain_rule_t *rules, size_t n_rules, uint64_t now_ms,
+                        const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, fzn_retain_rule_t *rule)
+{
+	const uint64_t now_us = now_ms * 1000u, end_us = fzn_message_epoch_start(epoch + 1u) * 1000u;
+	const uint64_t age = now_us > end_us ? now_us - end_us : 0u;
+	size_t r;
+
+	if (!contact || !rule || (!rules && n_rules))
+		return 0;
+	for (r = 0; r < n_rules; r++)
+		if (rules[r].kind == FZN_RETAIN_KEEP
+		    && fzn_retain_applies_to(rules, n_rules, r, FZN_RETAIN_MESSAGES, contact)
+		    && (rules[r].limit != FZN_RETAIN_AGE || age <= rules[r].value)) {
+			*rule = rules[r];
+			return 1;
+		}
+	for (r = 0; r < n_rules; r++)
+		if (rules[r].kind == FZN_RETAIN_POLICY && rules[r].data == FZN_RETAIN_MESSAGES && !rules[r].drop) {
+			*rule = rules[r];
+			return 1;
+		}
 	return 0;
 }
 

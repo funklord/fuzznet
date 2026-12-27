@@ -151,6 +151,7 @@ struct held {
 	/* A LIST'S RECORD that decides its member, sec 854: the newest of its
 	 * key of every host's, ties by the greater host. Never let go. */
 	int resolves;
+	size_t len; /* the record's bytes, for `on_gone` */
 };
 
 /* BY KEY, newest first of every host's, ties by the greater host, then
@@ -309,16 +310,81 @@ static int within(const fzn_retain_rule_t *r, const struct held *h, uint64_t now
 	return h->version >= now_ms || (now_ms - h->version) <= r->value / 1000u;
 }
 
+/* EVERY RECORD HELD in `n_buckets` of `list`, grown to fit (sec 704), into `*all`, the
+ * caller's to free: NULL on a failure. */
+static fzn_node_records_err_t gather_held(const fzn_node_records_t *nr, const fzn_bucket_t *list,
+                                          size_t n_buckets, struct held **all, size_t *n_all)
+{
+	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	static uint8_t item[FZN_BUCKETS_ITEM_MAX];
+	struct held *held = NULL;
+	size_t n = 0, cap = 0, i, j;
+
+	*all = NULL;
+	*n_all = 0;
+	for (i = 0; i < n_buckets; i++) {
+		uint64_t pos = 0, total = 0;
+
+		do {
+			size_t got = 0;
+
+			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
+			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
+			    != FZN_BUCKETS_OK) {
+				free(held);
+				return FZN_NODE_RECORDS_BACKEND;
+			}
+			for (j = 0; j < got; j++) {
+				uint8_t subject[FZN_PUBKEY_LEN];
+				uint32_t month = 0;
+				size_t len = 0;
+				fzn_setting_t s;
+
+				/* A RECORD ALREADY LET GO reads as not held, and is passed. */
+				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
+				                     &len, NULL, NULL)
+				            != FZN_BUCKETS_OK
+				    || !fzn_node_records_place(nr, item, len, subject, &month, &s))
+					continue;
+				if (n == cap) {
+					struct held *more;
+
+					cap = cap ? cap * 2u : 64u;
+					more = realloc(held, cap * sizeof(*more));
+					if (!more) {
+						free(held);
+						return FZN_NODE_RECORDS_BACKEND;
+					}
+					held = more;
+				}
+				memcpy(held[n].id, ids[j], FZN_BUCKETS_ID_LEN);
+				memcpy(held[n].host, subject, FZN_PUBKEY_LEN);
+				memcpy(held[n].key, s.key, s.key_len);
+				held[n].key_len = s.key_len;
+				held[n].version = s.version;
+				held[n].resolves = 0;
+				held[n].len = len;
+				n++;
+			}
+			pos += got;
+			if (!got)
+				break;
+		} while (pos < total);
+	}
+	*all = held;
+	*n_all = n;
+	return FZN_NODE_RECORDS_OK;
+}
+
+
 fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
                                              const fzn_retain_rule_t *rules, size_t n,
                                              uint64_t now_ms, size_t *gone)
 {
-	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
-	static uint8_t item[FZN_BUCKETS_ITEM_MAX];
 	static struct members ms[FZN_RETAIN_RULES_MAX];
 	fzn_bucket_t *list = NULL;
 	struct held *all = NULL;
-	size_t room = 0, n_buckets = 0, n_all = 0, cap_all = 0, i, j, r, went = 0;
+	size_t room = 0, n_buckets = 0, n_all = 0, i, r, went = 0;
 	int drops;
 	fzn_node_records_err_t err = FZN_NODE_RECORDS_OK;
 
@@ -352,58 +418,9 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 			free(ms[r].m);
 		return FZN_NODE_RECORDS_BACKEND;
 	}
-	/* EVERY RECORD HELD, grown to fit (sec 704). */
-	for (i = 0; i < n_buckets && err == FZN_NODE_RECORDS_OK; i++) {
-		uint64_t pos = 0, total = 0;
-
-		do {
-			size_t got = 0;
-
-			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
-			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
-			    != FZN_BUCKETS_OK) {
-				err = FZN_NODE_RECORDS_BACKEND;
-				break;
-			}
-			for (j = 0; j < got; j++) {
-				uint8_t subject[FZN_PUBKEY_LEN];
-				uint32_t month = 0;
-				size_t len = 0;
-				fzn_setting_t s;
-
-				/* A RECORD ALREADY LET GO reads as not held, and is passed. */
-				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
-				                     &len, NULL, NULL)
-				            != FZN_BUCKETS_OK
-				    || !fzn_node_records_place(nr, item, len, subject, &month, &s))
-					continue;
-				if (n_all == cap_all) {
-					size_t cap = cap_all ? cap_all * 2u : 64u;
-					struct held *more = realloc(all, cap * sizeof(*more));
-
-					if (!more) {
-						err = FZN_NODE_RECORDS_BACKEND;
-						break;
-					}
-					all = more;
-					cap_all = cap;
-				}
-				memcpy(all[n_all].id, ids[j], FZN_BUCKETS_ID_LEN);
-				memcpy(all[n_all].host, subject, FZN_PUBKEY_LEN);
-				memcpy(all[n_all].key, s.key, s.key_len);
-				all[n_all].key_len = s.key_len;
-				all[n_all].version = s.version;
-				all[n_all].resolves = 0;
-				n_all++;
-			}
-			pos += got;
-			if (!got)
-				break;
-		} while (pos < total && err == FZN_NODE_RECORDS_OK);
-	}
+	err = gather_held(nr, list, n_buckets, &all, &n_all);
 	free(list);
 	if (err != FZN_NODE_RECORDS_OK) {
-		free(all);
 		for (r = 0; r < n; r++)
 			free(ms[r].m);
 		return err;
@@ -433,14 +450,18 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 		                       : 0u;
 	for (i = 0; i < n_all; i++) {
 		int pruned = 0, kept = all[i].resolves;
+		const fzn_retain_rule_t *by = NULL;
 
 		for (r = 0; r < n && !kept; r++) {
 			if (!reaches(&rules[r], &all[i], &ms[r]))
 				continue;
 			if (rules[r].kind == FZN_RETAIN_KEEP && within(&rules[r], &all[i], now_ms))
 				kept = 1;
-			if (rules[r].kind == FZN_RETAIN_PRUNE && !within(&rules[r], &all[i], now_ms))
+			if (rules[r].kind == FZN_RETAIN_PRUNE && !within(&rules[r], &all[i], now_ms)) {
+				if (!pruned)
+					by = &rules[r];
 				pruned = 1;
+			}
 		}
 		if (kept || (!pruned && !drops))
 			continue;
@@ -449,6 +470,8 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 			break;
 		}
 		went++;
+		if (nr->on_gone)
+			nr->on_gone(nr->on_gone_ctx, by ? by : fzn_retain_drop_of(rules, n, FZN_RETAIN_RECORDS), all[i].len);
 	}
 	/* NOT NEEDED, as a trim keeps what decides each member: emptied all
 	 * the same, once in a pass, so the cache never depends on that. */

@@ -65,9 +65,14 @@ typedef struct fzn_stream_record {
 	size_t rendition_len[FZN_STREAM_LEVELS_MAX];
 } fzn_stream_record_t;
 
+struct fzn_retain_rule;
 typedef struct fzn_streams {
 	const fzn_persist_ops_t *store;
 	const fzn_hash_ops_t *hash;
+	/* EACH RECORD A TRIM LET GO, sec 2136: its renditions' bytes, and the rule
+	 * that had it go. NULL for none. */
+	void (*on_gone)(void *ctx, const struct fzn_retain_rule *by, uint64_t bytes);
+	void *on_gone_ctx;
 } fzn_streams_t;
 
 /* A name a stream may have: 1 to FZN_STREAM_NAME_MAX of [a-z0-9_]. */

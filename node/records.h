@@ -73,6 +73,7 @@
 #include "../state/setting.h"
 
 struct fzn_setting;
+struct fzn_retain_rule;
 typedef struct fzn_node_records {
 	const fzn_buckets_t *b;
 	const fzn_sign_ops_t *verify;
@@ -93,6 +94,10 @@ typedef struct fzn_node_records {
 	 * they are set (sec 1037), not here. */
 	fzn_rate_t *rate;
 	void (*held)(const uint8_t *key, size_t key_len);
+	/* EACH RECORD A TRIM LET GO, sec 2136: its bytes, and the rule that had
+	 * it go. NULL for none. */
+	void (*on_gone)(void *ctx, const struct fzn_retain_rule *by, uint64_t bytes);
+	void *on_gone_ctx;
 } fzn_node_records_t;
 
 /* A KEY'S WINDOW, the gate's floor, sec 1049. */

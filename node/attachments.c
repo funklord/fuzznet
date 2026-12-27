@@ -353,6 +353,8 @@ static int within(const fzn_retain_rule_t *r, uint32_t epoch, uint64_t counted, 
 typedef struct month_stay {
 	uint32_t epoch;
 	int stays;
+	/* THE RULE that had its newest go, for `on_gone`. */
+	const fzn_retain_rule_t *by;
 } month_stay_t;
 
 static month_stay_t *stays;
@@ -380,7 +382,7 @@ static int newest_first(const void *x, const void *y)
  * and nothing else names it, then its hold released and the entry marked.
  * 0 when the removal cannot run now. */
 static int let_go(const fzn_attachments_t *a, const uint8_t contact[32], uint64_t i,
-                  uint8_t e[E_LEN], int (*held_elsewhere)(void *ctx, const uint8_t root[32]),
+                  uint8_t e[E_LEN], const fzn_retain_rule_t *by, int (*held_elsewhere)(void *ctx, const uint8_t root[32]),
                   int (*remove)(void *ctx, const uint8_t root[32]), void *ctx,
                   fzn_attachments_tally_t *tally)
 {
@@ -395,6 +397,8 @@ static int let_go(const fzn_attachments_t *a, const uint8_t contact[32], uint64_
 			return 0;
 		}
 		tally->removed++;
+		if (a->on_gone)
+			a->on_gone(a->on_gone_ctx, by, fzn_get_be64(e + E_SIZE));
 	}
 	if (!fzn_file_hold_release(&h, e + E_ROOT, FZN_FILE_HOLD_ATTACHMENT, e + E_HOLD, &left))
 		return 0;
@@ -455,6 +459,7 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 		uint32_t epoch = order[o].epoch;
 		uint64_t size = order[o].size;
 		int pruned = 0, kept = 0;
+		const fzn_retain_rule_t *by = NULL;
 
 		for (r = 0; r < n_rules; r++) {
 			int in;
@@ -462,8 +467,11 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 			if (!applies[r])
 				continue;
 			in = within(&rules[r], epoch, counted[r], bytes[r], s, now_us);
-			if (rules[r].kind == FZN_RETAIN_PRUNE && !in)
+			if (rules[r].kind == FZN_RETAIN_PRUNE && !in) {
+				if (!pruned)
+					by = &rules[r];
 				pruned = 1;
+			}
 			if (rules[r].kind == FZN_RETAIN_KEEP && in)
 				kept = 1;
 			counted[r]++;
@@ -483,6 +491,7 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 			}
 			stays[n_months].epoch = epoch;
 			stays[n_months].stays = 0;
+			stays[n_months].by = by ? by : fzn_retain_drop_of(rules, n_rules, FZN_RETAIN_ATTACHMENTS);
 			n_months++;
 		}
 		if (kept || (!pruned && !drops))
@@ -499,7 +508,7 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 				return 0;
 			if (e[E_RELEASED] || fzn_get_be32(e + E_EPOCH) != stays[k].epoch)
 				continue;
-			let |= let_go(a, contact, i - 1u, e, held_elsewhere, remove, ctx, tally);
+			let |= let_go(a, contact, i - 1u, e, stays[k].by, held_elsewhere, remove, ctx, tally);
 		}
 		gone += (size_t)let;
 	}

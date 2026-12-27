@@ -233,7 +233,7 @@ static size_t a_record(uint8_t *out, uint8_t by, uint8_t about, fzn_scope_t scop
 
 static void test_a_record_filed(void)
 {
-	fzn_node_records_t nr = { &B, &SIGN, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	uint8_t item[FZN_SETTING_MAX], subject[FZN_PUBKEY_LEN], other[FZN_PUBKEY_LEN];
 	uint32_t month = 0, at = fzn_message_epoch_of(clock_ms);
 	size_t len;
@@ -286,7 +286,7 @@ static void test_a_record_filed(void)
 
 static void test_the_verbs(void)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	char want[256];
 	size_t i, shown = 0, rest = 0;
 	int more = 0, more2 = 1;
@@ -426,7 +426,7 @@ static void test_a_record_held_to_its_window(void)
 {
 	static fzn_rate_slot_t slots[8];
 	static fzn_rate_t gate;
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, &gate, on_record_held };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, &gate, on_record_held, NULL, NULL };
 	char line[64];
 	int i, now = 0;
 
@@ -461,10 +461,25 @@ static void test_a_record_held_to_its_window(void)
 	      "a held observation was written twice");
 }
 
+/* WHAT A TRIM LET GO, sec 2136: how often told, the bytes, and the last rule. */
+static uint64_t gone_bytes;
+static size_t gone_told;
+static fzn_retain_rule_t gone_by;
+
+static void note_gone(void *ctx, const fzn_retain_rule_t *by, uint64_t bytes)
+{
+	(void)ctx;
+	gone_told++;
+	gone_bytes += bytes;
+	memset(&gone_by, 0, sizeof(gone_by));
+	if (by)
+		gone_by = *by;
+}
+
 /* TRIMMED BY THE RULES, sec 815. */
 static void test_the_trim(void)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_retain_rule_t rules[4];
 	size_t gone = 0, i;
 	uint8_t item[FZN_SETTING_MAX], other[FZN_PUBKEY_LEN];
@@ -497,11 +512,18 @@ static void test_the_trim(void)
 	/* A COUNT, each key's newest per host: two of aa here stay, the other
 	 * host's one stays, bb's two and the lease stay. */
 	rules[0] = rule("prune records text=seen/ count 2");
+	nr.on_gone = note_gone;
+	gone_told = 0;
+	gone_bytes = 0;
 	CHECK(rules[0].data == FZN_RETAIN_RECORDS
 	              && fzn_node_records_trim(&nr, rules, 1, clock_ms, &gone) == FZN_NODE_RECORDS_OK
 	              && gone == 3u && held_of(&nr, "seen/wlan0/aa") == 3u
 	              && held_of(&nr, "seen/wlan0/bb") == 2u && held_of(&nr, "lease/eth0/cc") == 1u,
 	      "a count of 2 did not keep each key's newest two, per host");
+	/* TOLD, sec 2136: each with its record's bytes, and the rule. All the records here are of
+	 * one shape, as long as the other host's. */
+	CHECK(gone_told == 3u && gone_bytes == 3u * len && gone_by.limit == FZN_RETAIN_COUNT,
+	      "the three let go were not told with their bytes and the count that had them go");
 	/* AN AGE, of one host's alone: this host's older than 2 s go -- aa's
 	 * two at 4 s and 3 s -- and bb's at 2 s and 1 s, the lease and the
 	 * other host's stay. */
@@ -521,11 +543,15 @@ static void test_the_trim(void)
 	/* A KEEP PROTECTS against a policy that drops. */
 	rules[0] = rule("policy records drop");
 	rules[1] = rule("keep records text=lease/ count 1");
+	gone_told = 0;
 	CHECK(rules[0].kind == FZN_RETAIN_POLICY && rules[1].kind == FZN_RETAIN_KEEP
 	              && fzn_node_records_trim(&nr, rules, 2, clock_ms, &gone) == FZN_NODE_RECORDS_OK
 	              && held_of(&nr, "lease/eth0/cc") == 1u && held_of(&nr, "seen/wlan0/bb") == 0u
 	              && held_of(&nr, "seen/wlan0/aa") == 0u,
 	      "a drop policy did not take what no keep held, or took what one did");
+	CHECK(gone_told == gone && gone && gone_by.kind == FZN_RETAIN_POLICY,
+	      "what the policy let go was not told as the policy's");
+	nr.on_gone = NULL;
 	/* A RECORD LET GO stays counted in its bucket, and reads as held to the
 	 * reconcile, so no peer's copy is fetched or pushed back (sec 572). */
 	{
@@ -542,7 +568,7 @@ static void test_the_trim(void)
  * record held; FROM counts what the prefix selects. */
 static void test_a_listing_under_a_prefix(void)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 
 	memset(&node, 0, sizeof(node));
 	memset(&me, 0, sizeof(me));
@@ -599,7 +625,7 @@ static size_t a_clear(uint8_t *out, uint8_t by, uint64_t at, const char *key)
  * read here follows a change that alters what it answers. */
 static void lists_with(fzn_node_records_cache_t *cache)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, cache, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, cache, NULL, NULL, NULL, NULL };
 	fzn_retain_rule_t rules[2];
 	uint8_t item[FZN_SETTING_MAX], other[FZN_PUBKEY_LEN];
 	size_t len, gone = 0;
@@ -695,7 +721,7 @@ static void lists_with(fzn_node_records_cache_t *cache)
  * a station's records are no longer kept. */
 static void test_a_keep_by_list(void)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_retain_rule_t rules[2];
 	size_t gone = 0, i;
 
@@ -816,7 +842,7 @@ static int filed_from(const fzn_node_records_t *nr, uint8_t by, uint64_t at, con
 
 static void objects_with(fzn_node_records_cache_t *cache)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, cache, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, cache, NULL, NULL, NULL, NULL };
 	fzn_node_objects_t o = { &nr, on_changed, NULL, NULL };
 	char name[FZN_NODE_OBJECT_NAME_MAX + 1u], hex[2u * FZN_PUBKEY_LEN + 1u], want[256];
 	uint8_t caller[FZN_PUBKEY_LEN], answered[32];
@@ -1079,8 +1105,8 @@ static int same_listed(const struct listed *a, const struct listed *b)
 static void test_the_cache_resolves_as_the_records(void)
 {
 	static fzn_node_records_cache_t cache;
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL };
-	fzn_node_records_t plain = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
+	fzn_node_records_t plain = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	static const char *const LISTS[] = { "a", "b" };
 	static struct listed cached, read;
 	fzn_retain_rule_t drop = rule("policy records drop");
@@ -1160,8 +1186,8 @@ static void test_the_cache_resolves_as_the_records(void)
 static void test_pages_resumed_are_pages_read(void)
 {
 	static fzn_node_records_cache_t cache;
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL };
-	fzn_node_records_t plain = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
+	fzn_node_records_t plain = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	static char resumed[2048], read[2048];
 	size_t from = 0, pages = 0, differ = 0, i;
 	char line[96];
@@ -1295,7 +1321,7 @@ static int row_says(size_t i, const char *value)
  * reading is granted, removed -- and the text verb reading what binary set. */
 static void test_named_objects_in_binary(void)
 {
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 	fzn_node_objects_t o = { &nr, on_changed, NULL, NULL };
 	static const uint8_t add[] = { 0x15, 0x80, 3, 'f', 'a', 'n', 6, 'o', 'n', '|', 'o', 'f', 'f' };
 	static const uint8_t set_on[] = { 0x15, 0x81, 3, 'f', 'a', 'n', 2, 'o', 'n' };
@@ -1379,7 +1405,7 @@ static int named_backup(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_P
 static void test_the_hostup_holds(void)
 {
 	fzn_node_records_cache_t cache;
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
 	fzn_node_hostup_t n;
 	fzn_node_hostup_state_t st;
 	const uint8_t target[FZN_NODE_HOSTUP_ID_LEN] = { 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33 };
@@ -1625,7 +1651,7 @@ static void on_alarm(void)
 static void test_the_alarms(void)
 {
 	fzn_node_records_cache_t cache;
-	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL };
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
 	fzn_node_alarms_t a = { &nr, NULL, on_alarm };
 	char want[512];
 	uint64_t start;

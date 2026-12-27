@@ -262,6 +262,15 @@ typedef struct fzn_retain_rule {
  * keep. */
 int fzn_retain_policy_drops(const fzn_retain_rule_t *rules, size_t n, fzn_retain_data_t data);
 
+/* THE DROP POLICY of `data` among `rules`, the first, or NULL: the rule what no
+ * keep covers is let go by, where no prune marked it (sec 2136). */
+const fzn_retain_rule_t *fzn_retain_drop_of(const fzn_retain_rule_t *rules, size_t n, fzn_retain_data_t data);
+
+/* WHAT A TRIM LETS GO, told as it goes, sec 2136: `bytes` of one item, or of a
+ * conversation's month, and `by` the rule that had it go -- the first prune
+ * past its limit, or the drop policy. */
+typedef void (*fzn_retain_gone_fn)(void *ctx, const fzn_retain_rule_t *by, uint64_t bytes);
+
 /* Whether `rule` applies to the logs of the node `host` on the machine
  * `machine`: its scope names neither, or names them. sec 480. */
 int fzn_retain_reaches(const fzn_retain_rule_t *rule, const uint8_t host[32],

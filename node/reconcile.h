@@ -430,6 +430,10 @@ typedef struct fzn_reconcile_sent {
 	             const uint8_t *item, size_t len);
 	void *ctx;
 	void (*took_for)(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN], size_t sent, size_t answered);
+	/* WHETHER `subject`'S MONTH IS PUSHED NOW, sec 2137: a bucket whose rule is
+	 * suspended is passed over whole, since a small item offered and refused has
+	 * crossed already. NULL pushes every one the gate lets. */
+	int (*sends)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month);
 } fzn_reconcile_sent_t;
 
 fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

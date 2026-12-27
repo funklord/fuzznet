@@ -513,6 +513,7 @@ fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_reta
 	struct heads_walk w;
 	fzn_streams_err_t err = FZN_STREAMS_OK;
 	size_t i, r, went = 0;
+	const struct fzn_retain_rule *dropping = NULL;
 	int drops = 0;
 
 	if (gone)
@@ -524,8 +525,11 @@ fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_reta
 	if (!s->store->remove)
 		return FZN_STREAMS_ERR_MALFORMED;
 	for (r = 0; r < n; r++)
-		drops |= rules[r].kind == FZN_RETAIN_POLICY && rules[r].data == FZN_RETAIN_STREAMS
-		         && rules[r].drop;
+		if (rules[r].kind == FZN_RETAIN_POLICY && rules[r].data == FZN_RETAIN_STREAMS && rules[r].drop) {
+			drops = 1;
+			if (!dropping)
+				dropping = &rules[r];
+		}
 	memset(&w, 0, sizeof(w));
 	w.s = s;
 	if (!fzn_persist_each(s->store, FZN_PERSIST_STREAM_HEAD, head_walked, &w) || w.failed) {
@@ -547,6 +551,7 @@ fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_reta
 			fzn_stream_record_t rec;
 			uint8_t subject[32];
 			int kept = 0, pruned = 0;
+			const fzn_retain_rule_t *by = NULL;
 
 			if (fzn_streams_get(s, h->name, h->name_len, h->origin, seq, &rec) != FZN_STREAMS_OK)
 				continue;
@@ -556,8 +561,11 @@ fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_reta
 				if (rules[r].kind == FZN_RETAIN_KEEP && rule_within(&rules[r], place, rec.at, now_s))
 					kept = 1;
 				if (rules[r].kind == FZN_RETAIN_PRUNE
-				    && !rule_within(&rules[r], place, rec.at, now_s))
+				    && !rule_within(&rules[r], place, rec.at, now_s)) {
+					if (!pruned)
+						by = &rules[r];
 					pruned = 1;
+				}
 			}
 			place++;
 			if (kept || (!pruned && !drops))
@@ -569,6 +577,14 @@ fzn_streams_err_t fzn_streams_trim(const fzn_streams_t *s, const struct fzn_reta
 				break;
 			}
 			went++;
+			if (s->on_gone) {
+				uint64_t bytes = 0;
+				size_t k;
+
+				for (k = 0; k < rec.levels; k++)
+					bytes += rec.rendition_len[k];
+				s->on_gone(s->on_gone_ctx, by ? by : dropping, bytes);
+			}
 		}
 	}
 	free(w.rows);

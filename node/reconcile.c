@@ -3234,6 +3234,11 @@ static int push_go(fzn_reconcile_talk_t *t)
 			tally->passed++;
 			continue;
 		}
+		/* NOR NOW, sec 2137: its kind holds it back. */
+		if (f->sent && f->sent->sends && !f->sent->sends(f->sent->ctx, k->subject, k->month)) {
+			tally->passed++;
+			continue;
+		}
 		if (f->theirs && filer && settled(filer->settled, SETTLED_PUSHED, f->theirs->digest, k->digest))
 			continue;
 		tally->buckets++;

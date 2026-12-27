@@ -9944,6 +9944,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 980 python3 tool/live_rule_budget.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# AND ONLY BY ITS OWN ESTATE'S HOSTS, sec 2131: a contact and a refused host naming it.
 	@TMPDIR=/dev/shm timeout 340 python3 tool/live_rule_outsider.py $(BUILD_DIR)/faults/fuzznetd
+	@# EVERY OTHER KIND'S LOAD, secs 2136 and 2137: counted at both ends, judged, stopped
+	@# by its suspension and begun again by its resume.
+	@TMPDIR=/dev/shm timeout 1220 python3 tool/live_rule_kinds.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A CALL WHOSE ANSWER'S FIRST SAYING IS LOST, sec 1498: FZN_TUNE_LOSE_ANSWER,
 	@# which only this build reads.
 	@timeout 700 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

@@ -3651,7 +3651,7 @@ static void test_import_vcard(void)
 		{
 			static const fzn_buckets_t read_b = { &OPS, &HASH };
 			static fzn_node_identity_t reader;
-			fzn_node_records_t nr = { &read_b, &SIGN, &reader, frozen_ms, NULL, NULL, NULL, NULL, NULL };
+			fzn_node_records_t nr = { &read_b, &SIGN, &reader, frozen_ms, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
 			char anna_id[65], rline[128];
 			const char *at = NULL;
 

@@ -36,6 +36,10 @@
 typedef struct fzn_attachments {
 	const fzn_persist_ops_t *store;
 	const fzn_hash_ops_t *hash;
+	/* EACH FILE A TRIM REMOVED, sec 2136: its size, and the rule that had
+	 * it go. NULL for none. */
+	fzn_retain_gone_fn on_gone;
+	void *on_gone_ctx;
 } fzn_attachments_t;
 
 /* THE ATTACHMENT `att` A LINE OF `contact`'s CONVERSATION SENT, line `id`

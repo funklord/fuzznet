@@ -1021,6 +1021,7 @@ static size_t rule_budget_local(fzn_origin_t origin, const fzn_request_t *reques
 static int local_rule_hold(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len);
 static int local_rule_rows(int fd, fzn_origin_t origin, int evaluate);
 static int rule_suspended(const uint8_t id[FZN_RULE_ID_LEN]);
+static int files_suspended(const uint8_t id[FZN_RULE_ID_LEN]);
 static void rule_budget_alarms(void);
 struct fzn_retain_rule;
 static size_t weigh_refuse(void *ctx, int estate, const struct fzn_retain_rule *rule, char *reply, size_t cap);
@@ -2698,6 +2699,158 @@ static void rule_of_default(const char *kind, uint8_t id[FZN_RULE_ID_LEN])
 {
 	fzn_rule_id_of(FZN_RULE_DEFAULT, kind, strlen(kind), id);
 }
+
+/* `bytes` STORED here for the rule `id`, its class and words noted. */
+static void rule_stored(const uint8_t id[FZN_RULE_ID_LEN], fzn_rule_class_t cls, const char *label, uint64_t bytes)
+{
+	(void)fzn_rule_load_note(&rule_load, id, cls, label, strlen(label), wall_clock());
+	fzn_rule_load_count(&rule_load, id, FZN_RULE_STORED, bytes, wall_clock());
+}
+
+/* WHAT A TRIM LET GO, sec 2136, counted for the rule that had it go: every
+ * kind's trim tells it here (`fzn_retain_gone_fn`). */
+static void rule_gone(void *ctx, const fzn_retain_rule_t *by, uint64_t bytes)
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	char text[FZN_RETAIN_TEXT_MAX];
+
+	(void)ctx;
+	if (!rule_of_retain(by, id, text, sizeof(text)))
+		return;
+	(void)fzn_rule_load_note(&rule_load, id, FZN_RULE_RETAIN, text, strlen(text), wall_clock());
+	fzn_rule_load_count(&rule_load, id, FZN_RULE_PRUNED, bytes, wall_clock());
+	say(FZN_ENTRY_TRACE, "node/rule-load", "%" PRIu64 " bytes let go, counted for the rule %s", bytes, text);
+}
+
+/* THE RECORDS' DEFAULT, sec 2137: every host fetches every other's records
+ * whatever the rules say -- a records rule only trims -- and by them go the
+ * alarms, the objects, the lists and the named files' pointers. So that load is
+ * the default's, and it is never suspended: a rule suspended is said in one. */
+static int rule_is_records(const uint8_t id[FZN_RULE_ID_LEN])
+{
+	static uint8_t records[FZN_RULE_ID_LEN];
+	static int made;
+
+	if (!made)
+		rule_of_default("records", records);
+	made = 1;
+	return memcmp(id, records, FZN_RULE_ID_LEN) == 0;
+}
+
+/* A PUSH TAKEN THERE FOR ONE OF THE PEER'S RULES, sec 2102: the piece and its
+ * answer counted for that rule as a fetch's asks are -- asked, bytes up, the
+ * answer's down -- so this host's day of the rule holds what pushing for it cost here, as the
+ * peer's holds what taking it cost there. Its words are the peer's, so it is an id alone here,
+ * judged by its own host (`rule_budget_alarms`). */
+static void rule_push_took(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN], size_t sent, size_t answered)
+{
+	char hex[FZN_RULE_ID_HEX + 1u];
+
+	(void)ctx;
+	fzn_rule_id_hex(rule, hex);
+	fzn_rule_load_count(&rule_load, rule, FZN_RULE_ASKS, 1u, wall_clock());
+	fzn_rule_load_count(&rule_load, rule, FZN_RULE_UP, sent, wall_clock());
+	fzn_rule_load_count(&rule_load, rule, FZN_RULE_DOWN, answered, wall_clock());
+	fzn_meter_rule_count(&traffic, hex, sent, answered, wall_clock());
+	say(FZN_ENTRY_TRACE, "node/rule-load", "a piece pushed, %zu bytes and %zu answered, counted for "
+	    "the rule %s that took it there", sent, answered, hex);
+}
+
+/* A PIECE PUSHED HERE TAKEN FOR THE RULE `id`, sec 2099: the request carrying it is counted as
+ * served for that rule once it is answered (`metered_remote`), and the rule named to a pusher
+ * that asks (sec 2102). 1, as a filer's `pushed` answers. */
+static int rule_pushed(const uint8_t id[FZN_RULE_ID_LEN], fzn_rule_class_t cls, const char *label,
+                       uint8_t rule[FZN_RECONCILE_RULE_LEN])
+{
+	memcpy(pushed_for.id, id, FZN_RULE_ID_LEN);
+	(void)fzn_rule_load_note(&rule_load, id, cls, label, strlen(label), wall_clock());
+	pushed_for.on = 1;
+	memcpy(rule, id, FZN_RECONCILE_RULE_LEN);
+	return 1;
+}
+
+_Static_assert(FZN_RECONCILE_RULE_LEN == FZN_RULE_ID_LEN, "a rule named in a push's answer is a rule's id");
+
+/* ---- the rule a file is fetched for, sec 2136 ----
+ *
+ * A NAMED FILE, or a copy `library/keep` has made here, is fetched by the file steps as one a
+ * person asked for is: the rule that had it wanted is noted by its root as it is asked, so what
+ * the fetch asks carries the rule and is counted against it. A person's own `fetch file` notes
+ * it theirs, `ruled` 0, whichever rule wanted it before: it is their act, and no rule's
+ * suspension stops it. In memory: who wants it asks again after a restart. */
+static struct file_rule {
+	uint8_t root[FZN_BLOB_HASH_LEN];
+	int ruled;
+	fzn_rule_class_t cls;
+	uint8_t id[FZN_RULE_ID_LEN];
+	char label[FZN_RULE_LABEL_MAX + 1u];
+} *file_rules;
+static size_t n_file_rules, file_rules_room;
+
+static const struct file_rule *file_rule_of(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_file_rules; i++)
+		if (memcmp(file_rules[i].root, root, FZN_BLOB_HASH_LEN) == 0)
+			return &file_rules[i];
+	return NULL;
+}
+
+static void file_rule_forget(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	const struct file_rule *f = file_rule_of(root);
+
+	if (f)
+		file_rules[f - file_rules] = file_rules[--n_file_rules];
+}
+
+static int file_rule_stands(const uint8_t root[FZN_BLOB_HASH_LEN]);
+
+/* `root` WANTED for the rule `text` of `cls`, `label` its words; `text` NULL: by a person. */
+static void file_rule_note(const uint8_t root[FZN_BLOB_HASH_LEN], fzn_rule_class_t cls, const char *text,
+                           const char *label)
+{
+	struct file_rule *f = NULL;
+	size_t i;
+
+	for (i = 0; i < n_file_rules && !f; i++)
+		if (memcmp(file_rules[i].root, root, FZN_BLOB_HASH_LEN) == 0)
+			f = &file_rules[i];
+	/* FULL: those no longer wanted let go first, then grown. */
+	if (!f && n_file_rules == file_rules_room) {
+		for (i = 0; i < n_file_rules;) {
+			if (file_rule_stands(file_rules[i].root))
+				i++;
+			else
+				file_rules[i] = file_rules[--n_file_rules];
+		}
+		if (n_file_rules * 2u >= file_rules_room) {
+			const size_t room = file_rules_room ? 2u * file_rules_room : 16u;
+			struct file_rule *more = realloc(file_rules, room * sizeof(*more));
+
+			if (!more) {
+				say(FZN_ENTRY_WARNING, "node/rule-load", "no memory to note the rule a file is fetched for: "
+				    "its load is counted for none");
+				return;
+			}
+			file_rules = more;
+			file_rules_room = room;
+		}
+	}
+	if (!f) {
+		f = &file_rules[n_file_rules++];
+		memcpy(f->root, root, FZN_BLOB_HASH_LEN);
+	}
+	f->ruled = text != NULL;
+	f->cls = cls;
+	if (text)
+		fzn_rule_id_of(cls, text, strlen(text), f->id);
+	(void)snprintf(f->label, sizeof(f->label), "%s", label ? label : "");
+}
+
+/* THE ID OF THE COPIES `library/keep` HAS MADE: one for every host's. */
+#define RULE_KEEP_COPIES "library/keep"
 
 /* KEPT ACROSS A RESTART in FZN_PERSIST_RULE_LOAD, keyed by the id and zeros:
  * read once the store is there, and written every FZN_RULE_LOAD_SAVE_S and on
@@ -6068,6 +6221,9 @@ static struct line_rules {
 	uint64_t now_ms;
 } line_rules;
 
+static fzn_rule_class_t lines_rule(const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, uint8_t id[FZN_RULE_ID_LEN],
+                                   char *label, size_t cap);
+
 /* A LINE RECONCILED, sec 564: filed by the messages store, waiting when
  * its key is not here yet. */
 static fzn_node_apply_outcome_t line_file(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN],
@@ -6080,8 +6236,12 @@ static fzn_node_apply_outcome_t line_file(void *ctx, const uint8_t contact[FZN_P
 	case FZN_MESSAGES_OK: {
 		/* A LINE FILED FROM A PEER, its conversation named, sec 609. */
 		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		uint8_t rule[FZN_RULE_ID_LEN];
+		char label[FZN_RETAIN_TEXT_MAX];
+		const fzn_rule_class_t cls = lines_rule(contact, epoch, rule, label, sizeof(label));
 		size_t i;
 
+		rule_stored(rule, cls, label, len);
 		for (i = 0; i < FZN_PUBKEY_LEN; i++)
 			(void)snprintf(hex + 2u * i, 3u, "%02x", contact[i]);
 		publish("message", hex);
@@ -6095,6 +6255,68 @@ static fzn_node_apply_outcome_t line_file(void *ctx, const uint8_t contact[FZN_P
 }
 
 static int keeps_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+static const fzn_retain_rule_t *contact_rules(size_t *n);
+
+/* WHAT A CONVERSATION'S LINES COST between this user's hosts, sec 2136, as a
+ * log copy's (sec 2068): counted against the rule that has the month held here,
+ * or the messages' default, which holds what no rule lets go. The exchange by
+ * bucket alone: the journal brings each host every device's new lines whatever
+ * the rules say, and a contact's delivery is theirs. */
+static fzn_rule_class_t lines_rule(const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, uint8_t id[FZN_RULE_ID_LEN],
+                                   char *label, size_t cap)
+{
+	fzn_retain_rule_t r;
+	size_t n = 0;
+	const fzn_retain_rule_t *rules = contact_rules(&n);
+
+	if (fzn_messages_holder(rules, n, wall_ms(), contact, epoch, &r) && rule_of_retain(&r, id, label, cap))
+		return FZN_RULE_RETAIN;
+	rule_of_default("messages", id);
+	(void)snprintf(label, cap, "lines no rule lets go");
+	return FZN_RULE_DEFAULT;
+}
+
+static void lines_taking(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int begun)
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	char label[FZN_RETAIN_TEXT_MAX];
+	fzn_rule_class_t cls;
+
+	(void)ctx;
+	if (!begun) {
+		rule_leave();
+		return;
+	}
+	cls = lines_rule(contact, epoch, id, label, sizeof(label));
+	rule_enter(id, cls, label);
+}
+
+static int lines_pushed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                        uint8_t rule[FZN_RECONCILE_RULE_LEN])
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	char label[FZN_RETAIN_TEXT_MAX];
+	const fzn_rule_class_t cls = lines_rule(contact, epoch, id, label, sizeof(label));
+
+	(void)ctx;
+	return rule_pushed(id, cls, label, rule);
+}
+
+/* A MONTH'S LINES MOVE BETWEEN THE HOSTS NOW, sec 2137: not while the rule holding
+ * them here is suspended. What is held stays, and the journal goes on. */
+static int lines_run(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch)
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	char label[FZN_RETAIN_TEXT_MAX];
+
+	(void)ctx;
+	(void)lines_rule(contact, epoch, id, label, sizeof(label));
+	if (!rule_suspended(id))
+		return 1;
+	say(FZN_ENTRY_DEBUG, "node/rule-budget", "a month of the conversation %02x%02x%02x%02x passed over: the rule holding "
+	    "it here, %s, is suspended", contact[0], contact[1], contact[2], contact[3], label);
+	return 0;
+}
 
 /* A MONTH THIS NODE WOULD HOLD, by its rules, sec 566: one it would trim
  * is not fetched. A store that cannot answer fetches, as before rules were
@@ -6109,11 +6331,11 @@ static int line_wanted(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_
 	 * from the start: with nothing read yet, every restart let one in. */
 	if (!keeps_here(NULL, contact))
 		return 0;
-	return fzn_messages_wanted(&node_messages.m, lr->rules, lr->n, lr->now_ms, contact, epoch,
-	                           &wanted)
-	                       == FZN_MESSAGES_OK
-	               ? wanted
-	               : 1;
+	if (fzn_messages_wanted(&node_messages.m, lr->rules, lr->n, lr->now_ms, contact, epoch, &wanted)
+	            == FZN_MESSAGES_OK
+	    && !wanted)
+		return 0;
+	return lines_run(NULL, contact, epoch);
 }
 
 /* THE MONTHS THE RULES HELD BACK, sec 792: each conversation month a peer
@@ -6880,8 +7102,61 @@ static size_t records_and_decisions_local(void *ctx, fzn_origin_t origin,
 
 /* WHAT THE ROUNDS NEED NOT ASK AGAIN, sec 1882, of each peer in turn. */
 static fzn_reconcile_settled_t rounds_settled;
-static fzn_reconcile_filer_t records_filer = { record_file, NULL, &node_records,
-	                                       NULL,        NULL, NULL, NULL, &rounds_settled, NULL, NULL };
+
+/* THE RECORDS' EXCHANGE, the records' default's, sec 2136: no rule fetches one,
+ * every member holding every other's. */
+static void records_rule(uint8_t id[FZN_RULE_ID_LEN], const char **label)
+{
+	rule_of_default("records", id);
+	*label = "every host's records, alarms and objects";
+}
+
+static void records_taking(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, int begun)
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	const char *label;
+
+	(void)ctx;
+	(void)subject;
+	(void)month;
+	if (!begun) {
+		rule_leave();
+		return;
+	}
+	records_rule(id, &label);
+	rule_enter(id, FZN_RULE_DEFAULT, label);
+}
+
+static int records_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                          uint8_t rule[FZN_RECONCILE_RULE_LEN])
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	const char *label;
+
+	(void)ctx;
+	(void)subject;
+	(void)month;
+	records_rule(id, &label);
+	return rule_pushed(id, FZN_RULE_DEFAULT, label, rule);
+}
+
+static fzn_node_apply_outcome_t records_file_counted(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                                                     const uint8_t *item, size_t len)
+{
+	const fzn_node_apply_outcome_t out = record_file(ctx, subject, month, item, len);
+	uint8_t id[FZN_RULE_ID_LEN];
+	const char *label;
+
+	if (out == FZN_NODE_APPLY_APPLIED) {
+		records_rule(id, &label);
+		rule_stored(id, FZN_RULE_DEFAULT, label, len);
+	}
+	return out;
+}
+
+static fzn_reconcile_filer_t records_filer = { records_file_counted, NULL, &node_records,
+	                                       NULL,        NULL, NULL, NULL, &rounds_settled, records_taking,
+	                                       records_pushed };
 
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 /* THIS HOST'S LOG AS BUCKET ITEMS, sec 571: its packed segments, and the
@@ -6936,8 +7211,7 @@ static void logs_stored(const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, u
 	char label[FZN_RETAIN_TEXT_MAX];
 	const fzn_rule_class_t cls = logs_rule(subject, month, id, label, sizeof(label));
 
-	(void)fzn_rule_load_note(&rule_load, id, cls, label, strlen(label), wall_clock());
-	fzn_rule_load_count(&rule_load, id, FZN_RULE_STORED, bytes, wall_clock());
+	rule_stored(id, cls, label, bytes);
 }
 
 /* A PIECE PUSHED HERE TAKEN, sec 2099: the rule that holds its month here
@@ -6947,35 +7221,12 @@ static void logs_stored(const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, u
 static int logs_pushed(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
                        uint8_t rule[FZN_RECONCILE_RULE_LEN])
 {
+	uint8_t id[FZN_RULE_ID_LEN];
 	char label[FZN_RETAIN_TEXT_MAX];
-	const fzn_rule_class_t cls = logs_rule(subject, month, pushed_for.id, label, sizeof(label));
+	const fzn_rule_class_t cls = logs_rule(subject, month, id, label, sizeof(label));
 
 	(void)ctx;
-	(void)fzn_rule_load_note(&rule_load, pushed_for.id, cls, label, strlen(label), wall_clock());
-	pushed_for.on = 1;
-	memcpy(rule, pushed_for.id, FZN_RECONCILE_RULE_LEN);
-	return 1;
-}
-
-_Static_assert(FZN_RECONCILE_RULE_LEN == FZN_RULE_ID_LEN, "a rule named in a push's answer is a rule's id");
-
-/* A PIECE OF THIS HOST'S LOG PUSHED, TAKEN THERE FOR ONE OF THE PEER'S RULES, sec 2102: the
- * piece and its answer counted for that rule as a fetch's asks are -- asked, bytes up, the
- * answer's down -- so this host's day of the rule holds what pushing for it cost here, as the
- * peer's holds what taking it cost there. Its words are the peer's, so it is an id alone here,
- * judged by its own host (`rule_budget_alarms`). */
-static void logs_push_took(void *ctx, const uint8_t rule[FZN_RECONCILE_RULE_LEN], size_t sent, size_t answered)
-{
-	char hex[FZN_RULE_ID_HEX + 1u];
-
-	(void)ctx;
-	fzn_rule_id_hex(rule, hex);
-	fzn_rule_load_count(&rule_load, rule, FZN_RULE_ASKS, 1u, wall_clock());
-	fzn_rule_load_count(&rule_load, rule, FZN_RULE_UP, sent, wall_clock());
-	fzn_rule_load_count(&rule_load, rule, FZN_RULE_DOWN, answered, wall_clock());
-	fzn_meter_rule_count(&traffic, hex, sent, answered, wall_clock());
-	say(FZN_ENTRY_TRACE, "node/rule-load", "a piece of this host's log pushed, %zu bytes and %zu answered, counted for "
-	    "the rule %s that took it there", sent, answered, hex);
+	return rule_pushed(id, cls, label, rule);
 }
 
 /* A SUSPENDED RULE TAKES NO NEW WORK, sec 2081: a bucket the rule holding it here would fetch is
@@ -7155,7 +7406,7 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	const fzn_node_apply_t *ap = (const fzn_node_apply_t *)ctx;
 	struct serving_to to = { sender, -1 };
 	fzn_reconcile_gate_t gate = { serves_bucket, &to, SERVES_PIECE };
-	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL, NULL, lines_pushed };
 	fzn_reconcile_server_t srv;
 
 	size_t n;
@@ -8213,14 +8464,13 @@ static size_t routing_local(fzn_origin_t origin, const fzn_request_t *request, c
 /* WHETHER THIS HOST KEEPS `contact`'S LINES by the rules reaching it, sec
  * 613: what a contact's delivery is filed or refused by, and what a
  * member's question about a line it holds is answered by (sec 615). */
-static int keeps_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+static const fzn_retain_rule_t *contact_rules(size_t *n_rules)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
 	static uint64_t read_at;
 	static size_t n;
 	uint64_t now = wall_clock();
 
-	(void)ctx;
 	/* READ ONCE A SECOND: asked for each line an absorb walks, sec 886, and
 	 * gathering the rules reads the settings. */
 	if (now != read_at || !now) {
@@ -8228,6 +8478,24 @@ static int keeps_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 		                               dlog.has_host ? dlog.host : NULL, here_machine(), rules);
 		read_at = now;
 	}
+	*n_rules = n;
+	return rules;
+}
+
+/* WHETHER THE JOURNAL'S LINE of a sibling's is taken as it is read: what `keeps_here` says --
+ * and none in a test (the faults build alone, sec 2136) that has every line come by bucket, so
+ * that exchange is known to have brought it. */
+static int lines_absorbed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	return !FZN_TUNE("LINES_NOT_ABSORBED", 0u, 1u) && keeps_here(ctx, contact);
+}
+
+static int keeps_here(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	size_t n = 0;
+	const fzn_retain_rule_t *rules = contact_rules(&n);
+
+	(void)ctx;
 	return fzn_messages_keeps(rules, n, contact);
 }
 
@@ -8658,6 +8926,16 @@ static int reconcile_begin_part(struct reconcile_peer *rp)
 			rp->lines.ctx = &line_rules;
 			rp->lines.passed_over = line_passed_over;
 			rp->lines.settled = &rounds_settled;
+			rp->lines.taking = lines_taking;
+			rp->lines.pushed = lines_pushed;
+			/* ONE WAY ONLY, in a test (the faults build alone), sec 2136, as LOG_ROUTE. */
+			if (FZN_TUNE("LINES_ROUTE", 0u, 2u) == 2u) {
+				say(FZN_ENTRY_DEBUG, "reconcile", "conversations from %s not fetched: this host only pushes them "
+				    "(FZN_TUNE_LINES_ROUTE)", pt->host);
+				rp->part = RECONCILE_LINES_OUT - 1;
+				skip = 1;
+				break;
+			}
 			err = fzn_reconcile_buckets_begin(rp->rt, &node_messages.buckets, FZN_BUCKETS_MESSAGES, &rp->lines,
 			                                  &rp->bt);
 			break;
@@ -8668,7 +8946,16 @@ static int reconcile_begin_part(struct reconcile_peer *rp)
 		case RECONCILE_LINES_OUT:
 			rp->owed.kept = line_pushed;
 			rp->owed.ctx = &node_messages;
-			rp->owed.took_for = NULL;
+			/* EACH COUNTED FOR THE PEER'S RULE THAT TAKES IT, and none for a rule
+			 * suspended, secs 2136, 2137. */
+			rp->owed.took_for = rule_push_took;
+			rp->owed.sends = lines_run;
+			if (FZN_TUNE("LINES_ROUTE", 0u, 2u) == 1u) {
+				say(FZN_ENTRY_DEBUG, "reconcile", "conversations to %s not pushed: this host only fetches them "
+				    "(FZN_TUNE_LINES_ROUTE)", pt->host);
+				skip = 1;
+				break;
+			}
 			err = fzn_reconcile_push_begin(rp->rt, &node_messages.buckets, FZN_BUCKETS_MESSAGES, &rp->gate, &rp->lines,
 			                               &rp->owed, &rp->bt);
 			break;
@@ -8683,8 +8970,12 @@ static int reconcile_begin_part(struct reconcile_peer *rp)
 			err = fzn_reconcile_buckets_begin(rp->rt, &records_store, FZN_BUCKETS_RECORDS, &records_filer, &rp->bt);
 			break;
 		case RECONCILE_RECORDS_OUT:
+			rp->for_rule.kept = NULL;
+			rp->for_rule.ctx = NULL;
+			rp->for_rule.took_for = rule_push_took;
+			rp->for_rule.sends = NULL;
 			err = fzn_reconcile_push_begin(rp->rt, &records_store, FZN_BUCKETS_RECORDS, &rp->gate, &records_filer,
-			                               NULL, &rp->bt);
+			                               &rp->for_rule, &rp->bt);
 			break;
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 		/* AND LOGS, both ways, sec 571: what this host is served of the
@@ -8719,7 +9010,8 @@ static int reconcile_begin_part(struct reconcile_peer *rp)
 			/* EACH PIECE COUNTED FOR THE PEER'S RULE THAT TAKES IT, sec 2102. */
 			rp->for_rule.kept = NULL;
 			rp->for_rule.ctx = NULL;
-			rp->for_rule.took_for = logs_push_took;
+			rp->for_rule.took_for = rule_push_took;
+			rp->for_rule.sends = NULL;
 			err = fzn_reconcile_push_begin(rp->rt, &logs_store, FZN_BUCKETS_LOGS, &rp->gate, &logs_filer,
 			                               &rp->for_rule, &rp->bt);
 			break;
@@ -10372,11 +10664,12 @@ static void records_trim(uint64_t now)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
 	static uint64_t next_trim;
+	const uint64_t every = FZN_TUNE("TRIM_EVERY", FZND_TRIM_EVERY, 86400u); /* a test's, as the lines' */
 	size_t gathered;
 
-	if (!node_records.b || (now < next_trim && next_trim <= now + FZND_TRIM_EVERY))
+	if (!node_records.b || (now < next_trim && next_trim <= now + every))
 		return;
-	next_trim = now + FZND_TRIM_EVERY;
+	next_trim = now + every;
 	gathered = gather_rules(rules);
 	{
 		static fzn_retain_rule_t mine[FZN_RETAIN_RULES_MAX];
@@ -12726,10 +13019,25 @@ static void named_pass(void)
 		    || !(asked = named_asked_of(r->name)))
 			continue;
 		if (fzn_node_files_held(&files, root, &length) != FZN_NODE_FILES_OK) {
+			uint8_t rule[FZN_RULE_ID_LEN];
+
+			/* SUSPENDED, sec 2137: not asked for, and what its fetch had begun waits (`fetch_files`);
+			 * resumed, the next pass asks. */
+			fzn_rule_id_of(FZN_RULE_NAMED, r->name, strlen(r->name), rule);
+			if (files_suspended(rule)) {
+				named_unlanded(asked, now, 0, "it is suspended as a rule too heavy, until it is resumed");
+				say(FZN_ENTRY_DEBUG, "node/rule-budget", "the named file %s not fetched: suspended", r->name);
+				continue;
+			}
 			named_unlanded(asked, now, 0, "its bytes are awaited from the estate");
 			if (strcmp(asked->ref, r->n.ref) != 0) {
+				char label[FZN_RULE_LABEL_MAX + 1u];
+
 				(void)snprintf(line, sizeof(line), "fetch file %s", r->n.ref);
 				(void)fzn_daemon_local(line, answer, sizeof(answer));
+				/* FETCHED FOR ITS NAME, sec 2136: after the ask, which noted it a person's. */
+				(void)snprintf(label, sizeof(label), "named file %s", r->name);
+				file_rule_note(root, FZN_RULE_NAMED, r->name, label);
 				memcpy(asked->ref, r->n.ref, sizeof(asked->ref));
 				say(FZN_ENTRY_INFO, "node/named", "fetching %s, %llu bytes, for %s", r->name,
 				    (unsigned long long)r->n.length, path);
@@ -29304,12 +29612,13 @@ static void streams_trim(uint64_t now)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX], mine[FZN_RETAIN_RULES_MAX];
 	static uint64_t next_trim;
+	const uint64_t every = FZN_TUNE("TRIM_EVERY", FZND_TRIM_EVERY, 86400u); /* a test's, as the lines' */
 	size_t gathered, n_mine, gone = 0;
 	fzn_streams_err_t err;
 
-	if (!node_streams.store || (now < next_trim && next_trim <= now + FZND_TRIM_EVERY))
+	if (!node_streams.store || (now < next_trim && next_trim <= now + every))
 		return;
-	next_trim = now + FZND_TRIM_EVERY;
+	next_trim = now + every;
 	gathered = gather_rules(rules);
 	n_mine = fzn_retain_select_streams(rules, gathered, dlog.has_host ? dlog.host : NULL,
 	                                   here_machine(), mine);
@@ -30154,6 +30463,40 @@ static size_t host_request(struct host_talk *ht)
 	                    ht->request);
 }
 
+/* A STREAM OF THIS USER'S OWN HOSTS WATCHED is a rule's load, sec 2136: `fetch stream NAME`,
+ * which a view asks again and again, each stream one rule of every host's. A contact's or a
+ * group's is asked of hosts outside the estate, where a rule's name says nothing: not counted. */
+static int stream_rule(size_t f, uint8_t id[FZN_RULE_ID_LEN], char *label, size_t cap)
+{
+	static const uint8_t zero[FZN_PUBKEY_LEN];
+	char text[7u + FZN_STREAM_NAME_MAX + 1u];
+
+	if (stream_fetches[f].group || memcmp(stream_fetches[f].who, zero, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	(void)snprintf(text, sizeof(text), "stream %.*s", (int)stream_fetches[f].name_len, stream_fetches[f].name);
+	fzn_rule_id_of(FZN_RULE_WATCH, text, strlen(text), id);
+	(void)snprintf(label, cap, "%s watched", text);
+	return 1;
+}
+
+/* THE NEXT ASK OF `ht`'S CONVERSATION for its stream's rule, from here until it has left. */
+static int host_talk_rule(const struct host_talk *ht)
+{
+	uint8_t id[FZN_RULE_ID_LEN];
+	char label[FZN_RULE_LABEL_MAX + 1u];
+
+	if (ht->kind != HOST_STREAMS || !stream_rule(ht->items[ht->at], id, label, sizeof(label)))
+		return 0;
+	rule_enter(id, FZN_RULE_WATCH, label);
+	return 1;
+}
+
+static void host_talk_left(void *ctx)
+{
+	(void)ctx;
+	rule_leave();
+}
+
 static void routing_answer(const char *host, const uint8_t *reply, size_t reply_len,
                            uint64_t now);
 static void file_refs_take(const uint8_t *reply, size_t reply_len);
@@ -30182,6 +30525,7 @@ static int host_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uin
 		return 0;
 	*request_len = host_request(ht);
 	meter_asked(&ht->m, *request_len);
+	(void)host_talk_rule(ht);
 	return 1;
 }
 
@@ -30203,6 +30547,14 @@ static void host_talks_begin(void)
 		struct host_talk *ht = &host_talks[host_talks_begun++];
 		size_t len = host_request(ht);
 
+		/* A WATCHED STREAM'S, each request told as it leaves: its rule's until then. The own
+		 * hosts' alone, whose silences count as a round's do. */
+		if (host_talk_rule(ht)) {
+			(void)talk_start_told(&ht->talk, &ht->m, ht->pt, ht->now, host_talk_step, host_talk_over, host_talk_left,
+			                      ht, ht->request, sizeof(ht->request), len);
+			rule_leave();
+			continue;
+		}
 		(void)talk_start_over(&ht->talk, &ht->m, ht->pt, ht->now, host_talk_step,
 		                      host_talk_over, ht->silences, ht, ht->request,
 		                      sizeof(ht->request), len);
@@ -31497,12 +31849,22 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "malformed name who\n");
 	}
 	if (request->parsed == FZN_VERB_FETCH) {
+		uint8_t rule[FZN_RULE_ID_LEN];
+		char label[FZN_RULE_LABEL_MAX + 1u], hex[FZN_RULE_ID_HEX + 1u];
+
 		if (n_stream_fetches == FZND_STREAM_FETCHES_MAX)
 			return (size_t)snprintf(reply, cap, "error too many fetches waiting\n");
 		memcpy(stream_fetches[n_stream_fetches].name, name, name_len);
 		stream_fetches[n_stream_fetches].name_len = name_len;
 		memcpy(stream_fetches[n_stream_fetches].who, who, FZN_PUBKEY_LEN);
 		stream_fetches[n_stream_fetches].group = group;
+		/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: said to who asks, so a view shows why. */
+		if (stream_rule(n_stream_fetches, rule, label, sizeof(label)) && rule_suspended(rule)) {
+			fzn_rule_id_hex(rule, hex);
+			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%s: refused, its rule %s is suspended", label, hex);
+			return (size_t)snprintf(reply, cap, "error watching that stream is suspended as too heavy: "
+			                                    "rule-resume --rule %s\n", hex);
+		}
 		n_stream_fetches++;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -34625,22 +34987,37 @@ static void keep_ask_again(const uint8_t root[FZN_PUBKEY_LEN])
 	unkept_save();
 }
 
+#define KEEP_COPIES_LABEL "copies library/keep has made"
+
 /* `root` fetched to be kept, where it is neither held, being fetched, nor
  * set aside: 1 when a fetch began, so the tick waits on it. */
 static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 {
 	static char reply[FZN_REPLY_MAX + 1u];
 	char arg[8u + 2u * FZN_PUBKEY_LEN + 1u], hex[2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t ref[FZN_NODE_FILE_REF_LEN];
 	fzn_node_file_status_t st;
 	fzn_request_t req;
 	size_t n;
 
 	/* NOR A COPY ANOTHER TRUMPS, where the estate removes them (sec 1704):
 	 * it would be fetched only to be removed. */
-	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK || keep_aside(root, now)
-	    || unkept_at(root) != SIZE_MAX || duplicates_trumped(root))
+	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK) {
+		/* BEGUN BEFORE A RESTART: whose it was is not kept, and its class is kept here. */
+		if (!st.whole && st.wanted && !file_rule_of(root))
+			file_rule_note(root, FZN_RULE_DEFAULT, RULE_KEEP_COPIES, KEEP_COPIES_LABEL);
+		return 0;
+	}
+	if (keep_aside(root, now) || unkept_at(root) != SIZE_MAX || duplicates_trumped(root))
 		return 0;
 	hex_of(root, FZN_PUBKEY_LEN, hex);
+	/* ITS REFERENCE NOT HERE YET, sec 2136: the catalogue's entry may come a moment before it,
+	 * and set aside for that, a file just published was not kept here for an hour. */
+	if (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref)) {
+		say(FZN_ENTRY_DEBUG, "library", "%.16s... is not kept here yet: its reference has not come, looked for at the "
+		    "next pass", hex);
+		return 0;
+	}
 	n = (size_t)snprintf(arg, sizeof(arg), "file %s", hex);
 	memset(&req, 0, sizeof(req));
 	req.parsed = FZN_VERB_FETCH;
@@ -34656,6 +35033,7 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	}
 	say(FZN_ENTRY_INFO, "library", "keeping a copy of %.16s..., as library/keep says", hex);
 	kept_copies.fetching = 1;
+	file_rule_note(root, FZN_RULE_DEFAULT, RULE_KEEP_COPIES, KEEP_COPIES_LABEL);
 	memcpy(kept_copies.root, root, FZN_PUBKEY_LEN);
 	kept_copies.since = now;
 	kept_copies.held = 0;
@@ -34858,6 +35236,18 @@ static void keep_tick(void)
 	if (!classes) {
 		kept_copies.fetching = 0;
 		return;
+	}
+	/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: none begun, and the one begun waits, its wait
+	 * no stall. */
+	{
+		uint8_t rule[FZN_RULE_ID_LEN];
+
+		rule_of_default(RULE_KEEP_COPIES, rule);
+		if (files_suspended(rule)) {
+			kept_copies.since = now;
+			say(FZN_ENTRY_DEBUG, "node/rule-budget", "no copy kept here for library/keep: suspended");
+			return;
+		}
 	}
 	/* ONE AT A TIME: the one begun, while it moves. */
 	if (kept_copies.fetching) {
@@ -35368,6 +35758,11 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 #endif
 		n = fzn_node_files_local(ctx, origin, &req, reply, reply_cap);
 		if (named && n >= 2u && reply[0] == 'o' && reply[1] == 'k') {
+			/* A PERSON'S, sec 2136: a rule that asks this way notes itself after. */
+			if (request->parsed == FZN_VERB_FETCH)
+				file_rule_note(which, FZN_RULE_UNKNOWN, NULL, NULL);
+			else if (request->parsed == FZN_VERB_REMOVE)
+				file_rule_forget(which);
 			if (request->parsed == FZN_VERB_FETCH && left >= 4u && !memcmp(at, " at ", 4u)) {
 				if (fresh)
 					stream_mark(which);
@@ -40036,12 +40431,21 @@ static int load_told_by_another(const uint8_t key[FZN_PUBKEY_LEN], uint64_t ms)
 	return 0;
 }
 
+/* THE HOSTS' LOAD WATCHED, one rule of every host's: what a view asks of the others, and what
+ * they send it, sec 2136. */
+#define LOAD_WATCH_LABEL "every host's load watched"
+static void load_rule(uint8_t id[FZN_RULE_ID_LEN])
+{
+	fzn_rule_id_of(FZN_RULE_WATCH, "load", 4u, id);
+}
+
 static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 {
+	uint8_t rule[FZN_RULE_ID_LEN];
 	const uint64_t ms = mono_ms();
 	const fzn_load_watcher_t *w;
 	uint8_t ask[FZN_LOAD_WATCH_LEN];
-	size_t i, a, len;
+	size_t i, a, k, len;
 
 	/* WHOEVER WATCHES, sent one, its answer waited for by nobody. */
 	while ((w = fzn_load_watchers_due(&load_watchers, ms)) != NULL) {
@@ -40053,7 +40457,13 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 		if (i < npulls && load_measured(ms)) {
 			uint32_t msg = 0;
 
+			load_rule(rule);
+			/* SUSPENDED, sec 2137: the watcher is told nothing, and shows how old what it has is. */
+			if (rule_suspended(rule))
+				continue;
+			rule_enter(rule, FZN_RULE_WATCH, LOAD_WATCH_LABEL);
 			(void)fzn_caller_send(&pulls[i].caller, load_sample, load_sample_len, wall_clock() + 60u, &msg);
+			rule_leave();
 		}
 	}
 	if (!fzn_load_hosts_wanted(&load_hosts, ms)) {
@@ -40089,6 +40499,11 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 	if (!between || !(len = fzn_load_watch_write(load_hosts.every_s, FZN_LOAD_FOR_S, ask, sizeof(ask))))
 		return;
 	load_visits_ask(ms);
+	load_rule(rule);
+	if (rule_suspended(rule)) {
+		say(FZN_ENTRY_TRACE, "node/rule-budget", "no host asked for its load: the watch is suspended");
+		return;
+	}
 	for (i = 0; i < npulls; i++) {
 		const uint8_t *key = pulls[i].pairing.node;
 		fzn_load_host_t *h;
@@ -40102,8 +40517,11 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 		if (a == FZN_NODE_ASKS_MAX)
 			return;
 		memcpy(load_asks[a].key, key, FZN_PUBKEY_LEN);
-		if (!fzn_node_asks_send(&round_asks, &pulls[i].caller, ask, len, wall_clock() + 60u, 3000u, load_answered,
-		                        &load_asks[a]))
+		rule_enter(rule, FZN_RULE_WATCH, LOAD_WATCH_LABEL);
+		k = (size_t)fzn_node_asks_send(&round_asks, &pulls[i].caller, ask, len, wall_clock() + 60u, 3000u, load_answered,
+		                               &load_asks[a]);
+		rule_leave();
+		if (!k)
 			continue;
 		load_asks[a].caller = &pulls[i].caller;
 		fzn_load_host_asked(h, ms);
@@ -51547,6 +51965,8 @@ static void rule_holds_read(void)
 /* 1 where `id` is suspended: by the estate's word, or here alone. */
 static int rule_suspended(const uint8_t id[FZN_RULE_ID_LEN])
 {
+	if (rule_is_records(id))
+		return 0;
 	rule_holds_read();
 	return rule_ids_has(&rule_holds.suspended, id) || rule_ids_has(&rule_holds.here, id);
 }
@@ -51669,7 +52089,7 @@ static int rule_may_suspend(const uint8_t id[FZN_RULE_ID_LEN], const fzn_rule_lo
 	fzn_retain_rule_t r;
 	size_t i;
 
-	if (rule_kept_running(id))
+	if (rule_kept_running(id) || rule_is_records(id))
 		return 0;
 	for (i = 0; i < n_force; i++)
 		if (!memcmp(force[i].id, id, FZN_RULE_ID_LEN))
@@ -51777,7 +52197,7 @@ static void rule_adopt_one(void *ctx, const fzn_node_alarm_t *x)
 	memcpy(h->host, x->host, sizeof(h->host));
 	h->alone = x->level == FZN_NODE_ALARM_ERROR;
 	h->since = x->since;
-	(void)snprintf(h->text, sizeof(h->text), "%s", x->text);
+	(void)snprintf(h->text, sizeof(h->text), "%.*s", (int)sizeof(h->text) - 1, x->text);
 	a->n++;
 }
 
@@ -51819,7 +52239,7 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 		size_t others = 0;
 		int spares = 0;
 
-		if (!h->alone || rule_ids_has(&rule_holds.suspended, h->id) || rule_kept_running(h->id))
+		if (!h->alone || rule_ids_has(&rule_holds.suspended, h->id) || rule_kept_running(h->id) || rule_is_records(h->id))
 			continue;
 		for (k = 0; k < n_force; k++)
 			if (!memcmp(force[k].id, h->id, FZN_RULE_ID_LEN) && fzn_rule_budget_spares(&force[k].rule))
@@ -51972,7 +52392,9 @@ static void rule_budget_alarms(void)
 			(void)snprintf(tail, sizeof(tail), "; suspended: it asks and serves nothing new until it is resumed");
 		else if (!may)
 			(void)snprintf(tail, sizeof(tail), "; it is never suspended by its load: %s",
-			               rule_kept_running(row->id) ? "it is kept running" : "it lets go");
+			               rule_kept_running(row->id)   ? "it is kept running"
+			               : rule_is_records(row->id) ? "the estate's alarms go by it"
+			                                          : "it lets go");
 		else if (v.racing)
 			(void)snprintf(tail, sizeof(tail), "; at %llu times its budget for %llu s, it is suspended after %llu s",
 			               (unsigned long long)budget.over, (unsigned long long)(now - v.racing_since_s),
@@ -52183,14 +52605,16 @@ static int rule_evaluate(void)
 		e->state = rule_state_of(force[i].id, &m, &budget, &v);
 		rule_evaluated_by(e);
 	}
-	/* EACH KIND'S DEFAULT that made load: no rule, and its load is real. */
+	/* EACH KIND'S DEFAULT that made load: no rule, and its load is real. So with a named file, a
+	 * catalog pulled and a watch, sec 2136: no retention rule, and only what made load is known. */
 	for (i = 0; i < rule_load.n; i++) {
 		const fzn_rule_load_row_t *row = &rule_load.rows[i];
 		struct rule_evaluated *e;
 		fzn_rule_measured_t m;
 		fzn_rule_verdict_t v;
 
-		if (row->cls != FZN_RULE_DEFAULT)
+		if (row->cls != FZN_RULE_DEFAULT && row->cls != FZN_RULE_NAMED && row->cls != FZN_RULE_CATALOG
+		    && row->cls != FZN_RULE_WATCH)
 			continue;
 		e = &rows[n++];
 		memcpy(e->id, row->id, FZN_RULE_ID_LEN);
@@ -52312,6 +52736,12 @@ static size_t rule_budget_local(fzn_origin_t origin, const fzn_request_t *reques
 				return (size_t)snprintf(reply, cap, "error that rule lets go: suspending it would make the load grow; "
 				                                    "remove it instead\n");
 			}
+		if (add && rule_is_records(id)) {
+			say(FZN_ENTRY_NOTE, "node/rule-budget", "the rule %.*s was not suspended: the records carry the estate's "
+			    "alarms", (int)n, (const char *)w);
+			return (size_t)snprintf(reply, cap, "error the hosts' records are not suspended: the estate's alarms, "
+			                                    "objects and lists go by them\n");
+		}
 		/* READ FRESH, sec 2097: the holds are read every half minute, and a person's answer is
 		 * owed what the estate says now -- a suspension that arrived since the last read is the
 		 * estate's, and not this host's to lift. */
@@ -57950,9 +58380,40 @@ static uint64_t fetch_progress_ms, fetch_stall_said_ms, fetch_placed_then;
 static size_t fetch_cursor;
 static uint64_t fetch_length;
 
+/* THE RULE THE FETCH UNDER WAY IS FOR, sec 2136: `ruled` 0 for a file a person or a line asked. */
+static struct file_rule fetch_rule;
+
+/* WHETHER THE FILES FETCHED FOR A RULE WAIT, sec 2137: asked by what would want one, and by the
+ * queue that fetches what is wanted already, so neither goes round the other. */
+static int files_suspended(const uint8_t id[FZN_RULE_ID_LEN])
+{
+	return rule_suspended(id);
+}
+
+static int file_rule_stands(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	fzn_node_file_status_t st;
+
+	return fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && !st.whole;
+}
+
 static void fetch_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
+	/* THE LEAVES CHECKED AND WRITTEN, the rule's time too. */
+	if (fetch_rule.ruled)
+		rule_enter(fetch_rule.id, fetch_rule.cls, fetch_rule.label);
 	fzn_node_files_fetching_take(&fetching, (uint32_t)(uintptr_t)ctx, reply, reply_len, wall_ms());
+	if (fetch_rule.ruled)
+		rule_leave();
+}
+
+/* WHAT THE FETCH PLACED, stored for its rule. */
+static void fetch_rule_stored(uint64_t placed)
+{
+	const uint64_t bytes = placed * FZN_BLOB_LEAF_SIZE;
+
+	if (fetch_rule.ruled && placed)
+		rule_stored(fetch_rule.id, fetch_rule.cls, fetch_rule.label, bytes < fetch_length ? bytes : fetch_length);
 }
 
 static void fetch_close_links(void)
@@ -57985,8 +58446,9 @@ static void fetch_stop_for(const uint8_t root[FZN_BLOB_HASH_LEN])
 	fetch_close_links();
 	(void)fzn_node_files_fetching_end(&fetching, &placed, &holders);
 	fetch_active = 0;
-	say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x: its fetch stopped by hand", root[0], root[1], root[2],
-	    root[3]);
+	fetch_rule_stored(placed);
+	say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x: its fetch stopped %s", root[0], root[1], root[2],
+	    root[3], fetch_rule.ruled && rule_suspended(fetch_rule.id) ? "with its rule suspended" : "by hand");
 }
 
 /* A LINK TO `pt`: its caller, on a socket of its own of `pt`'s family. */
@@ -58117,6 +58579,13 @@ static struct pull_target *file_catalog_source(void)
 	return NULL;
 }
 
+/* THE PULL AS A RULE, sec 2136: one source's one root, as every host names it. */
+static struct {
+	uint8_t id[FZN_RULE_ID_LEN];
+	char label[FZN_RULE_LABEL_MAX + 1u];
+	uint64_t counted; /* of the bytes fetched, those counted stored */
+} file_catalog_rule;
+
 static void file_catalog_version_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
 	fzn_file_catalog_pull_take(&file_catalog_pull, FZN_FILE_CATALOG_PULL_ASK_VERSION, (uint32_t)(uintptr_t)ctx, reply,
@@ -58125,8 +58594,33 @@ static void file_catalog_version_answered(void *ctx, const uint8_t *reply, size_
 
 static void file_catalog_blob_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
+	rule_enter(file_catalog_rule.id, FZN_RULE_CATALOG, file_catalog_rule.label);
 	fzn_file_catalog_pull_take(&file_catalog_pull, FZN_FILE_CATALOG_PULL_ASK_BLOB, (uint32_t)(uintptr_t)ctx, reply,
 	                           reply_len, wall_ms());
+	rule_leave();
+}
+
+/* `host`'S CATALOG OF `root`, the rule the pull begun now is for. */
+static void file_catalog_rule_of(const uint8_t host[FZN_PUBKEY_LEN], const char *root)
+{
+	uint8_t text[FZN_PUBKEY_LEN + FZN_FILE_CATALOG_SYNC_ROOT_MAX];
+	const size_t len = strlen(root);
+
+	memcpy(text, host, FZN_PUBKEY_LEN);
+	memcpy(text + FZN_PUBKEY_LEN, root, len);
+	fzn_rule_id_of(FZN_RULE_CATALOG, text, FZN_PUBKEY_LEN + len, file_catalog_rule.id);
+	(void)snprintf(file_catalog_rule.label, sizeof(file_catalog_rule.label), "catalog of %02x%02x%02x%02x's %.70s",
+	               host[0], host[1], host[2], host[3], root);
+	file_catalog_rule.counted = 0;
+}
+
+static void file_catalog_rule_stored(void)
+{
+	const uint64_t fetched = file_catalog_pull.bytes_fetched;
+
+	if (fetched > file_catalog_rule.counted)
+		rule_stored(file_catalog_rule.id, FZN_RULE_CATALOG, file_catalog_rule.label, fetched - file_catalog_rule.counted);
+	file_catalog_rule.counted = fetched;
 }
 
 static void file_catalog_leg_down(void)
@@ -58143,6 +58637,7 @@ static void file_catalog_pull_over(void)
 {
 	const fzn_file_catalog_pull_t *p = &file_catalog_pull;
 
+	file_catalog_rule_stored();
 	file_catalog_leg_down();
 	if (p->stage == FZN_FILE_CATALOG_PULL_DONE)
 		say(FZN_ENTRY_INFO, "catalog/pull",
@@ -58183,6 +58678,11 @@ static void file_catalog_pump(void)
 
 	if (!file_catalog_pulling)
 		return;
+	/* SUSPENDED AS IT RAN, sec 2137: stopped, its pieces kept, which a pull after the resume holds
+	 * already. */
+	if (!fzn_file_catalog_pull_over(&file_catalog_pull) && rule_suspended(file_catalog_rule.id))
+		fzn_file_catalog_pull_stop(&file_catalog_pull, "it was suspended as a rule too heavy: resume it and pull again");
+	file_catalog_rule_stored();
 	if (fzn_file_catalog_pull_over(&file_catalog_pull)) {
 		file_catalog_pull_over();
 		return;
@@ -58205,6 +58705,7 @@ static void file_catalog_pump(void)
 			return;
 		}
 	}
+	rule_enter(file_catalog_rule.id, FZN_RULE_CATALOG, file_catalog_rule.label);
 	while (fzn_node_asks_pending(&round_asks) < FZN_NODE_ASKS_MAX
 	       && fzn_file_catalog_pull_next(&file_catalog_pull, wall_ms(), 1, &kind, &tag, request,
 	                                     sizeof(request), &len))
@@ -58215,6 +58716,7 @@ static void file_catalog_pump(void)
 		                                                               : file_catalog_version_answered,
 		                        (void *)(uintptr_t)tag))
 			fzn_file_catalog_pull_take(&file_catalog_pull, kind, tag, NULL, 0, wall_ms());
+	rule_leave();
 	if (fzn_file_catalog_pull_over(&file_catalog_pull))
 		file_catalog_pull_over();
 }
@@ -58346,6 +58848,16 @@ static int local_file_catalog_pull(int fd, situ_view_t b)
 	memcpy(file_catalog_pull_host, host, FZN_PUBKEY_LEN);
 	if (!file_catalog_source())
 		return local_binary_status(fd, FZN_STATUS_ERROR, "that host is not one this node reaches"), 0;
+	file_catalog_rule_of(host, root);
+	if (rule_suspended(file_catalog_rule.id)) {
+		char said[160], hex[FZN_RULE_ID_HEX + 1u];
+
+		fzn_rule_id_hex(file_catalog_rule.id, hex);
+		(void)snprintf(said, sizeof(said), "that catalog's pull is suspended as a rule too heavy: `rule-resume --rule %s` first",
+		               hex);
+		say(FZN_ENTRY_NOTE, "node/rule-budget", "the pull of %s refused: its rule %s is suspended", root, hex);
+		return local_binary_status(fd, FZN_STATUS_SHEDDING, said), 0;
+	}
 	{
 		const unsigned long window = FZN_TUNE("FETCH_WINDOW", FZND_FETCH_WINDOW, FZND_FETCH_SLOTS);
 
@@ -59045,7 +59557,18 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			fetch_legs[i].fd = -1;
 		table_ready = 1;
 	}
+	/* ITS RULE SUSPENDED AS IT RAN, sec 2137: ended where it stands, what arrived kept, and the
+	 * files other rules want taken up. */
+	if (fetch_active && fetch_rule.ruled && files_suspended(fetch_rule.id)) {
+		uint8_t stopped[FZN_BLOB_HASH_LEN];
+
+		memcpy(stopped, fetching.root, sizeof(stopped));
+		fetch_stop_for(stopped);
+		files.fresh = 1;
+	}
 	if (!fetch_active) {
+		const struct file_rule *fr = NULL;
+
 		if (!files.fresh)
 			return;
 		files.fresh = 0;
@@ -59053,8 +59576,21 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		if (!n)
 			return;
 		/* THE NEXT WANTED FILE IN TURN, so a file several batches long does
-		 * not keep another waiting behind it. */
-		fetch_cursor %= n;
+		 * not keep another waiting behind it -- passing over those whose rule is
+		 * suspended, which wait for its resume. */
+		for (i = 0; i < n; i++) {
+			fr = file_rule_of(wanted_roots[(fetch_cursor + i) % n]);
+			if (!fr || !fr->ruled || !files_suspended(fr->id))
+				break;
+		}
+		if (i == n) {
+			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%zu file(s) wanted, each for a rule suspended: none fetched", n);
+			return;
+		}
+		fetch_cursor = (fetch_cursor + i) % n;
+		memset(&fetch_rule, 0, sizeof(fetch_rule));
+		if (fr)
+			fetch_rule = *fr;
 		/* THE PULL PEERS -- the siblings a round adds among them, sec 586 --
 		 * AND THE CONTACTS SHARING WITH THIS NODE, sec 493 -- a contact's node
 		 * answers for what it made public or shared here -- AND, sec 631's 6b,
@@ -59126,6 +59662,8 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_progress_ms = 0;
 	}
 	/* WHAT THE FETCH WOULD ASK, while the asks have room. */
+	if (fetch_rule.ruled)
+		rule_enter(fetch_rule.id, fetch_rule.cls, fetch_rule.label);
 	while (fzn_node_asks_pending(&round_asks) < FZN_NODE_ASKS_MAX
 	       && fzn_node_files_fetching_next(&fetching, wall_ms(), &k, &tag, request,
 	                                       sizeof(request), &len))
@@ -59134,6 +59672,8 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		                           (unsigned)fzn_node_files_span_deadline_ms(), fetch_answered,
 		                           (void *)(uintptr_t)tag))
 			fzn_node_files_fetching_take(&fetching, tag, NULL, 0, wall_ms());
+	if (fetch_rule.ruled)
+		rule_leave();
 	/* A FETCH PLACING NOTHING, said once a minute with where it stands, sec
 	 * 1166: a fetch logs when it begins and when it ends, and one that did
 	 * neither for minutes (fuzzypickles' inbox 20261114T1121Z) left nothing
@@ -59178,6 +59718,9 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_close_links();
 		err = fzn_node_files_fetching_end(&fetching, &placed, &holders);
 		fetch_active = 0;
+		fetch_rule_stored(placed);
+		if (err == FZN_NODE_FILES_OK && placed)
+			file_rule_forget(r);
 		if (err == FZN_NODE_FILES_OK && placed) {
 			say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x, %llu bytes, whole from %zu peer(s)",
 			    r[0], r[1], r[2], r[3], (unsigned long long)fetch_length, holders);
@@ -64166,8 +64709,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_search.contacts = node_messages.m.store;
 #endif
 					node_messages.keeps = keeps_here;
-					node_messages.m.keeps = keeps_here;
+					node_messages.m.keeps = lines_absorbed;
 					node_messages.m.on_trimmed = lines_trimmed;
+					node_messages.m.on_gone = rule_gone;
 					node_messages.takes_over = takes_over_line;
 					node_messages.tells_read = tells_read;
 					node_messages.unsends = unsends_here;
@@ -64176,6 +64720,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.m.on_text = text_seen;
 					node_messages.file_of = file_of_here;
 					node_attachments.store = store_ops;
+					node_attachments.on_gone = rule_gone;
 					node_attachments.hash = &hash_ops;
 #endif
 					node_messages.refuses = group_refuses;
@@ -64290,6 +64835,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_records.id = &identity;
 				node_records.now_ms = wall_ms;
 				node_records.filed = record_filed;
+				node_records.on_gone = rule_gone;
 				node_records.cache = &node_records_cache;
 				node_objects.records = &node_records;
 				node_objects.changed = object_changed;
@@ -64466,6 +65012,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* APP STREAMS, sec 632. */
 			node_streams.store = node_apply.store;
 			node_streams.hash = &hash_ops;
+			node_streams.on_gone = rule_gone;
 			if (node_groups.log.store && node_groups.log.member)
 				admin.groups = &node_groups;
 			/* A STRANGER'S CONTACT REQUEST, sec 619. */

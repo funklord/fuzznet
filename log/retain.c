@@ -994,6 +994,16 @@ int fzn_retain_policy_drops(const fzn_retain_rule_t *rules, size_t n, fzn_retain
 	return drop;
 }
 
+const fzn_retain_rule_t *fzn_retain_drop_of(const fzn_retain_rule_t *rules, size_t n, fzn_retain_data_t data)
+{
+	size_t i;
+
+	for (i = 0; rules && i < n; i++)
+		if (rules[i].kind == FZN_RETAIN_POLICY && rules[i].data == data && rules[i].drop)
+			return &rules[i];
+	return NULL;
+}
+
 int fzn_retain_rule_selects_entries(const fzn_retain_rule_t *rule)
 {
 	return rule && (rule->levels || rule->subsystem[0] || rule->match_len);
