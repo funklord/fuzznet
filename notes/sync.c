@@ -1087,7 +1087,11 @@ fzn_notes_sync_err_t fzn_notes_sync_pull_step(fzn_notes_pulling_t *p, const uint
 		total = fzn_sync_wire_fzn_notes_sync_writers_total_get(v);
 		/* THE PAGE ASKED, no more than is left, and some of it unless
 		 * none is: a page that moves nothing on would be asked for ever. */
-		if (fzn_sync_wire_fzn_notes_sync_writers_from_get(v) != p->n_writers
+		/* NOR MORE WRITERS THAN A STORE HOLDS NOTES, each having written
+		 * one: the list is kept whole, and a sharer that said four
+		 * thousand million had this host keep all it cared to name
+		 * (sec 2130). */
+		if (total > FZN_NOTES_MAX || fzn_sync_wire_fzn_notes_sync_writers_from_get(v) != p->n_writers
 		    || count > total - (total < p->n_writers ? total : p->n_writers)
 		    || (count == 0u && p->n_writers < total))
 			return pull_end(p, done, FZN_NOTES_SYNC_SHAPE);

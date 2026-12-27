@@ -44,7 +44,9 @@ typedef struct fzn_node_talk {
 	uint8_t *request;      /* the step's, written into for each request */
 	size_t cap;
 	size_t sent;           /* requests sent, the first counted */
+	uint64_t until_ms;     /* the asks' clock past which it is cut, or 0 */
 	int live;
+	int cut;               /* its time was up: the step's last NULL says so */
 } fzn_node_talk_t;
 
 /* START: send `request_len` bytes already in `request` -- the exchange's
@@ -61,5 +63,11 @@ int fzn_node_talk_start_sent(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_c
                              uint64_t expires_at, unsigned timeout_ms, fzn_node_talk_step_fn step,
                              fzn_node_talk_over_fn over, void (*sent)(void *ctx), void *ctx, uint8_t *request,
                              size_t cap, size_t request_len);
+
+/* A LIVE CONVERSATION GIVEN AN END, `ms` from now: past it the next answer is
+ * not read, the step is told as for one that never came, with `cut` set, and
+ * the conversation is over. For one whose length the other host decides: it can
+ * answer every request with another page to come (sec 2130). */
+void fzn_node_talk_bound(fzn_node_talk_t *talk, uint64_t ms);
 
 #endif /* FZN_NODE_TALK_H */

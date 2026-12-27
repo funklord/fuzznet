@@ -1598,6 +1598,49 @@ static void test_share_wide(void)
 	reset();
 }
 
+/* A SHARER WHOSE WRITERS NEVER END, sec 2130: as many in each page as the
+ * reply holds, and always more to come. */
+static size_t endless_asks;
+
+static int ask_endless(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                       size_t *reply_len)
+{
+	const uint16_t n = 100u;
+
+	(void)ctx;
+	endless_asks++;
+	if (request_len != FZN_NOTES_SYNC_WRITERS_QUERY_LEN || request[1] != FZN_NOTES_SYNC_WRITERS_QUERY
+	    || endless_asks > 10000u || reply_cap < FZN_NOTES_SYNC_WRITERS_HEAD_LEN + (size_t)n * FZN_PUBKEY_LEN)
+		return 0;
+	reply[0] = FZN_CMD_NOTES;
+	reply[1] = FZN_NOTES_SYNC_WRITERS;
+	fzn_put_be32(reply + 2, 0xffffffffu);
+	memcpy(reply + 6, request + 2, 4u);
+	reply[10] = (uint8_t)(n >> 8);
+	reply[11] = (uint8_t)n;
+	memset(reply + FZN_NOTES_SYNC_WRITERS_HEAD_LEN, 0x6d, (size_t)n * FZN_PUBKEY_LEN);
+	*reply_len = FZN_NOTES_SYNC_WRITERS_HEAD_LEN + (size_t)n * FZN_PUBKEY_LEN;
+	return 1;
+}
+
+static void test_share_writers_without_end(void)
+{
+	fzn_notes_received_t seam;
+	fzn_persist_ops_t seam_ops;
+	fzn_notes_store_t from_alice;
+	fzn_notes_sync_tally_t t;
+
+	reset();
+	CHECK(fzn_notes_received_ops(&seam, &ops_b, &HASH, KEY_A, &seam_ops) == FZN_NOTES_OK
+	              && fzn_notes_store_init(&from_alice, &seam_ops, &HASH) == FZN_NOTES_OK,
+	      "fixture: B opens A's tree");
+	endless_asks = 0;
+	CHECK(fzn_notes_sync_pull_shared(&from_alice, &sign_b, ask_endless, NULL, &t) == FZN_NOTES_SYNC_SHAPE
+	              && endless_asks == 1u,
+	      "a sharer saying it has more writers than a store holds notes was asked for them all");
+	reset();
+}
+
 /* ---- wrap keys, sec 520 ---------------------------------------------------- */
 
 /* A GIFT OF ONE KEY, answered by `to`'s server as from `as`. */
@@ -1794,6 +1837,7 @@ int main(void)
 	test_share_scope_floor();
 	test_received();
 	test_share_wide();
+	test_share_writers_without_end();
 	test_received_bound();
 	test_partner_from_purges_query();
 	test_wrap_exchange();

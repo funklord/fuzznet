@@ -1578,6 +1578,27 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 		CHECK(fzn_node_asks_expire(&asks) == 1u && pl.unanswered == 1 && pl.overs == 1
 		              && !lost.live && fzn_node_asks_pending(&asks) == 0u,
 		      "an unanswered conversation was not ended once, at its deadline");
+		/* ONE WHOSE ANSWERS NEVER END, sec 2130, is over when its time is
+		 * up, the step told; one with an end in time is not touched. */
+		{
+			struct pinging endless = { 1000000, 0, 0, 0 };
+
+			(void)fzn_node_run_once(&state, 200);
+			(void)fzn_caller_recv_any(&caller, &msg, reply, sizeof(reply), &reply_len, 200u);
+			memcpy(req_lost, PING, sizeof(PING));
+			CHECK(fzn_node_talk_start(&lost, &asks, &caller, 3500u, 2000u, ping_step, ping_over,
+			                          &endless, req_lost, sizeof(req_lost), sizeof(PING)),
+			      "fixture: a conversation without an end");
+			fzn_node_talk_bound(&lost, 1000u);
+			for (turns = 0; turns < 20 && endless.overs == 0; turns++) {
+				(void)fzn_node_run_once(&state, 200);
+				(void)fzn_node_run_once(&client, 200);
+				ask_now += 500u;
+			}
+			CHECK(endless.overs == 1 && endless.unanswered == 1 && endless.ponged == 2 && lost.cut && !lost.live
+			              && fzn_node_asks_pending(&asks) == 0u,
+			      "a conversation whose answers never end was not over when its time was up");
+		}
 		(void)fzn_node_run_once(&state, 200);
 		(void)fzn_caller_recv_any(&caller, &msg, reply, sizeof(reply), &reply_len, 200u);
 		fzn_node_serve_release(&client);

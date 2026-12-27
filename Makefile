@@ -9851,6 +9851,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A ROUND'S PARTS, sec 2108: they add up to the round, and a sibling's late
 	@# reconciliation reads as a wait, not as work.
 	@TMPDIR=/dev/shm timeout 280 python3 tool/live_round_parts.py $(BUILD_DIR)/faults/fuzznetd
+	@# A PEER WHOSE RECONCILIATION NEVER ENDS, sec 2130: cut, and the rounds go on.
+	@TMPDIR=/dev/shm timeout 320 python3 tool/live_round_cut.py $(BUILD_DIR)/faults/fuzznetd
 	@# TWO HOSTS RUNNING AS ONE, sec 1967: a backup restored beside the device it
 	@# came from, said on both; minutes apart made seconds by the knob.
 	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 540 python3 tool/live_twin.py $(BUILD_DIR)/faults/fuzznetd

@@ -2895,6 +2895,15 @@ struct peer_asking {
 };
 /* A PEER'S PASS GIVES UP after this many unanswered asks, sec 1492. */
 #define FZND_PASS_MISSES 2u
+/* HOW LONG ONE PEER'S RECONCILIATION MAY TAKE of a round, sec 2130: each answer
+ * waited for 3 s at most, but nothing counted the answers, and a peer that gave
+ * each in time and never came to an end held every round of this host's. What
+ * is left goes on in the next round from where it was. */
+#define FZND_RECONCILE_PEER_MS 120000u
+/* AND A CONTACT'S CONVERSATION WITH THIS HOST, or a sharer's: its records and
+ * the notes it shares are listed a page at a time for as long as it says there
+ * is more. What came is kept. */
+#define FZND_OUTSIDER_TALK_MS 120000u
 static int silent_peer(const struct pull_target *pt);
 /* `pt` LEFT OUT of the exchange under way, which passes news on to others, sec 1918. */
 static int onward_not_to(const struct pull_target *pt);
@@ -4762,6 +4771,27 @@ static int talk_start_over(fzn_node_talk_t *talk, struct meter *m, const struct 
 	if (m->silences)
 		silent_mark(pt);
 	return 0;
+}
+
+/* THE SAME WITH A HOST OF ANOTHER'S, a contact's or a sharer's, given an end:
+ * its answers could go on for ever, and the round waits for it (sec 2130). */
+static int talk_start_bounded(fzn_node_talk_t *talk, struct meter *m, const struct pull_target *pt,
+                              uint64_t now, fzn_node_talk_step_fn step, fzn_node_talk_over_fn over,
+                              void *ctx, uint8_t *request, size_t cap, size_t len)
+{
+	if (!talk_start_over(talk, m, pt, now, step, over, 0, ctx, request, cap, len))
+		return 0;
+	fzn_node_talk_bound(talk, FZN_TUNE("OUTSIDER_TALK_MS", FZND_OUTSIDER_TALK_MS, 600000u));
+	return 1;
+}
+
+/* ITS TIME WAS UP, said by the step told of it. */
+static void talk_cut_said(const fzn_node_talk_t *talk, const struct meter *m, const char *what)
+{
+	if (talk->cut)
+		say(FZN_ENTRY_NOTE, "node/round",
+		    "%s with %s is not over after its time and %zu ask(s): it is asked no more this round, and what "
+		    "came is kept", what, m->host, talk->sent);
 }
 
 /* A ROUND TARGET'S CONVERSATION, `told` as each of its requests leaves, sec
@@ -6967,6 +6997,36 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	srv.takers[FZN_BUCKETS_PIECES] = pieces_ready && !node_logs.kept_elsewhere ? &pieces_filer : NULL;
 #endif
 	srv.sender = sender;
+#ifdef FZN_TEST_FAULTS
+	/* A PEER WHOSE LIST NEVER ENDS, in the fault build alone (sec 2130): every
+	 * class said to hold more ids than can be listed, its sums not known of, and
+	 * its ids given from the first again whatever place was asked for. */
+	if (FZN_TUNE("RECONCILE_ENDLESS", 0u, 1u) && request_len == FZN_RECONCILE_IDS_QUERY_LEN
+	    && request[0] == (uint8_t)FZN_CMD_RECONCILE && request[1] == (uint8_t)FZN_RECONCILE_IDS_QUERY) {
+		uint8_t first[FZN_RECONCILE_IDS_QUERY_LEN];
+
+		memcpy(first, request, sizeof(first));
+		fzn_put_be32(first + 3u, 0u);
+		n = fzn_reconcile_serve(&srv, first, sizeof(first), reply, reply_cap);
+		if (n > FZN_RECONCILE_IDS_HEAD_LEN && reply[1] == (uint8_t)FZN_RECONCILE_IDS) {
+			fzn_put_be32(reply + 3u, 0xffffffffu);
+			memcpy(reply + 7u, request + 3u, 4u);
+		}
+		return n;
+	}
+	if (FZN_TUNE("RECONCILE_ENDLESS", 0u, 1u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
+	    && request[1] == (uint8_t)FZN_RECONCILE_CLASS_SUMS_QUERY)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "no such message");
+	if (FZN_TUNE("RECONCILE_ENDLESS", 0u, 1u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
+	    && request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY) {
+		size_t at;
+
+		n = fzn_reconcile_serve(&srv, request, request_len, reply, reply_cap);
+		for (at = FZN_RECONCILE_DIGEST_HEAD_LEN; n && at + FZN_RECONCILE_CLASS_LEN <= n; at += FZN_RECONCILE_CLASS_LEN)
+			fzn_put_be32(reply + at + 1u, 0xfffffff0u);
+		return n;
+	}
+#endif
 	return fzn_reconcile_serve(&srv, request, request_len, reply, reply_cap);
 }
 
@@ -8150,8 +8210,10 @@ struct reconcile_peer {
 	uint8_t request[FZN_RECONCILE_REQUEST_MAX];
 	enum reconcile_part part;
 	uint64_t now, began_ms;
-	/* ASKS IT LEFT UNANSWERED this pass, as `peer_asking.missed` (sec 1492). */
+	/* ASKS IT LEFT UNANSWERED this pass, as `peer_asking.missed` (sec 1492), and
+	 * whether its time was up, FZND_RECONCILE_PEER_MS. */
 	unsigned missed;
+	int cut;
 	size_t asks;
 	/* ITS LAST REQUEST: out, and what it was, for the meter and the words. */
 	int out;
@@ -8507,7 +8569,13 @@ static int reconcile_go(struct reconcile_peer *rp, const uint8_t *reply, size_t 
 			reconcile_moved_asked(rp->type, rp->sub, *len);
 			/* NOT ASKED OF A PEER SILENT NOW, nor of one past its misses this
 			 * pass: no answer, as in turn (secs 726, 1492). */
-			if (silent_peer(rp->pt) || rp->missed >= FZND_PASS_MISSES) {
+			if (!rp->cut && mono_ms() - rp->began_ms >= FZN_TUNE("RECONCILE_PEER_MS", FZND_RECONCILE_PEER_MS, 600000u)) {
+				rp->cut = 1;
+				say(FZN_ENTRY_NOTE, "reconcile", "reconciliation with %s is not over after %llu ms and %zu ask(s): it "
+				    "is asked no more this round, and what is left goes on in the next", rp->pt->host,
+				    (unsigned long long)(mono_ms() - rp->began_ms), rp->asks);
+			}
+			if (silent_peer(rp->pt) || rp->missed >= FZND_PASS_MISSES || rp->cut) {
 				reply = NULL;
 				reply_len = 0;
 				continue;
@@ -8701,6 +8769,7 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
 		rp->now = now;
 		rp->began_ms = mono_ms();
 		rp->missed = 0;
+		rp->cut = 0;
 		rp->asks = 0;
 		rp->out = 0;
 		rp->ruled = 0;
@@ -14275,6 +14344,7 @@ static int share_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 	struct share_talk *st = ctx;
 	int done = 0;
 
+	talk_cut_said(&st->talk, &st->m, "the pull of what is shared");
 	meter_answer(&st->m, reply, reply_len);
 	if (!st->wrapping) {
 		st->pull_err = fzn_notes_sync_pull_step(&st->pull, reply, reply_len, request, cap,
@@ -14344,9 +14414,8 @@ static void shares_start(const struct share_ref *targets, size_t n_targets, int 
 		                                                node_notes.author.sign, st->request,
 		                                                sizeof(st->request), &len, &done);
 		if (st->pull_err == FZN_NOTES_SYNC_OK)
-			(void)talk_start_over(&st->talk, &st->m, targets[i].pt, now, share_talk_step,
-			                      round_talk_over, 0, st, st->request, sizeof(st->request),
-			                      len);
+			(void)talk_start_bounded(&st->talk, &st->m, targets[i].pt, now, share_talk_step,
+			                         round_talk_over, st, st->request, sizeof(st->request), len);
 	}
 }
 
@@ -15849,6 +15918,23 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	if (!n)
 		n = fzn_contact_estate_answer(request, request_len, estate_item_at, estate_k(), NULL,
 		                              reply, reply_cap);
+#ifdef FZN_TEST_FAULTS
+	/* A CONTACT WHOSE RECORDS NEVER END, in the fault build alone (sec 2130):
+	 * its first page again for any other, and more always to come. */
+	if (FZN_TUNE("CONTACT_ENDLESS", 0u, 1u) && request_len == FZN_CONTACT_DEVICES_ESTATE_LEN
+	    && request[1] == FZN_CONTACT_DEVICES_ESTATE) {
+		uint8_t first[FZN_CONTACT_DEVICES_ESTATE_LEN];
+
+		memcpy(first, request, sizeof(first));
+		fzn_put_be32(first + 2u, 0u);
+		n = fzn_contact_estate_answer(first, sizeof(first), estate_item_at, estate_k(), NULL, reply, reply_cap);
+		if (n > FZN_CONTACT_DEVICES_ITEMS_HEAD_LEN && reply[6]) {
+			memcpy(reply + 2u, request + 2u, 4u);
+			reply[7] = 1u;
+		}
+		return n;
+	}
+#endif
 	if (!n) {
 		/* THE ROOT'S SETTING OF k AS IT STANDS HERE, sec 799: none for a
 		 * node that keeps no settings or holds no root's setting. */
@@ -25226,6 +25312,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	struct contact_talk *ct = ctx;
 	int done = 0;
 
+	talk_cut_said(&ct->talk, &ct->m, "a contact's exchange");
 	meter_answer(&ct->m, reply, reply_len);
 	if (!reply)
 		return 0;
@@ -25489,8 +25576,8 @@ static int contact_talk_begin(struct contact_talk *ct)
 		len = 0;
 		if (!contact_next(ct, ct->request, sizeof(ct->request), &len))
 			continue;
-		if (talk_start_over(&ct->talk, &ct->m, pt, ct->now, contact_talk_step,
-		                    contact_talk_over, 0, ct, ct->request, sizeof(ct->request), len))
+		if (talk_start_bounded(&ct->talk, &ct->m, pt, ct->now, contact_talk_step, contact_talk_over, ct,
+		                       ct->request, sizeof(ct->request), len))
 			return 1;
 	}
 }

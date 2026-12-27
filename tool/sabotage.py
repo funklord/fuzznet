@@ -39254,6 +39254,34 @@ SABOTAGES = [
 		"what is noted of a peer's list grows as long as it makes it; buckets_test -- sec 2130",
 	),
 	(
+		"reconcile-peer-without-end",
+		"node/daemon.c",
+		"\t\t\t\trp->cut = 1;\n",
+		"\t\t\t\trp->began_ms = mono_ms();\n",
+		"a peer whose lists have no end holds every round of this host's; live_round_cut a -- sec 2130",
+	),
+	(
+		"talk-without-end",
+		"node/talk.c",
+		"\tif (reply && talk->until_ms && talk->asks",
+		"\tif (0 && reply && talk->until_ms && talk->asks",
+		"a contact that always says more of its records are to come holds every round; pair_test, live_round_cut c -- sec 2130",
+	),
+	(
+		"outsider-talk-unbounded",
+		"node/daemon.c",
+		"\tfzn_node_talk_bound(talk, FZN_TUNE(\"OUTSIDER_TALK_MS\", FZND_OUTSIDER_TALK_MS, 600000u));\n",
+		"",
+		"a contact's or a sharer's conversation is given no end; live_round_cut c -- sec 2130",
+	),
+	(
+		"share-writers-without-end",
+		"notes/sync.c",
+		"if (total > FZN_NOTES_MAX || fzn_sync",
+		"if (fzn_sync",
+		"a sharer has this host keep every writer it cares to name; notes_sync_test -- sec 2130",
+	),
+	(
 		"reconcile-one-peer-at-once",
 		"node/daemon.c",
 		"\t\t                    reconcile_talk_sent, rp, rp->request, sizeof(rp->request), len))\n\t\t\tcontinue;\n",
@@ -39445,7 +39473,7 @@ SABOTAGES = [
 	(
 		"writers-paged-from-asked",
 		"notes/sync.c",
-		"\t\tif (fzn_sync_wire_fzn_notes_sync_writers_from_get(v) != p->n_writers\n\t\t    || count",
+		"\t\tif (total > FZN_NOTES_MAX || fzn_sync_wire_fzn_notes_sync_writers_from_get(v) != p->n_writers\n\t\t    || count",
 		"\t\tif (count",
 		"a writers page from anywhere is taken as the next; notes_sync_test -- sec 2088",
 	),

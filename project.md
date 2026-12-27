@@ -106898,3 +106898,27 @@ item and a bucket gone on with; lists without end) and `reconcile_test`; against
 `reconcile_talk_fuzz`: two talks at once, one peer's answers bent or lost, and after two passes
 this node holds what the honest one does. It found the staging place given back to a peer that
 had just broken off that very item. Sabotage: the `reconcile-*` entries naming this section.
+
+**And one that never ends.** Each answer is waited for 3 s, but nothing counted the answers. A
+member whose lists always had more to come, each page in time, held every round of every host that
+asked it, for good; so did a **contact**, whose records are read a page at a time for as long as
+it says `more`, and a sharer, whose writers were also kept, 4 thousand million of them if it said
+so. The round waits for each, so nothing else of the estate's moved.
+
+- A peer's reconciliation is given FZND_RECONCILE_PEER_MS, 120 s, of a round, and goes on in the
+  next from where it was. A NOTE says so.
+- `fzn_node_talk_bound` gives a conversation an end; a contact's and a sharer's have
+  FZND_OUTSIDER_TALK_MS, 120 s, what came being kept.
+- A share's writers are no more than FZN_NOTES_MAX, a writer having written a note.
+- The round's other conversations were read and end by themselves: each is as long as this host's
+  own list, or bounded by pages (members, the journal, keys, purges, wraps, a group's acts and
+  lines, streams).
+
+**Tests:** `live_round_cut` (livecheck-faults), the limits 2 s: m1's lists without end cut after
+2000 ms and 1356 asks, m0's next five rounds 2234 ms at most, a setting still arriving; a contact
+cut after 165 asks, the root's next five rounds 4210 ms at most. `pair_test`, `notes_sync_test`.
+Sabotage: `reconcile-peer-without-end`, `talk-without-end`, `outsider-talk-unbounded`,
+`share-writers-without-end`.
+
+**Left:** a contact that does this each round still makes the rounds two minutes long, and more
+where it has several hosts, each tried in turn. Holding off from one cut before would end that.

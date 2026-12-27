@@ -15,6 +15,12 @@ static void go_on(fzn_node_talk_t *talk, const uint8_t *reply, size_t reply_len)
 {
 	size_t len = 0;
 
+	if (reply && talk->until_ms && talk->asks->clock_ms() >= talk->until_ms) {
+		talk->cut = 1;
+		(void)talk->step(talk->ctx, NULL, 0, talk->request, talk->cap, &len);
+		end(talk);
+		return;
+	}
 	if (!talk->step(talk->ctx, reply, reply_len, talk->request, talk->cap, &len)) {
 		end(talk);
 		return;
@@ -42,6 +48,12 @@ static void answered(void *ctx, const uint8_t *reply, size_t reply_len)
 
 	if (talk->live)
 		go_on(talk, reply, reply_len);
+}
+
+void fzn_node_talk_bound(fzn_node_talk_t *talk, uint64_t ms)
+{
+	if (talk && talk->live)
+		talk->until_ms = talk->asks->clock_ms() + ms;
 }
 
 int fzn_node_talk_start(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_caller_t *caller,
@@ -72,6 +84,8 @@ int fzn_node_talk_start_sent(fzn_node_talk_t *talk, fzn_node_asks_t *asks, fzn_c
 	talk->request = request;
 	talk->cap = cap;
 	talk->sent = 0;
+	talk->until_ms = 0;
+	talk->cut = 0;
 	if (!fzn_node_asks_send(asks, caller, request, request_len, expires_at, timeout_ms,
 	                        answered, talk))
 		return 0;
