@@ -481,6 +481,18 @@ void fzn_reconcile_claims_free(fzn_reconcile_claims_t *c);
 /* NULL when there is no memory. */
 fzn_reconcile_talk_t *fzn_reconcile_talk_new(fzn_reconcile_claims_t *claims);
 void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t);
+/* How many bytes its lists hold, kept between rounds. */
+size_t fzn_reconcile_talk_room(const fzn_reconcile_talk_t *t);
+
+/* WHOSE THE TALK IS THIS PASS, sec 2130, said before its first exchange: what
+ * `peer` lists and does not give is then noted as its, for
+ * FZN_RECONCILE_SETTLED_S past the pass, and another talk that lists the same
+ * takes it over -- first to list, a peer kept an object from this node for as
+ * long as it cared to list it and give nothing. A large item it broke off part
+ * way is gone on with from there. Not said, or a talk with no claims, notes
+ * nothing. `now` in seconds. */
+void fzn_reconcile_talk_with(fzn_reconcile_talk_t *t, const uint8_t peer[FZN_PUBKEY_LEN], const fzn_hash_ops_t *hash,
+                             uint64_t now);
 
 fzn_reconcile_err_t fzn_reconcile_round_begin(fzn_reconcile_talk_t *t, fzn_node_apply_t *ap,
                                               const fzn_reconcile_notes_t *notes, fzn_reconcile_tally_t *tally);

@@ -106861,3 +106861,40 @@ paged in one call, and an offer without the word held to 4096. Sabotage: `forwar
 
 **Left:** a procedure served by a follower still holds the face for as long as it runs, 3 s at
 most, as before.
+
+## 2130. What a peer lists and does not give, and one that never ends, 2026-12-27 {#withheld-and-unending}
+
+Status:  settled 2026-12-27
+Decides: withheld-and-unending
+
+A review of the newest code where another host's bytes meet it (secs 2075, 2093, 2116), asking
+what a contact, a stolen device or a plain member gains by lying. Three faults in reconciliation:
+
+- **First to list kept an object away.** Sec 2116 has one talk of the pass claim each id, and the
+  others pass it over. A peer that listed an object or an item and never gave it, answering first
+  each pass, kept it from this node for as long as it cared to. So did one listing an item under
+  a bucket not its own, which is refused here, and one giving a large item a byte an answer, which
+  held the one staging place.
+- **What a peer lists was kept as long as it made it**: its ids of a bucket, its buckets, and the
+  rows of what is settled with it (sec 2075).
+- **A bucket or a large item broken off began again** from its first byte, so one longer than a
+  peer's patience never came.
+
+**What it does now.** `fzn_reconcile_talk_with` says whose the talk is. What a peer listed and did
+not give, or gave and had refused, is noted as withheld by it for FZN_RECONCILE_SETTLED_S; its
+claim to that id is then weak, and any talk not known to withhold it takes it over, in the same
+pass. The staging place works the same. An item left because another stages is weak too, so the
+staging talk takes it in the pass. A large item broken off goes on from its last byte, a bucket
+from its last id. A push keeps of the peer's ids and buckets only those this node holds, sifted at
+4096 ids; settled rows stop at 262144 and are then judged again.
+
+*Rejected:* no claims for a peer that ever withheld -- one lost answer would have it fetch all
+again beside the others; asking two peers for each id -- twice the traffic for every honest
+estate; dropping such a peer -- a full disk there looks the same from here.
+
+**Tests:** `buckets_test` (a peer that withholds, that misplaces, that holds the staging; a large
+item and a bucket gone on with; lists without end) and `reconcile_test`; against the code before,
+8 checks of the first fail and 1 of the second, the lists holding 36,180,992 bytes. A new harness,
+`reconcile_talk_fuzz`: two talks at once, one peer's answers bent or lost, and after two passes
+this node holds what the honest one does. It found the staging place given back to a peer that
+had just broken off that very item. Sabotage: the `reconcile-*` entries naming this section.

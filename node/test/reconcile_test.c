@@ -868,6 +868,62 @@ static void test_a_class_by_sums(void)
 	      "level, a class was summed or listed");
 }
 
+/* NO ANSWER TO AN OBJECTS QUERY, everything before it answered. */
+static int withheld_objects_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *out, size_t out_cap,
+                                size_t *reply_len)
+{
+	return request[1] != FZN_RECONCILE_OBJECTS_QUERY && ask(ctx, request, request_len, out, out_cap, reply_len);
+}
+
+/* A PEER THAT LISTS THE ESTATE'S OBJECTS AND GIVES NONE, first each pass, sec
+ * 2130 -- a device taken out, say, and the object its own revocation: B has
+ * all of A's after the second pass from the honest one beside it. */
+static void test_a_peer_that_withholds_objects(void)
+{
+	static node_t a, b;
+	static uint8_t request[FZN_RECONCILE_REQUEST_MAX], replies[2][8192];
+	struct peer pa = { &a, 8192u, 0, 0 };
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *talks[2] = { fzn_reconcile_talk_new(claims), fzn_reconcile_talk_new(claims) };
+	fzn_reconcile_tally_t tallies[2];
+	fzn_reconcile_err_t err;
+	uint8_t peers[2][FZN_PUBKEY_LEN];
+	int pass, i, live[2];
+
+	key(peers[0], 0xe1);
+	key(peers[1], 0xe2);
+	CHECK(claims && talks[0] && talks[1] && node_up(&a) && node_up(&b) && grant(&a, 0x91, 0xa2, &cap)
+	              && setting(&a, 0x91, FZN_SCOPE_ESTATE, 0x91, "one", "x"),
+	      "fixture: a grant and a setting at A, and two talks");
+	for (pass = 0; pass < 2; pass++) {
+		const uint8_t *answer[2] = { NULL, NULL };
+		size_t answer_len[2] = { 0, 0 }, len = 0;
+
+		fzn_reconcile_claims_clear(claims);
+		for (i = 0; i < 2; i++) {
+			fzn_reconcile_talk_with(talks[i], peers[i], &HASH, 1000u + (uint64_t)pass);
+			live[i] = fzn_reconcile_round_begin(talks[i], &b.ap, NULL, &tallies[i]) == FZN_RECONCILE_OK;
+		}
+		while (live[0] || live[1])
+			for (i = 0; i < 2; i++) {
+				if (!live[i]
+				    || !(live[i] = fzn_reconcile_talk_step(talks[i], answer[i], answer_len[i], request,
+				                                           sizeof(request), &len, &err)))
+					continue;
+				answer_len[i] = 0;
+				answer[i] = (i ? ask : withheld_objects_ask)(&pa, request, len, replies[i], sizeof(replies[i]),
+				                                             &answer_len[i])
+				                    ? replies[i]
+				                    : NULL;
+			}
+	}
+	CHECK(held(&a, FZN_HOLDINGS_GRANTS) == 1u && same(&a, &b),
+	      "a peer listing objects it does not give kept them from being fetched from another");
+	fzn_reconcile_talk_free(talks[0]);
+	fzn_reconcile_talk_free(talks[1]);
+	fzn_reconcile_claims_free(claims);
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -893,6 +949,7 @@ int main(void)
 	test_note_claims();
 	test_a_bridge_witnessed();
 	test_a_class_by_sums();
+	test_a_peer_that_withholds_objects();
 	if (failures) {
 		fprintf(stderr, "reconcile_test: %d of %d checks failed\n", failures, checks);
 		return 1;

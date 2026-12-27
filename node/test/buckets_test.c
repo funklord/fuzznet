@@ -1923,9 +1923,10 @@ out:
 }
 
 /* TWO LARGE ITEMS AT ONCE, from two talks: the kind has one place to put an
- * item together, so the second waits for the next pass rather than taking
- * that place from the first -- which refused the first's next piece. Both are
- * held after the next pass, none refused. */
+ * item together, so the second leaves its item rather than taking that place
+ * from the first -- which refused the first's next piece -- and leaves it to
+ * the first, which lists it too (sec 2130). Both are held after the one pass,
+ * none refused. */
 static void test_one_large_item_staged_at_once(void)
 {
 	static uint8_t big[LARGE_LEN];
@@ -1955,9 +1956,9 @@ static void test_one_large_item_staged_at_once(void)
 		CHECK(e1 == FZN_RECONCILE_OK && e2 == FZN_RECONCILE_OK && b1.refused + b2.refused == 0u,
 		      "a large item was refused: two talks staged at once (sec 2116)");
 		if (pass == 0)
-			CHECK(both_out > 0u && b1.applied + b2.applied >= 2u
-			              && !(fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id1) && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id2)),
-			      "the first pass did not take one large item and leave the other for the next");
+			CHECK(both_out > 0u && b1.applied + b2.applied == 3u && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id1)
+			              && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id2),
+			      "a large item left for the other talk's staging was not taken by that talk after it");
 	}
 	CHECK(fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id1) && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id2),
 	      "after two passes B does not hold both large items");
@@ -1965,6 +1966,439 @@ out:
 	fzn_reconcile_talk_free(t1);
 	fzn_reconcile_talk_free(t2);
 	fzn_reconcile_claims_free(claims);
+}
+
+/* ---- a peer that lists and does not give, sec 2130 ------------------------- */
+
+/* TWO TALKS SIDE BY SIDE, the first with a peer that lies, each asked through
+ * its own. */
+static void beside_a_liar(fzn_reconcile_talk_t *t1, fzn_reconcile_talk_t *t2, fzn_reconcile_ask_t liar,
+                          fzn_reconcile_ask_t honest)
+{
+	static uint8_t request[FZN_RECONCILE_REQUEST_MAX], replies[2][8192];
+	fzn_reconcile_talk_t *talks[2] = { t1, t2 };
+	fzn_reconcile_ask_t asks[2] = { liar, honest };
+	const uint8_t *answer[2] = { NULL, NULL };
+	size_t answer_len[2] = { 0, 0 }, len = 0, i;
+	int live[2] = { t1 != NULL, t2 != NULL };
+	fzn_reconcile_err_t err;
+
+	while (live[0] || live[1]) {
+		for (i = 0; i < 2u; i++) {
+			if (!live[i])
+				continue;
+			live[i] = fzn_reconcile_talk_step(talks[i], answer[i], answer_len[i], request, sizeof(request), &len, &err);
+			if (!live[i])
+				continue;
+			answer_len[i] = 0;
+			answer[i] = asks[i](&asked, request, len, replies[i], sizeof(replies[i]), &answer_len[i]) ? replies[i]
+			                                                                                           : NULL;
+		}
+	}
+}
+
+/* HOW THE LIAR ANSWERS an item's query: 0 not at all, 1 that it has none. */
+static int liar_says_none;
+
+static int withholding_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                           size_t *reply_len)
+{
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY && !liar_says_none)
+		return 0;
+	if (!ask(ctx, request, request_len, reply, reply_cap, reply_len))
+		return 0;
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY) {
+		fzn_put_be32(reply + 35u, 0u);
+		fzn_put_be16(reply + 43u, 0u);
+		*reply_len = FZN_RECONCILE_ITEM_HEAD_LEN;
+	}
+	return 1;
+}
+
+/* A PEER THAT LISTS WHAT THIS NODE LACKS AND GIVES NONE OF IT, its talk the
+ * first of each pass: the claims (sec 2116) gave it what it listed first, every
+ * pass, so the honest peer beside it was never asked. Two passes, and all is
+ * here. */
+static void test_a_peer_that_withholds(void)
+{
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	uint8_t s1[FZN_PUBKEY_LEN], liar[FZN_PUBKEY_LEN], honest[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t b1, b2;
+	unsigned i;
+	int pass;
+
+	subject_of(s1, 12);
+	subject_of(liar, 200);
+	subject_of(honest, 201);
+	for (liar_says_none = 0; liar_says_none < 2; liar_says_none++) {
+		fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+		fzn_reconcile_talk_t *t1 = fzn_reconcile_talk_new(claims), *t2 = fzn_reconcile_talk_new(claims);
+		int all = 1;
+
+		fresh();
+		memset(refused_subject, 0xff, sizeof(refused_subject));
+		wanted_months_below = 0;
+		asked.lie = 0;
+		asked.store = &store_a;
+		asked.cap = 0;
+		asked.gate = NULL;
+		for (i = 0; i < 40u; i++)
+			all &= add_n(&A, s1, 740u, i, 25u);
+		CHECK(all && claims && t1 && t2, "fixture: forty items at A, and two talks");
+		for (pass = 0; pass < 2; pass++) {
+			fzn_reconcile_claims_clear(claims);
+			fzn_reconcile_talk_with(t1, liar, &HASH, 1000u + (uint64_t)pass);
+			fzn_reconcile_talk_with(t2, honest, &HASH, 1000u + (uint64_t)pass);
+			CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_MESSAGES, &filer, &b1) == FZN_RECONCILE_OK
+			              && fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_MESSAGES, &filer, &b2) == FZN_RECONCILE_OK,
+			      "two talks would not begin");
+			beside_a_liar(t1, t2, withholding_ask, ask);
+		}
+		CHECK(same_buckets(), liar_says_none
+		                              ? "a peer listing what it then says it has not kept it from being fetched from another"
+		                              : "a peer listing what it then does not answer for kept it from being fetched from another");
+		fzn_reconcile_talk_free(t1);
+		fzn_reconcile_talk_free(t2);
+		fzn_reconcile_claims_free(claims);
+	}
+}
+
+/* A PEER LISTING ANOTHER BUCKET'S ITEMS as its own: month 740's as 741's. */
+static int misplacing_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                          size_t *reply_len)
+{
+	uint8_t asked_as[64];
+	size_t i;
+
+	if (request[1] == FZN_RECONCILE_BUCKET_IDS_QUERY && request_len <= sizeof(asked_as)) {
+		memcpy(asked_as, request, request_len);
+		fzn_put_be32(asked_as + 35u, 740u);
+		request = asked_as;
+	}
+	if (!ask(ctx, request, request_len, reply, reply_cap, reply_len))
+		return 0;
+	if (request[1] == FZN_RECONCILE_BUCKET_IDS_QUERY)
+		fzn_put_be32(reply + 35u, 741u);
+	if (request[1] == FZN_RECONCILE_BUCKETS_QUERY)
+		for (i = 0; i < fzn_get_be16(reply + 11u); i++)
+			fzn_put_be32(reply + FZN_RECONCILE_BUCKETS_HEAD_LEN + i * FZN_RECONCILE_BUCKET_LEN + 32u, 741u);
+	return 1;
+}
+
+static fzn_node_apply_outcome_t keep_740(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                                         const uint8_t *item, size_t len)
+{
+	return month == 740u ? keep_it(ctx, subject, month, item, len) : FZN_NODE_APPLY_REFUSED;
+}
+
+/* THE SAME FROM A PEER THAT GIVES EACH ITEM, listed under a bucket that is not
+ * its own, so that it is refused here: refused of that peer, and still to be had
+ * of the honest one. */
+static void test_a_peer_that_misplaces(void)
+{
+	fzn_reconcile_filer_t filer = { keep_740, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *t1 = fzn_reconcile_talk_new(claims), *t2 = fzn_reconcile_talk_new(claims);
+	uint8_t s1[FZN_PUBKEY_LEN], liar[FZN_PUBKEY_LEN], honest[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t b1, b2;
+	size_t refused = 0;
+	unsigned i;
+	int pass, all = 1;
+
+	subject_of(s1, 12);
+	subject_of(liar, 200);
+	subject_of(honest, 201);
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	asked.lie = 0;
+	asked.store = &store_a;
+	asked.cap = 0;
+	asked.gate = NULL;
+	for (i = 0; i < 40u; i++)
+		all &= add_n(&A, s1, 740u, i, 25u);
+	CHECK(all && claims && t1 && t2, "fixture: forty items at A, and two talks");
+	for (pass = 0; pass < 2; pass++) {
+		fzn_reconcile_claims_clear(claims);
+		fzn_reconcile_talk_with(t1, liar, &HASH, 1000u + (uint64_t)pass);
+		fzn_reconcile_talk_with(t2, honest, &HASH, 1000u + (uint64_t)pass);
+		CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_MESSAGES, &filer, &b1) == FZN_RECONCILE_OK
+		              && fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_MESSAGES, &filer, &b2) == FZN_RECONCILE_OK,
+		      "two talks would not begin");
+		beside_a_liar(t1, t2, misplacing_ask, ask);
+		refused += b1.refused;
+	}
+	CHECK(refused > 0u, "fixture: the misplaced items were never refused");
+	CHECK(same_buckets(), "a peer listing items under a bucket not theirs kept them from being fetched from another");
+	fzn_reconcile_talk_free(t1);
+	fzn_reconcile_talk_free(t2);
+	fzn_reconcile_claims_free(claims);
+}
+
+/* A LARGE ITEM'S PIECES, `piece_len` bytes at most each, and no answer after
+ * `pieces_left` of them. The offset first asked is kept. */
+static size_t piece_len, pieces_left;
+static uint32_t first_offset;
+static int first_seen;
+
+static int piecemeal_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                         size_t *reply_len)
+{
+	size_t n;
+
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY && !first_seen) {
+		first_offset = fzn_get_be32(request + 35u);
+		first_seen = 1;
+	}
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY && pieces_left == 0u)
+		return 0;
+	if (!large_ask(ctx, request, request_len, reply, reply_cap, reply_len))
+		return 0;
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY) {
+		pieces_left--;
+		n = fzn_get_be16(reply + 43u);
+		if (n > piece_len) {
+			fzn_put_be16(reply + 43u, (uint16_t)piece_len);
+			*reply_len = FZN_RECONCILE_ITEM_HEAD_LEN + piece_len;
+		}
+	}
+	return 1;
+}
+
+/* A PEER THAT GIVES A LARGE ITEM A BYTE AT A TIME and never the end, first each
+ * pass: it held the one place a large item is put together, and no other's was
+ * taken. The second pass takes it over. */
+static void test_a_peer_that_holds_the_staging(void)
+{
+	static uint8_t big[LARGE_LEN];
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *t1 = fzn_reconcile_talk_new(claims), *t2 = fzn_reconcile_talk_new(claims);
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN], id1[FZN_BUCKETS_ID_LEN], id2[FZN_BUCKETS_ID_LEN];
+	uint8_t liar[FZN_PUBKEY_LEN], honest[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t b1, b2;
+	size_t i;
+	int pass;
+
+	subject_of(liar, 200);
+	subject_of(honest, 201);
+	large_fresh();
+	subject_of(s2, 31);
+	for (i = 0; i < sizeof(big); i++)
+		big[i] = (uint8_t)(i * 7u + (i >> 8) + 3u);
+	CHECK(claims && t1 && t2 && large_fixture(s1, id1) && fzn_buckets_id(&HASH, big, sizeof(big), id2)
+	              && large_keep(&large_a, s2, 791u, big, sizeof(big), id2),
+	      "fixture: two large items at A in two buckets, and two talks");
+	for (pass = 0; pass < 2; pass++) {
+		piece_len = 1u;
+		pieces_left = 2000u;
+		fzn_reconcile_claims_clear(claims);
+		fzn_reconcile_talk_with(t1, liar, &HASH, 1000u + (uint64_t)pass);
+		fzn_reconcile_talk_with(t2, honest, &HASH, 1000u + (uint64_t)pass);
+		CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_LOGS, &LARGE_B, &b1) == FZN_RECONCILE_OK
+		              && fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_LOGS, &LARGE_B, &b2) == FZN_RECONCILE_OK,
+		      "two talks would not begin");
+		beside_a_liar(t1, t2, piecemeal_ask, large_ask);
+	}
+	CHECK(fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id1) && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id2),
+	      "a peer giving a large item a byte at a time kept every other's from being taken");
+	fzn_reconcile_talk_free(t1);
+	fzn_reconcile_talk_free(t2);
+	fzn_reconcile_claims_free(claims);
+}
+
+/* A LARGE ITEM BROKEN OFF PART WAY -- a round has an end now, whatever is left
+ * -- goes on from there, or one longer than a round has time for never comes. */
+static void test_a_large_item_is_gone_on_with(void)
+{
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *t = fzn_reconcile_talk_new(claims);
+	uint8_t s1[FZN_PUBKEY_LEN], id[FZN_BUCKETS_ID_LEN], peer[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t b1;
+	int pass, gone_on = 0;
+
+	subject_of(peer, 201);
+	large_fresh();
+	CHECK(claims && t && large_fixture(s1, id), "fixture: a large item at A, and a talk");
+	for (pass = 0; pass < 200 && !fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id); pass++) {
+		piece_len = 1000u;
+		pieces_left = 3u;
+		first_seen = 0;
+		fzn_reconcile_claims_clear(claims);
+		fzn_reconcile_talk_with(t, peer, &HASH, 1000u + (uint64_t)pass);
+		CHECK(fzn_reconcile_buckets_begin(t, &B, FZN_BUCKETS_LOGS, &LARGE_B, &b1) == FZN_RECONCILE_OK,
+		      "a talk would not begin");
+		beside_a_liar(t, NULL, piecemeal_ask, NULL);
+		gone_on += first_seen && first_offset == 3000u * (uint32_t)pass && pass > 0;
+		if (pass == 4) {
+			/* ANOTHER ITEM STAGED THERE SINCE: this one from its start, in
+			 * the same pass. */
+			large_b.staging_id[0] ^= 1u;
+			break;
+		}
+	}
+	CHECK(gone_on == 4, "a large item broken off was asked for again from its start");
+	piece_len = LARGE_LEN;
+	pieces_left = 1000u;
+	fzn_reconcile_claims_clear(claims);
+	fzn_reconcile_talk_with(t, peer, &HASH, 2000u);
+	CHECK(fzn_reconcile_buckets_begin(t, &B, FZN_BUCKETS_LOGS, &LARGE_B, &b1) == FZN_RECONCILE_OK, "a talk would not begin");
+	beside_a_liar(t, NULL, piecemeal_ask, NULL);
+	CHECK(fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id) && b1.refused == 0u,
+	      "with the staging taken by another since, the item was refused, or never came");
+	fzn_reconcile_talk_free(t);
+	fzn_reconcile_claims_free(claims);
+}
+
+/* A PEER WHOSE LISTS HAVE NO END: buckets without end, this node's own among
+ * them again and again, and one bucket's ids without end -- `lists_left` pages
+ * of each, then no answer. */
+static size_t lists_left;
+static uint8_t endless_subject[FZN_PUBKEY_LEN];
+
+static int endless_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                       size_t *reply_len)
+{
+	static uint32_t n;
+	size_t i, k;
+
+	(void)ctx;
+	(void)request_len;
+	if (lists_left == 0u || reply_cap < 8192u)
+		return 0;
+	lists_left--;
+	memset(reply, 0, reply_cap);
+	reply[0] = request[0];
+	reply[1] = (uint8_t)(request[1] + 1u);
+	reply[2] = request[2];
+	if (request[1] == FZN_RECONCILE_BUCKETS_QUERY) {
+		const uint32_t from = fzn_get_be32(request + 3u);
+		const int over = from >= 64u * 500u;
+
+		fzn_put_be32(reply + 3u, over ? from + 1u : 0xfffffff0u);
+		fzn_put_be32(reply + 7u, from);
+		k = over ? 1u : 64u;
+		fzn_put_be16(reply + 11u, (uint16_t)k);
+		for (i = 0; i < k; i++) {
+			uint8_t *b = reply + FZN_RECONCILE_BUCKETS_HEAD_LEN + i * FZN_RECONCILE_BUCKET_LEN;
+
+			memcpy(b, endless_subject, FZN_PUBKEY_LEN);
+			if (i % 2u)
+				b[0] = (uint8_t)(b[0] + i);
+			fzn_put_be32(b + 32u, 740u);
+			b[43] = 9u;
+			fzn_put_be32(b + 44u, ++n);
+		}
+		*reply_len = FZN_RECONCILE_BUCKETS_HEAD_LEN + k * FZN_RECONCILE_BUCKET_LEN;
+		return 1;
+	}
+	if (request[1] == FZN_RECONCILE_BUCKET_IDS_QUERY) {
+		memcpy(reply + 3u, request + 3u, 36u);
+		fzn_put_be32(reply + 39u, 0xfffffff0u);
+		memcpy(reply + 43u, request + 39u, 4u);
+		fzn_put_be16(reply + 47u, 64u);
+		for (i = 0; i < 64u; i++)
+			fzn_put_be32(reply + FZN_RECONCILE_BUCKET_IDS_HEAD_LEN + i * FZN_BUCKETS_ID_LEN, ++n);
+		*reply_len = FZN_RECONCILE_BUCKET_IDS_HEAD_LEN + 64u * FZN_BUCKETS_ID_LEN;
+		return 1;
+	}
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY) {
+		memcpy(reply + 3u, request + 3u, FZN_BUCKETS_ID_LEN);
+		memcpy(reply + 39u, request + 35u, 4u);
+		*reply_len = FZN_RECONCILE_ITEM_HEAD_LEN;
+		return 1;
+	}
+	return 0;
+}
+
+static void test_a_peer_whose_lists_have_no_end(void)
+{
+	fzn_reconcile_talk_t *t = fzn_reconcile_talk_new(NULL);
+	fzn_reconcile_settled_t noted;
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_bucket_tally_t b1;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	subject_of(endless_subject, 12);
+	CHECK(t && add_n(&B, endless_subject, 740u, 1u, 25u), "fixture: one item at B, and a talk");
+	/* PUSHED TO: some 32000 buckets and 640000 ids listed. */
+	lists_left = 500u + 10000u;
+	CHECK(fzn_reconcile_push_begin(t, &B, FZN_BUCKETS_MESSAGES, NULL, NULL, NULL, &b1) == FZN_RECONCILE_OK,
+	      "a push would not begin");
+	beside_a_liar(t, NULL, endless_ask, NULL);
+	CHECK(lists_left == 0u, "fixture: the peer's lists were not all read");
+	if (fzn_reconcile_talk_room(t) >= 512u * 1024u)
+		fprintf(stderr, "    %zu bytes held\n", fzn_reconcile_talk_room(t));
+	CHECK(fzn_reconcile_talk_room(t) < 512u * 1024u, "a peer's lists were kept as long as it made them");
+	/* AND TAKEN FROM: 400000 ids listed, each said to be gone since, and noted. */
+	memset(&noted, 0, sizeof(noted));
+	noted.hash = &HASH;
+	noted.now = 1000u;
+	filer.settled = &noted;
+	lists_left = 500u + (400000u / 64u) * 65u;
+	CHECK(fzn_reconcile_buckets_begin(t, &B, FZN_BUCKETS_MESSAGES, &filer, &b1) == FZN_RECONCILE_OK,
+	      "a fetch would not begin");
+	beside_a_liar(t, NULL, endless_ask, NULL);
+	CHECK(b1.nothing > 390000u, "fixture: the peer's ids were not all asked for");
+	CHECK(noted.cap <= 524288u, "what is noted of a peer's list grew as long as it made it");
+	fzn_reconcile_settled_free(&noted);
+	fzn_reconcile_talk_free(t);
+}
+
+/* A BUCKET BROKEN OFF PART WAY goes on where it was: its ids are not gone
+ * through again from the first. */
+static int items_left;
+
+static int broken_off_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                          size_t *reply_len)
+{
+	if (request[1] == FZN_RECONCILE_BUCKET_IDS_QUERY && !first_seen) {
+		first_offset = fzn_get_be32(request + 39u);
+		first_seen = 1;
+	}
+	if (request[1] == FZN_RECONCILE_ITEM_QUERY && items_left-- <= 0)
+		return 0;
+	return ask(ctx, request, request_len, reply, reply_cap, reply_len);
+}
+
+static void test_a_bucket_broken_off_is_gone_on_with(void)
+{
+	static uint8_t reply[8192];
+	fzn_reconcile_settled_t noted;
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_bucket_tally_t b1;
+	uint8_t s1[FZN_PUBKEY_LEN];
+	unsigned i;
+	int all = 1;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	asked.lie = 0;
+	asked.store = &store_a;
+	asked.cap = 0;
+	asked.gate = NULL;
+	memset(&noted, 0, sizeof(noted));
+	noted.hash = &HASH;
+	noted.now = 1000u;
+	filer.settled = &noted;
+	subject_of(s1, 12);
+	for (i = 0; i < 300u; i++)
+		all &= add_n(&A, s1, 740u, i, 25u);
+	items_left = 200;
+	CHECK(all && fzn_reconcile_buckets(&B, FZN_BUCKETS_MESSAGES, &filer, broken_off_ask, &asked, reply, sizeof(reply), &b1)
+	                      == FZN_RECONCILE_ERR_NO_ANSWER
+	              && b1.applied == 200u,
+	      "fixture: a bucket of three hundred broken off after two hundred");
+	items_left = 1000;
+	first_seen = 0;
+	CHECK(fzn_reconcile_buckets(&B, FZN_BUCKETS_MESSAGES, &filer, broken_off_ask, &asked, reply, sizeof(reply), &b1)
+	                      == FZN_RECONCILE_OK
+	              && b1.applied == 100u && same_buckets(),
+	      "the rest of a bucket broken off did not come");
+	CHECK(first_offset == 199u, "a bucket broken off was gone through again from its start");
+	fzn_reconcile_settled_free(&noted);
 }
 
 int main(void)
@@ -1993,6 +2427,12 @@ int main(void)
 	test_a_push_past_16384_ids();
 	test_two_talks_at_once();
 	test_one_large_item_staged_at_once();
+	test_a_peer_that_withholds();
+	test_a_peer_that_misplaces();
+	test_a_peer_that_holds_the_staging();
+	test_a_large_item_is_gone_on_with();
+	test_a_peer_whose_lists_have_no_end();
+	test_a_bucket_broken_off_is_gone_on_with();
 	printf("buckets_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

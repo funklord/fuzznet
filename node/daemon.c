@@ -8706,6 +8706,7 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
 		rp->ruled = 0;
 		rp->route = 0;
 		reconcile_pass.talks++;
+		fzn_reconcile_talk_with(rp->rt, rp->pt->is_root_at ? node_apply.root : rp->pt->node, node_apply.hash, now);
 		reconcile_enter(rp);
 		if (!reconcile_begin_part(rp) || !reconcile_go(rp, NULL, 0, &len)) {
 			reconcile_leave();
