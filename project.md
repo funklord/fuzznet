@@ -107104,8 +107104,8 @@ Decides: live-harness-1227
 
 **Passed over on the NAS,** whole or in part, for want of faketime, unshare and newuidmap:
 `live_faults`, `live_group_skew`, `live_told`, `live_trim`, `live_cut`, `live_rejoin`,
-`live_witness`, `live_other_user`. That is how `live_other_user`'s fault went unseen. All but
-`live_witness` were run here and pass.
+`live_witness`, `live_other_user`. That is how `live_other_user`'s fault went unseen. All
+were run here, where nothing is lacking, and pass.
 
 **Measured.** `livecheck-all` on the NAS with six processors of its own: 167 of 177 passed,
 eight passed over in some part, two failed and are mended above (`live_hostup`,
