@@ -12,6 +12,14 @@ livecheck`, sec 2069.
        refused by `add estate-retention` saying the estimate, by the command line, which says
        to force it, and `rule-weigh` exits 2 -- and added with force
 
+    e  the kinds that are no log (sec 2138): two records under each of twenty keys, `prune records
+       text=gauge/ count 1` weighed, and what goes once it is added is what the weighing said,
+       by the rule's own count of it; lines under `policy messages drop`, and a keep of ten
+       years for every host weighed as more held and moved, and refused past the bound; and a
+       file in A's library, which B is told the size of by `library/keep music` before it is
+       set, and holds once it is
+    f  a kind nothing is held of is said as not weighed, not as nothing
+
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
 """
@@ -29,7 +37,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 300.0
+live_trim.DEADLINE = time.monotonic() + 500.0
 WHO = ("a", "b")
 HOUR_US = 3600 * 1000000
 FIELDS = ("data", "weighed", "bound", "heavy", "hosts", "machines", "reached_hosts", "reached_machines",
@@ -55,6 +63,7 @@ def main(argv):
 	run.started = []
 	# A ROUND EVERY TWO SECONDS, so a rule added applies at once: the faults build reads it.
 	os.environ["FZN_TUNE_PULL_EVERY"] = "2"
+	os.environ["FZN_TUNE_TRIM_EVERY"] = "3"
 	base = free_slot(61900, 2, 140, 2)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
@@ -203,6 +212,74 @@ def main(argv):
 			if heavy not in said("a", "list estate-retention").replace("%20", " "):
 				raise failed("d: the forced rule does not stand")
 			print("livecheck: d: a heavy rule refused with its estimate, rule-weigh exits 2, and --force adds it")
+			# e: a record's key's older values.
+			for turn in range(2):
+				for i in range(20):
+					does("a", "add record gauge/%02d %04d" % (i, turn))
+				time.sleep(1.2)  # a key is kept no oftener than once a second (sec 1049)
+			rule = "prune records text=gauge/ count 1"
+			w = weigh("a", "retention", rule)
+			if not w["weighed"] or w["data"] != 4 or not w["gone"] or w["here_then"] >= w["here_now"]:
+				raise failed("e: a records rule weighed as %r" % w)
+			does("a", "add retention " + rule)
+
+			def pruned():
+				for r in said("a", "list rule-load").split()[3:]:
+					f = r.split(",")
+					if f[-1].replace("%20", " ") == rule:
+						return int(f[2 + 18 + 7])
+				return 0
+
+			until("e: nothing was counted as let go by the records rule: %r" % said("a", "list rule-load"),
+			      lambda: pruned() > 0, 60.0)
+			if not near(w["gone"], pruned()):
+				raise failed("e: %d bytes of records went, where the weighing said %d" % (pruned(), w["gone"]))
+			print("livecheck: e: of twenty keys' older records %d bytes went (weighed %d)" % (pruned(), w["gone"]))
+			# A CONVERSATION's lines, dropped by default and then kept for ten years.
+			for i in range(60):
+				does("a", "add message %s out %032x %s" % ("6d" * 32, i + 1, "x" * 300))
+			does("a", "add retention policy messages drop")
+			long = "keep messages age 3650d"
+			w = weigh("a", "estate-retention", long)
+			if not w["weighed"] or w["stored_then"] <= w["stored_now"] or w["moved_then"] <= w["moved_now"] \
+			   or not w["heavy"]:
+				raise failed("e: ten years of every conversation weighed as %r" % w)
+			got = said("a", "add estate-retention " + long)
+			if not got.startswith("error too heavy:"):
+				raise failed("e: a heavy messages rule answered %r" % got[:300])
+			r = cli("a", "rule-weigh", "--rule", long, "--estate")
+			if r.returncode != 2 or "moved a day between hosts" not in r.stdout:
+				raise failed("e: rule-weigh of a messages rule ended %d: %r" % (r.returncode, r.stdout))
+			print("livecheck: e: ten years of lines on every host: %d bytes held where %d, %d moved a day where %d; "
+			      "refused" % (w["stored_then"], w["stored_now"], w["moved_then"], w["moved_now"]))
+			# WHAT library/keep WOULD FETCH, before it is set.
+			tune = os.path.join(scratch, "tune.mp3")
+			with open(tune, "wb") as f:
+				f.write(rng.randbytes(300000))
+			file = does("a", "put file " + tune).split()[1][:64]
+			does("a", "add catalog %s name tune.mp3" % file)
+			does("a", "add catalog %s kind audio/mpeg" % file)
+			until("e: B was never told what keeping music would fetch",
+			      lambda: weigh("b", "retention", "library/keep music")["here_then"] == 300000, 60.0)
+			w = weigh("b", "retention", "library/keep photos video")
+			if w["here_then"] or w["here_now"]:
+				raise failed("e: keeping photos and video weighed as fetching a tune: %r" % w)
+			if not said("b", "get weigh retention library/keep music music").startswith("malformed"):
+				raise failed("e: a class named twice was weighed")
+			r = cli("b", "rule-weigh", "--rule", "library/keep all")
+			if r.returncode != 0 or "to fetch, once" not in r.stdout:
+				raise failed("e: rule-weigh of library/keep ended %d: %r %r" % (r.returncode, r.stdout, r.stderr))
+			does("b", "set setting host library/keep music")
+			until("e: B never fetched the tune", lambda: weigh("b", "retention", "library/keep music")["here_now"] == 300000, 90.0)
+			print("livecheck: e: library/keep music weighed on B as the tune's 300000 bytes, and as nothing more once held")
+			# f: nothing held of it.
+			w = weigh("a", "retention", "prune streams age 1d")
+			if w["weighed"]:
+				raise failed("f: a kind nothing is held of was weighed: %r" % w)
+			r = cli("a", "rule-weigh", "--rule", "prune streams age 1d")
+			if r.returncode != 0 or "not weighed" not in r.stdout:
+				raise failed("f: rule-weigh of it ended %d: %r" % (r.returncode, r.stdout))
+			print("livecheck: f: a kind this host holds nothing of is said as not weighed")
 			print("livecheck: what a rule weighs: passed")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)

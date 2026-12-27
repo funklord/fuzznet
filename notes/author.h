@@ -207,4 +207,9 @@ fzn_notes_err_t fzn_notes_history_trim(const fzn_notes_store_t *store,
                                        const fzn_retain_rule_t *rules, size_t n_rules,
                                        uint64_t now_ms, size_t *removed);
 
+/* EVERY EARLIER VERSION HELD, TOLD, sec 2138: `id` its note, a note's together
+ * and newest first, with the bytes a size rule counts. 1, or 0 where the store
+ * would not read. */
+int fzn_notes_history_held(const fzn_notes_store_t *store, fzn_retain_held_fn fn, void *ctx);
+
 #endif /* FZN_NOTES_AUTHOR_H */

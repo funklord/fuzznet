@@ -497,6 +497,54 @@ static int rule_reaches(const fzn_retain_rule_t *r, const struct head_row *h)
 	return 0;
 }
 
+int fzn_streams_rule_reaches(const struct fzn_retain_rule *rule, const uint8_t origin[32],
+                             const uint8_t *name, size_t name_len)
+{
+	struct head_row h;
+
+	if (!rule || !origin || !name || name_len > sizeof(h.name))
+		return 0;
+	memset(&h, 0, sizeof(h));
+	memcpy(h.name, name, name_len);
+	h.name_len = name_len;
+	memcpy(h.origin, origin, 32u);
+	return rule_reaches(rule, &h);
+}
+
+int fzn_streams_held(const fzn_streams_t *s, fzn_retain_held_fn fn, void *ctx)
+{
+	struct heads_walk w;
+	size_t i, k;
+	int on = 1;
+
+	if (!usable(s) || !fn)
+		return 0;
+	memset(&w, 0, sizeof(w));
+	w.s = s;
+	if (!fzn_persist_each(s->store, FZN_PERSIST_STREAM_HEAD, head_walked, &w) || w.failed) {
+		free(w.rows);
+		return 0;
+	}
+	for (i = 0; i < w.n && on; i++) {
+		const struct head_row *h = &w.rows[i];
+		const uint64_t from = fzn_streams_answer_from(0u, h->last);
+		uint64_t seq;
+
+		for (seq = h->last; on && from && seq >= from; seq--) {
+			fzn_stream_record_t rec;
+			uint64_t bytes = 0;
+
+			if (fzn_streams_get(s, h->name, h->name_len, h->origin, seq, &rec) != FZN_STREAMS_OK)
+				continue;
+			for (k = 0; k < rec.levels; k++)
+				bytes += rec.rendition_len[k];
+			on = fn(ctx, h->origin, (const uint8_t *)h->name, h->name_len, rec.at * 1000000u, bytes);
+		}
+	}
+	free(w.rows);
+	return 1;
+}
+
 /* Whether a record `place` newest of its (stream, host), written at `at`,
  * is within `r`'s limit: an age in microseconds, a record's time in
  * seconds; one written ahead of this clock is within any age. */

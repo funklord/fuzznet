@@ -1372,10 +1372,83 @@ fzn_retain_err_t fzn_retain_weigh(const char *program, const fzn_retain_segment_
 		goto done;
 	out->steady_then = k1;
 	out->grows_then = k2 > k1 + seg ? mul_div(k2 - k1, DAY_US, h2 - h1) : 0u;
+	out->comes_now = out->steady_now || out->grows_now;
+	out->comes_then = out->steady_then || out->grows_then;
 done:
 	free(gone);
 	free(syn);
 	return err;
+}
+
+/* A KIND'S RULES AS A SEGMENT PLAN READS THEM: limits and policies alone. */
+static void series_rules(const fzn_retain_rule_t *in, size_t n, uint64_t merged, fzn_retain_rule_t *out)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		memset(&out[i], 0, sizeof(out[i]));
+		out[i].kind = in[i].kind;
+		out[i].data = FZN_RETAIN_LOG;
+		if (in[i].kind != FZN_RETAIN_POLICY) /* which names none */
+			out[i].program[0] = '*';
+		out[i].limit = in[i].limit;
+		out[i].value = in[i].value;
+		out[i].drop = in[i].drop;
+		if (in[i].limit == FZN_RETAIN_COUNT && merged > 1u)
+			out[i].value = in[i].value / merged + (in[i].value % merged != 0u);
+	}
+}
+
+fzn_retain_err_t fzn_retain_weigh_series(const fzn_retain_segment_t *items, size_t n,
+                                         const fzn_retain_series_t *series,
+                                         const fzn_retain_rule_t *now, size_t n_now,
+                                         const fzn_retain_rule_t *then, size_t n_then,
+                                         uint64_t now_us, fzn_retain_weight_t *out)
+{
+	fzn_retain_rule_t a[FZN_RETAIN_RULES_MAX], b[FZN_RETAIN_RULES_MAX];
+	fzn_retain_err_t err;
+	uint64_t least = 0, most;
+	size_t i;
+
+	if (!series || !out || (!now && n_now) || (!then && n_then) || n_now > FZN_RETAIN_RULES_MAX
+	    || n_then > FZN_RETAIN_RULES_MAX)
+		return FZN_RETAIN_ERR_MALFORMED;
+	series_rules(now, n_now, series->merged, a);
+	series_rules(then, n_then, series->merged, b);
+	err = fzn_retain_weigh("series", items, n, 0u, 0u, a, n_now, b, n_then, now_us, out);
+	if (err != FZN_RETAIN_OK)
+		return err;
+	/* THE CURRENT MONTH IS NEVER LET GO: held at once whatever the rules. */
+	for (i = 0; series->month_us && i < n; i++)
+		if (items[i].closed_us >= series->month_us)
+			least += items[i].bytes;
+	if (out->kept_now < least)
+		out->kept_now = least;
+	if (out->kept_then < least)
+		out->kept_then = least;
+	/* NOTHING SAYS HOW FAST: one item, or all of one moment. */
+	if (!out->rate) {
+		out->steady_now = out->kept_now;
+		out->steady_then = out->kept_then;
+		return FZN_RETAIN_OK; /* and nothing a day comes */
+	}
+	if (series->month_us) {
+		least = mul_div(out->rate, 30u, 1u);
+		if (out->steady_now < least)
+			out->steady_now = least;
+		if (out->steady_then < least)
+			out->steady_then = least;
+	}
+	/* A RING never grows past itself. */
+	if (series->ring) {
+		most = mul_div(series->ring, out->held, n * (series->merged ? series->merged : 1u));
+		if (out->steady_now > most || out->grows_now)
+			out->steady_now = most;
+		if (out->steady_then > most || out->grows_then)
+			out->steady_then = most;
+		out->grows_now = out->grows_then = 0;
+	}
+	return FZN_RETAIN_OK;
 }
 
 /* BYTES IN WORDS, as the node and the command line say them: "312 bytes",

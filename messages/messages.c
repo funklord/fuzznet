@@ -4263,6 +4263,51 @@ int fzn_messages_keeps(const fzn_retain_rule_t *rules, size_t n_rules,
 	return 0;
 }
 
+int fzn_messages_each_line(const fzn_messages_t *m, uint64_t now_ms, fzn_retain_held_fn fn, void *ctx)
+{
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t n_conv, c, i, k, from, n;
+	entry_t e;
+
+	if (!ready(m) || !fn)
+		return 0;
+	n_conv = load_number(m, "convs", NOBODY);
+	for (c = 0; c < n_conv; c++) {
+		if (!conversation_at(m, c, contact))
+			return 0;
+		/* A MONTH'S LINES TOGETHER, the newest month first: how many there are says how far
+		 * apart they are told. A line written late lies where it was written (sec 725). */
+		for (i = count_of(m, contact); i > 0u; i = from) {
+			uint32_t epoch;
+			uint64_t start, end;
+
+			if (!index_entry(m, contact, i - 1u, &e))
+				return 0;
+			epoch = e.epoch;
+			for (from = i - 1u; from > 0u; from--) {
+				if (!index_entry(m, contact, from - 1u, &e))
+					return 0;
+				if (e.epoch != epoch)
+					break;
+			}
+			if (is_gone(m, contact, epoch))
+				continue;
+			start = fzn_message_epoch_start(epoch);
+			end = fzn_message_epoch_start(epoch + 1u);
+			if (end > now_ms)
+				end = now_ms > start ? now_ms : start;
+			n = i - from;
+			for (k = 0; k < n; k++) {
+				if (!index_entry(m, contact, i - 1u - k, &e))
+					return 0;
+				if (!fn(ctx, contact, NULL, 0u, (end - (end - start) * k / n) * 1000u, e.size))
+					return 1;
+			}
+		}
+	}
+	return 1;
+}
+
 int fzn_messages_holder(const fzn_retain_rule_t *rules, size_t n_rules, uint64_t now_ms,
                         const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, fzn_retain_rule_t *rule)
 {

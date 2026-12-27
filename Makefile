@@ -9996,7 +9996,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_halt.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# WHAT A RETENTION RULE WEIGHS, seen before it is added, and a heavy one refused, sec 2069:
 	@# FZN_TUNE_PULL_EVERY, which only the faults build reads.
-	@TMPDIR=/dev/shm timeout 320 python3 tool/live_weigh.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 520 python3 tool/live_weigh.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# AN ESTATE'S INVITE DEPLOYED OVER SSH, and joined by, sec 1894.
 	@timeout 670 python3 tool/live_deploy.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# A HOST REACHED OVER A STREAM, as over ssh, sec 1891.

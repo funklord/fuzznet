@@ -140,8 +140,10 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	{
 		static const char *const words[4] = { QT_TR_NOOP("Music"), QT_TR_NOOP("Video"), QT_TR_NOOP("Photos"),
 			                              QT_TR_NOOP("Everything") };
-		auto *ticks = new QHBoxLayout(m_keep_panel);
-		fzn_no_margins(ticks);
+		auto *both = new QVBoxLayout(m_keep_panel);
+		fzn_no_margins(both);
+		auto *ticks = new QHBoxLayout;
+		both->addLayout(ticks);
 
 		for (int k = 0; k < 4; k++) {
 			m_keep[k] = new QCheckBox(tr(words[k]), m_keep_panel);
@@ -151,6 +153,11 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		m_keep[0]->setToolTip(tr("Every tune, with its lyrics, tracklist and beatmap"));
 		m_keep[3]->setToolTip(tr("Every file of the library"));
 		ticks->addStretch(1);
+		m_keep_weigh = fzn_plain_label(m_keep_panel);
+		m_keep_weigh->setWordWrap(true);
+		m_keep_weigh->setAccessibleName(tr("What keeping copies would fetch"));
+		m_keep_weigh->hide();
+		both->addWidget(m_keep_weigh);
 	}
 	m_keep_panel->hide();
 	connect(m_keeps, &QCheckBox::toggled, [this](bool on) { m_keep_panel->setVisible(on); });
@@ -1305,7 +1312,29 @@ void fzn_library_view::read_keep()
 	                              : tr("What this device keeps could not be read: %1")
 	                                        .arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 	m_keep_reading = false;
+	weigh_keep();
 }
+
+/* WHAT EACH TICK WOULD FETCH, fuzznet sec 2138, said under them before one is made: the bytes of
+ * its class this device does not hold. A node that cannot say leaves the line out. */
+void fzn_library_view::weigh_keep()
+{
+	QStringList said;
+
+	for (int k = 0; k < 4; k++) {
+		const QByteArray rule = QByteArrayLiteral("library/keep ") + keep_words[k];
+		fzn_rpc_weigh_t w;
+
+		memset(&w, 0, sizeof w);
+		if (fzn_rpc_rule_weigh(&m_rpc->c, 0, rule.constData(), (size_t)rule.size(), &w) == FZN_RPC_OK
+		    && w.data == FZN_RPC_WEIGH_COPIES && w.weighed && w.here_then > w.here_now)
+			said << tr("%1 %2").arg(m_keep[k]->text(), fzn_size_words(w.here_then - w.here_now));
+	}
+	m_keep_weigh->setText(said.isEmpty() ? QString() : tr("Would be fetched: %1.").arg(said.join(QStringLiteral(", "))));
+	m_keep_weigh->setVisible(!said.isEmpty());
+}
+
+QString fzn_library_view::keep_weighed() const { return m_keep_weigh->text(); }
 
 void fzn_library_view::write_keep()
 {

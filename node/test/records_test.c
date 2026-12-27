@@ -461,6 +461,27 @@ static void test_a_record_held_to_its_window(void)
 	      "a held observation was written twice");
 }
 
+/* A WALK FOR A WEIGHING, sec 2138: how many, their bytes, and how often the series changed. */
+static struct {
+	size_t n, series, name_len;
+	uint64_t bytes;
+	uint8_t id[32], name[64];
+} walked;
+
+static int note_walked(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len, uint64_t at_us, uint64_t bytes)
+{
+	(void)ctx;
+	(void)at_us;
+	if (!walked.n || memcmp(walked.id, id, 32u) != 0 || walked.name_len != name_len || memcmp(walked.name, name, name_len) != 0)
+		walked.series++;
+	memcpy(walked.id, id, 32u);
+	memcpy(walked.name, name, name_len);
+	walked.name_len = name_len;
+	walked.n++;
+	walked.bytes += bytes;
+	return 1;
+}
+
 /* WHAT A TRIM LET GO, sec 2136: how often told, the bytes, and the last rule. */
 static uint64_t gone_bytes;
 static size_t gone_told;
@@ -509,6 +530,23 @@ static void test_the_trim(void)
 	CHECK(fzn_node_records_trim(&nr, NULL, 0, clock_ms, &gone) == FZN_NODE_RECORDS_OK
 	              && gone == 0u && held_of(&nr, "seen/wlan0/aa") == 6u,
 	      "with no rule, a record went");
+	/* TOLD FOR A WEIGHING, sec 2138: nine records of four series -- aa of two hosts, bb, and the
+	 * lease -- and the rule asked of each as the trim asks. */
+	memset(&walked, 0, sizeof(walked));
+	CHECK(fzn_node_records_held(&nr, note_walked, NULL) && walked.n == 9u && walked.series == 4u && walked.bytes >= 9u * 64u,
+	      "every record held was not told once, each series together");
+	{
+		const fzn_retain_rule_t seen = rule("prune records text=seen/ count 2");
+		const fzn_retain_rule_t theirs = rule("prune records source=5555555555555555555555555555555555555555555555555555555555555555 "
+		                                      "count 2");
+
+		CHECK(fzn_node_records_rule_reaches(&nr, &seen, other, (const uint8_t *)"seen/wlan0/aa", 13u)
+		              && !fzn_node_records_rule_reaches(&nr, &seen, other, (const uint8_t *)"lease/eth0/cc", 13u)
+		              && fzn_node_records_rule_reaches(&nr, &theirs, other, (const uint8_t *)"lease/eth0/cc", 13u)
+		              && !fzn_node_records_rule_reaches(&nr, &theirs, (const uint8_t *)"................................",
+		                                                (const uint8_t *)"lease/eth0/cc", 13u),
+		      "a rule was said to reach a record the trim says it does not, or not one it does");
+	}
 	/* A COUNT, each key's newest per host: two of aa here stay, the other
 	 * host's one stays, bb's two and the lease stay. */
 	rules[0] = rule("prune records text=seen/ count 2");

@@ -85,6 +85,18 @@ int fzn_stream_name_ok(const char *name, size_t len);
 fzn_streams_err_t fzn_streams_keep(const fzn_streams_t *s, const char *name, size_t name_len,
                                    const uint8_t origin[32], const fzn_stream_record_t *r);
 
+/* EVERY RECORD HELD OF EVERY STREAM, told a (stream, host) at a time and
+ * newest first, sec 2138: `id` the host and `name` the stream's, the bytes
+ * its renditions'. 1, or 0 where the store would not read. */
+int fzn_streams_held(const fzn_streams_t *s,
+                     int (*fn)(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len,
+                               uint64_t at_us, uint64_t bytes), void *ctx);
+
+/* WHETHER `rule` REACHES `origin`'s stream `name`, as the trim asks. */
+struct fzn_retain_rule;
+int fzn_streams_rule_reaches(const struct fzn_retain_rule *rule, const uint8_t origin[32],
+                             const uint8_t *name, size_t name_len);
+
 /* TRIMMED BY THE RULES, sec 1609: every record held of every stream and
  * host, weighed by the streams rules `rules` (`log/retain.h`, those that
  * reach this host): a prune rule reaching it and past its limit, or a

@@ -157,6 +157,19 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
                                              const struct fzn_retain_rule *rules, size_t n,
                                              uint64_t now_ms, size_t *gone);
 
+/* EVERY RECORD HELD, TOLD, sec 2138, for a rule's weighing: `id` its host and
+ * `name` its key, a host's key's together and newest first. 1, or 0 where the
+ * store would not read. */
+int fzn_node_records_held(const fzn_node_records_t *nr,
+                          int (*fn)(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len,
+                                    uint64_t at_us, uint64_t bytes), void *ctx);
+
+/* WHETHER `rule` REACHES the records of `host` under `key`, as the trim asks:
+ * its source, its text and its list, read as it resolves now. A policy
+ * reaches none by this. */
+int fzn_node_records_rule_reaches(const fzn_node_records_t *nr, const struct fzn_retain_rule *rule,
+                                  const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *key, size_t key_len);
+
 /*
  * WHAT EVERY HOST'S TRIM WEIGHS BESIDE ITS RULES, sec 963, the holder's
  * 2026-11-09: an object's values, each host's newest alone. A lamp set

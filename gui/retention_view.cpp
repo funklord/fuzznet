@@ -402,7 +402,7 @@ QString fzn_retention_view::weigh_words(const fzn_rpc_weigh_t &w, bool estate) c
 	QString out;
 
 	if (!w.weighed)
-		return tr("Not weighed: nothing of that kind is counted here yet.");
+		return tr("Not weighed: this host holds nothing of that kind to weigh it by.");
 	if (estate)
 		out = tr("For the estate: on %1 of %2, it would hold %3, where it holds %4")
 		              .arg(w.reached_hosts)

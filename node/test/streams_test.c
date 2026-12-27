@@ -405,6 +405,27 @@ static fzn_retain_rule_t streams_rule(fzn_retain_kind_t kind, fzn_retain_limit_t
 	return r;
 }
 
+/* A WALK FOR A WEIGHING, sec 2138: how many, their bytes, and how often the series changed. */
+static struct {
+	size_t n, series, name_len;
+	uint64_t bytes;
+	uint8_t id[32], name[64];
+} walked;
+
+static int note_walked(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len, uint64_t at_us, uint64_t bytes)
+{
+	(void)ctx;
+	(void)at_us;
+	if (!walked.n || memcmp(walked.id, id, 32u) != 0 || walked.name_len != name_len || memcmp(walked.name, name, name_len) != 0)
+		walked.series++;
+	memcpy(walked.id, id, 32u);
+	memcpy(walked.name, name, name_len);
+	walked.name_len = name_len;
+	walked.n++;
+	walked.bytes += bytes;
+	return 1;
+}
+
 /* WHAT A TRIM LET GO, sec 2136: how often told, the bytes, and the last rule. */
 static uint64_t gone_bytes;
 static size_t gone_told;
@@ -445,6 +466,9 @@ static void test_trimmed_by_the_rules(void)
 		              && fzn_streams_keep(&S, "heart", 5u, me, &r) == FZN_STREAMS_OK,
 		      "fixture: ten records of two hosts' location and one's heart");
 	}
+	memset(&walked, 0, sizeof(walked));
+	CHECK(fzn_streams_held(&S, note_walked, NULL) && walked.n == 30u && walked.series == 3u && walked.bytes,
+	      "a weighing was not told each stream's records once, a stream and host's together (sec 2138)");
 	/* AN AGE OF 4 s at 1010: 1006 to 1010 within, 1001 to 1005 past. */
 	rules[0] = streams_rule(FZN_RETAIN_PRUNE, FZN_RETAIN_AGE, 4000000u, "location", me);
 	told.on_gone = note_gone;

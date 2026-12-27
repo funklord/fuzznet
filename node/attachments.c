@@ -516,6 +516,49 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 	return 1;
 }
 
+int fzn_attachments_held(const fzn_attachments_t *a, uint64_t now_ms, fzn_retain_held_fn fn, void *ctx)
+{
+	uint8_t contact[32], e[E_LEN];
+	uint64_t n_conv, c, i, k, from, n;
+
+	if (!ready(a) || !fn)
+		return 0;
+	n_conv = number(a, "convs", NOBODY);
+	for (c = 0; c < n_conv; c++) {
+		if (!conversation_at(a, c, contact))
+			return 0;
+		for (i = number(a, "count", contact); i > 0u; i = from) {
+			uint32_t epoch;
+			uint64_t start, end;
+
+			if (!entry_load(a, contact, i - 1u, e))
+				return 0;
+			epoch = fzn_get_be32(e + E_EPOCH);
+			for (from = i - 1u; from > 0u; from--) {
+				if (!entry_load(a, contact, from - 1u, e))
+					return 0;
+				if (fzn_get_be32(e + E_EPOCH) != epoch)
+					break;
+			}
+			start = fzn_message_epoch_start(epoch);
+			end = fzn_message_epoch_start(epoch + 1u);
+			if (end > now_ms)
+				end = now_ms > start ? now_ms : start;
+			n = i - from;
+			for (k = 0; k < n; k++) {
+				if (!entry_load(a, contact, i - 1u - k, e))
+					return 0;
+				if (e[E_RELEASED])
+					continue;
+				if (!fn(ctx, contact, NULL, 0u, (end - (end - start) * k / n) * 1000u,
+				        fzn_get_be64(e + E_SIZE)))
+					return 1;
+			}
+		}
+	}
+	return 1;
+}
+
 int fzn_attachments_trim(const fzn_attachments_t *a, const fzn_retain_rule_t *rules,
                          size_t n_rules, uint64_t now_ms,
                          int (*held_elsewhere)(void *ctx, const uint8_t root[32]),

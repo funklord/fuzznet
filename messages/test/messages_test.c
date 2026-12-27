@@ -1579,6 +1579,50 @@ static void test_a_trim_told_what_it_let_go(void)
 	A.m.on_gone = NULL;
 }
 
+/* EVERY LINE TOLD for a weighing, sec 2138. */
+static struct {
+	size_t n, x;
+	uint64_t bytes, newest, oldest, last;
+	int back;
+} each;
+
+static int note_each(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len, uint64_t at_us, uint64_t bytes)
+{
+	(void)ctx;
+	(void)name;
+	each.x += memcmp(id, X, 32u) == 0;
+	each.back |= name_len != 0u || (each.x > 1u && memcmp(id, X, 32u) == 0 && at_us > each.last);
+	each.last = at_us;
+	each.n++;
+	each.bytes += bytes;
+	if (at_us > each.newest)
+		each.newest = at_us;
+	if (!each.oldest || at_us < each.oldest)
+		each.oldest = at_us;
+	return 1;
+}
+
+static void test_every_line_told(void)
+{
+	fzn_retain_rule_t r;
+
+	setup();
+	CHECK(write_in(&A, 678u, X, 1u, "july") && write_in(&A, 680u, X, 2u, "september")
+	              && write_in(&A, 680u, X, 3u, "sept") && write_in(&A, 681u, Y, 4u, "october"),
+	      "fixture: three of x's lines in two months and one of y's");
+	memset(&each, 0, sizeof(each));
+	CHECK(fzn_messages_each_line(&A.m, OCTOBER_2026, note_each, NULL) && each.n == 4u && each.x == 3u && each.bytes == 24u
+	              && !each.back,
+	      "each line was not told once with its bytes, a conversation's together and newest first");
+	CHECK(each.newest <= OCTOBER_2026 * 1000u && each.oldest > fzn_message_epoch_start(678u) * 1000u
+	              && each.oldest <= fzn_message_epoch_start(679u) * 1000u,
+	      "a line was told as written past now, or outside its month");
+	r = rule_of("prune messages age 60d");
+	memset(&each, 0, sizeof(each));
+	CHECK(trim(&A, &r, 1u) && fzn_messages_each_line(&A.m, OCTOBER_2026, note_each, NULL) && each.n == 3u,
+	      "a month trimmed away was told as held");
+}
+
 /* THE RULE THAT HOLDS A MONTH HERE, sec 2136, for whose load its lines' fetching is. */
 static void test_the_rule_that_holds_a_month(void)
 {
@@ -3360,6 +3404,7 @@ int main(void)
 	test_trimming_by_age();
 	test_a_trim_told_what_it_let_go();
 	test_the_rule_that_holds_a_month();
+	test_every_line_told();
 	test_the_store_outlives_the_journal();
 	test_a_trimmed_month_keeps_heads_only();
 	test_a_trim_cut_after_the_removal();

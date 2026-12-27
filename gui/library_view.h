@@ -191,15 +191,18 @@ private:
 	class QCheckBox *m_keeps;
 	QWidget *m_keep_panel;
 	class QCheckBox *m_keep[4];
+	class QLabel *m_keep_weigh;
 	bool m_keep_reading = false;
 	bool m_keep_unread = false; /* library.keep not read: the ticks wait, sec 2025 */
 	void read_keep();
+	void weigh_keep();
 	void write_keep();
 
 public:
 	/* The keep ticks, for a test: music, video, photos, everything. */
 	void tick_keep(int which, bool on);
 	bool keeps(int which) const;
+	QString keep_weighed() const;
 
 private:
 

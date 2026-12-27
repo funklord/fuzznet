@@ -1594,6 +1594,11 @@ typedef struct fzn_rpc_weigh {
 	uint64_t here_now, here_then, stored_now, stored_then, moved_now, moved_then, grows_now, grows_then, gone;
 	uint64_t stored_max, moved_max;
 } fzn_rpc_weigh_t;
+/* `rule` may be `library/keep CLASS...` too (sec 2138), this host's alone:
+ * `data` is FZN_RPC_WEIGH_COPIES, `here_now` the library's copies held here
+ * and `here_then` those with every file the setting would fetch, once. A node
+ * from before calls it no retention rule. */
+#define FZN_RPC_WEIGH_COPIES 6u
 int fzn_rpc_rule_weigh(fzn_rpc_t *c, int estate, const char *rule, size_t rule_len, fzn_rpc_weigh_t *out);
 
 /* WHAT ONE RULE MAY COST, fuzznet sec 2081. Each rule counted here judged

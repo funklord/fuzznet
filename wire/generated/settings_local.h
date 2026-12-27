@@ -2895,7 +2895,7 @@ static inline situ_err_t fzn_settings_local_weigh_row_view(const situ_msg_t *msg
 	return situ_view_at(msg, offset, FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED, out);
 }
 
-#define FZN_SETTINGS_LOCAL_WEIGH_ROW_DATA_VALUE_MAX 5u
+#define FZN_SETTINGS_LOCAL_WEIGH_ROW_DATA_VALUE_MAX 6u
 
 /** weigh_row.data : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -5636,7 +5636,7 @@ static inline situ_err_t fzn_settings_local_message_body_weigh_row_view(situ_vie
 	return situ_view_sub(view, 2u, FZN_SETTINGS_LOCAL_WEIGH_ROW_SIZE_FIXED, out);
 }
 
-#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_DATA_VALUE_MAX 5u
+#define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_DATA_VALUE_MAX 6u
 
 #define FZN_SETTINGS_LOCAL_MESSAGE_BODY_WEIGH_ROW_WEIGHED_VALUE_MAX 1u
 

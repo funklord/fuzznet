@@ -200,7 +200,7 @@ struct value_row size=4..260
   @0x0004   0..256    u8         value  sized-by=value_len
 
 struct weigh_row size=124
-  @0x0000   1         u8         data  max=5
+  @0x0000   1         u8         data  max=6
   @0x0001   1         u8         weighed  max=1
   @0x0002   1         u8         bound  max=1
   @0x0003   1         u8         heavy  max=1

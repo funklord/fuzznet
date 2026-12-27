@@ -167,8 +167,9 @@ struct rule_change {
 }
 
 // WHAT A RULE WOULD WEIGH, sec 2069 -- asked as rule_change is. DATA the
-// rule's log/retain.h data; WEIGHED 0 where nothing of that data is counted
-// here; BOUND 1 where an entry or thin rule was weighed as whole segments;
+// rule's log/retain.h data, or 6 for the copies `library/keep` makes (sec
+// 2138); WEIGHED 0 where nothing of that data is held here to weigh it
+// by; BOUND 1 where an entry or thin rule was weighed as whole segments;
 // HEAVY 1 past the estate's bounds. HOSTS and MACHINES the estate's, or 1
 // for this host's own rules; REACHED those the rule applies on. Bytes: HERE
 // one host reached holds in the long run, now and with the rule; STORED the
@@ -176,7 +177,7 @@ struct rule_change {
 // this host's next pass removes at once for it. STORED_MAX and MOVED_MAX
 // the bounds (`weigh/stored`, `weigh/moved`).
 struct weigh_row {
-	u8   data [max = 5];
+	u8   data [max = 6];
 	u8   weighed [max = 1];
 	u8   bound [max = 1];
 	u8   heavy [max = 1];

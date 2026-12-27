@@ -226,6 +226,21 @@ static void test_a_hold_is_claimed_and_released_once(void)
 
 /* A FILE A RULE LETS GO TOLD WITH ITS BYTES, sec 2136, once: where it leaves the disk, not
  * where another line of it is let go first. */
+static uint64_t each_bytes;
+static size_t each_n;
+
+static int note_each(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len, uint64_t at_us, uint64_t bytes)
+{
+	(void)ctx;
+	(void)id;
+	(void)name;
+	(void)name_len;
+	(void)at_us;
+	each_n++;
+	each_bytes += bytes;
+	return 1;
+}
+
 static void test_a_file_let_go_told(void)
 {
 	const fzn_retain_rule_t age = rule("prune attachments age 30d");
@@ -241,6 +256,11 @@ static void test_a_file_let_go_told(void)
 	CHECK(trim(&age, 1u) && tally.removed == 2u && gone_told == 2u && gone_bytes == 17u
 	              && gone_by.limit == FZN_RETAIN_AGE,
 	      "the two files let go were not told, each once with its bytes and the rule");
+	/* AND A WEIGHING'S WALK, sec 2138, is told what is left. */
+	each_n = 0;
+	each_bytes = 0;
+	CHECK(fzn_attachments_held(&A, now_ms(), note_each, NULL) && each_n == 1u && each_bytes == 5u,
+	      "a weighing was told of a file let go, or not of the one held");
 	A.on_gone = NULL;
 }
 

@@ -708,7 +708,8 @@ static const char *const usage_pieces[] = {
 	      "                size 1G`; every prune applies, any keep protects what it covers;\n"
 	      "                a rule past the estate's bounds is refused unless --force)\n"
 	      "  rule-weigh --rule RULE [--estate]  (what a retention rule would store and move\n"
-	      "                before it is added, nothing changed; 2 when it is too heavy)\n",
+	      "                before it is added, nothing changed; 2 when it is too heavy; and\n"
+	      "                `library/keep music`, what that setting would fetch here)\n",
 	      "  rule-budget                                (each rule counted here against what\n"
 	      "                one rule may cost a day: ok, heavy or suspended; 2 when any is not ok)\n"
 	      "  rule-evaluate [--estate]                   (every retention rule in force weighed,\n"
@@ -6733,7 +6734,7 @@ static const char *weigh_bytes(uint64_t n, char *out, size_t cap) {
 /* WHAT A RULE WOULD WEIGH, sec 2069: the estimate in lines, nothing changed. 0, or 2 where it
  * is past the estate's bounds and `retention-add` would refuse it. */
 static int do_rule_weigh(const cli_opts_t *o) {
-	char a[24], b[24];
+	char a[24], b[24], c[24];
 	fzn_rpc_weigh_t w;
 	if (!o->rule) {
 		say("rule-weigh requires --rule RULE\n");
@@ -6742,8 +6743,16 @@ static int do_rule_weigh(const cli_opts_t *o) {
 	const int rc = fzn_rpc_rule_weigh(&g_call, o->estate, o->rule, strlen(o->rule), &w);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (!w.weighed) {
-		printf("not weighed: nothing of that kind is counted on this host yet\n");
+		printf("not weighed: this host holds nothing of that kind to weigh it by\n");
 		return 0;
+	}
+	if (w.data == FZN_RPC_WEIGH_COPIES) {
+		printf("copies held here: %s, now %s; %s to fetch, once\n", weigh_bytes(w.here_then, a, sizeof a),
+		       weigh_bytes(w.here_now, b, sizeof b), weigh_bytes(w.here_then - w.here_now, c, sizeof c));
+		if (w.heavy)
+			printf("too heavy: past the estate's bound of %s more held (weigh/stored); the setting is taken all the "
+			       "same\n", weigh_bytes(w.stored_max, a, sizeof a));
+		return w.heavy ? 2 : 0;
 	}
 	printf("reaches %llu of %llu hosts, %llu of %llu machines\n", (unsigned long long)w.reached_hosts,
 	       (unsigned long long)w.hosts, (unsigned long long)w.reached_machines, (unsigned long long)w.machines);
@@ -6882,7 +6891,7 @@ static int do_rule_evaluate(const cli_opts_t *o) {
 			       e->r.setter[0] ? ", the word of host " : "", e->r.setter);
 		}
 		if (e->r.scope == 2) printf("  weighed: nothing to weigh, it is what no rule names\n");
-		else if (!e->r.weighed) printf("  weighed: not weighed, nothing of its kind is counted here yet\n");
+		else if (!e->r.weighed) printf("  weighed: not weighed, this host holds nothing of its kind to weigh it by\n");
 		else
 			printf("  weighed: the estate holds %s more, moves %s more a day%s%s%s\n", weigh_bytes(e->r.est_stored, a, sizeof a),
 			       weigh_bytes(e->r.est_moved, b, sizeof b), e->r.est_grows ? ", grows " : "",

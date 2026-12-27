@@ -251,6 +251,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		(!strncmp(line + 23, TALK, 64) ? talk_kept : song_kept)[0] = '\0';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* WHAT KEEPING WOULD FETCH, sec 2138: of music 3 MB, of everything 12, of the rest nothing. */
+	if (!strncmp(line, "get weigh retention library/keep ", 33)) {
+		const unsigned long long more = !strcmp(line + 33, "music") ? 3145728ull : !strcmp(line + 33, "all") ? 12582912ull : 0ull;
+
+		return (size_t)snprintf(reply, cap, "ok 6 1 0 0 1 1 1 1 1000 %llu 1000 %llu 0 0 0 0 0 10737418240 1073741824\n",
+		                        1000ull + more, 1000ull + more);
+	}
 	/* ITS THREE SETTINGS, the estate's. */
 	{
 		char key[40];
@@ -545,6 +552,8 @@ int main(int argc, char **argv)
 	set_said[0] = '\0';
 	v.tick_keep(0, true);
 	CHECK(!strcmp(set_said, "set setting host library/keep music") && v.keeps(0), "keeping music was not set");
+	CHECK(v.refresh() && v.keep_weighed() == QStringLiteral("Would be fetched: Music 3.0 MB, Everything 12 MB."),
+	      "what each tick would fetch was not said under them (sec 2138)");
 	v.tick_keep(1, true);
 	CHECK(!strcmp(set_said, "set setting host library/keep music video"), "keeping music and video was not set");
 	v.tick_keep(3, true);

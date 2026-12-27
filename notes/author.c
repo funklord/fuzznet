@@ -661,6 +661,22 @@ static int trim_within(const fzn_retain_rule_t *r, const struct trim_version *v,
 	return 1;
 }
 
+int fzn_notes_history_held(const fzn_notes_store_t *store, fzn_retain_held_fn fn, void *ctx)
+{
+	size_t i;
+
+	if (!store || !fn)
+		return 0;
+	trim.count = 0;
+	if (fzn_notes_history_each(store, trim_take, NULL) != FZN_NOTES_OK)
+		return 0;
+	qsort(trim.at, trim.count, sizeof(trim.at[0]), trim_order);
+	for (i = 0; i < trim.count; i++)
+		if (!fn(ctx, trim.at[i].id, NULL, 0u, trim.at[i].ms * 1000u, trim.at[i].bytes))
+			break;
+	return 1;
+}
+
 fzn_notes_err_t fzn_notes_history_trim(const fzn_notes_store_t *store,
                                        const fzn_retain_rule_t *rules, size_t n_rules,
                                        uint64_t now_ms, size_t *removed)

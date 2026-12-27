@@ -376,6 +376,50 @@ static fzn_node_records_err_t gather_held(const fzn_node_records_t *nr, const fz
 	return FZN_NODE_RECORDS_OK;
 }
 
+int fzn_node_records_held(const fzn_node_records_t *nr, fzn_retain_held_fn fn, void *ctx)
+{
+	fzn_bucket_t *list = NULL;
+	struct held *all = NULL;
+	size_t room = 0, n_buckets = 0, n = 0, i;
+	int ok;
+
+	if (!nr || !nr->b || !nr->verify || !fn)
+		return 0;
+	ok = fzn_buckets_list_all(nr->b, FZN_BUCKETS_RECORDS, &list, &room, &n_buckets) == FZN_BUCKETS_OK
+	     && gather_held(nr, list, n_buckets, &all, &n) == FZN_NODE_RECORDS_OK;
+	free(list);
+	if (n)
+		qsort(all, n, sizeof(*all), by_key_newest);
+	for (i = 0; ok && i < n; i++)
+		if (!fn(ctx, all[i].host, all[i].key, all[i].key_len, all[i].version * 1000u, all[i].len))
+			break;
+	free(all);
+	return ok;
+}
+
+int fzn_node_records_rule_reaches(const fzn_node_records_t *nr, const fzn_retain_rule_t *rule,
+                                  const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *key, size_t key_len)
+{
+	struct members ms;
+	struct held h;
+	int is;
+
+	if (!nr || !nr->b || !rule || !host || !key || key_len > sizeof(h.key))
+		return 0;
+	memset(&ms, 0, sizeof(ms));
+	if (rule->list[0]
+	    && !fzn_node_records_list_each(nr, (const uint8_t *)rule->list, strlen(rule->list), member_in, &ms)) {
+		free(ms.m);
+		return 0;
+	}
+	memset(&h, 0, sizeof(h));
+	memcpy(h.host, host, FZN_PUBKEY_LEN);
+	memcpy(h.key, key, key_len);
+	h.key_len = key_len;
+	is = reaches(rule, &h, &ms);
+	free(ms.m);
+	return is;
+}
 
 fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
                                              const fzn_retain_rule_t *rules, size_t n,

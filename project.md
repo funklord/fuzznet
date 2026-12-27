@@ -102454,9 +102454,9 @@ is; the plan can. Thresholds per host: the holder's concern is the estate's load
 light on one host is heavy on a thousand. A status code of its own for "too heavy": the words
 begin `too heavy:`, which the command line and the view read, and the wire is spared a code.
 
-**Not yet:** message, attachment, history, records and streams rules are answered "not
-weighed" (nothing here counts their stores by rule yet); an archive's copies are not weighed;
-named files and catalog grants have no weighing. **The estate's rules window** (sec 1872)
+**Not yet:** an archive's copies are not weighed; named files and catalog grants have no
+weighing. Message, attachment, history, records and streams rules are weighed since sec 2138
+(#rule-weigh-kinds). **The estate's rules window** (sec 1872)
 shows no estimate: its rules say who may do what, and move or store nothing. Evaluating the
 rules in force and switching off one too heavy is the second half.
 
@@ -107853,3 +107853,66 @@ it is held still for 66 s.
 
 **Left:** a load view on a suspended watch shows old rows and not why (`load-show` says nothing
 of it); at a pusher from before this section a push's bytes still arrive, and are not taken.
+
+## 2138. Messages, attachments, records, streams, note history and library/keep weighed before they are set, 2026-12-27 {#rule-weigh-kinds}
+
+Status:  settled 2026-12-27
+Decides: rule-weigh-kinds
+
+**Why.** "Possibly beforehand while editing it, or a warning before applying it" (the holder,
+2026-12-25). Sec 2069 weighed a log rule; every other retention rule could be added with no weight
+shown, and so could `library/keep`, whose `all` fetches an estate's whole library to a host.
+
+**Each retention kind by what this host holds of it.** The store tells its items, a series at a
+time -- a conversation, a host's key, a stream and host, a note -- with when each was written and
+its bytes as the kind's own size rule counts them. `fzn_retain_weigh_series` weighs each series'
+items as `fzn_retain_weigh` weighs segments, under the rules that reach the series as the trim
+asks it, so an age, a size and a count each mean what the trim makes them mean. Beside that:
+
+- messages and attachments go by the whole month and never the current one: a month at the rate
+  is the least any rule leaves.
+- a size or count over every contact's together (sec 793) is each conversation's share of it.
+- a stream stops at its ring; one item, which says no rate, is said as it stands.
+- the walk is kept a minute, since a view weighs at each pause of the typing, then freed; past
+  1048576 items two are held as one. Of the series a rule reaches, and of the rest, at most 128
+  each are weighed, evenly picked, each standing for those between.
+
+**Moved a day:** a line, with its record's bytes about it, to each other host that keeps its
+conversation -- by the journal or the exchange, not told apart (sec 2136), so a rule that drops
+conversations is weighed as moving none of them though the journal still brings the newest. A
+record goes to every host whatever the rules say, so a records rule changes nothing moved. A rule
+over attachments, streams or history moves nothing.
+
+**`library/keep CLASS...`**, given where a rule is, is weighed as the copies held here and those
+with every file of its classes not held yet, by the length each file's reference states: once,
+not a day. `fuzznet rule-weigh --rule "library/keep all"`; the library view says it for each
+tick, before one is made. The setting is still taken, past the bound too: it is this host's own.
+
+A kind this host holds nothing of is said as not weighed, never as nothing. The estate's bounds
+(`weigh/stored`, `weigh/moved`) now refuse a rule of any of these kinds without `force`; their
+defaults are unchanged (dirigent 88).
+
+*Rejected:* each kind's rules mapped onto mean sizes over all series at once -- a count is each
+conversation's or key's, and one busy series hid the rest; every series weighed -- a host with
+thousands of record keys would hold its loop for seconds at each pause of the typing; a line's
+own time from its text's row -- a row read a line, where the month the index names is what the
+trim goes by.
+
+**Measured** (`tool/live_weigh.py` e): of twenty keys' records, two turns each, `prune
+records text=gauge count 1` was weighed as letting 3120 bytes go at once and 3120 went; ten years
+of every conversation kept was weighed as 4964352 bytes held where 40920 were, and 1273 moved a
+day where a dropping policy moved none, and was refused past a bound of 1 MB; `library/keep
+music` was weighed at B as the 300000 bytes the one tune is, and as nothing more once held.
+
+**Tests:** `retain_test` `test_weigh_series` (a count is items, a text selector is not a bound, the
+current month stays, merged items, a ring, one item); `messages_test`, `attachments_test`,
+`records_test`, `streams_test` (each item told once, a series together);
+`library_view_test` (what each tick would fetch); `live_weigh` e and f. Sabotage, each built and
+run by hand: `weigh-series-current-month-goes`, `weigh-series-merged-count`,
+`weigh-series-ring-grows` (by `retain_test`), `weigh-keep-held-again`, `weigh-lines-unmoved` (by
+`live_weigh`).
+
+**Left:** a named file (its length to each host that lands it, at every new version), a
+catalog's pull (its size is known only once its version is read) and a watch are not weighed
+before they are set; an archive's copies as sec 2069 left them. This host stands in for every
+host, as in sec 2069.

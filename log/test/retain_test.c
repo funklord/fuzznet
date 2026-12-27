@@ -1166,6 +1166,68 @@ static void test_weigh(void)
 	      "no rules where some are counted is refused");
 }
 
+/* A SERIES OF ANOTHER KIND WEIGHED, sec 2138: its items are what is counted, a month is let go
+ * whole and the current one never, a ring grows no further, merged items count for what they
+ * stand for, and one item says no rate. */
+static void test_weigh_series(void)
+{
+	static fzn_retain_segment_t s[SIM_MAX];
+	const uint64_t now = 400ull * DAY;
+	fzn_retain_series_t how;
+	fzn_retain_rule_t r[2];
+	fzn_retain_weight_t w;
+	size_t i;
+
+	/* TEN A DAY FOR A HUNDRED DAYS, a hundred bytes each. */
+	memset(s, 0, sizeof(s));
+	memset(&how, 0, sizeof(how));
+	for (i = 0; i < 1000u; i++) {
+		s[i].closed_us = now - (uint64_t)i * (DAY / 10u);
+		s[i].bytes = 100u;
+	}
+	r[0] = rule("prune messages contact=5858585858585858585858585858585858585858585858585858585858585858 count 50");
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, NULL, 0, r, 1, now, &w) == FZN_RETAIN_OK && w.kept_now == 100000u
+	              && w.kept_then == 5000u && w.steady_then == 5000u && w.grows_now >= 900u && !w.grows_then,
+	      "a count of fifty lines did not weigh fifty lines, or everything kept now did not grow");
+	r[0] = rule("prune records text=seen/ age 10d");
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, NULL, 0, r, 1, now, &w) == FZN_RETAIN_OK && w.steady_then >= 9900u
+	              && w.steady_then <= 10200u && !w.bound,
+	      "a records rule naming a text was not weighed as reaching its series whole");
+	r[0] = rule("policy messages drop");
+	r[1] = rule("keep messages age 10d");
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, r, 1, r, 2, now, &w) == FZN_RETAIN_OK && !w.kept_now && !w.steady_now
+	              && w.kept_then >= 9900u && w.kept_then <= 10200u && !w.grows_now && !w.grows_then,
+	      "a policy that drops was not weighed as holding nothing, or a keep over it as its ten days");
+	/* THE CURRENT MONTH, begun twenty days ago. */
+	how.month_us = now - 20u * DAY;
+	r[0] = rule("prune messages age 1d");
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, NULL, 0, r, 1, now, &w) == FZN_RETAIN_OK && w.kept_then >= 20000u
+	              && w.kept_then <= 20200u && w.steady_then >= 29000u && w.steady_then <= 31000u,
+	      "a day's age was weighed as letting the current month go, or as holding less than a month");
+	r[0] = rule("policy messages drop");
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, NULL, 0, r, 1, now, &w) == FZN_RETAIN_OK && w.steady_then && w.comes_now
+	              && !w.comes_then,
+	      "a policy that drops was weighed as taking lines from other hosts for the month it cannot let go");
+	how.month_us = 0;
+	/* EACH ITEM OF FOUR: fifty lines are thirteen of them. */
+	how.merged = 4u;
+	r[0] = rule("prune messages count 50");
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, NULL, 0, r, 1, now, &w) == FZN_RETAIN_OK && w.kept_then == 1300u,
+	      "a count over merged items was not weighed by what each stands for");
+	how.merged = 0;
+	/* A RING of 1024. */
+	how.ring = 1024u;
+	CHECK(fzn_retain_weigh_series(s, 1000u, &how, NULL, 0, NULL, 0, now, &w) == FZN_RETAIN_OK && !w.grows_now
+	              && w.steady_now == 102400u,
+	      "a ring everything is kept in was weighed as growing, or past what it holds");
+	how.ring = 0;
+	/* ONE ITEM: held, and no rate to grow by. */
+	r[0] = rule("prune records count 1");
+	CHECK(fzn_retain_weigh_series(s, 1u, &how, NULL, 0, r, 1, now, &w) == FZN_RETAIN_OK && w.steady_now == 100u
+	              && w.steady_then == 100u && !w.grows_now,
+	      "one item was weighed as nothing held, or as growing");
+}
+
 int main(void)
 {
 	test_lines();
@@ -1185,6 +1247,7 @@ int main(void)
 	test_archive_rules();
 	test_policies();
 	test_weigh();
+	test_weigh_series();
 	test_heavy_words();
 	if (failures) {
 		fprintf(stderr, "retain_test: %d of %d checks failed\n", failures, checks);

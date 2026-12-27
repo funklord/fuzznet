@@ -434,6 +434,9 @@ typedef struct fzn_retain_weight {
 	uint64_t steady_then;
 	uint64_t grows_now;   /* bytes a day what is held grows by without end; 0 bounded */
 	uint64_t grows_then;
+	/* WHETHER THE RULES HOLD ANY OF WHAT COMES, so that it is taken from
+	 * another host: not so where only a month no rule lets go is left. */
+	int comes_now, comes_then;
 	/* AN ENTRY RULE (a level, subsystem or text) or a thin rule weighed
 	 * as though it took or kept whole segments: the figures are a bound,
 	 * the most the rule could change, not what it will. */
@@ -461,6 +464,39 @@ fzn_retain_err_t fzn_retain_weigh(const char *program, const fzn_retain_segment_
                                   const fzn_retain_rule_t *now, size_t n_now,
                                   const fzn_retain_rule_t *then, size_t n_then,
                                   uint64_t now_us, fzn_retain_weight_t *out);
+
+/* ONE THING HELD, told by a store as it walks what it holds, sec 2138: `id`
+ * and `name` say whose series it is in -- a conversation's contact, a
+ * record's host and key, a stream's origin and name, a note -- and are the
+ * walk's; a series comes together. Written at `at_us`, `bytes` long. 0 ends
+ * the walk. */
+typedef int (*fzn_retain_held_fn)(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len,
+                                  uint64_t at_us, uint64_t bytes);
+
+/* HOW A KIND HOLDS ITS SERIES, for `fzn_retain_weigh_series`. */
+typedef struct fzn_retain_series {
+	/* LET GO BY THE WHOLE MONTH and never the current one, as messages and
+	 * attachments are: when this month began, or 0. A month at the rate is
+	 * then the least any rule leaves. */
+	uint64_t month_us;
+	/* THE MOST ITEMS the store holds of it whatever the rules, 0 for none:
+	 * a stream's ring. */
+	uint64_t ring;
+	/* EACH ITEM GIVEN STANDS FOR SO MANY, 0 as 1: a walk too long to hold
+	 * is given merged, and a count is weighed by it. */
+	uint64_t merged;
+} fzn_retain_series_t;
+
+/* ONE SERIES OF ANY KIND BUT THE LOG'S WEIGHED, sec 2138: its items, each a
+ * segment, under the rules of that kind that reach the series -- which the
+ * caller has selected, their selectors no longer read -- as
+ * `fzn_retain_weigh` weighs a log's. What no rate can be read from is said
+ * as it stands, held and not growing. */
+fzn_retain_err_t fzn_retain_weigh_series(const fzn_retain_segment_t *items, size_t n,
+                                         const fzn_retain_series_t *series,
+                                         const fzn_retain_rule_t *now, size_t n_now,
+                                         const fzn_retain_rule_t *then, size_t n_then,
+                                         uint64_t now_us, fzn_retain_weight_t *out);
 
 /* A RULE TOO HEAVY SAID IN WORDS THAT FIT A STATUS, sec 2086: the refusal of
  * `add retention` and `add estate-retention` past the estate's bounds,

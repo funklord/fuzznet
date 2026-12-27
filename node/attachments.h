@@ -92,4 +92,10 @@ int fzn_attachments_trim(const fzn_attachments_t *a, const fzn_retain_rule_t *ru
                          int (*remove)(void *ctx, const uint8_t root[32]), void *ctx,
                          fzn_attachments_tally_t *tally);
 
+/* EVERY FILE OF EVERY CONVERSATION HELD, told a conversation at a time with
+ * its size, sec 2138: `id` the contact, newest noted first, a month's spread
+ * over it as `fzn_messages_each_line` spreads lines. 1, or 0 where the index would
+ * not read. */
+int fzn_attachments_held(const fzn_attachments_t *a, uint64_t now_ms, fzn_retain_held_fn fn, void *ctx);
+
 #endif /* FZN_NODE_ATTACHMENTS_H */

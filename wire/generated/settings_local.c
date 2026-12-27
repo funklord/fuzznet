@@ -825,8 +825,8 @@ situ_err_t fzn_settings_local_weigh_row_check(situ_view_t view, uint32_t *which)
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
-	/* weigh_row.data [max = 5] */
-	if (fzn_settings_local_weigh_row_data_get(view) > 5) {
+	/* weigh_row.data [max = 6] */
+	if (fzn_settings_local_weigh_row_data_get(view) > 6) {
 		*which = FZN_SETTINGS_LOCAL_WEIGH_ROW_DATA_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

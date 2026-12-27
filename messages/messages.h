@@ -595,6 +595,14 @@ fzn_messages_err_t fzn_messages_wanted(const fzn_messages_t *m, const fzn_retain
                                        const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
                                        int *wanted);
 
+/* EVERY LINE HELD, TOLD, sec 2138, for a rule's weighing: a conversation at
+ * a time, `id` its contact, newest first, with the bytes its index counts --
+ * its text, as a size rule counts them. The index names a line's month and
+ * not its moment, so a month's lines are told spread over it, and the
+ * current one's over its days so far. A month trimmed away is passed over.
+ * 1, or 0 where the index would not read. */
+int fzn_messages_each_line(const fzn_messages_t *m, uint64_t now_ms, fzn_retain_held_fn fn, void *ctx);
+
 /* THE RULE THAT HOLDS `contact`'S MONTH `epoch` HERE, sec 2136, among
  * `rules` (selected as above), into `*rule`: 1; 0 where none does -- no
  * message rule reaches it, and it is held because nothing lets it go. The
