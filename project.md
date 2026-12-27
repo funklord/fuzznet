@@ -106346,16 +106346,16 @@ rebase, which that test's estate does not exercise each round. See Left.
 - A test that catches `round-parts-wait-in-turn-as-own` again: closed by sec 2118, the sums
   tested apart in `round_parts_test`. `reconcile-refused-is-not-past` is caught by buckets_test
   there too.
-- Fewer trips a peer (sec 2108's second item): the four kinds' buckets asked in one message. Now
-  a matter of bytes and turns rather than the round's time, which waits one peer's chain.
-- The claims pass an id over for the whole pass when the talk that claimed it fails; another
-  talk could take it up the same round.
+- Fewer trips a peer (sec 2108's second item), the four kinds' buckets asked in one message:
+  closed by sec 2141, the class digest with them.
+- The claims passed an id over for the whole pass when the talk that claimed it failed: closed by
+  sec 2139, which lets them go.
 - Run d's 46.9 s reconciliation wait at one member: unexplained. The next run that meets one has
   the peer named in `scale_estate.py`'s slowest rounds; a long chain with one peer (a catch-up,
   an ask an item) and a peer answering just inside each 3 s wait are the two candidates.
-- Every member now asks the root's host at the same moment; at 12 hosts on a loaded ml350 the
-  root's chain was the slowest, 2.4-3.2 s. Spreading the root's host over the pass, or resting it
-  more turns (sec 2075), if it shows at real sizes.
+- Every member asked the root's host at the same moment; at 12 hosts on a loaded ml350 the
+  root's chain was the slowest, 2.4-3.2 s: closed by sec 2141, each host's turn set apart by its
+  key.
 
 ## 2118. live_rule_load takes each way alone, a refused item asked again, a round's parts tested apart, 2026-12-26 {#rule-load-each-way}
 
@@ -106648,9 +106648,8 @@ and caught by exchange_test: `push-copies-the-pulls-digest`, `plan-room-a-reques
 - The memo is still the largest block that grows with the estate: some 4.8 MiB a member at 1000
   hosts, 9.6 at its 65536 slots. Whether it may stop growing sooner, trading CPU, wants a run of
   1000.
-- `own_devices` builds a 2.4 KiB record a sibling every contact round, contacts or none: built
-  only where a contact is talked to, or each record built when it is offered, would take it to
-  nothing for an estate without contacts.
+- `own_devices` built a 2.4 KiB record a sibling every contact round, contacts or none: closed by
+  sec 2140, built only where there is a contact.
 - The root, 31.7 MiB at 300 and some 100 KiB a host: one an estate, so not what a box of a
   thousand pays, but 2.5 MiB of it at 120 was freed memory kept by malloc.
 - Not measured past 300 daemons; the 1000 column is the rate's arithmetic.
@@ -107344,3 +107343,74 @@ cut too, and what came is kept.
 
 **Tests:** `live_round_cut` c, cut again no sooner than 20 s after with 2 s given. Sabotage:
 `outsider-asked-again-at-once`, `outsider-held-for-good`.
+
+## 2139. An estate of hundreds measured by itself: the harness past 300, where a member's CPU goes, a failed talk's claims, 2026-12-27 {#estate-past-300}
+
+Status:  settled 2026-12-27
+Decides: estate-past-300
+
+**Why.** The holder's aim of 2026-12-25 is estates of hundreds of machines, some thousand hosts.
+Secs 2075-2123 measured to 300 and left a list; this and the two sections after it take that
+list, in the order of what grew worst.
+
+**Where a member's CPU goes.** 300 hosts on the ml350 at the parent (rounds of 20 s, a window of
+189 s, load 100-200), one idle member under callgrind: **72 % of its instructions were walks of
+every setting made by the clock**, not by a round -- the catalog's watches every 3 s 27 %, the
+sealed values' tick 18 %, the machines of the hostup watch 17 % -- each walk some 1.3 million
+instructions at 300 settings, most of them hashing (BLAKE2b's compression 29 % of all, wiping
+its state 20 %) under the verified signatures' memo and the settings'. Sec 2141 takes them.
+Traffic at the same run: 102.3 KiB a member a round, the journal 48.3 and the members 25.1 of it.
+
+**What.**
+- `scale_estate.py`: the deadline and the rounds a spread may take follow the hosts and the
+  round's length; the machine's sockets, descriptors, store and scratch are printed; each
+  figure a member a round is also said as a day of rounds a minute apart, which is what a real
+  machine keeps; private memory by mapping is shown for the member of most as well as the
+  median. `make scale` takes `SCALE_ROUND`, `SCALE_WINDOW`, `SCALE_ARGS`, `SCALE_DEADLINE`.
+- **A failed talk lets its claims go** (sec 2116, *Left*): what another talk passed over for it
+  is counted, and where some was left the next round is asked for soon rather than a minute on
+  (`fzn_reconcile_claims_let_go`, `_left`; `missed_round_due`). A talk still running that lists
+  the same id fetches it itself.
+
+**The tables a thousand hosts might have met, read out of the code**: none is met. A digest's
+positions go to 1048576 since sec 1047, and the exchange has a form past 65535; a thousand hosts
+hold a few thousand streams. The sums of a class go to 1024 buckets; the relay's, the peers', the
+journal's and the verified signatures' tables are grown or let the oldest go; the settings' memo
+stops at 65536 slots, some 9.8 MiB, which a thousand hosts do not fill. `FZN_HOLDINGS_MAX`, 4096,
+is what one round fetches, so an estate joined by a new host is taken in over rounds.
+`list login-authority` names 64 hosts at most: an estate where more than 64 check a program's
+passwords is told of the first 64, and is not said to be cut.
+
+**A thousand real machines, by the rate's arithmetic** from 300 (rounds a minute apart; NOT
+measured past 300 yet, the machine being shared; 600 daemons were seen to start, answer and
+join on the NAS, their ports, descriptors and pids within its limits, and stopped there):
+
+| a member | 40 hosts, with secs 2140-2141 | 300, before them | 600 | 1000, by the rate |
+|---|---|---|---|---|
+| CPU a round | 0.081-0.086 s | 0.336 s | not measured | 0.9 s, at the old rate |
+| CPU a day, its rounds alone | 2 min | 8 min | not measured | 22 min: 1.5 % of one core |
+| traffic a round | 52-53 KiB | 111 KiB | not measured | 270 KiB |
+| traffic a day | 74 MiB | 156 MiB | not measured | 380 MiB, 36 kbit/s |
+| private memory | 5.3 MiB | 12.7 MiB | not measured | 30-33 MiB |
+| a changed setting at every host | 5-9 s | 9-23 s | not measured | not said: it is news passed on, and rounds behind it |
+
+The traffic at 1000 is the journal and the members growing with the hosts (0.15 and 0.08 KiB a host a
+round between 40 and 300), the rest near constant; those two are the next to cut. A setting that
+news did not bring comes by rounds: every sibling is asked once in 125 rounds, two hours a minute
+apart, but it comes from whichever of the eight asked each round has it.
+
+The CPU a day is a round's times 1440, and what runs by the clock between rounds is on top of it: in
+all, a member of 40 with rounds of 15 s took 0.8 % of a core.
+
+*Rejected:* passing a failed talk's ids to a talk already past them in the same pass -- its list
+of that bucket is gone by then, and asking again is what the next round is.
+
+**Tests.** `buckets_test` `test_a_failed_talk_s_claims`. Sabotage:
+`reconcile-claims-kept-past-failure`, by hand: the item was not fetched by the next talk to list it, two checks failed.
+
+**Left:**
+- 600 and 1000 hosts, which want a machine to themselves: the commands are `make scale
+  SCALE_HOSTS=600 SCALE_ROUND=30 SCALE_WINDOW=180` and `SCALE_HOSTS=1000 SCALE_ROUND=60
+  SCALE_WINDOW=300`, each with `SCALE_ARGS="--log-segment 4194304"`.
+- Private memory a member is in two groups at 300, 12 MiB and 22-24: which mapping holds the ten
+  is what the member of most now shows; not read yet.

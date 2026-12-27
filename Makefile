@@ -9863,16 +9863,25 @@ SCALE_GATE_MEMBERS_KIB ?= 0.4
 # every round it moved 7-64 a host at 100 (sec 2067); in its turn, 0.41 (sec
 # 2075).
 SCALE_GATE_ROOT_KIB ?= 3.0
-# THE RUN'S OWN DEADLINE, seconds, from the host count (sec 2108): 900 and 10
-# a host -- 1200 at 30, 1900 at 100, 3900 at 300, 10900 at 1000; or
+# SECONDS A ROUND, and the window measured (sec 2139). 300 daemons fit their
+# rounds into 10 s on 24 cores; more of them want longer rounds, or what is
+# measured is the machine: 30 s at 600, the real 60 s at 1000, and a window of
+# several rounds. SCALE_ARGS is what else the script is to be told.
+SCALE_ROUND ?= 10
+SCALE_WINDOW ?= 60
+SCALE_ARGS ?=
+# THE RUN'S OWN DEADLINE, seconds, from the host count and the round (sec 2108,
+# sec 2139): 900, 10 a host and a fifth of a round a host, a member asking eight
+# siblings a round -- 4500 at 300 hosts and 10 s, 22900 at 1000 and 60 s; or
 # SCALE_DEADLINE. The script ends its asked phase early enough to keep its
 # window, spread, reads and stopping inside it, and ends there; `timeout`, 300 s
 # past it, is only for a script that hung. A run of 300 measured everything and
 # was then killed by the hour this line used to give every size.
-SCALE_DEADLINE ?= $(shell echo $$((900 + 10 * $(SCALE_HOSTS))))
+SCALE_DEADLINE ?= $(shell echo $$((900 + 10 * $(SCALE_HOSTS) + $(SCALE_HOSTS) * $(SCALE_ROUND) / 5)))
 scale: fuzznetd-faults
 	@TMPDIR=/dev/shm timeout $$(($(SCALE_DEADLINE) + 300)) python3 tool/scale_estate.py \
-	 --hosts $(SCALE_HOSTS) --deadline $(SCALE_DEADLINE) $(BUILD_DIR)/faults/fuzznetd
+	 --hosts $(SCALE_HOSTS) --round $(SCALE_ROUND) --window $(SCALE_WINDOW) \
+	 --deadline $(SCALE_DEADLINE) $(SCALE_ARGS) $(BUILD_DIR)/faults/fuzznetd
 scale-gate: fuzznetd-faults
 	@TMPDIR=/dev/shm timeout 3600 python3 tool/scale_estate.py --hosts 100 --gate \
 	 --journal-kib $(SCALE_GATE_JOURNAL_KIB) --members-kib $(SCALE_GATE_MEMBERS_KIB) \

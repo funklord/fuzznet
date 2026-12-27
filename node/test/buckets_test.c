@@ -1951,6 +1951,79 @@ out:
 	fzn_reconcile_claims_free(claims);
 }
 
+/* `t` RUN TO ITS END against A. */
+static void alone(fzn_reconcile_talk_t *t, fzn_reconcile_err_t *err)
+{
+	static uint8_t request[FZN_RECONCILE_REQUEST_MAX], reply[8192];
+	size_t len = 0, reply_len = 0;
+
+	while (fzn_reconcile_talk_step(t, reply_len ? reply : NULL, reply_len, request, sizeof(request), &len, err)) {
+		reply_len = 0;
+		if (!ask(&asked, request, len, reply, sizeof(reply), &reply_len))
+			reply_len = 0;
+	}
+}
+
+/* A TALK WHOSE PEER STOPPED ANSWERING lets its claims go, sec 2139: what the
+ * other passed over for it is counted as left, and the next talk to list it --
+ * in the same pass -- fetches it. Kept until the pass ended, they waited a
+ * round for one silent peer. */
+static void test_a_failed_talk_s_claims(void)
+{
+	static uint8_t request[FZN_RECONCILE_REQUEST_MAX], reply[8192];
+	fzn_reconcile_claims_t *claims = fzn_reconcile_claims_new();
+	fzn_reconcile_talk_t *t1 = fzn_reconcile_talk_new(claims), *t2 = fzn_reconcile_talk_new(claims);
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_bucket_tally_t b1, b2;
+	fzn_reconcile_err_t e1 = FZN_RECONCILE_ERR_MALFORMED, e2 = FZN_RECONCILE_ERR_MALFORMED;
+	uint8_t s[FZN_PUBKEY_LEN];
+	size_t len = 0, reply_len = 0;
+	int all, asked_item = 0;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	asked.lie = 0;
+	asked.store = &store_a;
+	asked.cap = 0;
+	asked.gate = NULL;
+	subject_of(s, 14);
+	all = add_n(&A, s, 742u, 1u, 25u);
+	CHECK(all && claims && t1 && t2, "fixture: an item at A, and two talks");
+	if (!claims || !t1 || !t2)
+		goto out;
+	CHECK(fzn_reconcile_buckets_begin(t1, &B, FZN_BUCKETS_MESSAGES, &filer, &b1) == FZN_RECONCILE_OK,
+	      "the first talk would not begin");
+	/* THE FIRST UP TO ITS REQUEST FOR THE ITEM, left without an answer. */
+	while (fzn_reconcile_talk_step(t1, reply_len ? reply : NULL, reply_len, request, sizeof(request), &len, &e1)) {
+		if ((asked_item = request[1] == FZN_RECONCILE_ITEM_QUERY))
+			break;
+		reply_len = 0;
+		if (!ask(&asked, request, len, reply, sizeof(reply), &reply_len))
+			break;
+	}
+	CHECK(asked_item, "the first talk never asked for the item");
+	CHECK(fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_MESSAGES, &filer, &b2) == FZN_RECONCILE_OK,
+	      "the second talk would not begin");
+	alone(t2, &e2);
+	CHECK(fzn_reconcile_claims_left(claims) == 0u && fzn_reconcile_claims_passed(claims) != 0u && !b2.applied,
+	      "fixture: the second talk did not pass over what the first was fetching");
+	(void)fzn_reconcile_talk_step(t1, NULL, 0u, request, sizeof(request), &len, &e1);
+	fzn_reconcile_claims_let_go(claims, t1);
+	CHECK(fzn_reconcile_claims_left(claims) == 1u,
+	      "an item passed over for a talk that failed was not counted as left (sec 2139)");
+	CHECK(fzn_reconcile_buckets_begin(t2, &B, FZN_BUCKETS_MESSAGES, &filer, &b2) == FZN_RECONCILE_OK,
+	      "the second talk would not begin again");
+	alone(t2, &e2);
+	CHECK(e2 == FZN_RECONCILE_OK && b2.applied == 1u && same_buckets(),
+	      "what a failed talk had claimed was not fetched by the next to list it (sec 2139)");
+	CHECK(fzn_reconcile_claims_left(claims) == 0u, "what another talk then took is still counted as left");
+out:
+	fzn_reconcile_talk_free(t1);
+	fzn_reconcile_talk_free(t2);
+	fzn_reconcile_claims_free(claims);
+}
+
 /* TWO LARGE ITEMS AT ONCE, from two talks: the kind has one place to put an
  * item together, so the second leaves its item rather than taking that place
  * from the first -- which refused the first's next piece -- and leaves it to
@@ -2456,6 +2529,7 @@ int main(void)
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();
 	test_two_talks_at_once();
+	test_a_failed_talk_s_claims();
 	test_one_large_item_staged_at_once();
 	test_a_peer_that_withholds();
 	test_a_peer_that_misplaces();

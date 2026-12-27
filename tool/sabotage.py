@@ -36495,6 +36495,13 @@ SABOTAGES = [
 		"sums that agree vouch for no member held, and every member is let go ten minutes on and proved again; admin_test -- sec 2075",
 	),
 	(
+		"reconcile-claims-kept-past-failure",
+		"node/reconcile.c",
+		"\tif (c->rows[at].owner && c->rows[at].let_go) {\n",
+		"\tif (0 && c->rows[at].owner && c->rows[at].let_go) {\n",
+		"what a failed talk had claimed is taken by no other that round, and waits a round for nothing; buckets_test -- sec 2139",
+	),
+	(
 		"root-never-rests",
 		"node/daemon.c",
 		"\trest = siblings_turned && turns > 1u && sibling_answered_round\n",

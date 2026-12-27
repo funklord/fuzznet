@@ -8730,6 +8730,9 @@ static void reconcile_peer_over(struct reconcile_peer *rp)
 	const uint64_t now = mono_ms();
 
 	reconcile_pass.last_over_ms = now;
+	/* WHAT IT WAS TO FETCH, ANOTHER'S, sec 2139, where it was given up on. */
+	if (rp->missed)
+		fzn_reconcile_claims_let_go(reconcile_claims, rp->rt);
 	say(FZN_ENTRY_DEBUG, "reconcile", "reconciliation with %s port %ld over, %llu ms into the pass, %zu ask(s)",
 	    rp->pt->host, rp->pt->port, (unsigned long long)(now - reconcile_pass.began_ms), rp->asks);
 }
@@ -8899,7 +8902,17 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
  * at once it asked. */
 static void reconcile_settle(void)
 {
+	size_t left;
+
 	filing_from = NULL;
+	/* PASSED OVER FOR A PEER THAT THEN FAILED, sec 2139: another has each of them,
+	 * so a round soon, of the few a minute a change missed has (sec 1921), and not
+	 * at the next minute. */
+	if ((left = fzn_reconcile_claims_left(reconcile_claims)) != 0u) {
+		say(FZN_ENTRY_INFO, "reconcile", "%zu object(s) and item(s) left to a peer that stopped answering, each held "
+		    "by another: asked for again in a round soon", left);
+		missed_round_due = 1;
+	}
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 	if (reconcile_pass.pieces_taken || reconcile_pass.pieces_pushed || reconcile_pass.pieces_refused)
 		say(reconcile_pass.pieces_refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "log/copy",

@@ -465,7 +465,8 @@ fzn_reconcile_err_t fzn_reconcile_round(fzn_node_apply_t *ap, const fzn_reconcil
  * item lacked from several peers at once is fetched from the first talk to
  * list it, the others passing it over for the pass -- asked in turn, the
  * second found it held -- and one large item is staged at a time, as the
- * kinds have one place to put one together. Cleared at each pass's start.
+ * kinds have one place to put one together. Cleared at each pass's start; a
+ * talk that failed lets its own go (`fzn_reconcile_claims_let_go`).
  */
 #define FZN_RECONCILE_REQUEST_MAX (FZN_RECONCILE_ITEM_PUT_HEAD_LEN + FZN_RECONCILE_PIECE_MAX)
 
@@ -476,6 +477,13 @@ fzn_reconcile_claims_t *fzn_reconcile_claims_new(void);
 void fzn_reconcile_claims_clear(fzn_reconcile_claims_t *c);
 /* How often a talk found another's claim since the last clear. */
 size_t fzn_reconcile_claims_passed(const fzn_reconcile_claims_t *c);
+/* `t` FAILED, its peer silent: what it claimed is another talk's to fetch
+ * from now on, sec 2139 -- the first to list it. What it had fetched is held,
+ * and nobody lacks it. */
+void fzn_reconcile_claims_let_go(fzn_reconcile_claims_t *c, const fzn_reconcile_talk_t *t);
+/* What another talk passed over for one that then failed, and none has taken
+ * since: another peer has it, and this pass did not fetch it. */
+size_t fzn_reconcile_claims_left(const fzn_reconcile_claims_t *c);
 void fzn_reconcile_claims_free(fzn_reconcile_claims_t *c);
 
 /* NULL when there is no memory. */

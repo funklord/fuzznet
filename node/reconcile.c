@@ -1258,6 +1258,10 @@ struct fzn_reconcile_claims {
 		/* ITS OWNER'S PEER DID NOT GIVE IT when it last listed it, sec 2130:
 		 * another talk that lists it takes it over. */
 		uint8_t weak;
+		/* LET GO by an owner that failed, sec 2139: the place kept, so those
+		 * after it are found, and the next talk to list it takes it. And
+		 * whether another talk passed it over for that owner. */
+		uint8_t let_go, wanted;
 		uint8_t id[FZN_BUCKETS_ID_LEN];
 	} *rows;
 	size_t cap, used;
@@ -1299,6 +1303,24 @@ void fzn_reconcile_claims_clear(fzn_reconcile_claims_t *c)
 size_t fzn_reconcile_claims_passed(const fzn_reconcile_claims_t *c)
 {
 	return c ? c->passed : 0u;
+}
+
+void fzn_reconcile_claims_let_go(fzn_reconcile_claims_t *c, const fzn_reconcile_talk_t *t)
+{
+	size_t i;
+
+	for (i = 0; c && t && i < c->cap; i++)
+		if (c->rows[i].owner == t)
+			c->rows[i].let_go = 1;
+}
+
+size_t fzn_reconcile_claims_left(const fzn_reconcile_claims_t *c)
+{
+	size_t i, n = 0;
+
+	for (i = 0; c && i < c->cap; i++)
+		n += c->rows[i].owner && c->rows[i].let_go && c->rows[i].wanted;
+	return n;
 }
 
 void fzn_reconcile_claims_free(fzn_reconcile_claims_t *c)
@@ -1379,6 +1401,12 @@ static int claim(fzn_reconcile_talk_t *t, uint8_t what, const uint8_t id[FZN_BUC
 		c->cap = cap;
 	}
 	at = claim_at(c->rows, c->cap, what, id);
+	if (c->rows[at].owner && c->rows[at].let_go) {
+		c->rows[at].owner = t;
+		c->rows[at].let_go = c->rows[at].wanted = 0;
+		c->rows[at].weak = (uint8_t)withheld(t, what, id);
+		return 1;
+	}
 	if (c->rows[at].owner) {
 		if (c->rows[at].owner == t)
 			return 1;
@@ -1387,9 +1415,10 @@ static int claim(fzn_reconcile_talk_t *t, uint8_t what, const uint8_t id[FZN_BUC
 		 * pass, keeps it from this node for good (sec 2130). */
 		if (c->rows[at].weak && !withheld(t, what, id)) {
 			c->rows[at].owner = t;
-			c->rows[at].weak = 0;
+			c->rows[at].weak = c->rows[at].wanted = 0;
 			return 1;
 		}
+		c->rows[at].wanted = 1;
 		c->passed++;
 		return 0;
 	}

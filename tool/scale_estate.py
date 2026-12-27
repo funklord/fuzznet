@@ -94,7 +94,7 @@ WRAP_FAILED_RE = re.compile(r"refused: unsupported|wrap keys with \S+: the peer'
 RECONCILE_RE = re.compile(r"reconcile pass moved [^:]*:((?: \d+\.\d+:\d+/\d+/\d+)+)")
 RECONCILE_TYPES = {1: "digest", 3: "ids", 5: "objects", 7: "base", 9: "buckets", 11: "bucket-ids",
                    13: "item", 15: "item-put", 17: "held", 19: "card", 21: "row-put",
-                   22: "class-sums", 24: "class-bucket-ids"}
+                   22: "class-sums", 24: "class-bucket-ids", 27: "opening"}
 RECONCILE_CLASSES = ["grants", "roots", "votes", "confirms", "retention", "roster", "successions",
                      "settings", "notes"]
 RECONCILE_KINDS = ["messages", "logs", "pieces", "records"]
@@ -571,7 +571,10 @@ def run(args):
 			# the spread's rounds, and a minute and a second a host for the reads,
 			# listings and stopping. An asked phase that ran to the deadline left
 			# the rest to run past it, into make's `timeout`.
-			asked_deadline = deadline - (args.window + (turns + 6) * args.round + 60 + n)
+			# AT MOST TWENTY ROUNDS OF THE SPREAD'S, sec 2139: its limit grows with
+			# the turns, 131 rounds at 1000 hosts, two hours of 60 s rounds kept for
+			# what took a quarter of a minute.
+			asked_deadline = deadline - (args.window + min(turns + 6, 20) * args.round + 60 + n)
 			for h in hosts:
 				h.read_log()
 				h.rounds = []
@@ -653,6 +656,8 @@ def run(args):
 			x1 = {h.tag: h.transfer() for h in hosts}
 			w1 = time.monotonic()
 			w1_wall = time.time()
+			if profiled and args.callgrind:
+				annotated(args.callgrind)
 			phase("window")
 			hz = os.sysconf("SC_CLK_TCK")
 			span = w1 - w0
@@ -711,6 +716,7 @@ def run(args):
 			for key in ("private_dirty", "pss", "anon"):
 				result[key + "_mib"] = quantiles([m[key] for k, m in mem_of.items() if k != "r"])
 				result[key + "_mib_root"] = mem_of.get("r", {}).get(key)
+			resources(hosts, mem, scratch, result)
 			result["kib_per_round"] = quantiles([v for k, v in per_round.items() if k != "r"])
 			result["kib_per_round_root"] = per_round.get("r")
 			result["round_ms"] = quantiles(round_ms)
@@ -718,6 +724,14 @@ def run(args):
 			      % (span, fmt(result["cpu_pct"], "", 2), cpu.get("r", -1)), flush=True)
 			print("scale: CPU per member per round: %s; rounds in the window %s"
 			      % (fmt(result["cpu_s_per_round"], " s", 3), fmt(result["rounds_in_window"], "", 0)))
+			# WHAT A DAY COSTS A REAL MACHINE, at the daemon's own round of a
+			# minute (sec 2139): the round's share by rounds. What is done by
+			# the clock is in it too, so of CPU it is a floor where the rounds
+			# here are shorter than a minute, and exact where they are one.
+			result["mib_per_day"] = {k: v and v * 1440.0 / 1024.0 for k, v in result["kib_per_round"].items()}
+			result["cpu_s_per_day"] = {k: v and v * 1440.0 for k, v in result["cpu_s_per_round"].items()}
+			print("scale: a day of rounds a minute apart, per member: traffic %s; CPU %s"
+			      % (fmt(result["mib_per_day"], " MiB", 0), fmt(result["cpu_s_per_day"], " s", 0)))
 			print("scale: RSS per member: %s; root %.1f MiB"
 			      % (fmt(result["rss_mib"], " MiB"), rss.get("r", -1)))
 			# PRIVATE, WHAT 1000 A BOX PAYS (sec 2123): RSS counts the binary's
@@ -726,11 +740,15 @@ def run(args):
 			# BY KIND OF MAPPING, the root and the member of median private
 			# dirty: the heap apart from the touched statics.
 			by_dirty = sorted((m["private_dirty"], t) for t, m in mem_of.items() if t != "r")
-			shown = [h for h in hosts if h.tag == "r" or (by_dirty and h.tag == by_dirty[len(by_dirty) // 2][1])]
+			# AND OF THE MOST, where two members in five stood at twice the
+			# median (sec 2139).
+			shown = [h for h in hosts if h.tag == "r"
+			         or (by_dirty and h.tag in (by_dirty[len(by_dirty) // 2][1], by_dirty[-1][1]))]
 			for h in shown:
 				kinds = h.private_by_mapping()
 				if kinds:
-					result["private_by_mapping_" + ("root" if h.tag == "r" else "member")] = kinds
+					result["private_by_mapping_" + ("root" if h.tag == "r" else "most"
+					       if h.tag == by_dirty[-1][1] else "member")] = kinds
 					print("scale: private dirty of %s by mapping, KiB: %s" % (h.tag, ", ".join(
 					      "%s %d" % kv for kv in sorted(kinds.items(), key=lambda kv: -kv[1]))))
 					print("scale:   its anonymous blocks, KiB dirty of KiB mapped: %s" % ", ".join(
@@ -777,7 +795,8 @@ def run(args):
 			spread_limit = args.spread_rounds or (turns + 6)
 			# A ROUND AS LONG AS THE HOSTS' OWN, where they outlast the period.
 			round_s = max(float(args.round), (result["round_ms"]["median"] or 0) / 1000.0)
-			spread_by = wrote + spread_limit * round_s
+			# THE LISTINGS AND THE LAST READS STILL FIT AFTER IT (sec 2139).
+			spread_by = min(wrote + spread_limit * round_s, deadline - 60 - n)
 			line = "get setting host=%s x/scale" % writer.key
 			reached = {}
 			while True:
@@ -933,6 +952,66 @@ def run(args):
 		return 1 if (args.gate or "not gone" in str(result["failed"])) else 0
 	print("scale: an estate of %d hosts measured" % n)
 	return 0
+
+
+def resources(hosts, mem, scratch, result):
+	"""WHAT A RUN OF MANY TAKES OF ITS MACHINE, sec 2139: the UDP sockets open
+	on it (every sibling asked has one, of the 28232 ephemeral ports), the most
+	files a member holds and the root's, each member's store and log rate, and
+	what the scratch holds in all -- what a larger run fails on first."""
+	def fds(h):
+		try:
+			return len(os.listdir("/proc/%d/fd" % h.proc.pid))
+		except OSError:
+			return None
+
+	def size(top):
+		total = 0
+		for where, _, names in os.walk(top):
+			for name in names:
+				try:
+					total += os.lstat(os.path.join(where, name)).st_blocks * 512
+				except OSError:
+					pass
+		return total / 1048576.0
+	sockets = 0
+	for table in ("/proc/net/udp", "/proc/net/udp6"):
+		try:
+			with open(table) as f:
+				sockets += sum(1 for _ in f) - 1
+		except OSError:
+			pass
+	result["udp_sockets"] = sockets
+	result["fds"] = quantiles([v for v in map(fds, mem) if v is not None])
+	result["fds_root"] = fds(hosts[0])
+	result["store_mib"] = quantiles([size(h.store) for h in mem])
+	result["store_mib_root"] = size(hosts[0].store)
+	result["scratch_mib"] = size(scratch)
+	print("scale: %d UDP sockets on the machine; files open at a member %s, root %s; a member's store %s, "
+	      "root %.1f MiB; the scratch %.0f MiB; a member's log %s a minute"
+	      % (sockets, fmt(result["fds"], "", 0), result["fds_root"], fmt(result["store_mib"], " MiB"),
+	         result["store_mib_root"], result["scratch_mib"], fmt(result["log_mib_per_min"], " MiB", 2)),
+	      flush=True)
+
+
+def annotated(path):
+	"""THE CALLGRIND PROFILE PRINTED, sec 2139: under test-run nothing is copied
+	back. The functions of its last dump by their own instructions and by all
+	they called, the first forty of each."""
+	at = os.path.abspath(path)
+	dumps = [os.path.join(os.path.dirname(at), n) for n in os.listdir(os.path.dirname(at))
+	         if n.startswith(os.path.basename(at) + ".")]
+	dump = max(dumps, key=os.path.getmtime) if dumps else at
+	for how in ([], ["--inclusive=yes"]):
+		try:
+			r = subprocess.run(["callgrind_annotate", "--auto=no"] + how + [dump],
+			                   capture_output=True, text=True, timeout=300)
+		except (OSError, subprocess.TimeoutExpired) as e:
+			print("scale: the profile was not read: %s" % e, flush=True)
+			return
+		lines = [l for l in r.stdout.splitlines() if "%)" in l][:41]
+		for l in lines or [r.stderr[-300:]]:
+			print("scale: callgrind%s %s" % (" with callees" if how else "", l[:170]))
 
 
 def round_parts(hosts, profiled, result):
