@@ -461,6 +461,27 @@ SABOTAGES = [
 		"live_rrpc_wide a only: a host's rrpc/answer-max does not hold what it answers -- sec 2082",
 	),
 	(
+		"forward-wide-never-asked",
+		"node/daemon.c",
+		"\tif (room && !offered_wide(nm, sock))\n\t\troom = 0;\n",
+		"\troom = 0;\n",
+		"live_rrpc_wide e only: what a program beside the face serves is asked for 4096 bytes at most -- sec 2148",
+	),
+	(
+		"forward-wide-room-untold",
+		"node/daemon.c",
+		"\tcall_room_now = (size_t)room;\n",
+		"\tcall_room_now = 0;\n",
+		"live_rrpc_wide e only: a procedure beside the face is not told its caller reads bytes, and pages by a line -- sec 2148",
+	),
+	(
+		"forward-wide-from-before-asked",
+		"node/daemon.c",
+		"\treturn third && strcmp(third, \"\\nwide\\n\") == 0;\n",
+		"\treturn 1;\n",
+		"live_rrpc_wide e only: a program whose offer does not say it answers wide is asked so -- sec 2148",
+	),
+	(
 		"rrpc-wide-no-old-way",
 		"node/daemon.c",
 		"\tif (call_memory[m].wide)\n\t\treturn 0;\n\tif (answered_lately(pt))\n",

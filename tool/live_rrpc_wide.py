@@ -19,6 +19,11 @@ netcfgd's `ask` pages its own, as wide as its caller reads whole
        a page a line holds, and B says so in its log
     d  A started again: how long its first answer to B took from its start,
        said (the 10.1 s netcfgd saw on a phone, sec 2082)
+    e  A's face fuzznetd alone and this program following it, sec 2148: its
+       `fill` is called through the face, from B and by a client on A, 60000
+       bytes in one call, and what is past the room is refused; its offer
+       without the word `wide`, a program from before, answers 4096 bytes and
+       fails at more
 
 Against a daemon before sec 2082, phase a's binary call is a page of a
 line's worth, as in text, and `fill 7000` fails there.
@@ -65,9 +70,9 @@ def ask(sock, line, within=20.0):
 
 
 def binary_call(sock, host, name, args):
-	"""A procedure of `host`, its key in hex, called in binary (sec 1901): the status and the
-	answer's bytes, or its reason."""
-	msg = bytes([16, 130]) + bytes.fromhex(host) + bytes([len(name)]) + name.encode() + args
+	"""A procedure of `host`, its key in hex -- None for the host asked -- called in binary (sec
+	1901): the status and the answer's bytes, or its reason."""
+	msg = bytes([16, 130 if host else 128]) + bytes.fromhex(host or "") + bytes([len(name)]) + name.encode() + args
 	c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 	c.settimeout(20.0)
 	c.connect(sock)
@@ -298,6 +303,58 @@ def main(argv):
 				time.sleep(0.2)
 			print("livecheck: d: A answered B %.1f s after it was started, its socket up at %.1f s" %
 			      (time.monotonic() - began, up))
+
+			# e: SERVED BY A PROGRAM THAT FOLLOWS A'S FACE, sec 2148.
+			ext, face = run.fuzznetd, os.path.join(os.path.dirname(run.fuzznetd), "..", "..", "fuzznetd")
+			stop("a")
+			# B TOO: it remembers for an hour that A was a host from before, phase c's.
+			stop("b")
+			run.fuzznetd = os.path.abspath(face)
+			start("a")
+			run.fuzznetd = ext
+			start("b")
+			socks["f"], dirs["f"], port["f"] = os.path.join(sock_dir, "f"), dirs["a"], "0"
+			started["f"] = daemon(run, "f", dirs["a"], socks["f"], extra=[])
+			until = time.monotonic() + 30.0
+			while "procedure(s) to the face" not in started["f"].stderr():
+				if time.monotonic() > until or started["f"].proc.poll() is not None:
+					raise failed("e: the program beside A offered nothing: %r" % started["f"].stderr()[-300:])
+				time.sleep(0.2)
+			while ask(socks["b"], "rrpc echo at %s hi" % a_host, within=30.0) != "ok remote%20hi":
+				if time.monotonic() > until + 30.0:
+					raise failed("e: B never called what follows A")
+				time.sleep(0.5)
+			for frm, host in (("b", a_host), ("a", None)):
+				began = time.monotonic()
+				got = binary_call(socks[frm], host, "fill", b"60000")
+				took = time.monotonic() - began
+				if got != (0, b"a" * 60000):
+					raise failed("e: %s's call of 60000 bytes from what follows A answered %d and %d bytes: %r" %
+					             (frm, got[0], len(got[1]), got[1][:80]))
+				print("livecheck: e: 60000 bytes of a program that follows A's face came to %s in one call, %.2f s" %
+				      ("B" if frm == "b" else "a client on A", took))
+			got = binary_call(socks["b"], a_host, "fill", b"65537")
+			if got[0] != 3:
+				raise failed("e: 65537 bytes through the face answered %d and %d bytes" % (got[0], len(got[1])))
+			whole, calls = read_paged(wide_page, total)
+			if whole != b"a" * total or calls != 1:
+				raise failed("e: 7000 bytes paged through the face took %d calls, not one" % calls)
+			# A PROGRAM FROM BEFORE, its offer without the word.
+			rule = os.path.join(dirs["a"], "procedure", "fill.rule")
+			if not os.path.exists(rule):
+				raise failed("e: no %s" % rule)
+			with open(rule) as f:
+				lines = f.read().split("\n")
+			if lines[2:] != ["wide", ""]:
+				raise failed("e: the offer of fill says %r" % lines)
+			with open(rule, "w") as f:
+				f.write("\n".join(lines[:2]) + "\n")
+			if binary_call(socks["b"], a_host, "fill", b"4096") != (0, b"a" * 4096):
+				raise failed("e: a program from before did not answer 4096 bytes")
+			got = binary_call(socks["b"], a_host, "fill", b"4097")
+			if got[0] != 3:
+				raise failed("e: a program from before answered %d and %d bytes past its 4096" % (got[0], len(got[1])))
+			print("livecheck: e: one from before, its offer without the word, answers 4096 bytes and no more")
 		except failed as e:
 			print("livecheck: FAIL: %s" % e)
 			for who, d in started.items():

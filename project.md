@@ -103770,9 +103770,8 @@ its pager, so even its answers between hosts were a line's worth.
   and then goes silent
   is gone, not old, and is not asked again -- as a host that took a claim is (sec
   1848).
-- **Not widened:** a procedure a face forwards to its follower (sec 853 step 3)
-  stays at 4096, its line between them being text of that bound; an app's call
-  (sec 1928) stays as it was.
+- **Not widened:** an app's call (sec 1928) stays as it was. A procedure a face
+  forwards to its follower (sec 853 step 3) stayed at 4096 until sec 2148.
 
 **Measured, `tool/live_rrpc_wide.py`** (two hosts on one machine, faults build):
 a, 7000 bytes paged in text took 8 calls (0.07 s on loopback), and in binary,
@@ -103787,15 +103786,13 @@ go the old way without the wide ask tried again -- B says so once, not each call
 Against master phase a fails at once: `fill 7000` in binary answers "the
 procedure failed there". `live_ext` c6 now asks 65536 down and 65537 refused.
 
-**The 10.1 s, not explained.** netcfgd saw the node's first datagram on its own
+**The 10.1 s, not reproduced.** netcfgd saw the node's first datagram on its own
 port after start answered 10.1 s later. Phase d starts A again and times its first
-answer to B: 1.1 s from the start, the start's own second included. Read for a
-wait at start: the 10 s constants (`TICK_HOLDS_MS`, which holds a round and not an
-answer; `FZND_ASLEEP_MS`; `FZND_FIRST_HEARD_MS`, the asker's) and the call path
-(a host the rounds call gone is refused at once, not waited for) -- none sits
-between a datagram's arrival and its answer at start. Not reproduced on loopback;
-what is left is the phone's own: its radio, or the asker's rounds not yet having
-heard it. Open until a phone's log of both ends says where the 10 s went.
+answer to B: 1.1 s from the start, the start's own second included; no constant of
+10 s (`TICK_HOLDS_MS`, `FZND_ASLEEP_MS`, `FZND_FIRST_HEARD_MS`) sits between a
+datagram's arrival and its answer at start. netcfgd then took seven cold starts on
+the same hull phone: each first call answered 1.2 to 1.6 s after it was asked. Closed
+2026-12-27 as not seen again.
 
 **Tests:** `rpc_test` (the vector written and read back, nothing the writer
 refuses read), `types_test` (74 and 71 in the table, 70 SUBCMDs),
@@ -106826,3 +106823,41 @@ fails after 260 s, bea still asked at the slowed way.
 the caller is mostly at the same place after it, so leaving the probe out shows nothing.
 
 **Left:** nothing of this.
+
+## 2148. What a program beside the face serves, answered as wide as the caller reads, 2026-12-27 {#forward-wide}
+
+Status:  settled 2026-12-27
+Decides: forward-wide
+
+**From dirigent:** sec 2082 lets a call of another host carry 64 KiB, but not of a procedure
+the face forwards to a program that follows it, which stayed at 4096. On a machine with several
+fuzznet programs that is the usual case -- fzpd is the face, dirigentd follows -- so a phone's
+first look at it still took several round trips. The same held for a binary client on the
+machine itself.
+
+**Built,** the line between a face and its follower (sec 853 step 3):
+- The follower's `procedure/NAME.rule` has a third line, `wide`: it can be asked wide. A face
+  from before reads the first two; a follower from before writes no third, and is asked as it was
+  and answers 4096 bytes at most.
+- To one that can, where the caller reads bytes -- a wide ask's room, a local binary call's --
+  the face writes `wide ROOM NAME FROM UID GID ARGS`, and the answer is `bytes N` on a line and
+  the N bytes as they are, within the one 3 s a forwarded call has. ROOM is at most
+  FZND_CALL_LOCAL_ANSWER_MAX, 256 KiB.
+- `fzn_daemon_call_room()` is ROOM in the follower too, so a procedure that pages by it pages the
+  same wherever it is served. A consumer changes nothing.
+- An answer cut short fails the call, with what was said and what came in the log.
+
+*Rejected:* the escaped line made longer -- three times the bytes at worst, static in both
+programs for the few calls that are wide; and asking wide and falling back on a refusal, as
+between hosts (sec 2082) -- a follower from before says `failed` to a word it does not know, as
+it does where the procedure itself failed, and a procedure that changes something would run twice.
+
+**Measured,** `live_rrpc_wide` e, on one machine: 60000 bytes a program beside A's face serves came to a client
+of B in one call and 0.04 s, and to a binary client on A in one and 0.01 s, where 4096 were the most.
+
+**Tests:** `live_rrpc_wide` e: 60000 bytes from B and from a client on A, 65537 refused, 7000
+paged in one call, and an offer without the word held to 4096. Sabotage: `forward-wide-never-asked`,
+`forward-wide-room-untold`, `forward-wide-from-before-asked` (e only).
+
+**Left:** a procedure served by a follower still holds the face for as long as it runs, 3 s at
+most, as before.

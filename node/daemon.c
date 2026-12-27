@@ -586,7 +586,7 @@ static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static int host_in_group(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t group[FZN_SUBJECT_LEN]);
 static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *caller,
                            const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
-                           uint8_t *answer, size_t cap, unsigned *status);
+                           uint8_t *answer, size_t cap, size_t room, unsigned *status);
 static const char *offered_rule(const uint8_t *name, size_t name_len, char *out, size_t cap);
 /* WHO IS VISITING while their line runs, and which of this program's procedures
  * and verbs judge one, sec 1840. */
@@ -36660,8 +36660,7 @@ static size_t rrpc_binary_run(void *ctx, const uint8_t *host, const uint8_t *nam
 	if (host)
 		return call_elsewhere(host, peer, name, name_len, args, args_len, answer, cap, status, why);
 	if (!p) {
-		n = call_forward(name, name_len, NULL, peer, args, args_len, answer,
-		                 cap < FZND_CALL_ANSWER_MAX ? cap : FZND_CALL_ANSWER_MAX, &forwarded);
+		n = call_forward(name, name_len, NULL, peer, args, args_len, answer, cap, cap, &forwarded);
 		if (forwarded == FZN_RRPC_OK) {
 			*status = FZN_STATUS_OK;
 			return n;
@@ -46449,7 +46448,7 @@ static size_t client_call(const uint8_t *sender, const uint8_t *request, size_t 
 		unsigned status = FZN_RRPC_UNKNOWN;
 
 		n = call_forward(name, name_len, NULL, NULL, request + 3 + name_len, len - 3u - name_len, reply + 3,
-		                 cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX, &status);
+		                 cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX, 0, &status);
 		visit_running = NULL;
 		reply[2] = (uint8_t)status;
 		return 3u + n;
@@ -46621,10 +46620,9 @@ static size_t call_remote(const uint8_t *sender, const uint8_t *request, size_t 
 		unsigned status = FZN_RRPC_UNKNOWN;
 
 		visit_running = as ? NULL : &about;
-		n = call_forward(request + 3, name_len, as, NULL, request + 3 + name_len,
-		                 len - 3u - name_len, reply + 3,
-		                 cap - 3u < FZND_CALL_ANSWER_MAX ? cap - 3u : FZND_CALL_ANSWER_MAX,
-		                 &status);
+		/* AS WIDE AS THE ASKER TAKES there too, sec 2148. */
+		n = call_forward(request + 3, name_len, as, NULL, request + 3 + name_len, len - 3u - name_len, reply + 3,
+		                 cap - 3u, call_wide_asked < cap - 3u ? call_wide_asked : cap - 3u, &status);
 		visit_running = NULL;
 		reply[2] = (uint8_t)status;
 		return 3u + n;
@@ -47778,7 +47776,7 @@ static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_a
 		            answer, sizeof(answer));
 	else
 		n = call_forward((const uint8_t *)NAME, sizeof(NAME) - 1u, NULL, NULL,
-		                 (const uint8_t *)line, len, answer, sizeof(answer), &status);
+		                 (const uint8_t *)line, len, answer, sizeof(answer), 0, &status);
 	visit_running = visiting;
 	fzn_wipe(line, sizeof(line));
 	if (status == FZN_RRPC_UNKNOWN)
@@ -48067,7 +48065,7 @@ static size_t call_many(const fzn_peer_t *peer, const uint8_t *name, size_t name
 			status = n && n <= sizeof(answer) ? FZN_RRPC_OK : FZN_RRPC_FAILED;
 		} else {
 			(void)call_forward(name, name_len, NULL, peer, args, args_len, answer,
-			                   sizeof(answer), &status);
+			                   sizeof(answer), 0, &status);
 		}
 		row[rows].self = 1;
 		row[rows].keyless = !routing_self;
@@ -53934,7 +53932,7 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 			unsigned status = FZN_RRPC_UNKNOWN;
 
 			n = call_forward(name, name_len, NULL, peer, args, args_len, answer,
-			                 sizeof(answer), &status);
+			                 sizeof(answer), 0, &status);
 			if (status == FZN_RRPC_OK)
 				return call_said(answer, n, reply, cap);
 			if (status == FZN_RRPC_DENIED)
@@ -59276,6 +59274,15 @@ static int follower_setting_here(const uint8_t *key, size_t key_len, uint8_t *va
  * already, by the face, before it forwards. The socket is this user's
  * alone, mode 0600, and a connection of another user is closed unread.
  *
+ * AS WIDE AS THE CALLER READS, sec 2148: where the caller takes bytes and not a line (sec
+ * 2082), and the follower says it can, the line is
+ *
+ *     wide ROOM NAME FROM UID GID ARGS
+ *
+ * ROOM in bytes, and the answer `bytes N` on a line and then the N bytes as they are. That it
+ * can is a third line of its `procedure/NAME.rule`, `wide`, which a face from before does not
+ * read; and one whose third line is not that is asked as before, and answers 4096 at most.
+ *
  * Two followers offering one name: the later file wins. A follower killed
  * without its exit leaves a file naming a socket nobody answers on, which
  * the face reports as the follower failing, and the next offer overwrites.
@@ -59447,7 +59454,7 @@ static void offers_make(const char *core_dir)
 			n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
 			if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = fopen(tmp, "w")))
 				continue;
-			(void)fprintf(f, "%s\n%s\n", offer_sock, rule ? rule : "");
+			(void)fprintf(f, "%s\n%s\nwide\n", offer_sock, rule ? rule : "");
 			if (fclose(f) != 0 || rename(tmp, beside) != 0) {
 				(void)unlink(tmp);
 				fprintf(stderr, "fuzznetd: who may call %s could not be written: it is not offered\n", name);
@@ -59558,6 +59565,8 @@ static void offer_serve(void)
 	        answer[FZND_CALL_ANSWER_MAX];
 	static char said[8u + 3u * FZND_CALL_ANSWER_MAX];
 	const uint8_t *at, *name, *from, *uid_w, *gid_w, *esc = NULL;
+	uint8_t *wide = NULL;
+	long long room = 0;
 	size_t left, name_len, from_len, uid_len, gid_len, esc_len = 0, args_len = 0, got = 0, n;
 	uint8_t caller[FZN_PUBKEY_LEN];
 	const fzn_daemon_procedure_t *p;
@@ -59601,7 +59610,10 @@ static void offer_serve(void)
 		return;
 	}
 	if (!left || !next_word(&at, &left, &name, &name_len) || name_len != 4u
-	    || memcmp(name, "rrpc", 4u) != 0 || !next_word(&at, &left, &name, &name_len)
+	    || (memcmp(name, "rrpc", 4u) != 0
+	        && (memcmp(name, "wide", 4u) != 0 || !next_word(&at, &left, &name, &name_len)
+	            || !word_number(name, name_len, 1, (long long)FZND_CALL_LOCAL_ANSWER_MAX, &room)))
+	    || !next_word(&at, &left, &name, &name_len)
 	    || !call_name_ok(name, name_len) || !next_word(&at, &left, &from, &from_len)
 	    || !next_word(&at, &left, &uid_w, &uid_len) || !next_word(&at, &left, &gid_w, &gid_len)
 	    || (from_len != 1u && !unhex32(from, from_len, caller)
@@ -59643,18 +59655,42 @@ static void offer_serve(void)
 		(void)close(fd);
 		return;
 	}
-	forward_fd = fd;
-	visit_running = visiting ? &about : NULL;
-	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, from_len == 1u || visiting ? NULL : caller,
-	            local_caller ? &peer : NULL, args, args_len, answer, sizeof(answer));
-	visit_running = NULL;
-	forward_fd = -1;
-	if (!n || n > sizeof(answer)) {
+	if (room && !(wide = malloc((size_t)room))) {
+		say(FZN_ENTRY_WARNING, "node/call", "no memory for the %lld bytes %.*s may answer with: the call fails", room,
+		    (int)name_len, (const char *)name);
 		say_to(fd, "failed\n");
 		(void)close(fd);
 		return;
 	}
-	{
+	forward_fd = fd;
+	visit_running = visiting ? &about : NULL;
+	call_room_now = (size_t)room;
+	n = p->call(daemon_ext ? daemon_ext->ctx : NULL, from_len == 1u || visiting ? NULL : caller,
+	            local_caller ? &peer : NULL, args, args_len, wide ? wide : answer, wide ? (size_t)room : sizeof(answer));
+	call_room_now = 0;
+	visit_running = NULL;
+	forward_fd = -1;
+	if (!n || n > (wide ? (size_t)room : sizeof(answer))) {
+		say_to(fd, "failed\n");
+		free(wide);
+		(void)close(fd);
+		return;
+	}
+	if (wide) {
+		const int k = snprintf(said, sizeof(said), "bytes %zu\n", n);
+		size_t sent = 0;
+		ssize_t r = 0;
+
+		/* A FACE THAT GAVE UP reads no more: 3 s, as it waits, and this program goes on. */
+		(void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+		if (follow_send(fd, said, (size_t)k) == (ssize_t)k)
+			while (sent < n && (r = follow_send(fd, wide + sent, n - sent)) > 0)
+				sent += (size_t)r;
+		if (sent < n)
+			say(FZN_ENTRY_INFO, "node/call", "%.*s answered %zu bytes and the program that asked for it took %zu: %s",
+			    (int)name_len, (const char *)name, n, sent, strerror(errno));
+		free(wide);
+	} else {
 		size_t w = 0;
 
 		memcpy(said, "ok ", 3u);
@@ -59748,6 +59784,20 @@ static const char *offered_rule(const uint8_t *name, size_t name_len, char *out,
 	return out[0] ? out : NULL;
 }
 
+/* WHETHER THE FOLLOWER OFFERING `name` at `sock` answers wide, sec 2148: its third line. */
+static int offered_wide(const char *name, const char *sock)
+{
+	char beside[FZN_RRPC_NAME_MAX + 6u], held[1100 + FZN_SETTING_VALUE_MAX + 16u];
+	const size_t at = strlen(sock);
+	const char *third;
+
+	(void)snprintf(beside, sizeof(beside), "%.*s.rule", (int)FZN_RRPC_NAME_MAX, name);
+	if (!offer_text(beside, held, sizeof(held)) || strncmp(held, sock, at) != 0 || held[at] != '\n')
+		return 0;
+	third = strchr(held + at + 1u, '\n');
+	return third && strcmp(third, "\nwide\n") == 0;
+}
+
 /* WHAT IS SAID IN A SESSION, to the follower that offers `said`: `said FROM BYTES`, escaped, a
  * connection each and nothing answered, as nothing is to what is said. Never waited for: a
  * follower that does not keep up loses some, as the network does, and the face goes on. */
@@ -59815,10 +59865,12 @@ static int follower_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes
 /* A CALL OF A NAME THIS PROCESS HAS NONE OF, forwarded to the follower
  * that offered it, sec 853 step 3: the answer's length, `*status` OK; or 0
  * with UNKNOWN where no follower offered it, FAILED where one did and
- * could not answer. The face's alone; a follower forwards nothing. */
+ * could not answer. The face's alone; a follower forwards nothing. `room` is what
+ * the caller reads as bytes, 0 where it reads a line: a follower that can is asked
+ * for as much (sec 2148), and any other for FZND_CALL_ANSWER_MAX. */
 static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *caller,
                            const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
-                           uint8_t *answer, size_t cap, unsigned *status)
+                           uint8_t *answer, size_t cap, size_t room, unsigned *status)
 {
 	static char line[OFFER_LINE_MAX], got[8u + 3u * FZND_CALL_ANSWER_MAX];
 	char path[1200], sock[1100], nm[FZN_RRPC_NAME_MAX + 1u], from[OFFER_VISITOR_MAX];
@@ -59850,11 +59902,20 @@ static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *
 		offer_visitor_write(visit_running, from);
 	else
 		memcpy(from, "-", 2u);
+	if (room > cap)
+		room = cap;
+	if (room > FZND_CALL_LOCAL_ANSWER_MAX)
+		room = FZND_CALL_LOCAL_ANSWER_MAX;
+	if (room && !offered_wide(nm, sock))
+		room = 0;
+	if (cap > FZND_CALL_ANSWER_MAX)
+		cap = FZND_CALL_ANSWER_MAX;
+	at = room ? (size_t)snprintf(line, sizeof(line), "wide %zu ", room) : (size_t)snprintf(line, sizeof(line), "rrpc ");
 	if (peer)
-		at = (size_t)snprintf(line, sizeof(line), "rrpc %s %s %lu %lu ", nm, from,
-		                      (unsigned long)peer->uid, (unsigned long)peer->primary_gid);
+		at += (size_t)snprintf(line + at, sizeof(line) - at, "%s %s %lu %lu ", nm, from,
+		                       (unsigned long)peer->uid, (unsigned long)peer->primary_gid);
 	else
-		at = (size_t)snprintf(line, sizeof(line), "rrpc %s %s - - ", nm, from);
+		at += (size_t)snprintf(line + at, sizeof(line) - at, "%s %s - - ", nm, from);
 	if (fzn_escape(args, args_len, line + at, sizeof(line) - at - 1u, &w) != args_len)
 		return 0;
 	line[at + w] = '\n';
@@ -59889,6 +59950,30 @@ static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *
 		if (got_len <= 5u || memcmp(got, "here ", 5u) != 0)
 			break;
 		forward_read(fd, got + 5, got_len - 5u);
+	}
+	if (room && got_len > 6u && memcmp(got, "bytes ", 6u) == 0) {
+		long long long_n = 0;
+
+		n = 0;
+		if (word_number((const uint8_t *)got + 6, got_len - 6u, 1, (long long)room, &long_n))
+			while (n < (size_t)long_n) {
+				const uint64_t spent = mono_ms() - began;
+				struct pollfd ready = { fd, POLLIN, 0 };
+				ssize_t r;
+
+				if (spent >= 3000u || poll(&ready, 1u, (int)(3000u - spent)) <= 0
+				    || (r = read(fd, answer + n, (size_t)long_n - n)) <= 0)
+					break;
+				n += (size_t)r;
+			}
+		fzn_client_close(fd);
+		if (!long_n || n < (size_t)long_n) {
+			say(FZN_ENTRY_WARNING, "node/call", "the program offering %s said it answers %lld bytes, of %zu at most, and %zu "
+			    "came: the call fails", nm, long_n, room, n);
+			return 0;
+		}
+		*status = FZN_RRPC_OK;
+		return n;
 	}
 	fzn_client_close(fd);
 	if (got_len == 7u && memcmp(got, "unknown", 7u) == 0) {
