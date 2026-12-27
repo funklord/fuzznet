@@ -83,6 +83,14 @@ struct mail_read size=33 atomic=NonAtomic
   mail_read.id                           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   mail_read.read                         offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
+struct mark size=26 atomic=NonAtomic
+  mark.what                              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  mark.key                               offset=AbsoluteStatic(0x01) size=Fixed(24) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  mark.on                                offset=AbsoluteStatic(0x19) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
+struct marks_ask size=1
+  marks_ask.what                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
 struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -228,6 +236,12 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.disown.who_len            offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.disown.who                offset=AbsoluteStatic(0x03) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
   message.body.disown.id                 offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.mark                      offset=AbsoluteStatic(0x02) size=Fixed(26) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mark.what                 offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.mark.key                  offset=AbsoluteStatic(0x03) size=Fixed(24) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mark.on                   offset=AbsoluteStatic(0x1B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.marks                     offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.marks.what                offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
 
 struct mute size=25 atomic=NonAtomic
   mute.key                               offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

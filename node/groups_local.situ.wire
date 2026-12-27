@@ -22,7 +22,7 @@ enum op : u8 unknown=error
   list=128 row=129 members=130 member_row=131 change=132 created=133 proposed=134 backfill=135 backfill_row=136 water=137 water_page=138 water_row=139 make=140 hosts=141 host_page=142 host_row=143
 
 enum what : u8 unknown=error
-  create=1 leave=2 member_add=3 member_remove=4 admin_add=5 admin_remove=6 backfill_on=7 backfill_off=8 host_out=9 host_in=10
+  create=1 leave=2 member_add=3 member_remove=4 admin_add=5 admin_remove=6 backfill_on=7 backfill_off=8 host_out=9 host_in=10 name=11
 
 struct backfill_ask size=2..65
   @0x0000   1         u8         group_len  min=1 max=64

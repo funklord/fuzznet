@@ -19,10 +19,13 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 lines_after=151 place_row=152 lines_who=153
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 marks=169 lines_after=151 place_row=152 lines_who=153
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6 taken_out=7
+
+enum mark_kind : u8 unknown=error
+  pinned=0 unread=1
 
 struct count_row size=5
   @0x0000   4         u32        count  big
@@ -92,6 +95,14 @@ struct mail_read size=33
   @0x0000   32        u8         id  big
   @0x0020   1         u8         read  max=1
 
+struct mark size=26
+  @0x0000   1         mark_kind  what
+  @0x0001   24        u8         key  big
+  @0x0019   1         u8         on  max=1
+
+struct marks_ask size=1
+  @0x0000   1         mark_kind  what
+
 struct message size=2..4117
   @0x0000   1         u8         cmd  must_eq=10
   @0x0001   1         op         op
@@ -131,6 +142,8 @@ struct message size=2..4117
   body case 165: drafts nothing
   body case 166: draft_place draft_place
   body case 167: disown unsend
+  body case 168: mark mark
+  body case 169: marks marks_ask
   body case default: error
 
 struct mute size=25
