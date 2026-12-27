@@ -552,7 +552,7 @@ int main(int argc, char **argv)
 	set_said[0] = '\0';
 	v.tick_keep(0, true);
 	CHECK(!strcmp(set_said, "set setting host library/keep music") && v.keeps(0), "keeping music was not set");
-	CHECK(v.refresh() && v.keep_weighed() == QStringLiteral("Would be fetched: Music 3.0 MB, Everything 12 MB."),
+	CHECK(v.refresh() && v.keep_weighed() == QStringLiteral("Would be fetched: Music 3.0 MB, Everything 12.0 MB."),
 	      "what each tick would fetch was not said under them (sec 2138)");
 	v.tick_keep(1, true);
 	CHECK(!strcmp(set_said, "set setting host library/keep music video"), "keeping music and video was not set");
