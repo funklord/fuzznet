@@ -8444,6 +8444,7 @@ endif
 # doc/journal.md (sec 1403): the checker's own cases first, so a checker
 # that has stopped catching anything fails rather than passing.
 cites:
+	python3 tool/test_live_all.py
 	python3 tool/test_sec_cites.py
 	python3 tool/sec_cites.py
 
@@ -8516,8 +8517,13 @@ sancheck:
 # EVERY LIVE SCRIPT, whatever fails, several at a time, sec 1849: an hour or so,
 # where `livecheck` is many and ends at the first failure. LIVE_JOBS=N at once.
 LIVE_JOBS ?=
-livecheck-all: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
-               $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults $(BUILD_DIR)/local/test/rpc_threads_test
+# WHAT ITS SCRIPTS RUN IS ONE LIST, `livecheck`'s own, sec 2128: a second list
+# here lacked the year's probe, and live_year failed in every run of this. The
+# faults build is needed by both: `livecheck` runs three of its scripts on it.
+LIVE_NEEDS := $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
+              $(BUILD_DIR)/fuzznet-duplicates $(YEAR_PROBE) $(BUILD_DIR)/local/test/rpc_threads_test
+livecheck-all: $(LIVE_NEEDS) fuzznetd-faults
+	@python3 tool/test_live_all.py
 	@MAKE="$(MAKE_UNMARKED)" python3 tool/live_all.py $(BUILD_DIR) $(LIVE_JOBS)
 
 # THE LIVE SCRIPTS OVER A SANITIZED DAEMON, sec 889: `sancheck` reaches what
@@ -9585,8 +9591,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
 # STATIC MEMORY PAST RAM AND SWAP IS REFUSED AT EXEC, sec 941, before anything can be
 # logged: a small machine, by default overcommit. What grows goes on the heap.
 FUZZNETD_BSS_MAX := 536870912
-livecheck: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
-           $(BUILD_DIR)/fuzznet-duplicates $(YEAR_PROBE) $(BUILD_DIR)/local/test/rpc_threads_test
+livecheck: $(LIVE_NEEDS) fuzznetd-faults
 ifeq ($(and $(FUZZNETD),$(RECORD_STORE_FILE_ON),$(LOG_FILE_ON),$(NOTES_ON),$(GROUPS_ON)),)
 	@echo "livecheck: SKIPPED -- it needs fuzznetd, the record store, log files, notes" \
 	      "and groups (its scripts use both to test others), and this build lacks one"
