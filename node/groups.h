@@ -19,6 +19,7 @@
  *     add admin GROUP WHO              a proposal, or an approval of one
  *     remove admin GROUP WHO           the same
  *     set group GROUP backfill 0|1     an admin's
+ *     set group GROUP name NAME        an admin's: its name for every member, sec 2142
  *     list group [FROM]                ok TOTAL FROM NAME,COUNT,ID,ADMIN,LINES ..., those this
  *                                      user is in; ID the group's, 64 hex (sec 647); ADMIN 1
  *                                      where this user may change it (sec 927); LINES how many
@@ -161,6 +162,8 @@ typedef struct {
 		uint8_t subject[FZN_PUBKEY_LEN];
 		uint64_t value, at;
 		uint8_t held[FZN_PUBKEY_LEN]; /* its key on disk */
+		size_t name_len; /* a name given, its version first, sec 2142 */
+		uint8_t name[1u + FZN_GROUP_NAME_MAX];
 	} *acts;
 	size_t n, cap;
 } fzn_node_groups_lost_t;
@@ -189,8 +192,9 @@ long fzn_node_groups_lost_load(const fzn_node_groups_t *g, fzn_node_groups_lost_
 /* A GROUP LEARNED FROM ANOTHER HOST, named here if it is not yet, sec 837:
  * by the name its maker gave it, carried in its CREATE act, where that
  * name is free here -- and otherwise, or for a group made before the name
- * was carried, by its id's first 8 bytes in hex, as before. Its user may
- * rename it either way. OK when it is named.
+ * was carried, by its id's first 8 bytes in hex, as before. ONE AN ADMIN HAS
+ * NAMED SINCE (sec 2142) goes by that name instead, one named here already
+ * too. OK when it is named.
  *
  * ONE THIS USER LEFT on another device loses its name here too, and what this host
  * shared with it, as it did there: ABSENT. */

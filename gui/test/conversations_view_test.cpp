@@ -84,6 +84,8 @@ static int checks, failures;
 static int silent, members_mode, called;
 /* A LINE FROM DAN THAT MOVES HIS ROW UP, and the grants unread (sec 2024). */
 static int dan_wrote, grants_unread, family_gone;
+/* THE FAMILY GIVEN ANOTHER NAME by an admin elsewhere (sec 2142). */
+static int family_renamed;
 static char read_choice[8]; /* bob's own read-marks choice, "" none (sec 1274) */
 static char typing_choice[8]; /* bob's own typing choice, "" none (sec 1813) */
 /* THE SETTINGS' READS UNANSWERED (sec 2029), their writes still taken. */
@@ -346,7 +348,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list group 0") && family_gone)
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list group 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," FAMILY ",1\n");
+		return (size_t)snprintf(reply, cap, "ok 1 0 %s,3," FAMILY ",1\n", family_renamed ? "Sunday%20walk" : "family");
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
@@ -1140,6 +1142,22 @@ int main(int argc, char **argv)
 		CHECK(fzn_conversations_view::key_colour(QByteArray(32, '\x10'))
 		              != fzn_conversations_view::key_colour(QByteArray(32, '\x90')),
 		      "two keys gave one colour");
+	}
+	/* THE OPEN GROUP RENAMED, sec 2142: its row stays the chosen one, under the
+	 * new name, and the host is told once what to call it. */
+	{
+		fzn_conversations_view w(node, nullptr);
+		QStringList told;
+
+		w.set_keep_chosen(1);
+		w.on_open([](const QString &) {});
+		w.on_chosen([&told](const QString &to, bool person) { told << to + (person ? " by a person" : " by a refresh"); });
+		CHECK(w.refresh() && w.select("family", true) && w.chosen() == "@family", "fixture: the family chosen");
+		family_renamed = 1;
+		CHECK(w.refresh() && w.chosen() == "@Sunday walk" && w.refresh()
+		              && told == QStringList({ "@Sunday walk by a refresh" }),
+		      "a group renamed was not kept chosen under its new name, or the host was not told of it once");
+		family_renamed = 0;
 	}
 	/* TWENTY THOUSAND, sec 1496 (fuzzypickles' list holds them, with their
 	 * badges, in under a second): every one listed, none hidden past a

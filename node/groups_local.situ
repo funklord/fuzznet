@@ -55,7 +55,8 @@ struct row {
 // an admin (answered `proposed` while other admins must agree), 7 and 8 a
 // later member to get what came before or not (`set group GROUP backfill`),
 // 9 and 10 the host whose key WHO names in 64 hex taken out of the group or
-// let back (`set group GROUP host HOST out|in`, sec 2052).
+// let back (`set group GROUP host HOST out|in`, sec 2052), 11 the group
+// given the name WHO for every member (`set group GROUP name NAME`, sec 2142).
 // Then a STATUS: ok, or the verb's refusal in its words.
 enum what : u8 {
 	create         = 1,
@@ -68,6 +69,7 @@ enum what : u8 {
 	backfill_off   = 8,
 	host_out       = 9,
 	host_in        = 10,
+	name           = 11,
 	default        = error,
 }
 

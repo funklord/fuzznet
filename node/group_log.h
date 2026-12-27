@@ -148,6 +148,10 @@ typedef struct fzn_group {
 	uint8_t head[32];
 	uint32_t epoch;
 	uint8_t backfill;
+	/* THE NAME AN ADMIN GAVE IT, sec 2142; none, of length 0, until one does
+	 * -- the maker's is in the CREATE act. */
+	uint8_t name_len;
+	char name[FZN_GROUP_NAME_MAX];
 	uint8_t members[FZN_GROUP_MEMBERS_MAX][FZN_PUBKEY_LEN];
 	size_t n_members;
 	uint8_t admins[FZN_GROUP_ADMINS_MAX][FZN_PUBKEY_LEN];

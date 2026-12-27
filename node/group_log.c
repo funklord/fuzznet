@@ -452,6 +452,21 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 	case FZN_GROUP_ACT_SET:
 		if (!fzn_group_is_admin(g, by))
 			return FZN_GROUP_LOG_ERR_DENIED;
+		/* ITS NAME, sec 2142. ITS LENGTH ALONE JUDGED: every host must read the
+		 * log alike, and which signs a name may hold is each host's rule, which
+		 * may change; one that cannot show the name keeps its own. */
+		if (a->setting == FZN_GROUP_SETTING_NAME) {
+			const size_t n = a->payload_len ? a->payload_len - 1u : 0u;
+
+			if (a->value || !n || n > FZN_GROUP_NAME_MAX || a->payload[0] != FZN_GROUP_NAME_VERSION)
+				return FZN_GROUP_LOG_ERR_MALFORMED;
+			if (g->name_len == n && memcmp(g->name, a->payload + 1, n) == 0)
+				return FZN_GROUP_LOG_ERR_MOOT;
+			memset(g->name, 0, sizeof(g->name));
+			memcpy(g->name, a->payload + 1, n);
+			g->name_len = (uint8_t)n;
+			return FZN_GROUP_LOG_OK;
+		}
 		if (a->setting != FZN_GROUP_SETTING_BACKFILL || a->value > 1u)
 			return FZN_GROUP_LOG_ERR_MALFORMED;
 		if (g->backfill == (uint8_t)a->value)
@@ -526,15 +541,18 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 
 /* 3 adds the hosts taken out (sec 2052) at the end; a 2 is read as having
  * none. 4 is 3's layout, written by a build that reads an ADD's hosts (sec
- * 2040): a group kept at 2 or 3 is read anew from its acts once, sec 2076. */
-#define GROUP_VERSION 4u
+ * 2040): a group kept at 2 or 3 is read anew from its acts once, sec 2076.
+ * 5 adds the name an admin gave it (sec 2142) at the end; a 4 has none, no
+ * build that wrote one having taken such an act, and is not read anew. */
+#define GROUP_VERSION 5u
+#define GROUP_VERSION_REREAD 4u
 #define HOST_LEN (2u * FZN_PUBKEY_LEN + 4u * 4u)
 #define PROPOSAL_LEN (32u + 1u + FZN_PUBKEY_LEN + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN)
 #define GROUP_BYTES_MAX                                                                    \
 	(1u + FZN_GROUP_ID_LEN + 4u + 32u + 4u + 1u + 2u + FZN_GROUP_MEMBERS_MAX * FZN_PUBKEY_LEN \
 	 + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN + 1u + FZN_GROUP_PROPOSALS_MAX * PROPOSAL_LEN \
 	 + 2u + FZN_GROUP_HOSTS_MAX * HOST_LEN + 1u + FZN_GROUP_EPOCHS_KEPT * (4u + 32u)            \
-	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN)
+	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN + 1u + FZN_GROUP_NAME_MAX)
 
 static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 {
@@ -599,6 +617,9 @@ static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 		memcpy(out + at + FZN_PUBKEY_LEN, g->outs[k].key, FZN_PUBKEY_LEN);
 		at += 2u * FZN_PUBKEY_LEN;
 	}
+	out[at++] = g->name_len;
+	memcpy(out + at, g->name, g->name_len);
+	at += g->name_len;
 	return at;
 }
 
@@ -708,6 +729,16 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g, uint8_t *
 			at += 2u * FZN_PUBKEY_LEN;
 		}
 		g->n_outs = n;
+	}
+	if (version >= 5u) {
+		NEED(1u);
+		n = in[at++];
+		if (n > FZN_GROUP_NAME_MAX)
+			return 0;
+		NEED(n);
+		memcpy(g->name, in + at, n);
+		g->name_len = (uint8_t)n;
+		at += n;
 	}
 #undef NEED
 	return at == len;
@@ -1040,7 +1071,7 @@ fzn_group_log_err_t fzn_group_log_reread(const fzn_group_log_ops_t *ops, const u
 		return FZN_GROUP_LOG_ERR_ABSENT;
 	if (!group_decode(kept, n, was, &version))
 		return FZN_GROUP_LOG_ERR_BACKEND;
-	if (version >= GROUP_VERSION)
+	if (version >= GROUP_VERSION_REREAD)
 		return FZN_GROUP_LOG_OK;
 	/* EVERY ACT AGAIN, from the first, as a fork is judged: the group as these
 	 * rules read its log. An act not held, or not read, keeps the group as it

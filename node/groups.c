@@ -25,7 +25,7 @@ static inline fzn_group_t *group_room(fzn_group_t **room)
 #define NAME_VERSION 1u
 /* A CREATE act's payload, when it carries its maker's name: this byte,
  * then the name. sec 837. */
-#define CREATE_NAME_VERSION 1u
+#define CREATE_NAME_VERSION FZN_GROUP_NAME_VERSION
 
 fzn_contact_err_t fzn_node_group_name(const fzn_persist_ops_t *store,
                                       const uint8_t id[FZN_GROUP_ID_LEN],
@@ -243,6 +243,9 @@ static int lost_row(const fzn_node_groups_t *g, fzn_node_groups_lost_t *lost,
 	memcpy(row->subject, a.subject, FZN_PUBKEY_LEN);
 	row->value = a.value;
 	row->at = a.at;
+	/* A NAME GIVEN, sec 2142: a SET carries nothing longer. */
+	row->name_len = a.kind == FZN_GROUP_ACT_SET && a.payload_len <= sizeof(row->name) ? a.payload_len : 0u;
+	memcpy(row->name, a.payload, row->name_len);
 	memcpy(row->held, held, FZN_PUBKEY_LEN);
 	return 1;
 }
@@ -322,8 +325,9 @@ size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_los
 
 	for (i = 0; i < lost->n; i++) {
 		made += act_with(g, lost->acts[i].kind, lost->acts[i].group, lost->acts[i].subject,
-		                 lost->acts[i].setting, lost->acts[i].value, NULL, 0u, lost->acts[i].at,
-		                 NULL)
+		                 lost->acts[i].setting, lost->acts[i].value,
+		                 lost->acts[i].name_len ? lost->acts[i].name : NULL, lost->acts[i].name_len,
+		                 lost->acts[i].at, NULL)
 		        == FZN_GROUP_LOG_OK;
 		/* MADE, OR LET GO as moot: either way not to be tried at a start. */
 		if (g->log.store && g->log.store->remove)
@@ -466,6 +470,41 @@ static int left_by_word(const fzn_node_groups_t *g, const uint8_t *id, const fzn
 	return 0;
 }
 
+/* `id` NAMED `base` HERE, or `base_2` and on where another group here has it
+ * (sec 890); one named so already is not written again. `held` is room this
+ * writes over. 0 where none was free, or `base` is no name this host shows. */
+static int name_taken_up(const fzn_node_groups_t *g, const uint8_t *id, const char *base, size_t base_len,
+                         const uint8_t *self_owner, fzn_group_t *held)
+{
+	uint8_t other[FZN_GROUP_ID_LEN];
+	char now[FZN_CONTACT_NAME_MAX + 1u];
+	size_t nth, now_len = 0;
+
+	if (fzn_node_group_name(g->log.store, id, now, &now_len) != FZN_CONTACT_OK)
+		now_len = 0;
+	for (nth = 1u; nth <= GROUP_NAME_TRIES; nth++) {
+		char want[FZN_CONTACT_NAME_MAX];
+		const size_t n = fzn_contact_name_nth(base, base_len, nth, want);
+
+		if (!n)
+			break;
+		if (n == now_len && memcmp(want, now, n) == 0)
+			return 1;
+		/* A NAME HELD BY A GROUP LEFT is free, sec 1096: a leave lost to
+		 * a fork made this user a member again for a round, the group
+		 * was named, and the redone leave left the name behind on a
+		 * group nobody here lists. */
+		if (g->log.store->remove && fzn_node_group_find(g->log.store, want, n, other) == FZN_CONTACT_OK
+		    && memcmp(other, id, FZN_GROUP_ID_LEN) != 0
+		    && fzn_group_log_get(g->log.store, other, held) == FZN_GROUP_LOG_OK
+		    && !fzn_group_is_member(held, self_owner))
+			(void)g->log.store->remove(g->log.store->ctx, FZN_PERSIST_GROUP_LABEL, other);
+		if (fzn_node_group_rename(g->log.store, id, want, n) == FZN_CONTACT_OK)
+			return 1;
+	}
+	return 0;
+}
+
 fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
                                                const uint8_t id[FZN_GROUP_ID_LEN])
 {
@@ -477,9 +516,8 @@ fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
 	if (!held)
 		return FZN_CONTACT_ERR_BACKEND;
 	static fzn_contact_device_t self;
-	uint8_t other[FZN_GROUP_ID_LEN];
-	char name[FZN_CONTACT_NAME_MAX + 1u];
-	size_t len = 0, i;
+	char name[FZN_CONTACT_NAME_MAX + 1u], given[FZN_GROUP_NAME_MAX];
+	size_t len = 0, given_len, i;
 
 	if (!g || !g->log.store || !id)
 		return FZN_CONTACT_ERR_MALFORMED;
@@ -488,8 +526,17 @@ fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
 		 * with it goes, and its name, as where it was left -- where its lines were no
 		 * more found by its name and here they were. One taken out keeps them. */
 		if (!g->signer || !g->signer(g->signer_ctx, &self)
-		    || fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK
-		    || fzn_group_is_member(held, self.owner) || !left_by_word(g, id, held, self.owner)
+		    || fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK)
+			return FZN_CONTACT_OK;
+		if (fzn_group_is_member(held, self.owner)) {
+			/* AN ADMIN GAVE IT ANOTHER NAME, sec 2142: this host's follows. */
+			given_len = held->name_len;
+			memcpy(given, held->name, given_len);
+			if (given_len)
+				(void)name_taken_up(g, id, given, given_len, self.owner, held);
+			return FZN_CONTACT_OK;
+		}
+		if (!left_by_word(g, id, held, self.owner)
 		    || (g->forget && !g->forget(g->forget_ctx, id)) || !g->log.store->remove)
 			return FZN_CONTACT_OK;
 		(void)g->log.store->remove(g->log.store->ctx, FZN_PERSIST_GROUP_LABEL, id);
@@ -502,36 +549,19 @@ fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
 	    || fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK
 	    || !fzn_group_is_member(held, self.owner))
 		return FZN_CONTACT_ERR_ABSENT;
-	/* ITS MAKER'S NAME, where the CREATE act carries one and it is free. */
+	/* THE NAME AN ADMIN GAVE IT SINCE, sec 2142, before its maker's. */
+	given_len = held->name_len;
+	memcpy(given, held->name, given_len);
+	if (given_len && name_taken_up(g, id, given, given_len, self.owner, held))
+		return FZN_CONTACT_OK;
+	/* ITS MAKER'S NAME, where the CREATE act carries one and it is free;
+	 * another group here going by it, this one by `name_2` and on. */
 	if (fzn_group_log_act(&g->log, id, 0u, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
 	    && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK
 	    && a.kind == FZN_GROUP_ACT_CREATE && a.payload_len > 1u
-	    && a.payload[0] == CREATE_NAME_VERSION) {
-		/* ANOTHER GROUP HERE GOES BY IT, sec 890: this one by `name_2` and on.
-		 * A name is this host's. */
-		size_t nth;
-
-		for (nth = 1u; nth <= GROUP_NAME_TRIES; nth++) {
-			char want[FZN_CONTACT_NAME_MAX];
-			size_t n = fzn_contact_name_nth((const char *)a.payload + 1, a.payload_len - 1u, nth,
-			                                want);
-
-			if (!n)
-				break;
-			/* A NAME HELD BY A GROUP LEFT is free, sec 1096: a leave lost to
-			 * a fork made this user a member again for a round, the group
-			 * was named, and the redone leave left the name behind on a
-			 * group nobody here lists. */
-			if (g->log.store->remove
-			    && fzn_node_group_find(g->log.store, want, n, other) == FZN_CONTACT_OK
-			    && memcmp(other, id, FZN_GROUP_ID_LEN) != 0
-			    && fzn_group_log_get(g->log.store, other, held) == FZN_GROUP_LOG_OK
-			    && !fzn_group_is_member(held, self.owner))
-				(void)g->log.store->remove(g->log.store->ctx, FZN_PERSIST_GROUP_LABEL, other);
-			if (fzn_node_group_rename(g->log.store, id, want, n) == FZN_CONTACT_OK)
-				return FZN_CONTACT_OK;
-		}
-	}
+	    && a.payload[0] == CREATE_NAME_VERSION
+	    && name_taken_up(g, id, (const char *)a.payload + 1, a.payload_len - 1u, self.owner, held))
+		return FZN_CONTACT_OK;
 	for (i = 0; i < 8u; i++)
 		(void)snprintf(name + 2u * i, 3u, "%02x", id[i]);
 	return fzn_node_group_rename(g->log.store, id, name, 16u);
@@ -1147,6 +1177,36 @@ static size_t make_group(const fzn_node_groups_t *g, const uint8_t *name, size_t
 		id_hex[FZN_GROUP_ID_LEN * 2u] = '\0';
 		return say(reply, cap, FZN_REPLY_OK, id_hex);
 	}
+}
+
+/* `set group GROUP name NAME`, sec 2142: an admin's act, so every member's
+ * hosts name it so too -- each `NAME_2` and on where a group of theirs has
+ * the name already. HERE a name another of this user's groups has is refused,
+ * the person being there to choose another. */
+static size_t set_group_name(const fzn_node_groups_t *g, const uint8_t *id, const uint8_t *name,
+                             size_t name_len, char *reply, size_t cap)
+{
+	uint8_t carried[1u + FZN_CONTACT_NAME_MAX], other[FZN_GROUP_ID_LEN];
+	char plain[FZN_CONTACT_NAME_MAX];
+	fzn_contact_err_t cerr;
+	fzn_group_log_err_t err;
+
+	if (!name || !fzn_contact_name_word(name, name_len, plain, &name_len))
+		return name ? contact_refusal(reply, cap, FZN_CONTACT_ERR_NAME)
+		            : say(reply, cap, FZN_REPLY_MALFORMED, "set group GROUP name NAME");
+	cerr = fzn_node_group_find(g->log.store, plain, name_len, other);
+	if (cerr == FZN_CONTACT_OK && memcmp(other, id, FZN_GROUP_ID_LEN) != 0)
+		return contact_refusal(reply, cap, FZN_CONTACT_ERR_TAKEN);
+	if (cerr != FZN_CONTACT_OK && cerr != FZN_CONTACT_ERR_ABSENT)
+		return contact_refusal(reply, cap, cerr);
+	carried[0] = FZN_GROUP_NAME_VERSION;
+	memcpy(carried + 1, plain, name_len);
+	err = act_with(g, FZN_GROUP_ACT_SET, id, NULL, FZN_GROUP_SETTING_NAME, 0u, carried, 1u + name_len, 0u,
+	               NULL);
+	if (err != FZN_GROUP_LOG_OK && err != FZN_GROUP_LOG_ERR_MOOT)
+		return log_refusal(reply, cap, err);
+	cerr = fzn_node_group_rename(g->log.store, id, plain, name_len);
+	return cerr == FZN_CONTACT_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : contact_refusal(reply, cap, cerr);
 }
 
 /* `remove group NAME`: left, if this user is still in it, and forgotten
@@ -1775,6 +1835,9 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 			(void)next_word(&rest, &rest_len, &how, &how_len);
 			return set_group_host(g, id, value, value_len, how, how_len, reply, cap);
 		}
+		/* `set group GROUP name NAME`, sec 2142. */
+		if (other && is_word(other, other_len, "name"))
+			return set_group_name(g, id, value, value_len, reply, cap);
 		/* `set group GROUP backfill 0|1`. */
 		if (!other || !is_word(other, other_len, "backfill") || !value || value_len != 1u
 		    || (value[0] != '0' && value[0] != '1'))

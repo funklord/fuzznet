@@ -15,6 +15,9 @@ not know each other.
     b  A makes B an admin, a majority of one; B's next round says so
     b2 A proposes B no admin: `ok proposed 1 2`, a majority of two admins
        being two, and B stands (sec 1012)
+    a4 A gives the group another name, in binary, and B and C call it that
+       after a round, B's log saying so;
+       B, no admin, is refused, and A calls it family again (sec 2142)
     a2 each host names itself in the log, and the epoch's secret is sealed
        to all three, which each come to hold it (sec 627)
     d  A writes a line to the group and B and C file it as A's; C writes one
@@ -250,6 +253,30 @@ def main(argv):
 				raise failed("a3: B's roster in binary read %r; in text %r"
 				             % (words, members(socks["b"], "b", name)))
 			print("livecheck: a3: B's roster in binary is its text roster, each member by key")
+
+			# a4: ANOTHER NAME, sec 2142: asked as a view asks it, `change` of
+			# what NAME (11), both names carried.
+			def rename(who, was, now):
+				return binary(socks[who], bytes([0x0D, 0x84, 11, len(was)]) + was.encode()
+				              + bytes([len(now)]) + now.encode())
+			refused = rename("b", name, "mine")
+			if refused and refused[-1][:2] == bytes([0x13, 0]) or groups(socks["b"], "b")[0][0] != name:
+				raise failed("a4: B, no admin, renamed the group: %r" % (refused,))
+			for was, now, word in (("family", "Sunday walk", "Sunday%20walk"), ("Sunday walk", "family", "family")):
+				got = rename("a", was, now)
+				if not got or got[-1][:2] != bytes([0x13, 0]):
+					raise failed("a4: A's rename to %s answered %r" % (now, got))
+				for rnd in range(ROUNDS):
+					if all(groups(socks[w], w)[0][0] == word for w in ("a", "b", "c")):
+						break
+					for who in ("b", "c"):
+						turn(who, "%s-n%d%s" % (who, rnd, word[0]))
+				called = {w: groups(socks[w], w)[0][0] for w in ("a", "b", "c")}
+				if set(called.values()) != {word}:
+					raise failed("a4: renamed %s, the group is called %r" % (word, called))
+				if "is called %s from now, as an admin of it said" % now not in started["b"].log():
+					raise failed("a4: B's log does not say the group is called %s" % now)
+			print("livecheck: a4: A renamed the group, B and C called it so after a round, and B's own rename was refused")
 
 			# a2: each host named in the log, and the epoch's secret sealed to
 			# all three (sec 627).

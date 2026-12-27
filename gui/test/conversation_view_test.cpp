@@ -158,6 +158,8 @@ static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 /* A READING TOLD IN THE GROUP, sec 2046: this user's "dinner?" read by a
  * member, which moves no line and leaves the newest line's state as it was. */
 static int family_read;
+/* THE GROUP GIVEN ANOTHER NAME by an admin elsewhere (sec 2142). */
+static int family_renamed;
 /* THE CONTACTS SAID while a group's calls name who rang (sec 2054). */
 static int group_callers;
 static QStringList typing_said;
@@ -696,7 +698,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                                    "a1a2a3a4a5a6a7a8,in,1,missed,1700005850,0\n");
 	/* THE GROUP'S CALL, sec 1984: one rung here at 23:49, 1:05 long, by bob
 	 * (sec 2054, the seventh field). */
-	if (!strcmp(line, "list call history @family"))
+	if (!strcmp(line, "list call history @family") || !strcmp(line, "list call history @Sunday%20walk"))
 		return (size_t)snprintf(reply, cap, "ok 1 c1c2c3c4c5c6c7c8,in,1,answered,1700005740,65," BOB "\n");
 	if (!strcmp(line, "list contact 0") && group_callers)
 		return (size_t)snprintf(reply, cap, "ok 1 0 bob," BOB "\n");
@@ -785,7 +787,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	/* THE GROUP: carol's line, then this user's, then a member with no
 	 * contact here, named by the first bytes of their key. */
-	if (!strcmp(line, "list message @family 0"))
+	if (family_renamed && strstr(line, "@family"))
+		return (size_t)snprintf(reply, cap, "error no such group\n");
+	if (!strcmp(line, "list message @family 0") || (family_renamed && !strcmp(line, "list message @Sunday%20walk 0")))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 3 0 " BOB ",@family:c0c0c0c0c0c0c0c0," ID3 ",in,read,1700005900000,"
 		                        "1700005900000,1,who%%20is%%20this " BOB ",@family," ID2 ",out,%s,"
@@ -868,7 +872,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok " FILE_ROOT FILE_KEY "0000000000001000 private\n");
 	}
 	if (!strcmp(line, "list group 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," GROUP_ID ",1\n");
+		return (size_t)snprintf(reply, cap, "ok 1 0 %s,3," GROUP_ID ",1\n", family_renamed ? "Sunday%20walk" : "family");
 	if (!strncmp(line, "set ", 4))
 		snprintf(last_set, sizeof last_set, "%s", line);
 	/* UMA WROTE AN ADDRESS, and a line got up as somebody else's. */
@@ -3501,6 +3505,28 @@ int main(int argc, char **argv)
 		CHECK(other_left && dinner().endsWith("dinner? (read)"),
 		      "a reading told in the group shown was not read again at its event, or another group's event read it");
 		family_read = 0;
+		/* RENAMED BY AN ADMIN, sec 2142: the group's event, and the view goes on
+		 * with its lines, what is typed and its title, under the new name; the
+		 * host is told once. */
+		{
+			QStringList names, titles;
+
+			f.on_renamed([&names](const QString &from, const QString &to) { names << from + " > " + to; });
+			f.set_text("half a thought");
+			family_renamed = 1;
+			f.message_event(QStringLiteral(GROUP_ID));
+			(void)f.refresh();
+			for (QLabel *l : f.findChildren<QLabel *>())
+				if (l->text().startsWith("With "))
+					titles << l->text();
+			CHECK(names == QStringList({ "@family > @Sunday walk" }) && f.current_conversation() == "@Sunday walk"
+			              && titles == QStringList({ "With Sunday walk (group)" }) && f.lines().size() == 4
+			              && f.text() == "half a thought",
+			      "the open group renamed was lost to the view, or what was typed was");
+			f.set_text(QString());
+			family_renamed = 0;
+			CHECK(f.open("bob") && f.open("@family"), "fixture: the family under its first name again");
+		}
 		typing_contacts = 0;
 	}
 

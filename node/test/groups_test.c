@@ -1160,6 +1160,113 @@ static void test_the_last_admin_is_told_the_ways_out(void)
 	      "with another admin, the leave was still refused");
 }
 
+/* What `u` calls group `id`, compared. */
+static int called(const struct user *u, const uint8_t *id, const char *name)
+{
+	char now[FZN_CONTACT_NAME_MAX + 1u];
+	size_t len = 0;
+
+	return fzn_node_group_name(&u->ops, id, now, &len) == FZN_CONTACT_OK && len == strlen(name)
+	       && memcmp(now, name, len) == 0;
+}
+
+/* GIVEN ANOTHER NAME, sec 2142: an admin's word names it so at every member,
+ * at one whose own group has the name `NAME_2`, and at one added after by the
+ * new name and not its maker's; a member's word is refused, and so is a name
+ * another of the asker's groups has. A name lost to a fork is given again. */
+static void test_a_group_given_another_name(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	static fzn_node_groups_lost_t lost;
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	uint8_t id[FZN_GROUP_ID_LEN];
+	fzn_group_t *g = malloc(sizeof(*g));
+	char reply[1024];
+	size_t i, len = 0, tried = 0;
+	int read = 1;
+
+	user_up(a, 0x71u);
+	user_up(b, 0x72u);
+	user_up(c, 0x73u);
+	CHECK(g && verb(a, "add group fam", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0, "fixture: fam made");
+	for (i = 0; i < FZN_GROUP_ID_LEN; i++) {
+		unsigned v = 0;
+
+		read &= sscanf(reply + 3u + 2u * i, "%2x", &v) == 1;
+		id[i] = (uint8_t)v;
+	}
+	CHECK(read && fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK
+	              && verb(a, "add group work", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0
+	              && verb(b, "add group kin", reply, sizeof(reply)) && strncmp(reply, "ok ", 3) == 0,
+	      "fixture: B added, A in work too, B in a group of its own called kin");
+	sync(a, b, id);
+	CHECK(fzn_node_groups_name_learned(&b->groups, id) == FZN_CONTACT_OK && called(b, id, "fam"),
+	      "fixture: B calls it fam, as its maker does");
+	CHECK(verb(b, "set group fam name mine", reply, sizeof(reply)) && strncmp(reply, "denied", 6) == 0 && called(b, id, "fam"),
+	      "a member who is no admin renamed the group");
+	CHECK(verb(a, "set group fam name work", reply, sizeof(reply)) && strncmp(reply, "ok", 2) != 0 && called(a, id, "fam"),
+	      "a group was given the name another of this user's has");
+	CHECK(verb(a, "set group fam name", reply, sizeof(reply)) && strncmp(reply, "malformed", 9) == 0,
+	      "a rename naming nothing was not refused as that");
+	CHECK(verb(a, "set group fam name kin", reply, sizeof(reply)) && strcmp(reply, "ok\n") == 0 && called(a, id, "kin"),
+	      "an admin did not rename the group");
+	CHECK(verb(a, "set group kin name kin", reply, sizeof(reply)) && strcmp(reply, "ok\n") == 0
+	              && fzn_group_log_get(&a->ops, id, g) == FZN_GROUP_LOG_OK && g->seq == 3u,
+	      "the name it has given again was refused, or made an act");
+	sync(a, b, id);
+	CHECK(fzn_node_groups_name_learned(&b->groups, id) == FZN_CONTACT_OK && called(b, id, "kin_2"),
+	      "a member with a group of that name did not call it by the next");
+	CHECK(fzn_node_groups_name_learned(&b->groups, id) == FZN_CONTACT_OK && called(b, id, "kin_2"),
+	      "the name moved on where nothing had changed");
+	/* AND BACK to one free there. */
+	CHECK(verb(a, "set group kin name Sunday%20walk", reply, sizeof(reply)) && strcmp(reply, "ok\n") == 0
+	              && called(a, id, "Sunday walk"),
+	      "a name of two words was not taken");
+	sync(a, b, id);
+	CHECK(fzn_node_groups_name_learned(&b->groups, id) == FZN_CONTACT_OK && called(b, id, "Sunday walk"),
+	      "a member did not follow to a name of two words");
+	/* ADDED AFTER: the name it goes by now. */
+	CHECK(fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK,
+	      "fixture: C added");
+	sync(a, c, id);
+	CHECK(fzn_node_groups_name_learned(&c->groups, id) == FZN_CONTACT_OK && called(c, id, "Sunday walk"),
+	      "one added after the rename calls it as its maker first did");
+	/* A NAME THIS HOST SHOWS NO GROUP BY, a line end in it: the act stands, the
+	 * name here stays. */
+	{
+		fzn_group_act_t act;
+		const char bad[] = { FZN_GROUP_NAME_VERSION, 'a', '\n', 'b' };
+
+		(void)fzn_group_log_get(&a->ops, id, g);
+		CHECK(fzn_group_log_act(&a->groups.log, id, g->seq - 1u, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
+		              && fzn_group_act_decode(bytes, len, &act) == FZN_GROUP_ACT_OK,
+		      "fixture: an act of A's to go by");
+		g->name_len = sizeof(bad) - 1u;
+		memcpy(g->name, bad + 1, sizeof(bad) - 1u);
+		CHECK(fzn_group_log_put(&a->ops, g) == FZN_GROUP_LOG_OK
+		              && fzn_node_groups_name_learned(&a->groups, id) == FZN_CONTACT_OK && called(a, id, "Sunday walk"),
+		      "a name that is none was shown, or took the group's own away");
+	}
+	/* LOST TO A FORK: the rename is among the acts made again, its name with it. */
+	memset(&lost, 0, sizeof(lost));
+	(void)fzn_group_log_get(&c->ops, id, g);
+	for (i = 0; i < g->seq; i++) {
+		fzn_group_act_t act;
+
+		if (fzn_group_log_act(&c->groups.log, id, (uint32_t)i, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
+		    && fzn_group_act_decode(bytes, len, &act) == FZN_GROUP_ACT_OK && act.kind == FZN_GROUP_ACT_SET
+		    && act.payload_len == 4u)
+			(void)fzn_node_groups_lost_keep(&a->groups, &lost, bytes, len);
+	}
+	CHECK(lost.n == 1u, "fixture: the act that called it kin, as one a fork dropped");
+	(void)fzn_node_groups_lost_redo(&a->groups, &lost, &tried);
+	CHECK(tried == 1u && fzn_group_log_get(&a->ops, id, g) == FZN_GROUP_LOG_OK && g->name_len == 3u
+	              && memcmp(g->name, "kin", 3u) == 0,
+	      "a rename a fork dropped was not made again with its name");
+	free(lost.acts);
+	free(g);
+}
+
 /* A MEMBER WHO IS NO CONTACT, BY KEY, sec 1985: the group's maker takes out,
  * and proposes an admin, somebody another admin added, by the key `get group`
  * lists them by; a key nobody in the group holds is refused as that, and a key
@@ -1901,6 +2008,7 @@ int main(void)
 	test_two_groups_of_one_name();
 	test_the_last_admin_is_told_the_ways_out();
 	test_a_member_who_is_no_contact_is_acted_on_by_key();
+	test_a_group_given_another_name();
 	test_a_group_once_shared_is_left_alone();
 	test_a_host_whose_prekey_rotated();
 	test_a_name_as_a_person_writes_it();

@@ -445,6 +445,15 @@ QTreeWidgetItem *fzn_conversations_view::item_of(const QString &open, int kind) 
 	return nullptr;
 }
 
+/* THE KEY OF THE ROW THAT OPENS AS `open`, empty where none does. */
+QByteArray fzn_conversations_view::key_of(const QString &open) const
+{
+	for (const row &r : m_rows)
+		if (r.open == open)
+			return r.key;
+	return QByteArray();
+}
+
 /* OPENED, once however it was asked -- a click and the activation a
  * double click also brings are one act -- the host told, and the choice
  * kept on a desktop; on a phone the list is left, so nothing stays. */
@@ -465,6 +474,7 @@ void fzn_conversations_view::opened(const QString &to)
 	}
 	if (to != m_chosen) {
 		m_chosen = to;
+		m_chosen_key = key_of(to);
 		if (m_chosen_told)
 			m_chosen_told(to, true);
 	}
@@ -479,6 +489,7 @@ bool fzn_conversations_view::select(const QString &name, bool is_group)
 		if ((*it)->data(0, ROLE_OPEN).toString() == to) {
 			m_tree->setCurrentItem(*it);
 			m_chosen = to;
+			m_chosen_key = key_of(to);
 			return true;
 		}
 	return false;
@@ -1080,6 +1091,26 @@ bool fzn_conversations_view::refresh()
 	}
 	/* NEWEST FIRST BY THE VIEW'S OWN ORDER (sec 1496), not the node's. */
 	std::stable_sort(m_rows.begin(), m_rows.end(), [](const row &a, const row &b) { return a.stime_ms > b.stime_ms; });
+	/* THE OPEN ONE UNDER ANOTHER NAME, sec 2142: a group an admin renamed is
+	 * the same conversation, and stays the one chosen. */
+	if (!m_chosen.isEmpty()) {
+		QString same;
+		bool still = false;
+
+		for (const row &r : m_rows) {
+			if (r.open == m_chosen) {
+				still = true;
+				m_chosen_key = r.key;
+			} else if (r.kind == ROW_GROUP && !m_chosen_key.isEmpty() && r.key == m_chosen_key) {
+				same = r.open;
+			}
+		}
+		if (!still && !same.isEmpty()) {
+			m_chosen = same;
+			if (m_chosen_told)
+				m_chosen_told(same, false);
+		}
+	}
 	lay_out();
 	/* THE OPEN ONE GONE -- a group left, a contact removed -- the host
 	 * told, as a rebuild's doing rather than a person's. */
@@ -1089,6 +1120,7 @@ bool fzn_conversations_view::refresh()
 			still |= r.open == m_chosen;
 		if (!still) {
 			m_chosen.clear();
+			m_chosen_key.clear();
 			if (m_chosen_told)
 				m_chosen_told(QString(), false);
 		}

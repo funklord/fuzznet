@@ -82,6 +82,7 @@ typedef enum fzn_groups_local_what {
 	FZN_GROUPS_LOCAL_WHAT_BACKFILL_OFF = 8,
 	FZN_GROUPS_LOCAL_WHAT_HOST_OUT = 9,
 	FZN_GROUPS_LOCAL_WHAT_HOST_IN = 10,
+	FZN_GROUPS_LOCAL_WHAT_NAME = 11,
 } fzn_groups_local_what_t;
 
 /** Whether a value names a member of what (section 8.7).
@@ -99,6 +100,7 @@ static inline int fzn_groups_local_what_is_known(fzn_groups_local_what_t value)
 	case FZN_GROUPS_LOCAL_WHAT_BACKFILL_OFF:
 	case FZN_GROUPS_LOCAL_WHAT_HOST_OUT:
 	case FZN_GROUPS_LOCAL_WHAT_HOST_IN:
+	case FZN_GROUPS_LOCAL_WHAT_NAME:
 		return 1;
 	default:
 		return 0;

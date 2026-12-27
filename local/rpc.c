@@ -12864,6 +12864,20 @@ int fzn_rpc_group_earlier(fzn_rpc_t *c, const char *group, size_t group_len, int
 	                snprintf(arg, sizeof arg, "group %s backfill %d", node_who_word(group, group_len), !!on));
 }
 
+int fzn_rpc_group_rename(fzn_rpc_t *c, const char *group, size_t group_len, const char *name, size_t name_len) {
+	struct group_answer a;
+	int text = 0;
+	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_name_ok(name, name_len))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_GROUP_NAME, fzn_rpc_err_str(FZN_RPC_ERR_INVALID_GROUP_NAME));
+	const int rc = group_change_binary(c, 11u, group, group_len, name, name_len, &a, &text);
+	if (!text) return rc;
+	char arg[16 + NODE_WORD_MAX + FZN_CONTACT_NAME_WORD_MAX + 8], word[FZN_CONTACT_NAME_WORD_MAX + 1];
+	const int word_len = node_name_word(name, name_len, word);
+	return node_ack(c, "set", arg,
+	                snprintf(arg, sizeof arg, "group %s name %.*s", node_who_word(group, group_len), word_len, word));
+}
+
 int fzn_rpc_group_earlier_get(fzn_rpc_t *c, const char *group, size_t group_len, int *on) {
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	if (group_len <= 64) {

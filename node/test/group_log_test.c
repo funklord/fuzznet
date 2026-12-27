@@ -950,7 +950,8 @@ static size_t group_row(const uint8_t *id)
 }
 
 /* `g` KEPT AS A BUILD BEFORE THIS ONE KEPT IT, sec 2076: at version 3, the layout
- * this build's 4 shares, or at 2, without the hosts taken out. */
+ * 4 shares, or at 2, without the hosts taken out; none of them had the name an
+ * admin gives (sec 2142), at the end. */
 static void keep_as_before(const fzn_group_t *g, uint8_t version)
 {
 	size_t r;
@@ -960,8 +961,77 @@ static void keep_as_before(const fzn_group_t *g, uint8_t version)
 	if (r == ROWS)
 		return;
 	rows[r].bytes[0] = version;
+	rows[r].len -= 1u + g->name_len;
 	if (version == 2u && g->n_outs == 0u)
 		rows[r].len -= 2u;
+}
+
+/* A NAME `n` BYTES LONG OF `c`, given by `user` as the next act on `g`: a SET as
+ * sec 2142 has it, unless `value` or the version says otherwise. */
+static void name_act(fzn_group_act_t *a, const fzn_group_t *g, uint8_t user, char c, size_t n, uint32_t value,
+                     uint8_t version)
+{
+	act(a, FZN_GROUP_ACT_SET, user, g->id, g->seq, g->head, NULL);
+	a->setting = FZN_GROUP_SETTING_NAME;
+	a->value = value;
+	a->payload[0] = version;
+	memset(a->payload + 1, c, n);
+	a->payload_len = 1u + n;
+	(void)fzn_group_act_sign(a, &SIGN);
+}
+
+/* THE NAME AN ADMIN GIVES, sec 2142: kept with the group, by the length alone,
+ * so every host reads the log alike; a build before had none, and what it kept
+ * is read as having none and not judged anew. */
+static void test_an_admin_gives_a_group_a_name(void)
+{
+	fzn_group_act_t create, a;
+	static fzn_group_t g, was, now;
+	fzn_group_offer_t did;
+	fzn_group_reread_t reread;
+	uint8_t nonce[32], id[32];
+	uint32_t at = 0;
+	size_t dropped, cut = 0;
+
+	memset(rows, 0, sizeof(rows));
+	memset(nonce, 0x42, sizeof(nonce));
+	act(&create, FZN_GROUP_ACT_CREATE, 0x11u, NULL, 0u, NULL, nonce);
+	(void)offer(&create, &did, &dropped);
+	hash_of(&create, id);
+	(void)fzn_group_log_get(&STORE, id, &g);
+	act(&a, FZN_GROUP_ACT_ADD, 0x11u, id, g.seq, g.head, (const uint8_t[32]){ 0x22u });
+	root_of(a.subject, 0x22u);
+	(void)fzn_group_act_sign(&a, &SIGN);
+	(void)offer(&a, &did, &dropped);
+	(void)fzn_group_log_get(&STORE, id, &g);
+	CHECK(g.n_members == 2u && g.name_len == 0u, "fixture: two members, no name given");
+	name_act(&a, &g, 0x22u, 'x', 5u, 0u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_DENIED, "a member who is no admin named the group");
+	name_act(&a, &g, 0x11u, 'x', 0u, 0u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a name of nothing was taken");
+	name_act(&a, &g, 0x11u, 'x', FZN_GROUP_NAME_MAX + 1u, 0u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a name past the most was taken");
+	name_act(&a, &g, 0x11u, 'x', 5u, 1u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a name beside a value was taken");
+	name_act(&a, &g, 0x11u, 'x', 5u, 0u, FZN_GROUP_NAME_VERSION + 1u);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a name of a version not known was taken");
+	name_act(&a, &g, 0x11u, 'x', FZN_GROUP_NAME_MAX, 0u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_OK && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK
+	              && g.name_len == FZN_GROUP_NAME_MAX && g.name[0] == 'x' && g.name[FZN_GROUP_NAME_MAX - 1u] == 'x'
+	              && g.epoch == 2u,
+	      "a name of the most letters was not kept as given, or began an epoch");
+	name_act(&a, &g, 0x11u, 'y', 3u, 0u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_OK && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK
+	              && g.name_len == 3u && memcmp(g.name, "yyy", 4u) == 0,
+	      "a shorter name after it was not kept whole, or the longer one's end stayed");
+	name_act(&a, &g, 0x11u, 'y', 3u, 0u, FZN_GROUP_NAME_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MOOT, "the name it has was given again");
+	/* KEPT AT 4 by a build before: no name, and not read anew. */
+	keep_as_before(&g, 4u);
+	CHECK(fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.name_len == 0u && g.n_members == 2u
+	              && fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+	              && reread == FZN_GROUP_REREAD_NONE,
+	      "a group kept at 4 did not read as one with no name given, or was read anew");
 }
 
 /* ACT `a` FILED AT ITS PLACE as a build before this one took it, unjudged. */
@@ -1262,6 +1332,7 @@ int main(void)
 	test_the_log_reads_back();
 	test_an_add_names_the_hosts_it_carries();
 	test_a_group_kept_before_is_read_anew();
+	test_an_admin_gives_a_group_a_name();
 	test_a_device_taken_out_acts_no_more();
 	test_every_group_held_is_listed();
 	if (failures) {

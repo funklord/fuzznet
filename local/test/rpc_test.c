@@ -1814,6 +1814,7 @@ static void test_writes_go_under_the_callers_id(void)
 	(void)fzn_groups_local_message_build_created(m, sizeof m, (uint8_t)FZN_CMD_GROUPS, row, row_len, &m_len);
 	framed8(&b, 2, m, m_len);
 	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_OK, NULL);
 	bon8(&one, &b);
 	rc = fzn_rpc_message_send_as(&one, key, 64, "hi", 2, id);
 	CHECK(rc == FZN_RPC_OK && b.asked_len[0] > 2u + 32u + 16u && b.asked[0][1] == FZN_MESSAGES_LOCAL_OP_SEND
@@ -1827,6 +1828,15 @@ static void test_writes_go_under_the_callers_id(void)
 	CHECK(rc == FZN_RPC_OK && b.asked[2][0] == FZN_CMD_GROUPS && b.asked[2][1] == FZN_GROUPS_LOCAL_OP_MAKE
 	              && memcmp(b.asked[2] + 2, id, 16) == 0 && made.chat_id[0] == 0x66,
 	      "a group was not asked under the caller's asked id, or its id not read");
+	/* A GROUP GIVEN ANOTHER NAME, sec 2142: in binary, both names carried; a name
+	 * that is none is asked of nobody. */
+	rc = fzn_rpc_group_rename(&one, "crew", 4, "Sunday walk", 11);
+	CHECK(rc == FZN_RPC_OK && b.asked_len[3] == 2u + 1u + 1u + 4u + 1u + 11u && b.asked[3][0] == FZN_CMD_GROUPS
+	              && b.asked[3][1] == FZN_GROUPS_LOCAL_OP_CHANGE && b.asked[3][2] == FZN_GROUPS_LOCAL_WHAT_NAME
+	              && memcmp(b.asked[3] + 4, "crew", 4) == 0 && memcmp(b.asked[3] + 9, "Sunday walk", 11) == 0,
+	      "a group's new name was not asked in binary with both names");
+	CHECK(fzn_rpc_group_rename(&one, "crew", 4, "two\nlines", 9) != FZN_RPC_OK && b.asked_len[4] == 0u,
+	      "a name of two lines was asked for");
 	/* BY THE VERB, the id the same. */
 	fzn_rpc_init(&one);
 	one.answer = scripted;

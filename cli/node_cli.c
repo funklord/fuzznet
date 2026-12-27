@@ -692,6 +692,8 @@ static const char *const usage_pieces[] = {
 	      "  group-host-in --group NAME --host KEY       (let a device taken out back)\n"
 	      "  group-show --group NAME                     (this host's local copy of the roster)\n"
 	      "  group-list                                  (every group this host knows about)\n"
+	      "  group-rename --group NAME --name NEW_NAME   (its name for everyone in it;\n"
+	      "                                                an admin's)\n"
 	      "  group-earlier --group NAME --earlier on|off (whether a member added later gets\n"
 	      "                what retention still holds, earlier messages and files alike)\n"
 	      "  retention-list\n"
@@ -6638,6 +6640,17 @@ static int do_object_watch(const char *name) {
 	return 1;
 }
 
+static int do_group_rename(const cli_opts_t *o) {
+	if (!o->group || !o->name) {
+		say("group-rename requires --group NAME --name NEW_NAME\n");
+		return 2;
+	}
+	const int rc = fzn_rpc_group_rename(&g_call, o->group, strlen(o->group), o->name, strlen(o->name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("the group is called %s now, for everyone in it\n", o->name);
+	return 0;
+}
+
 static int do_group_earlier(const cli_opts_t *o) {
 	const int on = o->earlier && strcmp(o->earlier, "on") == 0;
 	if (!o->group || !o->earlier || (!on && strcmp(o->earlier, "off") != 0)) {
@@ -9571,6 +9584,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 		return do_group_hosts(o, cmd);
 	if (strcmp(cmd, "group-list") == 0) return do_group_list();
 	if (strcmp(cmd, "group-delete") == 0) return do_group_delete(o);
+	if (strcmp(cmd, "group-rename") == 0) return do_group_rename(o);
 	if (strcmp(cmd, "group-earlier") == 0) return do_group_earlier(o);
 	if (strncmp(cmd, "object-", 7) == 0) return do_object(cmd, o);
 	if (strncmp(cmd, "hostup-", 7) == 0) return do_hostup(cmd, o);

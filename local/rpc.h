@@ -1547,6 +1547,11 @@ int fzn_rpc_quality(fzn_rpc_t *c, const char *id, uint8_t stream, fzn_rpc_qualit
  * earlier lines and files alike (fuzznet sec 625): an admin's, on by default. */
 int fzn_rpc_group_earlier(fzn_rpc_t *c, const char *group, size_t group_len, int on);
 int fzn_rpc_group_earlier_get(fzn_rpc_t *c, const char *group, size_t group_len, int *on);
+/* THE GROUP GIVEN ANOTHER NAME (fuzznet sec 2142), for every member: an
+ * admin's, `set group GROUP name NAME`. A name another of this user's groups
+ * has is refused. What named the group before is asked for by its new name,
+ * or its id. */
+int fzn_rpc_group_rename(fzn_rpc_t *c, const char *group, size_t group_len, const char *name, size_t name_len);
 /* This node's retention rules, as fuzznet writes them: `prune|keep PROGRAM|*
  * ... age|size|count N[unit]` (its log/retain.h). What is kept decides what
  * remains for anyone to read later, by age or size or both. The list is the

@@ -3,7 +3,9 @@
 
 #include <qtkit/qtkit_flow_layout.h>
 #include "contrast.h"
+#include "compact.h"
 #include "count_words.h"
+#include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
@@ -18,6 +20,7 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSet>
@@ -57,6 +60,28 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_unmake_admin = new QPushButton(tr("No longer admin"), this);
 	m_earlier = new QCheckBox(tr("Members added later get the earlier lines"), this);
 	m_leave = new QPushButton(tr("Leave group"), this);
+	/* THE NAME, sec 2142, ASKED INLINE as a new group's is (sec 1496). */
+	m_name_ask = new QPushButton(tr("Rename group..."), this);
+	m_name_ask->setToolTip(tr("Give the group another name, for everyone in it"));
+	m_name_row = new QWidget(this);
+	m_name = new QLineEdit(m_name_row);
+	m_name->setPlaceholderText(tr("The group's new name"));
+	m_name->setAccessibleName(tr("The group's new name"));
+	auto *name_give = new QPushButton(tr("Rename"), m_name_row);
+	auto *name_leave = new QPushButton(tr("Cancel"), m_name_row);
+	{
+		auto *naming = new QHBoxLayout(m_name_row);
+		fzn_no_margins(naming);
+		naming->addWidget(m_name, 1);
+		naming->addWidget(name_give);
+		naming->addWidget(name_leave);
+	}
+	m_name_row->hide();
+	fzn_enter_key(m_name, Qt::EnterKeyDone);
+	connect(m_name_ask, &QPushButton::clicked, [this]() { ask_name(); });
+	connect(name_give, &QPushButton::clicked, [this]() { rename(m_name->text()); });
+	connect(m_name, &QLineEdit::returnPressed, name_give, &QPushButton::click);
+	connect(name_leave, &QPushButton::clicked, [this]() { show_naming(false); });
 	m_taken_note = fzn_plain_label(this);
 	m_taken_note->setWordWrap(true);
 	m_take_out = new QPushButton(tr("Take it out"), this);
@@ -81,7 +106,11 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_take_out, 0, Qt::AlignLeft);
 	col->addLayout(add_row);
 	col->addWidget(m_earlier);
-	col->addWidget(m_leave, 0, Qt::AlignLeft);
+	auto *group_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	group_row->addWidget(m_name_ask);
+	group_row->addWidget(m_leave);
+	col->addWidget(m_name_row);
+	col->addLayout(group_row);
 	col->addWidget(m_status);
 
 	connect(m_add, &QPushButton::clicked, [this]() { add_member(m_contacts->currentText()); });
@@ -166,6 +195,8 @@ void fzn_group_view::set_group(const QString &name)
 		m_earlier_known = false;
 		m_taken_keys.clear();
 		m_taken_said.clear();
+		m_id.clear();
+		show_naming(false);
 		enable();
 	}
 	m_group = name;
@@ -185,8 +216,16 @@ bool fzn_group_view::refresh()
 	memset(&peers, 0, sizeof peers);
 	if (group.isEmpty())
 		return false;
-	if (fzn_rpc_group_show(&m_rpc->c, group.constData(), (size_t)group.size(), &show) != FZN_RPC_OK
-	    || fzn_rpc_peer_list(&m_rpc->c, &peers) != FZN_RPC_OK) {
+	int shown = fzn_rpc_group_show(&m_rpc->c, group.constData(), (size_t)group.size(), &show);
+	/* GONE UNDER THAT NAME, sec 2142: an admin, or another device of this
+	 * user's, may have given it another. */
+	if (shown != FZN_RPC_OK && m_rpc->c.answered && follow_name()) {
+		group = m_group.toUtf8();
+		free(show.members);
+		memset(&show, 0, sizeof show);
+		shown = fzn_rpc_group_show(&m_rpc->c, group.constData(), (size_t)group.size(), &show);
+	}
+	if (shown != FZN_RPC_OK || fzn_rpc_peer_list(&m_rpc->c, &peers) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		free(show.members);
@@ -195,6 +234,7 @@ bool fzn_group_view::refresh()
 		enable();
 		return false;
 	}
+	m_id = QByteArray((const char *)show.chat_id, 32);
 	/* THE PERSON'S PLACE AND THEIR LAST ANSWER, kept across the refill
 	 * (sec 1225). */
 	/* WHAT EACH HOLDS OF THIS HOST'S LINES, sec 1510: asked apart, as the
@@ -331,6 +371,9 @@ void fzn_group_view::enable()
 	m_unmake_admin->setEnabled(m_admin && named && admin);
 	m_earlier->setEnabled(m_admin && m_earlier_known);
 	m_leave->setEnabled(!m_group.isEmpty());
+	m_name_ask->setEnabled(m_admin);
+	if (!m_admin && !m_name_row->isHidden())
+		show_naming(false);
 	/* SAID TO AN ADMIN ONLY, who can act on it: the others' admins are told. */
 	m_taken_note->setVisible(m_admin && !m_taken_said.isEmpty());
 	m_take_out->setVisible(m_admin && !m_taken_said.isEmpty());
@@ -440,6 +483,74 @@ bool fzn_group_view::set_earlier(bool on)
 	m_earlier->setChecked(on);
 	m_status->setText(on ? tr("Members added later get the earlier lines.")
 	                     : tr("Members added later get only what is said after."));
+	return true;
+}
+
+void fzn_group_view::show_naming(bool on)
+{
+	m_name_row->setVisible(on);
+	m_name_ask->setVisible(!on);
+}
+
+void fzn_group_view::ask_name()
+{
+	if (!m_admin)
+		return;
+	m_name->setText(m_group);
+	m_name->selectAll();
+	show_naming(true);
+	m_name->setFocus();
+}
+
+/* THE GROUP BY ITS ID AMONG THIS USER'S, under another name than it had
+ * here: whether there is one, taken as this view's group and told the host. */
+bool fzn_group_view::follow_name()
+{
+	fzn_rpc_group_list_resp_t groups;
+	QString now;
+
+	memset(&groups, 0, sizeof groups);
+	if (m_id.size() == 32 && fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
+		for (size_t i = 0; i < groups.count; i++)
+			if (!memcmp(groups.entries[i].chat_id, m_id.constData(), 32))
+				now = QString::fromUtf8(groups.entries[i].name, (int)groups.entries[i].name_len);
+	free(groups.entries);
+	if (now.isEmpty() || now == m_group)
+		return false;
+	const QString was = m_group;
+	m_group = now;
+	if (m_renamed)
+		m_renamed(was, now);
+	return true;
+}
+
+bool fzn_group_view::rename(const QString &name)
+{
+	const QString was = m_group, to = name.trimmed();
+	const QByteArray group = was.toUtf8(), given = to.toUtf8();
+
+	if (!m_admin)
+		return false;
+	if (to.isEmpty()) {
+		m_status->setText(tr("Type the group's new name first."));
+		return false;
+	}
+	if (to == was) {
+		show_naming(false);
+		return true;
+	}
+	if (fzn_rpc_group_rename(&m_rpc->c, group.constData(), (size_t)group.size(), given.constData(),
+	                         (size_t)given.size())
+	    != FZN_RPC_OK) {
+		m_status->setText(tr("%1 keeps its name: %2").arg(was, failed_words(m_rpc)));
+		return false;
+	}
+	m_group = to;
+	show_naming(false);
+	if (m_renamed)
+		m_renamed(was, to);
+	refresh();
+	m_status->setText(tr("%1 is called %2 now, for everyone in it.").arg(was, to));
 	return true;
 }
 

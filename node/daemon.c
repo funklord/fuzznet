@@ -26247,7 +26247,8 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
  * hex, until its user renames it (sec 837). */
 static void group_named(const uint8_t *id)
 {
-	size_t i;
+	char was[FZN_CONTACT_NAME_MAX + 1u], now[FZN_CONTACT_NAME_MAX + 1u], hex[2u * FZN_GROUP_ID_LEN + 1u];
+	size_t i, was_len = 0, now_len = 0;
 
 	/* NOT ONE THIS USER IS LEAVING, sec 1096: a leave a fork dropped makes
 	 * this user a member again until it is made again at the round's end,
@@ -26257,7 +26258,17 @@ static void group_named(const uint8_t *id)
 		if (group_lost.acts[i].kind == FZN_GROUP_ACT_LEAVE
 		    && memcmp(group_lost.acts[i].group, id, FZN_GROUP_ID_LEN) == 0)
 			return;
+	if (fzn_node_group_name(node_groups.log.store, id, was, &was_len) != FZN_CONTACT_OK)
+		was_len = 0;
 	(void)fzn_node_groups_name_learned(&node_groups, id);
+	/* ANOTHER NAME, given by an admin (sec 2142): what a person looks for is
+	 * under it from now. */
+	if (was_len && fzn_node_group_name(node_groups.log.store, id, now, &now_len) == FZN_CONTACT_OK
+	    && (now_len != was_len || memcmp(now, was, was_len) != 0)) {
+		hex_of(id, FZN_GROUP_ID_LEN, hex);
+		say(FZN_ENTRY_INFO, "node/groups", "group %.16s, called %.*s here, is called %.*s from now, as an admin of it said",
+		    hex, (int)was_len, was, (int)now_len, now);
+	}
 }
 
 /* ONE GROUP_SYNC's REQUEST, its heads from `ids[*i]` on: those of the groups
@@ -40234,7 +40245,11 @@ static int local_binary(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t
 		situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 		if (!strcmp(subject, "roster") && fzn_groups_local_message_view(&m, 0u, (uint32_t)len, &v) == SITU_OK
 		    && fzn_groups_local_message_body_change_view(v, &b) == SITU_OK)
-			roster_published(fzn_groups_local_change_group_ptr(b), fzn_groups_local_change_group_len(b));
+			/* ONE GIVEN ANOTHER NAME is found by the new one (sec 2142). */
+			fzn_groups_local_change_what_get(b) == FZN_GROUPS_LOCAL_WHAT_NAME
+			        ? roster_published(fzn_groups_local_change_who_ptr(b), fzn_groups_local_change_who_len(b))
+			        : roster_published(fzn_groups_local_change_group_ptr(b),
+			                           fzn_groups_local_change_group_len(b));
 		/* A FRAME SENT NAMES ITS CALL, as `add frame ID ...` does (sec 609). */
 		else if (!strcmp(subject, "frame") && len >= 10u) {
 			char name[2u * FZN_LIVE_CALL_LEN + 1u];

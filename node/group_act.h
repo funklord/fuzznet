@@ -33,8 +33,11 @@
 #define FZN_GROUP_ACT_VERSION 1u
 #define FZN_GROUP_ID_LEN 32u
 /* AN ACT'S PAYLOAD: a KEYS act's sealed secrets, an ADD's hosts (sec 2040), a
- * CREATE's maker's name. */
+ * CREATE's maker's name, or the name an admin gives it (sec 2142). */
 #define FZN_GROUP_ACT_PAYLOAD_MAX 4096u
+/* THE FIRST BYTE of a payload that is a name, and the longest name. */
+#define FZN_GROUP_NAME_VERSION 1u
+#define FZN_GROUP_NAME_MAX 32u
 #define FZN_GROUP_ACT_HEAD_LEN                                                               \
 	(1u + 1u + 1u + 4u + FZN_GROUP_ID_LEN + 32u + FZN_PUBKEY_LEN + 1u + 8u + 8u + 2u + 2u)
 #define FZN_GROUP_ACT_MAX                                                                    \
@@ -79,7 +82,11 @@ typedef enum fzn_group_act_kind {
 typedef enum fzn_group_setting {
 	/* A member added later is given the history retention still holds:
 	 * 1, the default, or 0, not. sec 625. */
-	FZN_GROUP_SETTING_BACKFILL = 1u
+	FZN_GROUP_SETTING_BACKFILL = 1u,
+	/* THE GROUP'S NAME, sec 2142, an admin's: the payload a version
+	 * (FZN_GROUP_NAME_VERSION) and then the name, as a CREATE carries its
+	 * maker's; `value` 0. */
+	FZN_GROUP_SETTING_NAME = 2u
 } fzn_group_setting_t;
 
 typedef enum fzn_group_act_err {

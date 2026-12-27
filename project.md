@@ -107129,3 +107129,58 @@ being run: what it sees depends on who looks first.
 - faketime, unshare and newuidmap on the NAS would let the whole set run there; the holder installs.
 - A flat drawing's small copy may stand past 15 bits and not be proposed: missed, never wrongly
   proposed.
+
+## 2142. A group given another name, by an admin, for everyone in it, 2026-12-27 {#group-renamed}
+
+Status:  settled 2026-12-27
+Decides: group-rename
+
+**Why.** The holder's aim (2026-12-05) is that everything a person might use is
+reachable from the views. Walking the journeys of somebody who has just installed a chat
+app, a group's name was the first thing with no way at all: it was given once, as the group
+was made (sec 837), and no verb, call or view changed it, on any host. Signal, WhatsApp,
+Telegram and iMessage all have it, and a group made for a trip in July is still in use in
+December.
+
+**What.** The name is an act of the group's log, as every other thing its admins decide: a
+SET of setting 2, the name in its payload -- a version byte and 1 to 32 bytes, as a
+CREATE's -- and `value` 0. An admin's only. It starts no epoch: nobody is given or refused
+anything by it.
+
+- **Judged by its length alone.** Every host must read one log alike, and which signs a
+  name may hold is each host's rule, which may change; a name a host shows no group by
+  (a line end in it) stands in the log and leaves that host's own name as it was.
+- **Every member's hosts follow it** as they take the act, `fzn_node_groups_name_learned`;
+  where another group of that member's has the name, by `NAME_2` and on (sec 890), and one
+  named so already is written no more. A host added later takes the name given last, and its
+  maker's only where none was. The daemon says at info which name gave way to which.
+- **A name lost to a fork** is made again as a lost add is (sec 951), its payload kept.
+- **The group as kept** is version 5, the name at its end. A 4 is read as having none and
+  is not read anew: no build that wrote one took such an act.
+- `set group GROUP name NAME`; in binary a `change` of what 11; `fzn_rpc_group_rename`;
+  `fuzznet group-rename --group NAME --name NEW_NAME`. A name another of the asker's groups has is
+  refused, the person being there to choose another.
+- **`group_view`** has `Rename group...` for an admin, dimmed for others: a line in place,
+  holding the name it has, and no dialog (sec 1496). `on_renamed` tells the host.
+- **What is open stays open.** `conversations_view` keeps the chosen one by its key and
+  tells the host `@NEW` by `on_chosen`; `conversation_view` and `group_view`, refused under
+  the old name, find the group again by its id, and go on -- the lines, the reader's place,
+  what was typed and its draft, and the title -- telling the host by `on_renamed`.
+
+**Rejected.** A name each user gives for themself, as a contact's is: a group is talked
+about by its name, and two people in one group calling it differently is the confusion a
+rename is to end. Any member renaming, as WhatsApp lets a group choose: who may is a
+setting of its own, and sec 625 gives what changes a group to its admins.
+
+**A member on an older build** refuses the act as malformed, and takes nothing after it in
+that group's log until it is updated. Wire changes are free (sec 924), and the alternative,
+an act older builds step over, would have two hosts read one log differently.
+
+**Tests.** `group_log_test`: who, the lengths, the version, the same name moot, the group
+kept at 4. `groups_test`: a member refused, a name of another group refused, followed at a
+member, `kin_2` where taken, two words, one added after, a name that is none, a lost one
+made again. `rpc_test`: the message's bytes. `group_view_test`, `conversation_view_test`,
+`conversations_view_test`: as above, and a rename from elsewhere. `live_groups` a4: three
+daemons, renamed in binary, and back. Eight sabotage entries, each applied and caught.
+
+**Left.** A group's picture and description (the ranked list ends sec 2145).

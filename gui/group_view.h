@@ -26,6 +26,7 @@
 #include "notebook_view.h"
 #include "press_again.h"
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -35,6 +36,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QPushButton;
 struct fzn_gui_rpc;
@@ -67,6 +69,17 @@ public:
 	bool set_admin(int row, bool make);
 	bool set_earlier(bool on);
 	bool leave();
+	/* THE GROUP GIVEN ANOTHER NAME, sec 2142, for every member: an admin's.
+	 * `ask_name` shows the line to type it in, holding the name it has;
+	 * `rename` gives it, refused in words where another group of this user's
+	 * has it. */
+	void ask_name();
+	bool rename(const QString &name);
+	/* THE NAME CHANGED, told the host once the node took it: from here, or
+	 * seen by a refresh after another device or admin gave it. The host's own
+	 * lists name the group by it, and its open conversation is `@to`. */
+	void on_renamed(std::function<void(const QString &from, const QString &to)> renamed) { m_renamed = std::move(renamed); }
+	QString group() const { return m_group; }
 	/* THE FIRST DEVICE ITS PERSON TOOK OUT, taken out of the group, sec 2052. */
 	bool take_out_device();
 
@@ -89,7 +102,13 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_left, m_members_changed;
 	std::function<QString(const QString &, bool *)> m_badge;
+	std::function<void(const QString &, const QString &)> m_renamed;
 	QString m_group;
+	/* THE GROUP'S ID, from its last roster, by which it is found again under
+	 * another name (sec 2142). */
+	QByteArray m_id;
+	bool follow_name();
+	void show_naming(bool on);
 	bool m_admin;
 	/* Whether the earlier-lines setting was read (sec 1540). */
 	bool m_earlier_known = false;
@@ -103,6 +122,9 @@ private:
 	QPushButton *m_unmake_admin;
 	QCheckBox *m_earlier;
 	QPushButton *m_leave;
+	QPushButton *m_name_ask;
+	QWidget *m_name_row;
+	QLineEdit *m_name;
 	/* SEC 2052: what is said of them, the act, and each one's key in hex and its member. */
 	QLabel *m_taken_note;
 	QPushButton *m_take_out;

@@ -1543,6 +1543,46 @@ QByteArray fzn_conversation_view::typing_key()
 	return m_typing_key;
 }
 
+/* THE OPEN GROUP BY ITS ID AMONG THIS USER'S, under another name than the one
+ * it was opened by: taken as the open one's, with the lines held, the reader's
+ * place and what is typed, and told the host. Whether it was so. */
+bool fzn_conversation_view::follow_name()
+{
+	fzn_rpc_group_list_resp_t groups;
+	const QByteArray id = m_typing_group && m_typing_for == m_contact ? m_typing_key : QByteArray();
+	QString now;
+
+	if (id.size() != 32)
+		return false;
+	memset(&groups, 0, sizeof groups);
+	if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
+		for (size_t i = 0; i < groups.count; i++)
+			if (!memcmp(groups.entries[i].chat_id, id.constData(), 32))
+				now = QStringLiteral("@")
+				      + QString::fromUtf8(groups.entries[i].name, (int)groups.entries[i].name_len);
+	free(groups.entries);
+	if (now.size() < 2 || now == m_contact)
+		return false;
+	const QString was = m_contact, typed = m_text->text();
+
+	/* WHAT IS TYPED goes with it, sec 1760: kept under the old name it would
+	 * be shown nowhere. */
+	if (!typed.isEmpty())
+		m_text->clear();
+	(void)m_drafts->open(QStringLiteral("chat/") + now);
+	if (!typed.isEmpty())
+		set_text(typed);
+	m_contact = m_typing_for = now;
+	if (m_held->of == was)
+		m_held->of = now;
+	if (m_place_for == was)
+		m_place_for = now;
+	m_title->setText(tr("With %1").arg(fzn_conversation_name(now)));
+	if (m_renamed)
+		m_renamed(was, now);
+	return true;
+}
+
 void fzn_conversation_view::typing_edited()
 {
 	const QByteArray key = typing_key();
@@ -1842,7 +1882,11 @@ bool fzn_conversation_view::fill_lines()
 
 	/* THE NEWEST PAGE ALONE, sec 2006. */
 	memset(&place, 0, sizeof place);
-	if (!ask_page(&place, &page, &more)) {
+	/* REFUSED UNDER THE NAME IT HAD, sec 2142: a group an admin has renamed is
+	 * asked again by its new one. */
+	if (!ask_page(&place, &page, &more)
+	    && !(m_rpc->c.answered && follow_name()
+	         && (memset(&place, 0, sizeof place), ask_page(&place, &page, &more)))) {
 		m_notice->say(failed_words(m_rpc), true);
 		return m_rpc->c.answered;
 	}

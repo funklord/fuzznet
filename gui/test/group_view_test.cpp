@@ -12,6 +12,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QCheckBox>
 #include <QComboBox>
@@ -57,6 +58,8 @@ static char first[128], last[128];
 /* BOB'S PHONE, SEC 2052: 0 the group lists no such host, 1 listed though bob took it
  * out, 2 taken out of the group. */
 static int phone;
+/* FAMILY GIVEN ANOTHER NAME, sec 2142: what it is called at the node. */
+static char called[40] = "family";
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -80,10 +83,26 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		phone = 2;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
-	if (!strcmp(line, "get group family member 0"))
-		return (size_t)snprintf(reply, cap, "ok %s\n", members);
+	if (!strcmp(line, "set group family name work"))
+		return (size_t)snprintf(reply, cap, "error that name is taken\n");
+	if (!strcmp(line, "set group family name Sunday%20walk")) {
+		snprintf(called, sizeof called, "Sunday%%20walk");
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	{
+		char of_it[80];
+
+		snprintf(of_it, sizeof of_it, "get group %s member 0", called);
+		if (!strcmp(line, of_it))
+			return (size_t)snprintf(reply, cap, "ok %s\n", members);
+		snprintf(of_it, sizeof of_it, "get group %s backfill", called);
+		if (strcmp(called, "family") && !strcmp(line, of_it))
+			return (size_t)snprintf(reply, cap, "ok %d\n", earlier);
+		if (strcmp(called, "family") && !strncmp(line, "get group family ", 17))
+			return (size_t)snprintf(reply, cap, "error no such group\n");
+	}
 	if (!strcmp(line, "list group 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," FAMILY ",1\n");
+		return (size_t)snprintf(reply, cap, "ok 1 0 %s,3," FAMILY ",1\n", called);
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok %d 0%s bob," BOB " carol," CAROL " dan," DAN " eve," EVE
 		                                    ",suspended%s\n",
@@ -374,8 +393,61 @@ int main(int argc, char **argv)
 		      "the second press did not take bob's device out of the group, or did not say so");
 	}
 	phone = 0;
+	/* RENAMED, sec 2142: an admin's button shows a line holding the name; a name
+	 * another group has is refused in words, the line left; one taken is said,
+	 * the host told, and the view goes on with it. A member who is no admin has
+	 * the button dimmed. */
+	{
+		QPushButton *ask = nullptr, *give = nullptr;
+		QLineEdit *line = nullptr;
+		QStringList names;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Rename group...")
+				ask = b;
+			if (b->text() == "Rename")
+				give = b;
+		}
+		for (QLineEdit *l : v.findChildren<QLineEdit *>())
+			if (l->accessibleName() == "The group's new name")
+				line = l;
+		v.on_renamed([&names](const QString &from, const QString &to) { names << from + " > " + to; });
+		snprintf(members, sizeof members, "3 0 " SELF " *bob carol");
+		CHECK(v.refresh() && ask && give && line && !ask->isEnabled() && !v.rename("Sunday walk"),
+		      "a member who is no admin was offered to rename the group, or did");
+		snprintf(members, sizeof members, "3 0 *" SELF " *bob carol");
+		(void)v.refresh();
+		asked[0] = '\0';
+		if (ask && give && line) {
+			CHECK(ask->isEnabled() && give->isHidden() == false && line->parentWidget()->isHidden(),
+			      "the line for a name was open unasked, or the button dimmed for an admin");
+			ask->click();
+			CHECK(!line->parentWidget()->isHidden() && line->text() == "family" && ask->isHidden(),
+			      "the line for a name did not open holding the name it has");
+			fzn_test_shot(&v, "group_view_rename");
+			line->setText("  ");
+			give->click();
+			CHECK(!asked[0] && v.status() == "Type the group's new name first.", "a blank name was asked for");
+			line->setText("work");
+			give->click();
+			CHECK(v.status() == "family keeps its name: that name is taken" && !line->parentWidget()->isHidden() && names.isEmpty(),
+			      "a name refused was not said, or the line for it closed");
+			line->setText(" Sunday walk ");
+			Q_EMIT line->returnPressed();
+			CHECK(!strcmp(asked, "set group family name work\nset group family name Sunday%20walk\n")
+			              && v.group() == "Sunday walk" && names == QStringList({ "family > Sunday walk" })
+			              && v.members().size() == 3 && line->parentWidget()->isHidden() && !ask->isHidden()
+			              && v.status() == "family is called Sunday walk now, for everyone in it.",
+			      "the group renamed was not said, the host not told once, or its members not shown under the new name");
+		}
+		/* BY ANOTHER ADMIN meanwhile: found again by its id. */
+		snprintf(called, sizeof called, "family");
+		names.clear();
+		CHECK(v.refresh() && v.group() == "family" && names == QStringList({ "Sunday walk > family" }) && v.members().size() == 3,
+		      "a group renamed elsewhere was lost to the view rather than followed");
+	}
 	silent = 1;
-	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
+	CHECK(!v.refresh() && v.status() == "The node did not answer." && v.group() == "family", "a silent node was not said so");
 
 	/* A NARROW PANE CUTS NO BUTTON SHORT (fuzzypickles' walk: "No longer
 	 * admin" given 78 px of the 96 it needs at 900x600): the member's

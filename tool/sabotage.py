@@ -60,6 +60,62 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"group-named-by-any-member",
+		"node/group_log.c",
+		"\t\tif (!fzn_group_is_admin(g, by))\n\t\t\treturn FZN_GROUP_LOG_ERR_DENIED;\n\t\t/* ITS NAME, sec 2142.",
+		"\t\tif (a->setting != FZN_GROUP_SETTING_NAME && !fzn_group_is_admin(g, by))\n\t\t\treturn FZN_GROUP_LOG_ERR_DENIED;\n\t\t/* ITS NAME, sec 2142.",
+		"any member renames the group for everyone; group_log_test, groups_test, live_groups a4 -- sec 2142",
+	),
+	(
+		"group-name-not-followed",
+		"node/groups.c",
+		"\t\t\tif (given_len)\n\t\t\t\t(void)name_taken_up(",
+		"\t\t\tif (0 && given_len)\n\t\t\t\t(void)name_taken_up(",
+		"a member goes on calling a renamed group by its old name; groups_test, live_groups a4 -- sec 2142",
+	),
+	(
+		"group-newcomer-named-as-made",
+		"node/groups.c",
+		"\tif (given_len && name_taken_up(g, id, given, given_len, self.owner, held))\n",
+		"\tif (0 && given_len && name_taken_up(g, id, given, given_len, self.owner, held))\n",
+		"one added after a rename calls the group as its maker first did; groups_test -- sec 2142",
+	),
+	(
+		"group-lost-rename-nameless",
+		"node/groups.c",
+		"\trow->name_len = a.kind == FZN_GROUP_ACT_SET &&",
+		"\trow->name_len = 0 && a.kind == FZN_GROUP_ACT_SET &&",
+		"a rename a fork dropped is made again with no name in it, and refused; groups_test -- sec 2142",
+	),
+	(
+		"group-name-snapshot-dropped",
+		"node/group_log.c",
+		"\tout[at++] = g->name_len;\n\tmemcpy(out + at, g->name, g->name_len);\n\tat += g->name_len;\n",
+		"\tout[at++] = 0;\n",
+		"the name an admin gave is lost when the group is kept; group_log_test, groups_test -- sec 2142",
+	),
+	(
+		"group-renamed-view-lost",
+		"gui/conversation_view.cpp",
+		"\tif (id.size() != 32)\n\t\treturn false;\n\tmemset(&groups",
+		"\tif (id.size() != 32 || id.size() == 32)\n\t\treturn false;\n\tmemset(&groups",
+		"the open conversation of a group renamed ends in 'no such group'; conversation_view_test -- sec 2142",
+	),
+	(
+		"group-renamed-row-lost",
+		"gui/conversations_view.cpp",
+		"\t\tif (!still && !same.isEmpty()) {\n",
+		"\t\tif (0 && !still && !same.isEmpty()) {\n",
+		"a renamed group open in the list is told the host as gone; conversations_view_test -- sec 2142",
+	),
+	(
+		"group-renamed-host-untold",
+		"gui/group_view.cpp",
+		"\tif (m_renamed)\n\t\tm_renamed(was, to);\n",
+		"\tif (0 && m_renamed)\n\t\tm_renamed(was, to);\n",
+		"a group renamed in its view is called by the old name in the rest of the window; group_view_test -- sec 2142",
+	),
+	(
 		"preset-clear-empties",
 		"node/settings.c",
 		"\tif (!set && own && ns->follows && ns->follows(ns->follows_ctx, key, key_len, value, sizeof(value),\n",
@@ -25747,8 +25803,8 @@ SABOTAGES = [
 	(
 		"group-left-keeps-its-name",
 		"node/groups.c",
-		"\t\t\t    && !fzn_group_is_member(held, self.owner))\n\t\t\t\t(void)g->log.store->remove",
-		"\t\t\t    && 0)\n\t\t\t\t(void)g->log.store->remove",
+		"\t\t    && !fzn_group_is_member(held, self_owner))\n\t\t\t(void)g->log.store->remove",
+		"\t\t    && 0)\n\t\t\t(void)g->log.store->remove",
 		"a name left on a group left does not give way to the group made again -- sec 1096",
 	),
 	(
@@ -38786,7 +38842,7 @@ SABOTAGES = [
 	(
 		"group-kept-before-not-read-anew",
 		"node/group_log.c",
-		"\tif (version >= GROUP_VERSION)\n\t\treturn FZN_GROUP_LOG_OK;\n",
+		"\tif (version >= GROUP_VERSION_REREAD)\n\t\treturn FZN_GROUP_LOG_OK;\n",
 		"\tif (1)\n\t\treturn FZN_GROUP_LOG_OK;\n",
 		"a group kept by a build before sec 2040, its newcomer's host unlisted, is never read again from its acts, and the newcomer's lines wait there for good after the update; group_log_test, make livecheck-upgrade's live_group_upgrade -- sec 2076",
 	),

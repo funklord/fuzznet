@@ -136,6 +136,13 @@ public:
 	bool working() const;
 	void stop();
 	QString current_conversation() const;
+	/* THE OPEN GROUP UNDER ANOTHER NAME, sec 2142: an admin renamed it, so
+	 * what was `from` is `to` now, both `@NAME`. The view goes on with it;
+	 * the host is told, to name it so too. */
+	void on_renamed(std::function<void(const QString &from, const QString &to)> renamed)
+	{
+		m_renamed = std::move(renamed);
+	}
 	bool current_is_group() const;
 	/* A LINE OPENED WHERE IT IS, sec 1242 -- tapped, or activated: a file
 	 * fetched if it is not here whole, saved if it is (where `save_path`
@@ -608,6 +615,8 @@ private:
 	bool m_typing_on = false, m_typing_asked = false;
 	QElapsedTimer m_typing_said;
 	QByteArray typing_key();
+	bool follow_name();
+	std::function<void(const QString &, const QString &)> m_renamed;
 	void typing_edited();
 	void typing_stop();
 	QListWidget *m_lines;

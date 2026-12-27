@@ -76,7 +76,9 @@ public:
 	bool select(const QString &name, bool is_group);
 	QString chosen() const;
 	/* TOLD WHEN THE CHOICE CHANGES: what is chosen now (empty for none),
-	 * and whether a person chose it or a refresh lost it. */
+	 * and whether a person chose it or a refresh lost it -- or found the
+	 * chosen group under the name an admin gave it since (sec 2142): its new
+	 * `@NAME`, and false. */
 	void on_chosen(std::function<void(const QString &to, bool by_person)> told) { m_chosen_told = told; }
 	/* THE CHOSEN ONE'S MENU, for a phone's More button: its actions, and
 	 * the menu shown under `at` (global). Empty, and nothing shown, with
@@ -259,6 +261,7 @@ private:
 	QPushButton *m_make_group;
 	QWidget *m_group_row;
 	QString m_chosen, m_last_open, m_restored;
+	QByteArray m_chosen_key; /* the chosen one's, found again under another name (sec 2142) */
 	qint64 m_last_open_at = 0;
 	int m_layout_pin = -1, m_keep_chosen = -1;
 	std::function<void(const QString &, bool)> m_chosen_told;
@@ -268,6 +271,7 @@ private:
 	std::function<void(const QString &, const QString &)> m_check_told;
 	void say(const QString &line);
 	void opened(const QString &to);
+	QByteArray key_of(const QString &open) const;
 	void show_menu(QTreeWidgetItem *item, const QPoint &at);
 	QTreeWidgetItem *item_of(const QString &open, int kind) const;
 };

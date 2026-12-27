@@ -115,7 +115,7 @@ static int word_of(const uint8_t *name, size_t len, char out[FZN_CONTACT_NAME_WO
 static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_groups_put_t put, void *put_ctx)
 {
 	static const char *const SUBJECT[] = { "", "group", "group", "member", "member", "admin", "admin",
-		                               "group", "group", "group", "group" };
+		                               "group", "group", "group", "group", "group" };
 	static char reply[FZN_REPLY_MAX];
 	uint8_t arg[16 + FZN_CONTACT_NAME_WORD_MAX + 1 + FZN_CONTACT_NAME_WORD_MAX + 16], row[64], out[72];
 	char group[FZN_CONTACT_NAME_WORD_MAX + 1u], who[FZN_CONTACT_NAME_WORD_MAX + 1u];
@@ -149,11 +149,11 @@ static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_group
 	if (fzn_groups_local_message_body_change_view(v, &b) != SITU_OK)
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a groups request");
 	what = (unsigned)fzn_groups_local_change_what_get(b);
-	if (what < 1u || what > 10u
+	if (what < 1u || what > 11u
 	    || ((what >= 3u && what <= 6u) != (fzn_groups_local_change_who_len(b) > 0u) && what < 9u))
 		return status(put, put_ctx, FZN_STATUS_ERROR, "a member or an admin names a contact, nothing else");
 	/* A HOST TAKEN OUT OR LET BACK, sec 2052: WHO its key in 64 hex. */
-	if (what >= 9u && fzn_groups_local_change_who_len(b) != 64u)
+	if ((what == 9u || what == 10u) && fzn_groups_local_change_who_len(b) != 64u)
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "a host is named by its key in 64 hex");
 	/* EACH NAME ONE WORD of the line, escaped as the verb reads it (sec
 	 * 2017): "Our family" raw is the group `Our` and a stray word. */
@@ -166,7 +166,9 @@ static int group_write(const fzn_node_groups_t *g, situ_view_t v, fzn_node_group
 		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " %s", who);
 	if (what == 7u || what == 8u)
 		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " backfill %c", what == 7u ? '1' : '0');
-	if (what >= 9u)
+	if (what == 11u)
+		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " name %s", who);
+	if (what == 9u || what == 10u)
 		used += (size_t)snprintf((char *)arg + used, sizeof(arg) - used, " host %s %s", who, what == 9u ? "out" : "in");
 	req.parsed = what == 1u || what == 3u || what == 5u ? FZN_VERB_ADD
 	             : what >= 7u                            ? FZN_VERB_SET

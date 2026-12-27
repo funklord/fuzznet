@@ -27,11 +27,11 @@ struct fzn_group_act {
 	u8   group[32];                         // zero for create
 	u8   prev[32];                          // the act before's hash; zero for create
 	u8   subject[32];                       // a root, a proposal's hash, or a nonce
-	u8   setting;                           // for set: 1 backfill
+	u8   setting;                           // for set: 1 backfill, 2 the name
 	u64  value;
 	u64  at;                                // seconds, when it was made
 	u16  payload_len [max = 4096];
-	u8   payload[payload_len];              // a keys act's boxes, an add's hosts; empty otherwise
+	u8   payload[payload_len];              // a keys act's boxes, an add's hosts, a name; empty otherwise
 	u16  signer_len;
 	u8   signer[signer_len] [holds = fzn_contact_device];   // the signer's entry
 	u8   sig[64];                           // by the signer's host
