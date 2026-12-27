@@ -699,10 +699,14 @@ void fzn_call_audio_engine::tick(uint64_t now)
 	/* OVER: nothing read, nothing asked, until the window stops it. */
 	if (over)
 		return;
+	/* COUNTED WHATEVER THE NODE ANSWERS (sec 2128): counted only once it
+	 * had answered, a node that refused or was away held the count, and a
+	 * device lost then was opened again at every turn, or not at all. */
+	const uint64_t turn = ticks++;
 	sound.muted = muted ? 1 : 0;
 	/* A DEVICE TAKEN AWAY, looked at once a second (sec 2105), and the
 	 * other end told while it is. */
-	if (ticks % 50u == 25u) {
+	if (turn % 50u == 25u) {
 		mend(now);
 		if (away)
 			(void)fzn_call_sound_say_away(&sound, &rpc.c, now);
@@ -752,7 +756,7 @@ void fzn_call_audio_engine::tick(uint64_t now)
 		return;
 	other_away = fzn_call_sound_away(&sound, now) == 1;
 	/* HOW IT IS HEARD, once a second (sec 1026). */
-	if (++ticks % 50u == 0u && fzn_call_sound_quality(&sound, &rpc.c, now) == 1) {
+	if (ticks % 50u == 0u && fzn_call_sound_quality(&sound, &rpc.c, now) == 1) {
 		const QString q = sound.trip_ms >= 0
 		                          ? QObject::tr("they lose %1%, %2 ms round trip").arg(sound.loss_pct).arg(sound.trip_ms)
 		                          : QObject::tr("they lose %1%").arg(sound.loss_pct);
@@ -968,6 +972,10 @@ void fzn_call_audio::reopen()
 {
 	fzn_call_audio_engine *e = m_engine;
 	auto again = [e]() {
+		/* NOT A CALL OVER AT THE NODE (sec 2128), the window not yet
+		 * told: the microphone it closed would open again. */
+		if (e->over)
+			return;
 		e->close();
 		e->may_record = true;
 		e->say_trouble(QString());

@@ -48,6 +48,8 @@ static struct {
 /* THE CALL ENDED AT THE NODE (sec 2109): frames refused so, and counted --
  * asked from the sound's thread. */
 static std::atomic<int> node_ended{ 0 }, ended_asks{ 0 };
+/* THE NODE REFUSING EVERY FRAME for a while, the call not over (sec 2128). */
+static bool node_refuses = false;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -56,6 +58,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		ended_asks++;
 		return (size_t)snprintf(reply, cap, "error the call ended: hung-up\n");
 	}
+	if (node_refuses)
+		return (size_t)snprintf(reply, cap, "error not now\n");
 	if (!strncmp(line, "add frame " CALL " ", 10 + 16 + 1)) {
 		unsigned stream, piece, pieces;
 		unsigned long seq, at;
@@ -447,6 +451,65 @@ int main(int argc, char **argv)
 		CHECK(hal.codec() == codec && ida.codec() == codec, "a device opened again changed the call's codec");
 		hal.stop();
 		ida.stop();
+	}
+
+	/* A DEVICE LOST WHILE THE NODE REFUSES (sec 2128): opened again once a
+	 * second as ever, at whichever turn the refusals began. */
+	for (int first : { 25, 40 }) {
+		fzn_call_audio kit(node, nullptr);
+		bool alive = true;
+		int tries = 0;
+		uint64_t t = 60000;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		kit.set_test_io(
+		        [](int16_t *pcm, size_t cap) {
+			        size_t i;
+			        for (i = 0; i < 160u && i < cap; i++)
+				        pcm[i] = 3000;
+			        return i;
+		        },
+		        [](const int16_t *, size_t) {});
+		kit.set_test_devices([&alive](bool input) { return !input || alive; },
+		                     [&tries](bool input) {
+			                     tries += input;
+			                     return !input;
+		                     });
+		CHECK(kit.start(CALL), "a call to lose a device in, the node refusing, did not start");
+		for (int i = 0; i < first; i++, t += 20)
+			kit.tick(t);
+		node_refuses = true;
+		alive = false;
+		for (int i = 0; i < 150; i++, t += 20)
+			kit.tick(t);
+		node_refuses = false;
+		CHECK(tries == 3, "a device lost while the node refused was not opened again once a second");
+		kit.stop();
+	}
+
+	/* THE MICROPHONE ALLOWED AS THE CALL ENDS AT THE NODE (sec 2128): over,
+	 * and the window not yet told, a look opens nothing. */
+	{
+		fzn_call_audio lee(node, nullptr);
+		bool allowed = false;
+		int opened = 0;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		lee.set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		lee.set_test_permission([&allowed]() { return allowed; });
+		lee.set_test_devices([](bool) { return true; },
+		                     [&opened](bool input) {
+			                     opened += input;
+			                     return true;
+		                     });
+		CHECK(lee.start(CALL), "a call to end as its microphone is allowed did not start");
+		node_ended = 1;
+		lee.tick(70000);
+		allowed = true;
+		CHECK(lee.running() && lee.start(CALL) && opened == 0,
+		      "the microphone was opened for a call the node had said is over");
+		node_ended = 0;
+		lee.stop();
 	}
 
 	/* THE CALL OVER AT THE NODE, sec 2109: the window held -- it never

@@ -31646,8 +31646,8 @@ SABOTAGES = [
 	(
 		"call-audio-quality-unsaid",
 		"gui/call_audio.cpp",
-		"\tif (++ticks % 50u == 0u && fzn_call_sound_quality(",
-		"\tif (0 && ++ticks % 50u == 0u && fzn_call_sound_quality(",
+		"\tif (ticks % 50u == 0u && fzn_call_sound_quality(",
+		"\tif (0 && ticks % 50u == 0u && fzn_call_sound_quality(",
 		"how this end is heard is never said -- sec 1236",
 	),
 	(
@@ -31681,8 +31681,8 @@ SABOTAGES = [
 	(
 		"call-audio-lost-unnoticed",
 		"gui/call_audio.cpp",
-		"\tif (ticks % 50u == 25u) {\n\t\tmend(now);\n",
-		"\tif (ticks % 50u == 25u) {\n",
+		"\tif (turn % 50u == 25u) {\n\t\tmend(now);\n",
+		"\tif (turn % 50u == 25u) {\n",
 		"a microphone the phone took for a telephone call is never looked at again, and the other end hears nothing for the rest of the call; call_audio_test -- sec 2105",
 	),
 	(
