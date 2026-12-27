@@ -2782,7 +2782,10 @@ void fzn_rpc_node_events_close(fzn_rpc_node_events_t *ev);
  * root and store, so a caller knows whether it is its own, its stage, the
  * pieces and bytes named, held already and fetched, how many are in flight,
  * and on an end the words. A pull cut off is resumed by asking again: what
- * INTO holds is not fetched again. */
+ * INTO holds is not fetched again. `fzn_rpc_catalog_pull_stop` stops the
+ * pull running, named by its ROOT and INTO as asked, so that nobody's stop
+ * ends another's: refused where that pull is not the one running. It then
+ * stands as STOPPED, no failure, what came kept for the next (sec 2135). */
 #define FZN_RPC_CATALOG_ROOT_MAX 4096u
 #define FZN_RPC_CATALOG_STORE_MAX 2999u
 #define FZN_RPC_CATALOG_WHY_MAX 300u
@@ -2794,7 +2797,8 @@ typedef enum fzn_rpc_catalog_stage {
 	FZN_RPC_CATALOG_PIECES = 3,  /* the bytes it names being fetched */
 	FZN_RPC_CATALOG_DONE = 4,    /* the version is in the store */
 	FZN_RPC_CATALOG_FAILED = 5,  /* stopped: `why` says why */
-	FZN_RPC_CATALOG_LISTING = 6  /* the version's list being read */
+	FZN_RPC_CATALOG_LISTING = 6, /* the version's list being read */
+	FZN_RPC_CATALOG_STOPPED = 7  /* stopped as asked, what came kept (sec 2135) */
 } fzn_rpc_catalog_stage_t;
 
 typedef struct fzn_rpc_catalog_grant {
@@ -2824,6 +2828,7 @@ int fzn_rpc_catalog_revoke(fzn_rpc_t *c, const uint8_t host[32], const char *roo
 int fzn_rpc_catalog_grants_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_catalog_grant_t *g), void *ctx);
 int fzn_rpc_catalog_pull(fzn_rpc_t *c, const uint8_t host[32], const char *root, const char *into, uint64_t at);
 int fzn_rpc_catalog_pull_state(fzn_rpc_t *c, fzn_rpc_catalog_pull_state_t *out);
+int fzn_rpc_catalog_pull_stop(fzn_rpc_t *c, const char *root, const char *into);
 
 /* THE CHANGE JOURNALS' WATCHERS THE NODE KEEPS, sec 2083: one for each
  * `catalog/watch/NAME` setting this host set itself (`STORE ROOT`), begun

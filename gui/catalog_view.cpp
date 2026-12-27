@@ -442,6 +442,8 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_pull_root->setAccessibleName(tr("The folder on that device"));
 	m_pull = new QPushButton(tr("Copy into..."), m_hosts_box);
 	m_pull->setAccessibleName(tr("Copy its newest version into a folder here"));
+	m_pull_stop = new QPushButton(tr("Stop copying"), m_hosts_box);
+	m_pull_stop->hide();
 	m_pull_status = fzn_plain_label(m_hosts_box);
 	m_pull_status->setWordWrap(true);
 	m_pull_timer = new QTimer(this);
@@ -463,6 +465,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	between->addWidget(pull_note);
 	between->addLayout(pull_row);
 	between->addWidget(m_pull_status);
+	between->addWidget(m_pull_stop, 0, Qt::AlignLeft);
 	m_hosts_box->hide();
 
 	auto *store_row = new QHBoxLayout;
@@ -560,6 +563,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		if (!into.isEmpty())
 			(void)pull(m_pull_host->currentIndex(), m_pull_root->text(), into);
 	});
+	connect(m_pull_stop, &QPushButton::clicked, [this]() { (void)stop_pull(); });
 	connect(m_pull_timer, &QTimer::timeout, [this]() { tick(); });
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
@@ -675,6 +679,7 @@ void fzn_catalog_view::read_node()
 		c->setCurrentIndex(was >= 0 && was < c->count() ? was : 0);
 	}
 	fill_grants();
+	find_pull();
 }
 
 void fzn_catalog_view::fill_grants()
@@ -2077,7 +2082,49 @@ void fzn_catalog_view::follow_pull(const QString &host, const QString &root, con
 	m_on->pull_into = into;
 	m_on->pull_host = host;
 	m_pull->setEnabled(false);
+	m_pull_stop->show();
+	m_pull_stop->setEnabled(true);
 	m_pull_timer->start();
+}
+
+/* A PULL THE NODE RUNS that this view did not ask for -- the command's, or
+ * this view's before the window was closed -- followed as its own, sec 2135:
+ * said, and stopped, from here. The node does not say from which host. */
+void fzn_catalog_view::find_pull()
+{
+	fzn_rpc_catalog_pull_state_t st;
+
+	if (m_on->pulling || fzn_rpc_catalog_pull_state(&m_rpc->c, &st) != FZN_RPC_OK || !st.root[0])
+		return;
+	if (st.stage != FZN_RPC_CATALOG_ASKING && st.stage != FZN_RPC_CATALOG_VERSION && st.stage != FZN_RPC_CATALOG_LISTING
+	    && st.stage != FZN_RPC_CATALOG_PIECES)
+		return;
+	log(tr("A copy of %1 into %2 is already running.").arg(QString::fromUtf8(st.root), QString::fromUtf8(st.into)));
+	follow_pull(tr("another device"), QString::fromUtf8(st.root), QString::fromUtf8(st.into));
+	tick();
+}
+
+/* THIS PULL STOPPED, named to the node so that no other is: what came is
+ * kept, and the same copy asked again goes on from it. */
+bool fzn_catalog_view::stop_pull()
+{
+	if (!m_on->pulling)
+		return false;
+	log(tr("Stopping the copy of %1.").arg(m_on->pull_root));
+	if (fzn_rpc_catalog_pull_stop(&m_rpc->c, m_on->pull_root.toUtf8().constData(), m_on->pull_into.toUtf8().constData())
+	    != FZN_RPC_OK) {
+		const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+		/* OVER ALREADY, perhaps: where it stands says so. */
+		tick();
+		if (m_on->pulling) {
+			m_pull_status->setText(tr("Not stopped: %1").arg(why));
+			log(m_pull_status->text());
+		}
+		return false;
+	}
+	tick();
+	return true;
 }
 
 void fzn_catalog_view::tick()
@@ -2091,6 +2138,14 @@ void fzn_catalog_view::tick()
 	/* ONE ANSWER LOST is not the end of it: the node goes on by itself. */
 	if (fzn_rpc_catalog_pull_state(&m_rpc->c, &st) != FZN_RPC_OK)
 		return;
+	if (st.stage == FZN_RPC_CATALOG_IDLE && !st.root[0]) {
+		/* THE NODE WAS STARTED AGAIN and knows of no pull. */
+		m_pull_status->setText(tr("The copy from %1 stopped: the node was started again. Asked again, it goes on from where it "
+		                          "stopped.")
+		                               .arg(m_on->pull_host));
+		end_pull();
+		return;
+	}
 	if (m_on->pull_root.toUtf8() != st.root || m_on->pull_into.toUtf8() != st.into)
 		return; /* another's, or the node has not begun ours yet */
 	switch (st.stage) {
@@ -2117,6 +2172,10 @@ void fzn_catalog_view::tick()
 		m_pull_status->setText(tr("The copy from %1 stopped: %2 Asked again, it goes on from where it stopped.")
 		                               .arg(m_on->pull_host, QString::fromUtf8(st.why)));
 		break;
+	case FZN_RPC_CATALOG_STOPPED:
+		m_pull_status->setText(tr("Stopped. What came of %1 is kept, and copying it again into %2 goes on from there.")
+		                               .arg(m_on->pull_root, m_on->pull_into));
+		break;
 	}
 	end_pull();
 	if (st.stage != FZN_RPC_CATALOG_DONE)
@@ -2137,6 +2196,7 @@ void fzn_catalog_view::end_pull()
 	m_on->pulling = false;
 	m_pull_timer->stop();
 	m_pull->setEnabled(true);
+	m_pull_stop->hide();
 }
 
 QString fzn_catalog_view::pull_status() const { return m_pull_status->text(); }

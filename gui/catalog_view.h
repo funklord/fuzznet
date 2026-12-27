@@ -31,7 +31,8 @@
  *
  * AND BETWEEN THIS USER'S HOSTS, under its own expander (sec 2056): the hosts
  * that may pull a catalog from here, a grant given and taken back, and a
- * host's catalog pulled into a store here, its progress read from the node.
+ * host's catalog pulled into a store here, its progress read from the node,
+ * stopped from here, and one already running followed (sec 2135).
  *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
  * NO Q_OBJECT AND THEREFORE NO moc.
@@ -105,6 +106,7 @@ public:
 	bool grant(int host, const QString &root);
 	bool take_back(int row);
 	bool pull(int host, const QString &root, const QString &into);
+	bool stop_pull();
 	void tick(); /* the pull's timer */
 
 	QStringList stores() const;
@@ -150,6 +152,7 @@ private:
 	void watcher_line();
 	void fill_grants();
 	void follow_pull(const QString &host, const QString &root, const QString &into);
+	void find_pull();
 	void end_pull();
 
 	struct fzn_gui_rpc *m_rpc;
@@ -170,7 +173,7 @@ private:
 	QCheckBox *m_between;
 	QWidget *m_hosts_box;
 	QComboBox *m_grant_host, *m_pull_host;
-	QPushButton *m_grant, *m_revoke, *m_pull;
+	QPushButton *m_grant, *m_revoke, *m_pull, *m_pull_stop;
 	QBoxLayout *m_acts;
 	QTimer *m_pull_timer;
 };

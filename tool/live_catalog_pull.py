@@ -27,6 +27,11 @@ tree (`fuzznet catalog-scan`, sec 2049) -- every kind of path, and bulk files be
     i  two trees of one host, a store each: while P pulls one, the other's pull is refused in
        words and never answered with the first's end; the same pull asked again follows it; the
        other then pulls on its own
+    j  a pull stopped (`catalog-pull --stop`, sec 2135) part way: a stop naming another pull is
+       refused and ends nothing; the one named stands as stopped, its asker told, no version in
+       the store; asked again it goes on from what came
+    k  S adds NAMES empty files and scans again; P, quiet, pulls that directory: its list is read
+       a step a pass of the loop with no wait between, not one a second
     g  S takes the grant back, and P's next ask is refused at once
 
 At master it fails at once: `fuzznet: no command catalog-grant`.
@@ -36,6 +41,7 @@ command under a timeout; the scratch tree is removed whole. TMPDIR=/dev/shm keep
 memory, as `make livecheck` runs it. Exit 0 on a pass, 1 on a failure.
 """
 
+import glob
 import os
 import re
 import signal
@@ -53,11 +59,13 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 import live_file_catalog  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 640.0
 WHO = ("s", "p", "x")
 BULK = int(os.environ.get("FZN_LIVE_CATALOG_BULK", "48"))  # files of a MiB each
 LARGE_MIB = int(os.environ.get("FZN_LIVE_CATALOG_LARGE", "64"))
 ASK_S = float(os.environ.get("FZN_LIVE_CATALOG_ASK", "1.0"))
+NAMES = int(os.environ.get("FZN_LIVE_CATALOG_NAMES", "40000"))
+NAMES_WITHIN = 30  # seconds: 78 steps of the list, half of which a wait of a second each would pass
 SMALL = int(os.environ.get("FZN_LIVE_CATALOG_SMALL", "400"))  # pieces of 16 KiB
 OWN_MIB = int(os.environ.get("FZN_LIVE_CATALOG_OWN", "32"))
 
@@ -445,6 +453,70 @@ def main(argv):
 				             % (later.stdout[-300:], later.stderr[-300:]))
 			print("livecheck: i: while small was pulled, sub was refused in words and the same pull asked again "
 			      "followed it; sub then pulled on its own", flush=True)
+
+			# j  STOPPED AS ASKED, by the one who names it alone; what came kept.
+			j_store = os.path.join(scratch, "p-stopped")
+
+			def stops(root, into):
+				return cli("p", "catalog-pull", "--stop", "--root", root, "--into", into)
+
+			first = pulling(src, j_store)
+			try:
+				until("j: the pull to stop never had a quarter of the bulk", lambda: whole_blobs(j_store) >= BULK // 4,
+				      120.0, 0.02)
+				wrong = stops(src, two_a)
+				right = stops(src, j_store)
+				at_stop = whole_blobs(j_store)
+				out, err = first.communicate(timeout=60)
+			finally:
+				if first.poll() is None:
+					first.kill()
+					first.wait()
+			if wrong.returncode != 1 or "another pull is running" not in wrong.stderr:
+				raise failed("j: a stop naming another pull was not refused: %r %r" % (wrong.stdout[-300:], wrong.stderr[-300:]))
+			if right.returncode or "is stopped" not in right.stdout:
+				raise failed("j: the pull was not stopped: %r %r" % (right.stdout[-300:], right.stderr[-300:]))
+			if first.returncode != 1 or "stopped as asked" not in err:
+				raise failed("j: the pull's asker was not told it was stopped: %r %r" % (out[-300:], err[-300:]))
+			if os.path.isdir(os.path.join(j_store, "versions")) and os.listdir(os.path.join(j_store, "versions")):
+				raise failed("j: a pull stopped left a version in the store")
+			late = stops(src, j_store)
+			if late.returncode != 1 or "no pull is running" not in late.stderr:
+				raise failed("j: a stop with nothing running was not refused: %r" % late.stderr[-300:])
+			rest = pull("p", src, j_store)
+			m = re.search(r"version 3 of .*: (\d+) pieces, (\d+) held here already, (\d+) fetched", rest.stdout)
+			if rest.returncode or not m or int(m.group(2)) < at_stop - 1 or int(m.group(2)) + int(m.group(3)) != int(m.group(1)):
+				raise failed("j: the pull asked again did not go on from the %d pieces here at the stop: %r %r"
+				             % (at_stop, rest.stdout[-300:], rest.stderr[-300:]))
+			print("livecheck: j: stopped as asked with %d of %s pieces here, another's stop refused; asked again, %s "
+			      "held and %s fetched" % (at_stop, m.group(1), m.group(2), m.group(3)), flush=True)
+
+			# k  A LIST OF MANY NAMES AND NO BYTES, read on a quiet node.
+			names = os.path.join(src, "names")
+			os.mkdir(names)
+			for i in range(NAMES):
+				with open(os.path.join(names, "n%05d" % i), "wb"):
+					pass
+			scan = cli("s", "catalog-scan", "--store", s_store, src)
+			if scan.returncode or "version 4 of" not in scan.stdout:
+				raise failed("k: S's scan of the names did not make version 4: %r %r" % (scan.stdout[-300:], scan.stderr[-300:]))
+			# ITS ASKER GONE once the pull runs: each look at how far it is wakes P,
+			# and four a second hid three quarters of the waiting.
+			p_names = os.path.join(scratch, "p-names")
+			asker = subprocess.Popen([fuzznet, "catalog-pull", "--from", key["s"], "--root", names, "--into", p_names],
+			                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
+			try:
+				if not asker.stderr.readline():
+					raise failed("k: the pull of the names never said it began")
+			finally:
+				asker.kill()
+				asker.wait()
+				asker.stderr.close()
+			began = time.monotonic()
+			until("k: %d names were not pulled within %d s: their list waits between its steps" % (NAMES, NAMES_WITHIN),
+			      lambda: glob.glob(os.path.join(p_names, "versions", "*4")), float(NAMES_WITHIN), 0.1)
+			took = time.monotonic() - began
+			print("livecheck: k: %d names with no bytes pulled in %.1f s" % (NAMES, took), flush=True)
 
 			# g  TAKEN BACK, at once.
 			rv = cli("s", "catalog-grant", "--to", key["p"], "--root", src, "--store", s_store, "--revoke")

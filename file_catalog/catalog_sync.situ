@@ -12,9 +12,9 @@
 //   store, answered as node/files answers it. A refusal is a STATUS.
 //
 //   on the local leg, 128 on: a host granted a catalog, the grant taken
-//   back, the grants listed, a pull begun and where it stands, the
-//   watchers the node keeps (sec 2083) -- each answered by its rows and
-//   then a STATUS, or a STATUS alone.
+//   back, the grants listed, a pull begun, where it stands and stopped (sec
+//   2135), the watchers the node keeps (sec 2083) -- each answered by its
+//   rows and then a STATUS, or a STATUS alone.
 //
 // THE GRANTS FILE, beside the node's state, is a run of `grant_row`
 // messages, each after its length as two bytes big-endian.
@@ -38,6 +38,7 @@ enum op : u8 {
 	pull_row    = 134, // an answer: the pull
 	watches     = 135, // the change journals' watchers the node keeps (sec 2083)
 	watch_row   = 136, // an answer: one watcher
+	pull_stop   = 137, // the pull running stopped, what came kept (sec 2135)
 	default     = error,
 }
 
@@ -126,7 +127,17 @@ enum pull_stage : u8 {
 	done     = 4, // the version is in the store
 	failed   = 5, // stopped: WHY says why
 	listing  = 6, // the version's list being read, a step at a time (sec 2059)
+	stopped  = 7, // stopped as asked on this host (sec 2135): WHY says so
 	default  = error,
+}
+
+// ROOT and INTO the pull's, as it was asked: a pull is stopped by whoever
+// names it, so that one caller's stop never ends another's (sec 2135).
+struct pull_stop {
+	u16  root_len [min = 1, max = 4096];
+	u8   root[root_len];
+	u16  into_len [min = 1, max = 2999];
+	u8   into[into_len];
 }
 
 // NUMBER the version pulled, 0 until the source names it; PIECES the
@@ -216,6 +227,7 @@ struct message {
 		case op.pull_row:    pull_row    pull_row;
 		case op.watches:     nothing     watches;
 		case op.watch_row:   watch_row   watch_row;
+		case op.pull_stop:   pull_stop   pull_stop;
 		default: error;
 	}
 }

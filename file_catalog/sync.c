@@ -28,6 +28,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* The most a grants file may be: some thousands of grants. */
@@ -38,6 +39,11 @@
 #define BUSY_AGAIN_MS 1000u
 /* A blob's fetch given up after this many ends that placed nothing. */
 #define FETCH_TRIES 3u
+/* HOW LONG THE CALLER'S LOOP STANDS for one step of a version's list, sec
+ * 2135: a want is a file made, and FZN_FILE_CATALOG_SYNC_LIST_STEP of them
+ * took 0.3 s on a busy disk. And how much of its file is laid out a step. */
+#define LIST_STEP_MS 10u
+#define LAY_STEP (256u * 1024u)
 /* The leaves one fetch of a blob may place before it is begun again: a
  * piece's whole, 1 GiB. */
 #define FETCH_BUDGET (1024u * 1024u)
@@ -1099,19 +1105,27 @@ static fzn_node_files_err_t slot_end(fzn_file_catalog_pull_t *p, fzn_file_catalo
 
 static void pull_fail(fzn_file_catalog_pull_t *p, const char *format, ...) __attribute__((format(printf, 2, 3)));
 
-static void pull_fail(fzn_file_catalog_pull_t *p, const char *format, ...)
+/* EVERY FETCH ENDED, and the version's list let go of: what arrived is on
+ * disk, each leaf placed in its blob's sidecar, for the next pull. */
+static void pull_halt(fzn_file_catalog_pull_t *p)
 {
-	va_list ap;
 	uint64_t placed = 0;
 
-	va_start(ap, format);
-	(void)vsnprintf(p->why, sizeof(p->why), format, ap);
-	va_end(ap);
 	for (size_t i = 0; i < FZN_FILE_CATALOG_SYNC_FLIGHT; i++)
 		(void)slot_end(p, &p->places[i], &placed);
 	if (p->reading)
 		fzn_file_catalog_reader_close(&p->reader);
 	p->reading = 0;
+}
+
+static void pull_fail(fzn_file_catalog_pull_t *p, const char *format, ...)
+{
+	va_list ap;
+
+	va_start(ap, format);
+	(void)vsnprintf(p->why, sizeof(p->why), format, ap);
+	va_end(ap);
+	pull_halt(p);
 	p->stage = FZN_FILE_CATALOG_PULL_FAILED;
 	SYNC_LOG(p->log, "file_catalog/pull", FLOG_WARN, "the pull of %s stopped: %s", p->root, p->why);
 }
@@ -1278,14 +1292,19 @@ static int base_link(fzn_file_catalog_pull_t *p, int on)
 	return 1;
 }
 
+static uint64_t ms_now(void)
+{
+	struct timespec t;
+
+	return clock_gettime(CLOCK_MONOTONIC, &t) == 0 ? (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u : 0u;
+}
+
 /* THE VERSION'S FILE, whole here: opened out of its blob into `incoming`,
  * its head checked -- the root and number asked -- and its list then read a
  * step a call (`list_step`). */
 static void version_arrived(fzn_file_catalog_pull_t *p)
 {
 	char path[FZN_FILE_CATALOG_DIR_MAX + 64u], kept[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 1u];
-	fzn_node_files_err_t ferr;
-	fzn_file_catalog_err_t err;
 
 	if (!kept_root(p, kept, sizeof(kept))) {
 		pull_fail(p, "the store's newest version would not read");
@@ -1301,11 +1320,44 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 	}
 	(void)chmod(path, 0600);
 	(void)unlink(path);
-	if ((ferr = fzn_node_files_export(&p->into.files, &p->version_ref, path)) != FZN_NODE_FILES_OK) {
+	p->laid = 0;
+	p->n_pieces = p->next = 0;
+	p->held = p->fetched = p->bytes = p->bytes_fetched = 0;
+	p->stage = FZN_FILE_CATALOG_PULL_LISTING;
+}
+
+/* A STEP OF THE VERSION'S FILE, LAY_STEP of it, opened out of its blob, sec 2135: of a million
+ * paths the whole took three seconds, and the node's loop stood for them. Its
+ * bytes are sent on to the disk as they come, so that the flush before the
+ * version is put in the store finds little left. */
+static void lay_step(fzn_file_catalog_pull_t *p)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	const uint64_t left = p->version_ref.length - p->laid, n = left < LAY_STEP ? left : LAY_STEP;
+	fzn_node_files_err_t ferr = FZN_NODE_FILES_ERR_MALFORMED;
+	int whole = 0, fd;
+
+	if (!fzn_file_catalog_version_path(&p->incoming, path, sizeof(path), p->number)
+	    || (ferr = fzn_node_files_read_range(&p->into.files, &p->version_ref, p->laid, n, path, &whole))
+	               != FZN_NODE_FILES_OK) {
 		pull_fail(p, "the version's file would not open here: %s", fzn_node_files_err_str(ferr));
 		return;
 	}
-	(void)chmod(path, 0400);
+	if ((fd = open(path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)) >= 0) {
+		(void)sync_file_range(fd, (off_t)p->laid, (off_t)n, SYNC_FILE_RANGE_WRITE);
+		(void)close(fd);
+	}
+	p->laid += n;
+}
+
+/* THE VERSION'S FILE, all of it here: opened for its list. */
+static void version_laid(fzn_file_catalog_pull_t *p)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	fzn_file_catalog_err_t err;
+
+	if (fzn_file_catalog_version_path(&p->incoming, path, sizeof(path), p->number))
+		(void)chmod(path, 0400);
 	/* A DELTA ON THE VERSION HELD is read beside it (sec 2104). */
 	if (p->have && !p->whole_only && !base_link(p, 1)) {
 		pull_fail(p, "the version held here could not be read beside the one pulled: %s", strerror(errno));
@@ -1329,9 +1381,6 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 		pull_fail(p, "the version pulled is of %s, not of %s", p->reader.root, p->root);
 		return;
 	}
-	p->n_pieces = p->next = 0;
-	p->held = p->fetched = p->bytes = p->bytes_fetched = 0;
-	p->stage = FZN_FILE_CATALOG_PULL_LISTING;
 }
 
 /* A STEP OF READING THE VERSION'S LIST, sec 2059: at most
@@ -1342,10 +1391,18 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 static void list_step(fzn_file_catalog_pull_t *p)
 {
 	fzn_file_catalog_entry_t *e;
+	const uint64_t began = ms_now();
 	unsigned n = 0;
 	int rc = 1;
 
-	while (n++ < FZN_FILE_CATALOG_SYNC_LIST_STEP && (rc = fzn_file_catalog_reader_next(&p->reader, &e)) == 1) {
+	if (!p->reading) {
+		if (p->laid < p->version_ref.length)
+			lay_step(p);
+		else
+			version_laid(p);
+		return;
+	}
+	while (n++ < FZN_FILE_CATALOG_SYNC_LIST_STEP && ms_now() - began < LIST_STEP_MS && (rc = fzn_file_catalog_reader_next(&p->reader, &e)) == 1) {
 		if (e->step || e->content != FZN_FILE_CATALOG_CONTENT_PRESENT)
 			continue;
 		for (size_t i = 0; i < e->n_pieces; i++) {
@@ -1388,12 +1445,21 @@ static void list_step(fzn_file_catalog_pull_t *p)
 static void pull_finish(fzn_file_catalog_pull_t *p)
 {
 	char from[FZN_FILE_CATALOG_DIR_MAX + 64u], to[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	int fd;
 
 	if (!fzn_file_catalog_version_path(&p->incoming, from, sizeof(from), p->number)
 	    || !fzn_file_catalog_version_path(&p->into, to, sizeof(to), p->number)) {
 		pull_fail(p, "the store's paths are too long");
 		return;
 	}
+	/* ON THE DISK before the store names it as the newest. */
+	if ((fd = open(from, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)) < 0 || fsync(fd) != 0) {
+		pull_fail(p, "the version's file would not be written out: %s", strerror(errno));
+		if (fd >= 0)
+			(void)close(fd);
+		return;
+	}
+	(void)close(fd);
 	if (link(from, to) != 0) {
 		pull_fail(p, "the version could not be put in the store: %s", strerror(errno));
 		return;
@@ -1846,7 +1912,7 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
 int fzn_file_catalog_pull_over(const fzn_file_catalog_pull_t *p)
 {
 	return !p || p->stage == FZN_FILE_CATALOG_PULL_DONE || p->stage == FZN_FILE_CATALOG_PULL_FAILED
-	       || p->stage == FZN_FILE_CATALOG_PULL_IDLE;
+	       || p->stage == FZN_FILE_CATALOG_PULL_STOPPED || p->stage == FZN_FILE_CATALOG_PULL_IDLE;
 }
 
 size_t fzn_file_catalog_pull_fetching(const fzn_file_catalog_pull_t *p)
@@ -1858,6 +1924,18 @@ void fzn_file_catalog_pull_stop(fzn_file_catalog_pull_t *p, const char *why)
 {
 	if (p && !fzn_file_catalog_pull_over(p))
 		pull_fail(p, "%s", why ? why : "stopped");
+}
+
+void fzn_file_catalog_pull_cancel(fzn_file_catalog_pull_t *p)
+{
+	if (!p || fzn_file_catalog_pull_over(p))
+		return;
+	(void)snprintf(p->why, sizeof(p->why), "stopped as asked");
+	pull_halt(p);
+	p->stage = FZN_FILE_CATALOG_PULL_STOPPED;
+	SYNC_LOG(p->log, "file_catalog/pull", FLOG_NOTE,
+	         "the pull of %s stopped as asked: %llu piece(s) held before it and %llu fetched, of %zu, kept for the next",
+	         p->root, (unsigned long long)p->held, (unsigned long long)p->fetched, p->n_pieces);
 }
 
 void fzn_file_catalog_pull_end(fzn_file_catalog_pull_t *p)

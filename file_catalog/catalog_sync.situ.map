@@ -105,6 +105,11 @@ struct message size=2..7502 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.watch_row.store           offset=Dynamic size=Bounded(0, 2999) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   message.body.watch_row.why_len         offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.watch_row.why             offset=Dynamic size=Bounded(0, 300) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.pull_stop                 offset=AbsoluteStatic(0x02) size=Bounded(6, 7099) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.pull_stop.root_len        offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.pull_stop.root            offset=AbsoluteStatic(0x04) size=Bounded(1, 4096) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.pull_stop.into_len        offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.pull_stop.into            offset=Dynamic size=Bounded(1, 2999) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
 
 struct nothing size=0
 
@@ -132,6 +137,12 @@ struct pull_row size=65..7460 mutate=Shifting address=Unstable repr=ValueConvert
   pull_row.root                          offset=Dynamic size=Bounded(0, 4096) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   pull_row.into_len                      offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   pull_row.into                          offset=Dynamic size=Bounded(0, 2999) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+
+struct pull_stop size=6..7099 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  pull_stop.root_len                     offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  pull_stop.root                         offset=AbsoluteStatic(0x02) size=Bounded(1, 4096) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  pull_stop.into_len                     offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  pull_stop.into                         offset=Dynamic size=Bounded(1, 2999) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
 
 struct revoke size=35..4130 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   revoke.host                            offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

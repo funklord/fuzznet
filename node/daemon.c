@@ -58154,7 +58154,8 @@ static void file_catalog_pull_over(void)
 		    (unsigned long long)p->bytes_fetched, (unsigned long long)p->bytes, (unsigned long long)p->waited_ms,
 		    p->why[0] ? "; " : "", p->why);
 	else
-		say(FZN_ENTRY_WARNING, "catalog/pull", "the pull of %s from %02x%02x%02x%02x stopped after %llu ms: %s",
+		say(p->stage == FZN_FILE_CATALOG_PULL_STOPPED ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "catalog/pull",
+		    "the pull of %s from %02x%02x%02x%02x stopped after %llu ms: %s",
 		    p->root, file_catalog_pull_host[0], file_catalog_pull_host[1], file_catalog_pull_host[2], file_catalog_pull_host[3],
 		    (unsigned long long)(wall_ms() - file_catalog_pull_began_ms), p->why);
 	fzn_file_catalog_pull_end(&file_catalog_pull);
@@ -58394,6 +58395,31 @@ static int local_file_catalog_pull_state(int fd)
 	            != SITU_OK
 	    || !file_catalog_put(fd, body, body_len, fzn_catalog_sync_message_build_pull_row))
 		return local_binary_status(fd, FZN_STATUS_ERROR, "the answer would not write"), 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* THE PULL STOPPED BY WHOEVER NAMES IT, sec 2135: what came is kept, and the
+ * same asked again goes on from it. One not running -- over already, or
+ * another's -- is refused, so a stop pressed late ends nobody else's. */
+static int local_file_catalog_pull_stop(int fd, situ_view_t b)
+{
+	char root[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 1u], into[FZN_FILE_CATALOG_DIR_MAX];
+
+	if (!file_catalog_text(fzn_catalog_sync_pull_stop_root_ptr(b), fzn_catalog_sync_pull_stop_root_len(b), root,
+	                       sizeof(root))
+	    || !file_catalog_text(fzn_catalog_sync_pull_stop_into_ptr(b), fzn_catalog_sync_pull_stop_into_len(b), into,
+	                          sizeof(into)))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the pull is not named by its root and its store"), 0;
+	if (!file_catalog_pulling || strcmp(root, file_catalog_pull_root) != 0 || strcmp(into, file_catalog_pull_into) != 0) {
+		say(FZN_ENTRY_INFO, "catalog/pull", "not stopping a pull of %s into %s: %s", root, into,
+		    file_catalog_pulling ? "another is running" : "none is running");
+		return local_binary_status(fd, FZN_STATUS_ERROR,
+		                           file_catalog_pulling ? "another pull is running here, not that one"
+		                                                : "no pull is running here"),
+		       0;
+	}
+	fzn_file_catalog_pull_cancel(&file_catalog_pull);
+	file_catalog_pull_over();
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
@@ -58976,6 +59002,10 @@ static int local_file_catalog(int fd, fzn_origin_t origin, const uint8_t *msg, s
 		return local_file_catalog_pull(fd, b);
 	case FZN_CATALOG_SYNC_OP_PULL_STATE:
 		return local_file_catalog_pull_state(fd);
+	case FZN_CATALOG_SYNC_OP_PULL_STOP:
+		if (fzn_catalog_sync_message_body_pull_stop_view(v, &b) != SITU_OK)
+			break;
+		return local_file_catalog_pull_stop(fd, b);
 	case FZN_CATALOG_SYNC_OP_WATCHES:
 		return local_file_catalog_watches(fd);
 	default:
@@ -59409,6 +59439,18 @@ static void texts_more(void)
 	}
 }
 #endif
+
+/* A PULLED VERSION'S LIST BEING READ, sec 2135: its steps want nothing from
+ * the network, so nothing wakes the loop for the next, and a quiet node read
+ * 512 paths of a million a second. */
+static int file_catalog_listing(void)
+{
+#ifdef FZN_SPOOL_FILE_ON
+	return file_catalog_pulling && file_catalog_pull.stage == FZN_FILE_CATALOG_PULL_LISTING;
+#else
+	return 0;
+#endif
+}
 
 static int texts_waiting(void)
 {
@@ -65685,6 +65727,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			                                                                     || put_running()
 			                                                                     || messages_order_pending()
 			                                                                     || (!round_step && texts_waiting())
+			                                                                     || file_catalog_listing()
 			                                                             ? 0
 			                                                             : 1000)));
 			loop_after_answering(&state);

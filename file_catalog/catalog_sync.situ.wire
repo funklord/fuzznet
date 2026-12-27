@@ -19,10 +19,10 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  version_ask=1 version=2 blob=3 version_from=4 grant=128 revoke=129 grants=130 grant_row=131 pull=132 pull_state=133 pull_row=134 watches=135 watch_row=136
+  version_ask=1 version=2 blob=3 version_from=4 grant=128 revoke=129 grants=130 grant_row=131 pull=132 pull_state=133 pull_row=134 watches=135 watch_row=136 pull_stop=137
 
 enum pull_stage : u8 unknown=error
-  idle=0 asking=1 version=2 pieces=3 done=4 failed=5 listing=6
+  idle=0 asking=1 version=2 pieces=3 done=4 failed=5 listing=6 stopped=7
 
 enum watch_state : u8 unknown=error
   starting=1 watching=2 waiting=3 stopping=4
@@ -59,6 +59,7 @@ struct message size=2..7502
   body case 134: pull_row pull_row
   body case 135: watches nothing
   body case 136: watch_row watch_row
+  body case 137: pull_stop pull_stop
   body case default: error
 
 struct nothing size=0
@@ -87,6 +88,12 @@ struct pull_row size=65..7460
   ~         0..4096   u8         root  sized-by=root_len
   ~         2         u16        into_len  big max=2999
   ~         0..2999   u8         into  sized-by=into_len
+
+struct pull_stop size=6..7099
+  @0x0000   2         u16        root_len  big min=1 max=4096
+  @0x0002   1..4096   u8         root  sized-by=root_len
+  ~         2         u16        into_len  big min=1 max=2999
+  ~         1..2999   u8         into  sized-by=into_len
 
 struct revoke size=35..4130
   @0x0000   32        u8         host  big

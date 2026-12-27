@@ -3,8 +3,9 @@
  * its button, a version's files and a find among them, what changed between two, a
  * restore into an empty folder and one stopped, a store others could read refused, and,
  * between this user's devices, a grant given and taken back and a pull followed to its end.
- * Secs 2133 and 2134: a version made from here, stopped and refused; all that is kept of one path,
- * and what it was; one path restored beside what has its name. */
+ * Secs 2133-2135: a version made from here, stopped and refused; all that is kept of one path,
+ * and what it was; one path restored beside what has its name; a pull stopped, and one already
+ * running followed. */
 #include "../catalog_facts.h"
 #include "../catalog_view.h"
 #include "shot.h"
@@ -47,7 +48,7 @@ static int checks, failures;
 #define NAS "2222222222222222222222222222222222222222222222222222222222222222"
 
 static QStringList asked;
-static bool watching, too_old, busy_pull, other_pull;
+static bool watching, too_old, busy_pull, other_pull, long_pull, stopped_pull, forgot_pull;
 static int pull_ticks;
 static QByteArray store_dir, root_dir, pull_root, pull_into;
 static std::vector<std::pair<QByteArray, QByteArray>> grants; /* root, store */
@@ -169,11 +170,24 @@ static int bnode(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t 
 		pull_ticks = 0;
 		break;
 	}
+	case FZN_CATALOG_SYNC_OP_PULL_STOP: {
+		size_t p = 2u;
+		const QByteArray root = field(msg, len, &p), into = field(msg, len, &p);
+
+		if (root != pull_root || into != pull_into || !long_pull)
+			return (*reply_len = status(reply, 0, cap, FZN_STATUS_ERROR, "no pull is running here")), FZN_RPC_OK;
+		long_pull = false;
+		stopped_pull = true;
+		break;
+	}
 	case FZN_CATALOG_SYNC_OP_PULL_STATE: {
-		const int stage = other_pull ? FZN_CATALOG_SYNC_PULL_STAGE_DONE
+		const int stage = forgot_pull    ? FZN_CATALOG_SYNC_PULL_STAGE_IDLE
+		                  : stopped_pull ? FZN_CATALOG_SYNC_PULL_STAGE_STOPPED
+		                  : long_pull    ? FZN_CATALOG_SYNC_PULL_STAGE_PIECES
+		                  : other_pull ? FZN_CATALOG_SYNC_PULL_STAGE_DONE
 		                  : pull_ticks++ == 0 ? FZN_CATALOG_SYNC_PULL_STAGE_PIECES
 		                                      : FZN_CATALOG_SYNC_PULL_STAGE_DONE;
-		const QByteArray root = other_pull ? QByteArray("/srv/other") : pull_root;
+		const QByteArray root = forgot_pull ? QByteArray() : other_pull ? QByteArray("/srv/other") : pull_root;
 
 		if (fzn_catalog_sync_pull_row_build(body, sizeof body, (fzn_catalog_sync_pull_stage_t)stage, 4u, 40u, 10u, 12u,
 		                                    4u * 1024u * 1024u, 1024u * 1024u, 150u, 5u, (const uint8_t *)"", 0u,
@@ -619,9 +633,29 @@ int main(int argc, char **argv)
 	v.tick();
 	CHECK(v.pull_status() == "Copying version 4 from nas: 1.0 MB of 4.0 MB.", "a pull under way is not said");
 	v.tick();
-	CHECK(v.pull_status().startsWith("Version 4 of /home is copied from nas")
+	CHECK(v.pull_status().startsWith("Version 4 of /home is copied from nas") && !v.stop_pull()
 	              && v.store() == dir.filePath(QStringLiteral("pulled")),
 	      "a pull's end is not said, or its store not chosen");
+	/* STOPPED FROM HERE, sec 2135, what came kept and said so. */
+	long_pull = true;
+	CHECK(v.pull(0, QStringLiteral("/home"), dir.filePath(QStringLiteral("pulled"))), "a pull to stop was not asked");
+	v.tick();
+	CHECK(v.stop_pull() && !long_pull && v.pull_status().startsWith("Stopped. What came of /home is kept"),
+	      "a pull was not stopped, or not said so");
+	stopped_pull = false;
+	/* ONE ALREADY RUNNING, not asked by this view: followed, and stopped. */
+	long_pull = true;
+	v.refresh();
+	CHECK(v.pull_status() == "Copying version 4 from another device: 1.0 MB of 4.0 MB.", "a pull running already is not followed");
+	CHECK(v.stop_pull() && v.pull_status().startsWith("Stopped."), "a pull found running was not stopped");
+	stopped_pull = false;
+	/* THE NODE STARTED AGAIN has forgotten it: over, and not waited for. */
+	long_pull = true;
+	CHECK(v.pull(0, QStringLiteral("/home"), dir.filePath(QStringLiteral("pulled"))), "a pull to be forgotten was not asked");
+	forgot_pull = true;
+	v.tick();
+	CHECK(v.pull_status().contains("the node was started again") && !v.stop_pull(), "a pull the node forgot is still waited for");
+	long_pull = false;
 	v.show_between(false);
 	test_facts();
 	test_make(v, dir, logged);

@@ -202,7 +202,10 @@ typedef enum fzn_file_catalog_pull_stage {
 	FZN_FILE_CATALOG_PULL_DONE = 4,
 	FZN_FILE_CATALOG_PULL_FAILED = 5,
 	/* THE VERSION'S LIST BEING READ, a step a call (sec 2059). */
-	FZN_FILE_CATALOG_PULL_LISTING = 6
+	FZN_FILE_CATALOG_PULL_LISTING = 6,
+	/* STOPPED AS ITS CALLER ASKED (sec 2135): no failure, and what came is
+	 * kept for the next as after one. */
+	FZN_FILE_CATALOG_PULL_STOPPED = 7
 } fzn_file_catalog_pull_stage_t;
 
 /* WHAT A REQUEST OF THE PULL IS, which its answer is handed back with. */
@@ -269,6 +272,9 @@ typedef struct fzn_file_catalog_pull {
 	fzn_file_catalog_store_t incoming;
 	fzn_file_catalog_reader_t reader;
 	int reading;
+	/* HOW MUCH OF ITS FILE IS LAID OUT there, a step a call, before it is
+	 * read (sec 2135). */
+	uint64_t laid;
 	/* THE FETCHES, node/files' steps, one peer, the source: FLIGHT of them
 	 * unless set lower after begin (a test's one at a time), the version's
 	 * own blob in the first. IN_FLIGHT how many run now, MOST_IN_FLIGHT the
@@ -316,13 +322,17 @@ int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int 
  * or not sent. */
 void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t tag, const uint8_t *reply,
                                 size_t reply_len, uint64_t now_ms);
-/* 1 once the pull is done or has failed. */
+/* 1 once the pull is done, has failed or was stopped. */
 int fzn_file_catalog_pull_over(const fzn_file_catalog_pull_t *p);
 /* How many fetches of the pull's run now, each with a bitmap of its own,
  * so none holds node/files' one fetch (sec 2059). */
 size_t fzn_file_catalog_pull_fetching(const fzn_file_catalog_pull_t *p);
-/* STOPPED, `why` said: its fetch ended, what arrived kept for the next. */
+/* GIVEN UP ON by its caller, FAILED with `why` said: its fetches ended, what
+ * arrived kept for the next. */
 void fzn_file_catalog_pull_stop(fzn_file_catalog_pull_t *p, const char *why);
+/* STOPPED BECAUSE A PERSON ASKED, sec 2135: as `_stop`, and its stage says
+ * it was no failure. */
+void fzn_file_catalog_pull_cancel(fzn_file_catalog_pull_t *p);
 /* THE PULL CLOSED: its store let go. Its stage and counts stay readable. */
 void fzn_file_catalog_pull_end(fzn_file_catalog_pull_t *p);
 

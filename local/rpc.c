@@ -25281,3 +25281,18 @@ int fzn_rpc_catalog_pull_state(fzn_rpc_t *c, fzn_rpc_catalog_pull_state_t *out) 
 	if (rc == FZN_RPC_OK && !a.have_state) return unreadable(c);
 	return rc;
 }
+
+int fzn_rpc_catalog_pull_stop(fzn_rpc_t *c, const char *root, const char *into) {
+	static FZN_PER_THREAD uint8_t body[4u + FZN_RPC_CATALOG_ROOT_MAX + FZN_RPC_CATALOG_STORE_MAX], req[sizeof body + 2u];
+	uint32_t body_len = 0, req_len = 0;
+	struct catalog_answer a;
+	if (!catalog_path_ok(root, FZN_RPC_CATALOG_ROOT_MAX) || !catalog_path_ok(into, FZN_RPC_CATALOG_STORE_MAX))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a pull stopped names its root and its store by absolute paths");
+	if (fzn_catalog_sync_pull_stop_build(body, sizeof body, (const uint8_t *)root, (uint32_t)strlen(root),
+	                                     (const uint8_t *)into, (uint32_t)strlen(into), &body_len) != SITU_OK
+	    || fzn_catalog_sync_message_build_pull_stop(req, sizeof req, (uint8_t)FZN_CMD_CATALOG, body, body_len, &req_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	memset(&a, 0, sizeof a);
+	return catalog_binary(c, req, req_len, &a);
+}

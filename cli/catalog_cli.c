@@ -62,15 +62,16 @@ const char fzn_catalog_cli_usage[] =
         "                      version N (the newest) of the catalog of PATH on HOST, and every\n"
         "                      byte it names, into the store DIR, through the node; what DIR\n"
         "                      holds already is not fetched again, so a pull cut off is resumed\n"
-        "                      by asking again\n";
-
+        "                      by asking again\n"
+        "  catalog-pull --stop --root PATH --into DIR\n"
+        "                      stop that pull where the node runs it, what came kept\n";
 
 typedef struct opts {
 	const char *store;
 	const char *at;
 	const char *host, *root, *into;
 	const char *full_every, *full_share, *path;
-	int digest_only, help, revoke, walk, inotify;
+	int digest_only, help, revoke, walk, inotify, stop;
 	char **args;
 	int n_args;
 } opts_t;
@@ -170,6 +171,8 @@ static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_diges
 			o->into = argv[++i];
 		} else if (sync && strcmp(argv[i], "--revoke") == 0) {
 			o->revoke = 1;
+		} else if (sync && strcmp(argv[i], "--stop") == 0) {
+			o->stop = 1;
 		} else if (strcmp(argv[i], "--") == 0) {
 			while (++i < argc)
 				o->args[o->n_args++] = argv[i];
@@ -1061,6 +1064,10 @@ static int pull_wait(fzn_rpc_t *node, const opts_t *o)
 				       (unsigned long long)p.bytes);
 			return 0;
 		}
+		if (p.stage == FZN_RPC_CATALOG_STOPPED) {
+			say(tr("the pull of %s was stopped as asked; what came is kept, and asking again goes on from it\n"), o->root);
+			return 1;
+		}
 		if (p.stage == FZN_RPC_CATALOG_FAILED) {
 			say(tr("the pull of %s stopped: %s; what came is kept, and asking again goes on from it\n"), o->root,
 			    p.why);
@@ -1093,8 +1100,8 @@ static int do_pull(const opts_t *o, fzn_rpc_t *node)
 	opts_t shown = *o;
 	int rc;
 
-	if (!o->host || !o->root || !o->into || o->n_args) {
-		say("%s", tr("catalog-pull takes --from HOST, --root PATH and --into DIR\n"));
+	if ((!o->host && !o->stop) || !o->root || !o->into || o->n_args) {
+		say("%s", tr("catalog-pull takes --from HOST, --root PATH and --into DIR, or --stop with the last two\n"));
 		return 2;
 	}
 	if (!fzn_file_catalog_sync_root_ok(o->root, strlen(o->root))) {
@@ -1108,6 +1115,12 @@ static int do_pull(const opts_t *o, fzn_rpc_t *node)
 	if (!absolute_of(o->into, into, sizeof(into))) {
 		say("%s", tr("--into names a path too long\n"));
 		return 2;
+	}
+	if (o->stop) {
+		if (node_refused(node, fzn_rpc_catalog_pull_stop(node, o->root, into)))
+			return 1;
+		printf(tr("the pull of %s into %s is stopped; what came is kept, and asking again goes on from it\n"), o->root, into);
+		return 0;
 	}
 	shown.into = into;
 	if (!host_of(node, o->host, host))

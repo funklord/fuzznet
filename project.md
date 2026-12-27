@@ -107621,3 +107621,49 @@ and wide. Sabotage: `catalog-restore-part-its-siblings`, `-part-over-one-there`,
 
 **Left:** several paths chosen at once are restored one at a time; owners are set by number, by
 name is sec 2056's.
+
+## 2135. A pull of a catalog stopped, and its list no longer standing the node still, 2026-12-27 {#catalog-pull-stop}
+
+Status:  settled 2026-12-27
+Decides: catalog-pull-stop
+
+- **`pull_stop`** (op 137 of catalog_sync.situ) names a pull by its root and its store; the node
+  ends it, stage `stopped`, and **what came is kept**: the same pull asked again goes on from it.
+  One that names another, or comes when none runs, is refused in words and stops nothing.
+  `fzn_rpc_catalog_pull_stop`, `catalog-pull --stop --root PATH --into DIR`, and "Stop copying" in
+  the view.
+- **The view follows a pull it did not ask for** -- the command's, or its own before the window
+  was closed -- when "Between your devices" opens, and stops it too. One the node forgot by
+  starting again is said to be over; it was waited for without end.
+
+**Sec 2056's open point, "the puller reads the version whole in one pass of its loop",** which sec
+2059 stepped the listing of, measured on the NAS over a source of 1,001,001 empty files (version
+187 MB, tmpfs): opening the version's file out of its blob held the node's loop **3080 ms**, every
+call and every other host waiting. It is laid out 256 KiB a step now, and a step of the list ends
+after 10 ms (a want is a file made: 512 of them took 362 ms on a busy disk): the longest pass of
+either is 10 to 20 ms over three runs.
+
+**And its steps were waited between.** They want nothing from the network, so nothing woke the
+loop: a quiet node read 512 paths and then slept up to a second, a million paths taking half an
+hour. The loop goes round at once while a list is read. `live_catalog_pull.py` k: 40,000 names
+pulled in 6.6 s, nobody asking after it, since an asker's looks wake the loop too.
+
+The version's file is flushed to the disk before the store names it.
+
+*Rejected:* stopping whichever pull runs -- a stop pressed late would end somebody else's; the
+pull on a thread of its own -- it shares node/files' buffers and the sessions with the loop.
+
+**Tests:** `catalog_sync_test` (`test_cancel`: stopped among the pieces, not in the store, what
+came held by the next; the file laid in steps), `rpc_test`, `catalog_view_test`,
+`live_catalog_pull.py` j (stopped, another's stop refused, resumed) and k. Sabotage:
+`file-catalog-pull-cancel-heard`, `-pull-laid-whole`, `-pull-stop-anybodys`, `-pull-list-waits`,
+`catalog-view-running-pull-unseen`, `-forgotten-pull-followed`; `file-catalog-pull-list-whole`
+re-aimed.
+
+**Left:** the fetch of the version's blob ends in one pass still, 1.8 to 1.9 s for those 187 MB:
+node/files hashes any blob just whole again to build its tree (`build_tree`), so a large file
+fetched for a chat stands the node the same, some 10 s a GiB; it wants to be stepped there, for
+every fetch, and is not the pull's. A catalog kept up comes as a delta (sec 2104) and does not
+meet it. The source answers one ask in up to 0.24 s while it makes a million-path version ready;
+the node keeps one pull at a time and does not say from which host; small files packed into shared
+pieces, a pull on a schedule, and encryption by the sender stay with sec 2059's list.

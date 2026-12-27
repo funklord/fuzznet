@@ -8088,7 +8088,7 @@ static void catalog_watch_seen(void *ctx, const fzn_rpc_catalog_watch_t *w)
 
 static void test_catalog_calls(void)
 {
-	static struct bscript8 grant, denied, grants, busy, state, cut, bare, old, watches;
+	static struct bscript8 grant, denied, grants, busy, state, cut, bare, old, watches, stop;
 	uint8_t host[32], body[512];
 	uint32_t body_len = 0;
 	struct catalog_grants_seen seen;
@@ -8154,6 +8154,28 @@ static void test_catalog_calls(void)
 	bon8(&c, &cut);
 	CHECK(fzn_rpc_catalog_pull_state(&c, &st) != FZN_RPC_OK, "a pull's row with no closing STATUS was taken");
 	CHECK(fzn_rpc_catalog_pull_state(&c, &st) != FZN_RPC_OK, "an ok with no pull's row was taken as one");
+	/* A PULL STOPPED, sec 2135: named by its root and store, its row read
+	 * back as stopped, and a relative path not sent. */
+	status8(&stop, 0, FZN_STATUS_OK, NULL);
+	CHECK(fzn_catalog_sync_pull_row_build(body, sizeof(body), FZN_CATALOG_SYNC_PULL_STAGE_STOPPED, 3u, 40u, 10u, 12u,
+	                                      4000u, 1200u, 150u, 0u, (const uint8_t *)"stopped as asked", 16u,
+	                                      (const uint8_t *)"/srv/b", 6u, (const uint8_t *)"/backup/b", 9u, &body_len)
+	              == SITU_OK,
+	      "fixture: a stopped pull's row");
+	catalog_row8(&stop, 1, FZN_CATALOG_SYNC_OP_PULL_ROW, body, body_len);
+	status8(&stop, 1, FZN_STATUS_OK, NULL);
+	status8(&stop, 2, FZN_STATUS_ERROR, "no pull is running here");
+	bon8(&c, &stop);
+	CHECK(fzn_rpc_catalog_pull_stop(&c, "/srv/b", "/backup/b") == FZN_RPC_OK && stop.asked_len[0] == 2u + 2u + 6u + 2u + 9u
+	              && stop.asked[0][1] == FZN_CATALOG_SYNC_OP_PULL_STOP && memcmp(stop.asked[0] + 4, "/srv/b", 6) == 0
+	              && memcmp(stop.asked[0] + 12, "/backup/b", 9) == 0,
+	      "a pull's stop was not asked in the schema's bytes");
+	CHECK(fzn_rpc_catalog_pull_state(&c, &st) == FZN_RPC_OK && st.stage == FZN_RPC_CATALOG_STOPPED,
+	      "a pull stopped was not read back as stopped");
+	CHECK(fzn_rpc_catalog_pull_stop(&c, "/srv/b", "/backup/b") != FZN_RPC_OK && strstr(c.error, "no pull is running"),
+	      "a stop of no pull was not refused in the node's words");
+	CHECK(fzn_rpc_catalog_pull_stop(&c, "srv/b", "/backup/b") == FZN_RPC_ERR_MALFORMED && stop.at == 3,
+	      "a relative path was sent to the node");
 	/* THE WATCHERS THE NODE KEEPS, sec 2083: asked in the schema's bytes,
 	 * each row read back whole. */
 	CHECK(fzn_catalog_sync_watch_row_build(body, sizeof(body), FZN_CATALOG_SYNC_WATCH_STATE_STARTING,

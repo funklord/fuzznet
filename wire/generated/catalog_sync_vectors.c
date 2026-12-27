@@ -471,6 +471,54 @@ static void test_message_watch_row(void **state)
 	situ_check_bytes(buf, vector_message_watch_row, sizeof(buf));
 }
 
+/* message / pull_stop */
+static const uint8_t vector_message_pull_stop[12u] = {
+	0x21, 0x89, 0x00, 0x04, 0x2F, 0x73, 0x72, 0x76, 0x00, 0x02, 0x2F, 0x69,
+};
+
+static void test_message_pull_stop(void **state)
+{
+	uint8_t     buf[12u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_pull_stop, sizeof(buf));
+	situ_msg_init(&msg, buf, 12u);
+	situ_check_eq(fzn_catalog_sync_message_view(&msg, 0, 12u, &view), SITU_OK);
+	situ_check_eq(fzn_catalog_sync_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_catalog_sync_message_cmd_set(view, fzn_catalog_sync_message_cmd_get(view));
+	fzn_catalog_sync_message_op_set(&msg, view, fzn_catalog_sync_message_op_get(view));
+	situ_check_bytes(buf, vector_message_pull_stop, sizeof(buf));
+}
+
+/* message / pull_row_stopped */
+static const uint8_t vector_message_pull_row_stopped[67u] = {
+	0x21, 0x86, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_message_pull_row_stopped(void **state)
+{
+	uint8_t     buf[67u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_pull_row_stopped, sizeof(buf));
+	situ_msg_init(&msg, buf, 67u);
+	situ_check_eq(fzn_catalog_sync_message_view(&msg, 0, 67u, &view), SITU_OK);
+	situ_check_eq(fzn_catalog_sync_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_catalog_sync_message_cmd_set(view, fzn_catalog_sync_message_cmd_get(view));
+	fzn_catalog_sync_message_op_set(&msg, view, fzn_catalog_sync_message_op_get(view));
+	situ_check_bytes(buf, vector_message_pull_row_stopped, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -489,6 +537,8 @@ int main(void)
 		situ_check_case(test_message_pull_row_listing),
 		situ_check_case(test_message_watches),
 		situ_check_case(test_message_watch_row),
+		situ_check_case(test_message_pull_stop),
+		situ_check_case(test_message_pull_row_stopped),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

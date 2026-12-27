@@ -215,7 +215,7 @@ typedef struct run {
 	uint64_t rate, delay_ms, waited_ms, took_ms;
 	const uint8_t *sender;
 	/* THE STEPS TAKEN WHILE THE VERSION'S LIST WAS READ, sec 2059. */
-	unsigned listing_steps;
+	unsigned listing_steps, laying_steps;
 	/* A FETCH OF NODE/FILES' OWN BESIDE THE PULL, where `side` is set: in
 	 * the module's one bitmap, a request each step, answered from
 	 * `side_from` at once; its end's word in `side_err`. */
@@ -281,8 +281,10 @@ static void drive(fzn_file_catalog_pull_t *p, fzn_file_catalog_serve_t *s, const
 			if (r->blob_answers_until && r->blob_answers >= r->blob_answers_until)
 				return;
 		}
-		if (p->stage == FZN_FILE_CATALOG_PULL_LISTING)
-			r->listing_steps++;
+		if (p->stage == FZN_FILE_CATALOG_PULL_LISTING) {
+			r->listing_steps += p->reading != 0;
+			r->laying_steps += !p->reading && p->laid > 0u;
+		}
 		/* THE SIDE FETCH, a request a step, while the pull's run. */
 		if (r->side && !r->side_done) {
 			static uint8_t side_req[2048], side_reply[FZN_NODE_FILES_REPLY_MAX + 64u];
@@ -575,6 +577,40 @@ static void test_resume(void)
 	}
 }
 
+/* STOPPED BY A PERSON, sec 2135: no failure, no version, what came kept --
+ * and whatever it was at, the version's own list included. */
+static void test_cancel(void)
+{
+	static fzn_file_catalog_pull_t p;
+	run_t r;
+	char root[512];
+	uint64_t here;
+
+	(void)snprintf(root, sizeof(root), "%s", at("src"));
+	memset(&r, 0, sizeof(r));
+	r.blob_answers_until = 60u;
+	CHECK(pull_of(&p, "into-stopped", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull to stop");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_PIECES && p.fetched > 0u, "fixture: a pull among its pieces");
+	here = p.held + p.fetched;
+	fzn_file_catalog_pull_cancel(&p);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_STOPPED && fzn_file_catalog_pull_over(&p) && p.in_flight == 0u
+	              && strcmp(p.why, "stopped as asked") == 0,
+	      "a pull stopped as asked did not end so");
+	fzn_file_catalog_pull_end(&p);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_STOPPED && p.fetched + p.held == here, "a pull stopped forgot what it had");
+	/* A LATE STOP changes nothing. */
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "into-stopped", root, 0) == FZN_FILE_CATALOG_OK, "a pull stopped did not begin again");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.held >= here && p.held + p.fetched == p.n_pieces,
+	      p.why[0] ? p.why : "a pull stopped and asked again did not go on from what it had");
+	fzn_file_catalog_pull_cancel(&p);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE, "a pull done was said stopped by a late stop");
+	fzn_file_catalog_pull_end(&p);
+	CHECK(same_versions("source", v2, "into-stopped", v2), "the version pulled after a stop is not the source's");
+}
+
 static void test_part(void)
 {
 	static fzn_file_catalog_pull_t p;
@@ -856,7 +892,7 @@ static void test_small_pieces(void)
 	fzn_file_catalog_pull_end(&p);
 
 	/* SEVERAL IN FLIGHT, and node/files' own fetch beside them. */
-	put("side", 300000u, 91u);
+	put("side", 2000000u, 91u);
 	CHECK(fzn_node_files_init(&side_src, at("side-src"), &hash, &aead, &rng) == FZN_NODE_FILES_OK
 	              && fzn_node_files_put(&side_src, at("side"), &ref) == FZN_NODE_FILES_OK
 	              && fzn_node_files_init(&side_dst, at("side-dst"), &hash, &aead, &rng) == FZN_NODE_FILES_OK
@@ -1098,6 +1134,7 @@ static void test_list_steps(void)
 	drive(&p, &serve, &one, &r);
 	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.n_pieces == 650u,
 	      p.why[0] ? p.why : "a pull of 1300 names did not end with every piece");
+	CHECK(r.laying_steps >= 2u, "the version's file was laid out in one step: held the loop (sec 2135)");
 	CHECK(r.listing_steps >= 1300u / FZN_FILE_CATALOG_SYNC_LIST_STEP,
 	      "the version's list was read in fewer steps than its names need: held the loop");
 	fzn_file_catalog_pull_end(&p);
@@ -1133,6 +1170,7 @@ int main(void)
 	fzn_file_catalog_serve_init(&serve, &hash, &aead, &rng, LOG_OF);
 	test_whole_pull();
 	test_resume();
+	test_cancel();
 	test_part();
 	test_refusals();
 	test_slices();

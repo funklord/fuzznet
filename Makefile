@@ -9718,7 +9718,7 @@ endif
 	@# THE FILE CATALOG'S CHANGE JOURNAL, a scan reading what moved (sec 2072).
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_file_catalog_journal.py $(BUILD_DIR)/fuzznet
 	@# THE FILE CATALOG PULLED BY ANOTHER HOST, granted, resumed, refused (sec 2056).
-	@TMPDIR=/dev/shm timeout 600 python3 tool/live_catalog_pull.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 700 python3 tool/live_catalog_pull.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# THE NODE KEEPING A JOURNAL'S WATCHER, AND VERSIONS AS DELTAS (sec 2083).
 	@TMPDIR=/dev/shm timeout 360 python3 tool/live_catalog_watch.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 150 python3 tool/live_face.py $(FUZZNETD)
