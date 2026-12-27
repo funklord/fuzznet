@@ -4465,6 +4465,8 @@ static struct silent_row {
 	unsigned misses;
 	/* Its last ask went unanswered, kept across a round's start, sec 1907. */
 	int missed_last;
+	/* Silent until a frame of its opened here, since the last round's start (sec 2128). */
+	int back;
 } *silent;
 /* GROWN, sec 964: the siblings a round asks are a turn of an estate of any
  * size, so last round's heard and this round's asked are not one round's
@@ -4556,6 +4558,7 @@ static void silent_round_start(void)
 			silent[kept] = silent[i];
 			silent[kept].heard_before = 1;
 			silent[kept].heard = 0;
+			silent[kept].back = 0;
 			silent[kept].missed_last = silent[i].misses > 0u;
 			silent[kept].misses = 0;
 			kept++;
@@ -46921,8 +46924,10 @@ static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN])
 		if (pt->gone || pt->resting || memcmp(pt->pairing.node, sender, FZN_PUBKEY_LEN) != 0
 		    || !silent_peer(pt))
 			continue;
-		if ((at = silent_find(pt)) < n_silent)
+		if ((at = silent_find(pt)) < n_silent) {
 			silent[at].misses = 0;
+			silent[at].back = 1;
+		}
 		call_memory[call_memory_of(sender)].away = 0;
 		say(FZN_ENTRY_INFO, "node/round", "%02x%02x%02x%02x, which did not answer, is heard from at %s port %ld: asked "
 		    "again from now", sender[0], sender[1], sender[2], sender[3], pt->host, pt->port);
@@ -60826,6 +60831,11 @@ static void targets_moved(struct pull_target *pulls, size_t npulls_base, size_t 
 		struct pull_target *const pt = &pulls[i];
 		const fzn_udp_addr_t was = pt->caller.node;
 		const int silent_there = silent_peer(pt);
+		/* THE FRAME THAT TOLD ITS WAY ended its silence already, sec 2008: read by its misses
+		 * alone it was a host never missed, and what waited for it here -- a file asked for,
+		 * and begun with nobody to ask -- waited for the timed round (sec 2128). */
+		const size_t row = silent_find(pt);
+		const int was_silent = row < n_silent && silent[row].back;
 
 		if (pt->gone || !target_heard_way(pt, host, &port))
 			continue;
@@ -60845,7 +60855,7 @@ static void targets_moved(struct pull_target *pulls, size_t npulls_base, size_t 
 		at = silent_find(pt);
 		if (at < n_silent)
 			silent[at].misses = 0;
-		if (silent_there)
+		if (silent_there || was_silent)
 			news_round_due = 1;
 		say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x says hello from %s port %ld: asked there from now", pt->pairing.node[0],
 		    pt->pairing.node[1], pt->pairing.node[2], pt->pairing.node[3], pt->host, pt->port);
