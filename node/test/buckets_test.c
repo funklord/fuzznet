@@ -2024,6 +2024,73 @@ out:
 	fzn_reconcile_claims_free(claims);
 }
 
+/* A ROUND OPENED IN ONE MESSAGE, sec 2141: what the opening answered is not
+ * asked again -- by the kind's fetch, nor by its push -- and what comes of each
+ * is what comes of asking alone. An answer that is none, a host's from before
+ * it, leaves each asked as ever. */
+static size_t opening_asks(fzn_reconcile_talk_t *t, int push, int open_first, fzn_reconcile_bucket_tally_t *tally,
+                           fzn_reconcile_err_t *err)
+{
+	static uint8_t request[FZN_RECONCILE_REQUEST_MAX], reply[65536];
+	static const uint8_t kinds[2] = { FZN_BUCKETS_MESSAGES, FZN_BUCKETS_RECORDS };
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	size_t len, reply_len = 0, lists = 0;
+
+	if (open_first) {
+		len = fzn_reconcile_opening(kinds, 2u, request, sizeof(request));
+		CHECK(len == 5u && ask(&asked, request, len, reply, sizeof(reply), &reply_len) && reply[1] == FZN_RECONCILE_OPENING,
+		      "a round's opening was not answered (sec 2141)");
+		CHECK(fzn_reconcile_talk_opened(t, kinds, 1u, reply, reply_len) == 0,
+		      "an opening of another count of kinds than was asked was kept");
+		CHECK(fzn_reconcile_talk_opened(t, kinds, 2u, reply, reply_len) == 1, "a round's opening was not kept");
+	} else {
+		CHECK(fzn_reconcile_talk_opened(t, kinds, 2u, (const uint8_t *)"\x11unsupported", 12u) == 0,
+		      "words were kept as a round's opening");
+	}
+	*err = push ? fzn_reconcile_push_begin(t, &B, FZN_BUCKETS_MESSAGES, NULL, &filer, NULL, tally)
+	            : fzn_reconcile_buckets_begin(t, &B, FZN_BUCKETS_MESSAGES, &filer, tally);
+	CHECK(*err == FZN_RECONCILE_OK, "an exchange after the opening would not begin");
+	reply_len = 0;
+	while (fzn_reconcile_talk_step(t, reply_len ? reply : NULL, reply_len, request, sizeof(request), &len, err)) {
+		lists += request[1] == FZN_RECONCILE_BUCKETS_QUERY;
+		reply_len = 0;
+		if (!ask(&asked, request, len, reply, sizeof(reply), &reply_len))
+			reply_len = 0;
+	}
+	return lists;
+}
+
+static void test_a_round_opened_in_one_message(void)
+{
+	fzn_reconcile_talk_t *t = fzn_reconcile_talk_new(NULL);
+	fzn_reconcile_err_t err = FZN_RECONCILE_ERR_MALFORMED;
+	fzn_reconcile_bucket_tally_t got;
+	uint8_t s[FZN_PUBKEY_LEN];
+	unsigned i;
+	int all = 1;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	asked.lie = 0;
+	asked.store = &store_a;
+	asked.cap = 0;
+	asked.gate = NULL;
+	subject_of(s, 15);
+	for (i = 0; i < 12u; i++)
+		all &= add_n(&A, s, 743u, i, 25u);
+	CHECK(all && t, "fixture: twelve items at A, and a talk");
+	if (!t)
+		return;
+	CHECK(opening_asks(t, 0, 1, &got, &err) == 0u && err == FZN_RECONCILE_OK && got.applied == 12u && same_buckets(),
+	      "a kind answered in the opening was asked again, or did not come as asked alone (sec 2141)");
+	CHECK(opening_asks(t, 1, 1, &got, &err) == 0u && err == FZN_RECONCILE_OK && got.sent == 0u,
+	      "a kind's push asked again what the opening answered (sec 2141)");
+	CHECK(opening_asks(t, 0, 0, &got, &err) == 1u && err == FZN_RECONCILE_OK && got.lacked == 0u,
+	      "a host that answers no opening was not asked alone, once a kind (sec 2141)");
+	fzn_reconcile_talk_free(t);
+}
+
 /* TWO LARGE ITEMS AT ONCE, from two talks: the kind has one place to put an
  * item together, so the second leaves its item rather than taking that place
  * from the first -- which refused the first's next piece -- and leaves it to
@@ -2530,6 +2597,7 @@ int main(void)
 	test_a_push_past_16384_ids();
 	test_two_talks_at_once();
 	test_a_failed_talk_s_claims();
+	test_a_round_opened_in_one_message();
 	test_one_large_item_staged_at_once();
 	test_a_peer_that_withholds();
 	test_a_peer_that_misplaces();

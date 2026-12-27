@@ -107452,3 +107452,79 @@ Sabotage, each applied by hand: `contact-sums-pages-on`,
 held by no test: it wants a contact and a sibling paging at the same moment.
 
 **Left:** nothing of this.
+
+## 2141. The settings walked when one moves, a round opened in one message, the root's host asked apart, 2026-12-27 {#settings-walked-on-change}
+
+Status:  settled 2026-12-27
+Decides: settings-walked-on-change
+
+**Why.** Sec 2139's profile: at 300 hosts 72 % of an idle member's instructions were walks of
+every setting on a clock. A walk is a cost of the estate's size, and a clock makes it every
+machine's, all day.
+
+**What.**
+- **Readings kept while no setting moves** (`settings_unmoved`, sec 2093's gate for the rules
+  made general): the store's stamps for the settings, what is revoked, and who stands are
+  compared, and a walk is made only where one moved, or after a minute. Under it now: the
+  catalog's watches, the machine each host says it is on (`same_machine`), the retention rules;
+  and the sealed values' tick, which has ten minutes, and walks besides while a value is sealed
+  to another host or lies in the clear.
+- **The settings' memo has four ways** (`SETTINGS_MEMO_WAYS`): one slot an input lost two
+  settings that fell together to each other at every walk.
+- **A round opened in one message** (secs 2108 and 2116, *Left*): `OPENING_QUERY` 27 and
+  `OPENING` 28 (`reconcile_wire.situ`) carry the class digest and the first page of each kind's
+  buckets, each part the very message its own request is answered with. The exchanges take their
+  part from it and ask on their own only for what it lacked. Where two hosts agree a round is one
+  trip, not six. An older host answers in words and is asked each alone.
+- **The root's host asked apart.** Sec 2075 has it asked once in `siblings / 8` rounds; hosts
+  that start together -- the power back, an update to all -- asked it in the same round, and in
+  step ever after. A host's first rest is as many rounds as its key says, one to a turn's.
+- A debug line at a round's end says how many times every setting was walked since the last.
+
+*Rejected:* asking the walks less often -- the same cost, later; an event from each write of a
+setting -- every way a setting arrives would have to remember it, where the store's stamp cannot
+be forgotten; the opening pushing the asker's own buckets -- bytes at every round to save a trip
+at the few that differ.
+
+**Measured.** 40 hosts on the NAS on two processors of their own (`test-run --guaranteed 2`, rounds of
+15 s, a window of 180 s; the machine at load 125-175 beside them), parent and this in turn, twice
+each:
+
+| | parent | with secs 2139-2141 |
+|---|---|---|
+| CPU a member a round, median | 0.120, 0.116 s | 0.081, 0.086 s |
+| a round's own time, median | 981, 1098 ms | 622, 617 ms |
+| traffic a member a round, median | 60.0, 57.9 KiB | 51.8, 52.6 KiB |
+| of it reconciliation | 19.7, 20.1 KiB | 10.1, 10.4 KiB |
+| reconciliation's asks a round | 49, 50 | 8.6, 8.8 |
+| the root's host, traffic a round | 62.8, 60.0 KiB | 44.2, 40.9 KiB |
+| private dirty, median | 5.12, 5.15 MiB | 5.27, 5.29 MiB |
+| a setting at every host, median / max | 5 / 7, 4 / 6 s | 9 / 11, 5 / 7 s |
+
+A walk costs by the settings held, so what the clock no longer walks is worth more at 300, where it
+was 72 % of the work; that is not measured. Memory rose 0.15 MiB a member. The setting's time moved
+within what two runs differ by; the longer one is not explained. The idle host of `live_rules_read` e
+walked 8-11 times a minute.
+
+60 hosts given one processor, with rounds of 3 s so that they ran over, one pair: every member had
+asked every sibling in 51 s against the parent's 64, a round took 1930 ms against 4191, a setting was
+everywhere in 7 s against 11. That pair was run for an earlier one that said the opposite: 60 hosts of
+each side by side on the ml350 at load 250, rounds of 60-100 s, where after some 16 minutes the twelve
+members listed still had a median of 29 siblings to ask against the parent's 13, one of them having
+had no answer from the root's host at all. Not reproduced, and not explained: a second look is due
+with the runs at 600.
+
+**Tests.** `buckets_test` `test_a_round_opened_in_one_message`; the vectors of `reconcile_wire`;
+`live_rules_read` e, an idle host's walks a minute; `live_estate_sums` d, the members' first turns
+of the root's host apart. Run with it and passing: live_rules_read, live_round_parts,
+live_estate_sums, live_catalog_watch, live_logs, live_contacts, live_auth, live_rule_load,
+live_rejoin, live_witness, live_siblings, live_hostup, live_contact_scale, live_memory. Sabotage, each applied by hand: `reconcile-opening-asked-again` (`buckets_test`: a kind asked again), `catalog-watches-read-by-the-clock`
+and `machines-never-read-again` (`live_rules_read` e), `rules-read-every-second` re-pointed at the
+shared gate (`live_rules_read` a: 20 reads in 20 s), `root-asked-in-step` (`live_estate_sums` d: all 11
+members after the same 4 rounds), `root-rests-unreached` re-pointed (c). `machines-never-read-again` was
+not caught by `live_hostup`, whole, so e counts the rereading, which a debug line now says. The memo's
+four ways are held by no test: they change what a walk costs, not what it reads.
+
+**Left:**
+- The gain at 300 and past it: with the runs sec 2139 leaves.
+- The journal and the members, the two families that still grow with the hosts (sec 2139's table).

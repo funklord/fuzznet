@@ -38,6 +38,8 @@ enum fzn_reconcile_type : u8 {
 	class_bucket_ids_query = 24, // "That class's ids in these buckets, from this one." `ids` answers.
 	item_put_ruled = 25, // "Take this item, these bytes of it, and say for which rule." sec 2102.
 	item_took_ruled = 26, // "Of it I hold so much -- and took this piece for this rule."
+	opening_query = 27,  // "What do you hold, and your buckets of these kinds?" sec 2141.
+	opening       = 28,  // "Each of those, as it is answered alone."
 }
 
 // What a receiver says of an item pushed to it, sec 569.
@@ -299,6 +301,38 @@ struct fzn_reconcile_item_took_ruled {
 	u32                 held;               // bytes held of it, for `more`
 	u8                  ruled   [max = 1];  // 1: this piece was taken for `rule`
 	u8                  rule[8];            // all zero where `ruled` is 0
+}
+
+// ---- a round's first questions in one message, sec 2141 ---------------------
+//
+// Every round asked each peer the digest, then the first page of the buckets of
+// each kind it keeps, records' twice: six trips one after another, where two
+// hosts that agree have nothing more to say. Asked together and answered
+// together, a part to each in that order, its bytes the message that question
+// alone is answered with; a part of no bytes is one not answered here, or with
+// no room left for it, and is asked alone. A host from before answers in words,
+// and is asked each alone as ever.
+struct fzn_reconcile_kind {
+	u8  kind [max = 3];
+}
+
+struct fzn_reconcile_opening_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = opening_query];
+	u8                  count   [max = 4];
+	fzn_reconcile_kind  kinds[count];
+}
+
+struct fzn_reconcile_part {
+	u32  len;
+	u8   bytes[len];
+}
+
+struct fzn_reconcile_opening {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = fzn_reconcile_type.opening];
+	u8                  count   [min = 1, max = 5];
+	fzn_reconcile_part  parts[count];
 }
 
 // WHETHER A HOST HAS WHAT ANOTHER IS ABOUT TO GIVE UP, sec 1883: rows of one

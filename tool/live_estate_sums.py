@@ -15,6 +15,8 @@ take four turns. Run against `make fuzznetd-faults`' daemon.
        four here
     c  every member but one stopped: the one left reaches nothing but the
        root's host, and asks it every round
+    d  the members' first turns of the root's host, all begun together, are set
+       apart by their keys: not the same number of rounds on for each (sec 2141)
 
 Against a daemon whose exchanges name everything, or whose members ask the
 root's host every round, phase b fails.
@@ -53,6 +55,7 @@ SUMS_KIB = 12.0
 ROOT_RATIO = 2.0
 ASKED_RE = re.compile(r"a sibling in this round's turn: 127\.0\.0\.1 port (\d+)")
 ROUND_END_RE = re.compile(r"a round's end, \d+ ms")
+FIRST_TURN_RE = re.compile(r"the root's host asked next in (\d+) round\(s\) by this host's key")
 ROOT_ASKED = "the root's host asked this round"
 ROOT_RESTS = "the root's host rests this round"
 
@@ -247,6 +250,15 @@ def main(argv):
 				             % (left, asked_root, asked_root + rested, lonely, rested))
 			print("livecheck: c: alone with the root's host, %s asked it in each of its last %d rounds, "
 			      "after six rounds alone in %.0f s" % (left, asked_root, settled))
+
+			# d: their first turns, as each said it once.
+			first = {k: FIRST_TURN_RE.search(started[k].log()) for k in members}
+			waits = {k: int(m.group(1)) for k, m in first.items() if m}
+			if len(waits) != len(members) or len(set(waits.values())) < 2:
+				raise failed("d: %d of %d members set their first turn of the root's host apart, by %s round(s)"
+				             % (len(waits), len(members), sorted(waits.values())))
+			print("livecheck: d: the members' first turns of the root's host came after %s rounds"
+			      % sorted(waits.values()))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

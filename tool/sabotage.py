@@ -279,14 +279,14 @@ SABOTAGES = [
 	(
 		"rules-read-every-second",
 		"node/daemon.c",
-		"\tif (rules_unmoved(now)) {\n",
-		"\tif (0 && rules_unmoved(now)) {\n",
+		"\tif (settings_unmoved(&rules_from, now, SETTINGS_READ_AGAIN_MS) && rules_here.read_ms\n",
+		"\tif (0 && settings_unmoved(&rules_from, now, SETTINGS_READ_AGAIN_MS) && rules_here.read_ms\n",
 		"live_rules_read a only: the estate's rules are read again every second a request is served, nothing having moved -- sec 2093",
 	),
 	(
 		"rules-read-blind-to-settings",
 		"node/daemon.c",
-		"\t\tsame = same && stamp && stamp == rules_from.stamps[i];\n",
+		"\t\tsame = same && stamp && stamp == f->stamps[i];\n",
 		"\t\tsame = same && stamp;\n",
 		"live_rules_read b only: a rule added is not read until a minute has passed -- sec 2093",
 	),
@@ -36537,6 +36537,34 @@ SABOTAGES = [
 		"every host offers every device of its estate to every contact each round; live_contact_scale b -- sec 2140",
 	),
 	(
+		"reconcile-opening-asked-again",
+		"node/reconcile.c",
+		"\twhile (r == STEP_ASK && opened(t))\n",
+		"\twhile (0 && r == STEP_ASK && opened(t))\n",
+		"what a round's first message answered is asked again a kind at a time, six trips for one; buckets_test -- sec 2141",
+	),
+	(
+		"machines-never-read-again",
+		"node/daemon.c",
+		"\tif (!settings_unmoved(&machines_from, mono_ms(), SETTINGS_READ_AGAIN_MS) && machine_rows) {\n",
+		"\tif (0 && !settings_unmoved(&machines_from, mono_ms(), SETTINGS_READ_AGAIN_MS) && machine_rows) {\n",
+		"a host that comes to share a machine is taken for another's as long as this one runs; live_rules_read e -- sec 2141",
+	),
+	(
+		"catalog-watches-read-by-the-clock",
+		"node/daemon.c",
+		"!settings_unmoved(&from, now, SETTINGS_READ_AGAIN_MS) || k)) {\n",
+		"1 || !settings_unmoved(&from, now, SETTINGS_READ_AGAIN_MS) || k)) {\n",
+		"every setting of the estate is walked each 3 s by a host with nothing to do; live_rules_read e -- sec 2141",
+	),
+	(
+		"root-asked-in-step",
+		"node/daemon.c",
+		"\t\troot_due_round = rounds_begun + 1u + fzn_get_be32(routing_self) % turns;\n",
+		"\t\troot_due_round = rounds_begun + turns;\n",
+		"an estate whose hosts start together asks the root's host together, all in one round and none in the rest; live_estate_sums phase d -- sec 2141",
+	),
+	(
 		"root-never-rests",
 		"node/daemon.c",
 		"\trest = siblings_turned && turns > 1u && sibling_answered_round\n",
@@ -36546,8 +36574,8 @@ SABOTAGES = [
 	(
 		"root-rests-unreached",
 		"node/daemon.c",
-		"\t       && rounds_begun - sibling_answered_round <= FZND_ROOT_REST_ROUNDS\n\t       && rounds_begun - root_asked_round < turns;\n",
-		"\t       && rounds_begun - root_asked_round < turns;\n",
+		"\t       && rounds_begun - sibling_answered_round <= FZND_ROOT_REST_ROUNDS\n\t       && rounds_begun - root_asked_round < turns && rounds_begun < root_due_round;\n",
+		"\t       && rounds_begun - root_asked_round < turns && rounds_begun < root_due_round;\n",
 		"a member that reaches no sibling lets the root's host rest all the same, and hears its estate only in its turn; live_estate_sums phase c -- sec 2075",
 	),
 	(

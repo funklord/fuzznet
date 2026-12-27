@@ -63,7 +63,10 @@ typedef enum fzn_reconcile_type {
 	/* A push asking for the rule that takes it, and the answer naming it,
 	 * sec 2102. */
 	FZN_RECONCILE_ITEM_PUT_RULED = 25,
-	FZN_RECONCILE_ITEM_TOOK_RULED = 26
+	FZN_RECONCILE_ITEM_TOOK_RULED = 26,
+	/* A round's first questions in one message, sec 2141. */
+	FZN_RECONCILE_OPENING_QUERY = 27,
+	FZN_RECONCILE_OPENING = 28
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s
@@ -510,6 +513,21 @@ fzn_reconcile_err_t fzn_reconcile_buckets_begin(fzn_reconcile_talk_t *t, const f
 fzn_reconcile_err_t fzn_reconcile_push_begin(fzn_reconcile_talk_t *t, const fzn_buckets_t *b, fzn_buckets_kind_t kind,
                                              const fzn_reconcile_gate_t *gate, const fzn_reconcile_filer_t *filer,
                                              const fzn_reconcile_sent_t *sent, fzn_reconcile_bucket_tally_t *tally);
+/*
+ * A ROUND OPENED, sec 2141: the digest and the first page of the buckets of each
+ * of `kinds` asked in one message, in place of a trip each. The request into
+ * `request`, room for FZN_RECONCILE_OPENING_QUERY_MAX; its length, 0 where it
+ * would not build. `fzn_reconcile_talk_opened` keeps the answer for the talk's
+ * exchanges begun after it: what one of them would ask that is answered there is
+ * read there, and not asked. 1 where it was kept, or 0 -- a host from before it,
+ * no memory -- and each is asked alone, as ever. With a NULL reply what was kept
+ * is let go, as is due at the pass's end: it is the peer as it stood then.
+ */
+#define FZN_RECONCILE_OPENING_KINDS 4u
+#define FZN_RECONCILE_OPENING_QUERY_MAX (3u + FZN_RECONCILE_OPENING_KINDS)
+size_t fzn_reconcile_opening(const uint8_t *kinds, size_t n, uint8_t *request, size_t cap);
+int fzn_reconcile_talk_opened(fzn_reconcile_talk_t *t, const uint8_t *kinds, size_t n, const uint8_t *reply,
+                              size_t reply_len);
 int fzn_reconcile_talk_step(fzn_reconcile_talk_t *t, const uint8_t *reply, size_t reply_len, uint8_t *request,
                             size_t cap, size_t *request_len, fzn_reconcile_err_t *err);
 

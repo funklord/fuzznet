@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum fzn_reconcile_type : u8 unknown=error
-  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24 item_put_ruled=25 item_took_ruled=26
+  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24 item_put_ruled=25 item_took_ruled=26 opening_query=27 opening=28
 
 enum fzn_reconcile_took : u8 unknown=error
   more=0 kept=1 held=2 refused=3 not_wanted=4
@@ -221,6 +221,9 @@ struct fzn_reconcile_item_took_ruled size=49
   @0x0028   1         u8         ruled  max=1
   @0x0029   8         u8         rule  big
 
+struct fzn_reconcile_kind size=1
+  @0x0000   1         u8         kind  max=3
+
 struct fzn_reconcile_object size=5..2050
   @0x0000   2         u16        len  big min=3 max=2048
   @0x0002   3..2048   u8         object  big sized-by=len
@@ -238,6 +241,22 @@ struct fzn_reconcile_objects_query size=36..1028
   @0x0002   1         u8         class  max=8
   @0x0003   1         u8         count  min=1 max=32
   @0x0004   32..1024  fzn_reconcile_id ids  big sized-by=count
+
+struct fzn_reconcile_opening size=7..21474836498
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=28
+  @0x0002   1         u8         count  min=1 max=5
+  @0x0003   4..21474836495 fzn_reconcile_part parts  big sized-by=count
+
+struct fzn_reconcile_opening_query size=3..7
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=27
+  @0x0002   1         u8         count  max=4
+  @0x0003   0..4      fzn_reconcile_kind kinds  sized-by=count
+
+struct fzn_reconcile_part size=4..4294967299
+  @0x0000   4         u32        len  big
+  @0x0004   0..4294967295 u8         bytes  sized-by=len
 
 struct fzn_reconcile_row size=64
   @0x0000   32        u8         subject  big

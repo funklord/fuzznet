@@ -9911,7 +9911,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 1900 python3 tool/live_purge_wide.py $(BUILD_DIR)/faults/fuzznetd
 	@# THE RULES READ ON A CHANGE, THE SETTINGS' HASHES REMEMBERED WHOLE, THE
 	@# SIBLINGS' POSITIONS FOR THE SETTERS ALONE, sec 2093.
-	@TMPDIR=/dev/shm timeout 600 python3 tool/live_rules_read.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 800 python3 tool/live_rules_read.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CLOSED SEGMENT OF 96 MiB PACKED while `status` is answered, sec 2085.

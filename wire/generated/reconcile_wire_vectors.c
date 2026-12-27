@@ -515,6 +515,56 @@ static void test_fzn_reconcile_item_took_ruled_kept(void **state)
 	situ_check_bytes(buf, vector_fzn_reconcile_item_took_ruled_kept, sizeof(buf));
 }
 
+/* fzn_reconcile_opening_query / two_kinds */
+static const uint8_t vector_fzn_reconcile_opening_query_two_kinds[5u] = {
+	0x06, 0x1B, 0x02, 0x00, 0x03,
+};
+
+static void test_fzn_reconcile_opening_query_two_kinds(void **state)
+{
+	uint8_t     buf[5u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_reconcile_opening_query_two_kinds, sizeof(buf));
+	situ_msg_init(&msg, buf, 5u);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_opening_query_view(&msg, 0, 5u, &view), SITU_OK);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_opening_query_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_reconcile_wire_fzn_reconcile_opening_query_version_set(view, fzn_reconcile_wire_fzn_reconcile_opening_query_version_get(view));
+	fzn_reconcile_wire_fzn_reconcile_opening_query_type_set(view, fzn_reconcile_wire_fzn_reconcile_opening_query_type_get(view));
+	fzn_reconcile_wire_fzn_reconcile_opening_query_count_set(&msg, view, fzn_reconcile_wire_fzn_reconcile_opening_query_count_get(view));
+	situ_check_bytes(buf, vector_fzn_reconcile_opening_query_two_kinds, sizeof(buf));
+}
+
+/* fzn_reconcile_opening / two */
+static const uint8_t vector_fzn_reconcile_opening_two[14u] = {
+	0x06, 0x1C, 0x02, 0x00, 0x00, 0x00, 0x03, 0x06, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_fzn_reconcile_opening_two(void **state)
+{
+	uint8_t     buf[14u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_reconcile_opening_two, sizeof(buf));
+	situ_msg_init(&msg, buf, 14u);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_opening_view(&msg, 0, 14u, &view), SITU_OK);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_opening_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_reconcile_wire_fzn_reconcile_opening_version_set(view, fzn_reconcile_wire_fzn_reconcile_opening_version_get(view));
+	fzn_reconcile_wire_fzn_reconcile_opening_type_set(view, fzn_reconcile_wire_fzn_reconcile_opening_type_get(view));
+	fzn_reconcile_wire_fzn_reconcile_opening_count_set(&msg, view, fzn_reconcile_wire_fzn_reconcile_opening_count_get(view));
+	situ_check_bytes(buf, vector_fzn_reconcile_opening_two, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -533,6 +583,8 @@ int main(void)
 		situ_check_case(test_fzn_reconcile_row_put_two),
 		situ_check_case(test_fzn_reconcile_item_put_ruled_two),
 		situ_check_case(test_fzn_reconcile_item_took_ruled_kept),
+		situ_check_case(test_fzn_reconcile_opening_query_two_kinds),
+		situ_check_case(test_fzn_reconcile_opening_two),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

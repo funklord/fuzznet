@@ -227,6 +227,9 @@ struct fzn_reconcile_item_took_ruled size=49 repr=ValueConverted atomic=NonAtomi
   fzn_reconcile_item_took_ruled.ruled    offset=AbsoluteStatic(0x28) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_reconcile_item_took_ruled.rule     offset=AbsoluteStatic(0x29) size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
 
+struct fzn_reconcile_kind size=1
+  fzn_reconcile_kind.kind                offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
 struct fzn_reconcile_object size=5..2050 mutate=Shifting repr=ValueConverted
   fzn_reconcile_object.len               offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_reconcile_object.object            offset=AbsoluteStatic(0x02) size=Bounded(3, 2048) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
@@ -249,6 +252,27 @@ struct fzn_reconcile_objects_query size=36..1028 mutate=Shifting atomic=NonAtomi
   fzn_reconcile_objects_query.ids        offset=AbsoluteStatic(0x04) size=Bounded(32, 1024) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   fzn_reconcile_objects_query.ids[]      offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_reconcile_objects_query.ids[].id   offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_reconcile_opening size=7..21474836498 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_opening.version          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_opening.type             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_opening.count            offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_opening.parts            offset=AbsoluteStatic(0x03) size=Bounded(4, 21474836495) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_reconcile_opening.parts[]          offset=FrameStatic(0x00) size=Bounded(4, 4294967299) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_reconcile_opening.parts[].len      offset=FrameStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_reconcile_opening.parts[].bytes    offset=FrameStatic(0x04) size=Bounded(0, 4294967295) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_reconcile_opening_query size=3..7 mutate=Shifting atomic=NonAtomic
+  fzn_reconcile_opening_query.version    offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_opening_query.type       offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_opening_query.count      offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_opening_query.kinds      offset=AbsoluteStatic(0x03) size=Bounded(0, 4) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_reconcile_opening_query.kinds[]    offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_opening_query.kinds[].kind offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct fzn_reconcile_part size=4..4294967299 mutate=Shifting repr=ValueConverted
+  fzn_reconcile_part.len                 offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_reconcile_part.bytes               offset=AbsoluteStatic(0x04) size=Bounded(0, 4294967295) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
 struct fzn_reconcile_row size=64 atomic=NonAtomic
   fzn_reconcile_row.subject              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

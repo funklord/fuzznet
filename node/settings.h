@@ -252,6 +252,10 @@ typedef void (*fzn_node_settings_each_fn)(void *ctx, const fzn_setting_t *s,
  */
 fzn_node_settings_err_t fzn_node_settings_each(const fzn_node_settings_t *ns,
                                                fzn_node_settings_each_fn each, void *ctx);
+/* HOW OFTEN THIS PROCESS WALKED THEM ALL, sec 2141: a walk costs by the estate's
+ * size, so one made by the clock is what an idle host of a large estate spends
+ * itself on. */
+uint64_t fzn_node_settings_walks(void);
 
 /*
  * WHERE AN ESTATE SETTING STANDS AMONG THE USER'S DEVICES, sec 811: the

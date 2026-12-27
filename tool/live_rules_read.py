@@ -17,6 +17,11 @@ as an estate founded is (sec 1935).
        alone, of the three it names (sec 2066): a position a host for every sibling was the
        estate's square
 
+    e  M3, asked nothing, between two of its rounds that nothing was set in: it walks
+       every setting at most IDLE_WALKS times a minute, where the watchers of catalogs
+       alone walked them every 3 s (sec 2141), three quarters of an idle member's work at
+       300 hosts
+
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
 """
@@ -34,14 +39,17 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 480.0
+live_trim.DEADLINE = time.monotonic() + 700.0
 WHO = ("m1", "m2", "m3")
 LOOK = "list hostup"
 READ_RE = re.compile(r"the estate's rules read: (\d+) rule\(s\) and \d+ member\(s\) of its groups reach this machine; "
                      r"read (\d+) time\(s\), and (\d+) time\(s\) found standing")
 KEPT_RE = re.compile(r"a sibling's positions kept on (\d+) of the (\d+) estate stream\(s\) its digest named, "
                      r"those of the estate's (\d+) setter\(s\)")
+WALKED_RE = re.compile(r"every setting walked (\d+) time\(s\) in the (\d+) ms since the round before")
+MACHINES_AGAIN = "host(s) is on is read again"
 MANY = 1500
+IDLE_WALKS = 12.0
 
 
 def main(argv):
@@ -162,6 +170,22 @@ def main(argv):
 				             % (kept, named, setters))
 			print("livecheck: d: M2 kept a sibling's positions on %d of the %d streams named, for %d setter(s)"
 			      % (kept, named, setters))
+
+			# e: a host left alone. A minute's rounds, so three of them at the most.
+			before = len(WALKED_RE.findall(started["m3"].log()))
+			until("e: M3 ran no two rounds left alone",
+			      lambda: len(WALKED_RE.findall(started["m3"].log())) >= before + 3, 220.0)
+			idle = [int(n) * 60000.0 / max(1, int(ms)) for n, ms in WALKED_RE.findall(started["m3"].log())[before + 1:]
+			        if int(ms) >= 20000]
+			if not idle or min(idle) > IDLE_WALKS:
+				raise failed("e: M3, left alone, walked every setting %s times a minute, past %.0f"
+				             % (", ".join("%.1f" % v for v in idle) or "none measured", IDLE_WALKS))
+			print("livecheck: e: M3, left alone, walked every setting %.1f times a minute (bound %.0f)"
+			      % (min(idle), IDLE_WALKS))
+			again = started["m3"].log().count(MACHINES_AGAIN)
+			if not again:
+				raise failed("e: M3 kept which machine each host is on from the first look, whatever moved since")
+			print("livecheck: e: and read again which machine each host is on, %d time(s)" % again)
 		finally:
 			for d in started.values():
 				d.stop()

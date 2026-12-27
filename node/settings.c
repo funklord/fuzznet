@@ -472,6 +472,13 @@ int fzn_node_settings_row_counts(const fzn_node_settings_t *ns, const uint8_t ro
 	return 1;
 }
 
+static uint64_t settings_walks;
+
+uint64_t fzn_node_settings_walks(void)
+{
+	return settings_walks;
+}
+
 /* EVERY ROW WALKED, sec 704: every cell of every host and contact, each
  * rank's -- past 1024 the walk once failed, and the routing manifest came
  * out empty with nothing said. */
@@ -485,6 +492,7 @@ fzn_node_settings_err_t fzn_node_settings_each(const fzn_node_settings_t *ns,
 	w.ns = ns;
 	w.each = each;
 	w.ctx = ctx;
+	settings_walks++;
 	return fzn_persist_each(ns->store, FZN_PERSIST_SETTING, each_walked, &w)
 	       ? FZN_NODE_SETTINGS_OK
 	       : FZN_NODE_SETTINGS_BACKEND;

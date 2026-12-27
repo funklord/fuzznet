@@ -1472,6 +1472,56 @@ static void remote_ran(void *ctx, const uint8_t *sender, const uint8_t *what, si
 /* THE ESTATE'S CONFIGURATION, sec 540: set by verbs, carried by the journal,
  * judged and kept by the apply context. */
 static fzn_node_settings_t node_settings;
+static fzn_node_apply_t node_apply;
+static const uint8_t *routing_self;
+
+/* WHAT A READING OF THE SETTINGS WAS TAKEN FROM, secs 2093 and 2141: where the
+ * slots a setting and its setter's standing are read from stood, the
+ * revocations, the estate and this host's key. A walk of every setting is some
+ * 4000 instructions a host of the estate, and what is read again by the clock
+ * while nothing moves was three quarters of an idle member's work at 300. */
+#define SETTINGS_READ_AGAIN_MS 60000u
+static const fzn_persist_slot_t settings_read_slots[] = { FZN_PERSIST_SETTING, FZN_PERSIST_GRANT, FZN_PERSIST_ROOT_CHANGE,
+	                                                  FZN_PERSIST_ADMIN_CONFIRM };
+struct read_from {
+	uint64_t stamps[sizeof(settings_read_slots) / sizeof(settings_read_slots[0])];
+	uint64_t revocations, whole_ms;
+	uint8_t estate[FZN_PUBKEY_LEN], self[FZN_PUBKEY_LEN];
+	int taken;
+	size_t reads, kept; /* how often read, and how often what was read stood */
+};
+
+/* 1 where nothing the settings are read from has moved since `f` was taken, 0 where it has, or `again_ms`
+ * have passed, for anything else they hang on by; either way `f` is now. A store that cannot say where a
+ * slot stands (stamp 0) reads as moved each time. */
+static int settings_unmoved(struct read_from *f, uint64_t now, uint64_t again_ms)
+{
+	const fzn_persist_ops_t *store = node_settings.store;
+	int same = f->taken && now < f->whole_ms + again_ms;
+	uint8_t estate[FZN_PUBKEY_LEN] = { 0 }, self[FZN_PUBKEY_LEN] = { 0 };
+	uint64_t revocations = fzn_revocation_generation(node_apply.revocations);
+	size_t i;
+
+	for (i = 0; i < sizeof(settings_read_slots) / sizeof(settings_read_slots[0]); i++) {
+		const uint64_t stamp = store && store->stamp ? store->stamp(store->ctx, settings_read_slots[i]) : 0u;
+
+		same = same && stamp && stamp == f->stamps[i];
+		f->stamps[i] = stamp;
+	}
+	if (node_settings.estate)
+		memcpy(estate, node_settings.estate, FZN_PUBKEY_LEN);
+	if (routing_self)
+		memcpy(self, routing_self, FZN_PUBKEY_LEN);
+	same = same && revocations == f->revocations && !memcmp(estate, f->estate, sizeof(estate))
+	       && !memcmp(self, f->self, sizeof(self));
+	f->revocations = revocations;
+	memcpy(f->estate, estate, sizeof(estate));
+	memcpy(f->self, self, sizeof(self));
+	f->taken = 1;
+	if (!same)
+		f->whole_ms = now;
+	return same;
+}
 
 /* WHERE THIS NODE IS REACHED, for the card `add peer` makes, sec 671: its
  * own `net/address`, the host cell keyed by its own key. */
@@ -1572,10 +1622,26 @@ static size_t gather_rules(fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX])
 	}
 #ifdef FZN_RECORD_STORE_FILE_ON
 	if (node_settings.store) {
-		struct setting_rules sr = { rules, &n_rules, 0 };
+		/* KEPT WHILE NO SETTING MOVES, sec 2141: every pass that lets go of something
+		 * asks for the rules, five or six walks of every setting a round. */
+		static struct read_from from;
+		static fzn_retain_rule_t kept[FZN_RETAIN_RULES_MAX];
+		static size_t n_kept, unread;
+		struct setting_rules sr = { kept, &n_kept, 0 };
 
-		if (fzn_node_settings_each(&node_settings, setting_rule, &sr) != FZN_NODE_SETTINGS_OK)
-			say(FZN_ENTRY_WARNING, "log", "the retention rules kept as settings did not read");
+		if (!settings_unmoved(&from, mono_ms(), SETTINGS_READ_AGAIN_MS)) {
+			n_kept = 0;
+			if (fzn_node_settings_each(&node_settings, setting_rule, &sr) != FZN_NODE_SETTINGS_OK) {
+				say(FZN_ENTRY_WARNING, "log", "the retention rules kept as settings did not read");
+				from.taken = 0;
+			}
+			unread = sr.unread;
+		}
+		sr.unread = unread;
+		held = n_kept < FZN_RETAIN_RULES_MAX - n_rules ? n_kept : FZN_RETAIN_RULES_MAX - n_rules;
+		memcpy(rules + n_rules, kept, held * sizeof(rules[0]));
+		n_rules += held;
+		sr.unread += n_kept - held;
 		if (sr.unread)
 			say(FZN_ENTRY_WARNING, "log",
 			    "%zu retention rule(s) kept as settings were passed over: past the rules "
@@ -3666,12 +3732,43 @@ static size_t settings_memo_slots, settings_memo_taken;
 
 static uint64_t settings_memo_key(const uint8_t *in, size_t in_len, size_t out_len)
 {
-	uint64_t h = 0xcbf29ce484222325ull;
+	uint64_t h = 0xcbf29ce484222325ull ^ ((uint64_t)in_len << 8) ^ out_len, word;
 	size_t i;
 
-	for (i = 0; i < in_len; i++)
-		h = (h ^ in[i]) * 0x100000001b3ull;
-	return h ^ out_len;
+	/* EIGHT BYTES AT A TIME, sec 2141: a byte at a time was a tenth of a
+	 * member's work at 300 hosts. */
+	for (i = 0; i < in_len; i += sizeof(word)) {
+		word = 0;
+		memcpy(&word, in + i, in_len - i < sizeof(word) ? in_len - i : sizeof(word));
+		h = (h ^ word) * 0x9e3779b97f4a7c15ull;
+		h ^= h >> 32;
+	}
+	return h;
+}
+
+/* WHERE AN INPUT IS OR GOES in `slots` of `memo`: one of the SETTINGS_MEMO_WAYS
+ * beside each other, sec 2141, where it is; else an empty one; else its first,
+ * whose input is let go. With one place each, three quarters full, a third of a
+ * walk's inputs put each other out and were hashed again at every walk. */
+#define SETTINGS_MEMO_WAYS 4u
+static struct settings_memo *settings_memo_place(struct settings_memo *memo, size_t slots, const uint8_t *in,
+                                                 size_t in_len, size_t out_len)
+{
+	const size_t home = (size_t)(settings_memo_key(in, in_len, out_len) % slots);
+	struct settings_memo *empty = NULL;
+	size_t k;
+
+	for (k = 0; k < SETTINGS_MEMO_WAYS; k++) {
+		struct settings_memo *m = &memo[home ^ k];
+
+		if (!m->out_len) {
+			empty = empty ? empty : m;
+			continue;
+		}
+		if (m->out_len == out_len && m->in_len == in_len && memcmp(m->in, in, in_len) == 0)
+			return m;
+	}
+	return empty ? empty : &memo[home];
 }
 
 /* THE MEMO MADE, or doubled where three quarters are taken and it may grow: 1
@@ -3697,7 +3794,7 @@ static int settings_memo_room(void)
 
 		if (!m->out_len)
 			continue;
-		to = &grown[(size_t)(settings_memo_key(m->in, m->in_len, m->out_len) % slots)];
+		to = settings_memo_place(grown, slots, m->in, m->in_len, m->out_len);
 		taken += !to->out_len;
 		*to = *m;
 	}
@@ -3718,7 +3815,7 @@ static int settings_memo_hash(void *ctx, uint8_t *out, size_t out_len, const uin
 
 	if (in_len > SETTINGS_MEMO_IN || out_len > sizeof(m->out) || out_len == 0u || !settings_memo_room())
 		return real->hash(real->ctx, out, out_len, in, in_len);
-	m = &settings_memo[(size_t)(settings_memo_key(in, in_len, out_len) % settings_memo_slots)];
+	m = settings_memo_place(settings_memo, settings_memo_slots, in, in_len, out_len);
 	if (m->out_len == out_len && m->in_len == in_len && memcmp(m->in, in, in_len) == 0) {
 		memcpy(out, m->out, out_len);
 		return 1;
@@ -7067,11 +7164,11 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 		return 0;
 #ifdef FZN_TEST_FAULTS
 	/* A RECONCILIATION ANSWERED LATE, in the fault build alone (sec 2108): its
-	 * digest held FZN_TUNE_RECONCILE_LATE_MS, so a test sees an asker's
+	 * digest, or the opening it comes in, held FZN_TUNE_RECONCILE_LATE_MS, so a test sees an asker's
 	 * reconciliation wait for this host in turn and its round say so as a
 	 * wait, not as its own work. */
 	if (FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
-	    && request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY) {
+	    && (request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY || request[1] == (uint8_t)FZN_RECONCILE_OPENING_QUERY)) {
 		const unsigned late = FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u);
 		const struct timespec held = { (time_t)(late / 1000u), (long)(late % 1000u) * 1000000L };
 
@@ -8320,6 +8417,10 @@ struct reconcile_peer {
 	int out;
 	unsigned type, sub, command;
 	size_t asked_len;
+	/* THE ROUND'S FIRST QUESTIONS OUT, sec 2141, and the kinds asked in it. */
+	int opening;
+	uint8_t kinds[FZN_RECONCILE_OPENING_KINDS];
+	size_t n_kinds;
 	/* WHAT THE EXCHANGE UNDER WAY POINTS AT. */
 	struct serving_to to;
 	fzn_reconcile_gate_t gate;
@@ -8712,6 +8813,34 @@ static void reconcile_answered(struct reconcile_peer *rp, const uint8_t *reply, 
 	    rp->missed >= FZND_PASS_MISSES ? "; not asked again this pass" : "");
 }
 
+/* THE ROUND'S FIRST QUESTIONS to the peer, in one message, sec 2141: what it
+ * holds of each class, and its buckets of every kind this host exchanges with
+ * it. Its length, in `rp->request`. */
+static size_t reconcile_open(struct reconcile_peer *rp)
+{
+	size_t len;
+
+	rp->n_kinds = 0;
+	if (messages_on)
+		rp->kinds[rp->n_kinds++] = (uint8_t)FZN_BUCKETS_MESSAGES;
+	if (node_records.b)
+		rp->kinds[rp->n_kinds++] = (uint8_t)FZN_BUCKETS_RECORDS;
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+	if (logs_ready && !node_logs.kept_elsewhere)
+		rp->kinds[rp->n_kinds++] = (uint8_t)FZN_BUCKETS_LOGS;
+	if (pieces_ready && !node_logs.kept_elsewhere)
+		rp->kinds[rp->n_kinds++] = (uint8_t)FZN_BUCKETS_PIECES;
+#endif
+	len = fzn_reconcile_opening(rp->kinds, rp->n_kinds, rp->request, sizeof(rp->request));
+	rp->opening = 1;
+	rp->type = len > 1u ? rp->request[1] : 0u;
+	rp->sub = 0u;
+	rp->command = len ? rp->request[0] : 0u;
+	rp->asked_len = len;
+	reconcile_moved_asked(rp->type, rp->sub, len);
+	return len;
+}
+
 /* EVERY EXCHANGE LEFT ENDED without asking: the peer passed over for the rest
  * of the pass. */
 static void reconcile_drain(struct reconcile_peer *rp)
@@ -8720,6 +8849,14 @@ static void reconcile_drain(struct reconcile_peer *rp)
 
 	rp->missed = FZND_PASS_MISSES;
 	reconcile_enter(rp);
+	if (rp->opening) {
+		rp->opening = 0;
+		if (!reconcile_begin_part(rp)) {
+			rp->part = RECONCILE_OVER;
+			reconcile_leave();
+			return;
+		}
+	}
 	while (reconcile_go(rp, NULL, 0, &len))
 		;
 	reconcile_leave();
@@ -8730,6 +8867,7 @@ static void reconcile_peer_over(struct reconcile_peer *rp)
 	const uint64_t now = mono_ms();
 
 	reconcile_pass.last_over_ms = now;
+	(void)fzn_reconcile_talk_opened(rp->rt, NULL, 0u, NULL, 0u);
 	/* WHAT IT WAS TO FETCH, ANOTHER'S, sec 2139, where it was given up on. */
 	if (rp->missed)
 		fzn_reconcile_claims_let_go(reconcile_claims, rp->rt);
@@ -8759,7 +8897,15 @@ static int reconcile_talk_step(void *ctx, const uint8_t *reply, size_t reply_len
 
 	reconcile_answered(rp, reply, reply_len);
 	reconcile_enter(rp);
-	more = reconcile_go(rp, reply, reply_len, &len) && len <= cap;
+	if (rp->opening) {
+		rp->opening = 0;
+		if (reply && !fzn_reconcile_talk_opened(rp->rt, rp->kinds, rp->n_kinds, reply, reply_len))
+			say(FZN_ENTRY_DEBUG, "reconcile", "%s port %ld does not answer a round's first questions in one message: "
+			    "asked each alone", rp->pt->host, rp->pt->port);
+		more = reconcile_begin_part(rp) && reconcile_go(rp, NULL, 0u, &len) && len <= cap;
+	} else {
+		more = reconcile_go(rp, reply, reply_len, &len) && len <= cap;
+	}
 	if (more) {
 		memcpy(request, rp->request, len);
 		*request_len = len;
@@ -8881,11 +9027,7 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
 		reconcile_pass.talks++;
 		fzn_reconcile_talk_with(rp->rt, rp->pt->is_root_at ? node_apply.root : rp->pt->node, node_apply.hash, now);
 		reconcile_enter(rp);
-		if (!reconcile_begin_part(rp) || !reconcile_go(rp, NULL, 0, &len)) {
-			reconcile_leave();
-			reconcile_peer_over(rp);
-			continue;
-		}
+		len = reconcile_open(rp);
 		if (talk_start_told(&rp->talk, &rp->m, rp->pt, now, reconcile_talk_step, reconcile_talk_over,
 		                    reconcile_talk_sent, rp, rp->request, sizeof(rp->request), len))
 			continue;
@@ -11420,14 +11562,94 @@ static void hostup_changed(void)
 	object_round_due = 1;
 }
 
+/* EACH HOST'S MACHINE, as `host/machine` says, sec 2141: read from the settings
+ * once a host and kept while nothing moves. Every five seconds each sibling was
+ * asked whether it shares this machine, two readings each, of which one was
+ * this host's own again and again: a sixth of an idle member's work at 300. */
+struct machine_row {
+	uint8_t host[FZN_PUBKEY_LEN], machine[16];
+	uint8_t state; /* 0 no row, 1 none said, 2 said: the hash of what was */
+};
+static struct machine_row *machine_rows;
+static size_t machine_slots, machine_taken;
+static struct read_from machines_from;
+
+static struct machine_row *machine_place(struct machine_row *rows, size_t slots, const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t at, i;
+
+	memcpy(&at, host, sizeof(at));
+	for (i = 0; i < slots; i++) {
+		struct machine_row *m = &rows[(at + i) & (slots - 1u)];
+
+		if (!m->state || memcmp(m->host, host, FZN_PUBKEY_LEN) == 0)
+			return m;
+	}
+	return NULL;
+}
+
+/* `host`'S MACHINE into `out`, 16 bytes of its hash: 1 said, 0 none said, -1 where it
+ * could not be kept, and is read as ever. */
+static int machine_kept(const uint8_t host[FZN_PUBKEY_LEN], uint8_t out[16])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	struct machine_row *m;
+	fzn_setting_rank_t rank;
+	size_t len = 0, i;
+
+	if (!contact_hash_ops)
+		return -1;
+	if (machine_taken >= machine_slots / 4u * 3u) {
+		const size_t slots = machine_slots ? machine_slots * 2u : 64u;
+		struct machine_row *rows = calloc(slots, sizeof(*rows));
+
+		if (!rows) {
+			say(FZN_ENTRY_WARNING, "node/machines", "no memory to keep the machines of %zu hosts: read from the settings each time",
+			    machine_taken + 1u);
+			return -1;
+		}
+		for (i = 0; i < machine_slots; i++)
+			if (machine_rows[i].state)
+				*machine_place(rows, slots, machine_rows[i].host) = machine_rows[i];
+		free(machine_rows);
+		machine_rows = rows;
+		machine_slots = slots;
+	}
+	m = machine_place(machine_rows, machine_slots, host);
+	if (!m)
+		return -1;
+	if (!m->state) {
+		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)"host/machine", 12u, value, &len,
+		                           &rank))
+			len = 0;
+		if (len && !contact_hash_ops->hash(contact_hash_ops->ctx, m->machine, sizeof(m->machine), value, len))
+			return -1;
+		memcpy(m->host, host, FZN_PUBKEY_LEN);
+		m->state = len ? 2u : 1u;
+		machine_taken++;
+	}
+	memcpy(out, m->machine, sizeof(m->machine));
+	return m->state == 2u;
+}
+
 /* WHETHER `a` AND `b` ARE PEERS OF ONE MACHINE, as their `host/machine`
  * says (sec 1815): a hold on one holds the computer they share. */
 static int same_machine(const uint8_t a[FZN_PUBKEY_LEN], const uint8_t b[FZN_PUBKEY_LEN])
 {
-	uint8_t va[FZN_SETTING_VALUE_MAX], vb[FZN_SETTING_VALUE_MAX];
+	uint8_t va[FZN_SETTING_VALUE_MAX], vb[FZN_SETTING_VALUE_MAX], ma[16], mb[16];
 	size_t la = 0, lb = 0;
 	fzn_setting_rank_t rank;
+	int ka, kb;
 
+	if (!settings_unmoved(&machines_from, mono_ms(), SETTINGS_READ_AGAIN_MS) && machine_rows) {
+		if (machine_taken)
+			say(FZN_ENTRY_DEBUG, "node/hostup", "which machine each of %zu host(s) is on is read again: a setting "
+			    "moved, or a minute passed", machine_taken);
+		memset(machine_rows, 0, machine_slots * sizeof(*machine_rows));
+		machine_taken = 0;
+	}
+	if ((ka = machine_kept(a, ma)) >= 0 && (kb = machine_kept(b, mb)) >= 0)
+		return ka && kb && memcmp(ma, mb, sizeof(ma)) == 0;
 	return fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, a, (const uint8_t *)"host/machine",
 	                             12u, va, &la, &rank)
 	       && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, b,
@@ -13445,6 +13667,13 @@ static int siblings_turned;
  * before. Rounds counted as they begin (`rounds_begun`, above). */
 /* THE ESTATE'S SIBLINGS, this host apart, at the last turn. */
 static size_t siblings_listed;
+/* THE ROUND ITS NEXT TURN IS, sec 2141. An estate whose hosts start together --
+ * the power back, an update to all -- asked the root's host together, and in
+ * step ever after: at 1000 hosts, 999 in one round and none in the 124 between.
+ * A host's first rest is of as many rounds as its key says, 1 to a turn's, so
+ * they come to it eight or so a round from then on. */
+static uint64_t root_due_round;
+static int root_in_step;
 #define FZND_ROOT_REST_ROUNDS 3u
 
 static size_t siblings_a_round(void);
@@ -13460,7 +13689,7 @@ static void root_rest(struct pull_target *pulls, size_t npulls_base)
 	round_base = npulls_base;
 	rest = siblings_turned && turns > 1u && sibling_answered_round
 	       && rounds_begun - sibling_answered_round <= FZND_ROOT_REST_ROUNDS
-	       && rounds_begun - root_asked_round < turns;
+	       && rounds_begun - root_asked_round < turns && rounds_begun < root_due_round;
 	for (t = 0; t < npulls_base; t++) {
 		struct pull_target *pt = &pulls[t];
 
@@ -13481,8 +13710,16 @@ static void root_rest(struct pull_target *pulls, size_t npulls_base)
 			            ? ", in its turn"
 			            : ": no sibling answered lately");
 	}
-	if (!rest)
-		root_asked_round = rounds_begun;
+	if (rest)
+		return;
+	root_asked_round = rounds_begun;
+	root_due_round = rounds_begun + turns;
+	if (turns > 1u && !root_in_step && routing_self) {
+		root_due_round = rounds_begun + 1u + fzn_get_be32(routing_self) % turns;
+		root_in_step = 1;
+		say(FZN_ENTRY_DEBUG, "node/round", "the root's host asked next in %llu round(s) by this host's key, and each %llu "
+		    "after", (unsigned long long)(root_due_round - rounds_begun), (unsigned long long)turns);
+	}
 }
 
 /* A TURN'S SIZE, cut in the fault build alone (sec 2053), so that a test of a few hosts is an
@@ -19984,7 +20221,8 @@ static void auth_unsealed_one(void *ctx, const fzn_setting_t *st, fzn_setting_ra
 	sealed_copies[n_sealed_copies++].key_len = st->key_len;
 }
 
-static void auth_unsealed_kept(void)
+/* How many are kept so, sealed now or not. */
+static size_t auth_unsealed_kept(void)
 {
 	fzn_setting_rank_t own_rank, rank;
 	size_t c, n = 0;
@@ -19992,7 +20230,7 @@ static void auth_unsealed_kept(void)
 	n_sealed_copies = 0;
 	if (!node_settings.estate || !auth_seals() || !sealing_rank(node_settings.id->pubkey, &own_rank)
 	    || fzn_node_settings_each(&node_settings, auth_unsealed_one, NULL) != FZN_NODE_SETTINGS_OK)
-		return;
+		return 0;
 	for (c = 0; c < n_sealed_copies; c++) {
 		const struct sealed_copy *one = &sealed_copies[c];
 		uint8_t value[FZN_SETTING_VALUE_MAX];
@@ -20007,6 +20245,7 @@ static void auth_unsealed_kept(void)
 	if (n)
 		say(FZN_ENTRY_NOTE, "auth", "%zu password(s) kept in the clear are now sealed to their "
 		                            "authorities", n);
+	return n_sealed_copies;
 }
 
 /* A LATER MEMBER, secs 875 and 880: each minute, every copy this host holds
@@ -20032,12 +20271,14 @@ static void sealed_copy_seen(void *ctx, const fzn_setting_t *st, fzn_setting_ran
 	sealed_copies[n_sealed_copies++].key_len = st->key_len;
 }
 
+#define SEALED_READ_AGAIN_MS 600000u
 static void sealed_tick(void)
 {
 	static uint64_t last, began;
 	static uint8_t (*hosts)[FZN_PUBKEY_LEN];
 	static size_t hosts_cap;
-	static size_t grants_seen;
+	static size_t grants_seen, in_the_clear;
+	static struct read_from from;
 	uint64_t now = wall_clock();
 	size_t c, i;
 	fzn_setting_rank_t own_rank;
@@ -20056,7 +20297,11 @@ static void sealed_tick(void)
 	if (!began)
 		began = now;
 	sealed_due -= sealed_due > 0;
-	auth_unsealed_kept();
+	/* NO COPY HELD and none in the clear, and nothing moved since that was read: none to
+	 * seal (sec 2141). */
+	if (settings_unmoved(&from, mono_ms(), SEALED_READ_AGAIN_MS) && !n_sealed_copies && !in_the_clear)
+		return;
+	in_the_clear = auth_unsealed_kept();
 	(void)auth_logins_read();
 	n_sealed_copies = 0;
 	if (fzn_node_settings_each(&node_settings, sealed_copy_seen, NULL) != FZN_NODE_SETTINGS_OK
@@ -49103,49 +49348,9 @@ static int rules_default(void)
  * of every remote request served. Now read again only where something they are
  * read from has moved: the settings, the grants, root changes and
  * confirmations a setter's standing is judged by, the revocations, the estate,
- * this host's key -- or a rule that waits its time (sec 1936) is due. A store
- * that cannot say where a slot stands (stamp 0) is read each second as before,
- * and anything else they hang on by once a minute. */
-#define RULES_READ_AGAIN_MS 60000u
-static const fzn_persist_slot_t rules_read_slots[] = { FZN_PERSIST_SETTING, FZN_PERSIST_GRANT, FZN_PERSIST_ROOT_CHANGE,
-	                                               FZN_PERSIST_ADMIN_CONFIRM };
-static struct {
-	uint64_t stamps[sizeof(rules_read_slots) / sizeof(rules_read_slots[0])];
-	uint64_t revocations, whole_ms;
-	uint8_t estate[FZN_PUBKEY_LEN], self[FZN_PUBKEY_LEN];
-	size_t reads, kept; /* how often read, and how often what was read stood */
-} rules_from;
-
-/* 1 where nothing the rules are read from has moved since `rules_from` was taken, 0 where it has; either way
- * `rules_from` is now. */
-static int rules_unmoved(uint64_t now)
-{
-	const fzn_persist_ops_t *store = node_settings.store;
-	int same = rules_here.read_ms && now < rules_from.whole_ms + RULES_READ_AGAIN_MS
-	           && !(heard_cells.next_ms && now >= heard_cells.next_ms);
-	uint8_t estate[FZN_PUBKEY_LEN] = { 0 }, self[FZN_PUBKEY_LEN] = { 0 };
-	uint64_t revocations = fzn_revocation_generation(node_apply.revocations);
-	size_t i;
-
-	for (i = 0; i < sizeof(rules_read_slots) / sizeof(rules_read_slots[0]); i++) {
-		const uint64_t stamp = store && store->stamp ? store->stamp(store->ctx, rules_read_slots[i]) : 0u;
-
-		same = same && stamp && stamp == rules_from.stamps[i];
-		rules_from.stamps[i] = stamp;
-	}
-	if (node_settings.estate)
-		memcpy(estate, node_settings.estate, FZN_PUBKEY_LEN);
-	if (routing_self)
-		memcpy(self, routing_self, FZN_PUBKEY_LEN);
-	same = same && revocations == rules_from.revocations && !memcmp(estate, rules_from.estate, sizeof(estate))
-	       && !memcmp(self, rules_from.self, sizeof(self));
-	rules_from.revocations = revocations;
-	memcpy(rules_from.estate, estate, sizeof(estate));
-	memcpy(rules_from.self, self, sizeof(self));
-	if (!same)
-		rules_from.whole_ms = now;
-	return same;
-}
+ * this host's key (`settings_unmoved`) -- or a rule that waits its time (sec
+ * 1936) is due. */
+static struct read_from rules_from;
 
 static void rules_read(void)
 {
@@ -49156,7 +49361,8 @@ static void rules_read(void)
 	if (rules_here.read_ms && now < rules_here.read_ms + 1000u)
 		return;
 	/* NOTHING THEY ARE READ FROM HAS MOVED: what was read stands, looked at again in a second. */
-	if (rules_unmoved(now)) {
+	if (settings_unmoved(&rules_from, now, SETTINGS_READ_AGAIN_MS) && rules_here.read_ms
+	    && !(heard_cells.next_ms && now >= heard_cells.next_ms)) {
 		rules_here.read_ms = now ? now : 1u;
 		rules_from.kept++;
 		return;
@@ -58606,6 +58812,7 @@ static void catalog_watch_said(void *ctx, const fzn_setting_t *st, fzn_setting_r
 static void catalog_watch_tend(void)
 {
 	static uint64_t next_ms, read_ms;
+	static struct read_from from;
 	const uint64_t now = mono_ms();
 	size_t i, k;
 
@@ -58616,8 +58823,11 @@ static void catalog_watch_tend(void)
 		catalog_watch_hear(&catalog_watches[i], now);
 		catalog_watch_reap(&catalog_watches[i], now);
 	}
-	if (now >= read_ms) {
-		read_ms = now + 3000u;
+	/* THE SETTINGS READ where one has moved (sec 2141), looked at each 3 s; and each 3 s
+	 * while one of them is gone and its watcher not yet ended, whose row goes then. */
+	for (i = k = 0; i < n_catalog_watches; i++)
+		k += catalog_watches[i].gone != 0;
+	if (now >= read_ms && (read_ms = now + 3000u, !settings_unmoved(&from, now, SETTINGS_READ_AGAIN_MS) || k)) {
 		for (i = 0; i < n_catalog_watches; i++)
 			catalog_watches[i].seen = 0;
 		(void)fzn_node_settings_each(&node_settings, catalog_watch_said, (void *)&now);
@@ -65124,6 +65334,19 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					round_parts_say(mono_ms() - round_began_ms);
 					say(FZN_ENTRY_DEBUG, "node/round", "a round's end, %llu ms",
 					    (unsigned long long)(mono_ms() - round_began_ms));
+					/* HOW OFTEN EVERY SETTING WAS WALKED, sec 2141, between two
+					 * rounds' ends: what an idle host of a large estate spends. */
+					{
+						static uint64_t walked, walked_ms;
+
+						if (walked_ms)
+							say(FZN_ENTRY_DEBUG, "node/round",
+							    "every setting walked %llu time(s) in the %llu ms since the round before",
+							    (unsigned long long)(fzn_node_settings_walks() - walked),
+							    (unsigned long long)(mono_ms() - walked_ms));
+						walked = fzn_node_settings_walks();
+						walked_ms = mono_ms();
+					}
 					/* PIECES ASKED AGAIN, sec 1214: said when any were, so a
 					 * lossy run shows the wants answered. */
 					{

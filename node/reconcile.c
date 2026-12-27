@@ -53,6 +53,8 @@ static int is(const uint8_t *m, size_t len, uint8_t type)
 
 /* ---- the server ------------------------------------------------------------ */
 
+static void buckets_query(uint8_t request[FZN_RECONCILE_BUCKETS_QUERY_LEN], uint8_t kind, uint32_t from);
+
 /* One class's ids, ascending, as answered. NOT THE ROUND'S OWN, which each
  * talk keeps (sec 2116): a node answering a peer while it is in the middle
  * of its own round -- or one process playing both sides, as a suite does --
@@ -879,6 +881,47 @@ size_t fzn_reconcile_answer_gated(const fzn_persist_ops_t *store, const fzn_hash
 	return fzn_reconcile_serve(&srv, request, request_len, reply, reply_cap);
 }
 
+/* A ROUND'S FIRST QUESTIONS, sec 2141, each answered as alone into its part. */
+static size_t answer_opening(const fzn_reconcile_server_t *srv, const uint8_t *request, size_t request_len,
+                             uint8_t *reply, size_t reply_cap)
+{
+	uint8_t one[FZN_RECONCILE_BUCKETS_QUERY_LEN];
+	size_t at = 3u, k, n, len;
+	uint32_t need = 0;
+	situ_msg_t m;
+	situ_view_t v, e;
+
+	if (request_len > FZN_RECONCILE_OPENING_QUERY_MAX || reply_cap < FZN_RECONCILE_REPLY_MIN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_reconcile_wire_fzn_reconcile_opening_query_required(request, (uint32_t)request_len, &need) != SITU_OK
+	    || need != request_len
+	    || fzn_reconcile_wire_fzn_reconcile_opening_query_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_opening_query_validate(v) != SITU_OK)
+		return 0;
+	n = fzn_reconcile_wire_fzn_reconcile_opening_query_count_get(v);
+	for (k = 0; k <= n; k++) {
+		if (reply_cap < at + 4u)
+			return 0;
+		one[0] = (uint8_t)FZN_CMD_RECONCILE;
+		one[1] = (uint8_t)FZN_RECONCILE_DIGEST_QUERY;
+		len = FZN_RECONCILE_DIGEST_QUERY_LEN;
+		if (k) {
+			if (fzn_reconcile_wire_fzn_reconcile_opening_query_kinds_at(v, (uint32_t)(k - 1u), &e) != SITU_OK)
+				return 0;
+			buckets_query(one, fzn_reconcile_wire_fzn_reconcile_kind_kind_get(e), 0u);
+			len = FZN_RECONCILE_BUCKETS_QUERY_LEN;
+		}
+		len = fzn_reconcile_serve(srv, one, len, reply + at + 4u, reply_cap - at - 4u);
+		fzn_put_be32(reply + at, (uint32_t)len);
+		at += 4u + len;
+	}
+	reply[0] = (uint8_t)FZN_CMD_RECONCILE;
+	reply[1] = (uint8_t)FZN_RECONCILE_OPENING;
+	reply[2] = (uint8_t)(n + 1u);
+	return at;
+}
+
 size_t fzn_reconcile_serve(const fzn_reconcile_server_t *srv, const uint8_t *request,
                            size_t request_len, uint8_t *reply, size_t reply_cap)
 {
@@ -890,6 +933,8 @@ size_t fzn_reconcile_serve(const fzn_reconcile_server_t *srv, const uint8_t *req
 	if (!store || !hash || !hash->hash || !request || !reply || request_len < 2u
 	    || request[0] != (uint8_t)FZN_CMD_RECONCILE)
 		return 0;
+	if (request[1] == (uint8_t)FZN_RECONCILE_OPENING_QUERY)
+		return answer_opening(srv, request, request_len, reply, reply_cap);
 	if (request[1] == (uint8_t)FZN_RECONCILE_BASE_QUERY)
 		return answer_base(journal, request, request_len, reply, reply_cap);
 	if (request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY)
@@ -1218,6 +1263,14 @@ struct fzn_reconcile_talk {
 	 * a peer listed and did not give is noted as its. */
 	int with;
 	uint8_t peer[FZN_PUBKEY_LEN];
+	/* THE PEER'S ANSWER TO THE ROUND'S FIRST QUESTIONS, sec 2141, and where in
+	 * it each is: the digest's, then the kinds'. NULL where it gave none. */
+	uint8_t *opening;
+	struct {
+		size_t at, len;
+		uint8_t kind;
+	} parts[1u + FZN_RECONCILE_OPENING_KINDS];
+	size_t n_parts;
 	/* What the class round lacks of one class, grown to it up to
 	 * FZN_HOLDINGS_MAX, and those of them applied, as many as it lacks --
 	 * both let go when the exchange ends (sec 2126). Calloc'd whole at a
@@ -1531,6 +1584,7 @@ void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t)
 	round_let_go(t);
 	free(t->ids_buf);
 	free(t->own_buckets);
+	free(t->opening);
 	free(t->peer_buckets);
 	free(t->peer_ids);
 	free(t);
@@ -1555,6 +1609,78 @@ static void talk_begin(fzn_reconcile_talk_t *t, int (*go)(fzn_reconcile_talk_t *
 	t->reply_len = 0;
 }
 
+size_t fzn_reconcile_opening(const uint8_t *kinds, size_t n, uint8_t *request, size_t cap)
+{
+	if ((n && !kinds) || n > FZN_RECONCILE_OPENING_KINDS || !request || cap < 3u + n)
+		return 0;
+	request[0] = (uint8_t)FZN_CMD_RECONCILE;
+	request[1] = (uint8_t)FZN_RECONCILE_OPENING_QUERY;
+	request[2] = (uint8_t)n;
+	if (n)
+		memcpy(request + 3, kinds, n);
+	return 3u + n;
+}
+
+int fzn_reconcile_talk_opened(fzn_reconcile_talk_t *t, const uint8_t *kinds, size_t n, const uint8_t *reply,
+                              size_t reply_len)
+{
+	uint32_t need = 0;
+	situ_msg_t m;
+	situ_view_t v, e;
+	size_t k;
+
+	if (!t)
+		return 0;
+	free(t->opening);
+	t->opening = NULL;
+	t->n_parts = 0;
+	if (!reply || (n && !kinds) || n > FZN_RECONCILE_OPENING_KINDS || !is(reply, reply_len, (uint8_t)FZN_RECONCILE_OPENING)
+	    || reply_len > UINT32_MAX
+	    || fzn_reconcile_wire_fzn_reconcile_opening_required(reply, (uint32_t)reply_len, &need) != SITU_OK
+	    || need != reply_len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_reconcile_wire_fzn_reconcile_opening_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_opening_validate(v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_opening_count_get(v) != n + 1u || !(t->opening = malloc(reply_len)))
+		return 0;
+	memcpy(t->opening, reply, reply_len);
+	for (k = 0; k <= n; k++) {
+		if (fzn_reconcile_wire_fzn_reconcile_opening_parts_at(v, (uint32_t)k, &e) != SITU_OK)
+			break;
+		t->parts[k].at = (size_t)(fzn_reconcile_wire_fzn_reconcile_part_bytes_ptr(e) - reply);
+		t->parts[k].len = fzn_reconcile_wire_fzn_reconcile_part_len_get(e);
+		t->parts[k].kind = k ? kinds[k - 1u] : 0u;
+	}
+	t->n_parts = k;
+	return 1;
+}
+
+/* THE REQUEST JUST WRITTEN, ANSWERED ALREADY as the round opened: its answer into
+ * the step's, or 0. The digest is asked once; a kind's first page by its fetch
+ * and by its push, both of the peer as it stood -- what is pushed to it that it
+ * took since, it says it holds. */
+static int opened(fzn_reconcile_talk_t *t)
+{
+	size_t k;
+
+	for (k = 0; k < t->n_parts; k++) {
+		uint8_t one[FZN_RECONCILE_BUCKETS_QUERY_LEN];
+
+		if (!t->parts[k].len)
+			continue;
+		if (k)
+			buckets_query(one, t->parts[k].kind, 0u);
+		if (k ? t->request_len == sizeof(one) && memcmp(t->request, one, sizeof(one)) == 0
+		      : t->request_len == FZN_RECONCILE_DIGEST_QUERY_LEN && t->request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY) {
+			t->reply = t->opening + t->parts[k].at;
+			t->reply_len = t->parts[k].len;
+			return 1;
+		}
+	}
+	return 0;
+}
+
 int fzn_reconcile_talk_step(fzn_reconcile_talk_t *t, const uint8_t *reply, size_t reply_len, uint8_t *request,
                             size_t cap, size_t *request_len, fzn_reconcile_err_t *err)
 {
@@ -1569,6 +1695,8 @@ int fzn_reconcile_talk_step(fzn_reconcile_talk_t *t, const uint8_t *reply, size_
 	t->reply_len = t->asked && reply ? reply_len : 0u;
 	t->asked = 0;
 	r = t->go(t);
+	while (r == STEP_ASK && opened(t))
+		r = t->go(t);
 	/* A REQUEST THE CALLER CANNOT CARRY is one never answered: the exchange
 	 * ends as for a peer that did not answer. */
 	while (r == STEP_ASK && (!request || !request_len || t->request_len > cap)) {

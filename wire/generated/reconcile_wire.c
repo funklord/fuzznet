@@ -11,6 +11,9 @@
 static situ_err_t fzn_reconcile_wire_fzn_reconcile_object_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_reconcile_wire_fzn_reconcile_objects_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_reconcile_wire_fzn_reconcile_objects_objects_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_reconcile_wire_fzn_reconcile_part_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_parts_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
 
 situ_err_t fzn_reconcile_wire_fzn_reconcile_digest_query_check(situ_view_t view, uint32_t *which)
 {
@@ -1470,6 +1473,275 @@ situ_err_t fzn_reconcile_wire_fzn_reconcile_item_took_ruled_validate(situ_view_t
 	return fzn_reconcile_wire_fzn_reconcile_item_took_ruled_check(view, NULL);
 }
 
+situ_err_t fzn_reconcile_wire_fzn_reconcile_kind_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_KIND_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_kind.kind [max = 3] */
+	if (fzn_reconcile_wire_fzn_reconcile_kind_kind_get(view) > 3) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_KIND_KIND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_kind_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_kind_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_query_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening_query.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_query_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening_query.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_opening_query_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening_query.type [must_eq = 27] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_query_type_get(view) != 27) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening_query.count [max = 4] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_query_count_get(view) > 4) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening_query.kinds: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 3u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u])))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_KINDS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening_query.kinds: each `fzn_reconcile_kind` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]));
+		uint32_t run_at = 3u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = FZN_RECONCILE_WIRE_FZN_RECONCILE_KIND_SIZE_FIXED;
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_reconcile_wire_fzn_reconcile_kind_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_QUERY_KINDS_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_query_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_opening_query_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_part_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_PART_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_part.bytes: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 4u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 0u))))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_PART_BYTES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_part_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_part_check(view, NULL);
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_reconcile_wire_fzn_reconcile_opening_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_opening_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.type [must_eq = 28] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_type_get(view) != 28) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.count [min = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_count_get(view) < 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.count [max = 5] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_count_get(view) > 5) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.parts: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	if (!fzn_reconcile_wire_fzn_reconcile_opening_parts_fits(view)) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_PARTS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening.parts: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 3u) < (fzn_reconcile_wire_fzn_reconcile_opening_parts_span(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_PARTS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening.parts: each `fzn_reconcile_part` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[2u]));
+		uint32_t run_at = 3u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = fzn_reconcile_wire_fzn_reconcile_part_extent(element);
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_reconcile_wire_fzn_reconcile_part_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_PARTS_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_validate(situ_view_t view)
+{
+	return fzn_reconcile_wire_fzn_reconcile_opening_check(view, NULL);
+}
+
 situ_err_t fzn_reconcile_wire_fzn_reconcile_row_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -1968,6 +2240,175 @@ static situ_err_t fzn_reconcile_wire_fzn_reconcile_objects_check_fast(situ_view_
 		return SITU_ERR_BOUNDS;
 	}
 	/* fzn_reconcile_objects.objects: each `fzn_reconcile_object` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	return SITU_OK;
+}
+
+static situ_err_t fzn_reconcile_wire_fzn_reconcile_part_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	(void)depth;
+	uint32_t at = 0u;
+	uint32_t term;
+
+	*span = 0u;
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_PART_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (4u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 4u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 0u)));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_PART_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_part.bytes: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 4u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 0u))))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_PART_BYTES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_parts_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_reconcile_wire_fzn_reconcile_opening_parts_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_reconcile_wire_fzn_reconcile_part_check_fast(element, NULL, 1, &size, depth);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	if (n != total) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_reconcile_wire_fzn_reconcile_opening_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t e_parts = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (3u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 3u;
+	ok = fzn_reconcile_wire_fzn_reconcile_opening_parts_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_parts = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening.version [must_eq = 6] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_version_get(view) != 6) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.type: `fzn_reconcile_type` rejects unknown values (section 8.7) */
+	if (!fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_wire_fzn_reconcile_opening_type_get(view))) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.type [must_eq = 28] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_type_get(view) != 28) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.count [min = 1] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_count_get(view) < 1) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.count [max = 5] */
+	if (fzn_reconcile_wire_fzn_reconcile_opening_count_get(view) > 5) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_reconcile_opening.parts: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	/* fzn_reconcile_opening.parts: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 3u) < (e_parts)) {
+		*which = FZN_RECONCILE_WIRE_FZN_RECONCILE_OPENING_PARTS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_reconcile_opening.parts: each `fzn_reconcile_part` the run holds, through its
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	return SITU_OK;
