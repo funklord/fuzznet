@@ -108355,7 +108355,7 @@ never from within the send. No step knows of it.
 - **What was said as the round began is let go** once anything is sent that peer but these questions:
   a record pushed to it may be a key's, a revocation's or a group's (`opening_moved`).
 - **A host from before this** answers in words: each question goes alone, in the same talk, and it is
-  sent no opening for 32 rounds, as with the sums (sec 2075). No level (sec 2147) is needed.
+  sent no opening for 32 rounds, as with the sums (sec 2075). No level (sec 2167) is needed.
 - The parts are judged, admitted and let go under load one by one, as the messages they are.
 
 **Sums as long as one bucket** (`fzn_buckets_even`): as many buckets as make the sums and one bucket's
@@ -109310,3 +109310,35 @@ two words. Both are the text leg's alone.
 and then as a node of before is asked, by the verb; the calls that want another user in it are
 refused in the node's words. Sabotage: `group-id-refused-unasked`, `group-id-shown-unnamed`,
 `group-id-cut-in-a-listing`.
+
+## 2147. Old hosts and new ones in one estate, every live script, 2026-12-28 {#mixed-builds}
+
+Status:  settled 2026-12-28
+Decides: mixed-builds
+
+**Why.** A person updates one device at a time, and each program carries the fuzznet it was built
+with, so old and new hosts speak to each other for weeks. Every live script ran one build alone.
+
+**`make livecheck-mixed OLD_BUILD=TREE TURN=0..4`** runs an older commit's own live scripts with half
+its hosts of that build and half of this one (`tool/live_mixed.py`; which half, by the store's
+name). The older scripts, because they ask only for what the older build has.
+
+**Measured against 800ee47c**, the build fuzzypickles and netcfgd carried, both halves in turn: 141
+and 143 of 170 pass. Each other failure was read, and run again with both hosts old and with both
+new:
+
+| cause | scripts | what comes of it |
+|---|---|---|
+| shares name their people otherwise (sec 2088) | shares, share_soon, share_sibling, share_outlives, many_shared, browse, apart, groups | nothing newly shared passes between the two until both are updated |
+| a group's hosts are listed by its acts (sec 2040) | group_hosts | an old host does not hear a host added since |
+| a rule's envelope (sec 2068) | load, load_turns, rejoin | mended by sec 2167: an older host is told in the form it reads |
+| found by this run, and mended | catalog_pull, hostup, keep, halt | secs 2161, 2166, 2169, 2175 |
+| the old build's own fault, mended since | other_user, named | as with every host old |
+| a bound, a word or a program the older script had otherwise | faults, memory, lan, visit_ext, node_cli, rpc, device, lamp, quiet_round, sibling_call, session | nothing |
+| the load beside it | many_groups, import_step, here, call_path, tcp | nothing; passed alone |
+
+**The first two stay.** Both carry what the old form could not say, and an old host that took them
+for the old would share with the wrong person. A person is told: an alarm on each side names the
+host to update (sec 2167).
+
+**Not run by any gate**: it wants an older tree built, and reading.

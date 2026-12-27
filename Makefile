@@ -2707,7 +2707,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d $(QTTY_VIEW_OBJS:.o=.d)
 
-.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all livecheck-mixed check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -9842,6 +9842,17 @@ livecheck-versions: $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	 || { echo "livecheck-versions: OLD_BUILD must name a build of $(CALL_OLD_REV) holding fuzznetd and fuzznet; the Makefile says how" >&2; exit 2; }
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_call_versions.py $(FUZZNETD) $(BUILD_DIR)/fuzznet \
 	 $(OLD_BUILD)/fuzznetd $(OLD_BUILD)/fuzznet
+
+# AN OLDER BUILD'S LIVE SCRIPTS WITH HALF THE HOSTS OF THIS ONE, sec 2147: old and
+# new programs of one estate speak to each other for weeks. OLD_BUILD is that
+# commit's own tree -- a consumer's, best -- with fuzznetd, faults/fuzznetd and
+# fuzznet built in it, and TURN says which half is old, 0 to 3, or 4 for all of them. A
+# failure is read: some scripts read words that are said otherwise since.
+TURN ?= 0
+livecheck-mixed: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
+                 $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults $(BUILD_DIR)/local/test/rpc_threads_test
+	@test -n "$(OLD_BUILD)" || { echo "livecheck-mixed: OLD_BUILD must name a build holding fuzznetd and faults/fuzznetd" >&2; exit 2; }
+	@MAKE="$(MAKE_UNMARKED)" python3 tool/live_mixed.py $(BUILD_DIR) $(OLD_BUILD) $(TURN) $(LIVE_JOBS)
 
 # A MEMBER ADDED WHILE A HOST IS OLD, AND THAT HOST UPDATED, sec 2076: the old
 # host took an ADD naming the newcomer's hosts without listing them, and once
