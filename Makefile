@@ -7840,7 +7840,11 @@ TEST_BINS += $(BUILD_DIR)/sim/test/network_test $(MONO_REAL) $(MONO_PROV) \
 $(TEST_BINS): $(FLOG_OBJS)
 
 runtests: $(TEST_BINS)
-	@for t in $(TEST_BINS); do echo "running $$t"; $$t || exit 1; done
+	@# PAST A FAILURE WITH RUN_ALL=1 (sec 2128), `sancheck`'s: stopped at the
+	@# first, it ran none of the 115 binaries after one for a month.
+	@failed=; for t in $(TEST_BINS); do echo "running $$t"; \
+		$$t || { [ -n "$(RUN_ALL)" ] || exit 1; failed="$$failed $$t"; }; done; \
+	 [ -z "$$failed" ] || { echo "runtests: FAILED --$$failed"; exit 1; }
 	@# SAY WHEN THE MONOCYPHER BINDINGS WERE NOT BUILT, rather than leaving
 	@# their absence to look like their success. Skipped, the three bindings
 	@# are not compiled at all, and a run that never mentions them reads
@@ -8507,7 +8511,7 @@ sancheck:
 	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }
 	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
 	@echo "sancheck: the suite under AddressSanitizer and UBSan"
-	@$(MAKE) --no-print-directory runtests BUILD_DIR=$(BUILD_DIR)-san SANITIZE=1
+	@$(MAKE) --no-print-directory runtests BUILD_DIR=$(BUILD_DIR)-san SANITIZE=1 RUN_ALL=1
 
 # EVERY LIVE SCRIPT, whatever fails, several at a time, sec 1849: an hour or so,
 # where `livecheck` is many and ends at the first failure. LIVE_JOBS=N at once.

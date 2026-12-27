@@ -935,11 +935,11 @@ static void test_an_unserved_frame(void)
 	wrong = other;
 	memset(wrong.recv_key, 0x74, sizeof(wrong.recv_key));
 	memset(&unserved, 0, sizeof(unserved));
+	memset(&state, 0, sizeof(state));
 	if (!bound(&ufd, &to) || !bound(&sfd, &to_sender)) {
 		ok(0, "the datagram sockets would not bind");
 		goto out;
 	}
-	memset(&state, 0, sizeof(state));
 	state.listen_fd = -1;
 	state.udp_fd = ufd;
 	state.hash = &hash;
@@ -983,6 +983,7 @@ out:
 		fzn_udp_close(ufd);
 	if (sfd >= 0)
 		fzn_udp_close(sfd);
+	fzn_node_serve_release(&state);
 }
 
 int main(void)
