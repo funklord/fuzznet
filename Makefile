@@ -8675,11 +8675,13 @@ style: $(OBJS)
 	@# kept apart so it can be retired (sec 1278). The seventh:
 	@# `tool/year_probe.c`, what a year's store costs the client, built by
 	@# `livecheck` for tool/live_year.py (sec 2007).
+	@# The eighth: `tool/san_control.c`, which does wrong on purpose so that
+	@# `livecheck-san` proves its sanitizer reports, built by that alone (sec 2129).
 	@# And the log's packing, listed whether or not this machine has zstd to
 	@# build it with: without, style failed on the NAS for no fault of a file's.
 	@known=" $(SRCS) $(PROG_SRCS) $(TEST_SRCS) $(GEN_SRCS) $(GEN_TEST_SRCS) $(MONO_SRCS) $(MONO_TSRC) \
 	         $(FLOG_TSRC) tool/consumer_check.c qr/test/qr_quirc_check.c \
-	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c tool/year_probe.c $(BOARD_SRCS) \
+	         qr/decode.c qr/test/decode_test.c tool/rpc_probe.c tool/sticker_convert.c tool/year_probe.c tool/san_control.c $(BOARD_SRCS) \
 	         term/png_decode.c term/test/png_decode_test.c term/jpeg_decode.c term/test/jpeg_decode_test.c \
 	         $(LOG_PACK_SRCS) $(LOG_PACK_TSRC) "; \
 	unlisted=; n=0; \
