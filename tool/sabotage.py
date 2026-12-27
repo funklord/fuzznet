@@ -482,6 +482,27 @@ SABOTAGES = [
 		"live_rrpc_wide e only: a program whose offer does not say it answers wide is asked so -- sec 2148",
 	),
 	(
+		"call-client-gone-unended",
+		"node/daemon.c",
+		"\tlive_clients_tend();\n}\n",
+		"}\n",
+		"live_call u only: a call whose window died stands for as long as its host does -- sec 2151",
+	),
+	(
+		"call-never-carried-ended",
+		"node/daemon.c",
+		"\t\tif (!k->used || !k->client_ms || k->has_sibling",
+		"\t\tif (!k->used || k->has_sibling",
+		"live_call u only: a call no client here ever carried -- one answered on the command line -- is ended as though its window had died -- sec 2151",
+	),
+	(
+		"call-reader-uncounted",
+		"node/daemon.c",
+		"\t\tif (k)\n\t\t\tlive_client_here(call);\n",
+		"",
+		"live_call u only: a client that only reads a call's frames by the text verb is not counted as in it, so its call stands once it is gone -- sec 2151",
+	),
+	(
 		"rrpc-wide-no-old-way",
 		"node/daemon.c",
 		"\tif (call_memory[m].wide)\n\t\treturn 0;\n\tif (answered_lately(pt))\n",

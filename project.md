@@ -106985,3 +106985,40 @@ the source's version. Sabotage: `file-catalog-serve-busy-stands`.
 **Left:** a grant's blobs are answered by store and root hash, not by the grant's part of the tree;
 the asker needs the 32-byte hash. A granted host that keeps asking for new parts takes turns with
 the others and slows them. Parts made for pulls stay in the source's store.
+
+## 2151. A call whose window died is ended by its host, 2026-12-27 {#call-unattended}
+
+Status:  settled 2026-12-27
+Decides: call-unattended
+
+**From fuzzypickles, seen on an emulator:** Android died 40 s into a call and took bo's window
+with it. Bo's node lived and went on answering, so ana's bar said "In a call with bo, 21:06 (they
+lose 0%, 6 ms round trip)" and her microphone stayed open, for 22 minutes, to nobody. What a call
+is dropped for -- nothing heard of the other end for FZN_LIVE_IDLE_S, sec 1997 -- hears the host,
+and a host that is there says so each second (sec 1875).
+
+**Decided:** the host the window died at ends the call, as a hang-up, once no client there has
+carried it for 30 s (FZND_LIVE_CLIENT_GONE_MS). A client carries a call when it sends a frame of
+it, reads what came, or holds a media channel of it. Thirty seconds, so that a window started again
+takes the call up where it was, as a host that is lost for a while does.
+
+- **Only a call that had a client.** One answered by `set call ID answer` with no sound of its
+  own is as it was: nothing tells its person's going from there never having been a window.
+- **A phone in a telephone call, or with its microphone taken,** goes on sending silence and saying
+  AWAY (secs 2105, 2110), so it carries the call throughout.
+- **A call taken on another of the user's devices** (sec 1025) has its client there, and is judged
+  there.
+- At that host the call ended `unattended`, said as "the window it was in is gone"; at the other
+  end it is a hang-up, a word every host knows. In the history it is a call answered, for as long
+  as it stood.
+
+*Rejected:* saying so to the other end and leaving the call up -- the microphone stays open to
+nobody until a person looks at the bar, which is the fault; and asking the client each few seconds
+whether it is there -- it says so already, fifty times a second.
+
+**Tests:** `live_call` u: a call up at B stands 9 s with no client and 9 s while one reads it, and
+is over at both ends within the time (6 s there) of its last read, `unattended` at B and `hung-up` at
+A. Sabotage: `call-client-gone-unended`, `call-never-carried-ended`, `call-reader-uncounted` (u only).
+
+**Left:** a window that hangs without dying keeps its media channel open, and so its call, until enough comes
+in on the channel to fill it, when it is closed as fallen behind.

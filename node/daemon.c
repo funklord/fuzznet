@@ -36516,6 +36516,9 @@ static struct live_kept {
 	uint8_t (*others)[FZN_PUBKEY_LEN];
 	size_t n_others;
 	uint16_t others_total;
+	/* WHEN A CLIENT HERE LAST CARRIED ITS SOUND OR PICTURE, sec 2151: sent a
+	 * frame, read what came, or held a channel of it. 0 where none ever did. */
+	uint64_t client_ms;
 	int used;
 } *live_kept;
 static size_t live_kept_cap;
@@ -36553,6 +36556,19 @@ static struct live_kept *kept_of(const uint8_t call[FZN_LIVE_CALL_LEN], int make
 	memcpy(free_one->call, call, FZN_LIVE_CALL_LEN);
 	free_one->used = 1;
 	return free_one;
+}
+
+/* HOW LONG A CALL STANDS WITH NO CLIENT, sec 2151, that had one: a window
+ * started again within it takes the call up where it was. */
+#define FZND_LIVE_CLIENT_GONE_MS 30000u
+
+/* A CLIENT OF THIS HOST'S CARRIES `call`, now. */
+static void live_client_here(const uint8_t call[FZN_LIVE_CALL_LEN])
+{
+	struct live_kept *k = kept_of(call, 1);
+
+	if (k)
+		k->client_ms = mono_ms();
 }
 
 static void kept_drop(const uint8_t call[FZN_LIVE_CALL_LEN])
@@ -44509,6 +44525,39 @@ static void live_end(fzn_live_call_t *c, const char *why)
 	fzn_live_end(&node_calls, c);
 }
 
+/* A CALL UP WHOSE CLIENT IS GONE, ended, sec 2151: this node goes on answering for
+ * it, so the other end hears a call that stands, and keeps its microphone open to
+ * nobody. Only one that had a client here: one answered on the command line, with
+ * no sound of its own, has nothing to miss, and one on another of this user's
+ * devices has its client there. */
+static void live_clients_tend(void)
+{
+	const uint64_t now = mono_ms(), most = FZN_TUNE("CLIENT_GONE_MS", FZND_LIVE_CLIENT_GONE_MS, 600000u);
+	uint8_t word[FZN_LIVE_HEAD_LEN];
+	size_t i, m, n;
+
+	for (i = 0; i < n_media_channels; i++)
+		if (fzn_live_find(&node_calls, media_channels[i]->call))
+			live_client_here(media_channels[i]->call);
+	for (i = 0; i < live_kept_cap; i++) {
+		struct live_kept *k = &live_kept[i];
+		fzn_live_call_t *c;
+
+		if (!k->used || !k->client_ms || k->has_sibling || now - k->client_ms < most
+		    || !(c = fzn_live_find(&node_calls, k->call)) || c->state != FZN_LIVE_UP)
+			continue;
+		say(FZN_ENTRY_NOTE, "node/call", "a call up is ended: no window or program here has sent or read its sound or picture "
+		    "for %llu ms, and the other end would speak to nobody", (unsigned long long)(now - k->client_ms));
+		n = live_bare(FZN_LIVE_HANGUP, k->call, word);
+		for (m = 0; n && m < k->n_participants; m++)
+			if (k->participants[m].joined || k->participants[m].ringing)
+				live_say_ending(k->participants[m].host, word, n);
+		if (n && !k->n_participants)
+			live_say_ending(c->host, word, n);
+		live_end(c, "unattended");
+	}
+}
+
 /* THE ONE OTHER USER OF A CALL OF ITS OWN, into `who`: 0 for a group's call,
  * one of several users, or one whose other end this host cannot say. */
 static int call_one_user(const fzn_live_call_t *r, uint8_t who[FZN_PUBKEY_LEN])
@@ -45391,6 +45440,7 @@ static void live_pump(void)
 	}
 	if (node_calls.n)
 		(void)fzn_live_expire(&node_calls, wall_clock(), live_gone, NULL);
+	live_clients_tend();
 }
 
 /* WHETHER `contact_targets[t]` IS RUNG for `who`: a host of theirs that answers this one, or
@@ -45877,6 +45927,7 @@ static const char *call_frame_put(fzn_live_call_t *c, uint8_t stream, uint32_t s
 	*malformed = 0;
 	if (c->state != FZN_LIVE_UP)
 		return "the call is not up";
+	live_client_here(c->call);
 	memset(&lw, 0, sizeof(lw));
 	lw.kind = FZN_LIVE_FRAME;
 	memcpy(lw.call, c->call, FZN_LIVE_CALL_LEN);
@@ -46036,6 +46087,8 @@ static int local_call_media(int fd, situ_view_t v, unsigned kind)
 
 		if (fzn_call_message_body_frames_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a frames request"), 0;
+		if (kept)
+			live_client_here(call);
 		from = call_frames_start(kept, fzn_call_frames_from_get(b));
 		if (fzn_call_frames_row_build(row, sizeof(row), total, from, &row_len) != SITU_OK
 		    || fzn_call_message_build_frames_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, call, row, row_len, &k)
@@ -46503,7 +46556,9 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				from = from * 10u + (uint64_t)(w[i] - '0');
 			if (i != w_len)
 				return (size_t)snprintf(reply, cap, "malformed list frame ID [FROM]\n");
-		}
+		}		if (k)
+			live_client_here(call);
+
 		from = call_frames_start(k, from);
 		n = (size_t)snprintf(reply, cap, "ok %llu %llu", (unsigned long long)total,
 		                     (unsigned long long)from);

@@ -11515,6 +11515,7 @@ const char *fzn_rpc_ended_words(const char *reason) {
 		{"no-answer", "not answered"},
 		{"busy", "busy"},
 		{"gone", "the other end went away"},
+		{"unattended", "the window it was in is gone"},
 		{"unreachable", "could not be reached"},
 		{"crossed", "joined with the call rung the other way at the same moment"},
 		{"ended", "ended"},

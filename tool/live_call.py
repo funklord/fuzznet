@@ -39,6 +39,10 @@ contact's. Each host's own client is a caller on its socket.
        drops it as unreachable (sec 1062)
     i2 A rings B, B answers and is stopped: A ends the call up as `gone`, not
        `ended` (sec 1997)
+    u  a call up whose window at B dies, B's host still there: ended by B after
+       its time (6 s here, 30 otherwise) as `unattended`, and at A as hung up, where
+       it stood for ever and A's microphone with it; the same call stood while B's
+       client read it, and before any client carried it at all (sec 2151)
     j  B started again and rung, so A holds a session with it; B restarted, and A
        rings it at once: B holds the ring within 12 s. A restarted host keeps none
        of its sessions, and rings said on one it forgot were lost (sec 1072)
@@ -678,6 +682,20 @@ def main(argv):
 			print("livecheck: k2: each end's history holds f's call answered and k's %s, "
 			      "newest first, each from its own side" % "unanswered")
 
+			def ring_b(rung):
+				"""A rings B once more: 1 once B holds it, its id then in `rung`."""
+				got = ask(socks["a"], "add call bea audio").split()
+				if len(got) != 2 or got[0] != "ok":
+					return 0
+				rung[:] = got
+				held_by = time.monotonic() + 8.0
+				while time.monotonic() < held_by:
+					if calls(socks["b"]).get(got[1]) == "ringing-in":
+						return 1
+					time.sleep(0.2)
+				ask(socks["a"], "set call %s hangup" % got[1])
+				return 0
+
 			# i2: A CALL UP WHOSE OTHER END WENT, sec 1997 (fuzzypickles' media
 			# walk: "ended -- ended"): A rings B, B answers, B is stopped; A
 			# ends the call within 45 s, and says it ended as gone.
@@ -696,8 +714,36 @@ def main(argv):
 				raise failed("i2: A's get call answered %r, not gone" % got)
 			print("livecheck: i2: B stopped in a call, A ended it as gone after %.1f s"
 			      % (time.monotonic() - began))
-			started["b"] = daemon(run, "b", dirs["b"], socks["b"],
-			                      extra=["--udp-port=" + port["b"]])
+			os.environ["FZN_TUNE_CLIENT_GONE_MS"] = "6000"
+			try:
+				started["b"] = daemon(run, "b", dirs["b"], socks["b"],
+				                      extra=["--udp-port=" + port["b"]])
+			finally:
+				del os.environ["FZN_TUNE_CLIENT_GONE_MS"]
+
+			# u: A WINDOW GONE FROM A CALL ITS HOST STILL ANSWERS FOR, sec 2151.
+			def up_at_both(why):
+				for who in ("a", "b"):
+					if calls(socks[who]).get(rung[1]) != "up":
+						raise failed("u: %s, and %s holds it no more: %r" % (why, who.upper(), ask(socks[who], "get call %s" % rung[1])))
+
+			until("u: B, started again, was never rung", lambda: ring_b(rung), 60.0)
+			expect(socks["b"], "b", "set call %s answer" % rung[1], "ok")
+			until("u: A never held the call up", lambda: calls(socks["a"]).get(rung[1]) == "up")
+			time.sleep(9.0)
+			up_at_both("no client carried the call yet")
+			for k in range(9):
+				ask(socks["b"], "list frame %s" % rung[1])
+				time.sleep(1.0)
+			up_at_both("B's client read it each second for 9 s")
+			began = time.monotonic()
+			until("u: B's window gone, the call still stood after 20 s",
+			      lambda: rung[1] not in calls(socks["b"]) and rung[1] not in calls(socks["a"]), 20.0)
+			took = time.monotonic() - began
+			said = [ask(socks[who], "get call %s" % rung[1]).strip() for who in ("b", "a")]
+			if said != ["ok ended unattended", "ok ended hung-up"] or took < 3.0:
+				raise failed("u: ended after %.1f s, B and A saying %r" % (took, said))
+			print("livecheck: u: B's window gone from a call, its host there: ended after %.1f s, at A as hung up" % took)
 
 			# l: RINGS GUARDED, sec 1074.
 			expect(socks["b"], "b", "set setting host call/ring-burst 2", "ok")

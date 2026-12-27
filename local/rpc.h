@@ -1452,7 +1452,7 @@ int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count)
 /* WHY A CALL ENDED, `get call ID` (fuzznet sec 1082): the node keeps a call
  * it ended for 30 s with its reason, so a client that saw one leave `list
  * call` can say why. REASON receives the node's word -- declined, hung-up,
- * no-answer, busy, gone, unreachable or ended -- or "" while the call is
+ * no-answer, busy, gone, unreachable, unattended (sec 2151) or ended -- or "" while the call is
  * still live. An error, the node's words, when it knows no such call. */
 #define FZN_RPC_REASON_MAX 24
 int fzn_rpc_ended(fzn_rpc_t *c, const char *id, char *reason, size_t cap);
