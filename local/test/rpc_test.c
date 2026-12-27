@@ -2740,6 +2740,20 @@ static void test_moved_verbs_in_binary(void)
 	              && ack.asked[0][0] == 0x0a && ack.asked[0][1] == 0x88 && ack.asked[0][2] == 5u
 	              && memcmp(ack.asked[0] + 3, "alice", 5) == 0 && ack.asked[0][8] == 0x0c,
 	      "a line taken back was not asked in the schema's bytes");
+	/* A LINE LET GO AND A CONVERSATION CLEARED, secs 2158 and 2159. */
+	{
+		static struct bscript gone;
+
+		status_onto(&gone, 0, FZN_STATUS_OK, NULL);
+		status_onto(&gone, 1, FZN_STATUS_OK, NULL);
+		bon(&c, &gone);
+		CHECK(fzn_rpc_message_let_go(&c, "alice", 5, 0, id16) == FZN_RPC_OK && gone.asked_len[0] == 2u + 1u + 5u + 1u + 16u
+		              && gone.asked[0][1] == 0xb4 && gone.asked[0][8] == 2u && gone.asked[0][9] == 0x0c
+		              && fzn_rpc_conversation_clear(&c, "@team", 5) == FZN_RPC_OK && gone.asked_len[1] == 8u
+		              && gone.asked[1][1] == 0xb5 && gone.asked[1][3] == '@',
+		      "a line let go or a conversation cleared was not asked in the schema's bytes");
+		bon(&c, &ack);
+	}
 	CHECK(fzn_rpc_mail_read_set(&c, id32, 1, &changed) == FZN_RPC_OK && !changed && ack.asked[1][1] == 0x8b
 	              && ack.asked[1][2] == 0xab && ack.asked[1][34] == 1u,
 	      "a mail marked read at its mark was not read as unchanged");

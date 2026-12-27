@@ -164,12 +164,72 @@ static int item_add(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t e
 	return err == FZN_BUCKETS_OK || err == FZN_BUCKETS_GONE;
 }
 
+/* ITEMS OF LINES LET GO, sec 2158, taken out of the exchange. */
+static int item_sweep(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+                      int (*judge)(void *judge_ctx, const uint8_t *id, const uint8_t *item, size_t len), void *judge_ctx)
+{
+	fzn_node_messages_t *nm = (fzn_node_messages_t *)ctx;
+	const fzn_buckets_kind_t from = aside ? FZN_BUCKETS_ASIDE : FZN_BUCKETS_MESSAGES;
+	size_t went = 0;
+
+	return fzn_buckets_sweep(&nm->buckets, from,
+	                         to == FZN_MESSAGES_ITEMS_AWAY    ? from
+	                         : to == FZN_MESSAGES_ITEMS_ASIDE ? FZN_BUCKETS_ASIDE
+	                                                          : FZN_BUCKETS_MESSAGES,
+	                         contact, epoch, judge, judge_ctx, &went)
+	       == FZN_BUCKETS_OK;
+}
+
+static int none_stays(void *ctx, const uint8_t *id, const uint8_t *item, size_t len)
+{
+	(void)ctx;
+	(void)id;
+	(void)item;
+	(void)len;
+	return 0;
+}
+
 static int item_drop(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch)
 {
 	fzn_node_messages_t *nm = (fzn_node_messages_t *)ctx;
 
-	return fzn_buckets_drop(&nm->buckets, FZN_BUCKETS_MESSAGES, contact, epoch)
-	       == FZN_BUCKETS_OK;
+	/* AND WHAT WAS SET ASIDE OF IT, sec 2158: a month let go is let go whole. */
+	return fzn_buckets_drop(&nm->buckets, FZN_BUCKETS_MESSAGES, contact, epoch) == FZN_BUCKETS_OK
+	       && item_sweep(ctx, contact, epoch, 1, FZN_MESSAGES_ITEMS_AWAY, none_stays, NULL);
+}
+
+/* THE MONTHS `contact` HAS ITEMS IN, sec 2158, kept or set aside, each once. */
+static int item_months(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t **months, size_t *n)
+{
+	static const fzn_buckets_kind_t KIND[2] = { FZN_BUCKETS_MESSAGES, FZN_BUCKETS_ASIDE };
+	fzn_node_messages_t *nm = (fzn_node_messages_t *)ctx;
+	fzn_bucket_t *list = NULL;
+	size_t room = 0, count = 0, i, k, w;
+
+	*months = NULL;
+	*n = 0;
+	for (k = 0; k < 2u; k++) {
+		uint32_t *more;
+
+		if (fzn_buckets_list_all(&nm->buckets, KIND[k], &list, &room, &count) != FZN_BUCKETS_OK
+		    || !(more = realloc(*months, (*n + count + 1u) * sizeof(**months)))) {
+			free(list);
+			free(*months);
+			*months = NULL;
+			return 0;
+		}
+		*months = more;
+		for (i = 0; i < count; i++) {
+			if (!same_key(list[i].subject, contact))
+				continue;
+			for (w = 0; w < *n && (*months)[w] != list[i].month; w++)
+				;
+			if (w == *n)
+				(*months)[(*n)++] = list[i].month;
+		}
+	}
+	free(list);
+	return 1;
 }
 
 /* A GROUP'S LINES NEVER SETTLE, sec 2007: delivered once sealed (sec 629).
@@ -232,6 +292,8 @@ fzn_messages_err_t fzn_node_messages_init(fzn_node_messages_t *nm,
 	nm->buckets.hash = hash;
 	nm->items.add = item_add;
 	nm->items.drop = item_drop;
+	nm->items.sweep = item_sweep;
+	nm->items.months = item_months;
 	nm->items.ctx = nm;
 	nm->m.items = &nm->items;
 	nm->m.settles = settles_here;
@@ -3569,6 +3631,76 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 	return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + used);
 }
 
+/* HOW FAR EACH MEMBER'S HOST'S LINES WERE FILED HERE, sec 2159, for a clear of `group`:
+ * the caller frees `*places`. */
+static int sealed_places(fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY_LEN], fzn_message_place_t **places,
+                         size_t *n)
+{
+	const fzn_group_lines_t lines = { nm->m.store, nm->m.hash };
+	fzn_group_line_head_t *heads;
+	size_t count = 0, i;
+	fzn_group_lines_err_t err;
+
+	*places = NULL;
+	*n = 0;
+	heads = malloc(FZN_GROUP_HOSTS_MAX * sizeof(*heads));
+	if (!heads)
+		return 0;
+	err = fzn_group_lines_heads(&lines, group, heads, FZN_GROUP_HOSTS_MAX, &count);
+	if (err == FZN_GROUP_LINES_OK && count && (*places = malloc(count * sizeof(**places))))
+		for (i = 0; i < count; i++) {
+			(*places)[i].of = FZN_MESSAGE_PLACE_SEALER;
+			memcpy((*places)[i].key, heads[i].host, FZN_MESSAGE_PLACE_KEY_LEN);
+			(*places)[i].upto = heads[i].filed;
+			(*n)++;
+		}
+	free(heads);
+	return err == FZN_GROUP_LINES_OK && *n == count;
+}
+
+/* `remove message WHO here out|in ID`, sec 2158, and `remove message WHO here all`, sec
+ * 2159: for this user alone, on every host of theirs. Nothing is said to anybody else,
+ * and neither the hour nor `message/unsend` is asked: it is theirs to keep or not. */
+static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *at,
+                          size_t left, char *reply, size_t cap)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN], direction;
+	char group_name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t group_name_len = 0, w_len, n = 0;
+	const uint8_t *w;
+	fzn_message_place_t *places = NULL;
+	fzn_messages_err_t err;
+	const int group = fzn_node_group_name(nm->m.store, contact, group_name, &group_name_len) == FZN_CONTACT_OK;
+
+	if (!word(&at, &left, &w, &w_len))
+		return say(reply, cap, FZN_REPLY_MALFORMED, "remove message WHO here out|in ID, or here all");
+	if (is_word(w, w_len, "all") && !left) {
+		if (group && !sealed_places(nm, contact, &places, &n))
+			return say(reply, cap, FZN_REPLY_ERROR, "how far the group's lines had come would not be read");
+		err = fzn_messages_clear(&nm->m, contact, places, n);
+		free(places);
+		if (err != FZN_MESSAGES_OK)
+			return refuse(reply, cap, err);
+		nm->fresh = 1;
+		return say(reply, cap, FZN_REPLY_OK, NULL);
+	}
+	direction = is_word(w, w_len, "out") ? FZN_MESSAGE_OUT : is_word(w, w_len, "in") ? FZN_MESSAGE_IN : 0u;
+	if (!direction || !word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "remove message WHO here out|in ID, or here all");
+	if (fzn_messages_let_go_is(&nm->m, contact, direction, id))
+		return say(reply, cap, FZN_REPLY_OK, NULL);
+	/* THIS USER'S OWN GROUP LINE by the id the listing gives (sec 1285). */
+	if (group && direction == FZN_MESSAGE_OUT)
+		(void)find_own(nm, contact, id, id, shared);
+	err = fzn_messages_let_go(&nm->m, contact, direction, id);
+	if (err == FZN_MESSAGES_ERR_MALFORMED)
+		return say(reply, cap, FZN_REPLY_ERROR, "no line here has that id");
+	if (err != FZN_MESSAGES_OK)
+		return refuse(reply, cap, err);
+	nm->fresh = 1;
+	return say(reply, cap, FZN_REPLY_OK, NULL);
+}
+
 /* `remove message WHO ID`, sec 1284: this user's own line taken back --
  * within an hour of when it was sent and with unsend on -- its text let go
  * here and on the user's other devices, and an unsend sent after it so the
@@ -3576,7 +3708,7 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 static size_t take_back(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
                         size_t cap)
 {
-	static const char USAGE[] = "remove message WHO ID";
+	static const char USAGE[] = "remove message WHO ID, or remove message WHO here out|in ID, or remove message WHO here all";
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], unsend_id[FZN_MESSAGE_ID_LEN];
 	uint8_t named[FZN_MESSAGE_ID_LEN];
 	char text[FZN_MESSAGE_UNSEND_LEN + 1u], group_name[FZN_CONTACT_NAME_MAX + 1u];
@@ -3586,8 +3718,11 @@ static size_t take_back(fzn_node_messages_t *nm, const uint8_t *at, size_t left,
 	uint64_t now = nm->m.now(), stime = 0;
 	fzn_messages_err_t err;
 
-	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !word(&at, &left, &w, &w_len)
-	    || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !word(&at, &left, &w, &w_len))
+		return who_refused(reply, cap, USAGE);
+	if (is_word(w, w_len, "here"))
+		return let_go_here(nm, contact, at, left, reply, cap);
+	if (!parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
 		return who_refused(reply, cap, USAGE);
 	if (!nm->unsends || !nm->unsends(nm->unsends_ctx))
 		return say(reply, cap, FZN_REPLY_DENIED, "unsend is off here (message/unsend)");

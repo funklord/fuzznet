@@ -92,6 +92,15 @@ int fzn_attachments_trim(const fzn_attachments_t *a, const fzn_retain_rule_t *ru
                          int (*remove)(void *ctx, const uint8_t root[32]), void *ctx,
                          fzn_attachments_tally_t *tally);
 
+/* ONE LINE'S FILE LET GO, sec 2158, its line let go: line `id` of `contact`'s
+ * conversation going `direction` sent `root`. Its hold is released, and the file
+ * removed where that was the last and nothing else names it, as a trim does. 1, or 0
+ * where it cannot be done now. */
+int fzn_attachments_line_gone(const fzn_attachments_t *a, const uint8_t contact[32], uint8_t direction,
+                              const uint8_t id[16], const uint8_t root[32],
+                              int (*held_elsewhere)(void *ctx, const uint8_t root[32]),
+                              int (*remove)(void *ctx, const uint8_t root[32]), void *ctx, int *removed);
+
 /* EVERY FILE OF EVERY CONVERSATION HELD, told a conversation at a time with
  * its size, sec 2138: `id` the contact, newest noted first, a month's spread
  * over it as `fzn_messages_each_line` spreads lines. 1, or 0 where the index would

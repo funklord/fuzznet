@@ -286,6 +286,89 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_edit_decode(const si
 	return SITU_OK;
 }
 
+/* `fzn_message_cleared`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t signer[32u];
+	uint8_t act[32u];
+	uint64_t issued;
+	uint16_t len;
+	const uint8_t *body;	/* into your backing */
+	uint32_t body_len;
+} fzn_line_record_fzn_message_cleared_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_line_record_fzn_message_cleared_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_line_record_fzn_message_cleared_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_line_record_fzn_message_cleared_body_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_line_record_fzn_message_cleared_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_line_record_fzn_message_cleared_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_line_record_fzn_message_cleared_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_line_record_fzn_message_cleared_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = (uint8_t)fzn_line_record_fzn_message_cleared_version_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_cleared_signer_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->signer[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_cleared_act_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->act[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->issued = (uint64_t)fzn_line_record_fzn_message_cleared_issued_get(view);
+	out->len = (uint16_t)fzn_line_record_fzn_message_cleared_len_get(view);
+	out->body_len = fzn_line_record_fzn_message_cleared_body_len(view);
+	out->body     = backing + at;
+	for (uint32_t i = 0u; i < out->body_len; i++) {
+		backing[at + i] = fzn_line_record_fzn_message_cleared_body_ptr(view)[i];
+	}
+	at += out->body_len;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

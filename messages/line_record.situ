@@ -113,6 +113,48 @@ struct fzn_message_call2 {
 	u8                        caller[32];               // 24 the user who rang, a root
 }
 
+enum fzn_message_who_let_go : u8 {
+	sender = 1,	// its sender took it back, for everybody (sec 1284)
+	reader = 2,	// this user let it go, for themselves (sec 2158)
+}
+
+// A LINE LET GO, kind 0x637, sec 2158: told between this user's own hosts,
+// by the journal and, as an item beside the lines of EPOCH's month, by the
+// bucket exchange, so a host away longer than the journal's window learns
+// of it from whichever still holds that month. It names the line and says
+// nothing of what was in it.
+struct fzn_message_let_go {
+	u8                     version [must_eq = 1];   //  0
+	fzn_message_who_let_go  by;                      //  1
+	fzn_message_direction  direction;               //  2 the line's
+	u8                     id[16];                  //  3 the line's id
+	u32                    epoch;                   // 19 the line's month
+}
+
+enum fzn_message_stream_of : u8 {
+	device = 1,	// one of this user's: its conversations stream
+	sealer = 2,	// a group member's host: its stream of the group's lines
+}
+
+struct fzn_message_place {
+	fzn_message_stream_of   of;
+	u8                     key[8];                  // the first of its key
+	u64                    upto;                    // the last sequence let go
+}
+
+// A CONVERSATION CLEARED, kind 0x737, sec 2159: every line of it written at or
+// before a place in the stream it was written on, as far as the clearing
+// host had each. The same size for ten lines and a hundred thousand, and a
+// line that comes late, or was written on another host meanwhile, is past
+// every place and stays. More than 29 streams take another record, each
+// standing by itself. Calls that ended before it was written go too.
+struct fzn_message_clear {
+	u8                     version [must_eq = 1];   //  0
+	u32                    epoch;                   //  1 the month it was cleared in
+	u8                     count [max = 29];        //  5
+	fzn_message_place      places[count];           //  6
+}
+
 // A LINE AS THE STORE KEEPS IT, secs 536 and 539: persist slot 37, one row
 // per line a conversation's index names, under a hash of the writing device
 // and the last part's sequence. The journal carries lines between devices
@@ -144,4 +186,47 @@ struct fzn_message_stored {
 struct fzn_message_stored_part {
 	u16                    len [min = 72, max = 512];
 	u8                     body[len];               // a fzn_message_line, sealed
+}
+
+// WHAT A HOST KEEPS OF LINES LET GO, secs 2158 and 2159: persist slot
+// FZN_PERSIST_MESSAGE_LETGO, the two rows below. Neither says anything of
+// what a line held.
+//
+// A CONVERSATION'S CLEARS THAT STAND, one row each, numbered from 0 under
+// the conversation: the newest of each device that wrote one, so as many
+// as there are devices and no more.
+struct fzn_message_cleared {
+	u8   version [must_eq = 1];
+	u8   signer[32];		// the device that wrote it
+	u8   act[32];			// its item's id: a hash of its bytes
+	u64  issued;			// when, ms
+	u16  len [min = 6, max = 512];
+	u8   body[len];			// a fzn_message_clear
+}
+
+enum fzn_message_due_kind : u8 {
+	line  = 1,
+	clear = 2,
+}
+
+enum fzn_message_due_step : u8 {
+	set_aside = 1,	// hidden; its items still to be taken out of the exchange
+	held      = 2,	// kept until NEXT, should the device that let it go be one taken
+	erase     = 3,	// what was in it still to be erased, from NEXT
+}
+
+// SOMETHING STILL TO DO about an act, one row each, numbered from 0.
+struct fzn_message_due {
+	u8               version [must_eq = 1];
+	fzn_message_due_kind   what;
+	fzn_message_due_step  stage;
+	u8               taken_back [max = 1];	// 1: by its sender, so listed still as taken back
+	u8               contact[32];
+	u8               direction [max = 2];	// a line's; 0 for a clear
+	u8               id[16];		// a line's
+	u32              epoch;			// a line's month
+	u8               signer[32];		// the device that let it go
+	u8               act[32];		// the act's item's id
+	u64              taken;			// when this host took the act in, ms
+	u64              next;			// not before, ms
 }

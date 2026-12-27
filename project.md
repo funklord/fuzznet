@@ -108648,3 +108648,138 @@ and a line to B alone before and after). Sabotage, each built and run by hand:
 **Left:** the line asked about is found by going back from the newest, a hundred lines at a time, so
 who read a line of years ago takes as long as scrolling to it. A person's times are one a
 conversation, as above.
+
+## 2158. A line deleted for oneself, on every device of one's own, 2026-12-27 {#line-let-go}
+
+    Status:  settled 2026-12-27
+    Decides: line-let-go
+
+A person could take back a line of their own within an hour, from everybody (sec 1284), and could
+let go of nothing else: not a line somebody sent them, not one of their own from yesterday. A
+person's hosts give each other lines back, by the journal and by bucket (secs 565-573), so a line
+erased on one came again from the next.
+
+**What a deletion is.** `remove message WHO here out|in ID` writes one record on this device's
+conversations stream, beside the lines: which way the line went, its id and its month
+(`messages/line_record.situ`, `let_go`). It says nothing of what the line said, to anybody who
+later reads it. It is kept as an item of the line's month, so it is handed on as a line is, to a
+host the journal no longer reaches, and goes when the month goes: that is its bound, one item of
+some 200 bytes a deleted line for as long as the month's lines are kept, never longer.
+
+**Hidden at once, then erased.** The line is out of every listing, count and search the moment the
+act is taken in, on each host. Then, in steps between a host's other work
+(`fzn_messages_let_go_step`, at most 20 ms a pass of the loop): its words out of the store, its
+edits' and the reactions to it, its sealed copy out of what is handed on, the search index's text,
+and the file it sent or brought, where no other line, note, sticker pack or library entry names
+that file. The line's id and its head stay, saying it was let go.
+
+**Every way a line arrives asks first**: the journal, an item by bucket, a delivery again, a
+group's sealed line read again, a line's key coming late, a rebuild of the index. A sibling that
+still has the line and gives it is refused; one that gives another device's copy of a line this
+host cleared is answered with a deletion by its id, or the two would hand it to and fro for ever.
+
+**An erased line at the host that asked; a held one elsewhere.** The device that deletes erases
+at once. Its siblings hide at once and hold a week (`FZN_MESSAGES_HOLD_MS`), the line's items set
+aside where the exchange does not see them.
+
+**A stolen device's deletions.** Marking the device lost at a host (`add lost`, sec 1831) brings
+back there everything it let go that is still held, and takes in no more of its deletions, by any
+way they come. Only that mark does it: a device merely taken out of the estate, as an old laptop
+is, leaves its owner's deletions standing. What the thief had already erased on the device in
+hand, and what a sibling erased after its week, stays gone. A line of the user's own *taken back*
+by a stolen device (sec 1284) is still erased everywhere at once, as before: it is told to the
+other person within the hour and cannot be held.
+
+**What stays, said plainly.** The other person's copy: nothing is told to them. The sealed records
+in the journals, up to its window of 60 days, readable by this user's own hosts alone; a group's
+sealed copies, until their month goes; a backup file. Restored from a backup, a host has the line
+back until it next meets a sibling, and then lets it go.
+
+**With the rules:** a keep rule guards lines from other rules, not from the person: a deletion
+goes before it. A month let go by a rule takes its deletions with it, and nothing can bring the
+lines back, the month being refused whole (sec 531).
+
+**One not yet sent** is still sent: letting go is not taking back. Its words wait for that, a week
+at most, and then it is said not delivered.
+
+**Fault mended with it:** a line its sender took back left its sealed item in the exchange, so a
+host put back from a backup, or away longer than the journal reaches, was handed the line whole
+and showed it. The item goes now, and the taking back is itself kept beside the month's lines.
+
+A client asks in binary (op 180). `fuzznet message-delete --to WHO --id HEX`. In the window
+"Delete for me" on a line's menu, any line of either side's: asked under the log, saying who keeps
+theirs, and done by Delete.
+
+*Rejected:* a hash of the line's words -- guessable for a short line; a mark on the line's own
+record -- records are signed; a deletion kept for ever in the configuration (sec 535) -- it
+outlives what it names; erasing at once on every device -- one stolen device could then empty all;
+undo at the removal from the estate -- a deliberate deletion would come back as a laptop is
+retired; the notes' purge (secs 518, 2088), which every device must agree to before a note is
+gone -- a line has no history to purge and its words are in one row.
+
+**Tests:** `messages_test` (`test_a_line_let_go`, `test_let_go_before_it_is_sent`,
+`test_let_go_is_gone_on_with`: a crash at every save, `test_a_line_taken_back_is_handed_on_no_more`),
+`buckets_test` (`test_items_are_swept_out`, cut at every save), `attachments_test`
+(`test_a_line_let_go_takes_its_file`), node `messages_test`
+(`test_let_go_and_cleared_by_the_verbs`), `rpc_test`, `conversation_view_test`.
+`tool/live_letgo.py`, three devices of one person: a (gone from the store at one, held at the
+next), b (one off and started again, one put back from a copy taken before), c (the words out of
+all three stores once the hold is over), d (a device marked lost). Sabotage, each built and run by
+hand: `letgo-hidden-from-a-page`, `letgo-not-taken-in-again`, `letgo-by-another-device-held`,
+`letgo-by-a-lost-device-refused`, `letgo-unsent-line-still-sent`, `letgo-takes-its-edits`,
+`unsend-leaves-the-exchange`, `sweep-mended-before-an-add`, `letgo-file-another-line-holds`,
+`letgo-group-line-by-listed-id`.
+
+**Left:** no list of what was lately deleted, from which a mistake could be brought back within
+the week, though what it needs is held on the siblings.
+
+## 2159. A conversation cleared up to now, in one act, 2026-12-27 {#chat-clear}
+
+    Status:  settled 2026-12-27
+    Decides: chat-clear
+
+`remove message WHO here all` is one record however many lines there are: for each stream the
+conversation's lines were written on, how far that stream had come here (`clear`,
+`messages/line_record.situ`: at most 29 places, each 8 bytes of a key and a sequence; a group
+with more takes as many records as it needs). For a group, how far each member's host's sealed lines had been read, too.
+
+**By place and not by time.** Conversations are ordered by the writer's stamp and a late line is
+put in where it was written (sec 725), so a clear by time would take a line that arrives tomorrow
+stamped yesterday, which nobody has seen. By the place in the stream it was filed on, what had
+come is let go and what comes later stays, wherever it is listed. A line another device of one's
+own had taken in, that had not reached this one, stays for the same reason.
+
+**It costs the same for ten and for a hundred thousand.** The act is one record; a listing asks of
+an entry whether a clear covers the place it was written at, and starts from a floor below which
+nothing stands, kept once the first pass has been over the index. Then the rows are erased as sec
+2158's, 256 a step. A later clear by the same device replaces the earlier: a conversation cleared
+every day keeps one.
+
+Calls that ended before it go too. Everything else is as a line let go: hidden at once everywhere,
+erased here soon and on the siblings after a week, brought back by marking the device lost, the
+other people's copies untouched, files that nothing else names gone with the lines.
+
+A client asks in binary (op 181). `fuzznet message-clear --to WHO` says what it would do, and does
+it with `--force`. In the window "Clear chat" on the conversation's row: chosen once it says what
+goes and that it cannot be undone, chosen again it is done, as leaving a group is.
+
+*Rejected:* a record a line -- a hundred thousand records, each signed and handed to every host;
+clearing by the stamp; removing the conversation from the list with it -- a contact is still
+there to write to.
+
+**Measured** 2026-12-28, one daemon with its store on `/dev/shm`, the machine at load 66 to 83: a
+conversation of ten lines cleared in 1.7 ms and one of 100000 in 274 ms, each by one record. The
+difference is one pass over the index, 2.7 us a line, which finds how far each stream is listed:
+bounded by what is read and not by what is written. A listing after it took 20 ms three times and
+0.2 ms from then on, the unread count 0.2 ms. The words of a line in the middle were out of the
+store after 115 s, erased in pieces of 20 ms between the loop's other work; the slowest answer
+meanwhile was 3.7 s, and answers of 2.6 to 4.2 s were seen at 70000 lines before anything was
+cleared, in the round's own steps. At 1000 lines: 28 ms, erased within a second, the store from 14
+to 10 MB. At 100000 the store stayed at 1.3 GB: the removed rows' room is used again, not given
+back.
+
+**Tests:** `messages_test` (`test_a_conversation_cleared`: late lines, edits, calls, unread, a
+second clear, a restart and a crash at every save; `test_a_clear_and_another_copy`: two devices'
+copies of a line come to rest), node `messages_test`, `rpc_test`, `conversations_view_test`,
+`tool/live_letgo.py` b, d and e (a group's lines asked again from the member who wrote them).
+Sabotage: `clear-late-line-stays`, `clear-replaces-an-earlier`, `clear-covers-sealed-lines`.

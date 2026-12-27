@@ -396,6 +396,46 @@ static void test_a_file_held_otherwise_stays(void)
 	      "a file held before the record began is never removed");
 }
 
+/* A LINE LET GO BY ITS OWNER, sec 2158: its file goes with it, unless another line or
+ * anything else holds it, and a rule's tally hears nothing of it. */
+static int gone_line(uint8_t c, uint8_t n, uint8_t r, int *went)
+{
+	uint8_t contact[32], id[16], root[32];
+
+	memset(contact, c, sizeof(contact));
+	memset(id, n, sizeof(id));
+	memset(root, r, sizeof(root));
+	return fzn_attachments_line_gone(&A, contact, FZN_MESSAGE_IN, id, root, held_elsewhere, remove_file, NULL, went);
+}
+
+static void test_a_line_let_go_takes_its_file(void)
+{
+	int added = 0, went = 0;
+
+	fresh();
+	gone_told = 0;
+	A.on_gone = note_gone;
+	CHECK(take(0xc1, 1, 681u, 0x01, 10u, &added) && take(0xc1, 2, 681u, 0x02, 10u, &added)
+	              && take(0xc1, 3, 681u, 0x02, 10u, &added) && take(0xc1, 4, 681u, 0x04, 10u, &added),
+	      "fixture: files one, two sent twice, and four");
+	CHECK(gone_line(0xc1, 1, 0x01, &went) && went && was_removed(0x01) && !gone_told,
+	      "the file of a line let go stayed, or was told as gone by a rule");
+	CHECK(gone_line(0xc1, 2, 0x02, &went) && !went && !was_removed(0x02) && gone_line(0xc1, 3, 0x02, &went) && went
+	              && was_removed(0x02),
+	      "a file two lines sent went with the first, or stayed past the second");
+	memset(elsewhere, 0x04, sizeof(elsewhere));
+	CHECK(gone_line(0xc1, 4, 0x04, &went) && !went && !was_removed(0x04),
+	      "a file the library names went with a line that sent it");
+	CHECK(gone_line(0xc1, 1, 0x01, &went) && !went && gone_line(0xc2, 9, 0x09, &went) && !went && n_removed == 2u,
+	      "a line let go again, or never noted, removed something");
+	CHECK(take(0xc1, 5, 681u, 0x05, 10u, &added), "fixture: file five");
+	refuse_removal = 1;
+	CHECK(!gone_line(0xc1, 5, 0x05, &went) && !went, "a removal refused was called done");
+	refuse_removal = 0;
+	CHECK(gone_line(0xc1, 5, 0x05, &went) && went && was_removed(0x05), "a removal refused was not made again later");
+	A.on_gone = NULL;
+}
+
 static void test_a_removal_that_cannot_run_waits(void)
 {
 	fzn_retain_rule_t r = rule("prune attachments size 15");
@@ -496,6 +536,7 @@ int main(void)
 	test_a_received_name_kept();
 	test_the_rules_let_go_by_the_month();
 	test_a_file_held_otherwise_stays();
+	test_a_line_let_go_takes_its_file();
 	test_a_removal_that_cannot_run_waits();
 	test_each_all_and_a_default();
 	test_the_lines_kept_before_are_told();

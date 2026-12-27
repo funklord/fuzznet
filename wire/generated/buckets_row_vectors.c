@@ -268,6 +268,32 @@ static void test_fzn_buckets_let_go_gone(void **state)
 	situ_check_bytes(buf, vector_fzn_buckets_let_go_gone, sizeof(buf));
 }
 
+/* fzn_buckets_sweeping / five */
+static const uint8_t vector_fzn_buckets_sweeping_five[FZN_BUCKETS_ROW_FZN_BUCKETS_SWEEPING_SIZE_FIXED] = {
+	0x01, 0x00, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
+};
+
+static void test_fzn_buckets_sweeping_five(void **state)
+{
+	uint8_t     buf[FZN_BUCKETS_ROW_FZN_BUCKETS_SWEEPING_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_buckets_sweeping_five, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_BUCKETS_ROW_FZN_BUCKETS_SWEEPING_SIZE_FIXED);
+	situ_check_eq(fzn_buckets_row_fzn_buckets_sweeping_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_buckets_row_fzn_buckets_sweeping_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_buckets_row_fzn_buckets_sweeping_version_set(view, fzn_buckets_row_fzn_buckets_sweeping_version_get(view));
+	fzn_buckets_row_fzn_buckets_sweeping_kind_set(view, fzn_buckets_row_fzn_buckets_sweeping_kind_get(view));
+	fzn_buckets_row_fzn_buckets_sweeping_month_set(view, fzn_buckets_row_fzn_buckets_sweeping_month_get(view));
+	fzn_buckets_row_fzn_buckets_sweeping_had_set(view, fzn_buckets_row_fzn_buckets_sweeping_had_get(view));
+	situ_check_bytes(buf, vector_fzn_buckets_sweeping_five, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -277,6 +303,7 @@ int main(void)
 		situ_check_case(test_fzn_buckets_ref_log),
 		situ_check_case(test_fzn_buckets_byref_back),
 		situ_check_case(test_fzn_buckets_let_go_gone),
+		situ_check_case(test_fzn_buckets_sweeping_five),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

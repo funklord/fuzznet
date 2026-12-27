@@ -187,6 +187,9 @@ public:
 	/* THIS USER'S LINE `id` TAKEN BACK, sec 1284, as "Unsend" on a chosen
 	 * line of its own does: the node holds the hour and the setting. */
 	bool unsend(const QByteArray &id);
+	/* A LINE DELETED FOR THIS USER ALONE, sec 2158, as "Delete for me" on a chosen line
+	 * does after its question: on every device of theirs, the other side keeping theirs. */
+	bool delete_for_me(const QByteArray &id, bool came);
 	/* NOT FROM ME, sec 2062: line `id`, sent in this user's name from a device they took out and
 	 * told back, which the contact -- or each member of the group who is a contact -- is asked
 	 * to mark as not theirs, as "Not from me" on such a line does. */

@@ -379,7 +379,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* A GROUP'S MEMBERS CHANGED FROM THE MENU, sec 1246: bob's admin
 	 * waiting on one more admin, dan removed, the group deleted here. */
 	if (!strcmp(line, "add admin family bob") || !strcmp(line, "remove member family dan")
-	    || !strcmp(line, "remove group family")) {
+	    || !strcmp(line, "remove group family") || !strcmp(line, "remove message bob here all")
+	    || !strcmp(line, "remove message @family here all")) {
 		strncat(asked, line, sizeof asked - strlen(asked) - 2);
 		strcat(asked, "\n");
 		return (size_t)snprintf(reply, cap, !strcmp(line, "add admin family bob") ? "ok proposed 1 2\n" : "ok\n");
@@ -808,6 +809,19 @@ int main(int argc, char **argv)
 	}
 	CHECK(v.actions(0, 1).value(3) == "Stop sharing my location",
 	      "a contact who sees this user's location was not offered to stop");
+	/* CLEARED, sec 2159: chosen once it says what goes and that it stays gone; again, done;
+	 * and one conversation asked about never clears another. */
+	asked[0] = '\0';
+	CHECK(v.actions(0, 0).contains("Clear chat") && v.actions(1, 0).contains("Clear chat") && v.act(0, 0, "Clear chat")
+	              && !asked[0]
+	              && v.status() == "Choose \"Clear chat\" again to delete everything with bob up to now, on all your devices. "
+	                               "It cannot be undone. Other people keep their copies.",
+	      "a chat was cleared at once, or what goes was not said");
+	CHECK(v.act(1, 0, "Clear chat") && !strstr(asked, "here all"), "asked about one chat, another was cleared");
+	CHECK(v.act(1, 0, "Clear chat") && strstr(asked, "remove message @family here all")
+	              && v.status().startsWith("The chat with family (group) is cleared."),
+	      "a chat chosen again was not cleared, or not said");
+	asked[0] = '\0';
 	CHECK(v.act(0, 0, "Video call") && what == "video" && to == "bob", "a video call was not handed over");
 	/* THE HOST TOLD A SHARE (sec 1513), to say what is true of the device. */
 	QStringList located;

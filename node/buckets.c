@@ -9,6 +9,7 @@
 
 #include "../wire/bytes.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -66,7 +67,7 @@ const char *fzn_buckets_err_str(fzn_buckets_err_t err)
 static int ready(const fzn_buckets_t *b, fzn_buckets_kind_t kind)
 {
 	return b && b->store && b->store->load && b->store->save && b->hash && b->hash->hash
-	       && (unsigned)kind < FZN_BUCKETS_KINDS;
+	       && ((unsigned)kind < FZN_BUCKETS_KINDS || kind == FZN_BUCKETS_ASIDE);
 }
 
 int fzn_buckets_id(const fzn_hash_ops_t *hash, const uint8_t *item, size_t len,
@@ -359,6 +360,9 @@ static void sum_add(uint8_t sum[FZN_BUCKETS_ID_LEN], const uint8_t id[FZN_BUCKET
 	}
 }
 
+static fzn_buckets_err_t mend_sweep(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
+                                    const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month);
+
 /* TAKE `id` UNDER (kind, subject, month), its row -- an item or a ref,
  * its mark at I_INDEXED -- in `row_bytes`. */
 static fzn_buckets_err_t take(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
@@ -375,6 +379,9 @@ static fzn_buckets_err_t take(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 
 	if (fzn_buckets_gone(b, kind, subject, month))
 		return FZN_BUCKETS_GONE;
+	/* A SWEEP CUT PART WAY, sec 2158, finished before anything is put after it. */
+	if (kind == FZN_BUCKETS_MESSAGES && mend_sweep(b, kind, subject, month) != FZN_BUCKETS_OK)
+		return FZN_BUCKETS_BACKEND;
 	/* TAKEN AND INDEXED ALREADY: nothing to do. Saved but not indexed --
 	 * a crash between the two -- is indexed now. LET GO AND TAKEN AGAIN --
 	 * its kind found the same bytes again, a file back where it was -- is
@@ -859,4 +866,248 @@ fzn_buckets_err_t fzn_buckets_drop(const fzn_buckets_t *b, fzn_buckets_kind_t ki
 	               && b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET, row)
 	               ? FZN_BUCKETS_OK
 	               : FZN_BUCKETS_BACKEND;
+}
+
+/* ---- items taken out of a bucket, sec 2158 --------------------------------- */
+
+#define SW_LEN 46u
+
+/* A bucket's ids as they are to be, being written. */
+typedef struct writing {
+	uint8_t bucket[B_LEN], chunk[CHUNK_BYTES];
+	uint64_t n;
+} writing_t;
+
+static int sweeping_row(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                        uint32_t month, uint8_t row[FZN_PUBKEY_LEN])
+{
+	return row_of(b, "fuzznet.bucket.sweeping", kind, subject, 1, month, 0, 0u, row);
+}
+
+/* THE CHUNK HOLDING THE LAST ID WRITTEN, saved: all of it, or what there is. */
+static int writing_chunk(const fzn_buckets_t *b, const writing_t *w, fzn_buckets_kind_t kind,
+                         const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+{
+	const uint64_t last = w->n - 1u;
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	return w->n == 0u
+	       || (row_of(b, "fuzznet.bucket.ids", kind, subject, 1, month, 1, (uint32_t)(last / FZN_BUCKETS_CHUNK), row)
+	           && b->store->save(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, w->chunk,
+	                             (size_t)(last % FZN_BUCKETS_CHUNK + 1u) * FZN_BUCKETS_ID_LEN));
+}
+
+static int writing_put(const fzn_buckets_t *b, writing_t *w, fzn_buckets_kind_t kind,
+                       const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	situ_msg_t m;
+	const size_t k = (size_t)(w->n % FZN_BUCKETS_CHUNK);
+
+	memcpy(w->chunk + k * FZN_BUCKETS_ID_LEN, id, FZN_BUCKETS_ID_LEN);
+	sum_add(fzn_buckets_row_fzn_buckets_bucket_sum_ptr(bucket_view(w->bucket, &m)), id);
+	w->n++;
+	return k + 1u < FZN_BUCKETS_CHUNK || writing_chunk(b, w, kind, subject, month);
+}
+
+/* THE WRITING DONE: its last chunk, its count, and the chunks past it that the
+ * bucket had before, of `had` ids, removed. */
+static int writing_end(const fzn_buckets_t *b, writing_t *w, fzn_buckets_kind_t kind,
+                       const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month, uint64_t had)
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+	situ_msg_t m;
+	uint64_t c;
+
+	fzn_buckets_row_fzn_buckets_bucket_count_set(bucket_view(w->bucket, &m), w->n);
+	if ((w->n % FZN_BUCKETS_CHUNK && !writing_chunk(b, w, kind, subject, month))
+	    || !row_of(b, "fuzznet.bucket", kind, subject, 1, month, 0, 0u, row)
+	    || !(w->n ? b->store->save(b->store->ctx, FZN_PERSIST_BUCKET, row, w->bucket, B_LEN)
+	              : b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET, row)))
+		return 0;
+	for (c = (w->n + FZN_BUCKETS_CHUNK - 1u) / FZN_BUCKETS_CHUNK; c * FZN_BUCKETS_CHUNK < had; c++)
+		if (!row_of(b, "fuzznet.bucket.ids", kind, subject, 1, month, 1, (uint32_t)c, row)
+		    || !b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row))
+			return 0;
+	return 1;
+}
+
+static int id_order(const void *x, const void *y)
+{
+	return memcmp(x, y, FZN_BUCKETS_ID_LEN);
+}
+
+/* EVERY ID A BUCKET'S CHUNKS NAME, of `had`, into `*ids` (freed by the caller):
+ * how many, or -1. */
+static long ids_read(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                     uint32_t month, uint64_t had, int whole, uint8_t (**ids)[FZN_BUCKETS_ID_LEN])
+{
+	uint8_t chunk[CHUNK_BYTES];
+	size_t n = 0, k;
+	uint64_t c;
+
+	*ids = NULL;
+	if (had > (uint64_t)LONG_MAX / FZN_BUCKETS_ID_LEN
+	    || !(*ids = malloc((size_t)(had ? had : 1u) * FZN_BUCKETS_ID_LEN)))
+		return -1;
+	for (c = 0; c * FZN_BUCKETS_CHUNK < had; c++) {
+		const long len = chunk_load(b, kind, subject, month, (uint32_t)c, chunk);
+
+		if (len < 0 && whole)
+			return -1;
+		for (k = 0; len > 0 && k * FZN_BUCKETS_ID_LEN < (size_t)len && n < had; k++)
+			memcpy((*ids)[n++], chunk + k * FZN_BUCKETS_ID_LEN, FZN_BUCKETS_ID_LEN);
+	}
+	return whole && n != had ? -1 : (long)n;
+}
+
+/* A SWEEP CUT PART WAY: ids are written lowest first, so each that stays is
+ * named by a chunk still, at its old place or its new one -- maybe both -- and
+ * one that went has no row. So the bucket is what its chunks name, once each,
+ * that a row stands for. A bucket no sweep was cut in is left alone. */
+static fzn_buckets_err_t mend_sweep(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
+                                    const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month)
+{
+	static uint8_t item[ROW_MAX];
+	uint8_t row[FZN_PUBKEY_LEN], bytes[SW_LEN], (*ids)[FZN_BUCKETS_ID_LEN] = NULL;
+	writing_t w;
+	size_t len = 0;
+	row_read_t r;
+	situ_msg_t m;
+	situ_view_t v;
+	uint64_t had;
+	long n, i;
+	int ok = 1;
+
+	if (!sweeping_row(b, kind, subject, month, row))
+		return FZN_BUCKETS_BACKEND;
+	if (!b->store->load(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, bytes, sizeof(bytes), &len) || len != SW_LEN)
+		return FZN_BUCKETS_OK;
+	situ_msg_init(&m, bytes, SW_LEN);
+	if (fzn_buckets_row_fzn_buckets_sweeping_view(&m, 0u, &v) != SITU_OK
+	    || fzn_buckets_row_fzn_buckets_sweeping_validate(v) != SITU_OK)
+		return FZN_BUCKETS_OK;
+	had = fzn_buckets_row_fzn_buckets_sweeping_had_get(v);
+	n = ids_read(b, kind, subject, month, had, 0, &ids);
+	if (n > 1)
+		qsort(ids, (size_t)n, FZN_BUCKETS_ID_LEN, id_order);
+	bucket_new(w.bucket, kind, subject, month);
+	w.n = 0;
+	for (i = 0; ok && i < n; i++)
+		if ((i == 0 || memcmp(ids[i], ids[i - 1], FZN_BUCKETS_ID_LEN) != 0)
+		    && row_load(b, FZN_BUCKETS_MESSAGES, ids[i], item, &len, &r))
+			ok = writing_put(b, &w, kind, subject, month, ids[i]);
+	free(ids);
+	return n >= 0 && ok && writing_end(b, &w, kind, subject, month, had) && b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row)
+	               ? FZN_BUCKETS_OK
+	               : FZN_BUCKETS_BACKEND;
+}
+
+/* `n` IDS put after those `kind` holds already, those it names among its last
+ * passed over: a sweep cut between the two buckets lists them again. */
+static int ids_append(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                      uint32_t month, uint8_t (*ids)[FZN_BUCKETS_ID_LEN], size_t n)
+{
+	uint8_t (*there)[FZN_BUCKETS_ID_LEN] = NULL;
+	writing_t w;
+	long held, len = 0;
+	size_t i;
+	int ok;
+
+	if (!n)
+		return 1;
+	held = bucket_load(b, kind, subject, month, w.bucket);
+	if (held < 0)
+		return 0;
+	if (!held)
+		bucket_new(w.bucket, kind, subject, month);
+	w.n = bucket_count(w.bucket);
+	held = ids_read(b, kind, subject, month, w.n, 1, &there);
+	ok = held >= 0;
+	if (held > 1)
+		qsort(there, (size_t)held, FZN_BUCKETS_ID_LEN, id_order);
+	if (ok && w.n % FZN_BUCKETS_CHUNK) {
+		len = chunk_load(b, kind, subject, month, (uint32_t)(w.n / FZN_BUCKETS_CHUNK), w.chunk);
+		ok = len >= (long)(w.n % FZN_BUCKETS_CHUNK * FZN_BUCKETS_ID_LEN);
+	}
+	for (i = 0; ok && i < n; i++)
+		if (!held || !bsearch(ids[i], there, (size_t)held, FZN_BUCKETS_ID_LEN, id_order))
+			ok = writing_put(b, &w, kind, subject, month, ids[i]);
+	free(there);
+	return ok && writing_end(b, &w, kind, subject, month, 0u);
+}
+
+fzn_buckets_err_t fzn_buckets_sweep(const fzn_buckets_t *b, fzn_buckets_kind_t kind, fzn_buckets_kind_t to,
+                                    const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                                    fzn_buckets_judge_fn judge, void *ctx, size_t *went)
+{
+	static uint8_t item[ROW_MAX];
+	uint8_t row[FZN_PUBKEY_LEN], bytes[SW_LEN], (*ids)[FZN_BUCKETS_ID_LEN] = NULL, (*out)[FZN_BUCKETS_ID_LEN] = NULL;
+	fzn_buckets_err_t err = FZN_BUCKETS_BACKEND;
+	size_t len = 0, n_out = 0;
+	uint32_t wrote = 0;
+	writing_t w;
+	row_read_t r;
+	uint64_t had;
+	long n, i, stays = 0;
+	int held;
+
+	if (went)
+		*went = 0;
+	if (!ready(b, kind) || !ready(b, to) || !b->store->remove || !subject || !judge || !went
+	    || (kind != FZN_BUCKETS_MESSAGES && kind != FZN_BUCKETS_ASIDE)
+	    || (to != FZN_BUCKETS_MESSAGES && to != FZN_BUCKETS_ASIDE))
+		return FZN_BUCKETS_MALFORMED;
+	if (mend_sweep(b, kind, subject, month) != FZN_BUCKETS_OK
+	    || (to != kind && mend_sweep(b, to, subject, month) != FZN_BUCKETS_OK)
+	    || (held = bucket_load(b, kind, subject, month, w.bucket)) < 0)
+		return FZN_BUCKETS_BACKEND;
+	if (!held)
+		return FZN_BUCKETS_OK;
+	/* A MONTH LET GO WHOLE takes nothing back: what was aside goes with it. */
+	if (to != kind && fzn_buckets_gone(b, to, subject, month))
+		to = kind;
+	had = bucket_count(w.bucket);
+	n = ids_read(b, kind, subject, month, had, 1, &ids);
+	if (n < 0 || !(out = malloc((size_t)(n ? n : 1) * FZN_BUCKETS_ID_LEN)))
+		goto done;
+	for (i = 0; i < n; i++) {
+		/* NO ROW, or one that is not an item, is nothing to judge: it stays as it is. */
+		if (row_load(b, FZN_BUCKETS_MESSAGES, ids[i], item, &len, &r) != 1
+		    || judge(ctx, ids[i], r.data, r.data_len))
+			memmove(ids[stays++], ids[i], FZN_BUCKETS_ID_LEN);
+		else
+			memcpy(out[n_out++], ids[i], FZN_BUCKETS_ID_LEN);
+	}
+	if (!n_out) {
+		err = FZN_BUCKETS_OK;
+		goto done;
+	}
+	/* LISTED THERE FIRST, so a crash leaves an item listed twice and never
+	 * nowhere; then the writing SAID, then the rows gone, then the ids again. */
+	if ((to != kind && !ids_append(b, to, subject, month, out, n_out))
+	    || fzn_buckets_row_fzn_buckets_sweeping_build(bytes, SW_LEN, VERSION, (fzn_buckets_row_fzn_buckets_kind_t)kind,
+	                                                  subject, month, had, &wrote)
+	               != SITU_OK
+	    || !sweeping_row(b, kind, subject, month, row)
+	    || !b->store->save(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, bytes, sizeof(bytes)))
+		goto done;
+	if (to == kind)
+		for (i = 0; i < (long)n_out; i++)
+			if (!row_of(b, "fuzznet.bucket.item", FZN_BUCKETS_MESSAGES, out[i], 0, 0u, 0, 0u, row)
+			    || !b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row))
+				goto done;
+	bucket_new(w.bucket, kind, subject, month);
+	w.n = 0;
+	for (i = 0; i < stays; i++)
+		if (!writing_put(b, &w, kind, subject, month, ids[i]))
+			goto done;
+	if (!writing_end(b, &w, kind, subject, month, had) || !sweeping_row(b, kind, subject, month, row)
+	    || !b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row))
+		goto done;
+	*went = n_out;
+	err = FZN_BUCKETS_OK;
+done:
+	free(ids);
+	free(out);
+	return err;
 }

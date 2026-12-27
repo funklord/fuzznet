@@ -2514,13 +2514,25 @@ int main(int argc, char **argv)
 		 * offers nothing. */
 		CHECK(e.can_unsend_row(1) && !e.can_unsend_row(0) && e.line_actions(1).contains("Unsend")
 		              && e.line_actions(1).contains("Reply")
-		              && !e.line_actions(1).contains("Take back your reaction") && e.line_actions(0).isEmpty(),
+		              && !e.line_actions(1).contains("Take back your reaction") && e.line_actions(0) == QStringList({ "Delete for me" }),
 		      "a line's menu did not hold all it allows, or offered what it does not allow");
 		e.select_line(0);
 		CHECK(e.offered() != "Unsend" && e.offered() != "Reply", "a line taken back offered something");
 		last_add[0] = '\0';
 		CHECK(e.unsend(QByteArray::fromHex(ID2)) && !strcmp(last_add, "remove message hal " ID2),
 		      "Unsend did not ask the node to take the line back");
+		/* DELETED FOR THIS USER ALONE, sec 2158: asked first, saying whose copies stay; then
+		 * by which way the line went; and nothing done once another conversation is open. */
+		last_add[0] = '\0';
+		CHECK(e.line_actions(1).contains("Delete for me") && e.line_act(1, "Delete for me") && !last_add[0]
+		              && e.offered() == "Delete"
+		              && e.status() == "Delete this line on all your devices? hal keeps theirs.",
+		      "a line was deleted unasked, or the question did not say whose copies go");
+		CHECK(e.take_offer() && !strcmp(last_add, "remove message hal here out " ID2),
+		      "Delete did not ask the node to let the line go for this user alone");
+		last_add[0] = '\0';
+		CHECK(e.line_act(0, "Delete for me") && e.take_offer() && !strncmp(last_add, "remove message hal here in ", 27),
+		      "a line that came in, taken back since, could not be deleted");
 		/* A GROUP'S LINE READ BY THREE, sec 1273; one by one; one that
 		 * came in says nothing. */
 		CHECK(fzn_conversation_view::state_said(true, FZN_RPC_LINE_READ, 3) == " (read by 3)"

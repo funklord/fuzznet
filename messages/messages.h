@@ -112,7 +112,27 @@ typedef struct fzn_messages_items {
 	           const uint8_t *item, size_t len);
 	int (*drop)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch);
 	void *ctx;
+	/* THE ITEMS OF LINES LET GO, sec 2158: each of the month's, those kept for
+	 * handing on or -- `aside` -- those set aside, given to `judge`, which
+	 * answers 1 for one that stays. The others go: nowhere, or set aside, or
+	 * back among those handed on. 1, or 0 where the store failed. NULL, as
+	 * `months`, for a caller that keeps no items to take out. */
+	int (*sweep)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+	             int (*judge)(void *judge_ctx, const uint8_t id[32], const uint8_t *item, size_t len),
+	             void *judge_ctx);
+	/* The months `contact` has items in, kept or set aside, into `*months`,
+	 * which the caller frees. */
+	int (*months)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t **months, size_t *n);
 } fzn_messages_items_t;
+
+#define FZN_MESSAGES_ITEMS_AWAY 0
+#define FZN_MESSAGES_ITEMS_ASIDE 1
+#define FZN_MESSAGES_ITEMS_BACK 2
+
+/* HOW LONG WHAT ANOTHER OF THIS USER'S DEVICES LET GO IS KEPT, hidden, before
+ * it is erased here, sec 2158: a week, for a device taken by somebody to be
+ * noticed gone and marked lost, which brings back what it let go. */
+#define FZN_MESSAGES_HOLD_MS (7u * 24u * 60u * 60u * 1000u)
 
 /* A line's item: its parts' count, then each record as its device signed
  * it, a 16-bit length before each. */
@@ -182,6 +202,19 @@ typedef struct fzn_messages {
 	int (*shared_id)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t device[FZN_PUBKEY_LEN],
 	                 const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t out[FZN_MESSAGE_ID_LEN]);
 	void *shared_id_ctx;
+	/* A LINE'S TEXT ABOUT TO BE ERASED, sec 2158, whoever let it go: what it
+	 * named that nothing else does may go with it -- a file it sent. 0 where
+	 * that cannot be done now: the line is erased later. NULL for nothing. */
+	int (*on_let_go)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+	                 const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch, const uint8_t *text, size_t len);
+	void *on_let_go_ctx;
+	/* FZN_MESSAGES_HOLD_MS where 0. */
+	uint64_t hold_ms;
+	/* WHETHER `device` IS IN SOMEBODY ELSE'S HANDS, sec 2158: what it lets go is
+	 * not taken in, from its own stream or as an item another host kept. NULL
+	 * for none. */
+	int (*lost)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN]);
+	void *lost_ctx;
 } fzn_messages_t;
 
 /* One line as a listing gives it. */
@@ -241,6 +274,54 @@ fzn_messages_err_t fzn_messages_import(const fzn_messages_t *m,
  * however it comes, is kept so at once. */
 fzn_messages_err_t fzn_messages_unsend(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                        uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
+/*
+ * A LINE LET GO FOR THIS USER ALONE, sec 2158, on every host of theirs: hidden
+ * at once wherever a listing, a count or a search would show it, and then
+ * erased, with its edits and the reactions to it. Told to the user's other
+ * hosts by a record that names the line and not its words, kept beside the
+ * month's lines, so that a host away for longer than the journal goes back, or
+ * put back from a backup, lets it go too when it next meets one that has. The
+ * other person's copy is theirs and is not touched. MALFORMED for a line not
+ * kept here.
+ *
+ * ERASED HERE by `fzn_messages_let_go_step`, soon; ON ANOTHER HOST only after
+ * `hold_ms`, for what a device in somebody else's hands let go to be brought
+ * back (`fzn_messages_let_go_undo`).
+ *
+ * A LINE NOT YET SENT is still sent: letting go is not taking back.
+ */
+fzn_messages_err_t fzn_messages_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
+/* A CONVERSATION CLEARED UP TO NOW, sec 2159, for this user alone, on every host
+ * of theirs, by a record of one size however many lines there are: how far the
+ * stream each line was written on had come here. A line that comes after, or one
+ * another host of theirs took in that had not reached this one, stays. Calls
+ * that ended before go too. `sealed`, `n`: for a group, how far the lines of each
+ * member's host have been read here (FZN_MESSAGE_PLACE_SEALER), which this
+ * module does not know. Erased as a line let go is. */
+fzn_messages_err_t fzn_messages_clear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                      const fzn_message_place_t *sealed, size_t n);
+
+/* Whether the line (`contact`, `direction`, `id`) was let go by this user. */
+int fzn_messages_let_go_is(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                           const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
+/* Whether the `seq`th line `host` sealed for `group` is one a clear let go: not to
+ * be taken in from the sealed lines again. */
+int fzn_messages_sealed_cleared(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN],
+                                const uint8_t host[FZN_PUBKEY_LEN], uint64_t seq);
+
+/* A STEP OF WHAT IS STILL TO DO about lines let go, bounded: call it again at
+ * once while it answers 1, and otherwise at `*next` (ms, UINT64_MAX for never).
+ * A step that has nothing due reads nothing. */
+int fzn_messages_let_go_step(const fzn_messages_t *m, uint64_t *next);
+
+/* WHAT `device` LET GO AND IS STILL HELD, BROUGHT BACK, sec 2158: it was taken by
+ * somebody. `*undone` how many acts; what this host has erased stays erased. */
+fzn_messages_err_t fzn_messages_let_go_undo(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN],
+                                            size_t *undone);
 
 /* THE SENDER'S TIME of the line (`contact`, `direction`, `id`), as kept: 1
  * with `*stime`, 0 for a line not kept here. */

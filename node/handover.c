@@ -85,6 +85,7 @@ static const struct {
 	 * counts, a group as its acts say it, who sent a line and as it came. */
 	{ FZN_PERSIST_MESSAGE_STATE, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_MESSAGE_INDEX, FZN_HANDOVER_OWN, "" },
+	{ FZN_PERSIST_MESSAGE_LETGO, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_BUCKET, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_BUCKET_IDS, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_BUCKET_ITEM, FZN_HANDOVER_OWN, "" },

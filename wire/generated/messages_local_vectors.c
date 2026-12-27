@@ -927,6 +927,54 @@ static void test_message_marks(void **state)
 	situ_check_bytes(buf, vector_message_marks, sizeof(buf));
 }
 
+/* message / let_go */
+static const uint8_t vector_message_let_go[25u] = {
+	0x0A, 0xB4, 0x05, 0x61, 0x6C, 0x69, 0x63, 0x65, 0x02, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD,
+};
+
+static void test_message_let_go(void **state)
+{
+	uint8_t     buf[25u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_let_go, sizeof(buf));
+	situ_msg_init(&msg, buf, 25u);
+	situ_check_eq(fzn_messages_local_message_view(&msg, 0, 25u, &view), SITU_OK);
+	situ_check_eq(fzn_messages_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_messages_local_message_cmd_set(view, fzn_messages_local_message_cmd_get(view));
+	fzn_messages_local_message_op_set(&msg, view, fzn_messages_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_let_go, sizeof(buf));
+}
+
+/* message / clear */
+static const uint8_t vector_message_clear[8u] = {
+	0x0A, 0xB5, 0x05, 0x61, 0x6C, 0x69, 0x63, 0x65,
+};
+
+static void test_message_clear(void **state)
+{
+	uint8_t     buf[8u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_clear, sizeof(buf));
+	situ_msg_init(&msg, buf, 8u);
+	situ_check_eq(fzn_messages_local_message_view(&msg, 0, 8u, &view), SITU_OK);
+	situ_check_eq(fzn_messages_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_messages_local_message_cmd_set(view, fzn_messages_local_message_cmd_get(view));
+	fzn_messages_local_message_op_set(&msg, view, fzn_messages_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_clear, sizeof(buf));
+}
+
 /* message / typing_list */
 static const uint8_t vector_message_typing_list[35u] = {
 	0x0A, 0xA2, 0x00, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
@@ -1204,6 +1252,8 @@ int main(void)
 		situ_check_case(test_message_muted_row),
 		situ_check_case(test_message_mark),
 		situ_check_case(test_message_marks),
+		situ_check_case(test_message_let_go),
+		situ_check_case(test_message_clear),
 		situ_check_case(test_message_typing_list),
 		situ_check_case(test_message_typing_in),
 		situ_check_case(test_message_typing_row),

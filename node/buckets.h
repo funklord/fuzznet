@@ -56,8 +56,14 @@ typedef enum fzn_buckets_kind {
 	FZN_BUCKETS_PIECES = 2,
 	/* A host's records, its subject the observing host. sec 814. */
 	FZN_BUCKETS_RECORDS = 3,
-	FZN_BUCKETS_KINDS = 4
+	/* A conversation's lines let go on another of this user's hosts and held
+	 * back for a while, sec 2158: the ids alone, each item's row still under
+	 * FZN_BUCKETS_MESSAGES. Kept by `fzn_buckets_sweep`, exchanged with nobody. */
+	FZN_BUCKETS_ASIDE = 4
 } fzn_buckets_kind_t;
+
+/* THE KINDS EXCHANGED end here: a peer is never served, nor asks, past them. */
+#define FZN_BUCKETS_KINDS 4u
 
 typedef enum fzn_buckets_err {
 	FZN_BUCKETS_OK = 0,
@@ -173,6 +179,30 @@ fzn_buckets_err_t fzn_buckets_ids(const fzn_buckets_t *b, fzn_buckets_kind_t kin
  * fetched again, then its items, ids and count removed. */
 fzn_buckets_err_t fzn_buckets_drop(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
                                    const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month);
+
+/* THE ITEMS A BUCKET SHOULD NOT HOLD ANY MORE, TAKEN OUT OF IT, sec 2158: `judge`
+ * is given each item of (`kind`, `subject`, `month`), and answers 1 for one that
+ * stays and 0 for one that goes. `*went` how many went.
+ *
+ * NOT `fzn_buckets_let_go`, which leaves an item's id counted so that a peer
+ * holding it agrees: a host that never held the item would then ask every peer
+ * for it each round and be given it by none. Here the id goes too, count and
+ * digest with it, and the caller sees to it that the item is refused if it comes
+ * back.
+ *
+ * WHERE THEY GO is `to`: `kind` itself for nowhere, their rows removed; or
+ * between FZN_BUCKETS_MESSAGES and FZN_BUCKETS_ASIDE, either way, listed there
+ * instead, with their rows left as they are.
+ *
+ * COSTS the bucket's items read once, and a write a chunk of ids rather than an
+ * item. A crash part way loses nothing that stays: the next taking into, or
+ * sweep of, the bucket finds the writing cut and makes its ids again. `kind` is
+ * FZN_BUCKETS_MESSAGES or FZN_BUCKETS_ASIDE. */
+typedef int (*fzn_buckets_judge_fn)(void *ctx, const uint8_t id[FZN_BUCKETS_ID_LEN], const uint8_t *item,
+                                    size_t len);
+fzn_buckets_err_t fzn_buckets_sweep(const fzn_buckets_t *b, fzn_buckets_kind_t kind, fzn_buckets_kind_t to,
+                                    const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                                    fzn_buckets_judge_fn judge, void *ctx, size_t *went);
 
 /* Whether (kind, subject, month) was let go here. */
 int fzn_buckets_gone(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

@@ -11326,8 +11326,80 @@ static void lines_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 	(void)ctx;
 	hex_of(contact, FZN_PUBKEY_LEN, hex);
 	hex[2u * FZN_PUBKEY_LEN] = '\0';
-	say(FZN_ENTRY_DEBUG, "messages", "lines of %.16s trimmed by the rules, told as event message", hex);
+	say(FZN_ENTRY_DEBUG, "messages", "lines of %.16s trimmed or let go, told as event message", hex);
 	publish("message", hex);
+}
+
+/* ---- lines let go, secs 2158 and 2159 --------------------------------------------- */
+
+/* How long a pass of the loop erases for: the rest at the next. */
+#define FZND_LETGO_PASS_MS 20u
+
+static int letgo_more;
+
+/* WHAT A DEVICE MARKED LOST HERE LET GO IS BROUGHT BACK, sec 2158, when the marks
+ * change, and once at a start: what was held of it, this host's store being the only
+ * one asked, as the mark is this host's alone (sec 1831). */
+static void letgo_of_the_lost(void)
+{
+	static uint64_t known;
+	static int started;
+	const fzn_node_roots_t *rs = running_admin ? running_admin->roots : NULL;
+	uint64_t now_is = 0;
+	size_t i, undone;
+
+	if (!rs)
+		return;
+	for (i = 0; i < rs->hands_used; i++)
+		now_is = now_is * 31u + fzn_get_be64(rs->hands[i].key) + 1u;
+	if (started && now_is == known)
+		return;
+	started = 1;
+	known = now_is;
+	for (i = 0; i < rs->hands_used; i++) {
+		const uint8_t *key = rs->hands[i].key;
+
+		if (fzn_messages_let_go_undo(&node_messages.m, key, &undone) != FZN_MESSAGES_OK)
+			say(FZN_ENTRY_WARNING, "messages/let-go",
+			    "what lost device %02x%02x%02x%02x let go was not all brought back: the store refused", key[0], key[1],
+			    key[2], key[3]);
+		else if (undone)
+			say(FZN_ENTRY_NOTE, "messages/let-go",
+			    "%zu deletion(s) of lines by device %02x%02x%02x%02x, marked lost, brought back here", undone, key[0],
+			    key[1], key[2], key[3]);
+	}
+}
+
+/* THE LINES LET GO ERASED, a step at a time between the loop's other work. */
+static void messages_letgo_tick(void)
+{
+	const uint64_t begun = mono_ms();
+	uint64_t next = 0;
+	size_t steps = 0;
+
+	letgo_more = 0;
+	if (!messages_on || !order_read.done)
+		return;
+	letgo_of_the_lost();
+	while ((letgo_more = fzn_messages_let_go_step(&node_messages.m, &next)) != 0) {
+		steps++;
+		if (mono_ms() - begun >= FZND_LETGO_PASS_MS)
+			break;
+	}
+	if (steps)
+		say(FZN_ENTRY_DEBUG, "messages/let-go", "%zu step(s) of erasing lines let go, %llu ms, %s", steps,
+		    (unsigned long long)(mono_ms() - begun), letgo_more ? "more to do" : "done for now");
+}
+
+static int messages_letgo_pending(void)
+{
+	return messages_on && letgo_more;
+}
+
+static int letgo_lost(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	return lost_here(device);
 }
 
 static void messages_trim(uint64_t now)
@@ -22466,6 +22538,33 @@ static void mail_part_drop(void *ctx, const char *name, size_t name_len)
 }
 #endif
 
+static int attachment_remove(void *ctx, const uint8_t root[32]);
+
+/* A LINE'S TEXT ABOUT TO BE ERASED, sec 2158: the file it sent, or that came by it,
+ * goes with it unless another line, the library, a sticker pack or a note names it. */
+static int text_let_go(void *ctx, const uint8_t *contact, uint8_t direction, const uint8_t *id, uint32_t epoch,
+                       const uint8_t *text, size_t len)
+{
+	size_t own_len;
+	const uint8_t *own = (const uint8_t *)fzn_message_own_text((const char *)text, len, &own_len);
+	fzn_attachment_t a;
+	int removed = 0, done;
+
+	(void)ctx;
+	(void)epoch;
+	if (!node_attachments.store || !fzn_attachment_parse((const char *)own, own_len, &a))
+		return 1;
+	/* THE LINES KEPT BEFORE ARE TOLD FIRST, sec 796: until then a file two of them
+	 * sent may be noted for one alone. */
+	if (!fzn_attachments_backfilled(&node_attachments))
+		return 0;
+	done = fzn_attachments_line_gone(&node_attachments, contact, direction, id, a.root, attachment_held_elsewhere,
+	                                 attachment_remove, NULL, &removed);
+	say(FZN_ENTRY_DEBUG, "messages/let-go", "file %02x%02x%02x%02x of a line let go: %s", a.root[0], a.root[1], a.root[2],
+	    a.root[3], !done ? "not now, again later" : removed ? "removed" : "kept, something else names it");
+	return done;
+}
+
 static int attachment_remove(void *ctx, const uint8_t root[32])
 {
 	fzn_node_files_err_t err;
@@ -29521,6 +29620,15 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				    && fzn_group_is_member(g, line.sender) && !fzn_group_host(g, line.host)) {
 					line_host_wait_said(g, heads[i].host, s, line.epoch);
 					break;
+				}
+				/* CLEARED HERE, sec 2159, before this host had filed it. */
+				if (fzn_messages_sealed_cleared(&node_messages.m, g->id, heads[i].host, s)) {
+					say(FZN_ENTRY_DEBUG, "node/groups",
+					    "a line of group %02x%02x%02x%02x, one of those this user cleared, passed over", g->id[0],
+					    g->id[1], g->id[2], g->id[3]);
+					if (fzn_group_lines_filed(&group_lines, g->id, heads[i].host, s) != FZN_GROUP_LINES_OK)
+						break;
+					continue;
 				}
 				/* A MEMBER'S READ MARK, sec 1273: their reading, kept; never a
 				 * line. One of this user's own devices' is passed over: this
@@ -42925,7 +43033,8 @@ static int moved_op(const uint8_t *msg, size_t len)
 	case FZN_CMD_MESSAGES:
 		return (msg[1] >= FZN_MESSAGES_LOCAL_OP_UNSEND && msg[1] <= FZN_MESSAGES_LOCAL_OP_MUTE)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK;
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK || msg[1] == FZN_MESSAGES_LOCAL_OP_LET_GO
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR;
 	case FZN_CMD_GROUPS:
 		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER || msg[1] == FZN_GROUPS_LOCAL_OP_HOSTS;
 	case FZN_CMD_CONTACTS:
@@ -43071,6 +43180,33 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		id[32] = '\0';
 		r = moved_ask(origin, FZN_VERB_REMOVE, arg,
 		              (size_t)snprintf(arg, arg_cap, "message %.*s %s", (int)who_len, (const char *)who, id), reply,
+		              reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* A LINE LET GO for this user alone, sec 2158: `remove message WHO here out|in ID`. */
+	case FZN_MESSAGES_LOCAL_OP_LET_GO:
+		if (fzn_messages_local_message_body_let_go_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_let_go_who_ptr(b);
+		who_len = fzn_messages_local_let_go_who_len(b);
+		if (!(who = moved_who(who, who_len, &who_len)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "remove message WHO here out|in ID"), 0;
+		hex_of(fzn_messages_local_let_go_id_ptr(b), 16u, id);
+		id[32] = '\0';
+		r = moved_ask(origin, FZN_VERB_REMOVE, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s here %s %s", (int)who_len, (const char *)who,
+		                               fzn_messages_local_let_go_direction_get(b) == FZN_MESSAGE_OUT ? "out" : "in", id),
+		              reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* A CONVERSATION CLEARED up to now, sec 2159: `remove message WHO here all`. */
+	case FZN_MESSAGES_LOCAL_OP_CLEAR:
+		if (fzn_messages_local_message_body_clear_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_unread_one_who_ptr(b);
+		who_len = fzn_messages_local_unread_one_who_len(b);
+		if (!(who = moved_who(who, who_len, &who_len)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "remove message WHO here all"), 0;
+		r = moved_ask(origin, FZN_VERB_REMOVE, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s here all", (int)who_len, (const char *)who), reply,
 		              reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
 	/* A LINE SENT FROM A DEVICE THIS USER TOOK OUT, which they say was not theirs, sec 2062:
@@ -66889,6 +67025,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.m.keeps = lines_absorbed;
 					node_messages.m.on_trimmed = lines_trimmed;
 					node_messages.m.on_gone = rule_gone;
+					node_messages.m.lost = letgo_lost;
+					node_messages.m.hold_ms = FZN_TUNE("LETGO_HOLD_MS", FZN_MESSAGES_HOLD_MS, FZN_MESSAGES_HOLD_MS);
 					node_messages.takes_over = takes_over_line;
 					node_messages.tells_read = tells_read;
 					node_messages.user = &node_apply.root;
@@ -66897,6 +67035,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.disown = disown_ask;
 #if defined(FZN_SPOOL_FILE_ON)
 					node_messages.m.on_text = text_seen;
+					node_messages.m.on_let_go = text_let_go;
 					node_messages.file_of = file_of_here;
 					node_attachments.store = store_ops;
 					node_attachments.on_gone = rule_gone;
@@ -66913,6 +67052,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)takes_over_line;
 #if defined(FZN_SPOOL_FILE_ON)
 				(void)text_seen;
+				(void)text_let_go;
 				(void)file_of_here;
 #endif
 #endif
@@ -68417,6 +68557,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("let_go_tick", let_go_tick());
 			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
 			LOOP_TIMED("messages_order_tick", messages_order_tick());
+			LOOP_TIMED("messages_letgo_tick", messages_letgo_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
 			if (catalog_untold)
@@ -68470,7 +68611,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			                                                                     || put_running()
 			                                                                     || export_running() || letting_go
 			                                                                     || fetch_tree_on()
-			                                                                     || messages_order_pending()
+			                                                                     || messages_order_pending() || messages_letgo_pending()
 			                                                                     || (!round_step && texts_waiting())
 			                                                                     || file_catalog_listing()
 			                                                             ? 0

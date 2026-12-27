@@ -177,6 +177,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("contact device taken out, asked still");
 	case FZN_PERSIST_LINE_FROM:
 		return QStringLiteral("line filed, the device it came from");
+	case FZN_PERSIST_MESSAGE_LETGO:
+		return QStringLiteral("conversation cleared, or line let go");
 	case FZN_PERSIST_RULE_LOAD:
 		return QStringLiteral("a rule's load, by the hour");
 	}

@@ -3,7 +3,9 @@
 # 33s, tag 44s, the sealed text "hi"; read up to 11s; a mark of that line
 # delivered; seen up to it at time 1; member 22s seen at time 1; and a
 # call out, audio, answered, id 55s, rung at 1, up 9 seconds; and the same
-# call in, rung by 66s (sec 2054).
+# call in, rung by 66s (sec 2054). Then that line let go by this user, in
+# epoch 2; and a conversation cleared in epoch 2 up to 9 in the stream of the
+# device 77s and up to 5 in the group host 88s's.
 
 fzn_message_line out 01 01 00 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 00 00 00 00 00 01 00 00 00 02 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 68 69
 fzn_message_read upto 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11
@@ -12,3 +14,11 @@ fzn_message_seen upto 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 0
 fzn_message_member_seen member 01 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 00 00 00 00 00 00 00 01
 fzn_message_call answered 01 01 01 01 55 55 55 55 55 55 55 55 00 00 00 00 00 00 00 01 00 00 00 09
 fzn_message_call2 answered 02 02 01 01 55 55 55 55 55 55 55 55 00 00 00 00 00 00 00 01 00 00 00 09 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66
+fzn_message_let_go reader 01 02 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 00 02
+fzn_message_clear two 01 00 00 00 02 02 01 77 77 77 77 77 77 77 77 00 00 00 00 00 00 00 09 02 88 88 88 88 88 88 88 88 00 00 00 00 00 00 00 05
+
+# What a host keeps of them: a clear that stands, by the device 11s, its item
+# 22s, at time 1; and a line's text still to be erased at time 3, taken at 2.
+
+fzn_message_cleared one 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 00 00 00 00 00 00 00 01 00 06 01 00 00 00 02 00
+fzn_message_due line 01 01 03 00 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 01 55 55 55 55 55 55 55 55 55 55 55 55 55 55 55 55 00 00 00 02 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 03

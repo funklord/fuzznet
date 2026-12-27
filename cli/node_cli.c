@@ -220,6 +220,10 @@ static const char *const usage_pieces[] = {
 	      "                (answer a line, by the id inbox --ids or group-lines prints)\n"
 	      "  message-react (--to NAME | --to-group NAME) --id HEX [--value MARK]\n"
 	      "                (react to a line; no --value takes your reaction back)\n"
+	      "  message-delete (--to NAME | --to-group NAME) --id HEX\n"
+	      "                (one line, for you alone, on all your devices)\n"
+	      "  message-clear (--to NAME | --to-group NAME) --force\n"
+	      "                (every line and call there up to now, likewise; they keep theirs)\n"
 	      "  message-unsend (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (take back your own line, within the hour; message.unsend must\n",
 	      "                be on here and at their end)\n"
@@ -4994,6 +4998,40 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+/* A LINE DELETED, OR A CONVERSATION CLEARED, for this user alone (fuzznet secs 2158 and
+ * 2159). A LINE BY THE ID a listing gives, whichever way it went: ids are drawn at
+ * random, so no two lines share one. A CLEAR cannot be taken back, so it says what it
+ * would do and does it with --force. */
+static int do_message_let_go(const char *cmd, const cli_opts_t *o) {
+	const int clear = strcmp(cmd, "message-clear") == 0;
+	const char *to = o->to ? o->to : o->to_group;
+	uint8_t id[16];
+	char who[CLI_WHO_MAX + 2];
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) ||
+	    (!clear && (!o->id || strlen(o->id) != 32 || hex_decode(o->id, id, sizeof id) != 0))) {
+		say("%s requires --to NAME or --to-group NAME%s\n", cmd,
+		    clear ? "" : ", and --id HEX (32 hex, as inbox --ids or group-lines prints it)");
+		return 2;
+	}
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	if (clear && !o->force) {
+		say("message-clear deletes every line and call with %s up to now, on all your devices, and cannot be undone. "
+		    "They keep theirs. Give --force to do it\n",
+		    to);
+		return 1;
+	}
+	int rc = clear ? fzn_rpc_conversation_clear(&g_call, who, strlen(who))
+	               : fzn_rpc_message_let_go(&g_call, who, strlen(who), 0, id);
+	if (!clear && rc != FZN_RPC_OK) {
+		const int own = fzn_rpc_message_let_go(&g_call, who, strlen(who), 1, id);
+		if (own == FZN_RPC_OK) rc = own;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(clear ? "cleared here; your other devices follow as they are heard from\n"
+	             : "deleted here; your other devices follow as they are heard from\n");
+	return 0;
+}
+
 /* A CONVERSATION BY ITS NAME, as the window keys its rows (sec 1766): a
  * contact's root key for --to, a group's id for --to-group. A name two of
  * them share is refused, and the key taken instead (sec 893) -- 64 hex, or
@@ -9617,6 +9655,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-who") == 0) return do_message_who(o);
 	if (strcmp(cmd, "message-pin") == 0 || strcmp(cmd, "message-unpin") == 0) return do_message_pin(cmd, o);
 	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
+	if (strcmp(cmd, "message-delete") == 0 || strcmp(cmd, "message-clear") == 0) return do_message_let_go(cmd, o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);
 	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list(o);

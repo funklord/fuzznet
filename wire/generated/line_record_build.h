@@ -637,6 +637,298 @@ static inline situ_err_t fzn_line_record_fzn_message_call2_build(
 	return SITU_OK;
 }
 
+/** Build a fzn_message_let_go into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_message_let_go
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_line_record_fzn_message_let_go_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		fzn_line_record_fzn_message_who_let_go_t by,
+		fzn_line_record_fzn_message_direction_t direction,
+		const uint8_t *id,
+		uint32_t epoch,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)by;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)direction;
+	situ_at += 1u;
+
+	if (id == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, id, 16u);
+	situ_at += 16u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)epoch);
+	situ_at += 4u;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_line_record_fzn_message_let_go_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_line_record_fzn_message_let_go_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a fzn_message_place into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_message_place
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_line_record_fzn_message_place_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		fzn_line_record_fzn_message_stream_of_t of,
+		const uint8_t *key,
+		uint64_t upto,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)of;
+	situ_at += 1u;
+
+	if (key == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, key, 8u);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)upto);
+	situ_at += 8u;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_line_record_fzn_message_place_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_line_record_fzn_message_place_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a fzn_message_clear into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_message_clear
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_line_record_fzn_message_clear_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		uint32_t epoch,
+		const uint8_t *places,
+		uint32_t places_len,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+	uint32_t    situ_count = 0u;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)epoch);
+	situ_at += 4u;
+
+	/* places: a run of `fzn_message_place` the caller
+	 * built. Walked with the element's own `_required`, because
+	 * only it can say where one ends -- and the walk is what
+	 * establishes these bytes are a whole number of them. */
+	if (places_len != 0u && places == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	{
+		uint32_t situ_scan = 0u;
+
+		situ_count = 0u;
+
+		situ_msg_init(&situ_msg, (uint8_t *)(uintptr_t)places,
+		              places_len);
+		while (situ_scan < places_len) {
+			uint32_t situ_need = 0u;
+			int situ_tail = 0;
+
+			if (fzn_line_record_fzn_message_place_required(places + situ_scan,
+			                      places_len - situ_scan,
+			                      &situ_need) != SITU_OK) {
+				/* THE CALLER'S BUFFER ENDS HERE, and for an element
+				 * that ends `before` a byte it does not own that end
+				 * IS the separator. `_required` cannot know that: it
+				 * frames a stream, where more bytes may extend the
+				 * element, so it answers TRUNCATED and is right to.
+				 *
+				 * sexpr's `symbol` is the case: `symbol_required`
+				 * has always refused a `b` with no separator after
+				 * it, while `sexpr_required` accepted one -- a struct
+				 * disagreeing with its own arm, which 26.684 fixed by
+				 * making the variant ask the arm. This walk relied on
+				 * the optimistic answer and refused to build `(a b)`
+				 * once it was gone.
+				 *
+				 * Taking the rest as one element is CONFIRMED rather
+				 * than assumed: the validate below is what decides,
+				 * and it is the same call every other element gets.
+				 * A genuinely short element fails it -- a fixed one
+				 * at the view, whose own minimum refuses a short
+				 * frame, and a variable one at its constraints. */
+				situ_need = places_len - situ_scan;
+				situ_tail = 1;
+			}
+			if (situ_need == 0u) {
+				/* What stops the loop. A zero-byte element would
+				 * otherwise never advance it. */
+				return SITU_ERR_CONSTRAINT;
+			}
+			if (fzn_line_record_fzn_message_place_view(&situ_msg, situ_scan, &situ_view) != SITU_OK) {
+				return SITU_ERR_CONSTRAINT;
+			}
+			situ_err = fzn_line_record_fzn_message_place_validate(situ_view);
+			if (situ_err != SITU_OK) {
+				return situ_tail ? SITU_ERR_CONSTRAINT : situ_err;
+			}
+			situ_scan += situ_need;
+			situ_count++;
+		}
+	}
+	/* count: how many the walk found. */
+	if (situ_count > 255u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)situ_count;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < places_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (places_len != 0u) {
+		if (places == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, places, places_len);
+	}
+	situ_at += places_len;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_line_record_fzn_message_clear_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_line_record_fzn_message_clear_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
 /** Build a fzn_message_stored_part into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *
@@ -937,6 +1229,250 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_build(
 		return SITU_ERR_BOUNDS;
 	}
 	situ_err = fzn_line_record_fzn_message_stored_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a fzn_message_cleared into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_message_cleared
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_line_record_fzn_message_cleared_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		const uint8_t *signer,
+		const uint8_t *act,
+		uint64_t issued,
+		const uint8_t *body,
+		uint32_t body_len,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (signer == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, signer, 32u);
+	situ_at += 32u;
+
+	if (act == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, act, 32u);
+	situ_at += 32u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)issued);
+	situ_at += 8u;
+
+	/* len: the length of `body`, which the schema states. */
+	if (body_len > 65535u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)body_len);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < body_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (body_len != 0u) {
+		if (body == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, body, body_len);
+	}
+	situ_at += body_len;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_line_record_fzn_message_cleared_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_line_record_fzn_message_cleared_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a fzn_message_due into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_message_due
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_line_record_fzn_message_due_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		fzn_line_record_fzn_message_due_kind_t what,
+		fzn_line_record_fzn_message_due_step_t stage,
+		uint8_t taken_back,
+		const uint8_t *contact,
+		uint8_t direction,
+		const uint8_t *id,
+		uint32_t epoch,
+		const uint8_t *signer,
+		const uint8_t *act,
+		uint64_t taken,
+		uint64_t next,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)what;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)stage;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)taken_back;
+	situ_at += 1u;
+
+	if (contact == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, contact, 32u);
+	situ_at += 32u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)direction;
+	situ_at += 1u;
+
+	if (id == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, id, 16u);
+	situ_at += 16u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)epoch);
+	situ_at += 4u;
+
+	if (signer == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, signer, 32u);
+	situ_at += 32u;
+
+	if (act == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, act, 32u);
+	situ_at += 32u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)taken);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)next);
+	situ_at += 8u;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_line_record_fzn_message_due_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_line_record_fzn_message_due_validate(situ_view);
 	if (situ_err != SITU_OK) {
 		return situ_err;
 	}

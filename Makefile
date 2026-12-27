@@ -9690,6 +9690,8 @@ else
 	@TMPDIR=/dev/shm timeout 60 python3 tool/live_log_fallback.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 90 python3 tool/live_no_card.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_late_lines.py $(FUZZNETD)
+	@# LINES LET GO AND CONVERSATIONS CLEARED, on every device, secs 2158 and 2159.
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_letgo.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_deliver.py $(FUZZNETD)
 	@# WHAT IS STILL OWED OF 5200 LINES, from those alone, sec 1989.
 	@TMPDIR=/dev/shm timeout 240 python3 tool/live_owed.py $(FUZZNETD) $(BUILD_DIR)/fuzznet

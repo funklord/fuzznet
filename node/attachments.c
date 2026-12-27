@@ -397,7 +397,7 @@ static int let_go(const fzn_attachments_t *a, const uint8_t contact[32], uint64_
 			return 0;
 		}
 		tally->removed++;
-		if (a->on_gone)
+		if (a->on_gone && by)
 			a->on_gone(a->on_gone_ctx, by, fzn_get_be64(e + E_SIZE));
 	}
 	if (!fzn_file_hold_release(&h, e + E_ROOT, FZN_FILE_HOLD_ATTACHMENT, e + E_HOLD, &left))
@@ -407,6 +407,45 @@ static int let_go(const fzn_attachments_t *a, const uint8_t contact[32], uint64_
 		return 0;
 	tally->released++;
 	return 1;
+}
+
+int fzn_attachments_line_gone(const fzn_attachments_t *a, const uint8_t contact[32], uint8_t direction,
+                              const uint8_t id[16], const uint8_t root[32],
+                              int (*held_elsewhere)(void *ctx, const uint8_t root[32]),
+                              int (*remove)(void *ctx, const uint8_t root[32]), void *ctx, int *removed)
+{
+	/* WHERE THE LAST WAS FOUND: a conversation cleared asks for each, newest
+	 * first, and each is looked for from there on down. */
+	static uint8_t last_contact[32];
+	static uint64_t last_at;
+	fzn_attachments_tally_t tally;
+	fzn_file_holds_t h;
+	uint8_t hold[FZN_FILE_HOLD_ID_LEN], e[E_LEN];
+	uint64_t n, k, i;
+	int done;
+
+	if (removed)
+		*removed = 0;
+	if (!ready(a) || !contact || !id || !root || !removed || !hold_id(a, contact, direction, id, hold))
+		return 0;
+	h = holds_of(a);
+	/* NOT HELD BY THIS LINE: never noted, or let go already by a rule. */
+	if (!fzn_file_hold_has(&h, root, FZN_FILE_HOLD_ATTACHMENT, hold))
+		return 1;
+	n = number(a, "count", contact);
+	i = memcmp(last_contact, contact, 32u) == 0 && last_at < n ? last_at : n ? n - 1u : 0u;
+	for (k = 0; k < n; k++, i = i ? i - 1u : n - 1u) {
+		if (!entry_load(a, contact, i, e) || e[E_RELEASED] || memcmp(e + E_HOLD, hold, FZN_FILE_HOLD_ID_LEN) != 0)
+			continue;
+		memcpy(last_contact, contact, 32u);
+		last_at = i;
+		memset(&tally, 0, sizeof(tally));
+		done = let_go(a, contact, i, e, NULL, held_elsewhere, remove, ctx, &tally);
+		*removed = tally.removed != 0u;
+		return done;
+	}
+	/* HELD AND NOT IN THE INDEX, as a crash between the two leaves it. */
+	return fzn_file_hold_release(&h, root, FZN_FILE_HOLD_ATTACHMENT, hold, &k);
 }
 
 /* ONE CONVERSATION OF THE TRIM. */

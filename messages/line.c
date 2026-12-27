@@ -356,3 +356,87 @@ int fzn_message_mark_read(const uint8_t *body, size_t len, fzn_message_mark_t *o
 	memcpy(out->id, fzn_line_record_fzn_message_mark_id_ptr(v), FZN_MESSAGE_ID_LEN);
 	return 1;
 }
+
+int fzn_message_let_go_write(const fzn_message_let_go_t *g, uint8_t out[FZN_MESSAGE_LET_GO_LEN])
+{
+	uint32_t wrote = 0;
+
+	return g && out
+	       && fzn_line_record_fzn_message_let_go_build(out, FZN_MESSAGE_LET_GO_LEN, FZN_MESSAGE_VERSION,
+	                                                   (fzn_line_record_fzn_message_who_let_go_t)g->by,
+	                                                   (fzn_line_record_fzn_message_direction_t)g->direction, g->id,
+	                                                   g->epoch, &wrote)
+	                  == SITU_OK;
+}
+
+int fzn_message_let_go_read(const uint8_t *body, size_t len, fzn_message_let_go_t *out)
+{
+	situ_view_t v;
+
+	if (!out)
+		return 0;
+	READ_FIXED(let_go, body, len, FZN_MESSAGE_LET_GO_LEN, v);
+	out->by = (uint8_t)fzn_line_record_fzn_message_let_go_by_get(v);
+	out->direction = (uint8_t)fzn_line_record_fzn_message_let_go_direction_get(v);
+	memcpy(out->id, fzn_line_record_fzn_message_let_go_id_ptr(v), FZN_MESSAGE_ID_LEN);
+	out->epoch = fzn_line_record_fzn_message_let_go_epoch_get(v);
+	return 1;
+}
+
+size_t fzn_message_clear_write(uint32_t epoch, const fzn_message_place_t *places, size_t n, uint8_t *out, size_t cap)
+{
+	const size_t len = FZN_MESSAGE_CLEAR_LEN(n);
+	situ_view_t v, p;
+	situ_msg_t m;
+	size_t i;
+
+	if ((!places && n) || n > FZN_MESSAGE_CLEAR_PLACES_MAX || !out || cap < len)
+		return 0;
+	memset(out, 0, len);
+	situ_msg_init(&m, out, (uint32_t)len);
+	if (fzn_line_record_fzn_message_clear_view(&m, 0u, (uint32_t)len, &v) != SITU_OK)
+		return 0;
+	fzn_line_record_fzn_message_clear_version_set(v, FZN_MESSAGE_VERSION);
+	fzn_line_record_fzn_message_clear_epoch_set(v, epoch);
+	fzn_line_record_fzn_message_clear_count_set(&m, v, (uint8_t)n);
+	for (i = 0; i < n; i++) {
+		if ((places[i].of != FZN_MESSAGE_PLACE_DEVICE && places[i].of != FZN_MESSAGE_PLACE_SEALER)
+		    || fzn_line_record_fzn_message_clear_places_at(v, (uint32_t)i, &p) != SITU_OK)
+			return 0;
+		fzn_line_record_fzn_message_place_of_set(p, (fzn_line_record_fzn_message_stream_of_t)places[i].of);
+		memcpy(fzn_line_record_fzn_message_place_key_ptr(p), places[i].key, FZN_MESSAGE_PLACE_KEY_LEN);
+		fzn_line_record_fzn_message_place_upto_set(p, places[i].upto);
+	}
+	return len;
+}
+
+int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
+                           fzn_message_place_t places[FZN_MESSAGE_CLEAR_PLACES_MAX], size_t *n)
+{
+	uint32_t need = 0;
+	situ_view_t v, p;
+	situ_msg_t m;
+	size_t i;
+
+	if (!body || !epoch || !places || !n || len < FZN_MESSAGE_CLEAR_LEN(0u)
+	    || len > FZN_MESSAGE_CLEAR_LEN(FZN_MESSAGE_CLEAR_PLACES_MAX))
+		return 0;
+	/* EVERY BYTE ACCOUNTED FOR: two lengths of one clear would be two items. */
+	if (fzn_line_record_fzn_message_clear_required(body, (uint32_t)len, &need) != SITU_OK || need != len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)body, (uint32_t)len);
+	if (fzn_line_record_fzn_message_clear_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_line_record_fzn_message_clear_validate(v) != SITU_OK)
+		return 0;
+	*epoch = fzn_line_record_fzn_message_clear_epoch_get(v);
+	*n = fzn_line_record_fzn_message_clear_count_get(v);
+	for (i = 0; i < *n; i++) {
+		if (fzn_line_record_fzn_message_clear_places_at(v, (uint32_t)i, &p) != SITU_OK
+		    || fzn_line_record_fzn_message_place_validate(p) != SITU_OK)
+			return 0;
+		places[i].of = (uint8_t)fzn_line_record_fzn_message_place_of_get(p);
+		memcpy(places[i].key, fzn_line_record_fzn_message_place_key_ptr(p), FZN_MESSAGE_PLACE_KEY_LEN);
+		places[i].upto = fzn_line_record_fzn_message_place_upto_get(p);
+	}
+	return 1;
+}

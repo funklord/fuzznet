@@ -1958,6 +1958,78 @@ static int unsend_on(void *ctx)
 	return ctx != NULL;
 }
 
+/* A LINE LET GO, sec 2158, and A CONVERSATION CLEARED, sec 2159, by the verbs: for this
+ * user alone, with unsend off, the contact's copies untouched, and a delivery again
+ * bringing nothing back. */
+static void test_let_go_and_cleared_by_the_verbs(void)
+{
+	contact_link_t l = { 1, 0, 0 };
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	uint8_t id[FZN_MESSAGE_ID_LEN], group[FZN_PUBKEY_LEN], members_id[FZN_MESSAGE_ID_LEN];
+	char line[256], to[2u * FZN_PUBKEY_LEN + 1u], from[2u * FZN_PUBKEY_LEN + 1u];
+	size_t count = 0, i;
+	uint8_t k;
+	int more = 0;
+
+	setup();
+	device_up(&S, 0x66);
+	device_up(&C, 0x77);
+	host_up(&S, &S);
+	host_up(&C, &C);
+	for (i = 0; i < FZN_PUBKEY_LEN; i++) {
+		(void)snprintf(to + 2u * i, 3u, "%02x", C.pub[i]);
+		(void)snprintf(from + 2u * i, 3u, "%02x", S.pub[i]);
+	}
+	for (k = 0xa1; k <= 0xa3; k++) {
+		memset(id, k, sizeof(id));
+		CHECK(fzn_messages_write(&S.nm.m, C.pub, FZN_MESSAGE_OUT, id, clock_ms + k, "words", 5u) == FZN_MESSAGES_OK,
+		      "fixture: a line written");
+	}
+	CHECK(deliver(&l), "fixture: three lines delivered");
+	snprintf(line, sizeof(line), "remove message %s here in a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", from);
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+	              && fzn_messages_page(&C.nm.m, S.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && count == 2u && page[0].id[0] == 0xa3 && page[1].id[0] == 0xa1,
+	      "a line that came in, let go, was still listed");
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok"), "a line let go twice was refused the second time");
+	snprintf(line, sizeof(line), "remove message %s here out a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", from);
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("error "), "a line that is not here was let go");
+	snprintf(line, sizeof(line), "remove message %s here both a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", from);
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("malformed "), "a direction that is none was taken");
+	snprintf(line, sizeof(line), "remove message %s here all now", from);
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("malformed "), "a clear with words after it was taken");
+	CHECK(fzn_messages_page(&S.nm.m, C.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && count == 3u && page[1].readable,
+	      "the sender's copy of a line the contact let go for themselves went too");
+	snprintf(line, sizeof(line), "remove message %s here all", from);
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+	              && fzn_messages_page(&C.nm.m, S.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && !count,
+	      "a conversation cleared still listed a line");
+	memset(id, 0xa4, sizeof(id));
+	CHECK(fzn_messages_write(&S.nm.m, C.pub, FZN_MESSAGE_OUT, id, clock_ms + 0xa4u, "after", 5u) == FZN_MESSAGES_OK
+	              && deliver(&l)
+	              && fzn_messages_page(&C.nm.m, S.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && count == 1u && page[0].id[0] == 0xa4 && page[0].readable,
+	      "what came after a clear was not listed, or came with what was cleared");
+	/* THIS USER'S GROUP LINE BY THE ID A LISTING GIVES. */
+	memset(group, 0x9c, sizeof(group));
+	memset(id, 0xb1, sizeof(id));
+	CHECK(fzn_node_group_rename(&S.store_ops, group, "crew", 4u) == FZN_CONTACT_OK
+	              && fzn_messages_write(&S.nm.m, group, FZN_MESSAGE_OUT, id, clock_ms, "crew", 4u) == FZN_MESSAGES_OK
+	              && fzn_group_lines_filed_id(&HASH, S.pub, id, members_id),
+	      "fixture: a line to a group");
+	(void)snprintf(line, sizeof(line), "remove message @crew here out ");
+	for (i = 0; i < FZN_MESSAGE_ID_LEN; i++)
+		(void)snprintf(line + strlen(line), 3u, "%02x", members_id[i]);
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+	              && fzn_messages_page(&S.nm.m, group, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && !count,
+	      "this user's group line was not let go by the id a listing gives");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "remove message @crew here all") && replied("ok"),
+	      "a group's conversation was not cleared");
+}
+
 /* A LINE TAKEN BACK, sec 1284: refused while unsend is off; on, the line
  * let go here, the unsend never listed, and once delivered the contact's
  * copy let go too, where the contact has unsend on and not where it is
@@ -3441,6 +3513,7 @@ int main(void)
 	test_backfill_from_the_journal();
 	test_a_pushed_line_owes_its_key();
 	test_a_line_is_delivered_to_a_contact();
+	test_let_go_and_cleared_by_the_verbs();
 	test_a_line_taken_back_across();
 	test_lines_that_name_this_user();
 	test_the_search_here();

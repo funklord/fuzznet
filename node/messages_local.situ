@@ -46,6 +46,8 @@ enum op : u8 {
 	draft_place = 166, // an answer: one place, and when it was kept
 	disown      = 167, // a contact asked to mark a line not this user's, sent from a device they took out (sec 2062)
 	mark        = 168, // a conversation kept at the top or marked unread, or no longer (sec 2145)
+	let_go      = 180, // a line let go for this user alone, on every host of theirs (sec 2158)
+	clear       = 181, // a conversation cleared up to now, likewise (sec 2159)
 	marks       = 169, // the conversations so marked, as `list pinned` and `list marked`, each a muted_row
 	named       = 185, // the lines unread that name this user, in every group (sec 2156)
 	named_row   = 186, // an answer: one of them
@@ -217,6 +219,15 @@ struct send {
 struct unsend {
 	u8   who_len [max = 65];
 	u8   who[who_len];
+	u8   id[16];
+}
+
+// A LINE LET GO for this user alone, sec 2158: WHO and ID as unsend's, DIRECTION
+// which of the two that ID is.
+struct let_go {
+	u8   who_len [max = 65];
+	u8   who[who_len];
+	u8   direction [min = 1, max = 2]; // 1 this user's, 2 one that came
 	u8   id[16];
 }
 
@@ -422,6 +433,8 @@ struct message {
 		case op.lines_who:  lines_who  lines_who;
 		case op.disown:     unsend     disown;
 		case op.mark:       mark       mark;
+		case op.let_go:     let_go     let_go;
+		case op.clear:      unread_one clear;
 		case op.marks:      marks_ask  marks;
 		case op.named:      nothing    named;
 		case op.named_row:  named_row  named_row;

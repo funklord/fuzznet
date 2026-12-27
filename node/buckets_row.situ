@@ -15,6 +15,7 @@ enum fzn_buckets_kind : u8 {
 	logs     = 1,   // a host's packed log segments: subject the source host, sec 570
 	pieces   = 2,   // erasure-coded pieces: subject the host keeping one, sec 597
 	records  = 3,   // a host's records: subject the observing host, sec 814
+	aside    = 4,   // a conversation's lines let go and still held back, sec 2158: never exchanged
 }
 
 // FZN_PERSIST_BUCKET, one per bucket held: how many items, and their ids'
@@ -85,4 +86,16 @@ struct fzn_buckets_let_go {
 	u8               subject[32];
 	u32              month;
 	u8               indexed [max = 1];
+}
+
+// FZN_PERSIST_BUCKET_IDS again, sec 2158: a bucket whose ids are being
+// written again without those that went, with how many it had before. Kept
+// for the length of that writing alone: found later, the writing was cut,
+// and the bucket is made again from what its chunks name.
+struct fzn_buckets_sweeping {
+	u8               version [must_eq = 1];
+	fzn_buckets_kind kind;
+	u8               subject[32];
+	u32              month;
+	u64              had;
 }

@@ -48,6 +48,10 @@
 /* A group's member read up to a time, sec 1273. */
 #define FZN_MESSAGE_MEMBER_SEEN_KIND 0x537u
 
+/* A line let go, and a conversation cleared, secs 2158 and 2159. */
+#define FZN_MESSAGE_LET_GO_KIND 0x637u
+#define FZN_MESSAGE_CLEAR_KIND 0x737u
+
 #define FZN_MESSAGE_VERSION 1u
 #define FZN_MESSAGE_ID_LEN 16u
 /* fuzzypickles' FZP_PEER_TEXT_MAX: a line holds what a peer may send. */
@@ -125,6 +129,18 @@
 #define FZN_MESSAGE_CALL_FAILED 7u
 #define FZN_MESSAGE_READ_LEN 17u
 
+/* WHO LET A LINE GO: its sender, taking it back, or this user, for themselves. */
+#define FZN_MESSAGE_LET_GO_SENDER 1u
+#define FZN_MESSAGE_LET_GO_READER 2u
+#define FZN_MESSAGE_LET_GO_LEN 23u
+/* WHOSE STREAM A CLEAR'S PLACE IS IN: a device of this user's, or a group
+ * member's host as it sealed the group's lines. */
+#define FZN_MESSAGE_PLACE_DEVICE 1u
+#define FZN_MESSAGE_PLACE_SEALER 2u
+#define FZN_MESSAGE_PLACE_KEY_LEN 8u
+#define FZN_MESSAGE_CLEAR_PLACES_MAX 29u
+#define FZN_MESSAGE_CLEAR_LEN(n) (6u + 17u * (n))
+
 /* A conversation's key for one epoch. */
 #define FZN_CONVERSATION_KEY_LEN FZN_AEAD_KEY_LEN
 
@@ -166,6 +182,22 @@ typedef struct fzn_message_call {
 	uint8_t has_caller;
 	uint8_t caller[32];
 } fzn_message_call_t;
+
+/* A LINE LET GO, sec 2158: `messages/line_record.situ`'s fzn_message_let_go. */
+typedef struct fzn_message_let_go {
+	uint8_t by;
+	uint8_t direction;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint32_t epoch;
+} fzn_message_let_go_t;
+
+/* A PLACE IN A STREAM, sec 2159: whose, by the first of its key, and the last
+ * sequence at or before which a line is let go. */
+typedef struct fzn_message_place {
+	uint8_t of;
+	uint8_t key[FZN_MESSAGE_PLACE_KEY_LEN];
+	uint64_t upto;
+} fzn_message_place_t;
 
 /* How many parts a text of `len` bytes takes: 1 or 2, 0 past the most. */
 size_t fzn_message_parts_for(size_t len);
@@ -228,5 +260,15 @@ int fzn_message_call_read(const uint8_t *body, size_t len, fzn_message_call_t *o
  * FZN_MESSAGE_CALL_LEN, FZN_MESSAGE_CALL2_LEN, or 0 for neither or too
  * few bytes -- so a row of calls of both versions is walked one by one. */
 size_t fzn_message_call_len(const uint8_t *body, size_t len);
+
+/* A line let go's body: 1 or 0. */
+int fzn_message_let_go_write(const fzn_message_let_go_t *g, uint8_t out[FZN_MESSAGE_LET_GO_LEN]);
+int fzn_message_let_go_read(const uint8_t *body, size_t len, fzn_message_let_go_t *out);
+
+/* A clear's body, of at most FZN_MESSAGE_CLEAR_PLACES_MAX places: its length, or 0.
+ * Read, `places` has room for as many and `*n` says how many there are. */
+size_t fzn_message_clear_write(uint32_t epoch, const fzn_message_place_t *places, size_t n, uint8_t *out, size_t cap);
+int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
+                           fzn_message_place_t places[FZN_MESSAGE_CLEAR_PLACES_MAX], size_t *n);
 
 #endif /* FZN_MESSAGES_LINE_H */

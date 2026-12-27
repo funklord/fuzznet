@@ -1366,6 +1366,7 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		out << fzn_export_words();
 		members_menu(item->data(0, ROLE_OPEN).toString().mid(1), &out);
 		read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
+		out << tr("Clear chat");
 		return out;
 	}
 	if (kind != ROW_CONTACT)
@@ -1380,6 +1381,7 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		/* WHAT WAS SAID IS STILL HERE to write out, whoever they are now. */
 		out << fzn_export_words();
 		read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
+		out << tr("Clear chat");
 		return out;
 	}
 	const int on = sharing(item->data(0, ROLE_OPEN).toString());
@@ -1392,6 +1394,7 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		out << tr("Is it really them?");
 	out << fzn_export_words();
 	read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
+	out << tr("Clear chat");
 	return out;
 }
 
@@ -1707,6 +1710,28 @@ bool fzn_conversations_view::read_marks_act(const QByteArray &key, const QString
 	return r == 1;
 }
 
+bool fzn_conversations_view::clear_chat(const QString &conversation)
+{
+	const QByteArray who = conversation.toUtf8();
+	const QString name = fzn_conversation_name(conversation);
+
+	/* CONFIRMED BY CHOOSING IT AGAIN, as leaving a group is: the first choice says what
+	 * goes, whose copies stay, and that nothing brings it back. */
+	if (!m_clear_again.confirmed(conversation)) {
+		say(tr("Choose \"Clear chat\" again to delete everything with %1 up to now, on all your devices. It cannot be "
+		       "undone. Other people keep their copies.")
+		            .arg(name));
+		return true;
+	}
+	if (fzn_rpc_conversation_clear(&m_rpc->c, who.constData(), (size_t)who.size()) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	say(tr("The chat with %1 is cleared. Your other devices follow as they are heard from.").arg(name));
+	return true;
+}
+
 bool fzn_conversations_view::act(int group, int row, const QString &action)
 {
 	QTreeWidgetItem *item = row_item(group, row);
@@ -1758,6 +1783,8 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		say(on ? tr("%1 is muted on this device.").arg(to) : tr("%1 is not muted any more.").arg(to));
 		return true;
 	}
+	if (action == tr("Clear chat"))
+		return clear_chat(to);
 	if (action == tr("Pin to the top") || action == tr("Unpin from the top"))
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_PINNED, action == tr("Pin to the top"));
 	if (action == tr("Mark unread") || action == tr("Remove the unread mark"))

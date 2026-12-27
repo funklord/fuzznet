@@ -2499,6 +2499,23 @@ bool fzn_conversation_view::unsend(const QByteArray &id)
 	return true;
 }
 
+bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
+{
+	const QByteArray who = m_contact.toUtf8();
+
+	if (id.size() != (int)FZN_MESSAGE_ID_LEN || m_contact.isEmpty())
+		return false;
+	if (fzn_rpc_message_let_go(&m_rpc->c, who.constData(), (size_t)who.size(), came ? 0 : 1,
+	                           (const uint8_t *)id.constData())
+	    != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	m_notice->say_briefly(tr("Deleted for you. Your other devices follow as they are heard from."));
+	return true;
+}
+
 bool fzn_conversation_view::disown(const QByteArray &id)
 {
 	const QByteArray who = m_contact.toUtf8();
@@ -2728,6 +2745,9 @@ QStringList fzn_conversation_view::line_actions(int row)
 		else if (item->data(ROLE_REACTIONS).toBool())
 			out << tr("Who reacted");
 	}
+	/* ANY LINE, whoever sent it and however old, sec 2158; not a past call. */
+	if (id.size() == (int)FZN_MESSAGE_ID_LEN)
+		out << tr("Delete for me");
 	return out;
 }
 
@@ -2854,6 +2874,21 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return unsend(id);
 	if (action == tr("Not from me"))
 		return disown(id);
+	if (action == tr("Delete for me")) {
+		const bool came = item->data(ROLE_IN).toBool();
+		const QString in = m_contact;
+
+		/* ASKED FIRST, beside the line, saying whose copies go. */
+		m_notice->offer(m_contact.startsWith(QLatin1Char('@'))
+		                        ? tr("Delete this line on all your devices? The rest of the group keep theirs.")
+		                        : tr("Delete this line on all your devices? %1 keeps theirs.")
+		                                  .arg(fzn_conversation_name(m_contact)),
+		                tr("Delete"), [this, id, came, in]() {
+			                if (in == m_contact)
+				                (void)delete_for_me(id, came);
+		                });
+		return true;
+	}
 	if (action == tr("Edit"))
 		return edit_line(id);
 	if (action == tr("Who has read it") || action == tr("Who reacted"))

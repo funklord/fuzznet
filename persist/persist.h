@@ -476,13 +476,18 @@ typedef enum fzn_persist_slot {
 	 * note's id and the piece's number, beside its head in NOTE_PURGE.
 	 * `notes/purge.c` keeps it. sec 2088. */
 	FZN_PERSIST_NOTE_PURGE_HOSTS = 82u,
+	/* Keyed by a hash of what each is: each conversation's clears that stand,
+	 * and what is still to be done about a line or a conversation let go. STORE:
+	 * lost, a line let go here may be given back by a host that has not heard.
+	 * `messages/messages.h` keeps it. sec 2158. */
+	FZN_PERSIST_MESSAGE_LETGO = 83u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 83u
+#define FZN_PERSIST_SLOT_END 84u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

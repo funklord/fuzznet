@@ -3444,6 +3444,506 @@ static void test_by_when_a_line_was_read(void)
 	      "a contact's reading was not said with when it was told");
 }
 
+/* ---- lines let go, secs 2158 and 2159 --------------------------------------------- */
+
+/* A DEVICE'S ITEMS, as node/buckets keeps them: whole, by month, some aside. */
+#define ITEMS 256u
+typedef struct items {
+	struct held_item {
+		int used, aside;
+		uint8_t contact[FZN_PUBKEY_LEN], id[32];
+		uint32_t epoch;
+		size_t len;
+		uint8_t bytes[FZN_MESSAGES_ITEM_MAX];
+	} i[ITEMS];
+	/* A sweep that fails, for a store that does. */
+	int broken;
+} items_t;
+static items_t items_a, items_b;
+
+static int it_add(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, const uint8_t *item, size_t len)
+{
+	items_t *t = ctx;
+	uint8_t id[32];
+	size_t k, room = ITEMS;
+
+	(void)HASH.hash(HASH.ctx, id, sizeof(id), item, len);
+	for (k = 0; k < ITEMS; k++) {
+		if (t->i[k].used && memcmp(t->i[k].id, id, sizeof(id)) == 0)
+			return 1;
+		if (!t->i[k].used && room == ITEMS)
+			room = k;
+	}
+	if (room == ITEMS || len > FZN_MESSAGES_ITEM_MAX)
+		return 0;
+	t->i[room].used = 1;
+	t->i[room].aside = 0;
+	t->i[room].epoch = epoch;
+	t->i[room].len = len;
+	memcpy(t->i[room].contact, contact, FZN_PUBKEY_LEN);
+	memcpy(t->i[room].id, id, sizeof(id));
+	memcpy(t->i[room].bytes, item, len);
+	return 1;
+}
+
+static int it_drop(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch)
+{
+	items_t *t = ctx;
+	size_t k;
+
+	for (k = 0; k < ITEMS; k++)
+		if (t->i[k].used && t->i[k].epoch == epoch && memcmp(t->i[k].contact, contact, FZN_PUBKEY_LEN) == 0)
+			t->i[k].used = 0;
+	return 1;
+}
+
+static int it_sweep(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+                    int (*judge)(void *judge_ctx, const uint8_t id[32], const uint8_t *item, size_t len),
+                    void *judge_ctx)
+{
+	items_t *t = ctx;
+	size_t k;
+
+	if (t->broken)
+		return 0;
+	for (k = 0; k < ITEMS; k++)
+		if (t->i[k].used && t->i[k].aside == aside && t->i[k].epoch == epoch
+		    && memcmp(t->i[k].contact, contact, FZN_PUBKEY_LEN) == 0
+		    && !judge(judge_ctx, t->i[k].id, t->i[k].bytes, t->i[k].len)) {
+			t->i[k].used = to != FZN_MESSAGES_ITEMS_AWAY;
+			t->i[k].aside = to == FZN_MESSAGES_ITEMS_ASIDE;
+		}
+	return 1;
+}
+
+static int it_months(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t **months, size_t *n)
+{
+	items_t *t = ctx;
+	size_t k, w;
+
+	*n = 0;
+	if (!(*months = malloc(ITEMS * sizeof(**months))))
+		return 0;
+	for (k = 0; k < ITEMS; k++) {
+		if (!t->i[k].used || memcmp(t->i[k].contact, contact, FZN_PUBKEY_LEN) != 0)
+			continue;
+		for (w = 0; w < *n && (*months)[w] != t->i[k].epoch; w++)
+			;
+		if (w == *n)
+			(*months)[(*n)++] = t->i[k].epoch;
+	}
+	return 1;
+}
+
+static fzn_messages_items_t ops_a = { it_add, it_drop, &items_a, it_sweep, it_months };
+static fzn_messages_items_t ops_b = { it_add, it_drop, &items_b, it_sweep, it_months };
+
+/* How many of `t`'s items are served, and how many aside. */
+static size_t served(const items_t *t)
+{
+	size_t k, n = 0;
+
+	for (k = 0; k < ITEMS; k++)
+		n += t->i[k].used && !t->i[k].aside;
+	return n;
+}
+
+static size_t set_aside(const items_t *t)
+{
+	size_t k, n = 0;
+
+	for (k = 0; k < ITEMS; k++)
+		n += t->i[k].used && t->i[k].aside;
+	return n;
+}
+
+/* THE EXCHANGE BY BUCKET: every item one serves, filed by the other. */
+static void exchange(device_t *from, const items_t *t, device_t *to)
+{
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint32_t epoch;
+	size_t k;
+
+	(void)from;
+	for (k = 0; k < ITEMS; k++)
+		if (t->i[k].used && !t->i[k].aside)
+			(void)fzn_messages_file(&to->m, t->i[k].bytes, t->i[k].len, contact, &epoch, NULL);
+}
+
+/* Every step due now. */
+static uint64_t steps(device_t *d)
+{
+	uint64_t next = 0;
+	int k;
+
+	for (k = 0; k < 2000 && fzn_messages_let_go_step(&d->m, &next); k++)
+		;
+	return next;
+}
+
+static size_t let_go_told;
+static int files_stay;
+
+static int tell_let_go(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                       const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch, const uint8_t *text, size_t len)
+{
+	(void)ctx;
+	(void)contact;
+	(void)direction;
+	(void)id;
+	(void)epoch;
+	if (files_stay)
+		return 0;
+	let_go_told++;
+	(void)text;
+	(void)len;
+	return 1;
+}
+
+/* Two devices with items, each following the other. */
+static void setup_two(void)
+{
+	setup();
+	memset(&items_a, 0, sizeof(items_a));
+	memset(&items_b, 0, sizeof(items_b));
+	A.m.items = &ops_a;
+	B.m.items = &ops_b;
+	A.m.on_let_go = B.m.on_let_go = tell_let_go;
+	let_go_told = 0;
+	files_stay = 0;
+	A.m.device_count = B.m.device_count = 2u;
+	B.m.devices = (const uint8_t(*)[FZN_PUBKEY_LEN])devices;
+}
+
+/* A and B given each other's keys and journals. */
+static void both(void)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	uint32_t e;
+
+	sync_a();
+	keys_b_to_a();
+	sync_b();
+	for (e = 676u; e <= 682u; e++)
+		if (fzn_messages_key_get(&A.m, X, e, A.pub, key))
+			(void)fzn_messages_key_take(&B.m, X, e, A.pub, key);
+}
+
+static int let_go_n(device_t *d, uint8_t direction, uint8_t n)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_let_go(&d->m, X, direction, id) == FZN_MESSAGES_OK;
+}
+
+/* Every line listed, page by page. */
+static size_t all_of(device_t *d, const uint8_t *contact)
+{
+	size_t n = 0;
+
+	do {
+		if (!list(d, contact, n, FZN_MESSAGES_PAGE_MAX))
+			return 999u;
+		n += count;
+	} while (more && count);
+	return n;
+}
+
+static size_t unread_of(device_t *d)
+{
+	size_t n = 99u;
+	int beyond = 0;
+
+	return fzn_messages_unread(&d->m, X, &n, &beyond) == FZN_MESSAGES_OK ? n : 99u;
+}
+
+static const uint8_t *lost_key;
+
+static int lost_is(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	return lost_key && memcmp(device, lost_key, FZN_PUBKEY_LEN) == 0;
+}
+
+/* sec 2158: ONE LINE LET GO, on both of a person's devices, and by every way it
+ * could come back. */
+static void test_a_line_let_go(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t undone = 9u;
+	uint64_t next;
+	int written = 1;
+
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "keep this") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "secret words")
+	              && write_edit(&A, X, FZN_MESSAGE_IN, 3u, 2u, "secret, edited")
+	              && write_line(&A, X, FZN_MESSAGE_IN, 4u, "and this"),
+	      "fixture: three lines and an edit");
+	both();
+	CHECK(list(&B, X, 0u, 8u) && count == 4u && served(&items_b) == 4u && unread_of(&A) == 3u, "fixture: B has them");
+	CHECK(let_go_n(&A, FZN_MESSAGE_IN, 2u) && list(&A, X, 0u, 8u) && count == 2u
+	              && is_line(0, 4u, FZN_MESSAGE_IN, "and this") && is_line(1, 1u, FZN_MESSAGE_IN, "keep this")
+	              && unread_of(&A) == 2u && list(&A, NULL, 0u, 8u) && count == 2u,
+	      "a line let go, or its edit, is listed or counted");
+	CHECK(rows_hold(&A, "secret"), "fixture: erased before a step");
+	steps(&A);
+	CHECK(!rows_hold(&A, "secret") && served(&items_a) == 4u && let_go_told == 2u,
+	      "a line let go is still in the store, or its items are, or what it named was not said to go");
+	id_of(id, 2u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms, "secret words", 12u, &written) == FZN_MESSAGES_OK
+	              && !written && fzn_messages_let_go_is(&A.m, X, FZN_MESSAGE_IN, id) && fzn_messages_held(&A.m, X, FZN_MESSAGE_IN, id),
+	      "a line let go was taken again when its sender gave it again");
+	/* B HAS NOT HEARD, and gives A its copies: they are not taken. Then A its
+	 * acts by the same way, with no journal at all. */
+	exchange(&B, &items_b, &A);
+	steps(&A);
+	CHECK(list(&A, X, 0u, 8u) && count == 2u && !rows_hold(&A, "secret") && served(&items_a) == 4u,
+	      "a line let go came back from a host that had not heard");
+	journal_cut();
+	exchange(&A, &items_a, &B);
+	CHECK(list(&B, X, 0u, 8u) && count == 2u && unread_of(&B) == 2u, "a host told by bucket still lists a line let go");
+	next = steps(&B);
+	CHECK(rows_hold(&B, "secret") && set_aside(&items_b) == 2u && served(&items_b) == 4u && next > clock_ms + 6u * 86400000u,
+	      "a host told of a line let go erased it at once, or serves it");
+	/* BROUGHT BACK, where the device that let it go was somebody else's. */
+	CHECK(fzn_messages_let_go_undo(&B.m, B.pub, &undone) == FZN_MESSAGES_OK && undone == 0u
+	              && fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone == 2u
+	              && list(&B, X, 0u, 8u) && count == 4u && is_line(2, 2u, FZN_MESSAGE_IN, "secret words")
+	              && served(&items_b) == 4u && set_aside(&items_b) == 0u && unread_of(&B) == 3u,
+	      "what a lost device let go was not brought back");
+	/* AND NOT TAKEN IN AGAIN from it, while it is marked lost. */
+	B.m.lost = lost_is;
+	lost_key = A.pub;
+	exchange(&A, &items_a, &B);
+	CHECK(list(&B, X, 0u, 8u) && count == 4u, "what a lost device let go was let go again by its item");
+	B.m.lost = NULL;
+	exchange(&A, &items_a, &B);
+	steps(&B);
+	clock_ms += 8u * 86400000u;
+	steps(&B);
+	CHECK(!rows_hold(&B, "secret") && served(&items_b) == 4u && set_aside(&items_b) == 0u && list(&B, X, 0u, 8u)
+	              && count == 2u && steps(&B) == UINT64_MAX,
+	      "a line let go elsewhere was not erased after its week");
+	CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone == 0u,
+	      "what was erased was said to be brought back");
+	id_of(id, 77u);
+	CHECK(fzn_messages_let_go(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_ERR_MALFORMED
+	              && !fzn_messages_let_go_is(&A.m, X, FZN_MESSAGE_IN, id),
+	      "a line never held was let go");
+}
+
+/* A LATE EDIT of a line let go says nothing here; and a line of this user's own that
+ * is still to be sent is sent. */
+static void test_let_go_before_it_is_sent(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at = 0;
+
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "to be sent") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "came"),
+	      "fixture: a line still to send and one that came");
+	CHECK(let_go_n(&A, FZN_MESSAGE_OUT, 1u) && let_go_n(&A, FZN_MESSAGE_IN, 2u) && list(&A, X, 0u, 8u) && count == 0u,
+	      "fixture: both let go");
+	steps(&A);
+	CHECK(rows_hold(&A, "to be sent") && !rows_hold(&A, "came") && owed(&A, X, &at, 4u) && count >= 1u
+	              && page[0].id[0] == 1u,
+	      "a line let go before it was sent is not to be sent");
+	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_DELIVERED), "fixture: delivered");
+	clock_ms += 2u * 3600000u;
+	steps(&A);
+	CHECK(!rows_hold(&A, "to be sent") && served(&items_a) == 2u, "a line let go was kept once it had been sent");
+	CHECK(write_edit(&A, X, FZN_MESSAGE_IN, 3u, 2u, "late words") && !rows_hold(&A, "late words"),
+	      "a late edit of a line let go kept its words");
+	/* NEVER DELIVERED: given up on after a week, and said so. */
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 5u, "nobody home") && let_go_n(&A, FZN_MESSAGE_OUT, 5u), "fixture: another");
+	steps(&A);
+	clock_ms += 8u * 86400000u;
+	steps(&A);
+	id_of(id, 5u);
+	at = 0;
+	CHECK(!rows_hold(&A, "nobody home") && fzn_messages_state(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_NOT_DELIVERED
+	              && owed(&A, X, &at, 20u) && count < 4u && page[0].id[0] != 5u && page[1].id[0] != 5u && page[2].id[0] != 5u,
+	      "a line let go that nobody took is owed for ever");
+}
+
+/* A FILE THAT CANNOT GO NOW, a store that fails, and a step cut at every save: the
+ * line is hidden all the while, and erased in the end. */
+static void test_let_go_is_gone_on_with(void)
+{
+	int at, all = 1;
+
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "with a file") && let_go_n(&A, FZN_MESSAGE_IN, 1u), "fixture: a line let go");
+	files_stay = 1;
+	CHECK(steps(&A) < clock_ms + 3600000u && rows_hold(&A, "with a file"), "a line whose file stays was erased");
+	files_stay = 0;
+	items_a.broken = 1;
+	clock_ms += 120000u;
+	CHECK(steps(&A) < UINT64_MAX, "a store that failed was not tried again");
+	items_a.broken = 0;
+	clock_ms += 120000u;
+	CHECK(steps(&A) == UINT64_MAX && !rows_hold(&A, "with a file") && served(&items_a) == 1u,
+	      "a line let go was not gone on with");
+	for (at = 0; at < 24; at++) {
+		setup_two();
+		all &= write_line(&A, X, FZN_MESSAGE_IN, 1u, "one") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "two");
+		saves_left = at;
+		(void)let_go_n(&A, FZN_MESSAGE_IN, 1u);
+		steps(&A);
+		saves_left = -1;
+		sync_a();
+		clock_ms += 120000u;
+		all &= let_go_n(&A, FZN_MESSAGE_IN, 1u);
+		steps(&A);
+		all &= list(&A, X, 0u, 4u) && count == 1u && is_line(0, 2u, FZN_MESSAGE_IN, "two") && !rows_hold(&A, "one");
+		CHECK(all, "letting a line go, cut part way, did not end the same");
+	}
+}
+
+/* sec 2158: WHAT A LINE TAKEN BACK SAID is handed on no more, and a host that heard
+ * of neither the line nor its taking back takes the line as taken back. */
+static void test_a_line_taken_back_is_handed_on_no_more(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	setup_two();
+	id_of(id, 1u);
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "regretted") && served(&items_a) == 1u
+	              && mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_DELIVERED),
+	      "fixture: a line delivered");
+	exchange(&A, &items_a, &B);
+	CHECK(fzn_messages_unsend(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGES_OK, "fixture: taken back");
+	steps(&A);
+	CHECK(served(&items_a) == 1u, "what a line taken back said is still handed on");
+	journal_cut();
+	exchange(&A, &items_a, &B);
+	CHECK(fzn_messages_state(&B.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_UNSENT,
+	      "a host the journal does not reach never hears that a line was taken back");
+	steps(&B);
+	exchange(&B, &items_b, &A);
+	CHECK(served(&items_a) == 1u && served(&items_b) == 1u && list(&A, X, 0u, 4u) && count == 1u
+	              && page[0].state == FZN_MESSAGE_UNSENT && !page[0].readable,
+	      "two hosts of which one took a line back do not end the same");
+	/* AND BY A MARK ALONE, as a host without the line writes: B, which has it, hands it on
+	 * no more. */
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "regretted") && mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_DELIVERED),
+	      "fixture: another delivered");
+	both();
+	CHECK(served(&items_b) == 1u && mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_UNSENT), "fixture: B has it");
+	both();
+	steps(&B);
+	CHECK(fzn_messages_state(&B.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_UNSENT && served(&items_b) == 0u
+	              && !rows_hold(&B, "regretted"),
+	      "a host told by a mark that a line was taken back still hands it on");
+}
+
+/* sec 2159: A CONVERSATION CLEARED: one record, whatever it held. */
+static void test_a_conversation_cleared(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	fzn_message_call_t call, calls[4];
+	fzn_message_place_t sealed;
+	size_t undone = 0, n = 0, recs_before;
+	uint8_t i;
+	int all = 1, written = 1;
+
+	setup_two();
+	for (i = 1; i <= 20u; i++)
+		all &= write_line(&A, X, FZN_MESSAGE_IN, i, "before") && write_line(&B, X, FZN_MESSAGE_OUT, (uint8_t)(i + 100u), "before");
+	all &= write_line(&A, Y, FZN_MESSAGE_IN, 60u, "another's");
+	for (i = 1; i <= 20u; i++)
+		all &= mark(&B, X, FZN_MESSAGE_OUT, (uint8_t)(i + 100u), FZN_MESSAGE_DELIVERED);
+	memset(&call, 0, sizeof(call));
+	call.direction = FZN_MESSAGE_IN;
+	call.kinds = 1u;
+	call.outcome = FZN_MESSAGE_CALL_MISSED;
+	memset(call.id, 0xa1, sizeof(call.id));
+	call.started = clock_ms / 1000u - 60u;
+	all &= fzn_messages_call(&A.m, X, &call) == FZN_MESSAGES_OK;
+	both();
+	/* WRITTEN AT B AND NOT YET HERE when A clears: it stays, on both. */
+	all &= write_line(&B, X, FZN_MESSAGE_IN, 70u, "not yet here");
+	CHECK(all && all_of(&A, X) == 40u && all_of(&B, X) == 41u, "fixture: a conversation");
+	memset(&sealed, 0, sizeof(sealed));
+	sealed.of = FZN_MESSAGE_PLACE_SEALER;
+	memcpy(sealed.key, Y, sizeof(sealed.key));
+	sealed.upto = 7u;
+	recs_before = n_recs;
+	CHECK(fzn_messages_clear(&A.m, X, &sealed, 1u) == FZN_MESSAGES_OK && n_recs == recs_before + 1u
+	              && all_of(&A, X) == 0u && unread_of(&A) == 0u && all_of(&A, NULL) == 1u
+	              && fzn_messages_calls(&A.m, X, calls, 4u, &n) == FZN_MESSAGES_OK && n == 0u,
+	      "a conversation cleared is listed, counted, or took a record a line");
+	CHECK(fzn_messages_sealed_cleared(&A.m, X, Y, 7u) && !fzn_messages_sealed_cleared(&A.m, X, Y, 8u)
+	              && !fzn_messages_sealed_cleared(&A.m, Y, Y, 7u),
+	      "how far a member's sealed lines were let go was not kept");
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 71u, "after") && all_of(&A, X) == 1u && unread_of(&A) == 1u,
+	      "a line that came after a clear is not listed");
+	/* AND ONE WRITTEN BEFORE THE OTHERS that came only now: nobody has seen it. */
+	steps(&A);
+	id_of(id, 72u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms - 90000u, "after, late", 11u, &written) == FZN_MESSAGES_OK
+	              && written,
+	      "fixture: a line late on its way");
+	steps(&A);
+	CHECK(all_of(&A, X) == 2u, "a line late on its way past a clear is not listed");
+	id_of(id, 73u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms - 80000u, "later still", 11u, &written) == FZN_MESSAGES_OK
+	              && written && all_of(&A, X) == 3u,
+	      "a line late past a clear that is done with is not listed");
+	CHECK(!rows_hold(&A, "before") && rows_hold(&A, "after") && rows_hold(&A, "another's") && served(&items_a) == 5u,
+	      "a conversation cleared was not erased, or something else was");
+	both();
+	CHECK(all_of(&A, X) == 4u && is_line(1, 70u, FZN_MESSAGE_IN, "not yet here") && all_of(&B, X) == 4u && all_of(&B, NULL) == 5u,
+	      "the other device kept what was cleared, or lost what was not");
+	exchange(&B, &items_b, &A);
+	CHECK(all_of(&A, X) == 4u && !rows_hold(&A, "before"), "cleared lines came back by bucket");
+	id_of(id, 5u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms, "before", 6u, &written) == FZN_MESSAGES_OK && !written,
+	      "a cleared line was taken again from its sender");
+	/* HELD at B, then brought back whole. */
+	steps(&B);
+	CHECK(rows_hold(&B, "before") && set_aside(&items_b) == 40u && all_of(&B, X) == 4u
+	              && list(&B, X, 1u, 20u) && count == 3u && page[0].id[0] == 70u,
+	      "another device's clear was erased at once, or its lines still served");
+	CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone == 1u && all_of(&B, X) == 44u && set_aside(&items_b) == 0u
+	              && fzn_messages_calls(&B.m, X, calls, 4u, &n) == FZN_MESSAGES_OK && n == 1u,
+	      "a lost device's clear was not brought back");
+	/* A NEW HOST'S FIRST EXCHANGE, items in any order, holds nothing cleared. */
+	setup_two();
+	all = 1;
+	for (i = 1; i <= 5u; i++)
+		all &= write_line(&A, X, FZN_MESSAGE_IN, i, "old words");
+	exchange(&A, &items_a, &B);
+	all &= fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK;
+	steps(&A);
+	journal_cut();
+	exchange(&A, &items_a, &B);
+	CHECK(all && all_of(&B, X) == 0u, "a host the journal does not reach never hears of a clear");
+	/* AGAIN, by the same device: the earlier clear is said by the later. */
+	all &= fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK;
+	steps(&A);
+	CHECK(all && served(&items_a) == 1u && rows_in(&A.store, FZN_PERSIST_MESSAGE_LETGO) == 4u,
+	      "clears of one conversation gather one after another");
+}
+
+/* A LINE BOTH DEVICES WROTE, cleared where one copy had come: the other's copy is
+ * the same line. */
+static void test_a_clear_and_another_copy(void)
+{
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "twice") && write_line(&B, X, FZN_MESSAGE_IN, 1u, "twice")
+	              && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK,
+	      "fixture: a line on two devices, cleared at one");
+	both();
+	steps(&A);
+	steps(&B);
+	both();
+	CHECK(list(&A, X, 0u, 4u) && count == 0u && list(&B, X, 0u, 4u) && count == 0u,
+	      "a line cleared came back as another device's copy of it");
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -3511,6 +4011,12 @@ int main(void)
 	test_what_is_still_to_settle();
 	test_pages_after_a_place();
 	test_lines_told_again();
+	test_a_line_let_go();
+	test_let_go_before_it_is_sent();
+	test_let_go_is_gone_on_with();
+	test_a_line_taken_back_is_handed_on_no_more();
+	test_a_conversation_cleared();
+	test_a_clear_and_another_copy();
 	if (failures) {
 		fprintf(stderr, "messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -221,7 +221,7 @@ static void test_an_item_is_held_once(void)
 	CHECK(fzn_buckets_bucket(&A, FZN_BUCKETS_MESSAGES, s, 680u, &k) == FZN_BUCKETS_OK
 	              && k.count == 1u,
 	      "an item taken twice is counted twice");
-	CHECK(fzn_buckets_add(&A, FZN_BUCKETS_KINDS, s, 680u, item, len, NULL)
+	CHECK(fzn_buckets_add(&A, (fzn_buckets_kind_t)9, s, 680u, item, len, NULL)
 	                      == FZN_BUCKETS_MALFORMED
 	              && fzn_buckets_add(&A, FZN_BUCKETS_MESSAGES, s, 680u, item, 0u, NULL)
 	                         == FZN_BUCKETS_MALFORMED
@@ -1655,6 +1655,106 @@ static void test_an_item_let_go(void)
 }
 
 
+/* ---- items taken out, sec 2158 ------------------------------------------------ */
+
+/* Stays but for the items of an odd number: `item_of` writes it first. */
+static int judge_odd(void *ctx, const uint8_t id[32], const uint8_t *item, size_t len)
+{
+	(void)id;
+	(*(size_t *)ctx)++;
+	return !(len > 0u && (item[0] & 1u));
+}
+
+static int judge_all(void *ctx, const uint8_t id[32], const uint8_t *item, size_t len)
+{
+	(void)ctx;
+	(void)id;
+	(void)item;
+	(void)len;
+	return 0;
+}
+
+/* A's bucket of MESSAGES against one that only ever held the even items: the same
+ * count and digest, as two hosts that let the same go must agree. */
+static int only_even(const uint8_t *s, uint8_t n)
+{
+	fzn_bucket_t a, b;
+	uint8_t i;
+
+	memset(&mem_b, 0, sizeof(mem_b));
+	for (i = 0; i < n; i += 2u)
+		if (!add_n(&B, s, 800u, i, 30u))
+			return 0;
+	return fzn_buckets_bucket(&A, FZN_BUCKETS_MESSAGES, s, 800u, &a) == FZN_BUCKETS_OK
+	       && fzn_buckets_bucket(&B, FZN_BUCKETS_MESSAGES, s, 800u, &b) == FZN_BUCKETS_OK && a.count == b.count
+	       && memcmp(a.digest, b.digest, FZN_BUCKETS_ID_LEN) == 0;
+}
+
+static void test_items_are_swept_out(void)
+{
+	uint8_t s[FZN_PUBKEY_LEN], item[64], id[FZN_BUCKETS_ID_LEN];
+	fzn_bucket_t k;
+	size_t went = 0, judged = 0;
+	int at, cut, all = 1;
+	uint8_t i;
+
+	subject_of(s, 40);
+	fresh();
+	for (i = 0; i < 40u; i++)
+		all &= add_n(&A, s, 800u, i, 30u);
+	CHECK(all && fzn_buckets_sweep(&A, FZN_BUCKETS_MESSAGES, FZN_BUCKETS_MESSAGES, s, 800u, judge_odd, &judged, &went)
+	                     == FZN_BUCKETS_OK
+	              && went == 20u && judged == 40u && rows_in(&mem_a, FZN_PERSIST_BUCKET_ITEM) == 20u && only_even(s, 40u),
+	      "items swept out of a bucket left it other than one that never held them");
+	fzn_buckets_id(&HASH, item, item_of(item, 3u, 30u), id);
+	CHECK(!fzn_buckets_has(&A, FZN_BUCKETS_MESSAGES, id), "an item swept out is held");
+	CHECK(fzn_buckets_sweep(&A, FZN_BUCKETS_MESSAGES, FZN_BUCKETS_MESSAGES, s, 800u, judge_all, &judged, &went)
+	                      == FZN_BUCKETS_OK
+	              && went == 20u && rows_in(&mem_a, FZN_PERSIST_BUCKET) == 0u && rows_in(&mem_a, FZN_PERSIST_BUCKET_IDS) == 0u
+	              && add_n(&A, s, 800u, 3u, 30u),
+	      "a bucket swept empty left rows, or takes nothing more");
+	/* ASIDE AND BACK: out of what is served, its row kept, and then as before. */
+	fresh();
+	for (i = 0; i < 40u; i++)
+		all &= add_n(&A, s, 800u, i, 30u);
+	CHECK(all && fzn_buckets_sweep(&A, FZN_BUCKETS_MESSAGES, FZN_BUCKETS_ASIDE, s, 800u, judge_odd, &judged, &went)
+	                     == FZN_BUCKETS_OK
+	              && went == 20u && only_even(s, 40u) && rows_in(&mem_a, FZN_PERSIST_BUCKET_ITEM) == 40u
+	              && fzn_buckets_bucket(&A, FZN_BUCKETS_ASIDE, s, 800u, &k) == FZN_BUCKETS_OK && k.count == 20u,
+	      "items set aside are served still, or are not kept");
+	CHECK(fzn_buckets_sweep(&A, FZN_BUCKETS_ASIDE, FZN_BUCKETS_MESSAGES, s, 800u, judge_all, &judged, &went)
+	                      == FZN_BUCKETS_OK
+	              && went == 20u && fzn_buckets_bucket(&A, FZN_BUCKETS_MESSAGES, s, 800u, &k) == FZN_BUCKETS_OK
+	              && k.count == 40u && rows_in(&mem_a, FZN_PERSIST_BUCKET) == 1u,
+	      "items brought back are not in their bucket");
+	/* CUT AT EVERY SAVE, and then either swept again or first added to: the bucket
+	 * ends as if never cut, whichever comes first. */
+	for (cut = 0; cut < 2; cut++)
+		for (at = 1; at < 12; at++) {
+			fzn_buckets_err_t err;
+
+			fresh();
+			for (i = 0; i < 40u; i++)
+				all &= add_n(&A, s, 800u, i, 30u);
+			mem_a.saves = 0;
+			mem_a.fail_at = at;
+			err = fzn_buckets_sweep(&A, FZN_BUCKETS_MESSAGES, cut ? FZN_BUCKETS_ASIDE : FZN_BUCKETS_MESSAGES, s, 800u,
+			                        judge_odd, &judged, &went);
+			mem_a.fail_at = 0;
+			if (err == FZN_BUCKETS_OK)
+				break;
+			all &= add_n(&A, s, 800u, 40u, 30u)
+			       && fzn_buckets_sweep(&A, FZN_BUCKETS_MESSAGES, cut ? FZN_BUCKETS_ASIDE : FZN_BUCKETS_MESSAGES, s, 800u,
+			                            judge_odd, &judged, &went)
+			                  == FZN_BUCKETS_OK
+			       && only_even(s, 42u)
+			       && (!cut || (fzn_buckets_bucket(&A, FZN_BUCKETS_ASIDE, s, 800u, &k) == FZN_BUCKETS_OK && k.count == 20u));
+			CHECK(all, "a sweep cut part way left a bucket other than one never cut");
+		}
+	CHECK(at > 3, "no sweep was cut");
+}
+
+
 /* ---- past any fixed room, sec 791 ------------------------------------------ */
 
 /* A STORE FOR THOUSANDS OF BUCKETS: rows by hash on the heap, walked by
@@ -2630,6 +2730,7 @@ int main(void)
 	test_what_a_push_does_not_leave();
 	test_large_items_pulled_and_pushed();
 	test_an_item_let_go();
+	test_items_are_swept_out();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();
 	test_two_talks_at_once();

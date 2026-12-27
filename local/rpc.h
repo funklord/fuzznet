@@ -2632,6 +2632,13 @@ int fzn_rpc_location_share(fzn_rpc_t *c, const char *peer, size_t peer_len, int 
  * line in when there is none, `*more` 1 when the count is a floor. A group
  * is `@` and its 64-hex id, which no rename moves (fuzznet secs 647, 1084). */
 int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]);
+/* A LINE LET GO FOR THIS USER ALONE (fuzznet sec 2158), on every host of theirs:
+ * `id` as a listing gives it, `outgoing` which way it went. The other side keeps
+ * theirs and is told nothing. */
+int fzn_rpc_message_let_go(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16]);
+/* A CONVERSATION CLEARED UP TO NOW, likewise (fuzznet sec 2159): every line and call
+ * there, for this user alone, on every host of theirs. */
+int fzn_rpc_conversation_clear(fzn_rpc_t *c, const char *peer, size_t peer_len);
 /* THIS USER'S LINE `id` TAKEN BACK (fuzznet sec 1284): within an hour of
  * when it was sent, where this user has unsend on (`message/unsend`), its
  * text let go on this user's devices and on the contact's or the group's

@@ -30,6 +30,45 @@ struct fzn_message_call2 size=56 repr=ValueConverted atomic=NonAtomic
   fzn_message_call2.seconds              offset=AbsoluteStatic(0x14) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   fzn_message_call2.caller               offset=AbsoluteStatic(0x18) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
+struct fzn_message_clear size=6..499 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_message_clear.version              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_clear.epoch                offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_clear.count                offset=AbsoluteStatic(0x05) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_clear.places               offset=AbsoluteStatic(0x06) size=Bounded(0, 493) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_message_clear.places[]             offset=FrameStatic(0x00) size=Fixed(17) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_message_clear.places[].of          offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_clear.places[].key         offset=FrameStatic(0x01) size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_clear.places[].upto        offset=FrameStatic(0x09) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct fzn_message_cleared size=81..587 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_message_cleared.version            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_cleared.signer             offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_cleared.act                offset=AbsoluteStatic(0x21) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_cleared.issued             offset=AbsoluteStatic(0x41) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_cleared.len                offset=AbsoluteStatic(0x49) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_cleared.body               offset=AbsoluteStatic(0x4B) size=Bounded(6, 512) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_message_due size=137 repr=ValueConverted atomic=NonAtomic
+  fzn_message_due.version                offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_due.what                   offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_due.stage                  offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_due.taken_back             offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_due.contact                offset=AbsoluteStatic(0x04) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_due.direction              offset=AbsoluteStatic(0x24) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_due.id                     offset=AbsoluteStatic(0x25) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_due.epoch                  offset=AbsoluteStatic(0x35) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_due.signer                 offset=AbsoluteStatic(0x39) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_due.act                    offset=AbsoluteStatic(0x59) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_due.taken                  offset=AbsoluteStatic(0x79) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_due.next                   offset=AbsoluteStatic(0x81) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct fzn_message_let_go size=23 repr=ValueConverted atomic=NonAtomic
+  fzn_message_let_go.version             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_let_go.by                  offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_let_go.direction           offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_let_go.id                  offset=AbsoluteStatic(0x03) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_let_go.epoch               offset=AbsoluteStatic(0x13) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
 struct fzn_message_line size=72.. mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_message_line.version               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_message_line.direction             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
@@ -52,6 +91,11 @@ struct fzn_message_member_seen size=41 repr=ValueConverted atomic=NonAtomic
   fzn_message_member_seen.version        offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_message_member_seen.member         offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   fzn_message_member_seen.stime          offset=AbsoluteStatic(0x21) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct fzn_message_place size=17 repr=ValueConverted atomic=NonAtomic
+  fzn_message_place.of                   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_place.key                  offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_place.upto                 offset=AbsoluteStatic(0x09) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
 
 struct fzn_message_read size=17 atomic=NonAtomic
   fzn_message_read.version               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord

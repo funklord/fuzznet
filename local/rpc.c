@@ -1850,6 +1850,50 @@ int fzn_rpc_message_unsend(fzn_rpc_t *c, const char *peer, size_t peer_len, cons
 	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
 }
 
+int fzn_rpc_message_let_go(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16]) {
+	/* `remove message WHO here out|in ID` (fuzznet sec 2158). In binary first, as unsend is. */
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[96];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c,
+		                                  fzn_messages_local_let_go_build(body, sizeof body, (const uint8_t *)peer,
+		                                                                  (uint32_t)peer_len, outgoing ? 1u : 2u, id, &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_let_go, &text);
+		if (!text) return rc;
+	}
+	char hex[33];
+	fzn_hex_encode(id, 16, hex);
+	char arg[16 + NODE_WORD_MAX + 56];
+	const int arg_len =
+	        snprintf(arg, sizeof arg, "message %s here %s %s", node_who_word(peer, peer_len), outgoing ? "out" : "in", hex);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
+	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
+}
+
+int fzn_rpc_conversation_clear(fzn_rpc_t *c, const char *peer, size_t peer_len) {
+	/* `remove message WHO here all` (fuzznet sec 2159). */
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[80];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(
+		        c, fzn_messages_local_unread_one_build(body, sizeof body, (const uint8_t *)peer, (uint32_t)peer_len, &body_len),
+		        body, &body_len, fzn_messages_local_message_build_clear, &text);
+		if (!text) return rc;
+	}
+	char arg[16 + NODE_WORD_MAX + 16];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s here all", node_who_word(peer, peer_len));
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "remove", arg, (size_t)arg_len, &rest, &rest_len);
+	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
+}
+
 int fzn_rpc_message_disown(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]) {
 	/* `set message WHO disown ID` (fuzznet sec 2062): the node holds which lines may be, and
 	 * whom to ask. In binary first, as unsend is. */

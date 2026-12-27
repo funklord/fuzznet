@@ -29,6 +29,7 @@
 #include "asked.h"
 #include "hidden_file_words.h"
 #include "notebook_view.h"
+#include "press_again.h"
 
 #include <QHash>
 #include <QColor>
@@ -162,6 +163,10 @@ public:
 	/* A CONVERSATION WRITTEN OUT AS TEXT, sec 1991 -- "Save the conversation
 	 * as text..." in a row's menu: `conversation` NAME or @GROUP, to `path`,
 	 * or where the person chooses when it is empty. Whether it was written. */
+	/* A CONVERSATION CLEARED up to now, on every device of this user's (sec 2159), as "Clear
+	 * chat" on its row does: asked once, it says what goes; asked again within some seconds
+	 * it does it. `conversation` a contact's name or `@GROUP`. */
+	bool clear_chat(const QString &conversation);
 	bool export_to(const QString &conversation, const QString &path);
 
 	/* The clock, seconds since 1970; 0 reads the system's. */
@@ -284,6 +289,7 @@ private:
 	qint64 m_last_open_at = 0;
 	int m_layout_pin = -1, m_keep_chosen = -1;
 	std::function<void(const QString &, bool)> m_chosen_told;
+	fzn_press_again m_clear_again; /* Clear chat asked again, sec 2159 */
 	std::function<void(const QString &)> m_notice_told, m_members_told;
 	std::function<void()> m_new_group_told;
 	std::function<void(const QString &, bool, bool)> m_location_told;

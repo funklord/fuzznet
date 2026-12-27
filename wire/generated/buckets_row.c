@@ -295,3 +295,41 @@ situ_err_t fzn_buckets_row_fzn_buckets_let_go_validate(situ_view_t view)
 	return fzn_buckets_row_fzn_buckets_let_go_check(view, NULL);
 }
 
+situ_err_t fzn_buckets_row_fzn_buckets_sweeping_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_BUCKETS_ROW_FZN_BUCKETS_SWEEPING_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_buckets_sweeping.version [must_eq = 1] */
+	if (fzn_buckets_row_fzn_buckets_sweeping_version_get(view) != 1) {
+		*which = FZN_BUCKETS_ROW_FZN_BUCKETS_SWEEPING_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_buckets_sweeping.kind: `fzn_buckets_kind` rejects unknown values (section 8.7) */
+	if (!fzn_buckets_row_fzn_buckets_kind_is_known(fzn_buckets_row_fzn_buckets_sweeping_kind_get(view))) {
+		*which = FZN_BUCKETS_ROW_FZN_BUCKETS_SWEEPING_KIND_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_buckets_row_fzn_buckets_sweeping_validate(situ_view_t view)
+{
+	return fzn_buckets_row_fzn_buckets_sweeping_check(view, NULL);
+}
+
