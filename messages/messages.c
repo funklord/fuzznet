@@ -3102,10 +3102,16 @@ static int folded(const fzn_messages_t *m, const entry_t *e)
 	       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at) || edit_gone(&s);
 }
 
-fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
-                                       const uint8_t contact[FZN_PUBKEY_LEN], size_t *count,
-                                       int *more)
+/* THE LINES NEWER THAN THE READ POSITION, each once: counted, and each of
+ * `least` bytes handed to `each` where there is one. */
+static fzn_messages_err_t unread_walk(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], size_t *count,
+                                      int *more, size_t least,
+                                      void (*each)(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime,
+                                                   const char *text, size_t len),
+                                      void *ctx)
 {
+	static uint8_t buf[STORED_MAX];
+	stored_t s;
 	uint8_t read_id[FZN_MESSAGE_ID_LEN];
 	entry_t e;
 	uint64_t i;
@@ -3131,10 +3137,32 @@ fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
 			return FZN_MESSAGES_OK;
 		}
 		see(&n_seen, e.direction, contact, e.id);
-		if (e.direction == FZN_MESSAGE_IN && !folded(m, &e))
-			(*count)++;
+		if (e.direction != FZN_MESSAGE_IN || folded(m, &e))
+			continue;
+		(*count)++;
+		if (each && e.size >= least && stored_load(m, e.device, e.seq, buf, &s) && s.opened)
+			each(ctx, s.id, s.stime, (const char *)s.text, s.text_len);
 	}
 	return FZN_MESSAGES_OK;
+}
+
+fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
+                                       const uint8_t contact[FZN_PUBKEY_LEN], size_t *count,
+                                       int *more)
+{
+	return unread_walk(m, contact, count, more, 0, NULL, NULL);
+}
+
+fzn_messages_err_t fzn_messages_unread_lines(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                             size_t least,
+                                             void (*each)(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN],
+                                                          uint64_t stime, const char *text, size_t len),
+                                             void *ctx)
+{
+	size_t count = 0;
+	int more = 0;
+
+	return each ? unread_walk(m, contact, &count, &more, least, each, ctx) : FZN_MESSAGES_ERR_MALFORMED;
 }
 
 /* A listing's line, from its stored row. */

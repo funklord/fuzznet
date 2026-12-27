@@ -1,0 +1,33 @@
+// WHOM A GROUP'S LINE NAMES, sec 2156: the marks after its words, each an
+// `@NAME` in them and the member it stands for by KEY, since a name is each
+// reader's own (sec 516). messages/names.c writes and reads them through the
+// code situ generates from this; `_record`, so the generated file's name
+// meets no source's (sec 1380).
+//
+// Carried in the line's text, so sealed as it is, in hex after the words:
+//
+//     WORDS fzn:names/HEX
+//
+// AT and LEN are bytes of WORDS, the `@` the first of them. MEMBER is the
+// first 16 bytes of the member's root key: 128 bits, which nobody can meet
+// for another's key, and half of what the whole key takes of a line's 512.
+//
+// What the schema says and the generated code checks: the version, how many,
+// and the length exact. What names.c checks besides, as anybody in the group
+// writes these: each inside the words, after the one before it, at an `@`,
+// and its ends at a letter's boundary in UTF-8.
+
+target buffer;
+endian big;
+
+struct fzn_message_names {
+	u8                version [must_eq = 1];
+	u8                count [min = 1, max = 10];
+	fzn_message_name  mark[count];
+}
+
+struct fzn_message_name {
+	u16  at [max = 510];
+	u8   len [min = 2];
+	u8   member[16];
+}

@@ -102,6 +102,11 @@ public:
 	 * which is what asks for a person's attention. `muted` is for a host that
 	 * notifies, to ask before it does: NAME or `@NAME`. */
 	bool muted(const QString &to) const;
+	/* WHETHER A LINE UNREAD NAMES THIS USER in the group `@NAME` and is to be
+	 * told though it is muted, sec 2156: a host that notifies does where a
+	 * conversation is not `muted`, or is this. Such lines are of `unread_total`
+	 * too. */
+	bool named(const QString &to) const;
 	void mark_read(const QString &to);
 	/* THE HOST'S CONTROLS (sec 1496): the Refresh and New group buttons
 	 * and the status line hidden where the host has its own; the layout
@@ -228,6 +233,9 @@ private:
 		int kind;
 		int name_len = 0; /* how much of text is the name, sec 1517 */
 		bool muted = false;
+		/* ITS UNREAD LINES THAT NAME THIS USER, sec 2156, and how many of them
+		 * are told though it is muted. */
+		size_t named = 0, named_told = 0;
 		bool pinned = false, marked = false; /* at the top; marked unread by hand (sec 2145) */
 		bool draft = false; /* something typed there waits to be sent, sec 1766 */
 	};

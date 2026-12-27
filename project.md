@@ -108521,3 +108521,75 @@ against a library list, or the ways by ssh: each needs dozens of hosts, and each
 same `heap_room`. `fuzznet`'s own lists and the views but the apps' are held by the one loop each
 shares. A checklist past 256 KiB is still shown cut, not said in the view. The log's gathering
 holds 1024 segments of a directory, not shown to be reached.
+
+## 2156. Somebody named in a group by an @, 2026-12-27 {#names-in-a-group}
+
+Status:  settled 2026-12-27
+Decides: names-in-a-group
+
+**Why.** In a group of thirty a question for one person was a line like any other, and one who had
+muted the group never saw it. Every messenger somebody comes from has `@name`. A name here is
+each reader's own (sec 516): the writer's "Mum" is another's "Anna", so the words cannot carry it.
+
+**The mark.** A line that names somebody ends in `fzn:names/HEX`, after its words, as a file's or
+an edit's reference rides the text; `messages/names_record.situ` lays out what the hex stands for:
+a version, a count, and for each the offset and length of its `@word` and the first 16 bytes of
+the member's root key. It is in the text that is signed and sealed, needs no new kind on the wire,
+and a program from before shows the words first and the reference after them. Ten names at the
+most, 38 characters each: the line's 512 bytes are shared with them.
+
+**What a reader takes of it.** All of it or none: the hex exactly as long as its count says, each
+mark inside the words, in order and apart, on an `@`, beginning and ending at a whole letter.
+Otherwise the line is the text it is. A mark says a key, and the reader says who that is:
+
+| The one named | is shown as |
+|---|---|
+| this user | `@you` |
+| a member or a contact this user has a name for | that name |
+| anybody else | the writer's word and the key's first digits, `@Mum (1a2b3c4d)` |
+
+so no line can pass a stranger off as somebody this user knows. The list of conversations and
+an export say it the same way, search by the writer's words and never by the keys.
+
+**Who is told.** `list message named` lists the unread lines of every group that name this user,
+each with whether to tell them though the group is muted: `message/named`, on unless chosen, and
+`message/named/GROUP` for one, from the row's menu as `When named`. The mute stands as it was; a
+host that notifies does so for a group where it is not `muted`, or is `named`, and
+`unread_total` counts such lines. On the row the count reads `@3`. An open group with unread lines
+that name this user has a button to them, oldest first, and one that comes in while they read
+further up joins it. A line to one contact names nobody: a mark there would be a way round the
+mute on that contact.
+
+**As it is typed**, an `@` shows the members above the line, narrowed by the start of any word of
+the name; the arrows, Return, Tab or a tap take one, Escape leaves what is typed. A name typed
+whole, or given to `group-send`, `message-reply` or `message-edit`, is found without it: the
+longest that fits, at a word's start, so an address by mail names nobody. Of two members with one
+name the one taken is meant, and nobody where none was. A long text goes in shorter lines so each
+has room for its marks.
+
+On the command line `group-send` and the others take an `@NAME`, `group-lines` and `inbox` say who
+is meant, and `message-named` lists the lines that name this user. In binary, ops 185 and 186.
+
+*Rejected:* `@everyone` -- any member could speak past the mute of every other, in a group whose
+members are peers and whose admins are for its roster (sec 625), and it is what people mute groups
+for; the marks before the words -- an older reader would begin each line with them; the reader's
+name written in by the node as a line is listed -- a view then could not tell a name from words,
+nor say `you`; a setting that a mute gives way to by person.
+
+**Measured:** 1 name costs 53 bytes of the line, 10 cost 395. `names_test` reads each of a marked
+line's bytes turned to every value and 200000 lines of noise, under the address and undefined
+sanitizers: 241172 checks. Live, three hosts: B, with the group muted, is told; A, who does not
+know D, reads B's `@dan` as `@dan (KEY)`, and D reads `@you`.
+
+**Tests:** `names_test`, the schema's vectors, `messages_test` (the node's listing by verb and in
+binary, a page, one read, a stranger's name, search), `rpc_test`, `conversation_view_test` (the
+members offered, taken and put away at 320 px, two in one line, the way to where one is named),
+`conversations_view_test`; `live_group_reading` n. Sabotage, each built and run by hand:
+`names-offset-mid-letter`, `names-offset-past-words`, `names-stranger-as-known`,
+`named-by-a-contact`, `named-muted-not-told`, `search-finds-name-marks`, `rpc-names-one-gone`,
+`gui-naming-asked-late`, `gui-names-escape-forgotten`, `gui-named-muted-uncounted`.
+
+**Left:** a line changed to name somebody more tells nobody, since an edit is no unread line. A
+search's hit shows the writer's word. A host that notifies has to ask `named` beside `muted`
+(fuzzypickles, by its inbox). Names long enough to take a line past its 512 bytes as shown leave
+it with the writer's words.

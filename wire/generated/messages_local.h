@@ -57,6 +57,8 @@ typedef enum fzn_messages_local_op {
 	FZN_MESSAGES_LOCAL_OP_DISOWN = 167,
 	FZN_MESSAGES_LOCAL_OP_MARK = 168,
 	FZN_MESSAGES_LOCAL_OP_MARKS = 169,
+	FZN_MESSAGES_LOCAL_OP_NAMED = 185,
+	FZN_MESSAGES_LOCAL_OP_NAMED_ROW = 186,
 	FZN_MESSAGES_LOCAL_OP_LINES_AFTER = 151,
 	FZN_MESSAGES_LOCAL_OP_PLACE_ROW = 152,
 	FZN_MESSAGES_LOCAL_OP_LINES_WHO = 153,
@@ -100,6 +102,8 @@ static inline int fzn_messages_local_op_is_known(fzn_messages_local_op_t value)
 	case FZN_MESSAGES_LOCAL_OP_DISOWN:
 	case FZN_MESSAGES_LOCAL_OP_MARK:
 	case FZN_MESSAGES_LOCAL_OP_MARKS:
+	case FZN_MESSAGES_LOCAL_OP_NAMED:
+	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW:
 	case FZN_MESSAGES_LOCAL_OP_LINES_AFTER:
 	case FZN_MESSAGES_LOCAL_OP_PLACE_ROW:
 	case FZN_MESSAGES_LOCAL_OP_LINES_WHO:
@@ -3194,6 +3198,101 @@ situ_err_t fzn_messages_local_marks_ask_validate(situ_view_t view);
 situ_err_t fzn_messages_local_marks_ask_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MARKS_ASK_WHAT_CHECK 0u
 
+/* ---- struct named_row ---- */
+
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_FIXED 57u
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_MIN   57u
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_MAX   57u
+
+/* INVALIDATION: nothing invalidates a named_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_messages_local_named_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_FIXED, out);
+}
+
+/** named_row.key : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_KEY_COUNT 32u
+static inline uint8_t *fzn_messages_local_named_row_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** named_row.id : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_ID_COUNT 16u
+static inline uint8_t *fzn_messages_local_named_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 32u;
+}
+
+/** named_row.stime_ms : u64  at AbsoluteStatic(0x30)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_messages_local_named_row_stime_ms_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 48u));
+}
+static inline void fzn_messages_local_named_row_stime_ms_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 48u, (uint64_t)value);
+}
+
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_TELL_VALUE_MAX 1u
+
+/** named_row.tell : u8  at AbsoluteStatic(0x38)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_messages_local_named_row_tell_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[56u]);
+}
+static inline uint8_t *fzn_messages_local_named_row_tell_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 56u);
+}
+static inline void fzn_messages_local_named_row_tell_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[56u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `named_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_messages_local_named_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_FIXED;
+	return have >= FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_named_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_named_row_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_NAMED_ROW_TELL_CHECK 0u
+
 /* ---- struct draft_set ---- */
 
 #define FZN_MESSAGES_LOCAL_DRAFT_SET_SIZE_MIN   8u
@@ -4581,7 +4680,7 @@ static inline fzn_messages_local_op_t fzn_messages_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4115) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `marks` is
+/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `marks`, `named`, `named_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -5493,6 +5592,38 @@ static inline situ_err_t fzn_messages_local_message_body_marks_view(situ_view_t 
 	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_FIXED, out);
 }
 
+/** message.body.named, present when the discriminant selects `op.named`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_named_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 185u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/** message.body.named_row, present when the discriminant selects `op.named_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_named_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 186u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_NAMED_ROW_SIZE_FIXED, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_NAMED_ROW_TELL_VALUE_MAX 1u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -5782,6 +5913,20 @@ static inline situ_err_t fzn_messages_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_messages_local_message_op_get(view) == 185u) {
+			e = fzn_messages_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_messages_local_message_op_get(view) == 186u) {
+			e = fzn_messages_local_named_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -5855,6 +6000,8 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_DISOWN_CHECK 36u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MARK_CHECK 37u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MARKS_CHECK 38u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_NAMED_CHECK 39u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_NAMED_ROW_CHECK 40u
 
 #ifdef __cplusplus
 }

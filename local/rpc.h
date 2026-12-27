@@ -2675,6 +2675,46 @@ typedef struct {
 	size_t count;
 	int more; /* the count is a floor */
 } fzn_rpc_unread_entry_t;
+/*
+ * WHOM A GROUP'S LINE NAMES, sec 2156 (messages/names.h). THE LINES UNREAD
+ * THAT NAME THIS USER, in every group: `key` the group's id and `id` the
+ * line's as `fzn_rpc_group_lines` lists it, newest first within a group;
+ * `tell` 1 where this user is to be told of it though the group is muted, so a
+ * program that notifies tells a line where its conversation is not muted OR
+ * it is here with `tell`. `*count` how many there are, at most `cap` read.
+ */
+typedef struct {
+	uint8_t key[32];
+	uint8_t id[16];
+	uint64_t stime_ms;
+	int tell;
+} fzn_rpc_naming_line_t;
+int fzn_rpc_naming_lines(fzn_rpc_t *c, fzn_rpc_naming_line_t *out, size_t cap, size_t *count);
+/* SOMEBODY A LINE MAY NAME, by this user's name for them: a member of the
+ * group, `member` 1, this user among them with `self` 1; and this user's
+ * contacts besides, `member` 0, for a line that names one no longer in it. A
+ * member who is no contact is called by the first 16 digits of their key, as
+ * the lines they write are. */
+typedef struct fzn_rpc_person {
+	uint8_t key[32];
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t name_len;
+	uint8_t self, member;
+	uint8_t nameless; /* so called: no name here for them */
+} fzn_rpc_person_t;
+/* THE PEOPLE OF `group`, by its name or its id in hex, into `*out`, which the caller frees. */
+int fzn_rpc_group_people(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_person_t **out, size_t *count);
+/* `words` AS THEY ARE SENT TO A GROUP of `people`: with whom they name marked,
+ * as `fzn_message_names_mark`, `chosen` the root keys picked for a name two of
+ * them have. Nobody names themself. Its length, or 0. */
+size_t fzn_rpc_names_mark(const fzn_rpc_person_t *people, size_t n_people, const uint8_t *const *chosen, size_t n_chosen,
+                          const char *words, size_t len, char *out, size_t cap);
+/* A LINE'S OR A REPLY'S TEXT AS THIS USER READS IT, in place: each it names by
+ * this user's name for them, `you` for this user, and the marks gone. 1 where
+ * it names this user. */
+int fzn_rpc_names_said(const fzn_rpc_person_t *people, size_t n_people, const char *you, fzn_rpc_inbox_entry_t *line);
+/* Whether `line` names anybody, so that a reader asks for the people only then. */
+int fzn_rpc_names_somebody(const fzn_rpc_inbox_entry_t *line);
 int fzn_rpc_unread_all(fzn_rpc_t *c, fzn_rpc_unread_entry_t *out, size_t cap, size_t *count,
                         size_t *total);
 /* EVERY CONVERSATION'S NEWEST LINE IN ONE REPLY, `list message newest [FROM]`

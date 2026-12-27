@@ -8515,6 +8515,26 @@ static int tells_read(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 }
 #endif
 
+#ifdef FZN_MESSAGES_ON
+/* WHETHER THIS USER IS TOLD OF A LINE NAMING THEM in a muted `group`, sec
+ * 2156: the group's own choice, `message/named/HEX`, where it has one; else
+ * `message/named`; on unless chosen. */
+static int tells_named(void *ctx, const uint8_t group[FZN_PUBKEY_LEN])
+{
+	char key[16u + 48u + 1u];
+	size_t i, n;
+	int v;
+
+	(void)ctx;
+	n = (size_t)snprintf(key, sizeof(key), "message/named/");
+	for (i = 0; i < 24u; i++)
+		n += (size_t)snprintf(key + n, sizeof(key) - n, "%02x", group[i]);
+	if ((v = choice_of(key)) >= 0)
+		return v;
+	return choice_of("message/named") != 0;
+}
+#endif
+
 /* WHETHER THIS USER HAS UNSEND ON, sec 1284: `message/unsend`, off unless
  * chosen, as the holder decided. */
 static int unsends_here(void *ctx)
@@ -66871,6 +66891,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.m.on_gone = rule_gone;
 					node_messages.takes_over = takes_over_line;
 					node_messages.tells_read = tells_read;
+					node_messages.user = &node_apply.root;
+					node_messages.tells_named = tells_named;
 					node_messages.unsends = unsends_here;
 					node_messages.disown = disown_ask;
 #if defined(FZN_SPOOL_FILE_ON)

@@ -17,6 +17,9 @@ extern "C" {
 /* The most lines one is sent as: past it, it is a document. */
 #define FZN_LINE_PIECES_MAX 40
 
+/* The shortest a line is cut to for what goes with it, sec 2156. */
+#define FZN_LINE_PIECE_LEAST 100
+
 /* Where `text`, longer than `most`, is cut: how much the first piece takes. */
 static inline int fzn_line_cut(const QByteArray &text, int most)
 {
@@ -35,13 +38,15 @@ static inline int fzn_line_cut(const QByteArray &text, int most)
 }
 
 /* `text` as the lines it is sent in, the first at most `first` bytes, with what a
- * reply's reference leaves it. Empty for nothing but spaces. */
-static inline QList<QByteArray> fzn_line_pieces(QByteArray text, int first = (int)FZN_MESSAGE_TEXT_MAX)
+ * reply's reference leaves it, and each after at most `rest`. Empty for nothing
+ * but spaces. */
+static inline QList<QByteArray> fzn_line_pieces(QByteArray text, int first = (int)FZN_MESSAGE_TEXT_MAX,
+                                                int rest = (int)FZN_MESSAGE_TEXT_MAX)
 {
 	QList<QByteArray> out;
 	int most = first;
 
-	for (text = text.trimmed(); !text.isEmpty(); text = text.trimmed(), most = (int)FZN_MESSAGE_TEXT_MAX) {
+	for (text = text.trimmed(); !text.isEmpty(); text = text.trimmed(), most = rest) {
 		const int n = text.size() <= most ? (int)text.size() : fzn_line_cut(text, most);
 		out << text.left(n).trimmed();
 		text.remove(0, n);

@@ -27,6 +27,8 @@
 #include "../prekey/prekey.h"
 #include "../provision/provision.h"
 #include "../messages/attachment.h"
+#include "../messages/names.h"
+#include "../messages/reply.h"
 #include "../contact/contact.h"
 #include "../node/contact_card.h"
 #include "../node/client.h"
@@ -2465,6 +2467,7 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_MESSAGES_LOCAL_OP_MUTED_ROW: return fzn_messages_local_message_body_muted_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_TYPING_ROW: return fzn_messages_local_message_body_typing_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW: return fzn_messages_local_message_body_named_row_view(v, b) == SITU_OK;
 	default: return 0;
 	}
 }
@@ -7216,7 +7219,9 @@ int fzn_rpc_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 			}
 		}
 	}
-	return node_group_members(c, group, group_len, self, out);
+	rc = node_group_members(c, group, group_len, self, out);
+	if (rc == FZN_RPC_OK) memcpy(out->self_root, self, 32);
+	return rc;
 }
 
 /* A GROUP'S ROSTER IN BINARY, sec 1179: a row a member, by its root key,
@@ -18317,6 +18322,185 @@ int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap,
 	}
 	struct muted_rows m = {keys, cap};
 	return paged_words(c, what == FZN_RPC_MARK_PINNED ? "pinned" : "marked", muted_word, &m, count);
+}
+
+/* ---- whom a group's line names, sec 2156 ---- */
+
+struct naming_rows {
+	fzn_rpc_naming_line_t *out;
+	size_t cap, n;
+};
+
+static int naming_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct naming_rows *r = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_NAMED_ROW, &b)) return 0;
+	if (r->n < r->cap) {
+		fzn_rpc_naming_line_t *o = &r->out[r->n];
+		memcpy(o->key, fzn_messages_local_named_row_key_ptr(b), sizeof o->key);
+		memcpy(o->id, fzn_messages_local_named_row_id_ptr(b), sizeof o->id);
+		o->stime_ms = fzn_messages_local_named_row_stime_ms_get(b);
+		o->tell = fzn_messages_local_named_row_tell_get(b);
+	}
+	r->n++;
+	return 1;
+}
+
+/* `KEY,ID,STIME,TELL`, as the verb says one. */
+static int naming_word(void *ctx, size_t i, const char *w, size_t n) {
+	struct naming_rows *r = ctx;
+	fzn_rpc_naming_line_t o;
+	char word[160], *end = NULL;
+	if (n < 64 + 1 + 32 + 4 || n >= sizeof word || w[64] != ',' || w[97] != ',' || w[n - 2] != ',') return 0;
+	memcpy(word, w, n);
+	word[n] = word[64] = word[97] = '\0';
+	if (fzn_hex_decode(word, o.key, sizeof o.key) != 0 || fzn_hex_decode(word + 65, o.id, sizeof o.id) != 0
+	    || word[98] < '0' || word[98] > '9' || (word[n - 1] != '0' && word[n - 1] != '1'))
+		return 0;
+	o.stime_ms = strtoull(word + 98, &end, 10);
+	if (end != word + n - 2) return 0;
+	o.tell = word[n - 1] == '1';
+	if (i < r->cap) r->out[i] = o;
+	return 1;
+}
+
+int fzn_rpc_naming_lines(fzn_rpc_t *c, fzn_rpc_naming_line_t *out, size_t cap, size_t *count) {
+	static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_NAMED};
+	struct naming_rows r = {out, cap, 0};
+	int text = 0;
+	*count = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, naming_row, &r, &text);
+	if (!text) {
+		if (rc == FZN_RPC_OK) *count = r.n;
+		return rc;
+	}
+	return paged_words(c, "message named", naming_word, &r, count);
+}
+
+int fzn_rpc_group_people(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_person_t **out, size_t *count) {
+	fzn_rpc_group_show_resp_t show;
+	fzn_rpc_peer_list_resp_t peers;
+	*out = NULL;
+	*count = 0;
+	memset(&show, 0, sizeof show);
+	memset(&peers, 0, sizeof peers);
+	/* BY ITS ID, 64 hex, as a send takes it: the roster is asked by the name. */
+	static FZN_PER_THREAD fzn_rpc_group_list_resp_t all;
+	uint8_t id[32];
+	char hex[65];
+	kept(c, group_list_gone, &all);
+	if (group_len == 64) {
+		memcpy(hex, group, 64);
+		hex[64] = '\0';
+		if (fzn_hex_decode(hex, id, sizeof id) == 0 && fzn_rpc_group_list(c, &all) == FZN_RPC_OK)
+			for (size_t i = 0; i < all.count; i++)
+				if (memcmp(all.entries[i].chat_id, id, 32) == 0) {
+					group = all.entries[i].name;
+					group_len = all.entries[i].name_len;
+				}
+	}
+	int rc = fzn_rpc_group_members(c, group, group_len, &show);
+	/* THE CONTACTS BESIDES: without them a line naming one who left is still
+	 * read, by the writer's word and the key's digits. */
+	if (rc == FZN_RPC_OK && fzn_rpc_peer_list(c, &peers) != FZN_RPC_OK) peers.count = 0;
+	fzn_rpc_person_t *people = rc == FZN_RPC_OK ? calloc(show.member_count + peers.count + 1, sizeof *people) : NULL;
+	if (rc == FZN_RPC_OK && !people) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the group's members");
+	for (size_t i = 0; rc == FZN_RPC_OK && i < show.member_count; i++) {
+		/* A MEMBER BY A NAME NO CONTACT HOLDS -- one removed as this was asked
+		 * -- has no key to name them by. */
+		static const uint8_t no_key[32];
+		if (memcmp(show.members[i].root_pubkey, no_key, sizeof no_key) == 0) continue;
+		fzn_rpc_person_t *p = &people[(*count)++];
+		memcpy(p->key, show.members[i].root_pubkey, sizeof p->key);
+		p->member = 1;
+		p->self = memcmp(p->key, show.self_root, sizeof p->key) == 0;
+		if (show.members[i].name_len) {
+			p->name_len = show.members[i].name_len;
+			memcpy(p->name, show.members[i].name, p->name_len);
+		} else {
+			fzn_hex_encode(p->key, 8, p->name);
+			p->name_len = 16;
+			p->nameless = 1;
+		}
+	}
+	const size_t members = *count;
+	for (size_t i = 0; rc == FZN_RPC_OK && i < peers.count; i++) {
+		size_t k = 0;
+		while (k < members && memcmp(people[k].key, peers.entries[i].root_pubkey, 32) != 0) k++;
+		if (k < members) continue;
+		fzn_rpc_person_t *p = &people[(*count)++];
+		memcpy(p->key, peers.entries[i].root_pubkey, sizeof p->key);
+		p->name_len = peers.entries[i].name_len;
+		memcpy(p->name, peers.entries[i].name, p->name_len);
+	}
+	fzn_rpc_peer_list_release(&peers);
+	fzn_rpc_group_show_release(&show);
+	if (rc != FZN_RPC_OK) {
+		free(people);
+		*count = 0;
+		return rc;
+	}
+	*out = people;
+	return FZN_RPC_OK;
+}
+
+size_t fzn_rpc_names_mark(const fzn_rpc_person_t *people, size_t n_people, const uint8_t *const *chosen, size_t n_chosen,
+                          const char *words, size_t len, char *out, size_t cap) {
+	fzn_message_person_t *who = n_people ? calloc(n_people, sizeof *who) : NULL;
+	size_t n = 0;
+	for (size_t i = 0; who && i < n_people; i++)
+		if (people[i].member && !people[i].self)
+			who[n++] = (fzn_message_person_t){people[i].name, people[i].name_len, people[i].key};
+	static const fzn_message_person_t nobody;
+	const size_t wrote = fzn_message_names_mark(words, len, who ? who : &nobody, n, chosen, n_chosen, out, cap);
+	free(who);
+	return wrote;
+}
+
+struct names_of {
+	const fzn_rpc_person_t *people;
+	size_t n;
+	const char *you;
+	int named;
+};
+
+static size_t name_of(void *ctx, const uint8_t key[FZN_MESSAGE_NAMES_KEY_LEN], const char *as, size_t as_len, char *out,
+                      size_t cap) {
+	struct names_of *w = ctx;
+	for (size_t i = 0; i < w->n; i++) {
+		const fzn_rpc_person_t *p = &w->people[i];
+		if (memcmp(p->key, key, FZN_MESSAGE_NAMES_KEY_LEN) != 0) continue;
+		/* A MEMBER THIS USER HAS NO NAME FOR: the writer's says more than
+		 * their key alone. */
+		if (p->nameless && !p->self) break;
+		const char *name = p->self ? w->you : p->name;
+		const size_t len = p->self ? strlen(w->you) : p->name_len;
+		w->named |= p->self;
+		if (len >= cap) return cap;
+		memcpy(out, name, len);
+		return len;
+	}
+	return fzn_message_name_unknown(key, as, as_len, out, cap);
+}
+
+int fzn_rpc_names_somebody(const fzn_rpc_inbox_entry_t *line) {
+	fzn_message_names_t names;
+	size_t own_len = 0;
+	const char *own = fzn_message_own_text(line->text, line->text_len, &own_len);
+	return fzn_message_names_parse(own, own_len, &names);
+}
+
+int fzn_rpc_names_said(const fzn_rpc_person_t *people, size_t n_people, const char *you, fzn_rpc_inbox_entry_t *line) {
+	struct names_of w = {people, n_people, you, 0};
+	char said[sizeof line->text];
+	size_t own_len = 0;
+	if (!fzn_rpc_names_somebody(line)) return 0;
+	const char *own = fzn_message_own_text(line->text, line->text_len, &own_len);
+	const size_t head = (size_t)(own - line->text);
+	const size_t n = fzn_message_names_say(own, own_len, name_of, &w, said, sizeof said - head);
+	memcpy(line->text + head, said, n + 1);
+	line->text_len = head + n;
+	return w.named;
 }
 
 struct typing_rows {

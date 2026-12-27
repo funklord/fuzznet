@@ -463,6 +463,7 @@ __pycache__/
 /sticker/test/sticker_test
 /sticker/test/sticker_fuzz
 /messages/test/attachment_test
+/messages/test/names_test
 /messages/test/reply_test
 /search/test/search_test
 /term/test/term_gfx_test
@@ -576,6 +577,7 @@ __pycache__/
 /wire/test/note_row_vectors
 /wire/test/deliver_wire_vectors
 /wire/test/keys_wire_vectors
+/wire/test/names_record_vectors
 /wire/test/line_record_vectors
 /wire/test/buckets_row_vectors
 /wire/test/provision_record_vectors

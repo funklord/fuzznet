@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "../messages.h"
+#include "../../messages/names.h"
 #include "../../messages/reply.h"
 #include "../../sticker/pack.h"
 #include "../../hex/hex.h"
@@ -2103,6 +2104,93 @@ static void test_a_line_taken_back_across(void)
 	}
 }
 
+static int names_told;
+static int names_tell(void *ctx, const uint8_t group[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	return group[0] == 0x9c && names_told;
+}
+
+/* A LINE OF WORDS AND ONE MARK, `@` at `at` for `len` bytes, standing for
+ * `key`, filed as a member's or a contact's at a stamp a second later. */
+static int named_in(const uint8_t *conversation, uint8_t id_byte, const char *words, uint16_t at, uint8_t len,
+                    const uint8_t *key, uint64_t later)
+{
+	fzn_message_name_t mark = { at, len, { 0 } };
+	char text[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t n;
+
+	memcpy(mark.key, key, sizeof(mark.key));
+	memset(id, id_byte, sizeof(id));
+	n = fzn_message_names_write(words, strlen(words), &mark, 1u, text, sizeof(text));
+	return n && fzn_messages_write(&S.nm.m, conversation, FZN_MESSAGE_IN, id, clock_ms + later, text, n) == FZN_MESSAGES_OK;
+}
+
+/* WHERE THIS USER IS NAMED, sec 2156: the unread lines of every group that
+ * name them, by the key alone; none of a contact's, none once read; TELL as
+ * the host's settings say it; and a line shown by this user's own names. */
+static void test_lines_that_name_this_user(void)
+{
+	static uint8_t me[FZN_PUBKEY_LEN];
+	static const uint8_t *user = me;
+	uint8_t group[FZN_PUBKEY_LEN], anna[FZN_PUBKEY_LEN], stranger[FZN_PUBKEY_LEN];
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t i;
+
+	setup();
+	device_up(&S, 0x66);
+	host_up(&S, &S);
+	memset(me, 0x5e, sizeof(me));
+	memset(group, 0x9c, sizeof(group));
+	memset(anna, 0xa7, sizeof(anna));
+	memset(stranger, 0xb8, sizeof(stranger));
+	for (i = 0; i < FZN_PUBKEY_LEN; i++)
+		(void)snprintf(hex + 2u * i, 3u, "%02x", group[i]);
+	CHECK(fzn_node_group_rename(&S.store_ops, group, "crew", 4u) == FZN_CONTACT_OK
+	              && fzn_contact_add(&S.store_ops, anna, "mum", 3u, 1u) == FZN_CONTACT_OK
+	              && named_in(group, 0x11, "@nabs come", 0, 5, me, 1000u) && named_in(group, 0x12, "@nabs not you", 0, 5, stranger, 2000u)
+	              && named_in(anna, 0x13, "@nabs one to one", 0, 5, me, 3000u) && named_in(group, 0x14, "again, @nabs", 7, 5, me, 4000u),
+	      "fixture: three lines in crew, two of them naming this user, and a contact's");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 0 0"),
+	      "a node with no user of its own was named");
+	S.nm.user = &user;
+	S.nm.tells_named = names_tell;
+	names_told = 1;
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 2 0 ") && !strncmp(reply + 7, hex, 64)
+	              && strstr(reply, ",14141414141414141414141414141414,") && strstr(reply, ",11111111111111111111111111111111,")
+	              && strstr(reply, ",1414") < strstr(reply, ",1111") && !strstr(reply, ",1313") && !strstr(reply, ",1212"),
+	      "the lines naming this user were not the group's two, newest first");
+	CHECK(!strcmp(reply + strcspn(reply, "\n") - 2, ",1\n") || strstr(reply, ",1 "), "a line to be told of was not said so");
+	names_told = 0;
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named 1") && replied("ok 2 1 ") && strstr(reply, ",1111") && !strstr(reply, ",1414")
+	              && strstr(reply, ",0"),
+	      "a page from the second was not the second, or was told against the choice");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named 9") && replied("ok 2 9")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named x") && replied("malformed "),
+	      "a page past the last, or from no number, was not said so");
+	/* IN BINARY, op 0xb9, a row each and an ok. */
+	CHECK(bin_asked(&S, 0xb9) && bin.n == 3u && bin.len[0] == 2u + 32u + 16u + 8u + 1u && bin.m[0][1] == 0xba
+	              && bin.m[0][2] == 0x9c && bin.m[0][34] == 0x14 && bin.m[1][34] == 0x11 && bin.m[0][58] == 0
+	              && bin.m[2][0] == 0x13 && bin.m[2][1] == 0,
+	      "the lines naming this user in binary were not the verb's, then an ok");
+	/* AS THE LIST SHOWS IT: a contact by this user's name, a stranger by the
+	 * writer's word and their key, and never the marks. */
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message newest") && strstr(reply, "@nabs") && !strstr(reply, "names/"),
+	      "the newest line was not said without its marks");
+	CHECK(named_in(group, 0x15, "ask @anna", 4, 5, anna, 5000u) && verb(&S, FZN_ORIGIN_SAME_USER, "list message newest")
+	              && strstr(reply, "@mum") && !strstr(reply, "@anna"),
+	      "a contact named was not said by this user's own name for them");
+	CHECK(named_in(group, 0x16, "ask @anna", 4, 5, stranger, 6000u) && verb(&S, FZN_ORIGIN_SAME_USER, "list message newest")
+	              && strstr(reply, "@anna%20(b8b8b8b8)"),
+	      "a stranger named as somebody known was not told from them");
+	/* READ, and none is left. */
+	snprintf(hex, sizeof(hex), "%s", "16161616161616161616161616161616");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "set message @crew read 16161616161616161616161616161616") && replied("ok")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 0 0"),
+	      "a line read still named this user");
+}
+
 /* THE ONE SEARCH HERE, sec 1287: `list search` over the lines and the
  * contacts -- a reply found by its own words and not the line it names, a
  * reaction not at all, a contact by name, one store asked alone, a page
@@ -2429,6 +2517,16 @@ static void test_the_search_here(void)
 		CHECK(SEARCH("list search one") && replied("ok 1 0 lines,") && strstr(reply, line_hex)
 		              && !strstr(reply, edit_hex) && strstr(reply, ",Lunch%20at%20one"),
 		      "an edit's new words were found as the edit, not the line it changed");
+	}
+	/* WHOM A LINE NAMES, sec 2156: by its words, never by the marks after. */
+	{
+		n = fzn_message_names_write("Skates @anna", 12u, &(fzn_message_name_t){ 7, 5, { 0xfa, 0xce } }, 1u, text,
+		                            sizeof(text));
+		memset(id, 0xe4, sizeof(id));
+		CHECK(n && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, 2700u, text, n) == FZN_MESSAGES_OK
+		              && SEARCH("list search skates") && replied("ok 1 0 lines,") && strstr(reply, "@anna") && !strstr(reply, "names/"),
+		      "a line that names somebody was not found by its words, or was shown with its marks");
+		CHECK(SEARCH("list search names") && replied("ok 0 0"), "a line was found by the marks after its words");
 	}
 	CHECK(SEARCH("list search in contacts dinner") && replied("ok 0 0"), "a store not asked was searched");
 	/* A FILTER, sec 1319: by the facets a line is tagged with -- who wrote
@@ -3331,6 +3429,7 @@ int main(void)
 	test_a_pushed_line_owes_its_key();
 	test_a_line_is_delivered_to_a_contact();
 	test_a_line_taken_back_across();
+	test_lines_that_name_this_user();
 	test_the_search_here();
 	test_a_delivery_cut_at_every_save();
 	test_a_host_that_keeps_none_refuses();

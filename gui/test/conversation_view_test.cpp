@@ -16,6 +16,7 @@
 #include "../voice_message.h"
 #include "../conversation_view.h"
 #include "../find_lines.h"
+#include "../name_list.h"
 #include "../allow_way.h"
 #include "../open_way.h"
 #include "../compact.h"
@@ -155,6 +156,13 @@ static int lines_before_refused = -1;
 /* TYPING, sec 1785: the contacts listed with bob's key, what the view told the
  * node of this user's typing, whether bob is typing, and whether this user's
  * own message/typing is off. */
+/* THE CREW, sec 2156: a group whose lines name this user, bob and somebody who
+ * left; two of its members are called anna. How often its roster was asked. */
+static int crew_on, crew_asked, crew_read;
+#define CREW_ID "c4e30000000000000000000000000000000000000000000000000000000000c4"
+#define SELF "5e1f000000000000000000000000000000000000000000000000000000000005"
+#define ANNA1 "a1a1000000000000000000000000000000000000000000000000000000000001"
+#define ANNA2 "a2a2000000000000000000000000000000000000000000000000000000000002"
 static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 /* A READING TOLD IN THE GROUP, sec 2046: this user's "dinner?" read by a
  * member, which moves no line and leaves the newest line's state as it was. */
@@ -745,6 +753,37 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 0 2 0 " BOB ",lia," ID2 ",in,-,1700005900000,1700005900000,1,"
 		                        "https://bank.example@evil.example/ " BOB ",lia," ID1 ",in,-,1700005800000,"
 		                        "1700005800000,1,(see%%20https://example.org/a?b=1%%2cc%%26d).%%20soon\n");
+	/* THE CREW'S LINES, newest first: anna names this user twice as others call
+	 * them, this user names bob by a name of the day, one names somebody not
+	 * here as `mum`, whom nobody here is. */
+	if (crew_on && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " anna," ANNA1 " Anna%%20Berg," ANNA2 "\n");
+	if (crew_on && !strcmp(line, "get identity"))
+		return (size_t)snprintf(reply, cap, "ok " SELF " " SELF "\n");
+	if (crew_on && !strcmp(line, "get group crew member 0")) {
+		crew_asked++;
+		return (size_t)snprintf(reply, cap, "ok 4 0 *" SELF " bob anna Anna%%20Berg\n");
+	}
+	if (crew_on && !strcmp(line, "list group 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 crew,4," CREW_ID ",1\n");
+	/* READ, none of its lines is unread to name anybody. */
+	if (crew_on && !strncmp(line, "set message @" CREW_ID " read ", 19 + 64))
+		crew_read = 1;
+	if (crew_on && crew_read && !strcmp(line, "list message named 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (crew_on && !strcmp(line, "list message named 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 " CREW_ID "," ID4 ",1700005900000,1 " GROUP_ID "," ID2
+		                                    ",1700005800000,1 " CREW_ID "," ID1 ",1700005600000,1\n");
+	if (crew_on && !strcmp(line, "list message @crew 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 4 0 " BOB ",@crew:anna," ID4 ",in,-,1700005900000,1700005900000,1,"
+		                        "fzn:reply/" ID2 "%%20@nabs%%3f%%20fzn:names/01010000055e1f0000000000000000000000000000 "
+		                        BOB ",@crew:anna," ID3 ",in,-,1700005800000,1700005800000,1,"
+		                        "ask%%20@mum%%20fzn:names/01010004040f0f0000000000000000000000000000 "
+		                        BOB ",@crew," ID2 ",out,delivered,1700005700000,1700005700000,1,"
+		                        "@bobby%%20can%%20you%%20fzn:names/0101000006b0b00000000000000000000000000000 "
+		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,"
+		                        "hi%%20@nabs%%20fzn:names/01010003055e1f0000000000000000000000000000\n");
 	if (!strcmp(line, "list contact 0") && typing_contacts)
 		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " uma,a0a0000000000000000000000000000000000000000000000000000000000001\n");
 	if (!strncmp(line, "add typing ", 11)) {
@@ -3831,6 +3870,81 @@ int main(int argc, char **argv)
 			left.removeAll(was);
 		CHECK(left.isEmpty(), qPrintable("the test left files in its working directory: " + left.join(' ')));
 	}
+	/* WHOM A GROUP'S LINES NAME, sec 2156: each by this user's own name for
+	 * them, whatever the writer called them; nobody's key shown; and what an
+	 * `@` offers as it is typed. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 1;
+		CHECK(n.open("@crew"), "the crew did not open");
+		const QString all = n.lines().join('|');
+		CHECK(all.contains("hi @you") && all.contains("@bob can you") && all.contains("@you?") && all.contains("ask @mum (0f0f0000)")
+		              && !all.contains("nabs") && !all.contains("bobby") && !all.contains("names/"),
+		      qPrintable("those named were not said by this user's names for them: " + all));
+		auto *words = n.findChild<QPlainTextEdit *>();
+		fzn_name_list *offered = nullptr;
+		for (QListWidget *l : n.findChildren<QListWidget *>())
+			if (l->accessibleName() == "Members to name")
+				offered = static_cast<fzn_name_list *>(l);
+		CHECK(words && offered && offered->isHidden(), "members were offered before an @ was typed");
+		const auto rows = [offered]() {
+			QStringList r;
+			for (int i = 0; i < offered->count(); i++)
+				r << offered->item(i)->text();
+			return offered->isHidden() ? QStringList() : r;
+		};
+		const auto press = [words](int key) {
+			QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+			QApplication::sendEvent(words, &down);
+		};
+		words->insertPlainText("ask @");
+		CHECK(rows() == QStringList({ "bob", "anna", "Anna Berg" }), qPrintable("an @ did not offer the group's members, but " + rows().join(',')));
+		app.processEvents();
+		CHECK(offered->width() <= 320 && offered->geometry().bottom() < words->geometry().top() && n.width() == 320,
+		      "the members offered did not stand over the line at 320 px");
+		fzn_test_shot(&n, "conversation_view_naming");
+		n.resize(320, 460);
+		words->insertPlainText("be");
+		CHECK(rows() == QStringList({ "Anna Berg" }), "a member was not found by a later word of the name");
+		press(Qt::Key_Return);
+		CHECK(n.text() == "ask @Anna Berg " && rows().isEmpty(), "Return did not take the member offered, or sent the line");
+		words->insertPlainText("and @an");
+		press(Qt::Key_Down);
+		press(Qt::Key_Up);
+		press(Qt::Key_Escape);
+		CHECK(rows().isEmpty() && n.text() == "ask @Anna Berg and @an", "Escape did not put the members away");
+		words->insertPlainText("n");
+		CHECK(rows().isEmpty(), "members put away came back for the same @");
+		words->insertPlainText("a");
+		last_add[0] = '\0';
+		CHECK(n.send() && strstr(last_add, "@Anna%20Berg%20and%20@anna%20fzn:names/010200040aa2a2") && strstr(last_add, "001305a1a1"),
+		      qPrintable(QString("the line did not carry the two it names by their keys: ") + last_add));
+		words->insertPlainText("mail me@bob.example");
+		last_add[0] = '\0';
+		CHECK(rows().isEmpty() && n.send() && !strstr(last_add, "names/"), "an address named a member");
+		/* TO WHERE THIS USER IS NAMED, each by a tap: only this group's. */
+		n.resize(320, 460);
+		CHECK(n.named().isEmpty() || n.named() == "You were named in 1 line" || n.named().startsWith("You were named in"),
+		      "the way to where this user is named was said wrongly");
+		n.hide();
+		crew_read = 0;
+		CHECK(n.open("@crew") && crew_read && n.named().startsWith("You were named in 2 line"), qPrintable("the crew's lines that name this user were not counted: " + n.named()));
+		QListWidget *shown = nullptr;
+		for (QListWidget *l : n.findChildren<QListWidget *>())
+			if (l->count() == n.lines().size() && l != offered)
+				shown = l;
+		const auto at = [shown]() { return shown && shown->currentItem() ? shown->currentItem()->text() : QString(); };
+		CHECK(n.show_named() && at().contains("hi @you") && n.named().startsWith("You were named in 1 line")
+		              && n.show_named() && at().contains("@you?") && n.named().isEmpty() && !n.show_named(),
+		      "the way did not lead to each line that names this user, oldest first, and then end");
+		/* THE ROSTER, asked once for a page of lines and not at every key. */
+		CHECK(crew_asked <= 3, "the group's roster was asked again and again");
+		crew_on = 0;
+	}
+
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "conversation_view");

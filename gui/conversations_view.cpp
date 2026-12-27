@@ -551,7 +551,7 @@ size_t fzn_conversations_view::unread_total() const
 {
 	size_t n = 0;
 	for (const row &r : m_rows)
-		n += r.muted ? 0 : r.unread ? r.unread : r.marked ? 1u : 0u;
+		n += r.muted ? r.named_told : r.unread ? r.unread : r.marked ? 1u : 0u;
 	return n;
 }
 
@@ -560,6 +560,14 @@ bool fzn_conversations_view::muted(const QString &to) const
 	for (const row &r : m_rows)
 		if (r.open == to)
 			return r.muted;
+	return false;
+}
+
+bool fzn_conversations_view::named(const QString &to) const
+{
+	for (const row &r : m_rows)
+		if (r.open == to)
+			return r.named_told > 0;
 	return false;
 }
 
@@ -600,7 +608,7 @@ void fzn_conversations_view::mark_read(const QString &to)
 {
 	for (row &r : m_rows)
 		if (r.open == to && r.unread) {
-			r.unread = 0;
+			r.unread = r.named = r.named_told = 0;
 			lay_out();
 			return;
 		}
@@ -767,7 +775,8 @@ void fzn_conversations_view::lay_out()
 		if (!named.isEmpty() && !r.name.contains(named, Qt::CaseInsensitive))
 			continue;
 		/* MARKED UNREAD BY HAND, sec 2145: a dot where a count would stand. */
-		const QString unread = r.unread ? QString::number(r.unread) : r.marked ? QStringLiteral("\u25cf") : QString();
+		const QString unread = r.named ? QStringLiteral("@%1").arg(r.unread)
+		                       : r.unread ? QString::number(r.unread) : r.marked ? QStringLiteral("\u25cf") : QString();
 		/* ONE LIST ON A PHONE, NEWEST FIRST, contacts and groups together,
 		 * a group marked (fuzzypickles' 2000Z item 6). */
 		const QStringList cells({ r.text, QString(), r.when, unread, r.waiting });
@@ -788,10 +797,12 @@ void fzn_conversations_view::lay_out()
 			QFont bold = item->font(3);
 			bold.setBold(true);
 			item->setFont(3, bold);
-			item->setForeground(3, r.muted ? QBrush(fzn_dim(palette()))
+			item->setForeground(3, r.muted && !r.named_told ? QBrush(fzn_dim(palette()))
 			                               : palette().brush(QPalette::Highlight));
 			item->setData(3, Qt::AccessibleTextRole,
-			              r.unread ? tr("%n unread", nullptr, (int)r.unread) : tr("marked unread"));
+			              r.named    ? tr("%n unread, and you were named", nullptr, (int)r.unread)
+			              : r.unread ? tr("%n unread", nullptr, (int)r.unread)
+			                         : tr("marked unread"));
 		}
 		/* AND THE HOST'S BADGE for a contact, dimmed when stale. */
 		if (r.kind == ROW_CONTACT && m_badge) {
@@ -1018,6 +1029,25 @@ bool fzn_conversations_view::refresh()
 		free(pending);
 	}
 
+	/* WHERE THIS USER IS NAMED, sec 2156: one ask, of the lines unread; a node
+	 * from before it says nothing, and nobody was. */
+	QHash<QByteArray, QPair<size_t, size_t>> names_me;
+	{
+		QVector<fzn_rpc_naming_line_t> named(32);
+		size_t found = 0;
+		int rc = fzn_rpc_naming_lines(&m_rpc->c, named.data(), (size_t)named.size(), &found);
+		if (rc == FZN_RPC_OK && found > (size_t)named.size()) {
+			named.resize((int)found);
+			rc = fzn_rpc_naming_lines(&m_rpc->c, named.data(), (size_t)named.size(), &found);
+		}
+		if (rc == FZN_RPC_OK)
+			for (size_t k = 0; k < found && k < (size_t)named.size(); k++) {
+				QPair<size_t, size_t> &of = names_me[QByteArray((const char *)named[(int)k].key, 32)];
+				of.first++;
+				of.second += named[(int)k].tell != 0;
+			}
+	}
+
 	/* WHAT WAITS TO BE SENT, AND WHAT IS MUTED, sec 1766: one ask each, however
 	 * many rows, and a node that has no such list has none of either. */
 	QHash<QString, QString> drafts;
@@ -1141,6 +1171,8 @@ bool fzn_conversations_view::refresh()
 		r.marked = marks.contains(key.left(24));
 		r.when = e->stime_ms ? when_words(now, e->stime_ms) : QString();
 		r.unread = counts.value(key, 0);
+		r.named = names_me.value(key).first;
+		r.named_told = names_me.value(key).second;
 		r.open = is_group ? QStringLiteral("@") + name : name;
 		/* WHAT IS BEING WRITTEN there stands before what was last said, as it
 		 * is the person's own next word. */
@@ -1534,6 +1566,13 @@ static const conversation_choice TYPING = { "message.typing", "message.typing.",
 	                                    "Show them when I type", "Don't show them",
 	                                    "%1 sees when you type.", "%1 does not see when you type." };
 
+/* WHETHER THIS USER IS TOLD where somebody names them in a group they muted,
+ * sec 2156. */
+static const conversation_choice NAMED = { "message.named", "message.named.", "When named",
+	                                   "Tell me even when muted", "Don't tell me when muted",
+	                                   "You are told when you are named in %1, muted or not.",
+	                                   "You are not told when you are named in %1 while it is muted." };
+
 static QByteArray choice_key(const conversation_choice &c, const QByteArray &key)
 {
 	return QByteArray(c.one) + key.left(24).toHex();
@@ -1648,6 +1687,9 @@ void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList 
 		return;
 	choice_menu(m_rpc, READ_MARKS, key, out);
 	choice_menu(m_rpc, TYPING, key, out);
+	for (const row &r : m_rows)
+		if (r.key == key && r.kind == ROW_GROUP)
+			choice_menu(m_rpc, NAMED, key, out);
 }
 
 bool fzn_conversations_view::read_marks_act(const QByteArray &key, const QString &name, const QString &action)
@@ -1657,6 +1699,8 @@ bool fzn_conversations_view::read_marks_act(const QByteArray &key, const QString
 
 	if (r < 0)
 		r = choice_act(m_rpc, TYPING, key, name, action, &said);
+	if (r < 0)
+		r = choice_act(m_rpc, NAMED, key, name, action, &said);
 	if (r < 0)
 		return false;
 	say(said);
@@ -1718,7 +1762,8 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_PINNED, action == tr("Pin to the top"));
 	if (action == tr("Mark unread") || action == tr("Remove the unread mark"))
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_UNREAD, action == tr("Mark unread"));
-	if (action.startsWith(tr("Read marks: ")) || action.startsWith(tr("Typing: ")))
+	if (action.startsWith(tr("Read marks: ")) || action.startsWith(tr("Typing: "))
+	    || action.startsWith(tr("When named: ")))
 		return read_marks_act(item->data(0, ROLE_KEY).toByteArray(), to, action);
 	if (kind == ROW_CONTACT
 	    && (action == tr("Share my location") || action.startsWith(tr("Share my location: "))

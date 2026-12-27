@@ -47,6 +47,8 @@ enum op : u8 {
 	disown      = 167, // a contact asked to mark a line not this user's, sent from a device they took out (sec 2062)
 	mark        = 168, // a conversation kept at the top or marked unread, or no longer (sec 2145)
 	marks       = 169, // the conversations so marked, as `list pinned` and `list marked`, each a muted_row
+	named       = 185, // the lines unread that name this user, in every group (sec 2156)
+	named_row   = 186, // an answer: one of them
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
@@ -278,6 +280,17 @@ struct marks_ask {
 	mark_kind what;
 }
 
+// A LINE UNREAD THAT NAMES THIS USER, sec 2156, as `list message named` says it:
+// KEY the group's id and ID the line's, as `lines` lists it, newest first in a
+// group. TELL 1 where this user is to be told of it although the group is muted
+// (`message/named`), which a program that notifies asks this for.
+struct named_row {
+	u8   key[32];
+	u8   id[16];
+	u64  stime_ms;
+	u8   tell [max = 1];
+}
+
 // PLACE the client's own name for where it was typed. TEXT a piece of it
 // FROM bytes in: from 0 it replaces what was kept, past 0 it follows what is
 // held, which must end at FROM. No TEXT at 0 lets it go.
@@ -388,6 +401,8 @@ struct message {
 		case op.disown:     unsend     disown;
 		case op.mark:       mark       mark;
 		case op.marks:      marks_ask  marks;
+		case op.named:      nothing    named;
+		case op.named_row:  named_row  named_row;
 		default: error;
 	}
 }

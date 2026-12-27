@@ -1,0 +1,5 @@
+# Golden vectors for messages/names_record.situ, written by hand from its
+# layout: one member named by five bytes from the third on; and two.
+
+fzn_message_names one 01 01 00 02 05 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+fzn_message_names two 01 02 00 00 04 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01 02 FF CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD

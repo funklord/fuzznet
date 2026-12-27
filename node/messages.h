@@ -184,6 +184,13 @@ typedef struct fzn_node_messages {
 	 * host's, from its settings; NULL tells nobody. */
 	int (*tells_read)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *tells_read_ctx;
+	/* THIS USER'S ROOT KEY, sec 2156, whom a group's line may name; NULL, or
+	 * pointing at NULL, on a node with none, which no line names. */
+	const uint8_t *const *user;
+	/* WHETHER THIS USER IS TOLD OF A LINE NAMING THEM IN `group` though it is
+	 * muted, sec 2156: the host's, from its settings; NULL tells of each. */
+	int (*tells_named)(void *ctx, const uint8_t group[FZN_PUBKEY_LEN]);
+	void *tells_named_ctx;
 	/* WHETHER THIS USER HAS UNSEND ON, sec 1284: the holder's, off unless
 	 * chosen. On, this user may take back a line of its own within an hour
 	 * (`remove message`), and its node honours a contact's taking back of
@@ -568,6 +575,14 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t count, int more),
                                   void *ctx);
+/* THE LINES UNREAD THAT NAME THIS USER, sec 2156, as `list message named` says
+ * them: in every group, a contact's never, newest first within one. TELL 1
+ * where this user is to be told of it though the group is muted. 1, or 0 when
+ * a conversation did not read. */
+int fzn_node_messages_named_each(fzn_node_messages_t *nm,
+                                 void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
+                                              const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime_ms, int tell),
+                                 void *ctx);
 /* A CONVERSATION'S LINES, as `list message [WHO] [FROM]` says them, sec
  * 1159: KEY's -- a contact's root key or a group's id -- or everyone's when
  * KEY is NULL, newest first, FROM skipped, at most MAX handed to `each`.

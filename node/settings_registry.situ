@@ -281,6 +281,10 @@ registry node {
 		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/typing says; unset, it follows";
 	"message/mute/" : flag [scope = host]
 		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them";
+	"message/named" : flag [default = "on", scope = estate | host]
+		"tell this user when a line in a muted group names them, in every group with no choice of its own; on unless chosen";
+	"message/named/" : flag [scope = estate | host]
+		"the same for one group, named by its id's first 24 bytes in hex: on or off whatever message/named says; unset, it follows";
 	"message/pin/" : flag [scope = host]
 		"a conversation kept at the top of the list, named by its key's first 24 bytes in hex, on this host";
 	"message/unread/" : flag [scope = host]

@@ -1932,6 +1932,85 @@ static void test_marks(void)
 	      "a mark was not set and let go by its verb of a node of before");
 }
 
+/* WHOM A GROUP'S LINE NAMES, sec 2156: the lines that name this user read in
+ * binary and by the verb, a row that is none refused; words marked for the
+ * members alone, and a line said by this user's own names. */
+static void test_names(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok 2 0 " ID_A ",0102030405060708090a0b0c0d0e0f10,1765000000123,1 " ID_B
+		              ",11111111111111111111111111111111,5,0",
+		              "ok 1 0 " ID_A ",0102030405060708090a0b0c0d0e0f10,17650x0,1" },
+		            0, 2, 0, { { 0 } } };
+	static const fzn_rpc_person_t PEOPLE[] = {
+		{ { 0x11 }, "Anna", 4, 0, 1 }, { { 0x22 }, "Me Myself", 9, 1, 1 }, { { 0x33 }, "Bo", 2, 0, 1 }, { { 0x44 }, "Cy", 2, 0, 0 }
+	};
+	fzn_rpc_naming_line_t rows[2];
+	static fzn_rpc_inbox_entry_t line;
+	uint8_t row[80];
+	uint32_t row_len = 0;
+	size_t count = 0, i, n;
+	char out[513];
+
+	memset(row, 0, sizeof(row));
+	memset(&b, 0, sizeof(b));
+	for (i = 0; i < 3u; i++) {
+		uint8_t key[32], id[16];
+
+		memset(key, (int)(0x90u + i), sizeof(key));
+		memset(id, (int)(0xa0u + i), sizeof(id));
+		if (fzn_messages_local_named_row_build(row, sizeof(row), key, id, 77u + i, (uint8_t)(i & 1u), &row_len) == SITU_OK)
+			rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_NAMED_ROW, row, row_len);
+	}
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	rest_row8(&b, 1, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_naming_lines(&c, rows, 2u, &count) == FZN_RPC_OK && count == 3u && rows[1].key[31] == 0x91
+	              && rows[1].id[15] == 0xa1 && rows[1].stime_ms == 78u && rows[1].tell == 1 && rows[0].tell == 0
+	              && b.asked_len[0] == 2u && b.asked[0][0] == 0x0a && b.asked[0][1] == 0xb9,
+	      "the lines naming this user were not read in binary, those past the room counted");
+	CHECK(fzn_rpc_naming_lines(&c, rows, 2u, &count) != FZN_RPC_OK && count == 0u, "another list's row was read as a line");
+	memset(&old, 0, sizeof(old));
+	status8(&old, 0, FZN_STATUS_MALFORMED, "not a messages request");
+	status8(&old, 1, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_naming_lines(&c, rows, 2u, &count) == FZN_RPC_OK && count == 2u && rows[0].key[0] == 0xaa && rows[0].id[1] == 2u
+	              && rows[0].stime_ms == 1765000000123u && rows[0].tell == 1 && rows[1].stime_ms == 5u && rows[1].tell == 0
+	              && !strcmp(s.asked[0], "list message named 0"),
+	      "the lines naming this user were not asked by the verb where binary is none");
+	CHECK(fzn_rpc_naming_lines(&c, rows, 2u, &count) != FZN_RPC_OK, "a time that is no number was read");
+
+	/* MARKED FOR A MEMBER, never this user or one not in the group. */
+	n = fzn_rpc_names_mark(PEOPLE, 4u, NULL, 0, "@anna @me myself @cy", 20u, out, sizeof(out));
+	CHECK(n == 20u + 53u && !strncmp(out, "@anna @me myself @cy fzn:names/0101000005" "11", 43u),
+	      "words were not marked with the members they name, and no others");
+	memset(&line, 0, sizeof(line));
+	memcpy(line.text, out, n + 1u);
+	line.text_len = n;
+	CHECK(fzn_rpc_names_somebody(&line) && !fzn_rpc_names_said(PEOPLE, 4u, "you", &line) && line.text_len == 20u
+	              && !strcmp(line.text, "@Anna @me myself @cy") && !fzn_rpc_names_somebody(&line),
+	      "a line was not said by this user's name for the member, or was said to name this user");
+	/* A MEMBER WITH NO NAME HERE: the writer's word, and their key. */
+	{
+		static const fzn_rpc_person_t NAMELESS[] = { { { 0x11 }, "1100000000000000", 16, 0, 1, 1 } };
+
+		memcpy(line.text, out, n + 1u);
+		line.text_len = n;
+		CHECK(!fzn_rpc_names_said(NAMELESS, 1u, "you", &line) && !strcmp(line.text, "@anna (11000000) @me myself @cy"),
+		      "a member with no name here was said by their key alone");
+	}
+	/* A REPLY THAT NAMES THIS USER, its head kept. */
+	n = (size_t)snprintf(line.text, sizeof(line.text),
+	                     "fzn:reply/00112233445566778899aabbccddeeff @nabs? fzn:names/0101000005" "22%030d", 0);
+	line.text_len = n;
+	CHECK(fzn_rpc_names_said(PEOPLE, 4u, "you", &line)
+	              && !strcmp(line.text, "fzn:reply/00112233445566778899aabbccddeeff @you?") && line.text_len == strlen(line.text),
+	      "a reply naming this user was not said so, or lost the line it answers");
+}
+
 static void test_rest_messages_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -9119,6 +9198,7 @@ int main(void)
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
 	test_marks();
+	test_names();
 	test_rest_contacts_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();

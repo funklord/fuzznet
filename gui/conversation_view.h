@@ -36,6 +36,8 @@
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -388,6 +390,10 @@ public:
 	/* LINES THAT CAME BELOW A READER SCROLLED UP, sec 1518: what the button
 	 * under the lines says of them, empty when it is not shown. */
 	QString below() const;
+	/* THE WAY TO WHERE THIS USER IS NAMED, sec 2156, as its button says it,
+	 * empty while it is away; and taken, to the oldest not yet come to. */
+	QString named() const;
+	bool show_named();
 
 protected:
 	/* UNDER 400 PIXELS, bubbles; wider, the log (sec 1241). */
@@ -595,6 +601,21 @@ private:
 	bool m_mark_owed = false;
 	QPushButton *m_below = nullptr;
 	void back_at_end();
+	/* WHOM A GROUP'S LINES NAME, sec 2156: its people by this user's names,
+	 * read as a line names somebody or an `@` is typed; the members offered for
+	 * it; and THE LINES THAT NAME THIS USER not yet come to, oldest first, with
+	 * the way to them. */
+	QVector<struct fzn_rpc_person> m_people;
+	QString m_people_for;
+	QElapsedTimer m_people_read;
+	class fzn_name_list *m_names;
+	QList<QByteArray> m_naming;
+	QSet<QByteArray> m_names_me; /* every line held that names them */
+	QPushButton *m_named = nullptr;
+	const QVector<struct fzn_rpc_person> &people(bool fresh);
+	QByteArray marked(const QByteArray &words, int room);
+	void naming_ask();
+	void naming_seen();
 	bool fill_lines();
 	QTimer *m_play = nullptr;
 	QListWidgetItem *m_playing = nullptr;

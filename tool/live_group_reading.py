@@ -12,6 +12,10 @@ Three stores over loopback. A (cy) is a contact of B (anna), and B of D
        says "(read by 1)" by the group's name and by its id alike. On a
        daemon that tells no event for a mark, a view going by events says
        nothing until it is opened again
+    n  A names B by an `@`, and B names D, whom A does not know (sec 2156): each
+       reader's `group-lines` says who by its own name -- "@you" for itself,
+       B's word and D's key at A -- and B, with crew muted, is told by
+       `message-named` until it chooses not to be, and until it reads the line
     c  A takes D out; D, told, says in `group-show` that it was taken out,
        and says the group's id, asked by name, where it printed zeros
 
@@ -102,6 +106,42 @@ def phase_b(prog, socks, gid, subs):
 	if "(read by 1)" not in by_name:
 		raise failed("b: by the group's id A says %r, and by its name %r" % (by_id, by_name))
 	print("livecheck: b: B's reading told at A, read by 1 by name and by id")
+
+
+def phase_n(prog, socks, gid, roots):
+	"""A names B, and B names D whom A does not know: each reader's own words."""
+	cli(prog, socks["a"], ["group-send", "--group", "crew", "--text", "@anna look, @nobody"])
+	at_b = until("n: B was not named by A, as B is asked", TOLD_WITHIN,
+	             lambda: line_of(prog, socks["b"], "@you look, @nobody", gid))
+	line_id = at_b.split()[0]
+	if not line_of(prog, socks["a"], "@anna look, @nobody", "crew"):
+		raise failed("n: A's own line is not said by A's name for B: %r" % cli(prog, socks["a"], ["group-lines", "--group", "crew"]))
+	# TOLD THOUGH MUTED, unless this user says otherwise for the group.
+	expect(socks["b"], "b", "set setting host message/mute/%s on" % gid[:48], "ok")
+	said = cli(prog, socks["b"], ["message-named"])
+	if not said.startswith(line_id + " @") or "not told" in said or len(said.splitlines()) != 1:
+		raise failed("n: B, crew muted, is told it was named as %r" % said)
+	# BY THE VERB, as a client of before binary reads it.
+	said = ask(socks["b"], "list message named").strip()
+	if not re.fullmatch("ok 1 0 %s,%s,[0-9]+,1" % (gid, line_id), said):
+		raise failed("n: the verb says B was named as %r" % said)
+	expect(socks["b"], "b", "set setting host message/named/%s off" % gid[:48], "ok")
+	said = cli(prog, socks["b"], ["message-named"])
+	if "(not told while it is muted)" not in said:
+		raise failed("n: B chose not to be told in crew, and message-named says %r" % said)
+	expect(socks["b"], "b", "remove setting host message/named/%s" % gid[:48], "ok")
+	expect(socks["b"], "b", "remove setting host message/mute/%s" % gid[:48], "ok")
+	expect(socks["b"], "b", "set message @%s read %s" % (gid, line_id), "ok")
+	said = cli(prog, socks["b"], ["message-named"])
+	if "no unread line names you" not in said:
+		raise failed("n: B read the line, and message-named says %r" % said)
+	# WHO IS NAMED UNKNOWN TO A READER: B's word for them, and their key.
+	cli(prog, socks["b"], ["group-send", "--group", gid, "--text", "@dan yes"])
+	until("n: D was not named by B", TOLD_WITHIN, lambda: line_of(prog, socks["d"], "@you yes", gid))
+	until("n: A, who has no contact D, was not told whom B named: %r"
+	      % cli(prog, socks["a"], ["group-lines", "--group", "crew"]), TOLD_WITHIN,
+	      lambda: line_of(prog, socks["a"], "@dan (%s) yes" % roots["d"][:8], "crew"))
+	print("livecheck: n: named at B though muted, and said at each by its own name")
 
 
 def phase_c(prog, socks, gid, d_root, subs):
@@ -219,6 +259,11 @@ def main(argv):
 			# b: A READING TOLD.
 			try:
 				phase_b(prog, socks, gid, subs)
+			except failed as e:
+				faults.append(str(e))
+			# n: WHOM A LINE NAMES, sec 2156.
+			try:
+				phase_n(prog, socks, gid, {"d": d_root})
 			except failed as e:
 				faults.append(str(e))
 			# c: D TAKEN OUT, and told so by group-show.

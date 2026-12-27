@@ -344,6 +344,14 @@ fzn_messages_err_t fzn_messages_unread(const fzn_messages_t *m,
                                        const uint8_t contact[FZN_PUBKEY_LEN], size_t *count,
                                        int *more);
 
+/* EACH LINE `fzn_messages_unread` COUNTS whose text is `least` bytes or more,
+ * newest first, sec 2156: found from the index, a shorter one never read. */
+fzn_messages_err_t fzn_messages_unread_lines(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                             size_t least,
+                                             void (*each)(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN],
+                                                          uint64_t stime, const char *text, size_t len),
+                                             void *ctx);
+
 /*
  * A PAGE, newest first, from the store alone: lines with `contact`, from
  * that conversation's index, in the order this store learned of them; or

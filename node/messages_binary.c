@@ -67,6 +67,22 @@ static void unread_one(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], size_t coun
 	        && w->put(w->ctx, out, n);
 }
 
+static void named_one(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                      uint64_t stime_ms, int tell)
+{
+	struct rows *w = ctx;
+	uint8_t row[64], out[80];
+	uint32_t row_len = 0, n = 0;
+
+	if (!w->ok)
+		return;
+	w->ok = fzn_messages_local_named_row_build(row, sizeof(row), key, id, stime_ms, (uint8_t)(tell ? 1 : 0), &row_len)
+	                == SITU_OK
+	        && fzn_messages_local_message_build_named_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+}
+
 static void line_one(void *ctx, const fzn_node_line_t *l)
 {
 	struct rows *w = ctx;
@@ -117,6 +133,10 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 		break;
 	case FZN_MESSAGES_LOCAL_OP_UNREAD:
 		listed = fzn_node_messages_unread_each(nm, unread_one, &w);
+		break;
+	/* THE LINES THAT NAME THIS USER, sec 2156, as `list message named`. */
+	case FZN_MESSAGES_LOCAL_OP_NAMED:
+		listed = fzn_node_messages_named_each(nm, named_one, &w);
 		break;
 	/* A CONVERSATION READ, sec 1223: as `set message KEY read ID`, through
 	 * the verbs' own handler, so the conversation is checked and a read at

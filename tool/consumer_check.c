@@ -159,6 +159,7 @@
 #include <fuzznet/node/opjournal.h>
 #include <fuzznet/messages/line.h>
 #include <fuzznet/messages/attachment.h>
+#include <fuzznet/messages/names.h>
 #include <fuzznet/messages/reply.h>
 #include <fuzznet/search/words.h>
 #include <fuzznet/search/search.h>
@@ -516,6 +517,7 @@
 #include "node/opjournal.h"
 #include "messages/line.h"
 #include "messages/attachment.h"
+#include "messages/names.h"
 #include "messages/reply.h"
 #include "search/words.h"
 #include "search/search.h"

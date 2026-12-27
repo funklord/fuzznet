@@ -37,6 +37,7 @@
 #include "../pim/task.h" /* a task (sec 1629) */
 #include "../pim/mail.h" /* a mail message (sec 1636) */
 #include "../pim/item_lines.h" /* an item as lines (sec 1626) */
+#include "../messages/names.h"      /* whom a group's line names */
 #include "../messages/reply.h"      /* a reply, a reaction, by a line's id */
 #include "../messages/attachment.h" /* fuzznet's file reference, a line's attachment */
 #include "../wire/drawable.h"     /* what hides how a name ends (sec 2086) */
@@ -240,7 +241,10 @@ static const char *const usage_pieces[] = {
 	      "  message-pin (--to NAME | --to-group NAME)\n"
 	      "  message-unpin (--to NAME | --to-group NAME)\n"
 	      "                (kept at the top of a window's list, on this device only)\n"
-	      "  message-pinned                             (what is kept at the top here, with its key)\n",
+	      "  message-pinned                             (what is kept at the top here, with its key)\n"
+	      "  message-named                              (the unread group lines that name you, each\n"
+	      "                with its id: told though the group is muted, unless message.named\n"
+	      "                is off)\n",
 	      "  message-typing (--to NAME | --to-group NAME) (tell the contact or the group\n"
 	      "                you are typing; say it again every 10 s while you are, unless\n"
 	      "                message.typing is off for them; a group of at most 50)\n"
@@ -750,7 +754,8 @@ static const char *const usage_pieces[] = {
 	      "  group-delete --group NAME                   (leave the group: its name and shares\n"
 	      "                                                are forgotten here)\n"
 	      "  group-send --group NAME|ID --text TEXT      (live message, delivered to every\n"
-	      "                                                current member; ID 64 hex)\n"
+	      "                                                current member; ID 64 hex; @NAME in\n"
+	      "                                                it names a member, who is told)\n"
 	      "  group-lines --group NAME|ID [--offset N]    (the group's lines, each with its id,\n"
 	      "                                                newest 100 first, from N)\n"
 	      "  group-history-show --group NAME --peer PEER_NAME\n"
@@ -4780,6 +4785,87 @@ static int do_search(const cli_opts_t *o) {
  * reads (fuzzypickles sec 171): --peer for one conversation, which the bare listing could
  * not show past a page of messages from anyone; --offset for an older page.
  */
+/* ---- whom a group's line names, sec 2156 ---- */
+
+/* A GROUP'S PEOPLE, kept for the lines of one listing. */
+struct names_kept {
+	fzn_rpc_person_t *people;
+	size_t n;
+	int asked;
+};
+
+static void names_ask(struct names_kept *k, const char *group) {
+	if (k->asked) return;
+	k->asked = 1;
+	/* NOT TO BE HAD, a line says whom it names by its writer's word and the
+	 * key's first digits. */
+	(void)fzn_rpc_group_people(&g_call, group, strlen(group), &k->people, &k->n);
+}
+
+/* `line` as this user reads it: by its own names for whom it names, no marks. */
+static void names_said(struct names_kept *k, const char *group, fzn_rpc_inbox_entry_t *line) {
+	if (!fzn_rpc_names_somebody(line)) return;
+	names_ask(k, group);
+	(void)fzn_rpc_names_said(k->people, k->n, "you", line);
+	line->text[line->text_len] = '\0';
+}
+
+/* THE WORDS TO A GROUP with whom they name by an `@` marked, into `out`: 0, or
+ * the status to exit with, said. */
+static int names_marked(const char *group, const char *words, char *out, size_t cap, size_t *n) {
+	struct names_kept k = {NULL, 0, 0};
+	const size_t len = strlen(words);
+	*n = 0;
+	if (len >= cap) return 0;
+	if (group && strchr(words, '@')) {
+		if (fzn_rpc_group_people(&g_call, group, strlen(group), &k.people, &k.n) != FZN_RPC_OK)
+			say("nobody is named: the group's members could not be read (%s)\n", g_call.error);
+		*n = fzn_rpc_names_mark(k.people, k.n, NULL, 0, words, len, out, cap);
+		free(k.people);
+		if (!*n) {
+			say("that names more members than a line carries with its words: at most %u, and fewer the longer it is\n",
+			    FZN_MESSAGE_NAMES_MAX);
+			return 1;
+		}
+		return 0;
+	}
+	memcpy(out, words, len + 1);
+	*n = len;
+	return 0;
+}
+
+/* THE LINES UNREAD THAT NAME THIS USER, newest first in each group: `@GROUP`,
+ * the line's id as group-lines prints it, and whether it is told though the
+ * group is muted. */
+static int do_message_named(void) {
+	static fzn_rpc_naming_line_t *lines;
+	static size_t room;
+	size_t count = 0;
+	int rc;
+	while ((rc = fzn_rpc_naming_lines(&g_call, lines, room, &count)) == FZN_RPC_OK && count > room) {
+		fzn_rpc_naming_line_t *grown = realloc(lines, count * sizeof *lines);
+		if (!grown) {
+			say("no memory for %zu lines\n", count);
+			return 1;
+		}
+		lines = grown;
+		room = count;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	static fzn_rpc_group_list_resp_t groups;
+	if ((rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK) return call_failed(rc);
+	if (count == 0) printf("(no unread line names you)\n");
+	for (size_t k = 0; k < count; k++) {
+		const char *name = "-";
+		cli_safe_t n;
+		for (size_t i = 0; i < groups.count; i++)
+			if (memcmp(groups.entries[i].chat_id, lines[k].key, 32) == 0) name = groups.entries[i].name;
+		print_hex(lines[k].id, sizeof lines[k].id);
+		printf(" @%s%s\n", cli_safe(name, &n), lines[k].tell ? "" : " (not told while it is muted)");
+	}
+	return 0;
+}
+
 /*
  * A REPLY, A REACTION, AN UNSEND, AN EDIT, by a line's id (fuzznet secs 1282,
  * 1284, 1783):
@@ -4822,15 +4908,16 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 		printf("asked %s to let the line go\n", who);
 		return 0;
 	}
-	char out[FZN_MESSAGE_REPLY_HEAD_LEN + FZN_RPC_PEER_TEXT_MAX + 1];
-	size_t n;
+	char out[FZN_MESSAGE_REPLY_HEAD_LEN + FZN_RPC_PEER_TEXT_MAX + 1], words[FZN_RPC_PEER_TEXT_MAX + 1];
+	size_t n, words_len = 0;
 	if (strcmp(cmd, "message-edit") == 0) {
 		/* AN EDIT, sec 1783: one line, written by fuzznet's message code. */
 		if (!o->text || !*o->text) {
 			say("message-edit requires --text TEXT, the line's new words\n");
 			return 2;
 		}
-		n = fzn_message_edit_write(id, o->text, strlen(o->text), out, sizeof out);
+		if (names_marked(o->to_group, o->text, words, sizeof words, &words_len)) return 1;
+		n = fzn_message_edit_write(id, words, words_len, out, sizeof out);
 		if (!n) {
 			say("that edit is longer than a line carries\n");
 			return 1;
@@ -4840,7 +4927,8 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 			say("message-reply requires --text TEXT\n");
 			return 2;
 		}
-		n = fzn_message_reply_write(id, o->text, strlen(o->text), out, sizeof out);
+		if (names_marked(o->to_group, o->text, words, sizeof words, &words_len)) return 1;
+		n = fzn_message_reply_write(id, words, words_len, out, sizeof out);
 		if (!n) {
 			say("that reply is longer than a line carries\n");
 			return 1;
@@ -5129,8 +5217,10 @@ static int do_group_lines(const cli_opts_t *o) {
 	                                        FZN_RPC_INBOX_MAX_ENTRIES, &count, &more);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (count == 0) printf("(no lines)\n");
+	struct names_kept names = {NULL, 0, 0};
 	for (size_t i = 0; i < count; i++) {
 		const fzn_rpc_inbox_entry_t *e = &lines[i].line;
+		names_said(&names, o->group, &lines[i].line);
 		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
 		line_shown(e->text, shown, sizeof shown);
 		print_hex(e->commitment, sizeof e->commitment);
@@ -5140,6 +5230,7 @@ static int do_group_lines(const cli_opts_t *o) {
 		if (e->outgoing && lines[i].read_by) printf(" (read by %u)", lines[i].read_by);
 		printf("\n");
 	}
+	free(names.people);
 	if (more) printf("(older lines: --offset %llu)\n", off + (unsigned long long)count);
 	return 0;
 }
@@ -5169,8 +5260,10 @@ static int do_inbox(const cli_opts_t *o) {
 		printf("(inbox empty)\n");
 	}
 	static const uint8_t no_id[16];
+	struct names_kept names = {NULL, 0, 0};
 	for (size_t i = 0; i < count; i++) {
 		const fzn_rpc_inbox_entry_t *e = &lines[i];
+		if (peer[0] == '@') names_said(&names, peer + 1, &lines[i]);
 		/* --ids: each line's id first, what message-reply, -react and
 		 * -unsend name it by. Asked for, so the listing scripts read keeps
 		 * its shape; a line older than the field has none, and says so. */
@@ -5208,6 +5301,7 @@ static int do_inbox(const cli_opts_t *o) {
 			printf(": %s%s\n", safe, whose);
 		}
 	}
+	free(names.people);
 	if (more)
 		printf("(older messages: --offset %llu)\n", off + (unsigned long long)count);
 	return 0;
@@ -6992,7 +7086,10 @@ static int do_group_send(const cli_opts_t *o) {
 		say("invalid group name or id, or text\n");
 		return 1;
 	}
-	const int rc = fzn_rpc_group_send(&g_call, o->group, strlen(o->group), o->text, strlen(o->text));
+	char words[FZN_RPC_PEER_TEXT_MAX + 1];
+	size_t words_len = 0;
+	if (names_marked(o->group, o->text, words, sizeof words, &words_len)) return 1;
+	const int rc = fzn_rpc_group_send(&g_call, o->group, strlen(o->group), words, words_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("message sent\n");
 	return 0;
@@ -7014,12 +7111,19 @@ static int do_group_history_show(const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("high water seq: %llu\n", (unsigned long long)v.high_water_seq);
 	if (v.count == 0) printf("(no messages)\n");
+	struct names_kept names = {NULL, 0, 0};
 	for (size_t i = 0; i < v.count; i++) {
 		const fzn_rpc_group_history_entry_t *e = &v.entries[i];
 		char safe[2 * FZN_RPC_PEER_TEXT_MAX + 1];
+		fzn_rpc_inbox_entry_t line;
+		memset(&line, 0, sizeof line);
+		line.text_len = strlen(e->text) < sizeof line.text ? strlen(e->text) : sizeof line.text - 1;
+		memcpy(line.text, e->text, line.text_len);
+		names_said(&names, o->group, &line);
 		printf("%llu %s\n", (unsigned long long)e->seq,
-		       fzn_rpc_tty_escape(e->text, strlen(e->text), safe, sizeof safe));
+		       fzn_rpc_tty_escape(line.text, line.text_len, safe, sizeof safe));
 	}
+	free(names.people);
 	return 0;
 }
 
@@ -9464,6 +9568,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
 	if (strcmp(cmd, "message-muted") == 0) return do_message_flagged(0);
 	if (strcmp(cmd, "message-pinned") == 0) return do_message_flagged(1);
+	if (strcmp(cmd, "message-named") == 0) return do_message_named();
 	if (strcmp(cmd, "message-pin") == 0 || strcmp(cmd, "message-unpin") == 0) return do_message_pin(cmd, o);
 	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)

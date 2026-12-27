@@ -17,6 +17,7 @@
 #include "picture_load.h"
 #include "line_box.h"
 #include "line_pieces.h"
+#include "name_list.h"
 #include "voice_message.h"
 #include "voice_words.h"
 #include "staged_file.h"
@@ -35,6 +36,7 @@
 extern "C" {
 #include "../local/rpc_encoding.h"
 #include "../messages/attachment.h"
+#include "../messages/names.h"
 #include "../messages/reply.h"
 #include "../hex/hex.h"
 #include "../sticker/pack.h"
@@ -716,6 +718,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			m_follow = v >= bar->maximum();
 			if (m_follow && !was)
 				back_at_end();
+			naming_seen();
 		});
 		/* A WINDOW GROWN, or lines laid out late, keeps a reader at the end
 		 * there. */
@@ -768,6 +771,12 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_below = new QPushButton(this);
 	m_below->setAccessibleName(tr("Go to the newest lines"));
 	m_below->hide();
+	/* WHERE THIS USER IS NAMED, sec 2156: a group's lines not yet read may be
+	 * hundreds, and the one that asks for them is somewhere among them. */
+	m_named = new QPushButton(this);
+	m_named->setAccessibleName(tr("Go to where you were named"));
+	m_named->hide();
+	connect(m_named, &QPushButton::clicked, [this]() { (void)show_named(); });
 	/* OPENED THROUGH THE HOST'S HOOK (sec 1515): a button's own menu pops
 	 * itself, past fzn_menu_exec, the abort under TalkBack that
 	 * menu_exec.h exists for (fuzzypickles, inbox 20261127T0950Z). */
@@ -838,7 +847,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		m_suggest_soon->start();
 		m_drafts->edited();
 		typing_edited();
+		m_names->look();
 	});
+	m_names = new fzn_name_list(this, m_text);
+	m_names->on_people([this]() -> const QVector<fzn_rpc_person_t> & { return people(m_names->isHidden()); });
+	qtkit_choose_by_screen_reader(m_names, [this](const QModelIndex &at) { (void)m_names->take(at.row()); });
 	m_drafts = new fzn_draft_keeper(
 	        &m_rpc->c, [this]() { return m_text->text(); }, this, [this](const QString &both) { m_text->setText(both); });
 	connect(m_suggest, &QListWidget::itemActivated,
@@ -881,6 +894,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_typing = fzn_plain_label(this);
 	m_typing->hide();
 	col->addWidget(m_typing);
+	col->addWidget(m_named);
 	col->addWidget(m_below);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
@@ -901,6 +915,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_reply_row->hide();
 	connect(m_reply_cancel, &QPushButton::clicked, [this]() { reply_to(QByteArray()); });
 	col->addWidget(m_reply_row);
+	/* THE MEMBERS AN `@` MAY NAME, next to where it is typed. */
+	col->addWidget(m_names);
 	/* A STICKER'S WORDS BEING WRITTEN, said with a way out (sec 1536). */
 	m_words_row = new QWidget(this);
 	m_words_said = fzn_plain_label(m_words_row);
@@ -1124,6 +1140,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_pictures->fetches = -1;
 	}
 	m_contact = contact;
+	m_names->done();
 	reply_to(QByteArray());
 	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
 	 * its `@` address (fuzzypickles' Android walk, item 11). */
@@ -1145,6 +1162,8 @@ bool fzn_conversation_view::open(const QString &contact)
 	}
 	/* OPENED, ITS NEWEST PAGE: the older ones asked again for. */
 	m_held->of.clear();
+	/* BEFORE THE READ, which marks it read: then none is unread to list. */
+	naming_ask();
 	return refresh();
 }
 
@@ -1202,7 +1221,118 @@ bool fzn_conversation_view::ask_page(fzn_rpc_lines_place_t *place, QVector<fzn_r
 		for (i = 0; i < count; i++)
 			*rows << page[i];
 	free(page);
+	/* WHOM THEY NAME, sec 2156, by this user's names, here as they come: every
+	 * reader of what is held -- a quote, an edit, a copy, a line sent on --
+	 * then has the words as they are shown, and no keys. */
+	for (fzn_rpc_group_line_t &g : *rows) {
+		if (!fzn_rpc_names_somebody(&g.line))
+			continue;
+		const QVector<fzn_rpc_person_t> &who = people(false);
+		const QByteArray you = tr("you").toUtf8();
+
+		if (fzn_rpc_names_said(who.constData(), (size_t)who.size(), you.constData(), &g.line) && !g.line.outgoing)
+			m_names_me.insert(id_of(&g.line));
+	}
 	return rc == FZN_RPC_OK;
+}
+
+/* THE OPEN GROUP'S PEOPLE, sec 2156, kept for it: asked again where `fresh` and
+ * they were read a while ago, since members come and go. Not to be had, whom a
+ * line names is said by its writer's word and the key's digits. */
+#define PEOPLE_FRESH_MS 5000
+
+const QVector<fzn_rpc_person_t> &fzn_conversation_view::people(bool fresh)
+{
+	const bool group = m_contact.startsWith(QLatin1Char('@'));
+
+	if (m_people_for == m_contact && (!fresh || m_people_read.elapsed() < PEOPLE_FRESH_MS))
+		return m_people;
+	m_people.clear();
+	m_people_for = m_contact;
+	m_people_read.start();
+	if (group) {
+		const QByteArray name = m_contact.mid(1).toUtf8();
+		fzn_rpc_person_t *all = nullptr;
+		size_t n = 0;
+
+		if (fzn_rpc_group_people(&m_rpc->c, name.constData(), (size_t)name.size(), &all, &n) == FZN_RPC_OK)
+			for (size_t i = 0; i < n; i++)
+				m_people << all[i];
+		free(all);
+	}
+	return m_people;
+}
+
+/* `words` AS THEY GO TO THE OPEN CONVERSATION, sec 2156: with the members a
+ * group's name marked. Empty where they and the marks are past `room` bytes. */
+QByteArray fzn_conversation_view::marked(const QByteArray &words, int room)
+{
+	char out[FZN_MESSAGE_TEXT_MAX + 1u];
+	QVector<const uint8_t *> chosen;
+
+	if (words.size() > room || !m_contact.startsWith(QLatin1Char('@')) || !words.contains('@'))
+		return words.size() > room ? QByteArray() : words;
+	const QVector<fzn_rpc_person_t> &who = people(true);
+	for (const QByteArray &key : m_names->chosen())
+		chosen << (const uint8_t *)key.constData();
+	const size_t n = fzn_rpc_names_mark(who.constData(), (size_t)who.size(), chosen.constData(), (size_t)chosen.size(),
+	                                    words.constData(), (size_t)words.size(), out,
+	                                    qMin((size_t)room + 1u, sizeof out));
+	return QByteArray(out, (int)n);
+}
+
+/* THE LINES NOT YET READ THAT NAME THIS USER in the group just opened. */
+void fzn_conversation_view::naming_ask()
+{
+	const QByteArray id = m_contact.startsWith(QLatin1Char('@')) ? typing_key() : QByteArray();
+	size_t count = 0;
+
+	m_naming.clear();
+	m_names_me.clear();
+	m_named->hide();
+	if (id.size() != 32)
+		return;
+	QVector<fzn_rpc_naming_line_t> rows(64);
+	for (int again = 0; again < 2; again++) {
+		if (fzn_rpc_naming_lines(&m_rpc->c, rows.data(), (size_t)rows.size(), &count) != FZN_RPC_OK)
+			return;
+		if (count <= (size_t)rows.size())
+			break;
+		rows.resize((int)count);
+	}
+	/* NEWEST FIRST as they are listed, and gone through oldest first. */
+	for (size_t i = qMin(count, (size_t)rows.size()); i-- > 0;)
+		if (!memcmp(rows[(int)i].key, id.constData(), 32))
+			m_naming << QByteArray((const char *)rows[(int)i].id, (int)sizeof rows[(int)i].id);
+}
+
+/* THOSE NOW IN SIGHT ARE COME TO, and the button says how many are left. */
+void fzn_conversation_view::naming_seen()
+{
+	if (m_naming.isEmpty() && m_named->isHidden())
+		return;
+	const QRect sight = m_lines->viewport()->rect();
+
+	for (int i = 0; isVisible() && !m_naming.isEmpty() && i < m_lines->count(); i++) {
+		const QByteArray id = m_lines->item(i)->data(ROLE_ID).toByteArray();
+
+		if (!id.isEmpty() && m_naming.contains(id) && m_lines->visualItemRect(m_lines->item(i)).intersects(sight))
+			m_naming.removeAll(id);
+	}
+	m_named->setText(tr("You were named in %n line(s)", nullptr, (int)m_naming.size()));
+	m_named->setVisible(!m_naming.isEmpty());
+}
+
+QString fzn_conversation_view::named() const { return m_named->isHidden() ? QString() : m_named->text(); }
+
+bool fzn_conversation_view::show_named()
+{
+	if (m_naming.isEmpty())
+		return false;
+	const bool shown = show_line(m_naming.takeFirst());
+
+	naming_seen();
+	return shown;
 }
 
 /* ONE LINE'S ROW: its words, a reply's quote and its reactions from what
@@ -1844,8 +1974,12 @@ bool fzn_conversation_view::refresh_lines()
 		for (int i = 0; r && i < m_lines->count(); i++) {
 			const QListWidgetItem *it = m_lines->item(i);
 			if (it->data(ROLE_IN).toBool() && !it->data(ROLE_CALL).toBool()
-			    && it->data(ROLE_AT).toULongLong() >= newest_at && !had.contains(it->data(ROLE_ID).toByteArray()))
+			    && it->data(ROLE_AT).toULongLong() >= newest_at && !had.contains(it->data(ROLE_ID).toByteArray())) {
 				m_unseen++;
+				/* ONE THAT NAMES THIS USER has its own way to it too. */
+				if (m_names_me.contains(it->data(ROLE_ID).toByteArray()))
+					m_naming << it->data(ROLE_ID).toByteArray();
+			}
 		}
 		int at = -1;
 		for (int i = 0; i < m_lines->count() && at < 0; i++) {
@@ -1863,6 +1997,7 @@ bool fzn_conversation_view::refresh_lines()
 	m_filling = false;
 	m_below->setText(tr("%n new line(s) below", nullptr, m_unseen));
 	m_below->setVisible(m_unseen > 0);
+	naming_seen();
 	return r;
 }
 
@@ -1977,6 +2112,7 @@ bool fzn_conversation_view::send()
 	 * says nothing more. */
 	m_typing_on = m_typing_asked = false;
 	m_text->clear();
+	m_names->done();
 	m_drafts->keep();
 	/* THE STICKERS SUGGESTED FOR IT go with it, sec 1757: a clear is no edit,
 	 * so nothing asked for them again. */
@@ -1995,12 +2131,12 @@ bool fzn_conversation_view::send_words(const QString &words, bool from_box)
 	/* A LINE OF ONE'S OWN CHANGED, sec 1783: the words as one edit of it. */
 	if (from_box && m_edit_of.size() == (int)FZN_MESSAGE_ID_LEN) {
 		char wrapped[FZN_MESSAGE_TEXT_MAX + 1u];
-		const QByteArray kept = text.trimmed();
+		const QByteArray kept = marked(text.trimmed(), (int)(FZN_MESSAGE_TEXT_MAX - FZN_MESSAGE_EDIT_HEAD_LEN));
 		const size_t n = kept.isEmpty() ? 0u
 		                                : fzn_message_edit_write((const uint8_t *)m_edit_of.constData(), kept.constData(),
 		                                                         (size_t)kept.size(), wrapped, sizeof wrapped);
 		if (!n) {
-			m_notice->say(kept.isEmpty() ? tr("A line cannot be changed to nothing: Unsend takes it back.")
+			m_notice->say(text.trimmed().isEmpty() ? tr("A line cannot be changed to nothing: Unsend takes it back.")
 			                             : tr("That is too long to change a line to."));
 			return false;
 		}
@@ -2011,7 +2147,23 @@ bool fzn_conversation_view::send_words(const QString &words, bool from_box)
 		return true;
 	}
 	const bool reply = m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN;
-	QList<QByteArray> pieces = fzn_line_pieces(text, (int)(FZN_MESSAGE_TEXT_MAX - (reply ? FZN_MESSAGE_REPLY_HEAD_LEN : 0u)));
+	const int most = (int)FZN_MESSAGE_TEXT_MAX, first = most - (reply ? (int)FZN_MESSAGE_REPLY_HEAD_LEN : 0);
+	QList<QByteArray> pieces = fzn_line_pieces(text, first);
+
+	/* WHOM EACH NAMES goes with it, sec 2156, and takes of its room: shorter
+	 * lines until every one has both. At the shortest one goes with its words
+	 * alone, which is a person naming a dozen in a breath. */
+	for (int less = 0; less <= most - FZN_LINE_PIECE_LEAST; less += (int)FZN_MESSAGE_NAMES_TAIL_LEN(1u)) {
+		const QList<QByteArray> cut = fzn_line_pieces(text, qMax(FZN_LINE_PIECE_LEAST, first - less), most - less);
+		bool fits = true;
+
+		for (int i = 0; fits && i < cut.size(); i++)
+			fits = !marked(cut[i], i ? most : first).isEmpty();
+		if (!fits)
+			continue;
+		pieces = cut;
+		break;
+	}
 
 	if (pieces.size() > FZN_LINE_PIECES_MAX) {
 		m_notice->say(tr("That is too long for a message: send it as a file."));
@@ -2020,8 +2172,10 @@ bool fzn_conversation_view::send_words(const QString &words, bool from_box)
 	/* NOTHING WRITTEN is refused as it was, by what sends it. */
 	if (pieces.isEmpty())
 		return send_as_reply(text);
+	bool first_piece = true;
 	while (!pieces.isEmpty()) {
-		if (!send_as_reply(pieces.first())) {
+		const QByteArray named = marked(pieces.first(), reply && first_piece ? first : most);
+		if (!send_as_reply(named.isEmpty() ? pieces.first() : named)) {
 			if (from_box) {
 				m_text->setText(QString::fromUtf8(pieces.join("\n")));
 				m_drafts->edited();
@@ -2029,6 +2183,7 @@ bool fzn_conversation_view::send_words(const QString &words, bool from_box)
 			return false;
 		}
 		pieces.removeFirst();
+		first_piece = false;
 		/* ONE AFTER ANOTHER in the conversation too: it orders lines by the
 		 * millisecond they were written. */
 		if (!pieces.isEmpty())
@@ -4748,6 +4903,8 @@ void fzn_conversation_view::apply_touch()
 	                    (QWidget *)m_find_open, (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_names->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
 	 * the phone's keyboard after every message. Tab still reaches it. */
 	m_send->setFocusPolicy(finger ? Qt::TabFocus : Qt::StrongFocus);

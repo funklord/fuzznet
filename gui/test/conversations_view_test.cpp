@@ -128,6 +128,10 @@ static size_t big_page(const char *line, char *reply, size_t cap)
 
 /* DRAFTS AND MUTES, sec 1766: what waits to be sent to bob and how long dan's
  * is, and whether bob and the family are muted. */
+/* THE FAMILY MUTED, three lines unread there and one that names this user, to
+ * be told of (2) or not (1), sec 2156. */
+static int family_named;
+static char named_choice[8];
 static int drafts_wait, drafts_blank, bob_muted, many_muted, bob_typing, family_typing;
 
 /* WHO IS KEPT AT THE TOP AND WHO IS MARKED UNREAD, sec 2145: dan; and what was
@@ -188,6 +192,24 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 				return (size_t)snprintf(reply, cap, "ok\n");
 			}
 		}
+	}
+	if (family_named) {
+		if (!strcmp(line, "list muted 0"))
+			return (size_t)snprintf(reply, cap, "ok 1 0 %.48s\n", FAMILY);
+		if (!strcmp(line, "list message unread"))
+			return (size_t)snprintf(reply, cap, "ok 1 0 1 " FAMILY ",3,0\n");
+		if (!strcmp(line, "list message named 0"))
+			return (size_t)snprintf(reply, cap, "ok 1 0 " FAMILY ",%032d,1700005700000,%d\n", 7, family_named - 1);
+		if (!strcmp(line, "get schema message/named"))
+			return (size_t)snprintf(reply, cap, "ok message/named,flag,estate+host,0,0,on,,safe-lower,x\n");
+		if (!strncmp(line, "get schema message/named/", 25))
+			return (size_t)snprintf(reply, cap, "ok message/named/,flag,estate+host,0,0,,,safe-lower,x\n");
+		if (!strncmp(line, "get setting here message/named/", 31) && named_choice[0])
+			return (size_t)snprintf(reply, cap, "ok host 0 %s\n", named_choice);
+		if (!strncmp(line, "get setting here message/named", 30))
+			return (size_t)snprintf(reply, cap, "ok absent\n");
+		if (sscanf(line, "set setting host message/named/%*[0-9a-f] %7s", named_choice) == 1)
+			return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "list muted 0"))
 		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
@@ -527,6 +549,24 @@ int main(int argc, char **argv)
 	      "a conversation muted still asked for attention, or lost its count");
 	CHECK(v.actions(0, 0).contains("Unmute") && v.act(0, 0, "Unmute") && !bob_muted && v.unread_total() == 2,
 	      "a conversation was not unmuted");
+	/* NAMED IN A MUTED GROUP, sec 2156: said on the row, and of what asks for
+	 * attention where this user is told; its menu has the choice, a contact's
+	 * has none. */
+	family_named = 2;
+	CHECK(v.refresh() && v.muted("@family") && v.named("@family") && !v.named("bob") && v.unread_total() == 1
+	              && v.shown().join('|').contains("(@3 unread)"),
+	      qPrintable("a line naming this user in a muted group was not told: " + v.shown().join('|')));
+	CHECK(v.actions(1, 0).contains("When named: As everywhere (on) *") && !v.actions(0, 0).join('|').contains("When named")
+	              && v.act(1, 0, "When named: Don't tell me when muted") && !strcmp(named_choice, "off")
+	              && v.status() == "You are not told when you are named in @family while it is muted.",
+	      qPrintable("whether to be told in a muted group could not be chosen: " + v.actions(1, 0).join('|') + v.status()));
+	family_named = 1;
+	CHECK(v.refresh() && !v.named("@family") && v.unread_total() == 0 && v.shown().join('|').contains("(@3 unread)"),
+	      "a line naming this user was told against their choice, or left off the row");
+	if (qEnvironmentVariableIsSet("FZN_SHOT_DIR"))
+		fzn_test_shot(&v, "conversations_named");
+	family_named = 0;
+	CHECK(v.refresh() && v.unread_total() == 2, "the list did not come back as it was");
 	/* KEPT AT THE TOP, sec 2145: dan, whose line is the older, stands first
 	 * until taken down; and MARKED UNREAD by hand: a dot, one more to come back
 	 * to, gone as the conversation is opened and asked for nothing else. */

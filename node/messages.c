@@ -9,6 +9,7 @@
 
 #include "../contact/contact.h"
 #include "../messages/attachment.h"
+#include "../messages/names.h"
 #include "../messages/reply.h"
 #ifdef FZN_STICKERS_ON
 #include "../sticker/pack.h"
@@ -2224,16 +2225,69 @@ static int newest_contact(void *ctx, const fzn_contact_t *c)
 	return 1;
 }
 
+/* ---- whom a line names, sec 2156 ------------------------------------------ */
+
+struct name_wanted {
+	const uint8_t *key;
+	fzn_contact_t c;
+	int found;
+};
+
+static int name_wanted_is(void *ctx, const fzn_contact_t *c)
+{
+	struct name_wanted *w = ctx;
+
+	if (memcmp(c->key, w->key, FZN_MESSAGE_NAMES_KEY_LEN) != 0)
+		return 1;
+	w->c = *c;
+	w->found = 1;
+	return 0;
+}
+
+/* THIS USER'S NAME for the one a line names: their contact; themself as the
+ * writer put it; anybody else the writer's word and the key's first digits. */
+static size_t name_here(void *ctx, const uint8_t key[FZN_MESSAGE_NAMES_KEY_LEN], const char *as, size_t as_len,
+                        char *out, size_t cap)
+{
+	fzn_node_messages_t *nm = ctx;
+	static struct name_wanted w;
+
+	if (nm->user && *nm->user && memcmp(*nm->user, key, FZN_MESSAGE_NAMES_KEY_LEN) == 0)
+		return 0;
+	w.key = key;
+	w.found = 0;
+	(void)fzn_contact_each(nm->m.store, name_wanted_is, &w);
+	if (!w.found)
+		return fzn_message_name_unknown(key, as, as_len, out, cap);
+	if (w.c.name_len >= cap)
+		return cap;
+	memcpy(out, w.c.name, w.c.name_len);
+	return w.c.name_len;
+}
+
+/* A LINE'S OWN WORDS as this user reads them: as they are where they name
+ * nobody, else written out here, good until the next. */
+static const char *words_here(fzn_node_messages_t *nm, const char *text, size_t *len)
+{
+	static char said[FZN_MESSAGE_NAMES_SAID_MAX];
+	fzn_message_names_t names;
+
+	if (!fzn_message_names_parse(text, *len, &names))
+		return text;
+	*len = fzn_message_names_say(text, *len, name_here, nm, said, sizeof(said));
+	return said;
+}
+
 /* WHAT A LIST SHOWS OF A LINE: its kind and a short text -- a file's name,
  * a sticker's description, the line's first characters, or nothing for a
  * shell whose month's key is gone. */
-static const char *newest_kind(const fzn_message_t *p, const char **text, size_t *len)
+static const char *newest_kind(fzn_node_messages_t *nm, const fzn_message_t *p, const char **text, size_t *len)
 {
 	static fzn_attachment_t file;
 #ifdef FZN_STICKERS_ON
 	static fzn_sticker_ref_t sticker;
 #endif
-	size_t n;
+	size_t n, whole;
 
 	*text = p->text;
 	*len = 0;
@@ -2244,8 +2298,10 @@ static const char *newest_kind(const fzn_message_t *p, const char **text, size_t
 		return "shell";
 	/* SENT FROM A DEVICE TAKEN OUT, sec 2043: its text, said as not this user's. */
 	if (p->state == FZN_MESSAGE_TAKEN_OUT) {
-		*len = p->text_len < NEWEST_TEXT_MAX ? p->text_len : NEWEST_TEXT_MAX;
-		while (*len < p->text_len && *len > 0u && ((uint8_t)p->text[*len] & 0xc0u) == 0x80u)
+		whole = p->text_len;
+		*text = words_here(nm, p->text, &whole);
+		*len = whole < NEWEST_TEXT_MAX ? whole : NEWEST_TEXT_MAX;
+		while (*len < whole && *len > 0u && ((uint8_t)(*text)[*len] & 0xc0u) == 0x80u)
 			(*len)--;
 		return "taken-out";
 	}
@@ -2261,9 +2317,12 @@ static const char *newest_kind(const fzn_message_t *p, const char **text, size_t
 		return "sticker";
 	}
 #endif
-	n = p->text_len < NEWEST_TEXT_MAX ? p->text_len : NEWEST_TEXT_MAX;
+	/* WHOM IT NAMES by this user's names for them, sec 2156, before it is cut. */
+	whole = p->text_len;
+	*text = words_here(nm, p->text, &whole);
+	n = whole < NEWEST_TEXT_MAX ? whole : NEWEST_TEXT_MAX;
 	/* NOT IN THE MIDDLE OF A CHARACTER: back off any continuation bytes. */
-	while (n < p->text_len && n > 0u && ((uint8_t)p->text[n] & 0xc0u) == 0x80u)
+	while (n < whole && n > 0u && ((uint8_t)(*text)[n] & 0xc0u) == 0x80u)
 		n--;
 	*len = n;
 	return "text";
@@ -2413,7 +2472,7 @@ static int newest_line_at(fzn_node_messages_t *nm, size_t r, fzn_node_newest_t *
 	p = &newest[0];
 	o->stime_ms = p->stime;
 	o->outgoing = p->direction == FZN_MESSAGE_OUT;
-	kind = newest_kind(p, &o->text, &o->text_len);
+	kind = newest_kind(nm, p, &o->text, &o->text_len);
 	o->kind = kind[0] == 's' ? (kind[1] == 'h' ? FZN_NODE_NEWEST_SHELL : FZN_NODE_NEWEST_STICKER)
 	          : kind[0] == 'f' ? FZN_NODE_NEWEST_FILE
 	          : kind[0] == 'u' ? FZN_NODE_NEWEST_UNSENT
@@ -2527,6 +2586,136 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
 		each(ctx, contact, count, more);
 	}
 	return 1;
+}
+
+/* ONE LINE THAT NAMES THIS USER, as a page of them is sorted and cut. */
+typedef struct named_line {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t stime;
+	int tell;
+} named_line_t;
+
+struct named_walk {
+	const uint8_t *user, *key;
+	named_line_t *rows; /* grown, kept for the next asking */
+	size_t n, room;
+	int tell, failed;
+};
+
+static void named_line_seen(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime, const char *text, size_t len)
+{
+	struct named_walk *w = ctx;
+
+	if (w->failed || !fzn_message_names_user(text, len, w->user))
+		return;
+	if (w->n == w->room) {
+		const size_t room = w->room ? w->room * 2u : 32u;
+		named_line_t *grown = realloc(w->rows, room * sizeof(*grown));
+
+		if (!grown) {
+			w->failed = 1;
+			return;
+		}
+		w->rows = grown;
+		w->room = room;
+	}
+	memcpy(w->rows[w->n].key, w->key, FZN_PUBKEY_LEN);
+	memcpy(w->rows[w->n].id, id, FZN_MESSAGE_ID_LEN);
+	w->rows[w->n].stime = stime;
+	w->rows[w->n].tell = w->tell;
+	w->n++;
+}
+
+/* THE LINES UNREAD THAT NAME THIS USER, `*n` of them, good until the next
+ * asking; NULL where one did not read. A CONTACT'S LINE NAMES NOBODY: only a
+ * group has members to name, and one to one a mark would be a way round the
+ * mute this user set on that contact. */
+static const named_line_t *named_gather(fzn_node_messages_t *nm, size_t *n_out)
+{
+	static named_line_t none;
+	static struct named_walk w;
+	size_t n = 0, b;
+
+	*n_out = 0;
+	w.n = 0;
+	w.failed = 0;
+	w.user = nm->user ? *nm->user : NULL;
+	if (!w.user)
+		return &none;
+	if (!conversations_listed(nm, &n))
+		return NULL;
+	for (b = 0; b < n; b++) {
+		char name[FZN_CONTACT_NAME_MAX + 1u];
+		size_t name_len = 0;
+		fzn_contact_t c;
+
+		w.key = buckets[b].subject;
+		if (b > 0 && memcmp(buckets[b - 1u].subject, w.key, FZN_PUBKEY_LEN) == 0)
+			continue;
+		if (fzn_contact_get(nm->m.store, w.key, &c) == FZN_CONTACT_OK
+		    || fzn_node_group_name(nm->m.store, w.key, name, &name_len) != FZN_CONTACT_OK)
+			continue;
+		w.tell = !nm->tells_named || nm->tells_named(nm->tells_named_ctx, w.key);
+		if (fzn_messages_unread_lines(&nm->m, w.key, 2u + FZN_MESSAGE_NAMES_TAIL_LEN(1u), named_line_seen, &w)
+		            != FZN_MESSAGES_OK
+		    || w.failed)
+			return NULL;
+	}
+	*n_out = w.n;
+	return w.rows ? w.rows : &none;
+}
+
+int fzn_node_messages_named_each(fzn_node_messages_t *nm,
+                                 void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
+                                              const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime_ms, int tell),
+                                 void *ctx)
+{
+	const named_line_t *rows;
+	size_t n = 0, i;
+
+	if (!nm || !each || !(rows = named_gather(nm, &n)))
+		return 0;
+	for (i = 0; i < n; i++)
+		each(ctx, rows[i].key, rows[i].id, rows[i].stime, rows[i].tell);
+	return 1;
+}
+
+/* `list message named [FROM]`, sec 2156: `ok TOTAL FROM KEY,ID,STIME,TELL
+ * ...`, the lines unread that name this user, a group's together and newest
+ * first; TELL 1 where they are to be told though the group is muted. */
+static size_t list_named(fzn_node_messages_t *nm, size_t from, char *reply, size_t cap)
+{
+	static char detail[FZN_REPLY_MAX];
+	const size_t limit = fzn_reply_ok_room(cap) < sizeof(detail) ? fzn_reply_ok_room(cap) : sizeof(detail);
+	const named_line_t *rows;
+	size_t n = 0, shown, i, used;
+	int k;
+
+	if (!(rows = named_gather(nm, &n)))
+		return say(reply, cap, FZN_REPLY_ERROR, "the conversations did not list");
+	/* A ROW IS AT MOST its two keys in hex, a time of 20 digits and TELL; the
+	 * head two numbers. */
+	shown = limit > 64u ? (limit - 64u) / (2u * (FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN) + 25u) : 0u;
+	if (shown > (from < n ? n - from : 0u))
+		shown = from < n ? n - from : 0u;
+	k = snprintf(detail, sizeof(detail), "%zu %zu", n, from);
+	if (k < 0 || (size_t)k >= limit)
+		return 0;
+	used = (size_t)k;
+	for (i = from; i < from + shown; i++) {
+		detail[used++] = ' ';
+		hex_of(rows[i].key, FZN_PUBKEY_LEN, detail + used);
+		used += 2u * FZN_PUBKEY_LEN;
+		detail[used++] = ',';
+		hex_of(rows[i].id, FZN_MESSAGE_ID_LEN, detail + used);
+		used += 2u * FZN_MESSAGE_ID_LEN;
+		k = snprintf(detail + used, sizeof(detail) - used, ",%llu,%d", (unsigned long long)rows[i].stime, rows[i].tell);
+		if (k < 0 || used + (size_t)k >= limit)
+			return 0;
+		used += (size_t)k;
+	}
+	return answer(reply, cap, FZN_REPLY_OK, detail, used);
 }
 
 /* A GROUP LINE'S SHARED ID, sec 1285: every other member files this user's
@@ -2932,7 +3121,7 @@ static void export_named(struct export_out *o, const struct export_gather *g, co
 
 /* WHAT A LINE SAYS, as words: a file by its name and size, a sticker by its
  * words, an answer by the line it answers. */
-static void export_said(struct export_out *o, const struct export_gather *g, const struct export_line *e)
+static void export_said(fzn_node_messages_t *nm, struct export_out *o, const struct export_gather *g, const struct export_line *e)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	fzn_attachment_t file;
@@ -2993,6 +3182,7 @@ static void export_said(struct export_out *o, const struct export_gather *g, con
 		return;
 	}
 #endif
+	own = words_here(nm, own, &own_len);
 	export_words(o, own, own_len);
 }
 
@@ -3054,7 +3244,7 @@ static size_t export_conversation(fzn_node_messages_t *nm, const uint8_t key[FZN
 		export_puts(&o, " ");
 		export_words(&o, e->who, e->who_len);
 		export_puts(&o, ": ");
-		export_said(&o, &g, e);
+		export_said(nm, &o, &g, e);
 		export_puts(&o, "\n");
 	}
 	for (i = 0; i < g.n; i++)
@@ -3143,7 +3333,7 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 	fzn_messages_err_t err;
 
 	/* `unread`, AND A FROM OR NOTHING AFTER IT, sec 1084: every conversation's
-	 * unread count. A contact named `unread` (or `newest`) is reached by its
+	 * unread count. A contact named `unread` (`newest`, `named`) is reached by its
 	 * key. */
 	{
 		const uint8_t *u = at, *uw;
@@ -3151,9 +3341,11 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 
 		/* `newest` THE SAME WAY, sec 1136: every conversation's newest line. */
 		if (word(&u, &u_left, &uw, &uw_len)
-		    && (is_word(uw, uw_len, "unread") || is_word(uw, uw_len, "newest"))) {
-			const int unread = is_word(uw, uw_len, "unread");
-			const char *usage = unread ? "list message unread [FROM]" : "list message newest [FROM]";
+		    && (is_word(uw, uw_len, "unread") || is_word(uw, uw_len, "newest") || is_word(uw, uw_len, "named"))) {
+			const int unread = is_word(uw, uw_len, "unread"), named = is_word(uw, uw_len, "named");
+			const char *usage = unread  ? "list message unread [FROM]"
+			                    : named ? "list message named [FROM]"
+			                            : "list message newest [FROM]";
 
 			if (word(&u, &u_left, &uw, &uw_len)) {
 				if (!all_digits(uw, uw_len) || u_left)
@@ -3164,7 +3356,9 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 					ufrom = ufrom * 10u + (size_t)(uw[i2] - '0');
 				}
 			}
-			return unread ? list_unread(nm, ufrom, reply, cap) : list_newest(nm, ufrom, reply, cap);
+			return unread  ? list_unread(nm, ufrom, reply, cap)
+			       : named ? list_named(nm, ufrom, reply, cap)
+			               : list_newest(nm, ufrom, reply, cap);
 		}
 	}
 	/* AN ALL-DIGIT WORD IS FROM: a contact named so is reached by its key.

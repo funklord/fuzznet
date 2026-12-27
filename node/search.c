@@ -5,6 +5,7 @@
 #include "groups.h"
 #include "../contact/contact.h"
 #include "../messages/attachment.h"
+#include "../messages/names.h"
 #include "../messages/reply.h"
 #include "../sticker/pack.h"
 #include "../local/escape.h"
@@ -38,6 +39,7 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 {
 	static fzn_attachment_t file;
 	static fzn_sticker_ref_t sticker;
+	fzn_message_names_t names;
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	size_t at = 0, n = 0;
 
@@ -61,8 +63,11 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 		*len = sticker.text_len ? sticker.text_len : sticker.description_len;
 		return *len != 0u;
 	}
+	/* WHOM IT NAMES by the words its writer put, never by the keys after them
+	 * (sec 2156), which would be found by any run of hex. */
+	(void)fzn_message_names_parse(p->text + at, p->text_len - at, &names);
 	*text = p->text + at;
-	*len = p->text_len - at;
+	*len = names.words_len;
 	return 1;
 }
 
