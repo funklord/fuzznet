@@ -39282,6 +39282,13 @@ SABOTAGES = [
 		"a sharer has this host keep every writer it cares to name; notes_sync_test -- sec 2130",
 	),
 	(
+		"rule-load-from-anyone",
+		"node/daemon.c",
+		"\treturn result == FZN_NODE_REMOTE_GRANTED && admin && admin->state\n",
+		"\treturn admin && admin->state;\n\treturn result == FZN_NODE_REMOTE_GRANTED && admin && admin->state\n",
+		"a contact, or a device taken out, has a rule suspended for the estate by naming it; live_rule_outsider a, c -- sec 2131",
+	),
+	(
 		"reconcile-one-peer-at-once",
 		"node/daemon.c",
 		"\t\t                    reconcile_talk_sent, rp, rp->request, sizeof(rp->request), len))\n\t\t\tcontinue;\n",

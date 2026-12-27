@@ -9867,6 +9867,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A RULE TOO HEAVY, sec 2081: warned of, suspended by a device and taken up
 	@# for the estate by the root, never a prune, resumed by hand.
 	@TMPDIR=/dev/shm timeout 980 python3 tool/live_rule_budget.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# AND ONLY BY ITS OWN ESTATE'S HOSTS, sec 2131: a contact and a refused host naming it.
+	@TMPDIR=/dev/shm timeout 340 python3 tool/live_rule_outsider.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CALL WHOSE ANSWER'S FIRST SAYING IS LOST, sec 1498: FZN_TUNE_LOSE_ANSWER,
 	@# which only this build reads.
 	@timeout 700 python3 tool/live_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

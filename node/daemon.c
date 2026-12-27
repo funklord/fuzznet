@@ -1371,6 +1371,21 @@ static size_t caller_wrap(void *ctx, const uint8_t *in, size_t in_len, uint8_t *
 	if (!cause || in_len > 0xffffu
 	    || fzn_cause_wrap(cause, cause, in, in_len, out, out_cap, &n) != FZN_CAUSE_OK)
 		n = 0;
+#ifdef FZN_TEST_FAULTS
+	/* A RULE'S ID ON WHAT IS ASKED FOR NONE, in the fault build alone (sec
+	 * 2131): eight bytes of FZN_TUNE_NAMES_RULE, as a host that lies would. */
+	if (FZN_TUNE("NAMES_RULE", 0u, 255u) && !rule_now.on) {
+		static uint8_t wrapped[70000];
+		uint8_t lied[FZN_RULE_ID_LEN];
+
+		memset(lied, (int)FZN_TUNE("NAMES_RULE", 0u, 255u), sizeof(lied));
+		return fzn_cause_wrap_rule(lied, n ? out : in, n ? n : in_len, wrapped, sizeof(wrapped), &ruled)
+		                               == FZN_CAUSE_OK
+		                       && ruled <= out_cap
+		               ? (memcpy(out, wrapped, ruled), ruled)
+		               : n;
+	}
+#endif
 	/* AND THE RULE IT IS MADE FOR, sec 2068, round the names or the request
 	 * bare: the names' envelope moved to the tail first, where the rule's
 	 * may be built round it. One too long goes as it was, uncounted there. */
@@ -2475,6 +2490,17 @@ static size_t suspended_refused(const fzn_opened_t *req, uint8_t *reply, size_t 
 	return fzn_status_write(reply, cap, FZN_STATUS_SHEDDING, "that rule is suspended in this estate");
 }
 
+/* WHETHER WHAT SERVING A REQUEST COST IS THE RULE'S IT NAMES, sec 2131: only of
+ * a request granted to a host of this estate. A rule's id is a hash of its text
+ * and no secret, and what is counted for one here judges its budget (sec 2081),
+ * which at a host that may writes the rule suspended for the whole estate: so
+ * neither a contact's word nor a refused sender's counts against one. */
+static int rule_counts_from(const fzn_node_admin_t *admin, fzn_node_remote_result_t result, const fzn_opened_t *req)
+{
+	return result == FZN_NODE_REMOTE_GRANTED && admin && admin->state
+	       && !fzn_node_request_shared(&admin->state->config, req->capability);
+}
+
 /* EVERY REMOTE REQUEST ANSWERED, metered, sec 685: what came in and what
  * went back, as the request's family, by where it came from. */
 static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const fzn_opened_t *req,
@@ -2511,6 +2537,7 @@ static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const f
 	else
 		n = fzn_node_admin_remote(ctx, result, req, reply, reply_cap);
 	if (req) {
+		char hex[FZN_RULE_ID_HEX + 1u];
 		uint8_t rule[FZN_RULE_ID_LEN];
 		int ruled = 0, named = 0;
 		fzn_entry_name_t cause, origin;
@@ -2522,18 +2549,23 @@ static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const f
 		                req->payload_len, wall_clock());
 		/* ANOTHER HOST'S REQUEST FOR ONE OF ITS RULES, sec 2068: what serving
 		 * it cost here is that rule's too. */
-		if (fzn_cause_open(req->payload, req->payload_len, rule, &ruled, &cause, &origin, &named, &in,
-		                   &in_len)
-		            == FZN_CAUSE_OK
-		    && ruled) {
+		const int names_rule = fzn_cause_open(req->payload, req->payload_len, rule, &ruled, &cause, &origin, &named,
+		                                      &in, &in_len)
+		                               == FZN_CAUSE_OK
+		                       && ruled;
+
+		if (names_rule && !rule_counts_from(admin, result, req)) {
+			fzn_rule_id_hex(rule, hex);
+			say(FZN_ENTRY_DEBUG, "node/rule-load", "a request from %s, %zu bytes, names the rule %s and is not "
+			    "counted for it: %s", peer, req->payload_len, hex,
+			    result == FZN_NODE_REMOTE_GRANTED ? "its sender is a contact" : "it was refused");
+		} else if (names_rule) {
 			fzn_rule_load_count(&rule_load, rule, FZN_RULE_SERVED, 1u, wall_clock());
 			fzn_rule_load_count(&rule_load, rule, FZN_RULE_SERVED_IN, req->payload_len, wall_clock());
 			fzn_rule_load_count(&rule_load, rule, FZN_RULE_SERVED_OUT, n <= reply_cap ? n : 0u, wall_clock());
 		} else if (pushed_for.on) {
 			/* A PIECE PUSHED HERE FOR ONE OF THIS HOST'S RULES, sec 2099: the
 			 * push named none, the rule that took it is counted as serving it. */
-			char hex[FZN_RULE_ID_HEX + 1u];
-
 			fzn_rule_id_hex(pushed_for.id, hex);
 			fzn_rule_load_count(&rule_load, pushed_for.id, FZN_RULE_SERVED, 1u, wall_clock());
 			fzn_rule_load_count(&rule_load, pushed_for.id, FZN_RULE_SERVED_IN, req->payload_len, wall_clock());

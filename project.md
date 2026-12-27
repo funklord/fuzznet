@@ -106922,3 +106922,29 @@ Sabotage: `reconcile-peer-without-end`, `talk-without-end`, `outsider-talk-unbou
 
 **Left:** a contact that does this each round still makes the rounds two minutes long, and more
 where it has several hosts, each tried in turn. Holding off from one cut before would end that.
+
+## 2131. A rule's load is counted from its own estate alone, 2026-12-27 {#rule-load-own-estate}
+
+Status:  settled 2026-12-27
+Decides: rule-load-own-estate
+
+A request may name the rule it is made for (sec 2068), and serving it is counted against that
+rule. It was counted **whoever sent it, and refused or not**. A rule's id is a hash of its text,
+so a likely rule's can be computed by anybody. A contact, or a device taken out of the estate,
+could name one, have the load counted, and a root would then suspend the rule for the whole
+estate by its budget (sec 2081).
+
+**Now** (`rule_counts_from`) only a request granted to a host of this estate counts; for any
+other a DEBUG entry says which rule it named and why it is not counted.
+
+*Rejected:* a secret in the id -- every member needs it, and a device taken out has it;
+refusing a request that names a rule wrongly -- it is served or not by its sender's standing, and
+the name is only bookkeeping.
+
+**Tests:** `live_rule_outsider` (livecheck-faults), hosts naming a rule in every request
+(FZN_TUNE_NAMES_RULE): a contact's 11 served and none counted; a member's 27 counted; the member
+taken out, 4 refused and none counted. Sabotage: `rule-load-from-anyone`. `ask_wide_fuzz`, new:
+the envelopes a rule is named in, and an ask whose answer may be wide (sec 2082), bent; no fault.
+
+**Left:** a plain member can still put load on a rule and have it suspended, as secs 2081 and 2102
+accept; `rule-keep` is the remedy.
