@@ -237,6 +237,10 @@ static const char *const usage_pieces[] = {
 	      "                (on this device only: its lines come and are counted, and light\n"
 	      "                nothing that notifies; a name two share is refused, its key taken)\n"
 	      "  message-muted                              (what is muted here, with its key)\n"
+	      "  message-pin (--to NAME | --to-group NAME)\n"
+	      "  message-unpin (--to NAME | --to-group NAME)\n"
+	      "                (kept at the top of a window's list, on this device only)\n"
+	      "  message-pinned                             (what is kept at the top here, with its key)\n",
 	      "  message-typing (--to NAME | --to-group NAME) (tell the contact or the group\n"
 	      "                you are typing; say it again every 10 s while you are, unless\n"
 	      "                message.typing is off for them; a group of at most 50)\n"
@@ -4921,18 +4925,33 @@ static int do_message_mute(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
-/* WHAT IS MUTED HERE, a line each: the contact's name, or a group's as @NAME,
+/* KEPT AT THE TOP of a window's list on this device, or not (sec 2145). */
+static int do_message_pin(const char *cmd, const cli_opts_t *o) {
+	uint8_t key[32];
+	const int on = strcmp(cmd, "message-pin") == 0;
+	const int bad = conversation_key(o, cmd, key);
+	if (bad) return bad;
+	const int rc = fzn_rpc_mark(&g_call, FZN_RPC_MARK_PINNED, key, on);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s%s is %s on this device\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
+	       on ? "kept at the top" : "not kept at the top");
+	return 0;
+}
+
+/* WHAT IS MUTED HERE, or kept at the top, a line each: the contact's name, or a group's as @NAME,
  * then the key it is kept by. One nobody here is named for -- a contact since
  * removed -- is listed by its key alone, which message-unmute takes. */
-static int do_message_muted(void) {
+static int do_message_flagged(int pinned) {
 	static uint8_t (*keys)[24];
 	static size_t room;
 	size_t count = 0;
 	int rc;
-	while ((rc = fzn_rpc_muted_list(&g_call, keys, room, &count)) == FZN_RPC_OK && count > room) {
+	while ((rc = pinned ? fzn_rpc_marked_list(&g_call, FZN_RPC_MARK_PINNED, keys, room, &count)
+	                    : fzn_rpc_muted_list(&g_call, keys, room, &count)) == FZN_RPC_OK && count > room) {
 		uint8_t(*grown)[24] = realloc(keys, count * sizeof *keys);
 		if (!grown) {
-			say("no memory for %zu muted conversations\n", count);
+			say("no memory for %zu conversations\n", count);
 			return 1;
 		}
 		keys = grown;
@@ -4944,7 +4963,7 @@ static int do_message_muted(void) {
 	if ((rc = fzn_rpc_peer_list(&g_call, &peers)) != FZN_RPC_OK ||
 	    (rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK)
 		return call_failed(rc);
-	if (count == 0) printf("(nothing muted)\n");
+	if (count == 0) printf("(nothing %s)\n", pinned ? "pinned" : "muted");
 	for (size_t k = 0; k < count; k++) {
 		const char *name = NULL;
 		int group = 0;
@@ -9383,7 +9402,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "inbox") == 0) return do_inbox(o);
 	if (strcmp(cmd, "group-lines") == 0) return do_group_lines(o);
 	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
-	if (strcmp(cmd, "message-muted") == 0) return do_message_muted();
+	if (strcmp(cmd, "message-muted") == 0) return do_message_flagged(0);
+	if (strcmp(cmd, "message-pinned") == 0) return do_message_flagged(1);
+	if (strcmp(cmd, "message-pin") == 0 || strcmp(cmd, "message-unpin") == 0) return do_message_pin(cmd, o);
 	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);

@@ -45,6 +45,8 @@ enum op : u8 {
 	drafts      = 165, // where something is typed and not sent, as `list draft`
 	draft_place = 166, // an answer: one place, and when it was kept
 	disown      = 167, // a contact asked to mark a line not this user's, sent from a device they took out (sec 2062)
+	mark        = 168, // a conversation kept at the top or marked unread, or no longer (sec 2145)
+	marks       = 169, // the conversations so marked, as `list pinned` and `list marked`, each a muted_row
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
@@ -258,6 +260,24 @@ struct mute {
 	u8   on [max = 1];
 }
 
+// What a conversation is marked, each a setting of this host's (sec 2145).
+enum mark_kind : u8 {
+	pinned  = 0,   // kept at the top of the list, `message/pin/KEY`
+	unread  = 1,   // marked unread by hand, `message/unread/KEY`
+	default = error,
+}
+
+// KEY as a mute's. ON 0 lifts it.
+struct mark {
+	mark_kind what;
+	u8   key[24];
+	u8   on [max = 1];
+}
+
+struct marks_ask {
+	mark_kind what;
+}
+
 // PLACE the client's own name for where it was typed. TEXT a piece of it
 // FROM bytes in: from 0 it replaces what was kept, past 0 it follows what is
 // held, which must end at FROM. No TEXT at 0 lets it go.
@@ -366,6 +386,8 @@ struct message {
 		case op.place_row:  place_row  place_row;
 		case op.lines_who:  lines_who  lines_who;
 		case op.disown:     unsend     disown;
+		case op.mark:       mark       mark;
+		case op.marks:      marks_ask  marks;
 		default: error;
 	}
 }

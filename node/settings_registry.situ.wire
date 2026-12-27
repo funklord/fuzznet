@@ -110,10 +110,12 @@ registry node
   key="message/mute/" cell=flag family scope=host
   key="message/pictures" cell=flag default="on" scope=estate\x20|\x20host
   key="message/pictures-whole" cell=flag default="off" scope=estate\x20|\x20host
+  key="message/pin/" cell=flag family scope=host
   key="message/read-marks" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="message/read/" cell=flag family safe=lower scope=estate\x20|\x20host
   key="message/typing" cell=flag default="on" safe=lower scope=estate\x20|\x20host
   key="message/typing/" cell=flag family safe=lower scope=estate\x20|\x20host
+  key="message/unread/" cell=flag family scope=host
   key="message/unsend" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="metric/log/" cell=count family max=86400 min=10 scope=host
   key="named-publishers" cell=text max_size=256 min_size=16 scope=estate

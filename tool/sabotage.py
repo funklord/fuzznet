@@ -60,6 +60,34 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"pinned-stands-by-its-time",
+		"gui/conversations_view.cpp",
+		"\t\treturn a.pinned != b.pinned ? a.pinned : a.stime_ms > b.stime_ms;\n",
+		"\t\treturn a.stime_ms > b.stime_ms;\n",
+		"a conversation kept at the top sinks with its newest line; conversations_view_test -- sec 2145",
+	),
+	(
+		"unread-mark-outlives-opening",
+		"gui/conversations_view.cpp",
+		"\tunmark(to);\n",
+		"",
+		"a conversation marked unread stays so once opened; conversations_view_test -- sec 2145",
+	),
+	(
+		"name-typed-shows-all",
+		"gui/conversations_view.cpp",
+		"\t\tif (!named.isEmpty() && !r.name.contains(named, Qt::CaseInsensitive))\n",
+		"\t\tif (0 && !named.isEmpty() && !r.name.contains(named, Qt::CaseInsensitive))\n",
+		"part of a name typed over the list leaves every row; conversations_view_test -- sec 2145",
+	),
+	(
+		"marked-lists-the-pinned",
+		"node/daemon.c",
+		"\tl.prefix = CONVERSATION_FLAG[which].prefix;\n",
+		"\tl.prefix = CONVERSATION_FLAG[which ? 1 : 0].prefix;\n",
+		"what is marked unread is answered with what is kept at the top; live_rpc.py phase m -- sec 2145",
+	),
+	(
 		"listing-reads-lines-for-music",
 		"node/search.c",
 		"\tif (!q->words.n && !lines_listed(q)) {\n",
@@ -2609,8 +2637,8 @@ SABOTAGES = [
 	(
 		"conversations-view-node-order",
 		"gui/conversations_view.cpp",
-		"\tstd::stable_sort(m_rows.begin(), m_rows.end(), [](const row &a, const row &b) { return a.stime_ms > b.stime_ms; });\n",
-		"",
+		"\t\treturn a.pinned != b.pinned ? a.pinned : a.stime_ms > b.stime_ms;\n",
+		"\t\treturn a.pinned != b.pinned && a.pinned;\n",
 		"newest first by the view's own order -- sec 1496",
 	),
 	(
@@ -4121,15 +4149,15 @@ SABOTAGES = [
 	(
 		"conversations-muted-asks-still",
 		"gui/conversations_view.cpp",
-		"\t\tn += r.muted ? 0 : r.unread;\n",
-		"\t\tn += r.unread;\n",
+		"\t\tn += r.muted ? 0 : r.unread ? r.unread : r.marked ? 1u : 0u;\n",
+		"\t\tn += r.unread ? r.unread : r.marked ? 1u : 0u;\n",
 		"a conversation muted still lights the taskbar -- sec 1766",
 	),
 	(
 		"conversations-muted-past-the-first",
 		"gui/conversations_view.cpp",
-		"\t\tif (rc == FZN_RPC_OK && found > (size_t)muted_keys.size() / 24u) {\n",
-		"\t\tif (0) {\n",
+		"\t\t\tif (got == FZN_RPC_OK && found > (size_t)muted_keys.size() / 24u) {\n",
+		"\t\t\tif (0) {\n",
 		"the seventeenth conversation muted is not -- sec 1766",
 	),
 	(
@@ -36819,8 +36847,8 @@ SABOTAGES = [
 	(
 		"export-binary-unrouted",
 		"node/daemon.c",
-		"\t\t       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN;\n",
-		"\t\t       || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN;\n",
+		"\t\t       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN\n",
+		"\t\t       || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN\n",
 		"a conversation asked written out in binary is refused malformed and asked again by the verb; live_rpc (rpc_probe) -- sec 1991",
 	),
 	(

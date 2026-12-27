@@ -55,6 +55,8 @@ typedef enum fzn_messages_local_op {
 	FZN_MESSAGES_LOCAL_OP_DRAFTS = 165,
 	FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE = 166,
 	FZN_MESSAGES_LOCAL_OP_DISOWN = 167,
+	FZN_MESSAGES_LOCAL_OP_MARK = 168,
+	FZN_MESSAGES_LOCAL_OP_MARKS = 169,
 	FZN_MESSAGES_LOCAL_OP_LINES_AFTER = 151,
 	FZN_MESSAGES_LOCAL_OP_PLACE_ROW = 152,
 	FZN_MESSAGES_LOCAL_OP_LINES_WHO = 153,
@@ -96,6 +98,8 @@ static inline int fzn_messages_local_op_is_known(fzn_messages_local_op_t value)
 	case FZN_MESSAGES_LOCAL_OP_DRAFTS:
 	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE:
 	case FZN_MESSAGES_LOCAL_OP_DISOWN:
+	case FZN_MESSAGES_LOCAL_OP_MARK:
+	case FZN_MESSAGES_LOCAL_OP_MARKS:
 	case FZN_MESSAGES_LOCAL_OP_LINES_AFTER:
 	case FZN_MESSAGES_LOCAL_OP_PLACE_ROW:
 	case FZN_MESSAGES_LOCAL_OP_LINES_WHO:
@@ -131,6 +135,26 @@ static inline int fzn_messages_local_kind_is_known(fzn_messages_local_kind_t val
 	case FZN_MESSAGES_LOCAL_KIND_CALL:
 	case FZN_MESSAGES_LOCAL_KIND_UNSENT:
 	case FZN_MESSAGES_LOCAL_KIND_TAKEN_OUT:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/** enum mark_kind : u8 -- unknown values are error
+ */
+typedef enum fzn_messages_local_mark_kind {
+	FZN_MESSAGES_LOCAL_MARK_KIND_PINNED = 0,
+	FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD = 1,
+} fzn_messages_local_mark_kind_t;
+
+/** Whether a value names a member of mark_kind (section 8.7).
+ */
+static inline int fzn_messages_local_mark_kind_is_known(fzn_messages_local_mark_kind_t value)
+{
+	switch (value) {
+	case FZN_MESSAGES_LOCAL_MARK_KIND_PINNED:
+	case FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD:
 		return 1;
 	default:
 		return 0;
@@ -3024,6 +3048,152 @@ situ_err_t fzn_messages_local_mute_validate(situ_view_t view);
 situ_err_t fzn_messages_local_mute_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MUTE_ON_CHECK 0u
 
+/* ---- struct mark ---- */
+
+#define FZN_MESSAGES_LOCAL_MARK_SIZE_FIXED 26u
+#define FZN_MESSAGES_LOCAL_MARK_SIZE_MIN   26u
+#define FZN_MESSAGES_LOCAL_MARK_SIZE_MAX   26u
+
+/* INVALIDATION: nothing invalidates a mark view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_messages_local_mark_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MESSAGES_LOCAL_MARK_SIZE_FIXED, out);
+}
+
+/** mark.what : mark_kind  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_messages_local_mark_kind_t fzn_messages_local_mark_what_get(situ_view_t view)
+{
+	return (fzn_messages_local_mark_kind_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline void fzn_messages_local_mark_what_set(situ_view_t view, fzn_messages_local_mark_kind_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** mark.key : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(24) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_MARK_KEY_COUNT 24u
+static inline uint8_t *fzn_messages_local_mark_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+#define FZN_MESSAGES_LOCAL_MARK_ON_VALUE_MAX 1u
+
+/** mark.on : u8  at AbsoluteStatic(0x19)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_messages_local_mark_on_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[25u]);
+}
+static inline uint8_t *fzn_messages_local_mark_on_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 25u);
+}
+static inline void fzn_messages_local_mark_on_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[25u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `mark` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_messages_local_mark_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MESSAGES_LOCAL_MARK_SIZE_FIXED;
+	return have >= FZN_MESSAGES_LOCAL_MARK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_mark_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_mark_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_MARK_WHAT_CHECK 0u
+#define FZN_MESSAGES_LOCAL_MARK_ON_CHECK 1u
+
+/* ---- struct marks_ask ---- */
+
+#define FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_FIXED 1u
+#define FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_MIN   1u
+#define FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_MAX   1u
+
+/* INVALIDATION: nothing invalidates a marks_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_messages_local_marks_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_FIXED, out);
+}
+
+/** marks_ask.what : mark_kind  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_messages_local_mark_kind_t fzn_messages_local_marks_ask_what_get(situ_view_t view)
+{
+	return (fzn_messages_local_mark_kind_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline void fzn_messages_local_marks_ask_what_set(situ_view_t view, fzn_messages_local_mark_kind_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `marks_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_messages_local_marks_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_FIXED;
+	return have >= FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_marks_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_marks_ask_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_MARKS_ASK_WHAT_CHECK 0u
+
 /* ---- struct draft_set ---- */
 
 #define FZN_MESSAGES_LOCAL_DRAFT_SET_SIZE_MIN   8u
@@ -4411,7 +4581,7 @@ static inline fzn_messages_local_op_t fzn_messages_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4115) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown` is
+/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `marks` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -5291,6 +5461,38 @@ static inline situ_err_t fzn_messages_local_message_body_disown_view(situ_view_t
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_DISOWN_WHO_LEN_VALUE_MAX 65u
 
+/** message.body.mark, present when the discriminant selects `op.mark`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_mark_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 168u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_MARK_SIZE_FIXED, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MARK_ON_VALUE_MAX 1u
+
+/** message.body.marks, present when the discriminant selects `op.marks`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_marks_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 169u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_MARKS_ASK_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -5566,6 +5768,20 @@ static inline situ_err_t fzn_messages_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_messages_local_message_op_get(view) == 168u) {
+			e = fzn_messages_local_mark_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_messages_local_message_op_get(view) == 169u) {
+			e = fzn_messages_local_marks_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -5637,6 +5853,8 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PLACE_ROW_CHECK 34u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LINES_WHO_CHECK 35u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_DISOWN_CHECK 36u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MARK_CHECK 37u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MARKS_CHECK 38u
 
 #ifdef __cplusplus
 }

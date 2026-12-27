@@ -532,6 +532,17 @@ def main(argv):
 				cli(prog, ["message-mute", "--to", other] + at)
 				if cli(prog, ["message-muted"] + at).stdout.split() != ["carol", "key=" + other[:48]]:
 					raise failed("i: the one of two named by its key was not the one muted")
+			# KEPT AT THE TOP, sec 2145: a group, listed with its key and let go;
+			# what is muted is not in it, nor it in what is muted.
+			if "(nothing pinned)" not in cli(prog, ["message-pinned"] + at).stdout:
+				raise failed("i: a fresh host keeps something at the top")
+			cli(prog, ["message-pin", "--to-group", "family"] + at)
+			if cli(prog, ["message-pinned"] + at).stdout.split() != ["@family", "key=" + family] \
+			   or "@family" in cli(prog, ["message-muted"] + at).stdout:
+				raise failed("i: kept at the top: %r" % cli(prog, ["message-pinned"] + at).stdout)
+			cli(prog, ["message-unpin", "--to-group", family] + at)
+			if "(nothing pinned)" not in cli(prog, ["message-pinned"] + at).stdout:
+				raise failed("i: taken down, and still at the top")
 			print("livecheck: i: muted and unmuted by name and by key, a shared name refused")
 
 			# m: A GROUP SENT TO BY ITS ID (fzp's ask, 20261223T2145Z), as --to takes a key.

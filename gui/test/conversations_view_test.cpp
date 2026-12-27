@@ -130,6 +130,11 @@ static size_t big_page(const char *line, char *reply, size_t cap)
  * is, and whether bob and the family are muted. */
 static int drafts_wait, drafts_blank, bob_muted, many_muted, bob_typing, family_typing;
 
+/* WHO IS KEPT AT THE TOP AND WHO IS MARKED UNREAD, sec 2145: dan; and what was
+ * asked to be. */
+static int dan_pinned, dan_marked;
+static QStringList marks_asked;
+
 /* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
 static int dan_asked;
 
@@ -166,6 +171,24 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 		return family_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " FAMILY "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list typing 0"))
 		return bob_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " BOB "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strcmp(line, "list pinned 0"))
+		return dan_pinned ? (size_t)snprintf(reply, cap, "ok 1 0 %.48s\n", DAN) : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strcmp(line, "list marked 0"))
+		return dan_marked ? (size_t)snprintf(reply, cap, "ok 1 0 %.48s\n", DAN) : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	{
+		char want[160];
+		int *flag[] = { &dan_pinned, &dan_marked };
+		for (int k = 0; k < 2; k++) {
+			snprintf(want, sizeof want, "setting host message/%s/%.48s", k ? "unread" : "pin", DAN);
+			const size_t n = strlen(want);
+			const bool set = !strncmp(line, "set ", 4) && !strncmp(line + 4, want, n) && !strcmp(line + 4 + n, " on");
+			if (set || (!strncmp(line, "remove ", 7) && !strcmp(line + 7, want))) {
+				*flag[k] = set;
+				marks_asked << QString::fromUtf8(line).left(set ? 3 : 6) + (k ? " unread" : " pin");
+				return (size_t)snprintf(reply, cap, "ok\n");
+			}
+		}
+	}
 	if (!strcmp(line, "list muted 0"))
 		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
@@ -504,6 +527,56 @@ int main(int argc, char **argv)
 	      "a conversation muted still asked for attention, or lost its count");
 	CHECK(v.actions(0, 0).contains("Unmute") && v.act(0, 0, "Unmute") && !bob_muted && v.unread_total() == 2,
 	      "a conversation was not unmuted");
+	/* KEPT AT THE TOP, sec 2145: dan, whose line is the older, stands first
+	 * until taken down; and MARKED UNREAD by hand: a dot, one more to come back
+	 * to, gone as the conversation is opened and asked for nothing else. */
+	CHECK(v.shown().value(1).startsWith("  bob") && v.actions(0, 1).contains("Pin to the top") && v.act(0, 1, "Pin to the top")
+	              && dan_pinned && v.shown().value(1).startsWith("  dan") && v.shown().value(1).endsWith("{pinned}")
+	              && v.status() == "dan stays at the top on this device.",
+	      "a conversation kept at the top did not stand first, or did not say why");
+	CHECK(v.actions(0, 0).contains("Mark unread") && !v.actions(0, 1).contains("Mark unread")
+	              && v.act(0, 0, "Mark unread") && dan_marked && v.unread_total() == 3
+	              && v.shown().value(1).contains(QStringLiteral(" (\u25cf unread)"))
+	              && v.actions(0, 0).contains("Remove the unread mark"),
+	      "a conversation marked unread was not shown so, or one unread already was offered the mark");
+	if (qEnvironmentVariableIsSet("FZN_SHOT_DIR")) {
+		fzn_conversations_view looked(node, nullptr);
+		looked.set_now(NOW);
+		(void)looked.refresh();
+		looked.find_named("a");
+		fzn_test_shot(&looked, "conversations_marked");
+	}
+	marks_asked.clear();
+	CHECK(v.open(0, 0) && opened == "dan" && marks_asked == QStringList({ "remove unread" }) && v.unread_total() == 2
+	              && !v.shown().value(1).contains("unread"),
+	      "the mark was not let go as the conversation was opened");
+	marks_asked.clear();
+	CHECK(v.open(0, 0) && marks_asked.isEmpty(), "opening one with no mark wrote to the node");
+	CHECK(v.act(0, 0, "Unpin from the top") && !dan_pinned && v.shown().value(1).startsWith("  bob"),
+	      "a conversation taken down stayed at the top");
+	/* PART OF A NAME, sec 2145: not offered over a few; typed, it leaves those
+	 * so named, kept through a refresh; one nobody has said so. */
+	{
+		QLineEdit *named = nullptr;
+
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->accessibleName() == "Find a conversation by name")
+				named = e;
+		CHECK(named && named->isHidden(), "a line to find a name stood over a short list");
+		v.find_named("DA");
+		CHECK(v.shown().join("|").contains("  dan") && !v.shown().join("|").contains("  bob") && v.refresh()
+		              && !v.shown().join("|").contains("  bob") && named && !named->isHidden(),
+		      "part of a name did not leave those so named, or a refresh brought the rest back");
+		opened.clear();
+		if (named)
+			Q_EMIT named->returnPressed();
+		CHECK(opened == "dan", "Enter did not open the one left");
+		v.find_named("zebra");
+		CHECK(v.shown().size() == 2 && v.status() == "No conversation here has that in its name.",
+		      "a name nobody has was not said so");
+		v.find_named("");
+		CHECK(v.shown().value(1).startsWith("  bob") && named && named->isHidden(), "the whole list did not come back");
+	}
 	/* THE ANSWER SAID TO A SCREEN READER, once it has settled on the line
 	 * (qtkit_announce_changes; fuzzypickles' a11y walk). */
 	{
@@ -1071,7 +1144,10 @@ int main(int argc, char **argv)
 		}
 		/* A NEW GROUP NAMED INLINE, no dialog. */
 		w.ask_group_name();
-		auto *name = w.findChild<QLineEdit *>();
+		QLineEdit *name = nullptr;
+		for (QLineEdit *e : w.findChildren<QLineEdit *>())
+			if (e->accessibleName() == "The new group's name")
+				name = e;
 		QPushButton *make = nullptr;
 		for (QPushButton *b : w.findChildren<QPushButton *>())
 			if (b->text() == "Make the group")

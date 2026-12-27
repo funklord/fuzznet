@@ -107258,3 +107258,66 @@ a kind asked at once with no words, words with it, none sent, everything again. 
 entries, each applied and caught.
 
 **Left.** Thumbnails in the list. A sticker has the facet and no choice in the row.
+
+## 2145. The list of conversations: a name found, one kept at the top, one marked unread, 2026-12-27 {#conversation-list-marks}
+
+Status:  settled 2026-12-27
+Decides: conversation-list-marks
+
+**Why.** The list was every conversation by the time of its newest line and nothing else. With
+forty of them a person scrolls for the one they want, the two they write to daily sink under a
+busy group, and a line read in passing and not answered is gone from sight. Signal, WhatsApp,
+Telegram and iMessage each have all three of these.
+
+**What**, in `gui/conversations_view`:
+
+- **Find a name**, a line over the list, there once it holds eight or more: the rows whose name
+  has what is typed, whatever its case; Enter opens the first.
+- **Pin to the top** and *Unpin*, in a row's menu: before all others, "pinned" on the row, since it
+  stands out of its time's order.
+- **Mark unread** and *Remove the unread mark*: a dot where the count stands, and one in the count
+  a host puts on its icon, unless muted. Opening the conversation lets it go. It is offered only
+  where nothing is unread.
+
+**Each is a flag of this host**, `message/pin/KEY` and `message/unread/KEY`, KEY as a mute's, and
+goes as a mute goes: ops 168 and 169 of the binary messages set, `list pinned` and `list marked`,
+`fzn_rpc_mark` and `fzn_rpc_marked_list`; `fuzznet message-pin`, `message-unpin`,
+`message-pinned`. A mark says nothing of what was read, so a contact's read marks are not touched.
+
+**Rejected.** The estate's settings: a device that is no admin may not write them, so a phone
+could not pin. Moving the read position back for an unread mark: contacts are told of it.
+
+**Tests.** `conversations_view_test`: a pinned one first and saying why, taken down; the mark
+shown, counted, let go by opening and by nothing asked where there is none; a name typed, kept
+through a refresh, Enter, one nobody has. `rpc_test`: both calls in binary and by their verbs.
+`live_rpc.py` phase m: both lists on a daemon in words and in binary, none for the estate, let go
+twice, a mark nobody knows refused. `live_node_cli.py` phase i: the commands. Four sabotage
+entries, each applied and caught.
+
+**The audit this came from**, sections 2142 to 2145: every verb, client call and command against
+`gui/`, and the journeys of somebody with a second device and one friend, views rendered at 320
+pixels and wide. What no window reaches is for a script or a developer (`get object`,
+`location-record`, `sibling-*`, whose acts the views do by their host's name), or is reached by
+another call.
+
+**Left**, by how much a person would miss it; none is built:
+
+1. **Muted for an hour or until tomorrow**: only for good, so a person mutes and forgets. The
+   setting is a flag; it wants a time as well.
+2. **A line deleted for oneself, a conversation cleared.** Lines are held by several devices and
+   given again by whichever still has them, so it needs a record that a line is let go, which is
+   the retention rules' ground to settle first.
+3. **@name in a group**, to be told although it is muted: needs a mark in the line, and the
+   notifying host to read it.
+4. **Every call in one list**, missed ones to call back: `call-history` is a contact at a time.
+5. **A picture for a contact and for a group**: an initial is drawn. A contact's is the card's,
+   whose name of one's own is a question already with the holder.
+6. **Pins and unread marks on all one's devices**: needs a setting a device that is no admin may
+   write for its user.
+7. **A line drawn where the unread ones begin**, and the day between lines.
+8. **Who read a line, and who reacted, by name in a large group**: counts are shown.
+9. **Lines that go by themselves after a day**: retention rules do it here, not at the other end;
+   both ends agreeing to it is a design of its own.
+10. **The hosts view's "More choices" is one page of some fifteen matters**, backup among them, the
+    one a person should meet early: to be parted, backup first.
+11. **Polls, a line sent later**: fewer would miss them.

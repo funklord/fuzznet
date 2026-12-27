@@ -879,6 +879,54 @@ static void test_message_muted_row(void **state)
 	situ_check_bytes(buf, vector_message_muted_row, sizeof(buf));
 }
 
+/* message / mark */
+static const uint8_t vector_message_mark[28u] = {
+	0x0A, 0xA8, 0x01, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x01,
+};
+
+static void test_message_mark(void **state)
+{
+	uint8_t     buf[28u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_mark, sizeof(buf));
+	situ_msg_init(&msg, buf, 28u);
+	situ_check_eq(fzn_messages_local_message_view(&msg, 0, 28u, &view), SITU_OK);
+	situ_check_eq(fzn_messages_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_messages_local_message_cmd_set(view, fzn_messages_local_message_cmd_get(view));
+	fzn_messages_local_message_op_set(&msg, view, fzn_messages_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_mark, sizeof(buf));
+}
+
+/* message / marks */
+static const uint8_t vector_message_marks[3u] = {
+	0x0A, 0xA9, 0x01,
+};
+
+static void test_message_marks(void **state)
+{
+	uint8_t     buf[3u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_marks, sizeof(buf));
+	situ_msg_init(&msg, buf, 3u);
+	situ_check_eq(fzn_messages_local_message_view(&msg, 0, 3u, &view), SITU_OK);
+	situ_check_eq(fzn_messages_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_messages_local_message_cmd_set(view, fzn_messages_local_message_cmd_get(view));
+	fzn_messages_local_message_op_set(&msg, view, fzn_messages_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_marks, sizeof(buf));
+}
+
 /* message / typing_list */
 static const uint8_t vector_message_typing_list[35u] = {
 	0x0A, 0xA2, 0x00, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
@@ -1058,6 +1106,8 @@ int main(void)
 		situ_check_case(test_message_written),
 		situ_check_case(test_message_muted),
 		situ_check_case(test_message_muted_row),
+		situ_check_case(test_message_mark),
+		situ_check_case(test_message_marks),
 		situ_check_case(test_message_typing_list),
 		situ_check_case(test_message_typing_in),
 		situ_check_case(test_message_typing_row),

@@ -297,7 +297,26 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	row->addWidget(m_new_group);
 	row->addWidget(m_refresh);
 	row->addStretch(1);
+	/* PART OF A NAME, sec 2145: over a list too long to look through. */
+	m_named = new QLineEdit(this);
+	m_named->setPlaceholderText(tr("Find a name"));
+	m_named->setAccessibleName(tr("Find a conversation by name"));
+	m_named->setClearButtonEnabled(true);
+	fzn_enter_key(m_named, Qt::EnterKeyGo);
+	m_named->hide();
+	connect(m_named, &QLineEdit::textChanged, [this](const QString &) {
+		lay_out();
+		m_status->setText(row_item(0, 0) || row_item(1, 0) || m_rows.isEmpty() ? QString() : tr("No conversation here has that in its name."));
+	});
+	/* ENTER OPENS THE FIRST of those left. */
+	connect(m_named, &QLineEdit::returnPressed, [this]() {
+		QTreeWidgetItem *first = m_flat ? m_tree->topLevelItem(0) : row_item(0, 0) ? row_item(0, 0) : row_item(1, 0);
+
+		if (!m_named->text().trimmed().isEmpty() && first)
+			opened(first->data(0, ROLE_OPEN).toString());
+	});
 	auto *col = new QVBoxLayout(this);
+	col->addWidget(m_named);
 	col->addWidget(m_tree, 1);
 	col->addWidget(m_group_row);
 	col->addLayout(row);
@@ -462,6 +481,7 @@ void fzn_conversations_view::opened(const QString &to)
 	if (to.isEmpty() || !m_open)
 		return;
 	m_last_open.clear();
+	unmark(to);
 	m_open(to);
 	/* LEAVING THE LIST ON A PHONE: by the host's word where it gave one
 	 * (sec 1512), a phone keeping headings being no less a phone; by the
@@ -531,7 +551,7 @@ size_t fzn_conversations_view::unread_total() const
 {
 	size_t n = 0;
 	for (const row &r : m_rows)
-		n += r.muted ? 0 : r.unread;
+		n += r.muted ? 0 : r.unread ? r.unread : r.marked ? 1u : 0u;
 	return n;
 }
 
@@ -541,6 +561,39 @@ bool fzn_conversations_view::muted(const QString &to) const
 		if (r.open == to)
 			return r.muted;
 	return false;
+}
+
+void fzn_conversations_view::find_named(const QString &words) { m_named->setText(words); }
+
+bool fzn_conversations_view::mark(const QByteArray &key, const QString &to, int what, bool on)
+{
+	if (key.size() != 32
+	    || fzn_rpc_mark(&m_rpc->c, what, (const uint8_t *)key.constData(), on ? 1 : 0) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	(void)refresh();
+	if (what == FZN_RPC_MARK_PINNED)
+		say(on ? tr("%1 stays at the top on this device.").arg(to) : tr("%1 is not kept at the top any more.").arg(to));
+	else
+		say(on ? tr("%1 is marked unread on this device.").arg(to) : tr("%1 is not marked unread any more.").arg(to));
+	return true;
+}
+
+/* LET GO AS IT IS OPENED, and only where there is one: opening asks the node
+ * nothing otherwise. One that could not be let go stays marked, and said. */
+void fzn_conversations_view::unmark(const QString &to)
+{
+	for (row &r : m_rows)
+		if (r.open == to && r.marked && r.key.size() == 32) {
+			if (fzn_rpc_mark(&m_rpc->c, FZN_RPC_MARK_UNREAD, (const uint8_t *)r.key.constData(), 0) != FZN_RPC_OK) {
+				say(failed_words(m_rpc));
+				return;
+			}
+			r.marked = false;
+			lay_out();
+			return;
+		}
 }
 
 void fzn_conversations_view::mark_read(const QString &to)
@@ -705,17 +758,21 @@ void fzn_conversations_view::lay_out()
 		contacts = new QTreeWidgetItem(m_tree, { tr("Contacts") });
 		group_head = new QTreeWidgetItem(m_tree, { tr("Groups") });
 	}
+	/* BY PART OF A NAME, sec 2145, offered where the list is long, and as long
+	 * as something is typed there. */
+	const QString named = m_named->text().trimmed();
+	m_named->setVisible(m_rows.size() >= LISTED_LONG || !named.isEmpty());
 	for (const row &r : m_rows) {
 		const bool is_group = r.kind == ROW_GROUP;
+		if (!named.isEmpty() && !r.name.contains(named, Qt::CaseInsensitive))
+			continue;
+		/* MARKED UNREAD BY HAND, sec 2145: a dot where a count would stand. */
+		const QString unread = r.unread ? QString::number(r.unread) : r.marked ? QStringLiteral("\u25cf") : QString();
 		/* ONE LIST ON A PHONE, NEWEST FIRST, contacts and groups together,
 		 * a group marked (fuzzypickles' 2000Z item 6). */
-		QTreeWidgetItem *item = m_flat ? new QTreeWidgetItem(m_tree, { r.text, QString(), r.when,
-		                                                                 r.unread ? QString::number(r.unread) : QString(),
-		                                                                 r.waiting })
-		                               : new QTreeWidgetItem(is_group ? group_head : contacts,
-		                                                     { r.text, QString(), r.when,
-		                                                       r.unread ? QString::number(r.unread) : QString(),
-		                                                       r.waiting });
+		const QStringList cells({ r.text, QString(), r.when, unread, r.waiting });
+		QTreeWidgetItem *item = m_flat ? new QTreeWidgetItem(m_tree, cells)
+		                               : new QTreeWidgetItem(is_group ? group_head : contacts, cells);
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, ROLE_NAME_LEN, r.name_len);
 		if (m_flat && is_group) {
@@ -727,13 +784,14 @@ void fzn_conversations_view::lay_out()
 		}
 		/* THE UNREAD COUNT AS A MARK, bold in the highlight's colour, and
 		 * said in words to a screen reader. */
-		if (r.unread) {
+		if (!unread.isEmpty()) {
 			QFont bold = item->font(3);
 			bold.setBold(true);
 			item->setFont(3, bold);
 			item->setForeground(3, r.muted ? QBrush(fzn_dim(palette()))
 			                               : palette().brush(QPalette::Highlight));
-			item->setData(3, Qt::AccessibleTextRole, tr("%n unread", nullptr, (int)r.unread));
+			item->setData(3, Qt::AccessibleTextRole,
+			              r.unread ? tr("%n unread", nullptr, (int)r.unread) : tr("marked unread"));
 		}
 		/* AND THE HOST'S BADGE for a contact, dimmed when stale. */
 		if (r.kind == ROW_CONTACT && m_badge) {
@@ -963,7 +1021,7 @@ bool fzn_conversations_view::refresh()
 	/* WHAT WAITS TO BE SENT, AND WHAT IS MUTED, sec 1766: one ask each, however
 	 * many rows, and a node that has no such list has none of either. */
 	QHash<QString, QString> drafts;
-	QSet<QByteArray> mutes;
+	QSet<QByteArray> mutes, pins, marks;
 	{
 		/* ROOM FOR AS MANY AS THERE ARE: asked again, once, where the first
 		 * ask found more. */
@@ -993,15 +1051,28 @@ bool fzn_conversations_view::refresh()
 				/* A LONG ONE IS MARKED without its words. */
 				drafts.insert(QString::fromUtf8(place.mid(5)), words);
 			}
-		auto into = [&muted_keys]() { return reinterpret_cast<uint8_t(*)[24]>(muted_keys.data()); };
-		rc = fzn_rpc_muted_list(&m_rpc->c, into(), (size_t)muted_keys.size() / 24u, &found);
-		if (rc == FZN_RPC_OK && found > (size_t)muted_keys.size() / 24u) {
-			muted_keys.resize((int)found * 24);
-			rc = fzn_rpc_muted_list(&m_rpc->c, into(), (size_t)muted_keys.size() / 24u, &found);
-		}
-		if (rc == FZN_RPC_OK)
-			for (size_t k = 0; k < found && k < (size_t)muted_keys.size() / 24u; k++)
-				mutes.insert(QByteArray((const char *)muted_keys.constData() + 24 * k, 24));
+		/* AND WHAT IS KEPT AT THE TOP OR MARKED UNREAD, sec 2145, alike. */
+		auto keys_of = [&](int which, QSet<QByteArray> *out) {
+			auto ask = [&]() {
+				auto *into = reinterpret_cast<uint8_t(*)[24]>(muted_keys.data());
+				const size_t room = (size_t)muted_keys.size() / 24u;
+
+				return which < 0 ? fzn_rpc_muted_list(&m_rpc->c, into, room, &found)
+				                 : fzn_rpc_marked_list(&m_rpc->c, which, into, room, &found);
+			};
+			int got = ask();
+
+			if (got == FZN_RPC_OK && found > (size_t)muted_keys.size() / 24u) {
+				muted_keys.resize((int)found * 24);
+				got = ask();
+			}
+			if (got == FZN_RPC_OK)
+				for (size_t k = 0; k < found && k < (size_t)muted_keys.size() / 24u; k++)
+					out->insert(QByteArray((const char *)muted_keys.constData() + 24 * k, 24));
+		};
+		keys_of(-1, &mutes);
+		keys_of(FZN_RPC_MARK_PINNED, &pins);
+		keys_of(FZN_RPC_MARK_UNREAD, &marks);
 	}
 	/* WHO IS TYPING TO THIS USER NOW, sec 1785: one ask, as many as there are;
 	 * a node from before it says nothing, and nobody is. A host that refreshes
@@ -1066,6 +1137,8 @@ bool fzn_conversations_view::refresh()
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
 		r.name_len = shown_name.size();
 		r.muted = mutes.contains(key.left(24));
+		r.pinned = pins.contains(key.left(24));
+		r.marked = marks.contains(key.left(24));
 		r.when = e->stime_ms ? when_words(now, e->stime_ms) : QString();
 		r.unread = counts.value(key, 0);
 		r.open = is_group ? QStringLiteral("@") + name : name;
@@ -1087,10 +1160,16 @@ bool fzn_conversations_view::refresh()
 			r.waiting = tr("not delivered, %1").arg(waited_words(now > oldest.value(name) ? now - oldest.value(name) : 0u));
 		else if (r.muted)
 			r.waiting = tr("muted");
+		/* WHY IT STANDS THERE, out of its time's order. */
+		if (r.pinned)
+			r.waiting = r.waiting.isEmpty() ? tr("pinned") : tr("%1, pinned").arg(r.waiting);
 		m_rows.append(r);
 	}
-	/* NEWEST FIRST BY THE VIEW'S OWN ORDER (sec 1496), not the node's. */
-	std::stable_sort(m_rows.begin(), m_rows.end(), [](const row &a, const row &b) { return a.stime_ms > b.stime_ms; });
+	/* NEWEST FIRST BY THE VIEW'S OWN ORDER (sec 1496), not the node's, after
+	 * those kept at the top (sec 2145). */
+	std::stable_sort(m_rows.begin(), m_rows.end(), [](const row &a, const row &b) {
+		return a.pinned != b.pinned ? a.pinned : a.stime_ms > b.stime_ms;
+	});
 	/* THE OPEN ONE UNDER ANOTHER NAME, sec 2142: a group an admin renamed is
 	 * the same conversation, and stays the one chosen. */
 	if (!m_chosen.isEmpty()) {
@@ -1556,8 +1635,15 @@ static int choice_act(fzn_gui_rpc *rpc, const conversation_choice &c, const QByt
 void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList *out)
 {
 	for (const row &r : m_rows)
-		if (r.key == key && key.size() == 32)
-			*out << (r.muted ? tr("Unmute") : tr("Mute"));
+		if (r.key == key && key.size() == 32) {
+			*out << (r.muted ? tr("Unmute") : tr("Mute"))
+			     << (r.pinned ? tr("Unpin from the top") : tr("Pin to the top"));
+			/* NOTHING TO MARK where it is unread already. */
+			if (r.marked)
+				*out << tr("Remove the unread mark");
+			else if (!r.unread)
+				*out << tr("Mark unread");
+		}
 	if (key.size() != 32)
 		return;
 	choice_menu(m_rpc, READ_MARKS, key, out);
@@ -1628,6 +1714,10 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		say(on ? tr("%1 is muted on this device.").arg(to) : tr("%1 is not muted any more.").arg(to));
 		return true;
 	}
+	if (action == tr("Pin to the top") || action == tr("Unpin from the top"))
+		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_PINNED, action == tr("Pin to the top"));
+	if (action == tr("Mark unread") || action == tr("Remove the unread mark"))
+		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_UNREAD, action == tr("Mark unread"));
 	if (action.startsWith(tr("Read marks: ")) || action.startsWith(tr("Typing: ")))
 		return read_marks_act(item->data(0, ROLE_KEY).toByteArray(), to, action);
 	if (kind == ROW_CONTACT

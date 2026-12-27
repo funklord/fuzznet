@@ -1894,6 +1894,44 @@ static void rest_row8(struct bscript8 *b, size_t i, uint8_t op, const uint8_t *b
 	framed8(b, i, m, body_len + 2u);
 }
 
+/* KEPT AT THE TOP AND MARKED UNREAD, sec 2145: asked in binary by which mark,
+ * and by its verb of a node of before. */
+static void test_marks(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok 1 0 " "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "ok", "ok" }, 0, 3, 0, { { 0 } } };
+	uint8_t keys[2][24], key[32], row[24];
+	size_t count = 0, i;
+
+	memset(key, 0x77, sizeof(key));
+	memset(row, 0xa0, sizeof(row));
+	memset(&b, 0, sizeof(b));
+	rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_marked_list(&c, FZN_RPC_MARK_UNREAD, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][23] == 0xa0
+	              && b.asked_len[0] == 3u && b.asked[0][1] == 0xa9 && b.asked[0][2] == 1u,
+	      "what is marked unread was not asked and read in binary");
+	CHECK(fzn_rpc_mark(&c, FZN_RPC_MARK_PINNED, key, 1) == FZN_RPC_OK && b.asked_len[1] == 28u && b.asked[1][1] == 0xa8
+	              && b.asked[1][2] == 0u && b.asked[1][3] == 0x77 && b.asked[1][27] == 1u,
+	      "a conversation was not kept at the top in binary");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 3u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_marked_list(&c, FZN_RPC_MARK_PINNED, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0xcd
+	              && !strcmp(s.asked[0], "list pinned 0"),
+	      "what is kept at the top was not asked by its verb of a node of before");
+	CHECK(fzn_rpc_mark(&c, FZN_RPC_MARK_UNREAD, key, 1) == FZN_RPC_OK
+	              && !strncmp(s.asked[1], "set setting host message/unread/7777", 36)
+	              && fzn_rpc_mark(&c, FZN_RPC_MARK_PINNED, key, 0) == FZN_RPC_OK
+	              && !strncmp(s.asked[2], "remove setting host message/pin/7777", 36),
+	      "a mark was not set and let go by its verb of a node of before");
+}
+
 static void test_rest_messages_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -8834,6 +8872,7 @@ int main(void)
 	test_poll_in_through_a_signal();
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
+	test_marks();
 	test_rest_contacts_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();

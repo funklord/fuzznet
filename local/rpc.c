@@ -18271,6 +18271,19 @@ int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *co
 	return paged_words(c, "muted", muted_word, &m, count);
 }
 
+int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count) {
+	{
+		const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MARKS,
+		                       what == FZN_RPC_MARK_PINNED ? FZN_MESSAGES_LOCAL_MARK_KIND_PINNED
+		                                                   : FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD};
+		int text = 0;
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_muted_row, (uint8_t *)keys, 24, cap, count, &text);
+		if (!text) return rc;
+	}
+	struct muted_rows m = {keys, cap};
+	return paged_words(c, what == FZN_RPC_MARK_PINNED ? "pinned" : "marked", muted_word, &m, count);
+}
+
 struct typing_rows {
 	uint8_t (*keys)[32];
 	size_t cap;
@@ -18379,6 +18392,28 @@ int fzn_rpc_typing_groups_list(fzn_rpc_t *c, uint8_t (*ids)[32], size_t cap, siz
 	}
 	struct typing_rows t = {ids, cap};
 	return paged_words(c, "typing groups", typing_word, &t, count);
+}
+
+int fzn_rpc_mark(fzn_rpc_t *c, int what, const uint8_t key[32], int on) {
+	{
+		uint8_t body[32];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c, fzn_messages_local_mark_build(body, sizeof body,
+		                                                                   what == FZN_RPC_MARK_PINNED ? FZN_MESSAGES_LOCAL_MARK_KIND_PINNED
+		                                                                                               : FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD,
+		                                                                   key, (uint8_t)(on ? 1 : 0), &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_mark, &text);
+		if (!text) return rc;
+	}
+	char arg[112], hex[49];
+	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
+	hex[48] = '\0';
+	const int n = snprintf(arg, sizeof arg, "setting host message/%s/%s%s", what == FZN_RPC_MARK_PINNED ? "pin" : "unread",
+	                       hex, on ? " on" : "");
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, on ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
 int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on) {

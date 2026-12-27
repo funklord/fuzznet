@@ -2296,6 +2296,15 @@ int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size
 int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on);
 int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*
+ * A CONVERSATION KEPT AT THE TOP OF THE LIST, OR MARKED UNREAD BY HAND, sec
+ * 2145, on this host: `key` and `keys` as for a mute. It changes nothing of
+ * what was read: a program shows the mark, and lets it go as the conversation
+ * is opened. A mark that is not there is let go without an error.
+ */
+enum { FZN_RPC_MARK_PINNED = 0, FZN_RPC_MARK_UNREAD = 1 };
+int fzn_rpc_mark(fzn_rpc_t *c, int what, const uint8_t key[32], int on);
+int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count);
+/*
  * TYPING, sec 1785: `fzn_rpc_typing` tells the contact whose root key is `key`
  * that this user is typing to them, `typing` 1, or stopped short of sending, 0.
  * Said again every FZN_RPC_TYPING_AGAIN_S while the typing goes on; nothing is

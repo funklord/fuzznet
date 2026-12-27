@@ -86,9 +86,14 @@ public:
 	QStringList chosen_actions();
 	bool act_chosen(const QString &action);
 	void show_chosen_menu(const QPoint &at);
+	/* ONLY THOSE NAMED SO, sec 2145: rows whose contact or group has `words` in
+	 * its name, whatever its case; empty for all. A person types it over the
+	 * list, where a line for it is offered once there are LISTED_LONG of them. */
+	void find_named(const QString &words);
+	static constexpr int LISTED_LONG = 8;
 	/* COUNTS FOR A HOST'S STATUS STRIP AND TASKBAR, sec 1496: contacts and
-	 * groups listed, and the unread lines across them all; changed at once
-	 * by `mark_read`, which a host calls as it marks one read. */
+	 * groups listed, and the unread lines across them all -- one more for each
+	 * marked unread by hand (sec 2145); changed at once by `mark_read`, which a host calls as it marks one read. */
 	int contacts_count() const;
 	int groups_count() const;
 	size_t unread_total() const;
@@ -223,6 +228,7 @@ private:
 		int kind;
 		int name_len = 0; /* how much of text is the name, sec 1517 */
 		bool muted = false;
+		bool pinned = false, marked = false; /* at the top; marked unread by hand (sec 2145) */
 		bool draft = false; /* something typed there waits to be sent, sec 1766 */
 	};
 	/* READ MARKS FOR ONE CONVERSATION, sec 1274: "Read marks: ..." entries,
@@ -230,6 +236,10 @@ private:
 	 * they see this user typing (sec 1813). */
 	void read_marks_menu(const QByteArray &key, QStringList *out);
 	bool read_marks_act(const QByteArray &key, const QString &name, const QString &action);
+	/* THE ROWS' FLAG of FZN_RPC_MARK_*, set and said by a menu's act; and an
+	 * unread mark let go, as its conversation is opened (sec 2145). */
+	bool mark(const QByteArray &key, const QString &to, int what, bool on);
+	void unmark(const QString &to);
 	QVector<row> m_rows;
 	/* How many conversations the last refresh had room for. */
 	size_t m_room = 0;
@@ -253,6 +263,7 @@ private:
 	uint32_t m_now;
 
 	QTreeWidget *m_tree;
+	QLineEdit *m_named; /* part of a name, the rows shown by it (sec 2145) */
 	class qtkit_refill *m_refill = nullptr; /* a row pressed is not refilled under it */
 	QPushButton *m_refresh;
 	QPushButton *m_new_group;

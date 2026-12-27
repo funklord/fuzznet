@@ -47,6 +47,8 @@ message written      0A 96 00 00 00 03 00 00 00 00 00 00 01 00
 # The lists of sec 2000: op 160 (0xA0) on.
 message muted         0A A0
 message muted_row     0A A1 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message mark          0A A8 01 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01
+message marks         0A A9 01
 message typing_list   0A A2 00 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message typing_in     0A A2 01 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message typing_row    0A A3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB

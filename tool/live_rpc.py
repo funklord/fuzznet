@@ -350,6 +350,30 @@ def main(argv):
 			if not ask(sock, "remove setting host message/mute/%s" % muted[0]).startswith("ok") \
 			        or ask(sock, "list muted").split()[:2] != ["ok", "2"]:
 				raise failed("m: one unmuted is still listed: %r" % ask(sock, "list muted"))
+			# KEPT AT THE TOP AND MARKED UNREAD, sec 2145: each its own list, in
+			# words and in binary; a mark nobody knows refused.
+			for noun, part, what in (("pinned", "pin", 0), ("marked", "unread", 1)):
+				key = "%048x" % (0x70 + what)
+				got = binary(sock, bytes([10, 168, what]) + bytes.fromhex(key) + bytes([1]))
+				if got != [bytes([STATUS, 0])] and (len(got) != 1 or got[0][:2] != bytes([STATUS, 0])):
+					raise failed("m: marking %s in binary answered %r" % (noun, got))
+				if ask(sock, "list " + noun).split() != ["ok", "1", "0", key]:
+					raise failed("m: %s is %r" % (noun, ask(sock, "list " + noun)))
+				got = binary(sock, bytes([10, 169, what]))
+				if len(got) != 2 or got[0] != bytes([10, 161]) + bytes.fromhex(key):
+					raise failed("m: %s in binary is %r" % (noun, got))
+				if ask(sock, "set setting estate message/%s/%s on" % (part, key)).startswith("ok"):
+					raise failed("m: %s for every device" % noun)
+				# LET GO TWICE: the second has nothing to let go, and is no error.
+				for _ in range(2):
+					got = binary(sock, bytes([10, 168, what]) + bytes.fromhex(key) + bytes([0]))
+					if len(got) != 1 or got[0][:2] != bytes([STATUS, 0]):
+						raise failed("m: %s let go answered %r" % (noun, got))
+				if ask(sock, "list " + noun) != "ok 0 0":
+					raise failed("m: let go and still %s" % noun)
+			got = binary(sock, bytes([10, 169, 7]))
+			if len(got) != 1 or got[0][0] != STATUS or got[0][1] == 0:
+				raise failed("m: a mark nobody knows was listed: %r" % got)
 			print("livecheck: m: the conversations muted on this host, listed in one ask")
 
 			# n: this host's identity and its prekey in binary, as the verbs say them
