@@ -39296,6 +39296,13 @@ SABOTAGES = [
 		"a pulled version numbering a link group past any array writes past the heap; file_catalog_test, version_fuzz -- sec 2132",
 	),
 	(
+		"file-catalog-serve-busy-stands",
+		"file_catalog/sync.c",
+		"\tif (!serve_slice(s, &why)) {\n\t\tSYNC_LOG(s->log, \"file_catalog/serve\", FLOG_NOTE,\n",
+		"\tif (s == NULL) {\n\t\tSYNC_LOG(s->log, \"file_catalog/serve\", FLOG_NOTE,\n",
+		"a puller gone part way keeps every other from its version; catalog_sync_test, pull_fuzz -- sec 2132",
+	),
+	(
 		"reconcile-one-peer-at-once",
 		"node/daemon.c",
 		"\t\t                    reconcile_talk_sent, rp, rp->request, sizeof(rp->request), len))\n\t\t\tcontinue;\n",

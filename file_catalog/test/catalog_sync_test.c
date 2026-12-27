@@ -720,6 +720,47 @@ static void test_slices(void)
  * hundred milliseconds behind the pull's answers at the most, and the pull
  * still ends. 100 bytes a millisecond, 0.8 Mbit, 20 ms each way; a file of
  * a MiB in one piece, so the pace has spans to keep. */
+/* A PULLER GONE while its version was being made ready -- switched off, or its
+ * grant taken back -- asks no more for it, and another's ask went unanswered
+ * but for "ask again" as long as the source ran (sec 2132): each ask of
+ * another's does a slice of the work in hand, so its own comes. */
+static void test_a_puller_gone(void)
+{
+	static fzn_file_catalog_pull_t p;
+	static uint8_t request[8192], reply[FZN_NODE_FILES_REPLY_MAX + 64u];
+	const uint64_t latest = v2 ? v2 : v1;
+	size_t len = 0, n = 0, asks;
+	uint32_t tag;
+	int kind;
+	char root[512];
+
+	(void)snprintf(root, sizeof(root), "%s", at("src/sub"));
+	CHECK(pull_of(&p, "gone", root, latest) == FZN_FILE_CATALOG_OK
+	              && fzn_file_catalog_pull_next(&p, 1000, 1, &kind, &tag, request, sizeof(request), &len),
+	      "fixture: a pull of a part asked");
+	serve.slice = 2048u;
+	n = fzn_file_catalog_serve_answer(&serve, &grants, PULLER, request, len, reply, sizeof(reply));
+	CHECK(n > 2u && reply[0] == FZN_CMD_CATALOG && serve.stage != 0 && serve.stage != 4,
+	      "fixture: its version part made, and it gone");
+	fzn_file_catalog_pull_stop(&p, "gone");
+	fzn_file_catalog_pull_end(&p);
+
+	(void)snprintf(root, sizeof(root), "%s", at("src/subling"));
+	CHECK(pull_of(&p, "after", root, latest) == FZN_FILE_CATALOG_OK
+	              && fzn_file_catalog_pull_next(&p, 1000, 1, &kind, &tag, request, sizeof(request), &len),
+	      "fixture: a pull of another part asked");
+	for (asks = 0; asks < 2000u; asks++) {
+		n = fzn_file_catalog_serve_answer(&serve, &grants, PULLER, request, len, reply, sizeof(reply));
+		/* `ready`, the version message's first byte after its op. */
+		if (n > 2u && reply[0] == FZN_CMD_CATALOG && reply[2] == 1u)
+			break;
+	}
+	CHECK(asks > 1u && asks < 2000u, "a puller gone part way kept every other from its version");
+	fzn_file_catalog_pull_stop(&p, "asked");
+	fzn_file_catalog_pull_end(&p);
+	serve.slice = FZN_FILE_CATALOG_SYNC_SLICE;
+}
+
 static void test_slow_link(void)
 {
 	static fzn_file_catalog_pull_t p;
@@ -1095,6 +1136,7 @@ int main(void)
 	test_part();
 	test_refusals();
 	test_slices();
+	test_a_puller_gone();
 	test_slow_link();
 	test_small_pieces();
 	test_list_steps();

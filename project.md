@@ -106966,3 +106966,17 @@ again at each ask.
 **Tests:** `file_catalog_test` restores groups past any array; before, it aborted (rc 134).
 `version_fuzz`, new: versions bent and resealed, restored, and nothing outside the target
 touched. Sabotage: `file-catalog-link-groups-an-array`.
+
+**A puller gone kept every other out.** A source makes one version ready at a time, a slice an ask,
+and only the ask that began it went on with it. A puller switched off part way, or its grant taken
+back, left the work standing, and every other pull was told "ask again" until the source was
+restarted. Any ask told so now does a slice of the work in hand, so it ends and the asker's turn
+comes. *Rejected:* a time after which the work is dropped -- a slow puller would lose its own.
+
+**Tests:** `catalog_sync_test` (a puller gone; before, 2000 asks brought nothing) and `pull_fuzz`,
+new, which found it: a pull through bent and lost messages, then an honest one that must end with
+the source's version. Sabotage: `file-catalog-serve-busy-stands`.
+
+**Left:** a grant's blobs are answered by store and root hash, not by the grant's part of the tree;
+the asker needs the 32-byte hash. A granted host that keeps asking for new parts takes turns with
+the others and slows them. Parts made for pulls stay in the source's store.

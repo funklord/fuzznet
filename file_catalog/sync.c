@@ -913,6 +913,23 @@ static int serve_slice(fzn_file_catalog_serve_t *s, const char **why)
 	return 1;
 }
 
+/* ANOTHER'S VERSION IS IN HAND: that is taken a slice further by this ask too,
+ * and the asker told to ask again. Else a puller gone part way -- switched off,
+ * or its grant taken back -- whose asks alone went on with it, kept every other
+ * waiting for as long as this host ran (sec 2132). */
+static size_t serve_busy(fzn_file_catalog_serve_t *s, const char *words, uint8_t *reply, size_t cap)
+{
+	const char *why = NULL;
+
+	if (!serve_slice(s, &why)) {
+		SYNC_LOG(s->log, "file_catalog/serve", FLOG_NOTE,
+		         "version %llu of %s, being made ready for another, is given up: %s", (unsigned long long)s->number,
+		         s->root, why ? why : "no reason given");
+		serve_reset(s);
+	}
+	return fzn_status_write(reply, cap, FZN_STATUS_BUSY, words);
+}
+
 size_t fzn_file_catalog_serve_version(fzn_file_catalog_serve_t *s, const fzn_file_catalog_grant_t *grant, const char *root,
                                       uint64_t at, uint8_t *reply, size_t cap)
 {
@@ -934,9 +951,9 @@ size_t fzn_file_catalog_serve_version_from(fzn_file_catalog_serve_t *s, const fz
 	 * it read the stage through a null serve before the guard could say no. */
 	idle = s->stage == 0 || s->stage == 4;
 	/* ANOTHER STORE'S VERSION BEING MADE READY is not dropped for this one:
-	 * the asker waits its turn. */
+	 * the asker waits its turn, its asks going on with it. */
 	if (!idle && strcmp(s->store.dir, grant->store) != 0)
-		return fzn_status_write(reply, cap, FZN_STATUS_BUSY, "another catalog is being made ready here; ask again");
+		return serve_busy(s, "another catalog is being made ready here; ask again", reply, cap);
 	/* THE STORE READ AGAIN when nothing is under way, for its newest. */
 	if ((err = serve_store(s, grant->store, idle)) != FZN_FILE_CATALOG_OK) {
 		SYNC_LOG(s->log, "file_catalog/serve", FLOG_WARN, "the catalog store %s granted would not open: %s",
@@ -955,8 +972,7 @@ size_t fzn_file_catalog_serve_version_from(fzn_file_catalog_serve_t *s, const fz
 	if (s->stage == 0 || s->number != number || strcmp(s->root, root) != 0 || s->have != have
 	    || (have && memcmp(s->have_digest, digest, 32u) != 0)) {
 		if (!idle)
-			return fzn_status_write(reply, cap, FZN_STATUS_BUSY,
-			                        "another version is being made ready here; ask again");
+			return serve_busy(s, "another version is being made ready here; ask again", reply, cap);
 		if (!serve_begin(s, root, number, have, digest, depth, have != 0, &why))
 			return fzn_status_write(reply, cap, FZN_STATUS_ERROR, why);
 	}
@@ -975,7 +991,7 @@ size_t fzn_file_catalog_serve_blob(fzn_file_catalog_serve_t *s, const fzn_file_c
 	if (!s || !grant || !inner || !reply)
 		return 0;
 	if (s->open && strcmp(s->store.dir, grant->store) != 0 && s->stage != 0 && s->stage != 4)
-		return fzn_status_write(reply, cap, FZN_STATUS_BUSY, "another catalog is being made ready here; ask again");
+		return serve_busy(s, "another catalog is being made ready here; ask again", reply, cap);
 	if ((err = serve_store(s, grant->store, 0)) != FZN_FILE_CATALOG_OK)
 		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the catalog's store here would not open");
 	return fzn_node_files_answer(&s->store.files, inner, inner_len, reply, cap);
