@@ -3175,6 +3175,810 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_valida
 }
 
 
+/* ---- struct fzn_contact_devices_sum ---- */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_FIXED 16u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_MIN   16u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_MAX   16u
+
+/* INVALIDATION: nothing invalidates a fzn_contact_devices_sum view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_sum_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_FIXED, out);
+}
+
+/** fzn_contact_devices_sum.bytes : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_BYTES_COUNT 16u
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_sum_bytes_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `fzn_contact_devices_sum` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_sum_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_FIXED;
+	return have >= FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** `fzn_contact_devices_sum` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_sum_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_sum_validate(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_sum_check(view, NULL);
+}
+
+
+/* ---- struct fzn_contact_devices_query_in ---- */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_SIZE_MIN   25u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_SIZE_MAX   2057u
+
+/* INVALIDATION: a fzn_contact_devices_query_in view, and every view derived from
+ * it, is invalidated by writing `buckets` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_query_in_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_VERSION_VALUE_MIN 11u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_query_in.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_query_in_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_query_in_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_query_in_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_VALUE_MIN 82u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_VALUE_MAX 82u
+
+/** fzn_contact_devices_query_in.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_query_in_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_query_in_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_query_in_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_VALUE_MAX 1u
+
+/** fzn_contact_devices_query_in.whose : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_query_in_whose_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_query_in_whose_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_query_in_whose_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_query_in.from : u32  at AbsoluteStatic(0x03)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_query_in_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 3u));
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_query_in_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 3u, (uint32_t)value);
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_VALUE_MIN 1u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_VALUE_MAX 128u
+
+/** fzn_contact_devices_query_in.buckets : u16  at AbsoluteStatic(0x07)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_contact_card_record_fzn_contact_devices_query_in_buckets_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 7u));
+}
+/* No plain setter: `buckets` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contact_card_record_fzn_contact_devices_query_in_buckets_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_contact_devices_query_in.sums : fzn_contact_devices_sum  at AbsoluteStatic(0x09)
+ * size=Bounded(16, 2048) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_query_in_sums_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 7u)));
+}
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_query_in_sums_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_SUM_SIZE_FIXED;
+	const uint32_t base   = 9u;
+
+	if (index >= fzn_contact_card_record_fzn_contact_devices_query_in_sums_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+/** How many bytes a whole `fzn_contact_devices_query_in` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_query_in_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 9u;
+	uint32_t pos = 9u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_contact_devices_query_in.sums: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 7u))), 16u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_contact_card_record_fzn_contact_devices_query_in_buckets_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 7u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** `fzn_contact_devices_query_in` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_VERSION_CHECK 0u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_CHECK 1u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_CHECK 2u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_CHECK 3u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_SUMS_CHECK 4u
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_query_in_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_query_in.version [must_eq = 11] */
+	if (fzn_contact_card_record_fzn_contact_devices_query_in_version_get(view) != 11) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.type [must_eq = 82] */
+	if (fzn_contact_card_record_fzn_contact_devices_query_in_type_get(view) != 82) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.whose [max = 1] */
+	if (fzn_contact_card_record_fzn_contact_devices_query_in_whose_get(view) > 1) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.buckets [min = 1] */
+	if (fzn_contact_card_record_fzn_contact_devices_query_in_buckets_get(view) < 1) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.buckets [max = 128] */
+	if (fzn_contact_card_record_fzn_contact_devices_query_in_buckets_get(view) > 128) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.sums: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 9u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 7u))), 16u))) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_SUMS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_query_in.sums is a run of `fzn_contact_devices_sum`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_query_in_validate(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_query_in_check(view, NULL);
+}
+
+
+/* ---- struct fzn_contact_devices_list_in ---- */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MIN   12u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MAX   16711947u
+
+/* INVALIDATION: a fzn_contact_devices_list_in view, and every view derived from
+ * it, is invalidated by writing `count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_in_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_VERSION_VALUE_MIN 11u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_list_in.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_list_in_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_list_in_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_list_in_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_TYPE_VALUE_MIN 83u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_TYPE_VALUE_MAX 83u
+
+/** fzn_contact_devices_list_in.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_list_in_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_list_in_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_list_in_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_list_in.from : u32  at AbsoluteStatic(0x02)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_list_in_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 2u));
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_list_in_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 2u, (uint32_t)value);
+}
+
+/** fzn_contact_devices_list_in.total : u32  at AbsoluteStatic(0x06)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_list_in_total_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 6u));
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_list_in_total_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 6u, (uint32_t)value);
+}
+
+/** fzn_contact_devices_list_in.count : u8  at AbsoluteStatic(0x0A)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_list_in_count_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[10u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_list_in_count_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 10u);
+}
+/* No plain setter: `count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contact_card_record_fzn_contact_devices_list_in_count_set(),
+ * which takes the message and bumps its generation. */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_MORE_VALUE_MAX 1u
+
+/** fzn_contact_devices_list_in.more : u8  at AbsoluteStatic(0x0B)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_list_in_more_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[11u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_list_in_more_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 11u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_list_in_more_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[11u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_list_in.entries : fzn_contact_devices_listed  at AbsoluteStatic(0x0C)
+ * size=Bounded(0, 16711935) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_list_in_entries_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]));
+}
+/** Element `index`, walked: these have no single size, so
+ * there is no stride to index by.
+ *
+ * O(index). A loop calling this for every element is
+ * O(n^2); walk the run with `fzn_contact_card_record_fzn_contact_devices_list_in_entries_next` instead.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_in_entries_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	uint32_t at = 12u;
+	uint32_t n  = 0u;
+
+	if (index >= fzn_contact_card_record_fzn_contact_devices_list_in_entries_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_contact_card_record_fzn_contact_devices_listed_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (n == index) {
+			return situ_view_sub(view, at, size, out);
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return SITU_ERR_BOUNDS;
+}
+
+/** The element after the one `cursor` last handed out, or the
+ * first for a zeroed cursor: SITU_OK with *out set, SITU_ERR_BOUNDS
+ * once the run is over. `_at` walks from the start on every call;
+ * this walks from where the last call stopped, so a pass over the
+ * whole run is linear. */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_in_entries_next(situ_view_t view, situ_cursor_t *cursor, situ_view_t *out)
+{
+	const uint32_t index = cursor->n;
+	uint32_t at = index == 0u ? 12u : cursor->at;
+	uint32_t n  = index == 0u ? 0u : index - 1u;
+
+	if (index == 0u) {
+		cursor->total = fzn_contact_card_record_fzn_contact_devices_list_in_entries_count(view);
+	}
+	if (index >= cursor->total) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_contact_card_record_fzn_contact_devices_listed_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (n == index) {
+			cursor->at = at;
+			cursor->n  = index + 1u;
+			return situ_view_sub(view, at, size, out);
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return SITU_ERR_BOUNDS;
+}
+
+/** How far the whole run reaches. The count says how many elements there
+ * are and each one says how long it is, so this is the same walk with no
+ * index to stop at -- and it is what places every member after the run.
+ *
+ * Without it the run fell through to the counted-array branch, which
+ * multiplies the count by an element width: a run of `n` variable
+ * records was measured as `n` bytes, and whatever followed it read the
+ * middle of the run. The other three backends declined the member
+ * instead, so the four disagreed about the schema as well (26.46).
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_list_in_entries_span_from(situ_view_t view, uint32_t start)
+{
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_card_record_fzn_contact_devices_list_in_entries_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_contact_card_record_fzn_contact_devices_listed_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return at - start;
+}
+
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_list_in_entries_span(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_list_in_entries_span_from(view, 12u);
+}
+
+/** Whether every one of `fzn_contact_devices_list_in.entries`'s declared elements is inside
+ * the frame. `check` asks this; a run's span cannot answer it, being
+ * summed into the enclosing extent (26.676).
+ *
+ * A zero extent is a `[depth]` cap or a degenerate element rather than a
+ * short frame, so the walk stopping there answers yes and leaves the
+ * message to the nesting guard above.
+ */
+static inline int fzn_contact_card_record_fzn_contact_devices_list_in_entries_fits(situ_view_t view)
+{
+	const uint32_t total = fzn_contact_card_record_fzn_contact_devices_list_in_entries_count(view);
+	uint32_t at = 12u;
+	uint32_t n  = 0u;
+
+	while (n < total) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (at >= view.limit) {
+			return 0;
+		}
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element)
+				!= SITU_OK) {
+			return 0;
+		}
+		size = fzn_contact_card_record_fzn_contact_devices_listed_extent(element);
+		if (size == 0u) {
+			return 0;
+		}
+		if (size > situ_remaining_u32(view.limit, at)) {
+			return 0;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return 1;
+}
+
+/** How many bytes a whole `fzn_contact_devices_list_in` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_in_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 12u;
+	uint32_t pos = 12u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_contact_devices_list_in.entries: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 11u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+
+	/* fzn_contact_devices_list_in.entries: a run of `fzn_contact_devices_listed`, framed one element at
+	 * a time. The walk the accessors use stops at the end of the bytes
+	 * as readily as at the end of the run; this asks each element whether
+	 * it is whole, which is the same question one level down. */
+	{
+		uint32_t n = 0u;
+		for (;;) {
+			uint32_t   part;
+			situ_err_t e;
+
+			if (n >= situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]))) {
+				break;
+			}
+			if (have < pos) {
+				/* Not one byte of this element yet, and the count
+				 * is read: each element still owed is at least its
+				 * floor (26.946). */
+				*need = situ_need_u32(at,
+				        situ_need_mul_u32(situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u])) - n, 2u));
+				return SITU_ERR_TRUNCATED;
+			}
+			e = fzn_contact_card_record_fzn_contact_devices_listed_required(data + pos, situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				/* The element is short, so its own lower bound is part of
+				 * this run's -- and so is a minimum for each element the
+				 * count still promises after it. That minimum is the
+				 * STRUCTURAL one, every value constraint ignored, because
+				 * it has to agree with what each of those elements will
+				 * itself report once reached -- FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LISTED_SIZE_MIN is derived from
+				 * the constraints and made this total fall as bytes arrived
+				 * (26.724). */
+				*need = situ_need_u32(at, part);
+				*need = situ_need_u32(*need, situ_need_mul_u32(situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u])) - n - 1u, 2u));
+				return SITU_ERR_TRUNCATED;
+			}
+			at  = situ_need_u32(at, part);
+			pos = situ_need_u32(pos, part);
+			n = n + 1u;
+		}
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_contact_card_record_fzn_contact_devices_list_in_count_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[10u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** `fzn_contact_devices_list_in` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_VERSION_CHECK 0u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_TYPE_CHECK 1u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_MORE_CHECK 2u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK 3u
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_in_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.version [must_eq = 11] */
+	if (fzn_contact_card_record_fzn_contact_devices_list_in_version_get(view) != 11) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.type [must_eq = 83] */
+	if (fzn_contact_card_record_fzn_contact_devices_list_in_type_get(view) != 83) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.more [max = 1] */
+	if (fzn_contact_card_record_fzn_contact_devices_list_in_more_get(view) > 1) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_MORE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.entries: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	if (!fzn_contact_card_record_fzn_contact_devices_list_in_entries_fits(view)) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.entries: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 12u) < (fzn_contact_card_record_fzn_contact_devices_list_in_entries_span(view))) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.entries: each `fzn_contact_devices_listed` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]));
+		uint32_t run_at = 12u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = fzn_contact_card_record_fzn_contact_devices_listed_extent(element);
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_contact_card_record_fzn_contact_devices_listed_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_list_in_validate(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_list_in_check(view, NULL);
+}
+
+
 /* ---- struct fzn_contact_devices_revoked ---- */
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_REVOKED_SIZE_FIXED 6u

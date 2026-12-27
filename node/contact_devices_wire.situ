@@ -178,6 +178,39 @@ struct fzn_contact_devices_listed {
 	u8   entry[len];                        // an fzn_contact_device
 }
 
+// THE SAME BY SUMS, sec 2140. QUERY named a page of every device the answerer
+// held, every round, some 2 KiB each, and its `from` ended at 255. The asker
+// says here what it holds already: its devices cut into BUCKETS by their keys'
+// first bytes, a power of two, each bucket's sum the first 16 bytes of its
+// entries' hashes added modulo 2^128 (record/bucket_sum.h). The answer is the
+// entries of the buckets whose sums differ, so two hosts that agree cost each
+// other these sums and an empty list.
+struct fzn_contact_devices_sum {
+	u8   bytes[16];
+}
+
+// QUERY IN: a page of what `whose` names in the buckets that differ, from the
+// `from`th of them.
+struct fzn_contact_devices_query_in {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 82];
+	u8   whose [max = 1];                   // 0 this estate's hosts, 1 kept
+	u32  from;
+	u16  buckets [min = 1, max = 128];
+	fzn_contact_devices_sum sums[buckets];
+}
+
+// LIST IN: as many of them as fit.
+struct fzn_contact_devices_list_in {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 83];
+	u32  from;                              // the query's, echoed
+	u32  total;                             // devices the answerer holds in all
+	u8   count;
+	u8   more [max = 1];
+	fzn_contact_devices_listed entries[count];
+}
+
 // A CONTACT'S ROOT'S REVOCATIONS, sec 776, numbered 57 and 58 since sec 1005
 // (33 and 34 are messages' HOLDS and HOLDING, 49 a CALL): the asker wants the records the
 // answerer's root signed for the member capability -- revocations and

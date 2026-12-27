@@ -9905,6 +9905,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN ESTATE'S ROUND BY SUMS, ITS ROOT'S HOST IN TURNS, sec 2075.
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_estate_sums.py $(BUILD_DIR)/faults/fuzznetd
+	@# A CONTACT WHOSE ESTATE HAS THREE HUNDRED HOSTS, its devices told by sums, sec 2140.
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_contact_scale.py $(BUILD_DIR)/faults/fuzznetd
 	@# EMPTYING THE TRASH IN AN ESTATE OF FORTY, past a purge's 32 hosts, sec 2088.
 	@TMPDIR=/dev/shm timeout 1900 python3 tool/live_purge_wide.py $(BUILD_DIR)/faults/fuzznetd
 	@# THE RULES READ ON A CHANGE, THE SETTINGS' HASHES REMEMBERED WHOLE, THE

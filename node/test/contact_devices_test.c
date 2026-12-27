@@ -535,6 +535,130 @@ static int mix_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, 
 
 static const fzn_hash_ops_t HASH = { mix_hash, NULL };
 
+/* ---- a listing by sums, sec 2140 ------------------------------------------ */
+
+#define MANY 1000u
+static fzn_contact_device_t many[MANY], few[MANY + 40u];
+static uint8_t many_sums[MANY][16], few_sums[MANY + 40u][16];
+static size_t many_n, in_asks, in_bytes, plain_asks;
+static int older;
+
+static int many_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
+{
+	(void)ctx;
+	(void)first;
+	if (whose != FZN_CONTACT_DEVICES_HOSTS)
+		return 0;
+	out->at = many;
+	out->sums = (const uint8_t(*)[16])many_sums;
+	out->n = many_n;
+	return 1;
+}
+
+static int many_at(void *ctx, size_t i, fzn_contact_device_t *out)
+{
+	(void)ctx;
+	if (i >= many_n)
+		return 0;
+	*out = many[i];
+	return 1;
+}
+
+/* `held` ASKED ABOUT to its end, each device that came put into `few` past
+ * what is there: 1 where the query ended well. */
+static size_t few_n;
+
+static void take_few(void *ctx, const fzn_contact_device_t *d)
+{
+	size_t i;
+
+	(void)ctx;
+	taken_n++;
+	for (i = 0; i < few_n; i++)
+		if (memcmp(fzn_contact_device_key(&few[i]), fzn_contact_device_key(d), 32u) == 0)
+			break;
+	if (i == MANY)
+		return;
+	few[i] = *d;
+	few_n += i == few_n;
+}
+
+static int asked_by_sums(void)
+{
+	static uint8_t page[FZN_CONTACT_DEVICES_LIST_IN_MAX];
+	static fzn_contact_devices_querying_t q;
+	static uint8_t req[FZN_CONTACT_DEVICES_QUERY_IN_MAX];
+	fzn_contact_devices_set_t held;
+	size_t req_len = 0, len;
+	int ok, done = 0;
+
+	taken_n = in_asks = in_bytes = plain_asks = 0;
+	if (!fzn_contact_devices_summed(few, few_n, &HASH, few_sums) || !fzn_contact_devices_summed(many, many_n, &HASH, many_sums))
+		return 0;
+	held.at = few;
+	held.sums = (const uint8_t(*)[16])few_sums;
+	held.n = few_n;
+	ok = fzn_contact_devices_query_in_begin(&q, FZN_CONTACT_DEVICES_HOSTS, &held, owner, take_few, NULL, req, sizeof(req),
+	                                        &req_len);
+	while (ok && !done && in_asks < 2000u) {
+		in_asks++;
+		len = older ? 0u : fzn_contact_devices_query_in_answer(req, req_len, many_set, NULL, page, sizeof(page));
+		if (!len && (len = fzn_contact_devices_query_answer(req, req_len, many_at, NULL, NULL, page, sizeof(page))) != 0u)
+			plain_asks++;
+		/* ANYTHING ELSE IS REFUSED IN WORDS, as a host from before the sums refuses it. */
+		if (!len) {
+			memcpy(page, "\x11unsupported", 12u);
+			len = 12u;
+		}
+		in_bytes += req_len + len;
+		ok = fzn_contact_devices_query_step(&q, page, len, req, sizeof(req), &req_len, &done);
+	}
+	return ok && done;
+}
+
+static void test_a_listing_by_sums(void)
+{
+	uint8_t key[32];
+	size_t i;
+	int same = 1;
+
+	for (i = 0; i < MANY; i++) {
+		memset(key, 0x31, sizeof(key));
+		/* SPREAD as keys are. */
+		(void)mix_hash(NULL, key, 8u, (const uint8_t *)&i, sizeof(i));
+		device(&many[i], key, 1000u);
+	}
+	many_n = MANY;
+	few_n = 0;
+	older = 0;
+	CHECK(asked_by_sums() && few_n == MANY && taken_n == MANY,
+	      "a thousand devices asked by a host that holds none did not all come once: the plain listing ends at 255 (sec 2140)");
+	CHECK(asked_by_sums() && taken_n == 0u && in_asks == 1u && in_bytes < 2100u,
+	      "two hosts that hold the same thousand devices named some to each other (sec 2140)");
+	/* ONE CHANGED: its bucket alone, a few devices. */
+	many[500].port = 47001u;
+	memcpy(many[500].address, "10.0.0.1", 9u);
+	many[500].address_len = 8u;
+	CHECK(asked_by_sums() && taken_n >= 1u && taken_n < 40u && in_asks <= 3u, "one device moved brought more than its bucket");
+	for (i = 0; i < few_n; i++)
+		if (memcmp(fzn_contact_device_key(&few[i]), fzn_contact_device_key(&many[500]), 32u) == 0)
+			same = few[i].port == 47001u;
+	CHECK(same && asked_by_sums() && taken_n == 0u, "a device that moved was not taken as it moved");
+	/* ANOTHER OWNER'S DEVICES HELD are no part of what is asked of this one. */
+	for (i = 0; i < 40u && few_n < sizeof(few) / sizeof(few[0]); i++) {
+		few[few_n] = few[i];
+		few[few_n].owner[0] ^= 1u;
+		few_n++;
+	}
+	CHECK(asked_by_sums() && taken_n == 0u && in_asks == 1u, "devices held of another owner were summed as this one's");
+	/* A HOST FROM BEFORE: the plain listing in the same talk. */
+	many_n = 20u;
+	few_n = 0;
+	older = 1;
+	CHECK(asked_by_sums() && few_n == 20u && plain_asks, "a host that answers the sums in words was not asked plainly");
+	older = 0;
+}
+
 /* `issuer` revokes `grantee` of `cap`, its line at `cut` (NULL none). */
 static void revoked_by(uint8_t out[FZN_REVOCATION_LEN], const uint8_t issuer[32],
                        const fzn_cap_id_t *cap, const uint8_t grantee[32], uint64_t at,
@@ -2052,6 +2176,7 @@ int main(void)
 	test_what_makes_one_hold();
 	test_the_store();
 	test_the_messages();
+	test_a_listing_by_sums();
 	test_thousands_of_devices();
 	test_a_contacts_revocations();
 	test_the_revoked_messages();

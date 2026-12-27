@@ -212,6 +212,61 @@ static void test_fzn_contact_devices_query_hosts(void **state)
 	situ_check_bytes(buf, vector_fzn_contact_devices_query_hosts, sizeof(buf));
 }
 
+/* fzn_contact_devices_query_in / two_buckets */
+static const uint8_t vector_fzn_contact_devices_query_in_two_buckets[41u] = {
+	0x0B, 0x52, 0x01, 0x00, 0x00, 0x01, 0x02, 0x00, 0x02, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+};
+
+static void test_fzn_contact_devices_query_in_two_buckets(void **state)
+{
+	uint8_t     buf[41u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_contact_devices_query_in_two_buckets, sizeof(buf));
+	situ_msg_init(&msg, buf, 41u);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_query_in_view(&msg, 0, 41u, &view), SITU_OK);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_query_in_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contact_devices_wire_fzn_contact_devices_query_in_version_set(view, fzn_contact_devices_wire_fzn_contact_devices_query_in_version_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_query_in_type_set(view, fzn_contact_devices_wire_fzn_contact_devices_query_in_type_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_set(view, fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_query_in_from_set(view, fzn_contact_devices_wire_fzn_contact_devices_query_in_from_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_query_in_buckets_set(&msg, view, fzn_contact_devices_wire_fzn_contact_devices_query_in_buckets_get(view));
+	situ_check_bytes(buf, vector_fzn_contact_devices_query_in_two_buckets, sizeof(buf));
+}
+
+/* fzn_contact_devices_list_in / alike */
+static const uint8_t vector_fzn_contact_devices_list_in_alike[12u] = {
+	0x0B, 0x53, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE8, 0x00, 0x00,
+};
+
+static void test_fzn_contact_devices_list_in_alike(void **state)
+{
+	uint8_t     buf[12u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_contact_devices_list_in_alike, sizeof(buf));
+	situ_msg_init(&msg, buf, 12u);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_list_in_view(&msg, 0, 12u, &view), SITU_OK);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_list_in_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contact_devices_wire_fzn_contact_devices_list_in_version_set(view, fzn_contact_devices_wire_fzn_contact_devices_list_in_version_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_list_in_type_set(view, fzn_contact_devices_wire_fzn_contact_devices_list_in_type_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_list_in_from_set(view, fzn_contact_devices_wire_fzn_contact_devices_list_in_from_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_list_in_total_set(view, fzn_contact_devices_wire_fzn_contact_devices_list_in_total_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_list_in_count_set(&msg, view, fzn_contact_devices_wire_fzn_contact_devices_list_in_count_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_list_in_more_set(view, fzn_contact_devices_wire_fzn_contact_devices_list_in_more_get(view));
+	situ_check_bytes(buf, vector_fzn_contact_devices_list_in_alike, sizeof(buf));
+}
+
 /* fzn_contact_devices_news / news */
 static const uint8_t vector_fzn_contact_devices_news_news[FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_NEWS_SIZE_FIXED] = {
 	0x0B, 0x48,
@@ -392,6 +447,8 @@ int main(void)
 		situ_check_case(test_fzn_contact_devices_offer_bare),
 		situ_check_case(test_fzn_contact_devices_taken_taken),
 		situ_check_case(test_fzn_contact_devices_query_hosts),
+		situ_check_case(test_fzn_contact_devices_query_in_two_buckets),
+		situ_check_case(test_fzn_contact_devices_list_in_alike),
 		situ_check_case(test_fzn_contact_devices_news_news),
 		situ_check_case(test_fzn_contact_devices_told_record),
 		situ_check_case(test_fzn_contact_devices_line_told_line),

@@ -15146,40 +15146,158 @@ static fzn_contact_device_err_t devices_list(struct devices_room *r, size_t *n)
 	return err;
 }
 
-static struct devices_room devices_page;
-static size_t devices_page_n;
+/* WHAT A LISTING IS READ FROM, sec 2140: the estate's hosts, and the contacts'
+ * devices kept, EACH ITS OWN. One room held both, filled at a talk's first page
+ * and read by the ones after, so a contact's host paging this estate's hosts
+ * while a sibling paged the devices kept here was given other contacts' devices
+ * from the second page on. And each device's sum beside it. Listed again where
+ * something it is read from has moved, or a minute has passed, and not at every
+ * first page: a thousand hosts' chains read from the store for each asker. */
+struct devices_page {
+	struct devices_room room;
+	uint8_t (*sums)[16];
+	size_t sums_cap, n;
+	int listed, summed;
+	uint64_t made_ms, revocations, stamps[8];
+};
+static struct devices_page hosts_page, kept_page;
+#define DEVICES_LIST_AGAIN_MS 60000u
+
+/* 1 where `p` is as it was listed from `slots`, its stamps now taken either way. */
+static int devices_page_stands(struct devices_page *p, const fzn_persist_slot_t *slots, size_t n_slots)
+{
+	const fzn_persist_ops_t *store = node_apply.store;
+	const uint64_t now = mono_ms(), revocations = fzn_revocation_generation(node_apply.revocations);
+	int same = p->listed && now < p->made_ms + DEVICES_LIST_AGAIN_MS && revocations == p->revocations;
+	size_t i;
+
+	for (i = 0; i < n_slots; i++) {
+		const uint64_t stamp = store && store->stamp ? store->stamp(store->ctx, slots[i]) : 0u;
+
+		same = same && stamp && stamp == p->stamps[i];
+		p->stamps[i] = stamp;
+	}
+	p->revocations = revocations;
+	if (!same) {
+		p->made_ms = now;
+		p->listed = 1;
+		p->summed = 0;
+		p->n = 0;
+	}
+	return same;
+}
+
+static void hosts_page_list(void)
+{
+	static const fzn_persist_slot_t from[] = { FZN_PERSIST_SETTING,       FZN_PERSIST_GRANT,          FZN_PERSIST_ROOT_CHANGE,
+		                                   FZN_PERSIST_ADMIN_CONFIRM, FZN_PERSIST_SIBLING_PREKEY, FZN_PERSIST_VOTE,
+		                                   FZN_PERSIST_SUCCESSION,    FZN_PERSIST_TRUSTED };
+	static struct key_room counting;
+	uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
+	size_t n = 0;
+
+	_Static_assert(sizeof(from) / sizeof(from[0]) <= sizeof(hosts_page.stamps) / sizeof(hosts_page.stamps[0]),
+	               "a stamp for each slot the estate's hosts are listed from");
+	if (devices_page_stands(&hosts_page, from, sizeof(from) / sizeof(from[0])))
+		return;
+	/* ROOM FOR EVERY HOST OF THE ESTATE, sec 775, as `own_devices` sizes
+	 * its own: the page's 128 cut the hosts offered a contact there and
+	 * said nothing, `estate_devices` filling what it is given. */
+	if (siblings_list(&counting, &keys, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		n = 0;
+	hosts_page.n = devices_grow(&hosts_page.room, n + 1u) ? persons_devices(hosts_page.room.at, hosts_page.room.cap, 1) : 0u;
+	say(FZN_ENTRY_DEBUG, "contact/devices", "this estate's hosts listed for its contacts: %zu", hosts_page.n);
+}
+
+static void kept_page_list(void)
+{
+	static const fzn_persist_slot_t from[] = { FZN_PERSIST_CONTACT_DEVICE };
+
+	if (!devices_page_stands(&kept_page, from, 1u)
+	    && devices_list(&kept_page.room, &kept_page.n) != FZN_CONTACT_DEVICE_OK)
+		kept_page.n = 0;
+}
+
+/* `whose` DEVICES AND THEIR SUMS, for a listing by sums (sec 2140): 0 where they
+ * could not be summed, and the plain listing serves. */
+static int devices_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
+{
+	struct devices_page *p = whose == FZN_CONTACT_DEVICES_HOSTS ? &hosts_page : &kept_page;
+
+	(void)ctx;
+	if (first || !p->listed) {
+		if (whose == FZN_CONTACT_DEVICES_HOSTS)
+			hosts_page_list();
+		else
+			kept_page_list();
+	}
+	if (!p->summed) {
+		if (p->n > p->sums_cap) {
+			uint8_t (*more)[16] = calloc(p->n + p->n / 4u, sizeof(*more));
+
+			if (!more) {
+				say(FZN_ENTRY_WARNING, "contact/devices", "no memory to sum %zu contact devices: they are listed whole", p->n);
+				return 0;
+			}
+			free(p->sums);
+			p->sums = more;
+			p->sums_cap = p->n + p->n / 4u;
+		}
+		if (!contact_hash_ops || !fzn_contact_devices_summed(p->room.at, p->n, contact_hash_ops, p->sums)) {
+			say(FZN_ENTRY_WARNING, "contact/devices", "%zu contact devices would not sum: they are listed whole", p->n);
+			return 0;
+		}
+		p->summed = 1;
+	}
+	out->at = p->room.at;
+	out->sums = (const uint8_t(*)[16])p->sums;
+	out->n = p->n;
+	return 1;
+}
+
+/* A MEMBER ASKS FOR THE KEPT ALONE, and a contact for the hosts. */
+static int kept_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
+{
+	return whose == FZN_CONTACT_DEVICES_KEPT && devices_set(ctx, whose, first, out);
+}
+
+static int hosts_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
+{
+	return whose == FZN_CONTACT_DEVICES_HOSTS && devices_set(ctx, whose, first, out);
+}
+
+/* WHAT IS KEPT HERE ASKED ABOUT by sums, of `owner`'s alone where it is given;
+ * plainly where it cannot be summed. */
+static int devices_query_begin(fzn_contact_devices_querying_t *q, int whose, const uint8_t *owner,
+                               void (*take)(void *ctx, const fzn_contact_device_t *d), void *take_ctx, uint8_t *request,
+                               size_t cap, size_t *len)
+{
+	fzn_contact_devices_set_t held;
+
+	return (devices_set(NULL, FZN_CONTACT_DEVICES_KEPT, 1, &held)
+	        && fzn_contact_devices_query_in_begin(q, whose, &held, owner, take, take_ctx, request, cap, len))
+	       || fzn_contact_devices_query_begin(q, whose, take, take_ctx, request, cap, len);
+}
 
 static int hosts_at(void *ctx, size_t i, fzn_contact_device_t *out)
 {
 	(void)ctx;
-	/* ROOM FOR EVERY HOST OF THE ESTATE, sec 775, as `own_devices` sizes
-	 * its own: the page's 128 cut the hosts offered a contact there and
-	 * said nothing, `estate_devices` filling what it is given. */
-	if (i == 0) {
-		static struct key_room counting;
-		uint8_t (*keys)[FZN_PUBKEY_LEN] = NULL;
-		size_t n = 0;
-
-		if (siblings_list(&counting, &keys, &n, 0u) != FZN_NODE_SIBLINGS_OK)
-			n = 0;
-		devices_page_n = devices_grow(&devices_page, n + 1u)
-		                 ? persons_devices(devices_page.at, devices_page.cap, 1)
-		                 : 0u;
-	}
-	if (i >= devices_page_n)
+	if (i == 0)
+		hosts_page_list();
+	if (i >= hosts_page.n)
 		return 0;
-	*out = devices_page.at[i];
+	*out = hosts_page.room.at[i];
 	return 1;
 }
 
 static int kept_at(void *ctx, size_t i, fzn_contact_device_t *out)
 {
 	(void)ctx;
-	if (i == 0 && devices_list(&devices_page, &devices_page_n) != FZN_CONTACT_DEVICE_OK)
-		devices_page_n = 0;
-	if (i >= devices_page_n)
+	if (i == 0)
+		kept_page_list();
+	if (i >= kept_page.n)
 		return 0;
-	*out = devices_page.at[i];
+	*out = kept_page.room.at[i];
 	return 1;
 }
 
@@ -16005,6 +16123,8 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 		if (!n)
 			n = fzn_contact_rows_answer(request, request_len, kept_row_at, NULL, reply,
 			                            reply_cap);
+		if (!n)
+			n = fzn_contact_devices_query_in_answer(request, request_len, kept_set, NULL, reply, reply_cap);
 		return n ? n
 		         : fzn_contact_devices_query_answer(request, request_len, NULL, kept_at, NULL,
 		                                            reply, reply_cap);
@@ -16070,6 +16190,8 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	}
 	if (!n)
 		n = fzn_contact_acts_answer(request, request_len, act_log_at, NULL, reply, reply_cap);
+	if (!n)
+		n = fzn_contact_devices_query_in_answer(request, request_len, hosts_set, NULL, reply, reply_cap);
 	return n ? n
 	         : fzn_contact_devices_query_answer(request, request_len, hosts_at, NULL, NULL,
 	                                            reply, reply_cap);
@@ -24680,7 +24802,7 @@ static size_t address_local(fzn_origin_t origin, const fzn_request_t *request, c
  * they kept, every contact device kept paired here, and the targets
  * rebuilt. */
 /* A MEMBER'S KEPT DEVICES, asked as a conversation of the round. sec 636. */
-_Static_assert(FZND_PULL_REPLY_MAX >= FZN_CONTACT_DEVICES_REPLY_MAX,
+_Static_assert(FZND_PULL_REPLY_MAX >= FZN_CONTACT_DEVICES_REPLY_MAX && FZND_PULL_REPLY_MAX >= FZN_CONTACT_DEVICES_LIST_IN_MAX,
                "a devices page fits the round's answers");
 
 /* FIRST THE CONTACTS' REVOCATIONS THE MEMBER SAVED, sec 780, and its
@@ -24689,9 +24811,7 @@ _Static_assert(FZND_PULL_REPLY_MAX >= FZN_CONTACT_DEVICES_REPLY_MAX,
 struct devices_talk {
 	fzn_node_talk_t talk;
 	struct meter m;
-	uint8_t request[FZN_CONTACT_DEVICES_REVOKED_LEN > FZN_CONTACT_DEVICES_QUERY_LEN
-	                        ? FZN_CONTACT_DEVICES_REVOKED_LEN
-	                        : FZN_CONTACT_DEVICES_QUERY_LEN];
+	uint8_t request[FZN_CONTACT_DEVICES_QUERY_IN_MAX]; /* the longest of the three it asks */
 	int revoked, rows;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_rows_querying_t wq;
@@ -24773,8 +24893,8 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		if (!reply)
 			return 0;
 		dt->rows = 0;
-		if (!fzn_contact_devices_query_begin(&dt->q, FZN_CONTACT_DEVICES_KEPT, take_kept,
-		                                     &contacts_kept, request, cap, request_len))
+		if (!devices_query_begin(&dt->q, FZN_CONTACT_DEVICES_KEPT, NULL, take_kept, &contacts_kept, request, cap,
+		                         request_len))
 			return 0;
 		meter_asked(&dt->m, *request_len);
 		return 1;
@@ -24821,7 +24941,7 @@ struct contact_talk {
 	size_t n_hosts, at;
 	int phase, ok;
 	int by_relay; /* its hosts tried that way, none having answered directly */
-	size_t offered;
+	size_t offered, offers; /* own devices gone through, and those of them offered */
 	/* THE RECORDS OF ITS ESTATE'S TRUSTED SET TOLD SO FAR, where this host finds it in a
 	 * fight (sec 2032). */
 	size_t told;
@@ -24853,7 +24973,8 @@ struct contact_talk {
 	size_t cut_keys_room, n_cut_keys, cut_key_at;
 	struct hosts_taking ht;
 	uint64_t now;
-	uint8_t request[FZN_CONTACT_DEVICES_OFFER_MAX];
+	uint8_t request[FZN_CONTACT_DEVICES_OFFER_MAX > FZN_CONTACT_DEVICES_QUERY_IN_MAX ? FZN_CONTACT_DEVICES_OFFER_MAX
+	                                                                                 : FZN_CONTACT_DEVICES_QUERY_IN_MAX];
 };
 enum {
 	CONTACT_OFFER = 1,
@@ -25178,6 +25299,7 @@ static void routing_quiet_set(const uint8_t contact[FZN_PUBKEY_LEN], uint64_t no
 }
 static struct contact_talk *contact_talks; /* ct_cap + FZN_NODE_RECEIVED_MAX */
 static size_t n_contact_talks;
+static int heap_room(void **table, size_t *cap, size_t want, size_t size);
 /* THIS USER'S OWN DEVICES, offered to each contact: as many as the
  * siblings and this node, grown before each round fills them. sec 704. */
 static fzn_contact_device_t *contact_own;
@@ -25201,6 +25323,104 @@ static size_t own_devices(void)
 		}
 	}
 	return contact_own ? persons_devices(contact_own, contact_own_cap, 0) : 0u;
+}
+
+/* THE OFFERS IN TURN, sec 2140: every host offered every device of its estate to
+ * every contact each round, a request each -- at 1000 hosts a million offers a
+ * minute to one contact, and a thousand round trips in a row at each of them.
+ * Past FZND_OFFERS_A_ROUND others, a round offers this device, those whose
+ * entry has moved since the contact last answered, and the next few in turn; a
+ * contact also asks for the whole estate's hosts by sums, so an offer only
+ * brings it one sooner. Of each own device, when its entry last moved. */
+#define FZND_OFFERS_A_ROUND 8u
+static struct own_mark {
+	uint8_t key[FZN_PUBKEY_LEN], sum[16];
+	uint64_t moved; /* the offer round it was new or changed in; 0 as it was first listed */
+} *own_marks;
+static size_t n_own_marks;
+static uint64_t offer_rounds;
+static struct offer_turn {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t through; /* the offer round it last answered in */
+	size_t next;
+} *offer_turns;
+static size_t n_offer_turns, offer_turns_cap;
+
+static void own_devices_marked(void)
+{
+	static uint8_t (*sums)[16];
+	static size_t sums_cap;
+	struct own_mark *marks;
+	size_t i, j, at = 0;
+
+	offer_rounds++;
+	if (n_contact_own <= 1u + FZND_OFFERS_A_ROUND) {
+		n_own_marks = 0;
+		return;
+	}
+	if (!heap_room((void **)&sums, &sums_cap, n_contact_own, sizeof(*sums)) || !contact_hash_ops
+	    || !(marks = calloc(n_contact_own, sizeof(*marks)))) {
+		say(FZN_ENTRY_WARNING, "contact/devices", "no memory to tell which of %zu own devices moved: each contact is offered "
+		    "them in turn alone", n_contact_own);
+		n_own_marks = 0;
+		return;
+	}
+	if (!fzn_contact_devices_summed(contact_own, n_contact_own, contact_hash_ops, sums))
+		memset(sums, 0, n_contact_own * sizeof(*sums));
+	for (i = 0; i < n_contact_own; i++) {
+		memcpy(marks[i].key, fzn_contact_device_key(&contact_own[i]), FZN_PUBKEY_LEN);
+		memcpy(marks[i].sum, sums[i], sizeof(marks[i].sum));
+		/* BOTH LISTED IN ONE ORDER, so the one before is at or just past the last found. */
+		for (j = 0; j < n_own_marks && memcmp(own_marks[(at + j) % n_own_marks].key, marks[i].key, FZN_PUBKEY_LEN) != 0; j++)
+			;
+		if (j == n_own_marks) {
+			marks[i].moved = n_own_marks ? offer_rounds : 0u;
+			continue;
+		}
+		at = (at + j) % n_own_marks;
+		marks[i].moved = memcmp(own_marks[at].sum, marks[i].sum, sizeof(marks[i].sum)) ? offer_rounds : own_marks[at].moved;
+	}
+	free(own_marks);
+	own_marks = marks;
+	n_own_marks = n_contact_own;
+}
+
+static struct offer_turn *offer_turn_of(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_offer_turns; i++)
+		if (memcmp(offer_turns[i].contact, contact, FZN_PUBKEY_LEN) == 0)
+			return &offer_turns[i];
+	if (!heap_room((void **)&offer_turns, &offer_turns_cap, n_offer_turns + 1u, sizeof(*offer_turns)))
+		return NULL;
+	memset(&offer_turns[n_offer_turns], 0, sizeof(*offer_turns));
+	memcpy(offer_turns[n_offer_turns].contact, contact, FZN_PUBKEY_LEN);
+	offer_turns[n_offer_turns].through = offer_rounds;
+	return &offer_turns[n_offer_turns++];
+}
+
+/* WHETHER OWN DEVICE `i` IS OFFERED `contact` this round. */
+static int offer_due(const uint8_t contact[FZN_PUBKEY_LEN], size_t i)
+{
+	const size_t others = n_contact_own - 1u;
+	const struct offer_turn *t;
+
+	if (n_contact_own <= 1u + FZND_OFFERS_A_ROUND || i == 0u || !(t = offer_turn_of(contact)))
+		return 1;
+	return (i < n_own_marks && own_marks[i].moved > t->through)
+	       || (i - 1u + others - t->next % others) % others < FZND_OFFERS_A_ROUND;
+}
+
+/* `contact` ANSWERED THE ROUND'S: the next in turn from here. */
+static void offers_answered(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	struct offer_turn *t;
+
+	if (n_contact_own <= 1u + FZND_OFFERS_A_ROUND || !(t = offer_turn_of(contact)))
+		return;
+	t->through = offer_rounds;
+	t->next = (t->next + FZND_OFFERS_A_ROUND) % (n_contact_own - 1u);
 }
 
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -25394,6 +25614,8 @@ static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, s
 		}
 		ct->disown_at++;
 	}
+	while (ct->phase == CONTACT_OFFER && ct->offered < n_contact_own && !offer_due(ct->contact, ct->offered))
+		ct->offered++;
 	if (ct->phase == CONTACT_OFFER && ct->offered < n_contact_own)
 		return fzn_contact_devices_offer_request(&contact_own[ct->offered], request, cap, len);
 	/* THE CONTACT'S ROOT'S RECORDS BEFORE ITS HOSTS, sec 776, so a host it
@@ -25430,8 +25652,7 @@ static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, s
 		                                    ct, request, cap, len);
 	if (ct->phase == CONTACT_ACTS) {
 		ct->phase = CONTACT_QUERY;
-		return fzn_contact_devices_query_begin(&ct->q, FZN_CONTACT_DEVICES_HOSTS, take_host,
-		                                       &ct->ht, request, cap, len);
+		return devices_query_begin(&ct->q, FZN_CONTACT_DEVICES_HOSTS, ct->contact, take_host, &ct->ht, request, cap, len);
 	}
 	if (cap < 2u)
 		return 0;
@@ -25539,6 +25760,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		if (fzn_contact_devices_offer_reply(reply, reply_len) < 0)
 			return 0;
 		ct->offered++;
+		ct->offers++;
 	} else if (ct->phase == CONTACT_REVOKED) {
 		/* AN ANSWER THAT IS NO PAGE OF RECORDS -- a host older than sec 776
 		 * -- moves on to the hosts: the exchange stands without them, as it
@@ -25707,6 +25929,7 @@ static int contact_talk_begin(struct contact_talk *ct)
 		/* A HOST TAKEN ON ITS CARD'S WORD IS OFFERED NOTHING, sec 1995: this user's devices
 		 * are told only to one known to be the contact's. */
 		ct->offered = worded_target(pt) ? n_contact_own : 0u;
+		ct->offers = 0;
 		ct->ht.contact = ct->contact;
 		ct->ht.asked = pt->pairing.node;
 		ct->ht.host = ct->names[ct->at];
@@ -25737,8 +25960,10 @@ static void contact_talk_over(void *ctx)
 			heard_heard(ct->hosts[ct->at]->pairing.node, 1);
 		if (ct->ht.kept)
 			say(FZN_ENTRY_DEBUG, "contact/devices",
-			    "%zu device(s) offered to %s, %zu host(s) kept", n_contact_own,
+			    "%zu device(s) offered to %s, %zu host(s) kept", ct->offers,
 			    ct->names[ct->at], ct->ht.kept);
+		if (!worded_target(ct->hosts[ct->at]))
+			offers_answered(ct->contact);
 		contacts_asked++;
 		met_add(ct->hosts[ct->at]->pairing.node);
 		return;
@@ -25872,7 +26097,7 @@ static void contact_hosts_turned(struct contact_talk *ct, size_t turn)
 static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 {
 	static size_t contact_turn;
-	size_t i, k;
+	size_t i, k, n_known_contacts;
 
 	contacts_asked = 0;
 	contacts_kept = 0;
@@ -25895,7 +26120,6 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 	/* EACH STANDING CONTACT ONCE, its hosts in the order the round tried
 	 * them: a conversation through the first, the next when it does not
 	 * answer, every contact at once (sec 636). */
-	n_contact_own = own_devices();
 	for (i = 0; i < nshares_in + ncontact_targets; i++) {
 		struct pull_target *pt = i < nshares_in ? &shares_in[i].pt
 		                                        : &contact_targets[i - nshares_in].pt;
@@ -25926,6 +26150,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 			ct->names[ct->n_hosts++] = host;
 		}
 	}
+	n_known_contacts = n_contact_talks;
 	/* AND EACH HOST TAKEN ON ITS CARD'S WORD, sec 1995, a talk of its own: its contact has
 	 * no host kept, or it would not be one. And each dropped as taken out, sec 2032, a talk
 	 * of its own beside the contact's: what its kept hosts say is what it is asked against. */
@@ -25938,6 +26163,17 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		ct->now = now;
 		ct->hosts[ct->n_hosts] = &worded_targets[i].pt;
 		ct->names[ct->n_hosts++] = worded_targets[i].host;
+	}
+	/* THIS USER'S OWN DEVICES FOR THE CONTACTS THERE ARE, sec 2140: a 2.4 KiB record a
+	 * sibling, its chain read from the store, was made each round and kept, in an estate of
+	 * no contacts too. One asked on its card's word alone is offered none. */
+	if (n_known_contacts != 0u) {
+		n_contact_own = own_devices();
+		own_devices_marked();
+	} else {
+		free(contact_own);
+		contact_own = NULL;
+		n_contact_own = contact_own_cap = 0;
 	}
 	contact_turn++;
 	for (k = 0; k < n_contact_talks; k++) {

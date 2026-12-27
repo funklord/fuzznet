@@ -107414,3 +107414,41 @@ of that bucket is gone by then, and asking again is what the next round is.
   SCALE_WINDOW=300`, each with `SCALE_ARGS="--log-segment 4194304"`.
 - Private memory a member is in two groups at 300, 12 MiB and 22-24: which mapping holds the ten
   is what the member of most now shows; not read yet.
+
+## 2140. A contact's devices compared by sums, and offered in turn, 2026-12-27 {#contact-devices-by-sums}
+
+Status:  settled 2026-12-27
+Decides: contact-devices-by-sums
+
+**Why.** A person's devices are listed to each contact every round, whole. Measured with a
+contact of an estate of 300 (`live_contact_scale.py`, new, at the parent): 123.0 KiB a round to a
+contact with nothing new, and the person's own host offered each of its 300 devices again in every
+round. Each side of a contact between two estates of a thousand would move some 400 KiB a round.
+
+**What.**
+- `QUERY_IN` 82 and `LIST_IN` 83 (`contact_devices_wire.situ`): the asker sends how many devices
+  it holds in each of up to 128 buckets of the keys, as sums (`record/bucket_sum.h`), and is
+  answered with the devices of the buckets that differ. An older host answers in words and is
+  asked the whole list, as before.
+- A device tells a contact of itself, of each own device changed since that contact last
+  answered, and of eight others in turn (`own_devices_marked`, `offer_due`), where it told all. The
+  list of them, 2.4 KiB a sibling, is made only where there is a contact (sec 2123, *Left*).
+
+**A fault found, and mended.** The pages a contact reads were kept in one place for the estate's
+hosts and for the devices kept of other people: a contact paging through hosts while a sibling
+paged through what was kept was given its next page from the other list -- other contacts'
+devices, which it had no business with. Two places now, `hosts_page` and `kept_page`.
+
+*Rejected:* a stamp of the whole list -- one device's new address would send all 300 again.
+
+**Measured.** `live_contact_scale.py`, a person of 301 hosts and a contact: 8.2 KiB a round with
+nothing new (123.0 before); all 301 known 5 s after they met (10 before); a host joined since
+known within a round.
+
+**Tests.** `contact_devices_test` `test_a_listing_by_sums`; `live_contact_scale.py` a, b and c.
+Sabotage, each applied by hand: `contact-sums-pages-on`,
+`contact-listing-not-by-bucket`, `contact-sums-of-everybody`, `contact-older-host-given-up`
+(`contact_devices_test`) and `contact-offers-all` (`live_contact_scale` b). The two pages apart are
+held by no test: it wants a contact and a sibling paging at the same moment.
+
+**Left:** nothing of this.

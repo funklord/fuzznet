@@ -27021,8 +27021,8 @@ SABOTAGES = [
 	(
 		"contact-devices-step-pages-on",
 		"node/contact_devices.c",
-		"\tif (!more)\n\t\treturn 1;\n\tq->from += n;\n",
-		"\tif (1)\n\t\treturn 1;\n\tq->from += n;\n",
+		"\tif (!more)\n\t\treturn 1;\n\tq->from += n;\n\t/* WHERE",
+		"\tif (1)\n\t\treturn 1;\n\tq->from += n;\n\t/* WHERE",
 		"a devices query by steps takes the first page alone, and the devices listed after it are never kept -- sec 636",
 	),
 	(
@@ -36500,6 +36500,41 @@ SABOTAGES = [
 		"\tif (c->rows[at].owner && c->rows[at].let_go) {\n",
 		"\tif (0 && c->rows[at].owner && c->rows[at].let_go) {\n",
 		"what a failed talk had claimed is taken by no other that round, and waits a round for nothing; buckets_test -- sec 2139",
+	),
+	(
+		"contact-sums-pages-on",
+		"node/contact_devices.c",
+		"\tif (!more)\n\t\treturn 1;\n\tq->from += n;\n\t*done = 0;\n",
+		"\tif (1)\n\t\treturn 1;\n\tq->from += n;\n\t*done = 0;\n",
+		"of the devices that differ the first page alone is taken, and an estate of hundreds comes in a page a round -- sec 2140",
+	),
+	(
+		"contact-listing-not-by-bucket",
+		"node/contact_devices.c",
+		"\t\tif (!fzn_bucket_wanted(wanted, device_bucket(&set.at[i], buckets)) || seen++ < from)\n",
+		"\t\tif (seen++ < from)\n",
+		"a contact is listed every device of the estate each round, as before the sums; contact_devices_test, live_contact_scale b -- sec 2140",
+	),
+	(
+		"contact-sums-of-everybody",
+		"node/contact_devices.c",
+		"\t\tif (!owner || memcmp(held->at[i].owner, owner, FZN_PUBKEY_LEN) == 0)\n\t\t\tfzn_bucket_sum_add(q->sums",
+		"\t\tif (1)\n\t\t\tfzn_bucket_sum_add(q->sums",
+		"devices held of another contact are summed as this one's, and no two hosts ever agree; contact_devices_test -- sec 2140",
+	),
+	(
+		"contact-older-host-given-up",
+		"node/contact_devices.c",
+		"\t\t/* A HOST FROM BEFORE THE SUMS, which answers in words: asked for all of it. */\n\t\tq->buckets = 0;\n",
+		"\t\t/* A HOST FROM BEFORE THE SUMS, which answers in words: asked for all of it. */\n\t\treturn 0;\n",
+		"a contact whose host is from before the sums is never asked for its devices; contact_devices_test -- sec 2140",
+	),
+	(
+		"contact-offers-all",
+		"node/daemon.c",
+		"\tif (n_contact_own <= 1u + FZND_OFFERS_A_ROUND || i == 0u || !(t = offer_turn_of(contact)))\n\t\treturn 1;\n",
+		"\tif (1 || n_contact_own <= 1u + FZND_OFFERS_A_ROUND || i == 0u || !(t = offer_turn_of(contact)))\n\t\treturn 1;\n",
+		"every host offers every device of its estate to every contact each round; live_contact_scale b -- sec 2140",
 	),
 	(
 		"root-never-rests",

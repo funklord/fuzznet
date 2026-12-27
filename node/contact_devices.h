@@ -177,6 +177,9 @@ fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store
 /* TOLD, sec 2032: a record of the asked host's own estate's trusted set, as the asker
  * holds it, answered TAKEN. */
 #define FZN_CONTACT_DEVICES_TOLD 73u
+/* THE LISTING BY SUMS, sec 2140: QUERY and LIST, the asker saying what it holds. */
+#define FZN_CONTACT_DEVICES_QUERY_IN 82u
+#define FZN_CONTACT_DEVICES_LIST_IN 83u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u
@@ -239,11 +242,23 @@ int fzn_contact_devices_query(int whose, fzn_contact_devices_ask_t ask, void *ct
  * `take`, and writes the next page's or sets `*done`. 0 from a step on no
  * answer or nonsense, which ends it, as above. `count` is the struct's. A
  * reply may be FZN_CONTACT_DEVICES_REPLY_MAX bytes. */
+#define FZN_CONTACT_DEVICES_BUCKETS_MAX 128u
+#define FZN_CONTACT_DEVICES_BUCKET_DEVICES 4u
+#define FZN_CONTACT_DEVICES_QUERY_IN_HEAD_LEN 9u
+#define FZN_CONTACT_DEVICES_QUERY_IN_MAX (FZN_CONTACT_DEVICES_QUERY_IN_HEAD_LEN + FZN_CONTACT_DEVICES_BUCKETS_MAX * 16u)
+#define FZN_CONTACT_DEVICES_LIST_IN_HEAD_LEN 12u
+/* The largest LIST IN written: a dozen of the usual entries a page. */
+#define FZN_CONTACT_DEVICES_LIST_IN_MAX 16384u
+
 typedef struct fzn_contact_devices_querying {
 	int whose, live;
 	void (*take)(void *ctx, const fzn_contact_device_t *d);
 	void *take_ctx;
 	size_t from, count;
+	/* BY SUMS, sec 2140: how many, 0 for a plain QUERY; and the sums of what
+	 * this host holds. */
+	uint32_t buckets;
+	uint8_t sums[FZN_CONTACT_DEVICES_BUCKETS_MAX][16];
 } fzn_contact_devices_querying_t;
 
 int fzn_contact_devices_query_begin(fzn_contact_devices_querying_t *q, int whose,
@@ -254,6 +269,34 @@ int fzn_contact_devices_query_begin(fzn_contact_devices_querying_t *q, int whose
 int fzn_contact_devices_query_step(fzn_contact_devices_querying_t *q, const uint8_t *reply,
                                    size_t reply_len, uint8_t *request, size_t cap,
                                    size_t *request_len, int *done);
+
+/* DEVICES AND WHAT EACH SUMS AS, sec 2140: `sums[i]` the first 16 bytes of the
+ * hash of `at[i]` encoded, filled by `fzn_contact_devices_summed` (0 where one
+ * would not encode or hash). */
+typedef struct fzn_contact_devices_set {
+	const fzn_contact_device_t *at;
+	const uint8_t (*sums)[16];
+	size_t n;
+} fzn_contact_devices_set_t;
+
+int fzn_contact_devices_summed(const fzn_contact_device_t *at, size_t n, const fzn_hash_ops_t *hash, uint8_t (*sums)[16]);
+
+/* THE QUERY BEGUN BY SUMS: `held` what this host holds of it -- those of
+ * `owner` alone where it is given -- so that what comes is what differs, no
+ * device named twice by two hosts that agree, and no end at 255. Stepped by
+ * `fzn_contact_devices_query_step`; a host that answers it with anything but
+ * a LIST IN, one before it, is asked the plain QUERY in the same talk.
+ * `request` holds FZN_CONTACT_DEVICES_QUERY_IN_MAX. */
+int fzn_contact_devices_query_in_begin(fzn_contact_devices_querying_t *q, int whose, const fzn_contact_devices_set_t *held,
+                                       const uint8_t *owner, void (*take)(void *ctx, const fzn_contact_device_t *d),
+                                       void *take_ctx, uint8_t *request, size_t cap, size_t *request_len);
+
+/* A QUERY IN, answered from what `set_of` gives for `whose` -- `first` for a
+ * talk's first page, when it may list afresh -- 0 where it will not answer that.
+ * 0 for anything that is not a QUERY IN. */
+size_t fzn_contact_devices_query_in_answer(const uint8_t *request, size_t request_len,
+                                           int (*set_of)(void *ctx, int whose, int first, fzn_contact_devices_set_t *out),
+                                           void *ctx, uint8_t *reply, size_t reply_cap);
 
 /* A QUERY, answered: `entry_at` fills the `i`th entry of what `whose`
  * asks for, 0 past the last. As many as fit from `from`, and whether more

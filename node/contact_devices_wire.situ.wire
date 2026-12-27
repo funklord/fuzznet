@@ -136,6 +136,15 @@ struct fzn_contact_devices_list size=5..16711940
   @0x0004   1         u8         more  max=1
   @0x0005   0..16711935 fzn_contact_devices_listed entries  sized-by=count
 
+struct fzn_contact_devices_list_in size=12..16711947
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=83
+  @0x0002   4         u32        from  big
+  @0x0006   4         u32        total  big
+  @0x000a   1         u8         count
+  @0x000b   1         u8         more  max=1
+  @0x000c   0..16711935 fzn_contact_devices_listed entries  sized-by=count
+
 struct fzn_contact_devices_listed size=2..65537
   @0x0000   2         u16        len  big
   @0x0002   0..65535  u8         entry  sized-by=len
@@ -155,6 +164,14 @@ struct fzn_contact_devices_query size=4
   @0x0002   1         u8         from
   @0x0003   1         u8         whose  max=1
 
+struct fzn_contact_devices_query_in size=25..2057
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=82
+  @0x0002   1         u8         whose  max=1
+  @0x0003   4         u32        from  big
+  @0x0007   2         u16        buckets  big min=1 max=128
+  @0x0009   16..2048  fzn_contact_devices_sum sums  big sized-by=buckets
+
 struct fzn_contact_devices_records size=8..61718
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=58
@@ -167,6 +184,9 @@ struct fzn_contact_devices_revoked size=6
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=57
   @0x0002   4         u32        from  big
+
+struct fzn_contact_devices_sum size=16
+  @0x0000   16        u8         bytes  big
 
 struct fzn_contact_devices_taken size=3
   @0x0000   1         u8         version  must_eq=11

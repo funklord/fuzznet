@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "../local/per_thread.h"
 #include "trusted.h"
+#include "../record/bucket_sum.h"
 #include "../record/record.h"
 #include "../state/setting.h"
 #include "../wire/bytes.h"
@@ -431,26 +432,205 @@ int fzn_contact_devices_query_begin(fzn_contact_devices_querying_t *q, int whose
 	q->from = 0;
 	q->count = 0;
 	q->live = 1;
+	q->buckets = 0;
 	devices_query(q, request, request_len);
 	return 1;
+}
+
+/* ---- the listing by sums, sec 2140 ----------------------------------------- */
+
+int fzn_contact_devices_summed(const fzn_contact_device_t *at, size_t n, const fzn_hash_ops_t *hash, uint8_t (*sums)[16])
+{
+	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
+	size_t i, len = 0;
+
+	if ((n && (!at || !sums)) || !hash || !hash->hash)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (fzn_contact_device_encode(&at[i], bytes, sizeof(bytes), &len) != FZN_CONTACT_DEVICE_OK
+		    || !hash->hash(hash->ctx, sums[i], sizeof(sums[i]), bytes, len))
+			return 0;
+	return 1;
+}
+
+static uint32_t device_bucket(const fzn_contact_device_t *d, uint32_t buckets)
+{
+	return fzn_bucket_of(fzn_contact_device_key(d), 0u, buckets);
+}
+
+static void devices_query_in(const fzn_contact_devices_querying_t *q, uint8_t *request, size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	(void)fzn_contact_devices_wire_fzn_contact_devices_query_in_build(request, FZN_CONTACT_DEVICES_QUERY_IN_MAX,
+	                                                                  FZN_CMD_CONTACTS, FZN_CONTACT_DEVICES_QUERY_IN,
+	                                                                  (uint8_t)q->whose, (uint32_t)q->from, q->sums[0],
+	                                                                  q->buckets * (uint32_t)sizeof(q->sums[0]), &wrote);
+	*request_len = wrote;
+}
+
+int fzn_contact_devices_query_in_begin(fzn_contact_devices_querying_t *q, int whose, const fzn_contact_devices_set_t *held,
+                                       const uint8_t *owner, void (*take)(void *ctx, const fzn_contact_device_t *d),
+                                       void *take_ctx, uint8_t *request, size_t cap, size_t *request_len)
+{
+	size_t i, n = 0;
+
+	if (!held || cap < FZN_CONTACT_DEVICES_QUERY_IN_MAX
+	    || !fzn_contact_devices_query_begin(q, whose, take, take_ctx, request, cap, request_len))
+		return 0;
+	for (i = 0; i < held->n; i++)
+		n += !owner || memcmp(held->at[i].owner, owner, FZN_PUBKEY_LEN) == 0;
+	q->buckets = fzn_buckets_for(n, FZN_CONTACT_DEVICES_BUCKET_DEVICES, FZN_CONTACT_DEVICES_BUCKETS_MAX);
+	memset(q->sums, 0, sizeof(q->sums));
+	for (i = 0; i < held->n; i++)
+		if (!owner || memcmp(held->at[i].owner, owner, FZN_PUBKEY_LEN) == 0)
+			fzn_bucket_sum_add(q->sums[device_bucket(&held->at[i], q->buckets)], held->sums[i]);
+	devices_query_in(q, request, request_len);
+	return *request_len != 0u;
+}
+
+/* `n` ENTRIES OF A PAGE HANDED ON, `entry` of `v` each: 0 where one is no
+ * device, which ends it there. */
+static int entries_take(fzn_contact_devices_querying_t *q, situ_view_t v, size_t n,
+                        situ_err_t (*entry)(situ_view_t v, uint32_t at, situ_view_t *out))
+{
+	static FZN_PER_THREAD fzn_contact_device_t d;
+	situ_view_t e;
+	size_t k;
+
+	for (k = 0; k < n; k++) {
+		if (entry(v, (uint32_t)k, &e) != SITU_OK
+		    || fzn_contact_device_decode(fzn_contact_devices_wire_fzn_contact_devices_listed_entry_ptr(e),
+		                                 fzn_contact_devices_wire_fzn_contact_devices_listed_len_get(e), &d)
+		               != FZN_CONTACT_DEVICE_OK)
+			return 0;
+		q->take(q->take_ctx, &d);
+		q->count++;
+	}
+	return 1;
+}
+
+/* A PAGE OF WHAT DIFFERS, as the plain step reads one. -1 for an answer that is
+ * no LIST IN. */
+static int query_in_step(fzn_contact_devices_querying_t *q, const uint8_t *reply, size_t reply_len, uint8_t *request,
+                         size_t *request_len, int *done)
+{
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+	size_t n;
+	int more;
+
+	if (reply_len < 2u || reply_len > UINT32_MAX || reply[0] != FZN_CMD_CONTACTS
+	    || reply[1] != FZN_CONTACT_DEVICES_LIST_IN)
+		return -1;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_required(reply, (uint32_t)reply_len, &need) != SITU_OK
+	    || need != reply_len
+	    || fzn_contact_devices_wire_fzn_contact_devices_list_in_view(&m, 0u, (uint32_t)reply_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_list_in_validate(v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_list_in_from_get(v) != q->from)
+		return 0;
+	n = fzn_contact_devices_wire_fzn_contact_devices_list_in_count_get(v);
+	more = fzn_contact_devices_wire_fzn_contact_devices_list_in_more_get(v) != 0u;
+	if ((more && n == 0u) || !entries_take(q, v, n, fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_at))
+		return 0;
+	if (!more)
+		return 1;
+	q->from += n;
+	*done = 0;
+	q->live = 1;
+	devices_query_in(q, request, request_len);
+	return 1;
+}
+
+size_t fzn_contact_devices_query_in_answer(const uint8_t *request, size_t request_len,
+                                           int (*set_of)(void *ctx, int whose, int first, fzn_contact_devices_set_t *out),
+                                           void *ctx, uint8_t *reply, size_t reply_cap)
+{
+	static FZN_PER_THREAD uint8_t mine[FZN_CONTACT_DEVICES_BUCKETS_MAX][16];
+	uint8_t wanted[FZN_CONTACT_DEVICES_BUCKETS_MAX / 8u] = { 0 };
+	fzn_contact_devices_set_t set = { NULL, NULL, 0u };
+	size_t at = FZN_CONTACT_DEVICES_LIST_IN_HEAD_LEN, i, seen = 0, n = 0, len = 0;
+	const uint8_t *theirs;
+	uint32_t need = 0, buckets, b, from;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!request || !reply || !set_of || request_len < FZN_CONTACT_DEVICES_QUERY_IN_HEAD_LEN || request_len > UINT32_MAX
+	    || request[0] != FZN_CMD_CONTACTS || request[1] != FZN_CONTACT_DEVICES_QUERY_IN
+	    || reply_cap < FZN_CONTACT_DEVICES_LIST_IN_HEAD_LEN + 2u + FZN_CONTACT_DEVICE_MAX)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_required(request, (uint32_t)request_len, &need) != SITU_OK
+	    || need != request_len
+	    || fzn_contact_devices_wire_fzn_contact_devices_query_in_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_query_in_validate(v) != SITU_OK)
+		return 0;
+	buckets = fzn_contact_devices_wire_fzn_contact_devices_query_in_buckets_get(v);
+	from = fzn_contact_devices_wire_fzn_contact_devices_query_in_from_get(v);
+	if (!fzn_buckets_valid(buckets, FZN_CONTACT_DEVICES_BUCKETS_MAX)
+	    || !set_of(ctx, fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_get(v), from == 0u, &set))
+		return 0;
+	theirs = request + FZN_CONTACT_DEVICES_QUERY_IN_HEAD_LEN;
+	memset(mine, 0, sizeof(mine));
+	for (i = 0; i < set.n; i++)
+		fzn_bucket_sum_add(mine[device_bucket(&set.at[i], buckets)], set.sums[i]);
+	for (b = 0; b < buckets; b++)
+		if (memcmp(mine[b], theirs + (size_t)b * sizeof(mine[b]), sizeof(mine[b])) != 0)
+			fzn_bucket_want(wanted, b);
+	if (reply_cap > FZN_CONTACT_DEVICES_LIST_IN_MAX)
+		reply_cap = FZN_CONTACT_DEVICES_LIST_IN_MAX;
+	reply[11] = 0u;
+	for (i = 0; i < set.n; i++) {
+		if (!fzn_bucket_wanted(wanted, device_bucket(&set.at[i], buckets)) || seen++ < from)
+			continue;
+		/* ONE THAT WILL NOT FIT IS THE NEXT PAGE'S, as in the plain listing. */
+		if (n == 255u || reply_cap <= at + 2u
+		    || fzn_contact_device_encode(&set.at[i], reply + at + 2u, reply_cap - at - 2u, &len) != FZN_CONTACT_DEVICE_OK) {
+			reply[11] = n ? 1u : 0u;
+			break;
+		}
+		fzn_put_be16(reply + at, (uint16_t)len);
+		at += 2u + len;
+		n++;
+	}
+	reply[0] = FZN_CMD_CONTACTS;
+	reply[1] = FZN_CONTACT_DEVICES_LIST_IN;
+	fzn_put_be32(reply + 2, from);
+	fzn_put_be32(reply + 6, set.n > UINT32_MAX ? UINT32_MAX : (uint32_t)set.n);
+	reply[10] = (uint8_t)n;
+	return at;
 }
 
 int fzn_contact_devices_query_step(fzn_contact_devices_querying_t *q, const uint8_t *reply,
                                    size_t reply_len, uint8_t *request, size_t cap,
                                    size_t *request_len, int *done)
 {
-	static FZN_PER_THREAD fzn_contact_device_t d;
-	size_t k, n;
+	size_t n;
 	situ_msg_t m;
-	situ_view_t v, e;
+	situ_view_t v;
 	uint32_t need = 0;
 	uint8_t more;
 
-	if (!q || !q->live || !request || cap < FZN_CONTACT_DEVICES_QUERY_LEN || !request_len
-	    || !done)
+	if (!q || !q->live || !request || cap < (q->buckets ? FZN_CONTACT_DEVICES_QUERY_IN_MAX : FZN_CONTACT_DEVICES_QUERY_LEN)
+	    || !request_len || !done)
 		return 0;
 	*done = 1;
 	q->live = 0;
+	if (q->buckets && reply) {
+		const int r = query_in_step(q, reply, reply_len, request, request_len, done);
+
+		if (r >= 0)
+			return r;
+		/* A HOST FROM BEFORE THE SUMS, which answers in words: asked for all of it. */
+		q->buckets = 0;
+		q->from = 0;
+		q->live = 1;
+		*done = 0;
+		devices_query(q, request, request_len);
+		return 1;
+	}
 	/* THE PAGE READ WHOLE AS THE SCHEMA SAYS, sec 1387: version, type, a
 	 * `more` of 0 or 1 and EXACTLY ITS ENTRIES, before any is handed on --
 	 * a page broken in its frame gives nothing. Each entry is then decoded
@@ -471,18 +651,12 @@ int fzn_contact_devices_query_step(fzn_contact_devices_querying_t *q, const uint
 	/* A page that says more names some. */
 	if (more && n == 0u)
 		return 0;
-	for (k = 0; k < n; k++) {
-		if (fzn_contact_devices_wire_fzn_contact_devices_list_entries_at(v, (uint32_t)k, &e) != SITU_OK
-		    || fzn_contact_device_decode(fzn_contact_devices_wire_fzn_contact_devices_listed_entry_ptr(e),
-		                                 fzn_contact_devices_wire_fzn_contact_devices_listed_len_get(e), &d)
-		               != FZN_CONTACT_DEVICE_OK)
-			return 0;
-		q->take(q->take_ctx, &d);
-		q->count++;
-	}
+	if (!entries_take(q, v, n, fzn_contact_devices_wire_fzn_contact_devices_list_entries_at))
+		return 0;
 	if (!more)
 		return 1;
 	q->from += n;
+	/* WHERE THE PLAIN QUERY'S `from` ENDS, a byte: by sums there is no such end. */
 	if (q->from > 255u)
 		return 1;
 	*done = 0;

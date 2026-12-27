@@ -28,6 +28,8 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_kept_rows_rows_ch
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_listed_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_in_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
 
 situ_err_t fzn_contact_devices_wire_fzn_contact_device_check(situ_view_t view, uint32_t *which)
 {
@@ -830,6 +832,198 @@ situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_check(situ_view_t v
 situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_validate(situ_view_t view)
 {
 	return fzn_contact_devices_wire_fzn_contact_devices_list_check(view, NULL);
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_sum_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_SUM_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_sum_validate(situ_view_t view)
+{
+	return fzn_contact_devices_wire_fzn_contact_devices_sum_check(view, NULL);
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_query_in_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_query_in.version [must_eq = 11] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_version_get(view) != 11) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.type [must_eq = 82] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_type_get(view) != 82) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.whose [max = 1] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_get(view) > 1) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.buckets [min = 1] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_buckets_get(view) < 1) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.buckets [max = 128] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_buckets_get(view) > 128) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_BUCKETS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_query_in.sums: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 9u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 7u))), 16u))) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_SUMS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_query_in.sums is a run of `fzn_contact_devices_sum`. Its elements are
+	 * not validated here: one has nothing to refuse, names
+	 * itself, or takes arguments (26.789). */
+	return SITU_OK;
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_query_in_validate(situ_view_t view)
+{
+	return fzn_contact_devices_wire_fzn_contact_devices_query_in_check(view, NULL);
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_in_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_contact_devices_wire_fzn_contact_devices_list_in_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.version [must_eq = 11] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_version_get(view) != 11) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.type [must_eq = 83] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_type_get(view) != 83) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.more [max = 1] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_more_get(view) > 1) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_MORE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.entries: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	if (!fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_fits(view)) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.entries: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 12u) < (fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_span(view))) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.entries: each `fzn_contact_devices_listed` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[10u]));
+		uint32_t run_at = 12u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = fzn_contact_devices_wire_fzn_contact_devices_listed_extent(element);
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_contact_devices_wire_fzn_contact_devices_listed_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_in_validate(situ_view_t view)
+{
+	return fzn_contact_devices_wire_fzn_contact_devices_list_in_check(view, NULL);
 }
 
 situ_err_t fzn_contact_devices_wire_fzn_contact_devices_revoked_check(situ_view_t view, uint32_t *which)
@@ -2317,6 +2511,114 @@ static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_check_fast(s
 		return SITU_ERR_BOUNDS;
 	}
 	/* fzn_contact_devices_list.entries: each `fzn_contact_devices_listed` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	return SITU_OK;
+}
+
+static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_contact_devices_wire_fzn_contact_devices_listed_check_fast(element, NULL, 1, &size, depth);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	if (n != total) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_contact_devices_wire_fzn_contact_devices_list_in_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t e_entries = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (12u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 12u;
+	ok = fzn_contact_devices_wire_fzn_contact_devices_list_in_entries_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_entries = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.version [must_eq = 11] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_version_get(view) != 11) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.type [must_eq = 83] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_type_get(view) != 83) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.more [max = 1] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_list_in_more_get(view) > 1) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_MORE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_list_in.entries: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	/* fzn_contact_devices_list_in.entries: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 12u) < (e_entries)) {
+		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_LIST_IN_ENTRIES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_list_in.entries: each `fzn_contact_devices_listed` the run holds, through its
 	 * own validator. A refusal names the run, or the variant it
 	 * is an arm of (26.789, 26.790). */
 	return SITU_OK;
