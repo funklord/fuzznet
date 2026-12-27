@@ -107970,3 +107970,26 @@ halt never does, and the fight it was made for is between two that each count at
 
 **Tests:** `trusted_test` `test_a_halt`: with C's taking both out held, B signs nothing until its
 person does. `live_halt` c passed 36 of 36 beside each other. Sabotage: `put-out-signs-a-lift`.
+
+## 2161. A hold that comes is looked at at once, 2026-12-27 {#hold-looked-at-at-once}
+
+Status:  settled 2026-12-27
+Decides: hold-looked-at-at-once
+
+**A machine woken for a hold could stay on for good when it was let go.** It
+looks at its holds every five seconds, and a hold that reached it and was let
+go between two looks was never seen to stand. With no hold and no wake it
+knew of, it took itself for a machine a person had switched on, which hostup
+does not switch off (sec 1827). `live_hostup` k showed it now and then: once
+in the bug hunt of sec 2128, once against 800ee47c, each time the hold's
+arrival and its release fell within one five-second wait.
+
+**So a hold, an on, an off or a wake that is filed, here or from another
+host, has the holds looked at on the loop's next turn.** The five seconds
+stay for what no record tells: a window's start and end, and a host gone
+silent. A hold written and let go in one round of its writer still arrives as
+let go alone; the wake filed beside it is what says so then (sec 1827).
+
+**Proved** by `live_hostup` k with the passes 20 s apart
+(`FZN_TUNE_HOSTUP_PASS_MS`, the fault build's), and by the sabotage
+`hostup-hold-waits-a-pass`.

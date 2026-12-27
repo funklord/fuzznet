@@ -28885,6 +28885,13 @@ SABOTAGES = [
 		"an idle time with no --switch-off to act on it leaves the machine on for good without a word -- sec 1815",
 	),
 	(
+		"hostup-hold-waits-a-pass",
+		"node/daemon.c",
+		"\t\t\t\tif (!strcmp(LISTS[k].subject, \"hostup\"))\n\t\t\t\t\thostup_due = 1;\n",
+		"",
+		"a machine woken for a hold let go before its next pass never sees it stand, takes itself for switched on by hand and stays on; live_hostup k -- sec 2161",
+	),
+	(
 		"hostup-no-way-unsaid",
 		"node/daemon.c",
 		"\t\t\tif (!w->first_ms)\n\t\t\t\tw->first_ms = now;\n\t\t\tw->no_way = 1;\n",

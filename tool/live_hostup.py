@@ -459,9 +459,16 @@ def main(argv):
 			for row in said("a", "list hostup").split()[4:]:
 				said("a", "remove hostup backup %s" % row.split(",")[2])
 			began = int(time.time())
-			up("r", "r3", extra=r_extra)
+			# ITS PASSES 20 s APART, so the hold comes and goes between two of
+			# them: at 5 s it did so once in some runs, and R stayed on (sec
+			# 2161). It has decided it was switched on by hand by the second.
+			os.environ["FZN_TUNE_HOSTUP_PASS_MS"] = "20000"
+			try:
+				up("r", "r3", extra=r_extra)
+			finally:
+				del os.environ["FZN_TUNE_HOSTUP_PASS_MS"]
 			polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
-			time.sleep(15.0)
+			time.sleep(22.0)
 			expect(socks["a"], "a", "add hostup backup late 3600 at=%d" % (began - 5), "ok")
 			polled("r", "get hostup self", lambda g: g.startswith("ok held "), "the late hold never reached R", 70.0)
 			expect(socks["a"], "a", "remove hostup backup late", "ok")

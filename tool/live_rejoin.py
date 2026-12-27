@@ -175,6 +175,7 @@ class daemon:
 		self.kept = bool(log_dir) or os.path.isdir(self.log_dir)
 		# THIS RUN'S PACKED SEGMENTS, decompressed once each: see `log`.
 		self.packed = {}
+		self.read_so_far = {}
 		if not os.path.isdir(self.log_dir):
 			os.mkdir(self.log_dir)
 		if os.path.exists(sock):
@@ -240,8 +241,19 @@ class daemon:
 				continue
 			if not name.endswith(".log"):
 				continue
+			# ALL OF IT, what was read before kept: the first MiB alone was
+			# read, so a wait in a long run at debug missed a line that was
+			# there. By the inode, since a segment packed leaves its name.
 			with open(path, "rb") as f:
-				text += f.read(1 << 20).decode(errors="replace")
+				inode = os.fstat(f.fileno()).st_ino
+				had = self.read_so_far.get(inode, b"")
+				# A NUMBER USED AGAIN by another file begins otherwise.
+				if f.read(min(len(had), 256)) != had[:256]:
+					had = b""
+				f.seek(len(had))
+				had += f.read()
+				self.read_so_far[inode] = had
+			text += had.decode(errors="replace")
 		return text
 
 	def wait_for(self, pattern, what, within=30.0):

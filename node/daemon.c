@@ -6435,6 +6435,9 @@ static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, cha
 static int unhex_n(const uint8_t *w, size_t n, uint8_t *out, size_t len);
 static int hostup_named(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN]);
 static void hostup_changed(void);
+/* A HOLD, AN ON, AN OFF OR A WAKE CAME (sec 2161): looked at now, not at the
+ * next pass, since a hold let go within one was never seen to have stood. */
+static int hostup_due;
 
 /* NEWS STARTS A ROUND, sec 1004, as a named object's does: a group line
  * written here, a group's acts made here, or a member's host showing acts
@@ -6617,6 +6620,8 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 				name[s->key_len - at] = '\0';
 				(void)fzn_node_events_publish_extension(&node_events, "named", name);
 			} else {
+				if (!strcmp(LISTS[k].subject, "hostup"))
+					hostup_due = 1;
 				(void)fzn_node_events_publish_extension(&node_events, LISTS[k].subject, "-");
 			}
 		}
@@ -11857,6 +11862,7 @@ static void hostup_changed(void)
 {
 	(void)fzn_node_events_publish_extension(&node_events, "hostup", "-");
 	object_round_due = 1;
+	hostup_due = 1;
 }
 
 /* EACH HOST'S MACHINE, as `host/machine` says, sec 2141: read from the settings
@@ -12559,7 +12565,10 @@ static void hostup_idle(uint64_t now)
 		say(FZN_ENTRY_WARNING, "node/hostup", "--switch-off could not be started");
 }
 
-/* EVERY FIVE SECONDS: enough for a machine that takes minutes to boot. */
+/* EVERY FIVE SECONDS: enough for a machine that takes minutes to boot. And at
+ * once where a hold or a switch has come (sec 2161): a machine woken for a hold
+ * that was let go two seconds after it arrived never saw it stand, took itself
+ * for one a person had switched on, and stayed on. */
 static void hostup_pass(void)
 {
 	static uint64_t last;
@@ -12570,8 +12579,9 @@ static void hostup_pass(void)
 	now = node_records.now_ms();
 	if (!node_idle.started)
 		node_idle.started = now;
-	if (last && now >= last && now - last < 5000u)
+	if (!hostup_due && last && now >= last && now - last < FZN_TUNE("HOSTUP_PASS_MS", 5000u, 3600000u))
 		return;
+	hostup_due = 0;
 	last = now;
 	hostup_wake(now);
 	hostup_idle(now);
