@@ -106895,8 +106895,9 @@ estate; dropping such a peer -- a full disk there looks the same from here.
 **Tests:** `buckets_test` (a peer that withholds, that misplaces, that holds the staging; a large
 item and a bucket gone on with; lists without end) and `reconcile_test`; against the code before,
 8 checks of the first fail and 1 of the second, the lists holding 36,180,992 bytes. A new harness,
-`reconcile_talk_fuzz`: two talks at once, one peer's answers bent or lost, and after two passes
-this node holds what the honest one does. It found the staging place given back to a peer that
+`reconcile_talk_fuzz`: two talks at once, one peer's answers bent or lost, and after three passes
+this node holds what the honest one does -- a large item can be left in one pass for another's
+staging, be claimed and broken off by the liar in the next, and is the honest one's in the third. It found the staging place given back to a peer that
 had just broken off that very item. Sabotage: the `reconcile-*` entries naming this section.
 
 **And one that never ends.** Each answer is waited for 3 s, but nothing counted the answers. A
@@ -106981,6 +106982,13 @@ comes. *Rejected:* a time after which the work is dropped -- a slow puller would
 **Tests:** `catalog_sync_test` (a puller gone; before, 2000 asks brought nothing) and `pull_fuzz`,
 new, which found it: a pull through bent and lost messages, then an honest one that must end with
 the source's version. Sabotage: `file-catalog-serve-busy-stands`.
+
+**Measured** on the NAS with the address and undefined sanitizers: `version_fuzz` 60,000 cases (22,549
+restored, 37,451 refused), `pull_fuzz` 30,000 (13,166 pulls failed by what was bent, every honest one
+after them whole), `reconcile_fuzz` 1,000,000, `ask_wide_fuzz` 30,000,000, `reconcile_talk_fuzz`
+110,646: nothing found but what this and sec 2130 mend. The last then failed twice by its own
+making -- it had no room to keep a large item twice, and it asked for all in two passes where
+three are right -- and has not been run as long since.
 
 **Left:** a grant's blobs are answered by store and root hash, not by the grant's part of the tree;
 the asker needs the 32-byte hash. A granted host that keeps asking for new parts takes turns with

@@ -286,6 +286,8 @@
 /node/test/card_fuzz
 /node/test/members_fuzz
 /node/test/reconcile_fuzz
+/node/test/reconcile_talk_fuzz
+/node/test/ask_wide_fuzz
 /node/test/votes_fuzz
 /node/test/pieces_fuzz
 /node/test/reachability_fuzz
@@ -450,6 +452,8 @@ __pycache__/
 /node/test/backup_file_test
 /file_catalog/test/file_catalog_test
 /file_catalog/test/catalog_sync_test
+/file_catalog/test/version_fuzz
+/file_catalog/test/pull_fuzz
 /file_catalog/test/catalog_journal_test
 /node/test/schema_test
 /location/test/location_test

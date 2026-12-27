@@ -301,7 +301,9 @@ static int large_keep(struct large *l, const uint8_t *subject, uint32_t month, c
 {
 	size_t i;
 
-	for (i = 0; i < LARGE_ITEMS && l->items[i].used; i++)
+	/* ONE HELD ALREADY IS KEPT AGAIN where it is, as the kinds' own do: a talk that took
+	 * another's over may bring what that one finished meanwhile. */
+	for (i = 0; i < LARGE_ITEMS && l->items[i].used && memcmp(l->items[i].id, id, FZN_BUCKETS_ID_LEN) != 0; i++)
 		;
 	if (i == LARGE_ITEMS)
 		return 0;
@@ -492,7 +494,10 @@ static int fuzz_one(unsigned long c)
 	}
 	if (!claims || !talks[0] || !talks[1] || !the_items())
 		what = "the hosts would not set up";
-	for (pass = 0; pass < 2 && !what; pass++) {
+	/* THREE PASSES: a large item can be left in the first, the liar staging the other; be
+	 * claimed by the liar in the second, who breaks it off after the honest one has gone by;
+	 * and is then the honest one's. */
+	for (pass = 0; pass < 3 && !what; pass++) {
 		fzn_reconcile_claims_clear(claims);
 		for (i = 0; i < 2; i++) {
 			noted[i].now = 1000u + (uint64_t)pass;
@@ -505,7 +510,7 @@ static int fuzz_one(unsigned long c)
 		cov.passed += fzn_reconcile_claims_passed(claims);
 	}
 	if (!what && !same_buckets())
-		what = "after two passes beside a lying peer, B does not hold what A does";
+		what = "after three passes beside a lying peer, B does not hold what A does";
 	cov.whole += !what;
 	/* AND PUSHED TO THE LIAR, B holding two items more. */
 	if (!what) {
@@ -561,7 +566,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	printf("reconcile_talk_fuzz: %lu cases, %lu answers bent and %lu lost, %lu items passed over for the other talk, %lu "
-	       "large taken, %lu pushed, %lu of %lu bent requests answered; after two passes beside the liar B held A's\n",
+	       "large taken, %lu pushed, %lu of %lu bent requests answered; after three passes beside the liar B held A's\n",
 	       cases, cov.bent, cov.lost, cov.passed, cov.large, cov.pushed, cov.requests_answered, cov.requests_bent);
 	return 0;
 }
