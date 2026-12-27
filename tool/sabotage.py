@@ -39296,6 +39296,13 @@ SABOTAGES = [
 		"a pulled version numbering a link group past any array writes past the heap; file_catalog_test, version_fuzz -- sec 2132",
 	),
 	(
+		"file-catalog-room-for-what-is-said",
+		"file_catalog/version.c",
+		"&r->piece_cap, i + 1u, sizeof",
+		"&r->piece_cap, pieces, sizeof",
+		"a version saying an entry has 4 thousand million pieces has its reader ask for 448 GB; version_fuzz -- sec 2132",
+	),
+	(
 		"file-catalog-serve-busy-stands",
 		"file_catalog/sync.c",
 		"\tif (!serve_slice(s, &why)) {\n\t\tSYNC_LOG(s->log, \"file_catalog/serve\", FLOG_NOTE,\n",

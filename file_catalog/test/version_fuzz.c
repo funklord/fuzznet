@@ -44,7 +44,7 @@
 #include "../../session/hash_monocypher.h"
 #include "../../session/random_system.h"
 
-#define FUZZ_DEFAULT_CASES 1500u
+#define FUZZ_DEFAULT_CASES 6000u
 #define FUZZ_MIN_CASES 300u
 /* HOW LONG ONE CASE MAY TAKE: a loop without end is an alarm, not a wait. */
 #define FUZZ_CASE_S 60u

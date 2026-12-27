@@ -106959,6 +106959,11 @@ the version's `link_group`, sized by its count of entries. The group is a number
 unchecked against the count, so whoever makes the version chose where in the restoring host's
 memory a pointer went. The groups are now found in a table by hash, and any number is a group.
 
+**Its reader made room for what an entry says it has.** An entry of 4 thousand million pieces, none
+of them there, asked for 448 GB before the first was read; a restore then said "out of memory" of
+a version that is damaged. Room is made as each is read. `version_fuzz` found it, at case 5350
+and under the sanitizer. Sabotage: `file-catalog-room-for-what-is-said`.
+
 Judged and found sound: a restore stays under its target (`openat2`, RESOLVE_BENEATH), the
 version's reader, a delta on a base it does not match, and a grant taken back, which is read
 again at each ask.

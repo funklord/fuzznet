@@ -1301,14 +1301,16 @@ static int read_parts(fzn_file_catalog_reader_t *r, int chain, size_t xattrs, si
 	situ_msg_t msg;
 	int rc;
 
-	if (!grow((void **)&e->xattrs, &r->xattr_cap, xattrs, sizeof(*e->xattrs))
-	    || !grow((void **)&e->extents, &r->extent_cap, extents, sizeof(*e->extents))
-	    || !grow((void **)&e->pieces, &r->piece_cap, pieces, sizeof(*e->pieces)))
-		return FZN_FILE_CATALOG_ERR_MEMORY;
+	/* ROOM MADE AS EACH IS READ, not for as many as the entry says: that is a
+	 * number the version's maker wrote, and 4 thousand million pieces that are
+	 * not there asked for 448 GB (sec 2132). */
 	for (size_t i = 0; i < xattrs; i++) {
-		fzn_file_catalog_xattr_t *x = &e->xattrs[i];
+		fzn_file_catalog_xattr_t *x;
 		size_t nl, vl;
 
+		if (!grow((void **)&e->xattrs, &r->xattr_cap, i + 1u, sizeof(*e->xattrs)))
+			return FZN_FILE_CATALOG_ERR_MEMORY;
+		x = &e->xattrs[i];
 		if ((rc = next_frame(r, chain, &kind, &body, &msg)) != 1)
 			return rc;
 		if (kind != FZN_FILE_CATALOG_ROW_FRAME_KIND_XATTR
@@ -1330,6 +1332,8 @@ static int read_parts(fzn_file_catalog_reader_t *r, int chain, size_t xattrs, si
 		x->value_len = vl;
 	}
 	for (size_t i = 0; i < extents; i++) {
+		if (!grow((void **)&e->extents, &r->extent_cap, i + 1u, sizeof(*e->extents)))
+			return FZN_FILE_CATALOG_ERR_MEMORY;
 		if ((rc = next_frame(r, chain, &kind, &body, &msg)) != 1)
 			return rc;
 		if (kind != FZN_FILE_CATALOG_ROW_FRAME_KIND_EXTENT || body.limit != FZN_FILE_CATALOG_ROW_EXTENT_SIZE_FIXED
@@ -1341,6 +1345,8 @@ static int read_parts(fzn_file_catalog_reader_t *r, int chain, size_t xattrs, si
 	}
 	e->n_extents = extents;
 	for (size_t i = 0; i < pieces; i++) {
+		if (!grow((void **)&e->pieces, &r->piece_cap, i + 1u, sizeof(*e->pieces)))
+			return FZN_FILE_CATALOG_ERR_MEMORY;
 		if ((rc = next_frame(r, chain, &kind, &body, &msg)) != 1)
 			return rc;
 		if (kind != FZN_FILE_CATALOG_ROW_FRAME_KIND_PIECE || body.limit != FZN_FILE_CATALOG_ROW_PIECE_SIZE_FIXED
