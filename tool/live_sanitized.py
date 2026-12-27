@@ -36,7 +36,8 @@ SCRIPTS = ("live_events", "live_stickers", "live_location", "live_socket", "live
            "live_group_backfill", "live_group_hosts", "live_contacts", "live_pairing",
            "live_relay", "live_siblings", "live_shares", "live_catalog", "live_join", "live_preset", "live_votes",
            "live_invite",
-           "live_files_many", "live_browse", "live_objects", "live_transfer", "live_duplicates")
+           "live_files_many", "live_browse", "live_objects", "live_transfer", "live_duplicates",
+           "live_catalog_pull", "live_catalog_watch", "live_call_waits")
 SCRIPT_S = 2400
 
 # THE SCRIPTS THAT DRIVE THE COMMAND LINE TOO, sec 2065: each is given it as
@@ -44,22 +45,42 @@ SCRIPT_S = 2400
 # since 0ff3408d (2026-12-05) and stopped at its usage line here, failing
 # every sanitized run; live_catalog and live_duplicates skip their command
 # line's part without one, so that part ran over no sanitized build.
-TAKES_CLI = ("live_votes", "live_catalog", "live_duplicates")
+TAKES_CLI = ("live_votes", "live_catalog", "live_duplicates", "live_catalog_pull", "live_catalog_watch")
+
+
+def reports_seen(control, logs, env):
+	"""Whether a fault of each kind made on purpose is reported where this
+	reads, sec 2128: UBSan's went to standard error alone under gcc's shared
+	libubsan, so this passed over every one a script did not trip on."""
+	for fault, stem in (("null", "ubsan"), ("past", "asan")):
+		subprocess.run([control, fault], env=env, timeout=60, stdout=subprocess.DEVNULL,
+		               stderr=subprocess.DEVNULL)
+		written = glob.glob(os.path.join(logs, stem + ".*"))
+		if not written:
+			print("livecheck: FAILED -- %s made on purpose was reported to no file, so a daemon's would "
+			      "not be seen" % ("undefined behaviour" if fault == "null" else "a read past an allocation"))
+			return False
+		for path in written:
+			os.unlink(path)
+	return True
 
 
 def main(argv):
-	if len(argv) not in (2, 3):
-		print("usage: live_sanitized.py PATH_TO_SANITIZED_FUZZNETD [PATH_TO_FUZZNET]", file=sys.stderr)
+	if len(argv) not in (2, 3, 4):
+		print("usage: live_sanitized.py PATH_TO_SANITIZED_FUZZNETD [PATH_TO_FUZZNET [PATH_TO_SAN_CONTROL]]",
+		      file=sys.stderr)
 		return 2
 	here = os.path.dirname(os.path.abspath(__file__))
 	daemon = os.path.abspath(argv[1])
-	cli = os.path.abspath(argv[2]) if len(argv) == 3 else None
+	cli = os.path.abspath(argv[2]) if len(argv) >= 3 else None
 	failed = []
 	ran = 0
 	with tempfile.TemporaryDirectory(prefix="fzn-san.") as logs:
 		env = dict(os.environ)
 		env["ASAN_OPTIONS"] = "detect_leaks=1:log_path=" + os.path.join(logs, "asan")
 		env["UBSAN_OPTIONS"] = "print_stacktrace=1:log_path=" + os.path.join(logs, "ubsan")
+		if len(argv) == 4 and not reports_seen(os.path.abspath(argv[3]), logs, env):
+			return 1
 		for name in SCRIPTS:
 			path = os.path.join(here, name + ".py")
 			if not os.path.exists(path):

@@ -115,6 +115,13 @@ ifeq ($(SANITIZE),1)
 # listing them twice put every one of them on the command line twice.
 CFLAGS  := -Og -g -fsanitize=address,undefined -fno-omit-frame-pointer \
            -fno-sanitize-recover=all
+# UBSan's REPORTS TO THE FILE `make livecheck-san` READS, sec 2128: gcc's shared
+# libubsan beside libasan reads no log_path, so a daemon it stopped said why on
+# its standard error alone, and a script that passed all the same hid it. Linked
+# in, it reads UBSAN_OPTIONS whole. gcc's own flag; clang has one runtime.
+ifneq ($(shell $(CC) -static-libubsan -print-file-name=libubsan.a 2>/dev/null | grep /),)
+CFLAGS  += -static-libubsan
+endif
 # THE SYSTEM'S OWN LEAKS passed over, by module, sec 1712: a GPU driver
 # probed by Qt Multimedia, libdrm and libdbus, none of them ours. Set only
 # where the caller has not, so a run asking for more keeps its own.
@@ -7139,6 +7146,10 @@ $(BUILD_DIR)/fuzznet: $(BUILD_DIR)/tool/fuzznet_main.o \
 
 # WHAT A YEAR'S STORE COSTS THE CLIENT (sec 2007): each call a window makes,
 # timed and its requests counted, for tool/live_year.py. A measuring tool.
+# A PROGRAM WITH ONE FAULT, for `livecheck-san` to see reported (sec 2128).
+$(BUILD_DIR)/tool/san_control: $(BUILD_DIR)/tool/san_control.o
+	$(CC) $(CFLAGS) $^ -o $@
+
 YEAR_PROBE := $(BUILD_DIR)/tool/year_probe
 $(YEAR_PROBE): $(BUILD_DIR)/tool/year_probe.o $(BUILD_DIR)/libfuzznet-client.a
 	@mkdir -p $(dir $@)
@@ -8512,8 +8523,10 @@ livecheck-all: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(
 livecheck-san:
 	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }
 	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
-	@$(MAKE) --no-print-directory SANITIZE=1 BUILD_DIR=$(BUILD_DIR)-san $(BUILD_DIR)-san/fuzznetd $(BUILD_DIR)-san/fuzznet
-	@timeout 21000 python3 tool/live_sanitized.py $(BUILD_DIR)-san/fuzznetd $(BUILD_DIR)-san/fuzznet
+	@$(MAKE) --no-print-directory SANITIZE=1 BUILD_DIR=$(BUILD_DIR)-san $(BUILD_DIR)-san/fuzznetd $(BUILD_DIR)-san/fuzznet \
+	 $(BUILD_DIR)-san/tool/san_control
+	@timeout 21000 python3 tool/live_sanitized.py $(BUILD_DIR)-san/fuzznetd $(BUILD_DIR)-san/fuzznet \
+	 $(BUILD_DIR)-san/tool/san_control
 
 # A SUB-MAKE MAKE DOES NOT MARK RECURSIVE. sec 525. Make runs a recipe line
 # naming $(MAKE) even under `make -n`, and the sub-make inherits the -n --
