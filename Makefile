@@ -544,6 +544,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              provision/test/provision_fuzz.c \
              record/test/sync_fuzz.c record/test/exchange_fuzz.c \
              node/test/members_fuzz.c node/test/reconcile_fuzz.c \
+             node/test/reconcile_talk_fuzz.c node/test/ask_wide_fuzz.c \
              node/test/delivery_fuzz.c messages/test/line_fuzz.c \
              messages/test/attachment_fuzz.c \
              node/test/keys_fuzz.c node/test/card_fuzz.c \
@@ -991,6 +992,8 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/notes/test/note_fuzz \
              $(BUILD_DIR)/notes/test/notes_sync_fuzz \
              $(BUILD_DIR)/node/test/reconcile_fuzz \
+             $(BUILD_DIR)/node/test/reconcile_talk_fuzz \
+             $(BUILD_DIR)/node/test/ask_wide_fuzz \
              $(BUILD_DIR)/node/test/votes_fuzz \
              $(BUILD_DIR)/node/test/pieces_fuzz \
              $(BUILD_DIR)/node/test/reachability_fuzz \
@@ -2027,7 +2030,8 @@ SPOOL_FILE_HDRS := spool/spool_file.h node/shelf.h node/files.h \
                    $(if $(STICKERS_ON),node/stickers.h node/stickers_binary.h)
 SPOOL_FILE_TSRC := spool/test/spool_file_test.c node/test/shelf_test.c node/test/files_test.c \
                    file_catalog/test/file_catalog_test.c file_catalog/test/catalog_sync_test.c \
-                   file_catalog/test/catalog_journal_test.c
+                   file_catalog/test/catalog_journal_test.c file_catalog/test/version_fuzz.c \
+                   file_catalog/test/pull_fuzz.c
 
 ifdef SPOOL_FILE_ON
 CPPFLAGS  += -DFZN_SPOOL_FILE_ON
@@ -2036,7 +2040,8 @@ HDRS      += $(SPOOL_FILE_HDRS)
 TEST_SRCS += $(SPOOL_FILE_TSRC)
 TEST_BINS += $(BUILD_DIR)/spool/test/spool_file_test $(BUILD_DIR)/node/test/shelf_test \
              $(BUILD_DIR)/node/test/files_test $(BUILD_DIR)/file_catalog/test/file_catalog_test \
-             $(BUILD_DIR)/file_catalog/test/catalog_sync_test $(BUILD_DIR)/file_catalog/test/catalog_journal_test
+             $(BUILD_DIR)/file_catalog/test/catalog_sync_test $(BUILD_DIR)/file_catalog/test/catalog_journal_test \
+             $(BUILD_DIR)/file_catalog/test/version_fuzz $(BUILD_DIR)/file_catalog/test/pull_fuzz
 endif
 
 # The Monocypher binding, built against the VENDORED submodule by default.
@@ -6714,6 +6719,21 @@ $(BUILD_DIR)/node/test/reconcile_fuzz: $(BUILD_DIR)/node/test/reconcile_fuzz.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+$(BUILD_DIR)/node/test/reconcile_talk_fuzz: $(BUILD_DIR)/node/test/reconcile_talk_fuzz.o \
+                                            $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/wire/generated/reconcile_wire.o $(NODE_APPLY_LINK)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# The envelopes round another host's request, and an ask whose answer may be wide, sec 2131.
+$(BUILD_DIR)/node/test/ask_wide_fuzz: $(BUILD_DIR)/node/test/ask_wide_fuzz.o $(BUILD_DIR)/node/rrpc_binary.o \
+                                      $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/wire/status_message.o \
+                                      $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/log/capture.o \
+                                      $(BUILD_DIR)/log/cause.o $(BUILD_DIR)/wire/generated/cause_wire.o \
+                                      $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o \
+                                      $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # The estate's acts through the one door they arrive by, sec 700.
 $(BUILD_DIR)/node/test/votes_fuzz: $(BUILD_DIR)/node/test/votes_fuzz.o $(NODE_APPLY_LINK)
 	@mkdir -p $(dir $@)
@@ -7374,6 +7394,16 @@ $(BUILD_DIR)/file_catalog/test/catalog_sync_test: $(BUILD_DIR)/file_catalog/test
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(sort $^) -o $@
 
+$(BUILD_DIR)/file_catalog/test/version_fuzz: $(BUILD_DIR)/file_catalog/test/version_fuzz.o \
+                                             $(FILE_CATALOG_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(sort $^) -o $@
+
+$(BUILD_DIR)/file_catalog/test/pull_fuzz: $(BUILD_DIR)/file_catalog/test/pull_fuzz.o \
+                                          $(FILE_CATALOG_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(sort $^) -o $@
+
 $(BUILD_DIR)/file_catalog/test/catalog_journal_test: $(BUILD_DIR)/file_catalog/test/catalog_journal_test.o \
                                                      $(FILE_CATALOG_OBJS)
 	@mkdir -p $(dir $@)
@@ -7923,6 +7953,8 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/pim/test/vcal_fuzz \
              $(BUILD_DIR)/notes/test/notes_sync_fuzz \
              $(BUILD_DIR)/node/test/reconcile_fuzz \
+             $(BUILD_DIR)/node/test/reconcile_talk_fuzz \
+             $(BUILD_DIR)/node/test/ask_wide_fuzz \
              $(BUILD_DIR)/node/test/votes_fuzz \
              $(BUILD_DIR)/node/test/pieces_fuzz \
              $(BUILD_DIR)/node/test/reachability_fuzz \
@@ -7940,7 +7972,8 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/ratchet/test/ratchet_fuzz \
              $(BUILD_DIR)/session/test/session_fuzz \
              $(BUILD_DIR)/sched/test/sched_fuzz \
-             $(BUILD_DIR)/link/test/link_fuzz
+             $(BUILD_DIR)/link/test/link_fuzz \
+             $(if $(SPOOL_FILE_ON),$(BUILD_DIR)/file_catalog/test/version_fuzz $(BUILD_DIR)/file_catalog/test/pull_fuzz)
 
 fuzz: $(FUZZ_BINS)
 	@for f in $(FUZZ_BINS); do echo "== $$f $(CASES)"; $$f $(CASES) || exit 1; done
