@@ -60242,6 +60242,7 @@ static struct ssh_way {
 	uint16_t local;
 	uint64_t began_ms, seen_ms;
 	int worked; /* the host answered by it since it began */
+	int turn;   /* made in place of one that worked, its host not yet asked there */
 } ssh_ways[SSH_WAYS_MAX];
 static size_t n_ssh_ways;
 
@@ -60332,6 +60333,16 @@ static void ssh_stop_all(void)
 		ssh_stop(&ssh_ways[i], "the node stops");
 }
 
+/* WHETHER ITS HOST ANSWERED BY IT, kept on the way once it did. */
+static int ssh_worked(struct ssh_way *w)
+{
+	size_t k;
+
+	for (k = 0; k < n_silent && !w->worked; k++)
+		w->worked = silent[k].port == (long)w->local && strcmp(silent[k].host, "127.0.0.1") == 0 && silent[k].heard;
+	return w->worked;
+}
+
 static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTINGS_HOST_MAX + 1u], uint16_t *port)
 {
 	static int at_exit;
@@ -60386,6 +60397,12 @@ static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTING
 			return 0;
 		}
 		(void)close(fd);
+		/* ONE THAT WORKED, MADE AGAIN HERE, whoever asked the way first: the host's targets
+		 * still go to the port of the one that ended, and `ssh_tend` turns them. Only the
+		 * bridges it found ended itself were turned, and a prober that looked in the seconds
+		 * before it left the host out of reach until the next timed round (sec 2128). */
+		if (ssh_worked(w))
+			w->turn = 1;
 		w->local = ntohs(a.sin_port);
 		w->began_ms = mono_ms();
 		ssh_bridge_path(bridge);
@@ -60440,7 +60457,7 @@ static void way_turned(const uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES]);
 static void ssh_tend(void)
 {
 	static uint64_t next_ms;
-	size_t i, k;
+	size_t i;
 
 	if (mono_ms() < next_ms)
 		return;
@@ -60453,12 +60470,15 @@ static void ssh_tend(void)
 			w->worked = 0;
 			continue;
 		}
-		for (k = 0; k < n_silent && !w->worked; k++)
-			w->worked = silent[k].port == (long)w->local && strcmp(silent[k].host, "127.0.0.1") == 0 && silent[k].heard;
+		if (w->turn) {
+			w->turn = 0;
+			way_turned(w->prefix);
+			continue;
+		}
 		/* A LINK THAT WORKED AND WENT is made again now, sec 1919, and not at the next
 		 * round. One that never answered waits for a round as ever: it may be a login the
 		 * far host refuses, and asking every few seconds has some hosts bar whoever asks. */
-		if (w->worked && (w->pid <= 0 || waitpid(w->pid, NULL, WNOHANG) != 0)
+		if (ssh_worked(w) && (w->pid <= 0 || waitpid(w->pid, NULL, WNOHANG) != 0)
 		    && mono_ms() - w->began_ms >= 10000u) {
 			if (w->pid > 0)
 				say(FZN_ENTRY_WARNING, "node/ssh", "the ssh bridge to %02x%02x%02x%02x, which it answered by, ended by itself",
