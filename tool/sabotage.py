@@ -1261,8 +1261,8 @@ SABOTAGES = [
 	(
 		"live-call-taken-answered-now",
 		"node/local.c",
-		"\t\tif (taken && *taken)\n\t\t\treturn FZN_NODE_SERVE_OK;\n",
-		"",
+		"\t\tif (taken && *taken)\n\t\t\treturn FZN_NODE_SERVE_OK;\n\n\t\t/* A handler claiming",
+		"\t\t/* A handler claiming",
 		"local_test, and live_call_waits at its fixture: a line taken to be answered later is answered at once, and the call's answer lost -- sec 2020",
 	),
 	(
@@ -3664,10 +3664,45 @@ SABOTAGES = [
 		"live_regained b only: a host switched on is gone for a minute more -- sec 1763",
 	),
 	(
+		"judged-line-taken-answered-twice",
+		"node/local.c",
+		"\t\tif (taken && *taken)\n\t\t\treturn FZN_NODE_SERVE_OK;\n\t\tif (n > 0 && n <= sizeof(resp) && resp",
+		"\t\tif (n > 0 && n <= sizeof(resp) && resp",
+		"another local user's call at another host is told `ok` at once and its answer after; local_test, live_other_user c -- sec 2128",
+	),
+	(
+		"live-ssh-remade-host-not-turned",
+		"node/daemon.c",
+		"\t\tif (ssh_worked(w))\n\t\t\tw->turn = 1;\n",
+		"",
+		"an ssh link made again by whoever asked its way first leaves the host asked at the old one until a round; live_via d2 only, most runs of three -- sec 2128",
+	),
+	(
+		"live-moved-host-was-not-silent",
+		"node/daemon.c",
+		"\t\tif (silent_there || was_silent)\n",
+		"\t\tif (silent_there)\n",
+		"live_lan b only: a host found where it said hello starts no round, its first frame having ended its silence, and a file wanted of it waits for the timed one -- sec 2128",
+	),
+	(
+		"sound-turns-counted-by-answers",
+		"gui/call_audio.cpp",
+		"\tconst uint64_t turn = ticks++;\n",
+		"\tconst uint64_t turn = ticks;\n",
+		"the turns are not counted, so a device lost is never looked at; call_audio_test -- sec 2128",
+	),
+	(
+		"sound-reopened-after-the-call",
+		"gui/call_audio.cpp",
+		"\t\tif (e->over)\n\t\t\treturn;\n\t\te->close();\n",
+		"\t\te->close();\n",
+		"a microphone allowed as the call ends is opened again for a call the node says is over; call_audio_test -- sec 2128",
+	),
+	(
 		"live-heard-again-left-silent",
 		"node/daemon.c",
-		"\t\tif ((at = silent_find(pt)) < n_silent)\n\t\t\tsilent[at].misses = 0;\n\t\tcall_memory[call_memory_of(sender)].away = 0;\n",
-		"\t\tcall_memory[call_memory_of(sender)].away = 0;\n",
+		"\t\t\tsilent[at].misses = 0;\n\t\t\tsilent[at].back = 1;\n\t\t}\n\t\tcall_memory[call_memory_of(sender)].away = 0;\n",
+		"\t\t}\n\t\tcall_memory[call_memory_of(sender)].away = 0;\n",
 		"live_first_heard only: a host started after it was asked of is refused until a round -- sec 2008",
 	),
 	(

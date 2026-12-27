@@ -117,9 +117,13 @@ def main(argv):
 		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "scale=700:525", p("scan", "prog", "doc", "shot.png")) \
 		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "scale=1000:750", p("scan", "board", "attic", "render.png"))
 		# j: FROM ~/claude's RUN ON A LAPTOP'S MEDIA, sec 1797.
-		made = made and ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:d=8", "-pix_fmt", "yuv420p",
-		                       p("scan", "clips", "720P_big.mp4")) \
+		# A SOFT PICTURE AND A FIXED COUNT OF THREADS, sec 2129: x264's output follows how many it
+		# runs, one a processor unless told, and testsrc2's flat fields stood 8 to 22 bits from
+		# their own small copy where 15 is the most a copy may, so this passed by the machine.
+		made = made and ffmpeg("-f", "lavfi", "-i", "gradients=s=1280x720:d=8:n=4:speed=0.05:seed=7",
+		                       "-pix_fmt", "yuv420p", "-threads", "4", p("scan", "clips", "720P_big.mp4")) \
 		    and ffmpeg("-i", p("scan", "clips", "720P_big.mp4"), "-vf", "scale=426:240", "-movflags", "+faststart",
+		               "-threads", "4",
 		               "-metadata", "title=small", "-metadata", "artist=somebody", "-metadata", "comment=x",
 		               p("scan", "clips", "240P_small.mp4")) \
 		    and ffmpeg("-i", p("scan", "pics", "a.png"), "-q:v", "3", p("scan", "shoot", "shoot-0305.jpg")) \

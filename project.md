@@ -107030,3 +107030,102 @@ A. Sabotage: `call-client-gone-unended`, `call-never-carried-ended`, `call-reade
 
 **Left:** a window that hangs without dying keeps its media channel open, and so its call, until enough comes
 in on the channel to fill it, when it is closed as fallen behind.
+
+## 2128. A bug hunt over secs 2066 to 2127: the whole live set, the sanitizers, two analysers, 2026-12-27 {#bug-hunt-1227}
+
+Status:  settled 2026-12-27
+Decides: bug-hunt-1227
+
+**Why.** Sec 2065's hunt was two days and some sixty sections old. Its most valuable part had been
+the live scripts, which most landings run only those they change of.
+
+**Faults found and fixed**, each with what shows it:
+
+- **A host found at another address started no round** (97b540b7). A host's first frame ends its
+  silence since 3446894b (sec 2008), and `targets_moved` (sec 1907) looked at the silence after
+  that, so a host that had been silent and was found by its hello read as one never missed. A
+  file waiting for it waited for the timed round, up to a minute. `live_lan` b failed at every run,
+  and passes. The row keeps `back`, silent until heard, till the next round.
+- **An ssh link made again, its host still asked at the old one** (c825bb75). `ssh_tend` turned the
+  hosts of a link it found ended itself (sec 1919); a prober that looked first (sec 2107's ways
+  are asked besides rounds) made the new link and turned nobody. `live_via` d2 failed at each of
+  three runs on the NAS and none here. Whoever makes it marks it, and the tend turns.
+- **Another user's waiting call answered twice** (d6950f42). A denied caller let by
+  `local/permit-at` read `ok` at once and the real answer as the next line: the judge of denied
+  callers did not look whether the line was taken (secs 2020, 2050). `live_other_user` c.
+- **A null array given to qsort in three places** (3ed3a36d): a host with a sibling and no estate
+  setting, since 85a6902c, at every digest; a bucket a peer lists nothing of; contacts counted
+  with no room. The first stopped every sanitized daemon with a sibling.
+- **A call's sound counted its turns by the node's answers** (4e9687f3), so a node refusing held a
+  lost device's reopening still; and a microphone allowed as the call ended was opened again.
+- **serve_test leaked its own state** (b6393a5a), and `sancheck` stopped there: the 115 binaries
+  after it had run under no sanitizer since dafa2ac0.
+
+**The shape, looked for again.** *A mark cleared by the first event, read by a second consumer
+after it* (the first): no other reader of the silent rows compares before and after. *Two places
+make a thing, one tells of it* (the second): `tcp_via` makes its bridge again the same way, but
+only where the bridge's own process died, which its loss does not do; left. *A result read on
+one of two paths* (the third): every taken line goes by the one function, whose two paths both
+look now. The 84 qsort calls were read.
+
+**Not faults:** `live_group_moved_turns` and `live_lamp`, failed under load and passed alone;
+ThreadSanitizer's reports of the call window, the catalogue's and seven other views are values
+handed over by QThread's start and join and by queued calls, which it cannot see in Qt built
+without it; a control race of our own was reported. `rpc_threads_test` was clean.
+
+**The analysers**, gcc's -fanalyzer and clang's, over the 65 C files changed since 41f9f598: the
+contacts' qsort, and in `node/hostup_user.c` `siblings()` a page's keys leaked where a later page
+fails, in a program that then ends; the rest false.
+
+**Left:**
+- The sanitized runs' results (sec 2129).
+- The null qsorts have no sabotage entry: only a sanitized build sees them.
+
+## 2129. The live harness: what it ran less of than it said, 2026-12-27 {#live-harness-1227}
+
+Status:  settled 2026-12-27
+Decides: live-harness-1227
+
+**Why.** Each fault of sec 2128 had a script that would have said so, and four causes hid them.
+
+**What changed.**
+
+- `tool/live_all.py` dropped what stood before `timeout` on a recipe's line, so four scripts ran
+  without their knobs; built no year's probe, so `live_year` failed at every run; and counted a
+  script passed over as passed. It keeps the line whole, takes `livecheck`'s own list of what is
+  needed (`LIVE_NEEDS`), and says SKIPPED and why a script failed. `tool/test_live_all.py` holds it.
+- UBSan's reports of a sanitized daemon went to its standard error alone, gcc's shared libubsan
+  reading no log_path beside libasan (sec 2065's open). It is linked in, and `tool/san_control.c`
+  makes one fault of each kind which the run must see reported.
+- `sancheck` runs past a failure and names each.
+- **Scripts behind the daemon:** `live_many_shared` and `live_events` sent a note's change without
+  the seen version 117a5fb7 (sec 2023) added, the second passing by that refusal for the wrong
+  reason; `live_visit_ext` expected one procedure of two since 33ab672e; `live_hostup` q asked for
+  R at a port only phase p had given back, and p is passed over without faketime.
+- **`live_duplicates_in` j passed by the count of processors:** x264's output follows its threads,
+  and testsrc2's flat fields stood 8 to 22 bits from their own small copy where 15 is the most a
+  copy may. It failed at each run on six processors and passed on four and on 24. The clip is a
+  soft one now, encoded by four threads: at most 4 bits.
+
+**Passed over on the NAS,** whole or in part, for want of faketime, unshare and newuidmap:
+`live_faults`, `live_group_skew`, `live_told`, `live_trim`, `live_cut`, `live_rejoin`,
+`live_witness`, `live_other_user`. That is how `live_other_user`'s fault went unseen. All but
+`live_witness` were run here and pass.
+
+**Measured.** `livecheck-all` on the NAS with six processors of its own: 167 of 177 passed,
+eight passed over in some part, two failed and are mended above (`live_hostup`,
+`live_duplicates_in`), each passing since. The whole set sanitized,
+and `sancheck` past its first failure, are still running as this is written.
+
+*Rejected:* a wider `FZN_DUPLICATES_PICTURE_NEAR` for the clip's sake -- it decides what is
+proposed for removal, and a synthetic pattern is no reason to propose more.
+
+**Tests:** `test_live_all` (in `cites`). Sabotages, each applied by hand and caught:
+`judged-line-taken-answered-twice`, `live-moved-host-was-not-silent`,
+`live-heard-again-left-silent`, and the call sound's four. `live-ssh-remade-host-not-turned` is
+being run: what it sees depends on who looks first.
+
+**Left:**
+- faketime, unshare and newuidmap on the NAS would let the whole set run there; the holder installs.
+- A flat drawing's small copy may stand past 15 bits and not be proposed: missed, never wrongly
+  proposed.
