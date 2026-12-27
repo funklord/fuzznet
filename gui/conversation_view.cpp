@@ -7,6 +7,8 @@
 #include "allow_way.h"
 #include "compact.h"
 #include "count_words.h"
+#include "day_words.h"
+#include "found_words.h"
 #include "enter_key.h"
 #include "contrast.h"
 #include "draft_keeper.h"
@@ -95,6 +97,7 @@ extern "C" {
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -126,13 +129,18 @@ extern "C" {
  * 20261224T0251Z). */
 #define ROLE_REACTED (Qt::UserRole + 10)
 /* Whether anybody has reacted to it, sec 2157. */
-#define ROLE_REACTIONS (Qt::UserRole + 45)
+#define ROLE_REACTIONS (Qt::UserRole + 47)
 /* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, told back by the contact (sec 2043):
  * not theirs, so neither changed nor taken back as theirs. */
 #define ROLE_TAKEN_OUT (Qt::UserRole + 11)
 /* WHAT A LINE IS, sec 1765, as it was sent but for what it answers: to copy or
  * send on. Empty for one taken back. */
 #define ROLE_RAW (Qt::UserRole + 42)
+
+/* WHAT STANDS OVER A LINE, sec 2154: its day where it is the first of it, and
+ * that the unread begin there. */
+#define ROLE_DAY (Qt::UserRole + 45)
+#define ROLE_UNREAD (Qt::UserRole + 46)
 
 /* A PICTURE'S SIZE AS DRAWN, sec 1767, in the view's own pixels. */
 #define ROLE_PICTURE (Qt::UserRole + 43)
@@ -166,9 +174,23 @@ class bubble_delegate : public QStyledItemDelegate {
 public:
 	explicit bubble_delegate(QObject *parent) : QStyledItemDelegate(parent) {}
 	bool narrow = false;
+	/* THE LINE FOUND AND BY WHAT, sec 2154, to mark the words in it. */
+	QByteArray found;
+	QString looked_for;
 
-	QRect bubble(const QStyleOptionViewItem &option, const QModelIndex &index) const
+	/* THE ROOM OVER A LINE for its day and for where the unread begin, sec
+	 * 2154: part of the line's own row, not rows of their own, which every
+	 * count of the lines, a tap and a screen reader would meet as lines. */
+	static int over(const QStyleOptionViewItem &option, const QModelIndex &index)
 	{
+		const int said = !index.data(ROLE_DAY).toString().isEmpty() + !index.data(ROLE_UNREAD).toString().isEmpty();
+
+		return said ? said * (QFontMetrics(small(option.font)).height() + GAP) + GAP : 0;
+	}
+
+	QRect bubble(QStyleOptionViewItem option, const QModelIndex &index) const
+	{
+		option.rect.setTop(option.rect.top() + over(option, index));
 		const int across = across_now(option);
 		const int most = across * 3 / 4 - 2 * PAD;
 		const QFontMetrics fm(option.font);
@@ -190,8 +212,19 @@ public:
 
 	void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
 	{
+		const bool marked = !looked_for.isEmpty() && index.data(ROLE_ID).toByteArray() == found;
+
+		paint_over(p, option, index);
 		if (!narrow) {
-			QStyledItemDelegate::paint(p, option, index);
+			QStyleOptionViewItem line = option;
+
+			line.rect.setTop(line.rect.top() + over(option, index));
+			if (!marked) {
+				QStyledItemDelegate::paint(p, line, index);
+				return;
+			}
+			initStyleOption(&line, index);
+			fzn_paint_found(p, line, looked_for, 0);
 			return;
 		}
 		const QRect b = bubble(option, index);
@@ -219,7 +252,8 @@ public:
 		{
 			QTextLayout words(index.data(ROLE_BODY).toString(), option.font);
 			(void)lay_out(words, at.width());
-			words.draw(p, at.topLeft());
+			words.draw(p, at.topLeft(), marked ? fzn_found_in(words.text(), looked_for, colours.ink, colours.fill)
+			                                   : QVector<QTextLayout::FormatRange>());
 		}
 		p->setFont(small(option.font));
 		p->setPen(colours.small);
@@ -229,9 +263,11 @@ public:
 
 	QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
 	{
+		const int above = over(option, index);
+
 		if (!narrow)
-			return QStyledItemDelegate::sizeHint(option, index);
-		return QSize(across_now(option), bubble(option, index).height() + GAP);
+			return QStyledItemDelegate::sizeHint(option, index) + QSize(0, above);
+		return QSize(across_now(option), bubble(option, index).height() + GAP + above);
 	}
 
 protected:
@@ -274,7 +310,27 @@ private:
 		layout.endLayout();
 		return QSizeF(across, y);
 	}
-	static QSize words_size(const QFont &font, int width, const QString &body)
+	/* EACH LINE'S WORDS MEASURED ONCE a width and a font, sec 2154: the list
+	 * asks every row's size again whenever one is put in, and laying each
+	 * out was most of what a long conversation's older page cost. */
+	mutable QHash<QString, QSize> m_measured;
+	mutable QFont m_measured_font;
+	mutable int m_measured_width = -1;
+	QSize words_size(const QFont &font, int width, const QString &body) const
+	{
+		if (width != m_measured_width || font != m_measured_font) {
+			m_measured.clear();
+			m_measured_font = font;
+			m_measured_width = width;
+		}
+		const auto had = m_measured.constFind(body);
+		if (had != m_measured.constEnd())
+			return *had;
+		const QSize is = measure(font, width, body);
+		m_measured.insert(body, is);
+		return is;
+	}
+	static QSize measure(const QFont &font, int width, const QString &body)
 	{
 		/* NO WORDS, A LINE'S HEIGHT, as Qt::TextWordWrap measured them: a
 		 * sticker's bubble keeps its room for the time beneath. */
@@ -295,6 +351,39 @@ private:
 		return is.width() <= most ? is : is.scaled(QSize(most > 1 ? most : 1, is.height()), Qt::KeepAspectRatio);
 	}
 	static constexpr int PAD = 6, GAP = 4;
+	/* EACH IN THE MIDDLE OF WHAT IS SHOWN, a rule either side: the day
+	 * quiet, the unread in the highlight's colour. */
+	void paint_over(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const
+	{
+		const QFont font = small(option.font);
+		const QFontMetrics fm(font);
+		QRect at(option.rect.left() + PAD, option.rect.top() + GAP, across_now(option) - 2 * PAD, fm.height());
+
+		for (const int role : { ROLE_DAY, ROLE_UNREAD }) {
+			const QString said = index.data(role).toString();
+
+			if (said.isEmpty())
+				continue;
+			const QColor ink = role == ROLE_DAY ? fzn_dim(option.palette)
+			                                    : fzn_readable(option.palette.color(QPalette::Highlight),
+			                                                   option.palette.color(QPalette::Base));
+			const QString shown = fm.elidedText(said, Qt::ElideRight, at.width());
+			const int w = fm.horizontalAdvance(shown), side = (at.width() - w) / 2 - 2 * PAD;
+
+			p->save();
+			p->setFont(font);
+			p->setPen(ink);
+			p->drawText(at, Qt::AlignCenter, shown);
+			if (side > 0) {
+				const int y = at.center().y();
+
+				p->drawLine(at.left(), y, at.left() + side, y);
+				p->drawLine(at.right() - side, y, at.right(), y);
+			}
+			p->restore();
+			at.translate(0, fm.height() + GAP);
+		}
+	}
 	/* THE LIST'S WIDTH NOW, as wide as its viewport is at this moment,
 	 * else the item's own. */
 	int across_now(const QStyleOptionViewItem &option) const
@@ -407,6 +496,8 @@ static uint64_t file_size(const QByteArray &ref)
 
 /* LINES ASKED FOR, a page at a time: the newest first, older on demand. */
 #define LINES_PAGE 200u
+/* How many of them, at the most, for the first unread to be opened at (sec 2154). */
+#define UNREAD_PAGES 5
 /* How long a press is held for a line's menu: a phone's long press. */
 #define FZN_HOLD_MS 600
 /* How long a file asked for by opening it is waited for: a day. */
@@ -530,6 +621,14 @@ struct fzn_conversation_view::held {
 	QVector<fzn_rpc_group_line_t> lines;
 	fzn_rpc_lines_place_t place;
 	bool more = false;
+	/* THE UNREAD, sec 2154: the first of them and how many. As one is opened
+	 * there is only a count, `counted`, up from the line `top`, the newest
+	 * then; `go` where the reader is to be put there. `seen` once they have
+	 * been marked read, and `read_to` the line they were read to, so that
+	 * what comes unseen after it is where the unread begin next. */
+	QByteArray unread, top, read_to;
+	int unread_n = 0, counted = 0;
+	bool go = false, seen = false;
 	held() { memset(&place, 0, sizeof place); }
 };
 
@@ -733,6 +832,12 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		connect(bar, &QScrollBar::rangeChanged, [this, bar](int, int max) {
 			if (m_follow && !m_filling)
 				bar->setValue(max);
+			/* OPENED AT THE UNREAD BEFORE THERE WAS THE ROOM TO KNOW, sec
+			 * 2154: all of it shows now, so the reader is at the end. */
+			else if (!m_filling && max == 0 && isVisible() && m_lines->count()) {
+				m_follow = true;
+				back_at_end();
+			}
 		});
 	}
 	m_lines->setWordWrap(true);
@@ -878,10 +983,14 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_find_open->setAccessibleName(tr("Find in this conversation"));
 	older->addWidget(m_find_open);
 	m_find = new fzn_find_lines(m_rpc, this);
-	m_find->on_show([this](const QByteArray &id) { return show_line(id); });
+	m_find->on_show([this](const QByteArray &id, const QString &looked_for) { return show_line(id, looked_for); });
 	m_find->on_listing([this](bool on) { m_lines->setVisible(!on); });
 	/* THE BUTTON THAT OPENED IT, away while it is open: two were called Find. */
-	m_find->on_close([this]() { m_find_open->show(); });
+	m_find->on_close([this]() {
+		m_find_open->show();
+		m_bubbles->looked_for.clear();
+		m_lines->viewport()->update();
+	});
 	connect(m_find_open, &QPushButton::clicked, [this]() { find_open(); });
 	{
 		auto *key = new QShortcut(QKeySequence(QKeySequence::Find), this);
@@ -911,7 +1020,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_typing->hide();
 	col->addWidget(m_typing);
 	col->addWidget(m_named);
-	col->addWidget(m_below);
+	col->addWidget(m_below, 0, Qt::AlignRight);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
 	col->addWidget(m_suggest);
@@ -979,6 +1088,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * wanted a double tap, which nobody gives a line. */
 	connect(m_lines, &QListWidget::itemClicked, [this](QListWidgetItem *item) {
 		const int row = m_lines->row(item);
+		if (m_tapped_over) {
+			m_tapped_over = false;
+			return;
+		}
 		/* AND WHAT THE HOST PLAYS, sec 2015: a voice message this view
 		 * cannot play itself -- a build with no Opus, a phone's -- is the
 		 * host's to play, and a tap left it under the menu's Play. */
@@ -1137,6 +1250,12 @@ bool fzn_conversation_view::open(const QString &contact)
 		 * or the silence is said by the read. */
 		m_chosen.clear();
 		m_lines->clear();
+		m_held->unread.clear();
+		m_held->top.clear();
+		m_held->read_to.clear();
+		m_held->unread_n = m_held->counted = 0;
+		m_held->go = m_held->seen = false;
+		m_bubbles->looked_for.clear();
 		m_find->close_it();
 		m_line_people->close_it();
 		m_older->setEnabled(false);
@@ -1181,7 +1300,132 @@ bool fzn_conversation_view::open(const QString &contact)
 	m_held->of.clear();
 	/* BEFORE THE READ, which marks it read: then none is unread to list. */
 	naming_ask();
+	look_unread();
 	return refresh();
+}
+
+/* HOW MANY WAIT HERE UNREAD, sec 2154, asked before the lines are, since
+ * showing those marks them read. None new, and one opened again -- a phone
+ * turned -- keeps what was said when it was opened first. */
+void fzn_conversation_view::look_unread()
+{
+	const bool group = m_contact.startsWith(QLatin1Char('@'));
+	const QByteArray key = group ? typing_key() : QByteArray();
+	const QByteArray who = !group ? m_contact.toUtf8() : key.size() == 32 ? "@" + key.toHex() : QByteArray();
+	size_t count = 0;
+	int more = 0;
+
+	if (who.isEmpty() || fzn_rpc_message_unread(&m_rpc->c, who.constData(), (size_t)who.size(), &count, &more) != FZN_RPC_OK
+	    || !count)
+		return;
+	m_held->unread.clear();
+	m_held->top.clear();
+	m_held->counted = m_held->unread_n = (int)qMin(count, (size_t)INT_MAX);
+	m_held->go = true;
+	m_held->seen = false;
+}
+
+/* A LINE THAT IS ONE TO READ: come in, and not a reaction or an edit, which
+ * the node does not count either (sec 1787). */
+static bool to_read(const fzn_rpc_inbox_entry_t *l)
+{
+	QByteArray to, what;
+
+	return !l->outgoing && !reaction_of(l, &to, &what) && !edit_of(l, &to, &what);
+}
+
+/* THE FIRST UNREAD AMONG WHAT IS HELD, sec 2154, once per draw: of a count,
+ * that many up from the newest line there was; of lines that came with nobody
+ * to see them, the oldest after the one last read. `marking` where this draw
+ * marks what it shows read. An answer of this user's ends it. */
+void fzn_conversation_view::find_unread(bool marking)
+{
+	const QVector<fzn_rpc_group_line_t> &lines = m_held->lines;
+	int top = 0, n = 0;
+
+	if (m_held->counted && m_held->top.isEmpty() && !lines.isEmpty())
+		m_held->top = id_of(&lines.first().line);
+	while (!m_held->top.isEmpty() && top < lines.size() && id_of(&lines[top].line) != m_held->top)
+		top++;
+	for (int i = 0; m_held->unread_n && i < top && i < lines.size(); i++)
+		if (lines[i].line.outgoing) {
+			m_held->unread.clear();
+			m_held->counted = m_held->unread_n = 0;
+		}
+	for (int i = top; m_held->counted && i < lines.size(); i++) {
+		if (!to_read(&lines[i].line))
+			continue;
+		/* THE OLDEST THERE IS, where fewer are held than were counted. */
+		if (++n == m_held->counted || !m_held->more)
+			m_held->unread = id_of(&lines[i].line);
+		if (n == m_held->counted)
+			break;
+	}
+	if (!m_held->unread.isEmpty())
+		m_held->counted = 0;
+	/* COME WHILE NOBODY LOOKED: after what was read last. */
+	if (!marking && !m_held->counted && !m_held->read_to.isEmpty() && (m_held->unread.isEmpty() || m_held->seen)) {
+		QByteArray first;
+
+		n = 0;
+		for (int i = 0; i < lines.size() && !lines[i].line.outgoing && id_of(&lines[i].line) != m_held->read_to; i++)
+			if (to_read(&lines[i].line)) {
+				first = id_of(&lines[i].line);
+				n++;
+			}
+		if (n) {
+			m_held->unread = first;
+			m_held->unread_n = n;
+			m_held->top = id_of(&lines.first().line);
+			m_held->seen = false;
+		}
+	}
+}
+
+int fzn_conversation_view::unread_row() const
+{
+	for (int i = m_lines->count(); !m_held->unread.isEmpty() && i-- > 0;)
+		if (m_lines->item(i)->data(ROLE_ID).toByteArray() == m_held->unread)
+			return i;
+	return -1;
+}
+
+/* EACH DAY SAID OVER ITS FIRST ROW, a call's too, and the unread over theirs
+ * (sec 2154): a walk of the first `rows` of them, the older ones just put
+ * there and the row they pushed down, a date worked out once a day. Said to a
+ * screen reader with the row. */
+void fzn_conversation_view::say_days(uint32_t now, int rows)
+{
+	const QDate today = QDateTime::fromSecsSinceEpoch((qint64)now).date();
+	fzn_day_of day;
+
+	for (int i = 0; i < rows && i < m_lines->count(); i++) {
+		QListWidgetItem *item = m_lines->item(i);
+		const QString said = day.moved(item->data(ROLE_AT).toLongLong()) ? fzn_day_words(day.day(), today) : QString(),
+		              fresh = !m_held->unread.isEmpty() && item->data(ROLE_ID).toByteArray() == m_held->unread
+		                              ? fzn_count_words(m_held->unread_n, "new line", "new lines") : QString();
+
+		/* WRITTEN ONLY WHERE IT CHANGES: a write lays the row out again. */
+		if (item->data(ROLE_DAY).toString() != said)
+			item->setData(ROLE_DAY, said);
+		if (item->data(ROLE_UNREAD).toString() != fresh)
+			item->setData(ROLE_UNREAD, fresh);
+		if (!said.isEmpty() || !fresh.isEmpty())
+			item->setData(Qt::AccessibleDescriptionRole, over_line(i).join(QStringLiteral(", ")));
+		else if (item->data(Qt::AccessibleDescriptionRole).isValid())
+			item->setData(Qt::AccessibleDescriptionRole, QVariant());
+	}
+}
+
+QStringList fzn_conversation_view::over_line(int row) const
+{
+	const QListWidgetItem *item = m_lines->item(row);
+	QStringList out;
+
+	for (const int role : { ROLE_DAY, ROLE_UNREAD })
+		if (item && !item->data(role).toString().isEmpty())
+			out << item->data(role).toString();
+	return out;
 }
 
 /* WHEN, as a person reads it, in their own time: the time today, the date
@@ -1410,8 +1654,10 @@ static void gather_held(const QVector<fzn_rpc_group_line_t> &held, bool group, a
 
 /* EVERY LINE HELD, DRAWN, oldest at the top, with the calls among them;
  * and the conversation read at the newest that came in, where `mark`. The
- * node is asked nothing of the lines: they are what the pages gave. */
-void fzn_conversation_view::draw_held(bool mark, uint32_t now)
+ * node is asked nothing of the lines: they are what the pages gave. False
+ * where the reader is to be put at the first unread instead of at the end,
+ * more having come than the end shows, and nothing was marked (sec 2154). */
+bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 {
 	const bool group = m_contact.startsWith(QLatin1Char('@'));
 	const fzn_rpc_inbox_entry_t *newest_in = nullptr;
@@ -1433,6 +1679,17 @@ void fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	/* THE CALLS AMONG THE LINES, a group's too (sec 1984); past the oldest
 	 * shown only where every line is. */
 	merge_calls(m_held->more, now);
+	find_unread(mark);
+	say_days(now, m_lines->count());
+	bool at_end = true;
+	if (m_held->go && !m_held->counted) {
+		QListWidgetItem *first = m_lines->item(unread_row());
+
+		m_held->go = false;
+		m_lines->scrollToBottom();
+		at_end = !m_follow || !first || m_lines->visualItemRect(first).top() >= 0;
+		mark = mark && at_end;
+	}
 	m_older->setEnabled(m_held->more);
 	for (int i = 0; i < m_held->lines.size() && !newest_in; i++)
 		if (!m_held->lines[i].line.outgoing)
@@ -1464,8 +1721,13 @@ void fzn_conversation_view::draw_held(bool mark, uint32_t now)
 		               != FZN_RPC_OK)
 			m_notice->say(tr("Shown, but not marked read: %1").arg(failed_words(m_rpc)), true);
 	}
+	if (mark && !m_held->lines.isEmpty()) {
+		m_held->read_to = id_of(&m_held->lines.first().line);
+		m_held->seen = true;
+	}
 	draw_stickers();
 	draw_pictures();
+	return at_end;
 }
 
 /* WHAT KEEPS A ROW CHOSEN ACROSS A REFRESH: a line's id, a call's start
@@ -1988,9 +2250,14 @@ bool fzn_conversation_view::refresh_lines()
 		qtkit_announce(m_lines, read.isEmpty() ? it->text() : read);
 		break;
 	}
-	if (at_end) {
+	if (at_end && m_follow) {
 		m_lines->scrollToBottom();
 		m_unseen = 0;
+	} else if (at_end) {
+		/* OPENED WHERE THE UNREAD BEGIN, sec 2154: they are more than the
+		 * end shows, so there they would be marked read and not seen. */
+		m_lines->scrollToItem(m_lines->item(unread_row()), QAbstractItemView::PositionAtTop);
+		m_unseen = m_held->unread_n;
 	} else {
 		for (int i = 0; r && i < m_lines->count(); i++) {
 			const QListWidgetItem *it = m_lines->item(i);
@@ -2090,7 +2357,22 @@ bool fzn_conversation_view::fill_lines()
 		m_held->place = place;
 		m_held->more = more != 0;
 	}
-	draw_held(mark, now);
+	/* BACK TO THE FIRST UNREAD, sec 2154, a few pages at the most: past them
+	 * the end is shown, and the count says how many there are. */
+	find_unread(mark);
+	for (int pages = 1; m_held->counted && m_held->go && m_held->more && pages < UNREAD_PAGES; pages++) {
+		if (!ask_page(&m_held->place, &page, &more))
+			break;
+		m_held->lines += page;
+		m_held->more = more != 0;
+		find_unread(mark);
+	}
+	if (m_held->counted)
+		m_held->go = false;
+	if (!draw_held(mark, now)) {
+		m_follow = false;
+		m_mark_owed = true;
+	}
 	return true;
 }
 
@@ -3410,11 +3692,14 @@ bool fzn_conversation_view::show_people(int row, const QByteArray &id)
 	return true;
 }
 
-bool fzn_conversation_view::show_line(const QByteArray &id)
+bool fzn_conversation_view::show_line(const QByteArray &id, const QString &looked_for)
 {
 	if (m_contact.isEmpty() || id.isEmpty())
 		return false;
 	m_line_people->close_it();
+	m_bubbles->found = id;
+	m_bubbles->looked_for = looked_for;
+	m_lines->viewport()->update();
 	for (unsigned page = 0;; page++) {
 		for (int i = 0; i < m_lines->count(); i++)
 			if (m_lines->item(i)->data(ROLE_ID).toByteArray() == id) {
@@ -3469,27 +3754,30 @@ bool fzn_conversation_view::show_older()
 	about.hidden = m_hidden_file_words;
 	gather_held(m_held->lines, group, &about);
 	/* THE ROWS SHOWN ALREADY that quote a line of this page, or name one,
-	 * said again: theirs was "a line not shown". */
-	for (int r = 0; r < m_lines->count(); r++) {
+	 * said again: theirs was "a line not shown". THEM ALONE looked for, sec
+	 * 2154: every row looked for among every line was a page at the cost of
+	 * the square of what is held. */
+	QHash<QByteArray, int> answers;
+	for (int i = 0; i < had; i++) {
+		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
+
+		if (fzn_message_reply_parse(l->text, l->text_len, quoted, &at)
+		    && new_ids.contains(QByteArray((const char *)quoted, (int)sizeof quoted)))
+			answers.insert(id_of(l), i);
+	}
+	for (int r = 0; !answers.isEmpty() && r < m_lines->count(); r++) {
 		QListWidgetItem *item = m_lines->item(r);
-		const QByteArray id = item->data(ROLE_ID).toByteArray();
+		const auto one = answers.constFind(item->data(ROLE_ID).toByteArray());
 
-		for (int i = 0; !id.isEmpty() && i < had; i++) {
-			const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
-
-			if (id_of(l) != id)
-				continue;
-			if (fzn_message_reply_parse(l->text, l->text_len, quoted, &at)
-			    && new_ids.contains(QByteArray((const char *)quoted, (int)sizeof quoted))) {
-				QListWidgetItem *again = line_item(m_held->lines[i], about, now);
-				item->setText(again->text());
-				item->setData(ROLE_BODY, again->data(ROLE_BODY));
-				delete again;
-			}
-			break;
-		}
+		if (one == answers.constEnd())
+			continue;
+		QListWidgetItem *again = line_item(m_held->lines[*one], about, now);
+		item->setText(again->text());
+		item->setData(ROLE_BODY, again->data(ROLE_BODY));
+		delete again;
 	}
 	/* THE PAGE'S ROWS, oldest at the top, above what is shown. */
+	const int before = m_lines->count();
 	int row = 0;
 	for (int i = m_held->lines.size(); i-- > had;) {
 		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
@@ -3500,6 +3788,8 @@ bool fzn_conversation_view::show_older()
 	}
 	/* ITS CALLS, rung between its oldest line and the first shown. */
 	merge_calls_between(row, now);
+	find_unread(false);
+	say_days(now, m_lines->count() - before + 1);
 	m_older->setEnabled(m_held->more);
 	if (top)
 		m_lines->scrollToItem(top, QAbstractItemView::PositionAtTop);
@@ -4174,6 +4464,18 @@ bool fzn_conversation_view::play_line(int row)
 void fzn_conversation_view::press_ended(const QPoint &at)
 {
 	m_pressing = false;
+	/* THE DAY OVER A LINE IS NOT THE LINE, sec 2154: a tap there opens nothing. */
+	m_tapped_over = false;
+	if (const QListWidgetItem *item = m_lines->itemAt(at)) {
+		QStyleOptionViewItem option;
+
+		option.font = m_lines->font();
+		m_tapped_over = at.y() < m_lines->visualItemRect(item).top()
+		                                 + bubble_delegate::over(option, m_lines->model()->index(m_lines->row(item), 0));
+	}
+	/* Treated as a drag: the line chosen before stays the chosen one. */
+	if (m_tapped_over)
+		m_press_dragged = true;
 	if (!m_press_dragged && (at - m_hold_at).manhattanLength() <= QApplication::startDragDistance()) {
 		select_line(m_lines->currentRow());
 		return;

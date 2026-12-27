@@ -107237,8 +107237,8 @@ than for everybody's, a key that is none. `conversation_view_test`: the row, two
 time, a voice message said as one, a line chosen, Older and Newer to each end, one gone, none
 found, another conversation, Escape. Three sabotage entries, each applied and caught.
 
-**Left.** The word is not marked within the line shown. The other stores are asked too, and
-answer nothing at that key.
+**Left.** The other stores are asked too, and answer nothing at that key. The word is marked in
+the line shown since sec 2154.
 
 ## 2144. What was sent in a conversation, listed by its kind, 2026-12-27 {#sent-in-conversation}
 
@@ -107327,7 +107327,8 @@ another call.
    whose name of one's own is a question already with the holder.
 6. **Pins and unread marks on all one's devices**: needs a setting a device that is no admin may
    write for its user.
-7. **A line drawn where the unread ones begin**, and the day between lines.
+7. **A line drawn where the unread ones begin**, and the day between lines: built, sec 2154
+   (`{#unread-and-days}`).
 8. **Who read a line, and who reacted, by name in a large group**: counts are shown.
 9. **Lines that go by themselves after a day**: retention rules do it here, not at the other end;
    both ends agreeing to it is a design of its own.
@@ -108894,3 +108895,52 @@ both lists by itself; `live_node_cli.py` i: the commands. Ten sabotage entries, 
 caught, and two older ones repointed.
 
 **Left.** A mute is of one device, as before (sec 2145, 6).
+
+## 2154. Where the unread begin, the day between lines, the word that was found, 2026-12-27 {#unread-and-days}
+
+Status:  settled 2026-12-27
+Decides: unread-and-days
+
+**Why.** A conversation with thirty new lines opened at the last of them and marked them all read:
+where they began was to be guessed from the times. Each line says its date, and nothing says
+where one day ends. And a line that was found (sec 2143) had to be read whole for the word.
+
+**What.**
+
+- **"30 new lines"**, a rule over the first that was unread as the conversation was opened. Where
+  they are more than the end of it shows it opens there, as Signal, WhatsApp and Telegram do, and
+  they are marked read when the end is reached, not before: *30 new line(s) below* is there to tap.
+  It looks five pages back, a thousand lines, and beyond that opens at the oldest it has. It stays
+  while the conversation is open, a turned phone included, until this user answers. Lines that come
+  while the window is not looked at begin a new one.
+- **The day** over the first line of each: "Today", "Yesterday", the weekday for a week, then the
+  date, with its year where that is another. `gui/day_words.h`.
+- **The word that was looked for** is marked in each line of the list of what was found, and in the
+  line shown for as long as Find is open. Which words is the search's own judgement
+  (`search/words.h`): another ending of the word too, and not a "the" beside a word that tells. Ink
+  and ground change places, as a pager shows it: the two read on each other in any palette, on a
+  bubble or a chosen row, and a terminal has it as it is. `gui/found_words.h`.
+
+**Drawn over a line, not rows of their own.** Everything here finds a line by its row, some of it
+in what the node said and some in the list; a row that is no line would have to be known to each. So
+the line's own row is taller, its delegate draws the rule there, and a tap on it is no tap on the
+line. A screen reader has the words with the line's.
+
+**Measured**, lines held at 320 px, on a machine at load 100: *Older lines* with 4000 held took
+695 ms before this and 198 now; at 6000, 288, at 10,000, 530. Two costs went: every row looked for
+among every line held, for what it quotes (now only the lines that quote the new page), and every
+line's words laid out again whenever the list was (now once a width). A conversation opens with
+its newest page whatever its length, and a repaint is 3.6 ms at 10,000.
+
+**Rejected.** A colour for the word found: to be measured against each palette, bubble and choice.
+The word marked in every line shown: a page is full of a common one, and it is the line found that
+is asked about. A date that floats at the top while scrolling: the rule and each line's date say it.
+
+**Tests.** `conversation_view_test`: the days and their words, one a day after older lines are
+shown, the unread opened at and not marked until the end, an answer, one that came unseen, 900
+unread, a turned phone, a tap on the day, 3000 lines to the first; the word marked, in that line
+alone, and no longer once Find is closed. Ten sabotage entries, each applied and caught.
+
+**Left.** What Qt's list costs a page is still in proportion to the lines held: some 50 us each. A
+list that lays out only what is shown would end that, and is the view's own piece of work. Each
+line still says its date beside its time.

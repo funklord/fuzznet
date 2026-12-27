@@ -18,6 +18,8 @@
 #include "../find_lines.h"
 #include "../name_list.h"
 #include "../line_people.h"
+#include "../found_words.h"
+#include "../day_words.h"
 #include "../allow_way.h"
 #include "../open_way.h"
 #include "../compact.h"
@@ -444,6 +446,36 @@ static size_t deb_node(const char *line, char *reply, size_t cap)
 	return at + (size_t)snprintf(reply + at, cap - at, "\n");
 }
 
+/* UNA'S CONVERSATION, sec 2154: `una_n` lines, one each `una_step_s` up to NOW,
+ * the `una_unread` newest unread until a line is marked read; those past
+ * `una_said` came later, and the last of those this user's where `una_out`. */
+static unsigned una_n = 40, una_unread, una_step_s = 3u * 3600u, una_said = 40, una_out;
+
+static size_t una_node(const char *line, char *reply, size_t cap)
+{
+	unsigned from = 0;
+	int used = 0;
+
+	if (!strcmp(line, "get message una unread"))
+		return (size_t)snprintf(reply, cap, "ok %u 0\n", una_unread);
+	if (!strncmp(line, "set message una read ", 21)) {
+		una_unread = 0;
+		return 0;
+	}
+	if (sscanf(line, "list message una %u%n", &from, &used) != 1 || line[used] != '\0')
+		return 0;
+	const unsigned shown = from >= una_n ? 0u : (una_n - from < 50u ? una_n - from : 50u);
+	size_t at = (size_t)snprintf(reply, cap, "ok %u %u %d", from, shown, from + shown < una_n);
+	for (unsigned i = 0; i < shown && at < cap; i++) {
+		const unsigned k = una_n - from - i; /* 1 the oldest */
+		const unsigned long long when = (NOW - (unsigned long long)(una_said - (k > una_said ? una_said : k)) * una_step_s) * 1000ull + k;
+
+		at += (size_t)snprintf(reply + at, cap - at, " " BOB ",una,%032x,%s,read,%llu,%llu,1,una%%20line%%20%u", k,
+		                       una_out && k == una_n ? "out" : "in", when, when, k);
+	}
+	return at + (size_t)snprintf(reply + at, cap - at, "\n");
+}
+
 /* THE FROMS A PAGE OF 200 ASKS, twenty lines each, from `first` to `end`;
  * and with the newest line asked after, as a refill's mark of what it
  * shows, where `newest`. */
@@ -465,6 +497,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (const size_t n = draft_answer(line, reply, cap))
 		return n;
 	if (const size_t n = deb_node(line, reply, cap))
+		return n;
+	if (const size_t n = una_node(line, reply, cap))
 		return n;
 	/* ROT SAID THIRTY LINES, more than a phone's screen holds (fuzzypickles'
 	 * Android walk, item 9). */
@@ -3692,6 +3726,51 @@ int main(int argc, char **argv)
 				              && lines->currentItem()->text().contains("on my way")
 				              && find->said() == "2 of 4 found, newest first." && older->isEnabled() && newer->isEnabled(),
 				      "a line found and chosen was not shown among the lines");
+				/* THE WORD FOUND, in its line alone, ink and ground changed
+				 * about (sec 2154): on white there is a block of the ink. */
+				{
+					const auto block = [lines](int row) {
+						lines->scrollToItem(lines->item(row));
+						const QImage img = lines->viewport()->grab(lines->visualItemRect(lines->item(row))).toImage();
+						int rows = 0;
+
+						/* ROWS OF PIXELS with a run of it: a day's rule is one. */
+						for (int y = 0; y < img.height(); y++) {
+							int most = 0;
+
+							for (int x = 1, run = 0; x < img.width(); x++) {
+								run = img.pixel(x, y) == img.pixel(x - 1, y) && qGray(img.pixel(x, y)) < 60 ? run + 1 : 0;
+								most = qMax(most, run);
+							}
+							rows += most > 12;
+						}
+						return rows;
+					};
+					QPalette plain = f.palette();
+					plain.setColor(QPalette::Text, Qt::black);
+					plain.setColor(QPalette::Base, Qt::white);
+					plain.setColor(QPalette::Highlight, QColor(220, 230, 255));
+					plain.setColor(QPalette::HighlightedText, Qt::black);
+					const QPalette before = lines->palette();
+					lines->setPalette(plain);
+					const int at_row = lines->currentRow();
+					/* THE ONE BEFORE IT has the same word, and is not the one found. */
+					QListWidgetItem *beside = lines->item(at_row - 1);
+					const QString text_was = beside->text();
+					const QVariant body_was = beside->data(Qt::UserRole + 3);
+					beside->setText(lines->currentItem()->text());
+					beside->setData(Qt::UserRole + 3, lines->currentItem()->data(Qt::UserRole + 3));
+					const int shown_block = block(at_row), other_block = block(at_row - 1);
+					find->close_it();
+					const int closed_block = block(at_row);
+					beside->setText(text_was);
+					beside->setData(Qt::UserRole + 3, body_was);
+					lines->setPalette(before);
+					CHECK(shown_block > other_block + 2 && shown_block > closed_block + 2 && closed_block <= 2,
+					      "the word found was not marked in its line, or was in another, or once the search was closed");
+					open_it->click();
+					CHECK(find->find(" way ") && find->show_hit(1), "fixture: found again");
+				}
 				fzn_test_shot(&f, "conversation_view_found_shown");
 				CHECK(find->height() <= find->sizeHint().height() && open_it->isHidden(),
 				      "the search kept the lines' room once they were back, or left two buttons called Find");
@@ -3800,6 +3879,171 @@ int main(int argc, char **argv)
 		}
 		CHECK(at_end && bar->value() == bar->maximum() && list->currentRow() == 2,
 		      "turned and back, the conversation left its newest line, or the line chosen");
+	}
+
+	/* THE DAYS, AND WHERE THE UNREAD BEGIN, sec 2154. */
+	{
+		fzn_conversation_view u(node, nullptr);
+		QListWidget *list = u.findChild<QListWidget *>();
+		QScrollBar *bar = list->verticalScrollBar();
+		const auto over = [&u, list]() {
+			QStringList out;
+
+			for (int i = 0; i < list->count(); i++)
+				if (!u.over_line(i).isEmpty())
+					out << QStringLiteral("%1: %2").arg(i + 1).arg(u.over_line(i).join(QStringLiteral(", ")));
+			return out;
+		};
+
+		u.set_now(NOW);
+		u.set_watch_ms(0);
+		u.resize(320, 480);
+		u.show();
+		una_unread = 30;
+		last_set[0] = '\0';
+		CHECK(u.open("una") && u.lines().size() == 40, "una's forty lines were not shown");
+		app.processEvents();
+		/* 2023-11-14 IS A TUESDAY; the lines three hours apart back to the
+		 * Friday before. */
+		CHECK(over() == QStringList({ "1: Friday", "9: Saturday", "11: 30 new lines", "17: Sunday", "25: Yesterday", "33: Today" }),
+		      qPrintable(over().join(" | ")));
+		CHECK(over().filter("30 new lines") == QStringList({ "11: 30 new lines" }), "the unread did not begin at the thirtieth from the end");
+		CHECK(list->item(10)->data(Qt::AccessibleDescriptionRole).toString() == "30 new lines"
+		              && !list->item(11 + 1)->data(Qt::AccessibleDescriptionRole).isValid(),
+		      "where the unread begin was not said to a screen reader, or was said of every line");
+		/* MORE THAN THE END SHOWS: opened there, and not marked read yet. */
+		CHECK(bar->value() > 0 && bar->value() < bar->maximum() && list->visualItemRect(list->item(10)).top() == 0
+		              && !strstr(last_set, "una read") && u.below() == "30 new line(s) below",
+		      "a conversation of thirty unread did not open where they begin, or was marked read unseen");
+		fzn_test_shot(&u, "conversation_view_unread");
+		u.resize(320, 480);
+		app.processEvents();
+		/* A TAP ON WHAT STANDS OVER A LINE is not one on the line. */
+		{
+			auto press_at = [list](QEvent::Type type, const QPoint &at, Qt::MouseButtons held) {
+				QMouseEvent e(type, QPointF(at), QPointF(list->viewport()->mapToGlobal(at)), Qt::LeftButton, held,
+				              Qt::NoModifier);
+				QApplication::sendEvent(list->viewport(), &e);
+			};
+			u.select_line(-1);
+			list->scrollToItem(list->item(16), QAbstractItemView::PositionAtTop);
+			app.processEvents();
+			const QRect row = list->visualItemRect(list->item(16));
+			const QRect plain = list->visualItemRect(list->item(17));
+			CHECK(row.height() > plain.height() && u.bubble_rect(16).top() - row.top() >= row.height() - plain.height(),
+			      "a day had no room of its own over its line");
+			press_at(QEvent::MouseButtonPress, QPoint(row.center().x(), row.top() + 3), Qt::LeftButton);
+			press_at(QEvent::MouseButtonRelease, QPoint(row.center().x(), row.top() + 3), Qt::NoButton);
+			CHECK(u.offered().isEmpty(), "a tap on the day offered what can be done with the line under it");
+			press_at(QEvent::MouseButtonPress, u.bubble_rect(16).center(), Qt::LeftButton);
+			press_at(QEvent::MouseButtonRelease, u.bubble_rect(16).center(), Qt::NoButton);
+			CHECK(!u.offered().isEmpty(), "a tap on a line under a day offered nothing");
+			u.select_line(-1);
+		}
+		/* AT THE END, READ; and the mark stays while it is read and as the
+		 * phone is turned. */
+		bar->setValue(bar->maximum());
+		app.processEvents();
+		app.processEvents();
+		CHECK(strstr(last_set, "set message una read ") && u.below().isEmpty(), "at the end, the unread were not marked read");
+		(void)u.refresh();
+		u.resize(480, 320);
+		(void)u.open("una");
+		app.processEvents();
+		CHECK(over().filter("new lines") == QStringList({ "11: 30 new lines" }),
+		      "the mark went as soon as the lines were read, or as the phone was turned");
+		/* ONE COME WITH NOBODY LOOKING is where the unread begin next. */
+		u.mark_read_when([]() { return false; });
+		una_n = 42;
+		(void)u.refresh();
+		CHECK(over().filter("new") == QStringList({ "41: 2 new lines" }), "lines that came unseen had no mark, or kept the old one");
+		una_n = 43;
+		(void)u.refresh();
+		CHECK(over().filter("new").value(0).startsWith("41: "), "the mark moved past lines nobody has seen");
+		u.mark_read_when(nullptr);
+		(void)u.refresh();
+		CHECK(over().filter("new").value(0).startsWith("41: "), "the mark went as they were seen");
+		/* ANSWERED, it has served. */
+		una_n = 44;
+		una_out = 1;
+		(void)u.refresh();
+		CHECK(over().filter("new").isEmpty(), "the unread were still marked over what was answered");
+		una_out = 0;
+		una_n = 40;
+		(void)u.open("rot");
+		(void)u.open("una");
+		CHECK(over().filter("new").isEmpty() && !over().isEmpty(), "a conversation opened with nothing unread said there was");
+		/* FEW ENOUGH TO BE SEEN AT THE END: opened there, and read. */
+		una_unread = 2;
+		u.resize(320, 480);
+		(void)u.open("rot");
+		last_set[0] = '\0';
+		(void)u.open("una");
+		app.processEvents();
+		CHECK(over().filter("39: 2 new lines").size() == 1 && bar->value() == bar->maximum() && strstr(last_set, "una read"),
+		      "two unread at the end did not open at the end, or were not marked");
+		/* THREE PAGES BACK, and older ones after: the days go on right. */
+		una_n = una_said = 900;
+		una_unread = 500;
+		una_step_s = 3600;
+		(void)u.open("rot");
+		(void)u.open("una");
+		CHECK(u.lines().size() == 600 && u.over_line(100).contains("500 new lines"), "the unread three pages back were not reached");
+		CHECK(u.show_older() && u.lines().size() == 800, "older lines were not shown");
+		{
+			QDate last;
+			int wrong = 0;
+
+			for (int i = 0; i < 800; i++) {
+				const QDate day = QDateTime::fromSecsSinceEpoch((qint64)NOW - (qint64)(800 - 1 - i) * 3600).date();
+				wrong += (day != last) != !u.over_line(i).filter(QRegularExpression("day|Oct|Nov")).isEmpty();
+				last = day;
+			}
+			CHECK(!wrong, "a day was said twice, or not at all, once older lines were there");
+		}
+		/* A LONG ONE paged to its start: its oldest day said, and the rest
+		 * once each. */
+		una_n = una_said = 3000;
+		una_unread = 0;
+		una_step_s = 6000;
+		(void)u.open("rot");
+		(void)u.open("una");
+		while (u.lines().size() < 3000 && u.show_older())
+			;
+		CHECK(u.over_line(0) == QStringList({ "Thursday 20 April" }) && over().size() == 209,
+		      qPrintable(QStringLiteral("%1 days, the first %2").arg(over().size()).arg(u.over_line(0).join("|"))));
+		una_n = una_said = 40;
+		una_step_s = 3 * 3600;
+	}
+
+	/* THE WORDS FOUND, MARKED, sec 2154: as the search judges them. */
+	{
+		const auto found = [](const char *text, const char *words) {
+			QStringList out;
+			const QString t = QString::fromUtf8(text);
+
+			for (const auto &r : fzn_found_in(t, QString::fromUtf8(words), Qt::black, Qt::white))
+				out << t.mid(r.start, r.length);
+			return out;
+		};
+
+		CHECK(found("On my way, the WAY home.", "way") == QStringList({ "way", "WAY" }), "a word was not marked each time it stands, whatever its case");
+		CHECK(found("walked and walking", "walks") == QStringList({ "walked", "walking" }), "another ending of a word was not marked");
+		CHECK(found("a holiday on the hill", "the hol") == QStringList({ "holiday" }), "the last word typed did not mark what it begins, or the common one was marked");
+		CHECK(found("to be or not", "to") == QStringList({ "to" }), "a common word typed alone was not marked");
+		CHECK(found("Vi ses p\xc3\xa5 \xc3\x85land \xf0\x9f\x91\x8b", "\xc3\xa5land") == QStringList({ "\xc3\x85land" }), "a word past ASCII was not marked");
+		CHECK(found("don't stop", "don't") == QStringList({ "don't" }) && found("nothing here", "way").isEmpty() && found("way", "").isEmpty(),
+		      "an apostrophe split a word, or what was not looked for was marked");
+	}
+	{
+		const QDate today(2023, 11, 14);
+
+		CHECK(fzn_day_words(today, today) == "Today" && fzn_day_words(today.addDays(-1), today) == "Yesterday"
+		              && fzn_day_words(today.addDays(-6), today) == "Wednesday"
+		              && fzn_day_words(today.addDays(-7), today) == "Tuesday 7 November"
+		              && fzn_day_words(QDate(2022, 12, 31), today) == "Saturday 31 December 2022"
+		              && fzn_day_words(today.addDays(1), today) == "Wednesday 15 November",
+		      "a day was not said as a person says it");
 	}
 
 	/* AN EDIT LEFT WITH ITS CONVERSATION (sec 2015, fuzzypickles'

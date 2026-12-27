@@ -87,8 +87,15 @@ public:
 	/* LINE `id` SHOWN AND CHOSEN, sec 1528 -- a search hit's: paged back a
 	 * page at a time while older lines remain, as far as
 	 * FZN_SHOW_LINE_PAGES pages; centred, and the place kept there. False,
-	 * and said, when it is not in the conversation. */
-	bool show_line(const QByteArray &id);
+	 * and said, when it is not in the conversation. WHAT IT WAS FOUND BY,
+	 * `looked_for`, is marked in it until another is shown, sec 2154. */
+	bool show_line(const QByteArray &id, const QString &looked_for = QString());
+	/* WHAT STANDS OVER A LINE, sec 2154: the day, over the first of each; and
+	 * "3 new lines" over the first that was unread as the conversation was
+	 * opened, or that came while nobody was looking -- opened there where they
+	 * are more than the end of it shows. It stays until this user answers, or
+	 * opens another. Row `row`'s, each a word of its own; empty for most. */
+	QStringList over_line(int row) const;
 	/* WHAT WAS SAID HERE, FOUND, sec 2143: the row to type in opened over the
 	 * lines, as Find and Ctrl+F open it, and what it is (`find_lines.h`). */
 	void find_open();
@@ -586,6 +593,7 @@ private:
 	 * drag distance: a line is chosen by a press let go where it began, a
 	 * drag of the finger being a scroll (sec 2015). */
 	bool m_pressing = false, m_press_dragged = false;
+	bool m_tapped_over = false; /* let go over a line's day, not on the line (sec 2154) */
 	void press_ended(const QPoint &at);
 	/* The sticker waiting for its words, empty pack for none. */
 	QByteArray m_words_pack;
@@ -674,7 +682,11 @@ private:
 	bool ask_page(struct fzn_rpc_lines_place *place, QVector<struct fzn_rpc_group_line> *rows, int *more);
 	class QListWidgetItem *line_item(const struct fzn_rpc_group_line &h, const struct about_lines &about,
 	                                 uint32_t now) const;
-	void draw_held(bool mark, uint32_t now);
+	bool draw_held(bool mark, uint32_t now);
+	void look_unread();
+	void find_unread(bool marking);
+	void say_days(uint32_t now, int rows);
+	int unread_row() const;
 	class fzn_notice_line *m_notice;
 };
 

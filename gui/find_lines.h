@@ -24,6 +24,7 @@
 #include "combo.h"
 #include "compact.h"
 #include "enter_key.h"
+#include "found_words.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "voice_words.h"
@@ -92,6 +93,9 @@ class fzn_find_lines : public QWidget {
 		m_list = new QListWidget(this);
 		m_list->setAccessibleName(tr("What was found"));
 		m_list->setWordWrap(true);
+		/* THE WORDS MARKED in each, sec 2154. */
+		m_marks = new fzn_found_delegate(m_list);
+		m_list->setItemDelegate(m_marks);
 		m_list->hide();
 
 		auto *col = new QVBoxLayout(this);
@@ -131,9 +135,10 @@ class fzn_find_lines : public QWidget {
 		hide();
 	}
 
-	/* WHAT THE HOST VIEW DOES: brings its lines to one, 1 where it could; and
+	/* WHAT THE HOST VIEW DOES: brings its lines to one, 1 where it could, the
+	 * words it was found by `looked_for`, to be marked in it (sec 2154); and
 	 * hides them while what was found is listed in their place. */
-	void on_show(std::function<bool(const QByteArray &id)> show) { m_show = std::move(show); }
+	void on_show(std::function<bool(const QByteArray &id, const QString &looked_for)> show) { m_show = std::move(show); }
 	void on_listing(std::function<void(bool on)> listing) { m_listing = std::move(listing); }
 	/* AND WHAT IT DOES AS THIS CLOSES, by whichever way. */
 	void on_close(std::function<void()> closed) { m_closed = std::move(closed); }
@@ -177,6 +182,7 @@ class fzn_find_lines : public QWidget {
 		m_found.clear();
 		m_list->clear();
 		m_at = -1;
+		m_marks->looked_for = words.simplified();
 		if (w.isEmpty() && m_kind->currentIndex() <= 0) {
 			say(tr("Type the words to find first."));
 			listing(false);
@@ -206,9 +212,13 @@ class fzn_find_lines : public QWidget {
 				after = got.hits[got.count - 1];
 		}
 		std::sort(m_found.begin(), m_found.end(), [](const hit &a, const hit &b) { return a.at_ms > b.at_ms; });
-		for (const hit &h : m_found)
-			m_list->addItem(QStringLiteral("%1  %2").arg(
-			        QDateTime::fromMSecsSinceEpoch((qint64)h.at_ms).toString(QStringLiteral("yyyy-MM-dd HH:mm")), h.said));
+		for (const hit &h : m_found) {
+			const QString when = QDateTime::fromMSecsSinceEpoch((qint64)h.at_ms).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+			                     + QStringLiteral("  ");
+			auto *item = new QListWidgetItem(when + h.said, m_list);
+
+			item->setData(fzn_found_delegate::ROLE_FROM, when.size());
+		}
 		say(m_found.isEmpty() ? w.isEmpty() ? tr("None were sent here.")
 		                        : m_kind->currentIndex() > 0
 		                                ? tr("None sent here has \"%1\" in it.").arg(words.simplified())
@@ -235,7 +245,7 @@ class fzn_find_lines : public QWidget {
 		m_at = row;
 		m_list->setCurrentRow(row);
 		listing(false);
-		const bool here = m_show && m_show(m_found.at(row).id);
+		const bool here = m_show && m_show(m_found.at(row).id, m_marks->looked_for);
 		say(here ? tr("%1 of %2 found, newest first.").arg(row + 1).arg(m_found.size())
 		         : tr("%1 of %2 found: that line is not here any more.").arg(row + 1).arg(m_found.size()));
 		offer();
@@ -315,7 +325,7 @@ class fzn_find_lines : public QWidget {
 	QByteArray m_key;
 	QVector<hit> m_found;
 	int m_at = -1;
-	std::function<bool(const QByteArray &)> m_show;
+	std::function<bool(const QByteArray &, const QString &)> m_show;
 	std::function<void(bool)> m_listing;
 	std::function<void()> m_closed;
 	QLineEdit *m_words;
@@ -323,6 +333,7 @@ class fzn_find_lines : public QWidget {
 	QPushButton *m_go, *m_older, *m_newer, *m_all, *m_close;
 	QLabel *m_said;
 	QListWidget *m_list;
+	fzn_found_delegate *m_marks;
 };
 
 #endif /* FZN_GUI_FIND_LINES_H */
