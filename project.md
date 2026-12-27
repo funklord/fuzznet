@@ -107316,8 +107316,7 @@ another call.
 
 **Left**, by how much a person would miss it; none is built:
 
-1. **Muted for an hour or until tomorrow**: only for good, so a person mutes and forgets. The
-   setting is a flag; it wants a time as well.
+1. **Muted for an hour or until tomorrow**: built, sec 2153 (`{#mute-for-a-time}`).
 2. **A line deleted for oneself, a conversation cleared.** Lines are held by several devices and
    given again by whichever still has them, so it needs a record that a line is let go, which is
    the retention rules' ground to settle first.
@@ -108855,3 +108854,43 @@ Sabotage, each built and run by hand: `fade-late-line-has-its-time`, `fade-from-
 
 **Left:** a default for every conversation; and a time a person types in the window, where the
 command line takes any from five minutes to a year.
+
+## 2153. A conversation muted for a time, 2026-12-27 {#mute-for-a-time}
+
+Status:  settled 2026-12-27
+Decides: mute-for-a-time
+
+**Why.** Mute was for good only (sec 1766), so a person who wants an evening's quiet mutes the
+family, forgets, and misses the week.
+
+**What.** A row's menu, a contact's and a group's, has *Mute* with five ways: for an hour, for
+eight hours, until eight in the morning, for a week, until I unmute it. They are what WhatsApp and
+Signal offer, and the morning, which is what somebody going to bed means by eight hours: the next
+one at least four hours off, so past midnight it is that day's. The row says "muted until 08:00",
+or the day where that is further than one off. When the first of them ends the list is read again,
+so the count on a host's icon is right though nothing else happens.
+
+- **The setting** is `message/mute/KEY` still, of one device: `on`, `off`, or `until T for S`, T
+  seconds since 1970 and S how long it was asked for, a year and a day at the most.
+- **Judged when asked** (`fzn_node_mute_stands`), by the estate's time (sec 719): nothing has to
+  run at the moment one ends, and a host that was off comes up with it ended. `list muted` leaves
+  the ended out, so a host that asks only that needs no change.
+- **A clock moved.** Set forward past T, the mute has ended, which a person sees and does again. Set
+  back, it would stand for as long as the clock was set back by, silently; so one with more than
+  twice its S to go is none. An hour's mute is never past two.
+- **Asked for as a length**, op 176, and the node reckons the end: a client's clock may be another.
+  Op 177 and `list mutes` say each with what is left, 0 for good. `fzn_rpc_mute_for`,
+  `fzn_rpc_mutes_list`, which ask an older node for `list muted`; `fuzznet message-mute --for 8h`,
+  and `message-muted` says until when.
+
+**Rejected.** A sweep that takes ended mutes out of the store: one cell a conversation, written
+over by the next mute. A time typed by hand in the menu: the command has `--for`.
+
+**Tests.** `schema_test`: what reads and what does not, the end, the clock set back.
+`conversations_view_test`: the five ways and what each asks for, the morning from before midnight,
+from one and from five, until when on the row, the list read again at the end. `rpc_test`:
+both calls in binary, in words, and of an older node. `live_rpc.py` m: one of two seconds gone from
+both lists by itself; `live_node_cli.py` i: the commands. Ten sabotage entries, each applied and
+caught, and two older ones repointed.
+
+**Left.** A mute is of one device, as before (sec 2145, 6).

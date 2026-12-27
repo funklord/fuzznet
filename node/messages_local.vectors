@@ -54,6 +54,9 @@ message fade_get      0A B6 05 61 6C 69 63 65
 message fade_row      0A B7 00 01 51 80 00 00 00 00 00 00 00 00 00 00 00 00
 message fade_set      0A B8 05 61 6C 69 63 65 00 01 51 80
 message clear         0A B5 05 61 6C 69 63 65
+message mute_for      0A B0 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 0E 10
+message mutes         0A B1
+message mute_row      0A B2 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 3C
 message typing_list   0A A2 00 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message typing_in     0A A2 01 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message typing_row    0A A3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB

@@ -56,6 +56,9 @@ enum op : u8 {
 	named_row   = 186, // an answer: one of them
 	readers     = 187, // who has read a conversation, and up to when, where they tell it (sec 2157)
 	reader_row  = 188, // an answer: one of them
+	mute_for    = 176, // a conversation muted for so long from now, by this host's clock (sec 2153)
+	mutes       = 177, // the conversations muted, each with what is left of it
+	mute_row    = 178, // an answer: one
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
@@ -293,6 +296,19 @@ struct mute {
 	u8   on [max = 1];
 }
 
+// KEY as a mute's. FOR_S seconds from now, a year and a day at the most, after
+// which it asks for attention again by itself (sec 2153).
+struct mute_for {
+	u8   key[24];
+	u32  for_s [min = 1, max = 31622400];
+}
+
+// LEFT_S what is left of it, in seconds; 0 for one muted for good.
+struct mute_row {
+	u8   key[24];
+	u32  left_s;
+}
+
 // What a conversation is marked, each a setting of this host's (sec 2145).
 enum mark_kind : u8 {
 	pinned  = 0,   // kept at the top of the list, `message/pin/KEY`
@@ -461,6 +477,9 @@ struct message {
 		case op.named_row:  named_row  named_row;
 		case op.readers:    readers_ask readers;
 		case op.reader_row: reader_row reader_row;
+		case op.mute_for:   mute_for   mute_for;
+		case op.mutes:      nothing    mutes;
+		case op.mute_row:   mute_row   mute_row;
 		default: error;
 	}
 }

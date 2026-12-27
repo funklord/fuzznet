@@ -288,6 +288,61 @@ static const char *method_check(const uint8_t *value, size_t len)
 	return NULL;
 }
 
+/* A COUNT'S DIGITS from `*at`, at most `max`: 1 with `*out`, or 0. */
+static int digits(const uint8_t *value, size_t len, size_t *at, uint64_t max, uint64_t *out)
+{
+	const size_t from = *at;
+
+	for (*out = 0; *at < len && value[*at] >= '0' && value[*at] <= '9'; (*at)++) {
+		*out = *out * 10u + (uint64_t)(value[*at] - '0');
+		if (*out > max)
+			return 0;
+	}
+	return *at > from;
+}
+
+int fzn_node_mute_read(const uint8_t *value, size_t len, uint64_t *until, uint64_t *span)
+{
+	size_t at = 6u;
+	const int flag = fzn_schema_flag(value, len);
+
+	*until = *span = 0;
+	if (flag >= 0)
+		return flag;
+	if (!value || len < 6u || memcmp(value, "until ", 6u) != 0
+	    || !digits(value, len, &at, FZN_NODE_MUTE_UNTIL_MAX, until) || !*until
+	    || len - at < 5u || memcmp(value + at, " for ", 5u) != 0)
+		return -1;
+	at += 5u;
+	if (!digits(value, len, &at, FZN_NODE_MUTE_FOR_MAX, span) || !*span || at != len)
+		return -1;
+	return 1;
+}
+
+int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_t *left)
+{
+	uint64_t until, span;
+
+	*left = 0;
+	if (fzn_node_mute_read(value, len, &until, &span) != 1)
+		return 0;
+	if (!until)
+		return 1;
+	if (until <= now || until - now > 2u * span)
+		return 0;
+	*left = until - now;
+	return 1;
+}
+
+static const char *mute_check(const uint8_t *value, size_t len)
+{
+	uint64_t until, span;
+
+	return fzn_node_mute_read(value, len, &until, &span) < 0
+	               ? "on, off, or until T for S: seconds since 1970, and for how many, a year and a day at the most"
+	               : NULL;
+}
+
 /* THE HAND-ONLY CHECKS, by key: the grammars the registry types as
  * printable text of their bounds (sec 1330), attached to its rows here. */
 static const struct {
@@ -300,6 +355,7 @@ static const struct {
 	{ "local/events", events_permit_check }, { "group/member", member_check },
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
+	{ "message/mute/", mute_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },

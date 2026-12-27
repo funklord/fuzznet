@@ -39,7 +39,8 @@
        a key nobody declared refused in words
     m  conversations muted (sec 1766): three by `message/mute/`, one said `off`,
        and `list muted` naming the three, from the third the third alone; not a
-       thing the estate sets; one unmuted, gone from the list
+       thing the estate sets; one unmuted, gone from the list;
+       and one muted for a time, gone from it by itself (sec 2153)
     p  a fresh device joins a fresh root through the typed client (sec 2048):
        asked with its name and address, let in, and the approval installed --
        no step asked as a verb -- and it then serves under the root's user
@@ -56,6 +57,7 @@ Exit 0 on a pass, 1 on a failure.
 
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -374,6 +376,34 @@ def main(argv):
 			got = binary(sock, bytes([10, 169, 7]))
 			if len(got) != 1 or got[0][0] != STATUS or got[0][1] == 0:
 				raise failed("m: a mark nobody knows was listed: %r" % got)
+			# FOR A TIME, sec 2153: asked for a length, listed with what is left,
+			# and gone from both lists once it has passed with nobody asking; one
+			# made by a clock far ahead of this one is none; a length past a year
+			# and a time that does not read refused.
+			key = bytes.fromhex("%048x" % 0x80)
+			said = binary(sock, bytes([10, 176]) + key + struct.pack(">I", 3600))
+			if len(said) != 1 or said[0][:2] != bytes([STATUS, 0]):
+				raise failed("m: muting for an hour answered %r" % said)
+			rows = {r[2:26]: struct.unpack(">I", r[26:])[0] for r in binary(sock, bytes([10, 177]))[:-1]}
+			if not 3540 <= rows.get(key, 0) <= 3600 or rows.get(bytes.fromhex(muted[1])) != 0:
+				raise failed("m: the mutes with what is left: %r" % rows)
+			if key.hex() not in ask(sock, "list muted").split():
+				raise failed("m: one muted for an hour is not muted")
+			said = binary(sock, bytes([10, 176]) + key + struct.pack(">I", 2))
+			ends = time.monotonic() + 2
+			if len(said) != 1 or said[0][:2] != bytes([STATUS, 0]) or key.hex() not in ask(sock, "list muted").split():
+				raise failed("m: muting for two seconds: %r, %r" % (said, ask(sock, "list muted")))
+			while key.hex() in ask(sock, "list muted").split() and time.monotonic() < ends + 20:
+				time.sleep(0.1)
+			if time.monotonic() < ends - 1 or key.hex() in ask(sock, "list muted") or key.hex() in ask(sock, "list mutes"):
+				raise failed("m: a mute of two seconds ended early, or never")
+			far = "set setting host message/mute/%s until %d for 60" % (key.hex(), time.time() + 86400)
+			if not ask(sock, far).startswith("ok") or key.hex() in ask(sock, "list muted"):
+				raise failed("m: a minute's mute with a day to go stands")
+			said = binary(sock, bytes([10, 176]) + key + struct.pack(">I", 31622401))
+			if len(said) != 1 or said[0][1] == 0 \
+			   or ask(sock, "set setting host message/mute/%s tomorrow" % key.hex()).startswith("ok"):
+				raise failed("m: a mute for ever and a day was taken: %r" % said)
 			print("livecheck: m: the conversations muted on this host, listed in one ask")
 
 			# n: this host's identity and its prekey in binary, as the verbs say them

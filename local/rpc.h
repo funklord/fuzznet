@@ -2301,6 +2301,22 @@ int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size
 int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on);
 int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*
+ * MUTED FOR A TIME, sec 2153: `for_s` seconds from now, 1 to
+ * FZN_RPC_MUTE_FOR_MAX, after which it is muted no longer, with nobody asked;
+ * 0 is for good, as `fzn_rpc_mute`. The node reckons the end by its own clock,
+ * and says what is left rather than when, so a client whose clock is another
+ * shows the end by its own: now and `left_s`. `fzn_rpc_mutes_list` has each one
+ * muted, `left_s` 0 for good; one that has ended is in neither list. A node of
+ * before it refuses the time.
+ */
+#define FZN_RPC_MUTE_FOR_MAX 31622400u
+typedef struct fzn_rpc_mute_row {
+	uint8_t key[24];
+	uint32_t left_s;
+} fzn_rpc_mute_row_t;
+int fzn_rpc_mute_for(fzn_rpc_t *c, const uint8_t key[32], uint32_t for_s);
+int fzn_rpc_mutes_list(fzn_rpc_t *c, fzn_rpc_mute_row_t *rows, size_t cap, size_t *count);
+/*
  * A CONVERSATION KEPT AT THE TOP OF THE LIST, OR MARKED UNREAD BY HAND, sec
  * 2145, on this host: `key` and `keys` as for a mute. It changes nothing of
  * what was read: a program shows the mark, and lets it go as the conversation

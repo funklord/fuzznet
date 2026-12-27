@@ -865,6 +865,20 @@ int main(int argc, char **argv)
 			failed++;
 			fprintf(stderr, "rpc_probe: a conversation muted was not listed in binary: %zu listed\n", n);
 		}
+		/* AND FOR A TIME, sec 2153, with what is left of it. */
+		{
+			static fzn_rpc_mute_row_t mutes[8];
+
+			ASK(fzn_rpc_mute_for, key, 3600u);
+			BINARY(fzn_rpc_mutes_list, mutes, 8, &n);
+			for (j = 0, listed = 0; j < n && j < 8; j++)
+				listed |= !memcmp(mutes[j].key, key, 24) && mutes[j].left_s > 3000u && mutes[j].left_s <= 3600u;
+			made++;
+			if (!listed) {
+				failed++;
+				fprintf(stderr, "rpc_probe: a conversation muted for an hour was not listed so: %zu listed\n", n);
+			}
+		}
 		ASK(fzn_rpc_mute, key, 0);
 		BINARY(fzn_rpc_typing_list, typing, 8, &n);
 		BINARY(fzn_rpc_typing_groups_list, typing, 8, &n);

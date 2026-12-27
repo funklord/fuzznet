@@ -240,11 +240,13 @@ static const char *const usage_pieces[] = {
 	      "  message-export (--to NAME | --to-group NAME) --out PATH\n"
 	      "                (the conversation written to a new file as text, oldest line first:\n"
 	      "                who and when, a file by its name and size)\n"
-	      "  message-mute (--to NAME | --to-group NAME)\n"
+	      "  message-mute (--to NAME | --to-group NAME) [--for TIME]\n"
 	      "  message-unmute (--to NAME | --to-group NAME)\n"
 	      "                (on this device only: its lines come and are counted, and light\n"
-	      "                nothing that notifies; a name two share is refused, its key taken)\n"
-	      "  message-muted                              (what is muted here, with its key)\n"
+	      "                nothing that notifies; a name two share is refused, its key taken;\n"
+	      "                --for 1h, 8h, 30m or 7d, after which it is muted no longer)\n"
+	      "  message-muted                              (what is muted here, with its key and\n"
+	      "                                              until when)\n"
 	      "  message-pin (--to NAME | --to-group NAME)\n"
 	      "  message-unpin (--to NAME | --to-group NAME)\n"
 	      "                (kept at the top of a window's list, on this device only)\n"
@@ -5161,16 +5163,33 @@ static int do_message_export(const cli_opts_t *o) {
 	return 0;
 }
 
+/* " until 2026-12-28 08:00", by this machine's clock; "" for good. */
+static const char *mute_end(uint64_t left_s, char *out, size_t cap) {
+	const time_t at = time(NULL) + (time_t)left_s;
+	struct tm t;
+	if (!left_s || !localtime_r(&at, &t) || !strftime(out, cap, " until %Y-%m-%d %H:%M", &t)) out[0] = '\0';
+	return out;
+}
+
 static int do_message_mute(const char *cmd, const cli_opts_t *o) {
 	uint8_t key[32];
 	const int on = strcmp(cmd, "message-mute") == 0;
 	const int bad = conversation_key(o, cmd, key);
 	if (bad) return bad;
-	const int rc = fzn_rpc_mute(&g_call, key, on);
+	/* FOR A TIME, sec 2153: a count and d, h, m or s, as a setting's is. */
+	uint64_t for_s = 0;
+	if (o->audience
+	    && (!on || !fzn_schema_duration((const uint8_t *)o->audience, strlen(o->audience), 1, FZN_RPC_MUTE_FOR_MAX, &for_s))) {
+		say(on ? "message-mute --for takes a time such as 1h, 8h, 30m or 7d, a year at the most\n"
+		       : "message-unmute takes no --for\n");
+		return 2;
+	}
+	const int rc = on ? fzn_rpc_mute_for(&g_call, key, (uint32_t)for_s) : fzn_rpc_mute(&g_call, key, 0);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
-	printf("%s%s is %s on this device\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
-	       on ? "muted" : "not muted");
+	char end[48];
+	printf("%s%s is %s%s on this device\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
+	       on ? "muted" : "not muted", mute_end(for_s, end, sizeof end));
 	return 0;
 }
 
@@ -5193,17 +5212,19 @@ static int do_message_pin(const char *cmd, const cli_opts_t *o) {
  * removed -- is listed by its key alone, which message-unmute takes. */
 static int do_message_flagged(int pinned) {
 	static uint8_t (*keys)[24];
+	static fzn_rpc_mute_row_t *mutes;
 	static size_t room;
 	size_t count = 0;
 	int rc;
 	while ((rc = pinned ? fzn_rpc_marked_list(&g_call, FZN_RPC_MARK_PINNED, keys, room, &count)
-	                    : fzn_rpc_muted_list(&g_call, keys, room, &count)) == FZN_RPC_OK && count > room) {
-		uint8_t(*grown)[24] = realloc(keys, count * sizeof *keys);
+	                    : fzn_rpc_mutes_list(&g_call, mutes, room, &count)) == FZN_RPC_OK && count > room) {
+		void *grown = pinned ? realloc(keys, count * sizeof *keys) : realloc(mutes, count * sizeof *mutes);
 		if (!grown) {
 			say("no memory for %zu conversations\n", count);
 			return 1;
 		}
-		keys = grown;
+		if (pinned) keys = grown;
+		else mutes = grown;
 		room = count;
 	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);
@@ -5214,16 +5235,18 @@ static int do_message_flagged(int pinned) {
 		return call_failed(rc);
 	if (count == 0) printf("(nothing %s)\n", pinned ? "pinned" : "muted");
 	for (size_t k = 0; k < count; k++) {
+		const uint8_t *key = pinned ? keys[k] : mutes[k].key;
 		const char *name = NULL;
 		int group = 0;
 		for (size_t i = 0; !name && i < groups.count; i++)
-			if (memcmp(groups.entries[i].chat_id, keys[k], 24) == 0) name = groups.entries[i].name, group = 1;
+			if (memcmp(groups.entries[i].chat_id, key, 24) == 0) name = groups.entries[i].name, group = 1;
 		for (size_t i = 0; !name && i < peers.count; i++)
-			if (memcmp(peers.entries[i].root_pubkey, keys[k], 24) == 0) name = peers.entries[i].name;
+			if (memcmp(peers.entries[i].root_pubkey, key, 24) == 0) name = peers.entries[i].name;
 		cli_safe_t n;
+		char end[48];
 		printf("%s%-16s key=", group ? "@" : "", name ? cli_safe(name, &n) : "-");
-		print_hex(keys[k], 24);
-		printf("\n");
+		print_hex(key, 24);
+		printf("%s\n", mute_end(pinned ? 0u : mutes[k].left_s, end, sizeof end));
 	}
 	return 0;
 }

@@ -23348,17 +23348,21 @@ static int from_here(const fzn_udp_addr_t *from)
  * HEX the setting's name ends in, one each. In one ask, as a list of
  * conversations is drawn every few seconds and asking a setting a row is a
  * request a row. And in the same words those kept at the top, `list pinned`, and
- * those marked unread by hand, `list marked` (sec 2145). */
+ * those marked unread by hand, `list marked` (sec 2145). `list mutes` is the
+ * muted again, each `HEX,LEFT`: the seconds left of it, 0 for good (sec 2153). */
 static const struct {
 	const char *noun, *prefix;
 } CONVERSATION_FLAG[] = {
 	{ "muted", "message/mute/" },
+	{ "mutes", "message/mute/" },
 	{ "pinned", "message/pin/" },
 	{ "marked", "message/unread/" },
 };
 
 struct muted_listing {
 	const char *prefix;
+	uint64_t now;		/* what a mute's end is judged by */
+	int mutes, lefts;	/* the mutes' list; and each with what is left of it */
 	char *reply;
 	size_t cap, at, from, total;
 };
@@ -23367,14 +23371,22 @@ static void muted_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank
 {
 	struct muted_listing *l = ctx;
 	const size_t name = strlen(l->prefix);
+	uint64_t left = 0;
 
 	(void)rank;
 	if (s->scope != FZN_SCOPE_HOST || memcmp(s->about, contact_id->pubkey, FZN_PUBKEY_LEN) != 0
-	    || s->key_len != name + 48u || memcmp(s->key, l->prefix, name) != 0
-	    || fzn_schema_flag(s->value, s->value_len) != 1)
+	    || s->key_len != name + 48u || memcmp(s->key, l->prefix, name) != 0)
 		return;
-	if (l->total++ >= l->from && l->at + 1u + 48u + 2u < l->cap)
-		l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, " %.48s", (const char *)s->key + name);
+	/* A MUTE THAT ENDED is none, sec 2153, whoever asks: nothing has to run
+	 * at the moment it ends. */
+	if (l->mutes ? !fzn_node_mute_stands(s->value, s->value_len, l->now, &left)
+	             : fzn_schema_flag(s->value, s->value_len) != 1)
+		return;
+	if (l->total++ < l->from || l->at + 1u + 48u + 12u + 2u >= l->cap)
+		return;
+	l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, " %.48s", (const char *)s->key + name);
+	if (l->lefts)
+		l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, ",%llu", (unsigned long long)left);
 }
 
 static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
@@ -23396,6 +23408,9 @@ static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		                        CONVERSATION_FLAG[which].noun);
 	memset(&l, 0, sizeof(l));
 	l.prefix = CONVERSATION_FLAG[which].prefix;
+	l.now = estate_clock();
+	l.mutes = which < 2u;
+	l.lefts = which == 1u;
 	if (next_word(&at, &left, &w, &n)) {
 		if (left || n > 9u)
 			return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", CONVERSATION_FLAG[which].noun);
@@ -43197,7 +43212,7 @@ static int moved_op(const uint8_t *msg, size_t len)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK || msg[1] == FZN_MESSAGES_LOCAL_OP_LET_GO
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_GET
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_SET;
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_SET || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_FOR;
 	case FZN_CMD_GROUPS:
 		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER || msg[1] == FZN_GROUPS_LOCAL_OP_HOSTS;
 	case FZN_CMD_CONTACTS:
@@ -43508,6 +43523,19 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		r = moved_ask(origin, verb, arg,
 		              (size_t)snprintf(arg, arg_cap, "setting host message/mute/%s%s", hex,
 		                               verb == FZN_VERB_SET ? " on" : ""),
+		              reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* FOR SO LONG, sec 2153: its end is this host's to reckon, as it is what
+	 * judges it, so a client whose clock is another asks for a length. */
+	case FZN_MESSAGES_LOCAL_OP_MUTE_FOR:
+		if (fzn_messages_local_message_body_mute_for_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_messages_local_mute_for_key_ptr(b), 24u, hex);
+		hex[48] = '\0';
+		r = moved_ask(origin, FZN_VERB_SET, arg,
+		              (size_t)snprintf(arg, arg_cap, "setting host message/mute/%s until %llu for %u", hex,
+		                               (unsigned long long)(estate_clock() + fzn_messages_local_mute_for_for_s_get(b)),
+		                               (unsigned)fzn_messages_local_mute_for_for_s_get(b)),
 		              reply, reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
 	/* KEPT AT THE TOP, OR MARKED UNREAD, sec 2145: a setting of this host's. */
@@ -46198,7 +46226,7 @@ static int moved_rest_op(const uint8_t *msg, size_t len)
 	case FZN_CMD_MESSAGES:
 		return msg[1] == FZN_MESSAGES_LOCAL_OP_MUTED || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_LIST
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFTS
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARKS;
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARKS || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTES;
 	case FZN_CMD_CONTACTS:
 		return msg[1] >= FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED && msg[1] <= FZN_CONTACTS_LOCAL_OP_REQUEST_SENT;
 #ifdef FZND_LIBRARY
@@ -46283,6 +46311,22 @@ static int rest_muted_row(int fd, const char *w, size_t n)
 	return local_put(&fd, out, k) ? 1 : -1;
 }
 
+/* `KEY,LEFT`, sec 2153. */
+static int rest_mute_row(int fd, const char *w, size_t n)
+{
+	uint8_t key[24], row[32], out[40];
+	uint32_t row_len = 0, k = 0;
+	uint64_t left = 0;
+
+	if (n < 50u || w[48] != ',' || !rest_key(w, 48u, key, sizeof(key))
+	    || !fzn_schema_count((const uint8_t *)w + 49, n - 49u, 0, UINT32_MAX, &left)
+	    || fzn_messages_local_mute_row_build(row, sizeof(row), key, (uint32_t)left, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_mute_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &k)
+	               != SITU_OK)
+		return 0;
+	return local_put(&fd, out, k) ? 1 : -1;
+}
+
 static int rest_typing_row(int fd, const char *w, size_t n)
 {
 	uint8_t key[FZN_PUBKEY_LEN], row[40], out[48];
@@ -46339,6 +46383,8 @@ static int rest_messages(int fd, fzn_origin_t origin, situ_view_t v)
 	switch (fzn_messages_local_message_op_get(v)) {
 	case FZN_MESSAGES_LOCAL_OP_MUTED:
 		return rest_pages(fd, origin, "muted", rest_muted_row);
+	case FZN_MESSAGES_LOCAL_OP_MUTES:
+		return rest_pages(fd, origin, "mutes", rest_mute_row);
 	case FZN_MESSAGES_LOCAL_OP_MARKS:
 		if (fzn_messages_local_message_body_marks_view(v, &b) != SITU_OK)
 			break;

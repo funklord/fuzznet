@@ -108,7 +108,7 @@ registry node
   key="log/segment" cell=count display=advanced max=1099511627776 min=4096 scope=host
   key="media/acoustid" cell=text max_size=64 min_size=1 scope=estate
   key="message/fade/" cell=text family display=verb max_size=192 min_size=3 scope=estate
-  key="message/mute/" cell=flag family scope=host
+  key="message/mute/" cell=text family max_size=40 min_size=1 scope=host
   key="message/named" cell=flag default="on" scope=estate\x20|\x20host
   key="message/named/" cell=flag family scope=estate\x20|\x20host
   key="message/pictures" cell=flag default="on" scope=estate\x20|\x20host

@@ -60,6 +60,76 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"mute-ended-stands",
+		"node/schema.c",
+		"\tif (until <= now || until - now > 2u * span)\n",
+		"\tif (until - now > 2u * span && until > now)\n",
+		"a mute goes on past its end; schema_test, and live_rpc m -- sec 2153",
+	),
+	(
+		"mute-outlives-a-clock-set-back",
+		"node/schema.c",
+		"\tif (until <= now || until - now > 2u * span)\n",
+		"\tif (until <= now)\n",
+		"a clock set back a year makes an hour's mute a year's; schema_test -- sec 2153",
+	),
+	(
+		"mute-time-any-words",
+		"node/schema.c",
+		"\tif (!digits(value, len, &at, FZN_NODE_MUTE_FOR_MAX, span) || !*span || at != len)\n",
+		"\tif (!digits(value, len, &at, FZN_NODE_MUTE_FOR_MAX, span) || !*span)\n",
+		"what follows a mute's time is not looked at; schema_test -- sec 2153",
+	),
+	(
+		"mutes-ended-listed",
+		"node/daemon.c",
+		"\tl.mutes = which < 2u;\n",
+		"\tl.mutes = 0;\n",
+		"a conversation muted for a time is not among the muted; live_rpc only -- sec 2153",
+	),
+	(
+		"mute-left-unsaid",
+		"local/rpc.c",
+		"\t\tm->rows[m->n].left_s = fzn_messages_local_mute_row_left_s_get(b);\n",
+		"\t\tm->rows[m->n].left_s = 0;\n",
+		"a mute for a time is read as one for good; rpc_test -- sec 2153",
+	),
+	(
+		"mute-time-dropped",
+		"local/rpc.c",
+		"\tif (!for_s) return fzn_rpc_mute(c, key, 1);\n",
+		"\tif (for_s) return fzn_rpc_mute(c, key, 1);\n",
+		"an hour's mute is made for good; rpc_test -- sec 2153",
+	),
+	(
+		"mute-morning-in-minutes",
+		"gui/conversations_view.cpp",
+		"\t\tif (at.secsTo(end) < 4 * 3600)\n",
+		"\t\tif (at.secsTo(end) < 0)\n",
+		"muted until the morning at seven, it ends at eight; conversations_view_test -- sec 2153",
+	),
+	(
+		"mute-end-unwatched",
+		"gui/conversations_view.cpp",
+		"\t\tif (soonest)\n",
+		"\t\tif (0)\n",
+		"a mute's end is not seen until something else happens; conversations_view_test -- sec 2153",
+	),
+	(
+		"mute-until-unsaid",
+		"gui/conversations_view.cpp",
+		"\treturn !left ? QObject::tr(\"muted\")\n",
+		"\treturn left ? QObject::tr(\"muted\")\n",
+		"a row does not say until when it is muted; conversations_view_test -- sec 2153",
+	),
+	(
+		"mute-for-unread-by-the-cli",
+		"cli/node_cli.c",
+		"fzn_rpc_mute_for(&g_call, key, (uint32_t)for_s)",
+		"fzn_rpc_mute_for(&g_call, key, 0u)",
+		"message-mute --for 1h mutes for good; live_node_cli i only -- sec 2153",
+	),
+	(
 		"pinned-stands-by-its-time",
 		"gui/conversations_view.cpp",
 		"\t\treturn a.pinned != b.pinned ? a.pinned : a.stime_ms > b.stime_ms;\n",
@@ -4170,8 +4240,8 @@ SABOTAGES = [
 	(
 		"conversations-muted-past-the-first",
 		"gui/conversations_view.cpp",
-		"\t\t\tif (got == FZN_RPC_OK && found > (size_t)muted_keys.size() / 24u) {\n",
-		"\t\t\tif (0) {\n",
+		"\t\tif (got == FZN_RPC_OK && found > (size_t)muted.size()) {\n",
+		"\t\tif (0) {\n",
 		"the seventeenth conversation muted is not -- sec 1766",
 	),
 	(
@@ -4183,9 +4253,9 @@ SABOTAGES = [
 	),
 	(
 		"live-muted-said-off",
-		"node/daemon.c",
-		"\t    || fzn_schema_flag(s->value, s->value_len) != 1)\n\t\treturn;\n\tif (l->total++",
-		"\t    || fzn_schema_flag(s->value, s->value_len) < 0)\n\t\treturn;\n\tif (l->total++",
+		"node/schema.c",
+		"\tif (fzn_node_mute_read(value, len, &until, &span) != 1)\n",
+		"\tif (fzn_node_mute_read(value, len, &until, &span) < 0)\n",
 		"live_rpc m only: a conversation said not to be muted is -- sec 1766",
 	),
 	(

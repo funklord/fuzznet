@@ -546,6 +546,15 @@ def main(argv):
 				cli(prog, ["message-mute", "--to", other] + at)
 				if cli(prog, ["message-muted"] + at).stdout.split() != ["carol", "key=" + other[:48]]:
 					raise failed("i: the one of two named by its key was not the one muted")
+			# FOR A TIME, sec 2153: said until when, and listed so.
+			said = cli(prog, ["message-mute", "--to-group", "family", "--for", "8h"] + at).stdout
+			line = [ln for ln in cli(prog, ["message-muted"] + at).stdout.splitlines() if ln.startswith("@family")]
+			if " is muted until 20" not in said or len(line) != 1 or " until 20" not in line[0]:
+				raise failed("i: muted for eight hours: %r, listed %r" % (said, line))
+			if "takes a time" not in cli(prog, ["message-mute", "--to-group", "family", "--for", "soon"] + at,
+			                             code=2).stderr:
+				raise failed("i: a time that is none was taken")
+			cli(prog, ["message-unmute", "--to-group", "family"] + at)
 			# KEPT AT THE TOP, sec 2145: a group, listed with its key and let go;
 			# what is muted is not in it, nor it in what is muted.
 			if "(nothing pinned)" not in cli(prog, ["message-pinned"] + at).stdout:

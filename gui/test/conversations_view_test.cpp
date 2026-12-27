@@ -140,6 +140,10 @@ static int drafts_wait, drafts_blank, bob_muted, many_muted, bob_typing, family_
 static int dan_pinned, dan_marked;
 static QStringList marks_asked;
 
+/* BOB MUTED FOR A TIME, sec 2153: what is left of it, and for how long it was
+ * asked. */
+static unsigned bob_left, bob_for;
+
 /* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
 static int dan_asked;
 
@@ -219,6 +223,13 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 			bob_fade = (unsigned)strtoul(strstr(line, " fade") + 5, nullptr, 10);
 		return line[0] == 's' ? (size_t)snprintf(reply, cap, "ok\n") : (size_t)snprintf(reply, cap, "ok %u 0 0\n", bob_fade);
 	}
+	if (bob_left && !strcmp(line, "list mutes 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 %s,%u %048d,0\n", BOB_24, bob_left, 7);
+	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
+	    && sscanf(line + 4 + sizeof MUTE_BOB - 1, " until %*u for %u", &bob_for) == 1) {
+		bob_left = bob_for;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list muted 0"))
 		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
@@ -228,6 +239,7 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 	}
 	if (!strncmp(line, "remove ", 7) && !strcmp(line + 7, MUTE_BOB)) {
 		bob_muted = 0;
+		bob_left = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	return 0;
@@ -550,8 +562,8 @@ int main(int argc, char **argv)
 	      "a draft sent or let go was still shown");
 	/* MUTED, sec 1766: from the row's menu, counted on its row and asking for
 	 * nobody's attention; and taken back. */
-	CHECK(v.unread_total() == 2 && !v.muted("bob") && v.actions(0, 0).contains("Mute")
-	              && !v.actions(0, 0).contains("Unmute") && v.actions(1, 0).contains("Mute")
+	CHECK(v.unread_total() == 2 && !v.muted("bob") && v.actions(0, 0).contains("Mute: until I unmute it")
+	              && !v.actions(0, 0).contains("Unmute") && v.actions(1, 0).contains("Mute: for a week")
 	              && v.act(0, 0, "Mute") && bob_muted && v.muted("bob") && !v.muted("@family")
 	              && v.unread_total() == 0 && v.shown().value(1).contains("(2 unread)")
 	              && v.status() == "bob is muted on this device.",
@@ -576,6 +588,52 @@ int main(int argc, char **argv)
 		fzn_test_shot(&v, "conversations_named");
 	family_named = 0;
 	CHECK(v.refresh() && v.unread_total() == 2, "the list did not come back as it was");
+	/* FOR A TIME, sec 2153: each asked for its seconds, its end on a whole
+	 * minute, and said until when, by the clock within a day and by the day past
+	 * it. NOW is 23:46:40, so the morning is the next one; at 01:00 it is that
+	 * day's. */
+	{
+		static const struct {
+			const char *action;
+			unsigned now, s;
+			const char *until;
+		} mutes[] = {
+			{ "Mute: for an hour", NOW, 3600u + 20u, "00:47" },
+			{ "Mute: for eight hours", NOW, 8u * 3600u + 20u, "07:47" },
+			{ "Mute: until eight in the morning", NOW, 8u * 3600u + 800u, "08:00" },
+			{ "Mute: until eight in the morning", NOW + 4400u, 7u * 3600u, "08:00" },
+			{ "Mute: until eight in the morning", NOW + 4400u + 4u * 3600u, 27u * 3600u, "Thu 16 Nov" },
+			{ "Mute: for a week", NOW, 7u * 86400u + 20u, "Tue 21 Nov" },
+		};
+
+		for (const auto &m : mutes) {
+			v.set_now(m.now);
+			CHECK(v.actions(0, 0).contains(m.action) && v.act(0, 0, m.action) && bob_for == m.s && v.muted("bob")
+			              && v.unread_total() == 0 && v.actions(0, 0).contains("Unmute")
+			              && v.status() == QStringLiteral("bob is muted until %1 on this device.").arg(m.until)
+			              && v.shown().value(1).endsWith(QStringLiteral("{muted until %1}").arg(m.until)),
+			      m.action);
+			CHECK(v.act(0, 0, "Unmute") && !v.muted("bob") && v.unread_total() == 2, "a mute for a time was not lifted");
+		}
+		v.set_now(NOW);
+		/* ENDED BY ITSELF: asked again as it does, with nothing else said. */
+		bob_left = 1;
+		CHECK(v.refresh() && v.muted("bob"), "a mute with a second left was none");
+		bob_left = 0;
+		QElapsedTimer ends;
+		ends.start();
+		while (v.muted("bob") && ends.elapsed() < 5000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		CHECK(!v.muted("bob") && v.unread_total() == 2, "a mute that ended was still shown");
+		if (qEnvironmentVariableIsSet("FZN_SHOT_DIR")) {
+			fzn_conversations_view looked(node, nullptr);
+			bob_left = 8u * 3600u;
+			looked.set_now(NOW);
+			(void)looked.refresh();
+			fzn_test_shot(&looked, "conversations_muted_until");
+			bob_left = 0;
+		}
+	}
 	/* KEPT AT THE TOP, sec 2145: dan, whose line is the older, stands first
 	 * until taken down; and MARKED UNREAD by hand: a dot, one more to come back
 	 * to, gone as the conversation is opened and asked for nothing else. */

@@ -36,6 +36,7 @@ extern "C" {
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include "conversation_export.h"
 #include "share_reach.h"
@@ -48,6 +49,7 @@ extern "C" {
 #include <QSet>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 
@@ -137,6 +139,46 @@ static QString when_words(uint32_t now, uint64_t ms)
 	QDateTime today = QDateTime::fromSecsSinceEpoch((qint64)now);
 	return at.date() == today.date() ? at.toString(QStringLiteral("HH:mm"))
 	                                 : at.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+/* HOW LONG A CONVERSATION IS MUTED, sec 2153, as its row's menu offers it: what
+ * WhatsApp and Signal offer, an hour to a week and for good, and the morning,
+ * which is what a person going to bed means by eight hours. */
+static const char *const MUTE_FOR[] = {
+	QT_TRANSLATE_NOOP("QObject", "Mute: for an hour"),
+	QT_TRANSLATE_NOOP("QObject", "Mute: for eight hours"),
+	QT_TRANSLATE_NOOP("QObject", "Mute: until eight in the morning"),
+	QT_TRANSLATE_NOOP("QObject", "Mute: for a week"),
+	QT_TRANSLATE_NOOP("QObject", "Mute: until I unmute it"),
+};
+
+/* THE SECONDS each is from `now`, its end on a whole minute so that what is
+ * shown is when it ends; 0 for good. THE MORNING is the next one at least four
+ * hours off: chosen past midnight it is today's. */
+static uint32_t mute_seconds(int which, uint32_t now)
+{
+	if (which == 2) {
+		const QDateTime at = QDateTime::fromSecsSinceEpoch((qint64)now);
+		QDateTime end(at.date(), QTime(8, 0));
+
+		if (at.secsTo(end) < 4 * 3600)
+			end = QDateTime(at.date().addDays(1), QTime(8, 0));
+		return (uint32_t)at.secsTo(end);
+	}
+	const uint32_t s = which == 0 ? 3600u : which == 1 ? 8u * 3600u : which == 3 ? 7u * 86400u : 0u;
+
+	return s ? s + (60u - (now + s) % 60u) % 60u : 0u;
+}
+
+/* UNTIL WHEN, by this machine's clock: the time where that is within a day, and
+ * the day where it is further. */
+static QString mute_words(uint32_t now, uint32_t left)
+{
+	const QDateTime end = QDateTime::fromSecsSinceEpoch(((qint64)now + left + 30) / 60 * 60);
+
+	return !left ? QObject::tr("muted")
+	             : QObject::tr("muted until %1").arg(left < 86400u ? end.toString(QStringLiteral("HH:mm"))
+	                                                               : QLocale().toString(end.date(), QStringLiteral("ddd d MMM")));
 }
 
 /* WHAT THE NEWEST LINE SAYS, with who wrote it where that is not plain;
@@ -301,6 +343,9 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	row->addWidget(m_refresh);
 	row->addStretch(1);
 	/* PART OF A NAME, sec 2145: over a list too long to look through. */
+	m_mute_ends = new QTimer(this);
+	m_mute_ends->setSingleShot(true);
+	connect(m_mute_ends, &QTimer::timeout, this, [this] { (void)refresh(); });
 	m_named = new QLineEdit(this);
 	m_named->setPlaceholderText(tr("Find a name"));
 	m_named->setAccessibleName(tr("Find a conversation by name"));
@@ -1054,7 +1099,8 @@ bool fzn_conversations_view::refresh()
 	/* WHAT WAITS TO BE SENT, AND WHAT IS MUTED, sec 1766: one ask each, however
 	 * many rows, and a node that has no such list has none of either. */
 	QHash<QString, QString> drafts;
-	QSet<QByteArray> mutes, pins, marks;
+	QSet<QByteArray> pins, marks;
+	QHash<QByteArray, uint32_t> mutes;
 	{
 		/* ROOM FOR AS MANY AS THERE ARE: asked again, once, where the first
 		 * ask found more. */
@@ -1090,8 +1136,7 @@ bool fzn_conversations_view::refresh()
 				auto *into = reinterpret_cast<uint8_t(*)[24]>(muted_keys.data());
 				const size_t room = (size_t)muted_keys.size() / 24u;
 
-				return which < 0 ? fzn_rpc_muted_list(&m_rpc->c, into, room, &found)
-				                 : fzn_rpc_marked_list(&m_rpc->c, which, into, room, &found);
+				return fzn_rpc_marked_list(&m_rpc->c, which, into, room, &found);
 			};
 			int got = ask();
 
@@ -1103,7 +1148,16 @@ bool fzn_conversations_view::refresh()
 				for (size_t k = 0; k < found && k < (size_t)muted_keys.size() / 24u; k++)
 					out->insert(QByteArray((const char *)muted_keys.constData() + 24 * k, 24));
 		};
-		keys_of(-1, &mutes);
+		/* EACH MUTE WITH WHAT IS LEFT OF IT, sec 2153. */
+		QVector<fzn_rpc_mute_row_t> muted(16);
+		int got = fzn_rpc_mutes_list(&m_rpc->c, muted.data(), (size_t)muted.size(), &found);
+		if (got == FZN_RPC_OK && found > (size_t)muted.size()) {
+			muted.resize((int)found);
+			got = fzn_rpc_mutes_list(&m_rpc->c, muted.data(), (size_t)muted.size(), &found);
+		}
+		if (got == FZN_RPC_OK)
+			for (size_t k = 0; k < found && k < (size_t)muted.size(); k++)
+				mutes.insert(QByteArray((const char *)muted[(int)k].key, 24), muted[(int)k].left_s);
 		keys_of(FZN_RPC_MARK_PINNED, &pins);
 		keys_of(FZN_RPC_MARK_UNREAD, &marks);
 	}
@@ -1170,6 +1224,7 @@ bool fzn_conversations_view::refresh()
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
 		r.name_len = shown_name.size();
 		r.muted = mutes.contains(key.left(24));
+		r.muted_left = mutes.value(key.left(24));
 		r.pinned = pins.contains(key.left(24));
 		r.marked = marks.contains(key.left(24));
 		r.when = e->stime_ms ? when_words(now, e->stime_ms) : QString();
@@ -1194,11 +1249,24 @@ bool fzn_conversations_view::refresh()
 		if (r.kind == ROW_CONTACT && oldest.contains(name))
 			r.waiting = tr("not delivered, %1").arg(waited_words(now > oldest.value(name) ? now - oldest.value(name) : 0u));
 		else if (r.muted)
-			r.waiting = tr("muted");
+			r.waiting = mute_words(now, r.muted_left);
 		/* WHY IT STANDS THERE, out of its time's order. */
 		if (r.pinned)
 			r.waiting = r.waiting.isEmpty() ? tr("pinned") : tr("%1, pinned").arg(r.waiting);
 		m_rows.append(r);
+	}
+	/* ASKED AGAIN AS THE FIRST MUTE ENDS, so that its row and a host's count
+	 * are right at once though nothing else happens. */
+	{
+		uint32_t soonest = 0;
+
+		for (const uint32_t left : mutes)
+			if (left && (!soonest || left < soonest))
+				soonest = left;
+		if (soonest)
+			m_mute_ends->start((int)qMin(soonest, 86400u) * 1000 + 500);
+		else
+			m_mute_ends->stop();
 	}
 	/* NEWEST FIRST BY THE VIEW'S OWN ORDER (sec 1496), not the node's, after
 	 * those kept at the top (sec 2145). */
@@ -1681,8 +1749,12 @@ void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList 
 {
 	for (const row &r : m_rows)
 		if (r.key == key && key.size() == 32) {
-			*out << (r.muted ? tr("Unmute") : tr("Mute"))
-			     << (r.pinned ? tr("Unpin from the top") : tr("Pin to the top"));
+			if (r.muted)
+				*out << tr("Unmute");
+			else
+				for (const char *how : MUTE_FOR)
+					*out << QObject::tr(how);
+			*out << (r.pinned ? tr("Unpin from the top") : tr("Pin to the top"));
 			/* NOTHING TO MARK where it is unread already. */
 			if (r.marked)
 				*out << tr("Remove the unread mark");
@@ -1831,16 +1903,26 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		m_check_told(QString::fromLatin1(key.toHex()), to);
 		return true;
 	}
-	if (action == tr("Mute") || action == tr("Unmute")) {
+	/* MUTED, for a time or for good, sec 2153; "Mute" alone, which is not
+	 * offered, is for good to a host that says it. */
+	int how = action == tr("Mute") ? 4 : -1;
+	for (int k = 0; k < (int)(sizeof(MUTE_FOR) / sizeof(MUTE_FOR[0])); k++)
+		if (action == QObject::tr(MUTE_FOR[k]))
+			how = k;
+	if (how >= 0 || action == tr("Unmute")) {
 		const QByteArray key = item->data(0, ROLE_KEY).toByteArray();
-		const bool on = action == tr("Mute");
+		const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
+		const uint32_t for_s = how >= 0 ? mute_seconds(how, now) : 0u;
 		if (key.size() != 32
-		    || fzn_rpc_mute(&m_rpc->c, (const uint8_t *)key.constData(), on ? 1 : 0) != FZN_RPC_OK) {
+		    || (how >= 0 ? fzn_rpc_mute_for(&m_rpc->c, (const uint8_t *)key.constData(), for_s)
+		                 : fzn_rpc_mute(&m_rpc->c, (const uint8_t *)key.constData(), 0)) != FZN_RPC_OK) {
 			say(failed_words(m_rpc));
 			return false;
 		}
 		(void)refresh();
-		say(on ? tr("%1 is muted on this device.").arg(to) : tr("%1 is not muted any more.").arg(to));
+		say(how < 0  ? tr("%1 is not muted any more.").arg(to)
+		    : !for_s ? tr("%1 is muted on this device.").arg(to)
+		             : tr("%1 is %2 on this device.").arg(to, mute_words(now, for_s)));
 		return true;
 	}
 	if (action == tr("Clear chat"))

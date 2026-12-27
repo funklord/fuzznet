@@ -46,6 +46,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QResizeEvent;
+class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
 struct fzn_gui_rpc;
@@ -101,7 +102,9 @@ public:
 	/* MUTED ON THIS DEVICE, sec 1766, from a row's menu: its lines are listed
 	 * and counted on its row as ever, dimmed, and are none of `unread_total`,
 	 * which is what asks for a person's attention. `muted` is for a host that
-	 * notifies, to ask before it does: NAME or `@NAME`. */
+	 * notifies, to ask before it does: NAME or `@NAME`. MUTED FOR A TIME, sec
+	 * 2153, it is muted no longer once that has passed, and the row says until
+	 * when: an hour, eight, the morning, a week, or until unmuted. */
 	bool muted(const QString &to) const;
 	/* WHETHER A LINE UNREAD NAMES THIS USER in the group `@NAME` and is to be
 	 * told though it is muted, sec 2156: a host that notifies does where a
@@ -241,6 +244,7 @@ private:
 		/* ITS UNREAD LINES THAT NAME THIS USER, sec 2156, and how many of them
 		 * are told though it is muted. */
 		size_t named = 0, named_told = 0;
+		uint32_t muted_left = 0; /* what is left of it, in seconds; 0 for good (sec 2153) */
 		bool pinned = false, marked = false; /* at the top; marked unread by hand (sec 2145) */
 		bool draft = false; /* something typed there waits to be sent, sec 1766 */
 	};
@@ -279,6 +283,7 @@ private:
 
 	QTreeWidget *m_tree;
 	QLineEdit *m_named; /* part of a name, the rows shown by it (sec 2145) */
+	QTimer *m_mute_ends; /* asked again as the first mute ends (sec 2153) */
 	class qtkit_refill *m_refill = nullptr; /* a row pressed is not refilled under it */
 	QPushButton *m_refresh;
 	QPushButton *m_new_group;

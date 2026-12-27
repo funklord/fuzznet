@@ -2011,6 +2011,60 @@ static void test_names(void)
 	      "a reply naming this user was not said so, or lost the line it answers");
 }
 
+/* MUTED FOR A TIME, sec 2153: asked for a length in binary, for good as ever at
+ * 0, too long refused here; each listed with what is left. Of a node of before,
+ * the mutes are those muted, for good, and by its verb a time is said in words. */
+static void test_mutes(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok 2 0 " "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd,90 "
+		              "dededededededededededededededededededededededede,0",
+		              "malformed list WHAT", "ok 1 0 " "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "ok" },
+		            0, 4, 0, { { 0 } } };
+	fzn_rpc_mute_row_t rows[2];
+	uint8_t key[32], row[28];
+	size_t count = 0, i;
+	unsigned long long until = 0;
+	unsigned span = 0;
+	const time_t before = time(NULL);
+
+	memset(key, 0x77, sizeof(key));
+	memset(row, 0xa0, 24u);
+	memset(row + 24, 0, 4u);
+	row[26] = 1u;
+	memset(&b, 0, sizeof(b));
+	rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_MUTE_ROW, row, 28u);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	for (i = 1; i < 3u; i++)
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_mutes_list(&c, rows, 2u, &count) == FZN_RPC_OK && count == 1u && rows[0].key[23] == 0xa0
+	              && rows[0].left_s == 256u && b.asked_len[0] == 2u && b.asked[0][1] == 0xb1,
+	      "what is muted was not read in binary with what is left of it");
+	CHECK(fzn_rpc_mute_for(&c, key, 3600u) == FZN_RPC_OK && b.asked_len[1] == 30u && b.asked[1][1] == 0xb0
+	              && b.asked[1][25] == 0x77 && b.asked[1][28] == 0x0e && b.asked[1][29] == 0x10
+	              && fzn_rpc_mute_for(&c, key, 0u) == FZN_RPC_OK && b.asked[2][1] == 0x90,
+	      "a mute for an hour, or one for good, was not asked in binary");
+	CHECK(fzn_rpc_mute_for(&c, key, FZN_RPC_MUTE_FOR_MAX + 1u) == FZN_RPC_ERR_MALFORMED,
+	      "a mute longer than a year was asked for");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 3u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_mutes_list(&c, rows, 2u, &count) == FZN_RPC_OK && count == 2u && rows[0].left_s == 90u
+	              && rows[1].key[0] == 0xde && rows[1].left_s == 0u && !strcmp(s.asked[0], "list mutes 0"),
+	      "what is muted was not read in words with what is left of it");
+	CHECK(fzn_rpc_mutes_list(&c, rows, 2u, &count) == FZN_RPC_OK && count == 1u && rows[0].key[0] == 0xcd
+	              && rows[0].left_s == 0u && !strcmp(s.asked[2], "list muted 0"),
+	      "a node of before a mute's time was not asked what is muted");
+	CHECK(fzn_rpc_mute_for(&c, key, 60u) == FZN_RPC_OK
+	              && sscanf(s.asked[3], "set setting host message/mute/%*48[7] until %llu for %u", &until, &span) == 2
+	              && span == 60u && until >= (unsigned long long)before + 60u && until <= (unsigned long long)time(NULL) + 60u,
+	      "a mute for a minute was not said in words");
+}
+
 static void test_rest_messages_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -9231,6 +9285,7 @@ int main(void)
 	test_rest_messages_in_binary();
 	test_marks();
 	test_names();
+	test_mutes();
 	test_rest_contacts_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();

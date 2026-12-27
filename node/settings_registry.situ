@@ -281,8 +281,8 @@ registry node {
 		"the same for one conversation, named by its key's first 24 bytes in hex: on or off whatever message/typing says; unset, it follows";
 	"message/fade/" : text [min_size = 3, max_size = 192, scope = estate, display = verb]
 		"how long one conversation's lines stay on this user's devices, named by its key's first 24 bytes in hex: SECONDS@SINCE, each until the next, 0 for as long as they are kept; by `message-fade`";
-	"message/mute/" : flag [scope = host]
-		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them";
+	"message/mute/" : text [min_size = 1, max_size = 40, scope = host]
+		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them; on, off, or until T for S: seconds since 1970, and how many it was asked for";
 	"message/named" : flag [default = "on", scope = estate | host]
 		"tell this user when a line in a muted group names them, in every group with no choice of its own; on unless chosen";
 	"message/named/" : flag [scope = estate | host]

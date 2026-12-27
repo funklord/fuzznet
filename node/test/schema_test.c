@@ -121,6 +121,49 @@ static void test_fuzznets_declarations(void)
 	              && fzn_schema_check(fzn_node_schema_find(NULL, B("archive/erasure")), B("31+1"))
 	                         == NULL,
 	      "the erasure's K+M is not checked as its reader reads it");
+	/* A CONVERSATION'S MUTE, sec 2153: on, off, or until a time, asked for
+	 * so long; what does not read is refused as it is written. */
+	{
+		static const struct {
+			const char *value;
+			int is;
+			uint64_t until, span;
+		} mutes[] = {
+			{ "on", 1, 0, 0 }, { "1", 1, 0, 0 }, { "off", 0, 0, 0 },
+			{ "until 1700003600 for 3600", 1, 1700003600u, 3600u },
+			{ "until 1700003600 for 31622400", 1, 1700003600u, 31622400u },
+			{ "until 1700003600 for 31622401", -1, 0, 0 }, { "until 1700003600 for 0", -1, 0, 0 },
+			{ "until 0 for 60", -1, 0, 0 }, { "until 1700003600", -1, 0, 0 },
+			{ "until 1700003600 for ", -1, 0, 0 }, { "until 1700003600 for 60 ", -1, 0, 0 },
+			{ "until 99999999999999999999 for 60", -1, 0, 0 }, { "until x for 60", -1, 0, 0 },
+			{ "tomorrow", -1, 0, 0 }, { "", -1, 0, 0 },
+		};
+		const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, B("message/mute/ab"));
+		uint64_t until, span, left = 7;
+
+		for (i = 0; i < sizeof(mutes) / sizeof(mutes[0]); i++) {
+			const int is = fzn_node_mute_read(B(mutes[i].value), &until, &span);
+
+			CHECK(is == mutes[i].is && (is < 0 || (until == mutes[i].until && span == mutes[i].span)),
+			      mutes[i].value[0] ? mutes[i].value : "an empty mute was read as one");
+			CHECK(e && (fzn_schema_check(e, B(mutes[i].value)) == NULL) == (mutes[i].is >= 0),
+			      "a mute was taken or refused where its reader does otherwise");
+		}
+		CHECK(fzn_node_mute_stands(B("on"), 1, &left) && left == 0 && !fzn_node_mute_stands(B("off"), 1, &left),
+		      "a mute for good did not stand, or none did");
+#define HOUR "until 1700003600 for 3600"
+		CHECK(fzn_node_mute_stands(B(HOUR), 1700000000u, &left) && left == 3600u
+		              && fzn_node_mute_stands(B(HOUR), 1700003599u, &left) && left == 1u
+		              && !fzn_node_mute_stands(B(HOUR), 1700003600u, &left) && left == 0
+		              && !fzn_node_mute_stands(B(HOUR), 1800000000u, &left),
+		      "an hour's mute did not end by itself as the hour did");
+		/* THE CLOCK SET BACK SINCE: an hour's mute is at most two long. */
+		CHECK(fzn_node_mute_stands(B(HOUR), 1700003600u - 7200u, &left) && left == 7200u
+		              && !fzn_node_mute_stands(B(HOUR), 1700003600u - 7201u, &left)
+		              && !fzn_node_mute_stands(B(HOUR), 0u, &left),
+		      "an hour's mute outlasted two hours for a clock set back");
+#undef HOUR
+	}
 	/* THE LOG'S CELLS, sec 735, as `--log-level` and `--log-scope` read
 	 * them: names and letters, and nothing else. */
 	CHECK(fzn_node_schema_log_level(B("critical")) == 1 && fzn_node_schema_log_level(B("T")) == 8

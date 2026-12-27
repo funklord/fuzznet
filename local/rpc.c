@@ -2580,6 +2580,7 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 		return 0;
 	switch (op) {
 	case FZN_MESSAGES_LOCAL_OP_MUTED_ROW: return fzn_messages_local_message_body_muted_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_MUTE_ROW: return fzn_messages_local_message_body_mute_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_TYPING_ROW: return fzn_messages_local_message_body_typing_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_READER_ROW: return fzn_messages_local_message_body_reader_row_view(v, b) == SITU_OK;
@@ -2609,6 +2610,23 @@ static int rest_typing_row(void *ctx, const uint8_t *msg, size_t len) {
 	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_TYPING_ROW, &b)) return 0;
 	if (k->n < k->cap) memcpy(k->keys + k->n * k->width, fzn_messages_local_typing_row_key_ptr(b), k->width);
 	k->n++;
+	return 1;
+}
+
+struct mute_rows {
+	fzn_rpc_mute_row_t *rows;
+	size_t cap, n;
+};
+
+static int rest_mute_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct mute_rows *m = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_MUTE_ROW, &b)) return 0;
+	if (m->n < m->cap) {
+		memcpy(m->rows[m->n].key, fzn_messages_local_mute_row_key_ptr(b), 24);
+		m->rows[m->n].left_s = fzn_messages_local_mute_row_left_s_get(b);
+	}
+	m->n++;
 	return 1;
 }
 
@@ -18427,6 +18445,39 @@ int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *co
 	return paged_words(c, "muted", muted_word, &m, count);
 }
 
+/* `HEX,LEFT`, or of a node of before sec 2153 the key alone, muted for good. */
+static int mute_word(void *ctx, size_t i, const char *w, size_t n) {
+	struct mute_rows *m = ctx;
+	uint8_t key[24];
+	uint64_t left = 0;
+	char hex[49];
+	if (n < 48 || (n > 48 && (w[48] != ',' || !node_u64(w + 49, n - 49, &left) || left > UINT32_MAX))) return 0;
+	memcpy(hex, w, 48);
+	hex[48] = '\0';
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return 0;
+	if (i < m->cap) {
+		memcpy(m->rows[i].key, key, sizeof key);
+		m->rows[i].left_s = (uint32_t)left;
+	}
+	return 1;
+}
+
+int fzn_rpc_mutes_list(fzn_rpc_t *c, fzn_rpc_mute_row_t *rows, size_t cap, size_t *count) {
+	struct mute_rows m = {rows, cap, 0};
+	{
+		static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MUTES};
+		int text = 0;
+		*count = 0;
+		const int rc = rest_ask(c, ask, sizeof ask, rest_mute_row, &m, &text);
+		if (rc == FZN_RPC_OK && !text) *count = m.n;
+		if (!text) return rc;
+	}
+	const int rc = paged_words(c, "mutes", mute_word, &m, count);
+	/* A NODE OF BEFORE IT answered, and has none for a time. */
+	if (rc == FZN_RPC_OK || !c->answered) return rc;
+	return paged_words(c, "muted", mute_word, &m, count);
+}
+
 int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count) {
 	{
 		const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MARKS,
@@ -18987,6 +19038,28 @@ int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	return fzn_rpc_node(c, on ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
+}
+
+int fzn_rpc_mute_for(fzn_rpc_t *c, const uint8_t key[32], uint32_t for_s) {
+	if (!for_s) return fzn_rpc_mute(c, key, 1);
+	if (for_s > FZN_RPC_MUTE_FOR_MAX) return fail(c, FZN_RPC_ERR_MALFORMED, "muted for a year and a day at the most");
+	{
+		uint8_t body[32];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c, fzn_messages_local_mute_for_build(body, sizeof body, key, for_s, &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_mute_for, &text);
+		if (!text) return rc;
+	}
+	/* IN WORDS the end is this client's clock's; the only one there is to ask. */
+	char arg[144], hex[49];
+	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
+	hex[48] = '\0';
+	const int n = snprintf(arg, sizeof arg, "setting host message/mute/%s until %llu for %u", hex,
+	                       (unsigned long long)time(NULL) + for_s, (unsigned)for_s);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, "set", arg, (size_t)n, &rest, &rest_len);
 }
 
 /* IN BINARY, 2026-12-23 (fuzznet sec 1979): a page row, then a row a host,
