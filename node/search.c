@@ -46,25 +46,76 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 		return 0;
 	/* AN EDIT'S NEW WORDS too, sec 1783, so a line is found by what it was
 	 * changed to as well as what it first said. */
-	if (fzn_message_reply_parse(p->text, p->text_len, id, &at)
-	    || fzn_message_edit_parse(p->text, p->text_len, id, &at)) {
-		*text = p->text + at;
-		*len = p->text_len - at;
-		return 1;
-	}
-	if (fzn_attachment_parse(p->text, p->text_len, &file)) {
+	if (!fzn_message_reply_parse(p->text, p->text_len, id, &at)
+	    && !fzn_message_edit_parse(p->text, p->text_len, id, &at))
+		at = 0;
+	/* A FILE ANSWERING A LINE by its name too (sec 2144): it was searched as
+	 * the reference it is sent as. */
+	if (fzn_attachment_parse(p->text + at, p->text_len - at, &file)) {
 		*text = file.name;
 		*len = file.name_len;
 		return 1;
 	}
-	if (fzn_sticker_ref_parse(p->text, p->text_len, &sticker)) {
+	if (fzn_sticker_ref_parse(p->text + at, p->text_len - at, &sticker)) {
 		*text = sticker.text_len ? sticker.text : sticker.description;
 		*len = sticker.text_len ? sticker.text_len : sticker.description_len;
 		return *len != 0u;
 	}
-	*text = p->text;
-	*len = p->text_len;
+	*text = p->text + at;
+	*len = p->text_len - at;
 	return 1;
+}
+
+/* `voice-12s.opus`, what a voice message's file is called (sec 1768). */
+static int voice_named(const char *name, size_t len)
+{
+	size_t i;
+
+	if (len < 13u || len > 16u || memcmp(name, "voice-", 6u) != 0 || memcmp(name + len - 6u, "s.opus", 6u) != 0)
+		return 0;
+	for (i = 6u; i < len - 6u; i++)
+		if (name[i] < '0' || name[i] > '9')
+			return 0;
+	return 1;
+}
+
+/* WHAT A LINE HOLDS, sec 2144, the facet a conversation's pictures or links are
+ * listed by: `picture`, `video`, `voice`, `file` -- by its file's name, all a
+ * receiver has of one not fetched -- `sticker`, or `link` for words with a web
+ * address in them. NULL for words alone. `text` is its words, a reply's or an
+ * edit's own. */
+static const char *line_holds(const char *text, size_t len)
+{
+	static fzn_attachment_t file;
+	static fzn_sticker_ref_t sticker;
+	size_t i, k;
+
+	if (fzn_attachment_parse(text, len, &file)) {
+		const char *kind = fzn_attachment_kind(file.name, file.name_len);
+
+		return voice_named(file.name, file.name_len)      ? "voice"
+		       : kind && strncmp(kind, "image/", 6u) == 0 ? "picture"
+		       : kind && strncmp(kind, "video/", 6u) == 0 ? "video"
+		                                                  : "file";
+	}
+	if (fzn_sticker_ref_parse(text, len, &sticker))
+		return "sticker";
+	for (i = 0; i + 8u < len; i++) {
+		static const char SCHEME[] = "https://";
+		size_t at = i;
+
+		for (k = 0; k < sizeof(SCHEME) - 1u; k++) {
+			/* `http://` too: the s may be missing. */
+			if (SCHEME[k] == 's' && (text[at] | 0x20) != 's')
+				continue;
+			if ((SCHEME[k] >= 'a' ? text[at] | 0x20 : text[at]) != SCHEME[k])
+				break;
+			at++;
+		}
+		if (k == sizeof(SCHEME) - 1u && at < len && (unsigned char)text[at] > ' ')
+			return "link";
+	}
+	return NULL;
 }
 
 /* WHAT A CONTACT ASKING MAY BE ANSWERED OF A CONVERSATION, sec 1287 step
@@ -138,7 +189,8 @@ static int line_hit(struct lines_walk *w, const fzn_message_t *p)
 	int is_group;
 
 	w->looked++;
-	if (!line_words(p, &text, &len) || !(s = fzn_search_score(&q->words, text, len)))
+	/* A LISTING, sec 2144: every line the filter keeps, scored alike. */
+	if (!line_words(p, &text, &len) || !(s = q->words.n ? fzn_search_score(&q->words, text, len) : 1u))
 		return 1;
 	/* WHETHER A GROUP'S, asked once a conversation as a walk meets them. */
 	if (!w->last_known || memcmp(w->last, p->contact, FZN_PUBKEY_LEN) != 0) {
@@ -206,6 +258,20 @@ static int line_hit(struct lines_walk *w, const fzn_message_t *p)
 			(void)fzn_search_facet_add(&h, "from", hex, sizeof(hex));
 		}
 		(void)fzn_search_facet_add(&h, "with", is_group ? "group" : "contact", is_group ? 5u : 7u);
+		{
+			/* WHAT IT HOLDS, sec 2144: of its own text, past a reply's or an
+			 * edit's mark, which a file's reference may follow. */
+			uint8_t of[FZN_MESSAGE_ID_LEN];
+			size_t at = 0;
+			const char *holds;
+
+			if (!fzn_message_reply_parse(p->text, p->text_len, of, &at)
+			    && !fzn_message_edit_parse(p->text, p->text_len, of, &at))
+				at = 0;
+			holds = line_holds(p->text + at, p->text_len - at);
+			if (holds)
+				(void)fzn_search_facet_add(&h, "holds", holds, strlen(holds));
+		}
 	}
 	return w->emit(w->emit_ctx, &h);
 }
@@ -272,6 +338,23 @@ static int conversation_asked(const fzn_node_search_t *ns, const fzn_search_quer
 	return 0;
 }
 
+/* WHETHER A LISTING IS OF LINES: its filter keeps by what a line holds. */
+static int lines_listed(const fzn_search_query_t *q)
+{
+	fzn_search_filter_named_t f;
+	size_t i;
+
+	fzn_search_filter_named_read(&f, q->filter, q->filter_len);
+	for (i = 0; f.any && i < f.expr.pos_count; i++) {
+		const fzn_facet_term_t *t = &f.expr.pos[i];
+		const fzn_facet_node_t *node = t->kind == FZN_FACET_ALT ? (t->member_count ? &t->members[0] : NULL) : &t->node;
+
+		if (node && node->dim_len == 5u && memcmp(node->dim, "holds", 5u) == 0)
+			return 1;
+	}
+	return 0;
+}
+
 /* EVERY LINE HELD THAT IS ASKED, sec 2006: within one conversation, that
  * conversation whole; a contact asking (`asker` set), every conversation
  * `reach_of` says it reads, each whole -- its own with this user, and its
@@ -292,6 +375,12 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 	uint64_t c;
 	int r = 1;
 
+	/* A LISTING NOT OF LINES, sec 2144 -- the library's music by genre: nothing
+	 * here is at what it asks, and every line would be read to find that out. */
+	if (!q->words.n && !lines_listed(q)) {
+		ns->lines_looked = 0;
+		return 1;
+	}
 	memset(&w, 0, sizeof(w));
 	w.ns = ns;
 	w.q = q;
@@ -368,7 +457,7 @@ size_t fzn_node_search_stores(fzn_node_search_t *s, fzn_search_store_t out[FZN_N
 	if (!s || !out)
 		return 0;
 	if (s->messages)
-		out[n++] = (fzn_search_store_t){ "lines", run_lines, s, 0 };
+		out[n++] = (fzn_search_store_t){ "lines", run_lines, s, 1 };
 	/* A SUBSYSTEM'S OWN STORE, as its module gives it: the kept stickers'
 	 * is `fzn_node_stickers_search`'s, added by whoever has stickers. */
 	for (i = 0; i < FZN_NODE_SEARCH_EXTRA; i++)

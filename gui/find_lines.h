@@ -12,11 +12,16 @@
  * contact, asks that contact's hosts (sec 1292). By the words' own order the
  * best match came first; in a conversation it is when that a person goes by.
  *
+ * OR WHAT WAS SENT, sec 2144: pictures and videos, voice messages, files or
+ * links alone, with words or with none -- then all of them, and Older and Newer
+ * go through the pictures of a conversation where they were sent.
+ *
  * Header-only, with no Q_OBJECT, so a host needs no moc for it.
  */
 #ifndef FZN_GUI_FIND_LINES_H
 #define FZN_GUI_FIND_LINES_H
 
+#include "combo.h"
 #include "compact.h"
 #include "enter_key.h"
 #include "plain_label.h"
@@ -31,6 +36,7 @@ extern "C" {
 }
 
 #include <QByteArray>
+#include <QComboBox>
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QLabel>
@@ -64,6 +70,13 @@ class fzn_find_lines : public QWidget {
 		m_words->setAccessibleName(tr("Words to find in this conversation"));
 		m_words->setClearButtonEnabled(true);
 		m_words->setMaxLength(200);
+		m_kind = new fzn_combo_box(this);
+		m_kind->setAccessibleName(tr("What to find"));
+		m_kind->addItem(tr("Everything"), QString());
+		m_kind->addItem(tr("Pictures and videos"), QStringLiteral(" where holds=picture|video"));
+		m_kind->addItem(tr("Voice messages"), QStringLiteral(" where holds=voice"));
+		m_kind->addItem(tr("Files"), QStringLiteral(" where holds=file"));
+		m_kind->addItem(tr("Links"), QStringLiteral(" where holds=link"));
 		m_go = new QPushButton(tr("Find"), this);
 		m_go->setAccessibleName(tr("Find the words"));
 		m_older = new QPushButton(tr("Older"), this);
@@ -88,6 +101,7 @@ class fzn_find_lines : public QWidget {
 		typed->addWidget(m_words, 1);
 		typed->addWidget(m_go);
 		typed->addWidget(m_close);
+		step->addWidget(m_kind);
 		step->addWidget(m_older);
 		step->addWidget(m_newer);
 		step->addWidget(m_all);
@@ -99,6 +113,8 @@ class fzn_find_lines : public QWidget {
 		fzn_enter_key(m_words, Qt::EnterKeySearch);
 		connect(m_words, &QLineEdit::returnPressed, [this]() { (void)find(m_words->text()); });
 		connect(m_go, &QPushButton::clicked, [this]() { (void)find(m_words->text()); });
+		/* A KIND CHOSEN IS LOOKED FOR AT ONCE; everything, once words are typed. */
+		connect(m_kind, QOverload<int>::of(&QComboBox::activated), [this](int) { (void)find(m_words->text()); });
 		connect(m_older, &QPushButton::clicked, [this]() { (void)step_by(1); });
 		connect(m_newer, &QPushButton::clicked, [this]() { (void)step_by(-1); });
 		connect(m_all, &QPushButton::clicked, [this]() { listing(true); });
@@ -127,6 +143,7 @@ class fzn_find_lines : public QWidget {
 	void open(const QByteArray &key)
 	{
 		m_key = key;
+		m_kind->setCurrentIndex(0);
 		show();
 		m_words->setFocus();
 		m_words->selectAll();
@@ -150,7 +167,8 @@ class fzn_find_lines : public QWidget {
 	/* WHAT A PERSON DOES, public because a headless test cannot type. */
 	bool find(const QString &words)
 	{
-		const QByteArray w = words.simplified().toUtf8(), where = "where conversation=" + m_key.toHex();
+		const QByteArray w = words.simplified().toUtf8(),
+		                 where = "where conversation=" + m_key.toHex() + m_kind->currentData().toString().toUtf8();
 		fzn_rpc_search_hit_t after;
 		bool more = true;
 
@@ -159,7 +177,7 @@ class fzn_find_lines : public QWidget {
 		m_found.clear();
 		m_list->clear();
 		m_at = -1;
-		if (w.isEmpty()) {
+		if (w.isEmpty() && m_kind->currentIndex() <= 0) {
 			say(tr("Type the words to find first."));
 			listing(false);
 			offer();
@@ -191,12 +209,22 @@ class fzn_find_lines : public QWidget {
 		for (const hit &h : m_found)
 			m_list->addItem(QStringLiteral("%1  %2").arg(
 			        QDateTime::fromMSecsSinceEpoch((qint64)h.at_ms).toString(QStringLiteral("yyyy-MM-dd HH:mm")), h.said));
-		say(m_found.isEmpty() ? tr("Nothing said here has \"%1\" in it.").arg(words.simplified())
+		say(m_found.isEmpty() ? w.isEmpty() ? tr("None were sent here.")
+		                        : m_kind->currentIndex() > 0
+		                                ? tr("None sent here has \"%1\" in it.").arg(words.simplified())
+		                                : tr("Nothing said here has \"%1\" in it.").arg(words.simplified())
 		    : more            ? tr("The best %n found, newest first; more words find fewer.", nullptr, (int)m_found.size())
 		                      : tr("%n found, newest first.", nullptr, (int)m_found.size()));
 		listing(!m_found.isEmpty());
 		offer();
 		return true;
+	}
+
+	/* ONLY WHAT IS OF A KIND, by its place in the chooser: 0 everything. */
+	bool find_kind(int kind)
+	{
+		m_kind->setCurrentIndex(kind);
+		return find(m_words->text());
 	}
 
 	/* THE LINE FOUND AT `row`, shown among the lines. */
@@ -231,6 +259,7 @@ class fzn_find_lines : public QWidget {
 	{
 		for (QPushButton *b : { m_go, m_older, m_newer, m_all, m_close })
 			b->setMinimumHeight(px);
+		m_kind->setMinimumHeight(px);
 	}
 
       protected:
@@ -290,6 +319,7 @@ class fzn_find_lines : public QWidget {
 	std::function<void(bool)> m_listing;
 	std::function<void()> m_closed;
 	QLineEdit *m_words;
+	QComboBox *m_kind;
 	QPushButton *m_go, *m_older, *m_newer, *m_all, *m_close;
 	QLabel *m_said;
 	QListWidget *m_list;

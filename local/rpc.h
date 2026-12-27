@@ -2417,7 +2417,8 @@ int fzn_rpc_search_list(fzn_rpc_t *c, const char *with, const char *words, const
  * takes it -- `where DIM=VALUE` a hit must be at, `not DIM=VALUE` one it
  * must not, `DIM=A|B` for any of several; NULL or empty for none. Each
  * host asked runs it on what it holds. A line's facets are `conversation`,
- * `from` (a writer's root key in hex) and `with` (`contact`, `group`); a
+ * `from` (a writer's root key in hex), `with` (`contact`, `group`) and
+ * `holds` (`picture`, `video`, `voice`, `file`, `sticker`, `link`; sec 2144); a
  * sticker's `pack` (sec 1319); a library file's its claims -- `kind`,
  * `genre`, `artist`, `year` -- as the library holds them (sec 1331). WORDS
  * empty or NULL with a filter is a LISTING (sec 1582): every library file

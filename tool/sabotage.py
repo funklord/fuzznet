@@ -60,6 +60,27 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"listing-reads-lines-for-music",
+		"node/search.c",
+		"\tif (!q->words.n && !lines_listed(q)) {\n",
+		"\tif (0 && !q->words.n && !lines_listed(q)) {\n",
+		"a listing of the library's music reads every line held; messages_test -- sec 2144",
+	),
+	(
+		"answered-file-by-its-reference",
+		"node/search.c",
+		"\tif (fzn_attachment_parse(p->text + at, p->text_len - at, &file)) {\n",
+		"\tif (fzn_attachment_parse(p->text, p->text_len, &file)) {\n",
+		"a file sent as an answer is found and listed by its reference, not its name; messages_test -- sec 2144",
+	),
+	(
+		"find-kind-not-asked",
+		"gui/find_lines.h",
+		" + m_kind->currentData().toString().toUtf8();\n",
+		";\n",
+		"pictures alone, chosen, are looked for among everything; conversation_view_test -- sec 2144",
+	),
+	(
 		"find-reads-every-conversation",
 		"node/search.c",
 		"\telse if (conversation_asked(ns, q, key))\n",

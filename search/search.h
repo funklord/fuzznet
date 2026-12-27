@@ -30,8 +30,9 @@
  * A LISTING IS A QUERY OF NO WORDS AND A FILTER (sec 1582): every item a
  * store holds that the filter keeps, each scored 1, so the one order is the
  * time's and then the key's. Only a store that LISTS answers one -- the
- * library's, whose files are browsed by kind, genre or tempo -- since a
- * store found only by words would walk everything it holds to emit nothing.
+ * library's, whose files are browsed by kind, genre or tempo, and the lines',
+ * by what a line holds (sec 2144) -- since a store found only by words would
+ * walk everything it holds to emit nothing.
  * A query of neither words nor a filter selects nothing and is refused.
  *
  * A STORE SCORES AN ITEM FROM THE ITEM AND THE QUERY ALONE -- never from

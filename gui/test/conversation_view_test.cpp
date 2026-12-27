@@ -764,6 +764,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		if (!strncmp(line + 12, "where conversation=" BOBS " after lines,", 19 + 64 + 13))
 			return (size_t)snprintf(reply, cap, "ok 2 0" FROM_BOBS ID5 ",7,1700005600000,voice-12s.opus" FROM_BOBS ID2
 			                                    ",7,1700005800000,on%%20my%%20way\n");
+		if (!strncmp(line + 12, "where conversation=" BOBS " where holds=picture|video", 19 + 64 + 26))
+			return (size_t)snprintf(reply, cap, "%s",
+			                        strstr(line, "|video beach") ? "ok 1 0" FROM_BOBS ID2 ",1,1700005800000,beach.jpg\n"
+			                        : strstr(line, "|video ")    ? "ok 0 0\n"
+			                                                     : "ok 2 0" FROM_BOBS ID2 ",1,1700005800000,beach.jpg"
+			                                                       FROM_BOBS ID3 ",1,1700005900000,waves.mp4\n");
 		if (!strcmp(line + 12, "where conversation=" GROUP_ID " dinner"))
 			return (size_t)snprintf(reply, cap, "ok 1 0 lines," GROUP_ID ID2 ",9,1700005800000,dinner?\n");
 		return (size_t)snprintf(reply, cap, "ok 0 0\n");
@@ -3598,6 +3604,21 @@ int main(int argc, char **argv)
 				CHECK(lines->currentItem()->text().endsWith("hello") && !older->isEnabled(), "the oldest found was not reached, or not the last");
 				CHECK(find->find("nowhere") && find->said() == "Nothing said here has \"nowhere\" in it." && !find->listed(),
 				      "words found nowhere were not said so");
+				/* WHAT WAS SENT, sec 2144: a kind is listed with nothing typed, narrowed
+				 * by words, and none of it said so. */
+				looked_for.clear();
+				(void)find->find("");
+				CHECK(find->find_kind(1) && looked_for.size() == 1 && find->listed() && find->found().size() == 2
+				              && find->found().value(0).endsWith("waves.mp4") && find->found().value(1).endsWith("beach.jpg"),
+				      "the pictures sent here were not listed with nothing typed");
+				fzn_test_shot(&f, "conversation_view_found_sent");
+				CHECK(find->find("beach") && find->found().size() == 1, "words did not narrow the pictures sent");
+				CHECK(find->find("snow") && find->said() == "None sent here has \"snow\" in it.",
+				      "no picture of that name was not said so");
+				(void)find->find("");
+				CHECK(find->find_kind(4) && find->said() == "None were sent here.", "no link sent here was not said so");
+				looked_for.clear();
+				CHECK(!find->find_kind(0) && looked_for.isEmpty(), "everything was looked for with nothing typed");
 				/* ANOTHER CONVERSATION closes it, and is looked for by its own key. */
 				CHECK(f.open("@family") && find->isHidden() && !lines->isHidden() && !open_it->isHidden(), "the search stayed open over another conversation");
 				looked_for.clear();

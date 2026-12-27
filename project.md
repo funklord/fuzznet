@@ -107225,3 +107225,36 @@ found, another conversation, Escape. Three sabotage entries, each applied and ca
 
 **Left.** The word is not marked within the line shown. The other stores are asked too, and
 answer nothing at that key.
+
+## 2144. What was sent in a conversation, listed by its kind, 2026-12-27 {#sent-in-conversation}
+
+Status:  settled 2026-12-27
+Decides: sent-in-conversation
+
+**Why.** "The photo she sent in the spring" has no words to search for. Every messenger lists a
+chat's pictures, files and links; here one paged back through the lines, 200 at a time.
+
+**What.** A chooser in the row of sec 2143: everything, pictures and videos, voice messages,
+files, links. One chosen is listed at once, newest first, with nothing typed; words narrow it;
+Older and Newer then step through the pictures where they were sent.
+
+**In the engine it is a facet**, `holds`, a line's fourth: `picture`, `video`, `voice`, `file`,
+`sticker` or `link` (`line_holds`, node/search.c). A file's kind is by its name, which is all a
+receiver has of one not fetched; a voice message by the name one is given, as the view knows it
+(sec 1768). A reply's or an edit's own words are read past its mark.
+
+**And the lines answer a listing**, a search with no words, which only the library did. They do
+where the filter keeps by `holds`, and only there: a listing of the library's music by genre must
+not read every line to find that none has a genre. So `fuzznet search --text holds:link` lists
+every link in every conversation, and a program may ask the same.
+
+**Rejected.** A verb of its own for a conversation's files: a second way to page, sort and
+filter the same lines. A page of thumbnails first: a file is fetched only when wanted, so most
+squares would be empty on a second device; it can stand on the same facet.
+
+**Tests.** `messages_test`: each kind found by its facet alone, a reply holding a link, a line
+of words in none, a listing by another store's facet reading no line. `conversation_view_test`:
+a kind asked at once with no words, words with it, none sent, everything again. Three sabotage
+entries, each applied and caught.
+
+**Left.** Thumbnails in the list. A sticker has the facet and no choice in the row.

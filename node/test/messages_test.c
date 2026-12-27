@@ -2682,6 +2682,59 @@ static void test_the_search_here(void)
 				      "a group's conversation was not searched alone, or everybody's lines were looked at for it");
 				CHECK(SEARCH("list search in lines where conversation=zz dinner") && replied("ok 0 0") && s.lines_looked == all,
 				      "a conversation that is none found a line, or was not looked for");
+				/* WHAT THE CREW SENT, sec 2144, by its kind and with no words: each
+				 * found by its own kind and by no other. */
+				{
+#define A_FILE "fzn:file/" FILE_ROOT "/" FILE_KEY "/4096 "
+					static const struct {
+						const char *text, *kind, *shown;
+					} SENT[] = {
+						{ A_FILE "beach.jpg", "picture", ",beach.jpg" },
+						{ A_FILE "waves.mp4", "video", ",waves.mp4" },
+						{ A_FILE "voice-12s.opus", "voice", ",voice-12s.opus" },
+						{ A_FILE "voice-notes.opus", "file", ",voice-notes.opus" },
+						{ "fzn:reply/" ID3 " " A_FILE "bill.pdf", "file", ",bill.pdf" },
+						{ "see HTTP://example.org/a it says", "link", "example.org" },
+						{ "https is not http:// at all", NULL, NULL },
+					};
+					const size_t n_sent = sizeof(SENT) / sizeof(SENT[0]);
+					size_t k, right = 0, wrong = 0;
+
+					for (k = 0; k < n_sent; k++) {
+						of_crew[0] = (uint8_t)(0xd0u + k);
+						CHECK(fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_OUT, of_crew, 9001u + k, SENT[k].text,
+						                         strlen(SENT[k].text)) == FZN_MESSAGES_OK,
+						      "fixture: a line of each kind");
+					}
+					for (k = 0; k < n_sent; k++) {
+						size_t j;
+
+						if (!SENT[k].kind)
+							continue;
+						(void)snprintf(line, sizeof(line), "list search in lines where conversation=%s where holds=%s",
+						               "9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d", SENT[k].kind);
+						if (!SEARCH(line))
+							continue;
+						for (j = 0; j < n_sent; j++)
+							if (SENT[j].shown && strstr(reply, SENT[j].shown)) {
+								if (!strcmp(SENT[j].kind, SENT[k].kind))
+									right++;
+								else
+									wrong++;
+							}
+					}
+					/* TWO FILES, each seen in both of their asks. */
+					CHECK(right == 8u && wrong == 0u, "a kind of line was not listed by it alone");
+					CHECK(SEARCH("list search in lines where holds=picture|link") && replied("ok 2 0 ")
+					              && strstr(reply, "beach") && strstr(reply, "example"),
+					      "either of two kinds was not listed");
+					CHECK(SEARCH("list search in lines where holds=picture beach") && replied("ok 1 0 ")
+					              && SEARCH("list search in lines where holds=link beach") && replied("ok 0 0"),
+					      "words within a kind did not narrow it");
+					CHECK(SEARCH("list search in lines where genre=jazz") && replied("ok 0 0") && s.lines_looked == 0u,
+					      "a listing of nothing a line has read the lines");
+#undef A_FILE
+				}
 			}
 			s.user = NULL;
 		}
