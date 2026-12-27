@@ -23,6 +23,7 @@ Exit 0 on a pass, 1 on a failure.
 
 import glob
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -40,12 +41,14 @@ SCRIPTS = ("live_events", "live_stickers", "live_location", "live_socket", "live
            "live_catalog_pull", "live_catalog_watch", "live_call_waits")
 SCRIPT_S = 2400
 
-# THE SCRIPTS THAT DRIVE THE COMMAND LINE TOO, sec 2065: each is given it as
-# its second argument, as `make livecheck` gives it. live_votes asks for it
-# since 0ff3408d (2026-12-05) and stopped at its usage line here, failing
-# every sanitized run; live_catalog and live_duplicates skip their command
-# line's part without one, so that part ran over no sanitized build.
-TAKES_CLI = ("live_votes", "live_catalog", "live_duplicates", "live_catalog_pull", "live_catalog_watch")
+
+def takes_cli(name, makefile):
+	"""Whether `make livecheck` hands the script `name` the command line after
+	the daemon, read from its recipe, sec 2129: a list of them here fell
+	behind twice, and live_votes and then live_preset stopped at their usage
+	line in every sanitized run. None where no recipe runs it."""
+	lines = re.findall(r"python3 tool/%s\.py \$\(FUZZNETD\)(.*)" % re.escape(name), makefile)
+	return any("$(BUILD_DIR)/fuzznet" in rest.split() for rest in lines) if lines else None
 
 
 def reports_seen(control, logs, env):
@@ -81,13 +84,19 @@ def main(argv):
 		env["UBSAN_OPTIONS"] = "print_stacktrace=1:log_path=" + os.path.join(logs, "ubsan")
 		if len(argv) == 4 and not reports_seen(os.path.abspath(argv[3]), logs, env):
 			return 1
+		with open(os.path.join(here, "..", "Makefile")) as f:
+			makefile = f.read()
 		for name in SCRIPTS:
 			path = os.path.join(here, name + ".py")
 			if not os.path.exists(path):
 				continue
+			wants = takes_cli(name, makefile)
+			if wants is None:
+				failed.append(name + " (no recipe of the Makefile runs it)")
+				continue
 			ran += 1
 			try:
-				args = [sys.executable, path, daemon] + ([cli] if cli and name in TAKES_CLI else [])
+				args = [sys.executable, path, daemon] + ([cli] if cli and wants else [])
 				done = subprocess.run(args, env=env, timeout=SCRIPT_S,
 				                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 				if done.returncode != 0:

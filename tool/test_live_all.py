@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import live_all  # noqa: E402
+import live_sanitized  # noqa: E402
 
 FAILED = 0
 
@@ -50,6 +51,15 @@ LONG = "livecheck: FAILED -- c: no answer\n" + "livecheck:     fuzznetd: a line\
 if live_all.why_failed(LONG) != "livecheck: FAILED -- c: no answer":
 	FAILED += 1
 	print("FAIL the reason was not found above the daemons' lines: %r" % live_all.why_failed(LONG)[:200])
+
+# WHO TAKES THE COMMAND LINE, read from the recipe, sec 2129.
+RECIPE = ("livecheck:\n\t@timeout 9 python3 tool/live_votes.py $(FUZZNETD) $(BUILD_DIR)/fuzznet\n"
+          "\t@timeout 9 python3 tool/live_rot.py $(FUZZNETD)\n"
+          "\t@timeout 9 python3 tool/live_via.py $(FUZZNETD) $(BUILD_DIR)/fuzznet-bridge\n")
+for name, want in (("live_votes", True), ("live_rot", False), ("live_via", False), ("live_nowhere", None)):
+	if live_sanitized.takes_cli(name, RECIPE) is not want:
+		FAILED += 1
+		print("FAIL %s takes the command line: %r, wanted %r" % (name, live_sanitized.takes_cli(name, RECIPE), want))
 
 print("test_live_all: %s" % ("FAILED %d" % FAILED if FAILED else "all passed"))
 sys.exit(1 if FAILED else 0)

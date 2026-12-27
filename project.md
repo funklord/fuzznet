@@ -107073,7 +107073,6 @@ contacts' qsort, and in `node/hostup_user.c` `siblings()` a page's keys leaked w
 fails, in a program that then ends; the rest false.
 
 **Left:**
-- The sanitized runs' results (sec 2129).
 - The null qsorts have no sabotage entry: only a sanitized build sees them.
 
 ## 2129. The live harness: what it ran less of than it said, 2026-12-27 {#live-harness-1227}
@@ -107093,6 +107092,9 @@ Decides: live-harness-1227
   reading no log_path beside libasan (sec 2065's open). It is linked in, and `tool/san_control.c`
   makes one fault of each kind which the run must see reported.
 - `sancheck` runs past a failure and names each.
+- `live_preset` takes the command line since b1215f5d and stopped at its usage line in each
+  sanitized run, as `live_votes` had (sec 2065): the run kept a list of who takes it. It reads each
+  script's recipe now, and a script no recipe runs fails it. `test_live_all.py` holds it.
 - `make clean` failed after any build of the command line: its two picture decoders are linked by
   path and stood in no list it reads. They do now, and the client's library with them.
 - **Scripts behind the daemon:** `live_many_shared` and `live_events` sent a note's change without
@@ -107111,8 +107113,13 @@ were run here, where nothing is lacking, and pass.
 
 **Measured.** `livecheck-all` on the NAS with six processors of its own: 167 of 177 passed,
 eight passed over in some part, two failed and are mended above (`live_hostup`,
-`live_duplicates_in`), each passing since. The whole set sanitized,
-and `sancheck` past its first failure, are still running as this is written.
+`live_duplicates_in`), each passing since. `sancheck`
+ran 502 binaries: two failed, both on the purge's null table (sec 2128), and pass. `livecheck-san`
+ran its 31 scripts: 29 passed, `live_events` was stopped by the same null table, which the linked
+libubsan now reported to the file, and `live_preset` was given no command line.
+Both pass since, sanitized, with no report, and so do seven outside that list: `live_visit`,
+`live_rule_budget`, `live_rule_load`, `live_via`, `live_lan`, `live_many_shared` and
+`live_estate_sums`.
 
 *Rejected:* a wider `FZN_DUPLICATES_PICTURE_NEAR` for the clip's sake -- it decides what is
 proposed for removal, and a synthetic pattern is no reason to propose more.
