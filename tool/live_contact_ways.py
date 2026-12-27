@@ -8,7 +8,8 @@ as two phones at one table are, met on the LAN and by an address outside it. ADA
 so that it has measured nothing, and asks BEA by one way; that way is then slowed on ADA's side
 alone.
 
-    a  each holds the other at both ways
+    a  each found by the second network while the first is cut, both started again so that neither
+       holds the first; the first back and each saying it is there, each holds the other at both
     b  ADA takes the other way, which nothing was ever sent on, measured faster by asks of the
        time alone, keeps to it, and a line said to BEA arrives
 
@@ -16,7 +17,7 @@ b was failed before sec 2146: only the estate's own hosts were measured so, and 
 was kept for as long as it answered.
 
 In network namespaces of its own, as live_together.py's, whose world this is: skipped, exit 0,
-where an ordinary user can have none. Every wait ends: 560 s for the whole. Daemons are ended by
+where an ordinary user can have none. Every wait ends: 760 s for the whole. Daemons are ended by
 the script and die with it.
 """
 
@@ -34,7 +35,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 760.0
 WHO = ("ada", "bea")
 live_together.WHO = WHO
 sh = live_together.sh
@@ -45,6 +46,7 @@ FOUND_S = 150.0
 PROBED_S = 260.0
 KEEPS_S = 75.0
 LINE = "4c" * 16
+BESIDE = b"at a way held besides"
 
 
 def main(argv):
@@ -151,12 +153,23 @@ def main(argv):
 			for who, end in (("ada", 2), ("bea", 1)):
 				until(lambda: "a: %s does not ask the other on the second network: %s" % (who, asked_at(who, end)),
 				      lambda: asked_at(who, end) == ["10.8.0.%d" % end], FOUND_S)
+			# AND STARTED AGAIN with the first still cut, so that neither holds it: what brings it
+			# back is a hello to where the other then says it is, and nothing else.
+			for who in WHO:
+				started.pop(who).stop()
+			for who in WHO:
+				up(who)
+			for who, end in (("ada", 2), ("bea", 1)):
+				until(lambda: "a: %s, started again, does not ask the other on the second network: %s" % (who, asked_at(who, end)),
+				      lambda: asked_at(who, end) == ["10.8.0.%d" % end], FOUND_S)
+			held = {who: log_count(who, BESIDE) for who in WHO}
 			for who in WHO:
 				sh("ip -n %s link set eth0 up" % who)
 			for i, who in enumerate(WHO):
 				does(who, "set setting host net/address 10.9.0.%d %d" % (i + 1, PORT))
-			until("a: ada never said hello to bea at a way beside the one in use",
-			      lambda: log_count("ada", b"at a way held besides") > 0, FOUND_S)
+			for who in WHO:
+				until(lambda: "a: %s never held the other at a way beside the one in use" % who,
+				      lambda: log_count(who, BESIDE) > held[who], FOUND_S)
 			print("livecheck: a: ada and bea, contacts, hold each other at two ways", flush=True)
 
 			# b: STARTED AGAIN, which measures nothing; the way it then uses slowed on its side.

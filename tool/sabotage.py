@@ -24758,6 +24758,13 @@ SABOTAGES = [
 		"a faster way nothing is sent on is never measured, and the slow way is kept while it answers; live_together e only -- sec 2107",
 	),
 	(
+		"contact-told-way-unhelloed",
+		"node/daemon.c",
+		"\t\t\thello_told_way(&contact_targets[i], serving_fd, now);\n",
+		"",
+		"a contact's way lost for five minutes is never live again, whatever address they say; live_contact_ways a only -- sec 2146",
+	),
+	(
 		"contact-way-never-probed",
 		"node/daemon.c",
 		"\tfor (i = 0; i < npulls + ncontact_targets; i++) {\n\t\tstruct pull_target *pt = i < npulls ? &pulls[i] : &contact_targets[i - npulls].pt;\n",

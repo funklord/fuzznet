@@ -106805,16 +106805,24 @@ between two people at one table went out through the internet and back.
   callers stay where they are, are not ended by it. Growing the table waits until nothing is
   awaited, as before.
 
+- **A hello goes to where a contact's host says it is**, too (`hello_told_way`), when it is asked
+  at a hello's way instead and that address is held no longer. Without it a way lost for five
+  minutes was never live again: the address a contact advertises was only a fallback for when no
+  hello was heard, so a friend's server once found over a VPN was asked over it for good. Found
+  by the live script on a loaded machine, where the first way was forgotten before it was back.
+
 *Rejected:* probing the hosts taken on their card's word (sec 1995) and a group's members who are
 no contacts -- each is asked for minutes or in turns, too short for 32 answers to tell anything.
 
-**Measured,** `tool/live_contact_ways.py`: ada and bea, two people on two networks, ada started
-again and the way it asked bea by slowed by 150 ms: the other taken in 122 s after 32 answered
-probes, kept past the next round, and a line arrived by it. With the contacts' hosts left out it
+**Measured,** `tool/live_contact_ways.py`: ada and bea, two people on two networks, both started
+again while the first was cut; the first back, each holds the other at both ways, where a build
+without the hello to where the other says it is held one for 150 s. Then ada started again and the
+way it asked bea by slowed by 150 ms: the other taken in 122 s after 32 answered probes, kept
+past the next round, and a line arrived by it. With the contacts' hosts left out of the probes it
 fails after 260 s, bea still asked at the slowed way.
 
 **Tests:** `tool/live_contact_ways.py` a and b, in `make livecheck`. Sabotage:
-`contact-way-never-probed` (b only). Not held by a test: a probe out as the table is rebuilt --
+`contact-way-never-probed` (b only), `contact-told-way-unhelloed` (a only). Not held by a test: a probe out as the table is rebuilt --
 the caller is mostly at the same place after it, so leaving the probe out shows nothing.
 
 **Left:** nothing of this.

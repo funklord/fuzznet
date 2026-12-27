@@ -9942,7 +9942,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# THREE HOSTS THAT MOVE AT ONCE, found again, sec 1914.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_together.py $(FUZZNETD)
 	@# A CONTACT'S HOST HELD AT TWO WAYS, the unused one measured, sec 2146.
-	@TMPDIR=/dev/shm timeout 600 python3 tool/live_contact_ways.py $(FUZZNETD)
+	@TMPDIR=/dev/shm timeout 800 python3 tool/live_contact_ways.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_between.py $(FUZZNETD)
 	@# A FILE FETCHED OVER A SLOW LINK, the estate's asks answered beside it, sec 1996.
 	@TMPDIR=/dev/shm timeout 620 python3 tool/live_yield.py $(FUZZNETD)

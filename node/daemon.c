@@ -14718,6 +14718,10 @@ struct contact_target {
 	unsigned metric;
 	/* Unanswered at this round's delivery, sec 622: tried through a relay. */
 	int down;
+	/* WHERE IT SAYS IT IS, sec 2146, where it is asked by a hello's way instead: port 0 for
+	 * none said, or for one asked there. */
+	char told[FZN_CONTACT_DEVICE_ADDRESS_MAX + 1u];
+	uint16_t told_port;
 };
 
 static struct contact_target *contact_targets;
@@ -16245,10 +16249,15 @@ static void load_contact_targets(void)
 			continue;
 		memset(ct, 0, sizeof(*ct));
 		ct->pt.fd = -1;
-		if (heard)
+		if (heard) {
 			(void)snprintf(ct->host, sizeof(ct->host), "%s", seen);
-		else
+			if (kept[i].port && (kept[i].port != seen_port || strcmp(kept[i].address, seen) != 0)) {
+				memcpy(ct->told, kept[i].address, kept[i].address_len + 1u);
+				ct->told_port = kept[i].port;
+			}
+		} else {
 			memcpy(ct->host, kept[i].address, kept[i].address_len + 1u);
+		}
 		memcpy(ct->contact, kept[i].owner, FZN_PUBKEY_LEN);
 		ct->pt.host = ct->host;
 		ct->pt.port = heard ? (long)seen_port : kept[i].port;
@@ -54950,6 +54959,32 @@ static void hello_held_ways(struct pull_target *pt, int serving_fd, uint64_t now
 	}
 }
 
+/* AND WHERE A CONTACT'S HOST SAYS IT IS, sec 2146, asked at the way of a hello instead and that
+ * address held no longer: a hello by the address itself is what makes it a live way again, which
+ * is then measured beside the one in use. Before, a friend's server heard once over a VPN was
+ * asked over it for as long as it answered, whatever cable its own address went by. */
+static void hello_told_way(struct contact_target *ct, int serving_fd, uint64_t now)
+{
+	fzn_udp_addr_t ways[8], at;
+	fzn_caller_t other;
+	size_t n, i;
+
+	if (!ct->told_port || fzn_udp_resolve(contact_family, ct->told, ct->told_port, &at) != FZN_UDP_OK
+	    || same_way(&at, &ct->pt.caller.node))
+		return;
+	n = reach_ready() ? fzn_reach_ways(&reach_table, ct->pt.pairing.node, wall_clock(), ways, 8u) : 0u;
+	for (i = 0; i < n; i++)
+		if (same_way(&ways[i], &at))
+			return; /* said hello to there already, as a way held */
+	other = ct->pt.caller;
+	other.node = at;
+	(void)fzn_caller_hello(&other, serving_fd, now + 60u);
+	ct->pt.caller.next_msg = other.next_msg;
+	say(FZN_ENTRY_DEBUG, "node/peer", "hello to %02x%02x%02x%02x where it says it is, %s port %u, asked by another way",
+	    ct->pt.pairing.node[0], ct->pt.pairing.node[1], ct->pt.pairing.node[2], ct->pt.pairing.node[3], ct->told,
+	    (unsigned)ct->told_port);
+}
+
 /* ONE MEMBER'S HOST SAID HELLO TO, sec 2047, at every way held for it, as a contact's is. */
 static void member_hello(struct pull_target *pt, int serving_fd, uint64_t now)
 {
@@ -55056,6 +55091,7 @@ static void say_hello(struct pull_target *pulls, size_t npulls, int serving_fd, 
 			 * server that moved and moved back is otherwise said hello to where it was in
 			 * between, and this host's way to it is lost to both until a round finds it. */
 			hello_held_ways(&contact_targets[i].pt, serving_fd, now);
+			hello_told_way(&contact_targets[i], serving_fd, now);
 		}
 	/* AND TO EVERY MEMBER'S HOST ASKED THIS ROUND, sec 2047, as to a contact's: a member who is
 	 * not this user's contact learnt where this host is from its HOST act or from a hello, and a
