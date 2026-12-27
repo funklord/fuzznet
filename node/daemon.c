@@ -7463,8 +7463,9 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 		}
 		return n;
 	}
+	/* THE ROUND'S OPENING NEITHER (sec 2141), so each is asked alone. */
 	if (FZN_TUNE("RECONCILE_ENDLESS", 0u, 1u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
-	    && request[1] == (uint8_t)FZN_RECONCILE_CLASS_SUMS_QUERY)
+	    && (request[1] == (uint8_t)FZN_RECONCILE_CLASS_SUMS_QUERY || request[1] == (uint8_t)FZN_RECONCILE_OPENING_QUERY))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "no such message");
 	if (FZN_TUNE("RECONCILE_ENDLESS", 0u, 1u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
 	    && request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY) {
