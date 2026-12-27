@@ -196,6 +196,9 @@ the things a consumer takes deliberately rather than by following a list. A
 binding needs the consumer's own Monocypher, and `monocypher-source` and
 `monocypher-include` say what of it, relative to that checkout's root; a
 backend and a subsystem each carry the define that switches them on.
+The file catalog's backends, `file_catalog/` and `cli/catalog_cli.c`, call
+`statx()`, which Android has from API 30: a build for an older one leaves them
+out, and keeps `node/files.c` and `node/shelf.c`, which do not.
 The QR recogniser's backend needs quirc, and `quirc-source`,
 `quirc-include` and `quirc-define` say what of it and how it is compiled,
 relative to that checkout's root, as the Monocypher lines do. A

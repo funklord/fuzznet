@@ -107699,3 +107699,31 @@ directory read a poll.
 version chosen and read through two polls, its facts kept, nothing logged, a store others may read
 since). Sabotage: `catalog-view-poll-lists-afresh`, `catalog-view-poll-sees-nothing-new`,
 `catalog-view-poll-store-exposed-since`.
+
+## 2150. The file catalog and node/files named in the manifest, 2026-12-27 {#catalog-manifest}
+
+Status:  settled 2026-12-27
+Decides: catalog-manifest
+
+`make manifest` named the headers of `file_catalog/`, `node/files.h` and `cli/catalog_cli.h`, and
+no source of them, so a foreign build that took them kept its own list (fuzzypickles, 2004Z). They
+are `backend` lines now, over `FZN_SPOOL_FILE_ON` as `spool/spool_file.c` is, which they need,
+with `node/shelf.c`, which had the same gap. The object list and the lines read one variable.
+
+**`file_catalog/scan.c` calls `statx()`, which Android has from API 30**; the README says so
+beside the lines, and that a build for an older one leaves `file_catalog/` and `cli/catalog_cli.c`
+out and keeps `node/files.c`.
+
+*Rejected:* a line kind of its own for what a source needs of the system -- one source has such a
+need, and every reader of the manifest would have to learn the kind; `fstatat` where there is no
+`statx` -- a version without birth times would read as every path changed beside one with them.
+
+**Tests:** `installcheck` builds a consumer from the manifest's lines alone, which calls each
+source once and the command; `arrangements` asks for each line of a manifest made with no GUI.
+With the lines taken out of the manifest by hand each fails; no entry in the table for it.
+The command, a source the census counts now, has `catalog-scan-command-deaf-to-stop`, which
+`live_file_catalog.py` catches.
+
+**Left:** headers named with no source of theirs still: `node/stickers`, `node/stickers_binary`,
+`node/log_buckets`, `node/pieces`, `node/piece_buckets`, `node/mend`, `node/fork_follow`,
+`node/twin` and `node/duplicates`, which a consumer of the `daemon` line needs.

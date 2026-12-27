@@ -39961,6 +39961,13 @@ SABOTAGES = [
 		"a pull the node forgot by starting again is waited for without end; catalog_view_test -- sec 2135",
 	),
 	(
+		"catalog-scan-command-deaf-to-stop",
+		"cli/catalog_cli.c",
+		"static int scan_step(void *ctx, const fzn_file_catalog_scan_progress_t *p)\n{\n\t(void)ctx;\n\t(void)p;\n\treturn g_stop;\n",
+		"static int scan_step(void *ctx, const fzn_file_catalog_scan_progress_t *p)\n{\n\t(void)ctx;\n\t(void)p;\n\treturn 0;\n",
+		"^C at `catalog-scan` is taken and not heeded: the scan goes on to its end and makes the version; live_file_catalog -- sec 2133",
+	),
+	(
 		"catalog-view-poll-lists-afresh",
 		"gui/catalog_view.cpp",
 		"\tif (!m_on->listed || m_on->dir != store() || m_on->dir.isEmpty()) {\n",

@@ -3979,6 +3979,45 @@ int main(void)
 	return 0;
 #endif
 
+#ifdef FZN_CONSUMER_FILE_CATALOG
+	/* THE FILE CATALOG, sec 2150, from the manifest's backends, the bindings
+	 * and a Monocypher: a store that is not there is said to be absent, a
+	 * watcher is not run without one, a restore and a pull are asked of
+	 * nothing, and a line that is none of the command's is left to its
+	 * caller. Enough to prove each source is named and goes with the rest. */
+	{
+		static fzn_file_catalog_store_t store;
+		static fzn_file_catalog_pull_t pull;
+		fzn_file_catalog_scan_result_t made;
+		fzn_file_catalog_restore_result_t restored;
+		fzn_file_catalog_watch_opts_t watch;
+		fzn_hash_ops_t hash;
+		fzn_aead_ops_t aead;
+		fzn_random_ops_t rng;
+		char name[] = "consumer", none[] = "none-of-them";
+		char *argv[] = { name, none, NULL };
+
+		fzn_hash_monocypher_init(&hash);
+		fzn_aead_monocypher_init(&aead);
+		fzn_random_system_init(&rng);
+		memset(&watch, 0, sizeof(watch));
+		if (fzn_file_catalog_store_open(&store, "/nonexistent/fzn", 0, &hash, &aead, &rng) != FZN_FILE_CATALOG_ERR_ABSENT)
+			FAIL(576);
+		if (fzn_file_catalog_scan(NULL, "/", 0, NULL, NULL, &made) != FZN_FILE_CATALOG_ERR_MALFORMED
+		    || fzn_file_catalog_restore(NULL, 1, "/", NULL, NULL, &restored) != FZN_FILE_CATALOG_ERR_MALFORMED)
+			FAIL(577);
+		if (fzn_file_catalog_watch(NULL, "/", &watch, NULL, NULL, NULL, NULL) == FZN_FILE_CATALOG_OK)
+			FAIL(578);
+		memset(&pull, 0, sizeof(pull));
+		if (!fzn_file_catalog_pull_over(&pull))
+			FAIL(579);
+		if (fzn_catalog_cli(2, argv, "consumer", NULL) != -1)
+			FAIL(580);
+	}
+	printf("consumer_check: headers and sources agree, the file catalog included\n");
+	return 0;
+#endif
+
 #ifdef FZN_CONSUMER_MONOCYPHER
 	/* One call through each binding, which is this file's standard: enough
 	 * to prove the header and the source go together, not a test of the

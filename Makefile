@@ -2026,9 +2026,11 @@ endif
 # The file catalog keeps its bytes in node/files, so it is built only with
 # them too, and its commands with it. sec 2049; its pull between hosts, sec 2056;
 # its change journal, sec 2072.
-SPOOL_FILE_SRCS := spool/spool_file.c node/shelf.c node/files.c \
+# OVER_SPOOL_SRCS are the backends the manifest names over it, sec 2150.
+OVER_SPOOL_SRCS := node/shelf.c node/files.c \
                    file_catalog/version.c file_catalog/scan.c file_catalog/restore.c file_catalog/sync.c \
-                   file_catalog/journal.c \
+                   file_catalog/journal.c
+SPOOL_FILE_SRCS := spool/spool_file.c $(OVER_SPOOL_SRCS) \
                    cli/catalog_cli.c \
                    $(if $(STICKERS_ON),node/stickers.c node/stickers_binary.c)
 SPOOL_FILE_HDRS := spool/spool_file.h node/shelf.h node/files.h \
@@ -8496,6 +8498,11 @@ arrangements:
 	@# it, and with no Qt here the manifest named none of it and their build stopped.
 	@$(if $(QR_DECODE_ON),$(MAKE) --no-print-directory -s manifest FZN_GUI=0 | grep -q '^backend qr/decode.c ' \
 		|| { echo "arrangements: with no GUI the manifest names no recogniser"; exit 1; },echo "arrangements: no quirc here, so no recogniser to name")
+	@# NOR DOES THE FILE CATALOG, sec 2150: a phone's or a server's build takes it with no GUI.
+	@$(if $(SPOOL_FILE_ON),for c in $(OVER_SPOOL_SRCS) $(if $(CLI_ON),cli/catalog_cli.c); do \
+		$(MAKE_UNMARKED) --no-print-directory -s manifest FZN_GUI=0 | grep -qxF "backend $$c FZN_SPOOL_FILE_ON" \
+			|| { echo "arrangements: with no GUI the manifest does not name $$c"; exit 1; }; \
+	done,echo "arrangements: no spool on disk here, so no file catalog to name")
 
 # TWO THREADS CALLING AT ONCE UNDER ThreadSanitizer, sec 2090: a race on any
 # room the client writes is reported, whether or not it crossed an answer in
@@ -11325,6 +11332,24 @@ installcheck: $(HDRS) $(SRCS) $(OBJS) tool/consumer_check.c
 		$(BUILD_DIR)/installcheck/consumer_qr || exit 1; \
 		echo "installcheck: the QR recogniser builds from the manifest alone"; \
 	fi
+	@# THE FILE CATALOG, sec 2150, from the manifest alone: the backends over a spool
+	@# on disk, the bindings and a Monocypher, and the command where there is a CLI.
+	@if [ -n "$(MONO_ON)" ] && [ -n "$(SPOOL_FILE_ON)" ] && [ -n "$(CLI_ON)" ]; then \
+		srcs=; incs=; \
+		while read -r key val rest; do \
+			case "$$key" in \
+			source|generated|binding) srcs="$$srcs $(CURDIR)/$$val" ;; \
+			include) incs="$$incs -I$(CURDIR)/$$val" ;; \
+			backend) [ "$$rest" = FZN_SPOOL_FILE_ON ] && srcs="$$srcs $(CURDIR)/$$val" ;; \
+			monocypher-source) srcs="$$srcs $(MONO_ABS)/$$val" ;; \
+			monocypher-include) incs="$$incs -I$(MONO_ABS)/$$val" ;; \
+			esac; \
+		done < $(BUILD_DIR)/installcheck/manifest.txt; \
+		( cd $(BUILD_DIR)/installcheck && $(CC) $(CFLAGS) -DFZN_CONSUMER_FILE_CATALOG -DFZN_SPOOL_FILE_ON $$incs \
+		       -o consumer_file_catalog $(CURDIR)/tool/consumer_check.c $$srcs -lm ) || exit 1; \
+		$(BUILD_DIR)/installcheck/consumer_file_catalog || exit 1; \
+		echo "installcheck: the file catalog and its command build from the manifest alone"; \
+	fi
 	@# THE HEADERS MUST PARSE AS C++, AND THE LIST IS DERIVED FROM HDRS
 	@# rather than written out, so it cannot fall behind the way a second
 	@# hand-maintained list would. Three headers used `_Static_assert`,
@@ -11480,6 +11505,13 @@ manifest:
 	@$(if $(GUI_ON),for c in $(GUI_SRCS); do \
 		echo "subsystem $$c FZN_GUI_ON against $(FZN_PROBE_QT)"; done;)
 	@$(if $(SPOOL_FILE_ON),echo "backend spool/spool_file.c FZN_SPOOL_FILE_ON";)
+	@# THE FILES HELD AND THE FILE CATALOG OVER THEM, sec 2150: their headers were
+	@# installed and named, and no source of them. Over spool_file's define, and a
+	@# Monocypher for the command, which names the bindings. file_catalog/scan.c
+	@# calls statx(), which Android has from API 30: a build for an older one
+	@# leaves file_catalog/ and the command out, and node/files.c in.
+	@$(if $(SPOOL_FILE_ON),for c in $(OVER_SPOOL_SRCS); do echo "backend $$c FZN_SPOOL_FILE_ON"; done;)
+	@$(if $(and $(CLI_ON),$(SPOOL_FILE_ON)),echo "backend cli/catalog_cli.c FZN_SPOOL_FILE_ON";)
 
 # Named targets only, and it lists them. No rm -rf of a directory and no
 # wildcard sweep: a clean target is the one thing everybody runs without
