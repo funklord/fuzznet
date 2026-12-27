@@ -805,6 +805,50 @@ static void test_stepped(void)
 	fzn_file_catalog_store_close(&s);
 }
 
+/* A VERSION'S LINK GROUPS ARE WHATEVER ITS WRITER SAID, a pulled one's source: numbers past any
+ * array -- 2^61 + 3, whose array of pointers is 0 bytes long mod 2^64, and one past 2^63 -- restored
+ * as the links they say (sec 2132). */
+static void test_link_groups_unbounded(void)
+{
+	static const uint64_t groups[] = { ((uint64_t)1u << 61) + 3u, ((uint64_t)1u << 63) + 1u, UINT64_MAX };
+	static const char *const names[] = { "a", "b", "c", "d", "e", "f" };
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_writer_t w;
+	fzn_file_catalog_entry_t e;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	struct stat one, two;
+
+	CHECK(open_store(&s, "groups") && fzn_file_catalog_writer_open(&w, &s, 1, 1, 1, "/somewhere"),
+	      "a store for the link groups would not open");
+	fill(&e, "", FZN_FILE_CATALOG_DIRECTORY);
+	e.mode = 0755;
+	CHECK(fzn_file_catalog_writer_entry(&w, &e), "the root would not be written");
+	for (int i = 0; i < 6; i++) {
+		fill(&e, names[i], FZN_FILE_CATALOG_REGULAR);
+		e.link_group = groups[i / 2];
+		e.nlink = 2;
+		e.size = 0;
+		CHECK(fzn_file_catalog_writer_entry(&w, &e), "a linked path would not be written");
+	}
+	CHECK(fzn_file_catalog_writer_finish(&w, &s, 1), "the version of the link groups would not be finished");
+	/* BOUNDED: with an array by group the restore of the second never ends. */
+	(void)alarm(60);
+	err = fzn_file_catalog_restore(&s, 1, at("groups-out"), NULL, NULL, &rr);
+	(void)alarm(0);
+	CHECK(err == FZN_FILE_CATALOG_OK || err == FZN_FILE_CATALOG_ERR_INCOMPLETE,
+	      "a version with link groups past any array was not restored");
+	for (int i = 0; i < 3; i++) {
+		char p1[64], p2[64];
+
+		(void)snprintf(p1, sizeof(p1), "groups-out/%s", names[2 * i]);
+		(void)snprintf(p2, sizeof(p2), "groups-out/%s", names[2 * i + 1]);
+		CHECK(stat(at(p1), &one) == 0 && stat(at(p2), &two) == 0 && one.st_ino == two.st_ino && one.st_nlink == 2,
+		      "two paths of one link group were not restored as one inode, or with another group's");
+	}
+	fzn_file_catalog_store_close(&s);
+}
+
 static void test_deltas(void)
 {
 	fzn_file_catalog_store_t d, w;
@@ -1078,6 +1122,7 @@ int main(void)
 	test_identity();
 	test_history();
 	test_stepped();
+	test_link_groups_unbounded();
 	test_deltas();
 	test_refusals();
 #ifdef FZN_FLOG_ON

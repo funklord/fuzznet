@@ -49,14 +49,27 @@
 
 #define IO_CAP (1024u * 1024u)
 
+/* THE HARD LINKS' GROUPS MET, by number: a table hashed by it, never an array
+ * indexed by it. The number is what the version says, and a pulled version says
+ * what its source wrote: a group of 2^61 + k made an array of no bytes, written
+ * at its place k, and one past 2^63 a loop with no end (sec 2132). */
+struct group_row {
+	uint64_t group; /* 0: an empty place, as no path of a group has it */
+	char *path;     /* the path made first, where one was */
+};
+
+typedef struct group_map {
+	struct group_row *rows;
+	size_t cap, used;
+} group_map_t;
+
 typedef struct restore {
 	fzn_file_catalog_store_t *store;
 	int target;
 	fzn_file_catalog_unset_fn unset;
 	void *ctx;
 	fzn_file_catalog_restore_result_t *result;
-	char **made; /* by link group, the path made first */
-	size_t cap_made;
+	group_map_t made; /* each group's path made first */
 	uint64_t *later; /* offsets of entries the last reading finishes */
 	size_t n_later, cap_later;
 	uint8_t *io;
@@ -335,26 +348,69 @@ static int later(restore_t *r, uint64_t offset)
 	return 1;
 }
 
+/* `group`'s place, or the empty one it would take. The table is never full. */
+static size_t group_at(const struct group_row *rows, size_t cap, uint64_t group)
+{
+	uint64_t h = group;
+	size_t at;
+
+	h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ull;
+	h = (h ^ (h >> 27)) * 0x94d049bb133111ebull;
+	for (at = (size_t)(h ^ (h >> 31)) & (cap - 1u); rows[at].group && rows[at].group != group; at = (at + 1u) & (cap - 1u))
+		;
+	return at;
+}
+
+/* `group`'s row, made where there is none with `make`; NULL where there is
+ * none, or no memory for one. */
+static struct group_row *group_of(group_map_t *m, uint64_t group, int make)
+{
+	size_t at;
+
+	if (!group || (!make && !m->cap))
+		return NULL;
+	if (make && (m->used + 1u) * 2u > m->cap) {
+		const size_t cap = m->cap ? m->cap * 2u : 64u;
+		struct group_row *grown = calloc(cap, sizeof(*grown));
+
+		if (!grown)
+			return NULL;
+		for (size_t i = 0; i < m->cap; i++)
+			if (m->rows[i].group)
+				grown[group_at(grown, cap, m->rows[i].group)] = m->rows[i];
+		free(m->rows);
+		m->rows = grown;
+		m->cap = cap;
+	}
+	at = group_at(m->rows, m->cap, group);
+	if (!m->rows[at].group) {
+		if (!make)
+			return NULL;
+		m->rows[at].group = group;
+		m->used++;
+	}
+	return &m->rows[at];
+}
+
+static void group_free(group_map_t *m)
+{
+	for (size_t i = 0; i < m->cap; i++)
+		free(m->rows[i].path);
+	free(m->rows);
+	memset(m, 0, sizeof(*m));
+}
+
 static int remember_made(restore_t *r, uint64_t group, const char *path)
 {
-	if (group >= r->cap_made) {
-		size_t n = r->cap_made ? r->cap_made : 64u;
-		char **grown;
+	struct group_row *g = group_of(&r->made, group, 1);
 
-		while (n <= group)
-			n *= 2u;
-		if (!(grown = realloc(r->made, n * sizeof(*grown))))
-			return 0;
-		memset(grown + r->cap_made, 0, (n - r->cap_made) * sizeof(*grown));
-		r->made = grown;
-		r->cap_made = n;
-	}
-	return (r->made[group] = strdup(path)) != NULL;
+	return g && (g->path || (g->path = strdup(path)) != NULL);
 }
 
 static void make_one(restore_t *r, fzn_file_catalog_entry_t *e, uint64_t offset)
 {
 	const char *name;
+	const struct group_row *linked = e->type != FZN_FILE_CATALOG_DIRECTORY ? group_of(&r->made, e->link_group, 0) : NULL;
 	char proc[64 + 256];
 	int pfd, fd = -1, made = 0;
 	mode_t kind = 0;
@@ -373,10 +429,9 @@ static void make_one(restore_t *r, fzn_file_catalog_entry_t *e, uint64_t offset)
 	}
 	/* A SECOND NAME OF ONE INODE: linked to the first, whose attributes
 	 * it shares. */
-	if (e->type != FZN_FILE_CATALOG_DIRECTORY && e->link_group && e->link_group < r->cap_made
-	    && r->made[e->link_group]) {
+	if (linked && linked->path) {
 		const char *first_name;
-		char *first = r->made[e->link_group];
+		char *first = linked->path;
 		int ffd = open_parent(r, first, &first_name);
 
 		if (ffd < 0 || linkat(ffd, first_name, pfd, name, 0) != 0)
@@ -469,26 +524,15 @@ static void finish_one(restore_t *r, const fzn_file_catalog_entry_t *e)
 /* WHETHER `group` IS MET FIRST, for the bytes a restore will write: 1 for
  * a path with no hard link or the first name of one, 0 for another name of
  * it, -1 out of memory. */
-static int first_of_group(uint8_t **seen, size_t *cap, uint64_t group)
+static int first_of_group(group_map_t *seen, uint64_t group)
 {
+	const size_t before = seen->used;
+
 	if (!group)
 		return 1;
-	if (group >= *cap) {
-		size_t n = *cap ? *cap : 64u;
-		uint8_t *grown;
-
-		while (n <= group)
-			n *= 2u;
-		if (!(grown = realloc(*seen, n)))
-			return -1;
-		memset(grown + *cap, 0, n - *cap);
-		*seen = grown;
-		*cap = n;
-	}
-	if ((*seen)[group])
-		return 0;
-	(*seen)[group] = 1;
-	return 1;
+	if (!group_of(seen, group, 1))
+		return -1;
+	return seen->used > before;
 }
 
 /* THE TARGET: an empty directory, or none, then made mode 0700. */
@@ -540,8 +584,7 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 	fzn_file_catalog_entry_t *e;
 	fzn_file_catalog_err_t err;
 	restore_t r;
-	uint8_t *counted = NULL;
-	size_t cap_counted = 0;
+	group_map_t counted = { NULL, 0, 0 };
 	int rc;
 
 	if (!store || !target || !result)
@@ -563,7 +606,7 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 		r.progress.entries_total++;
 		/* THE BYTES THE RESTORE WILL WRITE: its pieces', once an inode. */
 		if (!e->step && e->type == FZN_FILE_CATALOG_REGULAR && e->content == FZN_FILE_CATALOG_CONTENT_PRESENT) {
-			const int first = first_of_group(&counted, &cap_counted, e->link_group);
+			const int first = first_of_group(&counted, e->link_group);
 
 			if (first < 0) {
 				rc = FZN_FILE_CATALOG_ERR_MEMORY;
@@ -575,7 +618,7 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 		if (!going_on(&r))
 			break;
 	}
-	free(counted);
+	group_free(&counted);
 	fzn_file_catalog_reader_close(&rd);
 	if (rc < 0)
 		return (fzn_file_catalog_err_t)rc;
@@ -628,9 +671,7 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 			err = (fzn_file_catalog_err_t)rc;
 	}
 	(void)unlink(r.piece_path);
-	for (size_t i = 0; i < r.cap_made; i++)
-		free(r.made[i]);
-	free(r.made);
+	group_free(&r.made);
 	free(r.later);
 	free(r.io);
 	(void)close(r.target);

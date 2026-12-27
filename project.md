@@ -106948,3 +106948,21 @@ the envelopes a rule is named in, and an ask whose answer may be wide (sec 2082)
 
 **Left:** a plain member can still put load on a rule and have it suspended, as secs 2081 and 2102
 accept; `rule-keep` is the remedy.
+
+## 2132. The file catalog against a version, or a puller, that lies, 2026-12-27 {#catalog-lies}
+
+Status:  settled 2026-12-27
+Decides: catalog-lies
+
+**A pulled version wrote past the heap.** `restore` kept a file's hard links in an array indexed by
+the version's `link_group`, sized by its count of entries. The group is a number the source writes,
+unchecked against the count, so whoever makes the version chose where in the restoring host's
+memory a pointer went. The groups are now found in a table by hash, and any number is a group.
+
+Judged and found sound: a restore stays under its target (`openat2`, RESOLVE_BENEATH), the
+version's reader, a delta on a base it does not match, and a grant taken back, which is read
+again at each ask.
+
+**Tests:** `file_catalog_test` restores groups past any array; before, it aborted (rc 134).
+`version_fuzz`, new: versions bent and resealed, restored, and nothing outside the target
+touched. Sabotage: `file-catalog-link-groups-an-array`.

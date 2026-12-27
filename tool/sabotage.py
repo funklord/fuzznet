@@ -575,8 +575,8 @@ SABOTAGES = [
 	(
 		"file-catalog-hard-links-made-apart",
 		"file_catalog/restore.c",
-		"\t    && r->made[e->link_group]) {\n",
-		"\t    && r->made[e->link_group] && 0) {\n",
+		"\tif (linked && linked->path) {\n",
+		"\tif (linked && linked->path && 0) {\n",
 		"three names of one inode are restored as three files; file_catalog_test, live_file_catalog -- sec 2049",
 	),
 	(
@@ -39287,6 +39287,13 @@ SABOTAGES = [
 		"\treturn result == FZN_NODE_REMOTE_GRANTED && admin && admin->state\n",
 		"\treturn admin && admin->state;\n\treturn result == FZN_NODE_REMOTE_GRANTED && admin && admin->state\n",
 		"a contact, or a device taken out, has a rule suspended for the estate by naming it; live_rule_outsider a, c -- sec 2131",
+	),
+	(
+		"file-catalog-link-groups-an-array",
+		"file_catalog/restore.c",
+		"for (at = (size_t)(h ^ (h >> 31)) & (cap - 1u);",
+		"for (at = (size_t)group;",
+		"a pulled version numbering a link group past any array writes past the heap; file_catalog_test, version_fuzz -- sec 2132",
 	),
 	(
 		"reconcile-one-peer-at-once",
