@@ -11,6 +11,7 @@
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
 #include "scratch.h"
+#include "../search/filter.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -233,6 +234,44 @@ static int walk_lines(struct lines_walk *w, const uint8_t *key)
 	return 1;
 }
 
+/* THE ONE CONVERSATION A FILTER ASKS FOR, sec 2143: `where conversation=KEY`,
+ * KEY as a hit's -- a group's id, or this user's root XOR the contact's -- into
+ * `key` as its lines are kept here. 1, or 0 where the filter asks for none, or
+ * for any of several: every line is then looked at, and the filter chooses. */
+static int conversation_asked(const fzn_node_search_t *ns, const fzn_search_query_t *q, uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_search_filter_named_t f;
+	const uint8_t *user = ns->user ? *ns->user : NULL;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t i, b, len = 0;
+
+	fzn_search_filter_named_read(&f, q->filter, q->filter_len);
+	if (!f.any)
+		return 0;
+	for (i = 0; i < f.expr.pos_count; i++) {
+		const fzn_facet_term_t *t = &f.expr.pos[i];
+
+		if (t->kind != FZN_FACET_PREFIX || t->node.dim_len != 12u || memcmp(t->node.dim, "conversation", 12u) != 0
+		    || t->node.id_len != 2u * FZN_PUBKEY_LEN)
+			continue;
+		for (b = 0; b < FZN_PUBKEY_LEN; b++) {
+			const int high = fzn_hex_digit_lower(t->node.id[2u * b]), low = fzn_hex_digit_lower(t->node.id[2u * b + 1u]);
+
+			if (high < 0 || low < 0)
+				break;
+			key[b] = (uint8_t)(high << 4 | low);
+		}
+		/* NO KEY AT ALL: no hit is at it, and the walk finds that out. */
+		if (b != FZN_PUBKEY_LEN)
+			continue;
+		if (user && fzn_node_group_name(ns->messages->m.store, key, name, &len) != FZN_CONTACT_OK)
+			for (b = 0; b < FZN_PUBKEY_LEN; b++)
+				key[b] ^= user[b];
+		return 1;
+	}
+	return 0;
+}
+
 /* EVERY LINE HELD THAT IS ASKED, sec 2006: within one conversation, that
  * conversation whole; a contact asking (`asker` set), every conversation
  * `reach_of` says it reads, each whole -- its own with this user, and its
@@ -244,7 +283,7 @@ static int walk_lines(struct lines_walk *w, const uint8_t *key)
 static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *asker, fzn_search_emit_t emit,
                      void *emit_ctx)
 {
-	const fzn_node_search_t *ns = ctx;
+	fzn_node_search_t *ns = ctx;
 	fzn_node_messages_t *nm = ns->messages;
 	struct lines_walk w;
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -262,6 +301,10 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 	/* WITHIN ONE CONVERSATION, sec 1400: no other is looked at. */
 	if (q->within)
 		r = walk_lines(&w, q->within);
+	/* NOR WHERE THE FILTER NAMES ONE, sec 2143: what may be read in it is
+	 * judged line by line, as in any walk. */
+	else if (conversation_asked(ns, q, key))
+		r = walk_lines(&w, key);
 	else if (!asker)
 		r = walk_lines(&w, NULL);
 	else
@@ -271,6 +314,7 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 			if (w.r.open)
 				r = walk_lines(&w, key);
 		}
+	ns->lines_looked = w.looked;
 	return r != 0;
 }
 

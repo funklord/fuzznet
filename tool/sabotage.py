@@ -60,6 +60,27 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"find-reads-every-conversation",
+		"node/search.c",
+		"\telse if (conversation_asked(ns, q, key))\n",
+		"\telse if (0 && conversation_asked(ns, q, key))\n",
+		"a word looked for in one conversation reads every line of everybody's; messages_test -- sec 2143",
+	),
+	(
+		"find-by-best-match",
+		"gui/find_lines.h",
+		"[](const hit &a, const hit &b) { return a.at_ms > b.at_ms; }",
+		"[](const hit &, const hit &) { return false; }",
+		"what is found in a conversation is listed best match first, so Older goes to a newer line; conversation_view_test -- sec 2143",
+	),
+	(
+		"find-stays-over-another",
+		"gui/conversation_view.cpp",
+		"\t\tm_find->close_it();\n",
+		"",
+		"what was found in one conversation stands over the next one opened; conversation_view_test -- sec 2143",
+	),
+	(
 		"group-named-by-any-member",
 		"node/group_log.c",
 		"\t\tif (!fzn_group_is_admin(g, by))\n\t\t\treturn FZN_GROUP_LOG_ERR_DENIED;\n\t\t/* ITS NAME, sec 2142.",

@@ -87,6 +87,10 @@ public:
 	 * FZN_SHOW_LINE_PAGES pages; centred, and the place kept there. False,
 	 * and said, when it is not in the conversation. */
 	bool show_line(const QByteArray &id);
+	/* WHAT WAS SAID HERE, FOUND, sec 2143: the row to type in opened over the
+	 * lines, as Find and Ctrl+F open it, and what it is (`find_lines.h`). */
+	void find_open();
+	class fzn_find_lines *finding() const { return m_find; }
 	bool send_file(const QString &path);
 	/* THE CALLS A HOST'S WINDOW MAKES, sec 1529 (fuzzypickles' Files page
 	 * and share-in): a line or a file sent to any conversation, NAME or
@@ -616,6 +620,9 @@ private:
 	QElapsedTimer m_typing_said;
 	QByteArray typing_key();
 	bool follow_name();
+	QByteArray conversation_key();
+	class fzn_find_lines *m_find;
+	class QPushButton *m_find_open;
 	std::function<void(const QString &, const QString &)> m_renamed;
 	void typing_edited();
 	void typing_stop();

@@ -2658,6 +2658,31 @@ static void test_the_search_here(void)
 				snprintf(want + 6u + 2u * b, 3u, "%02x", (unsigned)(X[b] ^ mine[b]));
 			CHECK(SEARCH("list search in lines dinner") && replied("ok 2 0 ") && strstr(reply, want),
 			      "a contact's conversation was not keyed by both its ends");
+			/* ONE CONVERSATION, sec 2143, named by that key, or a group's by its
+			 * id: its lines alone are looked at, not everybody's -- a word in
+			 * both found in the one asked for. */
+			{
+				char line[300], dinner[] = "dinner for the crew";
+				uint8_t of_crew[FZN_MESSAGE_ID_LEN], crew[FZN_PUBKEY_LEN];
+				size_t all;
+
+				memset(crew, 0x9d, sizeof(crew));
+				memset(of_crew, 0x4e, sizeof(of_crew));
+				CHECK(fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_OUT, of_crew, 9000u, dinner, sizeof(dinner) - 1u)
+				              == FZN_MESSAGES_OK
+				              && SEARCH("list search in lines dinner") && replied("ok 3 0 "),
+				      "fixture: a line of the crew's with the word carol's have");
+				all = s.lines_looked;
+				(void)snprintf(line, sizeof(line), "list search in lines where conversation=%.64s dinner", want + 6);
+				CHECK(SEARCH(line) && replied("ok 2 0 ") && !strstr(reply, "crew") && s.lines_looked < all,
+				      "one contact's conversation was not searched alone, or everybody's lines were looked at for it");
+				CHECK(SEARCH("list search in lines where "
+				             "conversation=9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d dinner")
+				              && replied("ok 1 0 ") && strstr(reply, "dinner%20for%20the%20crew") && s.lines_looked < all,
+				      "a group's conversation was not searched alone, or everybody's lines were looked at for it");
+				CHECK(SEARCH("list search in lines where conversation=zz dinner") && replied("ok 0 0") && s.lines_looked == all,
+				      "a conversation that is none found a line, or was not looked for");
+			}
 			s.user = NULL;
 		}
 		/* IN BINARY, sec 1293: a LIST of carol's dinner lines as a PAGE and

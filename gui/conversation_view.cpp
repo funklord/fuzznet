@@ -10,6 +10,7 @@
 #include "contrast.h"
 #include "draft_keeper.h"
 #include "file_steps.h"
+#include "find_lines.h"
 #include "open_way.h"
 #include "conversation_export.h"
 #include "long_work.h"
@@ -71,6 +72,7 @@ extern "C" {
 #include <QTextLayout>
 #include <QtMath>
 #include <QSet>
+#include <QShortcut>
 #include <QMap>
 #include <QVector>
 #include <QIcon>
@@ -849,12 +851,29 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	auto *older = new QHBoxLayout;
 	older->addWidget(m_older);
 	older->addStretch(1);
+	/* A WORD FOUND IN WHAT IS OPEN, sec 2143, beside the way to older lines:
+	 * the search page finds in everything, and leaves the conversation. */
+	m_find_open = new QPushButton(tr("Find"), this);
+	m_find_open->setAccessibleName(tr("Find in this conversation"));
+	older->addWidget(m_find_open);
+	m_find = new fzn_find_lines(m_rpc, this);
+	m_find->on_show([this](const QByteArray &id) { return show_line(id); });
+	m_find->on_listing([this](bool on) { m_lines->setVisible(!on); });
+	/* THE BUTTON THAT OPENED IT, away while it is open: two were called Find. */
+	m_find->on_close([this]() { m_find_open->show(); });
+	connect(m_find_open, &QPushButton::clicked, [this]() { find_open(); });
+	{
+		auto *key = new QShortcut(QKeySequence(QKeySequence::Find), this);
+		key->setContext(Qt::WidgetWithChildrenShortcut);
+		connect(key, &QShortcut::activated, [this]() { find_open(); });
+	}
 	/* REACT BESIDE THE LINES, not the line being written: it acts on the
 	 * chosen line, and the row it would join holds a phone's 320 px only
 	 * as it is (qtty_render_test). */
 	older->addWidget(m_react);
 	/* ABOVE THE LINES, where the older ones go. */
 	col->insertLayout(1, older);
+	col->insertWidget(2, m_find);
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
 	 * the picker above the line, never under it. */
@@ -1034,6 +1053,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_title->setText(tr("No conversation is open."));
 	m_send->setEnabled(false);
 	m_older->setEnabled(false);
+	m_find_open->setEnabled(false);
 	m_send_file->setEnabled(false);
 	m_record->setEnabled(false);
 }
@@ -1085,6 +1105,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		 * or the silence is said by the read. */
 		m_chosen.clear();
 		m_lines->clear();
+		m_find->close_it();
 		m_older->setEnabled(false);
 		m_notice->clear();
 		close_picture();
@@ -1112,6 +1133,7 @@ bool fzn_conversation_view::open(const QString &contact)
 	 * the watch's next look (sec 1785). */
 	(void)look_typing();
 	m_send->setEnabled(!contact.isEmpty());
+	m_find_open->setEnabled(!contact.isEmpty());
 	m_send_file->setEnabled(!contact.isEmpty());
 	m_record->setEnabled(!contact.isEmpty());
 	/* A MICROPHONE, ASKED FOR ONCE A CONVERSATION: the first ask loads the
@@ -3073,6 +3095,37 @@ void fzn_conversation_view::stop()
 	m_sending->cancel();
 }
 
+/* THE OPEN CONVERSATION'S KEY, as a search's hit has it (sec 1294): a group's
+ * id, or this user's root XOR the contact's. Empty where the node does not say
+ * them. */
+QByteArray fzn_conversation_view::conversation_key()
+{
+	QByteArray key = typing_key();
+	uint8_t host[32], user[32];
+
+	if (key.size() != 32 || m_typing_group)
+		return key;
+	if (fzn_rpc_identity(&m_rpc->c, host, user) != FZN_RPC_OK)
+		return QByteArray();
+	for (int i = 0; i < 32; i++)
+		key[i] = (char)((uint8_t)key.at(i) ^ user[i]);
+	return key;
+}
+
+void fzn_conversation_view::find_open()
+{
+	if (m_contact.isEmpty())
+		return;
+	const QByteArray key = conversation_key();
+
+	if (key.size() != 32) {
+		m_notice->say(tr("This conversation cannot be searched now: %1").arg(failed_words(m_rpc)));
+		return;
+	}
+	m_find_open->hide();
+	m_find->open(key);
+}
+
 /* How far back a search hit is looked for: 256 pages of 200 lines. */
 #define FZN_SHOW_LINE_PAGES 256u
 
@@ -4692,8 +4745,9 @@ void fzn_conversation_view::apply_touch()
 	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && fzn_finger() : m_touch_pin == 1;
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
 	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text,
-	                    (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })
+	                    (QWidget *)m_find_open, (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
 	 * the phone's keyboard after every message. Tab still reaches it. */
 	m_send->setFocusPolicy(finger ? Qt::TabFocus : Qt::StrongFocus);

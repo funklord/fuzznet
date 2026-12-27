@@ -76,6 +76,9 @@ typedef struct fzn_node_search {
 	 * `generation`, or NULL by the deadline. NULL asks nobody. */
 	size_t (*ask_hosts)(void *ctx, const uint8_t *ask, size_t len, const uint8_t *with, unsigned generation);
 	void *ask_hosts_ctx;
+	/* HOW MANY LINES THE LAST SEARCH HERE LOOKED AT, sec 2143: what a filter
+	 * naming one conversation is there to keep small. */
+	size_t lines_looked;
 } fzn_node_search_t;
 
 /* The most other hosts one search asks. */

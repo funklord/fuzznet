@@ -107184,3 +107184,44 @@ made again. `rpc_test`: the message's bytes. `group_view_test`, `conversation_vi
 daemons, renamed in binary, and back. Eight sabotage entries, each applied and caught.
 
 **Left.** A group's picture and description (the ranked list ends sec 2145).
+
+## 2143. A word found in the conversation that is open, 2026-12-27 {#find-in-conversation}
+
+Status:  settled 2026-12-27
+Decides: find-in-conversation
+
+**Why.** Every messenger finds a word in the chat one is reading. Here the search page
+finds it in everything this user has, and its one narrower choice, *with CONTACT*, asks that
+contact's hosts and tells them the words (sec 1292) -- for a question about what is on the
+screen already. Nothing in the conversation led anywhere.
+
+**What.** `Find` beside *Older lines*, and Ctrl+F: a row to type in over the lines
+(`gui/find_lines.h`). What was found is listed newest first in the lines' place, each with
+when and its words; one chosen gives the lines back at that line (`show_line`, sec 1528),
+with Older and Newer to go on, and the list again. Escape, a phone's Back and *Close* end it,
+as does opening another conversation. A line found and taken back since is said so.
+
+- **This host's lines alone**, by `list search`: they are the ones the view can show, they
+  are here at once, and nobody is told the words.
+- **Kept to the conversation by its key**, `where conversation=KEY`, a facet every line has had
+  since sec 1319: a group's id, or this user's root XOR the contact's.
+- **When, not how well.** The search's one order is best match first, and by that a word said
+  forty times came in an order nobody could follow; the view reads every page, ten at most, and
+  puts them by time.
+
+**The node reads that conversation alone** where the filter names one (`conversation_asked`),
+as it does for `within`: it walked every line of everybody's and let the filter choose, so a
+word in a short chat cost what the whole store does. Who may read a line is judged line by line,
+as before, so a contact asking gains nothing by it.
+
+**Rejected.** The search page opened on this conversation: it leaves what is being read, and
+asks other hosts. Words marked in the lines shown: a page is 200 lines, and what is looked for
+is usually before it.
+
+**Tests.** `messages_test`: a contact's conversation and a group's by key, fewer lines looked at
+than for everybody's, a key that is none. `conversation_view_test`: the row, two pages put by
+time, a voice message said as one, a line chosen, Older and Newer to each end, one gone, none
+found, another conversation, Escape. Three sabotage entries, each applied and caught.
+
+**Left.** The word is not marked within the line shown. The other stores are asked too, and
+answer nothing at that key.

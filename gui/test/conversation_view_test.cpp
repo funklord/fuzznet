@@ -15,6 +15,7 @@
 #include "../voice_words.h"
 #include "../voice_message.h"
 #include "../conversation_view.h"
+#include "../find_lines.h"
 #include "../allow_way.h"
 #include "../open_way.h"
 #include "../compact.h"
@@ -158,6 +159,8 @@ static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 /* A READING TOLD IN THE GROUP, sec 2046: this user's "dinner?" read by a
  * member, which moves no line and leaves the newest line's state as it was. */
 static int family_read;
+/* WHAT WAS LOOKED FOR IN THE OPEN CONVERSATION (sec 2143), a line each. */
+static QStringList looked_for;
 /* THE GROUP GIVEN ANOTHER NAME by an admin elsewhere (sec 2142). */
 static int family_renamed;
 /* THE CONTACTS SAID while a group's calls name who rang (sec 2054). */
@@ -747,6 +750,23 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "add typing ", 11)) {
 		typing_said << QString::fromUtf8(line);
 		return (size_t)snprintf(reply, cap, typing_off ? "ok off\n" : "ok said\n");
+	}
+	/* WORDS FOUND IN BOB'S CONVERSATION, sec 2143, by its key as a hit has it --
+	 * this user's root XOR his: the best match first, in two pages, one of them
+	 * a line this host has no more; and in the family's, by its id. */
+	if (!strncmp(line, "list search ", 12)) {
+#define BOBS "eeaf000000000000000000000000000000000000000000000000000000000004"
+#define FROM_BOBS " lines," BOBS
+		looked_for << QString::fromUtf8(line + 12);
+		if (!strcmp(line + 12, "where conversation=" BOBS " way"))
+			return (size_t)snprintf(reply, cap,
+			                        "ok 2 1" FROM_BOBS ID1 ",9,1699900000000,hello" FROM_BOBS ID3 ",8,1700005900000,see%%20you\n");
+		if (!strncmp(line + 12, "where conversation=" BOBS " after lines,", 19 + 64 + 13))
+			return (size_t)snprintf(reply, cap, "ok 2 0" FROM_BOBS ID5 ",7,1700005600000,voice-12s.opus" FROM_BOBS ID2
+			                                    ",7,1700005800000,on%%20my%%20way\n");
+		if (!strcmp(line + 12, "where conversation=" GROUP_ID " dinner"))
+			return (size_t)snprintf(reply, cap, "ok 1 0 lines," GROUP_ID ID2 ",9,1700005800000,dinner?\n");
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	}
 	/* A GROUP'S TYPING, sec 1796: bob a member of family. */
 	if (!strcmp(line, "get identity") && typing_contacts)
@@ -3526,6 +3546,67 @@ int main(int argc, char **argv)
 			f.set_text(QString());
 			family_renamed = 0;
 			CHECK(f.open("bob") && f.open("@family"), "fixture: the family under its first name again");
+		}
+		/* WORDS FOUND IN WHAT IS OPEN, sec 2143: asked of this host alone and of
+		 * this conversation alone, listed newest first in the lines' place; one
+		 * chosen brings the lines back at it, and Older and Newer go on. */
+		{
+			fzn_find_lines *find = f.finding();
+			QListWidget *lines = nullptr;
+			QPushButton *open_it = nullptr, *older = nullptr, *newer = nullptr;
+
+			for (QListWidget *l : f.findChildren<QListWidget *>())
+				if (l->accessibleName() == "The conversation's lines")
+					lines = l;
+			for (QPushButton *b : f.findChildren<QPushButton *>()) {
+				if (b->accessibleName() == "Find in this conversation")
+					open_it = b;
+				if (b->accessibleName() == "The one found before this")
+					older = b;
+				if (b->accessibleName() == "The one found after this")
+					newer = b;
+			}
+			CHECK(f.open("bob") && find && lines && open_it && older && newer && find->isHidden(),
+			      "the open conversation offered no way to find in it");
+			if (find && lines && open_it && older && newer) {
+				open_it->click();
+				CHECK(!find->isHidden() && !find->listed() && !lines->isHidden(), "Find did not open its row over the lines");
+				CHECK(!find->find("  ") && find->said() == "Type the words to find first." && looked_for.isEmpty(),
+				      "nothing typed was looked for");
+				CHECK(find->find(" way ") && looked_for.size() == 2 && !looked_for.join(" ").contains("with"),
+				      "the words were not looked for in this conversation, on this host, to the last page");
+				CHECK(find->found().size() == 4 && find->found().value(0).endsWith("see you")
+				              && find->found().value(1).endsWith("on my way") && find->found().value(2).endsWith("a voice message, 0:12")
+				              && find->found().value(3).endsWith("hello") && find->said() == "4 found, newest first."
+				              && find->listed() && lines->isHidden(),
+				      "what was found was not listed newest first in the lines' place");
+				fzn_test_shot(&f, "conversation_view_found");
+				CHECK(find->show_hit(1) && !find->listed() && !lines->isHidden() && lines->currentItem()
+				              && lines->currentItem()->text().contains("on my way")
+				              && find->said() == "2 of 4 found, newest first." && older->isEnabled() && newer->isEnabled(),
+				      "a line found and chosen was not shown among the lines");
+				fzn_test_shot(&f, "conversation_view_found_shown");
+				CHECK(find->height() <= find->sizeHint().height() && open_it->isHidden(),
+				      "the search kept the lines' room once they were back, or left two buttons called Find");
+				newer->click();
+				CHECK(lines->currentItem()->text().contains("see you") && !newer->isEnabled(),
+				      "Newer did not go to the one after, or was offered past the newest");
+				older->click();
+				older->click();
+				CHECK(find->said() == "3 of 4 found: that line is not here any more.", "a line found and gone was not said so");
+				older->click();
+				CHECK(lines->currentItem()->text().endsWith("hello") && !older->isEnabled(), "the oldest found was not reached, or not the last");
+				CHECK(find->find("nowhere") && find->said() == "Nothing said here has \"nowhere\" in it." && !find->listed(),
+				      "words found nowhere were not said so");
+				/* ANOTHER CONVERSATION closes it, and is looked for by its own key. */
+				CHECK(f.open("@family") && find->isHidden() && !lines->isHidden() && !open_it->isHidden(), "the search stayed open over another conversation");
+				looked_for.clear();
+				f.find_open();
+				CHECK(find->find("dinner") && find->found().size() == 1 && looked_for.size() == 1, "a group's lines were not looked for by its id");
+				QKeyEvent away(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+				QApplication::sendEvent(find, &away);
+				CHECK(find->isHidden() && !lines->isHidden(), "Escape did not close the search and give the lines back");
+			}
 		}
 		typing_contacts = 0;
 	}
