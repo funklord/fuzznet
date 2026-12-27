@@ -52,6 +52,7 @@ const char *fzn_file_catalog_err_str(fzn_file_catalog_err_t err)
 	case FZN_FILE_CATALOG_ERR_BUSY: return "another scan holds the store";
 	case FZN_FILE_CATALOG_ERR_INCOMPLETE: return "not everything was read or set";
 	case FZN_FILE_CATALOG_ERR_STOPPED: return "stopped as asked";
+	case FZN_FILE_CATALOG_ERR_NO_PATH: return "the version has no such path";
 	}
 	return "unknown";
 }

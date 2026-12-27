@@ -65,7 +65,8 @@ typedef enum fzn_file_catalog_err {
 	FZN_FILE_CATALOG_ERR_TARGET = -8,    /* a restore's target is not an empty directory */
 	FZN_FILE_CATALOG_ERR_BUSY = -9,      /* another scan holds the store */
 	FZN_FILE_CATALOG_ERR_INCOMPLETE = -10, /* done, but something was not read or not set */
-	FZN_FILE_CATALOG_ERR_STOPPED = -11   /* its caller asked it to stop, sec 2114 */
+	FZN_FILE_CATALOG_ERR_STOPPED = -11,  /* its caller asked it to stop, sec 2114 */
+	FZN_FILE_CATALOG_ERR_NO_PATH = -12   /* the version has no such path, sec 2134 */
 } fzn_file_catalog_err_t;
 
 const char *fzn_file_catalog_err_str(fzn_file_catalog_err_t err);
@@ -275,7 +276,8 @@ fzn_file_catalog_err_t fzn_file_catalog_version_size(const fzn_file_catalog_stor
 
 /* A SCAN of `root`, an absolute path to a directory, into a new version --
  * or none, `number` then 0, where nothing but access times and facts moved
- * since the newest. `digest_only` keeps the bytes' digests and not the
+ * since the newest. A store standing in the tree it keeps is left out of
+ * its versions. `digest_only` keeps the bytes' digests and not the
  * bytes. Every path or part of one not read goes to `unread` as it is met,
  * and ends it INCOMPLETE, the version written all the same. */
 typedef struct fzn_file_catalog_scan_result {
@@ -311,6 +313,32 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
 fzn_file_catalog_err_t fzn_file_catalog_scan_walk(fzn_file_catalog_store_t *store, const char *root, int digest_only,
                                                   fzn_file_catalog_unread_fn unread, void *ctx,
                                                   fzn_file_catalog_scan_result_t *result);
+
+/* HOW FAR A SCAN IS, sec 2133: the paths of the new version so far -- read,
+ * or taken from the last version where the journal says nothing moved --
+ * and the bytes read of files. Nobody knows the total before the end; the
+ * last version's own count is the caller's to set beside it. `finishing`
+ * once every path is in and the version is being written out, when it is no
+ * longer stopped. */
+typedef struct fzn_file_catalog_scan_progress {
+	uint64_t entries, bytes_read;
+	int finishing;
+} fzn_file_catalog_scan_progress_t;
+
+/* Told at each path and each MiB read, on the thread that scans; a value not
+ * 0 stops the scan there, which ends STOPPED: no version is written, the
+ * store's versions and its journal's cut are as they were, and the next scan
+ * reads what this one would have. Bytes already put in the store stay, and
+ * are taken as they are when a later scan reads the same bytes. */
+typedef int (*fzn_file_catalog_scan_step_fn)(void *ctx, const fzn_file_catalog_scan_progress_t *progress);
+
+/* EITHER SCAN WITH ITS PROGRESS TOLD to `step`, which may stop it; `walk` 1
+ * walks the whole tree as `_scan_walk`, 0 reads the journal where there is
+ * one; `ctx` is both callbacks'. */
+fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *store, const char *root, int digest_only,
+                                                     int walk, fzn_file_catalog_unread_fn unread,
+                                                     fzn_file_catalog_scan_step_fn step, void *ctx,
+                                                     fzn_file_catalog_scan_result_t *result);
 
 /* WHAT A RESTORE COULD NOT SET, one call each: the path, which attribute,
  * a detail (an extended attribute's name), and the system's error number,
@@ -362,5 +390,20 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
                                                         const char *target, fzn_file_catalog_unset_fn unset,
                                                         fzn_file_catalog_restore_step_fn step, void *ctx,
                                                         fzn_file_catalog_restore_result_t *result);
+
+/* ONE PATH OF VERSION `number` MADE AGAIN AS `target`, sec 2134: `path` as
+ * the version names it, relative to its root -- a file, a symlink, or a
+ * directory with everything in it; "" is the whole version. NEVER OVER
+ * ANYTHING: `target` itself must not be there, in a directory that is --
+ * for a directory's path an empty directory does too -- else TARGET, and
+ * nothing is made. A name hard-linked to one outside `path` is a file of
+ * its own. NO_PATH where the version has none. What was not set is said by
+ * its path within `target`, "" for the directory itself, a file by the
+ * last part of `target`. */
+fzn_file_catalog_err_t fzn_file_catalog_restore_part(fzn_file_catalog_store_t *store, uint64_t number,
+                                                     const char *path, const char *target,
+                                                     fzn_file_catalog_unset_fn unset,
+                                                     fzn_file_catalog_restore_step_fn step, void *ctx,
+                                                     fzn_file_catalog_restore_result_t *result);
 
 #endif /* FZN_FILE_CATALOG_H */

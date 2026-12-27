@@ -14,6 +14,7 @@
 #include "../journal.h"
 #include "../version.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -246,6 +247,12 @@ static int stop_watcher(watcher_t *w, int sig)
 /* ------------------------------------------------------------- the checks */
 
 static fzn_file_catalog_scan_result_t res;
+
+/* STOPPED ONCE SO MANY PATHS are in, sec 2133. */
+static int stop_at(void *ctx, const fzn_file_catalog_scan_progress_t *p)
+{
+	return p->entries >= *(const uint64_t *)ctx;
+}
 
 static fzn_file_catalog_err_t scan(fzn_file_catalog_store_t *s, const char *root_rel, int walk)
 {
@@ -486,6 +493,17 @@ static void test_journal(void)
 	              && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED && res.visited >= 1u,
 	      "a file read made a version, or its open was not stat()ed");
 	change_tree();
+	/* STOPPED AMONG THE PATHS IT COPIES, sec 2133: no version, and no cut,
+	 * so the scan after it reads every mark this one had. */
+	{
+		uint64_t at_most = 40u;
+
+		CHECK(fzn_file_catalog_scan_stepped(&s, at("t"), 0, 0, NULL, stop_at, &at_most, &res)
+		                      == FZN_FILE_CATALOG_ERR_STOPPED
+		              && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED && res.entries == 40u && res.number == 0
+		              && s.latest == 1,
+		      "a scan by the journal stopped did not stop at its path, or kept a version");
+	}
 	rc = scan(&s, "t", 0);
 	n = res.number;
 	CHECK((rc == FZN_FILE_CATALOG_OK || rc == FZN_FILE_CATALOG_ERR_INCOMPLETE) && n == 2
@@ -653,6 +671,91 @@ static void test_journal(void)
 		}
 	}
 	fzn_file_catalog_store_close(&s);
+}
+
+/* THE STORE IN THE TREE, sec 2133: its own writes are heard and marked, and
+ * a scan by the journal reads none of them into the version, as a walk. */
+static void test_own_store(void)
+{
+	fzn_file_catalog_store_t s;
+	watcher_t w;
+	char said;
+
+	CHECK(mkdir(at("home"), 0755) == 0, "fixture: a tree to keep its own store");
+	put("home/a", "one");
+	if (!open_store(&s, "home/vault")) {
+		CHECK(0, "the store in its tree did not open");
+		return;
+	}
+	if (!start_watcher(&w, "home/vault", "home", 0, 0, &said)) {
+		CHECK(0, "the watcher of a tree holding its store did not start");
+		(void)stop_watcher(&w, SIGTERM);
+		fzn_file_catalog_store_close(&s);
+		return;
+	}
+	CHECK(scan(&s, "home", 0) == FZN_FILE_CATALOG_OK && res.number == 1 && res.entries == 2u,
+	      "a store in the tree it keeps was put in its version");
+	CHECK(scan(&s, "home", 0) == FZN_FILE_CATALOG_OK && res.number == 0
+	              && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED && res.changed == 0,
+	      "the store's own writes, marked, made a version");
+	put("home/b", "two");
+	CHECK(scan(&s, "home", 0) == FZN_FILE_CATALOG_OK && res.number == 2
+	              && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED && res.entries == 3u,
+	      "a scan by the journal read the store into its version, or missed a file beside it");
+	CHECK(stop_watcher(&w, SIGTERM) == 0, "the watcher did not stop cleanly");
+	fzn_file_catalog_store_close(&s);
+}
+
+/* A STORE KEPT BY A VERSION FROM BEFORE sec 2133, its watcher running on over
+ * the change: all of it is gone from the next, its folder being marked.
+ * The store is put where a directory the version has stands, piece by piece
+ * so that the directory is the same one, behind a link both are reached by. */
+static void test_own_store_before(void)
+{
+	fzn_file_catalog_store_t s;
+	watcher_t w;
+	char said, from[600], to[600];
+	struct dirent *d;
+	DIR *dir;
+
+	CHECK(mkdir(at("old"), 0755) == 0 && mkdir(at("old/vault"), 0700) == 0 && mkdir(at("aside"), 0755) == 0
+	              && mkdir(at("aside/vault"), 0700) == 0,
+	      "fixture: a tree and a store beside it");
+	put("old/a", "one");
+	put("old/vault/x", "of the store's");
+	(void)snprintf(from, sizeof(from), "%s", at("oldlink"));
+	CHECK(symlink("aside", from) == 0, "fixture: the store's link");
+	if (!open_store(&s, "oldlink/vault") || !start_watcher(&w, "oldlink/vault", "old", 0, 0, &said)) {
+		CHECK(0, "the store or its watcher did not start");
+		return;
+	}
+	CHECK(scan(&s, "old", 0) == FZN_FILE_CATALOG_OK && res.number == 1 && res.entries == 4u,
+	      "a directory of the tree was taken for its store");
+	fzn_file_catalog_store_close(&s);
+	CHECK((dir = opendir(at("aside/vault"))) != NULL, "fixture: the store read");
+	while (dir && (d = readdir(dir)))
+		if (strcmp(d->d_name, ".") != 0 && strcmp(d->d_name, "..") != 0) {
+			char rel[300];
+
+			(void)snprintf(rel, sizeof(rel), "aside/vault/%s", d->d_name);
+			(void)snprintf(from, sizeof(from), "%s", at(rel));
+			(void)snprintf(rel, sizeof(rel), "old/vault/%s", d->d_name);
+			(void)snprintf(to, sizeof(to), "%s", at(rel));
+			CHECK(rename(from, to) == 0, "fixture: the store moved");
+		}
+	if (dir)
+		(void)closedir(dir);
+	(void)snprintf(from, sizeof(from), "%s", at("oldlink"));
+	CHECK(unlink(from) == 0 && symlink("old", from) == 0, "fixture: the link moved");
+	if (open_store(&s, "oldlink/vault")) {
+		CHECK(scan(&s, "old", 0) == FZN_FILE_CATALOG_OK && res.walk_why == FZN_FILE_CATALOG_WALK_JOURNALED
+		              && res.number == 2 && res.entries == 2u,
+		      "a store an earlier version kept is in the next one still");
+		fzn_file_catalog_store_close(&s);
+	} else {
+		CHECK(0, "the store moved did not open");
+	}
+	(void)stop_watcher(&w, SIGTERM);
 }
 
 /* THE LAST VERSION DAMAGED under a scan by the journal: it copies what it
@@ -823,6 +926,8 @@ int main(int argc, char **argv)
 	test_journal();
 	test_nested();
 	test_damaged();
+	test_own_store();
+	test_own_store_before();
 #ifdef FZN_FLOG_ON
 	CHECK(seen.journal_info >= 1, "the journal was not logged at info under file_catalog/journal");
 	CHECK(seen.journal_debug >= 1, "a cut was not logged at debug under file_catalog/journal");

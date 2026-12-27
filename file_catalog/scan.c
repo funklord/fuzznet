@@ -80,7 +80,13 @@ typedef struct scan {
 	uint8_t *io;
 	char *path; /* the item's path, relative to the root */
 	char piece_path[FZN_FILE_CATALOG_DIR_MAX + 32u];
-	int failed; /* the store refused: the version is not written */
+	int failed; /* the store refused, or stopped: the version is not written */
+	/* ITS CALLER'S, sec 2133: told how far, and may stop it. */
+	fzn_file_catalog_scan_step_fn step;
+	fzn_file_catalog_scan_progress_t progress;
+	int stopped;
+	char *own; /* the store's path in the tree it keeps, or NULL */
+	size_t own_len;
 	/* THE SCAN BY THE JOURNAL (sec 2072, read once by sec 2103).
 	 * `marking`: a mark is being read again, so a directory's names are
 	 * read only where `recurse`; `given`: the previous version's entry of
@@ -108,6 +114,21 @@ typedef struct scan {
 	int reads; /* the last version read from its start, sec 2103 */
 	int prev_damaged; /* it would not read to its end */
 } scan_t;
+
+/* HOW FAR, told to the caller that asked; whether it is to go on. A stop is
+ * a failure to every loop here, so that nothing more is read or written. */
+static int going_on(scan_t *s)
+{
+	if (s->failed)
+		return 0;
+	if (s->step) {
+		s->progress.entries = s->result->entries;
+		s->progress.bytes_read = s->result->bytes_read;
+		if (s->step(s->ctx, &s->progress) != 0 && !s->progress.finishing)
+			s->stopped = s->failed = 1;
+	}
+	return !s->failed;
+}
 
 /* ---------------------------------------------------------- the cursor */
 
@@ -144,6 +165,30 @@ static int under(const char *p, size_t p_len, const char *tree, size_t tree_len)
 	if (tree_len == 0)
 		return 1;
 	return p_len >= tree_len && memcmp(p, tree, tree_len) == 0 && (p_len == tree_len || p[tree_len] == '/');
+}
+
+/* THE STORE WHERE IT STANDS IN THE TREE IT KEEPS, sec 2133: `~/.local` is in
+ * a home, and a version holding the store held every version before it, and
+ * the next one twice that. It is left out, as if it were not there. */
+static void find_own(scan_t *s, const char *root)
+{
+	char *dir = realpath(s->store->dir, NULL), *top = realpath(root, NULL);
+	const size_t n = top ? strlen(top) : 0;
+	/* `/` ends in its own separator. */
+	const size_t at = n == 1u ? 1u : n + 1u;
+
+	if (dir && top && strncmp(dir, top, n) == 0 && (n == 1u || dir[n] == '/') && dir[at] && (s->own = strdup(dir + at))) {
+		s->own_len = strlen(s->own);
+		CATALOG_LOG(s->store->log, "file_catalog/scan", FLOG_INFO, "the store \"%s\" is in %s, the tree it keeps: left out of the version",
+		            s->own, root);
+	}
+	free(dir);
+	free(top);
+}
+
+static int in_own(const scan_t *s, const char *path, size_t len)
+{
+	return s->own_len && under(path, len, s->own, s->own_len);
 }
 
 /* AN ITEM OF THE LAST VERSION met while a mark is read again: an inode of
@@ -567,6 +612,10 @@ static int read_content(scan_t *s, fzn_file_catalog_entry_t *e, int fd)
 				break;
 			}
 			s->result->bytes_read += (uint64_t)got;
+			if (!going_on(s)) {
+				err = ECANCELED;
+				break;
+			}
 			at += (uint64_t)got;
 			left -= (uint64_t)got;
 			if (d.length == s->store->piece_max) {
@@ -783,7 +832,7 @@ static void visit(scan_t *s, int dirfd, const char *name, size_t len)
 	fzn_file_catalog_entry_t shared;
 	int deep = !s->marking || s->recurse, was_recursing = s->recurse;
 
-	if (s->failed)
+	if (!going_on(s) || in_own(s, s->path, len))
 		return;
 	memset(&e, 0, sizeof(e));
 	if (statx(dirfd, name ? name : "", (name ? 0 : AT_EMPTY_PATH) | AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT,
@@ -1296,6 +1345,8 @@ static void copy_entry(scan_t *s, const fzn_file_catalog_entry_t *x)
 	fzn_file_catalog_entry_t e;
 	char user[256], group[256];
 
+	if (!going_on(s))
+		return;
 	if (x->type != FZN_FILE_CATALOG_DIRECTORY && touched(s, x->device, x->inode)) {
 		int tree;
 
@@ -1387,7 +1438,7 @@ static int journal_scan(scan_t *s, const fzn_file_catalog_mark_t *marks, size_t 
 
 		/* Inside a region read whole already: a directory found other than
 		 * it was, or gone. */
-		while (have_tree && mi < n && under(marks[mi].path, marks[mi].path_len, tree_path, tree_len))
+		while (mi < n && have_tree && under(marks[mi].path, marks[mi].path_len, tree_path, tree_len))
 			mi++;
 		if (mi < n && (!x || fzn_file_catalog_path_cmp(marks[mi].path, marks[mi].path_len, x->path, x->path_len) <= 0)) {
 			const fzn_file_catalog_mark_t *m = &marks[mi++];
@@ -1500,9 +1551,10 @@ static int rewind_prev(scan_t *s)
 
 /* ============================================================ the scan */
 
-static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const char *root, int digest_only, int walk,
-                                       fzn_file_catalog_unread_fn unread, void *ctx,
-                                       fzn_file_catalog_scan_result_t *result)
+fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *store, const char *root, int digest_only,
+                                                     int walk, fzn_file_catalog_unread_fn unread,
+                                                     fzn_file_catalog_scan_step_fn step, void *ctx,
+                                                     fzn_file_catalog_scan_result_t *result)
 {
 	char lock_path[FZN_FILE_CATALOG_DIR_MAX + 32u];
 	fzn_file_catalog_err_t err = FZN_FILE_CATALOG_OK;
@@ -1523,6 +1575,7 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 	s->store = store;
 	s->digest_only = digest_only;
 	s->unread = unread;
+	s->step = step;
 	s->ctx = ctx;
 	s->result = result;
 	s->w.fd = -1;
@@ -1561,6 +1614,7 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 	}
 	s->root_fd = root_fd;
 	s->root_device = (uint64_t)st.st_dev;
+	find_own(s, root);
 	if (store->latest) {
 		fzn_file_catalog_err_t perr = fzn_file_catalog_reader_open(store, store->latest, &s->prev);
 
@@ -1689,6 +1743,10 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 		err = FZN_FILE_CATALOG_ERR_STORE;
 		goto out;
 	}
+	/* EVERY PATH IS IN: what is left is the version written out, which is
+	 * said and no longer stopped. */
+	s->progress.finishing = 1;
+	(void)going_on(s);
 	if (store->latest && !result->changed) {
 		fzn_file_catalog_writer_abandon(&s->w);
 		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO,
@@ -1711,6 +1769,16 @@ static fzn_file_catalog_err_t scan_run(fzn_file_catalog_store_t *store, const ch
 	if (result->unread)
 		err = FZN_FILE_CATALOG_ERR_INCOMPLETE;
 out:
+	/* STOPPED BY ITS CALLER, and not refused by the store: no version, and
+	 * no cut, so what the journal marked is the next scan's to read. */
+	if (s->stopped) {
+		err = FZN_FILE_CATALOG_ERR_STOPPED;
+		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_NOTE,
+		            "stopped as asked scanning %s into %s: %llu paths and %llu bytes read so far, no version written; "
+		            "the newest is still %llu",
+		            root, store->dir, (unsigned long long)result->entries, (unsigned long long)result->bytes_read,
+		            (unsigned long long)store->latest);
+	}
 	fzn_file_catalog_journal_close(&j);
 	fzn_file_catalog_marks_free(marks, n_marks);
 	if (root_fd >= 0)
@@ -1724,6 +1792,7 @@ out:
 	free(s->copied);
 	free(s->io);
 	free(s->path);
+	free(s->own);
 	free(s);
 	(void)close(lock_fd);
 	return err;
@@ -1733,12 +1802,12 @@ fzn_file_catalog_err_t fzn_file_catalog_scan(fzn_file_catalog_store_t *store, co
                                              fzn_file_catalog_unread_fn unread, void *ctx,
                                              fzn_file_catalog_scan_result_t *result)
 {
-	return scan_run(store, root, digest_only, 0, unread, ctx, result);
+	return fzn_file_catalog_scan_stepped(store, root, digest_only, 0, unread, NULL, ctx, result);
 }
 
 fzn_file_catalog_err_t fzn_file_catalog_scan_walk(fzn_file_catalog_store_t *store, const char *root, int digest_only,
                                                   fzn_file_catalog_unread_fn unread, void *ctx,
                                                   fzn_file_catalog_scan_result_t *result)
 {
-	return scan_run(store, root, digest_only, 1, unread, ctx, result);
+	return fzn_file_catalog_scan_stepped(store, root, digest_only, 1, unread, NULL, ctx, result);
 }

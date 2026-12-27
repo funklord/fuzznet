@@ -2,7 +2,10 @@
  * scripted node: the versions listed newest first, how each is kept, the watcher's line and
  * its button, a version's files and a find among them, what changed between two, a
  * restore into an empty folder and one stopped, a store others could read refused, and,
- * between this user's devices, a grant given and taken back and a pull followed to its end. */
+ * between this user's devices, a grant given and taken back and a pull followed to its end.
+ * Secs 2133 and 2134: a version made from here, stopped and refused; all that is kept of one path,
+ * and what it was; one path restored beside what has its name. */
+#include "../catalog_facts.h"
 #include "../catalog_view.h"
 #include "shot.h"
 
@@ -26,6 +29,7 @@ extern "C" {
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <vector>
 
@@ -229,6 +233,252 @@ static bool any(const QStringList &rows, const QString &start, const QString &ho
 	return false;
 }
 
+/* TILL `test` HOLDS, or half a minute. */
+template <typename f> static bool till(f test)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (!test() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+	return test();
+}
+
+static QByteArray read_back(const QString &path)
+{
+	QFile f(path);
+
+	return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(absent)");
+}
+
+static QString fact(const QList<fzn_catalog_fact> &facts, const char *name)
+{
+	for (const auto &f : facts)
+		if (f.name == QLatin1String(name))
+			return f.value;
+	return QStringLiteral("(none)");
+}
+
+/* THE WORDS OF WHAT THE KERNEL KEEPS AS BYTES, over an entry made here: no
+ * filesystem is asked to hold an access list or a capability. */
+static void test_facts()
+{
+	/* The owner rw, user 1001 rwx, the group r-x, the mask r--, others none. */
+	static uint8_t acl[] = { 2, 0, 0, 0, 1, 0, 6, 0, 255, 255, 255, 255, 2, 0, 7, 0, 0xe9, 3, 0, 0, 4, 0, 5, 0, 255, 255, 255, 255,
+		                 16, 0, 4, 0, 255, 255, 255, 255, 32, 0, 0, 0, 255, 255, 255, 255 };
+	static uint8_t cap[] = { 1, 0, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	static uint8_t label[] = "unconfined_u", raw[] = { 0, 255, 16 };
+	static fzn_file_catalog_xattr_t x[] = { { (char *)"system.posix_acl_access", acl, sizeof acl },
+		                                { (char *)"security.capability", cap, sizeof cap },
+		                                { (char *)"security.selinux", label, sizeof label },
+		                                { (char *)"user.raw", raw, sizeof raw } };
+	static fzn_file_catalog_extent_t holes[] = { { 0, 4096 }, { 1048576, 4096 } };
+	static fzn_file_catalog_piece_t piece[1];
+	static fzn_file_catalog_entry_t e;
+
+	e.type = FZN_FILE_CATALOG_REGULAR;
+	e.mode = 04640u;
+	e.uid = 1000;
+	e.gid = 100;
+	snprintf(e.user, sizeof e.user, "ana");
+	e.size = 3u * 1048576u;
+	e.mtime.s = 1700000000;
+	e.mtime.ns = 123456789u;
+	e.xattrs = x;
+	e.n_xattrs = 4;
+	e.flags_known = 1;
+	e.flags = 0x10u | 0x40u;
+	e.nlink = 2;
+	e.sparse = 1;
+	e.extents = holes;
+	e.n_extents = 2;
+	memset(piece[0].digest, 0xab, 32);
+	e.pieces = piece;
+	e.n_pieces = 1;
+	e.content = FZN_FILE_CATALOG_CONTENT_DIGEST_ONLY;
+	const QList<fzn_catalog_fact> f = fzn_catalog_facts(&e, QStringLiteral("file"));
+
+	CHECK(fact(f, "Owner") == "ana (1000): may read and write it" && fact(f, "Everyone else") == "no access",
+	      "who may do what is not said in words");
+	/* THE MASK APPLIED: r-x and rwx both come to r--, whatever they say. */
+	CHECK(fact(f, "Group") == "100: may read it" && fact(f, "Also") == "user 1001: may read it",
+	      "an access list is said without its mask, more than it gives");
+	CHECK(fact(f, "Mode").startsWith("rwSr----- (4640)"),
+	      "the mode is not said as ls does, with its number");
+	CHECK(fact(f, "Allowed when run") == "cap_net_bind_service", "a program's capabilities are not said by name");
+	CHECK(fact(f, "Extended attributes") == "security.selinux = unconfined_u\nuser.raw = 00 ff 10",
+	      "an attribute's text is not said as text, or its bytes as bytes");
+	CHECK(fact(f, "Flags") == "nobody may change it (i)\nleft out by dump (d)" && fact(f, "Size") == "3.0 MB (3,145,728 bytes)",
+	      "the flags, or the exact size, are not said");
+	CHECK(fact(f, "Modified").endsWith(".123456789") && fact(f, "Names").startsWith("2 name(s)"),
+	      "a time to the nanosecond, or the hard links, are not said");
+	CHECK(fact(f, "Data between holes") == "4.0 KB from byte 0\n4.0 KB from byte 1,048,576"
+	              && fact(f, "Digest") == QString(64, 'x').replace("xx", "ab") && fact(f, "Its bytes").contains("cannot be restored"),
+	      "the holes, the digest, or that the bytes are not kept, are not said");
+	/* WHAT MOVED says what it was; what did not, nothing. */
+	fzn_file_catalog_entry_t was = e;
+	was.mode = 0600u;
+	was.n_xattrs = 0;
+	const QList<fzn_catalog_fact> m = fzn_catalog_moved(fzn_catalog_facts(&was, QStringLiteral("file")), f);
+	CHECK(fact(m, "Mode").endsWith("before: rw------- (0600)") && !fact(m, "Owner").contains("before")
+	              && fact(m, "Also").endsWith("before: none"),
+	      "what a path was before it changed is not said beside what it is");
+}
+
+/* A VERSION MADE FROM HERE, sec 2133. */
+static void test_make(fzn_catalog_view &v, const QTemporaryDir &dir, QStringList &logged)
+{
+	const QString tree = dir.filePath(QStringLiteral("mine")), kept = dir.filePath(QStringLiteral("vault"));
+
+	QDir().mkpath(tree + QStringLiteral("/in"));
+	QDir().mkpath(kept);
+	(void)chmod(kept.toUtf8().constData(), 0755);
+	put(tree + QStringLiteral("/in/diary.txt"), "monday");
+	for (int i = 0; i < 6; i++)
+		put(tree + QStringLiteral("/bulk%1").arg(i), QByteArray(16 * 1024 * 1024, (char)('a' + i)));
+	v.set_store(kept);
+	wait_quiet(v);
+	/* STOPPED: nothing kept, and said. */
+	CHECK(v.make_version(tree) && v.making() && v.busy(), "a version was not begun, or held the window till it was made");
+	CHECK(!v.make_version(tree), "a second version was begun over the first");
+	v.stop();
+	wait_quiet(v);
+	CHECK(v.status().startsWith("Stopped. No version was made") && v.versions().isEmpty(),
+	      "a version stopped is not said so, or was kept");
+	CHECK(logged.filter("Stopping the version of " + tree).size() == 1, "the stop was not logged");
+	/* THE FIRST, in a folder that was empty and anybody's to read. */
+	CHECK(v.make_version(tree), "the first version was not begun");
+	CHECK(till([&v]() { return v.status().startsWith("Making the first version of ") && v.status().contains(" read"); }),
+	      "how far the version is, is not said");
+	wait_quiet(v);
+	struct stat st;
+	CHECK(v.status() == "Version 1 of " + tree + " is made: 9 path(s)." && v.versions().size() == 1
+	              && stat(kept.toUtf8().constData(), &st) == 0 && (st.st_mode & 0777) == 0700,
+	      "the first version was not made, or not listed, or its folder left open to others");
+	/* NOTHING CHANGED, no version; one change, the next, listed while the
+	 * paths below stay. */
+	CHECK(v.make_version(tree), "a version of an unchanged tree was not tried");
+	wait_quiet(v);
+	CHECK(v.status().startsWith("Nothing in " + tree + " has changed") && v.versions().size() == 1,
+	      "a tree unchanged made a version, or is not said");
+	v.choose(0);
+	(void)v.show_paths();
+	wait_quiet(v);
+	const QStringList below = v.shown();
+	put(tree + QStringLiteral("/in/diary.txt"), "monday, tuesday");
+	CHECK(v.make_version(tree), "a second version was not begun");
+	wait_quiet(v);
+	CHECK(v.status() == "Version 2 of " + tree + " is made: 1 path(s) changed since the one before." && v.versions().size() == 2,
+	      "the second version is not said, or not listed");
+	CHECK(v.shown() == below, "a version made took away the paths being read");
+	/* THE LIBRARY'S OWN REFUSAL: a store keeps one tree. */
+	CHECK(v.make_version(dir.filePath(QStringLiteral("src"))), "a version of another tree was not tried");
+	wait_quiet(v);
+	CHECK(v.status().contains("keeps those of another folder") && v.versions().size() == 2, "a store took a second tree");
+	/* WHAT CANNOT BE READ is listed, unless root reads it all. */
+	if (geteuid() != 0) {
+		(void)chmod((tree + "/bulk0").toUtf8().constData(), 0);
+		CHECK(v.make_version(tree), "a version with a file it may not read was not tried");
+		wait_quiet(v);
+		CHECK(v.status().contains("Version 3 of") && v.status().contains("could not be read, each listed")
+		              && any(v.shown(), "bulk0 | its bytes not read"),
+		      "what a version could not read is not listed");
+	}
+	/* ANOTHER DEVICE'S, pulled here: one made here would take its next's number. */
+	QDir().mkpath(kept + QStringLiteral("/incoming"));
+	v.refresh();
+	wait_quiet(v);
+	CHECK(!v.make_version(tree) && v.status().contains("copied from another device") && v.watch_text().isEmpty()
+	              && v.watcher().startsWith("Copied from another device"),
+	      "a version was made among those copied from another device");
+}
+
+/* ONE PATH, sec 2134: all kept of it, what it was, and it alone restored. */
+static void test_path(fzn_catalog_view &v, const QTemporaryDir &dir, const QString &store)
+{
+	const QString out = dir.filePath(QStringLiteral("one"));
+	const auto row_of = [&v](const QString &start) {
+		const QStringList rows = v.shown();
+
+		for (int i = 0; i < rows.size(); i++)
+			if (rows[i].startsWith(start))
+				return i;
+		return -1;
+	};
+
+	QDir().mkpath(out);
+	v.set_store(store);
+	wait_quiet(v);
+	v.choose(0);
+	(void)v.show_paths();
+	wait_quiet(v);
+	CHECK(v.detail().isEmpty(), "a path's facts are shown with none chosen");
+	v.choose_path(row_of("a | file"));
+	CHECK(v.detail().value(0) == "a" && any(v.detail(), "Type | file") && any(v.detail(), "Size | 14 bytes")
+	              && any(v.detail(), "Owner | ", "may read and write it") && any(v.detail(), "Digest | ")
+	              && any(v.detail(), "Its bytes | kept with the version"),
+	      "all that is kept of a path is not shown");
+	/* A NAME WITH A FIND ON: the row under the finger, not the one so many down. */
+	v.set_find(QStringLiteral("many/1"));
+	v.choose_path(1);
+	CHECK(v.detail().value(0) == "many/10", "a path chosen among a find's is another's");
+	v.set_find(QString());
+	/* RESTORED ALONE, then beside what has its name. */
+	v.choose_path(row_of("a | file"));
+	CHECK(v.restore_path_to(out), "one path's restore was not begun");
+	wait_quiet(v);
+	CHECK(read_back(out + "/a") == "second, longer" && QDir(out).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size() == 1
+	              && v.status().startsWith("a of version 4 is made again as " + out + "/a"),
+	      "one path was not restored alone, or its end not said");
+	put(out + QStringLiteral("/a"), "mine since");
+	CHECK(v.restore_path_to(out), "a second restore of one path was not begun");
+	wait_quiet(v);
+	CHECK(read_back(out + "/a") == "mine since" && read_back(out + "/a (version 4)") == "second, longer",
+	      "a path was restored over one there, or not beside it");
+	/* A FOLDER WITH ALL IN IT. */
+	v.choose_path(row_of("many | folder"));
+	CHECK(any(v.detail(), "Owner | ", "may open it, add to it and remove from it"), "a folder's rights are said as a file's");
+	CHECK(v.restore_path_to(out), "a folder's restore was not begun");
+	wait_quiet(v);
+	CHECK(read_back(out + "/many/19") == "19" && !QFile::exists(out + "/sub"), "a folder was not restored with all in it, and no more");
+	CHECK(!v.restore_path_to(dir.filePath(QStringLiteral("nowhere"))) && v.status().contains("is not a folder"),
+	      "a restore into no folder was begun");
+	/* WHAT CHANGED: as it is and as it was, and either restored. */
+	v.choose_two(1, 3);
+	(void)v.show_changes();
+	wait_quiet(v);
+	v.choose_path(row_of("a | changed"));
+	CHECK(any(v.detail(), "Size | 14 bytes", "before: 5 bytes"), "what a path was before it changed is not shown");
+	CHECK(v.restore_path_to(out, true), "the restore of a path as it was, was not begun");
+	wait_quiet(v);
+	CHECK(read_back(out + "/a (version 1)") == "first", "a path was not restored as it was");
+	v.choose_path(row_of("sub/b | gone"));
+	CHECK(any(v.detail(), "Size | 3 bytes"), "a path gone is not read from the version that had it");
+	CHECK(v.restore_path_to(out), "the restore of a path gone was not begun");
+	wait_quiet(v);
+	CHECK(read_back(out + "/b") == "bee", "a path gone was not restored from the version that had it");
+	/* OVER THE VIEW where there is no room beside, its Back closing it. */
+	const QSize was = v.size();
+	QPushButton *back = nullptr;
+	for (auto *b : v.findChildren<QPushButton *>())
+		if (b->accessibleName().startsWith("Close what is kept") || b->accessibleName().startsWith("Back to the paths"))
+			back = b;
+	v.resize(1000, 900);
+	v.show();
+	CHECK(back && back->text() == "Close" && back->parentWidget()->width() < v.width(), "the facts are not beside the rows on a desk");
+	v.resize(320, 900);
+	QCoreApplication::processEvents();
+	CHECK(back && back->text() == "Back" && back->parentWidget()->size() == v.size(), "the facts do not cover a phone's screen");
+	v.resize(1000, 200);
+	QCoreApplication::processEvents();
+	CHECK(back && back->text() == "Back" && back->parentWidget()->size() == v.size(), "the facts are squeezed to a line in a low window");
+	if (back)
+		back->click();
+	v.hide();
+	v.resize(was);
+	CHECK(v.detail().isEmpty() && !v.restore_path_to(out), "a path's facts closed are still acted on");
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -372,12 +622,25 @@ int main(int argc, char **argv)
 	CHECK(v.pull_status().startsWith("Version 4 of /home is copied from nas")
 	              && v.store() == dir.filePath(QStringLiteral("pulled")),
 	      "a pull's end is not said, or its store not chosen");
+	v.show_between(false);
+	test_facts();
+	test_make(v, dir, logged);
+	test_path(v, dir, store);
 	v.set_store(store);
 	wait_quiet(v);
 	v.choose(0);
 	(void)v.show_paths();
 	wait_quiet(v);
 	fzn_test_shot(&v, "catalog_view");
+	v.choose_path(1);
+	fzn_test_shot(&v, "catalog_view_path");
+	v.close_detail();
+	v.choose_two(1, 3);
+	(void)v.show_changes();
+	wait_quiet(v);
+	v.choose_path(1);
+	fzn_test_shot(&v, "catalog_view_change");
+	v.close_detail();
 
 	/* A STORE OTHERS COULD READ is not read. */
 	(void)chmod(store_dir.constData(), 0755);

@@ -27,10 +27,12 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 FAILED = []
 EVERY_KIND = False
@@ -336,6 +338,59 @@ def main(argv):
 		listed = run([fuzznet, "catalog-list", "--store", store])
 		if listed.returncode or len([l for l in listed.stdout.splitlines() if " entries, " in l]) != 2:
 			fail("catalog-list did not list two versions: %r" % listed.stdout[-300:])
+		# ONE PATH OF A VERSION, sec 2134: a directory and a file each as a path of its own, never
+		# over what is there, and one the version has not said so.
+		part, plain = os.path.join(scratch, "part"), os.path.join(scratch, "plain (version 1)")
+		one = run([fuzznet, "catalog-restore", "--store", store, "--at", "1", "--path", os.path.join(src, "sub"), part])
+		if one.returncode or "every attribute set" not in one.stdout:
+			fail("a directory of a version was not restored alone: %r %r" % (one.stdout[-300:], one.stderr[-600:]))
+		else:
+			inside = [rel for rel in walk(src) if rel == "sub" or rel.startswith("sub/")]
+			if sorted("" if rel == "sub" else rel[4:] for rel in inside) != sorted(walk(part)):
+				fail("a directory restored alone has other paths: %r" % walk(part)[:12])
+			for rel in inside:
+				# ITS NAMES HARD-LINKED out of it are files of their own, and `plain` has moved since.
+				if rel == "sub/plain-third":
+					continue
+				da, db = described(src, rel, {}), described(part, rel[4:], {})
+				if da != db:
+					fail("%r restored alone is not as it was: %r" % (
+						rel, {k: (da.get(k), db.get(k)) for k in set(da) | set(db) if da.get(k) != db.get(k) and k != "bytes"}))
+		file = run([fuzznet, "catalog-restore", "--store", store, "--at", "1", "--path", "plain", plain])
+		if file.returncode or not os.path.isfile(plain) or stat.S_IMODE(os.lstat(plain).st_mode) != 0o640:
+			fail("a file of a version was not restored with its old mode: %r %r" % (file.stdout[-300:], file.stderr[-300:]))
+		over = run([fuzznet, "catalog-restore", "--store", store, "--path", "plain", plain])
+		if over.returncode != 1 or "is there already" not in over.stderr or stat.S_IMODE(os.lstat(plain).st_mode) != 0o640:
+			fail("a file was restored over one there: %r" % over.stderr[-300:])
+		none = run([fuzznet, "catalog-restore", "--store", store, "--path", "never", os.path.join(scratch, "never")])
+		if none.returncode != 1 or "is not in the version 2" not in none.stderr or os.path.lexists(os.path.join(scratch, "never")):
+			fail("a path the version has not was not said so: %r" % none.stderr[-300:])
+		# A SCAN STOPPED BY ^C, sec 2133: no version, and the next one whole.
+		long_src, long_store = os.path.join(scratch, "long"), os.path.join(scratch, "long-store")
+		os.mkdir(long_src)
+		block = os.urandom(1 << 20)
+		for i in range(4):
+			with open(os.path.join(long_src, "f%d" % i), "wb") as f:
+				for k in range(64):
+					f.write(bytes([i, k]) + block[2:])
+		p = subprocess.Popen([fuzznet, "catalog-scan", "--store", long_store, long_src], stdout=subprocess.PIPE,
+		                     stderr=subprocess.PIPE, text=True)
+		try:
+			end = time.monotonic() + 60
+			while time.monotonic() < end and p.poll() is None \
+			      and not (os.path.isdir(os.path.join(long_store, "blobs")) and os.listdir(os.path.join(long_store, "blobs"))):
+				time.sleep(0.002)
+			p.send_signal(signal.SIGINT)
+			out, err = p.communicate(timeout=120)
+		finally:
+			if p.poll() is None:
+				p.kill()
+				p.wait()
+		if p.returncode != 1 or "no version was made" not in err or os.listdir(os.path.join(long_store, "versions")):
+			fail("a scan stopped by ^C did not end so, or left a version: %r %r %r" % (p.returncode, out[-300:], err[-300:]))
+		whole = run([fuzznet, "catalog-scan", "--store", long_store, long_src])
+		if whole.returncode or "version 1 of" not in whole.stdout or "5 entries" not in whole.stdout:
+			fail("the scan after one stopped did not make version 1: %r %r" % (whole.stdout[-300:], whole.stderr[-300:]))
 		# A STORE OTHERS CAN READ is refused.
 		os.chmod(store, 0o755)
 		exposed = run([fuzznet, "catalog-list", "--store", store])

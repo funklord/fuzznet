@@ -32,7 +32,8 @@ const char fzn_catalog_cli_usage[] =
         "                      again; --walk walks the whole tree whatever it says. A version\n"
         "                      is kept as what changed since the last, and whole once N such\n"
         "                      stand on the last whole one (16; 0 keeps every one whole) or\n"
-        "                      once what changed passes PCT per cent of the paths (25)\n"
+        "                      once what changed passes PCT per cent of the paths (25). ^C\n"
+        "                      stops it with no version written\n"
         "  catalog-watch --root ROOT [--store DIR] [--inotify]\n"
         "                      keep a journal of what moves in ROOT until stopped (^C), so\n"
         "                      that a scan reads what changed and not the whole tree:\n"
@@ -42,9 +43,11 @@ const char fzn_catalog_cli_usage[] =
         "                      the versions, or what PATH was at version N (the newest)\n"
         "  catalog-diff [--store DIR] N [M]\n"
         "                      what changed from version N to M (the newest)\n"
-        "  catalog-restore [--store DIR] [--at N] TARGET\n"
+        "  catalog-restore [--store DIR] [--at N] [--path PATH] TARGET\n"
         "                      version N (the newest) made again in TARGET, an empty\n"
-        "                      directory; whatever could not be set is said\n"
+        "                      directory; whatever could not be set is said. With --path that\n"
+        "                      one file, or directory with all in it, made again as TARGET,\n"
+        "                      which must not be there yet\n"
         "                      The store is $XDG_DATA_HOME/fuzznet/catalog unless --store names one;\n"
         "                      it is the caller's alone, mode 0700.\n"
         "  catalog-grant --to HOST --root PATH [--store DIR] [--revoke]\n"
@@ -61,11 +64,12 @@ const char fzn_catalog_cli_usage[] =
         "                      holds already is not fetched again, so a pull cut off is resumed\n"
         "                      by asking again\n";
 
+
 typedef struct opts {
 	const char *store;
 	const char *at;
 	const char *host, *root, *into;
-	const char *full_every, *full_share;
+	const char *full_every, *full_share, *path;
 	int digest_only, help, revoke, walk, inotify;
 	char **args;
 	int n_args;
@@ -128,7 +132,7 @@ static int default_store(char *out, size_t cap)
 	return n > 0 && (size_t)n < cap;
 }
 
-static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_digest, int sync, int watch)
+static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_digest, int sync, int watch, int takes_path)
 {
 	memset(o, 0, sizeof(*o));
 	if (!(o->args = calloc((size_t)argc, sizeof(*o->args)))) {
@@ -142,6 +146,8 @@ static int parse(int argc, char **argv, opts_t *o, int takes_at, int takes_diges
 			o->store = argv[++i];
 		} else if (takes_at && strcmp(argv[i], "--at") == 0 && i + 1 < argc) {
 			o->at = argv[++i];
+		} else if (takes_path && strcmp(argv[i], "--path") == 0 && i + 1 < argc) {
+			o->path = argv[++i];
 		} else if (takes_digest && strcmp(argv[i], "--digest-only") == 0) {
 			o->digest_only = 1;
 		} else if (takes_digest && strcmp(argv[i], "--walk") == 0) {
@@ -247,6 +253,42 @@ static void on_unread(void *ctx, const char *path, int step, int error)
 	fprintf(stderr, ": %s%s%s\n", step_word(step), error ? ": " : "", error ? strerror(error) : "");
 }
 
+/* STOPPED BY ^C OR SIGTERM, sec 2133: a scan or a restore ends where it is,
+ * the store as whole as it was; a second one ends the program as before. */
+static volatile sig_atomic_t g_stop;
+
+static void on_stop(int sig)
+{
+	(void)sig;
+	g_stop = 1;
+}
+
+static void stop_on_signals(int flags)
+{
+	struct sigaction sa;
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_stop;
+	sa.sa_flags = flags;
+	sigemptyset(&sa.sa_mask);
+	(void)sigaction(SIGINT, &sa, NULL);
+	(void)sigaction(SIGTERM, &sa, NULL);
+}
+
+static int scan_step(void *ctx, const fzn_file_catalog_scan_progress_t *p)
+{
+	(void)ctx;
+	(void)p;
+	return g_stop;
+}
+
+static int restore_step(void *ctx, const fzn_file_catalog_restore_progress_t *p)
+{
+	(void)ctx;
+	(void)p;
+	return g_stop;
+}
+
 /* ------------------------------------------------------------- commands */
 
 static int do_scan(const opts_t *o)
@@ -294,14 +336,17 @@ static int do_scan(const opts_t *o)
 		(void)number_of(o->full_share, &n);
 		store.delta_share = (uint32_t)n;
 	}
-	err = (o->walk ? fzn_file_catalog_scan_walk : fzn_file_catalog_scan)(&store, root, o->digest_only, on_unread, NULL,
-	                                                                     &res);
+	stop_on_signals((int)SA_RESETHAND);
+	err = fzn_file_catalog_scan_stepped(&store, root, o->digest_only, o->walk, on_unread, scan_step, NULL, &res);
 	fzn_file_catalog_store_close(&store);
 	if (err != FZN_FILE_CATALOG_OK && err != FZN_FILE_CATALOG_ERR_INCOMPLETE) {
 		if (err == FZN_FILE_CATALOG_ERR_ROOT)
 			say(tr("the store %s keeps the catalog of another root; name another with --store\n"), store.dir);
 		else if (err == FZN_FILE_CATALOG_ERR_BUSY)
 			say(tr("another scan is using the store %s; nothing was written\n"), store.dir);
+		else if (err == FZN_FILE_CATALOG_ERR_STOPPED)
+			say(tr("stopped after %llu paths of %s: no version was made, and those there are as they were\n"),
+			    (unsigned long long)res.entries, root);
 		else
 			say(tr("the scan of %s stopped, nothing written: %s\n"), root, fzn_file_catalog_err_str(err));
 		return 1;
@@ -334,14 +379,6 @@ static int do_scan(const opts_t *o)
 	return 0;
 }
 
-static volatile sig_atomic_t g_stop;
-
-static void on_stop(int sig)
-{
-	(void)sig;
-	g_stop = 1;
-}
-
 static void on_ready(void *ctx, const fzn_file_catalog_watch_state_t *state)
 {
 	const char *root = ctx;
@@ -364,7 +401,6 @@ static int do_watch(const opts_t *o)
 	fzn_file_catalog_watch_opts_t wo;
 	fzn_file_catalog_watch_state_t state;
 	fzn_file_catalog_err_t err;
-	struct sigaction sa;
 	char root[4097];
 
 	if (!o->root || o->n_args) {
@@ -387,11 +423,7 @@ static int do_watch(const opts_t *o)
 		if (max && *max)
 			wo.journal_max = strtoull(max, NULL, 10);
 	}
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_handler = on_stop;
-	sigemptyset(&sa.sa_mask);
-	(void)sigaction(SIGINT, &sa, NULL);
-	(void)sigaction(SIGTERM, &sa, NULL);
+	stop_on_signals(0);
 	err = fzn_file_catalog_watch(&store, root, &wo, &g_stop, on_ready, root, &state);
 	fzn_file_catalog_store_close(&store);
 	if (err != FZN_FILE_CATALOG_OK) {
@@ -755,15 +787,32 @@ static void on_unset(void *ctx, const char *path, fzn_file_catalog_unset_t what,
 	fprintf(stderr, ": %s\n", error ? strerror(error) : tr("it reads back otherwise"));
 }
 
+/* THE ROOT A STORE KEEPS, "" for one that keeps none. */
+static void root_of(const fzn_file_catalog_store_t *store, char *out, size_t cap)
+{
+	fzn_file_catalog_reader_t r;
+
+	out[0] = '\0';
+	if (store->latest && fzn_file_catalog_reader_open(store, store->latest, &r) == FZN_FILE_CATALOG_OK) {
+		(void)snprintf(out, cap, "%s", r.root);
+		fzn_file_catalog_reader_close(&r);
+	}
+}
+
 static int do_restore(const opts_t *o)
 {
 	fzn_file_catalog_store_t store;
 	fzn_file_catalog_restore_result_t res;
 	fzn_file_catalog_err_t err;
 	uint64_t at;
+	char root[4097], part[FZN_FILE_CATALOG_PATH_MAX + 1u] = "";
 
 	if (o->n_args != 1) {
 		say("%s", tr("catalog-restore takes one TARGET, an empty directory or a path to make one at\n"));
+		return 2;
+	}
+	if (o->path && strlen(o->path) >= sizeof(part)) {
+		say("%s", tr("--path names a path too long\n"));
 		return 2;
 	}
 	if (o->at && !number_of(o->at, &at)) {
@@ -774,13 +823,34 @@ static int do_restore(const opts_t *o)
 		return 1;
 	if (!o->at)
 		at = store.latest;
-	err = fzn_file_catalog_restore(&store, at, o->args[0], on_unset, NULL, &res);
+	if (o->path) {
+		size_t n;
+
+		root_of(&store, root, sizeof(root));
+		(void)snprintf(part, sizeof(part), "%s", relative(root, o->path));
+		/* A DIRECTORY NAMED WITH A `/` AFTER IT is that directory. */
+		for (n = strlen(part); n && part[n - 1u] == '/'; n--)
+			part[n - 1u] = '\0';
+	}
+	stop_on_signals((int)SA_RESETHAND);
+	err = fzn_file_catalog_restore_part(&store, at, part, o->args[0], on_unset, restore_step, NULL, &res);
 	fzn_file_catalog_store_close(&store);
 	switch (err) {
 	case FZN_FILE_CATALOG_OK:
+		if (part[0]) {
+			printf(tr("restored %s of version %llu as %s: %llu entries, every attribute set\n"), part,
+			       (unsigned long long)at, o->args[0], (unsigned long long)res.entries);
+			return 0;
+		}
 		printf(tr("restored version %llu into %s: %llu entries, every attribute set\n"), (unsigned long long)at,
 		       o->args[0], (unsigned long long)res.entries);
 		return 0;
+	case FZN_FILE_CATALOG_ERR_NO_PATH:
+		say(tr("%s is not in the version %llu\n"), o->path, (unsigned long long)at);
+		return 1;
+	case FZN_FILE_CATALOG_ERR_STOPPED:
+		say(tr("stopped after %llu entries: what was made is left in %s\n"), (unsigned long long)res.entries, o->args[0]);
+		return 1;
 	case FZN_FILE_CATALOG_ERR_INCOMPLETE:
 		printf(tr("restored version %llu into %s: %llu entries, %llu attributes or paths not set, each said\n"),
 		       (unsigned long long)at, o->args[0], (unsigned long long)res.entries,
@@ -793,6 +863,10 @@ static int do_restore(const opts_t *o)
 		say(tr("there is no version %llu\n"), (unsigned long long)at);
 		return 1;
 	case FZN_FILE_CATALOG_ERR_TARGET:
+		if (part[0]) {
+			say(tr("%s is there already, and a restore writes over nothing: name a path that is not\n"), o->args[0]);
+			return 1;
+		}
 		say(tr("%s is not an empty directory: a restore makes everything anew, so nothing is restored over what is there\n"),
 		    o->args[0]);
 		return 1;
@@ -1062,7 +1136,7 @@ int fzn_catalog_cli(int argc, char **argv, const char *program, fzn_rpc_t *node)
 		return -1;
 	if (program)
 		g_program = program;
-	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull || watches, watch)) != 0) {
+	if ((rc = parse(argc, argv, &o, list || restore || pull, scan, grant || grants || pull || watches, watch, restore)) != 0) {
 		free(o.args);
 		return rc;
 	}

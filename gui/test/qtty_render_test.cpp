@@ -121,7 +121,11 @@ extern "C" {
 #include <qtty/testing.h>
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QHeaderView>
+#include <QTemporaryDir>
 #include <QTableView>
 #include <QLineEdit>
 #include <QComboBox>
@@ -541,6 +545,31 @@ static void test_every_widget_survives_a_terminal(void)
 		else
 			qputenv("XDG_DATA_HOME", was);
 	}
+	/* ONE PATH'S FACTS (sec 2134), of a version made from the view itself. */
+	QTemporaryDir kept_dir;
+	fzn_catalog_view path_v(empty_node, nullptr);
+	{
+		QElapsedTimer t;
+		QFile f(kept_dir.filePath(QStringLiteral("a-file")));
+		const auto settle = [&]() {
+			t.start();
+			while (path_v.busy() && t.elapsed() < 30000)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+		};
+
+		(void)f.open(QIODevice::WriteOnly);
+		f.write("kept");
+		f.close();
+		path_v.answer_binary(empty_binary, nullptr);
+		path_v.set_store(kept_dir.path() + QStringLiteral("/kept"));
+		settle();
+		(void)path_v.make_version(kept_dir.path());
+		settle();
+		path_v.choose(0);
+		(void)path_v.show_paths();
+		settle();
+		path_v.choose_path(1);
+	}
 #endif
 	fzn_clients_view clients_v(empty_node, nullptr);
 	(void)clients_v.refresh();
@@ -915,6 +944,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "apart_view", &apart_v, "You have no other device." },
 #ifdef FZN_SPOOL_FILE_ON
 			{ "catalog_view", &catalog_v, "No versions are kept in" },
+			{ "catalog_view_path", &path_v, "read and write it" },
 #endif
 			{ "clients_view", &clients_v, "No app uses this device." },
 			{ "check_view", &check_v, "01234  56789" },

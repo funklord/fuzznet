@@ -106105,11 +106105,8 @@ deleting what a stopped restore made -- a recursive delete of a folder the perso
 a library that otherwise only writes beneath it; reading the store through new node verbs
 (above).
 
-**Left:** a scan from the GUI -- `fzn_file_catalog_scan` has no step callback yet, and diskcfgd's
-nightly backups make the versions; one path's every attribute (owner, xattrs, extents) shown
-on choosing it, as `catalog-list PATH` prints; restoring one path or folder rather than the
-whole version; a pull has no way to be stopped through the typed client, so the view offers
-none; the page in fuzzypickles (theirs).
+**Left:** the page in fuzzypickles (theirs). A scan from the GUI is sec 2133's; one path's every
+attribute, and one path or folder restored, sec 2134's.
 
 **Tests:** `file_catalog_test` (`test_stepped`: progress reaches the version's paths and bytes,
 a stop while checking makes nothing, a stop after the first path leaves it and ends STOPPED);
@@ -107528,3 +107525,99 @@ four ways are held by no test: they change what a walk costs, not what it reads.
 **Left:**
 - The gain at 300 and past it: with the runs sec 2139 leaves.
 - The journal and the members, the two families that still grow with the hosts (sec 2139's table).
+
+## 2133. A version of a folder made from the window: a scan that says how far it is and stops, 2026-12-27 {#catalog-scan-stepped}
+
+Status:  settled 2026-12-27
+Decides: catalog-scan-stepped
+
+Sec 2114's first *Left*: the view showed and restored versions, and only `fuzznet catalog-scan` or
+diskcfgd's nightly backup made one. `fzn_file_catalog_scan` was one call of minutes or hours that
+said nothing and could not be stopped.
+
+- **`fzn_file_catalog_scan_stepped`**, the shape of `_restore_stepped`: a step told after each
+  path and each piece read how many paths and bytes there are so far, and by `finishing` that
+  every path is in and the version is being written down. Non-zero stops it: `ERR_STOPPED`, **no
+  version, and no cut of the journal**, so what the watcher marked is still the next scan's. While
+  finishing the answer is not asked for: the version is whole a moment later. `_scan` and
+  `_scan_walk` are it with no step.
+- **`fuzznet catalog-scan` and `catalog-restore` end so at ^C or SIGTERM**, said in words; a
+  second one ends the program as before.
+- **The view's "Make a version now"**, "Make the first version..." of a folder chosen where the
+  store keeps none: on the restore's thread, its line and thin bar (measured against the last
+  version's count of paths; a first scan has none, so it only counts), and Stop. The journal is
+  used where the node keeps one, as by the command. What could not be read is listed below, the
+  new version above, the paths a person was reading left where they are. The usual place is made
+  if it is not there, and an empty folder chosen is made its owner's alone, which the library
+  would else refuse.
+- **None is made in a store pulled from another device** (its `incoming/`, sec 2056), nor is it
+  offered to be watched: a version made here takes the number its next one would come by, and the
+  pull then reads as held already.
+
+**A store in the tree it keeps is left out of its versions.** The usual place is in a home, and
+the folder a person first keeps is their home. Found by the view's first use: three scans of a
+tree of one file, its store inside, held 11, 28 and 97 entries, each version holding all before
+it. The walk passes the store by, said in the log. A scan by the journal reads the store's marked
+folder by that same rule, so one an earlier version kept is gone from the next: the store's own
+writes always mark it.
+
+*Rejected:* a scan run by the node for the view -- the node may not read what its user's own
+program may, and a stop would need a verb; refusing a store inside its tree -- it is the default;
+stopping within the write-out -- a second or two at a million paths, for a half file to clean up.
+
+**Tests:** `file_catalog_test` (`test_scan_stepped`, `test_own_store`), `catalog_journal_test` (a
+stopped scan by the journal loses no mark; a store's own writes make no version, one kept from before goes), `live_file_catalog.py` (^C: no
+version, those there as they were, the next scan whole), `catalog_view_test` (`test_make`:
+stopped, first, unchanged, second with the paths below kept, another tree refused, unread listed,
+a pulled store refused). Sabotage: `catalog-scan-stop-heard`, `-store-in-its-own-version`,
+`catalog-view-scan-stop-reaches-thread`, `-scan-into-pulled-store`, `-made-version-unlisted`,
+`-made-clears-paths`.
+
+**Left:** Stop is heard between pieces, so a file of 1 GiB pieces is waited for; the bytes a
+stopped scan sealed stay in the store, used when a later scan reads the same ones and never
+removed; `catalog-scan` itself does not refuse a pulled store, since it cannot tell a person's
+mistake from their moving a backup back.
+
+## 2134. One path of a version: all that is kept of it, and it alone restored, 2026-12-27 {#catalog-one-path}
+
+Status:  settled 2026-12-27
+Decides: catalog-one-path
+
+A person who lost one file wants that file. They had to restore the whole version into an empty
+folder and look for it there, and what the catalog keeps beyond a size and a time was to be read
+only from `catalog-list PATH`.
+
+- **`fzn_file_catalog_restore_part`**, and `catalog-restore --path PATH TARGET`: one file, or a
+  folder with all in it, made again as TARGET with every attribute, its progress counting only its
+  own. A target that is there already -- a dangling link too -- is refused before anything is
+  made; a folder's may be there empty, as a whole version's. A path the version has not is
+  `ERR_NO_PATH`, one it says it could not read is said as that.
+- **Choosing a row shows all that is kept of it** (`gui/catalog_facts.h`): who may do what in
+  words, an access list with its mask applied (what it gives, not what it says), a program's
+  capabilities by name, flags, attributes as text or bytes, times to the nanosecond, the file's
+  other names, its holes and its digests. Of a path that changed, each fact that moved has
+  "before: ..." under it. Beside the rows on a desk; at a phone's width, or in a window as low as
+  a terminal, it covers the view, and its Back or the phone's closes it.
+- **"Restore this..."** there puts it in a folder chosen, by its own name; where that is taken, as
+  "NAME (version 4).txt" beside it, and says so. **Never over anything.** A path that changed
+  offers both versions', one that is gone the version that had it.
+- **The rows are a model** (`gui/catalog_rows.h`) and no longer four items a path, read and
+  searched for some 12 ms of the window at a time rather than 2048 paths.
+
+**Measured** on the NAS, a version of 1,001,001 paths in tmpfs, before and after: showing its
+paths 64.5 s and 7.2 s; the longest the window stood 362 ms and 72 ms; memory 1039 MB and 164 MB.
+A find over them 1.5 s; one path's facts 9 ms.
+
+*Rejected:* a window of its own for the facts -- a phone has no second one; asking whether to
+write over what is there -- the older file beside the newer is what a person compares; the facts
+in the table's columns -- most are empty for most paths.
+
+**Tests:** `file_catalog_test` (`test_part`, and a part out of a delta), `live_file_catalog.py`,
+`catalog_view_test` (`test_facts` over an entry made in the test, so no filesystem need hold an
+access list; `test_path`), `qtty_render_test` (`catalog_view_path`), looked at in PNG at 320 px
+and wide. Sabotage: `catalog-restore-part-its-siblings`, `-part-over-one-there`,
+`-part-none-named`, `catalog-view-path-beside-one-there`, `-path-as-it-was`,
+`-gone-read-where-it-was`, `catalog-rows-find-shifts-choice`.
+
+**Left:** several paths chosen at once are restored one at a time; owners are set by number, by
+name is sec 2056's.

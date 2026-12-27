@@ -849,6 +849,215 @@ static void test_link_groups_unbounded(void)
 	fzn_file_catalog_store_close(&s);
 }
 
+/* A SCAN TOLD HOW FAR AND STOPPED, sec 2133: its progress reaches the
+ * version's paths and bytes and then says it is finishing; stopped at a
+ * path, or among a file's bytes, it writes no version and leaves none of
+ * its working files, the versions there read as before, and the next scan
+ * finds everything. */
+struct scan_stepping {
+	uint64_t stop_entries, stop_bytes; /* 0 never */
+	int stop_finishing, calls, finishing, after_finishing, unread;
+	fzn_file_catalog_scan_progress_t last;
+};
+
+static int on_scan_step(void *ctx, const fzn_file_catalog_scan_progress_t *p)
+{
+	struct scan_stepping *s = ctx;
+
+	s->calls++;
+	s->after_finishing += s->finishing;
+	s->finishing |= p->finishing;
+	s->last = *p;
+	return (s->stop_entries && p->entries >= s->stop_entries) || (s->stop_bytes && p->bytes_read >= s->stop_bytes)
+	       || (s->stop_finishing && p->finishing);
+}
+
+static void on_scan_unread(void *ctx, const char *path, int step, int error)
+{
+	(void)path;
+	(void)step;
+	(void)error;
+	((struct scan_stepping *)ctx)->unread++;
+}
+
+static void test_scan_stepped(void)
+{
+	static uint8_t large[5u * 1048576u];
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	struct scan_stepping st;
+	struct stat sb;
+	char root[512], name[64];
+
+	for (size_t i = 0; i < sizeof(large); i++)
+		large[i] = (uint8_t)(i * 2654435761u >> 13);
+	CHECK(mkdir(at("st"), 0755) == 0, "the tree to stop in would not be made");
+	for (int i = 0; i < 20; i++) {
+		(void)snprintf(name, sizeof(name), "st/f%02d", i);
+		put(name, name, strlen(name));
+	}
+	put("st/z-large", large, sizeof(large));
+	(void)snprintf(root, sizeof(root), "%s", at("st"));
+	CHECK(open_store(&s, "ststore"), "the store to stop in would not open");
+	s.piece_max = 2u * 1048576u;
+	/* THE FIRST SCAN, stopped at its fifth path: a store with no version. */
+	memset(&st, 0, sizeof(st));
+	st.stop_entries = 5u;
+	CHECK(fzn_file_catalog_scan_stepped(&s, root, 0, 0, NULL, on_scan_step, &st, &res) == FZN_FILE_CATALOG_ERR_STOPPED
+	              && res.number == 0 && s.latest == 0 && st.last.entries == 5u,
+	      "a first scan stopped at a path did not stop there, or kept a version");
+	/* AMONG A FILE'S BYTES: heard at the next MiB. */
+	memset(&st, 0, sizeof(st));
+	st.stop_bytes = 3u * 1048576u;
+	CHECK(fzn_file_catalog_scan_stepped(&s, root, 0, 0, on_scan_unread, on_scan_step, &st, &res)
+	                      == FZN_FILE_CATALOG_ERR_STOPPED
+	              && s.latest == 0 && st.last.bytes_read < 4u * 1048576u + 4096u && st.unread == 0,
+	      "a scan stopped among a file's bytes read on, or said the file unread");
+	CHECK(stat(at("ststore/.piece"), &sb) != 0 && stat(at("ststore/versions/.making"), &sb) != 0
+	              && stat(at("ststore/versions/000000000001"), &sb) != 0,
+	      "a scan stopped left a working file, or a version");
+	/* TO ITS END, its progress the version's; a stop at the finish is late. */
+	memset(&st, 0, sizeof(st));
+	st.stop_finishing = 1;
+	CHECK(fzn_file_catalog_scan_stepped(&s, root, 0, 0, NULL, on_scan_step, &st, &res) == FZN_FILE_CATALOG_OK
+	              && res.number == 1 && res.entries == 22u,
+	      "the scan after two stopped did not write version 1");
+	CHECK(st.last.entries == res.entries && st.last.bytes_read == res.bytes_read && res.bytes_read > sizeof(large)
+	              && st.finishing && st.after_finishing == 0 && st.calls >= 22,
+	      "a scan's progress did not reach the version's paths and bytes");
+	/* A SECOND, stopped: version 1 is there, reads whole and restores. */
+	put("st/f03", "moved", 5);
+	put("st/z-new", "new", 3);
+	memset(&st, 0, sizeof(st));
+	st.stop_entries = 10u;
+	CHECK(fzn_file_catalog_scan_stepped(&s, root, 0, 1, NULL, on_scan_step, &st, &res) == FZN_FILE_CATALOG_ERR_STOPPED
+	              && s.latest == 1,
+	      "a second scan stopped kept a version");
+	CHECK(fzn_file_catalog_restore(&s, 1, at("st-back"), on_unset, NULL, &rr) == FZN_FILE_CATALOG_OK && rr.entries == 22u,
+	      "the version before a scan stopped no longer restores whole");
+	CHECK(scan(&s, "st", 0, &err, &res) == 2 && err == FZN_FILE_CATALOG_OK && res.changed == 3u && res.entries == 23u,
+	      "the scan after one stopped did not find what moved: the root, f03 and z-new");
+	fzn_file_catalog_store_close(&s);
+}
+
+/* A STORE IN THE TREE IT KEEPS, sec 2133: left out of its versions, so an
+ * unchanged tree makes none; only the store, and not a name like it. */
+static void test_own_store(void)
+{
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_err_t err;
+	fzn_file_catalog_entry_t e;
+
+	CHECK(mkdir(at("home"), 0755) == 0 && mkdir(at("home/kept"), 0755) == 0 && mkdir(at("home/kept/vault-too"), 0755) == 0,
+	      "fixture: a tree to keep its own store");
+	put("home/a", "one", 3);
+	put("home/kept/vault-too/b", "two", 3);
+	CHECK(open_store(&s, "home/kept/vault"), "the store in its tree would not open");
+	CHECK(scan(&s, "home", 0, &err, &res) == 1 && err == FZN_FILE_CATALOG_OK && res.entries == 5u,
+	      "a store in the tree it keeps was put in its version, or more was left out");
+	memset(&e, 0, sizeof(e));
+	CHECK(!find(&s, 1, "kept/vault", &e) && find(&s, 1, "kept/vault-too/b", &e), "the store is in its own version");
+	fzn_file_catalog_entry_free(&e);
+	CHECK(scan(&s, "home", 0, &err, &res) == 0 && err == FZN_FILE_CATALOG_OK && res.changed == 0u,
+	      "a tree unchanged but for its own store made a version");
+	fzn_file_catalog_store_close(&s);
+}
+
+/* ONE PATH OF A VERSION MADE AGAIN, sec 2134: a file and a directory each
+ * by itself as a target that was not there, their attributes with them;
+ * never over what is; a hard link out of the part a file of its own; one
+ * the version has not refused; and out of a delta. */
+static void test_part(void)
+{
+	fzn_file_catalog_store_t s, t;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_err_t err;
+	fzn_file_catalog_entry_t was, now;
+	struct stepping st;
+	struct stat sb, first;
+	char buf[64];
+	int fd, n;
+
+	CHECK(open_store(&s, "store"), "the store would not open again");
+	CHECK(mkdir(at("place"), 0755) == 0 && mkdir(at("place/busy"), 0755) == 0, "fixture: a place to restore to");
+	put("place/there", "mine", 4);
+	put("place/busy/x", "mine too", 8);
+	/* A FILE: its bytes, mode and times, by the name given. */
+	memset(&st, 0, sizeof(st));
+	CHECK(fzn_file_catalog_restore_part(&s, 1, "plain", at("place/plain (version 1)"), NULL, on_step, &st, &rr)
+	                      == FZN_FILE_CATALOG_OK
+	              && rr.entries == 1u && st.last.entries_total == 1u && st.last.bytes == 7u && st.last.bytes_total == 7u,
+	      "one file of a version was not restored, or its progress is not its own");
+	CHECK(stat(at("place/plain (version 1)"), &sb) == 0 && (sb.st_mode & 07777) == 0640 && sb.st_nlink == 1
+	              && sb.st_mtim.tv_sec == 1700000000 && sb.st_mtim.tv_nsec == 123456789,
+	      "the one file restored has not the mode, times or bytes the version has");
+	/* NEVER OVER WHAT IS THERE: a file, a directory in use, a dangling link. */
+	CHECK(fzn_file_catalog_restore_part(&s, 1, "plain", at("place/there"), NULL, NULL, NULL, &rr)
+	                      == FZN_FILE_CATALOG_ERR_TARGET
+	              && fzn_file_catalog_restore_part(&s, 1, "sub", at("place/busy"), NULL, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_ERR_TARGET
+	              && fzn_file_catalog_restore_part(&s, 1, "sub", at("place/there"), NULL, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_ERR_TARGET
+	              && fzn_file_catalog_restore_part(&s, 1, "plain", at("place/busy"), NULL, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_ERR_TARGET,
+	      "a path was restored over something there");
+	CHECK(symlink("nowhere", at("place/gone")) == 0
+	              && fzn_file_catalog_restore_part(&s, 1, "plain", at("place/gone"), NULL, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_ERR_TARGET
+	              && lstat(at("place/nowhere"), &sb) != 0,
+	      "a file was restored through a symlink there");
+	n = 0;
+	if ((fd = open(at("place/there"), O_RDONLY)) >= 0) {
+		n = (int)read(fd, buf, sizeof(buf));
+		(void)close(fd);
+	}
+	CHECK(n == 4 && memcmp(buf, "mine", 4) == 0, "what was there was written over");
+	CHECK(fzn_file_catalog_restore_part(&s, 1, "pla", at("place/none"), NULL, NULL, NULL, &rr)
+	                      == FZN_FILE_CATALOG_ERR_NO_PATH
+	              && fzn_file_catalog_restore_part(&s, 1, "sub/no", at("place/none"), NULL, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_ERR_NO_PATH
+	              && fzn_file_catalog_restore_part(&s, 1, "plain", at("place/no/such"), NULL, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_ERR_STORE
+	              && lstat(at("place/none"), &sb) != 0,
+	      "a path the version has not, or a place that is not there, was not refused, or something was made");
+	/* A DIRECTORY, everything in it and nothing beside: scanned again it is
+	 * that directory of the version, in every attribute. */
+	CHECK(fzn_file_catalog_restore_part(&s, 1, "sub", at("place/sub"), on_unset, NULL, NULL, &rr) == FZN_FILE_CATALOG_OK
+	              && rr.entries == 5u,
+	      "a directory of a version was not restored alone");
+	CHECK(stat(at("place/sub/plain-third"), &sb) == 0 && sb.st_nlink == 1 && sb.st_size == 7
+	              && lstat(at("place/plain"), &first) != 0,
+	      "a name hard-linked out of the directory is not a file of its own, or something beside it was made");
+	CHECK(open_store(&t, "part-store") && scan(&t, "place/sub", 0, &err, &res) == 1, "the directory restored did not scan");
+	{
+		static const char *const INSIDE[][2] = {
+			{ "sub", "" }, { "sub/deeper", "deeper" }, { "sub/link", "link" }, { "sub/x", "x" }
+		};
+
+		for (size_t i = 0; i < 4u; i++) {
+			memset(&was, 0, sizeof(was));
+			memset(&now, 0, sizeof(now));
+			CHECK(find(&s, 1, INSIDE[i][0], &was) && find(&t, 1, INSIDE[i][1], &now)
+			              && !(fzn_file_catalog_differs(&was, &now) & FZN_FILE_CATALOG_DIFF_STATE),
+			      "a path of the directory restored is not as the version has it");
+			fzn_file_catalog_entry_free(&was);
+			fzn_file_catalog_entry_free(&now);
+		}
+	}
+	fzn_file_catalog_store_close(&t);
+	/* INTO AN EMPTY DIRECTORY for a directory, as the whole version goes. */
+	CHECK(mkdir(at("place/empty"), 0755) == 0
+	              && fzn_file_catalog_restore_part(&s, 1, "sub/deeper", at("place/empty"), on_unset, NULL, NULL, &rr)
+	                         == FZN_FILE_CATALOG_OK
+	              && stat(at("place/empty"), &sb) == 0 && (sb.st_mode & 07777) == 0555,
+	      "a directory was not restored into an empty one, its own mode set");
+	fzn_file_catalog_store_close(&s);
+}
+
 static void test_deltas(void)
 {
 	fzn_file_catalog_store_t d, w;
@@ -939,6 +1148,16 @@ static void test_deltas(void)
 		      "the restored delta would not scan");
 		CHECK(same_versions(&d, 3, &t, 1), "a delta restored is not the tree it was");
 		fzn_file_catalog_store_close(&t);
+	}
+	/* ONE DIRECTORY OF THAT DELTA, sec 2134. */
+	{
+		struct stat st;
+
+		CHECK(fzn_file_catalog_restore_part(&d, 3, "d2", at("dt-part"), on_unset, NULL, NULL, &rr)
+		                      == FZN_FILE_CATALOG_OK
+		              && rr.entries == 16u && stat(at("dt-part/f07"), &st) == 0 && (st.st_mode & 07777) == 0640
+		              && stat(at("dt-part/f14"), &st) == 0,
+		      "a directory was not restored out of a delta");
 	}
 	/* A BASE WRITTEN OVER: the delta on it refused, not read as another. */
 	{
@@ -1123,7 +1342,10 @@ int main(void)
 	test_history();
 	test_stepped();
 	test_link_groups_unbounded();
+	test_scan_stepped();
+	test_own_store();
 	test_deltas();
+	test_part();
 	test_refusals();
 #ifdef FZN_FLOG_ON
 	CHECK(seen.scan_info >= 1, "a scan was not logged at info under file_catalog/scan");

@@ -79,7 +79,46 @@ typedef struct restore {
 	fzn_file_catalog_restore_step_fn step;
 	fzn_file_catalog_restore_progress_t progress;
 	int stopped;
+	/* ONE PATH OF THE VERSION, sec 2134: `part` its name there, NULL for the
+	 * whole; `as` the last part of the target where what is made is no
+	 * directory, which goes by that name in the target's directory. */
+	const char *part;
+	size_t part_len;
+	char *as;
 } restore_t;
+
+/* WHERE AN ITEM IS OF THE PART RESTORED: 0 in it, below 0 before it in the
+ * walk's order, above 0 past it -- nothing after which is in it. */
+static int beside_part(const restore_t *r, const fzn_file_catalog_entry_t *e)
+{
+	if (!r->part)
+		return 0;
+	if (e->path_len > r->part_len && e->path[r->part_len] == '/' && memcmp(e->path, r->part, r->part_len) == 0)
+		return 0;
+	return fzn_file_catalog_path_cmp(e->path, e->path_len, r->part, r->part_len);
+}
+
+/* AN ITEM AS IT IS MADE: the version's, its path from the target rather
+ * than from the version's root. The reader's own is not touched, which a
+ * delta's reading still compares by. */
+static fzn_file_catalog_entry_t placed(const restore_t *r, const fzn_file_catalog_entry_t *e)
+{
+	fzn_file_catalog_entry_t x = *e;
+
+	if (!r->part)
+		return x;
+	if (e->path_len > r->part_len) {
+		x.path = e->path + r->part_len + 1u;
+		x.path_len = e->path_len - r->part_len - 1u;
+	} else if (r->as) {
+		x.path = r->as;
+		x.path_len = strlen(r->as);
+	} else {
+		x.path = e->path + e->path_len;
+		x.path_len = 0;
+	}
+	return x;
+}
 
 /* HOW FAR, told to the caller that asked; whether it is to go on. */
 static int going_on(restore_t *r)
@@ -568,6 +607,40 @@ static int open_target(fzn_file_catalog_store_t *store, const char *target)
 	return fd;
 }
 
+/* THE DIRECTORY OF `target`, for a path that is no directory, and the name
+ * it is made by, in `*as`: refused, errno EEXIST, where anything goes by
+ * that name already. */
+static int open_place(fzn_file_catalog_store_t *store, const char *target, char **as)
+{
+	const char *slash = strrchr(target, '/'), *name = slash ? slash + 1 : target;
+	char *dir = slash ? strndup(target, slash == target ? 1u : (size_t)(slash - target)) : strdup(".");
+	struct stat st;
+	int fd;
+
+	if (!dir || !(*as = strdup(name))) {
+		free(dir);
+		errno = ENOMEM;
+		return -1;
+	}
+	if (!name[0] || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+		free(dir);
+		errno = EEXIST;
+		return -1;
+	}
+	fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	free(dir);
+	if (fd < 0)
+		return -1;
+	if (fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+		CATALOG_LOG(store->log, "file_catalog/restore", FLOG_ERR, "refused to restore as %s: it is there already",
+		            target);
+		(void)close(fd);
+		errno = EEXIST;
+		return -1;
+	}
+	return fd;
+}
+
 fzn_file_catalog_err_t fzn_file_catalog_restore(fzn_file_catalog_store_t *store, uint64_t number,
                                                 const char *target, fzn_file_catalog_unset_fn unset, void *ctx,
                                                 fzn_file_catalog_restore_result_t *result)
@@ -580,14 +653,23 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
                                                         fzn_file_catalog_restore_step_fn step, void *ctx,
                                                         fzn_file_catalog_restore_result_t *result)
 {
+	return fzn_file_catalog_restore_part(store, number, "", target, unset, step, ctx, result);
+}
+
+fzn_file_catalog_err_t fzn_file_catalog_restore_part(fzn_file_catalog_store_t *store, uint64_t number,
+                                                     const char *path, const char *target,
+                                                     fzn_file_catalog_unset_fn unset,
+                                                     fzn_file_catalog_restore_step_fn step, void *ctx,
+                                                     fzn_file_catalog_restore_result_t *result)
+{
 	fzn_file_catalog_reader_t rd;
 	fzn_file_catalog_entry_t *e;
 	fzn_file_catalog_err_t err;
 	restore_t r;
 	group_map_t counted = { NULL, 0, 0 };
-	int rc;
+	int rc, dir = !path || !path[0], entry = 0;
 
-	if (!store || !target || !result)
+	if (!store || !path || !target || !result || strlen(path) > FZN_FILE_CATALOG_PATH_MAX)
 		return FZN_FILE_CATALOG_ERR_MALFORMED;
 	memset(result, 0, sizeof(*result));
 	memset(&r, 0, sizeof(r));
@@ -597,12 +679,23 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 	r.result = result;
 	r.step = step;
 	r.progress.checking = 1;
+	r.part = path[0] ? path : NULL;
+	r.part_len = strlen(path);
 	if (!fzn_file_catalog_store_path(store, r.piece_path, sizeof(r.piece_path), ".restore"))
 		return FZN_FILE_CATALOG_ERR_MALFORMED;
 	/* THE FIRST READING: whole, its end matching, before anything is made. */
 	if ((err = fzn_file_catalog_reader_open(store, number, &rd)) != FZN_FILE_CATALOG_OK)
 		return err;
 	while ((rc = fzn_file_catalog_reader_next(&rd, &e)) == 1) {
+		if (beside_part(&r, e) != 0) {
+			if (!going_on(&r))
+				break;
+			continue;
+		}
+		if (!e->step && e->path_len == r.part_len) {
+			entry = 1;
+			dir = e->type == FZN_FILE_CATALOG_DIRECTORY;
+		}
 		r.progress.entries_total++;
 		/* THE BYTES THE RESTORE WILL WRITE: its pieces', once an inode. */
 		if (!e->step && e->type == FZN_FILE_CATALOG_REGULAR && e->content == FZN_FILE_CATALOG_CONTENT_PRESENT) {
@@ -629,9 +722,21 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 		return FZN_FILE_CATALOG_ERR_STOPPED;
 	}
 	r.progress.checking = 0;
-	if ((r.target = open_target(store, target)) < 0) {
+	if (r.part && !r.progress.entries_total) {
+		CATALOG_LOG(store->log, "file_catalog/restore", FLOG_ERR,
+		            "nothing restored into %s: the version %llu has no \"%s\"", target, (unsigned long long)number, path);
+		return FZN_FILE_CATALOG_ERR_NO_PATH;
+	}
+	if (r.part && !entry) {
+		/* THE VERSION KNOWS OF IT ONLY THAT IT WAS NOT READ: nothing to make. */
+		say(&r, "", FZN_FILE_CATALOG_UNSET_UNREAD, "path", 0);
+		return FZN_FILE_CATALOG_ERR_INCOMPLETE;
+	}
+	if ((r.target = dir ? open_target(store, target) : open_place(store, target, &r.as)) < 0) {
 		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
 		const int why = errno;
+
+		free(r.as);
 
 		CATALOG_LOG(store->log, "file_catalog/restore", FLOG_ERR, "could not restore into %s: %s", target,
 		            strerror(why));
@@ -640,20 +745,32 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 	}
 	if (!(r.io = malloc(IO_CAP))) {
 		(void)close(r.target);
+		free(r.as);
 		return FZN_FILE_CATALOG_ERR_MEMORY;
 	}
-	CATALOG_LOG(store->log, "file_catalog/restore", FLOG_INFO, "restoring the version %llu of %s into %s",
+	CATALOG_LOG(store->log, "file_catalog/restore", FLOG_INFO, "restoring \"%s\" of the version %llu of %s as %s", path,
 	            (unsigned long long)number, store->dir, target);
 	/* THE SECOND: every path made. */
 	if ((err = fzn_file_catalog_reader_open(store, number, &rd)) == FZN_FILE_CATALOG_OK) {
 		while (!r.failed && !r.stopped && (rc = fzn_file_catalog_reader_next(&rd, &e)) == 1) {
+			const int beside = beside_part(&r, e);
+			fzn_file_catalog_entry_t x;
+
+			/* PAST THE PART, nothing more is in it: the walk's order. */
+			if (beside > 0)
+				break;
+			if (beside < 0) {
+				(void)going_on(&r);
+				continue;
+			}
+			x = placed(&r, e);
 			r.progress.entries++;
-			if (e->step) {
+			if (x.step) {
 				static const char *const steps[] = { "", "path", "names", "xattrs", "flags", "content", "changed" };
 
-				say(&r, e->path, FZN_FILE_CATALOG_UNSET_UNREAD, steps[e->step], (int)e->error);
+				say(&r, x.path, FZN_FILE_CATALOG_UNSET_UNREAD, steps[x.step], (int)x.error);
 			} else {
-				make_one(&r, e, rd.item_at);
+				make_one(&r, &x, rd.item_at);
 			}
 			(void)going_on(&r);
 		}
@@ -664,7 +781,11 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 				r.failed = 1;
 				break;
 			}
-			finish_one(&r, e);
+			{
+				const fzn_file_catalog_entry_t x = placed(&r, e);
+
+				finish_one(&r, &x);
+			}
 		}
 		fzn_file_catalog_reader_close(&rd);
 		if (rc < 0)
@@ -674,6 +795,7 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_stepped(fzn_file_catalog_store_t
 	group_free(&r.made);
 	free(r.later);
 	free(r.io);
+	free(r.as);
 	(void)close(r.target);
 	if (err == FZN_FILE_CATALOG_OK && r.failed)
 		err = FZN_FILE_CATALOG_ERR_MEMORY;

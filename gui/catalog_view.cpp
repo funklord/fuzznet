@@ -1,6 +1,8 @@
 /* See catalog_view.h. */
 #include "catalog_view.h"
 #include "answer_near.h"
+#include "catalog_facts.h"
+#include "catalog_rows.h"
 #include "combo.h"
 #include "compact.h"
 #include "long_work.h"
@@ -9,6 +11,7 @@
 #include "rpc_ask.h"
 #include "size_words.h"
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_wrapping_label.h>
 
 extern "C" {
 #include "../file_catalog/file_catalog.h"
@@ -21,7 +24,11 @@ extern "C" {
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
 #include <QHash>
 #include <QHeaderView>
 #include <QLabel>
@@ -30,7 +37,9 @@ extern "C" {
 #include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
 #include <QSignalBlocker>
+#include <QTableView>
 #include <QTableWidget>
 #include <QTimer>
 
@@ -44,21 +53,26 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 
-/* PATHS READ IN ONE STEP of the event loop: a few milliseconds' work, so the
- * window answers between them however large the version. */
-#define STEP_ITEMS 2048u
+/* HOW LONG ONE STEP OF A READING HOLDS THE WINDOW: paths are read until then,
+ * so it answers between them however large the version or slow the disk. A
+ * count of them, as this was, held it as long as they took. */
+#define STEP_MS 12
+/* ROWS A FIND LOOKS IN at a step, a few milliseconds' too. */
+#define FIND_ROWS 16384u
 /* HOW OFTEN WHERE A PULL STANDS IS ASKED, while one of this view's runs. */
 #define PULL_TICK_MS 1000
 
-/* ONE RESTORE IN THE PROGRAM AT A TIME: node/files, which gives a version's
- * bytes back, keeps buffers of its own that two threads would share. */
-static std::mutex g_restoring;
+/* ONE RESTORE OR ONE SCAN IN THE PROGRAM AT A TIME: node/files, which takes a
+ * version's bytes and gives them back, keeps buffers of its own that two
+ * threads would share. */
+static std::mutex g_working;
 
-/* WHAT A RESTORE COULD NOT SET, as the library said it on its thread; put
- * in words on the window's. */
+/* WHAT A RESTORE COULD NOT SET, or a scan (`read`) not read, as the library
+ * said it on its thread; put in words on the window's. */
 struct catalog_unset {
 	QString path, detail;
 	int what, error;
+	bool read;
 };
 
 struct fzn_gui_catalog {
@@ -83,6 +97,16 @@ struct fzn_gui_catalog {
 
 	/* A READING OF ONE VERSION, or of two side by side. */
 	enum { NONE, VERSIONS, PATHS, CHANGES, UNSET } mode = NONE;
+	/* THE ROWS SHOWN, and which versions they are of: `now`, and where two
+	 * are compared `was`, the earlier. `told` is what UNSET's rows say. */
+	fzn_catalog_rows *rows = nullptr;
+	uint64_t now = 0, was = 0;
+	std::vector<catalog_unset> told;
+	fzn_long_work *look = nullptr;
+	bool looking = false;
+	/* THE LIST OF VERSIONS READ AGAIN once the reading under way ends: a
+	 * version was made meanwhile. */
+	bool relist = false;
 	fzn_file_catalog_reader_t a, b;
 	bool a_open = false, b_open = false;
 	fzn_file_catalog_entry_t *ea = nullptr, *eb = nullptr;
@@ -91,19 +115,31 @@ struct fzn_gui_catalog {
 	fzn_long_work *read = nullptr;
 	/* WHETHER EACH IS UNDER WAY, said by the view: a long work still counts
 	 * itself running inside the step that ends it. */
-	bool reading = false, restoring = false;
+	bool reading = false, working = false;
 
-	/* A RESTORE, on its thread. */
+	/* THE PATH WHOSE EVERY FACT IS SHOWN: what restores it. */
+	struct {
+		bool on = false, folder = false;
+		QByteArray path;
+		uint64_t number = 0, was = 0; /* the version it is of; the one before, where it was another */
+		QList<fzn_catalog_fact> facts;
+	} chosen;
+
+	/* A RESTORE OR A SCAN, on its thread. */
+	enum { RESTORE, SCAN } job = RESTORE;
 	std::thread worker;
 	std::atomic<bool> stop_asked{ false }, finished{ false };
 	std::mutex lock;
 	fzn_file_catalog_restore_progress_t progress;
+	fzn_file_catalog_scan_progress_t scanned;
 	std::vector<catalog_unset> unset;
 	fzn_file_catalog_err_t err = FZN_FILE_CATALOG_OK;
+	int errnum = 0;
 	fzn_file_catalog_restore_result_t result;
-	QByteArray target, store_dir;
-	uint64_t number = 0;
-	fzn_long_work *restore = nullptr;
+	fzn_file_catalog_scan_result_t made;
+	QByteArray target, part, store_dir, tree;
+	uint64_t number = 0, about = 0; /* the version restored; the paths the last one held */
+	fzn_long_work *work = nullptr;
 
 	/* WHAT THE NODE SAID. */
 	std::vector<fzn_rpc_catalog_watch_t> watches;
@@ -196,9 +232,9 @@ static QString unset_words(int what)
 }
 
 /* A PATH AS A PERSON READS IT: the root by a word, the rest from it. */
-static QString path_words(const fzn_file_catalog_entry_t *e)
+static QString path_words(const QByteArray &path)
 {
-	return e->path_len ? QString::fromUtf8(e->path, (int)e->path_len) : fzn_catalog_view::tr("(the top folder)");
+	return path.isEmpty() ? fzn_catalog_view::tr("(the top folder)") : QString::fromUtf8(path);
 }
 
 static QString when_words(int64_t s)
@@ -238,18 +274,28 @@ static QString hex_of(const uint8_t key[32])
 	return QString::fromLatin1(QByteArray((const char *)key, 32).toHex());
 }
 
-static QTableWidget *table(int columns, const QString &name, QWidget *parent)
+static void table_ways(QTableView *t, const QString &name)
 {
-	auto *t = new QTableWidget(0, columns, parent);
-
 	t->horizontalHeader()->setStretchLastSection(true);
 	t->verticalHeader()->hide();
 	fzn_compact_rows(t);
 	t->setSelectionBehavior(QAbstractItemView::SelectRows);
 	t->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	t->setAccessibleName(name);
+}
+
+static QTableWidget *table(int columns, const QString &name, QWidget *parent)
+{
+	auto *t = new QTableWidget(0, columns, parent);
+
+	table_ways(t, name);
 	return t;
 }
+
+/* A STORE A PULL PUTS VERSIONS IN keeps `incoming` beside them (sec 2056):
+ * they are another host's, made there. One made here would take the number
+ * of its next, which a pull would then find held already. */
+static bool pulled_into(const QString &dir) { return QFileInfo(dir + QStringLiteral("/incoming")).isDir(); }
 
 /* ------------------------------------------------------------- the view */
 
@@ -264,8 +310,13 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	memset(&m_on->store, 0, sizeof m_on->store);
 	memset(&m_on->progress, 0, sizeof m_on->progress);
 	memset(&m_on->result, 0, sizeof m_on->result);
+	memset(&m_on->scanned, 0, sizeof m_on->scanned);
+	memset(&m_on->made, 0, sizeof m_on->made);
 	m_on->read = new fzn_long_work(this);
-	m_on->restore = new fzn_long_work(this);
+	m_on->look = new fzn_long_work(this);
+	m_on->work = new fzn_long_work(this);
+	m_on->rows = new fzn_catalog_rows(this);
+	m_on->rows->words = [this](const fzn_catalog_row &r, int column) { return row_words(r, column); };
 
 	auto *title = fzn_plain_label(tr("Versions of your files"), this);
 	QFont bold = title->font();
@@ -284,6 +335,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_watcher = fzn_plain_label(this);
 	m_watcher->setWordWrap(true);
 	m_watch = new QPushButton(this);
+	m_make = new QPushButton(this);
 	m_none = fzn_plain_label(this);
 	m_none->setWordWrap(true);
 	m_versions = table(4, tr("The versions"), this);
@@ -311,8 +363,45 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_find->setAccessibleName(tr("Show only the paths holding these words"));
 	m_find->setClearButtonEnabled(true);
 	m_find->hide();
-	m_rows = table(3, tr("The files"), this);
+	m_rows = new QTableView(this);
+	table_ways(m_rows, tr("The files"));
+	m_rows->setModel(m_on->rows);
+	m_rows->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_rows->setWordWrap(false);
 	m_rows->hide();
+
+	/* ONE PATH'S EVERY FACT, sec 2134: beside the rows, or over the view at a
+	 * phone's width (`place_detail`). */
+	m_detail = new QWidget(this);
+	m_detail->setAccessibleName(tr("The path chosen"));
+	m_detail->setAutoFillBackground(true);
+	m_detail_close = new QPushButton(m_detail);
+	m_detail_name = new qtkit_wrapping_label(m_detail);
+	m_detail_name->setTextFormat(Qt::PlainText);
+	m_detail_name->setWordWrap(true);
+	m_detail_name->offer_copy();
+	m_detail_name->setFont(bold);
+	m_detail_restore = new QPushButton(m_detail);
+	m_detail_was = new QPushButton(m_detail);
+	auto *facts = new QScrollArea(m_detail);
+	facts->setWidgetResizable(true);
+	facts->setFrameShape(QFrame::NoFrame);
+	facts->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	facts->setAccessibleName(tr("All that is kept of it"));
+	auto *held = new QWidget;
+	m_facts = new QFormLayout(held);
+	fzn_no_margins(m_facts);
+	m_facts->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	m_facts->setLabelAlignment(Qt::AlignLeft | Qt::AlignTop);
+	facts->setWidget(held);
+	auto *detail_col = new QVBoxLayout(m_detail);
+	fzn_no_margins(detail_col);
+	detail_col->addWidget(m_detail_close, 0, Qt::AlignLeft);
+	detail_col->addWidget(m_detail_name);
+	detail_col->addWidget(m_detail_restore, 0, Qt::AlignLeft);
+	detail_col->addWidget(m_detail_was, 0, Qt::AlignLeft);
+	detail_col->addWidget(facts, 1);
+	m_detail->hide();
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -396,12 +485,15 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addWidget(note);
 	col->addLayout(store_row);
 	col->addLayout(watch_row);
+	col->addWidget(m_make, 0, Qt::AlignLeft);
 	col->addWidget(m_none);
 	col->addWidget(m_versions, 1);
 	col->addLayout(m_acts);
 	col->addLayout(progress_row);
 	col->addWidget(m_find);
-	col->addWidget(m_rows, 2);
+	m_middle = new QHBoxLayout;
+	m_middle->addWidget(m_rows, 3);
+	col->addLayout(m_middle, 2);
 	col->addWidget(m_status);
 	col->addWidget(m_between);
 	col->addWidget(m_hosts_box);
@@ -420,6 +512,29 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	qtkit_choose_by_screen_reader(m_versions, nullptr);
 	connect(m_paths, &QPushButton::clicked, [this]() { (void)show_paths(); });
 	connect(m_changes, &QPushButton::clicked, [this]() { (void)show_changes(); });
+	connect(m_make, &QPushButton::clicked, [this]() {
+		QString tree = m_on->root;
+
+		if (tree.isEmpty())
+			tree = QFileDialog::getExistingDirectory(this, tr("The folder to keep versions of"));
+		if (!tree.isEmpty())
+			(void)make_version(tree);
+	});
+	qtkit_choose_by_screen_reader(m_rows, nullptr);
+	connect(m_rows->selectionModel(), &QItemSelectionModel::selectionChanged, [this]() { show_detail(); });
+	/* AND THE SAME ROW AGAIN, after the phone's own Back closed it. */
+	connect(m_rows, &QAbstractItemView::clicked, [this]() {
+		if (m_detail->isHidden())
+			show_detail();
+	});
+	connect(m_detail_close, &QPushButton::clicked, [this]() { close_detail(); });
+	for (QPushButton *b : { m_detail_restore, m_detail_was }) {
+		connect(b, &QPushButton::clicked, [this, b]() {
+			const QString dir = QFileDialog::getExistingDirectory(this, tr("Restore it into this folder"));
+			if (!dir.isEmpty())
+				(void)restore_path_to(dir, b == m_detail_was);
+		});
+	}
 	connect(m_restore, &QPushButton::clicked, [this]() {
 		const QString dir = QFileDialog::getExistingDirectory(this, tr("Restore into an empty folder"));
 		if (!dir.isEmpty())
@@ -453,8 +568,8 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 
 fzn_catalog_view::~fzn_catalog_view()
 {
-	/* A RESTORE UNDER WAY IS STOPPED, and waited for: it stops at its next
-	 * path or MiB, and its thread holds this view's state. */
+	/* A RESTORE OR A SCAN UNDER WAY IS STOPPED, and waited for: it stops at
+	 * its next path or MiB, and its thread holds this view's state. */
 	m_on->stop_asked = true;
 	if (m_on->worker.joinable())
 		m_on->worker.join();
@@ -490,9 +605,11 @@ void fzn_catalog_view::say(const QString &line)
 	log(line);
 }
 
-bool fzn_catalog_view::busy() const { return m_on->reading || m_on->restoring; }
+bool fzn_catalog_view::busy() const { return m_on->reading || m_on->working || m_on->looking || m_on->relist; }
 
-bool fzn_catalog_view::restoring() const { return m_on->restoring; }
+bool fzn_catalog_view::restoring() const { return m_on->working && m_on->job == fzn_gui_catalog::RESTORE; }
+
+bool fzn_catalog_view::making() const { return m_on->working && m_on->job == fzn_gui_catalog::SCAN; }
 
 QString fzn_catalog_view::status() const { return m_status->text(); }
 
@@ -592,8 +709,16 @@ void fzn_catalog_view::watcher_line()
 	for (const auto &one : m_on->watches)
 		if (dir == one.store)
 			w = &one;
-	m_watch->setVisible(!dir.isEmpty() && (w || !m_on->root.isEmpty()));
+	const bool theirs = pulled_into(store());
+
+	m_watch->setVisible(!dir.isEmpty() && (w || (!m_on->root.isEmpty() && !theirs)));
 	m_watch->setText(w ? tr("Stop watching") : tr("Watch it"));
+	m_make->setVisible(!dir.isEmpty() && !theirs);
+	m_make->setText(m_on->root.isEmpty() ? tr("Make the first version...") : tr("Make a version now"));
+	if (!w && theirs) {
+		m_watcher->setText(tr("Copied from another device, which makes these versions."));
+		return;
+	}
 	if (!w) {
 		m_watcher->setText(m_on->root.isEmpty()
 		                           ? tr("Not watched.")
@@ -735,11 +860,12 @@ void fzn_catalog_view::set_store(const QString &dir)
 
 /* THE STORE CHOSEN, opened, and its versions read in steps: the newest
  * first, each counted once. */
-void fzn_catalog_view::list_versions()
+void fzn_catalog_view::list_versions(bool keep_rows)
 {
 	const QString dir = store();
 	fzn_file_catalog_err_t err;
 
+	m_on->relist = false;
 	m_on->read->cancel();
 	if (m_on->a_open)
 		fzn_file_catalog_reader_close(&m_on->a);
@@ -754,9 +880,11 @@ void fzn_catalog_view::list_versions()
 	m_on->dir = dir;
 	m_versions->setRowCount(0);
 	m_none->hide();
-	if (m_on->mode != fzn_gui_catalog::UNSET) {
+	if (m_on->mode != fzn_gui_catalog::UNSET && !keep_rows) {
 		m_rows->hide();
 		m_find->hide();
+		close_detail();
+		m_on->mode = fzn_gui_catalog::NONE;
 	}
 	memset(&m_on->store, 0, sizeof m_on->store);
 	if (dir.isEmpty()) {
@@ -766,8 +894,8 @@ void fzn_catalog_view::list_versions()
 	                                              &m_on->rng))
 	           != FZN_FILE_CATALOG_OK) {
 		m_none->setText(err == FZN_FILE_CATALOG_ERR_ABSENT
-		                        ? tr("No versions are kept in %1 yet. `fuzznet catalog-scan` makes the first, and diskcfgd's "
-		                             "backups make them every night.")
+		                        ? tr("No versions are kept in %1 yet. Make the first here, of any folder; diskcfgd's backups "
+		                             "make them every night.")
 		                                  .arg(dir)
 		                : err == FZN_FILE_CATALOG_ERR_EXPOSED
 		                        ? tr("%1 is not read: others could read or change it, and the versions say as much as the "
@@ -789,7 +917,6 @@ void fzn_catalog_view::list_versions()
 				m_on->root = QString::fromUtf8(r.root);
 				fzn_file_catalog_reader_close(&r);
 			}
-			m_on->mode = m_on->mode == fzn_gui_catalog::UNSET ? fzn_gui_catalog::UNSET : fzn_gui_catalog::NONE;
 			m_on->counting = false;
 			m_on->done = 0;
 			m_on->of = m_on->store.latest;
@@ -829,8 +956,7 @@ static void version_row(QTableWidget *t, int row, const fzn_gui_catalog::version
 	t->setItem(row, 3, new QTableWidgetItem(kept));
 }
 
-/* ONE STEP OF THE LIST: a version opened, or up to STEP_ITEMS of its paths
- * counted, or its row put in. A version read once is taken as it was. */
+/* ONE STEP OF THE LIST: a version opened, or STEP_MS of its paths counted, or its row put in. A version read once is taken as it was. */
 int fzn_catalog_view::step_versions()
 {
 	auto *on = m_on;
@@ -839,7 +965,7 @@ int fzn_catalog_view::step_versions()
 	if (!on->next) {
 		on->reading = false;
 		m_progress->hide();
-		m_stop->setVisible(restoring());
+		m_stop->setVisible(m_on->working);
 		shown_acts();
 		log(tr("%n version(s) of %1 listed.", nullptr, (int)on->all.size()).arg(on->dir));
 		return FZN_WORK_DONE;
@@ -868,7 +994,12 @@ int fzn_catalog_view::step_versions()
 			on->nb = 0; /* not read */
 			return FZN_WORK_MORE;
 		}
-		for (unsigned i = 0; i < STEP_ITEMS && (on->ra = fzn_file_catalog_reader_next(&on->a, &on->ea)) == 1; i++)
+		QElapsedTimer t;
+
+		t.start();
+		on->ra = 1;
+		for (unsigned i = 0; (i % 128u || t.elapsed() < STEP_MS)
+		                     && (on->ra = fzn_file_catalog_reader_next(&on->a, &on->ea)) == 1; i++)
 			on->ea->step ? on->nb++ : on->na++;
 		if (on->ra == 1)
 			return FZN_WORK_MORE;
@@ -953,39 +1084,119 @@ void fzn_catalog_view::shown_acts()
 
 	m_paths->setEnabled(!reading && n.size() == 1);
 	m_changes->setEnabled(!reading && (n.size() == 2 || (n.size() == 1 && n[0] > 1)));
-	m_restore->setEnabled(n.size() == 1 && !restoring());
-	m_store->setEnabled(!restoring());
-	m_other->setEnabled(!restoring());
+	m_restore->setEnabled(n.size() == 1 && !m_on->working);
+	m_make->setEnabled(!m_on->working);
+	m_detail_restore->setEnabled(!m_on->working);
+	m_detail_was->setEnabled(!m_on->working);
+	m_store->setEnabled(!m_on->working);
+	m_other->setEnabled(!m_on->working);
+	/* A VERSION MADE WHILE THE VIEW READ is listed once it has: here, as each
+	 * reading's end comes by; not within the step that ends it. */
+	if (m_on->relist && !reading) {
+		QTimer::singleShot(0, this, [this]() {
+			if (m_on->relist && !m_on->reading)
+				list_versions(true);
+		});
+	}
 }
 
 /* ------------------------------------------------------- what is shown */
 
-static void put_row(QTableWidget *t, const QStringList &cells, const QString &find)
+/* A ROW'S WORDS, made as it is drawn or looked in. */
+QString fzn_catalog_view::row_words(const fzn_catalog_row &r, int column) const
 {
-	const int row = t->rowCount();
+	if (r.kind == fzn_catalog_row::UNSET) {
+		const catalog_unset &u = m_on->told[r.unset];
 
-	t->insertRow(row);
-	for (int c = 0; c < cells.size(); c++)
-		t->setItem(row, c, new QTableWidgetItem(cells[c]));
-	if (!find.isEmpty())
-		t->setRowHidden(row, !cells[0].contains(find, Qt::CaseInsensitive));
+		if (column == 0)
+			return u.path.isEmpty() ? tr("(the top folder)") : u.path;
+		if (column == 1)
+			return (u.read ? step_words(u.what) : unset_words(u.what))
+			       + (u.detail.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(u.detail));
+		return u.error ? QString::fromLocal8Bit(strerror(u.error)) : u.read ? QString() : tr("it reads back otherwise");
+	}
+	if (column == 0)
+		return r.path_len ? QString::fromUtf8(r.path, (qsizetype)r.path_len) : tr("(the top folder)");
+	if (r.kind == fzn_catalog_row::PATH) {
+		switch (column) {
+		case 1:
+			return r.step ? step_words(r.step)
+			              : type_words((fzn_file_catalog_type_t)r.type) + (r.mount ? tr(", mounted") : QString());
+		case 2:
+			return r.step                                ? QString()
+			       : r.type == FZN_FILE_CATALOG_REGULAR ? fzn_size_words(r.size)
+			       : r.type == FZN_FILE_CATALOG_SYMLINK
+			               ? QString::fromUtf8(r.path + r.path_len, (qsizetype)r.target_len)
+			               : QString();
+		default: return r.step ? QString() : when_words(r.modified);
+		}
+	}
+	if (column == 1)
+		return r.kind == fzn_catalog_row::GONE ? tr("gone") : r.kind == fzn_catalog_row::ADDED ? tr("added") : tr("changed");
+	return r.kind == fzn_catalog_row::CHANGED ? diff_words(r.differs) : r.step ? step_words(r.step) : QString();
 }
 
-static void rows_for(QTableWidget *t, QLineEdit *find, const QStringList &heads, const QString &name)
+static fzn_catalog_row row_of(const fzn_file_catalog_entry_t *e, int kind, uint64_t at)
 {
-	t->setRowCount(0);
-	t->setColumnCount(heads.size());
-	t->setHorizontalHeaderLabels(heads);
-	for (int c = 1; c < heads.size() - 1; c++)
-		t->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
-	t->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
-	t->setColumnWidth(0, t->fontMetrics().averageCharWidth()
-	                             * (fzn_phone_layout(t->parentWidget() ? t->parentWidget()->width() : 900) ? 16 : 32));
+	fzn_catalog_row r;
+
+	r.kind = (uint8_t)kind;
+	r.at = at;
+	r.step = (uint8_t)e->step;
+	r.type = (uint8_t)e->type;
+	r.mount = (uint8_t)(e->mount != 0);
+	r.size = e->size;
+	r.modified = e->mtime.s;
+	r.link = e->step ? 0 : e->link_group;
+	return r;
+}
+
+/* THE ROWS BEGUN, their columns as wide as what they will hold: measured
+ * here by its longest words, as nobody can ask a million rows. */
+void fzn_catalog_view::begin_rows(int mode, const QStringList &heads, const QString &name)
+{
+	const QFontMetrics fm = m_rows->fontMetrics();
+	int middle = 0;
+
+	close_detail();
+	m_on->look->cancel();
+	m_on->mode = (decltype(m_on->mode))mode;
+	m_on->rows->begin(heads);
+	m_on->rows->find(m_find->text());
+	m_rows->setAccessibleName(name);
 	for (int c = 0; c < heads.size(); c++)
-		t->setColumnHidden(c, false);
-	t->setAccessibleName(name);
-	t->show();
-	find->show();
+		m_rows->setColumnHidden(c, false);
+	if (mode == fzn_gui_catalog::PATHS) {
+		for (int t = FZN_FILE_CATALOG_REGULAR; t <= FZN_FILE_CATALOG_SOCKET; t++)
+			middle = qMax(middle, fm.horizontalAdvance(type_words((fzn_file_catalog_type_t)t)));
+		m_rows->setColumnWidth(2, fm.horizontalAdvance(fzn_size_words(1023ull * 1024ull * 1024ull)) + 2 * fm.averageCharWidth());
+	} else if (mode == fzn_gui_catalog::CHANGES) {
+		for (const QString &w : { tr("gone"), tr("added"), tr("changed"), heads[1] })
+			middle = qMax(middle, fm.horizontalAdvance(w));
+	} else {
+		middle = fm.averageCharWidth() * 30;
+	}
+	m_rows->setColumnWidth(1, middle + 2 * fm.averageCharWidth());
+	fold_columns(width());
+	m_rows->show();
+	m_find->show();
+}
+
+/* WHAT A FIND HAS NOT YET LOOKED IN, looked in: now, and in steps where that
+ * is not all. */
+void fzn_catalog_view::look()
+{
+	if (m_on->looking || !m_on->rows->match(FIND_ROWS))
+		return;
+	m_on->looking = true;
+	m_on->look->start(
+	        [this]() {
+		        if (m_on->rows->match(FIND_ROWS))
+			        return (int)FZN_WORK_MORE;
+		        m_on->looking = false;
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this]() { m_on->looking = false; });
 }
 
 bool fzn_catalog_view::show_paths()
@@ -1000,16 +1211,16 @@ bool fzn_catalog_view::show_paths()
 		return false;
 	}
 	m_on->a_open = true;
-	m_on->mode = fzn_gui_catalog::PATHS;
 	m_on->na = n[0];
 	m_on->done = m_on->found = 0;
 	m_on->of = 0;
 	for (const auto &v : std::as_const(m_on->all))
 		if (v.number == n[0])
 			m_on->of = v.paths + v.unread;
-	rows_for(m_rows, m_find, { tr("Path"), tr("Type"), tr("Size"), tr("Modified") },
-	         tr("The files of version %1").arg(n[0]));
-	m_rows->setColumnHidden(3, fzn_phone_layout(width()));
+	m_on->now = n[0];
+	m_on->was = 0;
+	begin_rows(fzn_gui_catalog::PATHS, { tr("Path"), tr("Type"), tr("Size"), tr("Modified") },
+	           tr("The files of version %1").arg(n[0]));
 	m_progress->setRange(0, (int)qMin<uint64_t>(m_on->of, INT32_MAX));
 	m_progress->setValue(0);
 	m_status->setText(tr("Reading the files of version %1...").arg(n[0]));
@@ -1029,35 +1240,30 @@ bool fzn_catalog_view::show_paths()
 int fzn_catalog_view::step_paths()
 {
 	auto *on = m_on;
-	const QString find = m_find->text();
-	unsigned i = 0;
+	QElapsedTimer t;
 
+	t.start();
 	m_progress->show();
 	m_stop->show();
-	for (; i < STEP_ITEMS && (on->ra = fzn_file_catalog_reader_next(&on->a, &on->ea)) == 1; i++) {
+	on->ra = 1;
+	for (unsigned i = 0; (i % 128u || t.elapsed() < STEP_MS) && (on->ra = fzn_file_catalog_reader_next(&on->a, &on->ea)) == 1;
+	     i++) {
 		const fzn_file_catalog_entry_t *e = on->ea;
 
 		on->done++;
-		if (e->step) {
-			put_row(m_rows, { path_words(e), step_words(e->step), QString(), QString() }, find);
-			continue;
-		}
-		put_row(m_rows,
-		        { path_words(e), type_words(e->type) + (e->mount ? tr(", mounted") : QString()),
-		          e->type == FZN_FILE_CATALOG_REGULAR ? fzn_size_words(e->size)
-		          : e->type == FZN_FILE_CATALOG_SYMLINK ? QString::fromUtf8(e->target, (int)e->target_len)
-		                                                : QString(),
-		          when_words(e->mtime.s) },
-		        find);
+		on->rows->add(row_of(e, fzn_catalog_row::PATH, on->a.item_at), e->path, e->path_len, e->target,
+		              !e->step && e->type == FZN_FILE_CATALOG_SYMLINK ? e->target_len : 0);
 	}
+	on->rows->flush();
+	look();
 	m_progress->setValue((int)qMin<uint64_t>(on->done, INT32_MAX));
 	if (on->ra == 1)
 		return FZN_WORK_MORE;
 	fzn_file_catalog_reader_close(&on->a);
 	on->a_open = false;
 	on->reading = false;
-	m_progress->hide();
-	m_stop->setVisible(restoring());
+	m_progress->setVisible(m_on->working);
+	m_stop->setVisible(m_on->working);
 	if (on->ra < 0)
 		say(tr("Version %1 could not be read to its end: %2")
 		            .arg(on->na)
@@ -1094,7 +1300,6 @@ bool fzn_catalog_view::show_changes()
 		return false;
 	}
 	m_on->b_open = true;
-	m_on->mode = fzn_gui_catalog::CHANGES;
 	m_on->na = from;
 	m_on->nb = to;
 	m_on->done = m_on->found = 0;
@@ -1104,8 +1309,10 @@ bool fzn_catalog_view::show_changes()
 			m_on->of = v.paths + v.unread;
 	m_on->ra = fzn_file_catalog_reader_next(&m_on->a, &m_on->ea);
 	m_on->rb = fzn_file_catalog_reader_next(&m_on->b, &m_on->eb);
-	rows_for(m_rows, m_find, { tr("Path"), tr("Change"), tr("What") },
-	         tr("What changed from version %1 to %2").arg(from).arg(to));
+	m_on->now = to;
+	m_on->was = from;
+	begin_rows(fzn_gui_catalog::CHANGES, { tr("Path"), tr("Change"), tr("What") },
+	           tr("What changed from version %1 to %2").arg(from).arg(to));
 	m_progress->setRange(0, (int)qMin<uint64_t>(m_on->of, INT32_MAX));
 	m_progress->setValue(0);
 	m_status->setText(tr("Comparing version %1 with %2...").arg(from).arg(to));
@@ -1124,23 +1331,24 @@ bool fzn_catalog_view::show_changes()
 }
 
 /* ONE STEP OF A COMPARISON: the two versions merged as the sorted lists
- * they are, as `catalog-diff` does, up to STEP_ITEMS paths at a time. */
+ * they are, as `catalog-diff` does, for STEP_MS at a time. */
 int fzn_catalog_view::step_changes()
 {
 	auto *on = m_on;
-	const QString find = m_find->text();
+	QElapsedTimer t;
 
+	t.start();
 	m_progress->show();
 	m_stop->show();
-	for (unsigned i = 0; i < STEP_ITEMS && (on->ra == 1 || on->rb == 1); i++) {
+	for (unsigned i = 0; (i % 128u || t.elapsed() < STEP_MS) && (on->ra == 1 || on->rb == 1); i++) {
 		const int c = on->ra != 1 ? 1 : on->rb != 1 ? -1 : item_cmp(on->ea, on->eb);
 
 		if (c < 0) {
-			put_row(m_rows, { path_words(on->ea), tr("gone"), on->ea->step ? step_words(on->ea->step) : QString() }, find);
+			on->rows->add(row_of(on->ea, fzn_catalog_row::GONE, on->a.item_at), on->ea->path, on->ea->path_len);
 			on->found++;
 			on->ra = fzn_file_catalog_reader_next(&on->a, &on->ea);
 		} else if (c > 0) {
-			put_row(m_rows, { path_words(on->eb), tr("added"), on->eb->step ? step_words(on->eb->step) : QString() }, find);
+			on->rows->add(row_of(on->eb, fzn_catalog_row::ADDED, on->b.item_at), on->eb->path, on->eb->path_len);
 			on->found++;
 			on->done++;
 			on->rb = fzn_file_catalog_reader_next(&on->b, &on->eb);
@@ -1148,7 +1356,11 @@ int fzn_catalog_view::step_changes()
 			const uint32_t d = fzn_file_catalog_differs(on->ea, on->eb) & FZN_FILE_CATALOG_DIFF_STATE;
 
 			if (d) {
-				put_row(m_rows, { path_words(on->ea), tr("changed"), diff_words(d) }, find);
+				fzn_catalog_row r = row_of(on->eb, fzn_catalog_row::CHANGED, on->b.item_at);
+
+				r.was_at = on->a.item_at;
+				r.differs = d;
+				on->rows->add(r, on->eb->path, on->eb->path_len);
 				on->found++;
 			}
 			on->done++;
@@ -1156,6 +1368,8 @@ int fzn_catalog_view::step_changes()
 			on->rb = fzn_file_catalog_reader_next(&on->b, &on->eb);
 		}
 	}
+	on->rows->flush();
+	look();
 	m_progress->setValue((int)qMin<uint64_t>(on->done, INT32_MAX));
 	if (on->ra == 1 || on->rb == 1)
 		return FZN_WORK_MORE;
@@ -1163,8 +1377,8 @@ int fzn_catalog_view::step_changes()
 	fzn_file_catalog_reader_close(&on->b);
 	on->a_open = on->b_open = false;
 	on->reading = false;
-	m_progress->hide();
-	m_stop->setVisible(restoring());
+	m_progress->setVisible(m_on->working);
+	m_stop->setVisible(m_on->working);
 	if (on->ra < 0 || on->rb < 0)
 		say(tr("A version could not be read to its end: %1")
 		            .arg(QString::fromUtf8(fzn_file_catalog_err_str((fzn_file_catalog_err_t)(on->ra < 0 ? on->ra : on->rb)))));
@@ -1178,13 +1392,13 @@ int fzn_catalog_view::step_changes()
 
 void fzn_catalog_view::set_find(const QString &text)
 {
-	if (m_find->text() != text)
+	if (m_find->text() != text) {
 		m_find->setText(text); /* comes back here */
-	for (int r = 0; r < m_rows->rowCount(); r++) {
-		const QTableWidgetItem *it = m_rows->item(r, 0);
-
-		m_rows->setRowHidden(r, !text.isEmpty() && !(it && it->text().contains(text, Qt::CaseInsensitive)));
+		return;
 	}
+	m_on->look->cancel();
+	m_on->rows->find(text);
+	look();
 }
 
 QStringList fzn_catalog_view::shown() const
@@ -1193,11 +1407,11 @@ QStringList fzn_catalog_view::shown() const
 
 	if (m_rows->isHidden())
 		return out;
-	for (int r = 0; r < m_rows->rowCount(); r++) {
+	for (int r = 0; r < m_on->rows->rowCount(); r++) {
 		QStringList cells;
 
-		for (int c = 0; c < m_rows->columnCount(); c++)
-			cells << (m_rows->item(r, c) ? m_rows->item(r, c)->text() : QString());
+		for (int c = 0; c < m_on->rows->columnCount(); c++)
+			cells << row_words(*m_on->rows->row(r), c);
 		while (!cells.isEmpty() && cells.last().isEmpty())
 			cells.removeLast();
 		out << cells.join(QStringLiteral(" | "));
@@ -1205,23 +1419,179 @@ QStringList fzn_catalog_view::shown() const
 	return out;
 }
 
-int fzn_catalog_view::visible_rows() const
-{
-	int n = 0;
+int fzn_catalog_view::visible_rows() const { return m_rows->isHidden() ? 0 : m_on->rows->rowCount(); }
 
-	for (int r = 0; r < m_rows->rowCount(); r++)
-		n += !m_rows->isRowHidden(r);
-	return n;
+/* ------------------------------------------------- one path's facts */
+
+void fzn_catalog_view::choose_path(int row)
+{
+	m_rows->clearSelection();
+	m_rows->selectRow(row);
 }
 
-/* ------------------------------------------------------------ restore */
+/* AN ITEM OF A VERSION READ AGAIN where the row says it is: its facts. The
+ * version was read to its end to list it, or is being. */
+static bool facts_at(const fzn_file_catalog_store_t *store, uint64_t number, uint64_t at, QList<fzn_catalog_fact> *facts,
+                     bool *folder, QString *why)
+{
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_entry_t *e = nullptr;
+	const fzn_file_catalog_err_t err = fzn_file_catalog_reader_open(store, number, &r);
+	int rc;
+
+	if (err != FZN_FILE_CATALOG_OK) {
+		*why = QString::fromUtf8(fzn_file_catalog_err_str(err));
+		return false;
+	}
+	rc = fzn_file_catalog_reader_at(&r, at, &e);
+	if (rc != 1)
+		*why = QString::fromUtf8(fzn_file_catalog_err_str(rc < 0 ? (fzn_file_catalog_err_t)rc : FZN_FILE_CATALOG_ERR_DAMAGED));
+	else if (e->step)
+		facts->append({ fzn_catalog_view::tr("Not kept whole"),
+		                e->error ? QStringLiteral("%1: %2").arg(step_words(e->step), QString::fromLocal8Bit(strerror((int)e->error)))
+		                         : step_words(e->step) });
+	else {
+		*facts = fzn_catalog_facts(e, type_words(e->type));
+		*folder = e->type == FZN_FILE_CATALOG_DIRECTORY;
+	}
+	fzn_file_catalog_reader_close(&r);
+	return rc == 1;
+}
+
+/* THE PATH CHOSEN, all that is kept of it: beside the rows, or over the
+ * view at a phone's width. */
+void fzn_catalog_view::show_detail()
+{
+	const QModelIndexList picked = m_rows->selectionModel()->selectedRows();
+	const fzn_catalog_row *r = picked.isEmpty() ? nullptr : m_on->rows->row(picked.first().row());
+	auto &c = m_on->chosen;
+	QString why;
+
+	if (!r)
+		return;
+	c.path = QByteArray(r->path, (qsizetype)r->path_len);
+	c.facts.clear();
+	c.number = c.was = 0;
+	c.folder = false;
+	if (r->kind == fzn_catalog_row::UNSET) {
+		const QStringList heads{ tr("What"), tr("Why") };
+
+		c.path = m_on->told[r->unset].path.toUtf8();
+		for (int i = 1; i < 3; i++)
+			if (!row_words(*r, i).isEmpty())
+				c.facts.append({ heads[i - 1], row_words(*r, i) });
+	} else if (!m_on->open) {
+		return;
+	} else {
+		const uint64_t of = r->kind == fzn_catalog_row::GONE ? m_on->was : m_on->now;
+		QList<fzn_catalog_fact> before;
+		bool was_folder = false;
+
+		if (!facts_at(&m_on->store, of, r->at, &c.facts, &c.folder, &why)
+		    || (r->kind == fzn_catalog_row::CHANGED && !facts_at(&m_on->store, m_on->was, r->was_at, &before, &was_folder, &why))) {
+			say(tr("%1 could not be read in version %2: %3").arg(path_words(c.path)).arg(of).arg(why));
+			return;
+		}
+		if (r->kind == fzn_catalog_row::CHANGED) {
+			c.facts = fzn_catalog_moved(before, c.facts);
+			c.was = m_on->was;
+		}
+		/* ITS OTHER NAMES, where the rows are all of the version's. */
+		if (r->link && r->kind == fzn_catalog_row::PATH) {
+			QStringList names;
+
+			for (const auto &o : m_on->rows->all())
+				if (o.link == r->link && &o != r && names.size() < FZN_CATALOG_FACT_LINES)
+					names << QString::fromUtf8(o.path, (qsizetype)o.path_len);
+			if (!names.isEmpty())
+				c.facts.append({ tr("The same file"), names.join(QLatin1Char('\n')) });
+		}
+		if (!r->step)
+			c.number = of;
+	}
+	c.on = true;
+	log(tr("All that is kept of %1 shown.").arg(path_words(c.path)));
+	m_detail_name->setText(path_words(c.path));
+	m_detail_restore->setVisible(c.number != 0);
+	m_detail_restore->setText(c.was ? tr("Restore version %1's...").arg(c.number) : tr("Restore this..."));
+	m_detail_restore->setAccessibleName(tr("Restore %1 as it is in version %2").arg(path_words(c.path)).arg(c.number));
+	m_detail_was->setVisible(c.was != 0);
+	m_detail_was->setText(tr("Restore version %1's...").arg(c.was));
+	m_detail_was->setAccessibleName(tr("Restore %1 as it was in version %2").arg(path_words(c.path)).arg(c.was));
+	while (m_facts->rowCount())
+		m_facts->removeRow(0);
+	for (const auto &f : std::as_const(c.facts)) {
+		auto *value = new qtkit_wrapping_label(f.value, m_facts->parentWidget());
+
+		value->setTextFormat(Qt::PlainText);
+		value->setWordWrap(true);
+		value->offer_copy();
+		value->setAccessibleName(QStringLiteral("%1: %2").arg(f.name, f.value));
+		m_facts->addRow(fzn_plain_label(f.name, m_facts->parentWidget()), value);
+	}
+	place_detail();
+}
+
+/* WHETHER THE FACTS COVER THE VIEW: at a phone's width, and in a window as
+ * low as a terminal, where beside the rows there is room for a line of them. */
+bool fzn_catalog_view::detail_covers() const
+{
+	return fzn_phone_layout(width()) || height() < 30 * fontMetrics().lineSpacing();
+}
+
+/* WHERE THE FACTS STAND: beside the rows, two parts to their three; or over
+ * all of the view, Back closing them. */
+void fzn_catalog_view::place_detail()
+{
+	const bool cover = detail_covers();
+
+	if (!m_on->chosen.on)
+		return;
+	m_detail_close->setText(cover ? tr("Back") : tr("Close"));
+	m_detail_close->setAccessibleName(cover ? tr("Back to the paths") : tr("Close what is kept of this path"));
+	m_facts->setRowWrapPolicy(fzn_phone_layout(width()) ? QFormLayout::WrapLongRows : QFormLayout::DontWrapRows);
+	if (cover) {
+		m_middle->removeWidget(m_detail);
+		m_detail->setGeometry(rect());
+		if (m_detail->isHidden()) {
+			m_detail->show();
+			qtkit_note_open_sheet(m_detail);
+		}
+		m_detail->raise();
+	} else {
+		if (m_middle->indexOf(m_detail) < 0)
+			m_middle->addWidget(m_detail, 2);
+		m_detail->show();
+	}
+}
+
+void fzn_catalog_view::close_detail()
+{
+	m_on->chosen.on = false;
+	m_detail->hide();
+	m_rows->clearSelection();
+}
+
+QStringList fzn_catalog_view::detail() const
+{
+	QStringList out;
+
+	if (!m_on->chosen.on || m_detail->isHidden())
+		return out;
+	out << m_detail_name->text();
+	for (const auto &f : std::as_const(m_on->chosen.facts))
+		out << QStringLiteral("%1 | %2").arg(f.name, f.value);
+	return out;
+}
+
+/* ---------------------------------------------- a restore, and a scan */
 
 static void restore_unset(void *ctx, const char *path, fzn_file_catalog_unset_t what, const char *detail, int error)
 {
 	auto *on = static_cast<fzn_gui_catalog *>(ctx);
 	const std::lock_guard<std::mutex> held(on->lock);
 
-	on->unset.push_back({ QString::fromUtf8(path), detail ? QString::fromUtf8(detail) : QString(), (int)what, error });
+	on->unset.push_back({ QString::fromUtf8(path), detail ? QString::fromUtf8(detail) : QString(), (int)what, error, false });
 }
 
 static int restore_step(void *ctx, const fzn_file_catalog_restore_progress_t *p)
@@ -1235,122 +1605,304 @@ static int restore_step(void *ctx, const fzn_file_catalog_restore_progress_t *p)
 	return on->stop_asked ? 1 : 0;
 }
 
-/* VERSION CHOSEN MADE AGAIN IN `dir`, which must be empty: on a thread of
- * its own, with a store of its own, as the library does it in one call. */
+static void scan_unread(void *ctx, const char *path, int step, int error)
+{
+	auto *on = static_cast<fzn_gui_catalog *>(ctx);
+	const std::lock_guard<std::mutex> held(on->lock);
+
+	on->unset.push_back({ QString::fromUtf8(path), QString(), step, error, true });
+}
+
+static int scan_step(void *ctx, const fzn_file_catalog_scan_progress_t *p)
+{
+	auto *on = static_cast<fzn_gui_catalog *>(ctx);
+	{
+		const std::lock_guard<std::mutex> held(on->lock);
+
+		on->scanned = *p;
+	}
+	return on->stop_asked ? 1 : 0;
+}
+
+/* THE WORK ON ITS THREAD, with a store of its own: the library does each in
+ * one call. */
+static void work_whole(fzn_gui_catalog *on)
+{
+	const std::lock_guard<std::mutex> one(g_working);
+	const bool making = on->job == fzn_gui_catalog::SCAN;
+	fzn_file_catalog_store_t s;
+	fzn_file_catalog_err_t err;
+
+	memset(&s, 0, sizeof s);
+	errno = 0;
+	err = fzn_file_catalog_store_open(&s, on->store_dir.constData(), making, &on->hash, &on->aead, &on->rng);
+	if (err == FZN_FILE_CATALOG_OK) {
+		err = making ? fzn_file_catalog_scan_stepped(&s, on->tree.constData(), 0, 0, scan_unread, scan_step, on, &on->made)
+		             : fzn_file_catalog_restore_part(&s, on->number, on->part.constData(), on->target.constData(), restore_unset,
+		                                             restore_step, on, &on->result);
+		on->errnum = errno;
+		fzn_file_catalog_store_close(&s);
+	} else {
+		on->errnum = errno;
+	}
+	on->err = err;
+	on->finished = true;
+}
+
+void fzn_catalog_view::begin_work(int job)
+{
+	auto *on = m_on;
+
+	if (on->worker.joinable())
+		on->worker.join();
+	on->job = (decltype(on->job))job;
+	on->store_dir = on->dir.toUtf8();
+	on->stop_asked = false;
+	on->finished = false;
+	on->unset.clear();
+	memset(&on->progress, 0, sizeof on->progress);
+	on->progress.checking = 1;
+	memset(&on->scanned, 0, sizeof on->scanned);
+	memset(&on->result, 0, sizeof on->result);
+	memset(&on->made, 0, sizeof on->made);
+	on->err = FZN_FILE_CATALOG_OK;
+	on->errnum = 0;
+	on->worker = std::thread([on]() { work_whole(on); });
+	m_progress->setRange(0, 0);
+	m_progress->show();
+	m_stop->show();
+	m_stop->setEnabled(true);
+	on->working = true;
+	on->work->start([this]() { return poll_work(); });
+	shown_acts();
+}
+
+/* VERSION CHOSEN MADE AGAIN IN `dir`, which must be empty. */
 bool fzn_catalog_view::restore_to(const QString &dir)
 {
 	const QList<uint64_t> n = chosen_numbers(m_versions, m_on->all);
 	const QDir target(dir);
 
-	if (n.size() != 1 || restoring() || !m_on->open)
+	if (n.size() != 1 || m_on->working || !m_on->open)
 		return false;
 	if (target.exists() && !target.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {
 		say(tr("%1 is not empty. A version is made again only in an empty folder, so that nothing there is written over.")
 		            .arg(dir));
 		return false;
 	}
-	if (m_on->worker.joinable())
-		m_on->worker.join();
 	m_on->number = n[0];
+	m_on->part.clear();
 	m_on->target = QDir::cleanPath(dir).toUtf8();
-	m_on->store_dir = m_on->dir.toUtf8();
-	m_on->stop_asked = false;
-	m_on->finished = false;
-	m_on->unset.clear();
-	memset(&m_on->progress, 0, sizeof m_on->progress);
-	m_on->progress.checking = 1;
-	memset(&m_on->result, 0, sizeof m_on->result);
-	m_on->err = FZN_FILE_CATALOG_OK;
 	log(tr("Restoring version %1 of %2 into %3.").arg(n[0]).arg(m_on->dir, dir));
-	{
-		auto *on = m_on;
-
-		on->worker = std::thread([on]() {
-			const std::lock_guard<std::mutex> one(g_restoring);
-			fzn_file_catalog_store_t s;
-			fzn_file_catalog_err_t err;
-
-			memset(&s, 0, sizeof s);
-			err = fzn_file_catalog_store_open(&s, on->store_dir.constData(), 0, &on->hash, &on->aead, &on->rng);
-			if (err == FZN_FILE_CATALOG_OK) {
-				err = fzn_file_catalog_restore_stepped(&s, on->number, on->target.constData(), restore_unset, restore_step, on,
-				                                       &on->result);
-				fzn_file_catalog_store_close(&s);
-			}
-			on->err = err;
-			on->finished = true;
-		});
-	}
-	m_progress->setRange(0, 0);
-	m_progress->show();
-	m_stop->show();
 	m_status->setText(tr("Restoring version %1 into %2: checking the version first...").arg(n[0]).arg(dir));
-	m_on->restoring = true;
-	m_on->restore->start([this]() { return poll_restore(); });
-	shown_acts();
+	begin_work(fzn_gui_catalog::RESTORE);
 	return true;
 }
 
-/* WHERE THE RESTORE STANDS, read from its thread ten times a second. */
-int fzn_catalog_view::poll_restore()
+/* A NAME FREE IN `dir`: the path's own, or that with the version it is of --
+ * and a count where even that is there. Never one in use: what is there is
+ * never written over, and the library refuses it besides. */
+static QString free_name(const QString &dir, const QString &name, bool folder, uint64_t number)
+{
+	const QFileInfo parts(name);
+	/* `.profile` is a name and not an ending; nor has a folder one. */
+	const bool ends = !folder && !parts.completeBaseName().isEmpty() && !parts.suffix().isEmpty();
+	const QString stem = ends ? parts.completeBaseName() : name, end = ends ? QLatin1Char('.') + parts.suffix() : QString();
+	const auto there = [&dir](const QString &n) {
+		const QFileInfo at(dir + QLatin1Char('/') + n);
+
+		return at.exists() || at.isSymLink();
+	};
+	QString as = name;
+
+	for (int k = 1; there(as) && k < 10000; k++)
+		as = k == 1 ? fzn_catalog_view::tr("%1 (version %2)%3").arg(stem).arg(number).arg(end)
+		            : fzn_catalog_view::tr("%1 (version %2, %3)%4").arg(stem).arg(number).arg(k).arg(end);
+	return as;
+}
+
+/* THE PATH WHOSE FACTS ARE SHOWN, a file or a folder with all in it, made
+ * again in the folder `dir` by its own name, or beside what has it. */
+bool fzn_catalog_view::restore_path_to(const QString &dir, bool before)
+{
+	const auto &c = m_on->chosen;
+	const uint64_t number = before ? c.was : c.number;
+	const QString in = QDir::cleanPath(dir);
+	QString name = QString::fromUtf8(c.path.mid(c.path.lastIndexOf('/') + 1));
+
+	if (!c.on || !number || m_on->working || !m_on->open)
+		return false;
+	if (name.isEmpty())
+		name = QDir(m_on->root).dirName();
+	if (name.isEmpty())
+		name = tr("restored");
+	if (!QFileInfo(in).isDir()) {
+		say(tr("%1 is not a folder, so nothing is restored into it.").arg(dir));
+		return false;
+	}
+	m_on->number = number;
+	m_on->part = c.path;
+	m_on->target = (in == QStringLiteral("/") ? QString() : in).toUtf8() + '/' + free_name(in, name, c.folder, number).toUtf8();
+	log(tr("Restoring %1 of version %2 of %3 as %4.")
+	            .arg(path_words(c.path))
+	            .arg(number)
+	            .arg(m_on->dir, QString::fromUtf8(m_on->target)));
+	m_status->setText(tr("Restoring %1 of version %2: checking the version first...").arg(path_words(c.path)).arg(number));
+	/* COVERING THE VIEW, the facts cover where this is said. */
+	if (detail_covers())
+		close_detail();
+	begin_work(fzn_gui_catalog::RESTORE);
+	return true;
+}
+
+/* A VERSION MADE NOW of `tree`, sec 2133: what `fuzznet catalog-scan` does,
+ * its journal used where the node keeps one, on a thread and stopped at will,
+ * with nothing kept of a scan stopped but bytes the next would put. */
+bool fzn_catalog_view::make_version(const QString &tree)
+{
+	const QString dir = store(), of = QFileInfo(tree).canonicalFilePath();
+	const QFileInfo at(dir);
+
+	if (m_on->working || dir.isEmpty())
+		return false;
+	if (pulled_into(dir)) {
+		say(tr("The versions in %1 are copied from another device, which makes them; one made here would stand in the way of its "
+		       "next.")
+		            .arg(dir));
+		return false;
+	}
+	if (of.isEmpty() || !QFileInfo(of).isDir()) {
+		say(tr("%1 is not a folder here, so no version of it can be made.").arg(tree));
+		return false;
+	}
+	/* AN EMPTY FOLDER CHOSEN to keep versions in is made its owner's alone:
+	 * the library would refuse it, and they asked for versions there. */
+	if (at.isDir() && QDir(dir).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {
+		(void)QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+		log(tr("%1 is empty and made its owner's alone, to keep versions in.").arg(dir));
+	} else if (!at.exists() && !QDir().mkpath(at.path())) {
+		say(tr("%1 could not be made, so there is nowhere to keep a version.").arg(at.path()));
+		return false;
+	}
+	m_on->tree = of.toUtf8();
+	m_on->about = 0;
+	for (const auto &v : std::as_const(m_on->all))
+		if (!v.damaged && !m_on->about)
+			m_on->about = v.paths;
+	log(tr("Making a version of %1 in %2.").arg(of, dir));
+	m_status->setText(tr("Making a version of %1...").arg(of));
+	begin_work(fzn_gui_catalog::SCAN);
+	return true;
+}
+
+/* WHERE THE WORK STANDS, read from its thread ten times a second. */
+int fzn_catalog_view::poll_work()
 {
 	fzn_file_catalog_restore_progress_t p;
+	fzn_file_catalog_scan_progress_t s;
 
 	if (m_on->finished) {
-		end_restore();
+		m_on->job == fzn_gui_catalog::SCAN ? end_scan() : end_restore();
 		return FZN_WORK_DONE;
 	}
 	{
 		const std::lock_guard<std::mutex> held(m_on->lock);
 
 		p = m_on->progress;
+		s = m_on->scanned;
+	}
+	/* WHILE A VERSION IS READ for its files, the bar is the reading's. */
+	if (making()) {
+		const QString tree = QString::fromUtf8(m_on->tree), read = fzn_size_words(s.bytes_read);
+		const QString paths = QLocale().toString((qulonglong)s.entries);
+
+		if (!m_on->reading) {
+			/* HOW MANY THERE ARE is known only of the last version. */
+			m_progress->setRange(0, m_on->about && !s.finishing ? 1000 : 0);
+			if (m_on->about)
+				m_progress->setValue((int)qMin<uint64_t>(1000u * s.entries / m_on->about, 1000u));
+		}
+		m_stop->setEnabled(!s.finishing || m_on->reading);
+		m_status->setText(s.finishing    ? tr("Making a version of %1: every path is read, and it is being written down.").arg(tree)
+		                  : m_on->about ? tr("Making a version of %1: %2 of about %3 paths, %4 read.")
+		                                          .arg(tree, paths, QLocale().toString((qulonglong)m_on->about), read)
+		                                : tr("Making the first version of %1: %2 paths so far, %3 read.").arg(tree, paths, read));
+		return FZN_WORK_WAIT;
 	}
 	if (!p.checking && p.entries_total) {
-		m_progress->setRange(0, 1000);
-		m_progress->setValue((int)(1000u * (p.bytes_total ? (double)p.bytes / (double)p.bytes_total
-		                                                  : (double)p.entries / (double)p.entries_total)));
-		m_status->setText(tr("Restoring version %1 into %2: %3 of %n path(s), %4 of %5.", nullptr, (int)p.entries_total)
-		                          .arg(m_on->number)
-		                          .arg(QString::fromUtf8(m_on->target))
-		                          .arg(p.entries)
-		                          .arg(fzn_size_words(p.bytes), fzn_size_words(p.bytes_total)));
+		const QString counted = tr("%1 of %n path(s), %2 of %3", nullptr, (int)p.entries_total)
+		                                .arg(p.entries)
+		                                .arg(fzn_size_words(p.bytes), fzn_size_words(p.bytes_total));
+
+		if (!m_on->reading) {
+			m_progress->setRange(0, 1000);
+			m_progress->setValue((int)(1000u * (p.bytes_total ? (double)p.bytes / (double)p.bytes_total
+			                                                  : (double)p.entries / (double)p.entries_total)));
+		}
+		m_status->setText(m_on->part.isEmpty() ? tr("Restoring version %1 into %2: %3.")
+		                                                 .arg(m_on->number)
+		                                                 .arg(QString::fromUtf8(m_on->target), counted)
+		                                       : tr("Restoring %1 of version %2: %3.")
+		                                                 .arg(path_words(m_on->part))
+		                                                 .arg(m_on->number)
+		                                                 .arg(counted));
 	}
 	return FZN_WORK_WAIT;
 }
 
-void fzn_catalog_view::end_restore()
+/* THE THREAD OVER, and what it could not set or read listed below, each in
+ * a row, as the command line says each. */
+void fzn_catalog_view::end_work(const QStringList &heads, const QString &name)
 {
-	const QString dir = QString::fromUtf8(m_on->target);
-
 	m_on->worker.join();
-	m_on->restoring = false;
-	m_progress->hide();
-	m_stop->setVisible(m_on->reading);
+	m_on->working = false;
+	m_stop->setEnabled(true);
 	if (!m_on->unset.empty()) {
-		/* WHAT COULD NOT BE SET, each in a row below, as the command line
-		 * says each. */
 		if (m_on->reading)
 			m_on->read->cancel();
-		m_on->mode = fzn_gui_catalog::UNSET;
-		rows_for(m_rows, m_find, { tr("Path"), tr("Not set"), tr("Why") }, tr("What the restore could not set"));
-		for (const auto &u : m_on->unset)
-			put_row(m_rows,
-			        { u.path.isEmpty() ? tr("(the top folder)") : u.path,
-			          unset_words(u.what) + (u.detail.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(u.detail)),
-			          u.error ? QString::fromLocal8Bit(strerror(u.error)) : tr("it reads back otherwise") },
-			        m_find->text());
+		m_on->told = std::move(m_on->unset);
+		m_on->unset.clear();
+		begin_rows(fzn_gui_catalog::UNSET, heads, name);
+		for (size_t i = 0; i < m_on->told.size(); i++) {
+			fzn_catalog_row r;
+
+			r.kind = fzn_catalog_row::UNSET;
+			r.unset = (uint32_t)i;
+			m_on->rows->add(r, nullptr, 0);
+		}
+		m_on->rows->flush();
+		look();
 	}
+	m_progress->setVisible(m_on->reading);
+	m_stop->setVisible(m_on->reading);
+}
+
+void fzn_catalog_view::end_restore()
+{
+	const QString dir = QString::fromUtf8(m_on->target), part = path_words(m_on->part);
+	const bool whole = m_on->part.isEmpty();
+
+	end_work({ tr("Path"), tr("Not set"), tr("Why") }, tr("What the restore could not set"));
 	switch (m_on->err) {
 	case FZN_FILE_CATALOG_OK:
-		say(tr("Version %1 is made again in %2, every attribute set: %n path(s).", nullptr, (int)m_on->result.entries)
-		            .arg(m_on->number)
-		            .arg(dir));
+		say(whole ? tr("Version %1 is made again in %2, every attribute set: %n path(s).", nullptr, (int)m_on->result.entries)
+		                    .arg(m_on->number)
+		                    .arg(dir)
+		          : tr("%1 of version %2 is made again as %3, every attribute set: %n path(s).", nullptr,
+		               (int)m_on->result.entries)
+		                    .arg(part)
+		                    .arg(m_on->number)
+		                    .arg(dir));
 		break;
 	case FZN_FILE_CATALOG_ERR_INCOMPLETE:
-		say(tr("Version %1 is made again in %2, but %n thing(s) could not be set, each listed. Without being root, another's "
-		       "ownership, devices and some attributes cannot be.",
-		       nullptr, (int)m_on->result.unset)
-		            .arg(m_on->number)
+		say((whole ? tr("Version %1 is made again in %2, but %n thing(s) could not be set, each listed. Without being root, another's "
+		                "ownership, devices and some attributes cannot be.",
+		                nullptr, (int)m_on->result.unset)
+		                     .arg(m_on->number)
+		           : tr("%1 is made again as %2, but %n thing(s) could not be set, each listed. Without being root, another's "
+		                "ownership, devices and some attributes cannot be.",
+		                nullptr, (int)m_on->result.unset)
+		                     .arg(part))
 		            .arg(dir));
 		break;
 	case FZN_FILE_CATALOG_ERR_STOPPED:
@@ -1358,7 +1910,8 @@ void fzn_catalog_view::end_restore()
 		                            : tr("Stopped. What was made so far is left in %1.").arg(dir));
 		break;
 	case FZN_FILE_CATALOG_ERR_TARGET:
-		say(tr("%1 is not empty, so nothing was restored.").arg(dir));
+		say(whole ? tr("%1 is not empty, so nothing was restored.").arg(dir)
+		          : tr("%1 is there already, so nothing was restored.").arg(dir));
 		break;
 	default:
 		say(tr("Nothing restored into %1: %2").arg(dir, QString::fromUtf8(fzn_file_catalog_err_str(m_on->err))));
@@ -1367,17 +1920,68 @@ void fzn_catalog_view::end_restore()
 	shown_acts();
 }
 
+void fzn_catalog_view::end_scan()
+{
+	const QString tree = QString::fromUtf8(m_on->tree), dir = QString::fromUtf8(m_on->store_dir);
+	const auto &r = m_on->made;
+	QString missed;
+
+	end_work({ tr("Path"), tr("Not read"), tr("Why") }, tr("What the new version could not read"));
+	if (r.unread)
+		missed = QLatin1Char(' ') + tr("%n thing(s) could not be read, each listed.", nullptr, (int)r.unread);
+	switch (m_on->err) {
+	case FZN_FILE_CATALOG_OK:
+	case FZN_FILE_CATALOG_ERR_INCOMPLETE:
+		/* LISTED once nothing is being read; what is shown below stays. */
+		m_on->relist = r.number != 0;
+		if (r.number == 1u)
+			say(tr("Version 1 of %1 is made: %n path(s).", nullptr, (int)r.entries).arg(tree) + missed);
+		else if (r.number)
+			say(tr("Version %1 of %2 is made: %n path(s) changed since the one before.", nullptr, (int)r.changed)
+			            .arg(r.number)
+			            .arg(tree)
+			    + missed);
+		else
+			say(tr("Nothing in %1 has changed since its newest version, so none was made.").arg(tree) + missed);
+		break;
+	case FZN_FILE_CATALOG_ERR_STOPPED:
+		say(tr("Stopped. No version was made, and those there are as they were."));
+		break;
+	case FZN_FILE_CATALOG_ERR_BUSY:
+		say(tr("No version was made: another is being made in %1 now.").arg(dir));
+		break;
+	case FZN_FILE_CATALOG_ERR_ROOT:
+		say(tr("No version was made: %1 keeps those of another folder.").arg(dir));
+		break;
+	case FZN_FILE_CATALOG_ERR_EXPOSED:
+		say(tr("No version was made: others could read or change %1. It must be a folder of yours alone.").arg(dir));
+		break;
+	case FZN_FILE_CATALOG_ERR_STORE:
+		say(tr("No version was made: %1").arg(m_on->errnum ? QString::fromLocal8Bit(strerror(m_on->errnum))
+		                                                    : QString::fromUtf8(fzn_file_catalog_err_str(m_on->err))));
+		break;
+	default:
+		say(tr("No version was made: %1").arg(QString::fromUtf8(fzn_file_catalog_err_str(m_on->err))));
+		break;
+	}
+	shown_acts();
+}
+
+/* THE READING UNDER WAY ends first, and with none the restore or the scan:
+ * each has a Stop when both run, one after the other. */
 void fzn_catalog_view::stop()
 {
-	if (restoring()) {
-		m_on->stop_asked = true;
-		log(tr("Stopping the restore into %1.").arg(QString::fromUtf8(m_on->target)));
-	}
 	if (m_on->reading) {
 		m_on->read->cancel();
-		m_progress->setVisible(restoring());
-		m_stop->setVisible(restoring());
+		m_progress->setVisible(m_on->working);
+		m_stop->setVisible(m_on->working);
 		shown_acts();
+		return;
+	}
+	if (m_on->working) {
+		m_on->stop_asked = true;
+		log(making() ? tr("Stopping the version of %1.").arg(QString::fromUtf8(m_on->tree))
+		             : tr("Stopping the restore into %1.").arg(QString::fromUtf8(m_on->target)));
 	}
 }
 
@@ -1460,15 +2064,20 @@ bool fzn_catalog_view::pull(int host, const QString &root, const QString &into)
 		log(m_pull_status->text());
 		return false;
 	}
-	m_on->pulling = true;
-	m_on->pull_root = of;
-	m_on->pull_into = to;
-	m_on->pull_host = m_on->hosts[host].name;
-	m_pull->setEnabled(false);
+	follow_pull(m_on->hosts[host].name, of, to);
 	m_pull_status->setText(tr("Asking %1 for its newest version of %2...").arg(m_on->pull_host, of));
 	log(m_pull_status->text());
-	m_pull_timer->start();
 	return true;
+}
+
+void fzn_catalog_view::follow_pull(const QString &host, const QString &root, const QString &into)
+{
+	m_on->pulling = true;
+	m_on->pull_root = root;
+	m_on->pull_into = into;
+	m_on->pull_host = host;
+	m_pull->setEnabled(false);
+	m_pull_timer->start();
 }
 
 void fzn_catalog_view::tick()
@@ -1487,9 +2096,11 @@ void fzn_catalog_view::tick()
 	switch (st.stage) {
 	case FZN_RPC_CATALOG_IDLE:
 	case FZN_RPC_CATALOG_ASKING:
-	case FZN_RPC_CATALOG_LISTING:
-	case FZN_RPC_CATALOG_VERSION:
 		m_pull_status->setText(tr("Asking %1 for its newest version of %2...").arg(m_on->pull_host, m_on->pull_root));
+		return;
+	case FZN_RPC_CATALOG_VERSION:
+	case FZN_RPC_CATALOG_LISTING:
+		m_pull_status->setText(tr("Reading what version %1 from %2 holds...").arg(st.number).arg(m_on->pull_host));
 		return;
 	case FZN_RPC_CATALOG_PIECES:
 		m_pull_status->setText(tr("Copying version %1 from %2: %3 of %4.")
@@ -1507,12 +2118,25 @@ void fzn_catalog_view::tick()
 		                               .arg(m_on->pull_host, QString::fromUtf8(st.why)));
 		break;
 	}
+	end_pull();
+	if (st.stage != FZN_RPC_CATALOG_DONE)
+		return;
+	/* ITS VERSIONS SHOWN, unless a restore or a scan is at work in the store
+	 * chosen: then it is only one more to choose. */
+	if (!m_on->working) {
+		set_store(m_on->pull_into);
+	} else if (m_store->findData(m_on->pull_into) < 0) {
+		m_on->extra << m_on->pull_into;
+		m_store->addItem(m_on->pull_into, m_on->pull_into);
+	}
+}
+
+void fzn_catalog_view::end_pull()
+{
 	log(m_pull_status->text());
 	m_on->pulling = false;
 	m_pull_timer->stop();
 	m_pull->setEnabled(true);
-	if (st.stage == FZN_RPC_CATALOG_DONE)
-		set_store(m_on->pull_into);
 }
 
 QString fzn_catalog_view::pull_status() const { return m_pull_status->text(); }
@@ -1528,6 +2152,14 @@ void fzn_catalog_view::resizeEvent(QResizeEvent *event)
 	const bool narrow = fzn_phone_layout(event->size().width());
 
 	m_versions->setColumnHidden(3, narrow);
+	fold_columns(event->size().width());
+	place_detail();
+}
+
+void fzn_catalog_view::fold_columns(int wide)
+{
+	const bool narrow = fzn_phone_layout(wide);
+
 	m_rows->setColumnWidth(0, m_rows->fontMetrics().averageCharWidth() * (narrow ? 16 : 32));
 	if (m_on->mode == fzn_gui_catalog::PATHS)
 		m_rows->setColumnHidden(3, narrow);
