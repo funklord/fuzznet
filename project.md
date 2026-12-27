@@ -107055,7 +107055,10 @@ the live scripts, which most landings run only those they change of.
   callers did not look whether the line was taken (secs 2020, 2050). `live_other_user` c.
 - **A null array given to qsort in three places** (3ed3a36d): a host with a sibling and no estate
   setting, since 85a6902c, at every digest; a bucket a peer lists nothing of; contacts counted
-  with no room. The first stopped every sanitized daemon with a sibling.
+  with no room. The first stopped every sanitized daemon with a sibling. **And to memset in a
+  fourth**: a trash emptied with nobody to ask, before anybody was, whose table is grown since
+  0c751aba (sec 2088). `sancheck` run past its first failure found it, in `notes_test` and
+  `notebook_view_test`.
 - **A call's sound counted its turns by the node's answers** (4e9687f3), so a node refusing held a
   lost device's reopening still; and a microphone allowed as the call ended was opened again.
 - **serve_test leaked its own state** (b6393a5a), and `sancheck` stopped there: the 115 binaries
@@ -107066,7 +107069,8 @@ after it* (the first): no other reader of the silent rows compares before and af
 make a thing, one tells of it* (the second): `tcp_via` makes its bridge again the same way, but
 only where the bridge's own process died, which its loss does not do; left. *A result read on
 one of two paths* (the third): every taken line goes by the one function, whose two paths both
-look now. The 84 qsort calls were read.
+look now. Every qsort outside the
+tests was read, and each memset by a count in the files changed since 41f9f598.
 
 **Not faults:** `live_group_moved_turns` and `live_lamp`, failed under load and passed alone;
 ThreadSanitizer's reports of the call window, the catalogue's and seven other views are values
@@ -107122,8 +107126,7 @@ proposed for removal, and a synthetic pattern is no reason to propose more.
 
 **Tests:** `test_live_all` (in `cites`). Sabotages, each applied by hand and caught:
 `judged-line-taken-answered-twice`, `live-moved-host-was-not-silent`,
-`live-heard-again-left-silent`, and the call sound's four. `live-ssh-remade-host-not-turned` is
-being run: what it sees depends on who looks first.
+`live-heard-again-left-silent`, `live-ssh-remade-host-not-turned` and the call sound's four.
 
 **Left:**
 - faketime, unshare and newuidmap on the NAS would let the whole set run there; the holder installs.

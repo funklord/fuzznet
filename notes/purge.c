@@ -584,7 +584,9 @@ fzn_notes_err_t fzn_notes_purge_add(const fzn_notes_store_t *store,
 		if (n == 0u || memcmp(p.asked[n - 1u], p.asked[i], FZN_PUBKEY_LEN) != 0)
 			memmove(p.asked[n++], p.asked[i], FZN_PUBKEY_LEN);
 	p.asked_count = n;
-	memset(p.answered, 0, n);
+	/* NOBODY ASKED BEFORE ANYBODY WAS leaves no table, and memset takes no null (sec 2128). */
+	if (n)
+		memset(p.answered, 0, n);
 	/* NOBODY TO ASK IS CONSENT, and nothing is queued for it: an entry
 	 * with no host to answer is one nothing could ever clear. */
 	if (p.asked_count == 0u) {
