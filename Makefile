@@ -11549,7 +11549,11 @@ PROG_CLEAN := $(PROG_OBJS) $(PROG_OBJS:.o=.d) $(BUILD_DIR)/fuzznetd \
 # nothing said which headers it was of, and one of an older `rpc.h` was linked on.
 PROG_CLEAN += $(BUILD_DIR)/tool/rpc_probe $(BUILD_DIR)/tool/rpc_probe.o \
               $(BUILD_DIR)/tool/sticker_convert $(BUILD_DIR)/tool/sticker_convert.o \
-              $(BUILD_DIR)/tool/year_probe $(BUILD_DIR)/tool/year_probe.o
+              $(BUILD_DIR)/tool/year_probe $(BUILD_DIR)/tool/year_probe.o \
+              $(BUILD_DIR)/tool/san_control $(BUILD_DIR)/tool/san_control.o
+# THE TERMINAL CLIENT'S PICTURE DECODERS, linked by path into the command line and in no
+# list of sources: `clean` left the two and failed on them (sec 2129).
+PROG_CLEAN += $(PNG_OBJS) $(JPEG_OBJS) $(BUILD_DIR)/libfuzznet-client.a
 
 clean:
 	@# THE SANITIZER TREE, which `sancheck` keeps between runs so that an

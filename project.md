@@ -107093,6 +107093,8 @@ Decides: live-harness-1227
   reading no log_path beside libasan (sec 2065's open). It is linked in, and `tool/san_control.c`
   makes one fault of each kind which the run must see reported.
 - `sancheck` runs past a failure and names each.
+- `make clean` failed after any build of the command line: its two picture decoders are linked by
+  path and stood in no list it reads. They do now, and the client's library with them.
 - **Scripts behind the daemon:** `live_many_shared` and `live_events` sent a note's change without
   the seen version 117a5fb7 (sec 2023) added, the second passing by that refusal for the wrong
   reason; `live_visit_ext` expected one procedure of two since 33ab672e; `live_hostup` q asked for
