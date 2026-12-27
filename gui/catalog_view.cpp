@@ -691,7 +691,7 @@ void fzn_catalog_view::read_node()
 	const auto same = [](const fzn_gui_catalog::host &a, const fzn_gui_catalog::host &b) {
 		return a.name == b.name && !memcmp(a.key, b.key, 32);
 	};
-	if (!std::equal(were.begin(), were.end(), m_on->hosts.begin(), m_on->hosts.end(), same))
+	if (!std::equal(were.begin(), were.end(), m_on->hosts.begin(), m_on->hosts.end(), same)) {
 		for (QComboBox *c : { m_grant_host, m_pull_host }) {
 			const QSignalBlocker quiet(c);
 			const int was = c->currentIndex();
@@ -705,6 +705,7 @@ void fzn_catalog_view::read_node()
 			}
 			c->setCurrentIndex(at);
 		}
+	}
 	fill_grants();
 	find_pull();
 }
