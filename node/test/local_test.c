@@ -363,6 +363,19 @@ static void test_a_line_taken(void)
 	ok(strcmp(resp, "ok later\n") == 0, "a line taken was not the handler's to answer later");
 	close(sv[0]);
 	close(sv[1]);
+	/* AND FROM A CALLER DENIED BUT FOR ITS JUDGE, sec 2128, who was told `ok now` at once. */
+	taken = 0;
+	mk_peer(&p, 4242, 0, 0);
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0)
+		return;
+	wr(sv[0], "take it\n", 8u);
+	ok(fzn_node_serve_local_taken(&cfg, sv[1], &p, NULL, NULL, NULL, takes, NULL, NULL, NULL, NULL, &taken)
+	           == FZN_NODE_SERVE_OK && taken == 1,
+	   "a judged caller's line taken was not served as taken");
+	ok(recv(sv[0], resp, sizeof(resp), MSG_DONTWAIT) < 0, "a judged caller's line taken was answered at once");
+	close(sv[0]);
+	close(sv[1]);
+	mk_peer(&p, 1000, 0, 0);
 	/* ONE NOT TAKEN is answered as ever. */
 	taken = 0;
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0)

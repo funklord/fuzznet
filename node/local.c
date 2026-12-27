@@ -283,6 +283,10 @@ fzn_node_serve_err_t fzn_node_serve_local_taken(const fzn_node_config_t *config,
 		const uint8_t *detail = NULL;
 		size_t detail_len = 0;
 
+		/* TAKEN HERE TOO, sec 2128: another user's call at another host waits as this
+		 * node's own does, and was told `ok` at once and its answer after. */
+		if (taken && *taken)
+			return FZN_NODE_SERVE_OK;
 		if (n > 0 && n <= sizeof(resp) && resp[n - 1u] == '\n'
 		    && !memchr(resp, '\n', n - 1u)
 		    && fzn_reply_of((const uint8_t *)resp, n - 1u, &detail, &detail_len)
