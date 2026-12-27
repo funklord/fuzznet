@@ -24753,9 +24753,16 @@ SABOTAGES = [
 	(
 		"way-probe-never-sent",
 		"node/daemon.c",
-		"\tif (!between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)\n\t\treturn;\n\tfor (i = 0; i < npulls; i++) {\n\t\tstruct pull_target *pt = &pulls[i];\n\t\tconst fzn_random_ops_t *rng = pt->caller.rng;\n",
-		"\tif (1 || !between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)\n\t\treturn;\n\tfor (i = 0; i < npulls; i++) {\n\t\tstruct pull_target *pt = &pulls[i];\n\t\tconst fzn_random_ops_t *rng = pt->caller.rng;\n",
+		"\tif (!between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)\n\t\treturn;\n\tfor (i = 0; i < npulls + ncontact_targets; i++) {\n\t\tstruct pull_target *pt = i < npulls ? &pulls[i] : &contact_targets[i - npulls].pt;\n\t\tconst fzn_random_ops_t *rng = pt->caller.rng;\n",
+		"\tif (1 || !between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)\n\t\treturn;\n\tfor (i = 0; i < npulls + ncontact_targets; i++) {\n\t\tstruct pull_target *pt = i < npulls ? &pulls[i] : &contact_targets[i - npulls].pt;\n\t\tconst fzn_random_ops_t *rng = pt->caller.rng;\n",
 		"a faster way nothing is sent on is never measured, and the slow way is kept while it answers; live_together e only -- sec 2107",
+	),
+	(
+		"contact-way-never-probed",
+		"node/daemon.c",
+		"\tfor (i = 0; i < npulls + ncontact_targets; i++) {\n\t\tstruct pull_target *pt = i < npulls ? &pulls[i] : &contact_targets[i - npulls].pt;\n",
+		"\tfor (i = 0; i < npulls; i++) {\n\t\tstruct pull_target *pt = i < npulls ? &pulls[i] : &contact_targets[i - npulls].pt;\n",
+		"a faster way to a contact's host that nothing is sent on is never measured; live_contact_ways b only -- sec 2146",
 	),
 	(
 		"sibling-hello-unserved",

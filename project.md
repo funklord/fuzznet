@@ -105735,9 +105735,7 @@ the third on the slowed way, "one of them unmeasured (150 and 0 ms)". e's first 
 first host back at addresses never used -- is what showed sec 1916's rule taking a new way at
 its first hello (above), so it measured nothing of this. The script's bound is 1100 s now.
 
-**Left:** contact hosts (a friend's server reached by a cable and a VPN) are not probed: their
-targets are built again with `load_contact_targets`, whose asks this does not yet end, so a
-probe out to one would be left awaited on a caller rebuilt under it.
+**Left:** contact hosts were not probed: built, sec 2146.
 
 **Tests:** `reach_test` (probe_due), `tool/live_together.py` e. Sabotage: `probe-not-settled`,
 `probe-silence-asked-soon` (reach_test), `way-probe-never-sent` (live_together e only).
@@ -106783,3 +106781,40 @@ and `reach-made-whole` again, at the new bound (every daemon over, 5068 the leas
 - A talk's 19 KiB is calloc'd whole, its two 4 KiB items with it, though most talks never carry
   an item: made at an item's first use, nine talks would hold some 70 KiB less.
 - Each talk keeps its own copy of this node's buckets (`own_buckets`), the same rows nine times.
+
+## 2146. A contact's host held at two ways has the unused one measured too, 2026-12-27 {#contact-way-probe}
+
+Status:  settled 2026-12-27
+Decides: contact-way-probe
+
+**Why.** Sec 2107 measures the way nothing is sent on for this estate's hosts alone. A contact's
+host is held at several ways as often -- a friend's phone met on this LAN and by the address of
+their router, a friend's server by a cable and a VPN -- and is said hello to at every one (sec
+1914), so both stay live, and the slow one was kept for as long as it answered. A call or a file
+between two people at one table went out through the internet and back.
+
+**What.**
+
+- **`way_probe_tick` goes through the contacts' hosts after the estate's**, by the same rule
+  (`fzn_reach_probe_due`), bounds and measure, and sec 1934's margin decides at the next look at
+  the ways, which for a contact's host is the round's `load_contact_targets`.
+- **A probe out to a contact's host ends when their targets are built anew**
+  (`way_probes_end_contacts`), as no silence of its way: the table's callers are wiped and moved
+  there, which is why sec 2107 left them out. The table is rebuilt at a round's start, at its
+  contact pass's end and when what this estate takes back changes; the estate's own probes, whose
+  callers stay where they are, are not ended by it. Growing the table waits until nothing is
+  awaited, as before.
+
+*Rejected:* probing the hosts taken on their card's word (sec 1995) and a group's members who are
+no contacts -- each is asked for minutes or in turns, too short for 32 answers to tell anything.
+
+**Measured,** `tool/live_contact_ways.py`: ada and bea, two people on two networks, ada started
+again and the way it asked bea by slowed by 150 ms: the other taken in 122 s after 32 answered
+probes, kept past the next round, and a line arrived by it. With the contacts' hosts left out it
+fails after 260 s, bea still asked at the slowed way.
+
+**Tests:** `tool/live_contact_ways.py` a and b, in `make livecheck`. Sabotage:
+`contact-way-never-probed` (b only). Not held by a test: a probe out as the table is rebuilt --
+the caller is mostly at the same place after it, so leaving the probe out shows nothing.
+
+**Left:** nothing of this.

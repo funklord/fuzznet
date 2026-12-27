@@ -16067,6 +16067,24 @@ static void way_probes_end(void)
 	way_probes_ending = 0;
 }
 
+/* BEFORE THE CONTACTS' HOSTS ARE BUILT ANEW, sec 2146: the probes out to them given up, as no
+ * silence of their ways -- their callers move or go with the table. The estate's stay out. */
+static void way_probes_end_contacts(void)
+{
+	size_t i, k;
+
+	for (i = 0; i < FZND_PROBES_AT_ONCE; i++)
+		for (k = 0; way_probes[i].caller && k < ncontact_targets; k++)
+			if (way_probes[i].caller == &contact_targets[k].pt.caller) {
+				way_probes_ending = 1;
+				(void)fzn_node_asks_cancel(&round_asks, way_probes[i].caller);
+				way_probes_ending = 0;
+				way_probes[i].caller = NULL;
+			}
+}
+
+/* THE WAYS BESIDE THOSE IN USE to `pulls`, and to the contacts' hosts (sec 2146): a friend's
+ * phone met on this LAN and by their server's address is held at both, as said hello to at both. */
 static void way_probe_tick(struct pull_target *pulls, size_t npulls, int between)
 {
 	const uint64_t ms = mono_ms(), now = wall_clock();
@@ -16074,8 +16092,8 @@ static void way_probe_tick(struct pull_target *pulls, size_t npulls, int between
 
 	if (!between || !reach_ready() || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)
 		return;
-	for (i = 0; i < npulls; i++) {
-		struct pull_target *pt = &pulls[i];
+	for (i = 0; i < npulls + ncontact_targets; i++) {
+		struct pull_target *pt = i < npulls ? &pulls[i] : &contact_targets[i - npulls].pt;
 		const fzn_random_ops_t *rng = pt->caller.rng;
 		fzn_udp_addr_t ways[8], node, was;
 		fzn_reach_pair_t alt;
@@ -16173,6 +16191,7 @@ static void load_contact_targets(void)
 	} *old = calloc(ncontact_targets ? ncontact_targets : 1u, sizeof(*old));
 	size_t n = 0, i, j, n_old = 0;
 
+	way_probes_end_contacts();
 	for (i = 0; i < ncontact_targets; i++) {
 		if (old && contact_targets[i].pt.fd >= 0) {
 			memcpy(old[n_old].key, contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN);
