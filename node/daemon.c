@@ -9138,8 +9138,10 @@ static void estate_setters_read(void)
 	estate_setters.stamp = stamp;
 	estate_setters.read_ms = now;
 	(void)fzn_node_settings_each(&node_settings, estate_setter_kept, NULL);
-	/* EACH ONCE, in order, so a digest's issuer is found by halves. */
-	qsort(estate_setters.keys, estate_setters.n, sizeof(*estate_setters.keys), key_order);
+	/* EACH ONCE, in order, so a digest's issuer is found by halves. None yet, and
+	 * there is no array: qsort may not be handed a null one (sec 2128). */
+	if (estate_setters.n)
+		qsort(estate_setters.keys, estate_setters.n, sizeof(*estate_setters.keys), key_order);
 	for (i = 0; i < estate_setters.n; i++)
 		if (!kept || memcmp(estate_setters.keys[kept - 1u], estate_setters.keys[i], FZN_PUBKEY_LEN) != 0)
 			memmove(estate_setters.keys[kept++], estate_setters.keys[i], FZN_PUBKEY_LEN);
@@ -62787,7 +62789,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				        gather_ring ? "ring entr(ies)" : "line(s)", host);
 			}
 		}
-		qsort(g.lines, g.n, sizeof(*g.lines), by_time);
+		/* NONE GATHERED, and there is no array (sec 2128). */
+		if (g.n)
+			qsort(g.lines, g.n, sizeof(*g.lines), by_time);
 		{
 			/* --short, sec 467: each line read back and shown as the viewer
 			 * shortens it against the one before; one that will not read

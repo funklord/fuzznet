@@ -734,9 +734,10 @@ static uint8_t sender_a[FZN_PUBKEY_LEN];
 
 /* B ANSWERING A, taking what A pushes: `taking` 0 takes none; `flip` 1
  * changes a byte of the next piece in flight; `drop` > 0 loses that many
- * puts unanswered, as a hop broken off. */
+ * puts unanswered, as a hop broken off; `emptied` 1 lists nothing of a
+ * bucket it summed, as one its rules let go of between the two asks. */
 static struct receiving {
-	int taking, flip, drop, older;
+	int taking, flip, drop, older, emptied;
 	size_t puts, bytes, pieces, ruled, unknown;
 } receiving;
 
@@ -818,6 +819,12 @@ static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	n = fzn_reconcile_serve(&srv, request, request_len, reply, reply_cap);
 	if (!n)
 		return 0;
+	if (receiving.emptied && n > FZN_RECONCILE_BUCKET_IDS_HEAD_LEN && reply[1] == FZN_RECONCILE_BUCKET_IDS) {
+		/* ITS TOTAL AND ITS COUNT, the ids after them gone. */
+		memset(reply + 39, 0, 4u);
+		memset(reply + 47, 0, 2u);
+		n = FZN_RECONCILE_BUCKET_IDS_HEAD_LEN;
+	}
 	*reply_len = n;
 	return 1;
 }
@@ -861,6 +868,28 @@ static void test_a_push_brings_a_peer_up(void)
 	receiving.puts = 0;
 	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && t.buckets == 0u && receiving.puts == 0u,
 	      "a second push sent anything");
+}
+
+/* A BUCKET SUMMED AND THEN LISTED EMPTY, sec 2128: no array of the peer's ids was
+ * ever made, and qsort was handed a null one -- undefined, and a sanitized
+ * host stopped there. Everything of A's is sent. */
+static void test_a_push_to_a_bucket_let_go(void)
+{
+	uint8_t s1[FZN_PUBKEY_LEN];
+	fzn_reconcile_bucket_tally_t t;
+
+	fresh();
+	memset(sender_a, 0xa0, sizeof(sender_a));
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	receiving.emptied = 1;
+	wanted_months_below = 0;
+	subject_of(s1, 22);
+	CHECK(add_n(&A, s1, 780u, 1u, 25u) && add_n(&A, s1, 780u, 2u, 25u) && add_n(&B, s1, 780u, 3u, 25u),
+	      "fixture: a bucket at each, unlike");
+	CHECK(push_a_to_b(&t) == FZN_RECONCILE_OK && t.buckets == 1u && t.sent == 2u && t.refused == 0u,
+	      "a push to a bucket the peer had let go of did not send all of this one's");
 }
 
 /* A PUSH CARRIES NO RULE, sec 2099, so the kind taking it is told of every
@@ -2415,6 +2444,7 @@ int main(void)
 	test_what_is_not_taken();
 	test_a_gate_serves_only_what_it_may();
 	test_a_push_brings_a_peer_up();
+	test_a_push_to_a_bucket_let_go();
 	test_a_push_tells_its_kind();
 	test_a_push_counted_for_the_peers_rule();
 	test_what_is_settled_is_not_asked_again();

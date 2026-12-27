@@ -3144,7 +3144,9 @@ static int push_go(fzn_reconcile_talk_t *t)
 				tally->full = 1;
 				continue;
 			}
-			qsort(t->peer_ids, f->n_ids, FZN_BUCKETS_ID_LEN, by_id);
+			/* A BUCKET IT LISTS NOTHING OF leaves no array (sec 2128). */
+			if (f->n_ids)
+				qsort(t->peer_ids, f->n_ids, FZN_BUCKETS_ID_LEN, by_id);
 		}
 		/* EACH OF THIS NODE'S IT LACKS, sent. */
 		do {

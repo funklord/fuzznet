@@ -427,7 +427,9 @@ fzn_contact_err_t fzn_contact_list(const fzn_persist_ops_t *store, fzn_contact_t
 	*count = in.n;
 	if (in.n > cap)
 		return FZN_CONTACT_ERR_ROOM;
-	qsort(out, in.n, sizeof(out[0]), name_order);
+	/* NONE MAY COME WITH NO ROOM AT ALL, a count asked for, and qsort takes no null. */
+	if (in.n)
+		qsort(out, in.n, sizeof(out[0]), name_order);
 	return FZN_CONTACT_OK;
 }
 

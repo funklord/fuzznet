@@ -281,6 +281,10 @@ int main(void)
 	}
 
 	/* ---- add, get, find */
+	/* ---- none, counted with no room to put any in: a sanitized run stops here where
+	 * the empty list is sorted. */
+	n = 7u;
+	CHECK(fzn_contact_list(&OPS, NULL, 0u, &n) == FZN_CONTACT_OK && n == 0u, "no contact is counted as none");
 	CHECK(fzn_contact_add(&OPS, a, "alice", 5u, 100u) == FZN_CONTACT_OK, "alice is added");
 	CHECK(fzn_contact_get(&OPS, a, &got) == FZN_CONTACT_OK && !strcmp(got.name, "alice")
 	              && got.name_len == 5u && got.added_at_ms == 100u,
