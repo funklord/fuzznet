@@ -106921,8 +106921,7 @@ cut after 165 asks, the root's next five rounds 4210 ms at most. `pair_test`, `n
 Sabotage: `reconcile-peer-without-end`, `talk-without-end`, `outsider-talk-unbounded`,
 `share-writers-without-end`.
 
-**Left:** a contact that does this each round still makes the rounds two minutes long, and more
-where it has several hosts, each tried in turn. Holding off from one cut before would end that.
+A contact that does this each round is held off: sec 2152.
 
 ## 2131. A rule's load is counted from its own estate alone, 2026-12-27 {#rule-load-own-estate}
 
@@ -107324,3 +107323,24 @@ another call.
 10. **The hosts view's "More choices" is one page of some fifteen matters**, backup among them, the
     one a person should meet early: to be parted, backup first.
 11. **Polls, a line sent later**: fewer would miss them.
+
+## 2152. One whose answers have no end is left alone a while, 2026-12-27 {#outsider-held}
+
+Status:  settled 2026-12-27
+Decides: outsider-held
+
+Sec 2130 gave a contact's or a sharer's conversation 120 s of a round. One that uses them all
+does so again in the next round, and through each of its hosts in turn, so every round of this
+host's was still two minutes long and more, and a line or a setting in the estate waited for it.
+
+**Now** one cut is left alone for ten times what it was given, 20 minutes: whatever it answers,
+it has about a tenth of this host's rounds. By user, so its other hosts are not tried in its place; and
+by what was asked, so one whose notes are without end still has its contact's exchange. It is
+kept in memory alone: a restart asks once more. A NOTE says how long, and each round that passes
+it over says so at debug.
+
+*Rejected:* dropping the contact, or a longer wait each time: an honest one on a very slow link is
+cut too, and what came is kept.
+
+**Tests:** `live_round_cut` c, cut again no sooner than 20 s after with 2 s given. Sabotage:
+`outsider-asked-again-at-once`, `outsider-held-for-good`.

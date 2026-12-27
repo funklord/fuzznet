@@ -2936,6 +2936,9 @@ struct peer_asking {
  * the notes it shares are listed a page at a time for as long as it says there
  * is more. What came is kept. */
 #define FZND_OUTSIDER_TALK_MS 120000u
+/* ONE CUT IS LEFT ALONE for this many times as long as it was given, sec 2152: so
+ * whatever it answers, it has a tenth of this host's rounds and no more. */
+#define FZND_OUTSIDER_HELD_TIMES 10u
 static int silent_peer(const struct pull_target *pt);
 /* `pt` LEFT OUT of the exchange under way, which passes news on to others, sec 1918. */
 static int onward_not_to(const struct pull_target *pt);
@@ -4808,6 +4811,66 @@ static int talk_start_over(fzn_node_talk_t *talk, struct meter *m, const struct 
 	return 0;
 }
 
+static uint64_t outsider_talk_ms(void)
+{
+	return FZN_TUNE("OUTSIDER_TALK_MS", FZND_OUTSIDER_TALK_MS, 600000u);
+}
+
+/* WHOSE CONVERSATIONS WERE CUT, sec 2152: each left alone until then, or every
+ * round would be as long again. By the user and not the host, since a user may have
+ * several and each would be tried; and by what was asked, since one whose list of
+ * notes is without end may answer a contact's exchange as it should. */
+struct outsider_cut {
+	uint8_t who[FZN_PUBKEY_LEN];
+	const char *what;
+	uint64_t until_ms;
+};
+static struct outsider_cut *outsider_cuts;
+static size_t n_outsider_cuts, outsider_cuts_room;
+
+/* `who` LEFT ALONE for now, as to `what`. */
+static int outsider_held(const uint8_t who[FZN_PUBKEY_LEN], const char *what)
+{
+	const uint64_t now_ms = mono_ms();
+	size_t i;
+
+	for (i = 0; i < n_outsider_cuts; i++)
+		if (now_ms < outsider_cuts[i].until_ms && strcmp(outsider_cuts[i].what, what) == 0
+		    && memcmp(outsider_cuts[i].who, who, FZN_PUBKEY_LEN) == 0) {
+			say(FZN_ENTRY_DEBUG, "node/round", "%s with %02x%02x%02x%02x is left out, one before having had no "
+			    "end: asked again in %llu s", what, who[0], who[1], who[2], who[3],
+			    (unsigned long long)((outsider_cuts[i].until_ms - now_ms + 999u) / 1000u));
+			return 1;
+		}
+	return 0;
+}
+
+static void outsider_hold(const uint8_t who[FZN_PUBKEY_LEN], const char *what)
+{
+	const uint64_t now_ms = mono_ms();
+	struct outsider_cut *more;
+	size_t i;
+
+	/* THE PLACE OF ONE WHOSE TIME IS UP, before another is made. */
+	for (i = 0; i < n_outsider_cuts && now_ms < outsider_cuts[i].until_ms; i++)
+		;
+	if (i == outsider_cuts_room) {
+		more = realloc(outsider_cuts, (outsider_cuts_room + 16u) * sizeof(*more));
+		if (!more) {
+			say(FZN_ENTRY_WARNING, "node/round", "no memory to note whose conversation was cut: it is asked again next "
+			    "round");
+			return;
+		}
+		outsider_cuts = more;
+		outsider_cuts_room += 16u;
+	}
+	if (i == n_outsider_cuts)
+		n_outsider_cuts++;
+	memcpy(outsider_cuts[i].who, who, FZN_PUBKEY_LEN);
+	outsider_cuts[i].what = what;
+	outsider_cuts[i].until_ms = now_ms + FZND_OUTSIDER_HELD_TIMES * outsider_talk_ms();
+}
+
 /* THE SAME WITH A HOST OF ANOTHER'S, a contact's or a sharer's, given an end:
  * its answers could go on for ever, and the round waits for it (sec 2130). */
 static int talk_start_bounded(fzn_node_talk_t *talk, struct meter *m, const struct pull_target *pt,
@@ -4816,17 +4879,20 @@ static int talk_start_bounded(fzn_node_talk_t *talk, struct meter *m, const stru
 {
 	if (!talk_start_over(talk, m, pt, now, step, over, 0, ctx, request, cap, len))
 		return 0;
-	fzn_node_talk_bound(talk, FZN_TUNE("OUTSIDER_TALK_MS", FZND_OUTSIDER_TALK_MS, 600000u));
+	fzn_node_talk_bound(talk, outsider_talk_ms());
 	return 1;
 }
 
-/* ITS TIME WAS UP, said by the step told of it. */
-static void talk_cut_said(const fzn_node_talk_t *talk, const struct meter *m, const char *what)
+/* ITS TIME WAS UP, said by the step told of it, and `who` left alone. */
+static void talk_cut_said(const fzn_node_talk_t *talk, const struct meter *m, const uint8_t who[FZN_PUBKEY_LEN],
+                          const char *what)
 {
-	if (talk->cut)
-		say(FZN_ENTRY_NOTE, "node/round",
-		    "%s with %s is not over after its time and %zu ask(s): it is asked no more this round, and what "
-		    "came is kept", what, m->host, talk->sent);
+	if (!talk->cut)
+		return;
+	say(FZN_ENTRY_NOTE, "node/round",
+	    "%s with %s is not over after its time and %zu ask(s): what came is kept, and it is asked no more for %llu s",
+	    what, m->host, talk->sent, (unsigned long long)(FZND_OUTSIDER_HELD_TIMES * outsider_talk_ms() / 1000u));
+	outsider_hold(who, what);
 }
 
 /* A ROUND TARGET'S CONVERSATION, `told` as each of its requests leaves, sec
@@ -14369,6 +14435,9 @@ struct share_ref {
 	const uint8_t *sharer;
 	const char *host;
 };
+/* THE CONVERSATIONS GIVEN AN END, as they are said and held apart by. */
+static const char SHARES_TALK[] = "the pull of what is shared";
+static const char CONTACT_TALK[] = "a contact's exchange";
 static struct share_ref share_refs[FZND_SHARE_TALKS_MAX];
 static const struct share_ref *shares_now;
 static size_t n_shares_now, shares_suspended, shares_accepted;
@@ -14381,7 +14450,7 @@ static int share_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 	struct share_talk *st = ctx;
 	int done = 0;
 
-	talk_cut_said(&st->talk, &st->m, "the pull of what is shared");
+	talk_cut_said(&st->talk, &st->m, shares_now[st - share_talks].sharer, SHARES_TALK);
 	meter_answer(&st->m, reply, reply_len);
 	if (!st->wrapping) {
 		st->pull_err = fzn_notes_sync_pull_step(&st->pull, reply, reply_len, request, cap,
@@ -14437,6 +14506,8 @@ static void shares_start(const struct share_ref *targets, size_t n_targets, int 
 			shares_suspended++;
 			continue;
 		}
+		if (outsider_held(targets[i].sharer, SHARES_TALK))
+			continue;
 		if (fzn_notes_received_ops(&st->seam, node_notes.store.ops, node_notes.store.hash,
 		                           targets[i].sharer, &st->ops)
 		            != FZN_NOTES_OK
@@ -25364,7 +25435,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	struct contact_talk *ct = ctx;
 	int done = 0;
 
-	talk_cut_said(&ct->talk, &ct->m, "a contact's exchange");
+	talk_cut_said(&ct->talk, &ct->m, ct->contact, CONTACT_TALK);
 	meter_answer(&ct->m, reply, reply_len);
 	if (!reply)
 		return 0;
@@ -25595,6 +25666,9 @@ static int contact_talk_begin(struct contact_talk *ct)
 {
 	size_t len;
 
+	/* HAVING HAD NO END, through whichever of its hosts, sec 2152. */
+	if (outsider_held(ct->contact, CONTACT_TALK))
+		return 0;
 	for (;; ct->at++) {
 		struct pull_target *pt;
 

@@ -12,7 +12,8 @@ Run against `make fuzznetd-faults`' daemon.
 
     a  M0 says it asks M1 no more this round, and goes on: five rounds end, none over 15 s
     b  a setting made at R meanwhile reaches M0
-    c  R says it asks C no more this round, and goes on: five rounds end, none over 15 s
+    c  R says it asks C no more, and goes on: five rounds end, none over 15 s, and C is left
+       alone for ten times what it had, 20 s, then asked again (sec 2152)
 
 Against a daemon that waits for the end, no round of M0's or R's ends once M1 is asked, and
 a and c fail; M1, or C, then holds the whole estate still.
@@ -41,6 +42,7 @@ live_trim.DEADLINE = time.monotonic() + 280.0
 ROUND_S = "3"
 PEER_MS = "2000"
 ROUNDS = 5
+HELD_S = 10.0 * int(PEER_MS) / 1000.0
 CUT_RE = re.compile(r"reconciliation with \S+ is not over after (\d+) ms and (\d+) ask\(s\)")
 
 # MORE THAN A FEW ASKS, so what was cut is the listing without end.
@@ -144,8 +146,19 @@ def main(argv):
 			while not CONTACT_CUT_RE.search(started["r"].log()):
 				if time.monotonic() > until:
 					raise failed("c: r never said it asks c no more")
-				time.sleep(0.5)
+				time.sleep(0.2)
+			cut_at = time.monotonic()
 			mark = len(started["r"].log())
+			# ITS TIME ALONE FIRST, timed as the second cut comes: looked for after the
+			# rounds below, it was as late as they are however soon it came.
+			while len(CONTACT_CUT_RE.findall(started["r"].log())) < 2:
+				if time.monotonic() > cut_at + 60.0:
+					raise failed("c: c was never asked again once its time alone was up")
+				time.sleep(0.2)
+			alone = time.monotonic() - cut_at
+			if alone < HELD_S:
+				raise failed("c: a contact without end was asked again after %.1f s, not %.0f" % (alone, HELD_S))
+			print("livecheck: c: left alone, it was asked again and cut again %.1f s after" % alone)
 			until = time.monotonic() + 90.0
 			while len(parts_of(started["r"].log()[mark:])) < ROUNDS:
 				if time.monotonic() > until:

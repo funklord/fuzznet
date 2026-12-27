@@ -39452,9 +39452,23 @@ SABOTAGES = [
 	(
 		"outsider-talk-unbounded",
 		"node/daemon.c",
-		"\tfzn_node_talk_bound(talk, FZN_TUNE(\"OUTSIDER_TALK_MS\", FZND_OUTSIDER_TALK_MS, 600000u));\n",
+		"\tfzn_node_talk_bound(talk, outsider_talk_ms());\n",
 		"",
 		"a contact's or a sharer's conversation is given no end; live_round_cut c -- sec 2130",
+	),
+	(
+		"outsider-asked-again-at-once",
+		"node/daemon.c",
+		"\toutsider_hold(who, what);\n",
+		"",
+		"a contact whose answers never end makes every round as long; live_round_cut c -- sec 2152",
+	),
+	(
+		"outsider-held-for-good",
+		"node/daemon.c",
+		"if (now_ms < outsider_cuts[i].until_ms && strcmp(",
+		"if (strcmp(",
+		"a contact cut once is never asked again; live_round_cut c -- sec 2152",
 	),
 	(
 		"share-writers-without-end",
