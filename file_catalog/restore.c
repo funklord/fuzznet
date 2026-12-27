@@ -692,9 +692,19 @@ fzn_file_catalog_err_t fzn_file_catalog_restore_part(fzn_file_catalog_store_t *s
 				break;
 			continue;
 		}
-		if (!e->step && e->path_len == r.part_len) {
+		/* THE WHOLE of a version is made in a directory, whatever it says its
+		 * root is: one saying a file, from a damaged store or another
+		 * host's, had the target's own directory opened and every path
+		 * made there, beside the target. */
+		if (r.part && !e->step && e->path_len == r.part_len) {
 			entry = 1;
 			dir = e->type == FZN_FILE_CATALOG_DIRECTORY;
+		} else if (entry && !dir) {
+			CATALOG_LOG(store->log, "file_catalog/restore", FLOG_ERR,
+			            "nothing restored into %s: the version %llu has \"%s\" beneath \"%s\", which is no directory",
+			            target, (unsigned long long)number, e->path, path);
+			rc = FZN_FILE_CATALOG_ERR_DAMAGED;
+			break;
 		}
 		r.progress.entries_total++;
 		/* THE BYTES THE RESTORE WILL WRITE: its pieces', once an inode. */

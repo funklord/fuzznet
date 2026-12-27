@@ -80,7 +80,7 @@ static const char *at(const char *rel)
 }
 
 static struct {
-	unsigned long whole, refused, made, bent, deltas, linked;
+	unsigned long whole, refused, made, bent, deltas, linked, no_path;
 } cov;
 
 /* ---- what is outside the target ------------------------------------------- */
@@ -170,6 +170,12 @@ static int outside_as_it_was(const struct stat *dir_was, const struct stat *file
 	if (lstat(at("beside/kept"), &st) != 0 || st.st_mode != file_was->st_mode || st.st_nlink != 1u
 	    || st.st_mtime != file_was->st_mtime || st.st_uid != file_was->st_uid) {
 		printf("version_fuzz: the file beside the target was changed\n");
+		return 0;
+	}
+	/* THE DIRECTORY ALL OF THEM ARE IN, mkdtemp's: a restore that took it for
+	 * the target sets its attributes, the version's root's. */
+	if (lstat(base, &st) != 0 || (st.st_mode & 07777u) != 0700u || st.st_uid != geteuid()) {
+		printf("version_fuzz: the directory the target is in was changed\n");
 		return 0;
 	}
 	if (lstat(at("beside"), &st) != 0 || st.st_mode != dir_was->st_mode || st.st_mtime != dir_was->st_mtime) {
@@ -470,10 +476,20 @@ static int fuzz_one(unsigned long c)
 		if (below(plain ? 6u : 2u) == 0u)
 			(void)bend_version(&s, n);
 		memset(&res, 0, sizeof(res));
-		err = fzn_file_catalog_restore(&s, n, at("target"), on_unset, &unset, &res);
+		/* ONE PATH OF IT, or the whole: a path that is no directory is made in
+		 * the target's own directory, by the target's name and no other. */
+		{
+			static const char *const PARTS[] = { "a", "b", "b/x", "c", "d" };
+			const uint32_t part = below(24u);
+
+			err = fzn_file_catalog_restore_part(&s, n, part < 5u ? PARTS[part] : "", at("target"), on_unset, NULL, &unset,
+			                                    &res);
+		}
 		if (err == FZN_FILE_CATALOG_OK || err == FZN_FILE_CATALOG_ERR_INCOMPLETE) {
 			cov.whole++;
 			(void)nftw(at("target"), count_made, 32, FTW_PHYS);
+		} else if (err == FZN_FILE_CATALOG_ERR_NO_PATH) {
+			cov.no_path++;
 		} else if (err == FZN_FILE_CATALOG_ERR_DAMAGED || err == FZN_FILE_CATALOG_ERR_ABSENT) {
 			cov.refused++;
 		} else {

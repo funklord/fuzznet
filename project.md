@@ -107609,6 +107609,13 @@ only from `catalog-list PATH`.
 - **The rows are a model** (`gui/catalog_rows.h`) and no longer four items a path, read and
   searched for some 12 ms of the window at a time rather than 2048 paths.
 
+**One path that is no directory is made in the target's directory**, so what decides that must be
+the path itself. The first writing asked it of the whole version's root too: a version, from a
+damaged store or pulled from another host, saying its root was a file had every path made beside
+the target, in the person's own folder. `version_fuzz` found it at its 29th case. A whole version
+is made in a directory whatever it says of its root, and a path with others beneath it that says
+it is a file is damaged, refused before anything is made. The fuzzer restores single paths too.
+
 **Measured** on the NAS, a version of 1,001,001 paths in tmpfs, before and after: showing its
 paths 64.5 s and 7.2 s; the longest the window stood 362 ms and 72 ms; memory 1039 MB and 164 MB.
 A find over them 1.5 s; one path's facts 9 ms.
@@ -107622,7 +107629,7 @@ in the table's columns -- most are empty for most paths.
 access list; `test_path`), `qtty_render_test` (`catalog_view_path`), looked at in PNG at 320 px
 and wide. Sabotage: `catalog-restore-part-its-siblings`, `-part-over-one-there`,
 `-part-none-named`, `catalog-view-path-beside-one-there`, `-path-as-it-was`,
-`-gone-read-where-it-was`, `catalog-rows-find-shifts-choice`.
+`-gone-read-where-it-was`, `catalog-rows-find-shifts-choice`, `file-catalog-beneath-a-file`.
 
 **Left:** several paths chosen at once are restored one at a time; owners are set by number, by
 name is sec 2056's.

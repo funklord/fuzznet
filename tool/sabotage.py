@@ -643,6 +643,13 @@ SABOTAGES = [
 		"live_rrpc_wide c only: a host from before is asked wide every call first, a round trip lost each time -- sec 2082",
 	),
 	(
+		"file-catalog-beneath-a-file",
+		"file_catalog/restore.c",
+		"\t\t} else if (entry && !dir) {\n",
+		"\t\t} else if (0) {\n",
+		"a path restored that the version says is a file, with others beneath it, has those made beside the target; version_fuzz -- sec 2134",
+	),
+	(
 		"file-catalog-mode-loses-setid",
 		"file_catalog/scan.c",
 		"\te.mode = sx.stx_mode & 07777u;\n",
