@@ -39570,8 +39570,8 @@ SABOTAGES = [
 	(
 		'gui-naming-asked-late',
 		'gui/conversation_view.cpp',
-		'\tnaming_ask();\n\treturn refresh();\n',
-		'\tconst bool read = refresh();\n\tnaming_ask();\n\treturn read;\n',
+		'\tnaming_ask();\n\tlook_unread();\n\treturn refresh();\n',
+		'\tlook_unread();\n\tconst bool read = refresh();\n\tnaming_ask();\n\treturn read;\n',
 		"where this user is named is asked once the group is marked read, and there is no way to it; conversation_view_test -- sec 2156",
 	),
 	(
