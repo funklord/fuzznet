@@ -4744,6 +4744,37 @@ SABOTAGES = [
 		"a month let go keeps a device's other key, and its lines open still; node messages_test -- sec 2184",
 	),
 	(
+		"export-page-read-again",
+		"node/notes.c",
+		"\trows = e->rows;\n\tcount = e->count;\n",
+		"\trows = e->rows;\n\tfor (count = i = 0; i < e->count; i++) {\n\t\tfzn_note_meta_t meta;\n"
+		"\t\tconst fzn_tree_node_t *node = row_node(n, &rows[i]);\n\n"
+		"\t\tif (node && fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) == FZN_NOTE_OK\n"
+		"\t\t    && !(meta.flags & FZN_NOTE_FLAG_TRASHED))\n\t\t\trows[count++] = rows[i];\n\t}\n",
+		"a page of what the folder holds now: one trashed between two leaves another out; notes_test -- sec 2184",
+	),
+	(
+		"export-added-to-a-page-half-written",
+		"node/notes.c",
+		"\texporting->at[e - exports].next = EXPORT_IN_HAND;\n",
+		"",
+		"a page whose child died is added to again, some of it twice; notes_test -- sec 2184",
+	),
+	(
+		"export-any-page",
+		"node/notes.c",
+		"\n\t\t    || from != exporting->at[e - exports].next || from == e->count)\n",
+		")\n",
+		"a page passed over is written as if it came next; notes_test -- sec 2184",
+	),
+	(
+		"export-another-format",
+		"node/notes.c",
+		" || e->format != format\n\t\t    || from",
+		"\n\t\t    || from",
+		"an address book's page is added to a calendar; notes_test -- sec 2184",
+	),
+	(
 		"duplicates-removed-by-old-groups",
 		"node/daemon.c",
 		"\t\t\tif (dups.changed != node_catalog.changed) {\n\t\t\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"duplicates: found again",
@@ -5951,7 +5982,7 @@ SABOTAGES = [
 	(
 		"notes-export-unsaid",
 		"node/notes.c",
-		"\t\tpaging_page(exporting, shown, from, end < count ? end : (size_t)0, count, now(n));\n",
+		"\t\tpaging_page(&exporting->page, shown, from, end < count ? end : (size_t)0, count, now(n));\n",
 		"",
 		"an export part way is said among the host's long work -- sec 1730",
 	),
@@ -28869,16 +28900,16 @@ SABOTAGES = [
 	(
 		"notes-folder-in-the-call",
 		"node/notes.c",
-		"\t\tif (n->read_apart(n->part_ctx)) {\n\t\t\tfree(rows);\n",
-		"\t\tif (0) {\n\t\t\tfree(rows);\n",
+		"exporting_shared() && n->read_apart(n->part_ctx))\n",
+		"exporting_shared() && 0)\n",
 		"a page of a folder holding a mail of 16 MiB is written with everybody waiting -- sec 2179",
 	),
 	(
 		"notes-folder-progress-lost",
 		"node/notes.c",
-		"\tif (exporting != &exporting_here)\n\t\treturn;\n\tboth",
-		"\tif (exporting)\n\t\treturn;\n\tboth",
-		"live_files_apart b only: how far a folder's export is stays with the process that wrote the page -- sec 2179",
+		"\tif (exporting != &exporting_here)\n\t\treturn 1;\n\tboth",
+		"\tif (exporting)\n\t\treturn 1;\n\tboth",
+		"how far a folder's export is, and where its next page begins, stay with the process that wrote the page: the next is refused; notes_test, and live_files_apart b -- secs 2179, 2184",
 	),
 	(
 		"files-two-writers-of-one",

@@ -83732,7 +83732,9 @@ takes:
   and so is one past 65536 pages.
 
 What is trashed or arrives between two pages can shift the order by one,
-as it can between an import's pages. The next export writes it.
+as it can between an import's pages. The next export writes it. (It left
+notes out and calendars unclosed; since sec 2184 every page goes by the
+first page's list.)
 
 **Tests:**
 
@@ -109953,3 +109955,29 @@ since; the pass then goes by those. A pass that removes nothing costs what it di
 **Tests.** `live_duplicates.py` h, a run of its own in which each finding is taken for a slow one: a
 copy kept by a person's word said after the groups were found stays, and the other goes. Sabotage:
 one entry.
+
+### A folder written a page at a time, changed between two pages (sec 2184)
+
+**Why.** Each page read the folder's list anew and began at a row's number (sec 1657). A note
+trashed between two pages moved the rest up, and one was never written, though the answer said all
+was; one that came was written twice. A calendar whose list became shorter than the next page's
+start was refused, its `END:VCALENDAR` never written, and other programs would not read it. Sec
+1657 called it a shift of one that the next export writes; the person has the file, not the next.
+
+**The first page keeps the list**, and each later one goes by it: what was trashed since is still
+written, what was deleted since is passed over, what came since is in the next export, and the
+last page always closes the calendar. Eight are kept at once, the oldest unread let go of first. A
+page that goes on with none under way -- after a start, or of another folder, file or format -- is
+refused, saying to begin again, and the clients begin with the first page anyway.
+
+Mail is written by a child (sec 2179.1), and only it knows where its page ended for time. It says so
+in the memory both have. Until it has, no page is the next, so nothing is added to a file a child
+left in the middle.
+
+**`list ... FROM`** has the same shape and was left: no program here walks its pages to act on
+them, as the clients read a list whole in one answer.
+
+**Tests.** `notes_test`: an event trashed between two pages of a calendar, the file the same as written
+at once and closed; a page passed over, asked twice, past the last or of another format refused.
+A mailbox each page of which a child wrote, the same as in one page, and one whose child ended at once
+refused. One deleted between two pages has no test. Sabotage: four entries.

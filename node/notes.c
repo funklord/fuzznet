@@ -1948,6 +1948,8 @@ static int file_write(void *ctx, const uint8_t *bytes, size_t len)
 struct folder_row {
 	uint64_t at_ms;
 	uint32_t at;
+	/* WHICH IT IS once the view has moved under an export, sec 2184. */
+	uint8_t id[FZN_TREE_ID_LEN], writer[FZN_PUBKEY_LEN];
 };
 
 static int folder_by_date(const void *pa, const void *pb)
@@ -1957,7 +1959,11 @@ static int folder_by_date(const void *pa, const void *pb)
 	/* OLDEST FIRST, as a mail program appends; then the id. */
 	if (a->at_ms != b->at_ms)
 		return a->at_ms < b->at_ms ? -1 : 1;
-	return memcmp(view->nodes[a->at].id, view->nodes[b->at].id, FZN_TREE_ID_LEN);
+	{
+		const int d = memcmp(a->id, b->id, FZN_TREE_ID_LEN);
+
+		return d ? d : memcmp(a->writer, b->writer, FZN_PUBKEY_LEN);
+	}
 }
 
 /* THE THREE A FOLDER IS WRITTEN AS, sec 1656: its mail, its address-book
@@ -1985,7 +1991,14 @@ static int folder_holds(enum folder_format format, uint16_t type)
  * and would not read back anywhere. vcf: each entry a vCard 4.0, as `get
  * note ID vcard` writes it; ics: one VCALENDAR of each event's VEVENT and
  * each task's VTODO, as `ical`; LEFT those whose content is not here yet,
- * or that do not write. The view is the one `get` loaded. */
+ * or that do not write. The view is the one `get` loaded.
+ *
+ * WHAT IS WRITTEN IS WHAT THE FOLDER HELD AT THE FIRST PAGE, sec 2184: its
+ * rows are kept until the last is written, and a page's FROM is a place among
+ * those. Read again for each page, a mail trashed between two moved every
+ * later one down a place: one of them was in no page, the file said to be
+ * whole, and a calendar that shrank to where a page began never ended. One
+ * trashed or moved since is still written, one deleted since is not. */
 /* AN IMPORT UNDER WAY, sec 1729: what a page that stopped short said, so
  * the host's long work names it to every GUI of the estate -- a person
  * importing a large mbox on the laptop sees it from the phone. Pages are
@@ -1996,21 +2009,33 @@ struct paging {
 	char what[96];
 	uint64_t done, total, since_ms, last_ms;
 };
-static struct paging importing, exporting_here, *exporting = &exporting_here;
+#define EXPORTS_MAX 8u
+static struct paging importing;
+/* AND WHERE THE NEXT PAGE OF EACH EXPORT UNDER WAY BEGINS, sec 2184: `run` tells
+ * the export a place was given to from the one before it there. */
+static struct exporting {
+	struct paging page;
+	struct {
+		size_t next;
+		uint64_t run;
+	} at[EXPORTS_MAX];
+} exporting_here, *exporting = &exporting_here;
 
 /* AN EXPORT'S PAGE MAY BE WRITTEN BY A CHILD, sec 2179, which says here how far
- * it came: in memory both have. Without it, the export is said by nobody. */
-static void exporting_shared(void)
+ * it came, and where the next begins: in memory both have. 0 without it, and the
+ * page is written here. */
+static int exporting_shared(void)
 {
 	void *both;
 
 	if (exporting != &exporting_here)
-		return;
+		return 1;
 	both = mmap(NULL, sizeof(*exporting), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (both == MAP_FAILED)
-		return;
+		return 0;
 	memcpy(both, &exporting_here, sizeof(exporting_here));
 	exporting = both;
+	return 1;
 }
 
 #define IMPORTING_STALE_MS 60000u
@@ -2037,8 +2062,8 @@ int fzn_node_notes_importing(uint64_t now_ms, uint64_t *done, uint64_t *since_s,
 int fzn_node_notes_exporting(uint64_t now_ms, uint64_t *done, uint64_t *total, uint64_t *since_s, char *what,
                              size_t cap)
 {
-	*total = exporting->total;
-	return paging_said(exporting, now_ms, done, since_s, what, cap);
+	*total = exporting->page.total;
+	return paging_said(&exporting->page, now_ms, done, since_s, what, cap);
 }
 
 /* A PAGE ANSWERED: `next` 0 ends the work named `shown`; otherwise it is
@@ -2074,6 +2099,99 @@ static void shown_name(const char *path, char *shown, size_t cap)
 			shown[i] = '_';
 }
 
+/* THE EXPORTS UNDER WAY, each by the file it writes: a client's asked page by
+ * page, so one asked no more for an hour goes when another begins, and the
+ * longest unasked where EXPORTS_MAX are. */
+#define EXPORT_KEPT_MS 3600000u
+#define EXPORT_IN_HAND SIZE_MAX /* its page not written to its end: none is the next */
+static struct folder_export {
+	char *path;
+	uint8_t folder[FZN_TREE_ID_LEN];
+	enum folder_format format;
+	struct folder_row *rows;
+	size_t count;
+	uint64_t run, last_ms;
+} exports[EXPORTS_MAX];
+
+static void export_ended(struct folder_export *e)
+{
+	free(e->path);
+	free(e->rows);
+	memset(e, 0, sizeof(*e));
+}
+
+static struct folder_export *export_of(const char *path)
+{
+	size_t i;
+
+	for (i = 0; i < EXPORTS_MAX; i++)
+		if (exports[i].path && !strcmp(exports[i].path, path))
+			return &exports[i];
+	return NULL;
+}
+
+/* `rows` of `folder` kept for the pages to come: 0, `rows` still the caller's,
+ * where memory ran out. */
+static struct folder_export *export_begun(const char *path, const uint8_t folder[FZN_TREE_ID_LEN],
+                                          enum folder_format format, struct folder_row *rows, size_t count,
+                                          uint64_t now_ms)
+{
+	struct folder_export *e = export_of(path);
+	char *kept = malloc(strlen(path) + 1u);
+	size_t i;
+
+	if (!kept)
+		return NULL;
+	for (i = 0; i < EXPORTS_MAX; i++)
+		if (exports[i].path
+		    && (exporting->at[i].next == exports[i].count /* a child wrote the last */
+		        || (now_ms > exports[i].last_ms && now_ms - exports[i].last_ms > EXPORT_KEPT_MS)))
+			export_ended(&exports[i]);
+	for (i = 0; i < EXPORTS_MAX && !e; i++)
+		if (!exports[i].path)
+			e = &exports[i];
+	if (!e)
+		for (e = &exports[0], i = 1u; i < EXPORTS_MAX; i++)
+			if (exports[i].last_ms < e->last_ms)
+				e = &exports[i];
+	export_ended(e);
+	strcpy(kept, path);
+	e->path = kept;
+	memcpy(e->folder, folder, FZN_TREE_ID_LEN);
+	e->format = format;
+	e->rows = rows;
+	e->count = count;
+	e->run = ++exporting->at[e - exports].run;
+	exporting->at[e - exports].next = 0;
+	return e;
+}
+
+/* WHERE A ROW OF THE FIRST PAGE'S STANDS NOW, looked for outward from where it
+ * stood: the version it was, else whichever `find` shows of it; NULL gone. */
+static const fzn_tree_node_t *row_node(const fzn_node_notes_t *n, const struct folder_row *row)
+{
+	const size_t row_asked = chosen_row;
+	const fzn_tree_node_t *node;
+	size_t off, at;
+
+	for (off = 0; off < view->count || off <= row->at; off++) {
+		at = (size_t)row->at + off;
+		if (at < view->count && !memcmp(view->nodes[at].id, row->id, FZN_TREE_ID_LEN)
+		    && !memcmp(view->writers[at], row->writer, FZN_PUBKEY_LEN))
+			return &view->nodes[at];
+		if (off > row->at)
+			continue;
+		at = (size_t)row->at - off;
+		if (at < view->count && !memcmp(view->nodes[at].id, row->id, FZN_TREE_ID_LEN)
+		    && !memcmp(view->writers[at], row->writer, FZN_PUBKEY_LEN))
+			return &view->nodes[at];
+	}
+	/* NOT THE ROW A REQUEST NAMED: that was the folder's. */
+	chosen_row = 0;
+	node = find(n, row->id, &at);
+	chosen_row = row_asked;
+	return node;
+}
 
 /* THE PAGE'S CLOCK, sec 2013: monotonic, so a wall clock set back holds
  * no page open. */
@@ -2098,12 +2216,13 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	static const char calendar_head[] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//fuzznet//notes//EN\r\n",
 	                  calendar_tail[] = "END:VCALENDAR\r\n";
 	struct folder_row *rows = NULL;
+	struct folder_export *e;
 	struct file_out o;
 	size_t count = 0, room = 0, i, written = 0, left_out = 0;
 	const uint64_t until = page_clock_ms(NULL) + (n->import_ms ? n->import_ms : FZN_NODE_NOTES_IMPORT_MS);
 	int k, ok = 1;
 
-	for (i = 0; i < view->count; i++) {
+	for (i = 0; !from && i < view->count; i++) {
 		const fzn_tree_node_t *node = &view->nodes[i];
 		fzn_note_meta_t meta;
 
@@ -2124,34 +2243,48 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 			room = more;
 		}
 		rows[count].at_ms = meta.created_at_ms;
+		memcpy(rows[count].id, node->id, FZN_TREE_ID_LEN);
+		memcpy(rows[count].writer, view->writers[i], FZN_PUBKEY_LEN);
 		rows[count++].at = (uint32_t)i;
 	}
 	if (count)
 		qsort(rows, count, sizeof(*rows), folder_by_date);
-	if (from > count || (from && from == count)) {
-		free(rows);
-		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last");
-	}
-	end = count - from > batch ? from + batch : count;
-	if (format == FOLDER_MBOX && n->read_apart) {
-		exporting_shared();
-		if (n->read_apart(n->part_ctx)) {
+	/* A LATER PAGE of those kept, and only the next one: another's would write
+	 * some twice or leave some out. */
+	if (from) {
+		e = export_of(path);
+		if (!e || memcmp(e->folder, folder, FZN_TREE_ID_LEN) || e->format != format
+		    || from != exporting->at[e - exports].next || from == e->count)
+			return say(reply, cap, FZN_REPLY_ERROR,
+			           "that is not the next page of an export under way here: begin it again");
+	} else {
+		e = export_begun(path, folder, format, rows, count, now(n));
+		if (!e) {
 			free(rows);
-			return say(reply, cap, FZN_REPLY_ERROR, "the folder is being written");
+			return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
 		}
 	}
+	rows = e->rows;
+	count = e->count;
+	e->last_ms = now(n);
+	end = count - from > batch ? from + batch : count;
+	/* IN HAND UNTIL IT IS WRITTEN: a child that ends in the middle leaves a file
+	 * no page may be added to. */
+	exporting->at[e - exports].next = EXPORT_IN_HAND;
+	if (format == FOLDER_MBOX && n->read_apart && exporting_shared() && n->read_apart(n->part_ctx))
+		return say(reply, cap, FZN_REPLY_ERROR, "the folder is being written");
 	/* 0600: the mail is as private as the store it came from. A later
 	 * page adds to the file the first made. */
 	o.fd = from ? open(path, O_WRONLY | O_APPEND) : open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	o.bytes = 0;
 	if (o.fd < 0) {
-		free(rows);
+		export_ended(e);
 		return say(reply, cap, FZN_REPLY_ERROR, "cannot write that file");
 	}
 	if (format == FOLDER_ICS && !from)
 		ok = file_write(&o, (const uint8_t *)calendar_head, sizeof(calendar_head) - 1u);
 	for (i = from; ok && i < end; i++) {
-		const fzn_tree_node_t *node = &view->nodes[rows[i].at];
+		const fzn_tree_node_t *node = row_node(n, &rows[i]);
 		fzn_note_meta_t meta;
 		const uint8_t *body;
 		size_t body_len;
@@ -2164,6 +2297,9 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 			end = i;
 			break;
 		}
+		/* DELETED SINCE THE FIRST PAGE: no part of the folder any more. */
+		if (!node || fzn_notes_purge_pending(&n->store, node->id))
+			continue;
 		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK) {
 			left_out++;
@@ -2208,18 +2344,24 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	}
 	if (ok && format == FOLDER_ICS && end == count)
 		ok = file_write(&o, (const uint8_t *)calendar_tail, sizeof(calendar_tail) - 1u);
-	free(rows);
 	ok = (close(o.fd) == 0) && ok;
-	if (!ok)
+	if (!ok) {
+		export_ended(e);
 		return say(reply, cap, FZN_REPLY_ERROR, "the file did not write whole");
+	}
 	{
 		char shown[96];
 
 		shown_name(path, shown, sizeof(shown));
-		paging_page(exporting, shown, from, end < count ? end : (size_t)0, count, now(n));
+		paging_page(&exporting->page, shown, from, end < count ? end : (size_t)0, count, now(n));
 	}
+	/* A CHILD'S PAGE of an export begun again meanwhile says nothing of the new one. */
+	if (exporting->at[e - exports].run == e->run)
+		exporting->at[e - exports].next = end;
 	k = snprintf(detail, sizeof(detail), "%zu %zu %llu %zu", written, left_out, (unsigned long long)o.bytes,
 	             end < count ? end : (size_t)0);
+	if (end == count)
+		export_ended(e);
 	return answer(reply, cap, FZN_REPLY_OK, detail, k > 0 ? (size_t)k : 0u);
 }
 

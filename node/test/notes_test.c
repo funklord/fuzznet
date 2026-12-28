@@ -28,7 +28,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -307,11 +309,25 @@ static int file_apart(void *ctx, const char *path)
 /* A PART'S READER, sec 2179: whether somebody else answers. */
 static int read_later;
 static unsigned read_asked;
+/* 1 BY A CHILD, as a daemon has it, waited for; 2 by one that ends at once. */
+static int read_child;
+static pid_t read_pid = -1;
 
 static int read_apart(void *ctx)
 {
 	(void)ctx;
 	read_asked++;
+	if (read_child) {
+		int status = 0;
+
+		(void)fflush(NULL);
+		if ((read_pid = fork()) == 0) {
+			if (read_child == 2)
+				_exit(0); /* ended before it wrote anything */
+			return 0;
+		}
+		return read_pid > 0 && waitpid(read_pid, &status, 0) == read_pid && WIFEXITED(status);
+	}
 	return read_later;
 }
 
@@ -2727,6 +2743,28 @@ static void test_import_vcard(void)
 				              && (paged_len = fread(paged, 1u, sizeof(paged), f), fclose(f) == 0) && paged_len == got
 				              && !memcmp(paged, cal_out, got),
 				      "one VCALENDAR across the pages, as written at once");
+				/* WHAT THE FIRST PAGE SAW IS WHAT IS WRITTEN, sec 2184: the
+				 * event trashed between two pages, so that a folder read again
+				 * holds one fewer than the next page begins at. */
+				snprintf(eline, sizeof(eline), "get note %s ics %s", folder, cal_path);
+				CHECK(ask(eline) == FZN_REPLY_OK && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 1"),
+				      "a calendar's first page, before one is trashed");
+				snprintf(eline, sizeof(eline), "set note %s trash", ev);
+				CHECK(ask(eline) == FZN_REPLY_OK, "fixture: the event trashed between two pages");
+				snprintf(eline, sizeof(eline), "get note %s vcf 1 %s", folder, cal_path);
+				CHECK(ask(eline) == FZN_REPLY_ERROR && has("begin it again"), "another format's page added to a calendar");
+				snprintf(eline, sizeof(eline), "get note %s ics 2 %s", folder, cal_path);
+				CHECK(ask(eline) == FZN_REPLY_ERROR && has("begin it again"), "a page was passed over");
+				snprintf(eline, sizeof(eline), "get note %s ics 1 %s", folder, cal_path);
+				CHECK(ask(eline) == FZN_REPLY_OK && !strcmp(detail_of() + strlen(detail_of()) - 2u, " 0"),
+				      "the last page of a folder that shrank between two was refused");
+				CHECK(ask(eline) == FZN_REPLY_ERROR && has("begin it again"), "a page asked twice was added twice");
+				CHECK((f = fopen(cal_path, "rb")) != NULL
+				              && (paged_len = fread(paged, 1u, sizeof(paged), f), fclose(f) == 0) && paged_len == got
+				              && !memcmp(paged, cal_out, got),
+				      "one trashed between two pages left another out, or the calendar without its end");
+				snprintf(eline, sizeof(eline), "set note %s untrash", ev);
+				CHECK(ask(eline) == FZN_REPLY_OK, "fixture: the event back");
 				notes.import_batch = 0u;
 			}
 			/* THE FOLDER WRITTEN OUT IN BINARY, sec 1957: `written`, its
@@ -3900,7 +3938,7 @@ static void test_import_vcard(void)
 				              && paged_len == got && !memcmp(paged, box, got) && unlink(mline) == 0,
 				      "the two pages are the file written at once");
 				snprintf(mline, sizeof(mline), "get note %s mbox 2 %s.2", folder, box_path);
-				CHECK(ask(mline) == FZN_REPLY_MALFORMED, "a page past the last refused");
+				CHECK(ask(mline) == FZN_REPLY_ERROR && has("begin it again"), "a page past the last refused");
 				notes.import_batch = 0u;
 			}
 			CHECK(unlink(box_path) == 0, "cleanup: the mbox");
@@ -4158,6 +4196,52 @@ static void test_import_vcard(void)
 			              && (f = fopen(paged_path, "rb")) != NULL && fread(paged, 1u, sizeof(paged), f) == one_n
 			              && fclose(f) == 0 && !memcmp(one, paged, one_n),
 			      "a folder's pages did not end by their time, or are not the folder in one");
+			/* EACH PAGE WRITTEN BY A CHILD, sec 2184: where the next begins is known
+			 * here only from it, and one that ended in the middle is not added to. */
+			{
+				char *const told = mmap(NULL, 256u, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+
+				CHECK(told != MAP_FAILED, "fixture: a word from the child");
+				notes.fetch_part = part_fetch_slow;
+				notes.import_ms = 1u;
+				read_child = 1;
+				for (pages = 0, from = 0; told != MAP_FAILED && pages < 9u; pages++) {
+					fzn_reply_t said;
+
+					if (from)
+						snprintf(bline, sizeof(bline), "get note %s mbox %zu %s", into, from, paged_path);
+					else
+						snprintf(bline, sizeof(bline), "get note %s mbox %s", into, paged_path);
+					told[0] = '\0';
+					said = ask(bline);
+					if (read_pid == 0) {
+						snprintf(told, 256u, "%s", said == FZN_REPLY_OK ? detail_of() : "refused");
+						_exit(0);
+					}
+					if (sscanf(told, "%lu %lu %lu %zu", &wrote, &left, &bytes, &from) != 4 || !from)
+						break;
+				}
+				CHECK(pages == 2u && !from && (f = fopen(paged_path, "rb")) != NULL
+				              && fread(paged, 1u, sizeof(paged), f) == one_n && fclose(f) == 0
+				              && !memcmp(one, paged, one_n),
+				      "a folder whose pages a child each wrote is not the folder in one");
+				read_child = 0;
+				snprintf(bline, sizeof(bline), "get note %s mbox %s", into, paged_path);
+				CHECK(ask(bline) == FZN_REPLY_OK && sscanf(detail_of(), "%lu %lu %lu %zu", &wrote, &left, &bytes, &from) == 4
+				              && from == 1u,
+				      "fixture: a first page of one");
+				snprintf(bline, sizeof(bline), "get note %s mbox 1 %s", into, paged_path);
+				read_child = 2;
+				CHECK(ask(bline) == FZN_REPLY_ERROR, "fixture: a child that ends at once");
+				read_child = 0;
+				CHECK(ask(bline) == FZN_REPLY_ERROR && has("begin it again"),
+				      "a page was added to a file a child left in the middle");
+				read_pid = -1;
+				notes.import_ms = 600000u;
+				notes.fetch_part = part_fetch;
+				if (told != MAP_FAILED)
+					(void)munmap(told, 256u);
+			}
 			CHECK(unlink(one_path) == 0 && unlink(paged_path) == 0, "cleanup: the folder's files");
 		}
 		/* A MAIL OF MORE THAN IS PUT IN THE CALL, sec 2179: a page to itself,
