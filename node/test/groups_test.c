@@ -114,6 +114,9 @@ static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, 
 	return 1;
 }
 
+/* How many saves pass before every one is refused, as at a stop; -1 for all. */
+static long saves_left = -1;
+
 static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
                     const uint8_t *bytes, size_t len)
 {
@@ -121,8 +124,10 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	struct row *r = find(m, slot, subject);
 	size_t i;
 
-	if (len > ROW_MAX)
+	if (len > ROW_MAX || saves_left == 0)
 		return 0;
+	if (saves_left > 0)
+		saves_left--;
 	for (i = 0; !r && i < ROWS; i++)
 		if (!m->rows[i].used)
 			r = &m->rows[i];
@@ -1982,6 +1987,165 @@ static void test_a_host_taken_out_by_its_person(void)
 	memset(judged_out, 0, sizeof(judged_out));
 }
 
+/* THIS HOST'S OWN LINES AS A MEMBER HOLDS THEM, sec 2201: a host put back from an older
+ * copy holds lines 1 and 2 where the others hold more, and wrote where they do. */
+static uint8_t own_sealed[12][FZN_GROUP_LINE_MAX];
+static size_t own_lens[12];
+
+/* The line held at `n`, by the letter its text is; '-' for none. */
+static char own_at(const fzn_group_lines_t *l, const uint8_t *group, const uint8_t *host, uint32_t n)
+{
+	static uint8_t got[FZN_GROUP_LINE_MAX];
+	static fzn_group_line_t peeked;
+	size_t len = 0, k;
+
+	if (fzn_group_lines_get(l, group, host, n, got, sizeof(got), &len) != FZN_GROUP_LINES_OK
+	    || fzn_group_line_peek(got, len, &peeked) != FZN_GROUP_LINE_OK)
+		return '-';
+	/* AS IT WAS SEALED, every byte: a line put again under a new nonce is none of these. */
+	for (k = 0; k < 12u; k++)
+		if (len == own_lens[k] && memcmp(got, own_sealed[k], len) == 0)
+			return (char)('a' + k);
+	return '?';
+}
+
+static int own_reads(const fzn_group_lines_t *l, const uint8_t *group, const uint8_t *host, const char *want)
+{
+	fzn_group_line_head_t h;
+	uint32_t n;
+	int same;
+
+	same = fzn_group_lines_head(l, group, host, &h) == FZN_GROUP_LINES_OK && h.have == strlen(want)
+	       && h.filed == h.have;
+	for (n = 1u; n <= strlen(want); n++)
+		same = same && own_at(l, group, host, n) == want[n - 1u];
+	if (!same) {
+		printf("  want %s of this host's, held ", want);
+		for (n = 1u; n <= h.have; n++)
+			printf("%c", own_at(l, group, host, n));
+		printf(" of %lu, filed %lu\n", (unsigned long)h.have, (unsigned long)h.filed);
+	}
+	return same;
+}
+
+/* Whether every line of `want` is held at some place up to the last. */
+static int own_all(const fzn_group_lines_t *l, const uint8_t *group, const uint8_t *host, const char *want)
+{
+	fzn_group_line_head_t h;
+	uint32_t n;
+
+	if (fzn_group_lines_head(l, group, host, &h) != FZN_GROUP_LINES_OK)
+		return 0;
+	for (; *want; want++) {
+		for (n = 1u; n <= h.have && own_at(l, group, host, n) != *want; n++)
+			;
+		if (n > h.have)
+			return 0;
+	}
+	return 1;
+}
+
+/* STOPPED AFTER `own_stop` SAVES, for the stop in the midst; -1 for not at all. */
+static long own_stop = -1;
+
+/* A HOST NEW HOLDING `held`, given `from` on by a member as `given`, `served` handed out. */
+static int own_back(const char *held, uint32_t from, const char *given, uint32_t served, size_t *taken, size_t *again)
+{
+	static const uint8_t group[32] = { 0x51 }, host[32] = { 0x52 };
+	static fzn_group_line_given_t rows[16];
+	struct user *a = &users[1];
+	fzn_group_lines_t l;
+	size_t k;
+	int ok = 1;
+
+	user_up(a, 0x21u);
+	l.store = &a->ops;
+	l.hash = &HASH;
+	for (k = 0; held[k]; k++)
+		ok = ok && fzn_group_lines_put(&l, (uint32_t)k + 1u, own_sealed[held[k] - 'a'], own_lens[held[k] - 'a'])
+		                   == FZN_GROUP_LINES_OK;
+	ok = ok && fzn_group_lines_filed(&l, group, host, (uint32_t)k) == FZN_GROUP_LINES_OK;
+	for (k = 0; given[k]; k++) {
+		rows[k].n = from + (uint32_t)k;
+		rows[k].bytes = own_sealed[given[k] - 'a'];
+		rows[k].len = own_lens[given[k] - 'a'];
+	}
+	saves_left = own_stop;
+	ok = fzn_group_lines_own_back(&l, group, host, rows, k, served, taken, again) == FZN_GROUP_LINES_OK && ok;
+	saves_left = -1;
+	return ok;
+}
+
+static void test_own_lines_of_a_host_put_back(void)
+{
+	static const uint8_t group[32] = { 0x51 }, host[32] = { 0x52 };
+	static fzn_group_line_t line;
+	uint8_t secret[FZN_GROUP_SECRET_LEN];
+	fzn_group_line_checked_t c;
+	fzn_group_line_water_t w;
+	fzn_group_lines_t l;
+	size_t k, taken = 9u, again = 9u;
+
+	memset(secret, 0x54, sizeof(secret));
+	memset(&line, 0, sizeof(line));
+	memcpy(line.group, group, sizeof(group));
+	memcpy(line.host, host, sizeof(host));
+	memcpy(line.sender, host, sizeof(host));
+	line.epoch = 1u;
+	line.text_len = 1u;
+	for (k = 0; k < 12u; k++) {
+		line.id[0] = (uint8_t)(k + 1u);
+		line.text[0] = (uint8_t)('a' + k);
+		(void)fzn_group_line_seal(&line, secret, &HASH, &AEAD, &RNG, own_sealed[k], sizeof(own_sealed[k]), &own_lens[k]);
+	}
+	l.store = &users[1].ops;
+	l.hash = &HASH;
+	/* a and b from before, x written since: here x is i, and what the others hold c on. */
+	CHECK(own_back("ab", 3u, "cde", 0u, &taken, &again) && taken == 3u && again == 0u && own_reads(&l, group, host, "abcde"),
+	      "a host put back that wrote nothing did not take its own lines from a member");
+	CHECK(own_back("abi", 3u, "c", 0u, &taken, &again) && taken == 0u && again == 1u && own_reads(&l, group, host, "abci"),
+	      "one written where the others hold one is not put again after it");
+	CHECK(own_back("abij", 3u, "cdef", 0u, &taken, &again) && own_reads(&l, group, host, "abcdefij") && taken == 2u && again == 2u,
+	      "two written where the others hold four are not put again after those");
+	CHECK(own_back("abijk", 3u, "c", 0u, &taken, &again) && own_reads(&l, group, host, "abcjki"),
+	      "one written where nobody holds another did not keep its place");
+	/* SOMEBODY WAS HANDED i AT 3, so has no c. */
+	CHECK(own_back("abi", 3u, "c", 3u, &taken, &again) && again == 2u && own_reads(&l, group, host, "abcic"),
+	      "one the others hold is not put again for whoever was handed another at its place");
+	CHECK(own_back("abi", 3u, "c", 2u, &taken, &again) && own_reads(&l, group, host, "abci"),
+	      "one the others hold is put again though nobody was handed another at its place");
+	/* THAT ONE'S OWN WORD, i at 3: known, and nothing is put again without end. */
+	CHECK(own_back("abcic", 3u, "i", 5u, &taken, &again) && taken + again == 0u && own_reads(&l, group, host, "abcic"),
+	      "a member holding what this host has moved on had it moved again");
+	CHECK(own_back("abci", 3u, "ci", 4u, &taken, &again) && taken + again == 0u && own_reads(&l, group, host, "abci"),
+	      "a member holding the same was given its lines anew");
+	/* MORE THAN AN ANSWER HOLDS: the next one, met by what the first put again. */
+	CHECK(own_back("abcdij", 5u, "efgh", 2u, &taken, &again) && own_reads(&l, group, host, "abcdefghij"),
+	      "what an answer put again was not put again after the next one's");
+	/* A PLACE NOBODY COULD HAVE COME TO: taken, it leaves this host no number. */
+	CHECK(own_back("ab", 4000000000u, "c", 0u, &taken, &again) && taken == 0u && own_reads(&l, group, host, "ab"),
+	      "a member used this host's numbers up");
+	CHECK(own_back("ab", 3u, "", 0u, &taken, &again) && taken + again == 0u && own_reads(&l, group, host, "ab"),
+	      "no line given moved some");
+	/* STOPPED AT EACH SAVE: nothing this host wrote is gone, and the next asking ends it. */
+	for (own_stop = 0; own_stop < 12; own_stop++) {
+		const int whole = own_back("abij", 3u, "cdef", 4u, &taken, &again);
+
+		CHECK(own_all(&l, group, host, "abij"), "a stop in the midst lost a line this host wrote");
+		CHECK(!whole || own_all(&l, group, host, "abcdefij"), "a stop was not told, or a line of the others' is missing");
+	}
+	own_stop = -1;
+	/* WHERE THE TWO AGREE, beside what it said it holds. */
+	CHECK(fzn_group_lines_checked(&l, group, host, &c) == FZN_GROUP_LINES_ERR_ABSENT
+	              && fzn_group_lines_water_keep(&l, group, host, 7u, 100u) == FZN_GROUP_LINES_OK
+	              && fzn_group_lines_checked_keep(&l, group, host, 5u, 77u) == FZN_GROUP_LINES_OK
+	              && fzn_group_lines_checked(&l, group, host, &c) == FZN_GROUP_LINES_OK && c.agreed == 5u && c.run == 77u
+	              && fzn_group_lines_water(&l, group, host, &w) == FZN_GROUP_LINES_OK && w.have == 7u,
+	      "how far a member agrees was not kept beside what it holds");
+	fzn_group_lines_water_forget(&l, group, host);
+	CHECK(fzn_group_lines_checked(&l, group, host, &c) == FZN_GROUP_LINES_ERR_ABSENT, "a host forgotten is still agreed with");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -2011,6 +2175,7 @@ int main(void)
 	test_backfill_steps_over_an_epoch_never_keyed();
 	test_lines_sealed_under_a_lost_secret_issued_again();
 	test_lines_trimmed_from_a_base();
+	test_own_lines_of_a_host_put_back();
 	test_a_members_host_is_its_members();
 	test_two_groups_of_one_name();
 	test_the_last_admin_is_told_the_ways_out();

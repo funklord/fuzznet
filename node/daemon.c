@@ -31412,6 +31412,94 @@ static void holding_tick(void)
 		                   sizeof(FZND_HOLDING_PREFIX) - 1u, holding_due, NULL);
 }
 
+/* ---- THIS HOST'S OWN LINES AS THE OTHERS HOLD THEM, sec 2201 ---------------
+ *
+ * A device put back from an older copy numbers its next line where the others
+ * hold one of its already, and whoever asks says only how far it holds, so it
+ * is never taken. Nothing tells such a device what it was: the folder alone was
+ * copied. So in each run it asks each member's host ONCE for its own lines past
+ * those the two were last found to agree on, and puts what comes beside what it
+ * holds (`fzn_group_lines_own_back`). Nobody waits to write, and one that was
+ * not put back asks what it asked before, a check more a member and run. */
+struct own_lines_run {
+	uint8_t group[FZN_GROUP_ID_LEN];
+	uint32_t floor;  /* its last line when this run first looked */
+	uint32_t served; /* the furthest that may be held at a member's as numbered here */
+	size_t again;    /* lines put again in this run */
+	uint64_t sooner; /* when a round was last brought forward for its check */
+};
+static struct own_lines_run *own_lines_runs; /* by group */
+static size_t n_own_lines_runs, own_lines_runs_cap;
+static uint64_t own_lines_run_id; /* drawn at the first look */
+/* MORE LINES PUT AGAIN THAN THIS in one group and run is not a device put back
+ * but a member saying what is not so: no more are. */
+#define FZND_OWN_LINES_AGAIN_MAX 4096u
+/* A MEMBER NOT ASKED YET THAT SAYS IT HOLDS MORE than the two were known to agree on is
+ * asked in a round soon, not a minute on; so often a group, as it may be one this host
+ * cannot ask. */
+#define FZND_OWN_LINES_SOONER_MS 60000u
+
+/* THIS RUN'S WORD on group `id`, `have` being this host's last line there: NULL where
+ * there is no memory or no randomness, and then nothing is checked. */
+static struct own_lines_run *own_lines_of(const uint8_t id[FZN_GROUP_ID_LEN], uint32_t have)
+{
+	size_t lo = 0, hi = n_own_lines_runs;
+
+	while (lo < hi) {
+		const size_t mid = lo + (hi - lo) / 2u;
+		const int c = memcmp(id, own_lines_runs[mid].group, FZN_GROUP_ID_LEN);
+
+		if (c == 0)
+			return &own_lines_runs[mid];
+		if (c < 0)
+			hi = mid;
+		else
+			lo = mid + 1u;
+	}
+	if (!own_lines_run_id) {
+		uint8_t drawn[8];
+
+		if (!contact_rng_ops || !contact_rng_ops->fill(contact_rng_ops->ctx, drawn, sizeof(drawn)))
+			return NULL;
+		own_lines_run_id = fzn_get_be64(drawn) | 1u;
+	}
+	if (!heap_room((void **)&own_lines_runs, &own_lines_runs_cap, n_own_lines_runs + 1u, sizeof(*own_lines_runs))) {
+		say(FZN_ENTRY_WARNING, "node/groups", "no memory to look whether the others hold this host's lines as it does");
+		return NULL;
+	}
+	memmove(own_lines_runs + lo + 1u, own_lines_runs + lo, (n_own_lines_runs - lo) * sizeof(*own_lines_runs));
+	n_own_lines_runs++;
+	memset(&own_lines_runs[lo], 0, sizeof(own_lines_runs[lo]));
+	memcpy(own_lines_runs[lo].group, id, FZN_GROUP_ID_LEN);
+	own_lines_runs[lo].floor = own_lines_runs[lo].served = have;
+	return &own_lines_runs[lo];
+}
+
+/* FROM WHERE `peer` IS ASKED for this host's own lines, `own` its head: its last where
+ * the two were found to agree in this run, `*checked` set, and else the last place they
+ * were known to. */
+static uint32_t own_lines_named(const fzn_group_line_head_t *own, const uint8_t peer[FZN_PUBKEY_LEN], int *checked)
+{
+	const struct own_lines_run *const run = own_lines_of(own->group, own->have);
+	fzn_group_line_checked_t c;
+	uint32_t named;
+
+	*checked = 1;
+	if (!run)
+		return own->have;
+	if (fzn_group_lines_checked(&group_lines, own->group, peer, &c) != FZN_GROUP_LINES_OK) {
+		c.agreed = run->floor;
+		c.run = 0;
+		/* KEPT, so that a start before the two have met does not begin past it. */
+		(void)fzn_group_lines_checked_keep(&group_lines, own->group, peer, c.agreed, c.run);
+	}
+	if (c.run == own_lines_run_id)
+		return own->have;
+	*checked = 0;
+	named = c.agreed < own->have ? c.agreed : own->have;
+	return named < own->base ? own->base : named;
+}
+
 /* WHAT `sender` JUST SAID IT HOLDS of this host's lines, sec 911: said only
  * by the page whose range holds this host. A change told, sec 2010 -- the
  * first word heard from a host too, which a view showed as nothing held. */
@@ -31424,6 +31512,26 @@ static void group_water_note(const fzn_group_t *g, const uint8_t *sender, const 
 	if (!contact_id || !fzn_group_host(g, sender)
 	    || !fzn_group_lines_water_said(named, entries, range, contact_id->pubkey, &have))
 		return;
+	/* FOUND TO AGREE IN THIS RUN, what it takes since is this host's as numbered here, sec
+	 * 2201: the next run asks it from there. And one not asked yet is, soon. */
+	{
+		fzn_group_line_head_t own;
+		struct own_lines_run *run;
+		int checked = 0;
+
+		if (have && fzn_group_lines_head(&group_lines, g->id, contact_id->pubkey, &own) == FZN_GROUP_LINES_OK
+		    && (run = own_lines_of(g->id, own.have)) != NULL) {
+			const uint32_t agreed = own_lines_named(&own, sender, &checked);
+
+			if (checked && have <= own.have)
+				(void)fzn_group_lines_checked_keep(&group_lines, g->id, sender, have, own_lines_run_id);
+			else if (!checked && have > agreed
+			         && (!run->sooner || mono_ms() - run->sooner >= FZND_OWN_LINES_SOONER_MS)) {
+				run->sooner = mono_ms();
+				news_round_due = 1;
+			}
+		}
+	}
 	if (fzn_group_lines_water(&group_lines, g->id, sender, &was) == FZN_GROUP_LINES_OK && was.have == have)
 		return;
 	if (fzn_group_lines_water_keep(&group_lines, g->id, sender, have, wall_ms()) != FZN_GROUP_LINES_OK) {
@@ -31678,6 +31786,13 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 			memcpy(reply + at + 6u, line, len);
 			at += 6u + len;
 			count++;
+			/* ONE OF THIS HOST'S OWN HANDED ON, sec 2201. */
+			if (contact_id && memcmp(heads[i].host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0) {
+				struct own_lines_run *const run = own_lines_of(g->id, heads[i].have);
+
+				if (run && s > run->served)
+					run->served = s;
+			}
 		}
 	}
 	/* TYPING HELD HERE for the group, sec 1796: one byte after the lines,
@@ -31692,11 +31807,14 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 }
 
 /* GROUP_LINES_SYNC for group `id`, page `page` of the heads held here, into
- * `request`; `*end` set on the last page. Its length, or 0. A page is
+ * `request`, for `peer`'s host; `*end` set on the last page. `*own` is where it
+ * asks for this host's own lines from while the two are to be checked, sec 2201,
+ * and OWN_LINES_UNASKED where they are not or the page names it not. Its length, or 0. A page is
  * FZN_GROUP_LINES_PAGE_MAX heads, FZN_TUNE_GROUP_HEADS_PAGE fewer on a
  * faults build, so a test pages three hosts. */
-static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t page,
-                                  uint8_t *request, int *end)
+#define OWN_LINES_UNASKED UINT32_MAX
+static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t *peer, size_t page,
+                                  uint8_t *request, int *end, uint32_t *own)
 {
 	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, scratch: given back idle (sec 1828) */
 
@@ -31709,6 +31827,7 @@ static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t pag
 	uint8_t *r;
 
 	*end = 1;
+	*own = OWN_LINES_UNASKED;
 	if (fzn_group_lines_heads(&group_lines, id, heads, FZN_GROUP_HOSTS_MAX, &n)
 	    != FZN_GROUP_LINES_OK)
 		return 0;
@@ -31723,9 +31842,17 @@ static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t pag
 	request[2u + FZN_GROUP_ID_LEN] = (uint8_t)entries;
 	for (i = 0; i < entries; i++) {
 		uint8_t *e = request + FZND_LINES_SYNC_HEAD + i * FZN_GROUP_LINES_NAMED_LEN;
+		uint32_t have = heads[first + i].have;
 
+		if (contact_id && memcmp(heads[first + i].host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0) {
+			int checked = 0;
+
+			have = own_lines_named(&heads[first + i], peer, &checked);
+			if (!checked)
+				*own = have;
+		}
 		memcpy(e, heads[first + i].host, FZN_PUBKEY_LEN);
-		fzn_put_be32(e + FZN_PUBKEY_LEN, heads[first + i].have);
+		fzn_put_be32(e + FZN_PUBKEY_LEN, have);
 	}
 	r = request + FZND_LINES_SYNC_HEAD + entries * FZN_GROUP_LINES_NAMED_LEN;
 	memcpy(r, range.lo, FZN_PUBKEY_LEN);
@@ -31734,17 +31861,64 @@ static size_t group_lines_request(const uint8_t id[FZN_GROUP_ID_LEN], size_t pag
 	return FZND_LINES_SYNC_HEAD + entries * FZN_GROUP_LINES_NAMED_LEN + FZN_GROUP_LINES_RANGE_LEN;
 }
 
-/* A GROUP_LINES answer taken: how many lines were kept; 0 for anything
- * else. `*typing` set when the answerer holds typing for the group. */
-static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
+/* WHAT A GROUP_LINES ANSWER HELD. */
+struct lines_answer {
+	int read;         /* it was one, and read to its end */
+	int typing;       /* the answerer holds typing for the group */
+	size_t given;     /* its lines */
+	size_t taken;     /* those kept that were not held */
+	size_t own;       /* those of this host's own among them, sec 2201 */
+	uint32_t own_top; /* the furthest of those */
+};
+
+/* THIS HOST'S OWN LINES IN AN ANSWER, `n` in `given`, sec 2201: put beside those held
+ * here. How many were new here or are put again; `*whole` 0 where the store refused. */
+static size_t group_lines_own_back(const uint8_t id[FZN_GROUP_ID_LEN], fzn_group_line_given_t *given, size_t n, int *whole)
 {
+	fzn_group_line_head_t head;
+	struct own_lines_run *run;
+	size_t taken = 0, again = 0;
+	fzn_group_lines_err_t err;
+
+	*whole = 1;
+	if (!contact_id || fzn_group_lines_head(&group_lines, id, contact_id->pubkey, &head) != FZN_GROUP_LINES_OK
+	    || (run = own_lines_of(id, head.have)) == NULL)
+		return 0;
+	if (run->again > FZND_OWN_LINES_AGAIN_MAX)
+		return 0;
+	err = fzn_group_lines_own_back(&group_lines, id, contact_id->pubkey, given, n, run->served, &taken, &again);
+	run->again += again;
+	*whole = err == FZN_GROUP_LINES_OK;
+	if (taken || again)
+		say(FZN_ENTRY_NOTE, "node/groups",
+		    "this host was put back from an older copy: of its own lines in group %02x%02x%02x%02x another host holds %zu "
+		    "past its %lu, taken now; %zu line(s) are put again after those, for another held where this host wrote since",
+		    id[0], id[1], id[2], id[3], taken, (unsigned long)head.have, again);
+	if (run->again > FZND_OWN_LINES_AGAIN_MAX)
+		say(FZN_ENTRY_WARNING, "node/groups",
+		    "%zu lines of this host's own in group %02x%02x%02x%02x put again since it started: what others say they hold "
+		    "of them is looked at no more until it starts again", run->again, id[0], id[1], id[2], id[3]);
+	if (err != FZN_GROUP_LINES_OK)
+		say(FZN_ENTRY_ERROR, "node/groups", "this host's own lines in group %02x%02x%02x%02x, as another host holds them, "
+		    "were not all put beside its own (%s): tried again at its next asking", id[0], id[1], id[2], id[3],
+		    fzn_group_lines_err_str(err));
+	return taken + again;
+}
+
+/* A GROUP_LINES answer taken; all 0 for anything else. */
+static void group_lines_take(const uint8_t *reply, size_t len, struct lines_answer *a)
+{
+	/* AS MANY AS AN ANSWER HOLDS, each a line's shortest and its place. */
+	static fzn_group_line_given_t own[FZND_PULL_REPLY_MAX / (FZN_GROUP_LINE_HEAD_LEN + FZN_AEAD_NONCE_LEN) + 1u];
+	uint8_t own_group[FZN_GROUP_ID_LEN];
 	static fzn_group_line_t peeked;
 	uint8_t last_host[FZN_PUBKEY_LEN], gone_host[FZN_PUBKEY_LEN];
 	size_t count, k, at, taken = 0, refused = 0;
 	int any = 0, peeked_ok;
 
+	memset(a, 0, sizeof(*a));
 	if (!reply || len < 4u || reply[0] != FZN_CMD_GROUPS || reply[1] != FZN_SUBCMD_GROUPS_LINES)
-		return 0;
+		return;
 	count = fzn_get_be16(reply + 2);
 	for (k = 0, at = 4u; k < count && at + 6u <= len; k++) {
 		size_t line_len = fzn_get_be16(reply + at + 4u);
@@ -31763,6 +31937,18 @@ static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
 			at += 6u + line_len;
 			continue;
 		}
+		/* ONE OF THIS HOST'S OWN, sec 2201: looked at together, below. */
+		if (peeked_ok && contact_id && memcmp(peeked.host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+		    && a->own < sizeof(own) / sizeof(own[0])) {
+			own[a->own].n = fzn_get_be32(reply + at);
+			own[a->own].bytes = reply + at + 6u;
+			own[a->own].len = line_len;
+			a->own_top = own[a->own].n;
+			a->own++;
+			memcpy(own_group, peeked.group, FZN_GROUP_ID_LEN);
+			at += 6u + line_len;
+			continue;
+		}
 		first = peeked_ok && (!any || memcmp(last_host, peeked.host, FZN_PUBKEY_LEN) != 0);
 		if (first) {
 			memcpy(last_host, peeked.host, FZN_PUBKEY_LEN);
@@ -31774,12 +31960,51 @@ static size_t group_lines_take(const uint8_t *reply, size_t len, int *typing)
 		at += 6u + line_len;
 	}
 	/* THE ANSWERER HOLDING TYPING for the group, sec 1796. */
-	*typing = k == count && at + 1u == len && reply[at] == 1u;
+	a->typing = k == count && at + 1u == len && reply[at] == 1u;
+	a->read = k == count;
+	a->given = count;
+	if (a->own) {
+		int whole;
+
+		taken += group_lines_own_back(own_group, own, a->own, &whole);
+		/* NOT AGREED ON what could not be kept: the same is asked for again. */
+		if (!whole)
+			a->own = 0;
+	}
 	if (refused)
 		say(FZN_ENTRY_INFO, "node/groups",
 		    "%zu group line(s) of a host its owner's others took back refused: %02x%02x%02x%02x", refused,
 		    gone_host[0], gone_host[1], gone_host[2], gone_host[3]);
-	return taken;
+	a->taken = taken;
+}
+
+/* WHAT `peer`'s ANSWER SAYS of this host's own lines in group `id`, asked of it from
+ * `asked`, sec 2201: up to where the two agree, kept; and the check done once an answer
+ * brings no line. 1 when it is to be asked again now: more may come, or, the check done,
+ * it was not told how far this host's go. */
+static int own_lines_answered(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t peer[FZN_PUBKEY_LEN], uint32_t asked,
+                              const struct lines_answer *a)
+{
+	fzn_group_line_head_t own;
+	const int done = a->read && !a->given;
+	uint32_t upto;
+
+	if (asked == OWN_LINES_UNASKED || !contact_id || (!done && !a->own)
+	    || fzn_group_lines_head(&group_lines, id, contact_id->pubkey, &own) != FZN_GROUP_LINES_OK)
+		return 0;
+	/* NO FURTHER THAN THIS HOST'S LAST: a place past what is believed was not taken. */
+	upto = a->own ? (a->own_top < own.have ? a->own_top : own.have) : asked;
+	if (fzn_group_lines_checked_keep(&group_lines, id, peer, upto > asked ? upto : asked, done ? own_lines_run_id : 0u)
+	    != FZN_GROUP_LINES_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "how far host %02x%02x%02x%02x holds this host's lines as it does was not "
+		    "kept: it is asked again next round", peer[0], peer[1], peer[2], peer[3]);
+		return 0;
+	}
+	if (done)
+		say(FZN_ENTRY_DEBUG, "node/groups", "host %02x%02x%02x%02x holds this host's lines in group %02x%02x%02x%02x as it "
+		    "does, up to %lu of %lu", peer[0], peer[1], peer[2], peer[3], id[0], id[1], id[2], id[3], (unsigned long)asked,
+		    (unsigned long)own.have);
+	return done ? own.have > asked : upto > asked;
 }
 
 /* THIS HOST'S OWN UNSENT LINES in group `g` sealed, sec 629: each OUT line
@@ -31860,6 +32085,9 @@ static size_t group_seal_own(const fzn_group_t *g, const fzn_contact_device_t *o
 	if (!fzn_group_is_member(g, own->owner)
 	    || !epoch_secret(g, g->epoch, secret))
 		return 0;
+	/* WHERE THIS RUN BEGAN, before anything of it is numbered, sec 2201. */
+	if (fzn_group_lines_head(&group_lines, g->id, self, &head) == FZN_GROUP_LINES_OK)
+		(void)own_lines_of(g->id, head.have);
 	/* WHETHER ANY LINE IS UNSENT AT ALL FIRST, sec 2170: that is a few rows, and
 	 * looking for the newest this host sealed is every line of a group that
 	 * others write in and this user does not. */
@@ -33111,6 +33339,7 @@ struct lines_talk {
 	size_t page; /* the page of `at`'s heads asked next, sec 1604 */
 	int end;     /* whether the page asked was the group's last */
 	int typing;  /* whether `at`'s typing was asked, sec 1796 */
+	uint32_t own; /* where `page` asked for this host's own lines from, sec 2201 */
 	int silences;
 	unsigned again; /* `at`'s page asked again after an answer brought lines, sec 2018 */
 	uint8_t request[FZND_LINES_REQUEST_MAX];
@@ -33129,8 +33358,8 @@ static size_t n_lines_talks;
 static int lines_next(struct lines_talk *lt, uint8_t *request, size_t *len)
 {
 	for (; lt->at < lt->n; lt->at++, lt->page = 0)
-		if ((*len = group_lines_request(lines_groups[lt->groups[lt->at]], lt->page, request,
-		                                &lt->end))
+		if ((*len = group_lines_request(lines_groups[lt->groups[lt->at]], lt->pt->pairing.node, lt->page, request,
+		                                &lt->end, &lt->own))
 		    != 0)
 			return 1;
 	return 0;
@@ -33140,7 +33369,7 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
                            size_t cap, size_t *request_len)
 {
 	struct lines_talk *lt = ctx;
-	int typing = 0;
+	struct lines_answer a;
 
 	meter_answer(&lt->m, reply, reply_len);
 	if (!reply) {
@@ -33156,19 +33385,22 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 		lt->page = 0;
 	} else {
 		{
-			const size_t taken = group_lines_take(reply, reply_len, &typing);
+			const uint8_t *const node = lt->pt->pairing.node;
+			size_t taken;
+			int own;
 
+			group_lines_take(reply, reply_len, &a);
+			taken = a.taken;
+			own = own_lines_answered(lines_groups[lt->groups[lt->at]], node, lt->own, &a);
 			lines_taken += taken;
 			if (taken && !lines_onward)
 				lines_onward = onward_any(&lt->pt->caller.node);
 			/* THE SAME PAGE ASKED AGAIN, sec 2018: its heads name what this
 			 * host holds now, and the answerer tells its members' holding. */
-			if (taken && lt->again < FZND_LINES_ASK_AGAIN_MAX
-			    && (*request_len = group_lines_request(lines_groups[lt->groups[lt->at]], lt->page, request,
-			                                           &lt->end))
+			if ((taken || own) && lt->again < FZND_LINES_ASK_AGAIN_MAX
+			    && (*request_len = group_lines_request(lines_groups[lt->groups[lt->at]], node, lt->page, request,
+			                                           &lt->end, &lt->own))
 			               != 0) {
-				const uint8_t *const node = lt->pt->pairing.node;
-
 				lt->again++;
 				say(FZN_ENTRY_DEBUG, "node/groups",
 				    "%zu group line(s) taken from host %02x%02x%02x%02x: its page asked again (%u of %u), "
@@ -33183,12 +33415,15 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 				    "wait for a round",
 				    taken, lt->pt->pairing.node[0], lt->pt->pairing.node[1], lt->pt->pairing.node[2],
 				    lt->pt->pairing.node[3], lt->again);
+			/* THE CHECK OF THIS HOST'S OWN LINES goes on in a round soon, not a minute on. */
+			if (own && lt->again >= FZND_LINES_ASK_AGAIN_MAX)
+				news_round_due = 1;
 			lt->again = 0;
 		}
 		/* ITS TYPING ASKED after its last page, when either side holds
 		 * any: the words held here said, the answerer's taken. */
 		if (lt->end
-		    && (typing
+		    && (a.typing
 		        || fzn_group_typing_words(&group_typing, lines_groups[lt->groups[lt->at]], NULL, wall_ms(),
 		                                  NULL, 1u))
 		    && (*request_len = group_typing_words_say(lines_groups[lt->groups[lt->at]], NULL, request, cap))
@@ -33227,6 +33462,7 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 	lines_talks[n_lines_talks].page = 0;
 	lines_talks[n_lines_talks].end = 1;
 	lines_talks[n_lines_talks].typing = 0;
+	lines_talks[n_lines_talks].own = OWN_LINES_UNASKED;
 	lines_talks[n_lines_talks].again = 0;
 	lines_talks[n_lines_talks].silences = silences;
 	return &lines_talks[n_lines_talks++];

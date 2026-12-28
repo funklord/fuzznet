@@ -111044,13 +111044,8 @@ followed, a device's folder copied back. Sabotage: `stream-fell-back-unseen`, `s
 `fetch-own-first-few-alone`, `fetch-own-asks-the-lost`, `follow-own-away-asks-every-host`,
 `routing-generation-counted`, `routing-never-signed-again`.
 
-**Left.** **A group's lines have the shape still**: this host's lines are numbered from what it holds, so one
-written in the seconds between the start of a device whose folder was copied back and its first round with
-another member takes a number the others have a line at, and they never take it. After that round it holds its
-own lines again and counts on. A backup put back is guarded by its first minute without writing
-(sec 1761). To mend: hold a group's sealing until one member has answered and had none of this host's own
-lines to give, or a minute has gone. By reading alone, not seen. **A device reached only through an
-introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.
+**Left.** A group's lines had the shape still, mended in `project.md#own-lines-put-back`. **A device
+reached only through an introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.
 
 ## 2196. Only what is known of a picture is let through, 2026-12-28 {#picture-let-through}
 
@@ -111429,6 +111424,77 @@ device, with one that has it not, and with one that slept. Sabotage: `journal-lo
   With only the list gone, its rows come back as the streams are read, in a week at most.
 - **The last record zeroed on the disk, past what the place knew**, leaves no sign here. Its number is used
   again, and the other devices see a fork, which a mending settles.
+
+## 2201. A device put back is heard in its groups, 2026-12-28 {#own-lines-put-back}
+
+Status:  settled 2026-12-28
+Decides: own-lines-put-back
+
+**Why.** A host numbers its own lines in a group, and whoever asks for them says only how far it holds. So
+a device put back from an older copy, which counts on from the copy, numbered what it wrote next where the
+others hold a line of its already, and nobody ever took it: no error at either end, and the writer's screen
+says "sent". It happens when something is written before the device has met another member, so to a phone put
+back with no network yet. The commonest case shows in no count: one line behind, one written, both ends say 2.
+
+**What.**
+
+- **In each run a host asks each member's host once for its own lines**, from where the two were last found to
+  agree (`own_lines_named`), by the request it sends anyway. That place and the run it was found in are kept
+  beside what the member said it holds. A host put back holds an older place or none, and no word of its own
+  run, so it needs no notice that it was put back: a copied folder gives none.
+- **What comes back is put beside what it holds** (`fzn_group_lines_own_back`), by each line's id:
+  - lines past its last are taken, and it goes on after them;
+  - where another line is held, the member's takes the place and **this host's is put again after its last**;
+  - the member's is put again too, where this host may have handed its own line to somebody at that place:
+    one who was behind took that for the line there and would never ask for the older one.
+- **Nobody waits to write.** A line is sealed and sent as before, and one that is put again is filed once by
+  who has it already, by its id. A stop in the midst leaves a line twice, never lost.
+- **A member heard to hold more than was agreed** brings a round forward, once a minute at most a group.
+- **What a member may do with it**: any member could always seal a line naming any host (sec 625). A line more
+  than 2^24 past the last is not believed, and past 4096 put again in one group and run no more are looked at.
+- Nothing on the wire changed: a host of an older build answers a mended one as it is.
+
+**No key and nonce are used twice for two texts, put back or not.**
+
+- **A line put again is the bytes it was**: its place is no part of what is sealed, so nothing is sealed anew.
+- **A group line's key** is a hash of the epoch's secret and the sealing host, the same before and after; **its
+  nonce is 24 bytes drawn from the system for each line**. No counter and no chain: a device put back that
+  writes at a place it used before draws another nonce. The place counted twice was never the nonce.
+- **The programs hold no sender chain.** `ratchet/` has one, and `persist/` a row for it, that no program here
+  writes. One put back would give the same key for another text: whoever takes it up must not go on from a
+  stored chain after a start without a new agreement.
+- Looked through for the rest: a line's own record (a nonce drawn, under a month's key drawn), a full frame (drawn),
+  a session frame (counted, under a key of two randoms held in memory alone), a box, a blob, a note's text and
+  a backup (counted or none, under a key or a salt drawn for each).
+- **Not covered**: a machine's *memory* put back, whose system draws the same randomness twice. Linux draws
+  anew where the machine under it says so (vmgenid); nothing here can tell.
+
+*Rejected:* **Sealing held until a member has answered, or a minute has passed**: whoever answers may be behind
+itself, and with everybody asleep the minute passes and the line is lost all the same. **Going by the count
+alone**, as a stream does (sec 2200): one line behind and one written look like nothing. **Numbering from the
+clock**, as the routing manifest does: the lines between are then asked for by nobody, so whoever was asleep
+never gets them. **A hash of the last line in each request**: a change on the wire for what one echo a run says.
+
+**Measured** (`live_group_put_back`, three hosts, the NAS at load 30 and more).
+
+- **Before**: in each of b to e what A wrote on being put back never reached a member that was up, in 150 s
+  (240 for the many), in the group of two and in the group of three, though a line written later did.
+- **After**: every line at everybody, also 300 long lines behind (e), more than one answer holds, and with the
+  one who is behind met first, taking the new line at the older one's place, and a restart between (d).
+- **Cost**: a member and group and run, a request where the page is asked again, only if something was written
+  before the first asking; and the lines of its own that the member got from others since they last spoke.
+
+**Tests.** `groups_test`: what is held after each case, by every byte; a stop at each save; numbers used up.
+`live_group_put_back.py` as above. Sabotage: `own-lines-never-asked-for`, `own-lines-checked-once-for-good`,
+`own-lines-contested-line-lost`, `own-lines-given-line-not-taken`, `own-lines-not-put-again-for-who-was-handed`,
+`own-lines-put-again-without-end`, `own-lines-leap-believed`, `own-lines-place-given-first`,
+`own-lines-left-to-be-filed`.
+
+**Left.** **What the device itself wrote after the copy** comes back to it sealed, for it to hand on, and is not
+shown in its own conversation unless another of its person's devices has it: a person with one device sees the
+answers and not what they answered. **A member that can ask this host and never be asked**, being the only one
+that holds the older lines, is not checked. **A member can still say any number of ANOTHER host's line** (an
+older gap): whoever takes one at 2^32 takes no more from that host.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

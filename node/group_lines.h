@@ -24,7 +24,8 @@
  * Kept in FZN_PERSIST_GROUP_LINE (a line), FZN_PERSIST_GROUP_LINE_HEAD (a
  * head), FZN_PERSIST_GROUP_LINE_SENDER (a filed id's sender, and an id
  * a line goes by though it is filed under another) and
- * FZN_PERSIST_GROUP_LINE_WATER (a member's high water), none of them core:
+ * FZN_PERSIST_GROUP_LINE_WATER (a member's high water, and how far it holds this
+ * host's own lines as this host does), none of them core:
  * a line lost is fetched again from any member's host.
  */
 #ifndef FZN_NODE_GROUP_LINES_H
@@ -112,6 +113,55 @@ typedef struct fzn_group_line_water {
 	uint32_t have;
 	uint64_t at;
 } fzn_group_line_water_t;
+
+/* WHAT A MEMBER'S HOST WAS FOUND TO HOLD of this host's own lines as this host
+ * holds them, sec 2201: the same up to `agreed`, as found in the run of the
+ * daemon named `run`, a number it draws at its start. A host put back from an
+ * older copy numbers lines where the others hold some of its already, so in
+ * each run it asks each of them once, from here, for its own. ABSENT for one
+ * never asked. */
+typedef struct fzn_group_line_checked {
+	uint32_t agreed;
+	uint64_t run;
+} fzn_group_line_checked_t;
+
+fzn_group_lines_err_t fzn_group_lines_checked(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                              const uint8_t host[FZN_PUBKEY_LEN], fzn_group_line_checked_t *out);
+fzn_group_lines_err_t fzn_group_lines_checked_keep(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                                   const uint8_t host[FZN_PUBKEY_LEN], uint32_t agreed, uint64_t run);
+
+/* A LINE OF THIS HOST'S OWN a member's host holds, at the place it holds it. */
+typedef struct fzn_group_line_given {
+	uint32_t n;
+	const uint8_t *bytes;
+	size_t len;
+	int contested; /* scratch of `fzn_group_lines_own_back` */
+} fzn_group_line_given_t;
+
+/* How far past this host's last a line of its own is believed to be: more, and
+ * a member could use its numbers up. */
+#define FZN_GROUP_LINES_LEAP_MAX (1u << 24)
+
+/* THIS HOST'S OWN LINES as a member's host holds them, `count` in `given` by
+ * rising place, put beside what this host holds, sec 2201:
+ *
+ *   - past its last, taken: it was put back from an older copy, and goes on
+ *     after them;
+ *   - at a place where it holds another line, one it numbered since: the
+ *     member's takes the place, as others hold it there too, and this host's
+ *     is put again after its last. At a place up to `served`, which this host
+ *     may have handed to somebody, the member's is put again as well, for
+ *     whoever took this host's there;
+ *   - the same line at one place, by its id, or the member's held further on
+ *     already: nothing.
+ *
+ * A line is put again AS IT WAS SEALED: its place is no part of what is
+ * sealed, so nothing is sealed anew and no nonce is drawn. A reader files a
+ * line once, by its id. `*taken` counts lines past the last, `*again` those put
+ * again. A stop in the midst leaves a line twice, never lost. */
+fzn_group_lines_err_t fzn_group_lines_own_back(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                               const uint8_t self[FZN_PUBKEY_LEN], fzn_group_line_given_t *given,
+                                               size_t count, uint32_t served, size_t *taken, size_t *again);
 
 /* A SYNC IN PAGES, sec 1604. A sync names the heads its asker holds, each a
  * host's key and a 4-byte place, sorted by key, at most

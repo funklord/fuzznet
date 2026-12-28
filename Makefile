@@ -9947,6 +9947,8 @@ endif
 	  "livecheck: group settle SKIPPED -- this build has no groups")
 	@# A READING IN A GROUP TOLD, ONE TAKEN OUT TOLD SO (sec 2046).
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_group_reading.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@# A HOST PUT BACK FROM AN OLDER COPY IS HEARD IN ITS GROUPS (sec 2201).
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_group_put_back.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@# A MEMBER'S HOST THAT MOVED, FOUND BY ONE NOT ITS CONTACT (sec 2047).
 	@TMPDIR=/dev/shm timeout 560 python3 tool/live_group_moved.py $(FUZZNETD)
 	@timeout 90 python3 tool/live_socket.py $(FUZZNETD)
