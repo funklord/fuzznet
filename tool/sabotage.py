@@ -3939,8 +3939,8 @@ SABOTAGES = [
 	(
 		"contacts-view-shared-unnamed",
 		"gui/contacts_view.cpp",
-		"\t\tfiles << (fzn_rpc_library_show(&m_rpc->c, roots[i], shown) == FZN_RPC_OK && shown->name_len\n",
-		"\t\tfiles << (0 && shown->name_len\n",
+		"fzn_rpc_library_show(&rpc->c, roots[i], shown.get()) == FZN_RPC_OK && shown->name_len\n",
+		"0 && shown->name_len\n",
 		"what a contact may fetch is said by the files' names -- sec 1504",
 	),
 	(
@@ -46162,6 +46162,20 @@ SABOTAGES = [
 		"\tanswer.restore();\n",
 		"",
 		"what an act came to goes as soon as another device answers -- sec 2202",
+	),
+	(
+		"gui-contacts-shared-of-another",
+		"gui/contacts_view.cpp",
+		"\t\t\tif (who != m_shared_who) {\n",
+		"\t\t\tif (0) {\n",
+		"what one contact may fetch is said with another chosen -- sec 2202",
+	),
+	(
+		"gui-contacts-shared-stays",
+		"gui/contacts_view.cpp",
+		"\tif (who != m_shared_who)\n\t\tm_shared->clear();\n",
+		"",
+		"what one contact may fetch stands under the next until it is read -- sec 2202",
 	),
 ]
 

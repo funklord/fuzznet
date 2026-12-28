@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "ask_aside.h"
 #include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
@@ -43,6 +44,8 @@ extern "C" {
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QVector>
+
+#include <memory>
 
 #include <stdlib.h>
 #include <string.h>
@@ -100,7 +103,7 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 }
 
 fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_keys(new keys)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_aside(new fzn_ask_aside(this, ask, ask_ctx)), m_keys(new keys)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -407,6 +410,7 @@ fzn_contacts_view::~fzn_contacts_view()
 {
 	delete m_camera;
 	delete m_reader;
+	delete m_aside;
 	delete m_keys;
 	delete m_rpc;
 }
@@ -982,9 +986,12 @@ void fzn_contacts_view::select_contact(int row)
 	                          ? tr("Add back")
 	                          : tr("Rename"));
 	m_rename->setEnabled(chosen && state != FZN_RPC_CONTACT_RETIRED);
-	m_shared->clear();
-	if (chosen && state == FZN_RPC_CONTACT_ACTIVE)
+	if (chosen && state == FZN_RPC_CONTACT_ACTIVE) {
 		read_shared(m_contacts->item(row, 0)->text(), m_keys->contact.at(row));
+	} else {
+		m_shared_who.clear();
+		m_shared->clear();
+	}
 	/* THE SHARE ROW FOR AN ACTIVE CONTACT CHOSEN ONLY (sec 1557): shown
 	 * always, it pushed the view's own status off an 80x24 terminal. */
 	{
@@ -1196,27 +1203,62 @@ QString fzn_contacts_view::shared() const { return m_shared->text(); }
 void fzn_contacts_view::read_shared(const QString &name, const QByteArray &key)
 {
 	const QByteArray who = fzn_gui_who(key, false, name);
-	fzn_rpc_root_t *roots = nullptr;
-	size_t room = 0, n = 0;
-	QStringList files;
 
-	if (fzn_rpc_file_shared_with(&m_rpc->c, who.constData(), &roots, &room, &n) != FZN_RPC_OK) {
-		free(roots);
-		return;
-	}
-	auto *shown = new fzn_rpc_library_show_resp_t;
-	for (size_t i = 0; i < n && i < 5u; i++)
-		files << (fzn_rpc_library_show(&m_rpc->c, roots[i], shown) == FZN_RPC_OK && shown->name_len
-		                  ? QString::fromUtf8(shown->name, (int)shown->name_len)
-		                  : QString::fromLatin1(QByteArray((const char *)roots[i], 4).toHex()));
-	delete shown;
-	free(roots);
-	if (n > 5u)
-		files << tr("%n more", nullptr, (int)(n - 5u));
-	m_shared->setText(n ? tr("%1 may fetch %2 from this host: %3.")
-	                              .arg(name, fzn_count_words(n, "file", "files"), files.join(QStringLiteral(", ")))
-	                    : tr("%1 may fetch none of this host's files.").arg(name));
+	m_shared_name = name;
+	if (who != m_shared_who)
+		m_shared->clear();
+	m_shared_who = who;
+	ask_shared();
 }
+
+/* OFF THE WINDOW'S THREAD, sec 2202: a question for the files and one for each
+ * of five names, at every look with somebody chosen. Of the one chosen now; an
+ * answer about another is let go. */
+void fzn_contacts_view::ask_shared()
+{
+	const QByteArray who = m_shared_who;
+	const QString name = m_shared_name;
+
+	if (who.isEmpty() || m_aside->busy())
+		return;
+	(void)m_aside->start([this, who, name](fzn_gui_rpc *rpc) -> std::function<void()> {
+		fzn_rpc_root_t *roots = nullptr;
+		size_t room = 0, n = 0;
+		QStringList files;
+		const bool read = fzn_rpc_file_shared_with(&rpc->c, who.constData(), &roots, &room, &n) == FZN_RPC_OK;
+
+		if (read) {
+			auto shown = std::make_unique<fzn_rpc_library_show_resp_t>();
+
+			for (size_t i = 0; i < n && i < 5u; i++)
+				files << (fzn_rpc_library_show(&rpc->c, roots[i], shown.get()) == FZN_RPC_OK && shown->name_len
+				                  ? QString::fromUtf8(shown->name, (int)shown->name_len)
+				                  : QString::fromLatin1(QByteArray((const char *)roots[i], 4).toHex()));
+		}
+		free(roots);
+		return [this, who, name, read, n, files]() {
+			if (who != m_shared_who) {
+				ask_shared();
+				return;
+			}
+			if (!read) {
+				m_shared->clear();
+				return;
+			}
+			QStringList said = files;
+
+			if (n > 5u)
+				said << tr("%n more", nullptr, (int)(n - 5u));
+			m_shared->setText(n ? tr("%1 may fetch %2 from this host: %3.")
+			                              .arg(name, fzn_count_words(n, "file", "files"), said.join(QStringLiteral(", ")))
+			                    : tr("%1 may fetch none of this host's files.").arg(name));
+		};
+	});
+}
+
+bool fzn_contacts_view::reading_shared() const { return m_aside->busy(); }
+
+void fzn_contacts_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(safe); }
 
 /* A PHONE'S WIDTH, sec 1558 -- below sec 1271's line, or as the host pins
  * it: the key column folds away, choosing a row saying the whole key

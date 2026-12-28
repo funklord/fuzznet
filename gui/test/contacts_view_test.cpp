@@ -459,8 +459,28 @@ int main(int argc, char **argv)
 	/* A CONTACT: renamed by key, removed by name. */
 	v.select_contact(0);
 	CHECK(v.name() == "bob", "a contact chosen did not offer its name");
-	CHECK(v.shared() == "bob may fetch 2 files from this host: photo.jpg, 7777aaaa.",
+	const auto shared_read = [&v]() {
+		QElapsedTimer t;
+
+		t.start();
+		while (v.reading_shared() && t.elapsed() < 30000)
+			QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+		return !v.reading_shared();
+	};
+	CHECK(shared_read() && v.shared() == "bob may fetch 2 files from this host: photo.jpg, 7777aaaa.",
 	      "what a contact may fetch was not said, by name");
+	/* READ ASIDE, sec 2202: what was said stands while it is read again, and
+	 * an answer about another than the one chosen by then is not said. */
+	CHECK(v.refresh() && v.reading_shared() && v.shared().startsWith("bob may fetch 2") && shared_read()
+	              && v.shared().startsWith("bob may fetch 2"),
+	      "a refresh took away what a contact may fetch, or did not read it aside");
+	v.select_contact(1);
+	CHECK(v.shared().isEmpty() && shared_read(), "what one contact may fetch stood under another");
+	v.select_contact(0);
+	v.select_contact(1);
+	CHECK(shared_read() && !v.shared().contains("bob"), "what bob may fetch was said with dan chosen");
+	v.select_contact(0);
+	(void)shared_read();
 	v.set_name("robert");
 	CHECK(v.rename() && !strcmp(last, "add contact robert " BOB), "a rename was not asked by key");
 	v.select_contact(1);

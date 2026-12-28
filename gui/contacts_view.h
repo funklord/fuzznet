@@ -143,6 +143,11 @@ public:
 	/* WHAT THE CHOSEN CONTACT MAY FETCH from this host, sec 1504: its
 	 * files by name, read as it is chosen (`get file shared NAME`). */
 	QString shared() const;
+	/* THAT LINE IS READ OFF THE WINDOW'S THREAD, sec 2202: whether it is being
+	 * read. A program's own ask is called on the window's thread unless it
+	 * says that it may be called on others (gui/ask_aside.h). */
+	bool reading_shared() const;
+	void ask_from_threads(bool safe);
 
 private:
 	void resizeEvent(class QResizeEvent *event) override;
@@ -152,6 +157,7 @@ private:
 	void camera_trouble();
 	QWidget *m_answer_row = nullptr;
 	struct fzn_gui_rpc *m_rpc;
+	class fzn_ask_aside *m_aside;
 	struct keys;
 	keys *m_keys; /* each row's full key, contacts' and requests' */
 
@@ -200,7 +206,10 @@ private:
 	class fzn_check_view *m_check = nullptr;
 	QPushButton *m_check_open = nullptr;
 	QLabel *m_shared;
+	QString m_shared_name;
+	QByteArray m_shared_who; /* whom it is asked of; empty for nobody */
 	void read_shared(const QString &name, const QByteArray &key);
+	void ask_shared();
 };
 
 #endif /* FZN_GUI_CONTACTS_VIEW_H */

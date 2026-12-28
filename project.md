@@ -111196,9 +111196,8 @@ Of the pictures: `sticker_picker_view_test`, with a node made slow. Sabotage:
 
 **Left:** "Cancel adding" names no file to the node, which cancels the one it is at, so one that ends
 between the question and the cancel still loses the next: the jobs line would have to carry an id. A
-picker's lists, a job line for each device in `gui/work_view` and up to five shared collections in
-`gui/contacts_view` are still asked for one after another on the window's thread, a few answers at each
-look. No menu or dialog on the stack has a parent in the views read; Qt's own file dialogs return
+picker's lists are still asked for one after another on the window's thread, a few answers at each
+look; the jobs of each device and what a contact may fetch are not (`project.md#a-phone-made-first`). No menu or dialog on the stack has a parent in the views read; Qt's own file dialogs return
 nothing when the page behind them closes, which `catalog_view_test` holds.
 
 ## 2178. A start reads what is new, not what is held, 2026-12-28 {#start-reads-what-is-new}
@@ -111629,7 +111628,10 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
 - **`gui/work_view`** reads its own device's work and the list of the others at once, and each of the
   others off the window's thread, one at a time, shown with what it said last until it answers. So
   `summary()` after `refresh()` is as of each device's last answer, and `asking()` says whether more
-  come.
+  come. **`gui/contacts_view`** reads what the chosen contact may fetch the same way, up to six
+  questions at each look; an answer about another than the one chosen by then is not said. A program
+  that gives its own way of asking has it called on the window's thread, a question at a time between
+  events, unless it says `ask_from_threads(true)`.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
