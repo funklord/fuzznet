@@ -103,6 +103,20 @@ static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, 
  * after it do not land, as a crash between two would leave them. */
 static long saves_left = -1;
 
+/* Line rows holding an edit's words written over by one without them, sec 2170: an
+ * operation journal keeps what such a row said, where a removal first erases it. */
+static size_t line_rewrites;
+
+static int holds_changed(const uint8_t *bytes, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i + 8u <= len; i++)
+		if (memcmp(bytes + i, "-changed", 8u) == 0)
+			return 1;
+	return 0;
+}
+
 static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
                     const uint8_t *bytes, size_t len)
 {
@@ -121,6 +135,8 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 			r = &m->rows[i];
 	if (!r)
 		return 0;
+	line_rewrites += r->used && slot == FZN_PERSIST_MESSAGE_LINE && holds_changed(r->bytes, r->len)
+	                 && !holds_changed(bytes, len);
 	r->used = 1;
 	r->slot = slot;
 	r->has_subject = subject != NULL;
@@ -965,6 +981,18 @@ static int cut_at(long k, const uint8_t *contact, int earlier, int *cut)
 		fprintf(stderr, "    cut at save %ld: everyone's listed %d, %d and %d times\n", k, n1, n2, n3);
 		return 0;
 	}
+	/* AND FOUND BY ITS ID, sec 2170, which is by its mark: the save after its place. */
+	if (recorded) {
+		uint8_t id[FZN_MESSAGE_ID_LEN];
+		uint64_t stime = 0;
+
+		id_of(id, 2u);
+		if (!fzn_messages_held(&A.m, contact, FZN_MESSAGE_OUT, id)
+		    || !fzn_messages_line_stime(&A.m, contact, FZN_MESSAGE_OUT, id, &stime)) {
+			fprintf(stderr, "    cut at save %ld: listed, and not found by its id\n", k);
+			return 0;
+		}
+	}
 	return 1;
 }
 
@@ -1503,13 +1531,13 @@ static void test_lines_from_before_marks(void)
 	/* EACH FOUND BEFORE IT IS TAKEN: a key derived wrong would take nothing,
 	 * and the case would pass over a mark still there. */
 	{
-		uint8_t b[16];
+		uint8_t b[64];
 		size_t len = 0;
 
 		all &= HASH.hash(HASH.ctx, key, sizeof(key), in, sizeof(in))
 		       && index_row_of("lineid", key, row)
 		       && mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
-		       && len == 1u && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row)
+		       && len == 49u && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row)
 		       && index_row_of("lineids", nobody, row)
 		       && mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
 		       && len == 8u && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row);
@@ -2571,6 +2599,7 @@ static int shared_in_y(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const u
  * their edits let go once, by the upgrade. Nothing counted unread. */
 static void test_edits_go_with_their_line(void)
 {
+	const size_t rewrites = line_rewrites;
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	size_t marks = 0, unread = 9u;
 	int more_unread = 0, rebuilt = 0;
@@ -2679,6 +2708,8 @@ static void test_edits_go_with_their_line(void)
 	CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK && rebuilt == 0 && !words_kept(&A, "old-changed")
 	              && !listed(&A, X, "old-changed", 12u),
 	      "the upgrade left the edit of a line taken back before");
+	CHECK(line_rewrites == rewrites,
+	      "an edit let go was written over: an operation journal keeps what its row said");
 }
 
 /* A LINE TAKEN BACK, sec 1284: its text let go, listed as a shell marked
@@ -2873,13 +2904,37 @@ static void test_forty_one_devices(void)
 
 /* ---- what is owed, sec 613 --------------------------------------------------- */
 
-static int owed(device_t *d, const uint8_t *contact, uint64_t *at, size_t cap)
+/* AS A CALLER ASKS: again while a walk ended with none or room left, since one looks at
+ * a few hundred lines at most (sec 2170). */
+static int owed(device_t *d, const uint8_t *contact, uint8_t what, uint64_t *at, size_t cap)
 {
-	return fzn_messages_owed(&d->m, contact, at, page, cap, &count, &more) == FZN_MESSAGES_OK;
+	size_t all = 0;
+
+	do {
+		if (fzn_messages_owed(&d->m, contact, what, at, page + all, cap - all, &count, &more) != FZN_MESSAGES_OK)
+			return 0;
+		all += count;
+	} while (more && all < cap);
+	count = all;
+	return 1;
 }
 
-/* LINES OWED, OLDEST FIRST, from the floor: the done ones below it read
- * once, and the floor comes down for a line owed again or put in below. */
+/* THE LINES `what` ASKS FOR, from the beginning, are those whose ids begin with `ids`. */
+static int owed_are(device_t *d, uint8_t what, const char *ids)
+{
+	uint64_t at = 0;
+	size_t i;
+
+	if (!owed(d, X, what, &at, FZN_MESSAGES_PAGE_MAX) || more || count != strlen(ids))
+		return 0;
+	for (i = 0; i < count; i++)
+		if (page[i].id[0] != (uint8_t)(ids[i] - '0'))
+			return 0;
+	return 1;
+}
+
+/* LINES OWED, OLDEST FIRST, by each of the questions asked of them: those done read once
+ * and passed from then on, and one owed again, or put in among them, found. */
 static void test_what_is_owed(void)
 {
 	uint64_t at = 0;
@@ -2894,58 +2949,251 @@ static void test_what_is_owed(void)
 		ok = ok && write_line(&A, X, FZN_MESSAGE_OUT, n, "owed");
 	}
 	CHECK(ok, "fixture: five lines being sent");
-	CHECK(owed(&A, X, &at, 2u) && count == 2u && more && is_line(0, 1u, FZN_MESSAGE_OUT, "owed")
+	CHECK(owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 2u) && count == 2u && more && is_line(0, 1u, FZN_MESSAGE_OUT, "owed")
 	              && is_line(1, 2u, FZN_MESSAGE_OUT, "owed") && at == 2u,
 	      "the oldest two, and more after them");
-	CHECK(owed(&A, X, &at, 5u) && count == 3u && !more && page[0].id[0] == 3u && at == 5u,
+	CHECK(owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 5u) && count == 3u && !more && page[0].id[0] == 3u && at == 5u,
 	      "then the other three, and the end");
 	clock_ms += 1000u;
 	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_SETTLED)
 	              && mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_NOT_DELIVERED)
 	              && mark(&A, X, FZN_MESSAGE_OUT, 3u, FZN_MESSAGE_DELIVERED)
-	              && mark(&A, X, FZN_MESSAGE_OUT, 5u, FZN_MESSAGE_HANDED_OVER),
-	      "fixture: one settled, one given up, one delivered, one handed over");
-	at = 0;
-	CHECK(owed(&A, X, &at, 5u) && count == 3u && page[0].id[0] == 3u
-	              && page[0].state == FZN_MESSAGE_DELIVERED && page[1].id[0] == 4u
-	              && page[2].id[0] == 5u,
-	      "settled and given up are owed nothing; delivered and handed over are");
-	at = 0;
-	loads = state_loads;
-	CHECK(owed(&A, X, &at, 5u) && count == 3u && state_loads - loads == 6u,
-	      "the walk again reads each of the three above its floor twice, weighed "
-	      "and listed, and not the two below");
+	              && mark(&A, X, FZN_MESSAGE_OUT, 5u, FZN_MESSAGE_HANDED_OVER)
+	              && write_line(&A, X, FZN_MESSAGE_IN, 6u, "came"),
+	      "fixture: one settled, one given up, one delivered, one handed over; and one that came");
+	CHECK(owed_are(&A, FZN_MESSAGES_OWED_SEND, "4") && owed_are(&A, FZN_MESSAGES_OWED_SETTLE, "34")
+	              && page[0].state == FZN_MESSAGE_DELIVERED && owed_are(&A, FZN_MESSAGES_OWED_GIVE_UP, "45")
+	              && owed_are(&A, FZN_MESSAGES_OWED_FILED, "6"),
+	      "each question was not answered with its lines, and those alone");
 	/* A LINE OWED AGAIN, by a mark made later. */
 	clock_ms += 1000u;
-	at = 0;
-	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_DELIVERED) && owed(&A, X, &at, 5u)
-	              && count == 4u && page[0].id[0] == 2u,
+	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_DELIVERED) && owed_are(&A, FZN_MESSAGES_OWED_SETTLE, "234"),
 	      "a given-up line delivered after all is owed its settlement again");
 	clock_ms += 1000u;
 	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_SETTLED)
 	              && mark(&A, X, FZN_MESSAGE_OUT, 3u, FZN_MESSAGE_SETTLED)
 	              && mark(&A, X, FZN_MESSAGE_OUT, 4u, FZN_MESSAGE_SETTLED)
-	              && mark(&A, X, FZN_MESSAGE_OUT, 5u, FZN_MESSAGE_NOT_DELIVERED),
+	              && mark(&A, X, FZN_MESSAGE_OUT, 5u, FZN_MESSAGE_NOT_DELIVERED)
+	              && mark(&A, X, FZN_MESSAGE_IN, 6u, FZN_MESSAGE_SETTLED),
 	      "fixture: every line done");
-	at = 0;
-	CHECK(owed(&A, X, &at, 5u) && count == 0u && !more, "nothing owed");
-	at = 0;
-	loads = state_loads;
-	CHECK(owed(&A, X, &at, 5u) && count == 0u && state_loads == loads,
-	      "and the floor at the top: no state read");
-	/* PUT IN BELOW THE FLOOR: a line written before the third, learned
+	for (n = 0; n < FZN_MESSAGES_OWED_KINDS; n++) {
+		CHECK(owed_are(&A, n, ""), "nothing owed");
+		loads = state_loads;
+		CHECK(owed_are(&A, n, "") && state_loads == loads, "a conversation with nothing owed had a state read again");
+	}
+	/* DONE, THEN OWED AGAIN, with nothing else beside it owed. */
+	clock_ms += 1000u;
+	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 3u, FZN_MESSAGE_DELIVERED) && owed_are(&A, FZN_MESSAGES_OWED_SETTLE, "3")
+	              && mark(&A, X, FZN_MESSAGE_OUT, 3u, FZN_MESSAGE_HANDED_OVER)
+	              && owed_are(&A, FZN_MESSAGES_OWED_GIVE_UP, "3") && mark(&A, X, FZN_MESSAGE_OUT, 3u, FZN_MESSAGE_SETTLED)
+	              && owed_are(&A, FZN_MESSAGES_OWED_GIVE_UP, "") && owed_are(&A, FZN_MESSAGES_OWED_SETTLE, ""),
+	      "a line passed as done and then owed again was not found, or stayed");
+	/* PUT IN AMONG THEM: a line written before the third, learned
 	 * now, goes in its place. */
 	id_of(id, 9u);
-	at = 0;
 	CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, OCTOBER_2026 + 2500u, "late", 4u)
 	                      == FZN_MESSAGES_OK
-	              && list(&A, X, 0u, 6u) && count == 6u && page[3].id[0] == 9u,
+	              && list(&A, X, 0u, 7u) && count == 7u && page[4].id[0] == 9u,
 	      "fixture: a line put in between the second and the third");
-	CHECK(owed(&A, X, &at, 5u) && count == 1u && is_line(0, 9u, FZN_MESSAGE_OUT, "late"),
-	      "it is owed, below where the floor was");
-	CHECK(fzn_messages_owed(&A.m, X, &at, page, FZN_MESSAGES_PAGE_MAX + 1u, &count, &more)
-	              == FZN_MESSAGES_ERR_MALFORMED,
-	      "a walk wider than a page is refused");
+	CHECK(owed_are(&A, FZN_MESSAGES_OWED_SEND, "9") && is_line(0, 9u, FZN_MESSAGE_OUT, "late"),
+	      "a line put in among lines passed was not found");
+	at = 0;
+	CHECK(fzn_messages_owed(&A.m, X, 0u, &at, page, FZN_MESSAGES_PAGE_MAX + 1u, &count, &more)
+	                      == FZN_MESSAGES_ERR_MALFORMED
+	              && fzn_messages_owed(&A.m, X, FZN_MESSAGES_OWED_KINDS, &at, page, 1u, &count, &more)
+	                         == FZN_MESSAGES_ERR_MALFORMED,
+	      "a walk wider than a page, or for nothing known, is refused");
+	/* ANOTHER DEVICE'S: this host settles what it filed itself. */
+	setup();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "filed at A"), "fixture");
+	sync_b();
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 2u, "filed at B") && owed_are(&B, FZN_MESSAGES_OWED_FILED, "2")
+	              && owed_are(&A, FZN_MESSAGES_OWED_FILED, "1"),
+	      "a line another device filed was this one's to settle");
+}
+
+static void deep_up(void)
+{
+	setup();
+	A.store_ops.load = deep_load;
+	A.store_ops.save = deep_save;
+	A.store_ops.list = NULL;
+	A.store_ops.remove = deep_remove;
+	A.store_ops.ctx = &deep;
+	deep_clear();
+}
+
+/* THE SAME AS LOOKING AT EVERY LINE, sec 2170: lines put in anywhere, marked anyhow and
+ * walked in between, by one fixed sequence of chances; after each, every question's
+ * answer is what every line's own direction, device and state say it is. */
+#define ANY_LINES 260u
+static void test_owed_against_every_line(void)
+{
+	static struct {
+		uint64_t stime;
+		uint8_t direction;
+	} at_all[ANY_LINES];
+	static const uint8_t to[] = { FZN_MESSAGE_DELIVERED, FZN_MESSAGE_SETTLED, FZN_MESSAGE_SETTLED, FZN_MESSAGE_SETTLED,
+		                      FZN_MESSAGE_HANDED_OVER, FZN_MESSAGE_NOT_DELIVERED };
+	uint32_t chance = 2170u, k, n = 0, step, wrong = 0, seen = 0;
+	uint8_t id[FZN_MESSAGE_ID_LEN], what;
+	int ok = 1;
+
+	deep_up();
+	for (step = 0; step < 1500u && ok && !wrong; step++) {
+		chance = chance * 1103515245u + 12345u;
+		k = chance >> 16;
+		clock_ms = OCTOBER_2026 + step;
+		memset(id, 0, sizeof(id));
+		if (n < ANY_LINES && (k % 5u == 0u || n == 0u)) {
+			at_all[n].direction = k & 64u ? FZN_MESSAGE_IN : FZN_MESSAGE_OUT;
+			/* Mostly after all the others, else anywhere. */
+			at_all[n].stime = OCTOBER_2026 + (k % 3u ? 1000u * n : 1000u * (k % (n + 1u)) + 7u);
+			fzn_put_be32(id, n + 1u);
+			ok = fzn_messages_write(&A.m, X, at_all[n].direction, id, at_all[n].stime, "any", 3u) == FZN_MESSAGES_OK;
+			n++;
+		} else {
+			const uint32_t one = k % n;
+
+			fzn_put_be32(id, one + 1u);
+			ok = fzn_messages_mark(&A.m, X, at_all[one].direction, id, to[(k >> 9) % sizeof(to)]) == FZN_MESSAGES_OK;
+		}
+		if (step % 7u)
+			continue;
+		for (what = 0; what < FZN_MESSAGES_OWED_KINDS && ok; what++) {
+			uint32_t want = 0, got = 0;
+			uint64_t at = 0;
+
+			for (k = 0; k < n; k++) {
+				uint8_t st;
+
+				memset(id, 0, sizeof(id));
+				fzn_put_be32(id, k + 1u);
+				st = fzn_messages_state(&A.m, X, at_all[k].direction, id);
+				want += what == FZN_MESSAGES_OWED_FILED
+				                ? at_all[k].direction == FZN_MESSAGE_IN && st == 0u
+				                : at_all[k].direction == FZN_MESSAGE_OUT
+				                          && (st == 0u || (what == FZN_MESSAGES_OWED_SETTLE && st == FZN_MESSAGE_DELIVERED)
+				                              || (what == FZN_MESSAGES_OWED_GIVE_UP && st == FZN_MESSAGE_HANDED_OVER));
+			}
+			do {
+				ok = owed(&A, X, what, &at, 3u);
+				got += (uint32_t)count;
+			} while (ok && more);
+			wrong += got != want;
+			seen += got;
+		}
+	}
+	CHECK(ok && n == ANY_LINES && seen > 100u, "fixture: lines put in anywhere and marked anyhow");
+	CHECK(!wrong, "the lines owed, by what was passed, were not those a look at every line finds");
+	deep_clear();
+}
+
+/* WHAT A LONG CONVERSATION COSTS, sec 2170, counted in rows read: a walk for what is owed
+ * with one of the first lines still waiting; a line looked for by its id; one filed. */
+#define LONG_LINES 3000u
+static void test_a_long_conversation_costs_its_few(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN], row[FZN_PUBKEY_LEN], in[22 + FZN_PUBKEY_LEN + 1 + FZN_MESSAGE_ID_LEN], key[FZN_PUBKEY_LEN];
+	static const uint8_t before[1] = { 1u };
+	size_t loads, first, again;
+	uint64_t at = 0, stime = 0;
+	uint32_t k;
+	int ok = 1, written = 0;
+
+	deep_up();
+	memset(id, 0, sizeof(id));
+	for (k = 0; k < LONG_LINES && ok; k++) {
+		fzn_put_be32(id, k + 1u);
+		clock_ms = OCTOBER_2026 + 10u * k;
+		ok = fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, clock_ms, "long", 4u) == FZN_MESSAGES_OK
+		     && (k == 40u || fzn_messages_mark(&A.m, X, FZN_MESSAGE_OUT, id, FZN_MESSAGE_SETTLED) == FZN_MESSAGES_OK);
+	}
+	CHECK(ok, "fixture: a long conversation, one of its first lines still to send");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 4u) && count == 1u && fzn_get_be32(page[0].id) == 41u,
+	      "the line still to send was not found");
+	first = index_loads + state_loads + line_loads - loads;
+	/* A WALK ENDS after a few hundred lines, wherever it is, and says there is more. */
+	at = 0;
+	loads = index_loads + state_loads + line_loads;
+	CHECK(fzn_messages_owed(&A.m, X, FZN_MESSAGES_OWED_GIVE_UP, &at, page, 4u, &count, &more) == FZN_MESSAGES_OK
+	              && more && at > 0u && at < 600u && index_loads + state_loads + line_loads - loads < 900u,
+	      "one walk for what is owed did not end after a few hundred lines");
+	at = 0;
+	loads = index_loads + state_loads + line_loads;
+	CHECK(owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 4u) && count == 1u, "nor found again");
+	again = index_loads + state_loads + line_loads - loads;
+	printf("  %u lines, one of the first still to send: %zu rows read for it, and %zu from then on\n", LONG_LINES, first,
+	       again);
+	CHECK(first > LONG_LINES && again <= 24u, "a walk for one line owed read the conversation again");
+	/* ONE PUT IN NEAR THE BEGINNING, and one marked back: the chunks they are in, no more. */
+	fzn_put_be32(id, LONG_LINES + 1u);
+	CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, OCTOBER_2026 + 905u, "late", 4u) == FZN_MESSAGES_OK, "fixture");
+	at = 0;
+	loads = index_loads + state_loads + line_loads;
+	CHECK(owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 4u) && count == 2u
+	              && index_loads + state_loads + line_loads - loads <= 64u,
+	      "a line put in near the beginning had the conversation read again, or was not found");
+	/* BY ITS ID: the one row that says so, held or not; and its place by some halvings. */
+	fzn_put_be32(id, 500u);
+	loads = index_loads + state_loads + line_loads;
+	CHECK(fzn_messages_held(&A.m, X, FZN_MESSAGE_OUT, id) && index_loads + state_loads + line_loads - loads == 1u,
+	      "whether an old line is held was not told by one row");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(fzn_messages_line_stime(&A.m, X, FZN_MESSAGE_OUT, id, &stime) && stime == OCTOBER_2026 + 4990u
+	              && index_loads + state_loads + line_loads - loads < 40u,
+	      "an old line's place was not found by halving");
+	fzn_put_be32(id, LONG_LINES + 2u);
+	loads = index_loads + state_loads + line_loads;
+	CHECK(!fzn_messages_held(&A.m, X, FZN_MESSAGE_OUT, id) && index_loads + state_loads + line_loads - loads <= 2u,
+	      "a line not held was looked for among all of them");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, OCTOBER_2026 + 10u * LONG_LINES, "new", 3u, &written)
+	                      == FZN_MESSAGES_OK
+	              && written && index_loads + state_loads + line_loads - loads < 64u,
+	      "a line filed cost the conversation's length");
+	/* A MARK FROM BEFORE names no row: the line is walked for once, and named from then on. */
+	fzn_put_be32(id, 700u);
+	memcpy(in, "fuzznet.message.lineid", 22u);
+	memcpy(in + 22, X, FZN_PUBKEY_LEN);
+	in[22 + FZN_PUBKEY_LEN] = FZN_MESSAGE_OUT;
+	memcpy(in + 22 + FZN_PUBKEY_LEN + 1, id, FZN_MESSAGE_ID_LEN);
+	CHECK(HASH.hash(HASH.ctx, key, sizeof(key), in, sizeof(in)) && index_row_of("lineid", key, row)
+	              && deep_save(NULL, FZN_PERSIST_MESSAGE_INDEX, row, before, sizeof(before)),
+	      "fixture: a mark as it was before");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(fzn_messages_line_stime(&A.m, X, FZN_MESSAGE_OUT, id, &stime) && stime == OCTOBER_2026 + 6990u
+	              && index_loads + state_loads + line_loads - loads > LONG_LINES / 32u,
+	      "a line with a mark from before was not found");
+	loads = index_loads + state_loads + line_loads;
+	CHECK(fzn_messages_line_stime(&A.m, X, FZN_MESSAGE_OUT, id, &stime)
+	              && index_loads + state_loads + line_loads - loads < 40u,
+	      "a line with a mark from before was walked for twice");
+	/* A STORE FROM BEFORE: every line looked at once by the upgrade, a few hundred a step,
+	 * and for the four questions, so that no round has them all to look at. */
+	{
+		static const uint8_t nobody[FZN_PUBKEY_LEN];
+		uint64_t left = 1u, total = 0;
+		size_t most = 0, steps = 0;
+
+		CHECK(index_row_of("passv", nobody, row) && deep_remove(NULL, FZN_PERSIST_MESSAGE_INDEX, row),
+		      "fixture: a store that says nothing of having been looked at");
+		while (left && ok && steps++ < 1000u) {
+			loads = index_loads + state_loads + line_loads;
+			ok = fzn_messages_upgrade_step(&A.m, 8u, &left, &total) == FZN_MESSAGES_OK;
+			if (index_loads + state_loads + line_loads - loads > most)
+				most = index_loads + state_loads + line_loads - loads;
+		}
+		CHECK(ok && !left && steps > 20u && most < 900u, "an upgrade did not look at every line a step at a time");
+		for (k = 0; k < FZN_MESSAGES_OWED_KINDS; k++) {
+			at = 0;
+			loads = index_loads + state_loads + line_loads;
+			CHECK(owed(&A, X, (uint8_t)k, &at, 8u) && index_loads + state_loads + line_loads - loads < 200u,
+			      "after the upgrade a walk read lines it had looked at");
+		}
+	}
+	deep_clear();
 }
 
 /* PAST THE DEEPEST PAGE: the line at the bottom of a conversation deeper
@@ -2984,7 +3232,7 @@ static void test_owed_past_the_deepest_page(void)
 	      "and the page above it, newest first, with more after");
 	CHECK(list(&A, X, n, 2u) && count == 0u && !more, "and past the end, nothing");
 	do {
-		if (!owed(&A, X, &at, FZN_MESSAGES_PAGE_MAX))
+		if (!owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, FZN_MESSAGES_PAGE_MAX))
 			break;
 		if (total == 0u && count)
 			first = fzn_get_be32(page[0].id) == 1u;
@@ -3061,7 +3309,7 @@ static void test_a_line_from_a_device_taken_out(void)
 	              && page[0].state == FZN_MESSAGE_TAKEN_OUT && is_line(1, 1u, FZN_MESSAGE_OUT, "mine")
 	              && page[1].state == 0u,
 	      "a line from a device taken out was not listed with its text and its mark");
-	CHECK(owed(&A, X, &at, 4u) && count == 1u && page[0].id[0] == 1u,
+	CHECK(owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 4u) && count == 1u && page[0].id[0] == 1u,
 	      "a line from a device taken out was owed a delivery, as the user's own");
 	CHECK(read_unsettled(&A) && n_unsettled == 1u && unsettled[0].id[0] == 1u,
 	      "a line from a device taken out was among the user's lines still to settle");
@@ -3577,8 +3825,8 @@ static int it_months(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t 
 	return 1;
 }
 
-static fzn_messages_items_t ops_a = { it_add, it_drop, &items_a, it_sweep, it_months };
-static fzn_messages_items_t ops_b = { it_add, it_drop, &items_b, it_sweep, it_months };
+static fzn_messages_items_t ops_a = { it_add, it_drop, &items_a, it_sweep, it_months, NULL };
+static fzn_messages_items_t ops_b = { it_add, it_drop, &items_b, it_sweep, it_months, NULL };
 
 /* How many of `t`'s items are served, and how many aside. */
 static size_t served(const items_t *t)
@@ -3806,7 +4054,7 @@ static void test_let_go_before_it_is_sent(void)
 	CHECK(let_go_n(&A, FZN_MESSAGE_OUT, 1u) && let_go_n(&A, FZN_MESSAGE_IN, 2u) && list(&A, X, 0u, 8u) && count == 0u,
 	      "fixture: both let go");
 	steps(&A);
-	CHECK(rows_hold(&A, "to be sent") && !rows_hold(&A, "came") && owed(&A, X, &at, 4u) && count >= 1u
+	CHECK(rows_hold(&A, "to be sent") && !rows_hold(&A, "came") && owed(&A, X, FZN_MESSAGES_OWED_SEND, &at, 4u) && count >= 1u
 	              && page[0].id[0] == 1u,
 	      "a line let go before it was sent is not to be sent");
 	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_DELIVERED), "fixture: delivered");
@@ -3823,7 +4071,7 @@ static void test_let_go_before_it_is_sent(void)
 	id_of(id, 5u);
 	at = 0;
 	CHECK(!rows_hold(&A, "nobody home") && fzn_messages_state(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_NOT_DELIVERED
-	              && owed(&A, X, &at, 20u) && count < 4u && page[0].id[0] != 5u && page[1].id[0] != 5u && page[2].id[0] != 5u,
+	              && owed(&A, X, FZN_MESSAGES_OWED_SETTLE, &at, 20u) && count < 4u && page[0].id[0] != 5u && page[1].id[0] != 5u && page[2].id[0] != 5u,
 	      "a line let go that nobody took is owed for ever");
 }
 
@@ -4232,6 +4480,8 @@ int main(void)
 	test_a_line_disowned_by_its_writer();
 	test_forty_one_devices();
 	test_what_is_owed();
+	test_owed_against_every_line();
+	test_a_long_conversation_costs_its_few();
 	test_owed_past_the_deepest_page();
 	test_what_is_still_to_settle();
 	test_pages_after_a_place();

@@ -364,6 +364,11 @@ struct slot_rows {
 	uint8_t *rows; /* subjects, sorted */
 	size_t n, cap;
 	uint64_t moved; /* this store's saves and removes of the slot, sec 971 */
+	/* WHICH OF `rows` ARE REMOVED, a bit each, NULL for none, sec 2170: they are
+	 * taken out at the next listing or the next row put in, all in one pass.
+	 * Each at once moved half the array, a megabyte and a half of a hundred
+	 * thousand rows, and a row removed to be saved again moved it twice. */
+	uint8_t *gone;
 };
 
 static uint64_t file_generations;
@@ -405,6 +410,29 @@ static int row_room(struct slot_rows *r)
 	return 1;
 }
 
+static int row_gone(const struct slot_rows *r, size_t at)
+{
+	return r->gone && ((r->gone[at / 8u] >> (at % 8u)) & 1u);
+}
+
+/* THE ROWS REMOVED TAKEN OUT, the rest moved down over them. */
+static void rows_settle(struct slot_rows *r)
+{
+	size_t i, n = 0;
+
+	if (!r->gone)
+		return;
+	for (i = 0; i < r->n; i++)
+		if (!row_gone(r, i)) {
+			if (n != i)
+				memcpy(r->rows + n * FZN_PUBKEY_LEN, r->rows + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
+			n++;
+		}
+	r->n = n;
+	free(r->gone);
+	r->gone = NULL;
+}
+
 /* `n`, a file's name, as a slot and a subject: 1, or 0 for what is not a row. */
 static int name_parts(const char *n, unsigned *slot, uint8_t subject[FZN_PUBKEY_LEN])
 {
@@ -439,8 +467,11 @@ static int index_read(fzn_persist_file_t *store)
 	unsigned s;
 
 	x->whole = 0;
-	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++)
+	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++) {
 		x->slots[s].n = 0;
+		free(x->slots[s].gone);
+		x->slots[s].gone = NULL;
+	}
 	if (!dir_time_of(store, &x->dir_time) || !(d = opendir(store->dir)))
 		return 0;
 	while ((ent = readdir(d)) != NULL) {
@@ -477,6 +508,7 @@ static const struct slot_rows *index_of(fzn_persist_file_t *store, fzn_persist_s
 	if ((!x->whole || now.tv_sec != x->dir_time.tv_sec || now.tv_nsec != x->dir_time.tv_nsec)
 	    && !index_read(store))
 		return NULL;
+	rows_settle(&x->slots[(unsigned)slot]);
 	return &x->slots[(unsigned)slot];
 }
 
@@ -536,6 +568,10 @@ static void index_wrote(const fzn_persist_file_t *store, fzn_persist_slot_t slot
 		r->moved++;
 		held = row_at(r, subject, &at);
 		if (kept && !held) {
+			if (r->gone) {
+				rows_settle(r);
+				(void)row_at(r, subject, &at);
+			}
 			if (!row_room(r)) {
 				x->whole = 0;
 				return;
@@ -544,7 +580,12 @@ static void index_wrote(const fzn_persist_file_t *store, fzn_persist_slot_t slot
 			        (r->n - at) * FZN_PUBKEY_LEN);
 			memcpy(r->rows + at * FZN_PUBKEY_LEN, subject, FZN_PUBKEY_LEN);
 			r->n++;
-		} else if (!kept && held) {
+		} else if (kept) {
+			if (r->gone)
+				r->gone[at / 8u] &= (uint8_t)~(1u << (at % 8u));
+		} else if (held && (r->gone || (r->gone = calloc(r->n / 8u + 1u, 1u)) != NULL)) {
+			r->gone[at / 8u] |= (uint8_t)(1u << (at % 8u));
+		} else if (held) {
 			memmove(r->rows + at * FZN_PUBKEY_LEN, r->rows + (at + 1u) * FZN_PUBKEY_LEN,
 			        (r->n - at - 1u) * FZN_PUBKEY_LEN);
 			r->n--;
@@ -585,8 +626,10 @@ void fzn_persist_file_index_off(fzn_persist_file_t *store)
 
 	if (!store || !store->index)
 		return;
-	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++)
+	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++) {
 		free(store->index->slots[s].rows);
+		free(store->index->slots[s].gone);
+	}
 	free(store->index);
 	store->index = NULL;
 }

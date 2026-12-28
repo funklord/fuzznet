@@ -194,6 +194,8 @@ typedef struct recs {
 } recs_t;
 
 static recs_t shared;
+/* Records looked up, for what a start costs. */
+static size_t records_read;
 
 static int rec_put(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
                    const uint8_t *bytes, size_t len)
@@ -217,6 +219,7 @@ static int rec_get(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t str
 	recs_t *s = (recs_t *)ctx;
 	size_t i;
 
+	records_read++;
 	*found_out = 0;
 	for (i = 0; i < s->n; i++)
 		if (s->r[i].seq == seq && s->r[i].stream == stream
@@ -1207,6 +1210,46 @@ static void test_keys_through_a_hub(void)
 	CHECK(fzn_node_messages_absorb(&B.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u
 	              && round_with(&B, &H) && t.taken == 1u && readable_on(&B) == 1,
 	      "B, which never talks to A, asks the hub and reads A's line");
+}
+
+/* A START, sec 2170: what was taken in before is not read again at once. The keys of its
+ * lines are noted, those this device gives and those it lacks, a step at a time; and what
+ * came meanwhile is taken in without waiting for that. */
+#define START_LINES 300u
+static void test_a_start_notes_keys_in_steps(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t steps = 0, reads;
+	uint32_t k;
+	int ok = 1;
+
+	setup();
+	memset(id, 0, sizeof(id));
+	for (k = 0; k < START_LINES && ok; k++) {
+		fzn_put_be32(id, k + 1u);
+		ok = fzn_messages_write(&B.nm.m, X, FZN_MESSAGE_IN, id, k + 1u, "old", 3u) == FZN_MESSAGES_OK;
+	}
+	fzn_put_be32(id, 1u);
+	ok = ok && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 5u, "mine", 4u) == FZN_MESSAGES_OK;
+	synced(&A);
+	CHECK(ok && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u && t.read == 1u,
+	      "fixture: B's lines carried to A, their key lacked");
+	CHECK(!fzn_node_messages_keys_left(&A.nm), "lines just taken in had their keys still to note");
+	(void)fzn_node_messages_init(&A.nm, &A.store_ops, &A.journal, A.pub, &A.sign, &RNG, &AEAD, &HASH, now_ms);
+	fzn_put_be32(id, START_LINES + 1u);
+	CHECK(fzn_messages_write(&B.nm.m, X, FZN_MESSAGE_IN, id, START_LINES + 1u, "new", 3u) == FZN_MESSAGES_OK, "fixture");
+	synced(&A);
+	reads = records_read;
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && t.read == 1u
+	              && fzn_messages_held(&A.nm.m, X, FZN_MESSAGE_IN, id),
+	      "what came after a start was not taken in at once");
+	CHECK(records_read - reads < 2u * FZN_NODE_MESSAGES_KEYS_STEP, "a start's first absorb read every line again");
+	CHECK(fzn_node_messages_keys_left(&A.nm), "nothing was left to note after one step");
+	while (fzn_node_messages_keys_left(&A.nm) && steps++ < 100u)
+		CHECK(fzn_node_messages_keys_step(&A.nm) == FZN_MESSAGES_OK, "a step was refused");
+	CHECK(steps >= 2u && steps < 10u && A.nm.n_lacks == 1u && A.nm.n_gives == 1u,
+	      "after a start the key lacked, or the one to give, was not noted");
+	CHECK(round_driven(&A, &B) && t.taken == 1u && readable_on(&A) == 1, "and so it was not asked for");
 }
 
 static void test_keys_cannot_be_planted(void)
@@ -3711,6 +3754,7 @@ int main(void)
 	test_the_verbs_need_the_user();
 	test_keys_travel();
 	test_keys_through_a_hub();
+	test_a_start_notes_keys_in_steps();
 	test_keys_cannot_be_planted();
 	test_marks_are_absorbed();
 	test_a_hand_off_to_a_removed_contact_is_given_up();

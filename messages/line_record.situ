@@ -252,3 +252,28 @@ struct fzn_message_fading {
 	u8                       count [max = 6];
 	fzn_message_fading_term  terms[count];
 }
+
+enum fzn_message_line_what : u8 {
+	kept   = 1,
+	let_go = 2,
+}
+
+// WHAT A HOST KNOWS OF A LINE BY ITS ID, sec 2170, one row each: whether it is kept, and
+// the row that keeps it -- which has its stamp, and so its place in the conversation's
+// index, that being in the order of the stamps. A row from before says kept or let go
+// alone: 1 byte, or 9 with the clear.
+struct fzn_message_known {
+	fzn_message_line_what   what;
+	u8                      act[8];		// the clear that let it go before it came, or zeros
+	u8                      device[32];	// whose stream it is kept from, zeros for not said
+	u64                     seq;		// and where in it
+}
+
+// WHERE NOTHING IS TO BE DONE in a conversation's index, sec 2170: one row to each question
+// asked of it (what is to be sent, say) and 512 chunks of the index. A bit set says every
+// line of that chunk answers no, so a walk for the few that answer yes passes it unread.
+struct fzn_message_passed {
+	u8   version [must_eq = 1];
+	u64  upto;			// in the chunk not full yet, the lines below this place too
+	u8   chunk[64];
+}

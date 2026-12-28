@@ -124,6 +124,11 @@ typedef struct fzn_messages_items {
 	/* The months `contact` has items in, kept or set aside, into `*months`,
 	 * which the caller frees. */
 	int (*months)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t **months, size_t *n);
+	/* AS `sweep`, about `most` items a call, sec 2170: `*at` UINT64_MAX at first and
+	 * as this leaves it from then on, 0 when all were judged. NULL for whole months. */
+	int (*sweep_part)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+	                  int (*judge)(void *judge_ctx, const uint8_t id[32], const uint8_t *item, size_t len),
+	                  void *judge_ctx, uint64_t *at, uint64_t most);
 } fzn_messages_items_t;
 
 #define FZN_MESSAGES_ITEMS_AWAY 0
@@ -533,24 +538,31 @@ fzn_messages_err_t fzn_messages_place_past(const fzn_messages_t *m, const uint8_
 int fzn_messages_conversation(const fzn_messages_t *m, uint64_t i, uint8_t contact[FZN_PUBKEY_LEN]);
 
 /*
- * THE LINES STILL OWED SOMETHING, sec 613: `contact`'s lines, oldest first,
- * whose state is not SETTLED or NOT_DELIVERED -- being sent, delivered and
- * not settled, handed over, or filed and not settled -- however deep the
- * conversation. From `*at`,
- * 0 to begin, at most `cap` (FZN_MESSAGES_PAGE_MAX), `*count` of them;
- * `*at` is left past the last place looked at, and `*more` nonzero when
- * the walk stopped full and should be called again from there.
+ * THE LINES SOMETHING IS STILL TO BE DONE ABOUT, secs 613 and 2170: `contact`'s, oldest
+ * first, however deep the conversation, that `what` asks for:
  *
- * A walk from the beginning starts at the conversation's OWED FLOOR, kept
- * in the store, below which every line is done, and raises it past each
- * done line it meets before the first owed one. So a conversation whose
- * old lines are all settled is walked from its first owed line, and its
- * done lines are read once, not on every delivery. A line put in below the
- * floor brings it down, and so does a line owed again after it was done.
+ *   _SEND      sent to nobody yet
+ *   _SETTLE    those, and those delivered and not known settled
+ *   _GIVE_UP   sent to nobody yet, or handed over to another
+ *   _FILED     a contact's, filed by this device and not settled
+ *
+ * From `*at`, 0 to begin, at most `cap` (FZN_MESSAGES_PAGE_MAX), `*count` of them;
+ * `*at` is left past the last place looked at, and `*more` nonzero when the walk
+ * stopped full, or had looked at a few hundred lines, and should be called again from
+ * there -- with none found yet, perhaps.
+ *
+ * WHAT IT COSTS is the lines that answer and those beside them in the index, not the
+ * conversation: which chunks of the index hold none is kept in the store, once to each
+ * question, so a line is looked at once after it comes and again when its state
+ * changes back. A walk that finds nothing reads one row for 8192 lines.
  */
-fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m,
-                                     const uint8_t contact[FZN_PUBKEY_LEN], uint64_t *at,
-                                     fzn_message_t *out, size_t cap, size_t *count, int *more);
+#define FZN_MESSAGES_OWED_SEND 0u
+#define FZN_MESSAGES_OWED_SETTLE 1u
+#define FZN_MESSAGES_OWED_GIVE_UP 2u
+#define FZN_MESSAGES_OWED_FILED 3u
+#define FZN_MESSAGES_OWED_KINDS 4u
+fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what,
+                                     uint64_t *at, fzn_message_t *out, size_t cap, size_t *count, int *more);
 
 /*
  * THIS USER'S LINES NOT YET SETTLED, sec 1989: every line this user sent,
@@ -612,6 +624,18 @@ fzn_messages_err_t fzn_messages_key_take(const fzn_messages_t *m,
 typedef void (*fzn_messages_seen_fn)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN],
                                      uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN],
                                      int held);
+
+/*
+ * THE KEYS OF LINES ALREADY TAKEN IN, sec 2170, reported to `seen` as `absorb` reports
+ * those it takes in: a start knows of no key lacking until it has read the lines the
+ * journal still holds, which is up to its window of them. From past `*at` through `to`
+ * of `device`'s stream, `cap` records at most, `*at` moved past each: so it is done
+ * between other work, and what is new is taken in without waiting for it.
+ * `fzn_messages_taken_in` is how far a stream has been taken in, over all runs.
+ */
+fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t *at,
+                                          uint64_t to, size_t cap, fzn_messages_seen_fn seen, void *ctx);
+uint64_t fzn_messages_taken_in(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN]);
 
 /*
  * ABSORB what every device's stream gained since `at` -- one entry per

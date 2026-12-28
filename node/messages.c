@@ -165,19 +165,28 @@ static int item_add(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t e
 }
 
 /* ITEMS OF LINES LET GO, sec 2158, taken out of the exchange. */
-static int item_sweep(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
-                      int (*judge)(void *judge_ctx, const uint8_t *id, const uint8_t *item, size_t len), void *judge_ctx)
+static int item_sweep_part(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+                           int (*judge)(void *judge_ctx, const uint8_t *id, const uint8_t *item, size_t len),
+                           void *judge_ctx, uint64_t *at, uint64_t most)
 {
 	fzn_node_messages_t *nm = (fzn_node_messages_t *)ctx;
 	const fzn_buckets_kind_t from = aside ? FZN_BUCKETS_ASIDE : FZN_BUCKETS_MESSAGES;
 	size_t went = 0;
 
-	return fzn_buckets_sweep(&nm->buckets, from,
-	                         to == FZN_MESSAGES_ITEMS_AWAY    ? from
-	                         : to == FZN_MESSAGES_ITEMS_ASIDE ? FZN_BUCKETS_ASIDE
-	                                                          : FZN_BUCKETS_MESSAGES,
-	                         contact, epoch, judge, judge_ctx, &went)
+	return fzn_buckets_sweep_part(&nm->buckets, from,
+	                              to == FZN_MESSAGES_ITEMS_AWAY    ? from
+	                              : to == FZN_MESSAGES_ITEMS_ASIDE ? FZN_BUCKETS_ASIDE
+	                                                               : FZN_BUCKETS_MESSAGES,
+	                              contact, epoch, judge, judge_ctx, at, most, &went)
 	       == FZN_BUCKETS_OK;
+}
+
+static int item_sweep(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+                      int (*judge)(void *judge_ctx, const uint8_t *id, const uint8_t *item, size_t len), void *judge_ctx)
+{
+	uint64_t at = UINT64_MAX;
+
+	return item_sweep_part(ctx, contact, epoch, aside, to, judge, judge_ctx, &at, UINT64_MAX);
 }
 
 static int none_stays(void *ctx, const uint8_t *id, const uint8_t *item, size_t len)
@@ -293,6 +302,7 @@ fzn_messages_err_t fzn_node_messages_init(fzn_node_messages_t *nm,
 	nm->items.add = item_add;
 	nm->items.drop = item_drop;
 	nm->items.sweep = item_sweep;
+	nm->items.sweep_part = item_sweep_part;
 	nm->items.months = item_months;
 	nm->items.ctx = nm;
 	nm->m.items = &nm->items;
@@ -338,16 +348,17 @@ int fzn_node_messages_use_keys(fzn_node_messages_t *nm, fzn_node_message_key_t *
 	nm->keys_cap = cap;
 	nm->keys_wanted = 0;
 	/* KEYS DROPPED FOR WANT OF ROOM are noted again only by an absorb from
-	 * each stream's base, which a start makes: so the cursors go back
-	 * there, and the next absorb notes every key as a start would. Taking a
-	 * line in again is what a start does already. */
+	 * each stream's base, which a start makes: so the noting goes back
+	 * there, and every key is noted as after a start. */
 	if (nm->dropped) {
 		size_t k;
 
-		for (k = 0; k < nm->n_cursors; k++)
-			nm->cursors[k].at = fzn_node_journal_base(nm->m.journal, nm->cursors[k].key,
-			                                          FZN_MESSAGE_STREAM)
-			                    - 1u;
+		for (k = 0; k < nm->n_cursors; k++) {
+			nm->cursors[k].noted = fzn_node_journal_base(nm->m.journal, nm->cursors[k].key,
+			                                             FZN_MESSAGE_STREAM)
+			                       - 1u;
+			nm->cursors[k].upto = nm->cursors[k].at;
+		}
 		nm->dropped = 0;
 	}
 	return 1;
@@ -492,14 +503,12 @@ fzn_messages_err_t fzn_node_messages_give_up(fzn_node_messages_t *nm,
 		gone = removed && removed(ctx, contact);
 		for (at = 0, more = 1; more;) {
 			count = 0;
-			err = fzn_messages_owed(&nm->m, contact, &at, page, FZN_MESSAGES_PAGE_MAX, &count,
-			                        &more);
+			err = fzn_messages_owed(&nm->m, contact, FZN_MESSAGES_OWED_GIVE_UP, &at, page, FZN_MESSAGES_PAGE_MAX,
+			                        &count, &more);
 			if (err != FZN_MESSAGES_OK)
 				return err;
 			for (i = 0; i < count; i++) {
-				if (page[i].direction != FZN_MESSAGE_OUT
-				    || (page[i].state != FZN_MESSAGE_HANDED_OVER
-				        && !(page[i].state == 0u && gone)))
+				if (page[i].state == 0u && !gone)
 					continue;
 				err = fzn_messages_mark(&nm->m, contact, FZN_MESSAGE_OUT, page[i].id,
 				                        FZN_MESSAGE_NOT_DELIVERED);
@@ -602,10 +611,12 @@ static void seen(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoc
 	}
 }
 
-/* WHERE `device` WAS LAST ABSORBED TO, or -- `make` -- a cursor made at its
- * base. NULL with no room, `devices_wanted` then set. */
+/* WHERE `device` WAS LAST ABSORBED TO, or -- `make` -- a cursor made where the
+ * runs before this one had taken it in to, the keys of what is before that still
+ * to be noted. NULL with no room, `devices_wanted` then set. */
 static uint64_t *cursor_at(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN], int make)
 {
+	fzn_node_message_cursor_t *c;
 	size_t k;
 
 	for (k = 0; k < nm->n_cursors; k++)
@@ -618,10 +629,50 @@ static uint64_t *cursor_at(fzn_node_messages_t *nm, const uint8_t device[FZN_PUB
 			nm->devices_wanted = nm->n_cursors + 1u;
 		return NULL;
 	}
-	memcpy(nm->cursors[nm->n_cursors].key, device, FZN_PUBKEY_LEN);
-	nm->cursors[nm->n_cursors].at =
-	        fzn_node_journal_base(nm->m.journal, device, FZN_MESSAGE_STREAM) - 1u;
-	return &nm->cursors[nm->n_cursors++].at;
+	c = &nm->cursors[nm->n_cursors++];
+	memcpy(c->key, device, FZN_PUBKEY_LEN);
+	c->noted = fzn_node_journal_base(nm->m.journal, device, FZN_MESSAGE_STREAM) - 1u;
+	c->at = fzn_messages_taken_in(&nm->m, device);
+	if (c->at > fzn_node_journal_received(nm->m.journal, device, FZN_MESSAGE_STREAM))
+		c->at = fzn_node_journal_received(nm->m.journal, device, FZN_MESSAGE_STREAM);
+	if (c->at < c->noted)
+		c->at = c->noted;
+	c->upto = c->at;
+	return &c->at;
+}
+
+int fzn_node_messages_keys_left(const fzn_node_messages_t *nm)
+{
+	size_t k;
+
+	for (k = 0; nm && k < nm->n_cursors; k++)
+		if (nm->cursors[k].noted < nm->cursors[k].upto)
+			return 1;
+	return 0;
+}
+
+fzn_messages_err_t fzn_node_messages_keys_step(fzn_node_messages_t *nm)
+{
+	size_t k, left = FZN_NODE_MESSAGES_KEYS_STEP;
+
+	if (!nm)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	for (k = 0; k < nm->n_cursors && left; k++) {
+		fzn_node_message_cursor_t *c = &nm->cursors[k];
+		const uint64_t from = c->noted;
+		fzn_messages_err_t err;
+
+		if (c->noted >= c->upto)
+			continue;
+		err = fzn_messages_keys_note(&nm->m, c->key, &c->noted, c->upto, left, seen, nm);
+		if (err != FZN_MESSAGES_OK) {
+			/* A RECORD THAT WILL NOT READ is passed, not stopped at for good. */
+			c->noted++;
+			return err;
+		}
+		left -= c->noted - from < left ? (size_t)(c->noted - from) : left;
+	}
+	return FZN_MESSAGES_OK;
 }
 
 fzn_messages_err_t fzn_node_messages_absorb(fzn_node_messages_t *nm,
@@ -633,9 +684,10 @@ fzn_messages_err_t fzn_node_messages_absorb(fzn_node_messages_t *nm,
 	if (!nm || !tally)
 		return FZN_MESSAGES_ERR_MALFORMED;
 	memset(tally, 0, sizeof(*tally));
-	/* EACH DEVICE FROM WHERE THIS RUN LAST READ IT, from its base at start
-	 * (sec 547): what was taken in before is not taken in again, but its
-	 * keys are noted again. */
+	/* EACH DEVICE FROM WHERE IT WAS LAST TAKEN IN TO, over all runs, and at a
+	 * start the keys of the lines before that noted again (sec 547), a
+	 * step here and the rest between the loop's other work (sec 2170): all
+	 * of them read here held the loop 3 s at two hundred thousand. */
 	for (d = 0; d < nm->m.device_count; d++) {
 		const uint64_t *was = cursor_at(nm, nm->devices[d], 1);
 
@@ -656,6 +708,7 @@ fzn_messages_err_t fzn_node_messages_absorb(fzn_node_messages_t *nm,
 			*was = nm->at[d];
 		}
 	}
+	(void)fzn_node_messages_keys_step(nm);
 	tally->marks = marks;
 	tally->lacking = nm->n_lacks;
 	return FZN_MESSAGES_OK;
@@ -1225,17 +1278,18 @@ static fzn_messages_err_t deliver_next(fzn_node_messages_delivering_t *d, uint8_
 	for (;;) {
 		count = 0;
 		more = 0;
-		err = fzn_messages_owed(&nm->m, d->contact, &d->at, &line, 1u, &count, &more);
+		err = fzn_messages_owed(&nm->m, d->contact, d->settle ? FZN_MESSAGES_OWED_SETTLE : FZN_MESSAGES_OWED_SEND,
+		                        &d->at, &line, 1u, &count, &more);
 		if (err != FZN_MESSAGES_OK)
 			return deliver_end(d, done, err);
 		/* THE LINES OFFERED: the read mark, once, where one is due. */
+		if (!count && more)
+			continue;
 		if (!count)
 			return !d->told && read_due(d, request, request_len) ? FZN_MESSAGES_OK
 			                                                     : deliver_end(d, done, FZN_MESSAGES_OK);
 		/* STILL BEING SENT, or delivered and due for settlement. */
-		if (line.direction != FZN_MESSAGE_OUT
-		    || (line.state != 0u && !(d->settle && line.state == FZN_MESSAGE_DELIVERED))
-		    || !line.readable)
+		if (!line.readable)
 			continue;
 		/* THIS DEVICE'S, OR ONE IT TAKES OVER: the writer gone, sec 616. */
 		if (!same_key(line.device, nm->m.issuer)
@@ -1591,21 +1645,18 @@ fzn_messages_err_t fzn_node_messages_settle(fzn_node_messages_t *nm,
 
 		if (b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
 			continue;
+		/* FILED HERE, NOT YET SETTLED: the host that took a contact's line
+		 * is the one that settles it. */
 		for (at = 0, more = 1; more;) {
 			count = 0;
-			err = fzn_messages_owed(&nm->m, contact, &at, page, FZN_MESSAGES_PAGE_MAX, &count,
-			                        &more);
+			err = fzn_messages_owed(&nm->m, contact, FZN_MESSAGES_OWED_FILED, &at, page, FZN_MESSAGES_PAGE_MAX,
+			                        &count, &more);
 			if (err != FZN_MESSAGES_OK)
 				return err;
 			for (i = 0; i < count; i++) {
 				uint8_t id[FZN_BUCKETS_ID_LEN];
 				int all = 1;
 
-				/* FILED HERE, NOT YET SETTLED: the host that took a
-				 * contact's line is the one that settles it. */
-				if (page[i].direction != FZN_MESSAGE_IN || page[i].state != 0u
-				    || !same_key(page[i].device, nm->m.issuer))
-					continue;
 				if (tally->weighed == cap)
 					return FZN_MESSAGES_OK;
 				tally->weighed++;

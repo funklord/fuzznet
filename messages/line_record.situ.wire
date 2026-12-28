@@ -39,6 +39,9 @@ enum fzn_message_due_kind : u8 unknown=error
 enum fzn_message_due_step : u8 unknown=error
   set_aside=1 held=2 erase=3
 
+enum fzn_message_line_what : u8 unknown=error
+  kept=1 let_go=2
+
 struct fzn_message_call size=24
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         fzn_message_direction direction
@@ -101,6 +104,12 @@ struct fzn_message_fading_term size=20
   @0x0008   4         u32        seconds  big
   @0x000c   8         u64        seen  big
 
+struct fzn_message_known size=49
+  @0x0000   1         fzn_message_line_what what
+  @0x0001   8         u8         act  big
+  @0x0009   32        u8         device  big
+  @0x0029   8         u64        seq  big
+
 struct fzn_message_let_go size=23
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         fzn_message_who_let_go by
@@ -130,6 +139,11 @@ struct fzn_message_member_seen size=41
   @0x0000   1         u8         version  must_eq=1
   @0x0001   32        u8         member  big
   @0x0021   8         u64        stime  big
+
+struct fzn_message_passed size=73
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   8         u64        upto  big
+  @0x0009   64        u8         chunk  big
 
 struct fzn_message_place size=17
   @0x0000   1         fzn_message_stream_of of

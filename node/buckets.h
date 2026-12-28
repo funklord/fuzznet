@@ -203,6 +203,15 @@ typedef int (*fzn_buckets_judge_fn)(void *ctx, const uint8_t id[FZN_BUCKETS_ID_L
 fzn_buckets_err_t fzn_buckets_sweep(const fzn_buckets_t *b, fzn_buckets_kind_t kind, fzn_buckets_kind_t to,
                                     const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
                                     fzn_buckets_judge_fn judge, void *ctx, size_t *went);
+/* THE SAME A PART AT A TIME, sec 2170: a month of fifty thousand items is seconds of a
+ * loop's time. `*at` UINT64_MAX to begin with and as this leaves it from then on, 0 once
+ * every item has been judged; `most` how many a part judges, a chunk's ids more at the
+ * most. Each part leaves the bucket whole; one the
+ * store refused begins again from the last. An item that stays may be moved to another
+ * place, and one taken in meanwhile is not judged. */
+fzn_buckets_err_t fzn_buckets_sweep_part(const fzn_buckets_t *b, fzn_buckets_kind_t kind, fzn_buckets_kind_t to,
+                                         const uint8_t subject[FZN_PUBKEY_LEN], uint32_t month,
+                                         fzn_buckets_judge_fn judge, void *ctx, uint64_t *at, uint64_t most, size_t *went);
 
 /* Whether (kind, subject, month) was let go here. */
 int fzn_buckets_gone(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

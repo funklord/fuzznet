@@ -6493,9 +6493,11 @@ static int messages_upgrade(void);
 #ifdef FZN_RECORD_STORE_FILE_ON
 static void messages_order_tick(void);
 static int messages_order_pending(void);
+static int messages_look_pending(void);
 #else
 static void messages_order_tick(void) {}
 static int messages_order_pending(void) { return 0; }
+static inline int messages_look_pending(void) { return 0; }
 #endif
 
 /* WHAT A CONVERSATIONS ROUND IS ASKED BY: the store, and the message
@@ -11030,12 +11032,12 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
  * answers between; a listing meanwhile reads the newest lines first, and a
  * start ended part way goes on from where it got. Lines are not taken in
  * from peers until it is done (`messages_upgrade`). */
-#define MESSAGES_STEP_MS 50u
+#define MESSAGES_STEP_MS 40u
 #define MESSAGES_STEP_CHUNKS 8u
 #define MESSAGES_STEP_SAY_MS 5000u
 static struct {
 	int done, failed;
-	uint64_t began, said, steps;
+	uint64_t began, said, steps, looking;
 } order_read;
 
 /* Nonzero once no reading is left. */
@@ -11078,7 +11080,12 @@ static int messages_order_step(void)
 		    (unsigned long long)left);
 	}
 	if (left) {
-		if (now - order_read.said >= MESSAGES_STEP_SAY_MS) {
+		if (!total && !order_read.looking) {
+			order_read.looking = t0 ? t0 : 1u;
+			say(FZN_ENTRY_INFO, "messages",
+			    "looking at every line once for what is still owed of it, a step at a time; sending waits for it");
+		}
+		if (total && now - order_read.said >= MESSAGES_STEP_SAY_MS) {
 			order_read.said = now;
 			say(FZN_ENTRY_INFO, "messages", "every line's order: %llu chunk(s) still to read, of %llu",
 			    (unsigned long long)left, (unsigned long long)total);
@@ -11088,6 +11095,9 @@ static int messages_order_step(void)
 	if (order_read.began)
 		say(FZN_ENTRY_INFO, "messages", "every line's order read in, in %llu ms over %llu step(s)",
 		    (unsigned long long)(now - order_read.began), (unsigned long long)order_read.steps);
+	if (order_read.looking)
+		say(FZN_ENTRY_INFO, "messages", "every line looked at for what is owed of it, in %llu ms",
+		    (unsigned long long)(now - order_read.looking));
 	order_read.done = 1;
 	return 1;
 }
@@ -11171,6 +11181,14 @@ static void messages_order_tick(void)
 static int messages_order_pending(void)
 {
 	return messages_on && !order_read.done && !order_read.failed && !FZN_TUNE("MESSAGES_STEP_GAP_MS", 0u, 10000u);
+}
+
+/* NONZERO WHILE EVERY LINE IS STILL TO BE LOOKED AT once, sec 2170: what asks which are
+ * owed waits, as it would look at all of them in one go. Not on a store that refuses:
+ * that one sends what it can. */
+static int messages_look_pending(void)
+{
+	return messages_on && !order_read.done && !order_read.failed;
 }
 
 /* How often the rules trim conversations, sec 531: they go by the month,
@@ -11408,7 +11426,7 @@ static struct fading_one {
 } *fading;
 static size_t n_fading, fading_room;
 static uint64_t fading_read;
-static int fade_more;
+static int fade_more, keys_more;
 
 #define FADE_KEY "message/fade/"
 #define FADE_KEY_LEN (sizeof(FADE_KEY) - 1u + 48u)
@@ -11536,7 +11554,40 @@ static void messages_fade_tick(void)
 
 static int messages_letgo_pending(void)
 {
-	return messages_on && (letgo_more || fade_more);
+	return messages_on && (letgo_more || fade_more || keys_more);
+}
+
+/* THE KEYS OF LINES TAKEN IN BEFORE THIS START, noted a step at a time, sec 2170: which are
+ * lacking, to be asked for, and which this device gives. */
+static void messages_keys_tick(void)
+{
+	static uint64_t began, steps;
+	static int refused;
+	const uint64_t begun = mono_ms();
+	fzn_messages_err_t err;
+
+	keys_more = 0;
+	if (!messages_on || !order_read.done)
+		return;
+	while (fzn_node_messages_keys_left(&node_messages)) {
+		if (!steps++)
+			began = begun;
+		err = fzn_node_messages_keys_step(&node_messages);
+		if (err != FZN_MESSAGES_OK && !refused) {
+			refused = 1;
+			say(FZN_ENTRY_WARNING, "messages/keys",
+			    "a record of a line taken in before was passed by, its key not noted: %s", fzn_messages_err_str(err));
+		}
+		if (mono_ms() - begun >= FZND_LETGO_PASS_MS) {
+			keys_more = fzn_node_messages_keys_left(&node_messages);
+			break;
+		}
+	}
+	if (steps && !keys_more) {
+		say(FZN_ENTRY_DEBUG, "messages/keys", "the keys of the lines the journal holds noted, %llu step(s) over %llu ms",
+		    (unsigned long long)steps, (unsigned long long)(mono_ms() - began));
+		steps = 0;
+	}
 }
 
 static int letgo_lost(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
@@ -12113,7 +12164,9 @@ static void messages_give_up(void)
 {
 	size_t marked = 0;
 
-	if (!messages_on || !running_admin)
+	/* NOT BEFORE EVERY LINE HAS BEEN LOOKED AT once, a step at a time, sec 2170:
+	 * here it would be all of them in one go. The next round is soon enough. */
+	if (!messages_on || !running_admin || messages_look_pending())
 		return;
 	if (fzn_node_messages_give_up(&node_messages, contact_stands, contact_removed, running_admin,
 	                              &marked)
@@ -18658,7 +18711,7 @@ static void settle_lines(struct pull_target *pulls, size_t npulls)
 	uint64_t gone_us = (uint64_t)fzn_node_settings_gone_s(&node_settings) * 1000000u;
 	size_t n = 0, m = 0, gone = 0, i, k;
 
-	if (!messages_on || !contact_id || !node_apply.store
+	if (!messages_on || messages_look_pending() || !contact_id || !node_apply.store
 	    || siblings_list(&keys_room, &keys, &n, 0u)
 	               != FZN_NODE_SIBLINGS_OK)
 		return;
@@ -29579,10 +29632,20 @@ static size_t group_seal_own(const fzn_group_t *g, const fzn_contact_device_t *o
 	if (!fzn_group_is_member(g, own->owner)
 	    || !epoch_secret(g, g->epoch, secret))
 		return 0;
-	(void)fzn_messages_last_marked(&node_messages.m, g->id, self, FZN_MESSAGE_OUT, &at);
+	/* WHETHER ANY LINE IS UNSENT AT ALL FIRST, sec 2170: that is a few rows, and
+	 * looking for the newest this host sealed is every line of a group that
+	 * others write in and this user does not. */
+	while (more && !count)
+		if (fzn_messages_owed(&node_messages.m, g->id, FZN_MESSAGES_OWED_SEND, &at, page, 1u, &count, &more)
+		    != FZN_MESSAGES_OK)
+			break;
+	more = count != 0u;
+	at = 0;
+	if (more)
+		(void)fzn_messages_last_marked(&node_messages.m, g->id, self, FZN_MESSAGE_OUT, &at);
 	while (more) {
-		if (fzn_messages_owed(&node_messages.m, g->id, &at, page, FZN_MESSAGES_PAGE_MAX, &count,
-		                      &more)
+		if (fzn_messages_owed(&node_messages.m, g->id, FZN_MESSAGES_OWED_SEND, &at, page, FZN_MESSAGES_PAGE_MAX,
+		                      &count, &more)
 		    != FZN_MESSAGES_OK)
 			break;
 		for (i = 0; i < count; i++) {
@@ -60030,7 +60093,7 @@ static void deliver_start(uint64_t now)
 	int settle;
 
 	n_deliver_talks = 0;
-	if (!messages_on)
+	if (!messages_on || messages_look_pending())
 		return;
 	settle = settle_due(now);
 	for (i = 0; i < nshares_in + ncontact_targets; i++) {
@@ -65269,9 +65332,14 @@ static void socket_tend(int *lfd, const char *sock_path)
  * it: so where a program built with fewer of the node's parts came first -- dirigentd,
  * with no library -- the person had less until it ended, and fzpd, started after it,
  * waited with no way to ask (fuzzypickles, 2026-12-17). A follower says what it carries
- * in `wait-PID` beside the claim; a face that carries less hands the claim over, and
+ * in `waiting/PID` beside the claim; a face that carries less hands the claim over, and
  * follows; and no follower takes it from one that carries more and waits. */
-#define WAIT_PREFIX "wait-"
+#define WAIT_DIR "waiting"
+/* WHERE IT WAS SAID UNTIL SEC 2170, among the store's rows: still said there too, for a
+ * face from before, and read there no more. A face looks every three seconds, and to look
+ * it read the name of every row -- 400,000 at a hundred thousand lines, 150 ms or more
+ * each time, with nobody waiting. */
+#define WAIT_PREFIX_OLD "wait-"
 
 /* HOW MANY OF THE NODE'S PARTS this build carries, a program's own on top, and its way to switch
  * the machine off (sec 2070): only the face switches it off, so an older face with no way off,
@@ -65311,27 +65379,35 @@ static unsigned carries(void)
 
 static void wait_path(const char *core_dir, long pid, char *out, size_t cap)
 {
-	(void)snprintf(out, cap, "%s/" WAIT_PREFIX "%ld", core_dir, pid);
+	(void)snprintf(out, cap, "%s/" WAIT_DIR "/%ld", core_dir, pid);
 }
 
 /* THIS ONE WAITING, or no more. */
 static void wait_mark(const char *core_dir, int on)
 {
-	char path[1100], line[16];
+	char path[2][1100], line[16];
+	size_t k;
 	FILE *f;
 
 	if (!core_dir)
 		return;
-	wait_path(core_dir, (long)getpid(), path, sizeof(path));
+	(void)snprintf(path[0], sizeof(path[0]), "%s/" WAIT_DIR, core_dir);
+	if (on && mkdir(path[0], 0700) != 0 && errno != EEXIST)
+		say(FZN_ENTRY_WARNING, "node", "%s cannot be made (%s): the face will not hear that this program waits",
+		    path[0], strerror(errno));
+	wait_path(core_dir, (long)getpid(), path[0], sizeof(path[0]));
+	(void)snprintf(path[1], sizeof(path[1]), "%s/" WAIT_PREFIX_OLD "%ld", core_dir, (long)getpid());
 	if (!on) {
-		(void)unlink(path);
+		(void)unlink(path[0]);
+		(void)unlink(path[1]);
 		return;
 	}
 	(void)snprintf(line, sizeof(line), "%u\n", carries());
-	if ((f = fopen(path, "w")) != NULL) {
-		(void)fputs(line, f);
-		(void)fclose(f);
-	}
+	for (k = 0; k < 2u; k++)
+		if ((f = fopen(path[k], "w")) != NULL) {
+			(void)fputs(line, f);
+			(void)fclose(f);
+		}
 }
 
 /* ANOTHER RUNNING PROGRAM that waits carrying more than this one: its pid, or 0. One
@@ -65344,7 +65420,11 @@ static long richer_waiting(const char *core_dir)
 	long found = 0;
 	DIR *d;
 
-	if (!core_dir || !(d = opendir(core_dir)))
+	if (!core_dir)
+		return 0;
+	(void)snprintf(path, sizeof(path), "%s/" WAIT_DIR, core_dir);
+	/* NO SUCH DIRECTORY: nobody has waited here. */
+	if (!(d = opendir(path)))
 		return 0;
 	while (!found && (e = readdir(d)) != NULL) {
 		char *end = NULL;
@@ -65352,9 +65432,7 @@ static long richer_waiting(const char *core_dir)
 		long pid;
 		FILE *f;
 
-		if (strncmp(e->d_name, WAIT_PREFIX, sizeof(WAIT_PREFIX) - 1u) != 0)
-			continue;
-		pid = strtol(e->d_name + sizeof(WAIT_PREFIX) - 1u, &end, 10);
+		pid = strtol(e->d_name, &end, 10);
 		if (!end || *end || pid <= 0 || pid == (long)getpid())
 			continue;
 		wait_path(core_dir, pid, path, sizeof(path));
@@ -69193,6 +69271,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
 			LOOP_TIMED("messages_order_tick", messages_order_tick());
 			LOOP_TIMED("messages_letgo_tick", messages_letgo_tick());
+			LOOP_TIMED("messages_keys_tick", messages_keys_tick());
 			LOOP_TIMED("messages_fade_tick", messages_fade_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());

@@ -671,6 +671,35 @@ static void test_the_directory_held(void)
 	expect(!ops->list(ops->ctx, FZN_PERSIST_PEER, room, 18u, &count),
 	       "a list with too little room did not refuse");
 
+	/* REMOVED IN A ROW, one of them saved again, one put in, and the list after each,
+	 * sec 2170: rows removed wait to be taken out, and nobody sees that. */
+	for (i = 5u; i < 9u; i++) {
+		walk_key(subject, i);
+		expect(ops->remove(ops->ctx, FZN_PERSIST_PEER, subject) == 1, "remove refused");
+	}
+	walk_key(subject, 6u);
+	expect(ops->save(ops->ctx, FZN_PERSIST_PEER, subject, &byte, 1u) == 1, "save refused");
+	expect(walked_in(ops, FZN_PERSIST_PEER) == 16u, "a row removed and saved again was not walked, or one removed was");
+	walk_key(subject, 7u);
+	expect(ops->remove(ops->ctx, FZN_PERSIST_PEER, subject) == 1, "a row removed twice refused");
+	for (i = 10u; i < 13u; i++) {
+		walk_key(subject, i);
+		expect(ops->remove(ops->ctx, FZN_PERSIST_PEER, subject) == 1, "remove refused");
+	}
+	for (i = 5u; i < 9u; i++) {
+		walk_key(subject, i);
+		expect(ops->save(ops->ctx, FZN_PERSIST_PEER, subject, &byte, 1u) == 1, "save refused");
+	}
+	expect(ops->list(ops->ctx, FZN_PERSIST_PEER, room, 64u, &count) == 1 && count == 16u, "a row put in after some were removed");
+	for (i = 1u; i < count; i++)
+		expect(memcmp(room + (i - 1u) * FZN_PUBKEY_LEN, room + i * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN) < 0,
+		       "the rows are out of order, or one is there twice");
+	for (i = 10u; i < 13u; i++) {
+		walk_key(subject, i);
+		expect(ops->save(ops->ctx, FZN_PERSIST_PEER, subject, &byte, 1u) == 1, "save refused");
+	}
+	expect(walked_in(ops, FZN_PERSIST_PEER) == 19u, "fixture: as before");
+
 	/* THE DIRECTORY CHANGED BEHIND IT: read again. */
 	(void)nanosleep(&tick, NULL);
 	row_beside(where, 40u, path, sizeof(path));

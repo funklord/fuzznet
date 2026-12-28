@@ -174,21 +174,16 @@ static int key_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]
 	       && len == FZN_CONVERSATION_KEY_LEN;
 }
 
-static int owed_floor_reset(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]);
+static int passed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                        const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t from, uint8_t to);
+static int entry_find(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t *place, struct entry *e);
 
 /* WHETHER A LINE IS OWED NO MORE to its contact (sec 1989): settled, or taken back -- the
  * unsend may still be on its way, but nobody waits for the line (fuzzypickles, 2026-12-24). */
 static int owed_none(uint8_t state)
 {
 	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT;
-}
-
-/* Whether a line's state leaves nothing owed on it: settled, or given up
- * (sec 613). */
-static int state_final(uint8_t state)
-{
-	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_NOT_DELIVERED
-	       || state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT;
 }
 
 /* SET A LINE'S STATE when this mark is at least as new as the one held. */
@@ -216,10 +211,8 @@ static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	if (len == STATE_LEN && held[0] == FZN_MESSAGE_DISOWNED)
 		return 1;
 	/* A LINE OWED AGAIN after it was done -- a give-up raced by a delivery
-	 * marked later -- may sit below the floor, which goes back to the
-	 * start to find it (sec 613). */
-	if (len == STATE_LEN && state_final(held[0]) && !state_final(state)
-	    && !owed_floor_reset(m, contact))
+	 * marked later -- is in a chunk passed, which is read again (sec 2170). */
+	if (len == STATE_LEN && !passed_again(m, contact, direction, id, held[0], state))
 		return 0;
 	bytes[0] = state;
 	fzn_put_be64(bytes + 1u, at);
@@ -726,7 +719,7 @@ fzn_messages_err_t fzn_messages_unsend(const fzn_messages_t *m, const uint8_t co
 	fzn_message_let_go_t g;
 	fzn_messages_err_t err;
 	entry_t e;
-	uint64_t i;
+	uint64_t place;
 
 	if (!ready(m) || !contact || !id || !direction_ok(direction))
 		return FZN_MESSAGES_ERR_MALFORMED;
@@ -739,18 +732,16 @@ fzn_messages_err_t fzn_messages_unsend(const fzn_messages_t *m, const uint8_t co
 	/* A LINE KEPT HERE, its month known: told beside that month's lines too (sec
 	 * 2158), so a host the journal no longer reaches back to learns of it, and
 	 * what the line said goes from what is handed on. */
-	for (i = count_of(m, contact); i > 0u; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
-		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0) {
-			g.by = FZN_MESSAGE_LET_GO_SENDER;
-			g.direction = direction;
-			memcpy(g.id, id, FZN_MESSAGE_ID_LEN);
-			g.epoch = e.epoch;
-			if (!fzn_message_let_go_write(&g, body))
-				return FZN_MESSAGES_ERR_MALFORMED;
-			return act_write(m, contact, FZN_MESSAGE_LET_GO_KIND, body, sizeof(body),
-			                 past_held(m->now(), state_at(m, contact, direction, id)));
-		}
+	if (entry_find(m, contact, direction, id, &place, &e)) {
+		g.by = FZN_MESSAGE_LET_GO_SENDER;
+		g.direction = direction;
+		memcpy(g.id, id, FZN_MESSAGE_ID_LEN);
+		g.epoch = e.epoch;
+		if (!fzn_message_let_go_write(&g, body))
+			return FZN_MESSAGES_ERR_MALFORMED;
+		return act_write(m, contact, FZN_MESSAGE_LET_GO_KIND, body, sizeof(body),
+		                 past_held(m->now(), state_at(m, contact, direction, id)));
+	}
 	if ((err = fzn_messages_mark(m, contact, direction, id, FZN_MESSAGE_UNSENT)) != FZN_MESSAGES_OK)
 		return err;
 	return let_go_one(m, contact, direction, id) && let_go_edits(m, contact, direction, id)
@@ -907,10 +898,10 @@ static uint64_t count_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
 	return load_number(m, "count", contact);
 }
 
-/* THE OWED FLOOR, sec 613: a place in a conversation's index below which
- * no line is owed anything -- every one settled, given up, or gone -- so a
- * walk for what is owed starts there and not at the beginning. Raised by
- * that walk, lowered by a line put in below it and by a line owed again. */
+/* THE OWED FLOOR, sec 613: a place in a conversation's index below which no line is
+ * owed anything -- every one settled, given up, or gone. Raised no more since sec
+ * 2170, whose rows begin from it in a store from before, and still lowered by a line
+ * put in below it. */
 static uint64_t owed_floor(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN])
 {
 	uint64_t floor = load_number(m, "owed", contact), n = count_of(m, contact);
@@ -918,9 +909,160 @@ static uint64_t owed_floor(const fzn_messages_t *m, const uint8_t contact[FZN_PU
 	return floor < n ? floor : n;
 }
 
-static int owed_floor_reset(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN])
+/* ---- where a walk for what is owed has nothing to find, sec 2170 --------- */
+
+/* FOUR QUESTIONS ARE ASKED OF EVERY CONVERSATION each round (FZN_MESSAGES_OWED_*), each
+ * answered by a few lines of it, and each walked every line above the floor of sec 613,
+ * a state's row read for each: 25 us a line, 2.5 s a walk at a hundred thousand lines
+ * with one of the first still waiting, which is one line to a contact who never came
+ * back. So each question keeps which chunks of the index hold no line answering it,
+ * a bit each, and a walk reads the chunks that may. What a chunk holds changes by a
+ * line put in it (`passed_shift`) and by a line's state (`passed_again`), and both
+ * say so here BEFORE they do it, so that a crash between leaves a chunk read again
+ * and never one passed that should not be. */
+#define PASSED_CHUNKS 512u
+#define PASSED_LEN (1u + 8u + PASSED_CHUNKS / 8u)
+
+typedef struct passed {
+	uint64_t upto;
+	uint8_t chunk[PASSED_CHUNKS / 8u];
+} passed_t;
+
+static const char *const PASSED_ROW[FZN_MESSAGES_OWED_KINDS] = { "pass0", "pass1", "pass2", "pass3" };
+
+/* WHETHER A LINE IN `state` IS ONE `what` ASKS FOR. */
+static int owed_state(uint8_t what, uint8_t state)
 {
-	return load_number(m, "owed", contact) == 0u || save_number(m, "owed", contact, 0u);
+	return state == 0u || (what == FZN_MESSAGES_OWED_SETTLE && state == FZN_MESSAGE_DELIVERED)
+	       || (what == FZN_MESSAGES_OWED_GIVE_UP && state == FZN_MESSAGE_HANDED_OVER);
+}
+
+static uint8_t owed_direction(uint8_t what)
+{
+	return what == FZN_MESSAGES_OWED_FILED ? FZN_MESSAGE_IN : FZN_MESSAGE_OUT;
+}
+
+/* 1 with a row held, 0 with none: nothing passed yet, but what the floor of sec 613 --
+ * no longer raised -- says of a store from before. */
+static int passed_load(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what, uint32_t block,
+                       passed_t *p)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[PASSED_LEN];
+	uint64_t floor, c;
+	situ_msg_t msg;
+	situ_view_t v;
+	size_t len = 0;
+
+	memset(p, 0, sizeof(*p));
+	if (index_row(m, PASSED_ROW[what], contact, block, row)
+	    && m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len) && len == sizeof(b)) {
+		situ_msg_init(&msg, b, (uint32_t)len);
+		if (fzn_line_record_fzn_message_passed_view(&msg, 0u, &v) == SITU_OK
+		    && fzn_line_record_fzn_message_passed_validate(v) == SITU_OK) {
+			p->upto = fzn_line_record_fzn_message_passed_upto_get(v);
+			memcpy(p->chunk, fzn_line_record_fzn_message_passed_chunk_ptr(v), sizeof(p->chunk));
+			return 1;
+		}
+	}
+	floor = owed_floor(m, contact);
+	for (c = 0; c < PASSED_CHUNKS && ((uint64_t)block * PASSED_CHUNKS + c + 1u) * FZN_MESSAGES_INDEX_CHUNK <= floor; c++)
+		p->chunk[c / 8u] |= (uint8_t)(1u << (c % 8u));
+	p->upto = floor;
+	return 0;
+}
+
+static int passed_save(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what, uint32_t block,
+                       const passed_t *p)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[PASSED_LEN];
+	uint32_t wrote = 0;
+
+	return fzn_line_record_fzn_message_passed_build(b, (uint32_t)sizeof(b), FZN_MESSAGE_VERSION, p->upto, p->chunk, &wrote)
+	               == SITU_OK
+	       && index_row(m, PASSED_ROW[what], contact, block, row)
+	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, wrote);
+}
+
+static int passed_is(const passed_t *p, uint64_t c)
+{
+	return (p->chunk[(c % PASSED_CHUNKS) / 8u] >> (c % 8u)) & 1u;
+}
+
+static void passed_set(passed_t *p, uint64_t c, int on)
+{
+	const uint8_t bit = (uint8_t)(1u << (c % 8u));
+
+	if (on)
+		p->chunk[(c % PASSED_CHUNKS) / 8u] |= bit;
+	else
+		p->chunk[(c % PASSED_CHUNKS) / 8u] &= (uint8_t)~bit;
+}
+
+/* No longer said of the lines from `place` on. */
+static void passed_below(passed_t *p, uint64_t place)
+{
+	if (p->upto > place)
+		p->upto = p->upto / FZN_MESSAGES_INDEX_CHUNK == place / FZN_MESSAGES_INDEX_CHUNK ? place : 0u;
+}
+
+/* A LINE IS TO GO IN AT `p` of `n`: its chunk is read again, and each above it takes the
+ * last line of the one below, so stays passed where both were. True of the index as it
+ * is and as it will be, and of any part of the way. */
+static int passed_shift(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p, uint64_t n)
+{
+	const uint64_t first = p / FZN_MESSAGES_INDEX_CHUNK, last = n / FZN_MESSAGES_INDEX_CHUNK;
+	uint8_t what;
+
+	for (what = 0; what < FZN_MESSAGES_OWED_KINDS; what++) {
+		int below = 0; /* whether the chunk under this one was passed; the first is read again */
+		uint64_t c = first;
+
+		while (c <= last) {
+			const uint32_t block = (uint32_t)(c / PASSED_CHUNKS);
+			passed_t was, now;
+
+			(void)passed_load(m, contact, what, block, &was);
+			now = was;
+			for (; c <= last && c / PASSED_CHUNKS == block; c++) {
+				passed_set(&now, c, below && passed_is(&was, c));
+				below = passed_is(&was, c);
+			}
+			passed_below(&now, p);
+			if (memcmp(&now, &was, sizeof(now)) != 0 && !passed_save(m, contact, what, block, &now))
+				return 0;
+		}
+	}
+	return 1;
+}
+
+/* THE LINE'S STATE IS TO CHANGE from one a question passes to one it asks for: its chunk
+ * is read again. One not in the index yet is above all that is passed. */
+static int passed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                        const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t from, uint8_t to)
+{
+	uint64_t place = 0;
+	int found = -1;
+	uint8_t what;
+	passed_t p;
+	entry_t e;
+
+	for (what = 0; what < FZN_MESSAGES_OWED_KINDS; what++) {
+		uint32_t block;
+
+		if (direction != owed_direction(what) || owed_state(what, from) || !owed_state(what, to))
+			continue;
+		if (found < 0)
+			found = entry_find(m, contact, direction, id, &place, &e);
+		if (!found)
+			return 1;
+		block = (uint32_t)(place / FZN_MESSAGES_INDEX_CHUNK / PASSED_CHUNKS);
+		(void)passed_load(m, contact, what, block, &p);
+		passed_set(&p, place / FZN_MESSAGES_INDEX_CHUNK, 0);
+		passed_below(&p, place);
+		if (!passed_save(m, contact, what, block, &p))
+			return 0;
+	}
+	return 1;
 }
 
 /* ---- every conversation's months together, sec 793 -------------------- */
@@ -1287,16 +1429,15 @@ static int set_gone(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LE
 }
 
 
-/* Whether (`direction`, `id`) is among `contact`'s last RECENT_ENTRIES. */
+/* Whether (`direction`, `id`) is among `contact`'s last RECENT_ENTRIES, and its entry. */
 static int recently_indexed(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                            uint64_t n, uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
+                            uint64_t n, uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], entry_t *e)
 {
-	entry_t e;
 	uint64_t i;
 
 	for (i = n; i > 0u && n - i < RECENT_ENTRIES; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
-		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
+		if (index_entry(m, contact, i - 1u, e) && e->direction == direction
+		    && memcmp(e->id, id, FZN_MESSAGE_ID_LEN) == 0)
 			return 1;
 	return 0;
 }
@@ -1322,33 +1463,98 @@ static int line_mark_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
 	       && index_row(m, "lineid", key, 0u, row);
 }
 
-/* The mark of a line let go, sec 2158: 2, then the first of the clear that let it
- * go before this host had it, or zeros for one let go by itself. */
-#define LET_GO_MARK 2u
-#define LET_GO_MARK_LEN (1u + 8u)
+/* WHAT A MARK SAYS, sec 2170, `messages/line_record.situ`'s fzn_message_known: that the
+ * line is kept, or let go -- then with the first of the clear that let it go before
+ * this host had it, zeros for one let go by itself, sec 2158 -- and the row that keeps
+ * it. `seq` 0 where that is not known: a mark from before, which was 1 byte, or 9
+ * with the clear. */
+#define KNOWN_LEN 49u
+#define KNOWN_KEPT_BEFORE 1u
+#define KNOWN_LET_GO_BEFORE 9u
+
+typedef struct known {
+	uint8_t what, act[8], device[FZN_PUBKEY_LEN];
+	uint64_t seq;
+} known_t;
+
+#define LINE_KEPT 1u
+#define LINE_LET_GO 2u
+
+static int known_load(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN], known_t *k)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[KNOWN_LEN];
+	situ_msg_t msg;
+	situ_view_t v;
+	size_t len = 0;
+
+	memset(k, 0, sizeof(*k));
+	if (!line_mark_row(m, contact, direction, id, row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len))
+		return 0;
+	if (len == KNOWN_KEPT_BEFORE) {
+		k->what = LINE_KEPT;
+		return 1;
+	}
+	if (len == KNOWN_LET_GO_BEFORE) {
+		k->what = LINE_LET_GO;
+		memcpy(k->act, b + 1u, sizeof(k->act));
+		return b[0] == LINE_LET_GO;
+	}
+	situ_msg_init(&msg, b, (uint32_t)len);
+	if (len != KNOWN_LEN || fzn_line_record_fzn_message_known_view(&msg, 0u, &v) != SITU_OK
+	    || fzn_line_record_fzn_message_known_validate(v) != SITU_OK)
+		return 0;
+	k->what = (uint8_t)fzn_line_record_fzn_message_known_what_get(v);
+	memcpy(k->act, fzn_line_record_fzn_message_known_act_ptr(v), sizeof(k->act));
+	memcpy(k->device, fzn_line_record_fzn_message_known_device_ptr(v), FZN_PUBKEY_LEN);
+	k->seq = fzn_line_record_fzn_message_known_seq_get(v);
+	return 1;
+}
+
+static int known_save(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN], const known_t *k)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[KNOWN_LEN];
+	uint32_t wrote = 0;
+
+	return fzn_line_record_fzn_message_known_build(b, (uint32_t)sizeof(b), (fzn_line_record_fzn_message_line_what_t)k->what,
+	                                               k->act, k->device, k->seq, &wrote)
+	               == SITU_OK
+	       && line_mark_row(m, contact, direction, id, row)
+	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, wrote);
+}
 
 static int line_marked(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                        uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
-	uint8_t row[FZN_PUBKEY_LEN], b[LET_GO_MARK_LEN];
-	size_t len = 0;
+	known_t k;
 
 	/* OR LET GO, sec 2158: known here, and not to be kept again. */
-	return line_mark_row(m, contact, direction, id, row)
-	       && m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
-	       && (len == 1u || let_go_marked(m, contact, direction, id));
+	return known_load(m, contact, direction, id, &k)
+	       && (k.what == LINE_KEPT || let_go_marked(m, contact, direction, id));
 }
 
-static int line_mark(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                     uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], int on)
+/* THE LINE MARKED KEPT, by the row `device` wrote at `seq`. */
+static int line_mark(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                     const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
 {
-	uint8_t row[FZN_PUBKEY_LEN], b[1] = { 1u };
+	known_t k;
 
-	if (!line_mark_row(m, contact, direction, id, row))
-		return 0;
-	if (on)
-		return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b));
-	return !m->store->remove || m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row);
+	memset(&k, 0, sizeof(k));
+	k.what = LINE_KEPT;
+	memcpy(k.device, device, FZN_PUBKEY_LEN);
+	k.seq = seq;
+	return known_save(m, contact, direction, id, &k);
+}
+
+static int line_unmark(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                       const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	return line_mark_row(m, contact, direction, id, row)
+	       && (!m->store->remove || m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row));
 }
 
 /* APPEND a line to `contact`'s index, and mark it. Its one caller,
@@ -1395,7 +1601,7 @@ static int index_at_end(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk,
 	                      (in_chunk + 1u) * ENTRY_LEN)
 	       && all_append(m, device, seq) && save_number(m, "count", contact, n + 1u)
-	       && line_mark(m, contact, direction, id, 1);
+	       && line_mark(m, contact, direction, id, device, seq);
 }
 /* ---- a conversation in the order it was written, sec 725 ----------------- */
 
@@ -1570,7 +1776,7 @@ static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	 * entries name places, which the shift moves. */
 	if (!all_settle(m) || (was_clean && !save_number(m, "clean", contact, 0u)))
 		return 0;
-	if (!shift_up(m, contact, p, n) || !all_append(m, device, seq))
+	if (!passed_shift(m, contact, p, n) || !shift_up(m, contact, p, n) || !all_append(m, device, seq))
 		return 0;
 	if (!save_number(m, "count", contact, n + 1u))
 		return 0;
@@ -1588,7 +1794,7 @@ static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	e_bytes[ENTRY_SIZE + 1u] = (uint8_t)size;
 	if (!entry_put(m, contact, p, e_bytes))
 		return 0;
-	return line_mark(m, contact, direction, id, 1)
+	return line_mark(m, contact, direction, id, device, seq)
 	       && (!was_clean || save_number(m, "clean", contact, 1u));
 }
 
@@ -1645,14 +1851,23 @@ static int head_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	return stored_save(m, &s);
 }
 
+/* A ROW SAVED WITH LESS IN IT THAN IT HELD: removed, then saved. A removal is what
+ * erases a row's history from an operation journal (sec 523), where a rewrite would
+ * leave the text it held. */
+static int stored_again(const fzn_messages_t *m, const stored_t *s)
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	return line_row(m, s->device, s->seq, row)
+	       && (!m->store->remove || m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_LINE, row))
+	       && stored_save(m, s);
+}
+
 /* LET GO OF A MONTH'S TEXT: each of `contact`'s rows of `epoch` keeps its
- * head and holds neither text nor sealed parts. Removed, then the head
- * saved: a removal is what erases a row's history from an operation journal
- * (sec 523), where a rewrite would leave the text it held. */
+ * head and holds neither text nor sealed parts (`stored_again`). */
 static int let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch)
 {
 	static uint8_t buf[STORED_MAX];
-	uint8_t row[FZN_PUBKEY_LEN];
 	stored_t s;
 	entry_t e;
 	uint64_t i;
@@ -1675,35 +1890,75 @@ static int let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]
 		s.opened = 0u;
 		s.text_len = 0;
 		s.held = 0u;
-		if (!line_row(m, e.device, e.seq, row)
-		    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_LINE, row)
-		    || !stored_save(m, &s))
+		if (!stored_again(m, &s))
 			return 0;
 	}
 	return 1;
+}
+
+/* A LINE'S PLACE IN ITS CONVERSATION'S INDEX, by its id, sec 2170: 1 with its place and
+ * its entry -- the newest of them, where a crash doubled one -- or 0 where it has none.
+ *
+ * BY ITS MARK, which names its row, and its row its stamp, in whose order the index is:
+ * the place is found by halving, some twenty rows at a hundred thousand lines, where
+ * the index was walked from its newest. A mark that names no row, from before, or one
+ * the order does not bear out, is walked for as ever, and then names it. */
+static int entry_find(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t *place, entry_t *e)
+{
+	static uint8_t buf[STORED_MAX];
+	const uint64_t n = count_of(m, contact);
+	uint64_t lo = 0, hi = n, mid;
+	stored_t s, at;
+	known_t k;
+
+	if (!known_load(m, contact, direction, id, &k)) {
+		if (load_number(m, "lineids", NOBODY) == 1u)
+			return 0;
+	} else if (k.seq && stored_load(m, k.device, k.seq, buf, &s)) {
+		while (lo < hi) {
+			mid = lo + (hi - lo) / 2u;
+			/* A ROW THAT WILL NOT READ counts as before, as `after_at` has it. */
+			if (!index_entry(m, contact, mid, e) || !stored_load(m, e->device, e->seq, buf, &at)
+			    || !written_before(s.stime, direction, id, &at))
+				lo = mid + 1u;
+			else
+				hi = mid;
+		}
+		/* THE ONE BEFORE the first written after it. */
+		if (lo && index_entry(m, contact, lo - 1u, e) && e->direction == direction
+		    && memcmp(e->id, id, FZN_MESSAGE_ID_LEN) == 0) {
+			*place = lo - 1u;
+			return 1;
+		}
+	}
+	for (lo = n; lo > 0u; lo--)
+		if (index_entry(m, contact, lo - 1u, e) && e->direction == direction
+		    && memcmp(e->id, id, FZN_MESSAGE_ID_LEN) == 0) {
+			*place = lo - 1u;
+			if (k.what && !k.seq) {
+				memcpy(k.device, e->device, FZN_PUBKEY_LEN);
+				k.seq = e->seq;
+				(void)known_save(m, contact, direction, id, &k);
+			}
+			return 1;
+		}
+	return 0;
 }
 
 int fzn_messages_line_stime(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                             uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t *stime)
 {
 	static uint8_t buf[STORED_MAX];
+	uint64_t place;
 	stored_t s;
 	entry_t e;
-	uint64_t i;
 
-	if (!ready(m) || !contact || !id || !stime)
+	if (!ready(m) || !contact || !id || !stime || !entry_find(m, contact, direction, id, &place, &e)
+	    || !stored_load(m, e.device, e.seq, buf, &s))
 		return 0;
-	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e))
-			return 0;
-		if (e.direction != direction || memcmp(e.id, id, FZN_MESSAGE_ID_LEN) != 0)
-			continue;
-		if (!stored_load(m, e.device, e.seq, buf, &s))
-			return 0;
-		*stime = s.stime;
-		return 1;
-	}
-	return 0;
+	*stime = s.stime;
+	return 1;
 }
 
 /* AN UNSEND, which is never listed or counted as a line, sec 1284: told
@@ -1725,30 +1980,22 @@ static int let_go_one(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
 	static uint8_t buf[STORED_MAX];
-	uint8_t row[FZN_PUBKEY_LEN];
+	uint64_t place;
 	stored_t s;
 	entry_t e;
-	uint64_t i;
 
-	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e))
-			return 0;
-		if (e.direction != direction || memcmp(e.id, id, FZN_MESSAGE_ID_LEN) != 0)
-			continue;
-		if (!stored_load(m, e.device, e.seq, buf, &s) || (!s.opened && s.held == 0u))
-			return 1;
-		/* THE FILE THIS USER SENT BY IT, if it did, goes with it (sec 2158); one
-		 * that cannot go now stays, held until its month goes. NOT ONE THAT CAME:
-		 * its sender takes back their words, and nothing this user has. */
-		if (m->on_let_go && direction == FZN_MESSAGE_OUT && s.opened && s.text_len)
-			(void)m->on_let_go(m->on_let_go_ctx, contact, direction, id, s.epoch, s.text, s.text_len);
-		s.opened = 0u;
-		s.text_len = 0;
-		s.held = 0u;
-		return line_row(m, e.device, e.seq, row)
-		       && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_LINE, row) && stored_save(m, &s);
-	}
-	return 1;
+	if (!entry_find(m, contact, direction, id, &place, &e) || !stored_load(m, e.device, e.seq, buf, &s)
+	    || (!s.opened && s.held == 0u))
+		return 1;
+	/* THE FILE THIS USER SENT BY IT, if it did, goes with it (sec 2158); one
+	 * that cannot go now stays, held until its month goes. NOT ONE THAT CAME:
+	 * its sender takes back their words, and nothing this user has. */
+	if (m->on_let_go && direction == FZN_MESSAGE_OUT && s.opened && s.text_len)
+		(void)m->on_let_go(m->on_let_go_ctx, contact, direction, id, s.epoch, s.text, s.text_len);
+	s.opened = 0u;
+	s.text_len = 0;
+	s.held = 0u;
+	return stored_again(m, &s);
 }
 
 /* ---- an edit of a line taken back, sec 2080 ------------------------------ */
@@ -1767,7 +2014,8 @@ static int edit_of(const stored_t *s, uint8_t named[FZN_MESSAGE_ID_LEN])
 	return s->opened && s->text && fzn_message_edit_parse((const char *)s->text, s->text_len, named, &at);
 }
 
-/* AN EDIT'S WORDS LET GO: its row saved with its head alone. */
+/* AN EDIT'S WORDS LET GO: its row saved with its head alone, its old bytes erased
+ * from an operation journal as any line's let go are (sec 2170). */
 static int edit_let_go(const fzn_messages_t *m, stored_t *s)
 {
 	uint8_t head[EDIT_GONE_LEN];
@@ -1776,7 +2024,7 @@ static int edit_let_go(const fzn_messages_t *m, stored_t *s)
 	memcpy(head, s->text, EDIT_GONE_LEN);
 	s->text = head;
 	s->text_len = EDIT_GONE_LEN;
-	ok = stored_save(m, s);
+	ok = stored_again(m, s);
 	s->text = NULL;
 	s->text_len = 0;
 	return ok;
@@ -1785,8 +2033,9 @@ static int edit_let_go(const fzn_messages_t *m, stored_t *s)
 /* THE LINE (`direction`, `named`) IN `contact`'S INDEX, by its own id or --
  * a line of this user's in a group -- by the id the others name it by
  * (`shared_id`, sec 1285): 1 with its place, its own id, and its shared id
- * where it has one. Walked from the newest: a line is taken back within the
- * hour and changed within the day. */
+ * where it has one. By its own id at once (`entry_find`); by a shared one,
+ * walked from the newest: a line is taken back within the hour and changed
+ * within the day. */
 static int line_named(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                       const uint8_t named[FZN_MESSAGE_ID_LEN], uint64_t *place, uint8_t own[FZN_MESSAGE_ID_LEN],
                       uint8_t shared[FZN_MESSAGE_ID_LEN], int *has_shared)
@@ -1797,27 +2046,23 @@ static int line_named(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 	uint64_t i;
 
 	*has_shared = 0;
-	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction)
-			continue;
-		if (memcmp(e.id, named, FZN_MESSAGE_ID_LEN) != 0) {
-			/* ONE TO ONE, no line has another id: asked once. */
-			if (!shares)
+	if (!entry_find(m, contact, direction, named, place, &e)) {
+		/* ONE TO ONE, no line has another id: asked once. */
+		for (i = shares ? count_of(m, contact) : 0u; i > 0u; i--) {
+			if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction)
 				continue;
-			if (!m->shared_id(m->shared_id_ctx, contact, e.device, e.id, h)) {
-				shares = 0;
-				continue;
-			}
-			if (memcmp(h, named, FZN_MESSAGE_ID_LEN) != 0)
-				continue;
+			if (!m->shared_id(m->shared_id_ctx, contact, e.device, e.id, h))
+				return 0;
+			if (memcmp(h, named, FZN_MESSAGE_ID_LEN) == 0)
+				break;
 		}
+		if (i == 0u)
+			return 0;
 		*place = i - 1u;
-		memcpy(own, e.id, FZN_MESSAGE_ID_LEN);
-		*has_shared = direction == FZN_MESSAGE_OUT && m->shared_id
-		              && m->shared_id(m->shared_id_ctx, contact, e.device, e.id, shared);
-		return 1;
 	}
-	return 0;
+	memcpy(own, e.id, FZN_MESSAGE_ID_LEN);
+	*has_shared = shares && m->shared_id(m->shared_id_ctx, contact, e.device, e.id, shared);
+	return 1;
 }
 
 static int edit_of_unsent(const fzn_messages_t *m, const stored_t *s)
@@ -2079,19 +2324,14 @@ static int owed_take(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 }
 
 /* OWED AGAIN after it settled: put back, found in its conversation's index
- * from the newest, as a line owed again is a line marked lately. A line
- * not kept yet is put in when it is. */
+ * (`entry_find`). A line not kept yet is put in when it is. */
 static int owed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                       const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
+	uint64_t place;
 	entry_t e;
-	uint64_t i;
 
-	for (i = count_of(m, contact); i > 0u; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == FZN_MESSAGE_OUT
-		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
-			return owed_add(m, contact, e.device, e.seq, id);
-	return 1;
+	return !entry_find(m, contact, FZN_MESSAGE_OUT, id, &place, &e) || owed_add(m, contact, e.device, e.seq, id);
 }
 
 /* THE SET STANDS FOR EVERY LINE once "owedv" is 1: from a store's first
@@ -2111,11 +2351,15 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
                      const size_t body_len[2], size_t held)
 {
 	stored_t s;
+	entry_t e;
 	size_t i;
 
-	if (line_marked(m, contact, last->direction, last->id)
-	    || recently_indexed(m, contact, count_of(m, contact), last->direction, last->id))
+	if (line_marked(m, contact, last->direction, last->id))
 		return 1;
+	/* INDEXED AND NOT MARKED: a cut between the two, or a store from before marks. Marked
+	 * now, as a line is found by its mark (sec 2170). */
+	if (recently_indexed(m, contact, count_of(m, contact), last->direction, last->id, &e))
+		return line_mark(m, contact, last->direction, last->id, e.device, e.seq);
 	memcpy(s.contact, contact, FZN_PUBKEY_LEN);
 	memcpy(s.device, device, FZN_PUBKEY_LEN);
 	s.seq = seq;
@@ -2143,7 +2387,9 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	 * store's first line says the set stands for every line from here. */
 	if (!stored_keep(m, &s))
 		return 0;
-	if (!owed_built(m) && load_number(m, "convs", NOBODY) == 0u && !save_number(m, "owedv", NOBODY, 1u))
+	if (!owed_built(m) && load_number(m, "convs", NOBODY) == 0u
+	    && (!save_number(m, "owedv", NOBODY, 1u) || !save_number(m, "lineids", NOBODY, 1u)
+	        || !save_number(m, "passv", NOBODY, 1u)))
 		return 0;
 	if (last->direction == FZN_MESSAGE_OUT && (!m->settles || m->settles(m->settles_ctx, contact))
 	    && !owed_none(fzn_messages_state(m, contact, last->direction, last->id))
@@ -2193,7 +2439,7 @@ static int index_entry(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 /* Every row of `contact`'s index, gone. */
 static int index_clear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN])
 {
-	uint8_t row[FZN_PUBKEY_LEN];
+	uint8_t row[FZN_PUBKEY_LEN], what;
 	uint64_t n = count_of(m, contact), c, i;
 
 	/* EACH ENTRY'S MARK FIRST, sec 575, or the rebuild would find every
@@ -2203,7 +2449,7 @@ static int index_clear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 
 		/* ONE LET GO STAYS SAID SO: the act that says it may be in no journal. */
 		if (!index_entry(m, contact, i, &e)
-		    || (!e.let_go && !line_mark(m, contact, e.direction, e.id, 0)))
+		    || (!e.let_go && !line_unmark(m, contact, e.direction, e.id)))
 			return 0;
 	}
 	chunk_held.valid = 0;
@@ -2213,6 +2459,11 @@ static int index_clear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 		if (!index_row(m, "chunk", contact, (uint32_t)c, row)
 		    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row))
 			return 0;
+	for (what = 0; what < FZN_MESSAGES_OWED_KINDS; what++)
+		for (c = 0; c * FZN_MESSAGES_INDEX_CHUNK * PASSED_CHUNKS < n; c++)
+			if (!index_row(m, PASSED_ROW[what], contact, (uint32_t)c, row)
+			    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row))
+				return 0;
 	return index_row(m, "owed", contact, 0u, row)
 	       && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row)
 	       && index_row(m, "count", contact, 0u, row)
@@ -2667,6 +2918,29 @@ static int parts_of(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN
 	return 1;
 }
 
+/* THE KEY OF A LINE'S RECORD REPORTED, `p` its part. */
+static void key_seen(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t *contact,
+                     const fzn_message_part_t *p, fzn_messages_seen_fn seen, void *ctx)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	/* A TRIMMED MONTH'S LINE is reported to nobody: its key is not to
+	 * be asked for, nor given. */
+	int held;
+
+	if (is_gone(m, contact, p->epoch))
+		return;
+	held = key_of(m, contact, p->epoch, device, key);
+	memset(key, 0, sizeof(key));
+	seen(ctx, contact, p->epoch, device, held);
+}
+
+/* A SIBLING'S LINE OF A CONVERSATION THIS HOST KEEPS NONE OF, sec 886: passed by, as a
+ * delivery of it would be refused. This device's own are its own. */
+static int passed_by(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t *contact)
+{
+	return m->keeps && memcmp(device, m->issuer, FZN_PUBKEY_LEN) != 0 && !m->keeps(m->keeps_ctx, contact);
+}
+
 /* ONE RECORD TAKEN IN: its key reported whatever `done` says, and past
  * `*done` everything else -- the line indexed, the mark or the read position
  * applied -- with `*done` moved to it. */
@@ -2674,7 +2948,7 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
                                   uint64_t seq, fzn_record_t rec, uint64_t *done,
                                   fzn_messages_seen_fn seen, void *ctx, size_t *marks)
 {
-	uint8_t key[FZN_CONVERSATION_KEY_LEN], id[FZN_MESSAGE_ID_LEN];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
 	fzn_message_mark_t mark;
 	fzn_message_part_t p;
 	const uint8_t *contact = fzn_record_subject(rec);
@@ -2683,20 +2957,10 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 	if (fzn_record_kind(rec) == FZN_MESSAGE_LINE_KIND
 	    && fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p)
 	    && p.part + 1u == p.parts) {
-		/* A SIBLING'S LINE OF A CONVERSATION THIS HOST KEEPS NONE OF, sec
-		 * 886: passed by, as a delivery of it would be refused. This
-		 * device's own are its own. */
-		int passed = m->keeps && memcmp(device, m->issuer, FZN_PUBKEY_LEN) != 0
-		             && !m->keeps(m->keeps_ctx, contact);
+		const int passed = passed_by(m, device, contact);
 
-		/* A TRIMMED MONTH'S LINE is reported to nobody: its key is not to
-		 * be asked for, nor given; and nor is one passed by. */
-		if (seen && !passed && !is_gone(m, contact, p.epoch)) {
-			int held = key_of(m, contact, p.epoch, device, key);
-
-			memset(key, 0, sizeof(key));
-			seen(ctx, contact, p.epoch, device, held);
-		}
+		if (seen && !passed)
+			key_seen(m, device, contact, &p, seen, ctx);
 		/* KEPT, THEN THE CURSOR MOVED, at once: an index entry is the one
 		 * thing taken in twice that would show twice. */
 		if (fresh) {
@@ -2825,6 +3089,47 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 			return FZN_MESSAGES_ERR_BACKEND;
 	if (marks)
 		*marks = read;
+	return FZN_MESSAGES_OK;
+}
+
+uint64_t fzn_messages_taken_in(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN])
+{
+	return ready(m) && device ? cursor_of(m, device) : 0u;
+}
+
+fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t *at,
+                                          uint64_t to, size_t cap, fzn_messages_seen_fn seen, void *ctx)
+{
+	static uint8_t buf[FZN_RECORD_MAX_LEN];
+	uint8_t last[FZN_PUBKEY_LEN];
+	uint32_t last_epoch = 0;
+	fzn_message_part_t p;
+	fzn_record_t rec;
+	uint64_t base;
+	int any = 0;
+
+	if (!ready(m) || !device || !at || !seen)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	/* CUT SINCE: what went is nobody's to ask for. */
+	base = fzn_node_journal_base(m->journal, device, FZN_MESSAGE_STREAM);
+	if (*at + 1u < base)
+		*at = base - 1u;
+	for (; *at < to && cap; cap--) {
+		if (!record_at(m, device, *at + 1u, buf, sizeof(buf), &rec))
+			return FZN_MESSAGES_ERR_JOURNAL;
+		++*at;
+		if (fzn_record_kind(rec) != FZN_MESSAGE_LINE_KIND
+		    || !fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p) || p.part + 1u != p.parts)
+			continue;
+		/* THE LINE BEFORE IT, as a rule, had the same one, and it is said once. */
+		if (any && p.epoch == last_epoch && memcmp(last, fzn_record_subject(rec), FZN_PUBKEY_LEN) == 0)
+			continue;
+		any = 1;
+		last_epoch = p.epoch;
+		memcpy(last, fzn_record_subject(rec), FZN_PUBKEY_LEN);
+		if (!passed_by(m, device, last))
+			key_seen(m, device, last, &p, seen, ctx);
+	}
 	return FZN_MESSAGES_OK;
 }
 
@@ -3227,21 +3532,23 @@ static void see(size_t *n, uint8_t direction, const uint8_t contact[FZN_PUBKEY_L
 	(*n)++;
 }
 
-/* SEARCHED BY ITS INDEX ALONE, which names each line's direction and id: no
- * record is read. */
+/* WHETHER THE LINE IS KEPT, answered by its mark, sec 2170: every line kept has one
+ * (`mark_lines`), so a line held and a line new here cost one row, however long the
+ * conversation. The index was walked from its newest, the whole of it for a line not
+ * held, which is every line filed: 100000 lines filed one at a time walked ten
+ * thousand million entries. A line let go is held while its entry is. */
 int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
+	uint64_t place;
 	entry_t e;
-	uint64_t i;
+	known_t k;
 
 	if (!ready(m) || !contact || !id)
 		return 0;
-	for (i = count_of(m, contact); i > 0u; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
-		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
-			return 1;
-	return 0;
+	if (known_load(m, contact, direction, id, &k) ? k.what == LINE_KEPT : load_number(m, "lineids", NOBODY) == 1u)
+		return k.what == LINE_KEPT;
+	return entry_find(m, contact, direction, id, &place, &e);
 }
 
 int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
@@ -3249,9 +3556,13 @@ int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[F
 {
 	entry_t e;
 	uint64_t i, n, last;
+	known_t k;
 
 	if (!ready(m) || !contact || !id)
 		return 0;
+	/* A NEW LINE HAS NO MARK, sec 2170, which is one row and not the window's. */
+	if (!known_load(m, contact, direction, id, &k) && load_number(m, "lineids", NOBODY) == 1u)
+		return written_unindexed(m, contact, direction, id);
 	n = count_of(m, contact);
 	last = n > FZN_MESSAGES_REPEAT_WINDOW ? n - FZN_MESSAGES_REPEAT_WINDOW : 0u;
 	for (i = n; i > last; i--)
@@ -3267,18 +3578,15 @@ int fzn_messages_line_writer(const fzn_messages_t *m, const uint8_t contact[FZN_
 	static uint8_t buf[STORED_MAX];
 	stored_t s;
 	entry_t e;
-	uint64_t i;
+	uint64_t place;
 
 	if (!ready(m) || !contact || !id || !device || !readable)
 		return 0;
-	for (i = count_of(m, contact); i > 0u; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
-		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0 && stored_load(m, e.device, e.seq, buf, &s)) {
-			memcpy(device, s.device, FZN_PUBKEY_LEN);
-			*readable = s.opened != 0;
-			return 1;
-		}
-	return 0;
+	if (!entry_find(m, contact, direction, id, &place, &e) || !stored_load(m, e.device, e.seq, buf, &s))
+		return 0;
+	memcpy(device, s.device, FZN_PUBKEY_LEN);
+	*readable = s.opened != 0;
+	return 1;
 }
 
 fzn_messages_err_t fzn_messages_line_open(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
@@ -3287,24 +3595,20 @@ fzn_messages_err_t fzn_messages_line_open(const fzn_messages_t *m, const uint8_t
 	static uint8_t buf[STORED_MAX];
 	stored_t s;
 	entry_t e;
-	uint64_t i;
+	uint64_t place;
 
 	if (!ready(m) || !contact || !id || (!text && len) || len > FZN_MESSAGE_TEXT_MAX)
 		return FZN_MESSAGES_ERR_MALFORMED;
-	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction
-		    || memcmp(e.id, id, FZN_MESSAGE_ID_LEN) != 0 || !stored_load(m, e.device, e.seq, buf, &s))
-			continue;
-		/* OPEN ALREADY, or a trimmed month's head: its own text, or none, stands. */
-		if (s.opened || is_gone(m, contact, s.epoch))
-			return FZN_MESSAGES_OK;
-		s.opened = 1u;
-		s.text = (const uint8_t *)text;
-		s.text_len = len;
-		s.held = 0u;
-		return stored_keep(m, &s) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
-	}
-	return FZN_MESSAGES_ERR_MALFORMED;
+	if (!entry_find(m, contact, direction, id, &place, &e) || !stored_load(m, e.device, e.seq, buf, &s))
+		return FZN_MESSAGES_ERR_MALFORMED;
+	/* OPEN ALREADY, or a trimmed month's head: its own text, or none, stands. */
+	if (s.opened || is_gone(m, contact, s.epoch))
+		return FZN_MESSAGES_OK;
+	s.opened = 1u;
+	s.text = (const uint8_t *)text;
+	s.text_len = len;
+	s.held = 0u;
+	return stored_keep(m, &s) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 }
 
 /* NOT A LINE OF ITS OWN, to count unread: an unsend, a reaction or an edit,
@@ -3711,52 +4015,89 @@ int fzn_messages_conversation(const fzn_messages_t *m, uint64_t i, uint8_t conta
 	return ready(m) && contact && i < load_number(m, "convs", NOBODY) && conversation_at(m, i, contact);
 }
 
-fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m,
-                                     const uint8_t contact[FZN_PUBKEY_LEN], uint64_t *at,
-                                     fzn_message_t *out, size_t cap, size_t *count, int *more)
+/* How many chunks one walk for what is owed reads, but for those passed. */
+#define OWED_LOOK 16u
+
+fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what,
+                                     uint64_t *at, fzn_message_t *out, size_t cap, size_t *count, int *more)
 {
 	static uint8_t buf[STORED_MAX];
-	uint64_t n, i, floor;
-	int raising;
+	uint64_t n, i, c, end, left = OWED_LOOK;
+	uint32_t block = 0;
+	int have = 0, dirty = 0, ok = 1;
+	passed_t p;
 	stored_t s;
 	entry_t e;
 
-	if (!ready(m) || !contact || !at || !out || !count || !more || cap == 0u
+	if (!ready(m) || !contact || what >= FZN_MESSAGES_OWED_KINDS || !at || !out || !count || !more || cap == 0u
 	    || cap > FZN_MESSAGES_PAGE_MAX)
 		return FZN_MESSAGES_ERR_MALFORMED;
 	*count = 0;
 	*more = 0;
 	n = count_of(m, contact);
-	floor = owed_floor(m, contact);
-	/* FROM THE FLOOR, and raising it while every line passed is done. */
-	i = *at > floor ? *at : floor;
-	raising = i == floor;
-	for (; i < n; i++) {
-		uint8_t state;
+	for (i = *at; i < n && !*more; i = end) {
+		int clean;
 
-		if (*count == cap) {
+		c = i / FZN_MESSAGES_INDEX_CHUNK;
+		end = (c + 1u) * FZN_MESSAGES_INDEX_CHUNK;
+		if (!have || block != (uint32_t)(c / PASSED_CHUNKS)) {
+			if (dirty && !passed_save(m, contact, what, block, &p))
+				return FZN_MESSAGES_ERR_BACKEND;
+			dirty = 0;
+			have = 1;
+			block = (uint32_t)(c / PASSED_CHUNKS);
+			(void)passed_load(m, contact, what, block, &p);
+		}
+		if (passed_is(&p, c))
+			continue;
+		/* ENOUGH FOR ONE GO: the caller comes again, and may do something else first. */
+		if (left == 0u) {
 			*more = 1;
+			end = i;
 			break;
 		}
-		if (!index_entry(m, contact, i, &e))
-			return FZN_MESSAGES_ERR_BACKEND;
-		/* A LINE DONE is owed nothing. */
-		state = fzn_messages_state(m, contact, e.direction, e.id);
-		if (entry_repeats(m, contact, i, &e) || state_final(state)) {
-			if (raising)
-				floor = i + 1u;
-			continue;
+		left--;
+		/* FROM THE CHUNK'S START, or past what is said of its first lines. */
+		clean = i == c * FZN_MESSAGES_INDEX_CHUNK;
+		if (p.upto / FZN_MESSAGES_INDEX_CHUNK == c && p.upto >= i) {
+			clean = 1;
+			i = p.upto;
 		}
-		raising = 0;
-		/* A ROW THAT WILL NOT READ is passed over, as a page passes it,
-		 * and holds the floor: a trimmed line stays as a shell, so this
-		 * is a fault, and the line may read next time. */
-		if (stored_load(m, e.device, e.seq, buf, &s)
-		    && memcmp(s.contact, contact, FZN_PUBKEY_LEN) == 0)
-			fill(m, &s, &out[(*count)++]);
+		for (; i < end && i < n; i++) {
+			if (!index_entry(m, contact, i, &e)) {
+				ok = 0;
+				break;
+			}
+			/* TOLD FROM THE INDEX where it can be, the state read for the rest. */
+			if (e.direction != owed_direction(what) || (what == FZN_MESSAGES_OWED_FILED && memcmp(e.device, m->issuer, FZN_PUBKEY_LEN) != 0)
+			    || entry_repeats(m, contact, i, &e)
+			    || !owed_state(what, fzn_messages_state(m, contact, e.direction, e.id)))
+				continue;
+			if (*count == cap) {
+				*more = 1;
+				break;
+			}
+			clean = 0;
+			/* A ROW THAT WILL NOT READ is passed over, as a page passes it,
+			 * and its chunk is not: a trimmed line stays as a shell, so this
+			 * is a fault, and the line may read next time. */
+			if (stored_load(m, e.device, e.seq, buf, &s) && memcmp(s.contact, contact, FZN_PUBKEY_LEN) == 0)
+				fill(m, &s, &out[(*count)++]);
+		}
+		if (*more || !ok) {
+			end = i;
+			break;
+		}
+		if (clean && i == end) {
+			passed_set(&p, c, 1);
+			dirty = 1;
+		} else if (clean && p.upto != i) {
+			p.upto = i;
+			dirty = 1;
+		}
 	}
-	*at = i;
-	if (floor > load_number(m, "owed", contact) && !save_number(m, "owed", contact, floor))
+	*at = i < n ? i : n;
+	if ((dirty && !passed_save(m, contact, what, block, &p)) || !ok)
 		return FZN_MESSAGES_ERR_BACKEND;
 	return FZN_MESSAGES_OK;
 }
@@ -4202,7 +4543,7 @@ static fzn_messages_err_t mark_lines(const fzn_messages_t *m)
 		for (i = 0; i < n; i++) {
 			entry_t e;
 
-			if (!index_entry(m, contact, i, &e) || !line_mark(m, contact, e.direction, e.id, 1))
+			if (!index_entry(m, contact, i, &e) || !line_mark(m, contact, e.direction, e.id, e.device, e.seq))
 				return FZN_MESSAGES_ERR_BACKEND;
 		}
 	}
@@ -4237,6 +4578,48 @@ static fzn_messages_err_t sum_months(const fzn_messages_t *m)
 	return save_number(m, "totals", NOBODY, 1u) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 }
 
+/* EVERY LINE LOOKED AT for what is owed, once, a walk's worth a call, sec 2170: a store
+ * from before had one floor to a conversation, and the first round after it was opened
+ * would look at all that is above it. `*left` 0 once done, else 1. Begun again by a
+ * start that ends part way, over what is not passed yet. */
+static fzn_messages_err_t owed_look(const fzn_messages_t *m, uint64_t *left)
+{
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	static struct {
+		const fzn_persist_ops_t *store;
+		uint64_t conv, at;
+		uint8_t what;
+	} where;
+	uint8_t contact[FZN_PUBKEY_LEN];
+	fzn_messages_err_t err;
+	size_t count = 0;
+	int more = 0;
+
+	*left = 0u;
+	if (load_number(m, "passv", NOBODY) == 1u)
+		return FZN_MESSAGES_OK;
+	if (where.store != m->store) {
+		memset(&where, 0, sizeof(where));
+		where.store = m->store;
+	}
+	if (where.conv >= load_number(m, "convs", NOBODY)) {
+		where.store = NULL;
+		return save_number(m, "passv", NOBODY, 1u) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+	}
+	*left = 1u;
+	if (!conversation_at(m, where.conv, contact))
+		return FZN_MESSAGES_ERR_BACKEND;
+	err = fzn_messages_owed(m, contact, where.what, &where.at, page, FZN_MESSAGES_PAGE_MAX, &count, &more);
+	if (err != FZN_MESSAGES_OK || more)
+		return err;
+	where.at = 0;
+	if (++where.what == FZN_MESSAGES_OWED_KINDS) {
+		where.what = 0;
+		where.conv++;
+	}
+	return FZN_MESSAGES_OK;
+}
+
 fzn_messages_err_t fzn_messages_upgrade_step(const fzn_messages_t *m, size_t chunks, uint64_t *left,
                                              uint64_t *total)
 {
@@ -4253,7 +4636,9 @@ fzn_messages_err_t fzn_messages_upgrade_step(const fzn_messages_t *m, size_t chu
 		return FZN_MESSAGES_ERR_BACKEND;
 	if (total && all_mark_load(m, &k))
 		*total = k.chunks;
-	return all_step(m, chunks, left) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+	if (!all_step(m, chunks, left))
+		return FZN_MESSAGES_ERR_BACKEND;
+	return *left ? FZN_MESSAGES_OK : owed_look(m, left);
 }
 
 /* WHAT AN UPGRADE ENDS WITH, whichever way it came. */
@@ -4661,9 +5046,12 @@ fzn_messages_err_t fzn_messages_line_item(const fzn_messages_t *m,
 #define DUE_AGAIN_MS (60u * 60u * 1000u)
 #define DUE_FILE_AGAIN_MS (60u * 1000u)
 #define DUE_UNSENT_MS (7u * 24u * 60u * 60u * 1000u)
-/* A step's most: entries walked, or rows erased. A month's items are swept whole. */
+/* A step's most: entries walked, , rows erased, or a month's
+ * items judged. A row erased is some four writes, and at 256 a step held the loop a
+ * quarter of a second (sec 2170). */
 #define STEP_ENTRIES 4096u
-#define STEP_ERASED 256u
+#define STEP_ERASED 48u
+#define STEP_ITEMS 256u
 /* How far past a line its edits and reactions are looked for. */
 #define ABOUT_MAX 4096u
 
@@ -4863,6 +5251,9 @@ static struct {
 	size_t n_loose, loose_room;
 	uint8_t (*let)[1u + FZN_MESSAGE_ID_LEN];
 	size_t n_let, let_room;
+	/* A MONTH'S ITEMS PART WAY, sec 2170: how far, and whether those set aside. */
+	uint64_t part;
+	int aside;
 } walk;
 
 static int cleared_floor_lower(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p)
@@ -4877,32 +5268,33 @@ static int let_go_marked(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
                          const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
 	static const uint8_t alone[8];
-	uint8_t row[FZN_PUBKEY_LEN], b[LET_GO_MARK_LEN];
-	size_t len = 0, k, n;
+	known_t known;
+	size_t k, n;
 
-	if (!line_mark_row(m, contact, direction, id, row)
-	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
-	    || len != LET_GO_MARK_LEN || b[0] != LET_GO_MARK)
+	if (!known_load(m, contact, direction, id, &known) || known.what != LINE_LET_GO)
 		return 0;
-	if (memcmp(b + 1u, alone, sizeof(alone)) == 0)
+	if (memcmp(known.act, alone, sizeof(alone)) == 0)
 		return 1;
 	/* BY A CLEAR, while it stands. */
 	n = cleared_of(m, contact);
 	for (k = 0; k < n; k++)
-		if (memcmp(cleared_held.c[k].act, b + 1u, sizeof(alone)) == 0)
+		if (memcmp(cleared_held.c[k].act, known.act, sizeof(alone)) == 0)
 			return 1;
 	return 0;
 }
 
+/* THE LINE MARKED LET GO, where its row is kept said still. */
 static int let_go_mark(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                        const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *act)
 {
-	uint8_t row[FZN_PUBKEY_LEN], b[LET_GO_MARK_LEN] = { LET_GO_MARK };
+	known_t k;
 
+	(void)known_load(m, contact, direction, id, &k);
+	k.what = LINE_LET_GO;
+	memset(k.act, 0, sizeof(k.act));
 	if (act)
-		memcpy(b + 1u, act, LET_GO_MARK_LEN - 1u);
-	return line_mark_row(m, contact, direction, id, row)
-	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b));
+		memcpy(k.act, act, sizeof(k.act));
+	return known_save(m, contact, direction, id, &k);
 }
 
 static int entry_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const struct entry *e)
@@ -4928,15 +5320,13 @@ static const cleared_t *listed_cleared(const fzn_messages_t *m, const uint8_t co
                                        uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
 	const uint64_t floor = cleared_floor(m, contact);
+	uint64_t place;
 	entry_t e;
-	uint64_t i;
 
 	if (!cleared_of(m, contact) || !line_marked(m, contact, direction, id))
 		return NULL;
-	for (i = count_of(m, contact); i > floor; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == direction
-		    && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0)
-			return cleared_by(m, contact, FZN_MESSAGE_PLACE_DEVICE, e.device, e.seq);
+	if (entry_find(m, contact, direction, id, &place, &e) && place >= floor)
+		return cleared_by(m, contact, FZN_MESSAGE_PLACE_DEVICE, e.device, e.seq);
 	return floor ? &cleared_held.c[cleared_of(m, contact) - 1u] : NULL;
 }
 
@@ -5062,22 +5452,17 @@ static int entry_say(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 static int entry_flag(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                       const uint8_t id[FZN_MESSAGE_ID_LEN], int on)
 {
-	int found = 0;
-	entry_t e;
 	uint64_t i;
+	entry_t e;
 
-	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction
-		    || memcmp(e.id, id, FZN_MESSAGE_ID_LEN) != 0) {
-			if (found)
-				break;
-			continue;
-		}
-		found = 1;
-		if (!entry_say(m, contact, i - 1u, &e, on))
+	if (!entry_find(m, contact, direction, id, &i, &e))
+		return 0;
+	do
+		if (!entry_say(m, contact, i, &e, on))
 			return -1;
-	}
-	return found;
+	while (i-- > 0u && index_entry(m, contact, i, &e) && e.direction == direction
+	       && memcmp(e.id, id, FZN_MESSAGE_ID_LEN) == 0);
+	return 1;
 }
 
 /* A LINE LET GO, by `signer`'s `act`: what is to do said first, so that a crash
@@ -5109,27 +5494,23 @@ static int line_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 static int taken_back_items(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                             const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t signer[FZN_PUBKEY_LEN])
 {
+	uint64_t place;
 	entry_t e;
-	uint64_t i;
 	due_t d;
 
-	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e) || e.direction != direction
-		    || memcmp(e.id, id, FZN_MESSAGE_ID_LEN) != 0)
-			continue;
-		memset(&d, 0, sizeof(d));
-		d.what = DUE_LINE;
-		d.stage = DUE_ERASE;
-		d.taken_back = 1u;
-		memcpy(d.contact, contact, FZN_PUBKEY_LEN);
-		d.direction = direction;
-		memcpy(d.id, id, FZN_MESSAGE_ID_LEN);
-		d.epoch = e.epoch;
-		memcpy(d.signer, signer, FZN_PUBKEY_LEN);
-		d.taken = m->now();
-		return due_add(m, &d);
-	}
-	return 1;
+	if (!entry_find(m, contact, direction, id, &place, &e))
+		return 1;
+	memset(&d, 0, sizeof(d));
+	d.what = DUE_LINE;
+	d.stage = DUE_ERASE;
+	d.taken_back = 1u;
+	memcpy(d.contact, contact, FZN_PUBKEY_LEN);
+	d.direction = direction;
+	memcpy(d.id, id, FZN_MESSAGE_ID_LEN);
+	d.epoch = e.epoch;
+	memcpy(d.signer, signer, FZN_PUBKEY_LEN);
+	d.taken = m->now();
+	return due_add(m, &d);
 }
 
 /* WHETHER EVERY PLACE OF `old` is one `by` lets go as far or further. */
@@ -5539,12 +5920,22 @@ static int sweep(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
 	return !m->items || !m->items->sweep || m->items->sweep(m->items->ctx, contact, epoch, aside, to, judge, ctx);
 }
 
+/* THE SAME, STEP_ITEMS OF THEM a call, from `*at` (UINT64_MAX to begin) to 0; all in one
+ * where the caller's items cannot be gone through in parts. */
+static int sweep_part(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+                      int (*judge)(void *, const uint8_t *, const uint8_t *, size_t), void *ctx, uint64_t *at)
+{
+	if (m->items && m->items->sweep_part)
+		return m->items->sweep_part(m->items->ctx, contact, epoch, aside, to, judge, ctx, at, STEP_ITEMS);
+	*at = 0u;
+	return sweep(m, contact, epoch, aside, to, judge, ctx);
+}
+
 /* ONE LINE'S ROW ERASED, its head kept: 1; 0 the store failed; -1 not now, the file
  * it sent being one that cannot go yet. */
 static int row_erase(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const entry_t *e)
 {
 	static uint8_t buf[STORED_MAX];
-	uint8_t row[FZN_PUBKEY_LEN];
 	stored_t s;
 
 	if (!stored_load(m, e->device, e->seq, buf, &s) || (!s.opened && !s.held))
@@ -5561,8 +5952,7 @@ static int row_erase(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	s.opened = 0u;
 	s.text_len = 0;
 	s.held = 0u;
-	return line_row(m, e->device, e->seq, row) && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_LINE, row)
-	       && stored_save(m, &s);
+	return stored_again(m, &s);
 }
 
 /* THE `k`TH'S LINE, whichever stage it is at. 1, or 0 where the store failed. */
@@ -5595,22 +5985,17 @@ static int line_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now
 		d->next = d->taken + hold;
 		return due_save(m, k, d);
 	}
-	if (!d->taken_back)
-		for (i = count_of(m, d->contact); i > 0u; i--) {
-			int did;
+	if (!d->taken_back && entry_find(m, d->contact, d->direction, d->id, &i, &e)) {
+		const int did = row_erase(m, d->contact, &e);
 
-			if (!index_entry(m, d->contact, i - 1u, &e) || e.direction != d->direction
-			    || memcmp(e.id, d->id, FZN_MESSAGE_ID_LEN) != 0)
-				continue;
-			if (!(did = row_erase(m, d->contact, &e)))
-				return 0;
-			if (did < 0) {
-				d->stage = DUE_ERASE;
-				d->next = now + DUE_FILE_AGAIN_MS;
-				return due_save(m, k, d);
-			}
-			break;
+		if (!did)
+			return 0;
+		if (did < 0) {
+			d->stage = DUE_ERASE;
+			d->next = now + DUE_FILE_AGAIN_MS;
+			return due_save(m, k, d);
 		}
+	}
 	return sweep(m, d->contact, d->epoch, 0, FZN_MESSAGES_ITEMS_AWAY, judge_line, &j)
 	       && sweep(m, d->contact, d->epoch, 1, FZN_MESSAGES_ITEMS_AWAY, judge_line, &j) && due_drop(m, k);
 }
@@ -5687,6 +6072,8 @@ static int clear_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t no
 		walk.moved = 0;
 		walk.left = 0;
 		walk.month = 0;
+		walk.part = UINT64_MAX;
+		walk.aside = 0;
 	}
 	if (walk.phase == 0) {
 		for (looked = erased = 0; walk.at > 0u && looked < STEP_ENTRIES && erased < STEP_ERASED; walk.at--, looked++) {
@@ -5740,15 +6127,25 @@ static int clear_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t no
 		return 1;
 	}
 	if (walk.phase == 1 && walk.month < walk.n_months) {
-		const uint32_t month = walk.months[walk.month++];
+		const uint32_t month = walk.months[walk.month];
 
-		walk.n_let = 0;
-		if (!sweep(m, d->contact, month, 0, d->stage == DUE_ERASE ? FZN_MESSAGES_ITEMS_AWAY : FZN_MESSAGES_ITEMS_ASIDE,
-		           judge_clear, &j))
+		if (walk.part == UINT64_MAX && !walk.aside)
+			walk.n_let = 0;
+		if (!sweep_part(m, d->contact, month, walk.aside,
+		                d->stage == DUE_ERASE ? FZN_MESSAGES_ITEMS_AWAY : FZN_MESSAGES_ITEMS_ASIDE, judge_clear, &j,
+		                &walk.part))
 			return 0;
-		walk.left += j.left;
-		if (d->stage == DUE_ERASE && !sweep(m, d->contact, month, 1, FZN_MESSAGES_ITEMS_AWAY, judge_clear, &j))
-			return 0;
+		if (!walk.aside)
+			walk.left += j.left;
+		if (walk.part)
+			return 1;
+		walk.part = UINT64_MAX;
+		if (d->stage == DUE_ERASE && !walk.aside) {
+			walk.aside = 1;
+			return 1;
+		}
+		walk.aside = 0;
+		walk.month++;
 		/* A LINE LISTED BY ANOTHER COPY, one of which the clear let go. */
 		if (walk.n_let && walk.n_loose) {
 			uint8_t key[1u + FZN_MESSAGE_ID_LEN];
@@ -5903,13 +6300,13 @@ fzn_messages_err_t fzn_messages_let_go_undo(const fzn_messages_t *m, const uint8
 				if (o != k - 1u && due_load(m, (uint32_t)o, &other) && due_same(&other, &d))
 					break;
 			if (o == n) {
-				uint8_t row[FZN_PUBKEY_LEN];
 				const int was = entry_flag(m, d.contact, d.direction, d.id, 0);
+				known_t known;
 
+				(void)known_load(m, d.contact, d.direction, d.id, &known);
 				ok = was >= 0
-				     && (was ? line_mark(m, d.contact, d.direction, d.id, 1)
-				             : line_mark_row(m, d.contact, d.direction, d.id, row)
-				                       && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row));
+				     && (was ? line_mark(m, d.contact, d.direction, d.id, known.device, known.seq)
+				             : line_unmark(m, d.contact, d.direction, d.id));
 			}
 		} else {
 			stand = cleared_of(m, d.contact);

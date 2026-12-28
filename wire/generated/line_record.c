@@ -836,6 +836,72 @@ situ_err_t fzn_line_record_fzn_message_fading_validate(situ_view_t view)
 	return fzn_line_record_fzn_message_fading_check(view, NULL);
 }
 
+situ_err_t fzn_line_record_fzn_message_known_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_known.what: `fzn_message_line_what` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_line_what_is_known(fzn_line_record_fzn_message_known_what_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_WHAT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_known_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_known_check(view, NULL);
+}
+
+situ_err_t fzn_line_record_fzn_message_passed_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_passed.version [must_eq = 1] */
+	if (fzn_line_record_fzn_message_passed_version_get(view) != 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_PASSED_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_passed_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_passed_check(view, NULL);
+}
+
 
 static situ_err_t fzn_line_record_fzn_message_stored_part_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
 {

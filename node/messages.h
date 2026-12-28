@@ -123,10 +123,11 @@ typedef struct fzn_node_message_key {
 	uint8_t device[FZN_PUBKEY_LEN];
 } fzn_node_message_key_t;
 
-/* Where a device's stream was last absorbed to. */
+/* Where a device's stream was last absorbed to; and, of the lines taken in before this
+ * run, whose keys are still to be noted: past `noted`, through `upto` (sec 2170). */
 typedef struct fzn_node_message_cursor {
 	uint8_t key[FZN_PUBKEY_LEN];
-	uint64_t at;
+	uint64_t at, noted, upto;
 } fzn_node_message_cursor_t;
 
 /* A MONTH HELD BACK, sec 792: a conversation's month a peer holds that
@@ -279,6 +280,13 @@ size_t fzn_node_messages_devices(fzn_node_messages_t *nm, const uint8_t (*keys)[
 /* ABSORB every device's stream from where it was last absorbed. */
 fzn_messages_err_t fzn_node_messages_absorb(fzn_node_messages_t *nm,
                                             fzn_node_messages_tally_t *tally);
+
+/* THE KEYS OF LINES TAKEN IN BEFORE THIS RUN, noted again a step at a time, sec 2170: an
+ * absorb does one step, and whoever runs the loop the rest, while `_left`. A step reads
+ * so many records, a millisecond or two. */
+#define FZN_NODE_MESSAGES_KEYS_STEP 128u
+int fzn_node_messages_keys_left(const fzn_node_messages_t *nm);
+fzn_messages_err_t fzn_node_messages_keys_step(fzn_node_messages_t *nm);
 
 /* A LINE GIVEN UP ON, secs 607 and 616: every OUT line still HANDED_OVER
  * in the conversation of a contact that no longer stands, and every one

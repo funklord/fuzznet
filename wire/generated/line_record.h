@@ -183,6 +183,26 @@ static inline int fzn_line_record_fzn_message_due_step_is_known(fzn_line_record_
 	}
 }
 
+/** enum fzn_message_line_what : u8 -- unknown values are error
+ */
+typedef enum fzn_line_record_fzn_message_line_what {
+	FZN_LINE_RECORD_FZN_MESSAGE_LINE_WHAT_KEPT = 1,
+	FZN_LINE_RECORD_FZN_MESSAGE_LINE_WHAT_LET_GO = 2,
+} fzn_line_record_fzn_message_line_what_t;
+
+/** Whether a value names a member of fzn_message_line_what (section 8.7).
+ */
+static inline int fzn_line_record_fzn_message_line_what_is_known(fzn_line_record_fzn_message_line_what_t value)
+{
+	switch (value) {
+	case FZN_LINE_RECORD_FZN_MESSAGE_LINE_WHAT_KEPT:
+	case FZN_LINE_RECORD_FZN_MESSAGE_LINE_WHAT_LET_GO:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 /* ---- struct fzn_message_line ---- */
 
 #define FZN_LINE_RECORD_FZN_MESSAGE_LINE_SIZE_MIN   72u
@@ -2739,6 +2759,182 @@ situ_err_t fzn_line_record_fzn_message_fading_check(situ_view_t view, uint32_t *
 #define FZN_LINE_RECORD_FZN_MESSAGE_FADING_VERSION_CHECK 0u
 #define FZN_LINE_RECORD_FZN_MESSAGE_FADING_COUNT_CHECK 1u
 #define FZN_LINE_RECORD_FZN_MESSAGE_FADING_TERMS_CHECK 2u
+
+/* ---- struct fzn_message_known ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_FIXED 49u
+#define FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_MIN   49u
+#define FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_MAX   49u
+
+/* INVALIDATION: nothing invalidates a fzn_message_known view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_known_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_FIXED, out);
+}
+
+/** fzn_message_known.what : fzn_message_line_what  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_line_what_t fzn_line_record_fzn_message_known_what_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_line_what_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline void fzn_line_record_fzn_message_known_what_set(situ_view_t view, fzn_line_record_fzn_message_line_what_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_known.act : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_ACT_COUNT 8u
+static inline uint8_t *fzn_line_record_fzn_message_known_act_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/** fzn_message_known.device : u8  at AbsoluteStatic(0x09)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_DEVICE_COUNT 32u
+static inline uint8_t *fzn_line_record_fzn_message_known_device_ptr(situ_view_t view)
+{
+	return situ_base(view) + 9u;
+}
+
+/** fzn_message_known.seq : u64  at AbsoluteStatic(0x29)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_known_seq_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 41u));
+}
+static inline void fzn_line_record_fzn_message_known_seq_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 41u, (uint64_t)value);
+}
+
+/** How many bytes a whole `fzn_message_known` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_known_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_FIXED;
+	return have >= FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_known_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_known_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_KNOWN_WHAT_CHECK 0u
+
+/* ---- struct fzn_message_passed ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_FIXED 73u
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_MIN   73u
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_MAX   73u
+
+/* INVALIDATION: nothing invalidates a fzn_message_passed view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_passed_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_FIXED, out);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_VERSION_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_VERSION_VALUE_MAX 1u
+
+/** fzn_message_passed.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_passed_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_passed_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_line_record_fzn_message_passed_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_passed.upto : u64  at AbsoluteStatic(0x01)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_passed_upto_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 1u));
+}
+static inline void fzn_line_record_fzn_message_passed_upto_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 1u, (uint64_t)value);
+}
+
+/** fzn_message_passed.chunk : u8  at AbsoluteStatic(0x09)
+ * size=Fixed(64) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_CHUNK_COUNT 64u
+static inline uint8_t *fzn_line_record_fzn_message_passed_chunk_ptr(situ_view_t view)
+{
+	return situ_base(view) + 9u;
+}
+
+/** How many bytes a whole `fzn_message_passed` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_passed_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_FIXED;
+	return have >= FZN_LINE_RECORD_FZN_MESSAGE_PASSED_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_passed_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_passed_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_PASSED_VERSION_CHECK 0u
 
 #ifdef __cplusplus
 }

@@ -1752,6 +1752,48 @@ static void test_items_are_swept_out(void)
 			CHECK(all, "a sweep cut part way left a bucket other than one never cut");
 		}
 	CHECK(at > 3, "no sweep was cut");
+	/* A PART AT A TIME, sec 2170: 170 items, about 70 judged a call, one taken in between
+	 * two of them; cut at a save or not, each part leaves the bucket whole. */
+	for (cut = 0; cut < 2; cut++)
+		for (at = 0; at < 30; at++) {
+			int before;
+			uint64_t place = UINT64_MAX;
+			size_t parts = 0, gone = 0, most = 0;
+			fzn_buckets_err_t err = FZN_BUCKETS_OK;
+			int was_cut = 0, added = 0;
+
+			fresh();
+			for (i = 0; i < 170u; i++)
+				all &= add_n(&A, s, 800u, i, 30u);
+			mem_a.saves = 0;
+			mem_a.fail_at = at;
+			while (place && parts++ < 20u) {
+				judged = 0;
+				err = fzn_buckets_sweep_part(&A, FZN_BUCKETS_MESSAGES, cut ? FZN_BUCKETS_ASIDE : FZN_BUCKETS_MESSAGES, s,
+				                             800u, judge_odd, &judged, &place, 70u, &went);
+				gone += went;
+				most = judged > most ? judged : most;
+				if (err != FZN_BUCKETS_OK) {
+					was_cut = 1;
+					mem_a.fail_at = 0;
+				} else if (!added) {
+					added = 1;
+					before = mem_a.saves;
+					mem_a.fail_at = 0;
+					all &= add_n(&A, s, 800u, 170u, 30u);
+					mem_a.saves = before;
+					mem_a.fail_at = was_cut ? 0 : at;
+				}
+			}
+			mem_a.fail_at = 0;
+			CHECK(all && !place && parts >= 2u && most >= 64u && most <= 70u + FZN_BUCKETS_CHUNK && (was_cut || gone == 85u)
+			              && only_even(s, 171u)
+			              && (!cut || (fzn_buckets_bucket(&A, FZN_BUCKETS_ASIDE, s, 800u, &k) == FZN_BUCKETS_OK && k.count == 85u)),
+			      "a sweep in parts left a bucket other than one that never held what went");
+			if (at && !was_cut)
+				break;
+		}
+	CHECK(at > 5 && at < 30, "no sweep in parts was cut");
 }
 
 

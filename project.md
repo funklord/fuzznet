@@ -109153,3 +109153,106 @@ entries, each applied and caught.
 3. **A conversation with a contact since removed** has no menu, so none of this.
 4. **Muting is a device's own**, so one can be away on the device it is muted on and back on another.
 5. **@name in a muted group** put away does not bring it back.
+
+## 2170. A long conversation costs its few lines, not all of them, 2026-12-28 {#many-lines-in-steps}
+
+    Status:  settled 2026-12-28
+    Decides: many-lines-in-steps
+
+**Why.** Sec 2159 measured it: a host with 70000 lines held its loop 2.6 to 4.2 s in one round's
+`messages-after`, with nothing new in any of them. On a phone with years of messages that is each
+minute's battery, and an answer that takes seconds. The store keeps a file per row, so what a step
+reads is what it costs: about 25 us a row, and every one of these walked the conversation.
+
+**What is owed: chunks passed, one set to a question.** Each round asks four things of each
+conversation (`FZN_MESSAGES_OWED_*`): what is to send, to send or settle, to give up, and what this
+host filed and has not settled. All walked every line above sec 613's floor, a state read for each,
+and one line that never settles -- to somebody who never came back -- holds the floor down for
+good. Now each question keeps which chunks of 16 lines hold nothing it asks for, a bit each, 8192
+lines to a row (`messages/line_record.situ`, `fzn_message_passed`), and a walk reads the others.
+What puts a line into a passed chunk says so in the row **before** it does it (`passed_shift` for a
+line put in its written place, `passed_again` for a state that goes back), so a crash between leaves
+a chunk read again and never one passed wrongly. A walk also ends after 256 lines looked at, with
+`more`, so that no caller can be held by one.
+
+**A line by its id: its mark says where.** `fzn_messages_held`, an edit, a taking back, a delivery
+and an import looked through the index from the newest. The mark each line has (sec 575) now names
+the line's row, whose stamp gives its place by halving. A mark from before names none: that line is
+walked for once and its mark renewed.
+
+**A start** read every record the journal holds for its keys before the first round ended (sec 547).
+It now takes in from where the last run ended, and the keys are noted 128 records a step from the
+loop (`fzn_node_messages_keys_step`). A store from before is looked at once in steps, sending
+waiting for it, said in the log.
+
+**A face looks for a fuller program** (sec 1886) every three seconds, by reading its store's
+directory: at 400000 rows 150 ms and more, for ever, whatever else was idle. The mark is now in
+`waiting/PID`, a directory of its own, and written in the old place too for a face from before. A
+new face no longer sees a program from before that waits.
+
+**An edit let go** was written over without its row being removed first. On a host that keeps an
+operation journal the edit's words stayed in it (slot 33) until that generation was dropped, which
+sec 523 promises they do not. `stored_again` is now the one way a row is saved with less in it.
+
+**A clear's items** went a month at a time in one step: 50000 to a month held the loop past 5 s, the
+3.7 s of sec 2159. `fzn_buckets_sweep_part` judges some 256 a step from the bucket's end; an id that
+goes has the last that stays put in its place, so its own chunk is written and not all after it. A
+row erased is some four writes, so a step erases 48, not 256.
+
+**Rejected:** *the floor raised past a line never settled* -- it is what is still owed. *A list of
+owed lines instead* (sec 1989 has one, for everyone's listing) -- a second truth to keep in step for
+four questions, where a bit that is wrong the safe way costs a chunk read. *A hash of ids in memory*
+-- 100000 lines are 5 MB on a phone and a walk of them all at each start; the mark is one row, and
+was there. *What the journal holds believed at a start without checking* -- a record changed on disk
+stops its stream there, and is meant to.
+
+**Measured**, 100000 lines in one conversation, 200000 records in the journal, on the ml350 at a load of 45
+to 90, its store on /dev/shm:
+
+| | before | now |
+|---|---|---|
+| `messages-after` in a round with nothing new | 1649 ms | under 3 ms, the whole round |
+| the first round of a start, `messages-round` | 2870 ms | 2 ms |
+| the slowest answer from a start on, first round of all in it | 3066 ms | 34 ms, 84 the first time |
+| a conversation cleared, the slowest answer meanwhile | past 5 s | 57 ms (median 5.5) |
+| that clear, erased in | not done in 25 s | 27 s |
+| a start, to its first answer | 2.5 s at load 50 | 2.3 to 2.8 s at 50, 4.2 s at 88 |
+| the first `list message` | 1 ms | 1 ms |
+
+Not measured on an idle machine, as none was to be had: at these loads the only steps past 50 ms were
+those of the first start after the upgrade and three answers during the clear. The clear needed one thing more. The file store
+keeps the names of its rows sorted (sec 936), and a row removed moved half of them, a megabyte and
+a half, twice for one removed to be saved again: 2 ms of 100000. They are now marked, and taken out
+together at the next listing or new row.
+
+**Tests:** `messages_test` counts rows, not time: `test_a_long_conversation_costs_its_few` (3000
+lines: 23 rows for the second walk, 1 for whether a line is held, under 40 for its place, a walk and
+an upgrade's step bounded), `test_owed_against_every_line` (1500 chances, each answer against every
+line's own state), `test_what_is_owed`, `test_edits_go_with_their_line`,
+`test_a_line_cut_at_every_save` (found by its id too); node `messages_test`
+(`test_a_start_notes_keys_in_steps`); `buckets_test` (a sweep in parts, cut at every save);
+`persist_file_test`. The hosts together: `tool/live_letgo.py`, `tool/live_face_carries.py`.
+Sabotage: `messages-passed-not-shifted`,
+`messages-passed-part-kept`, `messages-owed-walk-without-end`, `messages-upgrade-looks-at-none`,
+`messages-line-by-id-walked-for`, `messages-old-mark-not-renewed`, `messages-cut-line-left-unmarked`,
+`edit-let-go-rewritten`, `messages-start-reads-from-the-base`, `messages-start-notes-no-keys`,
+`sweep-part-loses-what-stays`, `sweep-part-digest-kept`, `sweep-part-cut-goes-on`,
+`persist-removed-row-listed`, `persist-row-saved-again-stays-gone`.
+
+**Left:**
+
+- **The room.** A clear of 100000 lines gives back 400 MB of 1758 (1362 left). Each line keeps
+  three rows for good -- its mark, its state and its row's head, 9 to 100 bytes -- and the store has
+  a file to a row, so each takes a block of 4 KB: 1.2 GB for some 15 MB. The journal's own 140 MB
+  goes with its window. The mark has to stay, or a sender's second delivery brings a cleared line
+  back; the state and the head could be let go only if everything that reads them took none for
+  "cleared", a line with no state being one still to send. Neither is a small step, and both leave a
+  block to a mark. What gives the room back, for lines kept as well, is many small rows to a file in
+  `persist/persist_file.c`: a store's format, so the holder's to weigh.
+- **A start** before its first answer: every record of the journal's 60 days is read and its hash
+  checked (`fzn_node_journal_follow_stream`), then the names of all rows read and sorted. Both grow
+  with what is held. A checked place kept across starts would end the first.
+- **One line deleted, and lines that fade**, still judge every item of that line's month in one go,
+  25 us an item: 75 ms at 3000 lines a month. The item's id could be worked out from the line instead.
+- A line named by its shared id in a group, and the edits of a line taken back, are looked for from
+  the newest. Filed lines settle 16 a round, so a large import takes days to be weighed.
