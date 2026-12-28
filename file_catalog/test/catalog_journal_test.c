@@ -478,15 +478,21 @@ static void test_journal(void)
 	CHECK(res.reads == 1, "a scan by the journal of an unchanged tree read the last version more than once");
 	printf("  unchanged: %llu entries, a scan by the journal stat()ed %llu\n", (unsigned long long)entries,
 	       (unsigned long long)res.visited);
-	/* A FILE READ, and nothing else: no version. */
+	/* A FILE READ, and nothing else: no version. BY ANOTHER PROGRAM: by fanotify
+	 * this one's opens are its scan's until the watcher has seen that end. */
 	{
-		char buf[64];
-		int fd = open(at("t/a/f001"), O_RDONLY);
+		pid_t reader = fork();
 
-		if (fd >= 0) {
-			if (read(fd, buf, sizeof(buf)) < 0)
-				fprintf(stderr, "  could not read t/a/f01\n");
-			(void)close(fd);
+		if (reader == 0) {
+			char buf[64];
+			int fd = open(at("t/a/f001"), O_RDONLY);
+
+			_exit(fd < 0 || read(fd, buf, sizeof(buf)) < 0);
+		}
+		if (reader > 0) {
+			int status = 0;
+
+			CHECK(waitpid(reader, &status, 0) == reader && status == 0, "t/a/f001 could not be read");
 		}
 	}
 	CHECK(scan(&s, "t", 0) == FZN_FILE_CATALOG_OK && res.number == 0
