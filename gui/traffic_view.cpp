@@ -2,7 +2,7 @@
 #include "traffic_view.h"
 #include "plain_label.h"
 #include "phone_layout.h"
-#include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 
 #include "rpc_ask.h"
 
@@ -11,7 +11,6 @@
 #include <QLabel>
 #include <QResizeEvent>
 #include <QMap>
-#include <QSet>
 #include <QSplitter>
 #include <QStringList>
 #include <QTreeWidget>
@@ -105,13 +104,9 @@ struct bucket {
 static void fill(QTreeWidget *tree, bool by_host, const fzn_rpc_transfer_list_resp_t *v,
                  const QHash<QString, QString> &names)
 {
-	QSet<QString> was_open;
 	QMap<QString, bucket> groups;
 	size_t i;
 
-	for (int k = 0; k < tree->topLevelItemCount(); k++)
-		if (tree->topLevelItem(k)->isExpanded())
-			was_open.insert(tree->topLevelItem(k)->data(0, Qt::UserRole).toString());
 	if (by_host)
 		for (i = 0; i < v->host_count; i++) {
 			const fzn_rpc_transfer_host_t &h = v->hosts[i];
@@ -145,8 +140,8 @@ static void fill(QTreeWidget *tree, bool by_host, const fzn_rpc_transfer_list_re
 		        .shown.append(e);
 	}
 	/* THE READER'S PLACE KEPT across the refill (sec 1515, as sec 1225's
-	 * views): a poll threw them to the top. */
-	fzn_keep_place kept(tree);
+	 * views), and what was open kept open: a poll threw them to the top. */
+	qtkit_keep_place kept(tree);
 	tree->clear();
 	for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
 		const bucket &b = it.value();
@@ -169,7 +164,6 @@ static void fill(QTreeWidget *tree, bool by_host, const fzn_rpc_transfer_list_re
 			                                         size_words(e->bytes_up),
 			                                         rate_words(e->rate_down, e->rate_up) });
 		}
-		parent->setExpanded(was_open.contains(it.key()));
 	}
 }
 

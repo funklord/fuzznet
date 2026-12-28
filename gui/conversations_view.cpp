@@ -10,7 +10,8 @@
 #include "menu_exec.h"
 #include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
-#include "keep_place.h"
+#include <qtkit/qtkit_contrast.h>
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
@@ -73,6 +74,9 @@ extern "C" {
 #define ROLE_STANDING (Qt::UserRole + 3)
 /* How many characters of column 0's text are the name, sec 1517. */
 #define ROLE_NAME_LEN (Qt::UserRole + 4)
+/* WHAT A ROW IS KNOWN BY across a refill: what it opens, and a heading, which
+ * opens nothing, by a word of its own. */
+#define ROLE_PLACE (Qt::UserRole + 5)
 enum { ROW_CONTACT = 1, ROW_GROUP = 2, ROW_UNNAMED = 3, ROW_AWAY = 4 };
 
 QString fzn_conversations_view::row_shown(const QFontMetrics &fm, const QString &name, const QString &rest,
@@ -853,24 +857,8 @@ void fzn_conversations_view::set_badge(std::function<QString(const QString &, bo
 
 QString fzn_conversations_view::refused(const QString &action) const { return m_refused.value(action); }
 
-/* A GROUP'S MARK in the one list a phone shows, sec 1245: two heads, in
- * the text's own colour. */
-/* WCAG's relative luminance, of one sRGB colour. */
-static double luminance(const QColor &c)
-{
-	auto lin = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
-
-	return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
-}
-
-/* A HUE DARKENED until white on it clears 4.5:1 (WCAG). */
-static QColor under_white(int hue)
-{
-	QColor c = QColor::fromHsl(hue, 150, 100);
-	while (1.05 / (luminance(c) + 0.05) < 4.5 && c.lightness() > 20)
-		c = QColor::fromHsl(c.hslHue(), c.hslSaturation(), c.lightness() - 8);
-	return c;
-}
+/* A HUE DARKENED until white on it reads (WCAG's 4.5:1), and no further. */
+static QColor under_white(int hue) { return qtkit_readable(QColor::fromHsl(hue, 150, 100), Qt::white); }
 
 QColor fzn_conversations_view::initial_colour(const QString &name)
 {
@@ -922,6 +910,8 @@ static QString waited_words(uint32_t s)
 	                    : fzn_count_words(s / 86400u, "day", "days");
 }
 
+/* A GROUP'S MARK in the one list a phone shows, sec 1245: two heads, in
+ * the text's own colour. */
 static QIcon group_icon(const QPalette &pal)
 {
 	QPixmap pm(16, 16);
@@ -944,17 +934,21 @@ void fzn_conversations_view::lay_out()
 		m_refill->ask();
 		return;
 	}
-	/* THE ROW CHOSEN, by what it opens, and the scroll, kept across the
-	 * refill (sec 1225): a host refreshing on its clock does not move the
-	 * person off the conversation they were about to open. */
-	/* ONE PUT AWAY AND FOLDED is not chosen again: made current, Qt would
-	 * unfold them all as the person puts it away. */
-	if (!m_away_open && m_named->text().trimmed().isEmpty() && m_tree->currentItem())
+	/* ONE PUT AWAY AND FOLDED is not the current one again: an act on the
+	 * chosen would be on a row nobody sees. */
+	const QByteArray at = m_tree->currentItem() ? m_tree->currentItem()->data(0, ROLE_KEY).toByteArray() : QByteArray();
+	if (!m_away_open && m_named->text().trimmed().isEmpty() && !at.isEmpty())
 		for (const row &r : std::as_const(m_rows))
-			if (r.away && r.key == m_tree->currentItem()->data(0, ROLE_KEY).toByteArray())
-				m_tree->clearSelection();
-	fzn_keep_place place(m_tree, 0, ROLE_OPEN);
-	const bool at_away = m_tree->currentItem() && m_tree->currentItem() == away_head();
+			if (r.away && r.key == at)
+				m_tree->selectionModel()->reset();
+	/* THE KEYS STAY ON THE HEAD OF THOSE PUT AWAY, with nothing chosen:
+	 * chosen again, it would look like a screen reader's tap on it. */
+	if (m_tree->currentItem() && m_tree->currentItem() == away_head())
+		m_tree->clearSelection();
+	/* THE ROW CHOSEN, by what it opens, what is folded and the scroll, kept
+	 * across the refill (sec 1225): a host refreshing on its clock does not
+	 * move the person off the conversation they were about to open. */
+	qtkit_keep_place place(m_tree, 0, ROLE_PLACE);
 	m_laying = true;
 	m_tree->clear();
 	QTreeWidgetItem *contacts = nullptr, *group_head = nullptr, *away = nullptr;
@@ -965,6 +959,8 @@ void fzn_conversations_view::lay_out()
 	if (!m_flat) {
 		contacts = new QTreeWidgetItem(m_tree, { tr("Contacts") });
 		group_head = new QTreeWidgetItem(m_tree, { tr("Groups") });
+		contacts->setData(0, ROLE_PLACE, QStringLiteral("\ncontacts"));
+		group_head->setData(0, ROLE_PLACE, QStringLiteral("\ngroups"));
 	}
 	/* BY PART OF A NAME, sec 2145, offered where the list is long, and as long
 	 * as something is typed there. */
@@ -986,6 +982,7 @@ void fzn_conversations_view::lay_out()
 		if (r.away && !away) {
 			away = new QTreeWidgetItem(m_tree);
 			away->setData(0, ROLE_KIND, ROW_AWAY);
+			away->setData(0, ROLE_PLACE, QStringLiteral("\naway"));
 		}
 		if (r.away)
 			away_unread += r.unread ? r.unread : r.marked ? 1u : 0u;
@@ -1031,6 +1028,7 @@ void fzn_conversations_view::lay_out()
 		for (int c = 1; c < 5; c++)
 			used[c] = used[c] || !item->text(c).isEmpty();
 		item->setData(0, ROLE_OPEN, r.open);
+		item->setData(0, ROLE_PLACE, r.open);
 		item->setData(0, ROLE_KIND, r.kind);
 		item->setData(0, ROLE_KEY, r.key);
 		item->setData(0, ROLE_STANDING, r.standing);
@@ -1039,8 +1037,7 @@ void fzn_conversations_view::lay_out()
 	 * shown while a name is looked for, as one of them may be it. */
 	if (away) {
 		away->setText(0, tr("Put away (%1)").arg(away->childCount()));
-		away->setExpanded(m_away_open || !named.isEmpty());
-		away->setData(0, Qt::AccessibleDescriptionRole, away->isExpanded() ? tr("shown below it") : tr("folded"));
+		away->setData(0, Qt::AccessibleDescriptionRole, m_away_open || !named.isEmpty() ? tr("shown below it") : tr("folded"));
 		if (away_unread) {
 			away->setText(3, QString::number(away_unread));
 			away->setTextAlignment(3, Qt::AlignLeft | Qt::AlignVCenter);
@@ -1055,14 +1052,17 @@ void fzn_conversations_view::lay_out()
 		contacts->setExpanded(true);
 		group_head->setExpanded(true);
 	}
+	place.restore();
+	/* WHAT IS LOOKED FOR IS SHOWN, whatever was folded; and those put away
+	 * as the person last had them. */
+	if (away)
+		away->setExpanded(m_away_open || !named.isEmpty());
+	if (contacts && !named.isEmpty()) {
+		contacts->setExpanded(true);
+		group_head->setExpanded(true);
+	}
 	m_laying = false;
 	fit_columns();
-	place.restore();
-	/* THE KEYS STAY ON THAT ROW, with nothing chosen: chosen, it would look
-	 * like a screen reader's tap on it. */
-	if (at_away && away && !m_tree->currentItem())
-		m_tree->selectionModel()->setCurrentIndex(m_tree->model()->index(m_tree->indexOfTopLevelItem(away), 0),
-		                                          QItemSelectionModel::NoUpdate);
 	/* THE OPEN ONE STAYS CHOSEN on a desktop, whatever was under the
 	 * pointer before the refill. */
 	/* MARKED AS RESTORED, so the select the restore causes -- queued to

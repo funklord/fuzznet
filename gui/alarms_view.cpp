@@ -160,8 +160,7 @@ bool fzn_alarms_view::refresh()
 		m_table->setItem(i, 2, when);
 	}
 	m_table->resizeRowsToContents();
-	if (place.restore() < 0 && place.had_choice())
-		m_table->setCurrentCell(-1, -1);
+	place.restore();
 	said_rows();
 	select(m_table->currentRow());
 	return true;

@@ -60,10 +60,59 @@ BUILD_ERROR = re.compile(r"^\S+:\d+(:\d+)?: (fatal )?error:|collect2: error:|: u
 # indistinguishable from the output.
 SABOTAGES = [
 	(
+		"keep-place-moved-row-left",
+		"gui/keep_place.h",
+		"\t\tif (had_choice() && key() != m_key)\n\t\t\tm_view->selectionModel()->reset();\n",
+		"",
+		"in a table filled in place, the row that came to the chosen one's number is chosen when it goes; objects_view_test, alarms_view_test -- sec 2176",
+	),
+	(
+		"keep-place-always-told",
+		"gui/keep_place.h",
+		"\t\tif (had_choice() && key() != m_key)\n",
+		"\t\tif (had_choice())\n",
+		"a refresh that moved nothing tells of the chosen row again, to a screen reader too; objects_view_test -- sec 2176",
+	),
+	(
+		"conversations-view-fold-undone",
+		"gui/conversations_view.cpp",
+		"\tif (contacts && !named.isEmpty()) {\n",
+		"\tif (contacts) {\n",
+		"each poll opens the contacts somebody folded; conversations_view_test -- sec 2176",
+	),
+	(
+		"conversations-view-found-folded",
+		"gui/conversations_view.cpp",
+		"\tif (contacts && !named.isEmpty()) {\n",
+		"\tif (0) {\n",
+		"a name looked for is found under a folded heading and not shown; conversations_view_test -- sec 2176",
+	),
+	(
+		"conversations-view-heads-one-name",
+		"gui/conversations_view.cpp",
+		"\tqtkit_keep_place place(m_tree, 0, ROLE_PLACE);\n",
+		"\tqtkit_keep_place place(m_tree, 0, ROLE_OPEN);\n",
+		"the headings have no name to be known by, and one more folds the groups as the contacts are; conversations_view_test -- sec 2176",
+	),
+	(
+		"settings-view-fold-undone",
+		"gui/settings_view.cpp",
+		"\tdelete kept; /* the place put back here, before the choice is */\n",
+		"\tdelete kept;\n\tm_list->expandAll();\n",
+		"each poll opens the settings' group somebody folded; settings_view_test -- sec 2176",
+	),
+	(
+		"share-view-empty-unsaid",
+		"gui/share_view.cpp",
+		"\t                                               : tr(\"No contact or group has that in its name.\"));\n",
+		"\t                                               : QString());\n",
+		"Send to narrowed to nothing is a blank rectangle; share_view_test -- sec 2176",
+	),
+	(
 		"away-unfolded-as-put-away",
 		"gui/conversations_view.cpp",
-		"\t\t\tif (r.away && r.key == m_tree->currentItem()->data(0, ROLE_KEY).toByteArray())\n\t\t\t\tm_tree->clearSelection();\n",
-		"\t\t\tif (0)\n\t\t\t\tm_tree->clearSelection();\n",
+		"\t\t\tif (r.away && r.key == at)\n",
+		"\t\t\tif (0)\n",
 		"putting away the open conversation unfolds all that are away; conversations_view_test -- sec 2168",
 	),
 	(
@@ -3013,16 +3062,9 @@ SABOTAGES = [
 		"Tab moves on from the leg table, as qtkit_tab_out_of_tables lets it; caught by leg_view_test -- sec 2045",
 	),
 	(
-		"keep-place-cell-column-lost",
-		"gui/keep_place.h",
-		"\t\t\t                               ? row.siblingAtColumn(m_at_column)\n",
-		"\t\t\t                               ? row\n",
-		"a refresh keeps the current cell, not only its row (fuzzypickles' a11y walk)",
-	),
-	(
 		"work-view-row-dropped",
 		"gui/work_view.cpp",
-		"\tfzn_keep_place kept(m_tree, 0, ROLE_PLACE);\n",
+		"\tqtkit_keep_place kept(m_tree, 0, ROLE_PLACE);\n",
 		"",
 		"a refresh of the work view keeps the row chosen (fuzzypickles' a11y walk)",
 	),
@@ -3176,21 +3218,21 @@ SABOTAGES = [
 	(
 		"retention-view-choice-dropped",
 		"gui/retention_view.cpp",
-		"\tfzn_keep_place kept(list);\n",
+		"\tqtkit_keep_place kept(list);\n",
 		"",
 		"a row chosen stays chosen across a refresh, as a host polls -- sec 1488",
 	),
 	(
 		"forks-view-choice-dropped",
 		"gui/forks_view.cpp",
-		"\tfzn_keep_place kept(m_tree);\n",
+		"\tqtkit_keep_place kept(m_tree);\n",
 		"",
 		"a row chosen stays chosen across a refresh, as a host polls -- sec 1488",
 	),
 	(
 		"governance-view-choice-dropped",
 		"gui/governance_view.cpp",
-		"\tfzn_keep_place kept(m_votes);\n",
+		"\tqtkit_keep_place kept(m_votes);\n",
 		"",
 		"a row chosen stays chosen across a refresh, as a host polls -- sec 1488",
 	),
@@ -3946,7 +3988,7 @@ SABOTAGES = [
 	(
 		"mail-view-refresh-drops-row",
 		"gui/mail_view.cpp",
-		"\tfzn_keep_place kept(m_list, 0, Qt::UserRole);\n",
+		"\tqtkit_keep_place kept(m_list, 0, Qt::UserRole);\n",
 		"",
 		"the mail view keeps the row chosen across a refresh -- sec 1732",
 	),
@@ -3960,14 +4002,14 @@ SABOTAGES = [
 	(
 		"agenda-view-refresh-drops-row",
 		"gui/agenda_view.cpp",
-		"\tfzn_keep_place kept(m_list, 0, ROLE_PLACE);\n",
+		"\tqtkit_keep_place kept(m_list, 0, ROLE_PLACE);\n",
 		"",
 		"the agenda view keeps the row chosen across a refresh -- sec 1732",
 	),
 	(
 		"people-view-refresh-drops-row",
 		"gui/people_view.cpp",
-		"\tfzn_keep_place kept(m_list, 0, Qt::UserRole);\n",
+		"\tqtkit_keep_place kept(m_list, 0, Qt::UserRole);\n",
 		"",
 		"the people view keeps the row chosen across a refresh -- sec 1732",
 	),
@@ -5781,9 +5823,9 @@ SABOTAGES = [
 	(
 		"traffic-view-place-dropped",
 		"gui/traffic_view.cpp",
-		"\tfzn_keep_place kept(tree);\n",
+		"\tqtkit_keep_place kept(tree);\n",
 		"",
-		"a refresh keeps the traffic view's row and place -- sec 1515",
+		"a refresh keeps the traffic view's row, place and what is open -- secs 1182, 1515",
 	),
 	(
 		"contacts-view-card-unasked",
@@ -6082,7 +6124,7 @@ SABOTAGES = [
 	(
 		"conversation-view-hold-never-starts",
 		"gui/conversation_view.cpp",
-		"\t\t\t\t\tm_hold->start(fzn_hold_left_ms(press, FZN_HOLD_MS));\n",
+		"\t\t\t\t\tm_hold->start(qMax(0, FZN_HOLD_MS - qtkit_finger_down_for()));\n",
 		"\t\t\t\t\t;\n",
 		"a press held on a line opens its menu -- sec 1541",
 	),
@@ -6124,23 +6166,16 @@ SABOTAGES = [
 	(
 		"conversation-view-hold-from-arrival",
 		"gui/conversation_view.cpp",
-		"\t\t\t\t\tm_hold->start(fzn_hold_left_ms(press, FZN_HOLD_MS));\n",
+		"\t\t\t\t\tm_hold->start(qMax(0, FZN_HOLD_MS - qtkit_finger_down_for()));\n",
 		"\t\t\t\t\tm_hold->start(FZN_HOLD_MS);\n",
 		"a press heard late opens the line's menu at the hold's time, counted from its making -- sec 2079",
 	),
 	(
 		"estate-tree-hold-from-arrival",
 		"gui/estate_tree.cpp",
-		"\t\t\t\tm_hold->start(fzn_hold_left_ms(press, FZN_ESTATE_HOLD_MS));\n",
+		"\t\t\t\tm_hold->start(qMax(0, FZN_ESTATE_HOLD_MS - qtkit_finger_down_for()));\n",
 		"\t\t\t\tm_hold->start(FZN_ESTATE_HOLD_MS);\n",
 		"a press heard late opens the machine menu at the hold's time, counted from its making -- sec 2079",
-	),
-	(
-		"press-age-never-heard",
-		"gui/press_age.h",
-		"\t\t\tif (at && !known(at)) {\n",
-		"\t\t\tif (false) {\n",
-		"the window's hearing of a press is kept, so a hold is counted from it -- sec 2079",
 	),
 	(
 		"conversations-view-blank-draft-shown",
@@ -30967,8 +31002,8 @@ SABOTAGES = [
 	(
 		"conversations-layout-wipes-status",
 		"gui/conversations_view.cpp",
-		"\tplace.restore();\n\t/* THE KEYS STAY ON THAT ROW",
-		"\tplace.restore();\n\tm_status->clear();\n\t/* THE KEYS STAY ON THAT ROW",
+		"\tplace.restore();\n\t/* WHAT IS LOOKED FOR",
+		"\tplace.restore();\n\tm_status->clear();\n\t/* WHAT IS LOOKED FOR",
 		"a change of width wipes what the last refresh said -- sec 1245",
 	),
 	(
@@ -32087,8 +32122,8 @@ SABOTAGES = [
 	(
 		"initial-undarkened",
 		"gui/conversations_view.cpp",
-		"\twhile (1.05 / (luminance(c) + 0.05) < 4.5 && c.lightness() > 20)\n",
-		"\twhile (0)\n",
+		"{ return qtkit_readable(QColor::fromHsl(hue, 150, 100), Qt::white); }",
+		"{ return QColor::fromHsl(hue, 150, 100); }",
 		"a name's initial is white on a colour too light to read it on -- sec 1264",
 	),
 	(
@@ -35246,16 +35281,9 @@ SABOTAGES = [
 	(
 		"keep-place-forgets-choice",
 		"gui/keep_place.h",
-		"\t\t\t\tm_view->setCurrentIndex(at);\n",
-		"\t\t\t\t(void)at;\n",
-		"a refresh drops the row the person chose, in every view -- sec 1225",
-	),
-	(
-		"keep-place-top-level-only",
-		"gui/keep_place.h",
-		"\t\t\tconst QModelIndex below = find(model->index(r, 0, parent));\n",
-		"\t\t\tconst QModelIndex below;\n",
-		"a row under a heading -- a conversation under Groups -- is not found again -- sec 1225",
+		"\t\tm_row = had_choice() ? row() : -1;\n",
+		"\t\tm_row = -1;\n",
+		"the row chosen is known only once the place is put back, for a view that acts by it -- secs 1225, 2176",
 	),
 	(
 		"keep-answer-drops-answer",
@@ -35721,13 +35749,6 @@ SABOTAGES = [
 		"\t\t\tl->since_success_ms = has_more ? more[1] : seen ? age * 1000u : 0;\n",
 		"\t\t\tl->since_success_ms = seen ? age * 1000u : 0;\n",
 		"a leg read in text that just went quiet is said to have answered a moment ago -- sec 1210",
-	),
-	(
-		"traffic-view-open-folded",
-		"gui/traffic_view.cpp",
-		"\t\tparent->setExpanded(was_open.contains(it.key()));\n",
-		"\t\tparent->setExpanded(false);\n",
-		"the traffic view folds what a person opened at every refresh -- sec 1182",
 	),
 	(
 		"rpc-ask-socket-host-on-lines",
@@ -38632,8 +38653,8 @@ SABOTAGES = [
 	(
 		'agenda-place-by-id-alone',
 		'gui/agenda_view.cpp',
-		'\tfzn_keep_place kept(m_list, 0, ROLE_PLACE);\n',
-		'\tfzn_keep_place kept(m_list, 0, Qt::UserRole);\n',
+		'\tqtkit_keep_place kept(m_list, 0, ROLE_PLACE);\n',
+		'\tqtkit_keep_place kept(m_list, 0, Qt::UserRole);\n',
 		"a repeating event's day chosen stays chosen across a refresh, not another day of its note; agenda_view_test -- sec 2024",
 	),
 	(
@@ -39244,13 +39265,6 @@ SABOTAGES = [
 		'\tfzn_keep_place place(m_table, 0, Qt::UserRole);\n',
 		'\tfzn_keep_place place(m_table);\n',
 		"the alarm chosen is kept by its machine's name, so a refill chooses that machine's first and Mark seen marks it; alarms_view_test -- sec 2025",
-	),
-	(
-		'alarms-view-gone-left-chosen',
-		'gui/alarms_view.cpp',
-		'\tif (place.restore() < 0 && place.had_choice())\n\t\tm_table->setCurrentCell(-1, -1);\n',
-		'\t(void)place.restore();\n',
-		"the alarm chosen gone in a refill leaves whatever took its row chosen; alarms_view_test -- sec 2025",
 	),
 	(
 		'estate-tree-edit-follows-choice',

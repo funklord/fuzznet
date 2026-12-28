@@ -562,7 +562,8 @@ int main(int argc, char **argv)
 		/* HEARD LATE (sec 2079), as a finger's press reaches a list from
 		 * qtkit 52cc439 on: the hold is counted from the press's making,
 		 * and the menu is there before a second, not at 1.1 s. */
-		CHECK(fzn_test_late_hold(tree, at, [&opened]() { return opened == 2; }),
+		const QPoint seen(tree->viewport()->width() / 2, at.y()); /* the row is wider than the list */
+		CHECK(tree->itemAt(seen) == tree->topLevelItem(1) && fzn_test_late_hold(tree, seen, [&opened]() { return opened == 2; }),
 		      "a press heard half a second late opened the menu half a second after the hold's time");
 		settle(true);
 		fzn_menu_set_exec(nullptr);

@@ -347,8 +347,7 @@ void fzn_search_view::show_page()
 		said += tr("; only the newest were searched");
 	m_status->setText(said + QStringLiteral("."));
 	m_more->setEnabled(m_page->more != 0);
-	if (place.restore() < 0 && place.had_choice())
-		m_table->setCurrentCell(-1, -1);
+	place.restore();
 	select(m_table->currentRow());
 }
 

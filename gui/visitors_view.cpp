@@ -7,6 +7,7 @@
 #include "plain_label.h"
 #include "qr_view.h"
 #include "combo.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_secret.h>
 #include <qtkit/qtkit_refill.h>
 #include "rpc_ask.h"
@@ -311,7 +312,7 @@ bool fzn_visitors_view::refresh()
 	}
 	{
 		const QSignalBlocker quiet(m_logins);
-		fzn_keep_place kept(m_logins, 0, ROLE_PRINCIPAL);
+		qtkit_keep_place kept(m_logins, 0, ROLE_PRINCIPAL);
 
 		m_logins->clear();
 		for (size_t i = 0; i < n_logins; i++) {
@@ -385,7 +386,7 @@ bool fzn_visitors_view::refresh()
 	                                        .arg(QString::fromLatin1(audience)));
 	{
 		const QSignalBlocker quiet(m_in);
-		fzn_keep_place kept(m_in, 0, ROLE_PRINCIPAL);
+		qtkit_keep_place kept(m_in, 0, ROLE_PRINCIPAL);
 
 		m_in->clear();
 		for (size_t i = 0; i < in.size(); i++) {

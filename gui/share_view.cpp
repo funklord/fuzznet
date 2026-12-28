@@ -3,7 +3,6 @@
 #include "share_view.h"
 #include "conversation_name.h"
 #include "file_steps.h"
-#include "keep_place.h"
 #include <qtkit/qtkit_refill.h>
 #include "line_pieces.h"
 #include "long_work.h"
@@ -199,6 +198,7 @@ bool fzn_share_view::refresh()
 	fzn_rpc_group_list_release(groups);
 	delete peers;
 	delete groups;
+	m_read = ok;
 	fill();
 	return ok;
 }
@@ -214,7 +214,7 @@ bool fzn_share_view::refresh()
  * let go on another's name). */
 void fzn_share_view::fill()
 {
-	const QString was = chosen(), words = m_filter->text().trimmed();
+	const QString words = m_filter->text().trimmed();
 	QStringList rows, now;
 
 	/* A GROUP BY ITS NAME, said to be one, its `@NAME` kept beneath
@@ -230,17 +230,19 @@ void fzn_share_view::fill()
 			m_refill->ask();
 			return;
 		}
-		fzn_keep_place place(m_list, 0, Qt::UserRole);
+		qtkit_keep_place place(m_list, 0, Qt::UserRole);
 		m_list->clear();
 		for (const QString &to : rows) {
 			auto *item = new QListWidgetItem(fzn_conversation_name(to), m_list);
 			item->setData(Qt::UserRole, to);
 		}
-		for (int i = 0; i < m_list->count(); i++)
-			if (m_list->item(i)->data(Qt::UserRole).toString() == was)
-				m_list->setCurrentRow(i);
 		place.restore();
 	}
+	/* WHY THE LIST IS EMPTY, in the list (sec 2176): narrowed to nothing it
+	 * was a blank rectangle. Not read, the notice says so. */
+	qtkit_say_when_empty(m_list, !m_read         ? QString()
+	                             : m_all.isEmpty() ? tr("No contacts or groups yet.")
+	                                               : tr("No contact or group has that in its name."));
 	choose(m_list->currentRow());
 }
 

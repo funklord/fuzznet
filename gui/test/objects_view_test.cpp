@@ -45,6 +45,8 @@ static const char *set_reply = "ok";
 static int silent;
 /* THE LAMP DIMS TOO, a word added to it (sec 2025). */
 static int lamp_dims;
+/* AN OBJECT LISTED BEFORE THE LAMP, and the lamp taken away (sec 2176). */
+static int door_first, lamp_gone;
 static char last_set[128];
 static char last_change[128]; /* the last add or remove asked */
 static const char *change_reply = "ok";
@@ -54,6 +56,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (strcmp(line, "list object 0") == 0 && door_first)
+		return (size_t)snprintf(reply, cap, "ok 0 3 0 door,-,-,-,* lamp,%s,1700000000000,%s,on|off note,-,-,-,*\n",
+		                        lamp, lamp_by);
+	if (strcmp(line, "list object 0") == 0 && lamp_gone)
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 note,-,-,-,*\n");
 	if (strcmp(line, "list object 0") == 0)
 		return (size_t)snprintf(reply, cap, "ok 0 2 0 lamp,%s,1700000000000,%s,%s note,-,-,-,*\n", lamp,
 		                        lamp_by, lamp_dims ? "on|dim|off" : "on|off");
@@ -99,6 +106,38 @@ int main(int argc, char **argv)
 		      "a setter not known was not said by its key's first bytes");
 		siblings_known = 1;
 		CHECK(v.refresh() && table->item(0, 2)->text() == "laptop", "the setter's name did not come back");
+	}
+
+	/* THE ONE CHOSEN AND NO OTHER, a table being filled in place (sec 2176):
+	 * one come above it left its old row chosen beside it, and one gone left
+	 * the object that had come to its row chosen for it. */
+	{
+		QTableWidget *table = v.findChild<QTableWidget *>();
+		const auto chosen = [table]() {
+			QStringList names;
+			for (const QModelIndex &row : table->selectionModel()->selectedRows())
+				names << row.data().toString();
+			return names;
+		};
+		int told = 0;
+
+		v.select(0);
+		const QMetaObject::Connection watch =
+		        QObject::connect(table, &QTableWidget::itemSelectionChanged, [&told]() { told++; });
+		CHECK(v.refresh() && chosen() == QStringList({ "lamp" }) && !told,
+		      "a refresh with nothing moved told of the same row again");
+		QObject::disconnect(watch);
+		door_first = 1;
+		CHECK(v.refresh() && chosen() == QStringList({ "lamp" }) && table->currentRow() == 1
+		              && v.offered() == QStringList({ "on", "off" }),
+		      "an object come above the one chosen left another chosen, or two");
+		door_first = 0;
+		(void)v.refresh();
+		lamp_gone = 1;
+		CHECK(v.refresh() && chosen().isEmpty() && table->currentRow() < 0 && v.offered().isEmpty(),
+		      "the object chosen gone, the one at its row was chosen for it");
+		lamp_gone = 0;
+		(void)v.refresh();
 	}
 
 	/* A LAMP OFFERS ITS WORDS; a set goes as typed and reads back. */

@@ -36,6 +36,8 @@ static int checks, failures;
 #define ID_D "dd00000000000000000000000000000000000000000000000000000000000004"
 
 static int silent;
+/* THE FIRST OF ITS NOTE'S TWO ROWS GONE (sec 2176). */
+static int early_gone;
 static char asked[160];
 static char changed[160]; /* the last `set note` asked */
 
@@ -47,6 +49,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(changed, sizeof(changed), "%s", line);
 	if (silent)
 		return 0;
+	if (early_gone && !strcmp(line, "list agenda 1893369600 1893974400 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 2 0 1893500100,1893503700,0,6," ID_B ",Lunch%%2c%%20Anna "
+		                        "1893801600,1893888000,1,7," ID_A ",Rent\n");
 	if (!strcmp(line, "list agenda 1893369600 1893974400 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 1893402000,1893402000,0,6," ID_A ",Early "
@@ -121,6 +127,12 @@ int main(int argc, char **argv)
 			kept->setCurrentRow(5);
 		CHECK(kept && v.refresh() && kept->currentRow() == 5,
 		      "a refresh moved the row chosen to another day of the same note");
+		early_gone = 1;
+		CHECK(kept && v.refresh() && kept->currentRow() == 3 && kept->currentItem()->text().contains("Rent")
+		              && kept->currentItem()->isSelected(),
+		      "the row chosen was let go as another day of the same note went");
+		early_gone = 0;
+		(void)v.refresh();
 		if (kept)
 			kept->setCurrentRow(-1);
 	}

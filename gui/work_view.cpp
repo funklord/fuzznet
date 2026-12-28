@@ -5,7 +5,7 @@
 #include "work_view.h"
 #include "phone_layout.h"
 #include "plain_label.h"
-#include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 #include "rpc_ask.h"
 
 #include <QDateTime>
@@ -174,7 +174,7 @@ bool fzn_work_view::refresh()
 	bool answered = true;
 	/* THE ROW CHOSEN KEPT, as every list keeps it (sec 1225): each poll
 	 * dropped it (fuzzypickles' a11y walk). */
-	fzn_keep_place kept(m_tree, 0, ROLE_PLACE);
+	qtkit_keep_place kept(m_tree, 0, ROLE_PLACE);
 
 	m_tree->clear();
 	/* THIS DEVICE FIRST, then each of the estate's others. */

@@ -16,6 +16,7 @@
 #include <string.h>
 #include <time.h>
 #include <QAbstractItemView>
+#include <QTreeWidget>
 #include <functional>
 
 /* A ROW CHOSEN STAYS CHOSEN ACROSS A REFRESH (sec 1488): the list named
@@ -97,6 +98,17 @@ int main(int argc, char **argv)
 	      "the sides were not grouped by subject, dated, and shown in caret form");
 	CHECK(kept_row(&v, "What was decided apart", 1, [&]() { return v.refresh(); }),
 	      "a chosen subject was dropped by a refresh");
+	/* ONE FOLDED STAYS FOLDED (sec 2176): each poll opened it again. */
+	{
+		auto *tree = v.findChild<QTreeWidget *>();
+
+		if (tree)
+			tree->topLevelItem(0)->setExpanded(false);
+		CHECK(tree && v.refresh() && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded(),
+		      "a refresh opened the subject somebody had folded, or folded another");
+		if (tree)
+			tree->topLevelItem(0)->setExpanded(true);
+	}
 
 	last[0] = '\0';
 	CHECK(!v.keep() && !last[0], "a side was kept with none chosen");

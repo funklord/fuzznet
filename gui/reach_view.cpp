@@ -9,6 +9,7 @@
 #include "size_words.h"
 #include "span_words.h"
 #include "combo.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_refill.h>
 #include "host_names.h"
 
@@ -347,7 +348,7 @@ bool fzn_reach_view::refresh()
 	/* THE PERSON'S PLACE IN EACH TABLE, kept across the refill (sec 1225):
 	 * the report chosen, by address and reporter, so Advertise stays
 	 * pressable; and where each table was scrolled to. */
-	fzn_keep_place seen_place(m_seen_by, 0, Qt::UserRole + 1), found_place(m_found), relayed_place(m_relayed),
+	qtkit_keep_place seen_place(m_seen_by, 0, Qt::UserRole + 1), found_place(m_found), relayed_place(m_relayed),
 	        activity_place(m_activity);
 	/* EVERY REPORT, sec 1196, each a row a person can pick to advertise. */
 	m_seen_by->clear();

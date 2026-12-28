@@ -32,7 +32,7 @@ static int checks, failures;
 
 static int silent, none, wake_seen, asked;
 /* THE RAID UNSEEN AGAIN, or the clock's alarm gone (sec 2025). */
-static int raid_unseen, clock_gone;
+static int raid_unseen, clock_gone, wake_gone;
 static char last_seen[128];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -49,6 +49,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			                        "ok 0 2 0 " BACKUP ",raidcfgd.array,critical,1700000200,1,RAID%%206%%20degraded "
 			                        LAPTOP ",fzn.hostup.wake." BACKUP ",error,1700000100,%d,host%%20" BACKUP "%%20is%%20needed\n",
 			                        wake_seen);
+		if (wake_gone)
+			return (size_t)snprintf(reply, cap,
+			                        "ok 0 2 0 " LAPTOP ",fzn.clock,warning,1700000000,0,this%%20machine's%%20clock%%20is%%2090%%20s%%20ahead "
+			                        BACKUP ",raidcfgd.array,critical,1700000200,1,RAID%%206%%20degraded\n");
 		if (raid_unseen)
 			return (size_t)snprintf(reply, cap,
 			                        "ok 0 3 0 " LAPTOP ",fzn.clock,warning,1700000000,0,this%%20machine's%%20clock%%20is%%2090%%20s%%20ahead "
@@ -166,6 +170,12 @@ int main(int argc, char **argv)
 		CHECK(w.mark_seen() && !strcmp(last_seen, LAPTOP " fzn.clock seen"), "Mark seen marked another of the machine's alarms");
 		raid_unseen = 0;
 		CHECK(w.refresh() && w.rows().value(1).contains("clock"), "fixture: the clock second again");
+		/* AND STILL IT once another of that machine's has gone. */
+		wake_gone = 1;
+		CHECK(w.refresh() && w.rows().size() == 2 && w.rows().value(0).contains("clock") && t && t->currentRow() == 0,
+		      "the alarm chosen was let go as another of its machine's went");
+		wake_gone = 0;
+		CHECK(w.refresh() && w.rows().value(1).contains("clock"), "fixture: the clock second once more");
 		w.select(1);
 		clock_gone = 1;
 		QPushButton *mark = nullptr;

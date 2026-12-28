@@ -5,6 +5,7 @@
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include <qtkit/qtkit_list.h>
 
 #include <algorithm>
 
@@ -155,7 +156,7 @@ bool fzn_agenda_view::refresh()
 	 * host refreshes the page shown every poll. By the row's id and start,
 	 * not the id alone: Thursday's chosen, a refresh put the person on
 	 * Monday's, and Skip this one skipped Monday (sec 2024). */
-	fzn_keep_place kept(m_list, 0, ROLE_PLACE);
+	qtkit_keep_place kept(m_list, 0, ROLE_PLACE);
 	m_list->clear();
 	if (fzn_rpc_agenda(&m_rpc->c, from, to, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));

@@ -3,7 +3,6 @@
 #include "conversation_view.h"
 #include <qtkit/qtkit_announce.h>
 #include "conversation_name.h"
-#include "press_age.h"
 #include "allow_way.h"
 #include "compact.h"
 #include "count_words.h"
@@ -27,6 +26,7 @@
 #include "staged_file.h"
 #include "plain_label.h"
 #include "menu_exec.h"
+#include <qtkit/qtkit_finger.h>
 #include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
 #include "notice_line.h"
@@ -1192,7 +1192,6 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * opens the menu where it began. Counted from when the press was made,
 	 * not when the lines heard it (sec 2079): a finger's comes half a
 	 * second late from qtkit 52cc439 on, and the menu came at 1.1 s. */
-	(void)fzn_press_clock_get();
 	m_hold = new QTimer(this);
 	m_hold->setSingleShot(true);
 	m_hold->setInterval(FZN_HOLD_MS);
@@ -4791,7 +4790,7 @@ bool fzn_conversation_view::eventFilter(QObject *watched, QEvent *event)
 				m_hold_at = press->pos();
 				m_hold_line = pressed ? pressed->text() : QString();
 				if (pressed)
-					m_hold->start(fzn_hold_left_ms(press, FZN_HOLD_MS));
+					m_hold->start(qMax(0, FZN_HOLD_MS - qtkit_finger_down_for()));
 			}
 		} else if (t == QEvent::MouseMove) {
 			const auto *move = static_cast<QMouseEvent *>(event);

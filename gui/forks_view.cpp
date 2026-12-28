@@ -4,6 +4,7 @@
 #include "plain_label.h"
 #include "host_names.h"
 #include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_sheet.h>
 
 #include "rpc_ask.h"
@@ -95,7 +96,7 @@ bool fzn_forks_view::refresh()
 		return m_rpc->c.answered;
 	}
 	const size_t count = sides.size();
-	fzn_keep_place kept(m_tree);
+	qtkit_keep_place kept(m_tree);
 
 	m_tree->clear();
 	/* WHICH HOST DECIDED EACH SIDE, by its name (sec 1803). */

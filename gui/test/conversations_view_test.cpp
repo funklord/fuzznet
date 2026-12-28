@@ -1022,6 +1022,26 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && tree && tree->currentItem() && tree->currentItem()->text(0).startsWith("family")
 		              && tree->currentItem()->isSelected() && opened.isEmpty(),
 		      "a refresh dropped the conversation chosen, or opened it");
+		/* WHAT IS FOLDED STAYS SO (sec 2176): each poll opened it again.
+		 * Not over what is looked for by name, which is shown. */
+		if (tree) {
+			tree->topLevelItem(0)->setExpanded(false);
+			CHECK(v.refresh() && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded(),
+			      "a refresh opened the contacts somebody had folded, or folded the groups");
+			/* A HEADING MORE, of those put away: each is known by its own name. */
+			put_away << BOB_24;
+			CHECK(v.refresh() && v.shown().last().startsWith("Put away") && !tree->topLevelItem(0)->isExpanded()
+			              && tree->topLevelItem(1)->isExpanded() && !v.away_shown(),
+			      "one put away on another device folded or opened another heading");
+			put_away.clear();
+			(void)v.refresh();
+			v.find_named("bo");
+			CHECK(tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(0)->childCount() == 1,
+			      "a name looked for was found under what was folded, and not shown");
+			v.find_named("");
+			CHECK(tree->topLevelItem(0)->isExpanded(), "fixture: the contacts open again");
+		}
+		opened.clear();
 	}
 	/* A ROW PRESSED WHILE THE LIST IS FILLED AGAIN (fuzzypickles' Android
 	 * walk, item 3): the refill waits for the release, and the tap opens

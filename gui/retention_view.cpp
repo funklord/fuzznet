@@ -8,6 +8,7 @@
 #include "rpc_ask.h"
 #include "combo.h"
 #include "size_words.h"
+#include <qtkit/qtkit_list.h>
 
 #include <QCheckBox>
 #include <QFormLayout>
@@ -683,7 +684,7 @@ bool fzn_retention_view::fill(bool estate)
 	auto *rules = new fzn_rpc_rules_t;
 	size_t i;
 
-	fzn_keep_place kept(list);
+	qtkit_keep_place kept(list);
 	/* THE ANSWER TO THE PERSON'S LAST ACT -- a refused rule in the node's
 	 * words, "Type a rule first." -- stays over a host's poll until they
 	 * act again or the rules themselves change (sec 1225's shape). */

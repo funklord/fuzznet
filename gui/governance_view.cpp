@@ -4,7 +4,7 @@
 #include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
-#include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 #include "combo.h"
 #include "rpc_ask.h"
 
@@ -296,7 +296,7 @@ bool fzn_governance_view::fill_roots()
 	auto *got = new fzn_rpc_roots_t;
 	size_t i;
 
-	fzn_keep_place kept(m_roots);
+	qtkit_keep_place kept(m_roots);
 
 	m_roots->clear();
 	if (fzn_rpc_roots(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -338,7 +338,7 @@ bool fzn_governance_view::fill_votes()
 	int k;
 	size_t i;
 
-	fzn_keep_place kept(m_votes);
+	qtkit_keep_place kept(m_votes);
 
 	m_votes->clear();
 	if (fzn_rpc_votes(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -400,7 +400,7 @@ bool fzn_governance_view::fill_setting_votes()
 	QStringList order;
 	int i;
 
-	fzn_keep_place kept(m_setting_votes);
+	qtkit_keep_place kept(m_setting_votes);
 
 	m_setting_votes->clear();
 	{
@@ -460,7 +460,7 @@ bool fzn_governance_view::fill_successions()
 	auto *got = new fzn_rpc_successions_t;
 	size_t i;
 
-	fzn_keep_place kept(m_successions);
+	qtkit_keep_place kept(m_successions);
 
 	m_successions->clear();
 	if (fzn_rpc_successions(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -494,7 +494,7 @@ bool fzn_governance_view::fill_staged()
 	auto *got = new fzn_rpc_staged_t;
 	size_t i;
 
-	fzn_keep_place kept(m_staged);
+	qtkit_keep_place kept(m_staged);
 
 	m_staged->clear();
 	if (fzn_rpc_staged(&m_rpc->c, got) != FZN_RPC_OK) {

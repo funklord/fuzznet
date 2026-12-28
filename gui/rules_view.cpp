@@ -4,7 +4,7 @@
 #include <qtkit/qtkit_secret.h>
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
-#include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -246,7 +246,7 @@ bool fzn_rules_view::refresh()
 	}
 	{
 		const QSignalBlocker quiet(m_rules);
-		fzn_keep_place kept(m_rules, 0, ROLE_ID);
+		qtkit_keep_place kept(m_rules, 0, ROLE_ID);
 
 		m_rules->clear();
 		for (const fzn_rpc_visit_rule_t &r : rules) {

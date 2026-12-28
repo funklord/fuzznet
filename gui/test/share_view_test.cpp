@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
@@ -137,7 +138,22 @@ int main(int argc, char **argv)
 	      "this user's contacts and groups were not listed, a group by its name, said to be one");
 	v.set_filter("FAM");
 	CHECK(v.listed() == QStringList({ "family (group)" }), "the filter did not narrow the list, whatever its case");
-	v.set_filter("");
+	/* NARROWED TO NOTHING, THE LIST SAYS WHY (sec 2176), and is itself again
+	 * once a row is in it. */
+	{
+		const auto said = [&v]() {
+			const QLabel *words = v.findChild<QLabel *>(QStringLiteral("qtkit_empty_words"));
+			return words && !words->isHidden() ? words->text() : QString();
+		};
+		CHECK(said().isEmpty(), "words stood over a list with a row in it");
+		v.set_filter("zebra");
+		CHECK(v.listed().isEmpty() && said() == "No contact or group has that in its name.",
+		      "a list narrowed to nothing was a blank rectangle");
+		fzn_test_shot(&v, "share_view_none");
+		v.set_filter("");
+		app.processEvents();
+		CHECK(said().isEmpty(), "the words stayed over the list filled again");
+	}
 	CHECK(v.listed().size() == 3, "an empty filter did not list them all again");
 	CHECK(!v.listed().contains("zed"), "a retired contact was offered to share with");
 

@@ -136,7 +136,7 @@ bool fzn_mail_view::refresh()
 
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
 	 * host refreshes the page shown every poll. By the item's id. */
-	fzn_keep_place kept(m_list, 0, Qt::UserRole);
+	qtkit_keep_place kept(m_list, 0, Qt::UserRole);
 	const bool threads = m_threads->isChecked();
 
 	if (fzn_rpc_mail_page(&m_rpc->c, threads ? 1 : 0, 0, found.data(), found.size(), &count, &total) != FZN_RPC_OK) {

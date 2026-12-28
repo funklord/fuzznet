@@ -12,6 +12,7 @@
 #include "combo.h"
 #include <qtkit/qtkit_refill.h>
 #include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 
 #include "rpc_ask.h"
 
@@ -241,7 +242,7 @@ bool fzn_group_view::refresh()
 	 * call says a roster wants it; a node that cannot say leaves the rows
 	 * unmarked. */
 	const bool watered = fzn_rpc_group_water(&m_rpc->c, group.constData(), (size_t)group.size(), &show) == FZN_RPC_OK;
-	fzn_keep_place member_place(m_members, 0, ROLE_NAME);
+	qtkit_keep_place member_place(m_members, 0, ROLE_NAME);
 	const QString contact_chosen = m_contacts->currentText();
 	m_members->clear();
 	QSet<QString> in;

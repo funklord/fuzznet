@@ -97,6 +97,13 @@ int main(int argc, char **argv)
 		              && tree->currentItem()->text(0) == "Not reached" && tree->currentItem()->parent()
 		              && tree->currentItem()->parent()->text(0) == "laptop",
 		      "a refresh dropped the row chosen");
+		/* AND A DEVICE FOLDED STAYS FOLDED (sec 2176). */
+		if (tree)
+			tree->topLevelItem(0)->setExpanded(false);
+		CHECK(tree && v.refresh() && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded(),
+		      "a refresh opened the device somebody had folded, or folded another");
+		if (tree)
+			tree->topLevelItem(0)->setExpanded(true);
 	}
 	laptop_gone = 0;
 	/* ADDING AND CHECKING IN A PERSON'S WORDS (sec 1721), not a bare

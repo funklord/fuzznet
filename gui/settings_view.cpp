@@ -3,6 +3,7 @@
 #include "answer_near.h"
 #include "plain_label.h"
 #include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 
@@ -157,7 +158,7 @@ QString fzn_settings_view::chosen_key() const
 
 bool fzn_settings_view::fill(const QString &key, bool edited, const QString &typed)
 {
-	auto *kept = new fzn_keep_place(m_list);
+	auto *kept = new qtkit_keep_place(m_list);
 
 	m_list->blockSignals(true);
 	m_list->clear();

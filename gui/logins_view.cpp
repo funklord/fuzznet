@@ -3,6 +3,7 @@
 #include "answer_near.h"
 #include "keep_place.h"
 #include "plain_label.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_sheet.h>
 
 #include "rpc_ask.h"
@@ -246,7 +247,7 @@ bool fzn_logins_view::refresh()
 		 * while the list is quiet, so the fields a person is typing in are
 		 * not filled again from it every poll. */
 		const QSignalBlocker quiet(m_list);
-		fzn_keep_place kept(m_list, 0, ROLE_PRINCIPAL);
+		qtkit_keep_place kept(m_list, 0, ROLE_PRINCIPAL);
 
 		m_list->clear();
 		for (i = 0; i < count; i++) {
@@ -324,7 +325,7 @@ void fzn_logins_view::show_devices()
 	/* THE DEVICE CHOSEN KEPT across a refresh, as the login is. */
 	{
 		const QSignalBlocker quiet(m_devices);
-		fzn_keep_place kept(m_devices, 0, ROLE_PRINT);
+		qtkit_keep_place kept(m_devices, 0, ROLE_PRINT);
 
 		m_devices->clear();
 		for (const certificate &c : m_certificates) {
@@ -525,7 +526,7 @@ void fzn_logins_view::show_checkers(const QByteArray &audience)
 		hosts->count = 0;
 	{
 		const QSignalBlocker quiet(m_checks);
-		fzn_keep_place kept(m_checks, 0, ROLE_PRINT);
+		qtkit_keep_place kept(m_checks, 0, ROLE_PRINT);
 		const auto add = [this](const QString &device, const uint8_t *key, int how) {
 			auto *item = new QListWidgetItem(
 			        (how == FZN_RPC_LOGIN_AWAY     ? tr("%1 -- checks passwords, but is away")

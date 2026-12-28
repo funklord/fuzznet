@@ -83,6 +83,7 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	QStringList m_files;
 	QStringList m_all;
+	bool m_read = false; /* m_all is what the node said */
 	std::function<void(const QString &)> m_sent;
 	std::function<void()> m_declined;
 	void fill();

@@ -3,6 +3,7 @@
 #include "keep_place.h"
 #include <qtkit/qtkit_announce.h>
 #include "contrast.h"
+#include <qtkit/qtkit_finger.h>
 #include <qtkit/qtkit_sheet.h>
 #include "count_words.h"
 #include "menu_exec.h"
@@ -11,7 +12,6 @@
 #include "span_words.h"
 
 #include "rpc_ask.h"
-#include "press_age.h"
 
 #include <QBrush>
 #include <QUrl>
@@ -458,7 +458,6 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	 * moving opens the same menu where it began. Counted from when the
 	 * press was made, not when the tree heard it (sec 2079): a finger's
 	 * comes half a second late from qtkit 52cc439 on. */
-	(void)fzn_press_clock_get();
 	m_hold = new QTimer(this);
 	m_hold->setSingleShot(true);
 	m_hold->setInterval(FZN_ESTATE_HOLD_MS);
@@ -746,7 +745,7 @@ bool fzn_estate_tree::eventFilter(QObject *watched, QEvent *event)
 
 			if (press->button() == Qt::LeftButton && m_tree->itemAt(press->pos())) {
 				m_hold_at = press->pos();
-				m_hold->start(fzn_hold_left_ms(press, FZN_ESTATE_HOLD_MS));
+				m_hold->start(qMax(0, FZN_ESTATE_HOLD_MS - qtkit_finger_down_for()));
 			}
 		} else if (t == QEvent::MouseMove) {
 			if ((static_cast<QMouseEvent *>(event)->pos() - m_hold_at).manhattanLength()

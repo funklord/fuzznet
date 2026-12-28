@@ -131,6 +131,16 @@ int main(int argc, char **argv)
 		const QString was = list ? list->currentIndex().data().toString() : QString();
 		CHECK(!was.isEmpty() && v.refresh() && list->currentIndex().data().toString() == was,
 		      "a chosen setting was dropped by a refresh");
+		/* A GROUP FOLDED STAYS FOLDED, the setting chosen in it chosen
+		 * still (sec 2176). */
+		auto *tree = qobject_cast<QTreeWidget *>(list);
+		if (tree)
+			tree->topLevelItem(0)->setExpanded(false);
+		CHECK(tree && v.refresh() && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded()
+		              && tree->currentIndex().data().toString() == was,
+		      "a refresh opened the group somebody had folded, or dropped the setting chosen in it");
+		if (tree)
+			tree->topLevelItem(0)->setExpanded(true);
 	}
 
 	/* THE CHOICE AND A VALUE TYPED KEPT ACROSS A REFRESH (sec 1570),

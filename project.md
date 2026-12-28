@@ -102913,7 +102913,8 @@ a menu's sheet acts twice, and it ended their app on Android (qtkit told). The
 submodule stayed at 9bbd7fc until qtkit 2a46540 mended that; this change works
 with both.
 
-**The hold counted from when the press was made.** Event timestamps are on no
+**The hold counted from when the press was made.** (Since sec 2176 qtkit says it,
+`qtkit_finger_down_for()`, and `gui/press_age.h` is gone.) Event timestamps are on no
 clock a program can read, so `gui/press_age.h` keeps one: an application filter
 notes the time each window hears a press, by its timestamp, and
 `fzn_hold_left_ms()` takes from a hold the time a press took to reach the
@@ -109455,3 +109456,67 @@ with the line it removed: since sec 2170 `fzn_messages_let_go` finds a line by e
 
 1. **Several pinned have no order of their own**: by their newest line, as before.
 2. **One trimmed by a retention rule** can still send a conversation away again (sec 2168, Left 2).
+
+## 2176. qtkit taken at e6a7931: the reader's place and the finger's hold are its own, 2026-12-28 {#qtkit-e6a7931}
+
+Status:  settled 2026-12-28
+Decides: qtkit-e6a7931
+
+**Why.** qtkit e6a7931, 27 commits past 2a46540 (sec 2127), does two things
+this tree had written for itself: it says for how long a finger was down as a
+widget is given its press, and its `qtkit_keep_place` keeps the cell as well as
+the row, the branches folded and rows of one name apart.
+
+**What.**
+
+- **`gui/press_age.h` is gone.** The lines' and the estate tree's hold take
+  `qtkit_finger_down_for()` from their 600 ms (sec 2079). Its test sends a
+  finger through the window and qtkit holds the press back itself, where it had
+  sent a mouse's press twice.
+- **`qtkit_keep_place` in every view that asks only for the place**: agenda,
+  conversations, forks, governance, group, logins, mail, people, reach,
+  retention, rules, settings, share, traffic, visitors and work.
+- **`gui/keep_place.h` keeps what is only ours**, over qtkit's:
+  `fzn_keep_place` for a view that acts by a row's number (`restore()` says the
+  row chosen again, `had_choice()` whether there was one) and for a table filled
+  in place, by `setRowCount()` and `setItem()`: alarms, call, contacts, devices,
+  hosts, library, location, objects, search. qtkit's is for a list cleared
+  first: in a table filled in place a row come above the chosen one would leave
+  both chosen, and one gone leaves chosen whatever came to its number. The
+  choice is let go where another row stands there, and nothing is touched where
+  the same does, so a screen reader is not told of it at each poll.
+  `fzn_keep_answer`, the status line's, is unchanged.
+- **What a person sees of it:** a heading, a device, a subject or a settings'
+  group somebody folded stays folded across a poll, which opened it again each
+  time; a name looked for among the conversations is shown whatever is folded.
+  The conversations' headings have names of their own to be known by: qtkit
+  gives rows of no name each other's state when their number changes. The
+  traffic view's own note of what was open went.
+- **`qtkit_say_when_empty` in Send to**, where a name nobody has left a blank
+  rectangle. The other lists have a line that says why they are empty.
+- **`qtkit_readable` for the ground of a contact's initial**, in place of the
+  conversations view's own copy of the luminance.
+- `qtkit_contrast` is a source of its own, which qtkit's style and lists need:
+  a consumer that names qtkit's sources adds it.
+
+**Looked at and not changed.** No view here is in a `qtkit_page_stack`, and none
+is or makes a dialog of its own beside Qt's file dialog, so
+`qtkit_own_heading` is a host's to set. `gui/contrast.h` stays: its bubbles and
+its dim words are measured on two grounds at once. "Nobody." in who has read a
+line stays a row, since it has the keyboard and is read aloud.
+
+**Rejected.** Letting go of a table's choice before every refill, by which
+qtkit's class alone would do: the same row is then told of again at each poll.
+
+**Tests.** A row come above the one chosen, that one gone, and nothing moved
+(`objects_view_test`, `alarms_view_test`); a heading folded across a poll, across
+one more heading, and opened for a name looked for (`conversations_view_test`);
+a branch folded (`forks_view_test`, `work_view_test`, `settings_view_test`); Send
+to narrowed to nothing (`share_view_test`); a finger held through qtkit
+(`conversation_view_test`, `estate_tree_test`); one of two rows of one note or
+machine gone (`agenda_view_test`, `alarms_view_test`). The entries whose code is
+now qtkit's went from `tool/sabotage.py`, seven came.
+
+**Left.** The estate tree, the photographs, the music, the tasks, the notebook
+and the duplicates keep their own place, by more than a row's key, and were not
+moved. A phone has not been tried here.

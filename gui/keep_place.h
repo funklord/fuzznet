@@ -1,20 +1,22 @@
-/* A PERSON'S PLACE IN A LIST, KEPT ACROSS A REFRESH, sec 1225.
+/* THE ROW A PERSON HAS CHOSEN, FOR A VIEW THAT ACTS BY ITS NUMBER, sec 1225.
  *
- * Every view here refreshes by clearing its tables and filling them again,
- * and a host refreshes on its own clock -- fuzzypickles every two seconds
- * while a page shows. Each refresh dropped the row the person had chosen
- * (and with it whatever the choice enabled: Advertise, Ask, Show on a map)
- * and threw the reader back to the top of the list. fuzzypickles put the
- * row back by its cells and kept each table's scroll value around every
- * refresh, in each page it hosted a view in; this is that, once, in the
- * view.
+ * Every view here refreshes by filling its lists again, and a host refreshes
+ * on its own clock -- fuzzypickles every two seconds while a page shows. What
+ * a reader had -- the row and the cell, the branches folded, the scroll -- is
+ * kept across that by qtkit_keep_place, and a view that asks no more uses it
+ * itself (sec 2176). This is what it leaves to us:
  *
- * Made before the table is cleared, it notes the chosen row's KEY -- the
- * text of one column, or a value under a role -- and the scroll position.
- * restore(), after the refill, chooses the row holding that key again,
- * wherever it now is, and puts the scroll back; the destructor restores
- * if nobody did. A key no longer there chooses nothing, which is the
- * honest answer: the thing chosen has gone.
+ * - restore() says WHICH ROW is chosen again, or -1, for a view that shows a
+ *   detail of it or enables what may be done with it, and had_choice() whether
+ *   there was one;
+ * - a TABLE FILLED IN PLACE, by setRowCount() and setItem(): its choice stands
+ *   on the row's number, and qtkit's is for a list cleared first. A row come
+ *   above the chosen one left both chosen, and one gone left whatever had
+ *   come to its place. So the choice is let go where another row stands there.
+ *   Where the same does, nothing is touched, and a screen reader is not told
+ *   of the row again at every refresh.
+ *
+ * One row at a time: a list where several are chosen is qtkit's.
  *
  * fzn_keep_answer, below, does the same for the status line.
  * A refill held while a press is down on the list, or a menu is open, is
@@ -26,28 +28,20 @@
 #ifndef FZN_GUI_KEEP_PLACE_H
 #define FZN_GUI_KEEP_PLACE_H
 
-#include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QItemSelectionModel>
 #include <QLabel>
-#include <QScrollBar>
 #include <QVariant>
+
+#include <qtkit/qtkit_list.h>
 
 class fzn_keep_place {
 public:
 	explicit fzn_keep_place(QAbstractItemView *view, int column = 0, int role = Qt::DisplayRole)
-	        : m_view(view), m_column(column), m_role(role)
+	        : m_view(view), m_column(column), m_role(role), m_place(view, column, role)
 	{
-		if (!m_view || !m_view->model())
-			return;
-		const QModelIndex at = m_view->currentIndex();
-		const bool chosen = at.isValid() && m_view->selectionModel()
-		                    && m_view->selectionModel()->isSelected(at);
-		if (chosen) {
-			m_key = m_view->model()->index(at.row(), m_column, at.parent()).data(m_role);
-			m_at_column = at.column();
-		}
-		m_scroll = m_view->verticalScrollBar() ? m_view->verticalScrollBar()->value() : 0;
+		if (row() >= 0)
+			m_key = key();
 	}
 
 	~fzn_keep_place() { restore(); }
@@ -55,32 +49,21 @@ public:
 	fzn_keep_place(const fzn_keep_place &) = delete;
 	fzn_keep_place &operator=(const fzn_keep_place &) = delete;
 
-	/* Choose the kept key's row again and put the scroll back. The row it
-	 * chose, under its own parent, or -1; again after the first call, the
-	 * same answer. */
+	/* The place put back. The row chosen again, under its own parent, or
+	 * -1; after the first call, the same answer. */
 	int restore()
 	{
-		if (m_done || !m_view || !m_view->model())
+		if (m_done || !m_view || !m_view->selectionModel())
 			return m_row;
 		m_done = true;
-		if (m_key.isValid()) {
-			const QModelIndex row = find(QModelIndex());
-			/* IN THE CELL IT WAS IN: put back in the first, a person moving
-			 * along a row by the keyboard was sent to its start at every
-			 * refresh (fuzzypickles' a11y walk). */
-			const QModelIndex at = row.isValid() && m_at_column < m_view->model()->columnCount(row.parent())
-			                               ? row.siblingAtColumn(m_at_column)
-			                               : row;
-			if (at.isValid()) {
-				m_view->setCurrentIndex(at);
-				m_row = at.row();
-			}
-		}
-		/* The geometry first: a scroll bar's range is set when the items
-		 * are laid out, and a value past it now would be cut to the top. */
-		m_view->doItemsLayout();
-		if (m_view->verticalScrollBar())
-			m_view->verticalScrollBar()->setValue(m_scroll);
+		if (had_choice() && key() != m_key)
+			m_view->selectionModel()->reset();
+		m_place.restore();
+		m_row = had_choice() ? row() : -1;
+		/* ONE OF TWO CALLED THE SAME, and another row than it was. */
+		if (m_row >= 0)
+			m_view->selectionModel()->select(m_view->currentIndex(),
+			                                 QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 		return m_row;
 	}
 
@@ -88,26 +71,19 @@ public:
 	bool had_choice() const { return m_key.isValid(); }
 
 private:
-	/* The first row under PARENT, at any depth, holding the key: a list
-	 * kept under headings -- conversations under People and Groups -- has
-	 * its rows one level down. Column 0 of that row. */
-	QModelIndex find(const QModelIndex &parent) const
+	/* The row chosen now, and what it is known by. */
+	int row() const
 	{
-		const QAbstractItemModel *model = m_view->model();
-		for (int r = 0; r < model->rowCount(parent); r++) {
-			if (model->index(r, m_column, parent).data(m_role) == m_key)
-				return model->index(r, 0, parent);
-			const QModelIndex below = find(model->index(r, 0, parent));
-			if (below.isValid())
-				return below;
-		}
-		return QModelIndex();
+		const QModelIndex at = m_view ? m_view->currentIndex() : QModelIndex();
+		return at.isValid() && m_view->selectionModel()->isSelected(at) ? at.row() : -1;
 	}
+	QVariant key() const { return m_view->currentIndex().siblingAtColumn(m_column).data(m_role); }
 
 	QAbstractItemView *m_view;
 	int m_column, m_role;
 	QVariant m_key;
-	int m_scroll = 0, m_row = -1, m_at_column = 0;
+	qtkit_keep_place m_place;
+	int m_row = -1;
 	bool m_done = false;
 };
 

@@ -81,7 +81,7 @@ bool fzn_people_view::refresh()
 
 	/* THE ROW CHOSEN AND THE SCROLL KEPT across a refresh, sec 1732: a
 	 * host refreshes the page shown every poll. By the item's id. */
-	fzn_keep_place kept(m_list, 0, Qt::UserRole);
+	qtkit_keep_place kept(m_list, 0, Qt::UserRole);
 	m_list->clear();
 	m_merge->setEnabled(false);
 	if (fzn_rpc_people(&m_rpc->c, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
