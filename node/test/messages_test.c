@@ -1955,6 +1955,13 @@ static void test_a_cut_keeps_a_line_whole(void)
 	*at = held;
 	CHECK(fzn_node_messages_cut_point(&A.nm, A.pub, 0u) == 1u,
 	      "a record younger than the window's edge went");
+	/* A STREAM TAKEN BACK, sec 2184: read on from there, in this run and the next, and
+	 * one that reached no further is left. */
+	CHECK(fzn_node_messages_back(&A.nm, A.pub, held + 5u) && *at == held
+	              && fzn_messages_taken_in(&A.nm.m, A.pub) == held
+	              && fzn_node_messages_back(&A.nm, A.pub, first - 1u) && *at == first - 1u
+	              && fzn_messages_taken_in(&A.nm.m, A.pub) == first - 1u && !fzn_node_messages_keys_left(&A.nm),
+	      "a stream taken back was not to be taken in from there");
 }
 
 /* ---- delivery to a contact, sec 613 ----------------------------------------- */

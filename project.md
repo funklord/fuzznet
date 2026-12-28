@@ -88466,6 +88466,8 @@ both have everything.
 **At a start in place**, as everything that reads a stream by its numbers does so
 from its base then. Every step leaves the state directory such that a start cut
 short is gone on from, and neither the note nor what is aside is in a backup.
+(The conversations do not read from the base at a start, sec 2170, and a third
+device takes a stream back with no start: sec 2184 tells every reader.)
 
 **Rejected:** merging two lines of one stream. A record names the one before it by
 hash, so the later line cannot stand beside the true one: it is new records
@@ -109885,3 +109887,32 @@ off for a week, and it is what the person is writing on.
 had back from another and its new one had by both, over a start, and a month let go; a second kept
 beside the first, a fifth and a key of zeros refused. `keys_fuzz` (3000 cases) with up to four a
 place. `live_restored_third.py` a. Sabotage: five entries.
+
+### Readers of a stream that was taken back (sec 2184)
+
+**Why.** A stream taken back (sec 1764, and by a third device, sec 1780) brings other records under
+the numbers of those that went. What reads a stream by its numbers kept its place: the notes and
+the catalogue in memory, the conversations in their store. So everything the restored host had
+written before it was lost, which comes again under numbers already passed, was in the journal of
+the third device and in no list of it. A start mended the first two, a conversation's marks never.
+
+- **As a stream is taken back, each reader is told to where** (`stream_back`): the notes and the
+  catalogue read it again from there, the conversations go on from there, over a start too. This
+  host's own conversations are told at the start that takes its streams back.
+- **A line under a number another line had is kept beside it.** The line that went is on this
+  device alone until the mending brings it again, under another number; written over, it would be
+  gone where the mending never comes. Its place in the lists, what is owed for it and its mark
+  move with it, and the row's number is the new line's.
+
+**Rejected.** *Letting what went go as the stream is taken back*: it is what a person wrote or was
+sent. *Reading every stream from its beginning at each parting*: seconds of a loop, for a tail.
+
+**What the conversations have beside it.** A line that is missing comes by the buckets (sec 565) all
+the same, so what was lost of them for good was what is no line: that one was read, taken back or
+delivered. Notes and claims have no such second way.
+
+**Tests.** `messages_test` in `messages/`: a line under another's number, both listed, owed and found,
+over a start; in `node/` the place taken back, in this run and the next. `live_restored_third.py`:
+three hosts, a with nothing of the three streams written at the backup and b with one of each, all
+of it on all three, one start to mend it, and a line read before the loss read on all. Sabotage:
+seven entries.

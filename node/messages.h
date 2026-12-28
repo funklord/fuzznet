@@ -338,6 +338,10 @@ fzn_messages_err_t fzn_node_messages_retell(fzn_node_messages_t *nm,
 void fzn_node_messages_skip(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN],
                             uint64_t to);
 
+/* `device`'s STREAM TAKEN BACK to end at `to`, sec 2184: what comes after it is taken in
+ * from there, over all runs. 1, or 0 where the store would not say so. */
+int fzn_node_messages_back(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN], uint64_t to);
+
 /* WHERE `device`'S CONVERSATIONS STREAM MAY BE CUT, sec 548: below the first
  * record issued at or after `older_than_ms`, no further than this run has
  * absorbed, and never between a line's parts -- a line's first part is read

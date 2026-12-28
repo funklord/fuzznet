@@ -533,6 +533,23 @@ void fzn_node_messages_skip(fzn_node_messages_t *nm, const uint8_t device[FZN_PU
 			nm->cursors[k].at = to;
 }
 
+int fzn_node_messages_back(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN], uint64_t to)
+{
+	size_t k;
+
+	if (!nm || !device)
+		return 0;
+	for (k = 0; k < nm->n_cursors; k++)
+		if (same_key(nm->cursors[k].key, device)) {
+			fzn_node_message_cursor_t *c = &nm->cursors[k];
+
+			c->at = c->at > to ? to : c->at;
+			c->upto = c->upto > to ? to : c->upto;
+			c->noted = c->noted > to ? to : c->noted;
+		}
+	return fzn_messages_taken_back(&nm->m, device, to) == FZN_MESSAGES_OK;
+}
+
 uint64_t fzn_node_messages_cut_point(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN],
                                      uint64_t older_than_ms)
 {

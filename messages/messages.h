@@ -668,6 +668,12 @@ fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t
                                           uint64_t to, size_t cap, fzn_messages_seen_fn seen, void *ctx);
 uint64_t fzn_messages_taken_in(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN]);
 
+/* `device`'S STREAM WAS TAKEN BACK to end at `to` (`fzn_node_journal_take_back`), sec
+ * 2184: what comes after it is other records under the numbers of those that went, to be
+ * taken in as new. The lines that went stay kept -- a mending brings each again, and
+ * finds it kept -- and where another line comes under the number of one, both are. */
+fzn_messages_err_t fzn_messages_taken_back(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t to);
+
 /*
  * ABSORB what every device's stream gained since `at` -- one entry per
  * device, parallel to `devices`, 0 to read from the beginning -- merged

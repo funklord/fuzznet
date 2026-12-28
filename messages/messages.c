@@ -1692,6 +1692,21 @@ static int entry_put(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, len);
 }
 
+/* `e` written at place `i`, whole. */
+static int entry_write(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i, const entry_t *e)
+{
+	uint8_t b[ENTRY_LEN];
+
+	memcpy(b, e->device, FZN_PUBKEY_LEN);
+	fzn_put_be64(b + ENTRY_SEQ, e->seq);
+	b[ENTRY_DIRECTION] = (uint8_t)(e->direction | (e->let_go ? ENTRY_LET_GO : 0u));
+	memcpy(b + ENTRY_ID, e->id, FZN_MESSAGE_ID_LEN);
+	fzn_put_be32(b + ENTRY_EPOCH, e->epoch);
+	b[ENTRY_SIZE] = (uint8_t)(e->size >> 8);
+	b[ENTRY_SIZE + 1u] = (uint8_t)e->size;
+	return entry_put(m, contact, i, b);
+}
+
 /* WHERE A LINE ITS WRITER STAMPED `stime` GOES, ordered by (that stamp,
  * its direction, its id): what the line itself carries, so the same on
  * every host. 1 when it goes before the line `b`.
@@ -2411,6 +2426,99 @@ static int owed_built(const fzn_messages_t *m)
 	return load_number(m, "owedv", NOBODY) == 1u;
 }
 
+/* ---- a line whose number another record took, sec 2184 -------------------- */
+
+/* A DEVICE PUT BACK FROM A BACKUP writes under numbers it had used before, and once
+ * it is mended (`node/mend.h`) those are the lines of before again: so one number is
+ * two lines, and a line's row is kept by its number. The one there goes to a place no
+ * record can have, one of these, whatever then takes the number. */
+#define ROW_MOVED (UINT64_C(1) << 63)
+#define ROW_MOVED_STEP (UINT64_C(1) << 56)
+#define ROW_MOVED_TIMES 64u
+
+/* EVERY LINE'S ORDER, `device`'s line at `seq` said to be at `to`: from the newest, as
+ * what a mending moves is of late. One not there is one its append never came to. */
+static int all_moved(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, uint64_t to)
+{
+	uint8_t row[FZN_PUBKEY_LEN], chunk[ALL_CHUNK_BYTES], its[FZN_PUBKEY_LEN];
+	uint64_t k, held = 0;
+	size_t len = 0;
+
+	for (k = load_number(m, "allsl", NOBODY); k > 0u; k--)
+		if (all_entry(m, k - 1u, its, &held) && held == seq && memcmp(its, device, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (k == 0u)
+		return 1;
+	k--;
+	all_held.valid = 0;
+	if (!index_row(m, "allslchk", NOBODY, (uint32_t)(k / FZN_MESSAGES_INDEX_CHUNK), row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk), &len)
+	    || len < ((size_t)(k % FZN_MESSAGES_INDEX_CHUNK) + 1u) * ALL_ENTRY_LEN)
+		return 0;
+	fzn_put_be64(chunk + (size_t)(k % FZN_MESSAGES_INDEX_CHUNK) * ALL_ENTRY_LEN + FZN_PUBKEY_LEN, to);
+	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, len);
+}
+
+/* THE ROW AT `device`'s `seq` LEFT FREE for the line (`contact`, `direction`, `id`):
+ * another line's there moved, its text and all that names it. The row first and the
+ * line's mark last, which is what finds it, so a crash between is taken up again by
+ * the next to ask; the old row stays until it is written over. */
+static int row_freed(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                     const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, uint8_t direction,
+                     const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	static uint8_t buf[STORED_MAX], other[STORED_MAX];
+	uint8_t act[8], owed[OWED_ENTRY_LEN];
+	uint64_t to = seq | ROW_MOVED, place, p;
+	unsigned times;
+	stored_t s, there;
+	known_t k;
+	entry_t e;
+
+	if (!stored_load(m, device, seq, buf, &s)
+	    || (s.direction == direction && memcmp(s.id, id, FZN_MESSAGE_ID_LEN) == 0
+	        && memcmp(s.contact, contact, FZN_PUBKEY_LEN) == 0))
+		return 1;
+	/* NOTHING NAMES IT HERE any more, or it was moved when a crash came: its mark says. */
+	if (!known_load(m, s.contact, s.direction, s.id, &k)
+	    || (k.seq && (k.seq != seq || memcmp(k.device, device, FZN_PUBKEY_LEN) != 0)))
+		return 1;
+	for (times = 0; times < ROW_MOVED_TIMES && stored_load(m, device, to, other, &there); times++) {
+		if (there.direction == s.direction && memcmp(there.id, s.id, FZN_MESSAGE_ID_LEN) == 0
+		    && memcmp(there.contact, s.contact, FZN_PUBKEY_LEN) == 0)
+			break;
+		to += ROW_MOVED_STEP;
+	}
+	if (times == ROW_MOVED_TIMES)
+		return 0;
+	s.seq = to;
+	if (!stored_save(m, &s) || !all_moved(m, device, seq, to))
+		return 0;
+	if (entry_find(m, s.contact, s.direction, s.id, &place, &e)) {
+		/* CLEARED WITH ALL UP TO A NUMBER, sec 2159, which this one no longer
+		 * says: let go by name. */
+		if (cleared_act(m, s.contact, device, seq, act)) {
+			if (!let_go_mark(m, s.contact, s.direction, s.id, act))
+				return 0;
+			e.let_go = 1;
+		}
+		e.seq = to;
+		if (!entry_write(m, s.contact, place, &e))
+			return 0;
+	}
+	if (s.direction == FZN_MESSAGE_OUT && owed_place(m, s.contact, s.id, &p)) {
+		if (!owed_entry(m, p, owed))
+			return 0;
+		fzn_put_be64(owed + OWED_SEQ, to);
+		if (!owed_entry_put(m, p, owed))
+			return 0;
+	}
+	(void)known_load(m, s.contact, s.direction, s.id, &k);
+	memcpy(k.device, device, FZN_PUBKEY_LEN);
+	k.seq = to;
+	return known_save(m, s.contact, s.direction, s.id, &k);
+}
+
 /* KEEP A LINE: its row, then its index entry, once -- a line another device
  * wrote first is already kept, under that device's place. `held` of its
  * parts are given in `body`, all of them or none; a trimmed month's line
@@ -2455,7 +2563,7 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	 * names a line nothing keeps. Between them, one of this user's lines
 	 * not settled is put among those still to settle (sec 1989) -- and a
 	 * store's first line says the set stands for every line from here. */
-	if (!stored_keep(m, &s))
+	if (!row_freed(m, contact, device, seq, last->direction, last->id) || !stored_keep(m, &s))
 		return 0;
 	if (!owed_built(m) && load_number(m, "convs", NOBODY) == 0u
 	    && (!save_number(m, "owedv", NOBODY, 1u) || !save_number(m, "lineids", NOBODY, 1u)
@@ -3162,6 +3270,13 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 uint64_t fzn_messages_taken_in(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN])
 {
 	return ready(m) && device ? cursor_of(m, device) : 0u;
+}
+
+fzn_messages_err_t fzn_messages_taken_back(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t to)
+{
+	if (!ready(m) || !device)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	return cursor_of(m, device) <= to || set_cursor(m, device, to) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 }
 
 fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t *at,
@@ -5346,6 +5461,17 @@ static const cleared_t *cleared_by(const fzn_messages_t *m, const uint8_t contac
 	return NULL;
 }
 
+/* THE FIRST OF THE CLEAR that let go what `device` wrote at `seq`: 1, or 0 with none. */
+static int cleared_act(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                       const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, uint8_t act[8])
+{
+	const cleared_t *c = cleared_by(m, contact, FZN_MESSAGE_PLACE_DEVICE, device, seq);
+
+	if (c)
+		memcpy(act, c->act, 8u);
+	return c != NULL;
+}
+
 /* WHEN `contact` WAS LAST CLEARED, ms: calls that ended by then went too. */
 static uint64_t cleared_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN])
 {
@@ -5586,18 +5712,12 @@ static int due_drop(const fzn_messages_t *m, uint32_t k)
 static int entry_say(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i, const entry_t *e,
                      int on)
 {
-	uint8_t b[ENTRY_LEN];
+	entry_t said = *e;
 
 	if (e->let_go == (on != 0))
 		return 1;
-	memcpy(b, e->device, FZN_PUBKEY_LEN);
-	fzn_put_be64(b + ENTRY_SEQ, e->seq);
-	b[ENTRY_DIRECTION] = (uint8_t)(e->direction | (on ? ENTRY_LET_GO : 0u));
-	memcpy(b + ENTRY_ID, e->id, FZN_MESSAGE_ID_LEN);
-	fzn_put_be32(b + ENTRY_EPOCH, e->epoch);
-	b[ENTRY_SIZE] = (uint8_t)(e->size >> 8);
-	b[ENTRY_SIZE + 1u] = (uint8_t)e->size;
-	return entry_put(m, contact, i, b);
+	said.let_go = on != 0;
+	return entry_write(m, contact, i, &said);
 }
 
 /* THE LINE'S ENTRY SAID LET GO, or not: 1 where one is, 0 where none is, -1 where

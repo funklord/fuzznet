@@ -940,6 +940,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
                           size_t cap);
 static void index_catalog(void);
 static void catalog_skip(const uint8_t *issuer, uint64_t to);
+static void catalog_back(const uint8_t *issuer, uint64_t to);
 /* `fetch lan`, sec 624: its probes sent, how many, and why none. */
 static size_t lan_probe(const char **why, char *address, size_t address_cap);
 /* WHEN THE LAST PROBES WENT, seconds, for `get lan` (sec 659). */
@@ -10528,6 +10529,27 @@ static void twin_met(const fzn_fork_follow_t *f, const char *host)
 		    who, host, (unsigned long)f->n);
 }
 
+/* A STREAM TAKEN BACK to end at `to`, sec 2184: what is read of it into an index goes on
+ * from there, as other records come under the numbers of those let go. Left where it was,
+ * a reader passed over as many of them as had gone: for good, where it keeps its place
+ * over a start as the messages' does, and until the next one where it does not. */
+static void stream_back(const uint8_t *issuer, uint32_t stream, uint64_t to)
+{
+	size_t k;
+
+	if (stream == FZN_NOTE_STREAM)
+		for (k = 0; k < n_notes_cursors; k++)
+			if (memcmp(notes_cursors[k].key, issuer, FZN_PUBKEY_LEN) == 0 && notes_cursors[k].at > to)
+				notes_cursors[k].at = to;
+	if (stream == FZN_CATALOG_STREAM)
+		catalog_back(issuer, to);
+	if (stream == FZN_MESSAGE_STREAM && messages_on && !fzn_node_messages_back(&node_messages, issuer, to))
+		say(FZN_ENTRY_WARNING, "messages",
+		    "a conversations stream was taken back to %llu, and that would not keep: lines of it may be missing "
+		    "here until its host writes them again",
+		    (unsigned long long)to);
+}
+
 /* ONE FOLLOWED, said: a line followed is pulled in a round at once. */
 static void journal_followed(struct journal_talk *jt)
 {
@@ -10547,6 +10569,7 @@ static void journal_followed(struct journal_talk *jt)
 		    "stream %lu of %s... followed past a fork as %s has it: every act of the line held here "
 		    "is in it, and more; taken back to %llu",
 		    (unsigned long)f->stream, who, jt->m.host, (unsigned long long)f->apart);
+		stream_back(f->issuer, f->stream, f->apart);
 		object_round_due = 1;
 	} else {
 		say(f->result == FZN_FORK_FOLLOW_KEPT ? FZN_ENTRY_INFO : FZN_ENTRY_DEBUG, "journal",
@@ -34461,6 +34484,12 @@ static void catalog_skip(const uint8_t *issuer, uint64_t to)
 	(void)to;
 }
 
+static void catalog_back(const uint8_t *issuer, uint64_t to)
+{
+	(void)issuer;
+	(void)to;
+}
+
 static void index_catalog(void)
 {
 }
@@ -34491,6 +34520,16 @@ static void catalog_skip(const uint8_t *issuer, uint64_t to)
 	                                   NULL);
 
 	if (c && c->at < to)
+		c->at = to;
+}
+
+static void catalog_back(const uint8_t *issuer, uint64_t to)
+{
+	struct catalog_cursor *c = key_row((void **)&catalog_cursors, &n_catalog_cursors,
+	                                   &catalog_cursors_cap, sizeof(*catalog_cursors), issuer, 0,
+	                                   NULL);
+
+	if (c && c->at > to)
 		c->at = to;
 }
 
@@ -68807,6 +68846,11 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				                           &hash_ops, estate_ms)
 				    == FZN_MESSAGES_OK) {
 					messages_on = 1;
+					/* TAKEN BACK AT THIS START to be mended, sec 2184: before
+					 * any of the true line is learnt. */
+					stream_back(identity.pubkey, FZN_MESSAGE_STREAM,
+					            fzn_node_journal_received(&node_journal, identity.pubkey,
+					                                      FZN_MESSAGE_STREAM));
 #ifdef FZND_SEARCH
 					node_search.messages = &node_messages;
 					node_search.user = &node_apply.root;
