@@ -164,7 +164,7 @@ size_t fzn_node_members_answer(const fzn_node_config_t *config, const fzn_node_p
 static int proves(const uint8_t *key, const uint8_t *hops, size_t hop_count,
                   const uint8_t root[FZN_PUBKEY_LEN], const fzn_cap_id_t *capability,
                   uint64_t now, const fzn_sign_ops_t *sign,
-                  const fzn_revocation_store_t *revocations)
+                  const fzn_revocation_store_t *revocations, uint64_t *lapses_at)
 {
 	fzn_chain_hop_t views[FZN_CHAIN_MAX_HOPS];
 	fzn_chain_t verdict;
@@ -173,10 +173,13 @@ static int proves(const uint8_t *key, const uint8_t *hops, size_t hop_count,
 	for (h = 0; h < hop_count; h++)
 		if (fzn_hop_open(hops + (h * FZN_HOP_LEN), FZN_HOP_LEN, &views[h]) != FZN_CHAIN_OK)
 			return 0;
-	return fzn_chain_verify(views, hop_count, root, capability, now, sign, revocations, NULL,
-	                        &verdict)
-	               == FZN_CHAIN_OK
-	       && memcmp(verdict.grantee, key, FZN_PUBKEY_LEN) == 0;
+	if (fzn_chain_verify(views, hop_count, root, capability, now, sign, revocations, NULL, &verdict)
+	            != FZN_CHAIN_OK
+	    || memcmp(verdict.grantee, key, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	if (verdict.expires_at != FZN_NO_EXPIRY && (*lapses_at == FZN_NO_EXPIRY || verdict.expires_at < *lapses_at))
+		*lapses_at = verdict.expires_at;
+	return 1;
 }
 
 /* ---- the pull as steps, sec 636 ------------------------------------------ */
@@ -222,6 +225,7 @@ fzn_node_members_err_t fzn_node_members_pull_begin(
 	p->revocations = revocations;
 	p->out = out;
 	p->cap = cap;
+	p->lapses_at = FZN_NO_EXPIRY;
 	p->phase = MEMBERS_PAGING;
 	members_query(p, request, request_len);
 	return FZN_NODE_MEMBERS_OK;
@@ -251,13 +255,50 @@ fzn_node_members_err_t fzn_node_members_pull_begin_sums(
 		memset(known_listed, 0, n_known);
 	memcpy(p->self, self, FZN_PUBKEY_LEN);
 	memcpy(p->server, server, FZN_PUBKEY_LEN);
-	p->buckets = fzn_buckets_for(n_known, FZN_NODE_MEMBERS_BUCKET_KEYS, FZN_NODE_MEMBERS_BUCKETS_MAX);
+	p->buckets = fzn_buckets_even(n_known, FZN_NODE_MEMBERS_LISTED_LEN, FZN_NODE_MEMBERS_BUCKETS_MAX);
 	(void)fzn_members_wire_fzn_members_sums_query_build(request, FZN_NODE_MEMBERS_SUMS_QUERY_LEN, FZN_CMD_MEMBERS,
 	                                                    FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_SUMS_QUERY,
 	                                                    (uint16_t)p->buckets, self, &wrote);
 	*request_len = FZN_NODE_MEMBERS_SUMS_QUERY_LEN;
 	p->phase = MEMBERS_SUMS;
 	return FZN_NODE_MEMBERS_OK;
+}
+
+size_t fzn_node_members_sums_expected(const uint8_t (*known)[FZN_PUBKEY_LEN], size_t n_known,
+                                      const uint8_t server[FZN_PUBKEY_LEN], const uint8_t *request, size_t request_len,
+                                      uint8_t *reply, size_t reply_cap)
+{
+	static uint8_t sums[FZN_NODE_MEMBERS_BUCKETS_MAX * FZN_BUCKET_SUM_LEN];
+	const uint8_t *asker;
+	uint32_t buckets, wrote = 0;
+	size_t i, total = 0;
+	situ_msg_t m;
+	situ_view_t q;
+
+	if ((!known && n_known) || !server || !request || request_len != FZN_NODE_MEMBERS_SUMS_QUERY_LEN || !reply)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_members_wire_fzn_members_sums_query_view(&m, 0u, &q) != SITU_OK
+	    || fzn_members_wire_fzn_members_sums_query_validate(q) != SITU_OK)
+		return 0;
+	buckets = fzn_members_wire_fzn_members_sums_query_buckets_get(q);
+	asker = fzn_members_wire_fzn_members_sums_query_asker_ptr(q);
+	if (!fzn_buckets_valid(buckets, FZN_NODE_MEMBERS_BUCKETS_MAX))
+		return 0;
+	memset(sums, 0, (size_t)buckets * FZN_BUCKET_SUM_LEN);
+	for (i = 0; i < n_known; i++) {
+		if (memcmp(known[i], asker, FZN_PUBKEY_LEN) == 0 || memcmp(known[i], server, FZN_PUBKEY_LEN) == 0)
+			continue;
+		fzn_bucket_sum_add(sums + (size_t)fzn_bucket_of(known[i], 0u, buckets) * FZN_BUCKET_SUM_LEN, known[i]);
+		total++;
+	}
+	return fzn_members_wire_fzn_members_sums_build(reply, reply_cap > UINT32_MAX ? UINT32_MAX : (uint32_t)reply_cap,
+	                                               FZN_CMD_MEMBERS, FZN_MEMBERS_WIRE_FZN_MEMBERS_TYPE_MEMBERS_SUMS,
+	                                               (uint16_t)(total > 0xffffu ? 0xffffu : total), sums,
+	                                               buckets * FZN_BUCKET_SUM_LEN, &wrote)
+	                       == SITU_OK
+	               ? wrote
+	               : 0u;
 }
 
 /* SUMMED HERE as the peer sums: what this host holds proved, itself and the
@@ -437,7 +478,7 @@ fzn_node_members_err_t fzn_node_members_pull_step(fzn_node_members_pulling_t *p,
 			have = memcmp(p->out[k], key, FZN_PUBKEY_LEN) == 0;
 		if (!have) {
 			if (!proves(key, situ_base(h), hop_count, p->root,
-			            p->capability, p->now, p->sign, p->revocations)
+			            p->capability, p->now, p->sign, p->revocations, &p->lapses_at)
 			    || !members_room(p))
 				p->refused++;
 			else

@@ -36,6 +36,19 @@ static inline int fzn_buckets_valid(uint32_t buckets, uint32_t max)
 	return buckets >= 1u && buckets <= max && (buckets & (buckets - 1u)) == 0u;
 }
 
+/* HOW MANY BUCKETS for `n` items that take `each` bytes to list, where few
+ * differ, sec 2174: as many as make the sums and one bucket's items about the
+ * same bytes, so one that differs costs by the square root of `n`, where a fixed
+ * number of items a bucket cost by `n`. A power of two from 1 to `max`. */
+static inline uint32_t fzn_buckets_even(size_t n, size_t each, uint32_t max)
+{
+	uint32_t b = 1u;
+
+	while (b < max && (uint64_t)b * b * FZN_BUCKET_SUM_LEN < (uint64_t)n * each)
+		b *= 2u;
+	return b;
+}
+
 /* HOW MANY BUCKETS for `n` items, about `per` a bucket: the smallest power
  * of two at least n / per, from 1 to `max`. */
 static inline uint32_t fzn_buckets_for(size_t n, size_t per, uint32_t max)

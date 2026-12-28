@@ -1,0 +1,42 @@
+# situ capability map v1
+# schema: opening_wire.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct fzn_opening_answer size=8..68719476803 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_opening_answer.version             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_answer.type                offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_answer.count               offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_answer.said                offset=AbsoluteStatic(0x03) size=Bounded(5, 68719476800) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_opening_answer.said[]              offset=FrameStatic(0x00) size=Bounded(5, 4294967300) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_opening_answer.said[].how          offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_answer.said[].len          offset=FrameStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_opening_answer.said[].bytes        offset=FrameStatic(0x05) size=Bounded(0, 4294967295) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_opening_ask size=20..2066 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_opening_ask.expect                 offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_opening_ask.len                    offset=AbsoluteStatic(0x10) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_opening_ask.request                offset=AbsoluteStatic(0x12) size=Bounded(2, 2048) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_opening_query size=23..33059 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_opening_query.version              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_query.type                 offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_query.count                offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_query.asks                 offset=AbsoluteStatic(0x03) size=Bounded(20, 33056) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_opening_query.asks[]               offset=FrameStatic(0x00) size=Bounded(20, 2066) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_opening_query.asks[].expect        offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_opening_query.asks[].len           offset=FrameStatic(0x10) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_opening_query.asks[].request       offset=FrameStatic(0x12) size=Bounded(2, 2048) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_opening_said size=5..4294967300 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_opening_said.how                   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_opening_said.len                   offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_opening_said.bytes                 offset=AbsoluteStatic(0x05) size=Bounded(0, 4294967295) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting

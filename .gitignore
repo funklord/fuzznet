@@ -439,6 +439,7 @@ __pycache__/
 /node/test/types_test
 /node/test/meter_test
 /node/test/rule_load_test
+/node/test/opening_test
 /node/test/rule_budget_test
 /node/test/sync_load_test
 /node/test/round_parts_test
@@ -535,6 +536,7 @@ __pycache__/
 /wire/test/login1_reply_vectors
 /wire/test/lost_row_vectors
 /wire/test/rule_load_row_vectors
+/wire/test/opening_wire_vectors
 /wire/test/backup_file_vectors
 /wire/test/file_catalog_row_vectors
 /wire/test/catalog_sync_vectors

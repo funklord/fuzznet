@@ -1,0 +1,52 @@
+// A round's first questions to one peer in one message, and its answers:
+// project.md sec 2174. node/opening.c writes and reads both through the code
+// situ generates from this; `_wire`, so the generated file's name meets no
+// source's.
+//
+// THE FIRST BYTE IS FZN_CMD_OPENING, 34. Each question is a request as it
+// would go alone, its own first bytes included, and is answered as alone. With
+// it goes a digest of the answer the asker expects -- what it would itself
+// answer, where the two hold the same -- and an answer of that digest is said
+// to be the same in one byte rather than sent.
+//
+// A host from before this answers in words, and each question is asked alone.
+
+target buffer;
+endian big;
+
+enum fzn_opening_type : u8 {
+	query  = 1,   // "These, and what I think you will say."
+	answer = 2,   // "The same; this instead; ask that one alone."
+}
+
+struct fzn_opening_ask {
+	u8   expect[16];                   // the first bytes of the expected answer's hash; zeros for none
+	u16  len [min = 2, max = 2048];
+	u8   request[len];
+}
+
+struct fzn_opening_query {
+	u8                version [must_eq = 34];
+	fzn_opening_type  type    [must_eq = query];
+	u8                count   [min = 1, max = 16];
+	fzn_opening_ask   asks[count];
+}
+
+enum fzn_opening_how : u8 {
+	same    = 1,   // of the digest expected: no bytes
+	differs = 2,   // these bytes
+	alone   = 3,   // not answered here: no bytes
+}
+
+struct fzn_opening_said {
+	fzn_opening_how  how;
+	u32              len;
+	u8               bytes[len];
+}
+
+struct fzn_opening_answer {
+	u8                version [must_eq = 34];
+	fzn_opening_type  type    [must_eq = fzn_opening_type.answer];
+	u8                count   [min = 1, max = 16];
+	fzn_opening_said  said[count];     // in the order asked
+}

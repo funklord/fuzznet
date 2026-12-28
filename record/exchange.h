@@ -84,10 +84,6 @@ typedef enum fzn_exchange_type {
 #define FZN_EXCHANGE_BUCKETS_QUERY_LEN 4u
 #define FZN_EXCHANGE_BUCKETS_HEAD_LEN 8u
 #define FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN (10u + FZN_BUCKET_SUM_WANTED_LEN)
-/* POSITIONS A BUCKET, about, where the asker picks how many buckets: a
- * bucket that differs costs its positions, and the sums one in this many. */
-#define FZN_EXCHANGE_BUCKET_POSITIONS 8u
-
 /* The smallest reply buffer either side may use: one whole record and its
  * length in a RECORDS message. A smaller one could never carry the largest
  * record a stream may hold. */
@@ -273,7 +269,7 @@ fzn_exchange_err_t fzn_exchange_pull_step(fzn_exchange_pulling_t *p, const uint8
                                           size_t *request_len, int *done);
 
 /* THE SAME PULL, ASKING SUMS FIRST, sec 2075: the peer's sums in as many
- * buckets as this journal holds positions by FZN_EXCHANGE_BUCKET_POSITIONS;
+ * buckets as make them and one bucket's positions about as long (sec 2174);
  * where they agree with this host's, the positions there are this host's own
  * and are not sent; the others are read as a digest of those buckets alone.
  * The digest the pull then holds is the peer's whole, as a paged one is, so

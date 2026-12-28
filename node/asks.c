@@ -85,7 +85,7 @@ static uint32_t peer_of(const fzn_caller_t *caller)
  * more (sec 1168); telling it again changes nothing. */
 static void tell_part(fzn_node_asks_t *asks, fzn_node_ask_t *e, uint64_t now)
 {
-	if (fzn_caller_holds_part(e->caller, e->msg))
+	if (!e->held && fzn_caller_holds_part(e->caller, e->msg))
 		(void)situ_drive_reply_to_part_held(drive_of(asks), id_of(asks, e), (uint32_t)now);
 }
 
@@ -111,13 +111,17 @@ static situ_err_t resend(void *ctx, uint32_t id, const uint8_t *data, uint32_t l
 }
 
 /* A SLOT'S END: freed first, so a callback that asks again finds room. */
-static void finish(fzn_node_ask_t *slot, const uint8_t *reply, size_t len)
+static void finish(const fzn_node_asks_t *asks, fzn_node_ask_t *slot, const uint8_t *reply, size_t len)
 {
 	fzn_node_answered_fn done = slot->done;
 	void *ctx = slot->ctx;
 
+	if (asks->learn && reply && slot->request)
+		asks->learn(asks->known_ctx, slot->request, slot->request_len, reply, len);
 	free(slot->request);
 	slot->request = NULL;
+	free(slot->held);
+	slot->held = NULL;
 	slot->used = 0;
 	done(ctx, reply, len);
 }
@@ -133,14 +137,14 @@ static void expired(void *ctx, uint32_t id)
 	/* ITS REPLY FORGOTTEN WITH IT, sec 708: held part way it would keep its
 	 * slot, and a caller of one slot refused the next. */
 	fzn_caller_forget(e->caller, e->msg);
-	finish(e, NULL, 0);
+	finish(asks, e, NULL, 0);
 }
 
 /* ENDED HERE -- answered, or cancelled -- and so ended in the driver. */
 static void end(fzn_node_asks_t *asks, fzn_node_ask_t *e, const uint8_t *reply, size_t len)
 {
 	(void)situ_drive_reply_to_end(drive_of(asks), id_of(asks, e));
-	finish(e, reply, len);
+	finish(asks, e, reply, len);
 }
 
 void fzn_node_asks_init(fzn_node_asks_t *asks, uint8_t *reply, size_t reply_cap,
@@ -199,6 +203,8 @@ static fzn_node_ask_t *track(fzn_node_asks_t *asks, fzn_caller_t *caller, uint32
 	e->ctx = ctx;
 	e->request = NULL;
 	e->request_len = 0;
+	e->held = NULL;
+	e->held_len = 0;
 	e->again = NULL;
 	e->again_ctx = NULL;
 	e->wanted = 0;
@@ -233,6 +239,62 @@ int fzn_node_asks_await_again(fzn_node_asks_t *asks, fzn_caller_t *caller, uint3
 	return 1;
 }
 
+/* ANSWERED ALREADY, sec 2174: an entry holding a copy of the answer, nothing
+ * sent and nothing in the driver. 0 where it is not known, or has no room or
+ * memory, and it is sent. */
+static int answered_already(fzn_node_asks_t *asks, fzn_caller_t *caller, const uint8_t *request, size_t request_len,
+                            fzn_node_answered_fn done, void *ctx)
+{
+	const uint8_t *reply = NULL;
+	size_t i, len = 0;
+	fzn_node_ask_t *e;
+	uint8_t *held;
+
+	if (!asks->known)
+		return 0;
+	for (i = 0; i < FZN_NODE_ASKS_MAX && asks->entries[i].used; i++)
+		;
+	if (i == FZN_NODE_ASKS_MAX || !asks->known(asks->known_ctx, caller, request, request_len, &reply, &len) || !reply
+	    || !len || !(held = malloc(len)))
+		return 0;
+	memcpy(held, reply, len);
+	e = &asks->entries[i];
+	memset(e, 0, sizeof(*e));
+	e->caller = caller;
+	e->done = done;
+	e->ctx = ctx;
+	e->held = held;
+	e->held_len = len;
+	e->used = 1;
+	return 1;
+}
+
+/* WHAT WAS ANSWERED ALREADY, handed on: those there now, not those a callback
+ * asks for meanwhile. */
+static size_t held_told(fzn_node_asks_t *asks)
+{
+	int there[FZN_NODE_ASKS_MAX];
+	size_t i, told = 0;
+
+	for (i = 0; i < FZN_NODE_ASKS_MAX; i++)
+		there[i] = asks->entries[i].used && asks->entries[i].held;
+	for (i = 0; i < FZN_NODE_ASKS_MAX; i++) {
+		fzn_node_ask_t *e = &asks->entries[i];
+		uint8_t *held = e->held;
+		size_t len = e->held_len;
+
+		if (!there[i] || !e->used || !held)
+			continue;
+		e->held = NULL;
+		asks->known_now = 1;
+		finish(asks, e, held, len);
+		asks->known_now = 0;
+		free(held);
+		told++;
+	}
+	return told;
+}
+
 int fzn_node_asks_send(fzn_node_asks_t *asks, fzn_caller_t *caller, const uint8_t *request,
                        size_t request_len, uint64_t expires_at, unsigned timeout_ms,
                        fzn_node_answered_fn done, void *ctx)
@@ -244,8 +306,11 @@ int fzn_node_asks_send(fzn_node_asks_t *asks, fzn_caller_t *caller, const uint8_
 	/* ROOM FIRST: a request sent with nowhere to await its answer would be
 	 * answered to nobody. */
 	if (!asks || !caller || !request || !done || !asks->clock_ms || !asks->reply
-	    || fzn_node_asks_pending(asks) == FZN_NODE_ASKS_MAX
-	    || fzn_caller_send(caller, request, request_len, expires_at, &msg) != FZN_CALLER_OK)
+	    || fzn_node_asks_pending(asks) == FZN_NODE_ASKS_MAX)
+		return 0;
+	if (answered_already(asks, caller, request, request_len, done, ctx))
+		return 1;
+	if (fzn_caller_send(caller, request, request_len, expires_at, &msg) != FZN_CALLER_OK)
 		return 0;
 	/* KEPT TO SEND AGAIN, sec 737. Without the memory it is awaited all the
 	 * same, only not resent. */
@@ -318,7 +383,7 @@ size_t fzn_node_asks_ready(fzn_node_asks_t *asks, int fd)
 		            != SITU_OK
 		    || (e = entry_by_id(asks, id)) == NULL || e->caller != caller)
 			continue;
-		finish(e, asks->reply, len);
+		finish(asks, e, asks->reply, len);
 		answered++;
 	}
 	/* AND A PIECE THAT CAME WITHOUT ITS WHOLE, so the next wake is the
@@ -355,6 +420,7 @@ size_t fzn_node_asks_expire(fzn_node_asks_t *asks)
 {
 	uint32_t next = 0, gone = 0;
 	uint64_t now;
+	size_t told;
 
 	if (!asks || !asks->clock_ms)
 		return 0;
@@ -364,7 +430,8 @@ size_t fzn_node_asks_expire(fzn_node_asks_t *asks)
 	/* RESENT WHAT IS DUE, and failed what is past its wait -- each through
 	 * the hooks above, by the driver's schedule. */
 	(void)situ_drive_reply_to_step(drive_of(asks), (uint32_t)now, &next, &gone);
-	return gone;
+	told = held_told(asks);
+	return gone + told;
 }
 
 size_t fzn_node_asks_cancel(fzn_node_asks_t *asks, const fzn_caller_t *caller)
@@ -375,7 +442,8 @@ size_t fzn_node_asks_cancel(fzn_node_asks_t *asks, const fzn_caller_t *caller)
 		return 0;
 	for (i = 0; i < FZN_NODE_ASKS_MAX; i++)
 		if (asks->entries[i].used && asks->entries[i].caller == caller) {
-			fzn_caller_forget(asks->entries[i].caller, asks->entries[i].msg);
+			if (!asks->entries[i].held)
+				fzn_caller_forget(asks->entries[i].caller, asks->entries[i].msg);
 			end(asks, &asks->entries[i], NULL, 0);
 			failed++;
 		}
@@ -392,6 +460,10 @@ long fzn_node_asks_due_in(const fzn_node_asks_t *asks)
 	if (!asks || !asks->clock_ms)
 		return -1;
 	now = (uint32_t)asks->clock_ms();
+	/* ONE ANSWERED ALREADY is due now, sec 2174. */
+	for (i = 0; i < FZN_NODE_ASKS_MAX; i++)
+		if (asks->entries[i].used && asks->entries[i].held)
+			return 0;
 	d = drive_seen(asks);
 	/* THE DRIVER'S NEXT DEADLINE -- a resend due, or a wait's end -- as
 	 * `_step` would say it, read without stepping. */

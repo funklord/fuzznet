@@ -665,6 +665,31 @@ static uint64_t ask_clock(void)
 	return ask_now;
 }
 
+/* WHAT IS ANSWERED ALREADY, sec 2174: the next `known_left` requests, with PONG. */
+static int known_left, learnt;
+
+static int known_once(void *ctx, const fzn_caller_t *caller, const uint8_t *request, size_t request_len,
+                      const uint8_t **reply, size_t *reply_len)
+{
+	(void)ctx;
+	(void)caller;
+	(void)request;
+	(void)request_len;
+	if (!known_left)
+		return 0;
+	known_left--;
+	*reply = PONG;
+	*reply_len = sizeof(PONG);
+	return 1;
+}
+
+static void learn_one(void *ctx, const uint8_t *request, size_t request_len, const uint8_t *reply, size_t reply_len)
+{
+	(void)ctx;
+	learnt += request_len == sizeof(PING) && memcmp(request, PING, sizeof(PING)) == 0 && reply_len == sizeof(PONG)
+	          && memcmp(reply, PONG, sizeof(PONG)) == 0;
+}
+
 static void on_answer(void *ctx, const uint8_t *reply, size_t len)
 {
 	(void)ctx;
@@ -1369,6 +1394,39 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 			(void)fzn_node_run_once(&client, 1000);
 			CHECK(answers == 3 && failures_seen == 0 && fzn_node_asks_pending(&asks) == 0u,
 			      "the answer to a request sent by the caller did not reach its callback");
+		}
+		/* ANSWERED ALREADY, sec 2174: nothing is sent, and the answer is told by the
+		 * next pass, not from within the send; once, the next is sent as ever. */
+		{
+			const unsigned long sent = caller.sends;
+
+			known_left = 1;
+			learnt = 0;
+			asks.known = known_once;
+			asks.learn = learn_one;
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)
+			              && caller.sends == sent && answers == 3 && fzn_node_asks_pending(&asks) == 1u
+			              && fzn_node_asks_due_in(&asks) == 0,
+			      "a request answered already was sent, or its answer told from within the send");
+			CHECK(fzn_node_asks_expire(&asks) == 1u && answers == 4 && failures_seen == 0
+			              && fzn_node_asks_pending(&asks) == 0u && !asks.known_now && learnt == 0,
+			      "an answer had already was not told by the next pass, or was learnt as one that crossed");
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)
+			              && caller.sends == sent + 1u,
+			      "a request not answered already was not sent");
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&client, 1000);
+			CHECK(answers == 5 && learnt == 1, "an answer that crossed was not told with its request");
+			/* ITS CALLER GONE before the pass: nobody is told, and nothing is kept. */
+			known_left = 1;
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL),
+			      "a request answered already was not taken");
+			(void)fzn_node_asks_cancel(&asks, &caller);
+			CHECK(fzn_node_asks_expire(&asks) == 0u && fzn_node_asks_pending(&asks) == 0u,
+			      "an answer had already outlived its caller");
+			failures_seen = 0;
+			asks.known = NULL;
+			asks.learn = NULL;
 		}
 		CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer,
 		                         NULL)

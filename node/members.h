@@ -55,8 +55,9 @@
 #define FZN_NODE_MEMBERS_SUMS_HEAD_LEN 6u
 #define FZN_NODE_MEMBERS_IN_QUERY_LEN 70u
 #define FZN_NODE_MEMBERS_BUCKETS_MAX 256u
-/* Members a bucket, about, where the asker picks how many: few change. */
-#define FZN_NODE_MEMBERS_BUCKET_KEYS 4u
+/* What a member takes to list, about -- its key and a chain of a hop -- where
+ * the asker picks how many buckets, sec 2174. */
+#define FZN_NODE_MEMBERS_LISTED_LEN (FZN_PUBKEY_LEN + 1u + FZN_HOP_LEN)
 /* The largest request a pull writes. */
 #define FZN_NODE_MEMBERS_REQUEST_MAX FZN_NODE_MEMBERS_IN_QUERY_LEN
 
@@ -127,6 +128,10 @@ typedef struct fzn_node_members_pulling {
 	size_t buckets_differ;
 	uint8_t wanted[FZN_NODE_MEMBERS_BUCKETS_MAX / 8u];
 	int sums_refused;
+	/* THE SOONEST A CHAIN PROVED HERE LAPSES, sec 2174, FZN_NO_EXPIRY where
+	 * none does: until then, and while no revocation comes, what it proved
+	 * holds without being listed again. */
+	uint64_t lapses_at;
 	/* THE CALLER'S TABLE, GROWN, or NULL: see `fzn_node_members_pull_grow`. */
 	uint8_t (**grown)[FZN_PUBKEY_LEN];
 	size_t *grown_room;
@@ -154,6 +159,13 @@ fzn_node_members_err_t fzn_node_members_pull_begin_sums(
         const uint8_t (*known)[FZN_PUBKEY_LEN], size_t n_known,
         const uint8_t self[FZN_PUBKEY_LEN], const uint8_t server[FZN_PUBKEY_LEN],
         uint8_t *known_listed, uint8_t *request, size_t request_cap, size_t *request_len);
+
+/* WHAT `server` WOULD ANSWER to the sums query `request`, held to know the
+ * members `known` and no other, sec 2174: itself and the asker left out. Its
+ * length into `reply`, or 0 for another request or no room. */
+size_t fzn_node_members_sums_expected(const uint8_t (*known)[FZN_PUBKEY_LEN], size_t n_known,
+                                      const uint8_t server[FZN_PUBKEY_LEN], const uint8_t *request, size_t request_len,
+                                      uint8_t *reply, size_t reply_cap);
 
 /* 1 WHERE THE PULL, OVER, VOUCHES FOR `key` without listing it: a pull by
  * sums whose bucket for `key` agreed. 0 for a pull read whole. */

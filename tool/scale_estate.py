@@ -109,6 +109,30 @@ def reconcile_name(type_, sub):
 	return name
 
 
+# WHAT A HOST ASKED BETWEEN TWO ROUNDS' ENDS, every message by its CMD and
+# SUBCMD (sec 2174): asks, answers, bytes asked, bytes answered.
+ASKED_KINDS_RE = re.compile(r"asked since the round before [^:]*:((?: \d+\.\d+:\d+/\d+/\d+/\d+)+)")
+CMDS = {1: "files", 3: "cause", 4: "gather", 6: "reconcile", 7: "journal", 8: "notes", 9: "members",
+        10: "messages", 11: "contacts", 12: "reach", 13: "groups", 14: "streams", 15: "time", 16: "rrpc",
+        17: "session", 18: "call", 19: "status", 25: "want", 26: "search", 27: "telemetry", 28: "rule", 33: "catalog", 34: "opening"}
+
+
+def loopback():
+	"""Bytes and datagrams the loopback carried, headers and all (sec 2174).
+	Every host here speaks to every other over it and to nobody else, so
+	twice it over the hosts is what one of them sends and hears."""
+	try:
+		with open("/proc/net/dev") as f:
+			for line in f:
+				name, _, rest = line.partition(":")
+				if name.strip() == "lo":
+					words = rest.split()
+					return int(words[0]), int(words[1])
+	except (OSError, ValueError, IndexError):
+		pass
+	return None
+
+
 PORT_BASE = 40000
 
 
@@ -183,6 +207,7 @@ class host:
 		self.unproved = []
 		self.wrap_failed = []
 		self.reconcile = {}
+		self.kinds = {}
 
 	def start(self, fuzznetd, extra, env, segment, wrap=(), nice=0):
 		os.makedirs(self.log_dir, exist_ok=True)
@@ -298,6 +323,13 @@ class host:
 				end = text.find("\n", m.end())
 				line = text[start:end if end >= 0 else len(text)].split(" - - ", 1)[-1][:200]
 				into.append((int(m.group(1)), line) if into is self.held else line)
+		for m in ASKED_KINDS_RE.finditer(text):
+			for item in m.group(1).split():
+				what, counts = item.split(":")
+				cmd, sub = (int(x) for x in what.split("."))
+				name = "%s %d" % (CMDS.get(cmd, "verbs" if cmd == 96 else "cmd %d" % cmd), sub)
+				have = self.kinds.get(name, (0, 0, 0, 0))
+				self.kinds[name] = tuple(a + int(b) for a, b in zip(have, counts.split("/")))
 		for m in RECONCILE_RE.finditer(text):
 			for item in m.group(1).split():
 				what, counts = item.split(":")
@@ -547,6 +579,10 @@ def run(args):
 			answering(root)
 			for h in mem:
 				launch(h)
+				# WITH --stagger over one round, as hosts of a real estate are: started
+				# together they ask at one moment, and all of them before any has heard.
+				if args.stagger:
+					time.sleep(float(args.round) / len(mem))
 			for h in hosts:
 				answering(h)
 				a = ask(h.sock, "set setting host net/address 127.0.0.1 %d" % h.port)
@@ -579,6 +615,7 @@ def run(args):
 				h.read_log()
 				h.rounds = []
 				h.reconcile = {}
+				h.kinds = {}
 			asked_at, asked_rounds = {}, {}
 			while True:
 				now = time.monotonic()
@@ -619,12 +656,14 @@ def run(args):
 			t0 = {h.tag: h.ticks() for h in hosts}
 			x0 = {h.tag: h.transfer() for h in hosts}
 			w0 = time.monotonic()
+			lo0 = loopback()
 			for h in hosts:
 				h.read_log(until=w0_wall)
 				h.rounds = []
 				h.parts = []
 				h.part_peers = []
 				h.reconcile = {}
+				h.kinds = {}
 			held_before = {h.tag: len(h.held) for h in hosts}
 			# THE PROFILE OVER THE WINDOW ALONE: a start, which applies the whole
 			# journal, is not what a round costs.
@@ -653,6 +692,7 @@ def run(args):
 				except OSError as e:
 					print("scale: massif snapshot not read: %s" % e)
 			t1 = {h.tag: h.ticks() for h in hosts}
+			lo1 = loopback()
 			x1 = {h.tag: h.transfer() for h in hosts}
 			w1 = time.monotonic()
 			w1_wall = time.time()
@@ -766,6 +806,26 @@ def run(args):
 			print("scale: by family, KiB per member per round: %s"
 			      % ", ".join("%s %.1f" % kv for kv in sorted(result["kib_per_round_by_family"].items(),
 			                                                   key=lambda kv: -kv[1])))
+			# EVERY MESSAGE A MEMBER ASKS IN A ROUND, and what the wire carried for
+			# it all: the sealing and the datagrams' headers, and the acks, are
+			# not in the meter's payload bytes (sec 2174).
+			kinds = {}
+			for h in mem:
+				for name, counts in h.kinds.items():
+					kinds[name] = tuple(a + b for a, b in zip(kinds.get(name, (0, 0, 0, 0)), counts))
+			result["asked_by_message"] = {name: [round(v / member_rounds, 2) for v in counts]
+			                              for name, counts in kinds.items()}
+			if kinds:
+				print("scale: asked by a member a round, by message, asks/B asked/B answered: %s; %.1f asks in all"
+				      % (", ".join("%s %.2f/%.0f/%.0f" % (name, v[0], v[2], v[3]) for name, v in
+				                   sorted(result["asked_by_message"].items(), key=lambda kv: -(kv[1][2] + kv[1][3]))),
+				         sum(v[0] for v in result["asked_by_message"].values())))
+			if lo0 and lo1:
+				every = max(1, sum(rounds_seen.values()))
+				result["wire_kib_per_round"] = 2.0 * (lo1[0] - lo0[0]) / every / 1024.0
+				result["datagrams_per_round"] = 2.0 * (lo1[1] - lo0[1]) / every
+				print("scale: on the wire a host a round, up+down, headers and all: %.1f KiB in %.0f datagrams"
+				      % (result["wire_kib_per_round"], result["datagrams_per_round"]))
 			print("scale: a round's own time, every host: %s" % fmt(result["round_ms"], " ms", 0),
 			      flush=True)
 			round_parts(hosts, profiled, result)
@@ -786,29 +846,41 @@ def run(args):
 				      flush=True)
 
 			# SPREAD: one setting, written at one member, read at every other host.
+			# WITH --spreads MORE OF THEM, each at another moment of the round: every host
+			# here began in one second and so begins its rounds in one, and how soon a
+			# setting is everywhere follows how long after that it was written (sec 2174).
 			writer = mem[len(mem) // 2]
-			value = "s%d" % os.getpid()
-			a = ask(writer.sock, "set setting host x/scale %s" % value)
-			if not a.startswith("ok"):
-				raise failed("the writer's setting answered %r" % a)
-			wrote = time.monotonic()
 			spread_limit = args.spread_rounds or (turns + 6)
 			# A ROUND AS LONG AS THE HOSTS' OWN, where they outlast the period.
 			round_s = max(float(args.round), (result["round_ms"]["median"] or 0) / 1000.0)
-			# THE LISTINGS AND THE LAST READS STILL FIT AFTER IT (sec 2139).
-			spread_by = min(wrote + spread_limit * round_s, deadline - 60 - n)
 			line = "get setting host=%s x/scale" % writer.key
-			reached = {}
-			while True:
-				now = time.monotonic()
-				for h in hosts:
-					if h is writer or h is profiled or h.tag in reached:
-						continue
-					if ask(h.sock, line, timeout=5.0).strip() == "ok host " + value:
-						reached[h.tag] = time.monotonic() - wrote
-				if len(reached) == n - 1 - (profiled is not None) or now > spread_by or now > deadline:
-					break
-				time.sleep(0.5)
+			everywhere = []
+			for nth in range(args.spreads):
+				if nth:
+					time.sleep(nth * 0.37 * args.round % args.round)
+				value = "s%d-%d" % (os.getpid(), nth)
+				a = ask(writer.sock, "set setting host x/scale %s" % value)
+				if not a.startswith("ok"):
+					raise failed("the writer's setting answered %r" % a)
+				wrote = time.monotonic()
+				# THE LISTINGS AND THE LAST READS STILL FIT AFTER IT (sec 2139).
+				spread_by = min(wrote + spread_limit * round_s, deadline - 60 - n)
+				reached = {}
+				while True:
+					now = time.monotonic()
+					for h in hosts:
+						if h is writer or h is profiled or h.tag in reached:
+							continue
+						if ask(h.sock, line, timeout=5.0).strip() == "ok host " + value:
+							reached[h.tag] = time.monotonic() - wrote
+					if len(reached) == n - 1 - (profiled is not None) or now > spread_by or now > deadline:
+						break
+					time.sleep(0.5)
+				everywhere.append(max(reached.values() or [0.0]))
+			if args.spreads > 1:
+				result["spreads_s"] = everywhere
+				print("scale: spreads: %d settings, the last host after %s s" % (
+					len(everywhere), ", ".join("%.0f" % v for v in everywhere)), flush=True)
 			result["spread_s"] = quantiles(list(reached.values()))
 			result["spread_reached"] = len(reached)
 			result["spread_rounds_allowed"] = spread_limit
@@ -918,6 +990,14 @@ def run(args):
 			if args.gate and args.root_kib and root_kib > args.root_kib * n:
 				bad.append("the root's host moved %.0f KiB a round, past %.2f for each of %d hosts"
 				           % (root_kib, args.root_kib, n))
+			# A MEMBER'S WHOLE ROUND, sec 2174, NOT a host: where nothing changed it costs the same
+			# at any size. And its memory, whose large tables were cleared whole in the heap.
+			round_kib = (result.get("kib_per_round") or {}).get("median") or 0.0
+			if args.gate and args.round_kib and round_kib > args.round_kib:
+				bad.append("a member moved %.1f KiB a round, past %.1f whatever the hosts" % (round_kib, args.round_kib))
+			held_mib = (result.get("private_dirty_mib") or {}).get("max") or 0.0
+			if args.gate and args.memory_mib and held_mib > args.memory_mib:
+				bad.append("a member held %.1f MiB of its own, past %.1f" % (held_mib, args.memory_mib))
 			result["failed"] = bad
 		except failed as e:
 			result["failed"] = [str(e)]
@@ -1152,6 +1232,8 @@ def main(argv):
 	p.add_argument("--window", type=float, default=60.0, help="seconds CPU and traffic are measured")
 	p.add_argument("--asked-rounds", type=int, default=0)
 	p.add_argument("--spread-rounds", type=int, default=0)
+	p.add_argument("--stagger", action="store_true", help="the daemons started over one round, not at once")
+	p.add_argument("--spreads", type=int, default=1, help="settings written one after another, each timed to every host")
 	p.add_argument("--held-ms", type=int, default=3000)
 	p.add_argument("--round-end-ms", type=int, default=1000,
 	               help="with --gate, the longest a round's end may hold a loop, at any time")
@@ -1163,6 +1245,10 @@ def main(argv):
 	               help="with --gate, KiB the members may cross a member a round, for each host")
 	p.add_argument("--root-kib", type=float, default=0.0,
 	               help="with --gate, KiB the root's host may move a round, for each host")
+	p.add_argument("--round-kib", type=float, default=0.0,
+	               help="with --gate, KiB a member may move a round, whatever the hosts")
+	p.add_argument("--memory-mib", type=float, default=0.0,
+	               help="with --gate, MiB of its own a member may hold")
 	p.add_argument("--gate", action="store_true", help="fail on a figure past its bound")
 	p.add_argument("--jobs", type=int, default=8)
 	p.add_argument("--nice", type=int, default=19,

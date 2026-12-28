@@ -123,12 +123,14 @@ static void test_the_cmds(void)
 		                         FZN_CMD_NOTES,    FZN_CMD_MEMBERS,  FZN_CMD_MESSAGES,
 		                         FZN_CMD_CONTACTS, FZN_CMD_REACH,    FZN_CMD_GROUPS,
 		                         FZN_CMD_STREAMS,  FZN_CMD_TIME,     FZN_CMD_RRPC,
-		                         FZN_CMD_SESSION,  FZN_CMD_STATUS,   FZN_CMD_EXTENSION };
+		                         FZN_CMD_SESSION,  FZN_CMD_STATUS,   FZN_CMD_EXTENSION,
+		                         FZN_CMD_WANT,     FZN_CMD_SEARCH,   FZN_CMD_TELEMETRY,
+		                         FZN_CMD_RULE,     FZN_CMD_CATALOG,  FZN_CMD_OPENING };
 	size_t i, j, n = sizeof(cmds) / sizeof(cmds[0]);
 	int low = 1, apart = 1, retired = 0;
 
 	for (i = 0; i < n; i++) {
-		low &= cmds[i] < 0x20u;
+		low &= cmds[i] < (unsigned)'A';
 		retired += cmds[i] == 5u || cmds[i] == 2u;
 		for (j = i + 1u; j < n; j++)
 			apart &= cmds[i] != cmds[j];

@@ -3616,6 +3616,8 @@ int main(void)
 			int done = 0, listed_self = 0;
 			fzn_node_members_err_t merr;
 
+			/* ROOM FOR THE SUMS of as many members as the test holds. */
+			mp.cap = 1100u;
 			/* NOTHING HELD: one bucket, which differs, paged. */
 			mp.asked = 0;
 			merr = fzn_node_members_pull_begin_sums(&pull, node.id.pubkey, &state.config.remote_capability,
@@ -3660,6 +3662,35 @@ int main(void)
 			              && pull.buckets_differ == 0u && fzn_node_members_agreed(&pull, m1.id.pubkey)
 			              && !fzn_node_members_agreed(&pull, m2.id.pubkey),
 			      "a pull by sums that agree asked more than the sums, or vouched for nobody");
+			/* AND IT IS KNOWN BEFORE IT IS ASKED, sec 2174: what the peer answers to the
+			 * bytes of the question is what this host makes of its own members, the peer
+			 * among them or not. */
+			{
+				static uint8_t expected[1100];
+				size_t made;
+
+				(void)fzn_node_members_pull_begin_sums(&pull, node.id.pubkey, &state.config.remote_capability,
+				                                       2100u, &node.sign, admin.revocations, got, 64u,
+				                                       (const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known,
+				                                       m2.id.pubkey, node.id.pubkey, NULL, req, sizeof(req),
+				                                       &req_len);
+				memcpy(known[n_known], node.id.pubkey, FZN_PUBKEY_LEN);
+				made = fzn_node_members_sums_expected((const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known + 1u,
+				                                      node.id.pubkey, req, req_len, expected, sizeof(expected));
+				page_len = 0;
+				(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+				CHECK(made && made == page_len && memcmp(expected, page, made) == 0,
+				      "the sums expected of a peer that holds the same members are not what it answered");
+				made = fzn_node_members_sums_expected((const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known - 1u,
+				                                      node.id.pubkey, req, req_len, expected, sizeof(expected));
+				CHECK(made == page_len && memcmp(expected, page, made) != 0,
+				      "the sums expected of fewer members are those of all");
+				CHECK(!fzn_node_members_sums_expected((const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known,
+				                                      node.id.pubkey, req, req_len - 1u, expected, sizeof(expected))
+				              && !fzn_node_members_sums_expected((const uint8_t (*)[FZN_PUBKEY_LEN])known, n_known,
+				                                                 node.id.pubkey, req, req_len, expected, 20u),
+				      "sums were expected of another question, or past the room");
+			}
 			/* ONE MISSING, m1: only its bucket differs. */
 			for (k = 0; k < n_known && memcmp(known[k], m1.id.pubkey, FZN_PUBKEY_LEN) != 0; k++)
 				;
@@ -3682,6 +3713,33 @@ int main(void)
 			CHECK(merr == FZN_NODE_MEMBERS_OK && done && pull.buckets_differ == 1u && pull.count == 1u
 			              && listed(got, pull.count, m1.id.pubkey),
 			      "a pull by sums missing one member did not page its bucket and admit it alone");
+			CHECK(pull.lapses_at == FZN_NO_EXPIRY, "a member whose chain has no end was said to lapse");
+			/* A CHAIN WITH AN END, sec 2174, says when what it proved is over. */
+			for (k = 0; k < loaded && memcmp(all[k].sender, m1.id.pubkey, FZN_PUBKEY_LEN) != 0; k++)
+				;
+			if (k < loaded) {
+				static fzn_node_peer_t before;
+				fzn_node_members_pulling_t ended;
+
+				before = all[k];
+				CHECK(fzn_chain_mint(node.id.pubkey, m1.id.pubkey, &state.config.remote_capability, 2000u, 9000u, 1,
+				                     &node.sign, all[k].hop_bytes[0]) == FZN_CHAIN_OK,
+				      "fixture: a grant with an end");
+				all[k].hop_count = 1u;
+				done = 0;
+				pages = 0;
+				merr = fzn_node_members_pull_begin(&ended, node.id.pubkey, &state.config.remote_capability, 2100u,
+				                                   &node.sign, admin.revocations, got, 64u, req, sizeof(req), &req_len);
+				while (merr == FZN_NODE_MEMBERS_OK && !done && pages++ < 64u) {
+					page_len = 0;
+					(void)members_ask(&mp, req, req_len, page, sizeof(page), &page_len);
+					merr = fzn_node_members_pull_step(&ended, page, page_len, req, sizeof(req), &req_len, &done);
+				}
+				CHECK(merr == FZN_NODE_MEMBERS_OK && done && listed(got, ended.count, m1.id.pubkey)
+				              && ended.lapses_at == 9000u,
+				      "a member proved by a chain with an end was not said to lapse with it");
+				all[k] = before;
+			}
 			/* THE OTHERS OF ITS BUCKET marked listed, not proved again: every
 			 * member held there but the asker, and nothing else. */
 			{
@@ -3712,6 +3770,7 @@ int main(void)
 				              && req[1] == FZN_NODE_MEMBERS_QUERY,
 				      "a peer answering no sums was not asked its members whole");
 			}
+			mp.cap = 500u;
 		}
 		/* INTO ROOM GROWN AS MEMBERS PROVE, sec 2088: begun with room for
 		 * one, it ends with both members, where a fixed room refused the

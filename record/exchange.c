@@ -696,8 +696,8 @@ fzn_exchange_err_t fzn_exchange_pull_begin_buckets(fzn_exchange_pulling_t *p, fz
 		return err;
 	if (cap < FZN_EXCHANGE_BUCKET_DIGEST_QUERY_LEN)
 		return FZN_EXCHANGE_OK; /* no room for its pages: the whole digest */
-	p->tally.buckets = fzn_buckets_for(digest_span(journal), FZN_EXCHANGE_BUCKET_POSITIONS,
-	                                   FZN_BUCKET_SUM_MAX);
+	p->tally.buckets = fzn_buckets_even(digest_span(journal), FZN_EXCHANGE_POSITION_LEN,
+	                                    FZN_BUCKET_SUM_MAX);
 	(void)fzn_exchange_wire_fzn_exchange_buckets_query_build(request, FZN_EXCHANGE_BUCKETS_QUERY_LEN,
 	                                                        (uint8_t)FZN_CMD_EXCHANGE,
 	                                                        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_BUCKETS_QUERY,

@@ -126,10 +126,14 @@ def main(argv):
 				# M2 ALONE ANSWERS LATE: the knob is read from its environment.
 				if k == "m2":
 					os.environ["FZN_TUNE_RECONCILE_LATE_MS"] = str(LATE_MS)
+					# AND NO OPENING, sec 2174, or its lateness is the journal's wait:
+					# the reconciliation's first question comes with the journal's.
+					os.environ["FZN_TUNE_OPENING_UNKNOWN"] = "1"
 				try:
 					started[k] = daemon(run, k, dirs[k], socks[k], extra=extra)
 				finally:
 					os.environ.pop("FZN_TUNE_RECONCILE_LATE_MS", None)
+					os.environ.pop("FZN_TUNE_OPENING_UNKNOWN", None)
 			for k in who:
 				until = time.monotonic() + 120.0
 				while not answering(socks[k]):

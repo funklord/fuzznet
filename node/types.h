@@ -11,7 +11,7 @@
  * header and checks each number below against the owner's constant, that
  * no two SUBCMDs of one CMD are one, and that none is an extension's.
  *
- * THE CMD BYTES, `wire/cmd.h`. Each is below 0x20, so none is ever the first
+ * THE CMD BYTES, `wire/cmd.h`. Each is below 'A', so none is ever the first
  * byte of a verb line (`local/vocabulary.h`), which is how the two share one
  * hop. Each CMD has a SUBCMD space of its own; within a CMD no two are one,
  * and types_test checks it. The SUBCMDs keep the numbers they had as types in

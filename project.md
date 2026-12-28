@@ -103587,7 +103587,8 @@ bucket by its issuer and stream; a bucket's sum is its positions' hashes (16 byt
 host's hash of issuer, stream and received, as a digest carries them) added modulo 2^128 -- the
 shape `node/buckets.h` took for months (sec 564), so neither side sorts. The puller
 (`fzn_exchange_pull_begin_buckets`) asks BUCKETS_QUERY in as many buckets as its journal holds
-positions by eight (a power of two, 1 to 1024); the peer answers its sums (BUCKETS); a bucket
+positions by eight (a power of two, 1 to 1024; since sec 2174 as many as make the sums as long as one
+bucket's positions); the peer answers its sums (BUCKETS); a bucket
 whose sums differ is asked for (BUCKET_DIGEST_QUERY, a bitmap of 1024 bits), answered as a
 DIGEST of those positions alone and paged as one is. The positions of the buckets that agreed
 are this host's own, so the pull then holds the peer's whole digest, as a paged one is: the plan,
@@ -103605,7 +103606,8 @@ other is proved as ever. (Proving every member of a differing bucket filled the 
 round after round: 517 KiB a member a round.) What was "rebuilt every round, so a member revoked
 since drops out" is kept so: the members held are let go whole when the
 revocation store's generation moves, one by one when no peer has listed or summed it alike in ten
-minutes, or its proof is an hour old -- then listed and proved again.
+minutes, or its proof is an hour old (since sec 2174, or its chain has lapsed) -- then listed and
+proved again.
 
 **Older hosts:** one that answers the sums in words, not knowing them, is read whole in the same
 talk, and asked whole for its next 32 talks before sums are tried again
@@ -107406,7 +107408,7 @@ join on the NAS, their ports, descriptors and pids within its limits, and stoppe
 | a changed setting at every host | 5-9 s | 9-23 s | not measured | not said: it is news passed on, and rounds behind it |
 
 The traffic at 1000 is the journal and the members growing with the hosts (0.15 and 0.08 KiB a host a
-round between 40 and 300), the rest near constant; those two are the next to cut. A setting that
+round between 40 and 300), the rest near constant; both cut by sec 2174. A setting that
 news did not bring comes by rounds: every sibling is asked once in 125 rounds, two hours a minute
 apart, but it comes from whichever of the eight asked each round has it.
 
@@ -107423,8 +107425,8 @@ of that bucket is gone by then, and asking again is what the next round is.
 - 600 and 1000 hosts, which want a machine to themselves: the commands are `make scale
   SCALE_HOSTS=600 SCALE_ROUND=30 SCALE_WINDOW=180` and `SCALE_HOSTS=1000 SCALE_ROUND=60
   SCALE_WINDOW=300`, each with `SCALE_ARGS="--log-segment 4194304"`.
-- Private memory a member is in two groups at 300, 12 MiB and 22-24: which mapping holds the ten
-  is what the member of most now shows; not read yet.
+- Private memory a member is in two groups at 300, 12 MiB and 22-24: closed by sec 2174, the heap,
+  where glibc had put tables made after one was let go.
 
 ## 2140. A contact's devices compared by sums, and offered in turn, 2026-12-27 {#contact-devices-by-sums}
 
@@ -107538,7 +107540,8 @@ four ways are held by no test: they change what a walk costs, not what it reads.
 
 **Left:**
 - The gain at 300 and past it: with the runs sec 2139 leaves.
-- The journal and the members, the two families that still grow with the hosts (sec 2139's table).
+- The journal and the members, the two families that still grew with the hosts (sec 2139's table):
+  closed by sec 2174.
 
 ## 2133. A version of a folder made from the window: a scan that says how far it is and stops, 2026-12-27 {#catalog-scan-stepped}
 
@@ -108298,3 +108301,151 @@ the unit tests; `level-not-told-the-estate`, `level-device-unasked`, `level-alar
 - Until a new sibling's level has come, some seconds after it joins, what it serves for a rule is
   not in its own count.
 - The minute's pass over a large estate's hosts is not timed.
+
+## 2174. A round of an idle estate costs the same at any size, 2026-12-28 {#round-traffic-flat}
+
+Status:  settled 2026-12-28
+Decides: round-traffic-flat
+
+**Why.** Sec 2139 measured a member's traffic at 74 MiB a day at 40 hosts, 156 at 300, some 380 at
+1000 by the rate: on a phone by mobile data 2 to 11 GB a month for an estate where nothing happens.
+What grew was the sums themselves: a bucket for every eight positions or keys (sec 2075), so the
+sums of what is agreed on are as long as the estate. What did not grow was the greater part at 40
+hosts: 84 questions a round, each sealed and in a datagram of its own.
+
+**What an idle round sent**, a member, 40 hosts, rounds of a minute, by message (bytes asked and
+answered; every message takes some 170 more each way, its seal, its frame and IP and UDP, which no
+meter here counted):
+
+| question | asks before | bytes before | now |
+|---|---|---|---|
+| the journal's sums | 8.2 | 878 + 4269 | in the opening |
+| reconciliation's opening | 8.2 | 903 + 3998 | in the opening |
+| the routing manifest | 8.2 | 862 + 3078 | in the opening |
+| the members' sums | 8.2 | 1141 + 2151 | in the opening |
+| the peer's clock | 8.8 | 1062 + 228 | in the opening, once it was read before |
+| contacts' devices, rows, revocations | 24.6 | 2841 + 231 | in the opening |
+| the notes' keys and purges | 16.4 | 1724 + 50 | in the opening |
+| groups and their lines | 1.1 | 0.3 KiB in all | in the opening, where every round asks |
+| the opening | none | none | 8.2 asks, 3264 + 765 |
+| in all | 84 | 45.7 KiB | 10.3 asks, 8.3 KiB |
+
+**The opening** (`node/opening.h`, `node/opening_wire.situ`, CMD 34). The journal's first request in
+a round is one message with every question the round will ask that peer, each the very request its
+step sends, and with each a 16-byte digest of the answer this host expects. The peer answers each by
+what answers it alone: a byte where its answer has that digest, the answer whole where not, and
+*alone* where it has no room or no answer. A step then sends its question as ever, and the asks
+layer hands it the answer that came (`fzn_node_asks`' `known`), once, on the loop's next pass and
+never from within the send. No step knows of it.
+
+- **What is expected**: of the journal and the members what this host would say itself
+  (`fzn_node_journal_answer`, `fzn_node_members_sums_expected`, the peer left out of its own); of the
+  rest what anybody last answered to those bytes. A wrong guess costs its saving and nothing else.
+- **What is asked** is learnt: a question of a kind that only reads (`opening_kinds`), put to a peer
+  in this round or the last, is in the next opening byte for byte. A step whose question has changed
+  asks it alone.
+- **What was said as the round began is let go** once anything is sent that peer but these questions:
+  a record pushed to it may be a key's, a revocation's or a group's (`opening_moved`).
+- **A host from before this** answers in words: each question goes alone, in the same talk, and it is
+  sent no opening for 32 rounds, as with the sums (sec 2075). No level (sec 2147) is needed.
+- The parts are judged, admitted and let go under load one by one, as the messages they are.
+
+**Sums as long as one bucket** (`fzn_buckets_even`): as many buckets as make the sums and one bucket's
+items the same bytes, so a position that differs costs by the square root of what is held: at 4000
+positions some 3.4 KiB, where it was 8 KiB of sums before anything differed.
+
+**Members are not proved again each hour.** The least end of their chains is kept (`lapses_at`), and
+one is let go when it lapses; a revocation lets all go as before. At 1000 members the hourly proof was
+2 MiB an hour.
+
+**Hello once a round to a sibling asked in its turn**, not every 20 s (sec 622): the next round is past
+it, so nothing kept that way open anyway. One that relays (`relay/enabled`), a base target, a contact's
+host, and everybody when this host has moved are said hello to as before.
+
+**A large block is always a mapping of its own** (`mallopt`, the daemon's start). This is sec 2139's
+question which mapping held ten MiB more in half the members at 300: **the heap**, and in use --
+`malloc_trim` freed 0.1 MiB of it. glibc raises what it calls large to the largest such block ever
+freed, so the first table let go when idle (sec 1828) put those made after it in the heap, where
+calloc clears each whole; the mechanism sec 2126 found for one table. Which members had it was which
+had let one go.
+
+**Measured** on the NAS, bytes and counts, its load 13 to 60; rounds of 60 s, windows of 300 s:
+
+| a member a round | 40 before | 40 now | 100 before | 100 now |
+|---|---|---|---|---|
+| payload, median (p90) | 45.7 (52.8) KiB | 8.3 (9.3) | 60.1 (75.0) | 10.4 (14.1) |
+| payload a day | 64 MiB | 12 | 85 | 15 |
+| questions | 84 | 10.3 | not counted | 10.6 |
+| on the wire, a host, all it sends and hears | 164-168 KiB, 575-587 datagrams | 38, 158 | 171, 534 | 42, 157 |
+| the root's host, payload | 57 KiB | 28 | 38 | 17 |
+| private memory, median (most) | 5.3 MiB (5.7) | 5.3 (5.7) | 7.0 (28.6) | 6.5 (7.2); 17.9 (18.5) without `mallopt` |
+
+An opening is 398 + 93 bytes at 40 hosts and 392 + 85 at 100: nothing in it is counted by host, so
+1000 is by that some 11 KiB too, NOT measured (300 and more wait for an idle NAS). What the 100 have
+more is rounds of news and being asked more often. By the code some 80 of the datagrams
+left never leave the machine: twenty ports looked at each round for its other programs, each refused,
+both counted at both ends.
+
+**How soon a change is everywhere** follows how long after it the next rounds begin: a setting written
+starts no round, and all of the harness's hosts began in one second. Settings one after another at 40
+hosts, seconds until the last host read each:
+
+| hosts started | before | now |
+|---|---|---|
+| over a minute, as real ones are (`--stagger`) | 11 18 13 13 40 10 13 7; 43 37 18 67 19 | 16 21 39 34 23 19 11 10; 9 10 20 14 14 |
+| all at once | 63 83 84 59 48 11 36 29 | 56 47 75 113 90 69 112 83 |
+
+Over a minute the two do not differ (means 24 and 18). All at once the new one was slower, 52 and 81:
+hosts in step ask at one moment, before any has heard, and reconciliation, whose question used to go
+later in the round, met what had come meanwhile. Eight each, and a real estate is not in step; a power
+cut that starts it all together is nearest, and drifts apart as rounds of news differ.
+
+**A phone.** Each sibling asked is some 1.0 KB on the wire a round (the opening 570 up, 265 down, a
+hello 172), so by arithmetic, a month of rounds a minute apart:
+
+| siblings a round | asked | what a change waits |
+|---|---|---|
+| 8 | 390 MB | as above |
+| 4 | 215 MB | twice as many rounds to have asked everybody |
+| 2 | 130 MB | four times |
+
+and as much again at most where its siblings can reach it. **Nothing says battery or metered to
+fuzznetd today**: no setting, no verb; sec 1728 decided it does not know the interface, and its
+budget is for files on a leg. So asking two is worth 260 MB a month; rounds two minutes apart are
+worth 195 at eight, for twice the wait. Not built: whether a phone
+should trade it is the holder's.
+
+*Rejected:* a step of its own before the journal's -- a trip more a round for the same bytes; serving
+this host's own answers through the remote handler to guess them -- it notes who asked and starts
+rounds; remembering each peer's last answers -- a table by peers and questions, for what one row a
+question gives where all agree; sums of sums, a tree -- two more trips where one place differs, and
+the digest of the whole answer is that tree's root already; raising the round's length -- what a
+change waits.
+
+**Tests.** `opening_test`: agreed is a byte, a wrong guess comes whole, each answer once; whatever the
+room it is kept to and each question has its word; words, another's answer and one cut short are none;
+an opening inside one is not served. `opening_wire_vectors`. `pair_test`: a known answer sends
+nothing, is told by the next pass and is due at once. `admin_test`: the members' sums as expected are
+those answered; a chain's end is kept. `types_test`: the CMDs with 25-28, 33 and 34. **Live**,
+`live_round_opening` (livecheck-faults), six hosts: rounds that ask an opening and none of what it
+saves; a setting and a note still travel, and a peer pushed a record is asked anew in that round; a
+host that answers no opening, both ways; hellos. `live_round_parts`' late host answers no opening now,
+or its lateness is the journal's wait. `make scale-gate` bounds a member's whole round at 30 KiB,
+not a host, and its memory at 10 MiB. `scale_estate.py` says questions by message, the wire's bytes
+and datagrams, and takes `--spreads` and `--stagger`.
+
+Sabotage, each by hand and caught: `opening-same-unchecked`, `opening-guess-kept-where-it-differs`,
+`opening-answer-taken-twice`, `opening-serves-an-opening`, `opening-crowds-out-the-rest`,
+`opening-forgets-nothing` (opening_test); `asks-known-answer-from-within-the-send`,
+`asks-known-answer-not-due` (pair_test); `members-expected-with-the-server`, `members-lapse-unnoted`
+(admin_test); `buckets-even-one` (exchange_test); `opening-older-host-asked-each-round`,
+`opening-moved-forgets-nothing`, `opening-guesses-nothing`, `hello-every-time-to-a-sibling-in-turn`,
+`hello-once-to-a-relay` (live_round_opening); `heap-tables-cleared-whole` by its
+measure at 100 hosts: 18.5 MiB at the member of most without it and 7.2 with, the bound 10.
+
+**Left:**
+- `make scale-gate` as it stands, rounds of 10 s and a window of a minute, held 7 MiB either way: the
+  first large table is let go later than it looks. With `--round 60 --window 300` its bound catches it.
+- 300, 600 and 1000 hosts, with the runs sec 2139 leaves.
+- The first round after a start, and the first with a peer whose clock was never read, ask alone.
+- A phone's own trade of data against waiting, above: the holder's.

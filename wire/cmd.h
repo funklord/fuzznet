@@ -45,5 +45,6 @@
 #define FZN_CMD_MACHINES 31u  /* this user's machines: held up, lost, alarms, how reached, the local leg's alone (sec 2001) */
 #define FZN_CMD_IDENTITY 32u  /* this host's identity and a join's approval, the local leg's alone (sec 2002) */
 #define FZN_CMD_CATALOG 33u   /* a file catalog granted, pulled and served (sec 2056) */
+#define FZN_CMD_OPENING 34u   /* a round's first questions, several in one message (sec 2174) */
 
 #endif /* FZN_WIRE_CMD_H */

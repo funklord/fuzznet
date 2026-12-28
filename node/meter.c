@@ -93,7 +93,9 @@ fzn_meter_family_t fzn_meter_family_of(const uint8_t *payload, size_t len,
 		return FZN_METER_EXTENSION;
 	case FZN_CMD_GATHER:
 		return FZN_METER_LOGS;
+	/* A ROUND'S OPENING, sec 2174, which the journal's exchange sends. */
 	case FZN_CMD_EXCHANGE:
+	case FZN_CMD_OPENING:
 		return FZN_METER_JOURNAL;
 	case FZN_CMD_RECONCILE:
 		return FZN_METER_RECONCILE;

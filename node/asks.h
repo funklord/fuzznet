@@ -59,7 +59,17 @@ typedef struct fzn_node_ask {
 	 * a whole resend, and then a want again. */
 	int wanted;
 	size_t missing_at_want;
+	/* ITS ANSWER HERE ALREADY, sec 2174: nothing was sent, and `done` is told
+	 * at the next `fzn_node_asks_expire`, as of one that came. */
+	uint8_t *held;
+	size_t held_len;
 } fzn_node_ask_t;
+
+/* WHETHER `request` THROUGH `caller` WAS ANSWERED ALREADY, sec 2174, in a
+ * message that asked several at once: 1 with the answer, borrowed for the
+ * call. */
+typedef int (*fzn_node_known_fn)(void *ctx, const fzn_caller_t *caller, const uint8_t *request, size_t request_len,
+                                 const uint8_t **reply, size_t *reply_len);
 
 /* THE RESEND SCHEDULE'S STATE, sec 1227: situ's generated driver for
  * `wire/frame.situ`'s `reply_to`, one exchange per entry. Kept opaque here,
@@ -81,6 +91,17 @@ typedef struct fzn_node_asks {
 	/* The time `fzn_node_asks_expire` is stepping the driver at, for the
 	 * resend it calls back into. */
 	uint64_t stepping_ms;
+	/* ASKED BEFORE A REQUEST IS SENT, or NULL, sec 2174: one it knows the
+	 * answer to is not sent. The answer is handed on by the next
+	 * `fzn_node_asks_expire` and never from within the send, as an asker sets
+	 * what its callback reads after it. `known_now` is 1 while it is, so the
+	 * callback counts no trip to a peer that made none. */
+	fzn_node_known_fn known;
+	void *known_ctx;
+	/* TOLD EACH ANSWER THAT CROSSED, with its request, before whoever asked
+	 * is; or NULL. */
+	void (*learn)(void *ctx, const uint8_t *request, size_t request_len, const uint8_t *reply, size_t reply_len);
+	int known_now;
 	uint64_t drive[FZN_NODE_ASKS_DRIVE_WORDS];
 } fzn_node_asks_t;
 
