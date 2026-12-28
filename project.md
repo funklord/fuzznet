@@ -110746,11 +110746,19 @@ itself their machine and then the asker's. Sabotage, each caught: `ring-hand-end
 `ring-refusals-not-read`, `ring-lost-rings-on`, `rpc-ring-barred-is-let`, `gui-ring-here-refused-shown`,
 `gui-ring-here-no-more-of-all`, `gui-ring-here-not-refused-unsaid`, `gui-ring-here-undo-unsaid`,
 `gui-ring-again-unsaid`, `gui-estate-refused-unsaid`, `gui-estate-refused-not-let`,
-`estate-ring-refused-dropped`, `ring-stop-overtakes`.
+`estate-ring-refused-dropped`, `ring-stop-overtakes`, `ring-found-refused`, `ring-other-program-anew`,
+`ring-1970-for-its-day`, `ring-1970-never-judged`, `ring-let-each-time`, `ring-held-older-taken`, `ring-held-any-number`,
+`ring-insist-ends-refused`, `ring-let-unheard`, `ring-let-from-before`, `ring-machine-by-own-word`,
+`ring-held-by-one-program`, `estate-beside-one-says-so`, `gui-devices-by-own-word`,
+`gui-estate-insist-as-before`, `gui-estate-insist-when-found`.
 
-**Left:** that the count goes by the other clock has no test: none here sets a machine's clock. A
-machine whose programs name no common machine is refused by key alone, so each of its programs is ended
-by hand once.
+**Left:** that it all goes by the clock that runs in suspend has no test: none here sets a machine's
+clock or suspends it. Nor has whose address counts as this machine's: the hosts of a test are all on
+one, and one is taken for another's by its key (`FZN_TUNE_ELSEWHERE`). A machine whose programs
+have not heard each other there, or run from before this, is refused by key alone, so each of its
+programs is ended by hand once. **Marking as lost, and taking out, still go by the machine a host names
+itself** (sec 1831): one that calls itself the laptop's takes the laptop with it when it is marked in
+the list of devices by machine, which errs on the side that keeps a stolen one out.
 
 ## 2185. A line kept, 2026-12-28 {#line-kept}
 
@@ -111006,16 +111014,3 @@ own lines again and counts on. A backup put back is guarded by its first minute 
 (sec 1761). To mend: hold a group's sealing until one member has answered and had none of this host's own
 lines to give, or a minute has gone. By reading alone, not seen. **A device reached only through an
 introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.
-`estate-ring-refused-dropped`, `ring-stop-overtakes`, `ring-found-refused`, `ring-other-program-anew`,
-`ring-1970-for-its-day`, `ring-1970-never-judged`, `ring-let-each-time`, `ring-held-older-taken`, `ring-held-any-number`,
-`ring-insist-ends-refused`, `ring-let-unheard`, `ring-let-from-before`, `ring-machine-by-own-word`,
-`ring-held-by-one-program`.
-`ring-held-by-one-program`, `estate-beside-one-says-so`, `gui-devices-by-own-word`,
-`gui-estate-insist-as-before`, `gui-estate-insist-when-found`.
-**Left:** that it all goes by the clock that runs in suspend has no test: none here sets a machine's
-clock or suspends it. Nor has whose address counts as this machine's: the hosts of a test are all on
-one, and one is taken for another's by its key (`FZN_TUNE_ELSEWHERE`). A machine whose programs
-have not heard each other there, or run from before this, is refused by key alone, so each of its
-programs is ended by hand once. **Marking as lost, and taking out, still go by the machine a host names
-itself** (sec 1831): one that calls itself the laptop's takes the laptop with it when it is marked in
-the list of devices by machine, which errs on the side that keeps a stolen one out.
