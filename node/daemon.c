@@ -995,6 +995,14 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static void duplicates_tick(void);
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
+static void ref_ask_first(const uint8_t root[FZN_BLOB_HASH_LEN]);
+/* THE CATALOGUE'S STATE the references were last asked for by, and a round called for by. */
+static uint64_t refs_asked_of, refs_called_of;
+/* FILES TO KEEP HERE that a walk found no reference to. */
+static size_t keep_keyless;
+static char keep_keyless_first[17];
+/* A REFERENCE HAS COME since the files kept were last gone through, so they are again now. */
+static int file_refs_came;
 static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request_t *request, char *reply,
                                size_t reply_cap);
 static void sound_tick(void);
@@ -34757,6 +34765,10 @@ struct host_talk {
 	size_t items[FZND_STREAM_FETCHES_MAX]; /* stream fetches, by place */
 	size_t n_items, at;
 	uint64_t now;
+	/* FILE REFERENCES' OWN LAP over the catalogue, sec 2205: where it is, how many
+	 * entries it has passed, and whether it has begun. */
+	size_t refs_at, refs_seen;
+	int refs_own;
 	uint8_t request[FZND_HOST_REQUEST_MAX];
 };
 static struct host_talk *host_talks; /* FZND_HOST_TALKS_MAX */
@@ -34820,7 +34832,8 @@ static void host_talk_left(void *ctx)
 
 static void routing_answer(const char *host, const uint8_t *reply, size_t reply_len,
                            uint64_t now);
-static void file_refs_take(const uint8_t *reply, size_t reply_len);
+static int file_refs_take(const uint8_t *request, const uint8_t *reply, size_t reply_len);
+static size_t file_refs_next(struct host_talk *ht, int gave);
 
 static int host_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                           size_t cap, size_t *request_len)
@@ -34836,9 +34849,13 @@ static int host_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uin
 		address_take(ht->pt, reply, reply_len, ht->now);
 	else if (ht->kind == HOST_ROUTING)
 		routing_answer(ht->pt->host, reply, reply_len, ht->now);
-	else if (ht->kind == HOST_FILE_REFS)
-		file_refs_take(reply, reply_len);
-	else
+	else if (ht->kind == HOST_FILE_REFS) {
+		*request_len = file_refs_next(ht, file_refs_take(ht->request, reply, reply_len));
+		if (!*request_len)
+			return 0;
+		meter_asked(&ht->m, *request_len);
+		return 1;
+	} else
 		streams_taken += stream_take(stream_fetches[ht->items[ht->at]].name,
 		                             stream_fetches[ht->items[ht->at]].name_len,
 		                             ht->pt->pairing.node, reply, reply_len);
@@ -34898,6 +34915,7 @@ static struct host_talk *host_talk_for(struct pull_target *pt, int kind, int sil
 	host_talks[n_host_talks].silences = silences;
 	host_talks[n_host_talks].n_items = 0;
 	host_talks[n_host_talks].at = 0;
+	host_talks[n_host_talks].refs_own = 0;
 	host_talks[n_host_talks].now = now;
 	return &host_talks[n_host_talks++];
 }
@@ -36887,6 +36905,9 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 	                               root, body, len, wall_ms(), NULL)
 	    != FZN_NODE_JOURNAL_OK)
 		return (size_t)snprintf(reply, cap, "error the journal would not take it\n");
+	/* THE USER'S OTHER DEVICES ASK SOON, sec 2205: a photograph just taken waited out the
+	 * minute before the server that keeps it had heard of it. */
+	news_round_due = 1;
 	catalog_hushed = 1;
 	index_catalog();
 	/* A PERSON FILING A CONVERSATION'S FILE, sec 1576: this host's `from`
@@ -38550,7 +38571,17 @@ static int dups_row_order(const void *a, const void *b)
  * found before its catalogue was read. */
 #define DUPLICATES_STALE_S 60u
 #define DUPLICATES_SLOW_MS 50u
-static uint64_t dups_found_at, dups_took_ms;
+static uint64_t dups_found_at, dups_took_ms, dups_found_ms;
+
+/* NOR AT EVERY CHANGE BEFORE THAT, sec 2205: files put one after another change the catalogue
+ * several times each, and the finding, a little under DUPLICATES_SLOW_MS of it, was two thirds
+ * of what adding a file to 1500 cost. Once a second at most, and a twentieth of the time. */
+static int dups_paused(void)
+{
+	const uint64_t pause = dups_took_ms * 19u > 1000u ? dups_took_ms * 19u : 1000u;
+
+	return !FZN_TUNE("DUPLICATES_AT_EACH", 0u, 1u) && mono_ms() - dups_found_ms < pause;
+}
 
 static int duplicates_find(int fresh)
 {
@@ -38566,7 +38597,7 @@ static int duplicates_find(int fresh)
 	/* FOUND AGAIN where the catalogue, or what the estate set, has changed. */
 	if (dups.found && dups.methods == methods && dups_order_n == order_n
 	    && !memcmp(dups_order, order, order_n * sizeof(*order))
-	    && (dups.changed == node_catalog.changed
+	    && (dups.changed == node_catalog.changed || (!fresh && dups_paused())
 	        || (!fresh && (dups_took_ms >= DUPLICATES_SLOW_MS || FZN_TUNE("DUPLICATES_ANY_SLOW", 0u, 1u))
 	            && wall_clock() < dups_found_at + DUPLICATES_STALE_S)))
 		return 1;
@@ -38636,7 +38667,8 @@ static int duplicates_find(int fresh)
 	dups.methods = methods;
 	dups.found = 1;
 	dups_found_at = wall_clock();
-	dups_took_ms = mono_ms() - began;
+	dups_found_ms = mono_ms();
+	dups_took_ms = dups_found_ms - began;
 	say(FZN_ENTRY_DEBUG, "library", "duplicates: %zu group(s) among %zu printed file(s), found in %llu ms",
 	    dups.groups, dups.n, (unsigned long long)dups_took_ms);
 	return 1;
@@ -38724,6 +38756,10 @@ static void duplicates_tick(void)
 	int fresh = 0;
 
 	if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
+		return;
+	/* A CHANGE THE GROUPS DO NOT HAVE YET, sec 2205: looked at as the pause is over, and not
+	 * taken for seen by the groups of before it, which left it for DUPLICATES_EVERY_S. */
+	if (dups.changed != node_catalog.changed && dups_took_ms < DUPLICATES_SLOW_MS && dups_paused())
 		return;
 	dups_ticking.next = now + DUPLICATES_EVERY_S;
 	dups_ticking.changed = node_catalog.changed;
@@ -39650,12 +39686,48 @@ static void put_tick(void)
 #define KEEP_STALL_S 120u
 #define KEEP_ASIDE_S 3600u
 #define KEEP_ASIDE 64u
+/* SEVERAL COPIES BEGUN AT A TIME, sec 2205, those nobody reached now has beside them: the
+ * fetch takes one at a time in turn and goes from a small one to the next with no wait,
+ * where one begun a look was one a second, a day's half for a library of 20000. No more
+ * begun past so many bytes, so that a film is copied whole before the next is begun. */
+#define KEEP_AT_ONCE 32u
+#define KEEP_BEGUN_MOST 256u
+#define KEEP_BYTES_AT_ONCE (64u << 20)
+/* THE CATALOGUE WALKED A SLICE A PASS, again so often where nothing moved, and counted no
+ * oftener than this while it moves. */
+#define KEEP_WALK_MS 10u
+#define KEEP_WALK_EVERY_S 60u
+#define KEEP_COUNT_EVERY_S 10u
+/* A FILE THIS LARGE has a line of its own among the jobs. */
+#define KEEP_LONG (16u << 20)
 
 static struct {
 	uint64_t next, changed;
-	int fetching, resumed; /* resumed: begun before this start */
-	uint8_t root[FZN_PUBKEY_LEN];
-	uint64_t since, held;
+	int look; /* a fetch ended: looked at now */
+	struct keep_begun {
+		uint8_t root[FZN_PUBKEY_LEN];
+		uint64_t since, held, length;
+		int resumed; /* begun before this start */
+		int dry;     /* asked for, and nobody reached had it */
+	} begun[KEEP_BEGUN_MOST];
+	size_t n_begun;
+	uint64_t moved; /* when any of them last grew */
+	/* TWO WALKS OF THE CATALOGUE: one begins what is not here, waiting where it stands while
+	 * enough is begun; the other counts, the kept classes' files and those of them here, which
+	 * `jobs` says. Each: where it is, how many entries it has passed, whether it runs, and
+	 * what it began at -- the catalogue's count of changes, the classes -- and when it ended. */
+	struct keep_walk {
+		size_t at, passed;
+		int on, done;
+		uint64_t changed, ended;
+		unsigned classes;
+	} begins, counts;
+	/* THE FILES THE COUNT HAS PASSED: one has a name from each host that gave it one, and a
+	 * tune's lyrics are named by the tune too, so each is counted once at the end. */
+	uint8_t (*passed)[FZN_PUBKEY_LEN];
+	size_t passed_n, passed_cap, files, here;
+	int filled; /* as many begun as at once, and not half of them here */
+	uint64_t began; /* when copies began to be wanting */
 	struct {
 		uint8_t root[FZN_PUBKEY_LEN];
 		uint64_t until;
@@ -39767,14 +39839,19 @@ static void keeping_save(void)
 	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path)
 	    || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
 		return;
-	if (!kept_copies.fetching && !kept_copies.n_late) {
+	if (!kept_copies.n_begun && !kept_copies.n_late) {
 		(void)store_file_gone(path);
 		return;
 	}
-	if (kept_copies.fetching)
-		hex_of(kept_copies.root, FZN_PUBKEY_LEN, hex);
+	if (kept_copies.n_begun)
+		hex_of(kept_copies.begun[0].root, FZN_PUBKEY_LEN, hex);
 	f = store_file_new(tmp);
 	ok = f && fprintf(f, "%s\n", hex) > 0;
+	/* THE OTHERS BEGUN as those that may land yet, which is what is owed them. */
+	for (i = 1u; ok && i < kept_copies.n_begun; i++) {
+		hex_of(kept_copies.begun[i].root, FZN_PUBKEY_LEN, hex);
+		ok = fprintf(f, "%s\n", hex) > 0;
+	}
 	for (i = 0; ok && i < kept_copies.n_late; i++) {
 		hex_of(kept_copies.late[i], FZN_PUBKEY_LEN, hex);
 		ok = fprintf(f, "%s\n", hex) > 0;
@@ -39850,7 +39927,7 @@ static void keeping_resume(uint64_t now)
 	char path[1100], line[2u * FZN_PUBKEY_LEN + 8u];
 	FILE *f;
 
-	if (looked || kept_copies.fetching || !node_catalog.count)
+	if (looked || kept_copies.n_begun || !node_catalog.count)
 		return;
 	looked = 1;
 	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path)
@@ -39861,11 +39938,12 @@ static void keeping_resume(uint64_t now)
 		return;
 	}
 	if (strlen(line) >= 2u * FZN_PUBKEY_LEN
-	    && unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, kept_copies.root)) {
-		kept_copies.fetching = 1;
-		kept_copies.resumed = 1;
-		kept_copies.since = now;
-		kept_copies.held = 0;
+	    && unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, kept_copies.begun[0].root)) {
+		kept_copies.n_begun = 1u;
+		kept_copies.begun[0].resumed = 1;
+		kept_copies.begun[0].since = now;
+		kept_copies.begun[0].held = kept_copies.begun[0].length = 0;
+		kept_copies.begun[0].dry = 0;
 		say(FZN_ENTRY_INFO, "library", "keeping the copy of %.16s... begun before this start", line);
 	}
 	while (fgets(line, sizeof(line), f)) {
@@ -39994,21 +40072,20 @@ static void catalog_moved(void)
 	node_catalog.entries = to;
 }
 
-/* `of` fetched to be kept, where it is neither held, being fetched, nor
- * set aside: 1 when a fetch began, so the tick waits on it. */
-static int keep_one(const uint8_t of[FZN_PUBKEY_LEN], uint64_t now)
+/* `root` fetched to be kept, where it is neither held, being fetched, nor
+ * set aside: 1 when a fetch began. The caller's own copy of it, sec 2184, and
+ * not the catalogue's row: a fetch that catalogues what a conversation brought
+ * may grow the rows, and move them. */
+static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 {
-	/* A COPY, sec 2184: `of` is in the catalogue's rows, and a fetch that catalogues what a
-	 * conversation brought may grow them, and move them. */
-	uint8_t root[FZN_PUBKEY_LEN];
 	static char reply[FZN_REPLY_MAX + 1u];
 	char arg[8u + 2u * FZN_PUBKEY_LEN + 1u], hex[2u * FZN_PUBKEY_LEN + 1u];
 	uint8_t ref[FZN_NODE_FILE_REF_LEN];
 	fzn_node_file_status_t st;
 	fzn_request_t req;
+	struct keep_begun *b;
 	size_t n;
 
-	memcpy(root, of, sizeof(root));
 	/* NOR A COPY ANOTHER TRUMPS, where the estate removes them (sec 1704):
 	 * it would be fetched only to be removed. */
 	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK) {
@@ -40023,8 +40100,14 @@ static int keep_one(const uint8_t of[FZN_PUBKEY_LEN], uint64_t now)
 	/* ITS REFERENCE NOT HERE YET, sec 2136: the catalogue's entry may come a moment before it,
 	 * and set aside for that, a file just published was not kept here for an hour. */
 	if (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref)) {
-		say(FZN_ENTRY_DEBUG, "library", "%.16s... is not kept here yet: its reference has not come, looked for at the "
-		    "next pass", hex);
+		if (!keep_keyless++)
+			memcpy(keep_keyless_first, hex, 16u);
+		/* THE CATALOGUE HAS GROWN since the references were last asked for, sec 2205: a round
+		 * now, or its files wait out the minute. Once for what came since. */
+		if (refs_asked_of != node_catalog.changed && refs_called_of != node_catalog.changed) {
+			refs_called_of = node_catalog.changed;
+			news_round_due = 1;
+		}
 		return 0;
 	}
 	n = (size_t)snprintf(arg, sizeof(arg), "file %s", hex);
@@ -40043,13 +40126,13 @@ static int keep_one(const uint8_t of[FZN_PUBKEY_LEN], uint64_t now)
 		return 0;
 	}
 	say(FZN_ENTRY_INFO, "library", "keeping a copy of %.16s..., as library/keep says", hex);
-	kept_copies.fetching = 1;
-	kept_copies.resumed = 0;
-	memcpy(kept_copies.root, root, FZN_PUBKEY_LEN);
+	b = &kept_copies.begun[kept_copies.n_begun++];
+	memcpy(b->root, root, FZN_PUBKEY_LEN);
+	b->since = now;
+	b->held = b->length = 0;
+	b->resumed = b->dry = 0;
 	keeping_save();
 	file_rule_note(root, FZN_RULE_DEFAULT, RULE_KEEP_COPIES, KEEP_COPIES_LABEL);
-	kept_copies.since = now;
-	kept_copies.held = 0;
 	return 1;
 }
 
@@ -40238,96 +40321,291 @@ static void stream_sweep(uint64_t now, unsigned classes)
 	}
 }
 
+/* THE FETCH ENDED FOR `root`, sec 2205: what is kept is looked at now, and `dry`, nobody
+ * reached had any of it, another is begun beside it. */
+static void keep_fetched(const uint8_t root[FZN_PUBKEY_LEN], int dry)
+{
+	size_t i;
+
+	kept_copies.look = 1;
+	for (i = 0; i < kept_copies.n_begun; i++)
+		if (!memcmp(kept_copies.begun[i].root, root, FZN_PUBKEY_LEN))
+			kept_copies.begun[i].dry = dry;
+}
+
+static int keep_begun_has(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < kept_copies.n_begun; i++)
+		if (!memcmp(kept_copies.begun[i].root, root, FZN_PUBKEY_LEN))
+			return 1;
+	return 0;
+}
+
+/* EACH COPY BEGUN LOOKED AT: whole, done with; standing still, set aside. */
+static void keep_begun_tick(uint64_t now)
+{
+	const uint64_t stall = FZN_TUNE("KEEP_STALL_S", KEEP_STALL_S, 86400u);
+	const size_t before = kept_copies.n_begun;
+	fzn_node_file_status_t st;
+	size_t i = 0;
+
+	while (i < kept_copies.n_begun) {
+		struct keep_begun *k = &kept_copies.begun[i];
+		uint8_t root[FZN_PUBKEY_LEN];
+		const int known = fzn_node_files_status(&files, k->root, &st) == FZN_NODE_FILES_OK;
+		int landed = 0;
+
+		/* STOPPED FIRST, always, in the fault build where asked (sec 2169): the
+		 * start that began a copy never comes to finish it. */
+		if (!k->resumed && FZN_TUNE("KEEP_STOPS_FIRST", 0u, 1u)) {
+			i++;
+			continue;
+		}
+		if (known && !st.whole) {
+			k->length = st.length;
+			if (st.held != k->held) {
+				k->held = st.held;
+				k->since = kept_copies.moved = now;
+				k->dry = 0;
+			}
+			/* STANDING STILL IS NOT WAITING ITS TURN: one asked for that nobody has,
+			 * or none of them moving. */
+			if (now - k->since < stall || (!k->dry && now - kept_copies.moved < stall)) {
+				i++;
+				continue;
+			}
+			say(FZN_ENTRY_INFO, "library", "a kept copy stalled; set aside for an hour");
+			keep_set_aside(k->root, now);
+			keep_late(k->root);
+		} else {
+			landed = known;
+			kept_copies.moved = now;
+		}
+		memcpy(root, k->root, sizeof(root));
+		*k = kept_copies.begun[--kept_copies.n_begun];
+		/* COUNTED AGAIN as this host's claim to it is taken in, not here: a count under way
+		 * may have it already. */
+		if (landed)
+			keep_landed(root);
+	}
+	if (kept_copies.n_begun != before)
+		keeping_save();
+}
+
+/* ROOM TO BEGIN ANOTHER. */
+static int keep_room(void)
+{
+	const size_t most = FZN_TUNE("KEEP_AT_ONCE", KEEP_AT_ONCE, KEEP_BEGUN_MOST);
+	uint64_t bytes = 0;
+	size_t i, live = 0;
+
+	for (i = 0; i < kept_copies.n_begun; i++) {
+		live += !kept_copies.begun[i].dry;
+		bytes += kept_copies.begun[i].dry ? 0u : kept_copies.begun[i].length;
+	}
+	/* MANY AT ONCE, once half have come: the store is listed anew after each beginning. */
+	if (live >= most)
+		kept_copies.filled = 1;
+	else if (live <= most / 2u)
+		kept_copies.filled = 0;
+	return kept_copies.n_begun < KEEP_BEGUN_MOST && !kept_copies.filled && (!live || bytes < KEEP_BYTES_AT_ONCE);
+}
+
+/* THE FILE THE CATALOGUE'S ENTRY `at` SAYS THIS HOST KEEPS, into `root`: 0 where it names
+ * none of a class kept. */
+static int keep_names(size_t at, unsigned classes, uint8_t root[FZN_PUBKEY_LEN])
+{
+	const fzn_node_catalog_entry_t *e = &node_catalog.entries[at];
+
+	if (!e->live)
+		return 0;
+	/* A TUNE'S TRACKLIST, LYRICS AND BEATMAP are music where music is
+	 * kept, whatever kind they are; its video is a video. */
+	if ((classes & (KEEP_MUSIC | KEEP_ALL)) && companion_name(e->name, e->name_len)
+	    && !(e->name_len == 5u && !memcmp(e->name, "video", 5u)) && e->value_len == 2u * FZN_PUBKEY_LEN)
+		return unhex32(e->value, e->value_len, root);
+	if (e->name_len != 4u || memcmp(e->name, "name", 4u) != 0
+	    || (!(classes & KEEP_ALL) && !(keep_class_of(e->entity) & classes)))
+		return 0;
+	memcpy(root, e->entity, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+/* WALKED AGAIN where the catalogue or what is kept has changed since the last walk began,
+ * as a reference came (`came`), and once a minute for what only time changes: a
+ * file set aside. */
+static void keep_walk_due(struct keep_walk *w, uint64_t now, unsigned classes, uint64_t gap, int came)
+{
+	if (w->on)
+		return;
+	if (w->done && w->ended <= now && now < w->ended + KEEP_WALK_EVERY_S
+	    && ((w->changed == node_catalog.changed && w->classes == classes && !came) || now < w->ended + gap))
+		return;
+	w->on = 1;
+	w->passed = 0;
+	w->changed = node_catalog.changed;
+	w->classes = classes;
+}
+
+static void keep_walked(struct keep_walk *w, uint64_t now)
+{
+	w->on = 0;
+	w->done = 1;
+	w->ended = now;
+	/* ONE LINE FOR ALL OF THEM: a line each was thousands, at every walk. */
+	if (w == &kept_copies.begins && keep_keyless)
+		say(FZN_ENTRY_DEBUG, "library", "%zu file(s) are not kept here yet, %.16s... the first: their references have "
+		    "not come, looked for as they do", keep_keyless, keep_keyless_first);
+	if (w == &kept_copies.begins)
+		keep_keyless = 0;
+}
+
+/* WHAT IS NOT HERE BEGUN, a slice of the catalogue, while there is room. */
+static void keep_begin_some(uint64_t now, unsigned classes)
+{
+	struct keep_walk *w = &kept_copies.begins;
+	const uint64_t from = mono_ms();
+	uint8_t root[FZN_PUBKEY_LEN];
+	uint64_t length;
+
+	if (!w->passed) {
+		size_t held = 0;
+
+		(void)fzn_node_files_list(&files, NULL, 0u, &held);
+	}
+	for (; w->passed < node_catalog.count; w->passed++, w->at++) {
+		if (((w->passed & 63u) == 63u && mono_ms() - from >= KEEP_WALK_MS) || !keep_room())
+			return;
+		if (w->at >= node_catalog.count)
+			w->at = 0;
+		if (keep_names(w->at, classes, root) && !fzn_node_files_listed(&files, root, &length)
+		    && fzn_node_files_held(&files, root, &length) != FZN_NODE_FILES_OK
+		    && keep_one(root, now)) {
+			struct keep_begun *k = &kept_copies.begun[kept_copies.n_begun - 1u];
+			fzn_node_file_status_t st;
+
+			if (fzn_node_files_status(&files, k->root, &st) == FZN_NODE_FILES_OK)
+				k->length = st.length;
+		}
+	}
+	keep_walked(w, now);
+}
+
+/* WHAT IS KEPT COUNTED, a slice of the catalogue. */
+static void keep_count_some(uint64_t now, unsigned classes)
+{
+	struct keep_walk *w = &kept_copies.counts;
+	const uint64_t from = mono_ms();
+	uint8_t root[FZN_PUBKEY_LEN];
+	uint64_t length;
+	size_t i;
+
+	if (!w->passed) {
+		size_t held = 0;
+
+		(void)fzn_node_files_list(&files, NULL, 0u, &held); /* what `_listed` answers by */
+		w->at = kept_copies.passed_n = 0;
+	}
+	for (; w->at < node_catalog.count; w->at++, w->passed++) {
+		if ((w->passed & 63u) == 63u && mono_ms() - from >= KEEP_WALK_MS)
+			return;
+		if (!keep_names(w->at, classes, root))
+			continue;
+		if (!heap_room((void **)&kept_copies.passed, &kept_copies.passed_cap, kept_copies.passed_n + 1u,
+		               sizeof(*kept_copies.passed))) {
+			say(FZN_ENTRY_WARNING, "library", "no memory to count what is kept here past %zu files",
+			    kept_copies.passed_n);
+			break;
+		}
+		memcpy(kept_copies.passed[kept_copies.passed_n++], root, FZN_PUBKEY_LEN);
+	}
+	keep_walked(w, now);
+	kept_copies.files = kept_copies.here = 0;
+	if (kept_copies.passed_n)
+		qsort(kept_copies.passed, kept_copies.passed_n, sizeof(*kept_copies.passed), root_order);
+	for (i = 0; i < kept_copies.passed_n; i++) {
+		if (i && !memcmp(kept_copies.passed[i], kept_copies.passed[i - 1u], FZN_PUBKEY_LEN))
+			continue;
+		kept_copies.files++;
+		kept_copies.here += fzn_node_files_listed(&files, kept_copies.passed[i], &length) != 0;
+	}
+	if (kept_copies.here >= kept_copies.files)
+		kept_copies.began = 0;
+	else if (!kept_copies.began)
+		kept_copies.began = now;
+}
+
+/* WHETHER THE LOOP IS WANTED BACK AT ONCE for a walk. */
+static int keep_pressing(void)
+{
+	return kept_copies.counts.on || (kept_copies.begins.on && keep_room());
+}
+
 static void keep_tick(void)
 {
 	const uint64_t now = wall_clock();
-	fzn_node_file_status_t st;
+	const int due = now >= kept_copies.next || node_catalog.changed != kept_copies.changed;
+	const int look = kept_copies.look;
 	unsigned classes;
-	size_t i;
 
-	/* EVERY FEW SECONDS, and at once when the catalogue has changed: a
-	 * file catalogued is looked at as it arrives. */
-	if (now < kept_copies.next && node_catalog.changed == kept_copies.changed)
+	/* EVERY FEW SECONDS, at once when the catalogue has changed -- a file
+	 * catalogued is looked at as it arrives -- or a fetch has ended, and each
+	 * pass while the catalogue is walked. */
+	if (!due && !look && !keep_pressing())
 		return;
-	kept_copies.next = now + KEEP_EVERY_S;
-	kept_copies.changed = node_catalog.changed;
+	kept_copies.look = 0;
+	if (due) {
+		kept_copies.next = now + KEEP_EVERY_S;
+		kept_copies.changed = node_catalog.changed;
+	}
 	if (!files_on || !running_admin || !contact_id || !journal_on)
 		return;
 	classes = keep_classes();
 	/* WHAT IS STREAMED AND NOT KEPT, let go once idle -- on every host,
 	 * whatever it keeps (sec 1474). */
-	stream_sweep(now, classes);
+	if (due)
+		stream_sweep(now, classes);
 	if (!classes) {
-		if (kept_copies.fetching) {
-			kept_copies.fetching = 0;
+		memset(&kept_copies.begins, 0, sizeof(kept_copies.begins));
+		memset(&kept_copies.counts, 0, sizeof(kept_copies.counts));
+		if (kept_copies.n_begun) {
+			kept_copies.n_begun = 0;
 			keeping_save();
 		}
 		return;
 	}
 	keeping_resume(now);
-	keep_late_tick();
-	/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: none begun, and the one begun waits, its wait
+	if (due)
+		keep_late_tick();
+	/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: none begun, and those begun wait, their wait
 	 * no stall. */
 	{
 		uint8_t rule[FZN_RULE_ID_LEN];
+		size_t i;
 
 		rule_of_default(RULE_KEEP_COPIES, rule);
 		if (files_suspended(rule)) {
-			kept_copies.since = now;
+			for (i = 0; i < kept_copies.n_begun; i++)
+				kept_copies.begun[i].since = now;
+			kept_copies.moved = now;
+			kept_copies.begins.on = kept_copies.counts.on = 0;
 			say(FZN_ENTRY_DEBUG, "node/rule-budget", "no copy kept here for library/keep: suspended");
 			return;
 		}
 	}
-	/* ONE AT A TIME: the one begun, while it moves. */
-	if (kept_copies.fetching) {
-		const int known = fzn_node_files_status(&files, kept_copies.root, &st) == FZN_NODE_FILES_OK;
-
-		/* STOPPED FIRST, always, in the fault build where asked (sec 2169): the
-		 * start that began a copy never comes to finish it. */
-		if (!kept_copies.resumed && FZN_TUNE("KEEP_STOPS_FIRST", 0u, 1u))
-			return;
-		if (!known || st.whole) {
-			kept_copies.fetching = 0;
-			keeping_save();
-			if (known)
-				keep_landed(kept_copies.root);
-		} else if (st.held != kept_copies.held) {
-			kept_copies.held = st.held;
-			kept_copies.since = now;
-			return;
-		} else if (now - kept_copies.since < FZN_TUNE("KEEP_STALL_S", KEEP_STALL_S, 86400u)) {
-			return;
-		} else {
-			say(FZN_ENTRY_INFO, "library", "a kept copy stalled; set aside for an hour");
-			keep_set_aside(kept_copies.root, now);
-			keep_late(kept_copies.root);
-			kept_copies.fetching = 0;
-			keeping_save();
-		}
+	if (due || look)
+		keep_begun_tick(now);
+	if (!kept_copies.begins.on) {
+		keep_walk_due(&kept_copies.begins, now, classes, 0u, file_refs_came);
+		file_refs_came = file_refs_came && !kept_copies.begins.on;
 	}
-	for (i = 0; i < node_catalog.count; i++) {
-		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
-		uint8_t part[FZN_PUBKEY_LEN];
-		unsigned of;
-
-		if (!e->live)
-			continue;
-		/* A TUNE'S TRACKLIST, LYRICS AND BEATMAP are music where music is
-		 * kept, whatever kind they are; its video is a video. */
-		if ((classes & (KEEP_MUSIC | KEEP_ALL)) && companion_name(e->name, e->name_len)
-		    && !(e->name_len == 5u && !memcmp(e->name, "video", 5u)) && e->value_len == 2u * FZN_PUBKEY_LEN
-		    && unhex32(e->value, e->value_len, part)) {
-			if (keep_one(part, now))
-				return;
-			/* `e` MAY HAVE MOVED under that, sec 2184; and it names no file. */
-			continue;
-		}
-		if (e->name_len != 4u || memcmp(e->name, "name", 4u) != 0)
-			continue;
-		of = keep_class_of(e->entity);
-		if (((classes & KEEP_ALL) || (of & classes)) && keep_one(e->entity, now))
-			return;
-	}
+	keep_walk_due(&kept_copies.counts, now, classes, KEEP_COUNT_EVERY_S, 0);
+	if (kept_copies.begins.on)
+		keep_begin_some(now, classes);
+	if (kept_copies.counts.on)
+		keep_count_some(now, classes);
 }
 
 /* ---- this host's long work, for the estate's progress view, sec 1705 ------------
@@ -40460,11 +40738,25 @@ static size_t jobs_said(char *out, size_t cap)
 		at = jobs_line(out, cap, at, "looking", sound_run_done,
 		               sound_run_done + sound_waiting + (sound_pid > 0 ? 1u : 0u), "files", sound_run_began,
 		               "looking at the library's pictures, tunes and videos");
-	/* KEEPING: the one copy library/keep is fetching. */
-	if (kept_copies.fetching && fzn_node_files_status(&files, kept_copies.root, &st) == FZN_NODE_FILES_OK
-	    && !st.whole) {
-		jobs_name(kept_copies.root, name, sizeof(name));
-		at = jobs_line(out, cap, at, "keeping", st.held, st.total, "leaves", kept_copies.since, name);
+	/* KEEPING: the copies library/keep fetches, as many as are here of all it keeps, since
+	 * when any was wanting -- one file's name said nothing of the thousands after it (sec
+	 * 2205). A long one's own line is how far the one is. */
+	if (kept_copies.n_begun) {
+		size_t shown_long = 0;
+
+		at = jobs_line(out, cap, at, "keeping", kept_copies.here,
+		               kept_copies.files > kept_copies.here ? kept_copies.files : kept_copies.here + kept_copies.n_begun,
+		               "files", kept_copies.began, "copies of the library's files");
+		for (i = 0; i < kept_copies.n_begun && !shown_long; i++) {
+			const struct keep_begun *k = &kept_copies.begun[i];
+
+			if (!k->held || k->length < KEEP_LONG
+			    || fzn_node_files_status(&files, k->root, &st) != FZN_NODE_FILES_OK || st.whole)
+				continue;
+			jobs_name(k->root, name, sizeof(name));
+			at = jobs_line(out, cap, at, "keeping", st.held, st.total, "leaves", k->since, name);
+			shown_long++;
+		}
 	}
 	/* FETCHING: every other file asked for and arriving, the first few --
 	 * from the files WANTED, sec 1810. This walked the files held, which
@@ -40477,7 +40769,7 @@ static size_t jobs_said(char *out, size_t cap)
 		for (i = 0; i < n_want && i < JOBS_FETCHING_MAX + 1u && shown < JOBS_FETCHING_MAX; i++) {
 			if (fzn_node_files_status(&files, want[i], &st) != FZN_NODE_FILES_OK || st.whole
 			    || (st.total && st.held == st.total)
-			    || (kept_copies.fetching && !memcmp(want[i], kept_copies.root, FZN_PUBKEY_LEN)))
+			    || keep_begun_has(want[i]))
 				continue;
 			/* ITS ROOT AHEAD OF ITS NAME, sec 1810: what a view needs to
 			 * stop it, `remove file ROOT`. */
@@ -40507,6 +40799,17 @@ static size_t jobs_said(char *out, size_t cap)
 #else
 static void keep_tick(void)
 {
+}
+
+static int keep_pressing(void)
+{
+	return 0;
+}
+
+static void keep_fetched(const uint8_t root[FZN_PUBKEY_LEN], int dry)
+{
+	(void)root;
+	(void)dry;
 }
 
 static size_t jobs_said(char *out, size_t cap)
@@ -40802,6 +41105,13 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 			req.arg = arg;
 			req.arg_len = n;
 		}
+	} else if (request->parsed == FZN_VERB_FETCH && unhex_n(w, w_len, root, sizeof(root))) {
+		/* LISTED, AND ITS KEY NOT HERE YET, sec 2205: asked for first, in a round called
+		 * now, and said as what it is, where "malformed" told nobody to try again. */
+		ref_ask_first(root);
+		say(FZN_ENTRY_INFO, "files", "a file was asked for whose reference is not here: asked for now, before any other");
+		return (size_t)snprintf(reply, reply_cap, "error its key has not come here from your other devices yet: it is "
+		                        "asked for now, so try again in a moment\n");
 	}
 	/* WHAT A STREAM IS, sec 1474: a fetch from a playhead of a file
 	 * neither held nor being fetched here. */
@@ -40901,27 +41211,35 @@ static size_t file_refs_remote(const uint8_t *sender, const uint8_t *request, si
 
 /* EVERY ROOT THE CATALOGUE LISTS without a reference here, asked of each
  * sibling until one answers it. sec 634. */
-/* A FILE_REFS answer, each reference asked for kept: one asked for, and no
- * other -- an answer names nothing new. */
-static void file_refs_take(const uint8_t *reply, size_t len)
+/* A FILE_REFS answer to `request`, each reference asked for kept: one asked for,
+ * and no other -- an answer names nothing new. 1 where it gave any. */
+static int file_refs_take(const uint8_t *request, const uint8_t *reply, size_t len)
 {
-	size_t k, j, want = host_shared_request[2];
+	uint8_t held[FZN_NODE_FILE_REF_LEN];
+	size_t k, j, want = request[2];
+	int gave = 0;
 
 	if (len < 3u || reply[0] != FZN_CMD_FILES || reply[1] != FZN_SUBCMD_FILES_REFS
 	    || len != 3u + (size_t)reply[2] * FZN_NODE_FILE_REF_LEN)
-		return;
+		return 0;
 	for (k = 0; k < reply[2]; k++) {
 		const uint8_t *r = reply + 3u + k * FZN_NODE_FILE_REF_LEN;
 
-		for (j = 0; j < want && memcmp(host_shared_request + 3u + j * FZN_BLOB_HASH_LEN, r,
-		                               FZN_BLOB_HASH_LEN) != 0;
-		     j++)
+		for (j = 0; j < want && memcmp(request + 3u + j * FZN_BLOB_HASH_LEN, r, FZN_BLOB_HASH_LEN) != 0; j++)
 			;
-		if (j < want && fzn_node_file_ref_keep(node_apply.store, r))
+		if (j == want)
+			continue;
+		gave = 1;
+		/* ANOTHER HOST'S ANSWER MAY HAVE COME FIRST: kept, and counted once. */
+		if (!fzn_node_file_ref_get(node_apply.store, r, held) && fzn_node_file_ref_keep(node_apply.store, r)) {
 			file_refs_taken++;
+			file_refs_came = 1;
+		}
 	}
+	fzn_wipe(held, sizeof(held));
 	/* THE KEYS IN IT, wiped: the loop's buffer holds the answer. */
 	fzn_wipe(round_reply, len);
+	return gave;
 }
 
 /* THE ROOTS WHOSE REFERENCE IS HELD HERE, sec 957: a reference is never let
@@ -40981,34 +41299,65 @@ static void ref_held_add(const uint8_t root[FZN_BLOB_HASH_LEN])
 	}
 }
 
-/* EVERY FILE THE CATALOGUE NAMES whose reference is not held here, asked of
- * each peer of the estate at once (sec 634; 636). */
-static void file_refs_round(struct pull_target *pulls, size_t npulls, uint64_t now)
-{
-	/* WHERE THE LAST ROUND'S ASKING ENDED, sec 961: from the first entry
-	 * every round, files no peer can give a reference for held the 32 places
-	 * for good, and the files after them were never asked for. */
-	static size_t refs_from;
-	uint8_t ref[FZN_NODE_FILE_REF_LEN];
-	size_t n, i, k, want = 0, seen;
+/* A PERSON ASKED FOR THESE and no reference was here, sec 2205: the round asks for
+ * them before any other. */
+#define FZND_REFS_ASKED 16u
+static uint8_t refs_asked[FZND_REFS_ASKED][FZN_BLOB_HASH_LEN];
+static size_t n_refs_asked;
 
-	n_host_talks = host_talks_begun = 0;
-	file_refs_taken = 0;
-	if (!journal_on || !node_apply.store)
-		return;
+static void ref_ask_first(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_refs_asked && memcmp(refs_asked[i], root, FZN_BLOB_HASH_LEN) != 0; i++)
+		;
+	if (i == n_refs_asked) {
+		/* THE OLDEST GIVES WAY. */
+		if (n_refs_asked == FZND_REFS_ASKED)
+			memmove(refs_asked[0], refs_asked[1], --n_refs_asked * sizeof(refs_asked[0]));
+		memcpy(refs_asked[n_refs_asked++], root, FZN_BLOB_HASH_LEN);
+	}
+	news_round_due = 1;
+}
+
+/* WHERE THE LAST ASKING ENDED, sec 961: from the first entry every round, files no
+ * peer can give a reference for held the 32 places for good, and the files after them
+ * were never asked for. And how many entries this round's lap has passed, sec 2205,
+ * when the lap began, and whether its first request named every file wanting one. */
+static size_t refs_from, refs_lap_seen;
+static uint64_t refs_lap_began;
+static int refs_lap_one;
+/* A LAP'S TIME: past it the rest waits for the next round, which is called at once. */
+#define FZND_REFS_LAP_MS 20000u
+
+/* THE NEXT FILES WANTING A REFERENCE, from entry `*from`, not past the end of a lap of
+ * which `*seen` entries are passed: the request for them, `first` the ones a person
+ * asked for ahead of them. Its length, 0 for none. */
+static size_t file_refs_want(uint8_t *request, size_t *from, size_t *seen, int first)
+{
+	uint8_t ref[FZN_NODE_FILE_REF_LEN];
+	size_t n, i, k, want = 0;
+
+	for (i = 0; first && i < n_refs_asked;) {
+		if (fzn_node_file_ref_get(node_apply.store, refs_asked[i], ref)) {
+			memmove(refs_asked[i], refs_asked[i + 1u], (--n_refs_asked - i) * sizeof(refs_asked[0]));
+			continue;
+		}
+		memcpy(request + 3u + want++ * FZN_BLOB_HASH_LEN, refs_asked[i++], FZN_BLOB_HASH_LEN);
+	}
 #ifdef FZN_CATALOG_ON
 	n = node_catalog.count;
 #else
 	n = 0;	/* NO CATALOGUE, sec 856: no file it names to ask for. */
 #endif
-	if (refs_from >= n)
-		refs_from = 0;
-	for (seen = 0, i = refs_from; seen < n && want < FZND_FILE_REFS_MAX;
-	     seen++, i = i + 1u < n ? i + 1u : 0u) {
-		uint8_t *slot = host_shared_request + 3u + want * FZN_BLOB_HASH_LEN;
+	if (*from >= n)
+		*from = 0;
+	for (i = *from; *seen < n && want < FZND_FILE_REFS_MAX; i = i + 1u < n ? i + 1u : 0u) {
+		uint8_t *slot = request + 3u + want * FZN_BLOB_HASH_LEN;
 		fzn_catalog_assertion_t a;
 
-		refs_from = i + 1u;
+		(*seen)++;
+		*from = i + 1u;
 		memset(&a, 0, sizeof(a));
 #ifdef FZN_CATALOG_ON
 		fzn_node_catalog_assertion_at(&node_catalog, i, &a);
@@ -41019,9 +41368,7 @@ static void file_refs_round(struct pull_target *pulls, size_t npulls, uint64_t n
 			ref_held_add(a.entity);
 			continue;
 		}
-		for (k = 0; k < want
-		            && memcmp(host_shared_request + 3u + k * FZN_BLOB_HASH_LEN, a.entity,
-		                      FZN_BLOB_HASH_LEN) != 0;
+		for (k = 0; k < want && memcmp(request + 3u + k * FZN_BLOB_HASH_LEN, a.entity, FZN_BLOB_HASH_LEN) != 0;
 		     k++)
 			;
 		if (k == want) {
@@ -41029,12 +41376,64 @@ static void file_refs_round(struct pull_target *pulls, size_t npulls, uint64_t n
 			want++;
 		}
 	}
+	fzn_wipe(ref, sizeof(ref));
 	if (!want)
+		return 0;
+	request[0] = FZN_CMD_FILES;
+	request[1] = FZN_SUBCMD_FILES_REFS_WANT;
+	request[2] = (uint8_t)want;
+	return 3u + want * FZN_BLOB_HASH_LEN;
+}
+
+/* WHAT `ht` IS ASKED NEXT, sec 2205, `gave` whether its last answer held any: the lap
+ * goes on, each batch asked of the host that answered soonest, until every file is
+ * passed; and what others were asked for and did not have, in a lap of its own, while
+ * it gives any. Thirty-two a round, a library of 20000 files took ten hours before
+ * another device could fetch its last, and none of it said. */
+static size_t file_refs_next(struct host_talk *ht, int gave)
+{
+	size_t len = 0;
+
+	if (FZN_TUNE("REFS_ONE_BATCH", 0u, 1u) || refs_lap_one)
+		return 0;
+	if (mono_ms() - refs_lap_began >= FZND_REFS_LAP_MS) {
+		say(FZN_ENTRY_DEBUG, "files", "the asking for file references stops after %u s, %zu got; it goes on in a round "
+		    "called now", FZND_REFS_LAP_MS / 1000u, file_refs_taken);
+		news_round_due = news_round_due || gave;
+		return 0;
+	}
+	if (gave && !ht->refs_own)
+		len = file_refs_want(ht->request, &refs_from, &refs_lap_seen, 0);
+	if (!len && (gave || !ht->refs_own)) {
+		if (!ht->refs_own) {
+			ht->refs_own = 1;
+			ht->refs_at = refs_from;
+			ht->refs_seen = 0;
+		}
+		len = file_refs_want(ht->request, &ht->refs_at, &ht->refs_seen, 0);
+	}
+	return len;
+}
+
+/* EVERY FILE THE CATALOGUE NAMES whose reference is not held here, asked of
+ * each peer of the estate at once (sec 634; 636). */
+static void file_refs_round(struct pull_target *pulls, size_t npulls, uint64_t now)
+{
+	size_t i;
+
+	n_host_talks = host_talks_begun = 0;
+	file_refs_taken = 0;
+	if (!journal_on || !node_apply.store)
 		return;
-	host_shared_request[0] = FZN_CMD_FILES;
-	host_shared_request[1] = FZN_SUBCMD_FILES_REFS_WANT;
-	host_shared_request[2] = (uint8_t)want;
-	host_shared_len = 3u + want * FZN_BLOB_HASH_LEN;
+	refs_lap_seen = 0;
+	refs_lap_began = mono_ms();
+#ifdef FZN_CATALOG_ON
+	refs_asked_of = node_catalog.changed;
+#endif
+	host_shared_len = file_refs_want(host_shared_request, &refs_from, &refs_lap_seen, 1);
+	if (!host_shared_len)
+		return;
+	refs_lap_one = host_shared_request[2] < FZND_FILE_REFS_MAX;
 	for (i = 0; i < npulls; i++)
 		if (!silent_peer(&pulls[i]) && peer_in_estate(&pulls[i]))
 			host_add(&pulls[i], HOST_FILE_REFS, 1, 0, now);
@@ -43550,7 +43949,8 @@ static int library_file(void *ctx, const uint8_t root[32], uint64_t *length, int
 
 	*whole = 0;
 	*arriving = 0;
-	if (fzn_node_files_held(&files, root, length) == FZN_NODE_FILES_OK)
+	/* AS `library_wanted` HAS JUST LISTED THEM: a refresh opened every file (sec 2205). */
+	if (fzn_node_files_listed(&files, root, length))
 		return *whole = 1;
 	for (i = 0; i < lf->n && memcmp(lf->wanted[i], root, FZN_BLOB_HASH_LEN) != 0; i++)
 		;
@@ -58517,9 +58917,17 @@ static int weigh_rule(int estate, const fzn_retain_rule_t *rule, weighed_t *out,
  * file's reference states. A file whose reference has not come is not counted; one another
  * copy trumps is not fetched. This host's alone, and once, so nothing a day. 0 for no such
  * words, or a build with no library. */
+#define WEIGH_KEEP_MS 5000u
 static int weigh_keep(const uint8_t *words, size_t len, weighed_t *out)
 {
 #ifdef FZN_CATALOG_ON
+	/* THE LIBRARY AS LAST GONE THROUGH, sec 2205: a screen asks of each class in turn, and at
+	 * twenty thousand files each went through them all, two seconds with the loop held. */
+	static struct {
+		uint64_t changed, at_ms;
+		int filled;
+		uint64_t here, missing[KEEP_ALL]; /* by the class's bit, 0 for a file of none */
+	} last;
 	uint8_t (*roots)[FZN_PUBKEY_LEN];
 	size_t i, n = 0, at = 0, end;
 	unsigned classes = 0;
@@ -58542,34 +58950,50 @@ static int weigh_keep(const uint8_t *words, size_t len, weighed_t *out)
 	weigh_bounds(out);
 	if (!files_on || !node_apply.store)
 		return 1;
-	/* EACH FILE ONCE, whoever named it: the roots with a name, sorted. */
-	roots = node_catalog.count ? malloc(node_catalog.count * sizeof(*roots)) : NULL;
-	if (!roots)
-		return 1;
-	for (i = 0; i < node_catalog.count; i++) {
-		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
+	if (!last.filled || last.changed != node_catalog.changed || mono_ms() - last.at_ms > WEIGH_KEEP_MS) {
+		size_t held_n = 0;
 
-		if (e->live && e->name_len == 4u && memcmp(e->name, "name", 4u) == 0)
-			memcpy(roots[n++], e->entity, FZN_PUBKEY_LEN);
-	}
-	if (n)
-		qsort(roots, n, sizeof(*roots), root_order);
-	for (i = 0; i < n; i++) {
-		uint8_t bytes[FZN_NODE_FILE_REF_LEN];
-		fzn_node_file_status_t st;
-		fzn_node_file_ref_t ref;
-		int held;
+		/* EACH FILE ONCE, whoever named it: the roots with a name, sorted. */
+		roots = node_catalog.count ? malloc(node_catalog.count * sizeof(*roots)) : NULL;
+		if (!roots)
+			return 1;
+		for (i = 0; i < node_catalog.count; i++) {
+			const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
 
-		if ((i && memcmp(roots[i], roots[i - 1u], FZN_PUBKEY_LEN) == 0)
-		    || !fzn_node_file_ref_get(node_apply.store, roots[i], bytes) || !fzn_node_file_ref_read(bytes, &ref))
-			continue;
-		held = fzn_node_files_status(&files, roots[i], &st) == FZN_NODE_FILES_OK && st.whole;
-		if (held)
-			out->here_now = sat_add(out->here_now, ref.length);
-		if (held || (((classes & KEEP_ALL) || (keep_class_of(roots[i]) & classes)) && !duplicates_trumped(roots[i])))
-			out->here_then = sat_add(out->here_then, ref.length);
+			if (e->live && e->name_len == 4u && memcmp(e->name, "name", 4u) == 0)
+				memcpy(roots[n++], e->entity, FZN_PUBKEY_LEN);
+		}
+		if (n)
+			qsort(roots, n, sizeof(*roots), root_order);
+		memset(&last, 0, sizeof(last));
+		(void)fzn_node_files_list(&files, NULL, 0u, &held_n); /* what `_listed` answers by */
+		for (i = 0; i < n; i++) {
+			uint8_t bytes[FZN_NODE_FILE_REF_LEN];
+			fzn_node_file_ref_t ref;
+			uint64_t length = 0;
+
+			if (i && memcmp(roots[i], roots[i - 1u], FZN_PUBKEY_LEN) == 0)
+				continue;
+			if (fzn_node_files_listed(&files, roots[i], &length)) {
+				last.here = sat_add(last.here, length);
+				continue;
+			}
+			if (fzn_node_file_ref_get(node_apply.store, roots[i], bytes) && fzn_node_file_ref_read(bytes, &ref)
+			    && !duplicates_trumped(roots[i])) {
+				uint64_t *missing = &last.missing[keep_class_of(roots[i])];
+
+				*missing = sat_add(*missing, ref.length);
+			}
+		}
+		free(roots);
+		last.changed = node_catalog.changed;
+		last.at_ms = mono_ms();
+		last.filled = 1;
 	}
-	free(roots);
+	out->here_now = out->here_then = last.here;
+	for (i = 0; i < KEEP_ALL; i++)
+		if ((classes & KEEP_ALL) || (classes & i))
+			out->here_then = sat_add(out->here_then, last.missing[i]);
 	out->weighed = 1;
 	out->stored_now = out->here_now;
 	out->stored_then = out->here_then;
@@ -65567,6 +65991,29 @@ static fzn_node_files_fetching_t fetching;
 static struct fetch_leg fetch_legs[FZN_NODE_FILES_PEERS_MAX];
 static size_t fetch_n_legs;
 static int fetch_active;
+/* FILES TRIED IN A ROW that nobody reached had, sec 2205, and the most tried so before a
+ * round; and which they were, passed over until then. Told by their place in the list alone,
+ * which is read again as files come and stands in no order, one was asked for ten times and
+ * another, there to be had, not once before the pass was over. */
+#define FETCH_DRY_MOST 64u
+static size_t fetch_dry;
+static uint8_t (*fetch_dried)[FZN_BLOB_HASH_LEN];
+static size_t fetch_n_dried, fetch_dried_cap;
+
+static int fetch_is_dried(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < fetch_n_dried && memcmp(fetch_dried[i], root, FZN_BLOB_HASH_LEN) != 0; i++)
+		;
+	return i < fetch_n_dried;
+}
+
+static void fetch_pass_over(void)
+{
+	fetch_dry = fetch_n_dried = 0;
+}
+#define FETCH_LIST_MS 5000u
 /* WHEN THE FETCH LAST PLACED A LEAF, and last said it had not, sec 1166. */
 static uint64_t fetch_progress_ms, fetch_stall_said_ms, fetch_placed_then;
 static size_t fetch_cursor;
@@ -65690,11 +66137,18 @@ static uint8_t (*wanted_roots)[FZN_BLOB_HASH_LEN];
 static uint64_t *wanted_lengths;
 static size_t wanted_room;
 
+static struct {
+	size_t n;
+	unsigned wants;
+	uint64_t at_ms;
+} wanted_last;
+
 static size_t files_wanted_all(uint64_t *bytes)
 {
-	size_t n = fzn_node_files_wanted(&files, NULL, NULL, 0), i;
+	size_t n = fzn_node_files_wanted(&files, wanted_roots, wanted_lengths, wanted_room), i;
+	const int short_of = n > wanted_room;
 
-	if (n > wanted_room) {
+	if (short_of) {
 		size_t room = n + n / 4u + FZN_NODE_FILES_WANTS_MAX;
 		uint8_t (*r)[FZN_BLOB_HASH_LEN] = realloc(wanted_roots, room * sizeof(*r));
 		uint64_t *l;
@@ -65707,9 +66161,13 @@ static size_t files_wanted_all(uint64_t *bytes)
 		if (r && l)
 			wanted_room = room;
 	}
-	n = fzn_node_files_wanted(&files, wanted_roots, wanted_lengths, wanted_room);
+	if (short_of)
+		n = fzn_node_files_wanted(&files, wanted_roots, wanted_lengths, wanted_room);
 	if (n > wanted_room)
 		n = wanted_room;
+	wanted_last.n = n;
+	wanted_last.wants = files.wants;
+	wanted_last.at_ms = mono_ms();
 	if (bytes)
 		for (*bytes = 0, i = 0; i < n; i++)
 			*bytes += wanted_lengths[i];
@@ -66800,20 +67258,38 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 	}
 	if (!fetch_active) {
 		const struct file_rule *fr = NULL;
+		int listed_before = 0;
 
 		if (!files.fresh)
 			return;
 		files.fresh = 0;
-		n = files_wanted_all(NULL);
+		/* THE LIST AS LAST READ while nothing was wanted or let go since and it is not gone
+		 * through, sec 2205: read again at each file, the store of thousands was most of
+		 * what a small one cost. One done with since does not begin, and the next is. */
+		if (wanted_last.n && wanted_last.wants == files.wants && fetch_cursor < wanted_last.n
+		    && mono_ms() - wanted_last.at_ms < FETCH_LIST_MS) {
+			n = wanted_last.n;
+			listed_before = 1;
+		} else {
+			n = files_wanted_all(NULL);
+		}
 		if (!n)
 			return;
 		/* THE NEXT WANTED FILE IN TURN, so a file several batches long does
 		 * not keep another waiting behind it -- passing over those whose rule is
 		 * suspended, which wait for its resume. */
 		for (i = 0; i < n; i++) {
+			if (fetch_is_dried(wanted_roots[(fetch_cursor + i) % n]))
+				continue;
 			fr = file_rule_of(wanted_roots[(fetch_cursor + i) % n]);
 			if (!fr || !fr->ruled || !files_suspended(fr->id))
 				break;
+		}
+		if (i == n && fetch_n_dried) {
+			say(FZN_ENTRY_DEBUG, "files", "%zu of %zu file(s) wanted were asked for and nobody reached has them: "
+			    "again in the next round", fetch_n_dried, n);
+			fetch_pass_over();
+			return;
 		}
 		if (i == n) {
 			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%zu file(s) wanted, each for a rule suspended: none fetched", n);
@@ -66899,6 +67375,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 				    r[1], r[2], r[3], fzn_node_files_err_str(berr));
 				fetch_close_links();
 				fetch_cursor++;
+				files.fresh |= listed_before;
 				return;
 			}
 		}
@@ -67031,8 +67508,21 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		 * round. */
 		if (err != FZN_NODE_FILES_OK || placed)
 			fetch_cursor++;
-		if (placed || lost || (here && err == FZN_NODE_FILES_OK))
+		if (placed || lost || (here && err == FZN_NODE_FILES_OK)) {
 			files.fresh = 1;
+			fetch_dry = 0;
+		} else if (++fetch_dry < FETCH_DRY_MOST
+		           && heap_room((void **)&fetch_dried, &fetch_dried_cap, fetch_n_dried + 1u, sizeof(*fetch_dried))) {
+			memcpy(fetch_dried[fetch_n_dried++], r, FZN_BLOB_HASH_LEN);
+			/* NOBODY HAD THIS ONE, sec 2205: the next is tried at once, once each and
+			 * so many a round, where one that was only on a device switched off held
+			 * the rest for a round of its own. */
+			files.fresh = 1;
+			fetch_cursor += err == FZN_NODE_FILES_OK;
+		} else {
+			fetch_pass_over();
+		}
+		keep_fetched(r, !placed && !lost && !(here && err == FZN_NODE_FILES_OK));
 	}
 }
 
@@ -73715,7 +74205,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((round_step && !round_pending && !step_held)
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
-			                                                                     || put_running()
+			                                                                     || put_running() || keep_pressing()
 			                                                                     || export_running() || again_running() || letting_go
 			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending() || messages_letgo_pending()

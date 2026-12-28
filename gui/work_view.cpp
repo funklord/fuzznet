@@ -96,8 +96,10 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
 		return QObject::tr("Checking %1 is whole").arg(what);
 	if (!strcmp(kind, "looking"))
 		return QObject::tr("Looking at the library");
+	/* THE LIBRARY'S, thousands of them, or one long file's own line (sec 2205). */
 	if (!strcmp(kind, "keeping"))
-		return QObject::tr("Keeping a copy of %1").arg(what);
+		return !strcmp(unit, "files") ? QObject::tr("Keeping copies of the library's files")
+		                              : QObject::tr("Keeping a copy of %1").arg(what);
 	if (!strcmp(kind, "fetching"))
 		return QObject::tr("Fetching %1").arg(what);
 	if (!strcmp(kind, "importing"))

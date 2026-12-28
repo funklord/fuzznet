@@ -156,6 +156,8 @@ typedef struct fzn_node_files {
 	/* Set when a file is wanted, for a caller that fetches on a timer to
 	 * fetch now instead; the caller clears it. sec 491. */
 	int fresh;
+	/* Moves as a file is wanted or let go, sec 2205: a list of the wanted is good until then. */
+	unsigned wants;
 	/* Where the scrub left off, sec 492: the root it checked last. */
 	uint8_t scrub_after[FZN_BLOB_HASH_LEN];
 	/* THE SHARES' STORE, sec 493 -- the node's, where contacts and groups
@@ -320,6 +322,10 @@ fzn_node_files_err_t fzn_node_files_put_keyed(fzn_node_files_t *files, const cha
 fzn_node_files_err_t fzn_node_files_held(const fzn_node_files_t *files,
                                          const uint8_t root[FZN_BLOB_HASH_LEN],
                                          uint64_t *length);
+
+/* THE SAME BY THE STORE'S LAST LISTING, `fzn_node_files_list` or `_wanted` having just read
+ * it: 1 and the length, with nothing opened. For a caller that asks of thousands. */
+int fzn_node_files_listed(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t *length);
 
 /* EXPORT the file `ref` names to a new file at `path`, opening every leaf
  * with its key. EXISTS when `path` does; a partial export is removed. */

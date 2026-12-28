@@ -111496,6 +111496,47 @@ answers and not what they answered. **A member that can ask this host and never 
 that holds the older lines, is not checked. **A member can still say any number of ANOTHER host's line** (an
 older gap): whoever takes one at 2^32 takes no more from that host.
 
+## 2205. A person's files across their machines, walked, 2026-12-28 {#files-walked}
+
+A laptop with twenty thousand photographs and documents, a phone, a server in the cellar with no screen,
+walked from beginning to end with real daemons, our own views and `fuzznet`. What stopped the person,
+misled them or was too slow is mended here, in the order of what they lose by it.
+
+### Everything on the laptop, kept on the server too (sec 2205)
+
+`library/keep` on the server did it, about ten hours for 20000 files, and said nothing of how far it was.
+
+- **Every reference in a round.** A file's key comes to the estate's other hosts by a request of
+  thirty-two, one a round. A round's asking goes on now until the catalogue has been gone through or
+  FZND_REFS_LAP_MS is over, and what a person asked for and has no key here yet comes first. Fetching such
+  a one says that its key has not come yet, not that there is no such file.
+- **Safe within seconds of being taken.** A photograph put on the phone was heard of by the server at the
+  next minute, and its key, once it had come, was looked at a minute after that: up to two minutes, in which
+  a phone put away has the only copy. A file filed by a person starts a round, as a note does, and a key
+  that comes is looked at as it comes.
+- **Many copies begun at once**: 32, or 64 MiB of them. One was begun when the last had landed, looked for
+  each few seconds, so a file a second at best. One that nobody reached has steps aside: it takes none of
+  the places, and the next is tried at once, not a round later.
+- **What nobody has is asked for once a round.** The fetch knew the files it had tried by their place in a
+  list that is read again as files come: with forty that nobody had, one that was there to be had was passed
+  over in most runs and waited out a minute.
+- **The store is not opened file by file for each that lands.** Listing it opened every sidecar again
+  whenever the directory had changed. A sidecar is replaced and never written in place, so one with the
+  inode it had says what it said; a file removed, and a check that lets a leaf go, are looked into again.
+- **How far it is**: `jobs` has one line for all of it, so many of so many files, counted and not guessed,
+  and one for a long file under way.
+- **Duplicates are not looked for at every change.** Up to the 50 ms from which the groups may be a minute
+  old (sec 1704) they were found anew at each change of the catalogue, several to each file added: two
+  thirds of what adding a file to 1500 cost. Where no person asked, once a second at most and a twentieth
+  of the time.
+
+Measured on the NAS at load 50 to 100, files of 6 kB over loopback: 1520 kept in 70 s, where 1020 took 17
+minutes; 20020 kept in 17 minutes, 14 ms of the server's processor each. A photograph from the phone is on
+the server after five seconds, where it was one to two minutes.
+
+**Tests.** `live_keep_many.py`: 200 files, 40 of them nobody's. `files_test`, `work_view_test`. Sabotage:
+fourteen entries.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30

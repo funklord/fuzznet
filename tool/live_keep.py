@@ -111,6 +111,11 @@ def main(argv):
 					return
 				for who in ("a", "b"):
 					turn(who, "%s-%s%d" % (who, what, rnd))
+				# WHAT A HOST DOES A SECOND AFTER IT IS UP, sec 2205: duplicates are looked
+				# for once a second at most, and a round here is a third of one.
+				up = time.monotonic()
+				while time.monotonic() - up < 3.0 and not check():
+					time.sleep(0.3)
 			if not check():
 				raise failed("%s: not after %d rounds" % (what, ROUNDS))
 
@@ -162,9 +167,13 @@ def main(argv):
 			if lyrics not in got or film not in got:
 				raise failed("A did not link the tune's lyrics and video: %r" % got)
 
+			# A TRACKLIST BY NO NAME THAT TELLS, said to be the tune's: its lyrics' own name would do.
+			listed = put("side-a.txt", "text/plain", b"1 a tune\n")
+			expect(socks["a"], "a", "add catalog %s tracklist %s" % (tune, listed), "ok")
+
 			# a: music kept, and only music.
 			expect(socks["b"], "a", "set setting host library/keep music", "ok")
-			until(lambda: whole("b", tune) and whole("b", lyrics), "a")
+			until(lambda: whole("b", tune) and whole("b", lyrics) and whole("b", listed), "a")
 			if whole("b", film) or whole("b", photo):
 				raise failed("a: B, keeping music, fetched the video or the photograph")
 			print("livecheck: a: B keeping music fetched the tune and its lyrics, "
@@ -248,7 +257,8 @@ def main(argv):
 			# g2: SET ASIDE AND LANDED LATER, sec 2184: B slow, so the tune
 			# is under way as A goes.
 			os.environ.update({"FZN_TUNE_FETCH_WINDOW": "1", "FZN_TUNE_LEAVES_A_ROUND": "1024",
-			                   "FZN_TUNE_KEEP_STALL_S": "2", "FZN_TUNE_KEEP_STOPS_FIRST": "0"})
+			                   "FZN_TUNE_KEEP_STALL_S": "2", "FZN_TUNE_KEEP_STOPS_FIRST": "0",
+			                   "FZN_TUNE_KEEP_AT_ONCE": "1"})
 			started.pop("b").stop()
 			song3 = put("third.ogg", "audio/ogg", os.urandom(48 << 20))
 			words3 = put("third.lrc", None, b"[00:03.00]a third line\n")
@@ -272,7 +282,7 @@ def main(argv):
 				if time.monotonic() > until_at:
 					raise failed("g2: with A off, %d of B's two copies stood still" % stalled)
 				time.sleep(0.5)
-			for k in ("FETCH_WINDOW", "LEAVES_A_ROUND", "KEEP_STALL_S"):
+			for k in ("FETCH_WINDOW", "LEAVES_A_ROUND", "KEEP_STALL_S", "KEEP_AT_ONCE"):
 				del os.environ["FZN_TUNE_" + k]
 			os.environ["FZN_TUNE_KEEP_STOPS_FIRST"] = "1"
 			turn("b", "b-g2-again")

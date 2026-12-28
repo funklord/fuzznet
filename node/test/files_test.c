@@ -806,6 +806,51 @@ static void check_words(char out[200], const fzn_node_file_ref_t *ref, unsigned 
 		(void)snprintf(out + n, 200u - n, " %lu", done);
 }
 
+/* A FILE COME, AND THE OTHERS NOT OPENED FOR IT, sec 2205: a store of thousands was read file by
+ * file at each one that landed. And what is let go is not listed by what it was. */
+static void test_a_listing_opens_what_is_new(fzn_node_files_t *files, const char *in)
+{
+	fzn_node_file_ref_t a, b, c;
+	char path[FZN_SPOOL_FILE_PATH_MAX], bits[FZN_SPOOL_FILE_PATH_MAX + 8u], kept[FZN_SPOOL_FILE_PATH_MAX + 8u];
+	char tree[FZN_SPOOL_FILE_PATH_MAX + 8u], name[200];
+	uint64_t length = 0, dropped = 0;
+	size_t before = 0, count = 0, i;
+	int finished = 0;
+
+	(void)fzn_node_files_list(files, NULL, 0u, &before);
+	CHECK(make_source(src_path, 5000u) && fzn_node_files_put(files, src_path, &a) == FZN_NODE_FILES_OK
+	              && make_source(src_path, 6000u) && fzn_node_files_put(files, src_path, &b) == FZN_NODE_FILES_OK
+	              && fzn_node_files_list(files, NULL, 0u, &count) == FZN_NODE_FILES_OK && count == before + 2u
+	              && fzn_node_files_listed(files, b.root, &length) && length == 6000u,
+	      "two files put are not listed with their lengths");
+	check_words(name, &a, 0);
+	(void)snprintf(path, sizeof(path), "%s/%.*s", in, (int)(2u * FZN_BLOB_HASH_LEN), name + 5);
+	(void)snprintf(bits, sizeof(bits), "%s.bits", path);
+	(void)snprintf(kept, sizeof(kept), "%s.kept", path);
+	(void)snprintf(tree, sizeof(tree), "%s.tree", path);
+	CHECK(truncate(tree, 0) == 0 && fzn_node_files_held(files, a.root, &length) == FZN_NODE_FILES_ERR_ABSENT,
+	      "fixture: a file that will not open");
+	CHECK(make_source(src_path, 7000u) && fzn_node_files_put(files, src_path, &c) == FZN_NODE_FILES_OK
+	              && fzn_node_files_list(files, NULL, 0u, &count) == FZN_NODE_FILES_OK && count == before + 3u,
+	      "every file was opened again for one that came");
+	/* ONE REMOVED, and a sidecar of the same number there again with less beside it. */
+	CHECK(link(bits, kept) == 0 && fzn_node_files_remove(files, a.root) == FZN_NODE_FILES_OK
+	              && !fzn_node_files_listed(files, a.root, &length) && rename(kept, bits) == 0
+	              && fzn_node_files_list(files, NULL, 0u, &count) == FZN_NODE_FILES_OK && count == before + 2u,
+	      "a file removed and begun again is listed whole by the number its sidecar had");
+	/* A LEAF LET GO by a check: no longer whole, without another read. */
+	CHECK(flip(in, b.root, "", 40L) && fzn_node_files_verify_begin(files, b.root) == FZN_NODE_FILES_OK, "fixture: a leaf changed");
+	for (i = 0; i < 8u && !finished; i++)
+		if (fzn_node_files_verify_step(files, 64u, &finished, &dropped) != FZN_NODE_FILES_OK)
+			break;
+	CHECK(finished && dropped == 1u && !fzn_node_files_listed(files, b.root, &length),
+	      "a file with a leaf let go is said to be whole here");
+	(void)remove(bits);
+	(void)fzn_node_files_remove(files, b.root);
+	(void)fzn_node_files_remove(files, c.root);
+	(void)remove(src_path);
+}
+
 /* A CHECK OVER ANOTHER COPY, a scrub's taken over, one the disk stops, and more at once than
  * eight: what a second reading of sec 2189 found. */
 #define CHECKS_AT_ONCE 12u
@@ -3260,6 +3305,7 @@ int main(void)
 		test_an_export_in_steps(&F);
 		test_a_check_is_told_to_whoever_asked(&F, dir);
 		test_checks_that_lost_an_answer(&F, dir);
+		test_a_listing_opens_what_is_new(&F, dir);
 		test_a_large_file_let_go(&F);
 		test_a_file_changed_while_put();
 #ifdef FZN_STICKERS_ON
