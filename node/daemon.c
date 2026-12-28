@@ -13696,8 +13696,10 @@ static void hostup_wake(uint64_t now)
 		if (!fzn_node_wake_due(now, heard_us / 1000u, w->sent_ms,
 		                       FZN_TUNE("WAKE_SILENT_MS", FZN_NODE_WAKE_SILENT_MS, 3600000u))) {
 			/* HEARD AGAIN: its next silence starts its alarm's clock afresh. */
-			if (heard_us / 1000u > w->first_ms)
+			if (heard_us / 1000u > w->first_ms) {
 				w->first_ms = 0;
+				w->no_way = 0;
+			}
 			continue;
 		}
 		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of],
@@ -13706,9 +13708,16 @@ static void hostup_wake(uint64_t now)
 		    || !fzn_wake_parse(value, value_len, &how)) {
 			/* NO WAY TO WAKE IT: the alarm's clock starts all the same, so a
 			 * needed machine nothing here can wake is said, not waited on in
-			 * silence (sec 1815). */
+			 * silence (sec 1815); and said here at once, the alarm being
+			 * minutes away (sec 2207). */
 			if (!w->first_ms)
 				w->first_ms = now;
+			if (!w->no_way) {
+				hex_of(held.ids[i], FZN_NODE_HOSTUP_ID_LEN, hex);
+				say(FZN_ENTRY_WARNING, "node/hostup",
+				    "host %s, held for %s and silent, has no host/wake this machine can use: nothing here wakes it",
+				    hex, held.tags[i]);
+			}
 			w->no_way = 1;
 			continue;
 		}
@@ -21570,30 +21579,76 @@ static void derived_digest(const char *value, char hex[17])
 	(void)snprintf(hex, 17, "%016llx", (unsigned long long)d);
 }
 
+/* WHOSE THE VALUE STANDING IS, sec 2207: `cur` by `derived/KEY`'s mark, `DIGEST PROGRAM`, or
+ * `DIGEST` alone from before a mark said by whom. `by` is the program where another derived it. */
+enum derived_whose { DERIVED_SET, DERIVED_MINE, DERIVED_UNNAMED, DERIVED_ANOTHERS };
+
+static enum derived_whose derived_whose(const char *key, const char *cur, const char *program,
+                                        char by[FZN_SCHEMA_PROGRAM_MAX + 1u])
+{
+	char line[256], mark[128], was[17];
+
+	by[0] = '\0';
+	(void)snprintf(line, sizeof(line), "get setting host derived/%s", key);
+	derived_digest(cur, was);
+	if (!derived_read(line, mark, sizeof(mark)) || strncmp(mark, was, 16u) != 0)
+		return DERIVED_SET;
+	if (!mark[16])
+		return DERIVED_UNNAMED;
+	if (mark[16] != ' ' || !mark[17])
+		return DERIVED_SET;
+	if (!strcmp(mark + 17, program))
+		return DERIVED_MINE;
+	(void)snprintf(by, FZN_SCHEMA_PROGRAM_MAX + 1u, "%.*s", (int)FZN_SCHEMA_PROGRAM_MAX, mark + 17);
+	return DERIVED_ANOTHERS;
+}
+
+static void derived_mark(const char *key, const char *value, const char *program)
+{
+	char line[256], hex[17], said[256];
+
+	derived_digest(value, hex);
+	(void)snprintf(line, sizeof(line), "set setting host derived/%s %s %s", key, hex, program);
+	if (fzn_daemon_local(line, said, sizeof(said)) < 2u || strncmp(said, "ok", 2) != 0)
+		say(FZN_ENTRY_WARNING, "node/settings", "%s: that %s derived it could not be kept, so it reads as set by hand",
+		    key, program);
+}
+
 int fzn_daemon_setting_derived(const char *key, const char *value, const char **why)
 {
-	char line[1200], cur[1024], mark[64], want[17], said[256];
-	int has_cur, has_mark;
+	static char whose_said[FZN_SCHEMA_PROGRAM_MAX + 64u];
+	char line[1200], cur[1024], said[256], program[FZN_SCHEMA_PROGRAM_MAX + 1u], by[FZN_SCHEMA_PROGRAM_MAX + 1u];
+	enum derived_whose whose;
+	int has_cur;
 
 	if (why)
 		*why = NULL;
-	if (!key || !value || !*key || strchr(key, ' ') || strchr(value, '\n') || strlen(key) + strlen(value) > 900u)
+	if (!key || !value || !*key || strchr(key, ' ') || strchr(value, '\n') || strlen(key) > FZN_SETTING_KEY_MAX
+	    || strlen(key) + strlen(value) > 900u)
 		return -1;
+	/* AS ITS SCHEMA'S FILE IS NAMED (sec 1903): what it calls itself, the same after a restart
+	 * and an update, and another for a program that shares this node. */
+	fzn_schema_files_program(daemon_argv ? daemon_argv[0] : "fuzznetd", program);
+	(void)snprintf(line, sizeof(line), "get setting host %s", key);
+	has_cur = derived_read(line, cur, sizeof(cur));
+	whose = has_cur ? derived_whose(key, cur, program, by) : DERIVED_MINE;
 	/* AN EMPTY VALUE TAKES IT BACK, where it is still this program's (diskcfgd, 20261223T1542Z:
-	 * a wake deleted from its configuration stayed published for good). */
+	 * a wake deleted from its configuration stayed published for good) -- and this one's only,
+	 * sec 2207: another program's empty value took the wake away, and nothing could wake it. */
 	if (!*value) {
-		char was[17];
-
-		(void)snprintf(line, sizeof(line), "get setting host %s", key);
-		has_cur = derived_read(line, cur, sizeof(cur));
-		(void)snprintf(line, sizeof(line), "get setting host derived/%s", key);
-		has_mark = derived_read(line, mark, sizeof(mark));
 		if (!has_cur)
 			return 0;
-		derived_digest(cur, was);
-		if (!has_mark || strcmp(was, mark) != 0) {
+		if (whose != DERIVED_MINE) {
+			if (whose == DERIVED_ANOTHERS)
+				(void)snprintf(whose_said, sizeof(whose_said), "%s derived it, so it is that program's", by);
 			if (why)
-				*why = "another set it since, so it is theirs";
+				*why = whose == DERIVED_ANOTHERS  ? whose_said
+				       : whose == DERIVED_UNNAMED ? "nothing says which program derived it, so it stays"
+				                                  : "another set it since, so it is theirs";
+			say(FZN_ENTRY_DEBUG, "node/settings", "%s not taken back by %s: %s", key, program,
+			    whose == DERIVED_ANOTHERS  ? whose_said
+			    : whose == DERIVED_UNNAMED ? "nothing says which program derived it"
+			                               : "it was set since, or never derived");
 			return 0;
 		}
 		(void)snprintf(line, sizeof(line), "remove setting host %s", key);
@@ -21604,31 +21659,31 @@ int fzn_daemon_setting_derived(const char *key, const char *value, const char **
 		}
 		(void)snprintf(line, sizeof(line), "remove setting host derived/%s", key);
 		(void)fzn_daemon_local(line, said, sizeof(said));
-		say(FZN_ENTRY_INFO, "node/settings", "%s taken back by the program that derived it", key);
+		say(FZN_ENTRY_INFO, "node/settings", "%s taken back by %s, which derived it", key, program);
 		return 1;
 	}
-	(void)snprintf(line, sizeof(line), "get setting host %s", key);
-	has_cur = derived_read(line, cur, sizeof(cur));
-	(void)snprintf(line, sizeof(line), "get setting host derived/%s", key);
-	has_mark = derived_read(line, mark, sizeof(mark));
-	derived_digest(value, want);
-	if (has_cur) {
-		char was[17];
-
-		derived_digest(cur, was);
-		if (!strcmp(cur, value)) {
-			if (!has_mark || strcmp(mark, want) != 0) {
-				(void)snprintf(line, sizeof(line), "set setting host derived/%s %s", key, want);
-				(void)fzn_daemon_local(line, said, sizeof(said));
-			}
-			return 0; /* as it should be already */
-		}
-		if (!has_mark || strcmp(mark, was) != 0) {
-			if (why)
-				*why = "another set it since, so it is theirs";
-			say(FZN_ENTRY_INFO, "node/settings", "%s left as somebody set it: this program would derive another value", key);
-			return 0;
-		}
+	if (has_cur && !strcmp(cur, value)) {
+		/* AS IT SHOULD BE ALREADY: another's stays its own, and one nobody is named for is
+		 * this program's from now on. */
+		if (whose == DERIVED_SET || whose == DERIVED_UNNAMED)
+			derived_mark(key, value, program);
+		return 0;
+	}
+	if (has_cur && whose == DERIVED_SET) {
+		if (why)
+			*why = "another set it since, so it is theirs";
+		say(FZN_ENTRY_INFO, "node/settings", "%s left as somebody set it: %s would derive another value", key, program);
+		return 0;
+	}
+	/* TWO PROGRAMS, TWO VALUES: the first to derive it keeps it until it takes it back, or each
+	 * start of either would turn it round. */
+	if (has_cur && whose == DERIVED_ANOTHERS) {
+		(void)snprintf(whose_said, sizeof(whose_said), "%s derived another value first, and keeps it", by);
+		if (why)
+			*why = whose_said;
+		say(FZN_ENTRY_WARNING, "node/settings", "%s stands as %s derived it, `%.80s`, being first: %s derives `%.80s`, "
+		    "which is not used", key, by, cur, program, value);
+		return 0;
 	}
 	(void)snprintf(line, sizeof(line), "set setting host %s %s", key, value);
 	if (fzn_daemon_local(line, said, sizeof(said)) < 2u || strncmp(said, "ok", 2) != 0) {
@@ -21636,9 +21691,8 @@ int fzn_daemon_setting_derived(const char *key, const char *value, const char **
 			*why = "the node would not set it";
 		return -1;
 	}
-	(void)snprintf(line, sizeof(line), "set setting host derived/%s %s", key, want);
-	(void)fzn_daemon_local(line, said, sizeof(said));
-	say(FZN_ENTRY_INFO, "node/settings", "%s derived by this program: %.80s", key, value);
+	derived_mark(key, value, program);
+	say(FZN_ENTRY_INFO, "node/settings", "%s derived by %s: %.80s", key, program, value);
 	return 1;
 }
 

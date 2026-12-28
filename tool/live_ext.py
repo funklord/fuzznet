@@ -865,6 +865,39 @@ def main(argv):
 			if ask(sock, "set derived x/derived-test on") != "ok 1" or ask(sock, "set derived x/derived-test -") != "ok 1" \
 			        or not ask(sock, "get setting host x/derived-test").startswith("ok absent"):
 				raise failed("b0h: a derived setting was not taken back by the program that derived it")
+			# ANOTHER PROGRAM'S, sec 2207: the mark names who derived it, so another's empty value
+			# takes nothing away (diskcfgd's took netcfgd's wake), and its other value stands aside.
+			def value_of(key):
+				return ask(sock, "get setting host " + key).replace("%20", " ").split(" ", 2)[-1]
+			if ask(sock, "set derived x/derived-test on") != "ok 1":
+				raise failed("b0h: fixture: a setting derived")
+			digest, _, by = value_of("derived/x/derived-test").partition(" ")
+			if len(digest) != 16 or by != "ext_daemon":
+				raise failed("b0h: the mark does not name the program that derived it: %r %r" % (digest, by))
+			if ask(sock, "set setting host derived/x/derived-test %s other-program" % digest) != "ok":
+				raise failed("b0h: fixture: another program's mark")
+			got = [ask(sock, "set derived x/derived-test -"), ask(sock, "set derived x/derived-test off"),
+			       ask(sock, "set derived x/derived-test on"), ask(sock, "set derived x/derived-test off")]
+			if not all(g.startswith("ok 0") for g in got) or "other-program" not in got[0] or "other-program" not in got[1] \
+			        or value_of("x/derived-test") != "on" \
+			        or value_of("derived/x/derived-test") != digest + " other-program":
+				raise failed("b0h: what another program derived was taken back or changed: %r" % got)
+			with open(os.path.join(scratch, "daemon.err")) as f:
+				if "x/derived-test stands as other-program derived it, `on`" not in f.read():
+					raise failed("b0h: the log does not say which of two programs' values stands")
+			# A MARK FROM BEFORE, with no name: not taken back by an empty value, and the
+			# program's own again once it derives the same value.
+			# On a key of its own: one written several times in a moment is held (`ok held`).
+			got = [ask(sock, "set setting host x/derived-before on"),
+			       ask(sock, "set setting host derived/x/derived-before " + digest),
+			       ask(sock, "set derived x/derived-before -"), value_of("x/derived-before"),
+			       ask(sock, "set derived x/derived-before on"), value_of("derived/x/derived-before"),
+			       ask(sock, "set derived x/derived-before -")]
+			want = ["ok", "ok", "ok 0 nothing says which program derived it, so it stays", "on", "ok 0",
+			        digest + " ext_daemon", "ok 1"]
+			if got != want:
+				raise failed("b0h: a mark naming nobody was taken back by an empty value, or not adopted by the "
+				             "same one: %r, not %r" % (got, want))
 			print("livecheck: b0h: a user of the machine held, listed, was refused off and let go through "
 			      "fuzznet's own procedure; a derived setting a person set since was left")
 

@@ -96013,6 +96013,7 @@ off, the list's names, line ends, where the idle time and the way off came from)
   `fzn_daemon_setting_derived(KEY, VALUE, &WHY)` writes it where it is unset or still holds what
   the call last wrote, kept as a digest in `derived/KEY`; one a person or another program set
   since is left, and said why. netcfgd's `host/wake` from a device's Wake-on-LAN is the first.
+  The mark names the program since `project.md#derived-by-whom`.
 - **Said to the estate and taken back** (diskcfgd, 20261223T1542Z): a host writes start.conf's
   idle time as `host/idle-off-deployed`, and the estate's rows read it where `host/idle-off` is
   unset, so a machine set up so is known to sleep; and an empty value given to
@@ -111997,6 +111998,38 @@ of a machine that it can be woken where it cannot.
 - **netcfgd:** says the card its machine is woken by, where Wake-on-LAN is set (`set derived host/wake`).
 - **diskcfgd:** a failing disk's alarm names the disk as its person would find it, and what to do.
 - **fuzzypickles:** the tree's line of whether all is well belongs on its first page too, beside the notices.
+
+## 2207. A setting derived is the program's that derived it, 2026-12-28 {#derived-by-whom}
+
+Status:  settled 2026-12-28
+Decides: derived-by-whom
+
+**Why.** On a machine whose programs share one node, netcfgd derived `host/wake lan MAC`. diskcfgd, with
+nothing configured, handed `fzn_daemon_setting_derived` an empty value at its start. The mark beside
+the setting was a digest of the value and named nobody, so it matched, the wake was taken away, and the
+machine could not be woken (diskcfgd, on a real machine). Nothing said so but an alarm 15 minutes later.
+
+- **The mark is `DIGEST PROGRAM`.** The program is named as its schema's file is (sec 1903), by the last
+  part of the argv[0] it gives `fzn_daemon_main`: the same after a restart and an update.
+- **A program takes back and changes its own alone.** Where two derive two values the first stands until
+  its program takes it back; the other's call answers 0 and why, and a warning names both values.
+  So a start of either turns nothing round.
+- **A mark from before, with no name, is nobody's to take back.** The program that derives the same value
+  again becomes the one named; so does one that derives another value, as the network card it came from
+  may have been changed since.
+- **A held, silent machine with no `host/wake` that can be used** is said in the log at the first round
+  that would have woken it, once until it is heard again.
+
+*Rejected:* **the claim's holder, or the host's key**, as the name: programs that share a node have one of
+each between them. **`host/program`**: a host's, and only where an invite gave it. **The last to derive
+wins**: each start then turns it round.
+
+**Tests:** `tool/live_ext.py` b0h, with a mark of another program and one that names nobody;
+`tool/live_hostup.py` g. Sabotage: `derived-taken-back-by-another`, `derived-unnamed-is-anybodys`,
+`derived-two-programs-turn`, `derived-unnamed-never-adopted`, `hostup-no-way-unlogged`.
+
+**Left:** where two programs derive the same value the first is named, and its taking it back takes it
+from both until the other derives it again.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

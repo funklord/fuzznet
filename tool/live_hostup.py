@@ -436,9 +436,14 @@ def main(argv):
 			# g: held now, silent, and no host/wake A can use: the alarm says
 			# nothing here wakes it -- it was waited on in silence (sec 1815).
 			expect(socks["a"], "a", "add hostup backup nowake 600", "ok")
+			# AT ONCE, not by the alarm alone (sec 2207), and once.
+			said_re = re.compile(r"host %s, held for \S*nowake\S* and silent, has no host/wake" % r_key)
+			started["a"].wait_for(said_re, "A saying that it cannot wake R", 60.0)
 			polled("a", "list alarm", lambda g: ("fzn.hostup.wake.%s,error" % r_key) in g
 			       and "never%20said%20how%20it%20is%20woken" in g,
 			       "no alarm saying nothing wakes R", 60.0)
+			if len(said_re.findall(started["a"].log())) != 1:
+				raise failed("g: A said more than once that it cannot wake R")
 			print("livecheck: g: R held with no way to wake it was said so on A")
 
 			# h: an idle time on A, whose fuzznetd has no --switch-off: never

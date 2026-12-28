@@ -14584,9 +14584,44 @@ SABOTAGES = [
 	(
 		"derived-over-a-person",
 		"node/daemon.c",
-		"\t\tif (!has_mark || strcmp(mark, was) != 0) {\n",
-		"\t\tif (0) {\n",
+		"\tif (has_cur && whose == DERIVED_SET) {\n",
+		"\tif (0) {\n",
 		"a derived setting is written over one a person set since; live_ext b0h -- sec 1944",
+	),
+	(
+		"derived-taken-back-by-another",
+		"node/daemon.c",
+		"\tif (!strcmp(mark + 17, program))\n\t\treturn DERIVED_MINE;\n",
+		"\treturn DERIVED_MINE;\n",
+		"one program's empty value takes away what another derived, and a machine cannot be woken; live_ext b0h -- sec 2207",
+	),
+	(
+		"derived-unnamed-is-anybodys",
+		"node/daemon.c",
+		"\t\treturn DERIVED_UNNAMED;\n",
+		"\t\treturn DERIVED_MINE;\n",
+		"a mark naming no program is taken back by any program with nothing to say; live_ext b0h -- sec 2207",
+	),
+	(
+		"derived-two-programs-turn",
+		"node/daemon.c",
+		"\tif (has_cur && whose == DERIVED_ANOTHERS) {\n",
+		"\tif (0) {\n",
+		"two programs deriving two values turn the setting round at each start; live_ext b0h -- sec 2207",
+	),
+	(
+		"derived-unnamed-never-adopted",
+		"node/daemon.c",
+		"\t\tif (whose == DERIVED_SET || whose == DERIVED_UNNAMED)\n",
+		"\t\tif (whose == DERIVED_SET)\n",
+		"a value derived before marks had names is never its program's to take back; live_ext b0h -- sec 2207",
+	),
+	(
+		"hostup-no-way-unlogged",
+		"node/daemon.c",
+		"\t\t\tif (!w->no_way) {\n\t\t\t\thex_of(",
+		"\t\t\tif (0) {\n\t\t\t\thex_of(",
+		"a held machine nothing here can wake is said by the alarm alone, minutes later; live_hostup g -- sec 2207",
 	),
 	(
 		"idle-off-conf-unused",
@@ -32259,8 +32294,8 @@ SABOTAGES = [
 	(
 		"wake-alarm-outlives-the-answer",
 		"node/daemon.c",
-		"\t\t\tif (heard_us / 1000u > w->first_ms)\n\t\t\t\tw->first_ms = 0;\n",
-		"",
+		"\t\t\tif (heard_us / 1000u > w->first_ms) {\n",
+		"\t\t\tif (0) {\n",
 		"a machine that answered stays alarmed as unwakeable while it is held; live_hostup only -- sec 1817",
 	),
 	(
@@ -32707,8 +32742,8 @@ SABOTAGES = [
 	(
 		"hostup-no-way-unsaid",
 		"node/daemon.c",
-		"\t\t\tif (!w->first_ms)\n\t\t\t\tw->first_ms = now;\n\t\t\tw->no_way = 1;\n",
-		"\t\t\tw->no_way = 1;\n",
+		"\t\t\tif (!w->first_ms)\n\t\t\t\tw->first_ms = now;\n\t\t\tif (!w->no_way) {\n",
+		"\t\t\tif (!w->no_way) {\n",
 		"a needed machine with no host/wake to use is waited on in silence -- sec 1815",
 	),
 	(
