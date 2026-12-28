@@ -46,6 +46,7 @@ extern "C" {
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 
 #include <stdlib.h>
 #include <string.h>
@@ -214,9 +215,9 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_adjust->setEnabled(false);
 	m_tree->setIconSize(QSize(THUMB_SIDE, THUMB_SIDE));
 	m_thumb_timer = new QTimer(this);
-	m_thumb_timer->setInterval(30);
+	m_thumb_timer->setInterval(5);
 	connect(m_thumb_timer, &QTimer::timeout, [this]() {
-		if (!read_thumbnails(1))
+		if (!thumbnail_step())
 			m_thumb_timer->stop();
 	});
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
@@ -372,6 +373,10 @@ bool fzn_photo_view::refresh()
 	m_photo_filling = true;
 	m_tree->clear();
 	m_thumbs_wanted.clear();
+	m_thumb_head.clear();
+	m_thumb_past = false;
+	const QHash<QByteArray, QIcon> drawn_before = m_thumbs_drawn;
+	m_thumbs_drawn.clear();
 	QTreeWidgetItem *month = nullptr, *again = nullptr;
 	QString month_key;
 	size_t videos = 0;
@@ -411,8 +416,19 @@ bool fzn_photo_view::refresh()
 		p->setData(0, ROLE_TAKEN, taken);
 		videos += e->video ? 1u : 0u;
 		/* A VIDEO HAS NO CAMERA'S THUMBNAIL: EXIF's is a photograph's. */
-		if (e->held_here && !e->video)
-			m_thumbs_wanted << p->data(0, ROLE_ROOT).toByteArray();
+		if (e->held_here && !e->video) {
+			/* AS IT WAS DRAWN: a host's poll took each of them away, and
+			 * read them all again (sec 2199). */
+			const QByteArray root = p->data(0, ROLE_ROOT).toByteArray();
+			const auto drawn = drawn_before.constFind(root);
+
+			if (drawn == drawn_before.constEnd()) {
+				m_thumbs_wanted << root;
+			} else {
+				p->setIcon(0, *drawn);
+				m_thumbs_drawn.insert(root, *drawn);
+			}
+		}
 		p->setData(0, ROLE_FIND, QStringList({ p->text(0), p->text(1), words(e->name), month->text(0) }).join(QLatin1Char('\n')));
 		p->setData(0, Qt::AccessibleTextRole, (e->video ? tr("A video, %1") : tr("A photograph, %1"))
 		                                              .arg(taken.isEmpty() ? words(e->name) : p->text(0)));
@@ -597,73 +613,83 @@ void fzn_photo_view::set_thumbnail(const QByteArray &root, const QImage &img, bo
 		for (int i = 0; i < m_tree->topLevelItem(m)->childCount(); i++) {
 			QTreeWidgetItem *p = m_tree->topLevelItem(m)->child(i);
 
-			if (p->data(0, ROLE_ROOT).toByteArray() == root)
-				p->setIcon(0, QIcon(QPixmap::fromImage(turned(img, turn ? p->data(0, ROLE_TURN).toInt() : 1)
-				                                               .scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio,
-				                                                       Qt::SmoothTransformation))));
+			if (p->data(0, ROLE_ROOT).toByteArray() != root)
+				continue;
+			p->setIcon(0, QIcon(QPixmap::fromImage(turned(img, turn ? p->data(0, ROLE_TURN).toInt() : 1)
+			                                               .scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio,
+			                                                       Qt::SmoothTransformation))));
+			m_thumbs_drawn.insert(root, p->icon(0));
 		}
+}
+
+/* ONE SLICE of the photograph whose small picture is being read, and no more, as
+ * each is a wait for the node on the window's thread (sec 2199): false where
+ * there is nothing to read now. `m_thumbs_done` counts the photographs done
+ * with, whatever they came to. */
+bool fzn_photo_view::thumbnail_step()
+{
+	if (m_thumbing->running() || m_thumbs_wanted.isEmpty())
+		return false;
+	const QByteArray root = m_thumbs_wanted.first();
+	const auto slice = std::make_unique<fzn_rpc_library_play_resp_t>();
+
+	if (fzn_rpc_library_play(&m_rpc->c, (const uint8_t *)root.constData(), (uint64_t)m_thumb_head.size(),
+	                         FZN_RPC_LIBRARY_PLAY_MAX_SLICE, slice.get())
+	    != FZN_RPC_OK) {
+		/* NOT ANSWERED: read on at the next refresh, not asked for again at
+		 * once and each time waited for. */
+		m_thumb_head.clear();
+		return false;
+	}
+	const bool some = !slice->underrun && slice->data_len;
+	if (some)
+		m_thumb_head.append((const char *)slice->data, (int)slice->data_len);
+	const bool complete = (uint64_t)m_thumb_head.size() >= slice->size;
+	/* THE FIRST 64 KiB, or the file where it is shorter; and where the camera's
+	 * own is not in them, the rest of one not too large. */
+	const bool head = complete || !some || (!m_thumb_past && m_thumb_head.size() >= (int)THUMB_HEAD);
+	if (!head)
+		return true;
+	size_t off = 0, len = 0;
+	QImage img;
+	if (!m_thumb_past && fzn_media_exif_thumbnail((const uint8_t *)m_thumb_head.constData(), (size_t)m_thumb_head.size(), &off, &len))
+		img = small_jpeg(m_thumb_head.mid((qsizetype)off, (qsizetype)len));
+	if (img.isNull() && some && !complete && slice->size <= THUMB_DECODE_MAX) {
+		m_thumb_past = true;
+		return true;
+	}
+	const QByteArray whole = m_thumb_head;
+	m_thumbs_wanted.removeFirst();
+	m_thumb_head.clear();
+	m_thumb_past = false;
+	m_thumbs_done++;
+	if (!img.isNull()) {
+		set_thumbnail(root, img, true);
+	} else if (!complete) {
+		/* NONE, and not looked for again. */
+		m_thumbs_drawn.insert(root, QIcon());
+	} else {
+		/* TURNED AS IT IS READ, and a large one on a thread of its own; the
+		 * next is read once it is done. */
+		(void)m_thumbing->start(whole, QSize(THUMB_SIDE, THUMB_SIDE), true, [this, root](const fzn_picture_got &got) {
+			if (got.image.isNull())
+				m_thumbs_drawn.insert(root, QIcon());
+			else
+				set_thumbnail(root, got.image, false);
+			if (!m_thumbs_wanted.isEmpty())
+				m_thumb_timer->start();
+		});
+	}
+	return !m_thumbs_wanted.isEmpty();
 }
 
 int fzn_photo_view::read_thumbnails(int n)
 {
-	int read = 0;
-	fzn_rpc_library_play_resp_t *slice = (fzn_rpc_library_play_resp_t *)malloc(sizeof(*slice));
+	const int before = m_thumbs_done;
 
-	if (!slice)
-		return 0;
-	while (read < n && !m_thumbs_wanted.isEmpty() && !m_thumbing->running()) {
-		const QByteArray root = m_thumbs_wanted.takeFirst();
-		QByteArray head;
-		uint64_t at = 0;
-
-		/* THE FIRST 64 KiB, or the file where it is shorter. */
-		while (head.size() < (int)THUMB_HEAD) {
-			if (fzn_rpc_library_play(&m_rpc->c, (const uint8_t *)root.constData(), at,
-			                         FZN_RPC_LIBRARY_PLAY_MAX_SLICE, slice)
-			            != FZN_RPC_OK
-			    || slice->underrun || !slice->data_len)
-				break;
-			head.append((const char *)slice->data, (int)slice->data_len);
-			at += slice->data_len;
-			if (at >= slice->size)
-				break;
-		}
-		read++;
-		size_t off = 0, len = 0;
-		QImage img;
-		if (!fzn_media_exif_thumbnail((const uint8_t *)head.constData(), (size_t)head.size(), &off, &len)
-		    || (img = small_jpeg(head.mid((qsizetype)off, (qsizetype)len))).isNull()) {
-			/* NONE OF THE CAMERA'S: the rest read and the picture decoded
-			 * small, where it is whole here and not too large. */
-			const uint64_t whole = slice->size;
-			bool complete = at >= whole;
-
-			while (!complete && whole <= THUMB_DECODE_MAX) {
-				if (fzn_rpc_library_play(&m_rpc->c, (const uint8_t *)root.constData(), at,
-				                         FZN_RPC_LIBRARY_PLAY_MAX_SLICE, slice)
-				            != FZN_RPC_OK
-				    || slice->underrun || !slice->data_len)
-					break;
-				head.append((const char *)slice->data, (int)slice->data_len);
-				at += slice->data_len;
-				complete = at >= whole;
-			}
-			if (!complete || whole > THUMB_DECODE_MAX)
-				continue;
-			/* TURNED AS IT IS READ, and a large one on a thread of its own;
-			 * the next is read once it is done. */
-			(void)m_thumbing->start(head, QSize(THUMB_SIDE, THUMB_SIDE), true, [this, root](const fzn_picture_got &got) {
-				if (!got.image.isNull())
-					set_thumbnail(root, got.image, false);
-				if (!m_thumbs_wanted.isEmpty())
-					m_thumb_timer->start();
-			});
-			continue;
-		}
-		set_thumbnail(root, img, true);
-	}
-	free(slice);
-	return read;
+	while (m_thumbs_done - before < n && thumbnail_step())
+		;
+	return m_thumbs_done - before;
 }
 
 bool fzn_photo_view::has_thumbnail(int row) const

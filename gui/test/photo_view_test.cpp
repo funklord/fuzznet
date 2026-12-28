@@ -275,6 +275,15 @@ int main(int argc, char **argv)
 	      "a thumbnail was not shown where the camera wrote one or the picture was small enough, or was where "
 	      "it should not be");
 
+	/* KEPT ACROSS A REFRESH, sec 2199, and not read again, those with none
+	 * among them; and one step waits for the node once. */
+	{
+		const int were = ranges_read;
+
+		CHECK(v.refresh() && v.has_thumbnail(4) && v.has_thumbnail(5) && !v.read_thumbnails(10) && ranges_read == were,
+		      "a refresh took the small pictures away, or read them all again");
+	}
+
 	/* SHOWN, turned as its EXIF says: 16 by 12 at orientation 6 is shown
 	 * taller than wide. */
 	/* A CHOSEN MONTH KEPT ACROSS A REFRESH, sec 1487, as a host's poll

@@ -7534,6 +7534,13 @@ SABOTAGES = [
 		"a latitude past the pole is no place -- sec 1449",
 	),
 	(
+		"photo-small-ones-read-again",
+		"gui/photo_view.cpp",
+		"\t\t\tif (drawn == drawn_before.constEnd()) {\n",
+		"\t\t\tif (true) {\n",
+		"every poll takes the photographs' small pictures away and reads them all again; photo_view_test -- sec 2199",
+	),
+	(
 		"photo-view-orientation-ignored",
 		"gui/picture_load.h",
 		"\treader.setAutoTransform(true);\n",
@@ -7585,8 +7592,8 @@ SABOTAGES = [
 	(
 		"photo-view-no-thumbnails-wanted",
 		"gui/photo_view.cpp",
-		"\t\tif (e->held_here && !e->video)\n\t\t\tm_thumbs_wanted",
-		"\t\tif (0)\n\t\t\tm_thumbs_wanted",
+		"\t\tif (e->held_here && !e->video) {\n",
+		"\t\tif (0) {\n",
 		"a photograph held here shows the camera's own thumbnail -- sec 1455",
 	),
 	(
@@ -37661,15 +37668,15 @@ SABOTAGES = [
 	(
 		"photo-view-thumb-never-decoded",
 		"gui/photo_view.cpp",
-		"\t\t\tif (!complete || whole > THUMB_DECODE_MAX)\n\t\t\t\tcontinue;\n",
-		"\t\t\tif (1)\n\t\t\t\tcontinue;\n",
+		"\t} else if (!complete) {\n\t\t/* NONE,",
+		"\t} else if (true) {\n\t\t/* NONE,",
 		"a screenshot, a PNG or an editor's save shows no thumbnail, having none of the camera's -- sec 1461",
 	),
 	(
 		"photo-view-thumb-read-past-bound",
 		"gui/photo_view.cpp",
-		"\t\t\twhile (!complete && whole <= THUMB_DECODE_MAX) {\n",
-		"\t\t\twhile (!complete) {\n",
+		"some && !complete && slice->size <= THUMB_DECODE_MAX",
+		"some && !complete",
 		"a photograph of any size is read whole for its thumbnail -- sec 1461",
 	),
 	(

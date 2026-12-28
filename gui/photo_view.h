@@ -42,6 +42,8 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QHash>
+#include <QIcon>
 #include <QImage>
 #include <QString>
 #include <QStringList>
@@ -132,6 +134,12 @@ private:
 	QLabel *m_picture;
 	QImage m_shown;
 	QList<QByteArray> m_thumbs_wanted; /* roots, in the order shown */
+	/* THOSE DONE WITH, a null icon for one that has none, kept across a refresh. */
+	QHash<QByteArray, QIcon> m_thumbs_drawn;
+	QByteArray m_thumb_head;   /* the first one's bytes so far */
+	bool m_thumb_past = false; /* and it is read past where a camera's own is */
+	int m_thumbs_done = 0;
+	bool thumbnail_step();
 	class QTimer *m_thumb_timer;
 	QPushButton *m_fetch;
 	QPushButton *m_play_button;
