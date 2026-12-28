@@ -23,6 +23,9 @@ pulling from A.
     g  a second tune and its lyrics A never linked (sec 1478): B keeping
        music fetches both -- the lyrics by their name -- and links them on
        their arrival
+    g2 a third pair, put apart, whose copies stand still at B with A switched
+       off: both set aside, B started again, and A back, they land and are
+       linked all the same (sec 2184)
     h  duplicates removed where the estate says (sec 1704): A holds a
        picture as PNG and as a JPEG a quarter the size, both printed; with
        `library/duplicates remove` set and B keeping photos too, A removes
@@ -65,10 +68,12 @@ from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noq
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 480.0
+live_trim.DEADLINE = time.monotonic() + 700.0
 os.environ["FZN_TEST_STREAM_IDLE_S"] = "2"
 # EACH COPY LANDS AND ITS HOST STOPS before the pass that finds it whole (sec 2169).
 os.environ["FZN_TUNE_KEEP_STOPS_FIRST"] = "1"
+# AND THE CATALOGUE'S ROWS MOVE under each one begun, as they do as it grows (sec 2184).
+os.environ["FZN_TUNE_KEEP_CATALOG_MOVES"] = "1"
 PREKEY_HOST = slice(4, 68)
 ROUNDS = 8
 
@@ -239,6 +244,49 @@ def main(argv):
 			until(lambda: whole("b", song2) and whole("b", words2)
 			      and words2 in ask(socks["b"], "list catalog " + song2), "g")
 			print("livecheck: g: a tune and its lyrics put apart were fetched by B and linked on arrival")
+
+			# g2: SET ASIDE AND LANDED LATER, sec 2184: B slow, so the tune
+			# is under way as A goes.
+			os.environ.update({"FZN_TUNE_FETCH_WINDOW": "1", "FZN_TUNE_LEAVES_A_ROUND": "1024",
+			                   "FZN_TUNE_KEEP_STALL_S": "2", "FZN_TUNE_KEEP_STOPS_FIRST": "0"})
+			started.pop("b").stop()
+			song3 = put("third.ogg", "audio/ogg", os.urandom(48 << 20))
+			words3 = put("third.lrc", None, b"[00:03.00]a third line\n")
+			turn("b", "b-g2-slow")
+			until_at = time.monotonic() + 90.0
+			while True:
+				jobs = urllib.parse.unquote(ask(socks["b"], "rrpc jobs").strip()[3:]).splitlines()
+				if any("third.ogg" in l and int(l.split(" ", 5)[1]) > 0 for l in jobs):
+					break
+				if whole("b", song3) or time.monotonic() > until_at:
+					raise failed("g2: B's fetch of the third tune was never seen under way: %r" % jobs)
+				time.sleep(0.02)
+			if whole("b", words3):
+				raise failed("g2: B had the third tune's lyrics before its tune")
+			started.pop("a").stop()
+			until_at = time.monotonic() + 90.0
+			while True:
+				stalled = started["b"].log().count("a kept copy stalled")
+				if stalled >= 2:
+					break
+				if time.monotonic() > until_at:
+					raise failed("g2: with A off, %d of B's two copies stood still" % stalled)
+				time.sleep(0.5)
+			for k in ("FETCH_WINDOW", "LEAVES_A_ROUND", "KEEP_STALL_S"):
+				del os.environ["FZN_TUNE_" + k]
+			os.environ["FZN_TUNE_KEEP_STOPS_FIRST"] = "1"
+			turn("b", "b-g2-again")
+			turn("a", "a-g2-again")
+			# NOT STARTED AGAIN as it waits: what lands is this start's to link.
+			until_at = time.monotonic() + 150.0
+			while words3 not in ask(socks["b"], "list catalog " + song3):
+				if time.monotonic() > until_at:
+					raise failed("g2: after a start the tune is %shere, its lyrics %shere, and neither names the other"
+					             % ("" if whole("b", song3) else "not ", "" if whole("b", words3) else "not "))
+				time.sleep(1.0)
+			if not whole("b", song3) or not whole("b", words3):
+				raise failed("g2: linked before both were here")
+			print("livecheck: g2: a tune and its lyrics that stood still, set aside, landed later and were linked")
 
 			# h: duplicates removed, sec 1704.
 			png_path, jpg_path = os.path.join(scratch, "a.png"), os.path.join(scratch, "a_small.jpg")

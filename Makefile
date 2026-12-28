@@ -10072,7 +10072,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# every host of a user (sec 1071): run by hand only until then.
 	@timeout 900 python3 tool/live_chat.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 300 python3 tool/live_identify.py $(BUILD_DIR)/faults/fuzznetd
-	@timeout 600 python3 tool/live_keep.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 800 python3 tool/live_keep.py $(BUILD_DIR)/faults/fuzznetd
 	@# HOLDS, sec 1815: the faults build, so a silent target is found in 5 s.
 	@timeout 1620 python3 tool/live_hostup.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# THE ESTATE'S FIRST DEVICE STOLEN, the owner going to the others, sec 1831.

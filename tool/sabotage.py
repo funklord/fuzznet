@@ -3008,8 +3008,8 @@ SABOTAGES = [
 	(
 		"keep-arrival-not-linked",
 		"node/daemon.c",
-		"\t\t\tif (known && link_companions(kept_copies.root) > 0) {\n",
-		"\t\t\tif (0 && known && link_companions(kept_copies.root) > 0) {\n",
+		"\t\t\tif (known)\n\t\t\t\tkeep_landed(kept_copies.root);\n",
+		"\t\t\tif (0 && known)\n\t\t\t\tkeep_landed(kept_copies.root);\n",
 		"a kept copy arriving whole is linked to its tune; live_keep g -- sec 1478",
 	),
 	(
@@ -4742,6 +4742,27 @@ SABOTAGES = [
 		"\tfor (nth = 0; nth < FZN_MESSAGES_KEYS_A_PLACE; nth++)\n\t\tif (!key_row(",
 		"\tfor (nth = 0; nth < 1u; nth++)\n\t\tif (!key_row(",
 		"a month let go keeps a device's other key, and its lines open still; node messages_test -- sec 2184",
+	),
+	(
+		"kept-root-in-a-row-that-moved",
+		"node/daemon.c",
+		"\tmemcpy(kept_copies.root, root, FZN_PUBKEY_LEN);\n\tkeeping_save();\n",
+		"\tmemcpy(kept_copies.root, of, FZN_PUBKEY_LEN);\n\tkeeping_save();\n",
+		"live_keep: a copy's root read from the catalogue's row after the rows moved -- sec 2184",
+	),
+	(
+		"stalled-copy-forgotten",
+		"node/daemon.c",
+		"\t\t\tkeep_late(kept_copies.root);\n",
+		"",
+		"live_keep g2: a copy that stood still and landed later is linked to nothing -- sec 2184",
+	),
+	(
+		"stalled-copy-forgotten-over-a-start",
+		"node/daemon.c",
+		"\t\tif (strlen(line) >= 2u * FZN_PUBKEY_LEN && unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, root))\n\t\t\tkeep_late(root);\n",
+		"\t\t(void)root;\n",
+		"live_keep g2: and one that landed after this host was started again -- sec 2184",
 	),
 	(
 		"export-page-read-again",

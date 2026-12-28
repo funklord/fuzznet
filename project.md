@@ -77548,7 +77548,7 @@ file ROOT` does -- by the reference the estate carries (sec 634), from
 whichever host serves it -- **one at a time**, and logs `keeping a copy
 of ROOT` under `library`. A fetch that makes no progress for two minutes,
 no host serving it reached, is set aside for an hour, so one unreachable
-file holds up none of the rest. A copy kept is an ordinary held file:
+file holds up none of the rest (landing after all, it is linked: sec 2184). A copy kept is an ordinary held file:
 served, scrubbed and let go as any.
 
 **Rejected**: an estate setting (one machine's disk policy binding on
@@ -108080,7 +108080,8 @@ hosts again at every round, failed by it in one run of three, and a phone that e
 the same to a person.
 
 **The root of the copy being kept is written** to `keeping` in the state directory as its fetch
-begins, and removed when the copy is whole, let go of or set aside. A start that finds it takes it
+begins, and removed when the copy is whole, let go of or set aside (one set aside
+stays written until it lands, sec 2184). A start that finds it takes it
 up where it was, once the catalogue is read: the tick runs before the first round reads it, and
 a file that has no name yet is linked to nothing.
 
@@ -109981,3 +109982,22 @@ them, as the clients read a list whole in one answer.
 at once and closed; a page passed over, asked twice, past the last or of another format refused.
 A mailbox each page of which a child wrote, the same as in one page, and one whose child ended at once
 refused. One deleted between two pages has no test. Sabotage: four entries.
+
+### What a host keeps, where the catalogue moves under it (sec 2184)
+
+**Why.** Two faults of `keep_tick` (sec 1473). It took a file from the catalogue by its place in
+the table, let the choice of a source read the catalogue anew, and used the place again: another
+file's root by then, so what was fetched, noted or set aside for an hour was a file nobody had
+chosen, one this host was perhaps not to keep. And a companion fetched beside its tune (sec 1478),
+with nobody serving it for two minutes, was set aside, and when it came after all nothing linked
+the two: the root was no longer the one being kept, and sec 2169's note of it was gone.
+
+- **The root is copied before anything else is asked**, and a choice that is over goes on to the
+  next file with a fresh row.
+- **A copy set aside is remembered until it lands**, over a stop too: the file `keeping` has the
+  root being fetched on its first line, `-` where there is none, and one set aside on each line
+  after. A file from before has the first line alone and is read as it was.
+
+**Tests.** `live_keep.py`, now with the catalogue's rows moved as each fetch begins, and g2: a tune and
+its lyrics that stand still with their only host off, set aside, land after a start and are linked.
+Sabotage: three entries.

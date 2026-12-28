@@ -37674,6 +37674,10 @@ static struct {
 		uint64_t until;
 	} aside[KEEP_ASIDE];
 	size_t aside_at;
+	/* SET ASIDE AS THEY STOOD STILL, sec 2184, and arriving yet: what is done as a
+	 * copy lands whole is owed to each of them. */
+	uint8_t (*late)[FZN_PUBKEY_LEN];
+	size_t n_late, late_cap;
 } kept_copies;
 
 /* ONE CLASS'S BIT, the word of `value` at `*at` and to its space or end, where `*at` is left: 0
@@ -37764,23 +37768,90 @@ static void keep_set_aside(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
  * tune and lyrics linked, is done by the tick that finds it so. One that landed as
  * the program stopped was held by the next start and taken for one done with, and
  * a tune put on another host than its lyrics never named them. `keeping` in the
- * state directory, its root in hex, gone once the copy is done with. */
-static void keeping_mark(const uint8_t *root)
+ * state directory: its root in hex, or `-`, then a line for each that stood still and
+ * may land yet (sec 2184); gone once none is owed anything. */
+static void keeping_save(void)
 {
-	char path[1100], hex[2u * FZN_PUBKEY_LEN + 1u];
+	char path[1100], tmp[1110], hex[2u * FZN_PUBKEY_LEN + 1u] = "-";
 	FILE *f;
+	size_t i;
+	int ok;
 
-	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path))
+	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path)
+	    || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
 		return;
-	if (!root) {
+	if (!kept_copies.fetching && !kept_copies.n_late) {
 		(void)unlink(path);
 		return;
 	}
-	hex_of(root, FZN_PUBKEY_LEN, hex);
-	if (!(f = fopen(path, "w")) || fprintf(f, "%s\n", hex) < 0)
-		say(FZN_ENTRY_WARNING, "library", "which copy is being kept could not be written to %s: %s", path, strerror(errno));
+	if (kept_copies.fetching)
+		hex_of(kept_copies.root, FZN_PUBKEY_LEN, hex);
+	f = fopen(tmp, "w");
+	ok = f && fprintf(f, "%s\n", hex) > 0;
+	for (i = 0; ok && i < kept_copies.n_late; i++) {
+		hex_of(kept_copies.late[i], FZN_PUBKEY_LEN, hex);
+		ok = fprintf(f, "%s\n", hex) > 0;
+	}
 	if (f)
-		(void)fclose(f);
+		ok = (fclose(f) == 0) && ok;
+	if (!ok || rename(tmp, path) != 0)
+		say(FZN_ENTRY_WARNING, "library", "which copies are being kept could not be written to %s: %s", path,
+		    strerror(errno));
+}
+
+/* `root` STOOD STILL and may land yet. */
+static void keep_late(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < kept_copies.n_late; i++)
+		if (!memcmp(kept_copies.late[i], root, FZN_PUBKEY_LEN))
+			return;
+	if (!heap_room((void **)&kept_copies.late, &kept_copies.late_cap, kept_copies.n_late + 1u,
+	               sizeof(*kept_copies.late))) {
+		say(FZN_ENTRY_WARNING, "library", "no memory to remember a copy that stood still: landing later, it is linked "
+		    "to nothing");
+		return;
+	}
+	memcpy(kept_copies.late[kept_copies.n_late++], root, FZN_PUBKEY_LEN);
+}
+
+/* ARRIVED WHOLE: linked to its tune or its companions, as a file read here is (sec
+ * 1478) -- the two may have been put on hosts that never held both. */
+static void keep_landed(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	if (link_companions(root) > 0) {
+		catalog_hushed = 1;
+		index_catalog();
+		catalog_hushed = 0;
+		journal_pushed = 1;
+	}
+}
+
+/* THOSE THAT STOOD STILL, looked at: landed, linked; removed meanwhile, forgotten. */
+static void keep_late_tick(void)
+{
+	const size_t before = kept_copies.n_late;
+	fzn_node_file_status_t st;
+	uint8_t root[FZN_PUBKEY_LEN];
+	size_t i = 0;
+
+	while (i < kept_copies.n_late) {
+		const int known = fzn_node_files_status(&files, kept_copies.late[i], &st) == FZN_NODE_FILES_OK;
+
+		if (known && !st.whole) {
+			i++;
+			continue;
+		}
+		memcpy(root, kept_copies.late[i], FZN_PUBKEY_LEN);
+		memcpy(kept_copies.late[i], kept_copies.late[--kept_copies.n_late], FZN_PUBKEY_LEN);
+		if (known) {
+			say(FZN_ENTRY_INFO, "library", "a kept copy that had stalled landed after all");
+			keep_landed(root);
+		}
+	}
+	if (kept_copies.n_late != before)
+		keeping_save();
 }
 
 /* THE ONE A START BEFORE WAS KEEPING, taken up again, once a start, and not before the
@@ -37798,13 +37869,23 @@ static void keeping_resume(uint64_t now)
 	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path)
 	    || !(f = fopen(path, "r")))
 		return;
-	if (fgets(line, sizeof(line), f) && strlen(line) >= 2u * FZN_PUBKEY_LEN
+	if (!fgets(line, sizeof(line), f)) {
+		(void)fclose(f);
+		return;
+	}
+	if (strlen(line) >= 2u * FZN_PUBKEY_LEN
 	    && unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, kept_copies.root)) {
 		kept_copies.fetching = 1;
 		kept_copies.resumed = 1;
 		kept_copies.since = now;
 		kept_copies.held = 0;
 		say(FZN_ENTRY_INFO, "library", "keeping the copy of %.16s... begun before this start", line);
+	}
+	while (fgets(line, sizeof(line), f)) {
+		uint8_t root[FZN_PUBKEY_LEN];
+
+		if (strlen(line) >= 2u * FZN_PUBKEY_LEN && unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, root))
+			keep_late(root);
 	}
 	(void)fclose(f);
 }
@@ -37911,10 +37992,28 @@ static void keep_ask_again(const uint8_t root[FZN_PUBKEY_LEN])
 
 #define KEEP_COPIES_LABEL "copies library/keep has made"
 
-/* `root` fetched to be kept, where it is neither held, being fetched, nor
- * set aside: 1 when a fetch began, so the tick waits on it. */
-static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
+/* THE CATALOGUE'S ROWS MOVED, as they are when it grows: for the fault build,
+ * where a row held over what may grow it then reads as something else. */
+static void catalog_moved(void)
 {
+	const size_t size = node_catalog.cap * sizeof(*node_catalog.entries);
+	fzn_node_catalog_entry_t *to = size ? malloc(size) : NULL;
+
+	if (!to)
+		return;
+	memcpy(to, node_catalog.entries, size);
+	memset(node_catalog.entries, 0xa5, size);
+	free(node_catalog.entries);
+	node_catalog.entries = to;
+}
+
+/* `of` fetched to be kept, where it is neither held, being fetched, nor
+ * set aside: 1 when a fetch began, so the tick waits on it. */
+static int keep_one(const uint8_t of[FZN_PUBKEY_LEN], uint64_t now)
+{
+	/* A COPY, sec 2184: `of` is in the catalogue's rows, and a fetch that catalogues what a
+	 * conversation brought may grow them, and move them. */
+	uint8_t root[FZN_PUBKEY_LEN];
 	static char reply[FZN_REPLY_MAX + 1u];
 	char arg[8u + 2u * FZN_PUBKEY_LEN + 1u], hex[2u * FZN_PUBKEY_LEN + 1u];
 	uint8_t ref[FZN_NODE_FILE_REF_LEN];
@@ -37922,6 +38021,7 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	fzn_request_t req;
 	size_t n;
 
+	memcpy(root, of, sizeof(root));
 	/* NOR A COPY ANOTHER TRUMPS, where the estate removes them (sec 1704):
 	 * it would be fetched only to be removed. */
 	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK) {
@@ -37948,6 +38048,8 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	n = local_handle(running_admin, FZN_AUTHZ_GRANTED_BY_CHAIN, FZN_ORIGIN_SAME_USER, NULL, &req, reply,
 	                 sizeof(reply) - 1u);
 	reply[n] = '\0';
+	if (FZN_TUNE("KEEP_CATALOG_MOVES", 0u, 1u))
+		catalog_moved();
 	if (n < 2u || memcmp(reply, "ok", 2u) != 0) {
 		say(FZN_ENTRY_INFO, "library", "not kept here yet, %.16s...: %.*s", hex, (int)strcspn(reply, "\n"), reply);
 		keep_set_aside(root, now);
@@ -37956,9 +38058,9 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	say(FZN_ENTRY_INFO, "library", "keeping a copy of %.16s..., as library/keep says", hex);
 	kept_copies.fetching = 1;
 	kept_copies.resumed = 0;
-	keeping_mark(root);
-	file_rule_note(root, FZN_RULE_DEFAULT, RULE_KEEP_COPIES, KEEP_COPIES_LABEL);
 	memcpy(kept_copies.root, root, FZN_PUBKEY_LEN);
+	keeping_save();
+	file_rule_note(root, FZN_RULE_DEFAULT, RULE_KEEP_COPIES, KEEP_COPIES_LABEL);
 	kept_copies.since = now;
 	kept_copies.held = 0;
 	return 1;
@@ -38169,12 +38271,14 @@ static void keep_tick(void)
 	 * whatever it keeps (sec 1474). */
 	stream_sweep(now, classes);
 	if (!classes) {
-		if (kept_copies.fetching)
-			keeping_mark(NULL);
-		kept_copies.fetching = 0;
+		if (kept_copies.fetching) {
+			kept_copies.fetching = 0;
+			keeping_save();
+		}
 		return;
 	}
 	keeping_resume(now);
+	keep_late_tick();
 	/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: none begun, and the one begun waits, its wait
 	 * no stall. */
 	{
@@ -38197,27 +38301,21 @@ static void keep_tick(void)
 			return;
 		if (!known || st.whole) {
 			kept_copies.fetching = 0;
-			keeping_mark(NULL);
-			/* ARRIVED WHOLE: linked to its tune or its companions, as a
-			 * file read here is (sec 1478) -- the two may have been put on
-			 * hosts that never held both. */
-			if (known && link_companions(kept_copies.root) > 0) {
-				catalog_hushed = 1;
-				index_catalog();
-				catalog_hushed = 0;
-				journal_pushed = 1;
-			}
+			keeping_save();
+			if (known)
+				keep_landed(kept_copies.root);
 		} else if (st.held != kept_copies.held) {
 			kept_copies.held = st.held;
 			kept_copies.since = now;
 			return;
-		} else if (now - kept_copies.since < KEEP_STALL_S) {
+		} else if (now - kept_copies.since < FZN_TUNE("KEEP_STALL_S", KEEP_STALL_S, 86400u)) {
 			return;
 		} else {
 			say(FZN_ENTRY_INFO, "library", "a kept copy stalled; set aside for an hour");
 			keep_set_aside(kept_copies.root, now);
+			keep_late(kept_copies.root);
 			kept_copies.fetching = 0;
-			keeping_mark(NULL);
+			keeping_save();
 		}
 	}
 	for (i = 0; i < node_catalog.count; i++) {
@@ -38231,8 +38329,12 @@ static void keep_tick(void)
 		 * kept, whatever kind they are; its video is a video. */
 		if ((classes & (KEEP_MUSIC | KEEP_ALL)) && companion_name(e->name, e->name_len)
 		    && !(e->name_len == 5u && !memcmp(e->name, "video", 5u)) && e->value_len == 2u * FZN_PUBKEY_LEN
-		    && unhex32(e->value, e->value_len, part) && keep_one(part, now))
-			return;
+		    && unhex32(e->value, e->value_len, part)) {
+			if (keep_one(part, now))
+				return;
+			/* `e` MAY HAVE MOVED under that, sec 2184; and it names no file. */
+			continue;
+		}
 		if (e->name_len != 4u || memcmp(e->name, "name", 4u) != 0)
 			continue;
 		of = keep_class_of(e->entity);
