@@ -14,6 +14,7 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QThread>
 #include <QTimer>
 
 #include <stdio.h>
@@ -151,6 +152,8 @@ int main(int argc, char **argv)
 		const uint32_t before = v.frames_received();
 		QObject::connect(&own, &QTimer::timeout, [&turns, &v]() { turns += v.reading_on(); });
 		own.start(0);
+		/* EACH TAKES A WHILE, whatever machine this is: more in all than one reading may. */
+		v.on_picture_from([](uint16_t, const QImage &) { QThread::msleep(2); });
 		QElapsedTimer t;
 		t.start();
 		v.poll();
@@ -164,6 +167,7 @@ int main(int argc, char **argv)
 		if (failures)
 			fprintf(stderr, "  %d of %zu bytes stood, %u read at once, %u in all, %d turns\n", stood, m, first,
 			        v.frames_received() - before, turns);
+		v.on_picture_from([](uint16_t, const QImage &) {});
 		n = m;
 	}
 
