@@ -37304,9 +37304,11 @@ static void put_end(struct put_entry *e, int state, const char *why, fzn_node_fi
 			    why ? "not" : "added all the same");
 		file_client_told(&e->client, said, n, sizeof(said) - 1u, 1, "put file");
 		fzn_wipe(said, sizeof(said));
-		if (!why)
-			publish("file", NULL);
 	}
+	/* THE LIBRARY HAS ONE MORE, to whoever shows it, sec 2189: one queued by `add
+	 * put` was told to nobody but by the next `get put`. */
+	if (!why)
+		publish("file", NULL);
 	if (why) {
 		snprintf(e->why, sizeof(e->why), "%s", why);
 		say(FZN_ENTRY_WARNING, "library", "adding %s failed: %s", e->name, why);
@@ -38803,14 +38805,14 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	}
 	/* A REFERENCE GIVEN is kept; a ROOT where one is wanted is read as the
 	 * reference held -- `get file ROOT` alone is the status, and stays, and
-	 * so does `get file ROOT check`, the scrub (sec 492): read as `REF
+	 * so does `get file ROOT check [DONE]`, the scrub (sec 492): read as `REF
 	 * check` it was an export of the plaintext to `./check`, fuzzypickles'
 	 * report, sec 650. */
 	if (unhex_n(w, w_len, ref, sizeof(ref))) {
 		(void)fzn_node_file_ref_keep(node_apply.store, ref);
 	} else if ((request->parsed == FZN_VERB_FETCH
 	            || (request->parsed == FZN_VERB_GET && left > 0u
-	                && !(left == 6u && memcmp(at, " check", 6u) == 0)))
+	                && !(left >= 6u && memcmp(at, " check", 6u) == 0 && (left == 6u || at[6] == ' '))))
 	           && unhex_n(w, w_len, root, sizeof(root))
 	           && fzn_node_file_ref_get(node_apply.store, root, ref)) {
 		hex_of(ref, sizeof(ref), hex);

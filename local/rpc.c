@@ -3193,9 +3193,12 @@ static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], uint64_t from, 
 	int rc = node_file_status(c, root, &st);
 	if (rc != FZN_RPC_OK) return rc;
 	if (!st.known) return fail(c, FZN_RPC_ERR_STORAGE_IO, "not all here");
-	char hex[65], arg[8 + 64 + 7];
+	char hex[65], arg[8 + 64 + 7 + 21];
 	fzn_hex_encode(root, 32, hex);
-	const int arg_len = snprintf(arg, sizeof arg, "file %s check", hex);
+	/* AND HOW FAR IT WAS SAID TO BE, fuzznet sec 2189: a check another ended since is
+	 * then told, not begun again. */
+	const int arg_len = from ? snprintf(arg, sizeof arg, "file %s check %llu", hex, (unsigned long long)from)
+	                         : snprintf(arg, sizeof arg, "file %s check", hex);
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
@@ -3206,8 +3209,8 @@ static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], uint64_t from, 
 		size_t done = 0, total = 0;
 		at = 9;
 		if (!node_number(rest, rest_len, &at, &done) || at >= rest_len) return unreadable(c);
-		if (!node_number(rest, rest_len, &at, &total) || at != rest_len || done > total || done <= from)
-			return unreadable(c);
+		if (!node_number(rest, rest_len, &at, &total) || at != rest_len || done > total) return unreadable(c);
+		if (done <= from) return fail(c, FZN_RPC_ERR_STORAGE_IO, "the check was begun again meanwhile: ask for it once more");
 		out->leaf_count = total;
 		out->checked = done - from;
 		out->next_index = done;

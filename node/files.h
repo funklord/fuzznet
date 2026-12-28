@@ -143,6 +143,11 @@ typedef enum fzn_node_files_put_lane {
 	FZN_NODE_FILES_PUT_LANES
 } fzn_node_files_put_lane_t;
 
+/* CHECKS SET ASIDE for one somebody asked, and ends of asked ones kept, sec 2189. */
+#define FZN_NODE_FILES_ASIDE 8u
+#define FZN_NODE_FILES_ENDED 8u
+#define FZN_NODE_FILES_ENDED_MS 60000u
+
 typedef struct fzn_node_files {
 	char dir[FZN_NODE_FILES_DIR_MAX];
 	const fzn_hash_ops_t *hash;
@@ -179,6 +184,18 @@ typedef struct fzn_node_files {
 	struct fzn_node_files_put *put[FZN_NODE_FILES_PUT_LANES];
 	/* A CHECK AT REST RUNNING A STEP AT A TIME, sec 1708, or NULL. */
 	struct fzn_node_files_verifying *verifying;
+	/* THOSE SET ASIDE for a check somebody asked, sec 2189, longest there first:
+	 * gone on with at their own asker's next ask, or once none runs. */
+	struct fzn_node_files_verifying *aside[FZN_NODE_FILES_ASIDE];
+	size_t n_aside;
+	/* HOW EACH CHECK ASKED FOR ENDED, sec 2189, whoever took it to its end: kept
+	 * FZN_NODE_FILES_ENDED_MS, `told` once an asker who said nothing of an
+	 * earlier answer has had it. */
+	struct {
+		uint8_t root[FZN_BLOB_HASH_LEN];
+		int on, told;
+		uint64_t dropped, at_ms;
+	} ended[FZN_NODE_FILES_ENDED];
 	/* WHAT IS LARGE LET GO A PART AT A TIME, sec 2171: a file's blocks are
 	 * freed in the call that removes it, 0.2 s a GiB in memory and 0.4 on a
 	 * disk. FZN_NODE_FILES_LETTING_AT_ONCE for a caller with no loop; a caller
@@ -200,14 +217,6 @@ typedef struct fzn_node_files {
 		uint8_t root[FZN_BLOB_HASH_LEN];
 		int tree_mended;
 	} checked;
-	/* A CHECK SOMEBODY ASKS FOR a slice at a time, sec 2188, while the scrub takes
-	 * the same one on: ended there, what it found is kept here for their next ask,
-	 * FZN_NODE_FILES_ASKED_MS and told once. `on` from the first ask. */
-	struct {
-		uint8_t root[FZN_BLOB_HASH_LEN];
-		int on, ended;
-		uint64_t dropped, at_ms;
-	} asked;
 	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
 	 * by root. Its bitmap reaches the sidecar only when the fetch's turn
 	 * ends, so what is read and said held reads this beside the sidecar --
@@ -466,7 +475,6 @@ fzn_node_files_err_t fzn_node_files_scrub_slice(fzn_node_files_t *files, uint64_
 #define FZN_NODE_FILES_CHECK_SLICE 16384u
 #define FZN_NODE_FILES_CHECK_STEP 512u
 #define FZN_NODE_FILES_CHECK_MS 20u
-#define FZN_NODE_FILES_ASKED_MS 60000u
 /* A CHECK AT REST A STEP AT A TIME, sec 1708: begun on a whole file held,
  * stepped `budget` leaves at a time until `*finished`, `*dropped` then
  * what its repair let go, as fzn_node_files_verify says. One at a time, a
@@ -817,8 +825,11 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
  *                            read as a range, so name one absolutely
  *     get file ROOT          `ok HELD TOTAL LENGTH whole|partial|fetching
  *                            private|public SHARES [busy]`, sec 495
- *     get file ROOT check    the check at rest, now: `ok intact` or
- *                            `ok dropped N`, sec 495
+ *     get file ROOT check [DONE]
+ *                            the check at rest, a slice an ask: `ok checking
+ *                            DONE TOTAL` until `ok intact` or `ok dropped N`,
+ *                            sec 495; DONE as last answered, so that a check
+ *                            ended since is told rather than begun again
  *     fetch file REF [at OFFSET]
  *                            fetch it from the pull peers, the contacts
  *                            sharing with this node and the siblings it

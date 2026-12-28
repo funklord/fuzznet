@@ -785,6 +785,80 @@ static void test_the_tree_is_kept(fzn_node_files_t *A, const fzn_node_file_ref_t
 	fzn_node_files_release(&B);
 }
 
+/* HOW FAR a check asked for says it is, 0 where it says anything else. */
+static unsigned long checking(const char *reply)
+{
+	unsigned long done = 0;
+
+	return sscanf(reply, "ok checking %lu", &done) == 1 ? done : 0u;
+}
+
+/* A CHECK ASKED FOR A SLICE AT A TIME, sec 2189: another file's asked between, and
+ * the scrub ending it while nobody asks. */
+static void test_a_check_is_told_to_whoever_asked(fzn_node_files_t *files, const char *in)
+{
+	fzn_node_file_ref_t large, little;
+	char hex[2u * FZN_BLOB_HASH_LEN + 1u], ask_large[160], ask_little[160], reply[256];
+	unsigned long first, second;
+	uint64_t gone = 0;
+	int checked = 0, i;
+
+	CHECK(make_source(src_path, 5000u) && fzn_node_files_put(files, src_path, &little) == FZN_NODE_FILES_OK
+	              && make_source(src_path, ((size_t)FZN_NODE_FILES_CHECK_SLICE * 5u / 2u) * 1024u)
+	              && fzn_node_files_put(files, src_path, &large) == FZN_NODE_FILES_OK,
+	      "fixture: a file of more than two slices, and a little one");
+	for (i = 0; i < (int)FZN_BLOB_HASH_LEN; i++)
+		(void)snprintf(hex + 2 * i, 3u, "%02x", large.root[i]);
+	(void)snprintf(ask_large, sizeof(ask_large), "file %s check", hex);
+	for (i = 0; i < (int)FZN_BLOB_HASH_LEN; i++)
+		(void)snprintf(hex + 2 * i, 3u, "%02x", little.root[i]);
+	(void)snprintf(ask_little, sizeof(ask_little), "file %s check", hex);
+
+	(void)said(files, FZN_VERB_GET, ask_large, reply, sizeof(reply));
+	first = checking(reply);
+	CHECK(first != 0u, "fixture: the large file was checked in one ask");
+	(void)said(files, FZN_VERB_GET, ask_little, reply, sizeof(reply));
+	CHECK(!strcmp(reply, "ok intact"), "a little file asked for while a large one is checked");
+	(void)said(files, FZN_VERB_GET, ask_large, reply, sizeof(reply));
+	second = checking(reply);
+	CHECK(second > first, "a check another file's was asked in the midst of began again");
+
+	/* THE SCRUB ENDS IT, and two asked: each is told, and a third ask checks anew. */
+	for (i = 0; i < 1000 && !checked; i++)
+		if (fzn_node_files_scrub_slice(files, FZN_NODE_FILES_CHECK_SLICE, &checked, &gone) != FZN_NODE_FILES_OK)
+			break;
+	CHECK(checked && gone == 0u, "fixture: the scrub ended the check asked for");
+	(void)said(files, FZN_VERB_GET, ask_large, reply, sizeof(reply));
+	CHECK(!strcmp(reply, "ok intact"), "how a check the scrub ended came out was told to nobody");
+	{
+		char on[200];
+
+		(void)snprintf(on, sizeof(on), "%s %lu", ask_large, second);
+		(void)said(files, FZN_VERB_GET, on, reply, sizeof(reply));
+		CHECK(!strcmp(reply, "ok intact"), "the second who asked for the check was not told, as the first had been");
+	}
+	(void)said(files, FZN_VERB_GET, ask_large, reply, sizeof(reply));
+	CHECK(checking(reply) != 0u, "one told how it ended asked again, and was told the same end");
+	/* THE NEW ONE IS NOT ANSWERED BY THE OLD: a leaf of its end changed now. */
+	{
+		char on[200];
+
+		(void)snprintf(on, sizeof(on), "%s %lu", ask_large, checking(reply));
+		CHECK(flip(in, large.root, "", (long)((large.length / 1024u) - 2u) * 1056L + 40L), "fixture: a leaf changed");
+		for (i = 0; i < 1000; i++) {
+			(void)said(files, FZN_VERB_GET, on, reply, sizeof(reply));
+			if (!checking(reply))
+				break;
+		}
+		CHECK(!strcmp(reply, "ok dropped 1"), "a check asked for anew was answered by the one before it");
+	}
+	(void)said(files, FZN_VERB_GET, ask_large, reply, sizeof(reply));
+	CHECK(fzn_node_files_remove(files, large.root) == FZN_NODE_FILES_OK
+	              && fzn_node_files_remove(files, little.root) == FZN_NODE_FILES_OK,
+	      "the checked files were not removed");
+	(void)remove(src_path);
+}
+
 /* AN EXPORT A STEP AT A TIME, sec 2171: whole as the one call writes it;
  * cancelled, nothing left; a range's continuation cancelled, the ranges
  * before it left; and a file removed between two steps ends it. */
@@ -2713,35 +2787,6 @@ int main(void)
 				for (steps = 0; e == FZN_NODE_FILES_OK && !checked && steps < 100; steps++)
 					e = fzn_node_files_scrub_slice(&B, 100u, &checked, &gone);
 				CHECK(e == FZN_NODE_FILES_OK && checked && gone == 0u, "the scrub did not finish the check it took on");
-				/* AN ASKER'S CHECK THE SCRUB ENDED, sec 2188: what it found is
-				 * told at their next ask, once, and the one after checks anew. */
-				{
-					char told[2][160] = { "", "" };
-					char hex_root[2u * FZN_BLOB_HASH_LEN + 1u];
-					size_t k;
-
-					for (k = 0; k < FZN_BLOB_HASH_LEN; k++)
-						(void)snprintf(hex_root + 2u * k, 3u, "%02x", big.root[k]);
-					(void)snprintf(line, sizeof(line), "file %s check", hex_root);
-					checked = 0;
-					e = FZN_NODE_FILES_OK;
-					memcpy(B.asked.root, big.root, sizeof(B.asked.root));
-					B.asked.on = 1;
-					CHECK(flip(dir_b, big.root, "", (20L * 1056L) + 40L)
-					              && fzn_node_files_verify_begin(&B, big.root) == FZN_NODE_FILES_OK,
-					      "fixture: a check asked for, leaf 20 changed");
-					for (steps = 0; e == FZN_NODE_FILES_OK && !checked && steps < 100; steps++)
-						e = fzn_node_files_scrub_slice(&B, 100u, &checked, &gone);
-					CHECK(e == FZN_NODE_FILES_OK && checked && gone == 1u
-					              && fzn_node_files_fetch(&B, big.root, peer_ask, &a_peer, 1000u, &placed)
-					                         == FZN_NODE_FILES_OK
-					              && placed == 1u,
-					      "fixture: the scrub ended the asker's check, and the leaf came back");
-					for (k = 0; k < 2u; k++)
-						(void)said(&B, FZN_VERB_GET, line, told[k], sizeof(told[k]));
-					CHECK(strcmp(told[0], "ok dropped 1") == 0 && strcmp(told[1], "ok intact") == 0,
-					      "a check the scrub ended was not told to its asker once");
-				}
 			}
 			/* ONLY THE TREE CHANGED: rebuilt, nothing dropped. */
 			CHECK(flip(dir_b, big.root, ".tree", 7L * 32L)
@@ -3088,6 +3133,7 @@ int main(void)
 		test_a_full_disk_is_said(&F, &stepped);
 		test_the_tree_is_kept(&F, &stepped);
 		test_an_export_in_steps(&F);
+		test_a_check_is_told_to_whoever_asked(&F, dir);
 		test_a_large_file_let_go(&F);
 		test_a_file_changed_while_put();
 #ifdef FZN_STICKERS_ON

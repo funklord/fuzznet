@@ -38980,13 +38980,6 @@ SABOTAGES = [
 		"a fetch never learns what its link carries and asks one whole span at a time; files_test -- sec 1996",
 	),
 	(
-		"check-end-told-nobody",
-		"node/files.c",
-		"\t\t\tfiles->asked.ended = err == FZN_NODE_FILES_OK;\n",
-		"\t\t\tfiles->asked.ended = 0;\n",
-		"a check asked for and ended by the scrub is begun again at every ask, its end told nobody; files_test -- sec 2188",
-	),
-	(
 		"export-newest-first",
 		"node/messages.c",
 		"\tfor (i = g.n; i-- > 0;) {\n",
@@ -43166,6 +43159,61 @@ SABOTAGES = [
 		"\telse if (0 && muted(to) && to.startsWith(QLatin1Char('@')) && told_when_named(m_rpc, key))",
 		'a muted group put away is said to stay there whatever is said, and comes back; conversations_view_test -- sec 2168',
 	),
+	(
+		'file-check-begun-over',
+		'node/files.c',
+		'\tfiles->aside[files->n_aside++] = was;\n',
+		'\tverifying_free(files, was);\n',
+		"two people checking two files each begin the other's again at every ask, and neither hears of an end; files_test -- sec 2189",
+	),
+	(
+		'file-check-end-untold',
+		'node/files.c',
+		'\t\tif (v->asked && err == FZN_NODE_FILES_OK)\n',
+		'\t\tif (0 && v->asked && err == FZN_NODE_FILES_OK)\n',
+		'a check the scrub ends between two asks is told to nobody, and the next ask begins it again; files_test -- sec 2189',
+	),
+	(
+		'file-check-end-told-one',
+		'node/files.c',
+		'|| (!from && files->ended[i].told))',
+		'|| files->ended[i].told)',
+		'of two who asked for one check the first alone hears how it ended, and the other begins it again; files_test -- sec 2189',
+	),
+	(
+		'file-check-end-for-ever',
+		'node/files.c',
+		'|| (!from && files->ended[i].told))',
+		'|| 0)',
+		'a file checked is said as it was a minute ago to whoever asks for it to be checked anew; files_test -- sec 2189',
+	),
+	(
+		'file-check-answered-by-the-last',
+		'node/files.c',
+		'\tfor (i = 0; !mine && i < FZN_NODE_FILES_ENDED; i++)\n\t\tif (files->ended[i].on && memcmp',
+		'\tfor (i = 0; 0 && !mine && i < FZN_NODE_FILES_ENDED; i++)\n\t\tif (files->ended[i].on && memcmp',
+		'a check asked for anew says at its second ask how the one before it ended; files_test -- sec 2189',
+	),
+	(
+		'put-ended-untold',
+		'node/daemon.c',
+		'\tif (!why)\n\t\tpublish("file", NULL);\n\tif (why) {\n',
+		'\tif (why) {\n',
+		'a file queued to be added is in the library and nobody who shows it is told; live_file_loop only -- sec 2189',
+	),
+
+
+
+
+
+
+
+
+
+
+
+
+
 ]
 
 

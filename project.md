@@ -109797,16 +109797,14 @@ for its asker's next ask. **But the end the scrub came to went to the log
 alone**, and the asker's next ask began the check again from nothing. Where
 the scrub was the quicker, each time, nobody ever heard.
 
-**Built.** The files' store keeps what a check somebody asks for ended with,
-`asked`, for a minute, and tells it at that file's next ask, once; the ask
-after that checks anew. A file let go meanwhile is said as absent.
+**Built.** The files' store keeps what a check somebody asks for ended with
+for a minute and tells it at that file's next ask, once; the ask after that
+checks anew. Sec 2189 has the form it has now, for several askers at once.
 
 **Rejected**: the scrub leaving a person's check alone while they ask, since
 one that asks twice a second would drive a 10 GB file at 2 slices a second.
 
-`files_test`: a leaf changed, the scrub ending the check asked for; told as
-`dropped 1` once and `intact` after (sabotage `check-end-told-nobody`).
-`live_yield` whole again beside a
+`files_test`, with sec 2189's. `live_yield` whole again beside a
 hundred other processes.
 
 **And three tests that said the wrong thing.** `hull_hostup`: both machines
@@ -110313,3 +110311,28 @@ device. Sabotage, each caught: `ring-asked-again-rings-anew`, `ring-never-ends-b
 
 **Left:** a device reached only through a relay was not tried. `gui/hosts_view`, the other list of
 one's devices, does not offer it. On Android nothing shows it until its program does the above.
+
+## 2189. Asked for in steps, and told, 2026-12-28 {#asked-and-told}
+
+**Why.** `get file ROOT check` answers a slice at a time, and the scrub may do the last slice: sec 2188
+found that its asker then began it all again. The shape: work done in steps and asked after by polling,
+whose end comes when nobody asks, and is told to nobody, twice, or to another who asked. Every such
+job was walked for it, daemon, library and clients; what follows are those that lost an answer.
+
+### A check asked for, and another's (sec 2189)
+
+**An end is kept a minute** for whoever asked, whoever took the check to it, eight of them. An asker says
+how far it was told the check had come, `check DONE`, and is told the end of the check it is in, however
+many have been; without DONE an end is told once, and the next ask checks anew. A check begun anew
+forgets the end before it, whose dropped leaves may be back.
+
+**Another file's check is set aside, not ended.** One runs at a time, and an ask for another cancelled it:
+two people checking two files began each other's again at every ask, for ever. Now what ran waits, up to
+eight of them, and goes on at its own asker's next ask or once none runs.
+
+**A file queued with `add put` is told of like any other**, `event file`, as it is in the library: only one
+somebody waited for was, and a window showing the library kept its old list.
+
+**Tests.** `files_test`: a file of two and a half slices, a little one asked for between, the scrub ending
+the large one, two askers, and a leaf changed before the next check. `live_file_loop.py` b, a queued put
+heard of. Sabotage: six entries.

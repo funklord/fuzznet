@@ -41,6 +41,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, free_slot  # noqa: E402
+from live_events import subscriber  # noqa: E402
 from live_trim import failed  # noqa: E402
 import live_trim  # noqa: E402
 
@@ -199,7 +200,7 @@ def main(argv):
 			command(run, ["--fuzznet-dir=" + m_dir, "--accept=" + card, "--join"], None)
 			up["r"] = slow_daemon(run, "r", r_dir, r, r_args)
 			films = []
-			for i in range(4):
+			for i in range(5):
 				films.append(os.path.join(scratch, "film%d" % i))
 				with open(films[i], "wb") as f:
 					f.write(os.urandom(SIZE if i < 2 else 1 << 20))
@@ -231,6 +232,14 @@ def main(argv):
 			held = ask(r, "list file")
 			if len(re.findall(r"[0-9a-f]{64}", held)) < 4:
 				raise failed("b: the file whose client hung up was not added: %r" % held)
+			# ONE QUEUED, sec 2189: its end is told to whoever shows the library.
+			heard = subscriber(r, "b")
+			said = ask(r, "add put " + films[4])
+			if not said.startswith("ok "):
+				raise failed("b: `add put` answered %r" % said)
+			until(lambda: ask(r, "get put " + said.split()[1]).split()[1:2] == ["done"], "b: the queued put")
+			if not any(l.startswith("event file") for l in heard.lines_within(3.0)):
+				raise failed("b: a queued put's end was told to nobody")
 
 			# c: TWO WRITTEN OUT AT ONCE, and a part at a time in binary.
 			outs = [os.path.join(scratch, "out%d" % i) for i in range(3)]

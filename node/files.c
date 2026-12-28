@@ -2361,6 +2361,8 @@ struct fzn_node_files_verifying {
 	uint8_t *differs;
 	/* THE TREE MADE AGAIN, in steps too, where it alone is wrong. */
 	fzn_node_files_tree_t again;
+	/* SOMEBODY ASKED for it, sec 2189: its end is kept for them. */
+	int asked;
 };
 
 /* THE BUILDER'S WRITES, compared with what is kept there instead. */
@@ -2383,8 +2385,6 @@ static int compare_node(void *ctx, uint64_t offset, const uint8_t *bytes, size_t
 	return 1;
 }
 
-static uint64_t files_mono_ms(void);
-
 /* A CHECK ENDED: what it found is told, and a file suspected is no longer, or
  * is given up where nothing was found or it could not be mended. */
 static void verify_told(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], int found, int tree)
@@ -2395,15 +2395,113 @@ static void verify_told(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HAS
 		files->suspect.state = found ? FZN_NODE_FILES_SUSPECT_NONE : FZN_NODE_FILES_SUSPECT_GIVEN_UP;
 }
 
+static uint64_t files_mono_ms(void);
+
+static void verifying_free(fzn_node_files_t *files, struct fzn_node_files_verifying *v)
+{
+	tree_again_end(files, &v->again, v->root);
+	free(v->differs);
+	fzn_wipe(v, sizeof(*v));
+	free(v);
+}
+
+/* THE CHECK SET ASIDE AT `at` taken out of the row. */
+static struct fzn_node_files_verifying *aside_take(fzn_node_files_t *files, size_t at)
+{
+	struct fzn_node_files_verifying *v = files->aside[at];
+
+	files->n_aside--;
+	memmove(&files->aside[at], &files->aside[at + 1u], (files->n_aside - at) * sizeof(files->aside[0]));
+	return v;
+}
+
+/* THE CHECK RUNNING ENDED, and the one longest set aside goes on, sec 2189. */
 static void verify_end(fzn_node_files_t *files)
 {
 	if (!files || !files->verifying)
 		return;
-	tree_again_end(files, &files->verifying->again, files->verifying->root);
-	free(files->verifying->differs);
-	fzn_wipe(files->verifying, sizeof(*files->verifying));
-	free(files->verifying);
-	files->verifying = NULL;
+	verifying_free(files, files->verifying);
+	files->verifying = files->n_aside ? aside_take(files, 0) : NULL;
+}
+
+/* `root`'S CHECK THE ONE RUNNING, for somebody who asked, sec 2189: the running
+ * one, one set aside gone on with, or one begun. What ran is set aside where it
+ * was: cancelled, two people checking two files each began the other's again at
+ * every ask, and neither heard of an end. */
+static fzn_node_files_err_t verify_turn(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	struct fzn_node_files_verifying *was = files->verifying, *mine = NULL;
+	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
+	size_t i;
+
+	if (was && memcmp(was->root, root, FZN_BLOB_HASH_LEN) == 0) {
+		was->asked = 1;
+		return FZN_NODE_FILES_OK;
+	}
+	for (i = 0; i < files->n_aside && !mine; i++)
+		if (memcmp(files->aside[i]->root, root, FZN_BLOB_HASH_LEN) == 0)
+			mine = aside_take(files, i);
+	files->verifying = mine;
+	if (!mine)
+		err = fzn_node_files_verify_begin(files, root);
+	if (err != FZN_NODE_FILES_OK) {
+		files->verifying = was;
+		return err;
+	}
+	files->verifying->asked = 1;
+	/* AN EARLIER END IS NOT THIS ONE'S: what it dropped may be back. */
+	for (i = 0; !mine && i < FZN_NODE_FILES_ENDED; i++)
+		if (files->ended[i].on && memcmp(files->ended[i].root, root, FZN_BLOB_HASH_LEN) == 0)
+			files->ended[i].on = 0;
+	if (!was)
+		return FZN_NODE_FILES_OK;
+	/* NO ROOM: the one longest there, whose asker is likeliest gone. */
+	if (files->n_aside == FZN_NODE_FILES_ASIDE)
+		verifying_free(files, aside_take(files, 0));
+	files->aside[files->n_aside++] = was;
+	return FZN_NODE_FILES_OK;
+}
+
+/* HOW AN ASKED CHECK ENDED, kept: over the same file's, else the oldest. */
+static void ended_keep(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t dropped)
+{
+	size_t i, at = 0;
+
+	for (i = 0; i < FZN_NODE_FILES_ENDED; i++) {
+		if (files->ended[i].on && memcmp(files->ended[i].root, root, FZN_BLOB_HASH_LEN) == 0) {
+			at = i;
+			break;
+		}
+		if (files->ended[at].on && (!files->ended[i].on || files->ended[i].at_ms < files->ended[at].at_ms))
+			at = i;
+	}
+	memcpy(files->ended[at].root, root, FZN_BLOB_HASH_LEN);
+	files->ended[at].on = 1;
+	files->ended[at].told = 0;
+	files->ended[at].dropped = dropped;
+	files->ended[at].at_ms = files_mono_ms();
+}
+
+/* THE END KEPT FOR `root` that an asker at `from` leaves is to have: with an
+ * answer behind them, how the check they are in ended; with none, only one
+ * nobody was told, as they may be asking for a new one. 1 with `*dropped`. */
+static int ended_tell(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t from,
+                      uint64_t *dropped)
+{
+	size_t i;
+
+	for (i = 0; i < FZN_NODE_FILES_ENDED; i++) {
+		if (!files->ended[i].on || memcmp(files->ended[i].root, root, FZN_BLOB_HASH_LEN) != 0)
+			continue;
+		if (files_mono_ms() - files->ended[i].at_ms >= FZN_NODE_FILES_ENDED_MS)
+			files->ended[i].on = 0;
+		if (!files->ended[i].on || (!from && files->ended[i].told))
+			return 0;
+		files->ended[i].told = 1;
+		*dropped = files->ended[i].dropped;
+		return 1;
+	}
+	return 0;
 }
 
 void fzn_node_files_verify_cancel(fzn_node_files_t *files) { verify_end(files); }
@@ -2571,11 +2669,8 @@ out:
 	if (*finished || err != FZN_NODE_FILES_OK) {
 		verify_told(files, v->root, err == FZN_NODE_FILES_OK && (tree_mended || *dropped != 0u),
 		            err == FZN_NODE_FILES_OK && tree_mended);
-		if (files->asked.on && memcmp(files->asked.root, v->root, FZN_BLOB_HASH_LEN) == 0) {
-			files->asked.ended = err == FZN_NODE_FILES_OK;
-			files->asked.dropped = *dropped;
-			files->asked.at_ms = files_mono_ms();
-		}
+		if (v->asked && err == FZN_NODE_FILES_OK)
+			ended_keep(files, v->root, *dropped);
 		verify_end(files);
 	}
 	return err;
@@ -2785,7 +2880,8 @@ void fzn_node_files_release(fzn_node_files_t *files)
 		put_end(files, (fzn_node_files_put_lane_t)lane, 0);
 	if (!files)
 		return;
-	verify_end(files);
+	while (files->verifying)
+		verify_end(files);
 	free(files->playheads);
 	files->playheads = NULL;
 	files->n_playheads = files->playheads_room = 0;
@@ -3831,47 +3927,38 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 		return err == FZN_NODE_FILES_OK ? answer(reply, reply_cap, FZN_REPLY_OK, NULL)
 		                                : refused(reply, reply_cap, err);
 	}
-	/* `get file ROOT [check]`: where it stands, or its check at rest. */
-	if (arg_len == ROOT_HEX || (arg_len == ROOT_HEX + 6u && memcmp(arg + ROOT_HEX, " check", 6u) == 0)) {
+	/* `get file ROOT [check [DONE]]`: where it stands, or its check at rest. */
+	if (arg_len == ROOT_HEX
+	    || (arg_len >= ROOT_HEX + 6u && memcmp(arg + ROOT_HEX, " check", 6u) == 0
+	        && (arg_len == ROOT_HEX + 6u || arg[ROOT_HEX + 6u] == ' '))) {
 		uint8_t root[FZN_BLOB_HASH_LEN];
 		char line[160 + FZN_NODE_FILES_WHY_MAX];
 
 		if (!from_hex(arg, ROOT_HEX, root, sizeof(root)))
-			return answer(reply, reply_cap, FZN_REPLY_MALFORMED, "get file ROOT [check]");
+			return answer(reply, reply_cap, FZN_REPLY_MALFORMED, "get file ROOT [check [DONE]]");
 		if (arg_len > ROOT_HEX) {
-			uint64_t dropped = 0, done = 0, total = 0;
-			uint8_t running[FZN_BLOB_HASH_LEN];
+			uint64_t dropped = 0, done = 0, total = 0, from = 0;
+			fzn_node_file_status_t now_st;
 			int finished = 0;
+			size_t i;
 
+			for (i = ROOT_HEX + 7u; i < arg_len; i++) {
+				if (arg[i] < '0' || arg[i] > '9' || from > UINT64_MAX / 10u - 1u)
+					return answer(reply, reply_cap, FZN_REPLY_MALFORMED, "get file ROOT [check [DONE]]");
+				from = from * 10u + (uint64_t)(arg[i] - '0');
+			}
+			/* ENDED SINCE THEY LAST ASKED, by the scrub or for another who
+			 * asked, sec 2189: begun again instead, a busy host's asker never
+			 * heard of an end. LET GO SINCE, it is said as any not here is. */
+			err = fzn_node_files_status(files, root, &now_st);
+			if (err == FZN_NODE_FILES_OK && ended_tell(files, root, from, &dropped))
+				goto told;
 			/* A SLICE A REQUEST, sec 1708: asked again until it is said
 			 * intact or dropped, the node answering others between. A check
-			 * of another file running -- the scrub's -- gives way; it comes
-			 * round again in its turn. */
-			if (fzn_node_files_verify_progress(files, running, &done, &total)
-			    && memcmp(running, root, sizeof(root)) != 0)
-				fzn_node_files_verify_cancel(files);
-			/* ENDED BY THE SCRUB since the last ask, sec 2188: begun again
-			 * instead, a busy host's asker never heard of an end. */
-			if (files->asked.on && files->asked.ended && memcmp(files->asked.root, root, sizeof(root)) == 0
-			    && files_mono_ms() - files->asked.at_ms < FZN_NODE_FILES_ASKED_MS) {
-				fzn_node_file_status_t now_st;
-
-				dropped = files->asked.dropped;
-				memset(&files->asked, 0, sizeof(files->asked));
-				/* LET GO SINCE, it is said as any file not here is. */
-				err = fzn_node_files_status(files, root, &now_st);
-				if (err != FZN_NODE_FILES_OK)
-					return refused(reply, reply_cap, err);
-				goto told;
-			}
-			memset(&files->asked, 0, sizeof(files->asked));
-			memcpy(files->asked.root, root, sizeof(root));
-			files->asked.on = 1;
-			if (!files->verifying) {
-				err = fzn_node_files_verify_begin(files, root);
-				if (err != FZN_NODE_FILES_OK)
-					return refused(reply, reply_cap, err);
-			}
+			 * of another file running is set aside meanwhile. */
+			err = verify_turn(files, root);
+			if (err != FZN_NODE_FILES_OK)
+				return refused(reply, reply_cap, err);
 			{
 				const uint64_t began = files_mono_ms();
 				uint64_t taken = 0;
@@ -3890,7 +3977,7 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 				               (unsigned long long)total);
 				return answer(reply, reply_cap, FZN_REPLY_OK, line);
 			}
-			memset(&files->asked, 0, sizeof(files->asked));
+			(void)ended_tell(files, root, 0, &dropped);
 		told:
 			if (dropped)
 				files->fresh = 1;
