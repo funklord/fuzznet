@@ -62,6 +62,25 @@ struct fzn_message_due size=137 repr=ValueConverted atomic=NonAtomic
   fzn_message_due.taken                  offset=AbsoluteStatic(0x79) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   fzn_message_due.next                   offset=AbsoluteStatic(0x81) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
 
+struct fzn_message_fading size=34..154 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.version             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_fading.floor               offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.theirs_at           offset=AbsoluteStatic(0x09) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.theirs              offset=AbsoluteStatic(0x11) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.ours_at             offset=AbsoluteStatic(0x15) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.ours                offset=AbsoluteStatic(0x1D) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.count               offset=AbsoluteStatic(0x21) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_fading.terms               offset=AbsoluteStatic(0x22) size=Bounded(0, 120) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_message_fading.terms[]             offset=FrameStatic(0x00) size=Fixed(20) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading.terms[].since       offset=FrameStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_fading.terms[].seconds     offset=FrameStatic(0x08) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_fading.terms[].seen        offset=FrameStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+
+struct fzn_message_fading_term size=20 repr=ValueConverted atomic=NonAtomic
+  fzn_message_fading_term.since          offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_fading_term.seconds        offset=AbsoluteStatic(0x08) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_fading_term.seen           offset=AbsoluteStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+
 struct fzn_message_let_go size=23 repr=ValueConverted atomic=NonAtomic
   fzn_message_let_go.version             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_message_let_go.by                  offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

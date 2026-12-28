@@ -2752,6 +2752,24 @@ static void test_moved_verbs_in_binary(void)
 		              && fzn_rpc_conversation_clear(&c, "@team", 5) == FZN_RPC_OK && gone.asked_len[1] == 8u
 		              && gone.asked[1][1] == 0xb5 && gone.asked[1][3] == '@',
 		      "a line let go or a conversation cleared was not asked in the schema's bytes");
+	}
+	/* HOW LONG LINES STAY, sec 2160. */
+	{
+		static const uint8_t DAY[18] = { FZN_CMD_MESSAGES, 0xb7, 0, 1, 0x51, 0x80, 0, 0, 0x0e, 0x10, 0, 0, 0, 0, 0, 0, 0, 5 };
+		static struct bscript stay;
+		uint32_t mine = 0, theirs = 0;
+		uint64_t at = 0;
+
+		memset(&stay, 0, sizeof stay);
+		framed(&stay, 0, DAY, sizeof DAY);
+		status_onto(&stay, 0, FZN_STATUS_OK, NULL);
+		status_onto(&stay, 1, FZN_STATUS_OK, NULL);
+		bon(&c, &stay);
+		CHECK(fzn_rpc_fade_get(&c, "alice", 5, &mine, &theirs, &at) == FZN_RPC_OK && mine == 86400u && theirs == 3600u
+		              && at == 5u && stay.asked[0][1] == 0xb6
+		              && fzn_rpc_fade_set(&c, "alice", 5, 3600u) == FZN_RPC_OK && stay.asked_len[1] == 12u
+		              && stay.asked[1][1] == 0xb8 && stay.asked[1][10] == 0x0e && stay.asked[1][11] == 0x10,
+		      "how long lines stay was not asked, read or said in the schema's bytes");
 		bon(&c, &ack);
 	}
 	CHECK(fzn_rpc_mail_read_set(&c, id32, 1, &changed) == FZN_RPC_OK && !changed && ack.asked[1][1] == 0x8b

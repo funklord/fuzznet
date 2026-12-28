@@ -283,6 +283,7 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
  * items 9 to 11): what quinn sent, oldest first, each here whole -- by its
  * root's digit, 4 to 9. */
 static QHash<char, QByteArray> pix_bytes;
+static unsigned una_fade;
 static const char *const pix_names[] = { "too.png", "wide.jpg", "cut.jpg", "moving.gif", "half.png", "huge.png" };
 #define PIX_HUGE 30000000ll
 
@@ -851,6 +852,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return said;
 	/* HAL TOOK A LINE BACK, AND THIS USER SENT ONE 100 s AGO (sec 1284),
 	 * with unsend on here. */
+	/* UNA says how long lines stay, sec 2160, and this user does so once they ask to. */
+	if (!strcmp(line, "list message una 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",una," ID2 ",out,delivered,1700005500000,1700005500000,1,fzn:fade/3600 "
+		                        BOB ",una," ID1 ",in,read,1700005400000,1700005400000,1,fzn:fade/86400\n");
+	if (!strcmp(line, "get message una fade"))
+		return (size_t)snprintf(reply, cap, "ok %u 86400 1700005400000\n", una_fade);
+	if (!strncmp(line, "set message una fade ", 21)) {
+		una_fade = (unsigned)strtoul(line + 21, nullptr, 10);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list message hal 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 2 0 " BOB ",hal," ID2 ",out,delivered,1700005500000,1700005500000,1,soon "
@@ -2521,6 +2533,28 @@ int main(int argc, char **argv)
 		last_add[0] = '\0';
 		CHECK(e.unsend(QByteArray::fromHex(ID2)) && !strcmp(last_add, "remove message hal " ID2),
 		      "Unsend did not ask the node to take the line back");
+		/* HOW LONG LINES STAY, sec 2160: said in words on each side's line; theirs chosen says
+		 * what it is worth and offers the same, which nothing does by itself. */
+		{
+			fzn_conversation_view y(node, nullptr);
+			y.set_now(NOW);
+			CHECK(y.open("una") && y.lines().value(0).contains("From here on, lines go from the sender's devices after a day.")
+			              && y.lines().value(1).contains("From here on, lines go from your devices after 1 h."),
+			      "what a side says of how long its lines stay was shown as its reference");
+			y.select_line(0);
+			CHECK(y.offered() == "Do the same" && !una_fade
+			              && y.status() == "This is a promise by the sender's program: a screenshot, a backup or another program "
+			                               "can keep a line. Your devices keep theirs unless you do the same.",
+			      "a word of theirs was done here unasked, or its worth was not said");
+			CHECK(y.take_offer() && una_fade == 86400u
+			              && y.status() == "Lines written from now on go from your devices after a day.",
+			      "the same was not done here once asked");
+			y.select_line(1);
+			CHECK(y.offered() != "Do the same", "this user's own word was offered to them");
+			y.select_line(0);
+			CHECK(y.offered() != "Do the same" && y.status() == "Lines here go from your devices after a day too.",
+			      "what is done already was offered again");
+		}
 		/* DELETED FOR THIS USER ALONE, sec 2158: asked first, saying whose copies stay; then
 		 * by which way the line went; and nothing done once another conversation is open. */
 		last_add[0] = '\0';

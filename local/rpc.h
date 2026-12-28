@@ -2638,6 +2638,14 @@ int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
 int fzn_rpc_message_let_go(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16]);
 /* A CONVERSATION CLEARED UP TO NOW, likewise (fuzznet sec 2159): every line and call
  * there, for this user alone, on every host of theirs. */
+/* HOW LONG A CONVERSATION'S LINES STAY (fuzznet sec 2160), seconds, 0 for good: on this
+ * user's devices, and what the other side last said of theirs -- in a group, what an
+ * admin of it did -- `*theirs_at` when, ms, 0 for never. */
+int fzn_rpc_fade_get(fzn_rpc_t *c, const char *peer, size_t peer_len, uint32_t *mine, uint32_t *theirs,
+                     uint64_t *theirs_at);
+/* `seconds` FROM NOW ON on this user's devices, 0 to keep lines again, and the other side
+ * told. FZN_MESSAGE_FADE_MIN_S at least. */
+int fzn_rpc_fade_set(fzn_rpc_t *c, const char *peer, size_t peer_len, uint32_t seconds);
 int fzn_rpc_conversation_clear(fzn_rpc_t *c, const char *peer, size_t peer_len);
 /* THIS USER'S LINE `id` TAKEN BACK (fuzznet sec 1284): within an hour of
  * when it was sent, where this user has unsend on (`message/unsend`), its

@@ -1,6 +1,7 @@
 /* A line about another line: a reply and a reaction, sec 1282, an unsend, sec 1284, and an edit, sec 1783. */
 #include "reply.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "../hex/hex.h"
@@ -192,4 +193,119 @@ int fzn_message_edit_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_
 	memcpy(id, got, sizeof(got));
 	*at = FZN_MESSAGE_EDIT_HEAD_LEN;
 	return 1;
+}
+
+/* A decimal without a leading zero, to at most `most`: how many digits, or 0. */
+static size_t number(const char *text, size_t len, uint64_t most, uint64_t *out)
+{
+	uint64_t v = 0;
+	size_t i;
+
+	for (i = 0; i < len && text[i] >= '0' && text[i] <= '9'; i++) {
+		const unsigned d = (unsigned)(text[i] - '0');
+
+		if ((i == 1u && text[0] == '0') || v > (most - d) / 10u)
+			return 0;
+		v = v * 10u + d;
+	}
+	*out = v;
+	return i;
+}
+
+static int fade_seconds_ok(uint64_t s)
+{
+	return s <= FZN_MESSAGE_FADE_MAX_S;
+}
+
+size_t fzn_message_fade_write(uint32_t seconds, char *out, size_t cap)
+{
+	int n;
+
+	if (!out || !fade_seconds_ok(seconds))
+		return 0;
+	n = snprintf(out, cap, FZN_MESSAGE_FADE_SCHEME "%lu", (unsigned long)seconds);
+	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
+}
+
+int fzn_message_fade_parse(const char *text, size_t len, uint32_t *seconds)
+{
+	const size_t head_len = sizeof(FZN_MESSAGE_FADE_SCHEME) - 1u;
+	uint64_t v = 0;
+
+	if (!text || !seconds || len <= head_len || memcmp(text, FZN_MESSAGE_FADE_SCHEME, head_len) != 0
+	    || number(text + head_len, len - head_len, FZN_MESSAGE_FADE_MAX_S, &v) != len - head_len || !fade_seconds_ok(v))
+		return 0;
+	*seconds = (uint32_t)v;
+	return 1;
+}
+
+size_t fzn_message_terms_write(const fzn_message_term_t *t, size_t n, char *out, size_t cap)
+{
+	size_t at = 0, i;
+
+	if (!t || !n || n > FZN_MESSAGE_TERMS_MAX || !out)
+		return 0;
+	for (i = 0; i < n; i++) {
+		const int k = snprintf(out + at, cap - at, "%s%lu@%llu", i ? " " : "", (unsigned long)t[i].seconds,
+		                       (unsigned long long)t[i].since);
+
+		if (k <= 0 || (size_t)k >= cap - at)
+			return 0;
+		at += (size_t)k;
+	}
+	return at;
+}
+
+int fzn_message_terms_read(const char *text, size_t len, fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *n)
+{
+	size_t at = 0, k;
+
+	if (!text || !t || !n)
+		return 0;
+	*n = 0;
+	while (at < len) {
+		uint64_t seconds = 0, since = 0;
+
+		if (*n == FZN_MESSAGE_TERMS_MAX || (*n && text[at++] != ' ')
+		    || !(k = number(text + at, len - at, UINT32_MAX, &seconds)) || (at += k) >= len || text[at++] != '@'
+		    || !(k = number(text + at, len - at, UINT64_MAX, &since)) || seconds > FZN_MESSAGE_FADE_MAX_S
+		    || (*n && since <= t[*n - 1u].since))
+			return 0;
+		at += k;
+		t[*n].since = since;
+		t[(*n)++].seconds = (uint32_t)seconds;
+	}
+	return *n > 0u;
+}
+
+void fzn_message_terms_say(fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *n, uint32_t seconds, uint64_t now)
+{
+	if (*n && t[*n - 1u].seconds == seconds)
+		return;
+	/* SAID TWICE AT ONCE: the later stands. */
+	if (*n && now <= t[*n - 1u].since)
+		now = t[*n - 1u].since + 1u;
+	/* THE OLDEST LET GO where every line under it has gone already, or it said
+	 * that lines stay, which is what is said of a line under none. */
+	while (*n) {
+		const uint64_t ends = *n > 1u ? t[1].since : now;
+
+		if (t[0].seconds && ends + 1000ull * t[0].seconds > now)
+			break;
+		memmove(t, t + 1, (*n - 1u) * sizeof(*t));
+		(*n)--;
+	}
+	if (*n == FZN_MESSAGE_TERMS_MAX) {
+		if (!t[0].seconds || !t[1].seconds)
+			t[1].seconds = 0u;
+		else if (t[0].seconds > t[1].seconds)
+			t[1].seconds = t[0].seconds;
+		t[1].since = t[0].since;
+		memmove(t, t + 1, (*n - 1u) * sizeof(*t));
+		(*n)--;
+	}
+	if (!*n && !seconds)
+		return;
+	t[*n].since = now;
+	t[(*n)++].seconds = seconds;
 }

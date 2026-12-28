@@ -86,6 +86,21 @@ struct fzn_message_due size=137
   @0x0079   8         u64        taken  big
   @0x0081   8         u64        next  big
 
+struct fzn_message_fading size=34..154
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   8         u64        floor  big
+  @0x0009   8         u64        theirs_at  big
+  @0x0011   4         u32        theirs  big
+  @0x0015   8         u64        ours_at  big
+  @0x001d   4         u32        ours  big
+  @0x0021   1         u8         count  max=6
+  @0x0022   0..120    fzn_message_fading_term terms  sized-by=count
+
+struct fzn_message_fading_term size=20
+  @0x0000   8         u64        since  big
+  @0x0008   4         u32        seconds  big
+  @0x000c   8         u64        seen  big
+
 struct fzn_message_let_go size=23
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         fzn_message_who_let_go by

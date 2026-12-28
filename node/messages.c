@@ -1878,6 +1878,16 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 			return say(reply, cap, FZN_REPLY_MALFORMED, "a line is taken back by remove message WHO ID");
 		}
 	}
+	/* NOR WHAT THIS USER SAYS OF HOW LONG LINES STAY, sec 2160: `set message` does what it
+	 * says and says it, and one without the other is a promise nobody keeps. */
+	{
+		uint32_t seconds = 0;
+
+		if (fzn_message_fade_parse(text, len, &seconds)) {
+			memset(text, 0, sizeof(text));
+			return say(reply, cap, FZN_REPLY_MALFORMED, "how long lines stay is said by set message WHO fade SECONDS");
+		}
+	}
 	/* NO EDIT OF A LINE TAKEN BACK, sec 2080: its words went with it, and
 	 * new ones would be kept only to be let go. A group's line by its
 	 * shared id, as listed, or by its own (sec 1285). */
@@ -1914,6 +1924,84 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	err = fzn_messages_write(&nm->m, contact, direction, id, stime, text, len);
 	memset(text, 0, sizeof(text));
 	if (err != FZN_MESSAGES_OK)
+		return refuse(reply, cap, err);
+	nm->fresh = 1;
+	return say(reply, cap, FZN_REPLY_OK, NULL);
+}
+
+/* `get message WHO fade`, sec 2160: `ok MINE THEIRS AT` -- how many seconds this user's
+ * devices keep a line of it, how many the other side last said theirs do, and when it
+ * did, ms, 0 for never; in a group, what an admin last said of it, this user included. */
+static size_t fade_get(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], char *reply, size_t cap)
+{
+	fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX];
+	char group_name[FZN_CONTACT_NAME_MAX + 1u], detail[64];
+	size_t n = 0, group_name_len = 0;
+	uint32_t theirs, ours;
+	uint64_t theirs_at, ours_at;
+	int k;
+
+	if (!nm->fade_get)
+		return say(reply, cap, FZN_REPLY_DENIED, "lines stay here: this build lets none go after a time");
+	if (!nm->fade_get(nm->fade_ctx, contact, t, &n))
+		n = 0;
+	fzn_messages_fade_said(&nm->m, contact, &theirs, &theirs_at, &ours, &ours_at);
+	if (ours_at > theirs_at
+	    && fzn_node_group_name(nm->m.store, contact, group_name, &group_name_len) == FZN_CONTACT_OK) {
+		theirs = ours;
+		theirs_at = ours_at;
+	}
+	k = snprintf(detail, sizeof(detail), "%lu %lu %llu", (unsigned long)(n ? t[n - 1u].seconds : 0u),
+	             (unsigned long)theirs, (unsigned long long)theirs_at);
+	return k > 0 && (size_t)k < sizeof(detail) ? answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k) : 0u;
+}
+
+/* `set message WHO fade SECONDS`, sec 2160: this user's devices let a line go that long after
+ * it, from now on, 0 to keep them again; and the other side told by a line, so that both see
+ * it. In a group an admin's line says it for the group, and any other member's choice is
+ * their own and told to nobody. */
+static size_t fade_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *at, size_t left,
+                       char *reply, size_t cap)
+{
+	fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX];
+	char group_name[FZN_CONTACT_NAME_MAX + 1u], text[32];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t n = 0, w_len, group_name_len = 0, len;
+	const uint8_t *w;
+	uint64_t now = nm->m.now(), theirs_at, ours_at;
+	uint32_t seconds = 0, theirs, ours;
+	const uint32_t least = nm->fade_min ? nm->fade_min : FZN_MESSAGE_FADE_MIN_S;
+	const char *why;
+	fzn_messages_err_t err;
+	int group;
+
+	if (!nm->fade_get || !nm->fade_put)
+		return say(reply, cap, FZN_REPLY_DENIED, "lines stay here: this build lets none go after a time");
+	if (!word(&at, &left, &w, &w_len) || left || w_len > 8u)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "set message WHO fade SECONDS, 0 to keep them");
+	for (len = 0; len < w_len; len++) {
+		if (w[len] < '0' || w[len] > '9')
+			return say(reply, cap, FZN_REPLY_MALFORMED, "set message WHO fade SECONDS, 0 to keep them");
+		seconds = seconds * 10u + (uint32_t)(w[len] - '0');
+	}
+	if (seconds && (seconds < least || seconds > FZN_MESSAGE_FADE_MAX_S))
+		return say(reply, cap, FZN_REPLY_MALFORMED, "a line stays from five minutes to a year");
+	group = fzn_node_group_name(nm->m.store, contact, group_name, &group_name_len) == FZN_CONTACT_OK;
+	if (!nm->fade_get(nm->fade_ctx, contact, t, &n))
+		n = 0;
+	/* THIS USER'S DEVICES FIRST: told and not done would be a promise broken. */
+	fzn_message_terms_say(t, &n, seconds, now);
+	if ((why = nm->fade_put(nm->fade_ctx, contact, t, n)) != NULL)
+		return say(reply, cap, FZN_REPLY_DENIED, why);
+	fzn_messages_fade_said(&nm->m, contact, &theirs, &theirs_at, &ours, &ours_at);
+	if ((ours_at ? ours == seconds : !seconds) && !(group && theirs_at > ours_at && theirs != seconds))
+		return say(reply, cap, FZN_REPLY_OK, NULL);
+	if (group && (!nm->fade_speaks || !nm->fade_speaks(nm->fade_ctx, contact)))
+		return say(reply, cap, FZN_REPLY_OK, NULL);
+	if (!nm->m.rng || !nm->m.rng->fill(nm->m.rng->ctx, id, sizeof(id))
+	    || !(len = fzn_message_fade_write(seconds, text, sizeof(text))))
+		return say(reply, cap, FZN_REPLY_ERROR, "done here, and the other side would not be told: ask again");
+	if ((err = fzn_messages_write(&nm->m, contact, FZN_MESSAGE_OUT, id, now, text, len)) != FZN_MESSAGES_OK)
 		return refuse(reply, cap, err);
 	nm->fresh = 1;
 	return say(reply, cap, FZN_REPLY_OK, NULL);
@@ -1969,7 +2057,8 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 {
 	static const char USAGE[] = "set message WHO out|in ID "
 	                            "delivered|settled|handed-over|not-delivered, "
-	                            "or set message WHO read ID, or set message WHO disown ID";
+	                            "or set message WHO read ID, or set message WHO disown ID, "
+	                            "or set message WHO fade SECONDS";
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], direction = 0, state = 0;
 	const uint8_t *w, *rest = at;
 	size_t w_len, rest_left = left;
@@ -2008,6 +2097,9 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
 	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "disown")) {
 		return disown(nm, contact, rest, rest_left, reply, cap);
+	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "fade")) {
+		return fade_set(nm, contact, rest, rest_left, reply, cap);
 	} else {
 		if (!line_of(nm, &at, &left, contact, &direction, id)
 		    || !word(&at, &left, &w, &w_len) || !state_of(w, w_len, &state) || left)
@@ -2120,17 +2212,19 @@ static size_t get(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	if (left == 9u && memcmp(at, "held-back", 9u) == 0)
 		return get_held_back(nm, NULL, reply, cap);
 	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !word(&at, &left, &w, &w_len))
-		return who_refused(reply, cap, "get message WHO unread|held-back|export PATH, owed, or held-back");
+		return who_refused(reply, cap, "get message WHO unread|held-back|fade|export PATH, owed, or held-back");
 	/* THE CONVERSATION WRITTEN OUT, sec 1991: PATH the rest of the line. */
 	if (is_word(w, w_len, "export"))
 		return export_conversation(nm, contact, at, left, reply, cap);
 	if (left)
-		return who_refused(reply, cap, "get message WHO unread|held-back|export PATH, owed, or held-back");
+		return who_refused(reply, cap, "get message WHO unread|held-back|fade|export PATH, owed, or held-back");
 	if (is_word(w, w_len, "held-back"))
 		return get_held_back(nm, contact, reply, cap);
+	if (is_word(w, w_len, "fade"))
+		return fade_get(nm, contact, reply, cap);
 	if (!is_word(w, w_len, "unread"))
 		return say(reply, cap, FZN_REPLY_MALFORMED,
-		           "get message WHO unread|held-back|export PATH, owed, or held-back");
+		           "get message WHO unread|held-back|fade|export PATH, owed, or held-back");
 	err = fzn_messages_unread(&nm->m, contact, &count, &more);
 	if (err != FZN_MESSAGES_OK)
 		return refuse(reply, cap, err);
@@ -3273,6 +3367,7 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	fzn_attachment_t file;
 	size_t at = 0, reaction_len = 0, own_len = 0;
+	uint32_t fade = 0;
 	const char *own;
 #ifdef FZN_STICKERS_ON
 	static fzn_sticker_ref_t sticker;
@@ -3284,6 +3379,17 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 	}
 	if (!e->readable) {
 		export_puts(o, "(cannot be read here: the key it was sealed with is gone)");
+		return;
+	}
+	if (fzn_message_fade_parse(e->text, e->text_len, &fade)) {
+		char said[96];
+
+		if (fade)
+			snprintf(said, sizeof(said), "(lines go from the writer's devices %lu seconds after they are written)",
+			         (unsigned long)fade);
+		else
+			snprintf(said, sizeof(said), "(lines stay on the writer's devices again)");
+		export_puts(o, said);
 		return;
 	}
 	if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &reaction_len)) {

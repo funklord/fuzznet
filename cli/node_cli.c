@@ -224,6 +224,9 @@ static const char *const usage_pieces[] = {
 	      "                (one line, for you alone, on all your devices)\n"
 	      "  message-clear (--to NAME | --to-group NAME) --force\n"
 	      "                (every line and call there up to now, likewise; they keep theirs)\n"
+	      "  message-fade (--to NAME | --to-group NAME) [--value 1h|1d|1w|30d|off]\n"
+	      "                (lines written from now on go from your devices after that long, and\n"
+	      "                they are told; theirs go only if they do the same. No --value: how it is)\n"
 	      "  message-unsend (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (take back your own line, within the hour; message.unsend must\n",
 	      "                be on here and at their end)\n"
@@ -5032,6 +5035,56 @@ static int do_message_let_go(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+/* HOW LONG LINES STAY (fuzznet sec 2160), as a person writes a time: a number and m, h, d
+ * or w, or `off`. 0 with `*out` in seconds. */
+static int fade_read(const char *text, uint32_t *out) {
+	char *end = NULL;
+	unsigned long n;
+	*out = 0;
+	if (strcmp(text, "off") == 0) return 0;
+	if (text[0] < '0' || text[0] > '9' || strlen(text) > 7) return -1;
+	n = strtoul(text, &end, 10);
+	n *= *end == 'm' ? 60ul : *end == 'h' ? 3600ul : *end == 'd' ? 86400ul : *end == 'w' ? 604800ul : 0ul;
+	if (!n || end[1] || n < FZN_MESSAGE_FADE_MIN_S || n > FZN_MESSAGE_FADE_MAX_S) return -1;
+	*out = (uint32_t)n;
+	return 0;
+}
+
+static const char *fade_words(uint32_t s, char out[32]) {
+	const uint32_t unit = s % 86400u == 0 ? 86400u : s % 3600u == 0 ? 3600u : s % 60u == 0 ? 60u : 1u;
+	snprintf(out, 32, "%lu %s%s", (unsigned long)(s / unit),
+	         unit == 86400u ? "day" : unit == 3600u ? "hour" : unit == 60u ? "minute" : "second", s == unit ? "" : "s");
+	return out;
+}
+
+static int do_message_fade(const cli_opts_t *o) {
+	const char *to = o->to ? o->to : o->to_group;
+	char who[CLI_WHO_MAX + 2], span[32];
+	uint32_t mine = 0, theirs = 0;
+	uint64_t theirs_at = 0;
+	int rc;
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || (o->value && fade_read(o->value, &mine) != 0)) {
+		say("message-fade requires --to NAME or --to-group NAME; --value is a time from 5m to a year, as 1h, 1d or 1w, "
+		    "or off\n");
+		return 2;
+	}
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	if (o->value) {
+		rc = fzn_rpc_fade_set(&g_call, who, strlen(who), mine);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+	}
+	rc = fzn_rpc_fade_get(&g_call, who, strlen(who), &mine, &theirs, &theirs_at);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (mine) printf("your devices: lines go %s after they are written\n", fade_words(mine, span));
+	else printf("your devices: lines stay\n");
+	if (!theirs_at) printf("%s: nothing said\n", o->to_group ? "the group's admins" : "their devices");
+	else if (theirs)
+		printf("%s: said to go after %s, which nothing can hold them to\n",
+		       o->to_group ? "the group's admins" : "their devices", fade_words(theirs, span));
+	else printf("%s: said to stay\n", o->to_group ? "the group's admins" : "their devices");
+	return 0;
+}
+
 /* A CONVERSATION BY ITS NAME, as the window keys its rows (sec 1766): a
  * contact's root key for --to, a group's id for --to-group. A name two of
  * them share is refused, and the key taken instead (sec 893) -- 64 hex, or
@@ -5251,10 +5304,16 @@ static const char *line_shown(const char *text, char *out, size_t cap) {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	char hex[2 * FZN_MESSAGE_ID_LEN + 1];
 	size_t at = 0, mark = 0;
-	char said[FZN_ATTACHMENT_REF_MAX + 64], size[24];
+	char said[FZN_ATTACHMENT_REF_MAX + 64], size[32];
 	fzn_attachment_t a;
 	const char *rest = NULL;
 	const char *head = NULL;
+	uint32_t fade = 0;
+	if (fzn_message_fade_parse(text, len, &fade)) {
+		if (fade) snprintf(out, cap, "says lines from here on go from their writer's devices after %s", fade_words(fade, size));
+		else snprintf(out, cap, "says lines from here on stay on their writer's devices");
+		return out;
+	}
 	if (fzn_message_reaction_parse(text, len, id, &at, &mark)) {
 		fzn_hex_encode(id, sizeof id, hex);
 		if (mark) snprintf(out, cap, "reacts %.*s to %s", (int)mark, text + at, hex);
@@ -9655,6 +9714,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-who") == 0) return do_message_who(o);
 	if (strcmp(cmd, "message-pin") == 0 || strcmp(cmd, "message-unpin") == 0) return do_message_pin(cmd, o);
 	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
+	if (strcmp(cmd, "message-fade") == 0) return do_message_fade(o);
 	if (strcmp(cmd, "message-delete") == 0 || strcmp(cmd, "message-clear") == 0) return do_message_let_go(cmd, o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);

@@ -1,4 +1,5 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
+#include "fade_words.h"
 #include "conversation_view.h"
 #include <qtkit/qtkit_announce.h>
 #include "conversation_name.h"
@@ -103,6 +104,8 @@ extern "C" {
 /* A sticker line's pack word (144 hex) and id, "PACK ID"; and whether
  * the line came in. */
 #define ROLE_STICKER (Qt::UserRole + 1)
+/* Seconds plus one where another says how long lines stay, sec 2160; none, nothing. */
+#define ROLE_FADE (Qt::UserRole + 60)
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -648,6 +651,8 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		                              .arg(to.size() > 40 ? to.left(39) + QChar(0x2026) : to, body);
 	} else if (edited) {
 		said = content_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
+	} else if (fzn_fade_said(l->text, l->text_len, l->outgoing, &said)) {
+		/* HOW LONG LINES STAY, sec 2160. */
 	} else {
 		said = content_words(l->text, l->text_len, a.hidden);
 	}
@@ -1381,6 +1386,9 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_FILE, file_of(l->text, l->text_len));
 	item->setData(ROLE_RAW, raw_of(l, about));
 	item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
+	uint32_t fade = 0;
+	item->setData(ROLE_FADE, !l->outgoing && fzn_message_fade_parse(l->text, l->text_len, &fade) ? QVariant(fade + 1u)
+	                                                                                            : QVariant());
 	item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
 	item->setData(ROLE_IN, !l->outgoing);
 	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(writer, said));
@@ -2516,6 +2524,22 @@ bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 	return true;
 }
 
+bool fzn_conversation_view::fade(uint32_t seconds)
+{
+	const QByteArray who = m_contact.toUtf8();
+
+	if (m_contact.isEmpty())
+		return false;
+	if (fzn_rpc_fade_set(&m_rpc->c, who.constData(), (size_t)who.size(), seconds) != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	m_notice->say(seconds ? tr("Lines written from now on go from your devices after %1.").arg(fzn_span_words(seconds))
+	                      : tr("Lines written from now on stay on your devices."));
+	return true;
+}
+
 bool fzn_conversation_view::disown(const QByteArray &id)
 {
 	const QByteArray who = m_contact.toUtf8();
@@ -2595,6 +2619,28 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
 	const QByteArray sticker = item ? item->data(ROLE_STICKER).toByteArray() : QByteArray();
 
+	/* THE OTHER SIDE SAYS HOW LONG LINES STAY, sec 2160: the same offered here, and
+	 * what it is worth said first. Nothing of this user's goes by another's word. */
+	if (item && item->data(ROLE_FADE).isValid()) {
+		const uint32_t seconds = item->data(ROLE_FADE).toUInt() - 1u;
+		const QByteArray who = m_contact.toUtf8();
+		uint32_t mine = 0, theirs = 0;
+		uint64_t theirs_at = 0;
+
+		if (fzn_rpc_fade_get(&m_rpc->c, who.constData(), (size_t)who.size(), &mine, &theirs, &theirs_at) != FZN_RPC_OK) {
+			m_notice->say(failed_words(m_rpc));
+			return;
+		}
+		if (mine == seconds)
+			m_notice->say(seconds ? tr("Lines here go from your devices after %1 too.").arg(fzn_span_words(seconds))
+			                      : tr("Lines here stay on your devices too."));
+		else
+			m_notice->offer(seconds ? tr("This is a promise by the sender's program: a screenshot, a backup or another "
+			                              "program can keep a line. Your devices keep theirs unless you do the same.")
+			                        : tr("Your devices still let lines here go after %1.").arg(fzn_span_words(mine)),
+			                tr("Do the same"), [this, seconds]() { (void)fade(seconds); });
+		return;
+	}
 	if (!ref.isEmpty()) {
 		fzn_rpc_blob_status_resp_t st;
 		const QString name = QString::fromUtf8(ref.mid(72));

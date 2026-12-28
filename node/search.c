@@ -42,8 +42,9 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 	fzn_message_names_t names;
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	size_t at = 0, n = 0;
+	uint32_t fade = 0;
 
-	if (!p->readable || !p->text_len
+	if (!p->readable || !p->text_len || fzn_message_fade_parse(p->text, p->text_len, &fade)
 	    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n))
 		return 0;
 	/* AN EDIT'S NEW WORDS too, sec 1783, so a line is found by what it was

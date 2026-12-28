@@ -195,6 +195,16 @@ typedef struct fzn_node_messages {
 	 * chosen. On, this user may take back a line of its own within an hour
 	 * (`remove message`), and its node honours a contact's taking back of
 	 * theirs; off, neither. NULL is off. */
+	/* HOW LONG `contact`'S LINES STAY on this user's devices, sec 2160: read, 1 with the terms
+	 * said, 0 for none; and written, NULL or why not. NULL, both: refused. */
+	int (*fade_get)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX],
+	                size_t *n);
+	const char *(*fade_put)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_term_t *t, size_t n);
+	/* Whether this user is an admin of `group`, and so speaks for it. */
+	int (*fade_speaks)(void *ctx, const uint8_t group[FZN_PUBKEY_LEN]);
+	void *fade_ctx;
+	/* The least seconds taken; 0 for FZN_MESSAGE_FADE_MIN_S. */
+	uint32_t fade_min;
 	int (*unsends)(void *ctx);
 	void *unsends_ctx;
 	/* A LINE SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, which they say was not

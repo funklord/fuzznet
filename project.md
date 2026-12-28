@@ -108783,3 +108783,75 @@ second clear, a restart and a crash at every save; `test_a_clear_and_another_cop
 copies of a line come to rest), node `messages_test`, `rpc_test`, `conversations_view_test`,
 `tool/live_letgo.py` b, d and e (a group's lines asked again from the member who wrote them).
 Sabotage: `clear-late-line-stays`, `clear-replaces-an-earlier`, `clear-covers-sealed-lines`.
+
+## 2160. Lines that go after a time, 2026-12-28 {#lines-fade}
+
+    Status:  settled 2026-12-28
+    Decides: lines-fade
+
+**Each person's lines go by that person's own word.** What is wanted is lines that disappear at
+both ends, and what another person's program does with a line it has can be neither known nor
+enforced; and no other person's act may delete what somebody meant to keep. So the choice is each
+side's for its own devices, told to the other, who sees it and is offered the same. Where both
+have chosen it, lines go at both ends.
+
+**A setting of one's own estate**, `message/fade/HEX`, HEX the conversation's first 24 bytes, as
+`message/typing/` is: `SECONDS@SINCE`, up to six, each standing until the next. A line goes by the
+term that stood when it was written. So choosing a day today lets nothing written yesterday go,
+and choosing "Never" tomorrow keeps no line that was written to go. Terms no line can still be
+under are dropped; past six the two oldest become one, of the longer time.
+
+**The word to the other side is a line**, `fzn:fade/SECONDS` (`messages/reply.h`), written when the
+choice changes: sealed, delivered, ordered and carried between devices as every other line, and
+shown in words by both. A line of its own stays when the others go, so that both can see since
+when. An older program shows it as it stands. In a group an admin's word is the group's; a member's
+choice is theirs, told to nobody, and such a line from a member who is no admin is not filed.
+
+**When.** A line this user wrote goes S after it was written. One that came goes S after it was
+both written and filed on a device of theirs: one that was three days on its way to somebody whose
+phone was off is there for its day. One still to be sent waits for that, a week at most. An edit
+goes by its own time; one whose line is gone is shown by nothing. Calls stay.
+
+**How.** `fzn_messages_fade` goes through a conversation's index from the oldest, stops at the
+first line written too lately, and keeps where it stopped, so a pass with nothing due reads one
+row; a late line put in below lowers that place. What goes, goes as a line let go does (sec 2158):
+out of the exchange, its row erased, its file with it unless something else names it, and marked
+so that no sibling, contact or member gives it back. It needs no record of its own: every device of
+the person reads the same terms and does the same. The daemon looks once a minute to once in ten,
+by the shortest time, in pieces of 20 ms.
+
+**A stolen device** can write the setting, dated back, and empty a conversation. A device that
+first sees a term when lines under it are past their time already keeps those a week more. The
+setting itself goes back as every other when the device is taken out (secs 495 to 511). What
+that does not undo: lines written after a stolen device said five minutes, and gone before anybody
+took the device out.
+
+**What is promised, in the view.** A row's "Lines go" offers never, an hour, a day, a week and 30
+days, what stands marked. One chosen says that lines from now on go from one's own devices, that
+the other is told, that theirs go only if they choose the same and that nothing can hold them to
+it; chosen again it is done. A line in which the other side says so, chosen, says that it is a
+promise by their program, that a screenshot, a backup or another program keeps a line, and offers
+"Do the same". `fuzznet message-fade --to WHO [--value 1d]`, `get` and `set message WHO fade`, in
+binary ops 182 to 184.
+
+*Rejected:* a setting of the conversation that either side writes for both -- a contact could then
+delete at this user's devices, which nobody agreed to by being written to; waiting until both have
+agreed before either's lines go -- one's own devices are one's own; a time carried by each line --
+the same promise, and every line longer; a fade that begins when a line is read -- this user's
+devices read at different times, and an unread line would stay for ever; asking the other side to
+erase what this user's rules erase here -- a retention rule is about one's own disk.
+
+**Tests:** `reply_test` (`test_a_fade`), `messages_test` (`test_lines_that_go_after_a_time`: a moment
+before and at the time, another device giving it again, a term from the past, a line never
+delivered, a late one, kept again; `test_a_fade_is_heard_and_gone_on_with`: 600 lines in pieces,
+half of them due), node `messages_test` (`test_how_long_lines_stay`), `rpc_test`,
+`conversation_view_test`, `conversations_view_test`, `tool/live_node_cli.py` i.
+`tool/live_letgo.py` f: a group of two people, one's lines gone at both of its devices with their
+words, the other's staying until its own word, and a member's word for the group passed over.
+Sabotage, each built and run by hand: `fade-late-line-has-its-time`, `fade-from-the-past-is-held`,
+`fade-unsent-line-waits`, `fade-word-of-it-stays`, `fade-floor-lowered-for-a-late-line`,
+`fade-by-the-term-it-was-written-under`, `fade-leaves-the-exchange`,
+`fade-terms-merged-keep-the-longer`, `fade-group-is-its-admins`.
+
+**Left:** a default for every conversation; and a time a person types in the window, where the
+command line takes any from five minutes to a year.

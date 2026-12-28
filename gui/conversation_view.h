@@ -190,6 +190,9 @@ public:
 	/* A LINE DELETED FOR THIS USER ALONE, sec 2158, as "Delete for me" on a chosen line
 	 * does after its question: on every device of theirs, the other side keeping theirs. */
 	bool delete_for_me(const QByteArray &id, bool came);
+	/* THE CONVERSATION'S LINES GO FROM THIS USER'S DEVICES `seconds` after they are
+	 * written, from now on, sec 2160; 0 keeps them. The other side is told. */
+	bool fade(uint32_t seconds);
 	/* NOT FROM ME, sec 2062: line `id`, sent in this user's name from a device they took out and
 	 * told back, which the contact -- or each member of the group who is a contact -- is asked
 	 * to mark as not theirs, as "Not from me" on such a line does. */

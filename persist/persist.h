@@ -477,7 +477,8 @@ typedef enum fzn_persist_slot {
 	 * `notes/purge.c` keeps it. sec 2088. */
 	FZN_PERSIST_NOTE_PURGE_HOSTS = 82u,
 	/* Keyed by a hash of what each is: each conversation's clears that stand,
-	 * and what is still to be done about a line or a conversation let go. STORE:
+	 * how far its lines past their time are let go and what each side said of that
+	 * (sec 2160), and what is still to be done about a line or a conversation let go. STORE:
 	 * lost, a line let go here may be given back by a host that has not heard.
 	 * `messages/messages.h` keeps it. sec 2158. */
 	FZN_PERSIST_MESSAGE_LETGO = 83u,

@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 marks=169 named=185 named_row=186 readers=187 reader_row=188 lines_after=151 place_row=152 lines_who=153
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 lines_after=151 place_row=152 lines_who=153
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6 taken_out=7
@@ -55,6 +55,16 @@ struct draft_set size=8..647
   ~         4         u32        from  big
   ~         2         u16        text_len  big max=512
   ~         0..512    u8         text  sized-by=text_len
+
+struct fade_row size=16
+  @0x0000   4         u32        mine  big
+  @0x0004   4         u32        theirs  big
+  @0x0008   8         u64        theirs_at  big
+
+struct fade_set size=6..69
+  @0x0000   1         u8         who_len  min=1 max=64
+  @0x0001   1..64     u8         who  sized-by=who_len
+  ~         4         u32        seconds  big
 
 struct let_go size=18..83
   @0x0000   1         u8         who_len  max=65
@@ -152,6 +162,9 @@ struct message size=2..4117
   body case 169: marks marks_ask
   body case 180: let_go let_go
   body case 181: clear unread_one
+  body case 182: fade_get unread_one
+  body case 183: fade_row fade_row
+  body case 184: fade_set fade_set
   body case 185: named nothing
   body case 186: named_row named_row
   body case 187: readers readers_ask

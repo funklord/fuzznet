@@ -3447,7 +3447,7 @@ static void test_by_when_a_line_was_read(void)
 /* ---- lines let go, secs 2158 and 2159 --------------------------------------------- */
 
 /* A DEVICE'S ITEMS, as node/buckets keeps them: whole, by month, some aside. */
-#define ITEMS 256u
+#define ITEMS 1024u
 typedef struct items {
 	struct held_item {
 		int used, aside;
@@ -3613,6 +3613,14 @@ static void setup_two(void)
 	files_stay = 0;
 	A.m.device_count = B.m.device_count = 2u;
 	B.m.devices = (const uint8_t(*)[FZN_PUBKEY_LEN])devices;
+	/* THE LAST TEST'S CLEARS, kept in memory by the store's address, which is this
+	 * test's too: asked of another conversation, they are read again. */
+	{
+		size_t n = 0;
+		int beyond = 0;
+
+		(void)fzn_messages_unread(&B.m, Y, &n, &beyond);
+	}
 }
 
 /* A and B given each other's keys and journals. */
@@ -3627,6 +3635,16 @@ static void both(void)
 	for (e = 676u; e <= 682u; e++)
 		if (fzn_messages_key_get(&A.m, X, e, A.pub, key))
 			(void)fzn_messages_key_take(&B.m, X, e, A.pub, key);
+}
+
+static size_t faded_of(device_t *d, const fzn_message_term_t *t, size_t n)
+{
+	size_t all = 0, gone = 0;
+	int r, k;
+
+	for (k = 0; k < 1000 && (r = fzn_messages_fade(&d->m, X, t, n, &gone)) == 1; k++)
+		all += gone;
+	return r == 0 ? all + gone : 999u;
 }
 
 static int let_go_n(device_t *d, uint8_t direction, uint8_t n)
@@ -3944,6 +3962,135 @@ static void test_a_clear_and_another_copy(void)
 	      "a line cleared came back as another device's copy of it");
 }
 
+/* A clock that stands until it is moved, for what goes to the moment. */
+static uint64_t standing(void)
+{
+	return clock_ms;
+}
+
+static void setup_standing(void)
+{
+	setup_two();
+	A.m.now = B.m.now = standing;
+}
+
+/* sec 2160: LINES THAT GO AFTER A DAY, on both of a person's devices, each by the terms
+ * that stood when it was written. */
+static void test_lines_that_go_after_a_time(void)
+{
+	fzn_message_term_t t[2];
+	size_t was;
+
+	setup_standing();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "before it"), "fixture: a line before");
+	clock_ms += 1000u;
+	t[0].since = clock_ms;
+	t[0].seconds = 86400u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 2u, "fzn:fade/86400"), "fixture: this user's word");
+	clock_ms += 1000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 3u, "mine sent")
+	              && write_line(&A, X, FZN_MESSAGE_OUT, 4u, "mine unsent") && write_line(&A, X, FZN_MESSAGE_IN, 5u, "theirs")
+	              && mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_DELIVERED)
+	              && mark(&A, X, FZN_MESSAGE_OUT, 3u, FZN_MESSAGE_DELIVERED),
+	      "fixture: lines under it");
+	both();
+	was = served(&items_a);
+	CHECK(all_of(&B, X) == 5u && faded_of(&A, t, 1u) == 0u, "a line went before its time");
+	clock_ms += 86400000u - 1u;
+	CHECK(faded_of(&A, t, 1u) == 0u, "a line went a moment before its time");
+	clock_ms += 1u;
+	CHECK(faded_of(&A, t, 1u) == 2u && !rows_hold(&A, "mine sent") && !rows_hold(&A, "theirs") && rows_hold(&A, "before it")
+	              && rows_hold(&A, "mine unsent") && all_of(&A, X) == 3u && served(&items_a) == was - 2u && unread_of(&A) == 1u,
+	      "lines past their time stayed, or one that was to stay went");
+	/* THE OTHER DEVICE HAS THEM STILL, and gives none back. */
+	exchange(&B, &items_b, &A);
+	CHECK(all_of(&A, X) == 3u && !rows_hold(&A, "theirs"), "a line gone after its time came back from another device");
+	/* A TERM HEARD OF ONLY NOW, when its lines are past it: a week's grace, in case it was
+	 * said on a device that is somebody else's. */
+	CHECK(faded_of(&B, t, 1u) == 0u && rows_hold(&B, "theirs"), "a term from the past erased at once");
+	clock_ms += 7u * 86400000u - 1u;
+	CHECK(faded_of(&B, t, 1u) == 0u, "a term from the past was not held a week");
+	clock_ms += 1u;
+	CHECK(faded_of(&B, t, 1u) == 2u && !rows_hold(&B, "theirs") && all_of(&B, X) == 3u, "nor carried out after it");
+	/* THE LINE NEVER DELIVERED, a week past its day and no more. */
+	CHECK(faded_of(&A, t, 1u) == 1u && !rows_hold(&A, "mine unsent") && all_of(&A, X) == 2u,
+	      "a line nobody took stays for ever");
+	/* A LINE A DAY AND MORE ON ITS WAY is there a day after it comes, though every line
+	 * about it was looked through long ago; and one written once lines stay again stays. */
+	t[1].since = clock_ms;
+	t[1].seconds = 0u;
+	CHECK(faded_of(&A, t, 2u) == 0u, "fixture: kept again");
+	{
+		uint8_t id[FZN_MESSAGE_ID_LEN];
+		int written = 0;
+
+		id_of(id, 6u);
+		CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, t[0].since + 5u, "came late", 9u, &written) == FZN_MESSAGES_OK
+		              && written && write_line(&A, X, FZN_MESSAGE_IN, 7u, "to stay"),
+		      "fixture: a late line, and one to stay");
+	}
+	CHECK(faded_of(&A, t, 2u) == 0u && rows_hold(&A, "came late"), "a line late on its way went before anybody saw it");
+	clock_ms += 86400000u;
+	CHECK(faded_of(&A, t, 2u) == 1u && !rows_hold(&A, "came late") && rows_hold(&A, "to stay") && all_of(&A, X) == 3u,
+	      "a late line did not go a day after it came, or one written after went");
+}
+
+/* WHAT EACH SIDE SAID by a line is kept, the latest by its stamp; and more lines than a
+ * piece takes, with the store failing at every place in turn, all go in the end and the
+ * others stay. */
+static void test_a_fade_is_heard_and_gone_on_with(void)
+{
+	fzn_message_term_t t[1];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t theirs_at = 0, ours_at = 0, first;
+	uint32_t theirs = 9u, ours = 9u;
+	size_t gone = 0, k;
+	int written = 0, pieces = 0, r;
+
+	setup_standing();
+	fzn_messages_fade_said(&A.m, X, &theirs, &theirs_at, &ours, &ours_at);
+	CHECK(!theirs && !theirs_at && !ours && !ours_at, "a side that said nothing had said something");
+	first = clock_ms;
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "fzn:fade/3600"), "fixture: they say an hour");
+	id_of(id, 2u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, first - 50u, "fzn:fade/86400", 14u, &written) == FZN_MESSAGES_OK
+	              && write_line(&A, X, FZN_MESSAGE_OUT, 3u, "fzn:fade/604800"),
+	      "fixture: an older word of theirs late, and this user's");
+	fzn_messages_fade_said(&A.m, X, &theirs, &theirs_at, &ours, &ours_at);
+	CHECK(theirs == 3600u && theirs_at == first && ours == 604800u && ours_at == first,
+	      "what a side last said of its lines was not kept");
+	/* NOTHING GOES BY ANOTHER'S WORD: no terms, no lines gone. */
+	CHECK(fzn_messages_fade(&A.m, X, t, 0u, &gone) == -1, "lines were let go by no terms of this user's");
+	setup_standing();
+	A.store_ops.load = deep_load;
+	A.store_ops.save = deep_save;
+	A.store_ops.list = NULL;
+	A.store_ops.remove = deep_remove;
+	A.store_ops.ctx = &deep;
+	deep_clear();
+	t[0].since = clock_ms;
+	t[0].seconds = 3600u;
+	CHECK(faded_of(&A, t, 1u) == 0u, "fixture: seen at once");
+	for (k = 0; k < 600u; k++) {
+		memset(id, 0, sizeof(id));
+		id[0] = (uint8_t)(k >> 8);
+		id[1] = (uint8_t)k;
+		id[2] = 1u;
+		if (fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + k, "one of many", 11u, &written)
+		    != FZN_MESSAGES_OK)
+			break;
+	}
+	CHECK(k == 600u && all_of(&A, X) == 600u, "fixture: six hundred lines");
+	clock_ms += 3600000u + 300u;
+	while ((r = fzn_messages_fade(&A.m, X, t, 1u, &gone)) == 1 && pieces < 1000)
+		pieces++;
+	CHECK(r == 0 && pieces >= 1 && all_of(&A, X) == 299u, "lines of the same hour did not go each at its own time");
+	clock_ms += 300u;
+	CHECK(faded_of(&A, t, 1u) == 299u && all_of(&A, X) == 0u && !served(&items_a),
+	      "not every line went in the end");
+	deep_clear();
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -4017,6 +4164,8 @@ int main(void)
 	test_a_line_taken_back_is_handed_on_no_more();
 	test_a_conversation_cleared();
 	test_a_clear_and_another_copy();
+	test_lines_that_go_after_a_time();
+	test_a_fade_is_heard_and_gone_on_with();
 	if (failures) {
 		fprintf(stderr, "messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

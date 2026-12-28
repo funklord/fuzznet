@@ -175,6 +175,57 @@ static void test_an_edit(void)
 	      "a reply was read as an edit, or an edit as a reply");
 }
 
+/* HOW LONG LINES STAY, sec 2160: the line that says it, and what a user has said. */
+static int fade_is(const char *text, uint32_t want)
+{
+	uint32_t s = 7u;
+
+	return fzn_message_fade_parse(text, strlen(text), &s) && s == want;
+}
+
+static void test_a_fade(void)
+{
+	char out[FZN_MESSAGE_TERMS_LEN_MAX];
+	fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], got[FZN_MESSAGE_TERMS_MAX];
+	uint32_t s = 0;
+	size_t n = 0, k, len;
+
+	CHECK(fzn_message_fade_write(86400u, out, sizeof(out)) == 14u && !strcmp(out, "fzn:fade/86400") && fade_is(out, 86400u)
+	              && fade_is("fzn:fade/0", 0u) && fade_is("fzn:fade/31536000", 31536000u),
+	      "how long lines stay did not come back as it was said");
+	CHECK(!fzn_message_fade_write(31536001u, out, sizeof(out)) && !fzn_message_fade_write(86400u, out, 14u)
+	              && !fzn_message_fade_parse("fzn:fade/", 9u, &s) && !fzn_message_fade_parse("fzn:fade/031", 12u, &s)
+	              && !fzn_message_fade_parse("fzn:fade/31536001", 17u, &s) && !fzn_message_fade_parse("fzn:fade/60 ", 12u, &s)
+	              && !fzn_message_fade_parse("fzn:fade/18446744073709551676", 29u, &s)
+	              && !fzn_message_fade_parse("fzn:fades/60", 12u, &s),
+	      "words that are none said how long lines stay");
+	/* KEPT AGAIN, WITH NOTHING BEFORE, is nothing to keep; the same twice, once. */
+	fzn_message_terms_say(t, &n, 0u, 100u);
+	CHECK(n == 0u, "lines that stay, as they did, were a term");
+	fzn_message_terms_say(t, &n, 3600u, 1000u);
+	fzn_message_terms_say(t, &n, 3600u, 2000u);
+	fzn_message_terms_say(t, &n, 0u, 3000u);
+	CHECK(n == 2u && t[0].since == 1000u && t[0].seconds == 3600u && t[1].since == 3000u && !t[1].seconds,
+	      "what was said of lines did not stand from when it was said");
+	len = fzn_message_terms_write(t, n, out, sizeof(out));
+	CHECK(len && !strcmp(out, "3600@1000 0@3000") && fzn_message_terms_read(out, len, got, &k) && k == 2u
+	              && got[1].since == 3000u && got[0].seconds == 3600u,
+	      "what a user said did not come back from its setting");
+	CHECK(!fzn_message_terms_read("3600@1000 0@1000", 16u, got, &k) && !fzn_message_terms_read("3600@", 5u, got, &k)
+	              && !fzn_message_terms_read("3600@1 ", 7u, got, &k) && !fzn_message_terms_read("", 0u, got, &k)
+	              && !fzn_message_terms_read("1@1 1@2 1@3 1@4 1@5 1@6 1@7", 27u, got, &k),
+	      "a text that is no terms was read as some");
+	/* AN HOUR PAST THE HOUR, nothing under the first is left, nor what followed it. */
+	fzn_message_terms_say(t, &n, 86400u, 3000u + 3600000u);
+	CHECK(n == 1u && t[0].seconds == 86400u, "a term no line can be under was kept");
+	/* MORE THAN ARE KEPT: no line goes sooner than was said of it. */
+	n = 0;
+	for (k = 0; k < FZN_MESSAGE_TERMS_MAX + 1u; k++)
+		fzn_message_terms_say(t, &n, 90000u - 100u * (uint32_t)k, 1000u + k);
+	CHECK(n == FZN_MESSAGE_TERMS_MAX && t[0].since == 1000u && t[0].seconds == 90000u && t[1].since == 1002u,
+	      "the two oldest were not one of the longer time");
+}
+
 int main(void)
 {
 	test_own_text();
@@ -183,6 +234,7 @@ int main(void)
 	test_a_reaction();
 	test_an_unsend();
 	test_an_edit();
+	test_a_fade();
 	/* THE SUITE CAN FAIL: a check that cannot fail proves nothing. */
 	{
 		const int before = failures;

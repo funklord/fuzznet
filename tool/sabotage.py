@@ -23533,8 +23533,8 @@ SABOTAGES = [
 	(
 		"node-messages-write-is-fresh",
 		"node/messages.c",
-		"\tnm->fresh = 1;\n\treturn say(reply, cap, FZN_REPLY_OK, NULL);\n}\n\n/* `get message",
-		"\treturn say(reply, cap, FZN_REPLY_OK, NULL);\n}\n\n/* `get message",
+		"\tnm->fresh = 1;\n\treturn say(reply, cap, FZN_REPLY_OK, NULL);\n}\n\n/* `get message owed",
+		"\treturn say(reply, cap, FZN_REPLY_OK, NULL);\n}\n\n/* `get message owed",
 		"a write through the verbs waits for the next round to travel -- sec 528",
 	),
 	(
@@ -30848,8 +30848,8 @@ SABOTAGES = [
 	(
 		"search-reaction-searched",
 		"node/search.c",
-		"\tif (!p->readable || !p->text_len\n\t    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n))\n",
-		"\tif (!p->readable || !p->text_len)\n",
+		"\n\t    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n))\n",
+		")\n",
 		"a reaction searched as a line of words; node messages_test -- sec 1287",
 	),
 	(
@@ -39402,8 +39402,8 @@ SABOTAGES = [
 	(
 		"host-out-never-judged",
 		"node/daemon.c",
-		"\treturn group_host_device(g, h, &d) && contact_device_revoked(&d);\n}\n\n/* A GROUP'S HOSTS TAKEN OUT BY THEIR OWN PERSON",
-		"\treturn 0 && group_host_device(g, h, &d) && contact_device_revoked(&d);\n}\n\n/* A GROUP'S HOSTS TAKEN OUT BY THEIR OWN PERSON",
+		"\treturn group_host_device(g, h, &d) && contact_device_revoked(&d);\n}\n\n/* WHETHER THIS USER SPEAKS",
+		"\treturn 0 && group_host_device(g, h, &d) && contact_device_revoked(&d);\n}\n\n/* WHETHER THIS USER SPEAKS",
 		"another member's device their person took out is judged in at an admin's host: sealed, and nobody told; live_group_host_out d -- sec 2052",
 	),
 	(
@@ -40810,8 +40810,8 @@ SABOTAGES = [
 	(
 		"clear-late-line-stays",
 		"messages/messages.c",
-		"\t    || !cleared_floor_lower(m, contact, p))\n\t\treturn 0;",
-		"\t    || 0)\n\t\treturn 0;",
+		"\t    || !cleared_floor_lower(m, contact, p) ||",
+		"\t    || 0 ||",
 		"a line that comes after a clear with an older stamp is put below the cleared floor and never listed; messages_test -- sec 2159",
 	),
 	(
@@ -40841,6 +40841,69 @@ SABOTAGES = [
 		"\t\tdone = let_go(a, contact, i, e, NULL, held_elsewhere, remove, ctx, &tally);\n\t\t*removed",
 		"\t\tdone = let_go(a, contact, i, e, NULL, NULL, remove, ctx, &tally);\n\t\t*removed",
 		"a file the library names goes with a line let go; attachments_test -- sec 2158",
+	),
+	(
+		"fade-late-line-has-its-time",
+		"messages/messages.c",
+		"\tif (s->direction == FZN_MESSAGE_IN && s->written_at > base)\n\t\tbase = s->written_at;\n",
+		"",
+		"a line longer on its way than lines stay goes before anybody saw it; messages_test -- sec 2160",
+	),
+	(
+		"fade-from-the-past-is-held",
+		"messages/messages.c",
+		"return due <= f->seen[i - 1u] ? f->seen[i - 1u] + hold : due;",
+		"return due + 0u * hold;",
+		"a term dated back, as a stolen device may write one, erases at once; messages_test -- sec 2160",
+	),
+	(
+		"fade-unsent-line-waits",
+		"messages/messages.c",
+		"if (now < due || (still_to_send(m, contact, e.direction, e.id) && now < due + DUE_UNSENT_MS)) {",
+		"if (now < due) {",
+		"a line past its time before it was sent is never sent; messages_test -- sec 2160",
+	),
+	(
+		"fade-word-of-it-stays",
+		"messages/messages.c",
+		"\t    || (s->opened && fzn_message_fade_parse((const char *)s->text, s->text_len, &seconds)))\n\t\treturn 0;",
+		"\t    || (s->opened && seconds))\n\t\treturn 0;",
+		"what a side said of how long lines stay goes with them; messages_test -- sec 2160",
+	),
+	(
+		"fade-floor-lowered-for-a-late-line",
+		"messages/messages.c",
+		"|| !fading_floor_lower(m, contact, p))",
+		"|| 0)",
+		"a late line put in where the pass has been is never let go; messages_test -- sec 2160",
+	),
+	(
+		"fade-by-the-term-it-was-written-under",
+		"messages/messages.c",
+		"for (i = f->n; i > 0u && f->t[i - 1u].since > s->stime; i--)",
+		"for (i = f->n; i > 0u && 0; i--)",
+		"lines go, or stay, by what was said after they were written; messages_test -- sec 2160",
+	),
+	(
+		"fade-leaves-the-exchange",
+		"messages/messages.c",
+		"\tfor (k = 0; k < n_months; k++)\n\t\tif (!sweep(m, contact, months[k], 0, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL)",
+		"\tfor (k = 0; k < 0u * n_months; k++)\n\t\tif (!sweep(m, contact, months[k], 0, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL)",
+		"a line gone after its time is still handed to whoever asks; messages_test -- sec 2160",
+	),
+	(
+		"fade-terms-merged-keep-the-longer",
+		"messages/reply.c",
+		"\t\telse if (t[0].seconds > t[1].seconds)\n\t\t\tt[1].seconds = t[0].seconds;\n",
+		"",
+		"of two terms made one the shorter stands, and lines go sooner than was said; reply_test -- sec 2160",
+	),
+	(
+		"fade-group-is-its-admins",
+		"node/daemon.c",
+		"!own_line && !fzn_group_is_admin(g, line.sender)\n\t\t\t\t           && fzn_message_fade_parse(",
+		"!own_line && 0\n\t\t\t\t           && fzn_message_fade_parse(",
+		"a member who is no admin says for the group how long its lines stay; live_letgo.py f -- sec 2160",
 	),
 	(
 		"letgo-group-line-by-listed-id",

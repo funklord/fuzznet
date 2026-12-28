@@ -60,6 +60,7 @@
 #include <stdint.h>
 
 #include "line.h"
+#include "reply.h"
 #include "../log/retain.h"
 #include "../node/journal.h"
 #include "../persist/persist.h"
@@ -322,6 +323,25 @@ int fzn_messages_let_go_step(const fzn_messages_t *m, uint64_t *next);
  * somebody. `*undone` how many acts; what this host has erased stays erased. */
 fzn_messages_err_t fzn_messages_let_go_undo(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN],
                                             size_t *undone);
+
+/*
+ * A CONVERSATION'S LINES GO AFTER THE TIME THIS USER SAID, sec 2160: `t`, `n` as
+ * `fzn_message_terms_read` gives them. A line of this user's goes that long after it was
+ * written; one that came, that long after it was both written and filed on a device of
+ * theirs, so a line that was a day on its way is there a day after it came. Erased as a
+ * line let go is, and no record of it kept: every host reads the same terms and does the
+ * same. A line `fzn:fade/` stays. ONE STILL TO BE SENT waits for that, a week at most.
+ *
+ * A bounded piece: 1, call again at once; 0, done for now; -1, the store failed.
+ * `*gone` how many went. A term this host first saw when lines under it were past their
+ * time already holds those `hold_ms` more.
+ */
+int fzn_messages_fade(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_term_t *t,
+                      size_t n, size_t *gone);
+
+/* WHAT EACH SIDE LAST SAID by a line, sec 2160: seconds and when, `*_at` 0 for never. */
+void fzn_messages_fade_said(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t *theirs,
+                            uint64_t *theirs_at, uint32_t *ours, uint64_t *ours_at);
 
 /* THE SENDER'S TIME of the line (`contact`, `direction`, `id`), as kept: 1
  * with `*stime`, 0 for a line not kept here. */

@@ -230,3 +230,25 @@ struct fzn_message_due {
 	u64              taken;			// when this host took the act in, ms
 	u64              next;			// not before, ms
 }
+
+// WHEN A HOST FIRST SAW a term of this user's, sec 2160: one it heard of only after
+// lines under it were past their time, as somebody with a taken device may write one,
+// lets those go a week later.
+struct fzn_message_fading_term {
+	u64  since;			// lines stamped from here on, ms
+	u32  seconds;			// go this long after, 0 for never
+	u64  seen;			// when this host first saw it, ms
+}
+
+// A CONVERSATION WHOSE LINES GO AFTER A TIME, sec 2160, one row: how far its index has
+// been gone through, what each side last said by a line, and the terms gone by.
+struct fzn_message_fading {
+	u8                       version [must_eq = 1];
+	u64                      floor;	// every line listed below it is gone or stays
+	u64                      theirs_at;	// the stamp of the other side's word, 0 for none
+	u32                      theirs;	// what it said, seconds
+	u64                      ours_at;
+	u32                      ours;
+	u8                       count [max = 6];
+	fzn_message_fading_term  terms[count];
+}

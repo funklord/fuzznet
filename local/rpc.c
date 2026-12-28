@@ -1894,6 +1894,77 @@ int fzn_rpc_conversation_clear(fzn_rpc_t *c, const char *peer, size_t peer_len) 
 	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
 }
 
+static int moved_fade(uint32_t *mine, uint32_t *theirs, uint64_t *theirs_at) {
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (moved.n != 1) return 0;
+	situ_msg_init(&m, moved.rows[0], (uint32_t)moved.row_len[0]);
+	if (fzn_messages_local_message_view(&m, 0u, (uint32_t)moved.row_len[0], &v) != SITU_OK
+	    || fzn_messages_local_message_validate(v) != SITU_OK
+	    || fzn_messages_local_message_op_get(v) != FZN_MESSAGES_LOCAL_OP_FADE_ROW
+	    || fzn_messages_local_message_body_fade_row_view(v, &b) != SITU_OK)
+		return 0;
+	*mine = fzn_messages_local_fade_row_mine_get(b);
+	*theirs = fzn_messages_local_fade_row_theirs_get(b);
+	*theirs_at = fzn_messages_local_fade_row_theirs_at_get(b);
+	return 1;
+}
+
+int fzn_rpc_fade_get(fzn_rpc_t *c, const char *peer, size_t peer_len, uint32_t *mine, uint32_t *theirs,
+                     uint64_t *theirs_at) {
+	/* `get message WHO fade` (fuzznet sec 2160). */
+	*mine = *theirs = 0;
+	*theirs_at = 0;
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[80];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(
+		        c, fzn_messages_local_unread_one_build(body, sizeof body, (const uint8_t *)peer, (uint32_t)peer_len, &body_len),
+		        body, &body_len, fzn_messages_local_message_build_fade_get, &text);
+		if (!text) {
+			if (rc != FZN_RPC_OK) return rc;
+			return moved_fade(mine, theirs, theirs_at) ? FZN_RPC_OK : unreadable(c);
+		}
+	}
+	char arg[16 + NODE_WORD_MAX + 16];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s fade", node_who_word(peer, peer_len));
+	const char *rest = NULL;
+	size_t rest_len = 0, at = 0, a = 0, b = 0, when = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return node_explain_who(c, rc, "", peer, peer_len);
+	if (!node_number(rest, rest_len, &at, &a) || !node_number(rest, rest_len, &at, &b)
+	    || !node_number(rest, rest_len, &at, &when) || a > UINT32_MAX || b > UINT32_MAX)
+		return unreadable(c);
+	*mine = (uint32_t)a;
+	*theirs = (uint32_t)b;
+	*theirs_at = when;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_fade_set(fzn_rpc_t *c, const char *peer, size_t peer_len, uint32_t seconds) {
+	/* `set message WHO fade SECONDS` (fuzznet sec 2160). */
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[80];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c,
+		                                  fzn_messages_local_fade_set_build(body, sizeof body, (const uint8_t *)peer,
+		                                                                    (uint32_t)peer_len, seconds, &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_fade_set, &text);
+		if (!text) return rc;
+	}
+	char arg[16 + NODE_WORD_MAX + 24];
+	const int arg_len =
+	        snprintf(arg, sizeof arg, "message %s fade %lu", node_who_word(peer, peer_len), (unsigned long)seconds);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
+}
+
 int fzn_rpc_message_disown(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]) {
 	/* `set message WHO disown ID` (fuzznet sec 2062): the node holds which lines may be, and
 	 * whom to ask. In binary first, as unsend is. */

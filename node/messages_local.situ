@@ -48,6 +48,9 @@ enum op : u8 {
 	mark        = 168, // a conversation kept at the top or marked unread, or no longer (sec 2145)
 	let_go      = 180, // a line let go for this user alone, on every host of theirs (sec 2158)
 	clear       = 181, // a conversation cleared up to now, likewise (sec 2159)
+	fade_get    = 182, // how long a conversation's lines stay (sec 2160)
+	fade_row    = 183, // an answer: here, and what the other side last said
+	fade_set    = 184, // so long from now on, on this user's devices, the other side told
 	marks       = 169, // the conversations so marked, as `list pinned` and `list marked`, each a muted_row
 	named       = 185, // the lines unread that name this user, in every group (sec 2156)
 	named_row   = 186, // an answer: one of them
@@ -229,6 +232,21 @@ struct let_go {
 	u8   who[who_len];
 	u8   direction [min = 1, max = 2]; // 1 this user's, 2 one that came
 	u8   id[16];
+}
+
+// MINE seconds this user's devices keep a line, 0 for good; THEIRS what the
+// other side last said of its own -- in a group, an admin of it -- and
+// THEIRS_AT when, ms, 0 for never.
+struct fade_row {
+	u32  mine;
+	u32  theirs;
+	u64  theirs_at;
+}
+
+struct fade_set {
+	u8   who_len [min = 1, max = 64];
+	u8   who[who_len];
+	u32  seconds;
 }
 
 struct unread_one {
@@ -435,6 +453,9 @@ struct message {
 		case op.mark:       mark       mark;
 		case op.let_go:     let_go     let_go;
 		case op.clear:      unread_one clear;
+		case op.fade_get:   unread_one fade_get;
+		case op.fade_row:   fade_row   fade_row;
+		case op.fade_set:   fade_set   fade_set;
 		case op.marks:      marks_ask  marks;
 		case op.named:      nothing    named;
 		case op.named_row:  named_row  named_row;

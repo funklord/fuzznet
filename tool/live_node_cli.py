@@ -523,6 +523,20 @@ def main(argv):
 			cli(prog, ["message-unmute", "--to-group", family] + at)
 			if "(nothing muted)" not in cli(prog, ["message-muted"] + at).stdout:
 				raise failed("i: unmuted by name and by key, still muted")
+			# HOW LONG LINES STAY (sec 2160): said, set by a time as a person writes it, kept again.
+			for value, want in ((None, "your devices: lines stay\ntheir devices: nothing said\n"),
+			                    ("1d", "your devices: lines go 1 day after they are written\n"),
+			                    ("90m", "your devices: lines go 90 minutes after they are written\n"),
+			                    ("off", "your devices: lines stay\n")):
+				said = cli(prog, ["message-fade", "--to", "carol"] + (["--value", value] if value else []) + at).stdout
+				if not said.startswith(want):
+					raise failed("i: message-fade %s said %r" % (value, said))
+			for value in ("4m", "2y", "1", "53w", "1dd"):
+				cli(prog, ["message-fade", "--to", "carol", "--value", value] + at, code=2)
+			said = cli(prog, ["message-fade", "--to-group", "family", "--value", "1w"] + at).stdout
+			if said != ("your devices: lines go 7 days after they are written\n"
+			            "the group's admins: said to go after 7 days, which nothing can hold them to\n"):
+				raise failed("i: a group's message-fade said %r" % said)
 			if "no contact" not in cli(prog, ["message-mute", "--to", "nobody"] + at, code=1).stderr:
 				raise failed("i: a name nobody has was not refused as such")
 			if ask(sock, "add contact carol " + other).startswith("ok"):

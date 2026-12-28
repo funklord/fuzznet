@@ -11391,9 +11391,147 @@ static void messages_letgo_tick(void)
 		    (unsigned long long)(mono_ms() - begun), letgo_more ? "more to do" : "done for now");
 }
 
+/* ---- lines that go after a time, sec 2160 ------------------------------------------ */
+
+/* THE CONVERSATIONS THIS USER HAS SAID SO OF, by the estate's settings, read again as
+ * often as a pass may be due. */
+static struct fading_one {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX];
+	size_t n;
+	uint64_t next;
+} *fading;
+static size_t n_fading, fading_room;
+static uint64_t fading_read;
+static int fade_more;
+
+#define FADE_KEY "message/fade/"
+#define FADE_KEY_LEN (sizeof(FADE_KEY) - 1u + 48u)
+
+static void fade_key(const uint8_t contact[FZN_PUBKEY_LEN], char key[FADE_KEY_LEN + 1u])
+{
+	memcpy(key, FADE_KEY, sizeof(FADE_KEY) - 1u);
+	hex_of(contact, 24u, key + sizeof(FADE_KEY) - 1u);
+	key[FADE_KEY_LEN] = '\0';
+}
+
+static int fade_said(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX],
+                     size_t *n)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	char key[FADE_KEY_LEN + 1u];
+	size_t len = 0;
+
+	(void)ctx;
+	*n = 0;
+	fade_key(contact, key);
+	return auth_standing(key, FADE_KEY_LEN, value, &len) && !auth_gone(value, len)
+	       && fzn_message_terms_read((const char *)value, len, t, n);
+}
+
+static const char *fade_say(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_term_t *t, size_t n)
+{
+	char value[FZN_MESSAGE_TERMS_LEN_MAX], key[FADE_KEY_LEN + 1u];
+	const size_t len = n ? fzn_message_terms_write(t, n, value, sizeof(value)) : 0u;
+	const char *why;
+
+	if (n && !len)
+		return "how long lines stay would not be written";
+	fade_key(contact, key);
+	why = auth_put(ctx, key, FADE_KEY_LEN, n != 0u, (const uint8_t *)value, len);
+	fading_read = 0;
+	say(why ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "messages/fade",
+	    "lines of %.16s stay on this user's devices %lu s from now on%s%s", key + sizeof(FADE_KEY) - 1u,
+	    (unsigned long)(n ? t[n - 1u].seconds : 0u), why ? ": not done, " : "", why ? why : "");
+	return why;
+}
+
+/* THE CONVERSATIONS SAID SO OF, looked up by their keys' first bytes. */
+static void fading_look(uint64_t now)
+{
+	uint8_t contact[FZN_PUBKEY_LEN];
+	struct fading_one one;
+	size_t kept = 0, i;
+	uint64_t c;
+
+	for (c = 0; fzn_messages_conversation(&node_messages.m, c, contact); c++) {
+		memset(&one, 0, sizeof(one));
+		if (!fade_said(NULL, contact, one.t, &one.n))
+			continue;
+		memcpy(one.contact, contact, FZN_PUBKEY_LEN);
+		one.next = now;
+		for (i = kept; i < n_fading; i++)
+			if (memcmp(fading[i].contact, contact, FZN_PUBKEY_LEN) == 0) {
+				one.next = fading[i].next;
+				fading[i] = fading[kept];
+				break;
+			}
+		if (kept == fading_room) {
+			const size_t room = fading_room ? 2u * fading_room : 8u;
+			struct fading_one *more = realloc(fading, room * sizeof(*more));
+
+			if (!more)
+				break;
+			fading = more;
+			fading_room = room;
+		}
+		if (kept == n_fading)
+			n_fading++;
+		fading[kept++] = one;
+	}
+	n_fading = kept;
+}
+
+/* LINES PAST THE TIME SAID, let go: each conversation once a sixtieth of its shortest
+ * time, from a minute to ten, in pieces between the loop's other work. */
+static void messages_fade_tick(void)
+{
+	const uint64_t begun = mono_ms(), every = FZN_TUNE("FADE_EVERY_MS", 60000u, 60000u);
+	const uint64_t now = wall_ms();
+	size_t i, k;
+
+	fade_more = 0;
+	if (!messages_on || !order_read.done)
+		return;
+	if (!fading_read || now < fading_read || now - fading_read >= every) {
+		fading_read = now;
+		fading_look(now);
+	}
+	for (i = 0; i < n_fading; i++) {
+		uint64_t gap = every * 10u;
+		size_t gone = 0, all = 0;
+		int more = 0;
+
+		if (fading[i].next > now && fading[i].next <= now + gap)
+			continue;
+		do {
+			more = fzn_messages_fade(&node_messages.m, fading[i].contact, fading[i].t, fading[i].n, &gone);
+			all += gone;
+		} while (more == 1 && mono_ms() - begun < FZND_LETGO_PASS_MS);
+		if (all) {
+			char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+			hex_of(fading[i].contact, FZN_PUBKEY_LEN, hex);
+			say(FZN_ENTRY_INFO, "messages/fade", "%zu line(s) of %.16s past the time this user gave them let go%s", all,
+			    hex, more == 1 ? ", more to do" : "");
+			publish("message", hex);
+		}
+		if (more < 0)
+			say(FZN_ENTRY_WARNING, "messages/fade", "lines past their time were not all let go: the store failed");
+		if (more == 1) {
+			fade_more = 1;
+			return;
+		}
+		for (k = 0; k < fading[i].n; k++)
+			if (fading[i].t[k].seconds && 1000ull * fading[i].t[k].seconds / 60u < gap)
+				gap = 1000ull * fading[i].t[k].seconds / 60u;
+		fading[i].next = now + (gap < every ? every : gap);
+	}
+}
+
 static int messages_letgo_pending(void)
 {
-	return messages_on && letgo_more;
+	return messages_on && (letgo_more || fade_more);
 }
 
 static int letgo_lost(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
@@ -29358,6 +29496,21 @@ static int group_host_taken_out(void *ctx, const fzn_group_t *g, const fzn_group
 	return group_host_device(g, h, &d) && contact_device_revoked(&d);
 }
 
+/* WHETHER THIS USER SPEAKS FOR `group`, sec 2160: an admin of it. */
+static int fade_speaks(void *ctx, const uint8_t group[FZN_PUBKEY_LEN])
+{
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint8_t *own = estate_owner();
+
+	(void)ctx;
+	/* A PROGRAM THAT SAYS IT ALL THE SAME, for the live test of who hears it. */
+	if (FZN_TUNE("FADE_SPEAKS", 0u, 1u))
+		return 1;
+	return g && own && fzn_group_log_get(node_groups.log.store, group, g) == FZN_GROUP_LOG_OK
+	       && fzn_group_is_member(g, own) && fzn_group_is_admin(g, own);
+}
+
 /* A GROUP'S HOSTS TAKEN OUT BY THEIR OWN PERSON, sec 2052, looked at as the round tends `id`:
  * this user's own taken out of it at once, in an act each -- this user may, as the host's own
  * person -- and another member's put before this user while they are an admin of it, until
@@ -29608,6 +29761,7 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				fzn_messages_err_t imported = FZN_MESSAGES_OK;
 				int own_line = memcmp(line.sender, own->owner, FZN_PUBKEY_LEN) == 0, tried = 0;
 				uint64_t read_to = 0;
+				uint32_t fade_to = 0;
 
 				/* A MEMBER'S LINE FROM A HOST NOT LISTED YET WAITS, sec 2039: a
 				 * host whose HOST act lost a fork is off the list until it makes
@@ -29641,6 +29795,14 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 						node_messages.fresh = 1;
 						marked = 1;
 					}
+				} else if (admitted == FZN_GROUP_LINE_OK && !own_line && !fzn_group_is_admin(g, line.sender)
+				           && fzn_message_fade_parse((const char *)line.text, line.text_len, &fade_to)) {
+					/* HOW LONG THE GROUP'S LINES STAY is its admins' to say, sec 2160;
+					 * a member's word of it is no line. */
+					say(FZN_ENTRY_INFO, "messages/fade",
+					    "a member of group %02x%02x%02x%02x who is no admin of it said how long its lines stay: "
+					    "passed over",
+					    g->id[0], g->id[1], g->id[2], g->id[3]);
 				} else if (admitted == FZN_GROUP_LINE_OK && !own_line
 				    && fzn_group_lines_filed_id(contact_hash_ops, line.host, line.id, filed_id)
 				    && fzn_group_lines_sender_keep(&group_lines, g->id, filed_id, line.sender)
@@ -43034,7 +43196,8 @@ static int moved_op(const uint8_t *msg, size_t len)
 		return (msg[1] >= FZN_MESSAGES_LOCAL_OP_UNSEND && msg[1] <= FZN_MESSAGES_LOCAL_OP_MUTE)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK || msg[1] == FZN_MESSAGES_LOCAL_OP_LET_GO
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR;
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_GET
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_SET;
 	case FZN_CMD_GROUPS:
 		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER || msg[1] == FZN_GROUPS_LOCAL_OP_HOSTS;
 	case FZN_CMD_CONTACTS:
@@ -43195,6 +43358,49 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		r = moved_ask(origin, FZN_VERB_REMOVE, arg,
 		              (size_t)snprintf(arg, arg_cap, "message %.*s here %s %s", (int)who_len, (const char *)who,
 		                               fzn_messages_local_let_go_direction_get(b) == FZN_MESSAGE_OUT ? "out" : "in", id),
+		              reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* HOW LONG A CONVERSATION'S LINES STAY, sec 2160: `get message WHO fade`, and
+	 * `set message WHO fade SECONDS`. */
+	case FZN_MESSAGES_LOCAL_OP_FADE_GET: {
+		unsigned long mine, theirs;
+		unsigned long long theirs_at;
+		uint8_t stands[16], said[24];
+		uint32_t stands_len = 0, said_len = 0;
+
+		if (fzn_messages_local_message_body_fade_get_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_unread_one_who_ptr(b);
+		who_len = fzn_messages_local_unread_one_who_len(b);
+		if (!(who = moved_who(who, who_len, &who_len)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "get message WHO fade"), 0;
+		r = moved_ask(origin, FZN_VERB_GET, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s fade", (int)who_len, (const char *)who), reply,
+		              reply_cap);
+		if (!moved_ok(fd, reply, r, &d))
+			return 0;
+		if (sscanf(d, "%lu %lu %llu", &mine, &theirs, &theirs_at) != 3 || mine > UINT32_MAX || theirs > UINT32_MAX
+		    || fzn_messages_local_fade_row_build(stands, sizeof(stands), (uint32_t)mine, (uint32_t)theirs, theirs_at,
+		                                         &stands_len)
+		               != SITU_OK
+		    || fzn_messages_local_message_build_fade_row(said, sizeof(said), (uint8_t)FZN_CMD_MESSAGES, stands, stands_len,
+		                                                 &said_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "how long lines stay did not read"), 0;
+		if (local_put(&fd, said, said_len))
+			return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+		return 0;
+	}
+	case FZN_MESSAGES_LOCAL_OP_FADE_SET:
+		if (fzn_messages_local_message_body_fade_set_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_fade_set_who_ptr(b);
+		who_len = fzn_messages_local_fade_set_who_len(b);
+		if (!(who = moved_who(who, who_len, &who_len)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "set message WHO fade SECONDS"), 0;
+		r = moved_ask(origin, FZN_VERB_SET, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s fade %lu", (int)who_len, (const char *)who,
+		                               (unsigned long)fzn_messages_local_fade_set_seconds_get(b)),
 		              reply, reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
 	/* A CONVERSATION CLEARED up to now, sec 2159: `remove message WHO here all`. */
@@ -67032,6 +67238,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.user = &node_apply.root;
 					node_messages.tells_named = tells_named;
 					node_messages.unsends = unsends_here;
+					node_messages.fade_get = fade_said;
+					node_messages.fade_put = fade_say;
+					node_messages.fade_speaks = fade_speaks;
+					node_messages.fade_min = (uint32_t)FZN_TUNE("FADE_MIN_S", 0u, FZN_MESSAGE_FADE_MIN_S);
 					node_messages.disown = disown_ask;
 #if defined(FZN_SPOOL_FILE_ON)
 					node_messages.m.on_text = text_seen;
@@ -68558,6 +68768,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
 			LOOP_TIMED("messages_order_tick", messages_order_tick());
 			LOOP_TIMED("messages_letgo_tick", messages_letgo_tick());
+			LOOP_TIMED("messages_fade_tick", messages_fade_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
 			if (catalog_untold)

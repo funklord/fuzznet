@@ -2030,6 +2030,97 @@ static void test_let_go_and_cleared_by_the_verbs(void)
 	      "a group's conversation was not cleared");
 }
 
+/* What the daemon keeps for one conversation, sec 2160: a table of one. */
+static fzn_message_term_t stay_t[FZN_MESSAGE_TERMS_MAX];
+static size_t stay_n;
+static int stay_speaks, stay_puts;
+
+static int stay_get(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], fzn_message_term_t out[FZN_MESSAGE_TERMS_MAX],
+                    size_t *n)
+{
+	(void)ctx;
+	(void)contact;
+	memcpy(out, stay_t, sizeof(stay_t));
+	*n = stay_n;
+	return stay_n != 0u;
+}
+
+static const char *stay_put(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_term_t *said, size_t n)
+{
+	(void)ctx;
+	(void)contact;
+	stay_puts++;
+	memcpy(stay_t, said, n * sizeof(*said));
+	stay_n = n;
+	return NULL;
+}
+
+static int stay_speaks_for(void *ctx, const uint8_t group[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	(void)group;
+	return stay_speaks;
+}
+
+/* HOW LONG LINES STAY, sec 2160: this user's devices told and the other side by one line,
+ * once for a choice; a member who is no admin of a group tells nobody; and the words of it
+ * are never sent as a line without the choice made. */
+static void test_how_long_lines_stay(void)
+{
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	uint8_t group[FZN_PUBKEY_LEN];
+	char line[256], to[2u * FZN_PUBKEY_LEN + 1u];
+	size_t count = 0, i;
+	int more = 0;
+
+	setup();
+	device_up(&S, 0x66);
+	device_up(&C, 0x77);
+	host_up(&S, &S);
+	for (i = 0; i < FZN_PUBKEY_LEN; i++)
+		(void)snprintf(to + 2u * i, 3u, "%02x", C.pub[i]);
+	stay_n = 0;
+	stay_puts = 0;
+	snprintf(line, sizeof(line), "set message %s fade 86400", to);
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("denied "), "a choice nothing carries out was taken");
+	S.nm.fade_get = stay_get;
+	S.nm.fade_put = stay_put;
+	S.nm.fade_speaks = stay_speaks_for;
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("ok") && stay_n == 1u && stay_t[0].seconds == 86400u
+	              && fzn_messages_page(&S.nm.m, C.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && count == 1u && page[0].direction == FZN_MESSAGE_OUT && page[0].text_len == 14u
+	              && !memcmp(page[0].text, "fzn:fade/86400", 14u),
+	      "how long lines stay was not kept, or not told");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+	              && fzn_messages_page(&S.nm.m, C.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && count == 1u,
+	      "the same choice was told twice");
+	snprintf(line, sizeof(line), "get message %s fade", to);
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("ok 86400 0 0"), "the choice was not said back");
+	for (i = 0; i < 3u; i++) {
+		static const char *const BAD[] = { "299", "31536001", "1d" };
+
+		snprintf(line, sizeof(line), "set message %s fade %s", to, BAD[i]);
+		CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("malformed "), "a time that is none was taken");
+	}
+	snprintf(line, sizeof(line), "add message %s out " ID1 " fzn:fade/3600", to);
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, line) && replied("malformed "), "a promise was sent that nothing keeps");
+	/* A GROUP: told by an admin alone. */
+	memset(group, 0x9d, sizeof(group));
+	stay_n = 0;
+	stay_speaks = 0;
+	CHECK(fzn_node_group_rename(&S.store_ops, group, "crew", 4u) == FZN_CONTACT_OK
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "set message @crew fade 3600") && replied("ok") && stay_n == 1u
+	              && fzn_messages_page(&S.nm.m, group, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && !count,
+	      "a member who is no admin said it for the group, or not for themselves");
+	stay_speaks = 1;
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "set message @crew fade 7200") && replied("ok")
+	              && fzn_messages_page(&S.nm.m, group, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
+	              && count == 1u && verb(&S, FZN_ORIGIN_SAME_USER, "get message @crew fade") && replied("ok 7200 7200 "),
+	      "an admin's word was not told to the group");
+}
+
 /* A LINE TAKEN BACK, sec 1284: refused while unsend is off; on, the line
  * let go here, the unsend never listed, and once delivered the contact's
  * copy let go too, where the contact has unsend on and not where it is
@@ -3514,6 +3605,7 @@ int main(void)
 	test_a_pushed_line_owes_its_key();
 	test_a_line_is_delivered_to_a_contact();
 	test_let_go_and_cleared_by_the_verbs();
+	test_how_long_lines_stay();
 	test_a_line_taken_back_across();
 	test_lines_that_name_this_user();
 	test_the_search_here();

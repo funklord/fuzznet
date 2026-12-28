@@ -1,4 +1,5 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
+#include "fade_words.h"
 #include "conversations_view.h"
 #include "contrast.h"
 #include "compact.h"
@@ -175,6 +176,8 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 				what = said(e->text + at, e->text_len - at);
 		} else if (fzn_hidden_file_said(e->text, e->text_len, hidden, &what)) {
 			/* said */
+		} else if (fzn_fade_said(e->text, e->text_len, e->outgoing, &what)) {
+			return what;
 		} else if (fzn_message_edit_parse(e->text, e->text_len, id, &at))
 			what = QObject::tr("changed a line: %1").arg(said(e->text + at, e->text_len - at));
 		else if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &n))
@@ -1693,6 +1696,63 @@ void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList 
 	for (const row &r : m_rows)
 		if (r.key == key && r.kind == ROW_GROUP)
 			choice_menu(m_rpc, NAMED, key, out);
+	fade_menu(key, out);
+}
+
+/* HOW LONG THE LINES OF ONE CONVERSATION STAY, sec 2160: the submenu's four times and
+ * for good, the one that stands marked, and what the other side says of theirs. */
+void fzn_conversations_view::fade_menu(const QByteArray &key, QStringList *out)
+{
+	const QByteArray who = key.toHex();
+	const QString what = tr("Lines go") + QStringLiteral(": "), mark = QStringLiteral(" *");
+	uint32_t mine = 0, theirs = 0;
+	uint64_t theirs_at = 0;
+	bool listed = false;
+
+	if (fzn_rpc_fade_get(&m_rpc->c, who.constData(), (size_t)who.size(), &mine, &theirs, &theirs_at) != FZN_RPC_OK)
+		return;
+	*out << what + tr("Never") + (mine ? QString() : mark);
+	for (uint32_t s : FZN_FADE_OFFERED) {
+		listed = listed || s == mine;
+		*out << what + tr("After %1").arg(fzn_span_words(s)) + (s == mine ? mark : QString());
+	}
+	if (mine && !listed)
+		*out << what + tr("After %1").arg(fzn_span_words(mine)) + mark;
+}
+
+bool fzn_conversations_view::fade_act(const QByteArray &key, const QString &conversation, const QString &action)
+{
+	const QByteArray who = key.toHex();
+	const QString what = tr("Lines go") + QStringLiteral(": "), name = fzn_conversation_name(conversation);
+	uint32_t seconds = 0;
+
+	if (action.endsWith(QStringLiteral(" *"))) {
+		say(action.contains(tr("Never")) ? tr("Lines with %1 stay on your devices.").arg(name)
+		                                 : tr("That is how it is with %1 already.").arg(name));
+		return true;
+	}
+	if (action != what + tr("Never")) {
+		for (uint32_t s : FZN_FADE_OFFERED)
+			if (action == what + tr("After %1").arg(fzn_span_words(s)))
+				seconds = s;
+		if (!seconds)
+			return false;
+		/* CONFIRMED BY CHOOSING IT AGAIN, saying what is promised and what is not. */
+		if (!m_clear_again.confirmed(conversation + QLatin1Char('\n') + action)) {
+			say(tr("Choose \"After %1\" again: lines with %2 written from now on go from your devices then, and %2 is "
+			       "told. Theirs go only if they choose the same, and nothing can hold them to it.")
+			            .arg(fzn_span_words(seconds), name));
+			return true;
+		}
+	}
+	if (fzn_rpc_fade_set(&m_rpc->c, who.constData(), (size_t)who.size(), seconds) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	say(seconds ? tr("Lines with %1 written from now on go from your devices after %2.").arg(name, fzn_span_words(seconds))
+	            : tr("Lines with %1 written from now on stay on your devices.").arg(name));
+	return true;
 }
 
 bool fzn_conversations_view::read_marks_act(const QByteArray &key, const QString &name, const QString &action)
@@ -1789,6 +1849,8 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_PINNED, action == tr("Pin to the top"));
 	if (action == tr("Mark unread") || action == tr("Remove the unread mark"))
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_UNREAD, action == tr("Mark unread"));
+	if (action.startsWith(tr("Lines go") + QStringLiteral(": ")))
+		return fade_act(item->data(0, ROLE_KEY).toByteArray(), to, action);
 	if (action.startsWith(tr("Read marks: ")) || action.startsWith(tr("Typing: "))
 	    || action.startsWith(tr("When named: ")))
 		return read_marks_act(item->data(0, ROLE_KEY).toByteArray(), to, action);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Lines let go and conversations cleared, on all of a person's devices: `make livecheck`,
-secs 2158 and 2159.
+secs 2158, 2159 and 2160.
 
     python3 tool/live_letgo.py PATH_TO_FUZZNETD      (the faults build: it is tuned)
 
@@ -19,6 +19,10 @@ contact are filed on N and carried to the others.
     e  a group N made with C, another person's: L off, C writes, N reads it and clears the
        group, C writes again. L starts and has both from C's own host, which knows of no
        clear: it lists the second alone, C both
+    f  N says the group's lines go after a few seconds. C hears it, and C's stay; N's and
+       L's of both writers go, with their words, and what stood before it stays. C, no
+       admin, then says the same of its own: what is written after goes at C, what came
+       before stays there; its word of it, sent all the same, is passed over at N
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script, scratch removed.
 Exit 0 on a pass, 1 on a failure.
@@ -63,6 +67,8 @@ def main(argv):
 	run.started = []
 	os.environ["FZN_TUNE_PULL_EVERY"] = "3"
 	os.environ["FZN_TUNE_LETGO_HOLD_MS"] = str(HOLD_MS)
+	os.environ["FZN_TUNE_FADE_MIN_S"] = "2"
+	os.environ["FZN_TUNE_FADE_EVERY_MS"] = "1000"
 	base = free_slot(41600, 4, 100, 4)
 	port = {k: str(base + i) for i, k in enumerate(ALL)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
@@ -193,7 +199,10 @@ def main(argv):
 
 			os.mkdir(dirs["c"])
 			command(run, ["--fuzznet-dir=" + dirs["c"], "--new-root"], None)
+			# C'S DAEMON SAYS FOR THE GROUP WHAT ONLY AN ADMIN MAY, as another program could (f).
+			os.environ["FZN_TUNE_FADE_SPEAKS"] = "1"
 			start("c")
+			del os.environ["FZN_TUNE_FADE_SPEAKS"]
 			until("e: C took no address",
 			      lambda: said("c", "set setting host net/address 127.0.0.1 " + port["c"]) == "ok", 30.0)
 			card = does("c", "get card cee").split(" ", 1)[1]
@@ -220,6 +229,40 @@ def main(argv):
 			if [t for _, t in listed("c", "@" + gid)] != ["secondofall", "firstofall"]:
 				raise failed("e: C's own copies went: %s" % listed("c", "@" + gid))
 			print("livecheck: e: a group cleared stays cleared where its lines come again from the member who wrote them")
+
+			crew = "@" + gid
+
+			def texts(who):
+				return [t for _, t in listed(who, crew)]
+
+			does("n", "set message %s fade 12" % crew)
+			until(lambda: "f: C never heard: %s" % said("c", "get message %s fade" % crew),
+			      lambda: said("c", "get message %s fade" % crew).split()[1:3] == ["0", "12"])
+			until(lambda: "f: L does not do the same: %s" % said("l", "get message %s fade" % crew),
+			      lambda: said("l", "get message %s fade" % crew).split()[1:3] == ["12", "12"])
+			does("n", "add message %s out %s fromnnn" % (crew, "f1" * 16))
+			does("c", "add message %s out %s fromccc" % (crew, "f2" * 16))
+			until(lambda: "f: C has not both: %s" % texts("c"), lambda: {"fromnnn", "fromccc"} <= set(texts("c")))
+			until(lambda: "f: L had not both: %s" % texts("l"), lambda: {"fromnnn", "fromccc"} <= set(texts("l")), 11.0)
+			for who in ("n", "l"):
+				until(lambda: "f: %s lists %s" % (who, texts(who)),
+				      lambda: texts(who) == ["fzn:fade/12", "secondofall"])
+				if words_in(who, "fromnnn") or words_in(who, "fromccc"):
+					raise failed("f: %s holds the words of a line past its time" % who)
+			if not {"fromnnn", "fromccc", "secondofall", "firstofall"} <= set(texts("c")):
+				raise failed("f: C's lines went by N's word: %s" % texts("c"))
+			does("c", "set message %s fade 5" % crew)
+			does("c", "add message %s out %s fromcagain" % (crew, "f3" * 16))
+			if "fromcagain" not in texts("c"):
+				raise failed("f: C lists none of its new line")
+			until(lambda: "f: C keeps its line past its time: %s" % texts("c"), lambda: "fromcagain" not in texts("c"))
+			if not {"fromnnn", "fromccc", "firstofall"} <= set(texts("c")):
+				raise failed("f: C's older lines went by a later word: %s" % texts("c"))
+			does("c", "add message %s out %s fromclast" % (crew, "f4" * 16))
+			until(lambda: "f: N never read C's last line: %s" % texts("n"), lambda: "fromclast" in texts("n"), 11.0)
+			if "fzn:fade/5" in texts("n") or said("n", "get message %s fade" % crew).split()[1:3] != ["12", "12"]:
+				raise failed("f: a member who is no admin said it for the group")
+			print("livecheck: f: lines go after the time their own person gave them, at N and L and then at C")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

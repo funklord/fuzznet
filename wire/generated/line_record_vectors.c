@@ -397,6 +397,35 @@ static void test_fzn_message_due_line(void **state)
 	situ_check_bytes(buf, vector_fzn_message_due_line, sizeof(buf));
 }
 
+/* fzn_message_fading / one */
+static const uint8_t vector_fzn_message_fading_one[54u] = {
+	0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x51, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x51, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x51, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+};
+
+static void test_fzn_message_fading_one(void **state)
+{
+	uint8_t     buf[54u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_fading_one, sizeof(buf));
+	situ_msg_init(&msg, buf, 54u);
+	situ_check_eq(fzn_line_record_fzn_message_fading_view(&msg, 0, 54u, &view), SITU_OK);
+	situ_check_eq(fzn_line_record_fzn_message_fading_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_line_record_fzn_message_fading_version_set(view, fzn_line_record_fzn_message_fading_version_get(view));
+	fzn_line_record_fzn_message_fading_floor_set(view, fzn_line_record_fzn_message_fading_floor_get(view));
+	fzn_line_record_fzn_message_fading_theirs_at_set(view, fzn_line_record_fzn_message_fading_theirs_at_get(view));
+	fzn_line_record_fzn_message_fading_theirs_set(view, fzn_line_record_fzn_message_fading_theirs_get(view));
+	fzn_line_record_fzn_message_fading_ours_at_set(view, fzn_line_record_fzn_message_fading_ours_at_get(view));
+	fzn_line_record_fzn_message_fading_ours_set(view, fzn_line_record_fzn_message_fading_ours_get(view));
+	fzn_line_record_fzn_message_fading_count_set(&msg, view, fzn_line_record_fzn_message_fading_count_get(view));
+	situ_check_bytes(buf, vector_fzn_message_fading_one, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -411,6 +440,7 @@ int main(void)
 		situ_check_case(test_fzn_message_clear_two),
 		situ_check_case(test_fzn_message_cleared_one),
 		situ_check_case(test_fzn_message_due_line),
+		situ_check_case(test_fzn_message_fading_one),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

@@ -126,6 +126,7 @@ static size_t big_page(const char *line, char *reply, size_t cap)
 	return at;
 }
 
+static unsigned bob_fade;
 /* DRAFTS AND MUTES, sec 1766: what waits to be sent to bob and how long dan's
  * is, and whether bob and the family are muted. */
 /* THE FAMILY MUTED, three lines unread there and one that names this user, to
@@ -210,6 +211,13 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 			return (size_t)snprintf(reply, cap, "ok absent\n");
 		if (sscanf(line, "set setting host message/named/%*[0-9a-f] %7s", named_choice) == 1)
 			return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	/* HOW LONG BOB'S LINES STAY, sec 2160, asked by his key. */
+	if (strstr(line, " fade") && (!strncmp(line, "get message ", 12) || !strncmp(line, "set message ", 12))
+	    && !strncmp(line + 12, BOB_24, 48)) {
+		if (line[0] == 's')
+			bob_fade = (unsigned)strtoul(strstr(line, " fade") + 5, nullptr, 10);
+		return line[0] == 's' ? (size_t)snprintf(reply, cap, "ok\n") : (size_t)snprintf(reply, cap, "ok %u 0 0\n", bob_fade);
 	}
 	if (!strcmp(line, "list muted 0"))
 		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
@@ -809,6 +817,20 @@ int main(int argc, char **argv)
 	}
 	CHECK(v.actions(0, 1).value(3) == "Stop sharing my location",
 	      "a contact who sees this user's location was not offered to stop");
+	/* LINES THAT GO AFTER A TIME, sec 2160: what stands marked, a time chosen twice, and never
+	 * chosen once; with what is promised and what is not said between. */
+	CHECK(v.actions(0, 0).contains("Lines go: Never *") && v.actions(0, 0).contains("Lines go: After a day")
+	              && v.act(0, 0, "Lines go: After a day") && !bob_fade
+	              && v.status() == "Choose \"After a day\" again: lines with bob written from now on go from your devices then, "
+	                               "and bob is told. Theirs go only if they choose the same, and nothing can hold them to it.",
+	      "how long lines stay was changed at once, or what it is worth was not said");
+	CHECK(v.act(0, 0, "Lines go: After a week") && !bob_fade, "asked about a day, a week was set");
+	CHECK(v.act(0, 0, "Lines go: After a week") && bob_fade == 604800u && v.actions(0, 0).contains("Lines go: After a week *")
+	              && v.actions(0, 0).contains("Lines go: Never"),
+	      "how long lines stay was not set, or not marked");
+	CHECK(v.act(0, 0, "Lines go: Never") && !bob_fade
+	              && v.status() == "Lines with bob written from now on stay on your devices.",
+	      "lines were not kept again");
 	/* CLEARED, sec 2159: chosen once it says what goes and that it stays gone; again, done;
 	 * and one conversation asked about never clears another. */
 	asked[0] = '\0';

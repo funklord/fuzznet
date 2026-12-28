@@ -48,6 +48,10 @@
  * holder's: an hour, by the sender's own times for both. */
 #define FZN_MESSAGE_UNSEND_WINDOW_MS (60u * 60u * 1000u)
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* A REPLY TO `id`: `fzn:reply/ID TEXT` into `out`, NUL ended -- its length,
  * or 0 for no text or a room too small. */
 size_t fzn_message_reply_write(const uint8_t id[FZN_MESSAGE_ID_LEN], const char *text, size_t text_len,
@@ -105,5 +109,46 @@ size_t fzn_message_edit_write(const uint8_t id[FZN_MESSAGE_ID_LEN], const char *
 /* `text` READ AS AN EDIT: 1 with the line in `id` and its new words from
  * `*at`, or 0. */
 int fzn_message_edit_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], size_t *at);
+
+/*
+ * HOW LONG THE LINES OF A CONVERSATION STAY, sec 2160, said to the other side as a
+ * line of its own: `fzn:fade/SECONDS`, "mine go after this", 0 for "mine stay". A
+ * contact's says what their devices do, and asks this user's for nothing: whether
+ * theirs do the same is this user's alone. In a group an admin's says what the group
+ * wants, and each member's devices do it where that member has said so.
+ */
+#define FZN_MESSAGE_FADE_SCHEME "fzn:fade/"
+/* The least a program offers, and takes from its own user; any is read. */
+#define FZN_MESSAGE_FADE_MIN_S 300u
+#define FZN_MESSAGE_FADE_MAX_S 31536000u
+
+/* Write one to `out`, ended with a zero: its length, or 0 where `cap` is short or
+ * the time is past the bounds. */
+size_t fzn_message_fade_write(uint32_t seconds, char *out, size_t cap);
+/* 1 where `text` is one, exactly as written above. */
+int fzn_message_fade_parse(const char *text, size_t len, uint32_t *seconds);
+
+/* WHAT A USER HAS SAID OF THEIR OWN DEVICES in one conversation: a line stamped from
+ * `since` on goes `seconds` after it, 0 staying. Oldest first, each until the next,
+ * so a line keeps the time that stood when it was written, whatever is said later. */
+typedef struct fzn_message_term {
+	uint64_t since; /* ms */
+	uint32_t seconds;
+} fzn_message_term_t;
+
+#define FZN_MESSAGE_TERMS_MAX 6u
+#define FZN_MESSAGE_TERMS_LEN_MAX (FZN_MESSAGE_TERMS_MAX * 32u)
+
+/* As a setting keeps them: `SECONDS@SINCE`, a space between two. A length, or 0. */
+size_t fzn_message_terms_write(const fzn_message_term_t *t, size_t n, char *out, size_t cap);
+/* 1 with `n` of them, in order; 0 for a text that is none. */
+int fzn_message_terms_read(const char *text, size_t len, fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *n);
+/* `seconds` FROM `now` ON put after those of `t`, those no line can be under any more
+ * let go; past the most kept, the two oldest are one, of the longer time. */
+void fzn_message_terms_say(fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *n, uint32_t seconds, uint64_t now);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* FZN_MESSAGES_REPLY_H */

@@ -248,6 +248,8 @@ private:
 	 * the one standing marked; and choosing one. And "Typing: ...", whether
 	 * they see this user typing (sec 1813). */
 	void read_marks_menu(const QByteArray &key, QStringList *out);
+	void fade_menu(const QByteArray &key, QStringList *out);
+	bool fade_act(const QByteArray &key, const QString &conversation, const QString &action);
 	bool read_marks_act(const QByteArray &key, const QString &name, const QString &action);
 	/* THE ROWS' FLAG of FZN_RPC_MARK_*, set and said by a menu's act; and an
 	 * unread mark let go, as its conversation is opened (sec 2145). */
