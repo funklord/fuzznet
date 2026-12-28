@@ -573,6 +573,8 @@ static int stored_keep(const fzn_messages_t *m, stored_t *s)
 	 * late, from another device's stream, or opened once its key came: its
 	 * words let go before they are ever kept. */
 	if (s->opened && s->text && edit_of_unsent(m, s)) {
+		if (m->on_late_edit)
+			m->on_late_edit(m->on_late_edit_ctx, s->contact, s->direction, s->id, s->stime, s->text, s->text_len);
 		if (s->text != text)
 			memcpy(text, s->text, EDIT_GONE_LEN);
 		s->text = text;
@@ -8366,7 +8368,7 @@ static int slip_take(const fzn_messages_t *m, const fzn_record_t *rec, size_t pa
 		 * having heard, does not undo that. Of two that sent it the first stands. */
 		const int went = x.a.state == FZN_MESSAGE_SLIP_SENT;
 
-		if (went ? end.how == FZN_MESSAGE_SLIP_SENT && issued < x.a.ended
+		if (went ? end.how == FZN_MESSAGE_SLIP_SENT && slip_after(x.a.ended, x.a.ender, issued, signer)
 		         : end.how == FZN_MESSAGE_SLIP_SENT
 		                   || (slip_after(issued, signer, x.a.ended, x.a.ender) && !(had && issued < x.a.written))) {
 			const int stood = slip_has_words(x.a.state), ends = !slip_unsent(end.how);
@@ -8390,6 +8392,9 @@ static int slip_take(const fzn_messages_t *m, const fzn_record_t *rec, size_t pa
 		    || memcmp(p[i].who, p[0].who, sizeof(p[0].who)) != 0)
 			return -1;
 	issued = p[0].said;
+	/* FOR LATER IS THIS USER'S OWN, and nobody finds one that says otherwise. */
+	if (p[0].what == FZN_MESSAGE_SLIP_LATER && p[0].direction != FZN_MESSAGE_OUT)
+		return -1;
 	had = slip_load(m, p[0].what, contact, p[0].direction, p[0].id, buf, &was);
 	if ((had && !slip_has_words(was.a.state) && (issued <= was.a.ended || was.a.state == FZN_MESSAGE_SLIP_SENT))
 	    || (p[0].what == FZN_MESSAGE_SLIP_KEPT
@@ -8496,7 +8501,7 @@ static int slip_open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_
 			continue;
 		if (!slip_open(m, &x, text)) {
 			if (sealed)
-				*sealed += slip_has_words(x.a.state);
+				*sealed += slip_has_words(x.a.state) ? 1u : 0u;
 			continue;
 		}
 		if ((ok = slip_save(m, &x, 0, 0)) != 0 && slip_has_words(x.a.state))
@@ -8506,7 +8511,8 @@ static int slip_open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_
 	return ok;
 }
 
-/* WHAT `device` LET GO AND IS ONLY HIDDEN STANDS AGAIN: it was somebody else's hand. */
+/* WHAT `device` LET GO AND IS ONLY HIDDEN STANDS AGAIN, and what it said would not be sent
+ * waits again: it was somebody else's hand. */
 static int slip_undo(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], size_t *undone)
 {
 	static uint8_t buf[SLIP_ROW_MAX];
@@ -8517,7 +8523,7 @@ static int slip_undo(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LE
 	for (i = 0; ok && i < slips.n; i++) {
 		const fzn_message_slip_t *a = &slips.all[i];
 
-		if (!a->erase_at || memcmp(a->ender, device, FZN_PUBKEY_LEN) != 0
+		if ((!a->erase_at && !slip_unsent(a->state)) || memcmp(a->ender, device, FZN_PUBKEY_LEN) != 0
 		    || !slip_load(m, a->what, a->contact, a->direction, a->id, buf, &x))
 			continue;
 		x.a.state = FZN_MESSAGE_SLIP_STANDS;
@@ -8755,6 +8761,19 @@ static int slip_due_order(const void *a, const void *b)
 	return slip_order(b, a);
 }
 
+int fzn_messages_later_by(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                          uint8_t device[FZN_PUBKEY_LEN])
+{
+	static uint8_t buf[SLIP_ROW_MAX];
+	slip_t x;
+
+	if (!ready(m) || !contact || !id || !device || !slip_all(m) || !slips.n
+	    || !slip_load(m, FZN_MESSAGE_SLIP_LATER, contact, FZN_MESSAGE_OUT, id, buf, &x) || x.a.state != FZN_MESSAGE_SLIP_SENT)
+		return 0;
+	memcpy(device, x.a.ender, FZN_PUBKEY_LEN);
+	return 1;
+}
+
 const fzn_message_slip_t *fzn_messages_slip_heads(const fzn_messages_t *m, size_t *n)
 {
 	if (!n)
@@ -8861,6 +8880,39 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 		*len = head + s.text_len - at;
 	}
 	return 1;
+}
+
+int fzn_messages_edit_newer(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                            const uint8_t own[FZN_MESSAGE_ID_LEN], const uint8_t also[FZN_MESSAGE_ID_LEN], uint64_t at_ms,
+                            int (*same)(void *ctx, const uint8_t edit[FZN_MESSAGE_ID_LEN]), void *ctx)
+{
+	static uint8_t buf[STORED_MAX];
+	uint8_t named[FZN_MESSAGE_ID_LEN], scratch[EDIT_GONE_LEN + 2u];
+	size_t at = 0;
+	stored_t s;
+	entry_t e;
+	uint64_t i;
+
+	if (!ready(m) || !contact || !own || !also || !direction_ok(direction))
+		return 0;
+	for (i = count_of(m, contact); i-- > 0;) {
+		if (!index_entry(m, contact, i, &e))
+			return 0;
+		if (!stored_load(m, e.device, e.seq, buf, &s))
+			continue;
+		if (s.stime <= at_ms)
+			return 0;
+		if (e.direction != direction || !s.opened || !s.text || s.text_len < EDIT_GONE_LEN)
+			continue;
+		/* ITS WORDS MAY BE GONE, and its head still names the line. */
+		memcpy(scratch, s.text, EDIT_GONE_LEN);
+		memcpy(scratch + EDIT_GONE_LEN, " x", 2u);
+		if (fzn_message_edit_parse((const char *)scratch, sizeof(scratch), named, &at)
+		    && (memcmp(named, own, FZN_MESSAGE_ID_LEN) == 0 || memcmp(named, also, FZN_MESSAGE_ID_LEN) == 0)
+		    && (!same || same(ctx, e.id)))
+			return 1;
+	}
+	return 0;
 }
 
 int fzn_messages_fades(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_term_t *t, size_t n,

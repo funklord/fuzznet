@@ -239,6 +239,10 @@ typedef struct fzn_node_messages {
 	/* ONE WRITTEN FOR LATER WAITS FOR THE CLOCK, sec 2186: its time is here by a clock that was
 	 * just moved. Set by `fzn_node_messages_later_step`, said by a listing. */
 	int later_unsure;
+	/* THE TIME THE LAST ONE THAT WENT WAS GIVEN, ms, and how many that would not go the next
+	 * step passes over first, so that they do not keep the rest. */
+	uint64_t later_stamp;
+	size_t later_passed;
 	/* THE OWN ROOM the tables above start on. */
 	uint8_t own_devices[FZN_MESSAGES_DEVICES_MAX][FZN_PUBKEY_LEN];
 	fzn_node_message_cursor_t own_cursors[FZN_MESSAGES_DEVICES_MAX];
@@ -685,9 +689,7 @@ size_t fzn_node_messages_later_each(fzn_node_messages_t *nm, const uint8_t *conv
 typedef struct fzn_node_later_turn {
 	/* How long after its time this device sends one written on another; 0 at once. */
 	uint64_t grace_ms;
-	/* 0 while the clock is not to be gone by, and nothing is sent; and how far it may be
-	 * ahead of the true time, which each waits for as well. */
-	int sure;
+	/* How far the clock may be ahead of the true time, which each waits for as well. */
 	uint64_t ahead_ms;
 	/* Whether a device of this user's was taken out: one written there is not sent. NULL
 	 * says none was. */
@@ -699,6 +701,8 @@ typedef struct fzn_node_later_tally {
 	size_t already;             /* another device's had come: ended without a second line */
 	size_t gone, barred, out;   /* not sent, and said so */
 	size_t unsure, failed;      /* left to the next step */
+	size_t others;              /* that cannot go from here, for the device it was written on to say */
+	size_t refused;             /* that say what no line for later may */
 	uint64_t latest_ms;         /* how late the latest of `late` was */
 	uint64_t next_ms;           /* when the next is this device's to send, estate time, 0 for none */
 } fzn_node_later_tally_t;
@@ -788,6 +792,10 @@ typedef struct fzn_node_line {
  * `group` 1 for a group's conversation. Into `out` where computed. */
 const uint8_t *fzn_node_messages_shared_id(const fzn_node_messages_t *nm, const fzn_message_t *p, int group,
                                           uint8_t out[FZN_MESSAGE_ID_LEN]);
+/* `id`, said by another in `group`, made the one this user's line is listed under, where that
+ * is of a line two of this user's devices sent (sec 2186): 1, or 0 with it as it was. */
+int fzn_node_messages_named_here(const fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY_LEN],
+                                 uint8_t id[FZN_MESSAGE_ID_LEN]);
 int fzn_node_messages_lines_each(fzn_node_messages_t *nm, const uint8_t *key, size_t from, size_t max,
                                  void (*each)(void *ctx, const fzn_node_line_t *line), void *ctx);
 /* THE SAME FROM A PLACE, sec 2006: at most MAX lines after `*place` --

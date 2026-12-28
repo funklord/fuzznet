@@ -310,3 +310,32 @@ void fzn_message_terms_say(fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *
 	t[*n].since = now;
 	t[(*n)++].seconds = seconds;
 }
+
+/* Where the id begins in a line about another, or 0. */
+static size_t about_at(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	size_t at, n;
+
+	return fzn_message_reply_parse(text, len, id, &at)         ? sizeof(FZN_MESSAGE_REPLY_SCHEME) - 1u
+	       : fzn_message_reaction_parse(text, len, id, &at, &n) ? sizeof(FZN_MESSAGE_REACTION_SCHEME) - 1u
+	       : fzn_message_unsend_parse(text, len, id)            ? sizeof(FZN_MESSAGE_UNSEND_SCHEME) - 1u
+	       : fzn_message_edit_parse(text, len, id, &at)         ? sizeof(FZN_MESSAGE_EDIT_SCHEME) - 1u
+	                                                            : 0u;
+}
+
+int fzn_message_about(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	return id && about_at(text, len, id) != 0u;
+}
+
+int fzn_message_about_set(char *text, size_t len, const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t was[FZN_MESSAGE_ID_LEN];
+	size_t at, i;
+
+	if (!id || !(at = about_at(text, len, was)))
+		return 0;
+	for (i = 0; i < FZN_MESSAGE_ID_LEN; i++)
+		fzn_hex_byte(id[i], text + at + 2u * i);
+	return 1;
+}

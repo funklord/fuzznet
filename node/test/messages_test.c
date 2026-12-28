@@ -3927,10 +3927,10 @@ static int later_taken_out(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
 }
 
 /* One turn of `d`'s: what it did, "sent already gone barred out unsure". */
-static const char *later_turn(device_t *d, uint64_t grace_ms, int sure, fzn_node_later_tally_t *tally)
+static const char *later_turn(device_t *d, uint64_t grace_ms, uint64_t ahead_ms, fzn_node_later_tally_t *tally)
 {
 	static char did[64];
-	const fzn_node_later_turn_t turn = { grace_ms, sure != 0, sure > 1 ? (uint64_t)sure : 0u, later_taken_out, NULL };
+	const fzn_node_later_turn_t turn = { grace_ms, ahead_ms, later_taken_out, NULL };
 
 	(void)fzn_node_messages_later_step(&d->nm, &turn, tally);
 	(void)snprintf(did, sizeof(did), "%zu %zu %zu %zu %zu %zu", tally->sent, tally->already, tally->gone, tally->barred,
@@ -4004,7 +4004,7 @@ static void test_a_line_sent_at_its_time(void)
 	              && strstr(reply, "a.txt") && !strstr(reply, "morning"),
 	      "a file for later, or one conversation's alone, is not listed");
 	{
-		static const char *const BAD[] = { "in " ID3 " later 9999999999999 x", "out " ID3 " later x y", "out " ID3 " later 9999999999999",
+		static const char *const BAD[] = { "in " ID3 " later 9999999999999 x", "out " ID3 " later x y", "out " ID3 " later 9999999999999", "out " ID3 " at 9999999999999",
 			                           "out " ID3 " later 9999999999999 a b" };
 
 		for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++) {
@@ -4048,22 +4048,22 @@ static void test_a_line_sent_at_its_time(void)
 	              && replied("ok 2 0 "),
 	      "a chat cleared took what waits in it, or counted it as kept");
 	/* NOT BEFORE, and by the other only a while after. B's word is the last: it is B's to send. */
-	CHECK(!strcmp(later_turn(&B, 30000u, 1, &did), "0 0 0 0 0 0") && did.next_ms == DUE, "a line was sent before its time");
+	CHECK(!strcmp(later_turn(&B, 30000u, 0u, &did), "0 0 0 0 0 0") && did.next_ms == DUE, "a line was sent before its time");
 	clock_ms = DUE + 500u;
-	CHECK(!strcmp(later_turn(&A, 30000u, 1, &did), "0 0 0 0 0 0") && did.next_ms == DUE + 5000u,
+	CHECK(!strcmp(later_turn(&A, 30000u, 0u, &did), "0 0 0 0 0 0") && did.next_ms == DUE + 5000u,
 	      "a device sent at its time what another is to, or does not say when it is its own turn");
-	CHECK(!strcmp(later_turn(&B, 30000u, 0, &did), "0 0 0 0 0 1") && LATER(&B, "list message later") && strstr(reply, ",clock,0,1,good%20evening"),
+	CHECK(!strcmp(later_turn(&B, 30000u, UINT64_MAX, &did), "0 0 0 0 0 1") && LATER(&B, "list message later") && strstr(reply, ",clock,0,1,good%20evening"),
 	      "a line went by a clock just moved, or is not said to wait for it");
-	CHECK(!strcmp(later_turn(&B, 30000u, 86400000, &did), "0 0 0 0 0 1") && did.next_ms == DUE + 86400000u, "a line went by a clock a day ahead of another's");
-	CHECK(!strcmp(later_turn(&B, 30000u, 1, &did), "1 0 0 0 0 0") && !did.late && later_lines(&B, X, "good evening", &stime) == 1u
+	CHECK(!strcmp(later_turn(&B, 30000u, 86400000u, &did), "0 0 0 0 0 1") && did.next_ms == DUE + 86400000u, "a line went by a clock a day ahead of another's");
+	CHECK(!strcmp(later_turn(&B, 30000u, 0u, &did), "1 0 0 0 0 0") && !did.late && later_lines(&B, X, "good evening", &stime) == 1u
 	              && stime == clock_ms && LATER(&B, "list message later in carol") && replied("ok 0 0"),
 	      "a line whose time has come was not sent, stamped with when it went");
-	CHECK(!strcmp(later_turn(&B, 30000u, 1, &did), "0 0 0 0 0 0"), "a line that went was sent again");
+	CHECK(!strcmp(later_turn(&B, 30000u, 0u, &did), "0 0 0 0 0 0"), "a line that went was sent again");
 
 	/* A, APART FROM B, sends it after its while: its reader takes one of the two (sec 2027), and
 	 * so do both of these. */
 	clock_ms = DUE + 30000u;
-	CHECK(!strcmp(later_turn(&A, 30000u, 1, &did), "2 0 0 0 0 0") && later_lines(&A, X, "good evening", NULL) == 1u,
+	CHECK(!strcmp(later_turn(&A, 30000u, 0u, &did), "2 0 0 0 0 0") && later_lines(&A, X, "good evening", NULL) == 1u,
 	      "a device that heard nothing of the other's sending did not send");
 	later_both();
 	CHECK(later_lines(&A, X, "good evening", &stime) == 1u && stime && later_lines(&B, X, "good evening", NULL) == 1u,
@@ -4076,7 +4076,7 @@ static void test_a_line_sent_at_its_time(void)
 	(void)snprintf(line, sizeof(line), "add message carol out " ID3 " later %llu once", (unsigned long long)clock_ms + 1000u);
 	CHECK(LATER(&A, line) && replied("ok"), "fixture: one more");
 	clock_ms += 2000u;
-	CHECK(LATER(&A, "add message carol out " ID3 " once") && replied("ok") && !strcmp(later_turn(&A, 0u, 1, &did), "0 1 0 0 0 0")
+	CHECK(LATER(&A, "add message carol out " ID3 " once") && replied("ok") && !strcmp(later_turn(&A, 0u, 0u, &did), "0 1 0 0 0 0")
 	              && later_lines(&A, X, "once", NULL) == 1u,
 	      "a line that is there already was sent again");
 
@@ -4085,7 +4085,7 @@ static void test_a_line_sent_at_its_time(void)
 	CHECK(LATER(&A, line) && replied("ok"), "fixture: one to be late");
 	stime = clock_ms + 1000u;
 	clock_ms += 7200000u;
-	CHECK(!strcmp(later_turn(&A, 0u, 1, &did), "1 0 0 0 0 0") && did.late == 1u && did.latest_ms == 7199000u, "a line two hours late is not said to be");
+	CHECK(!strcmp(later_turn(&A, 0u, 0u, &did), "1 0 0 0 0 0") && did.late == 1u && did.latest_ms == 7199000u, "a line two hours late is not said to be");
 	(void)snprintf(line, sizeof(line), "," ID4 ",%llu,late,%llu,1,", (unsigned long long)stime, (unsigned long long)clock_ms);
 	CHECK(LATER(&A, "list message later in carol") && replied("ok 1 0 ") && strstr(reply, line) && LATER(&A, "list message later")
 	              && replied("ok 0 0") && later_lines(&A, X, "overdue", &stime) == 1u && stime == clock_ms,
@@ -4098,7 +4098,7 @@ static void test_a_line_sent_at_its_time(void)
 	later_both();
 	later_refused = 1;
 	clock_ms += 2000u;
-	CHECK(!strcmp(later_turn(&A, 0u, 1, &did), "0 0 0 1 0 0") && !later_lines(&A, crew, "to the crew", NULL)
+	CHECK(!strcmp(later_turn(&A, 0u, 0u, &did), "0 0 0 1 0 0") && !later_lines(&A, crew, "to the crew", NULL)
 	              && LATER(&A, "list message later") && replied("ok 1 0 ") && strstr(reply, ",barred,0,1,to%20the%20crew"),
 	      "a line was sent where this user may not write, or is not said not to be");
 	CHECK(LATER(&A, "set message @crew later " ID5 " now") && replied("error you were taken out") && LATER(&A, "list message later") && replied("ok 1 0 "),
@@ -4112,7 +4112,7 @@ static void test_a_line_sent_at_its_time(void)
 	CHECK(LATER(&A, line) && replied("ok"), "fixture: one more to it");
 	later_both();
 	clock_ms += 2000u;
-	CHECK(A.store_ops.remove(A.store_ops.ctx, FZN_PERSIST_GROUP_LABEL, crew) && !strcmp(later_turn(&A, 0u, 1, &did), "0 0 1 0 0 0")
+	CHECK(A.store_ops.remove(A.store_ops.ctx, FZN_PERSIST_GROUP_LABEL, crew) && !strcmp(later_turn(&A, 0u, 0u, &did), "0 0 1 0 0 0")
 	              && LATER(&A, "list message later") && replied("ok 1 0 9e9e") && strstr(reply, ",-," ID1) && strstr(reply, ",gone,0,1,nobody"),
 	      "a line to a group that is here no more was sent, or is not said not to be");
 	clock_ms++;
@@ -4123,10 +4123,10 @@ static void test_a_line_sent_at_its_time(void)
 	CHECK(LATER(&A, line) && replied("ok"), "fixture: one written on a device that is taken out");
 	later_both();
 	later_out = 1;
-	CHECK(!strcmp(later_turn(&B, 0u, 1, &did), "0 0 0 0 1 0") && LATER(&B, "list message later") && strstr(reply, ",taken-out,0,1,from%20a%20lost"),
+	CHECK(!strcmp(later_turn(&B, 0u, 0u, &did), "0 0 0 0 1 0") && LATER(&B, "list message later") && strstr(reply, ",taken-out,0,1,from%20a%20lost"),
 	      "what a device taken out had waiting is not ended, and said to be");
 	clock_ms += 90000u;
-	CHECK(!strcmp(later_turn(&B, 0u, 1, &did), "0 0 0 0 0 0") && !later_lines(&B, X, "from a lost phone", NULL), "what a device taken out had waiting was sent");
+	CHECK(!strcmp(later_turn(&B, 0u, 0u, &did), "0 0 0 0 0 0") && !later_lines(&B, X, "from a lost phone", NULL), "what a device taken out had waiting was sent");
 	later_out = 0;
 	clock_ms++;
 	CHECK(LATER(&A, "remove message carol later " ID2) && replied("ok"), "a line waiting was not withdrawn");
@@ -4166,6 +4166,197 @@ static void test_a_line_sent_at_its_time(void)
 	req[50] = 3u;
 	memset(&bin, 0, sizeof(bin));
 	CHECK(fzn_node_messages_binary(&A.nm, req, 59u, bin_put, NULL) && bin.n == 1u && bin.m[0][1] != 0, "a line that went was withdrawn in binary");
+}
+
+struct first_id {
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	int n;
+};
+
+static void take_first_id(void *ctx, const fzn_node_line_t *l)
+{
+	struct first_id *f = ctx;
+
+	if (!f->n++)
+		memcpy(f->id, l->id, sizeof(f->id));
+}
+
+/* A's own record of a line for later, as a device that asks nothing would write it. */
+static int later_written(uint8_t direction, uint8_t k, uint64_t at, const char *text)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN], nonce[24], body[FZN_RECORD_BODY_MAX];
+	fzn_message_slip_part_t p;
+	size_t len = 0;
+
+	memset(&p, 0, sizeof(p));
+	memset(nonce, k, sizeof(nonce));
+	nonce[0] = direction;
+	p.what = FZN_MESSAGE_SLIP_LATER;
+	p.direction = direction;
+	p.parts = 1u;
+	memset(p.id, k, sizeof(p.id));
+	p.at = at;
+	p.said = clock_ms;
+	p.text = (const uint8_t *)text;
+	p.text_len = strlen(text);
+	return fzn_messages_key_get(&A.nm.m, X, 0u, A.pub, 0u, key) && fzn_message_slip_seal(&AEAD, key, X, &p, nonce, body, &len)
+	       && fzn_node_journal_append_on(&A.journal, A.pub, FZN_MESSAGE_STREAM, &A.sign, FZN_MESSAGE_SLIP_RECORD_KIND, X, body, len,
+	                                     clock_ms, NULL)
+	                  == FZN_NODE_JOURNAL_OK;
+}
+
+static void later_setup(int carol_at_b)
+{
+	setup();
+	A.nm.m.now = B.nm.m.now = later_now;
+	later_out = later_refused = 0;
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && (!carol_at_b || fzn_contact_add(&B.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK),
+	      "fixture: a contact");
+}
+
+/* WHAT THE SECOND READING FOUND, sec 2186: the order a long text goes in, a device's records
+ * that keep the rest, what no line for later may say, and who may say that one never goes. */
+static void test_later_with_others(void)
+{
+	static const char *const IDS[] = { ID4, ID1, ID3 }, *const WORDS[] = { "first", "second", "third" };
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	fzn_node_later_tally_t did;
+	const uint64_t DUE = clock_ms + 3600000u;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	char line[300], edit[128];
+	size_t i, n = 0;
+	int more = 0;
+
+	/* THREE PIECES OF ONE TEXT, a millisecond apart, sent in one step: read in that order. */
+	later_setup(1);
+	for (i = 0; i < 3u; i++) {
+		(void)snprintf(line, sizeof(line), "add message carol out %s later %llu %s", IDS[i], (unsigned long long)DUE + i, WORDS[i]);
+		CHECK(LATER(&A, line) && replied("ok"), "fixture: a piece");
+	}
+	clock_ms = DUE + 400u;
+	CHECK(!strcmp(later_turn(&A, 0u, 0u, &did), "3 0 0 0 0 0")
+	              && fzn_messages_page(&A.nm.m, X, 0u, page, FZN_MESSAGES_PAGE_MAX, &n, &more) == FZN_MESSAGES_OK && n == 3u
+	              && !memcmp(page[2].text, "first", 5u) && !memcmp(page[1].text, "second", 6u) && !memcmp(page[0].text, "third", 5u)
+	              && page[2].stime == clock_ms && page[1].stime == clock_ms + 1u && page[0].stime == clock_ms + 2u,
+	      "a long text sent for later is not read in the order it was written");
+
+	/* A DEVICE'S RECORDS THAT ARE NO LINES FOR LATER keep nothing back. */
+	later_setup(1);
+	(void)snprintf(line, sizeof(line), "add message carol out " ID5 " later %llu seed", (unsigned long long)clock_ms + 900000000u);
+	CHECK(LATER(&A, line) && replied("ok"), "fixture: a key");
+	for (i = 0; i < 40u; i++)
+		CHECK(later_written(FZN_MESSAGE_IN, (uint8_t)(0x40u + i), 1u, "x"), "fixture: a record going in");
+	CHECK(fzn_message_unsend_write((const uint8_t *)"0123456789abcdef", edit, sizeof(edit)) && later_written(FZN_MESSAGE_OUT, 0x90, 2u, edit),
+	      "fixture: an unsend for later");
+	later_both();
+	(void)snprintf(line, sizeof(line), "add message carol out " ID1 " later %llu good", (unsigned long long)clock_ms + 1000u);
+	CHECK(LATER(&B, line) && replied("ok") && LATER(&B, "list message later") && replied("ok 3 0 "), "a record that is no line for later is listed");
+	clock_ms += 3600000u;
+	CHECK(!strcmp(later_turn(&B, 0u, 0u, &did), "1 0 0 0 0 0") && did.refused == 1u && later_lines(&B, X, "good", NULL) == 1u
+	              && !later_lines(&B, X, edit, NULL) && LATER(&B, "list message later") && replied("ok 1 0 "),
+	      "another device's records kept a line from going, or what takes a line back went");
+
+	/* WHERE NOTHING CAN BE WRITTEN the first 32 do not keep the rest for good. */
+	later_setup(1);
+	for (i = 0; i < 33u; i++) {
+		(void)snprintf(line, sizeof(line), "add message %s out 7777777777777777777777777777%04zx later %llu %s",
+		               i < 32u ? "@lost" : "carol", i, (unsigned long long)clock_ms + 1000u + i, i < 32u ? "stuck" : "through");
+		if (!i) {
+			uint8_t lost[FZN_PUBKEY_LEN];
+
+			memset(lost, 0x9c, sizeof(lost));
+			CHECK(fzn_node_group_rename(&A.store_ops, lost, "lost", 4u) == FZN_CONTACT_OK
+			              && fzn_node_group_rename(&B.store_ops, lost, "lost", 4u) == FZN_CONTACT_OK,
+			      "fixture: a group");
+		}
+		CHECK(LATER(&A, line) && replied("ok"), "fixture: one of 33");
+	}
+	later_both();
+	{
+		uint8_t lost[FZN_PUBKEY_LEN];
+
+		memset(lost, 0x9c, sizeof(lost));
+		CHECK(B.store_ops.remove(B.store_ops.ctx, FZN_PERSIST_GROUP_LABEL, lost), "fixture: B has no such group");
+	}
+	clock_ms += 60000u;
+	CHECK(!strcmp(later_turn(&B, 0u, 0u, &did), "0 0 0 0 0 0") && did.others == 32u && !strcmp(later_turn(&B, 0u, 0u, &did), "1 0 0 0 0 0")
+	              && later_lines(&B, X, "through", NULL) == 1u,
+	      "32 that cannot go from here keep one that can");
+
+	/* A CONTACT THIS DEVICE HAS NOT HEARD OF: left to the one it was written on, which has. */
+	later_setup(0);
+	(void)snprintf(line, sizeof(line), "add message carol out " ID1 " later %llu good", (unsigned long long)clock_ms + 1000u);
+	CHECK(LATER(&A, line) && replied("ok"), "fixture: a line to a contact");
+	later_both();
+	clock_ms += 61000u;
+	CHECK(!strcmp(later_turn(&B, 30000u, 0u, &did), "0 0 0 0 0 0") && did.others == 1u, "a device that knows no such contact ended a line to it");
+	later_both();
+	CHECK(!strcmp(later_turn(&A, 30000u, 0u, &did), "1 0 0 0 0 0") && later_lines(&A, X, "good", NULL) == 1u,
+	      "a line another device could not send was not sent by the one it was written on");
+
+	/* THE WORD ITSELF is a line's. */
+	CHECK(LATER(&A, "add message carol out " ID2 " later") && replied("ok") && later_lines(&A, X, "later", NULL) == 1u
+	              && LATER(&A, "add message carol out " ID3 " at") && replied("ok") && later_lines(&A, X, "at", NULL) == 1u,
+	      "a line that says \"later\", or \"at\", was refused");
+
+	/* KEPT, CLEARED, AND THEN CHANGED BY ITS WRITER: what is kept says so. */
+	memset(id, 0xe1, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, "my pin is 1234", 14u) == FZN_MESSAGES_OK
+	              && LATER(&A, "set message carol keep in e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1") && replied("ok"),
+	      "fixture: a line kept");
+	clock_ms += 1000u;
+	CHECK(LATER(&A, "remove message carol here all") && replied("ok"), "fixture: its conversation cleared");
+	for (more = 0; more < 2; more++) {
+		n = fzn_message_edit_write(id, more ? "my pin is 7777" : "my pin is 9999", 14u, edit, sizeof(edit));
+		id[0] = more ? 0xe3 : 0xe2;
+		/* THE OLDER OF TWO CHANGES COMES LAST. */
+		CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms + (more ? 1000u : 2000u), edit, n) == FZN_MESSAGES_OK, "fixture: a change");
+		id[0] = 0xe1;
+		CHECK(LATER(&A, "list message kept") && strstr(reply, "9999") && !strstr(reply, "1234") && !strstr(reply, "7777"),
+		      "a kept line its writer changed after a clear says its old words");
+	}
+}
+
+/* TWO DEVICES SENT ONE LINE TO A GROUP, sec 2186: its members have it by the one's id or by the
+ * other's, and both devices list it by one and know both. */
+static void test_a_group_line_two_devices_sent(void)
+{
+	fzn_node_later_tally_t did;
+	struct first_id at_a = { { 0 }, 0 }, at_b = { { 0 }, 0 };
+	uint8_t crew[FZN_PUBKEY_LEN], own[FZN_MESSAGE_ID_LEN], of_a[FZN_MESSAGE_ID_LEN], of_b[FZN_MESSAGE_ID_LEN], id[FZN_MESSAGE_ID_LEN];
+	char line[300], hex[2u * FZN_MESSAGE_ID_LEN + 1u];
+	size_t i;
+
+	setup();
+	A.nm.unsends = unsend_on;
+	A.nm.unsends_ctx = &A;
+	memset(crew, 0x9e, sizeof(crew));
+	memset(own, 0x31, sizeof(own));
+	A.nm.m.now = B.nm.m.now = later_now;
+	CHECK(fzn_node_group_rename(&A.store_ops, crew, "crew", 4u) == FZN_CONTACT_OK
+	              && fzn_node_group_rename(&B.store_ops, crew, "crew", 4u) == FZN_CONTACT_OK,
+	      "fixture: a group");
+	(void)snprintf(line, sizeof(line), "add message @crew out 31313131313131313131313131313131 later %llu both", (unsigned long long)clock_ms + 1000u);
+	CHECK(LATER(&A, line) && replied("ok"), "fixture: a line for later");
+	later_both();
+	clock_ms += 60000u;
+	CHECK(!strcmp(later_turn(&B, 0u, 0u, &did), "1 0 0 0 0 0"), "fixture: B sends it");
+	clock_ms += 1000u;
+	CHECK(!strcmp(later_turn(&A, 0u, 0u, &did), "1 0 0 0 0 0"), "fixture: and A, not having heard");
+	later_both();
+	CHECK(fzn_group_lines_filed_id(&HASH, A.pub, own, of_a) && fzn_group_lines_filed_id(&HASH, B.pub, own, of_b)
+	              && fzn_node_messages_lines_each(&A.nm, crew, 0u, 5u, take_first_id, &at_a) == 1
+	              && fzn_node_messages_lines_each(&B.nm, crew, 0u, 5u, take_first_id, &at_b) == 1 && at_a.n == 1 && at_b.n == 1
+	              && !memcmp(at_a.id, of_b, sizeof(of_b)) && !memcmp(at_b.id, of_b, sizeof(of_b)),
+	      "a line two devices sent to a group is not listed at both by the id of the first to send it");
+	memcpy(id, of_a, sizeof(id));
+	CHECK(fzn_node_messages_named_here(&A.nm, crew, id) && !memcmp(id, of_b, sizeof(id)) && !fzn_node_messages_named_here(&A.nm, X, id),
+	      "the id of the second copy is not known for the line's");
+	for (i = 0; i < sizeof(of_a); i++)
+		(void)snprintf(hex + 2u * i, 3u, "%02x", of_a[i]);
+	(void)snprintf(line, sizeof(line), "remove message @crew %s", hex);
+	CHECK(LATER(&A, line) && replied("ok"), "a line is not taken back by the id of its second copy");
 }
 
 /* A LINE KEPT, sec 2185, by the verbs: by the id a conversation lists it by, its words as its
@@ -4383,6 +4574,8 @@ int main(void)
 	      "a give by steps left its keys in the request, or no round gave any");
 	test_lines_kept_by_the_verbs();
 	test_a_line_sent_at_its_time();
+	test_later_with_others();
+	test_a_group_line_two_devices_sent();
 	if (failures) {
 		fprintf(stderr, "node messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

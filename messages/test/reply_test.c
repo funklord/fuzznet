@@ -183,6 +183,31 @@ static int fade_is(const char *text, uint32_t want)
 	return fzn_message_fade_parse(text, strlen(text), &s) && s == want;
 }
 
+/* THE LINE NAMED BY ANY OF THEM, sec 2186, and made another where the one meant is held under
+ * another id: nothing else of the words changes. */
+static void test_named_and_renamed(void)
+{
+	static const char *const OF[] = { "fzn:reply/" ID " yes", "fzn:react/" ID " ok", "fzn:react/" ID, "fzn:unsend/" ID,
+		                          "fzn:edit/" ID " no" };
+	uint8_t id[FZN_MESSAGE_ID_LEN], other[FZN_MESSAGE_ID_LEN];
+	char out[128], want[128];
+	size_t i, at;
+
+	memset(other, 0xbe, sizeof(other));
+	for (i = 0; i < sizeof(OF) / sizeof(OF[0]); i++) {
+		(void)snprintf(out, sizeof(out), "%s", OF[i]);
+		at = (size_t)(strstr(OF[i], ID) - OF[i]);
+		(void)snprintf(want, sizeof(want), "%.*sbebebebebebebebebebebebebebebebe%s", (int)at, OF[i], OF[i] + at + 32u);
+		CHECK(fzn_message_about(out, strlen(out), id) && !memcmp(id, THE_ID, sizeof(id))
+		              && fzn_message_about_set(out, strlen(out), other) && !strcmp(out, want)
+		              && fzn_message_about(out, strlen(out), id) && !memcmp(id, other, sizeof(id)),
+		      "a line about another was not made to name a third");
+	}
+	(void)snprintf(out, sizeof(out), "see fzn:edit/" ID " no");
+	CHECK(!fzn_message_about(out, strlen(out), id) && !fzn_message_about_set(out, strlen(out), other) && !strstr(out, "bebe"),
+	      "a line that only quotes a reference was changed");
+}
+
 static void test_a_fade(void)
 {
 	char out[FZN_MESSAGE_TERMS_LEN_MAX];
@@ -240,6 +265,7 @@ int main(void)
 	test_an_unsend();
 	test_an_edit();
 	test_a_fade();
+	test_named_and_renamed();
 	/* THE SUITE CAN FAIL: a check that cannot fail proves nothing. */
 	{
 		const int before = failures;

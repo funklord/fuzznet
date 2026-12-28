@@ -110710,8 +110710,9 @@ exchange to a device that joins years later. The row is `FZN_PERSIST_MESSAGE_SLI
 - Let go on another device it is hidden at once and erased after a week, as a line let go is (sec 2158), so
   that what a lost device let go comes back.
 
-A change by its writer changes the copy; one that another member of a group wrote of it does not. Of two
-devices' words the one said last stands.
+A change by its writer changes the copy, in the day a change has, also once the chat was cleared and the copy
+is all there is; one that another member of a group wrote of it does not. Of two devices' words the one said
+last stands. How long lines stay is no line anybody keeps, and *Keep* is not offered on it.
 
 **A device put back from a backup (sec 2184)** has kept lines under numbers it had used, and under a second
 key. The words are known by the line's id, so its number, or its row moved aside, changes nothing, and any key
@@ -110738,7 +110739,7 @@ read from the store once, a device put back and mended. node `messages_test`: th
 and a stranger's, a line under a time refused, the search, and a contact told nothing. `rpc_test`: binary, and
 an older node by its verbs. `kept_view_test`, `conversation_view_test`, `conversations_view_test`.
 `live_kept.py`: three devices, a rule, a late one, a clear, a file, a line taken back, all started again.
-Twenty-two sabotage entries, each applied and caught.
+Twenty-three sabotage entries, each applied and caught.
 
 **Left.**
 
@@ -110777,14 +110778,25 @@ A clear and a retention rule are of what was said, and leave what waits, its fil
 
 - **Of one contact** a reader files a line by its id, whichever host brought it, and hosts of before do too.
 - **In a group** a line was filed by its host and its id together, so two devices' were two. A member's host
-  now passes over a line whose id another host of the same person already brought. *A member's host of before
-  keeps both.*
+  now passes over a line whose id another host of the same person already brought, and keeps the id that copy
+  would have had: what is said of either -- an answer, a sign, a change, an unsend -- is taken as of the copy
+  held. The writer's own devices list the line by the id of the first of them to send it, and know the other.
+  *A member's host of before keeps both.*
 - **The device it was written on sends it at its time**; each other device half a minute later and five
   seconds more for each device before it by key, so that one that hears of the first sends nothing. A device
   just started, or woken, first asks another what went meanwhile, for a minute at the most.
 - **That it went is a word nothing undoes**: a device that changed or withdrew it meanwhile, not having heard,
   finds it sent.
 - **A mending does not make it wait again**: its record is written anew, and says when it was first said.
+- **One a member deleted or cleared** does not come back to them with its second copy.
+
+**In the order they were written.** A long text goes in pieces, a millisecond apart, and one step sends all that
+are due; each is given a time of its own, a millisecond after the last, or a reader has them by their ids, which
+is any order.
+
+**One that cannot go keeps no other**: 32 are sent a step, and those that would not go are passed over at the
+next. A record that is no line of this person's own is refused as it comes, and one that would change or take
+back a line is withdrawn when its time comes: a device in other hands says neither that way.
 
 **Late rather than never**: where no device was on, the first that is sends it, and says so in its
 conversation and in the log.
@@ -110796,15 +110808,30 @@ conversation and in the log.
 - **written on a device taken out since**. A device lost with lines waiting on it would else go on speaking
   for its person through their other devices, after they took it out for that reason. *Send now* sends it.
 
+The first two are for the device it was written on to say: another may not have heard of a contact added, or of
+being let back into a group, and ended it for all. Until that one is on it waits, "and has not gone yet". What a
+device taken out had said would not be sent waits again.
+
+**While its words are changed**, what was being typed is put aside, and comes back when the change is sent or
+let go; so with a change of a line already sent, which goes at once and takes no time. Where the line goes, or
+is deleted, before the change is sent, what was written stays in the box as a line of its own, after what was
+being typed, and that is said.
+
 **By which clock.** A host's own, held against the others' (sec 719):
 
 - Two or more others asked, the estate's time is known and a clock that is off already counts as wrong.
-- One other asked that disagrees by a minute or more, nobody knows which is right: the line goes when both
-  say it is time.
+- **Else the last to say is**, another device or a contact: a clock they called a day ahead is a day ahead until
+  one of them says otherwise, however long they are off and over a restart. The line goes when both would say it
+  is time, and so never early while either is right.
 - **A clock put forward or back while the host runs** is seen against the time since it started, and said in
-  the log. With no other device's word on it, what is due waits until another device or a contact agrees with
-  the clock, or ten minutes; the line says that it waits, and for what.
-- *Wrong since before the host started, with nobody to ask*, cannot be known, and is gone by.
+  the log. It is that much further ahead of what it was, or less: put forward by a day with nobody to ask, what is
+  due waits the day out, or until one agrees with the clock; put back to where it was, it is as good as it was.
+- The strip under the lines says that they wait until this device knows that its clock is right, and has *Send
+  now*.
+- *Wrong since before the host started, with nobody to have said so*, cannot be known, and is gone by.
+
+It was ten minutes at first: by a clock put forward, or one all had called wrong and then gone to sleep, a line
+due in two hours went at once, for what others had said was forgotten in that time and nobody had asked again.
 
 **An older host** hands the record on in the journal without reading it, so no other device of a person's
 loses it; by buckets it is passed over as in section 2185. It refuses `later` as malformed, so a client that
@@ -110823,12 +110850,17 @@ words of one not sent kept. `clocks_test`: a clock moved, what was measured befo
 words of each verb. `rpc_test`: binary and by the verbs. `conversation_view_test`: chosen by button, menu and
 held Send at both widths, refused with nothing lost, every state said. `live_later.py`: three hosts, a contact
 and a group; the writer off, each alone in turn, nobody on, a clock put a day forward, a device taken out, a
-contact removed and a group left. Thirty sabotage entries, each applied and caught.
+contact removed and a group left. Forty-seven sabotage entries, each applied and caught.
 
 **Left.**
 
-1. **An unsend or a change of a group's line that two devices sent**, made from the device whose copy a member
-   passed over, does not find the copy that member has.
+1. **What is said of a group's line two devices sent before the second copy came**, by that copy's id, finds
+   nothing: the member learns of the id with the copy.
 2. **While a line for later is written the other side may see "typing"**, as in any line.
 3. **A file goes when a device that holds it is on**: its line is sent at its time by whichever is, and is
    got from the one it was chosen on.
+4. **The words of one that went stay a week in the record on the person's other devices**, also where the line
+   itself is taken back or goes by its time: what another device ends is erased only then (sec 2158), so that a
+   lost one cannot destroy what waits.
+5. **A contact whose clock is wrong** can hold a line, where no other device or contact says otherwise, by as
+   much as theirs is behind.

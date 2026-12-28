@@ -179,6 +179,11 @@ typedef struct fzn_messages {
 	                const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch, const uint8_t *text,
 	                size_t len);
 	void *on_text_ctx;
+	/* A CHANGE WHOSE LINE IS GONE FROM HERE, let go or taken back, whose words are let go as
+	 * it is kept and told to nobody else: for what is kept of the line apart (sec 2185). */
+	void (*on_late_edit)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+	                     const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime, const uint8_t *text, size_t len);
+	void *on_late_edit_ctx;
 	/* WHETHER THIS HOST KEEPS `contact`'S LINES, sec 886: a sibling's line of
 	 * a conversation it does not is passed by as the journal is read. NULL
 	 * keeps every one. */
@@ -418,6 +423,11 @@ fzn_messages_err_t fzn_messages_later(const fzn_messages_t *m, const uint8_t con
 fzn_messages_err_t fzn_messages_later_end(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                           const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t how);
 
+/* WHICH DEVICE SENT THE LINE `id`, written for later: of two that did, the first to say so,
+ * so that all of this user's devices come to name the same one. 1, or 0 where none has. */
+int fzn_messages_later_by(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                          uint8_t device[FZN_PUBKEY_LEN]);
+
 /* EVERY ROW'S HEAD, whatever became of it, in no order: `fzn_messages_slip_list`'s rules
  * for how long it is good. */
 const fzn_message_slip_t *fzn_messages_slip_heads(const fzn_messages_t *m, size_t *n);
@@ -441,6 +451,12 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
                           int (*same)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN],
                                       const uint8_t line[FZN_MESSAGE_ID_LEN], const uint8_t edit[FZN_MESSAGE_ID_LEN]),
                           void *ctx, uint8_t own[FZN_MESSAGE_ID_LEN], char text[FZN_MESSAGE_TEXT_MAX], size_t *len);
+/* WHETHER A CHANGE LATER THAN `at_ms` of the line `own`, or `also`, going `direction` is
+ * here, its words gone or not. `same` says whether the line `edit` is by who wrote it, NULL
+ * for yes. */
+int fzn_messages_edit_newer(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                            const uint8_t own[FZN_MESSAGE_ID_LEN], const uint8_t also[FZN_MESSAGE_ID_LEN], uint64_t at_ms,
+                            int (*same)(void *ctx, const uint8_t edit[FZN_MESSAGE_ID_LEN]), void *ctx);
 
 /* WHETHER THE LINE `id` GOES AFTER A TIME under the terms `t`, sec 2160: such a line is
  * not kept, the other side having been told that it goes. */

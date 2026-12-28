@@ -363,7 +363,7 @@ typedef enum fzn_persist_slot {
 	 * here. Not core, for the line's reason. sec 629. */
 	FZN_PERSIST_GROUP_LINE_HEAD = 57u,
 	/* Per (group, filed id): the member who wrote that line. Not core. sec
-	 * 629. */
+	 * 629. And per an id a line is not filed under, the one it is, sec 2186. */
 	FZN_PERSIST_GROUP_LINE_SENDER = 58u,
 	/* Per (stream, host, place in its ring): one record of an app stream,
 	 * its renditions. Not core: a stream is telemetry, and lost is lost.

@@ -9095,26 +9095,47 @@ static int do_message_later_do(const char *cmd, const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	for (i = 0; i < count && memcmp(rows[i].id, id, 16) != 0; i++)
 		;
-	if (i < count) one = rows[i];
-	free(rows);
 	if (i == count) {
+		free(rows);
 		say("no line with that id waits: it was sent or withdrawn already, or message-later has another\n");
 		return 1;
 	}
+	one = rows[i];
 	if (change && o->text) {
-		char words[FZN_RPC_PEER_TEXT_MAX + 1], who[65];
-		size_t words_len = strlen(o->text);
+		char words[FZN_RPC_PEER_TEXT_MAX + 1], who[65], line[FZN_RPC_PEER_TEXT_MAX + 1];
+		uint8_t answers[FZN_MESSAGE_ID_LEN];
+		size_t words_len = strlen(o->text), own_len = 0, at_own = 0;
+		const char *own = fzn_message_own_text(one.text, one.text_len, &own_len);
+		/* AN ANSWER ANSWERS STILL, and a file or a sticker is not made words of. */
+		const int reply = fzn_message_reply_parse(one.text, one.text_len, answers, &at_own);
+		const int plain = one.readable && !(own_len >= 4u && memcmp(own, "fzn:", 4u) == 0);
+		free(rows);
+		if (!plain) {
+			say("that line is a file or a sticker, or its words have not come to this device: message-later-withdraw it and "
+			    "send another\n");
+			return 1;
+		}
 		if (!length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
 			say("the text is empty, or longer than a line holds, %d bytes\n", FZN_RPC_PEER_TEXT_MAX);
 			return 1;
 		}
 		memcpy(words, o->text, words_len);
 		if (one.group && one.name_len && names_marked(one.name, o->text, words, sizeof words, &words_len)) return 1;
+		if (reply) {
+			const size_t n = fzn_message_reply_write(answers, words, words_len, line, sizeof line);
+			if (!n) {
+				say("the text is too long for an answer\n");
+				return 1;
+			}
+			memcpy(words, line, n);
+			words_len = n;
+		}
 		fzn_hex_encode(one.key, 32, who);
 		fzn_rpc_send_later(&g_call, at ? at : one.due_ms);
 		rc = one.group ? fzn_rpc_group_send_as(&g_call, who, 64, words, words_len, id)
 		               : fzn_rpc_message_send_as(&g_call, who, 64, words, words_len, id);
 	} else {
+		free(rows);
 		rc = fzn_rpc_later_do(&g_call, one.key, id, change ? FZN_RPC_LATER_MOVE : now ? FZN_RPC_LATER_NOW : FZN_RPC_LATER_WITHDRAW, at);
 	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);

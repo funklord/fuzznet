@@ -10711,6 +10711,8 @@ static struct {
  * every sample: a change -- wrong, right again, or sure at last -- is an
  * event and a line, so the device whose clock is off can say so. */
 static fzn_node_clock_state_t clock_state;
+/* BY HOW MUCH IT IS AHEAD, and moved by hand or by whatever sets it, sec 2186. */
+static fzn_node_clock_watch_t clock_watch;
 
 static void clock_judged(void)
 {
@@ -10722,6 +10724,9 @@ static void clock_judged(void)
 	/* THE CORRECTION `estate_ms` MAKES, kept here rather than taken at each
 	 * stamp: the median walks every row. None while unsure. */
 	estate_offset_ms = now == FZN_NODE_CLOCK_UNSURE ? 0 : offset;
+	/* KEPT FOR WHEN THEY ARE OFF: this clock is as wrong then. */
+	if (now != FZN_NODE_CLOCK_UNSURE)
+		fzn_node_clock_said(&clock_watch, offset);
 	if (now == clock_state)
 		return;
 	clock_state = now;
@@ -10737,34 +10742,48 @@ static void clock_judged(void)
 	publish("clock", NULL);
 }
 
-/* A CLOCK MOVED BY HAND, or by whatever sets it, sec 2186: seen each pass, and said. */
-static fzn_node_clock_watch_t clock_watch;
+/* WHAT IS THOUGHT OF THE CLOCK said and kept where it changed: `was` the doubt before. */
+static void clock_doubted(uint64_t was)
+{
+	const uint64_t now = fzn_node_clock_doubt(&clock_watch);
 
+	if ((was > now ? was - now : now - was) < FZN_NODE_CLOCK_WRONG_MS)
+		return;
+	if (now)
+		say(FZN_ENTRY_NOTE, "node/clock",
+		    "lines written for a time wait %llu s longer than this device's clock says, until another device or a contact "
+		    "agrees with it",
+		    (unsigned long long)(now / 1000u));
+	else
+		say(FZN_ENTRY_NOTE, "node/clock", "this device's clock is gone by again for lines written for a time");
+	if (node_apply.store && !fzn_node_clock_keep(&clock_watch, node_apply.store, contact_hash_ops))
+		say(FZN_ENTRY_WARNING, "node/clock",
+		    "how far this device's clock is ahead was not kept: a line written for a time may go early after a restart");
+}
+
+/* A CLOCK MOVED, seen each pass, and said. */
 static void clock_moved_tick(void)
 {
-	const int measured = clock_state != FZN_NODE_CLOCK_UNSURE, held = clock_watch.held_until != 0u;
-	const uint64_t up = boot_ms();
-	const uint64_t hold = FZN_TUNE("CLOCK_HOLD_MS", FZN_NODE_CLOCK_HOLD_MS, FZN_NODE_CLOCK_HOLD_MS);
-	const int64_t step = fzn_node_clock_look(&clock_watch, wall_ms(), up, measured, hold);
-	size_t asked = 0;
+	static int read;
+	int64_t step;
+	uint64_t was;
 
-	if (step) {
-		fzn_node_offsets_stepped(&node_offsets, step);
-		say(FZN_ENTRY_WARNING, "node/clock", "this device's clock was put %lld s %s", (long long)((step < 0 ? -step : step) / 1000),
-		    step < 0 ? "back" : "forward");
-		clock_judged();
-		(void)fzn_node_clock_ahead(&node_offsets, wall_clock(), &asked);
-		/* ANOTHER DEVICE WAS ASKED, and what it said still says by how much this one is off. */
-		if (asked)
-			clock_watch.held_until = 0;
-		else if (clock_watch.held_until)
-			say(FZN_ENTRY_NOTE, "node/clock",
-			    "lines written for a time wait until another device or a contact agrees with the clock, or for %llu s",
-			    (unsigned long long)(hold / 1000u));
-	} else if (held && !clock_watch.held_until) {
-		say(FZN_ENTRY_NOTE, "node/clock", "the clock is gone by again: nobody said otherwise in %llu s",
-		    (unsigned long long)(hold / 1000u));
+	if (!read && node_apply.store && contact_hash_ops) {
+		read = 1;
+		if (!fzn_node_clock_kept(&clock_watch, node_apply.store, contact_hash_ops))
+			say(FZN_ENTRY_WARNING, "node/clock", "what was thought of this device's clock before this start would not read");
+		else if (fzn_node_clock_doubt(&clock_watch))
+			say(FZN_ENTRY_NOTE, "node/clock", "this device's clock was %llu s ahead before this start, by the last to say",
+			    (unsigned long long)(fzn_node_clock_doubt(&clock_watch) / 1000u));
 	}
+	was = fzn_node_clock_doubt(&clock_watch);
+	if ((step = fzn_node_clock_look(&clock_watch, wall_ms(), boot_ms())) == 0)
+		return;
+	fzn_node_offsets_stepped(&node_offsets, step);
+	say(FZN_ENTRY_WARNING, "node/clock", "this device's clock was put %lld s %s", (long long)((step < 0 ? -step : step) / 1000),
+	    step < 0 ? "back" : "forward");
+	clock_judged();
+	clock_doubted(was);
 }
 
 static void restamp_peer(const uint8_t peer[FZN_PUBKEY_LEN]);
@@ -10804,10 +10823,15 @@ static void time_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 	 * round's first requests went at offset 0 beside this ask, and a peer
 	 * 900 s away refused each resend as expired as it had the first. */
 	restamp_peer(time_asks[i].peer);
-	clock_judged();
-	if (fzn_node_clock_agreed(&clock_watch, offset))
-		say(FZN_ENTRY_NOTE, "node/clock", "%s agrees with the clock after it was put otherwise: it is gone by again",
-		    time_asks[i].estate ? "another device" : "a contact's");
+	{
+		const uint64_t was = fzn_node_clock_doubt(&clock_watch);
+
+		clock_judged();
+		/* NO ESTATE'S TIME TO GO BY: the last to say is, another device or a contact. */
+		if (clock_state == FZN_NODE_CLOCK_UNSURE)
+			fzn_node_clock_said(&clock_watch, offset);
+		clock_doubted(was);
+	}
 }
 
 /* A CALLER STAMPED IN ITS NODE'S TERMS, sec 719 stage 3: `peer`'s measured
@@ -17734,7 +17758,7 @@ static uint64_t later_place(size_t *others)
 static void messages_later_tick(void)
 {
 	static uint64_t looked, since, was_up, was_mono;
-	static size_t unsure;
+	static size_t unsure, others_said;
 	const uint64_t up = boot_ms(), mono = mono_ms();
 	fzn_node_later_turn_t turn;
 	fzn_node_later_tally_t did;
@@ -17756,10 +17780,14 @@ static void messages_later_tick(void)
 	turn.grace_ms = FZN_TUNE("LATER_GRACE_MS", FZND_LATER_GRACE_MS, FZND_LATER_GRACE_MS) + FZND_LATER_TURN_MS * later_place(&others);
 	if (others && later_round_ms < since && up - since < FZN_TUNE("LATER_HEAR_MS", FZND_LATER_HEAR_MS, FZND_LATER_HEAR_MS))
 		return;
-	turn.sure = fzn_node_clock_sure(&clock_watch, up);
 	/* MEASURED AGAINST TWO OR MORE the estate's time is known, and is what is gone by. */
-	if (clock_state == FZN_NODE_CLOCK_UNSURE)
+	if (clock_state == FZN_NODE_CLOCK_UNSURE) {
+		const uint64_t doubt = fzn_node_clock_doubt(&clock_watch);
+
 		turn.ahead_ms = fzn_node_clock_ahead(&node_offsets, wall_clock(), NULL);
+		if (doubt > turn.ahead_ms)
+			turn.ahead_ms = doubt;
+	}
 	turn.taken_out = later_taken_out;
 	if (fzn_node_messages_later_step(&node_messages, &turn, &did)) {
 		/* A GROUP'S SEALED, and whoever shows a conversation told. */
@@ -17778,13 +17806,24 @@ static void messages_later_tick(void)
 		    "%zu line(s) written for a time not sent: %zu to somebody who is no contact or group here now, %zu to where "
 		    "this user may not write any more, %zu written on a device taken out since",
 		    did.gone + did.barred + did.out, did.gone, did.barred, did.out);
+	if (did.refused)
+		say(FZN_ENTRY_WARNING, "messages/later",
+		    "%zu line(s) written for a time by another device of this user's not sent, and withdrawn: each would have changed "
+		    "or taken back a line, or set how long lines stay",
+		    did.refused);
+	if (did.others && !others_said)
+		say(FZN_ENTRY_NOTE, "messages/later",
+		    "%zu line(s) whose time has come cannot go from this device, which knows no such contact or group or may not write "
+		    "there: left to the device each was written on",
+		    did.others);
+	others_said = did.others;
 	if (did.failed)
 		say(FZN_ENTRY_WARNING, "messages/later", "%zu line(s) whose time has come would not be written, and wait still", did.failed);
 	if (did.unsure && !unsure)
 		say(FZN_ENTRY_WARNING, "messages/later",
-		    "%zu line(s) whose time has come by this device's clock wait: %s", did.unsure,
-		    turn.sure ? "it is ahead of another device's, and nobody knows which is right"
-		              : "it was put otherwise a while ago, and nobody has said that it is right");
+		    "%zu line(s) whose time has come by this device's clock wait: it is %llu s ahead by the last to say, or was put forward "
+		    "since",
+		    did.unsure, (unsigned long long)(turn.ahead_ms / 1000u));
 	unsure = did.unsure;
 }
 
@@ -31240,16 +31279,44 @@ static int group_line_sender_contact(const uint8_t sender[FZN_PUBKEY_LEN])
  * its writer's own, so one under it from another of their hosts is that line again. */
 static int group_line_twice(const fzn_group_t *g, const fzn_group_line_t *line)
 {
-	uint8_t id[FZN_GROUP_LINE_ID_LEN];
+	uint8_t id[FZN_GROUP_LINE_ID_LEN], other[FZN_GROUP_LINE_ID_LEN];
 	size_t i;
 
 	for (i = 0; i < g->n_hosts; i++)
 		if (memcmp(g->hosts[i].owner, line->sender, FZN_PUBKEY_LEN) == 0
 		    && memcmp(g->hosts[i].key, line->host, FZN_PUBKEY_LEN) != 0
 		    && fzn_group_lines_filed_id(contact_hash_ops, g->hosts[i].key, line->id, id)
-		    && fzn_messages_held(&node_messages.m, g->id, FZN_MESSAGE_IN, id))
+		    /* ONE THIS USER DELETED OR CLEARED is held all the same, its place being kept: it
+		     * does not come back. */
+		    && fzn_messages_held(&node_messages.m, g->id, FZN_MESSAGE_IN, id)) {
+			/* THE ID IT WOULD HAVE HAD, kept: its writer's devices and those who have the
+			 * other copy may name the line by it. */
+			if (!fzn_group_lines_filed_id(contact_hash_ops, line->host, line->id, other)
+			    || fzn_group_lines_same_keep(&group_lines, g->id, other, id) != FZN_GROUP_LINES_OK)
+				say(FZN_ENTRY_WARNING, "messages/later",
+				    "the other id of a line of group %02x%02x%02x%02x that two of its writer's hosts sent was not "
+				    "kept: a change of it, or its being taken back, may not be found here",
+				    g->id[0], g->id[1], g->id[2], g->id[3]);
 			return 1;
+		}
 	return 0;
+}
+
+/* WHAT IS SAID OF A LINE BY THE ID ANOTHER COPY OF IT HAS, sec 2186, made to name the one held
+ * here, before it is filed: whoever reads it afterwards needs to know of one. */
+static void group_line_about_here(const fzn_group_t *g, fzn_group_line_t *line)
+{
+	uint8_t id[FZN_GROUP_LINE_ID_LEN];
+
+	if (!fzn_message_about((const char *)line->text, line->text_len, id)
+	    || fzn_messages_held(&node_messages.m, g->id, FZN_MESSAGE_IN, id)
+	    || (fzn_group_lines_same(&group_lines, g->id, id, id) != FZN_GROUP_LINES_OK
+	        && !fzn_node_messages_named_here(&node_messages, g->id, id)))
+		return;
+	(void)fzn_message_about_set((char *)line->text, line->text_len, id);
+	say(FZN_ENTRY_DEBUG, "messages/later",
+	    "what a member of group %02x%02x%02x%02x said of a line that two hosts sent is taken as of the copy here",
+	    g->id[0], g->id[1], g->id[2], g->id[3]);
 }
 
 static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
@@ -31407,6 +31474,8 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 						break;
 					continue;
 				}
+				if (admitted == FZN_GROUP_LINE_OK && !own_line)
+					group_line_about_here(g, &line);
 				/* A MEMBER'S READ MARK, sec 1273: their reading, kept; never a
 				 * line. One of this user's own devices' is passed over: this
 				 * user's reading is its read position, not a member's. */

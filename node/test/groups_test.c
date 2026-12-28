@@ -949,6 +949,13 @@ static void test_lines_are_held_in_order(void)
 	              && fzn_group_lines_sender(&l, group, filed, who) == FZN_GROUP_LINES_OK
 	              && memcmp(who, host, 32u) == 0,
 	      "a line's sender was not kept");
+	/* AND THE ID ANOTHER HOST'S COPY OF IT HAS, sec 2186, apart from its sender. */
+	CHECK(fzn_group_lines_same(&l, group, filed_other, got) == FZN_GROUP_LINES_ERR_ABSENT
+	              && fzn_group_lines_same_keep(&l, group, filed_other, filed) == FZN_GROUP_LINES_OK
+	              && fzn_group_lines_same(&l, group, filed_other, got) == FZN_GROUP_LINES_OK && memcmp(got, filed, sizeof(filed)) == 0
+	              && fzn_group_lines_sender(&l, group, filed_other, who) == FZN_GROUP_LINES_ERR_ABSENT
+	              && fzn_group_lines_same(&l, group, filed, got) == FZN_GROUP_LINES_ERR_ABSENT,
+	      "the other id of a line two hosts sent does not lead to the one it is filed under");
 }
 
 /* A TRIM, sec 664: lines up to a point gone and the base moved past them;

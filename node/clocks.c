@@ -1,6 +1,7 @@
 #include "clocks.h"
 #include "types.h"
 #include "../hex/hex.h"
+#include "../wire/bytes.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -405,7 +406,7 @@ uint64_t fzn_node_clock_ahead(const fzn_node_offsets_t *o, uint64_t now, size_t 
 	return slowest <= -(int64_t)FZN_NODE_CLOCK_WRONG_MS ? (uint64_t)-slowest : 0u;
 }
 
-int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms, int measured, uint64_t hold_ms)
+int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms)
 {
 	int64_t step = 0;
 
@@ -416,27 +417,56 @@ int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_
 	w->wall = wall_ms;
 	w->boot = boot_ms;
 	if (step < (int64_t)FZN_NODE_CLOCK_WRONG_MS && step > -(int64_t)FZN_NODE_CLOCK_WRONG_MS)
-		step = 0;
-	/* PUT BACK, it makes nothing come early; but what put it back may put it forward again. */
-	if (step && !measured)
-		w->held_until = boot_ms + hold_ms;
-	if (w->held_until && (measured || boot_ms >= w->held_until))
-		w->held_until = 0;
+		return 0;
+	/* PUT BACK TO WHERE IT WAS, it is as good as it was. */
+	w->ahead_ms += step;
 	return step;
 }
 
-int fzn_node_clock_agreed(fzn_node_clock_watch_t *w, int64_t offset_ms)
+void fzn_node_clock_said(fzn_node_clock_watch_t *w, int64_t offset_ms)
 {
-	if (!w || !w->held_until || offset_ms >= (int64_t)FZN_NODE_CLOCK_WRONG_MS
-	    || offset_ms <= -(int64_t)FZN_NODE_CLOCK_WRONG_MS)
-		return 0;
-	w->held_until = 0;
-	return 1;
+	if (w)
+		w->ahead_ms = offset_ms >= (int64_t)FZN_NODE_CLOCK_WRONG_MS || offset_ms <= -(int64_t)FZN_NODE_CLOCK_WRONG_MS ? -offset_ms
+		                                                                                                           : 0;
 }
 
-int fzn_node_clock_sure(const fzn_node_clock_watch_t *w, uint64_t boot_ms)
+uint64_t fzn_node_clock_doubt(const fzn_node_clock_watch_t *w)
 {
-	return w && (!w->held_until || boot_ms >= w->held_until);
+	return w && w->ahead_ms >= (int64_t)FZN_NODE_CLOCK_WRONG_MS ? (uint64_t)w->ahead_ms : 0u;
+}
+
+static int doubt_row(const fzn_hash_ops_t *hash, uint8_t row[FZN_PUBKEY_LEN])
+{
+	static const char OF[] = "fzn this clock is ahead by";
+
+	return hash && hash->hash && hash->hash(hash->ctx, row, FZN_PUBKEY_LEN, (const uint8_t *)OF, sizeof(OF) - 1u);
+}
+
+int fzn_node_clock_keep(const fzn_node_clock_watch_t *w, const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[8];
+	const uint64_t doubt = fzn_node_clock_doubt(w);
+
+	if (!w || !store || !store->save || !doubt_row(hash, row))
+		return 0;
+	if (!doubt)
+		return !store->remove || store->remove(store->ctx, FZN_PERSIST_LINE_FROM, row);
+	fzn_put_be64(bytes, doubt);
+	return store->save(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes));
+}
+
+int fzn_node_clock_kept(fzn_node_clock_watch_t *w, const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[8];
+	size_t len = 0;
+	uint64_t doubt;
+
+	if (!w || !store || !store->load || !doubt_row(hash, row))
+		return 0;
+	if (store->load(store->ctx, FZN_PERSIST_LINE_FROM, row, bytes, sizeof(bytes), &len) && len == sizeof(bytes)
+	    && (doubt = fzn_get_be64(bytes)) <= FZN_NODE_TIME_SPAN_MS)
+		w->ahead_ms = (int64_t)doubt;
+	return 1;
 }
 
 /* ---- estate time, sec 719 stage 2 --------------------------------------- */

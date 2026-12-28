@@ -7494,7 +7494,8 @@ $(BUILD_DIR)/node/test/log_list_test: $(BUILD_DIR)/node/test/log_list_test.o \
 $(BUILD_DIR)/node/test/clocks_test: $(BUILD_DIR)/node/test/clocks_test.o $(BUILD_DIR)/node/clocks.o \
                                     $(BUILD_DIR)/node/clocks_binary.o $(BUILD_DIR)/wire/generated/time_local.o \
                                     $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o \
-                                    $(BUILD_DIR)/wire/generated/situ.o
+                                    $(BUILD_DIR)/wire/generated/situ.o $(BUILD_DIR)/session/hash_monocypher.o \
+                                    $(BUILD_DIR)/monocypher.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 

@@ -22,7 +22,8 @@
  * which `messages/` has no field for.
  *
  * Kept in FZN_PERSIST_GROUP_LINE (a line), FZN_PERSIST_GROUP_LINE_HEAD (a
- * head), FZN_PERSIST_GROUP_LINE_SENDER (a filed id's sender) and
+ * head), FZN_PERSIST_GROUP_LINE_SENDER (a filed id's sender, and an id
+ * a line goes by though it is filed under another) and
  * FZN_PERSIST_GROUP_LINE_WATER (a member's high water), none of them core:
  * a line lost is fetched again from any member's host.
  */
@@ -228,5 +229,15 @@ fzn_group_lines_err_t fzn_group_lines_sender(const fzn_group_lines_t *l,
                                              const uint8_t group[FZN_GROUP_ID_LEN],
                                              const uint8_t filed_id[FZN_GROUP_LINE_ID_LEN],
                                              uint8_t sender[FZN_PUBKEY_LEN]);
+
+/* A LINE TWO HOSTS OF ITS WRITER'S SENT, sec 2186, is filed once, under the first to come: the
+ * id the other would have had is kept with `_same_keep`, and `_same` answers it with the one
+ * the line is filed under, or ERR_ABSENT. What is said later of either is said of that. */
+fzn_group_lines_err_t fzn_group_lines_same_keep(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                                const uint8_t other[FZN_GROUP_LINE_ID_LEN],
+                                                const uint8_t filed_id[FZN_GROUP_LINE_ID_LEN]);
+fzn_group_lines_err_t fzn_group_lines_same(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                           const uint8_t other[FZN_GROUP_LINE_ID_LEN],
+                                           uint8_t filed_id[FZN_GROUP_LINE_ID_LEN]);
 
 #endif /* FZN_NODE_GROUP_LINES_H */

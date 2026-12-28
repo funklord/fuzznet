@@ -37,6 +37,8 @@
 #include "../chain/authz.h"
 #include "../local/vocabulary.h"
 #include "../chain/chain.h"
+#include "../persist/persist.h"
+#include "../session/session.h"
 
 /* Ten minutes: two request lifetimes. A peer still drifting refreshes its
  * row with every request it sends; one quiet this long is taken to have
@@ -202,30 +204,35 @@ fzn_node_clock_state_t fzn_node_clock_estate(const fzn_node_offsets_t *o, uint64
  * WHETHER THE TIME MAY BE GONE BY, for what is done once at a time and cannot be undone, as a
  * line written for later is sent (sec 2186).
  *
- * A clock that somebody moves by a day makes every such time come at once. Seen as a wall
- * clock that ran more or less than the clock that counts while a machine sleeps, by
- * FZN_NODE_CLOCK_WRONG_MS or more. Where the estate's time is measured it goes on as it
- * was (`fzn_node_offsets_stepped`). Where one other device alone was asked, nobody knows
- * which of the two is wrong, and the slower is gone by (`fzn_node_clock_ahead`): never early
- * while either is right. Where nobody was, nothing is done by the clock until somebody says
- * it is right, or until FZN_NODE_CLOCK_HOLD_MS is past, for a machine alone has nobody to
- * ask and its person may have put it right.
+ * A clock that is a day ahead makes every such time come at once. By how much it is ahead is
+ * kept from the last to say so -- the estate's time where that is measured, else another
+ * device or a contact -- until one says otherwise, however long they are gone: a day's
+ * difference does not mend itself. A clock that somebody moves, seen as a wall clock that
+ * ran more or less than the one that counts while a machine sleeps by
+ * FZN_NODE_CLOCK_WRONG_MS or more, is that much further ahead, or less, of what it was
+ * before. What waits for a time waits for the slower of the two, so it is never early while
+ * either is right.
  */
-#define FZN_NODE_CLOCK_HOLD_MS 600000u
 typedef struct fzn_node_clock_watch {
 	uint64_t wall, boot; /* as last looked at, ms; boot 0 before the first */
-	uint64_t held_until; /* the boot clock's, 0 for not held */
+	int64_t ahead_ms;    /* of what was last said to be right, or was before it was moved */
 } fzn_node_clock_watch_t;
 
-/* LOOKED AT, by the wall clock and the boot clock, ms, `measured` 1 where the estate's time
- * is: how far it was moved since the last look, 0 for not. */
-int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms, int measured, uint64_t hold_ms);
+/* LOOKED AT, by the wall clock and the boot clock, ms: how far it was moved since the last
+ * look, 0 for not. */
+int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms);
 
-/* A PEER'S OFFSET, measured now: one that agrees with this clock lets it go. 1 where it did. */
-int fzn_node_clock_agreed(fzn_node_clock_watch_t *w, int64_t offset_ms);
+/* SOMEBODY'S WORD ON IT: `offset_ms` their time less this clock's. */
+void fzn_node_clock_said(fzn_node_clock_watch_t *w, int64_t offset_ms);
 
-/* 1 while the time is to be gone by. */
-int fzn_node_clock_sure(const fzn_node_clock_watch_t *w, uint64_t boot_ms);
+/* HOW MUCH LONGER TO WAIT than this clock says, ms, 0 while nobody doubts it. */
+uint64_t fzn_node_clock_doubt(const fzn_node_clock_watch_t *w);
+
+/* THE DOUBT KEPT over a restart, in the slot of what is known of lines' senders
+ * (FZN_PERSIST_LINE_FROM) under a hash of its own; none is no row. 1, or 0 where the store or
+ * the hash failed. */
+int fzn_node_clock_keep(const fzn_node_clock_watch_t *w, const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash);
+int fzn_node_clock_kept(fzn_node_clock_watch_t *w, const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash);
 
 /* HOW FAR THIS NODE'S CLOCK IS AHEAD of the slowest of its estate's devices asked within
  * FZN_NODE_CLOCKS_KEEP_S, ms, 0 for less than FZN_NODE_CLOCK_WRONG_MS. `*asked` how many. */

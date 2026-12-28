@@ -481,6 +481,40 @@ fzn_group_lines_err_t fzn_group_lines_sender(const fzn_group_lines_t *l,
 	return FZN_GROUP_LINES_OK;
 }
 
+fzn_group_lines_err_t fzn_group_lines_same_keep(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                                const uint8_t other[FZN_GROUP_LINE_ID_LEN],
+                                                const uint8_t filed_id[FZN_GROUP_LINE_ID_LEN])
+{
+	uint8_t key[FZN_PUBKEY_LEN] = { 0 }, subject[FZN_PUBKEY_LEN], row[FZN_PUBKEY_LEN] = { 0 };
+
+	if (!usable(l) || !group || !other || !filed_id)
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	memcpy(key, other, FZN_GROUP_LINE_ID_LEN);
+	memcpy(row, filed_id, FZN_GROUP_LINE_ID_LEN);
+	if (!subject_of(l->hash, 'a', group, key, 0u, subject)
+	    || !l->store->save(l->store->ctx, FZN_PERSIST_GROUP_LINE_SENDER, subject, row, sizeof(row)))
+		return FZN_GROUP_LINES_ERR_BACKEND;
+	return FZN_GROUP_LINES_OK;
+}
+
+fzn_group_lines_err_t fzn_group_lines_same(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                           const uint8_t other[FZN_GROUP_LINE_ID_LEN],
+                                           uint8_t filed_id[FZN_GROUP_LINE_ID_LEN])
+{
+	uint8_t key[FZN_PUBKEY_LEN] = { 0 }, subject[FZN_PUBKEY_LEN], row[FZN_PUBKEY_LEN];
+	size_t n = 0;
+
+	if (!usable(l) || !group || !other || !filed_id)
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	memcpy(key, other, FZN_GROUP_LINE_ID_LEN);
+	if (!subject_of(l->hash, 'a', group, key, 0u, subject)
+	    || !l->store->load(l->store->ctx, FZN_PERSIST_GROUP_LINE_SENDER, subject, row, sizeof(row), &n)
+	    || n != sizeof(row))
+		return FZN_GROUP_LINES_ERR_ABSENT;
+	memcpy(filed_id, row, FZN_GROUP_LINE_ID_LEN);
+	return FZN_GROUP_LINES_OK;
+}
+
 int fzn_group_lines_issued_again(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
                                  const uint8_t host[FZN_PUBKEY_LEN], uint32_t from, uint32_t have,
                                  const uint8_t id[FZN_GROUP_LINE_ID_LEN],

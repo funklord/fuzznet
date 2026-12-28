@@ -2,6 +2,7 @@
  * and turned, forgotten after its keeping, grown on ROOM, and `list clock`
  * paging every row once, with the refusals. */
 #include "../clocks.h"
+#include "../../session/hash_monocypher.h"
 #include "../clocks_binary.h"
 #include "../../wire/status.h"
 
@@ -372,8 +373,43 @@ static void test_in_binary(void)
 	      "a row sent as a request was answered as the listing");
 }
 
-/* A CLOCK MOVED, sec 2186: seen against the one that runs while a machine sleeps, and held
- * until somebody says the time is right, or for so long; the estate's time goes on. */
+/* ONE ROW, for what is kept over a restart. */
+static fzn_hash_ops_t HASH;
+static uint8_t kept_row[FZN_PUBKEY_LEN], kept_bytes[8];
+static size_t kept_len;
+
+static int kept_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t max, size_t *len)
+{
+	(void)ctx;
+	if (slot != FZN_PERSIST_LINE_FROM || !kept_len || memcmp(subject, kept_row, sizeof(kept_row)) != 0 || max < kept_len)
+		return 0;
+	memcpy(out, kept_bytes, kept_len);
+	*len = kept_len;
+	return 1;
+}
+
+static int kept_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, const uint8_t *bytes, size_t len)
+{
+	(void)ctx;
+	if (slot != FZN_PERSIST_LINE_FROM || len > sizeof(kept_bytes))
+		return 0;
+	memcpy(kept_row, subject, sizeof(kept_row));
+	memcpy(kept_bytes, bytes, len);
+	kept_len = len;
+	return 1;
+}
+
+static int kept_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
+{
+	(void)ctx;
+	(void)slot;
+	(void)subject;
+	kept_len = 0;
+	return 1;
+}
+
+/* A CLOCK MOVED, sec 2186: seen against the one that runs while a machine sleeps, and doubted
+ * by as much until somebody says otherwise, however long that is; the estate's time goes on. */
 static void test_a_clock_moved(void)
 {
 	static const uint8_t FAR_ONE[FZN_PUBKEY_LEN] = { 7 }, OTHER[FZN_PUBKEY_LEN] = { 8 }, STRANGER[FZN_PUBKEY_LEN] = { 9 };
@@ -386,24 +422,55 @@ static void test_a_clock_moved(void)
 	size_t devices = 0;
 
 	memset(&w, 0, sizeof(w));
-	CHECK(fzn_node_clock_look(&w, T, 5000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 5000u)
-	              && fzn_node_clock_look(&w, T + 61000u, 65000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 65000u),
+	CHECK(fzn_node_clock_look(&w, T, 5000u) == 0 && fzn_node_clock_look(&w, T + 61000u, 65000u) == 0 && !fzn_node_clock_doubt(&w),
 	      "a clock that ran as it should was said to be moved");
 	/* AN HOUR ASLEEP is an hour on both; half a minute's correction is nobody's news. */
-	CHECK(fzn_node_clock_look(&w, T + 3691000u, 3665000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 3665000u),
+	CHECK(fzn_node_clock_look(&w, T + 3691000u, 3665000u) == 0 && !fzn_node_clock_doubt(&w),
 	      "a machine that slept, or was put right by seconds, was said to be moved");
-	CHECK(fzn_node_clock_look(&w, T + 3692000u + 86400000u, 3666000u, 0, 600000u) == 86400000
-	              && !fzn_node_clock_sure(&w, 3666000u) && fzn_node_clock_look(&w, T + 3693000u + 86400000u, 3667000u, 0, 600000u) == 0
-	              && !fzn_node_clock_sure(&w, 3667000u),
+	CHECK(fzn_node_clock_look(&w, T + 3692000u + 86400000u, 3666000u) == 86400000 && fzn_node_clock_doubt(&w) == 86400000u
+	              && fzn_node_clock_look(&w, T + 3693000u + 86400000u, 3667000u) == 0 && fzn_node_clock_doubt(&w) == 86400000u,
 	      "a clock put a day forward was gone by at once");
-	CHECK(!fzn_node_clock_agreed(&w, -86400000) && !fzn_node_clock_sure(&w, 3667000u) && fzn_node_clock_agreed(&w, 900)
-	              && fzn_node_clock_sure(&w, 3667000u) && !fzn_node_clock_agreed(&w, 900),
-	      "one that disagrees let the clock be gone by, or one that agrees did not");
-	CHECK(fzn_node_clock_look(&w, T + 3694000u, 3668000u, 0, 600000u) == -86400000 && !fzn_node_clock_sure(&w, 3668000u)
-	              && fzn_node_clock_look(&w, T + 4300000u, 4274000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 4274000u),
-	      "a clock put back was not seen, or was held for good with nobody to ask");
-	CHECK(fzn_node_clock_look(&w, T + 9300000u, 4275000u, 1, 600000u) == 4999000 && fzn_node_clock_sure(&w, 4275000u),
-	      "a clock whose estate's time is measured was held");
+	/* TWELVE HOURS ALONE, and it is as wrong. */
+	CHECK(fzn_node_clock_look(&w, T + 3693000u + 86400000u + 43200000u, 3667000u + 43200000u) == 0
+	              && fzn_node_clock_doubt(&w) == 86400000u,
+	      "a clock nobody said was right was gone by after a while");
+	fzn_node_clock_said(&w, -86399000);
+	CHECK(fzn_node_clock_doubt(&w) == 86399000u, "one that disagrees let the clock be gone by");
+	fzn_node_clock_said(&w, 900);
+	CHECK(!fzn_node_clock_doubt(&w), "one that agrees did not let the clock be gone by");
+	/* A DAY SLOW is nothing to wait longer for; and put forward by it, it is right. */
+	fzn_node_clock_said(&w, 86400000);
+	CHECK(!fzn_node_clock_doubt(&w) && fzn_node_clock_look(&w, T + 3694000u + 2u * 86400000u + 43200000u, 3668000u + 43200000u) == 86400000
+	              && !fzn_node_clock_doubt(&w),
+	      "a clock a day slow was waited for, or was not right once put forward by that");
+	/* PUT FORWARD, AND BACK TO WHERE IT WAS. */
+	(void)fzn_node_clock_look(&w, T + 3695000u + 3u * 86400000u + 43200000u, 3669000u + 43200000u);
+	CHECK(fzn_node_clock_doubt(&w) == 86400000u
+	              && fzn_node_clock_look(&w, T + 3696000u + 2u * 86400000u + 43200000u, 3670000u + 43200000u) == -86400000
+	              && !fzn_node_clock_doubt(&w),
+	      "a clock put back to where it was is doubted still");
+	/* OVER A RESTART. */
+	{
+		fzn_persist_ops_t store;
+		fzn_node_clock_watch_t after;
+		uint8_t held[8];
+
+		kept_len = 0;
+		memset(&store, 0, sizeof(store));
+		store.load = kept_load;
+		store.save = kept_save;
+		store.remove = kept_remove;
+		fzn_node_clock_said(&w, -86400000);
+		memset(&after, 0, sizeof(after));
+		CHECK(fzn_node_clock_keep(&w, &store, &HASH) && kept_len == sizeof(held) && fzn_node_clock_kept(&after, &store, &HASH)
+		              && fzn_node_clock_doubt(&after) == 86400000u,
+		      "that a clock is a day ahead was forgotten over a restart");
+		fzn_node_clock_said(&w, 0);
+		memset(&after, 0, sizeof(after));
+		CHECK(fzn_node_clock_keep(&w, &store, &HASH) && !kept_len && fzn_node_clock_kept(&after, &store, &HASH)
+		              && !fzn_node_clock_doubt(&after),
+		      "a clock said to be right is doubted after a restart");
+	}
 
 	/* THE ESTATE'S TIME, measured against two, is what it was. */
 	fzn_node_offsets_init(&o, rows, 4u);
@@ -444,6 +511,7 @@ int main(void)
 	test_the_offsets();
 	test_estate_time();
 	test_in_binary();
+	fzn_hash_monocypher_init(&HASH);
 	test_a_clock_moved();
 	test_the_suite_can_tell_pass_from_fail();
 

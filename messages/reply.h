@@ -89,6 +89,12 @@ size_t fzn_message_unsend_write(const uint8_t id[FZN_MESSAGE_ID_LEN], char *out,
 /* `text` READ AS AN UNSEND, exactly: 1 with the line in `id`, or 0. */
 int fzn_message_unsend_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
 
+/* `text` READ AS ANY LINE ABOUT ANOTHER -- a reply, a reaction, an unsend or an edit: 1 with
+ * the line it names in `id`, or 0. And the same text made to name `id` instead: as long as it
+ * was, 1, or 0 where it names none. */
+int fzn_message_about(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
+int fzn_message_about_set(char *text, size_t len, const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
 /* AN EDIT, sec 1783: the sender's own line `id` said again as `text`, within
  * FZN_MESSAGE_EDIT_WINDOW_MS of it by the sender's own times. Like a reply
  * and a reaction it is THE CLIENT'S TO READ: the line is shown with its

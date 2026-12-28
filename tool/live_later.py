@@ -11,10 +11,11 @@ with them. What is sent is counted at R: each of these once, whichever device se
     b  N off when its time comes: L sends it, to R alone and to the group
     c  changed at L, moved, sent at once and withdrawn there: N follows, R has what was sent
     d  N on alone at its time, then L alone, neither hearing of the other: R has one line of
-       two, alone and in the group, and so has each of them once both are on
+       two, alone and in the group, and so has each of them once both are on; what is
+       said of either copy is taken as of the one each has
     e  nobody on at its time: sent once one is, and the conversation says how late
-    f  N alone and its clock put a day forward: not sent, and said why; put back, it goes at
-       its time (skipped where libfaketime is not installed)
+    f  N alone and its clock put a day forward: not sent, and said why, nor after a restart, nor
+       once a contact says it is a day ahead; put back, it goes (skipped where libfaketime is not installed)
     g  to a contact removed by then, and to a group N was taken out of: not sent, and said so
     h  written on L, which is then taken out: not sent, and said so
 
@@ -136,6 +137,10 @@ def main(argv):
 				if word in f[8]:
 					got.append(int(f[5]))
 			return got
+
+		def named(who, word):
+			"""The id WHO lists the group's line that is WORD by."""
+			return [f[2] for f in (w.split(",") for w in does(who, "list message @crew").split()[4:]) if f[8] == word][0]
 
 		def write(who, to, k, at, words):
 			does(who, "add message %s out %s later %d %s" % (to, line_id(k), at, words))
@@ -282,16 +287,31 @@ def main(argv):
 			write("n", "@" + crew, 41, due, "crewbothofus")
 			follows("l", 40)
 			follows("l", 41)
+			write("n", "@" + crew, 42, due, "crewdeleted")
+			follows("l", 42)
 			stop("l")
 			once("d", "nan", "bothofus", due)
 			once("d", "@crew", "crewbothofus", due)
+			once("d", "@crew", "crewdeleted", due)
+			does("r", "remove message @crew here in " + named("r", "crewdeleted"))
 			stop("n")
 			start("l")
 			until(lambda: "d: L did not send it as well, alone: %s" % rows("l"), lambda: not rows("l"))
 			for key, word in (("rae", "bothofus"), ("@" + crew, "crewbothofus")):
 				until("d: L has no line %r" % word, lambda: len(lines("l", key, word)) == 1)
-			until("d: R was not sent the second of the group's", lambda: "another of its writer's hosts sent the same"
-			      in started["r"].log())
+			until("d: R was not sent the second of the group's, both", lambda:
+			      started["r"].log().count("another of its writer's hosts sent the same") == 2)
+			if lines("r", "@crew", "crewdeleted"):
+				raise failed("d: a line R deleted came back with its second copy")
+			# WHAT L SAYS OF ITS COPY, by its own id, is taken at R as of the one R has.
+			for who in ("l", "r"):
+				does(who, "set setting host message/unsend on")
+			has = {who: named(who, "crewbothofus") for who in ("l", "r")}
+			if has["l"] == has["r"]:
+				raise failed("d: L and R have the group's line under one id, so nothing of two is tried")
+			does("l", "add message @crew out %s fzn:edit/%s%%20crewchanged" % (line_id(44), has["l"]))
+			until(lambda: "d: L's change of its copy did not come to R as of R's: %s" % does("r", "list message @crew"),
+			      lambda: "fzn:edit/%s%%20crewchanged" % has["r"] in does("r", "list message @crew"))
 			start("n")
 			does("n", "add message rae out %s after" % line_id(43))
 			until("d: N and R do not speak", lambda: lines("r", "nan", "after"))
@@ -300,7 +320,17 @@ def main(argv):
 			                       ("l", "rae", "bothofus"), ("n", "@" + crew, "crewbothofus"), ("l", "@" + crew, "crewbothofus")):
 				if len(lines(who, key, word)) != 1:
 					raise failed("d: %s has %r %d times" % (who, word, len(lines(who, key, word))))
-			print("livecheck: d: two devices that did not hear of each other both sent it, and it is one line everywhere")
+			# ONE ID AT BOTH, and what R says of its own is of it; then L takes the line back.
+			until(lambda: "d: N and L list the group's line as %s and %s" % (named("n", "crewbothofus"), named("l", "crewbothofus")),
+			      lambda: named("n", "crewbothofus") == named("l", "crewbothofus"))
+			does("r", "add message @crew out %s fzn:react/%s%%20yes" % (line_id(45), has["r"]))
+			for who in ("n", "l"):
+				until(lambda: "d: R's sign is not of the line as %s lists it" % who,
+				      lambda: "fzn:react/%s%%20yes" % named(who, "crewbothofus") in does(who, "list message @crew"))
+			does("l", "remove message @crew " + named("l", "crewbothofus"))
+			until("d: the line L took back stands at R", lambda: not lines("r", "@crew", "crewbothofus"))
+			print("livecheck: d: two devices that did not hear of each other both sent it, and it is one line everywhere, "
+			      "changed, answered and taken back as one")
 
 			# e: LATE, over the two minutes from which it is said.
 			due = soon(8)
@@ -334,19 +364,33 @@ def main(argv):
 				write("n", "rae", 61, soon(7200), "intwohours")
 				set_clock(86400)
 				until(lambda: "f: N does not say it waits for the clock: %s" % rows("n"),
-				      lambda: rows("n")["3c"][0] == "clock" and rows("n")["3d"][0] == "clock", 20.0)
+				      lambda: [rows("n").get(k, ("sent",))[0] for k in ("3c", "3d")] == ["clock", "clock"], 20.0)
 				log = started["n"].log()
-				if "clock was put 864" not in log or "nobody has said that it is right" not in log:
+				if "clock was put 864" not in log or "lines written for a time wait 864" not in log:
 					raise failed("f: N's log does not say its clock was put forward and that lines wait for it")
 				time.sleep(5.0)
 				if lines("n", "rae", "notadayearly"):
 					raise failed("f: a line was sent a day early by a clock put forward")
-				# PUT BACK, and R's word that it is right: it goes at its time.
-				set_clock(0)
+				# STARTED ANEW, it is as far ahead; and R, back on, says so. It goes at its time by R, and
+				# not before; the one in two hours, due a day ago by N's own clock, does not.
+				stop("n")
+				start("n", faked=True)
 				start("r")
-				once("f", "nan", "notadayearly", due)
-				if rows("n").get("3d", ("",))[0] != "waiting":
-					raise failed("f: a line two hours off is %r" % (rows("n"),))
+				until("f: R was never asked the time", lambda: keys["r"] in said("n", "list offset"), 60.0)
+				until(lambda: "f: started anew, or with R's word that it is a day ahead, N says %r" % (rows("n"),),
+				      lambda: rows("n").get("3d", ("",))[0] == "clock", 60.0)
+				if time.time() * 1000 < due - 2000 and lines("n", "rae", "notadayearly"):
+					raise failed("f: started anew it was sent early")
+				# STAMPED BY N'S CLOCK, a day ahead, as any line it sends is; come at its time by ours.
+				once("f", "nan", "notadayearly", due, late=86400.0 + 120.0)
+				if time.time() * 1000 < due:
+					raise failed("f: a line came before its time")
+				if rows("n").get("3d", ("",))[0] != "clock" or lines("n", "rae", "intwohours"):
+					raise failed("f: by a clock a day ahead a line two hours off is %r" % (rows("n"),))
+				# PUT BACK, it waits for its time and no longer for the clock.
+				set_clock(0)
+				until(lambda: "f: put back, a line two hours off is %r" % (rows("n"),),
+				      lambda: rows("n").get("3d", ("",))[0] == "waiting", 60.0)
 				does("n", "remove message rae later " + line_id(61))
 				stop("n")
 				start("n")
