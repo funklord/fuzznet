@@ -2101,6 +2101,56 @@ static void test_mutes(void)
 	      "a mute for a minute was not said in words");
 }
 
+/* MUTED ON EVERY HOST OF THIS USER'S, sec 2180: in binary with how long, by its verb
+ * where binary is none, and of a node of before it on its own host alone, which is
+ * said, as is a host's own mutes being all it has. */
+static void test_mute_all(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok", "ok unchanged", "ok 1 0 " "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "malformed set WHAT", "ok",
+		              "malformed remove WHAT", "ok" },
+		            0, 7, 0, { { 0 } } };
+	uint8_t key[32], keys[2][24], row[24];
+	unsigned long long until = 0;
+	unsigned span = 0;
+	size_t count = 0, i;
+	int here = 7;
+
+	memset(key, 0x77, sizeof(key));
+	memset(row, 0xa0, sizeof(row));
+	memset(&b, 0, sizeof(b));
+	for (i = 0; i < 2u; i++)
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	rest_row8(&b, 2, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_mute_all(&c, key, 1, 3600u, &here) == FZN_RPC_OK && here == 0 && b.asked_len[0] == 31u && b.asked[0][1] == 0xaa
+	              && b.asked[0][25] == 0x77 && b.asked[0][26] == 1u && b.asked[0][29] == 0x0e && b.asked[0][30] == 0x10,
+	      "a mute of every host was not asked in binary");
+	CHECK(fzn_rpc_mute_all(&c, key, 0, 60u, NULL) == FZN_RPC_OK && b.asked[1][26] == 0u && b.asked[1][30] == 0u,
+	      "a mute of every host was not lifted in binary");
+	CHECK(fzn_rpc_muted_here_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][23] == 0xa0 && b.asked[2][1] == 0xab,
+	      "what is muted on one host alone was not asked in binary");
+	CHECK(fzn_rpc_mute_all(&c, key, 1, FZN_RPC_MUTE_FOR_MAX + 1u, &here) == FZN_RPC_ERR_MALFORMED, "a mute longer than a year was asked for");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 8u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_mute_all(&c, key, 1, 60u, &here) == FZN_RPC_OK && here == 0 && !strncmp(s.asked[0], "set mute 7777", 13)
+	              && strlen(s.asked[0]) == 9u + 48u + 7u && !strcmp(s.asked[0] + 57, " for 60")
+	              && fzn_rpc_mute_all(&c, key, 0, 0u, &here) == FZN_RPC_OK && here == 0 && strlen(s.asked[1]) == 12u + 48u
+	              && fzn_rpc_muted_here_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0xcd
+	              && !strcmp(s.asked[2], "list muted-here 0"),
+	      "a mute of every host was not said by its verbs");
+	CHECK(fzn_rpc_mute_all(&c, key, 1, 60u, &here) == FZN_RPC_OK && here == 1
+	              && sscanf(s.asked[4], "set setting host message/mute/%*48[7] until %llu for %u", &until, &span) == 2 && span == 60u,
+	      "of a node of before, a mute was not made on its own host, or not said to be");
+	CHECK(fzn_rpc_mute_all(&c, key, 0, 0u, &here) == FZN_RPC_OK && here == 1 && !strncmp(s.asked[6], "remove setting host message/mute/7777", 37),
+	      "of a node of before, a mute was not lifted on its own host");
+}
+
 static void test_rest_messages_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -9369,6 +9419,7 @@ int main(void)
 	test_names();
 	test_away();
 	test_mutes();
+	test_mute_all();
 	test_rest_contacts_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();

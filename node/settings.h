@@ -282,6 +282,16 @@ fzn_node_settings_err_t fzn_node_settings_write(const fzn_node_settings_t *ns,
                                                 const uint8_t *key, size_t key_len, int set,
                                                 const uint8_t *value, size_t value_len);
 
+/* THE SAME, at a version later than `after` too: a word that has to stand over one
+ * another host wrote in a cell of its own, whatever this host's clock says (sec
+ * 2180). MALFORMED where nothing is later. */
+fzn_node_settings_err_t fzn_node_settings_write_after(const fzn_node_settings_t *ns,
+                                                      fzn_scope_t scope,
+                                                      const uint8_t about[FZN_SUBJECT_LEN],
+                                                      const uint8_t *key, size_t key_len, int set,
+                                                      const uint8_t *value, size_t value_len,
+                                                      uint64_t after);
+
 /* THE SAME, as `set setting` writes: the change recorded for a decision made
  * apart (sec 895) too. At once, where the verb may hold a cell written again
  * within its window (sec 1034): for a caller whose `ok` has to be true when

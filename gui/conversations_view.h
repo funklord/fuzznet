@@ -107,7 +107,8 @@ public:
 	int contacts_count() const;
 	int groups_count() const;
 	size_t unread_total() const;
-	/* MUTED ON THIS DEVICE, sec 1766, from a row's menu: its lines are listed
+	/* MUTED, sec 1766, from a row's menu, on every device of the user's or on this one
+	 * alone, which the row then says (sec 2180): its lines are listed
 	 * and counted on its row as ever, dimmed, and are none of `unread_total`,
 	 * which is what asks for a person's attention. `muted` is for a host that
 	 * notifies, to ask before it does: NAME or `@NAME`. MUTED FOR A TIME, sec
@@ -252,6 +253,7 @@ private:
 		/* ITS UNREAD LINES THAT NAME THIS USER, sec 2156, and how many of them
 		 * are told though it is muted. */
 		size_t named = 0, named_told = 0;
+		bool muted_here = false; /* on this device alone, sec 2180 */
 		uint32_t muted_left = 0; /* what is left of it, in seconds; 0 for good (sec 2153) */
 		bool pinned = false, marked = false; /* at the top; marked unread by hand (sec 2145) */
 		bool away = false; /* put away, sec 2168 */

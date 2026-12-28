@@ -70,3 +70,5 @@ message named         0A B9
 message named_row     0A BA AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 00 00 01 8B CF E5 68 00 01
 message readers       0A BB 03 62 6F 62
 message reader_row    0A BC AB AB AB AB AB AB AB AB 00 00 01 8B CF E5 68 00 00 00 01 8B CF E5 6B E8 03 62 6F 62
+message mute_all      0A AA AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01 00 00 0E 10
+message muted_here    0A AB

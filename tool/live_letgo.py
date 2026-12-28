@@ -240,6 +240,8 @@ def main(argv):
 			      lambda: said("c", "get message %s fade" % crew).split()[1:3] == ["0", "12"])
 			until(lambda: "f: L does not do the same: %s" % said("l", "get message %s fade" % crew),
 			      lambda: said("l", "get message %s fade" % crew).split()[1:3] == ["12", "12"])
+			# PUT AWAY, and brought back by a line that then goes: back all the same (sec 2180).
+			does("n", "set away " + gid)
 			does("n", "add message %s out %s fromnnn" % (crew, "f1" * 16))
 			does("c", "add message %s out %s fromccc" % (crew, "f2" * 16))
 			until(lambda: "f: C has not both: %s" % texts("c"), lambda: {"fromnnn", "fromccc"} <= set(texts("c")))
@@ -249,6 +251,12 @@ def main(argv):
 				      lambda: texts(who) == ["fzn:fade/12", "secondofall"])
 				if words_in(who, "fromnnn") or words_in(who, "fromccc"):
 					raise failed("f: %s holds the words of a line past its time" % who)
+			for who in ("n", "l"):
+				until(lambda: "f: %s says of the group put away: %s" % (who, said(who, "list away")),
+				      lambda: said(who, "list away") == "ok 0 0")
+			words = [said(who, "get setting here message/away/" + gid[:48]) for who in ("n", "l")]
+			if not any(" back%20" in w for w in words):
+				raise failed("f: brought back by a line that is gone, and neither host said so: %r" % words)
 			if not {"fromnnn", "fromccc", "secondofall", "firstofall"} <= set(texts("c")):
 				raise failed("f: C's lines went by N's word: %s" % texts("c"))
 			does("c", "set message %s fade 5" % crew)

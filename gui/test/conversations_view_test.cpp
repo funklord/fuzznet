@@ -147,6 +147,11 @@ static QStringList marks_asked;
  * asked. */
 static unsigned bob_left, bob_for;
 
+/* ON EVERY DEVICE OR ON THIS ONE ALONE, sec 2180: whether his mute is this
+ * device's; heard here while the others are quiet; and a node of before, which
+ * mutes on its own alone. */
+static int bob_here, bob_heard, no_mute_all;
+
 /* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
 static int dan_asked;
 
@@ -264,22 +269,36 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 			bob_fade = (unsigned)strtoul(strstr(line, " fade") + 5, nullptr, 10);
 		return line[0] == 's' ? (size_t)snprintf(reply, cap, "ok\n") : (size_t)snprintf(reply, cap, "ok %u 0 0\n", bob_fade);
 	}
+	if (no_mute_all && (strstr(line, "muted-here") || !strncmp(line, "set mute ", 9) || !strncmp(line, "remove mute ", 12)))
+		return (size_t)snprintf(reply, cap, "malformed list WHAT\n");
+	if (!strcmp(line, "list muted-here 0"))
+		return bob_here ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (!strncmp(line, "set mute " BOB_24, 57) || !strncmp(line, "remove mute " BOB_24, 60)) {
+		const bool set = line[0] == 's';
+		bob_for = set && line[57] ? (unsigned)strtoul(line + 62, nullptr, 10) : 0u;
+		bob_muted = set && !bob_for;
+		bob_left = bob_for;
+		bob_here = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (bob_left && !strcmp(line, "list mutes 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 %s,%u %048d,0\n", BOB_24, bob_left, 7);
 	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
 	    && sscanf(line + 4 + sizeof MUTE_BOB - 1, " until %*u for %u", &bob_for) == 1) {
 		bob_left = bob_for;
+		bob_here = 1;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "list muted 0"))
 		return bob_muted ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strncmp(line, "set ", 4) && !strncmp(line + 4, MUTE_BOB, sizeof MUTE_BOB - 1)
 	    && !strcmp(line + 4 + sizeof MUTE_BOB - 1, " on")) {
-		bob_muted = 1;
+		bob_muted = bob_here = 1;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strncmp(line, "remove ", 7) && !strcmp(line + 7, MUTE_BOB)) {
-		bob_muted = 0;
+		bob_heard += !bob_here;
+		bob_muted = bob_here = 0;
 		bob_left = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -615,7 +634,7 @@ int main(int argc, char **argv)
 	              && !v.actions(0, 0).contains("Unmute") && v.actions(1, 0).contains("Mute: for a week")
 	              && v.act(0, 0, "Mute") && bob_muted && v.muted("bob") && !v.muted("@family")
 	              && v.unread_total() == 0 && v.shown().value(1).contains("(2 unread)")
-	              && v.status() == "bob is muted on this device.",
+	              && v.status() == "bob is muted on all your devices." && !bob_here,
 	      "a conversation muted still asked for attention, or lost its count");
 	CHECK(v.actions(0, 0).contains("Unmute") && v.act(0, 0, "Unmute") && !bob_muted && v.unread_total() == 2,
 	      "a conversation was not unmuted");
@@ -677,12 +696,31 @@ int main(int argc, char **argv)
 			v.set_now(m.now);
 			CHECK(v.actions(0, 0).contains(m.action) && v.act(0, 0, m.action) && bob_for == m.s && v.muted("bob")
 			              && v.unread_total() == 0 && v.actions(0, 0).contains("Unmute")
-			              && v.status() == QStringLiteral("bob is muted until %1 on this device.").arg(m.until)
+			              && v.status() == QStringLiteral("bob is muted until %1 on all your devices.").arg(m.until)
 			              && v.shown().value(1).endsWith(QStringLiteral("{muted until %1}").arg(m.until)),
 			      m.action);
 			CHECK(v.act(0, 0, "Unmute") && !v.muted("bob") && v.unread_total() == 2, "a mute for a time was not lifted");
 		}
 		v.set_now(NOW);
+		/* ON THIS DEVICE ALONE, sec 2180, and said on the row; muted on all of them,
+		 * heard on this one; and of a node of before, on its own, which is said. */
+		CHECK(v.actions(0, 0).contains("Mute: On this device only: for an hour") && v.act(0, 0, "Mute: On this device only: for an hour")
+		              && bob_here && bob_for == 3620u && v.muted("bob") && v.shown().value(1).endsWith("{muted here until 00:47}")
+		              && v.status() == "bob is muted here until 00:47." && !v.actions(0, 0).contains("Unmute on this device only")
+		              && v.act(0, 0, "Unmute") && !v.muted("bob"),
+		      qPrintable("a mute of this device alone was not made or not said: " + v.status() + v.shown().value(1)));
+		CHECK(v.act(0, 0, "Mute: On this device only: until I unmute it") && bob_here && v.shown().value(1).endsWith("{muted here}")
+		              && v.status() == "bob is muted on this device only." && v.act(0, 0, "Unmute"),
+		      qPrintable("a mute for good of this device alone was not made or not said: " + v.status()));
+		bob_heard = 0;
+		CHECK(v.act(0, 0, "Mute") && v.shown().value(1).endsWith("{muted}") && v.act(0, 0, "Unmute on this device only")
+		              && bob_heard == 1 && v.status() == "bob is not muted on this device.",
+		      qPrintable("one muted on every device was not heard on this one alone: " + v.status()));
+		no_mute_all = 1;
+		CHECK(v.act(0, 0, "Mute") && bob_here && v.muted("bob") && v.status() == "bob is muted on this device only."
+		              && v.act(0, 0, "Unmute") && !v.muted("bob"),
+		      qPrintable("of a node of before, a mute was not said to be of its own device: " + v.status()));
+		no_mute_all = 0;
 		/* ENDED BY ITSELF: asked again as it does, with nothing else said. */
 		bob_left = 1;
 		CHECK(v.refresh() && v.muted("bob"), "a mute with a second left was none");
@@ -706,7 +744,7 @@ int main(int argc, char **argv)
 	 * to, gone as the conversation is opened and asked for nothing else. */
 	CHECK(v.shown().value(1).startsWith("  bob") && v.actions(0, 1).contains("Pin to the top") && v.act(0, 1, "Pin to the top")
 	              && dan_pinned && v.shown().value(1).startsWith("  dan") && v.shown().value(1).endsWith("{pinned}")
-	              && v.status() == "dan stays at the top on this device.",
+	              && v.status() == "dan stays at the top on all your devices.",
 	      "a conversation kept at the top did not stand first, or did not say why");
 	CHECK(v.actions(0, 0).contains("Mark unread") && !v.actions(0, 1).contains("Mark unread")
 	              && v.act(0, 0, "Mark unread") && dan_marked && v.unread_total() == 3
@@ -866,9 +904,9 @@ int main(int argc, char **argv)
 		fzn_test_heard().clear();
 		CHECK(v.act(0, 0, "Mute"), "bob was not muted again");
 		waited.start();
-		while (!fzn_test_heard().contains("bob is muted on this device.") && waited.elapsed() < 3000)
+		while (!fzn_test_heard().contains("bob is muted on all your devices.") && waited.elapsed() < 3000)
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-		CHECK(fzn_test_heard() == QStringList({ "bob is muted on this device." }),
+		CHECK(fzn_test_heard() == QStringList({ "bob is muted on all your devices." }),
 		      "the answer to muting bob was not said to a screen reader, or said more than once");
 		(void)v.act(0, 0, "Unmute");
 		v.hide();
@@ -1170,7 +1208,7 @@ int main(int argc, char **argv)
 	 * family's each fit 320 by 460, every entry `actions` gives once in it, what is
 	 * chosen seldom under More, and who is in the group under its own. */
 	{
-		static QStringList top, all;
+		static QStringList top, all, under_mute;
 		static QSize widest;
 		static int tallest;
 		QTreeWidget *rows = v.findChild<QTreeWidget *>();
@@ -1181,6 +1219,7 @@ int main(int argc, char **argv)
 		for (int g = 0; rows && g < 2; g++) {
 			top.clear();
 			all.clear();
+			under_mute.clear();
 			widest = QSize();
 			tallest = 0;
 			rows->setCurrentItem(rows->topLevelItem(g)->child(0));
@@ -1192,10 +1231,12 @@ int main(int argc, char **argv)
 						all << a->data().toString();
 				QList<QMenu *> each = menu->findChildren<QMenu *>();
 				for (QMenu *m : each << menu) {
+					for (QAction *a : m->title() == "Mute" ? m->actions() : QList<QAction *>())
+						under_mute << a->text();
 					widest = widest.expandedTo(m->sizeHint());
-					if (qEnvironmentVariableIsSet("FZN_SHOT_DIR") && (m == menu || m->title() == "More")) {
+					if (qEnvironmentVariableIsSet("FZN_SHOT_DIR") && (m == menu || m->title() == "More" || m->title() == "Mute")) {
 						m->resize(m->sizeHint());
-						fzn_test_shot(m, m == menu ? (top.contains("Call everyone") ? "conversations_menu_group" : "conversations_menu")
+						fzn_test_shot(m, m->title() == "Mute" ? "conversations_menu_mute" : m == menu ? (top.contains("Call everyone") ? "conversations_menu_group" : "conversations_menu")
 						                           : (top.contains("Call everyone") ? "conversations_menu_group_more" : "conversations_menu_more"));
 					}
 				}
@@ -1211,7 +1252,8 @@ int main(int argc, char **argv)
 			CHECK(tallest <= 10 && widest.width() <= 320 && widest.height() <= 460,
 			      qPrintable(QStringLiteral("a row's menu is %1 by %2 with %3 rows: ").arg(widest.width()).arg(widest.height()).arg(tallest) + top.join('|')));
 			CHECK(top.contains("More") && top.last() == "More" && !top.contains("Clear chat") && !top.contains("Read marks")
-			              && top.contains("Send a file...") && top.contains("Mute") && top.contains("Change the members") == (g == 1),
+			              && top.contains("Send a file...") && top.contains("Mute") && top.contains("Change the members") == (g == 1) && !under_mute.isEmpty()
+			              && under_mute.contains("On this device only") && under_mute.size() == 6,
 			      qPrintable("what is chosen often was not at hand, or the rest was: " + top.join('|')));
 		}
 		family_named = family_timed = 0;

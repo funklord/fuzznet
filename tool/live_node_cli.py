@@ -557,6 +557,15 @@ def main(argv):
 			                             code=2).stderr:
 				raise failed("i: a time that is none was taken")
 			cli(prog, ["message-unmute", "--to-group", "family"] + at)
+			# ON THIS DEVICE ONLY, sec 2180: said and listed so; muted on all of them, heard on this one.
+			for argv, says, lists in ((["message-mute", "--here"], "@family is muted on this device", "(this device only)"),
+			                          (["message-mute"], "@family is muted on all your devices", ""),
+			                          (["message-unmute", "--here"], "@family is not muted on this device", None),
+			                          (["message-unmute"], "@family is not muted on any of your devices", None)):
+				said = cli(prog, argv[:1] + ["--to-group", "family"] + argv[1:] + at).stdout.strip()
+				line = [ln for ln in cli(prog, ["message-muted"] + at).stdout.splitlines() if ln.startswith("@family")]
+				if said != says or (line != [] if lists is None else len(line) != 1 or ("(this device only)" in line[0]) != bool(lists)):
+					raise failed("i: %s: %r, listed %r" % (" ".join(argv), said, line))
 			# KEPT AT THE TOP, sec 2145: a group, listed with its key and let go;
 			# what is muted is not in it, nor it in what is muted.
 			if "(nothing pinned)" not in cli(prog, ["message-pinned"] + at).stdout:

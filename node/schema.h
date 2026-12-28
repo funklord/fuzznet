@@ -76,7 +76,8 @@ size_t fzn_node_schema_row(const fzn_schema_entry_t *e, char *out, size_t cap);
  * 1 (critical) to 8 (trace), or 0 for neither. */
 int fzn_node_schema_log_level(const uint8_t *value, size_t len);
 
-/* A CONVERSATION'S MUTE, `message/mute/KEY`, sec 2153: `on`, for good; `off`;
+/* A CONVERSATION'S MUTE, `message/mute/KEY` and `message/muteall/KEY`, secs 2153
+ * and 2180: `on`, for good; `off`;
  * or `until T for S`, T seconds since 1970 and S how many it was asked for.
  * 1 for a mute, `*until` 0 for good; 0 for `off`; -1 for neither. */
 #define FZN_NODE_MUTE_FOR_MAX 31622400u	/* a year and a day */

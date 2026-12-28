@@ -565,6 +565,7 @@ def main(argv):
 				for who in ("a1", "a2"):
 					polled(who, "list message " + keys["b"], lambda g: ident in g, "never held B's line")
 			expect(socks["a2"], "a2", "set setting host message/pin/%s on" % short, "ok")
+			polled("a1", "list pinned", lambda g: g.split() == ["ok", "1", "0", short], "never at the top on A1")
 			expect(socks["a1"], "a1", "set away " + keys["b"], "ok")
 			put_away("a1", 1, "put away and not so on A1")
 			put_away("a2", 1, "put away on A1 and never on A2")
@@ -573,8 +574,10 @@ def main(argv):
 			b_says("d5" * 16, "anybody%20there")
 			put_away("a1", 0, "still away on A1 after B's line")
 			put_away("a2", 0, "still away on A2 after B's line")
-			if said("a2", "list pinned").split() != ["ok", "1", "0", short]:
-				raise failed("d5: back, B is not at the top on A2 as before: %r" % said("a2", "list pinned"))
+			# NOT AT THE TOP TOO: putting it away took it down, on both.
+			for who in ("a1", "a2"):
+				if said(who, "list pinned") != "ok 0 0":
+					raise failed("d5: back, and at the top on %s: %r" % (who.upper(), said(who, "list pinned")))
 			expect(socks["a2"], "a2", "set away " + keys["b"], "ok")
 			expect(socks["a2"], "a2", "set setting host message/mute/%s on" % short, "ok")
 			put_away("a1", 1, "put away on A2 and never on A1")
@@ -586,6 +589,103 @@ def main(argv):
 			put_away("a2", 0, "brought back on A1 and never on A2")
 			expect(socks["a2"], "a2", "remove setting host message/mute/" + short, "ok")
 			print("livecheck: d5: put away on one of A's hosts, away on both until B wrote; muted on one, it stayed there")
+
+			# d6: WHAT A PERSON SAYS OF A CONVERSATION FOLLOWS THEM, sec 2180: at the
+			# top, unread and muted, said and lifted on either host and so on both,
+			# the later word standing though A2's clock is not A1's; a mute of one
+			# device stays there, and one told to be heard is; what a device marked
+			# lost here said counts for nothing until it is found.
+			def marked(what, noun, a1, a2):
+				for who, on in (("a1", a1), ("a2", a2)):
+					polled(who, "list " + noun, lambda g: g.split() == (["ok", "1", "0", short] if on else ["ok", "0", "0"]),
+					       "d6 to d9: " + what)
+			for noun, part in (("pinned", "pin"), ("marked", "unread")):
+				mark = "message/%s/%s" % (part, short)
+				for who, line, on in (("a1", "set setting host %s on", 1), ("a2", "remove setting host %s", 0),
+				                      ("a2", "set setting host %s on", 1), ("a1", "remove setting host %s", 0),
+				                      ("a1", "set setting host %s on", 1), ("a2", "set setting host %s off", 0)):
+					expect(socks[who], who, line % mark, "ok")
+					marked("%r on %s" % (line % part, who.upper()), noun, on, on)
+			own = "message/mute/" + short
+			for who, line, a1, a2, here in (("a2", "set mute %s for 3600" % short, 1, 1, ()),
+			                                ("a2", "remove setting host " + own, 1, 0, ()),
+			                                ("a1", "remove mute " + short, 0, 0, ()),
+			                                ("a1", "set mute " + short, 1, 1, ()),
+			                                ("a2", "remove mute " + short, 0, 0, ()),
+			                                ("a2", "set setting host %s on" % own, 0, 1, ("a2",)),
+			                                ("a1", "set mute " + short, 1, 1, ()),
+			                                ("a1", "remove mute " + short, 0, 1, ("a2",)),
+			                                ("a2", "remove mute " + short, 0, 0, ())):
+				expect(socks[who], who, line, "ok")
+				marked("%r on %s" % (line, who.upper()), "muted", a1, a2)
+				marked("%r on %s, by its own" % (line, who.upper()), "muted-here", "a1" in here, "a2" in here)
+			print("livecheck: d6: at the top, unread and muted on either of A's hosts and so on both; muted on one alone")
+
+			# THE HOLE sec 2168 left: A2, off while B's line brought B back on A1 and
+			# A1 let that line go, never held it, and has B back too.
+			expect(socks["a1"], "a1", "set away " + keys["b"], "ok")
+			put_away("a2", 1, "put away on A1 and never on A2")
+			started["a2"].stop()
+			ident = "d7" * 16
+			expect(socks["b1"], "b1", "add message %s out %s for%%20a%%20moment" % (keys["a"], ident), "ok")
+			polled("a1", "list message " + keys["b"], lambda g: ident in g, "never held B's line")
+			expect(socks["a1"], "a1", "remove message %s here in %s" % (keys["b"], ident), "ok")
+			put_away("a1", 0, "away again on A1 once the line that brought it back was let go")
+			up("a2")
+			put_away("a2", 0, "still away on A2, which never held the line that brought it back")
+			if ident in said("a2", "list message " + keys["b"]):
+				raise failed("d7: the line let go on A1 is on A2")
+			print("livecheck: d7: brought back by a line one host never held, away on neither")
+
+			# d9: AT THE TOP ON A1 AND PUT AWAY ON A2, neither knowing of the other: away,
+			# and not at the top too; and at the top once B's line has it back.
+			started["a2"].stop()
+			expect(socks["a1"], "a1", "set setting host message/pin/%s on" % short, "ok")
+			started["a1"].stop()
+			up("a2")
+			expect(socks["a2"], "a2", "set away " + keys["b"], "ok")
+			if said("a2", "list pinned") != "ok 0 0":
+				raise failed("d9: fixture: A2 knew of A1's pin")
+			up("a1")
+			put_away("a1", 1, "never put away on A1")
+			polled("a2", "get setting host=%s message/pin/%s" % (said("a1", "get identity").split()[1], short),
+			       lambda g: g.endswith(" on"), "never heard of A1's pin")
+			for who in ("a1", "a2"):
+				if said(who, "list pinned") != "ok 0 0":
+					raise failed("d9: put away, and at the top on %s" % who.upper())
+			b_says("d9" * 16, "back%20again")
+			marked("back by B's line", "pinned", 1, 1)
+			expect(socks["a1"], "a1", "remove setting host message/pin/" + short, "ok")
+			marked("let go on A1", "pinned", 0, 0)
+			print("livecheck: d9: put away on one, at the top on the other, neither knowing: away, then at the top")
+
+			# d8: A2 LOST: what it said last is not A1's to follow; found, it is.
+			# A1'S OWN LAST WORD of the unread mark is that there is none: without A2's, that stands.
+			for line in ("set setting host message/unread/%s on", "remove setting host message/unread/%s"):
+				expect(socks["a1"], "a1", line % short, "ok")
+				marked("said by A1 itself", "marked", line[0] == "s", line[0] == "s")
+			for line in ("set setting host message/pin/%s on" % short, "set mute " + short, "set away " + keys["b"],
+			             "set setting host message/unread/%s on" % short):
+				expect(socks["a2"], "a2", line, "ok")
+			nouns = ("away", "marked", "muted")
+			for noun in nouns:
+				marked("said on A2", noun, 1, 1)
+			a2 = said("a2", "get identity").split()[1]
+			got = said("a1", "add lost %s none" % a2)
+			if not got.startswith("ok"):
+				raise failed("d8: A1 answered %r of A2 lost or found" % got)
+			for noun in nouns:
+				polled("a1", "list " + noun, lambda g: g.split() == ["ok", "0", "0"], "d8: said by A2, which is lost")
+			got = said("a1", "remove lost " + a2)
+			if not got.startswith("ok"):
+				raise failed("d8: A1 answered %r of A2 lost or found" % got)
+			for noun in nouns:
+				polled("a1", "list " + noun, lambda g: short in g.split(), "d8: said by A2, which was found")
+			for line in ("remove away " + keys["b"], "remove mute " + short, "remove setting host message/unread/" + short):
+				expect(socks["a1"], "a1", line, "ok")
+			for noun in nouns:
+				marked("lifted on A1", noun, 0, 0)
+			print("livecheck: d8: what a device said counts for nothing while it is marked lost")
 
 			# e: B removed by A; nothing of B's after reaches A.
 			expect(socks["a1"], "a1", "remove contact " + NAME["b"], "ok")

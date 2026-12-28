@@ -421,6 +421,7 @@ static const struct {
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
 	{ "message/mute/", mute_check },          { "message/away/", away_check },
+	{ "message/muteall/", mute_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },

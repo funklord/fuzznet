@@ -282,17 +282,19 @@ registry node {
 	"message/fade/" : text [min_size = 3, max_size = 192, scope = estate, display = verb]
 		"how long one conversation's lines stay on this user's devices, named by its key's first 24 bytes in hex: SECONDS@SINCE, each until the next, 0 for as long as they are kept; by `message-fade`";
 	"message/mute/" : text [min_size = 1, max_size = 40, scope = host]
-		"a conversation that asks for no attention, named by its key's first 24 bytes in hex: on this host: its lines come as ever, and no program here notifies of them; on, off, or until T for S: seconds since 1970, and how many it was asked for";
+		"a conversation that asks for no attention on this host alone, named by its key's first 24 bytes in hex: its lines come as ever, and no program here notifies of them; on, off, or until T for S: seconds since 1970, and how many it was asked for";
+	"message/muteall/" : text [min_size = 1, max_size = 40, scope = host]
+		"a conversation that asks for no attention on any device of this user's, named by its key's first 24 bytes in hex: on, off, or until T for S, as message/mute/ has it; of what this user's hosts say the latest stands on all of them, unless the host it is asked of was told off by its own message/mute/ since; written by `set mute` and `remove mute`";
 	"message/named" : flag [default = "on", scope = estate | host]
 		"tell this user when a line in a muted group names them, in every group with no choice of its own; on unless chosen";
 	"message/named/" : flag [scope = estate | host]
 		"the same for one group, named by its id's first 24 bytes in hex: on or off whatever message/named says; unset, it follows";
 	"message/pin/" : flag [scope = host]
-		"a conversation kept at the top of the list, named by its key's first 24 bytes in hex, on this host";
+		"a conversation kept at the top of the list, named by its key's first 24 bytes in hex: of what this user's hosts say the latest stands on all of them";
 	"message/away/" : text [min_size = 6, max_size = 128, scope = host]
 		"a conversation put away, out of the list with its lines kept, named by its key's first 24 bytes in hex: away T after A of KEY, or back T, T when it was said, in ms, and A when the newest line from another that was there then was written; of what this user's hosts say the latest T stands on all of them, and a line from another after A brings it back unless it is muted; written by `set away` and `remove away`";
 	"message/unread/" : flag [scope = host]
-		"a conversation marked unread by hand, named by its key's first 24 bytes in hex, on this host: to be come back to, whatever was read of it; a window lets it go as the conversation is opened";
+		"a conversation marked unread by hand, named by its key's first 24 bytes in hex, the latest of what this user's hosts say standing on all of them: to be come back to, whatever was read of it; a window lets it go as the conversation is opened";
 	"message/pictures" : flag [default = "on", scope = estate | host]
 		"fetch a picture or a voice message a contact sends, of at most 8 MiB, once its conversation is opened here, so it is there without being asked for";
 	"message/pictures-whole" : flag [default = "off", scope = estate | host]

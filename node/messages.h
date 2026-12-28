@@ -192,6 +192,10 @@ typedef struct fzn_node_messages {
 	 * muted, sec 2156: the host's, from its settings; NULL tells of each. */
 	int (*tells_named)(void *ctx, const uint8_t group[FZN_PUBKEY_LEN]);
 	void *tells_named_ctx;
+	/* A LINE OF `contact` IS ABOUT TO BE LET GO, or all of them, for this user (sec
+	 * 2180). NULL for nobody to tell. */
+	void (*letting_go)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+	void *letting_go_ctx;
 	/* WHETHER THIS USER HAS UNSEND ON, sec 1284: the holder's, off unless
 	 * chosen. On, this user may take back a line of its own within an hour
 	 * (`remove message`), and its node honours a contact's taking back of

@@ -4530,11 +4530,15 @@ static void test_said_after(void)
 	memset(&from, 0, sizeof(from));
 	from.after = clock_ms;
 	CHECK(said_since(&from, "nabs") == 0 && said_read == 0u, "a line before the time was asked of");
-	/* WHAT IS CLEARED WAS SAID ALL THE SAME, sec 2159: put away and then cleared, a
-	 * conversation is as it was put away. */
-	CHECK(fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK
-	              && all_of(&A, X) == 0u && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms,
-	      "a conversation cleared had nothing said in it, or something new");
+	/* WHAT WAS LET GO IS NOT SAID, sec 2180: a host it never came to has no other answer, and
+	 * put away and then cleared, a conversation has nothing newer than it had. */
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 8u, "older") && ++clock_ms && write_line(&A, X, FZN_MESSAGE_IN, 9u, "newest")
+	              && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms && let_go_n(&A, FZN_MESSAGE_IN, 9u)
+	              && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms - 1u,
+	      "a line let go was still the last thing said");
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && all_of(&A, X) == 0u
+	              && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == 0u,
+	      "a conversation cleared had something said in it");
 	clock_ms = was;
 }
 

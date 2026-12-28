@@ -504,6 +504,16 @@ fzn_node_settings_err_t fzn_node_settings_write(const fzn_node_settings_t *ns,
                                                 const uint8_t *key, size_t key_len, int set,
                                                 const uint8_t *value, size_t value_len)
 {
+	return fzn_node_settings_write_after(ns, scope, about, key, key_len, set, value, value_len, 0u);
+}
+
+fzn_node_settings_err_t fzn_node_settings_write_after(const fzn_node_settings_t *ns,
+                                                      fzn_scope_t scope,
+                                                      const uint8_t about[FZN_SUBJECT_LEN],
+                                                      const uint8_t *key, size_t key_len, int set,
+                                                      const uint8_t *value, size_t value_len,
+                                                      uint64_t after)
+{
 	static uint8_t buf[ROW_MAX];
 	uint8_t bytes[FZN_SETTING_MAX], cell[FZN_SUBJECT_LEN];
 	fzn_setting_rank_t rank;
@@ -522,7 +532,11 @@ fzn_node_settings_err_t fzn_node_settings_write(const fzn_node_settings_t *ns,
 	 * THAN THE CLOCK, sec 549: a clear is forgotten here once the window
 	 * has passed, and a write after that must still supersede it on a
 	 * node that has not forgotten it yet. */
+	if (after == UINT64_MAX)
+		return FZN_NODE_SETTINGS_MALFORMED;
 	version = ns->now();
+	if (version <= after)
+		version = after + 1u;
 	for (r = 0; r < (int)FZN_SETTING_RANKS; r++) {
 		fzn_setting_t s;
 

@@ -30,7 +30,7 @@ enum op : u8 {
 	ring        = 141, // a call rung (sec 1061)
 	ring_row    = 142, // an answer: the call's id
 	typing      = 143, // this user typing, or stopped, to a contact or a group (sec 1785)
-	mute        = 144, // a conversation muted, or no longer
+	mute        = 144, // a conversation muted on this host alone, or no longer
 	draft_set   = 145, // what is typed and not sent kept, a piece at a time (sec 1760)
 	draft_get   = 146, // what is kept, a piece from where asked
 	draft_row   = 147, // an answer: a piece of it
@@ -56,9 +56,11 @@ enum op : u8 {
 	named_row   = 186, // an answer: one of them
 	readers     = 187, // who has read a conversation, and up to when, where they tell it (sec 2157)
 	reader_row  = 188, // an answer: one of them
-	mute_for    = 176, // a conversation muted for so long from now, by this host's clock (sec 2153)
+	mute_for    = 176, // a conversation muted on this host for so long from now, by its clock (sec 2153)
 	mutes       = 177, // the conversations muted, each with what is left of it
 	mute_row    = 178, // an answer: one
+	mute_all    = 170, // a conversation muted on every host of this user's, or no longer (sec 2180)
+	muted_here  = 171, // those muted on this host alone, as `list muted-here`, each a muted_row
 	away        = 179, // a conversation put away, or brought back, for every host of this user's (sec 2168)
 	aways       = 189, // the conversations put away, as `list away`, each a muted_row
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
@@ -305,13 +307,21 @@ struct mute_for {
 	u32  for_s [min = 1, max = 31622400];
 }
 
+// KEY as a mute's, on every host of this user's. FOR_S as mute_for's, or 0 for
+// good. ON 0 lifts it, and a mute of the host asked with it.
+struct mute_all {
+	u8   key[24];
+	u8   on [max = 1];
+	u32  for_s [max = 31622400];
+}
+
 // LEFT_S what is left of it, in seconds; 0 for one muted for good.
 struct mute_row {
 	u8   key[24];
 	u32  left_s;
 }
 
-// What a conversation is marked, each a setting of this host's (sec 2145).
+// What a conversation is marked, on every host of this user's (secs 2145, 2180).
 enum mark_kind : u8 {
 	pinned  = 0,   // kept at the top of the list, `message/pin/KEY`
 	unread  = 1,   // marked unread by hand, `message/unread/KEY`
@@ -487,6 +497,8 @@ struct message {
 		case op.reader_row: reader_row reader_row;
 		case op.mute_for:   mute_for   mute_for;
 		case op.mutes:      nothing    mutes;
+		case op.mute_all:   mute_all   mute_all;
+		case op.muted_here: nothing    muted_here;
 		case op.mute_row:   mute_row   mute_row;
 		case op.away:       away       away;
 		case op.aways:      nothing    aways;

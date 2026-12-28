@@ -2073,6 +2073,22 @@ static int unsend_on(void *ctx)
 	return ctx != NULL;
 }
 
+/* TOLD BEFORE A LINE OF WHOM IS LET GO, sec 2180, with how many are held then. */
+static uint8_t going_of[FZN_PUBKEY_LEN];
+static size_t going_n, going_held;
+
+static void going(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	static fzn_message_t rows[FZN_MESSAGES_PAGE_MAX];
+	device_t *d = ctx;
+	int more = 0;
+
+	memcpy(going_of, contact, FZN_PUBKEY_LEN);
+	going_n++;
+	going_held = 0;
+	(void)fzn_messages_page(&d->nm.m, contact, 0u, rows, FZN_MESSAGES_PAGE_MAX, &going_held, &more);
+}
+
 /* A LINE LET GO, sec 2158, and A CONVERSATION CLEARED, sec 2159, by the verbs: for this
  * user alone, with unsend off, the contact's copies untouched, and a delivery again
  * bringing nothing back. */
@@ -2101,8 +2117,11 @@ static void test_let_go_and_cleared_by_the_verbs(void)
 		      "fixture: a line written");
 	}
 	CHECK(deliver(&l), "fixture: three lines delivered");
+	C.nm.letting_go = going;
+	C.nm.letting_go_ctx = &C;
+	going_n = 0;
 	snprintf(line, sizeof(line), "remove message %s here in a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2", from);
-	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok") && going_n == 1u && going_held == 3u && !memcmp(going_of, S.pub, FZN_PUBKEY_LEN)
 	              && fzn_messages_page(&C.nm.m, S.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
 	              && count == 2u && page[0].id[0] == 0xa3 && page[1].id[0] == 0xa1,
 	      "a line that came in, let go, was still listed");
@@ -2117,7 +2136,8 @@ static void test_let_go_and_cleared_by_the_verbs(void)
 	              && count == 3u && page[1].readable,
 	      "the sender's copy of a line the contact let go for themselves went too");
 	snprintf(line, sizeof(line), "remove message %s here all", from);
-	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok")
+	going_n = 0;
+	CHECK(verb(&C, FZN_ORIGIN_SAME_USER, line) && replied("ok") && going_n == 1u && going_held == 2u
 	              && fzn_messages_page(&C.nm.m, S.pub, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) == FZN_MESSAGES_OK
 	              && !count,
 	      "a conversation cleared still listed a line");

@@ -1022,6 +1022,9 @@ static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t
 static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static void away_letting_go(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+static int away_read_all(void);
+static void away_back_lasts(const uint8_t contact[FZN_PUBKEY_LEN]);
 static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* RESTORED FROM A BACKUP and not caught up, as this start found it, sec 1761. */
 static int restored_fresh;
@@ -1225,8 +1228,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	/* `list muted`, sec 1766, `list pinned` and `list marked`, sec 2145. */
 	if (!n)
 		n = muted_local(origin, request, reply, reply_cap);
-	/* `set away`, `remove away` and `list away`, sec 2168; and what a mute or
-	 * a pin does to one put away, before either is written. */
+	/* `set away` and `remove away`, sec 2168, `set mute` and `remove mute`, and a
+	 * mark set or lifted, which stands on every host of the user's (sec 2180). */
 	if (!n)
 		n = away_local(origin, request, reply, reply_cap);
 	/* `add typing` and `list typing`, sec 1785. */
@@ -11512,6 +11515,7 @@ static void messages_fade_tick(void)
 	const uint64_t begun = mono_ms(), every = FZN_TUNE("FADE_EVERY_MS", 60000u, 60000u);
 	const uint64_t now = wall_ms();
 	size_t i, k;
+	int aways_read = 0;
 
 	fade_more = 0;
 	if (!messages_on || !order_read.done)
@@ -11527,6 +11531,11 @@ static void messages_fade_tick(void)
 
 		if (fading[i].next > now && fading[i].next <= now + gap)
 			continue;
+		/* ONE PUT AWAY THAT A LINE BROUGHT BACK, before that line is gone; read once a pass. */
+		if (!aways_read)
+			aways_read = contact_id && away_read_all() ? 1 : -1;
+		if (aways_read > 0)
+			away_back_lasts(fading[i].contact);
 		do {
 			more = fzn_messages_fade(&node_messages.m, fading[i].contact, fading[i].t, fading[i].n, &gone);
 			all += gone;
@@ -23415,17 +23424,153 @@ static int from_here(const fzn_udp_addr_t *from)
  * conversations is drawn every few seconds and asking a setting a row is a
  * request a row. And in the same words those kept at the top, `list pinned`, and
  * those marked unread by hand, `list marked` (sec 2145). `list mutes` is the
- * muted again, each `HEX,LEFT`: the seconds left of it, 0 for good (sec 2153).
+ * muted again, each `HEX,LEFT`: the seconds left of it, 0 for good (sec 2153),
+ * and `list muted-here` those of them muted on this host alone (sec 2180).
  * `list away` is those put away, on any of this user's hosts (sec 2168). */
-static const struct {
-	const char *noun, *prefix;
-} CONVERSATION_FLAG[] = {
-	{ "muted", "message/mute/" },
-	{ "mutes", "message/mute/" },
-	{ "pinned", "message/pin/" },
-	{ "marked", "message/unread/" },
-	{ "away", AWAY_PREFIX },
+enum { LISTED_MUTED, LISTED_MUTES, LISTED_MUTED_HERE, LISTED_PINNED, LISTED_MARKED, LISTED_AWAY, LISTED_KINDS };
+static const char *const LISTED_NOUN[LISTED_KINDS] = { "muted", "mutes", "muted-here", "pinned", "marked", "away" };
+
+/* WHAT THIS USER SAID OF A CONVERSATION, sec 2180: kept at the top, marked
+ * unread, muted. Each host writes its own cell, which one that may write
+ * no setting of the estate's can, and every host of the user holds them all:
+ * the latest stands, by the time its setting was written at, which a build of
+ * before wrote too. MUTED HERE is of the host asked alone, `message/mute/`: a
+ * phone is quiet at night and the desk is not (sec 1766). What a device marked
+ * lost here said since it was is no setting that stands, and is never seen here. */
+enum { MARK_PIN, MARK_UNREAD, MARK_MUTE_ALL, MARK_MUTE_HERE, MARK_KINDS };
+static const char *const MARK_PREFIX[MARK_KINDS] = { "message/pin/", "message/unread/", "message/muteall/", "message/mute/" };
+/* THE LONGEST OF THEM WITH A NAME AFTER IT, which is all a setting's key has room for. */
+#define MARK_KEY_MAX (16u + 48u)
+_Static_assert(MARK_KEY_MAX <= FZN_SETTING_KEY_MAX, "a mark's key fits a setting's");
+struct mark_one {
+	uint8_t kind, name[48], host[FZN_PUBKEY_LEN];
+	uint64_t at, left;	/* its setting's version; what is left of a mute, 0 for good */
+	int on, off;		/* it stands; it says no outright, and has not only ended */
 };
+static struct {
+	struct mark_one *rows;
+	size_t n, cap;
+	int failed;
+} said_marks;
+
+/* Which kind `key` is of, or -1. */
+static int mark_kind_of(const uint8_t *key, size_t len)
+{
+	int k;
+
+	for (k = 0; k < MARK_KINDS; k++) {
+		const size_t n = strlen(MARK_PREFIX[k]);
+
+		if (len == n + 48u && !memcmp(key, MARK_PREFIX[k], n))
+			return k;
+	}
+	return -1;
+}
+
+/* A MARK'S VALUE READ into `m`, a mute's by the time it is now: 1, or 0 for no value of one. */
+static int mark_value(struct mark_one *m, const uint8_t *value, size_t len, uint64_t now)
+{
+	uint64_t until, span;
+	const int said = m->kind >= MARK_MUTE_ALL ? fzn_node_mute_read(value, len, &until, &span) : fzn_schema_flag(value, len);
+
+	m->left = 0;
+	m->off = said == 0;
+	m->on = m->kind >= MARK_MUTE_ALL ? fzn_node_mute_stands(value, len, now, &m->left) : said == 1;
+	return said >= 0;
+}
+
+static void mark_add(const fzn_setting_t *s, uint64_t now)
+{
+	const int kind = s->scope == FZN_SCOPE_HOST ? mark_kind_of(s->key, s->key_len) : -1;
+	struct mark_one *grown, *m;
+
+	if (kind < 0
+	    || (kind == MARK_MUTE_HERE && memcmp(s->about, contact_id->pubkey, FZN_PUBKEY_LEN) != 0))
+		return;
+	if (said_marks.n == said_marks.cap) {
+		const size_t cap = said_marks.cap ? said_marks.cap * 2u : 64u;
+
+		if (!(grown = realloc(said_marks.rows, cap * sizeof(*grown)))) {
+			said_marks.failed = 1;
+			return;
+		}
+		said_marks.rows = grown;
+		said_marks.cap = cap;
+	}
+	m = &said_marks.rows[said_marks.n];
+	m->kind = (uint8_t)kind;
+	if (!mark_value(m, s->value, s->value_len, now))
+		return;
+	memcpy(m->name, s->key + s->key_len - sizeof(m->name), sizeof(m->name));
+	memcpy(m->host, s->about, FZN_PUBKEY_LEN);
+	m->at = s->version;
+	said_marks.n++;
+}
+
+/* BY KIND AND CONVERSATION, the latest first; of two of one second the greater
+ * host's, so every host puts the same one first. */
+static int mark_order(const void *a, const void *b)
+{
+	const struct mark_one *x = a, *y = b;
+	const int k = memcmp(x->name, y->name, sizeof(x->name));
+
+	return x->kind != y->kind ? (int)x->kind - (int)y->kind
+	       : k                ? k
+	       : x->at != y->at   ? (x->at > y->at ? -1 : 1)
+	                          : memcmp(y->host, x->host, FZN_PUBKEY_LEN);
+}
+
+static void marks_settle(void)
+{
+	size_t i, kept = 0;
+
+	if (said_marks.n)
+		qsort(said_marks.rows, said_marks.n, sizeof(*said_marks.rows), mark_order);
+	for (i = 0; i < said_marks.n; i++)
+		if (!kept || said_marks.rows[kept - 1u].kind != said_marks.rows[i].kind
+		    || memcmp(said_marks.rows[kept - 1u].name, said_marks.rows[i].name, 48u) != 0)
+			said_marks.rows[kept++] = said_marks.rows[i];
+	said_marks.n = kept;
+}
+
+/* THE LATEST SAID of one, whether it stands or not; NULL for nothing. */
+static const struct mark_one *mark_of(int kind, const uint8_t name[48])
+{
+	size_t lo = 0, hi = said_marks.n;
+
+	while (lo < hi) {
+		const size_t mid = lo + (hi - lo) / 2u;
+		const struct mark_one *m = &said_marks.rows[mid];
+		const int k = kind != (int)m->kind ? kind - (int)m->kind : memcmp(name, m->name, 48u);
+
+		if (!k)
+			return m;
+		if (k < 0)
+			hi = mid;
+		else
+			lo = mid + 1u;
+	}
+	return NULL;
+}
+
+/* WHETHER ONE IS MUTED on this host: by its own word, or by the user's for every host
+ * where this one was told nothing of its own since. `*left` as a mute's, the longer of
+ * two; `*here` 1 where it is by this host's own alone. */
+static int mark_muted(const uint8_t name[48], uint64_t *left, int *here)
+{
+	const struct mark_one *all = mark_of(MARK_MUTE_ALL, name), *own = mark_of(MARK_MUTE_HERE, name);
+	const int its = own && own->on;
+	/* THE LATER OF THE TWO, so that one kept quiet here for an hour, where the
+	 * user's others are for good, is heard after it. */
+	const int alls = all && all->on && !(own && own->at > all->at);
+
+	*here = its && !alls;
+	*left = its && alls ? (own->left && all->left ? (own->left > all->left ? own->left : all->left) : 0u)
+	        : its       ? own->left
+	        : alls      ? all->left
+	                    : 0u;
+	return its || alls;
+}
 
 /* A CONVERSATION PUT AWAY, sec 2168: each host's own `message/away/KEY` is held
  * by every host of the user, so a device that may write no setting of the
@@ -23512,71 +23657,35 @@ static const struct away_one *away_of(const uint8_t name[48])
 	return NULL;
 }
 
-struct muted_listing {
-	const char *prefix;
-	uint64_t now;		/* what a mute's end is judged by */
-	int mutes, lefts;	/* the mutes' list; and each with what is left of it */
-	int pins;		/* those kept at the top, but for one put away */
-	char *reply;
-	size_t cap, at, from, total;
-};
-
-static void muted_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
-{
-	struct muted_listing *l = ctx;
-	const size_t name = strlen(l->prefix);
-	uint64_t left = 0;
-
-	(void)rank;
-	if (s->scope != FZN_SCOPE_HOST || memcmp(s->about, contact_id->pubkey, FZN_PUBKEY_LEN) != 0
-	    || s->key_len != name + 48u || memcmp(s->key, l->prefix, name) != 0)
-		return;
-	/* AWAY NOW, by this device or another: not at the top too. */
-	if (l->pins && away_of(s->key + name))
-		return;
-	/* A MUTE THAT ENDED is none, sec 2153, whoever asks: nothing has to run
-	 * at the moment it ends. */
-	if (l->mutes ? !fzn_node_mute_stands(s->value, s->value_len, l->now, &left)
-	             : fzn_schema_flag(s->value, s->value_len) != 1)
-		return;
-	if (l->total++ < l->from || l->at + 1u + 48u + 12u + 2u >= l->cap)
-		return;
-	l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, " %.48s", (const char *)s->key + name);
-	if (l->lefts)
-		l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, ",%llu", (unsigned long long)left);
-}
-
-/* EVERY WORD ON WHAT IS PUT AWAY, of every host, into `aways`: 1, or 0 where the
- * settings did not read. */
+/* EVERY WORD ON WHAT IS PUT AWAY, of every host, into `aways`, and in the same walk
+ * those of `marks`: 1, or 0 where the settings did not read. */
 static void away_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 {
-	(void)ctx;
 	(void)rank;
 	away_add(s);
+	mark_add(s, *(const uint64_t *)ctx);
 }
 
 static int away_read_all(void)
 {
-	aways.n = 0;
-	aways.failed = 0;
-	if (fzn_node_settings_each(&node_settings, away_walked, NULL) != FZN_NODE_SETTINGS_OK || aways.failed)
+	uint64_t now = estate_clock();
+
+	aways.n = said_marks.n = 0;
+	aways.failed = said_marks.failed = 0;
+	if (fzn_node_settings_each(&node_settings, away_walked, &now) != FZN_NODE_SETTINGS_OK || aways.failed || said_marks.failed)
 		return 0;
 	away_settle();
+	marks_settle();
 	return 1;
 }
 
-/* WHETHER IT IS MUTED HERE, now. */
+/* WHETHER IT IS MUTED HERE, as `away_read_all` read it. */
 static int away_muted(const uint8_t name[48])
 {
-	uint8_t key[64], value[FZN_SETTING_VALUE_MAX];
-	size_t len = 0;
-	uint64_t left = 0;
-	fzn_setting_rank_t rank;
+	uint64_t left;
+	int here;
 
-	memcpy(key, "message/mute/", 13u);
-	memcpy(key + 13, name, 48u);
-	return fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, key, 61u, value, &len, &rank) == 1
-	       && fzn_node_mute_stands(value, len, estate_clock(), &left);
+	return mark_muted(name, &left, &here);
 }
 
 /* HOW FAR EACH GROUP MUTED AND PUT AWAY has been looked through for a line that names this
@@ -23668,61 +23777,225 @@ static fzn_node_settings_err_t away_write(const uint8_t name[48], const uint8_t 
 	                               (const uint8_t *)value, n);
 }
 
+/* THIS HOST'S WORD ON ONE, later than every word it has to stand over, its clock behind
+ * theirs or not: `value` is a mark's, as its setting takes it. */
+static fzn_node_settings_err_t mark_write(int kind, const uint8_t name[48], const char *value, size_t len)
+{
+	const struct mark_one *last = mark_of(kind, name), *other = NULL;
+	const size_t n = strlen(MARK_PREFIX[kind]);
+	uint8_t key[MARK_KEY_MAX];
+	uint64_t after = last ? last->at : 0u;
+
+	/* A MUTE OF EVERY HOST AND ONE HOST'S OWN are weighed against each other. */
+	if (kind >= MARK_MUTE_ALL)
+		other = mark_of(kind == MARK_MUTE_ALL ? MARK_MUTE_HERE : MARK_MUTE_ALL, name);
+	if (other && other->at > after)
+		after = other->at;
+	memcpy(key, MARK_PREFIX[kind], n);
+	memcpy(key + n, name, 48u);
+	return fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, key, n + 48u, 1,
+	                                     (const uint8_t *)value, len, after);
+}
+
+/* WHAT IS PUT AWAY AND CAME BACK, back for good: a word of its own is written, where the
+ * line that brought it back would be the only sign. Of `away_read_all`'s. */
+static void away_lasting(const uint8_t name[48], const char *why)
+{
+	const fzn_node_settings_err_t err = away_write(name, NULL);
+
+	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "settings",
+	    "conversation %.12s was put away and is brought back as it is %s: %s", (const char *)name, why,
+	    fzn_node_settings_err_str(err));
+	news_round_due = 1;
+}
+
 /* A PIN OR A MUTE about to be set on this host. A pin brings back what was put
  * away: at the top and out of the list are one choice. A mute of one that came
  * back makes that lasting, or it would be gone from the list again as it is
  * muted, a muted one staying away unless a line names this user. */
-static void away_before(const uint8_t *key, size_t key_len)
+static void away_before(int kind, const uint8_t name[48])
 {
-	const int pin = key_len == 12u + 48u && !memcmp(key, "message/pin/", 12u);
-	const int mute = key_len == 13u + 48u && !memcmp(key, "message/mute/", 13u);
 	const struct away_one *o;
-	fzn_node_settings_err_t err;
+
+	if (kind == MARK_UNREAD || !contact_id || !node_messages.m.store || !away_read_all() || !(o = away_of(name))
+	    || (kind != MARK_PIN && away_stands(o)))
+		return;
+	away_lasting(name, kind == MARK_PIN ? "kept at the top" : "muted, having come back by what was said in it");
+}
+
+/* A LINE OF `contact` ABOUT TO BE LET GO, by hand or after its time, sec 2180. It may be the
+ * one that brought the conversation back, and a host it never came to would hear that it
+ * is gone, and have it put away still. */
+static void away_letting_go(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	if (contact_id && node_messages.m.store && away_read_all())
+		away_back_lasts(contact);
+}
+
+/* THE SAME, of what `away_read_all` has read. */
+static void away_back_lasts(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	const struct away_one *o;
+
+	hex_of(contact, FZN_PUBKEY_LEN, hex);
+	if ((o = away_of((const uint8_t *)hex)) && !away_stands(o))
+		away_lasting((const uint8_t *)hex, "rid of a line, having come back by what was said in it");
+}
+
+/* A KEY OF 48 OR 64 HEX DIGITS, lower case, its first 48 into `name`. */
+static int conversation_name(const uint8_t *w, size_t n, uint8_t name[48])
+{
+	size_t i;
+
+	if (n != 48u && n != 2u * FZN_PUBKEY_LEN)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (!((w[i] >= '0' && w[i] <= '9') || (w[i] >= 'a' && w[i] <= 'f')))
+			return 0;
+	memcpy(name, w, 48u);
+	return 1;
+}
+
+static size_t mark_kept(fzn_node_settings_err_t err, const uint8_t name[48], int kind, const char *value, char *reply, size_t cap)
+{
+	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "settings", "%s of conversation %.12s is %s: %s",
+	    MARK_PREFIX[kind], (const char *)name, value, fzn_node_settings_err_str(err));
+	if (err != FZN_NODE_SETTINGS_OK)
+		return (size_t)snprintf(reply, cap, "error it was not kept: %s\n", fzn_node_settings_err_str(err));
+	/* THEIR OTHER DEVICES show it too, in a round begun now. */
+	news_round_due = 1;
+	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
+/* `set setting host KEY VALUE` AND `remove setting host KEY` of a mark, sec 2180: written
+ * later than what the user's other hosts say, and lifted by a word of its own, since
+ * another host's older one would stand again where this one's was only taken away.
+ * 0 for the setting's own handler to answer. */
+static size_t mark_setting(int on, const uint8_t *w, size_t n, const uint8_t *value, size_t value_len, char *reply, size_t cap)
+{
+	const int kind = mark_kind_of(w, n);
+	const struct mark_one *last, *all;
+	char text[FZN_SETTING_VALUE_MAX + 1u];
+	struct mark_one said;
 	uint8_t name[48];
 
-	if ((!pin && !mute) || !contact_id || !node_messages.m.store || !away_read_all())
-		return;
-	memcpy(name, key + (pin ? 12u : 13u), sizeof(name));
-	if (!(o = away_of(name)) || (mute && away_stands(o)))
-		return;
-	err = away_write(name, NULL);
-	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "settings",
-	    "conversation %.12s was put away and is brought back as it is %s: %s", (const char *)name,
-	    pin ? "kept at the top" : "muted, having come back by what was said in it", fzn_node_settings_err_str(err));
+	if (kind < 0 || !contact_id || value_len >= sizeof(text) || !conversation_name(w + n - 48u, 48u, name))
+		return 0;
+	memset(&said, 0, sizeof(said));
+	said.kind = (uint8_t)kind;
+	/* NO VALUE OF ONE is refused in the setting's own words. */
+	if (on && !mark_value(&said, value, value_len, 0u))
+		return 0;
+	if (on && !said.off)
+		away_before(kind, name);
+	if (!away_read_all())
+		return (size_t)snprintf(reply, cap, "error the settings did not read\n");
+	last = mark_of(kind, name);
+	if (kind == MARK_MUTE_HERE) {
+		all = mark_of(MARK_MUTE_ALL, name);
+		/* THIS HOST'S OWN MUTE goes by being taken away, and one of every
+		 * host by this one saying no; beside that one, each is weighed by its time. */
+		if (!all || !all->on)
+			return 0;
+	} else if (!on) {
+		if (!last)
+			return 0;
+		if (!last->on)
+			return (size_t)snprintf(reply, cap, "ok unchanged\n");
+	}
+	memcpy(text, on ? (const char *)value : "off", on ? value_len : 3u);
+	text[on ? value_len : 3u] = '\0';
+	return mark_kept(mark_write(kind, name, text, strlen(text)), name, kind, text, reply, cap);
+}
+
+/* `set mute KEY [for SECONDS]`, `remove mute KEY`, sec 2180: on every host of this user's.
+ * Lifted, a mute of this host's own goes with it: a person who unmutes one hears it. */
+static size_t mute_local(int on, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	const uint8_t *w;
+	fzn_node_settings_err_t err;
+	const struct mark_one *all, *own;
+	uint8_t name[48], key[MARK_KEY_MAX];
+	char value[64] = "on";
+	uint64_t for_s = 0;
+	size_t n, i;
+
+	if (!next_word(&at, &left, &w, &n) || !conversation_name(w, n, name))
+		return (size_t)snprintf(reply, cap, "malformed %s\n", on ? "set mute KEY [for SECONDS]" : "remove mute KEY");
+	if (on && next_word(&at, &left, &w, &n)) {
+		if (n != 3u || memcmp(w, "for", 3u) != 0 || !next_word(&at, &left, &w, &n) || n > 9u)
+			return (size_t)snprintf(reply, cap, "malformed set mute KEY [for SECONDS]\n");
+		for (i = 0; i < n; i++) {
+			if (w[i] < '0' || w[i] > '9')
+				return (size_t)snprintf(reply, cap, "malformed set mute KEY [for SECONDS]\n");
+			for_s = for_s * 10u + (uint64_t)(w[i] - '0');
+		}
+		if (!for_s || for_s > FZN_NODE_MUTE_FOR_MAX)
+			return (size_t)snprintf(reply, cap, "malformed muted for a year and a day at the most\n");
+		(void)snprintf(value, sizeof(value), "until %llu for %llu", (unsigned long long)(estate_clock() + for_s),
+		               (unsigned long long)for_s);
+	}
+	if (left)
+		return (size_t)snprintf(reply, cap, "malformed %s\n", on ? "set mute KEY [for SECONDS]" : "remove mute KEY");
+	if (!contact_id)
+		return (size_t)snprintf(reply, cap, "error this node has no settings\n");
+	if (on)
+		away_before(MARK_MUTE_ALL, name);
+	if (!away_read_all())
+		return (size_t)snprintf(reply, cap, "error the settings did not read\n");
+	if (on)
+		return mark_kept(mark_write(MARK_MUTE_ALL, name, value, strlen(value)), name, MARK_MUTE_ALL, value, reply, cap);
+	all = mark_of(MARK_MUTE_ALL, name);
+	own = mark_of(MARK_MUTE_HERE, name);
+	if (!(all && all->on) && !(own && own->on))
+		return (size_t)snprintf(reply, cap, "ok unchanged\n");
+	if (own && own->on) {
+		n = strlen(MARK_PREFIX[MARK_MUTE_HERE]);
+		memcpy(key, MARK_PREFIX[MARK_MUTE_HERE], n);
+		memcpy(key + n, name, sizeof(name));
+		err = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, key, n + 48u, 0, NULL, 0);
+		if (err != FZN_NODE_SETTINGS_OK || !(all && all->on))
+			return mark_kept(err, name, MARK_MUTE_HERE, "lifted", reply, cap);
+	}
+	return mark_kept(mark_write(MARK_MUTE_ALL, name, "off", 3u), name, MARK_MUTE_ALL, "off", reply, cap);
 }
 
 /* `set away KEY`, `remove away KEY`, sec 2168: a contact's root key or a group's
- * id in 64 hex, or to bring one back the 48 `list away` has. */
+ * id in 64 hex, or to bring one back the 48 `list away` has. And what sets a mark,
+ * sec 2180. */
 static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	const uint8_t *at = request ? request->arg : NULL, *w, *host;
 	size_t left = request ? request->arg_len : 0u, n, host_len;
-	uint8_t key[FZN_PUBKEY_LEN], name[48], pin[12u + 48u], value[FZN_SETTING_VALUE_MAX];
+	uint8_t key[FZN_PUBKEY_LEN], name[48];
 	const int on = request && request->parsed == FZN_VERB_SET;
-	fzn_setting_rank_t rank;
+	const struct mark_one *pin;
 	fzn_node_settings_err_t err;
-	size_t i, len = 0;
 
 	if (!at || (!on && request->parsed != FZN_VERB_REMOVE) || !next_word(&at, &left, &w, &n))
 		return 0;
 	if (n == 7u && !memcmp(w, "setting", 7u)) {
-		if (on && origin == FZN_ORIGIN_SAME_USER && next_word(&at, &left, &host, &host_len) && host_len == 4u
-		    && !memcmp(host, "host", 4u) && next_word(&at, &left, &w, &n) && next_word(&at, &left, &host, &host_len)
-		    && !(host_len == 3u && !memcmp(host, "off", 3u)))
-			away_before(w, n);
-		return 0;
+		if (origin != FZN_ORIGIN_SAME_USER || !next_word(&at, &left, &host, &host_len) || host_len != 4u
+		    || memcmp(host, "host", 4u) != 0 || !next_word(&at, &left, &w, &n))
+			return 0;
+		while (left && *at == ' ') {
+			at++;
+			left--;
+		}
+		return !on && left ? 0u : mark_setting(on, w, n, at, left, reply, cap);
 	}
+	if (n == 4u && !memcmp(w, "mute", 4u))
+		return origin == FZN_ORIGIN_SAME_USER
+		               ? mute_local(on, at, left, reply, cap)
+		               : (size_t)snprintf(reply, cap, "denied what is muted is this node's own user's\n");
 	if (n != 4u || memcmp(w, "away", 4u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied what is put away is this node's own user's\n");
-	if (!next_word(&at, &left, &w, &n) || left || (n != 2u * FZN_PUBKEY_LEN && (on || n != 48u)))
+	if (!next_word(&at, &left, &w, &n) || left || (on && n != 2u * FZN_PUBKEY_LEN) || !conversation_name(w, n, name))
 		return (size_t)snprintf(reply, cap, "malformed %s away KEY, a contact's or a group's in hex\n", on ? "set" : "remove");
-	for (i = 0; i < n; i++)
-		if (!((w[i] >= '0' && w[i] <= '9') || (w[i] >= 'a' && w[i] <= 'f')))
-			return (size_t)snprintf(reply, cap, "malformed %s away KEY, a contact's or a group's in hex\n",
-			                        on ? "set" : "remove");
-	memcpy(name, w, sizeof(name));
 	if (!contact_id || !node_messages.m.store)
 		return (size_t)snprintf(reply, cap, "error this node keeps no messages\n");
 	if (!away_read_all())
@@ -23741,13 +24014,10 @@ static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char
 		    && (fzn_messages_said_at(&node_messages.m, key, &said) != FZN_MESSAGES_OK || !said))
 			return (size_t)snprintf(reply, cap, "error no conversation here has that key\n");
 		err = away_write(name, key);
-		/* AND NOT AT THE TOP. */
-		memcpy(pin, "message/pin/", 12u);
-		memcpy(pin + 12, name, sizeof(name));
-		if (err == FZN_NODE_SETTINGS_OK
-		    && fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, pin, sizeof(pin), value, &len, &rank)
-		               == 1)
-			err = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, pin, sizeof(pin), 0, NULL, 0);
+		/* AND NOT AT THE TOP, on any device. */
+		pin = mark_of(MARK_PIN, name);
+		if (err == FZN_NODE_SETTINGS_OK && pin && pin->on)
+			err = mark_write(MARK_PIN, name, "off", 3u);
 	}
 	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "settings", "conversation %.12s %s: %s",
 	    (const char *)name, on ? "put away" : "brought back", fzn_node_settings_err_str(err));
@@ -23758,21 +24028,48 @@ static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
 
-/* `list away [FROM]`, as `list pinned` says them. */
-static int away_page(struct muted_listing *l)
-{
-	size_t i;
+struct muted_listing {
+	char *reply;
+	size_t cap, at, from, total;
+};
 
-	if (!away_read_standing())
-		return 0;
-	for (i = 0; i < aways.n; i++) {
-		if (!aways.rows[i].away)
+/* ONE LISTED, `left` with it where that is asked for, or NULL. */
+static void muted_listed(struct muted_listing *l, const uint8_t name[48], const uint64_t *left)
+{
+	if (l->total++ < l->from || l->at + 1u + 48u + 12u + 2u >= l->cap)
+		return;
+	l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, " %.48s", (const char *)name);
+	if (left)
+		l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, ",%llu", (unsigned long long)*left);
+}
+
+/* EACH OF `which` STANDING, as `away_read_standing` read them. A MUTE THAT ENDED is none,
+ * sec 2153, whoever asks: nothing has to run at the moment it ends. */
+static void muted_page(struct muted_listing *l, size_t which)
+{
+	uint64_t left = 0;
+	size_t i;
+	int here = 0;
+
+	for (i = 0; which == LISTED_AWAY && i < aways.n; i++)
+		if (aways.rows[i].away)
+			muted_listed(l, aways.rows[i].name, NULL);
+	for (i = 0; which != LISTED_AWAY && i < said_marks.n; i++) {
+		const struct mark_one *m = &said_marks.rows[i];
+
+		if (which == LISTED_PINNED || which == LISTED_MARKED) {
+			/* AWAY NOW, by this device or another: not at the top too. */
+			if (m->on && m->kind == (which == LISTED_PINNED ? MARK_PIN : MARK_UNREAD)
+			    && !(which == LISTED_PINNED && away_of(m->name)))
+				muted_listed(l, m->name, NULL);
 			continue;
-		if (l->total++ < l->from || l->at + 1u + 48u + 2u >= l->cap)
+		}
+		/* ONE MUTED BOTH WAYS once, by the first of the two. */
+		if (m->kind < MARK_MUTE_ALL || (m->kind == MARK_MUTE_HERE && mark_of(MARK_MUTE_ALL, m->name))
+		    || !mark_muted(m->name, &left, &here) || (which == LISTED_MUTED_HERE && !here))
 			continue;
-		l->at += (size_t)snprintf(l->reply + l->at, l->cap - l->at, " %.48s", (const char *)aways.rows[i].name);
+		muted_listed(l, m->name, which == LISTED_MUTES ? &left : NULL);
 	}
-	return 1;
 }
 
 static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
@@ -23784,38 +24081,31 @@ static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, cha
 
 	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n))
 		return 0;
-	for (which = 0; which < sizeof(CONVERSATION_FLAG) / sizeof(CONVERSATION_FLAG[0]); which++)
-		if (n == strlen(CONVERSATION_FLAG[which].noun) && !memcmp(w, CONVERSATION_FLAG[which].noun, n))
+	for (which = 0; which < LISTED_KINDS; which++)
+		if (n == strlen(LISTED_NOUN[which]) && !memcmp(w, LISTED_NOUN[which], n))
 			break;
-	if (which == sizeof(CONVERSATION_FLAG) / sizeof(CONVERSATION_FLAG[0]))
+	if (which == LISTED_KINDS)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
-		return (size_t)snprintf(reply, cap, "denied what is %s is this node's own user's\n",
-		                        CONVERSATION_FLAG[which].noun);
+		return (size_t)snprintf(reply, cap, "denied what is %s is this node's own user's\n", LISTED_NOUN[which]);
 	memset(&l, 0, sizeof(l));
-	l.prefix = CONVERSATION_FLAG[which].prefix;
-	l.now = estate_clock();
-	l.mutes = which < 2u;
-	l.lefts = which == 1u;
-	l.pins = which == 2u;
 	if (next_word(&at, &left, &w, &n)) {
 		if (left || n > 9u)
-			return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", CONVERSATION_FLAG[which].noun);
+			return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", LISTED_NOUN[which]);
 		for (i = 0; i < n; i++) {
 			if (w[i] < '0' || w[i] > '9')
-				return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n",
-				                        CONVERSATION_FLAG[which].noun);
+				return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", LISTED_NOUN[which]);
 			l.from = l.from * 10u + (size_t)(w[i] - '0');
 		}
 	}
 	l.reply = rows;
 	l.cap = cap < 64u ? 0u : cap - 64u < sizeof(rows) ? cap - 64u : sizeof(rows);
 	rows[0] = '\0';
+	/* WHETHER ONE PUT AWAY IS BACK asks its lines, which only these two need. */
 	if (!contact_id
-	    || (which == 4u ? !away_page(&l)
-	                    : (l.pins && !away_read_standing())
-	                              || fzn_node_settings_each(&node_settings, muted_one, &l) != FZN_NODE_SETTINGS_OK))
+	    || !(which == LISTED_AWAY || which == LISTED_PINNED ? away_read_standing() : away_read_all()))
 		return (size_t)snprintf(reply, cap, "error the settings did not read\n");
+	muted_page(&l, which);
 	return (size_t)snprintf(reply, cap, "ok %zu %zu%s\n", l.total, l.from, rows);
 }
 
@@ -43688,7 +43978,7 @@ static int moved_op(const uint8_t *msg, size_t len)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK || msg[1] == FZN_MESSAGES_LOCAL_OP_LET_GO
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_GET
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_SET || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_FOR
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_AWAY;
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_AWAY || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_ALL;
 	case FZN_CMD_GROUPS:
 		return msg[1] == FZN_GROUPS_LOCAL_OP_WATER || msg[1] == FZN_GROUPS_LOCAL_OP_HOSTS;
 	case FZN_CMD_CONTACTS:
@@ -44014,7 +44304,21 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		                               (unsigned)fzn_messages_local_mute_for_for_s_get(b)),
 		              reply, reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
-	/* KEPT AT THE TOP, OR MARKED UNREAD, sec 2145: a setting of this host's. */
+	/* ON EVERY HOST OF THIS USER'S, for a time or for good, sec 2180. */
+	case FZN_MESSAGES_LOCAL_OP_MUTE_ALL: {
+		char span[24] = "";
+
+		if (fzn_messages_local_message_body_mute_all_view(v, &b) != SITU_OK)
+			break;
+		hex_of(fzn_messages_local_mute_all_key_ptr(b), 24u, hex);
+		hex[48] = '\0';
+		verb = fzn_messages_local_mute_all_on_get(b) ? FZN_VERB_SET : FZN_VERB_REMOVE;
+		if (verb == FZN_VERB_SET && fzn_messages_local_mute_all_for_s_get(b))
+			(void)snprintf(span, sizeof(span), " for %u", (unsigned)fzn_messages_local_mute_all_for_s_get(b));
+		r = moved_ask(origin, verb, arg, (size_t)snprintf(arg, arg_cap, "mute %s%s", hex, span), reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	}
+	/* KEPT AT THE TOP, OR MARKED UNREAD, secs 2145 and 2180. */
 	case FZN_MESSAGES_LOCAL_OP_MARK:
 		if (fzn_messages_local_message_body_mark_view(v, &b) != SITU_OK)
 			break;
@@ -46714,7 +47018,7 @@ static int moved_rest_op(const uint8_t *msg, size_t len)
 		return msg[1] == FZN_MESSAGES_LOCAL_OP_MUTED || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_LIST
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_TYPING_GROUPS || msg[1] == FZN_MESSAGES_LOCAL_OP_DRAFTS
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARKS || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTES
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_AWAYS;
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_AWAYS || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTED_HERE;
 	case FZN_CMD_CONTACTS:
 		return msg[1] >= FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED && msg[1] <= FZN_CONTACTS_LOCAL_OP_REQUEST_SENT;
 #ifdef FZND_LIBRARY
@@ -46873,6 +47177,8 @@ static int rest_messages(int fd, fzn_origin_t origin, situ_view_t v)
 		return rest_pages(fd, origin, "muted", rest_muted_row);
 	case FZN_MESSAGES_LOCAL_OP_MUTES:
 		return rest_pages(fd, origin, "mutes", rest_mute_row);
+	case FZN_MESSAGES_LOCAL_OP_MUTED_HERE:
+		return rest_pages(fd, origin, "muted-here", rest_muted_row);
 	case FZN_MESSAGES_LOCAL_OP_AWAYS:
 		return rest_pages(fd, origin, "away", rest_muted_row);
 	case FZN_MESSAGES_LOCAL_OP_MARKS:
@@ -67795,6 +68101,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.tells_read = tells_read;
 					node_messages.user = &node_apply.root;
 					node_messages.tells_named = tells_named;
+					node_messages.letting_go = away_letting_go;
 					node_messages.unsends = unsends_here;
 					node_messages.fade_get = fade_said;
 					node_messages.fade_put = fade_say;

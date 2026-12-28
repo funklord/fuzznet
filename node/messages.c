@@ -3933,7 +3933,7 @@ static int sealed_places(fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY
 static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *at,
                           size_t left, char *reply, size_t cap)
 {
-	uint8_t id[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN], direction;
+	uint8_t id[FZN_MESSAGE_ID_LEN], direction;
 	char group_name[FZN_CONTACT_NAME_MAX + 1u];
 	size_t group_name_len = 0, w_len, n = 0;
 	const uint8_t *w;
@@ -3946,6 +3946,8 @@ static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUB
 	if (is_word(w, w_len, "all") && !left) {
 		if (group && !sealed_places(nm, contact, &places, &n))
 			return say(reply, cap, FZN_REPLY_ERROR, "how far the group's lines had come would not be read");
+		if (nm->letting_go)
+			nm->letting_go(nm->letting_go_ctx, contact);
 		err = fzn_messages_clear(&nm->m, contact, places, n);
 		free(places);
 		if (err != FZN_MESSAGES_OK)
@@ -3958,9 +3960,9 @@ static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUB
 		return say(reply, cap, FZN_REPLY_MALFORMED, "remove message WHO here out|in ID, or here all");
 	if (fzn_messages_let_go_is(&nm->m, contact, direction, id))
 		return say(reply, cap, FZN_REPLY_OK, NULL);
-	/* THIS USER'S OWN GROUP LINE by the id the listing gives (sec 1285). */
-	if (group && direction == FZN_MESSAGE_OUT)
-		(void)find_own(nm, contact, id, id, shared);
+	/* THIS USER'S OWN GROUP LINE by the id a listing gives (sec 1285) is found by that. */
+	if (nm->letting_go)
+		nm->letting_go(nm->letting_go_ctx, contact);
 	err = fzn_messages_let_go(&nm->m, contact, direction, id);
 	if (err == FZN_MESSAGES_ERR_MALFORMED)
 		return say(reply, cap, FZN_REPLY_ERROR, "no line here has that id");

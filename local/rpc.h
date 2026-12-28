@@ -2306,10 +2306,12 @@ typedef struct fzn_rpc_draft_row {
 } fzn_rpc_draft_row_t;
 int fzn_rpc_draft_list(fzn_rpc_t *c, fzn_rpc_draft_row_t *rows, size_t cap, size_t *count);
 /*
- * A CONVERSATION MUTED on this host (sec 1766's `message/mute/`): its lines come
+ * A CONVERSATION MUTED on this host alone (sec 1766's `message/mute/`): its lines come
  * as ever, and a program that notifies asks this first. `key` is the contact's
  * root key or the group's id, of which the first 24 bytes name it, as
- * `fzn_rpc_muted_list` has them: every one muted, `*count` how many there are.
+ * `fzn_rpc_muted_list` has them: every one muted, by this host's own mute or by
+ * `fzn_rpc_mute_all`'s, `*count` how many there are. `on` 0 of one muted on every
+ * host has it heard on this one.
  */
 int fzn_rpc_mute(fzn_rpc_t *c, const uint8_t key[32], int on);
 int fzn_rpc_muted_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
@@ -2330,9 +2332,18 @@ typedef struct fzn_rpc_mute_row {
 int fzn_rpc_mute_for(fzn_rpc_t *c, const uint8_t key[32], uint32_t for_s);
 int fzn_rpc_mutes_list(fzn_rpc_t *c, fzn_rpc_mute_row_t *rows, size_t cap, size_t *count);
 /*
+ * MUTED ON EVERY HOST OF THIS USER'S, sec 2180, `for_s` as above, 0 for good; `on` 0
+ * lifts it on all of them, and this host's own mute with it. A node of before it
+ * has only its own to mute, which is then done, and `*here` 1 says so; `here` may be
+ * NULL. `fzn_rpc_muted_here_list` has those of the muted that are muted on this
+ * host alone; an error of a node of before it, where every one is.
+ */
+int fzn_rpc_mute_all(fzn_rpc_t *c, const uint8_t key[32], int on, uint32_t for_s, int *here);
+int fzn_rpc_muted_here_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
+/*
  * A CONVERSATION KEPT AT THE TOP OF THE LIST, OR MARKED UNREAD BY HAND, sec
- * 2145, on this host: `key` and `keys` as for a mute. It changes nothing of
- * what was read: a program shows the mark, and lets it go as the conversation
+ * 2145, on every host of this user's (sec 2180; a node of before it, on that one
+ * alone): `key` and `keys` as for a mute. It changes nothing of what was read: a program shows the mark, and lets it go as the conversation
  * is opened. A mark that is not there is let go without an error.
  */
 enum { FZN_RPC_MARK_PINNED = 0, FZN_RPC_MARK_UNREAD = 1 };

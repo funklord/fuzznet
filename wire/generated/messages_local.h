@@ -69,6 +69,8 @@ typedef enum fzn_messages_local_op {
 	FZN_MESSAGES_LOCAL_OP_MUTE_FOR = 176,
 	FZN_MESSAGES_LOCAL_OP_MUTES = 177,
 	FZN_MESSAGES_LOCAL_OP_MUTE_ROW = 178,
+	FZN_MESSAGES_LOCAL_OP_MUTE_ALL = 170,
+	FZN_MESSAGES_LOCAL_OP_MUTED_HERE = 171,
 	FZN_MESSAGES_LOCAL_OP_AWAY = 179,
 	FZN_MESSAGES_LOCAL_OP_AWAYS = 189,
 	FZN_MESSAGES_LOCAL_OP_LINES_AFTER = 151,
@@ -126,6 +128,8 @@ static inline int fzn_messages_local_op_is_known(fzn_messages_local_op_t value)
 	case FZN_MESSAGES_LOCAL_OP_MUTE_FOR:
 	case FZN_MESSAGES_LOCAL_OP_MUTES:
 	case FZN_MESSAGES_LOCAL_OP_MUTE_ROW:
+	case FZN_MESSAGES_LOCAL_OP_MUTE_ALL:
+	case FZN_MESSAGES_LOCAL_OP_MUTED_HERE:
 	case FZN_MESSAGES_LOCAL_OP_AWAY:
 	case FZN_MESSAGES_LOCAL_OP_AWAYS:
 	case FZN_MESSAGES_LOCAL_OP_LINES_AFTER:
@@ -3632,6 +3636,95 @@ situ_err_t fzn_messages_local_mute_for_validate(situ_view_t view);
 situ_err_t fzn_messages_local_mute_for_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MUTE_FOR_FOR_S_CHECK 0u
 
+/* ---- struct mute_all ---- */
+
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_FIXED 29u
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_MIN   29u
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_MAX   29u
+
+/* INVALIDATION: nothing invalidates a mute_all view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_messages_local_mute_all_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_FIXED, out);
+}
+
+/** mute_all.key : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_KEY_COUNT 24u
+static inline uint8_t *fzn_messages_local_mute_all_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_ON_VALUE_MAX 1u
+
+/** mute_all.on : u8  at AbsoluteStatic(0x18)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_messages_local_mute_all_on_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[24u]);
+}
+static inline uint8_t *fzn_messages_local_mute_all_on_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 24u);
+}
+static inline void fzn_messages_local_mute_all_on_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[24u] = (uint8_t)value;
+}
+
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_FOR_S_VALUE_MAX 31622400u
+
+/** mute_all.for_s : u32  at AbsoluteStatic(0x19)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_messages_local_mute_all_for_s_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 25u));
+}
+static inline void fzn_messages_local_mute_all_for_s_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 25u, (uint32_t)value);
+}
+
+/** How many bytes a whole `mute_all` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_messages_local_mute_all_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_FIXED;
+	return have >= FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_mute_all_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_mute_all_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_ON_CHECK 0u
+#define FZN_MESSAGES_LOCAL_MUTE_ALL_FOR_S_CHECK 1u
+
 /* ---- struct mute_row ---- */
 
 #define FZN_MESSAGES_LOCAL_MUTE_ROW_SIZE_FIXED 28u
@@ -5735,7 +5828,7 @@ static inline fzn_messages_local_op_t fzn_messages_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4115) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `let_go`, `clear`, `fade_get`, `fade_row`, `fade_set`, `marks`, `named`, `named_row`, `readers`, `reader_row`, `mute_for`, `mutes`, `mute_row`, `away`, `aways` is
+/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `let_go`, `clear`, `fade_get`, `fade_row`, `fade_set`, `marks`, `named`, `named_row`, `readers`, `reader_row`, `mute_for`, `mutes`, `mute_all`, `muted_here`, `mute_row`, `away`, `aways` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -6954,6 +7047,40 @@ static inline situ_err_t fzn_messages_local_message_body_mutes_view(situ_view_t 
 	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_NOTHING_SIZE_FIXED, out);
 }
 
+/** message.body.mute_all, present when the discriminant selects `op.mute_all`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_mute_all_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 170u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_MUTE_ALL_SIZE_FIXED, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ALL_ON_VALUE_MAX 1u
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ALL_FOR_S_VALUE_MAX 31622400u
+
+/** message.body.muted_here, present when the discriminant selects `op.muted_here`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_muted_here_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 171u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
 /** message.body.mute_row, present when the discriminant selects `op.mute_row`.
  *
  * Reading another arm's bytes as this one's stays inside the view
@@ -7367,6 +7494,20 @@ static inline situ_err_t fzn_messages_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_messages_local_message_op_get(view) == 170u) {
+			e = fzn_messages_local_mute_all_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_messages_local_message_op_get(view) == 171u) {
+			e = fzn_messages_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		} else if (fzn_messages_local_message_op_get(view) == 178u) {
 			e = fzn_messages_local_mute_row_required(data + pos,
 			                situ_remaining_u32(have, pos), &part);
@@ -7472,9 +7613,11 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_READER_ROW_CHECK 47u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_FOR_CHECK 48u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTES_CHECK 49u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ROW_CHECK 50u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAY_CHECK 51u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAYS_CHECK 52u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ALL_CHECK 50u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTED_HERE_CHECK 51u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ROW_CHECK 52u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAY_CHECK 53u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAYS_CHECK 54u
 
 #ifdef __cplusplus
 }

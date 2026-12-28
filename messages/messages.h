@@ -475,8 +475,10 @@ fzn_messages_err_t fzn_messages_unread_lines(const fzn_messages_t *m, const uint
 
 /* WHEN THE NEWEST LINE FROM ANOTHER WAS WRITTEN, by its writer's clock, sec
  * 2168: this user's own lines are passed over, and what is no line of its own,
- * as in the unread count -- a reaction, an edit, one taking a line back. 0 for
- * none. By the index, so it costs the entries since it. */
+ * as in the unread count -- a reaction, an edit, one taking a line back. Nor one
+ * let go (sec 2180): a host that never held it could not count it, and the user's
+ * hosts are to have one answer. 0 for none, and for none before FZN_MESSAGES_WALK_MAX
+ * let go. By the index, so it costs the entries since it. */
 fzn_messages_err_t fzn_messages_said_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                         uint64_t *stime);
 

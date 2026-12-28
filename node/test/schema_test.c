@@ -139,7 +139,10 @@ static void test_fuzznets_declarations(void)
 			{ "tomorrow", -1, 0, 0 }, { "", -1, 0, 0 },
 		};
 		const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, B("message/mute/ab"));
+		const fzn_schema_entry_t *every = fzn_node_schema_find(NULL, B("message/muteall/ab"));
 		uint64_t until, span, left = 7;
+
+		CHECK(every && strlen(every->key) + 48u <= FZN_SETTING_KEY_MAX, "a mute of every host has no room for whose it is");
 
 		for (i = 0; i < sizeof(mutes) / sizeof(mutes[0]); i++) {
 			const int is = fzn_node_mute_read(B(mutes[i].value), &until, &span);
@@ -148,6 +151,8 @@ static void test_fuzznets_declarations(void)
 			      mutes[i].value[0] ? mutes[i].value : "an empty mute was read as one");
 			CHECK(e && (fzn_schema_check(e, B(mutes[i].value)) == NULL) == (mutes[i].is >= 0),
 			      "a mute was taken or refused where its reader does otherwise");
+			CHECK(every && (fzn_schema_check(every, B(mutes[i].value)) == NULL) == (mutes[i].is >= 0),
+			      "a mute of every host was taken or refused where its reader does otherwise");
 		}
 		CHECK(fzn_node_mute_stands(B("on"), 1, &left) && left == 0 && !fzn_node_mute_stands(B("off"), 1, &left),
 		      "a mute for good did not stand, or none did");

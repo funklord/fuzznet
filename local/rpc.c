@@ -18584,6 +18584,17 @@ int fzn_rpc_mutes_list(fzn_rpc_t *c, fzn_rpc_mute_row_t *rows, size_t cap, size_
 	return paged_words(c, "muted", mute_word, &m, count);
 }
 
+int fzn_rpc_muted_here_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count) {
+	{
+		static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MUTED_HERE};
+		int text = 0;
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_muted_row, (uint8_t *)keys, 24, cap, count, &text);
+		if (!text) return rc;
+	}
+	struct muted_rows m = {keys, cap};
+	return paged_words(c, "muted-here", muted_word, &m, count);
+}
+
 int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count) {
 	{
 		const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MARKS,
@@ -19196,6 +19207,33 @@ int fzn_rpc_mute_for(fzn_rpc_t *c, const uint8_t key[32], uint32_t for_s) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	return fzn_rpc_node(c, "set", arg, (size_t)n, &rest, &rest_len);
+}
+
+int fzn_rpc_mute_all(fzn_rpc_t *c, const uint8_t key[32], int on, uint32_t for_s, int *here) {
+	if (here) *here = 0;
+	if (!on) for_s = 0;
+	if (for_s > FZN_RPC_MUTE_FOR_MAX) return fail(c, FZN_RPC_ERR_MALFORMED, "muted for a year and a day at the most");
+	{
+		uint8_t body[32];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c, fzn_messages_local_mute_all_build(body, sizeof body, key, (uint8_t)(on ? 1 : 0), for_s, &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_mute_all, &text);
+		if (!text) return rc;
+	}
+	char arg[96], hex[49], span[24] = "";
+	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
+	hex[48] = '\0';
+	if (for_s) snprintf(span, sizeof span, " for %u", (unsigned)for_s);
+	const int n = snprintf(arg, sizeof arg, "mute %s%s", hex, span);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int rc = fzn_rpc_node(c, on ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
+	/* A NODE OF BEFORE IT answered, and mutes on its own host alone. */
+	if (rc == FZN_RPC_OK || !c->answered) return rc;
+	rc = on ? fzn_rpc_mute_for(c, key, for_s) : fzn_rpc_mute(c, key, 0);
+	if (rc == FZN_RPC_OK && here) *here = 1;
+	return rc;
 }
 
 /* IN BINARY, 2026-12-23 (fuzznet sec 1979): a page row, then a row a host,

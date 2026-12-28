@@ -240,17 +240,18 @@ static const char *const usage_pieces[] = {
 	      "  message-export (--to NAME | --to-group NAME) --out PATH\n"
 	      "                (the conversation written to a new file as text, oldest line first:\n"
 	      "                who and when, a file by its name and size)\n"
-	      "  message-mute (--to NAME | --to-group NAME) [--for TIME]\n"
-	      "  message-unmute (--to NAME | --to-group NAME)\n"
-	      "                (on this device only: its lines come and are counted, and light\n"
-	      "                nothing that notifies; a name two share is refused, its key taken;\n"
-	      "                --for 1h, 8h, 30m or 7d, after which it is muted no longer)\n"
+	      "  message-mute (--to NAME | --to-group NAME) [--for TIME] [--here]\n"
+	      "  message-unmute (--to NAME | --to-group NAME) [--here]\n"
+	      "                (on all your devices, or with --here on this one only: its lines\n"
+	      "                come and are counted, and light nothing that notifies; a name two\n"
+	      "                share is refused, its key taken; --for 1h, 8h, 30m or 7d, after\n"
+	      "                which it is muted no longer)\n"
 	      "  message-muted                              (what is muted here, with its key and\n"
 	      "                                              until when)\n"
 	      "  message-pin (--to NAME | --to-group NAME)\n"
 	      "  message-unpin (--to NAME | --to-group NAME)\n"
-	      "                (kept at the top of a window's list, on this device only)\n"
-	      "  message-pinned                             (what is kept at the top here, with its key)\n"
+	      "                (kept at the top of a window's list, on all your devices)\n"
+	      "  message-pinned                             (what is kept at the top, with its key)\n"
 	      "  message-put-away (--to NAME | --to-group NAME)\n"
 	      "  message-bring-back (--to NAME | --to-group NAME)\n"
 	      "                (out of the list with its lines kept, on all your devices, until\n"
@@ -2586,6 +2587,7 @@ typedef struct cli_opts {
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
+	int here; /* message-mute's, on this device alone: sec 2180 */
 	int force, estate; /* retention-add past the estate's bounds, and the estate's rules: sec 2069;
 	                    * rule-load: every host of the estate, summed (sec 2068) */
 	int help; /* --help after a command: its lines alone, sec 1982 */
@@ -5135,8 +5137,6 @@ static int conversation_key(const cli_opts_t *o, const char *cmd, uint8_t key[32
 	return 1;
 }
 
-/* MUTED ON THIS DEVICE, or not (sec 1766): its lines come and are counted as
- * ever, and nothing that notifies is lit by them. */
 /* A CONVERSATION WRITTEN OUT (fuzznet sec 1991): the node writes it, so a
  * relative --out is made whole against this directory first, and a file
  * there already is said before anything is asked, as file-save says it. */
@@ -5176,6 +5176,8 @@ static const char *mute_end(uint64_t left_s, char *out, size_t cap) {
 	return out;
 }
 
+/* MUTED, on every device of the user's or with --here on this one alone, or not (secs 1766
+ * and 2180): its lines come and are counted as ever, and light nothing that notifies. */
 static int do_message_mute(const char *cmd, const cli_opts_t *o) {
 	uint8_t key[32];
 	const int on = strcmp(cmd, "message-mute") == 0;
@@ -5189,16 +5191,19 @@ static int do_message_mute(const char *cmd, const cli_opts_t *o) {
 		       : "message-unmute takes no --for\n");
 		return 2;
 	}
-	const int rc = on ? fzn_rpc_mute_for(&g_call, key, (uint32_t)for_s) : fzn_rpc_mute(&g_call, key, 0);
+	int here = o->here;
+	const int rc = !here ? fzn_rpc_mute_all(&g_call, key, on, (uint32_t)for_s, &here)
+	               : on  ? fzn_rpc_mute_for(&g_call, key, (uint32_t)for_s)
+	                     : fzn_rpc_mute(&g_call, key, 0);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
 	char end[48];
-	printf("%s%s is %s%s on this device\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
-	       on ? "muted" : "not muted", mute_end(for_s, end, sizeof end));
+	printf("%s%s is %s%s on %s\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
+	       on ? "muted" : "not muted", mute_end(for_s, end, sizeof end), here ? "this device" : on ? "all your devices" : "any of your devices");
 	return 0;
 }
 
-/* KEPT AT THE TOP of a window's list on this device, or not (sec 2145). */
+/* KEPT AT THE TOP of a window's list, or not (sec 2145). */
 static int do_message_pin(const char *cmd, const cli_opts_t *o) {
 	uint8_t key[32];
 	const int on = strcmp(cmd, "message-pin") == 0;
@@ -5207,8 +5212,8 @@ static int do_message_pin(const char *cmd, const cli_opts_t *o) {
 	const int rc = fzn_rpc_mark(&g_call, FZN_RPC_MARK_PINNED, key, on);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
-	printf("%s%s is %s on this device\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
-	       on ? "kept at the top" : "not kept at the top");
+	printf("%s%s is kept at the top on %s of your devices\n", o->to_group ? "@" : "",
+	       cli_safe(o->to ? o->to : o->to_group, &n), on ? "all" : "none");
 	return 0;
 }
 
@@ -5251,11 +5256,17 @@ static int do_message_flagged(int what) {
 		room = count;
 	}
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* WHICH OF THE MUTED ON THIS DEVICE ALONE, sec 2180; a node of before it does not say. */
+	size_t n_here = 0;
+	uint8_t (*here)[24] = what == FLAGGED_MUTED && count ? malloc(count * sizeof *here) : NULL;
+	if (here && (fzn_rpc_muted_here_list(&g_call, here, count, &n_here) != FZN_RPC_OK || n_here > count)) n_here = 0;
 	static fzn_rpc_peer_list_resp_t peers;
 	static fzn_rpc_group_list_resp_t groups;
 	if ((rc = fzn_rpc_peer_list(&g_call, &peers)) != FZN_RPC_OK ||
-	    (rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK)
+	    (rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK) {
+		free(here);
 		return call_failed(rc);
+	}
 	if (count == 0) printf("(nothing %s)\n", what == FLAGGED_AWAY ? "put away" : pinned ? "pinned" : "muted");
 	for (size_t k = 0; k < count; k++) {
 		const uint8_t *key = pinned ? keys[k] : mutes[k].key;
@@ -5269,8 +5280,11 @@ static int do_message_flagged(int what) {
 		char end[48];
 		printf("%s%-16s key=", group ? "@" : "", name ? cli_safe(name, &n) : "-");
 		print_hex(key, 24);
-		printf("%s\n", mute_end(pinned ? 0u : mutes[k].left_s, end, sizeof end));
+		int only = 0;
+		for (size_t i = 0; i < n_here && !only; i++) only = memcmp(here[i], key, 24) == 0;
+		printf("%s%s\n", mute_end(pinned ? 0u : mutes[k].left_s, end, sizeof end), only ? " (this device only)" : "");
 	}
+	free(here);
 	return 0;
 }
 
@@ -8859,6 +8873,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			o->private_tier = 1;
 		} else if (strcmp(argv[i], "--dismiss") == 0) {
 			o->dismiss = 1;
+		} else if (strcmp(argv[i], "--here") == 0) {
+			o->here = 1;
 		} else if (strcmp(argv[i], "--force") == 0) {
 			o->force = 1;
 		} else if (strcmp(argv[i], "--estate") == 0) {

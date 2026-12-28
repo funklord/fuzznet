@@ -404,7 +404,48 @@ def main(argv):
 			if len(said) != 1 or said[0][1] == 0 \
 			   or ask(sock, "set setting host message/mute/%s tomorrow" % key.hex()).startswith("ok"):
 				raise failed("m: a mute for ever and a day was taken: %r" % said)
-			print("livecheck: m: the conversations muted on this host, listed in one ask")
+			# ON EVERY HOST OF THIS USER'S OR ON THIS ONE ALONE, sec 2180: which of
+			# the muted are this one's; the later of the two words heard here, a
+			# host told to be heard staying so until the user mutes it again; and
+			# lifted for all, this one's own with it.
+			key = "%048x" % 0x81
+			def mutes(what, muted_so, here_so):
+				got = [key in ask(sock, "list " + noun).split()[3:] for noun in ("muted", "muted-here")]
+				rows = [r[2:26].hex() for r in binary(sock, bytes([10, 171]))[:-1]]
+				if got != [muted_so, here_so] or (key in rows) != here_so:
+					raise failed("m: %s: muted and muted here are %r, in binary %r" % (what, got, rows))
+			own, every = "message/mute/" + key, "message/muteall/" + key
+			for bad in ("set mute", "set mute 77", "set mute %s for" % key, "set mute %s for 0" % key,
+			            "set mute %s for 31622401" % key, "set mute %s till 5" % key, "remove mute %s now" % key):
+				if not ask(sock, bad).startswith("malformed"):
+					raise failed("m: %r answered %r" % (bad, ask(sock, bad)))
+			if ask(sock, "remove mute " + key) != "ok unchanged":
+				raise failed("m: one not muted was unmuted")
+			for ask_it, want in (("set mute %s for 3600" % key, (True, False)),
+			                     ("remove setting host " + own, (False, False)),
+			                     ("set mute " + key, (True, False)),
+			                     ("set setting host %s off" % own, (False, False)),
+			                     ("set setting host %s on" % own, (True, True)),
+			                     ("remove mute " + key, (False, False)),
+			                     ("set mute " + key, (True, False)),
+			                     ("set setting host %s until 5 for 5" % own, (False, False)),
+			                     ("remove mute " + key, (False, False)),
+			                     ("set setting host %s on" % own, (True, True)),
+			                     ("set setting host %s on" % every, (True, False)),
+			                     ("remove setting host " + every, (True, True)),
+			                     ("remove mute " + key, (False, False))):
+				if not ask(sock, ask_it).startswith("ok"):
+					raise failed("m: %r answered %r" % (ask_it, ask(sock, ask_it)))
+				mutes(ask_it, *want)
+			for on, for_s, want in ((1, 3600, (True, False)), (0, 0, (False, False))):
+				got = binary(sock, bytes([10, 170]) + bytes.fromhex(key) + bytes([on]) + struct.pack(">I", for_s))
+				if len(got) != 1 or got[0][:2] != bytes([STATUS, 0]):
+					raise failed("m: muted on every host in binary answered %r" % got)
+				mutes("in binary, %d" % on, *want)
+				rows = {r[2:26].hex(): struct.unpack(">I", r[26:])[0] for r in binary(sock, bytes([10, 177]))[:-1]}
+				if on and not 3540 <= rows.get(key, 0) <= 3600:
+					raise failed("m: what is left of a mute of every host: %r" % rows)
+			print("livecheck: m: the conversations muted on this host, listed in one ask, by its own mute and by the user's")
 
 			# m2: PUT AWAY, sec 2168: out of the list until somebody else says
 			# something in it. Of a conversation that is here, by this user; ended
@@ -465,11 +506,22 @@ def main(argv):
 			if len(got) != 1 or got[0][:2] != bytes([STATUS, 0]):
 				raise failed("m2: brought back in binary answered %r" % got)
 			away(0, "brought back in binary")
+			# WHAT BROUGHT IT BACK, LET GO: it is back by a word of its own, which a
+			# host that never held the line hears too, sec 2180.
+			for how in ("all", "in"):
+				put(1)
+				ident = line("in", "gone%20again")
+				away(0, "a line about to be let go")
+				got = ask(sock, "remove message %s here %s" % (who, how if how == "all" else "in " + ident))
+				if not got.startswith("ok") or " back%20" not in ask(sock, "get setting here message/away/" + short):
+					raise failed("m2: %r: the line that brought it back is gone and nothing says so: %r"
+					             % (got, ask(sock, "get setting here message/away/" + short)))
+				away(0, "the line that brought it back let go")
 			# AT THE TOP OR AWAY, the later word.
 			pin, mute = "message/pin/" + short, "message/mute/" + short
 			ask(sock, "set setting host %s on" % pin)
 			put(1)
-			if ask(sock, "list pinned") != "ok 0 0" or not ask(sock, "get setting here " + pin).startswith("ok absent"):
+			if ask(sock, "list pinned") != "ok 0 0" or not ask(sock, "get setting here " + pin).endswith(" off"):
 				raise failed("m2: put away and still at the top: %r" % ask(sock, "list pinned"))
 			ask(sock, "set setting host %s on" % pin)
 			away(0, "kept at the top")

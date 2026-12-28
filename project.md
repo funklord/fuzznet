@@ -88509,7 +88509,8 @@ that notifies, which must ask: fuzznet shows no notification itself.
 
 **Of one device, not of them all.** A phone rings and a desktop stays quiet, or the
 other way, is an ordinary wish; and a setting of the estate is an admin's to make,
-where a person's every device should be able to be quiet.
+where a person's every device should be able to be quiet. `message/mute/` is that still;
+since sec 2180 (`{#marks-follow-the-person}`) a mute is of every device unless this one alone is asked for.
 
 **A draft (sec 1760) stands in the list before what was last said**, `bob -- Draft: I'll
 be late`, as it is the person's own next word. A long one says only that it is there.
@@ -107293,8 +107294,8 @@ Telegram and iMessage each have all three of these.
   a host puts on its icon, unless muted. Opening the conversation lets it go. It is offered only
   where nothing is unread.
 
-**Each is a flag of this host**, `message/pin/KEY` and `message/unread/KEY`, KEY as a mute's, and
-goes as a mute goes: ops 168 and 169 of the binary messages set, `list pinned` and `list marked`,
+**Each is a flag each host writes for itself**, `message/pin/KEY` and `message/unread/KEY`, KEY as a
+mute's, the latest of a person's hosts' standing on all of them since sec 2180, and is asked as a mute is: ops 168 and 169 of the binary messages set, `list pinned` and `list marked`,
 `fzn_rpc_mark` and `fzn_rpc_marked_list`; `fuzznet message-pin`, `message-unpin`,
 `message-pinned`. A mark says nothing of what was read, so a contact's read marks are not touched.
 
@@ -107325,9 +107326,8 @@ another call.
 4. **Every call in one list**, missed ones to call back: built, sec 2155 (`{#calls-in-one-list}`).
 5. **A picture for a contact and for a group**: an initial is drawn. A contact's is the card's,
    whose name of one's own is a question already with the holder.
-6. **Pins, mutes and unread marks on all one's devices**: each host reads its own alone. What is put
-   away does it (sec 2168, `{#conversation-away}`), by reading every host's word and letting the
-   newest stand, which would do for these; not built for them.
+6. **Pins, mutes and unread marks on all one's devices**: built, sec 2180
+   (`{#marks-follow-the-person}`).
 7. **A line drawn where the unread ones begin**, and the day between lines: built, sec 2154
    (`{#unread-and-days}`).
 8. **Who read a line, and who reacted, by name in a large group**: counts are shown.
@@ -108744,8 +108744,7 @@ next), b (one off and started again, one put back from a copy taken before), c (
 all three stores once the hold is over), d (a device marked lost). Sabotage, each built and run by
 hand: `letgo-hidden-from-a-page`, `letgo-not-taken-in-again`, `letgo-by-another-device-held`,
 `letgo-by-a-lost-device-refused`, `letgo-unsent-line-still-sent`, `letgo-takes-its-edits`,
-`unsend-leaves-the-exchange`, `sweep-mended-before-an-add`, `letgo-file-another-line-holds`,
-`letgo-group-line-by-listed-id`.
+`unsend-leaves-the-exchange`, `sweep-mended-before-an-add`, `letgo-file-another-line-holds`.
 
 **Left:** no list of what was lately deleted, from which a mistake could be brought back within
 the week, though what it needs is held on the siblings.
@@ -108921,7 +108920,7 @@ both calls in binary, in words, and of an older node. `live_rpc.py` m: one of tw
 both lists by itself; `live_node_cli.py` i: the commands. Ten sabotage entries, each applied and
 caught, and two older ones repointed.
 
-**Left.** A mute is of one device, as before (sec 2145, 6).
+**Left.** Nothing: a mute of every device has the same times (sec 2180).
 
 ## 2154. Where the unread begin, the day between lines, the word that was found, 2026-12-27 {#unread-and-days}
 
@@ -109104,7 +109103,7 @@ the bar a long press opens. With it a contact's menu has ten rows, a group's nin
   told of such a line though the group is muted: a notification for something that stands nowhere in
   the list would be worse than none. Not where they chose not to be told of it, for that group or
   for all; the line of a contact names nobody. Read or not, as any line that brings one back; the
-  line deleted or taken back, the group is away again. `fzn_messages_said_after` looks each line
+  line taken back, the group is away again; deleted by this user, it is not (sec 2180). `fzn_messages_said_after` looks each line
   written since through once, and the next asking begins where the last ended.
 - **Cleared while it is away** (sec 2159), it stays away, empty, and comes back by the next line:
   clearing deletes, and says nothing new. **Marked unread by hand**, it stays where it is, one more
@@ -109115,11 +109114,11 @@ the bar a long press opens. With it a contact's menu has ten rows, a group's nin
   that adds up `list message unread` itself leaves out what `list away` has.
 - **Found and opened as ever**: a name looked for shows those put away that have it, a notification's
   `select` holds for one and does not unfold the rest, a search of lines never asked the list.
-- **At the top or away, the later act.** Putting away removes this host's pin; pinning brings back.
-  Another device's own pin does not count while it is away, and does again when it is back.
+- **At the top or away, the later act.** Putting away takes it down on every device; pinning brings
+  back. A pin made on a device that did not know of it being put away does not count while it is
+  away, and does again when it is back.
 
-**How it follows the person.** A mute, a pin and an unread mark do not: each is a host's own cell,
-read by that host (sec 2145, Left). A cell of the estate would follow, and a device that is no admin
+**How it follows the person**, as a mute, a pin and an unread mark do since sec 2180. A cell of the estate would follow, and a device that is no admin
 may not write one, so a phone could not put away. But every host holds every cell of its user's
 hosts. So each device writes only its own `message/away/KEY`, KEY 24 bytes in hex as a mute's, and
 all read all of them: the newest word stands, of two in one millisecond the greater host's. A word is
@@ -109159,7 +109158,7 @@ layout and a desktop's: folded at the end, out of the count, opened by a tap, by
 kept through a refresh, found by name, opened by `select` without unfolding, its menu, brought back, a node without it.
 `live_rpc.py` phase m2: each rule on a daemon, in words and in binary. `live_chat.py` phase d5: put away
 on one host of A's, away on both; back on both by B's line; muted on one, away there and back on the
-other; a pin of the other's out and in again. `live_node_cli.py` phase i: the commands. Twenty-three sabotage
+other; a pin of the other's let go. `live_node_cli.py` phase i: the commands. Twenty-three sabotage
 entries, each applied and caught. With secs 2156, 2159 and 2170 joined to it: `messages_test`
 (`test_said_after`; a conversation cleared), node `messages_test`, `conversations_view_test`, `live_rpc.py`
 m2; `away-named-unasked`, `away-named-though-unwanted`, `away-named-late-line-missed`,
@@ -109173,7 +109172,7 @@ m2; `away-named-unasked`, `away-named-though-unwanted`, `away-named-late-line-mi
 2. **One come back goes away again** if every newer line is trimmed or removed with nothing said
    after; what is shown is then as it was when it was put away.
 3. **A conversation with a contact since removed** has no menu, so none of this.
-4. **Muting is a device's own**, so one can be away on the device it is muted on and back on another.
+4. **Muted on one device alone** (sec 2180), one can be away on that device and back on another.
 
 ## 2170. A long conversation costs its few lines, not all of them, 2026-12-28 {#many-lines-in-steps}
 
@@ -109342,3 +109341,83 @@ for the old would share with the wrong person. A person is told: an alarm on eac
 host to update (sec 2167).
 
 **Not run by any gate**: it wants an older tree built, and reading.
+
+## 2180. A pin, an unread mark and a mute follow the person, 2026-12-28 {#marks-follow-the-person}
+
+Status:  settled 2026-12-28
+Decides: marks-follow-the-person
+
+**Why.** One put away followed its person to every device (sec 2168); one kept at the top, marked
+unread or muted did not. Somebody who pinned two people on a phone pinned them again on the desk, and
+muted the family on each.
+
+**Each had been of one host, for two reasons, and one of them still holds.** *A device that is no
+admin may not write the estate's settings* (secs 1766, 2145) was all there was to a pin and an unread
+mark, and sec 2168 found the way round it: each host writes a cell of its own, all read all. *A phone
+rings and a desktop stays quiet is an ordinary wish* (sec 1766) is about mutes, and stands. So pins and
+unread marks follow the person, and a mute does unless it is asked for on this device alone.
+Signal is followed: a mirror of its desktop client's source shows its storage service carrying whether a
+conversation is archived, marked unread, muted and until when, and which are pinned, to every
+device. The mute of one device alone is kept beside it, as sec 1766's reason asks.
+
+- **`message/pin/KEY` and `message/unread/KEY`** keep their names and values. The latest of what a
+  person's hosts say stands, by the version of the setting, which is the second it was written in; of
+  two in one second the greater host's.
+- **`message/muteall/KEY`** is the person's mute, new, with the values of `message/mute/KEY` (no
+  hyphen: with one its key is a byte longer than a setting's may be), which
+  stays what it was, this device's own. One is muted here if either says so. A device told to be heard
+  (`off` in its own) is, until the person mutes it on all of them again: the later word. So is one kept
+  quiet for an hour where the rest are for good, once the hour is over.
+- **Lifting is a word, `off`, and not a cell taken away**: another host's older `on` would stand again.
+- **Written later than every word it has to stand over**, whatever the clock here says
+  (`fzn_node_settings_write_after`).
+- **Putting one away takes it down on every device**, not on this one alone.
+
+**What was there before.** A pin or an unread mark made by a build of before is the same cell with the
+time it was made, so it counts from the first round on all the devices that know this. A mute made
+before stays on the device it was made on, and is listed as of that one: made for all of them, a
+person would miss what they had chosen to hear. A build of before beside this one shows its own marks alone, and
+taking its own away says nothing to the others, who go by the next latest.
+
+**A device marked lost** says nothing here from when it was lost, of these or of what is put away, as of
+every setting (sec 706): the latest of the others' words stands, and one it had lifted is back. Found, it
+is heard again. One taken out in order keeps what it said up to then.
+
+**In the window**, *Mute* has its five ways and *On this device only* with the same five; *Unmute*
+lifts both, and *Unmute on this device only* stands beside it where every device is muted. The row says
+"muted here" where it is this device's alone. `fuzznet message-mute` is of all of them,
+`--here` of this one. A client built before this mutes its own device, as it says it does.
+
+**By** `set mute KEY [for SECONDS]`, `remove mute KEY`, `list muted-here`, this user's own alone; ops 170
+and 171; `fzn_rpc_mute_all`, `fzn_rpc_muted_here_list`. `list muted` and `list mutes` have both kinds, so
+a host that asks before it notifies needs no change. `set setting host` and `remove setting host` of
+these keys do the same as the verbs. Of a node of before, `fzn_rpc_mute_all` mutes that node alone
+and says so.
+
+**The hole sec 2168 had.** One put away comes back by the line somebody writes. That line deleted, or
+gone by its time, a host that never held it was told only that it was gone, and had the
+conversation away still. Before a line is let go, the host that lets it go now writes `back` for one
+that has come back. The other way too: put away again on a host that never held such a line, it
+stayed in the list of the one that had, whose index still counted it as said. `fzn_messages_said_at`
+passes over what is let go, so both judge by the same lines (found by `live_chat.py` d9).
+
+**Rejected.** *A new key for pins and unread marks too*: nobody chose for them to stay on one device, and
+the marks made before would be lost. *A mute of before taken as of every device*: silence nobody asked for.
+*Moving old cells over at start*: each host would write what all can already read.
+
+**Tests.** `messages_test`: a line let go is not the last said. `apply_test`: a word later than another's, than the cell's own, and none later than the last.
+`schema_test`: a mute of every device taken as its reader does. node `messages_test`: told before a line
+is let go and before a clear, with the line still there. `rpc_test`: both calls in binary, by their verbs,
+and of a node of before. `conversations_view_test`: each way, what the row and the answer say, a node of
+before, the menu inside 320 by 460. `live_rpc.py` m: the two kinds against each other, ten steps, in words
+and binary; m2: the line that brought one back let go, alone and with all. `live_chat.py`, two hosts of A's:
+d6 pins, unread marks and mutes said and lifted on either; d7 the hole; d9 at the top on one and put away on
+the other, neither knowing; d8 a device marked lost and found. `live_letgo.py` f: the line gone by its
+time. `live_node_cli.py` i: the commands. Twenty-four sabotage
+entries, and twelve older ones repointed, each applied and caught. `letgo-group-line-by-listed-id` is gone
+with the line it removed: since sec 2170 `fzn_messages_let_go` finds a line by either id itself.
+
+**Left.**
+
+1. **Several pinned have no order of their own**: by their newest line, as before.
+2. **One trimmed by a retention rule** can still send a conversation away again (sec 2168, Left 2).

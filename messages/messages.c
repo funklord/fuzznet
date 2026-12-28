@@ -3706,17 +3706,23 @@ fzn_messages_err_t fzn_messages_said_at(const fzn_messages_t *m, const uint8_t c
 	static uint8_t buf[STORED_MAX];
 	stored_t s;
 	entry_t e;
-	uint64_t i;
+	uint64_t i, gone = 0;
 
 	if (!ready(m) || !contact || !stime)
 		return FZN_MESSAGES_ERR_MALFORMED;
 	*stime = 0;
-	for (i = count_of(m, contact); i > 0u; i--)
-		if (index_entry(m, contact, i - 1u, &e) && e.direction == FZN_MESSAGE_IN && !folded(m, &e)
-		    && stored_load(m, e.device, e.seq, buf, &s)) {
+	for (i = count_of(m, contact); i > 0u && gone < FZN_MESSAGES_WALK_MAX; i--) {
+		if (!index_entry(m, contact, i - 1u, &e))
+			continue;
+		if (entry_let_go(m, contact, &e)) {
+			gone++;
+			continue;
+		}
+		if (e.direction == FZN_MESSAGE_IN && !folded(m, &e) && stored_load(m, e.device, e.seq, buf, &s)) {
 			*stime = s.stime;
 			break;
 		}
+	}
 	return FZN_MESSAGES_OK;
 }
 

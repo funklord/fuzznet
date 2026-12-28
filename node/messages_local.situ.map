@@ -300,6 +300,11 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.mute_for.key              offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.mute_for.for_s            offset=AbsoluteStatic(0x1A) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.mutes                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mute_all                  offset=AbsoluteStatic(0x02) size=Fixed(29) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.mute_all.key              offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.mute_all.on               offset=AbsoluteStatic(0x1A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.mute_all.for_s            offset=AbsoluteStatic(0x1B) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.muted_here                offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.mute_row                  offset=AbsoluteStatic(0x02) size=Fixed(28) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.mute_row.key              offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.mute_row.left_s           offset=AbsoluteStatic(0x1A) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
@@ -311,6 +316,11 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
 struct mute size=25 atomic=NonAtomic
   mute.key                               offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   mute.on                                offset=AbsoluteStatic(0x18) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct mute_all size=29 repr=ValueConverted atomic=NonAtomic
+  mute_all.key                           offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  mute_all.on                            offset=AbsoluteStatic(0x18) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  mute_all.for_s                         offset=AbsoluteStatic(0x19) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
 
 struct mute_for size=28 repr=ValueConverted atomic=NonAtomic
   mute_for.key                           offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

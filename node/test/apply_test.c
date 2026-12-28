@@ -518,6 +518,14 @@ static int snap_one(void *ctx, const uint8_t id[FZN_HOLDINGS_ID_LEN], const uint
 /* The settings' clock, which the clears case moves. */
 static uint64_t clock_at = 1000u;
 
+/* WHEN `message/pin/x` was written, of every setting that stands. */
+static void at_of_pin(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	(void)rank;
+	if (s->key_len == 13u && !memcmp(s->key, "message/pin/x", 13u))
+		*(uint64_t *)ctx = s->version;
+}
+
 static uint64_t clock_now(void)
 {
 	return clock_at;
@@ -917,6 +925,31 @@ static void test_setting_holders(void)
 	              && version != 0u && seq == head && floor == 0u
 	              && memcmp(setter, r, FZN_PUBKEY_LEN) == 0,
 	      "the root's setting of k was not found at its record's sequence");
+	/* A WORD LATER THAN ANOTHER'S, sec 2180, whatever this clock says; by it where it is
+	 * ahead; and none later than the last there is. */
+	{
+		uint64_t at = 0;
+		static const uint8_t KEY[] = "message/pin/x";
+
+		CHECK(fzn_node_settings_write_after(&ns, FZN_SCOPE_HOST, r, KEY, sizeof(KEY) - 1u, 1, (const uint8_t *)"on", 2u, clock_at)
+		                      == FZN_NODE_SETTINGS_OK
+		              && fzn_node_settings_each(&ns, at_of_pin, &at) == FZN_NODE_SETTINGS_OK && at == clock_at + 1u,
+		      "a word written in the second of another's was not later than it");
+		CHECK(fzn_node_settings_write_after(&ns, FZN_SCOPE_HOST, r, KEY, sizeof(KEY) - 1u, 1, (const uint8_t *)"on", 2u, 9000000u)
+		                      == FZN_NODE_SETTINGS_OK
+		              && fzn_node_settings_each(&ns, at_of_pin, &at) == FZN_NODE_SETTINGS_OK && at == 9000001u,
+		      "a word written after another's was not later than it");
+		CHECK(fzn_node_settings_write_after(&ns, FZN_SCOPE_HOST, r, KEY, sizeof(KEY) - 1u, 1, (const uint8_t *)"off", 3u, 5u)
+		                      == FZN_NODE_SETTINGS_OK
+		              && fzn_node_settings_each(&ns, at_of_pin, &at) == FZN_NODE_SETTINGS_OK && at == 9000002u,
+		      "a word was not later than the cell's own of before");
+		CHECK(fzn_node_settings_write_after(&ns, FZN_SCOPE_HOST, r, KEY, sizeof(KEY) - 1u, 1, (const uint8_t *)"on", 2u, UINT64_MAX)
+		              == FZN_NODE_SETTINGS_MALFORMED,
+		      "a word was written after the last there can be");
+		head = fzn_node_journal_received(&nj, r, FZN_NODE_JOURNAL_STREAM);
+		siblings[0].received = siblings[2].received = head;
+		siblings[1].received = seq - 1u;
+	}
 	(void)snprintf(want, sizeof(want), "ok %llu 0 3 0 %s,%llu,5000 %s,0,6000 %s,0,0",
 	               (unsigned long long)version, a1, (unsigned long long)version, a2, a3);
 	CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "list setting-holders k") && replied(want),
