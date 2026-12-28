@@ -844,6 +844,19 @@ static int node_stage_file(const fzn_rpc_t *c, const char *name, char path[NODE_
  * reached (fuzznet sec 893). */
 #define NODE_WHO_MAX 64
 static int node_who_fits(size_t len) { return len <= FZN_RPC_PEER_NAME_MAX || len == NODE_WHO_MAX; }
+/* A GROUP BY ITS ID, 64 hex, or `@` and them: no name is as long. */
+static int group_id_hex(const char *g, size_t n) {
+	if (n == 65 && g[0] == '@') g++, n--;
+	if (n != 64) return 0;
+	for (size_t i = 0; i < 64; i++)
+		if (hex_nibble(g[i]) < 0) return 0;
+	return 1;
+}
+/* A GROUP NAMED TO THE NODE, sec 2177: this host's name for it, or its id, which another device's
+ * rename does not move. Until then most calls took the name alone. */
+static int node_group_fits(const char *g, size_t n) {
+	return n && (n <= FZN_RPC_PEER_NAME_MAX || (n == NODE_WHO_MAX && group_id_hex(g, n)));
+}
 /* A CONVERSATION as one word: a contact's name or key, or `@` and a group's
  * name or 64-hex id (fuzznet secs 629, 647). The `@` is not the name's, so
  * a 32-character group name and a group's id both fit. */
@@ -1267,6 +1280,25 @@ static const fzn_rpc_peer_list_entry_t *member_peer(const char *name) {
 	return found ? *found : NULL;
 }
 
+/* THE NAME OF THE GROUP `out` IS, from the listing where it was asked by its id; none where
+ * the listing has it no more. */
+static int group_called(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_group_show_resp_t *out) {
+	char hex[65];
+	uint8_t id[32];
+	if (group_len <= FZN_RPC_PEER_NAME_MAX) {
+		memcpy(out->group_name, group, group_len);
+	} else {
+		memcpy(hex, group, 64);
+		hex[64] = '\0';
+		if (fzn_hex_decode(hex, id, sizeof id) != 0 || !fzn_rpc_group_name_of(c, id, out->group_name, sizeof out->group_name))
+			out->group_name[0] = '\0';
+		group_len = strlen(out->group_name);
+	}
+	out->group_name[group_len] = '\0';
+	out->group_name_len = group_len;
+	return FZN_RPC_OK;
+}
+
 /* `get group NAME member [FROM]`: `ok TOTAL FROM MEMBER ...`, a member by this
  * host's contact name or, with none, by its root's hex, and an admin marked `*`.
  * Paged, since a group outgrows a reply. A named member's root is read from the
@@ -1280,7 +1312,7 @@ static int node_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 		out->members = members;
 		out->member_room = room;
 	}
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	size_t from = 0;
 	static FZN_PER_THREAD char *reply;
 	static FZN_PER_THREAD size_t reply_room;
@@ -1342,9 +1374,7 @@ static int node_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 		from += listed;
 		if (!listed || from >= total) break;
 	}
-	memcpy(out->group_name, group, group_len);
-	out->group_name_len = group_len;
-	return FZN_RPC_OK;
+	return group_called(c, group, group_len, out);
 }
 
 /* The listing, its rows saying `is_admin` themselves. */
@@ -1438,7 +1468,13 @@ static int node_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 	 * fallback, not a path of its own. */
 	rc = node_group_list(c, &rows);
 	int found = 0;
-	for (size_t i = 0; rc == FZN_RPC_OK && i < rows.count; i++)
+	if (group_len > FZN_RPC_PEER_NAME_MAX) {
+		char hex[65];
+		memcpy(hex, group, 64);
+		hex[64] = '\0';
+		found = fzn_hex_decode(hex, out->chat_id, 32) == 0;
+	}
+	for (size_t i = 0; rc == FZN_RPC_OK && !found && i < rows.count; i++)
 		if (rows.entries[i].name_len == group_len &&
 		    memcmp(rows.entries[i].name, group, group_len) == 0) {
 			memcpy(out->chat_id, rows.entries[i].chat_id, 32);
@@ -1462,7 +1498,7 @@ static int node_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
 /* `add member GROUP CONTACT` and `remove member GROUP CONTACT`. */
 static int node_group_member(fzn_rpc_t *c, const char *verb, const char *group, size_t group_len,
                              const char *peer, size_t peer_len) {
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX || !peer_len || !node_who_fits(peer_len))
+	if (!node_group_fits(group, group_len) || !peer_len || !node_who_fits(peer_len))
 		return encode_failed(c);
 	char arg[8 + 2 * NODE_WORD_MAX + 2];
 	return node_ack(c, verb, arg,
@@ -1471,7 +1507,7 @@ static int node_group_member(fzn_rpc_t *c, const char *verb, const char *group, 
 
 /* `remove group NAME`: left, its name and shares forgotten here. */
 static int node_group_name(fzn_rpc_t *c, const char *verb, const char *group, size_t group_len) {
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	char arg[8 + NODE_WORD_MAX + 1];
 	return node_ack(c, verb, arg, snprintf(arg, sizeof arg, "group %s", node_who_word(group, group_len)));
 }
@@ -2282,7 +2318,7 @@ static int node_group_history(fzn_rpc_t *c, const char *group, size_t group_len,
                               const char *peer, size_t peer_len,
                               fzn_rpc_group_history_show_resp_t *out) {
 	memset(out, 0, sizeof(*out));
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX || (peer_len && !node_who_fits(peer_len)))
+	if (!node_group_fits(group, group_len) || (peer_len && !node_who_fits(peer_len)))
 		return encode_failed(c);
 	size_t from = 0;
 	int rc = FZN_RPC_OK;
@@ -2325,15 +2361,6 @@ static int node_group_history(fzn_rpc_t *c, const char *group, size_t group_len,
 		if (!more || !shown) break;
 	}
 	return FZN_RPC_OK;
-}
-
-/* A GROUP'S ID, 64 hex, alone or after its `@`. */
-static int group_id_hex(const char *g, size_t n) {
-	if (n == 65 && g[0] == '@') g++, n--;
-	if (n != 64) return 0;
-	for (size_t i = 0; i < 64; i++)
-		if (hex_nibble(g[i]) < 0) return 0;
-	return 1;
 }
 
 /* A group's lines by the verb, `list message @GROUP FROM`, page by page:
@@ -5926,8 +5953,8 @@ static int node_group_sharers_at(fzn_rpc_t *c, const char *want, uint8_t (**keys
 		 * gives a contact's tree as KIND `contact`, so a member who was also
 		 * a contact -- the ordinary case -- was looked for as `group` and
 		 * never found, and the group's notebook read as empty. */
-		char arg[16 + sizeof want + 24];
-		const int arg_len = snprintf(arg, sizeof arg, "sharer %s %zu", want, from);
+		char arg[16 + NODE_WORD_MAX + 1 + 24];
+		const int arg_len = snprintf(arg, sizeof arg, "sharer %s %zu", node_who_word(want, strlen(want)), from);
 		const char *rest = NULL;
 		size_t rest_len = 0;
 		rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
@@ -6002,8 +6029,8 @@ static int node_group_notes_list(fzn_rpc_t *c, const uint8_t chat_id[32], const 
 
 int fzn_rpc_group_notebook_held(fzn_rpc_t *c, const char *group, size_t group_len, int *held) {
 	*held = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
-	char want[2 + FZN_RPC_PEER_NAME_MAX + 1];
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
+	char want[2 + NODE_WHO_MAX + 1];
 	snprintf(want, sizeof want, "@%.*s", (int)group_len, group);
 	uint8_t (*keys)[32] = NULL;
 	size_t n = 0;
@@ -7325,12 +7352,17 @@ int fzn_rpc_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 	/* IN BINARY, sec 2001: the roster by the group's id, found by its name
 	 * among this user's groups, as fzn_rpc_group_show finds it (sec 1179). A
 	 * group by no such name, or a node reading no binary, goes by the verb. */
-	if (!text && group_len && group_len <= FZN_RPC_PEER_NAME_MAX) {
+	if (!text && node_group_fits(group, group_len)) {
 		static FZN_PER_THREAD fzn_rpc_group_list_resp_t all;
 		kept(c, group_list_gone, &all);
 		uint8_t id[32];
 		int found = 0;
-		if (fzn_rpc_group_list(c, &all) == FZN_RPC_OK)
+		if (group_len > FZN_RPC_PEER_NAME_MAX) {
+			char hex[65];
+			memcpy(hex, group, 64);
+			hex[64] = '\0';
+			found = fzn_hex_decode(hex, id, sizeof id) == 0;
+		} else if (fzn_rpc_group_list(c, &all) == FZN_RPC_OK)
 			for (size_t i = 0; i < all.count && !found; i++)
 				if (all.entries[i].name_len == group_len && memcmp(all.entries[i].name, group, group_len) == 0) {
 					memcpy(id, all.entries[i].chat_id, 32);
@@ -7345,11 +7377,7 @@ int fzn_rpc_group_members(fzn_rpc_t *c, const char *group, size_t group_len,
 			out->member_room = room;
 			rc = roster_in_binary(c, id, self, out, &roster_text);
 			if (!roster_text) {
-				if (rc == FZN_RPC_OK) {
-					memcpy(out->group_name, group, group_len);
-					out->group_name_len = group_len;
-				}
-				return rc;
+				return rc == FZN_RPC_OK ? group_called(c, group, group_len, out) : rc;
 			}
 		}
 	}
@@ -12407,7 +12435,7 @@ int fzn_rpc_group_admin(fzn_rpc_t *c, const char *group, size_t group_len, const
                          size_t peer_len, int make, size_t *approvals, size_t *needed) {
 	*approvals = 0;
 	*needed = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX || !peer_len || !node_who_fits(peer_len))
+	if (!node_group_fits(group, group_len) || !peer_len || !node_who_fits(peer_len))
 		return encode_failed(c);
 	if (group_len <= 64 && peer_len <= 64) {
 		struct group_answer a;
@@ -12750,7 +12778,7 @@ static int water_binary(fzn_rpc_t *c, const char *group, size_t group_len, fzn_r
 
 int fzn_rpc_group_water(fzn_rpc_t *c, const char *group, size_t group_len,
                          fzn_rpc_group_show_resp_t *out) {
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	const size_t n = out->member_count;
 	kept(c, heap_gone, &water_by_key);
 	kept(c, heap_gone, &water_by_name);
@@ -12830,7 +12858,7 @@ int fzn_rpc_group_hosts(fzn_rpc_t *c, const char *group, size_t group_len, fzn_r
 	size_t cap = 0, from = 0;
 	int text = 0;
 	*count = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	/* IN BINARY FIRST, a page row and a row a host, page after page. */
 	for (unsigned page = 0; page < (1u << 20) && !text; page++) {
 		uint8_t body[80], req[96];
@@ -12914,7 +12942,7 @@ int fzn_rpc_group_host_out(fzn_rpc_t *c, const char *group, size_t group_len, co
 	char hex[65];
 	struct group_answer a;
 	int text = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX || !host) return encode_failed(c);
+	if (!node_group_fits(group, group_len) || !host) return encode_failed(c);
 	fzn_hex_encode(host, 32, hex);
 	const int rc = group_change_binary(c, out ? 9u : 10u, group, group_len, hex, 64, &a, &text);
 	if (!text) return rc;
@@ -13104,7 +13132,7 @@ static int object_list_text(fzn_rpc_t *c, fzn_rpc_object_list_resp_t *out) {
 }
 
 int fzn_rpc_group_earlier(fzn_rpc_t *c, const char *group, size_t group_len, int on) {
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	if (group_len <= 64) {
 		struct group_answer a;
 		int text = 0;
@@ -13119,7 +13147,7 @@ int fzn_rpc_group_earlier(fzn_rpc_t *c, const char *group, size_t group_len, int
 int fzn_rpc_group_rename(fzn_rpc_t *c, const char *group, size_t group_len, const char *name, size_t name_len) {
 	struct group_answer a;
 	int text = 0;
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	if (!node_name_ok(name, name_len))
 		return node_unasked(c, FZN_RPC_ERR_INVALID_GROUP_NAME, fzn_rpc_err_str(FZN_RPC_ERR_INVALID_GROUP_NAME));
 	const int rc = group_change_binary(c, 11u, group, group_len, name, name_len, &a, &text);
@@ -13131,7 +13159,7 @@ int fzn_rpc_group_rename(fzn_rpc_t *c, const char *group, size_t group_len, cons
 }
 
 int fzn_rpc_group_earlier_get(fzn_rpc_t *c, const char *group, size_t group_len, int *on) {
-	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
+	if (!node_group_fits(group, group_len)) return encode_failed(c);
 	if (group_len <= 64) {
 		struct group_answer a;
 		int text = 0;

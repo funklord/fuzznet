@@ -21,7 +21,9 @@
 #define _DEFAULT_SOURCE 1
 #include "../local/rpc.h"
 #include "../local/rpc_err.h"
+#include "../hex/hex.h"
 #include "../location/location.h"
+#include "../wire/status.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,9 +86,87 @@ static void said_binary(const char *call, int rc)
 	fprintf(stderr, "rpc_probe: %s: %s (%d, asked %s)\n", call, c.error, rc, c.asked);
 }
 
+/* A NODE THAT READS NO BINARY, stood in for: every request comes back as its STATUS malformed,
+ * and the client asks again by the verb, of the node itself. */
+static int no_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap, size_t *reply_len)
+{
+	size_t n;
+
+	(void)ctx;
+	(void)msg;
+	(void)len;
+	n = fzn_status_write(reply + 2, reply_cap - 2u, FZN_STATUS_MALFORMED, NULL);
+	reply[0] = (uint8_t)(n >> 8);
+	reply[1] = (uint8_t)n;
+	*reply_len = n + 2u;
+	return FZN_RPC_OK;
+}
+
 #define ASK(call, ...) said(#call, call(&c, __VA_ARGS__))
 /* ASKED AND ANSWERED IN BINARY, and read -- never asked again as a verb. */
 #define BINARY(call, ...) said_binary(#call, call(&c, __VA_ARGS__))
+
+/* A GROUP'S CALLS, each naming it by its id alone, sec 2177. The calls that need another user in
+ * it are refused for that, in words, and not as a request that could not be made. */
+static void by_id(const char *group, const uint8_t chat_id[32], const char *named, const char *renamed)
+{
+	static fzn_rpc_group_show_resp_t show;
+	static fzn_rpc_group_history_show_resp_t history;
+	static fzn_rpc_group_line_t lines[4];
+	static const uint8_t nobody[32] = { 0x5a };
+	fzn_rpc_group_host_t *hosts = NULL;
+	size_t count = 0, approvals, needed;
+	int on = -1, held = -1, rc;
+
+	ASK(fzn_rpc_group_show, group, 64, &show);
+	made++;
+	if (strcmp(show.group_name, named) != 0 || show.group_name_len != strlen(named) || memcmp(show.chat_id, chat_id, 32) != 0) {
+		failed++;
+		fprintf(stderr, "rpc_probe: a group shown by its id is called %s, not %s, or has another id\n", show.group_name, named);
+	}
+	ASK(fzn_rpc_group_members, group, 64, &show);
+	made++;
+	if (strcmp(show.group_name, named) != 0 || show.member_count != 1u) {
+		failed++;
+		fprintf(stderr, "rpc_probe: a group's members by its id: called %s, %zu of them\n", show.group_name, show.member_count);
+	}
+	ASK(fzn_rpc_group_water, group, 64, &show);
+	ASK(fzn_rpc_group_lines, group, 64, lines, 4, &count);
+	ASK(fzn_rpc_group_history_show, group, 64, NULL, 0, &history);
+	ASK(fzn_rpc_group_hosts, group, 64, &hosts, &count);
+	free(hosts);
+	ASK(fzn_rpc_group_notebook_held, group, 64, &held);
+	ASK(fzn_rpc_group_earlier, group, 64, 0);
+	ASK(fzn_rpc_group_earlier_get, group, 64, &on);
+	ASK(fzn_rpc_group_earlier, group, 64, 1);
+	made++;
+	if (on != 0) {
+		failed++;
+		fprintf(stderr, "rpc_probe: a group set by its id to give no earlier lines reads %d\n", on);
+	}
+	ASK(fzn_rpc_group_send, group, 64, "by its id", 9);
+#define REFUSED(call, ...) \
+	do { \
+		rc = call(&c, __VA_ARGS__); \
+		made++; \
+		if (rc == FZN_RPC_OK || !c.answered) { \
+			failed++; \
+			fprintf(stderr, "rpc_probe: %s by a group's id was not put to the node: %d %s\n", #call, rc, c.error); \
+		} \
+	} while (0)
+	REFUSED(fzn_rpc_group_add_member, group, 64, "probe_nobody", 12);
+	REFUSED(fzn_rpc_group_remove_member, group, 64, "probe_nobody", 12);
+	REFUSED(fzn_rpc_group_admin, group, 64, "probe_nobody", 12, 1, &approvals, &needed);
+	REFUSED(fzn_rpc_group_host_out, group, 64, nobody, 1);
+#undef REFUSED
+	ASK(fzn_rpc_group_rename, group, 64, renamed, strlen(renamed));
+	ASK(fzn_rpc_group_members, group, 64, &show);
+	made++;
+	if (strcmp(show.group_name, renamed) != 0) {
+		failed++;
+		fprintf(stderr, "rpc_probe: a group renamed by its id is called %s\n", show.group_name);
+	}
+}
 
 /* EVERY REQUEST A CALL MADE, by leg, sec 2048: counted from the client's own
  * entries -- `answered by` a socket is a verb's, `asked of` one binary -- so
@@ -554,6 +634,20 @@ int main(int argc, char **argv)
 	if (!found) {
 		failed++;
 		fprintf(stderr, "rpc_probe: the group made was not listed\n");
+	}
+	/* A GROUP BY ITS ID, sec 2177: in binary, then as a node of before is asked, by the verb;
+	 * and left by it. */
+	{
+		static fzn_rpc_group_create_resp_t ids;
+		char id[65];
+
+		ASK(fzn_rpc_group_create, "probe_ids", 9, &ids);
+		fzn_hex_encode(ids.chat_id, 32, id);
+		by_id(id, ids.chat_id, "probe_ids", "probe two");
+		c.binary_answer = no_binary;
+		by_id(id, ids.chat_id, "probe two", "probe_three");
+		c.binary_answer = NULL;
+		ASK(fzn_rpc_group_delete, id, 64);
 	}
 	ASK(fzn_rpc_unread_all, unread, 8, &count, &total);
 

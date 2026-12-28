@@ -599,6 +599,9 @@ int fzn_rpc_group_list(fzn_rpc_t *c, fzn_rpc_group_list_resp_t *out);
  * roster: asking the node once per row cost a request for every member of a
  * group of strangers (2026-11-10). Static text. */
 const char *fzn_rpc_group_nameless_label(const fzn_rpc_group_show_resp_t *v, size_t i);
+/* `group` IN EACH CALL BELOW, and in each fzn_rpc_group_ call: this host's name for it, or its
+ * chat id in 64 hex, which another device's rename does not move (fuzznet sec 2177). What is shown
+ * says the name either way. */
 int fzn_rpc_group_show(fzn_rpc_t *c, const char *group, size_t group_len,
                         fzn_rpc_group_show_resp_t *out);
 /* The same with `chat_id` left unread, for a caller walking a listing that has it:

@@ -109265,3 +109265,27 @@ Sabotage: `messages-passed-not-shifted`,
   with what is held. A checked place kept across starts would end the first.
 - A line named by its shared id in a group, and the edits of a line taken back, are looked for from
   the newest. Filed lines settle 16 a round, so a large import takes days to be weighed.
+
+## 2177. A group's calls take its id, 2026-12-28 {#group-by-id}
+
+Status:  settled 2026-12-28
+Decides: group-by-id
+
+**A program that keeps a group by its id could not name it to most of the typed calls.** The node
+reads a group's name or its 64 hex everywhere (sec 647, `fzn_node_group_find`), and its id is what
+a client is told to keep, since a rename on another device moves the name. `fzn_rpc_group_show`,
+the lines and a send took the id; thirteen others refused 64 characters before asking anybody, as
+a request that could not be built. fuzzypickles looked the name up before each, and so could put
+an act to the group that had meanwhile got that name.
+
+**Each takes either now** (`node_group_fits`, `local/rpc.c`), and what is shown says the group's
+name, not what it was asked by. A word of 64 characters that is no id is refused as before.
+
+**Found with it:** `list sharer @GROUP`, asked of a node that reads no binary, was built in a
+buffer sized by a pointer, so an id came out cut; and a name with a space in it went unescaped, as
+two words. Both are the text leg's alone.
+
+**Tests:** `live_rpc` a: `rpc_probe` makes a group and puts every call to it by its id, in binary
+and then as a node of before is asked, by the verb; the calls that want another user in it are
+refused in the node's words. Sabotage: `group-id-refused-unasked`, `group-id-shown-unnamed`,
+`group-id-cut-in-a-listing`.

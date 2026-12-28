@@ -41661,6 +41661,27 @@ SABOTAGES = [
 		'faded.erased < faded.n;',
 		'as many lines as were found are erased in one go of the loop; messages_test -- sec 2170',
 	),
+	(
+		"group-id-refused-unasked",
+		"local/rpc.c",
+		"\treturn n && (n <= FZN_RPC_PEER_NAME_MAX || (n == NODE_WHO_MAX && group_id_hex(g, n)));\n",
+		"\treturn n && n <= FZN_RPC_PEER_NAME_MAX;\n",
+		"a program that keeps a group by its id must look its name up before each call, and calls the wrong one after a rename; live_rpc a -- sec 2177",
+	),
+	(
+		"group-id-shown-unnamed",
+		"local/rpc.c",
+		"\tif (group_len <= FZN_RPC_PEER_NAME_MAX) {\n\t\tmemcpy(out->group_name, group, group_len);\n\t} else {",
+		"\tif (group_len <= FZN_RPC_PEER_NAME_MAX) {\n\t\tmemcpy(out->group_name, group, group_len);\n\t} else if (!(group_len = 0)) {\n\t} else {",
+		"a group shown by its id has no name; live_rpc a -- sec 2177",
+	),
+	(
+		"group-id-cut-in-a-listing",
+		"local/rpc.c",
+		"\t\tchar arg[16 + NODE_WORD_MAX + 1 + 24];\n\t\tconst int arg_len = snprintf(arg, sizeof arg, \"sharer",
+		"\t\tchar arg[48];\n\t\tconst int arg_len = snprintf(arg, sizeof arg, \"sharer",
+		"whether a group has a notebook, asked by its id of a node that reads no binary, is asked of half the id; live_rpc a -- sec 2177",
+	),
 ]
 
 
