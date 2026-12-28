@@ -880,6 +880,15 @@ int main(int argc, char **argv)
 			}
 		}
 		ASK(fzn_rpc_mute, key, 0);
+		/* PUT AWAY, sec 2168: the group made above, a conversation that is here. */
+		ASK(fzn_rpc_away, made_group.chat_id, 1);
+		BINARY(fzn_rpc_away_list, muted, 8, &n);
+		made++;
+		if (n != 1 || memcmp(muted[0], made_group.chat_id, 24) != 0) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a group put away was not listed in binary: %zu listed\n", n);
+		}
+		ASK(fzn_rpc_away, made_group.chat_id, 0);
 		BINARY(fzn_rpc_typing_list, typing, 8, &n);
 		BINARY(fzn_rpc_typing_groups_list, typing, 8, &n);
 		BINARY(fzn_rpc_typing_group_list, made_group.chat_id, typing, 8, &n);

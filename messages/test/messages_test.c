@@ -1171,6 +1171,39 @@ static void test_read_state_travels(void)
 	      "B's read, absorbed after A's newer one, does not replace it");
 }
 
+/* WHEN SOMEBODY ELSE LAST SAID SOMETHING, sec 2168: not this user's own line,
+ * nor a reaction; the same on the user's other device. */
+static void test_said_at(void)
+{
+	const uint64_t was = clock_ms;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at = 9u;
+	char text[96];
+	size_t n;
+
+	setup();
+	CHECK(fzn_messages_said_at(&B.m, X, &at) == FZN_MESSAGES_OK && at == 0u, "something was said where nothing was");
+	clock_ms = was + 1000u;
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "mine"), "fixture: a line out");
+	CHECK(fzn_messages_said_at(&B.m, X, &at) == FZN_MESSAGES_OK && at == 0u, "this user's own line was somebody else's");
+	clock_ms = was + 2000u;
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 2u, "theirs"), "fixture: a line in");
+	clock_ms = was + 3000u;
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 3u, "mine again"), "fixture: a line out after it");
+	clock_ms = was + 4000u;
+	id_of(id, 3u);
+	n = fzn_message_reaction_write(id, "ok", 2u, text, sizeof(text));
+	CHECK(n && write_line(&B, X, FZN_MESSAGE_IN, 4u, text), "fixture: a reaction to it");
+	CHECK(fzn_messages_said_at(&B.m, X, &at) == FZN_MESSAGES_OK && at == was + 2000u,
+	      "the newest line of theirs was not the one said last, their reaction to another aside");
+	sync_a();
+	keys_b_to_a();
+	at = 0;
+	CHECK(fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == was + 2000u,
+	      "the user's other device has another answer");
+	clock_ms = was;
+}
+
 /* THE CONTACT'S READING, sec 1269: kept by the line's time, an older
  * telling moving nothing back; carried to the user's other device; rebuilt
  * by a reindex; and what this device told, its own row. */
@@ -4162,6 +4195,7 @@ int main(void)
 	test_call_history_travels();
 	test_call_names_its_caller();
 	test_the_contacts_reading();
+	test_said_at();
 	test_the_members_reading();
 	test_by_when_a_line_was_read();
 	test_reindex_orders_by_writing();

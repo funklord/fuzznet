@@ -34,6 +34,8 @@ root, with A2 joined to it; B1, a root, with B2 joined to it.
        the other says declined elsewhere (sec 1090); A1's history holds both
        calls, and both of B's hold the second declined, not taken elsewhere
        (sec 1984)
+    d5 a conversation put away on A1 is away on A2, and back on both when B
+       writes; muted on A2 it stays away there; brought back on A1, on both
     d4 typing reaches every host of its user: A1 says it is typing to B, and B1
        and B2 both list A typing (sec 1801)
     e  a contact removed: A1 removes B, and A2 lists B suspended, the
@@ -550,6 +552,40 @@ def main(argv):
 			if said("a1", "add typing %s stopped" % keys["b"]).strip() not in ("ok said", "ok asked"):
 				raise failed("d4: A1's stop was not said")
 			print("livecheck: d4: A1's typing reached both of B's hosts")
+
+			# d5: PUT AWAY ON ONE OF A'S HOSTS, away on the other, sec 2168; back
+			# on both when B says something, whichever host it came to; muted on
+			# A2, it stays away there and not on A1; brought back on A1, on both.
+			short = keys["b"][:48]
+			def put_away(who, want, what):
+				polled(who, "list away", lambda g: g.split() == (["ok", "1", "0", short] if want else ["ok", "0", "0"]),
+				       what)
+			def b_says(ident, text):
+				expect(socks["b1"], "b1", "add message %s out %s %s" % (keys["a"], ident, text), "ok")
+				for who in ("a1", "a2"):
+					polled(who, "list message " + keys["b"], lambda g: ident in g, "never held B's line")
+			expect(socks["a2"], "a2", "set setting host message/pin/%s on" % short, "ok")
+			expect(socks["a1"], "a1", "set away " + keys["b"], "ok")
+			put_away("a1", 1, "put away and not so on A1")
+			put_away("a2", 1, "put away on A1 and never on A2")
+			if said("a2", "list pinned") != "ok 0 0":
+				raise failed("d5: put away on A1, B is at the top on A2: %r" % said("a2", "list pinned"))
+			b_says("d5" * 16, "anybody%20there")
+			put_away("a1", 0, "still away on A1 after B's line")
+			put_away("a2", 0, "still away on A2 after B's line")
+			if said("a2", "list pinned").split() != ["ok", "1", "0", short]:
+				raise failed("d5: back, B is not at the top on A2 as before: %r" % said("a2", "list pinned"))
+			expect(socks["a2"], "a2", "set away " + keys["b"], "ok")
+			expect(socks["a2"], "a2", "set setting host message/mute/%s on" % short, "ok")
+			put_away("a1", 1, "put away on A2 and never on A1")
+			b_says("d6" * 16, "and%20now")
+			put_away("a1", 0, "still away on A1 after B's second line")
+			if said("a2", "list away").split() != ["ok", "1", "0", short]:
+				raise failed("d5: muted on A2, it came back: %r" % said("a2", "list away"))
+			expect(socks["a1"], "a1", "remove away " + keys["b"], "ok")
+			put_away("a2", 0, "brought back on A1 and never on A2")
+			expect(socks["a2"], "a2", "remove setting host message/mute/" + short, "ok")
+			print("livecheck: d5: put away on one of A's hosts, away on both until B wrote; muted on one, it stayed there")
 
 			# e: B removed by A; nothing of B's after reaches A.
 			expect(socks["a1"], "a1", "remove contact " + NAME["b"], "ok")

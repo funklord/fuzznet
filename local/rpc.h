@@ -2336,6 +2336,18 @@ enum { FZN_RPC_MARK_PINNED = 0, FZN_RPC_MARK_UNREAD = 1 };
 int fzn_rpc_mark(fzn_rpc_t *c, int what, const uint8_t key[32], int on);
 int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*
+ * A CONVERSATION PUT AWAY, sec 2168, out of the list with its lines kept, on
+ * EVERY device of this user's: `key` a contact's root key or a group's id. It is
+ * back by itself once somebody else says something in it, unless it is muted on
+ * the device asked, and by `on` 0; put away it is not kept at the top either, and
+ * keeping it at the top brings it back. `fzn_rpc_away_list` has those away now,
+ * each key's first 24 bytes, as the mutes: a program shows them under a row of
+ * their own and leaves them out of what it counts as unread. An error of a node
+ * of before it, which has none.
+ */
+int fzn_rpc_away(fzn_rpc_t *c, const uint8_t key[32], int on);
+int fzn_rpc_away_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
+/*
  * TYPING, sec 1785: `fzn_rpc_typing` tells the contact whose root key is `key`
  * that this user is typing to them, `typing` 1, or stopped short of sending, 0.
  * Said again every FZN_RPC_TYPING_AGAIN_S while the typing goes on; nothing is

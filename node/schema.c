@@ -334,6 +334,71 @@ int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_
 	return 1;
 }
 
+/* A LINE'S TIME IS ITS WRITER'S WORD, so any 64 bits: past this it is held at it. */
+#define AWAY_AFTER_MAX 999999999999999999ull
+#define AWAY_AT_MAX 99999999999999ull
+
+int fzn_node_away_read(const uint8_t *value, size_t len, uint64_t *at, uint64_t *after, uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t p = 5u, i;
+
+	*at = *after = 0;
+	memset(key, 0, FZN_PUBKEY_LEN);
+	if (!value || len < 6u)
+		return -1;
+	if (!memcmp(value, "back ", 5u))
+		return digits(value, len, &p, AWAY_AT_MAX, at) && *at && p == len ? 0 : -1;
+	if (memcmp(value, "away ", 5u) != 0 || !digits(value, len, &p, AWAY_AT_MAX, at) || !*at || len - p < 7u
+	    || memcmp(value + p, " after ", 7u) != 0)
+		return -1;
+	p += 7u;
+	if (!digits(value, len, &p, AWAY_AFTER_MAX, after) || len - p != 4u + 2u * FZN_PUBKEY_LEN
+	    || memcmp(value + p, " of ", 4u) != 0)
+		return -1;
+	p += 4u;
+	for (i = 0; i < 2u * FZN_PUBKEY_LEN; i++) {
+		const uint8_t c = value[p + i];
+		const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+
+		if (d < 0)
+			return -1;
+		key[i / 2u] = (uint8_t)(key[i / 2u] << 4 | d);
+	}
+	return 1;
+}
+
+size_t fzn_node_away_write(char *out, uint64_t at, uint64_t after, const uint8_t *key)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t i;
+	int n;
+
+	if (!at || at > AWAY_AT_MAX)
+		return 0;
+	if (!key)
+		return (size_t)snprintf(out, FZN_NODE_AWAY_LEN, "back %llu", (unsigned long long)at);
+	for (i = 0; i < FZN_PUBKEY_LEN; i++)
+		(void)snprintf(hex + 2u * i, 3u, "%02x", key[i]);
+	n = snprintf(out, FZN_NODE_AWAY_LEN, "away %llu after %llu of %s", (unsigned long long)at,
+	             (unsigned long long)(after < AWAY_AFTER_MAX ? after : AWAY_AFTER_MAX), hex);
+	return n > 0 && (size_t)n < FZN_NODE_AWAY_LEN ? (size_t)n : 0u;
+}
+
+int fzn_node_away_stays(uint64_t after, uint64_t said, int muted)
+{
+	return muted || said <= after || after >= AWAY_AFTER_MAX;
+}
+
+static const char *away_check(const uint8_t *value, size_t len)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t at, after;
+
+	return fzn_node_away_read(value, len, &at, &after, key) < 0
+	               ? "away T after A of KEY, or back T: T and A in ms, KEY 64 hex; `set away KEY` and `remove away KEY` write it"
+	               : NULL;
+}
+
 static const char *mute_check(const uint8_t *value, size_t len)
 {
 	uint64_t until, span;
@@ -355,7 +420,7 @@ static const struct {
 	{ "local/events", events_permit_check }, { "group/member", member_check },
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
-	{ "message/mute/", mute_check },
+	{ "message/mute/", mute_check },          { "message/away/", away_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },

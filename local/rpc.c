@@ -18968,6 +18968,36 @@ int fzn_rpc_names_said(const fzn_rpc_person_t *people, size_t n_people, const ch
 	return w.named;
 }
 
+int fzn_rpc_away_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count) {
+	{
+		static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_AWAYS};
+		int text = 0;
+		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_muted_row, (uint8_t *)keys, 24, cap, count, &text);
+		if (!text) return rc;
+	}
+	struct muted_rows m = {keys, cap};
+	return paged_words(c, "away", muted_word, &m, count);
+}
+
+int fzn_rpc_away(fzn_rpc_t *c, const uint8_t key[32], int on) {
+	{
+		uint8_t body[33];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c, fzn_messages_local_away_build(body, sizeof body, key, (uint8_t)(on ? 1 : 0), &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_away, &text);
+		if (!text) return rc;
+	}
+	/* WHOLE TO PUT IT AWAY, and by what the list has of it to bring it back. */
+	char arg[80];
+	const size_t bytes = on ? 32 : 24;
+	memcpy(arg, "away ", 5);
+	for (size_t i = 0; i < bytes; i++) fzn_hex_byte(key[i], arg + 5 + 2 * i);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, on ? "set" : "remove", arg, 5 + 2 * bytes, &rest, &rest_len);
+}
+
 struct typing_rows {
 	uint8_t (*keys)[32];
 	size_t cap;

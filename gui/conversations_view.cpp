@@ -73,7 +73,7 @@ extern "C" {
 #define ROLE_STANDING (Qt::UserRole + 3)
 /* How many characters of column 0's text are the name, sec 1517. */
 #define ROLE_NAME_LEN (Qt::UserRole + 4)
-enum { ROW_CONTACT = 1, ROW_GROUP = 2, ROW_UNNAMED = 3 };
+enum { ROW_CONTACT = 1, ROW_GROUP = 2, ROW_UNNAMED = 3, ROW_AWAY = 4 };
 
 QString fzn_conversations_view::row_shown(const QFontMetrics &fm, const QString &name, const QString &rest,
                                           int width)
@@ -277,6 +277,14 @@ static bool place_of(const QTreeWidget *tree, QTreeWidgetItem *item, bool flat, 
 		*row = head->indexOfChild(item);
 		return true;
 	}
+	/* THOSE PUT AWAY are under a row of their own on a phone too. */
+	if (item->parent()) {
+		*group = 2;
+		*row = item->parent()->indexOfChild(item);
+		return true;
+	}
+	if (item->data(0, ROLE_KIND).toInt() == ROW_AWAY)
+		return false;
 	const bool is_group = item->data(0, ROLE_KIND).toInt() == ROW_GROUP;
 	*group = is_group ? 1 : 0;
 	*row = 0;
@@ -354,11 +362,14 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	m_named->hide();
 	connect(m_named, &QLineEdit::textChanged, [this](const QString &) {
 		lay_out();
-		m_status->setText(row_item(0, 0) || row_item(1, 0) || m_rows.isEmpty() ? QString() : tr("No conversation here has that in its name."));
+		m_status->setText(row_item(0, 0) || row_item(1, 0) || row_item(2, 0) || m_rows.isEmpty() ? QString() : tr("No conversation here has that in its name."));
 	});
 	/* ENTER OPENS THE FIRST of those left. */
 	connect(m_named, &QLineEdit::returnPressed, [this]() {
 		QTreeWidgetItem *first = m_flat ? m_tree->topLevelItem(0) : row_item(0, 0) ? row_item(0, 0) : row_item(1, 0);
+
+		if (!first || first == away_head())
+			first = row_item(2, 0);
 
 		if (!m_named->text().trimmed().isEmpty() && first)
 			opened(first->data(0, ROLE_OPEN).toString());
@@ -387,6 +398,13 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	qtkit_choose_by_screen_reader(m_tree, [this](const QModelIndex &) {
 		QTreeWidgetItem *item = m_tree->currentItem();
 		const QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();
+		/* THOSE PUT AWAY SHOWN OR FOLDED: nothing left chosen, or the next
+		 * tap on the row would only take the choice away. */
+		if (item && item == away_head()) {
+			show_away(!away_shown());
+			m_tree->clearSelection();
+			return;
+		}
 		/* THE OPEN ONE RESTORED IS NO CHOICE (sec 1512): a refresh choosing
 		 * it again looked to this path like a screen reader's tap, and
 		 * every poll told the host it was opened -- on a phone dragging the
@@ -406,13 +424,29 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 		if (to == m_last_open && QDateTime::currentMSecsSinceEpoch() - m_last_open_at
 		                                 <= QApplication::doubleClickInterval())
 			return;
+		if (item && item == away_head())
+			show_away(!away_shown());
 		opened(to);
+	});
+	/* A DOUBLE CLICK IS THE FIRST CLICK'S ACT and not another: it would fold
+	 * those put away again as they are shown. */
+	m_tree->setExpandsOnDoubleClick(false);
+	/* BY ITS ARROW OR THE KEYS, as Qt has it. */
+	connect(m_tree, &QTreeWidget::itemExpanded, [this](QTreeWidgetItem *item) {
+		if (!m_laying && item == away_head())
+			show_away(true);
+	});
+	connect(m_tree, &QTreeWidget::itemCollapsed, [this](QTreeWidgetItem *item) {
+		if (!m_laying && item == away_head())
+			show_away(false);
 	});
 	connect(m_tree, &QTreeWidget::itemClicked, [this](QTreeWidgetItem *item, int) {
 		const QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();
 		opened(to);
 		m_last_open = to;
 		m_last_open_at = QDateTime::currentMSecsSinceEpoch();
+		if (item && item == away_head())
+			show_away(!away_shown());
 	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	/* A HOST WITH ITS OWN NEW-GROUP FORM -- fzn_new_group_view, several at
@@ -580,7 +614,12 @@ bool fzn_conversations_view::select(const QString &name, bool is_group)
 
 	for (; *it; ++it)
 		if ((*it)->data(0, ROLE_OPEN).toString() == to) {
-			m_tree->setCurrentItem(*it);
+			/* ONE PUT AWAY AND FOLDED is the open one with no row to show it
+			 * by: made current, Qt would unfold them all. */
+			if ((*it)->parent() && !(*it)->parent()->isExpanded())
+				m_tree->clearSelection();
+			else
+				m_tree->setCurrentItem(*it);
 			m_chosen = to;
 			m_chosen_key = key_of(to);
 			return true;
@@ -624,7 +663,7 @@ size_t fzn_conversations_view::unread_total() const
 {
 	size_t n = 0;
 	for (const row &r : m_rows)
-		n += r.muted ? r.named_told : r.unread ? r.unread : r.marked ? 1u : 0u;
+		n += r.away ? 0 : r.muted ? r.named_told : r.unread ? r.unread : r.marked ? 1u : 0u;
 	return n;
 }
 
@@ -659,6 +698,55 @@ bool fzn_conversations_view::mark(const QByteArray &key, const QString &to, int 
 	else
 		say(on ? tr("%1 is marked unread on this device.").arg(to) : tr("%1 is not marked unread any more.").arg(to));
 	return true;
+}
+
+/* PUT AWAY, OR BROUGHT BACK, sec 2168, on every device of the user's. */
+bool fzn_conversations_view::put_away(const QByteArray &key, const QString &to, bool on)
+{
+	if (key.size() != 32 || fzn_rpc_away(&m_rpc->c, (const uint8_t *)key.constData(), on ? 1 : 0) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	(void)refresh();
+	if (!on)
+		say(tr("%1 is back in the list on all your devices.").arg(to));
+	else if (muted(to))
+		say(tr("%1 is put away on all your devices. It is muted here, so it stays there whatever is said in it.").arg(to));
+	else
+		say(tr("%1 is put away on all your devices, until somebody else says something in it.").arg(to));
+	return true;
+}
+
+QTreeWidgetItem *fzn_conversations_view::away_head() const
+{
+	QTreeWidgetItem *last = m_tree->topLevelItem(m_tree->topLevelItemCount() - 1);
+
+	return last && last->data(0, ROLE_KIND).toInt() == ROW_AWAY ? last : nullptr;
+}
+
+bool fzn_conversations_view::away_shown() const
+{
+	const QTreeWidgetItem *head = away_head();
+
+	return head && head->isExpanded();
+}
+
+/* WHAT IS PUT AWAY SHOWN, brought up to the top as it opens: the row is the
+ * list's last, and what it opens would be below the screen's end. */
+void fzn_conversations_view::show_away(bool shown)
+{
+	QTreeWidgetItem *head = away_head();
+
+	m_away_open = shown;
+	if (!head)
+		return;
+	m_laying = true;
+	head->setExpanded(shown);
+	m_laying = false;
+	head->setData(0, Qt::AccessibleDescriptionRole, shown ? tr("shown below it") : tr("folded"));
+	fit_columns();
+	if (shown)
+		m_tree->scrollToItem(head, QAbstractItemView::PositionAtTop);
 }
 
 /* LET GO AS IT IS OPENED, and only where there is one: opening asks the node
@@ -829,9 +917,18 @@ void fzn_conversations_view::lay_out()
 	/* THE ROW CHOSEN, by what it opens, and the scroll, kept across the
 	 * refill (sec 1225): a host refreshing on its clock does not move the
 	 * person off the conversation they were about to open. */
+	/* ONE PUT AWAY AND FOLDED is not chosen again: made current, Qt would
+	 * unfold them all as the person puts it away. */
+	if (!m_away_open && m_named->text().trimmed().isEmpty() && m_tree->currentItem())
+		for (const row &r : std::as_const(m_rows))
+			if (r.away && r.key == m_tree->currentItem()->data(0, ROLE_KEY).toByteArray())
+				m_tree->clearSelection();
 	fzn_keep_place place(m_tree, 0, ROLE_OPEN);
+	const bool at_away = m_tree->currentItem() && m_tree->currentItem() == away_head();
+	m_laying = true;
 	m_tree->clear();
-	QTreeWidgetItem *contacts = nullptr, *group_head = nullptr;
+	QTreeWidgetItem *contacts = nullptr, *group_head = nullptr, *away = nullptr;
+	size_t away_unread = 0;
 	/* WHICH OF COLUMNS 1-4 HOLD ANYTHING: an empty one takes no width
 	 * (sec 1517). */
 	bool used[5] = { true, false, false, false, false };
@@ -843,17 +940,33 @@ void fzn_conversations_view::lay_out()
 	 * as something is typed there. */
 	const QString named = m_named->text().trimmed();
 	m_named->setVisible(m_rows.size() >= LISTED_LONG || !named.isEmpty());
-	for (const row &r : m_rows) {
+	/* THOSE PUT AWAY LAST, sec 2168, under a row of their own. */
+	QVector<const row *> in_order;
+	for (const row &r : std::as_const(m_rows))
+		if (!r.away)
+			in_order << &r;
+	for (const row &r : std::as_const(m_rows))
+		if (r.away)
+			in_order << &r;
+	for (const row *each : std::as_const(in_order)) {
+		const row &r = *each;
 		const bool is_group = r.kind == ROW_GROUP;
 		if (!named.isEmpty() && !r.name.contains(named, Qt::CaseInsensitive))
 			continue;
+		if (r.away && !away) {
+			away = new QTreeWidgetItem(m_tree);
+			away->setData(0, ROLE_KIND, ROW_AWAY);
+		}
+		if (r.away)
+			away_unread += r.unread;
 		/* MARKED UNREAD BY HAND, sec 2145: a dot where a count would stand. */
 		const QString unread = r.named ? QStringLiteral("@%1").arg(r.unread)
 		                       : r.unread ? QString::number(r.unread) : r.marked ? QStringLiteral("\u25cf") : QString();
 		/* ONE LIST ON A PHONE, NEWEST FIRST, contacts and groups together,
 		 * a group marked (fuzzypickles' 2000Z item 6). */
 		const QStringList cells({ r.text, QString(), r.when, unread, r.waiting });
-		QTreeWidgetItem *item = m_flat ? new QTreeWidgetItem(m_tree, cells)
+		QTreeWidgetItem *item = r.away  ? new QTreeWidgetItem(away, cells)
+		                        : m_flat ? new QTreeWidgetItem(m_tree, cells)
 		                               : new QTreeWidgetItem(is_group ? group_head : contacts, cells);
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, ROLE_NAME_LEN, r.name_len);
@@ -870,8 +983,8 @@ void fzn_conversations_view::lay_out()
 			QFont bold = item->font(3);
 			bold.setBold(true);
 			item->setFont(3, bold);
-			item->setForeground(3, r.muted && !r.named_told ? QBrush(fzn_dim(palette()))
-			                               : palette().brush(QPalette::Highlight));
+			item->setForeground(3, r.away || (r.muted && !r.named_told) ? QBrush(fzn_dim(palette()))
+			                                                            : palette().brush(QPalette::Highlight));
 			item->setData(3, Qt::AccessibleTextRole,
 			              r.named    ? tr("%n unread, and you were named", nullptr, (int)r.unread)
 			              : r.unread ? tr("%n unread", nullptr, (int)r.unread)
@@ -892,14 +1005,34 @@ void fzn_conversations_view::lay_out()
 		item->setData(0, ROLE_KEY, r.key);
 		item->setData(0, ROLE_STANDING, r.standing);
 	}
+	/* HOW MANY, and what is unread among them, dimmed as it asks for nothing;
+	 * shown while a name is looked for, as one of them may be it. */
+	if (away) {
+		away->setText(0, tr("Put away (%1)").arg(away->childCount()));
+		away->setExpanded(m_away_open || !named.isEmpty());
+		away->setData(0, Qt::AccessibleDescriptionRole, away->isExpanded() ? tr("shown below it") : tr("folded"));
+		if (away_unread) {
+			away->setText(3, QString::number(away_unread));
+			away->setTextAlignment(3, Qt::AlignLeft | Qt::AlignVCenter);
+			away->setForeground(3, fzn_dim(palette()));
+			away->setData(3, Qt::AccessibleTextRole, tr("%n unread", nullptr, (int)away_unread));
+			used[3] = true;
+		}
+	}
 	for (int c = 1; c < 5; c++)
 		m_tree->setColumnHidden(c, !used[c]);
-	fit_columns();
 	if (contacts) {
 		contacts->setExpanded(true);
 		group_head->setExpanded(true);
 	}
+	m_laying = false;
+	fit_columns();
 	place.restore();
+	/* THE KEYS STAY ON THAT ROW, with nothing chosen: chosen, it would look
+	 * like a screen reader's tap on it. */
+	if (at_away && away && !m_tree->currentItem())
+		m_tree->selectionModel()->setCurrentIndex(m_tree->model()->index(m_tree->indexOfTopLevelItem(away), 0),
+		                                          QItemSelectionModel::NoUpdate);
 	/* THE OPEN ONE STAYS CHOSEN on a desktop, whatever was under the
 	 * pointer before the refill. */
 	/* MARKED AS RESTORED, so the select the restore causes -- queued to
@@ -933,6 +1066,9 @@ void fzn_conversations_view::fit_columns()
 
 	for (QTreeWidgetItemIterator it(m_tree); *it; ++it) {
 		const QTreeWidgetItem *item = *it;
+		/* WHAT IS FOLDED takes no room from what is shown. */
+		if (item->parent() && !item->parent()->isExpanded())
+			continue;
 		const int len = item->data(0, ROLE_NAME_LEN).toInt();
 		const QString name = len > 0 ? item->text(0).left(len) : item->text(0);
 		int depth = m_tree->rootIsDecorated() ? 1 : 0;
@@ -950,7 +1086,7 @@ void fzn_conversations_view::fit_columns()
 			continue;
 		int want = 0;
 		for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-			if (!(*it)->text(c).isEmpty())
+			if (!(*it)->text(c).isEmpty() && (!(*it)->parent() || (*it)->parent()->isExpanded()))
 				want = std::max(want, QFontMetrics((*it)->font(c)).horizontalAdvance((*it)->text(c)) + margin);
 		const int w = std::max(0, std::min(want, rest));
 		m_tree->header()->resizeSection(c, w);
@@ -1124,7 +1260,7 @@ bool fzn_conversations_view::refresh()
 	/* WHAT WAITS TO BE SENT, AND WHAT IS MUTED, sec 1766: one ask each, however
 	 * many rows, and a node that has no such list has none of either. */
 	QHash<QString, QString> drafts;
-	QSet<QByteArray> pins, marks;
+	QSet<QByteArray> pins, marks, aways;
 	QHash<QByteArray, uint32_t> mutes;
 	{
 		/* ROOM FOR AS MANY AS THERE ARE: asked again, once, where the first
@@ -1156,12 +1292,14 @@ bool fzn_conversations_view::refresh()
 				drafts.insert(QString::fromUtf8(place.mid(5)), words);
 			}
 		/* AND WHAT IS KEPT AT THE TOP OR MARKED UNREAD, sec 2145, alike. */
+		static constexpr int AWAY = -1;
 		auto keys_of = [&](int which, QSet<QByteArray> *out) {
 			auto ask = [&]() {
 				auto *into = reinterpret_cast<uint8_t(*)[24]>(muted_keys.data());
 				const size_t room = (size_t)muted_keys.size() / 24u;
 
-				return fzn_rpc_marked_list(&m_rpc->c, which, into, room, &found);
+				return which == AWAY ? fzn_rpc_away_list(&m_rpc->c, into, room, &found)
+				                     : fzn_rpc_marked_list(&m_rpc->c, which, into, room, &found);
 			};
 			int got = ask();
 
@@ -1172,6 +1310,7 @@ bool fzn_conversations_view::refresh()
 			if (got == FZN_RPC_OK)
 				for (size_t k = 0; k < found && k < (size_t)muted_keys.size() / 24u; k++)
 					out->insert(QByteArray((const char *)muted_keys.constData() + 24 * k, 24));
+			return got == FZN_RPC_OK;
 		};
 		/* EACH MUTE WITH WHAT IS LEFT OF IT, sec 2153. */
 		QVector<fzn_rpc_mute_row_t> muted(16);
@@ -1185,6 +1324,8 @@ bool fzn_conversations_view::refresh()
 				mutes.insert(QByteArray((const char *)muted[(int)k].key, 24), muted[(int)k].left_s);
 		keys_of(FZN_RPC_MARK_PINNED, &pins);
 		keys_of(FZN_RPC_MARK_UNREAD, &marks);
+		/* AND WHAT IS PUT AWAY, sec 2168: not offered of a node that cannot. */
+		m_can_put_away = keys_of(AWAY, &aways);
 	}
 	/* WHO IS TYPING TO THIS USER NOW, sec 1785: one ask, as many as there are;
 	 * a node from before it says nothing, and nobody is. A host that refreshes
@@ -1260,6 +1401,7 @@ bool fzn_conversations_view::refresh()
 		r.muted_left = mutes.value(key.left(24));
 		r.pinned = pins.contains(key.left(24));
 		r.marked = marks.contains(key.left(24));
+		r.away = aways.contains(key.left(24));
 		r.when = e->stime_ms ? when_words(now, e->stime_ms) : QString();
 		r.unread = counts.value(key, 0);
 		r.named = names_me.value(key).first;
@@ -1389,6 +1531,13 @@ QStringList fzn_conversations_view::shown() const
 	QStringList out;
 	for (int i = 0; i < m_tree->topLevelItemCount(); i++) {
 		QTreeWidgetItem *h = m_tree->topLevelItem(i);
+		/* THOSE PUT AWAY, only while they are shown. */
+		if (h == away_head()) {
+			out << h->text(0) + (h->text(3).isEmpty() ? QString() : tr(" (%1 unread)").arg(h->text(3)));
+			for (int k = 0; h->isExpanded() && k < h->childCount(); k++)
+				out << said_row(h->child(k));
+			continue;
+		}
 		if (m_flat) {
 			out << said_row(h);
 			continue;
@@ -1406,11 +1555,13 @@ QTreeWidgetItem *fzn_conversations_view::row_item(int group, int row) const
 {
 	if (row < 0)
 		return nullptr;
+	if (group == 2)
+		return away_head() ? away_head()->child(row) : nullptr;
 	/* FLAT, the `row`th of its kind as shown: contacts (0) or groups (1). */
 	if (m_flat) {
 		for (int i = 0, k = 0; i < m_tree->topLevelItemCount(); i++) {
 			QTreeWidgetItem *item = m_tree->topLevelItem(i);
-			if ((item->data(0, ROLE_KIND).toInt() == ROW_GROUP) == (group == 1) && k++ == row)
+			if (item != away_head() && (item->data(0, ROLE_KIND).toInt() == ROW_GROUP) == (group == 1) && k++ == row)
 				return item;
 		}
 		return nullptr;
@@ -1802,6 +1953,11 @@ void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList 
 				for (const char *how : MUTE_FOR)
 					*out << QObject::tr(how);
 			*out << (r.pinned ? tr("Unpin from the top") : tr("Pin to the top"));
+			/* OUT OF THE LIST with its lines kept, sec 2168. */
+			if (r.away)
+				*out << tr("Bring back");
+			else if (m_can_put_away)
+				*out << tr("Put away");
 			/* NOTHING TO MARK where it is unread already. */
 			if (r.marked)
 				*out << tr("Remove the unread mark");
@@ -1979,6 +2135,8 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		return clear_chat(to);
 	if (action == tr("Pin to the top") || action == tr("Unpin from the top"))
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_PINNED, action == tr("Pin to the top"));
+	if (action == tr("Put away") || action == tr("Bring back"))
+		return put_away(item->data(0, ROLE_KEY).toByteArray(), to, action == tr("Put away"));
 	if (action == tr("Mark unread") || action == tr("Remove the unread mark"))
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_UNREAD, action == tr("Mark unread"));
 	if (action.startsWith(tr("Lines go") + QStringLiteral(": ")))

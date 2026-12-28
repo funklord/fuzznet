@@ -59,6 +59,8 @@ enum op : u8 {
 	mute_for    = 176, // a conversation muted for so long from now, by this host's clock (sec 2153)
 	mutes       = 177, // the conversations muted, each with what is left of it
 	mute_row    = 178, // an answer: one
+	away        = 179, // a conversation put away, or brought back, for every host of this user's (sec 2168)
+	aways       = 189, // the conversations put away, as `list away`, each a muted_row
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
@@ -323,6 +325,12 @@ struct mark {
 	u8   on [max = 1];
 }
 
+// KEY a contact's root key or a group's id, whole. ON 0 brings it back.
+struct away {
+	u8   key[32];
+	u8   on [max = 1];
+}
+
 struct marks_ask {
 	mark_kind what;
 }
@@ -480,6 +488,8 @@ struct message {
 		case op.mute_for:   mute_for   mute_for;
 		case op.mutes:      nothing    mutes;
 		case op.mute_row:   mute_row   mute_row;
+		case op.away:       away       away;
+		case op.aways:      nothing    aways;
 		default: error;
 	}
 }

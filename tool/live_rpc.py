@@ -406,6 +406,87 @@ def main(argv):
 				raise failed("m: a mute for ever and a day was taken: %r" % said)
 			print("livecheck: m: the conversations muted on this host, listed in one ask")
 
+			# m2: PUT AWAY, sec 2168: out of the list until somebody else says
+			# something in it. Of a conversation that is here, by this user; ended
+			# by keeping it at the top, and ending that; a muted one stays away,
+			# and muting one that came back does not hide it again.
+			who, short = "c7" * 32, "c7" * 24
+			lines = [0]
+
+			def line(direction, text, at=None):
+				lines[0] += 1
+				got = ask(sock, "add message %s %s %032x at %d %s"
+				          % (who, direction, 0x216800 + lines[0], at or 1700000000000 + lines[0] * 1000, text))
+				if not got.startswith("ok"):
+					raise failed("m2: fixture: a line %s answered %r" % (direction, got))
+				return "%032x" % (0x216800 + lines[0])
+
+			def away(want, what):
+				got = ask(sock, "list away").split()
+				if got != (["ok", "1", "0", short] if want else ["ok", "0", "0"]):
+					raise failed("m2: %s: %r" % (what, got))
+
+			def put(on, key=who):
+				got = ask(sock, "%s away %s" % ("set" if on else "remove", key))
+				if got != "ok":
+					raise failed("m2: %s answered %r" % ("putting it away" if on else "bringing it back", got))
+
+			if not ask(sock, "set away " + who).startswith("error no conversation"):
+				raise failed("m2: a key nobody has was put away: %r" % ask(sock, "set away " + who))
+			if not ask(sock, "add contact putaway " + who).startswith("ok"):
+				raise failed("m2: fixture: the contact was not added")
+			for bad in ("set away " + short, "set away", "remove away 77", "set away " + "C7" * 32, "set away %s on" % who):
+				if not ask(sock, bad).startswith("malformed"):
+					raise failed("m2: %r answered %r" % (bad, ask(sock, bad)))
+			if ask(sock, "remove away " + who) != "ok unchanged":
+				raise failed("m2: one not put away was brought back: %r" % ask(sock, "remove away " + who))
+			first = line("in", "hello")
+			put(1)
+			away(1, "put away, with a line in it already")
+			line("out", "a%20line%20of%20one's%20own")
+			line("in", "fzn:react/%s%%20ok" % first)
+			away(1, "after one's own line and their reaction")
+			line("in", "late", 1600000000000)
+			away(1, "after a line written long before it was put away")
+			line("in", "news")
+			away(0, "after somebody else's line")
+			put(1)
+			away(1, "put away again")
+			put(0, short)
+			away(0, "brought back")
+			# IN BINARY, as the verbs.
+			got = binary(sock, bytes([10, 179]) + bytes.fromhex(who) + bytes([1]))
+			if len(got) != 1 or got[0][:2] != bytes([STATUS, 0]):
+				raise failed("m2: put away in binary answered %r" % got)
+			got = binary(sock, bytes([10, 189]))
+			if len(got) != 2 or got[0] != bytes([10, 161]) + bytes.fromhex(short):
+				raise failed("m2: what is put away in binary is %r" % got)
+			got = binary(sock, bytes([10, 179]) + bytes.fromhex(who) + bytes([0]))
+			if len(got) != 1 or got[0][:2] != bytes([STATUS, 0]):
+				raise failed("m2: brought back in binary answered %r" % got)
+			away(0, "brought back in binary")
+			# AT THE TOP OR AWAY, the later word.
+			pin, mute = "message/pin/" + short, "message/mute/" + short
+			ask(sock, "set setting host %s on" % pin)
+			put(1)
+			if ask(sock, "list pinned") != "ok 0 0" or not ask(sock, "get setting here " + pin).startswith("ok absent"):
+				raise failed("m2: put away and still at the top: %r" % ask(sock, "list pinned"))
+			ask(sock, "set setting host %s on" % pin)
+			away(0, "kept at the top")
+			if ask(sock, "list pinned").split() != ["ok", "1", "0", short]:
+				raise failed("m2: kept at the top, it is not: %r" % ask(sock, "list pinned"))
+			# MUTED, it stays; the mute lifted, what was said brings it back.
+			put(1)
+			ask(sock, "set setting host %s on" % mute)
+			line("in", "muted%20news")
+			away(1, "muted, and somebody else's line")
+			ask(sock, "remove setting host " + mute)
+			away(0, "unmuted after somebody else's line")
+			ask(sock, "set setting host %s on" % mute)
+			away(0, "muted after it came back")
+			ask(sock, "remove setting host " + mute)
+			print("livecheck: m2: a conversation put away until somebody else says something in it")
+
 			# n: this host's identity and its prekey in binary, as the verbs say them
 			# (sec 2002); a reset guarded by a key that is no host's refused, the
 			# host still serving.

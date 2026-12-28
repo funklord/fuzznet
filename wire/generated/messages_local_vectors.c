@@ -1119,6 +1119,54 @@ static void test_message_mute_row(void **state)
 	situ_check_bytes(buf, vector_message_mute_row, sizeof(buf));
 }
 
+/* message / away */
+static const uint8_t vector_message_away[35u] = {
+	0x0A, 0xB3, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x01,
+};
+
+static void test_message_away(void **state)
+{
+	uint8_t     buf[35u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_away, sizeof(buf));
+	situ_msg_init(&msg, buf, 35u);
+	situ_check_eq(fzn_messages_local_message_view(&msg, 0, 35u, &view), SITU_OK);
+	situ_check_eq(fzn_messages_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_messages_local_message_cmd_set(view, fzn_messages_local_message_cmd_get(view));
+	fzn_messages_local_message_op_set(&msg, view, fzn_messages_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_away, sizeof(buf));
+}
+
+/* message / aways */
+static const uint8_t vector_message_aways[2u] = {
+	0x0A, 0xBD,
+};
+
+static void test_message_aways(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_aways, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_messages_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_messages_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_messages_local_message_cmd_set(view, fzn_messages_local_message_cmd_get(view));
+	fzn_messages_local_message_op_set(&msg, view, fzn_messages_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_aways, sizeof(buf));
+}
+
 /* message / typing_list */
 static const uint8_t vector_message_typing_list[35u] = {
 	0x0A, 0xA2, 0x00, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
@@ -1404,6 +1452,8 @@ int main(void)
 		situ_check_case(test_message_mute_for),
 		situ_check_case(test_message_mutes),
 		situ_check_case(test_message_mute_row),
+		situ_check_case(test_message_away),
+		situ_check_case(test_message_aways),
 		situ_check_case(test_message_typing_list),
 		situ_check_case(test_message_typing_in),
 		situ_check_case(test_message_typing_row),

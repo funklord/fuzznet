@@ -251,6 +251,11 @@ static const char *const usage_pieces[] = {
 	      "  message-unpin (--to NAME | --to-group NAME)\n"
 	      "                (kept at the top of a window's list, on this device only)\n"
 	      "  message-pinned                             (what is kept at the top here, with its key)\n"
+	      "  message-put-away (--to NAME | --to-group NAME)\n"
+	      "  message-bring-back (--to NAME | --to-group NAME)\n"
+	      "                (out of the list with its lines kept, on all your devices, until\n"
+	      "                somebody else says something in it; a muted one stays away)\n"
+	      "  message-away                               (what is put away, with its key)\n"
 	      "  message-who (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (who has read a line of yours, by when where that is known, and\n"
 	      "                who reacted to it; of those who do not tell when they read\n"
@@ -5207,17 +5212,35 @@ static int do_message_pin(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
-/* WHAT IS MUTED HERE, or kept at the top, a line each: the contact's name, or a group's as @NAME,
+/* PUT AWAY, on every device of the user's, or brought back (sec 2168). */
+static int do_message_away(const char *cmd, const cli_opts_t *o) {
+	uint8_t key[32];
+	const int on = strcmp(cmd, "message-put-away") == 0;
+	const int bad = conversation_key(o, cmd, key);
+	if (bad) return bad;
+	const int rc = fzn_rpc_away(&g_call, key, on);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s%s is %s on all your devices\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
+	       on ? "put away" : "back in the list");
+	return 0;
+}
+
+enum { FLAGGED_MUTED, FLAGGED_PINNED, FLAGGED_AWAY };
+
+/* WHAT IS MUTED HERE, or kept at the top or put away, a line each: the contact's name, or a group's as @NAME,
  * then the key it is kept by. One nobody here is named for -- a contact since
  * removed -- is listed by its key alone, which message-unmute takes. */
-static int do_message_flagged(int pinned) {
+static int do_message_flagged(int what) {
+	const int pinned = what != FLAGGED_MUTED;
 	static uint8_t (*keys)[24];
 	static fzn_rpc_mute_row_t *mutes;
 	static size_t room;
 	size_t count = 0;
 	int rc;
-	while ((rc = pinned ? fzn_rpc_marked_list(&g_call, FZN_RPC_MARK_PINNED, keys, room, &count)
-	                    : fzn_rpc_mutes_list(&g_call, mutes, room, &count)) == FZN_RPC_OK && count > room) {
+	while ((rc = what == FLAGGED_AWAY ? fzn_rpc_away_list(&g_call, keys, room, &count)
+	             : pinned ? fzn_rpc_marked_list(&g_call, FZN_RPC_MARK_PINNED, keys, room, &count)
+	                      : fzn_rpc_mutes_list(&g_call, mutes, room, &count)) == FZN_RPC_OK && count > room) {
 		void *grown = pinned ? realloc(keys, count * sizeof *keys) : realloc(mutes, count * sizeof *mutes);
 		if (!grown) {
 			say("no memory for %zu conversations\n", count);
@@ -5233,7 +5256,7 @@ static int do_message_flagged(int pinned) {
 	if ((rc = fzn_rpc_peer_list(&g_call, &peers)) != FZN_RPC_OK ||
 	    (rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK)
 		return call_failed(rc);
-	if (count == 0) printf("(nothing %s)\n", pinned ? "pinned" : "muted");
+	if (count == 0) printf("(nothing %s)\n", what == FLAGGED_AWAY ? "put away" : pinned ? "pinned" : "muted");
 	for (size_t k = 0; k < count; k++) {
 		const uint8_t *key = pinned ? keys[k] : mutes[k].key;
 		const char *name = NULL;
@@ -9749,8 +9772,10 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "inbox") == 0) return do_inbox(o);
 	if (strcmp(cmd, "group-lines") == 0) return do_group_lines(o);
 	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
-	if (strcmp(cmd, "message-muted") == 0) return do_message_flagged(0);
-	if (strcmp(cmd, "message-pinned") == 0) return do_message_flagged(1);
+	if (strcmp(cmd, "message-muted") == 0) return do_message_flagged(FLAGGED_MUTED);
+	if (strcmp(cmd, "message-pinned") == 0) return do_message_flagged(FLAGGED_PINNED);
+	if (strcmp(cmd, "message-away") == 0) return do_message_flagged(FLAGGED_AWAY);
+	if (strcmp(cmd, "message-put-away") == 0 || strcmp(cmd, "message-bring-back") == 0) return do_message_away(cmd, o);
 	if (strcmp(cmd, "message-named") == 0) return do_message_named();
 	if (strcmp(cmd, "message-who") == 0) return do_message_who(o);
 	if (strcmp(cmd, "message-pin") == 0 || strcmp(cmd, "message-unpin") == 0) return do_message_pin(cmd, o);

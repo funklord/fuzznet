@@ -289,6 +289,8 @@ registry node {
 		"the same for one group, named by its id's first 24 bytes in hex: on or off whatever message/named says; unset, it follows";
 	"message/pin/" : flag [scope = host]
 		"a conversation kept at the top of the list, named by its key's first 24 bytes in hex, on this host";
+	"message/away/" : text [min_size = 6, max_size = 128, scope = host]
+		"a conversation put away, out of the list with its lines kept, named by its key's first 24 bytes in hex: away T after A of KEY, or back T, T when it was said, in ms, and A when the newest line from another that was there then was written; of what this user's hosts say the latest T stands on all of them, and a line from another after A brings it back unless it is muted; written by `set away` and `remove away`";
 	"message/unread/" : flag [scope = host]
 		"a conversation marked unread by hand, named by its key's first 24 bytes in hex, on this host: to be come back to, whatever was read of it; a window lets it go as the conversation is opened";
 	"message/pictures" : flag [default = "on", scope = estate | host]

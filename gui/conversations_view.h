@@ -93,6 +93,14 @@ public:
 	 * list, where a line for it is offered once there are LISTED_LONG of them. */
 	void find_named(const QString &words);
 	static constexpr int LISTED_LONG = 8;
+	/* PUT AWAY, sec 2168, from a row's menu: out of the list with its lines
+	 * kept, on every device of the user's, under one row at the list's end,
+	 * "Put away (3)", which opens them; back by itself once somebody else says
+	 * something in it, unless it is muted here. `open`, `actions` and `act`
+	 * count them as a group of their own, 2. None of `unread_total`: each is
+	 * silent already. Finding a name finds them, and `select` holds for one. */
+	void show_away(bool shown);
+	bool away_shown() const;
 	/* COUNTS FOR A HOST'S STATUS STRIP AND TASKBAR, sec 1496: contacts and
 	 * groups listed, and the unread lines across them all -- one more for each
 	 * marked unread by hand (sec 2145); changed at once by `mark_read`, which a host calls as it marks one read. */
@@ -151,8 +159,8 @@ public:
 	void set_keep_chosen(int keep);
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click:
-	 * choose the `row`th conversation under contacts (`group` 0) or groups
-	 * (1), counted from 0 as shown. */
+	 * choose the `row`th conversation under contacts (`group` 0), groups
+	 * (1) or those put away (2), counted from 0 as shown. */
 	bool open(int group, int row);
 
 	/* WHAT TO DO WITH A ROW'S MENU CHOICE the host carries out: `what` is
@@ -246,6 +254,7 @@ private:
 		size_t named = 0, named_told = 0;
 		uint32_t muted_left = 0; /* what is left of it, in seconds; 0 for good (sec 2153) */
 		bool pinned = false, marked = false; /* at the top; marked unread by hand (sec 2145) */
+		bool away = false; /* put away, sec 2168 */
 		bool draft = false; /* something typed there waits to be sent, sec 1766 */
 	};
 	/* READ MARKS FOR ONE CONVERSATION, sec 1274: "Read marks: ..." entries,
@@ -258,6 +267,12 @@ private:
 	/* THE ROWS' FLAG of FZN_RPC_MARK_*, set and said by a menu's act; and an
 	 * unread mark let go, as its conversation is opened (sec 2145). */
 	bool mark(const QByteArray &key, const QString &to, int what, bool on);
+	bool put_away(const QByteArray &key, const QString &to, bool on);
+	/* THE ROW OVER THOSE PUT AWAY, null for none; whether a person opened it;
+	 * whether it is being laid out, when its folding is not theirs; and
+	 * whether the node knows of putting away at all. */
+	QTreeWidgetItem *away_head() const;
+	bool m_away_open = false, m_laying = false, m_can_put_away = false;
 	void unmark(const QString &to);
 	QVector<row> m_rows;
 	/* How many conversations the last refresh had room for. */

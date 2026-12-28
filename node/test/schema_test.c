@@ -164,6 +164,47 @@ static void test_fuzznets_declarations(void)
 		      "an hour's mute outlasted two hours for a clock set back");
 #undef HOUR
 	}
+	/* A CONVERSATION PUT AWAY, sec 2168: written, read back and taken as a
+	 * setting; one of any other shape refused as it is written. */
+	{
+		static const char *const not[] = {
+			"on", "off", "", "away", "back", "back 0", "back x", "back 5 ", "away 5", "away 5 after 0",
+			"away 5 after 0 of ", "away 5 after 0 of ab",
+			"away 0 after 0 of 7777777777777777777777777777777777777777777777777777777777777777",
+			"away 5 after 0 of 777777777777777777777777777777777777777777777777777777777777777G",
+			"away 5 after 0 of 7777777777777777777777777777777777777777777777777777777777777777 ",
+			"away 5 before 0 of 777777777777777777777777777777777777777777777777777777777777777",
+		};
+		const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, B("message/away/ab"));
+		uint8_t key[FZN_PUBKEY_LEN], got[FZN_PUBKEY_LEN];
+		char value[FZN_NODE_AWAY_LEN];
+		uint64_t at = 0, after = 0;
+		size_t n;
+
+		memset(key, 0xa7, sizeof(key));
+		n = fzn_node_away_write(value, 1700000000123u, 1700000000001u, key);
+		CHECK(n && e && !fzn_schema_check(e, (const uint8_t *)value, n)
+		              && fzn_node_away_read((const uint8_t *)value, n, &at, &after, got) == 1 && at == 1700000000123u
+		              && after == 1700000000001u && !memcmp(got, key, sizeof(key)),
+		      "a conversation put away was not read as it was written");
+		/* A LINE'S TIME IS ITS WRITER'S WORD, the longest among them. */
+		n = fzn_node_away_write(value, 5u, UINT64_MAX, key);
+		CHECK(n && e && !fzn_schema_check(e, (const uint8_t *)value, n)
+		              && fzn_node_away_read((const uint8_t *)value, n, &at, &after, got) == 1
+		              && fzn_node_away_stays(after, UINT64_MAX, 0),
+		      "a line from the end of time could not be put away");
+		n = fzn_node_away_write(value, 7u, 0, NULL);
+		CHECK(n && e && !fzn_schema_check(e, (const uint8_t *)value, n)
+		              && fzn_node_away_read((const uint8_t *)value, n, &at, &after, got) == 0 && at == 7u,
+		      "one brought back was not read as it was written");
+		CHECK(!fzn_node_away_write(value, 0, 0, key), "one put away at no time was written");
+		for (i = 0; i < sizeof(not) / sizeof(not[0]); i++)
+			CHECK(fzn_node_away_read(B(not[i]), &at, &after, got) == -1 && e && fzn_schema_check(e, B(not[i])),
+			      not[i][0] ? not[i] : "an empty value was read as one put away");
+		CHECK(fzn_node_away_stays(10u, 10u, 0) && !fzn_node_away_stays(10u, 11u, 0) && fzn_node_away_stays(10u, 11u, 1)
+		              && fzn_node_away_stays(0, 0, 0) && !fzn_node_away_stays(0, 1u, 0),
+		      "one put away did not come back by a later line, or came back by another");
+	}
 	/* THE LOG'S CELLS, sec 735, as `--log-level` and `--log-scope` read
 	 * them: names and letters, and nothing else. */
 	CHECK(fzn_node_schema_log_level(B("critical")) == 1 && fzn_node_schema_log_level(B("T")) == 8

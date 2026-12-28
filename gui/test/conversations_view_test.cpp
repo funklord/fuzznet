@@ -154,6 +154,10 @@ static int dan_asked;
  * beside it, or alone where two are called bob. */
 static int drafts_keyed, two_bobs, drafts_let_go;
 
+/* PUT AWAY, sec 2168: the keys, and what was asked. */
+static QStringList put_away, away_asked;
+static int no_away;
+
 static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 {
 	if (two_bobs && !strcmp(line, "list contact 0"))
@@ -167,6 +171,24 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 7 3 0 his\n");
 	static const char MUTE_BOB[] = "setting host message/mute/" BOB_24;
 
+	if (no_away && !strncmp(line, "list away", 9))
+		return (size_t)snprintf(reply, cap, "malformed list WHAT\n");
+	if (!strcmp(line, "list away 0")) {
+		QString all = QStringLiteral("ok %1 0").arg(put_away.size());
+		for (const QString &k : std::as_const(put_away))
+			all += QLatin1Char(' ') + k.left(48);
+		return (size_t)snprintf(reply, cap, "%s\n", qPrintable(all));
+	}
+	if (!strncmp(line, "set away ", 9) || !strncmp(line, "remove away ", 12)) {
+		const bool on = line[0] == 's';
+		const QString k = QString::fromUtf8(line + (on ? 9 : 12)).left(48);
+
+		away_asked << QString::fromUtf8(line);
+		put_away.removeAll(k);
+		if (on)
+			put_away << k;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (dan_asked && !strcmp(line, "list asked 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
 
@@ -728,6 +750,85 @@ int main(int argc, char **argv)
 		      "a name nobody has was not said so");
 		v.find_named("");
 		CHECK(v.shown().value(1).startsWith("  bob") && named && named->isHidden(), "the whole list did not come back");
+	}
+	/* PUT AWAY, sec 2168: out of the list and of what is unread, under a row at
+	 * its end that opens them, by a tap, a screen reader or a found name; back
+	 * by its menu, or when the node has it no longer away. */
+	{
+		QTreeWidget *tree = v.findChild<QTreeWidget *>();
+		const QStringList whole = v.shown();
+		const size_t unread = v.unread_total();
+
+		for (int flat = 0; flat < 2; flat++) {
+			v.set_layout(flat);
+			away_asked.clear();
+			CHECK(!v.shown().join("|").contains("Put away") && v.actions(0, 0).contains("Put away")
+			              && !v.actions(0, 0).contains("Bring back"),
+			      "a row stood for those put away with none, or none was offered");
+			CHECK(v.act(0, 0, "Put away") && away_asked == QStringList({ "set away " BOB })
+			              && v.shown().last() == "Put away (1) (2 unread)" && !v.shown().join("|").contains("  bob")
+			              && !v.away_shown() && v.unread_total() == 0 && unread == 2
+			              && v.status() == "bob is put away on all your devices, until somebody else says something in it.",
+			      flat ? "on a phone: put away, it was not folded at the list's end" : "put away, it was not folded at the list's end");
+			/* ON SCREEN, where Qt unfolds what is made current. */
+			v.show();
+			QCoreApplication::processEvents();
+			CHECK(v.select("bob", false) && !v.away_shown() && v.chosen() == "bob",
+			      "a conversation opened directly was not found put away, or unfolded them all");
+			CHECK(!v.open(0, 5) && v.act(2, 0, "Mute") && v.muted("bob") && v.act(2, 0, "Unmute"), "the one put away had no menu");
+			v.hide();
+			QTreeWidgetItem *head = tree->topLevelItem(tree->topLevelItemCount() - 1);
+			opened.clear();
+			Q_EMIT tree->itemClicked(head, 0);
+			CHECK(v.away_shown() && opened.isEmpty() && v.shown().last().startsWith("  bob"), "a tap did not show those put away");
+			CHECK(v.refresh() && v.away_shown(), "a refresh folded what was shown");
+			if (qEnvironmentVariableIsSet("FZN_SHOT_DIR"))
+				fzn_test_shot(&v, flat ? "conversations_away_phone" : "conversations_away");
+			CHECK(v.open(2, 0) && opened == "bob", "one put away was not opened");
+			/* BY ITS ARROW, and folded still after a refresh. */
+			tree->topLevelItem(tree->topLevelItemCount() - 1)->setExpanded(false);
+			CHECK(!v.away_shown() && v.refresh() && !v.away_shown(), "folded by its arrow, a refresh showed them again");
+			/* A NAME LOOKED FOR is found there, and Enter opens it. */
+			opened.clear();
+			v.find_named("bo");
+			for (QLineEdit *e : v.findChildren<QLineEdit *>())
+				if (e->accessibleName() == "Find a conversation by name")
+					Q_EMIT e->returnPressed();
+			CHECK(v.shown().last().startsWith("  bob") && v.status().isEmpty() && opened == "bob",
+			      "a name looked for was not found among those put away");
+			v.find_named("");
+			CHECK(!v.away_shown(), "those put away stayed shown once nothing was looked for");
+			away_asked.clear();
+			CHECK(v.actions(2, 0).contains("Bring back") && v.act(2, 0, "Bring back")
+			              && away_asked == QStringList({ QStringLiteral("remove away ") + BOB_24 })
+			              && !v.shown().join("|").contains("Put away") && v.unread_total() == unread
+			              && v.status() == "bob is back in the list on all your devices.",
+			      "one brought back was not in the list again");
+		}
+		v.set_layout(0);
+		CHECK(v.shown() == whole, "the list was not as it had been");
+		/* A SCREEN READER'S TAPS, one after another. */
+		put_away << QString(DAN).left(48) << BOB_24;
+		CHECK(v.refresh() && v.shown().last() == "Put away (2) (2 unread)", "put away on another device, they were not here");
+		v.set_layout(1);
+		const int at = tree->topLevelItemCount() - 1;
+		for (int k = 0; k < 2; k++) {
+			opened.clear();
+			CHECK(toggle_row(tree, at) && v.away_shown() == (k == 0) && opened.isEmpty(),
+			      k ? "a screen reader's second tap did not fold them" : "a screen reader's tap did not show them");
+		}
+		bob_muted = 1;
+		CHECK(v.act(2, 0, "Bring back") && v.act(0, 0, "Put away")
+		              && v.status().endsWith("It is muted here, so it stays there whatever is said in it."),
+		      "one muted was not said to stay there");
+		bob_muted = 0;
+		put_away.clear();
+		no_away = 1;
+		CHECK(v.refresh() && !v.actions(0, 0).contains("Put away"), "putting away was offered of a node that cannot");
+		no_away = 0;
+		v.set_layout(-1);
+		(void)v.refresh();
+		opened.clear();
 	}
 	/* THE ANSWER SAID TO A SCREEN READER, once it has settled on the line
 	 * (qtkit_announce_changes; fuzzypickles' a11y walk). */

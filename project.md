@@ -107325,8 +107325,9 @@ another call.
 4. **Every call in one list**, missed ones to call back: built, sec 2155 (`{#calls-in-one-list}`).
 5. **A picture for a contact and for a group**: an initial is drawn. A contact's is the card's,
    whose name of one's own is a question already with the holder.
-6. **Pins and unread marks on all one's devices**: needs a setting a device that is no admin may
-   write for its user.
+6. **Pins, mutes and unread marks on all one's devices**: each host reads its own alone. What is put
+   away does it (sec 2168, `{#conversation-away}`), by reading every host's word and letting the
+   newest stand, which would do for these; not built for them.
 7. **A line drawn where the unread ones begin**, and the day between lines: built, sec 2154
    (`{#unread-and-days}`).
 8. **Who read a line, and who reacted, by name in a large group**: counts are shown.
@@ -109068,3 +109069,87 @@ repointed.
 **Left.** Files waiting their turn behind another go to the name they were picked for, if the
 conversation shown is another by then. A line that is sent by its contact's key would need no
 asking, and is the node's to take.
+
+## 2168. A conversation put away until something new is said, 2026-12-28 {#conversation-away}
+
+Status:  settled 2026-12-28
+Decides: conversation-away
+
+**Why.** A conversation could not leave the list but with its contact or its group (fuzzypickles,
+2345Z). One that is over, or that is not to be looked at for a while, stood among the others for
+good. Signal, WhatsApp and Telegram each archive one; kept at the top and unread by hand, asked in
+the same letter, are sec 2145.
+
+**What.** *Put away* in a row's menu takes it out of the list with its lines kept, under one row at
+the list's end, "Put away (3)", as Signal has it. A tap, Enter, the arrow or a screen reader's tap opens
+that row. It is on every device of the person's.
+
+- **It comes back by itself** when another person says something new in it: a line, a file, a
+  sticker, a voice message. Not a reaction, an edit or a line taken back, which are no line of their
+  own in the unread count either; not one's own line, from any device, as in Telegram and Signal;
+  not a call, which rings.
+- **Muted, it stays away** whatever is said, as in Telegram and as Signal offers. WhatsApp keeps
+  every one away since 2021, muted or not, and offers the other; brought back is what was asked
+  here. The mute ended or lifted, what was said meanwhile brings it back.
+- **The counts and the notifications agree with it.** One that is away has nothing new or is muted,
+  so a host that asks `muted` before it notifies need ask nothing more. What was unread as it was put
+  away is counted on its row and on the row over it, dimmed, and is none of `unread_total`. A client
+  that adds up `list message unread` itself leaves out what `list away` has.
+- **Found and opened as ever**: a name looked for shows those put away that have it, a notification's
+  `select` holds for one and does not unfold the rest, a search of lines never asked the list.
+- **At the top or away, the later act.** Putting away removes this host's pin; pinning brings back.
+  Another device's own pin does not count while it is away, and does again when it is back.
+
+**How it follows the person.** A mute, a pin and an unread mark do not: each is a host's own cell,
+read by that host (sec 2145, Left). A cell of the estate would follow, and a device that is no admin
+may not write one, so a phone could not put away. But every host holds every cell of its user's
+hosts. So each device writes only its own `message/away/KEY`, KEY 24 bytes in hex as a mute's, and
+all read all of them: the newest word stands, of two in one millisecond the greater host's. A word is
+written later than every word held, whatever the clock says. The value is `away T after A of KEY64`
+or `back T`: T when, in ms of the estate's time, A when the newest line from another held then was
+written, and the key whole, since the lines are kept by it and a cell's name has no room for it.
+
+**Two devices settle on one answer with nothing written as a line comes.** Whether it is still away is
+judged as it is asked: not once a line from another written after A is there. Both sides are the
+writers' own times, so a line on its way as it was put away brings it back, and a contact's clock an
+hour off does too. By T, the clock, both would have been wrong. A host that has the line and
+one that has not differ until the line is there, as they do in every other way.
+
+**A mute makes a coming back lasting.** One that came back is still said to be away by its last word;
+muted, it would have been gone from the list again. So `set setting host message/mute/KEY`
+writes `back` first where that is so.
+
+**By** `set away KEY64`, `remove away KEY`, `list away [FROM]`, this user's own alone; ops 179 and
+189 of the binary messages set; `fzn_rpc_away`, `fzn_rpc_away_list`; `fuzznet message-put-away`,
+`message-bring-back`, `message-away`; `event away KEY` where it was done, and `event estate` on the
+others as the setting comes, in a round begun at once. A key that is no conversation here is refused:
+nothing said would ever bring it back. A window offers it only of a node that has it.
+
+**Rejected.**
+
+- *A setting written as each line comes*: every host of a person's would write the same one, and
+  each line would be a setting too.
+- *Removing the cell to bring back*: another host's `away` would then stand again.
+- *Kept away until brought back by hand*, WhatsApp's: what is asked is that it comes back.
+- *The row at the top*, WhatsApp's and Telegram's: it takes the first place of a phone's list for
+  what is not to be looked at.
+
+**Tests.** `schema_test`: the value written, read and taken, sixteen other shapes refused, when one stays.
+`messages_test`: when another last said something, one's own line and a reaction aside, the same on a
+second device. `rpc_test`: both calls in binary and by their verbs. `conversations_view_test`, on a phone's
+layout and a desktop's: folded at the end, out of the count, opened by a tap, by a screen reader twice,
+kept through a refresh, found by name, opened by `select` without unfolding, its menu, brought back, a node without it.
+`live_rpc.py` phase m2: each rule on a daemon, in words and in binary. `live_chat.py` phase d5: put away
+on one host of A's, away on both; back on both by B's line; muted on one, away there and back on the
+other; a pin of the other's out and in again. `live_node_cli.py` phase i: the commands. Twenty-three sabotage
+entries, each applied and caught.
+
+**Left.**
+
+1. **In a group, one whose clock is slow** by more than the time since the newest line does not bring
+   it back: their line is written before that one, as the list has it too. It is counted on its row.
+2. **One come back goes away again** if every newer line is trimmed or removed with nothing said
+   after; what is shown is then as it was when it was put away.
+3. **A conversation with a contact since removed** has no menu, so none of this.
+4. **Muting is a device's own**, so one can be away on the device it is muted on and back on another.
+5. **@name in a muted group** put away does not bring it back.

@@ -568,6 +568,16 @@ def main(argv):
 			cli(prog, ["message-unpin", "--to-group", family] + at)
 			if "(nothing pinned)" not in cli(prog, ["message-pinned"] + at).stdout:
 				raise failed("i: taken down, and still at the top")
+			# PUT AWAY, sec 2168: by name, listed with its key, brought back by it.
+			if "(nothing put away)" not in cli(prog, ["message-away"] + at).stdout:
+				raise failed("i: a fresh host has something put away")
+			said = cli(prog, ["message-put-away", "--to-group", "family"] + at).stdout
+			if "put away on all your devices" not in said \
+			   or cli(prog, ["message-away"] + at).stdout.split() != ["@family", "key=" + family]:
+				raise failed("i: put away: %r, %r" % (said, cli(prog, ["message-away"] + at).stdout))
+			cli(prog, ["message-bring-back", "--to-group", family] + at)
+			if "(nothing put away)" not in cli(prog, ["message-away"] + at).stdout:
+				raise failed("i: brought back, and still put away")
 			print("livecheck: i: muted and unmuted by name and by key, a shared name refused")
 
 			# m: A GROUP SENT TO BY ITS ID (fzp's ask, 20261223T2145Z), as --to takes a key.

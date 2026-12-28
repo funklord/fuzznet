@@ -88,6 +88,21 @@ int fzn_node_mute_read(const uint8_t *value, size_t len, uint64_t *until, uint64
  * wrong: an hour's mute is never past two. */
 int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_t *left);
 
+/* A CONVERSATION PUT AWAY, `message/away/KEY`, sec 2168, a host's own cell read
+ * on every host of the user's: `away T after A of KEY`, T when it was put away,
+ * in ms, A when the newest line from another that was there then was written, 0
+ * for none, and KEY the whole key, of which the cell's name holds 24 bytes; or
+ * `back T`. 1 away, 0 back, -1 for neither. */
+#define FZN_NODE_AWAY_LEN 128u
+int fzn_node_away_read(const uint8_t *value, size_t len, uint64_t *at, uint64_t *after, uint8_t key[FZN_PUBKEY_LEN]);
+/* THE SAME WRITTEN into `out`, FZN_NODE_AWAY_LEN bytes: its length, or 0 for a T
+ * that does not fit. `key` NULL writes `back`. */
+size_t fzn_node_away_write(char *out, uint64_t at, uint64_t after, const uint8_t *key);
+/* WHETHER ONE PUT AWAY STAYS SO: not once a line from another written after A is
+ * there, `said` the newest one's time, unless it is muted here -- it asks for
+ * no attention, so what is said in it does not bring it back either. */
+int fzn_node_away_stays(uint64_t after, uint64_t said, int muted);
+
 /* The verbs above; 0 for a request that is not one. */
 size_t fzn_node_schema_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                              char *reply, size_t cap);

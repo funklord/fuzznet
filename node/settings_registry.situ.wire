@@ -107,6 +107,7 @@ registry node
   key="log/scope" cell=log_scope display=sensitive max_size=12 min_size=6 scope=host
   key="log/segment" cell=count display=advanced max=1099511627776 min=4096 scope=host
   key="media/acoustid" cell=text max_size=64 min_size=1 scope=estate
+  key="message/away/" cell=text family max_size=128 min_size=6 scope=host
   key="message/fade/" cell=text family display=verb max_size=192 min_size=3 scope=estate
   key="message/mute/" cell=text family max_size=40 min_size=1 scope=host
   key="message/named" cell=flag default="on" scope=estate\x20|\x20host

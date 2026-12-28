@@ -2011,6 +2011,42 @@ static void test_names(void)
 	      "a reply naming this user was not said so, or lost the line it answers");
 }
 
+/* PUT AWAY, sec 2168: the key whole in binary and in words, and by the 24 bytes
+ * a list has of it to bring it back. */
+static void test_away(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok 1 0 " "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "ok", "ok unchanged" }, 0, 3, 0, { { 0 } } };
+	uint8_t keys[2][24], key[32], row[24];
+	size_t count = 0, i;
+
+	memset(key, 0x77, sizeof(key));
+	memset(row, 0xa0, sizeof(row));
+	memset(&b, 0, sizeof(b));
+	rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	for (i = 0; i < 3u; i++)
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_away_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][23] == 0xa0 && b.asked_len[0] == 2u
+	              && b.asked[0][1] == 0xbd,
+	      "what is put away was not asked and read in binary");
+	CHECK(fzn_rpc_away(&c, key, 1) == FZN_RPC_OK && b.asked_len[1] == 35u && b.asked[1][1] == 0xb3 && b.asked[1][33] == 0x77
+	              && b.asked[1][34] == 1u && fzn_rpc_away(&c, key, 0) == FZN_RPC_OK && b.asked[2][34] == 0u,
+	      "a conversation was not put away, or brought back, in binary");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 3u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_away_list(&c, keys, 2u, &count) == FZN_RPC_OK && count == 1u && keys[0][0] == 0xcd && !strcmp(s.asked[0], "list away 0"),
+	      "what is put away was not asked by its verb");
+	CHECK(fzn_rpc_away(&c, key, 1) == FZN_RPC_OK && strlen(s.asked[1]) == 9u + 64u && !strncmp(s.asked[1], "set away 7777", 13)
+	              && fzn_rpc_away(&c, key, 0) == FZN_RPC_OK && strlen(s.asked[2]) == 12u + 48u
+	              && !strncmp(s.asked[2], "remove away 7777", 16),
+	      "a conversation was not put away and brought back by the verbs");
+}
+
 /* MUTED FOR A TIME, sec 2153: asked for a length in binary, for good as ever at
  * 0, too long refused here; each listed with what is left. Of a node of before,
  * the mutes are those muted, for good, and by its verb a time is said in words. */
@@ -9331,6 +9367,7 @@ int main(void)
 	test_rest_messages_in_binary();
 	test_marks();
 	test_names();
+	test_away();
 	test_mutes();
 	test_rest_contacts_in_binary();
 	test_rule_evaluated_by();

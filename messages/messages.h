@@ -468,6 +468,13 @@ fzn_messages_err_t fzn_messages_unread_lines(const fzn_messages_t *m, const uint
                                                           uint64_t stime, const char *text, size_t len),
                                              void *ctx);
 
+/* WHEN THE NEWEST LINE FROM ANOTHER WAS WRITTEN, by its writer's clock, sec
+ * 2168: this user's own lines are passed over, and what is no line of its own,
+ * as in the unread count -- a reaction, an edit, one taking a line back. 0 for
+ * none. By the index, so it costs the entries since it. */
+fzn_messages_err_t fzn_messages_said_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                        uint64_t *stime);
+
 /*
  * A PAGE, newest first, from the store alone: lines with `contact`, from
  * that conversation's index, in the order this store learned of them; or
