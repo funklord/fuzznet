@@ -76,6 +76,11 @@ fzn_notes_err_t fzn_notes_received_sharers(const fzn_persist_ops_t *base,
  * for another's. sec 942. */
 uint64_t fzn_notes_received_stamp(void *ctx);
 
+/* A NUMBER THAT MOVES with every row or key written to any sharer's tree: what a
+ * view of the notes adds to its own store's stamp, or a note shared with this
+ * user is not on screen until one of theirs moves. sec 2195. */
+uint64_t fzn_notes_received_moved(void);
+
 /* A `fzn_notes_store_t.at_most` for the same: counted once a seam, every shared row
  * written since taken as a claim of this tree. sec 945. */
 int fzn_notes_received_at_most(void *ctx, size_t *count);

@@ -367,6 +367,8 @@ static const char *detail_of(void)
 	return sp ? sp + 1 : "";
 }
 
+static void id_of(const char *hex, uint8_t id[FZN_TREE_ID_LEN]);
+
 static void take_id(char out[65])
 {
 	snprintf(out, 65, "%.64s", detail_of());
@@ -626,6 +628,37 @@ static void test_list_in_binary(void)
 		              && (first = fzn_notes_local_stamp_row_stamp_get(sb)) != 0u
 		              && first == strtoull(detail_of(), NULL, 10),
 		      "the stamp in binary was not `get notes`' number");
+		/* A NOTE FROM SOMEBODY ELSE MOVES IT, sec 2195, and so does the key it
+		 * is read with. */
+		{
+			static fzn_notes_received_t theirs;
+			fzn_persist_ops_t their_ops;
+			fzn_notes_store_t their_tree;
+			uint8_t who[FZN_PUBKEY_LEN], id[FZN_TREE_ID_LEN], rec[FZN_RECORD_MAX_LEN], wrap[FZN_NOTE_WRAP_KEY_LEN];
+			uint64_t before;
+			size_t len = 0;
+			int put = 0;
+			char hex[65];
+
+			memset(who, 0x9d, sizeof(who));
+			memset(wrap, 0x3c, sizeof(wrap));
+			CHECK(ask("add note top milk") == FZN_REPLY_OK, "fixture: a note to copy");
+			take_id(hex);
+			id_of(hex, id);
+			CHECK(ask("get notes") == FZN_REPLY_OK, "fixture: the stamp before");
+			before = strtoull(detail_of(), NULL, 10);
+			CHECK(fzn_notes_received_ops(&theirs, &OPS, &HASH, who, &their_ops) == FZN_NOTES_OK
+			              && fzn_notes_store_init(&their_tree, &their_ops, &HASH) == FZN_NOTES_OK
+			              && fzn_notes_get(&notes.store, id, SELF, rec, sizeof(rec), &len) == FZN_NOTES_OK
+			              && fzn_notes_put(&their_tree, rec, len, notes.author.policy, &SIGN, &put, NULL) == FZN_NOTES_OK,
+			      "fixture: it arrives in somebody else's tree");
+			CHECK(ask("get notes") == FZN_REPLY_OK && strtoull(detail_of(), NULL, 10) != before,
+			      "a note somebody shared did not move the stamp a view reads again by");
+			before = strtoull(detail_of(), NULL, 10);
+			CHECK(fzn_notes_wrap_put(&their_tree, id, wrap) == FZN_NOTES_OK && ask("get notes") == FZN_REPLY_OK
+			              && strtoull(detail_of(), NULL, 10) != before,
+			      "a shared note's key did not move it");
+		}
 		CHECK(ask("add note top later") == FZN_REPLY_OK, "fixture: a write");
 		n_said = 0;
 		CHECK(fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, ask_stamp, sizeof(ask_stamp), bput, NULL)

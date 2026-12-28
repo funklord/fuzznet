@@ -3053,6 +3053,14 @@ static size_t history_get(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	return answer_note(n, &n->store, id, &node, 1, at, left, reply, cap);
 }
 
+/* THE NUMBER A VIEW READS AGAIN BY, in text and in binary. THEIRS TOO, sec
+ * 2195: a list a contact shared, or one they added to, was in this host's store
+ * within a second and on no screen until this user's own notes moved. */
+static uint64_t moved_stamp(const fzn_node_notes_t *n)
+{
+	return n->store.stamp ? n->store.stamp(n->store.stamp_ctx) + fzn_notes_received_moved() : 0u;
+}
+
 /* `remove text unused`: `ok REMOVED KEPT`. */
 static size_t collect_texts(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *reply,
                             size_t cap)
@@ -5827,7 +5835,7 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 	/* THE STAMP, sec 1199: `get notes`' number, a row and then ok. */
 	if (fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_STAMP) {
 		uint32_t row_len = 0, out_len = 0;
-		const uint64_t stamp = n->store.stamp ? n->store.stamp(n->store.stamp_ctx) : 0u;
+		const uint64_t stamp = moved_stamp(n);
 
 		if (fzn_notes_local_stamp_row_build(row, sizeof(row), stamp, &row_len) != SITU_OK
 		    || fzn_notes_local_message_build_stamp_row(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len,
@@ -7919,9 +7927,7 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		if (origin != FZN_ORIGIN_SAME_USER)
 			return say(reply, reply_cap, FZN_REPLY_DENIED,
 			           "notes need this node's own user");
-		(void)snprintf(stamp, sizeof(stamp), "%llu",
-		               (unsigned long long)(n->store.stamp ? n->store.stamp(n->store.stamp_ctx)
-		                                                   : 0u));
+		(void)snprintf(stamp, sizeof(stamp), "%llu", (unsigned long long)moved_stamp(n));
 		return say(reply, reply_cap, FZN_REPLY_OK, stamp);
 	}
 	/* `get alarm [AFTER]`, sec 1632: the soonest an event's or a task's

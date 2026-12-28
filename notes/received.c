@@ -63,6 +63,8 @@ static int row_key(const fzn_notes_received_t *seam, const uint8_t claim[FZN_PUB
  * the bytes past the prefix. */
 /* MOVES WITH ANY SHARED ROW WRITTEN, by whichever sharer: all three writes are here. */
 static uint64_t rows_written;
+/* And every wrap key, which makes a row readable. */
+static uint64_t keys_written;
 
 /* EVERY ROW'S KEY, room on the heap at first use, sec 941: 64 MB a caller, and static
  * memory larger than RAM and swap is refused at exec. Each caller's its own, kept. */
@@ -148,6 +150,7 @@ static int seam_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	if (slot == FZN_PERSIST_NOTE_WRAP) {
 		if (!subject || !bytes || !wrap_key_of(seam->hash, seam->sharer, subject, key))
 			return 0;
+		keys_written++;
 		return seam->base->save(seam->base->ctx, FZN_PERSIST_NOTE_WRAP, key, bytes, len);
 	}
 	/* A SHARER'S TREE IS WRITTEN ONLY BY PULLING: a purge or a partner
@@ -246,6 +249,11 @@ static int seam_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subjec
 		return 0;
 	rows_written++;
 	return seam->base->remove(seam->base->ctx, FZN_PERSIST_SHARED_NOTE, key);
+}
+
+uint64_t fzn_notes_received_moved(void)
+{
+	return rows_written + keys_written;
 }
 
 uint64_t fzn_notes_received_stamp(void *ctx)
