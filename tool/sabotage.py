@@ -4653,8 +4653,8 @@ SABOTAGES = [
 	(
 		"moved-line-not-in-everyones",
 		"messages/messages.c",
-		"\tif (!stored_save(m, &s) || !all_moved(m, device, seq, to))\n",
-		"\tif (!stored_save(m, &s))\n",
+		"\tif (!stored_save(m, s) || !all_moved(m, device, seq, to))\n",
+		"\tif (!stored_save(m, s))\n",
 		"a moved line is out of everyone's listing, another twice in it; messages_test -- sec 2184",
 	),
 	(
@@ -4663,6 +4663,41 @@ SABOTAGES = [
 		"\t\tfzn_put_be64(owed + OWED_SEQ, to);\n",
 		"",
 		"what is still owed of a moved line is asked of another's row; messages_test -- sec 2184",
+	),
+	(
+		"moved-line-never-settled",
+		"messages/messages.c",
+		"\treturn row_freed(m, contact, device, seq, direction, id) && row_move(m, device, k.seq, seq, &s);\n",
+		"\t(void)row_freed;\n\treturn 1;\n",
+		"a line that came again stays off its number, so another host's clear leaves it listed; messages_test -- sec 2184",
+	),
+	(
+		"moved-line-a-clear-s-number",
+		"messages/messages.c",
+		"\t\tif (index_entry(m, contact, k, &e) && !(e.seq & ROW_MOVED)\n",
+		"\t\tif (index_entry(m, contact, k, &e)\n",
+		"a clear with a line off its number lets go all its device writes from then on; messages_test -- sec 2184",
+	),
+	(
+		"moved-line-left-by-a-clear",
+		"messages/messages.c",
+		"\t\tif (index_entry(m, contact, k, &e) && (e.seq & ROW_MOVED) && !e.let_go) {\n",
+		"\t\tif (0 && index_entry(m, contact, k, &e) && (e.seq & ROW_MOVED) && !e.let_go) {\n",
+		"a clear leaves the lines that are off their numbers; messages_test -- sec 2184",
+	),
+	(
+		"taken-back-lines-on-their-numbers",
+		"messages/messages.c",
+		"\t\tif (!row_freed(m, NULL, device, seq, 0u, NULL))\n",
+		"\t\tif (0 && !row_freed(m, NULL, device, seq, 0u, NULL))\n",
+		"what another host says of the numbers up to one is taken as said of the lines that went; messages_test -- sec 2184",
+	),
+	(
+		"item-takes-a-lines-number",
+		"messages/messages.c",
+		"&p[parts - 1u], body, body_len, parts, 1)",
+		"&p[parts - 1u], body, body_len, parts, 0)",
+		"a line gone from the journal that comes as an item puts the journal's off its number; messages_test -- sec 2184",
 	),
 	(
 		"item-under-a-taken-number",
@@ -19172,7 +19207,7 @@ SABOTAGES = [
 	(
 		"messages-keep-once",
 		"messages/messages.c",
-		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn 1;\n\t/* INDEXED AND NOT MARKED: a cut between the two, or a store from before marks. Marked\n\t * now, as a line is found by its mark (sec 2170). */\n\tif (recently_indexed(",
+		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn row_settled(m, contact, device, seq, last->direction, last->id, yields);\n\t/* INDEXED AND NOT MARKED: a cut between the two, or a store from before marks. Marked\n\t * now, as a line is found by its mark (sec 2170). */\n\tif (recently_indexed(",
 		"\tif (0 && recently_indexed(",
 		"a line two devices wrote is kept twice, a row nothing indexes -- sec 536",
 	),
@@ -23297,7 +23332,7 @@ SABOTAGES = [
 	(
 		"messages-a-marked-line-is-not-kept-again",
 		"messages/messages.c",
-		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn 1;\n",
+		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn row_settled(m, contact, device, seq, last->direction, last->id, yields);\n",
 		"",
 		"a line two devices wrote, the second long after, is kept and listed twice -- sec 575",
 	),
@@ -42060,8 +42095,8 @@ SABOTAGES = [
 	(
 		"messages-cut-line-left-unmarked",
 		"messages/messages.c",
-		"\t\treturn line_mark(m, contact, last->direction, last->id, e.device, e.seq);\n\tmemcpy(",
-		"\t\treturn 1;\n\tmemcpy(",
+		"\t\treturn line_mark(m, contact, last->direction, last->id, e.device, e.seq);\n\tif (yields && ",
+		"\t\treturn 1;\n\tif (yields && ",
 		"a line whose mark a crash cut off is never found by its id again; messages_test -- sec 2170",
 	),
 	(

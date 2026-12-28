@@ -109903,6 +109903,17 @@ the third device and in no list of it. A start mended the first two, a conversat
   device alone until the mending brings it again, under another number; written over, it would be
   gone where the mending never comes. Its place in the lists, what is owed for it and its mark
   move with it, and the row's number is the new line's.
+- **All the lines that went leave their numbers as the stream is taken back**, before anything of the
+  true line comes. Another device that clears a conversation says how far, by number, of records it
+  has: a line of this device's still under one of those numbers was taken as cleared, by somebody who
+  never saw it.
+- **A line that comes again takes the number it comes under**, as on every other device. Left beside,
+  it was let go by nobody else's clear and stayed on the one device.
+- **A clear made here while a line is off its number lets that line go by itself.** Its place, read as
+  a number, is past all others, and one clear after a mending let go every line its device wrote from
+  then on, on all of the user's devices.
+- **A line that comes by the buckets never takes a number from one the journal has there**: it may be of
+  a line written alone, whose record under the old number a device still keeps.
 
 **Rejected.** *Letting what went go as the stream is taken back*: it is what a person wrote or was
 sent. *Reading every stream from its beginning at each parting*: seconds of a loop, for a tail.
@@ -109914,5 +109925,15 @@ delivered. Notes and claims have no such second way.
 **Tests.** `messages_test` in `messages/`: a line under another's number, both listed, owed and found,
 over a start; in `node/` the place taken back, in this run and the next. `live_restored_third.py`:
 three hosts, a with nothing of the three streams written at the backup and b with one of each, all
-of it on all three, one start to mend it, and a line read before the loss read on all. Sabotage:
-seven entries.
+of it on all three, one start to mend it, and a line read before the loss read on all.
+`live_numbers.py`: two hosts, five lines after the backup and three written alone under their
+numbers; every line of both conversations is on both, with its words and once, after the mending,
+after more is written, and after a clear. Before the numbers were kept apart, the lines of before the
+loss were missing on the restored host, and with them kept beside, a clear took every line after it.
+Sabotage: twelve entries.
+
+**Cost.** Some ten small writes for each line written alone, once, as the stream is taken back.
+
+**Left.** A clear made on the restored host while it is alone names, by number, records it never had:
+written again after the mending it lets go the lines of before the loss in that conversation, on
+every device.
