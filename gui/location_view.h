@@ -256,7 +256,7 @@ private:
 	class QTimer *m_device_again;
 	QList<device> m_devices;
 	QHash<QString, QPair<fix, bool>> m_own_fixes;
-	QString m_device, m_device_wanted, m_device_note;
+	QString m_device, m_device_name, m_device_wanted, m_device_note;
 	QHash<QString, QString> m_keep_said_of; /* what came of telling one to keep its position */
 	bool m_point_at_device = false, m_lost_open = false, m_estate_read = false, m_follow_read = false;
 	uint32_t m_estate_at = 0, m_devices_asked = 0;

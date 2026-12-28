@@ -30,6 +30,7 @@ extern "C" {
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
+#include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSet>
@@ -1033,7 +1034,8 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 		}
 	});
 	connect(m_device_map, &QPushButton::clicked, [this]() { (void)device_on_map(); });
-	connect(m_device_ring, &QPushButton::clicked, [this]() { (void)ring_device(!m_estate->rings()); });
+	/* WHAT ITS WORDS SAY, also where the ring ended since they were written. */
+	connect(m_device_ring, &QPushButton::clicked, [this]() { (void)ring_device(m_device_ring->text() == tr("Make it ring")); });
 	connect(m_device_more, &QPushButton::clicked,
 	        [this]() { open_device_menu(m_device_more->mapToGlobal(QPoint(0, m_device_more->height()))); });
 	/* A PERSON'S CHOICE ONLY, never a refresh showing it. */
@@ -1181,7 +1183,7 @@ void fzn_location_view::fill_devices()
 	m_people_head->setVisible(!m_devices.isEmpty());
 	if (!m_devices.isEmpty() && !m_follow_read)
 		read_follow_own();
-	/* THE ONE CHOSEN, kept by its machine; the first where none is, so that its buttons work. */
+	/* THE ONE CHOSEN, kept by its machine; the first where none was, so that its buttons work. */
 	if (!m_device_wanted.isEmpty())
 		for (const device &d : std::as_const(m_devices))
 			if (d.machine == m_device_wanted || d.peers.contains(m_device_wanted)) {
@@ -1191,8 +1193,19 @@ void fzn_location_view::fill_devices()
 				m_device_table->setFocus();
 				return;
 			}
-	if (!m_devices.isEmpty())
-		choose_device(the_device() ? m_device : m_devices.first().machine, false);
+	/* GONE FROM THE LIST, nothing is chosen in its place, and that is said: the first of them was,
+	 * unsaid, and "Lost or stolen" marked the laptop. Back in it, it is the one chosen again. */
+	if (!m_devices.isEmpty() && (m_device.isEmpty() || the_device())) {
+		choose_device(m_device.isEmpty() ? m_devices.first().machine : m_device, false);
+	} else {
+		const QSignalBlocker quiet(m_device_table);
+
+		m_device_table->setCurrentCell(-1, -1);
+		m_device_table->clearSelection();
+		say_device();
+		if (m_point_at_device)
+			point();
+	}
 	/* ASKED WHERE THEY ARE as they are looked at: only those that keep it can say. */
 	const bool any = std::any_of(m_devices.cbegin(), m_devices.cend(), [](const device &d) { return d.keeps == 1 && !d.lost; });
 	if (any && isVisible() && (!m_devices_asked || at - m_devices_asked >= DEVICES_ASKED_EVERY_S))
@@ -1213,6 +1226,8 @@ void fzn_location_view::choose_device(const QString &machine, bool by_hand)
 	if (machine != m_device)
 		m_device_note.clear();
 	m_device = machine;
+	if (const device *const d = the_device())
+		m_device_name = d->name.isEmpty() ? d->machine.left(8) : d->name;
 	if (by_hand)
 		m_point_at_device = true;
 	for (int i = 0; i < m_devices.size(); i++)
@@ -1276,6 +1291,8 @@ void fzn_location_view::say_device()
 			                 : tr("%1 does not keep its position, so it cannot say where it is. More... lets it: only your own "
 			                      "devices can ask it, and whom you share your position with.")
 			                           .arg(name);
+	} else if (!m_device.isEmpty() && !m_devices.isEmpty()) {
+		said = tr("%1 is not in the list of your devices now, so none is chosen. Choose one.").arg(m_device_name);
 	}
 	m_device_said->setText(said);
 	m_device_said->setVisible(!said.isEmpty());
@@ -1305,7 +1322,8 @@ QStringList fzn_location_view::device_actions() const
 
 void fzn_location_view::open_device_menu(const QPoint &at)
 {
-	QMenu menu(this);
+	QMenu menu;
+	const QString of = m_device, name = m_device_name;
 
 	for (const QString &words : device_actions()) {
 		QAction *const a = menu.addAction(words);
@@ -1313,9 +1331,19 @@ void fzn_location_view::open_device_menu(const QPoint &at)
 		if (m_estate->asking() && words != tr("Show on a map"))
 			a->setEnabled(false);
 	}
+	QPointer<fzn_location_view> here(this);
 	QAction *const picked = fzn_menu_exec(&menu, m_device_table, at);
-	/* THE LIST READ AGAIN MEANWHILE may hold it no more. */
-	if (!picked || !the_device())
+	/* NULL TOO where the view was closed while the menu stood (`menu_exec.h`). */
+	if (!picked)
+		return;
+	/* THE LIST READ AGAIN MEANWHILE may hold it no more, or another be chosen: what was pressed
+	 * was meant for the one the menu was opened on, and for no other. */
+	if (m_device != of) {
+		m_device_note = tr("Nothing was done: the menu was %1's, and another is chosen now.").arg(name);
+		say_device();
+		return;
+	}
+	if (!the_device())
 		return;
 	const QString words = picked->text();
 	m_estate->choose(m_device);
@@ -1334,6 +1362,8 @@ void fzn_location_view::open_device_menu(const QPoint &at)
 		m_device_note.clear();
 		m_lost_open = true;
 		m_estate->ask_lost_at(m_device_table, at);
+		if (!here)
+			return;
 		m_lost_open = false;
 		if (!m_estate->asking())
 			m_device_note = m_estate->status();

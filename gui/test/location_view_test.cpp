@@ -22,10 +22,14 @@
 #include <QComboBox>
 #include <QHash>
 #include <QHeaderView>
+#include <QMenu>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTimer>
 
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
@@ -85,7 +89,7 @@ static QString loc_said;
 #define TABLET_M "2222222222222222"
 #define LAPTOP_M "3333333333333333"
 #define SERVER_M "4444444444444444"
-static int devices_on, phone_lost, phone_placed = 1, keep_refused, own_asks, own_ask_refused;
+static int devices_on, phone_away, phone_lost, phone_placed = 1, keep_refused, own_asks, own_ask_refused;
 static const char *ring_state = "asking,0,-,-,-,0";
 static char told_device[200];
 
@@ -101,6 +105,10 @@ static size_t devices(const char *line, char *reply, size_t cap)
 
 	if (!devices_on)
 		return (size_t)snprintf(reply, cap, !strncmp(line, "list ", 5) ? "ok 0 0\n" : "ok absent\n");
+	if (!strcmp(line, "list sibling 0") && phone_away)
+		return (size_t)snprintf(reply, cap, "ok 2 0 " TABLET ",-,paired,9,tablet " LAPTOP ",-,paired,9,laptop\n");
+	if (!strcmp(line, "list machine") && phone_away)
+		return (size_t)snprintf(reply, cap, "ok 3 0000000000000000," ME " " TABLET_M "," TABLET " " LAPTOP_M "," LAPTOP "\n");
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 5 0 " PHONE ",-,paired,9,phone " PHONE_APP ",-,paired,9,- " TABLET ",-,paired,9,tablet " LAPTOP
@@ -786,6 +794,121 @@ int main(int argc, char **argv)
 			more->click();
 		CHECK(settle(d) && !phone_lost, "it was not found again");
 		fzn_menu_set_exec(nullptr);
+
+		/* THE ONE CHOSEN GONE FROM THE LIST: none is chosen in its place, by its button or under
+		 * its menu, and that is said; back, it is chosen again. */
+		{
+			ring_state = "asking,0,-,-,-,0";
+			fzn_location_view g(node, nullptr);
+			QPushButton *g_ring = nullptr, *g_more = nullptr;
+			const auto read_again = [&](int away) {
+				phone_away = away;
+				for (QPushButton *b : g.findChildren<QPushButton *>())
+					if (b->text() == "Refresh")
+						b->click();
+				settle(g);
+			};
+
+			g.set_now(NOW);
+			CHECK(g.refresh() && settle(g), "fixture: the devices");
+			g.show_device(PHONE_M);
+			settle(g);
+			for (QPushButton *b : g.findChildren<QPushButton *>()) {
+				if (b->text() == "More...")
+					g_more = b;
+				if (b->text() == "Make it ring")
+					g_ring = b;
+			}
+			read_again(1);
+			told_device[0] = '\0';
+			if (g_ring)
+				g_ring->click();
+			settle(g);
+			CHECK(g_ring && !told_device[0] && !g_ring->isEnabled() && g.chosen_device().isEmpty(),
+			      qPrintable(QString("the phone gone, another was asked to ring: %1").arg(told_device)));
+			CHECK(g.device_said() == "phone is not in the list of your devices now, so none is chosen. Choose one.",
+			      qPrintable("that nothing is chosen is unsaid: " + g.device_said()));
+			read_again(0);
+			CHECK(g.chosen_device() == PHONE_M && g_ring && g_ring->isEnabled(), "back in the list, it is not chosen again");
+			for (const bool chosen_since : { false, true }) {
+				fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+					read_again(1);
+					if (chosen_since)
+						g.show_device(LAPTOP_M);
+					for (QAction *a : menu->actions())
+						if (a->text() == "Lost or stolen..." || a->text() == "Lost just now: keep what it did")
+							return a;
+					return nullptr;
+				});
+				told_device[0] = '\0';
+				if (g_more)
+					g_more->click();
+				settle(g);
+				CHECK(!told_device[0], qPrintable(QString("the phone's menu marked another: %1").arg(told_device)));
+				CHECK(!chosen_since || g.device_said().startsWith("Nothing was done: the menu was phone's"), qPrintable("unsaid: " + g.device_said()));
+				read_again(0);
+				g.show_device(PHONE_M);
+				settle(g);
+			}
+			/* AND UNDER "since when", asked of the phone and answered after. */
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions()) {
+					if (a->text() == "Lost or stolen...")
+						return a;
+					if (a->text() == "Lost just now: keep what it did") {
+						g.show_device(LAPTOP_M);
+						return a;
+					}
+				}
+				return nullptr;
+			});
+			told_device[0] = '\0';
+			if (g_more)
+				g_more->click();
+			settle(g);
+			CHECK(!told_device[0], qPrintable(QString("\"since when\" marked another: %1").arg(told_device)));
+			fzn_menu_set_exec(nullptr);
+		}
+		/* THE VIEW CLOSED under its menu, a real one and the program's, and under "since when". Its room is
+		 * written over as it goes, so that whatever is still read of it ends this test. */
+		for (int how = 0; how < 3; how++) {
+			void *const room = ::operator new(sizeof(fzn_location_view));
+			auto *gone = new (room) fzn_location_view(node, nullptr);
+			QPointer<fzn_location_view> left(gone);
+			QPushButton *its_more = nullptr;
+			const auto close = [&]() {
+				if (!left)
+					return;
+				gone->~fzn_location_view();
+				memset(room, 0xa5, sizeof(fzn_location_view));
+			};
+
+			gone->set_now(NOW);
+			(void)gone->refresh();
+			settle(*gone);
+			gone->show();
+			for (QPushButton *b : gone->findChildren<QPushButton *>())
+				if (b->text() == "More...")
+					its_more = b;
+			if (how)
+				fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+					for (QAction *a : menu->actions())
+						if (how == 2 && a->text() == "Lost or stolen...")
+							return a;
+					QAction *const any = menu->actions().value(0);
+					close();
+					return any;
+				});
+			else
+				QTimer::singleShot(100, [&]() { close(); });
+			told_device[0] = '\0';
+			if (its_more)
+				its_more->click();
+			fzn_menu_set_exec(nullptr);
+			CHECK(its_more && !left && !told_device[0], "the view closed under its menu, and something was done");
+			close();
+			::operator delete(room);
+		}
 
 		/* ASKED EVERY FIVE MINUTES, where this person turns it on: off by default and said why. */
 		loc_said.clear();

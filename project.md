@@ -110376,7 +110376,10 @@ two). A second request for one ring is not another. One ended by hand is refused
 **At the device**, `gui/ring_here`: a view over every page of the window given it, saying which of
 one's devices asks, with **Stop ringing** a phone's width across and four lines high. Its sound is two notes by
 turns through the default output; or the host's, by `on_sound`. The button ends the sound at once,
-also where the node refuses or is gone, and says so.
+also where the node refuses or is gone, and says so. **Somebody typing as it begins ends nothing**: it takes
+the focus, so that no word goes unseen into the page under it, and takes no key until two seconds went by
+without one; then a space or Enter ends it, and the focus goes back where it was. A space did end it, and
+the one that asked was told that somebody had, and was refused.
 
 **What a program on Android has to do**, since a phone on silent is Android's matter and not Qt's:
 
@@ -110413,7 +110416,8 @@ device. Sabotage, each caught: `ring-asked-again-rings-anew`, `ring-never-ends-b
 `ring-uncounted`, `ring-programs-untold`, `ring-older-asked-on`, `rpc-ring-older-node-unsaid`,
 `gui-ring-here-page-over-it`, `gui-ring-here-says-once`, `gui-ring-here-says-it-sounds`,
 `gui-ring-here-refused-sounds-on`, `gui-ring-here-node-gone`, `gui-ring-here-of-others`,
-`gui-estate-rings-itself`, `gui-estate-ring-not-read-again`, `gui-estate-ring-place-unsaid`.
+`gui-estate-rings-itself`, `gui-estate-ring-not-read-again`, `gui-estate-ring-place-unsaid`,
+`gui-ring-here-ended-by-typing`, `gui-ring-here-focus-kept`.
 
 **Left:** a device reached only through a relay was not tried. `gui/hosts_view`, the other list of
 one's devices, does not offer it. On Android nothing shows it until its program does the above.
@@ -110592,6 +110596,11 @@ show, and for a phone that is off it had nothing ever.
   that is always on is the one to do it, and each that does holds the positions.
 - **One marked lost is asked no more** (sec 1831: a round asks and pushes to it nothing), so its place
   gets no newer. That is said before it is marked and after, and that it can still be made to ring.
+- **What is pressed is done to the device it was pressed for, or to none.** One chosen that leaves the list
+  leaves nothing chosen, said, and is chosen again when it is back: the first of the list was, unsaid, and
+  "Lost or stolen" marked the laptop. A menu does nothing once another is chosen under it, here and in the
+  estate's list, says so, and does what its words said: "Stop it ringing" started a ring where the ring had
+  ended meanwhile.
 
 The estate's row whose position is held offers *Show on a map*, which opens the host program's own map
 at the device (`fzn_estate_tree::on_map`, `fzn_location_view::show_device`) or, with none, the system's.
@@ -110621,7 +110630,9 @@ a to e. Sabotage, each caught: `follow-own-without-asking`, `follow-own-asks-eve
 `gui-devices-asked-unseen`, `gui-devices-asked-each-refresh`, `gui-devices-refusal-said-done`,
 `gui-devices-lost-told-settings`, `gui-devices-lost-frozen-unsaid`, `gui-devices-rose-taken`,
 `gui-estate-place-not-newest`, `gui-estate-place-own-map`, `gui-hosts-ring-not-read`,
-`gui-hosts-ring-of-this`.
+`gui-hosts-ring-of-this`, `gui-devices-gone-first-chosen`, `gui-devices-menu-of-another`,
+`gui-devices-closed-under-question`, `gui-estate-stop-starts`,
+`gui-estate-menu-of-another`, `gui-estate-lost-of-another`.
 
 **Left, the holder's:** whether a device marked lost is still to be asked where it is, as it is still
 made to ring. Marking it lost ends that today, at the moment it is wanted most; asking it on tells

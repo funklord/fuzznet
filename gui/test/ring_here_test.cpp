@@ -12,7 +12,9 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QStringList>
 
@@ -54,6 +56,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "set ring barred " LAPTOP))
 		rows = after;
 	return (size_t)snprintf(reply, cap, "ok 1\n");
+}
+
+/* A KEY AS A PERSON PRESSES IT, to whatever has the focus. */
+static void press(int key, const QString &text = QString())
+{
+	for (const QEvent::Type t : { QEvent::KeyPress, QEvent::KeyRelease }) {
+		QKeyEvent e(t, key, Qt::NoModifier, text);
+
+		if (QWidget *to = QApplication::focusWidget())
+			(void)QApplication::sendEvent(to, &e);
+	}
 }
 
 int main(int argc, char **argv)
@@ -211,6 +224,40 @@ int main(int argc, char **argv)
 			no(0)->click();
 		CHECK(!here.isVisible() && !here.ringing() && sounds == 0, "the only one that asked, refused, and it stays");
 		window.resize(1000, 700);
+	}
+
+	/* SOMEBODY TYPING as it begins: their next words end nothing, and are typed nowhere unseen; once
+	 * they pause, a space does. Then they go on where they were. */
+	{
+		QWidget desk;
+		(void)new QPushButton("another", &desk); /* the first in the window's order, where Qt would put it */
+		auto *line = new QLineEdit(&desk);
+		fzn_ring_here over(node, nullptr, &desk);
+
+		over.on_sound([](bool) { return true; });
+		desk.resize(360, 640);
+		desk.show();
+		desk.activateWindow();
+		line->setFocus();
+		app.processEvents();
+		press(Qt::Key_I, "I");
+		rows = "0 1 0 here," LAPTOP ",told,113,-,-,-,0,laptop";
+		told.clear();
+		(void)over.refresh();
+		t.restart();
+		while (t.elapsed() < 2600) {
+			press(Qt::Key_Space, " ");
+			press(Qt::Key_A, "a");
+			app.processEvents(QEventLoop::AllEvents, 100);
+		}
+		CHECK(over.ringing() && !told.contains("remove ring here"), "a space typed as it began ended the ring");
+		CHECK(line->text() == "I", "what was typed went into the page under it");
+		t.restart();
+		while (t.elapsed() < 2200)
+			app.processEvents(QEventLoop::AllEvents, 50);
+		press(Qt::Key_Space, " ");
+		CHECK(!over.ringing() && told.contains("remove ring here"), "after a pause the keyboard does not end it");
+		CHECK(line->hasFocus(), "who was typing is not put back where they were");
 	}
 
 	/* NOTHING HERE CAN SOUND: shown, and said to be no more than that. */

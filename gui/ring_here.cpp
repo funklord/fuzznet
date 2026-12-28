@@ -11,6 +11,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QIODevice>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMetaObject>
 #include <QPushButton>
@@ -31,6 +32,8 @@
  * that says nothing for fifteen. */
 #define SAY_EVERY 5
 #define NOTES_RATE 48000
+/* KEYS MEANT FOR WHAT THIS CAME OVER end nothing: none is taken until none came for this long. */
+#define KEYS_STILL_MS 2000
 
 namespace {
 
@@ -128,6 +131,7 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_end->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 	m_after = fzn_plain_label(this);
 	m_after->setObjectName(QStringLiteral("ring_here_after"));
+	m_end->installEventFilter(this);
 	m_after->setText(tr("Stopped, it can be made to ring again after ten minutes at the soonest. \"No more\" is undone in the "
 	                    "list of your devices, where a stolen one is also marked as lost."));
 	for (QLabel *l : { m_title, m_words, m_after }) {
@@ -203,6 +207,7 @@ void fzn_ring_here::offer(const QStringList &keys, const QStringList &names)
 		no->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 		/* ENTER IS THE LARGE ONE'S, wherever the focus is. */
 		no->setAutoDefault(false);
+		no->installEventFilter(this);
 		connect(no, &QPushButton::clicked, [this, key]() { (void)no_more(key); });
 		line->addStretch(0);
 		line->addWidget(no, 1);
@@ -226,6 +231,15 @@ void fzn_ring_here::cover_again()
 
 bool fzn_ring_here::eventFilter(QObject *watched, QEvent *event)
 {
+	/* SOMEBODY TYPING as it begins goes on for a word or two: their next space ended the ring, and
+	 * the one that asked was told that somebody had ended it, and refused for ten minutes. */
+	if (event->type() == QEvent::KeyPress && watched != parentWidget() && m_keys_wait) {
+		if (m_key_last.elapsed() < KEYS_STILL_MS) {
+			m_key_last.start();
+			return true;
+		}
+		m_keys_wait = false;
+	}
 	/* OVER EVERY PAGE, one shown since it began too. */
 	const bool moved = event->type() == QEvent::Resize || event->type() == QEvent::ChildAdded;
 
@@ -282,6 +296,10 @@ void fzn_ring_here::begin(const QString &who)
 	m_since_said = SAY_EVERY;
 	cover();
 	show();
+	/* THE FOCUS TAKEN, so that nothing is typed into a page nobody sees, and given back after. */
+	m_was = window()->focusWidget();
+	m_keys_wait = true;
+	m_key_last.start();
 	m_end->setFocus(Qt::OtherFocusReason);
 	m_tick->start();
 	if (m_told)
@@ -294,7 +312,11 @@ void fzn_ring_here::finish()
 	m_tick->stop();
 	sound(false);
 	note(tr("This device is looked for no more."));
+	const bool held = isAncestorOf(window()->focusWidget());
 	hide();
+	if (held && m_was && m_was->isVisible())
+		m_was->setFocus(Qt::OtherFocusReason);
+	m_was = nullptr;
 	if (m_told)
 		m_told(false, m_who);
 	m_who.clear();

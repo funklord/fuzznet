@@ -523,7 +523,9 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	/* GONE, OR BACK (sec 1831): never this machine, which is in hand. */
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	/* MISLAID, before it is lost (sec 2183): first of the two, and there for a lost one too. */
-	QAction *sound = row && !row->self ? menu.addAction(rings() ? tr("Stop it ringing") : tr("Make it ring")) : nullptr;
+	const bool rang = rings(), was_lost = row && row->lost;
+	const QString machine_of = m_chosen_machine, peer_of = m_chosen_peer;
+	QAction *sound = row && !row->self ? menu.addAction(rang ? tr("Stop it ringing") : tr("Make it ring")) : nullptr;
 	/* WHAT WAS REFUSED AT THIS DEVICE'S OWN RINGING, undone here as it said (sec 2194). */
 	QAction *again = refuses_ring() ? menu.addAction(tr("Let it make this device ring again")) : nullptr;
 	/* WHERE IT IS, first of what finds it, where that is known (sec 2190): asked of nobody. */
@@ -606,7 +608,16 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		asked_by.append(a);
 	}
 	QAction *stop = asking() ? menu.addAction(tr("Stop waiting for its answer")) : nullptr;
+	QPointer<fzn_estate_tree> here(this);
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	if (!here || !picked)
+		return;
+	/* ANOTHER CHOSEN while it stood, by the program or a refill: what was pressed was meant for
+	 * the one the menu was opened on. */
+	if (m_chosen_machine != machine_of || m_chosen_peer != peer_of) {
+		m_status->setText(tr("Nothing was done: another was chosen while the menu was open."));
+		return;
+	}
 	for (const auto &t : choose_to)
 		if (picked && picked == t.first) {
 			(void)set_choice(m_choices[t.second.first].key, t.second.second);
@@ -652,7 +663,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	else if (picked && picked == go)
 		let_go();
 	else if (picked && picked == sound)
-		(void)ring(!rings());
+		/* WHAT ITS WORDS SAID, though the ring ended meanwhile: "Stop it ringing" started one. */
+		(void)ring(!rang);
 	else if (picked && picked == again)
 		(void)let_ring();
 	else if (picked && picked == where)
@@ -661,9 +673,9 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		/* READ AGAIN: the menu ran the event loop, and a refresh in it
 		 * made the rows anew. */
 		row = chosen_row();
-		if (row && row->lost)
+		if (row && was_lost && row->lost)
 			mark_found();
-		else if (row)
+		else if (row && !was_lost)
 			ask_lost_at(m_tree, m_tree->viewport()->mapToGlobal(at));
 	} else if (picked && picked == out) {
 		ask_out(at);
@@ -716,9 +728,16 @@ void fzn_estate_tree::ask_lost_at(QWidget *over, const QPoint &at)
 	if (m_on_shown)
 		m_on_shown();
 	QPointer<fzn_estate_tree> here(this);
+	const QString machine_of = m_chosen_machine, peer_of = m_chosen_peer;
 	QAction *picked = fzn_menu_exec(&menu, over, at);
 	if (!here)
 		return;
+	/* SINCE WHEN was asked of one device: never answered for another chosen meanwhile. */
+	row = chosen_row();
+	if (!row || m_chosen_machine != machine_of || m_chosen_peer != peer_of) {
+		m_status->setText(tr("Not marked: it is not the one chosen any more."));
+		return;
+	}
 	for (int i = 0; i < offered.size(); i++)
 		if (picked && picked == offered[i]) {
 			mark_lost(choices[i].ago_s, choices[i].nothing);
@@ -756,9 +775,14 @@ void fzn_estate_tree::ask_out(const QPoint &at)
 		                       "change who is, unless fewer are enough."));
 	(void)menu.addAction(tr("Not now"));
 	QPointer<fzn_estate_tree> here(this);
+	const QString machine_of = m_chosen_machine, peer_of = m_chosen_peer;
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
 	if (!here)
 		return;
+	if (m_chosen_machine != machine_of || m_chosen_peer != peer_of) {
+		m_status->setText(tr("Nothing was done: another was chosen while the menu was open."));
+		return;
+	}
 	if (picked && picked == yes)
 		(void)take_out();
 	else if (picked && picked == and_lower)

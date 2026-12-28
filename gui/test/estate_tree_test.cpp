@@ -648,6 +648,34 @@ int main(int argc, char **argv)
 				CHECK(v.status().contains(one.words), one.state);
 			}
 		}
+		/* ENDED AT THE DEVICE WHILE THE MENU STOOD: "Stop it ringing" asks for no new ring. And
+		 * another chosen meanwhile, nothing is done to either. */
+		{
+			ring_state = "rings,100,-,-,-,0";
+			settle(v.ring(true));
+			bool other = false;
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				ring_state = "ended,0,-,-,-,0";
+				(void)v.read_rings();
+				settle(true);
+				if (other)
+					v.choose(DESK_M);
+				for (QAction *a : menu->actions())
+					if (a->text() == (other ? "Make it ring" : "Stop it ringing"))
+						return a;
+				return nullptr;
+			});
+			last_hold[0] = '\0';
+			tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+			settle(true);
+			CHECK(!strcmp(last_hold, "remove ring " BACKUP), qPrintable(QString("\"Stop it ringing\" asked: %1").arg(last_hold)));
+			other = true;
+			last_hold[0] = '\0';
+			tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+			settle(true);
+			CHECK(!last_hold[0] && v.status().startsWith("Nothing was done"), "another chosen under the menu, something was done, or not said");
+			v.choose(BACKUP_M);
+		}
 		fzn_menu_set_exec(nullptr);
 	}
 

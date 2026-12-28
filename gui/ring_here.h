@@ -21,7 +21,9 @@
 
 #include "notebook_view.h"
 
+#include <QElapsedTimer>
 #include <QHash>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -87,6 +89,10 @@ private:
 	QObject *m_sink = nullptr;
 	QIODevice *m_notes = nullptr;
 	bool m_ringing = false, m_sounding = false, m_begun = false;
+	/* THE KEYS of somebody typing as it began: none is taken until they pause. */
+	bool m_keys_wait = false;
+	QElapsedTimer m_key_last;
+	QPointer<QWidget> m_was; /* what had the focus */
 	QString m_who, m_why;
 	unsigned m_left = 0;
 	int m_since_said = 0;
