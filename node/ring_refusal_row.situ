@@ -8,6 +8,8 @@ endian big;
 struct refusal {
 	u8   version [must_eq = 1];
 	u8   barred [max = 1];                    // 1 until the person here lets it again
-	u8   step [max = 3];                      // how often it was ended by hand here, one soon after another
+	u8   step [max = 3];                      // how often it asked again at once after being ended by hand here
 	u64  until_s;                             // and refused until, seconds since 1970, UTC
+	u64  said_ms;                             // when that was said here, or let, milliseconds since 1970; 0 not
+	u64  let;                                 // the last word taken of one in charge that it be let; 0 none
 }

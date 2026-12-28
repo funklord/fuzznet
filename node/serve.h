@@ -178,6 +178,8 @@ typedef struct fzn_node_state {
 	 * its holder took a machine that was up for silent. NULL says nothing. */
 	void (*on_heard)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN]);
 	void *on_heard_ctx;
+	/* AND WHERE IT CAME FROM, for one no host relayed: sec 2194. */
+	void (*on_heard_at)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const fzn_udp_addr_t *from);
 	/* A FRAME FROM A SENDER NOT SERVED HERE, sec 2058, before it is dropped: the sender
 	 * as the frame names it -- unproved -- and the frame, for a holder that keeps
 	 * another way to open it (`fzn_node_frame_opens`): a device dropped as taken out,

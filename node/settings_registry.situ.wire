@@ -80,6 +80,7 @@ registry node
   key="contact/name/" cell=words family display=verb max_size=96 min_size=1 scope=estate
   key="group/member" cell=text max_size=255 min_size=1 scope=host
   key="host/backed-up" cell=text display=verb max_size=20 min_size=1 scope=host
+  key="host/beside" cell=text display=verb max_size=255 min_size=16 scope=host
   key="host/idle-off" cell=count max=604800 min=60 scope=host
   key="host/machine" cell=text display=verb max_size=16 min_size=16 scope=host
   key="host/machine-own" cell=flag default="off" display=sensitive safe=higher scope=host
@@ -148,6 +149,8 @@ registry node
   key="remote/permit/" cell=text family max_size=256 min_size=1 scope=host
   key="retention/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
   key="revocation/k" cell=count max=255 min=1 safe=higher scope=estate
+  key="ring/let/" cell=text family display=verb max_size=16 min_size=16 scope=host
+  key="ring/refused/" cell=text family display=verb max_size=64 min_size=5 scope=host
   key="routing/advertise" cell=flag default="off" display=advertised safe=lower scope=estate
   key="routing/public" cell=flag default="off" display=advertised safe=lower scope=estate
   key="rrpc/answer-max" cell=count default="65536" display=advanced max=65536 min=4096 scope=host

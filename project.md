@@ -110653,11 +110653,12 @@ the first minute. Nothing at the device could refuse it.
 
 **What.**
 
-- **Ended by hand, refused for a while:** ten minutes, an hour where it was asked and ended again
-  within six hours of the last being over, then a day each time. Long after, ten minutes again: a
-  phone mislaid every evening is found every evening. Whoever asks is answered `ended` with the
-  seconds left, and reads that somebody ended it there and about when it can ask again. Ended by the
-  one who asked, or by its own time, nothing is refused.
+- **Ended by hand, it was found, and nothing is held against who looked.** Asked again at once, within two
+  minutes of that end, it rings once more; ended again, that one is refused for ten minutes, an hour
+  where it does so again as soon as it may, then a day each time. Whoever asks is answered `ended` with
+  the seconds left, and reads that somebody ended it there and about when it can ask again. Ended by the
+  one who asked, or by its own time, nothing is refused. One that waits three minutes each time is held
+  by the count, sixty to seventy rings a day, and by "No more".
 - **"No more from NAME"**, a smaller button below the large one and apart from it, one for each that
   asks: its ring ends, another's goes on, and it is refused, as `denied`, until let again. Both words
   are sec 2183's, so a device from before this reads them.
@@ -110666,31 +110667,57 @@ the first minute. Nothing at the device could refuse it.
   ended by hand too. The ringing view says so, and that a stolen one is marked as lost there. In words,
   `set ring barred|allowed KEY`; in binary `ring_bar` and `ring_allow`; at the command line
   `host-ring-here --value barred|allowed --host MACHINE`. `list ring` has those refused.
-- **By machine:** what is held against one program of a machine holds for its others.
+- **By machine, and for every fuzznet program of this one:** what is held against one program of a machine
+  holds for its others, and what is said at one program here is said at each: a phone with two of them rang
+  on by the other. Each program writes what its person said as a setting of its own host,
+  `ring/refused/<32 hex of the key>`, and takes what the others of its machine wrote later than it.
+- **And one in charge has it let them all the same.** Whoever holds the phone could say "No more" of its
+  owner, who has only the other device in their hands. *Make it ring all the same*, in the list of
+  devices and on the map, `add ring KEY insist`, `ring_insist` in binary, `host-ring --value insist`:
+  the asking device writes `ring/let/<32 hex of its key>` at the one that refuses, a new word each
+  time, which the estate takes of one in charge alone. The device lets it once for each word and
+  rings; it is asked every three seconds for a minute and a half until it has heard. Said "No more" of
+  again, it refuses again. One marked lost hears no setting, so it is to be marked as found first, and
+  that is answered.
+- **Which programs are one machine is not one's own word for it.** `host/machine` is each host's own, so a
+  stolen phone could call itself the laptop's machine: what was held against it was held against the
+  laptop, "ended" by it ended the ring at the phone it named, and where it was stood on the map as the
+  laptop's place. Each host writes in `host/beside` whom it has itself heard from an address of its own
+  machine, relayed by nobody; two are one machine to a ring where each says so of the other, or where
+  another than themselves, so one in charge, named the machine of both. On the map one that only calls
+  itself a machine's is a row of its own, with the first digits of its key.
 - **Kept across a restart**, in the slot `FZN_PERSIST_RING_REFUSED` (`node/ring_refusal_row.situ`), so a
   device started again just after its ring was ended does not ring for the rest of it. Its time is the
-  wall's; read back, it is never longer than its step, whatever the clock was set to between.
+  wall's. Read back by a clock that puts its end further off than any refusal lasts, as one of 1970 at a
+  start with no battery, it holds ten minutes, is stored as it was, and is looked at again once the
+  clock is set: a refusal long over came back for a day at each such start.
 - **With nobody there to end it** the count is what stops it: one more ring each ten of
   `call/ring-refill`, since a ring lasts two minutes and that setting is a minute.
 - **Marked lost, or taken out, while it rings this device,** its ring ends then.
 - **A stop that overtakes its ring** is remembered: sent first and heard after, the ring went on for its
   two minutes, and the one who asked thought it ended.
-- **The count of rings and calls goes by the clock that is never set.** By the wall's, one set back
-  held a refill or a block for as long.
+- **The count of rings and calls, a ring and a refusal go by the clock that is never set and runs while
+  the machine sleeps** (`boot_ms`). By the wall's, one set back held a refill or a block for as long; by
+  the one that stops in suspend, a day's refusal on a phone that sleeps was many days.
 
 *Rejected:* **a setting of the estate** for who is refused: the stolen device may be one that may
 write it. **A new word for the answer**: a device from before it would take it for nothing and ask on.
 **Refusing the one whose ring ran its time out**: nobody was there, and whoever walks through the house
-asks again on purpose. **Refusing from the list before anything rings**: marking it lost, or
+asks again on purpose. **Refusing after the first end**, as this first did: the button says that the
+phone was found, and pressing it locked its owner out for ten minutes, then an hour, then a day.
+**Believing `host/acts-as` for who is in charge**: it too is a host's own word. **`host/machine` written
+by those in charge alone**: a machine's second program would wait for a person. **Refusing from the list before anything rings**: marking it lost, or
 `remote/permit/ring`, does that.
 
-**Measured** (`ring_test`, a day of asking once a minute): ended each time, 3 rings where it was 1448;
+**Measured** (`ring_test`, a day of asking once a minute): ended each time, 4 rings where it was 1448;
 with nobody there, 60 rings and 3549 s of sound where it was all 86400.
 
 **Tests:** `ring_test` (each step, forgetting, storing and reading back, two that ask), `rpc_test`,
 `ring_here_test` (two that ask at 320 px, one refused and the other ringing on, a refusal not stored),
-`estate_tree_test` (said on the row, and undone from its menu), `live_ring`: b, e, and i, with the
-daemon started again. Sabotage, each caught: `ring-hand-ended-asked-again`, `ring-refusal-never-grows`,
+`estate_tree_test` (said on the row, and undone from its menu; one that refuses told to let this one),
+`live_ring`: b, e, and i, with the daemon started again; j, barred and let by one in charge, once for
+each time it is said, and by nobody else; k, two programs of one machine, and a third host that calls
+itself their machine and then the asker's. Sabotage, each caught: `ring-hand-ended-asked-again`, `ring-refusal-never-grows`,
 `ring-refusal-never-forgotten`, `ring-refusal-clock-ahead`, `ring-refusal-time-untold`,
 `ring-barred-rings-on`, `ring-nobody-there-all-day`, `ring-refused-rings`, `ring-refusal-not-stored`,
 `ring-refusals-not-read`, `ring-lost-rings-on`, `rpc-ring-barred-is-let`, `gui-ring-here-refused-shown`,
@@ -110956,3 +110983,14 @@ own lines again and counts on. A backup put back is guarded by its first minute 
 (sec 1761). To mend: hold a group's sealing until one member has answered and had none of this host's own
 lines to give, or a minute has gone. By reading alone, not seen. **A device reached only through an
 introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.
+`estate-ring-refused-dropped`, `ring-stop-overtakes`, `ring-found-refused`, `ring-other-program-anew`,
+`ring-1970-for-its-day`, `ring-1970-never-judged`, `ring-let-each-time`, `ring-held-older-taken`, `ring-held-any-number`,
+`ring-insist-ends-refused`, `ring-let-unheard`, `ring-let-from-before`, `ring-machine-by-own-word`,
+`ring-held-by-one-program`.
+**Left:** that it all goes by the clock that runs in suspend has no test: none here sets a machine's
+clock or suspends it. Nor has whose address counts as this machine's: the hosts of a test are all on
+one, and one is taken for another's by its key (`FZN_TUNE_ELSEWHERE`). A machine whose programs
+have not heard each other there, or run from before this, is refused by key alone, so each of its
+programs is ended by hand once. **Marking as lost, and taking out, still go by the machine a host names
+itself** (sec 1831): one that calls itself the laptop's takes the laptop with it when it is marked in
+the list of devices by machine, which errs on the side that keeps a stolen one out.

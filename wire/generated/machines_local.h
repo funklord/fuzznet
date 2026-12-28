@@ -58,6 +58,7 @@ typedef enum fzn_machines_local_op {
 	FZN_MACHINES_LOCAL_OP_RING_TAKE = 161,
 	FZN_MACHINES_LOCAL_OP_RING_BAR = 162,
 	FZN_MACHINES_LOCAL_OP_RING_ALLOW = 163,
+	FZN_MACHINES_LOCAL_OP_RING_INSIST = 164,
 } fzn_machines_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -99,6 +100,7 @@ static inline int fzn_machines_local_op_is_known(fzn_machines_local_op_t value)
 	case FZN_MACHINES_LOCAL_OP_RING_TAKE:
 	case FZN_MACHINES_LOCAL_OP_RING_BAR:
 	case FZN_MACHINES_LOCAL_OP_RING_ALLOW:
+	case FZN_MACHINES_LOCAL_OP_RING_INSIST:
 		return 1;
 	default:
 		return 0;
@@ -3841,7 +3843,7 @@ static inline fzn_machines_local_op_t fzn_machines_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 1101) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address`, `store`, `store_row`, `nameds`, `named_row`, `log`, `log_head_row`, `log_row`, `rings`, `ring_row`, `ring_start`, `ring_stop`, `ring_end`, `ring_take`, `ring_bar`, `ring_allow` is
+/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address`, `store`, `store_row`, `nameds`, `named_row`, `log`, `log_head_row`, `log_row`, `rings`, `ring_row`, `ring_start`, `ring_stop`, `ring_end`, `ring_take`, `ring_bar`, `ring_allow`, `ring_insist` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4603,6 +4605,21 @@ static inline situ_err_t fzn_machines_local_message_body_ring_allow_view(situ_vi
 	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
 }
 
+/** message.body.ring_insist, present when the discriminant selects `op.ring_insist`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_insist_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 164u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -4878,6 +4895,13 @@ static inline situ_err_t fzn_machines_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_machines_local_message_op_get(view) == 164u) {
+			e = fzn_machines_local_ring_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -4949,6 +4973,7 @@ situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_TAKE_CHECK 34u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_BAR_CHECK 35u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ALLOW_CHECK 36u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_INSIST_CHECK 37u
 
 #ifdef __cplusplus
 }

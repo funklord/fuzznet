@@ -1,6 +1,7 @@
 #include "presets.h"
 #include "schema.h"
 #include "permit.h"
+#include "ring_held.h"
 #include "rule.h"
 #include "../state/scope.h"
 #include "../local/escape.h"
@@ -408,6 +409,32 @@ static const char *mute_check(const uint8_t *value, size_t len)
 	               : NULL;
 }
 
+static const char *beside_check(const uint8_t *value, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < len; i++)
+		if (i % 17u == 16u ? value[i] != ' ' : !((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))
+			break;
+	return i < len || len % 17u != 16u ? "hosts by their first sixteen hex digits, a space between each" : NULL;
+}
+
+static const char *ring_held_check(const uint8_t *value, size_t len)
+{
+	fzn_ring_held_t held;
+
+	return fzn_ring_held_read(value, len, &held) ? NULL : "barred AT, refused STEP UNTIL AT, or let AT: AT in milliseconds, UNTIL in seconds since 1970";
+}
+
+static const char *ring_let_check(const uint8_t *value, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < len && ((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')); i++)
+		;
+	return i < len || len != 16u ? "sixteen hex digits, new each time" : NULL;
+}
+
 /* THE HAND-ONLY CHECKS, by key: the grammars the registry types as
  * printable text of their bounds (sec 1330), attached to its rows here. */
 static const struct {
@@ -423,6 +450,8 @@ static const struct {
 	{ "message/mute/", mute_check },          { "message/away/", away_check },
 	{ "message/muteall/", mute_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
+	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
+	{ "ring/let/", ring_let_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };

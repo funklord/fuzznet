@@ -572,11 +572,12 @@ static const char *const usage_pieces[] = {
 	      "                              it calls nothing here any more)\n"
 	      "  host-found --host MACHINE   (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
-	      "  host-ring --host MACHINE [--value stop]\n"
+	      "  host-ring --host MACHINE [--value stop|insist]\n"
 	      "                              (one of your devices made to ring, so that it is\n"
 	      "                              found: two minutes, or until it is ended there or by\n"
 	      "                              --value stop here; one not reached is asked again\n"
-	      "                              for five)\n"
+	      "                              for five; insist, from one in charge of your\n"
+	      "                              devices, where it refuses this one)\n"
 	      "  host-ring-list              (what rings, asked from here or here, and how that\n"
 	      "                              stands)\n"
 	      "  host-ring-here --value stop|sounds|shown\n"
@@ -8910,16 +8911,37 @@ static void ring_each(void *ctx, const fzn_rpc_ring_t *r) {
 	f->n++;
 }
 
+/* UNTIL IT IS KNOWN what comes of it, ten seconds at the most: a program there has eight to take it
+ * up. One told to let this one has first to hear that. */
+static int host_ring_watch(const char *hex, fzn_rpc_ring_t *r, int halves) {
+	int waited, rc;
+	for (waited = 0; waited < halves && r->state <= FZN_RPC_RING_TOLD; waited++) {
+		struct ring_find f = { hex, r, 0, 0 };
+		const struct timespec half = { 0, 500000000L };
+		(void)nanosleep(&half, NULL);
+		rc = fzn_rpc_ring_list(&g_call, ring_each, &f);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+	}
+	ring_say(r);
+	/* 0 WHERE IT IS HEARD, or may yet be. */
+	return r->state >= FZN_RPC_RING_SILENT && r->state != FZN_RPC_RING_ENDED;
+}
+
 static int do_host_ring(const cli_opts_t *o) {
 	uint8_t key[32];
 	char hex[65];
 	fzn_rpc_ring_t r;
-	int waited, rc;
+	int rc;
 	if (!host_named("host-ring", o->host, key)) return 1;
 	fzn_hex_encode(key, sizeof key, hex);
 	if (o->value) {
+		if (strcmp(o->value, "insist") == 0) {
+			rc = fzn_rpc_ring_insist(&g_call, hex, &r);
+			if (rc != FZN_RPC_OK) return call_failed(rc);
+			return host_ring_watch(hex, &r, 180);
+		}
 		if (strcmp(o->value, "stop") != 0) {
-			say("host-ring takes --host MACHINE, and --value stop to end it\n");
+			say("host-ring takes --host MACHINE, and --value stop to end it, or insist where it refuses\n");
 			return 2;
 		}
 		rc = fzn_rpc_ring_stop(&g_call, hex);
@@ -8929,18 +8951,7 @@ static int do_host_ring(const cli_opts_t *o) {
 	}
 	rc = fzn_rpc_ring_start(&g_call, hex, &r);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	/* UNTIL IT IS KNOWN what comes of it, ten seconds at the most: a program there has eight to
-	 * take it up. */
-	for (waited = 0; waited < 20 && r.state <= FZN_RPC_RING_TOLD; waited++) {
-		struct ring_find f = { hex, &r, 0, 0 };
-		const struct timespec half = { 0, 500000000L };
-		(void)nanosleep(&half, NULL);
-		rc = fzn_rpc_ring_list(&g_call, ring_each, &f);
-		if (rc != FZN_RPC_OK) return call_failed(rc);
-	}
-	ring_say(&r);
-	/* 0 WHERE IT IS HEARD, or may yet be. */
-	return r.state >= FZN_RPC_RING_SILENT && r.state != FZN_RPC_RING_ENDED;
+	return host_ring_watch(hex, &r, 20);
 }
 
 static int do_host_ring_list(void) {

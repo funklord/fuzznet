@@ -10,6 +10,8 @@
 #define TOLD_EVERY_MS 1500u
 #define RINGS_EVERY_MS 4000u
 #define QUIET_EVERY_MS 10000u
+/* AND ONE THAT REFUSES while it is being told to let us. */
+#define INSIST_EVERY_MS 3000u
 /* ONE THAT RANG and has said nothing this many times is no longer said to ring. */
 #define GONE_AFTER 3u
 #define STOPS 3u
@@ -116,7 +118,20 @@ int fzn_ring_here_begin(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN]
 	h->since_ms = now_ms;
 	h->until_ms = now_ms + 1000u * (uint64_t)for_s;
 	h->taken = r->taken_ms != 0u;
+	h->soon = h->forget_ms != 0u && now_ms < h->forget_ms;
 	return 1;
+}
+
+int fzn_ring_here_like(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const uint8_t other[FZN_RING_KEY_LEN])
+{
+	fzn_ring_here_t *const h = here_row(r, who);
+	const fzn_ring_here_t *const o = here_of(r, other);
+
+	if (h && o && o->forget_ms > h->forget_ms) {
+		h->forget_ms = o->forget_ms;
+		h->step = o->step > h->step ? o->step : h->step;
+	}
+	return h != NULL;
 }
 
 static int here_ended(fzn_ring_here_t *h, fzn_ring_state_t how)
@@ -157,14 +172,17 @@ size_t fzn_ring_here_end(fzn_rings_here_t *r, uint64_t now_ms)
 		if (!here_ended(h, FZN_RING_ENDED))
 			continue;
 		ended++;
-		/* AGAIN SOON AFTER THE LAST, longer; one long after it is the first anew. */
-		if (h->step && now_ms >= h->forget_ms)
+		/* FOUND, and nothing is held against who looked: the button that says so locked the owner
+		 * out for ten minutes, then an hour, then a day. Asked again at once, it is something
+		 * else, and longer each time. */
+		if (!h->soon)
 			h->step = 0;
-		if (h->step < FZN_RING_REFUSE_STEPS)
+		else if (h->step < FZN_RING_REFUSE_STEPS)
 			h->step++;
-		h->refused_ms = now_ms + 1000u * (uint64_t)step_s(h->step);
-		h->forget_ms = h->refused_ms + 1000u * (uint64_t)FZN_RING_FORGET_S;
-		h->unsaved = 1;
+		h->refused_ms = h->soon ? now_ms + 1000u * (uint64_t)step_s(h->step) : now_ms;
+		h->forget_ms = h->refused_ms + 1000u * (uint64_t)FZN_RING_SOON_S;
+		h->doubt_s = 0;
+		h->unsaved |= h->soon;
 	}
 	return ended;
 }
@@ -198,8 +216,49 @@ void fzn_ring_here_allow(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN
 	h->unsaved |= h->barred || h->step;
 	h->barred = 0;
 	h->step = 0;
+	h->soon = 0;
 	h->refused_ms = 0;
 	h->forget_ms = 0;
+	h->doubt_s = 0;
+}
+
+int fzn_ring_here_let(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t let)
+{
+	fzn_ring_here_t *h = here_row(r, who);
+
+	if (!h || !let || h->let == let)
+		return 0;
+	h->let = let;
+	h->unsaved = 1;
+	return 1;
+}
+
+void fzn_ring_here_said(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t wall_ms)
+{
+	fzn_ring_here_t *h = here_of(r, who);
+
+	if (!h)
+		return;
+	/* NEVER BEFORE THE LAST, the clock having been set back between. */
+	h->said_ms = wall_ms > h->said_ms ? wall_ms : h->said_ms + 1u;
+	h->unsaved = 1;
+}
+
+int fzn_ring_here_adopt(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], unsigned step, int barred,
+                        uint64_t until_s, uint64_t said_ms, uint64_t wall_s, uint64_t now_ms)
+{
+	fzn_ring_here_t *h = here_of(r, who);
+
+	if ((h && said_ms <= h->said_ms) || !(h = here_row(r, who)))
+		return 0;
+	fzn_ring_here_allow(r, who);
+	if (barred)
+		(void)fzn_ring_here_bar(r, who, now_ms);
+	else if (step && !fzn_ring_here_restore(r, who, step, 0, until_s, wall_s, now_ms))
+		return 0;
+	h->said_ms = said_ms;
+	h->unsaved = 1;
+	return 1;
 }
 
 fzn_ring_state_t fzn_ring_here_refused(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms,
@@ -225,22 +284,46 @@ int fzn_ring_here_restore(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LE
 		return 0;
 	h->barred = barred != 0;
 	h->step = 0;
-	if (!step || wall_s >= until_s + FZN_RING_FORGET_S)
+	h->doubt_s = 0;
+	if (!step || wall_s >= until_s + FZN_RING_SOON_S)
 		return 1;
 	h->step = step < FZN_RING_REFUSE_STEPS ? step : FZN_RING_REFUSE_STEPS;
-	if (until_s > wall_s + step_s(h->step))
-		until_s = wall_s + step_s(h->step);
+	/* FURTHER OFF THAN IT CAN BE: this clock is behind, as a machine's is that starts with no
+	 * battery to it. A refusal long over came back for its whole day at each such start. */
+	if (until_s > wall_s + step_s(h->step)) {
+		h->doubt_s = until_s;
+		until_s = wall_s + FZN_RING_REFUSE_1_S;
+	}
 	h->refused_ms = until_s > wall_s ? now_ms + 1000u * (until_s - wall_s) : 0u;
-	h->forget_ms = now_ms + 1000u * (until_s + FZN_RING_FORGET_S - wall_s);
+	h->forget_ms = now_ms + 1000u * (until_s + FZN_RING_SOON_S - wall_s);
 	return 1;
+}
+
+void fzn_ring_here_clock(fzn_rings_here_t *r, uint64_t wall_s, uint64_t now_ms)
+{
+	size_t i;
+
+	for (i = 0; i < r->n; i++) {
+		fzn_ring_here_t *const h = &r->rows[i];
+		const uint64_t until_s = h->doubt_s;
+
+		if (!until_s || until_s > wall_s + step_s(h->step))
+			continue;
+		h->doubt_s = 0;
+		h->refused_ms = until_s > wall_s ? now_ms + 1000u * (until_s - wall_s) : 0u;
+		h->forget_ms = until_s + FZN_RING_SOON_S > wall_s ? now_ms + 1000u * (until_s + FZN_RING_SOON_S - wall_s) : 0u;
+	}
 }
 
 int fzn_ring_here_stored(const fzn_ring_here_t *h, uint64_t wall_s, uint64_t now_ms, uint64_t *until_s)
 {
 	const uint64_t forget_s = h->step ? wall_s + left_of(h->forget_ms, now_ms) : 0u;
 
-	*until_s = forget_s > FZN_RING_FORGET_S ? forget_s - FZN_RING_FORGET_S : 0u;
-	return h->barred || (h->step && now_ms < h->forget_ms);
+	/* IN DOUBT, as it was stored: this clock can say nothing of it. */
+	*until_s = h->doubt_s ? h->doubt_s : forget_s > FZN_RING_SOON_S ? forget_s - FZN_RING_SOON_S : 0u;
+	/* LET AGAIN is kept too: another program here may have said the contrary before, and the word
+	 * that let it is not to do so twice. */
+	return h->barred || h->let || h->doubt_s || (h->step && now_ms < h->forget_ms) || (h->said_ms && !h->step);
 }
 
 size_t fzn_ring_here_take(fzn_rings_here_t *r, int sounds, uint64_t now_ms)
@@ -434,6 +517,12 @@ void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, unsig
 		return;
 	}
 	l->silences = 0;
+	/* IT REFUSES, and is being told to let this one: asked again until it has heard. */
+	if (o->insist_ms && now_ms < o->insist_ms && !l->heard_ms && (said == FZN_RING_DENIED || (said == FZN_RING_ENDED && left_s))) {
+		l->state = FZN_RING_ASKING;
+		l->next_ms = now_ms + INSIST_EVERY_MS;
+		return;
+	}
 	l->state = said;
 	l->again_ms = said == FZN_RING_ENDED && left_s ? now_ms + 1000u * (uint64_t)left_s : 0u;
 	if (!l->heard_ms && !fzn_ring_final(said))
@@ -475,6 +564,11 @@ static void out_ended(fzn_ring_out_t *o, uint64_t now_ms)
 			l->next_ms = now_ms;
 		}
 	}
+}
+
+void fzn_ring_out_insist(fzn_ring_out_t *o, uint64_t now_ms)
+{
+	o->insist_ms = now_ms + 1000u * (uint64_t)FZN_RING_INSIST_S;
 }
 
 int fzn_ring_out_stop(fzn_ring_out_t *o, uint64_t now_ms)

@@ -53,6 +53,8 @@ static inline situ_err_t fzn_ring_refusal_row_refusal_build(
 		uint8_t barred,
 		uint8_t step,
 		uint64_t until_s,
+		uint64_t said_ms,
+		uint64_t let,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -87,6 +89,20 @@ static inline situ_err_t fzn_ring_refusal_row_refusal_build(
 	}
 	situ_put_be64(situ_out + situ_at,
 	              (uint64_t)until_s);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)said_ms);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)let);
 	situ_at += 8u;
 
 	/* Constraints are the view's to state and this reuses them

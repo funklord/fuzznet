@@ -11,8 +11,10 @@
 # A struct's size is a bare number where it is fixed, `min..max` where
 # it is bounded, and `min..` where nothing bounds it.
 
-struct refusal size=11 repr=ValueConverted atomic=NonAtomic
+struct refusal size=27 repr=ValueConverted atomic=NonAtomic
   refusal.version                        offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   refusal.barred                         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   refusal.step                           offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   refusal.until_s                        offset=AbsoluteStatic(0x03) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  refusal.said_ms                        offset=AbsoluteStatic(0x0B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  refusal.let                            offset=AbsoluteStatic(0x13) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic

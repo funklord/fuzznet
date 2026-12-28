@@ -18,8 +18,10 @@
 endian big
 target buffer
 
-struct refusal size=11
+struct refusal size=27
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         u8         barred  max=1
   @0x0002   1         u8         step  max=3
   @0x0003   8         u64        until_s  big
+  @0x000b   8         u64        said_ms  big
+  @0x0013   8         u64        let  big

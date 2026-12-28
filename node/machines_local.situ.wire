@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148 store=149 store_row=150 nameds=151 named_row=152 log=153 log_head_row=154 log_row=155 rings=156 ring_row=157 ring_start=158 ring_stop=159 ring_end=160 ring_take=161 ring_bar=162 ring_allow=163
+  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148 store=149 store_row=150 nameds=151 named_row=152 log=153 log_head_row=154 log_row=155 rings=156 ring_row=157 ring_start=158 ring_stop=159 ring_end=160 ring_take=161 ring_bar=162 ring_allow=163 ring_insist=164
 
 struct address_head_row size=6
   @0x0000   2         u16        asked  big
@@ -141,6 +141,7 @@ struct message size=2..1103
   body case 161: ring_take ring_take
   body case 162: ring_bar ring_ask
   body case 163: ring_allow ring_ask
+  body case 164: ring_insist ring_ask
   body case default: error
 
 struct named_row size=67..127

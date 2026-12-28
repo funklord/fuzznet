@@ -9,7 +9,8 @@ R the first, P and T joined by R's cards.
     a  R asks P: P's programs are told `event ring KEY` and it is listed there;
        none takes it up, so R says that nothing there can sound
     b  asked again by the command line, a program at P saying it sounds: R says
-       that it rings; ended at P, R says that somebody ended it there, and until
+       that it rings; ended at P, R says that somebody ended it there, and is
+       refused nothing; asked anew at once it rings, and ended again R says until
        when it is refused; asked anew meanwhile P does not ring, and does once
        its person lets it
     c  asked, taken up, and ended by R: P is told, and rings no more
@@ -20,6 +21,13 @@ R the first, P and T joined by R's cards.
     i  ended by hand at P, which is then started again: refused still; barred at P
        by its command line while it rings, which ends it, and still after another
        start; and let again
+    j  barred at P, R, in charge of all, insists: P is told by a setting, lets it
+       and rings; barred there again, the same word lets nobody; T, in charge of
+       nothing, insists in vain
+    k  Q, a second program of P's machine: both ring for R; barred at P, R rings
+       Q neither, and let at Q, P again; T calls itself P's machine from another:
+       it is asked nothing when R asks P, and what P holds against T is not held
+       against R, whose machine T calls itself next
     f  T's own rule, `remote/permit/ring none`: T is not made to ring, said
     g  asked for again and again, T refuses after its burst, said as busy, and
        P, which asked nothing of it, is still let
@@ -45,7 +53,7 @@ from live_rejoin import daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 700.0
+live_trim.DEADLINE = time.monotonic() + 1100.0
 
 
 def main(argv):
@@ -59,8 +67,8 @@ def main(argv):
 	new = run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(45900, 3, 400, 3)
-	port = {k: str(base + i) for i, k in enumerate("rpt")}
+	base = free_slot(45900, 4, 400, 4)
+	port = {k: str(base + i) for i, k in enumerate("rptq")}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -71,7 +79,7 @@ def main(argv):
 
 		def up(who, binary=new):
 			runs[0] += 1
-			os.environ["FZN_MACHINE_ID"] = "ring-" + who
+			os.environ["FZN_MACHINE_ID"] = "ring-" + ("p" if who == "q" else who)
 			run.fuzznetd = binary
 			started[who] = daemon(run, "%s%d" % (who, runs[0]), dirs[who], socks[who],
 			                      extra=["--udp-port=" + port[who]])
@@ -121,9 +129,12 @@ def main(argv):
 			raise failed("%s: its programs were not told `event ring` of %s" % (sub.tag, who))
 
 		try:
-			for who in "rpt":
+			# T FIRST, whose key is known then: the others take it for one on another machine.
+			for who in "trp":
 				os.mkdir(dirs[who])
 				up(who)
+				if who == "t":
+					os.environ["FZN_TUNE_ELSEWHERE"] = str(int(said("t", "get identity").split()[1][:4], 16) + 1)
 				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who], "ok")
 			key = {k: said(k, "get identity").split()[1] for k in "rpt"}
 			for who in "pt":
@@ -141,7 +152,7 @@ def main(argv):
 
 			told = subscriber(socks["p"], "P")
 			for bad, why in (("add ring " + key["r"], "very device"), ("add ring " + "0" * 64, "none of this user's"),
-			                 ("add ring " + key["p"][:16], "64 hex")):
+			                 ("add ring " + key["p"][:16], "64 hex"), ("add ring " + key["p"] + " twice", "malformed")):
 				if why not in said("r", bad):
 					raise failed("a: `%s` answered %r" % (bad, said("r", bad)))
 			began = time.monotonic()
@@ -175,8 +186,22 @@ def main(argv):
 			if rc or rc2 or "rings no more" not in out2:
 				raise failed("b: host-ring-here gave %r, %r" % (out, out2))
 			held = until("b: R never said that it was ended at P", stands("p", "ended"), 15.0)
-			if not 500 < int(held[0][2]) <= 600:
-				raise failed("b: R was not told how long it is refused: %r" % held)
+			if held[0][2] != "0" or rows("p", "here"):
+				raise failed("b: found, and R is refused for it: %r, P %r" % (held, said("p", "list ring")))
+
+			def rung(phase, by="r"):
+				said(by, "add ring " + key["p"])
+				until("%s: P does not ring" % phase, rings_at_p, 45.0)
+
+			def ended_again(phase):
+				"""Rung at once each time it is ended at P, until R is refused for that."""
+				for _ in range(3):
+					rung(phase)
+					expect(socks["p"], "p", "remove ring here", "ok 1")
+					left = int(until("%s: R never said that it was ended at P" % phase, stands("p", "ended"), 15.0)[0][2])
+					if left:
+						return left
+				raise failed("%s: asked again at once and ended three times, R is refused nothing" % phase)
 
 			def refused(phase, state):
 				"""R asks P anew, and is refused as `state` with nothing at P told or ringing."""
@@ -188,6 +213,10 @@ def main(argv):
 
 			def rings_at_p():
 				return [r for r in rows("p", "here") if r[1] not in ("refused", "barred")]
+
+			left = ended_again("b")
+			if not 500 < left <= 600:
+				raise failed("b: R was told that it is refused %d s" % left)
 
 			refused("b", "ended")
 			if [r[:2] for r in rows("p", "here")] != [(key["r"], "refused")]:
@@ -255,17 +284,12 @@ def main(argv):
 			said("p", "remove ring " + key["r"])
 			print("livecheck: e: one marked lost is made to ring, and makes none ring")
 
-			def rung(phase):
-				said("r", "add ring " + key["p"])
-				until("%s: P does not ring" % phase, rings_at_p, 45.0)
-
 			def again():
 				started["p"].stop()
 				up("p")
 				return subscriber(socks["p"], "P")
 
-			rung("i")
-			expect(socks["p"], "p", "remove ring here", "ok 1")
+			ended_again("i")
 			told = again()
 			refused("i", "ended")
 			expect(socks["p"], "p", "set ring allowed " + key["r"], "ok 1")
@@ -284,6 +308,90 @@ def main(argv):
 			rung("i")
 			expect(socks["r"], "r", "remove ring " + key["p"], "ok 1")
 			print("livecheck: i: refused and barred, also by a daemon started again, until let")
+
+			# P IS NOT IN HAND: somebody there said "no more" of its owner.
+			expect(socks["p"], "p", "set ring barred " + key["r"], "ok 1")
+			refused("j", "denied")
+			rc, out = cli("t", "host-ring", "--host", key["p"], "--value", "insist")
+			if not rc or "in charge" not in out:
+				raise failed("j: T, in charge of nothing, insisted: %d %r" % (rc, out))
+			one = subprocess.Popen([fuzznet, "host-ring", "--node-socket", socks["r"], "--host", key["p"], "--value", "insist"],
+			                       stdout=subprocess.PIPE, text=True)
+			try:
+				until("j: P, told by one in charge to let R, does not ring", rings_at_p, 80.0)
+				taken("p")
+				out = one.communicate(timeout=100)[0]
+			finally:
+				if one.poll() is None:
+					one.kill()
+			if one.returncode or "it rings, for " not in out:
+				raise failed("j: insisting gave %d: %r" % (one.returncode, out))
+			expect(socks["p"], "p", "set ring barred " + key["r"], "ok 1")
+			refused("j", "denied")
+			told = again()
+			refused("j", "denied")
+			expect(socks["p"], "p", "set ring allowed " + key["r"], "ok 1")
+			# SAID WHILE NOBODY REFUSED, it is no word on what is refused afterwards.
+			name = "ring/let/" + key["r"][:32]
+			if not said("r", "set setting host=%s %s 0123456789abcdef" % (key["p"], name)).startswith("ok"):
+				raise failed("j: R could not say it of P")
+			until("j: P never heard it", lambda: said("p", "get setting host " + name).split()[-1] == "0123456789abcdef", 60.0)
+			expect(socks["p"], "p", "set ring barred " + key["r"], "ok 1")
+			refused("j", "denied")
+			expect(socks["p"], "p", "set ring allowed " + key["r"], "ok 1")
+			print("livecheck: j: refused by whoever holds it, and let by the word of one in charge, once for each time it is said")
+
+			os.mkdir(dirs["q"])
+			up("q")
+			expect(socks["q"], "q", "set setting host net/address 127.0.0.1 " + port["q"], "ok")
+			key["q"] = said("q", "get identity").split()[1]
+			card = said("r", "add peer %s delegable" % said("q", "get prekey").split()[1]).split()
+			path = os.path.join(scratch, "card-q")
+			with open(path, "w") as f:
+				f.write(card[-1] + "\n")
+			if card[0] != "ok" or not said("q", "add join " + path).startswith("ok"):
+				raise failed("k: Q did not join by R's card: %r" % card[:1])
+			until("k: Q never came back as R's", lambda: said("q", "status").startswith("ok "), 30.0)
+
+			def of(at, who, name):
+				got = said(at, "get setting host=%s %s" % (key[who], name)).split()
+				return " ".join(got[2:]) if got[:1] == ["ok"] else ""
+
+			until("k: P and Q did not hear that they are one machine", lambda: all(
+			    key["q"][:16] in of(at, "p", "host/beside") and key["p"][:16] in of(at, "q", "host/beside") for at in "rpq"), 200.0)
+			print("livecheck: k: P says %r is beside it" % of("r", "p", "host/beside"))
+			for claims in ("p", "r"):
+				name = until("k: %s names no machine" % claims, lambda: of("p", claims, "host/machine"), 150.0)
+				if not said("t", "set setting host host/machine " + name).startswith("ok"):
+					raise failed("k: T could not call itself %s's machine" % claims)
+				until("k: nobody heard what T calls itself", lambda: all(of(at, "t", "host/machine") == name for at in "rp"), 90.0)
+				time.sleep(3.0)
+				if [at for at in "rpqt" for other in "rpqt" if key["t"][:16] in of(at, other, "host/beside")]:
+					raise failed("k: one on another machine is said to be beside: %r" % [of("r", k, "host/beside") for k in "rpqt"])
+				if claims == "p":
+					said("r", "add ring " + key["p"])
+					until("k: P and Q do not both ring", lambda: rings_at_p() and rows("q", "here"), 60.0)
+					time.sleep(3.0)
+					if rows("t", "here"):
+						raise failed("k: T, calling itself P's machine, is asked for P: %r" % rows("t", "here"))
+					expect(socks["r"], "r", "remove ring " + key["p"], "ok 1")
+					until("k: they ring on", lambda: not rows("p", "here") and not rows("q", "here"), 20.0)
+					continue
+				expect(socks["p"], "p", "set ring barred " + key["t"], "ok 1")
+				rung("k")
+				expect(socks["r"], "r", "remove ring " + key["p"], "ok 1")
+				until("k: P rings on", lambda: not rings_at_p(), 20.0)
+				expect(socks["p"], "p", "set ring allowed " + key["t"], "ok 1")
+			print("livecheck: k: one that calls itself another's machine is neither asked for it nor held against it")
+
+			said("r", "add ring " + key["q"])
+			until("k: P and Q do not both ring for Q", lambda: rings_at_p() and rows("q", "here"), 60.0)
+			expect(socks["p"], "p", "set ring barred " + key["r"], "ok 1")
+			until("k: barred at P, it still rings Q", lambda: [r[1] for r in rows("q", "here")] == ["barred"], 60.0)
+			expect(socks["q"], "q", "set ring allowed " + key["r"], "ok 1")
+			until("k: let at Q, P refuses still", lambda: not rows("p", "here"), 60.0)
+			started["q"].stop()
+			print("livecheck: k: what is said at one program of a machine is said at every one")
 
 			expect(socks["t"], "t", "set setting host remote/permit/ring none", "ok")
 			said("r", "add ring " + key["t"])

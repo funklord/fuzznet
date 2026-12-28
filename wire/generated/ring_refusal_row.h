@@ -23,9 +23,9 @@ extern "C" {
 
 /* ---- struct refusal ---- */
 
-#define FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_FIXED 11u
-#define FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_MIN   11u
-#define FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_MAX   11u
+#define FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_FIXED 27u
+#define FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_MIN   27u
+#define FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_MAX   27u
 
 /* INVALIDATION: nothing invalidates a refusal view.
  * Every member has a fixed size, so no write can move another.
@@ -103,6 +103,30 @@ static inline uint64_t fzn_ring_refusal_row_refusal_until_s_get(situ_view_t view
 static inline void fzn_ring_refusal_row_refusal_until_s_set(situ_view_t view, uint64_t value)
 {
 	situ_put_be64(situ_base(view) + 3u, (uint64_t)value);
+}
+
+/** refusal.said_ms : u64  at AbsoluteStatic(0x0B)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_ring_refusal_row_refusal_said_ms_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 11u));
+}
+static inline void fzn_ring_refusal_row_refusal_said_ms_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 11u, (uint64_t)value);
+}
+
+/** refusal.let : u64  at AbsoluteStatic(0x13)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_ring_refusal_row_refusal_let_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 19u));
+}
+static inline void fzn_ring_refusal_row_refusal_let_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 19u, (uint64_t)value);
 }
 
 /** How many bytes a whole `refusal` needs, given `have` of them.

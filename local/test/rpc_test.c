@@ -5271,7 +5271,7 @@ static void test_machines_in_binary(void)
 
 	/* A DEVICE MADE TO RING, sec 2183: asked by its key, its row read whole. */
 	{
-		struct bscript start, list, end, bar, old;
+		struct bscript start, list, end, bar, old, insist;
 		fzn_rpc_ring_t ring;
 		struct script old_text = { { "malformed no such thing here" }, 0, 1, 0, { { 0 } } };
 		struct script words = { { "ok 0 1 0 there,1f1f000000000000000000000000000000000000000000000000000000000003,"
@@ -5281,6 +5281,7 @@ static void test_machines_in_binary(void)
 			                  "here,1f1f000000000000000000000000000000000000000000000000000000000004,refused,86400,-,-,-,0,-" },
 			                0, 3, 0, { { 0 } } };
 
+		memset(&insist, 0, sizeof(insist));
 		memset(&start, 0, sizeof(start));
 		memset(&list, 0, sizeof(list));
 		memset(&end, 0, sizeof(end));
@@ -5289,9 +5290,11 @@ static void test_machines_in_binary(void)
 		                                      (const uint8_t *)"phone", 5u, &row_len)
 		    == SITU_OK) {
 			mrow(&start, 0, row, row_len, fzn_machines_local_message_build_ring_row);
+			mrow(&insist, 0, row, row_len, fzn_machines_local_message_build_ring_row);
 			mrow(&list, 0, row, row_len, fzn_machines_local_message_build_ring_row);
 		}
 		status_onto(&start, 0, FZN_STATUS_OK, NULL);
+		status_onto(&insist, 0, FZN_STATUS_OK, NULL);
 		status_onto(&list, 0, FZN_STATUS_OK, NULL);
 		status_onto(&end, 0, FZN_STATUS_OK, NULL);
 		status_onto(&end, 1, FZN_STATUS_OK, NULL);
@@ -5323,6 +5326,12 @@ static void test_machines_in_binary(void)
 		              && !memcmp(bar.asked[0] + 2, key, 32) && fzn_rpc_ring_bar(&c, key_hex, 0) == FZN_RPC_OK
 		              && bar.asked[1][1] == 0xa3 && fzn_rpc_ring_bar(&c, "ab12", 1) != FZN_RPC_OK,
 		      "a device was not refused to make this one ring, or not let again");
+		/* AND ONE THAT REFUSES THIS ONE told to let it. */
+		bon(&c, &insist);
+		CHECK(fzn_rpc_ring_insist(&c, key_hex, &ring) == FZN_RPC_OK && ring.state == FZN_RPC_RING_RINGS && insist.asked_len[0] == 34u
+		              && insist.asked[0][1] == 0xa4 && !memcmp(insist.asked[0] + 2, key, 32)
+		              && fzn_rpc_ring_insist(&c, "ab12", NULL) != FZN_RPC_OK,
+		      "one in charge did not have it let this one");
 		bon(&c, &old);
 		c.answer = scripted;
 		c.answer_ctx = &old_text;

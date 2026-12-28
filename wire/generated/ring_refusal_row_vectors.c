@@ -113,7 +113,7 @@ static inline int situ_check_run(const struct situ_check_case *cases,
 
 /* refusal / for_a_time */
 static const uint8_t vector_refusal_for_a_time[FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_FIXED] = {
-	0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x65, 0x53, 0xF1, 0x00,
+	0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x65, 0x53, 0xF1, 0x00, 0x00, 0x00, 0x01, 0x8B, 0xCF, 0xE5, 0x68, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
 static void test_refusal_for_a_time(void **state)
@@ -134,12 +134,14 @@ static void test_refusal_for_a_time(void **state)
 	fzn_ring_refusal_row_refusal_barred_set(view, fzn_ring_refusal_row_refusal_barred_get(view));
 	fzn_ring_refusal_row_refusal_step_set(view, fzn_ring_refusal_row_refusal_step_get(view));
 	fzn_ring_refusal_row_refusal_until_s_set(view, fzn_ring_refusal_row_refusal_until_s_get(view));
+	fzn_ring_refusal_row_refusal_said_ms_set(view, fzn_ring_refusal_row_refusal_said_ms_get(view));
+	fzn_ring_refusal_row_refusal_let_set(view, fzn_ring_refusal_row_refusal_let_get(view));
 	situ_check_bytes(buf, vector_refusal_for_a_time, sizeof(buf));
 }
 
 /* refusal / barred */
 static const uint8_t vector_refusal_barred[FZN_RING_REFUSAL_ROW_REFUSAL_SIZE_FIXED] = {
-	0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8B, 0xCF, 0xE5, 0x68, 0x00, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
 };
 
 static void test_refusal_barred(void **state)
@@ -160,6 +162,8 @@ static void test_refusal_barred(void **state)
 	fzn_ring_refusal_row_refusal_barred_set(view, fzn_ring_refusal_row_refusal_barred_get(view));
 	fzn_ring_refusal_row_refusal_step_set(view, fzn_ring_refusal_row_refusal_step_get(view));
 	fzn_ring_refusal_row_refusal_until_s_set(view, fzn_ring_refusal_row_refusal_until_s_get(view));
+	fzn_ring_refusal_row_refusal_said_ms_set(view, fzn_ring_refusal_row_refusal_said_ms_get(view));
+	fzn_ring_refusal_row_refusal_let_set(view, fzn_ring_refusal_row_refusal_let_get(view));
 	situ_check_bytes(buf, vector_refusal_barred, sizeof(buf));
 }
 

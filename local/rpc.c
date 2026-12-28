@@ -24488,6 +24488,21 @@ int fzn_rpc_ring_start(fzn_rpc_t *c, const char *key, fzn_rpc_ring_t *out) {
 	return e.got ? FZN_RPC_OK : unreadable(c);
 }
 
+int fzn_rpc_ring_insist(fzn_rpc_t *c, const char *key, fzn_rpc_ring_t *out) {
+	fzn_rpc_ring_t one;
+	struct ring_read e = { NULL, NULL, out ? out : &one, 0 };
+	uint8_t req[34] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_RING_INSIST };
+	char arg[80];
+	int rc;
+	if (!key || strlen(key) != 64 || fzn_hex_decode(key, req + 2, 32) != 0) return encode_failed(c);
+	(void)snprintf(arg, sizeof arg, "ring %s insist", key);
+	rc = ring_act(c, req, sizeof req, "add", arg, &e);
+	if (rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE)
+		return fail(c, rc, "this node is from before a device could be told to let another make it ring");
+	if (rc != FZN_RPC_OK) return rc;
+	return e.got ? FZN_RPC_OK : unreadable(c);
+}
+
 int fzn_rpc_ring_stop(fzn_rpc_t *c, const char *key) {
 	return ring_keyed(c, FZN_MACHINES_LOCAL_OP_RING_STOP, "remove", key, NULL);
 }

@@ -567,6 +567,9 @@ typedef struct fzn_rpc_ring {
 	char name[257]; /* its own name, empty for none */
 } fzn_rpc_ring_t;
 int fzn_rpc_ring_start(fzn_rpc_t *c, const char *key, fzn_rpc_ring_t *out);
+/* AND ONE THAT REFUSES THIS ONE, told to let it by this device being in charge of the estate, and
+ * asked for a minute and a half until it has heard. Denied where this one is not in charge. */
+int fzn_rpc_ring_insist(fzn_rpc_t *c, const char *key, fzn_rpc_ring_t *out);
 int fzn_rpc_ring_stop(fzn_rpc_t *c, const char *key);
 int fzn_rpc_ring_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_ring_t *r), void *ctx);
 /* AND AT THE DEVICE THAT RINGS: ended by its person, whoever asks; and said by a program there that

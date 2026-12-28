@@ -722,6 +722,8 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	/* HEARD, whatever the frame asks (sec 1826). */
 	if (result != FZN_NODE_REMOTE_DROPPED && state->on_heard)
 		state->on_heard(state->on_heard_ctx, peer->sender);
+	if (result != FZN_NODE_REMOTE_DROPPED && state->on_heard_at && !state->asking_hops)
+		state->on_heard_at(state->on_heard_ctx, peer->sender, &from);
 	/* A HELLO, sec 622: a NOP that opened says where its sender is, from
 	 * the socket it serves on -- a host behind a NAT keeping that socket's
 	 * mapping open to the node that relays for it. Noted, and never

@@ -53,6 +53,7 @@ enum op : u8 {
 	ring_take        = 161, // a program here has what rings, as `set ring sounds|shown`
 	ring_bar         = 162, // a device this one rings for no more, as `set ring barred KEY` (sec 2194)
 	ring_allow       = 163, // and rings for again, as `set ring allowed KEY`
+	ring_insist      = 164, // a device that refuses told by one in charge to let this one, and asked, as `add ring KEY insist`
 	default  = error,
 }
 
@@ -287,6 +288,7 @@ struct message {
 		case op.ring_take:        ring_take        ring_take;
 		case op.ring_bar:         ring_ask         ring_bar;
 		case op.ring_allow:       ring_ask         ring_allow;
+		case op.ring_insist:      ring_ask         ring_insist;
 		default: error;
 	}
 }

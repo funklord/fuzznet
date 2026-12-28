@@ -187,6 +187,12 @@ registry node {
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it";
 	"host/machine" : text [min_size = 16, max_size = 16, scope = host, display = verb]
 		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here`";
+	"host/beside" : text [min_size = 16, max_size = 255, scope = host, display = verb]
+		"which hosts this one has itself heard from its own machine, by the first sixteen hex digits of each: two that say so of each other are on one machine, whatever a third calls itself; written by the daemon";
+	"ring/refused/" : text [min_size = 5, max_size = 64, scope = host, display = verb]
+		"what this device's person said of another that makes it ring, named by its key's first 32 hex digits, for the other programs of this machine: barred, refused until T, or let; written by `set ring`";
+	"ring/let/" : text [min_size = 16, max_size = 16, scope = host, display = verb]
+		"said of a device by one in charge: let the one named by its key's first 32 hex digits make you ring again, sixteen hex digits, new each time; written by `add ring KEY insist`";
 	"host/program" : text [min_size = 1, max_size = 64, scope = host, display = verb]
 		"which program this host is, where several of one person's share a machine, as an Android application id; written by `add invite here as NAME`";
 	"host/machine-own" : flag [default = "off", scope = host, safe = higher, display = sensitive]
