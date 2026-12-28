@@ -1,5 +1,6 @@
 /* A screen shown in a call, as pictures: call_screen.h, fuzznet sec 2182. */
 #include "call_screen.h"
+#include "picture_plain.h"
 
 extern "C" {
 #include "../media/screen.h"
@@ -71,9 +72,12 @@ QByteArray fzn_screen_tile_encode(const QImage &tile, size_t max)
 {
 	if (tile.isNull())
 		return QByteArray();
-	const QImage whole = tile.convertToFormat(QImage::Format_RGB32);
+	/* ITS PIXELS, and nothing a capture says beside them: a colour profile
+	 * and texts go into the file, which is refused at the other end for them. */
+	const QImage from = tile.convertToFormat(QImage::Format_RGB32);
+	const QImage whole(from.constBits(), from.width(), from.height(), from.bytesPerLine(), QImage::Format_RGB32);
 	const QImage few = by_index(whole);
-	QByteArray out = saved(few.isNull() ? whole : few, "PNG", 50);
+	QByteArray out = fzn_png_kept(saved(few.isNull() ? whole : few, "PNG", 50), FZN_PNG_PICTURE);
 
 	if (!out.isEmpty() && (size_t)out.size() <= max)
 		return out;
@@ -91,12 +95,13 @@ QByteArray fzn_screen_tile_encode(const QImage &tile, size_t max)
 }
 
 /* FROM SOMEBODY ELSE'S HOST: the two formats a tile is made in and no other
- * of Qt's readers, and its size looked at before it is unpacked. */
+ * of Qt's readers, with nothing in it but the picture, and its size looked at
+ * before it is unpacked. */
 QImage fzn_screen_tile_decode(const uint8_t *picture, size_t len)
 {
 	const bool png = len > 4u && !memcmp(picture, "\x89PNG", 4), jpg = len > 2u && !memcmp(picture, "\xff\xd8", 2);
 
-	if (!png && !jpg)
+	if ((!png && !jpg) || !fzn_picture_is_plain(picture, len))
 		return QImage();
 	QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(picture), (int)len);
 	QBuffer buf(&bytes);
@@ -280,11 +285,18 @@ void fzn_call_screen::heard(uint16_t from, const uint8_t *media, size_t len, uin
 	if (!(took & FZN_SCREEN_TOOK_WORD))
 		return;
 	if (w.kind == FZN_SCREEN_TILE && fzn_screen_in_news(m_in, &w)) {
-		const QImage tile = fzn_screen_tile_decode(w.picture, w.picture_len);
 		unsigned x, y, wide, high;
 
-		if (tile.isNull())
+		/* NO MORE A SECOND THAN A SENDER MAKES: the rest is asked for
+		 * again, as what was lost is. */
+		if (!fzn_screen_in_may(m_in, now_ms))
 			return;
+		const QImage tile = fzn_screen_tile_decode(w.picture, w.picture_len);
+
+		if (tile.isNull()) {
+			m_refused++;
+			return;
+		}
 		fzn_screen_tile_at(w.width, w.height, w.number, &x, &y, &wide, &high);
 		QPainter p(&m_view);
 

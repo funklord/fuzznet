@@ -609,6 +609,15 @@ void fzn_call_bar::tick()
 		/* AND THE PHONE'S OWN CALL, which brings no refresh. */
 		if (screen_shown() && m_audio->away())
 			refresh();
+		/* A PEER'S FAULT, or its attack: said once a call. */
+		if (m_video && m_video->refused() != m_undrawn) {
+			if (m_undrawn_in != m_up_id)
+				log(tr("A picture in the call with %1 was not drawn: it holds more than a picture, or none (%2 so far).")
+				            .arg(m_seen.value(m_up_id).who)
+				            .arg(m_video->refused()));
+			m_undrawn = m_video->refused();
+			m_undrawn_in = m_up_id;
+		}
 		say_shown();
 		say_screen();
 		show_theirs();

@@ -48,10 +48,16 @@ class QTimer;
 class fzn_camera_feed;
 class fzn_call_screen;
 struct fzn_rpc_media;
+struct fzn_rpc_media_frame;
 
 /* The largest picture sent; the rate is the camera feed's, eight a second. */
 #define FZN_CALL_VIDEO_WIDTH 320
 #define FZN_CALL_VIDEO_HEIGHT 240
+/* AND THE LONGEST SIDE UNPACKED for a peer, whatever it sends: 8 KB of JPEG
+ * may say that it is 8000 by 8000. */
+#define FZN_CALL_VIDEO_SIDE_MAX 640
+/* READ FROM THE CHANNEL AT A TIME: then the window has as long to itself. */
+#define FZN_CALL_VIDEO_READ_MS 15
 
 /* A PICTURE MADE A FRAME: scaled to fit 320x240, JPEG at the best quality
  * that fits `max` bytes; empty when none does. */
@@ -140,9 +146,14 @@ public:
 	void poll();
 	uint32_t frames_sent() const { return m_sent; }
 	uint32_t frames_received() const { return m_received; }
+	/* WHAT CAME AND WAS NO PICTURE of a call's, not drawn. */
+	uint32_t refused() const;
+	/* More stands in the channel, to be read when the window had its turn. */
+	bool reading_on() const;
 
 private:
 	bool opened(const QString &id);
+	void picture(const fzn_rpc_media_frame &f);
 
 	QString m_node_socket, m_trouble, m_id;
 	QObject *m_owner;
@@ -162,6 +173,8 @@ private:
 	fzn_call_screen *m_screen;
 	fzn_screen_feed *m_feed;
 	QTimer *m_screen_timer;
+	QTimer *m_again; /* what is left in the channel, read after the window's turn */
+	uint32_t m_refused = 0;
 	QElapsedTimer m_clock;
 	QString m_screen_trouble;
 	std::function<void()> m_screen_stopped;

@@ -12,6 +12,7 @@
 #define FZN_GUI_PICTURE_LOAD_H
 
 #include "long_work.h"
+#include "picture_plain.h"
 #include "rpc_ask.h"
 #include "staged_file.h"
 
@@ -32,18 +33,11 @@
 /* The most bytes read for a picture, and its longest side. */
 #define FZN_PICTURE_BYTES_MAX (24u * 1024u * 1024u)
 #define FZN_PICTURE_SIDE_MAX 20000
+/* PIXELS GONE OVER for a JPEG, its scans each over all: one of 50 million in
+ * ten, or of 400 million in one. */
+#define FZN_PICTURE_SCANNED_MAX 500000000ull
 /* Slices asked for in a step, each FZN_RPC_LIBRARY_PLAY_MAX_SLICE. */
 #define FZN_PICTURE_STEP 8
-
-/* The decoder for these bytes, by their first few; null for none of the four. */
-static inline const char *fzn_picture_format(const QByteArray &bytes)
-{
-	return bytes.startsWith("\xff\xd8\xff")                                  ? "jpeg"
-	       : bytes.startsWith("\x89PNG\r\n\x1a\n")                           ? "png"
-	       : bytes.startsWith("GIF87a") || bytes.startsWith("GIF89a")        ? "gif"
-	       : bytes.startsWith("RIFF") && bytes.mid(8, 4) == QByteArray("WEBP") ? "webp"
-	                                                                         : nullptr;
-}
 
 /* Whether a file so named is worth reading as a picture. */
 static inline bool fzn_picture_named(const QString &name)
@@ -103,14 +97,20 @@ static inline bool fzn_picture_ends(const QByteArray &bytes, const char *format)
  * pixels than Qt will hold at once, where its decoder cannot scale as it reads;
  * a JPEG's can, to an eighth, and is drawn smaller whatever its size until even
  * that is more than Qt holds. */
-static inline fzn_picture_got fzn_picture_read(QByteArray bytes, const QSize &box)
+static inline fzn_picture_got fzn_picture_read(const QByteArray &bytes, const QSize &box)
 {
 	const char *format = fzn_picture_format(bytes);
 	fzn_picture_got got;
 
 	if (!format)
 		return got;
-	QBuffer buf(&bytes);
+	/* WHAT IS PACKED BESIDE THE PICTURE is not unpacked, sec 2182. */
+	QByteArray plain = fzn_picture_plain(bytes);
+	if (plain.isEmpty()) {
+		got.said = FZN_PICTURE_TOO_LARGE;
+		return got;
+	}
+	QBuffer buf(&plain);
 	buf.open(QIODevice::ReadOnly);
 	QImageReader reader(&buf, format);
 	reader.setAutoDetectImageFormat(false);
@@ -123,7 +123,12 @@ static inline fzn_picture_got fzn_picture_read(QByteArray bytes, const QSize &bo
 	const quint64 pixels = (quint64)size.width() * (quint64)size.height();
 	const bool huge = size.width() > FZN_PICTURE_SIDE_MAX || size.height() > FZN_PICTURE_SIDE_MAX
 	                  || pixels * 4u > (quint64)QImageReader::allocationLimit() * 1024u * 1024u;
-	if (huge && !scales) {
+	/* EACH SCAN OF A JPEG goes over all of it, however small it is drawn. */
+	const bool slow = !strcmp(format, "jpeg")
+	                  && pixels * (quint64)fzn_jpeg_scans(reinterpret_cast<const uint8_t *>(plain.constData()), (size_t)plain.size(),
+	                                                      FZN_PICTURE_SCANS_MAX)
+	                             > FZN_PICTURE_SCANNED_MAX;
+	if ((huge && !scales) || slow) {
 		got.said = FZN_PICTURE_TOO_LARGE;
 		return got;
 	}
@@ -141,12 +146,12 @@ static inline fzn_picture_got fzn_picture_read(QByteArray bytes, const QSize &bo
 	}
 	got.said = fzn_picture_ends(bytes, format) ? FZN_PICTURE_WELL : FZN_PICTURE_DAMAGED;
 	if (got.moves)
-		got.bytes = bytes;
+		got.bytes = plain;
 	return got;
 }
 
 /* `bytes` decoded to fit `box`, never enlarged; null where they will not. */
-static inline QImage fzn_picture_decode(QByteArray bytes, const QSize &box) { return fzn_picture_read(bytes, box).image; }
+static inline QImage fzn_picture_decode(const QByteArray &bytes, const QSize &box) { return fzn_picture_read(bytes, box).image; }
 
 /* WHAT A PICTURE THAT CAME TO `said` IS SAID AS, after its line; empty for one
  * drawn whole and still. */

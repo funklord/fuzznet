@@ -5,6 +5,7 @@
 #include "count_words.h"
 #include "answer_near.h"
 #include "phone_layout.h"
+#include "picture_plain.h"
 #include "plain_label.h"
 #include "clock_words.h"
 #include <qtkit/qtkit_sheet.h>
@@ -73,6 +74,8 @@ extern "C" {
  * so a small file naming an enormous one is not decoded (sec 1446's lesson). */
 #define PHOTO_BYTES_MAX (64u * 1024u * 1024u)
 #define PHOTO_SIDE_MAX 20000
+/* A CAMERA'S OWN SMALL PICTURE: 160 pixels as a rule, some twice that. */
+#define THUMB_CAMERA_MAX 640
 /* The preview's side. */
 #define PREVIEW_SIDE 300
 
@@ -481,6 +484,18 @@ void fzn_photo_view::apply_filter()
 /* THE CHOSEN PHOTOGRAPH READ AND SHOWN: its bytes through the play slices,
  * its size from its header before it is decoded, decoded at the preview's
  * size and turned as it says. */
+/* A PHOTOGRAPH'S BYTES as they may be unpacked, sec 2182: none for a drawing,
+ * which says how much work it is, and which no camera makes. */
+static QByteArray photo_bytes(const QByteArray &bytes)
+{
+	QByteArray plain = fzn_picture_plain(bytes);
+	QBuffer buf(&plain);
+
+	buf.open(QIODevice::ReadOnly);
+	const QByteArray format = QImageReader::imageFormat(&buf);
+	return format.startsWith("svg") || format == "pdf" ? QByteArray() : plain;
+}
+
 void fzn_photo_view::show_chosen()
 {
 	QTreeWidgetItem *it = chosen();
@@ -531,6 +546,7 @@ void fzn_photo_view::show_chosen()
 			break;
 	}
 	free(slice);
+	bytes = photo_bytes(bytes);
 	QBuffer buf(&bytes);
 	buf.open(QIODevice::ReadOnly);
 	QImageReader reader(&buf);
@@ -546,6 +562,20 @@ void fzn_photo_view::show_chosen()
 		return;
 	}
 	m_picture->setPixmap(QPixmap::fromImage(m_shown));
+}
+
+/* THE CAMERA'S OWN SMALL PICTURE, null where it says it is a large one: a few
+ * KB may say 8000 pixels a side, on the window's thread. */
+static QImage small_jpeg(QByteArray bytes)
+{
+	QBuffer buf(&bytes);
+
+	buf.open(QIODevice::ReadOnly);
+	QImageReader reader(&buf, "JPG");
+	const QSize size = reader.size();
+	return size.isValid() && qMax(size.width(), size.height()) <= THUMB_CAMERA_MAX && !fzn_picture_plain(bytes).isEmpty()
+	               ? reader.read()
+	               : QImage();
 }
 
 /* A PICTURE TURNED AS EXIF'S ORIENTATION SAYS: 1 as it is; 2 and 4 mirrored;
@@ -595,7 +625,7 @@ int fzn_photo_view::read_thumbnails(int n)
 		QImage img;
 		bool turned_already = false;
 		if (!fzn_media_exif_thumbnail((const uint8_t *)head.constData(), (size_t)head.size(), &off, &len)
-		    || !img.loadFromData((const uchar *)head.constData() + off, (int)len, "JPG")) {
+		    || (img = small_jpeg(head.mid((qsizetype)off, (qsizetype)len))).isNull()) {
 			/* NONE OF THE CAMERA'S: the rest read and the picture decoded
 			 * small, where it is whole here and not too large. */
 			const uint64_t whole = slice->size;
@@ -613,6 +643,7 @@ int fzn_photo_view::read_thumbnails(int n)
 			}
 			if (!complete || whole > THUMB_DECODE_MAX)
 				continue;
+			head = photo_bytes(head);
 			QBuffer buf(&head);
 			buf.open(QIODevice::ReadOnly);
 			QImageReader reader(&buf);

@@ -8,8 +8,13 @@
  */
 #include "../call_video.h"
 
+#include "packed_picture.h"
+
 #include <QApplication>
 #include <QColor>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
 
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +74,15 @@ int main(int argc, char **argv)
 		CHECK(fzn_video_encode(red, 40).isEmpty(), "a picture that cannot fit made a frame");
 		CHECK(fzn_video_decode(reinterpret_cast<const uint8_t *>("not a jpeg"), 10).isNull(),
 		      "a frame that is no picture was read as one");
+		/* 8 KB THAT SAYS IT IS LARGE, or goes over its picture hundreds of
+		 * times, sec 2182. */
+		const auto drawn = [](const QByteArray &b) {
+			return !fzn_video_decode(reinterpret_cast<const uint8_t *>(b.constData()), (size_t)b.size()).isNull();
+		};
+		CHECK(drawn(fzn_test_saved(QImage(640, 480, QImage::Format_RGB32), "JPG"))
+		              && !drawn(fzn_test_saved(QImage(1280, 720, QImage::Format_RGB32), "JPG")),
+		      "a picture larger than any program sends was unpacked");
+		CHECK(!drawn(fzn_test_scans(red.scaled(320, 240), 8000)), "a picture with hundreds of scans was unpacked");
 	}
 
 	fzn_call_video v(QStringLiteral("/nonexistent"));
@@ -115,12 +129,57 @@ int main(int argc, char **argv)
 		n = m;
 	}
 
+	/* MANY AT ONCE, sec 2182: read a few at a time, with the window's own work
+	 * between, and all of them in the end. */
+	{
+		QImage noise(320, 240, QImage::Format_RGB32);
+		int turns = 0, stood = 0;
+		QTimer own;
+
+		for (int y = 0; y < 240; y++)
+			for (int x = 0; x < 320; x++)
+				noise.setPixel(x, y, qRgb((x * y) & 255, (x ^ y) & 255, rand() & 63));
+		CHECK(v.send_picture(noise), "fixture: a picture with much in it");
+		const size_t m = one_message(sv[1], wire, sizeof(wire));
+		int room = 1 << 20, is = 0;
+		socklen_t is_len = sizeof(is);
+		/* NO MORE THAN FITS, or one is cut in the middle. */
+		(void)setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &room, sizeof(room));
+		(void)getsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &is, &is_len);
+		while (stood < 60 && (size_t)(stood + 2) * (m + 1024u) < (size_t)is / 2u && write(sv[1], wire, m) == (ssize_t)m)
+			stood++;
+		const uint32_t before = v.frames_received();
+		QObject::connect(&own, &QTimer::timeout, [&turns, &v]() { turns += v.reading_on(); });
+		own.start(0);
+		QElapsedTimer t;
+		t.start();
+		v.poll();
+		const uint32_t first = v.frames_received() - before;
+		CHECK(stood > 15 && first > 0 && first < (uint32_t)stood && v.reading_on(),
+		      "a channel full of pictures was read to its end with the window waiting");
+		while (v.frames_received() - before < (uint32_t)stood && t.elapsed() < 20000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		CHECK(v.frames_received() - before == (uint32_t)stood && turns > 0,
+		      "what was left in the channel was not read, or the window had no turn between");
+		if (failures)
+			fprintf(stderr, "  %d of %zu bytes stood, %u read at once, %u in all, %d turns\n", stood, m, first,
+			        v.frames_received() - before, turns);
+		n = m;
+	}
+
 	/* A FRAME ON THE SOUND'S STREAM is not a picture. */
+	const uint32_t pictures = v.frames_received();
 	wire[12] = 1;
 	seen = QImage();
 	CHECK(write(sv[1], wire, n) == (ssize_t)n, "fixture: a sound frame");
 	v.poll();
-	CHECK(v.frames_received() == 2u && seen.isNull(), "a frame on stream 1 was shown as a picture");
+	CHECK(v.frames_received() == pictures && seen.isNull(), "a frame on stream 1 was shown as a picture");
+	/* THE SAME BYTES ON THE PICTURES' STREAM are one, or the check above saw a
+	 * frame cut short. */
+	wire[12] = 2;
+	CHECK(write(sv[1], wire, n) == (ssize_t)n, "fixture: the frame as a picture");
+	v.poll();
+	CHECK(v.frames_received() == pictures + 1u, "fixture: the frame on stream 1 was no whole one");
 
 	/* THE NODE LETS IT GO: said, and stopped. */
 	close(sv[1]);

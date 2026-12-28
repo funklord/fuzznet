@@ -63,6 +63,8 @@ public:
 	/* WHETHER ANYBODY SAID they see it, since it began. */
 	bool seen() const { return m_seen; }
 	uint32_t tiles_sent() const { return m_tiles_sent; }
+	/* TILES THAT CAME and were no picture alone, not drawn. */
+	uint32_t refused() const { return m_refused; }
 
 	/* A FRAME of stream 3 from participant `from`. */
 	void heard(uint16_t from, const uint8_t *media, size_t len, uint32_t at_ms, uint64_t now_ms);
@@ -93,7 +95,7 @@ private:
 	uint64_t m_over_ms = 0;
 	QImage m_now;
 	QSize m_next;
-	uint32_t m_tiles_sent = 0;
+	uint32_t m_tiles_sent = 0, m_refused = 0;
 	uint16_t m_from = 0;
 	QImage m_view;
 	std::function<void()> m_told;

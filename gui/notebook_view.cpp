@@ -9,6 +9,7 @@
 #include "file_steps.h"
 #include "draft_keeper.h"
 #include "long_work.h"
+#include "picture_load.h"
 
 #include <memory>
 #include "staged_file.h"
@@ -2703,9 +2704,12 @@ void fzn_notebook_view::refresh_note()
 			const int type = r.type;
 			QImage photo;
 
-			/* THE PHOTO, sec 1701: at most 96 pixels a side, its shape kept. */
-			if (type == FZN_NOTE_TYPE_PERSON && !r.photo.isEmpty() && photo.loadFromData(r.photo)) {
-				m_photo->setPixmap(QPixmap::fromImage(photo.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+			/* THE PHOTO, sec 1701: at most 96 pixels a side, its shape kept.
+			 * Somebody may have shared it: read as a picture in a line is. */
+			if (type == FZN_NOTE_TYPE_PERSON && !r.photo.isEmpty())
+				photo = fzn_picture_decode(r.photo, QSize(96, 96));
+			if (!photo.isNull()) {
+				m_photo->setPixmap(QPixmap::fromImage(photo));
 				m_photo->setAccessibleName(QStringLiteral("Photo of %1").arg(r.title));
 				m_photo->show();
 			}

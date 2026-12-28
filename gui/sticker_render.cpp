@@ -1,4 +1,5 @@
 #include "sticker_render.h"
+#include "picture_plain.h"
 
 #include <QBuffer>
 #include <QFile>
@@ -236,8 +237,10 @@ static bool apng_read(const uint8_t *b, size_t len, apng &a) {
 			a.frames.back().data.append((const char *)data + 4, (int)(n - 4));
 		} else if (!memcmp(type, "IEND", 4)) {
 			break;
-		} else if (!seen_idat && memcmp(type, "acTL", 4) != 0) {
-			/* A PALETTE, TRANSPARENCY, GAMMA ...: every frame's too. */
+		} else if (!seen_idat && memcmp(type, "acTL", 4) != 0 && fzn_png_named(type, FZN_PNG_DRAWN)) {
+			/* A PALETTE, TRANSPARENCY, GAMMA ...: every frame's too. No
+			 * text or profile, which each frame would unpack again (sec
+			 * 2182). */
 			put_chunk(a.shared, (const char *)type, data, n);
 		}
 		at += 12 + n;
@@ -268,6 +271,9 @@ static QImage apng_part(const apng &a, const apng_frame &f) {
 	png.append(a.shared);
 	put_chunk(png, "IDAT", (const uint8_t *)f.data.constData(), (size_t)f.data.size());
 	put_chunk(png, "IEND", nullptr, 0);
+	/* A FRAME THAT PACKS MORE than its picture is none. */
+	if (!fzn_png_within((const uint8_t *)png.constData(), (size_t)png.size()))
+		return QImage();
 	if (!part.loadFromData(png, "PNG"))
 		return QImage();
 	return part;
@@ -379,6 +385,15 @@ static QImage reader_draw(play &p, int index) {
 	return p.frame;
 }
 
+/* A STILL'S BYTES, or an animated WebP's, as they may be unpacked (sec 2182):
+ * one of the four formats, with nothing packed beside the picture; empty for
+ * any other. Before its size is asked, as a PNG's texts are unpacked by then. */
+static QByteArray plain_art(const uint8_t *art, size_t len) {
+	const QByteArray raw = QByteArray::fromRawData((const char *)art, (int)len);
+
+	return fzn_picture_format(raw) ? fzn_picture_plain(raw) : QByteArray();
+}
+
 /* A RASTER'S CANVAS FROM ITS HEADER, before anything is decoded (sec 1446):
  * 1 when Qt's reader cannot say, or says at most APNG_SIDE_MAX a side. 256
  * KiB of PNG holds a flat 8000-pixel canvas, which decoded took 540 ms and
@@ -404,6 +419,11 @@ int fzn_sticker_render_frames(const uint8_t *art, size_t art_len, uint8_t format
 	}
 	if (apng_read(art, art_len, a))
 		return (int)a.frames.size();
+	const QByteArray plain = plain_art(art, art_len);
+	if (plain.isEmpty())
+		return 0;
+	art = (const uint8_t *)plain.constData();
+	art_len = (size_t)plain.size();
 	if (!raster_side_ok(art, art_len))
 		return 0;
 	QByteArray bytes = QByteArray::fromRawData((const char *)art, (int)art_len);
@@ -418,27 +438,42 @@ static fzn_sticker_render_result render_raster(const uint8_t *bytes, size_t len,
                                                const QSize &target, float progress) {
 	fzn_sticker_render_result r;
 	QImage img;
+	apng moving;
+	/* AN ANIMATED PNG'S FRAMES are looked at each as it is unpacked. */
+	const bool frames = apng_read(bytes, len, moving);
+	QByteArray plain = frames ? QByteArray::fromRawData((const char *)bytes, (int)len) : plain_art(bytes, len);
 
-	if (!raster_side_ok(bytes, len)) {
+	if (plain.isEmpty()) {
+		r.unavailable_reason = QStringLiteral("this sticker's image could not be decoded");
+		return r;
+	}
+	bytes = (const uint8_t *)plain.constData();
+	len = (size_t)plain.size();
+	if (!frames && !raster_side_ok(bytes, len)) {
 		r.unavailable_reason = QStringLiteral("this sticker's image is too large to draw");
 		return r;
 	}
 	/* ANIMATED, sec 1322: an APNG composed here, any other the frame Qt's
 	 * reader reaches -- an animated WebP's -- each played on from its last
 	 * frame (sec 1445). A still is drawn as it always was, its frame 0. */
-	if (len >= 8 && !memcmp(bytes, "\x89PNG", 4) && progress <= 0.0f) {
+	if (frames && progress <= 0.0f) {
 		/* FRAME 0, as a log paints every sticker it shows: composed alone,
 		 * and kept out of the few in play. */
 		play still;
-		if ((still.is_apng = apng_read(bytes, len, still.a)))
-			img = apng_draw(still, 0);
-	} else if (len >= 8 && !memcmp(bytes, "\x89PNG", 4)) {
+		still.is_apng = true;
+		still.a = std::move(moving);
+		img = apng_draw(still, 0);
+	} else if (frames) {
 		play *p = play_of(bytes, len);
-		if (p->is_apng) {
-			const size_t at = std::min(p->a.frames.size() - 1u,
-			                           (size_t)(qBound(0.0f, progress, 1.0f) * (float)p->a.frames.size()));
-			img = apng_draw(*p, at);
-		}
+		const size_t at = std::min(p->a.frames.size() - 1u,
+		                           (size_t)(qBound(0.0f, progress, 1.0f) * (float)p->a.frames.size()));
+		img = apng_draw(*p, at);
+	}
+	if (frames && img.isNull()) {
+		/* A FRAME THAT WOULD NOT UNPACK: the still in the file, if that will. */
+		plain = plain_art(bytes, len);
+		bytes = (const uint8_t *)plain.constData();
+		len = (size_t)plain.size();
 	}
 	if (img.isNull() && progress > 0.0f) {
 		QByteArray raw = QByteArray::fromRawData((const char *)bytes, (int)len);

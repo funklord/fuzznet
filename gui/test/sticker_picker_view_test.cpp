@@ -11,6 +11,7 @@
 #include "../sticker_picker_view.h"
 #include "find_keys.h"
 #include "shot.h"
+#include "packed_picture.h"
 #include "../staged_file.h"
 
 #include <QAccessible>
@@ -18,6 +19,7 @@
 #include "../sticker_render.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QTabWidget>
 #include <QPushButton>
@@ -375,6 +377,36 @@ static QByteArray apng_of(uint32_t frames)
 	return apng;
 }
 
+/* WHAT IS PACKED BESIDE A STICKER'S PICTURE, sec 2182: a contact's pack may have
+ * a thousand texts of 8 MB in 256 KiB. Drawn and counted in less than a
+ * quarter of what Qt takes over the same bytes, which unpacks them. */
+static void test_a_packed_sticker(void)
+{
+	const QByteArray png = fzn_test_with(png_sized(256, 128), fzn_test_text(7900000), 8);
+	QByteArray moving = apng_of(4);
+	const auto art = [](const QByteArray &b, float at) {
+		return !fzn_sticker_render_art((const uint8_t *)b.constData(), (size_t)b.size(), FZN_STICKER_PNG, QSize(64, 64), at)
+		                .pixmap.isNull();
+	};
+	QElapsedTimer t;
+
+	t.start();
+	CHECK(!QImage::fromData(png).isNull(), "fixture: no sticker with texts in it");
+	const qint64 qt = t.restart();
+	CHECK(art(png, 0.0f) && fzn_sticker_render_frames((const uint8_t *)png.constData(), (size_t)png.size(), FZN_STICKER_PNG) == 1,
+	      "a sticker with a text in it was not drawn");
+	const qint64 still = t.elapsed();
+	CHECK(still * 4 < qt, "a sticker's texts were unpacked");
+	moving = fzn_test_with(moving, fzn_test_text(7900000), 8);
+	t.restart();
+	CHECK(art(moving, 0.0f) && art(moving, 0.6f), "a moving sticker with a text in it was not drawn");
+	CHECK(t.elapsed() * 4 < qt, "a moving sticker's texts were unpacked, for each frame");
+	const QByteArray rows = fzn_test_long_rows(7900000);
+	CHECK(!art(rows, 0.0f), "a sticker that packs more than it shows was unpacked");
+	if (still * 4 >= qt)
+		fprintf(stderr, "  %lld ms, Qt %lld\n", (long long)still, (long long)qt);
+}
+
 static void test_a_mangled_apng(void)
 {
 	const QByteArray whole = apng_of(20u);
@@ -482,6 +514,7 @@ int main(int argc, char **argv)
 	test_an_apng_plays_on();
 	test_a_mangled_apng();
 	test_a_canvas_too_large();
+	test_a_packed_sticker();
 
 	v.on_pick([&picked](const QString &ref) { picked = ref; });
 #ifdef FZN_THORVG_ON

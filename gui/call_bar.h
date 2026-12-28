@@ -257,7 +257,8 @@ private:
 	QString m_screen_what, m_screen_call, m_unshown;
 	QString m_strip_name; /* the screen shown, by its name; empty for a window */
 	QRect m_strip_on;     /* where the screen the strip is on was */
-	uint32_t m_screen_at = 0, m_unshown_at = 0;
+	uint32_t m_screen_at = 0, m_unshown_at = 0, m_undrawn = 0;
+	QString m_undrawn_in; /* the call that was said of */
 	fzn_screen_view *m_theirs;
 	QWidget *m_window = nullptr;
 	bool m_theirs_shown = false;

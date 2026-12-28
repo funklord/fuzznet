@@ -51,6 +51,8 @@ extern "C" {
 #define FZN_SCREEN_SILENT_MS 6000u
 /* AND ANOTHER PICTURE IS MADE for a peer no oftener than this. */
 #define FZN_SCREEN_NEW_MS 500u
+/* TILES UNPACKED FOR A PEER in a second: half as many again as one sends. */
+#define FZN_SCREEN_TILES_A_SECOND 150u
 
 typedef enum fzn_screen_kind {
 	FZN_SCREEN_STATE = 1,
@@ -134,6 +136,8 @@ typedef struct fzn_screen_in {
 	uint64_t heard_ms;
 	uint64_t over_ms; /* as of when OVER */
 	uint64_t new_ms;  /* the last picture made anew; 0 never */
+	uint64_t second_ms; /* the second the tiles unpacked are counted in */
+	uint32_t unpacked;
 	/* THE WAY'S QUICKEST, arrival less the sender's time, and the newest's. */
 	int64_t quickest, newest;
 	uint8_t timed;
@@ -150,12 +154,14 @@ typedef enum fzn_screen_took {
  * WORD together for the first of a showing. */
 int fzn_screen_in_take(fzn_screen_in_t *in, const fzn_screen_word_t *w, uint32_t at_ms, uint64_t now_ms);
 /* ANOTHER OF THE CALL looked at from here on: nothing kept of the one before,
- * but how lately a picture was made. */
+ * but how lately a picture was made and how many tiles were unpacked. */
 void fzn_screen_in_another(fzn_screen_in_t *in);
 /* WHETHER A TILE is newer than the one held -- one that arrives behind a
  * later is not drawn over it; and one drawn, said so. */
 int fzn_screen_in_news(const fzn_screen_in_t *in, const fzn_screen_word_t *tile);
 void fzn_screen_in_drew(fzn_screen_in_t *in, const fzn_screen_word_t *tile);
+/* WHETHER ONE MORE MAY BE UNPACKED this second, and counted where it may. */
+int fzn_screen_in_may(fzn_screen_in_t *in, uint64_t now_ms);
 /* THE ANSWER TO A STATE: its length. */
 size_t fzn_screen_in_seen(const fzn_screen_in_t *in, const fzn_screen_word_t *state, uint8_t *out, size_t cap);
 /* WHETHER ONE IS SHOWN: nothing heard of it for FZN_SCREEN_SILENT_MS is none. */

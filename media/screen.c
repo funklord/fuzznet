@@ -354,10 +354,25 @@ int fzn_screen_in_take(fzn_screen_in_t *in, const fzn_screen_word_t *w, uint32_t
 
 void fzn_screen_in_another(fzn_screen_in_t *in)
 {
-	const uint64_t new_ms = in->new_ms;
+	const uint64_t new_ms = in->new_ms, second_ms = in->second_ms;
+	const uint32_t unpacked = in->unpacked;
 
 	memset(in, 0, sizeof(*in));
 	in->new_ms = new_ms;
+	in->second_ms = second_ms;
+	in->unpacked = unpacked;
+}
+
+int fzn_screen_in_may(fzn_screen_in_t *in, uint64_t now_ms)
+{
+	if (now_ms - in->second_ms >= 1000u) {
+		in->second_ms = now_ms;
+		in->unpacked = 0;
+	}
+	if (in->unpacked >= FZN_SCREEN_TILES_A_SECOND)
+		return 0;
+	in->unpacked++;
+	return 1;
 }
 
 int fzn_screen_in_news(const fzn_screen_in_t *in, const fzn_screen_word_t *tile)

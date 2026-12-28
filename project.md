@@ -110118,6 +110118,30 @@ ends whatever is up from before it, also one of a number never seen here, as the
 before Stop; and the end of another is no sign that this one goes on. Where the word of the end is
 lost, its channel closed with it, the picture stands until 6 s are silent.
 
+**What a peer's picture may unpack to.** Qt's readers work on the window's thread, and a picture holds
+more than it shows. `gui/picture_plain.h` looks at one before a reader has it, for every picture that
+somebody else made: a tile, the camera's, one in a line, a sticker, a photograph, a person's.
+
+- A PNG's texts and colour profile are packed, and are unpacked whoever asks, up to 8 MB each and a
+  thousand of them: 8 KB took 130 ms on the NAS and 560 here at load 90, 230 KB took 3.7 s there. A tile holds
+  only its picture (IHDR, PLTE, tRNS, IDAT, IEND) or is refused; what makes tiles here leaves out what
+  Qt adds (pHYs always; iCCP and texts where the capture had them). A file has them taken out and is drawn.
+- What its rows are packed in may go on after the last: 200 MB from 190 KB, 0.55 s. So it is counted
+  first, without unpacking it, and refused as soon as it is more than twice its size says. Counted right to the
+  byte for 120 streams of zlib's; 80 ms for a photograph of 3.6 MB that takes 200 to draw. miniz has an inflater,
+  but is a submodule that may be empty and that no window links; counting needs no output and is short.
+- A JPEG comes in scans, each over the whole picture for a few bytes: 32 at most, and as many pixels
+  gone over as 50 million in ten. Its EXIF, ICC and XMP, and a WebP's, are packed by nobody.
+- The camera's picture is at most 640 pixels a side, as 8 KB of JPEG may say 8000. A drawing
+  (SVG) is no sticker and no photograph.
+
+The channel is read for 15 ms at a time (`FZN_CALL_VIDEO_READ_MS`), and then the window has as long to
+itself as that took, so Hang up is pressed whatever comes. At most 150 tiles a second are unpacked,
+half as many again as one sends; one more is asked for again. What was refused is said in the host's log, once a call.
+
+Left: a picture that is honestly large, 60 million pixels in a line, still takes the window's thread for as
+long as its reader needs, a second or so.
+
 **A program from before** ignores stream 3, and decodes a JPEG of any size on stream 2 into its place
 for the camera, blanking it after 1.5 s. So the screen also goes there, 320 by 240 at most and under
 5000 bytes, every 700 ms. Where nobody says they see the tiles for 5 s, the person is told that an
@@ -110185,7 +110209,9 @@ another virtual desktop. What a machine has not installed is said to be untried:
 `screen_feed_test`: a real
 capture of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and
 without a compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of
-its own. `live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the
+its own. `call_video_test`: a full channel read a few at a time.
+`conversation_view_test` and `sticker_picker_view_test`: what is packed beside a photograph and a
+sticker. `live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the
 entries that name this section, 49.
 
 **Left.**

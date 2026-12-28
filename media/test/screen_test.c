@@ -295,6 +295,21 @@ int main(void)
 		CHECK(fzn_screen_in_take(&in, &w, 0, 26000) & FZN_SCREEN_TOOK_WORD, "a screen that changed often is never shown");
 	}
 
+	/* TILES UNPACKED for a peer: so many a second, by one or by several. */
+	{
+		fzn_screen_in_t in;
+		unsigned may = 0;
+
+		memset(&in, 0, sizeof(in));
+		for (i = 0; i < 1000u; i++) {
+			may += (unsigned)fzn_screen_in_may(&in, 30000 + i / 2u);
+			if (i == 500u)
+				fzn_screen_in_another(&in);
+		}
+		CHECK(may == FZN_SCREEN_TILES_A_SECOND, "as many tiles are unpacked in a second as a peer sends");
+		CHECK(fzn_screen_in_may(&in, 31000), "the next second has none of its own");
+	}
+
 	if (failures) {
 		fprintf(stderr, "media screen_test: %d of %d checks failed\n", failures, checks);
 		return 1;

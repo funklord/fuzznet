@@ -2,6 +2,7 @@
 #include "call_video.h"
 #include "call_screen.h"
 #include "camera_feed.h"
+#include "picture_plain.h"
 
 extern "C" {
 #include "../local/rpc.h"
@@ -12,6 +13,7 @@ extern "C" {
 
 #include <QBuffer>
 #include <QDateTime>
+#include <QImageReader>
 #include <QObject>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -43,9 +45,18 @@ QByteArray fzn_video_encode(const QImage &image, size_t max)
 
 QImage fzn_video_decode(const uint8_t *media, size_t len)
 {
-	if (!media || !len)
+	if (!media || !len || !fzn_picture_is_plain(media, len))
 		return QImage();
-	return QImage::fromData(media, (int)len, "JPG");
+	QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(media), (int)len);
+	QBuffer buf(&bytes);
+
+	buf.open(QIODevice::ReadOnly);
+	QImageReader r(&buf, "JPG");
+	const QSize size = r.size();
+
+	if (!size.isValid() || size.width() > FZN_CALL_VIDEO_SIDE_MAX || size.height() > FZN_CALL_VIDEO_SIDE_MAX)
+		return QImage();
+	return r.read();
 }
 
 fzn_call_video::fzn_call_video(const QString &node_socket, QObject *owner)
@@ -72,6 +83,9 @@ fzn_call_video::fzn_call_video(const QString &node_socket, QObject *owner)
 	m_screen_timer = new QTimer;
 	m_screen_timer->setInterval(SCREEN_TICK_MS);
 	QObject::connect(m_screen_timer, &QTimer::timeout, [this]() { screen_tick(); });
+	m_again = new QTimer;
+	m_again->setSingleShot(true);
+	QObject::connect(m_again, &QTimer::timeout, [this]() { poll(); });
 }
 
 fzn_call_video::~fzn_call_video()
@@ -79,6 +93,7 @@ fzn_call_video::~fzn_call_video()
 	m_screen_stopped = nullptr;
 	stop();
 	delete m_screen_timer;
+	delete m_again;
 	delete m_feed;
 	delete m_screen;
 	delete m_camera;
@@ -86,6 +101,8 @@ fzn_call_video::~fzn_call_video()
 }
 
 bool fzn_call_video::running() const { return m_open; }
+bool fzn_call_video::reading_on() const { return m_again->isActive(); }
+uint32_t fzn_call_video::refused() const { return m_refused + m_screen->refused(); }
 
 bool fzn_call_video::start(const QString &id)
 {
@@ -166,6 +183,7 @@ void fzn_call_video::stop()
 	if (m_open)
 		fzn_rpc_media_close(m_media);
 	m_open = false;
+	m_again->stop();
 	m_picture_at_ms = -1;
 	if (shown && m_screen_stopped)
 		m_screen_stopped();
@@ -174,8 +192,13 @@ void fzn_call_video::stop()
 void fzn_call_video::poll()
 {
 	fzn_rpc_media_frame_t f;
+	QElapsedTimer spent;
 	int r;
 
+	m_again->stop();
+	if (m_notifier)
+		m_notifier->setEnabled(true);
+	spent.start();
 	while (m_open && (r = fzn_rpc_media_recv(m_media, &f)) != 0) {
 		if (r < 0) {
 			/* THE CHANNEL CLOSED: the call ended, or the node let it go --
@@ -185,35 +208,49 @@ void fzn_call_video::poll()
 			stop();
 			return;
 		}
-		if (f.stream == FZN_SCREEN_STREAM) {
-			m_screen->heard(f.from, f.media, f.media_len, f.at_ms, clock_ms());
-			if (!m_open)
-				return;
-			continue;
+		picture(f);
+		/* THE WINDOW'S OWN WORK BETWEEN, for as long as this took: what a
+		 * peer sends is never all it does, with Hang up in it. What stands
+		 * in the channel meanwhile is the node's to let go. */
+		if (m_open && spent.elapsed() >= FZN_CALL_VIDEO_READ_MS) {
+			m_notifier->setEnabled(false);
+			m_again->start((int)qMin<qint64>(spent.elapsed(), 500));
+			return;
 		}
-		if (f.stream != 2u)
-			continue;
-		const QImage picture = fzn_video_decode(f.media, f.media_len);
-		if (picture.isNull())
-			continue;
-		m_received++;
-		/* A SCREEN'S SMALL PICTURE, for programs from before: here it only
-		 * stands in for tiles still on their way. */
-		if (m_screen->overview(f.from, picture, clock_ms()))
-			continue;
-		m_picture_at_ms = QDateTime::currentMSecsSinceEpoch();
-		m_pictures.insert(f.from, picture);
-		m_pictures_at.insert(f.from, m_picture_at_ms);
-		if (m_told_from)
-			m_told_from(f.from, picture);
-		/* ONE PARTICIPANT SHOWN, until it falls silent. */
-		if (!m_showing || f.from == m_shown
-		    || m_picture_at_ms - m_pictures_at.value(m_shown, 0) > FZN_CALL_VIDEO_SHOWN_MS) {
-			m_showing = true;
-			m_shown = f.from;
-			if (m_told)
-				m_told(picture);
-		}
+	}
+}
+
+/* ONE FRAME off the channel: a screen's word, or a camera's picture. */
+void fzn_call_video::picture(const fzn_rpc_media_frame &f)
+{
+	if (f.stream == FZN_SCREEN_STREAM) {
+		m_screen->heard(f.from, f.media, f.media_len, f.at_ms, clock_ms());
+		return;
+	}
+	if (f.stream != 2u)
+		return;
+	const QImage picture = fzn_video_decode(f.media, f.media_len);
+	if (picture.isNull()) {
+		m_refused++;
+		return;
+	}
+	m_received++;
+	/* A SCREEN'S SMALL PICTURE, for programs from before: here it only
+	 * stands in for tiles still on their way. */
+	if (m_screen->overview(f.from, picture, clock_ms()))
+		return;
+	m_picture_at_ms = QDateTime::currentMSecsSinceEpoch();
+	m_pictures.insert(f.from, picture);
+	m_pictures_at.insert(f.from, m_picture_at_ms);
+	if (m_told_from)
+		m_told_from(f.from, picture);
+	/* ONE PARTICIPANT SHOWN, until it falls silent. */
+	if (!m_showing || f.from == m_shown
+	    || m_picture_at_ms - m_pictures_at.value(m_shown, 0) > FZN_CALL_VIDEO_SHOWN_MS) {
+		m_showing = true;
+		m_shown = f.from;
+		if (m_told)
+			m_told(picture);
 	}
 }
 

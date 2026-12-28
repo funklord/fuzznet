@@ -18,9 +18,11 @@
 #include "../menu_exec.h"
 #include "../screen_view.h"
 #include "own_display.h"
+#include "packed_picture.h"
 
 #include <QApplication>
 #include <QBuffer>
+#include <QColorSpace>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QImage>
@@ -440,6 +442,32 @@ int main(int argc, char **argv)
 		CHECK(fzn_screen_tile_decode(reinterpret_cast<const uint8_t *>("GIF89a....."), 11).isNull()
 		              && fzn_screen_tile_decode(reinterpret_cast<const uint8_t *>("\x89"), 1).isNull(),
 		      "what is no tile was read as one");
+
+		/* A PICTURE AND NOTHING ELSE, sec 2182: whatever the capture says
+		 * of itself is not in what this end makes, and what a peer packs
+		 * beside a tile, or after its rows, is not unpacked. */
+		QImage named = letters;
+		named.setColorSpace(QColorSpace(QColorSpace::SRgb));
+		named.setText("Title", "Letters");
+		f = fzn_screen_tile_encode(named, 8000);
+		for (const char *other : { "pHYs", "iCCP", "sRGB", "gAMA", "cHRM", "tEXt", "zTXt", "iTXt" })
+			CHECK(!f.contains(other), "a tile made here holds more than its picture");
+		CHECK(f.startsWith("\x89PNG") && fzn_screen_tile_decode(reinterpret_cast<const uint8_t *>(f.constData()), (size_t)f.size())
+		                                             .convertToFormat(QImage::Format_RGB32)
+		                                     == letters,
+		      "a tile with only its picture in it was refused, or is another");
+		const auto drawn = [](const QByteArray &b) {
+			return !fzn_screen_tile_decode(reinterpret_cast<const uint8_t *>(b.constData()), (size_t)b.size()).isNull();
+		};
+		CHECK(!drawn(fzn_test_with(f, fzn_test_chunk("tEXt", QByteArray("k\0a", 3)))), "a tile with a text in it was drawn");
+		CHECK(!drawn(fzn_test_with(f, fzn_test_text(7900000))), "a tile with 8 MB packed in a text was unpacked");
+		CHECK(drawn(fzn_test_long_rows(98432)) && !drawn(fzn_test_long_rows(7900000)),
+		      "a tile with 8 MB packed after its rows was unpacked, or one with its rows was not");
+		QImage flat(256, 128, QImage::Format_RGB32);
+		flat.fill(Qt::red);
+		const QByteArray scans = fzn_test_scans(flat, 8000);
+		CHECK(scans.size() > 7000 && drawn(fzn_test_saved(letters, "JPG", true)) && !drawn(scans),
+		      "a tile with hundreds of scans was unpacked, or one in steps was not");
 	}
 
 	/* A PICTURE GIVEN BEFORE ANY WAS CHOSEN, and one after it was stopped, by

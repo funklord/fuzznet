@@ -27,6 +27,7 @@
 #include "../draft_keeper.h"
 #include "../rpc_ask.h"
 #include "shot.h"
+#include "packed_picture.h"
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
 #include "../menu_exec.h"
@@ -3269,6 +3270,19 @@ int main(int argc, char **argv)
 		CHECK(got_whole.said == FZN_PICTURE_WELL && !got_whole.moves && got_still.said == FZN_PICTURE_WELL
 		              && !got_still.moves,
 		      "a whole picture was said damaged, or a still one moving");
+		/* WHAT IS PACKED BESIDE IT is not unpacked, sec 2182: a text is let
+		 * go and the picture drawn; more packed than its rows, or scans
+		 * without end, is no picture. */
+		const fzn_picture_got got_text = fzn_picture_read(fzn_test_with(png, fzn_test_text(100000), 3), QSize(240, 240)),
+		                      got_rows = fzn_picture_read(fzn_test_long_rows(3000000), QSize(240, 240)),
+		                      got_scans = fzn_picture_read(fzn_test_scans(pixels.scaled(64, 64), 60000), QSize(240, 240)),
+		                      got_steps = fzn_picture_read(fzn_test_saved(pixels, "JPG", true), QSize(240, 240));
+		CHECK(got_text.said == FZN_PICTURE_WELL && !got_text.image.isNull() && got_text.image.textKeys().isEmpty(),
+		      "a text packed into a picture was unpacked, or the picture not drawn for it");
+		CHECK(got_rows.said == FZN_PICTURE_TOO_LARGE && got_rows.image.isNull() && got_scans.said == FZN_PICTURE_TOO_LARGE
+		              && got_scans.image.isNull(),
+		      "a picture that packs more than it shows was unpacked");
+		CHECK(got_steps.said == FZN_PICTURE_WELL && !got_steps.image.isNull(), "a JPEG that comes in steps was refused");
 		CHECK(got_moving.said == FZN_PICTURE_WELL && got_moving.moves && !got_moving.bytes.isEmpty()
 		              && fzn_picture_read(gif_of(2).chopped(1), QSize(240, 240)).said == FZN_PICTURE_DAMAGED,
 		      "a GIF of two frames was not said to move, or one cut short not damaged");
