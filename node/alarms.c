@@ -11,6 +11,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* THE SAME BUT FOR ITS FIGURES: a count or a time in it moved, no word. */
+static int figures_alone(const char *a, const char *b)
+{
+	while (*a || *b) {
+		const int da = *a >= '0' && *a <= '9', db = *b >= '0' && *b <= '9';
+
+		if (da && db) {
+			while (*a >= '0' && *a <= '9')
+				a++;
+			while (*b >= '0' && *b <= '9')
+				b++;
+		} else if (*a++ != *b++) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
 #define ID_HEX (2u * FZN_NODE_ALARM_ID_LEN)
 #define MEMBER_MAX (ID_HEX + 1u + ID_HEX)
 #define OWN_PREFIX "fzn."
@@ -168,8 +186,26 @@ static int change(const fzn_node_alarms_t *a, const char *list, const char *memb
 	return 1;
 }
 
-int fzn_node_alarm_raise(const fzn_node_alarms_t *a, const char *subject,
-                         fzn_node_alarm_level_t level, const char *text)
+struct since_of {
+	const char *member; /* this host's own */
+	uint64_t after, since;
+};
+
+/* THE OLDEST SINCE OF THE SAME SUBJECT, said by whichever host and standing. */
+static void since_one(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct since_of *o = ctx;
+	fzn_node_alarm_t x;
+
+	if (m->in && m->member_len == MEMBER_MAX && memcmp(m->member + ID_HEX, o->member + ID_HEX, 1u + ID_HEX) == 0
+	    && alarm_of(m, &x) && x.since > o->after && (!o->since || x.since < o->since))
+		o->since = x.since;
+}
+
+/* `after` for `fzn_node_alarms_pass_since`, 0 for none; `pass` for a pass's
+ * own, whose figures wait. */
+static int raise_after(const fzn_node_alarms_t *a, const char *subject, fzn_node_alarm_level_t level,
+                       const char *text, uint64_t after, int pass)
 {
 	char member[MEMBER_MAX], value[FZN_SETTING_VALUE_MAX];
 	fzn_node_alarm_t was;
@@ -191,7 +227,18 @@ int fzn_node_alarm_raise(const fzn_node_alarms_t *a, const char *subject,
 	if (f.found && f.in && alarm_of(&f.row, &was)) {
 		if (was.level == level && strcmp(was.text, text) == 0)
 			return 0;
+		/* A FIGURE THAT MOVES is no change worth a record to every host:
+		 * minutes counted in a sentence wrote one a minute, sec 2166. */
+		if (pass && was.level == level && since >= f.at && since - f.at < a->figures_ms && figures_alone(was.text, text))
+			return 0;
 		since = was.since;
+	} else if (after) {
+		struct since_of o = { member, after, 0 };
+
+		if (fzn_node_records_list_each(a->records, (const uint8_t *)FZN_NODE_ALARM_LIST,
+		                               sizeof(FZN_NODE_ALARM_LIST) - 1u, since_one, &o)
+		    && o.since && o.since < since)
+			since = o.since;
 	}
 	if (!since)
 		since = 1u;
@@ -201,6 +248,12 @@ int fzn_node_alarm_raise(const fzn_node_alarms_t *a, const char *subject,
 	if (c <= 0 || (size_t)c >= sizeof(value))
 		return -1;
 	return change(a, FZN_NODE_ALARM_LIST, member, n, &f, 1, value, (size_t)c);
+}
+
+int fzn_node_alarm_raise(const fzn_node_alarms_t *a, const char *subject,
+                         fzn_node_alarm_level_t level, const char *text)
+{
+	return raise_after(a, subject, level, text, 0, 0);
 }
 
 int fzn_node_alarm_clear(const fzn_node_alarms_t *a, const char *subject)
@@ -263,6 +316,22 @@ static void seen_one(void *ctx, const fzn_node_list_member_t *m)
 	s->n++;
 }
 
+/* WHAT EVERY HOST THAT SEES IT SAYS ALIKE, being about another device, a
+ * group or the estate, and not about the one that says it. */
+static int alike(const char *subject)
+{
+	static const char *const ABOUT[] = { "contact.fight.", "contact.twin.", "group.host-out.", "hostup.wake.",
+		                             "messages.taken-out.", "silent.", "trust", "twin.", "version." };
+	size_t i;
+
+	if (strncmp(subject, OWN_PREFIX, sizeof(OWN_PREFIX) - 1u) != 0 || strcmp(subject, OWN_PREFIX "trust.self") == 0)
+		return 0;
+	for (i = 0; i < sizeof(ABOUT) / sizeof(ABOUT[0]); i++)
+		if (strncmp(subject + sizeof(OWN_PREFIX) - 1u, ABOUT[i], strlen(ABOUT[i])) == 0)
+			return 1;
+	return 0;
+}
+
 struct walk {
 	const struct seen_set *seen;
 	void (*each)(void *ctx, const fzn_node_alarm_t *x);
@@ -277,9 +346,13 @@ static void walk_one(void *ctx, const fzn_node_list_member_t *m)
 
 	if (!alarm_of(m, &x))
 		return;
+	/* SEEN WHOEVER SAYS IT NOW, sec 2166: what several hosts would say alike is
+	 * said by one, and by another when that one goes, with the same SINCE. */
 	for (i = 0; i < w->seen->n; i++)
-		if (strcmp(w->seen->rows[i].member, m->member) == 0)
-			x.seen = w->seen->rows[i].since == x.since;
+		if (strcmp(w->seen->rows[i].member, m->member) == 0
+		    || (alike(x.subject) && strlen(w->seen->rows[i].member) == MEMBER_MAX
+		        && strcmp(w->seen->rows[i].member + ID_HEX, m->member + ID_HEX) == 0))
+			x.seen |= w->seen->rows[i].since == x.since;
 	w->each(w->ctx, &x);
 }
 
@@ -313,6 +386,7 @@ struct said {
 	char subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
 	fzn_node_alarm_level_t level;
 	char text[FZN_NODE_ALARM_TEXT_MAX + 1u];
+	uint64_t after;
 };
 
 static struct said *pass_said;
@@ -321,6 +395,12 @@ static size_t pass_n, pass_cap;
 void fzn_node_alarms_pass_begin(void)
 {
 	pass_n = 0;
+}
+
+void fzn_node_alarms_pass_since(uint64_t after)
+{
+	if (pass_n)
+		pass_said[pass_n - 1u].after = after;
 }
 
 void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level, const char *fmt, ...)
@@ -353,6 +433,7 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
 		room = FZN_SETTING_VALUE_MAX - fixed;
 		memcpy(pass_said[pass_n].subject, subject, n + 1u);
 		pass_said[pass_n].level = level;
+		pass_said[pass_n].after = 0;
 		va_start(ap, fmt);
 		(void)vsnprintf(said, sizeof(said), fmt, ap);
 		va_end(ap);
@@ -435,7 +516,7 @@ size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a, int clear)
 	if (!a || !a->records || !a->self)
 		return 0;
 	for (i = 0; i < pass_n; i++)
-		if (fzn_node_alarm_raise(a, pass_said[i].subject, pass_said[i].level, pass_said[i].text) == 1)
+		if (raise_after(a, pass_said[i].subject, pass_said[i].level, pass_said[i].text, pass_said[i].after, 1) == 1)
 			written++;
 	memset(&s, 0, sizeof(s));
 	s.self = a->self;
@@ -506,7 +587,105 @@ static fzn_node_alarm_level_t level_of(const uint8_t *w, size_t n)
 	                                  : FZN_NODE_ALARM_CLEAR;
 }
 
+/* SAID ALIKE BY SEVERAL HOSTS, LISTED ONCE, sec 2166: a machine gone silent was a
+ * row of every other machine's, and a person marked each. */
+struct fold_row {
+	char subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+	uint8_t host[FZN_NODE_ALARM_ID_LEN];
+	int bad; /* 0 critical to 3 a note */
+	uint64_t since;
+	int seen;
+};
+
+struct fold {
+	struct fold_row *rows;
+	size_t n, cap;
+	int short_of_memory;
+};
+
+static int badness(fzn_node_alarm_level_t l)
+{
+	return l == FZN_NODE_ALARM_CRITICAL ? 0 : l == FZN_NODE_ALARM_ERROR ? 1 : l == FZN_NODE_ALARM_WARNING ? 2 : 3;
+}
+
+static void fold_one(void *ctx, const fzn_node_alarm_t *x)
+{
+	struct fold *f = ctx;
+	struct fold_row *r;
+
+	if (!alike(x->subject) || f->short_of_memory)
+		return;
+	if (f->n == f->cap) {
+		const size_t cap = f->cap ? 2u * f->cap : 16u;
+		struct fold_row *grown = realloc(f->rows, cap * sizeof(*grown));
+
+		if (!grown) {
+			f->short_of_memory = 1;
+			return;
+		}
+		f->rows = grown;
+		f->cap = cap;
+	}
+	r = &f->rows[f->n++];
+	memcpy(r->subject, x->subject, sizeof(r->subject));
+	memcpy(r->host, x->host, sizeof(r->host));
+	r->bad = badness(x->level);
+	r->since = x->since;
+	r->seen = x->seen;
+}
+
+static int fold_order(const void *a, const void *b)
+{
+	const struct fold_row *x = a, *y = b;
+	const int c = strcmp(x->subject, y->subject);
+
+	return c ? c
+	       : x->bad != y->bad ? x->bad - y->bad
+	       : x->since != y->since ? (x->since < y->since ? -1 : 1)
+	                              : memcmp(x->host, y->host, sizeof(x->host));
+}
+
+/* THE WORST OF EACH, then the one that has stood longest; seen where one as bad was. */
+static void fold_close(struct fold *f)
+{
+	size_t i, kept = 0;
+
+	if (f->n)
+		qsort(f->rows, f->n, sizeof(*f->rows), fold_order);
+	for (i = 0; i < f->n; i++) {
+		if (kept && strcmp(f->rows[kept - 1u].subject, f->rows[i].subject) == 0) {
+			if (f->rows[i].bad == f->rows[kept - 1u].bad)
+				f->rows[kept - 1u].seen |= f->rows[i].seen;
+		} else {
+			if (kept != i)
+				f->rows[kept] = f->rows[i];
+			kept++;
+		}
+	}
+	f->n = kept;
+}
+
+/* THE ROW THAT SPEAKS for `x`: `x`'s own, or NULL where another host's does. */
+static const struct fold_row *fold_of(const struct fold *f, const fzn_node_alarm_t *x)
+{
+	size_t lo = 0, hi = f->n;
+
+	while (lo < hi) {
+		const size_t mid = lo + (hi - lo) / 2u;
+		const int c = strcmp(f->rows[mid].subject, x->subject);
+
+		if (!c)
+			return memcmp(f->rows[mid].host, x->host, sizeof(x->host)) == 0 ? &f->rows[mid] : NULL;
+		if (c < 0)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	return NULL;
+}
+
 struct page {
+	const struct fold *fold;
 	size_t from, at, shown;
 	int more;
 	char *out;
@@ -517,16 +696,19 @@ static void page_one(void *ctx, const fzn_node_alarm_t *x)
 {
 	struct page *p = ctx;
 	char row[FZN_NODE_ALARM_SUBJECT_MAX + FZN_NODE_ALARM_TEXT_MAX * 3u + 128u], host[ID_HEX + 1u];
+	const struct fold_row *alone = NULL;
 	size_t i, written = 0;
 	int len;
 
+	if (p->fold && alike(x->subject) && !(alone = fold_of(p->fold, x)))
+		return;
 	if (p->at++ < p->from || p->more)
 		return;
 	for (i = 0; i < FZN_NODE_ALARM_ID_LEN; i++)
 		fzn_hex_byte(x->host[i], host + 2u * i);
 	host[ID_HEX] = '\0';
 	len = snprintf(row, sizeof(row), " %s,%s,%s,%llu,%d,", host, x->subject, level_word(x->level),
-	               (unsigned long long)(x->since / 1000u), x->seen);
+	               (unsigned long long)(x->since / 1000u), alone ? alone->seen : x->seen);
 	if (len <= 0 || (size_t)len >= sizeof(row))
 		return;
 	(void)fzn_escape((const uint8_t *)x->text, strlen(x->text), row + len, sizeof(row) - (size_t)len,
@@ -545,6 +727,7 @@ static size_t list_alarms(const fzn_node_alarms_t *a, const uint8_t *at, size_t 
                           size_t cap)
 {
 	static char detail[FZN_REPLY_MAX];
+	struct fold fold = { NULL, 0, 0, 0 };
 	struct page p;
 	const uint8_t *w;
 	size_t w_len, i, room;
@@ -563,7 +746,14 @@ static size_t list_alarms(const fzn_node_alarms_t *a, const uint8_t *at, size_t 
 		room = sizeof(detail);
 	p.out = detail + sizeof(head);
 	p.room = room > sizeof(head) ? room - sizeof(head) : 0u;
-	if (!fzn_node_alarms_each(a, page_one, &p))
+	/* SHORT OF MEMORY, each host's is listed as it stands, rather than none. */
+	if (fzn_node_alarms_each(a, fold_one, &fold) && !fold.short_of_memory) {
+		fold_close(&fold);
+		p.fold = &fold;
+	}
+	i = (size_t)fzn_node_alarms_each(a, page_one, &p);
+	free(fold.rows);
+	if (!i)
 		return say(reply, cap, FZN_REPLY_ERROR, "the alarms could not be listed");
 	c = snprintf(head, sizeof(head), "%zu %zu %d", p.from, p.shown, p.more);
 	if (c <= 0 || (size_t)c >= sizeof(head))

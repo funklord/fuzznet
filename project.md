@@ -107994,6 +107994,58 @@ let go alone; the wake filed beside it is what says so then (sec 1827).
 (`FZN_TUNE_HOSTUP_PASS_MS`, the fault build's), and by the sabotage
 `hostup-hold-waits-a-pass`.
 
+## 2166. What every host sees is said by one of them, 2026-12-28 {#alarms-said-once}
+
+Status:  settled 2026-12-28
+Decides: alarms-said-once
+
+Sec 1819's alarms are records of whoever raises them. That suits a full disk, which is one host's.
+A machine gone silent is seen by all the others, and each of them raised its own: in the estate of
+a thousand hosts the holder aims at, one laptop shut in a bag was a thousand records, each carried
+to a thousand hosts. Its text counted the hours, so all of them were written again every hour; a
+machine that would not wake was counted in minutes, and written every minute. A person with four
+devices saw three rows for the fourth, marked one as seen, and had two more to mark.
+
+- **One host says it**: of those heard within the hour, the one nearest the silent machine by key,
+  the exclusive or of the two, and so another one for each machine. Nobody is appointed, and no
+  message is sent about it. This goes for a machine silent, one that does not answer its wakes, and
+  one whose fuzznet is too old to be read.
+- **The next one says it where that one does not**, ten minutes later for each host nearer. The
+  nearest may know nothing: it joined afterwards, another program of its machine sends the wakes,
+  or it is itself the one just switched off. A host that says it goes on until one nearer says it
+  too, or it is over.
+- **What touches the estate's safety is still said by each**: a host taken out that a group still
+  has, two devices as one key, the trusted set in a fight, lines from a stolen device. There what
+  each host sees for itself is the evidence, and one that is silenced must not silence the rest.
+- **`list alarm` gives one row to all of these said alike**: the worst, and of those the one
+  standing longest. It is seen once one as bad was seen, whoever said it.
+- **A host that takes it over keeps the SINCE** of the one before, so what was seen stays seen. A
+  machine heard in between is a new silence with a time of its own.
+- **Figures are rewritten at most once an hour** where nothing but figures moved in the text; a
+  word or a level is written at once. Silence says "more than 6 hours", then whole days.
+- **Nobody is called silent by a host that was not listening**: one started again or awake after a
+  night had last heard everybody the evening before, and said of each that it was silent until it
+  had asked them, a thousand records at once. It says so once it has been there twenty minutes,
+  in which it has asked each; not hours, or a laptop opened for a while each evening would never
+  say that the machine at home is gone.
+- **A machine that is back takes back what a host off since then had said of it.** The host that
+  raised an alarm is the one that clears it, so where it was switched off in between, a machine
+  read as silent for as long as that lasted. The machine itself knows better.
+
+*Rejected:* a root host saying it for all -- it is the one a person most often has switched off,
+and one place whose silence hides every other; every host saying it and the listing alone folding
+them -- the traffic is what grows with the square of the hosts; one alarm record of the estate's
+that all write -- two hosts that disagree would raise and clear it in turns.
+
+**Tests:** `records_test` `test_alarms_said_alike` (folded, seen across hosts, the since carried
+and not carried, figures); `tool/live_alarm_once.py`, six hosts: one says it, the next takes over
+with the same since and still seen, nobody once it is back, the next where the nearest does
+not say it, and the machine itself taking it back. Sabotage: `alarm-said-by-every-host`, `alarm-next-never-says`,
+`alarm-figures-written-each-pass`, `alarm-alike-listed-each`, `alarm-since-not-kept`,
+`alarm-of-a-host-gone-stands`, `alarm-silent-while-asleep`.
+
+**Left:** an older build says its own beside the one, a row the listing folds.
+
 ## 2169. A copy that lands as the program stops is linked at the next start, 2026-12-28 {#kept-copy-over-a-stop}
 
 Status:  settled 2026-12-28

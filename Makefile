@@ -9908,6 +9908,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_old_order.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1000 python3 tool/live_estate.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
+	@# WHAT EVERY HOST SEES, said by one of them, sec 2166.
+	@TMPDIR=/dev/shm timeout 1000 python3 tool/live_alarm_once.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN IDLE ESTATE'S MEMORY, a few MiB a daemon and no FFmpeg mapped, sec 2066.
 	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN ESTATE'S ROUND BY SUMS, ITS ROOT'S HOST IN TURNS, sec 2075.

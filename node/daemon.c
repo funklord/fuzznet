@@ -13155,6 +13155,156 @@ static void replay_room(void)
 /* A --switch-off that ran this long ago with the host still up is one. */
 #define FZND_SWITCH_OFF_ALARM_MS (10u * 60000u)
 
+/* WHO SAYS WHAT EVERY HOST SEES, sec 2166. A machine gone silent was said by each
+ * of the others: a thousand records about one laptop, and a row each to whoever
+ * read them. One says it: the host nearest it by key among those heard lately.
+ * That one may know nothing of it -- it joined after, or another program of its
+ * machine sends the wakes -- so the next says it FZND_SPEAK_STEP_MS later where
+ * nobody has, and each stops once a nearer one says it. Nobody is appointed,
+ * and nothing is lost where hosts see the estate differently. */
+#define FZND_SPEAK_HEARD_MS (60u * 60000u)
+#define FZND_SPEAK_STEP_MS (10u * 60000u)
+#define FZND_SPEAK_STEPS 18u
+static struct {
+	uint8_t (*near)[FZN_NODE_ALARM_ID_LEN]; /* the siblings heard lately */
+	size_t n, cap;
+	struct speaks_row {
+		uint8_t host[FZN_NODE_ALARM_ID_LEN];
+		char subject[64];
+	} *said; /* the alarms standing, whoever's */
+	size_t n_said, said_cap;
+} speakers;
+
+static void speakers_said(void *ctx, const fzn_node_alarm_t *x)
+{
+	const size_t n = strlen(x->subject);
+
+	(void)ctx;
+	if (n >= sizeof(speakers.said[0].subject))
+		return;
+	if (speakers.n_said == speakers.said_cap) {
+		const size_t cap = speakers.said_cap ? 2u * speakers.said_cap : 16u;
+		struct speaks_row *grown = realloc(speakers.said, cap * sizeof(*grown));
+
+		if (!grown)
+			return;
+		speakers.said = grown;
+		speakers.said_cap = cap;
+	}
+	memcpy(speakers.said[speakers.n_said].host, x->host, FZN_NODE_ALARM_ID_LEN);
+	memcpy(speakers.said[speakers.n_said].subject, x->subject, n + 1u);
+	speakers.n_said++;
+}
+
+/* READ ONCE A PASS: when a host was heard is a read of the store. */
+static void speakers_gather(uint64_t now)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	size_t count = 0, j;
+
+	speakers.n = speakers.n_said = 0;
+	(void)fzn_node_alarms_each(&node_alarms, speakers_said, NULL);
+	if (siblings_list(&room, &hosts, &count, 0u) != FZN_NODE_SIBLINGS_OK)
+		return;
+	if (count > speakers.cap) {
+		void *grown = realloc(speakers.near, count * sizeof(*speakers.near));
+
+		if (!grown)
+			return;
+		speakers.near = grown;
+		speakers.cap = count;
+	}
+	for (j = 0; j < count; j++) {
+		const uint64_t heard = peer_heard_ms(hosts[j]);
+
+		if (memcmp(hosts[j], node_alarms.self, FZN_PUBKEY_LEN) != 0 && heard
+		    && (heard >= now || now - heard < FZN_TUNE("SPEAK_HEARD_MS", FZND_SPEAK_HEARD_MS, 86400000u))
+		    && !fzn_node_siblings_unlinked(node_apply.store, hosts[j], NULL))
+			memcpy(speakers.near[speakers.n++], hosts[j], FZN_NODE_ALARM_ID_LEN);
+	}
+}
+
+/* SAID SILENT BY ONE THAT HAS GONE SINCE: this host is here, and the one that
+ * said it was not cannot take that back, so this host does. One that is there
+ * hears this host for itself, or says rightly that it does not. */
+static void speakers_answer(void)
+{
+	size_t i, j;
+
+	for (i = 0; i < speakers.n_said; i++) {
+		static const char *const ABOUT[] = { "fzn.silent.", "fzn.hostup.wake." };
+		const struct speaks_row *const row = &speakers.said[i];
+		fzn_node_alarms_t theirs = node_alarms;
+		uint8_t who[FZN_PUBKEY_LEN];
+		char self[2u * FZN_NODE_ALARM_ID_LEN + 1u];
+		int about = 0;
+
+		for (j = 0; j < FZN_NODE_ALARM_ID_LEN; j++)
+			(void)snprintf(self + 2u * j, 3u, "%02x", node_alarms.self[j]);
+		for (j = 0; j < sizeof(ABOUT) / sizeof(ABOUT[0]); j++)
+			about |= !strncmp(row->subject, ABOUT[j], strlen(ABOUT[j]))
+			         && !strcmp(row->subject + strlen(ABOUT[j]), self);
+		if (!about)
+			continue;
+		for (j = 0; j < speakers.n && memcmp(speakers.near[j], row->host, FZN_NODE_ALARM_ID_LEN) != 0; j++)
+			;
+		if (j < speakers.n)
+			continue;
+		memset(who, 0, sizeof(who));
+		memcpy(who, row->host, FZN_NODE_ALARM_ID_LEN);
+		theirs.self = who;
+		if (fzn_node_alarm_clear(&theirs, row->subject) == 1)
+			say(FZN_ENTRY_INFO, "node/alarms",
+			    "%s was said by %02x%02x%02x%02x, not heard here for an hour, and this host is here: taken back",
+			    row->subject, row->host[0], row->host[1], row->host[2], row->host[3]);
+	}
+}
+
+/* WHETHER `a` IS NEARER `about` than `b` is. */
+static int speaks_nearer(const uint8_t *a, const uint8_t *b, const uint8_t *about)
+{
+	size_t i;
+
+	for (i = 0; i < FZN_NODE_ALARM_ID_LEN; i++)
+		if (a[i] != b[i])
+			return (a[i] ^ about[i]) < (b[i] ^ about[i]);
+	return 0;
+}
+
+/* WHETHER THIS HOST SAYS `subject`, about the host `about`, `stood_ms` past where it is said. */
+static int speaks_of(const char *subject, const uint8_t about[FZN_NODE_ALARM_ID_LEN], uint64_t stood_ms)
+{
+	const uint8_t *const self = node_alarms.self;
+	size_t nearer = 0, i, j;
+	int mine = 0;
+
+	/* NOT THE HOST ITSELF: nearest of all, heard within the hour, and the one that cannot say it. */
+	for (i = 0; i < speakers.n; i++)
+		nearer += memcmp(speakers.near[i], about, FZN_NODE_ALARM_ID_LEN) != 0
+		          && speaks_nearer(speakers.near[i], self, about);
+	for (i = 0; i < speakers.n_said; i++) {
+		if (strcmp(speakers.said[i].subject, subject) != 0)
+			continue;
+		if (memcmp(speakers.said[i].host, self, FZN_NODE_ALARM_ID_LEN) == 0) {
+			mine = 1;
+			continue;
+		}
+		/* A NEARER ONE'S COUNTS while it is there to take it back. */
+		for (j = 0; j < speakers.n && speaks_nearer(speakers.said[i].host, self, about); j++)
+			if (memcmp(speakers.near[j], speakers.said[i].host, FZN_NODE_ALARM_ID_LEN) == 0) {
+				say(FZN_ENTRY_DEBUG, "node/alarms", "%s is said by %02x%02x%02x%02x, nearer it: not from here",
+				    subject, speakers.said[i].host[0], speakers.said[i].host[1], speakers.said[i].host[2],
+				    speakers.said[i].host[3]);
+				return 0;
+			}
+	}
+	if (mine)
+		return 1;
+	return stood_ms / FZN_TUNE("SPEAK_STEP_MS", FZND_SPEAK_STEP_MS, 86400000u)
+	       >= (nearer < FZND_SPEAK_STEPS ? nearer : FZND_SPEAK_STEPS);
+}
+
 static void hostup_alarms(uint64_t now)
 {
 	size_t i;
@@ -13169,6 +13319,9 @@ static void hostup_alarms(uint64_t now)
 			continue;
 		hex_of(hostup_sent[i].id, FZN_NODE_HOSTUP_ID_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.hostup.wake.%s", hex);
+		if (!speaks_of(subject, hostup_sent[i].id,
+		               now - hostup_sent[i].first_ms - FZN_TUNE("WAKE_ALARM_MS", FZND_WAKE_ALARM_MS, 86400000u)))
+			continue;
 		if (hostup_sent[i].no_way)
 			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
 			                         "host %s is needed and silent %llu min, and has no host/wake this "
@@ -13178,6 +13331,7 @@ static void hostup_alarms(uint64_t now)
 			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
 			                         "host %s is needed and has not answered %llu min of wakes", hex,
 			                         (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
+		fzn_node_alarms_pass_since(hostup_sent[i].first_ms);
 	}
 	/* AN IDLE TIME NOTHING ACTS ON: said, so a machine meant to go off when
 	 * idle is not left on for good without a word. */
@@ -13199,11 +13353,15 @@ static void hostup_alarms(uint64_t now)
  * says it may be off by design (sec 1815): the backup machine kept off most
  * of the time is not a fault. */
 #define FZND_SILENT_ALARM_MS (6u * 3600000u)
+/* HOW LONG a host is there before it says another is silent: to have asked each. */
+#define FZND_SILENT_LISTEN_MS (20u * 60000u)
 /* OP JOURNAL GAPS still growing within this long are an alarm. */
 #define FZND_OPJOURNAL_ALARM_MS (10u * 60000u)
 
 static void wave1_alarms(uint64_t now)
 {
+	static uint64_t listening_ms, last_ms; /* since when, and the pass before */
+	const uint64_t listen = FZN_TUNE("SILENT_LISTEN_MS", FZND_SILENT_LISTEN_MS, 86400000u);
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX];
 	size_t count = 0, j, value_len;
@@ -13445,20 +13603,29 @@ static void wave1_alarms(uint64_t now)
 			continue;
 		hex_of(node_ages.rows[j].peer, FZN_PUBKEY_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.version.%.16s", hex);
+		/* A NEWER ONE is this host's to be updated for, and said by it whoever else does. */
+		if (node_ages.rows[j].speaks < FZN_WIRE_GENERATION && !speaks_of(subject, node_ages.rows[j].peer, UINT64_MAX))
+			continue;
 		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
 		                         "host %.16s runs %s fuzznet than this one, and neither can read the "
 		                         "other: update %s",
 		                         hex, node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "a newer" : "an older",
 		                         node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "this one" : "that one");
 	}
-	/* A SIBLING SILENT for hours, not one that may be off by its own word. */
+	/* A SIBLING SILENT for hours, not one that may be off by its own word --
+	 * and once this host has been there to ask it: one started again, or
+	 * awake after a night, had heard nobody since before and called every
+	 * other host silent, a record of each to all, until it had asked them. */
+	if (!listening_ms || now < last_ms || now - last_ms > FZN_TUNE("ALARM_ASLEEP_MS", 300000u, 86400000u))
+		listening_ms = now;
+	last_ms = now;
 	if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
 		for (j = 0; j < count; j++) {
-			const uint64_t heard = peer_heard_ms(hosts[j]);
+			const uint64_t heard = peer_heard_ms(hosts[j]), gone_for = FZN_TUNE("SILENT_ALARM_MS", FZND_SILENT_ALARM_MS, 86400000u * 30u);
 			char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
 
 			if (memcmp(hosts[j], node_alarms.self, FZN_PUBKEY_LEN) == 0 || !heard || now < heard
-			    || now - heard < FZN_TUNE("SILENT_ALARM_MS", FZND_SILENT_ALARM_MS, 86400000u * 30u)
+			    || now - heard < gone_for || now - listening_ms < listen
 			    || fzn_node_siblings_unlinked(node_apply.store, hosts[j], NULL)
 			    || same_machine(hosts[j], node_alarms.self)
 			    || fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],
@@ -13466,9 +13633,21 @@ static void wave1_alarms(uint64_t now)
 				continue;
 			hex_of(hosts[j], FZN_PUBKEY_LEN, hex);
 			(void)snprintf(subject, sizeof(subject), "fzn.silent.%.16s", hex);
-			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
-			                         "host %.16s has not been heard for %llu h", hex,
-			                         (unsigned long long)((now - heard) / 3600000u));
+			if (!speaks_of(subject, hosts[j],
+			               now - heard - gone_for < now - listening_ms - listen ? now - heard - gone_for
+			                                                                  : now - listening_ms - listen))
+				continue;
+			/* IN DAYS, and no figure before the first: an hour counted was a
+			 * record an hour to every host, for as long as it was away. */
+			if (now - heard < 86400000u)
+				fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+				                         "host %.16s has not been heard for more than %u hours", hex,
+				                         FZND_SILENT_ALARM_MS / 3600000u);
+			else
+				fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+				                         "host %.16s has not been heard for %llu day(s)", hex,
+				                         (unsigned long long)((now - heard) / 86400000u));
+			fzn_node_alarms_pass_since(heard);
 		}
 }
 
@@ -13827,6 +14006,8 @@ static void alarms_pass(void)
 		return;
 	last = now;
 	fzn_node_alarms_pass_begin();
+	node_alarms.figures_ms = FZN_TUNE("ALARM_FIGURES_MS", 3600000u, 86400000u);
+	speakers_gather(now);
 	/* MEMORY SHORT, by memory alone: a full disk also moves the ladder, and is
 	 * the store's alarm below, not this (sec 1981). */
 	if (memory_state != FZN_PRESSURE_CALM)
@@ -13870,9 +14051,11 @@ static void alarms_pass(void)
 	rule_budget_alarms();
 	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
 	 * least once before its silence means the problem is gone. */
-	(void)fzn_node_alarms_pass_end(&node_alarms,
-	                               !node_idle.started || now - node_idle.started
-	                                                             >= FZN_TUNE("ALARM_GRACE_MS", 300000u, 3600000u));
+	const int graced = !node_idle.started || now - node_idle.started >= FZN_TUNE("ALARM_GRACE_MS", 300000u, 3600000u);
+
+	(void)fzn_node_alarms_pass_end(&node_alarms, graced);
+	if (graced)
+		speakers_answer();
 }
 
 /* THE ESTATE'S HOSTS for `list responsible`, sec 820: this node, then

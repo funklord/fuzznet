@@ -64,6 +64,9 @@ typedef struct fzn_node_alarms {
 	const fzn_node_records_t *records;
 	const uint8_t *self; /* this host's key */
 	void (*changed)(void); /* told of an alarm written here; may be NULL */
+	/* HOW OLD A PASS'S SENTENCE GROWS before its figures alone, moved, are
+	 * written again, ms; 0 at once. A word or a level moved never waits. */
+	uint64_t figures_ms;
 } fzn_node_alarms_t;
 
 typedef struct fzn_node_alarm {
@@ -94,6 +97,11 @@ void fzn_node_alarms_pass_say(const char *subject, fzn_node_alarm_level_t level,
         __attribute__((format(printf, 3, 4)))
 #endif
         ;
+/* OF THE ONE SAID LAST: another host may have said it before this one, sec 2166.
+ * Raised here, it keeps the oldest SINCE of any host's standing for the same
+ * subject and later than `after` -- when it was last known not to be so -- so
+ * that a person who has seen it is not told again as another host says it. */
+void fzn_node_alarms_pass_since(uint64_t after);
 /* How many were written. `clear` 0 raises only: right after a start, while a
  * check that runs on a longer timer has not yet looked, its silence is not
  * the problem gone -- clearing then would write a clear and a raise each
@@ -104,7 +112,7 @@ int fzn_node_alarms_each(const fzn_node_alarms_t *a,
                          void (*each)(void *ctx, const fzn_node_alarm_t *x), void *ctx);
 
 /*     list alarm [FROM]                ok FROM SHOWN MORE, then HOST,SUBJECT,LEVEL,SINCE,SEEN,TEXT
- *                                      (TEXT %XX-escaped)
+ *                                      (TEXT %XX-escaped); what several hosts say alike once
  *     add alarm SUBJECT LEVEL TEXT...  raised here by a program that checks for itself
  *     remove alarm SUBJECT             cleared here, by the same
  *     set alarm HOST SUBJECT seen      a person has seen it */

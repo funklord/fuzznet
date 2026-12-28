@@ -1686,11 +1686,118 @@ static void on_alarm(void)
 	alarms_told++;
 }
 
+/* WHAT SEVERAL HOSTS SAY ALIKE, sec 2166: another device gone silent, said by two. */
+static void test_alarms_said_alike(void)
+{
+	static const char SILENT[] = "fzn.silent.7777777777777777";
+	fzn_node_records_cache_t cache;
+	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
+	fzn_node_alarms_t a = { &nr, NULL, on_alarm, 3600000u };
+	uint8_t other[FZN_PUBKEY_LEN];
+	char want[512];
+	uint64_t start, first;
+
+	memset(&cache, 0, sizeof(cache));
+	memset(&node, 0, sizeof(node));
+	memset(&me, 0, sizeof(me));
+	memset(me.pubkey, 0x44, sizeof(me.pubkey));
+	memset(other, 0x33, sizeof(other));
+	me.sign = &SIGN;
+	clock_ms = 1793500000000ull;
+	first = clock_ms;
+	signing_as = 0x44;
+
+	/* THE OTHER SAYS IT FIRST, this one later, neither having heard it since before. */
+	a.self = other;
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_WARNING, "not heard for %d day(s)", 1);
+	fzn_node_alarms_pass_since(first - 90000u);
+	fzn_node_alarms_pass_say("fzn.disk.store", FZN_NODE_ALARM_WARNING, "its disk is filling");
+	CHECK(fzn_node_alarms_pass_end(&a, 1) == 2u, "the other host's alarms were not raised");
+	clock_ms += 600000u;
+	start = clock_ms;
+	a.self = me.pubkey;
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_WARNING, "not heard for %d day(s)", 1);
+	fzn_node_alarms_pass_since(first - 90000u);
+	fzn_node_alarms_pass_say("fzn.disk.store", FZN_NODE_ALARM_WARNING, "its disk is filling");
+	CHECK(fzn_node_alarms_pass_end(&a, 1) == 2u, "this host's alarms were not raised");
+	snprintf(want, sizeof(want),
+	         "ok 0 3 0 3333333333333333,fzn.disk.store,warning,%llu,0,its%%20disk%%20is%%20filling "
+	         "3333333333333333,%s,warning,%llu,0,not%%20heard%%20for%%201%%20day(s) "
+	         "4444444444444444,fzn.disk.store,warning,%llu,0,its%%20disk%%20is%%20filling\n",
+	         (unsigned long long)(first / 1000u), SILENT, (unsigned long long)(first / 1000u),
+	         (unsigned long long)(start / 1000u));
+	(void)alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm");
+	CHECK(strlen(reply) == strlen(want) && strstr(reply, "ok 0 3 0 ") == reply && strstr(reply, "3333333333333333,fzn.silent.")
+	              && !strstr(reply, "4444444444444444,fzn.silent.") && strstr(reply, "3333333333333333,fzn.disk")
+	              && strstr(reply, "4444444444444444,fzn.disk"),
+	      "one silent device said by two hosts was not listed once, or two disks were listed as one");
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm 2") && strstr(reply, "ok 2 1 0 ") == reply,
+	      "the second page did not go on from the first");
+
+	/* SEEN ONCE, it stays seen as the one that said it stops. */
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "set alarm 3333333333333333 fzn.silent.7777777777777777 seen")
+	              && replied("ok"),
+	      "the alarm said alike could not be seen");
+	a.self = other;
+	CHECK(fzn_node_alarm_clear(&a, SILENT) == 1, "the other host's alarm would not clear");
+	a.self = me.pubkey;
+	snprintf(want, sizeof(want), "4444444444444444,%s,warning,%llu,1,", SILENT, (unsigned long long)(first / 1000u));
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, want),
+	      "the alarm, said by the next host, was not seen, or not since when it was first said");
+
+	/* WORSE BY ONE OF THEM is what is listed, and has not been seen. */
+	a.self = other;
+	CHECK(fzn_node_alarm_raise(&a, SILENT, FZN_NODE_ALARM_ERROR, "worse") == 1, "the worse was not raised");
+	a.self = me.pubkey;
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, "3333333333333333,fzn.silent.")
+	              && strstr(reply, ",error,") && strstr(reply, ",0,worse") && !strstr(reply, want),
+	      "the worse of two said alike was not the one listed, or listed seen");
+	a.self = other;
+	CHECK(fzn_node_alarm_clear(&a, SILENT) == 1, "the worse would not clear");
+	a.self = me.pubkey;
+
+	/* HEARD MEANWHILE, it is a new silence: raised after a clearing, not of the old's since. */
+	CHECK(fzn_node_alarm_clear(&a, SILENT) == 1, "this host's alarm would not clear");
+	a.self = other;
+	CHECK(fzn_node_alarm_raise(&a, SILENT, FZN_NODE_ALARM_WARNING, "left standing") == 1, "not raised");
+	a.self = me.pubkey;
+	clock_ms += 7200000u;
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_WARNING, "not heard for %d day(s)", 1);
+	fzn_node_alarms_pass_since(clock_ms - 1000u);
+	(void)fzn_node_alarms_pass_end(&a, 0);
+	a.self = other;
+	(void)fzn_node_alarm_clear(&a, SILENT);
+	a.self = me.pubkey;
+	snprintf(want, sizeof(want), "4444444444444444,%s,warning,%llu,0,", SILENT, (unsigned long long)(clock_ms / 1000u));
+	CHECK(alarm_said(&a, FZN_ORIGIN_SAME_USER, "list alarm") && strstr(reply, want),
+	      "a silence begun after the device was heard took an older one's since");
+
+	/* ITS FIGURES MOVED wait an hour; a word, or a level, does not. */
+	clock_ms += 60000u;
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_WARNING, "not heard for %d day(s)", 12);
+	CHECK(fzn_node_alarms_pass_end(&a, 0) == 0u, "a figure moved a minute later was written to every host");
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_WARNING, "not heard for %d week(s)", 12);
+	CHECK(fzn_node_alarms_pass_end(&a, 0) == 1u, "a word moved was not written");
+	clock_ms += 3600001u;
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_WARNING, "not heard for %d week(s)", 13);
+	CHECK(fzn_node_alarms_pass_end(&a, 0) == 1u, "a figure moved was not written an hour later");
+	fzn_node_alarms_pass_begin();
+	fzn_node_alarms_pass_say(SILENT, FZN_NODE_ALARM_ERROR, "not heard for %d week(s)", 14);
+	CHECK(fzn_node_alarms_pass_end(&a, 0) == 1u, "a level moved was not written at once");
+	fzn_node_records_cache_free(&cache);
+}
+
 static void test_the_alarms(void)
 {
 	fzn_node_records_cache_t cache;
 	fzn_node_records_t nr = { &B, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
-	fzn_node_alarms_t a = { &nr, NULL, on_alarm };
+	fzn_node_alarms_t a = { &nr, NULL, on_alarm, 0u };
 	char want[512];
 	uint64_t start;
 
@@ -1953,6 +2060,7 @@ int main(void)
 	test_waking_and_idling();
 	test_the_wake();
 	test_the_alarms();
+	test_alarms_said_alike();
 	test_named_files();
 	if (failures) {
 		fprintf(stderr, "node records_test: %d of %d checks failed\n", failures, checks);

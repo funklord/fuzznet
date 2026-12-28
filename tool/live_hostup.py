@@ -78,7 +78,7 @@ IDLE_S = 60
 # A'S TUNES, the same at each of its starts.
 A_TUNES = {"FZN_TUNE_WAKE_SILENT_MS": "5000", "FZN_TUNE_WAKE_ALARM_MS": "10000",
            "FZN_TUNE_ALARMS_EVERY_MS": "2000", "FZN_TUNE_SILENT_ALARM_MS": "8000",
-           "FZN_TUNE_ALARM_GRACE_MS": "2000"}
+           "FZN_TUNE_ALARM_GRACE_MS": "2000", "FZN_TUNE_SILENT_LISTEN_MS": "5000"}
 
 
 class system_bus:
