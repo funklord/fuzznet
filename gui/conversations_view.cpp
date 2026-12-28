@@ -1872,6 +1872,9 @@ bool fzn_conversations_view::clear_chat(const QString &conversation)
 		say(failed_words(m_rpc));
 		return false;
 	}
+	/* MARKED UNREAD BY HAND, sec 2145, to come back to what was in it: that is
+	 * gone. What is typed there and not sent is this user's still, and stays. */
+	unmark(conversation);
 	refresh();
 	say(tr("The chat with %1 is cleared. Your other devices follow as they are heard from.").arg(name));
 	return true;

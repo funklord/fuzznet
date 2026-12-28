@@ -108768,7 +108768,9 @@ other people's copies untouched, files that nothing else names gone with the lin
 
 A client asks in binary (op 181). `fuzznet message-clear --to WHO` says what it would do, and does
 it with `--force`. In the window "Clear chat" on the conversation's row: chosen once it says what
-goes and that it cannot be undone, chosen again it is done, as leaving a group is.
+goes and that it cannot be undone, chosen again it is done, as leaving a group is. A mark of
+unread put on it by hand (sec 2145) goes with the lines; what is typed there and not sent (sec
+2162) is no line yet, and stays.
 
 *Rejected:* a record a line -- a hundred thousand records, each signed and handed to every host;
 clearing by the stamp; removing the conversation from the list with it -- a contact is still
@@ -108876,7 +108878,8 @@ eight hours, until eight in the morning, for a week, until I unmute it. They are
 Signal offer, and the morning, which is what somebody going to bed means by eight hours: the next
 one at least four hours off, so past midnight it is that day's. The row says "muted until 08:00",
 or the day where that is further than one off. When the first of them ends the list is read again,
-so the count on a host's icon is right though nothing else happens.
+so the count on a host's icon is right though nothing else happens: until then the lines that
+  name this user in a muted group (sec 2156), from then all that is unread there.
 
 - **The setting** is `message/mute/KEY` still, of one device: `on`, `off`, or `until T for S`, T
   seconds since 1970 and S how long it was asked for, a year and a day at the most.

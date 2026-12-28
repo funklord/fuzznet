@@ -41318,6 +41318,20 @@ SABOTAGES = [
 		'\t(void)went;\n',
 		'lines deleted are still said to wait below; conversation_view_test -- sec 2154',
 	),
+	(
+		'gui-cleared-still-marked',
+		'gui/conversations_view.cpp',
+		'\tunmark(conversation);\n\trefresh();\n',
+		'\trefresh();\n',
+		'a chat cleared stays marked unread, with nothing in it; conversations_view_test -- sec 2159',
+	),
+	(
+		'gui-timed-mute-named-uncounted',
+		'gui/conversations_view.cpp',
+		'\t\tn += r.muted ? r.named_told : r.unread ?',
+		'\t\tn += r.muted ? (r.muted_left ? 0u : r.named_told) : r.unread ?',
+		'one named in a group muted for a time is not told, where muted for good they are; conversations_view_test -- sec 2153',
+	),
 ]
 
 

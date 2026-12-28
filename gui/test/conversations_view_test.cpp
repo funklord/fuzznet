@@ -132,6 +132,9 @@ static unsigned bob_fade;
 /* THE FAMILY MUTED, three lines unread there and one that names this user, to
  * be told of (2) or not (1), sec 2156. */
 static int family_named;
+/* AND MUTED FOR A TIME, sec 2153: what is left of it, none once it ended. */
+static int family_timed;
+static unsigned family_left;
 static char named_choice[8];
 static int drafts_wait, drafts_blank, bob_muted, many_muted, bob_typing, family_typing;
 
@@ -149,12 +152,13 @@ static int dan_asked;
 
 /* KEPT BY THE KEY, sec 2162: bob's, and `ghost` for one kept by the name of bob
  * beside it, or alone where two are called bob. */
-static int drafts_keyed, two_bobs;
+static int drafts_keyed, two_bobs, drafts_let_go;
 
 static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 {
 	if (two_bobs && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " bob," DAN "\n");
+	drafts_let_go += strstr(line, " draft chat/") && strncmp(line, "get ", 4) != 0;
 	if (drafts_keyed && !strcmp(line, "list draft 0"))
 		return (size_t)snprintf(reply, cap, "ok %d 0 chat/bob,7,5%s\n", two_bobs ? 1 : 2, two_bobs ? "" : " chat/" BOB ",7,3");
 	if (drafts_keyed && !strcmp(line, "get draft chat/bob 0"))
@@ -211,6 +215,9 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 		}
 	}
 	if (family_named) {
+		if (family_timed && !strcmp(line, "list mutes 0"))
+			return family_left ? (size_t)snprintf(reply, cap, "ok 1 0 %.48s,%u\n", FAMILY, family_left)
+			                   : (size_t)snprintf(reply, cap, "ok 0 0\n");
 		if (!strcmp(line, "list muted 0"))
 			return (size_t)snprintf(reply, cap, "ok 1 0 %.48s\n", FAMILY);
 		if (!strcmp(line, "list message unread"))
@@ -412,7 +419,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * waiting on one more admin, dan removed, the group deleted here. */
 	if (!strcmp(line, "add admin family bob") || !strcmp(line, "remove member family dan")
 	    || !strcmp(line, "remove group family") || !strcmp(line, "remove message bob here all")
-	    || !strcmp(line, "remove message @family here all")) {
+	    || !strcmp(line, "remove message @family here all") || !strcmp(line, "remove message dan here all")) {
 		strncat(asked, line, sizeof asked - strlen(asked) - 2);
 		strcat(asked, "\n");
 		return (size_t)snprintf(reply, cap, !strcmp(line, "add admin family bob") ? "ok proposed 1 2\n" : "ok\n");
@@ -606,6 +613,24 @@ int main(int argc, char **argv)
 	      "a line naming this user was told against their choice, or left off the row");
 	if (qEnvironmentVariableIsSet("FZN_SHOT_DIR"))
 		fzn_test_shot(&v, "conversations_named");
+	/* MUTED FOR A TIME, sec 2153, only the line that names this user counts; the
+	 * mute ended, the group's three do, with nothing said to the view. */
+	family_timed = 1;
+	for (int told = 1; told <= 2; told++) {
+		family_named = told;
+		family_left = 1;
+		CHECK(v.refresh() && v.muted("@family") && v.unread_total() == (told == 2 ? 1u : 0u)
+		              && v.shown().join('|').contains("{muted until"),
+		      qPrintable("a line naming this user in a group muted for a time was counted wrongly: " + v.shown().join('|')));
+		family_left = 0;
+		QElapsedTimer ends;
+		ends.start();
+		while (v.muted("@family") && ends.elapsed() < 20000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		CHECK(!v.muted("@family") && v.unread_total() == 3 && v.shown().join('|').contains("(@3 unread)"),
+		      qPrintable("a mute that ended left out what it had kept quiet: " + v.shown().join('|')));
+	}
+	family_timed = 0;
 	family_named = 0;
 	CHECK(v.refresh() && v.unread_total() == 2, "the list did not come back as it was");
 	/* FOR A TIME, sec 2153: each asked for its seconds, its end on a whole
@@ -921,6 +946,20 @@ int main(int argc, char **argv)
 	CHECK(v.act(1, 0, "Clear chat") && strstr(asked, "remove message @family here all")
 	              && v.status().startsWith("The chat with family (group) is cleared."),
 	      "a chat chosen again was not cleared, or not said");
+	/* AN EMPTIED CHAT IS NOT LEFT MARKED UNREAD by hand (sec 2145); and what is
+	 * typed there and not sent stays (sec 2162). */
+	dan_marked = 1;
+	CHECK(v.refresh() && v.actions(0, 1).contains("Remove the unread mark") && v.act(0, 1, "Clear chat") && dan_marked
+	              && v.act(0, 1, "Clear chat") && strstr(asked, "remove message dan here all") && !dan_marked
+	              && v.actions(0, 1).contains("Mark unread") && v.status().startsWith("The chat with dan is cleared."),
+	      qPrintable("a chat cleared was still marked unread: " + v.shown().join('|') + v.status()));
+	drafts_keyed = 1;
+	drafts_let_go = 0;
+	CHECK(v.act(0, 0, "Clear chat") && v.act(0, 0, "Clear chat") && strstr(asked, "remove message bob here all") && !drafts_let_go
+	              && v.shown().value(1).contains("Draft: his"),
+	      qPrintable("what was typed and not sent went with the chat, or off its row: " + v.shown().join('|')));
+	drafts_keyed = 0;
+	(void)v.refresh();
 	asked[0] = '\0';
 	CHECK(v.act(0, 0, "Video call") && what == "video" && to == "bob", "a video call was not handed over");
 	/* THE HOST TOLD A SHARE (sec 1513), to say what is true of the device. */
