@@ -1,6 +1,7 @@
 /* This device is looked for: see ring_here.h. */
 #include "ring_here.h"
 #include "audio_device.h"
+#include "contrast.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "span_words.h"
@@ -116,11 +117,9 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_title->setFont(big);
 	m_end->setFont(big);
 	/* FOUND WITHOUT LOOKING FOR IT, as Answer is (call_bar): large, and its white on this green
-	 * reads at 4.5 to 1. Its border named, or a style shades the ground lighter and it does not. */
+	 * reads at 4.5 to 1. */
 	m_end->setMinimumHeight(4 * QFontMetrics(big).height());
-	m_end->setStyleSheet(QStringLiteral(
-	        "QPushButton { background: #188038; color: white; border: 3px solid #188038; border-radius: 6px; }"
-	        "QPushButton:focus { border-color: palette(window-text); }"));
+	m_end->setStyleSheet(fzn_solid_button(QStringLiteral("#188038")));
 	m_end->setDefault(true);
 	/* THE WHOLE OF A PHONE'S WIDTH, and no bar across a desktop's. */
 	m_end->setMaximumWidth(480);

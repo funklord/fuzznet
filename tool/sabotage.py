@@ -13912,6 +13912,13 @@ SABOTAGES = [
 		"where a machine was last is held and not said; estate_tree_test -- sec 2183",
 	),
 	(
+		"gui-solid-button-shaded",
+		"gui/contrast.h",
+		"border: 3px solid %1; border-radius: 6px; }\"",
+		"}\"",
+		"the style shades Answer and Decline lighter, and their white words do not read; call_bar_test -- sec 2183",
+	),
+	(
 		"lost-streams-not-rejudged",
 		"node/roots.c",
 		"\tif (!roots || !roots->hands_used || hands_heads(roots) == roots->hands_heads)\n\t\treturn 0;\n",

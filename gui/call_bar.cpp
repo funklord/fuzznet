@@ -4,6 +4,7 @@
 #include "call_audio.h"
 #include "clock_words.h"
 #include "call_screen.h"
+#include "contrast.h"
 #include "call_video.h"
 #include "compact.h"
 #include "menu_exec.h"
@@ -713,8 +714,8 @@ void fzn_call_bar::as_screen(bool on)
 	 * are: the colours are the buttons' meaning before their words. Each
 	 * dark enough that its white words read at 4.5 to 1: #1e8e3e was 4.2
 	 * (fuzzypickles' a11y walk). */
-	m_decline->setStyleSheet(on ? QStringLiteral("QPushButton { background: #d93025; color: white; }") : QString());
-	m_answer->setStyleSheet(on ? QStringLiteral("QPushButton { background: #188038; color: white; }") : QString());
+	m_decline->setStyleSheet(on ? fzn_solid_button(QStringLiteral("#d93025")) : QString());
+	m_answer->setStyleSheet(on ? fzn_solid_button(QStringLiteral("#188038")) : QString());
 }
 
 /* WHY THE NODE DID NOT DO IT, in words for the bar. */

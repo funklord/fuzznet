@@ -15,6 +15,7 @@
 #include <QColor>
 #include <QFont>
 #include <QPalette>
+#include <QString>
 
 #include <cmath>
 
@@ -113,5 +114,16 @@ struct fzn_bubble_colours {
 		small = fzn_readable(pal.color(QPalette::Disabled, QPalette::Text), fill);
 	}
 };
+
+/* A BUTTON'S STYLE SHEET, white words on `ground`, a colour as "#188038", whatever the palette.
+ * ITS BORDER IS NAMED: with none, the style draws its own frame and shades the ground lighter, and
+ * a green white reads on at 5.0 to 1 did not reach FZN_CONTRAST_LEAST. The focus is on the border,
+ * as a sheet of one's own draws no other. */
+inline QString fzn_solid_button(const QString &ground)
+{
+	return QStringLiteral("QPushButton { background: %1; color: white; border: 3px solid %1; border-radius: 6px; }"
+	                      "QPushButton:focus { border-color: palette(window-text); }")
+	        .arg(ground);
+}
 
 #endif

@@ -20,7 +20,6 @@
 #include <QLabel>
 #include <QList>
 #include <QPushButton>
-#include <QRegularExpression>
 
 #include <stdio.h>
 #include <string.h>
@@ -123,12 +122,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
-/* THE GROUND A BUTTON'S STYLE SHEET PAINTS, black where it names none. */
-static QColor ground_of(const QPushButton *b)
+/* THE GROUND A BUTTON IS DRAWN ON, beside its words at three heights: the one its white words read
+ * worst on. Of the pixels, as the style shaded the colour its sheet named by a third. */
+static QColor ground_of(QPushButton *b)
 {
-	const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("background: (#[0-9a-f]{6})")).match(b->styleSheet());
+	const QImage drawn = b->grab().toImage();
+	QColor worst(Qt::black);
 
-	return m.hasMatch() ? QColor(m.captured(1)) : QColor(Qt::black);
+	for (const int y : { 8, drawn.height() / 2, drawn.height() - 9 })
+		if (fzn_contrast(drawn.pixelColor(12, y), Qt::white) < fzn_contrast(worst, Qt::white))
+			worst = drawn.pixelColor(12, y);
+	return worst;
 }
 
 int main(int argc, char **argv)
@@ -415,9 +419,21 @@ int main(int argc, char **argv)
 			      "the ringing screen did not put Decline red on the left and Answer green on the right");
 			/* AND THEIR WHITE WORDS READ: white on #1e8e3e was 4.2 to 1
 			 * (fuzzypickles' a11y walk). */
-			CHECK(answer && decline && fzn_contrast(ground_of(answer), Qt::white) >= FZN_CONTRAST_LEAST
-			              && fzn_contrast(ground_of(decline), Qt::white) >= FZN_CONTRAST_LEAST,
-			      "white on the ringing screen's Answer or Decline was too faint to read");
+			const QPalette before = app.palette();
+			for (const bool dark : { false, true }) {
+				QPalette p(dark ? QColor(45, 45, 45) : QColor(239, 239, 239), dark ? QColor(30, 30, 30) : QColor(255, 255, 255));
+
+				p.setColor(QPalette::ButtonText, dark ? Qt::white : Qt::black);
+				app.setPalette(p);
+				app.processEvents();
+				const double yes = fzn_contrast(ground_of(answer), Qt::white), no = fzn_contrast(ground_of(decline), Qt::white);
+				CHECK(yes >= FZN_CONTRAST_LEAST && no >= FZN_CONTRAST_LEAST,
+				      qPrintable(QStringLiteral("white on the ringing screen's Answer or Decline is too faint: %1 and %2, dark %3")
+				                         .arg(yes)
+				                         .arg(no)
+				                         .arg(dark)));
+			}
+			app.setPalette(before);
 		}
 		CHECK(bar.refresh() && told.size() == 1, "the host was told again while the same call rang");
 		CHECK(bar.answer() && !bar.screen() && answer->minimumHeight() == 0 && told == QList<bool>({ true, false }),
