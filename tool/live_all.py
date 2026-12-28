@@ -61,8 +61,15 @@ def word(status, said):
 
 def why_failed(said):
 	"""The lines that say why, from anywhere in what it said: a script says
-	FAILED and then its daemons' own lines, more of them than an end holds."""
-	return " | ".join([x for x in said.splitlines() if "FAILED" in x] or said.splitlines()[-2:])[:600]
+	FAILED and then its daemons' own lines, more of them than an end holds.
+	One ending in a colon is why only with what follows it: `the daemon
+	exited before listening:` was all that was kept of six in one run."""
+	lines = said.splitlines()
+	kept = []
+	for i, x in enumerate(lines):
+		if "FAILED" in x:
+			kept += lines[i:i + 6] if x.rstrip().endswith(":") else [x]
+	return " | ".join(kept or lines[-2:])[:1200]
 
 
 def main(argv):
