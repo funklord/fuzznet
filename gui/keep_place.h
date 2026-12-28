@@ -18,7 +18,8 @@
  *
  * One row at a time: a list where several are chosen is qtkit's.
  *
- * fzn_keep_answer, below, does the same for the status line.
+ * fzn_keep_answer, below, does the same for the status line, and
+ * fzn_fill_choice for a chooser an act is aimed with.
  * A refill held while a press is down on the list, or a menu is open, is
  * qtkit_refill's (sec 1989; sec 2045).
  *
@@ -29,11 +30,13 @@
 #define FZN_GUI_KEEP_PLACE_H
 
 #include <QAbstractItemView>
+#include <QComboBox>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QVariant>
 
 #include <qtkit/qtkit_list.h>
+#include <qtkit/qtkit_refill.h>
 
 class fzn_keep_place {
 public:
@@ -142,5 +145,48 @@ private:
 	QString m_before;
 	bool m_answered = false;
 };
+
+/* A CHOOSER AN ACT IS AIMED WITH, filled again, sec 2199: what was chosen is
+ * chosen still, known by its data where it has any and else by its text; and
+ * where it is gone NOTHING IS, until somebody chooses. qtkit_fill_combo left to
+ * itself takes the first then, which is right for a sound card and not for whom
+ * a button acts on: "Let it copy", pressed a moment after a refresh, let another
+ * device copy. The first is chosen at the first fill alone.
+ *
+ * A view gives its chooser a placeholder text, which is what stands there then,
+ * and its act refuses a row of -1. `gone`, where given, is the text of what was
+ * chosen and is no longer there, for the view to say; "" otherwise. A chooser
+ * whose list is open is left for the next refresh, so a view looks up what is
+ * chosen by its data and not by its row. */
+#define FZN_HAD_CHOICE "fzn_had_choice"
+
+inline void fzn_fill_choice(QComboBox *combo, const QList<qtkit_combo_item> &items, QString *gone = nullptr)
+{
+	const int row = combo->currentIndex();
+	const QVariant data = combo->itemData(row);
+	const QString text = combo->itemText(row);
+	int at = -1;
+
+	if (gone)
+		gone->clear();
+	for (int i = 0; row >= 0 && at < 0 && i < items.size(); i++)
+		if (data.isValid() ? items.at(i).data == data : items.at(i).text == text)
+			at = i;
+	if (row < 0 && !items.isEmpty() && !combo->property(FZN_HAD_CHOICE).toBool())
+		at = 0;
+	(void)qtkit_fill_combo(combo, items, at);
+	if (combo->currentIndex() >= 0)
+		combo->setProperty(FZN_HAD_CHOICE, true);
+	else if (gone && row >= 0)
+		*gone = text;
+}
+
+/* THE CHOOSER IS ABOUT SOMETHING ELSE NOW, another group: emptied, and its next
+ * fill is a first one. */
+inline void fzn_forget_choice(QComboBox *combo)
+{
+	combo->clear();
+	combo->setProperty(FZN_HAD_CHOICE, false);
+}
 
 #endif

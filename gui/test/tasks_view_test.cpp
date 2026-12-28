@@ -183,8 +183,18 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && list && list->currentRow() < 0
 		              && v.status() == QStringLiteral("Fix the gate is no longer listed, so no task is chosen."),
 		      "the gate gone elsewhere left another task chosen, or was not said");
+		/* AND AT EACH LOOK AFTER, sec 2199: the next one chose the first. */
+		CHECK(v.refresh() && list && list->currentRow() < 0 && mark && !mark->isEnabled(),
+		      "a look after the gate went put another task under Mark done");
 		gate_gone = 0;
 		CHECK(v.refresh(), "fixture: the two tasks again");
+		/* A NODE AWAY FOR ONE LOOK keeps the task chosen for the next. */
+		if (list)
+			list->setCurrentRow(1);
+		silent = 1;
+		CHECK(!v.refresh(), "fixture: a node that is away");
+		silent = 0;
+		CHECK(v.refresh() && list && list->currentRow() == 1, "one look unanswered, another task was chosen");
 		marked[0] = '\0';
 		if (list && list->item(1)) {
 			list->item(1)->setCheckState(Qt::Checked);
@@ -230,6 +240,11 @@ int main(int argc, char **argv)
 	{
 		QListWidget *list = v.findChild<QListWidget *>();
 		int opens = 0;
+		/* CHOSEN ALREADY: an event sent here holds no button down, which is how a
+		 * tap that chooses a row is told from a screen reader's. */
+		if (list)
+			list->setCurrentRow(0);
+		QApplication::processEvents();
 		auto tap = [list](int x) {
 			const QRect r = list->visualItemRect(list->item(0));
 			const QPointF at(r.left() + x, r.center().y());

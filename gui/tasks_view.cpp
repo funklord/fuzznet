@@ -116,8 +116,8 @@ bool fzn_tasks_view::refresh()
 	/* THE TASK CHOSEN, BY ITS ID (sec 2025): kept by place, a task arriving
 	 * above it put another under Mark done. Its title, to say it went. */
 	const QListWidgetItem *chosen = m_list->item(keep);
-	const QString keep_id = chosen ? chosen->data(Qt::UserRole).toString() : QString();
-	const QString keep_title = chosen ? chosen->text().trimmed() : QString();
+	const QString keep_id = chosen ? chosen->data(Qt::UserRole).toString() : m_unread_id;
+	const QString keep_title = chosen ? chosen->text().trimmed() : m_unread_title;
 	const bool marked_here = !keep_id.isEmpty() && keep_id == m_marked_id;
 	/* THE ANSWER TO THE PERSON's LAST ACT KEPT across a refresh, sec 1733,
 	 * as sec 1225 keeps it in the other views. */
@@ -129,8 +129,13 @@ bool fzn_tasks_view::refresh()
 	if (fzn_rpc_tasks(&m_rpc->c, m_all->isChecked() ? 1 : 0, found, ROWS_MAX, &count, &total) != FZN_RPC_OK) {
 		m_status->setText(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 		fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
+		/* THE TASK CHOSEN REMEMBERED, for when it is listed again. */
+		m_unread_id = keep_id;
+		m_unread_title = keep_title;
 		return false;
 	}
+	m_unread_id.clear();
+	m_unread_title.clear();
 	for (i = 0; i < count; i++) {
 		const fzn_rpc_agenda_row_t &r = found[i];
 		/* THE TASK FIRST, ITS DUE DAY AFTER IT (sec 1800), as a list of
@@ -165,18 +170,23 @@ bool fzn_tasks_view::refresh()
 	 * person just marked done leaves the list, and the next takes its
 	 * place, as a person working down it wants (sec 1732); one gone
 	 * otherwise -- done elsewhere, or taken out -- leaves nothing chosen,
-	 * said, rather than the task that moved into its row. */
+	 * said, rather than the task that moved into its row; and nothing chosen
+	 * stays so (sec 2199), where the next refresh chose the first. The first
+	 * is chosen at the first list alone. */
 	const int found_at = row_of(keep_id);
 	bool gone = false;
 	m_marked_id.clear();
 	if (found_at >= 0)
 		m_list->setCurrentRow(found_at);
-	else if (keep_id.isEmpty() || marked_here)
-		m_list->setCurrentRow(!m_list->count() ? -1 : keep < 0 ? 0 : qMin(keep, m_list->count() - 1));
+	else if (marked_here)
+		m_list->setCurrentRow(qMin(keep, m_list->count() - 1));
+	else if (keep_id.isEmpty())
+		m_list->setCurrentRow(m_had_choice || !m_list->count() ? -1 : 0);
 	else {
 		m_list->setCurrentRow(-1);
 		gone = true;
 	}
+	m_had_choice = m_had_choice || m_list->currentRow() >= 0;
 	m_status->setText(total == 0       ? (m_all->isChecked() ? QStringLiteral("No tasks.")
 	                                                         : QStringLiteral("Nothing to do."))
 	                  : count < total ? QStringLiteral("%1 of %2 shown.").arg(count).arg(total)

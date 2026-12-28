@@ -16,6 +16,7 @@
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QLineEdit>
+#include <QPushButton>
 
 #include <stdio.h>
 #include <string.h>
@@ -245,6 +246,22 @@ int main(int argc, char **argv)
 			who->hidePopup();
 		CHECK(view.refresh() && who && who->count() == 4 && who->itemData(1).toString() == "al",
 		      "once closed, whom with was not read again");
+		/* WHOM WITH GONE, sec 2199: Search does not turn to one's own. */
+		QPushButton *go = nullptr;
+
+		for (QPushButton *b : view.findChildren<QPushButton *>())
+			if (b->text() == "Search")
+				go = b;
+		if (who && go) {
+			who->setCurrentIndex(who->findData("cy"));
+			after[0] = '\0';
+			last[0] = '\0';
+			CHECK(view.refresh() && who->currentIndex() < 0 && view.status().startsWith("\"With cy\" is no longer"), "whom with went, unsaid");
+			go->click();
+			CHECK(!last[0] && view.status() == "Choose where to look.", "whom with gone, one's own were searched");
+			who->setCurrentIndex(0);
+		}
+		CHECK(who && go, "fixture: whom with, and Search");
 		first[0] = after[0] = '\0';
 		(void)view.refresh();
 		view.hide();

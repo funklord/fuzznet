@@ -134,12 +134,12 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addLayout(row);
 	col->addWidget(m_status);
 
-	connect(m_go, &QPushButton::clicked, [this]() { search(m_find->text(), m_who->currentData().toString()); });
+	connect(m_go, &QPushButton::clicked, [this]() { search_chosen(); });
 	qtkit_enter_key(m_find, Qt::EnterKeySearch);
 	/* Down into the results; Return stays the search's own. */
 	qtkit_find_by_keys(m_find, m_table);
 	connect(m_find, &QLineEdit::returnPressed,
-	        [this]() { search(m_find->text(), m_who->currentData().toString()); });
+	        [this]() { search_chosen(); });
 	connect(m_more, &QPushButton::clicked, [this]() { more(); });
 	connect(m_open_button, &QPushButton::clicked, [this]() { open(); });
 	connect(m_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) { select(r); });
@@ -173,7 +173,6 @@ void fzn_search_view::on_open(std::function<void(const QString &, const QByteArr
 bool fzn_search_view::refresh()
 {
 	fzn_rpc_peer_list_resp_t peers;
-	const QString chosen = m_who->currentData().toString();
 	size_t i;
 
 	memset(&peers, 0, sizeof peers);
@@ -188,18 +187,20 @@ bool fzn_search_view::refresh()
 	 * pointed at. The one chosen is kept by name, Mine where it has gone. */
 	{
 		QList<qtkit_combo_item> items;
-		int at = 0;
 
 		items.append({ tr("Mine"), QString() });
 		for (i = 0; i < peers.count; i++)
 			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE) {
 				const QString name = QString::fromUtf8(peers.entries[i].name);
-				if (!chosen.isEmpty() && name == chosen)
-					at = items.size();
 				items.append({ tr("With %1").arg(name), name });
 			}
 		const QSignalBlocker quiet(m_who);
-		(void)qtkit_fill_combo(m_who, items, at);
+		QString gone;
+
+		/* WHO WAS CHOSEN GONE, sec 2199: nobody is, rather than one's own. */
+		fzn_fill_choice(m_who, items, &gone);
+		if (!gone.isEmpty())
+			m_status->setText(tr("\"%1\" is no longer among those you can search with. Choose where to look.").arg(gone));
 	}
 	free(peers.entries);
 	return true;
@@ -268,6 +269,16 @@ bool fzn_search_view::ask_page(bool next)
 	return true;
 }
 
+/* AS THE PERSON SET IT: with nobody chosen, nobody's words are searched. */
+bool fzn_search_view::search_chosen()
+{
+	if (m_who->count() && m_who->currentIndex() < 0) {
+		m_status->setText(tr("Choose where to look."));
+		return false;
+	}
+	return search(m_find->text(), m_who->currentData().toString());
+}
+
 bool fzn_search_view::search(const QString &text, const QString &with)
 {
 	m_words = text.trimmed();
@@ -279,7 +290,7 @@ bool fzn_search_view::search(const QString &text, const QString &with)
 		return false;
 	}
 	m_find->setText(m_words);
-	m_who->setCurrentIndex(qMax(0, m_who->findData(with)));
+	m_who->setCurrentIndex(m_who->findData(with));
 	return ask_page(false);
 }
 

@@ -154,6 +154,7 @@ private:
 	void shown_acts();
 	void watcher_line();
 	void fill_grants();
+	int host_chosen(const QComboBox *chooser) const;
 	void follow_pull(const QString &host, const QString &root, const QString &into);
 	void find_pull();
 	void end_pull();

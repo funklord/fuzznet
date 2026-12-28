@@ -217,6 +217,24 @@ int main(int argc, char **argv)
 			combo->hidePopup();
 		CHECK(v.refresh() && v.addable() == QStringList({ "ann", "dan", "fay" }),
 		      "once closed, the contacts to add were not read again");
+		/* THE CONTACT CHOSEN GONE, sec 2199: Add is aimed at nobody, and not
+		 * at whoever is first among the rest. */
+		QPushButton *add = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Add")
+				add = b;
+		if (combo && add) {
+			combo->setCurrentText("fay");
+			CHECK(v.refresh() && combo->currentText() == "fay" && add->isEnabled(), "a look let the contact chosen go");
+			last[0] = '\0';
+			asked[0] = '\0';
+			CHECK(v.refresh() && combo->currentIndex() < 0 && !add->isEnabled(), "the contact chosen went, and Add was for another");
+			add->click();
+			CHECK(v.refresh() && combo->currentIndex() < 0 && !asked[0], "Add asked for somebody nobody chose");
+			combo->setCurrentText("ann");
+			CHECK(add->isEnabled(), "a contact chosen could not be added");
+		}
 		first[0] = last[0] = '\0';
 		(void)v.refresh();
 		v.hide();

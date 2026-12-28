@@ -5,6 +5,7 @@
 #include "count_words.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_flow_layout.h>
+#include "keep_place.h"
 #include <qtkit/qtkit_list.h>
 #include "combo.h"
 #include "rpc_ask.h"
@@ -174,6 +175,8 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_successor = new fzn_combo_box(this);
 	m_lost->setAccessibleName(QStringLiteral("The device lost or reset"));
 	m_successor->setAccessibleName(QStringLiteral("The host that took its place"));
+	m_lost->setPlaceholderText(QStringLiteral("Choose the device lost"));
+	m_successor->setPlaceholderText(QStringLiteral("Choose the host in its place"));
 	m_replace = new QPushButton(QStringLiteral("Replace..."), this);
 	{
 		auto *form = new QFormLayout();
@@ -297,7 +300,7 @@ bool fzn_governance_view::fill_roots()
 	auto *got = new fzn_rpc_roots_t;
 	size_t i;
 
-	qtkit_keep_place kept(m_roots);
+	qtkit_keep_place kept(m_roots, 0, Qt::UserRole);
 
 	m_roots->clear();
 	if (fzn_rpc_roots(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -339,7 +342,7 @@ bool fzn_governance_view::fill_votes()
 	int k;
 	size_t i;
 
-	qtkit_keep_place kept(m_votes);
+	qtkit_keep_place kept(m_votes, 0, Qt::UserRole);
 
 	m_votes->clear();
 	if (fzn_rpc_votes(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -401,7 +404,7 @@ bool fzn_governance_view::fill_setting_votes()
 	QStringList order;
 	int i;
 
-	qtkit_keep_place kept(m_setting_votes);
+	qtkit_keep_place kept(m_setting_votes, 0, Qt::UserRole);
 
 	m_setting_votes->clear();
 	{
@@ -461,7 +464,7 @@ bool fzn_governance_view::fill_successions()
 	auto *got = new fzn_rpc_successions_t;
 	size_t i;
 
-	qtkit_keep_place kept(m_successions);
+	qtkit_keep_place kept(m_successions, 0, Qt::UserRole);
 
 	m_successions->clear();
 	if (fzn_rpc_successions(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -495,7 +498,7 @@ bool fzn_governance_view::fill_staged()
 	auto *got = new fzn_rpc_staged_t;
 	size_t i;
 
-	qtkit_keep_place kept(m_staged);
+	qtkit_keep_place kept(m_staged, 0, Qt::UserRole);
 
 	m_staged->clear();
 	if (fzn_rpc_staged(&m_rpc->c, got) != FZN_RPC_OK) {
@@ -862,12 +865,10 @@ bool fzn_governance_view::fill_hosts()
 {
 	auto *hosts = new fzn_gui_siblings;
 	fzn_rpc_status_resp_t self;
-	const QString lost = m_lost->currentData().toString(), now = m_successor->currentData().toString();
+	QList<qtkit_combo_item> devices, successors;
 	bool ok = true;
 
 	m_hosts_filling = true;
-	m_lost->clear();
-	m_successor->clear();
 	m_names.clear();
 	memset(&self, 0, sizeof self);
 	if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK) {
@@ -875,7 +876,7 @@ bool fzn_governance_view::fill_hosts()
 		const QString name = self.host_name_len ? QString::fromUtf8(self.host_name, (int)self.host_name_len)
 		                                        : short_key(key);
 
-		m_successor->addItem(QStringLiteral("%1 (this device)").arg(name), key);
+		successors.append({ QStringLiteral("%1 (this device)").arg(name), key });
 		m_names.insert(key, QStringLiteral("%1 (this device)").arg(name));
 	} else {
 		ok = false;
@@ -886,8 +887,8 @@ bool fzn_governance_view::fill_hosts()
 			const QString key = QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 32).toHex());
 			const QString name = QString::fromUtf8(h->name, (int)h->name_len);
 
-			m_lost->addItem(name, key);
-			m_successor->addItem(name, key);
+			devices.append({ name, key });
+			successors.append({ name, key });
 			if (!name.isEmpty())
 				m_names.insert(key, name);
 		}
@@ -895,10 +896,12 @@ bool fzn_governance_view::fill_hosts()
 		ok = false;
 	}
 	delete hosts;
-	if (m_lost->findData(lost) >= 0)
-		m_lost->setCurrentIndex(m_lost->findData(lost));
-	if (m_successor->findData(now) >= 0)
-		m_successor->setCurrentIndex(m_successor->findData(now));
+	/* ONE GONE LEAVES NONE CHOSEN, sec 2199, not the first of the others: a
+	 * device replaced is voted against. A look not answered takes none away. */
+	if (ok || m_rpc->c.answered) {
+		fzn_fill_choice(m_lost, devices);
+		fzn_fill_choice(m_successor, successors);
+	}
 	m_hosts_filling = false;
 	m_replace->setEnabled(m_lost->count() > 0);
 	return ok;

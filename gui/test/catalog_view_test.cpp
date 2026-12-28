@@ -22,10 +22,12 @@ extern "C" {
 }
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLabel>
+#include <QPushButton>
 #include <QTemporaryDir>
 
 #include <stdio.h>
@@ -46,10 +48,11 @@ static int checks, failures;
 		} \
 	} while (0)
 
+#define PHONE "5555555555555555555555555555555555555555555555555555555555555555"
 #define NAS "2222222222222222222222222222222222222222222222222222222222222222"
 
 static QStringList asked;
-static bool watching, too_old, busy_pull, other_pull, long_pull, stopped_pull, forgot_pull;
+static bool nas_gone, watching, too_old, busy_pull, other_pull, long_pull, stopped_pull, forgot_pull;
 static int pull_ticks;
 static QByteArray store_dir, root_dir, pull_root, pull_into;
 static std::vector<std::pair<QByteArray, QByteArray>> grants; /* root, store */
@@ -61,7 +64,7 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 
 	asked << QString::fromUtf8(l);
 	if (l.startsWith("list sibling"))
-		r = "ok 1 0 " NAS ",10.0.0.2:4000,paired,3,nas";
+		r = nas_gone ? "ok 1 0 " PHONE ",10.0.0.4:4000,paired,3,phone" : "ok 1 0 " NAS ",10.0.0.2:4000,paired,3,nas";
 	else if (l == "get schema catalog/watch/src")
 		r = "ok catalog/watch/src,text,host,5,256,-,-,advanced,watch";
 	else if (l.contains("catalog/watch/src") && (l.startsWith("set ") || l.startsWith("clear ") || l.startsWith("remove "))) {
@@ -461,6 +464,19 @@ static void test_poll(fzn_catalog_view &v, const QTemporaryDir &dir, QStringList
 	(void)v.refresh();
 	wait_quiet(v);
 	CHECK(v.versions().size() == 3, "a store put right is not listed again");
+	/* THE VERSION CHOSEN IS CHOSEN STILL, the store read from its beginning, sec
+	 * 2199: the newest was, under Restore. */
+	v.choose(2);
+	QFile::rename(QString::fromUtf8(kept), QString::fromUtf8(kept) + ".away");
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.versions().isEmpty(), "fixture: the store away");
+	QFile::rename(QString::fromUtf8(kept) + ".away", QString::fromUtf8(kept));
+	(void)v.refresh();
+	wait_quiet(v);
+	CHECK(v.versions().size() == 3 && v.show_paths(), "a store back again has none of its versions chosen");
+	wait_quiet(v);
+	CHECK(v.status() == "Version 1 holds 3001 path(s).", "a store back again has another version chosen");
 }
 
 /* ONE PATH, sec 2134: all kept of it, what it was, and it alone restored. */
@@ -549,6 +565,31 @@ static void test_path(fzn_catalog_view &v, const QTemporaryDir &dir, const QStri
 	CHECK(v.detail().isEmpty() && !v.restore_path_to(out), "a path's facts closed are still acted on");
 }
 
+/* A STORE KNOWN BY ITS WATCHER ALONE, sec 2199: its watcher ended, it is shown
+ * still, and not the usual place with other versions under Restore. */
+static void test_known_by_its_watcher(const QString &store)
+{
+	watching = true;
+	fzn_catalog_view v(node, nullptr);
+	QComboBox *which = nullptr;
+
+	v.answer_binary(bnode, nullptr);
+	v.refresh();
+	wait_quiet(v);
+	for (QComboBox *c : v.findChildren<QComboBox *>())
+		if (c->accessibleName() == "Where the versions are kept")
+			which = c;
+	CHECK(which && which->findData(store) > 0, "fixture: the store by its watcher");
+	if (which) {
+		which->setCurrentIndex(which->findData(store));
+		Q_EMIT which->activated(which->currentIndex());
+	}
+	wait_quiet(v);
+	CHECK(v.store() == store && v.versions().size() == 3 && v.watch() && !watching, "fixture: its watcher ended");
+	wait_quiet(v);
+	CHECK(v.store() == store && v.versions().size() == 3, "its watcher ended, another store was shown");
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -612,6 +653,7 @@ int main(int argc, char **argv)
 	CHECK(v.watcher().startsWith("Watched for 3 hour(s), 3 folder(s)") && v.watch_text() == "Stop watching",
 	      "the node's watcher is not said");
 	CHECK(v.watch() && !watching, "the watcher was not ended through its setting");
+	test_known_by_its_watcher(store);
 	CHECK(v.watcher().startsWith("Not watched"), "a watcher ended is still said");
 	wait_quiet(v);
 
@@ -674,6 +716,32 @@ int main(int argc, char **argv)
 	CHECK(v.grant(0, QString()) && v.grants() == QStringList{ "nas | " + src + " | " + store },
 	      "a grant of the store's tree was not given, or not listed");
 	CHECK(v.take_back(0) && v.grants().isEmpty(), "a grant was not taken back");
+	/* THE DEVICE CHOSEN GONE, sec 2199: the next is not let copy everything. */
+	{
+		QPushButton *let = nullptr;
+		QComboBox *who = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Let it copy")
+				let = b;
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			if (c->accessibleName() == "The device that may copy them")
+				who = c;
+		CHECK(let && who && who->currentText() == "nas", "fixture: nas chosen");
+		nas_gone = true;
+		v.refresh();
+		asked.clear();
+		if (let && who)
+			let->click();
+		CHECK(v.hosts() == QStringList{ "phone" } && who && who->currentIndex() < 0 && grants.empty()
+		              && asked.filter("binary catalog").isEmpty() && v.status() == "Choose the device that may copy them.",
+		      "the device chosen went, and another was let copy the versions");
+		nas_gone = false;
+		v.refresh();
+		CHECK(who && who->currentIndex() < 0, "one more look chose a device by itself");
+		if (who)
+			who->setCurrentIndex(0);
+	}
 	busy_pull = true;
 	CHECK(!v.pull(0, QStringLiteral("/home"), dir.filePath(QStringLiteral("pulled")))
 	              && v.pull_status().contains("another pull is running"),

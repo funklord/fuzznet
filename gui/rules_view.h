@@ -69,6 +69,7 @@ public:
 private:
 	bool fail();
 	QString machine_called(const QString &digits) const;
+	int place_chosen() const;
 
 	struct fzn_gui_rpc *m_rpc;
 	QListWidget *m_rules;

@@ -95,7 +95,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "fetch offer"))
 		return (size_t)snprintf(reply, cap, "ok 255.255.255.255 6290\n");
 	if (!strcmp(line, "list offer"))
-		return hosts_found ? (size_t)snprintf(reply, cap, "ok 1 the%%20root,aa00000000000001,FZI1:FOUNDCODE\n")
+		return hosts_found == 2 ? (size_t)snprintf(reply, cap,
+		                                           "ok 2 somebody,bb00000000000002,FZI1:THEIRS the%%20root,aa00000000000001,FZI1:FOUNDCODE\n")
+		       : hosts_found ? (size_t)snprintf(reply, cap, "ok 1 the%%20root,aa00000000000001,FZI1:FOUNDCODE\n")
 		                   : (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strncmp(line, "list invite open ", 17)) {
 		if (!open_rows && shown_state)
@@ -288,6 +290,27 @@ int main(int argc, char **argv)
 	CHECK(looked(&v) == 0 && looked(&v) == 1, "the join of a host found was not seen");
 	last[0] = '\0';
 	CHECK(!v.join_found(1) && !last[0], "a row nobody found was joined");
+	/* OF TWO FOUND NONE IS CHOSEN, sec 2199: the first was, a stranger's here. */
+	{
+		QPushButton *ask = nullptr;
+		QListWidget *rows = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Ask to join the host chosen")
+				ask = b;
+		for (QListWidget *l : v.findChildren<QListWidget *>())
+			if (l->accessibleName() == "Hosts found on this network")
+				rows = l;
+		CHECK(ask && ask->isEnabled(), "one host found alone was not ready to be asked");
+		hosts_found = 2;
+		last[0] = '\0';
+		CHECK(v.show_found() == 2 && ask && rows && !ask->isEnabled() && rows->currentRow() < 0, "of two hosts found, one was chosen unasked");
+		if (rows && ask) {
+			rows->setCurrentRow(1);
+			CHECK(ask->isEnabled(), "a host chosen could not be asked");
+		}
+		hosts_found = 1;
+	}
 
 	/* SCANNED, sec 1158: the code read from a picture and joined with; the
 	 * frames after it, the same code again, take nothing while the join is

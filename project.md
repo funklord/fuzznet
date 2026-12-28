@@ -111075,3 +111075,43 @@ list: programs write such, and a person would be told that a good photograph is 
 
 **Left:** a photograph that is sent is not made smaller where a side is over 20000, as a rolled screenshot would be a thread. Whether one is whole
 is looked at on the window's thread when it is sent, some milliseconds.
+
+## 2199. What a button acts on is what was chosen, or nothing, 2026-12-28 {#acts-on-the-chosen}
+
+Status:  settled 2026-12-28
+Decides: acts-on-the-chosen
+
+**Why.** Readings of single views kept finding the same few faults, most where a host reads a view
+again while somebody uses it. So every view of `gui/` was read for six shapes: an act on "the chosen
+row" after a menu, a dialog or an answer; a choice gone and replaced in silence; a toggle worded one
+way and acting another; a view that takes the keys from somebody typing; a menu or dialog on the stack
+with a parent; and a question to the node repeated, by a timer or by row, on the window's thread.
+
+**What: a choice gone is not replaced.**
+
+- **`fzn_fill_choice`** (`gui/keep_place.h`) fills a chooser that an act is aimed with. What was chosen
+  stays, by its data; gone, nothing is chosen until somebody does so, the chooser says "Choose ...",
+  and the act refuses. The first is chosen at the first fill alone. It took the first of the rest: "Let
+  it copy" was then for another device, a machine was moved out in another's place, a login was let in
+  on every machine where one was meant, and a search with somebody searched one's own.
+- **Lists as well:** of several hosts found to join none is chosen, since whose each is only its key
+  says; a task gone leaves nothing under Mark done, at the looks after too; a re-key or a vote is kept
+  by its key and not by its words, which change as others confirm.
+- **Versions kept** (`gui/catalog_view`): a store known by its watcher alone stays shown as its watcher
+  is ended, where the usual store was shown and Restore was for its versions; a store away and back has
+  the same version chosen, not its newest.
+- **A machine found ready to move out** stays so when the page is read again.
+- **A look the node does not answer** takes no choice away: the list stands as it was read last.
+
+*Rejected:* **the last row's neighbour**, as a file manager has it after a deletion: the person has
+seen what they deleted go, and has not seen this. Where the act was their own, as Mark done, the next
+one does come. **Asking before each act**: a question answered every day is read by nobody.
+
+**Tests:** `apart_view_test`, `rules_view_test`, `group_view_test`, `tasks_view_test`,
+`devices_view_test`, `search_view_test`, `governance_view_test`, `catalog_view_test`, each by its own
+buttons. Sabotage, each caught: `gui-choice-gone-is-the-first`, `gui-apart-place-gone-moves-on`,
+`gui-apart-look-forgets-ready`, `gui-rules-machine-gone-is-every`, `gui-group-add-of-nobody`,
+`gui-tasks-look-chooses-first`, `gui-tasks-unread-choice-lost`, `gui-found-stranger-chosen`,
+`gui-search-with-gone-is-mine`, `gui-governance-rekey-by-words`, `gui-governance-lost-gone-is-next`,
+`gui-catalog-host-gone-is-next`, `gui-catalog-store-unwatched-left`, `gui-catalog-version-chosen-lost`,
+`gui-governance-unread-is-gone`.

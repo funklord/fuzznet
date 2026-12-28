@@ -70,6 +70,10 @@ private:
 	/* THE TASK THIS VIEW LAST MARKED, sec 2025: gone from the list after
 	 * it, the next takes its place; gone otherwise, nothing is chosen. */
 	QString m_marked_id;
+	/* THE TASK CHOSEN while the node does not answer, sec 2199, and whether one
+	 * ever was: after that only a person chooses. */
+	QString m_unread_id, m_unread_title;
+	bool m_had_choice = false;
 	int row_of(const QString &id) const;
 };
 

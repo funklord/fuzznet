@@ -5,7 +5,9 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDateTime>
+#include <QLineEdit>
 #include <QMimeData>
 #include <QPushButton>
 
@@ -36,7 +38,7 @@ static const char ADA_CARD[] =
 static QStringList held, added, members;
 static QByteArray contact;
 static QByteArray logins;
-static bool old, refused;
+static bool old, refused, nas_gone;
 static int made;
 static QByteArray from = "none";
 #define SELF "3333333333333333333333333333333333333333333333333333333333333333"
@@ -91,7 +93,7 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 	if (l == "list contact 0")
 		return (size_t)snprintf(reply, cap, "ok 1 0 cara," CARA "\n");
 	if (l == "list machine")
-		return (size_t)snprintf(reply, cap, "ok 2 " M2 "," NAS " " M1 "," HERE "\n");
+		return (size_t)snprintf(reply, cap, nas_gone ? "ok 1 " M1 "," HERE "\n" : "ok 2 " M2 "," NAS " " M1 "," HERE "\n");
 	if (l.startsWith("list sibling"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " NAS ",127.0.0.1:4000,paired,3,nas\n");
 	if (l == "list login config")
@@ -157,6 +159,41 @@ int main(int argc, char **argv)
 		const QMimeData *copied = QGuiApplication::clipboard()->mimeData();
 		CHECK(copy && copied && copied->text() == v.given() && copied->data("x-kde-passwordManagerHint") == "secret",
 		      "the password to give was not copied, or not as a secret");
+	}
+
+	/* THE MACHINE CHOSEN GONE, sec 2199: a rule for it is not made for every machine. */
+	{
+		QComboBox *where = nullptr;
+		QLineEdit *who = nullptr;
+		QPushButton *let = nullptr;
+		const int had = (int)added.size();
+
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			if (c->accessibleName() == "On which machine")
+				where = c;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Let in")
+				let = b;
+		who = v.findChild<QLineEdit *>();
+		CHECK(where && who && let, "fixture: where, who and Let in");
+		if (where && who && let) {
+			where->setCurrentIndex(nas);
+			CHECK(v.refresh() && where->currentText() == "on nas", "a machine chosen is let go by a look");
+			nas_gone = true;
+			CHECK(v.refresh() && v.status().contains("\"on nas\", is not among yours"), "the machine chosen went, unsaid");
+			who->setText("dave");
+			let->click();
+			CHECK((int)added.size() == had && v.status() == "Choose on which machine.", "a rule for one machine was made for all of them");
+			nas_gone = false;
+			CHECK(v.refresh() && where->currentIndex() < 0, "one more look chose every machine by itself");
+			where->setCurrentIndex(nas);
+			let->click();
+			CHECK((int)added.size() == had + 1 && added.last() == "add rule look everything " M2 " login:dave" && v.end((int)v.count() - 1),
+			      "chosen again, the machine is not the one the rule is for");
+			added.removeLast();
+			where->setCurrentIndex(0);
+			who->clear();
+		}
 	}
 
 	/* A PROGRAM'S OWN PART, by both its names. */

@@ -55,6 +55,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_members->setAccessibleName(tr("Members"));
 	m_contacts = new fzn_combo_box(this);
 	m_contacts->setAccessibleName(tr("Contact to add"));
+	m_contacts->setPlaceholderText(tr("Choose a contact"));
 	m_add = new QPushButton(tr("Add"), this);
 	m_remove = new QPushButton(tr("Remove"), this);
 	m_make_admin = new QPushButton(tr("Make admin"), this);
@@ -115,6 +116,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_status);
 
 	connect(m_add, &QPushButton::clicked, [this]() { add_member(m_contacts->currentText()); });
+	connect(m_contacts, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) { enable(); });
 	/* TAKING SOMEBODY OUT, OR CHANGING WHO RUNS IT, ASKED BY PRESSING AGAIN
 	 * (sec 1720), as the conversations list asks the same acts (sec 1501):
 	 * the first press says what the second does, to whom. */
@@ -190,7 +192,7 @@ void fzn_group_view::set_group(const QString &name)
 		 * Leave armed in A left A at one press after a look at B. */
 		m_again = fzn_press_again();
 		m_members->clear();
-		m_contacts->clear();
+		fzn_forget_choice(m_contacts);
 		m_members->setAccessibleName(tr("Members"));
 		m_admin = false;
 		m_earlier_known = false;
@@ -243,7 +245,6 @@ bool fzn_group_view::refresh()
 	 * unmarked. */
 	const bool watered = fzn_rpc_group_water(&m_rpc->c, group.constData(), (size_t)group.size(), &show) == FZN_RPC_OK;
 	qtkit_keep_place member_place(m_members, 0, ROLE_NAME);
-	const QString contact_chosen = m_contacts->currentText();
 	m_members->clear();
 	QSet<QString> in;
 	for (i = 0; i < show.member_count; i++) {
@@ -284,22 +285,21 @@ bool fzn_group_view::refresh()
 	/* THE CONTACTS TO ADD, PUT BACK ONLY WHEN THEY DIFFER and never while
 	 * their list is open (sec 1989, as sec 1735's choosers): a host's poll
 	 * that cleared and filled them closed the list a person had open, or
-	 * moved the name they pointed at. The one chosen is kept by name. */
+	 * moved the name they pointed at. The one chosen is kept by name; gone, or
+	 * just added, none is (sec 2199), where Add was then aimed at the next. */
 	{
 		QList<qtkit_combo_item> items;
-		int at = -1;
 
 		for (i = 0; i < peers.count; i++) {
 			QString name = QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len);
 			/* ONLY AN ACTIVE CONTACT JOINS: a suspended or retired one is
 			 * listed with its state (sec 1118), and the node would refuse it. */
-			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE && !in.contains(name)) {
-				if (name == contact_chosen)
-					at = items.size();
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE && !in.contains(name))
 				items.append({ name, QVariant() });
-			}
 		}
-		(void)qtkit_fill_combo(m_contacts, items, at < 0 && !items.isEmpty() ? 0 : at);
+		const QSignalBlocker quiet(m_contacts); /* enable() below, once the rest is read */
+
+		fzn_fill_choice(m_contacts, items);
 	}
 	/* HOW MANY, sec 1548: in the heading and to a screen reader, as
 	 * fuzzypickles' roster says "Members (n)". */
@@ -365,7 +365,7 @@ void fzn_group_view::enable()
 	const bool admin = item && item->data(ROLE_ADMIN).toBool();
 	/* WHO MAY CHANGE THE GROUP: an admin, of any member but this user -- a
 	 * contact by name, anybody else by key (sec 1985). */
-	m_add->setEnabled(m_admin && m_contacts->count());
+	m_add->setEnabled(m_admin && m_contacts->currentIndex() >= 0);
 	m_contacts->setEnabled(m_admin);
 	m_remove->setEnabled(m_admin && named);
 	m_make_admin->setEnabled(m_admin && named && !admin);
@@ -570,7 +570,7 @@ bool fzn_group_view::leave()
 	m_group.clear();
 	m_admin = false;
 	m_members->clear();
-	m_contacts->clear();
+	fzn_forget_choice(m_contacts);
 	enable();
 	return true;
 }

@@ -4,6 +4,7 @@
 #include <qtkit/qtkit_secret.h>
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
+#include "keep_place.h"
 #include <qtkit/qtkit_list.h>
 #include "phone_layout.h"
 #include "plain_label.h"
@@ -67,6 +68,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_what->addItem(tr("everything"));
 	m_where = new fzn_combo_box(this);
 	m_where->setAccessibleName(tr("On which machine"));
+	m_where->setPlaceholderText(tr("Choose a machine"));
 	m_where->addItem(tr("on every machine"));
 	m_until = new fzn_combo_box(this);
 	m_until->setAccessibleName(tr("For how long"));
@@ -121,7 +123,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	const auto let = [this]() {
 		const int level = m_level->currentIndex() == 3 ? FZN_RPC_RULE_NOTHING : m_level->currentIndex() + 1;
 
-		if (let_in(m_who->text(), level, m_where->currentIndex(), m_until->currentData().toLongLong()))
+		if (let_in(m_who->text(), level, place_chosen(), m_until->currentData().toLongLong()))
 			m_who->clear();
 	};
 	connect(m_let, &QPushButton::clicked, let);
@@ -211,8 +213,9 @@ bool fzn_rules_view::refresh()
 
 	/* A MACHINE BY THE NAME of the first host on it that has one. */
 	m_machines.clear();
-	if (fzn_rpc_machines(&m_rpc->c, machines.data(), machines.size(), &n) == FZN_RPC_OK
-	    && fzn_gui_sibling_list(&m_rpc->c, &siblings) == FZN_RPC_OK)
+	const bool read = fzn_rpc_machines(&m_rpc->c, machines.data(), machines.size(), &n) == FZN_RPC_OK
+	                  && fzn_gui_sibling_list(&m_rpc->c, &siblings) == FZN_RPC_OK;
+	if (read)
 		for (size_t i = 0; i < n && i < machines.size(); i++) {
 			const QString digits = QString::fromLatin1(machines[i].machine);
 			QString name;
@@ -235,14 +238,21 @@ bool fzn_rules_view::refresh()
 				m_machines.append({ digits, name });
 		}
 	{
+		/* THE MACHINE CHOSEN GONE, sec 2199: none is, and it is said. It fell
+		 * back to every machine, and a rule for one was made for them all. */
 		const QSignalBlocker quiet(m_where);
-		const QString chosen = m_where->currentData().toString();
+		QList<qtkit_combo_item> items;
+		QString gone;
 
-		m_where->clear();
-		m_where->addItem(tr("on every machine"));
+		items.append({ tr("on every machine"), QString() });
 		for (const auto &m : std::as_const(m_machines))
-			m_where->addItem(tr("on %1").arg(m.second.isEmpty() ? m.first : m.second), m.first);
-		m_where->setCurrentIndex(qMax(0, chosen.isEmpty() ? 0 : m_where->findData(chosen)));
+			items.append({ tr("on %1").arg(m.second.isEmpty() ? m.first : m.second), m.first });
+		/* Not answered, the list stands, and what is chosen is refused by
+		 * place_chosen() until it is read. */
+		if (read || m_rpc->c.answered)
+			fzn_fill_choice(m_where, items, &gone);
+		if (!gone.isEmpty())
+			m_status->setText(tr("The machine chosen, \"%1\", is not among yours any more. Choose where.").arg(gone));
 	}
 	{
 		const QSignalBlocker quiet(m_rules);
@@ -332,6 +342,22 @@ QString fzn_rules_view::machine_called(const QString &digits) const
 	return digits;
 }
 
+/* WHERE A RULE IS TO STAND: 0 every machine, else one in `m_machines`, by what
+ * is chosen and not its row, since an open list is not filled again; -1 none. */
+int fzn_rules_view::place_chosen() const
+{
+	const QString digits = m_where->currentData().toString();
+
+	if (m_where->currentIndex() < 0)
+		return -1;
+	if (digits.isEmpty())
+		return 0;
+	for (int i = 0; i < m_machines.size(); i++)
+		if (m_machines[i].first == digits)
+			return i + 1;
+	return -1;
+}
+
 int fzn_rules_view::from() const { return m_from->currentData().toInt(); }
 
 bool fzn_rules_view::start_from(int from)
@@ -373,6 +399,11 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 		m_status->setText(tr("Say who: a contact, or a name they log in by."));
 		return false;
 	}
+	/* NEVER WIDER THAN SAID: no machine chosen is not every machine. */
+	if (where < 0 || where > m_machines.size()) {
+		m_status->setText(tr("Choose on which machine."));
+		return false;
+	}
 	/* BY THEIR CARD, sec 1878: whose machine a new one is. */
 	if (who.startsWith(QLatin1String("FZC1:"))) {
 		const QByteArray card = who.simplified().remove(QLatin1Char(' ')).toUtf8();
@@ -394,7 +425,7 @@ bool fzn_rules_view::let_in(const QString &name, int level, int where, qint64 se
 		return false;
 	}
 	snprintf(r.who, sizeof r.who, "%s", principal.toUtf8().constData());
-	if (where > 0 && where <= m_machines.size()) {
+	if (where > 0) {
 		snprintf(r.machines[0], sizeof r.machines[0], "%s", m_machines[where - 1].first.toLatin1().constData());
 		r.machine_count = 1;
 	}

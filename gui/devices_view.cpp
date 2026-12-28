@@ -239,6 +239,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_look, &QPushButton::clicked, [this]() { look(); });
 	connect(m_look_timer, &QTimer::timeout, [this]() { show_found(); });
 	connect(m_join_found, &QPushButton::clicked, [this]() { join_found(m_found->currentRow()); });
+	connect(m_found, &QListWidget::currentRowChanged, [this](int row) { m_join_found->setEnabled(row >= 0); });
 	m_qr->hide();
 	select_waiting(-1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
@@ -668,8 +669,10 @@ int fzn_devices_view::show_found()
 	fit_rows(m_found);
 	m_found->setVisible(n > 0);
 	m_join_found->setVisible(n > 0);
-	if (n)
-		m_found->setCurrentRow(0);
+	/* ONE ALONE IS CHOSEN, and of several none, sec 2199: the first was, and whose
+	 * it is only its key says -- on a network of others', anybody's. */
+	m_found->setCurrentRow(n == 1 ? 0 : -1);
+	m_join_found->setEnabled(n == 1);
 	m_status->setText(n ? tr("Choose your host, check its key, and ask to join.")
 	                    : tr("No host on this network is letting devices find it. On the host, choose "
 	                         "\"Let a device on this network find this host\", then look again."));

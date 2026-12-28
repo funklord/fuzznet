@@ -55,6 +55,7 @@ public:
 	 * may carry a filter (sec 1482): `label:home` keeps what is labelled
 	 * home, `-kind:list` leaves lists out, any facet a store tags. */
 	bool search(const QString &words, const QString &with = QString());
+	bool search_chosen(); /* as its fields stand, which is what Search does */
 	/* The filter `text` carries, as the search takes it ("where label=home
 	 * not kind=list"), and the words left to search. */
 	static QString filter_of(const QString &text);

@@ -25,10 +25,11 @@ static int checks, failures;
 #define ME "1111111111111111111111111111111111111111111111111111111111111111"
 #define NAS "2222222222222222222222222222222222222222222222222222222222222222"
 #define NEW "3333333333333333333333333333333333333333333333333333333333333333"
+#define PHONE "5555555555555555555555555555555555555555555555555555555555555555"
 #define ATTIC "4444444444444444444444444444444444444444444444444444444444444444"
 
 static QStringList asked;
-static bool fetched, left_it, let_in, visited, attic, refuses;
+static bool fetched, left_it, let_in, visited, attic, refuses, nas_gone;
 static int ending;
 
 static QByteArray at_nas(const QByteArray &l)
@@ -78,7 +79,7 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 	} else if (l == "get identity") {
 		r = "ok " ME " " ME;
 	} else if (l.startsWith("list sibling")) {
-		r = "ok 1 0 " NAS ",10.0.0.2:4000,paired,3,nas";
+		r = nas_gone ? "ok 1 0 " PHONE ",10.0.0.4:4000,paired,3,phone" : "ok 1 0 " NAS ",10.0.0.2:4000,paired,3,nas";
 	} else if (l.startsWith("list visited")) {
 		QByteArrayList rows;
 
@@ -140,6 +141,17 @@ int main(int argc, char **argv)
 	      "why a machine will not say is not said");
 	refuses = false;
 
+	/* THE ONE CHOSEN GONE FROM ONE'S DEVICES, sec 2199: the next in the list is not
+	 * chosen for it, nor is anything asked of that one. */
+	nas_gone = true;
+	asked.clear();
+	CHECK(v.refresh() && v.machines() == QStringList{ "phone" } && v.next_text().isEmpty() && v.status().startsWith("\"nas\" is no longer among")
+	              && !v.next() && asked.filter("at " PHONE).isEmpty(),
+	      "the machine chosen went, and the button was for another");
+	nas_gone = false;
+	CHECK(v.refresh() && v.next_text().isEmpty(), "one more look chose a machine by itself");
+	v.choose(0);
+
 	/* LOOKED AT, and what it alone has brought here. */
 	CHECK(v.next() && v.busy() && until([&] { return v.status().contains("Still only on nas"); }), "what is lacking is not said");
 	CHECK(v.status().contains("files (1), notes shared (2)") && fetched, "what is lacking is not named, or not brought");
@@ -147,6 +159,17 @@ int main(int argc, char **argv)
 	CHECK(until([&] { return !v.busy(); }) && v.next_text() == "Move it out now" && !left_it && v.status().contains("has everything of yours"),
 	      "it went unasked, or never could");
 	CHECK(!asked.contains("remove contact " ME), "a machine had this device do what no machine should ask");
+
+	/* READ AGAIN by the host, sec 2199: what was found stands. And the place it was
+	 * to go to gone, it goes nowhere until one is chosen. */
+	attic = true;
+	CHECK(v.refresh() && v.next_text() == "Move it out now", "a page read again forgot that the machine is ready");
+	v.set_beside(1);
+	attic = false;
+	CHECK(v.refresh() && v.status().startsWith("The place chosen, \"beside attic\", is no longer there") && !v.next() && !left_it,
+	      "the place chosen went, and the machine was sent elsewhere");
+	CHECK(v.refresh() && !v.next() && !left_it && v.status() == "Choose where it goes.", "one more look sent it elsewhere");
+	v.set_beside(0);
 
 	/* MOVED OUT: said yes to as a contact, logged in to, and the one now chosen. */
 	CHECK(v.next() && left_it && v.busy(), "it did not go");

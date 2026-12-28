@@ -5,6 +5,7 @@
 #include "catalog_rows.h"
 #include "combo.h"
 #include "compact.h"
+#include "keep_place.h"
 #include "long_work.h"
 #include "phone_layout.h"
 #include "plain_label.h"
@@ -38,6 +39,7 @@ extern "C" {
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QTableView>
 #include <QTableWidget>
@@ -100,6 +102,7 @@ struct fzn_gui_catalog {
 	fzn_file_catalog_err_t opened = FZN_FILE_CATALOG_OK;
 	uint64_t latest = 0;
 	bool listed = false;
+	QSet<uint64_t> want; /* the versions chosen before a listing, not read yet */
 	QString unanswered; /* what the node last refused to list, said once */
 	bool counting = false;
 
@@ -432,6 +435,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_revoke->hide();
 	m_grant_host = new fzn_combo_box(m_hosts_box);
 	m_grant_host->setAccessibleName(tr("The device that may copy them"));
+	m_grant_host->setPlaceholderText(tr("Choose"));
 	m_grant_host->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_grant_host->setMinimumContentsLength(10);
 	m_grant_root = new QLineEdit(m_hosts_box);
@@ -442,6 +446,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	pull_note->setWordWrap(true);
 	m_pull_host = new fzn_combo_box(m_hosts_box);
 	m_pull_host->setAccessibleName(tr("The device to copy versions from"));
+	m_pull_host->setPlaceholderText(tr("Choose"));
 	m_pull_host->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_pull_host->setMinimumContentsLength(10);
 	m_pull_root = new QLineEdit(m_hosts_box);
@@ -564,11 +569,11 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		if (!rows.isEmpty())
 			(void)take_back(rows.first().row());
 	});
-	connect(m_grant, &QPushButton::clicked, [this]() { (void)grant(m_grant_host->currentIndex(), m_grant_root->text()); });
+	connect(m_grant, &QPushButton::clicked, [this]() { (void)grant(host_chosen(m_grant_host), m_grant_root->text()); });
 	connect(m_pull, &QPushButton::clicked, [this]() {
 		const QString into = QFileDialog::getExistingDirectory(this, tr("Copy the versions into"));
 		if (!into.isEmpty())
-			(void)pull(m_pull_host->currentIndex(), m_pull_root->text(), into);
+			(void)pull(host_chosen(m_pull_host), m_pull_root->text(), into);
 	});
 	connect(m_pull_stop, &QPushButton::clicked, [this]() { (void)stop_pull(); });
 	connect(m_pull_timer, &QTimer::timeout, [this]() { tick(); });
@@ -673,10 +678,9 @@ void fzn_catalog_view::read_node()
 		log(tr("The node did not list its grants: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		m_on->grants.clear();
 	}
-	const auto were = m_on->hosts;
-
 	m_on->hosts.clear();
-	if (fzn_gui_sibling_list(&m_rpc->c, &siblings) == FZN_RPC_OK)
+	const bool listed = fzn_gui_sibling_list(&m_rpc->c, &siblings) == FZN_RPC_OK;
+	if (listed)
 		for (size_t i = 0; i < siblings.count; i++) {
 			fzn_gui_catalog::host h;
 			const auto &e = siblings.entries[i];
@@ -686,27 +690,31 @@ void fzn_catalog_view::read_node()
 			m_on->hosts.append(h);
 		}
 	/* THE HOST CHOSEN KEPT, by its key; and with the same hosts a chooser is
-	 * not touched, which may stand open. */
-	const auto same = [](const fzn_gui_catalog::host &a, const fzn_gui_catalog::host &b) {
-		return a.name == b.name && !memcmp(a.key, b.key, 32);
-	};
-	if (!std::equal(were.begin(), were.end(), m_on->hosts.begin(), m_on->hosts.end(), same)) {
+	 * not touched, or its open list would be closed by every poll. Gone, none
+	 * is chosen (sec 2199): the next device was let copy everything instead.
+	 * Not answered, the list stands, and host_chosen() finds none until it is. */
+	if (listed || m_rpc->c.answered) {
+		QList<qtkit_combo_item> items;
+
+		for (const auto &h : std::as_const(m_on->hosts))
+			items.append({ h.name, hex_of(h.key) });
 		for (QComboBox *c : { m_grant_host, m_pull_host }) {
 			const QSignalBlocker quiet(c);
-			const int was = c->currentIndex();
-			int at = 0;
 
-			c->clear();
-			for (const auto &h : std::as_const(m_on->hosts)) {
-				if (was >= 0 && was < (int)were.size() && !memcmp(h.key, were[was].key, 32))
-					at = c->count();
-				c->addItem(h.name);
-			}
-			c->setCurrentIndex(at);
+			fzn_fill_choice(c, items);
 		}
 	}
 	fill_grants();
 	find_pull();
+}
+
+/* THE HOST A CHOOSER STANDS ON, its place in hosts(); -1 for none. */
+int fzn_catalog_view::host_chosen(const QComboBox *chooser) const
+{
+	for (int i = 0; chooser->currentIndex() >= 0 && i < m_on->hosts.size(); i++)
+		if (chooser->currentData().toString() == hex_of(m_on->hosts[i].key))
+			return i;
+	return -1;
 }
 
 void fzn_catalog_view::fill_grants()
@@ -865,6 +873,13 @@ bool fzn_catalog_view::refresh()
 		for (const auto &g : m_on->grants)
 			all << QString::fromUtf8(g.store);
 		all << m_on->extra;
+		/* THE ONE SHOWN STAYS, sec 2199: known by its watcher alone, it left the
+		 * list as "Stop watching" was pressed, and another store was shown, whose
+		 * versions "Restore..." then took. */
+		if (!was.isEmpty() && !all.contains(was)) {
+			m_on->extra << was;
+			all << was;
+		}
 		all.removeDuplicates();
 		QStringList now;
 
@@ -935,6 +950,17 @@ void fzn_catalog_view::list_versions(bool news)
 	const QString dir = store();
 	fzn_file_catalog_err_t err;
 
+	/* THE VERSIONS CHOSEN, CHOSEN AGAIN as they are read (sec 2199): a store read
+	 * anew had its newest chosen, whatever stood there before. */
+	if (m_on->listed && m_on->dir == dir) {
+		if (!m_on->reading && !m_on->all.isEmpty())
+			m_on->want.clear(); /* else as they were: the store was away */
+		for (const QModelIndex &i : m_versions->selectionModel()->selectedRows())
+			if (i.row() < m_on->all.size())
+				m_on->want.insert(m_on->all[i.row()].number);
+	} else {
+		m_on->want.clear();
+	}
 	news = news && m_on->open && m_on->dir == dir;
 	m_on->relist = false;
 	m_on->read->cancel();
@@ -1114,9 +1140,12 @@ next:
 	/* A ROW PUT IN moves those below with what is chosen of them. */
 	m_versions->insertRow(on->at);
 	version_row(m_versions, on->at, on->all[on->at]);
-	on->at++;
-	if (on->all.size() == 1)
+	if (on->want.remove(on->all[on->at].number))
+		m_versions->selectionModel()->select(m_versions->model()->index(on->at, 0),
+		                                     QItemSelectionModel::Select | QItemSelectionModel::Rows);
+	else if (on->all.size() == 1 && on->want.isEmpty())
 		m_versions->selectRow(0);
+	on->at++;
 	on->next--;
 	m_progress->setValue((int)qMin<uint64_t>(++on->done, INT32_MAX));
 	return FZN_WORK_MORE;
@@ -2099,8 +2128,10 @@ bool fzn_catalog_view::grant(int host, const QString &root)
 {
 	const QString of = root.trimmed().isEmpty() ? m_on->root : QDir::cleanPath(root.trimmed());
 
-	if (host < 0 || host >= m_on->hosts.size())
+	if (host < 0 || host >= m_on->hosts.size()) {
+		say(tr("Choose the device that may copy them."));
 		return false;
+	}
 	if (of.isEmpty() || !of.startsWith(QLatin1Char('/'))) {
 		say(tr("Name the folder whose versions it may copy, from /."));
 		return false;
@@ -2139,8 +2170,12 @@ bool fzn_catalog_view::pull(int host, const QString &root, const QString &into)
 {
 	const QString of = QDir::cleanPath(root.trimmed()), to = QDir::cleanPath(into);
 
-	if (host < 0 || host >= m_on->hosts.size() || m_on->pulling)
+	if (m_on->pulling)
 		return false;
+	if (host < 0 || host >= m_on->hosts.size()) {
+		m_pull_status->setText(tr("Choose the device to copy them from."));
+		return false;
+	}
 	if (!of.startsWith(QLatin1Char('/'))) {
 		m_pull_status->setText(tr("Name the folder on %1, from /.").arg(m_on->hosts[host].name));
 		return false;

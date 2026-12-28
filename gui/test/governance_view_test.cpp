@@ -69,6 +69,7 @@ static struct {
 	int x_votes;
 	int shared_machine;
 	int staged_left;
+	int confirmed; /* every re-key confirmed, sec 2199 */
 	int no_phone; /* the phone gone from this user's hosts, sec 2025 */
 	QStringList asked;
 } node;
@@ -124,7 +125,7 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 		for (i = from; i < 3 && i < from + 2; i++)
 			out += QStringLiteral(" %1>%2,%3")
 			               .arg(QLatin1String(i == 0 ? DEV_X : DEV_Y), QLatin1String(NEW_X),
-			                    QLatin1String(i == 2 ? "counting" : "waiting"));
+			                    QLatin1String(i == 2 || node.confirmed ? "counting" : "waiting"));
 		return say(reply, cap, out);
 	}
 	if (line == QLatin1String("list staged"))
@@ -395,6 +396,13 @@ int main(int argc, char **argv)
 	              && view.votes_status().contains(QLatin1String("withdrawn")),
 	      "this host's vote was not withdrawn from the row's key, or not counted after");
 
+	/* ---- THE RE-KEY CHOSEN, by its key and not its words, which change as it is
+	 * confirmed (sec 2199). */
+	view.select(view.successions_list(), 0);
+	node.confirmed = 1;
+	CHECK(view.refresh() && view.successions_list()->currentRow() == 0, "a re-key confirmed elsewhere was let go of");
+	node.confirmed = 0;
+
 	/* ---- A RE-KEY AND A STAGED CHANGE CONFIRMED BY THEIR ROWS. */
 	view.select(view.successions_list(), 0);
 	CHECK(view.confirm_succession()
@@ -451,8 +459,19 @@ int main(int argc, char **argv)
 		              && view.successions_status()
 		                         == QLatin1String("phone is no longer among your devices; nothing was replaced."),
 		      "the phone asked about went in a refresh, and Replace acted on the device the chooser fell to");
+		/* AND NONE IS CHOSEN FOR IT, sec 2199. */
+		view.ask_replace();
+		CHECK(!view.replace_asked() && view.successions_status().startsWith(QLatin1String("Choose the device lost")),
+		      "the phone gone, another device was offered to be replaced");
 		node.no_phone = 0;
 		CHECK(view.refresh() || true, "fixture: the phone back");
+		/* A LOOK NOT ANSWERED takes no choice away. */
+		view.choose_replaced(1, 0);
+		node.silent = 1;
+		CHECK(!view.refresh(), "fixture: one look not answered");
+		node.silent = 0;
+		view.ask_replace();
+		CHECK(view.replace_asked(), "one look not answered, the phone was no longer chosen");
 	}
 	node.y_in_charge = 1;
 	/* ---- THE ROOTS BY NAME (sec 1980): the tablet as the votes say it, the

@@ -2,6 +2,7 @@
 #include "apart_view.h"
 #include "answer_near.h"
 #include "combo.h"
+#include "keep_place.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -32,6 +33,18 @@ struct fzn_gui_apart {
 	bool on = false, ending = false;
 	fzn_rpc_apart_t kept; /* how the one chosen stands, where it was asked */
 	QString was;
+	QString looked; /* the one `kept` and `move` are of */
+
+	/* WHERE THE ONE CHOSEN IS in `all`, by its key; -1 for none. */
+	int at_of(const QComboBox *chooser) const
+	{
+		const QString key = chooser->currentIndex() < 0 ? QString() : chooser->currentData().toString();
+
+		for (int i = 0; !key.isEmpty() && i < all.size(); i++)
+			if (all[i].key == key)
+				return i;
+		return -1;
+	}
 };
 
 /* WHAT A MACHINE SAYS IS LACKING, in this person's language: its words are the node's. */
@@ -86,6 +99,8 @@ fzn_apart_view::fzn_apart_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_machine->setAccessibleName(tr("Which machine"));
 	m_beside = new fzn_combo_box(this);
 	m_beside->setAccessibleName(tr("Where it goes"));
+	m_machine->setPlaceholderText(tr("Choose a machine"));
+	m_beside->setPlaceholderText(tr("Choose where it goes"));
 	m_next = new QPushButton(this);
 	m_back = new QPushButton(tr("Take it back"), this);
 	m_end = new QPushButton(tr("Let go of what it kept..."), this);
@@ -131,8 +146,8 @@ bool fzn_apart_view::refresh()
 {
 	fzn_gui_siblings siblings;
 	std::vector<fzn_rpc_visited_t> visited;
-	const int was = m_machine->currentIndex();
-	const QString chosen = was >= 0 && was < m_on->all.size() ? m_on->all[was].key : QString();
+	QString gone, place_gone;
+	const bool ready = m_on->move.at == FZN_RPC_APART_READY;
 
 	if (m_on->on)
 		return true;
@@ -155,33 +170,45 @@ bool fzn_apart_view::refresh()
 		                   v.name[0] ? QString::fromUtf8(v.name) : QString::fromUtf8(v.where), false });
 	{
 		const QSignalBlocker one(m_machine), two(m_beside);
-		const QString place = m_beside->currentData().toString();
+		QList<qtkit_combo_item> machines, places;
 
-		m_machine->clear();
-		m_beside->clear();
-		m_beside->addItem(tr("to a place of its own"));
+		places.append({ tr("to a place of its own") });
 		for (const auto &m : std::as_const(m_on->all)) {
-			m_machine->addItem(m.own ? m.name : tr("%1, where you log in").arg(m.name), m.key);
+			machines.append({ m.own ? m.name : tr("%1, where you log in").arg(m.name), m.key });
 			if (!m.own)
-				m_beside->addItem(tr("beside %1").arg(m.name), m.key);
+				places.append({ tr("beside %1").arg(m.name), m.key });
 		}
-		m_machine->setCurrentIndex(qMax(m_on->all.isEmpty() ? -1 : 0, chosen.isEmpty() ? 0 : m_machine->findData(chosen)));
-		m_beside->setCurrentIndex(qMax(0, place.isEmpty() ? 0 : m_beside->findData(place)));
+		/* Not answered, both stand, and at_of() finds none it cannot name. */
+		if (m_rpc->c.answered) {
+			fzn_fill_choice(m_machine, machines, &gone);
+			fzn_fill_choice(m_beside, places, &place_gone);
+		}
 	}
 	look();
+	/* GONE, AND SAID, sec 2199: what this view does to a machine, and where it
+	 * puts it, is never done to the next in the list. */
+	if (!gone.isEmpty())
+		m_status->setText(tr("\"%1\" is no longer among your devices and the machines you log in at, so none is chosen.").arg(gone));
+	else if (ready && !place_gone.isEmpty())
+		m_status->setText(tr("The place chosen, \"%1\", is no longer there. Choose where it goes.").arg(place_gone));
 	return true;
 }
 
 /* HOW THE ONE CHOSEN STANDS: asked of a machine they log in at, as it may hold what it kept. */
 void fzn_apart_view::look()
 {
-	const int i = m_machine->currentIndex();
+	const int i = m_on->at_of(m_machine);
+	const QString key = i < 0 ? QString() : m_on->all[i].key;
 
 	if (m_on->on)
 		return;
 	memset(&m_on->kept, 0, sizeof m_on->kept);
-	memset(&m_on->move, 0, sizeof m_on->move);
-	if (i >= 0 && i < m_on->all.size() && !m_on->all[i].own && isVisible()
+	/* WHAT WAS FOUND OF THE SAME MACHINE STANDS, sec 2199: a host that reads the
+	 * page again took "Move it out now" away as it was read. */
+	if (key != m_on->looked || (i >= 0 && !m_on->all[i].own))
+		memset(&m_on->move, 0, sizeof m_on->move);
+	m_on->looked = key;
+	if (i >= 0 && !m_on->all[i].own && isVisible()
 	    && fzn_rpc_init_at(&m_on->there, &m_on->at, &m_rpc->c, m_on->all[i].key.toLatin1().constData()) == FZN_RPC_OK
 	    && fzn_rpc_apart(&m_on->there, &m_on->kept) != FZN_RPC_OK)
 		memset(&m_on->kept, 0, sizeof m_on->kept);
@@ -191,8 +218,8 @@ void fzn_apart_view::look()
 /* THE BUTTONS THAT MEAN SOMETHING NOW. */
 void fzn_apart_view::shown()
 {
-	const int i = m_machine->currentIndex();
-	const bool any = i >= 0 && i < m_on->all.size(), own = any && m_on->all[i].own;
+	const int i = m_on->at_of(m_machine);
+	const bool any = i >= 0, own = any && m_on->all[i].own;
 	const bool ready = m_on->move.at == FZN_RPC_APART_READY;
 
 	m_none->setVisible(m_on->all.isEmpty());
@@ -213,9 +240,9 @@ void fzn_apart_view::set_beside(int place) { m_beside->setCurrentIndex(place); }
 
 bool fzn_apart_view::next()
 {
-	const int i = m_machine->currentIndex();
+	const int i = m_on->at_of(m_machine);
 
-	if (i < 0 || i >= m_on->all.size() || !m_on->all[i].own)
+	if (i < 0 || !m_on->all[i].own)
 		return false;
 	const QString name = m_on->all[i].name;
 	if (m_on->move.at != FZN_RPC_APART_READY) {
@@ -233,6 +260,10 @@ bool fzn_apart_view::next()
 		return true;
 	}
 	/* MOVED OUT, by a code of the one it is to stand beside. */
+	if (m_beside->currentIndex() < 0) {
+		m_status->setText(tr("Choose where it goes."));
+		return false;
+	}
 	char code[512] = "";
 	const QString beside = m_beside->currentData().toString();
 
@@ -323,9 +354,9 @@ void fzn_apart_view::tick()
 
 bool fzn_apart_view::take_back()
 {
-	const int i = m_machine->currentIndex();
+	const int i = m_on->at_of(m_machine);
 
-	if (m_on->on || !has_left())
+	if (m_on->on || i < 0 || !has_left())
 		return false;
 	const QByteArray key = m_on->all[i].key.toLatin1();
 	const QString name = m_on->all[i].name;
@@ -344,9 +375,9 @@ bool fzn_apart_view::take_back()
 
 bool fzn_apart_view::let_go()
 {
-	const int i = m_machine->currentIndex();
+	const int i = m_on->at_of(m_machine);
 
-	if (m_on->on || !has_left())
+	if (m_on->on || i < 0 || !has_left())
 		return false;
 	m_on->name = m_on->all[i].name;
 	if (!m_again.confirmed(m_on->all[i].key)) {
