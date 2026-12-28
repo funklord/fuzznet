@@ -124,6 +124,15 @@ typedef struct fzn_journal {
 	int (*refuse)(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
 	              const uint8_t id[FZN_RECORD_ID_LEN]);
 	void *refuse_ctx;
+	/* WHETHER A RECORD OF THE STORE IS OFFERED to another host, NULL for every one: 0 for
+	 * one that was changed there, which the other refuses by its signature, and with it
+	 * what the answer carries after it. */
+	int (*offers)(void *ctx, fzn_record_t rec);
+	void *offers_ctx;
+	/* ONE THAT SAYS NOTHING IS HERE WAS TAKEN IN, sec 2178 (`fzn_record_nothing`), for whoever
+	 * asks another host for the record. NULL for nobody. */
+	void (*lost)(void *ctx, fzn_record_t rec);
+	void *lost_ctx;
 } fzn_journal_t;
 
 /*
@@ -192,6 +201,9 @@ fzn_journal_err_t fzn_journal_admit(fzn_journal_t *journal,
  * FORK for a record whose `prev` is not the head, and for a second, different
  * record at the head's own sequence; neither moves anything. A stream whose
  * head is not known (anchored part way) takes its first record's word.
+ *
+ * AN ID NOT KNOWN (`record/record.h`), which only a record that says nothing is here has
+ * or names, is no fork: the next is then taken at its word, as after an anchor.
  *
  * WHAT THIS CANNOT SEE is a different record at a sequence below the head:
  * the journal keeps one id, not the stream. Holding the records is

@@ -307,6 +307,34 @@ static void test_a_follower_learns_the_chain(void)
 	}
 }
 
+/* ONE THAT SAYS IT IS LOST, sec 2178, sent to a host whose store has the record and whose journal
+ * is not that far: the stream goes on, and what is there is not written over. */
+static void test_a_lost_one_over_the_true_one(void)
+{
+	static struct host a, b;
+	uint8_t ids[3][FZN_RECORD_ID_LEN], w[FZN_PUBKEY_LEN], buf[FZN_RECORD_MAX_LEN];
+	fzn_exchange_tally_t t;
+	fzn_record_t r;
+	size_t len = 0;
+
+	host_init(&a);
+	host_init(&b);
+	key(w, 0x41);
+	CHECK(hold_chain(&a, 0x41, 3, ids) && hold_chain(&b, 0x41, 3, ids), "fixture: both hold three");
+	signing_as = 0x41;
+	CHECK(fzn_record_sign_nothing(w, 1u, FZN_RECORD_LOST, 2u, ids[1], ids[0], 102u, NULL, 0u, &SIGN, buf, sizeof(buf), &len)
+	                      == FZN_RECORD_OK
+	              && mem_put(&a, w, 1u, 2u, buf, len),
+	      "fixture: A lost the second");
+	fzn_journal_init(&b.journal, b.entries, 8);
+	CHECK(fzn_journal_anchor(&b.journal, w, 1u, 0) == FZN_JOURNAL_OK
+	              && fzn_exchange_pull(&b.journal, &b.store, &SIGN, &HASH, 64u, ask, &a, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && t.learned == 3u && !t.forks && fzn_journal_next(&b.journal, w, 1u) == 4u,
+	      "a stream with one that is lost is not taken whole");
+	CHECK(fzn_record_store_get(&b.store, w, 1u, 2u, buf, sizeof(buf), &r) == FZN_RECORD_STORE_OK && !fzn_record_nothing(r),
+	      "a record is let go for one that says it is lost");
+}
+
 /* THE PUSH, sec 512. The taker answers a digest as any server does, and
  * takes a PUSH through `fzn_exchange_take_push`. */
 static int push_ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *out,
@@ -1126,6 +1154,7 @@ int main(void)
 	test_an_empty_digest();
 	test_a_push();
 	test_a_follower_learns_the_chain();
+	test_a_lost_one_over_the_true_one();
 	test_a_fork_and_a_forgery();
 	test_a_lying_server();
 	test_a_digest_of_several_pages();

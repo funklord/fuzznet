@@ -26,20 +26,9 @@ struct fzn_journal_place_row {
 	u8   before[32];                 // the id of the record before `at`
 }
 
-// RECORDS OF THIS HOST'S OWN THAT BROKE, `n` of them from `from`, waiting to be given back.
-struct fzn_journal_place_break {
-	u32  stream;
-	u64  from;
-	u64  n;
-	u8   before[32];                 // the id of the record before the first
-	u8   said [max = 1];             // the log has it
-}
-
 struct fzn_journal_place_file {
 	u8   version [must_eq = 1];
 	u32  count [max = 16777216];     // FZN_JOURNAL_PLACES_MAX, 1 << 24
 	fzn_journal_place_row rows[count];
-	u32  n_breaks [max = 16777216];  // FZN_JOURNAL_PLACES_MAX too
-	fzn_journal_place_break breaks[n_breaks];
 	u8   signature[64];
 }

@@ -1,0 +1,31 @@
+// Which records are lost here, project.md sec 2178. node/journal_lost.c writes and
+// reads the file through the code situ generates from this; `_record`, so the
+// generated file's name meets no source's.
+//
+// What the schema says and the generated code checks: the version, the count's
+// bound, the flag and the file exactly its length. What it cannot say:
+// `signature` is this host's own, over a hash of everything before it; and an id of
+// 32 bytes 255 is one that is not known (FZN_RECORD_ID_UNKNOWN).
+
+target buffer;
+endian big;
+
+struct fzn_journal_lost_row {
+	u8   key[32];                    // whose stream
+	u32  stream;
+	u64  at;                         // where the stream says that nothing is here
+	u64  seq;                        // the number the record had
+	u8   id[32];                     // its id
+	u8   before[32];                 // the id of the one before it
+	u64  when;                       // not written after this, milliseconds
+	u8   gone [max = 1];             // put aside at a mending, and lost there
+	u64  found;                      // when it was, seconds, and when the person
+	u64  said;                       // was told, 0 for not yet
+}
+
+struct fzn_journal_lost_file {
+	u8   version [must_eq = 1];
+	u32  count [max = 16777216];     // FZN_JOURNAL_LOST_MAX, 1 << 24
+	fzn_journal_lost_row rows[count];
+	u8   signature[64];
+}

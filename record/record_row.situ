@@ -24,7 +24,7 @@ endian big;
 struct fzn_record {
 	authenticated body {
 		u8  version [must_eq = 1];   // FZN_RECORD_OFF_VERSION 0 (FZN_SIGNED_VERSION)
-		u8  object  [must_eq = 130]; // FZN_RECORD_OFF_OBJECT  1 (FZN_OBJECT_RECORD)
+		u8  object;              // FZN_RECORD_OFF_OBJECT     1 (FZN_OBJECT_RECORD, or _NOTHING)
 		u8  issuer[32];          // FZN_RECORD_OFF_ISSUER     2  (FZN_PUBKEY_LEN)
 		u8  subject[32];         // FZN_RECORD_OFF_SUBJECT    34 (FZN_SUBJECT_LEN)
 		u32 stream;              // FZN_RECORD_OFF_STREAM     66
@@ -49,3 +49,40 @@ when fzn_record.seq == 0
 when fzn_record.seq == 1 && sum(fzn_record.prev) != 0
 	refuse first_names_a_predecessor
 	"the first record of a stream names a predecessor";
+
+// ONE THAT SAYS NOTHING IS HERE, sec 2178, has the same layout under a tag of its
+// own, 156 (FZN_OBJECT_NOTHING), and kinds of its own, 0xffffff01 on: lost, where
+// the record stood; gone, one that was put aside and lost; a bridge over those lost.
+when fzn_record.object != 130 && fzn_record.object != 156
+	refuse not_a_record
+	"another signed object";
+when fzn_record.object == 156 && (fzn_record.kind < 0xffffff01 || fzn_record.kind > 0xffffff03)
+	refuse nothing_of_no_kind
+	"a record that says nothing is here, of no kind known";
+when fzn_record.object == 156 && fzn_record.kind == 0xffffff01 && fzn_record.body_len != 0
+	refuse lost_with_a_body
+	"a record said to be lost says more";
+when fzn_record.object == 156 && fzn_record.kind == 0xffffff02 && fzn_record.body_len != 40
+	refuse gone_length
+	"a record put aside and lost is not said whole";
+when fzn_record.object == 156 && fzn_record.kind == 0xffffff03 && fzn_record.body_len != 48
+	refuse bridge_length
+	"a bridge over records lost is not said whole";
+// 32 bytes of 255 are an id not known: only one of those may name such.
+when fzn_record.object == 130 && sum(fzn_record.prev) == 8160
+	refuse names_an_unknown
+	"a record names a predecessor that is not known";
+
+// The body of one gone: the number the record had, and the id of the one before it.
+struct fzn_record_gone {
+	u64 seq;
+	u8  before[32];
+}
+
+// The body of a bridge: the first and the last of those lost, and the id of the one
+// before the first. The last one's own id is the record's subject.
+struct fzn_record_bridge {
+	u64 from;
+	u64 last;
+	u8  before[32];
+}

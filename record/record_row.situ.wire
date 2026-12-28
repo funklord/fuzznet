@@ -20,7 +20,7 @@ target buffer
 
 struct fzn_record size=188..700
   @0x0000   1         u8         version  must_eq=1
-  @0x0001   1         u8         object  must_eq=130
+  @0x0001   1         u8         object
   @0x0002   32        u8         issuer  big
   @0x0022   32        u8         subject  big
   @0x0042   4         u32        stream  big
@@ -32,5 +32,20 @@ struct fzn_record size=188..700
   @0x007c   0..512    u8         content  sized-by=body_len
   ~         64        u8         signature
   signature covers: body body_len content issued_at issuer kind object prev seq stream subject version
+  fzn_record refuses: bridge_length when fzn_record.object == 156 && fzn_record.kind == 0xffffff03 && fzn_record.body_len != 48
   fzn_record refuses: first_names_a_predecessor when fzn_record.seq == 1 && sum(fzn_record.prev) != 0
+  fzn_record refuses: gone_length when fzn_record.object == 156 && fzn_record.kind == 0xffffff02 && fzn_record.body_len != 40
+  fzn_record refuses: lost_with_a_body when fzn_record.object == 156 && fzn_record.kind == 0xffffff01 && fzn_record.body_len != 0
+  fzn_record refuses: names_an_unknown when fzn_record.object == 130 && sum(fzn_record.prev) == 8160
+  fzn_record refuses: not_a_record when fzn_record.object != 130 && fzn_record.object != 156
+  fzn_record refuses: nothing_of_no_kind when fzn_record.object == 156 && (fzn_record.kind < 0xffffff01 || fzn_record.kind > 0xffffff03)
   fzn_record refuses: seq_zero when fzn_record.seq == 0
+
+struct fzn_record_bridge size=48
+  @0x0000   8         u64        from  big
+  @0x0008   8         u64        last  big
+  @0x0010   32        u8         before  big
+
+struct fzn_record_gone size=40
+  @0x0000   8         u64        seq  big
+  @0x0008   32        u8         before  big

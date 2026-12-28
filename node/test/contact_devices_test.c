@@ -1564,6 +1564,20 @@ static void test_a_contacts_act_log(void)
 		                         == FZN_CONTACT_DEVICE_OK
 		              && judged(&d, NULL) == 0,
 		      "a device fell with a host's spine entry between its grant and the line");
+		/* AND ONE THAT SAYS IT IS LOST, sec 2178: what was before it is A's word, as an entry's. */
+		memset(rows, 0, sizeof(rows));
+		memset(&mid_spine, 0, sizeof(mid_spine));
+		signing_as = other[0];
+		CHECK(fzn_record_sign_nothing(other, 1u, FZN_RECORD_LOST, 2u, id[1], id[0], 102u, NULL, 0u, &SIGN, mid_spine.bytes,
+		                              sizeof(mid_spine.bytes), &mid_spine.len)
+		                      == FZN_RECORD_OK
+		              && fzn_revocation_store_init(&rs, e, 4u) == FZN_CHAIN_OK
+		              && fzn_contact_revocation_take(&rs, &STORE, owner, &member, rec, &SIGN, &HASH) == FZN_CONTACT_DEVICE_OK
+		              && fzn_contact_act_keep(&STORE, &HASH, &SIGN, owner, other, 1u, &spine) == FZN_CONTACT_DEVICE_OK
+		              && fzn_contact_act_keep(&STORE, &HASH, &SIGN, owner, other, 1u, &mid_spine) == FZN_CONTACT_DEVICE_OK
+		              && fzn_contact_act_keep(&STORE, &HASH, &SIGN, owner, other, 1u, &late_grant) == FZN_CONTACT_DEVICE_OK,
+		      "fixture: a lost one between");
+		CHECK(judged(&d, NULL) == 0, "a device fell with a lost act between its grant and the line");
 	}
 
 	/* A REMOVED ROOT, sec 783: R2 adds and is removed with a line at its

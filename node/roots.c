@@ -810,6 +810,7 @@ struct lost_walk {
 	uint64_t since_ms;
 	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
 	size_t seen, dropped, removals;
+	int at_line; /* the last one looked at was past it */
 };
 
 static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
@@ -818,7 +819,7 @@ static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
 	const uint8_t *subject, *prev;
 	uint64_t at = 0;
 	size_t i;
-	int past;
+	int past, lost = 0;
 
 	if (spine) {
 		/* A CUT RECORD'S ENTRY: its id, its predecessor's, its subject, and
@@ -833,9 +834,11 @@ static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
 		prev = fzn_record_prev(rec);
 		subject = fzn_record_subject(rec);
 		at = fzn_record_issued_ms(rec);
+		lost = fzn_record_nothing(rec) == FZN_RECORD_LOST;
 	}
 	w->seen++;
-	past = w->since_ms && at >= w->since_ms;
+	/* NO LINE IS DRAWN AT ONE THAT IS LOST, sec 2178: nothing below it would stand. */
+	past = (w->since_ms && at >= w->since_ms) || (lost && w->at_line);
 	for (i = 0; i < w->roots->set.used; i++) {
 		const fzn_root_change_t *c = &w->roots->set.changes[i];
 
@@ -865,6 +868,7 @@ static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
 		w->dropped = w->seen;
 		w->removals = 0;
 	}
+	w->at_line = past;
 	return 1;
 }
 

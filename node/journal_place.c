@@ -16,8 +16,6 @@
 #define FILE_VERSION 1u
 #define FILE_HEAD_LEN 5u
 #define ROW_LEN FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_ROW_SIZE_FIXED
-#define BREAK_LEN FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_FIXED
-#define BREAKS_HEAD_LEN 4u
 #define HASH_LEN 32u
 
 static int order_of(const uint8_t *key, uint32_t stream, const fzn_journal_place_t *b)
@@ -92,57 +90,6 @@ fzn_journal_place_t *fzn_journal_place_add(fzn_journal_places_t *p, const uint8_
 	return r;
 }
 
-fzn_journal_break_t *fzn_journal_break_of(const fzn_journal_places_t *p, uint32_t stream, uint64_t seq)
-{
-	size_t i;
-
-	for (i = 0; p && i < p->n_breaks; i++)
-		if (p->breaks[i].stream == stream && seq >= p->breaks[i].from && seq - p->breaks[i].from < p->breaks[i].n)
-			return &p->breaks[i];
-	return NULL;
-}
-
-fzn_journal_break_t *fzn_journal_break_add(fzn_journal_places_t *p, uint32_t stream, uint64_t from, uint64_t n,
-                                           const uint8_t before[FZN_RECORD_ID_LEN])
-{
-	fzn_journal_break_t *b = fzn_journal_break_of(p, stream, from);
-	int said;
-
-	if (!p || !before || !n)
-		return NULL;
-	said = b && b->from == from && b->n >= n && b->said;
-	if (b)
-		fzn_journal_breaks_drop(p, stream, b->from, b->from + 1u);
-	fzn_journal_breaks_drop(p, stream, from, from + n);
-	if (p->n_breaks >= p->breaks_room) {
-		const size_t room = p->n_breaks < 8u ? 8u : 2u * p->n_breaks;
-
-		if (!(b = realloc(p->breaks, room * sizeof(*b))))
-			return NULL;
-		p->breaks = b;
-		p->breaks_room = room;
-	}
-	b = &p->breaks[p->n_breaks++];
-	memset(b, 0, sizeof(*b));
-	b->stream = stream;
-	b->from = from;
-	b->n = n;
-	memcpy(b->before, before, sizeof(b->before));
-	b->said = said;
-	return b;
-}
-
-void fzn_journal_breaks_drop(fzn_journal_places_t *p, uint32_t stream, uint64_t from, uint64_t below)
-{
-	size_t i, n = 0;
-
-	for (i = 0; p && i < p->n_breaks; i++)
-		if (p->breaks[i].stream != stream || p->breaks[i].from < from || p->breaks[i].from >= below)
-			p->breaks[n++] = p->breaks[i];
-	if (p)
-		p->n_breaks = n;
-}
-
 int fzn_journal_file_state_same(const fzn_journal_file_state_t *a, const fzn_journal_file_state_t *b)
 {
 	return a->inode == b->inode && a->size == b->size && a->modified == b->modified && a->changed == b->changed;
@@ -151,6 +98,22 @@ int fzn_journal_file_state_same(const fzn_journal_file_state_t *a, const fzn_jou
 int fzn_journal_file_state_known(const fzn_journal_file_state_t *a)
 {
 	return a->changed != 0u;
+}
+
+/* THE DIRECTORY `path` IS IN synced, so that a power cut leaves the name with the new file. */
+static int name_synced(const char *path)
+{
+	const char *const end = strrchr(path, '/');
+	char dir[512];
+	int fd, ok;
+
+	if (end && (size_t)(end - path) >= sizeof(dir))
+		return 0;
+	(void)snprintf(dir, sizeof(dir), "%.*s", end ? (int)(end - path) + (end == path) : 1, end ? path : ".");
+	if ((fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) < 0)
+		return 0;
+	ok = fsync(fd) == 0;
+	return close(fd) == 0 && ok;
 }
 
 /* `bytes` WHOLE AT `path`, by way of a temporary, synced. */
@@ -178,7 +141,7 @@ static int write_whole(const char *path, const uint8_t *bytes, size_t len)
 		(void)unlink(temp);
 		return 0;
 	}
-	return 1;
+	return name_synced(path);
 }
 
 int fzn_journal_signed_write(const char *path, uint8_t *file, size_t len, const fzn_sign_ops_t *sign,
@@ -221,31 +184,24 @@ int fzn_journal_places_save(const fzn_journal_places_t *p, const char *path, con
 {
 	static const uint8_t unsigned_yet[FZN_SIG_LEN];
 	uint32_t wrote = 0;
-	uint8_t *file, *breaks;
+	uint8_t *file;
 	size_t i, len;
 	int ok = 1;
 
-	if (!p || !path || !sign || !sign->sign || !hash || p->n > FZN_JOURNAL_PLACES_MAX
-	    || p->n_breaks > FZN_JOURNAL_PLACES_MAX)
+	if (!p || !path || !sign || !sign->sign || !hash || p->n > FZN_JOURNAL_PLACES_MAX)
 		return 0;
-	len = FILE_HEAD_LEN + p->n * ROW_LEN + BREAKS_HEAD_LEN + p->n_breaks * BREAK_LEN + FZN_SIG_LEN;
+	len = FILE_HEAD_LEN + p->n * ROW_LEN + FZN_SIG_LEN;
 	if (!(file = malloc(len)))
 		return 0;
-	breaks = file + FILE_HEAD_LEN + p->n * ROW_LEN + BREAKS_HEAD_LEN;
 	for (i = 0; ok && i < p->n; i++) {
 		const fzn_journal_place_t *r = &p->rows[i];
+		/* ONE NOT READ THROUGH YET: read again at the next start, whatever its file looks like. */
+		const fzn_journal_file_state_t as_read = r->checking ? (fzn_journal_file_state_t){ 0 } : r->file;
 
 		ok = fzn_journal_place_record_fzn_journal_place_row_build(
 		             file + FILE_HEAD_LEN + i * ROW_LEN, ROW_LEN, r->key, r->stream, r->base, r->seq, r->id,
-		             r->file.inode, r->file.size, r->file.modified, r->file.changed, r->whole, r->at,
+		             as_read.inode, as_read.size, as_read.modified, as_read.changed, r->whole, r->at,
 		             r->before, &wrote)
-		     == SITU_OK;
-	}
-	for (i = 0; ok && i < p->n_breaks; i++) {
-		const fzn_journal_break_t *b = &p->breaks[i];
-
-		ok = fzn_journal_place_record_fzn_journal_place_break_build(breaks + i * BREAK_LEN, BREAK_LEN, b->stream, b->from,
-		                                                            b->n, b->before, b->said ? 1u : 0u, &wrote)
 		     == SITU_OK;
 	}
 	/* THE ROWS WRITTEN WHERE THE FILE HOLDS THEM, and the file built round them, as
@@ -253,8 +209,7 @@ int fzn_journal_places_save(const fzn_journal_places_t *p, const char *path, con
 	ok = ok
 	     && fzn_journal_place_record_fzn_journal_place_file_build(
 	                file, (uint32_t)len, FILE_VERSION, file + FILE_HEAD_LEN,
-	                (uint32_t)(p->n * ROW_LEN), breaks, (uint32_t)(p->n_breaks * BREAK_LEN),
-	                unsigned_yet, &wrote)
+	                (uint32_t)(p->n * ROW_LEN), unsigned_yet, &wrote)
 	                == SITU_OK
 	     && fzn_journal_signed_write(path, file, len, sign, hash);
 	free(file);
@@ -288,43 +243,21 @@ static int rows_read(situ_view_t v, fzn_journal_place_t *rows, uint32_t n)
 	return 1;
 }
 
-static int breaks_read(situ_view_t v, fzn_journal_break_t *breaks, uint32_t n)
-{
-	uint32_t i;
-
-	for (i = 0; i < n; i++) {
-		fzn_journal_break_t *b = &breaks[i];
-		situ_view_t row;
-
-		if (fzn_journal_place_record_fzn_journal_place_file_breaks_at(v, i, &row) != SITU_OK)
-			return 0;
-		b->stream = fzn_journal_place_record_fzn_journal_place_break_stream_get(row);
-		b->from = fzn_journal_place_record_fzn_journal_place_break_from_get(row);
-		b->n = fzn_journal_place_record_fzn_journal_place_break_n_get(row);
-		memcpy(b->before, fzn_journal_place_record_fzn_journal_place_break_before_ptr(row), FZN_RECORD_ID_LEN);
-		b->said = fzn_journal_place_record_fzn_journal_place_break_said_get(row);
-	}
-	return 1;
-}
-
 size_t fzn_journal_places_load(fzn_journal_places_t *p, const char *path, const uint8_t own[FZN_PUBKEY_LEN],
                                const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash)
 {
 	fzn_journal_place_t *rows = NULL;
-	fzn_journal_break_t *breaks = NULL;
 	situ_msg_t msg;
 	situ_view_t v;
-	uint32_t need = 0, n = 0, n_breaks = 0;
+	uint32_t need = 0, n = 0;
 	uint8_t *file;
 	size_t len = 0;
 	int ok;
 
 	/* THE SIGNATURE BEFORE ANYTHING IS BELIEVED, and then only all of it. */
 	if (!p
-	    || !(file = fzn_journal_signed_read(path, FILE_HEAD_LEN + BREAKS_HEAD_LEN + FZN_SIG_LEN,
-	                                        FILE_HEAD_LEN + (uint64_t)FZN_JOURNAL_PLACES_MAX * (ROW_LEN + BREAK_LEN)
-	                                                + BREAKS_HEAD_LEN + FZN_SIG_LEN,
-	                                        own, sign, hash, &len)))
+	    || !(file = fzn_journal_signed_read(path, FILE_HEAD_LEN + FZN_SIG_LEN,
+	                                        FILE_HEAD_LEN + (uint64_t)FZN_JOURNAL_PLACES_MAX * ROW_LEN + FZN_SIG_LEN, own, sign, hash, &len)))
 		return 0;
 	situ_msg_init(&msg, file, (uint32_t)len);
 	ok = fzn_journal_place_record_fzn_journal_place_file_required(file, (uint32_t)len, &need) == SITU_OK
@@ -333,21 +266,15 @@ size_t fzn_journal_places_load(fzn_journal_places_t *p, const char *path, const 
 	     && fzn_journal_place_record_fzn_journal_place_file_validate(v) == SITU_OK
 	     && (n = fzn_journal_place_record_fzn_journal_place_file_count_get(v)) != 0u
 	     && (rows = calloc(n, sizeof(*rows))) != NULL && rows_read(v, rows, n);
-	n_breaks = ok ? fzn_journal_place_record_fzn_journal_place_file_n_breaks_get(v) : 0u;
-	ok = ok && (breaks = calloc((size_t)n_breaks + 1u, sizeof(*breaks))) != NULL && breaks_read(v, breaks, n_breaks);
 	free(file);
 	if (!ok) {
 		free(rows);
-		free(breaks);
 		return 0;
 	}
 	fzn_journal_places_sort(rows, n);
 	fzn_journal_places_free(p);
 	p->rows = rows;
 	p->n = p->room = n;
-	p->breaks = breaks;
-	p->n_breaks = n_breaks;
-	p->breaks_room = (size_t)n_breaks + 1u;
 	return n;
 }
 
@@ -356,6 +283,5 @@ void fzn_journal_places_free(fzn_journal_places_t *p)
 	if (!p)
 		return;
 	free(p->rows);
-	free(p->breaks);
 	memset(p, 0, sizeof(*p));
 }

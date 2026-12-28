@@ -150,6 +150,13 @@ int fzn_record_store_file_stands(fzn_record_store_file_t *file, const uint8_t is
                                  uint32_t stream, int synced, uint64_t *inode, uint64_t *size,
                                  uint64_t *modified, uint64_t *changed);
 
+/*
+ * WHETHER THE DISK GIVES what is where record `seq` belongs, whole, broken or nothing: 0 where
+ * the file will not open or the reading fails, so that what stands there is not known.
+ */
+int fzn_record_store_file_reads(fzn_record_store_file_t *file, const uint8_t issuer[FZN_PUBKEY_LEN],
+                                uint32_t stream, uint64_t seq);
+
 /* Close whatever stream file is cached. Idempotent, so a cleanup path may
  * call it without asking whether an open succeeded. */
 void fzn_record_store_file_close(fzn_record_store_file_t *file);

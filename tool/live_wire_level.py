@@ -7,7 +7,7 @@ asking each other. What each lists is `list version part`.
 
     a  all three of this build: from the moment L joins, and for four rounds after
        Bob is a friend, none lists anybody, and A asked B its level once at most
-    b  B on another build, a level behind: A lists B at 1, Bob's, and B lists A at 2,
+    b  B on another build, a level behind: A lists B at 1, Bob's, and B lists A at 3,
        with no alarm at A, a friend's not being funk's to update; and B updated,
        both lists are empty at once, B saying so as it starts
     c  B and A started again, B on a build from before levels, which neither says nor
@@ -166,7 +166,7 @@ def main(argv):
 						raise failed("a: a device that has just joined is said to be behind: %s lists %r" % (who, part(who)))
 				time.sleep(1.0)
 			until("a: L never said its level to the estate",
-			      lambda: said("a", "get setting host=%s host/wire-level" % laptop).endswith(" 2"), 90.0)
+			      lambda: said("a", "get setting host=%s host/wire-level" % laptop).endswith(" 3"), 90.0)
 			path = os.path.join(scratch, "card")
 			with open(path, "w") as f:
 				f.write(does("b", "get card bob").split(" ", 1)[1])
@@ -190,7 +190,7 @@ def main(argv):
 			up("b", WIRE_LEVEL="1")
 			until(lambda: "b: A lists %r, not B a level behind" % part("a"), lambda: part("a") == {bob: (1, bob)}, 150.0)
 			until(lambda: "b: B lists %r, not A a level ahead" % part("b"),
-			      lambda: part("b").get(funk) == (2, funk), 150.0)
+			      lambda: part("b").get(funk) == (3, funk), 150.0)
 			if alarms("a"):
 				raise failed("b: a friend's fuzznet is an alarm of funk's: %r" % alarms("a"))
 			down("b")

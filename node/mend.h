@@ -28,6 +28,11 @@
  * something is put aside -- and the
  * records put aside as a record store of their own in `.mend-aside`. Neither
  * is in a backup.
+ *
+ * WHAT CANNOT BE READ IS SAID TO BE LOST, sec 2178, and never signed anew as genuine: a
+ * record gone from the disk before it was put aside, or there. Where nothing came between it
+ * is said under its own number, and else at the end with the number it had: either way the
+ * stream itself has it, and it is asked after as any that is lost (`node/journal_lost.h`).
  */
 #ifndef FZN_NODE_MEND_H
 #define FZN_NODE_MEND_H
@@ -50,14 +55,18 @@ typedef enum fzn_mend_state {
 	FZN_MEND_NOTED = 1,  /* going on, where each stream ended known */
 	FZN_MEND_FORKED = 2, /* a fork met: `fzn_mend_take_back` at the next start */
 	FZN_MEND_TAKEN = 3,  /* taken back, and to be put again once caught up */
-	FZN_MEND_PUTTING = 4, /* being put again: `fzn_mend_put_again` goes on, before
-	                       * anything else writes or is learnt */
+	FZN_MEND_PUTTING = 4, /* being put again: `fzn_mend_put_again` goes on */
+	FZN_MEND_TAKING = 5, /* all of it aside, and not all of it taken back: `fzn_mend_take_back` goes on */
 } fzn_mend_state_t;
 
 fzn_mend_state_t fzn_mend_state(const char *core);
 
 /* NOTE where this node's own streams end now: 1, or 0 when it would not keep. */
 int fzn_mend_note(const fzn_mend_t *m);
+
+/* AND ONE STREAM NOTED to have ended at `after`, or lower where it was noted so: it went
+ * another way from there (`fzn_node_journal_t.parted`), with no restore. 1, or 0. */
+int fzn_mend_note_at(const char *core, uint32_t stream, uint64_t after);
 
 /* A FORK MET: 1 marked, 0 with nothing noted, or no more to be gained by it -- the
  * note gone then -- or a mark that would not keep. */
@@ -66,15 +75,19 @@ int fzn_mend_fork(const fzn_mend_t *m);
 /* WHAT WAS WRITTEN SINCE PUT ASIDE, and the streams taken back: 1 with `*n`
  * records aside, 0 when it would not go, the streams as they were. Asked again
  * after a start cut short, it goes on. TAKEN from then: what is learnt after is
- * the true line, and is not to be put aside. */
+ * the true line, and is not to be put aside.
+ *
+ * NOTHING OF THIS HOST'S OWN IS WRITTEN WHILE TAKING OR TAKEN (`journal->catching_up`): it would be
+ * in neither line. */
 int fzn_mend_take_back(const fzn_mend_t *m, size_t *n);
 
-/* WHAT WAS PUT ASIDE WRITTEN AGAIN after what each stream holds now, `*n` of
- * them this time: 1 when none is left, each stream noted from where the true line
- * ended. Where a stream taught nothing they are the very records they were, sec
- * 2184, which another may hold by now. 0 cut short, PUTTING from then on, and called again it goes on with the
- * next, however far it had got. */
-int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n);
+/* WHAT WAS PUT ASIDE WRITTEN AGAIN after what each stream holds now, each with the time it had,
+ * `*n` of them this time: 1 when none is left and all are on the disk, each stream noted
+ * from where the true line ended. Where a stream taught nothing they are the very records
+ * they were, sec 2184, which another may hold by now. `*lost` of all of them cannot be read
+ * and are said to be lost. 0 cut short, PUTTING from then on, and called again it goes on,
+ * however far it had got and whatever else was written since. */
+int fzn_mend_put_again(const fzn_mend_t *m, size_t *n, size_t *lost);
 
 /* WHETHER TO REFUSE A RECORD OFFERED, sec 1781, for `fzn_journal_t.refuse` while
  * TAKEN: 1 for one of this node's own that is the one put aside at that place --

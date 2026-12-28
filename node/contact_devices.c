@@ -2319,11 +2319,12 @@ static int estate_act_add(fzn_contact_estate_t *e, const fzn_hash_ops_t *hash,
 		a->verified = 0;
 	} else {
 		if (fzn_record_open(bytes, n, &rec) != FZN_RECORD_OK
-		    || !hash->hash(hash->ctx, a->id, sizeof(a->id), bytes, n))
+		    || !fzn_record_id(rec, hash, a->id))
 			return 1;
 		memcpy(a->prev, fzn_record_prev(rec), 32u);
 		memcpy(a->subject, fzn_record_subject(rec), 32u);
-		a->verified = 1;
+		/* ONE THAT IS LOST, sec 2178, says what was before it on its word, as an entry does. */
+		a->verified = fzn_record_nothing(rec) != FZN_RECORD_LOST;
 	}
 	e->n_acts++;
 	return 1;

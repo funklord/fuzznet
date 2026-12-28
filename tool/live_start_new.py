@@ -259,8 +259,8 @@ def main(argv):
 			changed_in(path, 100)
 			os.utime(path, ns=(at.st_atime_ns, at.st_mtime_ns))
 			start()
-			until("e: a record changed on the disk is not said", lambda: "is gone from the disk or was changed there" in log())
-			if "this device's own" not in log():
+			until("e: a record changed on the disk is not said", lambda: "gone from its disk or were changed there" in log())
+			if "this device wrote" not in log():
 				raise failed("e: the host's own lines were taken back, with no other device to give one back")
 			does("add message %s in %032x at %d afterword" % (WHO, 900, BASE + 900000))
 			want = listed()
@@ -272,7 +272,7 @@ def main(argv):
 			want = [903] + want
 			if listed() != want:
 				raise failed("e: started again, %d line(s) listed of %d" % (len(listed()), len(want)))
-			if "is gone from the disk or was changed there" in log():
+			if "gone from its disk or were changed there" in log():
 				raise failed("e: the next start says it once more")
 			print("livecheck: e: a record of its own changed on the disk is said, and every line stays")
 
@@ -282,21 +282,21 @@ def main(argv):
 			does("add message %s in %032x at %d laterword" % (WHO, 901, BASE + 901000))
 			want = [901] + want
 			same_at_both("g", want)
-			if "is put back as" in log():
+			if "are put back as" in log():
 				raise failed("g: a record the second device never had was put back")
 			print("livecheck: g: a second device has it not: every line gets there all the same")
 
 			state["second"].stop()
-			said = log().count("is gone from the disk or was changed there")
+			said = log().count("gone from its disk or were changed there")
 			changed_in(stream(), 60)
 			until("h: read slowly, a record changed under a running host was not found",
-			      lambda: log().count("is gone from the disk or was changed there") > said, 90.0)
+			      lambda: log().count("gone from its disk or were changed there") > said, 90.0)
 			does("add message %s in %032x at %d lastword" % (WHO, 902, BASE + 902000))
 			want = [902] + want
 			if listed() != want:
 				raise failed("h: with a record gone, %d line(s) listed of %d" % (len(listed()), len(want)))
 			second_starts(os.path.join(scratch, "l"))
-			until("h: it was not given back", lambda: "is put back as" in log(), 120.0)
+			until("h: it was not given back", lambda: "are put back as" in log(), 120.0)
 			same_at_both("h", want)
 			does("add message %s in %032x at %d wordafter" % (WHO, 904, BASE + 904000))
 			want = [904] + want
@@ -319,6 +319,32 @@ def main(argv):
 					raise failed("f: %s, %d line(s) listed of %d, %d stream(s) taken" % (how, len(listed()), len(want), taken))
 			stop()
 			print("livecheck: f: without those files, or with less than all of them, it reads everything")
+
+			def alarms():
+				return [r for r in ask(sock, "list alarm").split() if ",fzn.journal.lost," in r]
+
+			def acts():
+				return {p: os.path.getsize(p) for p in glob.glob(os.path.join(store, "records", "*-00000001.rec"))}
+
+			start()
+			does("set setting estate net/one yes")
+			was = acts()
+			does("set setting estate net/two yes")
+			own = [p for p, size in acts().items() if size > was.get(p, 0)][0]
+			stop()
+			changed_in(own, was[own] // SLOT)
+			start()
+			time.sleep(12.0)
+			if alarms():
+				raise failed("i: said to be lost with a device not asked yet: %s" % alarms())
+			stop()
+			os.environ["FZN_TUNE_LOST_WAIT_S"] = "1"
+			start()
+			until("i: a person is not told of what is lost for good", alarms, 60.0)
+			if "1%20thing(s)" not in alarms()[0]:
+				raise failed("i: %s" % alarms())
+			stop()
+			print("livecheck: i: what no device gives back is told to the person, once each was asked or the wait is over")
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

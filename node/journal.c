@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L /* clock_gettime, nanosleep: persist/file_time.h */
 
 #include "journal.h"
+#include "journal_place.h"
 #ifdef FZN_RECORD_STORE_FILE_ON
 #include "../persist/file_time.h"
 #endif
@@ -37,6 +38,9 @@ fzn_node_journal_err_t fzn_node_journal_use(fzn_node_journal_t *nj, fzn_journal_
 	return FZN_NODE_JOURNAL_OK;
 }
 
+static int offers(void *ctx, fzn_record_t rec);
+static void lost_told(void *ctx, fzn_record_t rec);
+
 fzn_node_journal_err_t fzn_node_journal_init_store(fzn_node_journal_t *nj,
                                                    const fzn_record_store_ops_t *ops,
                                                    const fzn_sign_ops_t *sign,
@@ -52,6 +56,10 @@ fzn_node_journal_err_t fzn_node_journal_init_store(fzn_node_journal_t *nj,
 	nj->store.log = NULL;
 	nj->sign = sign;
 	nj->hash = hash;
+	nj->journal.offers = offers;
+	nj->journal.offers_ctx = nj;
+	nj->journal.lost = lost_told;
+	nj->journal.lost_ctx = nj;
 	return FZN_NODE_JOURNAL_OK;
 }
 
@@ -107,6 +115,8 @@ void fzn_node_journal_close(fzn_node_journal_t *nj)
 	if (nj && nj->has_file)
 		fzn_record_store_file_close(&nj->file);
 #endif
+	if (nj)
+		fzn_journal_lost_free(&nj->lost);
 }
 
 /* `key`'s position on `stream`, or NULL when not followed. */
@@ -166,12 +176,568 @@ static fzn_journal_entry_t *entry_of(const fzn_node_journal_t *nj,
 	return fzn_journal_entry(&nj->journal, key, stream);
 }
 
+/* ---- ids, where one may not be known, sec 2178 ------------------------------ */
+
+static int is_own(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return nj->own && memcmp(nj->own, key, FZN_PUBKEY_LEN) == 0;
+}
+
+static void head_of(const fzn_journal_entry_t *e, uint8_t id[FZN_RECORD_ID_LEN])
+{
+	memcpy(id, e->has_head ? e->head : FZN_RECORD_ID_UNKNOWN, FZN_RECORD_ID_LEN);
+}
+
+static void head_is(fzn_journal_entry_t *e, const uint8_t id[FZN_RECORD_ID_LEN])
+{
+	e->has_head = !fzn_record_id_unknown(id);
+	if (e->has_head)
+		memcpy(e->head, id, FZN_RECORD_ID_LEN);
+	else
+		memset(e->head, 0, FZN_RECORD_ID_LEN);
+}
+
+/* Record `seq` out of the store, where it proves by itself: its id, as the next one names it,
+ * into `id`. */
+static int proved(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                  uint8_t buf[FZN_RECORD_MAX_LEN], fzn_record_t *rec, uint8_t id[FZN_RECORD_ID_LEN])
+{
+	return fzn_record_store_get(&nj->store, key, stream, seq, buf, FZN_RECORD_MAX_LEN, rec) == FZN_RECORD_STORE_OK
+	       && fzn_record_verify(*rec, nj->sign) == FZN_RECORD_OK && fzn_record_id(*rec, nj->hash, id);
+}
+
+/* ---- what is lost, sec 2178 ------------------------------------------------- */
+
+/* THE LIST as it is now in its file, where it has one. */
+static int lost_save(fzn_node_journal_t *nj)
+{
+	return !nj->lost.unsaved || !nj->lost_path || !nj->own || !nj->own_sign
+	       || fzn_journal_lost_save(&nj->lost, nj->lost_path, nj->own, nj->own_sign, nj->hash);
+}
+
+int fzn_node_journal_lost_save(fzn_node_journal_t *nj) { return nj && lost_save(nj); }
+
+/* A RECORD READ OR TAKEN IN that says one is lost: listed, if it is not. One put aside and
+ * lost is its own writer's to look for. */
+static void lost_note(fzn_node_journal_t *nj, fzn_record_t rec)
+{
+	const uint32_t kind = fzn_record_nothing(rec);
+	fzn_journal_lost_t row;
+
+	nj->bridge |= kind == FZN_RECORD_LOST && fzn_record_stream(rec) == FZN_NODE_JOURNAL_STREAM && is_own(nj, fzn_record_issuer(rec));
+	if ((kind != FZN_RECORD_LOST && (kind != FZN_RECORD_GONE || !is_own(nj, fzn_record_issuer(rec))))
+	    || fzn_journal_lost_of(&nj->lost, fzn_record_issuer(rec), fzn_record_stream(rec), fzn_record_seq(rec)))
+		return;
+	memset(&row, 0, sizeof(row));
+	memcpy(row.key, fzn_record_issuer(rec), sizeof(row.key));
+	row.stream = fzn_record_stream(rec);
+	row.at = row.seq = fzn_record_seq(rec);
+	memcpy(row.id, fzn_record_subject(rec), sizeof(row.id));
+	memcpy(row.before, fzn_record_prev(rec), sizeof(row.before));
+	row.when = fzn_record_issued_ms(rec);
+	row.found = nj->now_s;
+	if (kind == FZN_RECORD_GONE && !(row.gone = fzn_record_gone_read(rec, &row.seq, row.before)))
+		return;
+	(void)fzn_journal_lost_add(&nj->lost, &row);
+}
+
+static void lost_told(void *ctx, fzn_record_t rec) { lost_note((fzn_node_journal_t *)ctx, rec); }
+
+void fzn_node_journal_lost_noted(fzn_node_journal_t *nj, fzn_record_t rec)
+{
+	if (nj)
+		lost_note(nj, rec);
+}
+
+/* THIS HOST'S OWN `row` SAID IN ITS SLOT, and read back.
+ *
+ * NOT WHERE THE DISK ONLY FAILED TO READ, a cable out or no descriptor left: what stands there
+ * may be whole. Where an earlier run had that too it is written, or nothing after it would
+ * ever go to another device. */
+static int nothing_put(fzn_node_journal_t *nj, const fzn_journal_lost_t *row)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+	size_t len = 0;
+
+#ifdef FZN_RECORD_STORE_FILE_ON
+	if (nj->has_file && !row->old && !fzn_record_store_file_reads(&nj->file, nj->own, row->stream, row->at))
+		return 0;
+#endif
+	return nj->own_sign
+	       && fzn_record_sign_nothing(nj->own, row->stream, FZN_RECORD_LOST, row->at, row->id, row->before, row->when,
+	                                  NULL, 0u, nj->own_sign, buf, sizeof(buf), &len)
+	                  == FZN_RECORD_OK
+	       && fzn_record_open(buf, len, &rec) == FZN_RECORD_OK && fzn_record_store_put(&nj->store, rec) == FZN_RECORD_STORE_OK
+	       && proved(nj, nj->own, row->stream, row->at, buf, &rec, id) && fzn_record_nothing(rec) == FZN_RECORD_LOST;
+}
+
+/* EVERY RECORD OF THE STREAM ON THE DISK: none held in memory for it, and the file synced. */
+static int durable(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
+{
+#ifdef FZN_RECORD_STORE_FILE_ON
+	uint64_t inode, size, modified, changed;
+
+	if (nj->has_file)
+		return !nj->held.rows && fzn_record_store_file_stands(&nj->file, key, stream, 1, &inode, &size, &modified, &changed);
+#else
+	(void)key;
+	(void)stream;
+#endif
+	return 1;
+}
+
+int fzn_node_journal_durable(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
+{
+	return nj && key && durable(nj, key, stream);
+}
+
+/* RECORDS OF THIS HOST'S OWN `stream` THAT CANNOT BE READ, from `at` to the next that can or to
+ * `last`: each said to be lost in its own slot, which nothing else is ever written to. What
+ * is known of them: `head`, the id of the one before; the one above names the last, or it is
+ * `top`. How many, `head` then the last one's; 0 where nothing can be written.
+ *
+ * LISTED BEFORE A SLOT IS TOUCHED, the list synced and read back. Until it is, and while a
+ * slot will not take it, the stream goes on all the same, and `fzn_node_journal_over`
+ * tries again. */
+static uint64_t own_lost(fzn_node_journal_t *nj, uint32_t stream, uint64_t at, uint64_t last,
+                         const uint8_t top[FZN_RECORD_ID_LEN], uint8_t head[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], under[FZN_RECORD_ID_LEN];
+	fzn_journal_lost_t row;
+	fzn_record_t rec;
+	uint64_t n = 1u, i;
+
+	if (!nj->own_sign)
+		return 0;
+	memset(&row, 0, sizeof(row));
+	memcpy(row.key, nj->own, sizeof(row.key));
+	row.stream = stream;
+	row.found = nj->now_s;
+	while (at + n <= last && !proved(nj, nj->own, stream, at + n, buf, &rec, id))
+		n++;
+	/* AS OLD AS THE ONE ABOVE, which it cannot be older than, for the rules that cut. */
+	if (at + n <= last) {
+		const fzn_journal_lost_t *above = fzn_journal_lost_of(&nj->lost, nj->own, stream, at + n);
+
+		row.when = fzn_record_issued_ms(rec);
+		/* ONE THAT SAYS IT IS LOST knows no more of this one than the list does. */
+		memcpy(id, fzn_record_nothing(rec) == FZN_RECORD_LOST && above ? above->before : fzn_record_prev(rec), sizeof(id));
+	} else {
+		row.when = at > 1u && proved(nj, nj->own, stream, at - 1u, buf, &rec, id) ? fzn_record_issued_ms(rec)
+		                                                                          : nj->now_s * 1000u;
+		memcpy(id, top, sizeof(id));
+	}
+	for (i = 0; i < n; i++) {
+		const fzn_journal_lost_t *was = fzn_journal_lost_of(&nj->lost, nj->own, stream, at + i);
+
+		row.at = row.seq = at + i;
+		memcpy(row.id, i + 1u == n ? id : FZN_RECORD_ID_UNKNOWN, sizeof(row.id));
+		memcpy(row.before, i ? under : head, sizeof(row.before));
+		if (was && fzn_record_id_unknown(row.id))
+			memcpy(row.id, was->id, sizeof(row.id));
+		if (was && fzn_record_id_unknown(row.before))
+			memcpy(row.before, was->before, sizeof(row.before));
+		if (!fzn_journal_lost_add(&nj->lost, &row))
+			return 0;
+		memcpy(under, row.id, sizeof(under));
+	}
+	if (!lost_save(nj))
+		nj->over = 1;
+	else
+		for (i = 0; i < n; i++)
+			if (!nothing_put(nj, fzn_journal_lost_of(&nj->lost, nj->own, stream, at + i)))
+				nj->over = 1;
+	(void)durable(nj, nj->own, stream);
+	memcpy(head, id, sizeof(id));
+	nj->found_lost += n;
+	nj->found_stream = stream;
+	nj->found_at = at;
+	nj->bridge |= stream == FZN_NODE_JOURNAL_STREAM;
+	return n;
+}
+
+/* WHAT STANDS IN THE PLACE OF `row`'s record: 0 nothing, or that it is lost; 1 the record itself,
+ * come again; -1 another. That is known by the row, or by what stands above, which names it:
+ * a build that knows nothing of what is lost ends the stream there and writes on, under
+ * numbers that were used. One that nothing tells of is taken for such. */
+static int stands_there(fzn_node_journal_t *nj, const fzn_journal_lost_t *row)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], next[FZN_RECORD_ID_LEN];
+	const fzn_journal_lost_t *at = row;
+	uint64_t seq = row->at;
+	fzn_record_t rec;
+
+	if (row->gone || !proved(nj, row->key, row->stream, seq, buf, &rec, id) || fzn_record_nothing(rec))
+		return 0;
+	while (fzn_record_id_unknown(at->id)) {
+		if (!proved(nj, row->key, row->stream, ++seq, buf, &rec, next) || memcmp(fzn_record_prev(rec), id, sizeof(id)) != 0)
+			return -1;
+		if (!(at = fzn_journal_lost_of(&nj->lost, row->key, row->stream, seq)))
+			return 1;
+		if (fzn_record_nothing(rec))
+			return -1;
+		memcpy(id, next, sizeof(id));
+	}
+	return memcmp(id, at->id, sizeof(id)) == 0 ? 1 : -1;
+}
+
+static int written_over(fzn_node_journal_t *nj, const fzn_journal_lost_t *row)
+{
+	return is_own(nj, row->key) && stands_there(nj, row) < 0;
+}
+
+/* WHETHER `row`'s SLOT SAYS IT as the list has it, and after what: the record below, or where an older build's is over
+ * that one, what the list knows of it. Until that was found this one may have named the
+ * older build's, and is then to be put again, the list first. */
+static int nothing_said(fzn_node_journal_t *nj, fzn_journal_lost_t *row)
+{
+	const fzn_journal_lost_t *under = fzn_journal_lost_of(&nj->lost, row->key, row->stream, row->at - 1u);
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], below[FZN_RECORD_ID_LEN];
+	const uint8_t *is = NULL;
+	fzn_record_t rec;
+
+	if (under && !under->gone && !written_over(nj, under))
+		is = fzn_record_id_unknown(under->id) ? NULL : under->id;
+	else if (row->at > 1u && proved(nj, row->key, row->stream, row->at - 1u, buf, &rec, below))
+		is = !under || under->gone ? below : memcmp(row->before, below, sizeof(below)) == 0 ? under->id : NULL;
+	if (is && memcmp(row->before, is, sizeof(row->before)) != 0) {
+		memcpy(row->before, is, sizeof(row->before));
+		nj->lost.unsaved = 1;
+	}
+	return proved(nj, row->key, row->stream, row->at, buf, &rec, id)
+	       && (fzn_record_nothing(rec) != FZN_RECORD_LOST
+	           || (memcmp(row->before, fzn_record_prev(rec), sizeof(row->before)) == 0
+	               && memcmp(row->id, fzn_record_subject(rec), sizeof(row->id)) == 0));
+}
+
+/* THE ROWS OF `key`'s `stream` whose record is there let go. */
+static void lost_back(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
+{
+	size_t i = fzn_journal_lost_from(&nj->lost, key, stream, UINT64_MAX);
+
+	/* FROM THE TOP, as one that is there is known by those above it. */
+	while (i-- > 0u && nj->lost.rows[i].stream == stream && memcmp(nj->lost.rows[i].key, key, FZN_PUBKEY_LEN) == 0)
+		if (stands_there(nj, &nj->lost.rows[i]) > 0)
+			(void)fzn_journal_lost_drop(&nj->lost, key, stream, nj->lost.rows[i].at, nj->lost.rows[i].at + 1u);
+}
+
+/* RECORD `seq` OF THIS HOST'S OWN `stream` PROVES AND DOES NOT NAME THE ONE UNDER IT, `named` what
+ * it names: those under it, down to the last one listed as lost, are what such a build wrote.
+ * They are listed, for `fzn_node_journal_over`, and the stream is read on. */
+static int own_apart(fzn_node_journal_t *nj, uint32_t stream, uint64_t seq, uint64_t when,
+                     const uint8_t named[FZN_RECORD_ID_LEN])
+{
+	uint8_t below[FZN_RECORD_ID_LEN];
+	const fzn_journal_lost_t *was_of;
+	fzn_journal_lost_t row;
+	uint64_t from = seq - 1u;
+	size_t i = fzn_journal_lost_from(&nj->lost, nj->own, stream, seq);
+
+	if (seq <= base_get(nj, nj->own, stream, below))
+		return 0;
+	/* ONE OF THOSE ITSELF, and what stood under it said to be lost already: it names its own
+	 * kind, and nothing of ours. */
+	was_of = fzn_journal_lost_of(&nj->lost, nj->own, stream, seq);
+	if (was_of && written_over(nj, was_of)) {
+		nj->over = 1;
+		return 1;
+	}
+	while (i-- > 0u && is_own(nj, nj->lost.rows[i].key) && nj->lost.rows[i].stream == stream)
+		if (written_over(nj, &nj->lost.rows[i])) {
+			from = nj->lost.rows[i].at;
+			break;
+		}
+	memset(&row, 0, sizeof(row));
+	memcpy(row.key, nj->own, sizeof(row.key));
+	row.stream = stream;
+	row.found = nj->now_s;
+	row.when = when;
+	for (; from < seq; from++) {
+		const fzn_journal_lost_t *was = fzn_journal_lost_of(&nj->lost, nj->own, stream, from);
+
+		row.at = row.seq = from;
+		memcpy(row.before, was ? was->before : FZN_RECORD_ID_UNKNOWN, sizeof(row.before));
+		memcpy(row.id, from + 1u == seq ? named : was ? was->id : FZN_RECORD_ID_UNKNOWN, sizeof(row.id));
+		if (!fzn_journal_lost_add(&nj->lost, &row))
+			return 0;
+	}
+	(void)lost_save(nj);
+	nj->over = 1;
+	return 1;
+}
+
+/* A RECORD SAYING THE SAME, of the same time, at `*from` or above in the stream: 1 with `*from`
+ * past it. What is to be written again is known by what it says, and never by how many
+ * others came before it. */
+static int said_from(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t *from,
+                     fzn_record_t want)
+{
+	const uint64_t last = fzn_node_journal_received(nj, key, stream);
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+	uint64_t seq;
+
+	for (seq = *from; seq <= last; seq++)
+		if (fzn_record_store_get(&nj->store, key, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK
+		    && fzn_record_says_same(rec, want) && proved(nj, key, stream, seq, buf, &rec, id)) {
+			*from = seq + 1u;
+			return 1;
+		}
+	return 0;
+}
+
+/* THE RECORDS SAID TO BE LOST AROUND `at`, one after another: the first and the last of them, the
+ * id of the last and of the one before the first, as far as this host knows them. 1, or 0
+ * where the record at `at` is not one. */
+static int run_of(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t at,
+                  uint64_t *from, uint64_t *last, uint8_t before[FZN_RECORD_ID_LEN], uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], own[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+
+	if (!proved(nj, key, stream, at, buf, &rec, own) || fzn_record_nothing(rec) != FZN_RECORD_LOST)
+		return 0;
+	*from = *last = at;
+	memcpy(before, fzn_record_prev(rec), FZN_RECORD_ID_LEN);
+	memcpy(id, own, FZN_RECORD_ID_LEN);
+	while (*from > 1u && proved(nj, key, stream, *from - 1u, buf, &rec, own)) {
+		if (fzn_record_nothing(rec) != FZN_RECORD_LOST) {
+			memcpy(before, own, FZN_RECORD_ID_LEN);
+			break;
+		}
+		(*from)--;
+		memcpy(before, fzn_record_prev(rec), FZN_RECORD_ID_LEN);
+	}
+	while (proved(nj, key, stream, *last + 1u, buf, &rec, own)) {
+		if (fzn_record_nothing(rec) != FZN_RECORD_LOST) {
+			if (!fzn_record_id_unknown(fzn_record_prev(rec)))
+				memcpy(id, fzn_record_prev(rec), FZN_RECORD_ID_LEN);
+			break;
+		}
+		(*last)++;
+		memcpy(id, own, FZN_RECORD_ID_LEN);
+	}
+	return 1;
+}
+
+/* A BRIDGE OVER RECORD `at` that is lost, in a record from it to `top`: 1 with what it says. */
+static int bridge_over(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t at,
+                       uint64_t top, uint64_t *from, uint64_t *last, uint8_t before[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+	uint64_t seq;
+
+	for (seq = at + 1u; seq <= top; seq++)
+		if (fzn_record_store_get(&nj->store, key, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK
+		    && fzn_record_bridge_read(rec, from, last, before) && *from <= at && at <= *last)
+			return 1;
+	return 0;
+}
+
+static fzn_node_journal_err_t write_as(fzn_node_journal_t *nj, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream,
+                                       const fzn_sign_ops_t *sign, uint32_t nothing, uint32_t kind,
+                                       const uint8_t subject[FZN_SUBJECT_LEN], const uint8_t *body, size_t body_len,
+                                       uint64_t now, uint8_t *buf, size_t cap, size_t *out_len,
+                                       uint8_t id_out[FZN_RECORD_ID_LEN]);
+
+/* ONE SAID at the end of this host's own stream, over the lost ones around `at`. */
+static fzn_node_journal_err_t bridge_say(fzn_node_journal_t *nj, uint32_t stream, uint64_t at)
+{
+	uint8_t before[FZN_RECORD_ID_LEN], id[FZN_RECORD_ID_LEN], body[FZN_RECORD_BRIDGE_LEN], buf[FZN_RECORD_MAX_LEN];
+	uint64_t from, last;
+	size_t len;
+
+	if (!nj->own_sign || !run_of(nj, nj->own, stream, at, &from, &last, before, id))
+		return FZN_NODE_JOURNAL_REFUSED;
+	fzn_record_bridge_write(from, last, before, body);
+	return write_as(nj, nj->own, stream, nj->own_sign, FZN_RECORD_BRIDGE, 0u, id, body, sizeof(body), nj->now_s * 1000u,
+	                buf, sizeof(buf), &len, NULL);
+}
+
+size_t fzn_node_journal_bridge(fzn_node_journal_t *nj)
+{
+	const uint64_t top = nj && nj->own ? fzn_node_journal_received(nj, nj->own, FZN_NODE_JOURNAL_STREAM) : 0u;
+	uint8_t before[FZN_RECORD_ID_LEN], id[FZN_RECORD_ID_LEN];
+	uint64_t from, last = 0;
+	size_t i, n = 0;
+
+	if (!nj || !nj->bridge || !nj->own || !nj->own_sign || nj->catching_up || nj->leaving)
+		return 0;
+	nj->bridge = 0;
+	for (i = fzn_journal_lost_from(&nj->lost, nj->own, FZN_NODE_JOURNAL_STREAM, 0u);
+	     i < nj->lost.n && is_own(nj, nj->lost.rows[i].key) && nj->lost.rows[i].stream == FZN_NODE_JOURNAL_STREAM; i++) {
+		const uint64_t at = nj->lost.rows[i].at;
+
+		if (at <= last || nj->lost.rows[i].gone || bridge_over(nj, nj->own, FZN_NODE_JOURNAL_STREAM, at, top, &from, &last, before))
+			continue;
+		if (!run_of(nj, nj->own, FZN_NODE_JOURNAL_STREAM, at, &from, &last, before, id))
+			continue;
+		if (bridge_say(nj, FZN_NODE_JOURNAL_STREAM, at) == FZN_NODE_JOURNAL_OK)
+			n++;
+		else
+			nj->bridge = 1;
+	}
+	return n;
+}
+
+/* `fzn_node_journal_write`, or with `nothing` one of those that say so (`record/record.h`). */
+static fzn_node_journal_err_t write_as(fzn_node_journal_t *nj, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream,
+                                       const fzn_sign_ops_t *sign, uint32_t nothing, uint32_t kind,
+                                       const uint8_t subject[FZN_SUBJECT_LEN], const uint8_t *body, size_t body_len,
+                                       uint64_t now, uint8_t *buf, size_t cap, size_t *out_len,
+                                       uint8_t id_out[FZN_RECORD_ID_LEN])
+{
+	uint8_t id[FZN_RECORD_ID_LEN], head[FZN_RECORD_ID_LEN];
+	const fzn_journal_entry_t *e;
+	fzn_node_journal_err_t err;
+	fzn_record_t rec;
+	uint64_t seq;
+	size_t len = 0;
+
+	if (!nj || !issuer || !sign || !sign->sign || !subject || (body_len && !body) || !buf
+	    || !out_len || cap < FZN_RECORD_MAX_LEN)
+		return FZN_NODE_JOURNAL_MALFORMED;
+	if (nj->catching_up || nj->leaving)
+		return FZN_NODE_JOURNAL_WAITING;
+	err = fzn_node_journal_follow_stream(nj, issuer, stream, NULL);
+	if (err != FZN_NODE_JOURNAL_OK)
+		return err;
+	e = entry_of(nj, issuer, stream);
+	/* THE HEAD MUST BE KNOWN to be named, and under a record that is lost and was the last
+	 * nobody knows it: a bridge stands between, which alone may name one not known. */
+	if (e && !e->has_head && nothing != FZN_RECORD_BRIDGE && is_own(nj, issuer)) {
+		if ((err = bridge_say(nj, stream, e->received)) != FZN_NODE_JOURNAL_OK)
+			return err;
+		e = entry_of(nj, issuer, stream);
+	}
+	if (!e || (!e->has_head && nothing != FZN_RECORD_BRIDGE))
+		return FZN_NODE_JOURNAL_REFUSED;
+	seq = e->received + 1u;
+	head_of(e, head);
+	if ((nothing ? fzn_record_sign_nothing(issuer, stream, nothing, seq, subject, head, now, body, body_len, sign, buf, cap,
+	                                       &len)
+	             : fzn_record_sign(issuer, subject, stream, kind, seq, seq == 1u ? NULL : head, now, body, body_len, sign,
+	                               buf, cap, &len))
+	            != FZN_RECORD_OK
+	    || fzn_record_open(buf, len, &rec) != FZN_RECORD_OK || !fzn_record_id(rec, nj->hash, id))
+		return FZN_NODE_JOURNAL_REFUSED;
+	/* KEPT, THEN ADMITTED, sec 523: admitted first, a store that refused
+	 * the record left the chain naming a head nothing holds, and every
+	 * write after it chained to a record no follower could fetch. The
+	 * stream's own next record, at the head's sequence plus one and naming
+	 * the head, is one the chain takes. */
+	if (fzn_record_store_put(&nj->store, rec) != FZN_RECORD_STORE_OK)
+		return FZN_NODE_JOURNAL_STORE;
+	if (fzn_journal_admit_chained(&nj->journal, issuer, stream, seq, fzn_record_prev(rec), id)
+	    != FZN_JOURNAL_OK)
+		return FZN_NODE_JOURNAL_REFUSED;
+	lost_note(nj, rec);
+	*out_len = len;
+	if (id_out)
+		memcpy(id_out, id, sizeof(id));
+	return FZN_NODE_JOURNAL_OK;
+}
+
+fzn_node_journal_err_t fzn_node_journal_say_again(fzn_node_journal_t *nj, uint32_t stream, uint64_t *from,
+                                                  fzn_record_t rec, int *wrote)
+{
+	uint8_t made[FZN_RECORD_MAX_LEN];
+	fzn_node_journal_err_t err;
+	size_t len;
+
+	if (wrote)
+		*wrote = 0;
+	if (!nj || !nj->own || !nj->own_sign || !from || !wrote)
+		return FZN_NODE_JOURNAL_MALFORMED;
+	if (said_from(nj, nj->own, stream, from, rec))
+		return FZN_NODE_JOURNAL_OK;
+	err = write_as(nj, nj->own, stream, nj->own_sign, fzn_record_nothing(rec), fzn_record_kind(rec),
+	               fzn_record_subject(rec), fzn_record_body(rec), fzn_record_body_len(rec), fzn_record_issued_at(rec), made,
+	               sizeof(made), &len, NULL);
+	*wrote = err == FZN_NODE_JOURNAL_OK;
+	if (*wrote)
+		*from = fzn_node_journal_received(nj, nj->own, stream) + 1u;
+	return err;
+}
+
+fzn_node_journal_err_t fzn_node_journal_say_gone(fzn_node_journal_t *nj, uint32_t stream, uint64_t *from,
+                                                 const fzn_journal_lost_t *lost, int *wrote)
+{
+	uint8_t body[FZN_RECORD_GONE_LEN], buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+	size_t len = 0;
+
+	if (!nj || !nj->own || !nj->own_sign || !lost)
+		return FZN_NODE_JOURNAL_MALFORMED;
+	fzn_record_gone_write(lost->seq, lost->before, body);
+	if (fzn_record_sign_nothing(nj->own, stream, FZN_RECORD_GONE, 2u, lost->id, FZN_RECORD_ID_UNKNOWN, lost->when, body,
+	                            sizeof(body), nj->own_sign, buf, sizeof(buf), &len)
+	            != FZN_RECORD_OK
+	    || fzn_record_open(buf, len, &rec) != FZN_RECORD_OK)
+		return FZN_NODE_JOURNAL_REFUSED;
+	return fzn_node_journal_say_again(nj, stream, from, rec, wrote);
+}
+
+int fzn_node_journal_say_lost(fzn_node_journal_t *nj, uint32_t stream, const uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t head[FZN_RECORD_ID_LEN];
+	fzn_journal_entry_t *e;
+
+	if (!nj || !nj->own || !id || !(e = entry_of(nj, nj->own, stream)))
+		return 0;
+	head_of(e, head);
+	if (own_lost(nj, stream, e->received + 1u, e->received + 1u, id, head) != 1u)
+		return 0;
+	e->received++;
+	head_is(e, head);
+	return 1;
+}
+
+int fzn_node_journal_found_lost(fzn_node_journal_t *nj, uint32_t stream, uint64_t seq)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], head[FZN_RECORD_ID_LEN];
+	const fzn_journal_entry_t *e;
+	fzn_record_t rec;
+
+	if (!nj || !nj->own || !(e = entry_of(nj, nj->own, stream)) || seq == 0u || seq > e->received)
+		return 0;
+	if (proved(nj, nj->own, stream, seq, buf, &rec, id))
+		return 1;
+	if (seq == 1u)
+		memset(head, 0, sizeof(head));
+	else if (!fzn_node_journal_id_at(nj, nj->own, stream, seq - 1u, head))
+		memcpy(head, FZN_RECORD_ID_UNKNOWN, sizeof(head));
+	head_of(e, id);
+	return own_lost(nj, stream, seq, e->received, id, head) && proved(nj, nj->own, stream, seq, buf, &rec, id);
+}
+
 /* ---- where a stream stood, sec 2178 ---------------------------------------- */
 
 /* Whether `seq` of `p`'s stream has yet to be read again. */
 static int not_yet_read(const fzn_journal_place_t *p, uint64_t seq)
 {
 	return p && p->checking && seq >= p->at && seq <= p->seq;
+}
+
+/* Whether record `seq` is to be proved before it goes by: not read this run. */
+static int doubtful(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq)
+{
+	return not_yet_read(fzn_journal_place_of(nj->places, key, stream), seq);
+}
+
+static int offers(void *ctx, fzn_record_t rec)
+{
+	fzn_node_journal_t *nj = (fzn_node_journal_t *)ctx;
+	const fzn_journal_lost_t *row = fzn_journal_lost_of(&nj->lost, fzn_record_issuer(rec), fzn_record_stream(rec),
+	                                                    fzn_record_seq(rec));
+
+	/* NOT ONE THAT STANDS WHERE ANOTHER'S PLACE IS, as others hold that one. */
+	if (row && !row->gone && written_over(nj, row))
+		return 0;
+	return !doubtful(nj, fzn_record_issuer(rec), fzn_record_stream(rec), fzn_record_seq(rec))
+	       || fzn_record_verify(rec, nj->sign) == FZN_RECORD_OK;
 }
 
 fzn_record_store_err_t fzn_node_journal_read(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
@@ -183,9 +749,7 @@ fzn_record_store_err_t fzn_node_journal_read(fzn_node_journal_t *nj, const uint8
 	if (!nj)
 		return FZN_RECORD_STORE_ERR_MALFORMED;
 	err = fzn_record_store_get(&nj->store, key, stream, seq, buf, cap, rec);
-	if (err == FZN_RECORD_STORE_OK
-	    && (not_yet_read(fzn_journal_place_of(nj->places, key, stream), seq)
-	        || fzn_node_journal_broken_at(nj, key, stream, seq))
+	if (err == FZN_RECORD_STORE_OK && doubtful(nj, key, stream, seq)
 	    && fzn_record_verify(*rec, nj->sign) != FZN_RECORD_OK)
 		return FZN_RECORD_STORE_ERR_SHAPE;
 	return err;
@@ -244,7 +808,7 @@ static uint64_t place_taken(fzn_node_journal_t *nj, fzn_journal_entry_t *e, uint
 	    || fzn_record_store_get(&nj->store, e->issuer, e->stream, p->seq, buf, sizeof(buf), &rec)
 	               != FZN_RECORD_STORE_OK
 	    || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
-	    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len)
+	    || !fzn_record_id(rec, nj->hash, id)
 	    || memcmp(id, p->id, sizeof(id)) != 0) {
 		p->seq = 0;
 		return base - 1u;
@@ -283,67 +847,30 @@ static int again_one(fzn_node_journal_t *nj, fzn_journal_place_t *p)
 
 	if (fzn_record_store_get(&nj->store, p->key, p->stream, p->at, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
 	    || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
-	    || memcmp(fzn_record_prev(rec), p->before, FZN_RECORD_ID_LEN) != 0
-	    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len)
+	    || !fzn_record_links(p->before, rec)
+	    || !fzn_record_id(rec, nj->hash, id)
 	    || (p->at == p->seq && memcmp(id, p->id, sizeof(id)) != 0))
 		return 0;
+	lost_note(nj, rec);
 	memcpy(p->before, id, sizeof(id));
 	p->at++;
 	return 1;
 }
 
-static int is_own(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN])
+/* `p`'S NEXT RECORD, OF THIS HOST'S OWN, is not what was to stand there: gone on past it,
+ * however that is. How many, 0 where nothing can be written. */
+static uint64_t own_past(fzn_node_journal_t *nj, fzn_journal_place_t *p)
 {
-	return nj->own && memcmp(nj->own, key, FZN_PUBKEY_LEN) == 0;
-}
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
 
-/* Record `seq` of this host's `stream` out of the store, where it proves by itself. */
-static int own_stands(fzn_node_journal_t *nj, uint32_t stream, uint64_t seq, uint8_t buf[FZN_RECORD_MAX_LEN],
-                      fzn_record_t *rec)
-{
-	return fzn_record_store_get(&nj->store, nj->own, stream, seq, buf, FZN_RECORD_MAX_LEN, rec) == FZN_RECORD_STORE_OK
-	       && fzn_record_verify(*rec, nj->sign) == FZN_RECORD_OK;
-}
-
-/* RECORD `from` OF THIS HOST'S `stream` BROKE, and those after it that do not prove either,
- * up to `last`: noted, how many. `id` is the one's before it, and then the last of
- * theirs, which the next one names, or is `top`. */
-static uint64_t own_broke(fzn_node_journal_t *nj, uint32_t stream, uint64_t from, uint64_t last,
-                          const uint8_t top[FZN_RECORD_ID_LEN], uint8_t id[FZN_RECORD_ID_LEN])
-{
-	uint8_t buf[FZN_RECORD_MAX_LEN];
-	fzn_record_t next;
-	uint64_t n = 1u;
-
-	while (from + n <= last && !own_stands(nj, stream, from + n, buf, &next))
-		n++;
-	(void)fzn_journal_break_add(nj->places, stream, from, n, id);
-	memcpy(id, from + n <= last ? fzn_record_prev(next) : top, FZN_RECORD_ID_LEN);
-	return n;
-}
-
-/* A BREAK NOT SAID YET, in `*what` where `*broke` says nothing else: how many are left. */
-static size_t break_said(fzn_node_journal_t *nj, fzn_node_journal_broken_t *what, int *broke)
-{
-	size_t i, left = 0;
-
-	for (i = 0; i < nj->places->n_breaks; i++) {
-		fzn_journal_break_t *b = &nj->places->breaks[i];
-
-		if (b->said || !nj->own)
-			continue;
-		if (*broke) {
-			left++;
-			continue;
-		}
-		memcpy(what->key, nj->own, sizeof(what->key));
-		what->stream = b->stream;
-		what->seq = b->from;
-		what->held = fzn_node_journal_received(nj, nj->own, b->stream);
-		b->said = 1;
-		*broke = FZN_NODE_JOURNAL_BROKE_STUCK;
-	}
-	return left;
+	if (!proved(nj, p->key, p->stream, p->at, buf, &rec, id))
+		return own_lost(nj, p->stream, p->at, p->seq, p->id, p->before);
+	if (!fzn_record_links(p->before, rec))
+		(void)own_apart(nj, p->stream, p->at, fzn_record_issued_ms(rec), fzn_record_prev(rec));
+	lost_note(nj, rec);
+	memcpy(p->before, id, sizeof(id));
+	return 1u;
 }
 
 /* `p`'S STREAM READ ON from `p->at`, at most `*most` records: 1 once it is at its end,
@@ -362,18 +889,19 @@ static int read_on(fzn_node_journal_t *nj, fzn_journal_place_t *p, size_t *most,
 	}
 	while (e && *most && p->at <= p->seq) {
 		(*most)--;
-		if (again_one(nj, p)) {
-			/* IT WAS SAID TO BE BROKEN, and is as it was. */
-			if (nj->places->n_breaks && fzn_node_journal_broken_at(nj, p->key, p->stream, p->at - 1u))
-				fzn_journal_breaks_drop(nj->places, p->stream, p->at - 1u, p->at);
+		if (again_one(nj, p))
 			continue;
-		}
 		if (is_own(nj, p->key)) {
-			const uint64_t n = own_broke(nj, p->stream, p->at, p->seq, p->id, p->before);
+			const uint64_t n = own_past(nj, p);
 
-			p->at += n;
-			*most -= n - 1u < *most ? (size_t)(n - 1u) : *most;
-			continue;
+			if (n) {
+				p->at += n;
+				*most -= n - 1u < *most ? (size_t)(n - 1u) : *most;
+				continue;
+			}
+			/* NOT EVEN TO BE SAID, for want of memory: the next start reads it. */
+			memset(&p->file, 0, sizeof(p->file));
+			break;
 		}
 		memcpy(what->key, p->key, sizeof(what->key));
 		what->stream = p->stream;
@@ -384,12 +912,11 @@ static int read_on(fzn_node_journal_t *nj, fzn_journal_place_t *p, size_t *most,
 		e->received = p->at - 1u;
 		if (e->applied > e->received)
 			e->applied = e->received;
-		memcpy(e->head, p->before, sizeof(e->head));
-		e->has_head = 1;
+		head_is(e, p->before);
 		p->seq = e->received;
 		memcpy(p->id, p->before, sizeof(p->id));
 	}
-	if (e && p->at <= p->seq)
+	if (e && p->at <= p->seq && !*most)
 		return 0;
 	p->checking = 0;
 	p->at = 0;
@@ -415,7 +942,7 @@ size_t fzn_node_journal_again_step(fzn_node_journal_t *nj, size_t most, fzn_node
 		if (*broke || !most || !read_on(nj, p, &most, what, broke))
 			left++;
 	}
-	nj->again = left + break_said(nj, what, broke);
+	nj->again = left;
 	return nj->again;
 }
 
@@ -473,73 +1000,359 @@ int fzn_node_journal_slow_step(fzn_node_journal_t *nj, size_t most, fzn_node_jou
 		}
 #endif
 	}
-	(void)break_said(nj, what, broke);
 	if (read)
 		*read = all - most;
 	return 1;
 }
 
-int fzn_node_journal_broken(const fzn_node_journal_t *nj, size_t i, uint32_t *stream, uint64_t *seq, uint64_t *n)
+int fzn_node_journal_lost_next(const fzn_node_journal_t *nj, fzn_journal_lost_t *run, uint64_t *n)
 {
-	if (!nj || !nj->own || !nj->places || i >= nj->places->n_breaks)
+	size_t i;
+
+	if (!nj || !run || !n)
 		return 0;
-	*stream = nj->places->breaks[i].stream;
-	*seq = nj->places->breaks[i].from;
-	*n = nj->places->breaks[i].n;
+	/* PAST THE LAST RUN GIVEN, by where that was: rows come and go between. */
+	i = fzn_journal_lost_from(&nj->lost, run->key, run->stream, run->at + *n);
+	if (i >= nj->lost.n)
+		return 0;
+	*run = nj->lost.rows[i];
+	for (*n = 1u; ++i < nj->lost.n && nj->lost.rows[i].stream == run->stream && nj->lost.rows[i].at == run->at + *n
+	              && nj->lost.rows[i].seq == run->seq + *n && nj->lost.rows[i].gone == run->gone
+	              && memcmp(nj->lost.rows[i].key, run->key, FZN_PUBKEY_LEN) == 0;
+	     (*n)++)
+		;
 	return 1;
 }
 
-int fzn_node_journal_broken_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
-                               uint64_t seq)
-{
-	return nj && nj->places && nj->places->n_breaks && is_own(nj, key)
-	       && fzn_journal_break_of(nj->places, stream, seq) != NULL;
-}
-
-int fzn_node_journal_give(fzn_node_journal_t *nj, uint32_t stream, uint64_t from, const uint8_t *bytes, size_t len)
+int fzn_node_journal_over(fzn_node_journal_t *nj, fzn_node_journal_broken_t *what, size_t *n)
 {
 	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_journal_lost_t row;
 	const fzn_journal_entry_t *e;
-	const fzn_journal_break_t *b;
-	fzn_record_t rec, there;
-	uint64_t seq;
-	size_t at, n;
+	fzn_record_t rec;
+	uint64_t from, last, above, seq;
+	size_t i;
+	int wrote, later = 0;
 
-	if (!nj || !nj->own || !nj->places || !bytes || !(e = entry_of(nj, nj->own, stream))
-	    || !(b = fzn_journal_break_of(nj->places, stream, from)) || b->from != from)
+	if (n)
+		*n = 0;
+	if (!nj || !nj->over || !nj->own || !nj->own_sign || !what || !n || nj->catching_up || nj->leaving)
 		return 0;
-	memcpy(id, b->before, sizeof(id));
-	for (seq = from, at = 0; at < len; seq++, at += 2u + n) {
-		n = len - at < 2u ? len : fzn_get_be16(bytes + at);
-		if (seq > e->received || n > len - at - 2u || fzn_record_open(bytes + at + 2u, n, &rec) != FZN_RECORD_OK
-		    || memcmp(fzn_record_issuer(rec), nj->own, FZN_PUBKEY_LEN) != 0 || fzn_record_stream(rec) != stream
-		    || fzn_record_seq(rec) != seq || memcmp(fzn_record_prev(rec), id, sizeof(id)) != 0
-		    || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
-		    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len))
-			return 0;
+	nj->over = 0;
+	/* THOSE NOT SAID IN THEIR SLOTS YET, and those that can be read after all. */
+	for (i = nj->lost.n; i-- > 0u;) {
+		fzn_journal_lost_t *r = &nj->lost.rows[i];
+
+		if (!is_own(nj, r->key) || r->gone || !(e = entry_of(nj, nj->own, r->stream)) || r->at > e->received)
+			continue;
+		if (stands_there(nj, r) > 0)
+			(void)fzn_journal_lost_drop(&nj->lost, nj->own, r->stream, r->at, r->at + 1u);
+		else if (!nothing_said(nj, r) && (!lost_save(nj) || !nothing_put(nj, r)))
+			later = 1;
 	}
-	/* THE NEXT ONE HERE NAMES THE LAST OF THEM, or the head does. */
-	if (seq != from + b->n
-	    || (seq > e->received ? memcmp(e->head, id, sizeof(id)) != 0
-	                          : !own_stands(nj, stream, seq, buf, &there)
-	                                    || memcmp(fzn_record_prev(there), id, sizeof(id)) != 0))
+	for (i = 0; i < nj->lost.n; i++) {
+		row = nj->lost.rows[i];
+		if (!is_own(nj, row.key) || row.gone || !(e = entry_of(nj, nj->own, row.stream)) || row.at > e->received
+		    || !written_over(nj, &row))
+			continue;
+		from = row.at;
+		for (last = from; i + 1u < nj->lost.n && nj->lost.rows[i + 1u].at == last + 1u
+		                  && nj->lost.rows[i + 1u].stream == row.stream && written_over(nj, &nj->lost.rows[i + 1u]);
+		     i++)
+			last++;
+		memcpy(what->key, nj->own, sizeof(what->key));
+		what->stream = row.stream;
+		what->seq = from;
+		what->held = e->received;
+		/* WRITTEN AGAIN AT THE END and on the disk there, before the slot says that what was
+		 * to stand in it is lost. */
+		for (seq = from, above = last + 1u; seq <= last; seq++) {
+			if (!proved(nj, nj->own, row.stream, seq, buf, &rec, id)
+			    || fzn_node_journal_say_again(nj, row.stream, &above, rec, &wrote) != FZN_NODE_JOURNAL_OK) {
+				nj->over = 1;
+				return 0;
+			}
+			*n += (size_t)wrote;
+		}
+		nj->over = 1; /* another place, or this one again */
+		if (!durable(nj, nj->own, row.stream))
+			return 0;
+		/* FROM THE LAST DOWN: one left with another under it would name that as what was lost. */
+		for (seq = last; seq >= from; seq--)
+			if (!nothing_put(nj, fzn_journal_lost_of(&nj->lost, nj->own, row.stream, seq)))
+				return 0;
+		return durable(nj, nj->own, row.stream);
+	}
+	nj->over = later;
+	return 0;
+}
+
+int fzn_node_journal_id_at(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                           uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	const fzn_journal_entry_t *e;
+	fzn_record_t rec;
+	uint64_t base;
+
+	if (!nj || !key || !id || !(e = entry_of(nj, key, stream)) || seq > e->received)
 		return 0;
-	for (at = 0; at < len; at += 2u + n) {
-		n = fzn_get_be16(bytes + at);
-		if (fzn_record_open(bytes + at + 2u, n, &rec) != FZN_RECORD_OK
-		    || fzn_record_store_put(&nj->store, rec) != FZN_RECORD_STORE_OK)
-			return 0;
+	base = base_get(nj, key, stream, id);
+	if (seq < base)
+		return seq + 1u == base && !fzn_record_id_unknown(id);
+	if (seq == e->received && e->has_head) {
+		memcpy(id, e->head, FZN_RECORD_ID_LEN);
+		return 1;
 	}
-	fzn_journal_breaks_drop(nj->places, stream, from, from + 1u);
+	return fzn_node_journal_read(nj, key, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK
+	       && fzn_record_id(rec, nj->hash, id) && !fzn_record_id_unknown(id);
+}
+
+/* ONE OF THOSE OFFERED for what is lost. */
+struct offered {
+	fzn_record_t rec;
+	uint8_t id[FZN_RECORD_ID_LEN];
+	int is, taken; /* it is a record of that number, and the one that is lost */
+};
+
+/* THE IDS KNOWN of record `at`, which is lost: its own and the one's before it. By its row, by
+ * what stands next to it, and by those offered with it that were taken. */
+static void ids_known(fzn_node_journal_t *nj, const fzn_journal_lost_t *row, const struct offered *under,
+                      const struct offered *above, uint8_t own[FZN_RECORD_ID_LEN], uint8_t before[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+
+	memcpy(own, row->id, FZN_RECORD_ID_LEN);
+	memcpy(before, row->before, FZN_RECORD_ID_LEN);
+	if (under && under->taken)
+		memcpy(before, under->id, FZN_RECORD_ID_LEN);
+	else if (!row->gone && row->at > 1u && !fzn_node_journal_id_at(nj, row->key, row->stream, row->at - 1u, before))
+		memcpy(before, FZN_RECORD_ID_UNKNOWN, FZN_RECORD_ID_LEN);
+	if (!fzn_record_id_unknown(own))
+		return;
+	if (above && above->taken)
+		memcpy(own, fzn_record_prev(above->rec), FZN_RECORD_ID_LEN);
+	else if (!row->gone && proved(nj, row->key, row->stream, row->at + 1u, buf, &rec, id))
+		memcpy(own, fzn_record_prev(rec), FZN_RECORD_ID_LEN);
+}
+
+/* WHICH OF THE `m` OFFERED ARE THE ONES LOST from `at`: by their ids, from either end, as each
+ * one taken tells the ids of those next to it. How many.
+ *
+ * ONE THAT ONLY FOLLOWS THE ONE BELOW, its own id not known, may be of another history that
+ * parted there, of a device restored twice: it is not taken where what is offered after it is
+ * not ours. Taken, it would keep the true ones out for good. */
+static size_t offered_judged(fzn_node_journal_t *nj, const fzn_journal_lost_t *first, struct offered *o, size_t m)
+{
+	uint8_t own[FZN_RECORD_ID_LEN], before[FZN_RECORD_ID_LEN];
+	size_t i, n = 0, was;
+
+	do {
+		was = n;
+		for (i = 0; i < m; i++) {
+			const fzn_journal_lost_t *row = fzn_journal_lost_of(&nj->lost, first->key, first->stream, first->at + i);
+
+			/* WHAT AN OLDER BUILD WROTE THERE is written again first, or it was the only copy. */
+			if (o[i].taken || !o[i].is || !row || row->gone != first->gone || row->seq != first->seq + i
+			    || written_over(nj, row))
+				continue;
+			ids_known(nj, row, i ? &o[i - 1u] : NULL, i + 1u < m ? &o[i + 1u] : NULL, own, before);
+			if ((fzn_record_id_unknown(own) && fzn_record_id_unknown(before))
+			    || (!fzn_record_id_unknown(own) && memcmp(own, o[i].id, sizeof(own)) != 0)
+			    || (!fzn_record_id_unknown(before) && memcmp(before, fzn_record_prev(o[i].rec), sizeof(before)) != 0))
+				continue;
+			o[i].taken = 1;
+			n++;
+		}
+	} while (n != was);
+	for (i = m; i-- > 0u;) {
+		const fzn_journal_lost_t *row = fzn_journal_lost_of(&nj->lost, first->key, first->stream, first->at + i);
+
+		if (!o[i].taken || !row || i + 1u == m || !o[i + 1u].is || o[i + 1u].taken)
+			continue;
+		ids_known(nj, row, NULL, NULL, own, before);
+		if (fzn_record_id_unknown(own)) {
+			o[i].taken = 0;
+			n--;
+		}
+	}
+	return n;
+}
+
+/* `row`'S RECORD PUT IN ITS PLACE: 1 once it is on the disk there, and the row gone. */
+static int put_in_place(fzn_node_journal_t *nj, const fzn_journal_lost_t *row, fzn_record_t rec)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], back[FZN_RECORD_ID_LEN];
+	fzn_journal_entry_t *e = entry_of(nj, row->key, row->stream);
+	fzn_record_t there;
+
+	if (!e || !fzn_record_id(rec, nj->hash, id) || fzn_record_store_put(&nj->store, rec) != FZN_RECORD_STORE_OK
+	    || !proved(nj, row->key, row->stream, row->at, buf, &there, back) || memcmp(back, id, sizeof(id)) != 0)
+		return 0;
+	if (e->received == row->at)
+		head_is(e, id);
 	return 1;
 }
 
-/* How far `key`'s `stream` was known to go, 0 for not known. */
-static uint64_t stood_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
+size_t fzn_node_journal_fill(fzn_node_journal_t *nj, const fzn_journal_lost_t *first, const uint8_t *bytes, size_t len,
+                             void (*put)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq),
+                             void *ctx)
+{
+	const int own = nj && first && is_own(nj, first->key);
+	struct offered *o;
+	size_t at, one, m = 0, i, done = 0;
+	uint64_t above;
+	int wrote;
+
+	if (!nj || !first || !bytes || (first->gone && (!own || nj->catching_up || nj->leaving))
+	    || !entry_of(nj, first->key, first->stream) || !(o = calloc(len / FZN_RECORD_MIN_LEN + 1u, sizeof(*o))))
+		return 0;
+	for (at = 0; len - at >= 2u + FZN_RECORD_MIN_LEN; at += 2u + one, m++) {
+		one = fzn_get_be16(bytes + at);
+		if (one > len - at - 2u || one < FZN_RECORD_MIN_LEN || fzn_record_open(bytes + at + 2u, one, &o[m].rec) != FZN_RECORD_OK)
+			break;
+		o[m].is = !fzn_record_nothing(o[m].rec) && memcmp(fzn_record_issuer(o[m].rec), first->key, FZN_PUBKEY_LEN) == 0
+		          && fzn_record_stream(o[m].rec) == first->stream && fzn_record_seq(o[m].rec) == first->seq + m
+		          && fzn_record_verify(o[m].rec, nj->sign) == FZN_RECORD_OK && fzn_record_id(o[m].rec, nj->hash, o[m].id);
+	}
+	if (!offered_judged(nj, first, o, m)) {
+		free(o);
+		return 0;
+	}
+	/* THEIR IDS WRITTEN DOWN FIRST: a stop once a slot has its record leaves a row that says
+	 * so, and not one for a record written over. */
+	for (i = 0; i < m; i++)
+		if (o[i].taken) {
+			fzn_journal_lost_t *row = fzn_journal_lost_of(&nj->lost, first->key, first->stream, first->at + i);
+
+			memcpy(row->id, o[i].id, sizeof(row->id));
+			memcpy(row->before, fzn_record_prev(o[i].rec), sizeof(row->before));
+			nj->lost.unsaved = 1;
+		}
+	if (own && !lost_save(nj)) {
+		free(o);
+		return 0;
+	}
+	for (i = 0, above = 0; i < m; i++) {
+		const fzn_journal_lost_t *row = fzn_journal_lost_of(&nj->lost, first->key, first->stream, first->at + i);
+
+		if (!o[i].taken)
+			continue;
+		if (above <= row->at)
+			above = row->at + 1u;
+		/* ONE PUT ASIDE AND LOST has its number no more: what it says is written anew. */
+		if (row->gone ? fzn_node_journal_say_again(nj, first->stream, &above, o[i].rec, &wrote) != FZN_NODE_JOURNAL_OK
+		              : !put_in_place(nj, row, o[i].rec))
+			o[i].taken = 0;
+	}
+	if (durable(nj, first->key, first->stream))
+		for (i = 0; i < m; i++)
+			if (o[i].taken) {
+				(void)fzn_journal_lost_drop(&nj->lost, first->key, first->stream, first->at + i, first->at + i + 1u);
+				done++;
+			}
+	(void)lost_save(nj);
+	for (i = 0; put && !first->gone && i < m; i++)
+		if (o[i].taken)
+			put(ctx, first->key, first->stream, first->at + i);
+	free(o);
+	return done;
+}
+
+/* HOW FAR `key`'s `stream` was known to go, 0 for not known, and the last one's id. */
+static uint64_t stood_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
+                         uint8_t id[FZN_RECORD_ID_LEN])
 {
 	const fzn_journal_place_t *p = fzn_journal_place_of(nj->places, key, stream);
 
+	memcpy(id, p && p->seq ? p->id : FZN_RECORD_ID_UNKNOWN, FZN_RECORD_ID_LEN);
 	return p ? p->seq : 0u;
+}
+
+/* HOW FAR AN OWN STREAM GOES: the last slot that anything was written to, or the number it was
+ * known to have come to. A taking back empties its slots from the top and says so first. */
+#define ABOVE_LOOK 64u /* looked past the end, of a store that cannot say how much it holds */
+
+static uint64_t own_end(fzn_node_journal_t *nj, const fzn_journal_entry_t *e, uint64_t stood)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	uint64_t last = (stood > e->received ? stood : e->received) + ABOVE_LOOK;
+	fzn_record_t rec;
+#ifdef FZN_RECORD_STORE_FILE_ON
+	uint64_t inode, size, modified, changed;
+
+	if (nj->has_file && fzn_record_store_file_stands(&nj->file, e->issuer, e->stream, 0, &inode, &size, &modified, &changed))
+		last = (size + FZN_RECORD_STORE_FILE_SLOT - 1u) / FZN_RECORD_STORE_FILE_SLOT;
+#endif
+	while (last > e->received && last > stood
+	       && fzn_record_store_get(&nj->store, e->issuer, e->stream, last, buf, sizeof(buf), &rec)
+	                  == FZN_RECORD_STORE_ERR_ABSENT)
+		last--;
+	return last > stood ? last : stood;
+}
+
+/* AN OWN STREAM GONE ON WITH, at a start, where reading it stopped: what is above is this host's
+ * too, and each was answered ok. To the last of it, each that cannot be read said to be lost
+ * in its place. `stood`: how far it was known to go, `top` the id of that one.
+ *
+ * WHERE ALL FROM A LOST ONE UP IS WHAT AN OLDER BUILD WROTE, past all that stood there, the stream
+ * has another history than the one others hold: said to `nj->parted`. */
+static void own_on(fzn_node_journal_t *nj, fzn_journal_entry_t *e, uint64_t stood, const uint8_t top[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], head[FZN_RECORD_ID_LEN];
+	const uint64_t end = own_end(nj, e, stood);
+	fzn_record_t rec;
+	uint64_t n;
+	size_t i;
+
+	while (e->received < end) {
+		const uint64_t at = e->received + 1u;
+
+		head_of(e, head);
+		if (proved(nj, e->issuer, e->stream, at, buf, &rec, id)) {
+			/* A LOST ONE of this host's own follows what is there, whatever it names. */
+			if (!fzn_record_links(head, rec) && fzn_record_nothing(rec) != FZN_RECORD_LOST
+			    && !own_apart(nj, e->stream, at, fzn_record_issued_ms(rec), fzn_record_prev(rec)))
+				break;
+			if (nj->journal.refuse && nj->journal.refuse(nj->journal.refuse_ctx, e->issuer, e->stream, at, id))
+				break;
+			lost_note(nj, rec);
+			n = 1u;
+		} else {
+			if (!(n = own_lost(nj, e->stream, at, end, end == stood ? top : FZN_RECORD_ID_UNKNOWN, head)))
+				break;
+			memcpy(id, head, sizeof(id));
+		}
+		e->received += n;
+		e->forked = 0;
+		head_is(e, id);
+		nj->replayed++;
+	}
+	lost_back(nj, e->issuer, e->stream);
+	nj->bridge |= e->stream == FZN_NODE_JOURNAL_STREAM;
+	for (i = fzn_journal_lost_from(&nj->lost, e->issuer, e->stream, 0u);
+	     i < nj->lost.n && is_own(nj, nj->lost.rows[i].key) && nj->lost.rows[i].stream == e->stream; i++) {
+		const uint64_t at = nj->lost.rows[i].at;
+		uint64_t seq = at;
+
+		if (at > e->received || nj->lost.rows[i].gone)
+			continue;
+		if (!written_over(nj, &nj->lost.rows[i])) {
+			nj->over |= !nothing_said(nj, &nj->lost.rows[i]);
+			continue;
+		}
+		nj->over = 1;
+		while (proved(nj, e->issuer, e->stream, seq, buf, &rec, head) && !fzn_record_nothing(rec) && seq < e->received
+		       && proved(nj, e->issuer, e->stream, seq + 1u, buf, &rec, id) && !fzn_record_nothing(rec)
+		       && memcmp(fzn_record_prev(rec), head, sizeof(head)) == 0)
+			seq++;
+		if (seq == e->received && nj->parted && nj->parted(nj->parted_ctx, e->stream, at - 1u)) {
+			(void)fzn_journal_lost_drop(&nj->lost, e->issuer, e->stream, at, UINT64_MAX);
+			(void)lost_save(nj);
+		}
+		break;
+	}
 }
 
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -552,82 +1365,6 @@ static int has_place(const fzn_node_journal_t *nj, const fzn_journal_entry_t *e,
 		return 0;
 	*base = base_get(nj, e->issuer, e->stream, below);
 	return e->received + 1u - *base >= FZN_NODE_JOURNAL_PLACE_LEAST;
-}
-
-/* AN OWN STREAM THAT STOPPED AT A RECORD THAT BROKE, at a start: the records above it are
- * this host's, and each was answered ok. The stream goes on to the last of them, past each
- * that broke. `stood`: how far it was known to go, 0 for not known.
- *
- * NOT WHILE A RECORD MAY BE REFUSED (`fzn_journal_t.refuse`), nor where the next one proves
- * and is of another history: neither is damage. A take-back empties what it takes from the
- * top, so nothing of it is found here. */
-#define ABOVE_LOOK 64u /* records looked past one that broke: a block is six */
-static void own_above(fzn_node_journal_t *nj, fzn_journal_entry_t *e, uint64_t stood)
-{
-	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
-	fzn_journal_place_t *p;
-	fzn_record_t rec;
-	uint64_t base;
-	int any = 0;
-
-	if (!nj->places || !is_own(nj, e->issuer) || nj->journal.refuse || e->forked)
-		return;
-	for (;;) {
-		const uint64_t at = e->received + 1u, most = (stood > at ? stood : at) + ABOVE_LOOK;
-		const fzn_record_store_err_t err = fzn_record_store_get(&nj->store, e->issuer, e->stream, at, buf, sizeof(buf), &rec);
-		uint64_t next = at + 1u;
-
-		if (!e->has_head)
-			memset(e->head, 0, sizeof(e->head));
-		if (err == FZN_RECORD_STORE_OK && fzn_record_verify(rec, nj->sign) == FZN_RECORD_OK) {
-			if (!any || memcmp(fzn_record_prev(rec), e->head, sizeof(e->head)) != 0
-			    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len))
-				break;
-			memcpy(e->head, id, sizeof(id));
-			e->received = at;
-			nj->replayed++;
-			continue;
-		}
-		while (next <= most && !own_stands(nj, e->stream, next, buf, &rec))
-			next++;
-		if (next > most) {
-			/* THE LAST OF ALL BROKE, whose id is written down: bytes that are no record, and
-			 * it was known to go past them. With nothing there at all, and nothing above, the
-			 * store is one of an earlier day. */
-			p = fzn_journal_place_of(nj->places, e->issuer, e->stream);
-			if (stood < at || err == FZN_RECORD_STORE_ERR_ABSENT || !p)
-				break;
-			memcpy(id, p->id, sizeof(id));
-			next = stood + 1u;
-		} else {
-			memcpy(id, fzn_record_prev(rec), sizeof(id));
-		}
-		if (!fzn_journal_break_add(nj->places, e->stream, at, next - at, e->head))
-			break;
-		memcpy(e->head, id, sizeof(id));
-		e->received = next - 1u;
-		e->has_head = 1;
-		any = 1;
-	}
-	if (!any)
-		return;
-	nj->again++;
-	/* A SHORT ONE HAS A PLACE TOO, or a break at its end would be forgotten. */
-	if (!has_place(nj, e, &base) && (p = fzn_journal_place_add(nj->places, e->issuer, e->stream)) != NULL) {
-		p->base = base_get(nj, e->issuer, e->stream, id);
-		p->seq = e->received;
-		memcpy(p->id, e->head, sizeof(p->id));
-	}
-}
-
-static int has_break(const fzn_node_journal_t *nj, const fzn_journal_entry_t *e)
-{
-	size_t i;
-
-	for (i = 0; is_own(nj, e->issuer) && i < nj->places->n_breaks; i++)
-		if (nj->places->breaks[i].stream == e->stream)
-			return 1;
-	return 0;
 }
 
 /* Whether nothing of `e`'s came or went since `p` was as it is. */
@@ -692,13 +1429,15 @@ size_t fzn_node_journal_places_sync(fzn_node_journal_t *nj, size_t most)
 int fzn_node_journal_places_save(fzn_node_journal_t *nj, const char *path, const fzn_sign_ops_t *sign,
                                  size_t *unknown)
 {
-	fzn_journal_places_t more = { NULL, 0, 0, NULL, 0, 0 };
+	fzn_journal_places_t more = { NULL, 0, 0 };
 	size_t i, unread = 0;
 	uint64_t newest = 0;
 
 	if (unknown)
 		*unknown = 0;
-	if (!nj || !nj->places || !path || !nj->has_file || nj->held.rows
+	/* WHAT IS LOST FIRST: what is under a place is not read at the next start, so what one of
+	 * them says is lost is to be on the list. */
+	if (!nj || !nj->places || !path || !nj->has_file || nj->held.rows || !lost_save(nj)
 	    || (nj->journal.used && !(more.rows = calloc(nj->journal.used, sizeof(*more.rows)))))
 		return 0;
 	more.room = nj->journal.used;
@@ -713,21 +1452,14 @@ int fzn_node_journal_places_save(fzn_node_journal_t *nj, const char *path, const
 		const fzn_journal_place_t *old = fzn_journal_place_of(nj->places, e->issuer, e->stream);
 		fzn_journal_place_t *p = &more.rows[more.n];
 		fzn_journal_file_state_t now;
-		uint8_t below[FZN_RECORD_ID_LEN];
 		uint64_t base = 0;
 
 		const int lasts = has_place(nj, e, &base);
 
-		/* A SHORT ONE WITH A RECORD THAT BROKE is kept too, to be read whole. */
-		if (!old || (!lasts && (e->forked || !has_break(nj, e))))
+		if (!old || !lasts)
 			continue;
 		*p = *old;
-		if (!lasts) {
-			p->base = base_get(nj, e->issuer, e->stream, below);
-			p->seq = e->received;
-			memcpy(p->id, e->head, sizeof(p->id));
-			memset(&p->file, 0, sizeof(p->file));
-		} else if (old->checking) {
+		if (old->checking) {
 			memset(&p->file, 0, sizeof(p->file));
 		} else if (unmoved(e, old, base)) {
 			/* NOTHING OF IT CAME, so nothing here wrote its file: one that
@@ -755,8 +1487,6 @@ int fzn_node_journal_places_save(fzn_node_journal_t *nj, const char *path, const
 		more.n++;
 	}
 	fzn_journal_places_sort(more.rows, more.n);
-	more.breaks = nj->places->breaks;
-	more.n_breaks = nj->places->n_breaks;
 	if (!fzn_journal_places_save(&more, path, sign, nj->hash)) {
 		free(more.rows);
 		return 0;
@@ -782,7 +1512,7 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
                                                       const uint8_t key[FZN_PUBKEY_LEN],
                                                       uint32_t stream, size_t *replayed)
 {
-	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], below[FZN_RECORD_ID_LEN];
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN], below[FZN_RECORD_ID_LEN], top[FZN_RECORD_ID_LEN];
 	fzn_journal_entry_t *e;
 	fzn_journal_err_t jerr;
 	uint64_t seq, base;
@@ -808,8 +1538,7 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
 	 * last, so the first one held must name it, and what was cut was
 	 * applied before it went. */
 	if (base > 1u) {
-		memcpy(e->head, below, sizeof(below));
-		e->has_head = 1;
+		head_is(e, below);
 		if (fzn_journal_confirm(&nj->journal, key, stream, base - 1u) != FZN_JOURNAL_OK)
 			return FZN_NODE_JOURNAL_MALFORMED;
 	}
@@ -820,7 +1549,9 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
 	if (nj->places)
 		file_as_read(nj, key, stream, &was);
 #endif
-	stood = stood_at(nj, key, stream);
+	/* THE LIST SAVED BEFORE THE CUT, by a host stopped in it. */
+	(void)fzn_journal_lost_drop(&nj->lost, key, stream, 0u, base);
+	stood = stood_at(nj, key, stream, top);
 	for (seq = place_taken(nj, e, base, below) + 1u;; seq++) {
 		fzn_record_t rec;
 		fzn_record_store_err_t serr;
@@ -829,15 +1560,19 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
 		if (serr == FZN_RECORD_STORE_ERR_ABSENT)
 			break;
 		if (serr != FZN_RECORD_STORE_OK || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
-		    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len)
+		    || !fzn_record_id(rec, nj->hash, id)
 		    || fzn_journal_admit_chained(&nj->journal, key, stream, seq, fzn_record_prev(rec),
 		                                 id) != FZN_JOURNAL_OK)
 			break;
+		lost_note(nj, rec);
 		n++;
 	}
 	nj->replayed += n;
+	if (!is_own(nj, key))
+		lost_back(nj, key, stream);
+	else
+		own_on(nj, e, stood, top);
 #ifdef FZN_RECORD_STORE_FILE_ON
-	own_above(nj, e, stood);
 	if (nj->places)
 		place_made(nj, e, &was);
 #endif
@@ -882,46 +1617,7 @@ fzn_node_journal_err_t fzn_node_journal_write(fzn_node_journal_t *nj,
                                               uint8_t *buf, size_t cap, size_t *out_len,
                                               uint8_t id_out[FZN_RECORD_ID_LEN])
 {
-	uint8_t id[FZN_RECORD_ID_LEN];
-	const fzn_journal_entry_t *e;
-	fzn_node_journal_err_t err;
-	fzn_record_t rec;
-	uint64_t seq;
-	size_t len = 0;
-
-	if (!nj || !issuer || !sign || !sign->sign || !subject || (body_len && !body) || !buf
-	    || !out_len || cap < FZN_RECORD_MAX_LEN)
-		return FZN_NODE_JOURNAL_MALFORMED;
-	if (nj->catching_up || nj->leaving)
-		return FZN_NODE_JOURNAL_WAITING;
-	err = fzn_node_journal_follow_stream(nj, issuer, stream, NULL);
-	if (err != FZN_NODE_JOURNAL_OK)
-		return err;
-	e = entry_of(nj, issuer, stream);
-	/* THE HEAD MUST BE KNOWN to be named: a stream this node writes is
-	 * followed from the beginning, so it always is. */
-	if (!e || !e->has_head)
-		return FZN_NODE_JOURNAL_REFUSED;
-	seq = e->received + 1u;
-	if (fzn_record_sign(issuer, subject, stream, kind, seq, seq == 1u ? NULL : e->head, now,
-	                    body, body_len, sign, buf, cap, &len) != FZN_RECORD_OK
-	    || fzn_record_open(buf, len, &rec) != FZN_RECORD_OK
-	    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), buf, len))
-		return FZN_NODE_JOURNAL_REFUSED;
-	/* KEPT, THEN ADMITTED, sec 523: admitted first, a store that refused
-	 * the record left the chain naming a head nothing holds, and every
-	 * write after it chained to a record no follower could fetch. The
-	 * stream's own next record, at the head's sequence plus one and naming
-	 * the head, is one the chain takes. */
-	if (fzn_record_store_put(&nj->store, rec) != FZN_RECORD_STORE_OK)
-		return FZN_NODE_JOURNAL_STORE;
-	if (fzn_journal_admit_chained(&nj->journal, issuer, stream, seq, fzn_record_prev(rec), id)
-	    != FZN_JOURNAL_OK)
-		return FZN_NODE_JOURNAL_REFUSED;
-	*out_len = len;
-	if (id_out)
-		memcpy(id_out, id, sizeof(id));
-	return FZN_NODE_JOURNAL_OK;
+	return write_as(nj, issuer, stream, sign, 0u, kind, subject, body, body_len, now, buf, cap, out_len, id_out);
 }
 
 fzn_node_journal_err_t fzn_node_journal_append_object(fzn_node_journal_t *nj,
@@ -990,14 +1686,28 @@ int fzn_node_journal_head(const fzn_node_journal_t *nj, const uint8_t key[FZN_PU
                           uint8_t id[FZN_RECORD_ID_LEN])
 {
 	const fzn_journal_entry_t *e;
+	fzn_node_journal_t *const at = (fzn_node_journal_t *)(uintptr_t)nj;
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+	uint64_t seq;
 
 	if (!nj || !key || !id)
 		return 0;
 	e = estate_entry(nj, key);
-	if (!e || e->forked || !e->has_head || e->received == 0u)
+	if (!e || e->forked || e->received == 0u)
 		return 0;
-	memcpy(id, e->head, FZN_RECORD_ID_LEN);
-	return 1;
+	/* THE LAST THAT IS HERE: a line drawn at one that is lost would let go of what is below
+	 * it, for all who have it so. */
+	for (seq = e->received; seq; seq--) {
+		const fzn_record_store_err_t err = fzn_record_store_get(&at->store, key, FZN_NODE_JOURNAL_STREAM, seq, buf, sizeof(buf), &rec);
+
+		if ((err != FZN_RECORD_STORE_OK || fzn_record_nothing(rec) != FZN_RECORD_LOST)
+		    && fzn_node_journal_id_at(at, key, FZN_NODE_JOURNAL_STREAM, seq, id))
+			return 1;
+		if (err != FZN_RECORD_STORE_OK)
+			break;
+	}
+	return 0;
 }
 
 int fzn_node_journal_head_record(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint8_t *out,
@@ -1013,7 +1723,7 @@ int fzn_node_journal_head_record(fzn_node_journal_t *nj, const uint8_t key[FZN_P
 	if (!e || !e->has_head || e->received == 0u
 	    || fzn_record_store_get(&nj->store, key, FZN_NODE_JOURNAL_STREAM, e->received, out, cap, &rec)
 	               != FZN_RECORD_STORE_OK
-	    || !nj->hash->hash(nj->hash->ctx, got, sizeof(got), rec.base, rec.len)
+	    || fzn_record_nothing(rec) == FZN_RECORD_LOST || !fzn_record_id(rec, nj->hash, got)
 	    || memcmp(got, e->head, sizeof(got)) != 0)
 		return 0;
 	*len = rec.len;
@@ -1085,10 +1795,23 @@ static int entry_of_record(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_
 
 	if (fzn_record_store_get(&nj->store, key, FZN_NODE_JOURNAL_STREAM, seq, buf, sizeof(buf), &rec)
 	            != FZN_RECORD_STORE_OK
-	    || !nj->hash->hash(nj->hash->ctx, entry, FZN_RECORD_ID_LEN, rec.base, rec.len))
+	    || !fzn_record_id(rec, nj->hash, entry))
 		return 0;
 	memcpy(entry + FZN_RECORD_ID_LEN, fzn_record_prev(rec), FZN_RECORD_ID_LEN);
 	memcpy(entry + (2u * FZN_RECORD_ID_LEN), fzn_record_subject(rec), FZN_SUBJECT_LEN);
+	/* ONE THAT IS LOST, sec 2178, is linked to those below by a bridge over it, and else by
+	 * nothing: a spine has no bridges in it, so that is settled here. */
+	if (fzn_record_nothing(rec) == FZN_RECORD_LOST) {
+		uint8_t before[FZN_RECORD_ID_LEN];
+		uint64_t from, last;
+
+		memset(entry + (2u * FZN_RECORD_ID_LEN), 0, FZN_SUBJECT_LEN);
+		if (!bridge_over(nj, key, FZN_NODE_JOURNAL_STREAM, seq, fzn_node_journal_received(nj, key, FZN_NODE_JOURNAL_STREAM),
+		                 &from, &last, before))
+			memset(entry + FZN_RECORD_ID_LEN, 0, FZN_RECORD_ID_LEN);
+		else
+			memcpy(entry + FZN_RECORD_ID_LEN, seq == from ? before : FZN_RECORD_ID_UNKNOWN, FZN_RECORD_ID_LEN);
+	}
 	return 1;
 }
 
@@ -1133,19 +1856,23 @@ fzn_node_journal_err_t fzn_node_journal_base_set(fzn_node_journal_t *nj,
                                                  const uint8_t key[FZN_PUBKEY_LEN],
                                                  uint32_t stream, uint64_t base)
 {
-	static uint8_t buf[FZN_RECORD_MAX_LEN];
 	uint8_t below[FZN_RECORD_ID_LEN];
 	const fzn_journal_entry_t *e;
-	fzn_record_t rec;
 
 	if (!nj || !key || !nj->keep || !nj->keep->load || !nj->keep->save
 	    || !(e = entry_of(nj, key, stream)) || base <= base_get(nj, key, stream, below)
 	    || base - 1u > e->received)
 		return FZN_NODE_JOURNAL_MALFORMED;
-	if (fzn_node_journal_read(nj, key, stream, base - 1u, buf, sizeof(buf), &rec)
-	            != FZN_RECORD_STORE_OK
-	    || !nj->hash->hash(nj->hash->ctx, below, sizeof(below), rec.base, rec.len))
-		return FZN_NODE_JOURNAL_STORE;
+	/* UNDER ONE THAT IS LOST, its id is what the one above says, or not known. */
+	if (!fzn_node_journal_id_at(nj, key, stream, base - 1u, below)) {
+		uint8_t buf[FZN_RECORD_MAX_LEN];
+		fzn_record_t rec;
+
+		if (fzn_node_journal_read(nj, key, stream, base - 1u, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
+		    || fzn_record_nothing(rec) != FZN_RECORD_LOST)
+			return FZN_NODE_JOURNAL_STORE;
+		memcpy(below, FZN_RECORD_ID_UNKNOWN, sizeof(below));
+	}
 	return base_write(nj, key, stream, base, below);
 }
 
@@ -1186,9 +1913,9 @@ fzn_node_journal_err_t fzn_node_journal_rebase(fzn_node_journal_t *nj,
 		    || memcmp(entries[n_entries - 1u], below, FZN_RECORD_ID_LEN) != 0)
 			return FZN_NODE_JOURNAL_REFUSED;
 		for (i = 1; i < n_entries; i++)
-			if (memcmp(entries[i] + FZN_RECORD_ID_LEN, entries[i - 1u], FZN_RECORD_ID_LEN) != 0)
+			if (!fzn_record_ids_link(entries[i - 1u], entries[i] + FZN_RECORD_ID_LEN))
 				return FZN_NODE_JOURNAL_REFUSED;
-		if (e->has_head && memcmp(entries[0] + FZN_RECORD_ID_LEN, e->head, FZN_RECORD_ID_LEN) != 0)
+		if (e->has_head && !fzn_record_ids_link(e->head, entries[0] + FZN_RECORD_ID_LEN))
 			return FZN_NODE_JOURNAL_REFUSED;
 	} else if (n_entries) {
 		return FZN_NODE_JOURNAL_REFUSED;
@@ -1215,8 +1942,8 @@ fzn_node_journal_err_t fzn_node_journal_rebase(fzn_node_journal_t *nj,
 	 * under it applied -- reconciliation brought its state. */
 	if (fzn_journal_anchor(&nj->journal, key, stream, base - 1u) != FZN_JOURNAL_OK)
 		return FZN_NODE_JOURNAL_MALFORMED;
-	memcpy(e->head, below, FZN_RECORD_ID_LEN);
-	e->has_head = 1;
+	head_is(e, below);
+	(void)fzn_journal_lost_drop(&nj->lost, key, stream, 0u, base);
 	if (fzn_journal_confirm(&nj->journal, key, stream, base - 1u) != FZN_JOURNAL_OK)
 		return FZN_NODE_JOURNAL_MALFORMED;
 	return FZN_NODE_JOURNAL_OK;
@@ -1228,7 +1955,7 @@ uint64_t fzn_node_journal_cut_point(fzn_node_journal_t *nj, const uint8_t key[FZ
 	static uint8_t buf[FZN_RECORD_MAX_LEN];
 	uint8_t below[FZN_RECORD_ID_LEN];
 	const fzn_journal_entry_t *e;
-	uint64_t seq;
+	uint64_t seq, from, last;
 
 	if (!nj || !key)
 		return 1u;
@@ -1241,6 +1968,11 @@ uint64_t fzn_node_journal_cut_point(fzn_node_journal_t *nj, const uint8_t key[FZ
 		if (fzn_node_journal_read(nj, key, stream, seq, buf, sizeof(buf), &rec)
 		            != FZN_RECORD_STORE_OK
 		    || fzn_record_issued_ms(rec) >= older_than_ms)
+			break;
+		/* NOT PAST A LOST ONE OF THE ESTATE'S that no bridge is over yet, or nothing
+		 * below it would stand any more. */
+		if (stream == FZN_NODE_JOURNAL_STREAM && fzn_record_nothing(rec) == FZN_RECORD_LOST
+		    && !bridge_over(nj, key, stream, seq, e->received, &from, &last, below))
 			break;
 	}
 	return seq;
@@ -1267,36 +1999,17 @@ fzn_node_journal_err_t fzn_node_journal_cut(fzn_node_journal_t *nj,
 	/* THE SPINE FIRST: an estate act's standing outlives its record. */
 	if (stream == FZN_NODE_JOURNAL_STREAM)
 		for (seq = base; seq < below; seq++)
-			if (!fzn_node_journal_broken_at(nj, key, stream, seq)
-			    && (err = fzn_node_journal_spine_keep(nj, key, seq)) != FZN_NODE_JOURNAL_OK)
+			if ((err = fzn_node_journal_spine_keep(nj, key, seq)) != FZN_NODE_JOURNAL_OK)
 				return err;
 	/* THEN THE BASE, so no reader starts in the hole about to open. */
 	if ((err = fzn_node_journal_base_set(nj, key, stream, below)) != FZN_NODE_JOURNAL_OK)
 		return err;
 	if (fzn_record_store_cut(&nj->store, key, stream, base, below) != FZN_RECORD_STORE_OK)
 		return FZN_NODE_JOURNAL_STORE;
-	if (is_own(nj, key))
-		fzn_journal_breaks_drop(nj->places, stream, 0u, below);
+	(void)fzn_journal_lost_drop(&nj->lost, key, stream, 0u, below);
 	if (cut)
 		*cut = (size_t)(below - base);
 	return FZN_NODE_JOURNAL_OK;
-}
-
-int fzn_node_journal_id_at(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
-                           uint8_t id[FZN_RECORD_ID_LEN])
-{
-	uint8_t buf[FZN_RECORD_MAX_LEN];
-	const fzn_journal_entry_t *e;
-	fzn_record_t rec;
-	uint64_t base;
-
-	if (!nj || !key || !id || !(e = entry_of(nj, key, stream)) || seq > e->received)
-		return 0;
-	base = base_get(nj, key, stream, id);
-	if (seq < base)
-		return seq + 1u == base;
-	return fzn_record_store_get(&nj->store, key, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK
-	       && nj->hash->hash(nj->hash->ctx, id, FZN_RECORD_ID_LEN, rec.base, rec.len);
 }
 
 fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
@@ -1317,24 +2030,15 @@ fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
 	base = base_get(nj, key, stream, head);
 	if (after + 1u < base)
 		return FZN_NODE_JOURNAL_MALFORMED;
+	/* THE ONE THERE IS LOST, and its id not known: what comes next is taken at its word. */
 	if (after >= base && !fzn_node_journal_id_at(nj, key, stream, after, head))
-		return FZN_NODE_JOURNAL_STORE;
+		memcpy(head, FZN_RECORD_ID_UNKNOWN, sizeof(head));
 	/* WHO KEEPS A PLACE IN IT writes that down first, or a stop between leaves that place
 	 * past records that are gone, and as many of those that come passed over. */
 	if (nj->taking_back && !nj->taking_back(nj->taking_back_ctx, key, stream, after))
 		return FZN_NODE_JOURNAL_STORE;
-	if (fzn_record_store_cut(&nj->store, key, stream, after + 1u, e->received + 1u) != FZN_RECORD_STORE_OK)
-		return FZN_NODE_JOURNAL_STORE;
-	e->received = after;
-	if (e->applied > after)
-		e->applied = after;
-	memcpy(e->head, head, sizeof(head));
-	e->has_head = 1;
-	e->forked = 0;
-	/* AND NO FURTHER is it read again, as what comes now is others: a record that broke
-	 * above went with them. */
-	if (is_own(nj, key))
-		fzn_journal_breaks_drop(nj->places, stream, after + 1u, UINT64_MAX);
+	/* AND SO DOES THIS: how far it went, and what of that is lost. A start that found the slots
+	 * empty and the number known would say every one of them to be lost. */
 	place = fzn_journal_place_of(nj->places, key, stream);
 	if (place && place->checking && place->seq > after) {
 		place->seq = after;
@@ -1342,7 +2046,50 @@ fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
 	} else if (place && place->seq > after) {
 		place->seq = place->at = place->synced = 0;
 	}
+	(void)fzn_journal_lost_drop(&nj->lost, key, stream, after + 1u, UINT64_MAX);
+	if (is_own(nj, key)
+	    && (!lost_save(nj)
+	        || (nj->places && nj->places_path && nj->own_sign
+	            && !fzn_journal_places_save(nj->places, nj->places_path, nj->own_sign, nj->hash))))
+		return FZN_NODE_JOURNAL_STORE;
+	if (fzn_record_store_cut(&nj->store, key, stream, after + 1u, e->received + 1u) != FZN_RECORD_STORE_OK)
+		return FZN_NODE_JOURNAL_STORE;
+	e->received = after;
+	if (e->applied > after)
+		e->applied = after;
+	head_is(e, head);
+	e->forked = 0;
 	return FZN_NODE_JOURNAL_OK;
+}
+
+/* DOWN PAST THE LOST ONES AROUND `*seq` in a walk under `top`, which names a cut, sec 2178. What a
+ * lost one says of the record before it is its writer's word alone, and a device removed
+ * could write one to hang what it signed after under the cut. A bridge that `top` takes in
+ * was written before that. 1 with `*seq` the first of them and `want` the id of the one
+ * before; 2 where record `*seq` has come back and those from it down hold to that id, so it
+ * is judged as any; 0 where nothing vouches. */
+static int down_past(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint64_t top, uint64_t *seq, int lost,
+                     uint8_t want[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], before[FZN_RECORD_ID_LEN], next[FZN_RECORD_ID_LEN], id[FZN_RECORD_ID_LEN];
+	uint64_t from, last, at;
+	fzn_record_t rec;
+
+	if (!bridge_over(nj, key, FZN_NODE_JOURNAL_STREAM, *seq, top, &from, &last, before))
+		return 0;
+	memcpy(next, FZN_RECORD_ID_UNKNOWN, sizeof(next));
+	for (at = *seq; !lost && at >= from; at--) {
+		if (fzn_record_store_get(&nj->store, key, FZN_NODE_JOURNAL_STREAM, at, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
+		    || fzn_record_nothing(rec) == FZN_RECORD_LOST || !fzn_record_id(rec, nj->hash, id)
+		    || !fzn_record_ids_link(id, next))
+			break;
+		memcpy(next, fzn_record_prev(rec), sizeof(next));
+		if (at == from && memcmp(next, before, sizeof(next)) == 0)
+			return 2;
+	}
+	*seq = from;
+	memcpy(want, before, FZN_RECORD_ID_LEN);
+	return 1;
 }
 
 int fzn_node_journal_stands(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
@@ -1353,29 +2100,29 @@ int fzn_node_journal_stands(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY
 	uint8_t want[FZN_RECORD_ID_LEN], got[FZN_RECORD_ID_LEN];
 	const fzn_journal_entry_t *e;
 	fzn_record_t rec;
-	uint64_t seq;
-	int below = 0;
+	uint64_t seq, top = 0;
 
 	if (!nj || !key || !cut || !act)
 		return 0;
 	e = estate_entry(nj, key);
-	if (!e || !e->has_head || e->received == 0u)
+	if (!e || e->received == 0u)
 		return 0;
 	/* DOWN FROM THE HEAD THIS JOURNAL ADMITTED, each record hashed against
 	 * the id the one above it names -- the store is not trusted, as
 	 * `fzn_record_store_stands` does not trust it -- until the cut, then on
 	 * down looking for the act. */
-	memcpy(want, e->head, sizeof(want));
+	head_of(e, want);
 	for (seq = e->received; seq >= 1u; seq--) {
 		uint8_t entry[SPINE_ENTRY];
 		const uint8_t *subject, *prev;
-		fzn_record_store_err_t serr = fzn_record_store_get(&nj->store, key,
-		                                                   FZN_NODE_JOURNAL_STREAM, seq, buf,
-		                                                   sizeof(buf), &rec);
+		fzn_record_store_err_t serr;
+		int lost = 0;
 
+		serr = fzn_record_store_get(&nj->store, key, FZN_NODE_JOURNAL_STREAM, seq, buf, sizeof(buf), &rec);
 		if (serr == FZN_RECORD_STORE_OK) {
-			if (!nj->hash->hash(nj->hash->ctx, got, sizeof(got), rec.base, rec.len))
+			if (!fzn_record_id(rec, nj->hash, got))
 				return 0;
+			lost = fzn_record_nothing(rec) == FZN_RECORD_LOST;
 			subject = fzn_record_subject(rec);
 			prev = fzn_record_prev(rec);
 		} else if (serr == FZN_RECORD_STORE_ERR_ABSENT && spine_get(nj, key, seq, entry)) {
@@ -1387,11 +2134,20 @@ int fzn_node_journal_stands(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY
 		} else {
 			return 0;
 		}
-		if (memcmp(got, want, sizeof(got)) != 0)
+		if (!fzn_record_ids_link(got, want))
 			return 0;
-		if (!below && memcmp(got, cut, sizeof(got)) == 0)
-			below = 1;
-		if (below && memcmp(subject, act, FZN_SUBJECT_LEN) == 0)
+		/* THE CUT, by the record's own id, or where that is lost by the one that names it. */
+		if (!top && (memcmp(got, cut, sizeof(got)) == 0 || memcmp(want, cut, sizeof(want)) == 0))
+			top = seq;
+		if (top && serr == FZN_RECORD_STORE_OK && (lost || fzn_record_id_unknown(want))) {
+			const int past = down_past(nj, key, top, &seq, lost, want);
+
+			if (!past)
+				return 0;
+			if (past == 1)
+				continue;
+		}
+		if (top && !lost && memcmp(subject, act, FZN_SUBJECT_LEN) == 0)
 			return 1;
 		memcpy(want, prev, sizeof(want));
 	}
@@ -1411,24 +2167,22 @@ int fzn_node_journal_act_log(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKE
 	if (!nj || !key || !fn)
 		return 0;
 	e = estate_entry(nj, key);
-	if (!e || !e->has_head || e->received == 0u)
+	if (!e || e->received == 0u)
 		return 0;
-	memcpy(want, e->head, sizeof(want));
+	head_of(e, want);
 	for (seq = e->received; seq >= 1u; seq--) {
 		uint8_t entry[SPINE_ENTRY];
-		fzn_record_store_err_t serr = fzn_record_store_get(&nj->store, key,
-		                                                   FZN_NODE_JOURNAL_STREAM, seq, buf,
-		                                                   sizeof(buf), &rec);
+		fzn_record_store_err_t serr;
 		int ok;
 
+		serr = fzn_record_store_get(&nj->store, key, FZN_NODE_JOURNAL_STREAM, seq, buf, sizeof(buf), &rec);
 		if (serr == FZN_RECORD_STORE_OK) {
-			if (!nj->hash->hash(nj->hash->ctx, got, sizeof(got), rec.base, rec.len)
-			    || memcmp(got, want, sizeof(got)) != 0)
+			if (!fzn_record_id(rec, nj->hash, got) || !fzn_record_ids_link(got, want))
 				return 1;
 			memcpy(want, fzn_record_prev(rec), sizeof(want));
 			ok = fn(ctx, 0, rec.base, rec.len);
 		} else if (serr == FZN_RECORD_STORE_ERR_ABSENT && spine_get(nj, key, seq, entry)) {
-			if (memcmp(entry, want, sizeof(want)) != 0)
+			if (!fzn_record_ids_link(entry, want))
 				return 1;
 			memcpy(want, entry + FZN_RECORD_ID_LEN, sizeof(want));
 			ok = fn(ctx, 1, entry, sizeof(entry));

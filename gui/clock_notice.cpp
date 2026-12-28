@@ -107,6 +107,7 @@ QString fzn_level_broke_text(unsigned level)
 	} WORDS[] = {
 		{ "groups", QT_TRANSLATE_NOOP("clock_notice", "groups") },
 		{ "shared notes", QT_TRANSLATE_NOOP("clock_notice", "shared notes") },
+		{ "what comes after something lost", QT_TRANSLATE_NOOP("clock_notice", "what comes after something lost") },
 	};
 	const char *broke = fzn_wire_level_broke(level);
 
@@ -147,7 +148,9 @@ QString fzn_level_notice_text(unsigned mine, const fzn_rpc_level_row_t *rows, si
 	if (who.isEmpty())
 		who = tr_("a device (%1)").arg(QString::fromLatin1(whose.left(4).toHex()));
 	for (unsigned l = 1; l <= FZN_WIRE_LEVEL; l++)
-		if (fzn_wire_level_between(mine, r.level, l))
+		/* WHAT IS LOST is said where it is all there is: the node lists no host for it until
+		 * something is. */
+		if (fzn_wire_level_between(mine, r.level, l) && (l != FZN_WIRE_LEVEL_LOST || broke.isEmpty()))
 			broke << fzn_level_broke_text(l);
 	/* ONE NEWER THAN THIS BUILD'S WORDS broke what it cannot name. */
 	if (!fzn_wire_level_known(mine, r.level))

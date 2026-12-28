@@ -66,7 +66,8 @@ static void test_the_levels(void)
 		CHECK(fzn_wire_level_broke(l) && fzn_wire_level_broke(l)[0], "a level has no word for what it broke");
 	CHECK(!fzn_wire_level_broke(0u) && !fzn_wire_level_broke(FZN_WIRE_LEVEL + 1u), "a level that broke nothing has a word");
 	CHECK(FZN_WIRE_LEVEL >= 2u && !strcmp(fzn_wire_level_broke(1u), "groups")
-	              && !strcmp(fzn_wire_level_broke(2u), "shared notes"),
+	              && !strcmp(fzn_wire_level_broke(2u), "shared notes")
+	              && !strcmp(fzn_wire_level_broke(FZN_WIRE_LEVEL_LOST), "what comes after something lost"),
 	      "the first two levels do not say groups and shared notes");
 	CHECK(fzn_wire_level_between(2u, 0u, 1u) && fzn_wire_level_between(2u, 0u, 2u) && fzn_wire_level_between(0u, 2u, 2u)
 	              && !fzn_wire_level_between(2u, 1u, 1u) && fzn_wire_level_between(1u, 2u, 2u)

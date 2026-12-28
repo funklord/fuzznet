@@ -326,6 +326,10 @@ typedef enum fzn_signed_object {
 	/* AND HALTED, sec 1931: a person's button, which keeps the set as it is and lets
 	 * nothing follow it but a lift. */
 	FZN_OBJECT_TRUSTED_HALT = 155u,
+	/* A RECORD OF A STREAM THAT SAYS NOTHING IS HERE, sec 2178, in the layout of
+	 * FZN_OBJECT_RECORD (`record/record.h`): a build that does not know it stops the
+	 * stream there, as at a record that is gone, and takes it for no other. */
+	FZN_OBJECT_NOTHING = 156u,
 
 	/* NOT A TAG. The next number available, computed by the compiler rather
 	 * than written down, which is what makes the assertions below able to
@@ -430,7 +434,8 @@ FZN_STATIC_ASSERT(FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_HOP)
                && FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_STAGE)
                && FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_TRUSTED_FOUNDING)
                && FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_TRUSTED_CHANGE)
-               && FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_TRUSTED_HALT),
+               && FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_TRUSTED_HALT)
+               && FZN_OBJECT_IS_LIBRARY(FZN_OBJECT_NOTHING),
                "a signed-object tag has been allocated into the consumer half");
 FZN_STATIC_ASSERT(FZN_OBJECT_HOP < FZN_OBJECT_REVOCATION
                && FZN_OBJECT_REVOCATION < FZN_OBJECT_RECORD
@@ -458,7 +463,8 @@ FZN_STATIC_ASSERT(FZN_OBJECT_HOP < FZN_OBJECT_REVOCATION
                && FZN_OBJECT_CARD < FZN_OBJECT_STAGE
                && FZN_OBJECT_STAGE < FZN_OBJECT_TRUSTED_FOUNDING
                && FZN_OBJECT_TRUSTED_FOUNDING < FZN_OBJECT_TRUSTED_CHANGE
-               && FZN_OBJECT_TRUSTED_CHANGE < FZN_OBJECT_TRUSTED_HALT,
+               && FZN_OBJECT_TRUSTED_CHANGE < FZN_OBJECT_TRUSTED_HALT
+               && FZN_OBJECT_TRUSTED_HALT < FZN_OBJECT_NOTHING,
                "signed-object tags must be strictly increasing in the order "
                "they are declared: equal means two objects share a signature, "
                "and out of order means somebody reused a number");
@@ -473,7 +479,7 @@ FZN_STATIC_ASSERT(FZN_OBJECT_NEXT_FREE <= 256u,
  * does not name. This is what makes the chain's coverage total rather than
  * merely correct -- an enumerator appended anywhere moves the marker, and the
  * only way to satisfy this line again is to extend the chain to reach it. */
-FZN_STATIC_ASSERT(FZN_OBJECT_NEXT_FREE == FZN_OBJECT_TRUSTED_HALT + 1u,
+FZN_STATIC_ASSERT(FZN_OBJECT_NEXT_FREE == FZN_OBJECT_NOTHING + 1u,
                "a signed-object tag was added without extending the chain above it");
 
 #endif /* FZN_BYTES_H */

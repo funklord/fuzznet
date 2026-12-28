@@ -807,6 +807,14 @@ int fzn_messages_back_note(const fzn_messages_t *m, const uint8_t device[FZN_PUB
 int fzn_messages_back_step(const fzn_messages_t *m, size_t lines);
 int fzn_messages_backs(const fzn_messages_t *m);
 
+/* RECORD `seq` OF `device`'S STREAM, which was lost, GIVEN BACK (`fzn_node_journal_fill`), sec 2178:
+ * taken in where it was passed over, or kept as a line with nothing in it. */
+fzn_messages_err_t fzn_messages_given(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq);
+
+/* Whether the line that record `seq` of `device`'s stream is, or is the first part of, is in this
+ * store, whatever became of the record. */
+int fzn_messages_has(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq);
+
 /*
  * ABSORB what every device's stream gained since `at` -- one entry per
  * device, parallel to `devices`, 0 to read from the beginning -- merged

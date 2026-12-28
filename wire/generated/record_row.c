@@ -33,11 +33,6 @@ situ_err_t fzn_record_row_fzn_record_check(situ_view_t view, uint32_t *which)
 		*which = FZN_RECORD_ROW_FZN_RECORD_VERSION_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_record.object [must_eq = 130] */
-	if (fzn_record_row_fzn_record_object_get(view) != 130) {
-		*which = FZN_RECORD_ROW_FZN_RECORD_OBJECT_CHECK;
-		return SITU_ERR_CONSTRAINT;
-	}
 	/* fzn_record.body_len [max = 512] */
 	if (fzn_record_row_fzn_record_body_len_get(view) > 512) {
 		*which = FZN_RECORD_ROW_FZN_RECORD_BODY_LEN_CHECK;
@@ -73,6 +68,36 @@ situ_err_t fzn_record_row_fzn_record_check(situ_view_t view, uint32_t *which)
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_CONSTRAINT;
 	}
+	if ((fzn_record_row_fzn_record_object_get(view) != 130) && (fzn_record_row_fzn_record_object_get(view) != 156)) {
+		/* not_a_record */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	if ((fzn_record_row_fzn_record_object_get(view) == 156) && ((fzn_record_row_fzn_record_kind_get(view) < 0xffffff01) || (fzn_record_row_fzn_record_kind_get(view) > 0xffffff03))) {
+		/* nothing_of_no_kind */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (((fzn_record_row_fzn_record_object_get(view) == 156) && (fzn_record_row_fzn_record_kind_get(view) == 0xffffff01)) && (fzn_record_row_fzn_record_body_len_get(view) != 0)) {
+		/* lost_with_a_body */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (((fzn_record_row_fzn_record_object_get(view) == 156) && (fzn_record_row_fzn_record_kind_get(view) == 0xffffff02)) && (fzn_record_row_fzn_record_body_len_get(view) != 40)) {
+		/* gone_length */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (((fzn_record_row_fzn_record_object_get(view) == 156) && (fzn_record_row_fzn_record_kind_get(view) == 0xffffff03)) && (fzn_record_row_fzn_record_body_len_get(view) != 48)) {
+		/* bridge_length */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
+	if ((fzn_record_row_fzn_record_object_get(view) == 130) && (((int64_t)situ_sum_run(situ_base(view) + 82u, 32u, 1u, 1, situ_remaining_u32(view.limit, 82u))) == 8160)) {
+		/* names_an_unknown */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_CONSTRAINT;
+	}
 	return SITU_OK;
 }
 
@@ -101,6 +126,106 @@ void fzn_record_row_fzn_record_messages(situ_view_t view, uint32_t *ids, size_t 
 		}
 		held++;
 	}
+	/* refuse not_a_record */
+	if ((fzn_record_row_fzn_record_object_get(view) != 130) && (fzn_record_row_fzn_record_object_get(view) != 156)) {
+		if (held < cap) {
+			ids[held] = FZN_RECORD_ROW_FZN_RECORD_NOT_A_RECORD_MSG;
+		}
+		held++;
+	}
+	/* refuse nothing_of_no_kind */
+	if ((fzn_record_row_fzn_record_object_get(view) == 156) && ((fzn_record_row_fzn_record_kind_get(view) < 0xffffff01) || (fzn_record_row_fzn_record_kind_get(view) > 0xffffff03))) {
+		if (held < cap) {
+			ids[held] = FZN_RECORD_ROW_FZN_RECORD_NOTHING_OF_NO_KIND_MSG;
+		}
+		held++;
+	}
+	/* refuse lost_with_a_body */
+	if (((fzn_record_row_fzn_record_object_get(view) == 156) && (fzn_record_row_fzn_record_kind_get(view) == 0xffffff01)) && (fzn_record_row_fzn_record_body_len_get(view) != 0)) {
+		if (held < cap) {
+			ids[held] = FZN_RECORD_ROW_FZN_RECORD_LOST_WITH_A_BODY_MSG;
+		}
+		held++;
+	}
+	/* refuse gone_length */
+	if (((fzn_record_row_fzn_record_object_get(view) == 156) && (fzn_record_row_fzn_record_kind_get(view) == 0xffffff02)) && (fzn_record_row_fzn_record_body_len_get(view) != 40)) {
+		if (held < cap) {
+			ids[held] = FZN_RECORD_ROW_FZN_RECORD_GONE_LENGTH_MSG;
+		}
+		held++;
+	}
+	/* refuse bridge_length */
+	if (((fzn_record_row_fzn_record_object_get(view) == 156) && (fzn_record_row_fzn_record_kind_get(view) == 0xffffff03)) && (fzn_record_row_fzn_record_body_len_get(view) != 48)) {
+		if (held < cap) {
+			ids[held] = FZN_RECORD_ROW_FZN_RECORD_BRIDGE_LENGTH_MSG;
+		}
+		held++;
+	}
+	/* refuse names_an_unknown */
+	if ((fzn_record_row_fzn_record_object_get(view) == 130) && (((int64_t)situ_sum_run(situ_base(view) + 82u, 32u, 1u, 1, situ_remaining_u32(view.limit, 82u))) == 8160)) {
+		if (held < cap) {
+			ids[held] = FZN_RECORD_ROW_FZN_RECORD_NAMES_AN_UNKNOWN_MSG;
+		}
+		held++;
+	}
 
 	*count = held;
 }
+situ_err_t fzn_record_row_fzn_record_gone_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_record_row_fzn_record_gone_validate(situ_view_t view)
+{
+	return fzn_record_row_fzn_record_gone_check(view, NULL);
+}
+
+situ_err_t fzn_record_row_fzn_record_bridge_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_record_row_fzn_record_bridge_validate(situ_view_t view)
+{
+	return fzn_record_row_fzn_record_bridge_check(view, NULL);
+}
+

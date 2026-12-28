@@ -315,6 +315,15 @@ int main(void)
 	      "a record not signed by the stream's key was read");
 	tamper = 0;
 
+	/* WITH TWO LOST BELOW where they part, sec 2178, of the first of which not even the id is known: no
+	 * fork there, and it is not taken back to that. */
+	line[MENDED].own = w;
+	line[MENDED].own_sign = &SIGN;
+	CHECK(fzn_record_store_cut(&line[MENDED].store, w, FZN_NODE_JOURNAL_STREAM, 1u, 3u) == FZN_RECORD_STORE_OK
+	              && fzn_node_journal_found_lost(&line[MENDED], FZN_NODE_JOURNAL_STREAM, 1u) && line[MENDED].lost.n == 2u,
+	      "fixture: the first two of the mended line lost");
+	line[MENDED].own = NULL;
+
 	/* THE MENDED LINE: followed, taken back to "ab", and the next pull brings it all. */
 	CHECK(followed(&line[THIRD], &line[MENDED], 8u, NULL) == FZN_FORK_FOLLOWED && says(&line[THIRD], "ab")
 	              && !fzn_node_journal_forked(&line[THIRD], w) && pulled(&line[THIRD], &line[MENDED], &t) == 3u

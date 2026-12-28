@@ -215,12 +215,21 @@ int main(int argc, char **argv)
 		                                              "may not get through until it is updated. Some things may not get "
 		                                              "through to 1 more.")),
 		      "this user's own old laptop is not named before a friend who misses less, or the friend not counted");
-		levels_said = "ok 2 1 0 " LAPTOP ",3,1000,-";
+		levels_said = "ok 3 1 0 " LAPTOP ",4,1000,-";
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
 		              && text.contains(QStringLiteral("Laptop runs a newer version than this device: some things may not get "
 		                                              "through until this device is updated.")),
 		      "a newer laptop, whose breaks this build cannot name, does not ask for this device's update");
-		levels_said = "ok 1 1 0 " LAPTOP ",3,1000,-";
+		levels_said = "ok 3 1 0 " LAPTOP ",2,1000,-";
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("Laptop runs an older version than this device: what comes after something "
+		                                              "lost may not get through until it is updated.")),
+		      "a laptop that stops at a lost record is not named by that");
+		levels_said = "ok 3 1 0 " LAPTOP ",1,1000,-";
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("this device: shared notes may not get through")),
+		      "what is lost is said beside what stops all the time");
+		levels_said = "ok 1 1 0 " LAPTOP ",4,1000,-";
 		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
 		              && text.contains(QStringLiteral("this device: shared notes and other things may not get through")),
 		      "of a newer one's breaks, those this build can name are not named");

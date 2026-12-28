@@ -62,21 +62,9 @@ typedef struct fzn_journal_place {
 	uint64_t synced;
 } fzn_journal_place_t;
 
-/* RECORDS OF THIS HOST'S OWN THAT BROKE, `n` of them from `from` on: gone from the disk or
- * changed there, with nobody yet to give them back. Kept in the file, as each is said once
- * and not at every start, and as the stream is not read again for them. */
-typedef struct fzn_journal_break {
-	uint32_t stream;
-	uint64_t from, n;
-	uint8_t before[FZN_RECORD_ID_LEN]; /* the record's before the first */
-	int said;
-} fzn_journal_break_t;
-
 typedef struct fzn_journal_places {
 	fzn_journal_place_t *rows; /* by key and stream */
 	size_t n, room;
-	fzn_journal_break_t *breaks;
-	size_t n_breaks, breaks_room;
 } fzn_journal_places_t;
 
 /* A FILE claiming more than this is not read, as FZN_VERIFY_MEMO_HELD_MAX: a bound on a
@@ -91,17 +79,6 @@ fzn_journal_place_t *fzn_journal_place_of(const fzn_journal_places_t *p, const u
  * Every row got before may have moved. */
 fzn_journal_place_t *fzn_journal_place_add(fzn_journal_places_t *p, const uint8_t key[FZN_PUBKEY_LEN],
                                            uint32_t stream);
-
-/* THE BREAK record `seq` of this host's `stream` is in, or NULL. */
-fzn_journal_break_t *fzn_journal_break_of(const fzn_journal_places_t *p, uint32_t stream, uint64_t seq);
-
-/* THOSE `n` BROKE, any they overlap in their place: said already only where the same were.
- * NULL for no memory. */
-fzn_journal_break_t *fzn_journal_break_add(fzn_journal_places_t *p, uint32_t stream, uint64_t from, uint64_t n,
-                                           const uint8_t before[FZN_RECORD_ID_LEN]);
-
-/* THOSE OF `stream` that begin in [`from`, `below`) let go. */
-void fzn_journal_breaks_drop(fzn_journal_places_t *p, uint32_t stream, uint64_t from, uint64_t below);
 
 /* THE `n` ROWS IN ORDER, as `fzn_journal_place_of` wants them. */
 void fzn_journal_places_sort(fzn_journal_place_t *rows, size_t n);

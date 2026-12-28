@@ -1,0 +1,41 @@
+# situ capability map v1
+# schema: journal_lost_record.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct fzn_journal_lost_file size=69..2365587525 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.version          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_journal_lost_file.count            offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.rows             offset=AbsoluteStatic(0x05) size=Bounded(0, 2365587456) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_journal_lost_file.rows[]           offset=FrameStatic(0x00) size=Fixed(141) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.rows[].key       offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_lost_file.rows[].stream    offset=FrameStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_journal_lost_file.rows[].at        offset=FrameStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.rows[].seq       offset=FrameStatic(0x2C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.rows[].id        offset=FrameStatic(0x34) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_lost_file.rows[].before    offset=FrameStatic(0x54) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_lost_file.rows[].when      offset=FrameStatic(0x74) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.rows[].gone      offset=FrameStatic(0x7C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  fzn_journal_lost_file.rows[].found     offset=FrameStatic(0x7D) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.rows[].said      offset=FrameStatic(0x85) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_file.signature        offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct fzn_journal_lost_row size=141 repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_row.key               offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_lost_row.stream            offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_journal_lost_row.at                offset=AbsoluteStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_row.seq               offset=AbsoluteStatic(0x2C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_row.id                offset=AbsoluteStatic(0x34) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_lost_row.before            offset=AbsoluteStatic(0x54) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_lost_row.when              offset=AbsoluteStatic(0x74) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_row.gone              offset=AbsoluteStatic(0x7C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  fzn_journal_lost_row.found             offset=AbsoluteStatic(0x7D) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_lost_row.said              offset=AbsoluteStatic(0x85) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic

@@ -202,123 +202,13 @@ situ_err_t fzn_journal_place_record_fzn_journal_place_row_validate(situ_view_t v
  */
 situ_err_t fzn_journal_place_record_fzn_journal_place_row_check(situ_view_t view, uint32_t *which);
 
-/* ---- struct fzn_journal_place_break ---- */
-
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_FIXED 53u
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_MIN   53u
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_MAX   53u
-
-/* INVALIDATION: nothing invalidates a fzn_journal_place_break view.
- * Every member has a fixed size, so no write can move another.
- */
-/** Acquire a view. This is the one bounds check; the field
- * accessors below are constant offsets from the view base.
- */
-static inline situ_err_t fzn_journal_place_record_fzn_journal_place_break_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
-{
-	return situ_view_at(msg, offset, FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_FIXED, out);
-}
-
-/** fzn_journal_place_break.stream : u32  at AbsoluteStatic(0x00)
- * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
- */
-static inline uint32_t fzn_journal_place_record_fzn_journal_place_break_stream_get(situ_view_t view)
-{
-	return (uint32_t)(situ_get_be32(situ_base(view) + 0u));
-}
-static inline void fzn_journal_place_record_fzn_journal_place_break_stream_set(situ_view_t view, uint32_t value)
-{
-	situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
-}
-
-/** fzn_journal_place_break.from : u64  at AbsoluteStatic(0x04)
- * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
- */
-static inline uint64_t fzn_journal_place_record_fzn_journal_place_break_from_get(situ_view_t view)
-{
-	return (uint64_t)(situ_get_be64(situ_base(view) + 4u));
-}
-static inline void fzn_journal_place_record_fzn_journal_place_break_from_set(situ_view_t view, uint64_t value)
-{
-	situ_put_be64(situ_base(view) + 4u, (uint64_t)value);
-}
-
-/** fzn_journal_place_break.n : u64  at AbsoluteStatic(0x0C)
- * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
- */
-static inline uint64_t fzn_journal_place_record_fzn_journal_place_break_n_get(situ_view_t view)
-{
-	return (uint64_t)(situ_get_be64(situ_base(view) + 12u));
-}
-static inline void fzn_journal_place_record_fzn_journal_place_break_n_set(situ_view_t view, uint64_t value)
-{
-	situ_put_be64(situ_base(view) + 12u, (uint64_t)value);
-}
-
-/** fzn_journal_place_break.before : u8  at AbsoluteStatic(0x14)
- * size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
- */
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_BEFORE_COUNT 32u
-static inline uint8_t *fzn_journal_place_record_fzn_journal_place_break_before_ptr(situ_view_t view)
-{
-	return situ_base(view) + 20u;
-}
-
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SAID_VALUE_MAX 1u
-
-/** fzn_journal_place_break.said : u8  at AbsoluteStatic(0x34)
- * size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
- */
-static inline uint8_t fzn_journal_place_record_fzn_journal_place_break_said_get(situ_view_t view)
-{
-	return (uint8_t)((uint8_t)(situ_base(view))[52u]);
-}
-static inline uint8_t *fzn_journal_place_record_fzn_journal_place_break_said_ptr(situ_view_t view)
-{
-	return (uint8_t *)(situ_base(view) + 52u);
-}
-static inline void fzn_journal_place_record_fzn_journal_place_break_said_set(situ_view_t view, uint8_t value)
-{
-	(situ_base(view))[52u] = (uint8_t)value;
-}
-
-/** How many bytes a whole `fzn_journal_place_break` needs, given `have` of them.
- *
- * This one has a single size, so the answer never depends on the bytes.
- * It is generated anyway: a caller framing a stream should not have to
- * write one loop for the fixed messages and another for the rest, and
- * a struct that gains a length field later keeps the same call.
- */
-static inline situ_err_t fzn_journal_place_record_fzn_journal_place_break_required(const uint8_t *data, uint32_t have, uint32_t *need)
-{
-	(void)data;
-	*need = FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_FIXED;
-	return have >= FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
-}
-
-/** Check every constraint this schema states: [must_eq], [max],
- * [min], and the reserved-bit policy. Called on parse under
- * SITU_CHECKED, and available explicitly in any build.
- */
-situ_err_t fzn_journal_place_record_fzn_journal_place_break_validate(situ_view_t view);
-
-/** The same walk, naming the member that refused. `*which` is one
- * of the ids below on a refusal and 0xFFFFFFFF when nothing
- * refused -- it is written either way, so a caller must not
- * expect its own value to survive the call. NULL asks for
- * the verdict alone. The id is the contract and the name is
- * a macro, so nothing here costs a string (0051).
- */
-situ_err_t fzn_journal_place_record_fzn_journal_place_break_check(situ_view_t view, uint32_t *which);
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SAID_CHECK 0u
-
 /* ---- struct fzn_journal_place_file ---- */
 
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_SIZE_MIN   73u
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_SIZE_MAX   3640655945u
+#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_SIZE_MIN   69u
+#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_SIZE_MAX   2751463493u
 
 /* INVALIDATION: a fzn_journal_place_file view, and every view derived from
- * it, is invalidated by writing `count`, `n_breaks` -- those decide where the
+ * it, is invalidated by writing `count` -- those decide where the
  * members after them start. Use the setters at the end of this
  * struct's section, which bump the message generation; a stale view
  * is then caught on use in a SITU_CHECKED build.
@@ -393,62 +283,6 @@ static inline situ_err_t fzn_journal_place_record_fzn_journal_place_file_rows_at
 	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
 }
 
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_N_BREAKS_VALUE_MAX 16777216u
-
-/** fzn_journal_place_file.n_breaks : u32  at Dynamic
- * size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
- */
-static inline uint32_t fzn_journal_place_record_fzn_journal_place_file_n_breaks_offset(situ_view_t view)
-{
-	uint32_t offset = 5u;
-	offset = situ_advance_u32(offset, (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 1u))), 164u)), view.limit);
-
-	return offset;
-}
-/** Zero where the member does not fit the view: its offset is a sum of
- * lengths the message chose, so the frame is not known to hold it, and
- * `validate` reports such a message as malformed (26.27).
- */
-static inline uint32_t fzn_journal_place_record_fzn_journal_place_file_n_breaks_get(situ_view_t view)
-{
-	return situ_in_bounds(view, fzn_journal_place_record_fzn_journal_place_file_n_breaks_offset(view), 4u)
-		? (uint32_t)(situ_get_be32((situ_base(view) + fzn_journal_place_record_fzn_journal_place_file_n_breaks_offset(view)) + 0u))
-		: (uint32_t)0;
-}
-/* No plain setter: `n_breaks` decides where later members
- * start, so writing it must invalidate outstanding views. Use
- * fzn_journal_place_record_fzn_journal_place_file_n_breaks_set(),
- * which takes the message and bumps its generation. */
-
-/** fzn_journal_place_file.breaks : fzn_journal_place_break  at Dynamic
- * size=Bounded(0, 889192448) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
- */
-static inline uint32_t fzn_journal_place_record_fzn_journal_place_file_breaks_offset(situ_view_t view)
-{
-	uint32_t offset = 5u;
-	offset = situ_advance_u32(offset, (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 1u))), 164u)), view.limit);
-	offset = situ_advance_u32(offset, (4u), view.limit);
-
-	return offset;
-}
-static inline uint32_t fzn_journal_place_record_fzn_journal_place_file_breaks_count(situ_view_t view)
-{
-	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_journal_place_record_fzn_journal_place_file_n_breaks_get(view)));
-}
-static inline situ_err_t fzn_journal_place_record_fzn_journal_place_file_breaks_at(situ_view_t view, uint32_t index, situ_view_t *out)
-{
-	const uint32_t stride = FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_BREAK_SIZE_FIXED;
-	const uint32_t base   = fzn_journal_place_record_fzn_journal_place_file_breaks_offset(view);
-
-	if (index >= fzn_journal_place_record_fzn_journal_place_file_breaks_count(view)) {
-		return SITU_ERR_BOUNDS;
-	}
-
-	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
-}
-
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_BREAKS_SAID_VALUE_MAX 1u
-
 /** fzn_journal_place_file.signature : u8  at Dynamic
  * size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
  */
@@ -456,9 +290,6 @@ static inline uint32_t fzn_journal_place_record_fzn_journal_place_file_signature
 {
 	uint32_t offset = 5u;
 	offset = situ_advance_u32(offset, (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be32(situ_base(view) + 1u))), 164u)), view.limit);
-	offset = situ_advance_u32(offset, (4u), view.limit);
-	offset = situ_advance_u32(offset, (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_journal_place_record_fzn_journal_place_file_n_breaks_get(view))), 53u)), view.limit);
-	offset = situ_advance_u32(offset, (0u), view.limit);
 
 	return offset;
 }
@@ -488,7 +319,7 @@ static inline uint8_t *fzn_journal_place_record_fzn_journal_place_file_signature
  */
 static inline situ_err_t fzn_journal_place_record_fzn_journal_place_file_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 73u;
+	uint32_t at = 69u;
 	uint32_t pos = 5u;
 	situ_view_t view;
 
@@ -509,20 +340,6 @@ static inline situ_err_t fzn_journal_place_record_fzn_journal_place_file_require
 		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be32(situ_base(view) + 1u))), 164u);
 
 		at = situ_need_u32(at, len);
-		pos = situ_need_u32(pos, len);
-	}
-	pos = situ_need_u32(pos, 4u);
-
-	/* fzn_journal_place_file.breaks: reading its length means reading bytes that
-	 * have to be here first. */
-	if (have < pos) {
-		*need = at;
-		return SITU_ERR_TRUNCATED;
-	}
-	{
-		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_journal_place_record_fzn_journal_place_file_n_breaks_get(view))), 53u);
-
-		at = situ_need_u32(at, len);
 	}
 
 	*need = at;
@@ -537,14 +354,6 @@ static inline situ_err_t fzn_journal_place_record_fzn_journal_place_file_require
 static inline void fzn_journal_place_record_fzn_journal_place_file_count_set(situ_msg_t *msg, situ_view_t view, uint32_t value)
 {
 	situ_put_be32(situ_base(view) + 1u, (uint32_t)value);
-	situ_msg_touch(msg);
-}
-static inline void fzn_journal_place_record_fzn_journal_place_file_n_breaks_set(situ_msg_t *msg, situ_view_t view, uint32_t value)
-{
-	if (!(situ_in_bounds(view, fzn_journal_place_record_fzn_journal_place_file_n_breaks_offset(view), 4u))) {
-		return;
-	}
-	situ_put_be32((situ_base(view) + fzn_journal_place_record_fzn_journal_place_file_n_breaks_offset(view)) + 0u, (uint32_t)value);
 	situ_msg_touch(msg);
 }
 
@@ -565,9 +374,7 @@ situ_err_t fzn_journal_place_record_fzn_journal_place_file_check(situ_view_t vie
 #define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_VERSION_CHECK 0u
 #define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_COUNT_CHECK 1u
 #define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_ROWS_CHECK 2u
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_N_BREAKS_CHECK 3u
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_BREAKS_CHECK 4u
-#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_SIGNATURE_CHECK 5u
+#define FZN_JOURNAL_PLACE_RECORD_FZN_JOURNAL_PLACE_FILE_SIGNATURE_CHECK 3u
 
 #ifdef __cplusplus
 }

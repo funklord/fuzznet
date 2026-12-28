@@ -684,7 +684,7 @@ static int record_id(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LE
 
 	return fzn_node_journal_read(nm->m.journal, device, FZN_MESSAGE_STREAM, seq, buf, sizeof(buf), &rec)
 	               == FZN_RECORD_STORE_OK
-	       && nm->m.hash->hash(nm->m.hash->ctx, id, FZN_RECORD_ID_LEN, rec.base, rec.len);
+	       && fzn_record_id(rec, nm->m.hash, id) && !fzn_record_id_unknown(id);
 }
 
 /* THE KEYS A RUN BEFORE THIS ONE NOTED of `c`'s device, taken where the journal is still

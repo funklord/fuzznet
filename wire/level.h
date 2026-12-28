@@ -27,7 +27,7 @@
 #ifndef FZN_WIRE_LEVEL_H
 #define FZN_WIRE_LEVEL_H
 
-#define FZN_WIRE_LEVEL 2u
+#define FZN_WIRE_LEVEL 3u
 
 /* What stopped at `level`, 1 to FZN_WIRE_LEVEL; NULL for any other. */
 static inline const char *fzn_wire_level_broke(unsigned level)
@@ -35,6 +35,7 @@ static inline const char *fzn_wire_level_broke(unsigned level)
 	static const char *const BROKE[] = {
 		"groups",       /* 1, sec 2040: an ADD carries the member's hosts */
 		"shared notes", /* 2, sec 2088: a share's writers are asked a page at a time */
+		"what comes after something lost", /* 3, sec 2178: a record that says one is lost */
 	};
 
 	/* A LEVEL RAISED WITHOUT ITS WORDS, or words without the level: this
@@ -42,6 +43,10 @@ static inline const char *fzn_wire_level_broke(unsigned level)
 	(void)sizeof(char[sizeof(BROKE) / sizeof(BROKE[0]) == FZN_WIRE_LEVEL ? 1 : -1]);
 	return level && level <= FZN_WIRE_LEVEL ? BROKE[level - 1u] : (const char *)0;
 }
+
+/* What stops only once a device of this user's has lost something: between two that have not,
+ * there is nothing to say. */
+#define FZN_WIRE_LEVEL_LOST 3u
 
 /* Whether what is at `level` stops between a build of `mine` and one of `its`. */
 static inline int fzn_wire_level_between(unsigned mine, unsigned its, unsigned level)

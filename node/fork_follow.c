@@ -58,7 +58,7 @@ static int own(fzn_fork_follow_t *f, uint64_t seq, uint8_t *buf, size_t cap, fzn
                uint8_t id[FZN_RECORD_ID_LEN])
 {
 	return fzn_record_store_get(&f->nj->store, f->issuer, f->stream, seq, buf, cap, rec) == FZN_RECORD_STORE_OK
-	       && f->nj->hash->hash(f->nj->hash->ctx, id, FZN_RECORD_ID_LEN, rec->base, rec->len);
+	       && fzn_record_id(*rec, f->nj->hash, id);
 }
 
 /* WHAT A RECORD SAYS, whatever its number and its place: its kind, its
@@ -155,7 +155,7 @@ static int next_record(fzn_fork_follow_t *f, const uint8_t *reply, size_t reply_
 	if (fzn_record_open(reply + *at + 2u, len, rec) != FZN_RECORD_OK
 	    || memcmp(fzn_record_issuer(*rec), f->issuer, FZN_PUBKEY_LEN) != 0 || fzn_record_stream(*rec) != f->stream
 	    || fzn_record_seq(*rec) != seq || fzn_record_verify(*rec, f->nj->sign) != FZN_RECORD_OK
-	    || !f->nj->hash->hash(f->nj->hash->ctx, id, FZN_RECORD_ID_LEN, rec->base, rec->len))
+	    || !fzn_record_id(*rec, f->nj->hash, id))
 		return 0;
 	*at += 2u + len;
 	return 1;
@@ -192,13 +192,14 @@ static int judge(fzn_fork_follow_t *f)
 		free(mine);
 		return over(f, FZN_FORK_FOLLOW_KEPT);
 	}
-	if (f->n <= f->held - f->apart)
+	if (f->read <= f->held - f->apart)
 		return over(f, FZN_FORK_FOLLOW_KEPT);
-	qsort(f->acts, f->n, sizeof(*f->acts), act_cmp);
+	if (f->n)
+		qsort(f->acts, f->n, sizeof(*f->acts), act_cmp);
 	for (seq = f->apart + 1u; seq <= f->held; seq++) {
 		if (!own(f, seq, buf, sizeof(buf), &rec, id) || !act_of(f, rec, act))
 			return over(f, FZN_FORK_FOLLOW_UNKNOWN);
-		if (!bsearch(act, f->acts, f->n, sizeof(*f->acts), act_cmp))
+		if (!fzn_record_nothing(rec) && (!f->n || !bsearch(act, f->acts, f->n, sizeof(*f->acts), act_cmp)))
 			return over(f, FZN_FORK_FOLLOW_KEPT);
 	}
 	if (fzn_node_journal_take_back(f->nj, f->issuer, f->stream, f->apart) != FZN_NODE_JOURNAL_OK)
@@ -233,7 +234,8 @@ int fzn_fork_follow_step(fzn_fork_follow_t *f, const uint8_t *reply, size_t repl
 				return over(f, FZN_FORK_FOLLOW_UNKNOWN);
 			if (!own(f, seq, buf, sizeof(buf), &held, mine))
 				return over(f, FZN_FORK_FOLLOW_UNKNOWN);
-			if (memcmp(id, mine, FZN_RECORD_ID_LEN) != 0)
+			/* ONE THAT IS LOST on a side, sec 2178, parts them nowhere. */
+			if (!fzn_record_ids_link(id, mine))
 				break;
 		}
 		if (i < count || (count == 0 && f->from > lo)) {
@@ -257,7 +259,7 @@ int fzn_fork_follow_step(fzn_fork_follow_t *f, const uint8_t *reply, size_t repl
 			 * when the backup was made, or a base cut since. Naming another they
 			 * part lower than anything held here says. */
 			if (f->from <= lo) {
-				if (memcmp(fzn_record_prev(rec), fzn_record_prev(held), FZN_RECORD_ID_LEN) != 0)
+				if (!fzn_record_ids_link(fzn_record_prev(rec), fzn_record_prev(held)))
 					return over(f, FZN_FORK_FOLLOW_BELOW);
 				f->apart = lo - 1u;
 				memcpy(f->chain, fzn_record_prev(held), FZN_RECORD_ID_LEN);
@@ -294,8 +296,14 @@ int fzn_fork_follow_step(fzn_fork_follow_t *f, const uint8_t *reply, size_t repl
 	/* READ: the peer's line from where they part, to its end. */
 	for (i = 0; i < count; i++) {
 		if (!next_record(f, reply, reply_len, &at, f->next, &rec, id)
-		    || memcmp(fzn_record_prev(rec), f->chain, FZN_RECORD_ID_LEN) != 0)
+		    || !fzn_record_links(f->chain, rec))
 			return over(f, FZN_FORK_FOLLOW_UNKNOWN);
+		memcpy(f->chain, id, FZN_RECORD_ID_LEN);
+		f->next++;
+		f->read++;
+		/* NOTHING IS SAID by one that says nothing is here. */
+		if (fzn_record_nothing(rec))
+			continue;
 		if (f->n == f->cap) {
 			const size_t grown = f->cap ? f->cap * 2u : 64u;
 			uint8_t(*more)[FZN_FORK_FOLLOW_ACT_LEN];
@@ -308,8 +316,6 @@ int fzn_fork_follow_step(fzn_fork_follow_t *f, const uint8_t *reply, size_t repl
 		if (!act_of(f, rec, f->acts[f->n]))
 			return over(f, FZN_FORK_FOLLOW_UNKNOWN);
 		f->n++;
-		memcpy(f->chain, id, FZN_RECORD_ID_LEN);
-		f->next++;
 	}
 	if (count == 0)
 		return judge(f);

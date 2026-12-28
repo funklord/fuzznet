@@ -87,9 +87,6 @@ static inline uint8_t *fzn_record_row_fzn_record_version_ptr(situ_view_t view)
  * fzn_record_row_fzn_record_version_set(),
  * which takes the message and marks the bit. */
 
-#define FZN_RECORD_ROW_FZN_RECORD_OBJECT_VALUE_MIN 130u
-#define FZN_RECORD_ROW_FZN_RECORD_OBJECT_VALUE_MAX 130u
-
 /** fzn_record.object : u8  at AbsoluteStatic(0x01)
  * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
@@ -391,10 +388,9 @@ situ_err_t fzn_record_row_fzn_record_validate(situ_view_t view);
  */
 situ_err_t fzn_record_row_fzn_record_check(situ_view_t view, uint32_t *which);
 #define FZN_RECORD_ROW_FZN_RECORD_VERSION_CHECK 0u
-#define FZN_RECORD_ROW_FZN_RECORD_OBJECT_CHECK 1u
-#define FZN_RECORD_ROW_FZN_RECORD_BODY_LEN_CHECK 2u
-#define FZN_RECORD_ROW_FZN_RECORD_CONTENT_CHECK 3u
-#define FZN_RECORD_ROW_FZN_RECORD_SIGNATURE_CHECK 4u
+#define FZN_RECORD_ROW_FZN_RECORD_BODY_LEN_CHECK 1u
+#define FZN_RECORD_ROW_FZN_RECORD_CONTENT_CHECK 2u
+#define FZN_RECORD_ROW_FZN_RECORD_SIGNATURE_CHECK 3u
 
 /** Every message this schema states about a frame whose
  * predicate holds, in declaration order and without stopping
@@ -407,6 +403,158 @@ void fzn_record_row_fzn_record_messages(situ_view_t view, uint32_t *ids, size_t 
 		size_t *count);
 #define FZN_RECORD_ROW_FZN_RECORD_SEQ_ZERO_MSG 0u
 #define FZN_RECORD_ROW_FZN_RECORD_FIRST_NAMES_A_PREDECESSOR_MSG 1u
+#define FZN_RECORD_ROW_FZN_RECORD_NOT_A_RECORD_MSG 2u
+#define FZN_RECORD_ROW_FZN_RECORD_NOTHING_OF_NO_KIND_MSG 3u
+#define FZN_RECORD_ROW_FZN_RECORD_LOST_WITH_A_BODY_MSG 4u
+#define FZN_RECORD_ROW_FZN_RECORD_GONE_LENGTH_MSG 5u
+#define FZN_RECORD_ROW_FZN_RECORD_BRIDGE_LENGTH_MSG 6u
+#define FZN_RECORD_ROW_FZN_RECORD_NAMES_AN_UNKNOWN_MSG 7u
+
+/* ---- struct fzn_record_gone ---- */
+
+#define FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_FIXED 40u
+#define FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_MIN   40u
+#define FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_MAX   40u
+
+/* INVALIDATION: nothing invalidates a fzn_record_gone view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_record_row_fzn_record_gone_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_FIXED, out);
+}
+
+/** fzn_record_gone.seq : u64  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_record_row_fzn_record_gone_seq_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 0u));
+}
+static inline void fzn_record_row_fzn_record_gone_seq_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 0u, (uint64_t)value);
+}
+
+/** fzn_record_gone.before : u8  at AbsoluteStatic(0x08)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_RECORD_ROW_FZN_RECORD_GONE_BEFORE_COUNT 32u
+static inline uint8_t *fzn_record_row_fzn_record_gone_before_ptr(situ_view_t view)
+{
+	return situ_base(view) + 8u;
+}
+
+/** How many bytes a whole `fzn_record_gone` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_record_row_fzn_record_gone_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_FIXED;
+	return have >= FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_record_row_fzn_record_gone_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_record_row_fzn_record_gone_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct fzn_record_bridge ---- */
+
+#define FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_FIXED 48u
+#define FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_MIN   48u
+#define FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_MAX   48u
+
+/* INVALIDATION: nothing invalidates a fzn_record_bridge view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_record_row_fzn_record_bridge_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_FIXED, out);
+}
+
+/** fzn_record_bridge.from : u64  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_record_row_fzn_record_bridge_from_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 0u));
+}
+static inline void fzn_record_row_fzn_record_bridge_from_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 0u, (uint64_t)value);
+}
+
+/** fzn_record_bridge.last : u64  at AbsoluteStatic(0x08)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_record_row_fzn_record_bridge_last_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 8u));
+}
+static inline void fzn_record_row_fzn_record_bridge_last_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 8u, (uint64_t)value);
+}
+
+/** fzn_record_bridge.before : u8  at AbsoluteStatic(0x10)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_RECORD_ROW_FZN_RECORD_BRIDGE_BEFORE_COUNT 32u
+static inline uint8_t *fzn_record_row_fzn_record_bridge_before_ptr(situ_view_t view)
+{
+	return situ_base(view) + 16u;
+}
+
+/** How many bytes a whole `fzn_record_bridge` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_record_row_fzn_record_bridge_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_FIXED;
+	return have >= FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_record_row_fzn_record_bridge_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_record_row_fzn_record_bridge_check(situ_view_t view, uint32_t *which);
 
 #ifdef __cplusplus
 }

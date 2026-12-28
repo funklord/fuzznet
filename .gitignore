@@ -504,6 +504,7 @@ __pycache__/
 /persist/test/cache_test
 /node/test/verify_memo_test
 /node/test/journal_place_test
+/node/test/journal_stop_test
 /node/test/sessions_test
 /node/test/live_test
 /node/test/reach_test
@@ -599,6 +600,7 @@ __pycache__/
 /wire/test/sync_wire_vectors
 /wire/test/members_wire_vectors
 /wire/test/persist_wire_vectors
+/wire/test/journal_lost_record_vectors
 /wire/test/journal_place_record_vectors
 /wire/test/message_keys_record_vectors
 /wire/test/file_names_record_vectors

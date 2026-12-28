@@ -280,6 +280,18 @@ int fzn_record_store_file_stands(fzn_record_store_file_t *file, const uint8_t is
 	return 1;
 }
 
+int fzn_record_store_file_reads(fzn_record_store_file_t *file, const uint8_t issuer[FZN_PUBKEY_LEN],
+                                uint32_t stream, uint64_t seq)
+{
+	uint8_t slot[SLOT];
+	int fd;
+
+	if (!file || !issuer || seq == 0u || seq > MAX_SEQ)
+		return 0;
+	fd = stream_fd(file, issuer, stream, 0);
+	return fd == STREAM_ABSENT || (fd >= 0 && pread(fd, slot, sizeof(slot), (off_t)((seq - 1u) * SLOT)) >= 0);
+}
+
 void fzn_record_store_file_close(fzn_record_store_file_t *file)
 {
 	int fd;

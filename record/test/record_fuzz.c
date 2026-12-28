@@ -142,7 +142,9 @@
  * change fails the build here, at the line that needs editing. */
 #define WANT_VERSION      1u
 #define WANT_OBJECT       130u
+#define WANT_NOTHING      156u
 #define WANT_OFF_SEQ      74u
+#define WANT_OFF_KIND     70u
 #define WANT_OFF_PREV     82u
 #define WANT_OFF_BODY_LEN 122u
 #define WANT_HEADER_LEN   124u
@@ -153,7 +155,9 @@
 
 _Static_assert(WANT_VERSION == (unsigned)FZN_SIGNED_VERSION, "oracle: the version byte moved");
 _Static_assert(WANT_OBJECT == (unsigned)FZN_OBJECT_RECORD, "oracle: the object byte moved");
+_Static_assert(WANT_NOTHING == (unsigned)FZN_OBJECT_NOTHING, "oracle: the other object byte moved");
 _Static_assert(WANT_OFF_SEQ == FZN_RECORD_OFF_SEQ, "oracle: seq moved");
+_Static_assert(WANT_OFF_KIND == FZN_RECORD_OFF_KIND, "oracle: kind moved");
 _Static_assert(WANT_OFF_PREV == FZN_RECORD_OFF_PREV, "oracle: prev moved");
 _Static_assert(WANT_OFF_BODY_LEN == FZN_RECORD_OFF_BODY_LEN, "oracle: body_len moved");
 _Static_assert(WANT_HEADER_LEN == FZN_RECORD_HEADER_LEN, "oracle: the header is not 124 bytes");
@@ -305,7 +309,7 @@ static fzn_record_err_t open_ought(const uint8_t *bytes, size_t len)
 		return FZN_RECORD_ERR_SHAPE;
 	if (bytes[0] != WANT_VERSION)
 		return FZN_RECORD_ERR_SHAPE;
-	if (bytes[1] != WANT_OBJECT)
+	if (bytes[1] != WANT_OBJECT && bytes[1] != WANT_NOTHING)
 		return FZN_RECORD_ERR_SHAPE;
 
 	body_len = ((size_t)bytes[WANT_OFF_BODY_LEN] << 8) | (size_t)bytes[WANT_OFF_BODY_LEN + 1u];
@@ -324,8 +328,21 @@ static fzn_record_err_t open_ought(const uint8_t *bytes, size_t len)
 		for (i = 0; i < 32u; i++)
 			if (bytes[WANT_OFF_PREV + i] != 0u)
 				return FZN_RECORD_ERR_SHAPE;
+	/* ONE THAT SAYS NOTHING IS HERE, sec 2178, is of three kinds, each with a body of one
+	 * length; and no other names 32 bytes of 255. */
+	if (bytes[1] == WANT_NOTHING) {
+		const size_t kind = bytes[WANT_OFF_KIND + 3u];
 
-	return FZN_RECORD_OK;
+		return bytes[WANT_OFF_KIND] == 0xffu && bytes[WANT_OFF_KIND + 1u] == 0xffu
+		                       && bytes[WANT_OFF_KIND + 2u] == 0xffu
+		                       && ((kind == 1u && body_len == 0u) || (kind == 2u && body_len == 40u)
+		                           || (kind == 3u && body_len == 48u))
+		               ? FZN_RECORD_OK
+		               : FZN_RECORD_ERR_SHAPE;
+	}
+	for (i = 0; i < 32u && bytes[WANT_OFF_PREV + i] == 0xffu; i++)
+		;
+	return i < 32u ? FZN_RECORD_OK : FZN_RECORD_ERR_SHAPE;
 }
 
 /* Write the embedded `body_len` field, big-endian, by hand. `fzn_put_be16`
@@ -681,7 +698,7 @@ static int corrupt_fields(const uint8_t *bytes, size_t rec_len, uint16_t draw,
 	uint8_t probe_buf[PROBE_CAP];
 	int which;
 
-	for (which = 0; which < 8; which++) {
+	for (which = 0; which < 10; which++) {
 		int accepted = 0;
 		size_t implied;
 
@@ -712,6 +729,15 @@ static int corrupt_fields(const uint8_t *bytes, size_t rec_len, uint16_t draw,
 			break;
 		case 6: /* the reserved sequence */
 			memset(probe_buf + WANT_OFF_SEQ, 0, 8);
+			break;
+		case 7: /* one that says nothing is here, or nearly */
+			probe_buf[1] = (uint8_t)WANT_NOTHING;
+			memset(probe_buf + WANT_OFF_KIND, 0xff, 3u);
+			probe_buf[WANT_OFF_KIND + 3u] = (uint8_t)((draw >> 8) % 5u);
+			put_body_len(probe_buf, (uint16_t)((draw & 3u) == 0u ? 0u : (draw & 3u) == 1u ? 40u : (draw & 3u) == 2u ? 48u : 41u));
+			break;
+		case 8: /* a predecessor only one of those may name */
+			memset(probe_buf + WANT_OFF_PREV, 0xff, 32u);
 			break;
 		default: /* and the far end of it */
 			memset(probe_buf + WANT_OFF_SEQ, 0xff, 8);

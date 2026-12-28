@@ -71,6 +71,7 @@ typedef struct fzn_fork_follow {
 	uint8_t chain[FZN_RECORD_ID_LEN]; /* the last record of the peer's line read */
 	uint8_t (*acts)[FZN_FORK_FOLLOW_ACT_LEN];
 	size_t n, cap;
+	uint64_t read; /* records of it, with those that say nothing is here */
 	int learn; /* `fzn_fork_learn_begin`'s: asked, never taken back */
 	fzn_fork_follow_result_t result;
 } fzn_fork_follow_t;

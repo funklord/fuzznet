@@ -2299,6 +2299,25 @@ static void test_a_trim_reaches_every_device_key(void)
  * nor parts. */
 #define STORED_HEAD_LEN 115u
 
+/* Whether the row of `d`'s own line under `seq` is there. */
+static int row_of(device_t *d, uint64_t seq)
+{
+	static const char DOMAIN[] = "fuzznet.message.line";
+	uint8_t in[sizeof(DOMAIN) - 1u + FZN_PUBKEY_LEN + 8u], row[FZN_PUBKEY_LEN];
+	size_t i;
+
+	memcpy(in, DOMAIN, sizeof(DOMAIN) - 1u);
+	memcpy(in + sizeof(DOMAIN) - 1u, d->pub, FZN_PUBKEY_LEN);
+	fzn_put_be64(in + sizeof(DOMAIN) - 1u + FZN_PUBKEY_LEN, seq);
+	if (!HASH.hash(HASH.ctx, row, sizeof(row), in, sizeof(in)))
+		return 0;
+	for (i = 0; i < ROWS; i++)
+		if (d->store.rows[i].used && d->store.rows[i].slot == FZN_PERSIST_MESSAGE_LINE
+		    && memcmp(d->store.rows[i].subject, row, sizeof(row)) == 0)
+			return 1;
+	return 0;
+}
+
 /* Whether any line row, or a line kept, holds `text` in the clear. */
 static int rows_hold(device_t *d, const char *text)
 {
@@ -4291,15 +4310,49 @@ static int tell_let_go(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t
 }
 
 /* Two devices with items, each following the other. */
-/* ONE RECORD OF OUR OWN BROKEN on the disk, sec 2178: what stands above it, and every other
- * device's, is taken in all the same. */
-static void test_an_own_record_broken(void)
+/* RECORD `seq` OF `h`'S OWN SAID TO BE LOST in its place, as its journal does and lists, sec 2178;
+ * what was there into `was`, NULL for not kept. */
+static int lost_here(struct device *h, uint64_t seq, struct rec *was)
 {
-	static fzn_journal_places_t places;
-	static const uint8_t none[FZN_RECORD_ID_LEN];
+	uint8_t id[FZN_RECORD_ID_LEN], before[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+	size_t i;
+
+	for (i = 0; i < n_recs && (recs[i].seq != seq || memcmp(recs[i].issuer, h->pub, FZN_PUBKEY_LEN) != 0); i++)
+		;
+	if (i == n_recs || fzn_record_open(recs[i].bytes, recs[i].len, &rec) != FZN_RECORD_OK || !fzn_record_id(rec, h->journal.hash, id))
+		return 0;
+	if (was)
+		*was = recs[i];
+	memcpy(before, fzn_record_prev(rec), sizeof(before));
+	if (fzn_record_sign_nothing(h->pub, FZN_MESSAGE_STREAM, FZN_RECORD_LOST, seq, id, before, fzn_record_issued_ms(rec), NULL, 0u,
+	                            &h->sign, recs[i].bytes, sizeof(recs[i].bytes), &recs[i].len)
+	            != FZN_RECORD_OK
+	    || fzn_record_open(recs[i].bytes, recs[i].len, &rec) != FZN_RECORD_OK)
+		return 0;
+	fzn_node_journal_lost_noted(&h->journal, rec);
+	return 1;
+}
+
+/* AND GIVEN BACK. */
+static int found_here(struct device *h, const struct rec *was)
+{
+	size_t i;
+
+	for (i = 0; i < n_recs && (recs[i].seq != was->seq || memcmp(recs[i].issuer, h->pub, FZN_PUBKEY_LEN) != 0); i++)
+		;
+	if (i == n_recs)
+		return 0;
+	recs[i] = *was;
+	return fzn_journal_lost_drop(&h->journal.lost, h->pub, FZN_MESSAGE_STREAM, was->seq, was->seq + 1u) == 1u;
+}
+
+/* A RECORD OF OUR OWN LOST, sec 2178: what stands above it, and every other device's, is taken in
+ * all the same. */
+static void test_an_own_record_lost(void)
+{
 	uint64_t at[2] = { 0u, 0u };
 	uint8_t n;
-	size_t i;
 	int ok = 1;
 
 	setup();
@@ -4308,20 +4361,10 @@ static void test_an_own_record_broken(void)
 	ok = ok && write_line(&B, X, FZN_MESSAGE_OUT, 9u, "theirs");
 	sync_a();
 	CHECK(ok && fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM) == 5u, "fixture: lines at both");
-	for (i = 0; i < n_recs; i++)
-		if (memcmp(recs[i].issuer, A.pub, FZN_PUBKEY_LEN) == 0 && (recs[i].seq == 2u || recs[i].seq == 4u))
-			recs[i].bytes[recs[i].len - 1u] ^= 1u;
-	fzn_journal_places_free(&places);
-	CHECK(fzn_journal_break_add(&places, FZN_MESSAGE_STREAM, 2u, 1u, none)
-	              && fzn_journal_break_add(&places, FZN_MESSAGE_STREAM, 4u, 1u, none),
-	      "fixture: said to be broken");
-	A.journal.places = &places;
-	A.journal.own = A.pub;
+	CHECK(lost_here(&A, 2u, NULL) && lost_here(&A, 4u, NULL), "fixture: two of them lost");
 	CHECK(fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK && at[0] == 5u && at[1] == 1u,
-	      "a record of our own broken stops every line above it, and every other device's");
-	A.journal.places = NULL;
-	A.journal.own = NULL;
-	fzn_journal_places_free(&places);
+	      "a record of our own that is lost stops every line above it, and every other device's");
+	fzn_journal_lost_free(&A.journal.lost);
 }
 
 static void setup_two(void)
@@ -5301,6 +5344,58 @@ static void test_a_long_tail_taken_back(void)
 	              && list(&B, NULL, 800u, FZN_MESSAGES_PAGE_MAX) && count == FZN_MESSAGES_PAGE_MAX && page[0].readable,
 	      "and a line that came again is out of everyone's listing");
 	deep_clear();
+}
+
+/* THIS DEVICE'S OWN RECORDS THAT ARE LOST, sec 2178: what reads the stream again goes past them,
+ * a line keeps its place by its row, and one given back is taken in. */
+static void test_records_that_are_lost(void)
+{
+	static struct rec gone;
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	size_t i, k = 0, marks = 0, added = 0;
+	uint64_t at = 0;
+
+	setup();
+	A.m.items = &ops_a;
+	memset(&items_a, 0, sizeof(items_a));
+	memset(in_two, 'b', sizeof(in_two) - 1u);
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "first") && write_line(&A, X, FZN_MESSAGE_OUT, 2u, "second, lost since")
+	              && write_line(&A, X, FZN_MESSAGE_OUT, 3u, in_two) && write_line(&A, X, FZN_MESSAGE_OUT, 4u, "last"),
+	      "fixture: four lines in five records");
+	CHECK(lost_here(&A, 2u, NULL) && lost_here(&A, 3u, NULL), "fixture: 2 and 3 lost");
+	memset(&items_a, 0, sizeof(items_a));
+	CHECK(fzn_messages_items_backfill(&A.m, &added) == FZN_MESSAGES_OK && added == 2u && served(&items_a) == 2u,
+	      "a record that is lost stops lines' items, or half a line is one");
+	CHECK(fzn_messages_keys_note(&A.m, A.pub, &at, 5u, 100u, count_seen, &k) == FZN_MESSAGES_OK && at == 5u,
+	      "a record that is lost stops the keys being looked for");
+	at = 0;
+	CHECK(fzn_messages_reindex(&A.m, &marks) == FZN_MESSAGES_OK && list(&A, X, 0u, 9u) && count == 4u
+	              && is_line(0, 4u, FZN_MESSAGE_OUT, "last"),
+	      "a record that is lost stops conversations built again, or its line is out of them");
+	for (i = 0; i < count && page[i].id[0] != 2u; i++)
+		;
+	CHECK(is_line(i, 2u, FZN_MESSAGE_OUT, "second, lost since"), "and with other words than its row has");
+	/* WHAT THE PERSON IS TOLD OF is only what is in no row: here every one of them is. */
+	CHECK(fzn_messages_has(&A.m, A.pub, 2u) && fzn_messages_has(&A.m, A.pub, 3u) && fzn_messages_has(&A.m, A.pub, 4u)
+	              && !fzn_messages_has(&A.m, A.pub, 6u) && !fzn_messages_has(&A.m, B.pub, 2u),
+	      "a line whose words are here is said not to be, or the other way about");
+	fzn_journal_lost_free(&A.journal.lost);
+	/* ONE NEVER TAKEN IN here, given back: listed then, and once. */
+	setup();
+	CHECK(write_line(&A, Y, FZN_MESSAGE_OUT, 1u, "first") && write_line(&A, Y, FZN_MESSAGE_OUT, 2u, in_two), "fixture");
+	CHECK(fzn_messages_key_get(&A.m, Y, fzn_message_epoch_of(clock_ms), A.pub, 0u, key), "fixture: its key");
+	memset(&A.store, 0, sizeof(A.store));
+	at = 0;
+	CHECK(fzn_messages_key_take(&A.m, Y, fzn_message_epoch_of(clock_ms), A.pub, key, NULL) == FZN_MESSAGES_OK, "fixture: and again");
+	CHECK(lost_here(&A, 2u, &gone) && fzn_messages_absorb(&A.m, &at, NULL, NULL, NULL) == FZN_MESSAGES_OK
+	              && fzn_messages_taken_in(&A.m, A.pub) == 3u,
+	      "fixture: the first half passed over");
+	CHECK(found_here(&A, &gone) && fzn_messages_given(&A.m, A.pub, 2u) == FZN_MESSAGES_OK
+	              && fzn_messages_given(&A.m, A.pub, 2u) == FZN_MESSAGES_OK && list(&A, Y, 0u, 9u) && count == 2u
+	              && is_line(0, 2u, FZN_MESSAGE_OUT, in_two) && row_of(&A, 3u) && !row_of(&A, 2u),
+	      "a record given back is not taken in, or twice, or on the number of its first half");
+	fzn_journal_lost_free(&A.journal.lost);
+	A.m.items = NULL;
 }
 
 /* A clock that stands until it is moved, for what goes to the moment. */
@@ -6360,7 +6455,7 @@ int main(void)
 	fzn_hash_monocypher_init(&HASH);
 	memset(X, 0x58, sizeof(X));
 	memset(Y, 0x59, sizeof(Y));
-	test_an_own_record_broken();
+	test_an_own_record_lost();
 	test_the_suite_can_tell_pass_from_fail();
 	test_the_epoch();
 	test_the_codec();
@@ -6461,6 +6556,7 @@ int main(void)
 	test_lines_for_later();
 	test_kept_on_two_devices();
 	test_kept_over_a_mending();
+	test_records_that_are_lost();
 	/* Last: it clears X, which is remembered for the store the next test would begin anew. */
 	test_owed_against_every_line();
 	if (failures) {

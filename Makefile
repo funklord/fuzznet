@@ -277,7 +277,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
-             wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c wire/generated/journal_place_record.c wire/generated/file_names_record.c wire/generated/message_keys_record.c \
+             wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c wire/generated/journal_place_record.c wire/generated/journal_lost_record.c wire/generated/file_names_record.c wire/generated/message_keys_record.c \
              wire/generated/exif.c wire/generated/id3.c wire/generated/flac.c wire/generated/ogg.c wire/generated/mp4.c wire/generated/mpeg.c \
              wire/generated/json.c wire/generated/tzif.c wire/generated/item.c \
              wire/generated/contact_card_record.c wire/generated/routing_record.c \
@@ -316,7 +316,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
                  wire/generated/group_act_record_vectors.c wire/generated/group_line_wire_vectors.c \
-                 wire/generated/verify_memo_record_vectors.c wire/generated/journal_place_record_vectors.c wire/generated/message_keys_record_vectors.c wire/generated/file_names_record_vectors.c wire/generated/contact_card_record_vectors.c \
+                 wire/generated/verify_memo_record_vectors.c wire/generated/journal_place_record_vectors.c wire/generated/journal_lost_record_vectors.c wire/generated/message_keys_record_vectors.c wire/generated/file_names_record_vectors.c wire/generated/contact_card_record_vectors.c \
                  wire/generated/routing_record_vectors.c wire/generated/fix_row_vectors.c \
                  wire/generated/opjournal_row_vectors.c wire/generated/contact_request_record_vectors.c \
                  wire/generated/prekey_record_vectors.c wire/generated/setting_record_vectors.c \
@@ -348,7 +348,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
-             node/journal.c node/journal_place.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
+             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
              node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
@@ -455,7 +455,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
-             node/journal.h node/journal_place.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
+             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
              contact/contact.h \
@@ -866,6 +866,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/group_line_wire_vectors \
              $(BUILD_DIR)/wire/test/verify_memo_record_vectors \
              $(BUILD_DIR)/wire/test/journal_place_record_vectors \
+             $(BUILD_DIR)/wire/test/journal_lost_record_vectors \
              $(BUILD_DIR)/wire/test/message_keys_record_vectors \
              $(BUILD_DIR)/wire/test/file_names_record_vectors \
              $(BUILD_DIR)/wire/test/contact_card_record_vectors \
@@ -1494,7 +1495,7 @@ endif
 # Wherever node/roots.o links this follows it: the roots judge a cut by the
 # journal since sec 506; and node/notes' suite links it since sec 517, its
 # notes chained into a journal's stream 0.
-FUZZNETD_JOURNAL_OBJS := $(BUILD_DIR)/node/journal.o $(BUILD_DIR)/node/journal_place.o $(BUILD_DIR)/wire/generated/journal_place_record.o $(BUILD_DIR)/node/message_keys.o $(BUILD_DIR)/wire/generated/message_keys_record.o $(BUILD_DIR)/record/store_held.o $(BUILD_DIR)/node/opjournal.o $(BUILD_DIR)/wire/generated/opjournal_row.o \
+FUZZNETD_JOURNAL_OBJS := $(BUILD_DIR)/node/journal.o $(BUILD_DIR)/node/journal_place.o $(BUILD_DIR)/node/journal_lost.o $(BUILD_DIR)/wire/generated/journal_place_record.o $(BUILD_DIR)/wire/generated/journal_lost_record.o $(BUILD_DIR)/node/message_keys.o $(BUILD_DIR)/wire/generated/message_keys_record.o $(BUILD_DIR)/record/store_held.o $(BUILD_DIR)/node/opjournal.o $(BUILD_DIR)/wire/generated/opjournal_row.o \
                          $(BUILD_DIR)/record/exchange.o $(BUILD_DIR)/wire/generated/exchange_wire.o \
                          $(BUILD_DIR)/record/sync.o $(BUILD_DIR)/record/journal.o \
                          $(BUILD_DIR)/record/store.o \
@@ -1946,7 +1947,7 @@ endif
 # on any record store since sec 504.
 RECORD_STORE_FILE_SRCS := record/store_file.c node/mend.c node/fork_follow.c node/twin.c
 RECORD_STORE_FILE_HDRS := record/store_file.h node/mend.h node/fork_follow.h node/twin.h
-RECORD_STORE_FILE_TSRC := record/test/store_file_test.c node/test/node_journal_test.c node/test/journal_place_test.c node/test/mend_test.c \
+RECORD_STORE_FILE_TSRC := record/test/store_file_test.c node/test/node_journal_test.c node/test/journal_place_test.c node/test/journal_stop_test.c node/test/mend_test.c \
                           node/test/fork_follow_test.c node/test/twin_test.c \
                           node/test/opjournal_test.c node/test/apply_test.c node/test/trusted_test.c node/test/spare_test.c node/test/secret_test.c node/test/client_test.c node/test/rule_test.c node/test/contact_check_test.c node/test/power_test.c node/test/way_test.c \
                           node/test/reconcile_test.c node/test/buckets_test.c \
@@ -1960,6 +1961,7 @@ TEST_SRCS += $(RECORD_STORE_FILE_TSRC)
 TEST_BINS += $(BUILD_DIR)/record/test/store_file_test
 TEST_BINS += $(BUILD_DIR)/node/test/node_journal_test
 TEST_BINS += $(BUILD_DIR)/node/test/journal_place_test
+TEST_BINS += $(BUILD_DIR)/node/test/journal_stop_test
 TEST_BINS += $(BUILD_DIR)/node/test/mend_test
 TEST_BINS += $(BUILD_DIR)/node/test/fork_follow_test
 TEST_BINS += $(BUILD_DIR)/node/test/twin_test
@@ -5980,6 +5982,13 @@ $(BUILD_DIR)/wire/test/journal_place_record_vectors: wire/generated/journal_plac
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+# WHICH RECORDS ARE LOST, generated, sec 2178.
+$(BUILD_DIR)/wire/test/journal_lost_record_vectors: wire/generated/journal_lost_record_vectors.c \
+                                                    wire/generated/journal_lost_record.c wire/generated/situ.c \
+                                                    $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 # WHICH KEYS THE JOURNAL'S LINES WANT, generated, sec 2178.
 $(BUILD_DIR)/wire/test/message_keys_record_vectors: wire/generated/message_keys_record_vectors.c \
                                                    wire/generated/message_keys_record.c wire/generated/situ.c \
@@ -6622,6 +6631,14 @@ $(BUILD_DIR)/node/test/fork_follow_test: $(BUILD_DIR)/node/test/fork_follow_test
                                          $(BUILD_DIR)/constant_time/constant_time.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
+# A host stopped at every one of its writes, sec 2178.
+$(BUILD_DIR)/node/test/journal_stop_test: $(BUILD_DIR)/node/test/journal_stop_test.o $(BUILD_DIR)/node/mend.o \
+                                  $(BUILD_DIR)/persist/persist_file.o $(PERSIST_OBJS) \
+                                  $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/wire/generated/situ.o \
+                                  $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
+                                  $(BUILD_DIR)/constant_time/constant_time.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(sort $^) -o $@
 $(BUILD_DIR)/node/test/mend_test: $(BUILD_DIR)/node/test/mend_test.o $(BUILD_DIR)/node/mend.o \
                                   $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/wire/generated/situ.o \
                                   $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
@@ -9673,7 +9690,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               record/store_file.situ catalog/attribute_row.situ \
               roster/roster_record.situ chain/root_act_record.situ chain/succession_record.situ chain/trusted_set_record.situ node/trusted_row.situ node/contact_pair.situ node/power_row.situ node/call.situ wire/status.situ node/address.situ \
               record/exchange_wire.situ \
-              wire/session_frame_wire.situ node/verify_memo_record.situ node/journal_place_record.situ node/message_keys_record.situ persist/file_names_record.situ notes/sync_wire.situ node/members_wire.situ notes/note_row.situ node/opjournal_row.situ messages/line_record.situ \
+              wire/session_frame_wire.situ node/verify_memo_record.situ node/journal_place_record.situ node/journal_lost_record.situ node/message_keys_record.situ persist/file_names_record.situ notes/sync_wire.situ node/members_wire.situ notes/note_row.situ node/opjournal_row.situ messages/line_record.situ \
               messages/keys_wire.situ messages/names_record.situ messages/deliver_wire.situ state/setting_record.situ \
               node/reconcile_wire.situ node/buckets_row.situ \
               log/entry_record.situ log/cause_wire.situ log/gather_wire.situ chunk/piece_wire.situ \
@@ -11160,6 +11177,10 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/journal_place_record.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_journal_place_record \
 	         --out $(BUILD_DIR)/.gen.new node/journal_place_record.situ node/journal_place_record.vectors >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_journal_lost_record --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/journal_lost_record.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_journal_lost_record \
+	         --out $(BUILD_DIR)/.gen.new node/journal_lost_record.situ node/journal_lost_record.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_message_keys_record --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/message_keys_record.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_message_keys_record \
@@ -11299,6 +11320,7 @@ schema:
 	          verify_memo_record_vectors.c \
 	          journal_place_record.c journal_place_record.h journal_place_record_build.h \
 	          journal_place_record_vectors.c \
+	          journal_lost_record.c journal_lost_record.h journal_lost_record_build.h journal_lost_record_vectors.c \
 	          message_keys_record.c message_keys_record.h message_keys_record_build.h message_keys_record_vectors.c \
 	          file_names_record.c file_names_record.h file_names_record_build.h file_names_record_vectors.c \
 	          contact_card_record.c contact_card_record.h contact_card_record_build.h contact_card_record_edit.h \
@@ -11310,7 +11332,7 @@ schema:
 	          contact_request_record_edit.h contact_request_record_vectors.c \
 	          prekey_record.c prekey_record.h prekey_record_vectors.c \
 	          setting_record.c setting_record.h setting_record_build.h setting_record_vectors.c \
-	          record_row.c record_row.h record_row_edit.h record_row_vectors.c \
+	          record_row.c record_row.h record_row_build.h record_row_edit.h record_row_vectors.c \
 	          hop_record.c hop_record.h hop_record_vectors.c \
 	          succession_record.c succession_record.h succession_record_vectors.c \
 	          trusted_set_record.c trusted_set_record.h trusted_set_record_build.h trusted_set_record_vectors.c \

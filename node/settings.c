@@ -1490,8 +1490,7 @@ int fzn_node_settings_carried(const fzn_node_settings_t *ns, const uint8_t *key,
 		fzn_record_t rec;
 		fzn_setting_t t;
 
-		if (fzn_record_store_get(&ns->journal->store, f.setter, FZN_NODE_JOURNAL_STREAM, q, buf,
-		                         sizeof(buf), &rec)
+		if (fzn_node_journal_read(ns->journal, f.setter, FZN_NODE_JOURNAL_STREAM, q, buf, sizeof(buf), &rec)
 		    != FZN_RECORD_STORE_OK)
 			break;
 		*floor = q;

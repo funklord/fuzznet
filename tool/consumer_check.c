@@ -156,6 +156,7 @@
 #include <fuzznet/node/fork_follow.h>
 #include <fuzznet/node/twin.h>
 #endif
+#include <fuzznet/node/journal_lost.h>
 #include <fuzznet/node/journal_place.h>
 #include <fuzznet/node/message_keys.h>
 #include <fuzznet/node/journal.h>
@@ -521,6 +522,7 @@
 #ifdef FZN_RECORD_STORE_FILE_ON
 #include "record/store_file.h"
 #endif
+#include "node/journal_lost.h"
 #include "node/journal_place.h"
 #include "node/message_keys.h"
 #include "node/journal.h"

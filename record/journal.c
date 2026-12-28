@@ -108,6 +108,10 @@ fzn_journal_err_t fzn_journal_init(fzn_journal_t *journal, fzn_journal_entry_t *
 	journal->index_cap = 0;
 	journal->refuse = NULL;
 	journal->refuse_ctx = NULL;
+	journal->offers = NULL;
+	journal->offers_ctx = NULL;
+	journal->lost = NULL;
+	journal->lost_ctx = NULL;
 
 	return FZN_JOURNAL_OK;
 }
@@ -245,7 +249,7 @@ fzn_journal_err_t fzn_journal_admit_chained(fzn_journal_t *journal,
 	/* A SECOND RECORD AT THE HEAD ITSELF: the one place below the next
 	 * sequence a single kept id can still tell an echo from a fork. */
 	if (e && e->has_head && seq == e->received && e->received != 0u
-	    && memcmp(e->head, id, FZN_RECORD_ID_LEN) != 0) {
+	    && !fzn_record_ids_link(e->head, id)) {
 		JOURNAL_LOG(journal, "record/journal", FLOG_CRIT,
 		            "two records at sequence %llu on stream %lu: the issuer's key signed "
 		            "in two places",
@@ -254,7 +258,7 @@ fzn_journal_err_t fzn_journal_admit_chained(fzn_journal_t *journal,
 		return FZN_JOURNAL_ERR_FORK;
 	}
 	if (e && seq == e->received + 1u && e->has_head
-	    && memcmp(e->head, prev, FZN_RECORD_ID_LEN) != 0) {
+	    && !fzn_record_ids_link(e->head, prev)) {
 		JOURNAL_LOG(journal, "record/journal", FLOG_CRIT,
 		            "a record at sequence %llu on stream %lu names a predecessor this "
 		            "journal does not hold at its head",
@@ -268,6 +272,8 @@ fzn_journal_err_t fzn_journal_admit_chained(fzn_journal_t *journal,
 	err = fzn_journal_admit(journal, issuer, stream, seq);
 	if (err != FZN_JOURNAL_OK)
 		return err;
+	if (fzn_record_id_unknown(id))
+		return FZN_JOURNAL_OK;
 	memcpy(e->head, id, FZN_RECORD_ID_LEN);
 	e->has_head = 1;
 	return FZN_JOURNAL_OK;

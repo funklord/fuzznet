@@ -18,19 +18,10 @@
 endian big
 target buffer
 
-struct fzn_journal_place_break size=53
-  @0x0000   4         u32        stream  big
-  @0x0004   8         u64        from  big
-  @0x000c   8         u64        n  big
-  @0x0014   32        u8         before  big
-  @0x0034   1         u8         said  max=1
-
-struct fzn_journal_place_file size=73..3640655945
+struct fzn_journal_place_file size=69..2751463493
   @0x0000   1         u8         version  must_eq=1
   @0x0001   4         u32        count  big max=16777216
   @0x0005   0..2751463424 fzn_journal_place_row rows  sized-by=count
-  ~         4         u32        n_breaks  big max=16777216
-  ~         0..889192448 fzn_journal_place_break breaks  sized-by=n_breaks
   ~         64        u8         signature  big
 
 struct fzn_journal_place_row size=164

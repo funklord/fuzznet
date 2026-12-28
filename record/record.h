@@ -126,6 +126,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 /* What a statement is ABOUT. Opaque, and 32 bytes so that it can hold a
  * public key -- the common case is a statement about a host or a user -- or
@@ -269,6 +270,43 @@ typedef struct fzn_record {
  * so a caller cannot half-read a rejected buffer. */
 fzn_record_err_t fzn_record_open(const uint8_t *bytes, size_t len, fzn_record_t *out);
 
+/* ---- a record that says nothing is here, sec 2178 ---------------------------
+ *
+ * A STREAM IS READ THROUGH, and one record that broke on its writer's disk ended it there
+ * for whoever had not had it. So the writer signs one in its place, of the same layout and
+ * number under FZN_OBJECT_NOTHING, which the readers of a stream pass over: its kinds are
+ * these, far above any consumer's, so that a reader which goes by the kind alone finds none it
+ * knows.
+ *
+ * LOST stands in the lost one's own slot. Its subject is the id that one had, which the next
+ * record names, and its `prev` the id of the one before: each as its writer still knows
+ * it, or FZN_RECORD_ID_UNKNOWN. THAT IS ITS WRITER'S WORD, and no more: a record above it
+ * does not vouch for those below, as a chain does.
+ *
+ * GONE is written at the stream's end, for one that was put aside while the stream was
+ * mended (`node/mend.h`) and lost there: `fzn_record_gone_read` has its old number.
+ *
+ * A BRIDGE is written at the stream's end once some are said to be lost, and says which, and
+ * what was before them. It is named by every record after it, so what names those vouches
+ * for it: under a cut that takes it in, the records below the lost ones stand as before. */
+#define FZN_RECORD_LOST   0xffffff01u
+#define FZN_RECORD_GONE   0xffffff02u
+#define FZN_RECORD_BRIDGE 0xffffff03u
+#define FZN_RECORD_GONE_LEN   40u
+#define FZN_RECORD_BRIDGE_LEN 48u
+
+/* AN ID NOT KNOWN: 32 bytes 0xff, which only these may name. */
+extern const uint8_t FZN_RECORD_ID_UNKNOWN[FZN_RECORD_ID_LEN];
+static inline int fzn_record_id_unknown(const uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t all = 0xffu;
+	size_t i;
+
+	for (i = 0; i < FZN_RECORD_ID_LEN; i++)
+		all &= id[i];
+	return all == 0xffu;
+}
+
 /* Is this view one an accessor may be called on?
  *
  * For a boundary that takes a record from somewhere it cannot see -- a public
@@ -307,7 +345,8 @@ static inline int fzn_record_is_open(fzn_record_t r)
 		return 0;
 	if (r.base[FZN_RECORD_OFF_VERSION] != (uint8_t)FZN_SIGNED_VERSION)
 		return 0;
-	if (r.base[FZN_RECORD_OFF_OBJECT] != (uint8_t)FZN_OBJECT_RECORD)
+	if (r.base[FZN_RECORD_OFF_OBJECT] != (uint8_t)FZN_OBJECT_RECORD
+	    && r.base[FZN_RECORD_OFF_OBJECT] != (uint8_t)FZN_OBJECT_NOTHING)
 		return 0;
 
 	body_len = (size_t)fzn_get_be16(r.base + FZN_RECORD_OFF_BODY_LEN);
@@ -342,6 +381,29 @@ static inline int fzn_record_is_open(fzn_record_t r)
 			acc |= r.base[FZN_RECORD_OFF_PREV + i];
 		if (acc != 0u)
 			return 0;
+	}
+
+	/* AND WHAT `open` REFUSES of one that says nothing is here, and of one that names
+	 * a predecessor only those may, sec 2178. */
+	if (r.base[FZN_RECORD_OFF_OBJECT] == (uint8_t)FZN_OBJECT_NOTHING) {
+		switch (fzn_get_be32(r.base + FZN_RECORD_OFF_KIND)) {
+		case FZN_RECORD_LOST:
+			if (body_len != 0u)
+				return 0;
+			break;
+		case FZN_RECORD_GONE:
+			if (body_len != FZN_RECORD_GONE_LEN)
+				return 0;
+			break;
+		case FZN_RECORD_BRIDGE:
+			if (body_len != FZN_RECORD_BRIDGE_LEN)
+				return 0;
+			break;
+		default:
+			return 0;
+		}
+	} else if (fzn_record_id_unknown(r.base + FZN_RECORD_OFF_PREV)) {
+		return 0;
 	}
 
 	/* EXACT, not "at least". A buffer longer than the record it holds is a
@@ -557,6 +619,47 @@ fzn_record_err_t fzn_record_sign(const uint8_t issuer[FZN_PUBKEY_LEN],
                                  const uint8_t *body, size_t body_len,
                                  const fzn_sign_ops_t *sign, uint8_t *out, size_t out_cap,
                                  size_t *out_len);
+
+/* WHAT `r` SAYS IS NOT HERE: FZN_RECORD_LOST, _GONE or _BRIDGE, or 0 for a record. */
+static inline uint32_t fzn_record_nothing(fzn_record_t r)
+{
+	return r.base[FZN_RECORD_OFF_OBJECT] == (uint8_t)FZN_OBJECT_NOTHING ? fzn_record_kind(r) : 0u;
+}
+
+/* One of those signed, as `fzn_record_sign`. The first of a stream names none before it. */
+fzn_record_err_t fzn_record_sign_nothing(const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint32_t nothing,
+                                         uint64_t seq, const uint8_t subject[FZN_SUBJECT_LEN],
+                                         const uint8_t prev[FZN_RECORD_ID_LEN], uint64_t issued_at,
+                                         const uint8_t *body, size_t body_len, const fzn_sign_ops_t *sign,
+                                         uint8_t *out, size_t out_cap, size_t *out_len);
+
+/* THE ID THE NEXT RECORD NAMES this one by: the hash of its bytes, or for one that is lost
+ * what it says that was. 1, or 0 where the hash refused. */
+struct fzn_hash_ops;
+int fzn_record_id(fzn_record_t r, const struct fzn_hash_ops *hash, uint8_t id[FZN_RECORD_ID_LEN]);
+
+/* Whether two ids may be of one record: the same, or either not known. */
+static inline int fzn_record_ids_link(const uint8_t a[FZN_RECORD_ID_LEN], const uint8_t b[FZN_RECORD_ID_LEN])
+{
+	return memcmp(a, b, FZN_RECORD_ID_LEN) == 0 || fzn_record_id_unknown(a) || fzn_record_id_unknown(b);
+}
+
+/* Whether `r` may follow one of id `head`. */
+static inline int fzn_record_links(const uint8_t head[FZN_RECORD_ID_LEN], fzn_record_t r)
+{
+	return fzn_record_ids_link(head, fzn_record_prev(r));
+}
+
+/* Whether two records say the same, at the same time by their writer's clock, whatever
+ * their numbers. */
+int fzn_record_says_same(fzn_record_t a, fzn_record_t b);
+
+/* The body of FZN_RECORD_GONE, and of FZN_RECORD_BRIDGE: 1, or 0 for another record. */
+void fzn_record_gone_write(uint64_t seq, const uint8_t before[FZN_RECORD_ID_LEN], uint8_t body[FZN_RECORD_GONE_LEN]);
+int fzn_record_gone_read(fzn_record_t r, uint64_t *seq, uint8_t before[FZN_RECORD_ID_LEN]);
+void fzn_record_bridge_write(uint64_t from, uint64_t last, const uint8_t before[FZN_RECORD_ID_LEN],
+                             uint8_t body[FZN_RECORD_BRIDGE_LEN]);
+int fzn_record_bridge_read(fzn_record_t r, uint64_t *from, uint64_t *last, uint8_t before[FZN_RECORD_ID_LEN]);
 
 /* A short name for `fzn_record_err_t`, for a log line or a message to a user.
  *

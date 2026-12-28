@@ -130,7 +130,8 @@ static size_t answer_records(const fzn_journal_t *journal, fzn_record_store_t *s
 	last = fzn_journal_next(journal, issuer, stream) - 1u;
 	for (seq = from; seq <= last && count < max && count < 0xffffu; seq++) {
 		if (fzn_record_store_get(store, issuer, stream, seq, buf, sizeof(buf), &rec)
-		    != FZN_RECORD_STORE_OK)
+		            != FZN_RECORD_STORE_OK
+		    || (journal->offers && !journal->offers(journal->offers_ctx, rec)))
 			break;
 		if (reply_cap - at < 2u + rec.len)
 			break;
@@ -346,6 +347,36 @@ size_t fzn_exchange_answer(const fzn_journal_t *journal, fzn_record_store_t *sto
 
 /* ---- the client ------------------------------------------------------ */
 
+/* A RECORD ADMITTED PUT IN THE STORE, sec 2178. ONE THAT SAYS NOTHING IS HERE never takes the
+ * place of the record it is said of, which may stand there from before: that one stays, and
+ * the next is held against its id. 1, or 0 for a store that refused. */
+static int stored(const fzn_journal_t *journal, fzn_record_store_t *store, const fzn_sign_ops_t *sign,
+                  const fzn_hash_ops_t *hash, fzn_record_t rec)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_journal_entry_t *e;
+	fzn_record_t there;
+
+	if (fzn_record_nothing(rec) == FZN_RECORD_LOST
+	    && fzn_record_store_get(store, fzn_record_issuer(rec), fzn_record_stream(rec), fzn_record_seq(rec), buf,
+	                            sizeof(buf), &there)
+	               == FZN_RECORD_STORE_OK
+	    && !fzn_record_nothing(there) && fzn_record_verify(there, sign) == FZN_RECORD_OK
+	    && fzn_record_id(there, hash, id) && fzn_record_ids_link(id, fzn_record_subject(rec))
+	    && fzn_record_ids_link(fzn_record_prev(there), fzn_record_prev(rec))) {
+		if ((e = fzn_journal_entry(journal, fzn_record_issuer(rec), fzn_record_stream(rec))) != NULL) {
+			memcpy(e->head, id, sizeof(id));
+			e->has_head = 1;
+		}
+		return 1;
+	}
+	if (fzn_record_store_put(store, rec) != FZN_RECORD_STORE_OK)
+		return 0;
+	if (fzn_record_nothing(rec) && journal->lost)
+		journal->lost(journal->lost_ctx, rec);
+	return 1;
+}
+
 /* One RECORDS reply against the range it answers: every record admitted
  * that can be, from `*next` on. 1 to ask again, 0 when the stream is done for
  * the round -- empty, a refusal, or a fork. */
@@ -391,8 +422,7 @@ static int take_records(fzn_journal_t *journal, fzn_record_store_t *store,
 		if (fzn_record_open(reply + at + 2u, len, &rec) != FZN_RECORD_OK
 		    || memcmp(fzn_record_issuer(rec), want->issuer, FZN_PUBKEY_LEN) != 0
 		    || fzn_record_stream(rec) != want->stream || fzn_record_seq(rec) != *next
-		    || fzn_record_verify(rec, sign) != FZN_RECORD_OK
-		    || !hash->hash(hash->ctx, id, sizeof(id), rec.base, rec.len)) {
+		    || fzn_record_verify(rec, sign) != FZN_RECORD_OK || !fzn_record_id(rec, hash, id)) {
 			tally->refused++;
 			return 0;
 		}
@@ -409,7 +439,7 @@ static int take_records(fzn_journal_t *journal, fzn_record_store_t *store,
 		}
 		if (jerr == FZN_JOURNAL_OK) {
 			/* ADMITTED, THEN STORED: see the header. */
-			if (fzn_record_store_put(store, rec) != FZN_RECORD_STORE_OK) {
+			if (!stored(journal, store, sign, hash, rec)) {
 				*err = FZN_EXCHANGE_ERR_STORE;
 				return 0;
 			}
@@ -885,8 +915,7 @@ size_t fzn_exchange_take_push(fzn_journal_t *journal, fzn_record_store_t *store,
 		if (request_len - at < 2u
 		    || request_len - at - 2u < (len = fzn_get_be16(request + at))
 		    || fzn_record_open(request + at + 2u, len, &rec) != FZN_RECORD_OK
-		    || fzn_record_verify(rec, sign) != FZN_RECORD_OK
-		    || !hash->hash(hash->ctx, id, sizeof(id), rec.base, rec.len)) {
+		    || fzn_record_verify(rec, sign) != FZN_RECORD_OK || !fzn_record_id(rec, hash, id)) {
 			refused++;
 			break;
 		}
@@ -910,7 +939,7 @@ size_t fzn_exchange_take_push(fzn_journal_t *journal, fzn_record_store_t *store,
 			continue;
 		}
 		/* ADMITTED, THEN STORED, as a pull stores. */
-		if (jerr != FZN_JOURNAL_OK || fzn_record_store_put(store, rec) != FZN_RECORD_STORE_OK) {
+		if (jerr != FZN_JOURNAL_OK || !stored(journal, store, sign, hash, rec)) {
 			refused++;
 			break;
 		}
@@ -961,6 +990,7 @@ static void next_offer(fzn_exchange_pushing_t *p, uint8_t *message, size_t cap, 
 
 			if (fzn_record_store_get(p->store, theirs->issuer, theirs->stream, p->seq, buf,
 			                         sizeof(buf), &rec) != FZN_RECORD_STORE_OK
+			    || (p->journal->offers && !p->journal->offers(p->journal->offers_ctx, rec))
 			    || cap - at < 2u + rec.len)
 				break;
 			fzn_put_be16(message + at, (uint16_t)rec.len);

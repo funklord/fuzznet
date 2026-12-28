@@ -109875,6 +109875,24 @@ eight minutes, on three runs. Two faults, one under the other.
 they part, taught, followed and pulled after; one cut lower told as that. `mend_test` (32): another
 that takes what is put again each time, and the third in vain the last. Sabotage: four entries.
 
+### A record that broke among those written alone (sec 2184)
+
+**Why.** A mending puts what was written alone aside, takes the true line, and writes it again with a
+new number and signature. It checked none of it. One changed on the disk since came out with a good
+signature over the changed words, which every device then took for what was written, and nobody was
+asked for the true one any more. One gone stopped the mending: refused at every start, for good.
+
+- **What does not prove is never signed.** It is left out, and a record at the end of the stream says
+  that it is gone, with its number and id (sec 2178). The start says so.
+- **The rest is mended**, whatever is missing among it, the record the stream is taken back to too.
+- **Each other device is asked for it**, at the end of a talk, as for any that is lost. One
+  that took it before the mending has it, and it is written again after what stands.
+- A device is asked for what is lost before it is asked to teach: asked after, the answer to the first
+  question had this device start again to be mended, for a record it had only to be given.
+
+**Tests.** `mend_test`: two of five gone, two changed, the last ones, the note's own; stopped half way;
+given back, and other records and a part of them refused; nobody to teach. Sabotage: five entries.
+
 ### Two keys for one month, from a restored host (sec 2184)
 
 **Why.** A conversation's lines are sealed under a key a month and device, drawn when the month's
@@ -109982,8 +110000,7 @@ loss were missing on the restored host, and with them kept beside, a clear took 
 `messages_test`, since the second reading: mendings of lines by chance, with items in any order, the
 power gone at each save in turn; ninety lines under one number; a clear at a third device, heard before,
 with and after the true line; one made alone, one undone; and what a line costs at a tail of 150 and
-of 1200; `mend_test`, that who reads a stream is told before it is taken back. Sabotage: thirty-two
-entries.
+of 1200. Sabotage: thirty-seven entries.
 
 **Cost.** Five small writes for each line that goes off its number, six as it comes again, whatever the
 tail. Measured with the rows in memory, on this machine at load 110: a hundred thousand lines and a tail
@@ -109993,6 +110010,10 @@ order is held meanwhile, 16 to 32 bytes a line, and let go after.
 
 **A key nobody has** is looked for once: which place lacks one was asked at every absorb by walking the
 conversation, 20000 rows for a line. Now 7.
+
+**Records of this device's own that are lost** (sec 2178) are passed over by the conversations built
+again at an upgrade, by the items made of lines and by the keys looked for. A line whose record is lost
+is listed again by its row, and a record given back is taken in (`fzn_messages_given`).
 
 **Left.** This one's clear is not read by a build of before the head was said until that is updated. A
 line sent from this device that never settled keeps its words a week past a clear, as before.
@@ -111233,24 +111254,8 @@ stand in the stream's place, so it goes on over a stop. 200000 records are three
 running time. It asks the loop for no pass, so a phone asleep sleeps on. Nothing tells
 fuzznetd that it runs on a battery (sec 2174), so it cannot wait for a charger.
 
-**This device's own stream is never set back for a record that broke**, as it may hold a line
-answered `ok` a moment ago that nobody else has, and as a number used again puts another line on its
-row (sec 2184). It is noted as broken in `followed`, `fzn_journal_break_t`: from which record, how many, and
-the id before them.
-- Any number of them, at any places of a stream. Each reading goes on past one it knows of, so one
-  nobody has hides no other; one that reads right again is no longer noted.
-- Said once, over all runs. The broken record is handed to nobody, those above it keep their numbers,
-  more are written after them, and each reader passes over that one (`fzn_node_journal_broken_at`).
-- A start that meets it does the same for every kind of stream: it looks past it for what stands
-  above and takes the stream to the last of them. The last one of all broken, its number is not used
-  again: the place says how far the stream went.
-- At the end of its talk in a round each other device is asked for that very record, and for those
-  that broke next to it (sec 1780's query). One that has them gives them; they are put into their own
-  slots (`fzn_node_journal_give`). Nothing else moves: no line is taken
-  in twice, nothing is refused meanwhile, nothing is held in memory alone.
-- Taken is only what fits: this device's own, signed so, of those numbers, and between the records
-  that stand on either side. A device with another history of the stream has others there.
-- There is no limit of time. A device that slept for a month gives it back when it wakes.
+**This device's own stream is never set back for a record that broke**: the slot says that its record is
+lost, and what is above it stays. The last part of this section has it.
 
 **`names`, the store's rows** (`persist/file_names.h`): those of the kinds somebody walks, which are a
 dozen or so where the lines' own are 400000 and found by name. Taken where the directory's number
@@ -111283,7 +111288,8 @@ MB to write after each new line. *A hash of each stream's file* -- reading it is
 *The own stream set back until somebody gives the record, and those above it signed again where nobody
 has it* -- built first. Signed again they move down by what broke, so the next lines had numbers of
 old ones and took their rows; a device away meanwhile saw two histories, which reads as two devices
-run as one; and writes were refused while it lasted.
+run as one; and writes were refused while it lasted. *The hole left a hole*, its place in `followed` and
+passed over by each reader -- built second; what became of it is below.
 
 **Measured** on the ml350 at a load of 60 to 117; cold is a machine of its own under hull with ext4
 and its cache dropped, the store of 100000 lines. "Now" is a start with nothing new:
@@ -111301,13 +111307,12 @@ The first start after the upgrade is as before. No idle machine and no phone was
 
 **Tests:** `journal_place_test` counts records read and signatures checked: nothing new, killed, a backup put
 back with its own files and with later ones, an older build that added, cut and mended between, a
-record changed or gone, one of its own among them on a long stream and a short, alone and six in a row,
-the first and the last, two places of one stream with one nobody has, and what is not to be taken for it; a stop half way through the reading, a file cut short at every length; and with
+record changed or gone; a stop half way through the reading, a file cut short at every length; and with
 the kernel's word changed, a byte lost with no time moved, whole seconds, a clock an hour back.
 `file_names_test` counts readings of the directory. `test_a_start_takes_the_keys_kept` and the memo's.
 `tool/live_start_new.py`: the same cases on a running host, a second device that has not the record,
 and one that slept as it broke and gives it back, with every line counted at both. Sabotage: `journal-place-*`, `journal-own-*`, `file-time-*`, `slow-reading-off`,
-`journal-given-*`, `journal-break*`, `journal-second-break-waits-for-the-first`, `messages-own-broken-*`, `journal-places-of-anyone`, `file-names-*`, `file-beside-the-rows-reads-them`, `message-keys-*`,
+`journal-places-of-anyone`, `file-names-*`, `file-beside-the-rows-reads-them`, `message-keys-*`,
 `memo-grown-a-doubling-at-a-time`, `start-*`.
 
 **Left:**
@@ -111317,19 +111322,113 @@ and one that slept as it broke and gives it back, with every line counted at bot
   nothing; a start checks a few signatures always, so it wants a small one for those.
 - **A quiet stream changed while the host runs** is found at the next start. One changed so and then
   written to by the host itself before the next save waits for the slow reading.
-- **A record nobody has stays broken** until the rules for what is kept cut it away, and till then every
-  other device's copy of that stream ends below it, as a journal is a chain. The lines above get
-  there by the buckets, as they do to a device that joined late, and what is reconciled of the estate
-  by that. **Notes and the catalogue's claims have no second way** (sec 2184): those this device writes
-  after it stay on it alone. A read mark or a line taken back has none either.
-  To close it: a record of a kind every reader passes by, under the same number and naming the same
-  one before -- which needs the next to name it, so those above would be signed again under their
-  own numbers. No line's row would move by that; a device that has the old ones would see a fork.
-- **Without `followed`** the same is found, by looking 64 records past the one that broke.
 - **A host killed within a minute of a write** reads the directory at its next start, and one killed
   within ten of the last save, while lines came all along, those lines.
 - The names are read again wherever some file beside the rows is made by code that does not say so.
 - **The file to a row** stays as sec 2170 left it: the holder's.
+
+### A record of this device's own that is lost is said so in its place (sec 2178)
+
+**Why.** What this device answered `ok` a moment ago nobody else may have, and a number used again puts
+another line on its row (sec 2184). So a record of its own that the disk lost cannot set the stream back.
+The hole was first left a hole, beside a note of where. Then each thing that reads, offers, cuts, mends
+or puts back a stream had to know of holes, and two readings of the code found eleven faults in that,
+the first four losing records or the standing of acts for good. And no other device took anything of the
+stream past the hole.
+
+**What must hold, on every path and at every stop:**
+
+1. A record once answered `ok` is readable, or known by number and id as lost and asked for, or said to
+   the person as lost. Where only its number is known, by that.
+2. A number once used is never used again for another record.
+3. A copy goes only after what replaces it is on the disk and read back.
+4. What was put aside is known by its id, not by counting.
+5. A cut keeps what standing is judged from.
+
+**What: a record that says "nothing here"**, in the slot of the lost one, under its number and signed by
+the device whose stream it is (`fzn_record_sign_nothing`). It names the one before and has the id of the
+one that was, so the next record still hangs on it, and the stream is whole again: read, offered, cut
+and proved as any. No reader knows of holes any more. Three kinds, marked by the byte that says what an
+object is:
+
+- **LOST**, in the slot. An id nobody knows is all ones, and links to any.
+- **GONE**, at the end of the stream under a new number, for one that a mending put aside and could not
+  read again: its own slot is the true line's by then. It says which number it had.
+- **BRIDGE**, at the end of the estate's stream, over a run of LOST: from, to, and the id before them. A
+  walk for whether an act stands goes past a LOST only where a bridge that stands covers it, so nobody
+  can hang a history on a gap that the device did not say it has.
+
+**The list, `start/lost`** (`node/journal_lost.h`, signed): each one lost, its number, its id, the id before
+it, when it was found and when it was said. It is on the disk and read back before a slot is touched,
+and where the two differ the list is right. Each other device of the person is asked for what is on it
+at the end of its talk, however long it was away, and what fits goes back in its slot
+(`fzn_node_journal_fill`), any part of a run by itself. A GONE given back is written at the end.
+
+**Who believes it:**
+
+- **Who holds the true record never lets it go for a LOST**, whoever signed it, and gives it to a
+  device that shows it one. Only the stream's own device may sign one, and it does so only over what it
+  cannot read. A slot that a disk failed to read is left as it is until the next start: it may be whole.
+- **A stolen device, until it is marked**, can say LOST over records of its own, and hide them from
+  devices that never had them. That is its own acts and nothing else: grants, revocations, votes and
+  settings that it signed. A grant hidden so does not stand where it was never seen, which is what
+  leaving it unsent does. A revocation or vote of its own hidden so is missed only there. **A
+  revocation once taken in is not unmade**: it is a row of its own, which no LOST touches, and the
+  record it came from is not replaced where it is held.
+- **A copy of a restored device that writes a bridge with an unknown id before it** weakens the finding
+  of a fork at that one number: both histories link there. The next number that differs shows it.
+
+**Once decided against, and why it is taken now.** This section said that a record of a kind every
+reader passes by would have to be named by the next one, so all above it would be signed again under
+their numbers, and a device with the old ones would see a fork. It does not have to: the LOST says the
+id the lost one had, and the next one names that already.
+
+**What the person is told.** The log at once. An alarm, `fzn.journal.lost`, once, with how many and between
+which dates, when each of their other devices was asked in vain, or after a week with one not met. It
+stands a week. A message still in its conversation is not counted: only its record is lost.
+
+**A device on the version before** (1836b774), tried with that build: it refuses a LOST, so its copy of
+that stream ends below it. Lines, settings and grants reach it all the same, by the buckets and
+by what is reconciled of the estate; notes and the catalogue's claims have no second way (sec 2184).
+Updated, it takes the rest at its next round. `FZN_WIRE_LEVEL` is 3 for this, so it is shown as older, "what
+comes after something lost", but only to a device that has something lost, and only of its own user's.
+**That build run over a store with a LOST** ends its stream there and writes over what is above. The next start of
+this one finds by the list that others stand there, writes those again at the end, and has the slots
+say LOST until they are given back.
+
+**A mending** (sec 1967) has one state more: *taking*, when the true line is in and not all that was put
+aside is. Nothing is written in it, or that would be among what is taken for aside. Each state is noted once
+all it speaks of is on the disk, the directory too.
+
+**The harness**, `journal_stop_test`: eighteen scenes of a start, a mending, a putting back, a cut and a stop,
+some over a store the older build wrote. It counts the store's writes, syncs, renames and
+unlinks, stops at each in turn -- killed, killed twice, the power gone with all or some of
+what was not synced, the disk refusing once or from there on -- starts again and holds the five.
+`FZN_STOPS=1` does every one, 16218, in some twenty minutes; `make test` takes each 101st. It found, all mended:
+
+- the list saved after the places, so one lost stood under a place that nobody was asked for;
+- a mending's state noted before what it spoke of was on the disk: the true line or new acts gone;
+- records written while taking back was half done, lost;
+- a record that broke unseen keeping its stream from being taken back, for good;
+- one put back, lost in a power cut, then there twice;
+- a LOST put by a mending with no bridge over it;
+- a place saved while its stream was read again, which said it was read;
+- rows of the list left below a cut whose save was refused;
+- an older build's record named, by the LOST above it, as what had been before.
+
+**Tests.** The harness; `journal_place_test`, one and six lost, first and last, given back in part, from another
+history refused, an older build over them, a disk that fails to read for a moment and for good;
+`mend_test`, `node_journal_test`, `exchange_test`, `apply_test`, `messages_test`. `live_start_new`: lost with no other
+device, with one that has it not, and with one that slept. Sabotage: `journal-lost-*`, `journal-over-*`, `journal-given-*`,
+`mend-*`, `exchange-lost-*`, `*-at-a-lost-one`.
+
+**Left:**
+
+- **An act given back while the next is still lost** does not stand until that one is back too.
+- **The older build over a run of lost ones, and the list gone as well**: which records they were is forgotten.
+  With only the list gone, its rows come back as the streams are read, in a week at most.
+- **The last record zeroed on the disk, past what the place knew**, leaves no sign here. Its number is used
+  again, and the other devices see a fork, which a mending settles.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

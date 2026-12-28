@@ -982,17 +982,16 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 				fzn_record_t rec;
 				enum outcome out;
 
-				/* ONE OF THIS HOST'S OWN THAT BROKE, sec 2178, is passed by: what is
-				 * above it goes on being said and applied. */
-				if (fzn_node_journal_broken_at(ap->journal, entry->issuer, FZN_NODE_JOURNAL_STREAM, seq)) {
-					(void)fzn_journal_confirm(&ap->journal->journal, entry->issuer,
-					                          FZN_NODE_JOURNAL_STREAM, seq);
-					continue;
-				}
 				if (fzn_record_store_get(&ap->journal->store, entry->issuer,
 				                         FZN_NODE_JOURNAL_STREAM, seq, buf, sizeof(buf), &rec)
 				    != FZN_RECORD_STORE_OK)
 					break;
+				/* ONE THAT SAYS NOTHING IS HERE, sec 2178, has nothing to apply. */
+				if (fzn_record_nothing(rec)) {
+					(void)fzn_journal_confirm(&ap->journal->journal, entry->issuer,
+					                          FZN_NODE_JOURNAL_STREAM, seq);
+					continue;
+				}
 				out = apply_one(ap, rec, tally);
 				if (out == NOT_SAVED)
 					return FZN_NODE_PULL_NOT_SAVED;

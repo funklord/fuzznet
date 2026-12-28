@@ -1,0 +1,37 @@
+# situ wire signature v4
+# schema: journal_lost_record.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+struct fzn_journal_lost_file size=69..2365587525
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   4         u32        count  big max=16777216
+  @0x0005   0..2365587456 fzn_journal_lost_row rows  sized-by=count
+  ~         64        u8         signature  big
+
+struct fzn_journal_lost_row size=141
+  @0x0000   32        u8         key  big
+  @0x0020   4         u32        stream  big
+  @0x0024   8         u64        at  big
+  @0x002c   8         u64        seq  big
+  @0x0034   32        u8         id  big
+  @0x0054   32        u8         before  big
+  @0x0074   8         u64        when  big
+  @0x007c   1         u8         gone  max=1
+  @0x007d   8         u64        found  big
+  @0x0085   8         u64        said  big

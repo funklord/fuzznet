@@ -1025,6 +1025,26 @@ static void test_setting_holders(void)
 	CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "list setting-holders k") && replied(want),
 	      "past the window, a position at the floor less one did not hold it, or one below "
 	      "did");
+	/* AND PAST ONE OF THIS HOST'S OWN THAT IS LOST, sec 2178, above the lowest held. */
+	{
+		nj.own = r;
+		nj.own_sign = &SIGN;
+		CHECK(fzn_node_settings_write(&ns, FZN_SCOPE_ESTATE, estate, (const uint8_t *)"k3", 2u, 1, (const uint8_t *)"v", 1u)
+		                      == FZN_NODE_SETTINGS_OK
+		              && fzn_node_settings_write(&ns, FZN_SCOPE_ESTATE, estate, (const uint8_t *)"k4", 2u, 1,
+		                                         (const uint8_t *)"v", 1u)
+		                         == FZN_NODE_SETTINGS_OK
+		              && fzn_record_store_cut(&nj.store, r, FZN_NODE_JOURNAL_STREAM, head + 2u, head + 3u) == FZN_RECORD_STORE_OK
+		              && fzn_node_journal_found_lost(&nj, FZN_NODE_JOURNAL_STREAM, head + 2u) && nj.lost.n == 1u,
+		      "fixture: two more, the first of them lost");
+		CHECK(fzn_node_settings_carried(&ns, (const uint8_t *)"k2", 2u, &version, setter, &seq, &floor) && seq == head + 1u
+		              && fzn_node_settings_carried(&ns, (const uint8_t *)"k", 1u, &version, setter, &seq, &floor) && seq == 0u
+		              && floor == head + 1u,
+		      "a setting under a record that is lost is not found, and devices that hold it are said not to");
+		nj.own = NULL;
+		nj.own_sign = NULL;
+		fzn_journal_lost_free(&nj.lost);
+	}
 	n_siblings = 0u;
 }
 
@@ -2773,32 +2793,16 @@ static void test_siblings_of_hundreds(void)
 	}
 }
 
-/* A RECORD OF THIS HOST'S OWN BROKEN on the disk, sec 2178: what it says above it is applied. */
-static int (*true_get)(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq, uint8_t *out,
-                       size_t cap, size_t *len_out, int *found_out);
-
-static int get_but_the_second(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
-                              uint8_t *out, size_t cap, size_t *len_out, int *found_out)
-{
-	const int got = true_get(ctx, issuer, stream, seq, out, cap, len_out, found_out);
-
-	if (seq == 2u)
-		*found_out = 0;
-	return got && seq != 2u;
-}
-
-static void test_an_own_record_broken(void)
+/* AN ACT OF THIS HOST'S OWN THAT IS LOST, sec 2178: those after it are applied. */
+static void test_an_own_record_lost(void)
 {
 	static fzn_node_journal_t nj;
-	static fzn_journal_places_t places;
 	static fzn_revocation_t rev_entries[8];
 	static fzn_node_apply_t ap;
 	static fzn_node_roster_t roster;
-	fzn_record_store_ops_t broken;
 	fzn_revocation_store_t revs;
 	fzn_persist_ops_t store = { 0 };
 	fzn_node_apply_tally_t t;
-	static const uint8_t none[FZN_RECORD_ID_LEN];
 	fzn_cap_id_t cap;
 	uint8_t r[FZN_PUBKEY_LEN], m[FZN_PUBKEY_LEN], obj[FZN_ROSTER_MAX_LEN], inc[FZN_ROSTER_INCARNATION_LEN];
 	uint8_t i;
@@ -2822,13 +2826,11 @@ static void test_an_own_record_broken(void)
 		ok = ok && fzn_roster_issue_add(r, m, inc, 1u, &SIGN, obj, sizeof(obj), &len) == FZN_ROSTER_OK
 		     && put(&nj, 0xe7, obj, len);
 	}
-	broken = *nj.store.ops;
-	true_get = broken.get;
-	broken.get = get_but_the_second;
-	nj.store.ops = &broken;
-	CHECK(ok && fzn_journal_break_add(&places, FZN_NODE_JOURNAL_STREAM, 2u, 1u, none), "fixture: three contacts");
-	nj.places = &places;
+	nj.own_sign = &SIGN;
 	nj.own = r;
+	CHECK(ok && fzn_record_store_cut(&nj.store, r, FZN_NODE_JOURNAL_STREAM, 2u, 3u) == FZN_RECORD_STORE_OK
+	              && fzn_node_journal_found_lost(&nj, FZN_NODE_JOURNAL_STREAM, 2u) && nj.lost.n == 1u,
+	      "fixture: three contacts, the second lost");
 	memset(&ap, 0, sizeof(ap));
 	ap.journal = &nj;
 	ap.revocations = &revs;
@@ -2839,10 +2841,9 @@ static void test_an_own_record_broken(void)
 	ap.sign = &SIGN;
 	ap.hash = &HASH;
 	key(m, 0xea);
-	CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && t.contacts == 2u
+	CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && t.contacts == 2u && t.refused == 0u
 	              && fzn_node_roster_standing(&roster, m, &revs, 2u) == FZN_ROSTER_ACTIVE,
-	      "what this host said after a record of its own that broke is not applied");
-	fzn_journal_places_free(&places);
+	      "what this host said after a record of its own that is lost is not applied");
 	fzn_node_journal_close(&nj);
 }
 
@@ -2873,7 +2874,7 @@ int main(void)
 	test_siblings_of_hundreds();
 	test_a_vote_before_its_admin_grant();
 	test_a_delegable_members_vote_before_its_admin_grant();
-	test_an_own_record_broken();
+	test_an_own_record_lost();
 	/* EVERY STREAM FILE, BY NAME, then the directory. */
 	for (i = 0; i < n_used; i++) {
 		static const char DIGITS[] = "0123456789abcdef";

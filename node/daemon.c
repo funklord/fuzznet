@@ -1010,8 +1010,8 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 static void index_catalog(void);
 static void catalog_skip(const uint8_t *issuer, uint64_t to);
 static void catalog_back(const uint8_t *issuer, uint64_t to);
-/* A RECORD OF THIS HOST'S OWN PUT BACK, sec 2178. */
-static void own_given(uint32_t stream, uint64_t seq);
+/* A RECORD THAT WAS LOST PUT BACK, sec 2178. */
+static void lost_given(void *ctx, const uint8_t *key, uint32_t stream, uint64_t seq);
 /* `fetch lan`, sec 624: its probes sent, how many, and why none. */
 static size_t lan_probe(const char **why, char *address, size_t address_cap);
 /* WHEN THE LAST PROBES WENT, seconds, for `get lan` (sec 659). */
@@ -5992,8 +5992,27 @@ static int journal_chain(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN],
  * and nothing a start does reads it from its base, so it alone is read again in steps
  * where its file changed: by a kill, most often, after the last save. */
 static fzn_journal_places_t journal_places;
-static char places_path[512], keys_path[512];
+static char places_path[512], keys_path[512], lost_path[512];
 static fzn_message_keys_t keys_kept;
+
+static const char *state_core_dir; /* below */
+
+/* AN OWN STREAM WENT ANOTHER WAY, as an older build wrote over a record that broke and on
+ * past all above it: noted as after a restore, so that the first device met that has the
+ * true line has it mended (sec 1764). */
+static int own_parted(void *ctx, uint32_t stream, uint64_t after)
+{
+	const int noted = state_core_dir && fzn_mend_note_at(state_core_dir, stream, after);
+
+	(void)ctx;
+	say(FZN_ENTRY_WARNING, "journal",
+	    "stream %lu, this device's own, went another way after record %llu, as an older version of this program wrote "
+	    "over one that was broken: what stood there is taken from another of this user's devices when one is met",
+	    (unsigned long)stream, (unsigned long long)after);
+	if (!noted)
+		say(FZN_ENTRY_WARNING, "journal", "and that was not noted: it is at the next start");
+	return noted;
+}
 
 static void places_on(const char *store_dir, const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash)
 {
@@ -6008,7 +6027,16 @@ static void places_on(const char *store_dir, const fzn_sign_ops_t *sign, const f
 	}
 	(void)fzn_journal_places_load(&journal_places, places_path, places_own, sign, hash);
 	node_journal.places = &journal_places;
+	node_journal.places_path = places_path;
 	node_journal.own = places_own;
+	node_journal.own_sign = sign;
+	/* AND WHICH OF ITS RECORDS ARE LOST, which a start writes nothing over. */
+	w = snprintf(lost_path, sizeof(lost_path), "%s/" FZND_START_DIR "/lost", store_dir);
+	if (w > 0 && (size_t)w < sizeof(lost_path)) {
+		node_journal.lost_path = lost_path;
+		(void)fzn_journal_lost_load(&node_journal.lost, lost_path, places_own, sign, hash);
+	}
+	node_journal.parted = own_parted;
 	node_journal.now_s = wall_clock();
 	node_journal.steps_stream = FZN_MESSAGE_STREAM;
 	/* AND WHICH KEYS ITS LINES WANT, beside it. */
@@ -6391,14 +6419,7 @@ static void index_notes(void)
 			        - 1u;
 		if (c->at >= to)
 			continue;
-		/* PAST EACH OF THIS HOST'S OWN THAT BROKE, sec 2178, to what is above it. */
-		while ((err = fzn_node_notes_index_stream(&node_notes, journal_read, NULL, notes_keys[i], &c->at, to, &t))
-		               == FZN_NOTES_ERR_BACKEND
-		       && c->at < to
-		       && fzn_node_journal_broken_at(&node_journal, notes_keys[i], FZN_NOTE_STREAM, c->at + 1u)) {
-			changed |= t.filed || t.purged;
-			c->at++;
-		}
+		err = fzn_node_notes_index_stream(&node_notes, journal_read, NULL, notes_keys[i], &c->at, to, &t);
 		if (err != FZN_NOTES_OK)
 			say(FZN_ENTRY_WARNING, "notes/index", "a notes stream would not all file: %s",
 			    fzn_notes_err_str(err));
@@ -9985,13 +10006,12 @@ struct journal_talk {
 	 * streams teaches it anything: only one that does is mended (sec 1780). */
 	int checking, teaches;
 	size_t check_at;
-	/* AND LAST, sec 2178, a record of this node's own that broke on its disk asked back,
-	 * with those that broke after it: `give_n` of them from `give_seq`, what has come in
-	 * `given`. The next of its streams at `give_at`. */
+	/* AND LAST, sec 2178, the records that are lost here asked for: the run of them asked
+	 * now, `give_n` from `give`, and what has come of it in `given`. */
 	int giving;
-	size_t give_at, given_len;
-	uint32_t give_stream;
-	uint64_t give_seq, give_n, given_n;
+	size_t given_len;
+	fzn_journal_lost_t give;
+	uint64_t give_n, given_n;
 	uint8_t *given;
 	/* THE PUSH'S MESSAGE BOUND, sec 708: by the peer's journal window, so a
 	 * push is as many datagrams as a pull's request for as many records. */
@@ -10626,6 +10646,14 @@ static int journal_learn_next(struct journal_talk *jt, uint8_t *request, size_t 
 	return 0;
 }
 
+/* THE OWN STREAMS' MENDING, sec 1764 (`node/mend.h`). */
+static fzn_mend_t mending(const fzn_node_identity_t *id)
+{
+	const fzn_mend_t m = { state_core_dir, &node_journal, id->pubkey, id->sign };
+
+	return m;
+}
+
 /* THE REST OF THEM ASKED for, from where the last answer ended. */
 static int journal_give_ask(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len)
 {
@@ -10636,8 +10664,8 @@ static int journal_give_ask(struct journal_talk *jt, uint8_t *request, size_t ca
 	jt->giving = cap >= FZN_EXCHANGE_RECORDS_QUERY_LEN
 	             && fzn_exchange_wire_fzn_exchange_records_query_build(
 	                        request, FZN_EXCHANGE_RECORDS_QUERY_LEN, (uint8_t)FZN_CMD_EXCHANGE,
-	                        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_RECORDS_QUERY, contact_id->pubkey, jt->give_stream,
-	                        jt->give_seq + jt->given_n, (uint16_t)(left < w ? left : w), &wrote)
+	                        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_RECORDS_QUERY, jt->give.key, jt->give.stream,
+	                        jt->give.seq + jt->given_n, (uint16_t)(left < w ? left : w), &wrote)
 	                        == SITU_OK;
 	if (!jt->giving)
 		return 0;
@@ -10646,23 +10674,44 @@ static int journal_give_ask(struct journal_talk *jt, uint8_t *request, size_t ca
 	return 1;
 }
 
-/* THE NEXT OF THIS NODE'S OWN STREAMS WITH A RECORD THAT BROKE, sec 2178, asked of the
- * peer: 1 with its request, 0 with none left. WHAT THE PEER HOLDS IS ITS ANSWER: one with
- * nothing there has it not, and another is asked, or this one at the next round. */
+/* WHOM IT WAS ASKED OF, and when all of it last was, seconds: again an hour later, or at once
+ * where more is lost since. */
+#define FZND_LOST_EVERY_S 3600u
+struct lost_asked {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t at;
+};
+static struct lost_asked *lost_asked;
+static size_t n_lost_asked, lost_asked_cap;
+static uint64_t lost_moved; /* when the last was found */
+
+/* THE NEXT RUN OF RECORDS LOST HERE, sec 2178, asked of the peer: 1 with its request, 0 with
+ * none left. WHAT THE PEER HOLDS IS ITS ANSWER: one that has them not is asked again later,
+ * and another meanwhile. */
 static int journal_give_next(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len)
 {
+	const uint8_t *host = jt->m.pt->is_root_at ? node_apply.root : jt->m.pt->node;
+	struct lost_asked *a;
+	int made;
+
 	free(jt->given);
 	jt->given = NULL;
 	jt->given_len = 0;
 	jt->given_n = 0;
 	jt->giving = 0;
-	return jt->pull_err == FZN_EXCHANGE_OK && contact_id && peer_in_estate(jt->m.pt)
-	       && fzn_node_journal_broken(&node_journal, jt->give_at++, &jt->give_stream, &jt->give_seq, &jt->give_n)
-	       && journal_give_ask(jt, request, cap, request_len);
+	if (jt->pull_err != FZN_EXCHANGE_OK || !contact_id || !node_journal.lost.n || !host || !peer_in_estate(jt->m.pt))
+		return 0;
+	a = key_row((void **)&lost_asked, &n_lost_asked, &lost_asked_cap, sizeof(*lost_asked), host, 1, &made);
+	if (!a || (!jt->give_n && a->at > lost_moved && wall_clock() >= a->at && wall_clock() - a->at < FZND_LOST_EVERY_S))
+		return 0;
+	if (fzn_node_journal_lost_next(&node_journal, &jt->give, &jt->give_n))
+		return journal_give_ask(jt, request, cap, request_len);
+	a->at = wall_clock();
+	return 0;
 }
 
 /* THE PEER'S ANSWER: more of them asked for while it has some and they are not all here,
- * and then all put back. */
+ * and then all it has put back. */
 static int journal_give_step(struct journal_talk *jt, const uint8_t *reply, size_t reply_len, uint8_t *request,
                              size_t cap, size_t *request_len)
 {
@@ -10671,7 +10720,9 @@ static int journal_give_step(struct journal_talk *jt, const uint8_t *reply, size
 	                            ? reply_len - FZN_EXCHANGE_RECORDS_HEAD_LEN
 	                            : 0u;
 	const uint64_t n = body ? fzn_get_be16(reply + 2) : 0u;
+	const int own = places_own && memcmp(jt->give.key, places_own, FZN_PUBKEY_LEN) == 0;
 	uint8_t *more;
+	size_t back;
 
 	if (n && (more = realloc(jt->given, jt->given_len + body)) != NULL) {
 		jt->given = more;
@@ -10681,21 +10732,25 @@ static int journal_give_step(struct journal_talk *jt, const uint8_t *reply, size
 		if (jt->given_n < jt->give_n)
 			return journal_give_ask(jt, request, cap, request_len);
 	}
-	if (fzn_node_journal_give(&node_journal, jt->give_stream, jt->give_seq, jt->given, jt->given_len)) {
+	back = jt->given ? fzn_node_journal_fill(&node_journal, &jt->give, jt->given, jt->given_len, lost_given, NULL) : 0u;
+	if (back) {
 		say(FZN_ENTRY_NOTE, "journal",
-		    "record %llu of stream %lu, this device's own, that was gone from the disk or changed there is put back as "
-		    "%s has it, %llu record(s) in all",
-		    (unsigned long long)jt->give_seq, (unsigned long)jt->give_stream, jt->m.host, (unsigned long long)jt->give_n);
-		own_given(jt->give_stream, jt->give_seq);
-		jt->give_at--; /* the next one has its place in the list now */
+		    "%zu of %llu record(s) from %llu of stream %lu of %02x%02x%02x%02x%s, lost here, are put back as %s has them%s",
+		    back, (unsigned long long)jt->give_n, (unsigned long long)jt->give.seq, (unsigned long)jt->give.stream,
+		    jt->give.key[0], jt->give.key[1], jt->give.key[2], jt->give.key[3], own ? ", this device's own" : "", jt->m.host,
+		    jt->give.gone ? ", at the end of it" : "");
+		journal_arrived = 1;
+		object_round_due |= jt->give.gone;
 	} else {
-		say(FZN_ENTRY_DEBUG, "journal", "record %llu of stream %lu, this device's own and broken here: %s has it not%s",
-		    (unsigned long long)jt->give_seq, (unsigned long)jt->give_stream, jt->m.host,
-		    jt->given_n ? ", but another in its place" : "");
+		say(FZN_ENTRY_DEBUG, "journal", "%llu record(s) from %llu of stream %lu of %02x%02x%02x%02x, lost here: %s has them not%s",
+		    (unsigned long long)jt->give_n, (unsigned long long)jt->give.seq, (unsigned long)jt->give.stream,
+		    jt->give.key[0], jt->give.key[1], jt->give.key[2], jt->give.key[3], jt->m.host,
+		    jt->given_n ? ", but others in their place" : "");
 	}
 	if (!reply)
 		return jt->giving = 0;
-	return journal_give_next(jt, request, cap, request_len);
+	return journal_give_next(jt, request, cap, request_len) || journal_learn_next(jt, request, cap, request_len)
+	       || journal_follow_next(jt, request, cap, request_len);
 }
 
 /* TWO HOSTS RUNNING AS ONE, sec 1967: each key whose stream was met forked with
@@ -10826,8 +10881,7 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		if (!reply)
 			return jt->checking = 0;
 		return journal_learn_next(jt, request, cap, request_len)
-		       || journal_follow_next(jt, request, cap, request_len)
-		       || journal_give_next(jt, request, cap, request_len);
+		       || journal_follow_next(jt, request, cap, request_len);
 	}
 	if (jt->following) {
 		if (fzn_fork_follow_step(&jt->follow, reply, reply_len, request, cap, request_len)) {
@@ -10838,7 +10892,7 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		fzn_fork_follow_end(&jt->follow);
 		if (!reply)
 			return jt->following = 0;
-		return journal_follow_next(jt, request, cap, request_len) || journal_give_next(jt, request, cap, request_len);
+		return journal_follow_next(jt, request, cap, request_len);
 	}
 	if (jt->giving)
 		return journal_give_step(jt, reply, reply_len, request, cap, request_len);
@@ -10863,7 +10917,9 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	return 1;
 }
 
-/* THE PUSH OVER: the peer's digest kept, then what the talk learns or follows next. */
+/* THE PUSH OVER: the peer's digest kept, then what the talk is given, learns or follows
+ * next. GIVEN FIRST: a peer that holds what broke here teaches it, and what teaches has
+ * this device start again to be mended (sec 1780), for a record it had only to ask for. */
 static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t cap,
                              size_t *request_len)
 {
@@ -10879,9 +10935,9 @@ static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t c
 	fzn_exchange_push_end(&jt->push);
 	return jt->push_err == FZN_EXCHANGE_ERR_NO_ANSWER
 	               ? 0
-	               : journal_learn_next(jt, request, cap, request_len)
-	                         || journal_follow_next(jt, request, cap, request_len)
-	                         || journal_give_next(jt, request, cap, request_len);
+	               : journal_give_next(jt, request, cap, request_len)
+	                         || journal_learn_next(jt, request, cap, request_len)
+	                         || journal_follow_next(jt, request, cap, request_len);
 }
 
 /* PEERS' CLOCKS ASKED, sec 719 stage 1: each pull target not sampled in
@@ -11242,7 +11298,9 @@ static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now
 		if (jt->following || jt->checking)
 			fzn_fork_follow_end(&jt->follow);
 		jt->following = jt->checking = jt->teaches = 0;
-		jt->follow_at = jt->check_at = jt->give_at = 0;
+		jt->follow_at = jt->check_at = 0;
+		memset(&jt->give, 0, sizeof(jt->give));
+		jt->give_n = 0;
 		free(jt->given);
 		jt->given = NULL;
 		jt->giving = 0;
@@ -11720,6 +11778,7 @@ static void lines_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 #define FZND_LETGO_PASS_MS 20u
 /* And how often the lines kept are looked over for one whose time is up. */
 #define FZND_SLIP_LOOK_MS 15000u
+#define FZND_LOST_AGAIN_MS 60000u /* a slot the disk would not take, tried again */
 #define FZND_AGAIN_STEP 64u /* records read again between two looks at the clock */
 #define FZND_PLACES_SYNC 4u /* streams' files synced in a pass of the loop */
 #define FZND_SLOW_STEP 16u  /* records read slowly in one go, */
@@ -12004,6 +12063,9 @@ static void places_save(const char *why)
 	else
 		say(FZN_ENTRY_DEBUG, "journal", "where %zu stream(s) stand saved, %s; %zu to be read through at the next start",
 		    journal_places.n, why, unknown);
+	if (!fzn_node_journal_lost_save(&node_journal))
+		say(FZN_ENTRY_INFO, "journal", "which records are lost was not saved, %s: they are found again as their streams "
+		    "are read", why);
 	if (messages_on && keys_path[0] && !fzn_node_messages_keys_save(&node_messages, keys_path))
 		say(FZN_ENTRY_INFO, "messages/keys",
 		    "which keys the journal's lines want was not saved, %s: the next start reads the lines for them", why);
@@ -12044,18 +12106,49 @@ static void places_keep(uint64_t now)
 	places_save("as nothing came lately");
 }
 
-/* A RECORD THAT DID NOT PROVE, said, and what is built on it told. */
-static void journal_broke(const fzn_node_journal_broken_t *b, int broke)
+/* WHAT IS LOST OF THIS HOST'S OWN, sec 2178, once the streams are followed and read: said, what
+ * an older build wrote in the place of one written again (`fzn_node_journal_over`), and a
+ * bridge over those of the estate's stream. */
+static void journal_lost_tick(void)
 {
-	if (broke == FZN_NODE_JOURNAL_BROKE_STUCK) {
+	static uint64_t said, next;
+	static size_t known;
+	const uint64_t now = mono_ms();
+	fzn_node_journal_broken_t b;
+	size_t n = 0;
+
+	if (node_journal.lost.n > known)
+		lost_moved = wall_clock();
+	known = node_journal.lost.n;
+	if (node_journal.found_lost != said) {
 		say(FZN_ENTRY_WARNING, "journal",
-		    "record %llu of stream %lu, this device's own, is gone from the disk or was changed there: it is asked of "
-		    "this user's other devices, and the %llu above it stay as they are; where none has it, the others' journals "
-		    "end below it",
-		    (unsigned long long)b->seq, (unsigned long)b->stream, (unsigned long long)(b->held - b->seq));
+		    "%llu record(s) this device wrote are gone from its disk or were changed there, the last from %llu of stream "
+		    "%lu: the journal says so in their place, and this user's other devices are asked for them",
+		    (unsigned long long)(node_journal.found_lost - said), (unsigned long long)node_journal.found_at,
+		    (unsigned long)node_journal.found_stream);
+		said = node_journal.found_lost;
 		object_round_due = 1;
-		return;
 	}
+	if ((!node_journal.over && !node_journal.bridge) || again_more || node_journal.catching_up || node_journal.leaving
+	    || now < next)
+		return;
+	while (fzn_node_journal_over(&node_journal, &b, &n)) {
+		say(FZN_ENTRY_WARNING, "journal",
+		    "%zu record(s) that an older version of this program wrote in the place of lost ones, from %llu of stream "
+		    "%lu, are written again at the end of it: the numbers are those of what this user's other devices hold",
+		    n, (unsigned long long)b.seq, (unsigned long)b.stream);
+		journal_arrived = 1;
+		object_round_due = 1;
+	}
+	if (fzn_node_journal_bridge(&node_journal))
+		news_round_due = 1;
+	/* WHAT THE DISK WOULD NOT TAKE is tried again, and not at every pass. */
+	next = node_journal.over || node_journal.bridge ? now + FZND_LOST_AGAIN_MS : 0u;
+}
+
+/* A RECORD THAT DID NOT PROVE, said, and what is built on it told. */
+static void journal_broke(const fzn_node_journal_broken_t *b)
+{
 	say(FZN_ENTRY_WARNING, "journal",
 	    "record %llu of stream %lu of %02x%02x%02x%02x is gone from the disk or was changed there: "
 	    "the stream goes to the one before it, not to %llu",
@@ -12064,20 +12157,25 @@ static void journal_broke(const fzn_node_journal_broken_t *b, int broke)
 	news_round_due = 1;
 }
 
-/* A RECORD OF THIS DEVICE'S OWN PUT BACK, from `seq`: a reader that passed over it goes to
- * it again, as at a start. Not the conversations, whose lines have rows of their own. */
-static void own_given(uint32_t stream, uint64_t seq)
+/* A RECORD THAT WAS LOST PUT BACK: a reader that passed over it goes to it again, as at a
+ * start. The conversations take in just this, as what is above has rows of its own. */
+static void lost_given(void *ctx, const uint8_t *key, uint32_t stream, uint64_t seq)
 {
-	size_t i;
+	fzn_messages_err_t err;
+	fzn_journal_entry_t *e;
 
+	(void)ctx;
 	if (stream != FZN_MESSAGE_STREAM)
-		stream_back(places_own, stream, seq - 1u);
-	for (i = 0; stream == FZN_NODE_JOURNAL_STREAM && i < node_journal.journal.used; i++) {
-		fzn_journal_entry_t *e = &node_journal.journal.entries[i];
-
-		if (e->stream == stream && memcmp(e->issuer, places_own, FZN_PUBKEY_LEN) == 0 && e->applied >= seq)
-			e->applied = seq - 1u;
+		stream_back(key, stream, seq - 1u);
+	else if (messages_on) {
+		if ((err = fzn_messages_given(&node_messages.m, key, seq)) != FZN_MESSAGES_OK)
+			say(FZN_ENTRY_WARNING, "messages", "record %llu of a device's conversations, given back, was not taken in: %s",
+			    (unsigned long long)seq, fzn_messages_err_str(err));
+		publish("message", NULL);
 	}
+	if (stream == FZN_NODE_JOURNAL_STREAM && (e = fzn_journal_entry(&node_journal.journal, key, stream)) != NULL
+	    && e->applied >= seq)
+		e->applied = seq - 1u;
 	news_round_due = 1;
 }
 
@@ -12113,7 +12211,7 @@ static void journal_slow_tick(void)
 	slow_unsaved = 1;
 	next = now + FZN_TUNE("WHOLE_STEP_MS", FZND_SLOW_MS, FZND_SLOW_MS);
 	if (broke)
-		journal_broke(&b, broke);
+		journal_broke(&b);
 }
 
 /* WHAT THIS START TOOK FROM WHERE IT STOOD THOUGH ITS FILE HAD CHANGED, read again a
@@ -12130,8 +12228,10 @@ static void journal_again_tick(void)
 		return;
 	node_journal.now_s = wall_clock();
 	/* ONE FOLLOWED LATER counts itself, and one whose record was given back. */
-	if (steps && !node_journal.again)
+	if (steps && !node_journal.again) {
+		journal_lost_tick();
 		return;
+	}
 	if (!again_more)
 		began = begun;
 	do {
@@ -12146,7 +12246,7 @@ static void journal_again_tick(void)
 			                         + fzn_persist_file_index_reads(bulk_names.store)));
 		}
 		if (broke)
-			journal_broke(&b, broke);
+			journal_broke(&b);
 	} while (again_more && mono_ms() - begun < FZND_LETGO_PASS_MS);
 	if (!again_more && steps > 1u) {
 		say(FZN_ENTRY_INFO, "journal", "the conversations' records read through again, as their file had changed, over %llu ms",
@@ -14890,7 +14990,8 @@ static const char *level_broke_words(uint8_t its, char *out, size_t cap)
 	unsigned l;
 
 	for (l = 1u; l <= FZN_WIRE_LEVEL; l++)
-		if (fzn_wire_level_between(mine, its, l))
+		/* THE LOST ONE where it is all there is: no host is listed for it that has lost nothing. */
+		if (fzn_wire_level_between(mine, its, l) && (l != FZN_WIRE_LEVEL_LOST || !n))
 			part[n++] = fzn_wire_level_broke(l);
 	if (!fzn_wire_level_known(mine, its)) {
 		part[n] = n ? "other things" : "some things";
@@ -15422,6 +15523,71 @@ static void out_alarms(void)
 	}
 }
 
+#ifdef FZN_RECORD_STORE_FILE_ON
+static void lost_day(uint64_t ms, char out[16])
+{
+	const time_t at = (time_t)(ms / 1000u);
+	struct tm tm;
+
+	if (!gmtime_r(&at, &tm) || !strftime(out, 16u, "%Y-%m-%d", &tm))
+		(void)snprintf(out, 16u, "?");
+}
+#endif
+
+/* WHAT THIS DEVICE WROTE AND NOBODY HAS ANY MORE, sec 2178: said to the person once each of
+ * their other devices was asked for it, or after a week with one not met, and for a week.
+ * Not a message that is in its conversation still: only its record is lost. */
+#define FZND_LOST_WAIT_S (7u * 24u * 3600u)
+static void lost_alarms(void)
+{
+#ifdef FZN_RECORD_STORE_FILE_ON
+	const uint64_t now = wall_clock(), wait = FZN_TUNE("LOST_WAIT_S", FZND_LOST_WAIT_S, FZND_LOST_WAIT_S);
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	uint64_t asked = UINT64_MAX, first = UINT64_MAX, last = 0;
+	size_t i, n = 0, lost = 0;
+	char from[16], to[16];
+
+	if (!node_journal.lost.n || !contact_id || !places_own)
+		return;
+	if (siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		return;
+	for (i = 0; i < n; i++) {
+		const struct lost_asked *a;
+
+		if (memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) == 0)
+			continue;
+		a = key_row((void **)&lost_asked, &n_lost_asked, &lost_asked_cap, sizeof(*lost_asked), hosts[i], 0, NULL);
+		if (!a || a->at < asked)
+			asked = a ? a->at : 0u;
+	}
+	for (i = 0; i < node_journal.lost.n; i++) {
+		fzn_journal_lost_t *r = &node_journal.lost.rows[i];
+
+		if (memcmp(r->key, places_own, FZN_PUBKEY_LEN) != 0 || (asked <= r->found && now - r->found < wait)
+		    || (r->said && now - r->said >= FZND_LOST_WAIT_S)
+		    || (r->stream == FZN_MESSAGE_STREAM && messages_on && fzn_messages_has(&node_messages.m, r->key, r->seq)))
+			continue;
+		if (!r->said) {
+			r->said = now;
+			node_journal.lost.unsaved = 1;
+		}
+		lost++;
+		first = r->when < first ? r->when : first;
+		last = r->when > last ? r->when : last;
+	}
+	if (!lost)
+		return;
+	(void)fzn_node_journal_lost_save(&node_journal);
+	lost_day(first, from);
+	lost_day(last, to);
+	fzn_node_alarms_pass_say("fzn.journal.lost", FZN_NODE_ALARM_ERROR,
+	                         "%zu thing(s) written on this device between %s and %s are lost: its disk cannot read them "
+	                         "any more, and no other device of yours has given them back",
+	                         lost, from, to);
+#endif
+}
+
 static void twin_alarms(void)
 {
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -15613,6 +15779,7 @@ static void alarms_pass(void)
 	named_alarms(now);
 	disk_alarms();
 	twin_alarms();
+	lost_alarms();
 	out_alarms();
 	rule_budget_alarms();
 	/* NOTHING CLEARED IN THE FIRST MINUTES after a start: every check runs at
@@ -25746,6 +25913,21 @@ static void level_apart_add(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *w
 	publish("version", hex);
 }
 
+/* WHETHER A HOST OF `level` MISSES ANYTHING. What is lost (sec 2178) is met by this user's own
+ * devices alone, and stops nothing until there is some. */
+static int level_apart(unsigned level, int own)
+{
+	unsigned l;
+
+	if (!fzn_wire_level_known(own_level(), level))
+		return level != own_level();
+	for (l = 1u; l <= FZN_WIRE_LEVEL; l++)
+		if (fzn_wire_level_between(own_level(), level, l)
+		    && (l != FZN_WIRE_LEVEL_LOST || (own && node_journal.lost.n)))
+			return 1;
+	return 0;
+}
+
 /* THE HOSTS THAT TALK, AND THAT SOME THINGS DO NOT GET THROUGH TO, sec 2167, found anew: each of
  * this user's by its setting, else by what it answered; each contact's by what it answered. One
  * not heard for two days is left out, as is one nothing gets through to, which `list version`
@@ -25783,7 +25965,7 @@ static void levels_tick(void)
 		const int level = set >= 0 ? set : said ? (int)said->level : -1;
 		uint64_t heard;
 
-		if (level < 0 || level == (int)own_level() || memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+		if (level < 0 || !level_apart((unsigned)level, 1) || memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) == 0
 		    || age_other(hosts[i]) || !(heard = peer_heard_ms(hosts[i])) || heard + FZN_NODE_LEVELS_KEEP_S * 1000u < now
 		    || fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL))
 			continue;
@@ -25792,7 +25974,7 @@ static void levels_tick(void)
 	for (i = 0; running_admin && i < node_levels.used; i++) {
 		const fzn_node_level_t *l = &node_levels.rows[i];
 
-		if (!l->known || l->level == own_level() || l->at + FZN_NODE_LEVELS_KEEP_S < now / 1000u || age_other(l->host))
+		if (!l->known || !level_apart(l->level, 0) || l->at + FZN_NODE_LEVELS_KEEP_S < now / 1000u || age_other(l->host))
 			continue;
 		for (k = 0; k < n_hosts && memcmp(hosts[k], l->host, FZN_PUBKEY_LEN) != 0; k++)
 			;
@@ -27762,14 +27944,6 @@ static size_t catching_up_local(const fzn_request_t *request, char *reply, size_
 	                                    "your others: try again in a moment\n");
 }
 
-/* THE OWN STREAMS' MENDING, sec 1764 (`node/mend.h`). */
-static fzn_mend_t mending(const fzn_node_identity_t *id)
-{
-	const fzn_mend_t m = { state_core_dir, &node_journal, id->pubkey, id->sign };
-
-	return m;
-}
-
 /* WHILE TAKEN BACK, sec 1781: none of this device's own records it put aside is
  * learnt again from a device that took them before it was mended. */
 static int mend_refuse(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
@@ -27784,30 +27958,44 @@ static int mend_refuse(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t
 	return fzn_mend_refuses(&m, issuer, stream, seq, id);
 }
 
+/* THE STREAMS TAKEN BACK to where they parted, or as far as they would go: 1, or 0. */
+static int mend_taken_back(const fzn_node_identity_t *id)
+{
+	const fzn_mend_t m = mending(id);
+	size_t n = 0;
+
+	if (!fzn_mend_take_back(&m, &n)) {
+		say(FZN_ENTRY_WARNING, "node/identity",
+		    "this device's own history would not be taken back to where it was restored%s",
+		    fzn_mend_state(state_core_dir) == FZN_MEND_TAKING ? ": nothing is written until it is" : "");
+		return 0;
+	}
+	say(FZN_ENTRY_NOTE, "node/identity",
+	    "taken back to where it was restored: %zu act(s) aside until another device says what "
+	    "came between",
+	    n);
+	return 1;
+}
+
 /* AT A START, before any stream is read: one found forked is taken back, and
  * nothing is written until the true line is learnt. */
 static void mend_at_start(const fzn_node_identity_t *id)
 {
 	const fzn_mend_t m = mending(id);
-	const fzn_mend_state_t state = journal_on ? fzn_mend_state(state_core_dir) : FZN_MEND_NONE;
-	size_t n = 0;
+	fzn_mend_state_t state = journal_on ? fzn_mend_state(state_core_dir) : FZN_MEND_NONE;
+	size_t n = 0, lost;
 
-	if (state == FZN_MEND_FORKED) {
-		if (!fzn_mend_take_back(&m, &n)) {
-			say(FZN_ENTRY_WARNING, "node/identity",
-			    "this device's own history would not be taken back to where it was restored");
-			return;
-		}
-		say(FZN_ENTRY_NOTE, "node/identity",
-		    "taken back to where it was restored: %zu act(s) aside until another device says what "
-		    "came between",
-		    n);
+	if (state == FZN_MEND_FORKED || state == FZN_MEND_TAKING) {
+		(void)mend_taken_back(id);
+		state = fzn_mend_state(state_core_dir);
 	}
 	/* CUT SHORT WHILE PUTTING IT AGAIN: finished before anything else is written
 	 * or learnt, which is how it is told what has been. */
-	if (state == FZN_MEND_PUTTING && !fzn_mend_put_again(&m, wall_clock(), &n))
+	if (state == FZN_MEND_PUTTING && !fzn_mend_put_again(&m, &n, &lost))
 		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
-	if (state == FZN_MEND_FORKED || state == FZN_MEND_TAKEN) {
+	/* NOTHING IS WRITTEN between the two lines. One that would not be put aside is as it was,
+	 * and written on. */
+	if (state == FZN_MEND_TAKING || state == FZN_MEND_TAKEN) {
 		node_journal.catching_up = 1;
 		node_journal.journal.refuse = mend_refuse;
 	}
@@ -27822,17 +28010,28 @@ static void caught_up(const char *how, size_t others)
 {
 	const fzn_mend_t m = mending(contact_id);
 	const int aside = fzn_mend_state(state_core_dir) == FZN_MEND_TAKEN;
-	size_t n = 0;
+	size_t n = 0, lost = 0;
 
 	if (others && !aside && !fzn_mend_note(&m))
 		say(FZN_ENTRY_WARNING, "node/identity", "where this device's history ended was not noted");
 	node_journal.catching_up = 0;
 	if (aside)
 		node_journal.journal.refuse = NULL;
-	if (aside && !fzn_mend_put_again(&m, wall_clock(), &n))
+	if (aside && !fzn_mend_put_again(&m, &n, &lost)) {
 		say(FZN_ENTRY_WARNING, "node/identity", "%zu act(s) put aside were written again, and not all", n);
-	else if (n)
+		/* NOT EVEN BEGUN: tried again after the next round, with nothing written till then. */
+		if (fzn_mend_state(state_core_dir) == FZN_MEND_TAKEN) {
+			node_journal.catching_up = 1;
+			node_journal.journal.refuse = mend_refuse;
+			return;
+		}
+	} else if (n)
 		say(FZN_ENTRY_NOTE, "node/identity", "%zu act(s) put aside written again", n);
+	if (lost)
+		say(FZN_ENTRY_WARNING, "journal",
+		    "%zu record(s) written alone after the backup cannot be read any more: said so in the journal, and asked of "
+		    "this user's other devices, as one may have taken them before",
+		    lost);
 	if (!others)
 		fzn_mend_over(state_core_dir);
 	fzn_backup_file_caught_up(state_core_dir);
@@ -27880,6 +28079,8 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 	}
 	if (!catching_up_since)
 		catching_up_since = mono_ms();
+	if (state_core_dir && fzn_mend_state(state_core_dir) == FZN_MEND_TAKING && !mend_taken_back(contact_id))
+		return;
 	if (siblings_list(&room, &hosts, &n, 0u) == FZN_NODE_SIBLINGS_OK)
 		for (i = 0; i < n; i++)
 			others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
@@ -36102,8 +36303,6 @@ static void index_catalog(void)
 		for (; c->at < to; c->at++) {
 			fzn_record_t rec;
 
-			if (fzn_node_journal_broken_at(&node_journal, notes_keys[i], FZN_CATALOG_STREAM, c->at + 1u))
-				continue; /* and what is above it, sec 2178 */
 			if (fzn_record_store_get(&node_journal.store, notes_keys[i], FZN_CATALOG_STREAM,
 			                         c->at + 1u, bytes, sizeof(bytes), &rec)
 			    != FZN_RECORD_STORE_OK)

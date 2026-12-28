@@ -44,6 +44,7 @@ const char *fzn_messages_err_str(fzn_messages_err_t err)
 
 static int record_at(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
                      uint8_t *buf, size_t cap, fzn_record_t *rec);
+static int lost_at(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq);
 static uint64_t cursor_of(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN]);
 static int set_cursor(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN],
                       uint64_t seq);
@@ -3628,12 +3629,6 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 			if (at[d] >= w[d].to)
 				continue;
 			if (!w[d].loaded) {
-				/* ONE OF OUR OWN THAT BROKE, sec 2178: those above it are ours still. */
-				while (at[d] < w[d].to
-				       && fzn_node_journal_broken_at(m->journal, m->devices[d], FZN_MESSAGE_STREAM, at[d] + 1u))
-					at[d]++;
-				if (at[d] >= w[d].to)
-					continue;
 				if (!record_at(m, m->devices[d], at[d] + 1u, buf, sizeof(buf), &head))
 					return FZN_MESSAGES_ERR_JOURNAL;
 				w[d].issued = fzn_record_issued_at(head);
@@ -3827,6 +3822,69 @@ fzn_messages_err_t fzn_messages_taken_back(const fzn_messages_t *m, const uint8_
 		return FZN_MESSAGES_ERR_MALFORMED;
 	return fzn_messages_back_note(m, device, to) && fzn_messages_back_step(m, SIZE_MAX) == 0 ? FZN_MESSAGES_OK
 	                                                                                         : FZN_MESSAGES_ERR_BACKEND;
+}
+
+fzn_messages_err_t fzn_messages_given(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
+{
+	static uint8_t buf[FZN_RECORD_MAX_LEN], there[STORED_MAX];
+	const uint8_t *body[2] = { NULL, NULL }, *contact;
+	size_t body_len[2] = { 0, 0 }, held, marks = 0;
+	fzn_message_part_t p;
+	fzn_record_t rec;
+	uint64_t done;
+	stored_t s;
+	known_t k;
+	uint8_t i;
+
+	if (!ready(m) || !device)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	/* PAST WHAT WAS TAKEN IN, the next absorb comes to it. A LINE IS ITS LAST PART'S: a
+	 * first part that comes back is looked at with the one after it. */
+	if (seq > cursor_of(m, device))
+		return FZN_MESSAGES_OK;
+	if (!record_at(m, device, seq, buf, sizeof(buf), &rec))
+		return FZN_MESSAGES_ERR_JOURNAL;
+	if (fzn_record_kind(rec) != FZN_MESSAGE_LINE_KIND) {
+		fzn_messages_err_t err;
+
+		done = seq - 1u;
+		err = take_in(m, device, seq, rec, &done, NULL, NULL, &marks);
+		/* AND THE ONE AFTER, which may have been taken in as the last part of this: twice
+		 * is the same as once, for all that is not a line. */
+		if (err != FZN_MESSAGES_OK || ++seq > cursor_of(m, device)
+		    || !record_at(m, device, seq, buf, sizeof(buf), &rec) || fzn_record_kind(rec) == FZN_MESSAGE_LINE_KIND)
+			return err;
+		done = seq - 1u;
+		return take_in(m, device, seq, rec, &done, NULL, NULL, &marks);
+	}
+	if (!fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p))
+		return FZN_MESSAGES_OK;
+	if (p.part + 1u < p.parts
+	    && (++seq > cursor_of(m, device) || !record_at(m, device, seq, buf, sizeof(buf), &rec)
+	        || fzn_record_kind(rec) != FZN_MESSAGE_LINE_KIND
+	        || !fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p) || p.part + 1u != p.parts))
+		return FZN_MESSAGES_OK;
+	contact = fzn_record_subject(rec);
+	held = parts_of(m, device, seq, rec, &p, body, body_len) ? p.parts : 0u;
+	if (copy_let_go(m, contact, device, seq, &p))
+		return FZN_MESSAGES_OK;
+	if (!keep_line(m, contact, device, seq, fzn_record_issued_at(rec), &p, body, body_len, held, 0))
+		return FZN_MESSAGES_ERR_BACKEND;
+	if (!held || is_gone(m, contact, p.epoch) || fzn_messages_state(m, contact, p.direction, p.id) == FZN_MESSAGE_UNSENT)
+		return FZN_MESSAGES_OK;
+	/* LISTED WITH NOTHING IN IT, as its first part was the one that broke. */
+	if (known_load(m, contact, p.direction, p.id, &k) && k.seq == seq
+	    && memcmp(k.device, device, FZN_PUBKEY_LEN) == 0 && stored_load(m, device, seq, there, &s) && !s.opened
+	    && !s.held) {
+		s.held = (uint8_t)held;
+		for (i = 0; i < held; i++) {
+			s.body[i] = body[i];
+			s.body_len[i] = body_len[i];
+		}
+		if (!stored_keep(m, &s))
+			return FZN_MESSAGES_ERR_BACKEND;
+	}
+	return item_keep(m, contact, p.epoch, device, seq, p.parts) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 }
 
 fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t *at,
@@ -4224,11 +4282,13 @@ fzn_messages_err_t fzn_messages_items_backfill(const fzn_messages_t *m, size_t *
 
 			if (!record_at(m, device, seq, rbuf, sizeof(rbuf), &r))
 				return FZN_MESSAGES_ERR_JOURNAL;
-			/* A LINE WHOLE IN THE WINDOW: its first part may sit below the
+			/* A LINE WHOLE IN THE WINDOW, and none whose first part is lost
+			 * (sec 2178): its first part may sit below the
 			 * base only if the cut split it, which it never does (sec 548). */
 			if (fzn_record_kind(r) != FZN_MESSAGE_LINE_KIND
 			    || !fzn_message_line_read(fzn_record_body(r), fzn_record_body_len(r), &p)
-			    || p.part + 1u != p.parts || seq < base + p.parts - 1u)
+			    || p.part + 1u != p.parts || seq < base + p.parts - 1u
+			    || (p.parts == 2u && lost_at(m, device, seq - 1u)))
 				continue;
 			if (is_gone(m, fzn_record_subject(r), p.epoch)
 			    || copy_let_go(m, fzn_record_subject(r), device, seq, &p))
@@ -4255,6 +4315,15 @@ static int record_at(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LE
 {
 	return fzn_node_journal_read(m->journal, device, FZN_MESSAGE_STREAM, seq, buf, cap, rec)
 	       == FZN_RECORD_STORE_OK;
+}
+
+/* Whether record `seq` of `device`'s is one that says it is lost (sec 2178). */
+static int lost_at(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+
+	return record_at(m, device, seq, buf, sizeof(buf), &rec) && fzn_record_nothing(rec);
 }
 
 /* What a walk has seen: each line once, by direction and id. */
@@ -5119,11 +5188,15 @@ int fzn_messages_last_marked(const fzn_messages_t *m, const uint8_t contact[FZN_
  * record of is not reached, and only a store written by something else
  * could hold one.
  */
+static int lost_listed(const fzn_messages_t *m);
+static const uint8_t *device_of(const fzn_messages_t *m, const uint8_t key[FZN_MESSAGE_PLACE_KEY_LEN]);
+
 fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks)
 {
 	static uint8_t buf[FZN_RECORD_MAX_LEN];
 	static uint64_t own_at[FZN_MESSAGES_DEVICES_MAX];
 	uint64_t *at = m && m->work_at ? m->work_at : own_at;
+	fzn_messages_err_t err;
 	size_t d;
 
 	if (!ready(m) || !m->store->remove || !m->devices
@@ -5193,7 +5266,8 @@ fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks)
 	/* EVERY NUMBER IS READ AGAIN from the first: none is still to be taken back. */
 	if (backs_of(m) && !backs_save(m, 0u))
 		return FZN_MESSAGES_ERR_BACKEND;
-	return fzn_messages_absorb(m, at, NULL, NULL, marks);
+	err = fzn_messages_absorb(m, at, NULL, NULL, marks);
+	return err != FZN_MESSAGES_OK || lost_listed(m) ? err : FZN_MESSAGES_ERR_BACKEND;
 }
 
 /* EVERY LINE'S ORDER READ INTO ITS NEW SHAPE A CHUNK AT A TIME, sec 2022:
@@ -5881,6 +5955,37 @@ fzn_messages_err_t fzn_messages_line_item(const fzn_messages_t *m,
 		return FZN_MESSAGES_ERR_MALFORMED;
 	return item_from_journal(m, device, seq, s.parts, out, len) ? FZN_MESSAGES_OK
 	                                                            : FZN_MESSAGES_ERR_WINDOW;
+}
+
+/* THE LINES WHOSE RECORDS ARE LOST listed again by their rows, where a store has them: the
+ * journal, which the rest is listed by, no longer says what they were. */
+static int lost_listed(const fzn_messages_t *m)
+{
+	static uint8_t buf[STORED_MAX];
+	fzn_journal_lost_t run;
+	uint64_t n = 0, seq;
+	stored_t s;
+
+	memset(&run, 0, sizeof(run));
+	while (fzn_node_journal_lost_next(m->journal, &run, &n)) {
+		if (run.stream != FZN_MESSAGE_STREAM || run.gone || !device_of(m, run.key))
+			continue;
+		for (seq = run.at; seq < run.at + n; seq++)
+			if (stored_load(m, run.key, seq, buf, &s) && !line_marked(m, s.contact, s.direction, s.id)
+			    && (!index_append(m, s.contact, run.key, seq, s.stime, s.direction, s.id, s.epoch, s.text_len)
+			        || !month_total_add(m, s.epoch, s.text_len)))
+				return 0;
+	}
+	return 1;
+}
+
+int fzn_messages_has(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
+{
+	static uint8_t buf[STORED_MAX];
+	stored_t s;
+
+	return ready(m) && device
+	       && (stored_load(m, device, seq, buf, &s) || (stored_load(m, device, seq + 1u, buf, &s) && s.parts == 2u));
 }
 
 /* ---- lines let go, and conversations cleared, secs 2158 and 2159 --------------- */

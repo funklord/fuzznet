@@ -14,6 +14,7 @@
 
 #include "../journal.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -135,7 +136,7 @@ static int mix_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, 
 static const fzn_sign_ops_t SIGN = { stub_verify, stub_sign, NULL };
 static const fzn_hash_ops_t HASH = { mix_hash, NULL };
 
-static char dir[128], place[200], path[2][400];
+static char dir[128], place[200], losing[200], path[2][400];
 static const uint8_t WHO[FZN_PUBKEY_LEN] = { 0x41, 1, 2, 3 };
 
 /* ONE ROW, the lines' base, or none. */
@@ -183,6 +184,47 @@ static int refusing;
 static uint64_t today = 1000000u; /* seconds, as the caller says them */
 static const uint8_t *own;        /* whose streams are this host's, NULL for nobody's */
 
+/* A RECORD THE DISK FAILS TO READ, its number or 0: this program's own `pread`. */
+static uint64_t unread;
+
+ssize_t pread(int fd, void *out, size_t len, off_t at)
+{
+	if (unread && fd == nj.file.fd && nj.file.stream == ACTS && (uint64_t)at / FZN_RECORD_STORE_FILE_SLOT + 1u == unread) {
+		errno = EIO;
+		return -1;
+	}
+	return syscall(SYS_pread64, fd, out, len, at);
+}
+
+/* THE WRITES to this store's files: how many more are done before the disk takes none, below 0 for all; and
+ * one below `under` while one above it is not on the disk yet. */
+static long writes_left = -1;
+static uint64_t under;
+static int unsynced_above, too_soon;
+
+ssize_t pwrite(int fd, const void *in, size_t len, off_t at)
+{
+	if (fd == nj.file.fd) {
+		if (!writes_left) {
+			errno = EIO;
+			return -1;
+		}
+		writes_left -= writes_left > 0;
+		if (under && (uint64_t)at / FZN_RECORD_STORE_FILE_SLOT >= under)
+			unsynced_above = 1;
+		else if (under)
+			too_soon |= unsynced_above;
+	}
+	return syscall(SYS_pwrite64, fd, in, len, at);
+}
+
+int fsync(int fd)
+{
+	if (fd == nj.file.fd)
+		unsynced_above = 0;
+	return (int)syscall(SYS_fsync, fd);
+}
+
 static int refuse(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
                   const uint8_t id[FZN_RECORD_ID_LEN])
 {
@@ -191,6 +233,16 @@ static int refuse(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stre
 	(void)stream;
 	(void)id;
 	return seq == 200u;
+}
+
+static uint64_t parted_after;
+
+static int parted(void *ctx, uint32_t stream, uint64_t after)
+{
+	(void)ctx;
+	(void)stream;
+	parted_after = after;
+	return 1;
 }
 
 /* A START: the journal opened, its places taken in where `placed`, both streams followed. */
@@ -203,11 +255,16 @@ static int started(int placed)
 	nj.keep = &KEEP;
 	nj.now_s = today;
 	nj.own = own;
+	nj.own_sign = own ? &SIGN : NULL;
+	nj.parted = parted;
 	verified = 0;
 	if (placed) {
 		(void)fzn_journal_places_load(&places, place, WHO, &SIGN, &HASH);
 		nj.places = &places;
+		nj.places_path = place;
 		nj.steps_stream = LINES;
+		nj.lost_path = losing;
+		(void)fzn_journal_lost_load(&nj.lost, losing, WHO, &SIGN, &HASH);
 	}
 	if (refusing)
 		nj.journal.refuse = refuse;
@@ -221,7 +278,7 @@ static int stopped(int saving)
 
 	while (saving && fzn_node_journal_places_sync(&nj, 1u))
 		;
-	ok = !saving || fzn_node_journal_places_save(&nj, place, &SIGN, NULL);
+	ok = !saving || (fzn_node_journal_places_save(&nj, place, &SIGN, NULL) && fzn_node_journal_lost_save(&nj));
 
 	fzn_node_journal_close(&nj);
 	return ok;
@@ -232,13 +289,16 @@ static uint64_t held(uint32_t stream)
 	return fzn_node_journal_received(&nj, WHO, stream);
 }
 
+#define THEN 1700000000000u /* when what is here was written, milliseconds */
+static uint64_t clock_ms = THEN;
+
 static int added(uint32_t stream, size_t n, uint8_t word)
 {
 	uint8_t subject[FZN_SUBJECT_LEN];
 
 	memset(subject, word, sizeof(subject));
 	while (n--)
-		if (fzn_node_journal_append_on(&nj, WHO, stream, &SIGN, 9u, subject, &word, 1u, 1000u, NULL)
+		if (fzn_node_journal_append_on(&nj, WHO, stream, &SIGN, 9u, subject, &word, 1u, clock_ms, NULL)
 		    != FZN_NODE_JOURNAL_OK)
 			return 0;
 	return 1;
@@ -249,6 +309,7 @@ static void nothing(void)
 	(void)unlink(path[0]);
 	(void)unlink(path[1]);
 	(void)unlink(place);
+	(void)unlink(losing);
 	base_n = 0;
 	refusing = 0;
 	own = NULL;
@@ -387,6 +448,16 @@ static void test_a_backup_put_back(void)
 	(void)unlink(was_place);
 }
 
+static uint64_t told_after;
+
+static int told_back(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t after)
+{
+	(void)ctx;
+	(void)key;
+	told_after = after;
+	return stream != LINES;
+}
+
 /* AN OLDER BUILD BETWEEN, which keeps no places: it adds, cuts, and mends a fork by taking
  * back and writing others under the same numbers. */
 static void test_an_older_build_between(void)
@@ -408,7 +479,15 @@ static void test_an_older_build_between(void)
 	CHECK(stopped(1) && started(1) && nj.stood == 2u && nj.replayed == 0u, "a stream cut has no place");
 	(void)stopped(1);
 
-	CHECK(started(0) && fzn_node_journal_take_back(&nj, WHO, LINES, 250u) == FZN_NODE_JOURNAL_OK
+	/* WHO KEEPS A PLACE IN IT is told before anything goes, and may refuse it (sec 2184). */
+	CHECK(started(0), "fixture: started");
+	nj.taking_back = told_back;
+	told_after = 0u;
+	CHECK(fzn_node_journal_take_back(&nj, WHO, LINES, 250u) == FZN_NODE_JOURNAL_STORE && told_after == 250u
+	              && held(LINES) == MANY + 20u,
+	      "a stream is taken back before who reads it has written that down");
+	nj.taking_back = NULL;
+	CHECK(fzn_node_journal_take_back(&nj, WHO, LINES, 250u) == FZN_NODE_JOURNAL_OK
 	              && added(LINES, 70u, 5u) && held(LINES) == MANY + 20u && (e = fzn_journal_entry(&nj.journal, WHO, LINES)) != NULL,
 	      "fixture: an older build mended");
 	memcpy(head, fzn_journal_entry(&nj.journal, WHO, LINES)->head, sizeof(head));
@@ -547,6 +626,13 @@ static void test_a_stop_in_the_middle(void)
 		              && read_again(64u, &b, &broke) && broke == 1 && b.seq == 120u,
 		      "a stream taken back while it was read again was taken as read");
 	}
+	(void)stopped(0);
+
+	/* AS A TAKING BACK SAVES THEM, before a slot is emptied, and stopped there. */
+	CHECK(store_of(MANY) && started(1) && added(LINES, 1u, 2u) && stopped(0) && changed(path[0], 120u, 0) && started(1)
+	              && fzn_journal_places_save(nj.places, place, &SIGN, &HASH) && stopped(0) && started(1)
+	              && read_again(64u, &b, &broke) && broke == 1 && b.seq == 120u,
+	      "a place saved while its stream was read again says that it was read");
 	(void)stopped(0);
 
 	CHECK(store_of(MANY), "fixture: a store again");
@@ -750,12 +836,14 @@ static void test_followed_late(void)
 	(void)stopped(0);
 }
 
-/* RECORDS `seq` ON, `n` of them, of `file`, as another device sends them, given back. */
-static int given(const char *file, uint32_t stream, uint64_t seq, uint64_t n)
+/* RECORDS `seq` ON, `n` of them, of `file`, as another device sends them, given back: how many
+ * were taken. */
+static size_t given(const char *file, uint32_t stream, uint64_t seq, uint64_t n)
 {
 	uint8_t slot[FZN_RECORD_STORE_FILE_SLOT], sent[8u * FZN_RECORD_STORE_FILE_SLOT];
 	const int fd = open(file, O_RDONLY);
 	const uint64_t from = seq;
+	fzn_journal_lost_t first;
 	size_t len = 0;
 	int ok = fd >= 0 && n <= 8u;
 
@@ -764,7 +852,11 @@ static int given(const char *file, uint32_t stream, uint64_t seq, uint64_t n)
 		memcpy(sent + len, slot, 2u + ((size_t)slot[0] << 8 | slot[1]));
 		len += 2u + ((size_t)slot[0] << 8 | slot[1]);
 	}
-	return (fd < 0 || close(fd) == 0) && ok && fzn_node_journal_give(&nj, stream, from, sent, len);
+	memset(&first, 0, sizeof(first));
+	memcpy(first.key, WHO, sizeof(first.key));
+	first.stream = stream;
+	first.at = first.seq = from;
+	return (fd < 0 || close(fd) == 0) && ok ? fzn_node_journal_fill(&nj, &first, sent, len, NULL, NULL) : 0u;
 }
 
 static int head_is(uint32_t stream, const uint8_t id[FZN_RECORD_ID_LEN])
@@ -774,39 +866,78 @@ static int head_is(uint32_t stream, const uint8_t id[FZN_RECORD_ID_LEN])
 	return e && !e->forked && memcmp(e->head, id, FZN_RECORD_ID_LEN) == 0;
 }
 
-static int broken_is(uint32_t stream, uint64_t seq, uint64_t n)
+/* THE ONE RUN of records that are lost: `n` of `stream` from `seq`; each says so, and proves. */
+static int lost_is(uint32_t stream, uint64_t seq, uint64_t n)
 {
-	uint32_t which = 0;
-	uint64_t at = 0, many = 0;
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_journal_lost_t run;
+	fzn_record_t rec;
+	uint64_t many = 0, k;
 
-	return fzn_node_journal_broken(&nj, 0u, &which, &at, &many) && which == stream && at == seq && many == n
-	       && fzn_node_journal_broken_at(&nj, WHO, stream, seq) && !fzn_node_journal_broken(&nj, 1u, &which, &at, &many);
+	memset(&run, 0, sizeof(run));
+	if (!fzn_node_journal_lost_next(&nj, &run, &many) || run.stream != stream || run.at != seq || run.seq != seq || run.gone
+	    || many != n || fzn_node_journal_lost_next(&nj, &run, &many))
+		return 0;
+	for (k = 0; k < n; k++)
+		if (fzn_node_journal_read(&nj, WHO, stream, seq + k, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
+		    || fzn_record_nothing(rec) != FZN_RECORD_LOST || fzn_record_verify(rec, &SIGN) != FZN_RECORD_OK)
+			return 0;
+	return 1;
 }
 
-/* READ AGAIN TO THE END past every break: 1, and in `*broke` what the last one said was. */
-static int read_to_end(fzn_node_journal_broken_t *b, int *broke)
+/* Whether every record of `stream` from `from` on proves and hangs on the one before it, as
+ * another device takes them. */
+static int whole_from(uint32_t stream, uint64_t from)
 {
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+	uint64_t at;
+
+	if (from == 1u)
+		memset(id, 0, sizeof(id));
+	else if (!fzn_node_journal_id_at(&nj, WHO, stream, from - 1u, id))
+		memcpy(id, FZN_RECORD_ID_UNKNOWN, sizeof(id));
+	for (at = from; at <= held(stream); at++)
+		if (fzn_record_store_get(&nj.store, WHO, stream, at, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
+		    || fzn_record_verify(rec, &SIGN) != FZN_RECORD_OK || !fzn_record_links(id, rec)
+		    || !fzn_record_id(rec, &HASH, id))
+			return 0;
+	return head_is(stream, id);
+}
+
+/* A RECORD OF THE STREAM of what it was. */
+static int own_there(uint32_t stream, uint64_t seq, uint8_t what)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+
+	return fzn_node_journal_read(&nj, WHO, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK && !fzn_record_nothing(rec)
+	       && fzn_record_body_len(rec) == 1u && fzn_record_body(rec)[0] == what;
+}
+
+/* READ AGAIN TO THE END past every one that is lost: 1, or 0 where a stream was set back. */
+static int read_to_end(void)
+{
+	fzn_node_journal_broken_t b;
 	int one, steps = 0;
 
-	*broke = 0;
 	do {
-		one = 0;
-		(void)fzn_node_journal_again_step(&nj, 64u, b, &one);
-		*broke = one ? one : *broke;
+		(void)fzn_node_journal_again_step(&nj, 64u, &b, &one);
+		if (one)
+			return 0;
 	} while (nj.again && ++steps < 1000);
 	return !nj.again;
 }
 
-/* A RECORD OF OUR OWN BROKEN, on either stream, one of them or as many as a block holds: what
- * is above it stays, under its numbers, and is written on; a start has it so too, which says
- * it no more; and a device that has the record gives it back and it is whole again. */
+/* A RECORD OF OUR OWN BROKEN, on either stream, one of them or six: what is above it stays, under
+ * its numbers, and is written on; the stream proves whole to another device, which says so
+ * of those; a start has it so too and finds nothing new; and a device that has the records
+ * gives back any of them, and all are what they were. */
 static void test_an_own_record_broken(void)
 {
 	static const uint32_t STREAM[] = { LINES, ACTS };
 	char theirs[sizeof(path[0]) + 8u], other[sizeof(path[0]) + 8u];
-	uint8_t id[FZN_RECORD_ID_LEN], buf[FZN_RECORD_MAX_LEN];
 	fzn_node_journal_broken_t b;
-	fzn_record_t rec;
 	uint64_t k;
 	int how, broke;
 
@@ -826,126 +957,305 @@ static void test_an_own_record_broken(void)
 		own = WHO;
 		CHECK(started(1) && held(on) == many && added(on, 1u, 7u) && held(on) == many + 1u,
 		      "our own records above one that broke are not in the journal at a start");
-		memcpy(id, fzn_journal_entry(&nj.journal, WHO, on)->head, sizeof(id));
-		CHECK(read_to_end(&b, &broke) && broke == FZN_NODE_JOURNAL_BROKE_STUCK && b.seq == first && b.stream == on
-		              && nj.again == 0u && places.n_breaks == 1u && broken_is(on, first, n) && held(on) == many + 1u && head_is(on, id)
-		              && fzn_node_journal_again_step(&nj, 64u, &b, &broke) == 0u && !broke,
-		      "our own record that broke was not said once, or took those above it along");
-		CHECK(fzn_node_journal_read(&nj, WHO, on, first, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
-		              && fzn_node_journal_read(&nj, WHO, on, first + n, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK,
-		      "the broken record is handed out, or one above it is not");
-		CHECK(stopped(1) && started(1) && held(on) == many + 1u && head_is(on, id) && added(on, 1u, 8u)
-		              && read_to_end(&b, &broke) && !broke && broken_is(on, first, n),
-		      "the next start says it again, or has not what was written above it");
-		/* NOT IT: another history's, another number's, some of them, more than broke. */
-		CHECK(!given(other, on, first, n) && !given(other, on, first, 1u), "a record of another history was put between ours");
-		CHECK(!given(theirs, on, first + 1u, n) && !given(theirs, on, first - 1u, n) && !given(theirs, on, first, n - 1u)
-		              && !given(theirs, on, first, n + 1u) && broken_is(on, first, n),
-		      "records not asked for were taken");
-		CHECK(given(theirs, on, first, n), "the records that broke were not taken back");
-		memcpy(id, fzn_journal_entry(&nj.journal, WHO, on)->head, sizeof(id));
-		CHECK(read_to_end(&b, &broke) && !broke && places.n_breaks == 0u && nj.again == 0u && !fzn_node_journal_broken_at(&nj, WHO, on, first)
-		              && held(on) == many + 2u && head_is(on, id) && !given(theirs, on, first, n),
+		CHECK(read_to_end() && nj.found_lost == n && lost_is(on, first, n) && held(on) == many + 1u && whole_from(on, 1u),
+		      "our own record that broke is not said to be lost in its place, or took those above it along");
+		CHECK(stopped(1) && started(1) && held(on) == many + 1u && added(on, 1u, 8u) && read_to_end() && nj.found_lost == 0u
+		              && lost_is(on, first, n) && whole_from(on, 1u),
+		      "the next start finds it again, or has not what was written above it");
+		CHECK(!given(other, on, first, n) && (n > 1u || !given(other, on, first, 1u)) && lost_is(on, first, n),
+		      "a record of another history was put between ours");
+		CHECK(!given(theirs, on, first - 1u, 1u) && !given(theirs, on, first + n, 1u) && lost_is(on, first, n),
+		      "a record that is not lost was given");
+		/* A PART OF THEM, one end first where nothing tells of those between. */
+		if (n > 1u)
+			CHECK(given(theirs, on, first + 2u, 2u) == 0u && given(theirs, on, first, 2u) == 2u && lost_is(on, first + 2u, n - 2u)
+			              && stopped(1) && started(1) && read_to_end() && lost_is(on, first + 2u, n - 2u)
+			              && given(theirs, on, first + 2u, n - 2u) == n - 2u,
+			      "a part of those that broke was not taken, or what was not known to be of them was");
+		else
+			CHECK(given(theirs, on, first, n) == n, "the record that broke was not taken back");
+		CHECK(!nj.lost.n && held(on) == many + 2u && whole_from(on, 1u) && own_there(on, first, 1u) && !given(theirs, on, first, n),
 		      "given back, the stream is not whole");
-		CHECK(stopped(1) && started(1) && head_is(on, id) && held(on) == many + 2u && read_to_end(&b, &broke) && !broke,
+		CHECK(stopped(1) && started(1) && held(on) == many + 2u && read_to_end() && whole_from(on, 1u) && !nj.lost.n && !nj.found_lost,
 		      "the next start does not have it whole");
+		(void)stopped(0);
+		/* WITH NOTHING WRITTEN DOWN beside the stream, it says so itself. */
+		CHECK(changed(file, first, 0) && started(1) && read_to_end() && stopped(1) && unlink(losing) == 0 && unlink(place) == 0
+		              && started(1) && read_to_end() && lost_is(on, first, 1u) && whole_from(on, 1u),
+		      "without the list, a record that is lost is not known to be");
 		(void)stopped(0);
 	}
 
 	/* THE FIRST OF ALL. */
-	CHECK(store_of(MANY) && copied(path[0], theirs) && started(1), "fixture: a store");
-	own = NULL;
-	(void)stopped(0);
-	CHECK(changed(path[0], 1u, 0), "fixture: the first broken");
+	CHECK(store_of(MANY) && copied(path[0], theirs) && changed(path[0], 1u, 0), "fixture: the first broken");
 	own = WHO;
-	CHECK(started(1) && read_to_end(&b, &broke) && broken_is(LINES, 1u, 1u) && held(LINES) == MANY
-	              && given(theirs, LINES, 1u, 1u) && read_to_end(&b, &broke) && !broke && places.n_breaks == 0u,
+	CHECK(started(1) && read_to_end() && lost_is(LINES, 1u, 1u) && held(LINES) == MANY && whole_from(LINES, 1u)
+	              && given(theirs, LINES, 1u, 1u) == 1u && !nj.lost.n && whole_from(LINES, 1u),
 	      "the first record of a stream, broken, is not given back");
-	/* AND THE LAST OF ALL, which only what is written down names: its number is not used again. */
+	/* AND THE LAST OF ALL, which only what is written down names: its number is not used again,
+	 * at this start or a later one, before anything comes above it or after. */
 	(void)stopped(1);
-	CHECK(copied(path[0], theirs) && changed(path[0], MANY, 0) && started(1) && held(LINES) == MANY && added(LINES, 1u, 7u)
-	              && read_to_end(&b, &broke) && broken_is(LINES, MANY, 1u) && given(theirs, LINES, MANY, 1u)
-	              && read_to_end(&b, &broke) && !broke && places.n_breaks == 0u && held(LINES) == MANY + 1u,
-	      "the last record broken, its number was taken by the next");
-	(void)stopped(0);
-	CHECK(store_of(MANY), "fixture: a store");
+	for (how = 0; how < 4; how++) {
+		CHECK(store_of(MANY) && copied(path[0], theirs), "fixture: a store");
+		own = WHO;
+		if (how >= 2)
+			CHECK(started(1) && stopped(0) && unlink(place) == 0, "fixture: nothing says how far it went");
+		CHECK(changed(path[0], MANY, how & 1) == 1, "fixture: the last broken");
+		if (how == 3)
+			continue; /* no slot, and nothing that says there was one */
+		CHECK(started(1) && held(LINES) == MANY && read_to_end() && lost_is(LINES, MANY, 1u) && stopped(1) && started(1)
+		              && read_to_end() && held(LINES) == MANY && added(LINES, 1u, 7u) && lost_is(LINES, MANY, 1u)
+		              && whole_from(LINES, 1u) && stopped(1) && started(1) && read_to_end() && own_there(LINES, held(LINES), 7u)
+		              && held(LINES) == MANY + (how >= 2 ? 2u : 1u),
+		      "the last record broken, its number was taken by the next");
+		CHECK(given(theirs, LINES, MANY, 1u) == 1u && !nj.lost.n && whole_from(LINES, 1u) && own_there(LINES, MANY, 1u),
+		      "the last record is not given back");
+		(void)stopped(0);
+	}
+	/* THE FILE GONE WHOLE: as many as were known, and all of them asked for. */
+	CHECK(store_of(MANY) && unlink(path[1]) == 0, "fixture: a file gone");
 	own = WHO;
-	CHECK(started(1), "fixture: a start");
-	/* CUT AWAY WITH IT, by the rules for what is kept: nothing is broken any more. */
+	CHECK(started(1) && held(ACTS) == MANY && lost_is(ACTS, 1u, MANY) && added(ACTS, 1u, 7u) && whole_from(ACTS, 1u) && stopped(1)
+	              && started(1) && held(ACTS) >= MANY + 1u && whole_from(ACTS, 1u),
+	      "a stream whose file is gone begins again under numbers it had used");
 	(void)stopped(0);
-	CHECK(changed(path[0], 120u, 0) && started(1) && read_to_end(&b, &broke) && broken_is(LINES, 120u, 1u)
-	              && fzn_node_journal_cut(&nj, WHO, LINES, 150u, NULL) == FZN_NODE_JOURNAL_OK
-	              && read_to_end(&b, &broke) && !broke && places.n_breaks == 0u && held(LINES) == MANY,
+	/* CUT AWAY WITH IT, by the rules for what is kept: nothing is lost any more. */
+	CHECK(store_of(MANY) && changed(path[0], 120u, 0), "fixture: a store");
+	own = WHO;
+	CHECK(started(1) && read_to_end() && lost_is(LINES, 120u, 1u)
+	              && fzn_node_journal_cut(&nj, WHO, LINES, 150u, NULL) == FZN_NODE_JOURNAL_OK && read_to_end() && !nj.lost.n
+	              && held(LINES) == MANY && stopped(1) && started(1) && read_to_end() && !nj.lost.n,
 	      "a record that broke and was then let go is still waited for");
 	(void)stopped(0);
-	/* THE BYTE AS IT WAS AGAIN, a cable put right: nothing is broken, with nobody asked. */
-	CHECK(store_of(MANY) && added(LINES, 1u, 2u) && stopped(0) && changed(path[0], 120u, 0), "fixture: a store");
+	/* AND THEY ARE LET GO PAST IT: one that is lost is as old as the next above it. */
+	CHECK(store_of(100u), "fixture: a store");
 	own = WHO;
-	CHECK(started(1) && read_to_end(&b, &broke) && broken_is(LINES, 120u, 1u) && stopped(1) && changed(path[0], 120u, 0)
-	              && started(1) && read_to_end(&b, &broke) && !broke && places.n_breaks == 0u && held(LINES) == MANY + 1u,
-	      "a record that reads right again is still passed over");
+	clock_ms = THEN + 5000u;
+	CHECK(started(1) && added(LINES, 50u, 2u) && stopped(1) && changed(path[0], 40u, 1) && changed(path[0], 41u, 1)
+	              && changed(path[0], 100u, 1) && changed(path[0], 120u, 1),
+	      "fixture: a hundred old, fifty young, three places broken");
+	clock_ms = THEN;
+	CHECK(started(1) && read_to_end() && nj.lost.n == 4u
+	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 150u, THEN + 2000u) == 100u
+	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 150u, UINT64_MAX) == 151u
+	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 40u, UINT64_MAX) == 41u,
+	      "a record that is lost stops the rules for what is kept, for good");
+	CHECK(fzn_node_journal_cut(&nj, WHO, LINES, 41u, NULL) == FZN_NODE_JOURNAL_OK && nj.lost.n == 3u && stopped(1) && started(1)
+	              && read_to_end() && held(LINES) == 150u && nj.lost.n == 3u && fzn_node_journal_base(&nj, WHO, LINES) == 41u
+	              && whole_from(LINES, 41u)
+	              && fzn_node_journal_cut(&nj, WHO, LINES, 42u, NULL) == FZN_NODE_JOURNAL_OK && nj.lost.n == 2u && stopped(1)
+	              && started(1) && read_to_end() && held(LINES) == 150u && fzn_node_journal_base(&nj, WHO, LINES) == 42u,
+	      "a stream cut between those that are lost does not go on from there");
 	(void)stopped(0);
 	/* TWO PLACES OF ONE STREAM, the first of which nobody has: the second is found by the slow
-	 * reading and asked for all the same, over a start, and one more is after that. */
+	 * reading and given back all the same. */
 	CHECK(store_of(MANY) && copied(path[1], theirs) && changed(path[1], 60u, 0), "fixture: a store");
 	own = WHO;
-	CHECK(started(1) && read_to_end(&b, &broke) && broken_is(ACTS, 60u, 1u) && rotted(path[1], 180u), "fixture: one broken");
+	CHECK(started(1) && read_to_end() && lost_is(ACTS, 60u, 1u) && stopped(1) && rotted(path[1], 180u) && started(1),
+	      "fixture: one broken");
 	today += FZN_NODE_JOURNAL_WHOLE_S + 1u;
 	nj.now_s = today;
 	{
 		size_t streams = 0;
-		uint32_t which = 0;
-		uint64_t at = 0, n = 0;
 
-		CHECK(slowly(&b, &broke, &streams) && broke == FZN_NODE_JOURNAL_BROKE_STUCK && b.seq == 180u && places.n_breaks == 2u
-		              && held(ACTS) == MANY,
+		CHECK(slowly(&b, &broke, &streams) && !broke && nj.found_lost == 1u && nj.found_at == 180u && nj.lost.n == 2u
+		              && held(ACTS) == MANY && whole_from(ACTS, 1u),
 		      "with one record broken for good, another is never found");
-		CHECK(stopped(1) && started(1) && places.n_breaks == 2u && read_to_end(&b, &broke) && !broke
-		              && fzn_node_journal_broken(&nj, 1u, &which, &at, &n) && which == ACTS && at == 180u && n == 1u
-		              && given(theirs, ACTS, 180u, 1u) && broken_is(ACTS, 60u, 1u) && !fzn_node_journal_broken_at(&nj, WHO, ACTS, 180u),
+		CHECK(stopped(1) && started(1) && read_to_end() && nj.lost.n == 2u && given(theirs, ACTS, 180u, 1u) == 1u
+		              && lost_is(ACTS, 60u, 1u) && given(theirs, ACTS, 60u, 1u) == 1u && whole_from(ACTS, 1u),
 		      "with one record broken for good, another is not given back");
-		times_true();
-		CHECK(changed(path[1], 61u, 0) && stopped(1) && started(1) && read_to_end(&b, &broke)
-		              && broke == FZN_NODE_JOURNAL_BROKE_STUCK && broken_is(ACTS, 60u, 2u) && given(theirs, ACTS, 60u, 2u)
-		              && places.n_breaks == 0u && stopped(1) && started(1) && held(ACTS) == MANY && places.n_breaks == 0u,
-		      "one more broken beside it is not one with it");
 	}
 	times_true();
 	(void)stopped(0);
 	/* TAKEN BACK BELOW IT, as a mending does. */
 	CHECK(store_of(MANY) && changed(path[0], 120u, 0), "fixture: a store");
 	own = WHO;
-	CHECK(started(1) && read_to_end(&b, &broke) && broken_is(LINES, 120u, 1u)
-	              && fzn_node_journal_take_back(&nj, WHO, LINES, 100u) == FZN_NODE_JOURNAL_OK
-	              && read_to_end(&b, &broke) && !broke && places.n_breaks == 0u && held(LINES) == 100u && added(LINES, 30u, 5u)
-	              && stopped(1) && started(1) && held(LINES) == 130u,
-	      "a stream taken back below a record that broke still waits for it, or finds what was taken back");
+	CHECK(started(1) && read_to_end() && lost_is(LINES, 120u, 1u)
+	              && fzn_node_journal_take_back(&nj, WHO, LINES, 100u) == FZN_NODE_JOURNAL_OK && read_to_end() && !nj.lost.n
+	              && held(LINES) == 100u && stopped(0) && started(1) && held(LINES) == 100u && !nj.lost.n && added(LINES, 30u, 5u)
+	              && stopped(1) && started(1) && held(LINES) == 130u && !nj.lost.n,
+	      "a stream taken back below a record that is lost still waits for it, or finds what was taken back");
 	(void)stopped(0);
 	/* WHILE RECORDS MAY BE REFUSED nothing above is taken: the refusal is what stopped it. */
 	CHECK(store_of(MANY), "fixture: a store");
 	own = WHO;
 	refusing = 1;
-	CHECK(started(1) && held(LINES) == 199u && places.n_breaks == 0u, "what is above a refused record was taken");
+	CHECK(started(1) && held(LINES) == 199u && !nj.lost.n, "what is above a refused record was taken");
 	refusing = 0;
 	(void)stopped(0);
-	/* FOUND BY THE SLOW READING, a medium's own loss. */
-	CHECK(store_of(MANY) && copied(path[1], theirs), "fixture: a store");
-	own = WHO;
-	CHECK(rotted(path[1], 120u), "fixture: a byte lost");
-	today += FZN_NODE_JOURNAL_WHOLE_S + 1u;
-	{
-		size_t streams = 0;
-
-		CHECK(started(1) && slowly(&b, &broke, &streams) && broke == FZN_NODE_JOURNAL_BROKE_STUCK && b.stream == ACTS
-		              && held(ACTS) == MANY && added(ACTS, 5u, 7u) && stopped(1) && started(1) && held(ACTS) == MANY + 5u
-		              && broken_is(ACTS, 120u, 1u) && given(theirs, ACTS, 120u, 1u) && read_to_end(&b, &broke) && !broke
-		              && places.n_breaks == 0u,
-		      "acts of ours above one a medium lost are gone at the next start");
-	}
-	times_true();
+	/* ONE THAT NO DEVICE OF OURS WROTE is another's: the stream goes to the one before it. */
+	CHECK(store_of(MANY) && changed(path[1], 120u, 0) && started(1) && held(ACTS) == 119u && !nj.lost.n,
+	      "a record of another's that broke is said to be lost, which only its writer may say");
 	(void)stopped(0);
 	(void)unlink(theirs);
 	(void)unlink(other);
+}
+
+/* WHERE THE LIST WILL NOT BE WRITTEN the slot is not touched, and nothing is lost for that: the
+ * stream goes on, no number is used twice, and it is said once the list can be. */
+static void test_a_list_that_will_not_keep(void)
+{
+	char inside[sizeof(losing) + 8u], theirs[sizeof(path[0]) + 8u];
+	fzn_node_journal_broken_t b;
+	uint8_t was[FZN_RECORD_STORE_FILE_SLOT], now[FZN_RECORD_STORE_FILE_SLOT];
+	size_t n;
+	int fd;
+
+	(void)snprintf(inside, sizeof(inside), "%s/x", losing);
+	(void)snprintf(theirs, sizeof(theirs), "%.399s.was", path[0]);
+	CHECK(store_of(MANY) && copied(path[1], theirs) && changed(path[1], 120u, 0) && mkdir(losing, 0700) == 0 && mkdir(inside, 0700) == 0,
+	      "fixture: a directory where the list goes");
+	fd = open(path[1], O_RDONLY);
+	CHECK(fd >= 0 && pread(fd, was, sizeof(was), (off_t)(119u * sizeof(was))) == (ssize_t)sizeof(was), "fixture: the slot");
+	own = WHO;
+	CHECK(started(1) && held(ACTS) == MANY && nj.found_lost == 1u && nj.over && added(ACTS, 1u, 7u) && held(ACTS) == MANY + 1u
+	              && !fzn_node_journal_over(&nj, &b, &n) && nj.over
+	              && pread(fd, now, sizeof(now), (off_t)(119u * sizeof(now))) == (ssize_t)sizeof(now)
+	              && memcmp(was, now, sizeof(was)) == 0,
+	      "a slot was written over with nothing on the disk of what it held");
+	CHECK(!fzn_node_journal_places_save(&nj, place, &SIGN, NULL), "places are saved past what is lost, with no list of that saved");
+	CHECK(rmdir(inside) == 0 && rmdir(losing) == 0 && !fzn_node_journal_over(&nj, &b, &n) && !nj.over && lost_is(ACTS, 120u, 1u)
+	              && whole_from(ACTS, 1u) && access(losing, F_OK) == 0 && given(theirs, ACTS, 120u, 1u) == 1u && whole_from(ACTS, 1u),
+	      "once the list can be written, the slot does not say it");
+	(void)stopped(0);
+	if (fd >= 0)
+		(void)close(fd);
+	(void)unlink(theirs);
+}
+
+/* A RECORD THE DISK FAILS TO READ is not written over: what stands there may be whole, and is back at the
+ * next start that can. Where that one cannot either, the slot says it is lost, or nothing
+ * after it would ever go to another device. And what a person was told is not told again. */
+static void test_a_disk_that_fails_to_read(void)
+{
+	char tmp_of[sizeof(path[0]) + 8u], tmp_list[sizeof(losing) + 8u];
+	fzn_node_journal_broken_t b;
+	size_t n;
+
+	(void)snprintf(tmp_of, sizeof(tmp_of), "%.399s.was", path[1]);
+	(void)snprintf(tmp_list, sizeof(tmp_list), "%.399s.was", losing);
+	CHECK(store_of(MANY) && unlink(place) == 0, "fixture: a store with no place");
+	own = WHO;
+	unread = 120u;
+	CHECK(started(1) && held(ACTS) == MANY && nj.found_lost == 1u && nj.over && !fzn_node_journal_over(&nj, &b, &n) && nj.over
+	              && nj.lost.n == 1u && added(ACTS, 1u, 7u),
+	      "a record that is not read ends the stream, or is taken for gone");
+	nj.lost.rows[0].said = 5u;
+	nj.lost.unsaved = 1;
+	CHECK(fzn_node_journal_lost_save(&nj) && stopped(0), "fixture: told");
+	unread = 0;
+	CHECK(copied(path[1], tmp_of) && copied(losing, tmp_list) && started(1) && held(ACTS) == MANY + 1u && !nj.lost.n
+	              && own_there(ACTS, 120u, 1u) && whole_from(ACTS, 1u) && stopped(0),
+	      "a disk that did not read for a moment had a record written over");
+	unread = 120u;
+	CHECK(copied(tmp_of, path[1]) && copied(tmp_list, losing) && started(1) && nj.lost.n == 1u && nj.lost.rows[0].said == 5u,
+	      "what a person was told is lost is told once more at the next start");
+	unread = 0;
+	CHECK(!fzn_node_journal_over(&nj, &b, &n) && !nj.over && lost_is(ACTS, 120u, 1u) && whole_from(ACTS, 1u),
+	      "a slot no start can read keeps all that is after it from every other device");
+	(void)stopped(0);
+	(void)unlink(tmp_of);
+	(void)unlink(tmp_list);
+}
+
+/* AN OLDER BUILD, which cannot read one that says a record is lost, RUN ONCE OVER ONE: it ends the
+ * stream before it and writes from there. What it wrote is this host's and is written again
+ * at the end; the numbers it took are those of records others have. */
+static void test_an_older_build_over_one_lost(void)
+{
+	static const uint32_t STREAM[] = { LINES, ACTS };
+	char theirs[sizeof(path[0]) + 8u];
+	uint8_t id[FZN_RECORD_ID_LEN];
+	fzn_node_journal_broken_t b;
+	size_t n, k;
+	int how;
+
+	(void)snprintf(theirs, sizeof(theirs), "%.399s.was", path[0]);
+	for (how = 0; how < 8; how++) {
+		const uint32_t on = STREAM[how & 1];
+		const char *file = path[how & 1];
+		/* A record or six broken, and three written over it: past it, or not all of it; and
+		 * the six near the end. */
+		const uint64_t broken = how >= 2 ? 6u : 1u, first = how >= 6 ? MANY - 7u : 100u, wrote = 3u;
+		const uint64_t open = broken > wrote ? broken : wrote;
+
+		CHECK(store_of(MANY) && copied(file, theirs), "fixture: a store");
+		for (k = 0; k < broken; k++)
+			CHECK(changed(file, first + k, 0), "fixture: a record broken");
+		own = WHO;
+		CHECK(started(1) && read_to_end() && lost_is(on, first, broken) && stopped(1), "fixture: said to be lost");
+		/* SUCH A BUILD reads what stands there as broken. */
+		CHECK(changed(file, first, 1), "fixture: what the older build sees");
+		own = NULL;
+		CHECK(started(0) && held(on) == first - 1u && added(on, wrote, 0x44u) && held(on) == first + wrote - 1u && stopped(0),
+		      "fixture: an older build over it");
+		own = WHO;
+		CHECK(started(1) && held(on) == MANY && read_to_end() && held(on) == MANY && nj.over,
+		      "what an older build wrote over one lost is taken for this host's line, or a sound record for a broken one");
+		CHECK(!given(theirs, on, first, 1u) && own_there(on, first, 0x44u),
+		      "what an older build wrote is lost to the record that stood there, given before it is written again");
+		CHECK(fzn_node_journal_over(&nj, &b, &n) && n == wrote && b.seq == first && b.stream == on && held(on) == MANY + wrote
+		              && !fzn_node_journal_over(&nj, &b, &n) && !nj.over && lost_is(on, first, open),
+		      "what it wrote was not written again, or twice");
+		CHECK(own_there(on, MANY + 1u, 0x44u) && own_there(on, MANY + wrote, 0x44u) && whole_from(on, 1u),
+		      "another device does not take what is above it");
+		CHECK(stopped(1) && started(1) && held(on) == MANY + wrote && read_to_end() && lost_is(on, first, open)
+		              && !fzn_node_journal_over(&nj, &b, &n) && held(on) == MANY + wrote,
+		      "nor after another start");
+		CHECK(given(theirs, on, first, open) == open && whole_from(on, 1u) && !nj.lost.n, "and it is not given back");
+		(void)stopped(0);
+	}
+	/* STOPPED AT EACH WRITE of what is written again, three over three that are lost: at the next start
+	 * it is finished, all of it is there once, and what stood there is given back. */
+	for (how = 0; how <= 24; how++) {
+		CHECK(store_of(MANY) && copied(path[1], theirs), "fixture: a store");
+		for (k = 0; k < 3u; k++)
+			CHECK(changed(path[1], 100u + k, 0), "fixture: a record broken");
+		own = WHO;
+		CHECK(started(1) && read_to_end() && lost_is(ACTS, 100u, 3u) && stopped(1) && changed(path[1], 100u, 1), "fixture: lost");
+		own = NULL;
+		CHECK(started(0) && added(ACTS, 1u, 0x44u) && added(ACTS, 1u, 0x45u) && added(ACTS, 1u, 0x46u) && stopped(0),
+		      "fixture: an older build over it");
+		own = WHO;
+		CHECK(started(1) && read_to_end() && nj.over, "fixture: known");
+		unsynced_above = too_soon = 0;
+		under = MANY;
+		writes_left = how < 24 ? how : -1;
+		(void)fzn_node_journal_over(&nj, &b, &n);
+		writes_left = -1;
+		under = 0;
+		CHECK(!too_soon, "a slot says that its record is lost before what stood in it is on the disk elsewhere");
+		(void)stopped(0);
+		CHECK(started(1) && read_to_end(), "stopped while it was written again, it does not start");
+		for (k = 0; k < 4u && nj.over; k++)
+			(void)fzn_node_journal_over(&nj, &b, &n);
+		CHECK(!nj.over && lost_is(ACTS, 100u, 3u) && whole_from(ACTS, 1u) && held(ACTS) == MANY + 3u
+		              && own_there(ACTS, MANY + 1u, 0x44u) && own_there(ACTS, MANY + 2u, 0x45u) && own_there(ACTS, MANY + 3u, 0x46u),
+		      "stopped while it was written again, some of it is gone or twice there");
+		CHECK(given(theirs, ACTS, 100u, 3u) == 3u && whole_from(ACTS, 1u) && !nj.lost.n,
+		      "stopped while it was written again, what stood there is never given back");
+		(void)stopped(0);
+	}
+	for (how = 0; how < 2; how++) {
+		const uint32_t on = STREAM[how & 1];
+		const char *file = path[how & 1];
+
+		/* PAST ALL THAT STOOD ABOVE IT: another history from there, and that is said. */
+		CHECK(store_of(MANY) && changed(file, 290u, 0), "fixture: one broken near the end");
+		own = WHO;
+		CHECK(started(1) && read_to_end() && lost_is(on, 290u, 1u) && stopped(1) && changed(file, 290u, 1), "fixture: known");
+		own = NULL;
+		CHECK(started(0) && added(on, 20u, 0x44u) && stopped(0), "fixture: an older build past the end");
+		own = WHO;
+		parted_after = 0;
+		CHECK(started(1) && held(on) == 309u && read_to_end() && !nj.lost.n && whole_from(on, 1u) && parted_after == 289u,
+		      "a stream that went another way over one lost is not said to have");
+		memcpy(id, fzn_journal_entry(&nj.journal, WHO, on)->head, sizeof(id));
+		parted_after = 0;
+		CHECK(stopped(1) && started(1) && head_is(on, id) && parted_after == 0u, "or is said to at every start");
+		(void)stopped(0);
+	}
+	(void)unlink(theirs);
 }
 
 int main(void)
@@ -967,6 +1277,7 @@ int main(void)
 	(void)snprintf(path[0], sizeof(path[0]), "%s/%s-%08lx.rec", dir, hex, (unsigned long)LINES);
 	(void)snprintf(path[1], sizeof(path[1]), "%s/%s-%08lx.rec", dir, hex, (unsigned long)ACTS);
 	(void)snprintf(place, sizeof(place), "%s/followed", dir);
+	(void)snprintf(losing, sizeof(losing), "%s/lost", dir);
 	test_what_is_new_and_no_more();
 	test_a_backup_put_back();
 	test_an_older_build_between();
@@ -977,6 +1288,9 @@ int main(void)
 	test_a_few_synced_at_a_time();
 	test_followed_late();
 	test_an_own_record_broken();
+	test_a_list_that_will_not_keep();
+	test_a_disk_that_fails_to_read();
+	test_an_older_build_over_one_lost();
 	nothing();
 	fzn_journal_places_free(&places);
 	CHECK(rmdir(dir) == 0, "the scratch directory would not go: the suite left a file it did not name");

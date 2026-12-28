@@ -2,7 +2,9 @@
 
 #include "record.h"
 
+#include "../session/commitment.h"
 #include "../wire/generated/record_row.h"
+#include "../wire/generated/record_row_build.h"
 
 #include <string.h>
 
@@ -71,6 +73,11 @@ fzn_record_err_t fzn_record_open(const uint8_t *bytes, size_t len, fzn_record_t 
 		return FZN_RECORD_ERR_SHAPE;
 	err = fzn_record_row_fzn_record_check(v, &which);
 
+	/* WHAT IT IS before how large: of another object `body_len` says nothing. */
+	if (fzn_record_row_fzn_record_object_get(v) != (uint8_t)FZN_OBJECT_RECORD
+	    && fzn_record_row_fzn_record_object_get(v) != (uint8_t)FZN_OBJECT_NOTHING)
+		return FZN_RECORD_ERR_SHAPE;
+
 	/* The bound BEFORE the length agreement, so that an oversized body is
 	 * reported as the sizing decision it is rather than as a shapeless
 	 * buffer. A consumer can act on BODY_TOO_LARGE -- split the statement,
@@ -131,13 +138,11 @@ fzn_record_err_t fzn_record_verify(fzn_record_t record, const fzn_sign_ops_t *si
 	return FZN_RECORD_OK;
 }
 
-fzn_record_err_t fzn_record_sign(const uint8_t issuer[FZN_PUBKEY_LEN],
-                                 const uint8_t subject[FZN_SUBJECT_LEN], uint32_t stream,
-                                 uint32_t kind, uint64_t seq,
-                                 const uint8_t prev[FZN_RECORD_ID_LEN], uint64_t issued_at,
-                                 const uint8_t *body, size_t body_len,
-                                 const fzn_sign_ops_t *sign, uint8_t *out, size_t out_cap,
-                                 size_t *out_len)
+static fzn_record_err_t sign_as(uint8_t object, const uint8_t issuer[FZN_PUBKEY_LEN],
+                                const uint8_t subject[FZN_SUBJECT_LEN], uint32_t stream, uint32_t kind,
+                                uint64_t seq, const uint8_t prev[FZN_RECORD_ID_LEN], uint64_t issued_at,
+                                const uint8_t *body, size_t body_len, const fzn_sign_ops_t *sign,
+                                uint8_t *out, size_t out_cap, size_t *out_len)
 {
 	size_t signed_len;
 
@@ -163,7 +168,7 @@ fzn_record_err_t fzn_record_sign(const uint8_t issuer[FZN_PUBKEY_LEN],
 		return FZN_RECORD_ERR_MALFORMED;
 
 	out[FZN_RECORD_OFF_VERSION] = (uint8_t)FZN_SIGNED_VERSION;
-	out[FZN_RECORD_OFF_OBJECT] = (uint8_t)FZN_OBJECT_RECORD;
+	out[FZN_RECORD_OFF_OBJECT] = object;
 	memcpy(out + FZN_RECORD_OFF_ISSUER, issuer, FZN_PUBKEY_LEN);
 	memcpy(out + FZN_RECORD_OFF_SUBJECT, subject, FZN_SUBJECT_LEN);
 	fzn_put_be32(out + FZN_RECORD_OFF_STREAM, stream);
@@ -202,6 +207,111 @@ fzn_record_err_t fzn_record_sign(const uint8_t issuer[FZN_PUBKEY_LEN],
 	*out_len = signed_len + FZN_SIG_LEN;
 
 	return FZN_RECORD_OK;
+}
+
+fzn_record_err_t fzn_record_sign(const uint8_t issuer[FZN_PUBKEY_LEN],
+                                 const uint8_t subject[FZN_SUBJECT_LEN], uint32_t stream,
+                                 uint32_t kind, uint64_t seq,
+                                 const uint8_t prev[FZN_RECORD_ID_LEN], uint64_t issued_at,
+                                 const uint8_t *body, size_t body_len,
+                                 const fzn_sign_ops_t *sign, uint8_t *out, size_t out_cap,
+                                 size_t *out_len)
+{
+	/* Nor a predecessor that is not known, which `open` refuses. */
+	if (prev && fzn_record_id_unknown(prev))
+		return FZN_RECORD_ERR_MALFORMED;
+	return sign_as((uint8_t)FZN_OBJECT_RECORD, issuer, subject, stream, kind, seq, prev, issued_at, body, body_len, sign,
+	               out, out_cap, out_len);
+}
+
+/* ---- one that says nothing is here, sec 2178 ------------------------------------ */
+
+_Static_assert(FZN_RECORD_GONE_LEN == FZN_RECORD_ROW_FZN_RECORD_GONE_SIZE_FIXED, "record layout: a gone one's body is not 40");
+_Static_assert(FZN_RECORD_BRIDGE_LEN == FZN_RECORD_ROW_FZN_RECORD_BRIDGE_SIZE_FIXED, "record layout: a bridge's body is not 48");
+
+const uint8_t FZN_RECORD_ID_UNKNOWN[FZN_RECORD_ID_LEN] = {
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+};
+
+static size_t nothing_body(uint32_t nothing)
+{
+	return nothing == FZN_RECORD_GONE ? FZN_RECORD_GONE_LEN : nothing == FZN_RECORD_BRIDGE ? FZN_RECORD_BRIDGE_LEN : 0u;
+}
+
+fzn_record_err_t fzn_record_sign_nothing(const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint32_t nothing,
+                                         uint64_t seq, const uint8_t subject[FZN_SUBJECT_LEN],
+                                         const uint8_t prev[FZN_RECORD_ID_LEN], uint64_t issued_at,
+                                         const uint8_t *body, size_t body_len, const fzn_sign_ops_t *sign,
+                                         uint8_t *out, size_t out_cap, size_t *out_len)
+{
+	if (nothing < FZN_RECORD_LOST || nothing > FZN_RECORD_BRIDGE || body_len != nothing_body(nothing))
+		return FZN_RECORD_ERR_MALFORMED;
+	return sign_as((uint8_t)FZN_OBJECT_NOTHING, issuer, subject, stream, nothing, seq, seq == 1u ? NULL : prev, issued_at,
+	               body, body_len, sign, out, out_cap, out_len);
+}
+
+int fzn_record_id(fzn_record_t r, const struct fzn_hash_ops *hash, uint8_t id[FZN_RECORD_ID_LEN])
+{
+	if (fzn_record_nothing(r) == FZN_RECORD_LOST) {
+		memcpy(id, fzn_record_subject(r), FZN_RECORD_ID_LEN);
+		return 1;
+	}
+	return hash && hash->hash && hash->hash(hash->ctx, id, FZN_RECORD_ID_LEN, r.base, r.len);
+}
+
+int fzn_record_says_same(fzn_record_t a, fzn_record_t b)
+{
+	return fzn_record_nothing(a) == fzn_record_nothing(b) && fzn_record_kind(a) == fzn_record_kind(b)
+	       && fzn_record_issued_at(a) == fzn_record_issued_at(b) && fzn_record_body_len(a) == fzn_record_body_len(b)
+	       && memcmp(fzn_record_subject(a), fzn_record_subject(b), FZN_SUBJECT_LEN) == 0
+	       && memcmp(fzn_record_body(a), fzn_record_body(b), fzn_record_body_len(a)) == 0;
+}
+
+void fzn_record_gone_write(uint64_t seq, const uint8_t before[FZN_RECORD_ID_LEN], uint8_t body[FZN_RECORD_GONE_LEN])
+{
+	uint32_t wrote = 0;
+
+	(void)fzn_record_row_fzn_record_gone_build(body, FZN_RECORD_GONE_LEN, seq, before, &wrote);
+}
+
+int fzn_record_gone_read(fzn_record_t r, uint64_t *seq, uint8_t before[FZN_RECORD_ID_LEN])
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (fzn_record_nothing(r) != FZN_RECORD_GONE || fzn_record_body_len(r) != FZN_RECORD_GONE_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)fzn_record_body(r), FZN_RECORD_GONE_LEN);
+	if (fzn_record_row_fzn_record_gone_view(&m, 0u, &v) != SITU_OK)
+		return 0;
+	*seq = fzn_record_row_fzn_record_gone_seq_get(v);
+	memcpy(before, fzn_record_row_fzn_record_gone_before_ptr(v), FZN_RECORD_ID_LEN);
+	return 1;
+}
+
+void fzn_record_bridge_write(uint64_t from, uint64_t last, const uint8_t before[FZN_RECORD_ID_LEN],
+                             uint8_t body[FZN_RECORD_BRIDGE_LEN])
+{
+	uint32_t wrote = 0;
+
+	(void)fzn_record_row_fzn_record_bridge_build(body, FZN_RECORD_BRIDGE_LEN, from, last, before, &wrote);
+}
+
+int fzn_record_bridge_read(fzn_record_t r, uint64_t *from, uint64_t *last, uint8_t before[FZN_RECORD_ID_LEN])
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (fzn_record_nothing(r) != FZN_RECORD_BRIDGE || fzn_record_body_len(r) != FZN_RECORD_BRIDGE_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)fzn_record_body(r), FZN_RECORD_BRIDGE_LEN);
+	if (fzn_record_row_fzn_record_bridge_view(&m, 0u, &v) != SITU_OK)
+		return 0;
+	*from = fzn_record_row_fzn_record_bridge_from_get(v);
+	*last = fzn_record_row_fzn_record_bridge_last_get(v);
+	memcpy(before, fzn_record_row_fzn_record_bridge_before_ptr(v), FZN_RECORD_ID_LEN);
+	return *from && *last >= *from && *last < fzn_record_seq(r);
 }
 
 /* See record.h. No `default:` label, so -Wswitch notices a code added and not

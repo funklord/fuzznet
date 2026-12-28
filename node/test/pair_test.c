@@ -3632,6 +3632,41 @@ static int roots_capture(flog_t *p, const flog_msg_t *m)
 #define SAID(what) 1
 #endif
 
+/* THE ACT BEFORE THE ONE THAT PUT THIS HOST OUT IS LOST, sec 2178: the line goes under it, at one
+ * that is here, as nothing would stand under a lost one. */
+static void test_no_line_at_a_lost_act(void)
+{
+	static struct node r, m, x;
+	static fzn_node_roots_t r_roots, m_roots;
+	static fzn_sign_monocypher_t signer;
+	fzn_sign_ops_t sign;
+	fzn_sign_seat_t seat;
+	uint8_t cut[FZN_ROOT_ACT_ID_LEN], second[FZN_RECORD_ID_LEN];
+	size_t learned = 0, dropped = 9, removals = 9;
+
+	fzn_sign_monocypher_init(&sign, &signer);
+	fzn_sign_monocypher_seat_init(&seat, &signer);
+	CHECK(node_up(&r) && node_up(&m) && node_up(&x) && roots_of(&r_roots, r.id.pubkey, &r) == FZN_NODE_ROOTS_OK
+	              && roots_of(&m_roots, r.id.pubkey, &m) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_key_create(&m_roots, &m.ops, &rng_ops, &seat, &sign) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 0, m_roots.key, NULL) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 0, x.id.pubkey, NULL) == FZN_NODE_ROOTS_OK
+	              && fzn_node_journal_head(&r.journal, r.id.pubkey, second)
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 1, x.id.pubkey, NULL) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_change(&r_roots, &r.ops, r.id.pubkey, &r.sign, 1, m_roots.key, NULL) == FZN_NODE_ROOTS_OK,
+	      "fixture: four acts of R's");
+	r.journal.own = r.id.pubkey;
+	r.journal.own_sign = &r.sign;
+	CHECK(record_put(&r.records, r.id.pubkey, FZN_NODE_JOURNAL_STREAM, 3u, second, sizeof(second))
+	              && fzn_node_journal_found_lost(&r.journal, FZN_NODE_JOURNAL_STREAM, 3u)
+	              && roots_sync(&r, &m_roots, &m, &learned) == FZN_NODE_PULL_OK && learned == 3u,
+	      "fixture: the third of them lost");
+	CHECK(fzn_node_roots_lost_cut(&m_roots, r.id.pubkey, m.id.pubkey, 0u, cut, &dropped, &removals)
+	              && memcmp(cut, second, sizeof(cut)) == 0 && dropped == 2u,
+	      "a line is drawn at an act that is lost");
+	r.journal.own = NULL;
+}
+
 /* R, the estate's genesis, adds M's root key and X, then is stolen: the thief
  * removes X and M. On M's host nothing signed brings M back. Marked by hand,
  * R falls here at the line before it removed M; M stands and acts again, and
@@ -5426,6 +5461,7 @@ int main(void)
 	test_several_roots_at_a_node(&cap);
 	test_a_node_acts_as_a_root();
 	test_a_stolen_root_marked_by_hand();
+	test_no_line_at_a_lost_act();
 	test_a_card_proves_its_root(&cap);
 	test_a_node_pairs_through_its_root_key(&cap);
 	test_confirmations_travel();

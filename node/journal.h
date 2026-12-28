@@ -32,6 +32,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "journal_lost.h"
 #include "journal_place.h"
 #include "../persist/persist.h"
 #include "../record/exchange.h"
@@ -114,8 +115,25 @@ typedef struct fzn_node_journal {
 	/* SECONDS SINCE 1970, the caller's to keep: the date a whole reading is given. And
 	 * how long one lasts, 0 for FZN_NODE_JOURNAL_WHOLE_S. */
 	uint64_t now_s, whole_s;
-	/* THIS HOST'S OWN KEY, or NULL: `fzn_node_journal_give`. */
+	/* THIS HOST'S OWN KEY, whose streams are never set back, and its signer; or NULL. */
 	const uint8_t *own;
+	const fzn_sign_ops_t *own_sign;
+	/* WHAT IS LOST, of any stream here (`node/journal_lost.h`), and the files that list and
+	 * the places are in, NULL for not kept. */
+	fzn_journal_lost_list_t lost;
+	const char *lost_path, *places_path;
+	/* RECORDS OF THIS HOST'S OWN FOUND NOT TO BE READ, counted up, and where the last were:
+	 * for the caller to say, and to ask after. */
+	uint64_t found_lost, found_at;
+	uint32_t found_stream;
+	int over; /* `fzn_node_journal_over` has something to do */
+	int bridge; /* and `fzn_node_journal_bridge` */
+	/* AN OWN STREAM THAT WENT ANOTHER WAY PAST `after`, as a build that knows nothing of
+	 * what is lost wrote over one of those and over all above it: called as it is followed,
+	 * for the caller to have it mended (`node/mend.h`), 1 where that is noted. NULL for
+	 * nobody told. */
+	int (*parted)(void *ctx, uint32_t stream, uint64_t after);
+	void *parted_ctx;
 } fzn_node_journal_t;
 
 /* RECORD `seq` OF `key`'s `stream`, as `fzn_record_store_get`, and proved by its
@@ -132,22 +150,21 @@ typedef struct fzn_node_journal_broken {
 	uint64_t seq, held; /* the record, and how far the stream was taken to go */
 } fzn_node_journal_broken_t;
 
-/* What `*broke` says: its stream is set back to the one before it; or it is this host's
- * own, and the stream goes on past it. */
+/* What `*broke` says: its stream is set back to the one before it. */
 #define FZN_NODE_JOURNAL_BROKE 1
-#define FZN_NODE_JOURNAL_BROKE_STUCK 2
 
 /* READ AGAIN what a start took from where it stood though its file had changed, `most`
  * records of it, in the order and by the checks of `fzn_node_journal_follow_stream`. A
  * record that is gone, changed or chained to another sets the stream back to the one
  * before it, as a start that read it would have: which in `*what`, and how in `*broke`.
- * How many streams are still to be read and breaks to be said, 0 when all is.
+ * How many streams are still to be read, 0 when all is.
  *
  * ONE OF THIS HOST'S OWN STREAMS (`nj->own`) IS NEVER SET BACK. It may hold what nobody
  * else does yet, a line answered `ok` a moment ago, and a number is used once: other
- * devices, this one's own rows and what is said "up to" one all go by it. So the record
- * stays broken, said once, and the stream goes on being written above it, until another
- * of the user's devices gives the record back: `fzn_node_journal_give`. */
+ * devices, this one's own rows and what is said "up to" one all go by it. So in the slot of
+ * the record that cannot be read a signed one is put that says so (`record/record.h`,
+ * FZN_RECORD_LOST), and the stream is as any from then on: read, offered, cut, taken
+ * back. Another device that has the true one gives it: `fzn_node_journal_fill`. */
 size_t fzn_node_journal_again_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
                                    int *broke);
 
@@ -159,21 +176,65 @@ size_t fzn_node_journal_again_step(fzn_node_journal_t *nj, size_t most, fzn_node
 int fzn_node_journal_slow_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
                                int *broke, size_t *read, size_t *done);
 
-/* THE `i`TH PLACE WHERE RECORDS OF THIS HOST'S OWN BROKE: `n` of them, `seq` the first. 1, or
- * 0 past the last. */
-int fzn_node_journal_broken(const fzn_node_journal_t *nj, size_t i, uint32_t *stream, uint64_t *seq, uint64_t *n);
+/* THE NEXT RUN of records lost here, of any stream, after the one `run` and `*n` say, which begin
+ * all zero: its first row, and how many follow each other. 1, or 0 past the last. */
+int fzn_node_journal_lost_next(const fzn_node_journal_t *nj, fzn_journal_lost_t *run, uint64_t *n);
 
-/* Whether record `seq` of `key`'s `stream` is one: for a reader to pass over, as nothing
- * above it waits. */
-int fzn_node_journal_broken_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
-                               uint64_t seq);
+/* THE RECORDS LOST FROM `first` ON GIVEN BACK, `bytes` as another device's answer has them, each a
+ * length of two bytes and a record, the first of number `first->seq`: any of them, whichever
+ * it has. Each is put where it stood, and `put` told; one that was put aside and lost
+ * (`first->gone`) is written anew at the end instead. How many.
+ *
+ * TAKEN IS ONLY WHAT WAS THERE: signed so, of that number, and with the id that the records
+ * on either side, or the row, say it has or names. A device with another history of the
+ * stream has others there. */
+size_t fzn_node_journal_fill(fzn_node_journal_t *nj, const fzn_journal_lost_t *first, const uint8_t *bytes, size_t len,
+                             void (*put)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq),
+                             void *ctx);
 
-/* THE `n` FROM `from` GIVEN BACK, all of them, `bytes` as another device's answer has them, each a
- * length of two bytes and a record: put where they stood.
- * 1, or 0 with nothing put, for any that is not it: not this host's own and signed so, not
- * the number that broke, or not between the records on either side of them here -- a device
- * that holds another history of the stream has others there. */
-int fzn_node_journal_give(fzn_node_journal_t *nj, uint32_t stream, uint64_t from, const uint8_t *bytes, size_t len);
+/* WHAT AN OLDER BUILD WROTE WHERE ONE IS LOST, sec 2178, written again at the stream's end. Such a
+ * build ends the stream at the record before, and writes on from there under numbers whose
+ * own records others hold: those slots then say again that theirs are lost, and are
+ * asked after as any. One place at a call: 1 with `*n` written and where in `*what`, 0 for
+ * none left or a write that would not go. For the loop to call while `nj->over`. */
+int fzn_node_journal_over(fzn_node_journal_t *nj, fzn_node_journal_broken_t *what, size_t *n);
+
+/* WHAT `rec` SAYS WRITTEN AGAIN at the end of this host's own `stream`, with its own time, unless a
+ * record from `*from` on says it already: `*wrote`. `*from` is then past it, so records
+ * written again in their order are told apart from others like them. */
+fzn_node_journal_err_t fzn_node_journal_say_again(fzn_node_journal_t *nj, uint32_t stream, uint64_t *from,
+                                                  fzn_record_t rec, int *wrote);
+
+/* ONE OF THIS HOST'S OWN THAT WAS PUT ASIDE and is lost, said at the end of `stream` as
+ * FZN_RECORD_GONE: `lost`'s number, ids and time. As `fzn_node_journal_say_again`. */
+fzn_node_journal_err_t fzn_node_journal_say_gone(fzn_node_journal_t *nj, uint32_t stream, uint64_t *from,
+                                                 const fzn_journal_lost_t *lost, int *wrote);
+
+/* THE NEXT NUMBER OF THIS HOST'S OWN `stream` is of one that is lost: `id` its own or unknown. */
+int fzn_node_journal_say_lost(fzn_node_journal_t *nj, uint32_t stream, const uint8_t id[FZN_RECORD_ID_LEN]);
+
+/* Whether every record of the stream is on the disk now, its file synced for it. */
+int fzn_node_journal_durable(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream);
+
+/* RECORD `seq` OF THIS HOST'S OWN `stream` LOOKED AT NOW, and said to be lost where it cannot be read:
+ * 1 where one or the other is in its place. */
+int fzn_node_journal_found_lost(fzn_node_journal_t *nj, uint32_t stream, uint64_t seq);
+
+/* A record that is in the store by another way than these, which may say that one is lost: listed. */
+void fzn_node_journal_lost_noted(fzn_node_journal_t *nj, fzn_record_t rec);
+
+/* The list of what is lost as it is now in its file, where that moved. 1, or 0. */
+int fzn_node_journal_lost_save(fzn_node_journal_t *nj);
+
+/* A BRIDGE (`record/record.h`) WRITTEN over each run of this host's own estate records that are lost
+ * and have none: how many. Called by the loop while `nj->bridge`, and cheap. */
+size_t fzn_node_journal_bridge(fzn_node_journal_t *nj);
+
+/* THE ID OF RECORD `seq` OF `key`'s `stream`, which the next one names: its own; what the
+ * base says, one under that; what is known of it, for one that is lost. 1, or 0 where
+ * nothing here says it. */
+int fzn_node_journal_id_at(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                           uint8_t id[FZN_RECORD_ID_LEN]);
 
 /* Whether `key`'s `stream` is still being read again. */
 int fzn_node_journal_again(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream);
@@ -396,11 +457,6 @@ fzn_node_journal_err_t fzn_node_journal_base_set(fzn_node_journal_t *nj,
 uint64_t fzn_node_journal_base_below(const fzn_node_journal_t *nj,
                                      const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
                                      uint8_t below[FZN_RECORD_ID_LEN]);
-
-/* THE ID OF RECORD `seq` OF `key`'s `stream`, which the next one names: its own, or what the
- * base says, one under that. 1, or 0 where nothing here says it. */
-int fzn_node_journal_id_at(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
-                           uint8_t id[FZN_RECORD_ID_LEN]);
 
 /* A STREAM OF THIS NODE'S OWN TAKEN BACK to end at `after`, sec 1764: the
  * records above it let go, and the next written or pulled follows the one
