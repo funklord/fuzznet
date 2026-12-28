@@ -133,6 +133,12 @@ def phase_b(prog, socks, gid, subs):
 	expect(socks["b"], "b", "set message cy read %s" % theirs, "ok")
 	until("b: A was not told by when B read it: %r" % cli(prog, socks["a"], ["message-who", "--to", "anna", "--id", mine]),
 	      TOLD_WITHIN, lambda: re.fullmatch(r"read: anna by \S+Z\n", cli(prog, socks["a"], ["message-who", "--to", "anna", "--id", mine])))
+	# DELETED HERE, there is no line to ask about.
+	expect(socks["a"], "a", "remove message anna here out %s" % mine, "ok")
+	r = subprocess.run([prog, "message-who", "--to", "anna", "--id", mine, "--node-socket", socks["a"]],
+	                   capture_output=True, timeout=30)
+	if r.returncode == 0 or b"no line of that conversation has that id" not in r.stdout + r.stderr:
+		raise failed("b: of a line A deleted, A says %r %r" % (r.stdout, r.stderr))
 	print("livecheck: b: B's reading told at A, read by 1 by name and by id, and who and by when; one to one too")
 
 
@@ -163,6 +169,17 @@ def phase_n(prog, socks, gid, roots):
 	said = cli(prog, socks["b"], ["message-named"])
 	if "no unread line names you" not in said:
 		raise failed("n: B read the line, and message-named says %r" % said)
+	# DELETED FOR B ALONE, sec 2158: it names them no more, and stands at A.
+	cli(prog, socks["a"], ["group-send", "--group", "crew", "--text", "@anna again"])
+	line_id = until("n: B was not named again", TOLD_WITHIN, lambda: line_of(prog, socks["b"], "@you again", gid)).split()[0]
+	if not cli(prog, socks["b"], ["message-named"]).startswith(line_id + " @"):
+		raise failed("n: fixture: B is not told of the second line")
+	expect(socks["b"], "b", "remove message @%s here in %s" % (gid, line_id), "ok")
+	said = cli(prog, socks["b"], ["message-named"])
+	if "no unread line names you" not in said:
+		raise failed("n: B deleted the line, and message-named says %r" % said)
+	if not line_of(prog, socks["a"], "@anna again", "crew"):
+		raise failed("n: a line B deleted for themselves went at A")
 	# WHO IS NAMED UNKNOWN TO A READER: B's word for them, and their key.
 	cli(prog, socks["b"], ["group-send", "--group", gid, "--text", "@dan yes"])
 	until("n: D was not named by B", TOLD_WITHIN, lambda: line_of(prog, socks["d"], "@you yes", gid))

@@ -2439,6 +2439,50 @@ static void test_lines_that_name_this_user(void)
 	      "a line read still named this user");
 }
 
+/* A LINE THAT NAMED THIS USER, AND WENT, sec 2156: deleted for them, faded away or
+ * cleared, it is neither listed nor counted; the next one is. */
+static void test_a_line_that_named_this_user_let_go(void)
+{
+	static uint8_t me[FZN_PUBKEY_LEN];
+	static const uint8_t *user = me;
+	uint8_t group[FZN_PUBKEY_LEN];
+	fzn_message_term_t t = { 0 };
+	size_t gone = 0;
+
+	setup();
+	device_up(&S, 0x66);
+	host_up(&S, &S);
+	memset(me, 0x5e, sizeof(me));
+	memset(group, 0x9c, sizeof(group));
+	S.nm.user = &user;
+	S.nm.tells_named = names_tell;
+	names_told = 1;
+	t.since = clock_ms;
+	t.seconds = 86400u;
+	CHECK(fzn_node_group_rename(&S.store_ops, group, "crew", 4u) == FZN_CONTACT_OK
+	              && named_in(group, 0x11, "@nabs one", 0, 5, me, 1000u) && named_in(group, 0x12, "@nabs two", 0, 5, me, 2000u)
+	              && named_in(group, 0x13, "@nabs three", 0, 5, me, 43200000u)
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 3 0 "),
+	      "fixture: three lines naming this user");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "remove message @crew here in 12121212121212121212121212121212") && replied("ok")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 2 0 ") && !strstr(reply, ",1212")
+	              && strstr(reply, ",1111") && strstr(reply, ",1313")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message unread") && strstr(reply, ",2,0"),
+	      "a line deleted for this user still named them, or was unread");
+	CHECK(fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone) == 0 && !gone, "fixture: the term is known");
+	clock_ms += 86400000u + 60000u;
+	CHECK(fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone) == 0 && gone == 1u
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 1 0 ") && strstr(reply, ",1313")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message unread") && strstr(reply, ",1,0"),
+	      "a line that faded away still named this user, or was unread");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "remove message @crew here all") && replied("ok")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 0 0"),
+	      "a cleared group still named this user");
+	CHECK(named_in(group, 0x14, "@nabs four", 0, 5, me, 1000u) && verb(&S, FZN_ORIGIN_SAME_USER, "list message named")
+	              && replied("ok 1 0 ") && strstr(reply, ",1414"),
+	      "after a clear, a new line that names this user was not said");
+}
+
 /* THE ONE SEARCH HERE, sec 1287: `list search` over the lines and the
  * contacts -- a reply found by its own words and not the line it names, a
  * reaction not at all, a contact by name, one store asked alone, a page
@@ -3681,6 +3725,7 @@ int main(void)
 	test_how_long_lines_stay();
 	test_a_line_taken_back_across();
 	test_lines_that_name_this_user();
+	test_a_line_that_named_this_user_let_go();
 	test_the_search_here();
 	test_a_delivery_cut_at_every_save();
 	test_a_host_that_keeps_none_refuses();

@@ -4100,6 +4100,41 @@ static void test_a_fade_is_heard_and_gone_on_with(void)
 	deep_clear();
 }
 
+/* WHAT IS UNREAD, where lines went: deleted, cleared or faded, sec 2156. The line
+ * this user had read to goes like any other, and what they read before it is not
+ * new again for that. */
+static void test_the_unread_without_lines_let_go(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	fzn_message_term_t t = { 0 };
+
+	setup_two();
+	id_of(id, 2u);
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "read") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "read to")
+	              && write_line(&A, X, FZN_MESSAGE_IN, 3u, "new") && write_line(&A, X, FZN_MESSAGE_IN, 4u, "newer")
+	              && fzn_messages_read_up_to(&A.m, X, id) == FZN_MESSAGES_OK && unread_of(&A) == 2u,
+	      "fixture: read to the second of four");
+	CHECK(let_go_n(&A, FZN_MESSAGE_IN, 2u) && unread_of(&A) == 2u, "the line read to let go, what was read before it was new again");
+	steps(&A);
+	CHECK(unread_of(&A) == 2u && let_go_n(&A, FZN_MESSAGE_IN, 3u) && unread_of(&A) == 1u,
+	      "the line read to erased, what was read before it was new again, or a line let go was counted");
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && unread_of(&A) == 0u
+	              && write_line(&A, X, FZN_MESSAGE_IN, 5u, "after it") && unread_of(&A) == 1u,
+	      "a cleared conversation had lines unread, or one after it was not");
+	steps(&A);
+	t.since = clock_ms;
+	t.seconds = 86400u;
+	id_of(id, 6u);
+	CHECK(unread_of(&A) == 1u && write_line(&A, X, FZN_MESSAGE_IN, 6u, "for a day")
+	              && fzn_messages_read_up_to(&A.m, X, id) == FZN_MESSAGES_OK && faded_of(&A, &t, 1u) == 0u,
+	      "fixture: read to a line that stays a day");
+	clock_ms += 43200000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 7u, "half a day on"), "fixture: a later one");
+	clock_ms += 43200000u;
+	CHECK(faded_of(&A, &t, 1u) >= 1u && !rows_hold(&A, "for a day") && rows_hold(&A, "half a day on") && unread_of(&A) == 1u,
+	      "the line read to faded away, what was read before it was new again");
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -4168,6 +4203,7 @@ int main(void)
 	test_pages_after_a_place();
 	test_lines_told_again();
 	test_a_line_let_go();
+	test_the_unread_without_lines_let_go();
 	test_let_go_before_it_is_sent();
 	test_let_go_is_gone_on_with();
 	test_a_line_taken_back_is_handed_on_no_more();

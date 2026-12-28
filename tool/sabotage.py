@@ -41234,6 +41234,20 @@ SABOTAGES = [
 		'\n\t\t    || !stored_load(',
 		'a line this user deleted is taken for one read later, and who read the last is said later; messages_test -- sec 2157',
 	),
+	(
+		'named-line-let-go-counted',
+		'messages/messages.c',
+		'\t\tif (entry_let_go(m, contact, &e) || seen_before(n_seen, e.direction, contact, e.id))\n\t\t\tcontinue;\n\t\tif (n_seen >= FZN_MESSAGES_WALK_MAX) {',
+		'\t\tif (seen_before(n_seen, e.direction, contact, e.id))\n\t\t\tcontinue;\n\t\tif (n_seen >= FZN_MESSAGES_WALK_MAX) {',
+		'a line deleted, cleared or faded still counts as unread and names this user; messages_test, node messages_test -- sec 2156',
+	),
+	(
+		'unread-read-line-let-go',
+		'messages/messages.c',
+		'\t\tif (has_read && memcmp(e.id, read_id, FZN_MESSAGE_ID_LEN) == 0)\n\t\t\treturn FZN_MESSAGES_OK;\n\t\tif (entry_let_go',
+		'\t\tif (has_read && !entry_let_go(m, contact, &e) && memcmp(e.id, read_id, FZN_MESSAGE_ID_LEN) == 0)\n\t\t\treturn FZN_MESSAGES_OK;\n\t\tif (entry_let_go',
+		'the line read to deleted, everything read before it is unread again; messages_test -- sec 2156',
+	),
 ]
 
 

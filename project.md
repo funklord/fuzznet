@@ -108557,7 +108557,8 @@ each with whether to tell them though the group is muted: `message/named`, on un
 host that notifies does so for a group where it is not `muted`, or is `named`, and
 `unread_total` counts such lines. On the row the count reads `@3`. An open group with unread lines
 that name this user has a button to them, oldest first, and one that comes in while they read
-further up joins it. A line to one contact names nobody: a mark there would be a way round the
+further up joins it. A line that is deleted for this user, cleared or gone after its time leaves the
+list, the count and the button with it (secs 2158 to 2160). A line to one contact names nobody: a mark there would be a way round the
 mute on that contact.
 
 **As it is typed**, an `@` shows the members above the line, narrowed by the start of any word of
@@ -108582,12 +108583,12 @@ sanitizers: 241172 checks. Live, three hosts: B, with the group muted, is told; 
 know D, reads B's `@dan` as `@dan (KEY)`, and D reads `@you`.
 
 **Tests:** `names_test`, the schema's vectors, `messages_test` (the node's listing by verb and in
-binary, a page, one read, a stranger's name, search), `rpc_test`, `conversation_view_test` (the
+binary, a page, one read, one deleted, faded and cleared, a stranger's name, search), `rpc_test`, `conversation_view_test` (the
 members offered, taken and put away at 320 px, two in one line, the way to where one is named),
 `conversations_view_test`; `live_group_reading` n. Sabotage, each built and run by hand:
 `names-offset-mid-letter`, `names-offset-past-words`, `names-stranger-as-known`,
 `named-by-a-contact`, `named-muted-not-told`, `search-finds-name-marks`, `rpc-names-one-gone`,
-`gui-naming-asked-late`, `gui-names-escape-forgotten`, `gui-named-muted-uncounted`.
+`named-line-let-go-counted`, `unread-read-line-let-go`, `gui-naming-asked-late`, `gui-names-escape-forgotten`, `gui-named-muted-uncounted`.
 
 **Left:** a line changed to name somebody more tells nobody, since an edit is no unread line. A
 search's hit shows the writer's word. A host that notifies has to ask `named` beside `muted`
