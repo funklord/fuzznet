@@ -112,12 +112,12 @@ static flog_t the_log;
 
 static void put(const char *rel, size_t n, unsigned seed)
 {
-	static uint8_t buf[1u << 20];
+	static uint8_t buf[2000000];
 	int fd = open(at(rel), O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
 	for (size_t i = 0; i < n && i < sizeof(buf); i++)
 		buf[i] = (uint8_t)(seed * 131u + i * 7u + (i >> 9) * seed);
-	if (fd < 0 || write(fd, buf, n) != (ssize_t)n)
+	if (fd < 0 || n > sizeof(buf) || write(fd, buf, n) != (ssize_t)n)
 		fprintf(stderr, "  fixture: could not write %s\n", rel);
 	if (fd >= 0)
 		(void)close(fd);
