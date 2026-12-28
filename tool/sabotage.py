@@ -615,6 +615,13 @@ SABOTAGES = [
 		"live_call u only: a call whose window died stands for as long as its host does -- sec 2151",
 	),
 	(
+		"call-silence-below-nought",
+		"node/daemon.c",
+		"\tnow = mono_ms();\n\tfor (i = 0; i < live_kept_cap; i++) {\n",
+		"\tnow = mono_ms() - 3u;\n\tfor (i = 0; i < live_kept_cap; i++) {\n",
+		"live_call u only: the clock read before a window's call is stamped ends it at random -- sec 2151",
+	),
+	(
 		"call-never-carried-ended",
 		"node/daemon.c",
 		"\t\tif (!k->used || !k->client_ms || k->has_sibling",

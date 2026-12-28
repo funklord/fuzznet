@@ -37572,6 +37572,14 @@ static void live_client_here(const uint8_t call[FZN_LIVE_CALL_LEN])
 {
 	struct live_kept *k = kept_of(call, 1);
 
+#ifdef FZN_TEST_FAULTS
+	/* THE CLOCK MOVED ON before the stamp, always, where asked (sec 2151). */
+	if (FZN_TUNE("CLIENT_STAMP_LATE_MS", 0u, 100u)) {
+		const struct timespec late = { 0, (long)FZN_TUNE("CLIENT_STAMP_LATE_MS", 0u, 100u) * 1000000L };
+
+		(void)nanosleep(&late, NULL);
+	}
+#endif
 	if (k)
 		k->client_ms = mono_ms();
 }
@@ -45587,13 +45595,17 @@ static void live_end(fzn_live_call_t *c, const char *why)
  * devices has its client there. */
 static void live_clients_tend(void)
 {
-	const uint64_t now = mono_ms(), most = FZN_TUNE("CLIENT_GONE_MS", FZND_LIVE_CLIENT_GONE_MS, 600000u);
+	const uint64_t most = FZN_TUNE("CLIENT_GONE_MS", FZND_LIVE_CLIENT_GONE_MS, 600000u);
+	uint64_t now;
 	uint8_t word[FZN_LIVE_HEAD_LEN];
 	size_t i, m, n;
 
 	for (i = 0; i < n_media_channels; i++)
 		if (fzn_live_find(&node_calls, media_channels[i]->call))
 			live_client_here(media_channels[i]->call);
+	/* READ AFTER THE STAMPS: one read before them was a millisecond behind now and
+	 * then, and the call's silence, below nought, a time past every limit. */
+	now = mono_ms();
 	for (i = 0; i < live_kept_cap; i++) {
 		struct live_kept *k = &live_kept[i];
 		fzn_live_call_t *c;

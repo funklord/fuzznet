@@ -715,11 +715,13 @@ def main(argv):
 			print("livecheck: i2: B stopped in a call, A ended it as gone after %.1f s"
 			      % (time.monotonic() - began))
 			os.environ["FZN_TUNE_CLIENT_GONE_MS"] = "6000"
+			os.environ["FZN_TUNE_CLIENT_STAMP_LATE_MS"] = "3"
 			try:
 				started["b"] = daemon(run, "b", dirs["b"], socks["b"],
 				                      extra=["--udp-port=" + port["b"]])
 			finally:
 				del os.environ["FZN_TUNE_CLIENT_GONE_MS"]
+				del os.environ["FZN_TUNE_CLIENT_STAMP_LATE_MS"]
 
 			# u: A WINDOW GONE FROM A CALL ITS HOST STILL ANSWERS FOR, sec 2151.
 			def up_at_both(why):
@@ -736,6 +738,13 @@ def main(argv):
 				ask(socks["b"], "list frame %s" % rung[1])
 				time.sleep(1.0)
 			up_at_both("B's client read it each second for 9 s")
+			# HELD AND NOTHING SENT: each pass stamps it, the clock moving on in between.
+			held = media_open(socks["b"], rung[1])
+			try:
+				time.sleep(9.0)
+				up_at_both("B's window held its media channel for 9 s")
+			finally:
+				held.close()
 			began = time.monotonic()
 			until("u: B's window gone, the call still stood after 20 s",
 			      lambda: rung[1] not in calls(socks["b"]) and rung[1] not in calls(socks["a"]), 20.0)

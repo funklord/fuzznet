@@ -107019,6 +107019,15 @@ whether it is there -- it says so already, fifty times a second.
 is over at both ends within the time (6 s there) of its last read, `unattended` at B and `hung-up` at
 A. Sabotage: `call-client-gone-unended`, `call-never-carried-ended`, `call-reader-uncounted` (u only).
 
+**Mended 2026-12-28,** found by fuzzypickles on the day it was pushed: a call carried by a window was
+ended within seconds, four times in five on a busy machine, "for 18446744073709551615 ms". The pass
+read the clock, then stamped each held channel with a read of its own; a millisecond between the two
+made the silence -1. The clock is read after the stamps. Phase u had no media channel, which is what
+every window has: it holds one now, for 9 s, with the clock moved on 3 ms before each stamp
+(`FZN_TUNE_CLIENT_STAMP_LATE_MS`). Of `node/daemon.c`'s other functions that read the clock and then
+call one that stamps a row with it, none takes the one from the other. Sabotage:
+`call-silence-below-nought`.
+
 **Left:** a window that hangs without dying keeps its media channel open, and so its call, until enough comes
 in on the channel to fill it, when it is closed as fallen behind.
 
