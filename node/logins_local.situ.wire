@@ -132,61 +132,61 @@ struct message size=2..465
   @0x0001   1         op         op
   @0x0002   0..463    variant    body
   body switch: op
-  body case 128: logins logins_ask
-  body case 129: login_row login_row
-  body case 130: login_set login_set
-  body case 131: login_remove login_remove
-  body case 132: password password_ask
-  body case 133: password_state principal_ask
-  body case 134: password_row password_row
-  body case 135: visit visit_ask
-  body case 136: visit_row visit_row
-  body case 137: visit_leave host_ask
-  body case 138: visitor_out principal_ask
-  body case 139: visited_name visited_name
-  body case 140: visited_forget host_ask
-  body case 141: where nothing
-  body case 142: where_row where_row
-  body case 143: rule_default nothing
-  body case 144: rule_default_row rule_default_row
-  body case 145: rule_default_set rule_default_set
-  body case 146: rule_remove id_ask
-  body case 147: member_add member_add
-  body case 148: id_row id_row
-  body case 149: member_remove id_ask
-  body case 150: certificates nothing
-  body case 151: certificate_row certificate_row
-  body case 152: certificate_set certificate_row
-  body case 153: certificate_out certificate_out
-  body case 154: authorities logins_ask
-  body case 155: authority_row authority_row
-  body case 156: grant grant
-  body case 157: login_ask login_ask
-  body case 158: login_answer login_answer
-  body case 159: form_set form_set
-  body case 160: visit_who nothing
-  body case 161: visit_who_row visit_who_row
-  body case 162: visit_why visit_why
-  body case 163: why_row why_row
-  body case 164: rules nothing
-  body case 165: rule_row rule_row
-  body case 166: rule_add rule_add
-  body case 167: members nothing
-  body case 168: member_row member_row
-  body case 180: door_value door_ask
-  body case 181: door_value_row door_value_row
-  body case 182: door_value_set door_value_set
-  body case 183: my_code visit_code_ask
-  body case 184: my_code_row visit_code_row
-  body case 185: visitors nothing
-  body case 186: visitor_row visitor_row
-  body case 187: visited nothing
-  body case 188: visited_row visited_row
-  body case 189: subjects nothing
-  body case 190: subject_row subject_row
-  body case 191: visits nothing
-  body case 192: visit_state_row visit_state_row
-  body case 193: subjects_of principal_ask
+  body case 128: logins logins_ask -
+  body case 129: login_row login_row -
+  body case 130: login_set login_set -
+  body case 131: login_remove login_remove -
+  body case 132: password password_ask -
+  body case 133: password_state principal_ask -
+  body case 134: password_row password_row -
+  body case 135: visit visit_ask -
+  body case 136: visit_row visit_row -
+  body case 137: visit_leave host_ask -
+  body case 138: visitor_out principal_ask -
+  body case 139: visited_name visited_name -
+  body case 140: visited_forget host_ask -
+  body case 141: where nothing -
+  body case 142: where_row where_row -
+  body case 143: rule_default nothing -
+  body case 144: rule_default_row rule_default_row -
+  body case 145: rule_default_set rule_default_set -
+  body case 146: rule_remove id_ask -
+  body case 147: member_add member_add -
+  body case 148: id_row id_row -
+  body case 149: member_remove id_ask -
+  body case 150: certificates nothing -
+  body case 151: certificate_row certificate_row -
+  body case 152: certificate_set certificate_row -
+  body case 153: certificate_out certificate_out -
+  body case 154: authorities logins_ask -
+  body case 155: authority_row authority_row -
+  body case 156: grant grant -
+  body case 157: login_ask login_ask -
+  body case 158: login_answer login_answer -
+  body case 159: form_set form_set -
+  body case 160: visit_who nothing -
+  body case 161: visit_who_row visit_who_row -
+  body case 162: visit_why visit_why -
+  body case 163: why_row why_row -
+  body case 164: rules nothing -
+  body case 165: rule_row rule_row -
+  body case 166: rule_add rule_add -
+  body case 167: members nothing -
+  body case 168: member_row member_row -
+  body case 180: door_value door_ask -
+  body case 181: door_value_row door_value_row -
+  body case 182: door_value_set door_value_set -
+  body case 183: my_code visit_code_ask -
+  body case 184: my_code_row visit_code_row -
+  body case 185: visitors nothing -
+  body case 186: visitor_row visitor_row -
+  body case 187: visited nothing -
+  body case 188: visited_row visited_row -
+  body case 189: subjects nothing -
+  body case 190: subject_row subject_row -
+  body case 191: visits nothing -
+  body case 192: visit_state_row visit_state_row -
+  body case 193: subjects_of principal_ask -
   body case default: error
 
 struct nothing size=0

@@ -107,41 +107,41 @@ struct message size=2..1103
   @0x0001   1         op         op
   @0x0002   0..1101   variant    body
   body switch: op
-  body case 130: hostups nothing
-  body case 131: hostup_row hostup_row
-  body case 132: losts nothing
-  body case 133: lost_row lost_row
-  body case 134: lost_mark lost_mark
-  body case 135: lost_found lost_found
-  body case 136: lost_told_row lost_told_row
-  body case 137: alarms nothing
-  body case 138: alarm_row alarm_row
-  body case 139: relay nothing
-  body case 140: relay_row relay_row
-  body case 141: relay_peer_row relay_peer_row
-  body case 142: addresses probe_ask
-  body case 143: address_head_row address_head_row
-  body case 144: address_row address_row
-  body case 145: lan probe_ask
-  body case 146: lan_head_row lan_head_row
-  body case 147: lan_row lan_row
-  body case 148: sibling_address sibling_address
-  body case 149: store nothing
-  body case 150: store_row store_row
-  body case 151: nameds nothing
-  body case 152: named_row named_row
-  body case 153: log log_ask
-  body case 154: log_head_row log_head_row
-  body case 155: log_row log_row
-  body case 156: rings nothing
-  body case 157: ring_row ring_row
-  body case 158: ring_start ring_ask
-  body case 159: ring_stop ring_ask
-  body case 160: ring_end nothing
-  body case 161: ring_take ring_take
-  body case 162: ring_bar ring_ask
-  body case 163: ring_allow ring_ask
-  body case 164: ring_insist ring_ask
+  body case 130: hostups nothing -
+  body case 131: hostup_row hostup_row -
+  body case 132: losts nothing -
+  body case 133: lost_row lost_row -
+  body case 134: lost_mark lost_mark -
+  body case 135: lost_found lost_found -
+  body case 136: lost_told_row lost_told_row -
+  body case 137: alarms nothing -
+  body case 138: alarm_row alarm_row -
+  body case 139: relay nothing -
+  body case 140: relay_row relay_row -
+  body case 141: relay_peer_row relay_peer_row -
+  body case 142: addresses probe_ask -
+  body case 143: address_head_row address_head_row -
+  body case 144: address_row address_row -
+  body case 145: lan probe_ask -
+  body case 146: lan_head_row lan_head_row -
+  body case 147: lan_row lan_row -
+  body case 148: sibling_address sibling_address -
+  body case 149: store nothing -
+  body case 150: store_row store_row -
+  body case 151: nameds nothing -
+  body case 152: named_row named_row -
+  body case 153: log log_ask -
+  body case 154: log_head_row log_head_row -
+  body case 155: log_row log_row -
+  body case 156: rings nothing -
+  body case 157: ring_row ring_row -
+  body case 158: ring_start ring_ask -
+  body case 159: ring_stop ring_ask -
+  body case 160: ring_end nothing -
+  body case 161: ring_take ring_take -
+  body case 162: ring_bar ring_ask -
+  body case 163: ring_allow ring_ask -
+  body case 164: ring_insist ring_ask -
   body case default: error
 
 struct named_row size=67..127

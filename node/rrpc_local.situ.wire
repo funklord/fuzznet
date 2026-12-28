@@ -45,11 +45,11 @@ struct message size=2..
   @0x0001   1         op         op
   @0x0002   0..       variant    body
   body switch: op
-  body case 74: ask_wide ask_wide
-  body case 128: call call
-  body case 129: part part
-  body case 130: call_at call_at
-  body case 131: say say
+  body case 74: ask_wide ask_wide -
+  body case 128: call call -
+  body case 129: part part -
+  body case 130: call_at call_at -
+  body case 131: say say -
   body case default: error
 
 struct part size=0..

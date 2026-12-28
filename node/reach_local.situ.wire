@@ -53,15 +53,15 @@ struct message size=2..250
   @0x0001   1         op         op
   @0x0002   0..248    variant    body
   body switch: op
-  body case 128: legs nothing
-  body case 129: legs_summary legs_summary
-  body case 130: leg_row leg_row
-  body case 131: versions versions_ask
-  body case 132: version_page version_page
-  body case 133: version_row version_row
-  body case 134: partials versions_ask
-  body case 135: partial_page partial_page
-  body case 136: partial_row partial_row
+  body case 128: legs nothing -
+  body case 129: legs_summary legs_summary -
+  body case 130: leg_row leg_row -
+  body case 131: versions versions_ask -
+  body case 132: version_page version_page -
+  body case 133: version_row version_row -
+  body case 134: partials versions_ask -
+  body case 135: partial_page partial_page -
+  body case 136: partial_row partial_row -
   body case default: error
 
 struct nothing size=0

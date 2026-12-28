@@ -47,5 +47,5 @@ struct fzn_entry_record size=55..4672 access=Sequential mutate=Shifting address=
   fzn_entry_record.causes[].pid          offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   fzn_entry_record.causes[].start_ms     offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   fzn_entry_record.causes[].position     offset=Dynamic size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  fzn_entry_record.text_len              offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  fzn_entry_record.text                  offset=Dynamic size=Bounded(0, 4096) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  fzn_entry_record.text_len              offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic access=Sequential address=Unstable
+  fzn_entry_record.text                  offset=Dynamic size=Bounded(0, 4096) align=Unaligned repr=MemoryIdentical atomic=AtomicWord access=Sequential mutate=Shifting address=Unstable

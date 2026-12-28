@@ -32,9 +32,9 @@ struct message size=2..172
   @0x0001   1         op         op
   @0x0002   0..170    variant    body
   body switch: op
-  body case 128: transfers nothing
-  body case 129: family_row family_row
-  body case 130: transfer_row transfer_row
+  body case 128: transfers nothing -
+  body case 129: family_row family_row -
+  body case 130: transfer_row transfer_row -
   body case default: error
 
 struct nothing size=0

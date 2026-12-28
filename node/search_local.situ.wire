@@ -69,12 +69,12 @@ struct message size=6..1585
   @0x0001   1         op         op
   @0x0002   4..1583   variant    body
   body switch: op
-  body case 128: list local_ask
-  body case 129: fetch local_ask
-  body case 130: get which
-  body case 131: page page
-  body case 132: hit hit
-  body case 133: fetched fetched
+  body case 128: list local_ask -
+  body case 129: fetch local_ask -
+  body case 130: get which -
+  body case 131: page page -
+  body case 132: hit hit -
+  body case 133: fetched fetched -
   body case default: error
 
 struct page size=6

@@ -36,36 +36,36 @@ struct fzn_persist_blob size=2..
   @0x0001   1         fzn_persist_tag tag
   @0x0002   0..       variant    body
   body switch: tag
-  body case 1: trust fzn_persist_trust_body
-  body case 2: secret fzn_persist_secret_body
-  body case 3: peer fzn_persist_peer_body
-  body case 4: chain fzn_persist_chain_body
-  body case 5: node_peer fzn_persist_node_peer_body
-  body case 6: identity fzn_persist_identity_body
-  body case 7: pairing fzn_persist_pairing_body
-  body case 8: revocation fzn_persist_revocation_body
-  body case 9: vote fzn_persist_vote_body
-  body case 11: root_add fzn_persist_root_add_body
-  body case 12: root_remove fzn_persist_root_remove_body
-  body case 13: own_root fzn_persist_own_root_body
-  body case 14: admin_confirm fzn_persist_admin_confirm_body
-  body case 15: own_admin fzn_persist_own_admin_body
-  body case 16: quorum_set fzn_persist_quorum_set_body
-  body case 17: note fzn_persist_note_body
-  body case 19: note_purge fzn_persist_note_purge_body
-  body case 20: note_partner fzn_persist_note_partner_body
-  body case 21: contact fzn_persist_contact_body
-  body case 22: note_share fzn_persist_note_share_body
-  body case 23: shared_note fzn_persist_shared_note_body
-  body case 24: received_share fzn_persist_received_share_body
-  body case 26: log_rule fzn_persist_log_rule_body
-  body case 27: retention_set fzn_persist_retention_set_body
-  body case 28: admin_retention fzn_persist_admin_retention_body
-  body case 29: roster fzn_persist_roster_body
-  body case 30: file_share fzn_persist_file_share_body
-  body case 31: succession fzn_persist_succession_body
-  body case 32: note_purged fzn_persist_note_purged_body
-  body case 33: note_wrap fzn_persist_note_wrap_body
+  body case 1: trust fzn_persist_trust_body -
+  body case 2: secret fzn_persist_secret_body -
+  body case 3: peer fzn_persist_peer_body -
+  body case 4: chain fzn_persist_chain_body -
+  body case 5: node_peer fzn_persist_node_peer_body -
+  body case 6: identity fzn_persist_identity_body -
+  body case 7: pairing fzn_persist_pairing_body -
+  body case 8: revocation fzn_persist_revocation_body -
+  body case 9: vote fzn_persist_vote_body -
+  body case 11: root_add fzn_persist_root_add_body -
+  body case 12: root_remove fzn_persist_root_remove_body -
+  body case 13: own_root fzn_persist_own_root_body -
+  body case 14: admin_confirm fzn_persist_admin_confirm_body -
+  body case 15: own_admin fzn_persist_own_admin_body -
+  body case 16: quorum_set fzn_persist_quorum_set_body -
+  body case 17: note fzn_persist_note_body -
+  body case 19: note_purge fzn_persist_note_purge_body -
+  body case 20: note_partner fzn_persist_note_partner_body -
+  body case 21: contact fzn_persist_contact_body -
+  body case 22: note_share fzn_persist_note_share_body -
+  body case 23: shared_note fzn_persist_shared_note_body -
+  body case 24: received_share fzn_persist_received_share_body -
+  body case 26: log_rule fzn_persist_log_rule_body -
+  body case 27: retention_set fzn_persist_retention_set_body -
+  body case 28: admin_retention fzn_persist_admin_retention_body -
+  body case 29: roster fzn_persist_roster_body -
+  body case 30: file_share fzn_persist_file_share_body -
+  body case 31: succession fzn_persist_succession_body -
+  body case 32: note_purged fzn_persist_note_purged_body -
+  body case 33: note_wrap fzn_persist_note_wrap_body -
   body case default: error
 
 struct fzn_persist_chain_body size=40

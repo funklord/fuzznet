@@ -26,10 +26,10 @@ struct message size=2..
   @0x0001   1         u8         share
   @0x0002   0..       variant    body
   body switch: kind
-  body case 1: state state
-  body case 2: tile tile
-  body case 3: seen seen
-  body case 4: over nothing
+  body case 1: state state -
+  body case 2: tile tile -
+  body case 3: seen seen -
+  body case 4: over nothing -
   body case default: error
 
 struct nothing size=0

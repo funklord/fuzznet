@@ -120,51 +120,51 @@ struct message size=2..2138
   @0x0001   1         op         op
   @0x0002   0..2136   variant    body
   body switch: op
-  body case 128: library nothing
-  body case 129: library_row library_row
-  body case 130: library_file library_file
-  body case 131: file file
-  body case 132: file_row file_row
-  body case 133: remove file
-  body case 134: share share
-  body case 135: shares file
-  body case 136: share_row share_row
-  body case 137: catalog_add catalog_add
-  body case 138: tags file
-  body case 139: tags_page tags_page
-  body case 140: tags_done tags_done
-  body case 141: music nothing
-  body case 142: music_row music_row
-  body case 143: photos nothing
-  body case 144: photo_row photo_row
-  body case 145: sound file
-  body case 146: sound_page tags_page
-  body case 147: sound_done sound_done
-  body case 148: music_file library_file
-  body case 149: put_cancel put_cancel
-  body case 150: word word
-  body case 151: keep keep
-  body case 152: duplicates nothing
-  body case 153: duplicates_row duplicates_row
-  body case 154: fetch_at fetch_at
-  body case 155: shared_with shared_with
-  body case 156: shared_file shared_file
-  body case 157: holders file
-  body case 158: holder_row holder_row
-  body case 159: dup_groups dup_from
-  body case 160: dup_member dup_member
-  body case 161: dup_copies dup_from
-  body case 162: dup_copy_row dup_copy_row
-  body case 170: fetch fetch
-  body case 171: put_begin put_ask
-  body case 172: put_id put_id
-  body case 173: put_poll put_poll
-  body case 174: put_state put_state
-  body case 175: put put_ask
-  body case 176: put_done put_done
-  body case 177: export_part export_part
-  body case 178: reference reference
-  body case 179: reference_row reference_row
+  body case 128: library nothing -
+  body case 129: library_row library_row -
+  body case 130: library_file library_file -
+  body case 131: file file -
+  body case 132: file_row file_row -
+  body case 133: remove file -
+  body case 134: share share -
+  body case 135: shares file -
+  body case 136: share_row share_row -
+  body case 137: catalog_add catalog_add -
+  body case 138: tags file -
+  body case 139: tags_page tags_page -
+  body case 140: tags_done tags_done -
+  body case 141: music nothing -
+  body case 142: music_row music_row -
+  body case 143: photos nothing -
+  body case 144: photo_row photo_row -
+  body case 145: sound file -
+  body case 146: sound_page tags_page -
+  body case 147: sound_done sound_done -
+  body case 148: music_file library_file -
+  body case 149: put_cancel put_cancel -
+  body case 150: word word -
+  body case 151: keep keep -
+  body case 152: duplicates nothing -
+  body case 153: duplicates_row duplicates_row -
+  body case 154: fetch_at fetch_at -
+  body case 155: shared_with shared_with -
+  body case 156: shared_file shared_file -
+  body case 157: holders file -
+  body case 158: holder_row holder_row -
+  body case 159: dup_groups dup_from -
+  body case 160: dup_member dup_member -
+  body case 161: dup_copies dup_from -
+  body case 162: dup_copy_row dup_copy_row -
+  body case 170: fetch fetch -
+  body case 171: put_begin put_ask -
+  body case 172: put_id put_id -
+  body case 173: put_poll put_poll -
+  body case 174: put_state put_state -
+  body case 175: put put_ask -
+  body case 176: put_done put_done -
+  body case 177: export_part export_part -
+  body case 178: reference reference -
+  body case 179: reference_row reference_row -
   body case default: error
 
 struct music_row size=71..2136

@@ -126,51 +126,51 @@ struct message size=2..8100
   @0x0001   1         op         op
   @0x0002   0..8098   variant    body
   body switch: op
-  body case 128: notes notes
-  body case 129: note_row note_row
-  body case 130: stamp nothing
-  body case 131: stamp_row stamp_row
-  body case 132: shares nothing
-  body case 133: share_row share_row
-  body case 134: note note_ask
-  body case 135: note_fields note_fields
-  body case 136: note_text note_text
-  body case 137: add add
-  body case 138: added added
-  body case 139: change change
-  body case 140: item item
-  body case 141: text text
-  body case 142: share share
-  body case 143: trash_empty nothing
-  body case 144: trash_emptied trash_emptied
-  body case 145: attach attach
-  body case 146: occurrence occurrence
-  body case 147: agenda agenda
-  body case 148: agenda_row agenda_row
-  body case 149: tasks tasks
-  body case 150: task_row task_row
-  body case 151: meta note_ask
-  body case 152: meta_row meta_row
-  body case 153: write_out write_out
-  body case 154: written written
-  body case 155: parts note_id
-  body case 156: part_row part_row
-  body case 157: versions versions
-  body case 158: version_row version_row
-  body case 159: import import
-  body case 160: import_done import_done
-  body case 161: import_refused import_refused
-  body case 170: whole whole
-  body case 171: sharers sharers
-  body case 172: sharer_row sharer_row
-  body case 173: item_words item_words
-  body case 174: mail mail
-  body case 175: mail_head mail_head
-  body case 176: mail_row mail_row
-  body case 177: people people_ask
-  body case 178: person_row person_row
-  body case 179: note_at note_at_ask
-  body case 180: add_asked add_asked
+  body case 128: notes notes -
+  body case 129: note_row note_row -
+  body case 130: stamp nothing -
+  body case 131: stamp_row stamp_row -
+  body case 132: shares nothing -
+  body case 133: share_row share_row -
+  body case 134: note note_ask -
+  body case 135: note_fields note_fields -
+  body case 136: note_text note_text -
+  body case 137: add add -
+  body case 138: added added -
+  body case 139: change change -
+  body case 140: item item -
+  body case 141: text text -
+  body case 142: share share -
+  body case 143: trash_empty nothing -
+  body case 144: trash_emptied trash_emptied -
+  body case 145: attach attach -
+  body case 146: occurrence occurrence -
+  body case 147: agenda agenda -
+  body case 148: agenda_row agenda_row -
+  body case 149: tasks tasks -
+  body case 150: task_row task_row -
+  body case 151: meta note_ask -
+  body case 152: meta_row meta_row -
+  body case 153: write_out write_out -
+  body case 154: written written -
+  body case 155: parts note_id -
+  body case 156: part_row part_row -
+  body case 157: versions versions -
+  body case 158: version_row version_row -
+  body case 159: import import -
+  body case 160: import_done import_done -
+  body case 161: import_refused import_refused -
+  body case 170: whole whole -
+  body case 171: sharers sharers -
+  body case 172: sharer_row sharer_row -
+  body case 173: item_words item_words -
+  body case 174: mail mail -
+  body case 175: mail_head mail_head -
+  body case 176: mail_row mail_row -
+  body case 177: people people_ask -
+  body case 178: person_row person_row -
+  body case 179: note_at note_at_ask -
+  body case 180: add_asked add_asked -
   body case default: error
 
 struct meta_row size=6..1030

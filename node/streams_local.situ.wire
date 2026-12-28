@@ -44,11 +44,11 @@ struct message size=2..301
   @0x0001   1         op         op
   @0x0002   0..299    variant    body
   body switch: op
-  body case 128: location nothing
-  body case 129: location_row location_row
-  body case 130: status nothing
-  body case 131: status_row status_row
-  body case 132: fetch_own nothing
+  body case 128: location nothing -
+  body case 129: location_row location_row -
+  body case 130: status nothing -
+  body case 131: status_row status_row -
+  body case 132: fetch_own nothing -
   body case default: error
 
 struct nothing size=0

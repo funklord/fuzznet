@@ -39,10 +39,10 @@ struct asked_by size=41..304
   @0x0000   32        u8         guesser  big
   @0x0020   9..272    question   question  big
   question.by switch: method
-  question.by case 1: password password
-  question.by case 2: key proved
-  question.by case 3: certificate proved
-  question.by case 4: challenge challenge
+  question.by case 1: password password -
+  question.by case 2: key proved -
+  question.by case 3: certificate proved -
+  question.by case 4: challenge challenge -
   question.by case default: error
 
 struct busy size=34
@@ -63,23 +63,23 @@ struct message size=10..357
   @0x0000   1         op         op
   @0x0001   9..356    variant    body
   body switch: op
-  body case 1: question question
-  body case 2: admit admit
-  body case 3: refuse refuse
-  body case 4: busy busy
-  body case 5: asked_by asked_by
+  body case 1: question question -
+  body case 2: admit admit -
+  body case 3: refuse refuse -
+  body case 4: busy busy -
+  body case 5: asked_by asked_by -
   body case default: error
   body.question.by switch: method
-  body.question.by case 1: password password
-  body.question.by case 2: key proved
-  body.question.by case 3: certificate proved
-  body.question.by case 4: challenge challenge
+  body.question.by case 1: password password -
+  body.question.by case 2: key proved -
+  body.question.by case 3: certificate proved -
+  body.question.by case 4: challenge challenge -
   body.question.by case default: error
   body.asked_by.question.by switch: method
-  body.asked_by.question.by case 1: password password
-  body.asked_by.question.by case 2: key proved
-  body.asked_by.question.by case 3: certificate proved
-  body.asked_by.question.by case 4: challenge challenge
+  body.asked_by.question.by case 1: password password -
+  body.asked_by.question.by case 2: key proved -
+  body.asked_by.question.by case 3: certificate proved -
+  body.asked_by.question.by case 4: challenge challenge -
   body.asked_by.question.by case default: error
 
 struct password size=6..243
@@ -97,10 +97,10 @@ struct question size=9..272
   ~         1         method     method
   ~         6..254    variant    by
   by switch: method
-  by case 1: password password
-  by case 2: key proved
-  by case 3: certificate proved
-  by case 4: challenge challenge
+  by case 1: password password -
+  by case 2: key proved -
+  by case 3: certificate proved -
+  by case 4: challenge challenge -
   by case default: error
 
 struct refuse size=33..129

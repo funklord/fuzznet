@@ -73,37 +73,37 @@ struct message size=10..
   @0x0002   8         u8         call  big
   @0x000a   0..       variant    body
   body switch: kind
-  body case 1: ring ring
-  body case 2: answer nothing
-  body case 3: decline nothing
-  body case 4: hangup nothing
-  body case 5: frame frame
-  body case 6: report report
-  body case 7: participant participant
-  body case 8: ringing nothing
-  body case 9: no_answer nothing
-  body case 10: busy nothing
-  body case 11: answered_elsewhere nothing
-  body case 12: declined_elsewhere nothing
-  body case 13: others others
-  body case 128: media_open nothing
-  body case 129: media whole
-  body case 130: calls nothing
-  body case 131: call_row call_row
-  body case 132: ended nothing
-  body case 133: ended_row ended_row
-  body case 134: respond respond
-  body case 135: history history
-  body case 136: past_row past_row
-  body case 137: frame_add frame_add
-  body case 138: frame_said frame_said
-  body case 139: frames frames
-  body case 140: frames_row frames_row
-  body case 141: frame_row frame
-  body case 142: quality quality
-  body case 143: quality_row quality_row
-  body case 144: past_all past_all
-  body case 145: past_all_row past_all_row
+  body case 1: ring ring -
+  body case 2: answer nothing -
+  body case 3: decline nothing -
+  body case 4: hangup nothing -
+  body case 5: frame frame -
+  body case 6: report report -
+  body case 7: participant participant -
+  body case 8: ringing nothing -
+  body case 9: no_answer nothing -
+  body case 10: busy nothing -
+  body case 11: answered_elsewhere nothing -
+  body case 12: declined_elsewhere nothing -
+  body case 13: others others -
+  body case 128: media_open nothing -
+  body case 129: media whole -
+  body case 130: calls nothing -
+  body case 131: call_row call_row -
+  body case 132: ended nothing -
+  body case 133: ended_row ended_row -
+  body case 134: respond respond -
+  body case 135: history history -
+  body case 136: past_row past_row -
+  body case 137: frame_add frame_add -
+  body case 138: frame_said frame_said -
+  body case 139: frames frames -
+  body case 140: frames_row frames_row -
+  body case 141: frame_row frame -
+  body case 142: quality quality -
+  body case 143: quality_row quality_row -
+  body case 144: past_all past_all -
+  body case 145: past_all_row past_all_row -
   body case default: error
 
 struct nothing size=0

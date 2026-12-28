@@ -44,16 +44,16 @@ struct message size=2..8004
   @0x0001   1         op         op
   @0x0002   0..8002   variant    body
   body switch: op
-  body case 128: identity nothing
-  body case 129: identity_row identity_row
-  body case 130: prekey nothing
-  body case 131: prekey_row prekey_row
-  body case 132: reset reset
-  body case 133: reset_row files_row
-  body case 134: backup backup
-  body case 135: backup_row files_row
-  body case 136: approve approve
-  body case 137: approve_row approve_row
+  body case 128: identity nothing -
+  body case 129: identity_row identity_row -
+  body case 130: prekey nothing -
+  body case 131: prekey_row prekey_row -
+  body case 132: reset reset -
+  body case 133: reset_row files_row -
+  body case 134: backup backup -
+  body case 135: backup_row files_row -
+  body case 136: approve approve -
+  body case 137: approve_row approve_row -
   body case default: error
 
 struct nothing size=0

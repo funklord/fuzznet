@@ -38,10 +38,10 @@ struct message size=2..51
   @0x0001   1         op         op
   @0x0002   0..49     variant    body
   body switch: op
-  body case 128: clocks nothing
-  body case 129: clock_row clock_row
-  body case 130: clock nothing
-  body case 131: estate_row estate_row
+  body case 128: clocks nothing -
+  body case 129: clock_row clock_row -
+  body case 130: clock nothing -
+  body case 131: estate_row estate_row -
   body case default: error
 
 struct nothing size=0

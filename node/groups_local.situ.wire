@@ -76,22 +76,22 @@ struct message size=2..133
   @0x0001   1         op         op
   @0x0002   0..131    variant    body
   body switch: op
-  body case 128: list nothing
-  body case 129: row row
-  body case 130: members members_ask
-  body case 131: member_row member_row
-  body case 132: change change
-  body case 133: created created
-  body case 134: proposed proposed
-  body case 135: backfill backfill_ask
-  body case 136: backfill_row backfill_row
-  body case 137: water water_ask
-  body case 138: water_page water_page
-  body case 139: water_row water_row
-  body case 140: make make
-  body case 141: hosts hosts_ask
-  body case 142: host_page host_page
-  body case 143: host_row host_row
+  body case 128: list nothing -
+  body case 129: row row -
+  body case 130: members members_ask -
+  body case 131: member_row member_row -
+  body case 132: change change -
+  body case 133: created created -
+  body case 134: proposed proposed -
+  body case 135: backfill backfill_ask -
+  body case 136: backfill_row backfill_row -
+  body case 137: water water_ask -
+  body case 138: water_page water_page -
+  body case 139: water_row water_row -
+  body case 140: make make -
+  body case 141: hosts hosts_ask -
+  body case 142: host_page host_page -
+  body case 143: host_row host_row -
   body case default: error
 
 struct nothing size=0

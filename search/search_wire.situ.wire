@@ -66,8 +66,8 @@ struct message size=5..9955
   @0x0001   1         op         op
   @0x0002   3..9953   variant    body
   body switch: op
-  body case 1: ask ask
-  body case 2: answer answer
+  body case 1: ask ask -
+  body case 2: answer answer -
   body case default: error
 
 struct store size=2..17

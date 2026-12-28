@@ -47,10 +47,10 @@ struct message size=3..65612
   @0x0001   1         op         op
   @0x0002   1..65610  variant    body
   body switch: op
-  body case 1: watch watch
-  body case 2: sample sample
-  body case 128: loads loads
-  body case 129: load_row load_row
+  body case 1: watch watch -
+  body case 2: sample sample -
+  body case 128: loads loads -
+  body case 129: load_row load_row -
   body case default: error
 
 struct sample size=24..1336

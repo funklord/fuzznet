@@ -86,38 +86,38 @@ struct message size=2..4166
   @0x0001   1         op         op
   @0x0002   0..4164   variant    body
   body switch: op
-  body case 128: list nothing
-  body case 129: row row
-  body case 130: add add
-  body case 131: remove keyed
-  body case 132: clash keyed
-  body case 133: requests nothing
-  body case 134: request_row request_row
-  body case 135: grant add
-  body case 136: refuse keyed
-  body case 150: people people_ask
-  body case 151: people_page people_page
-  body case 152: person_row person_row
-  body case 153: person_merge person_merge
-  body case 154: checked checked_ask
-  body case 155: checked_page checked_page
-  body case 156: checked_row checked_row
-  body case 157: check check_ask
-  body case 158: check_row check_row
-  body case 170: asked nothing
-  body case 171: asked_row asked_row
-  body case 172: remove_named who
-  body case 173: shares nothing
-  body case 174: share_row share_row
-  body case 175: share share
-  body case 176: fetch who
-  body case 177: fix fix
-  body case 178: card card_ask
-  body case 179: card_row card_row
-  body case 180: hosts who
-  body case 181: host_row host_row
-  body case 182: request_send request_send
-  body case 183: request_sent keyed
+  body case 128: list nothing -
+  body case 129: row row -
+  body case 130: add add -
+  body case 131: remove keyed -
+  body case 132: clash keyed -
+  body case 133: requests nothing -
+  body case 134: request_row request_row -
+  body case 135: grant add -
+  body case 136: refuse keyed -
+  body case 150: people people_ask -
+  body case 151: people_page people_page -
+  body case 152: person_row person_row -
+  body case 153: person_merge person_merge -
+  body case 154: checked checked_ask -
+  body case 155: checked_page checked_page -
+  body case 156: checked_row checked_row -
+  body case 157: check check_ask -
+  body case 158: check_row check_row -
+  body case 170: asked nothing -
+  body case 171: asked_row asked_row -
+  body case 172: remove_named who -
+  body case 173: shares nothing -
+  body case 174: share_row share_row -
+  body case 175: share share -
+  body case 176: fetch who -
+  body case 177: fix fix -
+  body case 178: card card_ask -
+  body case 179: card_row card_row -
+  body case 180: hosts who -
+  body case 181: host_row host_row -
+  body case 182: request_send request_send -
+  body case 183: request_sent keyed -
   body case default: error
 
 struct nothing size=0

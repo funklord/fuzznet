@@ -77,24 +77,24 @@ struct message size=2..1286
   @0x0001   1         op         op
   @0x0002   0..1284   variant    body
   body switch: op
-  body case 128: packs nothing
-  body case 129: pack_row pack_row
-  body case 130: items pack_ask
-  body case 131: item_row item_row
-  body case 132: keep keep_ask
-  body case 133: kept kept_row
-  body case 134: forget pack_ask
-  body case 135: reference reference_ask
-  body case 136: referenced referenced_row
-  body case 137: art art_ask
-  body case 138: drawn drawn_row
-  body case 139: put put_ask
-  body case 140: recent nothing
-  body case 141: recent_row recent_row
-  body case 142: match match_ask
-  body case 143: match_row match_row
-  body case 144: pack_id pack_ask
-  body case 145: pack_id_row pack_id_row
+  body case 128: packs nothing -
+  body case 129: pack_row pack_row -
+  body case 130: items pack_ask -
+  body case 131: item_row item_row -
+  body case 132: keep keep_ask -
+  body case 133: kept kept_row -
+  body case 134: forget pack_ask -
+  body case 135: reference reference_ask -
+  body case 136: referenced referenced_row -
+  body case 137: art art_ask -
+  body case 138: drawn drawn_row -
+  body case 139: put put_ask -
+  body case 140: recent nothing -
+  body case 141: recent_row recent_row -
+  body case 142: match match_ask -
+  body case 143: match_row match_row -
+  body case 144: pack_id pack_ask -
+  body case 145: pack_id_row pack_id_row -
   body case default: error
 
 struct nothing size=0

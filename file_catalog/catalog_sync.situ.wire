@@ -46,20 +46,20 @@ struct message size=2..7502
   @0x0001   1         op         op
   @0x0002   0..7500   variant    body
   body switch: op
-  body case 1: version_ask version_ask
-  body case 2: version version
-  body case 3: blob blob
-  body case 4: version_from version_from
-  body case 128: grant grant
-  body case 129: revoke revoke
-  body case 130: grants nothing
-  body case 131: grant_row grant
-  body case 132: pull pull
-  body case 133: pull_state nothing
-  body case 134: pull_row pull_row
-  body case 135: watches nothing
-  body case 136: watch_row watch_row
-  body case 137: pull_stop pull_stop
+  body case 1: version_ask version_ask -
+  body case 2: version version -
+  body case 3: blob blob -
+  body case 4: version_from version_from -
+  body case 128: grant grant -
+  body case 129: revoke revoke -
+  body case 130: grants nothing -
+  body case 131: grant_row grant -
+  body case 132: pull pull -
+  body case 133: pull_state nothing -
+  body case 134: pull_row pull_row -
+  body case 135: watches nothing -
+  body case 136: watch_row watch_row -
+  body case 137: pull_stop pull_stop -
   body case default: error
 
 struct nothing size=0

@@ -99,35 +99,35 @@ struct message size=2..1404
   @0x0001   1         op         op
   @0x0002   0..1402   variant    body
   body switch: op
-  body case 128: forks nothing
-  body case 129: fork_row fork_row
-  body case 130: rules rules_ask
-  body case 131: rule_row rule_row
-  body case 132: rule_add rule_change
-  body case 133: rule_remove rule_change
-  body case 134: value value_ask
-  body case 135: value_row value_row
-  body case 136: setting setting_ask
-  body case 137: fork_settle fork_settle
-  body case 138: sync_load nothing
-  body case 139: sync_row sync_row
-  body case 140: queue_row queue_row
-  body case 141: backup_when nothing
-  body case 142: backup_row backup_row
-  body case 143: backup_not_kept nothing
-  body case 150: host_setting host_setting
-  body case 151: schema schema_ask
-  body case 152: schema_row schema_row
-  body case 153: holders holders_ask
-  body case 154: holders_head holders_head
-  body case 155: holder_row holder_row
-  body case 156: rule_weigh rule_change
-  body case 157: weigh_row weigh_row
-  body case 158: rule_hold rule_hold
-  body case 159: rule_judge nothing
-  body case 160: budget_row budget_row
-  body case 161: rule_evaluate nothing
-  body case 162: evaluate_row evaluate_row
+  body case 128: forks nothing -
+  body case 129: fork_row fork_row -
+  body case 130: rules rules_ask -
+  body case 131: rule_row rule_row -
+  body case 132: rule_add rule_change -
+  body case 133: rule_remove rule_change -
+  body case 134: value value_ask -
+  body case 135: value_row value_row -
+  body case 136: setting setting_ask -
+  body case 137: fork_settle fork_settle -
+  body case 138: sync_load nothing -
+  body case 139: sync_row sync_row -
+  body case 140: queue_row queue_row -
+  body case 141: backup_when nothing -
+  body case 142: backup_row backup_row -
+  body case 143: backup_not_kept nothing -
+  body case 150: host_setting host_setting -
+  body case 151: schema schema_ask -
+  body case 152: schema_row schema_row -
+  body case 153: holders holders_ask -
+  body case 154: holders_head holders_head -
+  body case 155: holder_row holder_row -
+  body case 156: rule_weigh rule_change -
+  body case 157: weigh_row weigh_row -
+  body case 158: rule_hold rule_hold -
+  body case 159: rule_judge nothing -
+  body case 160: budget_row budget_row -
+  body case 161: rule_evaluate nothing -
+  body case 162: evaluate_row evaluate_row -
   body case default: error
 
 struct nothing size=0

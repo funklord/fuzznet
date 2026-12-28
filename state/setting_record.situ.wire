@@ -38,8 +38,8 @@ struct fzn_setting size=144..464
   ~         0..256    u8         value  sized-by=value_len encoding=utf8 chars="\x20-~\x80-\xFF"
   ~         64..65    variant    tail
   tail switch: remaining
-  tail case 65: ranked fzn_setting_ranked
-  tail case default: unranked fzn_setting_unranked
+  tail case 65: ranked fzn_setting_ranked -
+  tail case default: unranked fzn_setting_unranked -
   fzn_setting refuses: clear_with_value when fzn_setting.op == 0 && fzn_setting.value_len != 0
 
 struct fzn_setting_ranked size=65

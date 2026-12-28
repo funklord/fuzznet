@@ -26,8 +26,8 @@ struct ifd size=6..786426
   @0x0002   0..786420 ifd_entry  entries  args order=order endian-from=order sized-by=count
   ~         4         u32        next  endian-from=order
   entries[].value switch: type
-  entries[].value case 3: shorts u16
-  entries[].value case default: long u32
+  entries[].value case 3: shorts u16 4  endian-from=order
+  entries[].value case default: long u32 4  endian-from=order
 
 struct ifd_entry size=12
   parameter -         byte_order order [stream]
@@ -36,8 +36,8 @@ struct ifd_entry size=12
   @0x0004   4         u32        count  endian-from=order
   @0x0008   4         variant    value
   value switch: type
-  value case 3: shorts u16
-  value case default: long u32
+  value case 3: shorts u16 4  endian-from=order
+  value case default: long u32 4  endian-from=order
 
 struct jpeg_frame size=5
   @0x0000   1         u8         precision
@@ -56,6 +56,6 @@ struct rational size=8
   @0x0004   4         u32        denominator  endian-from=order
 
 struct tiff_header size=8
-  @0x0000   2         byte_order byte_order
+  @0x0000   2         byte_order byte_order  little=0x4949 big=0x4d4d
   @0x0002   2         u16        magic  endian-from=byte_order must_eq=42
   @0x0004   4         u32        ifd_offset  endian-from=byte_order
