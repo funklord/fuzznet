@@ -95,6 +95,12 @@ public:
 	 * button on a line under the list, no dialog. `offered` is the
 	 * question shown, `confirm` its button. */
 	void ask_remove();
+	/* EVERY FILE SHOWN by the finder and the kind chosen, sec 2205: got, shared with `to`,
+	 * or removed here -- those another device has alone, asked first with how much room it
+	 * makes. A file a step, stopped by `stop`. How many of those shown `what` is for. */
+	enum all_acts { FZN_LIBRARY_ALL_GET, FZN_LIBRARY_ALL_SHARE, FZN_LIBRARY_ALL_REMOVE };
+	int count_all(int what) const;
+	void ask_all(int what, const QString &to);
 	void ask_share(const QString &to);
 	bool chosen_again(const QByteArray &root, const QString &name);
 	QString offered() const;
@@ -107,6 +113,8 @@ public:
 	 * many were taken on -- 0 when a name is too long for the library, or
 	 * other work runs; the Add button asks which. */
 	int add_files(const QStringList &paths);
+	/* A FOLDER'S FILES and its folders', sec 2205: hidden ones and links left out. */
+	int add_folder(const QString &dir);
 	/* LONG WORK RUNNING here (sec 1710), and stopping it. */
 	bool working() const;
 	void stop();
@@ -145,6 +153,13 @@ protected:
 private:
 	/* THE LONG WORK, sec 1710: one job at a time, its Stop beside the status. */
 	class fzn_long_work *m_work = nullptr;
+	class fzn_fetch_watch *m_fetching = nullptr;
+	QString m_fetching_said;
+	QPushButton *m_all = nullptr;
+	bool is_one_of(int row, int what) const;
+	bool all(int what, const QString &to);
+	void add_receivers(class QMenu *menu);
+	void choose_all();
 	class QPushButton *m_stop = nullptr;
 	add_job *m_adding = nullptr;
 	int add_step();
@@ -174,12 +189,13 @@ private:
 	QLineEdit *m_find;
 	QComboBox *m_kind;
 	QString m_filter_said;
+	QString m_safe; /* whether every file is on two devices, sec 2205; "" with one device */
 	/* THE LIBRARY'S DUPLICATES, sec 1704: each copy's root to the root of
 	 * the copy that trumps its group -- the trump's own to itself -- and
 	 * how each group was found. */
 	QHash<QByteArray, QByteArray> m_trump_of;
 	QHash<QByteArray, QString> m_found_by;
-	void read_duplicates();
+	int read_duplicates(); /* the groups found, -1 where the node does not say */
 	/* THE DUPLICATES PAGE, sec 1704, shown in the table's place while
 	 * "Duplicates" is the kind chosen. */
 	class fzn_duplicates_page *m_duplicates;

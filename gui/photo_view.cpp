@@ -10,6 +10,8 @@
 #include "clock_words.h"
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
+#include "fetch_watch.h"
+#include "long_work.h"
 #include "size_words.h"
 
 #include "rpc_ask.h"
@@ -40,6 +42,7 @@ extern "C" {
 #include <QPixmap>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollBar>
 #include <QTimer>
 #include <QTransform>
 #include <QTreeWidget>
@@ -120,6 +123,7 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_tree->header()->setStretchLastSection(true);
 	m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_tree->setAccessibleName(tr("The photographs, by month taken"));
+	lay_narrow(false); /* a window opened wide is never resized out of narrow: its dates were cut */
 	m_picture = fzn_plain_label(this);
 	m_picture->setAlignment(Qt::AlignCenter);
 	m_picture->setMinimumHeight(120);
@@ -219,6 +223,22 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_thumb_timer, &QTimer::timeout, [this]() {
 		if (!thumbnail_step())
 			m_thumb_timer->stop();
+	});
+	/* THOSE SCROLLED TO are read then. */
+	connect(m_tree->verticalScrollBar(), &QScrollBar::valueChanged, [this](int) {
+		if (!m_thumbs_wanted.isEmpty())
+			m_thumb_timer->start();
+	});
+	m_work = new fzn_long_work(this);
+	/* WHAT CAME OF ONE ASKED FOR, sec 2205: how far takes the place of its own words
+	 * alone, and one that came is shown. */
+	m_fetching = new fzn_fetch_watch(this, &m_rpc->c, [this](fzn_fetch_watch::kind k, const QString &line) {
+		if (k == fzn_fetch_watch::FAR && m_status->text() != m_fetching_said && !m_status->text().isEmpty())
+			return;
+		if (k == fzn_fetch_watch::ARRIVED)
+			(void)refresh();
+		m_status->setText(line);
+		m_fetching_said = line;
 	});
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
@@ -377,6 +397,7 @@ bool fzn_photo_view::refresh()
 	m_thumb_past = false;
 	const QHash<QByteArray, QIcon> drawn_before = m_thumbs_drawn;
 	m_thumbs_drawn.clear();
+	m_by_root.clear();
 	QTreeWidgetItem *month = nullptr, *again = nullptr;
 	QString month_key;
 	size_t videos = 0;
@@ -415,6 +436,7 @@ bool fzn_photo_view::refresh()
 		p->setData(0, ROLE_VIDEO, (bool)e->video);
 		p->setData(0, ROLE_TAKEN, taken);
 		videos += e->video ? 1u : 0u;
+		m_by_root.insert(p->data(0, ROLE_ROOT).toByteArray(), p);
 		/* A VIDEO HAS NO CAMERA'S THUMBNAIL: EXIF's is a photograph's. */
 		if (e->held_here && !e->video) {
 			/* AS IT WAS DRAWN: a host's poll took each of them away, and
@@ -463,6 +485,8 @@ bool fzn_photo_view::refresh()
 		m_tree->setCurrentItem(again);
 	apply_filter();
 	m_photo_filling = false;
+	if (!chosen())
+		show_chosen();
 	answer.restore();
 	date_follows_choice();
 	return true;
@@ -508,10 +532,17 @@ void fzn_photo_view::show_chosen()
 	QTreeWidgetItem *it = chosen();
 	const bool photo = it && it->parent();
 
+	/* EMPTIED TO BE FILLED AGAIN: what is shown waits for the row to come back. */
+	if (!it && m_photo_filling)
+		return;
+	const QImage had = m_shown;
+	const QByteArray had_root = m_shown_root;
 	m_drawing->cancel();
 	m_shown = QImage();
+	m_shown_root.clear();
 	m_picture->clear();
-	m_fetch->setEnabled(photo && !it->data(0, ROLE_HERE).toBool());
+	m_fetch->setEnabled(photo ? !it->data(0, ROLE_HERE).toBool() : !not_here(it).isEmpty());
+	m_fetch->setText(it && !photo ? tr("Get this month") : tr("Get it"));
 	m_play_button->setEnabled(photo && it->data(0, ROLE_VIDEO).toBool() && (bool)m_play);
 	m_adjust->setEnabled(photo);
 	if (!photo)
@@ -522,6 +553,13 @@ void fzn_photo_view::show_chosen()
 		return;
 	}
 	const QByteArray root = it->data(0, ROLE_ROOT).toByteArray();
+	/* THE ONE SHOWN stays shown over a refresh, not read and decoded again (sec 2205). */
+	if (!had.isNull() && had_root == root) {
+		m_shown = had;
+		m_shown_root = root;
+		m_picture->setPixmap(QPixmap::fromImage(m_shown));
+		return;
+	}
 	QByteArray bytes;
 	fzn_rpc_library_play_resp_t *slice = (fzn_rpc_library_play_resp_t *)malloc(sizeof(*slice));
 	if (!slice)
@@ -556,8 +594,10 @@ void fzn_photo_view::show_chosen()
 	free(slice);
 	/* A LARGE ONE ON A THREAD OF ITS OWN, sec 2196, and shown when it is done if
 	 * it is still the one chosen: another choice lets it go. */
-	(void)m_drawing->start(bytes, QSize(PREVIEW_SIDE, PREVIEW_SIDE), true, [this](const fzn_picture_got &got) {
+	(void)m_drawing->start(bytes, QSize(PREVIEW_SIDE, PREVIEW_SIDE), true, [this, root](const fzn_picture_got &got) {
 		m_shown = got.image;
+		if (!m_shown.isNull())
+			m_shown_root = root;
 		if (!m_shown.isNull())
 			m_picture->setPixmap(QPixmap::fromImage(m_shown));
 		if (m_status->text() == tr("Reading it..."))
@@ -605,21 +645,41 @@ static QImage turned(const QImage &img, int orientation)
 	return mirror ? out.mirrored(true, false) : out;
 }
 
-/* `img` ON EACH LINE of the photograph `root`, turned as its camera said where it
+/* `img` ON THE LINE of the photograph `root`, turned as its camera said where it
  * is not already. */
 void fzn_photo_view::set_thumbnail(const QByteArray &root, const QImage &img, bool turn)
 {
-	for (int m = 0; m < m_tree->topLevelItemCount(); m++)
-		for (int i = 0; i < m_tree->topLevelItem(m)->childCount(); i++) {
-			QTreeWidgetItem *p = m_tree->topLevelItem(m)->child(i);
+	QTreeWidgetItem *p = m_by_root.value(root);
 
-			if (p->data(0, ROLE_ROOT).toByteArray() != root)
-				continue;
-			p->setIcon(0, QIcon(QPixmap::fromImage(turned(img, turn ? p->data(0, ROLE_TURN).toInt() : 1)
-			                                               .scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio,
-			                                                       Qt::SmoothTransformation))));
-			m_thumbs_drawn.insert(root, p->icon(0));
+	if (!p)
+		return;
+	p->setIcon(0, QIcon(QPixmap::fromImage(turned(img, turn ? p->data(0, ROLE_TURN).toInt() : 1)
+	                                               .scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio,
+	                                                       Qt::SmoothTransformation))));
+	m_thumbs_drawn.insert(root, p->icon(0));
+}
+
+/* THE NEXT PHOTOGRAPH TO READ A THUMBNAIL OF brought first, sec 2205: of those in sight
+ * while the view is, as 20000 of them read 64 KiB each for a list a person sees ten rows
+ * of; a view that is not shown takes them in turn. Whether there is one. */
+bool fzn_photo_view::next_thumbnail()
+{
+	if (m_thumbs_wanted.isEmpty())
+		return false;
+	if (!isVisible())
+		return true;
+	const int bottom = m_tree->viewport()->height();
+
+	for (QTreeWidgetItem *it = m_tree->itemAt(0, 0); it && m_tree->visualItemRect(it).top() < bottom;
+	     it = m_tree->itemBelow(it)) {
+		const QByteArray root = it->data(0, ROLE_ROOT).toByteArray();
+
+		if (it->parent() && it->icon(0).isNull() && m_thumbs_wanted.removeOne(root)) {
+			m_thumbs_wanted.prepend(root);
+			return true;
 		}
+	}
+	return false;
 }
 
 /* ONE SLICE of the photograph whose small picture is being read, and no more, as
@@ -628,7 +688,9 @@ void fzn_photo_view::set_thumbnail(const QByteArray &root, const QImage &img, bo
  * with, whatever they came to. */
 bool fzn_photo_view::thumbnail_step()
 {
-	if (m_thumbing->running() || m_thumbs_wanted.isEmpty())
+	const bool begun = !m_thumb_head.isEmpty() || m_thumb_past;
+
+	if (m_thumbing->running() || (begun ? m_thumbs_wanted.isEmpty() : !next_thumbnail()))
 		return false;
 	const QByteArray root = m_thumbs_wanted.first();
 	const auto slice = std::make_unique<fzn_rpc_library_play_resp_t>();
@@ -723,9 +785,49 @@ void fzn_photo_view::select(int row)
 	m_tree->setCurrentItem(row >= 0 && row < rows.size() ? rows[row] : nullptr);
 }
 
+/* A MONTH'S PHOTOGRAPHS THAT ARE NOT HERE, those shown. */
+QList<QByteArray> fzn_photo_view::not_here(const QTreeWidgetItem *month) const
+{
+	QList<QByteArray> out;
+
+	for (int i = 0; month && i < month->childCount(); i++)
+		if (!month->child(i)->isHidden() && !month->child(i)->data(0, ROLE_HERE).toBool())
+			out << month->child(i)->data(0, ROLE_ROOT).toByteArray();
+	return out;
+}
+
+bool fzn_photo_view::fetch_month(QTreeWidgetItem *month)
+{
+	struct many { QList<QByteArray> roots; int at = 0, did = 0; QString why; };
+	auto st = std::make_shared<many>();
+
+	st->roots = not_here(month);
+	if (st->roots.isEmpty())
+		return false;
+	return m_work->start([this, st]() {
+		fzn_rpc_blob_fetch_resp_t out;
+
+		if (fzn_rpc_blob_fetch(&m_rpc->c, (const uint8_t *)st->roots[st->at].constData(), &out) == FZN_RPC_OK)
+			st->did++;
+		else if (st->why.isEmpty())
+			st->why = failed_words(m_rpc);
+		if (++st->at < st->roots.size()) {
+			m_status->setText(tr("Asking: %1 of %2...").arg(st->at).arg(st->roots.size()));
+			return (int)FZN_WORK_MORE;
+		}
+		const int left = (int)st->roots.size() - st->did;
+		m_status->setText(tr("Getting %n from your other devices.", nullptr, st->did)
+		                  + (left ? QLatin1Char(' ') + tr("%n could not be asked for: %1", nullptr, left).arg(st->why)
+		                          : QString()));
+		return (int)FZN_WORK_DONE;
+	});
+}
+
 bool fzn_photo_view::fetch()
 {
 	QTreeWidgetItem *it = chosen();
+	if (it && !it->parent() && !it->isHidden())
+		return fetch_month(it);
 	if (!it || !it->parent() || it->isHidden() || it->data(0, ROLE_HERE).toBool())
 		return false;
 	const QByteArray root = it->data(0, ROLE_ROOT).toByteArray();
@@ -735,6 +837,8 @@ bool fzn_photo_view::fetch()
 		return false;
 	}
 	m_status->setText(tr("Getting it from another host."));
+	m_fetching_said = m_status->text();
+	m_fetching->follow(root, it->text(0));
 	return true;
 }
 

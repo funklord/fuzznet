@@ -148,6 +148,8 @@ static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply
 	return 0;
 }
 
+static int fetches;
+
 /* `get file ROOT OFFSET LENGTH PATH`: the fixture's range written to PATH. */
 static int tag_lines; /* `set tag` and `remove tag` asked, sec 1718 */
 
@@ -159,6 +161,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	fetches += !strncmp(line, "fetch file ", 11);
 	if (sscanf(line, "get file %64s %llu %llu %199s", hex, &off, &n, path) == 4
 	    && (!strncmp(hex, "2121", 4) || !strncmp(hex, "2626", 4) || !strncmp(hex, "2828", 4))) {
 		const QByteArray &b = hex[1] == '1' ? jpeg : hex[1] == '6' ? thumbed : big;
@@ -283,6 +286,28 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && v.has_thumbnail(4) && v.has_thumbnail(5) && !v.read_thumbnails(10) && ranges_read == were,
 		      "a refresh took the small pictures away, or read them all again");
 	}
+	/* THOSE IN SIGHT ALONE where the view is shown, sec 2205. */
+	{
+		fzn_photo_view w(node, nullptr);
+		QTreeWidget *tree = w.findChild<QTreeWidget *>();
+
+		w.answer_binary(node_binary, nullptr);
+		w.resize(400, 700);
+		w.show();
+		CHECK(w.refresh() && w.rows().size() == 10, "a second view was not filled");
+		tree->collapseAll();
+		CHECK(!w.read_thumbnails(10), "small pictures were read of photographs nobody saw");
+		tree->expandAll();
+		CHECK(w.read_thumbnails(10), "those in sight were not read");
+	}
+	/* EVERY ONE OF A MONTH, sec 2205: the two not here asked for, the video among them. */
+	v.select(2);
+	fetches = 0;
+	CHECK(v.fetch(), "a month's photographs could not be asked for");
+	for (int i = 0; i < 200 && fetches < 3 && !v.status().startsWith("Getting 3"); i++)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+	CHECK(fetches == 2 && v.status() == "Getting 2 from your other devices.",
+	      "a month was not asked for photograph by photograph, or not said");
 
 	/* SHOWN, turned as its EXIF says: 16 by 12 at orientation 6 is shown
 	 * taller than wide. */
@@ -292,6 +317,12 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.chosen_row() == 0, "a chosen month was dropped by a refresh");
 	v.select(5);
 	const QImage shown = v.shown_picture();
+	{
+		const int before = ranges_read;
+
+		CHECK(v.refresh() && v.chosen_row() == 5 && !v.shown_picture().isNull() && ranges_read == before,
+		      "the photograph shown was read again at a refresh");
+	}
 	CHECK(!shown.isNull() && ranges_read > 0 && shown.height() > shown.width(),
 	      "the photograph chosen was not read and shown turned as it says");
 	/* ONE NOT HERE is asked for, not read. */
@@ -406,6 +437,8 @@ int main(int argc, char **argv)
 		QTreeWidget *t = v.findChild<QTreeWidget *>();
 
 		fzn_test_shot(&v, "photo_view");
+		CHECK(v.findChild<QTreeWidget *>()->header()->sectionResizeMode(0) == QHeaderView::ResizeToContents,
+		      "a window opened wide cuts every date off");
 		v.set_narrow(true);
 		CHECK(t && !t->isColumnHidden(0) && !t->isColumnHidden(1) && t->isColumnHidden(2) && t->isColumnHidden(3)
 		              && t->isColumnHidden(4),

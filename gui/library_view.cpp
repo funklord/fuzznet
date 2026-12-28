@@ -3,6 +3,7 @@
 #include "compact.h"
 #include "count_words.h"
 #include "long_work.h"
+#include "fetch_watch.h"
 
 #include <memory>
 #include "duplicates_page.h"
@@ -13,6 +14,8 @@
 #include "combo.h"
 #include "size_words.h"
 #include "keep_place.h"
+
+#include <qtkit/qtkit_refill.h>
 #include "notice_line.h"
 #include "phone_layout.h"
 #include "open_way.h"
@@ -46,6 +49,9 @@ extern "C" {
 #include <QTemporaryFile>
 #include <QTemporaryDir>
 #include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QPushButton>
 #include <QTableWidget>
@@ -58,6 +64,9 @@ extern "C" {
 #define ROLE_ROOT (Qt::UserRole)
 #define ROLE_HERE (Qt::UserRole + 1)
 #define ROLE_ARRIVING (Qt::UserRole + 2)
+/* ON FEWER THAN TWO DEVICES (sec 2205). */
+#define ROLE_ALONE (Qt::UserRole + 3)
+#define ROLE_SIZE (Qt::UserRole + 4)
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -133,6 +142,9 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_duplicates = new fzn_duplicates_page(m_rpc, this, m_confirm);
 	/* A PAGE OF THIS VIEW here, whose margin it has; a window's elsewhere. */
 	fzn_no_margins(m_duplicates->layout());
+	m_all = new QPushButton(tr("All shown..."), this);
+	m_all->setToolTip(tr("Get, share or remove every file shown at once"));
+	connect(m_all, &QPushButton::clicked, [this]() { choose_all(); });
 	m_keeps = new QCheckBox(tr("This device keeps copies"), this);
 	m_keeps->setToolTip(tr("Which of the library's files this device fetches and keeps a copy of by itself"));
 	m_keep_panel = new QWidget(this);
@@ -159,7 +171,11 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		both->addWidget(m_keep_weigh);
 	}
 	m_keep_panel->hide();
-	connect(m_keeps, &QCheckBox::toggled, [this](bool on) { m_keep_panel->setVisible(on); });
+	connect(m_keeps, &QCheckBox::toggled, [this](bool on) {
+		m_keep_panel->setVisible(on);
+		if (on)
+			weigh_keep();
+	});
 	m_duplicates->hide();
 
 	auto *row = new QHBoxLayout;
@@ -189,12 +205,28 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addLayout(row);
 	col->addLayout(more);
 	col->addLayout(care);
-	col->addWidget(m_keeps);
+	auto *whole = new QHBoxLayout;
+	whole->addWidget(m_keeps, 1);
+	whole->addWidget(m_all);
+	col->addLayout(whole);
 	col->addWidget(m_keep_panel);
 	col->addWidget(m_confirm);
 	col->addWidget(m_detail);
 	/* LONG WORK'S STOP, beside what it says (sec 1710): shown while it runs. */
 	m_work = new fzn_long_work(this);
+	/* WHAT CAME OF A FILE ASKED FOR, sec 2205. How far passes by, so it takes the place of
+	 * its own words alone. */
+	m_fetching = new fzn_fetch_watch(this, &m_rpc->c, [this](fzn_fetch_watch::kind k, const QString &line) {
+		if (k == fzn_fetch_watch::FAR && m_status->text() != m_fetching_said && !m_status->text().isEmpty())
+			return;
+		if (k == fzn_fetch_watch::ARRIVED)
+			(void)refresh();
+		if (k == fzn_fetch_watch::FAR)
+			m_status->setText(line);
+		else
+			say(line);
+		m_fetching_said = line;
+	});
 	m_stop = new QPushButton(tr("Stop"), this);
 	m_stop->hide();
 	connect(m_stop, &QPushButton::clicked, [this]() { stop(); });
@@ -213,6 +245,19 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_open, &QPushButton::clicked, [this]() { open_file(FZN_OPEN_VIEW); });
 	connect(m_remove, &QPushButton::clicked, [this]() { ask_remove(); });
 	connect(m_add, &QPushButton::clicked, [this]() {
+		QMenu menu;
+
+		menu.addAction(tr("Files..."))->setData(1);
+		menu.addAction(tr("A folder and all in it..."))->setData(2);
+		const QAction *a = fzn_menu_exec(&menu, m_add, m_add->mapToGlobal(QPoint(0, m_add->height())));
+		if (!a)
+			return;
+		if (a->data().toInt() == 2) {
+			const QString dir = QFileDialog::getExistingDirectory(this, tr("Add a folder to the library"));
+			if (!dir.isEmpty())
+				add_folder(dir);
+			return;
+		}
 		const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Add to the library"));
 		if (!paths.isEmpty())
 			add_files(paths);
@@ -229,37 +274,17 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	/* SHARE: every contact, each contact and group by name, and each share
 	 * there is to take back. */
 	connect(m_share, &QPushButton::clicked, [this]() {
-		fzn_rpc_peer_list_resp_t peers;
-		fzn_rpc_group_list_resp_t groups;
 		QMenu menu;
-		size_t i;
 
 		/* THE FILE CHOSEN WHEN SHARE WAS PRESSED, sec 2025, as Save's. */
 		const QByteArray root = chosen_root();
 		const QString name = chosen_name();
 
-		memset(&peers, 0, sizeof peers);
-		memset(&groups, 0, sizeof groups);
 		/* ANOTHER PROGRAM, through the host's share sheet (sec 1991), where
 		 * the host gave a way: the person's contacts are below it. */
 		if (fzn_can_open_file(FZN_OPEN_SHARE))
 			menu.addAction(fzn_open_words(FZN_OPEN_SHARE))->setData(QStringLiteral("!app"));
-		menu.addAction(tr("With every contact"))->setData(QString());
-		if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
-			for (i = 0; i < peers.count; i++)
-				if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE)
-					/* A `&` IN A NAME SHOWN, sec 2037: a menu reads one as its
-					 * key's mark, and "Tom & Jo" showed as "Tom  Jo". */
-					menu.addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name).replace(QLatin1Char('&'), QStringLiteral("&&"))))
-					        ->setData(QString::fromUtf8(peers.entries[i].name));
-		if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
-			for (i = 0; i < groups.count; i++) {
-				const QString g = QStringLiteral("@") + QString::fromUtf8(groups.entries[i].name,
-				                                                          (int)groups.entries[i].name_len);
-				menu.addAction(tr("With %1").arg(QString(g).replace(QLatin1Char('&'), QStringLiteral("&&"))))->setData(g);
-			}
-		free(peers.entries);
-		free(groups.entries);
+		add_receivers(&menu);
 		if (!m_shares.isEmpty()) {
 			menu.addSeparator();
 			for (const QString &s : m_shares)
@@ -291,7 +316,9 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
  * catalogued -- run from the event loop. */
 struct add_job {
 	QStringList paths;
-	int at = 0, added = 0, phase = 0;
+	int at = 0, added = 0, phase = 0, failed = 0;
+	QString failed_name, why; /* the first that failed */
+	QElapsedTimer begun;
 	QString name, kind;
 	QFile *from = nullptr;
 	QTemporaryFile *staged = nullptr;
@@ -349,21 +376,55 @@ int fzn_library_view::add_files(const QStringList &paths)
 	return (int)paths.size();
 }
 
+int fzn_library_view::add_folder(const QString &dir)
+{
+	QStringList paths;
+	QDirIterator each(dir, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+
+	while (each.hasNext())
+		paths << each.next();
+	paths.sort();
+	if (paths.isEmpty())
+		say(tr("No file could be read in %1.").arg(QDir::toNativeSeparators(dir)));
+	return add_files(paths);
+}
+
 int fzn_library_view::add_step()
 {
 	add_job *j = m_adding;
 	fzn_rpc_blob_add_progress_t p;
 	fzn_rpc_library_add_req_t entry;
 
-	/* ENDED: a failure said where it came, or every file taken. */
+	/* ENDED: what was added said, and what was not. ONE THAT FAILS IS PASSED OVER, sec 2205,
+	 * and the rest go on: with a file of hundreds that could not be read the others were left
+	 * out, and nothing said that they were. A node that does not answer ends it. */
 	auto end = [this, j](const QString &why) {
-		const int added = j->added, of = (int)j->paths.size();
+		if (!why.isEmpty()) {
+			if (!j->failed++) {
+				j->failed_name = j->name;
+				j->why = why;
+			}
+			j->let_go();
+			j->at++;
+			j->phase = 0;
+			if (m_rpc->c.answered && j->at < j->paths.size())
+				return (int)FZN_WORK_MORE;
+		}
+		const int added = j->added, left = (int)j->paths.size() - j->at;
+		QStringList line;
+
 		m_stop->hide();
 		if (added)
 			refresh();
-		say(why.isEmpty() ? tr("Added %1 to the library.").arg(fzn_count_words(added, "file", "files"))
-		                  : tr("%1 was not added: %2").arg(j->name, why));
-		(void)of;
+		if (added || !j->failed)
+			line << tr("Added %1 to the library.").arg(fzn_count_words(added, "file", "files"));
+		if (j->failed)
+			line << tr("%1 was not added: %2").arg(j->failed_name, j->why);
+		if (j->failed > 1)
+			line << tr("Nor were %n more.", nullptr, j->failed - 1);
+		if (left > 0)
+			line << tr("%n are left.", nullptr, left);
+		say(line.join(QLatin1Char(' ')));
 		return (int)FZN_WORK_DONE;
 	};
 	switch (j->phase) {
@@ -415,7 +476,8 @@ int fzn_library_view::add_step()
 			return FZN_WORK_MORE;
 		}
 		j->phase = 3;
-		return FZN_WORK_WAIT;
+		j->begun.start();
+		return FZN_WORK_MORE;
 	}
 	case 3: /* ASKED AFTER until done, its place or how far said. */
 		if (fzn_rpc_blob_add_poll(&m_rpc->c, j->id, &p) != FZN_RPC_OK)
@@ -434,7 +496,9 @@ int fzn_library_view::add_step()
 			m_status->setText(tr("Adding %1: waiting, %2 in line...").arg(j->name).arg(p.place));
 		else
 			m_status->setText(tr("Adding %1: %2%...").arg(j->name).arg(p.total ? p.done * 100u / p.total : 0u));
-		return FZN_WORK_WAIT;
+		/* A SMALL ONE IS IN WITHIN MILLISECONDS, sec 2205: each photograph waited a tenth of
+		 * a second to be asked after. */
+		return j->begun.elapsed() < FZN_WORK_WAIT_MS ? FZN_WORK_MORE : FZN_WORK_WAIT;
 	default: { /* CATALOGUED by its name and kind, and on to the next. */
 		const QByteArray name = j->name.toUtf8();
 		memset(&entry, 0, sizeof(entry));
@@ -449,13 +513,8 @@ int fzn_library_view::add_step()
 			entry.kind_len = (size_t)j->kind.toLatin1().size();
 			memcpy(entry.kind, j->kind.toLatin1().constData(), entry.kind_len);
 		}
-		if (fzn_rpc_library_add(&m_rpc->c, &entry) != FZN_RPC_OK) {
-			m_stop->hide();
-			if (j->added)
-				refresh();
-			say(tr("%1 was stored and not catalogued: %2").arg(j->name, QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
-			return FZN_WORK_DONE;
-		}
+		if (fzn_rpc_library_add(&m_rpc->c, &entry) != FZN_RPC_OK)
+			return end(tr("it is stored, and not in the catalogue: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		j->added++;
 		j->at++;
 		j->phase = 0;
@@ -505,7 +564,7 @@ static int one_group(void *ctx, const char *how, const uint8_t (*roots)[FZN_RPC_
 	return 1;
 }
 
-void fzn_library_view::read_duplicates()
+int fzn_library_view::read_duplicates()
 {
 	struct duplicates_read d = { &m_trump_of, &m_found_by };
 	size_t from = 0, total = 0;
@@ -515,11 +574,29 @@ void fzn_library_view::read_duplicates()
 	do {
 		size_t next = 0;
 
-		if (fzn_rpc_library_duplicates(&m_rpc->c, from, &total, &next, one_group, &d) != FZN_RPC_OK
-		    || next <= from)
+		if (fzn_rpc_library_duplicates(&m_rpc->c, from, &total, &next, one_group, &d) != FZN_RPC_OK)
+			return from ? (int)total : -1;
+		if (next <= from)
 			break;
 		from = next;
 	} while (from < total);
+	return (int)total;
+}
+
+/* A KIND AS THE CHOOSER SAYS IT where the files say none, or a family of them. */
+static QString kind_words(const QString &kind)
+{
+	if (kind == QLatin1String("alone:"))
+		return fzn_library_view::tr("On one device or none");
+	if (kind == QLatin1String("duplicates:"))
+		return fzn_library_view::tr("Duplicates");
+	if (!kind.endsWith(QLatin1String("/*")))
+		return kind;
+	const QString f = kind.chopped(2);
+	return f == QLatin1String("audio")   ? fzn_library_view::tr("Every audio kind")
+	       : f == QLatin1String("video") ? fzn_library_view::tr("Every video kind")
+	       : f == QLatin1String("image") ? fzn_library_view::tr("Every picture kind")
+	                                     : fzn_library_view::tr("Every %1 kind").arg(f);
 }
 
 bool fzn_library_view::refresh()
@@ -538,6 +615,7 @@ bool fzn_library_view::refresh()
 	/* THE PERSON'S PLACE AND THEIR LAST ANSWER, kept across the refill
 	 * (sec 1225). */
 	fzn_keep_place place(m_table, 0, ROLE_ROOT);
+	size_t alone = 0, nowhere = 0;
 	m_table->setRowCount((int)all.count);
 	for (i = 0; i < all.count; i++) {
 		const fzn_rpc_library_list_entry_t *e = &all.entries[i];
@@ -561,11 +639,32 @@ bool fzn_library_view::refresh()
 		m_table->item((int)i, 0)->setData(ROLE_ROOT, QByteArray((const char *)e->root, 32));
 		m_table->item((int)i, 0)->setData(ROLE_HERE, (bool)e->held_here);
 		m_table->item((int)i, 0)->setData(ROLE_ARRIVING, e->arriving_permille != 0);
+		m_table->item((int)i, 0)->setData(ROLE_ALONE, e->holders < 2u);
+		m_table->item((int)i, 0)->setData(ROLE_SIZE, (qulonglong)e->size);
+		alone += e->holders == 1u;
+		nowhere += e->holders == 0u;
 	}
 	m_status->setText(all.count ? QString() : tr("The library is empty."));
+	/* IS EVERYTHING SAFE, sec 2205: said while nothing else is, to a person with a second
+	 * device it could be on. */
+	{
+		fzn_gui_siblings *siblings = new fzn_gui_siblings;
+
+		m_safe.clear();
+		if (all.count && fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK && siblings->count) {
+			if (alone)
+				m_safe = tr("%1 of %2 files are on one device alone.").arg(alone).arg(all.count);
+			if (nowhere)
+				m_safe += (alone ? QStringLiteral(" ") : QString())
+				          + tr("%1 of %2 files are on no device of yours.").arg(nowhere).arg(all.count);
+			if (!alone && !nowhere)
+				m_safe = tr("Every file is on two devices or more.");
+		}
+		delete siblings;
+	}
 	m_filter_said.clear();
 	fzn_rpc_library_list_release(&all);
-	read_duplicates();
+	const int groups = read_duplicates();
 	read_keep();
 	/* THE KINDS THE FILES HAVE NOW, the one chosen kept while a file has it. */
 	{
@@ -578,19 +677,22 @@ bool fzn_library_view::refresh()
 				found << k;
 		}
 		found.sort();
-		m_kind->blockSignals(true);
-		m_kind->clear();
-		m_kind->addItem(tr("Every kind"), QString());
+		QList<qtkit_combo_item> kinds;
+		const auto add_kind = [&kinds](const QString &said, const QString &data) {
+			qtkit_combo_item k;
+
+			k.text = said;
+			k.data = data;
+			kinds << k;
+		};
+		add_kind(tr("Every kind"), QString());
+		if (alone + nowhere && !m_safe.isEmpty())
+			add_kind(tr("On one device or none (%1)").arg(alone + nowhere), QStringLiteral("alone:"));
 		/* THE DUPLICATES, sec 1704: the same picture, tune or video held as
 		 * other bytes -- their page, its progress and its choices -- offered
 		 * wherever the node looks for them, found or not. */
-		{
-			fzn_rpc_duplicates_said_t said;
-
-			if (fzn_rpc_library_duplicates_said(&m_rpc->c, &said) == FZN_RPC_OK)
-				m_kind->addItem(m_trump_of.isEmpty() ? tr("Duplicates") : tr("Duplicates (%1)").arg(said.groups),
-				                QStringLiteral("duplicates:"));
-		}
+		if (groups >= 0)
+			add_kind(groups ? tr("Duplicates (%1)").arg(groups) : tr("Duplicates"), QStringLiteral("duplicates:"));
 		/* EVERY KIND OF A FAMILY, "audio/" and a star (sec 1493): a library holds
 		 * audio/mpeg, audio/flac and audio/ogg, and a person wants music. */
 		{
@@ -601,16 +703,21 @@ bool fzn_library_view::refresh()
 					families << family;
 			}
 			for (const QString &f : families)
-				m_kind->addItem(f == QLatin1String("audio")   ? tr("Every audio kind")
-				                : f == QLatin1String("video") ? tr("Every video kind")
-				                : f == QLatin1String("image") ? tr("Every picture kind")
-				                                              : tr("Every %1 kind").arg(f),
-				                f + QStringLiteral("/*"));
+				add_kind(kind_words(f + QStringLiteral("/*")), f + QStringLiteral("/*"));
 		}
 		for (const QString &k : found)
-			m_kind->addItem(k, k);
-		m_kind->setCurrentIndex(qMax(0, m_kind->findData(chosen)));
-		m_kind->blockSignals(false);
+			add_kind(k, k);
+		/* THE KIND CHOSEN STAYS CHOSEN when its last file is gone, sec 2205: it fell to
+		 * every kind unsaid. And the chooser's open list is not filled under a finger. */
+		const auto has = [&kinds](const QString &data) {
+			for (const qtkit_combo_item &k : kinds)
+				if (k.data.toString() == data)
+					return true;
+			return false;
+		};
+		if (!has(chosen))
+			add_kind(kind_words(chosen), chosen);
+		(void)qtkit_fill_combo(m_kind, kinds);
 	}
 	select(place.restore());
 	apply_filter();
@@ -626,7 +733,7 @@ void fzn_library_view::show_duplicates(bool shown)
 {
 	const std::initializer_list<QWidget *> acts = { m_table, m_find,   m_play_button, m_fetch,  m_add,
 		                                        m_share, m_save,   m_verify,      m_remove, m_detail,
-		                                        m_keeps };
+		                                        m_keeps, m_all };
 
 	if (shown == m_duplicates->isHidden()) {
 		for (QWidget *w : acts)
@@ -670,6 +777,7 @@ void fzn_library_view::apply_filter()
 		const bool show = (text.isEmpty() || name.contains(text, Qt::CaseInsensitive)
 		                   || k.contains(text, Qt::CaseInsensitive))
 		                  && (kind.isEmpty() || k == kind
+		                      || (kind == QLatin1String("alone:") && m_table->item(r, 0)->data(ROLE_ALONE).toBool())
 		                      || (duplicates && m_trump_of.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
 		                      || (kind.endsWith(QLatin1String("/*")) && k.startsWith(kind.chopped(1))));
 
@@ -686,6 +794,10 @@ void fzn_library_view::apply_filter()
 		if (!m_filter_said.isEmpty() && m_status->text() == m_filter_said)
 			m_status->clear();
 		m_filter_said.clear();
+		if (m_status->text().isEmpty()) {
+			m_filter_said = m_safe;
+			m_status->setText(m_safe);
+		}
 		return;
 	}
 	if (!m_table->rowCount())
@@ -699,6 +811,9 @@ void fzn_library_view::set_find(const QString &text) { m_find->setText(text); }
 
 void fzn_library_view::set_kind(const QString &kind)
 {
+	/* ONE NO FILE HAS is shown as asked, with nothing under it (sec 2205). */
+	if (!kind.isEmpty() && m_kind->findData(kind) < 0)
+		m_kind->addItem(kind_words(kind), kind);
 	m_kind->setCurrentIndex(qMax(0, m_kind->findData(kind.isEmpty() ? QString() : kind)));
 }
 
@@ -766,6 +881,8 @@ bool fzn_library_view::fetch()
 		return false;
 	}
 	say(tr("Asked for %1. It arrives in the background.").arg(m_table->item(row, 0)->text()));
+	m_fetching_said = m_status->text();
+	m_fetching->follow(root, m_table->item(row, 0)->text());
 	return true;
 }
 
@@ -1188,8 +1305,196 @@ void fzn_library_view::ask_remove()
 	}
 	if (!chosen_here(m_table))
 		return;
-	m_confirm->offer(tr("Remove this device's copy of %1? Other hosts keep theirs.").arg(chosen_name()),
-	                 tr("Remove"), [this]() { (void)remove(); });
+	/* WHO ELSE HAS IT, asked as it is offered, sec 2205: "other hosts keep theirs" was said of
+	 * the only copy there was. */
+	uint8_t prefix[1][8];
+	size_t n = 0, total = 0;
+	int here = 0;
+	const bool known = fzn_rpc_library_holders(&m_rpc->c, (const uint8_t *)chosen_root().constData(), prefix, 1, &n,
+	                                           &total, &here) == FZN_RPC_OK;
+	const int others = known ? (int)total - (here ? 1 : 0) : 0;
+	const QString ask =
+	        !known      ? tr("Remove this device's copy of %1? Whether another device has it could not be read.").arg(chosen_name())
+	        : others > 0 ? tr("Remove this device's copy of %1? %n other device(s) of yours have it.", nullptr, others)
+	                               .arg(chosen_name())
+	                     : tr("Remove %1? None of your other devices has it: it will be gone.").arg(chosen_name());
+
+	m_confirm->offer(ask, tr("Remove"), [this]() { (void)remove(); });
+}
+
+/* WHOM A FILE CAN BE SHARED WITH, as the entries of `menu`, each its `to` as its data. */
+void fzn_library_view::add_receivers(QMenu *menu)
+{
+	fzn_rpc_peer_list_resp_t peers;
+	fzn_rpc_group_list_resp_t groups;
+	size_t i;
+
+	memset(&peers, 0, sizeof peers);
+	memset(&groups, 0, sizeof groups);
+	menu->addAction(tr("With every contact"))->setData(QString());
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (i = 0; i < peers.count; i++)
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE)
+				/* A `&` IN A NAME SHOWN, sec 2037: a menu reads one as its
+				 * key's mark, and "Tom & Jo" showed as "Tom  Jo". */
+				menu->addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name).replace(QLatin1Char('&'), QStringLiteral("&&"))))
+				        ->setData(QString::fromUtf8(peers.entries[i].name));
+	if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
+		for (i = 0; i < groups.count; i++) {
+			const QString g = QStringLiteral("@") + QString::fromUtf8(groups.entries[i].name,
+			                                                          (int)groups.entries[i].name_len);
+			menu->addAction(tr("With %1").arg(QString(g).replace(QLatin1Char('&'), QStringLiteral("&&"))))->setData(g);
+		}
+	free(peers.entries);
+	free(groups.entries);
+}
+
+/* ---- every file shown, sec 2205 --------------------------------------------------- */
+
+/* AN ALBUM SHARED, A FOLDER GOT, ROOM MADE: what was done to one file at a time is done to
+ * every file the finder and the kind show. Removed are those another device has alone. */
+bool fzn_library_view::is_one_of(int row, int what) const
+{
+	const QTableWidgetItem *it = m_table->item(row, 0);
+	const bool here = it->data(ROLE_HERE).toBool();
+
+	if (m_table->isRowHidden(row))
+		return false;
+	return what == FZN_LIBRARY_ALL_GET      ? !here && !it->data(ROLE_ARRIVING).toBool()
+	       : what == FZN_LIBRARY_ALL_REMOVE ? here && !it->data(ROLE_ALONE).toBool()
+	                                        : here;
+}
+
+int fzn_library_view::count_all(int what) const
+{
+	int n = 0;
+
+	for (int r = 0; r < m_table->rowCount(); r++)
+		n += is_one_of(r, what);
+	return n;
+}
+
+void fzn_library_view::ask_all(int what, const QString &to)
+{
+	const int n = count_all(what);
+	uint64_t bytes = 0;
+	int alone = 0;
+	bool keeps = false;
+
+	if (!n)
+		return;
+	if (what == FZN_LIBRARY_ALL_GET) {
+		(void)all(what, to);
+		return;
+	}
+	if (what == FZN_LIBRARY_ALL_SHARE) {
+		m_confirm->offer(to.isEmpty() ? tr("Share the %n file(s) shown with every contact?", nullptr, n)
+		                              : tr("Share the %n file(s) shown with %1?", nullptr, n).arg(to),
+		                 tr("Share"), [this, to]() { (void)all(FZN_LIBRARY_ALL_SHARE, to); });
+		return;
+	}
+	for (int r = 0; r < m_table->rowCount(); r++) {
+		if (is_one_of(r, what))
+			bytes += m_table->item(r, 0)->data(ROLE_SIZE).toULongLong();
+		else if (!m_table->isRowHidden(r) && m_table->item(r, 0)->data(ROLE_HERE).toBool())
+			alone++;
+	}
+	for (const QCheckBox *k : m_keep)
+		keeps = keeps || k->isChecked();
+	QString ask = tr("Remove this device's copy of %n file(s), %1? Each is on another device of yours.", nullptr, n)
+	                      .arg(fzn_size_words(bytes));
+	if (alone)
+		ask += QLatin1Char(' ') + tr("%n file(s) no other device has will stay.", nullptr, alone);
+	if (keeps)
+		ask += QLatin1Char(' ')
+		       + tr("This device keeps copies of some kinds, and will get those again unless that is unticked first.");
+	m_confirm->offer(ask, tr("Remove"), [this]() { (void)all(FZN_LIBRARY_ALL_REMOVE, QString()); });
+}
+
+bool fzn_library_view::all(int what, const QString &to)
+{
+	struct many { QList<QByteArray> roots; int at = 0, did = 0; QString why; };
+	auto st = std::make_shared<many>();
+
+	if (m_work->running()) {
+		say(tr("Other work runs here; wait for it, or stop it."));
+		return false;
+	}
+	for (int r = 0; r < m_table->rowCount(); r++)
+		if (is_one_of(r, what))
+			st->roots << m_table->item(r, 0)->data(ROLE_ROOT).toByteArray();
+	if (st->roots.isEmpty())
+		return false;
+	const auto ended = [this, st, what, to](bool stopped) {
+		const int left = (int)st->roots.size() - st->did;
+		QString line = what == FZN_LIBRARY_ALL_GET
+		                       ? tr("Asked for %n file(s). They arrive in the background.", nullptr, st->did)
+		               : what == FZN_LIBRARY_ALL_REMOVE
+		                       ? tr("%n file(s) removed from this device.", nullptr, st->did)
+		               : to.isEmpty() ? tr("%n file(s) shared with every contact.", nullptr, st->did)
+		                              : tr("%n file(s) shared with %1.", nullptr, st->did).arg(to);
+
+		m_stop->hide();
+		if (stopped)
+			line += QLatin1Char(' ') + tr("Stopped with %n to go.", nullptr, (int)st->roots.size() - st->at);
+		else if (left)
+			line += QLatin1Char(' ') + tr("%n could not be: %1", nullptr, left).arg(st->why);
+		(void)refresh();
+		say(line);
+	};
+	m_stop->setText(tr("Stop"));
+	m_stop->show();
+	return m_work->start(
+	        [this, st, what, to, ended]() {
+		        const QByteArray who = to.toUtf8();
+		        const uint8_t *root = (const uint8_t *)st->roots[st->at].constData();
+		        fzn_rpc_blob_fetch_resp_t out;
+		        const int rc = what == FZN_LIBRARY_ALL_GET ? fzn_rpc_blob_fetch(&m_rpc->c, root, &out)
+		                       : what == FZN_LIBRARY_ALL_REMOVE
+		                               ? fzn_rpc_file_remove(&m_rpc->c, root)
+		                               : fzn_rpc_file_share(&m_rpc->c, root, to.isEmpty() ? nullptr : who.constData(), 1);
+
+		        if (rc == FZN_RPC_OK)
+			        st->did++;
+		        else if (st->why.isEmpty())
+			        st->why = failed_words(m_rpc);
+		        if (++st->at == st->roots.size()) {
+			        ended(false);
+			        return (int)FZN_WORK_DONE;
+		        }
+		        m_status->setText((what == FZN_LIBRARY_ALL_GET      ? tr("Asking: %1 of %2...")
+		                           : what == FZN_LIBRARY_ALL_REMOVE ? tr("Removing: %1 of %2...")
+		                                                            : tr("Sharing: %1 of %2..."))
+		                                  .arg(st->at)
+		                                  .arg(st->roots.size()));
+		        return (int)FZN_WORK_MORE;
+	        },
+	        [ended]() { ended(true); });
+}
+
+void fzn_library_view::choose_all()
+{
+	QMenu menu;
+	const int get = count_all(FZN_LIBRARY_ALL_GET), here = count_all(FZN_LIBRARY_ALL_SHARE),
+	          remove = count_all(FZN_LIBRARY_ALL_REMOVE);
+
+	menu.addAction(tr("Get %n file(s) not here", nullptr, get))->setData(QStringLiteral("!get"));
+	menu.actions().last()->setEnabled(get > 0);
+	menu.addAction(tr("Remove %n file(s) another device has", nullptr, remove))->setData(QStringLiteral("!remove"));
+	menu.actions().last()->setEnabled(remove > 0);
+	QMenu *share = menu.addMenu(tr("Share %n file(s) here", nullptr, here));
+	add_receivers(share);
+	share->setEnabled(here > 0);
+	QAction *a = fzn_menu_exec(&menu, m_all, m_all->mapToGlobal(QPoint(0, m_all->height())));
+	if (!a || a->menu())
+		return;
+	const QString said = a->data().toString();
+	if (said == QLatin1String("!get"))
+		ask_all(FZN_LIBRARY_ALL_GET, QString());
+	else if (said == QLatin1String("!remove"))
+		ask_all(FZN_LIBRARY_ALL_REMOVE, QString());
+	else
+		ask_all(FZN_LIBRARY_ALL_SHARE, said);
 }
 
 void fzn_library_view::ask_share(const QString &to)
@@ -1220,34 +1525,13 @@ void fzn_library_view::read_detail()
 	if (root.size() != 32 || row < 0)
 		return;
 	{
-		uint8_t prefix[16][8];
-		size_t n = 0, total = 0;
 		int claimed_here = 0;
+		QStringList names = fzn_holder_names(&m_rpc->c, root, &claimed_here);
 
-		if (fzn_rpc_library_holders(&m_rpc->c, (const uint8_t *)root.constData(), prefix, 16, &n, &total,
-		                            &claimed_here)
-		    == FZN_RPC_OK) {
-			fzn_gui_siblings *siblings = new fzn_gui_siblings;
-			QStringList names;
-
-			const bool known = fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
-			if (claimed_here || chosen_here(m_table))
-				names << tr("this host");
-			for (size_t i = 0; i < n; i++) {
-				QString name;
-				for (size_t k = 0; known && k < siblings->count && name.isEmpty(); k++)
-					if (!memcmp(siblings->entries[k].host_pubkey, prefix[i], 8))
-						name = QString::fromUtf8(siblings->entries[k].name, (int)siblings->entries[k].name_len);
-				names << (name.isEmpty() ? tr("a host %1").arg(QString::fromLatin1(QByteArray((const char *)prefix[i], 4).toHex()))
-				                         : name);
-			}
-			const size_t listed = n + (claimed_here ? 1u : 0u);
-			if (total > listed)
-				names << tr("%n more", nullptr, (int)(total - listed));
-			if (!names.isEmpty())
-				said << tr("Held by %1.").arg(names.join(QStringLiteral(", ")));
-			delete siblings;
-		}
+		if (claimed_here || chosen_here(m_table))
+			names.prepend(tr("this host"));
+		if (!names.isEmpty())
+			said << tr("Held by %1.").arg(names.join(QStringLiteral(", ")));
 	}
 	if (chosen_here(m_table) || m_table->item(row, 0)->data(ROLE_ARRIVING).toBool()) {
 		fzn_rpc_library_play_resp_t *probe = new fzn_rpc_library_play_resp_t;
@@ -1315,11 +1599,14 @@ void fzn_library_view::read_keep()
 }
 
 /* WHAT EACH TICK WOULD FETCH, fuzznet sec 2138, said under them before one is made: the bytes of
- * its class this device does not hold. A node that cannot say leaves the line out. */
+ * its class this device does not hold. A node that cannot say leaves the line out. Asked while the
+ * ticks are shown, sec 2205: the node goes through the whole library for it, and each refresh waited. */
 void fzn_library_view::weigh_keep()
 {
 	QStringList said;
 
+	if (!m_keeps->isChecked())
+		return;
 	for (int k = 0; k < 4; k++) {
 		const QByteArray rule = QByteArrayLiteral("library/keep ") + keep_words[k];
 		fzn_rpc_weigh_t w;

@@ -111567,6 +111567,40 @@ and `job-list` says what a host is busy with, and how far, which only a window a
 
 **Tests.** `library_view_test`, `live_node_cli.py` f. Sabotage: three entries.
 
+### What was asked for, and what came of it (sec 2205)
+
+A photograph on the laptop, asked for from the phone with the laptop off, was "Getting it from another
+host." for ever, and one that came was never said to have come. `gui/fetch_watch.h` follows the file asked
+for: how far it is, that it is here, why it stopped, and after a quarter of a minute with nothing which
+devices have it. The library and the photographs both use it, and the photograph is shown as it lands.
+
+**Every file shown, at once.** An album was sent to a friend, room was made and a folder was got one file
+at a time. "All shown..." does each to every file the finder and the kind show: got, shared, or removed
+here, and removed are only those another device has, said with how much room it makes and how many stay
+because nobody else has them. A month chosen among the photographs is got whole.
+
+**A folder is added whole.** "Add..." took files of one folder, and the first that could not be read ended
+it with the rest left out, which nothing said. It takes a folder with all in it as well; one that fails is
+passed over, and the end says how many were added, which was not and why, and how many more. Each waited a
+tenth of a second to be asked after, too, stored or not.
+
+**The photographs' small pictures are read for the rows in sight**, where 64 KiB of every photograph of the
+library was read for a list that shows ten; kept over a refresh they are since sec 2199. The one shown is
+not read and decoded again at a refresh either.
+
+**A library of twenty thousand is refreshed in two seconds, not nine.** Each refresh of the library asked the node to
+weigh what each of four ticks would fetch, though the ticks were not shown, and to count what is printed:
+nine seconds of a window that does not answer, the node's loop held for most of them. The ticks are
+weighed when they are shown, by one pass over the library for all four. What is left, 1.5 to 2.1 s
+measured, is the list read and its rows made anew, with the window held. A window opened wide showed each
+photograph's date as "2025-1...", the columns being set only when it turned narrow and back.
+
+And a kind the chooser had chosen stays chosen when its last file is gone: it fell to every kind and said
+nothing (the finding of sec 2199's reading). Its list is filled through qtkit_fill_combo, not under a
+finger.
+
+**Tests.** `library_view_test`, `photo_view_test`. Sabotage: ten entries.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30

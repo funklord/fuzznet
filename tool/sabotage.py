@@ -3764,8 +3764,8 @@ SABOTAGES = [
 	(
 		"library-view-remove-unasked",
 		"gui/library_view.cpp",
-		"\tm_confirm->offer(tr(\"Remove this device's copy of %1? Other hosts keep theirs.\").arg(chosen_name()),\n",
-		"\t(void)remove();\n\tm_confirm->offer(tr(\"Remove this device's copy of %1? Other hosts keep theirs.\").arg(chosen_name()),\n",
+		"\tm_confirm->offer(ask, tr(\"Remove\"), [this]() { (void)remove(); });\n",
+		"\t(void)remove();\n",
 		"remove asks inline before it acts -- sec 1493",
 	),
 	(
@@ -3868,9 +3868,9 @@ SABOTAGES = [
 	),
 	(
 		"library-view-holders-unnamed",
-		"gui/library_view.cpp",
-		"\t\t\t\t\tif (!memcmp(siblings->entries[k].host_pubkey, prefix[i], 8))\n",
-		"\t\t\t\t\tif (0)\n",
+		"gui/fetch_watch.h",
+		"\t\t\tif (!memcmp(siblings.entries[k].host_pubkey, prefix[i], 8))\n",
+		"\t\t\tif (0)\n",
 		"a file's holders are named as this user's hosts are -- sec 1497",
 	),
 	(
@@ -5415,6 +5415,13 @@ SABOTAGES = [
 		'the node never says who is out of the estate; live_keep_many c -- sec 2205',
 	),
 	(
+		'remove-only-copy-as-any',
+		'gui/library_view.cpp',
+		'const int others = known ? (int)total - (here ? 1 : 0) : 0;\n',
+		'const int others = 1;\n',
+		'the only copy is offered to be removed as one of several; library_view_test -- sec 2205',
+	),
+	(
 		'blob-remove-only-copy-as-any',
 		'cli/node_cli.c',
 		'if (known && total == (here ? 1u : 0u) && !o->force) {\n',
@@ -5422,11 +5429,74 @@ SABOTAGES = [
 		'the server drops the last copy without a word; live_node_cli f -- sec 2205',
 	),
 	(
+		'library-alone-unsaid',
+		'gui/library_view.cpp',
+		'		alone += e->holders == 1u;\n',
+		'',
+		'a file on one device alone is said to be on two or more; library_view_test -- sec 2205',
+	),
+	(
+		'library-alone-not-listed',
+		'gui/library_view.cpp',
+		"kind == QLatin1String(\"alone:\") && ",
+		"kind == QLatin1String(\"alone\") && ",
+		'the files on one device alone cannot be shown by themselves; library_view_test -- sec 2205',
+	),
+	(
 		'library-copies-alone-is-well',
 		'cli/node_cli.c',
 		'return alone || nowhere ? 1 : 0;\n',
 		'return 0;\n',
 		'a script on the server takes files with one copy for safe; live_node_cli f -- sec 2205',
+	),
+	(
+		'fetch-silence-unsaid',
+		'gui/fetch_watch.h',
+		'\t\tif (m_told || m_still.elapsed() < m_silence)\n',
+		'\t\tif (1)\n',
+		'a photograph on a laptop that is off is being got for ever; library_view_test -- sec 2205',
+	),
+	(
+		'fetch-arrival-unsaid',
+		'gui/fetch_watch.h',
+		'\t\tif (v.known && v.complete)\n',
+		'\t\tif (0)\n',
+		'a file got is never said to be here; library_view_test -- sec 2205',
+	),
+	(
+		'all-remove-the-only-copy',
+		'gui/library_view.cpp',
+		'? here && !it->data(ROLE_ALONE).toBool()\n',
+		'? here\n',
+		'making room removes what no other device has; library_view_test -- sec 2205',
+	),
+	(
+		'all-those-hidden-too',
+		'gui/library_view.cpp',
+		'\tif (m_table->isRowHidden(row))\n\t\treturn false;\n\treturn what == FZN_LIBRARY_ALL_GET',
+		'\treturn what == FZN_LIBRARY_ALL_GET',
+		'what is done to the files shown is done to every file; library_view_test -- sec 2205',
+	),
+	(
+		'library-kind-gone-is-every',
+		'gui/library_view.cpp',
+		'\t\tif (!has(chosen))\n',
+		'\t\tif (0)\n',
+		'the kind chosen falls to every kind as its last file goes; library_view_test -- sec 2205',
+	),
+	(
+		'photo-thumbnails-of-all-unseen',
+		'gui/photo_view.cpp',
+		'\tif (!isVisible())\n\t\treturn true;\n',
+		'\tif (1)\n\t\treturn true;\n',
+		'64 KiB of each of 20000 photographs is read for a list showing ten; photo_view_test -- sec 2205',
+	),
+	(
+		'photo-shown-read-again',
+		'gui/photo_view.cpp',
+		'\tif (!had.isNull() && had_root == root) {\n',
+		'\tif (0) {\n',
+		'each refresh reads and decodes the photograph shown again; photo_view_test -- sec 2205',
 	),
 	(
 		'file-put-waits-out-the-minute',
@@ -5443,6 +5513,13 @@ SABOTAGES = [
 		'the key to a file has come, and is looked at a minute later; live_keep_many b -- sec 2205',
 	),
 	(
+		'add-failure-ends-the-rest',
+		'gui/library_view.cpp',
+		'if (m_rpc->c.answered && j->at < j->paths.size())\n',
+		'if (0)\n',
+		'a file that cannot be read keeps the rest of the folder out; library_view_test -- sec 2205',
+	),
+	(
 		'fetch-dried-by-place',
 		'node/daemon.c',
 		'\t\t\tif (fetch_is_dried(wanted_roots[(fetch_cursor + i) % n]))\n\t\t\t\tcontinue;\n',
@@ -5455,6 +5532,20 @@ SABOTAGES = [
 		'if (dups.changed != node_catalog.changed && dups_took_ms < DUPLICATES_SLOW_MS && dups_paused())\n',
 		'if (0)\n',
 		'a copy trumped within a second of the last finding stands ten more; live_keep h -- sec 2205',
+	),
+	(
+		'keep-weighed-unseen',
+		'gui/library_view.cpp',
+		'\tif (!m_keeps->isChecked())\n\t\treturn;\n',
+		'',
+		'each refresh has a library of thousands weighed four times for ticks nobody is shown; library_view_test -- sec 2205',
+	),
+	(
+		'photo-dates-cut-when-opened-wide',
+		'gui/photo_view.cpp',
+		'\tlay_narrow(false); /*',
+		'\t(void)0; /*',
+		'a desktop window shows each photograph\'s date as "2025-1..."; photo_view_test -- sec 2205',
 	),
 	(
 		'keep-key-waits-out-the-round',
@@ -33023,8 +33114,8 @@ SABOTAGES = [
 	(
 		"library-view-kind-lost-on-refresh",
 		"gui/library_view.cpp",
-		"\t\tm_kind->setCurrentIndex(qMax(0, m_kind->findData(chosen)));\n",
-		"\t\tm_kind->setCurrentIndex(0);\n",
+		"\t\t(void)qtkit_fill_combo(m_kind, kinds);\n",
+		"\t\t(void)qtkit_fill_combo(m_kind, kinds, 0);\n",
 		"the kind chosen goes back to every kind at each refresh -- sec 1207",
 	),
 	(
@@ -37743,8 +37834,8 @@ SABOTAGES = [
 	(
 		"library-view-duplicates-unoffered",
 		"gui/library_view.cpp",
-		"\t\t\tif (fzn_rpc_library_duplicates_said(&m_rpc->c, &said) == FZN_RPC_OK)\n",
-		"\t\t\tif (0)\n",
+		"\t\tif (groups >= 0)\n",
+		"\t\tif (0)\n",
 		"a person is never offered the library's duplicates to look at -- sec 1704",
 	),
 	(
@@ -42859,8 +42950,8 @@ SABOTAGES = [
 	(
 		'names-carried-menu-ampersand',
 		'gui/library_view.cpp',
-		'\t\t\t\t\tmenu.addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name).replace(QLatin1Char(\'&\'), QStringLiteral("&&"))))\n',
-		'\t\t\t\t\tmenu.addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name)))\n',
+		'\t\t\t\tmenu->addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name).replace(QLatin1Char(\'&\'), QStringLiteral("&&"))))\n',
+		'\t\t\t\tmenu->addAction(tr("With %1").arg(QString::fromUtf8(peers.entries[i].name)))\n',
 		'a contact\'s `&` is read by the Share menu as its key mark, "With Tom  Jo"; library_view_test -- sec 2037',
 	),
 	(
@@ -43244,8 +43335,8 @@ SABOTAGES = [
 	(
 		"keep-set-aside-for-its-reference",
 		"node/daemon.c",
-		"\tif (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref)) {\n\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"%.16s... is not kept here yet:",
-		"\tif (!node_apply.store) {\n\t\t(void)ref;\n\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"%.16s... is not kept here yet:",
+		"\tif (!node_apply.store || !fzn_node_file_ref_get(node_apply.store, root, ref)) {\n\t\tif (!keep_keyless++)",
+		"\tif (!node_apply.store) {\n\t\t(void)ref;\n\t\tif (!keep_keyless++)",
 		"a file whose catalogue entry comes before its reference is not kept for an hour; live_rule_kinds kept -- sec 2136",
 	),
 	(

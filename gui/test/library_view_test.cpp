@@ -14,6 +14,7 @@
  */
 
 #include "../library_view.h"
+#include "../fetch_watch.h"
 #include "find_keys.h"
 #include "shot.h"
 #include "../duplicates_page.h"
@@ -23,6 +24,7 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <QCheckBox>
 #include <QElapsedTimer>
 #include <stdlib.h>
 #include <QTimer>
@@ -41,6 +43,7 @@
 #include <string.h>
 #include <unistd.h>
 
+static int weighed; /* how often the library was weighed for the ticks */
 static int checks, failures;
 
 #define CHECK(cond, what)                                                                      \
@@ -102,6 +105,9 @@ static QStringList said_adding;
 static int song_big;
 /* THE TALK ARRIVED, for an open waiting on it (sec 1991). */
 static int talk_here;
+/* WHAT THE NODE SAYS OF THE TALK as it comes (sec 2205). */
+static const char *talk_file;
+static int song_alone;
 static QStringList parts_asked, said_parts;
 /* WHAT THE VIEW SAID AS ITS SECOND SLICE WAS ASKED FOR (sec 1705). */
 static fzn_library_view *saving_view;
@@ -117,6 +123,8 @@ static void settle(fzn_library_view &v)
 	while (v.working() && t.elapsed() < 30000)
 		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
 }
+
+static const char *song_claims = "ok 2 cccc000000000000 aaaa000000000000\n";
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -150,7 +158,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* WHO CLAIMS EACH, sec 1497: the song this host and the laptop, a
 	 * sibling; the talk a host this one does not know. */
 	if (!strcmp(line, "get catalog " SONG))
-		return (size_t)snprintf(reply, cap, "ok 2 cccc000000000000 aaaa000000000000\n");
+		return (size_t)snprintf(reply, cap, "%s", song_claims);
 	if (!strcmp(line, "get catalog " TALK))
 		return (size_t)snprintf(reply, cap, "ok 1 bbbb000000000000\n");
 	/* A CLAIMANT THAT IS NOT HEX: no answer to read. */
@@ -165,6 +173,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 400 1000 734003200 partial private 0\n");
 	if (talk_here && !strcmp(line, "get reference " TALK))
 		return (size_t)snprintf(reply, cap, "ok " TALK "%064d0000000000010000\n", 7);
+	if (talk_file && !strcmp(line, "get file " TALK))
+		return (size_t)snprintf(reply, cap, "%s", talk_file);
 	if (talk_here && !strcmp(line, "get file " TALK))
 		return (size_t)snprintf(reply, cap, "ok 10 10 40960 whole private 0\n");
 	if (!strcmp(line, "remove file " SONG))
@@ -215,14 +225,19 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	/* A SONG another host catalogued, held here too; A TALK held only by
 	 * the host that catalogued it. */
-	if (!strcmp(line, "list catalog 0"))
-		return (size_t)snprintf(reply, cap,
+	if (!strcmp(line, "list catalog 0")) {
+		const size_t n = (size_t)snprintf(reply, cap,
 		                        "ok 7 0 " MOVIE ",name,movie.mkv,bbbb000000000000 " SONG ",name,song.ogg,aaaa000000000000 " SONG
 		                        ",kind,audio/ogg,aaaa000000000000 " SONG
 		                        ",duration,185000,aaaa000000000000 " TALK
 		                        ",name,%s,bbbb000000000000 " TALK
 		                        ",kind,video/webm,bbbb000000000000 " TALK
 		                        ",duration,5223000,bbbb000000000000\n", talk_name);
+		/* THE SONG THIS HOST'S ALONE, sec 2205. */
+		for (char *at = reply; song_alone && (at = strstr(at, "aaaa0000"));)
+			memcpy(at, "cccc", 4);
+		return n;
+	}
 	/* THE DUPLICATES, sec 1704: the song trumps the talk, by their sound. */
 	if (duplicated && !strcmp(line, "list duplicates 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 sound," SONG "," TALK "\n");
@@ -253,6 +268,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	/* WHAT KEEPING WOULD FETCH, sec 2138: of music 3 MB, of everything 12, of the rest nothing. */
 	if (!strncmp(line, "get weigh retention library/keep ", 33)) {
+		weighed++;
 		const unsigned long long more = !strcmp(line + 33, "music") ? 3145728ull : !strcmp(line + 33, "all") ? 12582912ull : 0ull;
 
 		return (size_t)snprintf(reply, cap, "ok 6 1 0 0 1 1 1 1 1000 %llu 1000 %llu 0 0 0 0 0 10737418240 1073741824\n",
@@ -372,7 +388,7 @@ int main(int argc, char **argv)
 
 	/* FINDING A FILE, sec 1207: by a word of its name or kind, any case, and
 	 * by kind; kept across a refresh; a file hidden is not acted on. */
-	CHECK(v.kinds() == QStringList({ "Every audio kind", "Every video kind", "audio/ogg", "video/webm" }),
+	CHECK(v.kinds() == QStringList({ "On one device or none (2)", "Every audio kind", "Every video kind", "audio/ogg", "video/webm" }),
 	      "the kinds offered were not the files' own, after every kind of each family");
 	/* EVERY AUDIO KIND, sec 1493: the family's prefix, not one kind. */
 	v.set_kind("audio/*");
@@ -411,13 +427,58 @@ int main(int argc, char **argv)
 	      "the kind chosen was lost on a refresh");
 	v.set_find("");
 	v.set_kind("");
-	CHECK(v.rows().size() == 3 && v.status().isEmpty(), "every file did not come back, the count unsaid");
+	/* WHETHER EVERYTHING IS SAFE, sec 2205: in one look, and those that are not by themselves. */
+	CHECK(v.rows().size() == 3 && v.status() == "2 of 3 files are on one device alone.",
+	      "every file did not come back, or what is on one device alone was not said");
+	v.set_kind("alone:");
+	CHECK(v.rows().size() == 2 && v.rows()[0].startsWith("movie.mkv") && v.rows()[1].startsWith("talk.webm")
+	              && v.status() == "2 of 3 files shown.",
+	      "the files on one device alone were not shown by themselves");
+	v.set_kind("");
 	CHECK(v.minimumSizeHint().width() <= 320, "the finding row made the view wider than a 320 px screen");
+
+	/* A KIND NO FILE HAS stays as it was asked for, sec 2205, and is not every kind. */
+	v.set_kind("audio/flac");
+	CHECK(v.rows().isEmpty() && v.refresh() && v.rows().isEmpty() && v.status() == "No file matches.",
+	      "a kind no file has was shown as every kind");
+	v.set_kind("");
+
+	/* EVERY FILE SHOWN AT ONCE, sec 2205: shared, got, and removed only where another device
+	 * has it. */
+	{
+		const QByteArray shares_were(shares);
+
+		CHECK(v.count_all(fzn_library_view::FZN_LIBRARY_ALL_GET) == 1
+		              && v.count_all(fzn_library_view::FZN_LIBRARY_ALL_SHARE) == 1
+		              && v.count_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE) == 1,
+		      "which of the files shown can be got, shared and removed");
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_SHARE, "bob");
+		CHECK(v.offered() == "Share the 1 file(s) shown with bob?" && v.confirm() && (settle(v), true)
+		              && v.status() == "1 file(s) shared with bob.",
+		      "the files shown were not shared together");
+		v.set_find("song");
+		CHECK(v.count_all(fzn_library_view::FZN_LIBRARY_ALL_GET) == 0, "a file not shown was to be got");
+		v.set_find("");
+		song_alone = 1;
+		CHECK(v.refresh() && v.count_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE) == 0,
+		      "a file no other device has was to be removed with the rest");
+		song_alone = 0;
+		(void)v.refresh();
+		removed = 0;
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE, QString());
+		CHECK(v.offered().startsWith("Remove this device's copy of 1 file(s), 4.0 MB? Each is on another device of yours.")
+		              && !removed,
+		      "making room was not asked first, or not how much it makes");
+		CHECK(v.confirm() && (settle(v), true) && removed == 1 && v.status() == "1 file(s) removed from this device.",
+		      "room was not made, or not said");
+		removed = 0;
+		snprintf(shares, sizeof shares, "%s", shares_were.constData());
+	}
 
 	/* THE LIBRARY'S DUPLICATES, sec 1704: offered as a kind where there are
 	 * any, showing the copies alone; each says which copy trumps. */
 	duplicated = 1;
-	CHECK(v.refresh() && v.kinds().value(0) == "Duplicates (1)", "the duplicates were not offered first among the kinds");
+	CHECK(v.refresh() && v.kinds().value(1) == "Duplicates (1)", "the duplicates were not offered before the files' own kinds");
 	/* THE PAGE, sec 1704, in the table's place. */
 	v.set_kind("duplicates:");
 	{
@@ -558,7 +619,13 @@ int main(int argc, char **argv)
 	set_said[0] = '\0';
 	v.tick_keep(0, true);
 	CHECK(!strcmp(set_said, "set setting host library/keep music") && v.keeps(0), "keeping music was not set");
-	CHECK(v.refresh() && v.keep_weighed() == QStringLiteral("Would be fetched: Music 3.0 MB, Everything 12.0 MB."),
+	/* NOT WHILE THE TICKS ARE HIDDEN, sec 2205: a node with a large library is held by it. */
+	CHECK(v.refresh() && !weighed && v.keep_weighed().isEmpty(),
+	      "each refresh had the whole library weighed for ticks nobody was shown");
+	for (QCheckBox *box : v.findChildren<QCheckBox *>())
+		if (box->text() == "This device keeps copies")
+			box->setChecked(true);
+	CHECK(v.keep_weighed() == QStringLiteral("Would be fetched: Music 3.0 MB, Everything 12.0 MB."),
 	      "what each tick would fetch was not said under them (sec 2138)");
 	v.tick_keep(1, true);
 	CHECK(!strcmp(set_said, "set setting host library/keep music video"), "keeping music and video was not set");
@@ -618,6 +685,12 @@ int main(int argc, char **argv)
 		saving_view = nullptr;
 		CHECK(v.add_files({ bad }) == 1 && (settle(v), true) && v.status() == "bad.bin was not added: the store is full",
 		      "a file the store refused was not said so");
+		/* AND THE REST GO ON, sec 2205: a folder's, one of which cannot be stored. */
+		CHECK(v.add_folder(dir.path()) == 2 && (settle(v), true)
+		              && v.status() == "Added 1 file to the library. bad.bin was not added: the store is full",
+		      "one file that failed kept the rest of a folder out, or was not said");
+		CHECK(v.add_folder(dir.path() + "/none") == 0 && v.status().startsWith("No file could be read in "),
+		      "a folder with nothing in it was not said");
 		/* THE VIEW LIVE WHILE IT ADDS, AND STOPPED (sec 1710): the window
 		 * is not held -- the person chooses a row meanwhile -- Stop shows,
 		 * and stopping cancels the put in the node by its id and says so. */
@@ -650,6 +723,35 @@ int main(int argc, char **argv)
 	v.select(2);
 	CHECK(v.fetch() && !strcmp(last, "fetch file " TALK) && v.status().contains("talk.webm"),
 	      "the file held elsewhere was not asked for by its root");
+	/* AND WHAT COMES OF IT, sec 2205: how far, that nothing comes and which device has it,
+	 * and that it is here -- nothing was said after the asking. */
+	{
+		static fzn_gui_rpc rpc;
+		QStringList said;
+
+		fzn_gui_rpc_init(&rpc, node, nullptr);
+		fzn_fetch_watch w(&v, &rpc.c, [&said](fzn_fetch_watch::kind k, const QString &line) {
+			said << QString::number((int)k) + QLatin1Char(' ') + line;
+		});
+		w.set_silence(0);
+		talk_file = "ok 0 10 40960 fetching private 0\n";
+		w.follow(QByteArray::fromHex(TALK), "talk.webm");
+		w.look();
+		w.look();
+		talk_file = "ok 4 10 40960 partial private 0\n";
+		w.look();
+		CHECK(w.following(), "a file still coming is followed no more");
+		talk_file = "ok 10 10 40960 whole private 0\n";
+		w.look();
+		CHECK(!w.following()
+		              && said == QStringList({ "1 Nothing of talk.webm is coming. It is on a host bbbb0000, and comes "
+		                                       "once such a device can be reached.",
+		                                       "0 Getting talk.webm: 40%...", "2 talk.webm is here." }),
+		      "what came of a file asked for was not said, each once");
+		if (failures)
+			fprintf(stderr, "    %s\n", said.join("\n    ").toUtf8().constData());
+		talk_file = nullptr;
+	}
 	/* AND CHOSEN BY A SCREEN READER, sec 1423: its double tap only selects;
 	 * the row is made current, so "Get the file" asks for that one. */
 	{
@@ -987,8 +1089,17 @@ int main(int argc, char **argv)
 	/* REMOVE ASKED INLINE FIRST, sec 1493: nothing done until confirmed. */
 	QStringList notices;
 	v.on_notice([&notices](const QString &line) { notices << line; });
+	/* THE ONLY COPY SAID TO BE THE ONLY ONE, sec 2205, and not knowing said too. */
+	song_claims = "ok 1 cccc000000000000\n";
 	v.ask_remove();
-	CHECK(v.offered().startsWith("Remove this device's copy of song.ogg?") && !removed,
+	CHECK(v.offered() == "Remove song.ogg? None of your other devices has it: it will be gone.",
+	      "the only copy of a file was offered to be removed as one of several");
+	song_claims = "error no\n";
+	v.ask_remove();
+	CHECK(v.offered().contains("could not be read"), "who else has it was not read, and not said");
+	song_claims = "ok 2 cccc000000000000 aaaa000000000000\n";
+	v.ask_remove();
+	CHECK(v.offered() == "Remove this device's copy of song.ogg? 1 other device(s) of yours have it." && !removed,
 	      "remove did not ask inline before acting");
 	/* STILL ASKED AFTER THE HOST's REFRESH, sec 1734: the question stays for
 	 * the same file until the person answers or chooses another. */

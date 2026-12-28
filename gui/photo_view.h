@@ -81,6 +81,7 @@ public:
 	 * Nth row shown, a month's or a photograph's. Choosing a photograph
 	 * shows it where its bytes can be read. */
 	void select(int row);
+	/* A month chosen, every photograph of it that is not here (sec 2205). */
 	bool fetch();
 	/* The video chosen handed to the host's player: whether one was. */
 	bool play();
@@ -133,6 +134,7 @@ private:
 	QTreeWidget *m_tree;
 	QLabel *m_picture;
 	QImage m_shown;
+	QByteArray m_shown_root;
 	QList<QByteArray> m_thumbs_wanted; /* roots, in the order shown */
 	/* THOSE DONE WITH, a null icon for one that has none, kept across a refresh. */
 	QHash<QByteArray, QIcon> m_thumbs_drawn;
@@ -140,6 +142,14 @@ private:
 	bool m_thumb_past = false; /* and it is read past where a camera's own is */
 	int m_thumbs_done = 0;
 	bool thumbnail_step();
+	/* EACH PHOTOGRAPH'S ROW (sec 2205). */
+	QHash<QByteArray, QTreeWidgetItem *> m_by_root;
+	bool next_thumbnail();
+	class fzn_long_work *m_work = nullptr;
+	class fzn_fetch_watch *m_fetching = nullptr;
+	QString m_fetching_said;
+	QList<QByteArray> not_here(const QTreeWidgetItem *month) const;
+	bool fetch_month(QTreeWidgetItem *month);
 	class QTimer *m_thumb_timer;
 	QPushButton *m_fetch;
 	QPushButton *m_play_button;
