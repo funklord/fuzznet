@@ -640,7 +640,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	 * iCalendar does, a `Z` kept, the wall-clock time in the row's own
 	 * zone with no zone of this host's applied. A value they cannot show
 	 * (a list, a PERIOD, a typo) leaves them off and the value shown. */
-	auto show_when = [this, chooser, type_edit, value_edit, date_edit, time_edit, all_day, repeat, remind, zone, priority, prose, address,
+	auto show_when = [this, chooser, type_edit, pref, value_edit, date_edit, time_edit, all_day, repeat, remind, zone, priority, prose, address,
 	                  address_parts]() {
 		QDate date;
 		QTime time;
@@ -723,7 +723,14 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 			zone->blockSignals(false);
 		}
 		zone->setVisible(zoned);
-		type_edit->setVisible(!zoned);
+		/* WHAT ONLY AN ENTRY OF A PERSON HAS, sec 2195: which of their
+		 * numbers it is, and the one to use first. Beside a start they
+		 * are two questions with no answer, standing before the date;
+		 * one that came in with an event is shown all the same. */
+		const bool of_person = m_item_type == FZN_NOTE_TYPE_PERSON;
+
+		type_edit->setVisible(!zoned && (of_person || !type_edit->text().isEmpty()));
+		pref->setVisible(of_person || pref->isChecked());
 		/* A PRIORITY BY ITS BAND, sec 1677; one that is no priority typed. */
 		const bool is_priority = m_item_type == FZN_NOTE_TYPE_TASK
 		                         && chooser->currentData().toInt() == FZN_TASK_PRIORITY;

@@ -832,7 +832,9 @@ static void test_an_entry_is_edited_as_rows(void)
 	              && rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind"))->currentText() == QStringLiteral("email")
 	              && rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->text()
 	                         == QStringLiteral("grace@example.org")
-	              && rows[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isChecked(),
+	              && rows[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isChecked()
+	              && rows[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isVisibleTo(&w)
+	              && rows[0]->findChild<QLineEdit *>(QStringLiteral("field_type"))->isVisibleTo(&w),
 	      "read back as the same row");
 	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
 	CHECK(w.findChild<QPlainTextEdit *>()->isVisibleTo(&w)
@@ -1225,6 +1227,12 @@ static void test_an_events_zone_is_chosen(void)
 	fzn_notebook_view w(node_ask, nullptr);
 
 	CHECK(w.new_event(QStringLiteral("Planning")), "fixture: an event");
+	/* WHAT ONLY A PERSON'S ENTRY HAS is not asked of a start, sec 2195. */
+	rows = field_rows(w);
+	CHECK(rows.size() == 1 && !rows[0]->findChild<QLineEdit *>(QStringLiteral("field_type"))->isVisibleTo(&w)
+	              && !rows[0]->findChild<QCheckBox *>(QStringLiteral("field_preferred"))->isVisibleTo(&w)
+	              && rows[0]->findChild<QWidget *>(QStringLiteral("field_date"))->isVisibleTo(&w),
+	      "a new event's start is asked its date, and neither a type nor whether it is preferred");
 	w.findChild<QPushButton *>(QStringLiteral("as_lines"))->click();
 	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral(
 	        "start (Europe/Stockholm): 20250310T090000\nend: 20250310T100000Z\n"
