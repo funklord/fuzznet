@@ -111064,8 +111064,10 @@ milliseconds, so a list does not flicker. Another one chosen lets the first go: 
 and nobody told. A moving picture of more than 4 million pixels stays still and says so: each of its
 frames is made on the window's thread, a tenth of a second and more of it.
 
-**The menu of windows** asked the display for every window's title once for each window, most of a
-second for 80 of them; it asks once.
+**Two of the screen's own.** Xfce's window manager started again draws no unmanaged window that was there
+before it, so the strip of sec 2182 was on top and not to be seen: it is made anew when the display names
+another window manager. And the menu of windows asked the display for every window's title once for each
+window, most of a second for 80 of them; it asks once.
 
 **Rejected.** A decoder in a process of its own, which would bound whatever comes: a phone has no such thing
 to start, and each picture would cost its start. Refusing every file that holds a chunk or marker off the

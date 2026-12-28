@@ -771,6 +771,30 @@ static bool x11_covered()
 }
 #endif
 
+unsigned fzn_screen_feed::manager()
+{
+#ifdef FZN_SCREEN_X11
+	if (xcb_connection_t *c = x11_connection()) {
+		const QByteArray is = x11_words(c, 0, "_NET_SUPPORTING_WM_CHECK");
+		xcb_window_t w = 0;
+		uint32_t pid = 0;
+
+		if (is.size() == 4)
+			memcpy(&w, is.constData(), 4);
+		/* ONE THAT IS GONE leaves its word on the screen, and not on the window
+		 * it names. */
+		if (!w || x11_words(c, w, "_NET_SUPPORTING_WM_CHECK") != is)
+			return 0;
+		/* THE NEXT ONE'S WINDOW may have the same number: its process has not. */
+		const QByteArray process = x11_words(c, w, "_NET_WM_PID");
+		if (process.size() == 4)
+			memcpy(&pid, process.constData(), 4);
+		return w ^ (pid * 2654435761u);
+	}
+#endif
+	return 0;
+}
+
 /* WHETHER WINDOWS ARE DRAWN APART: a compositor says so by owning a name. */
 bool fzn_screen_feed::holes()
 {

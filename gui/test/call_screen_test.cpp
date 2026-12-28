@@ -250,7 +250,7 @@ static int strip(const QString &which)
 {
 	struct scripted at_ada;
 	struct line l;
-	QProcess wm, other;
+	QProcess wm, another, other;
 	const fzn_test_x11 x;
 	const QByteArray name = which.toLocal8Bit();
 	const auto wait = [&l](int ms, const std::function<bool()> &done) { return l.run(ms, done); };
@@ -258,19 +258,25 @@ static int strip(const QString &which)
 	fzn_call_audio::set_test_no_devices();
 	fzn_screen_feed::set_test_locked([]() { return false; });
 	fzn_bounded(wm);
+	fzn_bounded(another);
 	fzn_bounded(other);
 	/* EACH STARTS MORE, which outlive it -- a bus and what is on it, Trinity's
 	 * five: all in a process namespace that goes with it, their sockets in a
 	 * /tmp/.ICE-unix of their own. */
 	const bool apart = QProcess::execute("unshare", { "--user", "--map-root-user", "--mount", "--pid", "--fork", "true" }) == 0;
 	const QStringList run = QStringList({ "dbus-run-session", "--" }) + which.split(' ');
-	if (apart)
-		wm.start("unshare", QStringList({ "--user", "--map-root-user", "--mount", "--pid", "--fork", "--kill-child=KILL", "sh", "-c",
-		                                  "mkdir -p /tmp/.ICE-unix; mount -t tmpfs none /tmp/.ICE-unix; exec \"$@\"", "sh" })
-		                            + run);
-	else if (!which.endsWith("twin"))
-		wm.start(run[0], run.mid(1));
-	else {
+	const auto begin = [apart, &run](QProcess &as, const QStringList &more) {
+		if (apart)
+			as.start("unshare",
+			         QStringList({ "--user", "--map-root-user", "--mount", "--pid", "--fork", "--kill-child=KILL", "sh", "-c",
+			                       "mkdir -p /tmp/.ICE-unix; mount -t tmpfs none /tmp/.ICE-unix; exec \"$@\"", "sh" })
+			                 + run + more);
+		else
+			as.start(run[0], run.mid(1) + more);
+	};
+	if (apart || !which.endsWith("twin")) {
+		begin(wm, {});
+	} else {
 		printf("gui call_screen_test: no namespace for %s here: the strip was NOT tried under it\n", name.constData());
 		return 0;
 	}
@@ -348,6 +354,30 @@ static int strip(const QString &which)
 	CHECK(wait(5000, [&]() { return x.read("_NET_CURRENT_DESKTOP", 0) == 2u; }), "fixture: another virtual desktop");
 	CHECK(seen("another virtual desktop"), "on another virtual desktop the screen is shown and no strip says so");
 	x.ask("_NET_CURRENT_DESKTOP", 0);
+	/* STARTED AGAIN, as a person does whose desktop hangs, sec 2196: xfwm4
+	 * draws no unmanaged window that was there before it. */
+	const unsigned first = x.read("_NET_SUPPORTING_WM_CHECK", 0);
+	begin(another, { "--replace" });
+	CHECK(first && wait(60000, [&]() {
+		const unsigned is = x.read("_NET_SUPPORTING_WM_CHECK", 0);
+		return is && is != first;
+	}), "fixture: the window manager was not started again");
+	(void)wait(3000, nullptr);
+	(void)tell('f');
+	CHECK(seen("a window manager started again"), "the window manager started again, the strip is gone and the screen still shown");
+	(void)tell('w');
+	/* AND ONE THAT DIED, another in its place. */
+	for (QProcess *one : { &wm, &another }) {
+		one->kill();
+		one->waitForFinished(5000);
+	}
+	begin(wm, {});
+	CHECK(wait(60000, [&]() { return wm.state() == QProcess::Running && fzn_screen_feed::manager() != 0; }),
+	      "fixture: no window manager after the last");
+	(void)wait(3000, nullptr);
+	(void)tell('f');
+	CHECK(seen("a window manager after one that died"), "the window manager killed and another started, the strip is gone");
+	(void)tell('w');
 	/* THE KEYBOARD STILL STOPS IT: the bar brought back has its button. */
 	ada->showNormal();
 	ada->activateWindow();
@@ -361,8 +391,10 @@ static int strip(const QString &which)
 	CHECK(!ada->screen_strip() && wait(1000, [&]() { return !red(); }), "stopped, the strip stays");
 	(void)tell('q');
 	other.waitForFinished(5000);
-	wm.kill();
-	wm.waitForFinished(5000);
+	for (QProcess *one : { &wm, &another }) {
+		one->kill();
+		one->waitForFinished(5000);
+	}
 	delete ada;
 	printf("gui call_screen_test: %d checks of the strip under %s, %d failed\n", checks, name.constData(), failures);
 	return failures != 0;
@@ -386,7 +418,7 @@ static void strips(void)
 	                           xfwm.isEmpty() ? QString() : xfwm + " --compositor=off" }) {
 		if (wm.isEmpty())
 			continue;
-		const int came = fzn_on_own_display({ "--strip", wm }, "1280x800x24", 180000);
+		const int came = fzn_on_own_display({ "--strip", wm }, "1280x800x24", 360000);
 
 		if (came == FZN_NO_XVFB) {
 			printf("gui call_screen_test: no Xvfb here: the strip was NOT looked for on a display\n");

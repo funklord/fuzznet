@@ -71,6 +71,9 @@ public:
 	/* WHAT LIES OVER A WINDOW IS A HOLE IN IT: on X11, where nothing draws
 	 * each window apart. */
 	static bool holes();
+	/* THE WINDOW MANAGER there is on X11, a number of its own for each that is
+	 * started: 0 for none, or none that says. */
+	static unsigned manager();
 
 	/* SHOW `what`: true once asked. */
 	bool start(const choice &what);

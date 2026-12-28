@@ -35030,7 +35030,13 @@ SABOTAGES = [
 		"QImage(path)",
 		"a picture chosen for its code goes to any of Qt's readers; devices_view_test -- sec 2196",
 	),
-
+	(
+		"screen-strip-old-manager",
+		"gui/call_bar.cpp",
+		"\tif (manager != m_strip_manager) {\n",
+		"\tif (0) {\n",
+		"xfwm4 started again, the screen is shown and the line that says so not seen; call_screen_test under xfwm4 -- sec 2196",
+	),
 
 	(
 		"sticker-texts-each-frame",

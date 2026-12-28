@@ -58,6 +58,13 @@ class told_window : public QWidget {
 public:
 	explicit told_window(Qt::WindowFlags flags) : QWidget(nullptr, flags) {}
 	std::function<void()> closed;
+	/* THE SAME, as a new window of the display's. */
+	void anew()
+	{
+		hide();
+		destroy();
+		show();
+	}
 
 protected:
 	void closeEvent(QCloseEvent *event) override
@@ -946,6 +953,7 @@ bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
 	m_strip = strip;
 	m_strip_name = what.window ? QString() : what.name;
 	m_strip_on = QRect();
+	m_strip_manager = 0;
 	say_screen();
 	strip->show();
 #else
@@ -991,6 +999,18 @@ void fzn_call_bar::place_strip(const QString &line)
 		if (!m_strip_name.isEmpty() && s->name() == m_strip_name)
 			on = s;
 	const QRect place = on->geometry();
+	/* ANOTHER WINDOW MANAGER, sec 2196: xfwm4 started again draws no window
+	 * that was there before it and that no manager has -- on top, raised each
+	 * second, and not to be seen. Only a new one is. */
+	const unsigned manager = fzn_screen_feed::manager();
+	if (manager != m_strip_manager) {
+		if (manager && m_strip_manager && m_strip->isVisible()) {
+			log(tr("The desktop's window manager was started again: the line that says the screen is shown was made anew."));
+			static_cast<told_window *>(m_strip)->anew();
+		}
+		/* NONE FOR A WHILE: whichever comes is another. */
+		m_strip_manager = manager ? manager : m_strip_manager ? 1u : 0u;
+	}
 	const auto *stop = m_strip->findChild<QPushButton *>();
 	/* THE LABEL'S OWN edges and the row's gap, as well as the button. */
 	const int beside = stop->sizeHint().width() + m_strip->layout()->spacing() + 12;

@@ -256,6 +256,7 @@ private:
 	QLabel *m_strip_said = nullptr;
 	QString m_screen_what, m_screen_call, m_unshown;
 	QString m_strip_name; /* the screen shown, by its name; empty for a window */
+	unsigned m_strip_manager = 0; /* the one it was made under */
 	QRect m_strip_on;     /* where the screen the strip is on was */
 	uint32_t m_screen_at = 0, m_unshown_at = 0, m_undrawn = 0;
 	QString m_undrawn_in; /* the call that was said of */
