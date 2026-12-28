@@ -108069,3 +108069,86 @@ of one tune is no wish that its lyrics be claimed, and they would be unlinked ov
 
 **Tests:** `live_keep` g, now with a stop between the landing and the pass
 (`FZN_TUNE_KEEP_STOPS_FIRST`). Sabotage: `kept-copy-forgotten-at-a-stop`.
+
+## 2171. A file's tree, put, export and removal in steps of the loop, 2026-12-28 {#file-tree-in-steps}
+
+Status:  settled 2026-12-28
+Decides: file-tree-in-steps
+
+**Why.** A file's last leaf arrived and the node hashed every leaf of it over again in one call,
+and `put file`, `get file ROOT PATH` and a removal were one call each: meanwhile no request was
+answered, no message taken in and no round begun. Sec 1707 had put `add put` in steps and sec 1708
+the checks; these were what was left.
+
+**The tree of a fetched file is kept as it lands, and the pass is gone.** Every leaf's hash is
+made to prove its span, and was thrown away. `fzn_spool_place_span_hashed` tells them,
+`fzn_blob_levels_land` writes them and each node both halves of which are here, and what is in
+`ROOT.tree.part` when the last leaf lands is byte for byte what the builder writes. Its top nodes
+alone are folded to the root before it takes its name. It is synced before the sidecar that says
+the leaves are here, so after a stop it lacks none the sidecar has.
+
+**Where there is no such tree, or it does not fold** -- a fetch begun by an older version, a disk
+that cut it short -- it is made again from the leaves, 20 ms a pass, to `ROOT.tree.new`; no peer is
+needed, so a file with every leaf here is taken up with nobody reachable. **A stop in the middle
+loses the tree made so far and no leaf**: the next start begins the tree again. The file's removal,
+and `fetch` stopped, end it at once. Leaves that do not fold to the root are not the file's: all are
+let go and fetched again, where they were refused at every turn for ever.
+
+**`put file`, `get file ROOT PATH` and its ranges are answered when they are done**, as a request
+answered later is (sec 2020), and take 20 ms a pass. A put joins `add put`'s queue; exports run
+several at once, in turn. A small put with nothing queued, 256 KiB or less, is done in the call. **An
+export whose client has gone is given up and its part removed; a put is taken in all the same.** A
+stop in the middle of either loses it, and leaves the export's part where it was being written,
+which the next export to that path refuses. Both are in `jobs`, *adding* and *exporting*, and a
+tree being made is *checking*. The fsync that ends each is spread over the steps before it with
+`sync_file_range`.
+
+**A file past 32 MiB removed is out of the store at once and off the disk 32 MiB a pass**: renamed
+`ROOT.gone`, which nothing is held by, and cut back until it is gone. What a stop leaves of it is let
+go at the next start. Under a second; it is in no job.
+
+**Found with it: a file's bitmap was counted a bit at a time at each open**, and a file is opened for
+each step and each span served; counted eight bytes at a time now. The check at rest gives way while
+any of these runs, so two slices do not share a pass.
+
+*Rejected:* the pass sliced and kept, for a fetch -- ten seconds a GiB of a phone's processor for
+hashes it has just made; a thread or a child -- the store is the loop's alone (sec 1708), and a
+phone's program cannot always start one; the answer at once and the work after -- `put file` answers
+the root, which is not known until the last leaf; the tree trusted unfolded -- a disk that cut it
+short would have every span served from it refused by every peer.
+
+**Measured**, 1 GiB, on the NAS in memory: the longest another client's `get version` waited.
+
+| what | before | after |
+|---|---|---|
+| a fetch ending whole | 6777 ms | 49 ms |
+| `put file` | 31116 ms | 36 ms |
+| `add put` | 49 ms | 44 ms |
+| `get file ROOT PATH` | 9274 ms | 29 ms |
+| the same in ranges of 16 MiB | 198 ms | 40 ms |
+| `get file ROOT check` | 155 ms | 54 ms |
+| a removal | 178 ms | 24 ms |
+| a start with it held, and its check at rest | 33 ms | 31 ms |
+
+The machine's load was 13 to 37 before and 47 to 66 after, so the second column is no better than it
+is. An export took 9.3 s before and 16 to 18 s after, a put 31 s and 36 to 48. A file of 1.1 GB
+removed on the ext4 disk here was 324 to 478 ms in one call.
+
+**Tests:** `levels_test` (leaves landing in any order leave what the builder writes), `spool_test`
+(the hashes told, the count), `files_test` `test_the_tree_is_kept`, `test_an_export_in_steps` and
+`test_a_large_file_let_go`, and `live_file_loop.py`, which slows each leaf by a millisecond and asks
+`get version` all through: a put, an export and a tree made again each hold no client 2 s, where one
+call would be six. Sabotage, each built and run by hand: `levels-land-forgets-an-odd-end`,
+`files-tree-kept-is-believed-unfolded`, `files-tree-not-kept-as-leaves-land`,
+`files-stopped-tree-waits-for-a-peer`, `files-wrong-leaves-kept-for-ever`,
+`files-fetch-stop-finishes-the-tree`, `files-removal-leaves-a-landing-tree`,
+`files-export-cancelled-keeps-its-part`, `files-large-removed-in-one-call`,
+`spool-count-misses-a-word`, and by `live_file_loop`, `daemon-export-in-one-call`,
+`daemon-put-in-one-call`, `daemon-tree-in-one-call`, `daemon-export-kept-for-nobody`,
+`daemon-tree-needs-a-peer`, `daemon-large-removed-never-let-go`.
+
+**Left:** callers inside the node that write a held file out or put one in one call still: a mail
+part and a note's file kept, a sticker's export. A catalog's version (sec 2135) has its tree as it
+lands now, but one with none kept is made in its one call. An export given up part way frees what
+it wrote in one call, in the person's directory, where no name of ours may stand. The check at rest
+compares a tree's leaves alone, so a node above them changed on the disk is not found.

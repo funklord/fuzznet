@@ -77,6 +77,55 @@ fzn_blob_err_t fzn_blob_levels_push(const fzn_hash_ops_t *hash,
 	}
 }
 
+fzn_blob_err_t fzn_blob_levels_land(const fzn_hash_ops_t *hash, const fzn_blob_levels_io_t *io,
+                                    uint64_t leaves, uint64_t first, uint64_t count,
+                                    const uint8_t *leaf_hashes, fzn_blob_levels_has_t has,
+                                    void *has_ctx)
+{
+	uint8_t pair[2][FZN_BLOB_HASH_LEN];
+	uint64_t lo, hi, i;
+	unsigned level;
+	fzn_blob_err_t err;
+
+	if (!hash || !io || !io->read || !io->write || !leaf_hashes || !has || count == 0u
+	    || leaves > FZN_BLOB_MAX_LEAVES || first >= leaves || count > leaves - first)
+		return FZN_BLOB_ERR_MALFORMED;
+	if (!io->write(io->ctx, first * FZN_BLOB_HASH_LEN, leaf_hashes, (size_t)count * FZN_BLOB_HASH_LEN))
+		return FZN_BLOB_ERR_IO;
+	/* UP FROM THESE LEAVES, a level at a time: the parents of what was written
+	 * below, each where both its halves are here and it is within the level.
+	 * None written at a level leaves none above it to complete. */
+	for (level = 1u, lo = first, hi = first + count; level < FZN_BLOB_MAX_DEPTH; level++) {
+		const uint64_t nodes = leaves >> level, half = ((uint64_t)1) << (level - 1u);
+		uint64_t from = 0, to = 0;
+
+		lo >>= 1;
+		hi = (hi + 1u) >> 1;
+		if (hi > nodes)
+			hi = nodes;
+		for (i = lo; i < hi; i++) {
+			if (!has(has_ctx, i << level, half) || !has(has_ctx, (i << level) + half, half))
+				continue;
+			if (!io->read(io->ctx, (level_at(leaves, level - 1u) + 2u * i) * FZN_BLOB_HASH_LEN, pair[0],
+			              sizeof(pair)))
+				return FZN_BLOB_ERR_IO;
+			err = fzn_blob_node_hash(hash, pair[0], pair[1], pair[0]);
+			if (err != FZN_BLOB_OK)
+				return err;
+			if (!put_node(io, leaves, level, i, pair[0]))
+				return FZN_BLOB_ERR_IO;
+			if (from == to)
+				from = i;
+			to = i + 1u;
+		}
+		if (from == to)
+			break;
+		lo = from;
+		hi = to;
+	}
+	return FZN_BLOB_OK;
+}
+
 static uint64_t split_below(uint64_t n)
 {
 	uint64_t k = 1u;

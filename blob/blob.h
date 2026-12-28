@@ -411,6 +411,11 @@ fzn_blob_err_t fzn_blob_span_proof_build(const fzn_hash_ops_t *hash, const uint8
                                           uint64_t leaf_count, uint64_t first, uint64_t count,
                                           uint8_t *out, size_t out_cap, unsigned *out_count);
 
+/* THE ROOT A BLOB IS NAMED BY, from its bare apex and its leaves' count: for
+ * one holding its tree already, whose nodes give the apex (sec 2171). */
+fzn_blob_err_t fzn_blob_apex_root(const fzn_hash_ops_t *hash, const uint8_t apex[FZN_BLOB_HASH_LEN],
+                                  uint64_t leaves, uint8_t root_out[FZN_BLOB_HASH_LEN]);
+
 /* THE ROOT OF THE SUBTREE OVER LEAVES `[lo, lo + n)`, the bare apex as
  * `fzn_blob_span_root` gives it -- however the provider comes by it. */
 typedef fzn_blob_err_t (*fzn_blob_subtree_t)(void *ctx, uint64_t lo, uint64_t n,

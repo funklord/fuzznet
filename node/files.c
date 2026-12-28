@@ -1,13 +1,12 @@
 /* See files.h. */
 
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE 1 /* sync_file_range */
 
 #include "files.h"
 #include "../wire/generated/persist_wire.h"
 #include "../wire/generated/persist_wire_build.h"
 #include "../fault/fault.h"
 
-#include "../blob/levels.h"
 #include "../contact/contact.h"
 #include "groups.h"
 #include "../constant_time/constant_time.h"
@@ -44,6 +43,20 @@ static inline fzn_group_t *group_room(fzn_group_t **room)
 
 static void stopped_clear(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]);
 
+/* A SLOW DISK, for a test only: each leaf this much longer, so a pass over a
+ * file outlasts what a test waits for at a size it can hold (secs 1982, 2171). */
+#ifdef FZN_TEST_FAULTS
+static void slow_leaf(unsigned long us)
+{
+	const struct timespec nap = { 0, (long)us * 1000L };
+
+	if (us)
+		(void)nanosleep(&nap, NULL);
+}
+#define FILES_FAULT_SLOW_LEAF(name) slow_leaf(FZN_TUNE(name, 0u, 100000u))
+#else
+#define FILES_FAULT_SLOW_LEAF(name) ((void)0)
+#endif
 
 const char *fzn_node_files_err_str(fzn_node_files_err_t err)
 {
@@ -241,6 +254,14 @@ static uint8_t receiving[FZN_SPOOL_BITMAP_LEN(FZN_SPOOL_MAX_LEAVES)];
 
 typedef fzn_node_files_open_t held_t;
 
+/* A BLOB'S TREE BEFORE IT IS WHOLE, sec 2171. TREE_LANDING holds the hash of
+ * every leaf the sidecar says is here, and every perfect node over them: it
+ * is on the disk before a sidecar naming those leaves is, so where it stands
+ * beside one it is whole for them, and a blob's last leaf completes it.
+ * TREE_AGAIN is one being made from the leaves on disk, where there is none. */
+#define TREE_LANDING ".tree.part"
+#define TREE_AGAIN ".tree.new"
+
 /* The blob `root` opened for reading, WHOLE: its sidecar, its length and
  * its tree agreeing with each other. ABSENT without opening anything when
  * any of it is missing or disagrees. */
@@ -313,6 +334,53 @@ fzn_node_files_err_t fzn_node_files_busy(fzn_node_files_t *files,
 	return FZN_NODE_FILES_OK;
 }
 
+/* ---- a large file settled on the disk a window at a time, sec 2171 ------ */
+
+/* WHAT ONE STEP WAITS FOR of a large file's writing: the fsync that ends a
+ * file of a gigabyte waited for all of it in one call, the node answering
+ * nobody. Asked for as it is written and then waited for a window at a time,
+ * it leaves that fsync the last of it. */
+#define SETTLE_WINDOW ((uint64_t)4u << 20)
+
+/* THE WRITING OF WHAT WAS WRITTEN BEGUN, not waited for: `at` as far as the
+ * file is written, `*asked` as far as this has asked. A hint, whose refusal
+ * costs only the wait at the end. */
+static void settle_ask(int fd, uint64_t at, uint64_t *asked)
+{
+#ifdef SYNC_FILE_RANGE_WRITE
+	if (at - *asked < SETTLE_WINDOW)
+		return;
+	(void)sync_file_range(fd, (off_t)*asked, (off_t)(at - *asked), SYNC_FILE_RANGE_WRITE);
+	*asked = at;
+#else
+	(void)fd;
+	(void)at;
+	(void)asked;
+#endif
+}
+
+/* ONE WINDOW WAITED FOR: 1 once all `length` bytes were, `*settled` how far
+ * it has got. The caller's fsync still says whether they are safe. */
+static int settle(int fd, uint64_t length, uint64_t *settled)
+{
+#ifdef SYNC_FILE_RANGE_WRITE
+	if (*settled < length) {
+		const uint64_t n = length - *settled < SETTLE_WINDOW ? length - *settled : SETTLE_WINDOW;
+
+		(void)sync_file_range(fd, (off_t)*settled, (off_t)n,
+		                      SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE
+		                              | SYNC_FILE_RANGE_WAIT_AFTER);
+		*settled += n;
+	}
+	return *settled >= length;
+#else
+	(void)fd;
+	(void)length;
+	(void)settled;
+	return 1;
+#endif
+}
+
 /* ---- putting a file ---------------------------------------------------- */
 
 /* Leaf `index` of the file behind `fd`, `length` long, sealed under `key`. */
@@ -341,6 +409,9 @@ static int seal_at(const fzn_node_files_t *files, int fd, uint64_t length, const
 struct fzn_node_files_put {
 	int fd, tree_fd, given, placing;
 	uint64_t length, leaves, i;
+	/* As far as the disk was asked for the leaves placed, and as far as they
+	 * and their tree were waited for, sec 2171. */
+	uint64_t asked, settled, tree_settled;
 	/* THE FILE AS IT STOOD WHEN BEGUN, sec 1998: its time, held against it
 	 * after each pass and at a refusal, so a file shortened or written to
 	 * meanwhile is said to have changed -- the key was not why. */
@@ -358,6 +429,70 @@ struct fzn_node_files_put {
 	char work_tree[FZN_SPOOL_FILE_PATH_MAX];
 };
 
+/* THE NAME of what is removed and not yet off the disk, sec 2171. */
+#define GONE ".gone"
+
+/* `path` removed, as remove() says it: at once, or, being large where the caller
+ * lets go a part at a time, under a name nothing is held by. */
+static int let_go(fzn_node_files_t *files, const char *path)
+{
+	char gone[FZN_SPOOL_FILE_PATH_MAX];
+	struct stat st;
+	int n;
+
+	if (files->letting == FZN_NODE_FILES_LETTING_AT_ONCE || lstat(path, &st) != 0 || !S_ISREG(st.st_mode)
+	    || (uint64_t)st.st_size <= FZN_NODE_FILES_LET_GO_STEP)
+		return remove(path);
+	n = snprintf(gone, sizeof(gone), "%s%s", path, GONE);
+	if (n < 0 || (size_t)n >= sizeof(gone) || rename(path, gone) != 0)
+		return remove(path);
+	files->letting = FZN_NODE_FILES_LETTING_SOME;
+	return 0;
+}
+
+int fzn_node_files_let_go_step(fzn_node_files_t *files)
+{
+	char path[FZN_SPOOL_FILE_PATH_MAX];
+	struct stat st;
+	int n;
+
+	if (!files || files->letting != FZN_NODE_FILES_LETTING_SOME)
+		return 0;
+	if (!files->gone[0]) {
+		DIR *d = opendir(files->dir);
+		struct dirent *e;
+
+		while (d && (e = readdir(d)) != NULL) {
+			const size_t len = strlen(e->d_name);
+
+			if (len > sizeof(GONE) - 1u && len < sizeof(files->gone)
+			    && strcmp(e->d_name + len - (sizeof(GONE) - 1u), GONE) == 0) {
+				memcpy(files->gone, e->d_name, len + 1u);
+				break;
+			}
+		}
+		if (d)
+			(void)closedir(d);
+		if (!files->gone[0]) {
+			files->letting = FZN_NODE_FILES_LETTING_NONE;
+			return 0;
+		}
+	}
+	n = snprintf(path, sizeof(path), "%s/%s", files->dir, files->gone);
+	if (n > 0 && (size_t)n < sizeof(path) && lstat(path, &st) == 0
+	    && (uint64_t)st.st_size > FZN_NODE_FILES_LET_GO_STEP
+	    && truncate(path, st.st_size - (off_t)FZN_NODE_FILES_LET_GO_STEP) == 0)
+		return 1;
+	/* THE LAST OF IT, or a disk that will not cut it: the name goes, and one
+	 * that cannot even be removed is not asked again in this run. */
+	files->gone[0] = '\0';
+	if (n > 0 && (size_t)n < sizeof(path) && remove(path) != 0 && errno != ENOENT) {
+		files->letting = FZN_NODE_FILES_LETTING_NONE;
+		return -1;
+	}
+	return 1;
+}
+
 /* Let a put go, its working names with it when it did not finish. */
 static void put_end(fzn_node_files_t *files, int finished)
 {
@@ -372,7 +507,7 @@ static void put_end(fzn_node_files_t *files, int finished)
 	if (p->fd >= 0)
 		(void)close(p->fd);
 	if (!finished) {
-		(void)remove(p->work);
+		(void)let_go(files, p->work);
 		(void)remove(p->work_bits);
 		(void)remove(p->work_tree);
 	}
@@ -420,7 +555,7 @@ fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const cha
 	}
 	/* A WORKING NAME LEFT BY A CRASH is replaced, never resumed: it is a
 	 * blob under a key nobody kept. */
-	(void)remove(p->work);
+	(void)let_go(files, p->work);
 	(void)remove(p->work_bits);
 	(void)remove(p->work_tree);
 	/* A FRESH KEY: one key over two files breaks the AEAD (`blob.h`) --
@@ -541,17 +676,7 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 		}
 		p->i++;
 		spent++;
-#ifdef FZN_TEST_FAULTS
-		/* A SLOW DISK, for a test only: each leaf this much longer, so a put
-		 * outlasts a one-request answer at a size a test can hold (sec 1982). */
-		{
-			const unsigned long us = FZN_TUNE("PUT_LEAF_US", 0u, 100000u);
-			if (us) {
-				const struct timespec nap = { 0, (long)us * 1000L };
-				(void)nanosleep(&nap, NULL);
-			}
-		}
-#endif
+		FILES_FAULT_SLOW_LEAF("PUT_LEAF_US");
 	}
 	if (!p->placing && p->i == p->leaves) {
 		if (put_changed(p)) {
@@ -606,8 +731,14 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 		}
 		p->i += n;
 		spent += n;
+		settle_ask(p->file.fd, p->i * FZN_BLOB_SEALED_MAX, &p->asked);
 	}
 	if (!p->placing || p->i < p->leaves)
+		return FZN_NODE_FILES_OK;
+	/* ON THE DISK A WINDOW A STEP, where steps are bounded, sec 2171. */
+	if (budget != UINT64_MAX
+	    && (!settle(p->file.fd, p->leaves * FZN_BLOB_SEALED_MAX, &p->settled)
+	        || !settle(p->tree_fd, fzn_blob_levels_bytes(p->leaves), &p->tree_settled)))
 		return FZN_NODE_FILES_OK;
 	/* WRITTEN TO WHILE THE SECOND PASS READ IT, behind where it had read:
 	 * both passes agree, but on bytes the file may never have held at once. */
@@ -687,64 +818,15 @@ fzn_node_files_err_t fzn_node_files_held(const fzn_node_files_t *files,
 	return FZN_NODE_FILES_OK;
 }
 
-fzn_node_files_err_t fzn_node_files_export(const fzn_node_files_t *files,
-                                           const fzn_node_file_ref_t *ref, const char *path)
-{
-	static held_t h;
-	uint8_t sealed[FZN_BLOB_SEALED_MAX], plain[FZN_BLOB_LEAF_SIZE];
-	fzn_node_files_err_t err;
-	uint64_t i;
-	int fd;
-
-	if (!files || !ref || !path)
-		return FZN_NODE_FILES_ERR_MALFORMED;
-	err = open_whole(files, ref->root, &h);
-	if (err != FZN_NODE_FILES_OK)
-		return err;
-	if (h.length != ref->length) {
-		fzn_spool_file_close(&h.file);
-		return FZN_NODE_FILES_ERR_ABSENT;
-	}
-	/* A NEW FILE, never one written over. */
-	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
-	if (fd < 0) {
-		fzn_spool_file_close(&h.file);
-		return errno == EEXIST ? FZN_NODE_FILES_ERR_EXISTS : FZN_NODE_FILES_ERR_STORE;
-	}
-	for (i = 0; i < h.leaves && err == FZN_NODE_FILES_OK; i++) {
-		size_t want = (i + 1u == h.leaves ? h.last : (size_t)FZN_BLOB_LEAF_SIZE)
-		              + FZN_BLOB_LEAF_OVERHEAD;
-		size_t got = 0, opened = 0;
-
-		if (fzn_spool_read(&h.spool, i, sealed, sizeof(sealed), &got) != FZN_SPOOL_OK
-		    || got < want)
-			err = FZN_NODE_FILES_ERR_STORE;
-		else if (fzn_blob_leaf_open(files->hash, files->aead, ref->key, i, sealed, want, plain,
-		                            sizeof(plain), &opened)
-		         != FZN_BLOB_OK)
-			err = FZN_NODE_FILES_ERR_CRYPTO;
-		else if (!fd_write(&fd, i * FZN_BLOB_LEAF_SIZE, plain, opened))
-			err = FZN_NODE_FILES_ERR_STORE;
-	}
-	fzn_wipe(plain, sizeof(plain));
-	fzn_spool_file_close(&h.file);
-	if (err == FZN_NODE_FILES_OK && fsync(fd) != 0)
-		err = FZN_NODE_FILES_ERR_STORE;
-	if (close(fd) != 0 && err == FZN_NODE_FILES_OK)
-		err = FZN_NODE_FILES_ERR_STORE;
-	/* NOTHING HALF-EXPORTED is left at the destination. */
-	if (err != FZN_NODE_FILES_OK)
-		(void)remove(path);
-	return err;
-}
-
 static fzn_node_files_err_t forget_rows(fzn_node_files_t *files, const uint8_t *match,
                                         int by_root, size_t *removed);
 
 fzn_node_files_err_t fzn_node_files_remove(fzn_node_files_t *files,
                                            const uint8_t root[FZN_BLOB_HASH_LEN])
 {
-	static const char *const AFTER[] = { "", ".tree", ".len" };
+	/* A TREE PART WAY, with the rest: kept as leaves land, or being made
+	 * again (sec 2171). */
+	static const char *const AFTER[] = { "", ".tree", TREE_LANDING, TREE_AGAIN, ".len" };
 	char path[FZN_SPOOL_FILE_PATH_MAX];
 	size_t i, gone = 0;
 
@@ -764,7 +846,7 @@ fzn_node_files_err_t fzn_node_files_remove(fzn_node_files_t *files,
 	for (i = 0; i < sizeof(AFTER) / sizeof(AFTER[0]); i++) {
 		if (!path_of(files, root, AFTER[i], path))
 			return FZN_NODE_FILES_ERR_MALFORMED;
-		if (remove(path) == 0)
+		if (let_go(files, path) == 0)
 			gone++;
 		else if (errno != ENOENT)
 			return FZN_NODE_FILES_ERR_STORE;
@@ -1099,47 +1181,133 @@ size_t fzn_node_files_wanted(const fzn_node_files_t *files, uint8_t (*roots)[FZN
 	return n;
 }
 
-/* THE TREE OF A BLOB JUST WHOLE, from its leaves read back and hashed at
- * the lengths its length gives: written aside, checked to fold to the root,
- * then named. */
-static fzn_node_files_err_t build_tree(const fzn_node_files_t *files, held_t *h,
-                                       const uint8_t root[FZN_BLOB_HASH_LEN])
-{
-	char work[FZN_SPOOL_FILE_PATH_MAX], name[FZN_SPOOL_FILE_PATH_MAX];
-	uint8_t sealed[FZN_BLOB_SEALED_MAX], leaf[FZN_BLOB_HASH_LEN], folded[FZN_BLOB_HASH_LEN];
-	fzn_blob_levels_builder_t builder;
-	fzn_blob_levels_io_t io;
-	fzn_blob_tree_t tree;
-	uint64_t i;
-	size_t got = 0;
-	int fd, ok = 1;
+/* ---- a blob's tree, kept as its leaves land or made again, sec 2171 ----- */
 
-	if (!path_of(files, root, ".tree.new", work) || !path_of(files, root, ".tree", name))
-		return FZN_NODE_FILES_ERR_MALFORMED;
-	fd = open(work, O_RDWR | O_CREAT | O_TRUNC, 0600);
-	if (fd < 0)
-		return FZN_NODE_FILES_ERR_STORE;
+/* Whether the `n` leaves from `lo` are all here: a byte of the bitmap at a
+ * time past its edges. */
+static int leaves_here(void *ctx, uint64_t lo, uint64_t n)
+{
+	const fzn_spool_t *spool = ctx;
+
+	for (; n && (lo & 7u); lo++, n--)
+		if (!fzn_spool_has(spool, lo))
+			return 0;
+	for (; n >= 8u; lo += 8u, n -= 8u)
+		if (spool->present[lo >> 3] != 0xffu)
+			return 0;
+	for (; n; lo++, n--)
+		if (!fzn_spool_has(spool, lo))
+			return 0;
+	return 1;
+}
+
+/* THE TREE BEHIND `fd` FOLDS TO `root`, by the nodes at its top alone: each
+ * was written once every leaf beneath it was here, so a gap shows. */
+static int tree_folds(const fzn_node_files_t *files, int fd, const uint8_t root[FZN_BLOB_HASH_LEN],
+                      uint64_t leaves)
+{
+	uint8_t folded[FZN_BLOB_HASH_LEN];
+	fzn_blob_levels_io_t io;
+	fzn_blob_levels_t levels;
+
 	io.read = fd_read;
 	io.write = fd_write;
 	io.ctx = &fd;
-	fzn_blob_tree_init(&tree);
-	ok = fzn_blob_levels_begin(&builder, h->leaves) == FZN_BLOB_OK;
-	for (i = 0; i < h->leaves && ok; i++)
+	levels.hash = files->hash;
+	levels.io = &io;
+	levels.leaves = leaves;
+	return fzn_blob_levels_subtree(&levels, 0u, leaves, folded) == FZN_BLOB_OK
+	       && fzn_blob_apex_root(files->hash, folded, leaves, folded) == FZN_BLOB_OK
+	       && memcmp(folded, root, FZN_BLOB_HASH_LEN) == 0;
+}
+
+/* A TREE MADE AGAIN, A STEP AT A TIME, from the leaves on disk read back and
+ * hashed at the lengths the blob's length gives: written aside, checked to
+ * fold to the root, then named. In one call it was some 10 s a gigabyte of
+ * the node answering nobody. */
+static void tree_again_end(const fzn_node_files_t *files, fzn_node_files_tree_t *t,
+                           const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	char work[FZN_SPOOL_FILE_PATH_MAX];
+
+	if (!t->on)
+		return;
+	(void)close(t->fd);
+	if (path_of(files, root, TREE_AGAIN, work))
+		(void)remove(work);
+	memset(t, 0, sizeof(*t));
+}
+
+static fzn_node_files_err_t tree_again_begin(const fzn_node_files_t *files, fzn_node_files_tree_t *t,
+                                             const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t leaves)
+{
+	char work[FZN_SPOOL_FILE_PATH_MAX];
+
+	memset(t, 0, sizeof(*t));
+	if (!path_of(files, root, TREE_AGAIN, work)
+	    || fzn_blob_levels_begin(&t->builder, leaves) != FZN_BLOB_OK)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	t->fd = open(work, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (t->fd < 0)
+		return FZN_NODE_FILES_ERR_STORE;
+	fzn_blob_tree_init(&t->tree);
+	t->leaves = leaves;
+	t->on = 1;
+	return FZN_NODE_FILES_OK;
+}
+
+/* `budget` leaves of it on, `*finished` once it is named. `h` holds the blob
+ * open, every leaf here. An end of either kind lets it go. UNVERIFIED where
+ * the leaves on disk do not fold to the root. */
+static fzn_node_files_err_t tree_again_step(const fzn_node_files_t *files, fzn_node_files_tree_t *t,
+                                            held_t *h, const uint8_t root[FZN_BLOB_HASH_LEN],
+                                            uint64_t budget, int *finished)
+{
+	char work[FZN_SPOOL_FILE_PATH_MAX], name[FZN_SPOOL_FILE_PATH_MAX];
+	uint8_t sealed[FZN_BLOB_SEALED_MAX], leaf[FZN_BLOB_HASH_LEN], folded[FZN_BLOB_HASH_LEN];
+	fzn_node_files_err_t err = FZN_NODE_FILES_ERR_STORE;
+	fzn_blob_levels_io_t io;
+	uint64_t spent;
+	size_t got = 0;
+	int ok = 1;
+
+	*finished = 0;
+	io.read = fd_read;
+	io.write = fd_write;
+	io.ctx = &t->fd;
+	for (spent = 0; t->builder.pushed < t->leaves && spent < budget && ok; spent++) {
+		const uint64_t i = t->builder.pushed;
+
+		FILES_FAULT_SLOW_LEAF("TREE_LEAF_US");
 		ok = fzn_spool_read(&h->spool, i, sealed, sizeof(sealed), &got) == FZN_SPOOL_OK
 		     && got >= sealed_len_of(h, i)
-		     && fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(h, i), leaf)
-		                == FZN_BLOB_OK
-		     && fzn_blob_tree_push(files->hash, &tree, leaf) == FZN_BLOB_OK
-		     && fzn_blob_levels_push(files->hash, &builder, &io, leaf) == FZN_BLOB_OK;
+		     && fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(h, i), leaf) == FZN_BLOB_OK
+		     && fzn_blob_tree_push(files->hash, &t->tree, leaf) == FZN_BLOB_OK
+		     && fzn_blob_levels_push(files->hash, &t->builder, &io, leaf) == FZN_BLOB_OK;
+	}
+	if (ok && t->builder.pushed < t->leaves)
+		return FZN_NODE_FILES_OK;
 	/* A TREE THAT DOES NOT FOLD TO THE ROOT is not kept: every leaf was
 	 * proved as it landed, so this is the disk, not the peer. */
-	ok = ok && fzn_blob_tree_root(files->hash, &tree, folded) == FZN_BLOB_OK
-	     && memcmp(folded, root, FZN_BLOB_HASH_LEN) == 0 && fsync(fd) == 0;
-	ok = (close(fd) == 0) && ok;
-	if (!ok || rename(work, name) != 0) {
-		(void)remove(work);
-		return FZN_NODE_FILES_ERR_STORE;
+	if (ok
+	    && (fzn_blob_tree_root(files->hash, &t->tree, folded) != FZN_BLOB_OK
+	        || memcmp(folded, root, FZN_BLOB_HASH_LEN) != 0)) {
+		ok = 0;
+		err = FZN_NODE_FILES_ERR_UNVERIFIED;
 	}
+	if (ok && budget != UINT64_MAX && !settle(t->fd, fzn_blob_levels_bytes(t->leaves), &t->settled))
+		return FZN_NODE_FILES_OK;
+	if (!ok || fsync(t->fd) != 0 || !path_of(files, root, TREE_AGAIN, work)
+	    || !path_of(files, root, ".tree", name) || rename(work, name) != 0) {
+		const int why = errno;
+
+		tree_again_end(files, t, root);
+		errno = why;
+		return err;
+	}
+	(void)close(t->fd);
+	memset(t, 0, sizeof(*t));
+	*finished = 1;
 	return FZN_NODE_FILES_OK;
 }
 
@@ -1194,15 +1362,63 @@ static void stopped_clear(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_H
 	files->n_stopped--;
 }
 
+/* THE TREE KEPT AS LEAVES LAND, sec 2171. Opened with the file: empty for a
+ * blob none of which is here, taken on beside a sidecar it was kept with, and
+ * the whole tree of one whose check let some leaves go (sec 492), which is
+ * the same tree. None for a blob begun by a node from before it was kept:
+ * its tree is made at the end, from its leaves. */
+static void landing_drop(fzn_node_files_fetching_t *f)
+{
+	char path[FZN_SPOOL_FILE_PATH_MAX];
+
+	if (f->tree_fd >= 0)
+		(void)close(f->tree_fd);
+	f->tree_fd = -1;
+	if (path_of(f->files, f->root, TREE_LANDING, path))
+		(void)remove(path);
+}
+
+static void landing_open(fzn_node_files_fetching_t *f)
+{
+	char path[FZN_SPOOL_FILE_PATH_MAX], whole[FZN_SPOOL_FILE_PATH_MAX];
+	struct stat st;
+
+	if (!path_of(f->files, f->root, TREE_LANDING, path) || !path_of(f->files, f->root, ".tree", whole))
+		return;
+	if (!f->h.spool.have) {
+		f->tree_fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		return;
+	}
+	if (stat(whole, &st) == 0 && (uint64_t)st.st_size == fzn_blob_levels_bytes(f->h.leaves)
+	    && rename(whole, path) != 0)
+		return;
+	f->tree_fd = open(path, O_RDWR | O_CLOEXEC);
+}
+
+/* WHAT IS HERE WRITTEN DOWN: the tree on the disk first, then the leaves,
+ * then the sidecar that says they are here (`spool/spool_file.h`), so no
+ * sidecar names a leaf whose hash a stop could lose. */
+static int checkpoint(fzn_node_files_fetching_t *f)
+{
+	if (f->tree_fd >= 0 && fsync(f->tree_fd) != 0)
+		landing_drop(f);
+	errno = 0;
+	if (fzn_spool_file_checkpoint(&f->h.file, &f->h.spool) == FZN_SPOOL_OK)
+		return 1;
+	f->store_errno = errno;
+	return 0;
+}
+
 /* One DATA for the span asked, placed. A write the disk refused is
- * FZN_NODE_FILES_ERR_STORE, its errno in `*store_errno` (0 where the write
+ * FZN_NODE_FILES_ERR_STORE, its errno in `f->store_errno` (0 where the write
  * set none): the peer's leaves proved, and it was this host that could not
  * keep them (sec 1998). */
-static fzn_node_files_err_t place_data(const fzn_node_files_t *files, held_t *h,
+static fzn_node_files_err_t place_data(fzn_node_files_fetching_t *f,
                                        const uint8_t *data, size_t data_len,
-                                       const fzn_spool_range_t *asked, uint32_t asked_transfer,
-                                       uint64_t *placed, int *store_errno)
+                                       const fzn_spool_range_t *asked, uint32_t asked_transfer)
 {
+	held_t *const h = &f->h;
+	uint8_t hashes[FZN_NODE_FILES_SPAN * FZN_BLOB_HASH_LEN];
 	fzn_spool_err_t put;
 	const uint8_t *proof = NULL, *sealed[FZN_NODE_FILES_SPAN];
 	size_t sealed_len[FZN_NODE_FILES_SPAN];
@@ -1223,14 +1439,28 @@ static fzn_node_files_err_t place_data(const fzn_node_files_t *files, held_t *h,
 		if (sealed_len[i] != sealed_len_of(h, first + i))
 			return FZN_NODE_FILES_ERR_UNVERIFIED;
 	errno = 0;
-	put = fzn_spool_place_span(&h->spool, files->hash, first, count, sealed, sealed_len, proof, siblings);
-	if (put == FZN_SPOOL_ERR_BACKEND) {
-		*store_errno = errno;
-		return FZN_NODE_FILES_ERR_STORE;
+	put = fzn_spool_place_span_hashed(&h->spool, f->files->hash, first, count, sealed, sealed_len, proof,
+	                                  siblings, hashes);
+	if (put == FZN_SPOOL_ERR_BACKEND)
+		f->store_errno = errno;
+	else if (put != FZN_SPOOL_OK)
+		return FZN_NODE_FILES_ERR_UNVERIFIED;
+	/* THEIR HASHES INTO THE TREE, sec 2171, just made to prove them -- a
+	 * refused write's too, some of whose leaves are here. A tree that cannot
+	 * be kept is let go, and made at the end from the leaves. */
+	if (f->tree_fd >= 0) {
+		fzn_blob_levels_io_t io;
+
+		io.read = fd_read;
+		io.write = fd_write;
+		io.ctx = &f->tree_fd;
+		if (fzn_blob_levels_land(f->files->hash, &io, h->leaves, first, count, hashes, leaves_here, &h->spool)
+		    != FZN_BLOB_OK)
+			landing_drop(f);
 	}
 	if (put != FZN_SPOOL_OK)
-		return FZN_NODE_FILES_ERR_UNVERIFIED;
-	*placed += count;
+		return FZN_NODE_FILES_ERR_STORE;
+	f->placed += count;
 	return FZN_NODE_FILES_OK;
 }
 
@@ -1401,6 +1631,33 @@ static void pace_delivered(fzn_node_files_fetching_t *f, size_t k, size_t slot, 
 		f->pace_base_ms[k] = took;
 }
 
+static int open_any(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN],
+                    held_t *h, int *opened);
+
+/* The blob `root` opened into `h` with every leaf here, its tree or none:
+ * 1, `h` the caller's to close, or 0 with nothing open. */
+static int open_leaves(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], held_t *h)
+{
+	int opened = 0;
+
+	if (!open_any(files, root, h, &opened) || !opened)
+		return 0;
+	if (fzn_spool_complete(&h->spool))
+		return 1;
+	fzn_spool_file_close(&h->file);
+	return 0;
+}
+
+int fzn_node_files_all_here(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	static held_t h;
+
+	if (!open_leaves(files, root, &h))
+		return 0;
+	fzn_spool_file_close(&h.file);
+	return 1;
+}
+
 fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
                                                    fzn_node_files_t *files,
                                                    const uint8_t root[FZN_BLOB_HASH_LEN],
@@ -1414,7 +1671,7 @@ fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
 		return FZN_NODE_FILES_ERR_MALFORMED;
 	memset(f, 0, sizeof(*f));
 	f->phase = 2;
-	f->h.file.fd = -1;
+	f->h.file.fd = f->tree_fd = -1;
 	f->err = f->last = FZN_NODE_FILES_ERR_NOT_THERE;
 	if (!files || !root || n_peers > FZN_NODE_FILES_PEERS_MAX || window == 0u
 	    || window > FZN_TRANSFER_MAX_ASSIGNS)
@@ -1444,6 +1701,13 @@ fzn_node_files_err_t fzn_node_files_fetching_begin(fzn_node_files_fetching_t *f,
 	if (fzn_node_files_busy(files, root, 1) != FZN_NODE_FILES_OK)
 		return f->err = FZN_NODE_FILES_ERR_BUSY;
 	f->busy = 1;
+	/* EVERY LEAF HERE AND NO TREE, sec 2171: stopped between the two, or by
+	 * a stop while the tree was made. Nothing is asked of anybody, and what
+	 * is left is `fzn_node_files_fetching_tree`'s, or the end's. */
+	if (fzn_node_files_all_here(files, root)) {
+		f->err = FZN_NODE_FILES_OK;
+		return FZN_NODE_FILES_OK;
+	}
 	f->phase = 0;
 	return FZN_NODE_FILES_OK;
 }
@@ -1490,6 +1754,7 @@ static void start_fetching(fzn_node_files_fetching_t *f)
 		f->err = FZN_NODE_FILES_ERR_STORE;
 		return;
 	}
+	landing_open(f);
 	f->err = FZN_NODE_FILES_OK;
 	f->phase = 1;
 	/* READ AS IT LANDS, sec 1601: the store's one fetch so read, the first
@@ -1660,9 +1925,8 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 	}
 	{
 		uint64_t before = f->placed;
-		fzn_node_files_err_t got = place_data(f->files, &f->h, reply, reply_len,
-		                                      &f->out[slot].range, f->out[slot].transfer,
-		                                      &f->placed, &f->store_errno);
+		fzn_node_files_err_t got = place_data(f, reply, reply_len, &f->out[slot].range,
+		                                      f->out[slot].transfer);
 
 		/* THIS HOST'S DISK REFUSED, sec 1998: no peer is to blame and none
 		 * charged, and nothing more is asked that could not be kept either
@@ -1706,9 +1970,7 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 	/* A CHECKPOINT NOW AND THEN, not each span. */
 	if (++f->since_checkpoint >= 64u) {
 		f->since_checkpoint = 0;
-		errno = 0;
-		if (fzn_spool_file_checkpoint(&f->h.file, &f->h.spool) != FZN_SPOOL_OK) {
-			f->store_errno = errno;
+		if (!checkpoint(f)) {
 			f->err = FZN_NODE_FILES_ERR_STORE;
 			f->phase = 2;
 		}
@@ -1720,6 +1982,100 @@ int fzn_node_files_fetching_over(const fzn_node_files_fetching_t *f)
 	return !f || f->phase == 2;
 }
 
+/* THE ASKING'S END: what came written down, and the tree named where it was
+ * kept as the leaves landed -- or, `f->again` begun, to be made. Once. */
+static void landed(fzn_node_files_fetching_t *f)
+{
+	char part[FZN_SPOOL_FILE_PATH_MAX], name[FZN_SPOOL_FILE_PATH_MAX];
+	uint64_t leaves = f->h.leaves;
+
+	if (f->landed)
+		return;
+	f->landed = 1;
+	if (f->files && f->files->receiving == &f->h.spool)
+		f->files->receiving = NULL;
+	if (f->opened) {
+		if (!checkpoint(f) && f->err == FZN_NODE_FILES_OK)
+			f->err = FZN_NODE_FILES_ERR_STORE;
+		if (f->err == FZN_NODE_FILES_OK && !fzn_spool_complete(&f->h.spool))
+			f->err = f->live_peers ? FZN_NODE_FILES_ERR_ABSENT : f->last;
+	} else if (f->busy && f->err == FZN_NODE_FILES_OK) {
+		/* STOPPED BEFORE ITS TREE WAS NAMED, and taken up here. */
+		if (path_of(f->files, f->root, TREE_LANDING, part))
+			f->tree_fd = open(part, O_RDWR | O_CLOEXEC);
+	}
+	fzn_spool_file_close(&f->h.file);
+	if (!f->busy || f->err != FZN_NODE_FILES_OK) {
+		if (f->tree_fd >= 0)
+			(void)close(f->tree_fd);
+		f->tree_fd = -1;
+		return;
+	}
+	if (f->tree_fd >= 0 && tree_folds(f->files, f->tree_fd, f->root, leaves)
+	    && path_of(f->files, f->root, TREE_LANDING, part) && path_of(f->files, f->root, ".tree", name)
+	    && rename(part, name) == 0) {
+		(void)close(f->tree_fd);
+		f->tree_fd = -1;
+		return;
+	}
+	landing_drop(f);
+	errno = 0;
+	f->err = tree_again_begin(f->files, &f->again, f->root, leaves);
+	if (f->err == FZN_NODE_FILES_ERR_STORE)
+		f->store_errno = errno;
+}
+
+int fzn_node_files_fetching_tree(fzn_node_files_fetching_t *f, uint64_t budget)
+{
+	static held_t h;
+	int finished = 0;
+
+	if (!f || f->phase != 2 || budget == 0u)
+		return 0;
+	landed(f);
+	if (!f->again.on)
+		return 0;
+	if (!open_leaves(f->files, f->root, &h)) {
+		tree_again_end(f->files, &f->again, f->root);
+		f->err = FZN_NODE_FILES_ERR_ABSENT;
+		return 0;
+	}
+	errno = 0;
+	f->err = tree_again_step(f->files, &f->again, &h, f->root, budget, &finished);
+	if (f->err == FZN_NODE_FILES_ERR_STORE)
+		f->store_errno = errno;
+	/* WHAT IS ON THE DISK IS NOT THE BLOB, and nothing says which leaf is
+	 * wrong: all are let go, and asked for again. Kept, they were hashed again
+	 * at each turn and refused each time, for ever. */
+	if (f->err == FZN_NODE_FILES_ERR_UNVERIFIED) {
+		f->lost = fzn_spool_forget(&h.spool, 0, h.leaves);
+		(void)fzn_spool_file_checkpoint(&h.file, &h.spool);
+		f->err = FZN_NODE_FILES_ERR_STORE;
+	}
+	fzn_spool_file_close(&h.file);
+	return f->err == FZN_NODE_FILES_OK && !finished;
+}
+
+int fzn_node_files_fetching_tree_progress(const fzn_node_files_fetching_t *f, uint64_t *done, uint64_t *total)
+{
+	const int on = f && f->again.on;
+
+	*done = on ? f->again.builder.pushed : 0u;
+	*total = on ? f->again.leaves : 0u;
+	return on;
+}
+
+void fzn_node_files_fetching_stop(fzn_node_files_fetching_t *f)
+{
+	if (!f || !f->files)
+		return;
+	f->phase = 2;
+	if (f->err == FZN_NODE_FILES_OK && f->busy)
+		f->err = FZN_NODE_FILES_ERR_ABSENT;
+	if (f->again.on)
+		tree_again_end(f->files, &f->again, f->root);
+}
+
 fzn_node_files_err_t fzn_node_files_fetching_end(fzn_node_files_fetching_t *f, uint64_t *placed,
                                                  size_t *holders)
 {
@@ -1727,27 +2083,10 @@ fzn_node_files_err_t fzn_node_files_fetching_end(fzn_node_files_fetching_t *f, u
 
 	if (!f)
 		return FZN_NODE_FILES_ERR_MALFORMED;
+	f->phase = 2;
+	while (fzn_node_files_fetching_tree(f, UINT64_MAX))
+		;
 	err = f->err;
-	if (f->files && f->files->receiving == &f->h.spool)
-		f->files->receiving = NULL;
-	if (f->opened) {
-		errno = 0;
-		if (fzn_spool_file_checkpoint(&f->h.file, &f->h.spool) != FZN_SPOOL_OK
-		    && err == FZN_NODE_FILES_OK) {
-			f->store_errno = errno;
-			err = FZN_NODE_FILES_ERR_STORE;
-		}
-		if (err == FZN_NODE_FILES_OK) {
-			if (fzn_spool_complete(&f->h.spool)) {
-				errno = 0;
-				err = build_tree(f->files, &f->h, f->root);
-				if (err == FZN_NODE_FILES_ERR_STORE)
-					f->store_errno = errno;
-			} else {
-				err = f->live_peers ? FZN_NODE_FILES_ERR_ABSENT : f->last;
-			}
-		}
-	}
 	/* WHY IT STANDS, sec 1998: a disk that refused said in the write's own
 	 * words, kept for `get file`; whole, nothing stands in its way. */
 	f->stopped_anew = 0;
@@ -1762,7 +2101,6 @@ fzn_node_files_err_t fzn_node_files_fetching_end(fzn_node_files_fetching_t *f, u
 	} else if (f->files && err == FZN_NODE_FILES_OK) {
 		stopped_clear(f->files, f->root);
 	}
-	fzn_spool_file_close(&f->h.file);
 	if (f->busy)
 		(void)fzn_node_files_busy(f->files, f->root, 0);
 	f->busy = 0;
@@ -1944,12 +2282,19 @@ struct fzn_node_files_verifying {
 	uint8_t root[FZN_BLOB_HASH_LEN];
 	uint64_t leaves, i, differ;
 	fzn_blob_tree_t leaves_tree, tree_tree;
+	/* WHICH LEAVES DIFFER from the tree, a bit each, once one does: what the
+	 * repair lets go, with no second pass to find them (sec 2171). */
+	uint8_t *differs;
+	/* THE TREE MADE AGAIN, in steps too, where it alone is wrong. */
+	fzn_node_files_tree_t again;
 };
 
 static void verify_end(fzn_node_files_t *files)
 {
 	if (!files || !files->verifying)
 		return;
+	tree_again_end(files, &files->verifying->again, files->verifying->root);
+	free(files->verifying->differs);
 	fzn_wipe(files->verifying, sizeof(*files->verifying));
 	free(files->verifying);
 	files->verifying = NULL;
@@ -1962,8 +2307,9 @@ int fzn_node_files_verify_progress(const fzn_node_files_t *files, uint8_t root[F
 {
 	const struct fzn_node_files_verifying *v = files ? files->verifying : NULL;
 
-	*done = v ? v->i : 0u;
-	*total = v ? v->leaves : 0u;
+	/* A TREE MADE AGAIN is as many leaves over. */
+	*done = v ? v->i + (v->again.on ? v->again.builder.pushed : 0u) : 0u;
+	*total = v ? v->leaves * (v->again.on ? 2u : 1u) : 0u;
 	if (v && root)
 		memcpy(root, v->root, FZN_BLOB_HASH_LEN);
 	return v != NULL;
@@ -2042,6 +2388,10 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 	/* EVERY LEAF HASHED, and the tree's own level 0 beside it: two roots
 	 * folded, one from what is on disk and one from what the tree says. */
 	err = FZN_NODE_FILES_OK;
+	if (v->again.on) {
+		err = tree_again_step(files, &v->again, &h, v->root, budget, finished);
+		goto out;
+	}
 	for (; v->i < h.leaves && spent < budget && err == FZN_NODE_FILES_OK; v->i++, spent++) {
 		if (fzn_spool_read(&h.spool, v->i, sealed, sizeof(sealed), &got) != FZN_SPOOL_OK
 		    || got < sealed_len_of(&h, v->i)
@@ -2050,8 +2400,14 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 		    || fzn_blob_tree_push(files->hash, &v->leaves_tree, leaf) != FZN_BLOB_OK
 		    || fzn_blob_tree_push(files->hash, &v->tree_tree, kept) != FZN_BLOB_OK)
 			err = FZN_NODE_FILES_ERR_STORE;
-		else if (memcmp(leaf, kept, sizeof(leaf)) != 0)
+		else if (memcmp(leaf, kept, sizeof(leaf)) != 0) {
+			if (!v->differs && !(v->differs = calloc(1u, FZN_SPOOL_BITMAP_LEN(h.leaves)))) {
+				err = FZN_NODE_FILES_ERR_STORE;
+				break;
+			}
+			v->differs[v->i >> 3] |= (uint8_t)(1u << (v->i & 7u));
 			v->differ++;
+		}
 	}
 	if (err != FZN_NODE_FILES_OK || v->i < h.leaves)
 		goto out;
@@ -2063,21 +2419,17 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 	if (leaves_ok && v->differ == 0u)
 		goto out;
 	if (leaves_ok) {
-		/* ONLY THE TREE IS WRONG: rebuilt from leaves that fold. */
-		(void)close(tree_fd);
-		tree_fd = -1;
-		err = build_tree(files, &h, v->root);
+		/* ONLY THE TREE IS WRONG: made again from leaves that fold. */
+		err = tree_again_begin(files, &v->again, v->root, h.leaves);
+		if (err != FZN_NODE_FILES_OK)
+			goto out;
+		err = tree_again_step(files, &v->again, &h, v->root, budget - spent, finished);
 		goto out;
 	}
 	if (tree_ok) {
 		/* THE TREE STANDS: exactly the leaves that differ from it go. */
 		for (i = 0; i < h.leaves; i++)
-			if (fzn_spool_read(&h.spool, i, sealed, sizeof(sealed), &got) == FZN_SPOOL_OK
-			    && got >= sealed_len_of(&h, i)
-			    && fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(&h, i), leaf)
-			               == FZN_BLOB_OK
-			    && fzn_blob_levels_leaf(&levels, i, kept) == FZN_BLOB_OK
-			    && memcmp(leaf, kept, sizeof(leaf)) != 0)
+			if (v->differs[i >> 3] & (1u << (i & 7u)))
 				*dropped += fzn_spool_forget(&h.spool, i, 1u);
 	} else {
 		/* NEITHER FOLDS: nothing on disk can say which leaf is right, so
@@ -2730,20 +3082,27 @@ fzn_node_files_err_t fzn_node_files_status(const fzn_node_files_t *files,
 	return FZN_NODE_FILES_OK;
 }
 
-fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
-                                               const fzn_node_file_ref_t *ref, uint64_t offset,
-                                               uint64_t len, const char *path, int *whole)
+/* AN EXPORT, WHOLE OR A RANGE, A STEP AT A TIME, sec 2171: its file made
+ * and its leaves looked for at begin, then `budget` leaves opened and
+ * written a step. Each step opens the blob afresh, as a check's does (sec
+ * 1708), so nothing holds the bitmap every read reuses, and a file removed
+ * between two steps ends its export. */
+fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *files,
+                                                    fzn_node_files_exporting_t *x,
+                                                    const fzn_node_file_ref_t *ref, uint64_t offset,
+                                                    uint64_t len, const char *path)
 {
 	static held_t h;
-	uint8_t sealed[FZN_BLOB_SEALED_MAX], plain[FZN_BLOB_LEAF_SIZE];
-	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
-	uint64_t first, last, i, length = 0, shift = 0;
-	int opened = 0, fd;
+	uint64_t i;
+	int opened = 0;
 	struct stat st;
 
-	if (!files || !ref || !path || !whole || len == 0u)
+	if (!x)
 		return FZN_NODE_FILES_ERR_MALFORMED;
-	*whole = 0;
+	memset(x, 0, sizeof(*x));
+	x->fd = -1;
+	if (!files || !ref || !path || len == 0u || strlen(path) >= sizeof(x->path))
+		return FZN_NODE_FILES_ERR_MALFORMED;
 	if (!open_any(files, ref->root, &h, &opened))
 		return FZN_NODE_FILES_ERR_ABSENT;
 	if (h.length != ref->length || offset >= h.length || len > h.length - offset) {
@@ -2752,76 +3111,168 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
 		return h.length != ref->length ? FZN_NODE_FILES_ERR_ABSENT
 		                               : FZN_NODE_FILES_ERR_MALFORMED;
 	}
-	first = offset / FZN_BLOB_LEAF_SIZE;
-	last = (offset + len - 1u) / FZN_BLOB_LEAF_SIZE;
+	x->at = offset / FZN_BLOB_LEAF_SIZE;
+	x->last = (offset + len - 1u) / FZN_BLOB_LEAF_SIZE;
 	/* EVERY LEAF THE RANGE TOUCHES, HERE, before anything is written: a
 	 * fetch that has not reached the range says so and leaves nothing. */
-	for (i = first; i <= last && opened; i++)
+	for (i = x->at; i <= x->last && opened; i++)
 		if (!fzn_spool_has(&h.spool, i))
 			break;
-	if (!opened || i <= last) {
-		if (opened)
-			fzn_spool_file_close(&h.file);
+	if (opened)
+		fzn_spool_file_close(&h.file);
+	if (!opened || i <= x->last)
 		return FZN_NODE_FILES_ERR_ABSENT;
-	}
-	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	/* A NEW FILE, never one written over. */
+	x->fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 	/* A CONTINUATION, sec 1706: a range past the start written on to the
 	 * file the ranges before it made -- regular, this user's, and exactly
 	 * OFFSET long, so nothing else is written into or over -- and a large
 	 * export goes a range a request, the node answering others between.
 	 * Any other file there is still refused. */
-	if (fd < 0 && errno == EEXIST && offset > 0u) {
-		fd = open(path, O_WRONLY | O_NOFOLLOW);
-		if (fd >= 0
-		    && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
+	if (x->fd < 0 && errno == EEXIST && offset > 0u) {
+		x->fd = open(path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+		if (x->fd >= 0
+		    && (fstat(x->fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
 		        || (uint64_t)st.st_size != offset)) {
-			(void)close(fd);
-			fd = -1;
+			(void)close(x->fd);
+			x->fd = -1;
 			errno = EEXIST;
-		} else if (fd >= 0) {
-			shift = offset;
+		} else if (x->fd >= 0) {
+			x->shift = offset;
 		} else {
 			errno = EEXIST;
 		}
 	}
-	if (fd < 0) {
-		fzn_spool_file_close(&h.file);
+	if (x->fd < 0)
 		return errno == EEXIST ? FZN_NODE_FILES_ERR_EXISTS : FZN_NODE_FILES_ERR_STORE;
-	}
-	for (i = first; i <= last && err == FZN_NODE_FILES_OK; i++) {
-		size_t got = 0, opened_len = 0, from, to;
-		uint64_t base = i * FZN_BLOB_LEAF_SIZE;
+	x->ref = *ref;
+	x->offset = offset;
+	x->len = len;
+	x->first = x->at;
+	x->asked = x->settled = x->shift;
+	memcpy(x->path, path, strlen(path) + 1u);
+	return FZN_NODE_FILES_OK;
+}
 
-		if (fzn_spool_read(&h.spool, i, sealed, sizeof(sealed), &got) != FZN_SPOOL_OK
-		    || got < sealed_len_of(&h, i))
+/* THE EXPORT LET GO, done or not: a continuation that fails leaves the file
+ * as the ranges before it left it; a first range, and a whole export, leaves
+ * nothing. */
+static fzn_node_files_err_t exporting_end(fzn_node_files_exporting_t *x, fzn_node_files_err_t err)
+{
+	if (x->fd >= 0) {
+		if (err == FZN_NODE_FILES_OK && fsync(x->fd) != 0)
 			err = FZN_NODE_FILES_ERR_STORE;
-		else if (fzn_blob_leaf_open(files->hash, files->aead, ref->key, i, sealed,
-		                            sealed_len_of(&h, i), plain, sizeof(plain), &opened_len)
-		         != FZN_BLOB_OK)
-			err = FZN_NODE_FILES_ERR_CRYPTO;
-		else {
-			/* THIS LEAF'S PART OF THE RANGE. */
-			from = offset > base ? (size_t)(offset - base) : 0u;
-			to = offset + len < base + opened_len ? (size_t)(offset + len - base) : opened_len;
-			if (!fd_write(&fd, base + from - offset + shift, plain + from, to - from))
+		if (err != FZN_NODE_FILES_OK && x->shift)
+			(void)ftruncate(x->fd, (off_t)x->shift);
+		if (close(x->fd) != 0 && err == FZN_NODE_FILES_OK)
+			err = FZN_NODE_FILES_ERR_STORE;
+		if (err != FZN_NODE_FILES_OK && !x->shift)
+			(void)remove(x->path);
+	}
+	fzn_wipe(x, sizeof(*x));
+	x->fd = -1;
+	return err;
+}
+
+void fzn_node_files_exporting_cancel(fzn_node_files_exporting_t *x)
+{
+	if (x && x->fd >= 0)
+		(void)exporting_end(x, FZN_NODE_FILES_ERR_ABSENT);
+}
+
+fzn_node_files_err_t fzn_node_files_exporting_step(const fzn_node_files_t *files,
+                                                   fzn_node_files_exporting_t *x, uint64_t budget,
+                                                   int *finished, int *whole)
+{
+	static held_t h;
+	uint8_t sealed[FZN_BLOB_SEALED_MAX], plain[FZN_BLOB_LEAF_SIZE];
+	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
+	uint64_t spent, length = 0;
+	int opened = 0;
+
+	if (!files || !x || x->fd < 0 || !finished || !whole || budget == 0u)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	*finished = 0;
+	*whole = 0;
+	if (x->at <= x->last) {
+		if (!open_any(files, x->ref.root, &h, &opened) || !opened || h.length != x->ref.length) {
+			if (opened)
+				fzn_spool_file_close(&h.file);
+			return exporting_end(x, FZN_NODE_FILES_ERR_ABSENT);
+		}
+		for (spent = 0; x->at <= x->last && spent < budget && err == FZN_NODE_FILES_OK; x->at++, spent++) {
+			const uint64_t base = x->at * FZN_BLOB_LEAF_SIZE;
+			size_t got = 0, opened_len = 0, from, to;
+
+			FILES_FAULT_SLOW_LEAF("EXPORT_LEAF_US");
+			if (fzn_spool_read(&h.spool, x->at, sealed, sizeof(sealed), &got) != FZN_SPOOL_OK
+			    || got < sealed_len_of(&h, x->at))
 				err = FZN_NODE_FILES_ERR_STORE;
+			else if (fzn_blob_leaf_open(files->hash, files->aead, x->ref.key, x->at, sealed,
+			                            sealed_len_of(&h, x->at), plain, sizeof(plain), &opened_len)
+			         != FZN_BLOB_OK)
+				err = FZN_NODE_FILES_ERR_CRYPTO;
+			else {
+				/* THIS LEAF'S PART OF THE RANGE. */
+				from = x->offset > base ? (size_t)(x->offset - base) : 0u;
+				to = x->offset + x->len < base + opened_len ? (size_t)(x->offset + x->len - base) : opened_len;
+				if (!fd_write(&x->fd, base + from - x->offset + x->shift, plain + from, to - from))
+					err = FZN_NODE_FILES_ERR_STORE;
+			}
+		}
+		fzn_wipe(plain, sizeof(plain));
+		fzn_spool_file_close(&h.file);
+		if (err != FZN_NODE_FILES_OK)
+			return exporting_end(x, err);
+		if (x->at <= x->last) {
+			settle_ask(x->fd, x->at * FZN_BLOB_LEAF_SIZE - x->offset + x->shift, &x->asked);
+			return FZN_NODE_FILES_OK;
 		}
 	}
-	fzn_wipe(plain, sizeof(plain));
-	fzn_spool_file_close(&h.file);
-	if (err == FZN_NODE_FILES_OK && fsync(fd) != 0)
-		err = FZN_NODE_FILES_ERR_STORE;
-	/* A CONTINUATION THAT FAILS leaves the file as the ranges before it
-	 * left it; a first range leaves nothing. */
-	if (err != FZN_NODE_FILES_OK && shift)
-		(void)ftruncate(fd, (off_t)shift);
-	if (close(fd) != 0 && err == FZN_NODE_FILES_OK)
-		err = FZN_NODE_FILES_ERR_STORE;
-	if (err != FZN_NODE_FILES_OK && !shift)
-		(void)remove(path);
-	else
-		*whole = fzn_node_files_held(files, ref->root, &length) == FZN_NODE_FILES_OK;
+	if (budget != UINT64_MAX && !settle(x->fd, x->shift + x->len, &x->settled))
+		return FZN_NODE_FILES_OK;
+	*finished = 1;
+	*whole = fzn_node_files_held(files, x->ref.root, &length) == FZN_NODE_FILES_OK;
+	err = exporting_end(x, FZN_NODE_FILES_OK);
+	if (err != FZN_NODE_FILES_OK)
+		*whole = 0;
 	return err;
+}
+
+/* THE RANGE IN ONE CALL, its steps without a budget. */
+fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
+                                               const fzn_node_file_ref_t *ref, uint64_t offset,
+                                               uint64_t len, const char *path, int *whole)
+{
+	fzn_node_files_exporting_t x;
+	fzn_node_files_err_t err;
+	int finished = 0;
+
+	if (!whole)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	*whole = 0;
+	err = fzn_node_files_exporting_begin(files, &x, ref, offset, len, path);
+	while (err == FZN_NODE_FILES_OK && !finished)
+		err = fzn_node_files_exporting_step(files, &x, UINT64_MAX, &finished, whole);
+	return err;
+}
+
+/* AND THE WHOLE FILE, held whole: one still arriving is not all here. */
+fzn_node_files_err_t fzn_node_files_export(const fzn_node_files_t *files,
+                                           const fzn_node_file_ref_t *ref, const char *path)
+{
+	fzn_node_files_err_t err;
+	uint64_t length = 0;
+	int whole = 0;
+
+	if (!files || !ref || !path)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	err = fzn_node_files_held(files, ref->root, &length);
+	if (err != FZN_NODE_FILES_OK)
+		return err;
+	if (length != ref->length)
+		return FZN_NODE_FILES_ERR_ABSENT;
+	return fzn_node_files_read_range(files, ref, 0u, length, path, &whole);
 }
 
 /* ---- the verbs ---------------------------------------------------------- */
@@ -2844,7 +3295,39 @@ static size_t refused(char *reply, size_t cap, fzn_node_files_err_t err)
 	              fzn_node_files_err_str(err));
 }
 
-/* `arg` as a NUL-terminated path in `out`. */
+size_t fzn_node_files_exported_said(fzn_node_files_err_t err, int ranged, int whole, char *reply,
+                                    size_t reply_cap)
+{
+	if (ranged && err == FZN_NODE_FILES_ERR_ABSENT)
+		return answer(reply, reply_cap, FZN_REPLY_ERROR, "the fetch has not reached that range yet");
+	if (err != FZN_NODE_FILES_OK)
+		return refused(reply, reply_cap, err);
+	return answer(reply, reply_cap, FZN_REPLY_OK, !ranged ? NULL : whole ? "whole" : "partial");
+}
+
+size_t fzn_node_files_put_said(const fzn_node_files_t *files, fzn_node_files_err_t err,
+                               const fzn_node_file_ref_t *ref, char *reply, size_t reply_cap)
+{
+	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
+	char hex[REF_HEX + 1u], line[REF_HEX + 10u];
+	fzn_node_file_status_t st;
+	size_t n;
+
+	if (err != FZN_NODE_FILES_OK)
+		return refused(reply, reply_cap, err);
+	/* THE TIER AS WRITTEN, read back rather than echoed: sec 495. */
+	if (fzn_node_files_status(files, ref->root, &st) != FZN_NODE_FILES_OK)
+		return answer(reply, reply_cap, FZN_REPLY_ERROR, "put, and its tier unread");
+	fzn_node_file_ref_write(ref, bytes);
+	to_hex(bytes, sizeof(bytes), hex);
+	(void)snprintf(line, sizeof(line), "%s %s", hex, st.public_ ? "public" : "private");
+	n = answer(reply, reply_cap, FZN_REPLY_OK, line);
+	fzn_wipe(bytes, sizeof(bytes));
+	fzn_wipe(hex, sizeof(hex));
+	fzn_wipe(line, sizeof(line));
+	return n;
+}
+
 /* A PATH ARGUMENT, absolute only, sec 662: a relative one resolves in the
  * daemon's working directory, which no client sees -- every verb that takes
  * a file, `put file` as well as an export (sec 650). */
@@ -2855,6 +3338,14 @@ static int path_arg(const uint8_t *arg, size_t len, char out[FZN_SPOOL_FILE_PATH
 	memcpy(out, arg, len);
 	out[len] = '\0';
 	return 1;
+}
+
+static uint64_t files_mono_ms(void)
+{
+	struct timespec t;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
 static uint64_t files_now_ms(void)
@@ -3047,8 +3538,6 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 	    || request->parsed == FZN_VERB_REVOKE)
 		return change_share(files, request->parsed, arg, arg_len, reply, reply_cap);
 	if (request->parsed == FZN_VERB_PUT) {
-		uint8_t bytes[FZN_NODE_FILE_REF_LEN];
-		char hex[REF_HEX + 1u];
 		int public_ = 0;
 
 		/* `put file PATH public`: a path holding " public" at its end is
@@ -3074,31 +3563,20 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 				return answer(reply, reply_cap, FZN_REPLY_ERROR,
 				              "cannot open that path: not a regular file");
 		}
+		/* TAKEN BY THE LOOP, sec 2171, which answers when it is in. */
+		if (files->put_later && files->put_later(path, public_))
+			return answer(reply, reply_cap, FZN_REPLY_OK, NULL);
 		err = fzn_node_files_put(files, path, &ref);
 		if (err == FZN_NODE_FILES_OK && public_)
 			err = fzn_node_files_share(files, ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1,
 			                           files_now_ms());
 		if (err == FZN_NODE_FILES_OK && public_ && files->share_told)
 			files->share_told(ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1);
-		if (err != FZN_NODE_FILES_OK)
-			return refused(reply, reply_cap, err);
-		fzn_node_file_ref_write(&ref, bytes);
-		/* THE TIER AS WRITTEN, read back rather than echoed: sec 495. */
 		{
-			fzn_node_file_status_t st;
-			char line[REF_HEX + 10u];
+			const size_t n = fzn_node_files_put_said(files, err, &ref, reply, reply_cap);
 
-			if (fzn_node_files_status(files, ref.root, &st) != FZN_NODE_FILES_OK) {
-				fzn_wipe(&ref, sizeof(ref));
-				fzn_wipe(bytes, sizeof(bytes));
-				return answer(reply, reply_cap, FZN_REPLY_ERROR, "put, and its tier unread");
-			}
 			fzn_wipe(&ref, sizeof(ref));
-			to_hex(bytes, sizeof(bytes), hex);
-			fzn_wipe(bytes, sizeof(bytes));
-			(void)snprintf(line, sizeof(line), "%s %s", hex, st.public_ ? "public" : "private");
-			fzn_wipe(hex, sizeof(hex));
-			return answer(reply, reply_cap, FZN_REPLY_OK, line);
+			return n;
 		}
 	}
 	if (request->parsed == FZN_VERB_FETCH) {
@@ -3172,7 +3650,16 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 				if (err != FZN_NODE_FILES_OK)
 					return refused(reply, reply_cap, err);
 			}
-			err = fzn_node_files_verify_step(files, FZN_NODE_FILES_CHECK_SLICE, &finished, &dropped);
+			{
+				const uint64_t began = files_mono_ms();
+				uint64_t taken = 0;
+
+				do {
+					err = fzn_node_files_verify_step(files, FZN_NODE_FILES_CHECK_STEP, &finished, &dropped);
+					taken += FZN_NODE_FILES_CHECK_STEP;
+				} while (err == FZN_NODE_FILES_OK && !finished && taken < FZN_NODE_FILES_CHECK_SLICE
+				         && files_mono_ms() - began < FZN_NODE_FILES_CHECK_MS);
+			}
 			if (err != FZN_NODE_FILES_OK)
 				return refused(reply, reply_cap, err);
 			if (!finished) {
@@ -3249,21 +3736,27 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 			return answer(reply, reply_cap, FZN_REPLY_MALFORMED,
 			              "get file REF [OFFSET LENGTH] PATH, PATH absolute");
 		}
-		if (n_numbers == 2u) {
+		/* TAKEN BY THE LOOP, sec 2171, which answers when the file is
+		 * written; one it does not take is written here. */
+		{
+			const int ranged = n_numbers == 2u;
+			uint64_t length = 0;
 			int whole = 0;
 
-			err = fzn_node_files_read_range(files, &ref, numbers[0], numbers[1], path, &whole);
+			err = ranged ? FZN_NODE_FILES_OK : fzn_node_files_held(files, ref.root, &length);
+			if (err == FZN_NODE_FILES_OK && !ranged && length != ref.length)
+				err = FZN_NODE_FILES_ERR_ABSENT;
+			if (err == FZN_NODE_FILES_OK && files->export_later
+			    && files->export_later(&ref, ranged ? numbers[0] : 0u, ranged ? numbers[1] : length, ranged,
+			                           path)) {
+				fzn_wipe(&ref, sizeof(ref));
+				return answer(reply, reply_cap, FZN_REPLY_OK, NULL);
+			}
+			if (err == FZN_NODE_FILES_OK)
+				err = fzn_node_files_read_range(files, &ref, ranged ? numbers[0] : 0u,
+				                                ranged ? numbers[1] : length, path, &whole);
 			fzn_wipe(&ref, sizeof(ref));
-			if (err == FZN_NODE_FILES_ERR_ABSENT)
-				return answer(reply, reply_cap, FZN_REPLY_ERROR,
-				              "the fetch has not reached that range yet");
-			return err == FZN_NODE_FILES_OK
-			               ? answer(reply, reply_cap, FZN_REPLY_OK, whole ? "whole" : "partial")
-			               : refused(reply, reply_cap, err);
+			return fzn_node_files_exported_said(err, ranged, whole, reply, reply_cap);
 		}
-		err = fzn_node_files_export(files, &ref, path);
-		fzn_wipe(&ref, sizeof(ref));
-		return err == FZN_NODE_FILES_OK ? answer(reply, reply_cap, FZN_REPLY_OK, NULL)
-		                                : refused(reply, reply_cap, err);
 	}
 }

@@ -206,6 +206,20 @@ fzn_spool_err_t fzn_spool_place_span(fzn_spool_t *spool, const fzn_hash_ops_t *h
                                      const uint8_t *const *sealed, const size_t *sealed_len,
                                      const uint8_t *proof, unsigned proof_len);
 
+/*
+ * THE SAME, ITS LEAVES' HASHES TOLD, sec 2171: `leaf_hashes`, `count` of
+ * FZN_BLOB_HASH_LEN, holds each one proved under the root on
+ * FZN_SPOOL_OK -- and on FZN_SPOOL_ERR_BACKEND, where they proved and the
+ * storage refused some of them, `fzn_spool_has` saying which. A caller
+ * keeping the tree beside the leaves has it from what was hashed anyway,
+ * and reads none of them back.
+ */
+fzn_spool_err_t fzn_spool_place_span_hashed(fzn_spool_t *spool, const fzn_hash_ops_t *hash,
+                                            uint64_t first, uint64_t count,
+                                            const uint8_t *const *sealed, const size_t *sealed_len,
+                                            const uint8_t *proof, unsigned proof_len,
+                                            uint8_t *leaf_hashes);
+
 /* Reads a leaf back, sealed, for a relay serving it on. FZN_SPOOL_ERR_ABSENT
  * if this store does not hold it yet. */
 fzn_spool_err_t fzn_spool_read(const fzn_spool_t *spool, uint64_t index, uint8_t *out,

@@ -881,6 +881,18 @@ static void test_a_span_is_placed_under_one_proof(void)
 	for (i = 0; i < 4u; i++)
 		CHECK(fzn_spool_has(&spool, i), "leaf %u was not placed by the span", i);
 	CHECK(!fzn_spool_has(&spool, 4u), "the span placed a leaf outside itself");
+	/* THE SAME, its leaves' hashes told, sec 2171: a caller keeping the tree
+	 * has them without a second pass. */
+	{
+		uint8_t told[4u * FZN_BLOB_HASH_LEN];
+
+		memset(told, 0, sizeof(told));
+		reset(&spool, map, sizeof(map));
+		CHECK(fzn_spool_place_span_hashed(&spool, &HASH, 0u, 4u, parts, parts_len, span_proof, span_proof_len, told)
+		                      == FZN_SPOOL_OK
+		              && memcmp(told, leaf_hash[0], sizeof(told)) == 0 && fzn_spool_has(&spool, 3u),
+		      "the hashes told are not the leaves', or the span was not placed");
+	}
 
 	/* AND THE BYTES ARE THE ONES THAT WERE PROVED. A placement that set
 	 * the bits without writing would pass every check above. */
@@ -1296,8 +1308,30 @@ static void test_a_span_of_the_maximum_count_is_placed(void)
 	CHECK(fzn_spool_complete(&spool), "the maximal span did not complete the blob");
 }
 
+/* A LARGE BITMAP COUNTED A WORD AT A TIME, sec 2171: the same count as bit
+ * by bit, at every length to past two words, with bits past the end set. */
+static void test_the_count_is_the_bits(void)
+{
+	static uint8_t map[FZN_SPOOL_BITMAP_LEN(1000u)];
+	fzn_spool_t spool;
+	uint64_t leaves, i, want, wrong = 0;
+	uint32_t seed = 9u;
+
+	for (leaves = 1; leaves <= 1000u; leaves += leaves < 200u ? 1u : 37u) {
+		for (i = 0; i < sizeof(map); i++) {
+			seed = seed * 1103515245u + 12345u;
+			map[i] = leaves % 5u ? (uint8_t)(seed >> 16) : 0xffu;
+		}
+		for (i = 0, want = 0; i < leaves; i++)
+			want += (map[i / 8u] >> (i % 8u)) & 1u;
+		wrong += fzn_spool_open(&spool, root, leaves, map, sizeof(map), &OPS) != FZN_SPOOL_OK || spool.have != want;
+	}
+	CHECK(wrong == 0u, "%u bitmap(s) counted as holding what they do not", (unsigned)wrong);
+}
+
 int main(void)
 {
+	test_the_count_is_the_bits();
 	test_leaves_arrive_in_any_order();
 	test_an_unverified_leaf_never_reaches_the_disk();
 	test_a_failed_write_does_not_claim_the_leaf();

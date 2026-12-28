@@ -1276,6 +1276,24 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	return n;
 }
 
+/* A CLIENT'S OWN LINE, told from the same handler run by something in here:
+ * only the first can be answered later (sec 2171). */
+static const fzn_request_t *local_own;
+static size_t local_handle_own(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
+                               const fzn_request_t *request, char *reply, size_t reply_cap)
+{
+	const fzn_request_t *const outer = local_own;
+	size_t n;
+
+	local_own = request;
+	n = local_handle(ctx, verdict, origin, peer, request, reply, reply_cap);
+	local_own = outer;
+	return n;
+}
+
+/* 1 while the answer in hand says only that one will come: nothing is changed yet. */
+static int file_answer_later;
+
 /* A LOCAL CHANGE PUBLISHED, sec 609: a change verb the node answered `ok`
  * publishes its subject -- the first word after the verb -- naming the item
  * when the next word is one (hex). A change one UI makes reaches the
@@ -1288,6 +1306,11 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 {
 	char subject[FZN_NODE_EVENTS_SUBJECT_MAX + 1u], name[FZN_NODE_EVENTS_NAME_MAX + 1u];
 	size_t at = 0, s = 0, k = 0;
+
+	if (file_answer_later) {
+		file_answer_later = 0;
+		return;
+	}
 
 	if (n < 2u || n > reply_cap || memcmp(reply, "ok", 2u) != 0 || (n > 2u && reply[2] != ' '
 	                                                               && reply[2] != '\n'))
@@ -34748,6 +34771,67 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
  * serving it is reached -- is set aside for an hour, so one unreachable
  * file holds up none of the rest. */
 #ifdef FZN_FILES_ON
+/* A CLIENT WHOSE FILE THE LOOP WORKS AT, sec 2171: `put file` and `get file
+ * REF PATH` were done in the one call, 15 to 73 s for a gigabyte with nobody
+ * else answered. Its connection is kept, as a call's is (sec 2020), and told
+ * the same answer when the work is done -- a line's in text, a message's in
+ * binary. Only a client's own request is kept waiting: the same verb run by
+ * something in here is done at once, as its caller reads the answer there. */
+struct file_client {
+	int fd, binary; /* -1: nobody */
+};
+static struct {
+	int fd, taken;
+} file_asker = { -1, 0 };
+static int file_line_own;
+
+static void client_told(int client, const char *reply, size_t len, size_t room, const char *what);
+static int rest_files_said(int fd, char *reply, size_t n, int put);
+
+static struct file_client file_client_take(void)
+{
+	struct file_client c = { -1, 0 };
+
+	if (file_asker.fd >= 0 && !file_asker.taken) {
+		file_asker.taken = 1;
+		c.fd = file_asker.fd;
+		c.binary = 1;
+	} else if (file_line_own && serving_state && serving_state->local_taking && !serving_state->local_taken) {
+		serving_state->local_taken = 1;
+		c.fd = serving_state->local_fd;
+	}
+	if (c.fd >= 0)
+		file_answer_later = 1;
+	return c;
+}
+
+static int file_client_may(void)
+{
+	return (file_asker.fd >= 0 && !file_asker.taken)
+	       || (file_line_own && serving_state && serving_state->local_taking && !serving_state->local_taken);
+}
+
+/* WHETHER IT HAS HUNG UP, both ways: one that only said it would write no more
+ * is waiting still. */
+static int file_client_gone(const struct file_client *c)
+{
+	struct pollfd p = { c->fd, 0, 0 };
+
+	return c->fd < 0 || (poll(&p, 1u, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL)));
+}
+
+static void file_client_told(struct file_client *c, char *reply, size_t n, size_t cap, int put, const char *what)
+{
+	if (c->fd < 0)
+		return;
+	if (c->binary)
+		(void)rest_files_said(c->fd, reply, n, put);
+	else
+		client_told(c->fd, reply, n, cap, what);
+	(void)close(c->fd);
+	c->fd = -1;
+}
+
 /* FILES TAKEN IN A STEP AT A TIME, sec 1707, and QUEUED, sec 1709: `put
  * file` of 512 MB held the node 13 s, answering nobody. `add put PATH
  * [public]` answers an id and joins a queue, first come first taken; this
@@ -34758,7 +34842,7 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
  * from the clock at start and are never reused, so an id kept from before a
  * restart reads no one else's add. Each queued file must stay until its
  * turn. Without an id the newest add is meant, for a client from before. */
-#define PUT_TICK_MS 50u
+#define PUT_TICK_MS 20u
 #define PUT_STEP_LEAVES 64u
 #define PUT_KEEP_S 600u
 enum { PUT_QUEUED = 1, PUT_RUNNING, PUT_DONE, PUT_FAILED };
@@ -34768,6 +34852,9 @@ struct put_entry {
 	char path[FZN_SPOOL_FILE_PATH_MAX], name[FZN_SPOOL_FILE_PATH_MAX];
 	uint8_t ref[FZN_NODE_FILE_REF_LEN];
 	char why[96];
+	/* `put file`'S OWN CLIENT, waiting for its answer, sec 2171. */
+	int waited;
+	struct file_client client;
 };
 static struct put_entry *put_list;
 static size_t put_n, put_cap;
@@ -34807,15 +34894,36 @@ static int put_running(void)
 
 static void put_drop(size_t at)
 {
+	if (put_list[at].waited && put_list[at].client.fd >= 0) {
+		static char said[64];
+
+		file_client_told(&put_list[at].client, said, (size_t)snprintf(said, sizeof(said), "error cancelled\n"),
+		                 sizeof(said), 1, "put file");
+	}
 	fzn_wipe(&put_list[at], sizeof(put_list[at]));
 	memmove(&put_list[at], &put_list[at + 1], (put_n - at - 1u) * sizeof(*put_list));
 	put_n--;
 }
 
-static void put_end(struct put_entry *e, int state, const char *why)
+/* `err` and `ref` what a client of `put file` is told, sec 2171. */
+static void put_end(struct put_entry *e, int state, const char *why, fzn_node_files_err_t err,
+                    const fzn_node_file_ref_t *ref)
 {
 	e->state = state;
 	e->ended = wall_clock();
+	if (e->waited) {
+		static char said[FZN_REPLY_MAX + 1u];
+		const size_t n = fzn_node_files_put_said(&files, err, ref, said, sizeof(said) - 1u);
+
+		said[n] = '\0';
+		if (file_client_gone(&e->client))
+			say(FZN_ENTRY_INFO, "library", "whoever asked for %s to be added is gone; it was %s", e->name,
+			    why ? "not" : "added all the same");
+		file_client_told(&e->client, said, n, sizeof(said) - 1u, 1, "put file");
+		fzn_wipe(said, sizeof(said));
+		if (!why)
+			publish("file", NULL);
+	}
 	if (why) {
 		snprintf(e->why, sizeof(e->why), "%s", why);
 		say(FZN_ENTRY_WARNING, "library", "adding %s failed: %s", e->name, why);
@@ -34834,7 +34942,8 @@ static void put_tick(void)
 
 	/* AN ENDED ONE answerable PUT_KEEP_S, then let go. */
 	for (i = put_n; i-- > 0;)
-		if ((put_list[i].state == PUT_DONE || put_list[i].state == PUT_FAILED) && now > put_list[i].ended + PUT_KEEP_S)
+		if ((put_list[i].state == PUT_DONE || put_list[i].state == PUT_FAILED)
+		    && (put_list[i].waited || now > put_list[i].ended + PUT_KEEP_S))
 			put_drop(i);
 	if (!put_running())
 		return;
@@ -34847,7 +34956,7 @@ static void put_tick(void)
 			continue;
 		err = fzn_node_files_put_begin(&files, put_list[i].path, NULL);
 		if (err != FZN_NODE_FILES_OK) {
-			put_end(&put_list[i], PUT_FAILED, fzn_node_files_err_str(err));
+			put_end(&put_list[i], PUT_FAILED, fzn_node_files_err_str(err), err, NULL);
 			continue;
 		}
 		put_list[i].state = PUT_RUNNING;
@@ -34860,30 +34969,214 @@ static void put_tick(void)
 		const fzn_node_files_err_t err = fzn_node_files_put_step(&files, PUT_STEP_LEAVES, &finished, &ref);
 
 		if (err != FZN_NODE_FILES_OK) {
-			put_end(e, PUT_FAILED, fzn_node_files_err_str(err));
+			put_end(e, PUT_FAILED, fzn_node_files_err_str(err), err, NULL);
 			return;
 		}
 	}
 	if (!finished)
 		return;
-	if (e->public_
-	    && fzn_node_files_share(&files, ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1, wall_clock() * 1000u)
-	               != FZN_NODE_FILES_OK) {
-		fzn_wipe(&ref, sizeof(ref));
-		put_end(e, PUT_FAILED, "added, but not shared with every contact");
-		return;
-	}
-	if (e->public_)
+	if (e->public_) {
+		const fzn_node_files_err_t err = fzn_node_files_share(&files, ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1,
+		                                                      wall_clock() * 1000u);
+
+		if (err != FZN_NODE_FILES_OK) {
+			put_end(e, PUT_FAILED, "added, but not shared with every contact", err, &ref);
+			fzn_wipe(&ref, sizeof(ref));
+			return;
+		}
 		file_share_told(ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1);
+	}
 	fzn_node_file_ref_write(&ref, e->ref);
-	fzn_wipe(&ref, sizeof(ref));
 	if (node_apply.store)
 		(void)fzn_node_file_ref_keep(node_apply.store, e->ref);
-	put_end(e, PUT_DONE, NULL);
+	put_end(e, PUT_DONE, NULL, FZN_NODE_FILES_OK, &ref);
+	fzn_wipe(&ref, sizeof(ref));
 }
 
-/* The newest add, for a client from before ids. */
-static struct put_entry *put_newest(void) { return put_n ? &put_list[put_n - 1u] : NULL; }
+/* The newest add asked for with `add put`, for a client from before ids. */
+static struct put_entry *put_newest(void)
+{
+	size_t i;
+
+	for (i = put_n; i-- > 0;)
+		if (!put_list[i].waited)
+			return &put_list[i];
+	return NULL;
+}
+
+/* A FILE AT THE QUEUE'S END; NULL with no room for it. */
+static struct put_entry *put_queue(const char *path, int public_)
+{
+	struct put_entry *e;
+	const char *base;
+
+	if (put_n == put_cap) {
+		const size_t room = put_cap ? 2u * put_cap : 8u;
+		struct put_entry *more = realloc(put_list, room * sizeof(*more));
+
+		if (!more)
+			return NULL;
+		put_list = more;
+		put_cap = room;
+	}
+	/* RISING FROM THE CLOCK AT START, never reused. */
+	if (!put_last_id)
+		put_last_id = wall_clock() * 1000u;
+	e = &put_list[put_n++];
+	memset(e, 0, sizeof(*e));
+	e->client.fd = -1;
+	e->id = ++put_last_id;
+	e->state = PUT_QUEUED;
+	e->public_ = public_;
+	e->since = wall_clock();
+	(void)snprintf(e->path, sizeof(e->path), "%s", path);
+	base = strrchr(path, '/');
+	(void)snprintf(e->name, sizeof(e->name), "%s", base ? base + 1 : path);
+	return e;
+}
+
+/* `put file PATH`, sec 2171: in the queue `add put` joins, its client answered
+ * at its end -- and taken in to the end though the client goes, as it was when
+ * nothing could go. A small one with none before it is done in the call. */
+#define PUT_AT_ONCE (256u * 1024u)
+static int put_later(const char *path, int public_)
+{
+	struct put_entry *e;
+	struct stat sb;
+
+	if (!file_client_may() || strlen(path) >= sizeof(e->path) || stat(path, &sb) != 0
+	    || (!put_running() && sb.st_size <= (off_t)PUT_AT_ONCE))
+		return 0;
+	e = put_queue(path, public_);
+	if (!e) {
+		say(FZN_ENTRY_WARNING, "library", "no room to queue %s: added in the one call, nobody answered meanwhile", path);
+		return 0;
+	}
+	e->waited = 1;
+	e->client = file_client_take();
+	say(FZN_ENTRY_DEBUG, "library", "%s queued to be added, %llu bytes; its client answered when it is", e->name,
+	    (unsigned long long)sb.st_size);
+	return 1;
+}
+
+/* FILES WRITTEN OUT A STEP AT A TIME, sec 2171: as many at once as are asked
+ * for, each a step in turn, EXPORT_TICK_MS a pass between them all. One whose
+ * client hung up is given up and what it wrote removed: nobody would learn
+ * that it was whole. */
+#define EXPORT_TICK_MS 20u
+#define EXPORT_STEP_LEAVES 128u
+struct export_entry {
+	fzn_node_files_exporting_t x;
+	struct file_client client;
+	int ranged;
+	uint64_t since, began_ms;
+	char name[256];
+};
+static struct export_entry **export_list;
+static size_t export_n, export_cap, export_next;
+
+static int export_running(void) { return export_n != 0u; }
+
+/* ENDED, `err` why, and its client told. */
+static void export_end(size_t at, fzn_node_files_err_t err, int whole, int given_up)
+{
+	struct export_entry *e = export_list[at];
+	static char said[FZN_REPLY_MAX + 1u];
+	size_t n;
+
+	if (given_up)
+		say(FZN_ENTRY_INFO, "files", "writing out %s given up: whoever asked is gone", e->name);
+	else if (err != FZN_NODE_FILES_OK)
+		say(FZN_ENTRY_NOTE, "files", "writing out %s stopped: %s", e->name, fzn_node_files_err_str(err));
+	else
+		say(FZN_ENTRY_DEBUG, "files", "%s written out in %llu ms", e->name,
+		    (unsigned long long)(mono_ms() - e->began_ms));
+	n = fzn_node_files_exported_said(err, e->ranged, whole, said, sizeof(said) - 1u);
+	said[n] = '\0';
+	file_client_told(&e->client, said, n, sizeof(said) - 1u, 0, "get file");
+	fzn_node_files_exporting_cancel(&e->x);
+	free(e);
+	memmove(&export_list[at], &export_list[at + 1u], (export_n - at - 1u) * sizeof(*export_list));
+	export_n--;
+}
+
+static void export_tick(void)
+{
+	const uint64_t began = mono_ms();
+	size_t i;
+
+	if (!export_n)
+		return;
+	for (i = export_n; i-- > 0;)
+		if (file_client_gone(&export_list[i]->client)) {
+			fzn_node_files_exporting_cancel(&export_list[i]->x);
+			export_end(i, FZN_NODE_FILES_ERR_ABSENT, 0, 1);
+		}
+	while (export_n && mono_ms() - began < EXPORT_TICK_MS) {
+		int finished = 0, whole = 0;
+		fzn_node_files_err_t err;
+
+		if (export_next >= export_n)
+			export_next = 0;
+		err = fzn_node_files_exporting_step(&files, &export_list[export_next]->x, EXPORT_STEP_LEAVES, &finished,
+		                                    &whole);
+		if (err != FZN_NODE_FILES_OK || finished)
+			export_end(export_next, err, whole, 0);
+		else
+			export_next++;
+	}
+}
+
+/* A LARGE FILE REMOVED, its blocks let go a part a pass, sec 2171: `letting_go`
+ * while there is more. */
+static int letting_go;
+
+static void let_go_tick(void)
+{
+	const int more = files_on ? fzn_node_files_let_go_step(&files) : 0;
+
+	if (more < 0)
+		say(FZN_ENTRY_WARNING, "files", "a large file removed could not be taken off the disk: %s; tried again at the next start",
+		    strerror(errno));
+	letting_go = more > 0;
+}
+
+static int export_later(const fzn_node_file_ref_t *ref, uint64_t offset, uint64_t len, int ranged, const char *path)
+{
+	struct export_entry *e;
+	const char *base = strrchr(path, '/');
+	fzn_node_files_err_t err;
+
+	if (!file_client_may())
+		return 0;
+	if (export_n == export_cap) {
+		const size_t room = export_cap ? 2u * export_cap : 4u;
+		struct export_entry **more = realloc(export_list, room * sizeof(*more));
+
+		if (!more)
+			return 0;
+		export_list = more;
+		export_cap = room;
+	}
+	e = calloc(1, sizeof(*e));
+	if (!e) {
+		say(FZN_ENTRY_WARNING, "files", "no room to write %s out in steps: written in the one call, nobody answered "
+		    "meanwhile", path);
+		return 0;
+	}
+	(void)snprintf(e->name, sizeof(e->name), "%s", base ? base + 1 : path);
+	e->ranged = ranged;
+	e->since = wall_clock();
+	e->began_ms = mono_ms();
+	e->client.fd = -1;
+	err = fzn_node_files_exporting_begin(&files, &e->x, ref, offset, len, path);
+	e->client = file_client_take();
+	export_list[export_n++] = e;
+	/* NOT BEGUN is answered now; begun, the next pass takes it on. */
+	if (err != FZN_NODE_FILES_OK)
+		export_end(export_n - 1u, err, 0, 0);
+	return 1;
+}
 
 /* `add put PATH [public]`, `get put [ID]`, `remove put [ID]`: this user's. */
 static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t left, char *reply,
@@ -34893,7 +35186,6 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 	struct put_entry *e = NULL;
 	struct stat sb;
 	uint64_t done = 0, total = 0, id = 0;
-	const char *base;
 	int public_ = 0, given = 0;
 	size_t i, place = 0;
 
@@ -34964,31 +35256,17 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 		return (size_t)snprintf(reply, reply_cap, "error cannot open that path: no such file\n");
 	if (!S_ISREG(sb.st_mode))
 		return (size_t)snprintf(reply, reply_cap, "error cannot open that path: not a regular file\n");
-	if (put_n == put_cap) {
-		const size_t room = put_cap ? 2u * put_cap : 8u;
-		struct put_entry *more = realloc(put_list, room * sizeof(*more));
-
-		if (!more)
-			return (size_t)snprintf(reply, reply_cap, "error no room to queue it\n");
-		put_list = more;
-		put_cap = room;
-	}
-	/* RISING FROM THE CLOCK AT START, never reused. */
-	if (!put_last_id)
-		put_last_id = wall_clock() * 1000u;
-	e = &put_list[put_n++];
-	memset(e, 0, sizeof(*e));
-	e->id = ++put_last_id;
-	e->state = PUT_QUEUED;
-	e->public_ = public_;
-	e->since = wall_clock();
-	memcpy(e->path, path, left + 1u);
-	base = strrchr(path, '/');
-	snprintf(e->name, sizeof(e->name), "%s", base ? base + 1 : path);
+	e = put_queue(path, public_);
+	if (!e)
+		return (size_t)snprintf(reply, reply_cap, "error no room to queue it\n");
 	return (size_t)snprintf(reply, reply_cap, "ok %llu\n", (unsigned long long)e->id);
 }
 #else
 static int put_running(void) { return 0; }
+static int export_running(void) { return 0; }
+static void export_tick(void) {}
+static const int letting_go = 0;
+static void let_go_tick(void) {}
 
 static void put_tick(void)
 {
@@ -35596,6 +35874,8 @@ static size_t jobs_line(char *out, size_t cap, size_t at, const char *kind, uint
 	return n > 0 && at + (size_t)n < cap ? at + (size_t)n : at;
 }
 
+static int fetch_tree_making(uint8_t root[FZN_BLOB_HASH_LEN], uint64_t *done, uint64_t *total);
+
 /* A file's name for a person, its root's first hex where it has none. */
 static void jobs_name(const uint8_t root[FZN_PUBKEY_LEN], char *out, size_t cap)
 {
@@ -35651,6 +35931,18 @@ static size_t jobs_said(char *out, size_t cap)
 		if (waiting)
 			at = jobs_line(out, cap, at, "adding", 0u, waiting, "files", 0u, "files waiting to be added");
 	}
+#ifdef FZN_FILES_ON
+	/* EXPORTING: a file written out for a client, sec 2171, how far in the
+	 * whole file though a range was asked, as a view asks one after another. */
+	{
+		size_t q;
+
+		for (q = 0; q < export_n && q < JOBS_FETCHING_MAX; q++)
+			at = jobs_line(out, cap, at, "exporting", export_list[q]->x.at,
+			               (export_list[q]->x.ref.length + FZN_BLOB_LEAF_SIZE - 1u) / FZN_BLOB_LEAF_SIZE, "leaves",
+			               export_list[q]->since, export_list[q]->name);
+	}
+#endif
 	/* CHECKING: a file's check at rest a step at a time, sec 1708 -- the
 	 * scrub's in its turn or a person's -- some seconds for a film, so a
 	 * person looking in from another host sees what this one is busy at. */
@@ -35659,6 +35951,11 @@ static size_t jobs_said(char *out, size_t cap)
 		uint64_t done = 0, total = 0;
 
 		if (fzn_node_files_verify_progress(&files, checking, &done, &total)) {
+			jobs_name(checking, name, sizeof(name));
+			at = jobs_line(out, cap, at, "checking", done, total, "leaves", 0u, name);
+		}
+		/* AND A FILE WHOSE EVERY LEAF CAME, its tree being made, sec 2171. */
+		if (fetch_tree_making(checking, &done, &total)) {
 			jobs_name(checking, name, sizeof(name));
 			at = jobs_line(out, cap, at, "checking", done, total, "leaves", 0u, name);
 		}
@@ -35684,6 +35981,7 @@ static size_t jobs_said(char *out, size_t cap)
 
 		for (i = 0; i < n_want && i < JOBS_FETCHING_MAX + 1u && shown < JOBS_FETCHING_MAX; i++) {
 			if (fzn_node_files_status(&files, want[i], &st) != FZN_NODE_FILES_OK || st.whole
+			    || (st.total && st.held == st.total)
 			    || (kept_copies.fetching && !memcmp(want[i], kept_copies.root, FZN_PUBKEY_LEN)))
 				continue;
 			/* ITS ROOT AHEAD OF ITS NAME, sec 1810: what a view needs to
@@ -36025,7 +36323,13 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 		if (named && request->parsed == FZN_VERB_REMOVE)
 			fetch_stop_for(which);
 #endif
+#ifdef FZN_FILES_ON
+		file_line_own = request == local_own;
+#endif
 		n = fzn_node_files_local(ctx, origin, &req, reply, reply_cap);
+#ifdef FZN_FILES_ON
+		file_line_own = 0;
+#endif
 		if (named && n >= 2u && reply[0] == 'o' && reply[1] == 'k') {
 			/* A PERSON'S, sec 2136: a rule that asks this way notes itself after. */
 			if (request->parsed == FZN_VERB_FETCH)
@@ -45122,6 +45426,51 @@ static int rest_put_state(int fd, const char *d)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* A FILE VERB'S ANSWER IN BINARY, now or when the loop has done it, sec 2171:
+ * a put's row and its STATUS, anything else's STATUS with its words. */
+static int rest_files_said(int fd, char *reply, size_t n, int put)
+{
+	uint8_t row[96], root[FZN_PUBKEY_LEN], key[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0;
+	uint64_t length = 0;
+	const char *d = NULL;
+	int pub;
+
+	while (n && (reply[n - 1u] == '\n' || reply[n - 1u] == '\r'))
+		n--;
+	reply[n] = '\0';
+	if (!moved_ok(fd, reply, n, &d))
+		return 0;
+	if (!put)
+		return local_binary_status(fd, FZN_STATUS_OK, *d ? d : NULL), 0;
+	if (!rest_ref_read(d, strlen(d), root, key, &length) || d[144] != ' '
+	    || (!(pub = !strcmp(d + 145, "public")) && strcmp(d + 145, "private")))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "what was put did not read"), 0;
+	if (!rest_files_put(fd, fzn_files_local_put_done_build(row, sizeof(row), root, key, length, (uint8_t)pub, &row_len),
+	                    row, &row_len, fzn_files_local_message_build_put_done))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* THE VERB RUN for `fd`, which may be kept until the loop has done it: 1 when it was. */
+static int rest_files_later(int fd, fzn_origin_t origin, fzn_verb_t verb, const char *arg, size_t n, char *reply,
+                            size_t cap, size_t *said)
+{
+	int taken = 0;
+
+#ifdef FZN_FILES_ON
+	file_asker.fd = fd;
+	file_asker.taken = 0;
+#endif
+	*said = moved_ask(origin, verb, arg, n, reply, cap);
+#ifdef FZN_FILES_ON
+	taken = file_asker.taken;
+	file_asker.fd = -1;
+	file_asker.taken = 0;
+#endif
+	return taken;
+}
+
 static int rest_files(int fd, fzn_origin_t origin, situ_view_t v)
 {
 	static char arg[FZN_REQUEST_MAX + 256u], reply[FZN_REPLY_MAX + 1u];
@@ -45163,11 +45512,16 @@ static int rest_files(int fd, fzn_origin_t origin, situ_view_t v)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "the node cannot take that path"), 0;
 		n = snprintf(arg, sizeof(arg), "%s %.*s%s", op == FZN_FILES_LOCAL_OP_PUT ? "file" : "put", (int)path_len,
 		             (const char *)path, pub ? " public" : "");
-		r = moved_ask(origin, op == FZN_FILES_LOCAL_OP_PUT ? FZN_VERB_PUT : FZN_VERB_ADD, arg, (size_t)n, reply,
-		              sizeof(reply));
+		if (op == FZN_FILES_LOCAL_OP_PUT) {
+			/* ANSWERED WHEN IT IS IN, sec 2171, the connection kept. */
+			if (rest_files_later(fd, origin, FZN_VERB_PUT, arg, (size_t)n, reply, sizeof(reply), &r))
+				return 1;
+			return rest_files_said(fd, reply, r, 1);
+		}
+		r = moved_ask(origin, FZN_VERB_ADD, arg, (size_t)n, reply, sizeof(reply));
 		if (!moved_ok(fd, reply, r, &d))
 			return 0;
-		if (op == FZN_FILES_LOCAL_OP_PUT_BEGIN) {
+		{
 			unsigned long long id = 0;
 
 			/* `ok ID`, or `ok` alone from a node before ids (sec 1709). */
@@ -45178,14 +45532,6 @@ static int rest_files(int fd, fzn_origin_t origin, situ_view_t v)
 				return 0;
 			return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 		}
-		if (!rest_ref_read(d, strlen(d), root, key, &length) || d[144] != ' '
-		    || (!(pub = !strcmp(d + 145, "public")) && strcmp(d + 145, "private")))
-			return local_binary_status(fd, FZN_STATUS_ERROR, "what was put did not read"), 0;
-		if (!rest_files_put(fd, fzn_files_local_put_done_build(row, sizeof(row), root, key, length, (uint8_t)pub,
-		                                                       &row_len),
-		                    row, &row_len, fzn_files_local_message_build_put_done))
-			return 0;
-		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 	case FZN_FILES_LOCAL_OP_PUT_POLL: {
 		unsigned long long id;
 
@@ -45207,11 +45553,12 @@ static int rest_files(int fd, fzn_origin_t origin, situ_view_t v)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "the node cannot take that path"), 0;
 		rest_ref(ref, fzn_files_local_export_part_root_ptr(b), fzn_files_local_export_part_key_ptr(b),
 		         fzn_files_local_export_part_length_get(b));
-		return rest_change(fd, origin, FZN_VERB_GET, arg,
-		                   snprintf(arg, sizeof(arg), "file %s %llu %llu %.*s", ref,
-		                            (unsigned long long)fzn_files_local_export_part_offset_get(b),
-		                            (unsigned long long)fzn_files_local_export_part_part_get(b), (int)path_len,
-		                            (const char *)path));
+		n = snprintf(arg, sizeof(arg), "file %s %llu %llu %.*s", ref,
+		             (unsigned long long)fzn_files_local_export_part_offset_get(b),
+		             (unsigned long long)fzn_files_local_export_part_part_get(b), (int)path_len, (const char *)path);
+		if (rest_files_later(fd, origin, FZN_VERB_GET, arg, (size_t)n, reply, sizeof(reply), &r))
+			return 1;
+		return rest_files_said(fd, reply, r, 0);
 	case FZN_FILES_LOCAL_OP_REFERENCE:
 		if (fzn_files_local_message_body_reference_view(v, &b) != SITU_OK)
 			break;
@@ -58072,6 +58419,8 @@ static void collect_texts(void)
 #define FZND_SCRUB_SLICE_MS 20u
 #define FZND_SCRUB_SLICE_LEAVES 1024u
 
+static int fetch_tree_on(void);
+
 /* THE FILES AT REST, sec 492: one file a scrub period, since a file can be
  * gigabytes. A file that fails loses the leaves that changed and stays a
  * want, so the next round fetches them back. */
@@ -58087,6 +58436,10 @@ static void scrub_files(uint64_t now)
 	 * call -- 2.6 s for 512 MB, the node answering nobody, every file in
 	 * its turn with nobody having asked. */
 	if (!files_on)
+		return;
+	/* AFTER WHAT SOMEBODY WAITS FOR, sec 2171: a file put in or written out, and
+	 * a tree being made, take their slice of the pass alone. */
+	if (put_running() || export_running() || fetch_tree_on())
 		return;
 	if (!files.verifying) {
 		if (now < next_scrub && next_scrub <= now + FZND_SCRUB_EVERY)
@@ -59129,6 +59482,27 @@ static int files_suspended(const uint8_t id[FZN_RULE_ID_LEN])
 	return rule_suspended(id);
 }
 
+/* THE TREE OF A FILE ARRIVED BEING MADE, sec 2171: FETCH_TREE_MS a pass. */
+#define FETCH_TREE_MS 20u
+#define FETCH_TREE_STEP 128u
+static uint64_t fetch_tree_began;
+
+static int fetch_tree_making(uint8_t root[FZN_BLOB_HASH_LEN], uint64_t *done, uint64_t *total)
+{
+	if (!fetch_active || !fzn_node_files_fetching_tree_progress(&fetching, done, total))
+		return 0;
+	if (root)
+		memcpy(root, fetching.root, FZN_BLOB_HASH_LEN);
+	return 1;
+}
+
+static int fetch_tree_on(void)
+{
+	uint64_t done, total;
+
+	return fetch_tree_making(NULL, &done, &total);
+}
+
 static int file_rule_stands(const uint8_t root[FZN_BLOB_HASH_LEN])
 {
 	fzn_node_file_status_t st;
@@ -59183,6 +59557,7 @@ static void fetch_stop_for(const uint8_t root[FZN_BLOB_HASH_LEN])
 	if (!fetch_active || memcmp(fetching.root, root, FZN_BLOB_HASH_LEN) != 0)
 		return;
 	fetch_close_links();
+	fzn_node_files_fetching_stop(&fetching);
 	(void)fzn_node_files_fetching_end(&fetching, &placed, &holders);
 	fetch_active = 0;
 	fetch_rule_stored(placed);
@@ -60265,6 +60640,24 @@ static int local_file_catalog(int fd, fzn_origin_t origin, const uint8_t *msg, s
 	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a catalog's request on this leg"), 0;
 }
 
+/* WHAT EACH PEER'S LINK CARRIED, the pace the fetch kept to it, sec 1996;
+ * said as the links are let go. */
+static void fetch_paces_said(void)
+{
+	const uint8_t *r = fetching.root;
+	size_t k;
+
+	for (k = 0; k < fetch_n_legs; k++) {
+		uint64_t base = 0, rate = fzn_node_files_pace_rate(&fetching, k, &base);
+
+		if (rate)
+			say(FZN_ENTRY_DEBUG, "files",
+			    "file %02x%02x%02x%02x: paced to peer %zu at %llu leaf(s) a second, a round trip of "
+			    "%llu ms", r[0], r[1], r[2], r[3], k, (unsigned long long)rate,
+			    (unsigned long long)base);
+	}
+}
+
 /* THE PUMP, each pass of the loop and at a round's fetch step: begins the
  * next wanted file when none is out, sends what the fetch would ask while
  * the asks have room, and ends it when it is over. */
@@ -60384,8 +60777,21 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			    "%zu contact host(s), %zu group host(s)",
 			    r[0], r[1], r[2], r[3], n_peers, npulls, nshares_in, ncontact_targets,
 			    ngroup_shares_in);
-			if (!n_peers)
+			/* NOBODY TO ASK: one whose every leaf is here needs nobody, only
+			 * its tree made (sec 2171). */
+			for (i = 0; !n_peers && i < n; i++)
+				if (fzn_node_files_all_here(&files, wanted_roots[(fetch_cursor + i) % n]))
+					break;
+			if (!n_peers && i == n)
 				return;
+			if (!n_peers && i) {
+				fetch_cursor = (fetch_cursor + i) % n;
+				r = wanted_roots[fetch_cursor];
+				fr = file_rule_of(r);
+				memset(&fetch_rule, 0, sizeof(fetch_rule));
+				if (fr)
+					fetch_rule = *fr;
+			}
 			berr = fzn_node_files_fetching_begin(&fetching, &files, r, n_peers, window,
 			                                     leaves_a_round);
 			if (berr != FZN_NODE_FILES_OK) {
@@ -60399,6 +60805,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_length = wanted_lengths[fetch_cursor];
 		fetch_active = 1;
 		fetch_progress_ms = 0;
+		fetch_tree_began = 0;
 	}
 	/* WHAT THE FETCH WOULD ASK, while the asks have room. */
 	if (fetch_rule.ruled)
@@ -60438,31 +60845,58 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 	}
 	if (!fzn_node_files_fetching_over(&fetching))
 		return;
+	/* ITS TREE, where it was not kept as the leaves landed, a slice a pass,
+	 * the links let go meanwhile: it asks nobody anything (sec 2171). */
+	{
+		const uint64_t began = mono_ms();
+		const uint8_t *r = fetching.root;
+		uint64_t done = 0, total = 0;
+		int more;
+
+		do
+			more = fzn_node_files_fetching_tree(&fetching, FETCH_TREE_STEP);
+		while (more && mono_ms() - began < FETCH_TREE_MS);
+		if (more && !fetch_tree_began) {
+			fetch_tree_began = began;
+			fetch_paces_said();
+			fetch_close_links();
+			(void)fetch_tree_making(NULL, &done, &total);
+			say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x: every leaf is here and no tree was kept as they "
+			    "came; made from the %llu leaves now, a slice at a time", r[0], r[1], r[2], r[3],
+			    (unsigned long long)total);
+		}
+		if (more)
+			return;
+		if (fetch_tree_began)
+			say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x: its tree took %llu ms", r[0], r[1], r[2], r[3],
+			    (unsigned long long)(mono_ms() - fetch_tree_began));
+		if (fetching.lost)
+			say(FZN_ENTRY_WARNING, "files", "file %02x%02x%02x%02x: what was on the disk is not the file; its "
+			    "%llu leaves are fetched again", r[0], r[1], r[2], r[3], (unsigned long long)fetching.lost);
+	}
 	{
 		uint64_t placed = 0;
 		size_t holders = 0;
 		fzn_node_files_err_t err;
 		const uint8_t *r = fetching.root;
 
-		/* WHAT EACH PEER'S LINK CARRIED, the pace the fetch kept to it, sec 1996. */
-		for (k = 0; k < fetch_n_legs; k++) {
-			uint64_t base = 0, rate = fzn_node_files_pace_rate(&fetching, k, &base);
+		const int here = fetching.busy;
+		const uint64_t lost = fetching.lost;
 
-			if (rate)
-				say(FZN_ENTRY_DEBUG, "files",
-				    "file %02x%02x%02x%02x: paced to peer %zu at %llu leaf(s) a second, a round trip of "
-				    "%llu ms", r[0], r[1], r[2], r[3], k, (unsigned long long)rate,
-				    (unsigned long long)base);
-		}
+		fetch_paces_said();
 		fetch_close_links();
 		err = fzn_node_files_fetching_end(&fetching, &placed, &holders);
 		fetch_active = 0;
 		fetch_rule_stored(placed);
-		if (err == FZN_NODE_FILES_OK && placed)
+		if (err == FZN_NODE_FILES_OK && here)
 			file_rule_forget(r);
-		if (err == FZN_NODE_FILES_OK && placed) {
-			say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x, %llu bytes, whole from %zu peer(s)",
-			    r[0], r[1], r[2], r[3], (unsigned long long)fetch_length, holders);
+		if (err == FZN_NODE_FILES_OK && here) {
+			if (placed)
+				say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x, %llu bytes, whole from %zu peer(s)",
+				    r[0], r[1], r[2], r[3], (unsigned long long)fetch_length, holders);
+			else
+				say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x, %llu bytes, whole from what was here",
+				    r[0], r[1], r[2], r[3], (unsigned long long)fetch_length);
 #ifdef FZN_CATALOG_ON
 			/* HOLDING IT NOW, its description too, sec 1014. */
 			(void)catalog_adopt(r);
@@ -60497,7 +60931,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		 * round. */
 		if (err != FZN_NODE_FILES_OK || placed)
 			fetch_cursor++;
-		if (placed)
+		if (placed || lost || (here && err == FZN_NODE_FILES_OK))
 			files.fresh = 1;
 	}
 }
@@ -65665,7 +66099,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					                fzn_node_roots_quorum(running_roots, (uint8_t)quorum)));
 			}
 #endif
-			state.on_local = local_handle;
+			state.on_local = local_handle_own;
 			state.on_local_ctx = &admin;
 			/* OTHER LOCAL USERS, as this node's own user grants them, sec 852. */
 			state.on_local_denied = permit_judge;
@@ -65801,6 +66235,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					files.store = store_ops;
 					files.also_shared = files_also_shared;
 					files.share_told = file_share_told;
+					files.export_later = export_later;
+					files.put_later = put_later;
+					/* What a run before this one had not let go, too. */
+					files.letting = FZN_NODE_FILES_LETTING_SOME;
 					files_on = 1;
 					file_holds_begin();
 					/* A FILE CATALOG SERVED AND PULLED, sec 2056. */
@@ -66958,6 +67396,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("keep_tick", keep_tick());
 			/* A FILE TAKEN IN A STEP AT A TIME, sec 1707. */
 			LOOP_TIMED("put_tick", put_tick());
+			LOOP_TIMED("export_tick", export_tick());
+			LOOP_TIMED("let_go_tick", let_go_tick());
 			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
 			LOOP_TIMED("messages_order_tick", messages_order_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
@@ -67011,6 +67451,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
 			                                                                     || put_running()
+			                                                                     || export_running() || letting_go
+			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending()
 			                                                                     || (!round_step && texts_waiting())
 			                                                                     || file_catalog_listing()

@@ -49,6 +49,9 @@ static void check_at(int ok, int line, const char *what)
 
 #define CHECK(cond, what) check_at((cond) ? 1 : 0, __LINE__, what)
 
+/* BYTES HASHED so far, so a pass over a file's leaves can be seen (sec 2171). */
+static uint64_t hashed_bytes;
+
 static int stub_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, size_t in_len)
 {
 	uint64_t h = 0xcbf29ce484222325ull;
@@ -60,6 +63,7 @@ static int stub_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in,
 
 	h ^= (uint64_t)out_len;
 	h *= 0x100000001b3ull;
+	hashed_bytes += in_len;
 	for (i = 0; i < in_len; i++) {
 		h ^= in[i];
 		h *= 0x100000001b3ull;
@@ -653,6 +657,268 @@ static fzn_node_files_err_t fetch_through(const fzn_node_files_t *A, fzn_node_fi
 			fzn_node_files_fetching_take(f, tag, got ? reply : NULL, got, 1000u);
 		}
 	return fzn_node_files_fetching_end(f, &placed, NULL);
+}
+
+static void part_path(char *out, size_t cap, const char *in, const uint8_t root[FZN_BLOB_HASH_LEN], const char *suffix)
+{
+	char hex[2u * FZN_BLOB_HASH_LEN + 1u];
+	size_t i;
+
+	for (i = 0; i < FZN_BLOB_HASH_LEN; i++)
+		(void)snprintf(hex + 2u * i, 3u, "%02x", root[i]);
+	(void)snprintf(out, cap, "%s/%s%s", in, hex, suffix);
+}
+
+static int is_there(const char *path)
+{
+	return access(path, F_OK) == 0;
+}
+
+/* THE FETCH'S STEPS TO ITS END, not ended: `budget` leaves of it. */
+static int fetch_until_over(const fzn_node_files_t *A, fzn_node_files_t *B, const fzn_node_file_ref_t *ref,
+                            fzn_node_files_fetching_t *f, uint64_t budget)
+{
+	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
+	uint8_t request[FZN_MSG_WANT_LEN];
+	size_t peer, len, passes = 0;
+	uint32_t tag;
+
+	if (fzn_node_files_fetching_begin(f, B, ref->root, 1u, 4u, budget) != FZN_NODE_FILES_OK)
+		return 0;
+	while (!fzn_node_files_fetching_over(f) && passes++ < 10000u)
+		while (fzn_node_files_fetching_next(f, 1000u, &peer, &tag, request, sizeof(request), &len)) {
+			const size_t got = fzn_node_files_answer(A, request, len, reply, sizeof(reply));
+
+			fzn_node_files_fetching_take(f, tag, got ? reply : NULL, got, 1000u);
+		}
+	return fzn_node_files_fetching_over(f);
+}
+
+/* A FILE'S TREE KEPT AS ITS LEAVES LAND, sec 2171. A fetch ending whole read
+ * every leaf back and hashed it again, 10 s a gigabyte in one call: now it
+ * hashes the top of the tree. And where no tree was kept, it is made from the
+ * leaves a step at a time, with no peer; stopped, it loses no leaf; and
+ * leaves that are not the blob's are let go rather than refused for ever. */
+static void test_the_tree_is_kept(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
+{
+	static fzn_node_files_t B;
+	static fzn_node_files_fetching_t f;
+	const uint64_t sealed = ref->length + 301u * 32u;
+	char in[160], at_a[300], tree[300], part[300], again[300];
+	uint64_t placed = 0, length = 0, before, done = 0, total = 0;
+	fzn_node_file_status_t st;
+	size_t steps;
+
+	(void)snprintf(in, sizeof(in), "%s/kept", top);
+	part_path(at_a, sizeof(at_a), dir, ref->root, ".tree");
+	part_path(tree, sizeof(tree), in, ref->root, ".tree");
+	part_path(part, sizeof(part), in, ref->root, ".tree.part");
+	part_path(again, sizeof(again), in, ref->root, ".tree.new");
+
+	/* IN TWO TURNS, the tree kept between them. */
+	CHECK(fzn_node_files_init(&B, in, &HASH, &AEAD, &RNG) == FZN_NODE_FILES_OK
+	              && fzn_node_files_want(&B, ref->root, ref->length) == FZN_NODE_FILES_OK
+	              && fetch_until_over(A, &B, ref, &f, 100u)
+	              && fzn_node_files_fetching_end(&f, &placed, NULL) == FZN_NODE_FILES_ERR_ABSENT
+	              && placed >= 100u && placed < 301u && is_there(part) && !is_there(tree)
+	              && !fzn_node_files_all_here(&B, ref->root),
+	      "fixture: part of a file fetched, its tree so far beside it");
+	CHECK(fetch_until_over(A, &B, ref, &f, UINT64_MAX), "fixture: the rest fetched");
+	before = hashed_bytes;
+	CHECK(!fzn_node_files_fetching_tree(&f, 1u) && !fzn_node_files_fetching_tree_progress(&f, &done, &total)
+	              && hashed_bytes - before < sealed / 20u,
+	      "a fetch ending whole hashed its leaves over again");
+	CHECK(fzn_node_files_fetching_end(&f, &placed, NULL) == FZN_NODE_FILES_OK
+	              && fzn_node_files_held(&B, ref->root, &length) == FZN_NODE_FILES_OK && same_files(at_a, tree)
+	              && !is_there(part) && !is_there(again) && entries(in) == 4u,
+	      "the tree kept as the leaves landed is not the one its maker built");
+
+	/* EVERY LEAF AND NO TREE: made a step at a time, stopped part way, taken
+	 * up again, nobody asked. */
+	CHECK(remove(tree) == 0 && fzn_node_files_held(&B, ref->root, &length) == FZN_NODE_FILES_ERR_ABSENT
+	              && fzn_node_files_all_here(&B, ref->root)
+	              && fzn_node_files_fetching_begin(&f, &B, ref->root, 0u, 4u, 10u) == FZN_NODE_FILES_OK
+	              && fzn_node_files_fetching_over(&f) && fzn_node_files_fetching_tree(&f, 50u)
+	              && fzn_node_files_fetching_tree_progress(&f, &done, &total) && done == 50u && total == 301u
+	              && is_there(again) && !is_there(tree),
+	      "a file with every leaf here was not taken up alone, or its tree not made in steps");
+	CHECK(fzn_node_files_remove(&B, ref->root) == FZN_NODE_FILES_ERR_BUSY, "a file was removed under its tree's making");
+	before = hashed_bytes;
+	fzn_node_files_fetching_stop(&f);
+	CHECK(fzn_node_files_fetching_end(&f, NULL, NULL) == FZN_NODE_FILES_ERR_ABSENT && hashed_bytes == before
+	              && !is_there(again) && !is_there(tree) && fzn_node_files_all_here(&B, ref->root),
+	      "a tree's making stopped went on, left its part, or lost a leaf");
+	CHECK(fzn_node_files_fetching_begin(&f, &B, ref->root, 0u, 4u, 10u) == FZN_NODE_FILES_OK, "fixture: taken up again");
+	for (steps = 1; fzn_node_files_fetching_tree(&f, 50u) && steps < 100u; steps++)
+		;
+	CHECK(steps == 7u && fzn_node_files_fetching_end(&f, NULL, NULL) == FZN_NODE_FILES_OK
+	              && fzn_node_files_held(&B, ref->root, &length) == FZN_NODE_FILES_OK && same_files(at_a, tree)
+	              && entries(in) == 4u,
+	      "a tree made in steps is not the one its maker built, or its steps miscounted");
+
+	/* A TREE KEPT THAT IS WRONG -- cut short by a disk -- is not believed. */
+	CHECK(rename(tree, part) == 0 && truncate(part, 64) == 0
+	              && fzn_node_files_fetching_begin(&f, &B, ref->root, 0u, 4u, 10u) == FZN_NODE_FILES_OK
+	              && fzn_node_files_fetching_tree(&f, 50u)
+	              && fzn_node_files_fetching_end(&f, NULL, NULL) == FZN_NODE_FILES_OK && same_files(at_a, tree)
+	              && !is_there(part),
+	      "a kept tree that does not fold was believed, or not made again");
+
+	/* A LEAF ON THE DISK NOT THE BLOB'S, no tree to say which: all let go. */
+	CHECK(remove(tree) == 0 && flip(in, ref->root, "", 9L * 1056L + 3L)
+	              && fzn_node_files_fetching_begin(&f, &B, ref->root, 0u, 4u, 10u) == FZN_NODE_FILES_OK
+	              && fzn_node_files_fetching_end(&f, NULL, NULL) == FZN_NODE_FILES_ERR_STORE && f.lost == 301u
+	              && fzn_node_files_status(&B, ref->root, &st) == FZN_NODE_FILES_OK && st.held == 0u && st.wanted
+	              && !is_there(tree) && !is_there(again),
+	      "leaves that are not the file's were kept, and would be refused at each turn for ever");
+	CHECK(fetch_through(A, &B, ref, &f) == FZN_NODE_FILES_OK && same_files(at_a, tree),
+	      "a file let go was not fetched whole again");
+
+	/* ITS REMOVAL takes a tree part way too. */
+	CHECK(rename(tree, part) == 0 && fzn_node_files_remove(&B, ref->root) == FZN_NODE_FILES_OK && entries(in) == 0u,
+	      "a removal left part of a tree");
+	CHECK(rmdir(in) == 0, "the kept tree's store did not empty");
+	fzn_node_files_release(&B);
+}
+
+/* AN EXPORT A STEP AT A TIME, sec 2171: whole as the one call writes it;
+ * cancelled, nothing left; a range's continuation cancelled, the ranges
+ * before it left; and a file removed between two steps ends it. */
+static struct {
+	int exports, puts, ranged, public_;
+	uint64_t offset, len;
+	char path[200];
+} later;
+
+static int export_kept(const fzn_node_file_ref_t *ref, uint64_t offset, uint64_t len, int ranged, const char *path)
+{
+	(void)ref;
+	later.exports++;
+	later.offset = offset;
+	later.len = len;
+	later.ranged = ranged;
+	(void)snprintf(later.path, sizeof(later.path), "%s", path);
+	return 1;
+}
+
+static int put_kept(const char *path, int public_)
+{
+	later.puts++;
+	later.public_ = public_;
+	(void)snprintf(later.path, sizeof(later.path), "%s", path);
+	return 1;
+}
+
+static void test_an_export_in_steps(fzn_node_files_t *files)
+{
+	static fzn_node_files_exporting_t x, y;
+	fzn_node_file_ref_t ref, gone;
+	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
+	char out[200], arg[500], reply[500], hex[2u * FZN_NODE_FILE_REF_LEN + 1u];
+	int finished = 0, whole = 0;
+	size_t steps, i;
+	struct stat sb;
+	fzn_node_files_err_t e = FZN_NODE_FILES_OK;
+
+	(void)snprintf(out, sizeof(out), "%s/stepped_out", top);
+	CHECK(make_source(src_path, (300u * 1024u) + 5u) && fzn_node_files_put(files, src_path, &ref) == FZN_NODE_FILES_OK,
+	      "fixture: a file of 301 leaves to write out");
+	CHECK(fzn_node_files_exporting_begin(files, &x, &ref, 0u, ref.length, out) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_begin(files, &y, &ref, 0u, ref.length, out) == FZN_NODE_FILES_ERR_EXISTS
+	              && fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole) == FZN_NODE_FILES_OK
+	              && !finished && x.at == 50u && is_there(out),
+	      "an export did not go a step at a time, or wrote over a file");
+	fzn_node_files_exporting_cancel(&x);
+	CHECK(!is_there(out) && x.fd < 0, "an export cancelled left part of a file");
+	CHECK(fzn_node_files_exporting_begin(files, &x, &ref, 0u, ref.length, out) == FZN_NODE_FILES_OK, "fixture: begun again");
+	for (steps = 0; e == FZN_NODE_FILES_OK && !finished && steps < 100u; steps++)
+		e = fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole);
+	CHECK(e == FZN_NODE_FILES_OK && finished && whole && steps >= 7u && same_files(src_path, out),
+	      "an export in steps is not the file");
+	(void)remove(out);
+	/* A CONTINUATION cut back to where it began. */
+	CHECK(fzn_node_files_read_range(files, &ref, 0u, 100u * 1024u + 3u, out, &whole) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_begin(files, &x, &ref, 100u * 1024u + 3u, 150u * 1024u, out)
+	                         == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_step(files, &x, 20u, &finished, &whole) == FZN_NODE_FILES_OK && !finished,
+	      "fixture: a second range part way");
+	fzn_node_files_exporting_cancel(&x);
+	CHECK(stat(out, &sb) == 0 && sb.st_size == (off_t)(100u * 1024u + 3u),
+	      "a range cancelled took the ranges before it, or left its own part");
+	(void)remove(out);
+	/* THE FILE REMOVED between two steps. */
+	CHECK(make_source(src_path, (200u * 1024u) + 9u) && fzn_node_files_put(files, src_path, &gone) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_begin(files, &x, &gone, 0u, gone.length, out) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole) == FZN_NODE_FILES_OK
+	              && fzn_node_files_remove(files, gone.root) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole) == FZN_NODE_FILES_ERR_ABSENT
+	              && !is_there(out),
+	      "an export went on, or left its part, once its file was removed");
+
+	/* THE LOOP OFFERED THEM, with what was asked, and what it then answers. */
+	fzn_node_file_ref_write(&ref, bytes);
+	for (i = 0; i < sizeof(bytes); i++)
+		(void)snprintf(hex + 2u * i, 3u, "%02x", bytes[i]);
+	files->export_later = export_kept;
+	files->put_later = put_kept;
+	memset(&later, 0, sizeof(later));
+	(void)snprintf(arg, sizeof(arg), "file %s %s", hex, out);
+	CHECK(verb(files, FZN_VERB_GET, FZN_ORIGIN_SAME_USER, arg, reply, sizeof(reply)) == 3u && later.exports == 1
+	              && !later.ranged && later.offset == 0u && later.len == ref.length && !strcmp(later.path, out)
+	              && !is_there(out),
+	      "an export was not offered to the loop, or was done all the same");
+	(void)snprintf(arg, sizeof(arg), "file %s 1024 2048 %s", hex, out);
+	CHECK(verb(files, FZN_VERB_GET, FZN_ORIGIN_SAME_USER, arg, reply, sizeof(reply)) == 3u && later.exports == 2
+	              && later.ranged && later.offset == 1024u && later.len == 2048u,
+	      "a range was not offered to the loop as asked");
+	(void)snprintf(arg, sizeof(arg), "file %s", src_path);
+	CHECK(verb(files, FZN_VERB_PUT, FZN_ORIGIN_SAME_USER, arg, reply, sizeof(reply)) == 3u && later.puts == 1
+	              && !later.public_ && !strcmp(later.path, src_path),
+	      "a put was not offered to the loop");
+	files->export_later = NULL;
+	files->put_later = NULL;
+	(void)snprintf(arg, sizeof(arg), "ok %s private\n", hex);
+	reply[fzn_node_files_put_said(files, FZN_NODE_FILES_OK, &ref, reply, sizeof(reply) - 1u)] = '\0';
+	CHECK(!strcmp(reply, arg), "what a put taken by the loop answers is not the verb's answer");
+	reply[fzn_node_files_exported_said(FZN_NODE_FILES_OK, 1, 1, reply, sizeof(reply) - 1u)] = '\0';
+	CHECK(!strcmp(reply, "ok whole\n"), "a range's answer is not the verb's");
+	reply[fzn_node_files_exported_said(FZN_NODE_FILES_ERR_ABSENT, 1, 0, reply, sizeof(reply) - 1u)] = '\0';
+	CHECK(!strncmp(reply, "error the fetch has not reached", 31u), "a range not here is not said as the verb says it");
+	(void)fzn_node_files_remove(files, ref.root);
+}
+
+/* WHAT IS LARGE LET GO A PART AT A TIME, sec 2171: out of the store at once, off
+ * the disk by the steps, and what a run before left with it. */
+static void test_a_large_file_let_go(fzn_node_files_t *files)
+{
+	char data[300], gone[320], large[256], left[300];
+	fzn_node_file_ref_t ref;
+	uint64_t length = 0;
+	size_t before = entries(dir);
+	int steps = 0, more;
+
+	(void)snprintf(large, sizeof(large), "%s/large", top);
+	(void)snprintf(left, sizeof(left), "%s/left.gone", dir);
+	CHECK(make_source(large, 5000u) && fzn_node_files_put(files, large, &ref) == FZN_NODE_FILES_OK, "fixture: a file held");
+	part_path(data, sizeof(data), dir, ref.root, "");
+	(void)snprintf(gone, sizeof(gone), "%s.gone", data);
+	CHECK(truncate(data, (off_t)(100u << 20)) == 0 && make_source(left, 10u), "fixture: the file large, another left");
+	files->letting = FZN_NODE_FILES_LETTING_NONE;
+	CHECK(!fzn_node_files_let_go_step(files) && is_there(left), "the disk looked over with nothing to let go");
+	CHECK(fzn_node_files_remove(files, ref.root) == FZN_NODE_FILES_OK && is_there(gone) && !is_there(data)
+	              && fzn_node_files_held(files, ref.root, &length) == FZN_NODE_FILES_ERR_ABSENT,
+	      "a large file removed is held still, or was let go in the one call");
+	while ((more = fzn_node_files_let_go_step(files)) > 0 && steps < 100)
+		steps++;
+	CHECK(more == 0 && steps == 5 && files->letting == FZN_NODE_FILES_LETTING_NONE && entries(dir) == before,
+	      "a large file was not let go in its four parts and what was left in one, or is on the disk still");
+	files->letting = FZN_NODE_FILES_LETTING_AT_ONCE;
+	CHECK(fzn_node_files_put(files, large, &ref) == FZN_NODE_FILES_OK, "fixture: one for a caller with no loop");
+	part_path(data, sizeof(data), dir, ref.root, "");
+	CHECK(truncate(data, (off_t)(100u << 20)) == 0 && fzn_node_files_remove(files, ref.root) == FZN_NODE_FILES_OK
+	              && entries(dir) == before,
+	      "a caller with no loop is left with a file under a name it never lets go");
+	(void)remove(large);
 }
 
 /* A FULL DISK AT THE RECEIVER, sec 1998: a write refused part way is the
@@ -2338,6 +2604,9 @@ int main(void)
 		test_a_lossy_peer_is_asked_less(&F, &stepped);
 		test_a_fetch_yields_on_a_slow_link(&F, &stepped);
 		test_a_full_disk_is_said(&F, &stepped);
+		test_the_tree_is_kept(&F, &stepped);
+		test_an_export_in_steps(&F);
+		test_a_large_file_let_go(&F);
 		test_a_file_changed_while_put();
 #ifdef FZN_STICKERS_ON
 		test_the_sticker_verbs_are_this_users(&F);

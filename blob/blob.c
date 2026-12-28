@@ -464,6 +464,14 @@ static fzn_blob_err_t finalise_root(const fzn_hash_ops_t *hash,
 	return FZN_BLOB_OK;
 }
 
+fzn_blob_err_t fzn_blob_apex_root(const fzn_hash_ops_t *hash, const uint8_t apex[FZN_BLOB_HASH_LEN],
+                                  uint64_t leaves, uint8_t root_out[FZN_BLOB_HASH_LEN])
+{
+	if (!hash || !hash->hash || !apex || leaves == 0u || leaves > FZN_BLOB_MAX_LEAVES || !root_out)
+		return FZN_BLOB_ERR_MALFORMED;
+	return finalise_root(hash, apex, leaves, root_out);
+}
+
 fzn_blob_err_t fzn_blob_tree_root(const fzn_hash_ops_t *hash, const fzn_blob_tree_t *tree,
                                    uint8_t root_out[FZN_BLOB_HASH_LEN])
 {

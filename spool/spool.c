@@ -55,6 +55,18 @@ void fzn_spool_set_log(fzn_spool_t *spool, struct flog_t *log)
 	spool->log = log;
 }
 
+/* The bits set in the eight bytes at `at`. */
+static unsigned bits_in(const uint8_t *at)
+{
+	uint64_t v;
+
+	memcpy(&v, at, sizeof(v));
+	v -= (v >> 1) & 0x5555555555555555u;
+	v = (v & 0x3333333333333333u) + ((v >> 2) & 0x3333333333333333u);
+	v = (v + (v >> 4)) & 0x0f0f0f0f0f0f0f0fu;
+	return (unsigned)((v * 0x0101010101010101u) >> 56);
+}
+
 fzn_spool_err_t fzn_spool_open(fzn_spool_t *spool, const uint8_t root[FZN_BLOB_HASH_LEN],
                                uint64_t leaves, uint8_t *present, size_t present_len,
                                const fzn_spool_ops_t *ops)
@@ -95,7 +107,12 @@ fzn_spool_err_t fzn_spool_open(fzn_spool_t *spool, const uint8_t root[FZN_BLOB_H
 	 * into memory this function was only lent.
 	 */
 	spool->have = 0u;
-	for (i = 0; i < leaves; i++)
+	/* EIGHT BYTES AT A TIME, sec 2171: a blob is opened for each span served
+	 * of it and each step taken of it, and a bit at a time a gigabyte's
+	 * million cost more than the leaves read. */
+	for (i = 0; i + 64u <= leaves; i += 64u)
+		spool->have += bits_in(present + i / 8u);
+	for (; i < leaves; i++)
 		if (bit_get(present, i))
 			spool->have++;
 
@@ -121,10 +138,21 @@ fzn_spool_err_t fzn_spool_place_span(fzn_spool_t *spool, const fzn_hash_ops_t *h
                                      const uint8_t *proof, unsigned proof_len)
 {
 	uint8_t leaf_hashes[SPAN_MAX_LEAVES * FZN_BLOB_HASH_LEN];
+
+	return fzn_spool_place_span_hashed(spool, hash, first, count, sealed, sealed_len, proof, proof_len,
+	                                   leaf_hashes);
+}
+
+fzn_spool_err_t fzn_spool_place_span_hashed(fzn_spool_t *spool, const fzn_hash_ops_t *hash,
+                                            uint64_t first, uint64_t count,
+                                            const uint8_t *const *sealed, const size_t *sealed_len,
+                                            const uint8_t *proof, unsigned proof_len,
+                                            uint8_t *leaf_hashes)
+{
 	uint8_t span_root[FZN_BLOB_HASH_LEN];
 	uint64_t i;
 
-	if (!spool || !spool->ops || !sealed || !sealed_len || !hash)
+	if (!spool || !spool->ops || !sealed || !sealed_len || !hash || !leaf_hashes)
 		return FZN_SPOOL_ERR_MALFORMED;
 	if (count == 0u || count > SPAN_MAX_LEAVES)
 		return FZN_SPOOL_ERR_MALFORMED;

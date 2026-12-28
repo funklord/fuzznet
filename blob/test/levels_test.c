@@ -130,6 +130,62 @@ static size_t compare(uint64_t n, uint64_t every)
 	return compared;
 }
 
+/* THE LEAVES LANDING IN ANY ORDER, sec 2171: spans of one to seven leaves,
+ * shuffled, some of them landed twice, and what is written is byte for byte
+ * the builder's -- no node written before both halves are here, which the
+ * zeroes under it would show in what it holds. */
+static uint8_t landed_leaf[MAX_LEAVES];
+
+static int has_landed(void *ctx, uint64_t lo, uint64_t n)
+{
+	(void)ctx;
+	for (; n; n--)
+		if (!landed_leaf[lo++])
+			return 0;
+	return 1;
+}
+
+static int lands_as_built(uint64_t n, uint32_t seed)
+{
+	static uint8_t built[sizeof(store)];
+	static uint64_t start[MAX_LEAVES], len[MAX_LEAVES];
+	size_t spans = 0, i;
+	uint64_t at = 0;
+
+	if (!compare(n, 0u))
+		return 0;
+	memcpy(built, store, sizeof(built));
+	while (at < n) {
+		seed = seed * 1103515245u + 12345u;
+		len[spans] = 1u + (seed >> 16) % 7u;
+		if (len[spans] > n - at)
+			len[spans] = n - at;
+		start[spans] = at;
+		at += len[spans++];
+	}
+	for (i = spans; i-- > 1u;) {
+		size_t k;
+		uint64_t t;
+
+		seed = seed * 1103515245u + 12345u;
+		k = (seed >> 16) % (i + 1u);
+		t = start[i], start[i] = start[k], start[k] = t;
+		t = len[i], len[i] = len[k], len[k] = t;
+	}
+	memset(store, 0, sizeof(store));
+	memset(landed_leaf, 0, sizeof(landed_leaf));
+	high = 0;
+	for (i = 0; i < spans + 3u; i++) {
+		const size_t k = i % spans;
+
+		memset(landed_leaf + start[k], 1, (size_t)len[k]);
+		if (fzn_blob_levels_land(&HASH, &IO, n, start[k], len[k], leaf_hashes[start[k]], has_landed, NULL)
+		    != FZN_BLOB_OK)
+			return 0;
+	}
+	return high == fzn_blob_levels_bytes(n) && memcmp(built, store, sizeof(built)) == 0;
+}
+
 int main(void)
 {
 	static const uint64_t LARGER[] = { 255, 256, 257, 511, 1000, 1023, 1024, 1025 };
@@ -173,6 +229,18 @@ int main(void)
 	CHECK(fzn_blob_levels_subtree(&levels, 3, 3, out) == FZN_BLOB_ERR_MALFORMED
 	              && fzn_blob_levels_leaf(&levels, 5, out) == FZN_BLOB_ERR_MALFORMED,
 	      "a range past the leaves was read");
+
+	for (n = 1, all = 1; n <= 70u && all; n++)
+		all = lands_as_built(n, (uint32_t)n) && lands_as_built(n, 1000u + (uint32_t)n);
+	for (i = 0; i < sizeof(LARGER) / sizeof(LARGER[0]) && all; i++)
+		all = lands_as_built(LARGER[i], 77u);
+	CHECK(all, "leaves landing in any order did not leave the levels the builder writes");
+	CHECK(fzn_blob_levels_land(&HASH, &IO, 5u, 4u, 2u, leaf_hashes[0], has_landed, NULL) == FZN_BLOB_ERR_MALFORMED
+	              && fzn_blob_levels_land(&HASH, &IO, 5u, 0u, 0u, leaf_hashes[0], has_landed, NULL)
+	                         == FZN_BLOB_ERR_MALFORMED
+	              && fzn_blob_levels_land(&HASH, &IO, 5u, 0u, 1u, leaf_hashes[0], NULL, NULL)
+	                         == FZN_BLOB_ERR_MALFORMED,
+	      "a landing past the leaves, of none, or with nobody to ask was taken");
 
 	if (failures) {
 		fprintf(stderr, "levels_test: %d of %d checks failed\n", failures, checks);

@@ -56,6 +56,18 @@ fzn_blob_err_t fzn_blob_levels_push(const fzn_hash_ops_t *hash,
                                     const fzn_blob_levels_io_t *io,
                                     const uint8_t leaf_hash[FZN_BLOB_HASH_LEN]);
 
+/* WRITING THEM AS LEAVES LAND, in whatever order, sec 2171: the hashes of the
+ * `count` leaves from `first`, written, and every perfect node whose leaves
+ * are all here now -- `has` says whether the `n` from `lo` are, these among
+ * them. Once every leaf has landed so, the levels are what the builder above
+ * would have written, with no leaf read back. */
+typedef int (*fzn_blob_levels_has_t)(void *ctx, uint64_t lo, uint64_t n);
+
+fzn_blob_err_t fzn_blob_levels_land(const fzn_hash_ops_t *hash, const fzn_blob_levels_io_t *io,
+                                    uint64_t leaves, uint64_t first, uint64_t count,
+                                    const uint8_t *leaf_hashes, fzn_blob_levels_has_t has,
+                                    void *has_ctx);
+
 /* READING THEM: the levels of a blob of `leaves` behind `io`. */
 typedef struct fzn_blob_levels {
 	const fzn_hash_ops_t *hash;

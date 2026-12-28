@@ -44,6 +44,7 @@
 #include "../persist/persist.h"
 #include "../chain/authz.h"
 #include "../blob/blob.h"
+#include "../blob/levels.h"
 #include "../session/aead.h"
 #include "../session/random.h"
 #include "../spool/message.h"
@@ -120,6 +121,13 @@ typedef struct fzn_node_file_ref {
 void fzn_node_file_ref_write(const fzn_node_file_ref_t *ref, uint8_t out[FZN_NODE_FILE_REF_LEN]);
 int fzn_node_file_ref_read(const uint8_t in[FZN_NODE_FILE_REF_LEN], fzn_node_file_ref_t *ref);
 
+/* How a store lets go what is large, sec 2171: `letting` below. */
+typedef enum {
+	FZN_NODE_FILES_LETTING_AT_ONCE = 0,
+	FZN_NODE_FILES_LETTING_NONE,
+	FZN_NODE_FILES_LETTING_SOME
+} fzn_node_files_letting_t;
+
 typedef struct fzn_node_files {
 	char dir[FZN_NODE_FILES_DIR_MAX];
 	const fzn_hash_ops_t *hash;
@@ -156,6 +164,13 @@ typedef struct fzn_node_files {
 	struct fzn_node_files_put *put;
 	/* A CHECK AT REST RUNNING A STEP AT A TIME, sec 1708, or NULL. */
 	struct fzn_node_files_verifying *verifying;
+	/* WHAT IS LARGE LET GO A PART AT A TIME, sec 2171: a file's blocks are
+	 * freed in the call that removes it, 0.2 s a GiB in memory and 0.4 on a
+	 * disk. FZN_NODE_FILES_LETTING_AT_ONCE for a caller with no loop; a caller
+	 * that calls `fzn_node_files_let_go_step` sets _SOME once, and what a run
+	 * before left is let go too. `gone` is the one being let go. */
+	fzn_node_files_letting_t letting;
+	char gone[2u * FZN_BLOB_HASH_LEN + 16u];
 	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
 	 * by root. Its bitmap reaches the sidecar only when the fetch's turn
 	 * ends, so what is read and said held reads this beside the sidecar --
@@ -170,6 +185,16 @@ typedef struct fzn_node_files {
 	/* SHARED OR UNSHARED BY HAND with `grantee`, sec 1885: told once the row is
 	 * written or gone, for the user's other devices to hear. NULL tells nobody. */
 	void (*share_told)(const uint8_t root[FZN_BLOB_HASH_LEN], const uint8_t grantee[FZN_PUBKEY_LEN], int add);
+	/* WHAT A VERB ASKED THAT TAKES LONG, sec 2171, offered to the node's loop
+	 * before it is done in the one call: an export or a range of one, `len`
+	 * bytes from `offset`, and a `put file`. 1 when the loop takes it,
+	 * and answers whoever asked when it is done -- with
+	 * `fzn_node_files_exported_said` and `fzn_node_files_put_said`, so the
+	 * answer is the verb's -- 0 and it is done here. NULL where there is no
+	 * loop to do it. */
+	int (*export_later)(const fzn_node_file_ref_t *ref, uint64_t offset, uint64_t len, int ranged,
+	                    const char *path);
+	int (*put_later)(const char *path, int public_);
 	/* WHY A FETCH STOPPED SHORT HERE, sec 1998, by root: a write this host's
 	 * disk refused, in the write's own words, kept until a leaf of it lands
 	 * again or it is whole -- so `get file` says why a file stands still,
@@ -244,9 +269,46 @@ fzn_node_files_err_t fzn_node_files_held(const fzn_node_files_t *files,
 fzn_node_files_err_t fzn_node_files_export(const fzn_node_files_t *files,
                                            const fzn_node_file_ref_t *ref, const char *path);
 
+/* AN EXPORT A STEP AT A TIME, sec 2171, whole (`offset` 0, `len` the file's
+ * length) or `fzn_node_files_read_range`'s range, with its rules and its
+ * answers: begun, its file made; then `budget` leaves a step until
+ * `*finished`, `*whole` then whether the file is held whole. Any failure ends
+ * it, the file gone, or a continuation cut back to where it began; cancel
+ * ends it so by choice. It is the caller's, so several may run at once. */
+typedef struct fzn_node_files_exporting {
+	int fd; /* -1 when it is not running */
+	fzn_node_file_ref_t ref;
+	uint64_t offset, len, first, at, last; /* bytes, and leaves */
+	uint64_t shift, asked, settled;
+	char path[FZN_SPOOL_FILE_PATH_MAX];
+} fzn_node_files_exporting_t;
+
+fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *files,
+                                                    fzn_node_files_exporting_t *x,
+                                                    const fzn_node_file_ref_t *ref, uint64_t offset,
+                                                    uint64_t len, const char *path);
+fzn_node_files_err_t fzn_node_files_exporting_step(const fzn_node_files_t *files,
+                                                   fzn_node_files_exporting_t *x, uint64_t budget,
+                                                   int *finished, int *whole);
+void fzn_node_files_exporting_cancel(fzn_node_files_exporting_t *x);
+
+/* WHAT THE VERBS ANSWER, for one the loop took: `ok`, or a range's `ok
+ * whole|partial`, or why not; and a put's `ok REF TIER`, the tier read back. */
+size_t fzn_node_files_exported_said(fzn_node_files_err_t err, int ranged, int whole, char *reply,
+                                    size_t reply_cap);
+size_t fzn_node_files_put_said(const fzn_node_files_t *files, fzn_node_files_err_t err,
+                               const fzn_node_file_ref_t *ref, char *reply, size_t reply_cap);
+
 /* DELETE every file of `root`: the sidecar first, so it stops being held
  * before its leaves go. ABSENT when nothing of it is here; BUSY while a
  * transfer of it runs. */
+/* THE NEXT PART of what was removed and is not yet off the disk, sec 2171:
+ * FZN_NODE_FILES_LET_GO_STEP bytes of one file. 1 while there is more, 0 when
+ * there is none, -1 with errno where the disk will not remove it. A stop in
+ * the middle leaves the rest under a name no file is held by, for the next run. */
+#define FZN_NODE_FILES_LET_GO_STEP ((uint64_t)32u << 20)
+int fzn_node_files_let_go_step(fzn_node_files_t *files);
+
 fzn_node_files_err_t fzn_node_files_remove(fzn_node_files_t *files,
                                            const uint8_t root[FZN_BLOB_HASH_LEN]);
 
@@ -344,8 +406,11 @@ fzn_node_files_err_t fzn_node_files_scrub_step(fzn_node_files_t *files, int *che
 fzn_node_files_err_t fzn_node_files_scrub_slice(fzn_node_files_t *files, uint64_t budget, int *checked,
                                                 uint64_t *dropped);
 /* Leaves a person's `get file ROOT check` takes a request, sec 1708: 16
- * MiB, some tens of milliseconds. */
+ * MiB -- and no more than fit in FZN_NODE_FILES_CHECK_MS, sec 2171, since 16
+ * MiB took 184 ms of a busy machine. */
 #define FZN_NODE_FILES_CHECK_SLICE 16384u
+#define FZN_NODE_FILES_CHECK_STEP 512u
+#define FZN_NODE_FILES_CHECK_MS 20u
 /* A CHECK AT REST A STEP AT A TIME, sec 1708: begun on a whole file held,
  * stepped `budget` leaves at a time until `*finished`, `*dropped` then
  * what its repair let go, as fzn_node_files_verify says. One at a time, a
@@ -492,8 +557,20 @@ fzn_node_files_err_t fzn_node_files_fetch_many(fzn_node_files_t *files,
  *                                    none: the deadline passed, or it could
  *                                    not be sent
  *   `fzn_node_files_fetching_over`   1 when nothing more will be asked
+ *   `fzn_node_files_fetching_tree`   once over, the tree made where it was
+ *                                    not kept, a step at a time: 1 while
+ *                                    there is more (sec 2171)
  *   `fzn_node_files_fetching_end`    the fetch closed: OK when the file is
  *                                    whole, as `fetch_many` answers
+ *
+ * A FILE'S TREE IS KEPT AS ITS LEAVES LAND, sec 2171, from the hashes that
+ * proved them, so a fetch ends whole with nothing read back. One whose leaves
+ * landed with no tree kept -- begun by a node from before that, or stopped
+ * with a tree it could not write -- has its tree made from them at the end:
+ * by `fzn_node_files_fetching_tree`, a slice of the caller's loop at a time,
+ * or by the end itself in one call, some 10 s a gigabyte. A stop meanwhile
+ * loses the tree so far and no leaf: every leaf is here, so the next begin is
+ * over at once, with no peer needed, and the tree is begun again.
  *
  * ONE FETCH AT A TIME IN A PROCESS, of those keeping what has arrived in
  * the module's one bitmap, sized for the largest file. A fetch handed a
@@ -521,6 +598,14 @@ typedef struct fzn_node_files_open {
 	uint64_t leaves;
 	size_t last;
 } fzn_node_files_open_t;
+
+/* A tree being made again from the leaves on disk, sec 2171. */
+typedef struct fzn_node_files_tree {
+	int on, fd;
+	uint64_t leaves, settled;
+	fzn_blob_levels_builder_t builder;
+	fzn_blob_tree_t tree;
+} fzn_node_files_tree_t;
 
 typedef struct fzn_node_files_fetching {
 	fzn_node_files_t *files;
@@ -573,6 +658,12 @@ typedef struct fzn_node_files_fetching {
 	/* A BITMAP OF ITS OWN, sec 2059, or NULL for the module's. */
 	uint8_t *own_present;
 	size_t own_present_cap;
+	/* THE TREE AS THE LEAVES LAND, sec 2171, -1 where it is not kept; the
+	 * asking's end taken, once; the tree made again; and the leaves let go
+	 * where those on the disk were not the blob's. */
+	int tree_fd, landed;
+	fzn_node_files_tree_t again;
+	uint64_t lost;
 } fzn_node_files_fetching_t;
 
 /* What a peer may be asked now: the leaves one span of it may carry, at
@@ -605,6 +696,17 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
                                   const uint8_t *reply, size_t reply_len, uint64_t now_ms);
 
 int fzn_node_files_fetching_over(const fzn_node_files_fetching_t *f);
+
+/* ONCE IT IS OVER, its tree a step of `budget` leaves on, sec 2171: 1 while
+ * there is more to do, 0 when the fetch is to be ended. How far, 0 where no
+ * tree is being made. And a fetch stopped as it stands, its tree unmade, for
+ * a removal: the end is then at once. */
+int fzn_node_files_fetching_tree(fzn_node_files_fetching_t *f, uint64_t budget);
+/* Every leaf of a file still wanted is here, only its tree is not: a fetch of
+ * it asks no peer. */
+int fzn_node_files_all_here(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]);
+int fzn_node_files_fetching_tree_progress(const fzn_node_files_fetching_t *f, uint64_t *done, uint64_t *total);
+void fzn_node_files_fetching_stop(fzn_node_files_fetching_t *f);
 
 fzn_node_files_err_t fzn_node_files_fetching_end(fzn_node_files_fetching_t *f, uint64_t *placed,
                                                  size_t *holders);

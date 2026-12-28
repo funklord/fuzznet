@@ -9955,6 +9955,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A FILE STORED SLOWLY, sec 1982: FZN_TUNE_PUT_LEAF_US, a disk slower than
 	@# the ten seconds one request waits, sent by the command line in steps.
 	@TMPDIR=/dev/shm timeout 200 python3 tool/live_file_send.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A LARGE FILE PUT, WRITTEN OUT AND MENDED while others are answered, sec
+	@# 2171: FZN_TUNE_EXPORT_LEAF_US and TREE_LEAF_US too.
+	@TMPDIR=/dev/shm timeout 330 python3 tool/live_file_loop.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A GROUP'S TYPING, sec 1796: a group past the bound with three hosts by
 	@# FZN_TUNE_GROUP_TYPING_MEMBERS, which only this build reads.
 	@timeout 600 python3 tool/live_group_typing.py $(BUILD_DIR)/faults/fuzznetd
