@@ -111617,6 +111617,8 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
 - **`gui/retention_view`** evaluates again at the first look that finds the node there, where the last
   evaluation was not answered at all; a refusal is an answer, and is not asked again. It was the one
   view asking something in its constructor that its `refresh()` did not.
+- **A heading tapped** in `gui/conversations_view` is let go where the list keeps no row; on a desktop
+  it stays, for the arrow keys go on from it.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

@@ -1767,6 +1767,17 @@ int main(int argc, char **argv)
 		tree->itemClicked(tree->topLevelItem(0)->child(0), 0);
 		CHECK(!w.flat() && !tree->currentItem() && tree->selectedItems().isEmpty(),
 		      "a host's phone with headings kept the conversation chosen after it was opened");
+		/* NOR A HEADING tapped, sec 2202, which opens nothing. */
+		const int before = opens;
+		tree->setCurrentItem(tree->topLevelItem(0));
+		tree->itemClicked(tree->topLevelItem(0), 0);
+		CHECK(opens == before && !tree->currentItem() && tree->selectedItems().isEmpty(),
+		      "a heading tapped on a phone stayed selected");
+		w.set_keep_chosen(1);
+		tree->setCurrentItem(tree->topLevelItem(0));
+		tree->itemClicked(tree->topLevelItem(0), 0);
+		CHECK(tree->currentItem() == tree->topLevelItem(0), "a desktop's heading lost the keys' place at a click");
+		tree->setCurrentItem(nullptr);
 		w.set_keep_chosen(-1);
 		/* ON A PHONE, opened, the list is left with nothing highlighted. */
 		w.set_layout(1);

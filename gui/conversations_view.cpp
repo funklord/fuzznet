@@ -649,15 +649,22 @@ QByteArray fzn_conversations_view::key_of(const QString &open) const
  * kept on a desktop; on a phone the list is left, so nothing stays. */
 void fzn_conversations_view::opened(const QString &to)
 {
+	/* LEAVING THE LIST ON A PHONE: by the host's word where it gave one
+	 * (sec 1512), a phone keeping headings being no less a phone; by the
+	 * flat layout otherwise. */
+	const bool leaves = m_keep_chosen == 0 || (m_keep_chosen < 0 && m_flat);
+
+	/* A HEADING IS NO CONVERSATION, sec 2202: tapped on a phone it stayed blue. */
+	if (to.isEmpty() && leaves) {
+		m_tree->clearSelection();
+		m_tree->setCurrentItem(nullptr);
+	}
 	if (to.isEmpty() || !m_open)
 		return;
 	m_last_open.clear();
 	unmark(to);
 	m_open(to);
-	/* LEAVING THE LIST ON A PHONE: by the host's word where it gave one
-	 * (sec 1512), a phone keeping headings being no less a phone; by the
-	 * flat layout otherwise. */
-	if (m_keep_chosen == 0 || (m_keep_chosen < 0 && m_flat)) {
+	if (leaves) {
 		/* NOTHING LEFT HIGHLIGHTED once it is open on a phone, sec 1232. */
 		m_tree->clearSelection();
 		m_tree->setCurrentItem(nullptr);

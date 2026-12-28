@@ -4058,8 +4058,8 @@ SABOTAGES = [
 	(
 		"conversations-view-phone-by-layout",
 		"gui/conversations_view.cpp",
-		"\tif (m_keep_chosen == 0 || (m_keep_chosen < 0 && m_flat)) {\n",
-		"\tif (m_flat) {\n",
+		"\tconst bool leaves = m_keep_chosen == 0 || (m_keep_chosen < 0 && m_flat);\n",
+		"\tconst bool leaves = m_flat;\n",
 		"a host's phone keeping headings leaves the list on opening -- sec 1512",
 	),
 	(
@@ -46064,6 +46064,20 @@ SABOTAGES = [
 		"\t\t\tm_drawings->at.insert(pack, kept.take(pack));\n",
 		"\t\t\t(void)0;\n",
 		"every picture is asked for again at each refresh -- sec 2199",
+	),
+	(
+		"gui-heading-stays-chosen",
+		"gui/conversations_view.cpp",
+		"\tif (to.isEmpty() && leaves) {\n",
+		"\tif (0) {\n",
+		"a heading tapped on a phone stays selected -- sec 2202",
+	),
+	(
+		"gui-heading-let-go-on-desktop",
+		"gui/conversations_view.cpp",
+		"\tif (to.isEmpty() && leaves) {\n",
+		"\tif (to.isEmpty()) {\n",
+		"a click on a desktop's heading loses the keys' place -- sec 2202",
 	),
 	(
 		"gui-retention-asked-once",
