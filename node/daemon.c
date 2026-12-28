@@ -1307,8 +1307,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 	return n;
 }
 
-/* A CLIENT'S OWN LINE, told from the same handler run by something in here:
- * only the first can be answered later (sec 2171). */
+/* THE LINE IN HAND, told from the same verb run by another inside it: only the first can be
+ * answered later (sec 2171). One the daemon asks of itself is told apart by fzn_daemon_local. */
 static const fzn_request_t *local_own;
 static size_t local_handle_own(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
                                const fzn_request_t *request, char *reply, size_t reply_cap)
@@ -7712,7 +7712,7 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	 * wait, not as its own work. */
 	if (FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u) && request_len >= 2u && request[0] == (uint8_t)FZN_CMD_RECONCILE
 	    && (request[1] == (uint8_t)FZN_RECONCILE_DIGEST_QUERY || request[1] == (uint8_t)FZN_RECONCILE_OPENING_QUERY)) {
-		const unsigned late = FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u);
+		const unsigned late = (unsigned)FZN_TUNE("RECONCILE_LATE_MS", 0u, 2500u);
 		const struct timespec held = { (time_t)(late / 1000u), (long)(late % 1000u) * 1000000L };
 
 		say(FZN_ENTRY_DEBUG, "reconcile", "a digest asked, answered %u ms late (FZN_TUNE_RECONCILE_LATE_MS)",
@@ -20500,10 +20500,16 @@ size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
 	if (serving_state->on_local) {
 		/* THE DAEMON'S OWN ASK, though a visitor's call made it. */
 		const fzn_daemon_visiting_t *const visiting = visit_running;
+		const int taking = serving_state->local_taking;
 
 		visit_running = NULL;
+		/* ANSWERED HERE AND NOW: the connection being served is that of the request this
+		 * one came of, and is not this one's to keep and answer later (sec 2171). `add
+		 * named` had its file's `put` answer its client, and never named the file. */
+		serving_state->local_taking = 0;
 		n = serving_state->on_local(serving_state->on_local_ctx, verdict,
 		                            FZN_ORIGIN_SAME_USER, &peer, &request, reply, cap);
+		serving_state->local_taking = taking;
 		visit_running = visiting;
 	}
 	inside = 0;

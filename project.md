@@ -108138,6 +108138,13 @@ The machine's load was 13 to 37 before and 47 to 66 after, so the second column 
 is. An export took 9.3 s before and 16 to 18 s after, a put 31 s and 36 to 48. A file of 1.1 GB
 removed on the ext4 disk here was 324 to 478 ms in one call.
 
+**What the daemon asks of itself is answered at once**, whoever's request it came of
+(`fzn_daemon_local` takes the connection out of reach). Only a client's own `put file` may be
+answered later. Until the pieces of this batch were joined, `add named` had the `put` it makes
+answer its client: the client read `ok`, and the file was never named. `live_named` and
+`live_rule_kinds` found it. The same held, before this section, for a call at another host made
+from inside a client's request (sec 2020).
+
 **Tests:** `levels_test` (leaves landing in any order leave what the builder writes), `spool_test`
 (the hashes told, the count), `files_test` `test_the_tree_is_kept`, `test_an_export_in_steps` and
 `test_a_large_file_let_go`, and `live_file_loop.py`, which slows each leaf by a millisecond and asks

@@ -76,7 +76,8 @@ def main(argv):
 		run.scratch = scratch
 		started = {}
 		homes = os.path.join(scratch, "homes")
-		fake = os.path.join(scratch, "bin")
+		# IN /tmp, as a TMPDIR of /dev/shm runs no program, and the real ssh was asked instead.
+		fake = os.path.join(sock_dir, "bin")
 		for d in (homes, fake):
 			os.mkdir(d)
 		for u in ("me", "root", "locked", "other", "away", "full", "here", "gone"):

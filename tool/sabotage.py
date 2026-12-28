@@ -41662,6 +41662,13 @@ SABOTAGES = [
 		'as many lines as were found are erased in one go of the loop; messages_test -- sec 2170',
 	),
 	(
+		"own-ask-takes-the-client",
+		"node/daemon.c",
+		"\t\tserving_state->local_taking = 0;\n\t\tn = serving_state->on_local(",
+		"\t\tn = serving_state->on_local(",
+		"a file published under a name is put and never named, its client told `ok`; live_named, live_rule_kinds named -- sec 2171",
+	),
+	(
 		"group-id-refused-unasked",
 		"local/rpc.c",
 		"\treturn n && (n <= FZN_RPC_PEER_NAME_MAX || (n == NODE_WHO_MAX && group_id_hex(g, n)));\n",
