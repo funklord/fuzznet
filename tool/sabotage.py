@@ -3162,8 +3162,8 @@ SABOTAGES = [
 	(
 		"call-bar-answer-faint",
 		"gui/call_bar.cpp",
-		"background: #188038;",
-		"background: #1e8e3e;",
+		"fzn_solid_button(QStringLiteral(\"#188038\"))",
+		"fzn_solid_button(QStringLiteral(\"#1e8e3e\"))",
 		"white on Answer reads at 4.5 to 1 (fuzzypickles' a11y walk)",
 	),
 	(
