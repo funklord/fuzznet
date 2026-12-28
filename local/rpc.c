@@ -3202,6 +3202,10 @@ static int node_file_check(fzn_rpc_t *c, const uint8_t root[32], uint64_t from, 
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	/* A NODE FROM BEFORE takes no DONE, and would have refused every check at its
+	 * second slice: asked as it knows it. */
+	if (rc == FZN_RPC_ERR_MALFORMED && from)
+		rc = fzn_rpc_node(c, "get", arg, 5 + 64 + 6, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	size_t at = 8, dropped = 0;
 	/* `checking DONE TOTAL`, sec 1708: a slice of it checked, ask again. */

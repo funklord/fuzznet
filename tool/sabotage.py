@@ -38980,6 +38980,13 @@ SABOTAGES = [
 		"a fetch never learns what its link carries and asks one whole span at a time; files_test -- sec 1996",
 	),
 	(
+		"file-check-of-before",
+		"local/rpc.c",
+		"\tif (rc == FZN_RPC_ERR_MALFORMED && from)\n",
+		"\tif (0)\n",
+		"a node from before refuses a check's second slice, and no large file's check ends there; library_view_test -- sec 2189",
+	),
+	(
 		"export-newest-first",
 		"node/messages.c",
 		"\tfor (i = g.n; i-- > 0;) {\n",

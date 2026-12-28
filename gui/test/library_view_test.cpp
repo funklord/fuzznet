@@ -94,7 +94,7 @@ static int put_polls, put_bad, put_begun;
 static int put_forever;
 static QString removed_put;
 /* A CHECK IN SLICES (sec 1708): whether, how many asked, what was said. */
-static int check_slices, check_asks;
+static int check_slices, check_asks, check_before, check_done_said;
 static QStringList said_checking;
 static QStringList said_adding;
 /* THE SONG 68 MiB LONG, its export in parts (sec 1706): each part asked,
@@ -327,7 +327,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "get file " SONG))
 		return (size_t)snprintf(reply, cap, "ok 4096 4096 4194304 whole private 0\n");
-	if (!strcmp(line, "get file " SONG " check")) {
+	if (!strncmp(line, "get file " SONG " check", sizeof("get file " SONG " check") - 1u)) {
+		/* HOW FAR IT WAS SAID TO BE (sec 2189), which a node from before refuses. */
+		const char *done = line + sizeof("get file " SONG " check") - 1u;
+
+		if (*done && check_before)
+			return (size_t)snprintf(reply, cap, "malformed get file ROOT [check]\n");
+		check_done_said += *done != 0;
 		/* A SLICE A REQUEST (sec 1708): checking twice, then the end. */
 		if (check_slices && check_asks < 2) {
 			if (saving_view)
@@ -909,6 +915,14 @@ int main(int argc, char **argv)
 	CHECK(v.verify() && (settle(v), true) && check_asks == 2 && said_checking.value(1) == "Checking song.ogg: 1000 of 4096 pieces..."
 	              && v.status() == "4096 pieces checked, every one whole.",
 	      "a check in slices was not followed to its end, or how far said between, or its pieces miscounted");
+	CHECK(check_done_said == 2, "how far a check was said to be was not told with the next ask");
+	/* THE SAME OF A NODE FROM BEFORE, which knows no such word. */
+	check_before = 1;
+	check_asks = check_done_said = 0;
+	CHECK(v.verify() && (settle(v), true) && check_asks == 2 && check_done_said == 0
+	              && v.status() == "4096 pieces checked, every one whole.",
+	      "a check in slices was not followed to its end at a node from before");
+	check_before = 0;
 	if (failures)
 		fprintf(stderr, "    %d | %s | %s\n", check_asks, said_checking.join(",").toUtf8().constData(),
 		        v.status().toUtf8().constData());
