@@ -57,8 +57,8 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(28400, 3, 120, 3)
-	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	base = free_slot(28400, 4, 75, 4)
+	port = {k: str(base + i) for i, k in enumerate(WHO + ("x",))}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -154,6 +154,21 @@ def main(argv):
 			print("livecheck: c2: B said the key it is in charge as, and A read it")
 
 			# d: A FALLBACK, sec 1939.
+			# A CARD A DEVICE CANNOT TAKE, sec 2189: `get join` said `idle`, as if nothing was
+			# asked. A device of its own, which A has among its people now and keeps so.
+			dirs["x"], socks["x"] = os.path.join(scratch, "x"), os.path.join(sock_dir, "x")
+			os.mkdir(dirs["x"])
+			os.environ["FZN_MACHINE_ID"] = "secret-x"
+			os.environ["FZN_TUNE_REFUSE_CARD"] = "1"
+			started["x"] = daemon(run, "x", dirs["x"], socks["x"], extra=["--udp-port=" + port["x"]])
+			del os.environ["FZN_TUNE_REFUSE_CARD"]
+			code = does("a", "add invite delegable").split()[1]
+			until("d: X never asked A", lambda: ask(socks["x"], "add join " + code).startswith("ok"), 20.0)
+			until("d: X asks for ever", lambda: ask(socks["x"], "get join") != "ok asking", 60.0)
+			got = ask(socks["x"], "get join")
+			if not got.startswith("ok refused ") or "joined" not in got:
+				raise failed("d: a card X could not take, and `get join` says %r" % got)
+			started.pop("x").stop()
 			code = does("a", "add invite delegable").split()[1]
 			until("d: M never joined A", lambda: ask(socks["m"], "add join " + code).startswith("ok"), 20.0)
 			until("d: M never joined A", lambda: key("m", 2) == key("a", 2))

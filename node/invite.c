@@ -292,7 +292,7 @@ int fzn_invite_card_take(fzn_invite_card_t *c, const uint8_t secret[FZN_INVITE_S
 
 static int live(const fzn_invite_open_t *r, uint64_t now)
 {
-	return r->used && (r->claimed || r->expires_at > now);
+	return r->used && !r->ended && (r->claimed || r->expires_at > now);
 }
 
 static fzn_invite_open_t *row_filled(fzn_invite_open_t *r,
@@ -318,9 +318,9 @@ fzn_invite_open_t *fzn_invites_add(fzn_invites_t *t, const uint8_t secret[FZN_IN
 	for (i = 0; i < t->cap; i++) {
 		fzn_invite_open_t *r = &t->rows[i];
 
-		/* A CLAIMED ROW lives to answer its device again, and gives way
-		 * once its life has passed. */
-		if (live(r, now) && r->expires_at > now)
+		/* A CLAIMED ROW lives to answer its device again, and an ended one
+		 * to say so (sec 2189); each gives way once its life has passed. */
+		if (r->used && r->expires_at > now)
 			continue;
 		return row_filled(r, secret, delegable, confirm, expires_at);
 	}
@@ -356,7 +356,7 @@ fzn_invite_open_t *fzn_invites_find(fzn_invites_t *t, const uint8_t secret[FZN_I
 			continue;
 		if (r->claimed)
 			return fzn_ct_memeq(r->device, device, FZN_PUBKEY_LEN) ? r : NULL;
-		if (r->expires_at <= now
+		if (r->ended || r->expires_at <= now
 		    || (r->asked && !fzn_ct_memeq(r->device, device, FZN_PUBKEY_LEN)))
 			return NULL;
 		return r;
@@ -376,7 +376,7 @@ fzn_invite_open_t *fzn_invites_named(fzn_invites_t *t, const uint8_t secret[FZN_
 
 		if (!r->used || !fzn_ct_memeq(r->secret, secret, FZN_INVITE_SECRET_LEN))
 			continue;
-		if (r->claimed || r->approved || !r->misnamed || r->expires_at <= now || strcmp(r->machine, name) != 0)
+		if (r->ended || r->claimed || r->approved || !r->misnamed || r->expires_at <= now || strcmp(r->machine, name) != 0)
 			return NULL;
 		r->misnamed = 0;
 		r->asked = 0;
@@ -396,10 +396,49 @@ fzn_invite_open_t *fzn_invites_waiting(fzn_invites_t *t, const uint8_t device[FZ
 	for (i = 0; i < t->cap; i++) {
 		fzn_invite_open_t *r = &t->rows[i];
 
-		if (r->used && r->asked && !r->claimed && r->expires_at > now
+		if (r->used && !r->ended && r->asked && !r->claimed && r->expires_at > now
 		    && fzn_ct_memeq(r->device, device, FZN_PUBKEY_LEN))
 			return r;
 	}
+	return NULL;
+}
+
+void fzn_invite_end(fzn_invite_open_t *r, uint64_t now)
+{
+	if (!r || !r->used || r->claimed)
+		return;
+	r->ended = 1;
+	r->approved = 0;
+	r->kept = 0;
+	if (r->expires_at > now + FZN_INVITE_ASK_FOR_S)
+		r->expires_at = now + FZN_INVITE_ASK_FOR_S;
+}
+
+fzn_invite_open_t *fzn_invites_row(fzn_invites_t *t, const uint8_t secret[FZN_INVITE_SECRET_LEN])
+{
+	size_t i;
+
+	for (i = 0; t && secret && i < t->cap; i++)
+		if (t->rows[i].used && fzn_ct_memeq(t->rows[i].secret, secret, FZN_INVITE_SECRET_LEN))
+			return &t->rows[i];
+	return NULL;
+}
+
+const char *fzn_invite_why_not(const fzn_invite_open_t *r, const uint8_t device[FZN_PUBKEY_LEN], uint64_t now)
+{
+	const int its = r && device && fzn_ct_memeq(r->device, device, FZN_PUBKEY_LEN);
+
+	if (!r || !device || !r->used)
+		return NULL;
+	if (r->claimed)
+		return its ? NULL : "that code was used by another device: ask for a new one";
+	if (r->ended)
+		return r->asked && its ? "the person there said no to this device"
+		                       : "that code was ended there: ask for a new one";
+	if (r->expires_at <= now)
+		return "that code is past its time: ask for a new one";
+	if (r->asked && !its)
+		return "another device is waiting by that code: ask for a new one";
 	return NULL;
 }
 
@@ -410,9 +449,10 @@ size_t fzn_invites_clear(fzn_invites_t *t, uint64_t now)
 	if (!t)
 		return 0;
 	for (i = 0; i < t->cap; i++) {
-		if (live(&t->rows[i], now) && !t->rows[i].claimed)
-			n++;
-		fzn_wipe(&t->rows[i], sizeof(t->rows[i]));
+		if (!live(&t->rows[i], now) || t->rows[i].claimed)
+			continue;
+		n++;
+		fzn_invite_end(&t->rows[i], now);
 	}
 	return n;
 }

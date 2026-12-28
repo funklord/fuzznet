@@ -14315,8 +14315,8 @@ SABOTAGES = [
 	(
 		"invite-lapses",
 		"node/invite.c",
-		"\t\tif (r->expires_at <= now\n",
-		"\t\tif (0\n",
+		"\t\tif (r->ended || r->expires_at <= now\n",
+		"\t\tif (r->ended\n",
 		"a code past its life still admits -- sec 896",
 	),
 	(
@@ -43201,12 +43201,48 @@ SABOTAGES = [
 		'\tif (why) {\n',
 		'a file queued to be added is in the library and nobody who shows it is told; live_file_loop only -- sec 2189',
 	),
-
-
-
-
-
-
+	(
+		'invite-ended-found',
+		'node/invite.c',
+		'\t\tif (r->ended || r->expires_at <= now\n',
+		'\t\tif (r->expires_at <= now\n',
+		'a device joins by a code its maker ended; invite_test -- sec 2189',
+	),
+	(
+		'invite-ended-row-reused',
+		'node/invite.c',
+		'\t\tif (r->used && r->expires_at > now)\n',
+		'\t\tif (live(r, now) && r->expires_at > now)\n',
+		"the next code made takes the ended one's row, and a device asking by that is told nothing for its quarter of an hour; invite_test -- sec 2189",
+	),
+	(
+		'invite-joined-cleared',
+		'node/invite.c',
+		'\t\tif (!live(&t->rows[i], now) || t->rows[i].claimed)\n\t\t\tcontinue;\n',
+		'\t\tif (!live(&t->rows[i], now))\n\t\t\tcontinue;\n\t\tt->rows[i].claimed = 0;\n',
+		'ending every code ends the answer a device just let in still waits for, its card lost on the way; invite_test -- sec 2189',
+	),
+	(
+		'invite-no-unsaid',
+		'node/invite.c',
+		'\t\treturn r->asked && its ? "the person there said no to this device"\n',
+		'\t\treturn 0 && r->asked && its ? "the person there said no to this device"\n',
+		'a device a person turned away hears that its code was ended, and asks for another; invite_test -- sec 2189',
+	),
+	(
+		'invite-why-unsent',
+		'node/daemon.c',
+		'\t\tif (why)\n\t\t\tinvite_refuse(of, &opened, why, record, from);\n',
+		'\t\tif (0 && why)\n\t\t\tinvite_refuse(of, &opened, why, record, from);\n',
+		'a device turned away, or asking by a code used, ended or lapsed, asks on for a quarter of an hour and hears that nobody answered; live_invite only -- sec 2189',
+	),
+	(
+		'join-card-refused-idle',
+		'node/daemon.c',
+		'\t\tjoin_ended.how = JOIN_ENDED_REFUSED;\n\t\t(void)snprintf(join_ended.why, sizeof(join_ended.why), "%.*s", (int)strcspn(why, "\\n"), why);\n',
+		'',
+		'a join whose card this device refuses reads as nothing asked, and why is in the log alone; live_secret only -- sec 2189',
+	),
 
 
 

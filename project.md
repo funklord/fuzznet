@@ -110336,3 +110336,22 @@ somebody waited for was, and a window showing the library kept its old list.
 **Tests.** `files_test`: a file of two and a half slices, a little one asked for between, the scrub ending
 the large one, two askers, and a leaf changed before the next check. `live_file_loop.py` b, a queued put
 heard of. Sabotage: six entries.
+
+### A device that will not be let in is told (sec 2189)
+
+**Why.** An invite's asker asks for a quarter of an hour. Turned away by a person, or asking by a code
+used, ended or past its time, it was answered nothing, as a stranger is, and heard at the end that nobody
+had answered; so the person there waited, and then looked for a fault in the network. Whoever has the
+code's secret is told why now, in the sealed and signed refusal sec 2035 made. A device that has not the
+secret is answered nothing still.
+
+**An ended code's row stays** a quarter of an hour, or its own life where that is shorter, to say so.
+`remove invite` leaves the rows a device has joined by: ending them ended the answer that device asks for
+again where the card's datagram was lost, and it was in the estate without knowing it.
+
+**A card this device cannot take** is said by `get join` as a refusal, with why. It said `idle`, as if
+nothing had been asked, and the reason was in the log.
+
+**Tests.** `invite_test`: each reason, a row kept and given way, one joined by that outlives the ending.
+`live_invite.py` c, d, e and h: each device hears why within seconds. `live_secret.py` d: a card refused,
+by `FZN_TUNE_REFUSE_CARD`. Sabotage: six entries.

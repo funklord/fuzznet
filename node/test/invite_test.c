@@ -174,6 +174,54 @@ static void test_exchange(void)
 	CHECK(!fzn_invite_card_take(&got, secret, answer, n), "no parts at all too");
 }
 
+static fzn_invite_open_t *row_lapsed(fzn_invite_open_t *r)
+{
+	r->claimed = 0;
+	return r;
+}
+
+/* WHY NOT, sec 2189: said to whoever asks by a code that lets it in no more; and one a
+ * device has joined by still answers that device, once every code is ended. */
+static void test_ended(fzn_invites_t *t, uint8_t s[FZN_INVITE_SECRET_LEN], const uint8_t *dev, const uint8_t *other)
+{
+	const fzn_invite_open_t *row = fzn_invites_row(t, s);
+	fzn_invite_open_t *r;
+	const char *why;
+
+	CHECK(row && (why = fzn_invite_why_not(row, dev, 800u)) != NULL && strstr(why, "ended there"),
+	      "a code ended is not said to be");
+	CHECK(fzn_invites_add(t, (const uint8_t *)"another secret, of enough bytes.", 0, 0, 801u, 900u) != NULL
+	              && fzn_invites_row(t, s) != NULL,
+	      "an ended code's row went to a new one while its asker may ask still");
+	s[2] = 0xccu;
+	r = fzn_invites_add(t, s, 0, 1, 1000u, 90000u);
+	CHECK(r && !fzn_invite_why_not(r, dev, 1001u), "an open code says no");
+	if (!r)
+		return;
+	r->asked = 1;
+	memcpy(r->device, dev, FZN_PUBKEY_LEN);
+	CHECK(!fzn_invite_why_not(r, dev, 1001u) && (why = fzn_invite_why_not(r, other, 1001u)) != NULL
+	              && strstr(why, "another device is waiting"),
+	      "one waiting is refused, or another is not told why");
+	fzn_invite_end(r, 1001u);
+	CHECK(!fzn_invites_waiting(t, dev, 1002u) && r->expires_at == 1001u + FZN_INVITE_ASK_FOR_S
+	              && (why = fzn_invite_why_not(r, dev, 1002u)) != NULL && strstr(why, "said no to this device"),
+	      "a device turned away waits on, or is not told");
+	s[2] = 0xbbu;
+	r = fzn_invites_add(t, s, 0, 0, 5000u, 90000u);
+	CHECK(r != NULL, "fixture: a code to join by");
+	if (!r)
+		return;
+	r->claimed = 1;
+	memcpy(r->device, dev, FZN_PUBKEY_LEN);
+	CHECK(fzn_invites_clear(t, 5001u) == 0u && fzn_invites_find(t, s, dev, 5001u) == r && !fzn_invite_why_not(r, dev, 5001u)
+	              && (why = fzn_invite_why_not(r, other, 5001u)) != NULL && strstr(why, "used by another"),
+	      "the device that joined is answered no more once every code is ended, or another is not told why");
+	CHECK(fzn_invites_row(t, s) == r && !strcmp(fzn_invite_why_not(row_lapsed(r), other, 90001u),
+	                                            "that code is past its time: ask for a new one"),
+	      "a code past its time is not said to be");
+}
+
 static void test_table(void)
 {
 	static fzn_invites_t t;
@@ -217,7 +265,8 @@ static void test_table(void)
 	}
 	CHECK(fzn_invites_clear(&t, 800u) == 1u && fzn_invites_live(&t, 800u) == 0u
 	              && fzn_invites_find(&t, s, dev, 800u) == NULL,
-	      "ended, nothing answers");
+	      "ended, nobody comes in by it");
+	test_ended(&t, s, dev, other);
 }
 
 /* A DEVICE WAITING ON A PERSON. */

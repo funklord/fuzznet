@@ -25556,7 +25556,15 @@ static void invite_asked(const uint8_t *plain, size_t plain_len, const fzn_udp_a
 		say(FZN_ENTRY_NOTE, "node/invite", "the machine %s asks by its own invite, and the one calling itself "
 		    "otherwise waits on it no more", machine);
 	if (!r || (r->here && !from_here(from))) {
-		say(FZN_ENTRY_DEBUG, "node/invite", "an invite's ask refused");
+		const fzn_invite_open_t *of = r ? NULL : fzn_invites_row(&invites, secret);
+		const char *why = of && !(of->here && !from_here(from)) ? fzn_invite_why_not(of, opened.host, wall_clock()) : NULL;
+
+		say(FZN_ENTRY_DEBUG, "node/invite", "an invite's ask refused%s%s", why ? ": " : "", why ? why : "");
+		/* TOLD, sec 2189, as whoever holds the code: turned away by a person
+		 * here, it asked for its quarter of an hour, and was told then that
+		 * nobody had answered. */
+		if (why)
+			invite_refuse(of, &opened, why, record, from);
 		return;
 	}
 	/* FOR ONE MACHINE, sec 1895: asked from one that calls itself otherwise, or says
@@ -25694,13 +25702,23 @@ static void invite_card_whole(void)
 		return;
 	}
 	here_note(here);
-	(void)join_card(invited.card.bytes, invited.card.len, (const uint8_t *)invited.invite.where,
-	                invited.invite.where_len, invited.invite.port, said, sizeof(said));
+	/* FZN_TUNE_REFUSE_CARD=1, for a test: a card this host does not take. */
+	(void)join_card(invited.card.bytes, FZN_TUNE("REFUSE_CARD", 0u, 1u) ? 0u : invited.card.len,
+	                (const uint8_t *)invited.invite.where, invited.invite.where_len, invited.invite.port, said, sizeof(said));
 	if (!rejoin_due)
 		here_note("");
 	say(rejoin_due ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "node/invite", "joining by an invite: %s",
 	    said);
 	fzn_wipe(&invited, sizeof(invited));
+	/* NOT JOINED, AND SAID SO, sec 2189: whoever asked heard `idle`, as if they had
+	 * asked nothing, and why was in the log alone. */
+	if (!rejoin_due) {
+		const char *why = strncmp(said, "error ", 6u) ? said : said + 6u;
+
+		join_ended.how = JOIN_ENDED_REFUSED;
+		(void)snprintf(join_ended.why, sizeof(join_ended.why), "%.*s", (int)strcspn(why, "\n"), why);
+		publish("join", "refused");
+	}
 }
 
 static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from)
@@ -25779,14 +25797,16 @@ static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t 
 
 /* `add invite [delegable|here [as NAME]] [open|confirm] [LIFE]`: `ok TEXT`, one use, LIFE
  * seconds, a person shows it; confirmed or not as the host setting
- * `invite/confirm` says, unless told. `remove invite`: every one ended.
+ * `invite/confirm` says, unless told. `remove invite`: every one ended that nobody
+ * joined by. A device still asking by one that lets it in no more is told why (sec 2189).
  * `remove invite CODE|ID` ends one, sec 1897: the code as it was made, or the name
  * `list invite open [FROM]` gives it, `ok TOTAL ROW...`, a row
  * `ID,EXPIRES,open|waits|granted,kept|-,MACHINE|-,DEVICE|-`.
  * `get invite`: `ok N` open. `list invite`: `ok N KEY ...`, the devices waiting.
  * `grant invite KEY` lets one in, and `remove invite KEY` turns it away.
  * `get join`: `ok asking` while an invite's ask is out, `ok refused WHY` once its host
- * said why it would not, `ok unanswered` once it lapsed unanswered, or `ok idle`. */
+ * said why it would not or this one why the card would not do, `ok unanswered` once it
+ * lapsed unanswered, or `ok idle`. */
 static int program_ok(const uint8_t *w, size_t n)
 {
 	size_t i;
@@ -25817,7 +25837,7 @@ static int invite_id(const fzn_invite_open_t *r, char hex[2u * INVITE_ID_LEN + 1
 
 static int invite_is_open(const fzn_invite_open_t *r, uint64_t now)
 {
-	return r->used && !r->claimed && r->expires_at > now;
+	return r->used && !r->ended && !r->claimed && r->expires_at > now;
 }
 
 /* `list invite open [FROM]`, the invites nobody has used. */
@@ -25868,7 +25888,7 @@ static size_t invite_end(const uint8_t *w, size_t w_len, char *reply, size_t cap
 		kept = r->kept;
 		say(FZN_ENTRY_NOTE, "node/invite", "the invite %s%s%s is ended unused", id, r->machine[0] ? " for the machine " : "",
 		    r->machine);
-		fzn_wipe(r, sizeof(*r));
+		fzn_invite_end(r, now);
 		fzn_wipe(&in, sizeof(in));
 		if (kept)
 			kept_invites_write();
@@ -25970,7 +25990,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			if (request->parsed == FZN_VERB_GRANT)
 				r->approved = 1;
 			else
-				fzn_wipe(r, sizeof(*r));
+				fzn_invite_end(r, now);
 			if (on_disk)
 				kept_invites_write();
 		}

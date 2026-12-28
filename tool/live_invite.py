@@ -140,6 +140,17 @@ def main(argv):
 			if got.startswith("ok root"):
 				raise failed("%s: %s reads R's setting: %r" % (what, who, got))
 
+		def told_no(who, words, what):
+			"""`who`'s asking ended with what the host said, sec 2189, not its quarter of an hour."""
+			until = time.monotonic() + SETTLE_S
+			while True:
+				got = ask(socks[who], "get join")
+				if got.startswith("ok refused ") and words in got:
+					return
+				if time.monotonic() > until or not got.startswith("ok asking"):
+					raise failed("%s: %s asks by it, and `get join` says %r" % (what, who, got))
+				time.sleep(0.3)
+
 		try:
 			for d in dirs.values():
 				os.mkdir(d)
@@ -206,24 +217,26 @@ def main(argv):
 			# c: ONE USE.
 			key_e = key_of("e")
 			expect(socks["e"], "e", "add join " + first, "ok asking")
+			told_no("e", "used by another device", "c")
 			stays_out("e", key_e, "c")
-			expect(socks["e"], "e", "get join", "ok asking")
-			print("livecheck: c: E, told the used code, joined nothing")
+			print("livecheck: c: E, told the used code, joined nothing, and heard why")
 
 			# d: LAPSED.
 			key_f = key_of("f")
 			lapsed = code("add invite delegable 1")
 			time.sleep(1.5)
 			expect(socks["f"], "f", "add join " + lapsed, "ok asking")
+			told_no("f", "past its time", "d")
 			stays_out("f", key_f, "d")
-			print("livecheck: d: F, told a lapsed code, joined nothing")
+			print("livecheck: d: F, told a lapsed code, joined nothing, and heard why")
 
 			# e: ENDED.
 			ended = code()
 			expect(socks["r"], "r", "remove invite", "ok 1")
 			expect(socks["f"], "f", "add join " + ended, "ok asking")
+			told_no("f", "was ended there", "e")
 			stays_out("f", key_f, "e")
-			print("livecheck: e: F, told a code ended, joined nothing")
+			print("livecheck: e: F, told a code ended, joined nothing, and heard why")
 
 			# f: THE WRONG HOST. R pairs it, and the card is no use to G.
 			key_g = key_of("g")
@@ -258,6 +271,7 @@ def main(argv):
 			if paired(key_f):
 				raise failed("h: R paired F with nobody's word")
 			expect(socks["r"], "r", "remove invite " + key_f, "ok")
+			told_no("f", "said no to this device", "h")
 			stays_out("f", key_f, "h")
 			expect(socks["r"], "r", "set setting host invite/confirm 1", "ok")
 			# THE SECOND ROUND IN BINARY, sec 1250: the code, F waiting as a
