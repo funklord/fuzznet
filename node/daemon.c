@@ -70558,6 +70558,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		}
 	}
 
+	/* A NAME BOTH HAVE IS THE NODE'S, so its own procedure is never called: a node's names grow. */
+	for (size_t at = 0; daemon_ext && daemon_ext->procedures && at < daemon_ext->n_procedures; at++) {
+		const char *own = daemon_ext->procedures[at].name;
+
+		if (own && procedure_of((const uint8_t *)own, strlen(own)) != &daemon_ext->procedures[at])
+			say(FZN_ENTRY_WARNING, "node", "this program's procedure `%s` is never called: the node has one "
+			    "of that name, or the program two", own);
+	}
 	{
 		const char *name = preset_named ? preset_named : daemon_ext ? daemon_ext->preset : NULL;
 

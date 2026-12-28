@@ -253,7 +253,9 @@ typedef struct fzn_daemon_ext {
 	                     const fzn_request_t *request, char *reply, size_t cap);
 	/* ITS PROCEDURES, sec 853: what fuzznet calls by name, from this
 	 * host's clients (`rrpc NAME ARGS`) and from the estate's other hosts
-	 * (`rrpc NAME at HOST ARGS` there). NULL and 0 for none. */
+	 * (`rrpc NAME at HOST ARGS` there). NULL and 0 for none. A name the node
+	 * has itself is the node's (`builtin_procedures`), said at the start: give
+	 * them a word of the program's own. */
 	const struct fzn_daemon_procedure *procedures;
 	size_t n_procedures;
 	/* ITS PROFILE, sec 908: a preset's name (`node/presets.h`), NULL for none,
