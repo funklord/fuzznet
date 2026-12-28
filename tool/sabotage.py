@@ -29160,8 +29160,8 @@ SABOTAGES = [
 	(
 		"sticker-picker-never-drawn",
 		"gui/sticker_picker_view.cpp",
-		"\t\t\tif (!r.pixmap.isNull()) {\n\t\t\t\titem->setIcon(QIcon(r.pixmap));\n",
-		"\t\t\tif (0 && !r.pixmap.isNull()) {\n\t\t\t\titem->setIcon(QIcon(r.pixmap));\n",
+		"\t\t\tif (!r.pixmap.isNull()) {\n\t\t\t\tconst bool moves",
+		"\t\t\tif (0 && !r.pixmap.isNull()) {\n\t\t\t\tconst bool moves",
 		"a sticker the node renders is shown as words only -- secs 1141, 1151",
 	),
 	(
@@ -45153,6 +45153,20 @@ SABOTAGES = [
 		"\tif (!m_form->isHidden()) {\n",
 		"\tif (0) {\n",
 		"a login over makes the form of another machine its own, and what was typed goes -- sec 2199",
+	),
+	(
+		"gui-stickers-drawn-in-one-go",
+		"gui/sticker_picker_view.cpp",
+		"\t\tif (spent.elapsed() >= DRAW_MS) {\n",
+		"\t\tif (0) {\n",
+		"the window waits for every picture of a pack in one go -- sec 2199",
+	),
+	(
+		"gui-stickers-drawn-at-each-look",
+		"gui/sticker_picker_view.cpp",
+		"\t\t\tm_drawings->at.insert(pack, kept.take(pack));\n",
+		"\t\t\t(void)0;\n",
+		"every picture is asked for again at each refresh -- sec 2199",
 	),
 ]
 

@@ -76,7 +76,9 @@ public:
 	 * where `on_words` must answer before the pick returns. Set, it wins
 	 * over `on_words` and the picker's own row. */
 	/* A PACK'S ART DRAWN WHEN ITS TAB IS SHOWN (sec 1547), not every
-	 * pack's at each refresh. How many stickers were drawn by this look. */
+	 * pack's at each refresh. How many stickers were drawn by this look: as
+	 * many as DRAW_MS holds, one at least, and the rest from the event loop
+	 * (sec 2199), `drawing` until then. */
 	/* THE PACK SHOWN BY ITS ROOT (sec 1562), 64 hex digits, as a search
 	 * hit names one: its tab brought forward. Whether it is kept here. */
 	/* EACH ACT'S OUTCOME told to the host (sec 1567), a line at a time --
@@ -89,6 +91,7 @@ public:
 	 * staged copy, removed after. Whether it was written. */
 	bool save_pack(int pack, const QString &path);
 	int draw_shown();
+	bool drawing() const;
 	void on_pick_words(std::function<void(const QByteArray &pack, quint64 id, int limit, const QString &what)> pick);
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click:
@@ -157,6 +160,12 @@ private:
 	struct sounds;
 	sounds *m_sounds;
 	class QTimer *m_play = nullptr;
+	/* EACH STICKER'S PICTURE as it was drawn, by its pack and id, so that a
+	 * refresh, which makes the rows anew, asks for none again (sec 2199). */
+	struct drawings;
+	drawings *m_drawings;
+	class QTimer *m_draw = nullptr;
+	void show_drawing(QListWidgetItem *item) const;
 	QListWidgetItem *m_playing = nullptr;
 
 	QTabWidget *m_tabs;

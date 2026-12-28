@@ -111124,6 +111124,22 @@ in Contacts went into a password's field; it does so now only from inside its ow
 And a form open for another machine was made this one's, with what was typed in it gone; it stays, and
 says that the login is over.
 
+**What: the sticker picker asks for a pack's pictures from the event loop** (`gui/sticker_picker_view`):
+50 ms of them in one go, one at least, then as long a pause; and a picture once drawn is kept by its
+pack and id, so that a refresh, which makes the rows anew, asks for none again.
+
+**Measured,** offscreen with a node made slow, a pack of 100 stickers, questions asked and how long
+`refresh()` held the window:
+
+| an answer takes | first look, before | first look, now | each look after, before | each look after, now |
+|---|---|---|---|---|
+| 0 ms | 107, 43 ms | 107, 36 ms | 107, 35 ms | 7, 3 ms |
+| 20 ms | 107, 2.2 s | 10, 0.2 s | 107, 2.2 s | 7, 0.14 s |
+| 100 ms | 107, 10.8 s | 8, 0.8 s | 107, 10.8 s | 7, 0.7 s |
+
+Of the pictures drawn afterwards the longest hold was one answer at 100 ms, and three at 20 ms. The
+seven left are the lists, twenty stickers to a page.
+
 *Rejected:* **the last row's neighbour**, as a file manager has it after a deletion: the person has
 seen what they deleted go, and has not seen this. Where the act was their own, as Mark done, the next
 one does come. **Asking before each act**: a question answered every day is read by nobody.
@@ -111143,3 +111159,12 @@ behind it, and closes the page under it. Sabotage: `gui-typed-key-over-row`,
 `gui-catalog-restores-the-next`, `gui-catalog-watch-words-old`.
 Of the keys: `connect_view_test`, with a field of another page in the same window. Sabotage:
 `gui-login-over-takes-keys`, `gui-login-over-clears-form`.
+Of the pictures: `sticker_picker_view_test`, with a node made slow. Sabotage:
+`gui-stickers-drawn-in-one-go`, `gui-stickers-drawn-at-each-look`.
+
+**Left:** "Cancel adding" names no file to the node, which cancels the one it is at, so one that ends
+between the question and the cancel still loses the next: the jobs line would have to carry an id. A
+picker's lists, a job line for each device in `gui/work_view` and up to five shared collections in
+`gui/contacts_view` are still asked for one after another on the window's thread, a few answers at each
+look. No menu or dialog on the stack has a parent in the views read; Qt's own file dialogs return
+nothing when the page behind them closes, which `catalog_view_test` holds.

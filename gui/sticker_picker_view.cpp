@@ -34,6 +34,7 @@ extern "C" {
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QHash>
 #include <QTabWidget>
 #include <QElapsedTimer>
@@ -66,6 +67,18 @@ extern "C" {
 #define PLAY_LOOPS 3
 #define PLAY_FRAME_MS 40
 
+/* HOW LONG THE PICTURES ASKED FOR IN ONE GO may hold the window. */
+#define DRAW_MS 50
+
+struct fzn_sticker_picker_view::drawings {
+	struct one {
+		QIcon icon;
+		QByteArray moving; /* its bytes, where it moves */
+		uint8_t format;
+	};
+	QHash<QByteArray, QHash<quint64, one>> at; /* by pack, then id */
+};
+
 struct fzn_sticker_picker_view::sounds {
 	QElapsedTimer playing_for;
 	QIcon still;
@@ -87,11 +100,14 @@ static QString said(const char *text, size_t len)
 
 fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                                  QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_sounds(new sounds)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_sounds(new sounds), m_drawings(new drawings)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_tabs = new QTabWidget(this);
+	m_draw = new QTimer(this);
+	m_draw->setSingleShot(true);
+	connect(m_draw, &QTimer::timeout, [this]() { (void)draw_shown(); });
 	connect(m_tabs, &QTabWidget::currentChanged, [this](int) { (void)draw_shown(); });
 	m_tabs->setAccessibleName(tr("Sticker packs"));
 	/* FINDING A STICKER, sec 1298: by the words its pack gives it, every
@@ -207,6 +223,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 fzn_sticker_picker_view::~fzn_sticker_picker_view()
 {
 	delete m_sounds;
+	delete m_drawings;
 	delete m_rpc;
 }
 
@@ -242,10 +259,33 @@ void fzn_sticker_picker_view::on_pick(std::function<void(const QString &)> pick)
 /* THE SHOWN TAB'S STICKERS DRAWN, each once (sec 1547): a picker with
  * many packs fetched and rendered every pack's art at each refresh, and
  * opened slowly (fuzzypickles' 0955Z item 4). */
+bool fzn_sticker_picker_view::drawing() const { return m_draw->isActive(); }
+
+/* THE PICTURE DRAWN BEFORE, put on its row made anew. */
+void fzn_sticker_picker_view::show_drawing(QListWidgetItem *item) const
+{
+	const auto pack = m_drawings->at.constFind(item->data(ROLE_PACK).toByteArray());
+
+	if (pack == m_drawings->at.constEnd() || !pack->contains(item->data(ROLE_ID).toULongLong()))
+		return;
+	const drawings::one was = pack->value(item->data(ROLE_ID).toULongLong());
+
+	item->setIcon(was.icon);
+	item->setData(ROLE_DRAWN, true);
+	if (!was.moving.isEmpty()) {
+		item->setData(ROLE_MOVING, was.moving);
+		item->setData(ROLE_MOVING_FORMAT, (int)was.format);
+	}
+}
+
 int fzn_sticker_picker_view::draw_shown()
 {
 	auto *list = qobject_cast<QListWidget *>(m_tabs->currentWidget());
+	QElapsedTimer spent;
 	int drawn_now = 0;
+
+	m_draw->stop();
+	spent.start();
 
 	for (int i = 0; list && i < list->count(); i++) {
 		QListWidgetItem *item = list->item(i);
@@ -256,6 +296,17 @@ int fzn_sticker_picker_view::draw_shown()
 
 		if (pack.size() != 64 || item->data(ROLE_ART_TRIED).toBool() || !item->icon().isNull())
 			continue;
+		/* DRAWN IN ANOTHER TAB, as Recent's are. */
+		show_drawing(item);
+		if (!item->icon().isNull())
+			continue;
+		/* THE REST LATER, sec 2199: a question to the node for each sticker of
+		 * the pack held the window for them all, at every refresh. As long a
+		 * pause as this took, so the person has half of the time at worst. */
+		if (spent.elapsed() >= DRAW_MS) {
+			m_draw->start((int)qMin<qint64>(spent.elapsed(), 500));
+			break;
+		}
 		item->setData(ROLE_ART_TRIED, true);
 		/* DRAWN BY THE RENDERER, Lottie included where thorvg is built in
 		 * (sec 1151), named otherwise. */
@@ -264,13 +315,12 @@ int fzn_sticker_picker_view::draw_shown()
 		    == FZN_RPC_OK) {
 			const fzn_sticker_render_result r = fzn_sticker_render_art(art, art_len, format, QSize(64, 64));
 			if (!r.pixmap.isNull()) {
-				item->setIcon(QIcon(r.pixmap));
-				item->setData(ROLE_DRAWN, true);
+				const bool moves = fzn_sticker_render_frames(art, art_len, format) > 1;
+
+				m_drawings->at[pack].insert(item->data(ROLE_ID).toULongLong(),
+				                            { QIcon(r.pixmap), moves ? QByteArray((const char *)art, (int)art_len) : QByteArray(), format });
+				show_drawing(item);
 				drawn_now++;
-				if (fzn_sticker_render_frames(art, art_len, format) > 1) {
-					item->setData(ROLE_MOVING, QByteArray((const char *)art, (int)art_len));
-					item->setData(ROLE_MOVING_FORMAT, (int)format);
-				}
 			}
 		}
 		free(art);
@@ -291,6 +341,9 @@ bool fzn_sticker_picker_view::refresh()
 		return m_rpc->c.answered;
 	}
 	rest(); /* the items are about to go */
+	/* DRAWN ONCE, AT THE END: each tab made is the one shown for a moment. */
+	const QSignalBlocker quiet(m_tabs);
+
 	/* THE PACK CHOSEN KEPT ACROSS A REFRESH (sec 1567), by its root: the
 	 * tabs are made again, and a poll would put the person back on Recent. */
 	const QByteArray was = m_tabs->currentWidget() ? m_tabs->currentWidget()->property("pack").toByteArray()
@@ -300,10 +353,17 @@ bool fzn_sticker_picker_view::refresh()
 		m_tabs->removeTab(0);
 		delete w;
 	}
+	/* A PACK LET GO takes its pictures with it. */
+	QHash<QByteArray, QHash<quint64, drawings::one>> kept;
+
+	kept.swap(m_drawings->at);
 	for (p = 0; p < packs.count; p++) {
 		char hex[65];
 		fzn_hex_encode(packs.entries[p].root, 32, hex);
 		const QByteArray pack(hex, 64);
+
+		if (kept.contains(pack))
+			m_drawings->at.insert(pack, kept.take(pack));
 		auto *list = new QListWidget;
 		list->setViewMode(QListView::IconMode);
 		list->setIconSize(QSize(64, 64));
@@ -322,6 +382,7 @@ bool fzn_sticker_picker_view::refresh()
 				item->setData(ROLE_LIMIT, (int)s->text_limit);
 				item->setData(ROLE_DESCRIPTION, said(s->description, s->description_len));
 				item->setData(ROLE_FLAGS, (int)s->flags);
+				show_drawing(item);
 			}
 		}
 		connect(list, &QListWidget::itemActivated, [this](QListWidgetItem *item) {

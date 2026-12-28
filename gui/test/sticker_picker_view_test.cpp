@@ -22,6 +22,7 @@
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QTabWidget>
+#include <QThread>
 #include <QPushButton>
 #include <QTimer>
 #include <QLineEdit>
@@ -52,7 +53,7 @@ static void emit_return(QLineEdit *e) { e->returnPressed(); }
 #define REF "fzn:sticker/" PACK "/0000000000000000000000000000000000000000000000000000000000000002/4096/7"
 #define REF8 "fzn:sticker/" PACK "/0000000000000000000000000000000000000000000000000000000000000002/4096/8"
 
-static int silent, let_go, art_asked, sound_asked, silent_asked;
+static int silent, let_go, slow_ms, none_recent, art_asked, sound_asked, silent_asked;
 /* A SECOND PACK, kept since, listed before the first (sec 2025). */
 static int acorns;
 
@@ -109,6 +110,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 0 " PACK ",4096,waves,1,user\n");
 	/* SENT LATELY, sec 1317: thumbs up, then waving, then one of a pack
 	 * not kept here. */
+	if (!strcmp(line, "list sticker recent") && none_recent)
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list sticker recent"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 " PACK ",8,thumbs%%20up " PACK ",7,waving %064d,3,elsewhere\n", 0);
@@ -129,6 +132,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, DRAW, sizeof DRAW - 1)) {
 		QImage one(1, 1, QImage::Format_ARGB32);
 		art_asked++;
+		QThread::msleep((unsigned long)slow_ms);
 		one.fill(Qt::red);
 		if (!one.save(QString::fromUtf8(line + sizeof DRAW - 1), "PNG"))
 			return (size_t)snprintf(reply, cap, "error could not write\n");
@@ -502,6 +506,16 @@ static void test_the_test_set_draws(void)
 	CHECK(moving == 12, "a sticker of the test set did not move");
 }
 
+/* THE PICTURES STILL TO COME, waited for no longer than ten seconds. */
+static void drawn_all(fzn_sticker_picker_view &v)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v.drawing() && t.elapsed() < 10000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents | QEventLoop::AllEvents, 50);
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -522,17 +536,42 @@ int main(int argc, char **argv)
 #else
 	const char *dancing = "  dancing";
 #endif
-	/* DRAWN WHEN ITS TAB IS SHOWN (sec 1547): the one pack is the tab
-	 * shown, so drawn at the refresh; looked at again, or shown again, its
+	/* DRAWN WHEN ITS TAB IS SHOWN (sec 1547): the one pack's is here; looked at again, or shown again, its
 	 * art is asked no more. (One pack here: a second staying undrawn
 	 * while not shown is not this fixture's to show.) */
 	CHECK(v.refresh(), "fixture: the picker refreshed");
+	if (auto *tabs = v.findChild<QTabWidget *>())
+		tabs->setCurrentIndex(tabs->count() - 1); /* past Recent, sec 2199 */
+	drawn_all(v);
 	{
 		const int asked = art_asked;
 		QTabWidget *tabs = v.findChild<QTabWidget *>();
 		if (tabs)
 			tabs->setCurrentIndex(tabs->currentIndex());
 		CHECK(v.draw_shown() == 0 && art_asked == asked, "a pack's art was asked again once drawn");
+	}
+	drawn_all(v);
+	/* READ AGAIN by the host, sec 2199: the rows are new, and no picture is asked
+	 * for that was drawn before. */
+	{
+		const int asked = art_asked;
+
+		CHECK(v.refresh() && art_asked == asked && v.shown().value(1) == "  waving [drawn]", "a refresh asked for a picture again");
+		drawn_all(v);
+	}
+	/* A NODE SLOW TO ANSWER, sec 2199: the window waits for one picture, and the
+	 * rest come from the event loop. */
+	{
+		fzn_sticker_picker_view slow(node, nullptr);
+
+		none_recent = 1;
+		slow_ms = 120;
+		CHECK(slow.refresh() && slow.drawing() && slow.shown() == QStringList({ "waves", "  waving [drawn]", "  thumbs up", "  dancing" }),
+		      "every picture of the pack was waited for in one go");
+		slow_ms = 0;
+		none_recent = 0;
+		drawn_all(slow);
+		CHECK(slow.shown().value(3) == dancing, "the rest of the pack was not drawn after");
 	}
 	CHECK(v.shown() == QStringList({ "waves", "  waving [drawn]", "  thumbs up", dancing }),
 	      "the pack was not a tab with its stickers, the drawn ones drawn and the other named");
