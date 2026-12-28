@@ -6,7 +6,7 @@ holding D's image, straight on R's UDP port as a client on a host would, or thro
 a bridge over 51-byte units as a radio.
 
     a  D says something, no call: R's extension says it back, in the session
-    b  R speaks first: `ring` says a word before it answers
+    b  R speaks first: `chime` says a word before it answers
     c  a rule says who may speak: `remote/permit/said none` keeps D out, and a rule
        of `member` lets it back
     d  over 51-byte units, through a bridge: R's word finds D on the radio
@@ -83,9 +83,9 @@ def main(argv):
 			print("livecheck: a: said three times over UDP, and said back each time")
 
 			# b: R first.
-			code, said = direct(run, image, port, "ring", "")
+			code, said = direct(run, image, port, "chime", "")
 			if code != 0 or "heard 4 byte(s): ring" not in said or "rung" not in said:
-				raise failed("b: asked to ring, the device said %r (%d)" % (said, code))
+				raise failed("b: asked to chime, the device said %r (%d)" % (said, code))
 			print("livecheck: b: R spoke first, and then answered")
 
 			# c: a rule.
@@ -102,7 +102,7 @@ def main(argv):
 			print("livecheck: c: a rule kept D's word out, and let it back")
 
 			# d: over the radio.
-			code, said, _, _ = on_the_air(run, image, 51, 0.0, "ring", "", port)
+			code, said, _, _ = on_the_air(run, image, 51, 0.0, "chime", "", port)
 			if code != 0 or "heard 4 byte(s): ring" not in said:
 				raise failed("d: over a radio the device said %r (%d)" % (said, code))
 			print("livecheck: d: R's word found D through a bridge, over 51-byte units")

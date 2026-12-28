@@ -576,8 +576,8 @@ static size_t setting(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
 	return 3u + len;
 }
 
-/* SPEAKS FIRST, sec 935: `ring` says `ring` in the caller's session, then answers. */
-static size_t ring(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args,
+/* SPEAKS FIRST, sec 935: `chime` says `ring` in the caller's session, then answers. */
+static size_t chime(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args,
                    size_t args_len, uint8_t *answer, size_t cap)
 {
 	(void)ctx;
@@ -672,7 +672,7 @@ static const fzn_daemon_procedure_t procedures[] = {
 	{ whovisits_name, whovisits, NULL },
 	{ outside_name, outside, "none" },
 	{ echo_name, echo, NULL },
-	{ "ring", ring, NULL },
+	{ "chime", chime, NULL },
 	{ "whoasked", whoasked, NULL },
 	{ "fill", fill, NULL },
 	{ "page", page, NULL },
