@@ -639,18 +639,20 @@ static size_t put_sticker(const fzn_node_stickers_t *st, const uint8_t *w, size_
 	return ok ? save_pack(st, &ref, b.name, b.name_len, reply, cap) : REPLY("error the pack would not be put\n");
 }
 
-/* THE MOST PACKS A COLLECTION LISTS: a setting each, and fzpd's registry
- * held 64. */
-#define SAVED_MAX 256u
 /* A ROW AT ITS LONGEST: an id of 20 digits, a description of 255 bytes all
  * escaped (765, sec 1278), and the box's fourteen numbers (sec 864) --
  * under 900, so one row always fits a page of FZN_REPLY_MAX. */
 #define ROW_MAX 912u
+/* `ok TOTAL FROM` with two numbers of 20 digits, a newline and a NUL. */
+#define SAVED_HEAD_MAX 48u
 
+/* The saved packs' page, sec 2184: every one counted, the rows from `from`
+ * on written while they fit in `room`. */
 struct listing {
 	const fzn_node_stickers_t *st;
-	char (*rows)[ROW_MAX];
-	size_t count, cap;
+	char *rows;
+	size_t from, count, len, room;
+	int full;
 };
 
 /* A PAGE of `rows`, `total` of them, from `from`: `ok TOTAL FROM ROW ...`
@@ -705,19 +707,23 @@ static void list_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 {
 	struct listing *l = ctx;
 	fzn_node_file_ref_t ref;
-	char name[FZN_SETTING_VALUE_MAX], root_hex[2u * FZN_BLOB_HASH_LEN + 1u];
+	char name[FZN_SETTING_VALUE_MAX], root_hex[2u * FZN_BLOB_HASH_LEN + 1u], row[ROW_MAX];
 	int held, estate, k;
 
-	if (l->count == l->cap)
-		return;
 	(void)rank;
 	if (!saved_pack(l->st, s, &ref, name, sizeof(name), &held, &estate))
 		return;
 	hex_of(ref.root, FZN_BLOB_HASH_LEN, root_hex);
-	k = snprintf(l->rows[l->count], ROW_MAX, "%s,%llu,%s,%d,%s", root_hex,
-	             (unsigned long long)ref.length, name, held, estate ? "estate" : "host");
-	if (k > 0 && (size_t)k < ROW_MAX)
-		l->count++;
+	k = snprintf(row, sizeof(row), " %s,%llu,%s,%d,%s", root_hex, (unsigned long long)ref.length, name, held,
+	             estate ? "estate" : "host");
+	if (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)
+		return;
+	if ((size_t)k > l->room - l->len) {
+		l->full = 1;
+		return;
+	}
+	memcpy(l->rows + l->len, row, (size_t)k);
+	l->len += (size_t)k;
 }
 
 struct packs_walk {
@@ -762,16 +768,17 @@ int fzn_node_stickers_each(const fzn_node_stickers_t *st,
 
 static size_t list_saved(const fzn_node_stickers_t *st, size_t from, char *reply, size_t cap)
 {
-	static char rows[SAVED_MAX][ROW_MAX];
+	char rows[FZN_REPLY_MAX];
 	struct listing l;
 
 	memset(&l, 0, sizeof(l));
 	l.st = st;
 	l.rows = rows;
-	l.cap = SAVED_MAX;
+	l.from = from;
+	l.room = cap <= SAVED_HEAD_MAX ? 0u : cap - SAVED_HEAD_MAX < sizeof(rows) ? cap - SAVED_HEAD_MAX : sizeof(rows);
 	if (fzn_node_settings_each(st->settings, list_one, &l) != FZN_NODE_SETTINGS_OK)
 		return REPLY("error the settings would not list\n");
-	return page(rows, l.count, from, reply, cap);
+	return REPLY("ok %zu %zu%.*s\n", l.count, from, (int)l.len, rows);
 }
 
 static size_t list_pack(const fzn_node_stickers_t *st, const fzn_node_file_ref_t *ref,

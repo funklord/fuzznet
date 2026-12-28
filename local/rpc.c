@@ -16706,7 +16706,8 @@ static int sticker_list_row(void *ctx, const char *w, size_t w_len) {
 static int node_sticker_list(fzn_rpc_t *c, fzn_rpc_sticker_packs_t *out) {
 	struct packs_rows rows = {out, 0};
 	size_t total = 0;
-	const int rc = node_pages(c, "sticker", 7, sticker_list_row, &rows, &total);
+	/* AS MANY PAGES AS THERE ARE (sec 2184): ten packs to one, or one of a long name. */
+	const int rc = node_pages_bounded(c, "sticker", 7, sticker_list_row, &rows, &total, 1u << 24);
 	if (rc != FZN_RPC_OK) return rc;
 	return out->count == total ? FZN_RPC_OK : unreadable(c);
 }
@@ -16804,7 +16805,7 @@ static int node_sticker_items(fzn_rpc_t *c, const char *pack, size_t pack_len,
 	char what[8 + 144 + 1];
 	const int what_len = snprintf(what, sizeof what, "sticker %.*s", (int)pack_len, pack);
 	size_t total = 0;
-	const int rc = node_pages(c, what, (size_t)what_len, sticker_item_row, out, &total);
+	const int rc = node_pages_bounded(c, what, (size_t)what_len, sticker_item_row, out, &total, 1u << 24);
 	if (rc != FZN_RPC_OK) return rc;
 	if (out->overflow)
 		return fail(c, FZN_RPC_ERR_BUFFER_TOO_SMALL, "that pack holds more stickers than this client lists");

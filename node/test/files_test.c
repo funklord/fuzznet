@@ -1489,7 +1489,7 @@ static struct cell {
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	size_t value_len;
 	int set;
-} cells[8];
+} cells[320];
 
 static struct cell *cell_of(fzn_scope_t scope, const uint8_t *about, const uint8_t *key, size_t key_len)
 {
@@ -1854,6 +1854,67 @@ static void test_a_large_pack_reads_only_what_is_asked(fzn_node_files_t *files, 
 	              && access(out, F_OK) != 0,
 	      "a sticker's damaged art was written out");
 	(void)fzn_node_files_remove(files, apart.ref.root);
+}
+
+/* EVERY PACK KEPT IS LISTED, sec 2184: three hundred, a page at a time, each
+ * once and the total true on every page. The list ended at 256 and said so many. */
+static void test_every_pack_kept_is_listed(fzn_node_files_t *files)
+{
+	static uint8_t estate[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN], seen[300];
+	static fzn_node_settings_t ns;
+	static char reply[FZN_REPLY_MAX + 2u];
+	fzn_node_stickers_t st;
+	char arg[80], value[400], root[65];
+	size_t i, from = 0, pages, total = 0, start = 0, once = 0;
+
+	memset(cells, 0, sizeof(cells));
+	memset(seen, 0, sizeof(seen));
+	memset(estate, 0xe5, sizeof(estate));
+	memset(host, 0x40, sizeof(host));
+	ns.estate = estate;
+	memset(&st, 0, sizeof(st));
+	st.files = files;
+	st.settings = &ns;
+	st.host = host;
+	st.hash = &HASH;
+	for (i = 0; i < 300u; i++) {
+		(void)snprintf(root, sizeof(root), "%016zx%048d", i + 1u, 0);
+		/* A REFERENCE of 144 digits: the root, a key and a length. */
+		(void)snprintf(value, sizeof(value), "%s%064d%016x pack%%20%0*zu", root, 0, 4096u, (int)(i * 37u % 100u) + 1, i);
+		(void)snprintf(arg, sizeof(arg), "sticker/%.56s", root);
+		CHECK(fzn_node_settings_write(&ns, FZN_SCOPE_ESTATE, estate, (const uint8_t *)arg, strlen(arg), 1,
+		                              (const uint8_t *)value, strlen(value))
+		              == FZN_NODE_SETTINGS_OK,
+		      "fixture: a pack kept");
+	}
+	for (pages = 0; pages < 301u; pages++) {
+		const char *at = reply;
+		int n = 0;
+
+		(void)snprintf(arg, sizeof(arg), "sticker %zu", from);
+		if (!said_stickers(&st, FZN_VERB_LIST, arg, reply, FZN_REPLY_MAX)
+		    || sscanf(reply, "ok %zu %zu%n", &total, &start, &n) != 2 || total != 300u || start != from)
+			break;
+		for (at += n; *at == ' '; from++) {
+			char head[17];
+			unsigned long which;
+
+			(void)snprintf(head, sizeof(head), "%.16s", at + 1u);
+			which = strtoul(head, NULL, 16);
+
+			/* IN THE ORDER KEPT: a short row after one too long for the page waits. */
+			if (which == from + 1u && !seen[which - 1u]++)
+				once++;
+			at += strcspn(at + 1u, " \n") + 1u;
+		}
+		if (from >= total || from == start)
+			break;
+	}
+	CHECK(total == 300u && from == 300u && once == 300u && pages > 20u,
+	      "three hundred packs kept were not listed, each once, a page at a time");
+	CHECK(said_stickers(&st, FZN_VERB_LIST, "sticker 300", reply, FZN_REPLY_MAX) && !strcmp(reply, "ok 300 300\n"),
+	      "a page past the last pack was not empty");
+	memset(cells, 0, sizeof(cells));
 }
 
 /* A PACK FILE KEPT BY ITS BYTES, sec 1278: put by path twice, one root;
@@ -3035,6 +3096,7 @@ int main(void)
 		test_a_large_pack_reads_only_what_is_asked(&F, dir);
 		test_a_key_from_the_content(&F);
 		test_a_pack_file_is_kept_by_its_bytes(&F);
+		test_every_pack_kept_is_listed(&F);
 #endif
 		test_as_many_wanted_as_asked_for();
 		(void)fzn_node_files_remove(&F, stepped.root);

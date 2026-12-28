@@ -48244,7 +48244,7 @@ sticker PACK [FROM]` answer `ok TOTAL FROM ROW ...`, with as many rows as
 fit one reply from the FROMth. A FROM is at most ten digits and a PACK 64
 or 144 hex, so one word cannot be both. Rows are made first and paged
 after:
-- a collection up to 256 packs;
+- a collection up to 256 packs (any number since sec 2184);
 - a row up to 320 bytes, since a description of 96 bytes escapes to as
   many as 288.
 
@@ -110001,3 +110001,21 @@ the two: the root was no longer the one being kept, and sec 2169's note of it wa
 **Tests.** `live_keep.py`, now with the catalogue's rows moved as each fetch begins, and g2: a tune and
 its lyrics that stand still with their only host off, set aside, land after a start and are linked.
 Sabotage: three entries.
+
+### Every sticker pack kept is listed (sec 2184)
+
+**Why.** `list sticker [FROM]` made its rows first and paged after (sec 684), 256 of them, and gave
+256 as the total: a pack past them was in the search and in no list, and nothing said so. A client
+reading the text asked for 64 pages at most and then refused the whole list, so a few hundred packs
+with long names were a picker with none. The binary list (sec 1172) had neither limit.
+
+**A page is written as the packs are walked**: every one is counted, those from FROM on are written
+while they fit, and nothing is kept between. The client reads as many pages as there are, and for the
+stickers of a pack too.
+
+**Measured** on the NAS, loaded, three hundred packs of ten stickers: the whole text list 0.8 s in
+thirty pages, each walking every pack; the stickers of each pack after it 0.7 s, which is what the
+picker waits for when it is opened, about 2 ms a pack.
+
+**Tests.** `files_test`: three hundred packs, their names of every length, each once and in order, the
+total on every page. `sticker_picker_view_test`: seven hundred, each a tab. Sabotage: three entries.

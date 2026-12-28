@@ -4765,6 +4765,27 @@ SABOTAGES = [
 		"live_keep g2: and one that landed after this host was started again -- sec 2184",
 	),
 	(
+		"stickers-listed-to-256",
+		"node/stickers.c",
+		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",
+		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count == 256u || l->count++ < l->from || l->full)\n",
+		"packs kept past 256 are listed nowhere, and the total says there are none; files_test -- sec 2184",
+	),
+	(
+		"stickers-page-goes-on-past-its-end",
+		"node/stickers.c",
+		"\t\tl->full = 1;\n",
+		"",
+		"a pack too long for the page is passed over by a shorter one after it; files_test -- sec 2184",
+	),
+	(
+		"stickers-read-64-pages",
+		"local/rpc.c",
+		"sticker_list_row, &rows, &total, 1u << 24);",
+		"sticker_list_row, &rows, &total, 64u);",
+		"past 64 pages of packs the picker shows none at all; sticker_picker_view_test -- sec 2184",
+	),
+	(
 		"export-page-read-again",
 		"node/notes.c",
 		"\trows = e->rows;\n\tcount = e->count;\n",

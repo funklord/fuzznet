@@ -87,6 +87,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	/* SEVEN HUNDRED PACKS, ten to a page, each empty (sec 2184). */
+	if (acorns == 3 && !strncmp(line, "list sticker ", 13) && strlen(line) < 20) {
+		const int from = atoi(line + 13);
+		size_t n = (size_t)snprintf(reply, cap, "ok 700 %d", from);
+
+		for (int i = from; i < 700 && i < from + 10; i++)
+			n += (size_t)snprintf(reply + n, cap - n, " %016x%048d,4096,p%d,1,user", i + 1, 0, i);
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (acorns == 3 && !strncmp(line, "list sticker 0000", 17))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (acorns && !strcmp(line, "list sticker 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 " ACORNS ",4096,%s,1,user " PACK ",4096,waves,1,user\n",
 		                        acorns > 1 ? "rock%20%26%20roll" : "acorns");
@@ -825,6 +836,11 @@ int main(int argc, char **argv)
 					read = bar->child(i)->text(QAccessible::Name);
 			CHECK(read == "rock & roll", "a pack named with \"&\" lost it on its tab");
 		}
+		/* AND EVERY PACK KEPT HAS ITS TAB: past 64 pages of them the whole
+		 * list was refused, and the picker showed none. */
+		acorns = 3;
+		CHECK(tabs && v.refresh() && tabs->count() == 700 && tabs->tabText(699) == "p699",
+		      "seven hundred packs kept were not each a tab");
 		acorns = 0;
 		CHECK(v.refresh() && v.show_pack(QStringLiteral(PACK)), "fixture: waves alone again");
 	}
