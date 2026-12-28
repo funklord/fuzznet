@@ -362,13 +362,14 @@ fzn_notes_err_t fzn_notes_create(const fzn_notes_author_t *author,
                                  const fzn_note_t *fields, uint64_t now_ms,
                                  uint8_t id_out[FZN_TREE_ID_LEN])
 {
-	return fzn_notes_create_dated(author, parent, content_type, fields, now_ms, now_ms, id_out);
+	return fzn_notes_create_dated(author, parent, content_type, fields, now_ms, now_ms, now_ms, id_out);
 }
 
 fzn_notes_err_t fzn_notes_create_dated(const fzn_notes_author_t *author,
                                        const uint8_t parent[FZN_TREE_ID_LEN],
                                        uint16_t content_type, const fzn_note_t *fields,
-                                       uint64_t created_at_ms, uint64_t now_ms,
+                                       uint64_t created_at_ms, uint64_t edited_at_ms,
+                                       uint64_t now_ms,
                                        uint8_t id_out[FZN_TREE_ID_LEN])
 {
 	fzn_note_meta_t meta;
@@ -396,7 +397,7 @@ fzn_notes_err_t fzn_notes_create_dated(const fzn_notes_author_t *author,
 	meta.flags = fields->flags;
 	meta.colour = fields->colour;
 	meta.created_at_ms = created_at_ms ? created_at_ms : now_ms;
-	meta.edited_at_ms = now_ms;
+	meta.edited_at_ms = edited_at_ms && edited_at_ms < now_ms ? edited_at_ms : now_ms;
 	if (!author->rng->fill(author->rng->ctx, id_out, FZN_TREE_ID_LEN))
 		return FZN_NOTES_ERR_BACKEND;
 	/* THE ALL-ZERO ID IS THE ROOT, which is not a node. */

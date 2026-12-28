@@ -4390,7 +4390,7 @@ static size_t beside_bring(void *ctx, const fzn_notes_import_entry_t *e, const u
 		note.text = ref;
 		note.text_len = sizeof(ref);
 		err = fzn_notes_create_dated(b->run->author, id, FZN_NOTE_TYPE_ATTACHMENT, &note, e->created_at_ms,
-		                             b->run->now_ms, child);
+		                             e->edited_at_ms ? e->edited_at_ms : e->created_at_ms, b->run->now_ms, child);
 		fzn_wipe(ref, sizeof(ref));
 		if (err == FZN_NOTES_OK)
 			left -= left != 0u;

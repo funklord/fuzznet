@@ -65,6 +65,7 @@ typedef struct fzn_notes_import_entry {
 	size_t labels_len;
 	uint8_t flags;           /* PINNED, ARCHIVED, TRASHED */
 	uint64_t created_at_ms;  /* 0 when the source did not say */
+	uint64_t edited_at_ms;   /* when it was changed last there, 0 where not said (sec 2195) */
 	uint32_t colour;         /* 0xRRGGBBAA, 0 unset (sec 985) */
 	/* Files the source keeps beside the note, however many, and the names
 	 * of those that have one fit to open: NUL-separated, each a name in

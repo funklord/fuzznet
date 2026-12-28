@@ -1540,7 +1540,7 @@ static struct got {
 	uint8_t title[64], text[64], labels[64];
 	size_t title_len, text_len, labels_len;
 	uint8_t flags;
-	uint64_t created;
+	uint64_t created, edited;
 	uint32_t colour;
 	size_t attachments;
 } got[8];
@@ -1566,6 +1566,7 @@ static int collect(void *ctx, const fzn_notes_import_entry_t *e)
 	memcpy(g->labels, e->labels, g->labels_len);
 	g->flags = e->flags;
 	g->created = e->created_at_ms;
+	g->edited = e->edited_at_ms;
 	g->colour = e->colour;
 	g->attachments = e->attachments;
 	return 0;
@@ -1611,24 +1612,26 @@ static void test_import_parsing(void)
 			uint16_t type;
 			const char *title, *text;
 			size_t labels, files;
-			uint64_t created;
+			uint64_t created, edited;
 		} T[] = {
-			{ "warm socks\n\nmap\n", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "warm socks\n\nmap", 0, 0, 5000 },
-			{ "# Packing\n\nsocks", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "socks", 0, 0, 5000 },
-			{ "# Another\n\nsocks", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "# Another\n\nsocks", 0, 0, 5000 },
+			{ "warm socks\n\nmap\n", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "warm socks\n\nmap", 0, 0, 5000, 0 },
+			{ "# Packing\n\nsocks", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "socks", 0, 0, 5000, 0 },
+			{ "# Another\n\nsocks", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "# Another\n\nsocks", 0, 0, 5000, 0 },
 			{ "\xef\xbb\xbf- [ ] milk\r\n- [x] eggs\r\n", "shop.txt", FZN_NOTE_TYPE_LIST, "shop",
-			  NULL, 0, 0, 5000 },
-			{ "for Sunday\n- [ ] milk\n", "shop.md", FZN_NOTE_TYPE_NOTE, "shop", "for Sunday\n- [ ] milk", 0, 0, 5000 },
+			  NULL, 0, 0, 5000, 0 },
+			{ "for Sunday\n- [ ] milk\n", "shop.md", FZN_NOTE_TYPE_NOTE, "shop", "for Sunday\n- [ ] milk", 0, 0, 5000, 0 },
 			{ "---\ntitle: \"Soup: \\\"red\\\"\"\ncreated: 2023-11-14T22:13:20.123Z\ntags:\n  - home\n  - \"#food\"\npinned: true\n---\n\nbeans\n",
-			  "Soup_ _red_.md", FZN_NOTE_TYPE_NOTE, "Soup: \"red\"", "beans", 9, 0, 1700000000123u },
+			  "Soup_ _red_.md", FZN_NOTE_TYPE_NOTE, "Soup: \"red\"", "beans", 9, 0, 1700000000123u, 0 },
 			{ "---\ntags: [a, b]\naliases: x\n---\nbeans", "s.md", FZN_NOTE_TYPE_NOTE, "s",
-			  "---\ntags: [a, b]\naliases: x\n---\nbeans", 3, 0, 5000 },
-			{ "---\nnot front matter", "s.md", FZN_NOTE_TYPE_NOTE, "s", "---\nnot front matter", 0, 0, 5000 },
+			  "---\ntags: [a, b]\naliases: x\n---\nbeans", 3, 0, 5000, 0 },
+			{ "---\nnot front matter", "s.md", FZN_NOTE_TYPE_NOTE, "s", "---\nnot front matter", 0, 0, 5000, 0 },
 			{ "the hut\n\n![](a%20b.jpg)\n![[c.png]]\n![](https://x.example/y.png)\n", "hut.md", FZN_NOTE_TYPE_NOTE, "hut",
-			  "the hut\n\n![](a%20b.jpg)\n![[c.png]]\n![](https://x.example/y.png)", 0, 2, 5000 },
-			{ "the hut\n\n![](a%20b.jpg)\n", "hut.md", FZN_NOTE_TYPE_NOTE, "hut", "the hut", 0, 1, 5000 },
-			{ "caf\xe9", "l.txt", FZN_NOTE_TYPE_NOTE, "l", "caf\xc3\xa9", 0, 0, 5000 },
-			{ "", "empty.md", FZN_NOTE_TYPE_NOTE, "empty", "", 0, 0, 5000 },
+			  "the hut\n\n![](a%20b.jpg)\n![[c.png]]\n![](https://x.example/y.png)", 0, 2, 5000, 0 },
+			{ "the hut\n\n![](a%20b.jpg)\n", "hut.md", FZN_NOTE_TYPE_NOTE, "hut", "the hut", 0, 1, 5000, 0 },
+			{ "caf\xe9", "l.txt", FZN_NOTE_TYPE_NOTE, "l", "caf\xc3\xa9", 0, 0, 5000, 0 },
+			{ "", "empty.md", FZN_NOTE_TYPE_NOTE, "empty", "", 0, 0, 5000, 0 },
+			{ "---\ncreated: 2023-11-14T22:13:20Z\nupdated: 2023-11-15T22:13:20Z\n---\n\nbeans\n", "s.md", FZN_NOTE_TYPE_NOTE, "s", "beans", 0, 0,
+			  1700000000000u, 1700086400000u },
 		};
 
 		for (i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
@@ -1638,7 +1641,8 @@ static void test_import_parsing(void)
 			const int well = e == FZN_NOTES_OK && got_count == 1u && got[0].type == T[i].type
 			                 && is(got[0].title, got[0].title_len, T[i].title)
 			                 && (!T[i].text || is(got[0].text, got[0].text_len, T[i].text)) && got[0].labels_len == T[i].labels
-			                 && got[0].attachments == T[i].files && got[0].created == T[i].created;
+			                 && got[0].attachments == T[i].files && got[0].created == T[i].created
+			                 && got[0].edited == (T[i].edited ? T[i].edited : 5000u);
 
 			CHECK(well, "a note that is a text file was not read as it stands");
 			if (!well)
@@ -1662,14 +1666,14 @@ static void test_import_parsing(void)
 	reset_collect();
 	CHECK(keep("{\"color\":\"DEFAULT\",\"isTrashed\":false,\"isPinned\":true,"
 	           "\"isArchived\":false,\"textContent\":\"two pints\",\"title\":\"milk\","
-	           "\"createdTimestampUsec\":1700000000123456,"
+	           "\"createdTimestampUsec\":1700000000123456,\"userEditedTimestampUsec\":1700000001000000,"
 	           "\"labels\":[{\"name\":\"home\"},{\"name\":\"dairy\"}]}")
 	              == FZN_NOTES_OK
 	              && got_count == 1u && refusal_count == 0u,
 	      "a Keep note is parsed");
 	CHECK(got[0].type == FZN_NOTE_TYPE_NOTE && is(got[0].title, got[0].title_len, "milk")
 	              && is(got[0].text, got[0].text_len, "two pints")
-	              && got[0].flags == FZN_NOTE_FLAG_PINNED && got[0].created == 1700000000123u,
+	              && got[0].flags == FZN_NOTE_FLAG_PINNED && got[0].created == 1700000000123u && got[0].edited == 1700000001000u,
 	      "with its title, text, pin and creation time");
 	CHECK(got[0].labels_len == 10u && memcmp(got[0].labels, "home\0dairy", 10u) == 0,
 	      "and both its labels, separated as a note's are");
@@ -2211,7 +2215,7 @@ static void test_import_run(void)
 	CHECK(fzn_notes_create(&a, root, FZN_NOTE_TYPE_FOLDER, &note, 1u, run.folder)
 	              == FZN_NOTES_OK,
 	      "fixture: a folder for the import");
-	run.now_ms = 9000u;
+	run.now_ms = 1700000000000u;
 
 	CHECK(fzn_notes_import_keep((const uint8_t *)dated, sizeof(dated) - 1u,
 	                            fzn_notes_import_take, &run, fzn_notes_import_refuse, &run)
@@ -2228,7 +2232,7 @@ static void test_import_run(void)
 		                   sizeof(payload), &note)
 		            == FZN_NOTES_OK
 		    && is(note.title, note.title_len, "dated")
-		    && meta.created_at_ms == 1600000000000u && meta.edited_at_ms == 9000u
+		    && meta.created_at_ms == 1600000000000u && meta.edited_at_ms == 1600000000000u
 		    && memcmp(author_view.nodes[i].parent, run.folder, FZN_TREE_ID_LEN) == 0)
 			found++;
 	CHECK(found == 1u, "the dated note keeps its source's creation time, in the folder");

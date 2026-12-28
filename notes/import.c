@@ -412,6 +412,8 @@ static int note_member(const char *key, size_t len, const situ_view_t *held, voi
 		e->flags |= is_true(held) ? FZN_NOTE_FLAG_TRASHED : 0u;
 	} else if (fzn_json_walk_key_is(key, len, "createdTimestampUsec")) {
 		e->created_at_ms = value_uint(held) / 1000u;
+	} else if (fzn_json_walk_key_is(key, len, "userEditedTimestampUsec")) {
+		e->edited_at_ms = value_uint(held) / 1000u;
 	}
 	k->bad |= r == STR_BAD;
 	k->too_long |= r == STR_LONG;
@@ -652,7 +654,9 @@ static size_t text_front(const uint8_t *s, size_t len, fzn_notes_import_entry_t 
 			else
 				others = 1;
 		} else if ((key == 7u && !memcmp(l, "updated", 7u)) || (key == 8u && !memcmp(l, "modified", 8u))) {
-			; /* the file's own time says it, and a note here keeps none given to it */
+			/* ONE THAT DOES NOT READ is the file's own time, below. */
+			text_value(&v, &v_len);
+			e->edited_at_ms = text_time(v, v_len);
 		} else if (key == 6u && !memcmp(l, "pinned", 6u)) {
 			e->flags |= starts(v, v_len, "true") ? FZN_NOTE_FLAG_PINNED : 0u;
 		} else if (key == 8u && !memcmp(l, "archived", 8u)) {
@@ -892,6 +896,8 @@ fzn_notes_err_t fzn_notes_import_text(const uint8_t *data, size_t len, const cha
 	}
 	if (!e.created_at_ms)
 		e.created_at_ms = saved_at_ms;
+	if (!e.edited_at_ms)
+		e.edited_at_ms = saved_at_ms;
 	return fn(ctx, &e) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
 }
 
@@ -1774,6 +1780,16 @@ static int imported_before(fzn_notes_import_run_t *run,
 	return unknown ? -1 : 0;
 }
 
+/* WHEN `e` WAS CHANGED LAST where it comes from, or made; 0 for one revised here by its
+ * own fields, which is changed when that is done. */
+static uint64_t written_there(const fzn_notes_import_entry_t *e)
+{
+	if (e->content_type == FZN_NOTE_TYPE_PERSON || e->content_type == FZN_NOTE_TYPE_EVENT
+	    || e->content_type == FZN_NOTE_TYPE_TASK)
+		return 0;
+	return e->edited_at_ms > e->created_at_ms ? e->edited_at_ms : e->created_at_ms;
+}
+
 static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t *e);
 
 int fzn_notes_import_take(void *ctx, const fzn_notes_import_entry_t *e)
@@ -1868,8 +1884,10 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 		fzn_notes_import_refuse(run, FZN_NOTES_IMPORT_FAILED, e->title, e->title_len);
 		return 0;
 	}
-	err = fzn_notes_create_dated(run->author, run->folder, e->content_type, &note,
-	                             e->created_at_ms, run->now_ms, id);
+	/* LAST YEAR'S NOTE IS LAST YEAR'S, sec 2195: found by a search it said the day of
+	 * the import, as every note brought in did. */
+	err = fzn_notes_create_dated(run->author, run->folder, e->content_type, &note, e->created_at_ms,
+	                             written_there(e), run->now_ms, id);
 	if (err != FZN_NOTES_OK) {
 		/* A title or labels past their bounds land here, as does a store
 		 * or a seal that refused: named either way. */

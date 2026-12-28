@@ -171,11 +171,13 @@ fzn_notes_err_t fzn_notes_create(const fzn_notes_author_t *author,
 
 /* The same, with the note's creation time given rather than now: an import
  * keeps the time its source says the note was made, which is also what a
- * second import recognises it by (`notes/import.h`). 0 means now. */
+ * second import recognises it by (`notes/import.h`), and when it was changed last
+ * there, no later than now. 0 means now, of either. */
 fzn_notes_err_t fzn_notes_create_dated(const fzn_notes_author_t *author,
                                        const uint8_t parent[FZN_TREE_ID_LEN],
                                        uint16_t content_type, const fzn_note_t *fields,
-                                       uint64_t created_at_ms, uint64_t now_ms,
+                                       uint64_t created_at_ms, uint64_t edited_at_ms,
+                                       uint64_t now_ms,
                                        uint8_t id_out[FZN_TREE_ID_LEN]);
 
 /*
