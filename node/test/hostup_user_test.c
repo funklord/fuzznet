@@ -30,11 +30,18 @@ static const char *nas2_name = "\xc3\x85sas%20telefon%2c%20hall";
 static char asked[8][256];
 static int n_asked;
 
+/* Set, the estate is past one page and the node will not say the second. */
+static int refuse_page;
+
 static size_t node(void *ctx, const char *line, char *said, size_t cap)
 {
 	(void)ctx;
 	if (n_asked < 8)
 		(void)snprintf(asked[n_asked++], sizeof(asked[0]), "%s", line);
+	if (refuse_page && !strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(said, cap, "ok 3 0 " NAS ",192.0.2.2:4000,paired,9,- " NAS2 ",-,paired,9,-\n");
+	if (refuse_page && !strcmp(line, "list sibling 2"))
+		return (size_t)snprintf(said, cap, "error busy\n");
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(said, cap, "ok 2 0 " NAS ",192.0.2.2:4000,paired,9,- " NAS2 ",-,paired,9,-\n");
 	if (!strcmp(line, "get identity"))
@@ -217,6 +224,13 @@ int main(void)
 	CHECK(!strncmp(reply, "error ", 6) && strstr(reply, "give more of the key") && n_asked == 1,
 	      "a start two hosts share was chosen between");
 	CHECK(!strncmp(ask("hold beef 60", reply, sizeof(reply)) ? reply : "", "error", 5), "a start no host has was taken");
+	/* A LATER PAGE REFUSED: said, nothing asked for of a key that may be two hosts', and the
+	 * page before it let go (the suite under AddressSanitizer sees that it is). */
+	refuse_page = 1;
+	n = ask("hold aaaa0 60", reply, sizeof(reply));
+	CHECK(strstr(reply, "could not be listed: error busy") && n_asked == 2,
+	      "a start of a key made whole from half the estate, or the refusal unsaid");
+	refuse_page = 0;
 	/* THE SWITCH, release, get. */
 	(void)ask("off nas", reply, sizeof(reply));
 	CHECK(!strcmp(asked[0], "set hostup nas off"), "off asked otherwise");

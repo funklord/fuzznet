@@ -142,8 +142,10 @@ static int whole_key(const char *start, fzn_hostup_user_ask_t ask, void *ctx, ch
 	size_t n = 0, i, len = strlen(start);
 	int found = 0;
 
-	if (!siblings(ask, ctx, &keys, &n, err, err_cap))
+	if (!siblings(ask, ctx, &keys, &n, err, err_cap)) {
+		siblings_free(keys, n); /* the pages read before the one refused */
 		return 0;
+	}
 	for (i = 0; i < n; i++) {
 		if (strncmp(keys[i], start, len) != 0)
 			continue;
