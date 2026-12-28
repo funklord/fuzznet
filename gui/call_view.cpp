@@ -354,13 +354,14 @@ void fzn_call_view::read_ring()
 	fzn_rpc_config_get_resp_t got;
 
 	memset(&got, 0, sizeof got);
-	m_ring_reading = true;
-	m_ring->clear();
+	/* WHAT IS SHOWN STANDS where the node does not say (sec 2199). */
 	if (fzn_rpc_config_get(&m_rpc->c, "call.ring", 9, &got) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
-		m_ring_reading = false;
+		m_ring->setCurrentIndex(m_ring_is);
 		return;
 	}
+	m_ring_reading = true;
+	m_ring->clear();
 	/* THE DEFAULT SAID WITH WHAT IT IS NOW: set nowhere, the value read is
 	 * the default; set, the default is the registry's 45 s. */
 	const int now = ring_seconds(got.value, got.value_len);
@@ -374,6 +375,7 @@ void fzn_call_view::read_ring()
 	} else {
 		m_ring->setCurrentIndex(0);
 	}
+	m_ring_is = m_ring->currentIndex();
 	m_ring_reading = false;
 }
 
@@ -492,7 +494,7 @@ bool fzn_call_view::refresh()
 		                          .arg(m_seen->who.at(k), QString::fromUtf8(fzn_rpc_ended_words(reason)));
 	}
 	/* THE PAST ONES AGAIN once a call here has ended, and else now and then. */
-	const bool one_gone = m_seen->ids != now.ids;
+	const bool one_gone = m_seen->ids != now.ids, none_before = m_seen->ids.isEmpty();
 	*m_seen = now;
 	if (one_gone || !m_past_age.isValid() || m_past_age.hasExpired(PAST_AGE_MS))
 		(void)refresh_past();
@@ -502,7 +504,10 @@ bool fzn_call_view::refresh()
 	/* The call chosen, else the first; a call that ended is said over
 	 * any older answer. */
 	const int chosen = place.restore();
-	select(chosen >= 0 ? chosen : n ? 0 : -1);
+	/* THE FIRST ONLY WHERE THERE WAS NO CALL: with the chosen one ended, Hang up
+	 * went to whichever other stood first, as the person pressed it (sec
+	 * 2199). They choose again. */
+	select(chosen >= 0 ? chosen : n && none_before ? 0 : -1);
 	if (ended.isEmpty())
 		answer.restore();
 	else

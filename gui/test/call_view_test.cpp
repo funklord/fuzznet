@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QListWidget>
 #include <QCheckBox>
+#include <QComboBox>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -202,6 +203,29 @@ int main(int argc, char **argv)
 	ended_in[0] = '\0';
 	v.refresh();
 
+	/* THE CHOSEN CALL ENDED, ANOTHER LEFT, sec 2199: nothing is chosen, so that
+	 * Hang up pressed for the one does not end the other. */
+	{
+		QPushButton *hang_up = nullptr, *decline = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>()) {
+			if (b->text() == "Hang up")
+				hang_up = b;
+			if (b->text() == "Decline")
+				decline = b;
+		}
+		snprintf(live, sizeof live, "2 " OUT ",up,1," BOB " " IN ",ringing-in,1," BOB);
+		CHECK(v.refresh() && hang_up && decline && hang_up->isEnabled(), "fixture: two calls, the first chosen");
+		snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB);
+		CHECK(v.refresh() && v.calls().size() == 1 && !hang_up->isEnabled() && !decline->isEnabled() && v.refresh()
+		              && !decline->isEnabled(),
+		      "the chosen call ended, and another was chosen in its place");
+		v.select(0);
+		CHECK(decline->isEnabled() && v.refresh() && decline->isEnabled(), "the call left could not be chosen");
+		snprintf(live, sizeof live, "0");
+		v.refresh();
+	}
+
 	/* MISSED: rang in here and the caller gave up. */
 	snprintf(live, sizeof live, "1 " IN ",ringing-in,1,-");
 	ended_in[0] = '\0';
@@ -238,6 +262,15 @@ int main(int argc, char **argv)
 		      "a time set elsewhere was not shown as itself");
 		CHECK(v.minimumSizeHint().width() <= 320, "the ring choices made the view wider than 320 px");
 		fzn_test_shot(&v, "call_view_ring");
+		/* NOT ANSWERED, sec 2199: the choices stand, at what is so. */
+		silent = 1;
+		for (QComboBox *c : v.findChildren<QComboBox *>())
+			if (c->count() == 8)
+				c->setCurrentIndex(2);
+		(void)v.choose_ring(2);
+		CHECK(v.ring_choices().size() == 8 && v.ring_choices().value(v.ring_chosen()) == "25 s",
+		      "a node that did not answer took the ring choices away, or left one that was not kept");
+		silent = 0;
 		ring[0] = '\0';
 		v.read_ring();
 		if (more)

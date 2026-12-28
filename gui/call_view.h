@@ -118,6 +118,7 @@ private:
 	QWidget *m_call_row;
 	class fzn_combo_box *m_ring;
 	bool m_ring_reading = false;
+	int m_ring_is = -1; /* the choice the node last said */
 };
 
 #endif /* FZN_GUI_CALL_VIEW_H */

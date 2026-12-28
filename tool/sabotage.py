@@ -7541,6 +7541,20 @@ SABOTAGES = [
 		"every poll takes the photographs' small pictures away and reads them all again; photo_view_test -- sec 2199",
 	),
 	(
+		"call-another-chosen",
+		"gui/call_view.cpp",
+		"chosen >= 0 ? chosen : n && none_before ? 0 : -1",
+		"chosen >= 0 ? chosen : n ? 0 : -1",
+		"the chosen call ends as Hang up is pressed, and another is hung up; call_view_test -- sec 2199",
+	),
+	(
+		"call-ring-choices-gone",
+		"gui/call_view.cpp",
+		"\t\tm_ring->setCurrentIndex(m_ring_is);\n",
+		"",
+		"a ring time that was not kept is shown as the one that is; call_view_test -- sec 2199",
+	),
+	(
 		"photo-view-orientation-ignored",
 		"gui/picture_load.h",
 		"\treader.setAutoTransform(true);\n",
