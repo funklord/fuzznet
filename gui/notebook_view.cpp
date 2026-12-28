@@ -3066,15 +3066,15 @@ bool fzn_notebook_view::show_version(int n)
 	int type;
 
 	m_version_text = false;
-	/* `TYPE FLAGS CREATED EDITED PARENT blob|pending LEN TITLE`, as `get
-	 * note` answers. */
+	/* `TYPE FLAGS CREATED EDITED PARENT blob|pending LEN REACHABLE
+	 * CONTESTED TITLE`, as `get note` answers since sec 828. */
 	if (m_open.isEmpty() || shared() || ask(get, &detail) != 1)
 		return false;
 	f = detail.split(QLatin1Char(' '));
 	type = f.value(0).toInt();
 	/* THE EDITOR NOW HOLDS A VERSION, not an edit (sec 1003). */
 	m_read_note.clear();
-	m_title->setText(unescape(f.mid(7).join(QLatin1Char(' '))));
+	m_title->setText(unescape(f.mid(9).join(QLatin1Char(' '))));
 	m_body->clear();
 	/* A CHECKLIST'S ITEMS AS THEY WERE, sec 604: shown, and not restored --
 	 * putting them back an item at a time would leave a version per step. */

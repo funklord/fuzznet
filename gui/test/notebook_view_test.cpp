@@ -3066,6 +3066,7 @@ static void test_a_notes_history_is_read_and_restored(void)
 		if (w.view_version(i) && w.body_text() == first)
 			found = i;
 	CHECK(found >= 0, "the first text is among the earlier versions");
+	CHECK(w.title_text() == QStringLiteral("Bread"), "an earlier version is not shown under its title");
 	CHECK(w.viewing() == found && w.findChild<QPlainTextEdit *>()->isReadOnly()
 	              && w.findChild<QPushButton *>(QStringLiteral("restore_version"))
 	              && w.findChild<QPushButton *>(QStringLiteral("restore_version"))->isEnabled(),
@@ -3080,6 +3081,7 @@ static void test_a_notes_history_is_read_and_restored(void)
 	CHECK(w.viewing() == -1 && w.body_text() == first
 	              && !w.findChild<QPlainTextEdit *>()->isReadOnly(),
 	      "restored, the note's current text is the version's, and editable");
+	CHECK(w.title_text() == QStringLiteral("Bread") && w.listed_texts().contains(QStringLiteral("Bread")), "restoring a version gave the note another title");
 	CHECK(w.history().size() > before, "restoring kept the text it replaced as a version");
 	CHECK(log.last().startsWith(QStringLiteral("Restored the version of")),
 	      "the log is told what was restored");
