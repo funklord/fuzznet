@@ -7822,6 +7822,11 @@ static int fade_heard(const fzn_messages_t *m, const struct stored *s)
 
 	if (!s->opened || !s->text || !fzn_message_fade_parse((const char *)s->text, s->text_len, &seconds))
 		return 1;
+	/* ONE OF A TIME NOT COME YET is passed over, sec 2203: the last by its stamp stands, and
+	 * one far ahead -- a clock years off, or a group's line sealed in an admin's name --
+	 * would stand over every later word. */
+	if (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)
+		return 1;
 	(void)fading_load(m, s->contact, &f);
 	if (s->stime <= (s->direction == FZN_MESSAGE_OUT ? f.ours_at : f.theirs_at))
 		return 1;

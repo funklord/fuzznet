@@ -9907,15 +9907,19 @@ static void rebase_missed(struct pull_target *pulls, size_t npulls, size_t t, ui
 	static struct peer_asking others[FZND_ROUND_TARGETS_MAX];
 	static fzn_reconcile_witness_t witnesses[FZND_ROUND_TARGETS_MAX];
 	struct peer_asking asking = { &pulls[t].caller, now, pulls[t].host, &pulls[t], 0 };
-	size_t i, k, moved = 0, n_witnesses = 0;
+	size_t i, k, moved = 0, n_witnesses = 0, asked = 0, unshown = 0;
 
 	/* EVERY OTHER PULL PEER OF THIS ESTATE WITNESSES THE BRIDGE, sec 557. */
 	for (k = 0; k < npulls; k++)
-		if (k != t && peer_in_estate(&pulls[k]) && !silent_peer(&pulls[k])) {
+		if (k != t && peer_in_estate(&pulls[k])) {
+			/* ONE SILENT is not asked, and is there all the same, sec 2203. */
+			const int quiet = silent_peer(&pulls[k]);
+
+			asked += !quiet;
 			others[n_witnesses].caller = &pulls[k].caller;
 			others[n_witnesses].now = now;
 			others[n_witnesses].host = pulls[k].host;
-			witnesses[n_witnesses].ask = peer_ask;
+			witnesses[n_witnesses].ask = quiet ? NULL : peer_ask;
 			witnesses[n_witnesses].ctx = &others[n_witnesses];
 			n_witnesses++;
 		}
@@ -9930,8 +9934,9 @@ static void rebase_missed(struct pull_target *pulls, size_t npulls, size_t t, ui
 		                                               reply, sizeof(reply), &base, &confirmed);
 
 		if (err != FZN_RECONCILE_OK) {
-			say(FZN_ENTRY_WARNING, "journal", "a stream behind %s's base would not move: %s",
-			    pulls[t].host, fzn_reconcile_err_str(err));
+			unshown += err == FZN_RECONCILE_ERR_UNSHOWN;
+			say(err == FZN_RECONCILE_ERR_UNSHOWN ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "journal",
+			    "a stream behind %s's base would not move: %s", pulls[t].host, fzn_reconcile_err_str(err));
 			continue;
 		}
 		if (!base)
@@ -9941,7 +9946,7 @@ static void rebase_missed(struct pull_target *pulls, size_t npulls, size_t t, ui
 			say(confirmed ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "journal",
 			    "an estate stream moved up to %s's base, its bridge confirmed by %zu other "
 			    "peer(s) of %zu asked",
-			    pulls[t].host, confirmed, n_witnesses);
+			    pulls[t].host, confirmed, asked);
 		if (stream == FZN_NOTE_STREAM)
 			for (k = 0; k < n_notes_cursors; k++)
 				if (memcmp(notes_cursors[k].key, issuer, FZN_PUBKEY_LEN) == 0
@@ -9953,7 +9958,7 @@ static void rebase_missed(struct pull_target *pulls, size_t npulls, size_t t, ui
 			catalog_skip(issuer, base - 1u);
 	}
 	if (tally->missing > moved)
-		say(FZN_ENTRY_WARNING, "journal",
+		say(tally->missing > moved + unshown ? FZN_ENTRY_WARNING : FZN_ENTRY_DEBUG, "journal",
 		    "%zu stream(s) %s claims no longer hold what this node lacks, %zu moved up to "
 		    "its base",
 		    tally->missing, pulls[t].host, moved);
@@ -32803,6 +32808,17 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				 * user's reading is its read position, not a member's. */
 				if (admitted == FZN_GROUP_LINE_OK
 				    && fzn_node_messages_read_mark_parse((const char *)line.text, line.text_len, &read_to)) {
+					const uint64_t most = wall_ms() + FZN_NODE_CLOCK_WRONG_MS;
+
+					/* NO FURTHER THAN NOW, sec 2203: a mark only goes on, and whoever
+					 * holds the secret can seal one in this member's name. One a hundred
+					 * years on would have the member's own say nothing for good. */
+					if (read_to > most) {
+						say(FZN_ENTRY_NOTE, "node/groups",
+						    "a member of group %02x%02x%02x%02x is said to have read lines of a time not come "
+						    "yet: taken as read up to now", g->id[0], g->id[1], g->id[2], g->id[3]);
+						read_to = most;
+					}
 					if (!own_line
 					    && fzn_messages_member_seen(&node_messages.m, g->id, line.sender, read_to)
 					               == FZN_MESSAGES_OK) {

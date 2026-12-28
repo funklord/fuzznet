@@ -2141,6 +2141,11 @@ static void test_a_cut_keeps_a_line_whole(void)
 	              == FZN_MESSAGES_OK
 	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK,
 	      "fixture: A writes a line of the whole 512 bytes, and absorbs it");
+	/* AND ONE AFTER IT, which stays, sec 2203: a cut leaves the last record there is. */
+	memset(id, 0x42, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 8u, "after", 5u) == FZN_MESSAGES_OK
+	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK,
+	      "fixture: A writes one more");
 	held = fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM);
 	for (s = 1u; s <= held && !first; s++) {
 		fzn_message_part_t p;
@@ -2159,8 +2164,8 @@ static void test_a_cut_keeps_a_line_whole(void)
 	CHECK(first != 0u && at && *at == held, "fixture: the line's first part, and A's cursor");
 	if (!first || !at)
 		return;
-	CHECK(fzn_node_messages_cut_point(&A.nm, A.pub, UINT64_MAX) == held + 1u,
-	      "everything absorbed and older did not go");
+	CHECK(fzn_node_messages_cut_point(&A.nm, A.pub, UINT64_MAX) == held,
+	      "everything absorbed and older did not go, but for the last record");
 	*at = first;
 	CHECK(fzn_node_messages_cut_point(&A.nm, A.pub, UINT64_MAX) == first,
 	      "a cut ended on a line's first part");

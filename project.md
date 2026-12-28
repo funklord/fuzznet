@@ -111791,6 +111791,24 @@ is past that, took nothing more of A's, from A itself no more than from the memb
 - **On the wire**: behind the lines, a byte for typing, a count and the words. An older asker reads the lines and
   stops there; it misses that somebody types in such an answer. Requests are as they were.
 
+**The same question of everything else passed on by a third**: can whoever passes it on make a reader refuse
+its true author for good?
+
+- **Journal streams: yes, and mended.** A peer that has cut a stream says where it now begins, and a reader
+  behind that place moved there on its word: to 2^60, and no note, line or claim of that key was taken again.
+  Now **the record at that place is asked for and must be the key's own**; a cut leaves a stream's last record
+  for that. A peer cut whole by an older build is believed when another of the estate says the same, or
+  there is no other; one asleep counts as there, so the stream waits.
+- **What a member has read in a group: yes, and mended**: a mark stamped far ahead stood over all later ones. It
+  counts as now.
+- **Who is typing: until forgotten, and mended**: a word stamped more than a minute ahead is refused.
+- **How long lines stay: yes, and mended**: a word stamped more than a day ahead is passed over.
+- **No**: records, settings, group acts, routing manifests, tasks, notes and claims (signed by their author with
+  their number), message buckets (signed, named by their hash), a contact's streams and positions (only their
+  own host answers for them), sticker packs and files (named by their hash), telemetry (asked fresh, or
+  records), pieces of a kept file (outvoted when it is put together; one's own devices only).
+- **Copies of logs: one's own devices only, and not mended**, see *Left*.
+
 *Rejected:* **The number under the seal**: every member has the secret, so it stops only who is no member, and a line
 put again (sec 2201) would have to be sealed anew. **A signature on each line, or on its hash**: the lines would
 be provable to anybody. **Agreement between members**: one who is asleep alone with a liar has nobody to
@@ -111803,18 +111821,20 @@ ask. **A lower bound for all**: a million lines from one that says nothing is al
 - `live_group_claimed` in four copies at once, all passed; the claim a host of an older build would get by with
   was undone there by its writer, which took the place as its own; by its signed word in `groups_test`.
 - `live_group_put_back` (sec 2201) with B, then D, of master's build 1836b774: passed, each line at everybody.
-- Eleven neighbours among the live scripts (groups, the journal's cut, a member back after long).
+- Eleven neighbours among the live scripts (groups, the journal's cut, a member back after long), and
+  `live_rejoin` with a record more in each stream it cuts, since the last now stays.
 
 **Tests.** `groups_test` (`test_a_place_claimed_for_another`): refused, believed, undone, each bound, every byte of
-the word. `live_group_claimed.py`, whose liar is the faults build's `FZN_TUNE_LINES_CLAIMED_ON`; `FZN_LIVE_B` there and
+the word. `reconcile_test` (`test_a_base_nobody_signed`). `messages_test`, `node_journal_test`.
+`live_group_claimed.py`, whose liar is the faults build's `FZN_TUNE_LINES_CLAIMED_ON`; `FZN_LIVE_B` there and
 `FZN_LIVE_A`, `_B`, `_D` in `live_group_put_back.py` name an older build for one host. Sabotage:
 `place-claimed-believed`, `place-claimed-never-undone`, `place-claimed-base-kept`,
 `place-one-written-since-undone`, `place-past-said-without-end`, `place-writer-not-believed`,
-`group-last-unsigned-taken`, `group-last-goes-back`, `group-last-never-said`; `own-lines-leap-believed`.
+`group-last-unsigned-taken`, `group-last-goes-back`, `group-last-never-said`, `stream-base-not-shown`,
+`stream-cut-whole`, `group-typing-far-ahead-taken`, `fade-word-far-ahead-stands`; `own-lines-leap-believed`.
 
 **Left.**
 
-- **Everything else that is passed on by a third** is asked the same question in the next change.
 - **A member with the secret can seal a line in another host's name** and have it taken at a place that host did
   come to: one true line is then not read there, unless its host puts it again (sec 2201). It can also say that
   lines up to the last are gone. Neither outlives the lines it names.

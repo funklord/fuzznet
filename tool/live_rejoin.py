@@ -434,6 +434,11 @@ def main(argv):
 				reply = ask(a_sock, "add message %s out %s away-line" % (CONTACT, LINE_ID))
 				if not reply.startswith("ok"):
 					raise failed("a: add message answered %r" % reply)
+				# ONE MORE OF EACH, sec 2203: a cut leaves a stream's last record.
+				for what in ("add note top after-note", "add message %s out %s after-line" % ("5e" * 32, "5e" * 16)):
+					reply = ask(a_sock, what)
+					if not reply.startswith("ok"):
+						raise failed("a: %s answered %r" % (what, reply))
 			finally:
 				a.stop()
 			print("livecheck: a: B took x/old by the journal and left; A set x/away under %s"
@@ -542,11 +547,13 @@ def main(argv):
 						raise failed("e: list message answered %r, a line E's rules would "
 						             "not hold" % reply)
 					# AND SAYS SO, sec 792: the month its rules held back, with the
-					# line A holds of it, for a client to offer to change them.
+					# line A holds of it, for a client to offer to change them. FOR
+					# EVERYONE one more, the other conversation's, of a.
 					held = ask(e_sock, "get message %s held-back" % CONTACT).split()
 					total = ask(e_sock, "get message held-back").split()
 					if (len(held) != 4 or held[0] != "ok" or int(held[1]) < 1
-					        or int(held[2]) < 1 or int(held[3]) == 0 or total[:3] != held[:3]):
+					        or int(held[2]) < 1 or int(held[3]) == 0
+					        or total[:3] != ["ok", str(int(held[1]) + 1), str(int(held[2]) + 1)]):
 						raise failed("e: held-back answered %r, and for everyone %r; the old "
 						             "month was passed over" % (held, total))
 				finally:
@@ -562,10 +569,11 @@ def main(argv):
 			# on A, and neither the write nor its own cut needs it.
 			b = daemon(run, "b4", b_dir, b_sock, fake=fake)
 			try:
-				reply = ask(b_sock, "add message %s out %s pushed-line"
-				            % (PUSHED_CONTACT, PUSHED_ID))
-				if not reply.startswith("ok"):
-					raise failed("f: add message answered %r" % reply)
+				# AND ONE AFTER IT, which the cut leaves, sec 2203.
+				for contact, line_id, text in ((PUSHED_CONTACT, PUSHED_ID, "pushed-line"), ("5e" * 32, "5d" * 16, "later-line")):
+					reply = ask(b_sock, "add message %s out %s %s" % (contact, line_id, text))
+					if not reply.startswith("ok"):
+						raise failed("f: add message answered %r" % reply)
 			finally:
 				b.stop()
 			b = daemon(run, "b5", b_dir, b_sock)

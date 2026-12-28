@@ -1962,7 +1962,7 @@ uint64_t fzn_node_journal_cut_point(fzn_node_journal_t *nj, const uint8_t key[FZ
 	seq = base_get(nj, key, stream, below);
 	if (!(e = entry_of(nj, key, stream)))
 		return seq;
-	for (; seq <= limit && seq <= e->received; seq++) {
+	for (; seq <= limit && seq < e->received; seq++) {
 		fzn_record_t rec;
 
 		if (fzn_node_journal_read(nj, key, stream, seq, buf, sizeof(buf), &rec)

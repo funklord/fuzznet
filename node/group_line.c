@@ -292,7 +292,10 @@ int fzn_group_typing_take(fzn_group_typing_table_t *t, const fzn_group_line_t *l
 
 	if (changed)
 		*changed = 0;
-	if (!t || !word || !fzn_group_typing_is_word(line) || line->stime + FZN_GROUP_TYPING_OLD_MS < now_ms)
+	/* NOR ONE OF A TIME NOT COME YET, sec 2203: the newest is kept, and one said for a
+	 * host by somebody else would keep that host's own out. */
+	if (!t || !word || !fzn_group_typing_is_word(line) || line->stime + FZN_GROUP_TYPING_OLD_MS < now_ms
+	    || line->stime > now_ms + FZN_GROUP_TYPING_OLD_MS)
 		return 0;
 	for (i = 0; i < t->n; i++)
 		if (memcmp(t->held[i].group, line->group, FZN_GROUP_ID_LEN) == 0

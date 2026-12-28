@@ -15667,6 +15667,34 @@ SABOTAGES = [
 		"a host never says how many lines it numbered, so a claim is never undone; make livecheck's live_group_claimed c -- sec 2203",
 	),
 	(
+		"stream-base-not-shown",
+		"node/reconcile.c",
+		"\t            : n_witnesses && !agreed)\n",
+		"\t            : 0)\n",
+		"a peer says a stream begins a thousand on, and nothing its key writes until then is taken; reconcile_test -- sec 2203",
+	),
+	(
+		"stream-cut-whole",
+		"node/journal.c",
+		"\tfor (; seq <= limit && seq < e->received; seq++) {\n",
+		"\tfor (; seq <= limit && seq <= e->received; seq++) {\n",
+		"a cut takes the last record too, and leaves nothing to show whoever is behind it; node_journal_test and node/test/messages_test -- sec 2203",
+	),
+	(
+		"group-typing-far-ahead-taken",
+		"node/group_line.c",
+		"\t    || line->stime > now_ms + FZN_GROUP_TYPING_OLD_MS)\n",
+		"\t    || 0)\n",
+		"a typing word stamped far ahead keeps its host's own out; groups_test -- sec 2203",
+	),
+	(
+		"fade-word-far-ahead-stands",
+		"messages/messages.c",
+		"\tif (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)\n",
+		"\tif (0)\n",
+		"a word of how long lines stay stamped years ahead stands over every later one; messages_test -- sec 2203",
+	),
+	(
 		'own-lines-place-given-first',
 		'node/group_lines.c',
 		'\t/* WHAT THIS HOST HOLDS THERE PUT AGAIN FIRST, so that a stop here loses none. */\n',
@@ -25531,8 +25559,8 @@ SABOTAGES = [
 	(
 		"journal-cut-point-stops-at-the-reader",
 		"node/journal.c",
-		"\tfor (; seq <= limit && seq <= e->received; seq++) {",
-		"\tfor (; seq <= e->received; seq++) {",
+		"\tfor (; seq <= limit && seq < e->received; seq++) {",
+		"\tfor (; seq < e->received; seq++) {",
 		"records the reader has not taken in are cut, and what they carried is never kept -- sec 548",
 	),
 	(
@@ -37343,8 +37371,8 @@ SABOTAGES = [
 	(
 		"group-typing-old-taken",
 		"node/group_line.c",
-		"!fzn_group_typing_is_word(line) || line->stime + FZN_GROUP_TYPING_OLD_MS < now_ms)",
-		"!fzn_group_typing_is_word(line))",
+		"!fzn_group_typing_is_word(line) || line->stime + FZN_GROUP_TYPING_OLD_MS < now_ms\n",
+		"!fzn_group_typing_is_word(line)\n",
 		"a typing word written long ago is taken and shown -- sec 1796",
 	),
 	(

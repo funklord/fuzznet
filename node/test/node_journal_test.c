@@ -624,6 +624,8 @@ static void test_the_cut(void)
 	      "the cut point passed a young record, or what the reader has not taken");
 	CHECK(fzn_node_journal_cut_point(&a, z, FZN_NODE_JOURNAL_STREAM, 5u, T_MS + 15000u) == 2u,
 	      "a record stamped in seconds was read raw, as older than one ten seconds before it");
+	CHECK(fzn_node_journal_cut_point(&a, z, FZN_NODE_JOURNAL_STREAM, 5u, UINT64_MAX) == 5u,
+	      "a cut left no record to show whoever is behind it");
 	CHECK(fzn_node_journal_cut(&a, z, FZN_NODE_JOURNAL_STREAM, 4u, &n)
 	              == FZN_NODE_JOURNAL_MALFORMED,
 	      "a cut with nowhere to keep the base was made");

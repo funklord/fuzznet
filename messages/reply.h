@@ -106,6 +106,9 @@ int fzn_message_about_set(char *text, size_t len, const uint8_t id[FZN_MESSAGE_I
 #define FZN_MESSAGE_EDIT_SCHEME "fzn:edit/"
 #define FZN_MESSAGE_EDIT_HEAD_LEN (9u + 2u * FZN_MESSAGE_ID_LEN + 1u)
 #define FZN_MESSAGE_EDIT_WINDOW_MS (24u * 60u * 60u * 1000u)
+/* HOW FAR AHEAD a word of which the last by its stamp stands may be stamped, sec 2203:
+ * further is a clock years off, or not its writer's, and nothing said later would count. */
+#define FZN_MESSAGE_AHEAD_MAX_MS (24u * 60u * 60u * 1000u)
 
 /* `fzn:edit/ID TEXT` into `out`, NUL ended: its length, or 0 for no text or
  * a room too small. */

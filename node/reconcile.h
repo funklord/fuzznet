@@ -147,7 +147,9 @@ typedef enum fzn_reconcile_err {
 	/* A witness gave a different entry for a sequence of a bridge, sec
 	 * 557: one of the two peers is not telling the stream as it was, and
 	 * nothing moved. */
-	FZN_RECONCILE_ERR_CONFLICT = -5
+	FZN_RECONCILE_ERR_CONFLICT = -5,
+	/* A stream said to begin further on, and nothing its key signed shown for it. */
+	FZN_RECONCILE_ERR_UNSHOWN = -6
 } fzn_reconcile_err_t;
 
 const char *fzn_reconcile_err_str(fzn_reconcile_err_t err);
@@ -557,6 +559,12 @@ typedef struct fzn_reconcile_witness {
  * bridge stood on the peer's word alone. STORE when the journal refused
  * the bridge; SHAPE for a reply that is not a BASE of the stream asked
  * about.
+ *
+ * THE BASE ITSELF IS SHOWN, sec 2203: the peer gives the record there, signed by
+ * the stream's key and naming the one below as `below`. Where it gives none, the
+ * stream moves only if a witness says the same base, or `n_witnesses` is 0; else
+ * UNSHOWN, and nothing moved. A witness whose `ask` is NULL is one there is and
+ * that is not to be asked now: with it, silence is not agreement.
  */
 fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconcile_ask_t ask,
                                          void *ask_ctx, const fzn_reconcile_witness_t *witnesses,

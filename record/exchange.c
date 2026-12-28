@@ -853,6 +853,31 @@ void fzn_exchange_pull_end(fzn_exchange_pulling_t *p)
 	p->plan_room = 0;
 }
 
+int fzn_exchange_record_shown(const fzn_sign_ops_t *sign, fzn_exchange_ask_t ask, void *ask_ctx,
+                              const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq, uint8_t *reply,
+                              size_t reply_cap, uint8_t prev[FZN_RECORD_ID_LEN])
+{
+	uint8_t request[FZN_EXCHANGE_RECORDS_QUERY_LEN];
+	uint32_t wrote = 0;
+	size_t len = 0, at = FZN_EXCHANGE_RECORDS_HEAD_LEN;
+	fzn_record_t rec;
+
+	if (!sign || !ask || !issuer || !reply || !prev || reply_cap < FZN_EXCHANGE_REPLY_MIN
+	    || fzn_exchange_wire_fzn_exchange_records_query_build(request, sizeof(request), (uint8_t)FZN_CMD_EXCHANGE,
+	                                                          FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_RECORDS_QUERY,
+	                                                          issuer, stream, seq, 1u, &wrote)
+	               != SITU_OK
+	    || !ask(ask_ctx, request, wrote, reply, reply_cap, &len) || !is(reply, len, (uint8_t)FZN_EXCHANGE_RECORDS)
+	    || len < at + 2u || fzn_get_be16(reply + 2) == 0u || len < at + 2u + fzn_get_be16(reply + at)
+	    || fzn_record_open(reply + at + 2u, fzn_get_be16(reply + at), &rec) != FZN_RECORD_OK
+	    || fzn_record_seq(rec) != seq || fzn_record_stream(rec) != stream
+	    || memcmp(fzn_record_issuer(rec), issuer, FZN_PUBKEY_LEN) != 0
+	    || fzn_record_verify(rec, sign) != FZN_RECORD_OK)
+		return 0;
+	memcpy(prev, fzn_record_prev(rec), FZN_RECORD_ID_LEN);
+	return 1;
+}
+
 /* THE PULL, the steps above driven by `ask` one request at a time. */
 fzn_exchange_err_t fzn_exchange_pull(fzn_journal_t *journal, fzn_record_store_t *store,
                                      const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash,

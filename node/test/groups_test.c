@@ -676,6 +676,10 @@ static void test_typing_words_ride_and_lapse(void)
 	/* TOO OLD to take at all; and a line from its sender ends it. */
 	CHECK(fzn_group_typing_take(&t, &got, words, got.stime + FZN_GROUP_TYPING_OLD_MS + 1u, NULL) == 0,
 	      "a word written past OLD_MS ago was taken");
+	/* NOR ONE STAMPED FURTHER AHEAD, sec 2203: kept as the newest, it would have its
+	 * host's own words refused until it was forgotten, and one more sent then. */
+	got.stime = 300000u + FZN_GROUP_TYPING_OLD_MS + 1u;
+	CHECK(fzn_group_typing_take(&t, &got, words, 300000u, NULL) == 0, "a word of a time not come yet was taken");
 	got.stime = 300000u;
 	(void)fzn_group_typing_take(&t, &got, words, 300000u, NULL);
 	CHECK(fzn_group_typing_drop(&t, line.group, line.sender, 300100u) == 1

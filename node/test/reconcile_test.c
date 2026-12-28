@@ -268,7 +268,7 @@ static int setting(node_t *n, uint8_t setter, fzn_scope_t scope, uint8_t about, 
 struct peer {
 	node_t *node;
 	size_t cap;     /* the answering side's reply buffer, at most */
-	int lie;        /* 1: a byte of every object sent changed; 2: an id left out */
+	int lie;        /* 1: a byte of every object sent changed; 2: an id left out; 3: a base too high */
 	size_t asked;
 };
 
@@ -279,10 +279,15 @@ static int ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *r
 	size_t room = reply_cap < p->cap ? reply_cap : p->cap;
 
 	p->asked++;
-	*reply_len = fzn_reconcile_answer(&p->node->store, &HASH, p->node->ap.journal, request,
-	                                  request_len, reply, room);
+	*reply_len = request_len && request[0] == FZN_CMD_EXCHANGE
+	                     ? fzn_node_journal_answer(p->node->ap.journal, request, request_len, reply, reply_cap)
+	                     : fzn_reconcile_answer(&p->node->store, &HASH, p->node->ap.journal, request, request_len, reply,
+	                                            room);
 	if (!*reply_len)
 		return 0;
+	/* A BASE A THOUSAND FURTHER ON than any its key came to, sec 2203. */
+	if (p->lie == 3 && reply[0] == FZN_CMD_RECONCILE && reply[1] == FZN_RECONCILE_BASE)
+		fzn_put_be64(reply + 2, fzn_get_be64(reply + 2) + 1000u);
 	if (p->lie == 1 && reply[1] == FZN_RECONCILE_OBJECTS) {
 		/* A BYTE OF EVERY OBJECT changed, inside its signed range. */
 		size_t at = FZN_RECONCILE_OBJECTS_HEAD_LEN, i;
@@ -610,7 +615,7 @@ static void test_a_stream_behind_a_peers_base(void)
 	      "B's pull past A's cut did not name V's stream missing");
 	CHECK(fzn_reconcile_rebase(&jb, ask, &pa, NULL, 0u, v, FZN_NODE_JOURNAL_STREAM, reply, sizeof(reply),
 	                           &base, NULL) == FZN_RECONCILE_OK
-	              && base == 28u && pa.asked == 2u
+	              && base == 28u && pa.asked == 3u
 	              && fzn_node_journal_received(&jb, v, FZN_NODE_JOURNAL_STREAM) == 27u,
 	      "B did not page A's bridge and move up to its base");
 	CHECK(fzn_node_journal_pull(&jb, journal_ask, &ja, reply, sizeof(reply), &t)
@@ -633,6 +638,68 @@ static void test_a_stream_behind_a_peers_base(void)
 	                         == FZN_RECONCILE_OK
 	              && base == 4u && fzn_node_journal_received(&jb, v, 0u) == 3u,
 	      "a notes stream behind A's base did not move up with no bridge");
+}
+
+/* WHERE A STREAM BEGINS, CLAIMED BY A PEER, sec 2203: A holds five notes of V's and
+ * cuts below the fourth, B has the first. A peer that says it begins a thousand on is
+ * not believed while another peer is there, asked or not, and B takes V's next all the
+ * same; one cut whole, as an older build cut, moves on two peers' word. */
+static void test_a_base_nobody_signed(void)
+{
+	static node_t a, b, w;
+	static struct recs ra, rb, rw;
+	static fzn_node_journal_t ja, jb, jw;
+	static const fzn_record_store_ops_t OPS_A = { rec_put, rec_get, &ra, rec_cut };
+	static const fzn_record_store_ops_t OPS_B = { rec_put, rec_get, &rb, rec_cut };
+	static const fzn_record_store_ops_t OPS_W = { rec_put, rec_get, &rw, rec_cut };
+	struct peer pa = { &a, sizeof(reply), 3, 0 }, pw = { &w, sizeof(reply), 0, 0 };
+	fzn_reconcile_witness_t by_w = { ask, &pw }, asleep = { NULL, NULL };
+	uint8_t v[FZN_PUBKEY_LEN];
+	fzn_exchange_tally_t t;
+	uint64_t base = 0;
+	size_t n = 0;
+
+	key(v, 0x5e);
+	CHECK(node_up(&a) && node_up(&b) && node_up(&w)
+	              && fzn_node_journal_init_store(&ja, &OPS_A, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_init_store(&jb, &OPS_B, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_init_store(&jw, &OPS_W, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK,
+	      "fixture: three journals");
+	ja.keep = &a.store;
+	jb.keep = &b.store;
+	jw.keep = &w.store;
+	a.ap.journal = &ja;
+	w.ap.journal = &jw;
+	CHECK(append_n(&ja, 0x5e, 0u, 1u) && fzn_node_journal_follow_stream(&jb, v, 0u, NULL) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_pull(&jb, journal_ask, &ja, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && append_n(&ja, 0x5e, 0u, 4u) && fzn_node_journal_follow_stream(&jw, v, 0u, NULL) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_pull(&jw, journal_ask, &ja, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && fzn_node_journal_received(&jw, v, 0u) == 5u
+	              && fzn_node_journal_cut(&ja, v, 0u, 4u, &n) == FZN_NODE_JOURNAL_OK,
+	      "fixture: A cut below the fourth of five, W with all, B with one");
+	CHECK(fzn_reconcile_rebase(&jb, ask, &pa, &by_w, 1u, v, 0u, reply, sizeof(reply), &base, NULL)
+	                      == FZN_RECONCILE_ERR_UNSHOWN
+	              && base == 0u && fzn_node_journal_received(&jb, v, 0u) == 1u,
+	      "a stream moved to where a peer said it begins and its key never came");
+	CHECK(fzn_reconcile_rebase(&jb, ask, &pa, &asleep, 1u, v, 0u, reply, sizeof(reply), &base, NULL)
+	                      == FZN_RECONCILE_ERR_UNSHOWN
+	              && fzn_node_journal_received(&jb, v, 0u) == 1u,
+	      "a stream moved on one peer's word with the other one asleep");
+	pa.lie = 0;
+	CHECK(fzn_reconcile_rebase(&jb, ask, &pa, &asleep, 1u, v, 0u, reply, sizeof(reply), &base, NULL) == FZN_RECONCILE_OK
+	              && base == 4u && fzn_node_journal_pull(&jb, journal_ask, &ja, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && t.learned == 2u && fzn_node_journal_received(&jb, v, 0u) == 5u,
+	      "a stream did not move to a base whose record was shown, and take what follows");
+	/* CUT WHOLE AT BOTH, nothing to show: the two say one base. Then at one alone. */
+	CHECK(append_n(&ja, 0x5e, 0u, 1u) && fzn_node_journal_pull(&jw, journal_ask, &ja, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && fzn_node_journal_cut(&ja, v, 0u, 7u, &n) == FZN_NODE_JOURNAL_OK
+	              && fzn_reconcile_rebase(&jb, ask, &pa, &by_w, 1u, v, 0u, reply, sizeof(reply), &base, NULL)
+	                         == FZN_RECONCILE_ERR_UNSHOWN
+	              && fzn_node_journal_cut(&jw, v, 0u, 7u, &n) == FZN_NODE_JOURNAL_OK
+	              && fzn_reconcile_rebase(&jb, ask, &pa, &by_w, 1u, v, 0u, reply, sizeof(reply), &base, NULL)
+	                         == FZN_RECONCILE_OK
+	              && base == 7u && fzn_node_journal_received(&jb, v, 0u) == 6u,
+	      "a stream cut whole did not wait for a second peer's word, or did not move with it");
 }
 
 /* A STAND-IN FOR THE NOTES STORE: a claim is kept as its own row unless its
@@ -948,6 +1015,7 @@ int main(void)
 	test_a_stream_behind_a_peers_base();
 	test_note_claims();
 	test_a_bridge_witnessed();
+	test_a_base_nobody_signed();
 	test_a_class_by_sums();
 	test_a_peer_that_withholds_objects();
 	if (failures) {

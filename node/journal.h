@@ -498,7 +498,8 @@ fzn_node_journal_err_t fzn_node_journal_rebase(fzn_node_journal_t *nj,
  * record stamped in seconds before sec 561 is judged by the same clock.
  * Records [base, the answer) are each held and older. The base itself when
  * none is. `limit` is how far the stream's reader has got: nothing it has
- * not taken in is cut. */
+ * not taken in is cut. THE LAST RECORD STAYS, however old, sec 2203: signed, it
+ * shows whoever is behind the base that the stream comes to there. */
 uint64_t fzn_node_journal_cut_point(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
                                     uint32_t stream, uint64_t limit, uint64_t older_than_ms);
 

@@ -5736,6 +5736,14 @@ static void test_a_fade_is_heard_and_gone_on_with(void)
 	fzn_messages_fade_said(&A.m, X, &theirs, &theirs_at, &ours, &ours_at);
 	CHECK(theirs == 3600u && theirs_at == first && ours == 604800u && ours_at == first,
 	      "what a side last said of its lines was not kept");
+	/* ONE STAMPED DAYS AHEAD, sec 2203, stands over nothing said since. */
+	id_of(id, 4u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + FZN_MESSAGE_AHEAD_MAX_MS + 1000u, "fzn:fade/60", 11u,
+	                          &written) == FZN_MESSAGES_OK
+	              && written,
+	      "fixture: a word of theirs of a time not come yet");
+	fzn_messages_fade_said(&A.m, X, &theirs, &theirs_at, &ours, &ours_at);
+	CHECK(theirs == 3600u && theirs_at == first, "a word stamped days ahead stands over what they say now");
 	/* NOTHING GOES BY ANOTHER'S WORD: no terms, no lines gone. */
 	CHECK(fzn_messages_fade(&A.m, X, t, 0u, &gone) == -1, "lines were let go by no terms of this user's");
 	setup_standing();

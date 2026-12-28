@@ -27,6 +27,8 @@ const char *fzn_reconcile_err_str(fzn_reconcile_err_t err)
 		return "the peer answered something that is not a reconciliation message";
 	case FZN_RECONCILE_ERR_STORE:
 		return "this node's store would not list or keep";
+	case FZN_RECONCILE_ERR_UNSHOWN:
+		return "the record where the stream is said to begin was not shown";
 	case FZN_RECONCILE_ERR_CONFLICT:
 		return "a second peer tells the stream otherwise";
 	}
@@ -3488,7 +3490,7 @@ fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconc
 {
 	uint8_t below[FZN_RECORD_ID_LEN], their_below[FZN_RECORD_ID_LEN];
 	uint64_t held, theirs = 0, other = 0;
-	size_t have = 0, w;
+	size_t have = 0, w, agreed = 0;
 	fzn_reconcile_err_t err;
 
 	if (base)
@@ -3512,9 +3514,19 @@ fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconc
 	 * witness can give for the same sequence must be the same -- id,
 	 * predecessor and subject. A witness that disagrees anywhere refuses
 	 * the move; one that cannot answer, or gives none, confirms nothing. */
-	for (w = 0; w < n_witnesses && have; w++) {
+	for (w = 0; w < n_witnesses; w++) {
 		size_t got = 0, i;
 
+		if (!witnesses[w].ask)
+			continue;
+		/* A STREAM WITHOUT A BRIDGE is confirmed by the same base, and the same id below. */
+		if (!have) {
+			agreed += bridge_of(witnesses[w].ask, witnesses[w].ctx, issuer, stream, held, 0u, reply, reply_cap,
+			                    &other, their_below, witnessed, &got)
+			                  == FZN_RECONCILE_OK
+			          && other == theirs && memcmp(their_below, below, FZN_RECORD_ID_LEN) == 0;
+			continue;
+		}
 		if (bridge_of(witnesses[w].ask, witnesses[w].ctx, issuer, stream, held, have, reply,
 		              reply_cap, &other, their_below, witnessed, &got)
 		    != FZN_RECONCILE_OK
@@ -3523,9 +3535,20 @@ fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconc
 		for (i = 0; i < got; i++)
 			if (memcmp(witnessed[i], bridge[i], FZN_NODE_JOURNAL_SPINE_ENTRY) != 0)
 				return FZN_RECONCILE_ERR_CONFLICT;
+		agreed++;
 		if (confirmed)
 			(*confirmed)++;
 	}
+	/* THE RECORD AT THE BASE SHOWN, sec 2203, signed by the stream's own key and naming
+	 * the one below: a base is the peer's word, and one said too high left this host
+	 * refusing everything the key wrote until its numbers came there. A stream cut whole
+	 * -- by an older build, as a cut leaves the last now -- shows none, and is moved on
+	 * another peer's word beside this one's, or where the estate has no other. Else it
+	 * waits: for the key's next record, or for a peer that has one. */
+	if (fzn_exchange_record_shown(journal->sign, ask, ask_ctx, issuer, stream, theirs, reply, reply_cap, their_below)
+	            ? memcmp(their_below, below, FZN_RECORD_ID_LEN) != 0
+	            : n_witnesses && !agreed)
+		return FZN_RECONCILE_ERR_UNSHOWN;
 	if (fzn_node_journal_rebase(journal, issuer, stream, theirs, below,
 	                            (const uint8_t(*)[FZN_NODE_JOURNAL_SPINE_ENTRY])bridge, have)
 	    != FZN_NODE_JOURNAL_OK)

@@ -132,6 +132,14 @@ int fzn_exchange_sums(const fzn_journal_t *journal, const fzn_hash_ops_t *hash, 
 typedef int (*fzn_exchange_ask_t)(void *ctx, const uint8_t *request, size_t request_len,
                                   uint8_t *reply, size_t reply_cap, size_t *reply_len);
 
+/* THE RECORD AT `seq` of `issuer`'s `stream`, asked of a peer by itself and signed by
+ * its issuer, sec 2203: `prev`, the record it says came before it, 1 -- or 0 where the
+ * peer gave none, or one that is not that. Nothing is admitted or kept: what it shows is
+ * that the stream comes to that place, which no peer's word does. */
+int fzn_exchange_record_shown(const fzn_sign_ops_t *sign, fzn_exchange_ask_t ask, void *ask_ctx,
+                              const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq, uint8_t *reply,
+                              size_t reply_cap, uint8_t prev[FZN_RECORD_ID_LEN]);
+
 /* How many missing streams a tally names; past it they are counted only. */
 #define FZN_EXCHANGE_MISSED_MAX 8u
 
