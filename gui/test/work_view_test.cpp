@@ -11,6 +11,7 @@
 #include "shot.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QTreeWidget>
 #include <QPushButton>
 
@@ -32,7 +33,7 @@ static int checks, failures;
 
 #define SONG "bbbb000000000000000000000000000000000000000000000000000000000001"
 
-static int idle, laptop_gone, next_added, adding, cancelled, fetching_here, removed;
+static int laptop_asked, idle, laptop_gone, next_added, adding, cancelled, fetching_here, removed;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -63,6 +64,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, idle ? "ok none%%0a\n"
 		                                         : "ok looking%%2012%%2030%%20files%%200%%20x%%0a\n");
 	if (!strcmp(line, "rrpc jobs at " LAPTOP)) {
+		laptop_asked++;
 		if (laptop_gone)
 			return (size_t)snprintf(reply, cap, "error the host did not answer\n");
 		return (size_t)snprintf(reply, cap, idle ? "ok none%%0a\n"
@@ -71,13 +73,30 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	return (size_t)snprintf(reply, cap, "ok\n");
 }
 
+/* EVERY DEVICE ASKED, sec 2202: a look, and the others' answers landed. */
+static bool looked(fzn_work_view &v, bool answered)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (v.asking() && t.elapsed() < 30000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+	return answered && !v.asking();
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	QApplication app(argc, argv);
 	fzn_work_view v(node, nullptr);
 
-	CHECK(v.refresh()
+	/* THIS DEVICE AT ONCE, and nobody waited for, sec 2202. */
+	CHECK(v.refresh() && v.asking() && !laptop_asked
+	              && v.rows() == QStringList({ "This device", "  Looking at the library | 40% (12 of 30)",
+	                                           "laptop", "  Asking..." })
+	              && v.summary() == "Working: 1 thing",
+	      "a look waited for another device, or did not say that it is being asked");
+	CHECK(looked(v, true)
 	              && v.rows() == QStringList({ "This device", "  Looking at the library | 40% (12 of 30)",
 	                                           "laptop", "  Fetching film.mkv | 25%" }),
 	      "each device's work was not listed under it, with how far it has got");
@@ -86,10 +105,14 @@ int main(int argc, char **argv)
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
 	CHECK(v.summary() == "Working: 2 things on 2 devices" && v.status() == "Working: 2 things on 2 devices.",
 	      "the quiet summary did not say how much runs where");
+	/* AND WHAT IT SAID LAST STANDS while it is asked again. */
+	CHECK(v.refresh() && v.asking() && v.rows().value(3) == "  Fetching film.mkv | 25%"
+	              && v.summary() == "Working: 2 things on 2 devices" && looked(v, true) && laptop_asked == 2,
+	      "a device asked again lost what it had said, or was not asked again");
 	fzn_test_shot(&v, "work_view");
 	/* A SIBLING NOT REACHED, said and not left out. */
 	laptop_gone = 1;
-	CHECK(v.refresh() && v.rows().value(2) == "laptop" && v.rows().value(3) == "  Not reached"
+	CHECK(looked(v, v.refresh()) && v.rows().value(2) == "laptop" && v.rows().value(3) == "  Not reached"
 	              && v.summary() == "Working: 1 thing",
 	      "a device not reached was left out, or counted as working");
 	/* AND STILL CHOSEN AFTER A REFRESH, as every list keeps its row
@@ -97,14 +120,14 @@ int main(int argc, char **argv)
 	{
 		QTreeWidget *tree = v.findChild<QTreeWidget *>();
 
-		CHECK(v.choose_row(1, 0) && v.refresh() && tree && tree->currentItem()
+		CHECK(v.choose_row(1, 0) && looked(v, v.refresh()) && tree && tree->currentItem()
 		              && tree->currentItem()->text(0) == "Not reached" && tree->currentItem()->parent()
 		              && tree->currentItem()->parent()->text(0) == "laptop",
 		      "a refresh dropped the row chosen");
 		/* AND A DEVICE FOLDED STAYS FOLDED (sec 2176). */
 		if (tree)
 			tree->topLevelItem(0)->setExpanded(false);
-		CHECK(tree && v.refresh() && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded(),
+		CHECK(tree && looked(v, v.refresh()) && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded(),
 		      "a refresh opened the device somebody had folded, or folded another");
 		if (tree)
 			tree->topLevelItem(0)->setExpanded(true);
@@ -113,7 +136,7 @@ int main(int argc, char **argv)
 	/* ADDING AND CHECKING IN A PERSON'S WORDS (sec 1721), not a bare
 	 * file's name: the file taken in, how many wait, the file checked. */
 	adding = 1;
-	CHECK(v.refresh() && v.rows().value(1) == "  Adding film.mkv | 25%"
+	CHECK(looked(v, v.refresh()) && v.rows().value(1) == "  Adding film.mkv | 25%"
 	              && v.rows().value(2) == "  Files waiting to be added | 3 waiting"
 	              && v.rows().value(3) == "  Checking photos.tar is whole | 25%"
 	              && v.rows().value(4) == "  Importing Takeout.mbox | 350 read"
@@ -137,15 +160,16 @@ int main(int argc, char **argv)
 	              && v.rows().value(1).startsWith("  Adding song.ogg"),
 	      "the file being added by the time of the press was cancelled for the one chosen");
 	next_added = 0;
-	CHECK(v.refresh(), "fixture: film.mkv being added");
+	CHECK(looked(v, v.refresh()), "fixture: film.mkv being added");
 	CHECK(v.choose_row(0, 0) && v.can_cancel() && v.cancel() && cancelled == 1
+	              && v.status() == "Cancelled: Adding film.mkv." && looked(v, true)
 	              && v.status() == "Cancelled: Adding film.mkv.",
 	      "the add running here was not cancelled, or not said");
 	adding = 0;
 	/* A FETCH HERE STOPPED (sec 1810): its root read off the node's line,
 	 * not shown; the button says what it does; the file removed by root. */
 	fetching_here = 1;
-	CHECK(v.refresh() && v.rows().value(1) == "  Fetching song.ogg | 25%",
+	CHECK(looked(v, v.refresh()) && v.rows().value(1) == "  Fetching song.ogg | 25%",
 	      "a fetch here was not said by its name alone");
 	bool stop_said = false;
 	CHECK(v.choose_row(0, 0) && v.can_cancel(), "a fetch here was not offered to stop");
@@ -158,7 +182,7 @@ int main(int argc, char **argv)
 	fetching_here = 0;
 	/* NOTHING RUNNING ANYWHERE: said, and nothing for a host to show. */
 	idle = 1;
-	CHECK(v.refresh() && v.summary().isEmpty() && v.status() == "Nothing is running anywhere."
+	CHECK(looked(v, v.refresh()) && v.summary().isEmpty() && v.status() == "Nothing is running anywhere."
 	              && v.rows() == QStringList({ "This device", "  Nothing running", "laptop", "  Nothing running" }),
 	      "nothing running was not said, or left a summary to show");
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");

@@ -36776,8 +36776,8 @@ SABOTAGES = [
 	(
 		"work-cancel-waiting-line",
 		"gui/work_view.cpp",
-		"d->here && !strcmp(j->kind, \"adding\") && !strcmp(j->unit, \"leaves\") ? STOPS_ADD",
-		"d->here && !strcmp(j->kind, \"adding\") ? STOPS_ADD",
+		"r->here && !strcmp(j->kind, \"adding\") && !strcmp(j->unit, \"leaves\") ? STOPS_ADD",
+		"r->here && !strcmp(j->kind, \"adding\") ? STOPS_ADD",
 		"the line counting files waiting offers to cancel the add running -- sec 1802",
 	),
 	(
@@ -37743,8 +37743,8 @@ SABOTAGES = [
 	(
 		"work-view-unreached-dropped",
 		"gui/work_view.cpp",
-		"\t\t\tauto *item = new QTreeWidgetItem(d.device);\n\t\t\titem->setText(0, k < 0 ? tr(\"Not answering\") : tr(\"Not reached\"));\n",
-		"",
+		"\t\tif (d.rows.isEmpty()) {\n",
+		"\t\tif (d.rows.isEmpty() && d.state != device::SILENT) {\n",
 		"a device not reached shows as a name with nothing under it, as though idle -- sec 1705",
 	),
 	(
@@ -46141,6 +46141,27 @@ SABOTAGES = [
 		"\tif (!waits)\n\t\tm_preset_was = m_presets->currentText();\n",
 		"\tm_preset_was = current;\n",
 		"a profile set elsewhere is not shown -- sec 2202",
+	),
+	(
+		"gui-work-answer-let-go",
+		"gui/work_view.cpp",
+		"\t\t\t\t\td.rows = said ? rows : QVector<work_row>();\n",
+		"",
+		"what another device does is asked and not shown -- sec 2202",
+	),
+	(
+		"gui-work-look-forgets",
+		"gui/work_view.cpp",
+		"\t\t\t\tif (was.key == d.key)\n",
+		"\t\t\t\tif (0)\n",
+		"each look takes away what the other devices said until they answer -- sec 2202",
+	),
+	(
+		"gui-work-outcome-over",
+		"gui/work_view.cpp",
+		"\tanswer.restore();\n",
+		"",
+		"what an act came to goes as soon as another device answers -- sec 2202",
 	),
 ]
 

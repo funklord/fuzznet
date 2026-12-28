@@ -3,6 +3,8 @@
  * project.md sec 1705.
  */
 #include "work_view.h"
+#include "ask_aside.h"
+#include "keep_place.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_list.h>
@@ -16,6 +18,8 @@
 #include <QResizeEvent>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 #include <string.h>
 
@@ -34,7 +38,7 @@ static void place_of(QTreeWidgetItem *item)
 }
 
 fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_aside(new fzn_ask_aside(this, ask, ask_ctx))
 {
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
@@ -82,7 +86,11 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	        });
 }
 
-fzn_work_view::~fzn_work_view() { delete m_rpc; }
+fzn_work_view::~fzn_work_view()
+{
+	delete m_aside;
+	delete m_rpc;
+}
 
 /* A KIND OF WORK in a person's words, its own words where this client does
  * not know it. ADDING AND CHECKING WORDED TOO, sec 1721: an add read as its
@@ -142,86 +150,163 @@ static QString since_words(uint64_t since)
 	                                                       : QObject::tr("%1 h").arg(ago / 3600);
 }
 
-struct device_jobs {
-	QTreeWidgetItem *device;
-	int count;
+/* ONE THING A DEVICE DOES, in the words of its row. */
+struct work_row {
+	QString what, far, since;
+	int stops;
+	QByteArray root;
+};
+
+/* A DEVICE's WORK as it was last said. */
+struct fzn_work_view::device {
+	QByteArray key; /* its public key; none for this device */
+	QString name;
+	enum { ASKING, SAID, SILENT } state = ASKING;
+	QVector<work_row> rows;
+};
+
+struct reading {
+	QVector<work_row> rows;
 	bool here; /* this device, whose running add can be cancelled */
 };
 
 static int one_job(void *ctx, const fzn_rpc_job_t *j)
 {
-	struct device_jobs *d = (struct device_jobs *)ctx;
-	auto *item = new QTreeWidgetItem(d->device);
+	auto *r = (struct reading *)ctx;
 
-	item->setText(0, kind_words(j->kind, j->unit, QString::fromUtf8(j->what)));
-	item->setText(1, how_far(*j));
-	item->setText(2, since_words(j->since));
-	item->setToolTip(0, item->text(0));
-	place_of(item);
 	/* THE ADD RUNNING HERE, in leaves -- not the line counting those
 	 * waiting, which is in files. */
-	item->setData(0, Qt::UserRole, d->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves") ? STOPS_ADD
-	                               : d->here && !strcmp(j->kind, "fetching") && j->has_root        ? STOPS_FETCH
-	                                                                                               : STOPS_NOTHING);
-	if (j->has_root)
-		item->setData(0, Qt::UserRole + 1, QByteArray((const char *)j->root, sizeof j->root));
-	d->count++;
+	r->rows.append({ kind_words(j->kind, j->unit, QString::fromUtf8(j->what)), how_far(*j), since_words(j->since),
+	                 r->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves") ? STOPS_ADD
+	                 : r->here && !strcmp(j->kind, "fetching") && j->has_root        ? STOPS_FETCH
+	                                                                                 : STOPS_NOTHING,
+	                 j->has_root ? QByteArray((const char *)j->root, sizeof j->root) : QByteArray() });
 	return 1;
 }
 
 bool fzn_work_view::refresh()
 {
 	auto *siblings = new fzn_gui_siblings;
+	struct reading here = { {}, true };
+	std::vector<device> now(1);
+
+	now[0].name = tr("This device");
+	now[0].state = fzn_rpc_jobs(&m_rpc->c, nullptr, one_job, &here) == FZN_RPC_OK ? device::SAID : device::SILENT;
+	const bool answered = now[0].state == device::SAID || m_rpc->c.answered;
+	now[0].rows = here.rows;
+	/* THIS DEVICE FIRST, then each of the estate's others, with what it said
+	 * last until it is asked again. */
+	if (fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK)
+		for (const fzn_rpc_sibling_entry_t &e : siblings->entries) {
+			device d;
+
+			d.key = QByteArray((const char *)e.host_pubkey, sizeof e.host_pubkey);
+			for (const device &was : m_devices)
+				if (was.key == d.key)
+					d = was;
+			d.name = e.name_len ? QString::fromUtf8(e.name, (int)e.name_len)
+			                    : tr("A device %1").arg(QString::fromLatin1(d.key.left(4).toHex()));
+			now.push_back(d);
+		}
+	delete siblings;
+	m_devices = std::move(now);
+	fzn_keep_answer::drop(m_status);
+	show_devices();
+	/* AND EACH ASKED, sec 2202: a device that is slow, or away, held the window
+	 * for its whole answer, one after another, at every look. */
+	if (!m_aside->busy()) {
+		m_to_ask.clear();
+		for (const device &d : m_devices)
+			if (!d.key.isEmpty())
+				m_to_ask.append(d.key);
+		ask_next();
+	}
+	return answered;
+}
+
+/* ONE DEVICE AT A TIME, off the window's thread, shown as each answers. */
+void fzn_work_view::ask_next()
+{
+	if (m_to_ask.isEmpty())
+		return;
+	const QByteArray key = m_to_ask.takeFirst();
+
+	const auto work = [this, key](fzn_gui_rpc *rpc) -> std::function<void()> {
+		struct reading r = { {}, false };
+		const bool said = fzn_rpc_jobs(&rpc->c, (const uint8_t *)key.constData(), one_job, &r) == FZN_RPC_OK;
+
+		return [this, key, said, rows = r.rows]() {
+			for (device &d : m_devices)
+				if (d.key == key) {
+					d.state = said ? device::SAID : device::SILENT;
+					d.rows = said ? rows : QVector<work_row>();
+				}
+			show_devices();
+			ask_next();
+		};
+	};
+	if (!m_aside->start(work))
+		m_to_ask.clear(); /* no thread to be had: the next look asks */
+}
+
+bool fzn_work_view::asking() const { return m_aside->busy(); }
+
+void fzn_work_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(safe); }
+
+void fzn_work_view::show_devices()
+{
 	int running = 0, busy = 0;
-	bool answered = true;
 	/* THE ROW CHOSEN KEPT, as every list keeps it (sec 1225): each poll
 	 * dropped it (fuzzypickles' a11y walk). */
 	qtkit_keep_place kept(m_tree, 0, ROLE_PLACE);
 
 	m_tree->clear();
-	/* THIS DEVICE FIRST, then each of the estate's others. */
-	const bool known = fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK;
-	for (int k = -1; k < (known ? (int)siblings->count : 0); k++) {
-		const uint8_t *host = k < 0 ? nullptr : siblings->entries[k].host_pubkey;
-		struct device_jobs d = { new QTreeWidgetItem(m_tree), 0, k < 0 };
-		QFont bold = d.device->font(0);
+	for (const device &d : m_devices) {
+		auto *head = new QTreeWidgetItem(m_tree);
+		QFont bold = head->font(0);
 
 		bold.setBold(true);
-		d.device->setFont(0, bold);
-		d.device->setText(0, k < 0 ? tr("This device")
-		                           : siblings->entries[k].name_len
-		                                     ? QString::fromUtf8(siblings->entries[k].name,
-		                                                         (int)siblings->entries[k].name_len)
-		                                     : tr("A device %1").arg(QString::fromLatin1(
-		                                               QByteArray((const char *)host, 4).toHex())));
-		d.device->setFirstColumnSpanned(true);
-		place_of(d.device);
-		if (fzn_rpc_jobs(&m_rpc->c, host, one_job, &d) != FZN_RPC_OK) {
+		head->setFont(0, bold);
+		head->setText(0, d.name);
+		head->setFirstColumnSpanned(true);
+		place_of(head);
+		for (const work_row &r : d.rows) {
+			auto *item = new QTreeWidgetItem(head);
+
+			item->setText(0, r.what);
+			item->setText(1, r.far);
+			item->setText(2, r.since);
+			item->setToolTip(0, r.what);
+			place_of(item);
+			item->setData(0, Qt::UserRole, r.stops);
+			if (!r.root.isEmpty())
+				item->setData(0, Qt::UserRole + 1, r.root);
+		}
+		if (d.rows.isEmpty()) {
 			/* NOT REACHED is said, not left out. */
-			if (k < 0)
-				answered = m_rpc->c.answered;
-			auto *item = new QTreeWidgetItem(d.device);
-			item->setText(0, k < 0 ? tr("Not answering") : tr("Not reached"));
-			place_of(item);
-			d.device->setExpanded(true);
-			continue;
-		}
-		if (!d.count) {
-			auto *item = new QTreeWidgetItem(d.device);
-			item->setText(0, tr("Nothing running"));
+			auto *item = new QTreeWidgetItem(head);
+
+			item->setText(0, d.state == device::SAID     ? tr("Nothing running")
+			                 : d.state == device::ASKING ? tr("Asking...")
+			                 : d.key.isEmpty()           ? tr("Not answering")
+			                                             : tr("Not reached"));
 			place_of(item);
 		}
-		running += d.count;
-		busy += d.count ? 1 : 0;
-		d.device->setExpanded(true);
+		running += (int)d.rows.size();
+		busy += d.rows.isEmpty() ? 0 : 1;
+		head->setExpanded(true);
 	}
-	delete siblings;
 	m_summary = !running   ? QString()
 	            : busy > 1 ? tr("Working: %1 things on %2 devices").arg(running).arg(busy)
 	            : running > 1 ? tr("Working: %1 things").arg(running)
 	                          : tr("Working: 1 thing");
-	m_status->setText(running ? m_summary + QStringLiteral(".") : tr("Nothing is running anywhere."));
-	return answered;
+	/* WHAT AN ACT CAME TO stands while the others answer, and goes at the next look. */
+	fzn_keep_answer answer(m_status);
+	const bool asked = std::none_of(m_devices.begin(), m_devices.end(), [](const device &d) { return d.state == device::ASKING; });
+	m_status->setText(running ? m_summary + QStringLiteral(".")
+	                  : asked       ? tr("Nothing is running anywhere.")
+	                                : tr("Asking each device..."));
+	answer.restore();
 }
 
 /* THE ADD RUNNING HERE NOW, in the words of its row. */

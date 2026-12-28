@@ -111626,6 +111626,10 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
   chosen once the filter is cleared.
 - **`gui/governance_view`**: a profile picked and not used yet stays picked over a look, where each look
   put the one in force back and "Use" was then for that. One set elsewhere is followed.
+- **`gui/work_view`** reads its own device's work and the list of the others at once, and each of the
+  others off the window's thread, one at a time, shown with what it said last until it answers. So
+  `summary()` after `refresh()` is as of each device's last answer, and `asking()` says whether more
+  come.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

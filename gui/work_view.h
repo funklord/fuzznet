@@ -26,9 +26,13 @@
 
 #include "notebook_view.h"
 
+#include <QByteArray>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+
+#include <vector>
 
 class QLabel;
 class QTreeWidget;
@@ -39,8 +43,14 @@ public:
 	fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
 	~fzn_work_view() override;
 
-	/* Every device asked again. false where this node did not answer. */
+	/* Every device asked again: this one at once, false where it did not
+	 * answer; the others one at a time off the window's thread (sec 2202),
+	 * each shown with what it said last until it answers. `asking` until the
+	 * last has. A program's own ask is called on the window's thread unless
+	 * it says that it may be called on others (gui/ask_aside.h). */
 	bool refresh();
+	bool asking() const;
+	void ask_from_threads(bool safe);
 	/* ONE QUIET LINE for a host to show, empty when nothing runs anywhere:
 	 * "Working: 3 things on 2 devices". */
 	QString summary() const;
@@ -62,7 +72,13 @@ protected:
 	void resizeEvent(class QResizeEvent *event) override;
 
 private:
+	struct device;
+	void show_devices();
+	void ask_next();
 	struct fzn_gui_rpc *m_rpc;
+	class fzn_ask_aside *m_aside;
+	std::vector<device> m_devices; /* this one first */
+	QList<QByteArray> m_to_ask;
 	QLabel *m_status;
 	QTreeWidget *m_tree;
 	class QPushButton *m_cancel = nullptr;
