@@ -44148,6 +44148,13 @@ SABOTAGES = [
 		"a picture closed as a conversation opens takes the keys from whoever types; conversation_view_test -- sec 1242",
 	),
 	(
+		"conversations-turned-opens-by-itself",
+		"gui/conversations_view.cpp",
+		"\tm_restored.clear();\n\tm_tree->clearSelection();\n\tm_tree->setCurrentItem(nullptr);\n}\n",
+		"}\n",
+		"a list turned to a phone's with one chosen opens it by itself at the next refresh; conversations_view_test -- sec 1512",
+	),
+	(
 		"conversation-edit-lost-with-its-name",
 		"gui/conversation_view.cpp",
 		"\t\tif (!words.isEmpty())\n\t\t\tend_change(words);\n",

@@ -1778,6 +1778,32 @@ int main(int argc, char **argv)
 		              != fzn_conversations_view::key_colour(QByteArray(32, '\x90')),
 		      "two keys gave one colour");
 	}
+	/* TURNED FROM A DESKTOP'S LAYOUT TO A PHONE'S with a row chosen, gone back from, and read
+	 * again: nothing opens by itself, whichever way it is turned. */
+	for (int way = 0; way < 3; way++) {
+		fzn_conversations_view w(node, nullptr);
+		int came = 0;
+
+		w.resize(1000, 600);
+		w.set_layout(0);
+		if (!way)
+			w.set_keep_chosen(1);
+		w.on_open([&came](const QString &) { came++; });
+		w.show();
+		CHECK(w.refresh() && w.select("family", true), "fixture: the family chosen on a desktop");
+		QCoreApplication::processEvents();
+		w.set_layout(way == 2 ? -1 : way);
+		if (!way)
+			w.set_keep_chosen(0);
+		if (way == 2)
+			w.resize(320, 600);
+		QCoreApplication::processEvents();
+		came = 0;
+		CHECK(w.refresh(), "fixture: read again");
+		QCoreApplication::processEvents();
+		CHECK(!came && w.findChild<QTreeWidget *>() && w.findChild<QTreeWidget *>()->selectedItems().isEmpty(),
+		      "a list turned to a phone's opened the conversation chosen before by itself");
+	}
 	/* THE OPEN GROUP RENAMED, sec 2142: its row stays the chosen one, under the
 	 * new name, and the host is told once what to call it. */
 	{

@@ -323,6 +323,7 @@ private:
 	QByteArray m_chosen_key; /* the chosen one's, found again under another name (sec 2142) */
 	qint64 m_last_open_at = 0;
 	int m_layout_pin = -1, m_keep_chosen = -1;
+	void let_go_unless_kept();
 	std::function<void(const QString &, bool)> m_chosen_told;
 	fzn_press_again m_clear_again; /* Clear chat asked again, sec 2159 */
 	std::function<void(const QString &)> m_notice_told, m_members_told;

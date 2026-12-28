@@ -860,11 +860,28 @@ void fzn_conversations_view::set_layout(int flat)
 	const bool want = m_layout_pin < 0 ? fzn_phone_layout(width()) : m_layout_pin == 1;
 	if (want != m_flat) {
 		m_flat = want;
+		let_go_unless_kept();
 		lay_out();
 	}
 }
 
-void fzn_conversations_view::set_keep_chosen(int keep) { m_keep_chosen = keep < 0 ? -1 : keep ? 1 : 0; }
+void fzn_conversations_view::set_keep_chosen(int keep)
+{
+	m_keep_chosen = keep < 0 ? -1 : keep ? 1 : 0;
+	let_go_unless_kept();
+}
+
+/* A PHONE'S LAYOUT KEEPS NONE CHOSEN, turned to with one chosen as much as after opening: the
+ * next refill puts a row left selected back, and that is taken for a screen reader's tap, so
+ * the conversation opened by itself over whatever was in front (fuzzypickles, 20261228T1907Z). */
+void fzn_conversations_view::let_go_unless_kept()
+{
+	if (m_keep_chosen == 1 || (m_keep_chosen < 0 && !m_flat))
+		return;
+	m_restored.clear();
+	m_tree->clearSelection();
+	m_tree->setCurrentItem(nullptr);
+}
 
 void fzn_conversations_view::ask_group_name()
 {
@@ -1166,6 +1183,7 @@ void fzn_conversations_view::resizeEvent(QResizeEvent *event)
 	const bool flat = m_layout_pin < 0 ? fzn_phone_layout(event->size().width()) : m_layout_pin == 1;
 	if (flat != m_flat) {
 		m_flat = flat;
+		let_go_unless_kept();
 		lay_out();
 	}
 }
