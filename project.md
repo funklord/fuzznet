@@ -111893,6 +111893,40 @@ machine, in words, in binary and by `fuzznet`). Sabotage: `setting-by-names-this
 **Left:** that a host program shows it: fuzzypickles on its first page and as Android's standing
 notice. A setting's version is the second it was set in, or a little later where two were set in one.
 
+## 2198. One's machines, walked as their owner, 2026-12-28 {#machines-walked}
+
+Status:  open
+Decides: machines-walked
+
+**Why.** A person with two phones, a laptop, a server in the cellar, a NAS and a router, none of them an
+administrator's by trade: walked from beginning to end with six real daemons and the views, at 360x640
+and 1000 px, and `fuzznet` on the machine with no screen. What stopped them, misled them or was not said
+is mended below, in the order of what is lost by it.
+
+### Sec 2198: an alarm is about a machine, by its name {#alarm-names-its-machine}
+
+- **It said the wrong machine.** "my phone (0ff754f3): Warning: host 04be322c3928289a has not been heard
+  for more than 6 hours", of a cellar server gone silent, with "1 alarm" beside the phone in the estate
+  tree. An alarm about another host now names it by its `host/name`, and is listed and counted on that
+  one (`fzn_rpc_alarm_about`, from the subject); who found it is in the row's tip. Its first digits stand
+  after a name only where two share it.
+- **It says what to do**: see that it is on and has a network; switch it on by hand; update it.
+- **An older device says so once, of itself** (`fzn.version.old`): it raised an alarm for each device
+  newer than it, five in this house, each naming a machine nothing was wrong with. Another says it only
+  while the older one does not, as one from before this cannot.
+- **A machine taken out is no alarm.** The old router in the bin was silent for good.
+- **A needed machine's alarm counts no minutes**: each turn was a new record to every host. SINCE says it.
+- **`fuzznet alarm-list`, `hostup-list` and `power-list` name machines**, and give under each alarm the
+  command that quiets it. The alarm's sentence is whole: it was cut at 128 bytes, before what to do.
+- **The person's own first device is let in by nobody**: a router was said to have done so.
+
+*Rejected:* the host's name in the subject: a name changes, and the subject is what an alarm is known by.
+
+**Tests:** `rpc_test`, `alarms_view_test`, `estate_tree_test`, `reach_view_test`, `forks_view_test`,
+`power_view_test`; `live_alarm_once` a (by name), f (once, by itself), g (taken out), `live_hostup` g.
+Sabotage: `alarm-about-the-sayer`, `alarms-view-by-the-sayer`, `alarm-by-key`, `alarm-taken-out-silent`,
+`alarm-old-said-by-both`, `host-name-digits-always`.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30

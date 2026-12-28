@@ -434,7 +434,7 @@ def main(argv):
 			# nothing here wakes it -- it was waited on in silence (sec 1815).
 			expect(socks["a"], "a", "add hostup backup nowake 600", "ok")
 			polled("a", "list alarm", lambda g: ("fzn.hostup.wake.%s,error" % r_key) in g
-			       and "nothing%20here%20wakes%20it" in g,
+			       and "never%20said%20how%20it%20is%20woken" in g,
 			       "no alarm saying nothing wakes R", 60.0)
 			print("livecheck: g: R held with no way to wake it was said so on A")
 

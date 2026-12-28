@@ -24835,6 +24835,25 @@ static int alarm_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_alarm_about(const fzn_rpc_alarm_t *a, char about[17])
+{
+	static const char *const ABOUT[] = { "fzn.silent.", "fzn.version.", "fzn.version.part.", "fzn.hostup.wake.",
+		                             "fzn.trust.out.", "fzn.twin." };
+	const size_t n = strlen(a->subject);
+	size_t i;
+
+	snprintf(about, 17u, "%.16s", a->host);
+	for (i = 0; i < sizeof ABOUT / sizeof ABOUT[0]; i++) {
+		const size_t at = strlen(ABOUT[i]);
+
+		if (n == at + 16u && !strncmp(a->subject, ABOUT[i], at) && strspn(a->subject + at, "0123456789abcdef") == 16u) {
+			memcpy(about, a->subject + at, 17u);
+			return strncmp(about, a->host, 16) != 0;
+		}
+	}
+	return 0;
+}
+
 int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm_t *a), void *ctx) {
 	struct alarm_each e = { each, ctx };
 	if (!each) return encode_failed(c);

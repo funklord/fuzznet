@@ -7066,11 +7066,63 @@ static int u64_arg(const char *s, uint64_t *out) {
 	return 1;
 }
 
+static int own_key(char hex[65]);
+
+/* THE MACHINES BY NAME, read before a list whose rows carry keys, sec 2198: "04be322c3928289a
+ * warning" on the one machine with no screen was a number to look up in host-list. */
+typedef struct {
+	char key[65], name[FZN_RPC_PEER_NAME_MAX + 1];
+} machine_name_t;
+static machine_name_t *g_names;
+static size_t g_names_n, g_names_room;
+
+static void machine_name_put(const char *key, const char *name, size_t len) {
+	if (g_names_n == g_names_room) {
+		const size_t room = g_names_room ? 2 * g_names_room : 16;
+		machine_name_t *grown = realloc(g_names, room * sizeof *grown);
+		if (!grown) return; /* by its key, then */
+		g_names = grown;
+		g_names_room = room;
+	}
+	machine_name_t *m = &g_names[g_names_n++];
+	snprintf(m->key, sizeof m->key, "%s", key);
+	snprintf(m->name, sizeof m->name, "%.*s", (int)len, name);
+}
+
+static void machine_name_row(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	char key[65];
+	(void)ctx;
+	fzn_hex_encode(e->host_pubkey, 32, key);
+	/* NO NAME is listed as the key's first sixteen: the key says more. */
+	if (e->name_len && !(e->name_len == 16 && !memcmp(e->name, key, 16))) machine_name_put(key, e->name, e->name_len);
+}
+
+static void machine_names_read(void) {
+	char mine[65];
+	g_names_n = 0;
+	if (own_key(mine)) machine_name_put(mine, "this machine", 12);
+	(void)fzn_rpc_siblings_each(&g_call, machine_name_row, NULL);
+}
+
+/* `key`, 16 digits or all, as a person calls it, with its first digits where two share the name. */
+static const char *machine_called(const char *key, char out[2 * FZN_RPC_PEER_NAME_MAX + 24]) {
+	const machine_name_t *m = NULL;
+	size_t same = 0;
+	cli_safe_t safe;
+	for (size_t i = 0; !m && i < g_names_n; i++)
+		if (!strncmp(g_names[i].key, key, 16)) m = &g_names[i];
+	for (size_t i = 0; m && i < g_names_n; i++) same += !strcmp(g_names[i].name, m->name);
+	if (!m) snprintf(out, 2 * FZN_RPC_PEER_NAME_MAX + 24, "%s", key);
+	else if (same > 1) snprintf(out, 2 * FZN_RPC_PEER_NAME_MAX + 24, "%s (%.8s)", cli_safe(m->name, &safe), key);
+	else snprintf(out, 2 * FZN_RPC_PEER_NAME_MAX + 24, "%s", cli_safe(m->name, &safe));
+	return out;
+}
+
 /* A ROW EACH, counted: `(none)` where nothing was listed, as other lists say. */
 static void hostup_print(void *ctx, const fzn_rpc_hostup_hold_t *h) {
-	char from[24], until[24];
+	char from[24], until[24], target[2 * FZN_RPC_PEER_NAME_MAX + 24], holder[2 * FZN_RPC_PEER_NAME_MAX + 24];
 	(*(size_t *)ctx)++;
-	printf("%s held by %s for %s: %llu s from %s", h->target, h->holder, h->tag,
+	printf("%s held by %s for %s: %llu s from %s", machine_called(h->target, target), machine_called(h->holder, holder), h->tag,
 	       (unsigned long long)h->for_s, utc_words(h->from_s, from));
 	if (h->every_s) printf(", every %llu s", (unsigned long long)h->every_s);
 	if (h->until_s) printf(", standing until %s", utc_words(h->until_s, until));
@@ -7078,11 +7130,14 @@ static void hostup_print(void *ctx, const fzn_rpc_hostup_hold_t *h) {
 }
 
 static void alarm_print(void *ctx, const fzn_rpc_alarm_t *a) {
-	cli_safe_t t;
-	char since[24];
+	/* ITS OWN ROOM: a cli_safe_t's 128 bytes cut a sentence before what it says to do. */
+	char text[2 * sizeof a->text + 1], since[24], about[17], who[2 * FZN_RPC_PEER_NAME_MAX + 24];
 	(*(size_t *)ctx)++;
-	printf("%s %s %s since %s%s: %s\n", a->host, a->level, a->subject, utc_words(a->since_s, since),
-	       a->seen ? " (seen)" : "", cli_safe(a->text, &t));
+	/* THE MACHINE IT IS ABOUT, and under it what quiets it, whole: its raiser and its subject. */
+	(void)fzn_rpc_alarm_about(a, about);
+	printf("%s: %s since %s%s: %s\n    %s--host %s --subject %s\n", machine_called(about, who), a->level,
+	       utc_words(a->since_s, since), a->seen ? " (seen)" : "", fzn_rpc_tty_escape(a->text, strlen(a->text), text, sizeof text), a->seen ? "" : "quiet it: alarm-seen ",
+	       a->host, a->subject);
 }
 
 #ifndef _WIN32
@@ -7159,6 +7214,7 @@ static int do_hostup(const char *cmd, const cli_opts_t *o) {
 	int rc;
 	if (strcmp(cmd, "hostup-list") == 0) {
 		size_t listed = 0;
+		machine_names_read();
 		rc = fzn_rpc_hostup_list(&g_call, hostup_print, &listed);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		if (!listed) printf("(none)\n");
@@ -7224,6 +7280,7 @@ static int do_alarm(const char *cmd, const cli_opts_t *o) {
 	int rc;
 	if (strcmp(cmd, "alarm-list") == 0) {
 		size_t listed = 0;
+		machine_names_read();
 		rc = fzn_rpc_alarm_list(&g_call, alarm_print, &listed);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		if (!listed) printf("(none)\n");
@@ -9959,19 +10016,22 @@ static int do_rule_why(const cli_opts_t *o) {
 /* WHO HAS A SAY, and what changed of it on another device, the last first. */
 static void power_printed(void *ctx, const fzn_rpc_power_t *p) {
 	uint64_t *const newest = ctx;
-	char line[2 * sizeof p->line + 1];
+	char line[2 * sizeof p->line + 1], at[24], who[2 * FZN_RPC_PEER_NAME_MAX + 24], by[2 * FZN_RPC_PEER_NAME_MAX + 24];
 	if (p->at_s > *newest) *newest = p->at_s;
 	fzn_rpc_tty_escape(p->line, strlen(p->line), line, sizeof line);
-	printf("%s %llu %s %s%s%s%s%s\n", p->seen ? "    " : "NEW ", (unsigned long long)p->at_s,
+	/* BY NAME AND BY THE CLOCK, sec 2198; a rule's key is its id. */
+	printf("%s %s %s %s%s%s%s%s\n", p->seen ? "    " : "NEW ", utc_words(p->at_s, at),
 	       p->kind == FZN_RPC_POWER_DEVICE   ? (p->present ? "let in" : "taken out")
 	       : p->kind == FZN_RPC_POWER_CHARGE ? (p->present ? "put in charge" : "no longer in charge")
 	                                         : (p->present ? "rule" : "rule ended"),
-	       p->key, p->line[0] ? " " : "", line, p->by[0] ? " by " : "", p->by);
+	       p->kind == FZN_RPC_POWER_RULE ? p->key : machine_called(p->key, who), p->line[0] ? " " : "", line,
+	       p->by[0] ? " by " : "", p->by[0] ? machine_called(p->by, by) : "");
 }
 
 static int do_power_list(const cli_opts_t *o) {
 	uint64_t newest = 0;
 	size_t unseen = 0;
+	machine_names_read();
 	int rc = fzn_rpc_power(&g_call, power_printed, &newest, &unseen);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (!newest) printf("nothing has changed in who has a say since this machine began to look\n");

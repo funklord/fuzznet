@@ -159,8 +159,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok held 1700003600 1 400\n");
 	if (!strncmp(line, "get hostup ", 11))
 		return (size_t)snprintf(reply, cap, "ok idle - 5\n");
+	/* ANOTHER MACHINE'S WORD ABOUT IT, counted on the one it is about (sec 2198). */
 	if (!strcmp(line, "list alarm 0"))
-		return (size_t)snprintf(reply, cap, "ok 0 1 0 fedcba9876543210,fzn.files,error,1700000000,0,no%%20store\n");
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 bbbbbbbbbbbbbbbb,fzn.hostup.wake.fedcba9876543210,error,1700000000,0,backup03%%20is%%20needed\n");
 	if (!strcmp(line, "add ring " BACKUP " insist")) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok there," BACKUP ",asking,0,-,-,-,0,backup03\n");

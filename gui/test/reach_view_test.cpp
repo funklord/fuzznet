@@ -136,8 +136,8 @@ int main(int argc, char **argv)
 	CHECK(v.found() == QStringList({ "192.168.1.20:4000 -- d0d0000000000000 -- 2023-11-14 22:13" }),
 	      "the host found on this network was not named by its key, with when it was seen");
 	CHECK(v.seen_by()
-	              == QStringList({ "203.0.113.5:4000 -- laptop (01234567) -- 2023-11-14 22:13",
-	                               "203.0.113.5:4000 -- bob's device (fedcba98) -- 2023-11-14 22:15" }),
+	              == QStringList({ "203.0.113.5:4000 -- laptop -- 2023-11-14 22:13",
+	                               "203.0.113.5:4000 -- bob's device -- 2023-11-14 22:15" }),
 	      "each report was not a row with who said it, by the name the person knows, and when");
 	CHECK(v.relayed() == QStringList({ "abcdef0123456789 -- 4.0 KB of 1.0 MB -- 0" }),
 	      "the relay was not said per peer, used against the quota, and refused");
@@ -202,7 +202,7 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && seen->topLevelItemCount() == 2, "fixture: two reports");
 		seen->setCurrentItem(seen->topLevelItem(1));
 		CHECK(v.refresh() && seen->currentItem() == seen->topLevelItem(1) && seen->currentItem()->isSelected()
-		              && seen->currentItem()->text(1).contains("fedcba98") && advertise && advertise->isEnabled(),
+		              && seen->currentItem()->text(1).contains("bob's device") && advertise && advertise->isEnabled(),
 		      "a refresh dropped the report chosen, and Advertise with it");
 	}
 

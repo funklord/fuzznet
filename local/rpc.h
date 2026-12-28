@@ -593,6 +593,10 @@ typedef struct fzn_rpc_alarm {
 	int seen;
 	char text[257];
 } fzn_rpc_alarm_t;
+/* WHOM AN ALARM IS ABOUT, sec 2198: its key's first 16 hex digits into `about`, 1 where that is
+ * another machine than the one that says it -- one gone silent, or older, or not waking, which
+ * the subject ends with. A list by the sayer put the cellar's silence on the phone. */
+int fzn_rpc_alarm_about(const fzn_rpc_alarm_t *a, char about[17]);
 int fzn_rpc_alarm_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_alarm_t *a), void *ctx);
 int fzn_rpc_alarm_seen(fzn_rpc_t *c, const char *host, const char *subject);
 /* A PROGRAM'S OWN, raised by its own check and cleared by it: never `fzn.`. */

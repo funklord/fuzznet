@@ -73,13 +73,13 @@ int main(int argc, char **argv)
 	unseen = 2;
 	shown = 4;
 	CHECK(v.refresh() && v.count() == 4 && v.unseen() == 2 && v.rows().size() == 2, "the new ones are not shown, or the earlier are");
-	CHECK(v.rows()[0].endsWith(": nas (22222222) let tablet (33333333) in as a device of yours"), "a device let in is not said in words");
-	CHECK(v.rows()[1].endsWith(": nas (22222222) made a rule: cara may look at everything on every machine"), "a rule is not said in words");
+	CHECK(v.rows()[0].endsWith(": nas let tablet in as a device of yours"), "a device let in is not said in words");
+	CHECK(v.rows()[1].endsWith(": nas made a rule: cara may look at everything on every machine"), "a rule is not said in words");
 	fzn_test_shot(&v, "power_view");
 	CHECK(fzn_power_notice(node, nullptr).startsWith("2 change(s) to your devices; the last, 2026-") && fzn_power_notice(node, nullptr).contains("let tablet"),
 	      "the line for a notice bar says something else");
 	v.show_earlier(true);
-	CHECK(v.rows().size() == 4 && v.rows()[2].endsWith(": nas (22222222) was put in charge")
+	CHECK(v.rows().size() == 4 && v.rows()[2].endsWith(": nas was put in charge")
 	              && v.rows()[3].endsWith(": Not so any more: al may manage raid on 2 machine(s)"),
 	      "the earlier ones are not shown as asked");
 	v.show_earlier(false);
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
 	rows = " device," TAB ",there,1797000500," SELF ",new,- charge," SELF ",there,1797000400," SELF ",new,-";
 	unseen = 2;
 	shown = 2;
-	CHECK(v.refresh() && v.rows().size() == 2 && v.rows()[0].endsWith(": You let tablet (33333333) in as a device of yours")
+	CHECK(v.refresh() && v.rows().size() == 2 && v.rows()[0].endsWith(": You let tablet in as a device of yours")
 	              && v.rows()[1].endsWith(": You have been in charge since your estate began"),
 	      "this person's own doing was not said as theirs");
 	/* NONE, AND NOT READ, told apart: sec 2162. A node of before has none. */

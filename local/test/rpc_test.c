@@ -5227,6 +5227,38 @@ static void test_machines_in_binary(void)
 	              && alarms.asked_len[0] == sizeof(ask_alarms) && !memcmp(alarms.asked[0], ask_alarms, sizeof(ask_alarms)),
 	      "the alarms were not read in binary, a comma and a space in the text");
 
+	/* WHOM IT IS ABOUT, sec 2198: the one its subject ends with, and else the one that says it. */
+	{
+		static const struct {
+			const char *subject, *about;
+			int other;
+		} AT[] = {
+			{ "fzn.silent.fedcba9876543210", "fedcba9876543210", 1 },
+			{ "fzn.version.fedcba9876543210", "fedcba9876543210", 1 },
+			{ "fzn.version.part.fedcba9876543210", "fedcba9876543210", 1 },
+			{ "fzn.hostup.wake.fedcba9876543210", "fedcba9876543210", 1 },
+			{ "fzn.trust.out.fedcba9876543210", "fedcba9876543210", 1 },
+			{ "fzn.twin.0123456789abcdef", "0123456789abcdef", 0 },
+			{ "fzn.version.old", "0123456789abcdef", 0 },
+			{ "fzn.silent.fedcba987654321", "0123456789abcdef", 0 },
+			{ "fzn.silent.fedcba98765432100", "0123456789abcdef", 0 },
+			{ "fzn.silent.fedcba987654321g", "0123456789abcdef", 0 },
+			{ "fzn.contact.twin.fedcba9876543210", "0123456789abcdef", 0 },
+			{ "disk.fedcba9876543210", "0123456789abcdef", 0 },
+		};
+		size_t i;
+
+		for (i = 0; i < sizeof(AT) / sizeof(AT[0]); i++) {
+			fzn_rpc_alarm_t a;
+			char about[17];
+
+			memset(&a, 0, sizeof(a));
+			(void)snprintf(a.host, sizeof(a.host), "%s", h16);
+			(void)snprintf(a.subject, sizeof(a.subject), "%s", AT[i].subject);
+			CHECK(fzn_rpc_alarm_about(&a, about) == AT[i].other && !strcmp(about, AT[i].about), AT[i].subject);
+		}
+	}
+
 	/* A NODE OF BEFORE: malformed first, and the verb asked. */
 	status_onto(&before, 0, FZN_STATUS_MALFORMED, "not a media channel's asking");
 	fzn_rpc_init(&c);

@@ -126,8 +126,8 @@ int main(int argc, char **argv)
 	      "a side holding an escape was not kept with exactly its bytes");
 
 	named = 1;
-	CHECK(v.refresh() && v.shown().value(1) == "  debug -- this device (0a0a0000), 2023-11-14 22:13"
-	              && v.shown().value(2) == "  info -- desk (0b0b0000), 2023-11-14 22:14",
+	CHECK(v.refresh() && v.shown().value(1) == "  debug -- this device, 2023-11-14 22:13"
+	              && v.shown().value(2) == "  info -- desk, 2023-11-14 22:14",
 	      "a side's host was not named as the person knows it");
 	named = 0;
 	(void)v.refresh();

@@ -91,14 +91,17 @@ inline QHash<QString, QString> fzn_host_names(fzn_rpc_t *c, const QStringList &w
 	return out;
 }
 
-/* `key`, 16 hex digits or more, as `names` call it: the name with its first
- * digits after it, so two hosts of one contact stay apart; the digits alone
- * where it has no name. */
+/* `key`, 16 hex digits or more, as `names` call it: the name, with its first
+ * digits after it where another host has the same, so two hosts of one contact
+ * stay apart (sec 2198: "NAS (6bf9e076)" in a house with one NAS was a number to
+ * wonder at); the digits alone where it has no name. */
 inline QString fzn_host_named(const QHash<QString, QString> &names, const QString &key)
 {
 	const QString name = names.value(key.left(16).toLower());
 
-	return name.isEmpty() ? key : QStringLiteral("%1 (%2)").arg(name, key.left(8));
+	if (name.isEmpty())
+		return key;
+	return names.keys(name).size() > 1 ? QStringLiteral("%1 (%2)").arg(name, key.left(8)) : name;
 }
 
 #endif

@@ -62,12 +62,14 @@ public:
 private:
 	void said_rows();
 	struct row {
-		QString key, host, subject, level, text; /* key: the raiser's 16 hex digits */
+		/* key: the raiser's 16 hex digits; host: the machine it is about, by name; by: the
+		 * raiser's name where that is another (sec 2198). */
+		QString key, host, by, subject, level, text;
 		qint64 since_s;
 		bool seen;
 		bool operator==(const row &o) const
 		{
-			return key == o.key && host == o.host && subject == o.subject && level == o.level && text == o.text
+			return key == o.key && host == o.host && by == o.by && subject == o.subject && level == o.level && text == o.text
 			       && since_s == o.since_s && seen == o.seen;
 		}
 	};

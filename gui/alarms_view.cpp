@@ -69,6 +69,15 @@ static void gather(void *ctx, const fzn_rpc_alarm_t *a)
 	static_cast<QList<fzn_rpc_alarm_t> *>(ctx)->append(*a);
 }
 
+/* THE MACHINE AN ALARM IS ABOUT, sec 2198: the silent one, not the one that says so. */
+static QString about_of(const fzn_rpc_alarm_t &a)
+{
+	char about[17];
+
+	(void)fzn_rpc_alarm_about(&a, about);
+	return QString::fromLatin1(about);
+}
+
 /* HOW BAD, in a word: a colour alone says nothing to a screen reader or to a
  * person who cannot tell red from green. */
 static QString level_word(const QString &level)
@@ -101,7 +110,7 @@ bool fzn_alarms_view::refresh()
 	}
 	QSet<QString> keys;
 	for (const fzn_rpc_alarm_t &a : got)
-		keys.insert(QString::fromLatin1(a.host));
+		keys << QString::fromLatin1(a.host) << about_of(a);
 	/* NAMES KEPT, sec 2007: asked again for a machine not asked of before,
 	 * or once they are NAMES_KEPT_S old -- a name changes seldom, and asking
 	 * every refresh cost a request a contact where one machine went unnamed. */
@@ -114,7 +123,8 @@ bool fzn_alarms_view::refresh()
 	}
 	QList<row> rows;
 	for (const fzn_rpc_alarm_t &a : got)
-		rows.append({ QString::fromLatin1(a.host), fzn_host_named(m_names, QString::fromLatin1(a.host)),
+		rows.append({ QString::fromLatin1(a.host), fzn_host_named(m_names, about_of(a)),
+		              about_of(a) == QString::fromLatin1(a.host) ? QString() : fzn_host_named(m_names, QString::fromLatin1(a.host)),
 		              QString::fromUtf8(a.subject),
 		              QString::fromUtf8(a.level), QString::fromUtf8(a.text), (qint64)a.since_s,
 		              a.seen != 0 });
@@ -144,7 +154,7 @@ bool fzn_alarms_view::refresh()
 		auto *machine = new QTableWidgetItem(r.host);
 		auto *what = new QTableWidgetItem(tr("%1: %2").arg(level_word(r.level), r.text));
 		auto *when = new QTableWidgetItem(QLocale().toString(since, QLocale::ShortFormat));
-		what->setToolTip(r.subject);
+		what->setToolTip(r.by.isEmpty() ? r.subject : tr("%1, found by %2").arg(r.subject, r.by));
 		if (!r.seen) {
 			QFont bold = what->font();
 			bold.setBold(true);
@@ -250,9 +260,9 @@ bool fzn_alarms_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString 
 	std::stable_sort(unseen.begin(), unseen.end(), [](const fzn_rpc_alarm_t &x, const fzn_rpc_alarm_t &y) {
 		return level_rank(QString::fromLatin1(x.level)) < level_rank(QString::fromLatin1(y.level));
 	});
-	const QHash<QString, QString> names = fzn_host_names(&rpc.c, { QString::fromLatin1(unseen[0].host) });
+	const QHash<QString, QString> names = fzn_host_names(&rpc.c, { about_of(unseen[0]) });
 	const QString worst = QObject::tr("%1: %2: %3")
-	                              .arg(fzn_host_named(names, QString::fromLatin1(unseen[0].host)),
+	                              .arg(fzn_host_named(names, about_of(unseen[0])),
 	                                   level_word(QString::fromLatin1(unseen[0].level)),
 	                                   QString::fromUtf8(unseen[0].text));
 	*text = unseen.size() == 1 ? worst

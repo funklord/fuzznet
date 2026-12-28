@@ -6,8 +6,8 @@ gone silent was an alarm of each of the others, a record of each carried to
 all, and a row of each to whoever read them. Run against `make
 fuzznetd-faults`' daemon, whose silence, passes and turns are made short.
 
-    a  a member stops: the host nearest it by key says so, and no other does
-       for 45 s, more than two hosts' turns
+    a  a member stops: the host nearest it by key says so, by the name its person
+       gave it (sec 2198), and no other does for 45 s, more than two hosts' turns
     b  marked seen, and that host stopped too: the next says it, with the
        first's SINCE, so it is listed once and seen still
     c  both started again: nobody says it
@@ -15,8 +15,11 @@ fuzznetd-faults`' daemon, whose silence, passes and turns are made short.
        next says it, a turn later
     e  those that say it stop too, and the member is back: it takes the alarm
        back itself, and calls none of those off silent before it has listened
-    f  all there, and one of them started with an older build's level: the nearest
-       says it is to be updated, and one more at most in 45 s
+    f  all there, and one of them started with an older build's level: it says so
+       itself, one alarm however many are newer (sec 2198), and what another said
+       of it is taken back
+    g  that one taken out of the estate and switched off: nobody says it is silent,
+       for more than a silence and two turns
 
 Against a daemon where each says what it sees, phase a counts five.
 
@@ -144,6 +147,9 @@ def main(argv):
 			      lambda: all(len(set(ASKED_RE.findall(started[k].log()))) >= MEMBERS - 1 for k in members), 120.0)
 			gone = members[0]
 			left = [k for k in who if k != gone]
+			expect(socks[gone], gone, "set setting host host/name cellar%20server", "ok")
+			until("a: its name never reached every host",
+			      lambda: all("cellar" in ask(socks[k], "get setting host=%s host/name" % keys[gone]) for k in left), 60.0)
 			started[gone].stop()
 			first = nearest(gone, left)
 			most = {}
@@ -161,6 +167,9 @@ def main(argv):
 				raise failed("a: %s was said silent by %s, and not by %s alone, the nearest of %d hosts"
 				             % (gone, sorted(most), keys[first][:16], len(left)))
 			since = most[keys[first][:16]]
+			said = "".join(listed(first, gone))
+			if "cellar%20server%20has%20not%20been%20heard" not in said or keys[gone][:16] in said.rsplit(",", 1)[1]:
+				raise failed("a: the alarm does not name the machine by its name: %r" % said)
 			print("livecheck: a: of %d hosts that missed one, the nearest alone said it" % len(left))
 
 			# b: that one goes too: the next says it, listed once, seen already and since the same.
@@ -233,17 +242,38 @@ def main(argv):
 				del os.environ["FZN_TUNE_WIRE_LEVEL"]
 			others = [k for k in who if k != gone]
 			behind = keys[gone][:16]
-			said_by = set()
-			until("f: nobody said %s is behind" % gone, lambda: any(says(k, gone, "version.part") for k in others), 200.0)
+
+			def of_versions(k):
+				return [r for r in rows_of(k, "list alarm") if ",fzn.version." in r]
+
+			def once(k):
+				rows = of_versions(k)
+				return len(rows) == 1 and rows[0].startswith(behind + ",fzn.version.old,")
+			until(lambda: "f: the older one is not said once, by itself: %r" % of_versions(others[0]),
+			      lambda: all(once(k) for k in others), 240.0)
 			end = time.monotonic() + 45.0
 			while time.monotonic() < end:
-				for k in others:
-					said_by |= {r.split(".")[0] for r in rows_of(k, "list record under list/alarm/") if "fzn.version.part." + behind in r}
+				if not once(others[0]):
+					raise failed("f: said once, and then %r" % of_versions(others[0]))
 				time.sleep(1.0)
-			# TWO AT MOST: the nearest may read the older one's level a turn after the next has.
-			if len(said_by) > 2:
-				raise failed("f: %d hosts said %s is to be updated, not the nearest alone" % (len(said_by), gone))
-			print("livecheck: f: of %d hosts that saw an older one, %d said it" % (len(others), len(said_by)))
+			print("livecheck: f: of %d hosts that saw an older one, none said it once it said so itself, one alarm" % len(others))
+
+			# g: TAKEN OUT AND OFF. The old router in the bin was an alarm for good.
+			said = ask(socks["r"], "revoke peer " + keys[gone])
+			if not said.startswith("ok"):
+				raise failed("g: R's revoke peer answered %r" % said)
+			until("g: %s taken out is not out at every host" % gone,
+			      lambda: all("%s," % keys[gone] in ask(socks[k], "list sibling") and
+			                  [w.split(",")[2] for w in ask(socks[k], "list sibling").split()[3:] if w.startswith(keys[gone])] == ["out"]
+			                  for k in others), 120.0)
+			started[gone].stop()
+			end = time.monotonic() + 75.0
+			while time.monotonic() < end:
+				for k in others:
+					if says(k, gone):
+						raise failed("g: %s was taken out, and %s holds that it is silent" % (gone, k))
+				time.sleep(1.0)
+			print("livecheck: g: one taken out and switched off is no alarm")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

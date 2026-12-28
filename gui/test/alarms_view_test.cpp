@@ -90,9 +90,9 @@ int main(int argc, char **argv)
 			seen = b;
 
 	CHECK(v.refresh(), "the alarms were not read");
-	CHECK(v.rows() == QStringList({ "laptop (01234567): Error: host " BACKUP " is needed",
-	                                "laptop (01234567): Warning: this machine's clock is 90 s ahead",
-	                                "backup03 (fedcba98): Critical: RAID 6 degraded (seen)" }),
+	CHECK(v.rows() == QStringList({ "backup03: Error: host " BACKUP " is needed",
+	                                "laptop: Warning: this machine's clock is 90 s ahead",
+	                                "backup03: Critical: RAID 6 degraded (seen)" }),
 	      "not named, worded, and unseen first, worst first");
 	CHECK(v.unseen() == 2 && v.status().contains("2 alarms not yet seen") && v.status().contains("goes by itself"),
 	      "the status line did not count the unseen, or said a person clears them");
@@ -111,10 +111,10 @@ int main(int argc, char **argv)
 		      "a button offers to clear an alarm by hand");
 
 	/* THE NOTICE LINE'S WORDS: after one was seen, one unseen said whole. */
-	CHECK(fzn_alarms_notice(node, nullptr) == QStringLiteral("laptop (01234567): Warning: this machine's clock is 90 s ahead"),
+	CHECK(fzn_alarms_notice(node, nullptr) == QStringLiteral("laptop: Warning: this machine's clock is 90 s ahead"),
 	      "one unseen alarm was not said whole for the notice line");
 	wake_seen = 0;
-	CHECK(fzn_alarms_notice(node, nullptr).startsWith("2 alarms not yet seen; the worst on laptop (01234567): Error: host"),
+	CHECK(fzn_alarms_notice(node, nullptr).startsWith("2 alarms not yet seen; the worst on backup03: Error: host"),
 	      "two unseen alarms were not counted, the worst first");
 	none = 1;
 	CHECK(fzn_alarms_notice(node, nullptr).isEmpty(), "nothing unseen still made a notice");

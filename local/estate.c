@@ -80,11 +80,13 @@ static void alarm_count(void *ctx, const fzn_rpc_alarm_t *a)
 {
 	struct gather *g = ctx;
 	size_t i, kept = g->n < g->cap ? g->n : g->cap;
+	char about[17];
 
+	(void)fzn_rpc_alarm_about(a, about);
 	for (i = 0; i < kept; i++) {
 		fzn_rpc_estate_row_t *r = &g->rows[i];
 
-		if (strncmp(r->peer, a->host, 16) != 0)
+		if (strncmp(r->peer, about, 16) != 0)
 			continue;
 		r->alarms++;
 		if (!r->worst[0] || level_rank(a->level) < level_rank(r->worst))

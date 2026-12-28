@@ -6920,6 +6920,10 @@ static uint64_t idle_off_unacted_s;
 /* ALARMS, sec 1817: what is wrong here, said to the estate until it is not. */
 static fzn_node_alarms_t node_alarms;
 static void alarm_changed(void);
+/* OUT OF THE ESTATE: marked lost here, or with a chain and holding nothing by it, as a round
+ * judges one it lets go of (`target_left`) -- a pairing still held said `valid` of a device
+ * taken out, or replaced. */
+static int host_out(const uint8_t host[FZN_PUBKEY_LEN]);
 /* NAMED FILES, sec 1821: published under a name, landed where subscribed. */
 static size_t named_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static int unhex_n(const uint8_t *w, size_t n, uint8_t *out, size_t len);
@@ -14857,6 +14861,55 @@ static void speakers_answer(void)
 	}
 }
 
+/* WHETHER `host` SAYS `subject` ITSELF, as the last read of the alarms had it. */
+static int speaks_itself(const char *subject, const uint8_t host[FZN_NODE_ALARM_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < speakers.n_said; i++)
+		if (!memcmp(speakers.said[i].host, host, FZN_NODE_ALARM_ID_LEN) && !strcmp(speakers.said[i].subject, subject))
+			return 1;
+	return 0;
+}
+
+/* A HOST AS AN ALARM CALLS IT, sec 2198: its own `host/name`, which the person gave it, or its
+ * key's first digits where it has none, or one too long for the 256 bytes an alarm's subject and
+ * sentence share. "host 04be322c3928289a has not been heard" told nobody which machine to go to. */
+#define FZND_CALLED_MAX 40u
+static const char *host_called(const uint8_t host[FZN_PUBKEY_LEN], char out[FZND_CALLED_MAX + 16u])
+{
+	uint8_t name[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
+	                          sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, name, &len, &rank)
+	    && len && len <= FZND_CALLED_MAX)
+		(void)snprintf(out, FZND_CALLED_MAX + 16u, "%.*s", (int)len, (const char *)name);
+	else
+		(void)snprintf(out, FZND_CALLED_MAX + 16u, "device %02x%02x%02x%02x", host[0], host[1], host[2], host[3]);
+	return out;
+}
+
+/* THE WHOLE KEY of the host `id` begins, for its name: 1, or 0 where no sibling's does. */
+static int host_begun(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], uint8_t key[FZN_PUBKEY_LEN])
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	size_t count = 0, i;
+
+	memset(key, 0, FZN_PUBKEY_LEN);
+	memcpy(key, id, FZN_NODE_HOSTUP_ID_LEN);
+	if (siblings_list(&room, &hosts, &count, 0u) != FZN_NODE_SIBLINGS_OK)
+		return 0;
+	for (i = 0; i < count; i++)
+		if (!memcmp(hosts[i], id, FZN_NODE_HOSTUP_ID_LEN)) {
+			memcpy(key, hosts[i], FZN_PUBKEY_LEN);
+			return 1;
+		}
+	return 0;
+}
+
 /* WHETHER `a` IS NEARER `about` than `b` is. */
 static int speaks_nearer(const uint8_t *a, const uint8_t *b, const uint8_t *about)
 {
@@ -14944,6 +14997,8 @@ static void hostup_alarms(uint64_t now)
 	for (i = 0; i < n_hostup_sent; i++) {
 		fzn_node_hostup_state_t st;
 		char hex[2u * FZN_NODE_HOSTUP_ID_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+		char called[FZND_CALLED_MAX + 16u];
+		uint8_t key[FZN_PUBKEY_LEN];
 
 		if (!hostup_sent[i].first_ms || now < hostup_sent[i].first_ms
 		    || now - hostup_sent[i].first_ms < FZN_TUNE("WAKE_ALARM_MS", FZND_WAKE_ALARM_MS, 86400000u)
@@ -14954,15 +15009,18 @@ static void hostup_alarms(uint64_t now)
 		if (!speaks_of(subject, hostup_sent[i].id,
 		               now - hostup_sent[i].first_ms - FZN_TUNE("WAKE_ALARM_MS", FZND_WAKE_ALARM_MS, 86400000u)))
 			continue;
+		/* NO MINUTES IN THE WORDS, sec 2198: a sentence that counts is a record to every host at
+		 * each turn, and its SINCE says as much. */
+		(void)host_begun(hostup_sent[i].id, key);
 		if (hostup_sent[i].no_way)
 			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
-			                         "host %s is needed and silent %llu min, and has no host/wake this "
-			                         "machine can use: nothing here wakes it",
-			                         hex, (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
+			                         "%s is needed and does not answer, and it was never said how it is woken: "
+			                         "switch it on by hand",
+			                         host_called(key, called));
 		else
 			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR,
-			                         "host %s is needed and has not answered %llu min of wakes", hex,
-			                         (unsigned long long)((now - hostup_sent[i].first_ms) / 60000u));
+			                         "%s is needed, and was woken without answering: switch it on by hand",
+			                         host_called(key, called));
 		fzn_node_alarms_pass_since(hostup_sent[i].first_ms);
 	}
 	/* AN IDLE TIME NOTHING ACTS ON: said, so a machine meant to go off when
@@ -15021,6 +15079,8 @@ static void wave1_alarms(uint64_t now)
 	static uint64_t listening_ms, last_ms; /* since when, and the pass before */
 	const uint64_t listen = FZN_TUNE("SILENT_LISTEN_MS", FZND_SILENT_LISTEN_MS, 86400000u);
 	static struct key_room room;
+	uint8_t newest = 0; /* the highest level of an own device past this one's */
+	int newer_reads_none = 0;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX];
 	size_t count = 0, j, value_len;
 	uint64_t until_us = 0;
@@ -15255,20 +15315,23 @@ static void wave1_alarms(uint64_t now)
 	/* A HOST THAT CANNOT READ THIS ONE'S FRAMES, or this one its: a row of the
 	 * versions table stands until that host answers. */
 	for (j = 0; j < node_ages.used; j++) {
-		char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+		char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u], called[FZND_CALLED_MAX + 16u];
 
 		if (node_ages.rows[j].at + 86400u < now / 1000u)
 			continue;
+		/* A NEWER ONE is this host's to be updated for: said below, once however many are. */
+		if (node_ages.rows[j].speaks > FZN_WIRE_GENERATION) {
+			newer_reads_none = 1;
+			continue;
+		}
 		hex_of(node_ages.rows[j].peer, FZN_PUBKEY_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.version.%.16s", hex);
-		/* A NEWER ONE is this host's to be updated for, and said by it whoever else does. */
-		if (node_ages.rows[j].speaks < FZN_WIRE_GENERATION && !speaks_of(subject, node_ages.rows[j].peer, speaks_stood(subject, now)))
+		if (host_out(node_ages.rows[j].peer) || !speaks_of(subject, node_ages.rows[j].peer, speaks_stood(subject, now)))
 			continue;
 		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
-		                         "host %.16s runs %s fuzznet than this one, and neither can read the "
-		                         "other: update %s",
-		                         hex, node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "a newer" : "an older",
-		                         node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "this one" : "that one");
+		                         "%s runs an older fuzznet than your other devices, and they cannot read each other: "
+		                         "update it",
+		                         host_called(node_ages.rows[j].peer, called));
 	}
 	/* A DEVICE OF THIS USER'S THAT TALKS, and that some things do not get through to, sec 2167:
 	 * until it is of this one's level, or has not been heard for two days. A contact's is said
@@ -15276,21 +15339,39 @@ static void wave1_alarms(uint64_t now)
 	for (j = 0; j < n_levels_apart; j++) {
 		static const uint8_t own[FZN_PUBKEY_LEN];
 		const fzn_node_apart_t *a = &levels_apart[j];
-		char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u], broke[FZND_LEVEL_WORDS];
+		char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u], broke[FZND_LEVEL_WORDS],
+		        called[FZND_CALLED_MAX + 16u];
 
-		if (memcmp(a->whose, own, FZN_PUBKEY_LEN) != 0)
+		if (memcmp(a->whose, own, FZN_PUBKEY_LEN) != 0 || host_out(a->host))
 			continue;
+		if (a->level > own_level()) {
+			newest = a->level > newest ? a->level : newest;
+			continue;
+		}
 		hex_of(a->host, FZN_PUBKEY_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.version.part.%.16s", hex);
-		/* AS OF A GENERATION, above: an older one is said by one host of the estate. */
-		if (a->level < own_level() && !speaks_of(subject, a->host, speaks_stood(subject, now)))
+		/* AS OF A GENERATION, above: an older one is said by one host of the estate, and by none
+		 * once it says so itself, as one that knows of levels does. */
+		if (speaks_itself("fzn.version.old", a->host) || !speaks_of(subject, a->host, speaks_stood(subject, now)))
 			continue;
 		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
-		                         "host %.16s runs %s fuzznet than this one, and %s may not get through between them: "
-		                         "update %s",
-		                         hex, a->level > own_level() ? "a newer" : "an older",
-		                         level_broke_words(a->level, broke, sizeof(broke)),
-		                         a->level > own_level() ? "this one" : "that one");
+		                         "%s runs an older fuzznet than your other devices, and %s may not get through between "
+		                         "them: update it",
+		                         host_called(a->host, called), level_broke_words(a->level, broke, sizeof(broke)));
+	}
+	/* THIS ONE THE OLDER, sec 2198: said once, of itself. It was an alarm for each device that is
+	 * newer -- five, in a house of six, each naming a machine nothing was wrong with. */
+	if (newer_reads_none)
+		fzn_node_alarms_pass_say("fzn.version.old", FZN_NODE_ALARM_WARNING,
+		                         "this device runs an older fuzznet than others it talks to, and they cannot read each "
+		                         "other: update this one");
+	else if (newest) {
+		char broke[FZND_LEVEL_WORDS];
+
+		fzn_node_alarms_pass_say("fzn.version.old", FZN_NODE_ALARM_WARNING,
+		                         "this device runs an older fuzznet than your others, and %s may not get through between "
+		                         "them: update this one",
+		                         level_broke_words(newest, broke, sizeof(broke)));
 	}
 	/* A SIBLING SILENT for hours, not one that may be off by its own word --
 	 * and once this host has been there to ask it: one started again, or
@@ -15302,12 +15383,13 @@ static void wave1_alarms(uint64_t now)
 	if (siblings_list(&room, &hosts, &count, 0u) == FZN_NODE_SIBLINGS_OK)
 		for (j = 0; j < count; j++) {
 			const uint64_t heard = peer_heard_ms(hosts[j]), gone_for = FZN_TUNE("SILENT_ALARM_MS", FZND_SILENT_ALARM_MS, 86400000u * 30u);
-			char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+			char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u], called[FZND_CALLED_MAX + 16u];
 
 			if (memcmp(hosts[j], node_alarms.self, FZN_PUBKEY_LEN) == 0 || !heard || now < heard
 			    || now - heard < gone_for || now - listening_ms < listen
 			    || fzn_node_siblings_unlinked(node_apply.store, hosts[j], NULL)
-			    || same_machine(hosts[j], node_alarms.self)
+			    /* TAKEN OUT, OR LOST, sec 2198: the old router in the bin was an alarm for good. */
+			    || host_out(hosts[j]) || same_machine(hosts[j], node_alarms.self)
 			    || fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],
 			                             (const uint8_t *)"host/idle-off", 13u, value, &value_len, &rank))
 				continue;
@@ -15321,11 +15403,14 @@ static void wave1_alarms(uint64_t now)
 			 * record an hour to every host, for as long as it was away. */
 			if (now - heard < 86400000u)
 				fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
-				                         "host %.16s has not been heard for more than %u hours", hex,
+				                         "%s has not been heard for more than %u hours: see that it is on and has a "
+				                         "network",
+				                         host_called(hosts[j], called),
 				                         FZND_SILENT_ALARM_MS / 3600000u);
 			else
 				fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
-				                         "host %.16s has not been heard for %llu day(s)", hex,
+				                         "%s has not been heard for %llu day(s): see that it is on and has a network",
+				                         host_called(hosts[j], called),
 				                         (unsigned long long)((now - heard) / 86400000u));
 			fzn_node_alarms_pass_since(heard);
 		}
@@ -16511,6 +16596,16 @@ struct sibling_fact {
 	size_t name_len;
 };
 
+static int host_out(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	size_t hop_n;
+
+	return lost_here(host)
+	       || (node_apply.capability && fzn_node_apply_chain(&node_apply, host, node_apply.capability, hops, &hop_n)
+	           && !fzn_node_apply_holds(&node_apply, host, node_apply.capability));
+}
+
 static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
                             struct sibling_fact *f)
 {
@@ -16532,17 +16627,7 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
 	} else
 		f->where[0] = '\0';
 	f->unlinked = fzn_node_siblings_unlinked(node_apply.store, host, NULL);
-	/* OUT, as a round judges one it lets go of (`target_left`): a pairing still
-	 * held said `valid` of a device taken out, or replaced. */
-	{
-		uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
-		size_t hop_n;
-
-		f->out = lost_here(host)
-		         || (node_apply.capability
-		             && fzn_node_apply_chain(&node_apply, host, node_apply.capability, hops, &hop_n)
-		             && !fzn_node_apply_holds(&node_apply, host, node_apply.capability));
-	}
+	f->out = host_out(host);
 	f->paired = fzn_node_pairing_load(node_apply.store, host, &pairing) == FZN_PERSIST_OK;
 	fzn_wipe(&pairing, sizeof(pairing));
 	for (j = 0; !f->paired && running_admin && running_admin->state
@@ -57536,6 +57621,9 @@ static void power_pass(void)
 		return;
 	for (i = 0; i < n; i++)
 		if (memcmp(keys[i], routing_self, FZN_PUBKEY_LEN) != 0
+		    /* THE ROOT, whose estate it is, is let in by nobody, sec 2198: a router that had
+		     * granted it a member's say was told to have let the person's first device in. */
+		    && memcmp(keys[i], running_admin->state->config.root, FZN_PUBKEY_LEN) != 0
 		    && (fzn_node_apply_rank(&node_apply, keys[i], FZN_SCOPE_HOST, keys[i], &rank) == 1
 		        /* MARKED LOST HERE is this device's own word, and nobody's change of who has
 		         * a say: there still, until it is taken out. */
