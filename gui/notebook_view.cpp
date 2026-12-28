@@ -18,6 +18,7 @@
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "size_words.h"
+#include "menu_exec.h"
 /* A ROW THAT WRAPS, sec 989: qtkit's, the third copy gathered there (sec 1814). */
 #include <qtkit/qtkit_flow_layout.h>
 /* A FILE DIALOG'S FILTER, none on Android (sec 1975). */
@@ -28,6 +29,7 @@
 
 extern "C" {
 #include "../local/client.h"
+#include "../local/notes_out.h"
 #include "../local/vocabulary.h"
 #include "../node/notes.h"
 #include "../notes/note.h"
@@ -56,6 +58,7 @@ extern "C" {
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTemporaryFile>
@@ -1574,12 +1577,29 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			save_attachment(path);
 	});
 	connect(m_import, &QPushButton::clicked, this, [this]() {
-		QString path = QFileDialog::getOpenFileName(
-		        this, QStringLiteral("Import notes"), QString(),
-		        qtkit_name_filter(QStringLiteral("Notes, address books, calendars and mail (*.json *.ics *.vcf *.eml *.mbox);;"
-		                                         "All files (*)")));
+		const QPointer<fzn_notebook_view> here(this);
+		QString path;
 
-		if (!path.isEmpty())
+#ifndef Q_OS_ANDROID
+		/* A FOLDER TOO, as another notes program writes one, sec 2195: a
+		 * file dialog chooses one or the other. A phone's gives no
+		 * folder a node could read. */
+		QMenu menu;
+		menu.addAction(tr("A file..."));
+		QAction *const folder = menu.addAction(tr("A folder of notes..."));
+		QAction *const chosen = fzn_menu_exec(&menu, m_import, m_import->mapToGlobal(QPoint(0, m_import->height())));
+		if (!here || !chosen)
+			return;
+		if (chosen == folder)
+			path = QFileDialog::getExistingDirectory(this, tr("Import a folder of notes"));
+		else
+#endif
+			path = QFileDialog::getOpenFileName(
+			        this, QStringLiteral("Import notes"), QString(),
+			        qtkit_name_filter(tr("Notes, address books, calendars and mail "
+			                             "(*.md *.markdown *.txt *.json *.ics *.vcf *.eml *.mbox)")
+			                          + QStringLiteral(";;") + tr("All files (*)")));
+		if (here && !path.isEmpty())
 			import_file(path);
 	});
 	/* THE KIND THE FOLDER HOLDS MOST OF OFFERED FIRST; the filter chosen
@@ -1593,6 +1613,24 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		const QString name = m_location->text().section(QLatin1Char('/'), -1).trimmed();
 		int i;
 
+#ifndef Q_OS_ANDROID
+		/* EVERYTHING IN IT, OR WHAT IS OF ONE KIND, sec 2195: notes, lists
+		 * and files had no way out. */
+		const QPointer<fzn_notebook_view> here(this);
+		QMenu menu;
+		QAction *const every = menu.addAction(tr("Everything here, as files in a folder..."));
+		menu.addAction(tr("Only mail, people or a calendar, in one file..."));
+		QAction *const how = fzn_menu_exec(&menu, m_export, m_export->mapToGlobal(QPoint(0, m_export->height())));
+		if (!here || !how)
+			return;
+		if (how == every) {
+			const QString dir = QFileDialog::getExistingDirectory(this, tr("Export to a new folder in"));
+
+			if (here && !dir.isEmpty())
+				export_files(dir);
+			return;
+		}
+#endif
 		for (i = 0; i < 3; i++)
 			all << QString::fromLatin1(filters[i]);
 		const QString path = QFileDialog::getSaveFileName(
@@ -1978,6 +2016,72 @@ int fzn_notebook_view::export_kind() const
 		if (counts[i] > counts[best])
 			best = i;
 	return best;
+}
+
+bool fzn_notebook_view::export_files(const QString &dir)
+{
+	const QString folder = parent_id(), name = m_location->text().section(QLatin1Char('/'), -1).trimmed();
+	const bool top = folder == QLatin1String("top");
+	const QByteArray id = top ? QByteArray(32, '\0') : QByteArray::fromHex(folder.toLatin1());
+
+	if (shared() || dir.isEmpty() || id.size() != 32)
+		return false;
+	if (m_work->running()) {
+		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));
+		return false;
+	}
+	/* A NOTE A STEP WHILE THE PERSON GOES ON, as the other exports (sec 1710). */
+	struct out {
+		fzn_notes_out_t *o = nullptr;
+		fzn_notes_out_said_t said;
+		QString before;
+		~out() { fzn_notes_out_end(o); }
+	};
+	auto st = std::make_shared<out>();
+	st->o = fzn_notes_out_begin(&m_rpc->c, reinterpret_cast<const uint8_t *>(id.constData()),
+	                            QFile::encodeName(QFileInfo(dir).absoluteFilePath()).constData(),
+	                            (top || name.isEmpty() ? tr("Notes") : name).toUtf8().constData(), &st->said);
+	if (!st->o) {
+		fail(tr("Nothing was exported: %1").arg(QString::fromUtf8(st->said.why)));
+		return false;
+	}
+	st->before = m_status->text();
+	m_stop->setText(tr("Stop exporting"));
+	m_stop->show();
+	const auto ended = [this, st](const QString &first) {
+		QStringList lines{ first };
+
+		m_stop->hide();
+		set_status(st->before);
+		if (st->said.left)
+			lines << tr("Not written: %1").arg(QString::fromUtf8(st->said.names));
+		for (const QString &line : lines)
+			say(line);
+		m_status->setText(lines.join(QLatin1Char('\n')));
+		m_status->setVisible(true);
+	};
+	const auto came = [st]() {
+		return tr("%n note(s)", nullptr, (int)st->said.notes) + QStringLiteral(", ")
+		       + tr("%n attached file(s)", nullptr, (int)st->said.files) + QStringLiteral(", ")
+		       + tr("%n other item(s)", nullptr, (int)st->said.others);
+	};
+	m_work->start(
+	        [st, came, ended, this]() {
+		        const int rc = fzn_notes_out_step(st->o, &st->said);
+
+		        if (rc > 0) {
+			        set_status(tr("Exporting: %1 so far...").arg(came()));
+			        return (int)FZN_WORK_MORE;
+		        }
+		        ended(rc < 0 ? tr("The export stopped before its end: %1. In %2 so far: %3.")
+		                               .arg(QString::fromUtf8(st->said.why), QString::fromUtf8(st->said.path), came())
+		                     : tr("Exported to %1: %2.").arg(QString::fromUtf8(st->said.path), came()));
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [st, came, ended]() {
+		        ended(tr("Stopped exporting. In %1 so far: %2.").arg(QString::fromUtf8(st->said.path), came()));
+	        });
+	return true;
 }
 
 bool fzn_notebook_view::export_folder(const QString &path, int format)
@@ -4296,7 +4400,7 @@ bool fzn_notebook_view::fetch_attachment()
 	return true;
 }
 
-bool fzn_notebook_view::save_attachment(const QString &path)
+bool fzn_notebook_view::save_attachment(const QString &path, const QString &of)
 {
 	const QByteArray ref = QByteArray::fromHex(m_ref.toLatin1());
 

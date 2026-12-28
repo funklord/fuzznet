@@ -1783,6 +1783,70 @@ static void test_a_folder_is_exported(void)
 	(void)remove(out);
 }
 
+/* EVERYTHING AS FILES, sec 2195, and those files read back: a note, a list with
+ * its ticks, a folder in it, a title no file may have, and the folder's mail. */
+static void test_a_folder_as_files(void)
+{
+	QTemporaryDir dir;
+	QStringList log;
+	static char got[4096];
+	size_t n = 0;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	w.answer_binary(node_binary, nullptr);
+	w.set_log([&log](const QString &l) { log << l; });
+	CHECK(dir.isValid() && w.new_folder(QStringLiteral("Cabin")) && w.descend(w.listed_ids().value(0), QStringLiteral("Cabin"))
+	              && w.new_note(QStringLiteral("Packing")),
+	      "fixture: a folder with a note");
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("warm socks\n\nmap"));
+	w.set_labels_text(QStringLiteral("home, trip"));
+	CHECK(w.save() && w.new_list(QStringLiteral("shopping")) && w.add_item(QStringLiteral("milk")) && w.add_item(QStringLiteral("eggs"))
+	              && w.toggle_item(0) && w.new_folder(QStringLiteral("Food")),
+	      "fixture: a list and a folder beside it");
+	const int food = (int)w.listed_texts().indexOf(QStringLiteral("Food/"));
+	CHECK(food >= 0 && w.descend(w.listed_ids().value(food), QStringLiteral("Food")) && w.new_note(QStringLiteral("Soup: red / white")),
+	      "fixture: a note in it");
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("beans"));
+	CHECK(w.save(), "fixture: written");
+	w.ascend();
+	const QString out = dir.filePath(QStringLiteral("Cabin"));
+	CHECK(settled(w, w.export_files(dir.path())) && log.last().startsWith(QStringLiteral("Exported to %1: 3 note(s)").arg(out)),
+	      "a folder was not written as files, or where was not said");
+	CHECK(file_holds((out + "/Packing.md").toLocal8Bit().constData(), got, sizeof(got), &n) && strstr(got, "title: \"Packing\"\n")
+	              && strstr(got, "  - \"home\"\n  - \"trip\"\n") && strstr(got, "---\n\nwarm socks\n\nmap\n"),
+	      "a note is not in its file as it was written");
+	CHECK(file_holds((out + "/shopping.md").toLocal8Bit().constData(), got, sizeof(got), &n) && strstr(got, "- [x] milk\n- [ ] eggs\n"),
+	      "a list is not in its file, each item with its box");
+	CHECK(QFile::exists(out + "/Food/Soup_ red _ white.md"), "a title no file may have was not given one it may");
+	CHECK(settled(w, w.export_files(dir.path())) && QFile::exists(out + " (2)/Packing.md"), "a second export wrote into the first");
+	CHECK(!w.export_files(QString()), "an export to nowhere was begun");
+	/* READ BACK WHERE NOTHING IS, as on another program's first day here. */
+	setup();
+	fzn_notebook_view r(node_ask, nullptr);
+	const auto body = [&r](const QString &title) {
+		for (int i = 0; i < r.listed_texts().size(); i++)
+			if (r.listed_texts()[i].startsWith(title) && r.open_note(r.listed_ids()[i]))
+				return r.body_text();
+		return QStringLiteral("none");
+	};
+
+	r.answer_binary(node_binary, nullptr);
+	r.set_log([&log](const QString &l) { log << l; });
+	CHECK(settled(r, r.import_file(out)) && log.join(QLatin1Char('\n')).contains(QStringLiteral("Imported ")) && r.list()->count() == 3,
+	      "the files were not read back");
+	CHECK(body(QStringLiteral("Packing")) == QStringLiteral("warm socks\n\nmap")
+	              && r.listed_texts().contains(QStringLiteral("Packing  [home, trip]")),
+	      "a note read back is another");
+	CHECK(body(QStringLiteral("shopping")) == QStringLiteral("[x] milk\n[ ] eggs"), "a list read back is another");
+	const int again = (int)r.listed_texts().indexOf(QStringLiteral("Food/"));
+	CHECK(again >= 0 && r.descend(r.listed_ids().value(again), QStringLiteral("Food"))
+	              && body(QStringLiteral("Soup: red / white")) == QStringLiteral("beans"),
+	      "the folder in it is not one, or its note's title is the file's");
+	r.ascend();
+	CHECK(settled(r, r.import_file(out)) && r.list()->count() == 3, "read a second time, there are two of each");
+}
+
 /* AN ALARM HANDED IN, sec 1638: the host's `event alarm ID` said as the
  * note's title, in the status line and to the host's callback; any other
  * subject, or a name that is no id, passes. */
@@ -3715,6 +3779,7 @@ int main(int argc, char **argv)
 	test_a_mails_attachment_is_saved();
 	test_an_invitation_is_added_to_the_calendar();
 	test_a_folder_is_exported();
+	test_a_folder_as_files();
 	test_an_alarm_is_said();
 	test_a_task_is_marked_done();
 	test_the_trash_is_its_own_view();

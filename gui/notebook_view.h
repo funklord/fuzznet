@@ -214,6 +214,9 @@ public:
 	 * kind the folder lists most of offered first (export_kind). */
 	bool export_folder(const QString &path, int format);
 	int export_kind() const;
+	/* THE FOLDER OPEN AND ALL UNDER IT AS FILES, sec 2195, in a new directory in
+	 * `dir`: `local/notes_out.h` says how each is written. */
+	bool export_files(const QString &dir);
 	/* FILES IN A FOLDER, sec 1001: the file at `path` put and attached to
 	 * the folder open (sec 1000); the open attachment's file fetched --
 	 * from this user's hosts, or the friend sharing it -- or saved to
@@ -225,7 +228,7 @@ public:
 	bool working() const;
 	void stop();
 	bool fetch_attachment();
-	bool save_attachment(const QString &path);
+	bool save_attachment(const QString &path, const QString &of = QString());
 	/* A NOTE'S HISTORY, sec 603: its earlier versions as the node keeps
 	 * them (sec 581), the history chooser under the editor reaching these.
 	 * `n` counts from 0, the oldest first as `list history` lists them; -1

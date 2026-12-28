@@ -30,6 +30,7 @@
 
 #include "../local/rpc.h" /* the typed calls: every request a command makes */
 #include "deploy.h"
+#include "../local/notes_out.h" /* a folder taken out as files */
 #include "../local/rpc_types.h"
 #include "../notes/note.h" /* fuzznet's note: types, flags, items */
 #include "../pim/person.h" /* an address-book entry, and vCard (sec 1621) */
@@ -460,6 +461,8 @@ static const char *const usage_pieces[] = {
 	      "                 password is never kept)\n"
 	      "  visited-name --host KEY [--name TEXT]      (what you call it)\n"
 	      "  visited-forget --host KEY                  (no longer remembered)\n",
+	      "  notes-export-files [--parent HEX] --out DIR  (everything in a folder, or in\n"
+	      "                       the whole notebook, as files in a new directory in DIR)\n"
 	      "  notes-export-mbox --parent HEX --out PATH  (the mail in a folder as one mbox,\n"
 	      "                 oldest first, for a mail program; written by the host,\n"
 	      "                 PATH on its own disk, as notes-part)\n"
@@ -4709,6 +4712,52 @@ static int do_notes_part(const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("wrote %llu bytes to %s\n", (unsigned long long)size, path);
 	return 0;
+}
+
+/* notes-export-files, sec 2195: a folder and all under it as files a person
+ * can read and another program take, `local/notes_out.h`. */
+static int do_notes_export_files(const cli_opts_t *o) {
+	fzn_notes_out_said_t said;
+	uint8_t parent[32];
+	char dir[4096], name[256] = "Notes";
+	fzn_notes_out_t *out;
+	int rc;
+
+	memset(parent, 0, sizeof parent);
+	if (o->parent && hex_decode(o->parent, parent, sizeof(parent)) != 0) {
+		say("notes-export-files takes --parent HEX, the folder (64 hex characters)\n");
+		return 2;
+	}
+	if (!o->out || !o->out[0]) {
+		say("notes-export-files requires --out DIR\n");
+		return 2;
+	}
+	if (!realpath(o->out, dir)) {
+		say("cannot read %s: %s\n", o->out, strerror(errno));
+		return 1;
+	}
+	if (o->parent) {
+		fzn_rpc_note_open_t n;
+		memset(&n, 0, sizeof n);
+		rc = fzn_rpc_note_open(&g_call, NULL, parent, &n);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (n.title_len) snprintf(name, sizeof name, "%.*s", (int)n.title_len, n.title);
+		fzn_rpc_note_open_release(&n);
+	}
+	out = fzn_notes_out_begin(&g_call, parent, dir, name, &said);
+	if (!out) {
+		say("nothing was exported: %s\n", said.why);
+		return 1;
+	}
+	do {
+		rc = fzn_notes_out_step(out, &said);
+	} while (rc > 0);
+	fzn_notes_out_end(out);
+	printf("wrote %zu %s, %zu %s and %zu %s to %s\n", said.notes, said.notes == 1u ? "note" : "notes", said.files,
+	       said.files == 1u ? "file" : "files", said.others, said.others == 1u ? "other item" : "other items", said.path);
+	if (said.left) say("%zu not written: %s\n", said.left, said.names);
+	if (rc < 0) say("stopped before the end: %s\n", said.why);
+	return rc < 0 || said.left ? 1 : 0;
 }
 
 /* notes-export-mbox, sec 1655: a folder's mail as one mbox, written by the
@@ -10417,6 +10466,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-list") == 0) return do_notes_list(o);
 	if (strcmp(cmd, "notes-export-vcard") == 0) return do_notes_export(o, 0);
 	if (strcmp(cmd, "notes-export-ical") == 0) return do_notes_export(o, 1);
+	if (strcmp(cmd, "notes-export-files") == 0) return do_notes_export_files(o);
 	if (strcmp(cmd, "notes-export-mbox") == 0) return do_notes_export_mbox(o);
 	if (strcmp(cmd, "notes-agenda") == 0) return do_notes_agenda(o);
 	if (strcmp(cmd, "notes-tasks") == 0) return do_notes_tasks(o);

@@ -338,7 +338,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
 SRCS      := constant_time/constant_time.c session/commitment.c \
              local/peer.c local/peer_linux.c local/vocabulary.c \
              local/line.c local/socket.c local/client.c local/escape.c \
-             local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c local/deploy.c \
+             local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c local/deploy.c local/notes_out.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c local/estate.c \
              cli/node_cli.c cli/deploy.c term/term_gfx.c term/sticker_draw.c term/sent_smaller.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/screen.c media/tags.c media/placeless.c \
@@ -446,7 +446,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/screen.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/av.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
-             local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h \
+             local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h local/notes_out.h \
              local/per_thread.h \
              cli/node_cli.h cli/deploy.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/sent_smaller.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
@@ -4126,7 +4126,7 @@ $(BUILD_DIR)/qr/test/qr_test: $(BUILD_DIR)/qr/test/qr_test.o $(BUILD_DIR)/qr/qr.
 # attachment and sticker formats its structs carry, and location's fix.
 RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/local/estate.o $(BUILD_DIR)/node/client.o \
             $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
-            $(BUILD_DIR)/local/call_sound.o $(BUILD_DIR)/local/deploy.o $(BUILD_DIR)/media/ulaw.o $(BUILD_DIR)/media/jitter.o \
+            $(BUILD_DIR)/local/call_sound.o $(BUILD_DIR)/local/deploy.o $(BUILD_DIR)/local/notes_out.o $(BUILD_DIR)/media/ulaw.o $(BUILD_DIR)/media/jitter.o \
             $(BUILD_DIR)/media/conceal.o $(BUILD_DIR)/media/screen.o $(BUILD_DIR)/wire/generated/screen_wire.o $(BUILD_DIR)/local/rpc_describe.o \
             $(BUILD_DIR)/local/rpc_encoding.o \
             $(BUILD_DIR)/local/rpc_sticker_read.o $(BUILD_DIR)/local/rpc_media.o \
