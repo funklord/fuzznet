@@ -203,10 +203,13 @@ The QR recogniser's backend needs quirc, and `quirc-source`,
 `quirc-include` and `quirc-define` say what of it and how it is compiled,
 relative to that checkout's root, as the Monocypher lines do. A
 `link` line names a backend's source and what that backend needs on the
-consumer's link line -- `log/pack.c` needs libzstd. A `daemon` line is
+consumer's link line -- `log/pack.c` needs libzstd. A `maths` line is a
+source outside the core because it, or what it stands on, needs the maths
+library: distance and bearing, and a tune or a picture heard and compared. A
+`daemon` line is
 fuzznetd's node as a call, `fzn_daemon_main` in `node/daemon.h`, for a
-consumer running its own daemon of the node: it takes every backend, the
-`cli/` subsystem and the binding beside it.
+consumer running its own daemon of the node: it takes every backend, every
+`maths` line, the `cli/` subsystem and the binding beside it.
 
 Nothing is checked in, because a generated list that gets committed is
 the stale copy it exists to prevent, and `make installcheck` compiles a

@@ -14287,6 +14287,13 @@ SABOTAGES = [
 		"live_file_loop f only: what a stop left of a large file removed stays on the disk for ever -- sec 2171",
 	),
 	(
+		"media-av-found-and-unsaid",
+		"media/av.c",
+		"\tready = 1;\n",
+		"",
+		"voice_decode_test: FFmpeg's libraries opened, every function found, and said to be missing: no tune is heard -- secs 2066, 2172",
+	),
+	(
 		"spool-count-misses-a-word",
 		"spool/spool.c",
 		"\tfor (i = 0; i + 64u <= leaves; i += 64u)\n",
@@ -40526,7 +40533,9 @@ def source_list():
 	#
 	# A `subsystem` line carries the gating macro as its third field, exactly
 	# as `backend` does, so the path is still the SECOND word.
-	want = ("source ", "binding ", "backend ", "subsystem ")
+	#
+	# And `maths`, what needs the maths library, sec 2172.
+	want = ("source ", "binding ", "backend ", "subsystem ", "maths ")
 	return [l.split()[1] for l in out.stdout.splitlines() if l.startswith(want)]
 
 

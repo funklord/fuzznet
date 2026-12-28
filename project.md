@@ -108152,3 +108152,51 @@ part and a note's file kept, a sticker's export. A catalog's version (sec 2135) 
 lands now, but one with none kept is made in its one call. An export given up part way frees what
 it wrote in one call, in the person's directory, where no name of ours may stand. The check at rest
 compares a tree's leaves alone, so a node above them changed on the disk is not found.
+
+## 2172. Every header the manifest names has its source named, 2026-12-28 {#manifest-names-every-source}
+
+Status:  settled 2026-12-28
+Decides: manifest-names-every-source
+
+**Why.** `make manifest` is what a build that is not make takes this library by. It named the headers
+of nine files in `node/` and no source of them (left by sec 2150), and the check written for those
+found ten more: distance and bearing, a tune and a picture heard and compared, and the terminal's
+two picture decoders. Three `link` lines were for sources no line named. A consumer met each as an
+undefined symbol and kept a list of its own.
+
+**Each is named by the kind it already is.** `node/log_buckets.c`, `node/pieces.c` and
+`node/piece_buckets.c` are `backend` lines over `FZN_LOG_PACK_ON`; `node/mend.c`,
+`node/fork_follow.c` and `node/twin.c` over `FZN_RECORD_STORE_FILE_ON`; `node/stickers.c` and
+`node/stickers_binary.c` over `FZN_STICKERS_ON`. All nine are what `node/daemon.c` stands on, so a
+consumer of the `daemon` line needs them, and none is internal. The lines read the lists the build
+compiles.
+
+**`maths` is a kind of its own**: `location/geo.c`, `media/`'s eight past the core and
+`node/duplicates.c`, which need the maths library or stand on what does. They are not `source`,
+which links with none, and have no define to be a `backend` by. A reader that does not know the kind
+passes it over, and has what it had.
+
+**`term/png_decode.c` and `term/jpeg_decode.c` stay out, and `MANIFEST_APART` says why**: they compile
+against miniz's and libjpeg-turbo's headers, which `make client-flags` tells and the manifest has no
+line for.
+
+**`make style` holds it**: each header named that has a source in the tree has it named, or is in
+`MANIFEST_APART`; one of those that is named after all, or gone, is refused; and so is a `link` line
+for a source no line names. A manifest with fewer than a hundred headers is refused as not read.
+`installcheck`'s last arm builds every backend but the recogniser, and the `maths` lines, from the
+manifest alone, each with its own define and `link` line; it built those over a spool on disk only.
+The sabotage census reads `maths` too.
+
+*Rejected:* the headers taken out -- each is included by a program that runs its own node, and
+installed for it; `link FILE -lm` read as naming the source -- the line says what a source needs, and
+a reader would compile what it had already; the two decoders under a kind for what a stranger's
+header is needed by -- two files, and the one consumer that takes them builds them by hand.
+
+**Tests:** the check, run with `node/duplicates.c` out of the list, with the record store's loop
+naming its first alone, with the `maths` lines out, and with a named source and one that is gone in
+`MANIFEST_APART`, and failing at each with the file said. No entry in the table for it, a Makefile's
+rule. `media/av.c`, which the census counts now, has `media-av-found-and-unsaid`, by
+`voice_decode_test`.
+
+**Left:** a source with no header of its own name is not seen by the check: `installcheck` finds it by
+the link.

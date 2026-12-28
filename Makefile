@@ -523,13 +523,14 @@ CORE_SRCS := $(SRCS)
 # DISTANCE AND BEARING, location/geo.c (sec 1093), is trigonometry, and the core
 # needs no maths library -- installcheck's core arm links a consumer without one.
 # So it joins SRCS after CORE_SRCS is frozen: built into the library, and a
-# program that calls it links -lm.
-SRCS      += location/geo.c
+# program that calls it links -lm. `make manifest` names each as `maths`, sec 2172.
+MATHS_SRCS := location/geo.c
 # AND A TUNE HEARD, sec 1457, for the same reason: the detector is
 # arithmetic, and its decoder links FFmpeg where the build has one.
-SRCS      += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/av.c media/voice.c media/voice_decode.c
+MATHS_SRCS += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/av.c media/voice.c media/voice_decode.c
 # AND THE LIBRARY'S DUPLICATES, sec 1704, which read those prints.
-SRCS      += node/duplicates.c
+MATHS_SRCS += node/duplicates.c
+SRCS       += $(MATHS_SRCS)
 
 # The primitive names installcheck looks for, spelled once because the probe
 # and the control that proves the probe works must not be able to drift
@@ -2030,9 +2031,10 @@ endif
 OVER_SPOOL_SRCS := node/shelf.c node/files.c \
                    file_catalog/version.c file_catalog/scan.c file_catalog/restore.c file_catalog/sync.c \
                    file_catalog/journal.c
+STICKER_SHELF_SRCS := node/stickers.c node/stickers_binary.c
 SPOOL_FILE_SRCS := spool/spool_file.c $(OVER_SPOOL_SRCS) \
                    cli/catalog_cli.c \
-                   $(if $(STICKERS_ON),node/stickers.c node/stickers_binary.c)
+                   $(if $(STICKERS_ON),$(STICKER_SHELF_SRCS))
 SPOOL_FILE_HDRS := spool/spool_file.h node/shelf.h node/files.h \
                    file_catalog/file_catalog.h file_catalog/version.h file_catalog/sync.h file_catalog/journal.h \
                    cli/catalog_cli.h cli/tr.h \
@@ -8869,6 +8871,34 @@ style: $(OBJS)
 	@# install` never ships -- which surfaces as a consumer's include
 	@# failing on a machine that is not this one.
 	@#
+	@# A HEADER THE MANIFEST NAMES HAS ITS SOURCE NAMED, sec 2172: a consumer building
+	@# from those lines met seventeen of them as undefined symbols. MANIFEST_APART is
+	@# what is left out on purpose, each with its reason where it is set; one of those
+	@# that is named after all, or gone, is refused, and so is a `link` line for a
+	@# source no line names.
+	@$(MAKE_UNMARKED) --no-print-directory -s manifest | awk -v apart="$(MANIFEST_APART)" ' \
+		$$1 == "header" { header[$$2] = 1; next } \
+		$$1 == "link" { link[$$2] = 1; next } \
+		$$2 ~ /\.c(pp)?$$/ { named[$$2] = 1 } \
+		END { \
+			n = split(apart, a, " "); \
+			for (i = 1; i <= n; i++) { \
+				left[a[i]] = 1; \
+				h = a[i]; sub(/\.c$$/, ".h", h); \
+				if ((a[i] in named) || !(h in header) || (getline line < a[i]) <= 0) \
+					{ print "style: MANIFEST_APART holds " a[i] ", which the manifest names or has no header of"; bad = 1 } \
+			} \
+			for (h in header) { \
+				c = h; sub(/\.h$$/, ".c", c); seen++; \
+				if (!(c in named) && !(c in left) && (getline line < c) > 0) \
+					{ print "style: the manifest names " h " and not " c; bad = 1 } \
+			} \
+			for (c in link) if (!(c in named)) \
+				{ print "style: the manifest has a link line for " c ", which no line names"; bad = 1 } \
+			if (seen < 100) { print "style: the manifest named " seen + 0 " headers, so nothing was compared"; bad = 1 } \
+			if (bad) exit 1; \
+			print "style: each of " seen " headers the manifest names has its source named, or a reason" \
+		}'
 	@# NO INSTALLED HEADER DECLARES A REALM, and this is a gate rather
 	@# than a comment because the discipline it enforces cannot be
 	@# expressed any other way.
@@ -11340,23 +11370,26 @@ installcheck: $(HDRS) $(SRCS) $(OBJS) tool/consumer_check.c
 		$(BUILD_DIR)/installcheck/consumer_qr || exit 1; \
 		echo "installcheck: the QR recogniser builds from the manifest alone"; \
 	fi
-	@# THE FILE CATALOG, sec 2150, from the manifest alone: the backends over a spool
-	@# on disk, the bindings and a Monocypher, and the command where there is a CLI.
+	@# EVERY BACKEND, secs 2150 and 2172, from the manifest alone: each with the define
+	@# its line names, what needs the maths library, the bindings and a Monocypher, and
+	@# the file catalog's command where there is a CLI. The recogniser has its own arm.
 	@if [ -n "$(MONO_ON)" ] && [ -n "$(SPOOL_FILE_ON)" ] && [ -n "$(CLI_ON)" ]; then \
-		srcs=; incs=; \
+		srcs=; incs=; defs=; libs=; \
 		while read -r key val rest; do \
 			case "$$key" in \
 			source|generated|binding) srcs="$$srcs $(CURDIR)/$$val" ;; \
 			include) incs="$$incs -I$(CURDIR)/$$val" ;; \
-			backend) [ "$$rest" = FZN_SPOOL_FILE_ON ] && srcs="$$srcs $(CURDIR)/$$val" ;; \
+			maths) srcs="$$srcs $(CURDIR)/$$val" ;; \
+			backend) [ "$$rest" = FZN_QR_DECODE_ON ] || { srcs="$$srcs $(CURDIR)/$$val"; defs="$$defs -D$$rest"; } ;; \
+			link) [ "$$val" = qr/decode.c ] || libs="$$libs $$rest" ;; \
 			monocypher-source) srcs="$$srcs $(MONO_ABS)/$$val" ;; \
 			monocypher-include) incs="$$incs -I$(MONO_ABS)/$$val" ;; \
 			esac; \
 		done < $(BUILD_DIR)/installcheck/manifest.txt; \
-		( cd $(BUILD_DIR)/installcheck && $(CC) $(CFLAGS) -DFZN_CONSUMER_FILE_CATALOG -DFZN_SPOOL_FILE_ON $$incs \
-		       -o consumer_file_catalog $(CURDIR)/tool/consumer_check.c $$srcs -lm ) || exit 1; \
+		( cd $(BUILD_DIR)/installcheck && $(CC) $(CFLAGS) -DFZN_CONSUMER_FILE_CATALOG $$defs $$incs \
+		       -o consumer_file_catalog $(CURDIR)/tool/consumer_check.c $$srcs $$libs ) || exit 1; \
 		$(BUILD_DIR)/installcheck/consumer_file_catalog || exit 1; \
-		echo "installcheck: the file catalog and its command build from the manifest alone"; \
+		echo "installcheck: every backend, and the file catalog over them, builds from the manifest alone"; \
 	fi
 	@# THE HEADERS MUST PARSE AS C++, AND THE LIST IS DERIVED FROM HDRS
 	@# rather than written out, so it cannot fall behind the way a second
@@ -11397,6 +11430,12 @@ installcheck: $(HDRS) $(SRCS) $(OBJS) tool/consumer_check.c
 	fi
 	@rm -rf $(BUILD_DIR)/installcheck
 	@echo "installcheck: every arrangement builds and runs"
+
+# INSTALLED, AND NO SOURCE NAMED IN THE MANIFEST, sec 2172, each for its reason:
+# the terminal client's two picture decoders compile against somebody else's
+# headers, miniz's and libjpeg-turbo's, which `make client-flags` says and the
+# manifest has no line for. libfuzznet-client.a carries them.
+MANIFEST_APART := term/png_decode.c term/jpeg_decode.c
 
 # WHAT A FOREIGN BUILD SYSTEM NEEDS, emitted rather than transcribed.
 #
@@ -11487,19 +11526,23 @@ manifest:
 	@# decoder, media/decode.c, compiles without FZN_MEDIA_DECODE_ON into
 	@# the form that says it has none, so a consumer building from this
 	@# manifest needs no FFmpeg unless it asks for one.
+	@# WHAT NEEDS THE MATHS LIBRARY, sec 2172, and what stands on it: installed and
+	@# outside the core, which links without one. Their headers were named and no
+	@# source of them.
+	@for c in $(MATHS_SRCS); do echo "maths $$c"; done
+	@echo "link location/geo.c -lm"
 	@echo "link media/analysis.c -lm"
 	@echo "link media/fingerprint.c -lm"
 	@echo "link media/picture_print.c -lm"
 	@$(if $(LOG_FILE_ON),echo "backend log/logger.c FZN_LOG_FILE_ON";)
 	@$(if $(LOG_FILE_ON),echo "backend log/gather.c FZN_LOG_FILE_ON";)
-	@$(if $(LOG_PACK_ON),echo "backend log/pack.c FZN_LOG_PACK_ON";)
-	@$(if $(LOG_PACK_ON),echo "backend log/copy.c FZN_LOG_PACK_ON";)
+	@$(if $(LOG_PACK_ON),for c in $(LOG_PACK_SRCS); do echo "backend $$c FZN_LOG_PACK_ON"; done;)
 	@# A LIBRARY A BACKEND LINKS, sec 459: the backend's source, then what
 	@# to put on the consumer's link line for it.
 	@$(if $(LOG_PACK_ON),echo "link log/pack.c $(ZSTD_LIBS)";)
 	@$(if $(LOG_PACK_ON),echo "link log/copy.c $(ZSTD_LIBS)";)
 	@$(if $(and $(LOG_FILE_ON),$(LOG_PACK_ON)),echo "link log/gather.c $(ZSTD_LIBS)";)
-	@$(if $(RECORD_STORE_FILE_ON),echo "backend record/store_file.c FZN_RECORD_STORE_FILE_ON";)
+	@$(if $(RECORD_STORE_FILE_ON),for c in $(RECORD_STORE_FILE_SRCS); do echo "backend $$c FZN_RECORD_STORE_FILE_ON"; done;)
 	@# ONE LINE PER SOURCE, as `binding` and `backend` already are. These two
 	@# were a hand-written literal naming `cli/cli.c` and a bare directory
 	@# `gui/`, and the first had drifted: CLI_SRCS holds sixteen files, so a
@@ -11520,6 +11563,8 @@ manifest:
 	@# leaves file_catalog/ and the command out, and node/files.c in.
 	@$(if $(SPOOL_FILE_ON),for c in $(OVER_SPOOL_SRCS); do echo "backend $$c FZN_SPOOL_FILE_ON"; done;)
 	@$(if $(and $(CLI_ON),$(SPOOL_FILE_ON)),echo "backend cli/catalog_cli.c FZN_SPOOL_FILE_ON";)
+	@# THE STICKER SHELF, sec 2172, under the define the daemon keeps one by.
+	@$(if $(and $(SPOOL_FILE_ON),$(STICKERS_ON)),for c in $(STICKER_SHELF_SRCS); do echo "backend $$c FZN_STICKERS_ON"; done;)
 
 # Named targets only, and it lists them. No rm -rf of a directory and no
 # wildcard sweep: a clean target is the one thing everybody runs without
