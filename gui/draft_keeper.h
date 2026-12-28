@@ -12,6 +12,10 @@
  * it did not say is read before anything is written over it, and what it did
  * not take is given it on a clock and at every leaving.
  *
+ * A PLACE NOT KNOWN YET, sec 2162: a conversation is kept by its key, and one
+ * whose key the node has not said is given as `?` and any words. Nothing is
+ * written there: it is held here until `on_resolve` names the place.
+ *
  * Header-only, with no Q_OBJECT, so a host needs no moc for it.
  */
 #ifndef FZN_GUI_DRAFT_KEEPER_H
@@ -61,17 +65,23 @@ class fzn_draft_keeper : public QObject {
 	 * A NODE THAT DID NOT ANSWER may have a draft there all the same -- begun
 	 * on another device, or before this window: the place is remembered as
 	 * unread, what this window had is shown, and the node is asked again
-	 * before anything is written over it (give). */
-	QString open(const QString &place)
+	 * before anything is written over it (give).
+	 *
+	 * `before` is where an older build kept the same words (sec 2162): taken
+	 * over into `place` once, and removed there. */
+	QString open(const QString &place, const QString &before = QString())
 	{
 		keep();
 		m_place = place;
+		if (!before.isEmpty())
+			m_before.insert(place, before);
 		if (place.isEmpty())
 			return QString();
 		if (m_unkept.contains(place))
 			return m_here.value(place);
 		QString had;
-		const int rc = read(place, &had);
+		/* A `?` PLACE is as one that did not answer. */
+		const int rc = place.startsWith(QLatin1Char('?')) ? FZN_RPC_ERR_SEND_FAILED : read_all(place, &had);
 		if (rc == FZN_RPC_OK) {
 			m_unread.remove(place);
 			m_given.insert(place, had);
@@ -136,6 +146,9 @@ class fzn_draft_keeper : public QObject {
 		return m_here.value(m_place);
 	}
 
+	/* WHERE A `?` PLACE IS, asked when it is to be kept: the place, and where an
+	 * older build kept it in `*before`; empty while that is not known. */
+	void on_resolve(std::function<QString(const QString &place, QString *before)> resolve) { m_resolve = std::move(resolve); }
 	/* HOW OFTEN WHAT IS HELD IS TRIED AGAIN, 15 s unless a test says. */
 	void set_again_ms(int ms) { m_again.setInterval(ms); }
 	/* Whether anything typed is held here and not yet the node's. */
@@ -171,14 +184,72 @@ class fzn_draft_keeper : public QObject {
 		return rc;
 	}
 
+	/* A PLACE'S, with what an older build kept elsewhere put before it, once
+	 * (sec 2162): written where it belongs first, and only then removed. */
+	int read_all(const QString &place, QString *had)
+	{
+		const int rc = read(place, had);
+		const QString before = m_before.value(place);
+		QString was;
+
+		if (rc != FZN_RPC_OK || before.isEmpty())
+			return rc;
+		const int old = read(before, &was);
+		if (old == FZN_RPC_ERR_SEND_FAILED || old == FZN_RPC_ERR_TIMEOUT)
+			return FZN_RPC_OK;
+		if (old == FZN_RPC_OK && !was.isEmpty()) {
+			const QString both = after(was, QString(), *had);
+
+			if (write(place, both) != FZN_RPC_OK)
+				return FZN_RPC_OK;
+			*had = both;
+			(void)write(before, QString());
+		}
+		m_before.remove(place);
+		return FZN_RPC_OK;
+	}
+	int write(const QString &place, const QString &text)
+	{
+		const QByteArray where = place.toUtf8(), bytes = text.toUtf8();
+
+		return fzn_rpc_draft_set(m_rpc, where.constData(), (size_t)where.size(), bytes.constData(), (size_t)bytes.size());
+	}
+
+	/* A PLACE THAT WAS NOT KNOWN, known now: what is held for it goes there, to
+	 * be read before it is written as any place that did not answer is. Its
+	 * name, or `p` while it is still not known. */
+	QString resolved(const QString &p)
+	{
+		QString before;
+		const QString is = m_resolve ? m_resolve(p, &before) : QString();
+
+		if (is.isEmpty())
+			return p;
+		const QString text = m_here.take(p);
+		m_unread.insert(is, m_unread.take(p));
+		/* SOMETHING IS HELD FOR IT ALREADY, from under another name. */
+		m_here.insert(is, m_unkept.contains(is) ? after(m_here.value(is), QString(), text) : text);
+		if (m_unkept.remove(p))
+			m_unkept.insert(is);
+		if (!before.isEmpty())
+			m_before.insert(is, before);
+		if (m_place == p)
+			m_place = is;
+		return is;
+	}
+
 	/* ONE PLACE'S, read first where it was not: false where the node did not
 	 * answer, which leaves it held. A refusal is final: kept here alone. */
-	bool give(const QString &p)
+	bool give(const QString &place)
 	{
+		const QString p = place.startsWith(QLatin1Char('?')) ? resolved(place) : place;
+
+		if (p.startsWith(QLatin1Char('?')))
+			return true;
 		QString text = m_here.value(p);
 		if (m_unread.contains(p)) {
 			QString had;
-			const int rc = read(p, &had);
+			const int rc = read_all(p, &had);
 			if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
 				return false;
 			const QString shown = m_unread.take(p);
@@ -200,9 +271,7 @@ class fzn_draft_keeper : public QObject {
 			m_unkept.remove(p);
 			return true;
 		}
-		const QByteArray where = p.toUtf8(), bytes = text.toUtf8();
-		const int rc = fzn_rpc_draft_set(m_rpc, where.constData(), (size_t)where.size(), bytes.constData(),
-		                                 (size_t)bytes.size());
+		const int rc = write(p, text);
 		if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
 			return false;
 		m_given.insert(p, text);
@@ -219,6 +288,9 @@ class fzn_draft_keeper : public QObject {
 	 * node was not read, with what the field was given then; what it has not
 	 * had. */
 	QHash<QString, QString> m_here, m_given, m_unread;
+	/* Where an older build kept a place's, not yet taken over. */
+	QHash<QString, QString> m_before;
+	std::function<QString(const QString &, QString *)> m_resolve;
 	QSet<QString> m_unkept;
 	bool m_aside = false;
 };

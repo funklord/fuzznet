@@ -114,6 +114,18 @@ int main(int argc, char **argv)
 	      "two unseen alarms were not counted, the worst first");
 	none = 1;
 	CHECK(fzn_alarms_notice(node, nullptr).isEmpty(), "nothing unseen still made a notice");
+	/* NONE, AND NOT READ, told apart: sec 2162. */
+	{
+		QString text = "as it was";
+
+		CHECK(fzn_alarms_notice_read(node, nullptr, &text) && text.isEmpty(), "no alarm was read as no answer");
+		none = 0;
+		CHECK(fzn_alarms_notice_read(node, nullptr, &text) && text.startsWith("2 alarms not yet seen"), "alarms were not read");
+		silent = 1;
+		CHECK(!fzn_alarms_notice_read(node, nullptr, &text) && text.isEmpty(), "a node that did not answer was read as none");
+		silent = 0;
+		none = 1;
+	}
 	CHECK(v.refresh() && v.rows().isEmpty() && v.status() == QStringLiteral("Nothing is wrong."),
 	      "no alarm did not say nothing is wrong");
 	silent = 1;

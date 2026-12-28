@@ -659,6 +659,9 @@ private:
 	QElapsedTimer m_typing_said;
 	QByteArray typing_key();
 	bool follow_name();
+	QString draft_place(QString *before);
+	QByteArray key_named(const QString &who);
+	bool same_person();
 	QByteArray conversation_key();
 	class fzn_find_lines *m_find;
 	class QPushButton *m_find_open;

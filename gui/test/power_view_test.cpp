@@ -27,12 +27,14 @@ static int checks, failures;
 
 static QByteArray rows, last;
 static int unseen, shown;
-static bool old, refused;
+static bool old, refused, silent;
 
 static size_t node(void *, const char *line, char *reply, size_t cap)
 {
 	const QByteArray l(line);
 
+	if (silent)
+		return 0;
 	if (old)
 		return (size_t)snprintf(reply, cap, "unsupported\n");
 	if (l == "list power 0")
@@ -95,6 +97,18 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().size() == 2 && v.rows()[0].endsWith(": You let tablet (33333333) in as a device of yours")
 	              && v.rows()[1].endsWith(": You have been in charge since your estate began"),
 	      "this person's own doing was not said as theirs");
+	/* NONE, AND NOT READ, told apart: sec 2162. A node of before has none. */
+	{
+		QString text;
+
+		CHECK(fzn_power_notice_read(node, nullptr, &text) && text.startsWith("2 change(s)"), "changes were not read");
+		silent = true;
+		CHECK(!fzn_power_notice_read(node, nullptr, &text) && text.isEmpty(), "a node that did not answer was read as none");
+		silent = false;
+		old = true;
+		CHECK(fzn_power_notice_read(node, nullptr, &text) && text.isEmpty(), "a node of before was read as no answer");
+		old = false;
+	}
 	/* A NODE OF BEFORE THIS. */
 	old = true;
 	CHECK(v.refresh() && !v.count() && v.status().isEmpty() && fzn_power_notice(node, nullptr).isEmpty(), "a node that tells nothing is an error");

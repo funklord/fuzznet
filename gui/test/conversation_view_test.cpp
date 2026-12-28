@@ -490,8 +490,37 @@ static QStringList deb_pages(unsigned first, unsigned end, bool newest = false)
 	return out;
 }
 
+/* WHO GOES BY WHICH NAME, sec 2162, where a test is about what is typed to whom:
+ * a name and the first two digits of a key. */
+static QList<QPair<QByteArray, QByteArray>> people;
+static const QList<QPair<QByteArray, QByteArray>> EVERYBODY = { { "bob", "b0" }, { "dan", "da" }, { "eve", "e5" },
+	                                                        { "fay", "fa" }, { "hal", "4a" }, { "ivy", "17" } };
+static int people_silent;
+
+static QByteArray key_at(const QByteArray &two) { return two.repeated(32); }
+static QByteArray kept_at(const QByteArray &name)
+{
+	for (const auto &p : EVERYBODY)
+		if (p.first == name)
+			return "chat/" + key_at(p.second);
+	return QByteArray();
+}
+
+static size_t people_answer(char *reply, size_t cap)
+{
+	size_t n = (size_t)snprintf(reply, cap, "ok %d 0", (int)people.size());
+
+	for (const auto &p : people)
+		n += (size_t)snprintf(reply + n, cap - n, " %s,%s", p.first.constData(), key_at(p.second).constData());
+	return n + (size_t)snprintf(reply + n, cap - n, "\n");
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	if (!strcmp(line, "list contact 0") && people_silent)
+		return 0;
+	if (!strcmp(line, "list contact 0") && !people.isEmpty())
+		return people_answer(reply, cap);
 	if (draft_unanswered(line))
 		return 0;
 	if (const size_t n = draft_answer(line, reply, cap))
@@ -2625,6 +2654,7 @@ int main(int argc, char **argv)
 	{
 		const QString many = QStringLiteral("a line, 100% typed ").repeated(120);
 
+		people = EVERYBODY;
 		draft_rows.clear();
 		{
 			fzn_conversation_view d(node, nullptr);
@@ -2652,19 +2682,19 @@ int main(int argc, char **argv)
 				if (b->accessibleName() == QStringLiteral("Cancel the sticker"))
 					b->click();
 			CHECK(d.text() == QStringLiteral("for dan"), "a sticker's words took the line's place for good");
-			CHECK(d.send() && d.text().isEmpty() && !draft_rows.contains("chat/dan")
-			              && draft_rows.value("chat/bob") == "to bob",
+			CHECK(d.send() && d.text().isEmpty() && !draft_rows.contains(kept_at("dan"))
+			              && draft_rows.value(kept_at("bob")) == "to bob",
 			      "a line sent is still kept to be sent");
 			/* HALF A SECOND AFTER THE LAST KEY, with nobody leaving. */
 			d.set_text(QStringLiteral("more"));
-			for (int i = 0; i < 40 && !draft_rows.contains("chat/dan"); i++) {
+			for (int i = 0; i < 40 && !draft_rows.contains(kept_at("dan")); i++) {
 				QThread::msleep(50);
 				QCoreApplication::processEvents();
 			}
-			CHECK(draft_rows.value("chat/dan") == "more", "nothing is kept until the window closes");
+			CHECK(draft_rows.value(kept_at("dan")) == "more", "nothing is kept until the window closes");
 			d.set_text(QString());
 		}
-		CHECK(!draft_rows.contains("chat/dan"), "a line rubbed out came back");
+		CHECK(!draft_rows.contains(kept_at("dan")), "a line rubbed out came back");
 		draft_refused = 1;
 		{
 			fzn_conversation_view d(node, nullptr);
@@ -2687,8 +2717,8 @@ int main(int argc, char **argv)
 	 * leaving. */
 	{
 		draft_rows.clear();
-		draft_rows["chat/eve"] = "begun elsewhere";
-		draft_rows["chat/fay"] = "from the phone";
+		draft_rows[kept_at("eve")] = "begun elsewhere";
+		draft_rows[kept_at("fay")] = "from the phone";
 		{
 			fzn_conversation_view d(node, nullptr);
 
@@ -2697,7 +2727,7 @@ int main(int argc, char **argv)
 			CHECK(d.text().isEmpty() && !draft_silent_gets, "fixture: the first read goes unanswered");
 			d.set_text(QStringLiteral("and more"));
 			(void)d.open(QStringLiteral("dan"));
-			CHECK(draft_rows.value("chat/eve") == "begun elsewhere and more",
+			CHECK(draft_rows.value(kept_at("eve")) == "begun elsewhere and more",
 			      "a draft the node did not say was written over by what was typed after");
 			(void)d.open(QStringLiteral("eve"));
 			CHECK(d.text() == QStringLiteral("begun elsewhere and more"), "or is not there to go on with");
@@ -2706,11 +2736,11 @@ int main(int argc, char **argv)
 			draft_silent_gets = 1;
 			(void)d.open(QStringLiteral("fay"));
 			d.set_text(QStringLiteral("hi"));
-			for (int i = 0; i < 40 && draft_rows.value("chat/fay") != "from the phone hi"; i++) {
+			for (int i = 0; i < 40 && draft_rows.value(kept_at("fay")) != "from the phone hi"; i++) {
 				QThread::msleep(50);
 				QCoreApplication::processEvents();
 			}
-			CHECK(draft_rows.value("chat/fay") == "from the phone hi"
+			CHECK(draft_rows.value(kept_at("fay")) == "from the phone hi"
 			              && d.text() == QStringLiteral("from the phone hi"),
 			      "a draft read late was not put before what was typed, in the node and the field");
 
@@ -2721,7 +2751,7 @@ int main(int argc, char **argv)
 			(void)d.open(QStringLiteral("ivy"));
 			draft_silent = 0;
 		}
-		CHECK(draft_rows.value("chat/hal") == "held for hal", "what the node did not take went with the window");
+		CHECK(draft_rows.value(kept_at("hal")) == "held for hal", "what the node did not take went with the window");
 		/* ON A CLOCK, with nobody typing or leaving. */
 		{
 			fzn_gui_rpc r;
@@ -2750,6 +2780,133 @@ int main(int argc, char **argv)
 			k.open(QString());
 		}
 		draft_rows.clear();
+	}
+
+	/* KEPT BY WHOSE IT IS, NOT BY WHAT THEY ARE CALLED, sec 2162. */
+	{
+		const auto said_on = [](const fzn_conversation_view &v, const char *what) {
+			for (QLabel *l : v.findChildren<QLabel *>())
+				if (l->text().contains(what))
+					return true;
+			return false;
+		};
+		const QByteArray ada = "chat/" + key_at("ad"), new_ada = "chat/" + key_at("ae");
+		QByteArray sent_was;
+
+		people = { { "ada", "ad" }, { "dan", "da" } };
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open("ada");
+			d.set_text("see you at the old place");
+			(void)d.open("dan");
+			CHECK(draft_rows.value(ada) == "see you at the old place" && !draft_rows.contains("chat/ada"),
+			      "what was typed to ada was kept by her name");
+			/* RENAMED, and somebody else is ada. */
+			people = { { "ada", "ae" }, { "ada_b", "ad" }, { "dan", "da" } };
+			(void)d.open("ada");
+			CHECK(d.text().isEmpty(), "what was typed to one waits in the line of whoever has the name now");
+			(void)d.open("ada_b");
+			CHECK(d.text() == "see you at the old place", "a rename lost what was typed");
+			d.set_text(QString());
+			(void)d.open("dan");
+			CHECK(draft_rows.isEmpty(), "a line rubbed out stayed kept");
+			/* RENAMED WHILE OPEN: opened again, it is the other's; sent, it goes to nobody. */
+			people = { { "ada", "ad" }, { "dan", "da" } };
+			(void)d.open("ada");
+			d.set_text("half a word");
+			people = { { "ada", "ae" }, { "ada_b", "ad" }, { "dan", "da" } };
+			sent_was = last_add;
+			CHECK(!d.send() && sent_was == last_add && d.text().isEmpty() && said_on(d, "somebody else now")
+			              && draft_rows.value(ada) == "half a word" && !draft_rows.contains(new_ada),
+			      "a line written to one was sent to whoever has the name now, or was lost");
+			/* A FILE AND A STICKER no more than a line. */
+			people = { { "ada", "ad" }, { "dan", "da" } };
+			(void)d.open("ada");
+			people = { { "ada", "ae" }, { "ada_b", "ad" }, { "dan", "da" } };
+			CHECK(!d.send_file(QStringLiteral("gui/test/conversation_view_test.cpp")) && said_on(d, "somebody else now")
+			              && !said_on(d, "Sending"),
+			      "a file for one was sent to whoever has the name now");
+			people = { { "ada", "ad" }, { "dan", "da" } };
+			(void)d.open("ada");
+			people = { { "ada", "ae" }, { "ada_b", "ad" }, { "dan", "da" } };
+			CHECK(!d.send_sticker(QStringLiteral("fzn:sticker/x")) && sent_was == last_add && said_on(d, "somebody else now"),
+			      "a sticker for one was sent to whoever has the name now");
+			people = { { "ada", "ad" }, { "dan", "da" } };
+			(void)d.open("ada");
+			CHECK(d.text() == "half a word", "the same name another's again kept the line that was there");
+			d.set_text(QString());
+		}
+		/* WHAT AN OLDER BUILD KEPT BY THE NAME: taken over once, before what is
+		 * there already, and gone from the name. */
+		draft_rows.clear();
+		draft_rows["chat/ada"] = "from before";
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open("ada");
+			CHECK(d.text() == "from before" && draft_rows.value(ada) == "from before" && draft_rows.value("chat/ada").isEmpty(),
+			      "a draft an older build kept was not taken over");
+			(void)d.open("dan");
+			draft_rows["chat/ada"] = "older";
+			people = { { "ada", "ae" }, { "ada_b", "ad" } };
+		}
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			draft_rows[new_ada] = "newer";
+			(void)d.open("ada");
+			CHECK(d.text() == "older newer" && draft_rows.value(new_ada) == "older newer" && draft_rows.value("chat/ada").isEmpty(),
+			      qPrintable(d.text()));
+			d.set_text(QString());
+		}
+		/* TWO CONTACTS OF ONE NAME: whose the older build's is, nobody knows; it
+		 * is shown to neither and stays, and what is typed is kept by no name. */
+		draft_rows.clear();
+		draft_rows["chat/ada"] = "to one of them";
+		people = { { "ada", "ad" }, { "ada", "ae" }, { "dan", "da" } };
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open("ada");
+			CHECK(d.text().isEmpty(), "a draft was given to one of two of the name");
+			d.set_text("to which");
+			(void)d.open("dan");
+			(void)d.open("ada");
+			CHECK(d.text() == "to which" && draft_rows.size() == 1 && draft_rows.value("chat/ada") == "to one of them",
+			      "what was typed to a name two have was lost, or written for one of them");
+			/* ONE OF THEM IS OPENED BY KEY, where a list has no other word. */
+			(void)d.open(QString::fromLatin1(key_at("ae")));
+			d.set_text("to the second");
+			(void)d.open("dan");
+			CHECK(draft_rows.value(new_ada) == "to the second", "one opened by the key was not kept by it");
+			/* THE OTHER RENAMED, the name is one's again. */
+			people = { { "ada", "ad" }, { "ada_b", "ae" }, { "dan", "da" } };
+			(void)d.open("ada");
+			CHECK(d.text() == "to one of them to which" && draft_rows.value(ada) == "to one of them to which",
+			      qPrintable(d.text()));
+			d.set_text(QString());
+		}
+		/* A NODE THAT DOES NOT SAY WHO ADA IS: held here, and kept as hers when it
+		 * does, after what was there. */
+		draft_rows.clear();
+		draft_rows[ada] = "there already";
+		people = { { "ada", "ad" }, { "dan", "da" } };
+		people_silent = 1;
+		{
+			fzn_conversation_view d(node, nullptr);
+
+			(void)d.open("ada");
+			d.set_text("typed");
+			(void)d.open("dan");
+			CHECK(draft_rows.value(ada) == "there already" && draft_rows.size() == 1, "a draft was kept for nobody known");
+			people_silent = 0;
+			(void)d.open("ada");
+			CHECK(d.text() == "there already typed" && draft_rows.value(ada) == "there already typed", qPrintable(d.text()));
+			d.set_text(QString());
+		}
+		draft_rows.clear();
+		people.clear();
 	}
 
 	/* COPIED, SENT ON, AND A LINK FOLLOWED, sec 1765. */
@@ -4050,8 +4207,9 @@ int main(int argc, char **argv)
 	 * 20261224T2027Z): the edit's words were kept as ivy's draft, and the
 	 * draft of the one opened next was cleared. */
 	{
+		people = EVERYBODY;
 		draft_rows.clear();
-		draft_rows["chat/dan"] = "for dan";
+		draft_rows[kept_at("dan")] = "for dan";
 		fzn_conversation_view d(node, nullptr);
 
 		d.set_now(1700005900u);
@@ -4060,8 +4218,9 @@ int main(int argc, char **argv)
 		CHECK(d.editing().isEmpty() && d.text() == "for dan" && d.reply_bar().isEmpty(),
 		      "an edit went on into the next conversation, or took its draft");
 		(void)d.open("ivy");
-		CHECK(d.text().isEmpty() && draft_rows.value("chat/ivy").isEmpty(),
+		CHECK(d.text().isEmpty() && draft_rows.value(kept_at("ivy")).isEmpty(),
 		      "the words of an edit left were kept as the conversation's draft");
+		people.clear();
 	}
 
 	/* A PHONE'S CONVERSATION, sec 2015 (fuzzypickles' walk at a997cb61). */

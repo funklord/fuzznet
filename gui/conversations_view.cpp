@@ -1208,6 +1208,14 @@ bool fzn_conversations_view::refresh()
 	/* THE ROWS AS READ, laid out for the width they are shown at (sec
 	 * 1245): under headings on a desktop, one list on a phone. */
 	m_rows.clear();
+	/* HOW MANY GO BY EACH NAME, counted once and only for a draft's sake. */
+	QHash<QString, int> called;
+	if (!drafts.isEmpty()) {
+		for (const QString &name : std::as_const(contact_name))
+			called[name]++;
+		for (const QString &name : std::as_const(group_name))
+			called[QLatin1Char('@') + name]++;
+	}
 	for (i = 0; i < n; i++) {
 		const fzn_rpc_newest_entry_t *e = &newest[i];
 		QByteArray key((const char *)e->key, 32);
@@ -1234,11 +1242,16 @@ bool fzn_conversations_view::refresh()
 		r.open = is_group ? QStringLiteral("@") + name : name;
 		/* WHAT IS BEING WRITTEN there stands before what was last said, as it
 		 * is the person's own next word. */
-		r.draft = drafts.contains(r.open);
+		/* KEPT BY THE KEY, sec 2162, or by the name where an older build kept
+		 * it and nobody else has that name. */
+		QString kept = QString::fromLatin1(key.toHex());
+		if (!drafts.contains(kept) && called.value(r.open) == 1)
+			kept = r.open;
+		r.draft = drafts.contains(kept);
 		if (r.draft)
-			r.text = QStringLiteral("%1 -- %2").arg(shown_name, drafts.value(r.open).isEmpty()
+			r.text = QStringLiteral("%1 -- %2").arg(shown_name, drafts.value(kept).isEmpty()
 			                                                            ? tr("Draft")
-			                                                            : tr("Draft: %1").arg(drafts.value(r.open)));
+			                                                            : tr("Draft: %1").arg(drafts.value(kept)));
 		/* AND THEY ARE TYPING, before both: what comes next is theirs. */
 		if (typing.contains(key))
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("typing..."));

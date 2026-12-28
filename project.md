@@ -108989,3 +108989,61 @@ repointed.
 
 **Left.** A call missed on another device shows within the half minute, not at once: no event says
 so. Rows say no picture of who rang.
+
+## 2162. What is typed is kept by whose it is, and a notice not read is told from none, 2026-12-28 {#draft-by-key}
+
+Status:  settled 2026-12-28
+Decides: draft-by-key
+
+**Why.** fuzzypickles, 2026-12-27 (22:33Z). A draft was kept at `chat/NAME` (sec 1760). A contact
+renamed lost it, and whoever was given the old name next had those words in their line, one Enter
+from being sent them. And `fzn_alarms_notice` and `fzn_power_notice` said the same empty words for
+no alarm as for no answer, so a window took its warning down when the node was busy.
+
+**What, drafts.** The place names a client uses now:
+
+| place | what |
+|---|---|
+| `chat/` and 64 hex digits | the conversation with the contact of that key, or of the group of that id |
+| `note` | a note not yet made, as before |
+| `chat/NAME`, `chat/@NAME` | what builds before this wrote: read once, taken over, removed |
+
+- **Taken over** where a conversation is opened, exactly one contact has the name, and something is
+  kept there: put before what the key's place has, written there, and only then removed from the
+  name. Of two contacts with one name nobody knows whose it is, so it is shown to neither and stays.
+- **Where the key is not known** -- the node did not say, or two have the name -- what is typed is
+  held by the window and written nowhere, and kept as soon as the name is one's. Closing the window
+  before that loses it; nothing can be sent to such a name either.
+- **A name another's while the conversation is open.** Opened again it is the other's: an empty
+  line, and the lines read anew. A line, a sticker, a file or a voice message asks whose the name is
+  first, one ask each, and where it is somebody else's now says so and sends nothing: they go to a
+  name, so keeping the draft right was half of it.
+- **The list of conversations** shows a draft by the key, or by the name where one contact has it.
+- **A terminal that keeps `chat/NAME`** and moves it at a rename goes on working beside this, but the
+  two do not see each other's: what it wrote is taken over by the window that opens the same
+  conversation, and is then gone from its own line. It should use the key too, and can then drop the
+  moving. Nothing in `cli/` or `term/` names a place.
+
+**What, the notices.** `fzn_alarms_notice_read` and `fzn_power_notice_read`: the text, empty where
+there is nothing to say, and whether the node answered, as `fzn_clock_notice_read` does; a node of
+before that refuses did answer. The two older functions are kept. No window in this tree shows
+these lines: a host does.
+
+**What, contacts.** `fzn_contacts_view::select_key`: the contact of a key chosen and brought into
+view, as `fzn_library_view::select_root` does.
+
+**Rejected.** The node moving a draft at a rename: it holds places by a client's own words and
+does not know what they mean. The older place left as it was once read: the next to be given the
+name would find it.
+
+**Tests.** `conversation_view_test`: a rename with a draft waiting, somebody else given the name,
+the same while the conversation is open, no line, file or sticker sent to the newcomer, an older build's taken over
+and put before a newer, two of one name, one opened by its key, a node that does not say who it is.
+`conversations_view_test`: a row by the key, and two of one name. `alarms_view_test`,
+`power_view_test`: none, some, and a node that does not answer. `contacts_view_test`: by the key,
+and a key nobody has. Twelve sabotage entries, each applied and caught, and an older one
+repointed.
+
+**Left.** Files waiting their turn behind another go to the name they were picked for, if the
+conversation shown is another by then. A line that is sent by its contact's key would need no
+asking, and is the node's to take.

@@ -29,6 +29,10 @@ struct fzn_gui_rpc;
  * with nothing new, the one change said whole, or how many and the last. A host offers it
  * with the action "Show it". */
 QString fzn_power_notice(fzn_notebook_view_ask_t ask, void *ask_ctx);
+/* THE SAME, AND WHETHER THE NODE ANSWERED, sec 2162, as fzn_clock_notice_read:
+ * `*text` is empty either way, and only where it answered is that none; else a
+ * host keeps up what it shows. */
+bool fzn_power_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text);
 
 class fzn_power_view : public QWidget {
 public:

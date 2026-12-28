@@ -133,19 +133,29 @@ static bool changes_read(struct fzn_gui_rpc *rpc, QList<fzn_rpc_power_t> *out, Q
 
 QString fzn_power_notice(fzn_notebook_view_ask_t ask, void *ask_ctx)
 {
+	QString text;
+
+	(void)fzn_power_notice_read(ask, ask_ctx, &text);
+	return text;
+}
+
+bool fzn_power_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text)
+{
 	fzn_gui_rpc rpc;
 	QList<fzn_rpc_power_t> got;
 	QStringList words;
 	QString last;
 	int n = 0;
 
+	text->clear();
 	fzn_gui_rpc_init(&rpc, ask, ask_ctx);
 	if (!changes_read(&rpc, &got, &words))
-		return QString();
+		return rpc.c.answered;
 	for (int i = 0; i < got.size(); i++)
 		if (!got[i].seen && !n++)
 			last = words[i];
-	return n < 2 ? last : QObject::tr("%n change(s) to your devices; the last, %1", nullptr, n).arg(last);
+	*text = n < 2 ? last : QObject::tr("%n change(s) to your devices; the last, %1", nullptr, n).arg(last);
+	return true;
 }
 
 fzn_power_view::fzn_power_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)

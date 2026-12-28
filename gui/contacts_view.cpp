@@ -941,6 +941,17 @@ bool fzn_contacts_view::refresh()
 	return true;
 }
 
+bool fzn_contacts_view::select_key(const QByteArray &key)
+{
+	const int row = key.size() == 32 ? (int)m_keys->contact.indexOf(key) : -1;
+
+	if (row < 0)
+		return false;
+	select_contact(row);
+	m_contacts->scrollToItem(m_contacts->item(row, 0));
+	return m_contacts->currentRow() == row;
+}
+
 void fzn_contacts_view::select_contact(int row)
 {
 	bool chosen = row >= 0 && row < m_keys->contact.size();

@@ -54,6 +54,9 @@ public:
 	/* WHAT A PERSON DOES, public because a headless test cannot click. The
 	 * name is the line typed: a request's local name, a contact's new one. */
 	void select_contact(int row);
+	/* THE CONTACT WITH THIS KEY, 32 bytes, chosen and brought into view (sec
+	 * 2162), whatever name it goes by. Whether there is one. */
+	bool select_key(const QByteArray &key);
 	void select_request(int row);
 	void set_name(const QString &name);
 	bool approve();

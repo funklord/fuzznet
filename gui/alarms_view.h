@@ -37,6 +37,10 @@ class QTableWidget;
  * worst first ("3 alarms not yet seen; the worst on backup03: ..."). A host
  * offers it with the action "Show alarms". */
 QString fzn_alarms_notice(fzn_notebook_view_ask_t ask, void *ask_ctx);
+/* THE SAME, AND WHETHER THE NODE ANSWERED, sec 2162, as fzn_clock_notice_read:
+ * `*text` is empty either way, and only where it answered is that none; else a
+ * host keeps up what it shows. */
+bool fzn_alarms_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text);
 
 class fzn_alarms_view : public QWidget {
 public:

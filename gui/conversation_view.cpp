@@ -967,6 +967,23 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	qtkit_choose_by_screen_reader(m_names, [this](const QModelIndex &at) { (void)m_names->take(at.row()); });
 	m_drafts = new fzn_draft_keeper(
 	        &m_rpc->c, [this]() { return m_text->text(); }, this, [this](const QString &both) { m_text->setText(both); });
+	m_drafts->on_resolve([this](const QString &place, QString *before) {
+		const QString who = place.mid(1);
+		QByteArray key;
+
+		if (who == m_contact) {
+			/* ASKED AGAIN where the node did not say when it was opened. */
+			if (m_typing_key.size() != 32)
+				m_typing_for.clear();
+			key = typing_key();
+		} else {
+			key = key_named(who);
+		}
+		if (key.size() != 32)
+			return QString();
+		*before = QStringLiteral("chat/") + who;
+		return QStringLiteral("chat/") + QString::fromLatin1(key.toHex());
+	});
 	connect(m_suggest, &QListWidget::itemActivated,
 	        [this](QListWidgetItem *item) { (void)send_suggested(m_suggest->row(item)); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
@@ -1219,11 +1236,44 @@ fzn_conversation_view::~fzn_conversation_view()
 
 void fzn_conversation_view::set_now(uint32_t utc_s) { m_now = utc_s; }
 
+/* WHERE WHAT IS TYPED IN THE OPEN CONVERSATION IS KEPT, sec 2162: by the
+ * contact's key or the group's id, in hex, so that a rename moves nothing and
+ * whoever is given the name next finds an empty line. Older builds kept it by
+ * the name, `*before`. One whose key is not known, as the node did not answer or
+ * two contacts have the name, is held here and written nowhere. */
+QString fzn_conversation_view::draft_place(QString *before)
+{
+	const QByteArray key = typing_key();
+
+	before->clear();
+	if (m_contact.isEmpty())
+		return QString();
+	if (key.size() != 32)
+		return QLatin1Char('?') + m_contact;
+	*before = QStringLiteral("chat/") + m_contact;
+	return QStringLiteral("chat/") + QString::fromLatin1(key.toHex());
+}
+
 bool fzn_conversation_view::open(const QString &contact)
 {
+	/* THE SAME NAME, ANOTHER'S NOW (sec 2162): the one open was renamed and
+	 * somebody else given its name, so it is another conversation. */
+	bool other = contact != m_contact;
+	if (!other && m_typing_for == m_contact && m_typing_key.size() == 32) {
+		const QByteArray was = m_typing_key;
+		const bool group = m_typing_group;
+
+		m_typing_for.clear();
+		const QByteArray now = typing_key();
+		other = now.size() == 32 && now != was;
+		/* THE ONE LEFT is told the typing stopped, and what is typed kept as
+		 * theirs, below. */
+		m_typing_key = was;
+		m_typing_group = group;
+	}
 	/* WHAT WAS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: left in the
 	 * line, it was one Return from going to somebody else. */
-	if (contact != m_contact) {
+	if (other) {
 		/* AN EDIT ENDS WITH ITS CONVERSATION (sec 2015), as Cancel ends it:
 		 * its words were kept as the draft of the one left, and the edit's
 		 * end, after the next one's draft was put in, cleared that. */
@@ -1237,12 +1287,10 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_typing->clear();
 		if (!m_words_pack.isEmpty())
 			end_sticker_words();
-		m_text->setText(m_drafts->open(contact.isEmpty() ? QString() : QStringLiteral("chat/") + contact));
+		m_drafts->keep();
 		m_suggest_soon->stop();
 		m_suggest->clear();
 		m_suggest->hide();
-	}
-	if (contact != m_contact) {
 		/* THE LINES OF THE ONE LEFT GO WITH IT (sec 2015): the read of the
 		 * next empties the list only when it is answered, so a refusal or
 		 * silence left ada's lines under "With bob", the line being written
@@ -1276,6 +1324,12 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_pictures->fetches = -1;
 	}
 	m_contact = contact;
+	if (other) {
+		QString before;
+		const QString place = draft_place(&before);
+
+		m_text->setText(m_drafts->open(place, before));
+	}
 	m_names->done();
 	reply_to(QByteArray());
 	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
@@ -1961,21 +2015,42 @@ QByteArray fzn_conversation_view::typing_key()
 		free(show.members);
 		return m_typing_key;
 	}
-	fzn_rpc_peer_list_resp_t peers;
-	const QByteArray name = m_contact.toUtf8();
+	m_typing_key = key_named(m_contact);
+	return m_typing_key;
+}
+
+/* THE KEY OF THE ONE CONTACT, OR THE ID OF THE GROUP, that goes by `who`, asked
+ * now; empty where there is none, or two contacts have the name. */
+QByteArray fzn_conversation_view::key_named(const QString &who)
+{
+	const bool group = who.startsWith(QLatin1Char('@'));
+	const QByteArray name = (group ? who.mid(1) : who).toUtf8();
+	QByteArray key;
 	int found = 0;
+
+	if (group) {
+		fzn_rpc_group_show_resp_t show;
+
+		memset(&show, 0, sizeof show);
+		if (fzn_rpc_group_show(&m_rpc->c, name.constData(), (size_t)name.size(), &show) == FZN_RPC_OK)
+			key = QByteArray((const char *)show.chat_id, 32);
+		free(show.members);
+		return key;
+	}
+	/* ONE OPENED BY ITS KEY: a contact since removed. */
+	if (name.size() == 64 && QByteArray::fromHex(name).toHex() == name)
+		return QByteArray::fromHex(name);
+	fzn_rpc_peer_list_resp_t peers;
 
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
 		for (size_t i = 0; i < peers.count; i++)
 			if (peers.entries[i].name_len == (size_t)name.size()
 			    && !memcmp(peers.entries[i].name, name.constData(), (size_t)name.size()) && found++ == 0)
-				m_typing_key = QByteArray((const char *)peers.entries[i].root_pubkey, 32);
+				key = QByteArray((const char *)peers.entries[i].root_pubkey, 32);
 	fzn_rpc_peer_list_release(&peers);
 	/* A NAME TWO CONTACTS SHARE says nothing to either (sec 893). */
-	if (found != 1)
-		m_typing_key.clear();
-	return m_typing_key;
+	return found == 1 ? key : QByteArray();
 }
 
 /* THE OPEN GROUP BY ITS ID AMONG THIS USER'S, under another name than the one
@@ -1998,15 +2073,10 @@ bool fzn_conversation_view::follow_name()
 	free(groups.entries);
 	if (now.size() < 2 || now == m_contact)
 		return false;
-	const QString was = m_contact, typed = m_text->text();
+	const QString was = m_contact;
 
-	/* WHAT IS TYPED goes with it, sec 1760: kept under the old name it would
-	 * be shown nowhere. */
-	if (!typed.isEmpty())
-		m_text->clear();
-	(void)m_drafts->open(QStringLiteral("chat/") + now);
-	if (!typed.isEmpty())
-		set_text(typed);
+	/* WHAT IS TYPED IS KEPT BY THE GROUP'S ID, sec 2162, and stays. */
+	m_drafts->keep();
 	m_contact = m_typing_for = now;
 	if (m_held->of == was)
 		m_held->of = now;
@@ -2386,6 +2456,8 @@ bool fzn_conversation_view::send()
 {
 	if (m_voice->recording())
 		return send_voice();
+	if (!same_person())
+		return false;
 	/* THE LINE IS A STICKER'S WORDS (sec 1536): the sticker sent with
 	 * them, as drawn when they are left empty. */
 	if (!m_words_pack.isEmpty()) {
@@ -2622,6 +2694,8 @@ bool fzn_conversation_view::send_suggested(int i)
 
 	if (!item)
 		return false;
+	if (!same_person())
+		return false;
 	const QByteArray pack = item->data(ROLE_SUGGEST_PACK).toByteArray();
 	if (fzn_rpc_sticker_reference(&m_rpc->c, pack.constData(), (size_t)pack.size(),
 	                              (uint64_t)item->data(ROLE_SUGGEST_ID).toULongLong(), ref, sizeof ref, &ref_len)
@@ -2642,6 +2716,8 @@ bool fzn_conversation_view::send_suggested(int i)
 
 bool fzn_conversation_view::send_sticker(const QString &ref)
 {
+	if (!same_person())
+		return false;
 	if (!send_as_reply(ref.toUtf8()))
 		return false;
 	show_stickers(false);
@@ -2651,6 +2727,26 @@ bool fzn_conversation_view::send_sticker(const QString &ref)
 
 /* ONE LINE SENT to the conversation open: 1, or the refusal said. */
 bool fzn_conversation_view::send_line(const QByteArray &text) { return send_line_to(m_contact, text); }
+
+/* THE NAME STILL WHOSE IT WAS WHEN THE CONVERSATION WAS OPENED, sec 2162: a line
+ * and a file go to a name, so what was meant for one would reach whoever has
+ * been given it since. Asked before anything of an act is done, since the box and
+ * the reply are another conversation's after it; 0 where it is another's, said, with
+ * their conversation shown. A node that does not say refuses for itself. */
+bool fzn_conversation_view::same_person()
+{
+	if (m_typing_for != m_contact || m_typing_key.size() != 32)
+		return true;
+	const QByteArray now = key_named(m_contact);
+
+	if (now.size() != 32 || now == m_typing_key)
+		return true;
+	const QString who = fzn_conversation_name(m_contact);
+
+	(void)open(m_contact);
+	m_notice->say(tr("%1 is somebody else now. Nothing was sent, and what you wrote is kept for whom you wrote it to.").arg(who), true);
+	return false;
+}
 
 bool fzn_conversation_view::send_line_to(const QString &conversation, const QByteArray &text)
 {
@@ -2858,6 +2954,8 @@ bool fzn_conversation_view::react(const QByteArray &id, const QString &reaction)
 	if (id.size() != (int)FZN_MESSAGE_ID_LEN
 	    || !(n = fzn_message_reaction_write((const uint8_t *)id.constData(), r.constData(), (size_t)r.size(),
 	                                        text, sizeof text)))
+		return false;
+	if (!same_person())
 		return false;
 	if (!send_line(QByteArray(text, (int)n)))
 		return false;
@@ -3803,7 +3901,7 @@ bool fzn_conversation_view::send_file(const QString &path) { return send_file_to
 bool fzn_conversation_view::send_text_to(const QString &conversation, const QString &text)
 {
 	if (conversation == m_contact)
-		return send_words(text, false) && refresh();
+		return same_person() && send_words(text, false) && refresh();
 	const QList<QByteArray> pieces = fzn_line_pieces(text.toUtf8());
 	for (int i = 0; i < pieces.size(); i++) {
 		if (i)
@@ -3956,6 +4054,8 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
 		return false;
 	}
+	if (conversation == m_contact && !same_person())
+		return false;
 	/* A DAMAGED PICTURE IS SAID BEFORE IT GOES, sec 1999: a JPEG cut short
 	 * was sent, drawn smaller over its grey, and nobody knew why it was half
 	 * a picture. Sent all the same where the person says so, and the files

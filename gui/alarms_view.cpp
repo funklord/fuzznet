@@ -230,17 +230,26 @@ QString fzn_alarms_view::status() const { return m_status->text(); }
 
 QString fzn_alarms_notice(fzn_notebook_view_ask_t ask, void *ask_ctx)
 {
+	QString text;
+
+	(void)fzn_alarms_notice_read(ask, ask_ctx, &text);
+	return text;
+}
+
+bool fzn_alarms_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text)
+{
 	fzn_gui_rpc rpc;
 	QList<fzn_rpc_alarm_t> got, unseen;
 
+	text->clear();
 	fzn_gui_rpc_init(&rpc, ask, ask_ctx);
 	if (fzn_rpc_alarm_list(&rpc.c, gather, &got) != FZN_RPC_OK)
-		return QString();
+		return rpc.c.answered;
 	for (const fzn_rpc_alarm_t &a : got)
 		if (!a.seen)
 			unseen.append(a);
 	if (unseen.isEmpty())
-		return QString();
+		return true;
 	std::stable_sort(unseen.begin(), unseen.end(), [](const fzn_rpc_alarm_t &x, const fzn_rpc_alarm_t &y) {
 		return level_rank(QString::fromLatin1(x.level)) < level_rank(QString::fromLatin1(y.level));
 	});
@@ -249,8 +258,8 @@ QString fzn_alarms_notice(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	                              .arg(fzn_host_named(names, QString::fromLatin1(unseen[0].host)),
 	                                   level_word(QString::fromLatin1(unseen[0].level)),
 	                                   QString::fromUtf8(unseen[0].text));
-	if (unseen.size() == 1)
-		return worst;
-	return QObject::tr("%1 not yet seen; the worst on %2")
-	        .arg(fzn_count_words(unseen.size(), "alarm", "alarms"), worst);
+	*text = unseen.size() == 1 ? worst
+	                           : QObject::tr("%1 not yet seen; the worst on %2")
+	                                     .arg(fzn_count_words(unseen.size(), "alarm", "alarms"), worst);
+	return true;
 }

@@ -228,6 +228,19 @@ int main(int argc, char **argv)
 		for (QPushButton *b : v.findChildren<QPushButton *>())
 			if (b->text() == "Remove")
 				remove_button = b;
+		/* BY THE KEY, sec 2162, as a host knows a contact. */
+		{
+			QTableWidget *table = nullptr;
+
+			for (QTableWidget *t : v.findChildren<QTableWidget *>())
+				if (t->rowCount() == v.contacts().size() && t->columnCount() == 3)
+					table = t;
+			CHECK(table && v.select_key(QByteArray::fromHex(CAL)) && table->item(table->currentRow(), 0)->text() == "carol",
+			      "a contact was not chosen by the key");
+			const int was = table ? table->currentRow() : 0;
+			CHECK(!v.select_key(QByteArray(32, 'z')) && !v.select_key(QByteArray()) && table && table->currentRow() == was,
+			      "a key no contact has chose one, or let the chosen one go");
+		}
 		v.select_contact(1);
 		last[0] = '\0';
 		if (remove_button)

@@ -147,8 +147,20 @@ static unsigned bob_left, bob_for;
 /* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
 static int dan_asked;
 
+/* KEPT BY THE KEY, sec 2162: bob's, and `ghost` for one kept by the name of bob
+ * beside it, or alone where two are called bob. */
+static int drafts_keyed, two_bobs;
+
 static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 {
+	if (two_bobs && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " bob," DAN "\n");
+	if (drafts_keyed && !strcmp(line, "list draft 0"))
+		return (size_t)snprintf(reply, cap, "ok %d 0 chat/bob,7,5%s\n", two_bobs ? 1 : 2, two_bobs ? "" : " chat/" BOB ",7,3");
+	if (drafts_keyed && !strcmp(line, "get draft chat/bob 0"))
+		return (size_t)snprintf(reply, cap, "ok 7 5 0 ghost\n");
+	if (drafts_keyed && !strcmp(line, "get draft chat/" BOB " 0"))
+		return (size_t)snprintf(reply, cap, "ok 7 3 0 his\n");
 	static const char MUTE_BOB[] = "setting host message/mute/" BOB_24;
 
 	if (dan_asked && !strcmp(line, "list asked 0"))
@@ -558,6 +570,14 @@ int main(int argc, char **argv)
 	      "an empty draft was shown as one");
 	drafts_blank = 0;
 	drafts_wait = 0;
+	drafts_keyed = 1;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- Draft: his -- 23:50 (2 unread)",
+	      "a draft kept by the key was not on its row");
+	two_bobs = 1;
+	CHECK(v.refresh() && !v.shown().join("|").contains("ghost") && !v.shown().join("|").contains("Draft"),
+	      "a draft kept by a name two have was shown as one of theirs");
+	two_bobs = 0;
+	drafts_keyed = 0;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- see you at 8 -- 23:50 (2 unread)",
 	      "a draft sent or let go was still shown");
 	/* MUTED, sec 1766: from the row's menu, counted on its row and asking for
