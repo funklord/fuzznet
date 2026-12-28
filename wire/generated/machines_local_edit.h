@@ -671,6 +671,93 @@ static inline situ_err_t fzn_machines_local_sibling_address_edit_decode(const si
 	return SITU_OK;
 }
 
+/* `ring_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t here;
+	uint8_t key[32u];
+	uint8_t state;
+	uint16_t left_s;
+	uint8_t lost;
+	uint8_t placed;
+	int32_t lat_e7;
+	int32_t lon_e7;
+	uint64_t at;
+	uint8_t name_len;
+	const uint8_t *name;	/* into your backing */
+	uint32_t name_span;
+} fzn_machines_local_ring_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_machines_local_ring_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_machines_local_ring_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_machines_local_ring_row_name_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_machines_local_ring_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_machines_local_ring_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_machines_local_ring_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_machines_local_ring_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->here = (uint8_t)fzn_machines_local_ring_row_here_get(view);
+	{
+		const uint8_t *from = fzn_machines_local_ring_row_key_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->key[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->state = (uint8_t)fzn_machines_local_ring_row_state_get(view);
+	out->left_s = (uint16_t)fzn_machines_local_ring_row_left_s_get(view);
+	out->lost = (uint8_t)fzn_machines_local_ring_row_lost_get(view);
+	out->placed = (uint8_t)fzn_machines_local_ring_row_placed_get(view);
+	out->lat_e7 = (int32_t)fzn_machines_local_ring_row_lat_e7_get(view);
+	out->lon_e7 = (int32_t)fzn_machines_local_ring_row_lon_e7_get(view);
+	out->at = (uint64_t)fzn_machines_local_ring_row_at_get(view);
+	out->name_len = (uint8_t)fzn_machines_local_ring_row_name_len_get(view);
+	out->name_span = fzn_machines_local_ring_row_name_len(view);
+	out->name     = backing + at;
+	for (uint32_t i = 0u; i < out->name_span; i++) {
+		backing[at + i] = fzn_machines_local_ring_row_name_ptr(view)[i];
+	}
+	at += out->name_span;
+	(void)at;
+	return SITU_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

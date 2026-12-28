@@ -556,6 +556,17 @@ static const char *const usage_pieces[] = {
 	      "                              it calls nothing here any more)\n"
 	      "  host-found --host MACHINE   (it was found: the mark taken back on this device)\n"
 	      "  host-lost-list              (what is marked lost on this device)\n"
+	      "  host-ring --host MACHINE [--value stop]\n"
+	      "                              (one of your devices made to ring, so that it is\n"
+	      "                              found: two minutes, or until it is ended there or by\n"
+	      "                              --value stop here; one not reached is asked again\n"
+	      "                              for five)\n"
+	      "  host-ring-list              (what rings, asked from here or here, and how that\n"
+	      "                              stands)\n"
+	      "  host-ring-here --value stop|sounds|shown\n"
+	      "                              (on the device that rings: ended; or said by a\n"
+	      "                              program that plays a sound for `event ring`, or only\n"
+	      "                              shows it, every five seconds while it does)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
 	      "                              this node needs its address set)\n"
 	      "  host-invite-confirm --value on|off  (whether a device waits for a word here)\n"
@@ -8644,6 +8655,106 @@ static int do_host_lost_list(void) {
 	return 0;
 }
 
+/* A DEVICE MADE TO RING, sec 2183. */
+static void ring_say(const fzn_rpc_ring_t *r) {
+	static const char *const SAID[] = {
+		"",
+		"not reached yet: it is asked again for five minutes",
+		"reached: no program there has taken it up yet",
+		"it shows that it is looked for, and makes no sound",
+		"it rings",
+		"nothing there can sound",
+		"ended by somebody at the device",
+		"it rang for its two minutes, and nobody there ended it",
+		"ended from here",
+		"refused: it was asked to ring too often, and takes no more for a while",
+		"refused: that device does not let this one make it ring",
+		"it runs an older fuzznet, which cannot be made to ring: update it first",
+		"not reached in five minutes, and asked no more: it may be off, or without a network",
+	};
+	const int known = r->state > 0 && r->state < (int)(sizeof SAID / sizeof SAID[0]);
+	printf("%.16s%s%s%s: %s", r->key, r->name[0] ? " " : "", r->name, r->here ? ", which makes this device ring" : "",
+	       known ? SAID[r->state] : "how it stands is not known to this program");
+	if (r->left_s) printf(", for %u s more", r->left_s);
+	if (r->lost) printf("; it is marked lost here");
+	if (r->placed) {
+		const int64_t lat = r->lat_e7 < 0 ? -(int64_t)r->lat_e7 : r->lat_e7, lon = r->lon_e7 < 0 ? -(int64_t)r->lon_e7 : r->lon_e7;
+		printf("; it was last at %s%lld.%07lld %s%lld.%07lld, at %llu", r->lat_e7 < 0 ? "-" : "", (long long)(lat / 10000000),
+		       (long long)(lat % 10000000), r->lon_e7 < 0 ? "-" : "", (long long)(lon / 10000000), (long long)(lon % 10000000),
+		       (unsigned long long)r->at_s);
+	}
+	printf("\n");
+}
+
+struct ring_find {
+	const char *key;
+	fzn_rpc_ring_t *out;
+	int all;
+	size_t n;
+};
+
+static void ring_each(void *ctx, const fzn_rpc_ring_t *r) {
+	struct ring_find *f = ctx;
+	if (f->all) ring_say(r);
+	else if (r->here || strcmp(r->key, f->key) != 0) return;
+	else *f->out = *r;
+	f->n++;
+}
+
+static int do_host_ring(const cli_opts_t *o) {
+	uint8_t key[32];
+	char hex[65];
+	fzn_rpc_ring_t r;
+	int waited, rc;
+	if (!host_named("host-ring", o->host, key)) return 1;
+	fzn_hex_encode(key, sizeof key, hex);
+	if (o->value) {
+		if (strcmp(o->value, "stop") != 0) {
+			say("host-ring takes --host MACHINE, and --value stop to end it\n");
+			return 2;
+		}
+		rc = fzn_rpc_ring_stop(&g_call, hex);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("it is told to ring no more\n");
+		return 0;
+	}
+	rc = fzn_rpc_ring_start(&g_call, hex, &r);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* UNTIL IT IS KNOWN what comes of it, ten seconds at the most: a program there has eight to
+	 * take it up. */
+	for (waited = 0; waited < 20 && r.state <= FZN_RPC_RING_TOLD; waited++) {
+		struct ring_find f = { hex, &r, 0, 0 };
+		const struct timespec half = { 0, 500000000L };
+		(void)nanosleep(&half, NULL);
+		rc = fzn_rpc_ring_list(&g_call, ring_each, &f);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+	}
+	ring_say(&r);
+	/* 0 WHERE IT IS HEARD, or may yet be. */
+	return r.state >= FZN_RPC_RING_SILENT && r.state != FZN_RPC_RING_ENDED;
+}
+
+static int do_host_ring_list(void) {
+	struct ring_find f = { NULL, NULL, 1, 0 };
+	const int rc = fzn_rpc_ring_list(&g_call, ring_each, &f);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!f.n) printf("nothing rings, and nothing is asked to\n");
+	return 0;
+}
+
+static int do_host_ring_here(const cli_opts_t *o) {
+	const int end = o->value && strcmp(o->value, "stop") == 0, sounds = o->value && strcmp(o->value, "sounds") == 0;
+	int rc;
+	if (!end && !sounds && !(o->value && strcmp(o->value, "shown") == 0)) {
+		say("host-ring-here takes --value stop, sounds or shown\n");
+		return 2;
+	}
+	rc = end ? fzn_rpc_ring_end(&g_call) : fzn_rpc_ring_take(&g_call, sounds);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (end) printf("this device rings no more\n");
+	return 0;
+}
+
 static int do_peer_rename(const cli_opts_t *o) {
 	uint8_t key[32];
 	if (!o->host || !o->name || hex_decode(o->host, key, sizeof key) != 0) {
@@ -9974,6 +10085,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "spare-away") == 0) return do_spare_away();
 	if (strcmp(cmd, "spare-state") == 0) return do_spare_state();
 	if (strcmp(cmd, "host-lost-list") == 0) return do_host_lost_list();
+	if (strcmp(cmd, "host-ring") == 0) return do_host_ring(o);
+	if (strcmp(cmd, "host-ring-list") == 0) return do_host_ring_list();
+	if (strcmp(cmd, "host-ring-here") == 0) return do_host_ring_here(o);
 	if (strcmp(cmd, "host-unrevoke") == 0) return do_host_revoke(o, 1);
 	if (strcmp(cmd, "host-join") == 0) return do_host_join(o);
 	if (strcmp(cmd, "cap-grant") == 0) return do_cap_grant(o);

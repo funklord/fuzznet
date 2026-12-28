@@ -975,6 +975,128 @@ situ_err_t fzn_machines_local_sibling_address_validate(situ_view_t view)
 	return fzn_machines_local_sibling_address_check(view, NULL);
 }
 
+situ_err_t fzn_machines_local_ring_ask_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MACHINES_LOCAL_RING_ASK_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_machines_local_ring_ask_validate(situ_view_t view)
+{
+	return fzn_machines_local_ring_ask_check(view, NULL);
+}
+
+situ_err_t fzn_machines_local_ring_take_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MACHINES_LOCAL_RING_TAKE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ring_take.sounds [max = 1] */
+	if (fzn_machines_local_ring_take_sounds_get(view) > 1) {
+		*which = FZN_MACHINES_LOCAL_RING_TAKE_SOUNDS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_machines_local_ring_take_validate(situ_view_t view)
+{
+	return fzn_machines_local_ring_take_check(view, NULL);
+}
+
+situ_err_t fzn_machines_local_ring_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_MACHINES_LOCAL_RING_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ring_row.here [max = 1] */
+	if (fzn_machines_local_ring_row_here_get(view) > 1) {
+		*which = FZN_MACHINES_LOCAL_RING_ROW_HERE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ring_row.state [min = 1] */
+	if (fzn_machines_local_ring_row_state_get(view) < 1) {
+		*which = FZN_MACHINES_LOCAL_RING_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ring_row.state [max = 12] */
+	if (fzn_machines_local_ring_row_state_get(view) > 12) {
+		*which = FZN_MACHINES_LOCAL_RING_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ring_row.lost [max = 1] */
+	if (fzn_machines_local_ring_row_lost_get(view) > 1) {
+		*which = FZN_MACHINES_LOCAL_RING_ROW_LOST_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ring_row.placed [max = 1] */
+	if (fzn_machines_local_ring_row_placed_get(view) > 1) {
+		*which = FZN_MACHINES_LOCAL_RING_ROW_PLACED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* ring_row.name: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 55u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u])))) {
+		*which = FZN_MACHINES_LOCAL_RING_ROW_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_machines_local_ring_row_validate(situ_view_t view)
+{
+	return fzn_machines_local_ring_row_check(view, NULL);
+}
+
 situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -1007,12 +1129,12 @@ situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_machines_local_message_op_get(view) == 130u ? 0u : (fzn_machines_local_message_op_get(view) == 131u ? (fzn_machines_local_message_body_hostup_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 132u ? 0u : (fzn_machines_local_message_op_get(view) == 133u ? 41u : (fzn_machines_local_message_op_get(view) == 134u ? 41u : (fzn_machines_local_message_op_get(view) == 135u ? 32u : (fzn_machines_local_message_op_get(view) == 136u ? 17u : (fzn_machines_local_message_op_get(view) == 137u ? 0u : (fzn_machines_local_message_op_get(view) == 138u ? (fzn_machines_local_message_body_alarm_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 139u ? 0u : (fzn_machines_local_message_op_get(view) == 140u ? 17u : (fzn_machines_local_message_op_get(view) == 141u ? (fzn_machines_local_message_body_relay_peer_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 142u ? 1u : (fzn_machines_local_message_op_get(view) == 143u ? 6u : (fzn_machines_local_message_op_get(view) == 144u ? (fzn_machines_local_message_body_address_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 145u ? 1u : (fzn_machines_local_message_op_get(view) == 146u ? 1u : (fzn_machines_local_message_op_get(view) == 147u ? (fzn_machines_local_message_body_lan_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 148u ? (fzn_machines_local_message_body_sibling_address_extent(view)) : (fzn_machines_local_message_op_get(view) == 149u ? 0u : (fzn_machines_local_message_op_get(view) == 150u ? 9u : (fzn_machines_local_message_op_get(view) == 151u ? 0u : (fzn_machines_local_message_op_get(view) == 152u ? (fzn_machines_local_message_body_named_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 153u ? 7u : (fzn_machines_local_message_op_get(view) == 154u ? 16u : (fzn_machines_local_message_op_get(view) == 155u ? (fzn_machines_local_message_body_log_row_extent(view)) : 0u)))))))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_machines_local_message_op_get(view) == 130u ? 0u : (fzn_machines_local_message_op_get(view) == 131u ? (fzn_machines_local_message_body_hostup_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 132u ? 0u : (fzn_machines_local_message_op_get(view) == 133u ? 41u : (fzn_machines_local_message_op_get(view) == 134u ? 41u : (fzn_machines_local_message_op_get(view) == 135u ? 32u : (fzn_machines_local_message_op_get(view) == 136u ? 17u : (fzn_machines_local_message_op_get(view) == 137u ? 0u : (fzn_machines_local_message_op_get(view) == 138u ? (fzn_machines_local_message_body_alarm_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 139u ? 0u : (fzn_machines_local_message_op_get(view) == 140u ? 17u : (fzn_machines_local_message_op_get(view) == 141u ? (fzn_machines_local_message_body_relay_peer_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 142u ? 1u : (fzn_machines_local_message_op_get(view) == 143u ? 6u : (fzn_machines_local_message_op_get(view) == 144u ? (fzn_machines_local_message_body_address_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 145u ? 1u : (fzn_machines_local_message_op_get(view) == 146u ? 1u : (fzn_machines_local_message_op_get(view) == 147u ? (fzn_machines_local_message_body_lan_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 148u ? (fzn_machines_local_message_body_sibling_address_extent(view)) : (fzn_machines_local_message_op_get(view) == 149u ? 0u : (fzn_machines_local_message_op_get(view) == 150u ? 9u : (fzn_machines_local_message_op_get(view) == 151u ? 0u : (fzn_machines_local_message_op_get(view) == 152u ? (fzn_machines_local_message_body_named_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 153u ? 7u : (fzn_machines_local_message_op_get(view) == 154u ? 16u : (fzn_machines_local_message_op_get(view) == 155u ? (fzn_machines_local_message_body_log_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 156u ? 0u : (fzn_machines_local_message_op_get(view) == 157u ? (fzn_machines_local_message_body_ring_row_extent(view)) : (fzn_machines_local_message_op_get(view) == 158u ? 32u : (fzn_machines_local_message_op_get(view) == 159u ? 32u : (fzn_machines_local_message_op_get(view) == 160u ? 0u : (fzn_machines_local_message_op_get(view) == 161u ? 1u : 0u)))))))))))))))))))))))))))))))))) {
 		*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.hostups, op.hostup_row, op.losts, op.lost_row, op.lost_mark, op.lost_found, op.lost_told_row, op.alarms, op.alarm_row, op.relay, op.relay_row, op.relay_peer_row, op.addresses, op.address_head_row, op.address_row, op.lan, op.lan_head_row, op.lan_row, op.sibling_address, op.store, op.store_row, op.nameds, op.named_row, op.log, op.log_head_row, op.log_row, and `default: error` for the rest. */
-	if (fzn_machines_local_message_op_get(view) != 130u && fzn_machines_local_message_op_get(view) != 131u && fzn_machines_local_message_op_get(view) != 132u && fzn_machines_local_message_op_get(view) != 133u && fzn_machines_local_message_op_get(view) != 134u && fzn_machines_local_message_op_get(view) != 135u && fzn_machines_local_message_op_get(view) != 136u && fzn_machines_local_message_op_get(view) != 137u && fzn_machines_local_message_op_get(view) != 138u && fzn_machines_local_message_op_get(view) != 139u && fzn_machines_local_message_op_get(view) != 140u && fzn_machines_local_message_op_get(view) != 141u && fzn_machines_local_message_op_get(view) != 142u && fzn_machines_local_message_op_get(view) != 143u && fzn_machines_local_message_op_get(view) != 144u && fzn_machines_local_message_op_get(view) != 145u && fzn_machines_local_message_op_get(view) != 146u && fzn_machines_local_message_op_get(view) != 147u && fzn_machines_local_message_op_get(view) != 148u && fzn_machines_local_message_op_get(view) != 149u && fzn_machines_local_message_op_get(view) != 150u && fzn_machines_local_message_op_get(view) != 151u && fzn_machines_local_message_op_get(view) != 152u && fzn_machines_local_message_op_get(view) != 153u && fzn_machines_local_message_op_get(view) != 154u && fzn_machines_local_message_op_get(view) != 155u) {
+	/* message.body: an arm for op.hostups, op.hostup_row, op.losts, op.lost_row, op.lost_mark, op.lost_found, op.lost_told_row, op.alarms, op.alarm_row, op.relay, op.relay_row, op.relay_peer_row, op.addresses, op.address_head_row, op.address_row, op.lan, op.lan_head_row, op.lan_row, op.sibling_address, op.store, op.store_row, op.nameds, op.named_row, op.log, op.log_head_row, op.log_row, op.rings, op.ring_row, op.ring_start, op.ring_stop, op.ring_end, op.ring_take, and `default: error` for the rest. */
+	if (fzn_machines_local_message_op_get(view) != 130u && fzn_machines_local_message_op_get(view) != 131u && fzn_machines_local_message_op_get(view) != 132u && fzn_machines_local_message_op_get(view) != 133u && fzn_machines_local_message_op_get(view) != 134u && fzn_machines_local_message_op_get(view) != 135u && fzn_machines_local_message_op_get(view) != 136u && fzn_machines_local_message_op_get(view) != 137u && fzn_machines_local_message_op_get(view) != 138u && fzn_machines_local_message_op_get(view) != 139u && fzn_machines_local_message_op_get(view) != 140u && fzn_machines_local_message_op_get(view) != 141u && fzn_machines_local_message_op_get(view) != 142u && fzn_machines_local_message_op_get(view) != 143u && fzn_machines_local_message_op_get(view) != 144u && fzn_machines_local_message_op_get(view) != 145u && fzn_machines_local_message_op_get(view) != 146u && fzn_machines_local_message_op_get(view) != 147u && fzn_machines_local_message_op_get(view) != 148u && fzn_machines_local_message_op_get(view) != 149u && fzn_machines_local_message_op_get(view) != 150u && fzn_machines_local_message_op_get(view) != 151u && fzn_machines_local_message_op_get(view) != 152u && fzn_machines_local_message_op_get(view) != 153u && fzn_machines_local_message_op_get(view) != 154u && fzn_machines_local_message_op_get(view) != 155u && fzn_machines_local_message_op_get(view) != 156u && fzn_machines_local_message_op_get(view) != 157u && fzn_machines_local_message_op_get(view) != 158u && fzn_machines_local_message_op_get(view) != 159u && fzn_machines_local_message_op_get(view) != 160u && fzn_machines_local_message_op_get(view) != 161u) {
 		*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -1504,6 +1626,120 @@ situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_LOG_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.rings: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_machines_local_message_op_get(view) != 156u) ? fzn_machines_local_message_body_rings_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_machines_local_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_RINGS_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.ring_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_machines_local_message_op_get(view) != 157u) ? fzn_machines_local_message_body_ring_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_machines_local_ring_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.ring_start: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_machines_local_message_op_get(view) != 158u) ? fzn_machines_local_message_body_ring_start_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_machines_local_ring_ask_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_START_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.ring_stop: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_machines_local_message_op_get(view) != 159u) ? fzn_machines_local_message_body_ring_stop_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_machines_local_ring_ask_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_STOP_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.ring_end: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_machines_local_message_op_get(view) != 160u) ? fzn_machines_local_message_body_ring_end_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_machines_local_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_END_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.ring_take: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_machines_local_message_op_get(view) != 161u) ? fzn_machines_local_message_body_ring_take_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_machines_local_ring_take_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_TAKE_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

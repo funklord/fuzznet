@@ -245,6 +245,13 @@ public:
 	 * device, or with none of it kept. And found again. */
 	bool mark_lost(qint64 ago_s, bool keep_nothing = false);
 	bool mark_found();
+	/* THE CHOSEN MACHINE MADE TO RING so that it is found, or no more (sec 2183): any but this
+	 * one, and one marked lost too. What comes of it stands on its row, read again by the tree
+	 * itself until it has ended; `read_rings` is that reading, public for a test. */
+	bool ring(bool on);
+	bool read_rings();
+	/* Whether the chosen machine was asked from here and has not ended. */
+	bool rings() const;
 	/* AND ONE THAT WILL NOT TURN UP, marked already: taken out for every device of this
 	 * user's, its standing with it, at the line it was marked at (sec 1869). For good.
 	 * `lower_to`, where not 0, asked beside it as how many of those in charge a change takes
@@ -304,6 +311,8 @@ private:
 	fzn_notebook_view_ask_t m_ask; /* each job's client asks through it */
 	void *m_ask_ctx;
 	QTimer *m_hold = nullptr;
+	QTimer *m_ring_tick = nullptr;
+	QHash<QString, QString> m_ringing; /* the peer asked, by the row it was asked on */
 	QPoint m_hold_at;
 	QTreeWidget *m_tree;
 	QPushButton *m_machines, *m_peers;

@@ -50,6 +50,12 @@ typedef enum fzn_machines_local_op {
 	FZN_MACHINES_LOCAL_OP_LOG = 153,
 	FZN_MACHINES_LOCAL_OP_LOG_HEAD_ROW = 154,
 	FZN_MACHINES_LOCAL_OP_LOG_ROW = 155,
+	FZN_MACHINES_LOCAL_OP_RINGS = 156,
+	FZN_MACHINES_LOCAL_OP_RING_ROW = 157,
+	FZN_MACHINES_LOCAL_OP_RING_START = 158,
+	FZN_MACHINES_LOCAL_OP_RING_STOP = 159,
+	FZN_MACHINES_LOCAL_OP_RING_END = 160,
+	FZN_MACHINES_LOCAL_OP_RING_TAKE = 161,
 } fzn_machines_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -83,6 +89,12 @@ static inline int fzn_machines_local_op_is_known(fzn_machines_local_op_t value)
 	case FZN_MACHINES_LOCAL_OP_LOG:
 	case FZN_MACHINES_LOCAL_OP_LOG_HEAD_ROW:
 	case FZN_MACHINES_LOCAL_OP_LOG_ROW:
+	case FZN_MACHINES_LOCAL_OP_RINGS:
+	case FZN_MACHINES_LOCAL_OP_RING_ROW:
+	case FZN_MACHINES_LOCAL_OP_RING_START:
+	case FZN_MACHINES_LOCAL_OP_RING_STOP:
+	case FZN_MACHINES_LOCAL_OP_RING_END:
+	case FZN_MACHINES_LOCAL_OP_RING_TAKE:
 		return 1;
 	default:
 		return 0;
@@ -3359,6 +3371,409 @@ situ_err_t fzn_machines_local_sibling_address_check(situ_view_t view, uint32_t *
 #define FZN_MACHINES_LOCAL_SIBLING_ADDRESS_HOST_CHECK 1u
 #define FZN_MACHINES_LOCAL_SIBLING_ADDRESS_PORT_CHECK 2u
 
+/* ---- struct ring_ask ---- */
+
+#define FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED 32u
+#define FZN_MACHINES_LOCAL_RING_ASK_SIZE_MIN   32u
+#define FZN_MACHINES_LOCAL_RING_ASK_SIZE_MAX   32u
+
+/* INVALIDATION: nothing invalidates a ring_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_machines_local_ring_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
+}
+
+/** ring_ask.key : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MACHINES_LOCAL_RING_ASK_KEY_COUNT 32u
+static inline uint8_t *fzn_machines_local_ring_ask_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `ring_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_machines_local_ring_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED;
+	return have >= FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_machines_local_ring_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_machines_local_ring_ask_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct ring_take ---- */
+
+#define FZN_MACHINES_LOCAL_RING_TAKE_SIZE_FIXED 1u
+#define FZN_MACHINES_LOCAL_RING_TAKE_SIZE_MIN   1u
+#define FZN_MACHINES_LOCAL_RING_TAKE_SIZE_MAX   1u
+
+/* INVALIDATION: nothing invalidates a ring_take view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_machines_local_ring_take_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MACHINES_LOCAL_RING_TAKE_SIZE_FIXED, out);
+}
+
+#define FZN_MACHINES_LOCAL_RING_TAKE_SOUNDS_VALUE_MAX 1u
+
+/** ring_take.sounds : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_machines_local_ring_take_sounds_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_machines_local_ring_take_sounds_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_machines_local_ring_take_sounds_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `ring_take` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_machines_local_ring_take_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MACHINES_LOCAL_RING_TAKE_SIZE_FIXED;
+	return have >= FZN_MACHINES_LOCAL_RING_TAKE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_machines_local_ring_take_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_machines_local_ring_take_check(situ_view_t view, uint32_t *which);
+#define FZN_MACHINES_LOCAL_RING_TAKE_SOUNDS_CHECK 0u
+
+/* ---- struct ring_row ---- */
+
+#define FZN_MACHINES_LOCAL_RING_ROW_SIZE_MIN   55u
+#define FZN_MACHINES_LOCAL_RING_ROW_SIZE_MAX   310u
+
+/* INVALIDATION: a ring_row view, and every view derived from
+ * it, is invalidated by writing `name_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_machines_local_ring_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_MACHINES_LOCAL_RING_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_MACHINES_LOCAL_RING_ROW_HERE_VALUE_MAX 1u
+
+/** ring_row.here : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_machines_local_ring_row_here_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_machines_local_ring_row_here_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_machines_local_ring_row_here_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** ring_row.key : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MACHINES_LOCAL_RING_ROW_KEY_COUNT 32u
+static inline uint8_t *fzn_machines_local_ring_row_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+#define FZN_MACHINES_LOCAL_RING_ROW_STATE_VALUE_MIN 1u
+#define FZN_MACHINES_LOCAL_RING_ROW_STATE_VALUE_MAX 12u
+
+/** ring_row.state : u8  at AbsoluteStatic(0x21)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_machines_local_ring_row_state_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[33u]);
+}
+static inline uint8_t *fzn_machines_local_ring_row_state_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 33u);
+}
+static inline void fzn_machines_local_ring_row_state_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[33u] = (uint8_t)value;
+}
+
+/** ring_row.left_s : u16  at AbsoluteStatic(0x22)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_machines_local_ring_row_left_s_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 34u));
+}
+static inline void fzn_machines_local_ring_row_left_s_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 34u, (uint16_t)value);
+}
+
+#define FZN_MACHINES_LOCAL_RING_ROW_LOST_VALUE_MAX 1u
+
+/** ring_row.lost : u8  at AbsoluteStatic(0x24)
+ * size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_machines_local_ring_row_lost_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[36u]);
+}
+static inline uint8_t *fzn_machines_local_ring_row_lost_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 36u);
+}
+static inline void fzn_machines_local_ring_row_lost_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[36u] = (uint8_t)value;
+}
+
+#define FZN_MACHINES_LOCAL_RING_ROW_PLACED_VALUE_MAX 1u
+
+/** ring_row.placed : u8  at AbsoluteStatic(0x25)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_machines_local_ring_row_placed_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[37u]);
+}
+static inline uint8_t *fzn_machines_local_ring_row_placed_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 37u);
+}
+static inline void fzn_machines_local_ring_row_placed_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[37u] = (uint8_t)value;
+}
+
+/** ring_row.lat_e7 : i32  at AbsoluteStatic(0x26)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline int32_t fzn_machines_local_ring_row_lat_e7_get(situ_view_t view)
+{
+	return (int32_t)((int32_t)situ_get_be32(situ_base(view) + 38u));
+}
+static inline void fzn_machines_local_ring_row_lat_e7_set(situ_view_t view, int32_t value)
+{
+	situ_put_be32(situ_base(view) + 38u, (uint32_t)value);
+}
+
+/** ring_row.lon_e7 : i32  at AbsoluteStatic(0x2A)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline int32_t fzn_machines_local_ring_row_lon_e7_get(situ_view_t view)
+{
+	return (int32_t)((int32_t)situ_get_be32(situ_base(view) + 42u));
+}
+static inline void fzn_machines_local_ring_row_lon_e7_set(situ_view_t view, int32_t value)
+{
+	situ_put_be32(situ_base(view) + 42u, (uint32_t)value);
+}
+
+/** ring_row.at : u64  at AbsoluteStatic(0x2E)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_machines_local_ring_row_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 46u));
+}
+static inline void fzn_machines_local_ring_row_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 46u, (uint64_t)value);
+}
+
+#define FZN_MACHINES_LOCAL_RING_ROW_NAME_LEN_VALUE_MAX 255u
+
+/** ring_row.name_len : u8  at AbsoluteStatic(0x36)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_machines_local_ring_row_name_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[54u]);
+}
+static inline uint8_t *fzn_machines_local_ring_row_name_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 54u);
+}
+/* No plain setter: `name_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_machines_local_ring_row_name_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** ring_row.name : u8  at AbsoluteStatic(0x37)
+ * size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_machines_local_ring_row_name_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u])),
+		situ_remaining_u32(view.limit, 55u));
+}
+static inline uint8_t *fzn_machines_local_ring_row_name_ptr(situ_view_t view)
+{
+	return situ_base(view) + 55u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `ring_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_machines_local_ring_row_extent(situ_view_t view)
+{
+	uint8_t padded[56];
+
+	if (!situ_in_bounds(view, 0u, 56u)) {
+		view = situ_view_padded(view, padded, 56u);
+	}
+
+	uint32_t extent = 55u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u]))));
+	return extent;
+}
+
+/** How many bytes a whole `ring_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_machines_local_ring_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 55u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* ring_row.name: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 55u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[54u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_machines_local_ring_row_name_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[54u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_machines_local_ring_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_machines_local_ring_row_check(situ_view_t view, uint32_t *which);
+#define FZN_MACHINES_LOCAL_RING_ROW_HERE_CHECK 0u
+#define FZN_MACHINES_LOCAL_RING_ROW_STATE_CHECK 1u
+#define FZN_MACHINES_LOCAL_RING_ROW_LOST_CHECK 2u
+#define FZN_MACHINES_LOCAL_RING_ROW_PLACED_CHECK 3u
+#define FZN_MACHINES_LOCAL_RING_ROW_NAME_CHECK 4u
+
 /* ---- struct message ---- */
 
 #define FZN_MACHINES_LOCAL_MESSAGE_SIZE_MIN   2u
@@ -3422,7 +3837,7 @@ static inline fzn_machines_local_op_t fzn_machines_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 1101) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address`, `store`, `store_row`, `nameds`, `named_row`, `log`, `log_head_row`, `log_row` is
+/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address`, `store`, `store_row`, `nameds`, `named_row`, `log`, `log_head_row`, `log_row`, `rings`, `ring_row`, `ring_start`, `ring_stop`, `ring_end`, `ring_take` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4031,6 +4446,129 @@ static inline situ_err_t fzn_machines_local_message_body_log_row_view(situ_view_
 
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOG_ROW_TEXT_LEN_VALUE_MAX 1024u
 
+/** message.body.rings, present when the discriminant selects `op.rings`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_rings_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 156u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/* message.body.ring_row, present when the discriminant selects `op.ring_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `ring_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_machines_local_message_body_ring_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_machines_local_ring_row_extent(whole);
+}
+static inline situ_err_t fzn_machines_local_message_body_ring_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 157u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_machines_local_ring_row_extent(whole);
+	if (size < 55u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_HERE_VALUE_MAX 1u
+
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_STATE_VALUE_MIN 1u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_STATE_VALUE_MAX 12u
+
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_LOST_VALUE_MAX 1u
+
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_PLACED_VALUE_MAX 1u
+
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_NAME_LEN_VALUE_MAX 255u
+
+/** message.body.ring_start, present when the discriminant selects `op.ring_start`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_start_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 158u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
+}
+
+/** message.body.ring_stop, present when the discriminant selects `op.ring_stop`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_stop_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 159u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
+}
+
+/** message.body.ring_end, present when the discriminant selects `op.ring_end`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_end_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 160u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/** message.body.ring_take, present when the discriminant selects `op.ring_take`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_take_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 161u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_TAKE_SIZE_FIXED, out);
+}
+
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_TAKE_SOUNDS_VALUE_MAX 1u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -4250,6 +4788,48 @@ static inline situ_err_t fzn_machines_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_machines_local_message_op_get(view) == 156u) {
+			e = fzn_machines_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_machines_local_message_op_get(view) == 157u) {
+			e = fzn_machines_local_ring_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_machines_local_message_op_get(view) == 158u) {
+			e = fzn_machines_local_ring_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_machines_local_message_op_get(view) == 159u) {
+			e = fzn_machines_local_ring_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_machines_local_message_op_get(view) == 160u) {
+			e = fzn_machines_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_machines_local_message_op_get(view) == 161u) {
+			e = fzn_machines_local_ring_take_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -4313,6 +4893,12 @@ situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOG_CHECK 26u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOG_HEAD_ROW_CHECK 27u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_LOG_ROW_CHECK 28u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RINGS_CHECK 29u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_CHECK 30u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_START_CHECK 31u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_STOP_CHECK 32u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_END_CHECK 33u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_TAKE_CHECK 34u
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,166 @@
+/*
+ * A DEVICE OF ONE'S OWN MADE TO RING, so that it is found: project.md sec 2183.
+ *
+ * TWO HALVES, both plain state with the clock given, so a test steps them. At
+ * the device, `fzn_rings_here_t`: who asks it to ring and until when, and what a
+ * program there made of it. At the one who asks, `fzn_rings_out_t`: each program
+ * of the device asked, asked again while it says nothing, and what is true of
+ * the whole.
+ *
+ * THE WORDS BETWEEN THEM are the procedure `ring` (sec 853), called at each
+ * program of the device: `ring ID SECONDS` or `stop ID`, answered `STATE LEFT`.
+ * A device from before this has no such procedure, and says so itself.
+ *
+ * ASKED OVER AND OVER, never told: the one who asks learns by asking that it
+ * rings, that somebody ended it there, or that its time is out. So the device
+ * keeps nobody's address, and an ID it knows is never a new ring, though asked
+ * twice, late, or after it ended.
+ *
+ * IT RINGS ONLY WHERE A PROGRAM SAYS THAT IT SOUNDS. The daemon tells the
+ * programs there (`event ring`), and one that shows it takes it up, again every
+ * few seconds while it does. With none by FZN_RING_TAKE_MS, nothing there can
+ * sound -- a server with nobody at it -- and that is what is answered.
+ */
+#ifndef FZN_NODE_RING_H
+#define FZN_NODE_RING_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define FZN_RING_KEY_LEN 32u
+#define FZN_RING_ID_HEX 16u
+/* HOW LONG IT RINGS, and how long one that is not reached is asked again. */
+#define FZN_RING_FOR_S 120u
+#define FZN_RING_TRY_S 300u
+/* A PROGRAM THERE TAKES IT UP within the first, and says so again within the
+ * second, or is taken to have gone. */
+#define FZN_RING_TAKE_MS 8000u
+#define FZN_RING_TAKEN_MS 15000u
+/* HOW LONG THE ONE WHO ASKED can still read how it ended. */
+#define FZN_RING_KEPT_S 600u
+
+typedef enum fzn_ring_state {
+	FZN_RING_NONE = 0,
+	FZN_RING_ASKING,     /* not reached yet, or no longer: asked again */
+	FZN_RING_TOLD,       /* reached; no program there has taken it up yet */
+	FZN_RING_SHOWN,      /* a program there shows it and cannot sound */
+	FZN_RING_RINGS,      /* a program there sounds */
+	FZN_RING_SILENT,     /* nothing there can sound */
+	FZN_RING_ENDED,      /* ended by somebody at the device */
+	FZN_RING_OVER,       /* it rang its time out */
+	FZN_RING_STOPPED,    /* ended by the one who asked */
+	FZN_RING_BUSY,       /* asked too often: refused (sec 1074's guard) */
+	FZN_RING_DENIED,     /* that device lets this one make it ring no more */
+	FZN_RING_OLDER,      /* a fuzznet from before this */
+	FZN_RING_UNREACHED,  /* never reached, and given up */
+	FZN_RING_STATES
+} fzn_ring_state_t;
+
+/* ITS WORD, as the verbs and the procedure say it; and the state of one, NONE
+ * for no word of these. */
+const char *fzn_ring_word(fzn_ring_state_t state);
+fzn_ring_state_t fzn_ring_of(const char *word, size_t n);
+/* WHETHER IT IS OVER: nothing more comes of it. */
+int fzn_ring_final(fzn_ring_state_t state);
+
+/* ---- at the device ---- */
+
+typedef struct fzn_ring_here {
+	uint8_t who[FZN_RING_KEY_LEN];
+	char id[FZN_RING_ID_HEX + 1u];
+	uint64_t since_ms, until_ms;
+	int taken;              /* a program here took it up at some time */
+	fzn_ring_state_t ended; /* NONE while it lives */
+} fzn_ring_here_t;
+
+typedef struct fzn_rings_here {
+	fzn_ring_here_t *rows; /* one for each who ever asked */
+	size_t n, cap;
+	uint64_t taken_ms; /* when a program last said it has it, 0 never */
+	int sounds;
+} fzn_rings_here_t;
+
+void fzn_rings_here_free(fzn_rings_here_t *r);
+/* WHETHER `id` of `who` is known, living or over: not a new ring. */
+int fzn_ring_here_known(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id);
+/* RING for `who`, `for_s` seconds and FZN_RING_FOR_S at the most: 1 for a new
+ * one, 0 for one known already, whose time is not made longer, -1 where there
+ * is no memory. A new one ends the same asker's last. */
+int fzn_ring_here_begin(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id, unsigned for_s,
+                        uint64_t now_ms);
+/* ENDED BY THE ONE WHO ASKED: 1 where it lived. */
+int fzn_ring_here_stop(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id, uint64_t now_ms);
+/* ENDED BY SOMEBODY HERE, whoever asks: how many lived. */
+size_t fzn_ring_here_end(fzn_rings_here_t *r, uint64_t now_ms);
+/* A PROGRAM HERE HAS IT, sounding or only shown: how many live. Said again
+ * every few seconds. */
+size_t fzn_ring_here_take(fzn_rings_here_t *r, int sounds, uint64_t now_ms);
+/* HOW `id` of `who` STANDS, `*left_s` what it still has; NONE where unknown. */
+fzn_ring_state_t fzn_ring_here_state(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id,
+                                     uint64_t now_ms, unsigned *left_s);
+/* THOSE WHOSE TIME IS OUT, ended: how many just were. */
+size_t fzn_ring_here_expire(fzn_rings_here_t *r, uint64_t now_ms);
+size_t fzn_ring_here_live(const fzn_rings_here_t *r);
+
+/* ---- at the one who asks ---- */
+
+typedef struct fzn_ring_leg {
+	uint8_t host[FZN_RING_KEY_LEN];
+	fzn_ring_state_t state;
+	uint64_t next_ms;  /* when it is asked next */
+	uint64_t heard_ms; /* when it first said that it has the ring, 0 not yet */
+	int waiting;       /* an ask of it is out */
+	unsigned silences; /* asks in a row that nothing came of */
+	unsigned stops;    /* times it is still to be told to stop */
+} fzn_ring_leg_t;
+
+typedef struct fzn_ring_out {
+	uint8_t key[FZN_RING_KEY_LEN]; /* as it was asked for */
+	char id[FZN_RING_ID_HEX + 1u];
+	uint32_t serial; /* never 0 and never given twice */
+	uint64_t began_ms, ended_ms;
+	fzn_ring_state_t state; /* as last told */
+	fzn_ring_leg_t *legs;
+	size_t n;
+} fzn_ring_out_t;
+
+typedef struct fzn_rings_out {
+	fzn_ring_out_t *rows;
+	size_t n, cap;
+	uint32_t serial;
+} fzn_rings_out_t;
+
+void fzn_rings_out_free(fzn_rings_out_t *r);
+/* THE DEVICE `key` MADE TO RING, `n` programs of it asked. One that rings or
+ * is asked for already is answered as it stands, so a request sent twice makes
+ * one ring; one that ended is begun anew under `id`. NULL for no memory.
+ * Borrowed until the next begin or expire. */
+fzn_ring_out_t *fzn_ring_out_begin(fzn_rings_out_t *r, const uint8_t key[FZN_RING_KEY_LEN],
+                                   const uint8_t (*hosts)[FZN_RING_KEY_LEN], size_t n, const char *id, uint64_t now_ms);
+fzn_ring_out_t *fzn_ring_out_of(fzn_rings_out_t *r, const uint8_t key[FZN_RING_KEY_LEN]);
+fzn_ring_out_t *fzn_ring_out_serial(fzn_rings_out_t *r, uint32_t serial);
+/* WHAT TO ASK of leg `i` now: 0 nothing, 1 to ring, `*for_s` seconds, 2 to stop. */
+int fzn_ring_leg_due(const fzn_ring_out_t *o, size_t i, uint64_t now_ms, unsigned *for_s);
+void fzn_ring_leg_asked(fzn_ring_out_t *o, size_t i);
+/* AND WHAT CAME OF IT: `said` the state it answered, ASKING for no answer. */
+void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, uint64_t now_ms);
+/* ENDED BY THE ONE WHO ASKED: 1 where it was not over. */
+int fzn_ring_out_stop(fzn_ring_out_t *o, uint64_t now_ms);
+/* THE WHOLE LOOKED AT: 1 where its state is another than last told, in
+ * `o->state`. */
+int fzn_ring_out_settle(fzn_ring_out_t *o, uint64_t now_ms);
+/* THE LONGEST any program of it still has, seconds. */
+unsigned fzn_ring_out_left(const fzn_ring_out_t *o, uint64_t now_ms);
+/* THOSE OVER FZN_RING_KEPT_S AGO dropped. */
+void fzn_rings_out_expire(fzn_rings_out_t *r, uint64_t now_ms);
+
+/* ---- the words between them ---- */
+
+/* `ring ID SECONDS` or `stop ID`: 1 for the first, 2 for the second, 0 for
+ * neither. */
+int fzn_ring_ask_read(const uint8_t *args, size_t len, char id[FZN_RING_ID_HEX + 1u], unsigned *for_s);
+size_t fzn_ring_ask_write(int what, const char *id, unsigned for_s, char *out, size_t cap);
+/* `STATE LEFT`: NONE for no answer of these. */
+fzn_ring_state_t fzn_ring_answer_read(const uint8_t *answer, size_t len);
+
+#endif /* FZN_NODE_RING_H */

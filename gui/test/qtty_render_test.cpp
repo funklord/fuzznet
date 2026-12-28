@@ -96,6 +96,7 @@ extern "C" {
 #include "../share_view.h"
 #include "../call_bar.h"
 #include "../screen_view.h"
+#include "../ring_here.h"
 #include "../new_group_view.h"
 #include "../group_view.h"
 #include "../location_view.h"
@@ -378,6 +379,15 @@ static size_t ringing_node(void *ctx, const char *line, char *reply, size_t cap)
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
 }
 
+/* THIS DEVICE LOOKED FOR, sec 2183. */
+static size_t looked_for_node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	if (!strcmp(line, "list ring 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 here,%064d,told,120,-,-,-,0,laptop\n", 1);
+	return (size_t)snprintf(reply, cap, "ok 1\n");
+}
+
 /* A node with no notes: every listing empty, every read refused. */
 /* NOTHING CATALOGUED, IN BINARY, sec 1449: a listing that is a STATUS ok
  * alone, framed as the node frames it. */
@@ -607,6 +617,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_share_view share_v(empty_node, nullptr);
 	fzn_call_bar bar_v(ringing_node, nullptr);
 	fzn_screen_view screen_v([]() { return QImage(); });
+	fzn_ring_here ring_v(looked_for_node, nullptr);
+	(void)ring_v.refresh();
 	fzn_new_group_view new_group_v(empty_node, nullptr);
 	fzn_group_view group_v(empty_node, nullptr);
 	fzn_location_view location_v(empty_node, nullptr);
@@ -980,6 +992,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "call_bar", &bar_v, "bob is calling you" },
 			/* THE OTHER END'S SCREEN, with how to look closer (sec 2182). */
 			{ "screen_view", &screen_v, "Closer" },
+			/* LOOKED FOR by another of one's devices (sec 2183), by which. */
+			{ "ring_here", &ring_v, "laptop is looking" },
 			{ "new_group", &new_group_v, "Name the group" },
 			/* NO GROUP CHOSEN IS SAID (sec 1143). */
 			{ "group_view", &group_v, "No group chosen." },

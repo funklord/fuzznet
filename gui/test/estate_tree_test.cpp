@@ -64,6 +64,8 @@ static char k_asked[32];
  * not; what marking lost answers; a take-out refused. */
 static int only_backup_in_charge, revoke_refused, out_waits;
 static const char *lost_reply;
+/* A MACHINE MADE TO RING (sec 2183): how the node says that stands, and the end of its row. */
+static const char *ring_state = "asking,0,-,-,-,0";
 /* THE BACKUP GONE FROM THE ESTATE, sec 2025. */
 static int backup_gone;
 /* WHAT A LOST DEVICE SET AFTER ITS LINE, undone here: its name among it. */
@@ -148,6 +150,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok idle - 5\n");
 	if (!strcmp(line, "list alarm 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 fedcba9876543210,fzn.files,error,1700000000,0,no%%20store\n");
+	if (!strcmp(line, "add ring " BACKUP) || !strcmp(line, "remove ring " BACKUP)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		return line[0] == 'a' ? (size_t)snprintf(reply, cap, "ok there," BACKUP ",%s,backup03\n", ring_state)
+		                      : (size_t)snprintf(reply, cap, "ok 1\n");
+	}
+	if (!strcmp(line, "list ring 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 2 0 here," SNURRA ",told,100,-,-,-,0,- there," BACKUP ",%s,backup03\n", ring_state);
 	if (!strcmp(line, "list lost 0"))
 		return (size_t)snprintf(reply, cap, marked_lost ? "ok 0 1 0 " BACKUP ",1700000000,none\n" : "ok 0 0 0\n");
 	if (!strncmp(line, "add lost machine ", 17) || !strncmp(line, "remove lost machine ", 20)) {
@@ -558,6 +567,62 @@ int main(int argc, char **argv)
 		lost_reply = nullptr;
 		only_backup_in_charge = 0;
 		CHECK(settle(v.mark_found()) && !marked_lost, "the machine was not found again");
+		fzn_menu_set_exec(nullptr);
+	}
+
+	/* MADE TO RING, sec 2183: offered on another machine and not on this one; what came of it
+	 * stands on its row, in words that are true, and ends the offer to stop. */
+	if (tree && tree->topLevelItemCount() > 1) {
+		QStringList menu_words;
+		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions()) {
+				menu_words << a->text();
+				if (a->text() == "Make it ring" || a->text() == "Stop it ringing")
+					return a;
+			}
+			return nullptr;
+		});
+		tree->setCurrentItem(tree->topLevelItem(0)->child(0) ? tree->topLevelItem(0)->child(0) : tree->topLevelItem(0));
+		CHECK(!v.ring(true) && !v.actions().contains("Make it ring"), "this machine was offered to ring itself");
+		v.show();
+		app.processEvents();
+		last_hold[0] = '\0';
+		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+		settle(true);
+		CHECK(!strcmp(last_hold, "add ring " BACKUP) && v.status() == "Not reached yet. It is asked again for some minutes."
+		              && v.asked(BACKUP_M).startsWith("Make it ring: Not reached"),
+		      qPrintable("a machine was not asked to ring by its menu: " + v.status() + " | " + v.asked(BACKUP_M)));
+		CHECK(v.rings() && v.actions().contains("Stop it ringing") && !v.actions().contains("Make it ring"),
+		      "one asked was not offered to be stopped");
+		const auto stands = [&](const char *state) {
+			ring_state = state;
+			(void)v.read_rings();
+			settle(true);
+			return v.asked(BACKUP_M);
+		};
+		CHECK(stands("rings,113,lost,59.3293000,-18.0686000,1700000000").contains("It rings. It was last at 59.32930, -18.06860 on "),
+		      "what came of it is not read again, or where it was last not said");
+		CHECK(v.status().startsWith("It rings."), "the line under the list did not say it rings");
+		CHECK(stands("silent,60,lost,-,-,0").contains("nothing there can sound. Where it was last is not known here."),
+		      "a machine that cannot sound was not said to be one");
+		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+		settle(true);
+		CHECK(!strcmp(last_hold, "remove ring " BACKUP) && v.status() == "It is told to ring no more.", "it was not told to stop");
+		CHECK(stands("ended,0,-,-,-,0").endsWith("Somebody ended it at the device.") && !v.rings()
+		              && v.actions().contains("Make it ring"),
+		      "one that ended is still offered to be stopped");
+		{
+			static const struct {
+				const char *state, *words;
+			} each[] = { { "shown,100,-,-,-,0", "makes no sound" }, { "over,0,-,-,-,0", "nobody ended it" },
+				     { "older,0,-,-,-,0", "Update it first" }, { "busy,0,-,-,-,0", "too often" },
+				     { "denied,0,-,-,-,0", "does not let" }, { "unreached,0,-,-,-,0", "asked no more" } };
+			for (const auto &one : each) {
+				ring_state = one.state;
+				settle(v.ring(true));
+				CHECK(v.status().contains(one.words), one.state);
+			}
+		}
 		fzn_menu_set_exec(nullptr);
 	}
 

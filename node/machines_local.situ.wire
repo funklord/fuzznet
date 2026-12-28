@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148 store=149 store_row=150 nameds=151 named_row=152 log=153 log_head_row=154 log_row=155
+  hostups=130 hostup_row=131 losts=132 lost_row=133 lost_mark=134 lost_found=135 lost_told_row=136 alarms=137 alarm_row=138 relay=139 relay_row=140 relay_peer_row=141 addresses=142 address_head_row=143 address_row=144 lan=145 lan_head_row=146 lan_row=147 sibling_address=148 store=149 store_row=150 nameds=151 named_row=152 log=153 log_head_row=154 log_row=155 rings=156 ring_row=157 ring_start=158 ring_stop=159 ring_end=160 ring_take=161
 
 struct address_head_row size=6
   @0x0000   2         u16        asked  big
@@ -133,6 +133,12 @@ struct message size=2..1103
   body case 153: log log_ask
   body case 154: log_head_row log_head_row
   body case 155: log_row log_row
+  body case 156: rings nothing
+  body case 157: ring_row ring_row
+  body case 158: ring_start ring_ask
+  body case 159: ring_stop ring_ask
+  body case 160: ring_end nothing
+  body case 161: ring_take ring_take
   body case default: error
 
 struct named_row size=67..127
@@ -160,6 +166,25 @@ struct relay_row size=17
   @0x0000   1         u8         enabled  max=1
   @0x0001   8         u64        quota  big
   @0x0009   8         u64        window  big
+
+struct ring_ask size=32
+  @0x0000   32        u8         key  big
+
+struct ring_row size=55..310
+  @0x0000   1         u8         here  max=1
+  @0x0001   32        u8         key  big
+  @0x0021   1         u8         state  min=1 max=12
+  @0x0022   2         u16        left_s  big
+  @0x0024   1         u8         lost  max=1
+  @0x0025   1         u8         placed  max=1
+  @0x0026   4         i32        lat_e7  big
+  @0x002a   4         i32        lon_e7  big
+  @0x002e   8         u64        at  big
+  @0x0036   1         u8         name_len  max=255
+  @0x0037   0..255    u8         name  sized-by=name_len
+
+struct ring_take size=1
+  @0x0000   1         u8         sounds  max=1
 
 struct sibling_address size=36..288
   @0x0000   32        u8         key  big

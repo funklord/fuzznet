@@ -74,6 +74,8 @@ struct fzn_estate_tree::hand {
 #define FZN_ESTATE_JOB_JOIN QStringLiteral("\x01join")
 #define FZN_ESTATE_JOB_SETTINGS QStringLiteral("\x01settings")
 #define FZN_ESTATE_JOB_RELOAD QStringLiteral("\x01reload")
+#define FZN_ESTATE_JOB_RINGS QStringLiteral("\x01rings")
+#define FZN_ESTATE_RINGS_MS 1500
 
 /* WHAT A READ OF THE NODE FOUND (sec 2030), on whichever thread read it, touching no widget: the
  * rows, those in charge and the key each peer is in charge as (sec 1949), and how many a change
@@ -444,6 +446,9 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_hold->setSingleShot(true);
 	m_hold->setInterval(FZN_ESTATE_HOLD_MS);
 	connect(m_hold, &QTimer::timeout, [this]() { open_menu(m_hold_at); });
+	m_ring_tick = new QTimer(this);
+	m_ring_tick->setInterval(FZN_ESTATE_RINGS_MS);
+	connect(m_ring_tick, &QTimer::timeout, [this]() { (void)read_rings(); });
 	m_tree->viewport()->installEventFilter(this);
 	/* THE LINE STAYS UNDER THE LIST, where other views move theirs to the button
 	 * pressed (answer_near.h): moved above it, every row was one lower and the next
@@ -490,11 +495,13 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	QAction *go = m_can_ask ? menu.addAction(tr("Let it go")) : nullptr;
 	/* GONE, OR BACK (sec 1831): never this machine, which is in hand. */
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
+	/* MISLAID, before it is lost (sec 2183): first of the two, and there for a lost one too. */
+	QAction *sound = row && !row->self ? menu.addAction(rings() ? tr("Stop it ringing") : tr("Make it ring")) : nullptr;
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
 	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
 	/* ONE ASKING AT A TIME OF A ROW (sec 2030): the built-ins greyed while it waits, with why. */
-	const QList<QAction *> built_in{ on, off, up, go, lost, out };
+	const QList<QAction *> built_in{ on, off, up, go, sound, lost, out };
 	for (QAction *a : built_in)
 		if (a && asking())
 			grey(&menu, a, why_not(a->text()));
@@ -613,6 +620,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		keep_up(3600);
 	else if (picked && picked == go)
 		let_go();
+	else if (picked && picked == sound)
+		(void)ring(!rings());
 	else if (picked && picked == lost) {
 		/* READ AGAIN: the menu ran the event loop, and a refresh in it
 		 * made the rows anew. */
@@ -1461,6 +1470,157 @@ bool fzn_estate_tree::take_out(unsigned lower_to)
 	});
 }
 
+/* WHAT CAME OF ASKING IT TO RING, in a person's words (sec 2183): the truth of it, and where it
+ * was last where that is held, since one that cannot be heard may still be looked for there. */
+static QString fzn_estate_ring_words(const fzn_rpc_ring_t &r)
+{
+	QString said;
+
+	switch (r.state) {
+	case FZN_RPC_RING_ASKING:
+		said = QObject::tr("Not reached yet. It is asked again for some minutes.");
+		break;
+	case FZN_RPC_RING_TOLD:
+		said = QObject::tr("Reached. Waiting for it to ring.");
+		break;
+	case FZN_RPC_RING_SHOWN:
+		said = QObject::tr("Its screen shows that you look for it. It makes no sound.");
+		break;
+	case FZN_RPC_RING_RINGS:
+		/* NO SECONDS: the line is spoken as it changes, and would be every one of them. */
+		said = QObject::tr("It rings.");
+		break;
+	case FZN_RPC_RING_SILENT:
+		said = QObject::tr("Reached, but nothing there can sound.");
+		break;
+	case FZN_RPC_RING_ENDED:
+		said = QObject::tr("Somebody ended it at the device.");
+		break;
+	case FZN_RPC_RING_OVER:
+		said = QObject::tr("It rang for two minutes, and nobody ended it there.");
+		break;
+	case FZN_RPC_RING_STOPPED:
+		said = QObject::tr("It rings no more.");
+		break;
+	case FZN_RPC_RING_BUSY:
+		said = QObject::tr("It was asked too often, and rings for nobody for a while.");
+		break;
+	case FZN_RPC_RING_DENIED:
+		said = QObject::tr("It does not let this device make it ring.");
+		break;
+	case FZN_RPC_RING_OLDER:
+		said = QObject::tr("Its program is too old to be made to ring. Update it first.");
+		break;
+	case FZN_RPC_RING_UNREACHED:
+		said = QObject::tr("It was not reached, and is asked no more. It may be off, or without a network.");
+		break;
+	default:
+		said = QObject::tr("This program is older than the answer it got.");
+		break;
+	}
+	if (r.placed)
+		said = QObject::tr("%1 It was last at %2, %3 on %4.")
+		               .arg(said)
+		               .arg(r.lat_e7 / 1e7, 0, 'f', 5)
+		               .arg(r.lon_e7 / 1e7, 0, 'f', 5)
+		               .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)r.at_s), QLocale::ShortFormat));
+	else if (r.lost)
+		said = QObject::tr("%1 Where it was last is not known here.").arg(said);
+	return said;
+}
+
+bool fzn_estate_tree::rings() const
+{
+	const fzn_estate_row *row = chosen_row();
+
+	return row && m_ringing.contains(row->peer.toLower());
+}
+
+bool fzn_estate_tree::ring(bool on)
+{
+	const fzn_estate_row *row = chosen_row();
+
+	if (!row || row->self || !m_can_ask)
+		return false;
+	const QByteArray key = row->peer.toLatin1();
+	const QString peer = row->peer.toLower(), target = chosen_target_key();
+	const bool asked = ask_node(target, on ? tr("Make it ring") : tr("Stop it ringing"), QStringList(), [key, on](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+		fzn_rpc_ring_t now;
+
+		if ((on ? fzn_rpc_ring_start(&r->c, key.constData(), &now) : fzn_rpc_ring_stop(&r->c, key.constData())) != FZN_RPC_OK) {
+			a.words = (on ? tr("Not asked to ring: %1") : tr("It may still ring: %1")).arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			return a;
+		}
+		a.done = true;
+		a.words = on ? fzn_estate_ring_words(now) : tr("It is told to ring no more.");
+		return a;
+	}, [this, peer, target, on](fzn_estate_answer *a) {
+		if (!a->done)
+			return;
+		if (on)
+			m_ringing.insert(peer, target);
+		m_ring_tick->start();
+	});
+	return asked;
+}
+
+/* HOW THOSE ASKED FROM HERE STAND, read off the window's thread; said on the row, and on the line
+ * under the list where it changed for the one chosen. */
+bool fzn_estate_tree::read_rings()
+{
+	if (m_ringing.isEmpty()) {
+		m_ring_tick->stop();
+		return false;
+	}
+	if (m_jobs.contains(FZN_ESTATE_JOB_RINGS))
+		return false;
+	fzn_estate_tree *self = this; /* touched only by what lands, on the window's thread */
+	return run(FZN_ESTATE_JOB_RINGS, tr("Reading what rings"),
+	           [self](fzn_gui_rpc *r, const std::atomic<bool> &) -> std::function<void()> {
+		           auto got = std::make_shared<std::vector<fzn_rpc_ring_t>>();
+		           const bool answered = fzn_rpc_ring_list(
+		                                         &r->c,
+		                                         [](void *ctx, const fzn_rpc_ring_t *one) {
+			                                         static_cast<std::vector<fzn_rpc_ring_t> *>(ctx)->push_back(*one);
+		                                         },
+		                                         got.get())
+		                                 == FZN_RPC_OK;
+
+		           return [self, got, answered]() {
+			           bool changed = false;
+			           QString of_chosen;
+
+			           if (!answered)
+				           return;
+			           for (const QString &peer : self->m_ringing.keys()) {
+				           const QString target = self->m_ringing.value(peer);
+				           const fzn_rpc_ring_t *found = nullptr;
+
+				           for (const fzn_rpc_ring_t &one : *got)
+					           if (!one.here && peer == QLatin1String(one.key))
+						           found = &one;
+				           const QString words = found ? fzn_estate_ring_words(*found) : QString();
+				           if (!found || found->state >= FZN_RPC_RING_ENDED)
+					           self->m_ringing.remove(peer);
+				           const QString said = tr("%1: %2").arg(tr("Make it ring"), words);
+				           if (!found || self->m_jobs.contains(target) || self->m_answers.value(target) == said)
+					           continue;
+				           self->m_answers.insert(target, said);
+				           changed = true;
+				           if (target == self->chosen_target_key())
+					           of_chosen = words;
+			           }
+			           if (self->m_ringing.isEmpty())
+				           self->m_ring_tick->stop();
+			           if (changed)
+				           self->rebuild();
+			           if (!of_chosen.isEmpty())
+				           self->m_status->setText(of_chosen);
+		           };
+	           });
+}
+
 bool fzn_estate_tree::mark_found()
 {
 	const fzn_estate_row *row = chosen_row();
@@ -1830,7 +1990,7 @@ QStringList fzn_estate_tree::actions() const
 		words << tr("Turn on") << tr("Turn off") << tr("Keep it up for an hour") << tr("Let it go");
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	if (row && !row->self)
-		words << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
+		words << (rings() ? tr("Stop it ringing") : tr("Make it ring")) << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
 	if (row && row->lost)
 		words << tr("It will not turn up...");
 	for (const auto &a : m_actions)

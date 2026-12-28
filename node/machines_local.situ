@@ -2,7 +2,8 @@
 // keeping a machine up (sec 1815), the devices marked lost (sec 1831), the
 // alarms raised (sec 1817), what this host relays for others (sec 596), the
 // addresses others see it at (sec 653), the hosts heard on its own network
-// (sec 624), and a sibling's address (sec 638): project.md sec 2001. Who
+// (sec 624), a sibling's address (sec 638), and those made to ring so that they
+// are found (sec 2183): project.md sec 2001. Who
 // this host and its user are is the identity category's (identity_local.situ,
 // sec 2002), asked there alone; its two ops here, 128 and 129, were taken
 // out and nothing renumbered.
@@ -44,6 +45,12 @@ enum op : u8 {
 	log              = 153, // what this daemon logged, newest first, as `list log FROM LEVEL`, page after page
 	log_head_row     = 154, // an answer, first: how many it holds, and from where
 	log_row          = 155, // an answer: one entry
+	rings            = 156, // devices made to ring, from here and here, as `list ring`, every page (sec 2183)
+	ring_row         = 157, // an answer: one of them
+	ring_start       = 158, // a device made to ring, as `add ring KEY`, answered by its row
+	ring_stop        = 159, // and no more, as `remove ring KEY`
+	ring_end         = 160, // what rings here ended by somebody at this device, as `remove ring here`
+	ring_take        = 161, // a program here has what rings, as `set ring sounds|shown`
 	default  = error,
 }
 
@@ -206,6 +213,37 @@ struct sibling_address {
 	u16  port;
 }
 
+// KEY the device's, one of its hosts.
+struct ring_ask {
+	u8   key[32];
+}
+
+// SOUNDS 1 where the program sounds, 0 where it only shows it.
+struct ring_take {
+	u8   sounds [max = 1];
+}
+
+// HERE 1 for one that rings this device, KEY the device that asks; 0 for one
+// this device asks to ring, KEY that one. STATE numbered as fzn_ring_state_t
+// (node/ring.h) and FZN_RPC_RING_* (local/rpc.h) are, their numbers kept.
+// LEFT_S the seconds it still rings. LOST 1 where KEY is marked lost here.
+// PLACED 1 where a position of it is held: LAT_E7 and LON_E7 in ten millionths
+// of a degree, AT when it was there, seconds since 1970. NAME its own
+// `host/name`, empty for none.
+struct ring_row {
+	u8   here [max = 1];
+	u8   key[32];
+	u8   state [min = 1, max = 12];
+	u16  left_s;
+	u8   lost [max = 1];
+	u8   placed [max = 1];
+	i32  lat_e7;
+	i32  lon_e7;
+	u64  at;
+	u8   name_len [max = 255];
+	u8   name[name_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 31];
 	op   op;
@@ -237,6 +275,12 @@ struct message {
 		case op.log:              log_ask          log;
 		case op.log_head_row:     log_head_row     log_head_row;
 		case op.log_row:          log_row          log_row;
+		case op.rings:            nothing          rings;
+		case op.ring_row:         ring_row         ring_row;
+		case op.ring_start:       ring_ask         ring_start;
+		case op.ring_stop:        ring_ask         ring_stop;
+		case op.ring_end:         nothing          ring_end;
+		case op.ring_take:        ring_take        ring_take;
 		default: error;
 	}
 }

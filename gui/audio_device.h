@@ -6,6 +6,10 @@
 #ifndef FZN_GUI_AUDIO_DEVICE_H
 #define FZN_GUI_AUDIO_DEVICE_H
 
+/* NO DEVICE FOR ANYTHING OF THIS PROCESS THAT WOULD SOUND: a test's (fzn_call_audio::
+ * set_test_no_devices sets it, for a call and for a device made to ring). */
+inline bool fzn_audio_no_devices = false;
+
 #ifdef FZN_CAMERA_ON
 
 #include <QAudioDevice>

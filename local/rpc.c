@@ -23885,6 +23885,122 @@ static int list_paged(fzn_rpc_t *c, const char *subject, int (*row)(fzn_rpc_t *c
 	}
 }
 
+/* A DEVICE MADE TO RING, sec 2183: asked in binary, and by the verbs of a node that is asked in
+ * words. A NODE FROM BEFORE has neither, and is said to be one. */
+struct ring_read {
+	void (*each)(void *ctx, const fzn_rpc_ring_t *r);
+	void *ctx;
+	fzn_rpc_ring_t *one;
+	int got;
+};
+
+static int ring_kept(struct ring_read *e, const fzn_rpc_ring_t *r) {
+	e->got = 1;
+	if (e->one) *e->one = *r;
+	if (e->each) e->each(e->ctx, r);
+	return 1;
+}
+
+static int ring_row_read(void *ctx, unsigned op, situ_view_t v) {
+	fzn_rpc_ring_t r;
+	situ_view_t b;
+	if (op != FZN_MACHINES_LOCAL_OP_RING_ROW || fzn_machines_local_message_body_ring_row_view(v, &b) != SITU_OK)
+		return 0;
+	memset(&r, 0, sizeof r);
+	fzn_hex_encode(fzn_machines_local_ring_row_key_ptr(b), 32, r.key);
+	r.here = fzn_machines_local_ring_row_here_get(b);
+	r.state = fzn_machines_local_ring_row_state_get(b);
+	r.left_s = fzn_machines_local_ring_row_left_s_get(b);
+	r.lost = fzn_machines_local_ring_row_lost_get(b);
+	r.placed = fzn_machines_local_ring_row_placed_get(b);
+	r.lat_e7 = fzn_machines_local_ring_row_lat_e7_get(b);
+	r.lon_e7 = fzn_machines_local_ring_row_lon_e7_get(b);
+	r.at_s = fzn_machines_local_ring_row_at_get(b);
+	machines_copy(r.name, sizeof r.name, fzn_machines_local_ring_row_name_ptr(b), fzn_machines_local_ring_row_name_len(b));
+	return ring_kept(ctx, &r);
+}
+
+/* `here|there,KEY,STATE,LEFT,lost|-,LAT,LON,AT,NAME`, a `-` where nothing is held. */
+static int ring_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
+	static const char *const WORDS[] = { "", "asking", "told", "shown", "rings", "silent", "ended",
+	                                     "over", "stopped", "busy", "denied", "older", "unreached" };
+	const char *f[9];
+	size_t fl[9], i;
+	uint64_t left = 0;
+	fzn_rpc_ring_t r;
+	memset(&r, 0, sizeof r);
+	if (comma_fields(w, n, f, fl, 9) != 9 || fl[1] != 64 || !node_u64(f[3], fl[3], &left) || !node_u64(f[7], fl[7], &r.at_s))
+		return unreadable(c);
+	copy_field(r.key, sizeof r.key, f[1], fl[1]);
+	r.here = fl[0] == 4 && memcmp(f[0], "here", 4) == 0;
+	for (i = 1; i < sizeof WORDS / sizeof WORDS[0]; i++)
+		if (strlen(WORDS[i]) == fl[2] && memcmp(WORDS[i], f[2], fl[2]) == 0) r.state = (int)i;
+	r.left_s = left > 0xffffu ? 0xffffu : (unsigned)left;
+	r.lost = fl[4] == 4;
+	r.placed = fl[5] > 1 && fl[6] > 1;
+	if (r.placed && (!node_degrees(f[5], fl[5], &r.lat_e7) || !node_degrees(f[6], fl[6], &r.lon_e7))) return unreadable(c);
+	if (!(fl[8] == 1 && f[8][0] == '-') && !node_unescape_field(f[8], fl[8], r.name, sizeof r.name)) return unreadable(c);
+	(void)ring_kept(ctx, &r);
+	return FZN_RPC_OK;
+}
+
+static int ring_older(fzn_rpc_t *c, int rc) {
+	if (rc == FZN_RPC_ERR_MALFORMED || rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE)
+		return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this node is from before a device could be made to ring");
+	return rc;
+}
+
+/* ONE ACT, by its message, or by `verb arg` where the node is asked in words. */
+static int ring_act(fzn_rpc_t *c, const uint8_t *req, size_t n, const char *verb, const char *arg, struct ring_read *e) {
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int text = 0, rc = machines_binary(c, req, n, e ? ring_row_read : NULL, e, &text);
+	if (text) {
+		rc = fzn_rpc_node(c, verb, arg, strlen(arg), &rest, &rest_len);
+		if (rc == FZN_RPC_OK && e) return rest ? ring_row(c, e, rest, rest_len) : unreadable(c);
+	}
+	return ring_older(c, rc);
+}
+
+static int ring_keyed(fzn_rpc_t *c, uint8_t op, const char *verb, const char *key, struct ring_read *e) {
+	uint8_t req[34] = { FZN_CMD_MACHINES, op };
+	char arg[80];
+	if (!key || strlen(key) != 64 || fzn_hex_decode(key, req + 2, 32) != 0) return encode_failed(c);
+	(void)snprintf(arg, sizeof arg, "ring %s", key);
+	return ring_act(c, req, sizeof req, verb, arg, e);
+}
+
+int fzn_rpc_ring_start(fzn_rpc_t *c, const char *key, fzn_rpc_ring_t *out) {
+	fzn_rpc_ring_t one;
+	struct ring_read e = { NULL, NULL, out ? out : &one, 0 };
+	const int rc = ring_keyed(c, FZN_MACHINES_LOCAL_OP_RING_START, "add", key, &e);
+	if (rc != FZN_RPC_OK) return rc;
+	return e.got ? FZN_RPC_OK : unreadable(c);
+}
+
+int fzn_rpc_ring_stop(fzn_rpc_t *c, const char *key) {
+	return ring_keyed(c, FZN_MACHINES_LOCAL_OP_RING_STOP, "remove", key, NULL);
+}
+
+int fzn_rpc_ring_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_ring_t *r), void *ctx) {
+	static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_RINGS };
+	struct ring_read e = { each, ctx, NULL, 0 };
+	int text = 0, rc;
+	if (!each) return encode_failed(c);
+	rc = machines_binary(c, req, sizeof req, ring_row_read, &e, &text);
+	return ring_older(c, text ? list_paged(c, "ring", ring_row, &e) : rc);
+}
+
+int fzn_rpc_ring_end(fzn_rpc_t *c) {
+	static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_RING_END };
+	return ring_act(c, req, sizeof req, "remove", "ring here", NULL);
+}
+
+int fzn_rpc_ring_take(fzn_rpc_t *c, int sounds) {
+	const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_RING_TAKE, (uint8_t)(sounds ? 1 : 0) };
+	return ring_act(c, req, sizeof req, "set", sounds ? "ring sounds" : "ring shown", NULL);
+}
+
 struct hostup_each {
 	void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h);
 	void *ctx;

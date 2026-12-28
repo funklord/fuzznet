@@ -39,6 +39,7 @@
 #include "../../wire/generated/machines_local_build.h"
 #include "../../wire/generated/catalog_sync_build.h"
 #include "../../node/rrpc_binary.h"
+#include "../../node/ring.h"
 #include "../../local/vocabulary.h"
 #include "../../location/location.h"
 #include "../../node/contact_card.h"
@@ -4837,6 +4838,15 @@ static void machines_lost(void *ctx, const fzn_rpc_lost_t *l)
 		s->lost[s->lost_n++] = *l;
 }
 
+static size_t rings_seen;
+static fzn_rpc_ring_t ring_last;
+static void machines_ring(void *ctx, const fzn_rpc_ring_t *r)
+{
+	(void)ctx;
+	rings_seen += r->state == FZN_RPC_RING_RINGS;
+	ring_last = *r;
+}
+
 static void machines_hold(void *ctx, const fzn_rpc_hostup_hold_t *h)
 {
 	struct machines_seen *s = ctx;
@@ -4928,6 +4938,73 @@ static void test_machines_in_binary(void)
 	              && !strcmp(seen.lost[0].key, key_hex) && seen.lost[0].at_s == 77u && seen.lost[0].keeps_nothing
 	              && losts.asked[0][1] == 0x84,
 	      "the machines marked lost were not read in binary");
+
+	/* A DEVICE MADE TO RING, sec 2183: asked by its key, its row read whole. */
+	{
+		struct bscript start, list, end, old;
+		fzn_rpc_ring_t ring;
+		struct script old_text = { { "malformed no such thing here" }, 0, 1, 0, { { 0 } } };
+		struct script words = { { "ok 0 1 0 there,1f1f000000000000000000000000000000000000000000000000000000000003,"
+			                  "unreached,0,lost,59.3293000,-18.0686000,77,ann%27s%20phone",
+			                  "ok here,1f1f000000000000000000000000000000000000000000000000000000000003,told,120,-,-,-,0,-" },
+			                0, 2, 0, { { 0 } } };
+
+		memset(&start, 0, sizeof(start));
+		memset(&list, 0, sizeof(list));
+		memset(&end, 0, sizeof(end));
+		memset(&old, 0, sizeof(old));
+		if (fzn_machines_local_ring_row_build(row, sizeof(row), 0u, key, 4u, 113u, 1u, 1u, 593293000, -180686000, 77u,
+		                                      (const uint8_t *)"phone", 5u, &row_len)
+		    == SITU_OK) {
+			mrow(&start, 0, row, row_len, fzn_machines_local_message_build_ring_row);
+			mrow(&list, 0, row, row_len, fzn_machines_local_message_build_ring_row);
+		}
+		status_onto(&start, 0, FZN_STATUS_OK, NULL);
+		status_onto(&list, 0, FZN_STATUS_OK, NULL);
+		status_onto(&end, 0, FZN_STATUS_OK, NULL);
+		status_onto(&end, 1, FZN_STATUS_OK, NULL);
+		status_onto(&end, 2, FZN_STATUS_OK, NULL);
+		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a machines request");
+		bon(&c, &start);
+		memset(&ring, 0, sizeof(ring));
+		CHECK(fzn_rpc_ring_start(&c, key_hex, &ring) == FZN_RPC_OK && !strcmp(ring.key, key_hex) && !ring.here
+		              && ring.state == FZN_RPC_RING_RINGS && ring.left_s == 113u && ring.lost && ring.placed
+		              && ring.lat_e7 == 593293000 && ring.lon_e7 == -180686000 && ring.at_s == 77u
+		              && !strcmp(ring.name, "phone") && start.asked_len[0] == 34u && start.asked[0][1] == 0x9e
+		              && !memcmp(start.asked[0] + 2, key, 32),
+		      "a device was not asked to ring by its key, or its row did not read");
+		bon(&c, &list);
+		rings_seen = 0;
+		CHECK(fzn_rpc_ring_list(&c, machines_ring, NULL) == FZN_RPC_OK && rings_seen == 1u && list.asked[0][1] == 0x9c,
+		      "what rings was not listed");
+		bon(&c, &end);
+		CHECK(fzn_rpc_ring_stop(&c, key_hex) == FZN_RPC_OK && end.asked[0][1] == 0x9f && end.asked_len[0] == 34u
+		              && fzn_rpc_ring_end(&c) == FZN_RPC_OK && end.asked[1][1] == 0xa0
+		              && fzn_rpc_ring_take(&c, 1) == FZN_RPC_OK && end.asked[2][1] == 0xa1 && end.asked[2][2] == 1u,
+		      "a ring was not ended, or not taken up");
+		bon(&c, &old);
+		c.answer = scripted;
+		c.answer_ctx = &old_text;
+		CHECK(fzn_rpc_ring_start(&c, key_hex, NULL) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && strstr(c.error, "from before"),
+		      "a node from before was not said to be one");
+		on(&c, &words);
+		memset(&ring_last, 0, sizeof(ring_last));
+		CHECK(fzn_rpc_ring_list(&c, machines_ring, NULL) == FZN_RPC_OK && !strcmp(words.asked[0], "list ring 0")
+		              && ring_last.state == FZN_RPC_RING_UNREACHED && !ring_last.here && ring_last.lost && ring_last.placed
+		              && ring_last.lat_e7 == 593293000 && ring_last.lon_e7 == -180686000 && ring_last.at_s == 77u
+		              && !strcmp(ring_last.name, "ann's phone"),
+		      "what rings was not read of a node asked in words");
+		CHECK(fzn_rpc_ring_start(&c, key_hex, &ring) == FZN_RPC_OK && !strncmp(words.asked[1], "add ring ", 9)
+		              && ring.here && ring.state == FZN_RPC_RING_TOLD && ring.left_s == 120u && !ring.lost && !ring.placed
+		              && !ring.name[0],
+		      "a row with nothing held did not read");
+		CHECK(fzn_rpc_ring_start(&c, "ab12", NULL) != FZN_RPC_OK, "a key cut short was asked");
+		/* THE NUMBERS ARE THE NODE'S. */
+		CHECK(FZN_RPC_RING_ASKING == (int)FZN_RING_ASKING && FZN_RPC_RING_RINGS == (int)FZN_RING_RINGS
+		              && FZN_RPC_RING_SILENT == (int)FZN_RING_SILENT && FZN_RPC_RING_ENDED == (int)FZN_RING_ENDED
+		              && FZN_RPC_RING_UNREACHED == (int)FZN_RING_UNREACHED && FZN_RING_STATES == FZN_RING_UNREACHED + 1,
+		      "the states of a ring are numbered otherwise here than in the node");
+	}
 
 	if (fzn_machines_local_hostup_row_build(row, sizeof(row), (const uint8_t *)h16, (const uint8_t *)"fedcba9876543210",
 	                                        (const uint8_t *)"backup", 6u, 100u, 60u, 0u, 160u, &row_len)

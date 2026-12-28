@@ -110234,3 +110234,82 @@ finger's sizes (`fzn_test_touch`).
 
 **Left, qtkit's:** `qtkit_exec_menu` goes on asking where the widget it is for is gone, and runs what is then
 chosen. `fzn_menu_exec` gives a view of ours null for it (sec 2182), so nothing of ours is done.
+
+## 2183. A device of one's own is made to ring, so that it is found, 2026-12-28 {#ring-own-device}
+
+Status:  settled 2026-12-28
+Decides: ring-own-device
+
+**Why.** The commonest loss is a phone under a cushion. Beside it stood where a device was last (secs
+1093, 1109) and marking one lost (sec 1831), and nothing that finds one in the same house.
+
+**What.** `host-ring --host MACHINE`, or **Make it ring** in a machine's menu (`gui/estate_tree`).
+Every program of that machine is asked, over the calls of other hosts' procedures (sec 853): a new
+procedure, `ring`, answered with how it stands. It rings for two minutes at the most, and is ended by
+one large button at the device or from the one that asked.
+
+- **What is said is what is true.** The daemon sounds nothing: it tells its programs `event ring KEY`,
+  and one that shows it says `set ring sounds` or `set ring shown`, again every five seconds. Only
+  then does the one who asked read that it rings, or that its screen shows it and makes no sound.
+  With no such program in eight seconds the answer is that **nothing there can sound**: a server's.
+- **Asked again and again, never told.** The one who asks learns by asking, each few seconds, that it
+  rings, that somebody ended it there, or that its time is out. So the device keeps nobody's address,
+  and a request that comes twice, late, or after its end rings nothing anew: each ring has an id.
+- **Not reached**, it is asked every ten seconds for five minutes, then given up, and both are said.
+- **A machine of several programs** is said to ring where one does; ended on one, the others are told.
+- **An older fuzznet** has no such procedure, and says that itself: "update it first".
+
+**Who may.** The estate's own devices and nobody else: a visitor's and an app's call is refused. By a
+permission of its own, as each procedure has: `remote/permit/ring`, and by the estate's rules at the
+level *use* (secs 1854-1862), as a switch is. **A device marked lost here, or taken out, makes nothing
+ring here**, since it is no member. **It is itself made to ring all the same**: that is when it is
+looked for. Every other word to it has ended, so the asking opens a way for that one call, and says
+nothing on it but this. Where it was last is said beside it if its position is held here.
+
+**Counted as a caller's rings are** (sec 1074), by the same three settings, for each device that
+asks: ten at once, one more a minute. A second request for one ring is not another.
+
+**At the device**, `gui/ring_here`: a view over every page of the window given it, saying which of
+one's devices asks, with **Stop ringing** a phone's width across and four lines high. Its sound is two notes by
+turns through the default output; or the host's, by `on_sound`. The button ends the sound at once,
+also where the node refuses or is gone, and says so.
+
+**What a program on Android has to do**, since a phone on silent is Android's matter and not Qt's:
+
+- keep the node running while the app is not open, as for a call, and take `event ring`; then show a
+  notification of high importance with a full-screen intent (`USE_FULL_SCREEN_INTENT`; from Android
+  14 the person may have to allow it), which turns the screen on and opens the window with this view;
+- give the view its sound by `on_sound`: a `MediaPlayer` or `Ringtone` with `AudioAttributes` of
+  `USAGE_ALARM`, looped. An alarm is heard with the ringer on silent. In *Do Not Disturb* it is where
+  the person lets alarms through, which is how Android comes. Answer true only once it plays;
+- set the alarm stream's volume to its highest while it rings, and back after: at nothing it is
+  silent, and answering true would be untrue;
+- a second action on the notification, "Stop ringing", which calls `fzn_ring_here::end()`.
+
+*Rejected:* **a call to oneself.** A call is answered, missed and listed in a history, and goes by the
+ringer a phone on silent has switched off. **A message carried by the round**: it comes when a round
+does, and one marked lost has none. **The daemon playing the sound**: it links no sound library, and on
+a phone may not. **Beside the device on the map**: the map lists the people who share a position
+(`gui/location_view`), and one's own devices are not on it.
+
+**Measured** (three daemons on one machine, the NAS at a load of about 90): the device's programs told
+within 53 ms of the asking; with none there that sounds, said so after 8.3 s; the one that asked
+too often refused at the eleventh ring. The view's sound was heard by nobody, by order: that the two
+notes are loud enough across a room, and that a phone on silent sounds, is for a person to try.
+
+**Tests:** `ring_test` (each end's decisions, the clock given), `rpc_test` (the messages, and the
+words of a node asked in words), `ring_here_test` (over the page at 320 and 1000 px, a page shown
+since beneath it; told every fifth second; ended from both ends; the node refusing, and gone),
+`estate_tree_test` (each answer in its words; not offered for the device in hand), and `live_ring`:
+three daemons, phases a to g, and h with a fuzznetd of before. Nothing in them opens a sound
+device. Sabotage, each caught: `ring-asked-again-rings-anew`, `ring-never-ends-by-itself`,
+`ring-longer-than-its-time`, `ring-silent-said-to-ring`, `ring-program-gone-still-sounds`,
+`ring-stopped-by-another`, `ring-one-silence-is-gone`, `ring-never-given-up`,
+`ring-ended-on-one-alone`, `ring-silent-speaks-for-all`, `ring-lost-one-not-asked`,
+`ring-uncounted`, `ring-programs-untold`, `ring-older-asked-on`, `rpc-ring-older-node-unsaid`,
+`gui-ring-here-page-over-it`, `gui-ring-here-says-once`, `gui-ring-here-says-it-sounds`,
+`gui-ring-here-refused-sounds-on`, `gui-ring-here-node-gone`, `gui-ring-here-of-others`,
+`gui-estate-rings-itself`, `gui-estate-ring-not-read-again`, `gui-estate-ring-place-unsaid`.
+
+**Left:** a device reached only through a relay was not tried. `gui/hosts_view`, the other list of
+one's devices, does not offer it. On Android nothing shows it until its program does the above.

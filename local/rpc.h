@@ -519,6 +519,44 @@ typedef struct fzn_rpc_lost {
 	int keeps_nothing; /* none of what it did counts here */
 } fzn_rpc_lost_t;
 int fzn_rpc_lost_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_lost_t *l), void *ctx);
+
+/* A DEVICE OF THIS USER'S MADE TO RING, so that it is found (fuzznet sec 2183): `key`, one of its
+ * hosts' 64 hex digits, and every program of that machine asked with it. It rings two minutes at
+ * the most; one not reached is asked again for five. What comes of it is told by `event ring KEY`
+ * and read by `fzn_rpc_ring_list`. A node from before this says FZN_RPC_ERR_UNKNOWN_MSG_TYPE.
+ *
+ * STATES, as node/ring.h numbers them. Those from ENDED on are the last of a ring. */
+#define FZN_RPC_RING_ASKING 1     /* not reached yet, or no longer: asked again */
+#define FZN_RPC_RING_TOLD 2       /* reached; no program there has taken it up yet */
+#define FZN_RPC_RING_SHOWN 3      /* a program there shows it and cannot sound */
+#define FZN_RPC_RING_RINGS 4      /* it sounds */
+#define FZN_RPC_RING_SILENT 5     /* nothing there can sound */
+#define FZN_RPC_RING_ENDED 6      /* ended by somebody at the device */
+#define FZN_RPC_RING_OVER 7       /* it rang its time out */
+#define FZN_RPC_RING_STOPPED 8    /* ended by the one who asked */
+#define FZN_RPC_RING_BUSY 9       /* asked too often: refused */
+#define FZN_RPC_RING_DENIED 10    /* it lets this device make it ring no more */
+#define FZN_RPC_RING_OLDER 11     /* a fuzznet from before this */
+#define FZN_RPC_RING_UNREACHED 12 /* never reached, and given up */
+typedef struct fzn_rpc_ring {
+	char key[65];
+	int here;        /* 1: `key` makes this device ring; 0: this one asks `key` to */
+	int state;       /* FZN_RPC_RING_ */
+	unsigned left_s; /* it still rings */
+	int lost;        /* `key` is marked lost here */
+	int placed;      /* a position of it is held: the three below */
+	int32_t lat_e7, lon_e7;
+	uint64_t at_s;
+	char name[257]; /* its own name, empty for none */
+} fzn_rpc_ring_t;
+int fzn_rpc_ring_start(fzn_rpc_t *c, const char *key, fzn_rpc_ring_t *out);
+int fzn_rpc_ring_stop(fzn_rpc_t *c, const char *key);
+int fzn_rpc_ring_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_ring_t *r), void *ctx);
+/* AND AT THE DEVICE THAT RINGS: ended by its person, whoever asks; and said by a program there that
+ * has it, `sounds` 1 where it makes a noise and 0 where it only shows it, when it begins and again
+ * every few seconds: what the device that asks is told is this, and nothing else. */
+int fzn_rpc_ring_end(fzn_rpc_t *c);
+int fzn_rpc_ring_take(fzn_rpc_t *c, int sounds);
 /* EVERY HOLD, page by page, each to `each`. */
 int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h), void *ctx);
 

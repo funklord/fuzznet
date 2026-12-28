@@ -1,0 +1,188 @@
+/*
+ * ring_here_test -- this device looked for by another of its person's, sec 2183, against a scripted
+ * node: over the page and as large as it, by whom, the node told that it sounds or that it only
+ * shows it, ended by the one button and by the asking device, the sound ended whatever the node
+ * answers. Nothing here opens a sound device.
+ */
+#include "../audio_device.h"
+#include "../contrast.h"
+#include "../ring_here.h"
+#include "shot.h"
+
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QImage>
+#include <QLabel>
+#include <QPushButton>
+#include <QStringList>
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, failures;
+
+#define CHECK(cond, what)                                                                      \
+	do {                                                                                   \
+		checks++;                                                                      \
+		if (!(cond)) {                                                                 \
+			failures++;                                                            \
+			fprintf(stderr, "  FAIL ring_here_test.cpp:%d: %s\n", __LINE__, what); \
+		}                                                                              \
+	} while (0)
+
+#define LAPTOP "aaaaaaaaaaaaaaaa000000000000000000000000000000000000000000000001"
+#define TABLET "bbbbbbbbbbbbbbbb000000000000000000000000000000000000000000000002"
+
+static const char *rows = "0 0 0";
+static int silent, refuse;
+static QStringList told;
+
+static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	if (silent)
+		return 0;
+	if (!strcmp(line, "list ring 0"))
+		return (size_t)snprintf(reply, cap, "ok %s\n", rows);
+	told << QString::fromLatin1(line);
+	if (!strcmp(line, "remove ring here") && refuse)
+		return (size_t)snprintf(reply, cap, "error the store does not write\n");
+	if (!strcmp(line, "remove ring here"))
+		rows = "0 0 0";
+	return (size_t)snprintf(reply, cap, "ok 1\n");
+}
+
+int main(int argc, char **argv)
+{
+	qputenv("QT_QPA_PLATFORM", "offscreen");
+	QApplication app(argc, argv);
+
+	fzn_audio_no_devices = true;
+	QWidget window;
+	QStringList log, notices;
+	int sounds = 0;
+	bool can_sound = true;
+
+	window.resize(320, 640);
+	auto *page = new QPushButton(QStringLiteral("a page"), &window);
+	page->setGeometry(0, 0, 320, 640);
+	fzn_ring_here here(node, nullptr, &window);
+	auto *end = here.findChild<QPushButton *>(QStringLiteral("ring_here_end"));
+	here.on_sound([&](bool on) {
+		sounds += on ? 1 : -1;
+		return can_sound;
+	});
+	here.on_log([&](const QString &line) { log << line; });
+	here.on_ringing([&](bool on, const QString &who) { notices << (on ? "on " : "off ") + who; });
+	window.show();
+	app.processEvents();
+
+	CHECK(here.refresh() && !here.isVisible() && !here.ringing() && told.isEmpty(), "shown with nothing asking");
+	/* ONE THIS DEVICE ASKS, and one that has ended, are not this device's ringing. */
+	rows = "0 2 0 there," TABLET ",rings,90,-,-,-,0,tablet here," LAPTOP ",ended,0,-,-,-,0,laptop";
+	CHECK(here.refresh() && !here.isVisible(), "shown for another's ringing, or one that ended");
+
+	rows = "0 1 0 here," LAPTOP ",told,113,-,-,-,0,Ana%27s%20laptop";
+	CHECK(here.refresh() && here.isVisible() && here.ringing() && here.sounding() && sounds == 1, "it did not ring");
+	CHECK(here.said() == "Ana's laptop is looking for this device. It ends by itself in 113 s.",
+	      qPrintable("said: " + here.said()));
+	CHECK(told == QStringList("set ring sounds") && notices == QStringList("on Ana's laptop") && log.size() == 1,
+	      "the node was not told that it sounds, or the host that it rings");
+	CHECK(here.geometry() == window.rect() && window.childAt(160, 20) != page, "the page is not covered whole");
+	CHECK(end && end->isVisible() && end->height() >= 60 && end->hasFocus() && end->width() > 240,
+	      "the button is not large, or not what Enter presses");
+	/* AS IT IS DRAWN, at its top and its foot: a style may shade what its sheet names. */
+	{
+		const QImage drawn = end->grab().toImage();
+		for (const int y : { 8, drawn.height() / 2, drawn.height() - 9 })
+			CHECK(fzn_contrast(drawn.pixelColor(12, y), Qt::white) >= FZN_CONTRAST_LEAST, "the button's words do not read");
+	}
+	for (QWidget *w : here.findChildren<QWidget *>())
+		CHECK(!w->isVisible() || (w->geometry().right() < 320 && w->geometry().bottom() < 640), "a part of it is cut at 320");
+	CHECK(here.minimumSizeHint().width() <= 320, "it wants more than 320");
+	/* AT A DESKTOP'S SIZE, and a page made since. */
+	window.resize(1000, 700);
+	auto *later = new QWidget(&window);
+	later->setGeometry(0, 0, 1000, 700);
+	later->show();
+	QElapsedTimer t;
+	t.start();
+	while (t.elapsed() < 2000 && !(here.geometry() == window.rect() && here.isAncestorOf(window.childAt(500, 350) ? window.childAt(500, 350) : later)))
+		app.processEvents(QEventLoop::AllEvents, 20);
+	CHECK(here.geometry() == window.rect(), "it did not grow with the window");
+	{
+		QWidget *top = window.childAt(500, 20);
+		CHECK(top == &here || here.isAncestorOf(top), "a page shown since is over it");
+	}
+	CHECK(end->width() <= 480 && qAbs(end->geometry().center().x() - 500) <= 2, "the button is a bar across a desktop's width");
+	/* AS A PERSON SEES IT, at both widths: not fzn_test_shot, whose rule of small buttons this one
+	 * breaks on purpose. */
+	if (getenv("FZN_SHOT_DIR")) {
+		const QString dir = QString::fromLocal8Bit(qgetenv("FZN_SHOT_DIR"));
+
+		(void)window.grab().save(dir + "/ring_here-wide.png");
+		window.resize(320, 640);
+		app.processEvents();
+		here.setGeometry(window.rect());
+		(void)window.grab().save(dir + "/ring_here-320.png");
+		window.resize(1000, 700);
+		app.processEvents();
+	}
+	/* TOLD AGAIN while it lasts, each fifth second. */
+	told.clear();
+	for (int i = 0; i < 10; i++)
+		(void)here.refresh();
+	CHECK(told == QStringList({ "set ring sounds", "set ring sounds" }), qPrintable("told " + told.join(", ")));
+	CHECK(sounds == 1, "the sound was begun again");
+	/* TWO ASK. */
+	rows = "0 2 0 here," LAPTOP ",rings,80,-,-,-,0,laptop here," TABLET ",rings,120,-,-,-,0,-";
+	CHECK(here.refresh() && here.said() == "laptop and bbbbbbbbbbbbbbbb are looking for this device. It ends by itself in 2 min.",
+	      qPrintable("two: " + here.said()));
+
+	/* ENDED FROM THE ASKING DEVICE. */
+	rows = "0 0 0";
+	CHECK(here.refresh() && !here.isVisible() && sounds == 0 && notices.last().startsWith("off "), "it rings on, though nobody asks");
+
+	/* ENDED BY THE BUTTON, still at once though the node refuses. */
+	told.clear();
+	rows = "0 1 0 here," LAPTOP ",told,120,-,-,-,0,laptop";
+	refuse = 1;
+	(void)here.refresh();
+	end->click();
+	CHECK(sounds == 0 && !here.sounding() && here.isVisible() && here.said().contains("was not told"),
+	      qPrintable("a refusal is not said, or it sounds on: " + here.said()));
+	told.clear();
+	for (int i = 0; i < 5; i++)
+		(void)here.refresh();
+	CHECK(told == QStringList("set ring shown") && sounds == 0, "quiet, and the node still told that it sounds");
+	refuse = 0;
+	end->click();
+	CHECK(!here.isVisible() && !here.ringing() && sounds == 0, "the button did not end it");
+
+	/* NOTHING HERE CAN SOUND: shown, and said to be no more than that. */
+	can_sound = false;
+	told.clear();
+	rows = "0 1 0 here," LAPTOP ",told,120,-,-,-,0,laptop";
+	CHECK(here.refresh() && here.isVisible() && !here.sounding() && told == QStringList("set ring shown"), "said to sound, and does not");
+	/* THE NODE GONE: it stops when its time is over all the same, by its own second hand. */
+	rows = "0 1 0 here," LAPTOP ",told,2,-,-,-,0,laptop";
+	(void)here.refresh();
+	silent = 1;
+	CHECK(!here.refresh() && here.isVisible(), "a node that does not answer ended it at once");
+	t.restart();
+	while (t.elapsed() < 6000 && here.isVisible())
+		app.processEvents(QEventLoop::AllEvents, 50);
+	CHECK(!here.isVisible(), "it stands for ever once the node is gone");
+	silent = 0;
+
+	/* ITS OWN SOUND, with no device to open: not said to sound. */
+	{
+		fzn_ring_here own(node, nullptr, nullptr);
+
+		rows = "0 1 0 here," LAPTOP ",told,120,-,-,-,0,laptop";
+		told.clear();
+		CHECK(own.refresh() && !own.sounding() && told == QStringList("set ring shown"), "a test opened a sound device");
+	}
+	printf("ring_here_test: %d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}
