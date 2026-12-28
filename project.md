@@ -111493,8 +111493,7 @@ never gets them. **A hash of the last line in each request**: a change on the wi
 **Left.** **What the device itself wrote after the copy** comes back to it sealed, for it to hand on, and is not
 shown in its own conversation unless another of its person's devices has it: a person with one device sees the
 answers and not what they answered. **A member that can ask this host and never be asked**, being the only one
-that holds the older lines, is not checked. **A member can still say any number of ANOTHER host's line** (an
-older gap): whoever takes one at 2^32 takes no more from that host.
+that holds the older lines, is not checked. What a member says of ANOTHER host's lines is sec 2203.
 
 ## 2205. A person's files across their machines, walked, 2026-12-28 {#files-walked}
 
