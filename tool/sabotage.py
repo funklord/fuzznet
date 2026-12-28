@@ -41227,6 +41227,13 @@ SABOTAGES = [
 		"\terr = fzn_messages_let_go",
 		"this user's group line cannot be let go by the id a listing gives; node messages_test -- sec 2158",
 	),
+	(
+		'read-by-when-deleted-moves',
+		'messages/messages.c',
+		'\n\t\t    || entry_let_go(m, conversation, &e) || !stored_load(',
+		'\n\t\t    || !stored_load(',
+		'a line this user deleted is taken for one read later, and who read the last is said later; messages_test -- sec 2157',
+	),
 ]
 
 

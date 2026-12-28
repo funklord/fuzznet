@@ -108490,7 +108490,7 @@ drop the oldest by a design written beside them.
 | admins, above | 1024 | each vote is checked against each admin, so a log full of made-up admins would cost every check; said once, at error |
 | programs whose logs one round tends | 32 | our own programs, a dozen; now said once |
 | contact requests, LAN offers, strangers' tables | 16 to 4096 | outsiders fill them: the bound is the defence |
-| readers of a line | 32 | the oldest gives way (`messages/`; the read lists' own piece) |
+| readers of a line | 170 | the longest silent gives way and is counted as not known (sec 2157) |
 | a user's logins, in the views and `fuzznet` | 1024, 4096 | one person's estate; not reached |
 | spare keys, door grants | 8, 32, 64 | what a setting's 256 bytes, or a drawer of paper, holds |
 | files fetched at once, jobs shown, duplicates' holders, sibling lists | 8 to 32 | refused busy, or the count said beside the few |
@@ -108621,7 +108621,8 @@ told, on its own clock, so what can be said is *by when*: it was told then, and 
 a little before. Two rules keep that from misleading:
 
 - one who reads on through others' lines keeps the time of the mark that passed this user's last
-  line; the next line of this user's that they read moves it, and a reaction is no line.
+  line; the next line of this user's that they read moves it, and a reaction is no line,
+  nor is one this user has deleted since, or that has faded (secs 2158 to 2160).
 - a line they have read a later one of this user's after is said as read, with no time: the host
   keeps one time for a person, not one for each line. Nor is a time said that is before the line.
 
@@ -108642,7 +108643,7 @@ carried to the other device, rebuilt, the old row read), `node/test/messages_tes
 `conversation_view_test` (the list at 320 px, a reaction taken back, both menus),
 `live_group_reading` b (three hosts: B named by when, one of whom nothing is known, B's reaction,
 and a line to B alone before and after). Sabotage, each built and run by hand:
-`read-by-when-moves-on`, `read-by-when-reaction-moves`, `readers-old-row-lost`, `line-people-later-line-timed`,
+`read-by-when-moves-on`, `read-by-when-reaction-moves`, `read-by-when-deleted-moves`, `readers-old-row-lost`, `line-people-later-line-timed`,
 `line-people-silent-unsaid`, `line-people-taken-back-shown`.
 
 **Left:** the line asked about is found by going back from the newest, a hundred lines at a time, so

@@ -3414,6 +3414,15 @@ static void test_by_when_a_line_was_read(void)
 		              && fzn_messages_readers(&A.m, group, r) == 1u && r[0].stime == at + 560u && r[0].told == first,
 		      "a reaction of this user's was taken for a line read later");
 	}
+	{
+		uint8_t gone[FZN_MESSAGE_ID_LEN];
+
+		memset(gone, 0x03, sizeof(gone));
+		CHECK(own_line_at(group, 0x03, at + 580u) && fzn_messages_let_go(&A.m, group, FZN_MESSAGE_OUT, gone) == FZN_MESSAGES_OK
+		              && fzn_messages_member_seen(&A.m, group, member, at + 590u) == FZN_MESSAGES_OK
+		              && fzn_messages_readers(&A.m, group, r) == 1u && r[0].stime == at + 590u && r[0].told == first,
+		      "a line of this user's let go was taken for one read later");
+	}
 	CHECK(own_line_at(group, 0x02, at + 600u) && fzn_messages_member_seen(&A.m, group, member, at + 600u) == FZN_MESSAGES_OK
 	              && fzn_messages_readers(&A.m, group, r) == 1u && r[0].told > first + 3000000u,
 	      "a member's reading of a later line was said with the time of an earlier");

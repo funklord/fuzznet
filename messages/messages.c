@@ -2262,7 +2262,8 @@ static int set_read(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LE
 /* WHEN A READING NOW AT `stime`, told at `now`, IS SAID TO HAVE BEEN TOLD, sec
  * 2157: `was`, kept from one at `before`, while it passes no line of this user's
  * besides -- somebody who goes on reading the others read this user's no later
- * for that, nor is a reaction of this user's a line -- and else now. The newest lines alone looked through: past them it
+ * for that, nor is a reaction of this user's a line, nor one let go, which nobody
+ * asks after -- and else now. The newest lines alone looked through: past them it
  * is now, by when they had read it too. */
 static int folded(const fzn_messages_t *m, const entry_t *e);
 
@@ -2278,7 +2279,7 @@ static uint64_t told_when(const fzn_messages_t *m, const uint8_t conversation[FZ
 		return now;
 	for (i = count_of(m, conversation); i > 0u && walked < TOLD_WALK; i--, walked++) {
 		if (!index_entry(m, conversation, i - 1u, &e) || e.direction != FZN_MESSAGE_OUT || folded(m, &e)
-		    || !stored_load(m, e.device, e.seq, buf, &s) || s.stime > stime)
+		    || entry_let_go(m, conversation, &e) || !stored_load(m, e.device, e.seq, buf, &s) || s.stime > stime)
 			continue;
 		return s.stime > before ? now : was;
 	}
