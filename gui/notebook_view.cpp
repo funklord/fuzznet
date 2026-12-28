@@ -1164,17 +1164,20 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			m_draft_title = line < 0 ? was : was.left(line);
 			m_draft_body = line < 0 ? QString() : was.mid(line + 1);
 		}
-		connect(m_title, &QLineEdit::textEdited, this, [this]() {
-			if (m_drafting)
-				m_drafts->edited();
+		m_edits = new fzn_draft_keeper(&m_rpc->c, [this]() { return edit_typed(); }, this,
+		                               [this](const QString &kept) { edit_back(kept); });
+		connect(m_title, &QLineEdit::textEdited, this, [this]() { (m_drafting ? m_drafts : m_edits)->edited(); });
+		connect(m_labels, &QLineEdit::textEdited, this, [this]() {
+			if (!m_drafting)
+				m_edits->edited();
 		});
 		connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
 			if (s == Qt::ApplicationSuspended || s == Qt::ApplicationHidden)
 				save_if_edited();
 		});
 		connect(m_body, &QPlainTextEdit::textChanged, this, [this]() {
-			if (m_drafting && !m_syncing)
-				m_drafts->edited();
+			if (!m_syncing)
+				(m_drafting ? m_drafts : m_edits)->edited();
 			/* LINES SET WHILE THE ROWS SHOW -- a note opened, a refresh --
 			 * are the rows' to show. */
 			if (m_item_type && !m_lines_shown && !m_syncing && rows_stale())
@@ -1644,7 +1647,9 @@ fzn_notebook_view::~fzn_notebook_view()
 {
 	save_if_edited();
 	m_drafts->keep();
+	m_edits->keep();
 	delete m_drafts;
+	delete m_edits;
 	delete m_rpc;
 }
 
@@ -1660,6 +1665,40 @@ void fzn_notebook_view::save_if_edited()
 {
 	if (edited())
 		(void)save();
+}
+
+/* THE VERSION, THE TITLE, THE LABELS, then the text: empty where nothing is
+ * typed that the note does not have. */
+QString fzn_notebook_view::edit_typed() const
+{
+	if (!edited())
+		return QString();
+	const bool text = m_body->isEnabled() && !m_body->isReadOnly();
+	return QStringLiteral("%1\n%2\n%3\n%4")
+	        .arg(QString::fromLatin1(m_seen.toHex()), m_title->text(), m_labels->text(),
+	             text ? m_body->toPlainText() : QString());
+}
+
+/* AN EDIT THE PROGRAM ENDED OVER, back in its note as it was left: a phone
+ * stops a program behind the person, and Save was never pressed. Over the
+ * version it began at, so a change from another device since is kept beside it. */
+void fzn_notebook_view::edit_back(const QString &kept)
+{
+	const QString seen = kept.section(QLatin1Char('\n'), 0, 0), title = kept.section(QLatin1Char('\n'), 1, 1),
+	              labels = kept.section(QLatin1Char('\n'), 2, 2), text = kept.section(QLatin1Char('\n'), 3);
+
+	if (kept.isEmpty() || m_open.isEmpty() || m_read_note != m_open || m_title->isReadOnly())
+		return;
+	m_title->setText(title);
+	if (!m_labels->isReadOnly())
+		m_labels->setText(labels);
+	if (m_body->isEnabled() && !m_body->isReadOnly())
+		m_body->setPlainText(text);
+	if (!edited())
+		return;
+	if (QByteArray::fromHex(seen.toLatin1()).size() == 16)
+		m_seen = QByteArray::fromHex(seen.toLatin1());
+	set_status(tr("What you typed here and had not saved is back. Save keeps it."));
 }
 
 bool fzn_notebook_view::leave_edit()
@@ -2844,6 +2883,14 @@ void fzn_notebook_view::refresh_note()
 	m_title->setReadOnly(!editing || pending);
 	m_labels->setReadOnly(!editing || pending || !have);
 	m_body->setReadOnly(!editing || m_is_list || m_is_mail || pending);
+	/* AN EDIT LEFT UNSAVED COMES BACK the first time the note is read whole. */
+	if (!have) {
+		m_edits_of.clear();
+		(void)m_edits->open(QString());
+	} else if (m_edits_of != m_open && !m_title->isReadOnly() && !pending) {
+		m_edits_of = m_open;
+		edit_back(m_edits->open(QStringLiteral("note/") + m_open));
+	}
 	m_keep_version->setVisible(have && m_open_row >= 0);
 	show_parts(have && m_is_mail && !pending && !shared());
 	show_under(have && m_open_type != FZN_NOTE_TYPE_FOLDER && m_open_type != FZN_NOTE_TYPE_ATTACHMENT);
@@ -3073,6 +3120,12 @@ bool fzn_notebook_view::view_version(int n)
 		refresh_note();
 		return true;
 	}
+	/* NOT OVER AN EDIT, sec 2195: saved, it is a version of its own, and the
+	 * one asked for keeps its number, the list being oldest first. */
+	if (!leave_edit()) {
+		choose(-1);
+		return false;
+	}
 	if (n >= m_versions.size() || !show_version(n)) {
 		say(QStringLiteral("That version could not be read."));
 		return false;
@@ -3220,6 +3273,14 @@ void fzn_notebook_view::refresh_shares()
 
 bool fzn_notebook_view::open_tree(const QString &contact)
 {
+	/* NOT OVER AN EDIT, sec 2195, as open_here: not left, the chooser goes back
+	 * to the notes still shown. */
+	if (!leave_edit()) {
+		m_updating = true;
+		m_trees->setCurrentIndex(m_trees->findData(m_tree));
+		m_updating = false;
+		return false;
+	}
 	m_tree = contact;
 	m_path.clear();
 	m_path_titles.clear();
@@ -3230,6 +3291,8 @@ bool fzn_notebook_view::open_tree(const QString &contact)
 
 bool fzn_notebook_view::descend(const QString &id, const QString &title)
 {
+	if (!leave_edit())
+		return false;
 	m_path << id;
 	m_path_titles << title;
 	m_open.clear();
@@ -3241,7 +3304,7 @@ bool fzn_notebook_view::descend(const QString &id, const QString &title)
 
 bool fzn_notebook_view::ascend()
 {
-	if (m_path.isEmpty())
+	if (m_path.isEmpty() || !leave_edit())
 		return false;
 	m_path.removeLast();
 	m_path_titles.removeLast();
@@ -3400,12 +3463,18 @@ bool fzn_notebook_view::keep_version()
 	return true;
 }
 
+bool fzn_notebook_view::open_afresh(const QString &id)
+{
+	m_read_note.clear();
+	return open_here(id);
+}
+
 bool fzn_notebook_view::open_here(const QString &id, int row)
 {
 	/* NOT OVER AN EDIT, sec 2029: another note opened -- an attachment just
 	 * made, a row chosen -- threw away what was typed in this one. Saved
 	 * first; refused, this one stays, its row chosen again. */
-	if ((id != m_open || row != m_open_row) && !leave_edit()) {
+	if (!leave_edit()) {
 		QListWidgetItem *here = row_of(m_open);
 
 		m_updating = true;
@@ -3469,7 +3538,7 @@ bool fzn_notebook_view::new_note(const QString &title)
 	QString id;
 	QString one_line = QString(title).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || one_line.isEmpty())
+	if (shared() || one_line.isEmpty() || !leave_edit())
 		return false;
 	if (note_add(FZN_NOTE_TYPE_NOTE, one_line, &id) != 1) {
 		fail(QStringLiteral("The note was not made: %1").arg(id));
@@ -3491,7 +3560,7 @@ bool fzn_notebook_view::new_task(const QString &summary)
 	QString id;
 	QString one_line = QString(summary).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || one_line.isEmpty())
+	if (shared() || one_line.isEmpty() || !leave_edit())
 		return false;
 	if (note_add(FZN_NOTE_TYPE_TASK, one_line, &id) != 1) {
 		fail(QStringLiteral("The task was not made: %1").arg(id));
@@ -3513,7 +3582,7 @@ bool fzn_notebook_view::new_event(const QString &summary)
 	QString id;
 	QString one_line = QString(summary).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || one_line.isEmpty())
+	if (shared() || one_line.isEmpty() || !leave_edit())
 		return false;
 	if (note_add(FZN_NOTE_TYPE_EVENT, one_line, &id) != 1) {
 		fail(QStringLiteral("The event was not made: %1").arg(id));
@@ -3545,7 +3614,7 @@ bool fzn_notebook_view::new_person(const QString &name)
 	QString id;
 	QString one_line = QString(name).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || one_line.isEmpty())
+	if (shared() || one_line.isEmpty() || !leave_edit())
 		return false;
 	if (note_add(FZN_NOTE_TYPE_PERSON, one_line, &id) != 1) {
 		fail(QStringLiteral("The entry was not made: %1").arg(id));
@@ -3581,7 +3650,7 @@ bool fzn_notebook_view::new_list(const QString &title)
 	QString id;
 	QString one_line = QString(title).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || one_line.isEmpty())
+	if (shared() || one_line.isEmpty() || !leave_edit())
 		return false;
 	if (note_add(FZN_NOTE_TYPE_LIST, one_line, &id) != 1) {
 		fail(QStringLiteral("The list was not made: %1").arg(id));
@@ -3722,6 +3791,12 @@ bool fzn_notebook_view::save()
 			fail(QStringLiteral("The entry was not saved: %1").arg(why));
 			return false;
 		}
+		/* SAID IN WORDS, sec 2195: the node's own refusal of it is "malformed". */
+		if (m_item_type == FZN_NOTE_TYPE_EVENT && fzn_item_valid(reinterpret_cast<const uint8_t *>(text.constData()), (size_t)text.size())
+		    && !fzn_event_valid(reinterpret_cast<const uint8_t *>(text.constData()), (size_t)text.size())) {
+			fail(tr("The entry was not saved: an event needs a start, the day it is on."));
+			return false;
+		}
 		if (note_text(text, &why, &over) != 1) {
 			fail(QStringLiteral("The text was not saved: %1").arg(why));
 			return false;
@@ -3731,6 +3806,7 @@ bool fzn_notebook_view::save()
 	/* SAVED IS READ, sec 1003: the next refresh has nothing of this to keep. */
 	if (!title.isEmpty())
 		m_title_read = m_title->text();
+	m_edits->keep();
 	refresh_list();
 	/* KEPT BESIDE ANOTHER DEVICE'S CHANGE, sec 2011: the save was over a
 	 * version since changed there, so both are listed, said. */
@@ -3754,7 +3830,8 @@ bool fzn_notebook_view::trash()
 	const fzn_rpc_note_at which = { m_open_row, nullptr };
 	const bool version = m_open_row >= 0;
 
-	if (shared() || m_open.isEmpty())
+	/* WITH WHAT WAS TYPED, sec 2195: a note taken back has its last words. */
+	if (shared() || m_open.isEmpty() || !leave_edit())
 		return false;
 	if (note_set(m_open, FZN_RPC_NOTE_SET_TRASH, QByteArray(), &why, &which) != 1) {
 		fail(QStringLiteral("Not moved to the trash: %1").arg(why));
@@ -3780,7 +3857,7 @@ bool fzn_notebook_view::restore()
 	const fzn_rpc_note_at which = { m_open_row, nullptr };
 	const bool version = m_open_row >= 0;
 
-	if (shared() || m_open.isEmpty())
+	if (shared() || m_open.isEmpty() || !leave_edit())
 		return false;
 	if (note_set(m_open, FZN_RPC_NOTE_SET_UNTRASH, QByteArray(), &why, &which) != 1) {
 		fail(QStringLiteral("Not restored: %1").arg(why));
@@ -3819,7 +3896,7 @@ bool fzn_notebook_view::empty_trash()
 {
 	fzn_rpc_notes_empty_trash_resp_t out;
 
-	if (shared())
+	if (shared() || !leave_edit())
 		return false;
 	/* THROUGH THE TYPED CLIENT, sec 1220. */
 	if (fzn_rpc_notes_empty_trash(&m_rpc->c, &out) != FZN_RPC_OK) {
@@ -4197,7 +4274,7 @@ bool fzn_notebook_view::archive(bool on)
 {
 	QString why;
 
-	if (shared() || m_open.isEmpty())
+	if (shared() || m_open.isEmpty() || !leave_edit())
 		return false;
 	if (note_set(m_open, on ? FZN_RPC_NOTE_SET_ARCHIVE : FZN_RPC_NOTE_SET_UNARCHIVE, QByteArray(), &why) != 1) {
 		fail(QStringLiteral("Not changed: %1").arg(why));
@@ -4213,6 +4290,11 @@ bool fzn_notebook_view::archive(bool on)
 
 void fzn_notebook_view::show_archived(bool on)
 {
+	/* NOT OVER AN EDIT, sec 2195: the box goes back, the edit still open. */
+	if (on != m_archived && !leave_edit()) {
+		m_show_archived->setChecked(m_archived);
+		return;
+	}
 	m_archived = on;
 	if (m_show_archived->isChecked() != on)
 		m_show_archived->setChecked(on);
@@ -4223,6 +4305,10 @@ void fzn_notebook_view::show_archived(bool on)
 
 void fzn_notebook_view::show_trash(bool on)
 {
+	if (on != m_trash && !leave_edit()) {
+		m_show_trash->setChecked(m_trash);
+		return;
+	}
 	m_trash = on;
 	if (m_show_trash->isChecked() != on)
 		m_show_trash->setChecked(on);

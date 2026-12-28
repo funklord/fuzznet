@@ -662,14 +662,14 @@ static void test_notes_are_made_saved_and_read_back(void)
 		w.findChild<QPlainTextEdit *>()->setPlainText(text);
 		CHECK(w.save(), "a text of several lines, past one request line, is saved");
 		w.findChild<QPlainTextEdit *>()->clear();
-		CHECK(w.open_note(note) && w.body_text() == text, "and reads back whole");
+		CHECK(w.open_afresh(note) && w.body_text() == text, "and reads back whole");
 		/* AND IN ONE BINARY REQUEST, sec 1201: no `get note` asked, the
 		 * same title and text on screen. */
 		w.answer_binary(node_binary, nullptr);
 		w.findChild<QPlainTextEdit *>()->clear();
 		get_note_asked = 0;
 		binary_asked = 0;
-		CHECK(w.open_note(note) && w.body_text() == text && w.title_text() == QStringLiteral("Bread")
+		CHECK(w.open_afresh(note) && w.body_text() == text && w.title_text() == QStringLiteral("Bread")
 		              && !get_note_asked && binary_asked > 0,
 		      "the open note was not read in binary, or `get note` was still asked");
 		w.answer_binary(nullptr, nullptr);
@@ -708,17 +708,17 @@ static void test_an_address_book_entry_is_edited_as_lines(void)
 	w.findChild<QPlainTextEdit *>()->setPlainText(lines);
 	CHECK(w.save(), "its fields are saved");
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+	CHECK(w.open_afresh(entry) && w.body_text() == lines, "and read back as the same lines");
 	w.answer_binary(node_binary, nullptr);
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == lines, "in binary too");
+	CHECK(w.open_afresh(entry) && w.body_text() == lines, "in binary too");
 	w.answer_binary(nullptr, nullptr);
 	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("email: a@b.c\nnot a field at all"));
 	CHECK(!w.save() && w.status().contains(QStringLiteral("line 2")), "a line that is no field stops the save, named");
 	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("colour: blue"));
 	CHECK(!w.save() && w.status().contains(QStringLiteral("not a kind of field")), "nor is a kind there is not");
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == lines, "and the entry is as it was saved");
+	CHECK(w.open_afresh(entry) && w.body_text() == lines, "and the entry is as it was saved");
 }
 
 /* A CALENDAR EVENT, sec 1628: made on today's date, its fields edited as
@@ -739,17 +739,17 @@ static void test_an_event_is_made_and_edited_as_lines(void)
 	w.findChild<QPlainTextEdit *>()->setPlainText(lines);
 	CHECK(w.save(), "its start, place and rule are saved");
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+	CHECK(w.open_afresh(entry) && w.body_text() == lines, "and read back as the same lines");
 	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("location: nowhere"));
 	CHECK(!w.save(), "an event with no start is not saved");
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == lines, "and the event is as it was");
+	CHECK(w.open_afresh(entry) && w.body_text() == lines, "and the event is as it was");
 	/* ON A DAY CHOSEN, sec 1682: the calendar's New event on this day. */
 	CHECK(w.new_event(QStringLiteral("Party"), QDate(2030, 3, 9)) && w.title_text() == QStringLiteral("Party"),
 	      "an event made on a day chosen");
 	entry = w.open_id();
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == QStringLiteral("start: 20300309"), "and saved on that day, all day");
+	CHECK(w.open_afresh(entry) && w.body_text() == QStringLiteral("start: 20300309"), "and saved on that day, all day");
 	CHECK(!w.new_event(QStringLiteral("Nothing"), QDate()), "an event on no day is not made");
 }
 
@@ -770,7 +770,7 @@ static void test_a_task_is_made_and_edited_as_lines(void)
 	w.findChild<QPlainTextEdit *>()->setPlainText(lines);
 	CHECK(w.save(), "its due day, priority and words are saved");
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && w.body_text() == lines, "and read back as the same lines");
+	CHECK(w.open_afresh(entry) && w.body_text() == lines, "and read back as the same lines");
 }
 
 /* AN ITEM's FIELDS AS ROWS, sec 1634: a field added by its kind's name,
@@ -814,7 +814,7 @@ static void test_an_entry_is_edited_as_rows(void)
 	CHECK(w.body_text() == QStringLiteral("email (work) *: grace@example.org"), "the row written as its line");
 	CHECK(w.save(), "and saved");
 	w.findChild<QPlainTextEdit *>()->clear();
-	CHECK(w.open_note(entry) && (rows = field_rows(w)).size() == 1
+	CHECK(w.open_afresh(entry) && (rows = field_rows(w)).size() == 1
 	              && rows[0]->findChild<QComboBox *>(QStringLiteral("field_kind"))->currentText() == QStringLiteral("email")
 	              && rows[0]->findChild<QLineEdit *>(QStringLiteral("field_value"))->text()
 	                         == QStringLiteral("grace@example.org")
@@ -948,8 +948,15 @@ static void test_an_entrys_fields_as_a_newcomer_meets_them(void)
 		for (QPushButton *b : w.findChildren<QPushButton *>())
 			if (b->text() == QStringLiteral("New note"))
 				made = b;
+		/* AN EVENT ON NO DAY IS NOT LEFT, and says what it lacks. */
+		const QString event = w.open_id();
 		w.show();
 		w.activateWindow();
+		if (made)
+			made->click();
+		CHECK(w.status().contains(QStringLiteral("an event needs a start")) && w.open_id() == event,
+		      "an event with no start is refused without saying so");
+		w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("start: 20260911"));
 		if (made) {
 			made->setFocus();
 			made->click();
@@ -1021,6 +1028,7 @@ static void test_an_events_times_are_chosen(void)
 	CHECK(value->isVisibleTo(&w) && !rows[0]->findChild<QDateEdit *>(QStringLiteral("field_date"))->isVisibleTo(&w),
 	      "a value that is no time is shown to type, the choosers off");
 	/* A TASK's DUE DAY chosen the same way. */
+	(void)w.open_afresh(w.open_id());
 	CHECK(w.new_task(QStringLiteral("Taxes")), "fixture: a task");
 	w.findChild<QPushButton *>(QStringLiteral("add_field"))->click();
 	rows = field_rows(w);
@@ -2671,7 +2679,7 @@ static void test_labels_are_edited_and_shown(void)
 	CHECK(w.listed_texts().contains(QStringLiteral("errands  [to do, home]")),
 	      "and shown in its row, a label with a space kept whole");
 	w.set_labels_text(QString());
-	CHECK(w.open_note(note) && w.labels_text() == QStringLiteral("to do, home"),
+	CHECK(w.open_afresh(note) && w.labels_text() == QStringLiteral("to do, home"),
 	      "opened again, the labels are read back");
 	w.set_labels_text(QString());
 	CHECK(w.save() && w.listed_texts().contains(QStringLiteral("errands")),
@@ -2683,7 +2691,7 @@ static void test_labels_are_edited_and_shown(void)
 	CHECK(w.save() && w.listed_texts().contains(QStringLiteral("errands  [Team,s, Work]")),
 	      "a typed \\, saved as a comma inside one label");
 	w.set_labels_text(QString());
-	CHECK(w.open_note(note) && w.labels_text() == QStringLiteral("Team\\,s, Work"),
+	CHECK(w.open_afresh(note) && w.labels_text() == QStringLiteral("Team\\,s, Work"),
 	      "opened again, the comma shown escaped");
 	w.set_labels_text(w.labels_text() + QStringLiteral(", home"));
 	CHECK(w.save() && w.listed_texts().contains(QStringLiteral("errands  [Team,s, Work, home]")),
@@ -2821,6 +2829,7 @@ static void test_a_save_says_what_it_saw(void)
 	              && seen.size() == 32 && QString::fromLatin1(reply).trimmed() == QStringLiteral("ok ") + seen,
 	      "the version read was not the node's");
 	w.findChild<QLineEdit *>(QStringLiteral("note_title"))->setText(QStringLiteral("Memo, read"));
+	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("and its text"));
 	last_set[0] = '\0';
 	sets_unseen = 0;
 	{
@@ -3472,6 +3481,96 @@ static void test_another_note_opened_over_an_edit_saves_it(void)
 	      "another note opened over an edit lost what was typed");
 }
 
+/* EVERY WAY OUT OF A NOTE KEEPS WHAT WAS TYPED IN IT, sec 2195: the trash and
+ * the archive took the note as it was before, and a new one, the trash shown or
+ * a folder entered closed it over the edit, unsaid. */
+static void test_no_way_out_of_a_note_loses_what_was_typed(void)
+{
+	static const char *const WAYS[] = { "trash", "archive", "show trash", "show archive", "new note", "new list",
+		                            "new task", "new event", "new person", "a folder", "up", "whose notes",
+		                            "an earlier version" };
+	QString folder;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *body = w.findChild<QPlainTextEdit *>();
+
+	CHECK(body && w.new_folder(QStringLiteral("Folder")), "fixture: the text, and a folder");
+	if (!body)
+		return;
+	folder = w.listed_ids().value(0);
+	for (size_t i = 0; i < sizeof(WAYS) / sizeof(WAYS[0]); i++) {
+		const QString way = QString::fromLatin1(WAYS[i]), want = QStringLiteral("typed before ") + way;
+		char what[96];
+
+		if (way == QStringLiteral("up"))
+			CHECK(w.descend(folder, QStringLiteral("Folder")), "fixture: in the folder");
+		CHECK(w.new_note(way), "fixture: a note");
+		const QString id = w.open_id();
+		body->setPlainText(QStringLiteral("before"));
+		CHECK(w.save(), "fixture: its first text");
+		body->setPlainText(want);
+		switch (i) {
+		case 0: (void)w.trash(); break;
+		case 1: (void)w.archive(true); break;
+		case 2: w.show_trash(true); w.show_trash(false); break;
+		case 3: w.show_archived(true); w.show_archived(false); break;
+		case 4: (void)w.new_note(QStringLiteral("next")); break;
+		case 5: (void)w.new_list(QStringLiteral("next")); break;
+		case 6: (void)w.new_task(QStringLiteral("next")); break;
+		case 7: (void)w.new_event(QStringLiteral("next")); break;
+		case 8: (void)w.new_person(QStringLiteral("next")); break;
+		case 9: (void)w.descend(folder, QStringLiteral("Folder")); (void)w.ascend(); break;
+		case 10: (void)w.ascend(); break;
+		case 11: (void)w.open_tree(QString()); break;
+		default: (void)w.view_version(0); break;
+		}
+		snprintf(what, sizeof(what), "%s threw away what was typed in the note", WAYS[i]);
+		CHECK(w.open_note(id) && w.body_text() == want, what);
+	}
+}
+
+/* AN EDIT THE PROGRAM DIED OVER IS BACK, sec 2195: a note typed in and the
+ * program stopped, as Android stops one, had only what was last saved. */
+static void test_an_edit_survives_the_program_stopped(void)
+{
+	char reply[4096];
+	QString id;
+
+	setup();
+	draft_rows.clear();
+	/* NEVER ENDED: neither a close nor a leaving saves it. */
+	auto *killed = new fzn_notebook_view(node_ask, nullptr);
+	auto *title = killed->findChild<QLineEdit *>(QStringLiteral("note_title"));
+	auto *body = killed->findChild<QPlainTextEdit *>();
+
+	CHECK(title && body && killed->new_note(QStringLiteral("Letter")), "fixture: a note");
+	id = killed->open_id();
+	body->setPlainText(QStringLiteral("Dear Ada,"));
+	CHECK(killed->save() && draft_rows.isEmpty(), "a note saved is still kept as an edit");
+	title->setText(QStringLiteral("Letter to Ada"));
+	body->setPlainText(QStringLiteral("Dear Ada,\nI am"));
+	QElapsedTimer waited; /* the node's clock here ticks as it is read */
+	for (waited.start(); draft_rows.isEmpty() && waited.elapsed() < 5000;)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+	{
+		fzn_notebook_view w(node_ask, nullptr);
+
+		CHECK(w.open_note(id) && w.title_text() == QStringLiteral("Letter to Ada")
+		              && w.body_text() == QStringLiteral("Dear Ada,\nI am"),
+		      "an edit was gone with the program it was typed in");
+		CHECK(w.status().contains(QStringLiteral("had not saved is back")), "and nothing said it is one");
+		w.refresh();
+		CHECK(w.body_text() == QStringLiteral("Dear Ada,\nI am"), "a refresh threw the edit away");
+		CHECK(w.save() && draft_rows.isEmpty(), "saved, the edit is still kept");
+		CHECK(node_ask(nullptr, ("get note " + id).toUtf8().constData(), reply, sizeof(reply))
+		              && strstr(reply, "Letter%20to%20Ada"),
+		      "the edit brought back was not the one saved");
+	}
+	/* `killed` goes with the process, as the program it stands for does. */
+	draft_rows.clear();
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -3480,6 +3579,8 @@ int main(int argc, char **argv)
 
 	memset(SELF, 0x51, sizeof(SELF));
 	test_files_under_a_note();
+	test_no_way_out_of_a_note_loses_what_was_typed();
+	test_an_edit_survives_the_program_stopped();
 	test_an_empty_notebook_and_a_silent_node_read_differently();
 	test_shared_notes_are_said_where_none_are_ones_own();
 	test_notes_are_made_saved_and_read_back();

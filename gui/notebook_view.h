@@ -143,6 +143,9 @@ public:
 	 * list left where it stood and that said (sec 2036), so that a host
 	 * does not then make something in the folder the list stands at. */
 	bool open_note(const QString &id);
+	/* AS IT IS ON THE NODE, an edit of it not saved left behind: open_note
+	 * saves one first, whichever note is asked for (sec 2195). */
+	bool open_afresh(const QString &id);
 	/* A HOST THAT ANSWERS BINARY ITSELF, sec 1201 -- an in-process node, or
 	 * a test of one -- gives the view's typed client that answer, as the
 	 * typed client's `binary_answer` takes it; null takes it back. */
@@ -451,6 +454,13 @@ private:
 	 * an edit of the open note: that one is saved, as its history keeps what
 	 * was there before. */
 	class fzn_draft_keeper *m_drafts = nullptr;
+	/* AN EDIT OF A NOTE THERE IS, sec 2195, kept by the node under the note's
+	 * id until it is saved: the note's it is open at, and what was typed with
+	 * the version it is over. */
+	class fzn_draft_keeper *m_edits = nullptr;
+	QString m_edits_of;
+	QString edit_typed() const;
+	void edit_back(const QString &kept);
 	void save_if_edited();
 	/* WHETHER THE OPEN NOTE HOLDS WHAT A SAVE WOULD WRITE (sec 2029). */
 	bool edited() const;
