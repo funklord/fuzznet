@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Where one's own devices were last, held on another of them: `make
-livecheck`, sec 2190.
+livecheck`, secs 2190 and 2200.
 
-Three daemons on loopback, each a machine of one user's (the faults build):
-R the first, P and T joined by R's cards. P is told from R to keep its
+Four daemons on loopback, each a machine of one user's (the faults build):
+R the first, P, T and at last U joined by R's cards. P is told from R to keep its
 position; T kept one and keeps none now.
 
     a  nothing asked for: R holds nobody's position, however long it runs
@@ -13,6 +13,11 @@ position; T kept one and keeps none now.
     d  P marked lost on R: its next does not come, unasked or asked; what R
        held of it still stands
     e  `location/follow-own` off: P, found again, is asked no more unasked
+    f  a round's turn cut to one host, and no round to come: one ask reaches
+       P, T and U, those outside the turn one at a time; one marked lost is
+       still not reached
+    g  and followed, each of the three is asked again and again, no round
+       having come
 
 BOUNDED FROM INSIDE: one deadline, each daemon in its own process group, every
 daemon checked gone.
@@ -32,7 +37,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 from live_rpc import binary  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 280.0
+live_trim.DEADLINE = time.monotonic() + 480.0
 
 
 def main(argv):
@@ -45,8 +50,8 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = free_slot(47100, 3, 400, 3)
-	port = {k: str(base + i) for i, k in enumerate("rpt")}
+	base = free_slot(47100, 4, 300, 4)
+	port = {k: str(base + i) for i, k in enumerate("rptu")}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -82,10 +87,15 @@ def main(argv):
 
 		def held():
 			"""Each host of the user's own whose position R holds, and its newest latitude."""
-			got = said("r", "list location 0").split()
-			if got[:1] != ["ok"]:
-				raise failed("R listed %r" % got)
-			own = [w.split(",") for w in got[3:] if w.split(",")[-1] == "-"]
+			own, at = [], 0
+			while True:
+				got = said("r", "list location %d" % at).split()
+				if got[:1] != ["ok"]:
+					raise failed("R listed %r" % got)
+				own += [w.split(",") for w in got[3:] if w.split(",")[-1] == "-"]
+				at += len(got[3:])
+				if not got[3:] or at >= int(got[1]):
+					break
 			return {k: max((r for r in own if key[k].startswith(r[0])), key=lambda r: int(r[5]))[3][:5]
 			        for k in key if [r for r in own if key[k].startswith(r[0])]}
 
@@ -94,13 +104,12 @@ def main(argv):
 			if not got.startswith("ok "):
 				raise failed("%s did not keep its position: %r" % (who, got))
 
-		try:
-			for who in "rpt":
-				os.mkdir(dirs[who])
-				up(who)
-				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who], "ok")
-			key.update({k: said(k, "get identity").split()[1] for k in "rpt"})
-			for who in "pt":
+		def new(who):
+			os.mkdir(dirs[who])
+			up(who)
+			expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who], "ok")
+			key[who] = said(who, "get identity").split()[1]
+			if who != "r":
 				card = said("r", "add peer %s delegable" % said(who, "get prekey").split()[1]).split()
 				path = os.path.join(scratch, "card-" + who)
 				with open(path, "w") as f:
@@ -108,10 +117,16 @@ def main(argv):
 				if card[0] != "ok" or not said(who, "add join " + path).startswith("ok"):
 					raise failed("a: %s did not join by R's card: %r" % (who, card[:1]))
 				until("a: %s never came back as R's" % who, lambda: said(who, "status").startswith("ok "), 30.0)
+
+		def heard(who):
+			return [w for w in said("r", "list sibling").split() if w.startswith(key[who]) and w.split(",")[3] != "-"]
+
+		try:
+			for who in "rpt":
+				new(who)
 			until("a: R holds no address of P or T",
 			      lambda: all(key[k] in said("r", "list sibling") for k in "pt") and key["r"] in said("p", "list sibling"))
-			until("a: P is not heard by R", lambda: all(
-			    [w for w in said("r", "list sibling").split() if w.startswith(key[k]) and w.split(",")[3] != "-"] for k in "pt"))
+			until("a: P is not heard by R", lambda: all(heard(k) for k in "pt"))
 
 			expect(socks["r"], "r", "set setting host=" + key["p"] + " location/enabled on", "ok")
 			until("a: P does not keep its position as R told it",
@@ -166,6 +181,51 @@ def main(argv):
 			binary(socks["r"], b"\x0e\x84")
 			until("e: found again, P is not asked", lambda: held().get("p") == "13.00", 40.0)
 			print("livecheck: e: turned off, only a person asks")
+
+			new("u")
+			for who in "tu":
+				expect(socks[who], who, "set setting host location/enabled on", "ok")
+			until("f: R never heard U, or that T and U keep their position", lambda: heard("u") and all(
+			    said("r", "get setting host=" + key[k] + " location/enabled") == "ok host on" for k in "tu"))
+			if not said("r", "add lost machine " + key["t"]).startswith("ok 1 "):
+				raise failed("f: T was not marked lost")
+			for who, lat in (("p", 30), ("t", 31), ("u", 32)):
+				is_at(who, lat)
+			before = held().get("t")
+			os.environ.update({"FZN_TUNE_PULL_EVERY": "3600", "FZN_TUNE_SIBLINGS_A_ROUND": "1", "FZN_TUNE_STREAM_AWAY": "1"})
+			started["r"].stop()
+			up("r")
+			time.sleep(12.0)
+			binary(socks["r"], b"\x0e\x84")
+			until("f: one ask, and P and U did not both come", lambda: (held().get("p"), held().get("u")) == ("30.00", "32.00"), 40.0)
+			time.sleep(3.0)
+			if held().get("t") != before:
+				raise failed("f: T, marked lost, left R with %r" % held())
+			if not said("r", "remove lost machine " + key["t"]).startswith("ok 1 "):
+				raise failed("f: T was not found")
+			binary(socks["r"], b"\x0e\x84")
+			until("f: found again, T is not asked", lambda: held().get("t") == "31.00", 40.0)
+			print("livecheck: f: one ask reached every device, a turn of one and no round")
+
+			expect(socks["r"], "r", "set setting host location/follow-own on", "ok")
+			for lat in (40, 41):
+				for who in "ptu":
+					is_at(who, lat)
+				until("g: followed, not each came to %d" % lat, lambda: set(held().values()) == {"%d.00" % lat}, 60.0)
+			expect(socks["t"], "t", "set setting host location/enabled off", "ok")
+			until("g: R never heard that T keeps no position", lambda:
+			      said("r", "get setting host=" + key["t"] + " location/enabled") == "ok host off", 40.0)
+			expect(socks["t"], "t", "set setting host location/enabled on", "ok")
+			is_at("t", 42)
+			expect(socks["t"], "t", "set setting host location/enabled off", "ok")
+			for lat in (43, 44):
+				is_at("p", lat)
+				is_at("u", lat)
+				until("g: P and U are followed no more", lambda: held().get("p") == held().get("u") == "%d.00" % lat, 60.0)
+			if held().get("t") != "41.00":
+				raise failed("g: T, which keeps no position, was asked for it: %r" % held())
+			expect(socks["r"], "r", "set setting host location/follow-own off", "ok")
+			print("livecheck: g: followed, each device is asked again in time")
 		finally:
 			for d in started.values():
 				d.stop()

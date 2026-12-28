@@ -14445,8 +14445,8 @@ SABOTAGES = [
 	(
 		"ring-lost-one-not-asked",
 		"node/daemon.c",
-		"\tif (!pt && ring_way(host, &own, at))\n",
-		"\tif (0 && ring_way(host, &own, at))\n",
+		"\tif (!pt && own_way(host, &own, at))\n",
+		"\tif (0 && own_way(host, &own, at))\n",
 		"a device marked lost has no round and is never made to ring; live_ring only -- sec 2183",
 	),
 	(
@@ -14714,6 +14714,34 @@ SABOTAGES = [
 		"\t\t\t\t\tfollow_own_positions(now);\n",
 		"",
 		"a lost phone's last position is held nowhere though its owner turned the asking on; live_places -- sec 2190",
+	),
+	(
+		'fetch-own-a-turn-alone',
+		'node/daemon.c',
+		'\t\t\tstreams_away(f, pulls, npulls, first, now);\n',
+		'\t\t\tstream_fetches[f].over = 1;\n',
+		'a person asking where their devices are is answered for eight of them; live_places -- sec 2200',
+	),
+	(
+		'fetch-own-first-few-alone',
+		'node/daemon.c',
+		'\tstream_fetches[f].over = i >= n;\n',
+		'\tstream_fetches[f].over = 1;\n',
+		'those past the first few outside the turn are never asked where they are; live_places -- sec 2200',
+	),
+	(
+		'fetch-own-asks-the-lost',
+		'node/daemon.c',
+		'\t\tif (fact.out || fact.unlinked || !fact.paired\n',
+		'\t\tif (fact.unlinked || !fact.paired\n',
+		'one marked lost is asked for its position, and sends it, outside the turn; live_places -- sec 2200',
+	),
+	(
+		'follow-own-away-asks-every-host',
+		'node/daemon.c',
+		'\t\tif (stream_fetches[f].standing && !host_keeps_position(hosts[i]))\n\t\t\tcontinue;\n',
+		'',
+		'a server outside the turn is asked for its position every five minutes; live_places -- sec 2200',
 	),
 	(
 		"fetch-own-binary-unanswered",

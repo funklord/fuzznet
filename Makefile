@@ -10175,7 +10175,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A DEVICE MADE TO RING so that it is found, sec 2183.
 	@timeout 720 python3 tool/live_ring.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHERE ONE'S OWN DEVICES WERE LAST, held on another of them, sec 2190.
-	@timeout 300 python3 tool/live_places.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 540 python3 tool/live_places.py $(BUILD_DIR)/faults/fuzznetd
 	@# ONE OF THIS USER'S MACHINES CONFIGURED FROM ANOTHER, sec 1834.
 	@timeout 300 python3 tool/live_at.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_visit.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

@@ -110880,3 +110880,37 @@ contact removed and a group left. Forty-seven sabotage entries, each applied and
    lost one cannot destroy what waits.
 5. **A contact whose clock is wrong** can hold a line, where no other device or contact says otherwise, by as
    much as theirs is behind.
+
+## 2200. A person's ask reaches every device, 2026-12-28 {#past-what-others-hold}
+
+Status:  settled 2026-12-28
+Decides: past-what-others-hold
+
+**Why.** Of an estate past eight, a
+person asking where their devices are was answered by the eight whose turn the round was; where the
+following (sec 2190) and the turns kept step, some were never asked at all.
+
+**What.**
+
+- **An ask of one's own devices goes on past the turn**: the turn's, and then the others 24 at a time by a
+  way opened for the ask, as a ring has it (sec 2183), each few when those before have answered or not. A
+  round that is due goes first. Asked for again meanwhile, it is done once more after, not beside.
+- **Followed, those outside the turn are spread over the five minutes**: 300 devices are thirteen asks of
+  24, one each 23 s. Only those that keep their position and were heard within a day.
+- **One marked lost, taken out or unlinked is not asked**, as before.
+
+*Rejected:* **A bigger turn for a person's ask**: a round's sockets and its time are
+counted for eight.
+
+**Measured.**
+
+- **By a turn of one** (`live_places` f and g, a machine at load 80): one ask reached three devices, and each
+  was followed again and again, with no round to come. Before, one ask reached one, and of two followed one
+  was never asked in 120 s.
+
+**Tests.** `live_places.py` f and g: a turn of one host, one marked lost still not asked, a server not
+followed. Sabotage: `fetch-own-a-turn-alone`,
+`fetch-own-first-few-alone`, `fetch-own-asks-the-lost`, `follow-own-away-asks-every-host`.
+
+**Left.** **A device reached only through an
+introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.

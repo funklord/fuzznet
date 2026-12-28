@@ -32695,6 +32695,9 @@ static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
 #define FZND_STREAM_EVERY_S 2u
 #define FZND_STREAM_ASKERS 32u
 #define FZND_STREAM_FETCHES_MAX 8u
+/* HOW MANY OF THE OWN HOSTS OUTSIDE THE TURN are asked at once, sec 2200: beside the turn's eight,
+ * as many as talk at once. */
+#define FZND_STREAM_AWAY_MAX 24u
 
 static fzn_streams_t node_streams;
 
@@ -32736,6 +32739,12 @@ static struct {
 	uint8_t who[FZN_PUBKEY_LEN]; /* a contact's root, a group's id, or zero: own hosts */
 	int group;
 	int standing; /* own hosts, by `location/follow-own`: those that keep their position alone (sec 2190) */
+	/* EVERY OWN HOST IN TIME, sec 2200: those outside the round's turn are asked a few at a time,
+	 * `from` the next by its place among the siblings, `next_ms` when. BEGUN once those of the
+	 * turn were asked, AGAIN where it was asked for anew meanwhile, OVER once the last was. */
+	int begun, again, over, now;
+	size_t from;
+	uint64_t next_ms;
 } stream_fetches[FZND_STREAM_FETCHES_MAX];
 static size_t n_stream_fetches;
 
@@ -33522,7 +33531,7 @@ static size_t stream_take(const char *name, size_t name_len, const uint8_t *orig
  * stream`). A conversation each, at most FZND_HOST_TALKS_AT_ONCE awaited and
  * the rest begun as those end, so the asks table is never the limit. */
 #define FZND_HOST_TALKS_MAX                                                                   \
-	(FZND_ROUND_TARGETS_MAX + FZN_NODE_RECEIVED_MAX + ct_cap + FZND_GROUP_SHARES_MAX)
+	(FZND_ROUND_TARGETS_MAX + FZND_STREAM_AWAY_MAX + FZN_NODE_RECEIVED_MAX + ct_cap + FZND_GROUP_SHARES_MAX)
 #define FZND_HOST_TALKS_AT_ONCE 32u
 #define FZND_FILE_REFS_REQUEST_MAX (3u + 32u * FZN_BLOB_HASH_LEN)
 #define FZND_HOST_REQUEST_MAX                                                                 \
@@ -33779,6 +33788,7 @@ static void follow_positions(uint64_t now)
 			          && !memcmp(stream_fetches[k].who, ct->contact, FZN_PUBKEY_LEN);
 		if (queued)
 			continue;
+		memset(&stream_fetches[n_stream_fetches], 0, sizeof(stream_fetches[0]));
 		memcpy(stream_fetches[n_stream_fetches].name, "location", 9u);
 		stream_fetches[n_stream_fetches].name_len = 8u;
 		memcpy(stream_fetches[n_stream_fetches].who, ct->contact, FZN_PUBKEY_LEN);
@@ -33789,15 +33799,31 @@ static void follow_positions(uint64_t now)
 	from = (from + i) % ncontact_targets;
 }
 
+static int own_fetch(size_t f)
+{
+	static const uint8_t zero[FZN_PUBKEY_LEN];
+
+	return !stream_fetches[f].group && memcmp(stream_fetches[f].who, zero, FZN_PUBKEY_LEN) == 0;
+}
+
 /* A FETCH OF THIS USER'S OWN HOSTS' `name`, queued for the loop's next turn: NULL, or why not. A
  * rule too heavy and suspended is said to who asks, so a view shows why (sec 2137). */
 static const char *own_fetch_queue(const char *name, size_t name_len, int standing, char *why, size_t cap)
 {
 	uint8_t rule[FZN_RULE_ID_LEN];
 	char label[FZN_RULE_LABEL_MAX + 1u], hex[FZN_RULE_ID_HEX + 1u];
+	size_t f;
 
 	if (!node_streams.store)
 		return "this host keeps no streams";
+	/* ASKED FOR ALREADY, and not done with every device: once more after it, not beside it. */
+	for (f = 0; f < n_stream_fetches; f++)
+		if (own_fetch(f) && stream_fetches[f].standing == standing && stream_fetches[f].name_len == name_len
+		    && memcmp(stream_fetches[f].name, name, name_len) == 0) {
+			if (stream_fetches[f].begun && !standing)
+				stream_fetches[f].again = 1;
+			return NULL;
+		}
 	if (n_stream_fetches == FZND_STREAM_FETCHES_MAX)
 		return "too many fetches waiting";
 	memset(&stream_fetches[n_stream_fetches], 0, sizeof(stream_fetches[0]));
@@ -33814,6 +33840,14 @@ static const char *own_fetch_queue(const char *name, size_t name_len, int standi
 	return NULL;
 }
 
+#define FZND_FOLLOW_OWN_EVERY_S 300u
+/* NOT ONE UNHEARD FOR A DAY, off or put away: a person's ask does ask it. */
+#define FZND_FOLLOW_OWN_HEARD_S 86400u
+static uint64_t follow_own_every(void)
+{
+	return FZN_TUNE("FOLLOW_OWN_EVERY", FZND_FOLLOW_OWN_EVERY_S, 86400u);
+}
+
 /* WHETHER `host` SAYS THAT IT KEEPS ITS POSITION, its own `location/enabled` as this host knows it. */
 static int host_keeps_position(const uint8_t host[FZN_PUBKEY_LEN])
 {
@@ -33826,20 +33860,121 @@ static int host_keeps_position(const uint8_t host[FZN_PUBKEY_LEN])
 	       && fzn_schema_flag(value, len) == 1;
 }
 
+/* THOSE OF THIS USER'S OWN HOSTS OUTSIDE THE ROUND'S TURN, asked for a stream by a way opened for
+ * one ask, sec 2200: a round has eight of an estate, so a person's ask reached eight, and the
+ * positions followed were always asked of the same few where the two kept step. A few at a time,
+ * so that three hundred devices are no storm: a person's ask goes on as fast as each few answer,
+ * a standing one is spread over its period. Closed as the plan settles. */
+static struct {
+	struct pull_target pt;
+	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+} stream_away[FZND_STREAM_AWAY_MAX];
+static size_t n_stream_away;
+
+static int own_way(const uint8_t host[FZN_PUBKEY_LEN], struct pull_target *pt, char at[FZN_NODE_SETTINGS_HOST_MAX + 1u]);
+
+static void streams_away_close(void)
+{
+	size_t i;
+
+	for (i = 0; i < n_stream_away; i++) {
+		if (stream_away[i].pt.fd >= 0)
+			fzn_udp_close(stream_away[i].pt.fd);
+		fzn_wipe(&stream_away[i], sizeof(stream_away[i]));
+	}
+	n_stream_away = 0;
+}
+
+/* THE NEXT FEW for own fetch `f`. `first` where those of the turn were asked beside it. */
+static void streams_away(size_t f, struct pull_target *pulls, size_t npulls, int first, uint64_t now)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const size_t few = (size_t)FZN_TUNE("STREAM_AWAY", FZND_STREAM_AWAY_MAX, FZND_STREAM_AWAY_MAX);
+	const uint64_t now_us = 1000000u * wall_clock();
+	size_t n = 0, i, k, asked = 0;
+
+	/* TURNED OFF ON THE WAY, the rest are not asked. */
+	if (stream_fetches[f].standing && host_flag("location/follow-own") != 1) {
+		stream_fetches[f].over = 1;
+		return;
+	}
+	if (!node_apply.store || siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		n = 0;
+	for (i = stream_fetches[f].from; i < n && asked < few; i++) {
+		struct sibling_fact fact;
+
+		if (memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) == 0)
+			continue;
+		for (k = 0; k < npulls && (pulls[k].gone || pulls[k].fd < 0 || memcmp(pulls[k].pairing.node, hosts[i], FZN_PUBKEY_LEN) != 0); k++)
+			;
+		if (stream_fetches[f].standing && !host_keeps_position(hosts[i]))
+			continue;
+		if (k < npulls) {
+			/* IN THE TURN NOW, and perhaps not when this began. */
+			if (!first && peer_in_estate(&pulls[k]))
+				host_add(&pulls[k], HOST_STREAMS, 1, f, now);
+			continue;
+		}
+		/* AS A ROUND JUDGES IT: none taken out, marked lost, or unlinked. */
+		sibling_fact_of(hosts[i], now, now_us, &fact);
+		if (fact.out || fact.unlinked || !fact.paired
+		    || (stream_fetches[f].standing && (!fact.heard || fact.heard_s > FZND_FOLLOW_OWN_HEARD_S)))
+			continue;
+		for (k = 0; k < n_stream_away && memcmp(stream_away[k].pt.node, hosts[i], FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k == n_stream_away) {
+			if (n_stream_away == FZND_STREAM_AWAY_MAX)
+				break;
+			if (!own_way(hosts[i], &stream_away[k].pt, stream_away[k].host))
+				continue;
+			n_stream_away++;
+		}
+		host_add(&stream_away[k].pt, HOST_STREAMS, 1, f, now);
+		asked++;
+	}
+	stream_fetches[f].from = i;
+	stream_fetches[f].over = i >= n;
+	if (stream_fetches[f].standing)
+		stream_fetches[f].next_ms = mono_ms() + 1000u * follow_own_every() / (n / few + 1u);
+	if (asked)
+		say(FZN_ENTRY_DEBUG, "node/streams", "%zu device(s) outside the round's turn asked for %.*s, %zu of %zu looked at", asked,
+		    (int)stream_fetches[f].name_len, stream_fetches[f].name, i, n);
+}
+
+/* WHETHER A FETCH IS TO BE CARRIED ON NOW: one just asked for is, and the rest of one begun waits
+ * for a round that is due, and for its time. */
+static int streams_due(int round_due)
+{
+	const uint64_t now = mono_ms();
+	size_t f;
+	int any = 0;
+
+	for (f = 0; f < n_stream_fetches; f++) {
+		stream_fetches[f].now = !stream_fetches[f].begun || (!round_due && now >= stream_fetches[f].next_ms);
+		any |= stream_fetches[f].now;
+	}
+	return any;
+}
+
 /* THE OWN DEVICES' POSITIONS FOLLOWED, sec 2190: a phone that is lost and off answers nobody, so
  * where it was is known only to a device that asked before. With `location/follow-own` on, which is
  * a person's to turn on, those that keep their position are asked for it every five minutes: no
  * server, and none that is silent, which a person's own ask does ask. */
-#define FZND_FOLLOW_OWN_EVERY_S 300u
 static void follow_own_positions(uint64_t now)
 {
 	static uint64_t last;
 	char why[96];
 	const char *refused;
+	size_t f;
 
-	if (!node_streams.store || (last && now < last + FZN_TUNE("FOLLOW_OWN_EVERY", FZND_FOLLOW_OWN_EVERY_S, 86400u))
+	if (!node_streams.store || (last && now < last + follow_own_every())
 	    || host_flag("location/follow-own") != 1)
 		return;
+	/* THE ONE BEFORE NOT DONE with every device: the next as soon as it is. */
+	for (f = 0; f < n_stream_fetches; f++)
+		if (stream_fetches[f].standing)
+			return;
 	last = now;
 	if ((refused = own_fetch_queue("location", 8u, 1, why, sizeof(why))) != NULL)
 		say(FZN_ENTRY_DEBUG, "node/streams", "the own devices' positions are not asked for now: %s", refused);
@@ -33852,29 +33987,40 @@ static void streams_start(struct pull_target *pulls, size_t npulls, uint64_t now
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
 	static fzn_group_t *g_room;
 	fzn_group_t *const g = group_room(&g_room);
-	static const uint8_t zero[FZN_PUBKEY_LEN];
 	size_t f, i;
-	if (!g)
-		return;
 
+	streams_begun = 0;
 	n_host_talks = host_talks_begun = 0;
 	streams_asked = streams_taken = 0;
+	/* NONE LEFT DUE where there is no memory, or the loop would come back at once. */
+	if (!g) {
+		say(FZN_ENTRY_ERROR, "node/streams", "no memory to ask for streams: %zu fetch(es) let go", n_stream_fetches);
+		n_stream_fetches = 0;
+		return;
+	}
 	/* THE FETCHES ASKED SO FAR: one asked meanwhile waits for the next. */
 	streams_begun = n_stream_fetches;
 	for (f = 0; f < streams_begun; f++) {
-		if (memcmp(stream_fetches[f].who, zero, FZN_PUBKEY_LEN) == 0) {
+		if (!stream_fetches[f].now)
+			continue;
+		if (own_fetch(f)) {
+			const int first = !stream_fetches[f].begun;
+
+			stream_fetches[f].begun = 1;
 			/* SILENT OR NOT, sec 1060: a fetch is the user's ask, now, and a
 			 * host marked silent stays so until a round hears it -- a minute
 			 * on, where one missed answer had a fetch ask nobody at all, as a
 			 * contact's and a group's hosts never were. A silent one costs a
 			 * wait. */
-			for (i = 0; i < npulls; i++)
+			for (i = 0; first && i < npulls; i++)
 				if (peer_in_estate(&pulls[i])
 				    && (!stream_fetches[f].standing
 				        || (!silent_peer(&pulls[i]) && host_keeps_position(pulls[i].pairing.node))))
 					host_add(&pulls[i], HOST_STREAMS, 1, f, now);
+			streams_away(f, pulls, npulls, first, now);
 			continue;
 		}
+		stream_fetches[f].over = 1;
 		if (stream_fetches[f].group
 		    && fzn_group_log_get(node_apply.store, stream_fetches[f].who, g) == FZN_GROUP_LOG_OK) {
 			for (i = 0; i < ngroup_shares_in; i++)
@@ -33922,10 +34068,17 @@ static void routing_answer(const char *host, const uint8_t *reply, size_t reply_
 
 static void streams_settle(void)
 {
-	/* THOSE CARRIED OUT GONE, any asked meanwhile kept for the next. */
-	memmove(stream_fetches, stream_fetches + streams_begun,
-	        (n_stream_fetches - streams_begun) * sizeof(stream_fetches[0]));
-	n_stream_fetches -= streams_begun;
+	size_t f, kept = 0;
+
+	/* THOSE CARRIED OUT GONE, any asked meanwhile kept for the next, and any with devices left. */
+	for (f = 0; f < n_stream_fetches; f++) {
+		if (stream_fetches[f].over && stream_fetches[f].again)
+			stream_fetches[f].again = stream_fetches[f].over = stream_fetches[f].begun = 0, stream_fetches[f].from = 0;
+		if (!stream_fetches[f].over)
+			stream_fetches[kept++] = stream_fetches[f];
+	}
+	n_stream_fetches = kept;
+	streams_away_close();
 	say(FZN_ENTRY_INFO, "node/streams", "stream fetch: %zu host(s) asked, %zu record(s) taken",
 	    streams_asked, streams_taken);
 }
@@ -35022,6 +35175,7 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 			               : (size_t)snprintf(reply, cap, "ok\n");
 		if (n_stream_fetches == FZND_STREAM_FETCHES_MAX)
 			return (size_t)snprintf(reply, cap, "error too many fetches waiting\n");
+		memset(&stream_fetches[n_stream_fetches], 0, sizeof(stream_fetches[0]));
 		memcpy(stream_fetches[n_stream_fetches].name, name, name_len);
 		stream_fetches[n_stream_fetches].name_len = name_len;
 		memcpy(stream_fetches[n_stream_fetches].who, who, FZN_PUBKEY_LEN);
@@ -53211,7 +53365,7 @@ static size_t ring_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
  * marked lost here, when every other word to it has ended (sec 1831). Nothing of the estate is
  * said on it, only that it is to ring. By the order a round takes the ways in (`load_siblings`).
  * Its socket is the caller's to close. */
-static int ring_way(const uint8_t host[FZN_PUBKEY_LEN], struct pull_target *pt, char at[FZN_NODE_SETTINGS_HOST_MAX + 1u])
+static int own_way(const uint8_t host[FZN_PUBKEY_LEN], struct pull_target *pt, char at[FZN_NODE_SETTINGS_HOST_MAX + 1u])
 {
 	uint16_t port = 0;
 
@@ -53268,7 +53422,7 @@ static void ring_leg_ask(fzn_ring_out_t *o, size_t i, int what, unsigned for_s, 
 		if (!loop_pulls[k].gone && loop_pulls[k].caller.fd >= 0
 		    && memcmp(loop_pulls[k].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			pt = &loop_pulls[k];
-	if (!pt && ring_way(host, &own, at))
+	if (!pt && own_way(host, &own, at))
 		pt = &own;
 	sent = pt && len
 	       && call_send_to(pt, -1, NULL, 0u, ring_answered, o->serial, i, NAME, sizeof(NAME) - 1u, (const uint8_t *)ask, len);
@@ -62296,8 +62450,8 @@ static int contact_room(size_t want)
 	                sizeof(*group_sync_talks))
 	    || !grow_table((void **)&lines_talks, fixed_was + was, fixed_now + cap,
 	                   sizeof(*lines_talks))
-	    || !grow_table((void **)&host_talks, fixed_was + FZN_NODE_RECEIVED_MAX + was,
-	                   fixed_now + FZN_NODE_RECEIVED_MAX + cap, sizeof(*host_talks)))
+	    || !grow_table((void **)&host_talks, fixed_was + FZND_STREAM_AWAY_MAX + FZN_NODE_RECEIVED_MAX + was,
+	                   fixed_now + FZND_STREAM_AWAY_MAX + FZN_NODE_RECEIVED_MAX + cap, sizeof(*host_talks)))
 		return 0;
 	/* A NEW TARGET'S SOCKET is -1 until it is opened. */
 	for (i = was; i < cap; i++)
@@ -71706,7 +71860,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					follow_positions(now);
 					follow_own_positions(now);
 				}
-				if (n_stream_fetches && !round_step) {
+				if (n_stream_fetches && !round_step && streams_due(now >= next_pull)) {
 					plan = streams_plan;
 					plan_at = 0;
 					round_step = plan[0];
