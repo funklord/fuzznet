@@ -1204,6 +1204,86 @@ situ_err_t fzn_line_record_fzn_message_let_go_check(situ_view_t view, uint32_t *
 #define FZN_LINE_RECORD_FZN_MESSAGE_LET_GO_BY_CHECK 1u
 #define FZN_LINE_RECORD_FZN_MESSAGE_LET_GO_DIRECTION_CHECK 2u
 
+/* ---- struct fzn_message_place_first ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_FIXED 17u
+#define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_MIN   17u
+#define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_MAX   17u
+
+/* INVALIDATION: nothing invalidates a fzn_message_place_first view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_place_first_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_FIXED, out);
+}
+
+/** fzn_message_place_first.of : fzn_message_stream_of  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_stream_of_t fzn_line_record_fzn_message_place_first_of_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_stream_of_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline void fzn_line_record_fzn_message_place_first_of_set(situ_view_t view, fzn_line_record_fzn_message_stream_of_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_place_first.key : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_KEY_COUNT 8u
+static inline uint8_t *fzn_line_record_fzn_message_place_first_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/** fzn_message_place_first.upto : u64  at AbsoluteStatic(0x09)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_place_first_upto_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 9u));
+}
+static inline void fzn_line_record_fzn_message_place_first_upto_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 9u, (uint64_t)value);
+}
+
+/** How many bytes a whole `fzn_message_place_first` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_place_first_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_FIXED;
+	return have >= FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_place_first_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_place_first_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_OF_CHECK 0u
+
 /* ---- struct fzn_message_place ---- */
 
 #define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_SIZE_FIXED 25u
@@ -1293,6 +1373,170 @@ situ_err_t fzn_line_record_fzn_message_place_validate(situ_view_t view);
 situ_err_t fzn_line_record_fzn_message_place_check(situ_view_t view, uint32_t *which);
 #define FZN_LINE_RECORD_FZN_MESSAGE_PLACE_OF_CHECK 0u
 
+/* ---- struct fzn_message_clear_first ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_SIZE_MIN   6u
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_SIZE_MAX   499u
+
+/* INVALIDATION: a fzn_message_clear_first view, and every view derived from
+ * it, is invalidated by writing `count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_clear_first_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_VERSION_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_VERSION_VALUE_MAX 1u
+
+/** fzn_message_clear_first.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_clear_first_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_clear_first_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_line_record_fzn_message_clear_first_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_clear_first.epoch : u32  at AbsoluteStatic(0x01)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_line_record_fzn_message_clear_first_epoch_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 1u));
+}
+static inline void fzn_line_record_fzn_message_clear_first_epoch_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 1u, (uint32_t)value);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_COUNT_VALUE_MAX 29u
+
+/** fzn_message_clear_first.count : u8  at AbsoluteStatic(0x05)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_clear_first_count_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[5u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_clear_first_count_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 5u);
+}
+/* No plain setter: `count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_line_record_fzn_message_clear_first_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_message_clear_first.places : fzn_message_place_first  at AbsoluteStatic(0x06)
+ * size=Bounded(0, 493) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_line_record_fzn_message_clear_first_places_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[5u]));
+}
+static inline situ_err_t fzn_line_record_fzn_message_clear_first_places_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_FIXED;
+	const uint32_t base   = 6u;
+
+	if (index >= fzn_line_record_fzn_message_clear_first_places_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+/** How many bytes a whole `fzn_message_clear_first` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_clear_first_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 6u;
+	uint32_t pos = 6u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_message_clear_first.places: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[5u])), 17u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_line_record_fzn_message_clear_first_count_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[5u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_clear_first_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_clear_first_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_VERSION_CHECK 0u
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_COUNT_CHECK 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_PLACES_CHECK 2u
+
 /* ---- struct fzn_message_clear ---- */
 
 #define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_SIZE_MIN   6u
@@ -1322,8 +1566,8 @@ static inline situ_err_t fzn_line_record_fzn_message_clear_view(const situ_msg_t
 	return situ_view_at(msg, offset, length, out);
 }
 
-#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_VERSION_VALUE_MIN 1u
-#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_VERSION_VALUE_MAX 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_VERSION_VALUE_MIN 2u
+#define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_VERSION_VALUE_MAX 2u
 
 /** fzn_message_clear.version : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed

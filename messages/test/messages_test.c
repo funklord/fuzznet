@@ -4555,6 +4555,41 @@ static void test_a_line_taken_back_is_handed_on_no_more(void)
 }
 
 /* sec 2159: A CONVERSATION CLEARED: one record, whatever it held. */
+/* A CLEAR AS A BUILD BEFORE SEC 2184 WROTE IT, by number alone, is read, and one with no head to
+ * say is written so, that such a build obeys it. */
+static void test_a_clear_as_first_written(void)
+{
+	fzn_message_place_t in[FZN_MESSAGE_CLEAR_PLACES_MAX], out[FZN_MESSAGE_CLEAR_PLACES_MAX];
+	uint8_t old[6u + 17u] = { 1, 0, 0, 0, 2, 1, FZN_MESSAGE_PLACE_DEVICE }, body[FZN_RECORD_BODY_MAX];
+	uint32_t epoch = 0;
+	size_t i, n = 0;
+
+	memset(old + 7, 0x77, FZN_MESSAGE_PLACE_KEY_LEN);
+	old[sizeof(old) - 1u] = 9;
+	CHECK(fzn_message_clear_read(old, sizeof(old), &epoch, out, &n) && epoch == 2u && n == 1u
+	              && out[0].of == FZN_MESSAGE_PLACE_DEVICE && out[0].key[0] == 0x77 && out[0].upto == 9u && !out[0].head[0],
+	      "a clear as first written is not read");
+	CHECK(!fzn_message_clear_read(old, sizeof(old) - 1u, &epoch, out, &n), "one cut short is read");
+	CHECK(fzn_message_clear_write(epoch, out, 1u, body, sizeof(body)) == sizeof(old) && !memcmp(body, old, sizeof(old)),
+	      "a clear with no head to say is not written as an older build reads it");
+	memset(in, 0, sizeof(in));
+	for (i = 0; i < FZN_MESSAGE_CLEAR_PLACES_MAX; i++) {
+		in[i].of = FZN_MESSAGE_PLACE_SEALER;
+		in[i].upto = i + 1u;
+	}
+	n = 0;
+	CHECK(fzn_message_clear_read(body, fzn_message_clear_write(3u, in, FZN_MESSAGE_CLEAR_PLACES_MAX, body, sizeof(body)),
+	                             &epoch, out, &n)
+	              && n == FZN_MESSAGE_CLEAR_PLACES_MAX && out[n - 1u].upto == n,
+	      "the most places without a head do not come back");
+	in[3].head[0] = 1u;
+	CHECK(!fzn_message_clear_write(3u, in, FZN_MESSAGE_CLEAR_PLACES_MAX, body, sizeof(body)), "more with a head than fit are written");
+	CHECK(fzn_message_clear_read(body, fzn_message_clear_write(3u, in, FZN_MESSAGE_CLEAR_HEADED_MAX, body, sizeof(body)),
+	                             &epoch, out, &n)
+	              && n == FZN_MESSAGE_CLEAR_HEADED_MAX && out[3].head[0] == 1u && !out[4].head[0] && body[0] == 2u,
+	      "one with a head does not come back, or says it is of the first");
+}
+
 static void test_a_conversation_cleared(void)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
@@ -6362,6 +6397,7 @@ int main(void)
 	test_let_go_before_it_is_sent();
 	test_let_go_is_gone_on_with();
 	test_a_line_taken_back_is_handed_on_no_more();
+	test_a_clear_as_first_written();
 	test_a_conversation_cleared();
 	test_a_clear_and_another_copy();
 	test_lines_that_go_after_a_time();

@@ -141,7 +141,10 @@
 #define FZN_MESSAGE_PLACE_DEVICE 1u
 #define FZN_MESSAGE_PLACE_SEALER 2u
 #define FZN_MESSAGE_PLACE_KEY_LEN 8u
-#define FZN_MESSAGE_CLEAR_PLACES_MAX 20u
+#define FZN_MESSAGE_CLEAR_PLACES_MAX 29u /* of one read, and of one whose places have no head */
+#define FZN_MESSAGE_CLEAR_HEADED_MAX 20u
+#define FZN_MESSAGE_CLEAR_VERSION 2u /* with heads; without, FZN_MESSAGE_VERSION */
+#define FZN_MESSAGE_CLEAR_FIRST_LEN(n) (6u + 17u * (n))
 #define FZN_MESSAGE_CLEAR_LEN(n) (6u + 25u * (n))
 
 /* WHY WORDS ARE KEPT APART FROM THEIR CONVERSATION, sec 2185: this user keeps the line.
@@ -312,7 +315,9 @@ size_t fzn_message_call_len(const uint8_t *body, size_t len);
 int fzn_message_let_go_write(const fzn_message_let_go_t *g, uint8_t out[FZN_MESSAGE_LET_GO_LEN]);
 int fzn_message_let_go_read(const uint8_t *body, size_t len, fzn_message_let_go_t *out);
 
-/* A clear's body, of at most FZN_MESSAGE_CLEAR_PLACES_MAX places: its length, or 0.
+/* A clear's body: its length, or 0. Of at most FZN_MESSAGE_CLEAR_PLACES_MAX places where
+ * none has a head, written as builds before sec 2184 wrote and read it, and else of at most
+ * FZN_MESSAGE_CLEAR_HEADED_MAX. Either is read.
  * Read, `places` has room for as many and `*n` says how many there are. */
 size_t fzn_message_clear_write(uint32_t epoch, const fzn_message_place_t *places, size_t n, uint8_t *out, size_t cap);
 int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,

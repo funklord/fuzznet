@@ -74,10 +74,16 @@ struct fzn_message_call2 size=56
   @0x0018   32        u8         caller  big
 
 struct fzn_message_clear size=6..506
-  @0x0000   1         u8         version  must_eq=1
+  @0x0000   1         u8         version  must_eq=2
   @0x0001   4         u32        epoch  big
   @0x0005   1         u8         count  max=20
   @0x0006   0..500    fzn_message_place places  sized-by=count
+
+struct fzn_message_clear_first size=6..499
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   4         u32        epoch  big
+  @0x0005   1         u8         count  max=29
+  @0x0006   0..493    fzn_message_place_first places  sized-by=count
 
 struct fzn_message_cleared size=81..587
   @0x0000   1         u8         version  must_eq=1
@@ -162,6 +168,11 @@ struct fzn_message_place size=25
   @0x0001   8         u8         key  big
   @0x0009   8         u64        upto  big
   @0x0011   8         u8         head  big
+
+struct fzn_message_place_first size=17
+  @0x0000   1         fzn_message_stream_of of
+  @0x0001   8         u8         key  big
+  @0x0009   8         u64        upto  big
 
 struct fzn_message_read size=17
   @0x0000   1         u8         version  must_eq=1

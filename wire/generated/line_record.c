@@ -372,6 +372,39 @@ situ_err_t fzn_line_record_fzn_message_let_go_validate(situ_view_t view)
 	return fzn_line_record_fzn_message_let_go_check(view, NULL);
 }
 
+situ_err_t fzn_line_record_fzn_message_place_first_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_place_first.of: `fzn_message_stream_of` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_stream_of_is_known(fzn_line_record_fzn_message_place_first_of_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_OF_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_place_first_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_place_first_check(view, NULL);
+}
+
 situ_err_t fzn_line_record_fzn_message_place_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -405,6 +438,87 @@ situ_err_t fzn_line_record_fzn_message_place_validate(situ_view_t view)
 	return fzn_line_record_fzn_message_place_check(view, NULL);
 }
 
+situ_err_t fzn_line_record_fzn_message_clear_first_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_clear_first.version [must_eq = 1] */
+	if (fzn_line_record_fzn_message_clear_first_version_get(view) != 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_clear_first.count [max = 29] */
+	if (fzn_line_record_fzn_message_clear_first_count_get(view) > 29) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_COUNT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_clear_first.places: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 6u) < (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[5u])), 17u))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_PLACES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_clear_first.places: each `fzn_message_place_first` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[5u]));
+		uint32_t run_at = 6u;
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = FZN_LINE_RECORD_FZN_MESSAGE_PLACE_FIRST_SIZE_FIXED;
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_line_record_fzn_message_place_first_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_FIRST_PLACES_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_clear_first_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_clear_first_check(view, NULL);
+}
+
 situ_err_t fzn_line_record_fzn_message_clear_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -425,8 +539,8 @@ situ_err_t fzn_line_record_fzn_message_clear_check(situ_view_t view, uint32_t *w
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
-	/* fzn_message_clear.version [must_eq = 1] */
-	if (fzn_line_record_fzn_message_clear_version_get(view) != 1) {
+	/* fzn_message_clear.version [must_eq = 2] */
+	if (fzn_line_record_fzn_message_clear_version_get(view) != 2) {
 		*which = FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_VERSION_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

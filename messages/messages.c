@@ -6912,9 +6912,9 @@ fzn_messages_err_t fzn_messages_clear(const fzn_messages_t *m, const uint8_t con
 		if (places[i].of == FZN_MESSAGE_PLACE_DEVICE && (device = device_of(m, places[i].key)) != NULL)
 			(void)place_head(m, device, places[i].upto, places[i].head);
 	now = m->now();
-	for (i = 0; i == 0u || i < n; i += FZN_MESSAGE_CLEAR_PLACES_MAX) {
+	for (i = 0; i == 0u || i < n; i += FZN_MESSAGE_CLEAR_HEADED_MAX) {
 		len = fzn_message_clear_write(fzn_message_epoch_of(now), places + i,
-		                              n - i < FZN_MESSAGE_CLEAR_PLACES_MAX ? n - i : FZN_MESSAGE_CLEAR_PLACES_MAX, body,
+		                              n - i < FZN_MESSAGE_CLEAR_HEADED_MAX ? n - i : FZN_MESSAGE_CLEAR_HEADED_MAX, body,
 		                              sizeof(body));
 		if (!len || (err = act_write(m, contact, FZN_MESSAGE_CLEAR_KIND, body, len, now)) != FZN_MESSAGES_OK)
 			goto done;
@@ -7397,9 +7397,14 @@ static int tell_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now
 					(void)place_head(m, device, c.places[n].upto, c.places[n].head);
 				n++;
 			}
-			len = n ? fzn_message_clear_write(c.epoch, c.places, n, body, sizeof(body)) : 0u;
-			if (len && act_write(m, d->contact, FZN_MESSAGE_CLEAR_KIND, body, len, c.issued) != FZN_MESSAGES_OK)
-				return 0;
+			/* ONE OF AN OLDER BUILD may have more places than one record holds with their heads. */
+			for (i = 0; i < n; i += FZN_MESSAGE_CLEAR_HEADED_MAX) {
+				len = fzn_message_clear_write(c.epoch, c.places + i,
+				                              n - i < FZN_MESSAGE_CLEAR_HEADED_MAX ? n - i : FZN_MESSAGE_CLEAR_HEADED_MAX,
+				                              body, sizeof(body));
+				if (len && act_write(m, d->contact, FZN_MESSAGE_CLEAR_KIND, body, len, c.issued) != FZN_MESSAGES_OK)
+					return 0;
+			}
 		}
 		d->stage = DUE_ERASE;
 		return due_save(m, k, d);

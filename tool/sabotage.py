@@ -44063,6 +44063,20 @@ SABOTAGES = [
 		"a device that joined after a stream's first records went by age takes in none of its lines, for good; messages_test, and live_kept -- sec 2184",
 	),
 	(
+		"clear-as-first-written-unread",
+		"messages/line.c",
+		"\tif (body[0] == FZN_MESSAGE_VERSION)\n\t\treturn clear_first_read(body, len, epoch, places, n);\n",
+		"",
+		"a clear an older build wrote is not read, and what it cleared is listed; messages_test -- sec 2184",
+	),
+	(
+		"clear-without-heads-headed",
+		"messages/line.c",
+		"\tif (!headed)\n\t\treturn clear_first_write(epoch, places, n, out, cap);\n",
+		"",
+		"a clear that has no head to say is written as no older build reads it; messages_test -- sec 2184",
+	),
+	(
 		"letgo-by-a-lost-device-refused",
 		"messages/messages.c",
 		"\t\tif (m->lost && m->lost(m->lost_ctx, device))\n\t\t\treturn FZN_MESSAGES_ERR_REFUSED;\n\t\t/* WHAT IT SAYS BY NUMBER is of",

@@ -109930,6 +109930,11 @@ sent. *Reading every stream from its beginning at each parting*: seconds of a lo
   line of this device's own while its own stream is the one have it finished first.
 - **A place off the numbers is made of what the line is**, so as many lines as there are may once have
   had one number. There were 64 places for each, and with the 65th no conversation took in a line.
+- **A clear an older build wrote is read** (found by `make livecheck-mixed`, `live_letgo`). A place with its
+  record is longer, and the clear said the same version: every clear written before was refused, in the journal
+  and as this host keeps it, so an old phone's cleared conversation stayed on a new laptop. What says a head is
+  version 2 now, and what has none to say, as every group's clear, is written as first, so an older host obeys
+  it. **Left:** one with heads does nothing on a host from before until it is updated.
 - **Read from where the stream ends now, and never from before it begins.** A device that joined after
   the first records went by their age has a place of nought and a journal that begins later. Put back
   to that place it asked for a record nobody has, and took in no line of that device's, for good.
