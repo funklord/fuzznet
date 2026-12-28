@@ -17,18 +17,19 @@
  * does not changes nothing.
  *
  * THE PROPERTIES:
- *   1. AS THE GIVER'S OWN: a GIVE files each key under its sender, and only
- *      where none is held; a key held stays as it was. GIVEN counts each
- *      entry once, taken or refused.
+ *   1. AS THE GIVER'S OWN: a GIVE files each key under its sender, beside
+ *      those held (sec 2184), FZN_MESSAGES_KEYS_A_PLACE at most; a key held
+ *      stays as it was. GIVEN counts each entry once, taken or refused.
  *   2. NOTHING ELSE MOVES: after every request, every place the model knows
- *      of, under each of the three devices, holds exactly the model's key or
- *      none.
+ *      of, under each of the three devices, holds exactly the model's keys, in
+ *      order, or none.
  *   3. WANT ANSWERS WHAT IS HELD: the reply carries, in order, exactly the
- *      asked places held here, each with its key, and its length says so.
+ *      asked places held here, each with its key -- its next, where a place is
+ *      asked again -- and its length says so.
  *   4. REFUSED IS NOTHING: a request the layout does not admit is answered
  *      with nothing.
  *
- * FLOORS: a run with no key taken, none refused for holding another, no
+ * FLOORS: a run with no key taken, none refused for holding as many, no
  * WANT answered with a key, and no bent request admitted has not tested
  * what it claims.
  */
@@ -290,13 +291,13 @@ static size_t n_places;
 static uint8_t S1[FZN_PUBKEY_LEN], S2[FZN_PUBKEY_LEN];
 static uint8_t devices[3][FZN_PUBKEY_LEN];
 
-static struct held *model_at(const uint8_t *place, const uint8_t *device)
+static struct held *model_at(const uint8_t *place, const uint8_t *device, size_t nth)
 {
 	size_t i;
 
 	for (i = 0; i < n_model; i++)
 		if (memcmp(model[i].place, place, PLACE_LEN) == 0
-		    && memcmp(model[i].device, device, FZN_PUBKEY_LEN) == 0)
+		    && memcmp(model[i].device, device, FZN_PUBKEY_LEN) == 0 && !nth--)
 			return &model[i];
 	return NULL;
 }
@@ -319,10 +320,10 @@ static int store_is_model(void)
 	size_t i, d;
 
 	for (i = 0; i < n_places; i++)
-		for (d = 0; d < 3u; d++) {
-			const struct held *h = model_at(places[i], devices[d]);
+		for (d = 0; d < 3u * (FZN_MESSAGES_KEYS_A_PLACE + 1u); d++) {
+			const struct held *h = model_at(places[i], devices[d % 3u], d / 3u);
 			int got = fzn_messages_key_get(&nm.m, places[i], fzn_get_be32(places[i] + FZN_PUBKEY_LEN),
-			                               devices[d], held_key);
+			                               devices[d % 3u], d / 3u, held_key);
 
 			if (got != (h != NULL) || (h && memcmp(held_key, h->key, sizeof(held_key)) != 0))
 				return 0;
@@ -494,8 +495,13 @@ int main(int argc, char **argv)
 			n = req[2];
 			for (i = 0; i < n; i++) {
 				const uint8_t *e = req + FZN_NODE_MESSAGES_HEAD_LEN + i * GIVE_ENTRY_LEN;
-				struct held *h = model_at(e, sender);
+				struct held *h;
+				size_t nth = 0;
 
+				while ((h = model_at(e, sender, nth))
+				       && memcmp(h->key, e + PLACE_LEN, FZN_CONVERSATION_KEY_LEN) != 0
+				       && nth + 1u < FZN_MESSAGES_KEYS_A_PLACE)
+					nth++;
 				if (!h && n_model < MODEL_MAX) {
 					h = &model[n_model++];
 					memcpy(h->place, e, PLACE_LEN);
@@ -523,7 +529,13 @@ int main(int argc, char **argv)
 			n = req[2];
 			for (i = 0; ok && i < n; i++) {
 				const uint8_t *e = req + FZN_NODE_MESSAGES_HEAD_LEN + i * FZN_NODE_MESSAGES_ENTRY_LEN;
-				const struct held *h = model_at(e, e + PLACE_LEN);
+				const struct held *h;
+				size_t before, nth = 0;
+
+				for (before = 0; before < i; before++)
+					nth += !memcmp(req + FZN_NODE_MESSAGES_HEAD_LEN + before * FZN_NODE_MESSAGES_ENTRY_LEN, e,
+					               FZN_NODE_MESSAGES_ENTRY_LEN);
+				h = nth < FZN_MESSAGES_KEYS_A_PLACE ? model_at(e, e + PLACE_LEN, nth) : NULL;
 
 				if (!h)
 					continue;
@@ -551,7 +563,7 @@ int main(int argc, char **argv)
 	if (taken == 0u)
 		fail("no key was taken", cases);
 	if (refused == 0u)
-		fail("no key was refused for one held: the first-held rule was never asked", cases);
+		fail("no key was refused for as many held: that rule was never asked", cases);
 	if (answered == 0u)
 		fail("no WANT was answered with a key", cases);
 	if (bent_admitted == 0u)

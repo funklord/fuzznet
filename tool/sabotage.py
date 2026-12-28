@@ -4623,6 +4623,43 @@ SABOTAGES = [
 		"a record its caller would not learn is admitted -- sec 1781",
 	),
 	(
+		"second-key-refused",
+		"messages/messages.c",
+		"\tif (nth == FZN_MESSAGES_KEYS_A_PLACE)\n\t\treturn FZN_MESSAGES_ERR_EQUIVOCATION;\n",
+		"\tif (nth > 0u)\n\t\treturn FZN_MESSAGES_ERR_EQUIVOCATION;\n",
+		"what a device put back from a backup writes in the month it had begun is read nowhere else; node messages_test, "
+		"live_restored_third a -- sec 2184",
+	),
+	(
+		"second-key-not-lacked",
+		"messages/messages.c",
+		"\t\tseen(ctx, contact, p->epoch, device, part_opens(m, contact, device, p));\n",
+		"\t{\n\t\tuint8_t key[FZN_CONVERSATION_KEY_LEN];\n\n"
+		"\t\tseen(ctx, contact, p->epoch, device, key_of(m, contact, p->epoch, device, 0u, key));\n\t}\n",
+		"a line under a device's other key is not asked for, as one is held; node messages_test -- sec 2184",
+	),
+	(
+		"asked-again-the-same-key",
+		"node/messages.c",
+		"\t\t\t\tnth[i]++;\n",
+		"\t\t\t\tnth[i] = 0u;\n",
+		"a place asked twice is answered with one key twice, and the other is never had; node messages_test, keys_fuzz -- sec 2184",
+	),
+	(
+		"own-key-of-before-not-asked",
+		"node/messages.c",
+		"\tif (!held)\n\t\tnote_key(nm, nm->lacks,",
+		"\tif (!held && !same_key(device, nm->m.issuer))\n\t\tnote_key(nm, nm->lacks,",
+		"a restored device never reads its own lines of before; node messages_test -- sec 2184",
+	),
+	(
+		"second-key-left-by-forgetting",
+		"messages/messages.c",
+		"\tfor (nth = 0; nth < FZN_MESSAGES_KEYS_A_PLACE; nth++)\n\t\tif (!key_row(",
+		"\tfor (nth = 0; nth < 1u; nth++)\n\t\tif (!key_row(",
+		"a month let go keeps a device's other key, and its lines open still; node messages_test -- sec 2184",
+	),
+	(
 		"mend-put-again-signed-anew",
 		"node/mend.c",
 		"\t\t\t     && (put_back(m, k.at[i].stream, rec)\n",
@@ -18918,8 +18955,8 @@ SABOTAGES = [
 	(
 		"messages-forget-every-device",
 		"messages/messages.c",
-		"\tfor (d = 0; d < m->device_count; d++)\n\t\tif (!key_row(m, contact, epoch, m->devices[d], row)",
-		"\tfor (d = 0; d < 0u; d++)\n\t\tif (!key_row(m, contact, epoch, m->devices[d], row)",
+		"\tfor (d = 0; d < m->device_count; d++)\n\t\tif (!keys_destroyed(",
+		"\tfor (d = 0; d < 0u; d++)\n\t\tif (!keys_destroyed(",
 		"a trimmed month stays readable through the keys of the user's other devices -- sec 526",
 	),
 	(
@@ -18953,8 +18990,8 @@ SABOTAGES = [
 	(
 		"messages-first-key-stands",
 		"messages/messages.c",
-		"\t\treturn same ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_EQUIVOCATION;",
-		"\t\treturn FZN_MESSAGES_OK;",
+		"\t\treturn FZN_MESSAGES_ERR_EQUIVOCATION;\n\tif (!key_row(",
+		"\t\treturn FZN_MESSAGES_OK;\n\tif (!key_row(",
 		"a different key for a row held is reported taken, so a giver is never told it equivocated -- sec 527",
 	),
 	(
@@ -19030,15 +19067,15 @@ SABOTAGES = [
 	(
 		"messages-trim-gone-refuses-key",
 		"messages/messages.c",
-		"\tif (is_gone(m, contact, epoch))\n\t\treturn FZN_MESSAGES_ERR_GONE;\n\tif (key_of(",
-		"\tif (0)\n\t\treturn FZN_MESSAGES_ERR_GONE;\n\tif (key_of(",
+		"\tif (is_gone(m, contact, epoch))\n\t\treturn FZN_MESSAGES_ERR_GONE;\n\tfor (nth",
+		"\tif (0)\n\t\treturn FZN_MESSAGES_ERR_GONE;\n\tfor (nth",
 		"a member still holding a trimmed month's key undoes the trim at the next round -- sec 531",
 	),
 	(
 		"messages-trim-gone-not-lacked",
 		"messages/messages.c",
-		"\tif (is_gone(m, contact, p->epoch))\n\t\treturn;\n\theld = key_of(",
-		"\theld = key_of(",
+		"\tif (!is_gone(m, contact, p->epoch))\n\t\tseen(",
+		"\tseen(",
 		"a trimmed month's lines are reported lacking, so its key is asked for again -- sec 531",
 	),
 	(
@@ -19142,8 +19179,8 @@ SABOTAGES = [
 	(
 		"messages-key-opens-waiting",
 		"messages/messages.c",
-		"\t               && open_waiting(m, contact, epoch, device)\n",
-		"",
+		"\n\t    || !open_waiting(m, contact, epoch, device, NULL))",
+		")",
 		"a key arriving after its lines opens none of them: they stay shells -- sec 539",
 	),
 	(
@@ -19723,15 +19760,15 @@ SABOTAGES = [
 	(
 		'node-messages-give-as-the-giver',
 		'node/messages.c',
-		'\t\t                             fzn_keys_wire_fzn_message_key_given_epoch_get(e), sender,',
-		'\t\t                             fzn_keys_wire_fzn_message_key_given_epoch_get(e), nm->m.issuer,',
+		"fzn_message_key_given_epoch_get(e), sender,\n",
+		"fzn_message_key_given_epoch_get(e), nm->m.issuer,\n",
 		"a member's gift is filed under this host's own device, so its lines open under the giver's key; keys_fuzz's property 1 -- sec 731",
 	),
 	(
 		'messages-key-first-held-stands',
 		'messages/messages.c',
-		'\tif (key_of(m, contact, epoch, device, held)) {\n\t\tsame =',
-		'\tif (0 && key_of(m, contact, epoch, device, held)) {\n\t\tsame =',
+		"\tif (!key_row(m, contact, epoch, device, nth, row))\n\t\treturn FZN_MESSAGES_ERR_SEAL;\n",
+		"\tif (!key_row(m, contact, epoch, device, 0u, row))\n\t\treturn FZN_MESSAGES_ERR_SEAL;\n",
 		"a gift replaces a key held, so a lying member swaps a month's key for its own; keys_fuzz's property 1 -- sec 731",
 	),
 	(
@@ -19744,8 +19781,8 @@ SABOTAGES = [
 	(
 		'node-messages-want-only-held',
 		'node/messages.c',
-		'\t\tis_held[i] = fzn_keys_wire_fzn_message_keys_want_keys_at(v, (uint32_t)i, &e) == SITU_OK\n\t\t             && fzn_messages_key_get(',
-		'\t\tis_held[i] = fzn_keys_wire_fzn_message_keys_want_keys_at(v, (uint32_t)i, &e) == SITU_OK\n\t\t             || fzn_messages_key_get(',
+		"\t\tis_held[i] = is\n\t\t             && fzn_messages_key_get(",
+		"\t\tis_held[i] = is\n\t\t             || fzn_messages_key_get(",
 		"a WANT is answered for keys not held, with whatever the reply held before; keys_fuzz's property 3 -- sec 731",
 	),
 	(
@@ -24156,8 +24193,8 @@ SABOTAGES = [
 	(
 		"node-messages-give-as-sender",
 		"node/messages.c",
-		"\t\t                             fzn_keys_wire_fzn_message_key_given_epoch_get(e), sender,",
-		"\t\t                             fzn_keys_wire_fzn_message_key_given_epoch_get(e), nm->m.issuer,",
+		"fzn_message_key_given_epoch_get(e), sender,\n",
+		"fzn_message_key_given_epoch_get(e), nm->m.issuer,\n",
 		"a key a member gives is kept as the taker's own, under a device that never drew it -- sec 527",
 	),
 	(
@@ -24177,8 +24214,8 @@ SABOTAGES = [
 	(
 		"node-messages-give-only-own",
 		"node/messages.c",
-		"\t} else if (held) {\n\t\tdrop_key(nm->lacks, &nm->n_lacks, contact, epoch, device);",
-		"\t} else if (held) {\n\t\tnote_key(nm, nm->gives, &nm->n_gives, contact, epoch, device);\n\t\tdrop_key(nm->lacks, &nm->n_lacks, contact, epoch, device);",
+		"\telse if (same_key(device, nm->m.issuer))\n\t\tnote_key(nm, nm->gives",
+		"\telse\n\t\tnote_key(nm, nm->gives",
 		"another device's key is given as this node's own -- sec 527",
 	),
 	(

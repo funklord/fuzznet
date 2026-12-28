@@ -28,7 +28,7 @@ const char *fzn_messages_err_str(fzn_messages_err_t err)
 	case FZN_MESSAGES_ERR_DEEP:
 		return "deeper than a listing walks";
 	case FZN_MESSAGES_ERR_EQUIVOCATION:
-		return "another key is held for that conversation and month";
+		return "as many keys as are kept are held for that conversation and month";
 	case FZN_MESSAGES_ERR_GONE:
 		return "that conversation's month was trimmed";
 	case FZN_MESSAGES_ERR_WINDOW:
@@ -75,7 +75,7 @@ static int set_read(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LE
                     const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t at);
 static uint64_t read_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]);
 static int open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                        uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN]);
+                        uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], size_t *sealed);
 static int let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch);
 static int let_go_one(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
@@ -98,6 +98,10 @@ static int stored_let_go(const fzn_messages_t *m, const struct stored *s);
 static int let_go_marked(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                          const uint8_t id[FZN_MESSAGE_ID_LEN]);
 static int any_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]);
+static int let_go_mark(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                       const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *act);
+static int cleared_act(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                       const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, uint8_t act[8]);
 static uint64_t cleared_floor(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]);
 static uint64_t cleared_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]);
 static int cleared_floor_lower(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p);
@@ -132,13 +136,17 @@ static int direction_ok(uint8_t d)
 
 /* A KEY PER WRITING DEVICE, so two devices that each draw one for the same
  * conversation and month never claim one row when keys travel between them:
- * a line opens under the key of the device that wrote it. */
+ * a line opens under the key of the device that wrote it.
+ *
+ * AND MORE THAN ONE, sec 2184, `nth` from 0, FZN_MESSAGES_KEYS_A_PLACE at most:
+ * a device put back from a backup made before the month's first line draws a
+ * second, and its lines are under the one or the other. */
 static int key_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                   uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN],
+                   uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], size_t nth,
                    uint8_t row[FZN_PUBKEY_LEN])
 {
 	static const char DOMAIN[] = "fuzznet.message.key";
-	uint8_t in[sizeof(DOMAIN) - 1u + FZN_PUBKEY_LEN + 4u + FZN_PUBKEY_LEN];
+	uint8_t in[sizeof(DOMAIN) - 1u + FZN_PUBKEY_LEN + 4u + FZN_PUBKEY_LEN + 1u];
 	size_t at = sizeof(DOMAIN) - 1u;
 
 	memcpy(in, DOMAIN, at);
@@ -146,7 +154,9 @@ static int key_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN
 	at += FZN_PUBKEY_LEN;
 	fzn_put_be32(in + at, epoch);
 	memcpy(in + at + 4u, device, FZN_PUBKEY_LEN);
-	return m->hash->hash(m->hash->ctx, row, FZN_PUBKEY_LEN, in, sizeof(in));
+	/* THE FIRST where the only one always was. */
+	in[sizeof(in) - 1u] = (uint8_t)nth;
+	return m->hash->hash(m->hash->ctx, row, FZN_PUBKEY_LEN, in, sizeof(in) - (nth ? 0u : 1u));
 }
 
 static int state_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
@@ -165,17 +175,46 @@ static int state_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	return m->hash->hash(m->hash->ctx, row, FZN_PUBKEY_LEN, in, sizeof(in));
 }
 
-/* `device`'s key for `contact` and `epoch`, held here. */
+/* `device`'s `nth` key for `contact` and `epoch`, held here. */
 static int key_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
-                  const uint8_t device[FZN_PUBKEY_LEN], uint8_t key[FZN_CONVERSATION_KEY_LEN])
+                  const uint8_t device[FZN_PUBKEY_LEN], size_t nth, uint8_t key[FZN_CONVERSATION_KEY_LEN])
 {
 	uint8_t row[FZN_PUBKEY_LEN];
 	size_t len = 0;
 
-	return key_row(m, contact, epoch, device, row)
+	return key_row(m, contact, epoch, device, nth, row)
 	       && m->store->load(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row, key,
 	                         FZN_CONVERSATION_KEY_LEN, &len)
 	       && len == FZN_CONVERSATION_KEY_LEN;
+}
+
+/* WHETHER A KEY HELD HERE OPENS `p`, a part of a line of `contact`'s by `device`. */
+static int part_opens(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                      const uint8_t device[FZN_PUBKEY_LEN], const fzn_message_part_t *p)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN], text[FZN_MESSAGE_TEXT_MAX];
+	size_t nth, n = 0;
+	int opens = 0;
+
+	for (nth = 0; nth < FZN_MESSAGES_KEYS_A_PLACE && !opens && key_of(m, contact, p->epoch, device, nth, key); nth++)
+		opens = fzn_message_line_open(m->aead, key, contact, p, text, sizeof(text), &n);
+	memset(key, 0, sizeof(key));
+	memset(text, 0, sizeof(text));
+	return opens;
+}
+
+/* EVERY KEY OF A PLACE DESTROYED. */
+static int keys_destroyed(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                          const uint8_t device[FZN_PUBKEY_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+	size_t nth;
+
+	for (nth = 0; nth < FZN_MESSAGES_KEYS_A_PLACE; nth++)
+		if (!key_row(m, contact, epoch, device, nth, row)
+		    || !m->store->remove(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row))
+			return 0;
+	return 1;
 }
 
 static int passed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
@@ -453,25 +492,31 @@ static int open_parts(const fzn_messages_t *m, const stored_t *s, uint8_t *text,
 {
 	uint8_t key[FZN_CONVERSATION_KEY_LEN];
 	fzn_message_part_t p;
-	size_t at = 0, n = 0;
-	uint8_t i;
+	size_t at = 0, n = 0, nth;
+	uint8_t i = 0;
 
 	*len = 0;
-	if (s->held != s->parts || !key_of(m, s->contact, s->epoch, s->device, key))
+	if (s->held != s->parts)
 		return 0;
-	for (i = 0; i < s->parts; i++) {
-		if (!fzn_message_line_read(s->body[i], s->body_len[i], &p) || p.part != i
-		    || p.parts != s->parts || p.direction != s->direction || p.epoch != s->epoch
-		    || memcmp(p.id, s->id, FZN_MESSAGE_ID_LEN) != 0
-		    || !fzn_message_line_open(m->aead, key, s->contact, &p, text + at,
-		                              FZN_MESSAGE_TEXT_MAX - at, &n)) {
-			memset(key, 0, sizeof(key));
-			memset(text, 0, FZN_MESSAGE_TEXT_MAX);
-			return 0;
+	/* UNDER WHICHEVER of the device's keys it is, all its parts under one. */
+	for (nth = 0; nth < FZN_MESSAGES_KEYS_A_PLACE && key_of(m, s->contact, s->epoch, s->device, nth, key); nth++) {
+		for (at = 0, i = 0; i < s->parts; i++) {
+			if (!fzn_message_line_read(s->body[i], s->body_len[i], &p) || p.part != i
+			    || p.parts != s->parts || p.direction != s->direction || p.epoch != s->epoch
+			    || memcmp(p.id, s->id, FZN_MESSAGE_ID_LEN) != 0
+			    || !fzn_message_line_open(m->aead, key, s->contact, &p, text + at,
+			                              FZN_MESSAGE_TEXT_MAX - at, &n))
+				break;
+			at += n;
 		}
-		at += n;
+		if (i == s->parts)
+			break;
 	}
 	memset(key, 0, sizeof(key));
+	if (!s->parts || i != s->parts) {
+		memset(text, 0, FZN_MESSAGE_TEXT_MAX);
+		return 0;
+	}
 	*len = at;
 	return 1;
 }
@@ -562,8 +607,8 @@ fzn_messages_err_t fzn_messages_write(const fzn_messages_t *m,
 	epoch = fzn_message_epoch_of(now);
 	/* THE MONTH'S KEY, drawn by its first line and kept before anything is
 	 * sealed under it, so no record names a key this store never held. */
-	if (!key_of(m, contact, epoch, m->issuer, key)) {
-		if (!key_row(m, contact, epoch, m->issuer, row)
+	if (!key_of(m, contact, epoch, m->issuer, 0u, key)) {
+		if (!key_row(m, contact, epoch, m->issuer, 0u, row)
 		    || !m->rng->fill(m->rng->ctx, key, sizeof(key)))
 			return FZN_MESSAGES_ERR_SEAL;
 		if (!m->store->save(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row, key,
@@ -757,19 +802,16 @@ fzn_messages_err_t fzn_messages_forget_epoch(const fzn_messages_t *m,
                                              const uint8_t contact[FZN_PUBKEY_LEN],
                                              uint32_t epoch)
 {
-	uint8_t row[FZN_PUBKEY_LEN];
 	size_t d;
 
 	if (!ready(m) || !contact || !m->store->remove || !m->devices)
 		return FZN_MESSAGES_ERR_MALFORMED;
 	/* EVERY DEVICE'S KEY FOR THE MONTH, this one's whether or not it is
 	 * listed among them. */
-	if (!key_row(m, contact, epoch, m->issuer, row)
-	    || !m->store->remove(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row))
+	if (!keys_destroyed(m, contact, epoch, m->issuer))
 		return FZN_MESSAGES_ERR_BACKEND;
 	for (d = 0; d < m->device_count; d++)
-		if (!key_row(m, contact, epoch, m->devices[d], row)
-		    || !m->store->remove(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row))
+		if (!keys_destroyed(m, contact, epoch, m->devices[d]))
 			return FZN_MESSAGES_ERR_BACKEND;
 	/* AND THE ROWS' TEXT, sec 539: a row is kept opened, so destroying
 	 * keys reaches only the journal's sealed copies. Then the month's items
@@ -783,40 +825,58 @@ fzn_messages_err_t fzn_messages_forget_epoch(const fzn_messages_t *m,
 /* ---- keys between devices --------------------------------------------- */
 
 int fzn_messages_key_get(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                         uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN],
+                         uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], size_t nth,
                          uint8_t key[FZN_CONVERSATION_KEY_LEN])
 {
-	return ready(m) && contact && device && key && key_of(m, contact, epoch, device, key);
+	return ready(m) && contact && device && key && nth < FZN_MESSAGES_KEYS_A_PLACE
+	       && key_of(m, contact, epoch, device, nth, key);
 }
 
 fzn_messages_err_t fzn_messages_key_take(const fzn_messages_t *m,
                                          const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
                                          const uint8_t device[FZN_PUBKEY_LEN],
-                                         const uint8_t key[FZN_CONVERSATION_KEY_LEN])
+                                         const uint8_t key[FZN_CONVERSATION_KEY_LEN], int *was_new)
 {
+	static const uint8_t NONE[FZN_CONVERSATION_KEY_LEN];
 	uint8_t held[FZN_CONVERSATION_KEY_LEN], row[FZN_PUBKEY_LEN];
-	int same;
+	size_t nth;
+	int same = 0;
 
-	if (!ready(m) || !contact || !device || !key)
+	if (was_new)
+		*was_new = 0;
+	/* ZEROS ARE WHAT A GIVER SENDS for a key it no longer holds. */
+	if (!ready(m) || !contact || !device || !key || !memcmp(key, NONE, sizeof(NONE)))
 		return FZN_MESSAGES_ERR_MALFORMED;
 	/* A TRIMMED MONTH TAKES NO KEY BACK, sec 531: a member still holding
 	 * one would otherwise undo the trim at the next round. */
 	if (is_gone(m, contact, epoch))
 		return FZN_MESSAGES_ERR_GONE;
-	if (key_of(m, contact, epoch, device, held)) {
+	for (nth = 0; nth < FZN_MESSAGES_KEYS_A_PLACE && !same && key_of(m, contact, epoch, device, nth, held); nth++)
 		same = memcmp(held, key, sizeof(held)) == 0;
-		memset(held, 0, sizeof(held));
-		return same ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_EQUIVOCATION;
-	}
-	if (!key_row(m, contact, epoch, device, row))
+	memset(held, 0, sizeof(held));
+	if (same)
+		return FZN_MESSAGES_OK;
+	if (nth == FZN_MESSAGES_KEYS_A_PLACE)
+		return FZN_MESSAGES_ERR_EQUIVOCATION;
+	if (!key_row(m, contact, epoch, device, nth, row))
 		return FZN_MESSAGES_ERR_SEAL;
 	/* KEPT, THEN EVERY ROW IT OPENS OPENED, sec 539: a line that arrived
 	 * before its key has waited sealed for it. */
-	return m->store->save(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row, key,
-	                      FZN_CONVERSATION_KEY_LEN)
-	               && open_waiting(m, contact, epoch, device)
-	               ? FZN_MESSAGES_OK
-	               : FZN_MESSAGES_ERR_BACKEND;
+	if (!m->store->save(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row, key, FZN_CONVERSATION_KEY_LEN)
+	    || !open_waiting(m, contact, epoch, device, NULL))
+		return FZN_MESSAGES_ERR_BACKEND;
+	if (was_new)
+		*was_new = 1;
+	return FZN_MESSAGES_OK;
+}
+
+int fzn_messages_key_wanted(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                            const uint8_t device[FZN_PUBKEY_LEN])
+{
+	size_t sealed = 0;
+
+	return ready(m) && contact && device && !is_gone(m, contact, epoch)
+	       && open_waiting(m, contact, epoch, device, &sealed) && sealed > 0u;
 }
 
 /* ---- what is derived: indexes, read positions, cursors ---------------------- */
@@ -1805,9 +1865,10 @@ static int index_append(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 
 /* OPEN THE ROWS WAITING FOR A KEY: `contact`'s lines of `epoch` that
  * `device` wrote and that are kept sealed, now `device`'s key is here. The
- * conversation's index is walked, as rarely as keys arrive. */
+ * conversation's index is walked, as rarely as keys arrive. `sealed`, where asked for,
+ * is told how many stay so, another key's. */
 static int open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                        uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN])
+                        uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], size_t *sealed)
 {
 	static uint8_t buf[STORED_MAX];
 	stored_t s;
@@ -1822,6 +1883,8 @@ static int open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 			continue;
 		if (!stored_keep(m, &s))
 			return 0;
+		if (sealed)
+			*sealed += !s.opened;
 	}
 	return 1;
 }
@@ -2932,16 +2995,10 @@ static int parts_of(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN
 static void key_seen(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t *contact,
                      const fzn_message_part_t *p, fzn_messages_seen_fn seen, void *ctx)
 {
-	uint8_t key[FZN_CONVERSATION_KEY_LEN];
 	/* A TRIMMED MONTH'S LINE is reported to nobody: its key is not to
 	 * be asked for, nor given. */
-	int held;
-
-	if (is_gone(m, contact, p->epoch))
-		return;
-	held = key_of(m, contact, p->epoch, device, key);
-	memset(key, 0, sizeof(key));
-	seen(ctx, contact, p->epoch, device, held);
+	if (!is_gone(m, contact, p->epoch))
+		seen(ctx, contact, p->epoch, device, part_opens(m, contact, device, p));
 }
 
 /* A SIBLING'S LINE OF A CONVERSATION THIS HOST KEEPS NONE OF, sec 886: passed by, as a
@@ -3116,7 +3173,7 @@ fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t
 	fzn_message_part_t p;
 	fzn_record_t rec;
 	uint64_t base;
-	int any = 0;
+	int any = 0, last_opens = 0;
 
 	if (!ready(m) || !device || !at || !seen)
 		return FZN_MESSAGES_ERR_MALFORMED;
@@ -3131,10 +3188,13 @@ fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t
 		if (fzn_record_kind(rec) != FZN_MESSAGE_LINE_KIND
 		    || !fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p) || p.part + 1u != p.parts)
 			continue;
-		/* THE LINE BEFORE IT, as a rule, had the same one, and it is said once. */
-		if (any && p.epoch == last_epoch && memcmp(last, fzn_record_subject(rec), FZN_PUBKEY_LEN) == 0)
+		/* THE LINE BEFORE IT, as a rule, had the same one, and it is said once -- while
+		 * it opens what comes: one under the device's other key is said too (sec 2184). */
+		if (any && p.epoch == last_epoch && memcmp(last, fzn_record_subject(rec), FZN_PUBKEY_LEN) == 0
+		    && (is_gone(m, last, p.epoch) || part_opens(m, last, device, &p) == last_opens))
 			continue;
 		any = 1;
+		last_opens = part_opens(m, fzn_record_subject(rec), device, &p);
 		last_epoch = p.epoch;
 		memcpy(last, fzn_record_subject(rec), FZN_PUBKEY_LEN);
 		if (!passed_by(m, device, last))
@@ -3287,7 +3347,9 @@ static int waits_replay(const fzn_messages_t *m, fzn_messages_seen_fn seen, void
 			uint32_t epoch = fzn_get_be32(e + FZN_PUBKEY_LEN);
 			int held, gone = is_gone(m, e, epoch);
 
-			held = !gone && key_of(m, e, epoch, e + FZN_PUBKEY_LEN + 4u, key);
+			/* A KEY HERE, and none of its lines another's (sec 2184). */
+			held = !gone && key_of(m, e, epoch, e + FZN_PUBKEY_LEN + 4u, 0u, key)
+			       && !fzn_messages_key_wanted(m, e, epoch, e + FZN_PUBKEY_LEN + 4u);
 			memset(key, 0, sizeof(key));
 			if (!gone)
 				seen(ctx, e, epoch, e + FZN_PUBKEY_LEN + 4u, held);
@@ -3322,7 +3384,6 @@ fzn_messages_err_t fzn_messages_file(const fzn_messages_t *m, const uint8_t *ite
                                      int *waiting)
 {
 	static uint8_t buf[STORED_MAX];
-	uint8_t key[FZN_CONVERSATION_KEY_LEN];
 	fzn_record_t rec[2];
 	fzn_message_part_t p[2];
 	const uint8_t *body[2] = { NULL, NULL };
@@ -3400,8 +3461,10 @@ fzn_messages_err_t fzn_messages_file(const fzn_messages_t *m, const uint8_t *ite
 		return FZN_MESSAGES_ERR_GONE;
 	/* KEPT ALREADY under this place needs only its item. The same line
 	 * another device wrote is found as the journal's absorb finds it, among
-	 * the conversation's recent lines; one found nowhere is kept. */
-	if (!stored_load(m, device, seq, buf, &s)
+	 * the conversation's recent lines; one found nowhere is kept -- another
+	 * line's under this place is not it (sec 2184). */
+	if ((!stored_load(m, device, seq, buf, &s) || s.direction != p[0].direction
+	     || memcmp(s.id, p[0].id, FZN_MESSAGE_ID_LEN) != 0 || memcmp(s.contact, contact, FZN_PUBKEY_LEN) != 0)
 	    && !keep_line(m, contact, device, seq, fzn_record_issued_at(rec[parts - 1u]),
 	                  &p[parts - 1u], body, body_len, parts))
 		return FZN_MESSAGES_ERR_BACKEND;
@@ -3411,8 +3474,7 @@ fzn_messages_err_t fzn_messages_file(const fzn_messages_t *m, const uint8_t *ite
 		return FZN_MESSAGES_ERR_GONE;
 	if (m->items && m->items->add && !m->items->add(m->items->ctx, contact, epoch, item, len))
 		return FZN_MESSAGES_ERR_BACKEND;
-	held = key_of(m, contact, epoch, device, key);
-	memset(key, 0, sizeof(key));
+	held = part_opens(m, contact, device, &p[parts - 1u]);
 	if (!held && !wait_add(m, contact, epoch, device))
 		return FZN_MESSAGES_ERR_BACKEND;
 	if (waiting)

@@ -594,21 +594,30 @@ static void drop_key(fzn_node_message_key_t *list, size_t *n,
 		}
 }
 
-/* A LINE'S KEY, SEEN: this node's own to give, another's to ask for, or one
- * that arrived since and is lacked no more. */
+/* A LINE'S KEY, SEEN: this node's own to give, or one to ask for -- another's, or
+ * this node's own of before it was put back from a backup (sec 2184). One held is no
+ * sign that none is lacked: a device's lines may be under two. */
 static void seen(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
                  const uint8_t device[FZN_PUBKEY_LEN], int held)
 {
 	fzn_node_messages_t *nm = (fzn_node_messages_t *)ctx;
 
-	if (same_key(device, nm->m.issuer)) {
-		if (held)
-			note_key(nm, nm->gives, &nm->n_gives, contact, epoch, device);
-	} else if (held) {
-		drop_key(nm->lacks, &nm->n_lacks, contact, epoch, device);
-	} else {
+	if (!held)
 		note_key(nm, nm->lacks, &nm->n_lacks, contact, epoch, device);
-	}
+	else if (same_key(device, nm->m.issuer))
+		note_key(nm, nm->gives, &nm->n_gives, contact, epoch, device);
+}
+
+/* A KEY CAME, from the device or by asking: kept, and its place lacked no more unless a
+ * line here is under another still (sec 2184). */
+static fzn_messages_err_t key_came(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                                   const uint8_t device[FZN_PUBKEY_LEN], const uint8_t *key, int *was_new)
+{
+	const fzn_messages_err_t err = fzn_messages_key_take(&nm->m, contact, epoch, device, key, was_new);
+
+	if (err == FZN_MESSAGES_OK && !fzn_messages_key_wanted(&nm->m, contact, epoch, device))
+		drop_key(nm->lacks, &nm->n_lacks, contact, epoch, device);
+	return err;
 }
 
 /* WHERE `device` WAS LAST ABSORBED TO, or -- `make` -- a cursor made where the
@@ -759,7 +768,7 @@ void fzn_node_messages_pushed(fzn_node_messages_t *nm, const uint8_t contact[FZN
 	if (!nm || !contact || !item || len < 3u + FZN_RECORD_OFF_ISSUER + FZN_PUBKEY_LEN)
 		return;
 	device = item + 3u + FZN_RECORD_OFF_ISSUER;
-	if (!same_key(device, nm->m.issuer) || !fzn_messages_key_get(&nm->m, contact, epoch, device, key))
+	if (!same_key(device, nm->m.issuer) || !fzn_messages_key_get(&nm->m, contact, epoch, device, 0u, key))
 		return;
 	memset(key, 0, sizeof(key));
 	note_key(nm, nm->gives, &nm->n_gives, contact, epoch, device);
@@ -823,7 +832,7 @@ static int want_take(fzn_node_messages_t *nm, const fzn_node_message_key_t *aske
 	for (k = 0; k < count; k++) {
 		const uint8_t *e, *device;
 		uint32_t epoch;
-		int was_asked = 0;
+		int was_asked = 0, was_new = 0;
 
 		if (fzn_keys_wire_fzn_message_keys_keys_at(v, (uint32_t)k, &held) != SITU_OK)
 			return 0;
@@ -834,11 +843,10 @@ static int want_take(fzn_node_messages_t *nm, const fzn_node_message_key_t *aske
 		for (j = 0; j < n && !was_asked; j++)
 			was_asked = key_place_is(&asked[j], e, epoch, device);
 		if (was_asked
-		    && fzn_messages_key_take(&nm->m, e, epoch, device, fzn_keys_wire_fzn_message_key_held_key_ptr(held))
-		               == FZN_MESSAGES_OK) {
-			drop_key(nm->lacks, &nm->n_lacks, e, epoch, device);
+		    && key_came(nm, e, epoch, device, fzn_keys_wire_fzn_message_key_held_key_ptr(held), &was_new)
+		               == FZN_MESSAGES_OK
+		    && was_new)
 			tally->taken++;
-		}
 	}
 	return 1;
 }
@@ -869,7 +877,7 @@ static size_t give_request(fzn_node_messages_t *nm, size_t n, uint8_t *request)
 		memcpy(fzn_keys_wire_fzn_message_key_given_contact_ptr(e), g->contact, FZN_PUBKEY_LEN);
 		fzn_keys_wire_fzn_message_key_given_epoch_set(e, g->epoch);
 		/* A KEY NO LONGER HELD goes as zeros, as before. */
-		if (!fzn_messages_key_get(&nm->m, g->contact, g->epoch, g->device,
+		if (!fzn_messages_key_get(&nm->m, g->contact, g->epoch, g->device, 0u,
 		                          fzn_keys_wire_fzn_message_key_given_key_ptr(e)))
 			memset(fzn_keys_wire_fzn_message_key_given_key_ptr(e), 0, FZN_CONVERSATION_KEY_LEN);
 	}
@@ -888,6 +896,18 @@ static int keys_end(fzn_node_messages_rounding_t *r, int *done, int ok)
 	return ok;
 }
 
+/* How many keys of a place this node holds. */
+static size_t keys_held(const fzn_node_messages_t *nm, const fzn_node_message_key_t *k)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	size_t n = 0;
+
+	while (n < FZN_MESSAGES_KEYS_A_PLACE && fzn_messages_key_get(&nm->m, k->contact, k->epoch, k->device, n, key))
+		n++;
+	memset(key, 0, sizeof(key));
+	return n;
+}
+
 /* THE NEXT REQUEST: GIVE THIS NODE'S OWN, eight at a time -- a key the peer
  * took, or refused for holding another, is given no more: one member
  * holding it is enough for the rest to ask it there -- then ASK FOR WHAT
@@ -897,11 +917,12 @@ static int keys_next(fzn_node_messages_rounding_t *r, uint8_t *request, size_t *
                      int *done)
 {
 	fzn_node_messages_t *nm = r->nm;
+	size_t l, t;
 
-	/* AT MOST A REQUEST A BATCH of what can be given and lacked: a round
-	 * past it is one whose list does not shrink, and ends as failed rather
-	 * than asking for ever. */
-	if (++r->asks > 2u * (FZN_NODE_MESSAGES_KEYS_MAX / FZN_NODE_MESSAGES_PER + 1u))
+	/* AT MOST A REQUEST A BATCH of what can be given and lacked, and one of what is
+	 * lacked not half full: a round past it is one whose list does not shrink, and
+	 * ends as failed rather than asking for ever. */
+	if (++r->asks > 3u * (FZN_NODE_MESSAGES_KEYS_MAX / FZN_NODE_MESSAGES_PER + 1u))
 		return keys_end(r, done, 0);
 
 	if (r->phase == KEYS_GIVE && nm->n_gives) {
@@ -914,13 +935,27 @@ static int keys_next(fzn_node_messages_rounding_t *r, uint8_t *request, size_t *
 		/* THE FIRST FZN_NODE_MESSAGES_KEYS_MAX LACKED, sec 704: those
 		 * answered are lacked no more, and the rest come in the rounds
 		 * after. */
-		r->total = nm->n_lacks < FZN_NODE_MESSAGES_KEYS_MAX ? nm->n_lacks
-		                                                     : FZN_NODE_MESSAGES_KEYS_MAX;
-		memcpy(r->asked, nm->lacks, r->total * sizeof(r->asked[0]));
+		r->total = 0;
+		for (l = 0; l < nm->n_lacks; l++) {
+			/* ONE MORE TIME THAN KEYS OF IT ARE HELD, sec 2184: the nth asking
+			 * of a place is answered with its nth key, so a peer that holds one
+			 * this node has not says it. */
+			const size_t times = 1u + keys_held(nm, &nm->lacks[l]);
+
+			if (r->total + times > FZN_NODE_MESSAGES_KEYS_MAX)
+				break;
+			for (t = 0; t < times; t++)
+				r->asked[r->total++] = nm->lacks[l];
+		}
 		r->i = 0;
 	}
 	if (r->i < r->total) {
 		r->n = r->total - r->i < FZN_NODE_MESSAGES_PER ? r->total - r->i : FZN_NODE_MESSAGES_PER;
+		/* A PLACE'S ASKINGS IN ONE REQUEST: its nth is counted there. */
+		while (r->i + r->n < r->total && r->n > 1u
+		       && key_place_is(&r->asked[r->i + r->n], r->asked[r->i + r->n - 1u].contact,
+		                       r->asked[r->i + r->n - 1u].epoch, r->asked[r->i + r->n - 1u].device))
+			r->n--;
 		*request_len = want_request(r->asked + r->i, r->n, request);
 		return 1;
 	}
@@ -1031,9 +1066,9 @@ static size_t answer_give(fzn_node_messages_t *nm, const uint8_t *sender, const 
 	 * key is kept under is the sender, whatever else it might claim. */
 	for (i = 0; i < n; i++) {
 		if (fzn_keys_wire_fzn_message_keys_give_keys_at(v, (uint32_t)i, &e) == SITU_OK
-		    && fzn_messages_key_take(&nm->m, fzn_keys_wire_fzn_message_key_given_contact_ptr(e),
-		                             fzn_keys_wire_fzn_message_key_given_epoch_get(e), sender,
-		                             fzn_keys_wire_fzn_message_key_given_key_ptr(e))
+		    && key_came(nm, fzn_keys_wire_fzn_message_key_given_contact_ptr(e),
+		                fzn_keys_wire_fzn_message_key_given_epoch_get(e), sender,
+		                fzn_keys_wire_fzn_message_key_given_key_ptr(e), NULL)
 		               == FZN_MESSAGES_OK)
 			taken++;
 		else
@@ -1052,7 +1087,7 @@ static size_t answer_give(fzn_node_messages_t *nm, const uint8_t *sender, const 
 static size_t answer_want(fzn_node_messages_t *nm, const uint8_t *request, size_t request_len,
                           uint8_t *reply, size_t reply_cap)
 {
-	uint8_t key[FZN_CONVERSATION_KEY_LEN], is_held[FZN_NODE_MESSAGES_PER];
+	uint8_t key[FZN_CONVERSATION_KEY_LEN], is_held[FZN_NODE_MESSAGES_PER], nth[FZN_NODE_MESSAGES_PER] = { 0 };
 	size_t n, i, held = 0, k = 0, len;
 	situ_msg_t m, out;
 	situ_view_t v, e, r, h;
@@ -1074,10 +1109,27 @@ static size_t answer_want(fzn_node_messages_t *nm, const uint8_t *request, size_
 	/* WHICH ARE HELD, first, so the answer's count is written before its
 	 * keys; each key looked up wiped at once. */
 	for (i = 0; i < n; i++) {
-		is_held[i] = fzn_keys_wire_fzn_message_keys_want_keys_at(v, (uint32_t)i, &e) == SITU_OK
+		int is = fzn_keys_wire_fzn_message_keys_want_keys_at(v, (uint32_t)i, &e) == SITU_OK;
+		size_t before;
+
+		/* A PLACE ASKED AGAIN in the same request is asked for its next key (sec 2184). */
+		for (before = 0; is && before < i; before++) {
+			situ_view_t b;
+
+			is = fzn_keys_wire_fzn_message_keys_want_keys_at(v, (uint32_t)before, &b) == SITU_OK;
+			if (is
+			    && same_key(fzn_keys_wire_fzn_message_key_wanted_contact_ptr(b),
+			                fzn_keys_wire_fzn_message_key_wanted_contact_ptr(e))
+			    && fzn_keys_wire_fzn_message_key_wanted_epoch_get(b)
+			               == fzn_keys_wire_fzn_message_key_wanted_epoch_get(e)
+			    && same_key(fzn_keys_wire_fzn_message_key_wanted_device_ptr(b),
+			                fzn_keys_wire_fzn_message_key_wanted_device_ptr(e)))
+				nth[i]++;
+		}
+		is_held[i] = is
 		             && fzn_messages_key_get(&nm->m, fzn_keys_wire_fzn_message_key_wanted_contact_ptr(e),
 		                                     fzn_keys_wire_fzn_message_key_wanted_epoch_get(e),
-		                                     fzn_keys_wire_fzn_message_key_wanted_device_ptr(e), key);
+		                                     fzn_keys_wire_fzn_message_key_wanted_device_ptr(e), nth[i], key);
 		held += is_held[i];
 	}
 	memset(key, 0, sizeof(key));
@@ -1096,7 +1148,7 @@ static size_t answer_want(fzn_node_messages_t *nm, const uint8_t *request, size_
 		    || fzn_keys_wire_fzn_message_keys_keys_at(r, (uint32_t)k++, &h) != SITU_OK
 		    || !fzn_messages_key_get(&nm->m, fzn_keys_wire_fzn_message_key_wanted_contact_ptr(e),
 		                             fzn_keys_wire_fzn_message_key_wanted_epoch_get(e),
-		                             fzn_keys_wire_fzn_message_key_wanted_device_ptr(e),
+		                             fzn_keys_wire_fzn_message_key_wanted_device_ptr(e), nth[i],
 		                             fzn_keys_wire_fzn_message_key_held_key_ptr(h))) {
 			memset(reply, 0, len);
 			return 0;

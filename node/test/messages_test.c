@@ -1263,9 +1263,9 @@ static void test_keys_cannot_be_planted(void)
 	setup();
 	memset(id, 0x41, sizeof(id));
 	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 5u, "mine", 4u) == FZN_MESSAGES_OK
-	              && fzn_messages_key_get(&A.nm.m, X, 681u, A.pub, key),
+	              && fzn_messages_key_get(&A.nm.m, X, 681u, A.pub, 0u, key),
 	      "fixture: A's line, and its key");
-	CHECK(fzn_messages_key_take(&H.nm.m, X, 681u, A.pub, key) == FZN_MESSAGES_OK,
+	CHECK(fzn_messages_key_take(&H.nm.m, X, 681u, A.pub, key, NULL) == FZN_MESSAGES_OK,
 	      "fixture: the hub holds A's key");
 	/* B GIVES A KEY FOR THE SAME CONVERSATION AND MONTH: it is kept as
 	 * B's, never as A's, and A's at the hub is untouched. */
@@ -1283,17 +1283,36 @@ static void test_keys_cannot_be_planted(void)
 		uint8_t held[FZN_CONVERSATION_KEY_LEN];
 
 		CHECK(n == FZN_NODE_MESSAGES_GIVEN_LEN && out[2] == 1u
-		              && fzn_messages_key_get(&H.nm.m, X, 681u, A.pub, held)
+		              && fzn_messages_key_get(&H.nm.m, X, 681u, A.pub, 0u, held)
 		              && memcmp(held, key, sizeof(key)) == 0
-		              && fzn_messages_key_get(&H.nm.m, X, 681u, B.pub, held)
+		              && fzn_messages_key_get(&H.nm.m, X, 681u, B.pub, 0u, held)
 		              && held[0] == 0x66u,
 		      "a key B gives is kept as B's, and A's is untouched");
 	}
-	/* A GIVES ANOTHER KEY FOR A ROW THE HUB HOLDS: refused. */
-	memset(give + 7 + FZN_PUBKEY_LEN, 0x77, FZN_CONVERSATION_KEY_LEN);
-	n = fzn_node_messages_remote(&H.nm, A.pub, give, sizeof(give), out, sizeof(out));
-	CHECK(n == FZN_NODE_MESSAGES_GIVEN_LEN && out[2] == 0u && out[3] == 1u,
-	      "a different key for a row held is refused: the first stands");
+	/* A GIVES ANOTHER KEY FOR A PLACE THE HUB HOLDS ONE OF, sec 2184: kept beside it,
+	 * and the first stands; the zeros of a key no longer held are none, and as many as
+	 * are kept are no more. */
+	{
+		uint8_t held[FZN_CONVERSATION_KEY_LEN];
+		uint8_t byte;
+
+		memset(give + 7 + FZN_PUBKEY_LEN, 0x77, FZN_CONVERSATION_KEY_LEN);
+		n = fzn_node_messages_remote(&H.nm, A.pub, give, sizeof(give), out, sizeof(out));
+		CHECK(n == FZN_NODE_MESSAGES_GIVEN_LEN && out[2] == 1u && out[3] == 0u
+		              && fzn_messages_key_get(&H.nm.m, X, 681u, A.pub, 0u, held) && !memcmp(held, key, sizeof(key))
+		              && fzn_messages_key_get(&H.nm.m, X, 681u, A.pub, 1u, held) && held[0] == 0x77u,
+		      "a different key for a place held is not beside the first");
+		memset(give + 7 + FZN_PUBKEY_LEN, 0, FZN_CONVERSATION_KEY_LEN);
+		n = fzn_node_messages_remote(&H.nm, A.pub, give, sizeof(give), out, sizeof(out));
+		CHECK(n == FZN_NODE_MESSAGES_GIVEN_LEN && out[2] == 0u && out[3] == 1u, "zeros were taken for a key");
+		for (byte = 0x78u; byte < 0x7bu; byte++) {
+			memset(give + 7 + FZN_PUBKEY_LEN, byte, FZN_CONVERSATION_KEY_LEN);
+			n = fzn_node_messages_remote(&H.nm, A.pub, give, sizeof(give), out, sizeof(out));
+		}
+		CHECK(n == FZN_NODE_MESSAGES_GIVEN_LEN && out[2] == 0u && out[3] == 1u
+		              && fzn_messages_key_get(&H.nm.m, X, 681u, A.pub, 0u, held) && !memcmp(held, key, sizeof(key)),
+		      "a key past as many as are kept was taken, or put another out");
+	}
 	/* AN ANSWER CARRYING A KEY NOBODY ASKED FOR is not taken. */
 	synced(&B);
 	CHECK(fzn_node_messages_absorb(&B.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u,
@@ -1309,6 +1328,62 @@ static void test_keys_cannot_be_planted(void)
 	CHECK(fzn_node_messages_round(&B.nm, over, &extra, &t) == 1 && t.taken == 0u
 	              && rows_in(&B.store, FZN_PERSIST_CONVERSATION_KEY) == 0u && t.lacking == 1u,
 	      "and a key for a place nobody asked for is not taken");
+}
+
+/* How many lines listed on `d` can be read. */
+static int opened_on(device_t *d)
+{
+	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
+	size_t count = 0, i;
+	int more = 0, n = 0;
+
+	if (fzn_messages_page(&d->nm.m, NULL, 0u, page, FZN_MESSAGES_PAGE_MAX, &count, &more) != FZN_MESSAGES_OK)
+		return -1;
+	for (i = 0; i < count; i++)
+		n += page[i].readable != 0;
+	return n;
+}
+
+/* A DEVICE THAT DREW TWO KEYS OF A MONTH, sec 2184: A writes a line, B learns it and its
+ * key, and A is put back from a backup of before either. Its next line is under a key drawn
+ * anew. Every line opens on all three, whatever each learnt first, over a start too. */
+static void test_two_keys_of_a_month(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	int k;
+
+	setup();
+	memset(id, 0x61, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 5u, "before", 6u) == FZN_MESSAGES_OK, "fixture");
+	synced(&B);
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && fzn_node_messages_absorb(&B.nm, &t) == FZN_MESSAGES_OK
+	              && round_with(&A, &B) && opened_on(&B) == 1,
+	      "fixture: B has A's line and its key");
+	device_up(&A, 0x11);
+	synced(&A);
+	memset(id, 0x62, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 6u, "after", 5u) == FZN_MESSAGES_OK
+	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && opened_on(&A) == 1 && t.lacking == 1u,
+	      "fixture: A put back, its line of before sealed under a key it lacks");
+	synced(&B);
+	synced(&H);
+	CHECK(fzn_node_messages_absorb(&B.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u && opened_on(&B) == 1
+	              && fzn_node_messages_absorb(&H.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u,
+	      "a line under a device's other key was not seen to lack it");
+	CHECK(round_with(&B, &A) && t.taken == 1u && t.lacking == 0u && opened_on(&B) == 2,
+	      "B did not take the key A drew after");
+	CHECK(round_with(&A, &B) && t.taken == 1u && t.lacking == 0u && opened_on(&A) == 2,
+	      "A did not have the key it drew before from B");
+	for (k = 0; k < 2; k++)
+		CHECK(round_with(&H, &B), "a round was refused");
+	CHECK(t.lacking == 0u && opened_on(&H) == 2, "H did not have both keys in two rounds");
+	/* OVER A START, nothing is lacked that is held. */
+	(void)fzn_node_messages_init(&H.nm, &H.store_ops, &H.journal, H.pub, &H.sign, &RNG, &AEAD, &HASH, now_ms);
+	synced(&H);
+	CHECK(fzn_node_messages_absorb(&H.nm, &t) == FZN_MESSAGES_OK && t.lacking == 0u, "a start lacks a key held");
+	CHECK(fzn_messages_forget_epoch(&H.nm.m, X, 681u) == FZN_MESSAGES_OK
+	              && rows_in(&H.store, FZN_PERSIST_CONVERSATION_KEY) == 0u,
+	      "a month let go left a key of it");
 }
 
 static void test_marks_are_absorbed(void)
@@ -3799,6 +3874,7 @@ int main(void)
 	test_keys_through_a_hub();
 	test_a_start_notes_keys_in_steps();
 	test_keys_cannot_be_planted();
+	test_two_keys_of_a_month();
 	test_marks_are_absorbed();
 	test_a_hand_off_to_a_removed_contact_is_given_up();
 	test_two_hosts_over_the_exchange();

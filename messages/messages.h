@@ -94,7 +94,7 @@ typedef enum fzn_messages_err {
 	FZN_MESSAGES_ERR_BACKEND = -4,   /* the store refused, or cannot list */
 	FZN_MESSAGES_ERR_SEAL = -5,      /* the randomness or the seal refused */
 	FZN_MESSAGES_ERR_DEEP = -6,      /* past FZN_MESSAGES_WALK_MAX: answered no more (sec 2006) */
-	FZN_MESSAGES_ERR_EQUIVOCATION = -7, /* another key is held for that row */
+	FZN_MESSAGES_ERR_EQUIVOCATION = -7, /* as many other keys as are kept are held for that place */
 	FZN_MESSAGES_ERR_GONE = -8,     /* that conversation's month was trimmed */
 	FZN_MESSAGES_ERR_WINDOW = -9,   /* a stream is held from part way: no rebuild */
 	FZN_MESSAGES_ERR_REFUSED = -10  /* an item not a line one of the devices signed */
@@ -627,22 +627,31 @@ int fzn_messages_last_marked(const fzn_messages_t *m, const uint8_t contact[FZN_
                              const uint8_t device[FZN_PUBKEY_LEN], uint8_t direction,
                              uint64_t *place);
 
-/* `device`'s key for `contact` and `epoch`, held here: nonzero when it is. */
+/* `device`'s `nth` key for `contact` and `epoch`, held here: nonzero when it is. From 0
+ * without a gap, and one as a rule; a device put back from a backup made before the
+ * month's first line has drawn another (sec 2184). */
+#define FZN_MESSAGES_KEYS_A_PLACE 4u
 int fzn_messages_key_get(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                         uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN],
+                         uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], size_t nth,
                          uint8_t key[FZN_CONVERSATION_KEY_LEN]);
 
 /* KEEP `device`'s key for `contact` and `epoch`, carried from another of
- * the user's devices. THE FIRST HELD STANDS: the same key again is OK, and a
- * different one EQUIVOCATION, so a gift can neither replace a key nor bring
- * back one a rule destroyed and then dressed differently. */
+ * the user's devices. WHAT IS HELD STANDS: the same key again is OK, and a
+ * different one is kept beside it (sec 2184), EQUIVOCATION where
+ * FZN_MESSAGES_KEYS_A_PLACE are; so a gift can neither replace a key nor bring
+ * back one a rule destroyed. `was_new`, where asked for: it was not held. */
 fzn_messages_err_t fzn_messages_key_take(const fzn_messages_t *m,
                                          const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
                                          const uint8_t device[FZN_PUBKEY_LEN],
-                                         const uint8_t key[FZN_CONVERSATION_KEY_LEN]);
+                                         const uint8_t key[FZN_CONVERSATION_KEY_LEN], int *was_new);
+
+/* WHETHER A LINE KEPT HERE by `device`, of `contact` and `epoch`, is sealed under a key
+ * not held: its conversation's index is walked. */
+int fzn_messages_key_wanted(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                            const uint8_t device[FZN_PUBKEY_LEN]);
 
 /* A line's key, seen by `fzn_messages_absorb`: `held` nonzero when this
- * store holds it. */
+ * store holds one that opens it. */
 typedef void (*fzn_messages_seen_fn)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN],
                                      uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN],
                                      int held);

@@ -39969,7 +39969,8 @@ branch, which a request under the share capability never leaves.
   lines.
 - **The first key held stands.** `fzn_messages_key_take` refuses a
   different key for a held row as EQUIVOCATION, and the GIVEN reply counts
-  it refused.
+  it refused. (A device put back from a backup draws a second; up to four
+  are kept beside each other since sec 2184.)
 - **A KEYS answer is checked twice.** One carrying more keys than were
   asked is refused whole, and a key for a place not asked for is not taken.
 - **A key given is given once.** A key the first member answered for, taken
@@ -74067,7 +74068,8 @@ view and `validate` before any entry is read:
   a gift is still kept as the sender's own, whatever it claims.
 - **GIVEN** (the step reading it): taken and refused each at most eight
   by the schema, and their sum at most what was given by the codec.
-- **WANT** (`want_request`, `answer_want`): the answer's count is
+- **WANT** (`want_request`, `answer_want`; a place named again is answered
+  with its next key, sec 2184): the answer's count is
   written before its keys, so which places are held is decided first,
   each key looked up wiped at once, and the keys written in a second
   pass straight into the answer.
@@ -109858,3 +109860,28 @@ eight minutes, on three runs. Two faults, one under the other.
 **Tests.** `fork_follow_test` (28): both for a stream empty at the backup and for one cut to where
 they part, taught, followed and pulled after; one cut lower told as that. `mend_test` (32): another
 that takes what is put again each time, and the third in vain the last. Sabotage: four entries.
+
+### Two keys for one month, from a restored host (sec 2184)
+
+**Why.** A conversation's lines are sealed under a key a month and device, drawn when the month's
+first line is written. A host put back from a backup of before that line draws another. Its other
+devices held the first and refused the second (sec 527, "the first key held stands"), so every
+line it wrote after was unreadable on them for good, and its own of before on itself, where nobody
+was asked for a key of its own. It looked like the month lost, and nothing said so.
+
+- **Up to four keys are kept for a place** (`FZN_MESSAGES_KEYS_A_PLACE`), in the order they came,
+  and a line is opened with the one it opens under. The first still stands: a gift is only ever
+  put beside it, and a fifth is refused. A device can fill only its own places, as before.
+- **A line that opens under none of them lacks a key**, whatever is held, this host's own lines
+  too. A place is asked for once and once more for each key held of it, in one request, and each
+  time it is named it is answered with the next: no byte of the messages changed.
+- **A month let go destroys all of them.**
+
+**Rejected.** *A number for each key in the line*: the seal says which it is, and the lines written
+so far carry none. *The restored host waiting for its old key before it writes*: the others may be
+off for a week, and it is what the person is writing on.
+
+**Tests.** `messages_test` in `node/`: a device put back with nothing of the month, its key of before
+had back from another and its new one had by both, over a start, and a month let go; a second kept
+beside the first, a fifth and a key of zeros refused. `keys_fuzz` (3000 cases) with up to four a
+place. `live_restored_third.py` a. Sabotage: five entries.

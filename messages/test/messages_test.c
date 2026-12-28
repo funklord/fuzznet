@@ -634,8 +634,8 @@ static void keys_b_to_a(void)
 
 	for (c = 0; c < 2u; c++)
 		for (epoch = 676u; epoch <= 682u; epoch++)
-			if (fzn_messages_key_get(&B.m, contacts[c], epoch, B.pub, key))
-				(void)fzn_messages_key_take(&A.m, contacts[c], epoch, B.pub, key);
+			if (fzn_messages_key_get(&B.m, contacts[c], epoch, B.pub, 0u, key))
+				(void)fzn_messages_key_take(&A.m, contacts[c], epoch, B.pub, key, NULL);
 	memset(key, 0, sizeof(key));
 }
 
@@ -1732,13 +1732,13 @@ static void test_trimming_by_age(void)
 	CHECK(told_trimmed == 2u, "and tells of nothing more");
 	A.m.on_trimmed = NULL;
 	memset(key, 0x77, sizeof(key));
-	CHECK(fzn_messages_key_take(&A.m, X, 678u, A.pub, key) == FZN_MESSAGES_ERR_GONE,
+	CHECK(fzn_messages_key_take(&A.m, X, 678u, A.pub, key, NULL) == FZN_MESSAGES_ERR_GONE,
 	      "and a trimmed month takes no key back");
 	r = rule_of("prune messages age 0d");
 	CHECK(trim(&A, &r, 1u) && readable(&A, X, 4u) == 1,
 	      "the current month is never trimmed, whatever the rule");
 	CHECK(fzn_messages_reindex(&A.m, &marks) == FZN_MESSAGES_OK
-	              && fzn_messages_key_take(&A.m, X, 679u, A.pub, key) == FZN_MESSAGES_ERR_GONE,
+	              && fzn_messages_key_take(&A.m, X, 679u, A.pub, key, NULL) == FZN_MESSAGES_ERR_GONE,
 	      "a rebuilt index keeps what was trimmed: a tombstone is not derived");
 	r = rule_of("prune messages age 0d");
 	CHECK(trim(&A, &r, 1u) && trimmed.months == 0u && readable(&A, X, 4u) == 1,
@@ -2618,8 +2618,8 @@ static void test_edits_go_with_their_line(void)
 		uint8_t key[FZN_CONVERSATION_KEY_LEN];
 		const uint32_t epoch = fzn_message_epoch_of(clock_ms);
 
-		CHECK(fzn_messages_key_get(&A.m, X, epoch, A.pub, key)
-		              && fzn_messages_key_take(&B.m, X, epoch, A.pub, key) == FZN_MESSAGES_OK
+		CHECK(fzn_messages_key_get(&A.m, X, epoch, A.pub, 0u, key)
+		              && fzn_messages_key_take(&B.m, X, epoch, A.pub, key, NULL) == FZN_MESSAGES_OK
 		              && words_kept(&B, "mine-changed") && words_kept(&B, "theirs-changed"),
 		      "fixture: A's key carried to B, which holds the edits");
 	}
@@ -2740,8 +2740,8 @@ static void test_a_line_taken_back(void)
 		uint8_t key[FZN_CONVERSATION_KEY_LEN];
 		const uint32_t epoch = fzn_message_epoch_of(clock_ms);
 
-		CHECK(fzn_messages_key_get(&A.m, X, epoch, A.pub, key)
-		              && fzn_messages_key_take(&B.m, X, epoch, A.pub, key) == FZN_MESSAGES_OK,
+		CHECK(fzn_messages_key_get(&A.m, X, epoch, A.pub, 0u, key)
+		              && fzn_messages_key_take(&B.m, X, epoch, A.pub, key, NULL) == FZN_MESSAGES_OK,
 		      "fixture: A's key carried to B");
 	}
 	CHECK(list(&B, X, 0u, 4u) && count == 2u && page[1].id[0] == 1u && !page[1].readable
@@ -3966,8 +3966,8 @@ static void both(void)
 	keys_b_to_a();
 	sync_b();
 	for (e = 676u; e <= 682u; e++)
-		if (fzn_messages_key_get(&A.m, X, e, A.pub, key))
-			(void)fzn_messages_key_take(&B.m, X, e, A.pub, key);
+		if (fzn_messages_key_get(&A.m, X, e, A.pub, 0u, key))
+			(void)fzn_messages_key_take(&B.m, X, e, A.pub, key, NULL);
 }
 
 static size_t faded_of(device_t *d, const fzn_message_term_t *t, size_t n)
