@@ -43,6 +43,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QIcon>
 #include <QImage>
 #include <QString>
@@ -127,6 +128,20 @@ private:
 	void set_thumbnail(const QByteArray &root, const QImage &img, bool turn);
 
 	struct fzn_gui_rpc *m_rpc;
+	/* THE ROWS AS THEY WERE READ, sec 2206, and how far; the copies another trumps
+	 * have a row each too, in no tree. */
+	struct fzn_rpc_since *m_since;
+	uint64_t m_groups_at = 0;
+	bool m_refresh_failed = false;
+	int m_videos = 0;
+	QSet<QByteArray> m_trumped;
+	QHash<QByteArray, QTreeWidgetItem *> m_left_out;
+	void fill_whole(const struct fzn_rpc_photo_entry *entries, size_t n);
+	void fill_changed(const struct fzn_rpc_photo_entry *entries, size_t n, const uint8_t (*gone)[32], size_t gone_n);
+	void place_row(QTreeWidgetItem *p);
+	void unplace_row(QTreeWidgetItem *p);
+	void want_thumbnail(QTreeWidgetItem *p);
+	void no_thumbnail(const QByteArray &root);
 	/* The one chosen being drawn, and the small one for a line. */
 	class fzn_picture_job *m_drawing, *m_thumbing;
 

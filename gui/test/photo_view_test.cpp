@@ -23,6 +23,7 @@
 
 extern "C" {
 #include "../../node/library_binary.h"
+#include "../../node/library_log.h"
 #include "../../wire/cmd.h"
 #include "../../wire/generated/files_local.h"
 #include "../../wire/status.h"
@@ -89,6 +90,14 @@ static const QByteArray *bytes_of(uint8_t fill)
 	return fill == 0x21 ? &jpeg : fill == 0x26 ? &thumbed : fill == 0x28 ? &big : nullptr;
 }
 
+/* WHICH ROWS CHANGED, sec 2206, as the node's own hook on its catalogue has them: `knows_since` 0
+ * is a node from before, which answers that it knows no such asking. */
+static fzn_library_log_t changes;
+static int knows_since, rows_told, lists_told;
+static uint64_t groups_now = 1;
+
+static void touched(const uint8_t root[32], const uint8_t *, size_t) { fzn_library_log_note(&changes, root); }
+
 static int file_here(void *ctx, const uint8_t root[32], uint64_t *length, int *whole, uint16_t *arriving)
 {
 	(void)ctx;
@@ -129,6 +138,12 @@ static int frame_one(void *ctx, const uint8_t *msg, size_t len)
 	return 1;
 }
 
+static int frame_counted(void *ctx, const uint8_t *msg, size_t len)
+{
+	rows_told += len > 1 && msg[0] == FZN_CMD_FILES && msg[1] == FZN_FILES_LOCAL_OP_PHOTO_ROW;
+	return frame_one(ctx, msg, len);
+}
+
 static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
 	struct framing f = { reply, cap, 0 };
@@ -138,6 +153,8 @@ static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply
 		return -1;
 	if (len >= 2u && msg[0] == FZN_CMD_FILES && msg[1] == FZN_FILES_LOCAL_OP_FILE)
 		(void)fzn_node_file_binary(file_state, NULL, msg, len, frame_one, &f);
+	else if (knows_since && len >= 2u && msg[0] == FZN_CMD_FILES && msg[1] == FZN_FILES_LOCAL_OP_LIBRARY_SINCE)
+		(void)fzn_node_library_since(&cat, me, file_here, NULL, &changes, 7u, groups_now, msg, len, frame_counted, &f);
 	else if (len >= 2u && msg[0] == FZN_CMD_FILES)
 		(void)fzn_node_library_binary(&cat, me, file_here, NULL, msg, len, frame_one, &f);
 	else {
@@ -192,6 +209,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	/* THE DUPLICATES, sec 1704: the Canon's photograph trumps a copy saved
 	 * again smaller. */
+	lists_told += !strncmp(line, "list duplicates", 15);
 	if (duplicated && !strcmp(line, "list duplicates 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 looks,%s,%s\n", QByteArray(32, 0x21).toHex().constData(),
 		                        QByteArray(32, 0x29).toHex().constData());
@@ -268,6 +286,77 @@ int main(int argc, char **argv)
 		for (const QString &r : v.rows())
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
 	CHECK(v.status() == "6 photographs and 1 video.", "the count was not said");
+	/* ONLY WHAT CHANGED ASKED FOR AND DRAWN, sec 2206: beside a view that asks for
+	 * all of it, after each kind of change. */
+	{
+		fzn_photo_view d(node, nullptr);
+		QTreeWidget *tree = d.findChild<QTreeWidget *>();
+		const auto as_new = [&d]() {
+			fzn_photo_view all(node, nullptr);
+			const int were = rows_told, lists = lists_told;
+
+			all.answer_binary(node_binary, nullptr);
+			const bool same = all.refresh() && d.rows() == all.rows() && d.status() == all.status();
+			if (!same)
+				fprintf(stderr, "  changed:\n%s\n%s\n  whole:\n%s\n%s\n", qPrintable(d.rows().join('\n')),
+				        qPrintable(d.status()), qPrintable(all.rows().join('\n')), qPrintable(all.status()));
+			rows_told = were;
+			lists_told = lists;
+			return same;
+		};
+
+		knows_since = 1;
+		cat.touched = touched;
+		d.answer_binary(node_binary, nullptr);
+		CHECK(d.refresh() && rows_told == 7 && as_new(), "the first asking was not answered with every photograph");
+		QTreeWidgetItem *stays = tree->topLevelItem(1)->child(2);
+		tree->setCurrentItem(stays);
+		tree->topLevelItem(0)->setExpanded(false);
+		rows_told = lists_told = 0;
+		CHECK(d.refresh() && !rows_told && !lists_told && tree->topLevelItem(1)->child(2) == stays,
+		      "a refresh that finds nothing new read rows, or the duplicates, or made them again");
+		/* ONE NEW IN A MONTH OF ITS OWN, one new in one there is, one whose time changes. */
+		say(other, 0x31, "kind", "image/jpeg");
+		say(other, 0x31, "taken", "2024-02-03T04:05:06");
+		say(other, 0x32, "kind", "image/jpeg");
+		say(other, 0x32, "taken", "2023-07-15T00:00:00");
+		say(other, 0x24, "taken", "2023-07-01T00:00:00");
+		CHECK(d.refresh() && rows_told == 3 && !lists_told && as_new() && tree->currentItem() == stays
+		              && !tree->topLevelItem(0)->isExpanded() && tree->topLevelItem(1)->isExpanded(),
+		      "three photographs that changed were not three rows, each in its place, the choice and a folded "
+		      "month kept");
+		/* A COPY ANOTHER TRUMPS NOW leaves; and comes back. */
+		say(other, 0x29, "kind", "image/jpeg");
+		say(other, 0x29, "taken", "2022-01-01T00:00:00");
+		CHECK(d.refresh() && as_new() && d.rows().contains("January 2022 (1) | "), "a new month was not shown last");
+		duplicated = 1;
+		groups_now++;
+		rows_told = lists_told = 0;
+		CHECK(d.refresh() && !rows_told && lists_told == 1 && as_new() && !d.rows().contains("January 2022 (1) | ")
+		              && d.status().contains("1 more copy"),
+		      "a copy found to be a duplicate stayed, or its month did");
+		duplicated = 0;
+		groups_now++;
+		CHECK(d.refresh() && as_new() && d.rows().contains("January 2022 (1) | "),
+		      "a copy no longer a duplicate did not come back");
+		/* NO PHOTOGRAPH ANY MORE. */
+		say(other, 0x31, "kind", "text/plain");
+		say(other, 0x32, "kind", "text/plain");
+		say(other, 0x29, "kind", "text/plain");
+		CHECK(d.refresh() && as_new() && !d.rows().contains("February 2024 (1) | "),
+		      "a file that is no photograph any more stayed");
+		say(other, 0x24, "taken", "");
+		(void)d.refresh();
+		CHECK(as_new(), "a time taken back was not");
+		fzn_library_log_forget(&changes);
+		CHECK(d.refresh() && as_new(), "a node with more to say than it keeps was not read whole");
+		silent = 1;
+		CHECK(!d.refresh(), "a silent node was not said so");
+		silent = 0;
+		CHECK(d.refresh() && as_new(), "the count was not said again after a node was silent");
+		knows_since = 0;
+		cat.touched = nullptr;
+	}
 
 	/* THUMBNAILS, sec 1455: the three held here read -- jhead's showing the
 	 * camera's own thumbnail; Pillow's, which has none, its picture decoded

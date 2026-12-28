@@ -3701,8 +3701,8 @@ SABOTAGES = [
 	(
 		"photo-view-month-choice-dropped",
 		"gui/photo_view.cpp",
-		"\t\t\tif (!kept_month.isEmpty() && !again && month->data(0, ROLE_MONTH).toString() == kept_month)\n",
-		"\t\t\tif (0)\n",
+		"!again && !kept_month.isEmpty() && i <",
+		"false && i <",
 		"a chosen month stays chosen across a refresh -- sec 1487",
 	),
 	(
@@ -5408,11 +5408,11 @@ SABOTAGES = [
 		'a dead disk is still said to have the file, and its last copy is removed; node_catalog_test, live_keep_many c -- sec 2205',
 	),
 	(
-		'holder-gone-not-asked',
-		'node/daemon.c',
-		'static fzn_node_catalog_t node_catalog = { .issuer_gone = holder_out };\n',
-		'static fzn_node_catalog_t node_catalog;\n',
-		'the node never says who is out of the estate; live_keep_many c -- sec 2205',
+		"holder-gone-not-asked",
+		"node/daemon.c",
+		".issuer_gone = holder_out, .touched",
+		".touched",
+		"the node never says who is out of the estate; live_keep_many c -- sec 2205",
 	),
 	(
 		'remove-only-copy-as-any',
@@ -5429,18 +5429,18 @@ SABOTAGES = [
 		'the server drops the last copy without a word; live_node_cli f -- sec 2205',
 	),
 	(
-		'library-alone-unsaid',
-		'gui/library_view.cpp',
-		'		alone += e->holders == 1u;\n',
-		'',
-		'a file on one device alone is said to be on two or more; library_view_test -- sec 2205',
+		"library-alone-unsaid",
+		"gui/library_view.cpp",
+		"\tm_alone += e->holders == 1u;\n",
+		"",
+		"a file on one device alone is said to be on two or more; library_view_test -- sec 2205",
 	),
 	(
-		'library-alone-not-listed',
-		'gui/library_view.cpp',
-		"kind == QLatin1String(\"alone:\") && ",
-		"kind == QLatin1String(\"alone\") && ",
-		'the files on one device alone cannot be shown by themselves; library_view_test -- sec 2205',
+		"library-alone-not-listed",
+		"gui/library_view.cpp",
+		"kind == QLatin1String(\"alone:\")\n",
+		"kind == QLatin1String(\"alone\")\n",
+		"the files on one device alone cannot be shown by themselves; library_view_test -- sec 2205",
 	),
 	(
 		'library-copies-alone-is-well',
@@ -5464,11 +5464,11 @@ SABOTAGES = [
 		'a file got is never said to be here; library_view_test -- sec 2205',
 	),
 	(
-		'all-remove-the-only-copy',
-		'gui/library_view.cpp',
-		'? here && !it->data(ROLE_ALONE).toBool()\n',
-		'? here\n',
-		'making room removes what no other device has; library_view_test -- sec 2205',
+		"all-remove-the-only-copy",
+		"gui/library_view.cpp",
+		"? here && it->data(ROLE_HOLDERS).toUInt() >= 2u\n",
+		"? here\n",
+		"making room removes what no other device has; library_view_test -- sec 2205",
 	),
 	(
 		'all-those-hidden-too',
@@ -5527,13 +5527,6 @@ SABOTAGES = [
 		'files nobody has are asked for again and again as others land, and one there to be had waits a minute; live_keep_many a, in most runs -- sec 2205',
 	),
 	(
-		'duplicates-pause-takes-the-change',
-		'node/daemon.c',
-		'if (dups.changed != node_catalog.changed && dups_took_ms < DUPLICATES_SLOW_MS && dups_paused())\n',
-		'if (0)\n',
-		'a copy trumped within a second of the last finding stands ten more; live_keep h -- sec 2205',
-	),
-	(
 		'keep-weighed-unseen',
 		'gui/library_view.cpp',
 		'\tif (!m_keeps->isChecked())\n\t\treturn;\n',
@@ -5576,11 +5569,46 @@ SABOTAGES = [
 		'each file nobody has holds the rest for a round; live_keep_many a -- sec 2205',
 	),
 	(
-		'duplicates-at-each-change',
-		'node/daemon.c',
-		'(!fresh && dups_paused())',
-		'(0 && dups_paused())',
-		'the duplicates are looked for at every file put, two thirds of what adding one to 1500 cost; live_keep_many a -- sec 2205',
+		"library-since-forgets-what-came-whole",
+		"node/library_log.c",
+		"\t\telse if (d > 0)\n\t\t\tfzn_library_log_note(l, roots[j++]);\n",
+		"\t\telse if (d > 0)\n\t\t\tj++;\n",
+		"a file come whole here is told to no window; library_binary_test -- sec 2206",
+	),
+	(
+		"library-since-passes-over-what-is-lost",
+		"node/library_log.c",
+		"\tif (seq < l->oldest || seq > l->next)\n",
+		"\tif (seq > l->next)\n",
+		"changes no longer kept are passed over unsaid; library_binary_test -- sec 2206",
+	),
+	(
+		"library-since-of-another-run",
+		"node/library_binary.c",
+		"\tif (fzn_files_local_library_since_epoch_get(b) != epoch\n\t    || !",
+		"\tif (!",
+		"a node begun again tells only what changed since; library_binary_test -- sec 2206",
+	),
+	(
+		"library-rows-not-moved-up",
+		"gui/library_view.cpp",
+		"\tfor (int r = out.isEmpty() ? m_table->rowCount() : out.last(); r < m_table->rowCount(); r++)\n",
+		"\tfor (int r = m_table->rowCount(); r < m_table->rowCount(); r++)\n",
+		"after a file goes, a change is written over another file's row; library_view_test -- sec 2206",
+	),
+	(
+		"photo-copies-stay-when-trumped",
+		"gui/photo_view.cpp",
+		"\tfor (const QByteArray &root : away)\n\t\tin(root, out(root, false));\n",
+		"\t(void)away;\n",
+		"a copy found a duplicate stays beside the photograph; photo_view_test -- sec 2206",
+	),
+	(
+		"duplicates-walked-at-each-change",
+		"node/daemon.c",
+		"\t\t\tif (!fzn_library_log_since(&library_changes, from, dups_todo, NULL))\n\t\t\t\tduplicates_walk();\n",
+		"\t\t\tif (from)\n\t\t\t\tduplicates_walk();\n",
+		"every file is read again for its copies at each change of one; live_keep_many a -- sec 2206",
 	),
 	(
 		'files-listing-opens-them-all',
@@ -5686,9 +5714,30 @@ SABOTAGES = [
 	(
 		"duplicates-removed-by-old-groups",
 		"node/daemon.c",
-		"\t\t\tif (dups.changed != node_catalog.changed) {\n\t\t\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"duplicates: found again",
-		"\t\t\tif (0) {\n\t\t\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"duplicates: found again",
+		"\tif (duplicates_behind())\n\t\treturn;\n\tif (now < dups_ticking.next",
+		"\tif (now < dups_ticking.next",
 		"live_duplicates h: a copy a person said to keep is removed by groups found before the word -- sec 2184",
+	),
+	(
+		"duplicates-group-not-looked-at-again",
+		"node/duplicates.c",
+		"\t\t\tin->there[m] = 2u;\n\t\t\tin->loose[in->n_loose++] = m;\n",
+		"\t\t\tin->there[m] = 1u;\n",
+		"a copy changed or gone leaves the rest of its group no longer copies of each other; duplicates_test -- sec 2206",
+	),
+	(
+		"duplicates-looked-up-when-gone",
+		"node/duplicates.c",
+		"\t\tapart_from(ix, (uint32_t)at);\n\t\tlooked_up_no_more(ix, (uint32_t)at);\n\t\tin->there",
+		"\t\tapart_from(ix, (uint32_t)at);\n\t\tin->there",
+		"a picture changed is still found by what it was; duplicates_test -- sec 2206",
+	),
+	(
+		"duplicates-as-it-was-moves",
+		"node/duplicates.c",
+		"\t\tif (!memcmp(&ix->files[at], f, sizeof(*f)))\n\t\t\treturn 1;\n",
+		"",
+		"each claim of who holds a file takes its group apart, and every view reads the duplicates again; duplicates_test -- sec 2206",
 	),
 	(
 		"mend-put-again-signed-anew",
@@ -8025,8 +8074,8 @@ SABOTAGES = [
 	(
 		"photo-small-ones-read-again",
 		"gui/photo_view.cpp",
-		"\t\t\tif (drawn == drawn_before.constEnd()) {\n",
-		"\t\t\tif (true) {\n",
+		"if (here && drawn != drawn_before.constEnd()) {",
+		"if (false) {",
 		"every poll takes the photographs' small pictures away and reads them all again; photo_view_test -- sec 2199",
 	),
 	(
@@ -8053,8 +8102,8 @@ SABOTAGES = [
 	(
 		"photo-view-oldest-first",
 		"gui/photo_view.cpp",
-		"\t\treturn c ? c > 0 : memcmp(a->root, b->root, 32) < 0;\n",
-		"\t\treturn c ? c < 0 : memcmp(a->root, b->root, 32) < 0;\n",
+		"return x != y ? x > y :",
+		"return x != y ? x < y :",
 		"the newest month first -- sec 1450",
 	),
 	(
@@ -8095,8 +8144,8 @@ SABOTAGES = [
 	(
 		"photo-view-no-thumbnails-wanted",
 		"gui/photo_view.cpp",
-		"\t\tif (e->held_here && !e->video) {\n",
-		"\t\tif (0) {\n",
+		"const bool here = p->data(0, ROLE_HERE).toBool() && !p->data(0, ROLE_VIDEO).toBool();",
+		"const bool here = false;",
 		"a photograph held here shows the camera's own thumbnail -- sec 1455",
 	),
 	(
@@ -29929,8 +29978,8 @@ SABOTAGES = [
 	(
 		"library-view-unknown-size-as-zero",
 		"gui/library_view.cpp",
-		"\t\tm_table->setItem((int)i, 2, new QTableWidgetItem(e->size ? fzn_size_words(e->size) : QString()));\n",
-		"\t\tm_table->setItem((int)i, 2, new QTableWidgetItem(fzn_size_words(e->size)));\n",
+		"e->size ? fzn_size_words(e->size) : QString(),",
+		"fzn_size_words(e->size),",
 		"a file with no size known here reads as empty -- sec 1131",
 	),
 	(
@@ -37770,8 +37819,8 @@ SABOTAGES = [
 	(
 		"photo-view-trumped-shown",
 		"gui/photo_view.cpp",
-		"\t\tif (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))\n\t\t\torder << &all.entries[i];\n",
-		"\t\torder << &all.entries[i];\n",
+		"\t\tif (m_trumped.contains(root)) {\n\t\t\tdelete",
+		"\t\tif (false) {\n\t\t\tdelete",
 		"a photograph saved again smaller is shown twice in its month -- sec 1704",
 	),
 	(
@@ -38387,7 +38436,7 @@ SABOTAGES = [
 	(
 		"duplicates-only-ignored",
 		"node/daemon.c",
-		"(mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)",
+		"(mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)",
 		"(mode != DUPLICATES_REMOVE)",
 		"a group a person kept one copy only of keeps its others while duplicates are listed -- live_duplicates f2, sec 1705",
 	),
@@ -38633,22 +38682,22 @@ SABOTAGES = [
 	(
 		"duplicates-removed-unasked",
 		"node/daemon.c",
-		"|| (mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)\n",
+		"|| (mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)\n",
 		"|| 0\n",
 		"a host removes its duplicates though the estate said only to list them -- live_duplicates b, sec 1704",
 	),
 	(
 		"duplicates-trump-removed",
 		"node/daemon.c",
-		"\t\tif (dups.group[i] == i || (mode != DUPLICATES_REMOVE",
-		"\t\tif (dups.group[i] != i || (mode != DUPLICATES_REMOVE",
+		"if (dups.ix.group[i] == i || (mode",
+		"if (dups.ix.group[i] != i || (mode",
 		"the copy that trumps is removed and the poorer kept -- live_duplicates g, sec 1704",
 	),
 	(
 		"duplicates-settings-unread",
 		"node/daemon.c",
-		"\tif (dups.found && dups.methods == methods && dups_order_n == order_n\n\t    && !memcmp(dups_order, order, order_n * sizeof(*order))\n",
-		"\tif (dups.found\n",
+		"if (!dups.on || dups.methods != methods || dups.order_n != order_n || memcmp(dups.order, order, order_n * sizeof(*order))) {",
+		"if (!dups.on) {",
 		"a trump order the estate changes counts for nothing until the catalogue moves -- live_duplicates f, sec 1704",
 	),
 	(
@@ -38710,8 +38759,8 @@ SABOTAGES = [
 	(
 		"duplicates-never-found-again",
 		"node/daemon.c",
-		"(!fresh && (dups_took_ms >= DUPLICATES_SLOW_MS || FZN_TUNE(\"DUPLICATES_ANY_SLOW\", 0u, 1u))",
-		"((dups_took_ms + 1u > 0u || FZN_TUNE(\"DUPLICATES_ANY_SLOW\", 0u, 1u))",
+		"dups.read != library_changes.next) {\n",
+		"0) {\n",
 		"a person asking is answered groups a minute stale, and a copy put since is not in them -- live_duplicates d, sec 1704",
 	),
 	(

@@ -5,6 +5,8 @@
 #include "long_work.h"
 #include "fetch_watch.h"
 
+#include <algorithm>
+#include <functional>
 #include <memory>
 #include "duplicates_page.h"
 #include "plain_label.h"
@@ -64,8 +66,8 @@ extern "C" {
 #define ROLE_ROOT (Qt::UserRole)
 #define ROLE_HERE (Qt::UserRole + 1)
 #define ROLE_ARRIVING (Qt::UserRole + 2)
-/* ON FEWER THAN TWO DEVICES (sec 2205). */
-#define ROLE_ALONE (Qt::UserRole + 3)
+/* ON HOW MANY DEVICES (sec 2205). */
+#define ROLE_HOLDERS (Qt::UserRole + 3)
 #define ROLE_SIZE (Qt::UserRole + 4)
 
 static QString failed_words(const fzn_gui_rpc *r)
@@ -89,7 +91,7 @@ static QString words(const char *text, size_t len)
 }
 
 fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_since(new fzn_rpc_since())
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -339,6 +341,7 @@ fzn_library_view::~fzn_library_view()
 {
 	delete m_adding;
 	delete m_copies;
+	delete m_since;
 	delete m_rpc;
 }
 
@@ -599,83 +602,182 @@ static QString kind_words(const QString &kind)
 	                                     : fzn_library_view::tr("Every %1 kind").arg(f);
 }
 
+void fzn_library_view::answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply,
+                                                   size_t reply_cap, size_t *reply_len),
+                                     void *ctx)
+{
+	m_rpc->c.binary_answer = answer;
+	m_rpc->c.binary_ctx = ctx;
+}
+
+/* ONE FILE'S ROW, made or changed: its cells written where they say other than they did. */
+void fzn_library_view::set_row(int r, const void *entry, bool counted)
+{
+	const fzn_rpc_library_list_entry_t *e = (const fzn_rpc_library_list_entry_t *)entry;
+	/* HERE IS THE BYTES ON THIS HOST; the others are claims. */
+	const unsigned others = e->holders - (e->held_here && e->holders ? 1u : 0u);
+	const QString kind = words(e->kind, e->kind_len);
+	QString where = e->arriving_permille
+	                        ? tr("arriving, %1%").arg(e->arriving_permille / 10u)
+	                : e->held_here ? (others ? tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts"))
+	                                         : tr("here"))
+	                               : others ? tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
+	                                        : tr("nowhere seen");
+	if (e->arriving_permille && others)
+		where += tr(", from %1").arg(fzn_count_words(others, "host", "hosts"));
+	/* A SIZE ONLY WHERE ONE IS KNOWN: the catalogue names none, and a
+	 * file not held here has no bytes here to measure. */
+	const QString said[5] = { words(e->name, e->name_len), kind, e->size ? fzn_size_words(e->size) : QString(),
+		                  length_words(e->duration_ms), where };
+	QTableWidgetItem *first = m_table->item(r, 0);
+
+	if (first && counted) {
+		m_alone -= first->data(ROLE_HOLDERS).toUInt() == 1u;
+		m_nowhere -= first->data(ROLE_HOLDERS).toUInt() == 0u;
+		if (!--m_kinds[m_table->item(r, 1)->text()])
+			m_kinds.remove(m_table->item(r, 1)->text());
+	}
+	m_alone += e->holders == 1u;
+	m_nowhere += e->holders == 0u;
+	m_kinds[kind]++;
+	/* FILLED BEFORE IT IS SHOWN: each thing said to a cell in the table is told
+	 * to every header and view, a quarter of the filling of a large library. */
+	QTableWidgetItem *cell = first ? first : new QTableWidgetItem;
+	const auto keep = [cell](int role, const QVariant &v) {
+		if (cell->data(role) != v)
+			cell->setData(role, v);
+	};
+	keep(ROLE_ROOT, QByteArray((const char *)e->root, 32));
+	keep(ROLE_HERE, (bool)e->held_here);
+	keep(ROLE_ARRIVING, e->arriving_permille != 0);
+	keep(ROLE_HOLDERS, (unsigned)e->holders);
+	keep(ROLE_SIZE, (qulonglong)e->size);
+	for (int c = 0; c < 5; c++) {
+		QTableWidgetItem *at = c ? m_table->item(r, c) : cell;
+
+		if (!at)
+			at = new QTableWidgetItem;
+		if (at->text() != said[c])
+			at->setText(said[c]);
+		if (!first)
+			m_table->setItem(r, c, at);
+	}
+}
+
+/* WHAT CHANGED SINCE THE LAST ONE, sec 2206: each refresh asked for all of a
+ * library, 20,000 rows, and made each again, a second or two of the window
+ * -- which a host may do every two seconds. */
 bool fzn_library_view::refresh()
 {
 	fzn_rpc_library_list_all_t all;
-	size_t i;
+	fzn_rpc_gone_t gone;
 	fzn_keep_answer answer(m_status);
 
 	memset(&all, 0, sizeof all);
-	if (fzn_rpc_library_list(&m_rpc->c, &all) != FZN_RPC_OK) {
+	memset(&gone, 0, sizeof gone);
+	if (fzn_rpc_library_since(&m_rpc->c, m_since, &all, &gone) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
+		m_refresh_failed = true;
 		fzn_rpc_library_list_release(&all);
+		fzn_rpc_gone_release(&gone);
 		return m_rpc->c.answered;
 	}
+	const bool whole = m_since->whole != 0;
+	QList<int> out, changed;
+	for (size_t i = 0; !whole && i < gone.count; i++) {
+		const int r = m_row_of.value(QByteArray((const char *)gone.roots[i], 32), -1);
+
+		if (r >= 0)
+			out << r;
+	}
+	fzn_rpc_gone_release(&gone);
+	const bool second = fzn_gui_siblings_any(&m_rpc->c);
+	const bool regrouped = m_since->every || m_since->groups != m_groups_at || whole;
+	if (!whole && !all.count && out.isEmpty() && !regrouped && second == m_second && !m_refresh_failed) {
+		/* AS IT WAS: only the file chosen, whose shares no list says, and the
+		 * page of duplicates, which has work of its own to show. */
+		fzn_rpc_library_list_release(&all);
+		read_keep();
+		select(m_table->selectionModel()->hasSelection() ? m_table->currentRow() : -1);
+		if (!m_duplicates->isHidden())
+			(void)m_duplicates->refresh();
+		return true;
+	}
+	m_refresh_failed = false;
+	m_second = second;
 	/* THE PERSON'S PLACE AND THEIR LAST ANSWER, kept across the refill
 	 * (sec 1225). */
 	fzn_keep_place place(m_table, 0, ROLE_ROOT);
-	size_t alone = 0, nowhere = 0;
-	m_table->setRowCount((int)all.count);
-	for (i = 0; i < all.count; i++) {
-		const fzn_rpc_library_list_entry_t *e = &all.entries[i];
-		/* HERE IS THE BYTES ON THIS HOST; the others are claims. */
-		const unsigned others = e->holders - (e->held_here && e->holders ? 1u : 0u);
-		QString where = e->arriving_permille
-		                        ? tr("arriving, %1%").arg(e->arriving_permille / 10u)
-		                : e->held_here ? (others ? tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts"))
-		                                       : tr("here"))
-		                             : others ? tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
-		                                      : tr("nowhere seen");
-		if (e->arriving_permille && others)
-			where += tr(", from %1").arg(fzn_count_words(others, "host", "hosts"));
-		m_table->setItem((int)i, 0, new QTableWidgetItem(words(e->name, e->name_len)));
-		m_table->setItem((int)i, 1, new QTableWidgetItem(words(e->kind, e->kind_len)));
-		/* A SIZE ONLY WHERE ONE IS KNOWN: the catalogue names none, and a
-		 * file not held here has no bytes here to measure. */
-		m_table->setItem((int)i, 2, new QTableWidgetItem(e->size ? fzn_size_words(e->size) : QString()));
-		m_table->setItem((int)i, 3, new QTableWidgetItem(length_words(e->duration_ms)));
-		m_table->setItem((int)i, 4, new QTableWidgetItem(where));
-		m_table->item((int)i, 0)->setData(ROLE_ROOT, QByteArray((const char *)e->root, 32));
-		m_table->item((int)i, 0)->setData(ROLE_HERE, (bool)e->held_here);
-		m_table->item((int)i, 0)->setData(ROLE_ARRIVING, e->arriving_permille != 0);
-		m_table->item((int)i, 0)->setData(ROLE_ALONE, e->holders < 2u);
-		m_table->item((int)i, 0)->setData(ROLE_SIZE, (qulonglong)e->size);
-		alone += e->holders == 1u;
-		nowhere += e->holders == 0u;
+	if (whole) {
+		m_table->setRowCount((int)all.count);
+		m_row_of.clear();
+		m_row_of.reserve((qsizetype)all.count);
+		m_kinds.clear();
+		m_alone = m_nowhere = m_shown = 0;
 	}
-	m_status->setText(all.count ? QString() : tr("The library is empty."));
+	/* FROM THE LAST ROW UP, so the ones still to go stay where they were found. */
+	std::sort(out.begin(), out.end(), std::greater<int>());
+	for (const int r : out) {
+		m_alone -= m_table->item(r, 0)->data(ROLE_HOLDERS).toUInt() == 1u;
+		m_nowhere -= m_table->item(r, 0)->data(ROLE_HOLDERS).toUInt() == 0u;
+		if (!--m_kinds[m_table->item(r, 1)->text()])
+			m_kinds.remove(m_table->item(r, 1)->text());
+		m_shown -= !m_table->isRowHidden(r);
+		m_row_of.remove(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray());
+		m_table->removeRow(r);
+	}
+	for (int r = out.isEmpty() ? m_table->rowCount() : out.last(); r < m_table->rowCount(); r++)
+		m_row_of.insert(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray(), r);
+	{
+		int next = whole ? 0 : m_table->rowCount();
+		int fresh = 0;
+
+		for (size_t i = 0; !whole && i < all.count; i++)
+			fresh += !m_row_of.contains(QByteArray((const char *)all.entries[i].root, 32));
+		if (fresh)
+			m_table->setRowCount(next + fresh);
+		for (size_t i = 0; i < all.count; i++) {
+			const QByteArray root((const char *)all.entries[i].root, 32);
+			int r = whole ? -1 : m_row_of.value(root, -1);
+			const bool counted = r >= 0;
+
+			if (r < 0) {
+				m_row_of.insert(root, r = next++);
+				m_shown++;
+			}
+			set_row(r, &all.entries[i], counted);
+			changed << r;
+		}
+	}
+	const size_t files = (size_t)m_table->rowCount(), alone = m_alone, nowhere = m_nowhere;
+	m_status->setText(files ? QString() : tr("The library is empty."));
 	/* IS EVERYTHING SAFE, sec 2205: said while nothing else is, to a person with a second
 	 * device it could be on. */
-	{
-		fzn_gui_siblings *siblings = new fzn_gui_siblings;
-
-		m_safe.clear();
-		if (all.count && fzn_gui_sibling_list(&m_rpc->c, siblings) == FZN_RPC_OK && siblings->count) {
-			if (alone)
-				m_safe = tr("%1 of %2 files are on one device alone.").arg(alone).arg(all.count);
-			if (nowhere)
-				m_safe += (alone ? QStringLiteral(" ") : QString())
-				          + tr("%1 of %2 files are on no device of yours.").arg(nowhere).arg(all.count);
-			if (!alone && !nowhere)
-				m_safe = tr("Every file is on two devices or more.");
-		}
-		delete siblings;
+	m_safe.clear();
+	if (files && second) {
+		if (alone)
+			m_safe = tr("%1 of %2 files are on one device alone.").arg(alone).arg(files);
+		if (nowhere)
+			m_safe += (alone ? QStringLiteral(" ") : QString())
+			          + tr("%1 of %2 files are on no device of yours.").arg(nowhere).arg(files);
+		if (!alone && !nowhere)
+			m_safe = tr("Every file is on two devices or more.");
 	}
 	m_filter_said.clear();
 	fzn_rpc_library_list_release(&all);
-	const int groups = read_duplicates();
+	if (regrouped) {
+		m_groups = read_duplicates();
+		m_groups_at = m_since->groups;
+	}
+	const int groups = m_groups;
 	read_keep();
 	/* THE KINDS THE FILES HAVE NOW, the one chosen kept while a file has it. */
 	{
 		const QString chosen = m_kind->currentData().toString();
-		QStringList found;
+		QStringList found = m_kinds.keys();
 
-		for (int r = 0; r < m_table->rowCount(); r++) {
-			const QString k = m_table->item(r, 1)->text();
-			if (!k.isEmpty() && !found.contains(k))
-				found << k;
-		}
+		found.removeAll(QString());
 		found.sort();
 		QList<qtkit_combo_item> kinds;
 		const auto add_kind = [&kinds](const QString &said, const QString &data) {
@@ -720,7 +822,7 @@ bool fzn_library_view::refresh()
 		(void)qtkit_fill_combo(m_kind, kinds);
 	}
 	select(place.restore());
-	apply_filter();
+	apply_filter(whole || regrouped ? nullptr : &changed);
 	answer.restore();
 	return true;
 }
@@ -756,7 +858,7 @@ void fzn_library_view::show_duplicates(bool shown)
 	}
 }
 
-void fzn_library_view::apply_filter()
+void fzn_library_view::apply_filter(const QList<int> *only)
 {
 	const QString text = m_find->text().trimmed();
 	const QString kind = m_kind->currentData().toString();
@@ -770,20 +872,33 @@ void fzn_library_view::apply_filter()
 		m_filter_said.clear();
 		return;
 	}
-	for (r = 0; r < m_table->rowCount(); r++) {
-		const QString name = m_table->item(r, 0)->text();
-		const QString k = m_table->item(r, 1)->text();
-		const bool duplicates = kind == QLatin1String("duplicates:");
+	const auto judge = [&](int at) {
+		const QString name = m_table->item(at, 0)->text();
+		const QString k = m_table->item(at, 1)->text();
 		const bool show = (text.isEmpty() || name.contains(text, Qt::CaseInsensitive)
 		                   || k.contains(text, Qt::CaseInsensitive))
 		                  && (kind.isEmpty() || k == kind
-		                      || (kind == QLatin1String("alone:") && m_table->item(r, 0)->data(ROLE_ALONE).toBool())
-		                      || (duplicates && m_trump_of.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
+		                      || (kind == QLatin1String("alone:")
+		                          && m_table->item(at, 0)->data(ROLE_HOLDERS).toUInt() < 2u)
 		                      || (kind.endsWith(QLatin1String("/*")) && k.startsWith(kind.chopped(1))));
+		const bool was = !m_table->isRowHidden(at);
 
-		m_table->setRowHidden(r, !show);
-		shown += show ? 1 : 0;
+		if (was != show)
+			m_table->setRowHidden(at, !show);
+		return (int)show - (int)was;
+	};
+	/* THOSE THAT CHANGED, sec 2206, or every row where what is looked for has. */
+	if (only) {
+		for (const int at : *only)
+			m_shown += judge(at);
+	} else {
+		m_shown = m_table->rowCount();
+		for (r = 0; r < m_table->rowCount(); r++) {
+			(void)judge(r);
+			m_shown -= m_table->isRowHidden(r);
+		}
 	}
+	shown = m_shown;
 	/* A FILE CHOSEN AND NOW HIDDEN is not acted on unseen. */
 	r = m_table->currentRow();
 	if (r >= 0 && m_table->isRowHidden(r)) {
@@ -797,6 +912,7 @@ void fzn_library_view::apply_filter()
 		if (m_status->text().isEmpty()) {
 			m_filter_said = m_safe;
 			m_status->setText(m_safe);
+			fzn_keep_answer::said(m_status);
 		}
 		return;
 	}
@@ -805,6 +921,7 @@ void fzn_library_view::apply_filter()
 	m_filter_said = shown ? tr("%1 of %2 files shown.").arg(shown).arg(m_table->rowCount())
 	                      : tr("No file matches.");
 	m_status->setText(m_filter_said);
+	fzn_keep_answer::said(m_status);
 }
 
 void fzn_library_view::set_find(const QString &text) { m_find->setText(text); }
@@ -1361,7 +1478,7 @@ bool fzn_library_view::is_one_of(int row, int what) const
 	if (m_table->isRowHidden(row))
 		return false;
 	return what == FZN_LIBRARY_ALL_GET      ? !here && !it->data(ROLE_ARRIVING).toBool()
-	       : what == FZN_LIBRARY_ALL_REMOVE ? here && !it->data(ROLE_ALONE).toBool()
+	       : what == FZN_LIBRARY_ALL_REMOVE ? here && it->data(ROLE_HOLDERS).toUInt() >= 2u
 	                                        : here;
 }
 

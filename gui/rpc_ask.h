@@ -178,4 +178,14 @@ static inline int fzn_gui_sibling_list(fzn_rpc_t *c, fzn_gui_siblings *out)
 	return fzn_rpc_siblings_each(c, fzn_gui_sibling_kept, out);
 }
 
+/* WHETHER this user has any other device, as `fzn_gui_sibling_list` counts them. */
+static inline bool fzn_gui_siblings_any(fzn_rpc_t *c)
+{
+	fzn_gui_siblings *some = new fzn_gui_siblings;
+	const bool any = fzn_gui_sibling_list(c, some) == FZN_RPC_OK && some->count;
+
+	delete some;
+	return any;
+}
+
 #endif /* FZN_GUI_RPC_ASK_H */

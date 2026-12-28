@@ -180,9 +180,19 @@ private:
 	void read_detail();
 	QString chosen_name() const;
 	void read_shares();
-	void apply_filter();
+	void apply_filter(const QList<int> *only = nullptr);
+	/* THE ROWS AS THEY WERE READ, sec 2206: a refresh changes those that
+	 * have, and adds up again nothing. */
+	QHash<QByteArray, int> m_row_of;
+	QHash<QString, int> m_kinds;
+	size_t m_alone = 0, m_nowhere = 0;
+	int m_shown = 0, m_groups = -1;
+	uint64_t m_groups_at = 0;
+	bool m_second = false, m_refresh_failed = false;
+	void set_row(int r, const void *entry, bool counted);
 
 	struct fzn_gui_rpc *m_rpc;
+	struct fzn_rpc_since *m_since; /* how far the rows go, sec 2206 */
 	std::function<void(const QByteArray &, const QString &)> m_play;
 	QStringList m_shares;
 
@@ -223,6 +233,10 @@ public:
 private:
 
 public:
+	/* The binary asks answered by a test, as fzn_photo_view's. */
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
 	/* The duplicates page, for a test and a host that drives it. */
 	class fzn_duplicates_page *duplicates_page() const { return m_duplicates; }
 

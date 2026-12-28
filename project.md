@@ -112144,3 +112144,55 @@ to a shared list was asked until a restart. It is freed when its change is no lo
 **Tests:** `live_targets_moved`; `pair_test`, two callers on one socket. Sabotage:
 `targets-moved-under-their-asks`, `asks-beside-on-one-socket-stranded`. **Not tested:** the siblings', the
 sharers' and the members' tables, which go through the same two functions; the list's row.
+
+## 2206. A refresh costs what has changed, 2026-12-28 {#refresh-what-changed}
+
+Status:  settled 2026-12-28
+Decides: refresh-what-changed
+
+Sec 2205's leftovers, measured there at 20,000 files.
+
+**The library asked for what changed.** Each refresh of the library's window read all of it and made
+every row again: 1.5 to 2.1 s of the window, the photographs' 1.8 to 1.9 s, and fuzzypickles refreshes
+every two seconds. `library_since` (180, `node/files_local.situ`) says how far the asker has read and is
+answered with a row a file that changed, the files the list has no more (`library_gone`), and how far that
+goes (`library_state`). The node keeps the last 8192 files whose claims changed (`node/library_log.h`),
+noted as the catalogue takes a claim; what is whole here and what is on its way, which no claim says, is
+compared at each asking with the last. A node begun again, an asker further back than is kept, a device
+taken out, a tune's video: every row, said as `whole`. `groups` moves as the duplicates do, so they are
+read again only then. In C, `fzn_rpc_library_since` and `fzn_rpc_photo_since`; a node from before answers
+that it knows no such asking, and is asked for all of it, as till now.
+
+The library's and the photographs' windows change the rows named, each found by its file; the counts of
+their status lines are kept, not added up again. In process, on the ml350 under load, processor time in
+ms of the window's thread at 20,000:
+
+| | first | nothing new | ten new |
+|---|---|---|---|
+| library | 440 | 0 to 1 | 2 |
+| photographs | 855 | 0 | 66 |
+
+A photograph refresh was 830 there, and 250 to 340 more to draw. **The photographs' had gone from 0.9
+to 1.9 s by b472a3bb**, sec 2205's own: the narrow layout pinned at the start made every column as wide
+as its contents on a wide window too, for which Qt measures 1000 rows a column at each change; it measures
+100 now. A new file is at the library's end until the next whole reading, not in the catalogue's order.
+
+Found by its test: "5 of 7 files shown." stayed after a refresh that made it 6 of 9, taken for the answer
+to something the person had done.
+
+**The duplicates kept as files change.** They were found among all files again, at most once a minute
+where that is slow: 0.65 s of the node's loop at 20,000. `fzn_duplicates_index_t` (`node/duplicates.h`)
+takes a file in, changes it or drops it, and finds that file's group alone: 0.009 ms a change on -01,
+127 ms for 20,000 taken in. The daemon reads what the library's log names, 5 ms a pass of its loop, and
+goes through all of them only at its start, when `library/trump` or `library/duplicates-by` change, or
+where the log is overrun; whoever asks is answered after at most 20 ms with what is known. Nothing is
+removed while a change is unread, so sec 2184's rule holds without finding them anew; and no copy is
+fetched for `library/keep` before the first going through, or it might be one to remove.
+
+**Left**, with nothing begun: a failing disk of another machine, which files it alone has (sec 1819's
+alarms); and who holds a file told at a push of news, not at the next round.
+
+**Tests.** `duplicates_test` (1500 random changes against the whole finding), `library_binary_test`,
+`library_view_test` and `photo_view_test` (each change beside a view that reads all of it),
+`live_duplicates`, `live_keep`, `live_keep_many`, `live_node_cli`. Sabotage: ten entries, and
+sixteen of before made to name the new lines.

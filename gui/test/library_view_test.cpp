@@ -14,6 +14,12 @@
  */
 
 #include "../library_view.h"
+extern "C" {
+#include "../../node/library_binary.h"
+#include "../../wire/cmd.h"
+#include "../../wire/generated/files_local.h"
+#include "../../wire/status.h"
+}
 #include "../fetch_watch.h"
 #include "find_keys.h"
 #include "shot.h"
@@ -369,6 +375,169 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		}
 	}
 	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
+/* A NODE THAT TELLS WHAT CHANGED, sec 2206: its own answers over a catalogue the test fills, which
+ * a second view, new each time, reads whole. */
+static fzn_node_catalog_t since_cat;
+static fzn_library_log_t since_log;
+static uint8_t since_me[32], since_other[32];
+static int since_rows, since_lists;
+static uint64_t since_groups = 1;
+static bool since_grouped, since_silent;
+
+static void since_say(const uint8_t *issuer, uint8_t fill, const char *name, const char *value, bool retract = false)
+{
+	static uint64_t seq = 1;
+	fzn_catalog_assertion_t a;
+	uint8_t root[32], body[1024];
+	size_t len = 0;
+
+	memset(root, fill, sizeof root);
+	memset(&a, 0, sizeof a);
+	a.name = (const uint8_t *)name;
+	a.name_len = strlen(name);
+	a.value = (const uint8_t *)value;
+	a.value_len = strlen(value);
+	a.attr_class = FZN_CATALOG_LABEL;
+	a.scope = FZN_CATALOG_ESTATE;
+	a.merge = FZN_CATALOG_DISTINCT;
+	a.capability = FZN_CATALOG_CAP_HOLDER;
+	a.live = !retract;
+	if (retract)
+		memcpy(body, name, len = strlen(name));
+	else
+		(void)fzn_catalog_attribute_encode(&a, body, sizeof body, &len);
+	(void)fzn_node_catalog_take(&since_cat, issuer, root, seq++, retract ? FZN_CATALOG_RETRACT_KIND : FZN_CATALOG_ATTRIBUTE_KIND, body, len);
+}
+
+struct since_frames {
+	uint8_t *out;
+	size_t cap, used;
+};
+
+static int since_put(void *ctx, const uint8_t *msg, size_t len)
+{
+	auto *f = static_cast<since_frames *>(ctx);
+
+	since_rows += len > 1 && msg[0] == FZN_CMD_FILES && msg[1] == FZN_FILES_LOCAL_OP_LIBRARY_ROW;
+	if (f->used + 2u + len > f->cap)
+		return 0;
+	f->out[f->used++] = (uint8_t)(len >> 8);
+	f->out[f->used++] = (uint8_t)len;
+	memcpy(f->out + f->used, msg, len);
+	f->used += len;
+	return 1;
+}
+
+static int since_binary(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
+{
+	since_frames f = { reply, cap, 0 };
+
+	if (since_silent)
+		return -1;
+	if (len < 2u || msg[0] != FZN_CMD_FILES || msg[1] != FZN_FILES_LOCAL_OP_LIBRARY_SINCE) {
+		uint8_t s[FZN_STATUS_LEN_MAX];
+
+		(void)since_put(&f, s, fzn_status_write(s, sizeof s, FZN_STATUS_MALFORMED, "not here"));
+		*reply_len = f.used;
+		return 0;
+	}
+	(void)fzn_node_library_since(&since_cat, since_me, nullptr, nullptr, &since_log, 9u, since_groups, msg, len,
+	                             since_put, &f);
+	*reply_len = f.used;
+	return 0;
+}
+
+static size_t since_node(void *, const char *line, char *reply, size_t cap)
+{
+	since_lists += !strncmp(line, "list duplicates", 15);
+	if (since_grouped && !strcmp(line, "list duplicates 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 looks,%s,%s\n", QByteArray(32, 0x01).toHex().constData(),
+		                        QByteArray(32, 0x02).toHex().constData());
+	return (size_t)snprintf(reply, cap, "ok 0 0\n");
+}
+
+/* EVERY ROW, whatever its place: one new since is last, not where a first reading has it. */
+static QStringList since_shown(const fzn_library_view &v)
+{
+	QStringList rows = v.rows();
+
+	rows.sort();
+	return rows << v.status();
+}
+
+static void since_tests()
+{
+	memset(since_me, 0xaa, sizeof since_me);
+	memset(since_other, 0xbb, sizeof since_other);
+	fzn_node_catalog_init(&since_cat);
+	since_cat.touched = [](const uint8_t root[32], const uint8_t *, size_t) { fzn_library_log_note(&since_log, root); };
+	for (uint8_t i = 1; i < 9; i++) {
+		since_say(since_other, i, "name", QByteArray("file" + QByteArray::number(i)).constData());
+		since_say(since_other, i, "kind", i < 5 ? "image/jpeg" : "audio/mpeg");
+	}
+	fzn_library_view v(since_node, nullptr);
+	QTableWidget *table = v.findChild<QTableWidget *>();
+	const auto as_new = [&v]() {
+		fzn_library_view all(since_node, nullptr);
+		const int rows = since_rows, lists = since_lists;
+
+		all.answer_binary(since_binary, nullptr);
+		bool same = all.refresh() && since_shown(v) == since_shown(all);
+		QComboBox *mine = v.findChild<QComboBox *>(), *its = all.findChild<QComboBox *>();
+		same = same && mine->count() == its->count();
+		for (int i = 0; same && i < mine->count(); i++)
+			same = mine->itemText(i) == its->itemText(i);
+		if (!same)
+			fprintf(stderr, "  changed:\n%s\n  whole:\n%s\n", qPrintable(since_shown(v).join('\n')),
+			        qPrintable(since_shown(all).join('\n')));
+		since_rows = rows;
+		since_lists = lists;
+		return same;
+	};
+
+	v.answer_binary(since_binary, nullptr);
+	CHECK(v.refresh() && since_rows == 8 && table->rowCount() == 8 && as_new(), "the first asking was not every file");
+	v.select(4);
+	QTableWidgetItem *stays = table->item(4, 0);
+	const QString chosen = stays->text();
+	since_rows = since_lists = 0;
+	CHECK(v.refresh() && !since_rows && !since_lists && table->item(4, 0) == stays && table->currentRow() == 4,
+	      "a refresh that finds nothing new read files, or the duplicates, or made its rows again");
+	/* TWO GONE from above the one chosen, one new of a new kind, one renamed. */
+	for (const uint8_t i : { 1, 3 }) {
+		since_say(since_other, i, "name", QByteArray("file" + QByteArray::number(i)).constData(), true);
+		since_say(since_other, i, "kind", "image/jpeg", true);
+	}
+	since_say(since_other, 0x20, "name", "new.txt");
+	since_say(since_other, 0x20, "kind", "text/plain");
+	since_say(since_other, 7, "name", "file7", true);
+	since_say(since_other, 7, "name", "seven");
+	CHECK(v.refresh() && since_rows == 2 && !since_lists && table->rowCount() == 7 && as_new()
+	              && table->item(table->currentRow(), 0)->text() == chosen,
+	      "two files gone, one new and one renamed were not two rows, or the choice moved");
+	/* AND WHILE SOMETHING IS LOOKED FOR, each that changed shown or not by it. */
+	v.set_find(QStringLiteral("file"));
+	since_say(since_other, 0x21, "name", "file33");
+	since_say(since_other, 0x22, "name", "other");
+	since_say(since_other, 8, "name", "file8", true);
+	since_say(since_other, 8, "name", "eight");
+	CHECK(v.refresh() && v.rows().filter(QStringLiteral("file")).size() == v.rows().size()
+	              && v.status() == QStringLiteral("%1 of 9 files shown.").arg(v.rows().size()),
+	      "a file new or renamed while something was looked for was shown or counted wrongly");
+	v.set_find(QString());
+	CHECK(as_new(), "the files were not all shown again");
+	since_grouped = true;
+	since_groups++;
+	since_rows = since_lists = 0;
+	CHECK(v.refresh() && !since_rows && since_lists && as_new(), "duplicates found since were not read, or files were");
+	since_silent = true;
+	CHECK(!v.refresh(), "a silent node was not said so");
+	since_silent = false;
+	CHECK(v.refresh() && as_new(), "the line said of a silent node stayed when it answered");
+	fzn_library_log_forget(&since_log);
+	CHECK(v.refresh() && as_new() && table->rowCount() == 9, "a node with more to say than it keeps was not read whole");
 }
 
 int main(int argc, char **argv)
@@ -1160,6 +1329,7 @@ int main(int argc, char **argv)
 			rich |= l->textFormat() != Qt::PlainText;
 		CHECK(!rich && !v.findChildren<QLabel *>().isEmpty(), "a label in the view could render markup");
 	}
+	since_tests();
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

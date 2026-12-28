@@ -107,7 +107,7 @@ static QString place_words(int32_t lat_e7, int32_t lon_e7)
 }
 
 fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_drawing(new fzn_picture_job), m_thumbing(new fzn_picture_job)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_since(new fzn_rpc_since()), m_drawing(new fzn_picture_job), m_thumbing(new fzn_picture_job)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, as every view is (sec 1580). */
 	fzn_phone_layout_watch(this);
@@ -122,6 +122,9 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_tree->setColumnCount(5);
 	m_tree->setHeaderLabels({ tr("Taken"), tr("Camera"), tr("Size"), tr("Place"), tr("Where") });
 	m_tree->header()->setStretchLastSection(true);
+	/* A COLUMN AS WIDE AS A HUNDRED ROWS NEED, sec 2206: Qt measures a thousand of
+	 * each at every change, a second of the window. */
+	m_tree->header()->setResizeContentsPrecision(100);
 	m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_tree->setAccessibleName(tr("The photographs, by month taken"));
 	lay_narrow(false); /* a window opened wide is never resized out of narrow: its dates were cut */
@@ -249,6 +252,8 @@ fzn_photo_view::~fzn_photo_view()
 {
 	delete m_drawing;
 	delete m_thumbing;
+	qDeleteAll(m_left_out);
+	delete m_since;
 	delete m_rpc;
 }
 
@@ -345,152 +350,351 @@ void fzn_photo_view::answer_binary(int (*answer)(void *ctx, const uint8_t *msg, 
 	m_rpc->c.binary_ctx = ctx;
 }
 
+/* THE MONTH a time taken is of, as the tree says it. */
+static QString month_words(const QString &taken)
+{
+	const QDate d = QDate::fromString(taken.left(7) + QStringLiteral("-01"), QStringLiteral("yyyy-MM-dd"));
+
+	return d.isValid() ? QLocale().toString(d, QStringLiteral("MMMM yyyy")) : fzn_photo_view::tr("When unknown");
+}
+
+/* ONE PHOTOGRAPH'S ROW, made or changed. */
+static void fill_row(QTreeWidgetItem *p, const fzn_rpc_photo_entry_t *e)
+{
+	const QString taken = QString::fromLatin1(e->taken);
+	const unsigned others = e->holders - (e->held_here && e->holders ? 1u : 0u);
+
+	/* "2023-07-14T21:45:30" said as "2023-07-14 21:45". */
+	p->setText(0, taken.isEmpty() ? words(e->name) : taken.left(10) + QLatin1Char(' ') + taken.mid(11, 5));
+	p->setText(1, words(e->camera));
+	const QString size = e->width && e->height ? QStringLiteral("%1 × %2").arg(e->width).arg(e->height) : QString();
+	if (e->video) {
+		const QString length = e->duration_ms ? length_words(e->duration_ms) : QString();
+		const QString both = size.isEmpty() || length.isEmpty() ? size + length : size + QStringLiteral(", ") + length;
+		p->setText(2, both.isEmpty() ? fzn_photo_view::tr("video") : fzn_photo_view::tr("%1 video").arg(both));
+	} else {
+		p->setText(2, size);
+	}
+	p->setText(3, e->place ? place_words(e->latitude_e7, e->longitude_e7) : QString());
+	p->setText(4, e->held_here ? (others ? fzn_photo_view::tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts")) : fzn_photo_view::tr("here"))
+	              : others   ? fzn_photo_view::tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
+	                         : fzn_photo_view::tr("nowhere seen"));
+	p->setData(0, ROLE_ROOT, QByteArray((const char *)e->root, 32));
+	p->setData(0, ROLE_HERE, (bool)e->held_here);
+	p->setData(0, ROLE_TURN, (int)e->orientation);
+	p->setData(0, ROLE_VIDEO, (bool)e->video);
+	p->setData(0, ROLE_TAKEN, taken);
+	p->setData(0, ROLE_FIND, QStringList({ p->text(0), p->text(1), words(e->name), month_words(taken) }).join(QLatin1Char('\n')));
+	p->setData(0, Qt::AccessibleTextRole, (e->video ? fzn_photo_view::tr("A video, %1") : fzn_photo_view::tr("A photograph, %1"))
+	                                              .arg(taken.isEmpty() ? words(e->name) : p->text(0)));
+}
+
+/* BY MONTH, newest first; the photographs of no time said last. */
+static bool sooner(const QTreeWidgetItem *a, const QTreeWidgetItem *b)
+{
+	const QString x = a->data(0, ROLE_TAKEN).toString(), y = b->data(0, ROLE_TAKEN).toString();
+
+	if (x.isEmpty() != y.isEmpty())
+		return !x.isEmpty();
+	return x != y ? x > y : a->data(0, ROLE_ROOT).toByteArray() < b->data(0, ROLE_ROOT).toByteArray();
+}
+
+static QTreeWidgetItem *new_month(const QTreeWidgetItem *first)
+{
+	auto *month = new QTreeWidgetItem;
+
+	month->setData(0, ROLE_MONTH, month_words(first->data(0, ROLE_TAKEN).toString()));
+	return month;
+}
+
+/* ITS COUNT WITH ITS NAME (sec 1800): in the Camera column it read as a camera's. */
+static void count_month(QTreeWidgetItem *month)
+{
+	month->setText(0, QStringLiteral("%1 (%2)").arg(month->data(0, ROLE_MONTH).toString()).arg(month->childCount()));
+}
+
+/* A ROW INTO ITS MONTH, one made where it is the month's first. */
+void fzn_photo_view::place_row(QTreeWidgetItem *p)
+{
+	const QString key = p->data(0, ROLE_TAKEN).toString().left(7);
+	int low = 0, high = m_tree->topLevelItemCount();
+
+	while (low < high) {
+		const int mid = (low + high) / 2;
+		const QString its = m_tree->topLevelItem(mid)->child(0)->data(0, ROLE_TAKEN).toString().left(7);
+
+		if (its == key)
+			low = high = mid;
+		else if (key.isEmpty() || (!its.isEmpty() && its > key))
+			low = mid + 1;
+		else
+			high = mid;
+	}
+	QTreeWidgetItem *month = m_tree->topLevelItem(low);
+	const bool its = month && month->child(0)->data(0, ROLE_TAKEN).toString().left(7) == key;
+	if (!its)
+		month = new_month(p);
+	int at = 0, past = month->childCount();
+	while (at < past) {
+		const int mid = (at + past) / 2;
+
+		if (sooner(month->child(mid), p))
+			at = mid + 1;
+		else
+			past = mid;
+	}
+	month->insertChild(at, p);
+	count_month(month);
+	if (!its) {
+		m_tree->insertTopLevelItem(low, month);
+		month->setExpanded(true);
+	}
+}
+
+void fzn_photo_view::unplace_row(QTreeWidgetItem *p)
+{
+	QTreeWidgetItem *month = p->parent();
+
+	if (!month)
+		return;
+	month->removeChild(p);
+	if (month->childCount())
+		count_month(month);
+	else
+		delete month;
+}
+
+/* ITS THUMBNAIL AS IT WAS DRAWN, or one to read: a host's poll took each of them away, and
+ * read them all again (sec 2199). A VIDEO HAS NONE: EXIF's is a photograph's. */
+void fzn_photo_view::want_thumbnail(QTreeWidgetItem *p)
+{
+	const QByteArray root = p->data(0, ROLE_ROOT).toByteArray();
+	const auto drawn = m_thumbs_drawn.constFind(root);
+
+	if (!p->data(0, ROLE_HERE).toBool() || p->data(0, ROLE_VIDEO).toBool()) {
+		no_thumbnail(root);
+		p->setIcon(0, QIcon());
+	} else if (drawn != m_thumbs_drawn.constEnd()) {
+		p->setIcon(0, *drawn);
+	} else if (!m_thumbs_wanted.contains(root)) {
+		m_thumbs_wanted << root;
+	}
+}
+
+void fzn_photo_view::no_thumbnail(const QByteArray &root)
+{
+	m_thumbs_drawn.remove(root);
+	if (!m_thumbs_wanted.isEmpty() && m_thumbs_wanted.first() == root) {
+		m_thumb_head.clear();
+		m_thumb_past = false;
+	}
+	m_thumbs_wanted.removeOne(root);
+}
+
+/* WHAT CHANGED SINCE THE LAST ONE, sec 2206: every photograph's row was made again each time,
+ * two seconds of the window for 20,000. */
 bool fzn_photo_view::refresh()
 {
 	fzn_rpc_photo_list_t all;
+	fzn_rpc_gone_t gone;
 	fzn_keep_answer answer(m_status);
 
 	memset(&all, 0, sizeof all);
-	if (fzn_rpc_photo_list(&m_rpc->c, &all) != FZN_RPC_OK) {
+	memset(&gone, 0, sizeof gone);
+	if (fzn_rpc_photo_since(&m_rpc->c, m_since, &all, &gone) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
+		m_refresh_failed = true;
 		fzn_rpc_photo_list_release(&all);
+		fzn_rpc_gone_release(&gone);
 		return m_rpc->c.answered;
 	}
+	const bool whole = m_since->whole != 0;
+	const bool regrouped = whole || m_since->every || m_since->groups != m_groups_at;
+	if (!all.count && !gone.count && !regrouped && !m_refresh_failed) {
+		fzn_rpc_photo_list_release(&all);
+		fzn_rpc_gone_release(&gone);
+		return true;
+	}
+	m_refresh_failed = false;
 	/* EACH PICTURE ONCE, sec 1704: a copy another trumps -- a photograph
 	 * saved again smaller -- is not shown again beside it; the library
 	 * view's duplicates show every copy. None hidden where the node finds
 	 * none. */
-	QSet<QByteArray> trumped;
-	{
+	if (regrouped) {
 		uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN] = NULL;
 		size_t n = 0;
 
+		m_trumped.clear();
 		if (fzn_rpc_library_trumped(&m_rpc->c, &roots, &n) == FZN_RPC_OK)
 			for (size_t i = 0; i < n; i++)
-				trumped.insert(QByteArray((const char *)roots[i], FZN_RPC_BLOB_HASH_LEN));
+				m_trumped.insert(QByteArray((const char *)roots[i], FZN_RPC_BLOB_HASH_LEN));
 		free(roots);
+		m_groups_at = m_since->groups;
 	}
-	/* BY MONTH, newest first; the photographs of no time said last. */
-	QList<const fzn_rpc_photo_entry_t *> order;
-	for (size_t i = 0; i < all.count; i++)
-		if (!trumped.contains(QByteArray((const char *)all.entries[i].root, 32)))
-			order << &all.entries[i];
-	std::sort(order.begin(), order.end(), [](const fzn_rpc_photo_entry_t *a, const fzn_rpc_photo_entry_t *b) {
-		if (!a->taken[0] != !b->taken[0])
-			return a->taken[0] != 0;
-		const int c = strcmp(a->taken, b->taken);
-		return c ? c > 0 : memcmp(a->root, b->root, 32) < 0;
-	});
 	const QByteArray kept = chosen() && chosen()->parent() ? chosen()->data(0, ROLE_ROOT).toByteArray() : QByteArray();
 	/* A CHOSEN MONTH KEPT by what it says, as the music view keeps an
 	 * album (sec 1487): a host's poll took the highlight away. */
 	const QString kept_month = chosen() && !chosen()->parent() ? chosen()->data(0, ROLE_MONTH).toString() : QString();
-	/* THE MONTHS A PERSON FOLDED KEPT FOLDED, sec 1736. */
-	QSet<QString> folded;
-	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
-		if (!m_tree->topLevelItem(i)->isExpanded())
-			folded.insert(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString());
 	m_photo_filling = true;
-	m_tree->clear();
-	m_thumbs_wanted.clear();
-	m_thumb_head.clear();
-	m_thumb_past = false;
-	const QHash<QByteArray, QIcon> drawn_before = m_thumbs_drawn;
-	m_thumbs_drawn.clear();
-	m_by_root.clear();
-	QTreeWidgetItem *month = nullptr, *again = nullptr;
-	QString month_key;
-	size_t videos = 0;
-	for (const fzn_rpc_photo_entry_t *e : order) {
-		const QString taken = QString::fromLatin1(e->taken);
-		const QString key = taken.left(7);
-		if (!month || key != month_key) {
-			month = new QTreeWidgetItem(m_tree);
-			month_key = key;
-			const QDate d = QDate::fromString(key + QStringLiteral("-01"), QStringLiteral("yyyy-MM-dd"));
-			month->setText(0, d.isValid() ? QLocale().toString(d, QStringLiteral("MMMM yyyy")) : tr("When unknown"));
-			month->setData(0, ROLE_MONTH, month->text(0));
-			if (!kept_month.isEmpty() && !again && month->data(0, ROLE_MONTH).toString() == kept_month)
-				again = month;
-		}
-		auto *p = new QTreeWidgetItem(month);
-		const unsigned others = e->holders - (e->held_here && e->holders ? 1u : 0u);
-		/* "2023-07-14T21:45:30" said as "2023-07-14 21:45". */
-		p->setText(0, taken.isEmpty() ? words(e->name) : taken.left(10) + QLatin1Char(' ') + taken.mid(11, 5));
-		p->setText(1, words(e->camera));
-		const QString size = e->width && e->height ? QStringLiteral("%1 × %2").arg(e->width).arg(e->height) : QString();
-		if (e->video) {
-			const QString length = e->duration_ms ? length_words(e->duration_ms) : QString();
-			const QString both = size.isEmpty() || length.isEmpty() ? size + length : size + QStringLiteral(", ") + length;
-			p->setText(2, both.isEmpty() ? tr("video") : tr("%1 video").arg(both));
-		} else {
-			p->setText(2, size);
-		}
-		p->setText(3, e->place ? place_words(e->latitude_e7, e->longitude_e7) : QString());
-		p->setText(4, e->held_here ? (others ? tr("here, and on %1").arg(fzn_count_words(others, "other host", "other hosts")) : tr("here"))
-		              : others   ? tr("on %1").arg(fzn_count_words(others, "host", "hosts"))
-		                         : tr("nowhere seen"));
-		p->setData(0, ROLE_ROOT, QByteArray((const char *)e->root, 32));
-		p->setData(0, ROLE_HERE, (bool)e->held_here);
-		p->setData(0, ROLE_TURN, (int)e->orientation);
-		p->setData(0, ROLE_VIDEO, (bool)e->video);
-		p->setData(0, ROLE_TAKEN, taken);
-		videos += e->video ? 1u : 0u;
-		m_by_root.insert(p->data(0, ROLE_ROOT).toByteArray(), p);
-		/* A VIDEO HAS NO CAMERA'S THUMBNAIL: EXIF's is a photograph's. */
-		if (e->held_here && !e->video) {
-			/* AS IT WAS DRAWN: a host's poll took each of them away, and
-			 * read them all again (sec 2199). */
-			const QByteArray root = p->data(0, ROLE_ROOT).toByteArray();
-			const auto drawn = drawn_before.constFind(root);
-
-			if (drawn == drawn_before.constEnd()) {
-				m_thumbs_wanted << root;
-			} else {
-				p->setIcon(0, *drawn);
-				m_thumbs_drawn.insert(root, *drawn);
-			}
-		}
-		p->setData(0, ROLE_FIND, QStringList({ p->text(0), p->text(1), words(e->name), month->text(0) }).join(QLatin1Char('\n')));
-		p->setData(0, Qt::AccessibleTextRole, (e->video ? tr("A video, %1") : tr("A photograph, %1"))
-		                                              .arg(taken.isEmpty() ? words(e->name) : p->text(0)));
-		if (!kept.isEmpty() && p->data(0, ROLE_ROOT).toByteArray() == kept)
-			again = p;
-	}
-	/* ITS COUNT WITH ITS NAME (sec 1800): in the Camera column it read as
-	 * a camera's. */
-	for (int m = 0; m < m_tree->topLevelItemCount(); m++) {
-		QTreeWidgetItem *month = m_tree->topLevelItem(m);
-
-		month->setText(0, QStringLiteral("%1 (%2)").arg(month->data(0, ROLE_MONTH).toString()).arg(month->childCount()));
-	}
-	m_tree->expandAll();
-	for (int i = 0; !folded.isEmpty() && i < m_tree->topLevelItemCount(); i++)
-		if (folded.contains(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString()))
-			m_tree->topLevelItem(i)->setExpanded(false);
+	if (whole)
+		fill_whole(all.entries, all.count);
+	else
+		fill_changed(all.entries, all.count, gone.roots, gone.count);
+	fzn_rpc_photo_list_release(&all);
+	fzn_rpc_gone_release(&gone);
 	if (!m_thumbs_wanted.isEmpty())
 		m_thumb_timer->start();
 	/* THE ONES SHOWN, and the copies left out said quietly, with where they
 	 * are (sec 1704). */
-	const int shown = (int)order.size(), left_out = (int)all.count - shown;
+	const int shown = (int)m_by_root.size(), left_out = (int)m_left_out.size(), videos = m_videos;
 	m_status->setText((!shown   ? tr("No photograph is catalogued yet.")
-	                   : videos ? tr("%1 and %2.").arg(fzn_count_words(shown - (int)videos, "photograph", "photographs"), fzn_count_words(videos, "video", "videos"))
-	                            : fzn_count_words(shown, "photograph", "photographs") + QLatin1Char('.'))
+	                   : videos ? tr("%1 and %2.").arg(fzn_count_words((size_t)(shown - videos), "photograph", "photographs"), fzn_count_words((size_t)videos, "video", "videos"))
+	                            : fzn_count_words((size_t)shown, "photograph", "photographs") + QLatin1Char('.'))
 	                  + (left_out == 1  ? tr(" 1 more copy is in the library's duplicates.")
 	                     : left_out > 1 ? tr(" %1 more copies are in the library's duplicates.").arg(left_out)
 	                                    : QString()));
-	fzn_rpc_photo_list_release(&all);
 	m_filter_said.clear();
-	if (again)
+	QTreeWidgetItem *again = kept.isEmpty() ? nullptr : m_by_root.value(kept);
+	for (int i = 0; !again && !kept_month.isEmpty() && i < m_tree->topLevelItemCount(); i++)
+		if (m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString() == kept_month)
+			again = m_tree->topLevelItem(i);
+	if (again != chosen())
 		m_tree->setCurrentItem(again);
-	apply_filter();
+	/* EVERY ROW ONLY where something is looked for. */
+	if (whole || !m_find->text().trimmed().isEmpty())
+		apply_filter();
 	m_photo_filling = false;
 	if (!chosen())
 		show_chosen();
 	answer.restore();
 	date_follows_choice();
 	return true;
+}
+
+void fzn_photo_view::fill_whole(const struct fzn_rpc_photo_entry *entries, size_t n)
+{
+	/* THE MONTHS A PERSON FOLDED KEPT FOLDED, sec 1736. */
+	QSet<QString> folded;
+	for (int i = 0; i < m_tree->topLevelItemCount(); i++)
+		if (!m_tree->topLevelItem(i)->isExpanded())
+			folded.insert(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString());
+	m_tree->clear();
+	qDeleteAll(m_left_out);
+	m_left_out.clear();
+	m_thumbs_wanted.clear();
+	m_thumb_head.clear();
+	m_thumb_past = false;
+	const QHash<QByteArray, QIcon> drawn_before = m_thumbs_drawn;
+	m_thumbs_drawn.clear();
+	m_by_root.clear();
+	m_videos = 0;
+	QList<QTreeWidgetItem *> order;
+	order.reserve((qsizetype)n);
+	for (size_t i = 0; i < n; i++) {
+		auto *p = new QTreeWidgetItem;
+		const QByteArray root((const char *)entries[i].root, 32);
+
+		fill_row(p, &entries[i]);
+		if (m_trumped.contains(root)) {
+			delete m_left_out.value(root);
+			m_left_out.insert(root, p);
+			continue;
+		}
+		order << p;
+	}
+	std::sort(order.begin(), order.end(), sooner);
+	/* EACH MONTH MADE WHOLE before the tree has it, which is told of each row otherwise. */
+	QList<QTreeWidgetItem *> months, its;
+	for (qsizetype i = 0; i < order.size(); i++) {
+		QTreeWidgetItem *p = order[i];
+		const QByteArray root = p->data(0, ROLE_ROOT).toByteArray();
+		const bool here = p->data(0, ROLE_HERE).toBool() && !p->data(0, ROLE_VIDEO).toBool();
+		const auto drawn = drawn_before.constFind(root);
+
+		m_videos += p->data(0, ROLE_VIDEO).toBool();
+		m_by_root.insert(root, p);
+		if (here && drawn != drawn_before.constEnd()) {
+			p->setIcon(0, *drawn);
+			m_thumbs_drawn.insert(root, *drawn);
+		} else if (here) {
+			m_thumbs_wanted << root;
+		}
+		its << p;
+		if (i + 1 == order.size()
+		    || order[i + 1]->data(0, ROLE_TAKEN).toString().left(7) != p->data(0, ROLE_TAKEN).toString().left(7)) {
+			months << new_month(its.first());
+			months.last()->addChildren(its);
+			count_month(months.last());
+			its.clear();
+		}
+	}
+	m_tree->insertTopLevelItems(0, months);
+	m_tree->expandAll();
+	for (int i = 0; !folded.isEmpty() && i < m_tree->topLevelItemCount(); i++)
+		if (folded.contains(m_tree->topLevelItem(i)->data(0, ROLE_MONTH).toString()))
+			m_tree->topLevelItem(i)->setExpanded(false);
+}
+
+void fzn_photo_view::fill_changed(const struct fzn_rpc_photo_entry *entries, size_t n, const uint8_t (*gone)[32],
+                                  size_t gone_n)
+{
+	/* OUT OF WHERE IT IS SHOWN, the row still the caller's. */
+	const auto out = [this](const QByteArray &root, bool thumbnail) {
+		QTreeWidgetItem *p = m_by_root.take(root);
+
+		if (!p)
+			return m_left_out.take(root);
+		unplace_row(p);
+		m_videos -= p->data(0, ROLE_VIDEO).toBool();
+		if (!thumbnail)
+			no_thumbnail(root);
+		return p;
+	};
+	const auto in = [this](const QByteArray &root, QTreeWidgetItem *p) {
+		if (m_trumped.contains(root)) {
+			m_left_out.insert(root, p);
+			return;
+		}
+		m_by_root.insert(root, p);
+		m_videos += p->data(0, ROLE_VIDEO).toBool();
+		place_row(p);
+		want_thumbnail(p);
+	};
+
+	for (size_t i = 0; i < gone_n; i++)
+		delete out(QByteArray((const char *)gone[i], 32), false);
+	for (size_t i = 0; i < n; i++) {
+		const fzn_rpc_photo_entry_t *e = &entries[i];
+		const QByteArray root((const char *)e->root, 32);
+		QTreeWidgetItem *p = m_by_root.value(root);
+
+		/* WHERE IT IS, unless its time or its month's order changed. */
+		if (p && p->data(0, ROLE_TAKEN).toString() == QLatin1String(e->taken) && !m_trumped.contains(root)) {
+			m_videos -= p->data(0, ROLE_VIDEO).toBool();
+			fill_row(p, e);
+			m_videos += p->data(0, ROLE_VIDEO).toBool();
+			want_thumbnail(p);
+			continue;
+		}
+		p = out(root, true);
+		if (!p)
+			p = new QTreeWidgetItem;
+		fill_row(p, e);
+		in(root, p);
+	}
+	/* THE COPIES LEFT OUT that no copy trumps now, and the other way. */
+	QList<QByteArray> back, away;
+	for (auto it = m_left_out.cbegin(); it != m_left_out.cend(); ++it)
+		if (!m_trumped.contains(it.key()))
+			back << it.key();
+	for (const QByteArray &root : std::as_const(m_trumped))
+		if (m_by_root.contains(root))
+			away << root;
+	for (const QByteArray &root : back)
+		in(root, m_left_out.take(root));
+	for (const QByteArray &root : away)
+		in(root, out(root, false));
 }
 
 void fzn_photo_view::apply_filter()
@@ -523,6 +727,7 @@ void fzn_photo_view::apply_filter()
 	}
 	m_filter_said = left_all ? tr("%1 of %2 shown.").arg(left_all).arg(every) : tr("No photograph matches.");
 	m_status->setText(m_filter_said);
+	fzn_keep_answer::said(m_status);
 }
 
 /* THE CHOSEN PHOTOGRAPH READ AND SHOWN: its bytes through the play slices,
