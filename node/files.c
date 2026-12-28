@@ -1027,7 +1027,32 @@ static int tree_open(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_
 	return *fd >= 0;
 }
 
-static size_t answer_want(const fzn_node_files_t *files, const uint8_t *request,
+/* `root`'s proof did not hold: its check is wanted next. */
+static void suspect(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	if (files->suspect.state == FZN_NODE_FILES_SUSPECT_WAITING
+	    || (files->suspect.state == FZN_NODE_FILES_SUSPECT_GIVEN_UP
+	        && memcmp(files->suspect.root, root, FZN_BLOB_HASH_LEN) == 0))
+		return;
+	memcpy(files->suspect.root, root, FZN_BLOB_HASH_LEN);
+	files->suspect.state = FZN_NODE_FILES_SUSPECT_WAITING;
+}
+
+/* WHETHER `proof` PROVES THE SPAN under `root`, as its asker will see it, by the
+ * leaf hashes the tree keeps. The leaves are not hashed: that is three times
+ * the work of answering, and their asker's to do. */
+static int span_proves(const fzn_node_files_t *files, int tree_fd, uint64_t leaves,
+                       const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t first, uint64_t n, const uint8_t *proof,
+                       unsigned siblings)
+{
+	uint8_t hashes[FZN_NODE_FILES_SPAN * FZN_BLOB_HASH_LEN], span[FZN_BLOB_HASH_LEN];
+
+	return n <= FZN_NODE_FILES_SPAN && fd_read(&tree_fd, first * FZN_BLOB_HASH_LEN, hashes, (size_t)n * FZN_BLOB_HASH_LEN)
+	       && fzn_blob_span_root(files->hash, hashes, n, span) == FZN_BLOB_OK
+	       && fzn_blob_span_proof_verify(files->hash, span, first, n, leaves, proof, siblings, root) == FZN_BLOB_OK;
+}
+
+static size_t answer_want(fzn_node_files_t *files, const uint8_t *request,
                           size_t request_len, uint8_t *reply, size_t reply_cap)
 {
 	static held_t h;
@@ -1080,6 +1105,13 @@ static size_t answer_want(const fzn_node_files_t *files, const uint8_t *request,
 		err = fzn_msg_data_encode(transfer, first, n, proof, siblings, sealed, sealed_len,
 		                          reply, reply_cap, &len);
 		if (err == FZN_MSG_OK) {
+			/* A NODE OF THE TREE CHANGED ON THE DISK, sec 2179: not sent,
+			 * since its asker would refuse every leaf of it, all good, and
+			 * hold this host for one that lies. */
+			if (!span_proves(files, tree_fd, h.leaves, root, first, n, proof, siblings)) {
+				suspect(files, root);
+				goto absent;
+			}
 			(void)close(tree_fd);
 			fzn_spool_file_close(&h.file);
 			return len;
@@ -1094,7 +1126,7 @@ absent:
 	return say_absent(reply, reply_cap);
 }
 
-size_t fzn_node_files_answer(const fzn_node_files_t *files, const uint8_t *request,
+size_t fzn_node_files_answer(fzn_node_files_t *files, const uint8_t *request,
                              size_t request_len, uint8_t *reply, size_t reply_cap)
 {
 	static const uint8_t cookie[FZN_MSG_COOKIE_LEN];
@@ -1250,7 +1282,6 @@ static fzn_node_files_err_t tree_again_begin(const fzn_node_files_t *files, fzn_
 	t->fd = open(work, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
 	if (t->fd < 0)
 		return FZN_NODE_FILES_ERR_STORE;
-	fzn_blob_tree_init(&t->tree);
 	t->leaves = leaves;
 	t->on = 1;
 	return FZN_NODE_FILES_OK;
@@ -1282,7 +1313,6 @@ static fzn_node_files_err_t tree_again_step(const fzn_node_files_t *files, fzn_n
 		ok = fzn_spool_read(&h->spool, i, sealed, sizeof(sealed), &got) == FZN_SPOOL_OK
 		     && got >= sealed_len_of(h, i)
 		     && fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(h, i), leaf) == FZN_BLOB_OK
-		     && fzn_blob_tree_push(files->hash, &t->tree, leaf) == FZN_BLOB_OK
 		     && fzn_blob_levels_push(files->hash, &t->builder, &io, leaf) == FZN_BLOB_OK;
 	}
 	if (ok && t->builder.pushed < t->leaves)
@@ -1290,7 +1320,7 @@ static fzn_node_files_err_t tree_again_step(const fzn_node_files_t *files, fzn_n
 	/* A TREE THAT DOES NOT FOLD TO THE ROOT is not kept: every leaf was
 	 * proved as it landed, so this is the disk, not the peer. */
 	if (ok
-	    && (fzn_blob_tree_root(files->hash, &t->tree, folded) != FZN_BLOB_OK
+	    && (fzn_blob_levels_root(files->hash, &t->builder, folded) != FZN_BLOB_OK
 	        || memcmp(folded, root, FZN_BLOB_HASH_LEN) != 0)) {
 		ok = 0;
 		err = FZN_NODE_FILES_ERR_UNVERIFIED;
@@ -2281,13 +2311,47 @@ fzn_node_files_err_t fzn_node_files_fetch(fzn_node_files_t *files,
 struct fzn_node_files_verifying {
 	uint8_t root[FZN_BLOB_HASH_LEN];
 	uint64_t leaves, i, differ;
-	fzn_blob_tree_t leaves_tree, tree_tree;
+	fzn_blob_tree_t leaves_tree;
+	/* THE TREE'S OWN LEAVES FOLDED AGAIN, sec 2179, each node they make held
+	 * beside the one kept: `wrong_nodes` of them differ. */
+	fzn_blob_levels_builder_t from_tree;
+	uint64_t wrong_nodes;
 	/* WHICH LEAVES DIFFER from the tree, a bit each, once one does: what the
 	 * repair lets go, with no second pass to find them (sec 2171). */
 	uint8_t *differs;
 	/* THE TREE MADE AGAIN, in steps too, where it alone is wrong. */
 	fzn_node_files_tree_t again;
 };
+
+/* THE BUILDER'S WRITES, compared with what is kept there instead. */
+struct node_compare {
+	int fd;
+	uint64_t leaves, wrong;
+};
+
+static int compare_node(void *ctx, uint64_t offset, const uint8_t *bytes, size_t len)
+{
+	struct node_compare *c = (struct node_compare *)ctx;
+	uint8_t kept[FZN_BLOB_HASH_LEN];
+
+	/* THE LEVEL OF LEAVES is where these came from. */
+	if (offset < c->leaves * FZN_BLOB_HASH_LEN)
+		return 1;
+	if (len != sizeof(kept) || !fd_read(&c->fd, offset, kept, len))
+		return 0;
+	c->wrong += memcmp(kept, bytes, len) != 0;
+	return 1;
+}
+
+/* A CHECK ENDED: what it found is told, and a file suspected is no longer, or
+ * is given up where nothing was found or it could not be mended. */
+static void verify_told(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], int found, int tree)
+{
+	memcpy(files->checked.root, root, FZN_BLOB_HASH_LEN);
+	files->checked.tree_mended |= tree;
+	if (files->suspect.state != FZN_NODE_FILES_SUSPECT_NONE && memcmp(files->suspect.root, root, FZN_BLOB_HASH_LEN) == 0)
+		files->suspect.state = found ? FZN_NODE_FILES_SUSPECT_NONE : FZN_NODE_FILES_SUSPECT_GIVEN_UP;
+}
 
 static void verify_end(fzn_node_files_t *files)
 {
@@ -2335,7 +2399,7 @@ fzn_node_files_err_t fzn_node_files_verify_begin(fzn_node_files_t *files, const 
 	memcpy(v->root, root, sizeof(v->root));
 	v->leaves = h.leaves;
 	fzn_blob_tree_init(&v->leaves_tree);
-	fzn_blob_tree_init(&v->tree_tree);
+	(void)fzn_blob_levels_begin(&v->from_tree, v->leaves);
 	files->verifying = v;
 	return FZN_NODE_FILES_OK;
 }
@@ -2348,12 +2412,13 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 	uint8_t folded[FZN_BLOB_HASH_LEN], by_tree[FZN_BLOB_HASH_LEN];
 	char tree_path[FZN_SPOOL_FILE_PATH_MAX];
 	struct fzn_node_files_verifying *v;
-	fzn_blob_levels_io_t io;
+	fzn_blob_levels_io_t io, compare;
+	struct node_compare nodes;
 	fzn_blob_levels_t levels;
 	fzn_node_files_err_t err;
 	uint64_t i, spent = 0;
 	size_t got = 0;
-	int tree_fd = -1, tree_ok, leaves_ok;
+	int tree_fd = -1, tree_ok, leaves_ok, tree_mended = 0;
 
 	if (!files || !finished || !dropped || !files->verifying || budget == 0u)
 		return FZN_NODE_FILES_ERR_MALFORMED;
@@ -2385,11 +2450,21 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 	levels.io = &io;
 	levels.leaves = h.leaves;
 
+	nodes.fd = tree_fd;
+	nodes.leaves = h.leaves;
+	nodes.wrong = 0;
+	compare.read = NULL;
+	compare.write = compare_node;
+	compare.ctx = &nodes;
+
 	/* EVERY LEAF HASHED, and the tree's own level 0 beside it: two roots
-	 * folded, one from what is on disk and one from what the tree says. */
+	 * folded, one from what is on disk and one from what the tree says --
+	 * the second making every node over it, each compared with the one kept,
+	 * since a proof is made of those and no leaf tells of them (sec 2179). */
 	err = FZN_NODE_FILES_OK;
 	if (v->again.on) {
 		err = tree_again_step(files, &v->again, &h, v->root, budget, finished);
+		tree_mended = *finished;
 		goto out;
 	}
 	for (; v->i < h.leaves && spent < budget && err == FZN_NODE_FILES_OK; v->i++, spent++) {
@@ -2398,7 +2473,7 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 		    || fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(&h, v->i), leaf) != FZN_BLOB_OK
 		    || fzn_blob_levels_leaf(&levels, v->i, kept) != FZN_BLOB_OK
 		    || fzn_blob_tree_push(files->hash, &v->leaves_tree, leaf) != FZN_BLOB_OK
-		    || fzn_blob_tree_push(files->hash, &v->tree_tree, kept) != FZN_BLOB_OK)
+		    || fzn_blob_levels_push(files->hash, &v->from_tree, &compare, kept) != FZN_BLOB_OK)
 			err = FZN_NODE_FILES_ERR_STORE;
 		else if (memcmp(leaf, kept, sizeof(leaf)) != 0) {
 			if (!v->differs && !(v->differs = calloc(1u, FZN_SPOOL_BITMAP_LEN(h.leaves)))) {
@@ -2409,14 +2484,15 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 			v->differ++;
 		}
 	}
+	v->wrong_nodes += nodes.wrong;
 	if (err != FZN_NODE_FILES_OK || v->i < h.leaves)
 		goto out;
 	*finished = 1;
 	leaves_ok = fzn_blob_tree_root(files->hash, &v->leaves_tree, folded) == FZN_BLOB_OK
 	            && memcmp(folded, v->root, FZN_BLOB_HASH_LEN) == 0;
-	tree_ok = fzn_blob_tree_root(files->hash, &v->tree_tree, by_tree) == FZN_BLOB_OK
+	tree_ok = fzn_blob_levels_root(files->hash, &v->from_tree, by_tree) == FZN_BLOB_OK
 	          && memcmp(by_tree, v->root, FZN_BLOB_HASH_LEN) == 0;
-	if (leaves_ok && v->differ == 0u)
+	if (leaves_ok && v->differ == 0u && v->wrong_nodes == 0u)
 		goto out;
 	if (leaves_ok) {
 		/* ONLY THE TREE IS WRONG: made again from leaves that fold. */
@@ -2424,6 +2500,7 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 		if (err != FZN_NODE_FILES_OK)
 			goto out;
 		err = tree_again_step(files, &v->again, &h, v->root, budget - spent, finished);
+		tree_mended = *finished;
 		goto out;
 	}
 	if (tree_ok) {
@@ -2431,6 +2508,11 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 		for (i = 0; i < h.leaves; i++)
 			if (v->differs[i >> 3] & (1u << (i & 7u)))
 				*dropped += fzn_spool_forget(&h.spool, i, 1u);
+		/* AND A NODE OVER THEM WRONG: the tree goes too, and is made from the
+		 * leaves once those let go are here again. Kept, the fetch would
+		 * carry it on, and fold no more of it than its top. */
+		if (v->wrong_nodes != 0u && (!path_of(files, v->root, ".tree", tree_path) || remove(tree_path) != 0))
+			err = FZN_NODE_FILES_ERR_STORE;
 	} else {
 		/* NEITHER FOLDS: nothing on disk can say which leaf is right, so
 		 * every leaf goes, and the tree with them. */
@@ -2444,8 +2526,11 @@ out:
 	if (tree_fd >= 0)
 		(void)close(tree_fd);
 	fzn_spool_file_close(&h.file);
-	if (*finished || err != FZN_NODE_FILES_OK)
+	if (*finished || err != FZN_NODE_FILES_OK) {
+		verify_told(files, v->root, err == FZN_NODE_FILES_OK && (tree_mended || *dropped != 0u),
+		            err == FZN_NODE_FILES_OK && tree_mended);
 		verify_end(files);
+	}
 	return err;
 }
 
@@ -2497,6 +2582,17 @@ fzn_node_files_err_t fzn_node_files_scrub_slice(fzn_node_files_t *files, uint64_
 		return FZN_NODE_FILES_ERR_STORE;
 	if (count == 0u)
 		return FZN_NODE_FILES_OK;
+	/* ONE WHOSE PROOF DID NOT HOLD, out of its turn, sec 2179; the turn goes
+	 * on after it from where it was. */
+	if (files->suspect.state == FZN_NODE_FILES_SUSPECT_WAITING) {
+		err = fzn_node_files_verify_begin(files, files->suspect.root);
+		if (err == FZN_NODE_FILES_OK)
+			err = fzn_node_files_verify_step(files, budget, &finished, dropped);
+		else if (err != FZN_NODE_FILES_ERR_BUSY)
+			files->suspect.state = FZN_NODE_FILES_SUSPECT_NONE; /* not held whole any more */
+		*checked = err == FZN_NODE_FILES_OK && finished;
+		return err == FZN_NODE_FILES_ERR_BUSY || err == FZN_NODE_FILES_ERR_ABSENT ? FZN_NODE_FILES_OK : err;
+	}
 	/* THE NEXT AFTER THE LAST, wrapping: the list is in order of root, so
 	 * found by halves, every file in its turn however many there are. */
 	for (lo = 0, hi = count; lo < hi;) {
@@ -2967,7 +3063,7 @@ fzn_node_files_err_t fzn_node_files_forget(fzn_node_files_t *files,
 	return forget_rows(files, grantee, 0, removed);
 }
 
-size_t fzn_node_files_answer_shared(const fzn_node_files_t *files, const uint8_t *sender,
+size_t fzn_node_files_answer_shared(fzn_node_files_t *files, const uint8_t *sender,
                                     const uint8_t *request, size_t request_len,
                                     uint8_t *reply, size_t reply_cap)
 {

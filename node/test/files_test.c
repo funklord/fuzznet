@@ -375,7 +375,7 @@ static int flip(const char *in, const uint8_t root[FZN_BLOB_HASH_LEN], const cha
 /* A PEER: another store answering as the node would, the shelf's "absent"
  * for a root it does not hold; a byte of every DATA flipped when `lie`. */
 struct peer {
-	const fzn_node_files_t *files;
+	fzn_node_files_t *files;
 	int lie;
 	size_t asked;
 };
@@ -401,7 +401,7 @@ static int peer_ask(void *ctx, const uint8_t *request, size_t request_len, uint8
  * the HAVE and nothing after; `lie` flips a byte of every DATA. */
 #define QUEUE 64u
 struct queued {
-	const fzn_node_files_t *files;
+	fzn_node_files_t *files;
 	int silent, lie;
 	uint32_t next;
 	size_t head, tail, deepest, wants;
@@ -568,7 +568,7 @@ static void test_every_file_is_listed(fzn_node_files_t *F)
  * the reverse order they were asked, a stale tag ignored, an answer that
  * never came charged and the span asked again, and the file whole at the
  * end -- what the daemon's loop does, and the blocking driver never does. */
-static void test_the_fetch_as_steps(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
+static void test_the_fetch_as_steps(fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
 {
 	static fzn_node_files_t B;
 	static fzn_node_files_fetching_t f;
@@ -639,7 +639,7 @@ static void test_the_fetch_as_steps(const fzn_node_files_t *A, const fzn_node_fi
 
 /* A STEPPED FETCH OF `ref` FROM A INTO B driven to its end, every span
  * answered; its end's error. */
-static fzn_node_files_err_t fetch_through(const fzn_node_files_t *A, fzn_node_files_t *B,
+static fzn_node_files_err_t fetch_through(fzn_node_files_t *A, fzn_node_files_t *B,
                                           const fzn_node_file_ref_t *ref, fzn_node_files_fetching_t *f)
 {
 	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
@@ -675,7 +675,7 @@ static int is_there(const char *path)
 }
 
 /* THE FETCH'S STEPS TO ITS END, not ended: `budget` leaves of it. */
-static int fetch_until_over(const fzn_node_files_t *A, fzn_node_files_t *B, const fzn_node_file_ref_t *ref,
+static int fetch_until_over(fzn_node_files_t *A, fzn_node_files_t *B, const fzn_node_file_ref_t *ref,
                             fzn_node_files_fetching_t *f, uint64_t budget)
 {
 	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
@@ -699,7 +699,7 @@ static int fetch_until_over(const fzn_node_files_t *A, fzn_node_files_t *B, cons
  * hashes the top of the tree. And where no tree was kept, it is made from the
  * leaves a step at a time, with no peer; stopped, it loses no leaf; and
  * leaves that are not the blob's are let go rather than refused for ever. */
-static void test_the_tree_is_kept(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
+static void test_the_tree_is_kept(fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
 {
 	static fzn_node_files_t B;
 	static fzn_node_files_fetching_t f;
@@ -921,13 +921,110 @@ static void test_a_large_file_let_go(fzn_node_files_t *files)
 	(void)remove(large);
 }
 
+static int copy_file(const char *from, const char *to)
+{
+	static uint8_t bytes[1u << 16];
+	FILE *a = fopen(from, "rb"), *b = fopen(to, "wb");
+	size_t n = a ? fread(bytes, 1u, sizeof(bytes), a) : 0u;
+	int ok = a && b && n != 0u && n < sizeof(bytes) && fwrite(bytes, 1u, n, b) == n;
+
+	if (a)
+		(void)fclose(a);
+	return (!b || fclose(b) == 0) && ok;
+}
+
+/* What `files` answers a WANT for `n` leaves from `first`: 1 for leaves, 0 for absent. */
+static int serves(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t first, uint64_t n)
+{
+	static uint8_t reply[FZN_NODE_FILES_REPLY_MAX];
+	static const uint8_t cookie[FZN_MSG_COOKIE_LEN];
+	uint8_t want[256];
+	size_t len = 0, got;
+
+	if (fzn_msg_want_encode(1u, cookie, root, first, n, want, sizeof(want), &len) != FZN_MSG_OK)
+		return -1;
+	got = fzn_node_files_answer(files, want, len, reply, sizeof(reply));
+	return got == 6u && memcmp(reply, "absent", 6u) == 0 ? 0 : got != 0u ? 1 : -1;
+}
+
+/* A NODE OVER THE LEAVES CHANGED ON THE DISK, sec 2179: every one of them
+ * found and mended, none sent in a proof meanwhile. */
+static void test_a_node_over_the_leaves(fzn_node_files_t *B, const fzn_node_file_ref_t *big, const char *in,
+                                        struct peer *from)
+{
+	const long nodes = (long)(fzn_blob_levels_bytes(301u) / 32u);
+	char tree[300], kept[300];
+	uint64_t dropped = 9, length = 0;
+	fzn_node_files_err_t e = FZN_NODE_FILES_OK;
+	/* A key of its own: one drawn moves every later draw of the suite's. */
+	static const uint8_t a_key[FZN_BLOB_KEY_LEN] = { 0x79 };
+	fzn_node_file_ref_t other;
+	int checked = 0, steps, missed = 0;
+	long at;
+
+	part_path(tree, sizeof(tree), in, big->root, ".tree");
+	(void)snprintf(kept, sizeof(kept), "%s/kept-tree", top);
+	CHECK(copy_file(tree, kept), "fixture: the tree kept beside");
+	for (at = 301; at < nodes; at++) {
+		B->checked.tree_mended = 0;
+		missed += !(flip(in, big->root, ".tree", at * 32L + 5L)
+		            && fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 0u
+		            && B->checked.tree_mended && same_files(tree, kept));
+	}
+	CHECK(nodes == 301 + 150 + 75 + 37 + 18 + 9 + 4 + 2 + 1 && missed == 0,
+	      "a node over the leaves changed was not found, or not mended");
+
+	/* NOT SENT MEANWHILE: node 3 of level 1 is leaves 6 and 7, a sibling in the
+	 * proof of 4 and 5 and in no proof of leaves past them. The check is the
+	 * scrub's next, though its turn is another's, a step at a time. */
+	(void)snprintf(kept, sizeof(kept), "%s/other", top);
+	CHECK(make_source(kept, 5000u) && fzn_node_files_put_keyed(B, kept, a_key, &other) == FZN_NODE_FILES_OK,
+	      "fixture: another file");
+	(void)remove(kept);
+	(void)snprintf(kept, sizeof(kept), "%s/kept-tree", top);
+	for (steps = 0; steps < 100 && memcmp(B->scrub_after, big->root, FZN_BLOB_HASH_LEN) != 0; steps++)
+		CHECK(fzn_node_files_scrub_slice(B, UINT64_MAX, &checked, &dropped) == FZN_NODE_FILES_OK, "fixture: the turn moved on");
+	checked = 0;
+	B->checked.tree_mended = 0;
+	CHECK(serves(B, big->root, 4u, 2u) == 1 && B->suspect.state == FZN_NODE_FILES_SUSPECT_NONE
+	              && flip(in, big->root, ".tree", (301L + 3L) * 32L) && serves(B, big->root, 4u, 2u) == 0
+	              && B->suspect.state == FZN_NODE_FILES_SUSPECT_WAITING
+	              && memcmp(B->suspect.root, big->root, FZN_BLOB_HASH_LEN) == 0 && serves(B, big->root, 128u, 64u) == 1,
+	      "a proof with a changed node was sent, or the file not suspected, or a good span refused");
+	for (steps = 0; e == FZN_NODE_FILES_OK && !checked && steps < 100; steps++) {
+		e = fzn_node_files_scrub_slice(B, 50u, &checked, &dropped);
+		missed += !checked && serves(B, big->root, 4u, 2u) != 0;
+	}
+	CHECK(e == FZN_NODE_FILES_OK && checked && steps == 13 && dropped == 0u && missed == 0 && B->checked.tree_mended
+	              && B->suspect.state == FZN_NODE_FILES_SUSPECT_NONE && serves(B, big->root, 4u, 2u) == 1
+	              && same_files(tree, kept),
+	      "a file suspected was not checked and mended in steps, or its damage sent meanwhile");
+
+	/* A LEAF AND A NODE OVER THE LEAVES: the leaf alone goes, the tree with it,
+	 * and the tree is made again once the leaf is back. */
+	CHECK(flip(in, big->root, "", (200L * 1056L) + 9L) && flip(in, big->root, ".tree", (301L + 20L) * 32L)
+	              && fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 1u && !is_there(tree)
+	              && fzn_node_files_fetch(B, big->root, peer_ask, from, 1000u, &length) == FZN_NODE_FILES_OK
+	              && length == 1u && same_files(tree, kept),
+	      "with a node wrong too, more than the leaf went, or the wrong node was kept past its fetch");
+
+	/* SUSPECTED AND FOUND WHOLE is not checked for it again and again. */
+	B->suspect.state = FZN_NODE_FILES_SUSPECT_WAITING;
+	CHECK(fzn_node_files_scrub_slice(B, UINT64_MAX, &checked, &dropped) == FZN_NODE_FILES_OK && checked
+	              && B->suspect.state == FZN_NODE_FILES_SUSPECT_GIVEN_UP,
+	      "a file suspected and found whole is still suspected");
+	B->suspect.state = FZN_NODE_FILES_SUSPECT_NONE;
+	CHECK(fzn_node_files_remove(B, other.root) == FZN_NODE_FILES_OK, "fixture: the other file removed");
+	(void)remove(kept);
+}
+
 /* A FULL DISK AT THE RECEIVER, sec 1998: a write refused part way is the
  * write's own error -- not the peer's leaves, which proved -- kept where
  * `get file` says it, the fetch ended rather than asking again what could
  * not be kept; with room again it goes on from where it stood, and the
  * words go. fuzzypickles' walk saw "the peer's leaves do not prove" over and
  * over, the file at 49% for good, under `ulimit -f`. */
-static void test_a_full_disk_is_said(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
+static void test_a_full_disk_is_said(fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
 {
 	static fzn_node_files_t B;
 	static fzn_node_files_fetching_t f;
@@ -1037,7 +1134,7 @@ static void test_a_file_changed_while_put(void)
  * not placed refused; once the turn ends the store no longer looks at it.
  * Before, nothing was held until the turn's end -- 37 s for 4096 leaves at
  * 20 per cent loss, every one of them arrived but none playable. */
-static void test_a_leaf_is_read_as_it_lands(const fzn_node_files_t *A,
+static void test_a_leaf_is_read_as_it_lands(fzn_node_files_t *A,
                                             const fzn_node_file_ref_t *ref)
 {
 	static fzn_node_files_t B;
@@ -1102,7 +1199,7 @@ static void test_a_leaf_is_read_as_it_lands(const fzn_node_files_t *A,
  * never does. The span asked of it shrinks to what comes, and the file is
  * whole at the end; asked 64 leaves a time, the peer was given up on after
  * three silences and the fetch ended with nothing. */
-static void test_a_lossy_peer_is_asked_less(const fzn_node_files_t *A,
+static void test_a_lossy_peer_is_asked_less(fzn_node_files_t *A,
                                             const fzn_node_file_ref_t *ref)
 {
 	static fzn_node_files_t B;
@@ -1157,7 +1254,7 @@ static void test_a_lossy_peer_is_asked_less(const fzn_node_files_t *A,
  * span -- a round's ask, a call's word -- waited to leave it, once the
  * fetch's first span had come; `*took_ms` the fetch's time, `*largest` its
  * largest span asked. 1 when the file ended whole. */
-static int fetch_over_a_link(const fzn_node_files_t *A, const fzn_node_file_ref_t *ref,
+static int fetch_over_a_link(fzn_node_files_t *A, const fzn_node_file_ref_t *ref,
                              const char *name, uint64_t rate, uint64_t base_ms,
                              uint64_t *waited_ms, uint64_t *took_ms, uint64_t *largest)
 {
@@ -1236,7 +1333,7 @@ static int fetch_over_a_link(const fzn_node_files_t *A, const fzn_node_file_ref_
  * link takes to carry it. Before, two spans of 64 leaves were kept out
  * whatever the link: 1.3 s of queue, and each of them burst at once. On a
  * fast link the spans are asked whole, as they were. */
-static void test_a_fetch_yields_on_a_slow_link(const fzn_node_files_t *A,
+static void test_a_fetch_yields_on_a_slow_link(fzn_node_files_t *A,
                                                const fzn_node_file_ref_t *ref)
 {
 	uint64_t waited = 0, took = 0, largest = 0, carry_ms = ref->length / 1024u * 10u;
@@ -1260,7 +1357,7 @@ static void test_a_fetch_yields_on_a_slow_link(const fzn_node_files_t *A,
  * asked -- 8, then 4, which comes: two silences. Halved from the ceiling
  * of 64 instead, 32 still asks 16 again, and it is four. One span out at
  * a time, so the silences before the first answer are counted. */
-static void test_a_short_file_halves_what_was_asked(const fzn_node_files_t *A,
+static void test_a_short_file_halves_what_was_asked(fzn_node_files_t *A,
                                                     const fzn_node_file_ref_t *ref)
 {
 	static fzn_node_files_t B;
@@ -2279,6 +2376,7 @@ int main(void)
 			                         == FZN_NODE_FILES_OK
 			              && placed == 1u,
 			      "the tree was passed over rather than rebuilt");
+			test_a_node_over_the_leaves(&B, &big, dir_b, &a_peer);
 			/* A LEAF AND THE TREE: nothing says which is right, so all goes. */
 			CHECK(flip(dir_b, big.root, "", (9L * 1056L) + 40L)
 			              && flip(dir_b, big.root, ".tree", 3L * 32L)

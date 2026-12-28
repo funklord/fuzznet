@@ -60731,6 +60731,7 @@ static int fetch_tree_on(void);
 static void scrub_files(uint64_t now)
 {
 	static uint64_t next_scrub;
+	static int suspect_said;
 	fzn_node_files_err_t err;
 	uint64_t dropped = 0;
 	int checked = 0;
@@ -60745,7 +60746,17 @@ static void scrub_files(uint64_t now)
 	 * a tree being made, take their slice of the pass alone. */
 	if (put_running() || export_running() || fetch_tree_on())
 		return;
-	if (!files.verifying) {
+	/* OUT OF ITS TURN AND AT ONCE, sec 2179: one whose proof did not hold when a
+	 * peer asked for it, which this host serves no part of that does not. */
+	if (files.suspect.state != FZN_NODE_FILES_SUSPECT_WAITING)
+		suspect_said = 0;
+	else if (!suspect_said) {
+		suspect_said = 1;
+		say(FZN_ENTRY_WARNING, "files/scrub",
+		    "file %02x%02x%02x%02x was asked for and its tree did not prove a part of it, so that part was not sent; it is checked now",
+		    files.suspect.root[0], files.suspect.root[1], files.suspect.root[2], files.suspect.root[3]);
+	}
+	if (!files.verifying && files.suspect.state != FZN_NODE_FILES_SUSPECT_WAITING) {
 		if (now < next_scrub && next_scrub <= now + FZND_SCRUB_EVERY)
 			return;
 		next_scrub = now + FZND_SCRUB_EVERY;
@@ -60764,8 +60775,14 @@ static void scrub_files(uint64_t now)
 	else if (dropped && (files.fresh = 1))
 		say(FZN_ENTRY_WARNING, "files/scrub",
 		    "file %02x%02x%02x%02x failed its check at rest; %llu leaf(s) are fetched again",
-		    files.scrub_after[0], files.scrub_after[1], files.scrub_after[2],
-		    files.scrub_after[3], (unsigned long long)dropped);
+		    files.checked.root[0], files.checked.root[1], files.checked.root[2],
+		    files.checked.root[3], (unsigned long long)dropped);
+	/* This check's, or one a person asked for. */
+	if (files.checked.tree_mended)
+		say(FZN_ENTRY_WARNING, "files/scrub",
+		    "the tree of file %02x%02x%02x%02x was damaged on the disk, and is made again from its bytes, which are whole",
+		    files.checked.root[0], files.checked.root[1], files.checked.root[2], files.checked.root[3]);
+	files.checked.tree_mended = 0;
 }
 
 static void scrub_shelf(uint64_t now)
@@ -63255,7 +63272,7 @@ static size_t files_shared(void *ctx, const uint8_t *sender, const uint8_t *requ
 	uint64_t first = 0, count = 0, now;
 	uint32_t transfer = 0;
 	fzn_msg_type_t type;
-	size_t n = fzn_node_files_answer_shared((const fzn_node_files_t *)ctx, sender, request,
+	size_t n = fzn_node_files_answer_shared((fzn_node_files_t *)ctx, sender, request,
 	                                        request_len, reply, reply_cap);
 
 	if (n || !sender || fzn_msg_peek(request, request_len, &type) != FZN_MSG_OK)

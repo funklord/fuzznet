@@ -186,6 +186,28 @@ static int lands_as_built(uint64_t n, uint32_t seed)
 	return high == fzn_blob_levels_bytes(n) && memcmp(built, store, sizeof(built)) == 0;
 }
 
+/* THE ROOT FROM WHAT WAS PUSHED, sec 2179, is the tree's own, at every count. */
+static void folds_as_the_tree(void)
+{
+	fzn_blob_levels_builder_t builder;
+	fzn_blob_tree_t tree;
+	uint8_t a[FZN_BLOB_HASH_LEN], b[FZN_BLOB_HASH_LEN];
+	uint64_t n, i;
+	int ok = 1;
+
+	for (n = 1; n <= 300u && ok; n++) {
+		fzn_blob_tree_init(&tree);
+		ok = fzn_blob_levels_begin(&builder, n) == FZN_BLOB_OK;
+		for (i = 0; i < n && ok; i++)
+			ok = fzn_blob_levels_root(&HASH, &builder, a) == FZN_BLOB_ERR_MALFORMED
+			     && fzn_blob_levels_push(&HASH, &builder, &IO, leaf_hashes[i]) == FZN_BLOB_OK
+			     && fzn_blob_tree_push(&HASH, &tree, leaf_hashes[i]) == FZN_BLOB_OK;
+		ok = ok && fzn_blob_levels_root(&HASH, &builder, a) == FZN_BLOB_OK
+		     && fzn_blob_tree_root(&HASH, &tree, b) == FZN_BLOB_OK && memcmp(a, b, sizeof(a)) == 0;
+	}
+	CHECK(ok, "the root folded from the levels' builder is not the tree's");
+}
+
 int main(void)
 {
 	static const uint64_t LARGER[] = { 255, 256, 257, 511, 1000, 1023, 1024, 1025 };
@@ -205,6 +227,7 @@ int main(void)
 	}
 	CHECK(all, "a proof read from the levels differs from the array's, for a tree of 1 to 130");
 	CHECK(total > 5000u, "fewer spans compared than the trees hold");
+	folds_as_the_tree();
 	for (i = 0, all = 1; i < sizeof(LARGER) / sizeof(LARGER[0]) && all; i++)
 		all = compare(LARGER[i], 130u) != 0u;
 	CHECK(all, "a leaf's or a power-of-two span's proof differs, for a tree up to 1025");

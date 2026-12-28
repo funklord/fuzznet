@@ -128,6 +128,12 @@ typedef enum {
 	FZN_NODE_FILES_LETTING_SOME
 } fzn_node_files_letting_t;
 
+enum fzn_node_files_suspect {
+	FZN_NODE_FILES_SUSPECT_NONE = 0,
+	FZN_NODE_FILES_SUSPECT_WAITING,
+	FZN_NODE_FILES_SUSPECT_GIVEN_UP
+};
+
 typedef struct fzn_node_files {
 	char dir[FZN_NODE_FILES_DIR_MAX];
 	const fzn_hash_ops_t *hash;
@@ -171,6 +177,20 @@ typedef struct fzn_node_files {
 	 * before left is let go too. `gone` is the one being let go. */
 	fzn_node_files_letting_t letting;
 	char gone[2u * FZN_BLOB_HASH_LEN + 16u];
+	/* A FILE WHOSE PROOF DID NOT HOLD when a peer asked for it, sec 2179: the
+	 * next this store's scrub checks, out of its turn. _GIVEN_UP is one whose
+	 * check found nothing or could not mend it, not taken up again for the
+	 * same file until another is suspected or the store is opened again. */
+	struct {
+		uint8_t root[FZN_BLOB_HASH_LEN];
+		enum fzn_node_files_suspect state;
+	} suspect;
+	/* THE LAST CHECK ENDED, sec 2179: of `root`, `tree_mended` where its tree
+	 * was damaged and made again, for a caller to say; the caller clears it. */
+	struct {
+		uint8_t root[FZN_BLOB_HASH_LEN];
+		int tree_mended;
+	} checked;
 	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
 	 * by root. Its bitmap reaches the sidecar only when the fetch's turn
 	 * ends, so what is read and said held reads this beside the sidecar --
@@ -345,8 +365,10 @@ fzn_node_files_err_t fzn_node_files_busy(fzn_node_files_t *files,
 
 /* THE SERVER: a HAVE_QUERY or a WANT for a file held here whole, answered;
  * 0 for anything else, a root not held included, so a caller can ask the
- * shelf next. */
-size_t fzn_node_files_answer(const fzn_node_files_t *files, const uint8_t *request,
+ * shelf next. NO PROOF IS SENT THAT DOES NOT HOLD, sec 2179: a span whose
+ * kept hashes do not fold to the root is answered absent, and the file is
+ * `suspect`. */
+size_t fzn_node_files_answer(fzn_node_files_t *files, const uint8_t *request,
                              size_t request_len, uint8_t *reply, size_t reply_cap);
 
 /* How a fetch asks a peer: send `request`, fill `reply`. Nonzero on an
@@ -482,7 +504,7 @@ fzn_node_files_err_t fzn_node_files_forget(fzn_node_files_t *files,
  * WANT whose root `sender` may fetch, and 0 for any other -- the root read
  * from the request itself, so the question asked and the one permitted are
  * one. */
-size_t fzn_node_files_answer_shared(const fzn_node_files_t *files, const uint8_t *sender,
+size_t fzn_node_files_answer_shared(fzn_node_files_t *files, const uint8_t *sender,
                                     const uint8_t *request, size_t request_len,
                                     uint8_t *reply, size_t reply_cap);
 
@@ -604,7 +626,6 @@ typedef struct fzn_node_files_tree {
 	int on, fd;
 	uint64_t leaves, settled;
 	fzn_blob_levels_builder_t builder;
-	fzn_blob_tree_t tree;
 } fzn_node_files_tree_t;
 
 typedef struct fzn_node_files_fetching {

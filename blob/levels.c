@@ -77,6 +77,34 @@ fzn_blob_err_t fzn_blob_levels_push(const fzn_hash_ops_t *hash,
 	}
 }
 
+fzn_blob_err_t fzn_blob_levels_root(const fzn_hash_ops_t *hash, const fzn_blob_levels_builder_t *builder,
+                                    uint8_t root_out[FZN_BLOB_HASH_LEN])
+{
+	uint8_t apex[FZN_BLOB_HASH_LEN];
+	unsigned level;
+	int any = 0;
+
+	if (!hash || !builder || !root_out || builder->leaves == 0u || builder->pushed != builder->leaves)
+		return FZN_BLOB_ERR_MALFORMED;
+	/* A level whose last node is a left one holds it still, and it is the
+	 * left of all that is ragged beyond it. */
+	for (level = 0; level < FZN_BLOB_MAX_DEPTH && (builder->leaves >> level) != 0u; level++) {
+		fzn_blob_err_t err;
+
+		if (((builder->leaves >> level) & 1u) == 0u)
+			continue;
+		if (!any) {
+			memcpy(apex, builder->pending[level], sizeof(apex));
+			any = 1;
+			continue;
+		}
+		err = fzn_blob_node_hash(hash, builder->pending[level], apex, apex);
+		if (err != FZN_BLOB_OK)
+			return err;
+	}
+	return fzn_blob_apex_root(hash, apex, builder->leaves, root_out);
+}
+
 fzn_blob_err_t fzn_blob_levels_land(const fzn_hash_ops_t *hash, const fzn_blob_levels_io_t *io,
                                     uint64_t leaves, uint64_t first, uint64_t count,
                                     const uint8_t *leaf_hashes, fzn_blob_levels_has_t has,

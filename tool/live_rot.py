@@ -11,6 +11,10 @@ done.
        the file failed its check at rest, by itself (sec 492)
     c  B fetches again what it dropped, from A, and the file checks intact
        and exports as what A put
+    c2 a node of B's kept tree over the leaves is flipped: B says so by
+       itself and makes the tree again as it was, dropping nothing (sec 2179)
+    c3 one of A's is flipped and B, its copy removed, fetches the file again:
+       A sends no proof made of it, mends it, and B has the file whole
     d  a note reaches B; B is stopped; A trashes it and empties the trash.
        It leaves A's listing at once, and is not erased while B, which
        would push it straight back, is away (sec 427)
@@ -41,6 +45,7 @@ import live_trim  # noqa: E402
 
 DEADLINE_S = 560.0
 PAYLOAD_LEN = 300000
+TREE_RE = re.compile(r"the tree of file [0-9a-f]{8} was damaged on the disk, and is made again")
 ROT_RE = re.compile(r"failed its check at rest; (\d+) leaf")
 
 
@@ -122,6 +127,43 @@ def main(argv):
 				if f.read() != g.read():
 					raise failed("c: what B exported is not what A put")
 			print("livecheck: c: B fetched the leaf again from A, and the file is whole")
+
+			# c2: A NODE OVER THE LEAVES, the third of the first level above them.
+			at = ((PAYLOAD_LEN + 1023) // 1024 + 2) * 32
+
+			def tree_of(host):
+				for where, _, files in os.walk(dirs[host]):
+					if root + ".tree" in files:
+						return os.path.join(where, root + ".tree")
+				raise failed("c: %s keeps no tree of the file" % host)
+
+			def flip_node(host):
+				with open(tree_of(host), "r+b") as f:
+					before = f.read()
+					f.seek(at)
+					f.write(bytes([before[at] ^ 0x40]))
+				return before
+
+			def as_before(host, before, what):
+				with open(tree_of(host), "rb") as f:
+					if f.read() != before:
+						raise failed("%s: the tree %s made again is not the one it was" % (what, host))
+
+			before = flip_node("b")
+			started["b"].wait_for(TREE_RE, "B finding its tree damaged", within=120.0)
+			as_before("b", before, "c2")
+			if ask(socks["b"], "get file %s check" % root).strip() != "ok intact":
+				raise failed("c2: B's file did not stay whole")
+			print("livecheck: c2: a node of B's tree flipped, and B made it again unasked, dropping nothing")
+
+			# c3: THE SAME AT A, and B asks before A's turn has come to it.
+			expect(socks["b"], "b", "remove file " + root, "ok")
+			before = flip_node("a")
+			expect(socks["b"], "b", "fetch file " + ref, "ok")
+			started["a"].wait_for(TREE_RE, "A finding its tree damaged", within=120.0)
+			as_before("a", before, "c3")
+			intact(120.0, "c3")
+			print("livecheck: c3: one of A's flipped, A mended it and B fetched the file whole")
 
 			# d: EMPTIED WITH A DEVICE AWAY.
 			note = ask(socks["a"], "add note top to-be-emptied").split()

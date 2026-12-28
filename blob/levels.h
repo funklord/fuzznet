@@ -56,6 +56,12 @@ fzn_blob_err_t fzn_blob_levels_push(const fzn_hash_ops_t *hash,
                                     const fzn_blob_levels_io_t *io,
                                     const uint8_t leaf_hash[FZN_BLOB_HASH_LEN]);
 
+/* THE BLOB'S ROOT from what was pushed, every leaf of it: each level's pending
+ * node that has no right sibling, folded from the lowest up (sec 2179).
+ * MALFORMED before the last leaf. */
+fzn_blob_err_t fzn_blob_levels_root(const fzn_hash_ops_t *hash, const fzn_blob_levels_builder_t *builder,
+                                    uint8_t root_out[FZN_BLOB_HASH_LEN]);
+
 /* WRITING THEM AS LEAVES LAND, in whatever order, sec 2171: the hashes of the
  * `count` leaves from `first`, written, and every perfect node whose leaves
  * are all here now -- `has` says whether the `n` from `lo` are, these among

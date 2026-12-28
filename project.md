@@ -108174,8 +108174,8 @@ call would be six. Sabotage, each built and run by hand: `levels-land-forgets-an
 **Left:** callers inside the node that write a held file out or put one in one call still: a mail
 part and a note's file kept, a sticker's export. A catalog's version (sec 2135) has its tree as it
 lands now, but one with none kept is made in its one call. An export given up part way frees what
-it wrote in one call, in the person's directory, where no name of ours may stand. The check at rest
-compares a tree's leaves alone, so a node above them changed on the disk is not found.
+it wrote in one call, in the person's directory, where no name of ours may stand. A node of a
+tree over its leaves changed on the disk was not found at rest: sec 2179.
 
 ## 2172. Every header the manifest names has its source named, 2026-12-28 {#manifest-names-every-source}
 
@@ -109607,3 +109607,53 @@ now qtkit's went from `tool/sabotage.py`, seven came.
 **Left.** The estate tree, the photographs, the music, the tasks, the notebook
 and the duplicates keep their own place, by more than a row's key, and were not
 moved. A phone has not been tried here.
+
+## 2179. A damaged node of a kept tree is found, mended and never sent, 2026-12-28 {#tree-node-at-rest}
+
+Status:  settled 2026-12-28
+Decides: tree-node-at-rest
+
+**Why.** The check at rest (sec 492) hashed a file's leaves against the lowest level of its kept
+tree and no higher. A node over them changed on the disk stayed, and every span whose proof holds
+it was sent and refused by its asker, who takes this host for one that lies: one flipped bit near
+the top of a tree makes half of a file nobody can fetch from here, for good, with the file itself
+whole.
+
+**What.** The check folds the tree's own leaf hashes with the builder that made the tree
+(`fzn_blob_levels_push`), and each node the builder would write is compared with the one kept. The
+root comes from what the builder holds at its end (`fzn_blob_levels_root`), where a second fold of
+the same hashes gave it before, so nothing is hashed twice. What follows is by what is whole:
+
+- the leaves fold to the root, and a node differs: the tree is made again from the leaves, in the
+  steps of sec 2171, and nothing is dropped;
+- a leaf differs and the tree's leaf level is right: that leaf alone is dropped and fetched, as
+  before; with a node over them wrong too the tree goes with it and is made when the leaf is back,
+  since the fetch would carry the kept tree on and fold no more of it than its top;
+- neither folds: the file goes, as before.
+
+**Not sent meanwhile.** A host about to answer a part proves it to itself first, from the leaf
+hashes the tree keeps. One that does not hold is answered `absent`, the asker goes elsewhere or
+asks again, and the file is the next checked, out of its turn; its other parts are served. A
+suspicion the check does not bear out is not raised again for the same file, so a fault in the
+memory or the check cannot keep a host hashing one file for ever. The log says both: that a part
+was not sent, and that a tree was damaged and made again.
+
+*Rejected:* hashing each leaf of the part as well before sending: it is three times the work of
+answering (below), and a damaged leaf is refused by its asker and found by the check as it is today.
+Refusing the whole file until it is mended: the parts whose proof holds are as good as ever.
+
+**Measured** (NAS, tmpfs, `-Os`; before -> after): the check of 64 MiB 562-576 -> 621-683 ms, of
+16 MiB 143-147 -> 150-164. A part of 64 leaves answered in 0.16-0.19 ms; hashing its leaves too made
+it 0.49-0.61; what is built hashes the 63 nodes of the part and its proof: 0.21-0.25.
+
+**Tests:** `levels_test` (the builder's root is the tree's at every count to 300); `files_test`
+(each of the 298 nodes over a file's 301 leaves flipped in turn, found, the tree byte for byte as it
+was and nothing dropped; a part whose proof holds the flipped node not sent and another sent, and the
+file checked out of its turn in 13 steps, none of them sending it; a leaf and a node together);
+`live_rot` c2 and c3, a daemon mending its tree unasked, and one asked for the file while its tree is
+damaged. Sabotage, each caught: `files-scrub-sees-no-inner-node`, `files-scrub-inner-node-passed`,
+`files-scrub-keeps-a-wrong-node`, `files-serve-unproved`, `files-serve-unproved-untold`,
+`files-suspect-waits-its-turn`, `files-suspect-for-ever`, `levels-root-order`.
+
+**Left:** a file catalog's own store (sec 2135) has no check at rest: a damaged tree there sends no
+wrong proof now, and is not mended until the version is made again.
