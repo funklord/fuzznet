@@ -110032,3 +110032,9 @@ right after a delimiter has no part there. The four walks of a multipart body ar
 
 **Tests.** `mail_test`: a mail cut in its text, in its photo and after a delimiter, and an inner body
 its own delimiter never closed. `mail_fuzz` joins each back to what it was. Sabotage: two entries.
+
+### A frame's views taken again after its length (sec 2184)
+
+`fzn_seal_build` writes the head's length and then the sender, the nonce and the payload through views
+taken before it. situ 1.22 counts those stale, since a length places what is behind it: refused in a
+build that checks views, unnoticed in ours, the bytes being where they were. Both are taken again.

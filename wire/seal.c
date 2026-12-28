@@ -536,6 +536,11 @@ fzn_seal_err_t fzn_seal_build(uint8_t *frame, size_t frame_cap, size_t *frame_le
 	 * computed from this field, so writing it late would move the span the
 	 * tag is taken over. */
 	situ_fzn_frame_head_length_set(&msg, fv, (uint16_t)what->payload_len);
+	/* BOTH VIEWS TAKEN AGAIN: what lies behind `length` is placed by it, so
+	 * situ 1.22 calls the views from before it stale (sec 2184). */
+	if (situ_fzn_frame_view(&msg, 0, (uint32_t)total, &fv) != SITU_OK
+	    || situ_fzn_frame_head_view(fv, &hv) != SITU_OK)
+		return FZN_SEAL_ERR_SHAPE;
 
 	memcpy(situ_fzn_head_sender_ptr(hv), what->sender, SITU_FZN_HEAD_SENDER_COUNT);
 	memcpy(situ_fzn_head_nonce_ptr(hv), nonce, SITU_FZN_HEAD_NONCE_COUNT);
