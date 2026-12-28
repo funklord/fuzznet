@@ -105257,6 +105257,10 @@ again at a refresh, and a video call started on the loudspeaker. Nothing plays s
 tests use the null functions as before, and a one-off run of the device path on the thread
 (no seam) under `strace` refusing `/dev/snd/pcmC*p` opened no device (PulseAudio unreachable
 for the account), said "No speaker this call can use." and left the amplifier off.
+**Not so for one of them, mended 2026-12-28:** a bar made while a call was up started its sound as
+it was made, before the test could give it the null functions, so `call_bar_test` opened the
+machine's own microphone and speaker for some two seconds (nothing was played). A test says
+`fzn_call_audio::set_test_no_devices()` as its first line now, and every call after it has none.
 
 **Sabotage for sec 2100**, each applied by hand and caught: `call-audio-refused-read`,
 `call-audio-allowed-late-unopened` (call_bar_test too), `call-audio-on-window-thread`,

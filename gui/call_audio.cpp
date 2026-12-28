@@ -786,9 +786,19 @@ void fzn_call_audio_engine::tick(uint64_t now)
 #endif
 }
 
+/* No device for any call of this process: a test's. */
+static bool no_devices;
+
+void fzn_call_audio::set_test_no_devices()
+{
+	no_devices = true;
+}
+
 fzn_call_audio::fzn_call_audio(fzn_notebook_view_ask_t ask, void *ask_ctx)
     : m_ask(ask), m_ask_ctx(ask_ctx), m_life(new QObject)
 {
+	if (no_devices)
+		set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
 }
 
 fzn_call_audio::~fzn_call_audio()

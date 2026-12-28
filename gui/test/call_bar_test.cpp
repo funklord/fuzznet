@@ -135,6 +135,8 @@ int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	QApplication app(argc, argv);
+
+	fzn_call_audio::set_test_no_devices();
 	/* A NODE THAT CANNOT LIST CALLS (sec 1513): nothing offered. */
 	{
 		fzn_call_bar dumb([](void *, const char *, char *reply, size_t cap) -> size_t {
@@ -433,8 +435,11 @@ int main(int argc, char **argv)
 		int sv[2];
 		size_t n = 0, got = 0, len;
 
+		/* THE CALL ANSWERED ABOVE IS UP, and a bar starts its sound as it
+		 * is made: with this machine's own microphone, before sec 2100's last part. */
+		CHECK(seen_bar.audio()->running() && seen_bar.audio()->is_test(),
+		      "a bar made while a call was up took this machine's own microphone and speaker");
 		red.fill(QColor(220, 20, 20));
-		seen_bar.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
 		seen_bar.set_now(NOW);
 		CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0
 		              && write(sv[1], ok_status, sizeof(ok_status)) == (ssize_t)sizeof(ok_status)

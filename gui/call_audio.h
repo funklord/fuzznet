@@ -133,6 +133,13 @@ public:
 	/* Mono both ways at `rate`, in place of the devices: 8000 for mu-law,
 	 * 48000 for Opus where the build has it. */
 	void set_test_io(source_fn source, sink_fn sink, int rate = 8000);
+	/* A test's first line: every one made from here on has a microphone
+	 * that says nothing and a speaker that drops it, until `set_test_io`
+	 * says otherwise. A view that finds a call up starts its sound as it is
+	 * made, before anybody can reach it to say so. */
+	static void set_test_no_devices();
+	/* Whether this one's devices are a test's. */
+	bool is_test() const { return m_test_source || m_test_sink; }
 	/* A test's call on the sound's own thread and 20 ms timer, as a
 	 * device's is, rather than on the test's `tick`. */
 	void set_test_thread(bool own) { m_test_thread = own; }
