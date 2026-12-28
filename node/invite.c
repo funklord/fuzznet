@@ -425,6 +425,16 @@ fzn_invite_open_t *fzn_invites_row(fzn_invites_t *t, const uint8_t secret[FZN_IN
 	return NULL;
 }
 
+static const char WHY_USED[] = "that code was used by another device: ask for a new one";
+static const char WHY_NO[] = "the person there said no to this device";
+static const char WHY_ENDED[] = "that code was ended there: ask for a new one";
+static const char WHY_PAST[] = "that code is past its time: ask for a new one";
+
+int fzn_invite_why_final(const char *why)
+{
+	return why && (!strcmp(why, WHY_USED) || !strcmp(why, WHY_NO) || !strcmp(why, WHY_ENDED) || !strcmp(why, WHY_PAST));
+}
+
 const char *fzn_invite_why_not(const fzn_invite_open_t *r, const uint8_t device[FZN_PUBKEY_LEN], uint64_t now)
 {
 	const int its = r && device && fzn_ct_memeq(r->device, device, FZN_PUBKEY_LEN);
@@ -432,12 +442,11 @@ const char *fzn_invite_why_not(const fzn_invite_open_t *r, const uint8_t device[
 	if (!r || !device || !r->used)
 		return NULL;
 	if (r->claimed)
-		return its ? NULL : "that code was used by another device: ask for a new one";
+		return its ? NULL : WHY_USED;
 	if (r->ended)
-		return r->turned_away && its ? "the person there said no to this device"
-		                       : "that code was ended there: ask for a new one";
+		return r->turned_away && its ? WHY_NO : WHY_ENDED;
 	if (r->expires_at <= now)
-		return "that code is past its time: ask for a new one";
+		return WHY_PAST;
 	if (r->asked && !its)
 		return "another device is waiting by that code: ask for a new one";
 	return NULL;

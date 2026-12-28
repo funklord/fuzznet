@@ -9826,7 +9826,7 @@ ifdef CATALOG_ON
 endif
 	@timeout 1360 python3 tool/live_auth.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_join.py $(FUZZNETD)
-	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
+	@timeout 540 python3 tool/live_invite.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1110 python3 tool/live_here.py $(FUZZNETD)
 	@timeout 450 python3 tool/live_regained.py $(FUZZNETD)
 	@timeout 330 python3 tool/live_first_heard.py $(FUZZNETD)

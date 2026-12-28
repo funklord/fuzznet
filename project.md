@@ -110457,7 +110457,7 @@ secret is answered nothing still.
 
 **An ended code's row stays** a quarter of an hour, or its own life where that is shorter, to say so. A
 device waiting while its code is ended hears that, and not that a person said no to it: only `remove
-invite KEY` is that. A `join` file whose code is refused is asked by again after half an hour, where the
+invite KEY` is that. A `join` file refused for good is asked by again after half an hour, where the
 answer coming at once made it each minute, a warning at both hosts each time; another file put in its
 place is asked by at once. `remove invite` leaves the rows a device has joined by: ending them ended the
 answer that device asks for again where the card's datagram was lost, and it was in the estate without
@@ -110466,12 +110466,17 @@ knowing it.
 **A card this device cannot take** is said by `get join` as a refusal, with why. It said `idle`, as if
 nothing had been asked, and the reason was in the log.
 
+**A refusal that may pass is asked after again soon**: this device paired there already, or another waiting
+by the code. A `join` file was held back the half hour for those too, so a device let go there meanwhile stood
+outside for it. After a minute, then two, then four, to the half hour (`fzn_invite_why_final`).
+
 **Left.** A second `add join CODE` replaces the first: that is how a person mends a wrong code, and to refuse
 it would need a way to stop the first. Two windows joining by two codes at once is not worth one.
 
-**Tests.** `invite_test`: each reason, a row kept and given way, one joined by that outlives the ending.
-`live_invite.py` c, d, e and h: each device hears why within seconds. `live_secret.py` d: a card refused,
-by `FZN_TUNE_REFUSE_CARD`. Sabotage: seven entries.
+**Tests.** `invite_test`: each reason, which are final, a row kept and given way, one joined by that outlives the
+ending. `live_invite.py` c, d, e and h: each device hears why within seconds; k: a device let go where it was
+paired comes in by the invite put there. `live_secret.py` d: a card refused, by `FZN_TUNE_REFUSE_CARD`.
+Sabotage: nine entries.
 
 ### Two searching at once (sec 2189)
 

@@ -25851,6 +25851,9 @@ static void join_file_tick(void)
 	static uint64_t next_ms;
 	static struct stat asked; /* the file last asked by, and when */
 	static uint64_t asked_ms;
+	static unsigned passing; /* how often it was refused in a way that may pass */
+	const uint64_t every_ms = (uint64_t)FZN_TUNE("JOIN_FILE_EVERY", 60u, 60u) * 1000u;
+	const uint64_t seldom_ms = 2u * FZND_INVITE_ASK_FOR_S * 1000u;
 	struct stat st;
 	char path[4200], text[FZN_INVITE_TEXT_MAX + 2u], reply[160];
 	size_t n;
@@ -25858,19 +25861,33 @@ static void join_file_tick(void)
 
 	if (!state_core_dir || !contact_id || mono_ms() < next_ms || invited.on)
 		return;
-	next_ms = mono_ms() + 60000u;
+	next_ms = mono_ms() + every_ms;
 	(void)snprintf(path, sizeof(path), "%s/" JOIN_FILE, state_core_dir);
 	if (!(f = fopen(path, "re")))
 		return;
 	/* REFUSED, it is told so at once (sec 2189), and a dead code stays dead: the same file is
 	 * asked by again as seldom as one nobody answers, where every minute left a warning at
-	 * both hosts. Another put in its place is asked by at the next look. */
+	 * both hosts. A REFUSAL THAT MAY PASS -- this device known there already, or another
+	 * waiting by the code -- is asked after a minute, then two, then four: held for the half
+	 * hour too, a device let in there meanwhile stood outside for it. Another put in its place
+	 * is asked by at the next look. */
 	if (fstat(fileno(f), &st) != 0)
 		memset(&st, 0, sizeof(st));
-	if (join_ended.how == JOIN_ENDED_REFUSED && !memcmp(&st.st_mtim, &asked.st_mtim, sizeof(st.st_mtim))
-	    && st.st_ino == asked.st_ino && mono_ms() - asked_ms < 2u * FZND_INVITE_ASK_FOR_S * 1000u) {
-		(void)fclose(f);
-		return;
+	if (join_ended.how != JOIN_ENDED_REFUSED || memcmp(&st.st_mtim, &asked.st_mtim, sizeof(st.st_mtim)) != 0
+	    || st.st_ino != asked.st_ino)
+		passing = 0;
+	else {
+		const uint64_t wait_ms = fzn_invite_why_final(join_ended.why) || (every_ms << passing) > seldom_ms ? seldom_ms
+		                                                                                              : every_ms << passing;
+
+		if (mono_ms() - asked_ms < wait_ms) {
+			(void)fclose(f);
+			return;
+		}
+		if (every_ms << passing < seldom_ms)
+			passing++;
+		say(FZN_ENTRY_INFO, "node/invite", "asking again by the invite put here, %llu s after it was refused: %s",
+		    (unsigned long long)((mono_ms() - asked_ms) / 1000u), join_ended.why);
 	}
 	asked = st;
 	asked_ms = mono_ms();

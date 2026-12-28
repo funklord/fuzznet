@@ -120,6 +120,11 @@ size_t fzn_invite_text(const fzn_invite_t *in, char *out, size_t cap);
 /* FROM TEXT: 1, or 0 for what is no invite. */
 int fzn_invite_parse(const char *text, size_t len, fzn_invite_t *out);
 
+/* WHETHER A REFUSAL, in its host's words, is of a code that lets nobody in any more, or not
+ * this device: used, ended, past its time, or a person's no. Any other may pass -- this device
+ * known there already, or another waiting by the code -- and the same code be good then. */
+int fzn_invite_why_final(const char *why);
+
 /* WHAT A BOX HOLDS: 1 for an ask, 2 for an answer, 3 for a refusal, 0 for none of them. */
 int fzn_invite_kind(const uint8_t *plain, size_t len);
 

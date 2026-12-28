@@ -44346,8 +44346,8 @@ SABOTAGES = [
 	(
 		'invite-no-unsaid',
 		'node/invite.c',
-		'\t\treturn r->turned_away && its ? "the person there said no to this device"\n',
-		'\t\treturn 0 && r->turned_away && its ? "the person there said no to this device"\n',
+		'\t\treturn r->turned_away && its ? WHY_NO : WHY_ENDED;\n',
+		'\t\treturn 0 && r->turned_away && its ? WHY_NO : WHY_ENDED;\n',
 		'a device a person turned away hears that its code was ended, and asks for another; invite_test -- sec 2189',
 	),
 	(
@@ -44510,6 +44510,20 @@ SABOTAGES = [
 		'\t\tif (other && (apart.at == APART_ASKING ? a && apart.named : apart.unread)\n',
 		'\t\tif (other && apart.at == APART_ASKING && a && apart.named\n',
 		'an answer is asked over in the seconds before its asker looks, who is told to begin once more; live_apart only -- sec 2189',
+	),
+	(
+		'join-file-passing-kept-out',
+		'node/invite.c',
+		'\treturn why && (!strcmp(why, WHY_USED) ||',
+		'\treturn why && (1 || !strcmp(why, WHY_USED) ||',
+		'a device refused by the invite put there for a reason that passes waits half an hour to ask again; invite_test and live_invite -- sec 2189',
+	),
+	(
+		'join-file-dead-each-minute',
+		'node/invite.c',
+		'\treturn why && (!strcmp(why, WHY_USED) ||',
+		'\treturn why && 0 && (!strcmp(why, WHY_USED) ||',
+		"a dead code put in a device's directory is asked by as one whose refusal may pass; invite_test -- sec 2189",
 	),
 	(
 		'secret-another-end-shown',

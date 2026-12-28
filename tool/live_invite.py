@@ -24,6 +24,8 @@ hold nothing but what they read, and nothing is carried back by a person.
        which `open` overrides -- that second round in binary (sec 1250):
        the code, F waiting as a row, an unknown key refused in words, F
        let in
+    k  A CODE PUT IN G'S DIRECTORY (sec 2189), refused while R has G paired,
+       lets G in soon after R has not, not half an hour later
     i  JOIN BY REQUEST (sec 1288): R opens an offer; H, knowing nothing of R,
        probes the network, lists R by name and key, joins by the code heard,
        waits, and is let in; R ends the offer
@@ -57,7 +59,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 from live_rpc import binary  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 400.0
+live_trim.DEADLINE = time.monotonic() + 500.0
 
 PREKEY_HOST = slice(4, 68)
 QUIET_S = 12.0
@@ -83,6 +85,7 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
+	os.environ["FZN_TUNE_JOIN_FILE_EVERY"] = "2"
 	base = free_slot(26000, 6, 300, 6)
 	port = {k: str(base + i) for i, k in enumerate(("r", "d", "e", "f", "g", "h"))}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
@@ -300,6 +303,33 @@ def main(argv):
 				raise failed("h: a device still waits in binary once F is in")
 			print("livecheck: h: a confirmed code held F until R's user said, and turned it away "
 			      "when told; invite/confirm made that the default")
+
+			# k: A REFUSAL THAT PASSES: R has G paired since f, and then no longer.
+			if not paired(key_g):
+				raise failed("k: fixture: G is not paired at R")
+			# Its ask since f, whose card it refused, goes on for fifteen minutes else.
+			started["g"].stop()
+			started["g"] = daemon(run, "g2", dirs["g"], socks["g"], extra=["--udp-port=" + port["g"]])
+			with open(os.path.join(dirs["g"], "join"), "w") as put:
+				put.write(code("add invite delegable open") + "\n")
+			until = time.monotonic() + SETTLE_S
+			while "asking again by the invite put here" not in started["g"].log():
+				if time.monotonic() > until:
+					raise failed("k: G, refused as paired already, asks no more: `get join` says %r" % ask(socks["g"], "get join"))
+				time.sleep(0.3)
+			if "already paired here" not in ask(socks["g"], "get join") + started["g"].log():
+				raise failed("k: G was refused for another reason: %r" % ask(socks["g"], "get join"))
+			if not ask(socks["r"], "remove peer " + key_g).startswith("ok"):
+				raise failed("k: R would not let G go")
+			joined("g", key_g, "k")
+			if os.path.exists(os.path.join(dirs["g"], "join")):
+				until = time.monotonic() + SETTLE_S
+				while os.path.exists(os.path.join(dirs["g"], "join")):
+					if time.monotonic() > until:
+						raise failed("k: the invite put at G is there still")
+					time.sleep(0.5)
+			print("livecheck: k: "
+			      "G, paired at R no longer, was let in by the invite put there")
 
 			# i: JOIN BY REQUEST, sec 1288. R's user opens an offer; H, which
 			# knows nothing of R, probes the network (loopback here), lists R by
