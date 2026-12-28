@@ -46128,6 +46128,20 @@ SABOTAGES = [
 		"\t/* WHAT A FILTER",
 		"the buttons stand ready for a mail the filter hid -- sec 2202",
 	),
+	(
+		"gui-governance-picked-put-back",
+		"gui/governance_view.cpp",
+		"items.indexOf(waits ? picked : current)",
+		"items.indexOf(current)",
+		"a look puts the profile in force back over the one picked -- sec 2202",
+	),
+	(
+		"gui-governance-profile-not-followed",
+		"gui/governance_view.cpp",
+		"\tif (!waits)\n\t\tm_preset_was = m_presets->currentText();\n",
+		"\tm_preset_was = current;\n",
+		"a profile set elsewhere is not shown -- sec 2202",
+	),
 ]
 
 

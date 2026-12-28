@@ -185,6 +185,7 @@ private:
 	QLabel *m_staged_status;
 
 	QComboBox *m_presets;
+	QString m_preset_was; /* the one a look chose, not the person */
 	QPushButton *m_choose_preset;
 	QLabel *m_preset_status;
 

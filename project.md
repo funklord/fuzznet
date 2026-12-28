@@ -111624,6 +111624,8 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
   it closes the page then. They were let go unsent, and "Sent" was said.
 - **`gui/mail_view`**: a mail the filter hides is not marked, flagged or opened. It is still the one
   chosen once the filter is cleared.
+- **`gui/governance_view`**: a profile picked and not used yet stays picked over a look, where each look
+  put the one in force back and "Use" was then for that. One set elsewhere is followed.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

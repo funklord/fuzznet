@@ -84,6 +84,8 @@ static size_t say(char *reply, size_t cap, const QString &line)
 	return (size_t)b.size();
 }
 
+static QString in_force = QStringLiteral("userd");
+
 static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 {
 	QString line = QString::fromUtf8(line_c);
@@ -148,7 +150,7 @@ static size_t node_ask(void *ctx, const char *line_c, char *reply, size_t cap)
 	if (line.startsWith(QLatin1String("add vote setting ")))
 		return say(reply, cap, QStringLiteral("ok"));
 	if (line == QLatin1String("get preset"))
-		return say(reply, cap, QStringLiteral("ok userd"));
+		return say(reply, cap, QStringLiteral("ok ") + in_force);
 	if (line == QLatin1String("list preset choices"))
 		return say(reply, cap, QStringLiteral("ok 2 userd vault"));
 	if (line.startsWith(QLatin1String("set quorum ")))
@@ -514,6 +516,37 @@ int main(int argc, char **argv)
 	view.select(view.staged_list(), 0);
 	CHECK(view.confirm_staged() && view.rows(view.staged_list()).isEmpty(),
 	      "confirming a staged change did not send its token, or it stayed listed");
+
+	/* ---- A PROFILE PICKED stays so over a look, sec 2202, until it is used. */
+	{
+		QComboBox *box = nullptr;
+
+		for (QComboBox *b : view.findChildren<QComboBox *>())
+			if (b->findText(QStringLiteral("vault")) >= 0)
+				box = b;
+		if (box)
+			box->setCurrentText(QStringLiteral("vault"));
+		CHECK(box && view.refresh() && box->currentText() == QLatin1String("vault")
+		              && view.preset_choices().size() == 2,
+		      "a look put the profile in force back over the one picked");
+		node.silent = 1;
+		(void)view.refresh();
+		node.silent = 0;
+		CHECK(box && box->currentText() == QLatin1String("vault") && view.refresh()
+		              && box->currentText() == QLatin1String("vault"),
+		      "a silent look dropped the profile picked");
+		/* USED, it is the one in force, and what is in force is followed again,
+		 * past one that is not among the choices. */
+		in_force = QStringLiteral("vault");
+		(void)view.refresh();
+		in_force = QStringLiteral("another");
+		(void)view.refresh();
+		in_force = QStringLiteral("vault");
+		(void)view.refresh();
+		CHECK(box && box->currentText() == QLatin1String("vault"), "a profile set elsewhere was not followed");
+		in_force = QStringLiteral("userd");
+		CHECK(view.refresh() && box && box->currentText() == QLatin1String("userd"), "the profile in force was not shown");
+	}
 
 	/* ---- A PROFILE CHOSEN. */
 	CHECK(view.choose_preset(QStringLiteral("vault"))

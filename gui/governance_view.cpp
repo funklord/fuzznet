@@ -525,15 +525,25 @@ bool fzn_governance_view::fill_preset()
 	QString current;
 	QStringList items;
 
-	m_presets->clear();
-	if (fzn_rpc_presets(&m_rpc->c, &got) != FZN_RPC_OK)
+	if (fzn_rpc_presets(&m_rpc->c, &got) != FZN_RPC_OK) {
+		if (m_rpc->c.answered)
+			m_presets->clear();
 		return said_failed(m_preset_status);
+	}
 	current = QString::fromUtf8(got.current);
-	for (size_t i = 0; i < got.count; i++)
+	QList<qtkit_combo_item> rows;
+	for (size_t i = 0; i < got.count; i++) {
 		items << QString::fromUtf8(got.choice[i]);
-	m_presets->addItems(items);
-	if (items.contains(current))
-		m_presets->setCurrentText(current);
+		rows.append({ items.last(), QVariant() });
+	}
+	/* ONE PICKED AND NOT USED YET stays picked, sec 2202: each look put the
+	 * one in force back, and Use profile was then for that. */
+	const QString picked = m_presets->currentText();
+	const bool waits = picked != m_preset_was && picked != current && items.contains(picked);
+
+	(void)qtkit_fill_combo(m_presets, rows, qMax(0, (int)items.indexOf(waits ? picked : current)));
+	if (!waits)
+		m_preset_was = m_presets->currentText();
 	m_choose_preset->setEnabled(!items.isEmpty());
 	m_preset_status->setText(
 	        items.isEmpty()
