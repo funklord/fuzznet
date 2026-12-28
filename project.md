@@ -110434,11 +110434,15 @@ gave it the second's page as its own.
 
 **Eight are held**, each by the id `fetch search` answers, `ok ASKED ID`, and `get search ID` asks for; the one
 longest unasked goes for a new one, and one gone is said to be. Without an id it is the last, as before.
-In binary FETCHED carries the id and GET names it, 0 for the last, so both sides are built together; the
-library keeps the id for its caller, and no caller changed.
+In binary FETCHED carries the id and GET names it, 0 for the last. **A node from before** answers FETCHED
+without one, which the library reads as 0, and takes a GET that names one; every search of a new window
+failed there at first. The library keeps the id for its caller, and no caller changed. Ids are counted from
+a random number at each start: from 1, a window that searched before a restart read the first search
+after it as its own. A search that will not read takes nobody's place.
 
 **Tests.** `messages_test`: two at once, one looked at while eight more are made, one let go, and what is no
-id. The vectors of `search_local.situ`. Sabotage: three entries.
+id. `rpc_test`: the id asked by, in binary and text, and a node from before. The vectors of
+`search_local.situ`. `live_invite.py` j. Sabotage: seven entries.
 
 ### Whether that device has everything (sec 2189)
 

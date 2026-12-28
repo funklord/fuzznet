@@ -69849,6 +69849,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_search.extra[2] = (fzn_search_store_t){ "files", fzn_node_catalog_search, &node_catalog, 1 };
 #endif
 					node_search.ask_hosts = search_ask_hosts;
+					/* NOT FROM 1 at each start, sec 2189: a client that asked before
+					 * it asks by its id after. */
+					{
+						uint32_t from = 0;
+
+						if (rng_ops.fill && rng_ops.fill(rng_ops.ctx, (uint8_t *)&from, sizeof(from)))
+							fzn_node_search_ids_from(from);
+					}
 					node_search.contacts = node_messages.m.store;
 #endif
 					node_messages.keeps = keeps_here;

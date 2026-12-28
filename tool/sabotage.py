@@ -43783,6 +43783,34 @@ SABOTAGES = [
 		'\t\tif (v->asked && err == FZN_NODE_FILES_OK)\n\t\t\tended_keep(',
 		'a file cut short under the scrub is begun again for its asker, who hears nothing of the disk; files_test -- sec 2189',
 	),
+	(
+		'search-node-from-before',
+		'local/rpc.c',
+		'\tif (!a->status_seen && !a->seen && len == 3 && msg[0] == FZN_CMD_SEARCH',
+		'\tif (0 && !a->status_seen && !a->seen && len == 3 && msg[0] == FZN_CMD_SEARCH',
+		'every search of a new window at an older node does not parse; rpc_test -- sec 2189',
+	),
+	(
+		'search-client-keeps-no-id',
+		'local/rpc.c',
+		'\tconst uint32_t id = c->search_id;\n',
+		'\tconst uint32_t id = 0u * c->search_id;\n',
+		'a window shows the hits of whatever was searched for last, by anybody; rpc_test -- sec 2189',
+	),
+	(
+		'search-ids-from-one',
+		'node/daemon.c',
+		'\t\t\t\t\t\t\tfzn_node_search_ids_from(from);\n',
+		'\t\t\t\t\t\t\tfzn_node_search_ids_from(0u * from);\n',
+		'after a restart the first search has the id of the first before it, whose window shows its hits; live_invite only -- sec 2189',
+	),
+	(
+		'search-refused-takes-a-place',
+		'node/search.c',
+		'\tif (!s || !fzn_search_ask_read(ask, len, &unread))\n',
+		'\tif (!s)\n',
+		"a search that will not read ends another client's; node messages_test -- sec 2189",
+	),
 ]
 
 

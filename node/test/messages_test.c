@@ -3120,6 +3120,22 @@ static void test_the_search_here(void)
 				CHECK(SEARCH("fetch search in nowhere dinner") && SEARCH(mine) && replied("ok 3 0 2 2 1 "),
 				      "a search being looked at went for another");
 			CHECK(SEARCH(last) && replied("error that search is no longer held"), "a search let go was answered");
+			/* ONE THAT WILL NOT READ takes nobody's place. */
+			(void)snprintf(last, sizeof(last), "get search %u", hosts_generation + 2u - FZN_NODE_SEARCHES_HELD);
+			{
+				static const uint8_t bad[3] = { 0xff, 0xff, 0xff };
+				size_t n_asked = 0;
+				unsigned bad_id = 0;
+
+				CHECK(!fzn_node_search_fetch(&s, bad, sizeof(bad), NULL, &n_asked, &bad_id) && SEARCH(last)
+				              && replied("ok 0 0 2 0 0"),
+				      "a search refused cost another client theirs");
+			}
+			/* A START AGAIN COUNTS FROM ELSEWHERE, and never through 0. */
+			fzn_node_search_ids_from(0xfffffffeu);
+			CHECK(SEARCH("fetch search in nowhere dinner") && replied("ok 2 4294967295")
+			              && SEARCH("fetch search in nowhere dinner") && replied("ok 2 1\n"),
+			      "ids are not counted from where the start said, or one was 0");
 		}
 		/* NOR THIS USER'S CONTACTS, nor a group's lines where its log will
 		 * not say the asker is a member. */

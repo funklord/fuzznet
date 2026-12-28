@@ -1550,6 +1550,46 @@ static void bon(fzn_rpc_t *client, struct bscript *s)
 	client->binary_ctx = s;
 }
 
+/* WHICH SEARCH A CLIENT LOOKS AT, sec 2189: the one it fetched, by its id, whatever was
+ * searched for since; and a node from before, which gives none, is read. */
+static void test_search_by_its_id(void)
+{
+	static struct bscript own, before;
+	static struct script text = { { "ok 2 9", "ok 0 0 2 2 0", "ok 2", "ok 0 0 2 2 0" }, 0, 4, 0, { { 0 } } };
+	static const uint8_t with_id[] = { FZN_CMD_SEARCH, 133, 2, 0x01, 0x02, 0x03, 0x04 };
+	static const uint8_t without[] = { FZN_CMD_SEARCH, 133, 2 };
+	static const uint8_t page[] = { FZN_CMD_SEARCH, 131, 0, 0, 0, 2, 2, 0 };
+	static const uint8_t asks[] = { FZN_CMD_SEARCH, 130, 0x01, 0x02, 0x03, 0x04 };
+	static const uint8_t asks_last[] = { FZN_CMD_SEARCH, 130, 0, 0, 0, 0 };
+	static fzn_rpc_search_page_t out;
+	size_t asked = 0;
+
+	framed(&own, 0, with_id, sizeof(with_id));
+	status_onto(&own, 0, FZN_STATUS_OK, NULL);
+	framed(&own, 1, page, sizeof(page));
+	status_onto(&own, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &own);
+	CHECK(fzn_rpc_search_fetch(&c, NULL, "dinner", NULL, &asked) == FZN_RPC_OK && asked == 2u
+	              && fzn_rpc_search_get(&c, &out) == FZN_RPC_OK && own.asked_len[1] == sizeof(asks)
+	              && !memcmp(own.asked[1], asks, sizeof(asks)),
+	      "a client looks at the last search anybody made, not at its own");
+	framed(&before, 0, without, sizeof(without));
+	status_onto(&before, 0, FZN_STATUS_OK, NULL);
+	framed(&before, 1, page, sizeof(page));
+	status_onto(&before, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &before);
+	c.search_id = 77u;
+	CHECK(fzn_rpc_search_fetch(&c, NULL, "dinner", NULL, &asked) == FZN_RPC_OK && asked == 2u
+	              && fzn_rpc_search_get(&c, &out) == FZN_RPC_OK && !memcmp(before.asked[1], asks_last, sizeof(asks_last)),
+	      "a search at a node from before did not parse, or was asked for by another's id");
+	on(&c, &text);
+	CHECK(fzn_rpc_search_fetch(&c, NULL, "dinner", NULL, &asked) == FZN_RPC_OK && fzn_rpc_search_get(&c, &out) == FZN_RPC_OK
+	              && !strcmp(text.asked[1], "get search 9")
+	              && fzn_rpc_search_fetch(&c, NULL, "dinner", NULL, &asked) == FZN_RPC_OK
+	              && fzn_rpc_search_get(&c, &out) == FZN_RPC_OK && !strcmp(text.asked[3], "get search"),
+	      "in text, the same");
+}
+
 /* NAMED OBJECTS IN BINARY, sec 1152: asked in the schema's bytes, rows and a
  * STATUS read back, a list known whole by its closing STATUS, and a node
  * answering a binary request malformed asked again in text. */
@@ -9660,6 +9700,7 @@ int main(void)
 	test_a_node_that_reads_no_binary_is_asked_in_text();
 	test_the_agenda_is_read_across_pages();
 	test_apart();
+	test_search_by_its_id();
 	test_the_clients();
 	test_a_halt();
 	test_the_estates_rules();

@@ -121,6 +121,10 @@ int fzn_node_search_fetch(fzn_node_search_t *s, const uint8_t *ask, size_t len, 
 int fzn_node_search_held(fzn_node_search_t *s, unsigned id, fzn_search_hit_t *hits, size_t *count, int *more,
                          size_t *asked, size_t *answered, size_t *late);
 
+/* THE IDS COUNTED FROM `from`, a random number at each start: from 1, the first search after
+ * a restart had the id of the first before it, whose asker read it as their own. */
+void fzn_node_search_ids_from(uint32_t from);
+
 /* Whether `key` is a contact's root key here. */
 int fzn_node_search_is_contact(const fzn_node_search_t *s, const uint8_t key[FZN_PUBKEY_LEN]);
 

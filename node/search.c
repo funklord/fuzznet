@@ -708,6 +708,8 @@ static struct held {
 static unsigned searches_last;
 static uint64_t looks;
 
+void fzn_node_search_ids_from(uint32_t from) { searches_last = from; }
+
 static struct held *held_of(unsigned generation)
 {
 	size_t i;
@@ -831,9 +833,11 @@ int fzn_node_search_fetch(fzn_node_search_t *s, const uint8_t *ask, size_t len, 
 	fzn_search_store_t stores[FZN_NODE_SEARCH_STORES];
 	size_t n;
 
+	static fzn_search_ask_t unread;
 	static uint8_t narrowed[FZN_SEARCH_TEXT_MAX + 2u * FZN_SEARCH_FILTER_MAX + 512u];
 
-	if (!s)
+	/* ONE THAT WILL NOT READ takes nobody's place: read first where nothing is held. */
+	if (!s || !fzn_search_ask_read(ask, len, &unread))
 		return 0;
 	h = held_new();
 	if (!fzn_search_ask_read(ask, len, &h->ask))

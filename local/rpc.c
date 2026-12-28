@@ -20887,6 +20887,13 @@ static void fetched_each(void *ctx, const uint8_t *msg, size_t len) {
 		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
 		return;
 	}
+	/* A NODE FROM BEFORE names no search, sec 2189: how many it asked, alone. Its one is the
+	 * last asked, as id 0 is here. */
+	if (!a->status_seen && !a->seen && len == 3 && msg[0] == FZN_CMD_SEARCH && msg[1] == FZN_SEARCH_LOCAL_OP_FETCHED) {
+		a->seen = 1;
+		a->asked = msg[2];
+		return;
+	}
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (a->status_seen || a->seen || len > UINT32_MAX || fzn_search_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK ||
 	    fzn_search_local_message_validate(v) != SITU_OK || fzn_search_local_message_op_get(v) != FZN_SEARCH_LOCAL_OP_FETCHED ||

@@ -347,6 +347,9 @@ def main(argv):
 			until = time.monotonic() + SETTLE_S
 			while True:
 				got = ask(socks["h"], "fetch search in contacts zelda").split()
+				# NOT FROM 1 at every start, sec 2189: one in 2^28 to be small by chance.
+				if len(got) == 3 and int(got[2]) < 16:
+					raise failed("j: a search's id counts from this start: %r" % got)
 				if got[0] != "ok":
 					raise failed("j: fetch search answered %r" % got)
 				time.sleep(3.5)
