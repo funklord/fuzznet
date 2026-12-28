@@ -7969,8 +7969,8 @@ SABOTAGES = [
 	(
 		"share-view-sends-twice",
 		"gui/share_view.cpp",
-		"\tlet_go();\n\tm_notice->say(went.isEmpty()",
-		"\tm_notice->say(went.isEmpty()",
+		"\tif (!files_since)\n\t\tm_files.clear();\n\tif (!words_since)\n\t\tm_text->clear();\n",
+		"",
 		"nothing is held after a send that went, so it is not sent again -- sec 1573",
 	),
 	(
@@ -46092,6 +46092,27 @@ SABOTAGES = [
 		"m_load_unheard = rc != FZN_RPC_OK && !answered;\n",
 		"m_load_unheard = true;\n",
 		"every look evaluates every rule again -- sec 2202",
+	),
+	(
+		"gui-share-changed-words-let-go",
+		"gui/share_view.cpp",
+		"const bool words_since = m_text->text() != words,",
+		"const bool words_since = false,",
+		"words changed while a file is taken in are let go unsent -- sec 2202",
+	),
+	(
+		"gui-share-changed-words-go",
+		"gui/share_view.cpp",
+		"fzn_line_pieces(words.toUtf8());",
+		"fzn_line_pieces(m_text->text().toUtf8());",
+		"words changed after the press go in the place of those that stood -- sec 2202",
+	),
+	(
+		"gui-share-later-file-let-go",
+		"gui/share_view.cpp",
+		"files_since = m_files != files;",
+		"files_since = false;",
+		"a file shared while another is sent is let go unsent -- sec 2202",
 	),
 ]
 

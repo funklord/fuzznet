@@ -66,7 +66,8 @@ public:
 	bool working() const;
 	void stop();
 
-	/* WHERE IT WENT, a contact's name or `@GROUP`, once sent. */
+	/* WHERE IT WENT, a contact's name or `@GROUP`, once sent and nothing is
+	 * held here since (sec 2202). */
 	void on_sent(std::function<void(const QString &to)> told);
 
 	/* WHAT IS ON SCREEN: what is shared, the conversations listed, the
@@ -78,8 +79,8 @@ public:
 
 private:
 	class fzn_long_work *m_work = nullptr;
-	void sent(const QString &to, const QByteArray &name, bool group, const QStringList &went,
-	          const QStringList &failed, QString why);
+	void sent(const QString &to, const QByteArray &name, bool group, const QStringList &files, const QString &words,
+	          const QStringList &went, const QStringList &failed, QString why);
 	struct fzn_gui_rpc *m_rpc;
 	QStringList m_files;
 	QStringList m_all;

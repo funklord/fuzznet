@@ -279,6 +279,7 @@ bool fzn_share_view::send()
 		QByteArray name;
 		bool group = false;
 		QStringList files, went, failed;
+		QString words; /* as they stood when Send was pressed */
 		QString why;
 		int at = 0;
 		std::unique_ptr<fzn_file_add_steps> taking;
@@ -288,6 +289,7 @@ bool fzn_share_view::send()
 	st->group = to.startsWith(QLatin1Char('@'));
 	st->name = (st->group ? to.mid(1) : to).toUtf8();
 	st->files = m_files;
+	st->words = m_text->text();
 	m_send->setEnabled(false);
 	m_work->start(
 	        [this, st]() {
@@ -315,7 +317,7 @@ bool fzn_share_view::send()
 			        st->at++;
 			        return (int)FZN_WORK_MORE;
 		        }
-		        sent(st->to, st->name, st->group, st->went, st->failed, st->why);
+		        sent(st->to, st->name, st->group, st->files, st->words, st->went, st->failed, st->why);
 		        return (int)FZN_WORK_DONE;
 	        },
 	        [this, st]() {
@@ -330,13 +332,17 @@ bool fzn_share_view::send()
 }
 
 /* THE FILES GONE, THE WORDS AFTER THEM, and what it came to said. */
-void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group, const QStringList &went,
-                          const QStringList &failed, QString why)
+void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group, const QStringList &files,
+                          const QString &words, const QStringList &went, const QStringList &failed, QString why)
 {
+	/* WHAT CAME SINCE THE PRESS IS NOT WHAT WENT, sec 2202: words changed while a
+	 * file was taken in, or something else shared here meanwhile, was let go
+	 * unsent with the rest. */
+	const bool words_since = m_text->text() != words, files_since = m_files != files;
 	/* THE WORDS AFTER THE FILES, as a browser's link follows its picture. */
 	bool words_went = true;
 	/* A PAGE'S WORTH SHARED goes as several lines, sec 1775. */
-	const QList<QByteArray> pieces = fzn_line_pieces(m_text->text().toUtf8());
+	const QList<QByteArray> pieces = fzn_line_pieces(words.toUtf8());
 	for (int i = 0; i < pieces.size() && words_went; i++) {
 		const QByteArray &text = pieces[i];
 		if (i)
@@ -348,14 +354,15 @@ void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group,
 		    != FZN_RPC_OK) {
 			words_went = false;
 			why = failed_words(m_rpc);
-			m_text->setText(QString::fromUtf8(QByteArrayList(pieces.mid(i)).join("\n")));
+			if (!words_since)
+				m_text->setText(QString::fromUtf8(QByteArrayList(pieces.mid(i)).join("\n")));
 		}
 	}
 	m_send->setEnabled(!chosen().isEmpty() && holding());
 	if (!failed.isEmpty() || !words_went) {
 		/* WHAT DID NOT GO IS KEPT, to send again; what went is not. */
-		m_files = failed;
-		if (words_went) {
+		m_files = files_since ? failed + m_files : failed;
+		if (words_went && !words_since) {
 			m_text->clear();
 			m_text->hide();
 		}
@@ -371,9 +378,20 @@ void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group,
 		                                            kept.join(QStringLiteral(", ")), why));
 		return;
 	}
+	const QString said = went.isEmpty() ? tr("Sent to %1.").arg(fzn_conversation_name(to))
+	                                    : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), fzn_conversation_name(to));
+	if (!files_since)
+		m_files.clear();
+	if (!words_since)
+		m_text->clear();
+	/* THE HOST IS TOLD ONCE NOTHING IS LEFT: it closes this page. */
+	if (holding()) {
+		say_shared();
+		m_notice->say(tr("%1 What you changed since is not sent yet.").arg(said));
+		return;
+	}
 	let_go();
-	m_notice->say(went.isEmpty() ? tr("Sent to %1.").arg(fzn_conversation_name(to))
-	                             : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), fzn_conversation_name(to)));
+	m_notice->say(said);
 	if (m_sent)
 		m_sent(to);
 }

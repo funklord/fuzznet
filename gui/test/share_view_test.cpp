@@ -323,7 +323,43 @@ int main(int argc, char **argv)
 		v.stop();
 		CHECK(begun && live && !v.working() && cancelled_put && v.status() == "Stopped sending; nothing went.",
 		      "a send through the queue was not live, or stopping it did not cancel its put and say so");
-		held_running = queued = 0;
+		held_running = 0;
+		/* CHANGED WHILE A FILE IS TAKEN IN, sec 2202: what stood at the press
+		 * goes; what was written or shared since stays, and is said. */
+		QLineEdit *words = nullptr;
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->text() == "as it was")
+				words = e;
+		CHECK(!words && v.set_files({ a.fileName() }) && v.set_text("as it was"), "fixture: a file and words");
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->text() == "as it was")
+				words = e;
+		told.clear();
+		last_add[0] = '\0';
+		v.choose(0);
+		const bool going = v.send();
+		if (words)
+			words->setText("as it is now");
+		CHECK(words && settled(v, going) && strstr(last_add, "as%20it%20was") && words->text() == "as it is now"
+		              && told.isEmpty() && v.status().startsWith("Sent ")
+		              && v.status().endsWith("What you changed since is not sent yet."),
+		      "words changed while they were sent went in their place, or were let go unsent");
+		CHECK(settled(v, v.send()) && strstr(last_add, "as%20it%20is%20now") && told == "bob" && v.shared().isEmpty(),
+		      "what was changed since could not be sent after");
+		QTemporaryFile b;
+		b.open();
+		b.write("four");
+		b.close();
+		CHECK(v.set_file(a.fileName()), "fixture: a file");
+		told.clear();
+		v.choose(0);
+		const bool first = v.send() && v.set_file(b.fileName());
+		CHECK(settled(v, first) && v.shared().contains(QFileInfo(b.fileName()).fileName())
+		              && !v.shared().contains(QFileInfo(a.fileName()).fileName()) && told.isEmpty(),
+		      "a file shared while another was sent was let go unsent");
+		v.choose(0);
+		CHECK(settled(v, v.send()) && v.shared().isEmpty(), "fixture: nothing held");
+		queued = 0;
 	}
 	/* DON'T SEND (sec 1573): nothing held, the host told. */
 	{
