@@ -79,6 +79,8 @@ typedef struct fzn_node_catalog {
 	/* WHETHER `issuer` IS NO LONGER ONE OF THE ESTATE'S, sec 2205, or NULL: what it said of a
 	 * file stands, its name and its kind, but not that the file's bytes are there. */
 	int (*issuer_gone)(const uint8_t issuer[32]);
+	/* TOLD OF EACH CLAIM that changed an entry, sec 2206, or NULL: the file's root and the claim's name. */
+	void (*touched)(const uint8_t entity[32], const uint8_t *name, size_t name_len);
 } fzn_node_catalog_t;
 
 void fzn_node_catalog_init(fzn_node_catalog_t *c);

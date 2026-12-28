@@ -69,6 +69,9 @@ typedef enum fzn_files_local_op {
 	FZN_FILES_LOCAL_OP_EXPORT_PART = 177,
 	FZN_FILES_LOCAL_OP_REFERENCE = 178,
 	FZN_FILES_LOCAL_OP_REFERENCE_ROW = 179,
+	FZN_FILES_LOCAL_OP_LIBRARY_SINCE = 180,
+	FZN_FILES_LOCAL_OP_LIBRARY_GONE = 181,
+	FZN_FILES_LOCAL_OP_LIBRARY_STATE = 182,
 } fzn_files_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -121,6 +124,9 @@ static inline int fzn_files_local_op_is_known(fzn_files_local_op_t value)
 	case FZN_FILES_LOCAL_OP_EXPORT_PART:
 	case FZN_FILES_LOCAL_OP_REFERENCE:
 	case FZN_FILES_LOCAL_OP_REFERENCE_ROW:
+	case FZN_FILES_LOCAL_OP_LIBRARY_SINCE:
+	case FZN_FILES_LOCAL_OP_LIBRARY_GONE:
+	case FZN_FILES_LOCAL_OP_LIBRARY_STATE:
 		return 1;
 	default:
 		return 0;
@@ -7092,6 +7098,251 @@ situ_err_t fzn_files_local_reference_row_validate(situ_view_t view);
  */
 situ_err_t fzn_files_local_reference_row_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct library_since ---- */
+
+#define FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_FIXED 17u
+#define FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_MIN   17u
+#define FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_MAX   17u
+
+/* INVALIDATION: nothing invalidates a library_since view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_files_local_library_since_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_FIXED, out);
+}
+
+#define FZN_FILES_LOCAL_LIBRARY_SINCE_LIST_VALUE_MAX 2u
+
+/** library_since.list : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_files_local_library_since_list_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_files_local_library_since_list_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_files_local_library_since_list_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** library_since.epoch : u64  at AbsoluteStatic(0x01)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_files_local_library_since_epoch_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 1u));
+}
+static inline void fzn_files_local_library_since_epoch_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 1u, (uint64_t)value);
+}
+
+/** library_since.seq : u64  at AbsoluteStatic(0x09)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_files_local_library_since_seq_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 9u));
+}
+static inline void fzn_files_local_library_since_seq_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 9u, (uint64_t)value);
+}
+
+/** How many bytes a whole `library_since` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_files_local_library_since_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_FIXED;
+	return have >= FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_files_local_library_since_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_library_since_check(situ_view_t view, uint32_t *which);
+#define FZN_FILES_LOCAL_LIBRARY_SINCE_LIST_CHECK 0u
+
+/* ---- struct library_gone ---- */
+
+#define FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_FIXED 32u
+#define FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_MIN   32u
+#define FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_MAX   32u
+
+/* INVALIDATION: nothing invalidates a library_gone view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_files_local_library_gone_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_FIXED, out);
+}
+
+/** library_gone.root : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_FILES_LOCAL_LIBRARY_GONE_ROOT_COUNT 32u
+static inline uint8_t *fzn_files_local_library_gone_root_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `library_gone` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_files_local_library_gone_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_FIXED;
+	return have >= FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_files_local_library_gone_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_library_gone_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct library_state ---- */
+
+#define FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_FIXED 25u
+#define FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_MIN   25u
+#define FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_MAX   25u
+
+/* INVALIDATION: nothing invalidates a library_state view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_files_local_library_state_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_FIXED, out);
+}
+
+/** library_state.epoch : u64  at AbsoluteStatic(0x00)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_files_local_library_state_epoch_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 0u));
+}
+static inline void fzn_files_local_library_state_epoch_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 0u, (uint64_t)value);
+}
+
+/** library_state.seq : u64  at AbsoluteStatic(0x08)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_files_local_library_state_seq_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 8u));
+}
+static inline void fzn_files_local_library_state_seq_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 8u, (uint64_t)value);
+}
+
+#define FZN_FILES_LOCAL_LIBRARY_STATE_WHOLE_VALUE_MAX 1u
+
+/** library_state.whole : u8  at AbsoluteStatic(0x10)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_files_local_library_state_whole_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[16u]);
+}
+static inline uint8_t *fzn_files_local_library_state_whole_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 16u);
+}
+static inline void fzn_files_local_library_state_whole_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[16u] = (uint8_t)value;
+}
+
+/** library_state.groups : u64  at AbsoluteStatic(0x11)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_files_local_library_state_groups_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 17u));
+}
+static inline void fzn_files_local_library_state_groups_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 17u, (uint64_t)value);
+}
+
+/** How many bytes a whole `library_state` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_files_local_library_state_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_FIXED;
+	return have >= FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_files_local_library_state_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_files_local_library_state_check(situ_view_t view, uint32_t *which);
+#define FZN_FILES_LOCAL_LIBRARY_STATE_WHOLE_CHECK 0u
+
 /* ---- struct message ---- */
 
 #define FZN_FILES_LOCAL_MESSAGE_SIZE_MIN   2u
@@ -7155,7 +7406,7 @@ static inline fzn_files_local_op_t fzn_files_local_message_op_get(situ_view_t vi
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 2136) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `library`, `library_row`, `library_file`, `file`, `file_row`, `remove`, `share`, `shares`, `share_row`, `catalog_add`, `tags`, `tags_page`, `tags_done`, `music`, `music_row`, `photos`, `photo_row`, `sound`, `sound_page`, `sound_done`, `music_file`, `put_cancel`, `word`, `keep`, `duplicates`, `duplicates_row`, `fetch_at`, `shared_with`, `shared_file`, `holders`, `holder_row`, `dup_groups`, `dup_member`, `dup_copies`, `dup_copy_row`, `fetch`, `put_begin`, `put_id`, `put_poll`, `put_state`, `put`, `put_done`, `export_part`, `reference`, `reference_row` is
+/** `body` is a variant: exactly one of `library`, `library_row`, `library_file`, `file`, `file_row`, `remove`, `share`, `shares`, `share_row`, `catalog_add`, `tags`, `tags_page`, `tags_done`, `music`, `music_row`, `photos`, `photo_row`, `sound`, `sound_page`, `sound_done`, `music_file`, `put_cancel`, `word`, `keep`, `duplicates`, `duplicates_row`, `fetch_at`, `shared_with`, `shared_file`, `holders`, `holder_row`, `dup_groups`, `dup_member`, `dup_copies`, `dup_copy_row`, `fetch`, `put_begin`, `put_id`, `put_poll`, `put_state`, `put`, `put_done`, `export_part`, `reference`, `reference_row`, `library_since`, `library_gone`, `library_state` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -8255,6 +8506,55 @@ static inline situ_err_t fzn_files_local_message_body_reference_row_view(situ_vi
 	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_REFERENCE_ROW_SIZE_FIXED, out);
 }
 
+/** message.body.library_since, present when the discriminant selects `op.library_since`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_files_local_message_body_library_since_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_files_local_message_op_get(view) != 180u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_LIBRARY_SINCE_SIZE_FIXED, out);
+}
+
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SINCE_LIST_VALUE_MAX 2u
+
+/** message.body.library_gone, present when the discriminant selects `op.library_gone`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_files_local_message_body_library_gone_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_files_local_message_op_get(view) != 181u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_LIBRARY_GONE_SIZE_FIXED, out);
+}
+
+/** message.body.library_state, present when the discriminant selects `op.library_state`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_files_local_message_body_library_state_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_files_local_message_op_get(view) != 182u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_LIBRARY_STATE_SIZE_FIXED, out);
+}
+
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_STATE_WHOLE_VALUE_MAX 1u
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -8607,6 +8907,27 @@ static inline situ_err_t fzn_files_local_message_required(const uint8_t *data, u
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_files_local_message_op_get(view) == 180u) {
+			e = fzn_files_local_library_since_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_files_local_message_op_get(view) == 181u) {
+			e = fzn_files_local_library_gone_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_files_local_message_op_get(view) == 182u) {
+			e = fzn_files_local_library_state_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -8689,6 +9010,9 @@ situ_err_t fzn_files_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_FILES_LOCAL_MESSAGE_BODY_EXPORT_PART_CHECK 45u
 #define FZN_FILES_LOCAL_MESSAGE_BODY_REFERENCE_CHECK 46u
 #define FZN_FILES_LOCAL_MESSAGE_BODY_REFERENCE_ROW_CHECK 47u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SINCE_CHECK 48u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_GONE_CHECK 49u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_STATE_CHECK 50u
 
 #ifdef __cplusplus
 }

@@ -9,7 +9,10 @@
  * and a lossy copy begun late joined, one 5 s longer or of another kind
  * not; one recording's copies joined, 5 s apart not; a video and its copy
  * joined, one of two points not; each group's trump by the order. And
- * 20,000 pictures with 100 copies among them: exactly those found.
+ * 20,000 pictures with 100 copies among them: exactly those found. And the
+ * groups kept as files come, change and go (sec 2206): after each of 1,500
+ * such turns over pictures, tunes, videos and recordings the same as found
+ * among all of them, a file put as it was moving nothing.
  */
 #include "../duplicates.h"
 
@@ -315,6 +318,112 @@ static void many(void)
 		right += group[i] == group[N - COPIES + i];
 	CHECK(joined == 2u * COPIES && right == COPIES, "%zu joined, %zu of the %d copies with their own", joined, right,
 	      COPIES);
+	/* AND KEPT, sec 2206: each taken in on its own, and one more. */
+	{
+		fzn_duplicates_trump_t o[FZN_DUPLICATES_TRUMP_MAX];
+		const size_t on = fzn_duplicates_trump_read(FZN_DUPLICATES_TRUMP_DEFAULT,
+		                                            strlen(FZN_DUPLICATES_TRUMP_DEFAULT), o);
+		fzn_duplicates_index_t ix;
+		double ms;
+		int ok;
+
+		began = clock();
+		ok = fzn_duplicates_index_init(&ix, FZN_DUPLICATES_ALL, o, on);
+		for (i = 0; ok && i < N; i++)
+			ok = fzn_duplicates_index_put(&ix, &f[i]);
+		ms = (double)(clock() - began) * 1000.0 / CLOCKS_PER_SEC;
+		CHECK(ok && ix.kept == N && ix.groups == COPIES, "%zu kept in %zu groups", ix.kept, ix.groups);
+		began = clock();
+		for (i = 0; ok && i < 1000u; i++) {
+			f[i].picture.bits[0] ^= 1u;
+			ok = fzn_duplicates_index_put(&ix, &f[i]) && !fzn_duplicates_index_settle(&ix, 100u);
+		}
+		printf("duplicates_test: %d pictures taken in in %.0f ms, one changed in %.3f ms\n", N, ms,
+		       (double)(clock() - began) / CLOCKS_PER_SEC);
+		CHECK(ok && ix.groups == COPIES, "changed by a bit, they are %zu groups", ix.groups);
+		fzn_duplicates_index_free(&ix);
+	}
+}
+
+/* THE SAME AS FOUND AMONG ALL, sec 2206: files that come, change and go. */
+static void kept(void)
+{
+	enum { ROOTS = 90, TURNS = 1500 };
+	static fzn_duplicates_file_t f[ROOTS], now[ROOTS], model[8];
+	static size_t group[ROOTS], place[ROOTS];
+	static unsigned how[ROOTS];
+	static uint8_t there[ROOTS];
+	fzn_duplicates_trump_t o[FZN_DUPLICATES_TRUMP_MAX];
+	const size_t on = fzn_duplicates_trump_read(FZN_DUPLICATES_TRUMP_DEFAULT, strlen(FZN_DUPLICATES_TRUMP_DEFAULT), o);
+	fzn_duplicates_index_t ix;
+	size_t i, k, turn, wrong = 0, most = 0, broken = 0;
+
+	for (i = 0; i < 8u; i++) {
+		memset(&model[i], 0, sizeof(model[i]));
+		model[i].kind = i < 3u ? FZN_DUPLICATES_PICTURE : i < 6u ? FZN_DUPLICATES_TUNE : FZN_DUPLICATES_VIDEO;
+		random_picture(&model[i].picture);
+		for (k = 0; k < FZN_MEDIA_SOUND_PRINT_N; k++)
+			model[i].sound[k] = (uint32_t)next();
+		for (k = 0; k < FZN_MEDIA_VIDEO_PRINTS; k++)
+			random_picture(&model[i].video[k]);
+	}
+	CHECK(fzn_duplicates_index_init(&ix, FZN_DUPLICATES_ALL, o, on), "no index");
+	for (turn = 0; turn < TURNS; turn++) {
+		const size_t r = (size_t)(next() % ROOTS), m = (size_t)(next() % 8u);
+		size_t n = 0, groups = 0, joined = 0;
+
+		if (there[r] && next() % 3u == 0u) {
+			fzn_duplicates_index_drop(&ix, f[r].root);
+			there[r] = 0;
+		} else {
+			named(&f[r], (unsigned)r, model[m].kind);
+			f[r].bytes = 1000u + next() % 50u;
+			f[r].duration_ms = model[m].kind == FZN_DUPLICATES_PICTURE ? 0u : 100000u + next() % 3u * 1500u;
+			if (model[m].kind == FZN_DUPLICATES_PICTURE) {
+				f[r].has_picture = 1;
+				f[r].picture = model[m].picture;
+				turn_bits(&f[r].picture, (unsigned)(next() % 13u));
+			} else if (model[m].kind == FZN_DUPLICATES_TUNE) {
+				/* BY ITS SOUND, its recording, or both. */
+				if ((f[r].has_sound = next() % 4u != 0u))
+					memcpy(f[r].sound, model[m].sound, sizeof(f[r].sound));
+				if (f[r].has_sound && next() % 2u)
+					f[r].sound[next() % FZN_MEDIA_SOUND_PRINT_N] = (uint32_t)next();
+				if (next() % 2u)
+					snprintf(f[r].recording, sizeof(f[r].recording), "recording-%u", (unsigned)(next() % 4u));
+			} else {
+				f[r].video_n = FZN_MEDIA_VIDEO_PRINTS;
+				memcpy(f[r].video, model[m].video, sizeof(f[r].video));
+			}
+			there[r] = 1;
+			CHECK(fzn_duplicates_index_put(&ix, &f[r]), "a file was not taken");
+		}
+		while (fzn_duplicates_index_settle(&ix, 3u))
+			broken++;
+		for (i = 0; i < ROOTS; i++)
+			if (there[i]) {
+				place[n] = fzn_duplicates_index_at(&ix, f[i].root);
+				now[n++] = f[i];
+			}
+		if (!find(now, n, FZN_DUPLICATES_ALL, group, how))
+			break;
+		for (i = 0; i < n; i++) {
+			joined += how[i] != 0;
+			groups += how[i] && group[i] == i;
+			wrong += place[i] == SIZE_MAX || ix.how[place[i]] != how[i] || ix.group[place[i]] != place[group[i]];
+		}
+		wrong += ix.groups != groups || ix.kept != n;
+		most = joined > most ? joined : most;
+		if (there[r]) {
+			const uint64_t moved = ix.moved;
+
+			wrong += !fzn_duplicates_index_put(&ix, &f[r]) || ix.moved != moved;
+		}
+	}
+	CHECK(turn == TURNS && !wrong, "%zu of %d turns' files grouped otherwise than all of them are", wrong, TURNS);
+	/* AND IT WAS NOT ALL OF NOTHING. */
+	CHECK(most > 40u && broken > 100u, "%zu copies at most, %zu groups taken apart in steps", most, broken);
+	fzn_duplicates_index_free(&ix);
 }
 
 int main(void)
@@ -325,6 +434,7 @@ int main(void)
 	tunes();
 	videos();
 	many();
+	kept();
 	if (failures) {
 		fprintf(stderr, "node duplicates_test: %d of %d checks failed\n", failures, checks);
 		return 1;

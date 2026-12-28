@@ -81,6 +81,7 @@ typedef struct fzn_duplicates_file {
 	fzn_media_picture_print_t picture;
 	size_t video_n;
 	fzn_media_picture_print_t video[FZN_MEDIA_VIDEO_PRINTS];
+	int media, printed;      /* the caller's, for its count of what is not compared yet (sec 2206) */
 } fzn_duplicates_file_t;
 
 /* THE TRUMP ORDER: at most FZN_DUPLICATES_TRUMP_MAX of these, the first
@@ -119,5 +120,49 @@ unsigned fzn_duplicates_format(const char *kind, size_t len);
  * entries, the caller's. 0 where memory ran out, the groups then unset. */
 int fzn_duplicates_find(const fzn_duplicates_file_t *files, size_t n, unsigned methods,
                         const fzn_duplicates_trump_t *order, size_t order_n, size_t *group, unsigned *how);
+
+/* THE SAME GROUPS KEPT AS THE FILES CHANGE, sec 2206, and not found again
+ * among all of them: 20,000 pictures took the node's loop two thirds of a
+ * second at each finding, a minute apart, and whoever asked between waited
+ * for one of their own. What one file is looked up by stands in an index,
+ * so taking one in compares it with the few that share a piece of it, and
+ * a file changed or gone has its own group alone looked at again.
+ *
+ * The groups are those `fzn_duplicates_find` makes of the same files, each
+ * file's method the first of recording, sound and looks that joins it to
+ * any. One thing may differ: a sub-fingerprint many windows hold says
+ * nothing of any (duplicates.c, SOUND_BUCKET_MAX), and here a window is
+ * judged by how many held it as it came.
+ *
+ * Every array is `n` long and by one index, a file's for as long as it is
+ * kept; an index nobody has says `root` zero, a kind of
+ * FZN_DUPLICATES_OTHER and no group. */
+typedef struct fzn_duplicates_index {
+	fzn_duplicates_file_t *files;
+	size_t *group;  /* the copy that trumps its group, itself where it is in none */
+	unsigned *how;  /* the method that joined it, 0 where it is in none */
+	size_t n;
+	size_t kept;    /* of the `n`, those with a file */
+	size_t groups;
+	uint64_t moved; /* one more at each change of any group */
+	struct fzn_duplicates_inside *in;
+} fzn_duplicates_index_t;
+
+/* Empty, to group by `methods` and `order`: 0 where memory ran out. */
+int fzn_duplicates_index_init(fzn_duplicates_index_t *ix, unsigned methods, const fzn_duplicates_trump_t *order,
+                              size_t order_n);
+void fzn_duplicates_index_free(fzn_duplicates_index_t *ix);
+
+/* ONE FILE AS IT IS NOW, new or changed, and one that is no longer: 0 where
+ * memory ran out, the index then to be made again. */
+int fzn_duplicates_index_put(fzn_duplicates_index_t *ix, const fzn_duplicates_file_t *f);
+void fzn_duplicates_index_drop(fzn_duplicates_index_t *ix, const uint8_t root[32]);
+
+/* THE GROUPS A CHANGE BROKE, looked at again, at most `most` files of them:
+ * nonzero while some are left, whose groups are not yet to be believed. */
+int fzn_duplicates_index_settle(fzn_duplicates_index_t *ix, size_t most);
+
+/* Where `root` is, or SIZE_MAX. */
+size_t fzn_duplicates_index_at(const fzn_duplicates_index_t *ix, const uint8_t root[32]);
 
 #endif

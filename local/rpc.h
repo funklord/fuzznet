@@ -651,6 +651,7 @@ void fzn_rpc_notes_list_release(fzn_rpc_notes_list_resp_t *v);
 void fzn_rpc_library_list_release(fzn_rpc_library_list_all_t *v);
 void fzn_rpc_music_list_release(fzn_rpc_music_list_t *v);
 void fzn_rpc_photo_list_release(fzn_rpc_photo_list_t *v);
+void fzn_rpc_gone_release(fzn_rpc_gone_t *v);
 int fzn_rpc_peer_list(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out);
 /* Whether location is shared with each contact, filled into a list read above:
  * one listing, of who holds the stream. FZN_RPC_OK, or why the grants could
@@ -1060,6 +1061,26 @@ int fzn_rpc_music_list(fzn_rpc_t *c, fzn_rpc_music_list_t *out);
  * FZN_RPC_ERR_MALFORMED. */
 int fzn_rpc_music_one(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_music_list_t *out);
 int fzn_rpc_photo_list(fzn_rpc_t *c, fzn_rpc_photo_list_t *out);
+/* A LIST READ BEFORE, asked for what has changed, sec 2206: a view that
+ * shows 20,000 files asks this at each refresh and changes the rows named,
+ * where the whole list cost the node, the socket and the window a second
+ * or two to say that nothing had. `at` is the asker's, zeroed before the
+ * first asking and kept between: how far it has read, which each answer
+ * moves on. `out` is a row a file that changed, `gone` the files the list
+ * has no more -- not all of them ever shown -- each released by its
+ * _release.
+ *
+ * `at->whole` 1 where `out` is the whole list instead, every row had
+ * before to be let go: at the first asking, where the node has started
+ * again or has more to say than it keeps, and always from a node from
+ * before this, which `at->every` also says.
+ *
+ * `at->groups` moves as the library's duplicates do, 0 where they are not
+ * looked for or the node is from before: fzn_rpc_library_trumped and
+ * fzn_rpc_library_duplicates need asking again only when it has, or where
+ * `at->every`. `at` is as it was where the answer is not FZN_RPC_OK. */
+int fzn_rpc_library_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_library_list_all_t *out, fzn_rpc_gone_t *gone);
+int fzn_rpc_photo_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_photo_list_t *out, fzn_rpc_gone_t *gone);
 int fzn_rpc_transfer_list(fzn_rpc_t *c, fzn_rpc_transfer_list_resp_t *out);
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out);
 /* `instance` and `expected` NULL or empty where there is none.

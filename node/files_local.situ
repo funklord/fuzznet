@@ -58,6 +58,9 @@ enum op : u8 {
 	export_part = 177, // a part of a file written out, as `get file REF OFFSET LENGTH PATH`
 	reference   = 178, // this node's reference for a file, as `get reference ROOT`
 	reference_row = 179, // an answer: the reference
+	library_since = 180, // the rows of a list that changed since it was last read (sec 2206)
+	library_gone  = 181, // an answer: a file no longer in it
+	library_state = 182, // an answer: how far this one goes, for the next asking
 	default     = error,
 }
 
@@ -435,6 +438,30 @@ struct reference_row {
 	u64  length;
 }
 
+// A LIST READ BEFORE, asked for what has changed, sec 2206: LIST 0 the
+// library, 1 the photographs, 2 the music; EPOCH and SEQ as its last
+// library_state said them, or 0 and 0 where none was read. A row of the
+// list's own kind for each file that changed and is in it, a library_gone
+// for each that changed and is not, whether or not the asker had it, a
+// library_state, then ok.
+struct library_since {
+	u8   list [max = 2];
+	u64  epoch;
+	u64  seq;
+}
+struct library_gone {
+	u8   root[32];
+}
+// WHOLE 1 where the rows before it are the list, every file of it, and
+// what the asker had is let go. GROUPS a number that moves as the
+// library's duplicates do, so they are asked for again only then.
+struct library_state {
+	u64  epoch;
+	u64  seq;
+	u8   whole [max = 1];
+	u64  groups;
+}
+
 struct message {
 	u8   cmd [must_eq = 1];
 	op   op;
@@ -485,6 +512,9 @@ struct message {
 		case op.export_part: export_part   export_part;
 		case op.reference:   reference     reference;
 		case op.reference_row: reference_row reference_row;
+		case op.library_since: library_since library_since;
+		case op.library_gone:  library_gone  library_gone;
+		case op.library_state: library_state library_state;
 		default: error;
 	}
 }

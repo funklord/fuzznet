@@ -8,6 +8,7 @@
 #include "../library_binary.h"
 #include "../../wire/cmd.h"
 #include "../../wire/generated/files_local.h"
+#include "../../wire/generated/files_local_build.h"
 #include "../../wire/status.h"
 
 #include <stdio.h>
@@ -734,6 +735,110 @@ static void test_a_persons_word(void)
 	fzn_node_catalog_free(&cat);
 }
 
+/* WHAT CHANGED SINCE, sec 2206: asked as a view does, its rows, the files gone and how far. */
+static struct {
+	uint64_t epoch, seq, groups;
+	unsigned rows, gone, whole;
+	uint8_t row, went; /* the last one's root, its first byte */
+} since;
+
+static int since_put(void *ctx, const uint8_t *msg, size_t len)
+{
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	(void)ctx;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (msg[0] != FZN_CMD_FILES || fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK)
+		return 1;
+	if (fzn_files_local_message_body_library_row_view(v, &b) == SITU_OK) {
+		since.rows++;
+		since.row = fzn_files_local_library_row_root_ptr(b)[0];
+	} else if (fzn_files_local_message_body_library_gone_view(v, &b) == SITU_OK) {
+		since.gone++;
+		since.went = fzn_files_local_library_gone_root_ptr(b)[0];
+	} else if (fzn_files_local_message_body_library_state_view(v, &b) == SITU_OK) {
+		since.epoch = fzn_files_local_library_state_epoch_get(b);
+		since.seq = fzn_files_local_library_state_seq_get(b);
+		since.whole = fzn_files_local_library_state_whole_get(b);
+		since.groups = fzn_files_local_library_state_groups_get(b);
+	}
+	return 1;
+}
+
+static fzn_library_log_t changes;
+
+static int ask_since(struct here *h, uint64_t epoch, uint64_t groups)
+{
+	uint8_t body[24], msg[32];
+	uint32_t body_len = 0, len = 0;
+
+	if (fzn_files_local_library_since_build(body, sizeof(body), 0u, since.epoch, since.seq, &body_len) != SITU_OK
+	    || fzn_files_local_message_build_library_since(msg, sizeof(msg), (uint8_t)FZN_CMD_FILES, body, body_len, &len) != SITU_OK)
+		return 0;
+	since.rows = since.gone = since.whole = 0;
+	return fzn_node_library_since(&cat, host_a, file_here, h, &changes, epoch, groups, msg, len, since_put, NULL);
+}
+
+static void test_what_changed_since(void)
+{
+	static struct here h;
+	static uint8_t held[2][32];
+	fzn_library_arriving_t way;
+	uint8_t roots[4][32], r[32];
+	unsigned i;
+
+	fzn_node_catalog_init(&cat);
+	memset(&since, 0, sizeof(since));
+	for (i = 0; i < 4u; i++) {
+		memset(roots[i], (int)(0x10u + i), 32u);
+		say(host_b, roots[i], "name", "a file");
+	}
+	fzn_library_log_held(&changes, (const uint8_t (*)[32])held, 0u);
+	CHECK(ask_since(&h, 5u, 3u) && since.whole == 1u && since.rows == 4u && since.groups == 3u,
+	      "the first asking was not answered with every file");
+	CHECK(ask_since(&h, 5u, 3u) && !since.whole && !since.rows && !since.gone, "nothing changed, and something was told");
+	/* ONE CLAIMED TWICE IS TOLD ONCE; one whose last claim goes is gone. */
+	say(host_b, roots[1], "kind", "audio/ogg");
+	fzn_library_log_note(&changes, roots[1]);
+	say(host_c, roots[1], "name", "a file");
+	fzn_library_log_note(&changes, roots[1]);
+	retract(host_b, roots[2], "name");
+	fzn_library_log_note(&changes, roots[2]);
+	CHECK(ask_since(&h, 5u, 3u) && !since.whole && since.rows == 1u && since.row == 0x11u && since.gone == 1u
+	              && since.went == 0x12u,
+	      "a file claimed anew and one retracted were not one row and one gone");
+	/* NO CLAIM SAYS what is whole here, nor how far one on its way has come. */
+	memcpy(held[0], roots[0], 32u);
+	fzn_library_log_held(&changes, (const uint8_t (*)[32])held, 1u);
+	memcpy(way.root, roots[3], 32u);
+	way.permille = 10u;
+	fzn_library_log_arriving(&changes, &way, 1u);
+	CHECK(ask_since(&h, 5u, 3u) && since.rows == 2u && !since.whole, "a file come whole and one on its way were not told");
+	fzn_library_log_held(&changes, (const uint8_t (*)[32])held, 1u);
+	fzn_library_log_arriving(&changes, &way, 1u);
+	CHECK(ask_since(&h, 5u, 3u) && !since.rows, "the same files held and on their way were told again");
+	way.permille = 20u;
+	fzn_library_log_arriving(&changes, &way, 1u);
+	fzn_library_log_held(&changes, (const uint8_t (*)[32])held, 0u);
+	CHECK(ask_since(&h, 5u, 3u) && since.rows == 2u, "one further on its way, and one let go, were not told");
+	/* ANOTHER RUN OF THE NODE, whose numbers mean something else. */
+	CHECK(ask_since(&h, 6u, 3u) && since.whole == 1u && since.rows == 3u, "a node begun again told only what changed");
+	/* MORE THAN IS KEPT: every row, not some; and as many as are kept, those. */
+	memset(r, 0x77, sizeof(r));
+	for (i = 0; i <= FZN_LIBRARY_LOG_MAX; i++) {
+		r[1] = (uint8_t)(i >> 8);
+		r[2] = (uint8_t)i;
+		fzn_library_log_note(&changes, r);
+	}
+	CHECK(ask_since(&h, 6u, 3u) && since.whole == 1u && since.rows == 3u, "changes no longer kept were passed over unsaid");
+	fzn_library_log_forget(&changes);
+	CHECK(ask_since(&h, 6u, 3u) && since.whole == 1u, "a change that is no one file's was passed over unsaid");
+	CHECK(ask_since(&h, 6u, 3u) && !since.whole, "every row was told twice for one such change");
+	fzn_library_log_free(&changes);
+	fzn_node_catalog_free(&cat);
+}
+
 int main(void)
 {
 	memset(host_a, 0xaa, sizeof(host_a));
@@ -750,6 +855,7 @@ int main(void)
 	test_one_file_by_its_root();
 	test_music_and_photos();
 	test_a_persons_word();
+	test_what_changed_since();
 	if (failures) {
 		fprintf(stderr, "node library_binary_test: %d of %d checks failed\n", failures, checks);
 		return 1;

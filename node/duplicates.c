@@ -61,6 +61,12 @@ static uint32_t piece(const fzn_media_picture_print_t *p, unsigned k)
 	return v;
 }
 
+/* THE KEY of piece `k` whose value is `v` with its bit `b` turned, or for PIECE_BITS as it is. */
+static uint32_t near_piece(unsigned k, uint32_t v, unsigned b)
+{
+	return (uint32_t)k << PIECE_BITS | (b < PIECE_BITS ? v ^ (1u << b) : v);
+}
+
 /* ---- the trump ------------------------------------------------------------------ */
 
 static const char *const trump_words[FZN_DUPLICATES_TRUMP_MAX] = { "lossless", "pixels", "rate", "longer",
@@ -307,7 +313,7 @@ static int by_looks(const fzn_duplicates_file_t *files, size_t n, size_t *parent
 			const uint32_t v = piece(p, k);
 
 			for (b = 0; b <= PIECE_BITS; b++) {
-				const uint32_t key = (uint32_t)k << PIECE_BITS | (b < PIECE_BITS ? v ^ (1u << b) : v);
+				const uint32_t key = near_piece(k, v, b);
 				size_t at;
 
 				for (at = lower(keys, count, key); at < count && keys[at].key == key; at++) {
@@ -461,4 +467,536 @@ int fzn_duplicates_find(const fzn_duplicates_file_t *files, size_t n, unsigned m
 	}
 	free(parent);
 	return ok;
+}
+
+/* ---- the groups kept as the files change, sec 2206 ------------------------------ */
+
+#define NONE UINT32_MAX
+#define KEYS_MOST (PIECES + FZN_MEDIA_SOUND_PRINT_N + 1u)
+#define KEY_SOUND 0x40000000u
+#define KEY_RECORDING 0x80000000u
+
+/* One of the things a file is looked up by, in its key's chain. */
+struct entry {
+	uint32_t key, file, next;
+};
+
+struct fzn_duplicates_inside {
+	unsigned methods;
+	fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX];
+	size_t order_n;
+	uint32_t *next;    /* the next of its group, round to itself; of an index nobody has, the next such */
+	uint8_t *there;    /* 1 a file is here; 2 and its group is to be looked at again */
+	uint32_t *shared;  /* sub-fingerprints it shares with the one looked up, and the last counted above bit 16 */
+	size_t cap;
+	uint32_t spare;    /* the first index nobody has */
+	uint32_t *loose;   /* the files whose groups are to be looked at again */
+	size_t n_loose, loose_cap;
+	uint32_t *roots;   /* by root: an index and one, 0 empty */
+	size_t root_slots;
+	struct entry *entries;
+	size_t n_entries, entries_cap;
+	uint32_t spare_entry;
+	uint32_t *heads;   /* by key: an entry, NONE empty */
+	size_t slots;
+	uint32_t *touched;
+};
+
+static int grow(void **p, size_t *cap, size_t need, size_t each)
+{
+	const size_t to = need > *cap ? (need < 64u ? 64u : need + need / 2u) : *cap;
+	void *more;
+
+	if (need <= *cap)
+		return 1;
+	if (!(more = realloc(*p, to * each)))
+		return 0;
+	*p = more;
+	*cap = to;
+	return 1;
+}
+
+static size_t root_hash(const uint8_t root[32], size_t slots)
+{
+	uint64_t h;
+
+	memcpy(&h, root, sizeof(h));
+	return (size_t)((h * 0x9e3779b97f4a7c15ull) >> 20) & (slots - 1u);
+}
+
+static size_t root_place(const fzn_duplicates_index_t *ix, const uint8_t root[32])
+{
+	const struct fzn_duplicates_inside *in = ix->in;
+	size_t at = root_hash(root, in->root_slots);
+
+	while (in->roots[at] && memcmp(ix->files[in->roots[at] - 1u].root, root, 32u) != 0)
+		at = (at + 1u) & (in->root_slots - 1u);
+	return at;
+}
+
+size_t fzn_duplicates_index_at(const fzn_duplicates_index_t *ix, const uint8_t root[32])
+{
+	size_t at;
+
+	if (!ix || !ix->in || !ix->in->root_slots)
+		return SIZE_MAX;
+	at = root_place(ix, root);
+	return ix->in->roots[at] ? ix->in->roots[at] - 1u : SIZE_MAX;
+}
+
+static int roots_room(fzn_duplicates_index_t *ix)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	const size_t slots = in->root_slots ? 2u * in->root_slots : 256u;
+	uint32_t *old = in->roots, *more;
+	size_t i;
+
+	if (2u * (ix->kept + 1u) <= in->root_slots)
+		return 1;
+	if (!(more = calloc(slots, sizeof(*more))))
+		return 0;
+	in->roots = more;
+	in->root_slots = slots;
+	for (i = 0; i < ix->n; i++)
+		if (in->there[i])
+			more[root_place(ix, ix->files[i].root)] = (uint32_t)i + 1u;
+	free(old);
+	return 1;
+}
+
+static void root_out(fzn_duplicates_index_t *ix, const uint8_t root[32])
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	size_t hole = root_place(ix, root), at = hole;
+
+	/* THE ONES AFTER IT MOVED UP, so none is cut off from where it is looked for. */
+	for (;;) {
+		size_t home;
+
+		at = (at + 1u) & (in->root_slots - 1u);
+		if (!in->roots[at])
+			break;
+		home = root_hash(ix->files[in->roots[at] - 1u].root, in->root_slots);
+		if (((at - home) & (in->root_slots - 1u)) >= ((at - hole) & (in->root_slots - 1u))) {
+			in->roots[hole] = in->roots[at];
+			hole = at;
+		}
+	}
+	in->roots[hole] = 0;
+}
+
+static size_t head_of(const struct fzn_duplicates_inside *in, uint32_t key)
+{
+	return (size_t)(((uint64_t)key * 0x9e3779b97f4a7c15ull) >> 24) & (in->slots - 1u);
+}
+
+static uint32_t recording_key(const char *id)
+{
+	uint32_t h = 2166136261u;
+
+	while (*id)
+		h = (h ^ (uint8_t)*id++) * 16777619u;
+	return KEY_RECORDING | (h & 0x3fffffffu);
+}
+
+/* Everything `f` is looked up by. */
+static size_t keys_of(const struct fzn_duplicates_inside *in, const fzn_duplicates_file_t *f, uint32_t keys[KEYS_MOST])
+{
+	const fzn_media_picture_print_t *p = in->methods & FZN_DUPLICATES_LOOKS ? looked_up_by(f) : NULL;
+	size_t n = 0, w;
+
+	for (w = 0; p && w < PIECES; w++)
+		keys[n++] = (uint32_t)w << PIECE_BITS | piece(p, (unsigned)w);
+	if (f->kind != FZN_DUPLICATES_TUNE)
+		return n;
+	for (w = 0; (in->methods & FZN_DUPLICATES_SOUND) && f->has_sound && w < FZN_MEDIA_SOUND_PRINT_N; w++)
+		keys[n++] = KEY_SOUND | f->sound[w] >> (32u - SOUND_KEY_BITS);
+	if ((in->methods & FZN_DUPLICATES_RECORDING) && f->recording[0])
+		keys[n++] = recording_key(f->recording);
+	return n;
+}
+
+static int entries_room(struct fzn_duplicates_inside *in, size_t more)
+{
+	size_t slots = in->slots ? in->slots : 1024u, i;
+	uint32_t *heads;
+
+	if (!grow((void **)&in->entries, &in->entries_cap, in->n_entries + more, sizeof(*in->entries)))
+		return 0;
+	while (slots < in->n_entries + more)
+		slots *= 2u;
+	if (slots == in->slots)
+		return 1;
+	if (!(heads = malloc(slots * sizeof(*heads))))
+		return 0;
+	memset(heads, 0xff, slots * sizeof(*heads));
+	free(in->heads);
+	in->heads = heads;
+	in->slots = slots;
+	for (i = 0; i < in->n_entries; i++)
+		if (in->entries[i].file != NONE) {
+			const size_t h = head_of(in, in->entries[i].key);
+
+			in->entries[i].next = heads[h];
+			heads[h] = (uint32_t)i;
+		}
+	return 1;
+}
+
+static int looked_up(fzn_duplicates_index_t *ix, uint32_t at)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	uint32_t keys[KEYS_MOST];
+	const size_t n = keys_of(in, &ix->files[at], keys);
+	size_t i;
+
+	if (!entries_room(in, n))
+		return 0;
+	for (i = 0; i < n; i++) {
+		const size_t h = head_of(in, keys[i]);
+		uint32_t e = in->spare_entry;
+
+		if (e != NONE)
+			in->spare_entry = in->entries[e].next;
+		else
+			e = (uint32_t)in->n_entries++;
+		in->entries[e].key = keys[i];
+		in->entries[e].file = at;
+		in->entries[e].next = in->heads[h];
+		in->heads[h] = e;
+	}
+	return 1;
+}
+
+static void looked_up_no_more(fzn_duplicates_index_t *ix, uint32_t at)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	uint32_t keys[KEYS_MOST];
+	const size_t n = keys_of(in, &ix->files[at], keys);
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		uint32_t *link = &in->heads[head_of(in, keys[i])];
+
+		while (*link != NONE) {
+			const uint32_t e = *link;
+
+			if (in->entries[e].file == at && in->entries[e].key == keys[i]) {
+				*link = in->entries[e].next;
+				in->entries[e].file = NONE;
+				in->entries[e].next = in->spare_entry;
+				in->spare_entry = e;
+				break;
+			}
+			link = &in->entries[e].next;
+		}
+	}
+}
+
+/* `a` AND `b` ARE COPIES: their groups made one, trumped by the better of
+ * the two that trumped them. */
+static void joined(fzn_duplicates_index_t *ix, uint32_t a, uint32_t b, unsigned method)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	const size_t x = ix->group[a], y = ix->group[b];
+	const unsigned had = (ix->how[a] ? 1u : 0u) + (ix->how[b] ? 1u : 0u);
+
+	if (!ix->how[a] || method < ix->how[a]) {
+		ix->how[a] = method;
+		ix->moved++;
+	}
+	if (!ix->how[b] || method < ix->how[b]) {
+		ix->how[b] = method;
+		ix->moved++;
+	}
+	if (x == y)
+		return;
+	{
+		const int first = fzn_duplicates_compare(&ix->files[x], &ix->files[y], in->order, in->order_n) < 0;
+		const size_t best = first ? x : y;
+		const uint32_t from = first ? b : a;
+		uint32_t m = from, t;
+
+		do {
+			ix->group[m] = best;
+			m = in->next[m];
+		} while (m != from);
+		t = in->next[a];
+		in->next[a] = in->next[b];
+		in->next[b] = t;
+	}
+	ix->groups += had == 0u;
+	ix->groups -= had == 2u;
+	ix->moved++;
+}
+
+/* NOTHING TO LEARN of a pair already together by as good a method. */
+static int known(const fzn_duplicates_index_t *ix, uint32_t a, uint32_t b, unsigned method)
+{
+	return ix->group[a] == ix->group[b] && ix->how[a] && ix->how[a] <= method && ix->how[b] && ix->how[b] <= method;
+}
+
+static void match_looks(fzn_duplicates_index_t *ix, uint32_t at)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	const fzn_media_picture_print_t *p = looked_up_by(&ix->files[at]);
+	unsigned k, b;
+
+	for (k = 0; p && k < PIECES; k++) {
+		const uint32_t v = piece(p, k);
+
+		for (b = 0; b <= PIECE_BITS; b++) {
+			const uint32_t key = near_piece(k, v, b);
+			uint32_t e;
+
+			for (e = in->heads[head_of(in, key)]; e != NONE; e = in->entries[e].next) {
+				const uint32_t j = in->entries[e].file;
+
+				if (in->entries[e].key == key && j != at && !known(ix, at, j, FZN_DUPLICATES_LOOKS)
+				    && may_be_one(&ix->files[at], &ix->files[j], FZN_DUPLICATES_LENGTH_MS)
+				    && looks_alike(&ix->files[at], &ix->files[j]))
+					joined(ix, at, j, FZN_DUPLICATES_LOOKS);
+			}
+		}
+	}
+}
+
+static void match_sound(fzn_duplicates_index_t *ix, uint32_t at)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	const fzn_duplicates_file_t *f = &ix->files[at];
+	size_t t = 0, w;
+	uint32_t last = 0;
+
+	for (w = 0; w < FZN_MEDIA_SOUND_PRINT_N; w++) {
+		const uint32_t key = KEY_SOUND | f->sound[w] >> (32u - SOUND_KEY_BITS);
+		uint32_t e;
+		size_t held = 0;
+
+		/* EACH VALUE ONCE A WINDOW, however often it repeats in it. */
+		if (w && key == last)
+			continue;
+		last = key;
+		for (e = in->heads[head_of(in, key)]; e != NONE && held <= SOUND_BUCKET_MAX; e = in->entries[e].next)
+			held += in->entries[e].key == key;
+		if (held > SOUND_BUCKET_MAX)
+			continue;
+		for (e = in->heads[head_of(in, key)]; e != NONE; e = in->entries[e].next) {
+			const uint32_t j = in->entries[e].file;
+
+			if (in->entries[e].key != key || j == at || in->shared[j] >> 16 == w + 1u)
+				continue;
+			if (!in->shared[j])
+				in->touched[t++] = j;
+			in->shared[j] = (uint32_t)(w + 1u) << 16 | ((in->shared[j] & 0xffffu) + 1u);
+		}
+	}
+	while (t) {
+		const uint32_t j = in->touched[--t];
+
+		if ((in->shared[j] & 0xffffu) >= FZN_DUPLICATES_SOUND_SHARED && !known(ix, at, j, FZN_DUPLICATES_SOUND)
+		    && may_be_one(f, &ix->files[j], FZN_DUPLICATES_LENGTH_MS)
+		    && fzn_media_sound_print_distance(f->sound, ix->files[j].sound) < FZN_DUPLICATES_SOUND_NEAR)
+			joined(ix, at, j, FZN_DUPLICATES_SOUND);
+		in->shared[j] = 0;
+	}
+}
+
+static void match(fzn_duplicates_index_t *ix, uint32_t at)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	const fzn_duplicates_file_t *f = &ix->files[at];
+
+	if (!in->slots)
+		return;
+	if ((in->methods & FZN_DUPLICATES_RECORDING) && f->kind == FZN_DUPLICATES_TUNE && f->recording[0]) {
+		const uint32_t key = recording_key(f->recording);
+		uint32_t e;
+
+		for (e = in->heads[head_of(in, key)]; e != NONE; e = in->entries[e].next) {
+			const uint32_t j = in->entries[e].file;
+
+			if (in->entries[e].key == key && j != at && !known(ix, at, j, FZN_DUPLICATES_RECORDING)
+			    && !strcmp(f->recording, ix->files[j].recording)
+			    && may_be_one(f, &ix->files[j], FZN_DUPLICATES_RECORDING_MS))
+				joined(ix, at, j, FZN_DUPLICATES_RECORDING);
+		}
+	}
+	if ((in->methods & FZN_DUPLICATES_SOUND) && f->kind == FZN_DUPLICATES_TUNE && f->has_sound)
+		match_sound(ix, at);
+	if (in->methods & FZN_DUPLICATES_LOOKS)
+		match_looks(ix, at);
+}
+
+/* `at` OUT OF ITS GROUP, and the rest of it each on its own until it has
+ * been looked at again: what held them together may have been this one. */
+static void apart_from(fzn_duplicates_index_t *ix, uint32_t at)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	uint32_t m = at;
+
+	if (!ix->how[at])
+		return;
+	do {
+		const uint32_t after = in->next[m];
+
+		ix->group[m] = m;
+		ix->how[m] = 0;
+		in->next[m] = m;
+		if (m != at && in->there[m] == 1u) {
+			in->there[m] = 2u;
+			in->loose[in->n_loose++] = m;
+		}
+		m = after;
+	} while (m != at);
+	ix->groups--;
+	ix->moved++;
+}
+
+int fzn_duplicates_index_settle(fzn_duplicates_index_t *ix, size_t most)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+
+	while (in && in->n_loose && most--) {
+		const uint32_t at = in->loose[--in->n_loose];
+
+		/* GONE SINCE, or another's index now, which was looked up as it came. */
+		if (in->there[at] != 2u)
+			continue;
+		in->there[at] = 1u;
+		match(ix, at);
+	}
+	return in && in->n_loose != 0u;
+}
+
+static int files_room(fzn_duplicates_index_t *ix)
+{
+	struct fzn_duplicates_inside *in = ix->in;
+	const size_t cap = in->cap ? in->cap + in->cap / 2u : 256u;
+	void *p;
+
+	if (ix->n < in->cap)
+		return 1;
+	if (cap >= NONE)
+		return 0;
+#define MORE(at)                                       \
+	do {                                           \
+		if (!(p = realloc((at), cap * sizeof(*(at))))) \
+			return 0;                      \
+		(at) = p;                              \
+	} while (0)
+	MORE(ix->files);
+	MORE(ix->group);
+	MORE(ix->how);
+	MORE(in->next);
+	MORE(in->there);
+	MORE(in->shared);
+	MORE(in->touched);
+#undef MORE
+	memset(in->shared + in->cap, 0, (cap - in->cap) * sizeof(*in->shared));
+	in->cap = cap;
+	return 1;
+}
+
+int fzn_duplicates_index_put(fzn_duplicates_index_t *ix, const fzn_duplicates_file_t *f)
+{
+	struct fzn_duplicates_inside *in = ix ? ix->in : NULL;
+	size_t at;
+
+	if (!in || !f)
+		return 0;
+	at = fzn_duplicates_index_at(ix, f->root);
+	if (at != SIZE_MAX) {
+		/* AS IT WAS: a claim that says nothing a copy is told by, a holder's. */
+		if (!memcmp(&ix->files[at], f, sizeof(*f)))
+			return 1;
+		/* THE GROUP'S MEMBERS EACH ONCE among those to be looked at: a file dropped
+		 * and come back may stand there twice. */
+		if (!grow((void **)&in->loose, &in->loose_cap, in->n_loose + ix->kept + 1u, sizeof(*in->loose)))
+			return 0;
+		apart_from(ix, (uint32_t)at);
+		looked_up_no_more(ix, (uint32_t)at);
+		in->there[at] = 1u;
+	} else {
+		if (!files_room(ix) || !roots_room(ix))
+			return 0;
+		if (in->spare != NONE) {
+			at = in->spare;
+			in->spare = in->next[at];
+		} else {
+			at = ix->n++;
+		}
+		in->there[at] = 1u;
+		ix->group[at] = at;
+		ix->how[at] = 0;
+		in->next[at] = (uint32_t)at;
+		ix->kept++;
+	}
+	{
+		const int anew = fzn_duplicates_index_at(ix, f->root) == SIZE_MAX;
+
+		memcpy(&ix->files[at], f, sizeof(*f));
+		if (anew)
+			in->roots[root_place(ix, f->root)] = (uint32_t)at + 1u;
+	}
+	if (!looked_up(ix, (uint32_t)at))
+		return 0;
+	match(ix, (uint32_t)at);
+	return 1;
+}
+
+void fzn_duplicates_index_drop(fzn_duplicates_index_t *ix, const uint8_t root[32])
+{
+	struct fzn_duplicates_inside *in = ix ? ix->in : NULL;
+	const size_t at = fzn_duplicates_index_at(ix, root);
+
+	if (at == SIZE_MAX)
+		return;
+	/* NO MEMORY TO SAY WHOSE GROUP IT WAS: it stays, and no caller finds
+	 * more than a copy that is no longer there, which each looks at first. */
+	if (!grow((void **)&in->loose, &in->loose_cap, in->n_loose + ix->kept, sizeof(*in->loose)))
+		return;
+	apart_from(ix, (uint32_t)at);
+	looked_up_no_more(ix, (uint32_t)at);
+	root_out(ix, root);
+	memset(&ix->files[at], 0, sizeof(ix->files[at]));
+	in->there[at] = 0;
+	in->next[at] = in->spare;
+	in->spare = (uint32_t)at;
+	ix->kept--;
+}
+
+int fzn_duplicates_index_init(fzn_duplicates_index_t *ix, unsigned methods, const fzn_duplicates_trump_t *order,
+                              size_t order_n)
+{
+	memset(ix, 0, sizeof(*ix));
+	if (order_n > FZN_DUPLICATES_TRUMP_MAX || !(ix->in = calloc(1u, sizeof(*ix->in))))
+		return 0;
+	ix->in->methods = methods;
+	if (order_n)
+		memcpy(ix->in->order, order, order_n * sizeof(*order));
+	ix->in->order_n = order_n;
+	ix->in->spare = ix->in->spare_entry = NONE;
+	return 1;
+}
+
+void fzn_duplicates_index_free(fzn_duplicates_index_t *ix)
+{
+	if (!ix)
+		return;
+	if (ix->in) {
+		free(ix->in->next);
+		free(ix->in->there);
+		free(ix->in->shared);
+		free(ix->in->touched);
+		free(ix->in->loose);
+		free(ix->in->roots);
+		free(ix->in->entries);
+		free(ix->in->heads);
+		free(ix->in);
+	}
+	free(ix->files);
+	free(ix->group);
+	free(ix->how);
+	memset(ix, 0, sizeof(*ix));
 }

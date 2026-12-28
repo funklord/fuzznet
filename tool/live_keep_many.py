@@ -90,10 +90,10 @@ def main(argv):
 					gone.append(root)
 				else:
 					held.append(root)
-			# THE DUPLICATES LOOKED FOR once a second at most, not at each change.
+			# THE DUPLICATES KEPT, not looked for among all of them at each change, sec 2206.
 			times = len(re.findall("duplicates: .* found in ", started["a"].log()))
-			if not times or times > time.monotonic() - adding + 5:
-				raise failed("a: the duplicates were found %d times in %.0f s of files put"
+			if times != 1:
+				raise failed("a: the duplicates were found %d times in %.0f s of files put, and once is enough"
 				             % (times, time.monotonic() - adding))
 			# LOST AS A DISK LOSES THEM: `remove file` of an only copy takes it out of the library.
 			store = os.path.join(dirs["a"], "files")

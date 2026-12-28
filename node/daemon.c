@@ -995,6 +995,11 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static void duplicates_tick(void);
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
+/* The duplicates not kept up with what the catalogue says, sec 2206, and those not found once yet. */
+static int duplicates_behind(void);
+static int duplicates_filling(void);
+/* A REFERENCE HAS COME: files whose length nobody could say are read again. */
+static int dups_refs_came;
 static void ref_ask_first(const uint8_t root[FZN_BLOB_HASH_LEN]);
 /* THE CATALOGUE'S STATE the references were last asked for by, and a round called for by. */
 static uint64_t refs_asked_of, refs_called_of;
@@ -36832,34 +36837,68 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
  * claims, and judged by a chain's signatures, so what was found is kept this long. */
 #define HOLDER_OUT_MS 2000u
 
+/* WHICH FILES' ROWS CHANGED, sec 2206: for a view that read the library before, and for the
+ * duplicates. EPOCH tells this run of the node from another, whose numbers begin again. */
+#include "library_log.h"
+static fzn_library_log_t library_changes;
+
 static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN]);
+
+static struct holder_seen {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t at;
+	int out, asked;
+} *holder_seen;
+static size_t holders_seen;
 
 static int holder_out(const uint8_t key[FZN_PUBKEY_LEN])
 {
-	static struct {
-		uint8_t key[FZN_PUBKEY_LEN];
-		uint64_t at;
-		int out;
-	} *seen;
-	static size_t n, cap;
+	static size_t cap;
 	const uint64_t now = mono_ms();
 	size_t i;
 
-	for (i = 0; i < n && memcmp(seen[i].key, key, FZN_PUBKEY_LEN) != 0; i++)
+	for (i = 0; i < holders_seen && memcmp(holder_seen[i].key, key, FZN_PUBKEY_LEN) != 0; i++)
 		;
-	if (i == n) {
-		if (!heap_room((void **)&seen, &cap, n + 1u, sizeof(*seen)))
+	if (i == holders_seen) {
+		if (!heap_room((void **)&holder_seen, &cap, holders_seen + 1u, sizeof(*holder_seen)))
 			return own_device_out(key);
-		memcpy(seen[n++].key, key, FZN_PUBKEY_LEN);
-	} else if (now - seen[i].at < HOLDER_OUT_MS) {
-		return seen[i].out;
+		holder_seen[holders_seen].asked = 0;
+		memcpy(holder_seen[holders_seen++].key, key, FZN_PUBKEY_LEN);
+	} else if (now - holder_seen[i].at < HOLDER_OUT_MS) {
+		return holder_seen[i].out;
 	}
-	seen[i].at = now;
-	seen[i].out = own_device_out(key);
-	return seen[i].out;
+	holder_seen[i].at = now;
+	{
+		const int out = own_device_out(key);
+
+		/* EVERY FILE IT CLAIMED has a holder more or less, sec 2206. */
+		if (holder_seen[i].asked && holder_seen[i].out != out)
+			fzn_library_log_forget(&library_changes);
+		holder_seen[i].asked = 1;
+		holder_seen[i].out = out;
+	}
+	return holder_seen[i].out;
 }
 
-static fzn_node_catalog_t node_catalog = { .issuer_gone = holder_out };
+/* THE HOSTS THAT CLAIMED A FILE ASKED OF AGAIN, before what changed is told: a file nobody
+ * touched is not looked at, and its holder may be out since. */
+static void holders_looked_at(void)
+{
+	size_t i;
+
+	for (i = 0; i < holders_seen; i++)
+		(void)holder_out(holder_seen[i].key);
+}
+
+static void library_touched(const uint8_t entity[FZN_PUBKEY_LEN], const uint8_t *name, size_t name_len)
+{
+	/* A TUNE'S VIDEO is no photograph (sec 1477): another file's row goes by this one's claim. */
+	if (name_len == 5u && !memcmp(name, "video", 5u))
+		fzn_library_log_forget(&library_changes);
+	fzn_library_log_note(&library_changes, entity);
+}
+
+static fzn_node_catalog_t node_catalog = { .issuer_gone = holder_out, .touched = library_touched };
 /* SET while `add`/`remove catalog` index their own record, sec 876. */
 static int catalog_hushed;
 static struct catalog_cursor {
@@ -38645,14 +38684,26 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
  * library's, and is never a duplicate here. */
 #define DUPLICATES_PER_CALL 256u
 
+/* KEPT AS THE CATALOGUE CHANGES, sec 2206: the files that changed read again
+ * and looked up, a slice a pass, and nothing found among all of them. */
 static struct {
-	fzn_duplicates_file_t *files;
-	size_t *group, *rows;
-	unsigned *how;
-	size_t n, cap, rows_n, groups;
-	uint64_t changed;
-	unsigned methods; /* and the order below: what they were found by */
-	int found;
+	fzn_duplicates_index_t ix;
+	size_t *rows, rows_n; /* the copies in the groups' order, sorted when one is asked for */
+	size_t rows_cap;
+	uint64_t rows_of;     /* what `ix.moved` said then */
+	uint64_t moved_before; /* of the indexes before this one */
+	unsigned methods;
+	fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX];
+	size_t order_n;
+	int on, filled;
+	/* EVERY FILE GONE THROUGH, at the start or where the log is not kept so far
+	 * back: those in the index, then the catalogue. */
+	int walking;
+	size_t walk_kept, walk_claim;
+	uint64_t read; /* the library's log, up to here */
+	uint8_t (*todo)[FZN_PUBKEY_LEN];
+	size_t todo_n, todo_at, todo_cap;
+	uint64_t began_ms, spent_ms, passes;
 } dups;
 
 static int root_order(const void *a, const void *b)
@@ -38752,8 +38803,9 @@ static int duplicates_length(const uint8_t root[FZN_PUBKEY_LEN], uint64_t *lengt
 	return 1;
 }
 
-/* One file's claims, as the finder reads them: 0 where it is no file of
- * the library's -- no reference, or a conversation's. */
+/* One file's claims, as the finder reads them: 0 where they say nothing of
+ * one. A file with no reference here, or a conversation's, is compared with
+ * none, and counted. */
 static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_file_t *f)
 {
 	static const char *const said[] = { "title", "artist", "album", "album_artist", "genre", "composer",
@@ -38763,6 +38815,7 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, k;
 	uint64_t length = 0;
 	unsigned seen = 0;
+	int apart = 0;
 
 	if (n > set_cap) {
 		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
@@ -38772,8 +38825,10 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 		set = more;
 		set_cap = n;
 	}
-	if (!duplicates_length(root, &length))
+	if (!n)
 		return 0;
+	if (!duplicates_length(root, &length))
+		apart = 1;
 	memset(f, 0, sizeof(*f));
 	memcpy(f->root, root, FZN_PUBKEY_LEN);
 	f->bytes = length;
@@ -38785,9 +38840,11 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 
 		if (!a->live || !a->value_len)
 			continue;
-		if (IS("from"))
-			return 0;
-		if (IS("kind")) {
+		if (IS("from")) {
+			apart = 1;
+		} else if (IS("printed")) {
+			f->printed |= a->value_len == sizeof(SOUND_PRINTING) - 1u && !memcmp(a->value, SOUND_PRINTING, a->value_len);
+		} else if (IS("kind")) {
 			f->kind = a->value_len > 6u && !memcmp(a->value, "audio/", 6u)   ? FZN_DUPLICATES_TUNE
 			          : a->value_len > 6u && !memcmp(a->value, "image/", 6u) ? FZN_DUPLICATES_PICTURE
 			          : a->value_len > 6u && !memcmp(a->value, "video/", 6u) ? FZN_DUPLICATES_VIDEO
@@ -38836,7 +38893,10 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 	/* NO KIND, AND A LENGTH: a tune, as the hearing takes one. */
 	if (f->kind == FZN_DUPLICATES_OTHER && f->lossless < 0 && f->duration_ms && f->has_sound)
 		f->kind = FZN_DUPLICATES_TUNE;
-	return f->kind != FZN_DUPLICATES_OTHER;
+	f->media = sound_what(root) != SOUND_NONE;
+	if (apart)
+		f->kind = FZN_DUPLICATES_OTHER;
+	return f->media || f->kind != FZN_DUPLICATES_OTHER;
 }
 
 /* An estate setting of the library's, as text: its length, 0 unset. */
@@ -38896,134 +38956,200 @@ static unsigned duplicates_methods(fzn_duplicates_trump_t *order, size_t *order_
 	return methods ? methods : FZN_DUPLICATES_ALL;
 }
 
-static const fzn_duplicates_file_t *dups_sorting;
-
 /* GROUPS IN THEIR TRUMPS' ROOT ORDER, each group's copies in the trump
  * order. */
-static fzn_duplicates_trump_t dups_order[FZN_DUPLICATES_TRUMP_MAX];
-static size_t dups_order_n;
-
 static int dups_row_order(const void *a, const void *b)
 {
 	const size_t x = *(const size_t *)a, y = *(const size_t *)b;
-	const int d = memcmp(dups_sorting[dups.group[x]].root, dups_sorting[dups.group[y]].root, FZN_PUBKEY_LEN);
+	const int d = memcmp(dups.ix.files[dups.ix.group[x]].root, dups.ix.files[dups.ix.group[y]].root, FZN_PUBKEY_LEN);
 
-	return d ? d : fzn_duplicates_compare(&dups_sorting[x], &dups_sorting[y], dups_order, dups_order_n);
+	return d ? d : fzn_duplicates_compare(&dups.ix.files[x], &dups.ix.files[y], dups.order, dups.order_n);
 }
 
-/* The groups, found again where the catalogue, or what the estate set,
- * has changed since: 0 where memory ran out. FINDING IS THE LOOP'S TIME
- * -- 20,000 pictures take about a third of a second -- so a caller that
- * is not a person asking (`fresh` 0: the keep and remove ticks) takes
- * groups up to DUPLICATES_STALE_S old where the last finding took
- * DUPLICATES_SLOW_MS or more, as long as the settings are those they were
- * found by; a catalogue taking rounds from its peers changes many times a
- * minute. A small library, found in a few milliseconds, is found again at
- * every change, so a host just started does not keep the empty groups it
- * found before its catalogue was read. */
-#define DUPLICATES_STALE_S 60u
-#define DUPLICATES_SLOW_MS 50u
-static uint64_t dups_found_at, dups_took_ms, dups_found_ms;
-
-/* NOR AT EVERY CHANGE BEFORE THAT, sec 2205: files put one after another change the catalogue
- * several times each, and the finding, a little under DUPLICATES_SLOW_MS of it, was two thirds
- * of what adding a file to 1500 cost. Once a second at most, and a twentieth of the time. */
-static int dups_paused(void)
+/* `rows` as the groups stand: 0 where memory ran out. */
+static int duplicates_rows(void)
 {
-	const uint64_t pause = dups_took_ms * 19u > 1000u ? dups_took_ms * 19u : 1000u;
+	size_t i;
 
-	return !FZN_TUNE("DUPLICATES_AT_EACH", 0u, 1u) && mono_ms() - dups_found_ms < pause;
-}
-
-static int duplicates_find(int fresh)
-{
-	uint8_t (*roots)[FZN_PUBKEY_LEN] = NULL;
-	size_t count = 0, cap = 0, i, unique = 0;
-	unsigned methods;
-	const uint64_t began = mono_ms();
-
-	fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX];
-	size_t order_n = 0;
-
-	methods = duplicates_methods(order, &order_n);
-	/* FOUND AGAIN where the catalogue, or what the estate set, has changed. */
-	if (dups.found && dups.methods == methods && dups_order_n == order_n
-	    && !memcmp(dups_order, order, order_n * sizeof(*order))
-	    && (dups.changed == node_catalog.changed || (!fresh && dups_paused())
-	        || (!fresh && (dups_took_ms >= DUPLICATES_SLOW_MS || FZN_TUNE("DUPLICATES_ANY_SLOW", 0u, 1u))
-	            && wall_clock() < dups_found_at + DUPLICATES_STALE_S)))
+	if (dups.rows && dups.rows_of == dups.ix.moved)
 		return 1;
-	memcpy(dups_order, order, sizeof(order));
-	dups_order_n = order_n;
-	/* EVERY ENTITY WITH A PRINT OR A RECORDING, once. */
-	for (i = 0; i < node_catalog.count; i++) {
-		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
-
-		if (!e->live || e->name_len < 5u
-		    || !((e->name_len > 6u && !memcmp(e->name, "print_", 6u))
-		         || (e->name_len == 21u && !memcmp(e->name, "musicbrainz_recording", 21u))))
-			continue;
-		if (count == cap) {
-			uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(roots, (cap ? cap * 2u : 256u) * sizeof(*more));
-
-			if (!more) {
-				free(roots);
-				return 0;
-			}
-			roots = more;
-			cap = cap ? cap * 2u : 256u;
-		}
-		memcpy(roots[count++], e->entity, FZN_PUBKEY_LEN);
-	}
-	/* NOTHING PRINTED YET: no roots, and qsort is never handed NULL (C
-	 * leaves it undefined, and UBSan ends a sanitized host there --
-	 * fuzzypickles' 20261205T1854Z). */
-	if (count)
-		qsort(roots, count, sizeof(*roots), root_order);
-	if (count > dups.cap) {
-		fzn_duplicates_file_t *f = realloc(dups.files, count * sizeof(*f));
-		size_t *g = f ? realloc(dups.group, count * sizeof(*g)) : NULL;
-		size_t *r = g ? realloc(dups.rows, count * sizeof(*r)) : NULL;
-		unsigned *h = r ? realloc(dups.how, count * sizeof(*h)) : NULL;
-
-		if (f)
-			dups.files = f;
-		if (g)
-			dups.group = g;
-		if (r)
-			dups.rows = r;
-		if (!h) {
-			free(roots);
-			return 0;
-		}
-		dups.how = h;
-		dups.cap = count;
-	}
-	for (i = 0; i < count; i++)
-		if ((!i || memcmp(roots[i], roots[i - 1u], FZN_PUBKEY_LEN)) && duplicates_read(roots[i], &dups.files[unique]))
-			unique++;
-	free(roots);
-	dups.n = unique;
-	if (!fzn_duplicates_find(dups.files, dups.n, methods, dups_order, dups_order_n, dups.group, dups.how))
+	if (!heap_room((void **)&dups.rows, &dups.rows_cap, dups.ix.n ? dups.ix.n : 1u, sizeof(*dups.rows)))
 		return 0;
-	dups.rows_n = dups.groups = 0;
-	for (i = 0; i < dups.n; i++)
-		if (dups.how[i]) {
+	dups.rows_n = 0;
+	for (i = 0; i < dups.ix.n; i++)
+		if (dups.ix.how[i])
 			dups.rows[dups.rows_n++] = i;
-			dups.groups += dups.group[i] == i;
-		}
-	dups_sorting = dups.files;
 	if (dups.rows_n)
 		qsort(dups.rows, dups.rows_n, sizeof(*dups.rows), dups_row_order);
-	dups.changed = node_catalog.changed;
-	dups.methods = methods;
-	dups.found = 1;
-	dups_found_at = wall_clock();
-	dups_found_ms = mono_ms();
-	dups_took_ms = dups_found_ms - began;
-	say(FZN_ENTRY_DEBUG, "library", "duplicates: %zu group(s) among %zu printed file(s), found in %llu ms",
-	    dups.groups, dups.n, (unsigned long long)dups_took_ms);
+	dups.rows_of = dups.ix.moved;
 	return 1;
+}
+
+static int dups_todo(void *ctx, const uint8_t root[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	if (!heap_room((void **)&dups.todo, &dups.todo_cap, dups.todo_n + 1u, sizeof(*dups.todo)))
+		return 0;
+	memcpy(dups.todo[dups.todo_n++], root, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+static void duplicates_walk(void)
+{
+	dups.walking = 1;
+	dups.filled = 0;
+	dups.walk_kept = dups.walk_claim = 0;
+	dups.todo_n = dups.todo_at = 0;
+	dups.read = fzn_library_log_at(&library_changes);
+	dups.began_ms = mono_ms();
+	dups.spent_ms = dups.passes = 0;
+}
+
+/* LET GO, whole: turned off, or memory ran out. */
+static void duplicates_let_go(void)
+{
+	dups.moved_before += dups.ix.moved + 1u;
+	fzn_duplicates_index_free(&dups.ix);
+	free(dups.rows);
+	dups.rows = NULL;
+	dups.rows_cap = dups.rows_n = 0;
+	dups.on = dups.filled = dups.walking = 0;
+	dups.todo_n = dups.todo_at = 0;
+}
+
+static int duplicates_behind(void)
+{
+	return dups.on
+	       && (dups.walking || dups.todo_at < dups.todo_n || dups.read != library_changes.next || dups_refs_came
+	           || fzn_duplicates_index_settle(&dups.ix, 0u));
+}
+
+static int duplicates_filling(void)
+{
+	return dups.on && !dups.filled;
+}
+
+/* THE NEXT FILE TO READ AGAIN into `root`: 0 where there is none. */
+static int duplicates_next(uint8_t root[FZN_PUBKEY_LEN])
+{
+	if (dups.todo_at < dups.todo_n) {
+		memcpy(root, dups.todo[dups.todo_at++], FZN_PUBKEY_LEN);
+		return 1;
+	}
+	dups.todo_n = dups.todo_at = 0;
+	while (dups.walking && dups.walk_kept < dups.ix.n) {
+		const fzn_duplicates_file_t *f = &dups.ix.files[dups.walk_kept];
+
+		if (fzn_duplicates_index_at(&dups.ix, f->root) == dups.walk_kept++) {
+			memcpy(root, f->root, FZN_PUBKEY_LEN);
+			return 1;
+		}
+	}
+	while (dups.walking && dups.walk_claim < node_catalog.count) {
+		const fzn_node_catalog_entry_t *e = &node_catalog.entries[dups.walk_claim++];
+
+		/* ANY CLAIM THAT MAKES IT ONE TO COMPARE OR TO COUNT; a file read already is
+		 * passed over, what changed since being in the log. */
+		if (!e->live
+		    || !((e->name_len == 4u && !memcmp(e->name, "kind", 4u))
+		         || (e->name_len == 8u && !memcmp(e->name, "duration", 8u)))
+		    || fzn_duplicates_index_at(&dups.ix, e->entity) != SIZE_MAX)
+			continue;
+		memcpy(root, e->entity, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	return 0;
+}
+
+/* THE GROUPS BROUGHT UP TO WHAT THE CATALOGUE SAYS, for at most `ms` and at least a file: 0
+ * where there are none to be had. A pass's share is DUPLICATES_PASS_MS; a person who asks, and
+ * a view, gives it DUPLICATES_ASKED_MS, which is 1000 files changed at once, and is answered
+ * by what is known then. */
+#define DUPLICATES_PASS_MS 5u
+#define DUPLICATES_ASKED_MS 20u
+
+static int duplicates_take(uint64_t ms)
+{
+	fzn_duplicates_trump_t order[FZN_DUPLICATES_TRUMP_MAX];
+	size_t order_n = 0, done = 0;
+	unsigned methods;
+	const uint64_t began = mono_ms();
+	uint8_t root[FZN_PUBKEY_LEN];
+
+	if (duplicates_mode() == DUPLICATES_OFF) {
+		if (dups.on)
+			duplicates_let_go();
+		return 0;
+	}
+	methods = duplicates_methods(order, &order_n);
+	if (!dups.on || dups.methods != methods || dups.order_n != order_n || memcmp(dups.order, order, order_n * sizeof(*order))) {
+		duplicates_let_go();
+		if (!fzn_duplicates_index_init(&dups.ix, methods, order, order_n))
+			return 0;
+		memcpy(dups.order, order, sizeof(order));
+		dups.order_n = order_n;
+		dups.methods = methods;
+		dups.on = 1;
+		duplicates_walk();
+	}
+	/* A LENGTH NOBODY COULD SAY may be said now. */
+	if (dups_refs_came) {
+		size_t i;
+
+		dups_refs_came = 0;
+		for (i = 0; i < dups.ix.n; i++)
+			if (!dups.ix.files[i].bytes && fzn_duplicates_index_at(&dups.ix, dups.ix.files[i].root) == i)
+				(void)dups_todo(NULL, dups.ix.files[i].root);
+	}
+	while (!done || mono_ms() - began < ms) {
+		size_t k;
+
+		if (dups.todo_at == dups.todo_n && dups.read != library_changes.next) {
+			const uint64_t from = dups.read;
+
+			dups.todo_n = dups.todo_at = 0;
+			dups.read = fzn_library_log_at(&library_changes);
+			if (!fzn_library_log_since(&library_changes, from, dups_todo, NULL))
+				duplicates_walk();
+		}
+		/* THE CLOCK LOOKED AT every few of them. */
+		for (k = 0; k < 16u; k++, done++) {
+			fzn_duplicates_file_t f;
+
+			if (duplicates_next(root)) {
+				if (!duplicates_read(root, &f)) {
+					fzn_duplicates_index_drop(&dups.ix, root);
+				} else if (!fzn_duplicates_index_put(&dups.ix, &f)) {
+					say(FZN_ENTRY_WARNING, "library", "duplicates: no memory to keep them among %zu file(s)",
+					    dups.ix.kept);
+					duplicates_let_go();
+					return 0;
+				}
+			} else if (!fzn_duplicates_index_settle(&dups.ix, 1u)) {
+				break;
+			}
+		}
+		if (k < 16u)
+			break;
+	}
+	if (dups.walking) {
+		dups.passes++;
+		dups.spent_ms += mono_ms() - began;
+		if (!duplicates_behind() || (dups.walk_claim == node_catalog.count && dups.walk_kept == dups.ix.n
+		                             && !fzn_duplicates_index_settle(&dups.ix, 0u))) {
+			dups.walking = 0;
+			dups.filled = 1;
+			say(FZN_ENTRY_DEBUG, "library", "duplicates: %zu group(s) among %zu file(s), found in %llu ms over %llu pass(es)",
+			    dups.ix.groups, dups.ix.kept, (unsigned long long)dups.spent_ms, (unsigned long long)dups.passes);
+		}
+	}
+	return 1;
+}
+
+/* A NUMBER THAT MOVES AS THE GROUPS DO, for whoever has read them; 0 for none looked for. */
+static uint64_t duplicates_number(void)
+{
+	return dups.on ? 1u + dups.moved_before + dups.ix.moved : 0u;
 }
 
 /* How many hosts of the estate claim to hold `root`. */
@@ -39064,26 +39190,12 @@ static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
  * would only remove. */
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 {
-	size_t lo = 0, hi;
-
 	const int mode = duplicates_mode();
+	size_t at;
 
-	if (mode == DUPLICATES_OFF || !duplicates_find(0))
+	if (mode == DUPLICATES_OFF || !dups.on || (at = fzn_duplicates_index_at(&dups.ix, root)) == SIZE_MAX)
 		return 0;
-	/* THE FILES ARE IN ROOT ORDER, as they were read. */
-	for (hi = dups.n; lo < hi;) {
-		const size_t mid = lo + (hi - lo) / 2u;
-		const int d = memcmp(dups.files[mid].root, root, FZN_PUBKEY_LEN);
-
-		if (!d)
-			return dups.group[mid] != mid
-			       && (mode == DUPLICATES_REMOVE || dups.files[dups.group[mid]].kept == 2);
-		if (d < 0)
-			lo = mid + 1u;
-		else
-			hi = mid;
-	}
-	return 0;
+	return dups.ix.group[at] != at && (mode == DUPLICATES_REMOVE || dups.ix.files[dups.ix.group[at]].kept == 2);
 }
 
 /* REMOVED WHERE THE ESTATE SAID SO, sec 1704: with `library/duplicates` set
@@ -39093,33 +39205,38 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
  * nothing fetches it back. Every host orders a group alike from the same
  * catalogue, so none keeps what another removes, and nothing is recorded
  * for the removal to stay done. Every few seconds, and at once when the
- * catalogue changes, against groups up to DUPLICATES_STALE_S old; at most
+ * catalogue changes, by groups that have all it says (sec 2206); at most
  * DUPLICATES_PER_PASS a pass. */
 #define DUPLICATES_EVERY_S 10u
 #define DUPLICATES_PER_PASS 64u
 static struct {
-	uint64_t next, changed;
+	uint64_t next, changed, took_ms;
 } dups_ticking;
 
 static void duplicates_tick(void)
 {
 	const uint64_t now = wall_clock();
 	size_t i, removed = 0;
-	int fresh = 0;
 
-	if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
+	if (!files_on || !journal_on || !contact_id)
 		return;
-	/* A CHANGE THE GROUPS DO NOT HAVE YET, sec 2205: looked at as the pause is over, and not
-	 * taken for seen by the groups of before it, which left it for DUPLICATES_EVERY_S. */
-	if (dups.changed != node_catalog.changed && dups_took_ms < DUPLICATES_SLOW_MS && dups_paused())
+	/* FZN_TUNE_DUPLICATES_GAP_MS keeps the passes apart, so a test sees between two. */
+	if ((!dups.on || duplicates_behind()) && mono_ms() - dups_ticking.took_ms + 1u > FZN_TUNE("DUPLICATES_GAP_MS", 0u, 60000u)) {
+		dups_ticking.took_ms = mono_ms();
+		if (!duplicates_take(DUPLICATES_PASS_MS))
+			return;
+	}
+	/* NOT BY GROUPS OF BEFORE, sec 2184: a person's word that keeps this copy, or a trump
+	 * gone since, may be what is not read yet. */
+	if (duplicates_behind())
+		return;
+	if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
 		return;
 	dups_ticking.next = now + DUPLICATES_EVERY_S;
 	dups_ticking.changed = node_catalog.changed;
 	const int mode = duplicates_mode();
 
-	if (!files_on || !journal_on || !contact_id || mode == DUPLICATES_OFF || !duplicates_find(0))
-		return;
-	for (i = 0; i < dups.n && removed < DUPLICATES_PER_PASS; i++) {
+	for (i = 0; i < dups.ix.n && removed < DUPLICATES_PER_PASS; i++) {
 		fzn_node_file_status_t st;
 		fzn_request_t req;
 		char line[8u + 2u * FZN_PUBKEY_LEN + 1u], reply[256], hex[2u * FZN_PUBKEY_LEN + 1u],
@@ -39128,26 +39245,12 @@ static void duplicates_tick(void)
 
 		/* EVERY TRUMPED COPY where the estate removes them; where it lists
 		 * them, those of a group a person said to keep one copy only of. */
-		if (dups.group[i] == i || (mode != DUPLICATES_REMOVE && dups.files[dups.group[i]].kept != 2)
-		    || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK
-		    || !st.whole || !duplicates_held(dups.files[dups.group[i]].root))
+		if (dups.ix.group[i] == i || (mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)
+		    || fzn_node_files_status(&files, dups.ix.files[i].root, &st) != FZN_NODE_FILES_OK
+		    || !st.whole || !duplicates_held(dups.ix.files[dups.ix.group[i]].root))
 			continue;
-		/* NOT BY GROUPS OF BEFORE, sec 2184: a person's word that keeps this copy,
-		 * or a trump gone since, may have come after they were found. So what is
-		 * about to go is asked of the catalogue as it is, once a pass: a library
-		 * slow to go through pays for that only where something would go. */
-		if (!fresh) {
-			fresh = 1;
-			if (dups.changed != node_catalog.changed) {
-				say(FZN_ENTRY_DEBUG, "library", "duplicates: found again before any is removed");
-				if (!duplicates_find(1))
-					return;
-				i = (size_t)-1;
-				continue;
-			}
-		}
-		hex_of(dups.files[i].root, FZN_PUBKEY_LEN, hex);
-		hex_of(dups.files[dups.group[i]].root, FZN_PUBKEY_LEN, trump);
+		hex_of(dups.ix.files[i].root, FZN_PUBKEY_LEN, hex);
+		hex_of(dups.ix.files[dups.ix.group[i]].root, FZN_PUBKEY_LEN, trump);
 		memset(&req, 0, sizeof(req));
 		n = (size_t)snprintf(line, sizeof(line), "file %s", hex);
 		req.parsed = FZN_VERB_REMOVE;
@@ -39172,6 +39275,14 @@ static void duplicates_printed(size_t *media, size_t *printed)
 	size_t count = 0, cap = 0, i;
 
 	*media = *printed = 0;
+	/* AS THE DUPLICATES KEEP THEM, sec 2206; gone through where they are off, or not all read. */
+	if (dups.on && dups.filled) {
+		for (i = 0; i < dups.ix.n; i++) {
+			*media += dups.ix.files[i].media != 0;
+			*printed += dups.ix.files[i].media && dups.ix.files[i].printed;
+		}
+		return;
+	}
 	for (i = 0; i < node_catalog.count; i++) {
 		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
 		const int kind = e->name_len == 4u && !memcmp(e->name, "kind", 4u);
@@ -39214,15 +39325,15 @@ static size_t duplicates_said(char *reply, size_t cap)
 	size_t media = 0, printed = 0, copies = 0, i, groups = 0;
 	uint64_t bytes = 0;
 
+	if (duplicates_mode() != DUPLICATES_OFF && !duplicates_take(DUPLICATES_ASKED_MS))
+		return (size_t)snprintf(reply, cap, "error no memory\n");
 	duplicates_printed(&media, &printed);
-	if (duplicates_mode() != DUPLICATES_OFF) {
-		if (!duplicates_find(1))
-			return (size_t)snprintf(reply, cap, "error no memory\n");
-		groups = dups.groups;
-		for (i = 0; i < dups.n; i++)
-			if (dups.group[i] != i) {
+	if (dups.on) {
+		groups = dups.ix.groups;
+		for (i = 0; i < dups.ix.n; i++)
+			if (dups.ix.group[i] != i) {
 				copies++;
-				bytes += dups.files[i].bytes;
+				bytes += dups.ix.files[i].bytes;
 			}
 	}
 	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu %zu %llu\n", media, printed,
@@ -39240,7 +39351,7 @@ static const char *duplicates_how(size_t row)
 {
 	static const char *const how[] = { "", "recording", "sound", "", "looks", "", "", "" };
 
-	return how[dups.how[dups.rows[row]] & 7u];
+	return how[dups.ix.how[dups.rows[row]] & 7u];
 }
 
 /* THE ROW-TH COPY, as a person compares two: the one source of `list
@@ -39256,8 +39367,8 @@ static void duplicates_copy_of(size_t row, struct duplicates_copy *c)
 {
 	fzn_node_file_status_t st;
 
-	c->f = &dups.files[dups.rows[row]];
-	c->trump = &dups.files[dups.group[dups.rows[row]]];
+	c->f = &dups.ix.files[dups.rows[row]];
+	c->trump = &dups.ix.files[dups.ix.group[dups.rows[row]]];
 	c->how = duplicates_how(row);
 	c->here = fzn_node_files_status(&files, c->f->root, &st) == FZN_NODE_FILES_OK && st.whole;
 	c->holders = duplicates_holders(c->f->root);
@@ -39365,17 +39476,16 @@ static size_t duplicates_keep(const uint8_t *at, size_t left, int set, char *rep
 	} else if (left) {
 		return (size_t)snprintf(reply, cap, "malformed remove duplicates kept ROOT\n");
 	}
-	if (!duplicates_find(1))
+	if (!duplicates_take(DUPLICATES_ASKED_MS) || !duplicates_rows())
 		return (size_t)snprintf(reply, cap, "error no memory\n");
-	for (i = 0; i < dups.n && memcmp(dups.files[i].root, root, FZN_PUBKEY_LEN); i++)
-		;
-	if (i == dups.n)
+	i = fzn_duplicates_index_at(&dups.ix, root);
+	if (i == SIZE_MAX || dups.ix.files[i].kind == FZN_DUPLICATES_OTHER)
 		return (size_t)snprintf(reply, cap, "error that file is in no group of duplicates\n");
 	catalog_hushed = 1;
 	/* ONE WORD A GROUP from this host: the others' taken back first. */
-	for (k = 0; set && k < dups.n; k++)
-		if (k != i && dups.group[k] == dups.group[i])
-			(void)duplicates_unsay(dups.files[k].root, "kept");
+	for (k = 0; set && k < dups.ix.n; k++)
+		if (k != i && dups.ix.group[k] == dups.ix.group[i])
+			(void)duplicates_unsay(dups.ix.files[k].root, "kept");
 	(void)duplicates_unsay(root, "kept");
 	if (set && !catalog_put_as(root, "kept", word, 4u, FZN_CATALOG_CAP_NONE)) {
 		catalog_hushed = 0;
@@ -39417,7 +39527,7 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 		if (duplicates_mode() == DUPLICATES_OFF)
 			return from ? (size_t)snprintf(reply, cap, "malformed past the last copy\n")
 			            : (size_t)snprintf(reply, cap, "ok 0 0\n");
-		if (!duplicates_find(1))
+		if (!duplicates_take(DUPLICATES_ASKED_MS) || !duplicates_rows())
 			return (size_t)snprintf(reply, cap, "error no memory\n");
 		return duplicates_copies(from, reply, cap);
 	}
@@ -39425,15 +39535,15 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 	if (duplicates_mode() == DUPLICATES_OFF)
 		return from ? (size_t)snprintf(reply, cap, "malformed past the last group\n")
 		            : (size_t)snprintf(reply, cap, "ok 0 0\n");
-	if (!duplicates_find(1))
+	if (!duplicates_take(DUPLICATES_ASKED_MS) || !duplicates_rows())
 		return (size_t)snprintf(reply, cap, "error no memory\n");
-	if (from > dups.groups)
+	if (from > dups.ix.groups)
 		return (size_t)snprintf(reply, cap, "malformed past the last group\n");
-	n = (size_t)snprintf(reply, cap, "ok %zu %zu", dups.groups, from);
+	n = (size_t)snprintf(reply, cap, "ok %zu %zu", dups.ix.groups, from);
 	/* AS MANY GROUPS FROM THE FROMTH AS THE REPLY HOLDS WHOLE. */
 	for (i = 0; i < dups.rows_n && n < cap; i++) {
 		const size_t f = dups.rows[i];
-		const int first = dups.group[f] == f;
+		const int first = dups.ix.group[f] == f;
 		char hex[2u * FZN_PUBKEY_LEN + 1u];
 		size_t end = i + 1u, need, k;
 
@@ -39441,14 +39551,14 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 			continue;
 		if (group++ < from)
 			continue;
-		while (end < dups.rows_n && dups.group[dups.rows[end]] == f)
+		while (end < dups.rows_n && dups.ix.group[dups.rows[end]] == f)
 			end++;
 		need = 1u + strlen(duplicates_how(i + 1u < end ? i + 1u : i)) + (end - i) * (1u + 2u * FZN_PUBKEY_LEN);
 		if (n + need + 2u > cap || shown == DUPLICATES_PER_CALL)
 			break;
 		n += (size_t)snprintf(reply + n, cap - n, " %s", duplicates_how(i + 1u < end ? i + 1u : i));
 		for (k = i; k < end; k++) {
-			hex_of(dups.files[dups.rows[k]].root, FZN_PUBKEY_LEN, hex);
+			hex_of(dups.ix.files[dups.rows[k]].root, FZN_PUBKEY_LEN, hex);
 			n += (size_t)snprintf(reply + n, cap - n, ",%s", hex);
 		}
 		shown++;
@@ -39488,6 +39598,16 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 
 static void duplicates_tick(void)
 {
+}
+
+static int duplicates_behind(void)
+{
+	return 0;
+}
+
+static int duplicates_filling(void)
+{
+	return 0;
 }
 
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
@@ -39742,6 +39862,7 @@ static void put_tick(void)
 	fzn_node_file_ref_write(&ref, e->ref);
 	if (node_apply.store)
 		(void)fzn_node_file_ref_keep(node_apply.store, e->ref);
+	dups_refs_came = 1;
 	put_end(e, PUT_DONE, NULL, FZN_NODE_FILES_OK, &ref);
 	fzn_wipe(&ref, sizeof(ref));
 }
@@ -40907,6 +41028,9 @@ static void keep_tick(void)
 	 * pass while the catalogue is walked. */
 	if (!due && !look && !keep_pressing())
 		return;
+	/* WHICH COPIES ANOTHER TRUMPS IS NOT KNOWN YET, sec 2206: one fetched now might only be removed. */
+	if (duplicates_filling())
+		return;
 	kept_copies.look = 0;
 	if (due) {
 		kept_copies.next = now + KEEP_EVERY_S;
@@ -41135,13 +41259,13 @@ static size_t jobs_said(char *out, size_t cap)
 	}
 	/* REMOVING: copies another trumps, held here, waiting for the pass. */
 	mode = duplicates_mode();
-	if (mode != DUPLICATES_OFF && duplicates_find(0)) {
+	if (mode != DUPLICATES_OFF && dups.on) {
 		size_t waiting = 0;
 
-		for (i = 0; i < dups.n; i++)
-			waiting += dups.group[i] != i
-			           && (mode == DUPLICATES_REMOVE || dups.files[dups.group[i]].kept == 2)
-			           && fzn_node_files_status(&files, dups.files[i].root, &st) == FZN_NODE_FILES_OK && st.whole;
+		for (i = 0; i < dups.ix.n; i++)
+			waiting += dups.ix.group[i] != i
+			           && (mode == DUPLICATES_REMOVE || dups.ix.files[dups.ix.group[i]].kept == 2)
+			           && fzn_node_files_status(&files, dups.ix.files[i].root, &st) == FZN_NODE_FILES_OK && st.whole;
 		if (waiting)
 			at = jobs_line(out, cap, at, "removing", 0u, waiting, "files", 0u,
 			               "removing copies another copy trumps");
@@ -41445,6 +41569,7 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	 * report, sec 650. */
 	if (unhex_n(w, w_len, ref, sizeof(ref))) {
 		(void)fzn_node_file_ref_keep(node_apply.store, ref);
+		dups_refs_came = 1;
 	} else if ((request->parsed == FZN_VERB_FETCH
 	            || (request->parsed == FZN_VERB_GET && left > 0u
 	                && !(left >= 6u && memcmp(at, " check", 6u) == 0 && (left == 6u || at[6] == ' '))))
@@ -41524,8 +41649,10 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	/* A PUT'S ANSWER, `ok REF TIER`. */
 	if (request->parsed == FZN_VERB_PUT && n > 3u + 2u * FZN_NODE_FILE_REF_LEN
 	    && memcmp(reply, "ok ", 3u) == 0
-	    && unhex_n((const uint8_t *)reply + 3, 2u * FZN_NODE_FILE_REF_LEN, ref, sizeof(ref)))
+	    && unhex_n((const uint8_t *)reply + 3, 2u * FZN_NODE_FILE_REF_LEN, ref, sizeof(ref))) {
 		(void)fzn_node_file_ref_keep(node_apply.store, ref);
+		dups_refs_came = 1;
+	}
 	return n;
 }
 
@@ -41586,6 +41713,7 @@ static int file_refs_take(const uint8_t *request, const uint8_t *reply, size_t l
 		if (!fzn_node_file_ref_get(node_apply.store, r, held) && fzn_node_file_ref_keep(node_apply.store, r)) {
 			file_refs_taken++;
 			file_refs_came = 1;
+			dups_refs_came = 1;
 		}
 	}
 	fzn_wipe(held, sizeof(held));
@@ -44942,7 +45070,7 @@ static int local_files_lists(int fd, const uint8_t *msg, size_t len)
 			return local_binary_status(fd, from ? FZN_STATUS_ERROR : FZN_STATUS_OK,
 			                           from ? "past the last" : NULL),
 			       0;
-		if (!duplicates_find(1))
+		if (!duplicates_take(DUPLICATES_ASKED_MS) || !duplicates_rows())
 			return local_binary_status(fd, FZN_STATUS_ERROR, "no memory"), 0;
 		if (copies) {
 			if (from > dups.rows_n)
@@ -44969,7 +45097,7 @@ static int local_files_lists(int fd, const uint8_t *msg, size_t len)
 			}
 			return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 		}
-		if (from > dups.groups)
+		if (from > dups.ix.groups)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "past the last group"), 0;
 		/* EVERY GROUP FROM THE FROM-TH, a row a copy, its trump first. */
 		for (i = 0; i < dups.rows_n; i++) {
@@ -44977,14 +45105,14 @@ static int local_files_lists(int fd, const uint8_t *msg, size_t len)
 			size_t end = i + 1u, k;
 			const char *how;
 
-			if (dups.group[f] != f || group++ < from)
+			if (dups.ix.group[f] != f || group++ < from)
 				continue;
-			while (end < dups.rows_n && dups.group[dups.rows[end]] == f)
+			while (end < dups.rows_n && dups.ix.group[dups.rows[end]] == f)
 				end++;
 			how = duplicates_how(i + 1u < end ? i + 1u : i);
 			for (k = i; k < end; k++) {
 				if (fzn_files_local_dup_member_build(row, sizeof(row), (uint8_t)(k == i), (const uint8_t *)how,
-				                                     (uint32_t)strlen(how), dups.files[dups.rows[k]].root,
+				                                     (uint32_t)strlen(how), dups.ix.files[dups.rows[k]].root,
 				                                     &row_len)
 				            != SITU_OK
 				    || fzn_files_local_message_build_dup_member(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row,
@@ -44999,6 +45127,46 @@ static int local_files_lists(int fd, const uint8_t *msg, size_t len)
 	}
 #endif
 	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+}
+
+/* WHAT CHANGED IN A LIST SINCE IT WAS READ, sec 2206: what is held, what is on its way and whose
+ * claims count looked at first, as no claim says those. */
+static int local_library_since(int fd, struct library_files *lf, const uint8_t *msg, size_t len)
+{
+	static uint64_t epoch;
+	static fzn_library_arriving_t *coming;
+	static size_t coming_cap;
+	static uint8_t (*held)[FZN_BLOB_HASH_LEN];
+	static size_t held_cap;
+	size_t n = 0, i;
+
+	/* WHEN THIS RUN WAS FIRST ASKED, which no other was. */
+	if (!epoch)
+		epoch = wall_ms() * 4096u + ((uint64_t)getpid() & 4095u);
+	holders_looked_at();
+	if (fzn_node_files_list(&files, NULL, 0u, &n) == FZN_NODE_FILES_OK
+	    && heap_room((void **)&held, &held_cap, n ? n : 1u, sizeof(*held))
+	    && fzn_node_files_list(&files, held, held_cap, &n) == FZN_NODE_FILES_OK && n <= held_cap)
+		fzn_library_log_held(&library_changes, (const uint8_t (*)[FZN_BLOB_HASH_LEN])held, n);
+	else
+		fzn_library_log_forget(&library_changes);
+	if (heap_room((void **)&coming, &coming_cap, lf->n ? lf->n : 1u, sizeof(*coming))) {
+		for (i = 0; i < lf->n; i++) {
+			fzn_node_file_status_t st;
+
+			memcpy(coming[i].root, lf->wanted[i], FZN_BLOB_HASH_LEN);
+			coming[i].permille = fzn_node_files_status(&files, lf->wanted[i], &st) == FZN_NODE_FILES_OK && st.total
+			                             ? (uint16_t)(st.held * 1000u / st.total)
+			                             : 0u;
+		}
+		fzn_library_log_arriving(&library_changes, coming, lf->n);
+	} else {
+		fzn_library_log_forget(&library_changes);
+	}
+	(void)duplicates_take(DUPLICATES_ASKED_MS);
+	(void)fzn_node_library_since(&node_catalog, contact_id->pubkey, library_file, lf, &library_changes, epoch,
+	                             duplicates_number(), msg, len, local_put, &fd);
+	return 0;
 }
 
 static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
@@ -45049,6 +45217,8 @@ static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no files"), 0;
 	index_catalog();
 	library_wanted(&lf);
+	if (len >= 2u && msg[1] == FZN_FILES_LOCAL_OP_LIBRARY_SINCE)
+		return local_library_since(fd, &lf, msg, len);
 	(void)fzn_node_library_binary(&node_catalog, contact_id->pubkey, library_file, &lf, msg, len,
 	                              local_put, &fd);
 	return 0;
@@ -74753,7 +74923,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((round_step && !round_pending && !step_held)
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
-			                                                                     || put_running() || keep_pressing()
+			                                                                     || put_running() || keep_pressing() || duplicates_behind()
 			                                                                     || export_running() || again_running() || letting_go
 			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending() || messages_letgo_pending()

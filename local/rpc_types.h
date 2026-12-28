@@ -1285,6 +1285,19 @@ typedef struct fzn_rpc_photo_list {
 	size_t count;
 } fzn_rpc_photo_list_t;
 
+/* HOW FAR A LIST HAS BEEN READ, sec 2206: fzn_rpc_library_since's. */
+typedef struct fzn_rpc_since {
+	uint64_t epoch, seq;
+	uint64_t groups;
+	int whole, every;
+} fzn_rpc_since_t;
+
+/* Files a list has no more. */
+typedef struct fzn_rpc_gone {
+	uint8_t (*roots)[FZN_RPC_BLOB_HASH_LEN];
+	size_t count, room;
+} fzn_rpc_gone_t;
+
 /* The most files any listing can have -- one per claim at most, so the claim
  * store's bound (FZN_RPC_LIBRARY_MAX, asserted equal in library_service.c). What
  * a client gathers its pages into. */

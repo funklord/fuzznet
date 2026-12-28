@@ -33,6 +33,7 @@
 #include <stdint.h>
 
 #include "catalog.h"
+#include "library_log.h"
 
 #define FZN_NODE_LIBRARY_NAME_MAX 255u
 #define FZN_NODE_LIBRARY_KIND_MAX 64u
@@ -83,6 +84,15 @@ typedef int (*fzn_node_library_put_t)(void *ctx, const uint8_t *msg, size_t len)
 int fzn_node_library_binary(const fzn_node_catalog_t *cat, const uint8_t *host,
                             fzn_node_library_file_t file, void *file_ctx, const uint8_t *msg,
                             size_t len, fzn_node_library_put_t put, void *put_ctx);
+
+/* WHAT CHANGED IN A LIST SINCE IT WAS READ, sec 2206: answers MSG, a
+ * FZN_CMD_FILES `library_since`, from `log` -- a row a file that changed,
+ * or that it is gone, and how far that goes; every row where the asker
+ * read it from another run of the node than `epoch`, or too long ago.
+ * `groups` is the duplicates' number, handed on. */
+int fzn_node_library_since(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_node_library_file_t file,
+                           void *file_ctx, fzn_library_log_t *log, uint64_t epoch, uint64_t groups, const uint8_t *msg,
+                           size_t len, fzn_node_library_put_t put, void *put_ctx);
 
 /* WHERE ONE FILE STANDS HERE, sec 1203, as `get file ROOT` says it:
  * catalogued or not, so a note's attachment is asked after too. */

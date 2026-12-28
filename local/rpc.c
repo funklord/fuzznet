@@ -242,6 +242,11 @@ void fzn_rpc_photo_list_release(fzn_rpc_photo_list_t *v) {
 	memset(v, 0, sizeof *v);
 }
 
+void fzn_rpc_gone_release(fzn_rpc_gone_t *v) {
+	free(v->roots);
+	memset(v, 0, sizeof *v);
+}
+
 static int unreadable(fzn_rpc_t *c) {
 	c->unreadable = 1;
 	return fail(c, FZN_RPC_ERR_MALFORMED, "the daemon's answer did not parse");
@@ -8596,11 +8601,51 @@ int fzn_rpc_library_detail(fzn_rpc_t *c, fzn_rpc_library_list_all_t *list, size_
 	return node_library_fill(c, list->entries + from, count, 1);
 }
 
+/* WHAT CHANGED SINCE, sec 2206: beside a list's rows, the files it has no
+ * more and how far the answer goes. */
+struct since_answer {
+	fzn_rpc_since_t at;
+	fzn_rpc_gone_t *gone;
+	int stated;
+};
+
+/* The message `v` where it is one of those: 1 taken, 0 another, -1 one that
+ * will not do, -2 no room for it. */
+static int since_each(fzn_rpc_t *c, struct since_answer *s, situ_view_t v) {
+	situ_view_t b;
+	if (fzn_files_local_message_op_get(v) == FZN_FILES_LOCAL_OP_LIBRARY_GONE) {
+		if (s->stated || fzn_files_local_message_body_library_gone_view(v, &b) != SITU_OK) return -1;
+		if (room_for(c, &s->gone->roots, &s->gone->room, s->gone->count + 1, sizeof *s->gone->roots) != FZN_RPC_OK)
+			return -2;
+		memcpy(s->gone->roots[s->gone->count++], fzn_files_local_library_gone_root_ptr(b), 32);
+		return 1;
+	}
+	if (fzn_files_local_message_op_get(v) != FZN_FILES_LOCAL_OP_LIBRARY_STATE) return s->stated ? -1 : 0;
+	if (s->stated || fzn_files_local_message_body_library_state_view(v, &b) != SITU_OK) return -1;
+	s->at.epoch = fzn_files_local_library_state_epoch_get(b);
+	s->at.seq = fzn_files_local_library_state_seq_get(b);
+	s->at.groups = fzn_files_local_library_state_groups_get(b);
+	s->at.whole = fzn_files_local_library_state_whole_get(b);
+	s->at.every = 0;
+	s->stated = 1;
+	return 1;
+}
+
+static int since_ask(uint8_t *ask, size_t cap, unsigned list, const fzn_rpc_since_t *at) {
+	uint8_t body[24];
+	uint32_t body_len = 0, n = 0;
+	return fzn_files_local_library_since_build(body, sizeof body, (uint8_t)list, at->epoch, at->seq, &body_len) == SITU_OK
+	       && fzn_files_local_message_build_library_since(ask, (uint32_t)cap, (uint8_t)FZN_CMD_FILES, body, body_len, &n)
+	                  == SITU_OK
+	       ? (int)n : 0;
+}
+
 /* THE LIBRARY IN BINARY, sec 1174: a row a file, the join done on the
  * node, then a STATUS. */
 struct library_answer {
 	fzn_rpc_t *c;
 	fzn_rpc_library_list_all_t *out;
+	struct since_answer *since;
 	int bad, status_seen, no_room;
 	fzn_status_t code;
 	char why[FZN_STATUS_WHY_MAX + 1];
@@ -8624,8 +8669,17 @@ static void library_each(void *ctx, const uint8_t *msg, size_t len) {
 	}
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (a->status_seen || len > UINT32_MAX || fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
-	    || fzn_files_local_message_validate(v) != SITU_OK
-	    || fzn_files_local_message_op_get(v) != FZN_FILES_LOCAL_OP_LIBRARY_ROW
+	    || fzn_files_local_message_validate(v) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	if (a->since) {
+		const int took = since_each(a->c, a->since, v);
+		a->bad = took == -1;
+		a->no_room = took == -2;
+		if (took) return;
+	}
+	if (fzn_files_local_message_op_get(v) != FZN_FILES_LOCAL_OP_LIBRARY_ROW
 	    || fzn_files_local_message_body_library_row_view(v, &b) != SITU_OK) {
 		a->bad = 1;
 		return;
@@ -8655,22 +8709,34 @@ static void library_each(void *ctx, const uint8_t *msg, size_t len) {
 	all->count++;
 }
 
-/* THE LIBRARY'S ROWS IN BINARY into `out`: `*text` where the node reads none. */
-static int library_binary(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out, int *text) {
-	static const uint8_t ask[] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_LIBRARY };
+/* THE LIBRARY'S ROWS IN BINARY into `out`: `*text` where the node reads none.
+ * All of them, or with `since` what changed. */
+static int library_asked(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, fzn_rpc_library_list_all_t *out,
+                         struct since_answer *since, int *text) {
 	struct library_answer a;
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.out = out;
+	a.since = since;
 	out->count = 0;
-	const int rc = fzn_rpc_binary(c, ask, sizeof ask, library_each, &a, text);
+	const int rc = fzn_rpc_binary(c, ask, ask_len, library_each, &a, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
 	if (a.bad || !a.status_seen) return unreadable(c); /* the library cut short */
+	/* A NODE FROM BEFORE sec 2206 does not know the asking. */
+	if (since && a.code == FZN_STATUS_MALFORMED) {
+		*text = 1;
+		return FZN_RPC_OK;
+	}
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
-	return FZN_RPC_OK;
+	return since && !since->stated ? unreadable(c) : FZN_RPC_OK;
+}
+
+static int library_binary(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out, int *text) {
+	static const uint8_t ask[] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_LIBRARY };
+	return library_asked(c, ask, sizeof ask, out, NULL, text);
 }
 
 int fzn_rpc_library_list(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out) {
@@ -8679,6 +8745,32 @@ int fzn_rpc_library_list(fzn_rpc_t *c, fzn_rpc_library_list_all_t *out) {
 	if (!text) return rc;
 	out->count = 0;
 	return node_library_list(c, out);
+}
+
+/* A NODE FROM BEFORE gave the whole list. */
+static void since_every(fzn_rpc_since_t *at) {
+	memset(at, 0, sizeof *at);
+	at->whole = at->every = 1;
+}
+
+int fzn_rpc_library_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_library_list_all_t *out, fzn_rpc_gone_t *gone) {
+	uint8_t ask[32];
+	struct since_answer s;
+	int text = 0;
+	if (!at || !out || !gone) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put what changed");
+	memset(&s, 0, sizeof s);
+	s.gone = gone;
+	gone->count = 0;
+	const int n = since_ask(ask, sizeof ask, 0u, at);
+	if (!n) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "what changed could not be asked for");
+	int rc = library_asked(c, ask, (size_t)n, out, &s, &text);
+	if (!text) {
+		if (rc == FZN_RPC_OK) *at = s.at;
+		return rc;
+	}
+	rc = fzn_rpc_library_list(c, out);
+	if (rc == FZN_RPC_OK) since_every(at);
+	return rc;
 }
 
 /* ONE FILE'S ROW IN BINARY, sec 1190: the listing's row for `root`, then
@@ -8885,6 +8977,7 @@ struct media_answer {
 	fzn_rpc_t *c;
 	fzn_rpc_music_list_t *music;
 	fzn_rpc_photo_list_t *photos;
+	struct since_answer *since;
 	int bad, no_room, status_seen;
 	fzn_status_t code;
 	char why[FZN_STATUS_WHY_MAX + 1];
@@ -8918,6 +9011,12 @@ static void media_each(void *ctx, const uint8_t *msg, size_t len) {
 	    || fzn_files_local_message_validate(v) != SITU_OK) {
 		a->bad = 1;
 		return;
+	}
+	if (a->since) {
+		const int took = since_each(a->c, a->since, v);
+		a->bad = took == -1;
+		a->no_room = took == -2;
+		if (took) return;
 	}
 	if (a->music) {
 		fzn_rpc_music_list_t *all = a->music;
@@ -9000,25 +9099,40 @@ static void media_each(void *ctx, const uint8_t *msg, size_t len) {
 #undef WORDS
 }
 
-static int media_ask(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, fzn_rpc_music_list_t *music,
-                     fzn_rpc_photo_list_t *photos) {
+/* `old`, where given, set for a node that reads no such request. */
+static int media_asked(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, fzn_rpc_music_list_t *music,
+                       fzn_rpc_photo_list_t *photos, struct since_answer *since, int *old) {
 	struct media_answer a;
 	int text = 0;
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.music = music;
 	a.photos = photos;
+	a.since = since;
 	const int rc = fzn_rpc_binary(c, ask, ask_len, media_each, &a, &text);
+	if (text && old) {
+		*old = 1;
+		return rc;
+	}
 	if (text) return fail(c, FZN_RPC_ERR_MALFORMED, "this node keeps no music or photo catalogue");
 	if (rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
 	if (!a.status_seen || a.bad) return unreadable(c);
+	if (old && a.code == FZN_STATUS_MALFORMED) {
+		*old = 1;
+		return FZN_RPC_OK;
+	}
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
 		               : a.code == FZN_STATUS_MALFORMED ? FZN_RPC_ERR_MALFORMED
 		                                                : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
-	return FZN_RPC_OK;
+	return since && !since->stated ? unreadable(c) : FZN_RPC_OK;
+}
+
+static int media_ask(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, fzn_rpc_music_list_t *music,
+                     fzn_rpc_photo_list_t *photos) {
+	return media_asked(c, ask, ask_len, music, photos, NULL, NULL);
 }
 
 static int media_list(fzn_rpc_t *c, uint8_t op, fzn_rpc_music_list_t *music, fzn_rpc_photo_list_t *photos) {
@@ -9042,6 +9156,27 @@ int fzn_rpc_music_one(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], f
 int fzn_rpc_photo_list(fzn_rpc_t *c, fzn_rpc_photo_list_t *out) {
 	out->count = 0;
 	return media_list(c, FZN_FILES_LOCAL_OP_PHOTOS, NULL, out);
+}
+
+int fzn_rpc_photo_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_photo_list_t *out, fzn_rpc_gone_t *gone) {
+	uint8_t ask[32];
+	struct since_answer s;
+	int old = 0;
+	if (!at || !out || !gone) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put what changed");
+	memset(&s, 0, sizeof s);
+	s.gone = gone;
+	gone->count = 0;
+	out->count = 0;
+	const int n = since_ask(ask, sizeof ask, 1u, at);
+	if (!n) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "what changed could not be asked for");
+	int rc = media_asked(c, ask, (size_t)n, NULL, out, &s, &old);
+	if (!old) {
+		if (rc == FZN_RPC_OK) *at = s.at;
+		return rc;
+	}
+	rc = fzn_rpc_photo_list(c, out);
+	if (rc == FZN_RPC_OK) since_every(at);
+	return rc;
 }
 
 int fzn_rpc_library_read_tags(fzn_rpc_t *c, uint32_t from, uint32_t *next, uint32_t *total, uint32_t *asserted) {

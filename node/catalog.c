@@ -218,6 +218,8 @@ fzn_node_catalog_err_t fzn_node_catalog_take_at(fzn_node_catalog_t *c, const uin
 		c->count++;
 	}
 	c->changed++;
+	if (c->touched)
+		c->touched(e->entity, e->name, e->name_len);
 	e->seq = seq;
 	e->when_ms = when_ms;
 	if (kind == FZN_CATALOG_RETRACT_KIND) {

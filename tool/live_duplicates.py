@@ -42,12 +42,12 @@ library does:
        other picture -- and keeps every trump and every file in no group;
        `list duplicates` then finds none, and the host says why it removed
 
-And, a run of its own of a faults build with FZN_TUNE_DUPLICATES_ANY_SLOW=1:
+And, a run of its own of a faults build with FZN_TUNE_DUPLICATES_GAP_MS=5000:
 
-    h  after a and b, each finding taken for a slow one, whose groups the
-       passes use for a minute: the JPEG is kept by a person's word and
-       duplicates set to be removed, and the PNG goes, not the JPEG, though
-       the groups in hand still say the PNG trumps (sec 2184)
+    h  after a and b, what has changed read only each 5 s: the JPEG is kept
+       by a person's word and duplicates set to be removed, and the PNG
+       goes, not the JPEG, though the groups in hand still say the PNG
+       trumps (sec 2184, 2206)
 
 BOUNDED FROM INSIDE as live_sound.py is, whose daemon handling and tune this
 reuses: one deadline, the daemon in its own process group, checked gone.
@@ -218,8 +218,8 @@ def main(argv):
 				raise failed("b: another picture or tune was grouped: %r" % got)
 			print("livecheck: b: the PNG trumps its JPEG, and a lossless copy the MP3")
 
-			# h: GROUPS OF BEFORE A WORD, alone: as a library slow to go through.
-			if os.environ.get("FZN_TUNE_DUPLICATES_ANY_SLOW") == "1":
+			# h: GROUPS OF BEFORE A WORD, alone.
+			if os.environ.get("FZN_TUNE_DUPLICATES_GAP_MS"):
 				def whole(root):
 					try:
 						os.unlink(made("out-h"))

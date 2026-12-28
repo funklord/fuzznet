@@ -464,8 +464,9 @@ static uint8_t (*tune_videos(const fzn_node_catalog_t *cat, size_t *n))[32]
 	return roots;
 }
 
-/* Every file that is music, or every photograph, a row each, then ok. */
-static int answer_media(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_node_library_file_t file,
+/* Every file that is music, or every photograph, a row each: 0 where they
+ * would not list. */
+static int media_rows(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_node_library_file_t file,
                         void *file_ctx, unsigned op, struct rows *w)
 {
 	fzn_catalog_assertion_t *set = NULL;
@@ -504,9 +505,122 @@ static int answer_media(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_
 	}
 	free(set);
 	free(videos);
-	if (!ok)
+	return ok;
+}
+
+static int answer_media(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_node_library_file_t file,
+                        void *file_ctx, unsigned op, struct rows *w)
+{
+	if (!media_rows(cat, host, file, file_ctx, op, w))
 		return status(w->put, w->ctx, FZN_STATUS_ERROR, "the catalogue did not list");
 	return status(w->put, w->ctx, FZN_STATUS_OK, NULL);
+}
+
+/* ---- what changed since a list was read, sec 2206 ------------------------ */
+
+struct since {
+	const fzn_node_catalog_t *cat;
+	const uint8_t *host;
+	fzn_node_library_file_t file;
+	void *file_ctx;
+	unsigned op; /* the list's, 0 for the library */
+	fzn_catalog_assertion_t *set;
+	size_t cap, n_videos;
+	uint8_t (*videos)[32]; /* a photograph's, read at the first file that changed */
+	int looked, ok;
+	struct rows *w;
+};
+
+/* ONE THAT CHANGED: its row, or that the list has it no more. */
+static int since_one(void *ctx, const uint8_t root[32])
+{
+	struct since *s = ctx;
+	fzn_node_library_row_t row;
+	size_t n = fzn_node_catalog_count_of(s->cat, root), k;
+	int live = 0, made = 0;
+	uint8_t gone[64];
+	uint32_t len = 0;
+
+	if (n > s->cap) {
+		fzn_catalog_assertion_t *more = realloc(s->set, n * sizeof(*more));
+
+		if (!more)
+			return s->ok = 0;
+		s->set = more;
+		s->cap = n;
+	}
+	if (s->op == FZN_FILES_LOCAL_OP_PHOTOS && !s->looked) {
+		s->looked = 1;
+		s->videos = tune_videos(s->cat, &s->n_videos);
+	}
+	n = n ? fzn_node_catalog_assertions(s->cat, root, s->set, n) : 0u;
+	for (k = 0; k < n && !live; k++)
+		live = s->set[k].live != 0;
+	if (live && !(s->n_videos && bsearch(root, s->videos, s->n_videos, sizeof(*s->videos), root_order))) {
+		row_of(s->set, n, root, s->host, s->file, s->file_ctx, &row);
+		if (s->op) {
+			made = media_row(s->set, n, &row, s->op, s->w);
+		} else {
+			row_one(s->w, &row);
+			made = s->w->ok ? 1 : -1;
+		}
+	}
+	if (made)
+		return s->ok = made > 0;
+	return s->ok = fzn_files_local_message_build_library_gone(gone, sizeof(gone), (uint8_t)FZN_CMD_FILES, root, 32u, &len)
+	                       == SITU_OK
+	               && s->w->put(s->w->ctx, gone, len);
+}
+
+int fzn_node_library_since(const fzn_node_catalog_t *cat, const uint8_t *host, fzn_node_library_file_t file,
+                           void *file_ctx, fzn_library_log_t *log, uint64_t epoch, uint64_t groups, const uint8_t *msg,
+                           size_t len, fzn_node_library_put_t put, void *put_ctx)
+{
+	static const unsigned ops[] = { 0u, FZN_FILES_LOCAL_OP_PHOTOS, FZN_FILES_LOCAL_OP_MUSIC };
+	situ_msg_t m;
+	situ_view_t v, b;
+	struct rows w = { put, put_ctx, 1 };
+	struct since s;
+	uint8_t state[32], out[40];
+	uint32_t state_len = 0, out_len = 0;
+	uint64_t at;
+	int whole = 0;
+
+	if (!put)
+		return 0;
+	if (!cat || !host || !log || !msg || len > UINT32_MAX)
+		return status(put, put_ctx, FZN_STATUS_ERROR, "no library here");
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK
+	    || fzn_files_local_message_op_get(v) != FZN_FILES_LOCAL_OP_LIBRARY_SINCE
+	    || fzn_files_local_message_body_library_since_view(v, &b) != SITU_OK)
+		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a library request");
+	memset(&s, 0, sizeof(s));
+	s.cat = cat;
+	s.host = host;
+	s.file = file;
+	s.file_ctx = file_ctx;
+	s.op = ops[fzn_files_local_library_since_list_get(b)];
+	s.ok = 1;
+	s.w = &w;
+	at = fzn_library_log_at(log);
+	/* OF ANOTHER RUN OF THIS NODE, or further back than is kept: every row. */
+	if (fzn_files_local_library_since_epoch_get(b) != epoch
+	    || !fzn_library_log_since(log, fzn_files_local_library_since_seq_get(b), since_one, &s)) {
+		whole = 1;
+		s.ok = s.op ? media_rows(cat, host, file, file_ctx, s.op, &w)
+		            : fzn_node_library_each(cat, host, file, file_ctx, row_one, &w);
+	}
+	free(s.set);
+	free(s.videos);
+	if (!w.ok)
+		return 0;
+	if (!s.ok || fzn_files_local_library_state_build(state, sizeof(state), epoch, at, (uint8_t)whole, groups, &state_len) != SITU_OK
+	    || fzn_files_local_message_build_library_state(out, sizeof(out), (uint8_t)FZN_CMD_FILES, state, state_len, &out_len)
+	               != SITU_OK)
+		return status(put, put_ctx, FZN_STATUS_ERROR, "the library did not list");
+	return put(put_ctx, out, out_len) && status(put, put_ctx, FZN_STATUS_OK, NULL);
 }
 
 /* ONE FILE'S MUSIC ROW, sec 1725: what the music catalogue lists for one
