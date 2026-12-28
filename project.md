@@ -109199,6 +109199,14 @@ sec 523 promises they do not. `stored_again` is now the one way a row is saved w
 goes has the last that stays put in its place, so its own chunk is written and not all after it. A
 row erased is some four writes, so a step erases 48, not 256.
 
+**One line deleted, and lines that fade**, went through the whole month in one step too, 25 us an
+item: 75 ms at 3000 lines a month, and for a fade twice for each 256 lines. Both now go by the same
+parts (`line_items`, `faded`), and a fade erases 48 rows a step. A line deleted is let go before its
+items are looked for, so nothing gives one back meanwhile. A line that fades is let go last, so
+that a cut leaves it to be found again; another host whose own has not faded could have given the
+item back between two parts, to be handed on for good. While the lines of a pass are on their way
+out, a copy of one is refused (`fading_now`).
+
 **Rejected:** *the floor raised past a line never settled* -- it is what is still owed. *A list of
 owed lines instead* (sec 1989 has one, for everyone's listing) -- a second truth to keep in step for
 four questions, where a bit that is wrong the safe way costs a chunk read. *A hash of ids in memory*
@@ -109231,13 +109239,16 @@ an upgrade's step bounded), `test_owed_against_every_line` (1500 chances, each a
 line's own state), `test_what_is_owed`, `test_edits_go_with_their_line`,
 `test_a_line_cut_at_every_save` (found by its id too); node `messages_test`
 (`test_a_start_notes_keys_in_steps`); `buckets_test` (a sweep in parts, cut at every save);
-`persist_file_test`. The hosts together: `tool/live_letgo.py`, `tool/live_face_carries.py`.
+`persist_file_test`; `test_items_go_in_parts` (no step judges more than its part, the other host
+giving its copies between every two). The hosts together: `tool/live_letgo.py`, `tool/live_face_carries.py`.
 Sabotage: `messages-passed-not-shifted`,
 `messages-passed-part-kept`, `messages-owed-walk-without-end`, `messages-upgrade-looks-at-none`,
 `messages-line-by-id-walked-for`, `messages-old-mark-not-renewed`, `messages-cut-line-left-unmarked`,
 `edit-let-go-rewritten`, `messages-start-reads-from-the-base`, `messages-start-notes-no-keys`,
 `sweep-part-loses-what-stays`, `sweep-part-digest-kept`, `sweep-part-cut-goes-on`,
-`persist-removed-row-listed`, `persist-row-saved-again-stays-gone`.
+`persist-removed-row-listed`, `persist-row-saved-again-stays-gone`, `letgo-line-items-in-one`,
+`letgo-line-aside-items-stay`, `letgo-line-part-done-early`, `fade-copy-taken-between-parts`,
+`fade-rows-in-one-step`.
 
 **Left:**
 
@@ -109252,7 +109263,5 @@ Sabotage: `messages-passed-not-shifted`,
 - **A start** before its first answer: every record of the journal's 60 days is read and its hash
   checked (`fzn_node_journal_follow_stream`), then the names of all rows read and sorted. Both grow
   with what is held. A checked place kept across starts would end the first.
-- **One line deleted, and lines that fade**, still judge every item of that line's month in one go,
-  25 us an item: 75 ms at 3000 lines a month. The item's id could be worked out from the line instead.
 - A line named by its shared id in a group, and the edits of a line taken back, are looked for from
   the newest. Filed lines settle 16 a round, so a large import takes days to be weighed.

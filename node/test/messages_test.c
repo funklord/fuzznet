@@ -2490,7 +2490,8 @@ static void test_a_line_that_named_this_user_let_go(void)
 	static const uint8_t *user = me;
 	uint8_t group[FZN_PUBKEY_LEN];
 	fzn_message_term_t t = { 0 };
-	size_t gone = 0;
+	size_t gone = 0, went = 0;
+	int more = 1, piece;
 
 	setup();
 	device_up(&S, 0x66);
@@ -2514,7 +2515,10 @@ static void test_a_line_that_named_this_user_let_go(void)
 	      "a line deleted for this user still named them, or was unread");
 	CHECK(fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone) == 0 && !gone, "fixture: the term is known");
 	clock_ms += 86400000u + 60000u;
-	CHECK(fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone) == 0 && gone == 1u
+	/* IN PIECES, sec 2170, called again while it answers 1. */
+	for (piece = 0; piece < 100 && more; piece++, went += gone)
+		more = fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone);
+	CHECK(!more && went == 1u
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 1 0 ") && strstr(reply, ",1313")
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message unread") && strstr(reply, ",1,0"),
 	      "a line that faded away still named this user, or was unread");

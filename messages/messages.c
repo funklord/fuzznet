@@ -105,6 +105,8 @@ static int copy_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
                        const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, const fzn_message_part_t *p);
 static int is_act(uint32_t kind);
 static int fade_heard(const fzn_messages_t *m, const struct stored *s);
+static int fading_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN]);
 static int fading_floor_lower(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p);
 static int act_take(const fzn_messages_t *m, fzn_record_t rec, uint32_t *epoch);
 static int taken_back_items(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
@@ -5046,9 +5048,8 @@ fzn_messages_err_t fzn_messages_line_item(const fzn_messages_t *m,
 #define DUE_AGAIN_MS (60u * 60u * 1000u)
 #define DUE_FILE_AGAIN_MS (60u * 1000u)
 #define DUE_UNSENT_MS (7u * 24u * 60u * 60u * 1000u)
-/* A step's most: entries walked, , rows erased, or a month's
- * items judged. A row erased is some four writes, and at 256 a step held the loop a
- * quarter of a second (sec 2170). */
+/* A step's most: entries walked, rows erased, or a month's items judged. A row erased is
+ * some four writes, and at 256 a step held the loop a quarter of a second (sec 2170). */
 #define STEP_ENTRIES 4096u
 #define STEP_ERASED 48u
 #define STEP_ITEMS 256u
@@ -5654,7 +5655,7 @@ static int copy_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 	const cleared_t *by;
 	uint8_t signer[FZN_PUBKEY_LEN], act[32];
 
-	if (let_go_marked(m, contact, p->direction, p->id))
+	if (let_go_marked(m, contact, p->direction, p->id) || fading_now(m, contact, p->direction, p->id))
 		return 1;
 	if (!(by = cleared_by(m, contact, FZN_MESSAGE_PLACE_DEVICE, device, seq))) {
 		static const uint8_t untold[32];
@@ -5955,6 +5956,50 @@ static int row_erase(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	return stored_again(m, &s);
 }
 
+/* WHERE THE ITEMS OF ONE LINE LET GO have been looked for, across the steps, sec
+ * 2170: a month of three thousand was 75 ms of a loop's time, for one line. Gone at a
+ * restart, which begins the month again. What comes meanwhile is no copy of it: the line
+ * is let go already (`copy_let_go`). */
+static struct {
+	const fzn_persist_ops_t *store;
+	uint8_t contact[FZN_PUBKEY_LEN], direction, id[FZN_MESSAGE_ID_LEN];
+	uint64_t taken, part;
+	int to, aside;
+} line_walk;
+
+/* THE ITEMS OF `d`'S LINE set aside, or gone from both places, a part a call: 1 done, -1
+ * with more to do, 0 the store failed. */
+static int line_items(const fzn_messages_t *m, const due_t *d, struct judging *j)
+{
+	const int to = d->stage == DUE_SET_ASIDE ? FZN_MESSAGES_ITEMS_ASIDE : FZN_MESSAGES_ITEMS_AWAY;
+
+	if (line_walk.store != m->store || line_walk.to != to || line_walk.taken != d->taken
+	    || line_walk.direction != d->direction || memcmp(line_walk.contact, d->contact, FZN_PUBKEY_LEN) != 0
+	    || memcmp(line_walk.id, d->id, FZN_MESSAGE_ID_LEN) != 0) {
+		line_walk.store = m->store;
+		line_walk.to = to;
+		line_walk.taken = d->taken;
+		line_walk.direction = d->direction;
+		memcpy(line_walk.contact, d->contact, FZN_PUBKEY_LEN);
+		memcpy(line_walk.id, d->id, FZN_MESSAGE_ID_LEN);
+		line_walk.aside = 0;
+		line_walk.part = UINT64_MAX;
+	}
+	if (!sweep_part(m, d->contact, d->epoch, line_walk.aside, to, judge_line, j, &line_walk.part)) {
+		line_walk.store = NULL;
+		return 0;
+	}
+	if (line_walk.part)
+		return -1;
+	if (to == FZN_MESSAGES_ITEMS_AWAY && !line_walk.aside) {
+		line_walk.aside = 1;
+		line_walk.part = UINT64_MAX;
+		return -1;
+	}
+	line_walk.store = NULL;
+	return 1;
+}
+
 /* THE `k`TH'S LINE, whichever stage it is at. 1, or 0 where the store failed. */
 static int line_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now)
 {
@@ -5962,6 +6007,7 @@ static int line_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now
 	const uint64_t hold = m->hold_ms ? m->hold_ms : FZN_MESSAGES_HOLD_MS;
 	uint64_t i;
 	entry_t e;
+	int did;
 
 	/* LET GO BY THIS HOST'S CLEAR AND NOT YET SAID BY ITSELF (`copy_let_go`). */
 	if (!d->taken_back && memcmp(d->act, NOBODY, sizeof(d->act)) == 0) {
@@ -5979,16 +6025,14 @@ static int line_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now
 		return due_save(m, k, d);
 	}
 	if (d->stage == DUE_SET_ASIDE) {
-		if (!sweep(m, d->contact, d->epoch, 0, FZN_MESSAGES_ITEMS_ASIDE, judge_line, &j))
-			return 0;
+		if ((did = line_items(m, d, &j)) != 1)
+			return did != 0;
 		d->stage = DUE_HELD;
 		d->next = d->taken + hold;
 		return due_save(m, k, d);
 	}
 	if (!d->taken_back && entry_find(m, d->contact, d->direction, d->id, &i, &e)) {
-		const int did = row_erase(m, d->contact, &e);
-
-		if (!did)
+		if (!(did = row_erase(m, d->contact, &e)))
 			return 0;
 		if (did < 0) {
 			d->stage = DUE_ERASE;
@@ -5996,8 +6040,9 @@ static int line_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now
 			return due_save(m, k, d);
 		}
 	}
-	return sweep(m, d->contact, d->epoch, 0, FZN_MESSAGES_ITEMS_AWAY, judge_line, &j)
-	       && sweep(m, d->contact, d->epoch, 1, FZN_MESSAGES_ITEMS_AWAY, judge_line, &j) && due_drop(m, k);
+	if ((did = line_items(m, d, &j)) != 1)
+		return did != 0;
+	return due_drop(m, k);
 }
 
 static void walk_end(void)
@@ -6293,6 +6338,7 @@ fzn_messages_err_t fzn_messages_let_go_undo(const fzn_messages_t *m, const uint8
 		    || memcmp(d.signer, device, FZN_PUBKEY_LEN) != 0)
 			continue;
 		walk_end();
+		line_walk.store = NULL;
 		one = d.epoch;
 		if (d.what == DUE_LINE) {
 			/* LET GO BY ANOTHER DEVICE TOO: it stays so. */
@@ -6474,13 +6520,31 @@ static int fading_floor_lower(const fzn_messages_t *m, const uint8_t contact[FZN
 	return fading_save(m, contact, &f);
 }
 
-/* The lines this piece lets go. */
+/* THE LINES BEING LET GO, found together and gone on with over the calls: their items out
+ * of what is handed on, a month and a part of it at a time (sec 2170), then their rows.
+ * `key` in order, `at` as they lie in the index; good while `fade_walk` is on. */
 #define FADE_AT_ONCE 256u
 static struct {
 	uint8_t key[FADE_AT_ONCE][1u + FZN_MESSAGE_ID_LEN];
-	uint64_t at[FADE_AT_ONCE];
-	size_t n;
+	uint64_t at[FADE_AT_ONCE], part;
+	uint32_t months[FADE_AT_ONCE];
+	size_t n, n_months, month, erased;
+	int aside;
 } faded;
+
+/* WHETHER THE LINE IS ONE OF THOSE: its items are gone or going, and another host that has
+ * let it fade not yet may give one back before it is said let go here. */
+static int fading_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t key[1u + FZN_MESSAGE_ID_LEN];
+
+	if (!fade_walk.on || !faded.n || fade_walk.store != m->store || memcmp(fade_walk.contact, contact, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	key[0] = direction;
+	memcpy(key + 1u, id, FZN_MESSAGE_ID_LEN);
+	return bsearch(key, faded.key, faded.n, sizeof(faded.key[0]), let_order) != NULL;
+}
 
 static int judge_faded(void *ctx, const uint8_t id[32], const uint8_t *item, size_t len)
 {
@@ -6521,9 +6585,9 @@ int fzn_messages_fade(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 {
 	static uint8_t buf[STORED_MAX];
 	const uint64_t hold = m && m->hold_ms ? m->hold_ms : FZN_MESSAGES_HOLD_MS;
-	uint32_t months[FADE_AT_ONCE], shortest = UINT32_MAX;
+	uint32_t shortest = UINT32_MAX;
 	uint64_t now, count;
-	size_t i, k, looked, n_months = 0, had;
+	size_t i, k, looked, had;
 	fading_t f;
 	entry_t e;
 	stored_t s;
@@ -6565,8 +6629,13 @@ int fzn_messages_fade(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 		fade_walk.store = m->store;
 		memcpy(fade_walk.contact, contact, FZN_PUBKEY_LEN);
 		fade_walk.at = f.floor;
+		faded.n = 0;
 	}
-	faded.n = 0;
+	if (faded.n)
+		goto letting_go;
+	faded.n_months = faded.month = faded.erased = 0;
+	faded.aside = 0;
+	faded.part = UINT64_MAX;
 	count = count_of(m, contact);
 	for (looked = 0; fade_walk.at < count && looked < STEP_ENTRIES && faded.n < FADE_AT_ONCE; fade_walk.at++, looked++) {
 		uint64_t due;
@@ -6591,42 +6660,60 @@ int fzn_messages_fade(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 		faded.key[faded.n][0] = e.direction;
 		memcpy(faded.key[faded.n] + 1u, e.id, FZN_MESSAGE_ID_LEN);
 		faded.at[faded.n++] = fade_walk.at;
-		for (k = 0; k < n_months && months[k] != e.epoch; k++)
+		for (k = 0; k < faded.n_months && faded.months[k] != e.epoch; k++)
 			;
-		if (k == n_months)
-			months[n_months++] = e.epoch;
+		if (k == faded.n_months)
+			faded.months[faded.n_months++] = e.epoch;
 	}
+	if (!faded.n) {
+		if (fade_walk.at < count)
+			return 1;
+		f.floor = fade_walk.waiting ? fade_walk.first : fade_walk.at;
+		fade_walk.on = 0;
+		return fading_save(m, contact, &f) ? 0 : -1;
+	}
+	qsort(faded.key, faded.n, sizeof(faded.key[0]), let_order);
+letting_go:
 	/* OUT OF WHAT IS HANDED ON FIRST, then its words, then said let go: cut anywhere,
 	 * the next pass finds it still to do. */
-	if (faded.n > 1u)
-		qsort(faded.key, faded.n, sizeof(faded.key[0]), let_order);
-	for (k = 0; k < n_months; k++)
-		if (!sweep(m, contact, months[k], 0, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL)
-		    || !sweep(m, contact, months[k], 1, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL))
+	if (faded.month < faded.n_months) {
+		if (!sweep_part(m, contact, faded.months[faded.month], faded.aside, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL,
+		                &faded.part))
 			goto failed;
-	if (faded.n && !letgo_number_save(m, "lines", contact, 1u))
+		if (!faded.part) {
+			faded.part = UINT64_MAX;
+			faded.month += faded.aside != 0;
+			faded.aside = !faded.aside;
+		}
+		return 1;
+	}
+	if (!faded.erased && !letgo_number_save(m, "lines", contact, 1u))
 		goto failed;
-	for (i = 0; i < faded.n; i++) {
+	for (looked = 0; faded.erased < faded.n && looked < STEP_ERASED; faded.erased++, looked++) {
+		const uint64_t at = faded.at[faded.erased];
 		int did;
 
-		if (!index_entry(m, contact, faded.at[i], &e) || !(did = row_erase(m, contact, &e)))
+		if (!index_entry(m, contact, at, &e))
+			goto failed;
+		/* LET GO BY THE PERSON since it was found, which erases it. */
+		if (entry_let_go(m, contact, &e))
+			continue;
+		if (!(did = row_erase(m, contact, &e)))
 			goto failed;
 		if (did < 0) {
 			/* THE FILE IT SENT CANNOT GO YET: this line, at the next pass. */
-			if (!fade_walk.waiting || faded.at[i] < fade_walk.first)
-				fade_walk.first = faded.at[i];
+			if (!fade_walk.waiting || at < fade_walk.first)
+				fade_walk.first = at;
 			fade_walk.waiting = 1;
 			continue;
 		}
-		if (!let_go_mark(m, contact, e.direction, e.id, NULL) || !entry_say(m, contact, faded.at[i], &e, 1))
+		if (!let_go_mark(m, contact, e.direction, e.id, NULL) || !entry_say(m, contact, at, &e, 1))
 			goto failed;
 		(*gone)++;
 	}
-	if (fade_walk.at < count)
-		return 1;
-	f.floor = fade_walk.waiting ? fade_walk.first : fade_walk.at;
-	fade_walk.on = 0;
-	return fading_save(m, contact, &f) ? 0 : -1;
+	if (faded.erased == faded.n)
+		faded.n = 0;
+	return 1;
 failed:
 	fade_walk.on = 0;
 	return -1;

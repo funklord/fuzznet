@@ -3806,6 +3806,33 @@ static int it_sweep(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t e
 	return 1;
 }
 
+/* TWO SLOTS A CALL from the last, as node/buckets goes through a bucket's ids. */
+static size_t part_judged;
+static int it_sweep_part(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch, int aside, int to,
+                         int (*judge)(void *judge_ctx, const uint8_t id[32], const uint8_t *item, size_t len),
+                         void *judge_ctx, uint64_t *at, uint64_t most)
+{
+	items_t *t = ctx;
+	uint64_t looked = 0;
+
+	(void)most;
+	if (t->broken)
+		return 0;
+	for (*at = *at > ITEMS ? ITEMS : *at; *at > 0u && looked < 2u; --*at) {
+		struct held_item *h = &t->i[*at - 1u];
+
+		if (!h->used || h->aside != aside || h->epoch != epoch || memcmp(h->contact, contact, FZN_PUBKEY_LEN) != 0)
+			continue;
+		looked++;
+		part_judged++;
+		if (!judge(judge_ctx, h->id, h->bytes, h->len)) {
+			h->used = to != FZN_MESSAGES_ITEMS_AWAY;
+			h->aside = to == FZN_MESSAGES_ITEMS_ASIDE;
+		}
+	}
+	return 1;
+}
+
 static int it_months(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t **months, size_t *n)
 {
 	items_t *t = ctx;
@@ -4381,6 +4408,60 @@ static void test_a_fade_is_heard_and_gone_on_with(void)
 	deep_clear();
 }
 
+/* A MONTH'S ITEMS GONE THROUGH IN PARTS, sec 2170, for one line let go and for lines past
+ * their time: no step judges more than a part, another host's copy given between two of
+ * them is not taken, and it all ends as in one go. */
+static void test_items_go_in_parts(void)
+{
+	fzn_message_term_t t = { 0 };
+	size_t gone = 0, most = 0, total = 0, was;
+	uint64_t next = 0;
+	int k, r = 1, all = 1;
+
+	setup_two();
+	ops_a.sweep_part = ops_b.sweep_part = it_sweep_part;
+	for (k = 1; k <= 30; k++)
+		all &= write_line(&A, X, FZN_MESSAGE_IN, (uint8_t)k, k == 7 ? "secret words" : "one of many");
+	both();
+	CHECK(all && served(&items_a) == 30u && served(&items_b) == 30u && let_go_n(&A, FZN_MESSAGE_IN, 7u), "fixture: thirty lines, one let go");
+	for (k = 0, part_judged = 0; k < 2000 && fzn_messages_let_go_step(&A.m, &next); k++) {
+		if (part_judged > most)
+			most = part_judged;
+		total += part_judged;
+		part_judged = 0;
+		exchange(&B, &items_b, &A);
+	}
+	CHECK(most == 2u && total == 31u && served(&items_a) == 30u && all_of(&A, X) == 29u && !rows_hold(&A, "secret"),
+	      "one line let go judged its whole month in one step, or not all of it, or came back meanwhile");
+	/* THE OTHER HOST sets it aside, then lets it go after the week. */
+	both();
+	steps(&B);
+	CHECK(served(&items_b) == 30u && set_aside(&items_b) == 1u && rows_hold(&B, "secret"), "a line let go elsewhere was not set aside in parts");
+	clock_ms += 8u * 86400000u;
+	steps(&B);
+	CHECK(served(&items_b) == 30u && set_aside(&items_b) == 0u && !rows_hold(&B, "secret"), "nor erased in parts after its week");
+	/* AND BY TIME: B, whose own have not gone, gives its copies at every step. */
+	setup_two();
+	t.since = clock_ms;
+	t.seconds = 3600u;
+	CHECK(faded_of(&A, &t, 1u) == 0u, "fixture: the hour seen at once");
+	for (k = 1; k <= 60; k++)
+		all &= write_line(&A, X, FZN_MESSAGE_IN, (uint8_t)k, "one of many");
+	both();
+	clock_ms += 3600000u + 1u;
+	for (k = 0, most = 0, part_judged = 0, was = all_of(&A, X); k < 2000 && r == 1; k++) {
+		r = fzn_messages_fade(&A.m, X, &t, 1u, &gone);
+		if (part_judged > most)
+			most = part_judged;
+		part_judged = 0;
+		all &= gone <= 48u;
+		exchange(&B, &items_b, &A);
+	}
+	CHECK(all && r == 0 && was == 60u && most == 2u && all_of(&A, X) == 0u && !rows_hold(&A, "one of many") && served(&items_a) == 0u,
+	      "lines past their time judged a whole month in one step, or one came back while they went");
+	ops_a.sweep_part = ops_b.sweep_part = NULL;
+}
+
 /* WHAT IS UNREAD, where lines went: deleted, cleared or faded, sec 2156. The line
  * this user had read to goes like any other, and what they read before it is not
  * new again for that. */
@@ -4495,6 +4576,7 @@ int main(void)
 	test_a_clear_and_another_copy();
 	test_lines_that_go_after_a_time();
 	test_a_fade_is_heard_and_gone_on_with();
+	test_items_go_in_parts();
 	if (failures) {
 		fprintf(stderr, "messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

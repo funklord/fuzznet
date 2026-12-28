@@ -41363,8 +41363,8 @@ SABOTAGES = [
 	(
 		"fade-leaves-the-exchange",
 		"messages/messages.c",
-		"\tfor (k = 0; k < n_months; k++)\n\t\tif (!sweep(m, contact, months[k], 0, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL)",
-		"\tfor (k = 0; k < 0u * n_months; k++)\n\t\tif (!sweep(m, contact, months[k], 0, FZN_MESSAGES_ITEMS_AWAY, judge_faded, NULL)",
+		"\tif (faded.month < faded.n_months) {\n",
+		"\tif (faded.month < 0u * faded.n_months) {\n",
 		"a line gone after its time is still handed to whoever asks; messages_test -- sec 2160",
 	),
 	(
@@ -41625,6 +41625,41 @@ SABOTAGES = [
 		'if (was.size() > (int)LINES_PAGE && !newer_alone(was, m_held->lines))',
 		'if (was.size() > (int)LINES_PAGE)',
 		'every line that comes has all the older pages held read again, a year of them; conversation_view_test -- sec 2158',
+	),
+	(
+		'letgo-line-items-in-one',
+		'messages/messages.c',
+		'\tif (m->items && m->items->sweep_part)\n\t\treturn m->items->sweep_part(',
+		'\tif (m->items && m->items->sweep_part && epoch == 0u)\n\t\treturn m->items->sweep_part(',
+		'every item of a month is judged in one go of the loop for one line, or for lines past their time; messages_test -- sec 2170',
+	),
+	(
+		'letgo-line-aside-items-stay',
+		'messages/messages.c',
+		'\tif (to == FZN_MESSAGES_ITEMS_AWAY && !line_walk.aside) {',
+		'\tif (0 && to == FZN_MESSAGES_ITEMS_AWAY && !line_walk.aside) {',
+		'what was set aside of a line let go by another device is never erased; messages_test -- sec 2170',
+	),
+	(
+		'letgo-line-part-done-early',
+		'messages/messages.c',
+		'\tif (line_walk.part)\n\t\treturn -1;\n',
+		'',
+		'a line let go is done with after the first part of its month, its item still handed on; messages_test -- sec 2170',
+	),
+	(
+		'fade-copy-taken-between-parts',
+		'messages/messages.c',
+		' || fading_now(m, contact, p->direction, p->id))\n\t\treturn 1;',
+		')\n\t\treturn 1;',
+		'a copy from a host whose own has not faded is taken in between two steps, and is handed on for good; messages_test -- sec 2170',
+	),
+	(
+		'fade-rows-in-one-step',
+		'messages/messages.c',
+		'faded.erased < faded.n && looked < STEP_ERASED;',
+		'faded.erased < faded.n;',
+		'as many lines as were found are erased in one go of the loop; messages_test -- sec 2170',
 	),
 ]
 
