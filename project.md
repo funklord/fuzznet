@@ -110388,21 +110388,25 @@ job was walked for it, daemon, library and clients; what follows are those that 
 
 ### A check asked for, and another's (sec 2189)
 
-**An end is kept a minute** for whoever asked, whoever took the check to it, eight of them. An asker says
+**An end is kept a minute** for whoever asked, whoever took the check to it. An asker says
 how far it was told the check had come, `check DONE`, and is told the end of the check it is in, however
 many have been; without DONE an end is told once, and the next ask checks anew. A check begun anew
-forgets the end before it, whose dropped leaves may be back.
+forgets the end before it, whose dropped leaves may be back, and so does an ask into one the scrub has
+begun since. What stopped a check is its end too: a disk that refuses while the scrub is on it is said.
 
 **Another file's check is set aside, not ended.** One runs at a time, and an ask for another cancelled it:
-two people checking two files began each other's again at every ask, for ever. Now what ran waits, up to
-eight of them, and goes on at its own asker's next ask or once none runs.
+two people checking two files began each other's again at every ask, for ever. Now what ran waits, as many
+as are asked for, and goes on at its own asker's next ask or once none runs. A file removed takes its check
+with it: gone on with over the same bytes put again, it let go of the leaves that had been bad in the first
+copy.
 
 **A file queued with `add put` is told of like any other**, `event file`, as it is in the library: only one
 somebody waited for was, and a window showing the library kept its old list.
 
 **Tests.** `files_test`: a file of two and a half slices, a little one asked for between, the scrub ending
-the large one, two askers, and a leaf changed before the next check. `live_file_loop.py` b, a queued put
-heard of. Sabotage: six entries.
+the large one, two askers, and a leaf changed before the next check; the same bytes put again under a
+check set aside, a scrub's own check asked into, a file cut short or not to be opened under the scrub, and twelve asked for in
+turn. `live_file_loop.py` b, a queued put heard of. Sabotage: ten entries.
 
 ### A device that will not be let in is told (sec 2189)
 

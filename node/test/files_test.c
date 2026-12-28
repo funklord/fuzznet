@@ -26,6 +26,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <stdio.h>
@@ -791,6 +792,130 @@ static unsigned long checking(const char *reply)
 	unsigned long done = 0;
 
 	return sscanf(reply, "ok checking %lu", &done) == 1 ? done : 0u;
+}
+
+/* `file ROOT check` for `ref`, and with how far it was said to be where `done`. */
+static void check_words(char out[200], const fzn_node_file_ref_t *ref, unsigned long done)
+{
+	size_t n = (size_t)snprintf(out, 200u, "file "), i;
+
+	for (i = 0; i < FZN_BLOB_HASH_LEN; i++)
+		n += (size_t)snprintf(out + n, 200u - n, "%02x", ref->root[i]);
+	n += (size_t)snprintf(out + n, 200u - n, " check");
+	if (done)
+		(void)snprintf(out + n, 200u - n, " %lu", done);
+}
+
+/* A CHECK OVER ANOTHER COPY, a scrub's taken over, one the disk stops, and more at once than
+ * eight: what a second reading of sec 2189 found. */
+#define CHECKS_AT_ONCE 12u
+static void test_checks_that_lost_an_answer(fzn_node_files_t *files, const char *in)
+{
+	static uint8_t key[32] = { 9 };
+	fzn_node_file_ref_t large, other, many[CHECKS_AT_ONCE];
+	char ask[200], reply[256], path[FZN_SPOOL_FILE_PATH_MAX], away[FZN_SPOOL_FILE_PATH_MAX + 8u];
+	const size_t two_slices = (size_t)FZN_NODE_FILES_CHECK_SLICE * 5u / 2u * 1024u;
+	unsigned long far[CHECKS_AT_ONCE], done;
+	uint64_t gone = 0;
+	int checked = 0, ended = 0, again = 0;
+	size_t i, round;
+
+	/* THE FIRST COPY'S BAD LEAF IS NOT THE SECOND'S: set aside, the file removed, and the
+	 * same bytes under the same key here again. */
+	CHECK(make_source(src_path, two_slices)
+	              && fzn_node_files_put_keyed(files, src_path, key, &large) == FZN_NODE_FILES_OK
+	              && flip(in, large.root, "", 3L * 1056L + 40L),
+	      "fixture: a file with a leaf changed");
+	check_words(ask, &large, 0);
+	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	done = checking(reply);
+	CHECK(done != 0u && make_source(src_path, two_slices + 1024u)
+	              && fzn_node_files_put(files, src_path, &other) == FZN_NODE_FILES_OK,
+	      "fixture: the check past the changed leaf, and another file");
+	check_words(ask, &other, 0);
+	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	CHECK(checking(reply) != 0u && fzn_node_files_remove(files, large.root) == FZN_NODE_FILES_OK
+	              && make_source(src_path, two_slices)
+	              && fzn_node_files_put_keyed(files, src_path, key, &large) == FZN_NODE_FILES_OK,
+	      "fixture: the first set aside, its file removed, and here again");
+	for (i = 0; i < 20u; i++) {
+		check_words(ask, &large, 0);
+		(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+		if (!checking(reply))
+			break;
+	}
+	CHECK(!strcmp(reply, "ok intact"), "a check of a copy removed went on over the next, and let a good leaf go");
+
+	/* AN END KEPT, and the scrub's new check of the same file asked into. */
+	for (i = 0; i < 1000u && files->verifying; i++)
+		if (fzn_node_files_scrub_slice(files, FZN_NODE_FILES_CHECK_SLICE, &checked, &gone) != FZN_NODE_FILES_OK)
+			break;
+	CHECK(!files->verifying && flip(in, large.root, "", 3L * 1056L + 40L)
+	              && fzn_node_files_verify_begin(files, large.root) == FZN_NODE_FILES_OK
+	              && fzn_node_files_scrub_slice(files, 100u, &checked, &gone) == FZN_NODE_FILES_OK && !checked,
+	      "fixture: a leaf changed since, and the scrub on it");
+	check_words(ask, &large, 0);
+	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	for (i = 0; i < 20u && (done = checking(reply)) != 0u; i++) {
+		check_words(ask, &large, done);
+		(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	}
+	CHECK(!strcmp(reply, "ok dropped 1"), "a check the scrub had begun was answered by the end of the one before");
+
+	/* THE DISK STOPS IT while the scrub is on it: the asker hears that, whoever met it. */
+	check_words(ask, &other, 0);
+	for (done = 0, i = 0; i < 2u && !done; i++) { /* its earlier check's end first */
+		(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+		done = checking(reply);
+	}
+	(void)snprintf(path, sizeof(path), "%s/%.*s", in, (int)(2u * FZN_BLOB_HASH_LEN), ask + 5);
+	CHECK(done != 0u && truncate(path, (long)(done + 10u) * 1056L) == 0
+	              && fzn_node_files_scrub_slice(files, FZN_NODE_FILES_CHECK_SLICE, &checked, &gone) != FZN_NODE_FILES_OK,
+	      "fixture: the scrub met a file cut short");
+	check_words(ask, &other, done);
+	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	CHECK(!strncmp(reply, "error ", 6u), "a check the disk stopped under the scrub was begun again, its asker told nothing");
+	/* AND ONE NOT TO BE OPENED for a moment, there again when its asker comes back. */
+	CHECK(fzn_node_files_remove(files, large.root) == FZN_NODE_FILES_OK && make_source(src_path, two_slices)
+	              && fzn_node_files_put_keyed(files, src_path, key, &large) == FZN_NODE_FILES_OK,
+	      "fixture: the large file whole again");
+	check_words(ask, &large, 0);
+	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	done = checking(reply);
+	(void)snprintf(path, sizeof(path), "%s/%.*s", in, (int)(2u * FZN_BLOB_HASH_LEN), ask + 5);
+	(void)snprintf(away, sizeof(away), "%s.away", path);
+	CHECK(done != 0u && rename(path, away) == 0
+	              && fzn_node_files_scrub_slice(files, FZN_NODE_FILES_CHECK_SLICE, &checked, &gone) != FZN_NODE_FILES_OK
+	              && rename(away, path) == 0,
+	      "fixture: the scrub met a file that would not open");
+	check_words(ask, &large, done);
+	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+	CHECK(!strncmp(reply, "error ", 6u), "a check whose file would not open under the scrub was begun again in silence");
+	CHECK(fzn_node_files_remove(files, large.root) == FZN_NODE_FILES_OK
+	              && fzn_node_files_remove(files, other.root) == FZN_NODE_FILES_OK,
+	      "fixture: both removed");
+
+	/* TWELVE ASKED FOR IN TURN: each ends, none begun again. */
+	for (i = 0; i < CHECKS_AT_ONCE; i++) {
+		far[i] = 0;
+		CHECK(make_source(src_path, two_slices + i * 1024u) && fzn_node_files_put(files, src_path, &many[i]) == FZN_NODE_FILES_OK,
+		      "fixture: twelve files");
+	}
+	for (round = 0; round < 2000u && ended < (int)CHECKS_AT_ONCE && !again; round++)
+		for (i = 0; i < CHECKS_AT_ONCE && !again; i++) {
+			if (far[i] == ULONG_MAX)
+				continue;
+			check_words(ask, &many[i], far[i]);
+			(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
+			done = checking(reply);
+			again = done <= far[i] && strcmp(reply, "ok intact") != 0;
+			far[i] = done ? done : ULONG_MAX;
+			ended += !done;
+		}
+	CHECK(!again && ended == (int)CHECKS_AT_ONCE, "of twelve checks asked for in turn one began again");
+	for (i = 0; i < CHECKS_AT_ONCE; i++)
+		(void)fzn_node_files_remove(files, many[i].root);
+	(void)remove(src_path);
 }
 
 /* A CHECK ASKED FOR A SLICE AT A TIME, sec 2189: another file's asked between, and
@@ -3134,6 +3259,7 @@ int main(void)
 		test_the_tree_is_kept(&F, &stepped);
 		test_an_export_in_steps(&F);
 		test_a_check_is_told_to_whoever_asked(&F, dir);
+		test_checks_that_lost_an_answer(&F, dir);
 		test_a_large_file_let_go(&F);
 		test_a_file_changed_while_put();
 #ifdef FZN_STICKERS_ON

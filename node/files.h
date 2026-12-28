@@ -143,9 +143,7 @@ typedef enum fzn_node_files_put_lane {
 	FZN_NODE_FILES_PUT_LANES
 } fzn_node_files_put_lane_t;
 
-/* CHECKS SET ASIDE for one somebody asked, and ends of asked ones kept, sec 2189. */
-#define FZN_NODE_FILES_ASIDE 8u
-#define FZN_NODE_FILES_ENDED 8u
+/* HOW LONG THE END of a check somebody asked for is kept, sec 2189. */
 #define FZN_NODE_FILES_ENDED_MS 60000u
 
 typedef struct fzn_node_files {
@@ -185,17 +183,20 @@ typedef struct fzn_node_files {
 	/* A CHECK AT REST RUNNING A STEP AT A TIME, sec 1708, or NULL. */
 	struct fzn_node_files_verifying *verifying;
 	/* THOSE SET ASIDE for a check somebody asked, sec 2189, longest there first:
-	 * gone on with at their own asker's next ask, or once none runs. */
-	struct fzn_node_files_verifying *aside[FZN_NODE_FILES_ASIDE];
-	size_t n_aside;
+	 * gone on with at their own asker's next ask, or once none runs. As many as are
+	 * asked for: with room for eight, ten asked for in turn each ended another. */
+	struct fzn_node_files_verifying **aside;
+	size_t n_aside, aside_room;
 	/* HOW EACH CHECK ASKED FOR ENDED, sec 2189, whoever took it to its end: kept
 	 * FZN_NODE_FILES_ENDED_MS, `told` once an asker who said nothing of an
-	 * earlier answer has had it. */
-	struct {
+	 * earlier answer has had it. `err` is what ended it, OK where it was
+	 * checked to its end. */
+	struct fzn_node_files_ended {
 		uint8_t root[FZN_BLOB_HASH_LEN];
-		int on, told;
+		int on, told, err;
 		uint64_t dropped, at_ms;
-	} ended[FZN_NODE_FILES_ENDED];
+	} *ended;
+	size_t n_ended;
 	/* WHAT IS LARGE LET GO A PART AT A TIME, sec 2171: a file's blocks are
 	 * freed in the call that removes it, 0.2 s a GiB in memory and 0.4 on a
 	 * disk. FZN_NODE_FILES_LETTING_AT_ONCE for a caller with no loop; a caller

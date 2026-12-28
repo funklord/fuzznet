@@ -43632,8 +43632,8 @@ SABOTAGES = [
 	(
 		'file-check-end-untold',
 		'node/files.c',
-		'\t\tif (v->asked && err == FZN_NODE_FILES_OK)\n',
-		'\t\tif (0 && v->asked && err == FZN_NODE_FILES_OK)\n',
+		'\t\tif (v->asked)\n\t\t\tended_keep(',
+		'\t\tif (0 && v->asked)\n\t\t\tended_keep(',
 		'a check the scrub ends between two asks is told to nobody, and the next ask begins it again; files_test -- sec 2189',
 	),
 	(
@@ -43653,8 +43653,8 @@ SABOTAGES = [
 	(
 		'file-check-answered-by-the-last',
 		'node/files.c',
-		'\tfor (i = 0; !mine && i < FZN_NODE_FILES_ENDED; i++)\n\t\tif (files->ended[i].on && memcmp',
-		'\tfor (i = 0; 0 && !mine && i < FZN_NODE_FILES_ENDED; i++)\n\t\tif (files->ended[i].on && memcmp',
+		'\tif (!mine)\n\t\tended_forget(files, root);\n',
+		'\tif (0 && !mine)\n\t\tended_forget(files, root);\n',
 		'a check asked for anew says at its second ask how the one before it ended; files_test -- sec 2189',
 	),
 	(
@@ -43754,6 +43754,34 @@ SABOTAGES = [
 		'\t\t\tif (!want.held) {\n\t\t\t\tif (how == STAGE_CONFIRMED)\n',
 		'\t\t\tif (0) {\n\t\t\t\tif (how == STAGE_CONFIRMED)\n',
 		'a change confirmed after its deadline is said to stand, and has been put back; live_ext only -- sec 2189',
+	),
+	(
+		'file-check-over-the-next-copy',
+		'node/files.c',
+		'\tstopped_clear(files, root);\n\tchecks_forget(files, root);\n',
+		'\tstopped_clear(files, root);\n',
+		'a check of a copy removed goes on over the same bytes put again, and lets a good leaf go; files_test -- sec 2189',
+	),
+	(
+		'file-check-scrubs-own-by-the-last',
+		'node/files.c',
+		'\t\tif (!was->asked)\n\t\t\tended_forget(files, root);\n',
+		'',
+		'a check the scrub has begun is answered by the end of the one before it, intact with a leaf gone bad; files_test -- sec 2189',
+	),
+	(
+		'file-check-error-untold',
+		'node/files.c',
+		'\tif (files->verifying->asked)\n\t\tended_keep(files, files->verifying->root, 0, err);\n\tverify_end(files);\n\treturn err;\n',
+		'\tverify_end(files);\n\treturn err;\n',
+		'a file that will not open under the scrub is begun again for its asker, who hears nothing of the disk; files_test -- sec 2189',
+	),
+	(
+		'file-check-read-error-untold',
+		'node/files.c',
+		'\t\tif (v->asked)\n\t\t\tended_keep(',
+		'\t\tif (v->asked && err == FZN_NODE_FILES_OK)\n\t\t\tended_keep(',
+		'a file cut short under the scrub is begun again for its asker, who hears nothing of the disk; files_test -- sec 2189',
 	),
 ]
 
