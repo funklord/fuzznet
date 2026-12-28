@@ -3937,7 +3937,7 @@ void fzn_notebook_view::change_item_started(int index)
 	m_item_text->setPlaceholderText(QStringLiteral("New item"));
 	m_add_item->setText(change ? tr("Save item") : QStringLiteral("Add item"));
 	if (change)
-		m_item_text->setFocus();
+		fzn_type_here(m_item_text);
 }
 
 bool fzn_notebook_view::change_item(int index, const QString &text)

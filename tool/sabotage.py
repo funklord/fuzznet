@@ -38923,9 +38923,7 @@ SABOTAGES = [
 	(
 		"notebook-new-note-focus-on-button",
 		"gui/notebook_view.cpp",
-		"\t\tfzn_type_here(m_title);\n",
-		"",
-		"\tm_title->setFocus(Qt::OtherFocusReason);\n\tif (m_title->text() == placeholder)\n",
+		"\tfzn_type_here(m_title);\n\tif (m_title->text() == placeholder)\n",
 		"\tif (m_title->text() == placeholder)\n",
 		"New note leaves the focus on its button, and the next keys go nowhere; notebook_view_test",
 	),
