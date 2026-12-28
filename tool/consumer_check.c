@@ -400,6 +400,7 @@
 #include <fuzznet/node/received.h>
 #include <fuzznet/node/members.h>
 #include <fuzznet/node/opening.h>
+#include <fuzznet/node/ring_held.h>
 #include <fuzznet/contact/contact.h>
 #include <fuzznet/node/groups.h>
 #include <fuzznet/log/rules.h>
@@ -717,6 +718,7 @@
 #include "node/received.h"
 #include "node/members.h"
 #include "node/opening.h"
+#include "node/ring_held.h"
 #include "contact/contact.h"
 #include "node/groups.h"
 #include "log/rules.h"

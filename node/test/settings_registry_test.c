@@ -115,7 +115,7 @@ static int padded_past(const char *v, uint64_t max)
 
 /* THE TABLE IS THE REGISTRY'S ROWS, sec 1412: each row typed -- a cell
  * situ names that the table has no type for would read as none -- and
- * the nine grammars the registry types as text carry their checks. */
+ * the grammars the registry types as text carry their checks. */
 static void test_the_table_is_made_from_the_registry(void)
 {
 	static const char *const checked[] = { "archive/erasure", "local/permit/", "local/permit-at/", "remote/permit/",
@@ -123,7 +123,8 @@ static void test_the_table_is_made_from_the_registry(void)
 		                               "group/member",   "log/level",     "log/scope",
 		                               "library/keep", "library/duplicates", "library/duplicates-by",
 		                               "library/trump", "message/mute/", "message/muteall/", "message/away/", "auth/decide", "auth/method/", "visit/audience", "visit/admin",
-		                               "visit/permit/", "visit/rule/", "visit/default", "visit/member/" };
+		                               "visit/permit/", "visit/rule/", "visit/default", "visit/member/",
+		                               "host/beside", "ring/refused/", "ring/let/" };
 	const fzn_schema_entry_t *own = fzn_node_schema_own();
 	size_t i, k, with_check = 0, untyped = 0;
 

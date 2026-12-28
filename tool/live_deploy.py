@@ -235,7 +235,7 @@ def main(argv):
 			print("livecheck: g: the machine it was made for came in past one that gave no name")
 
 			# h: TURNED AWAY stays so.
-			if said(taker_sock, "add join " + open(codes["gone"]).read().strip()) != "ok asking":
+			if said(taker_sock, "add join " + open(codes["gone"]).read().strip()) != "ok asking in place of another code":
 				raise failed("h: the taker would not ask again")
 			until("h: it does not wait", lambda: [r[2] for r in listed()] == ["waits"], 60.0)
 			if said(a_sock, "remove invite " + listed()[0][5]) != "ok" or listed():

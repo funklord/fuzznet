@@ -167,7 +167,7 @@ def main(argv):
 				raise failed("c: an invite for this machine's own programs let in one that came over TCP")
 			said("a", "remove invite")
 			any_one = said("a", "add invite delegable open").split()[1]
-			if said("c", "add join " + elsewhere(any_one, via)) != "ok asking":
+			if said("c", "add join " + elsewhere(any_one, via)) != "ok asking in place of another code":
 				raise failed("c: C would not ask again")
 			until("c: an invite for any device was not taken over TCP",
 			      lambda: said("c", "get identity").split()[2] == said("a", "get identity").split()[2])
