@@ -125,8 +125,8 @@ SABOTAGES = [
 	(
 		"find-stays-over-another",
 		"gui/conversation_view.cpp",
-		"\t\tm_find->close_it();\n",
-		"",
+		"\t\tm_find->close_it();\n\t\tm_line_people->close_it();\n",
+		"\t\tm_line_people->close_it();\n",
 		"what was found in one conversation stands over the next one opened; conversation_view_test -- sec 2143",
 	),
 	(
@@ -30484,8 +30484,8 @@ SABOTAGES = [
 	(
 		"member-seen-older-wins",
 		"messages/messages.c",
-		"\t\tif (fzn_get_be64(held + at * READER_LEN + 8u) >= stime)\n\t\t\treturn 1;\n",
-		"",
+		"\t\twas = fzn_get_be64(held + at * READER_LEN + 16u);\n\t\tif (before >= stime)\n\t\t\treturn 1;\n",
+		"\t\twas = fzn_get_be64(held + at * READER_LEN + 16u);\n",
 		"an older telling moves a member's reading back; messages_test -- sec 1273",
 	),
 	(
@@ -39272,6 +39272,48 @@ SABOTAGES = [
 		'\t\tn += r.muted ? r.named_told : r.unread ?',
 		'\t\tn += r.muted ? 0 : r.unread ?',
 		'a line naming this user in a muted group is not of what asks for attention; conversations_view_test -- sec 2156',
+	),
+	(
+		'read-by-when-reaction-moves',
+		'messages/messages.c',
+		' || e.direction != FZN_MESSAGE_OUT || folded(m, &e)\n',
+		' || e.direction != FZN_MESSAGE_OUT\n',
+		"a reaction of this user's is taken for a line read later, and who read the last is said later; messages_test -- sec 2157",
+	),
+	(
+		'read-by-when-moves-on',
+		'messages/messages.c',
+		'\t\treturn s.stime > before ? now : was;\n',
+		'\t\treturn now;\n',
+		'one who reads on through others\' lines is said to have read this user\'s only then; messages_test -- sec 2157',
+	),
+	(
+		'readers-old-row-lost',
+		'messages/messages.c',
+		'\tif (!index_row(m, "gseen", group, 0u, row)\n\t    || !m->store->load(',
+		'\tif (!index_row(m, "gseem", group, 0u, row)\n\t    || !m->store->load(',
+		'the readers a program from before kept are gone, and lines read say they are not; messages_test -- sec 2157',
+	),
+	(
+		'line-people-later-line-timed',
+		'local/rpc.c',
+		'\t\t\tif (!(group ? o->stime_ms >= next_own : next_read) && ',
+		'\t\t\tif (',
+		'a line is said read when a later one was; conversation_view_test -- sec 2157',
+	),
+	(
+		'line-people-silent-unsaid',
+		'local/rpc.c',
+		'\t\t\t\tout->silent += people[i].member && !people[i].self && k == r.n;\n',
+		'\t\t\t\tout->silent += 0;\n',
+		'those of whom nothing is known are left out, and read as having not read; conversation_view_test -- sec 2157',
+	),
+	(
+		'line-people-taken-back-shown',
+		'local/rpc.c',
+		'\t\tif (out->reactions[i].reaction_len) out->reactions[kept_n++]',
+		'\t\tout->reactions[kept_n++]',
+		'a reaction taken back is listed, empty; conversation_view_test -- sec 2157',
 	),
 	(
 		"group-line-host-unlisted-passed-over",

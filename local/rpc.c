@@ -2467,6 +2467,7 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_MESSAGES_LOCAL_OP_MUTED_ROW: return fzn_messages_local_message_body_muted_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_TYPING_ROW: return fzn_messages_local_message_body_typing_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_READER_ROW: return fzn_messages_local_message_body_reader_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW: return fzn_messages_local_message_body_named_row_view(v, b) == SITU_OK;
 	default: return 0;
 	}
@@ -18225,7 +18226,7 @@ static int paged_words(fzn_rpc_t *c, const char *what, int (*word)(void *ctx, si
 	size_t n = 0;
 	*count = 0;
 	for (unsigned page = 0; page < 1u << 16; page++) {
-		char arg[128];
+		char arg[64 + NODE_WORD_MAX];
 		const int arg_len = snprintf(arg, sizeof arg, "%s %zu", what, n);
 		const char *rest = NULL;
 		size_t rest_len = 0, at = 0, total = 0, start = 0, listed = 0;
@@ -18455,6 +18456,226 @@ size_t fzn_rpc_names_mark(const fzn_rpc_person_t *people, size_t n_people, const
 	const size_t wrote = fzn_message_names_mark(words, len, who ? who : &nobody, n, chosen, n_chosen, out, cap);
 	free(who);
 	return wrote;
+}
+
+/* ---- who has read a line, and who reacted, sec 2157 ---- */
+
+struct reader_rec {
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t name_len;
+	uint64_t stime_ms, told_ms;
+	uint8_t key[8];
+	int read; /* the line asked of */
+};
+
+struct reader_rows {
+	struct reader_rec *rows;
+	size_t n, room;
+	int failed;
+};
+
+/* ONE MORE, called by their key's digits where this user has no name for them. */
+static struct reader_rec *reader_more(struct reader_rows *r, const uint8_t key[8]) {
+	if (r->n == r->room) {
+		const size_t room = r->room ? r->room * 2 : 32;
+		struct reader_rec *grown = realloc(r->rows, room * sizeof *grown);
+		if (!grown) {
+			r->failed = 1;
+			return NULL;
+		}
+		r->rows = grown;
+		r->room = room;
+	}
+	struct reader_rec *o = &r->rows[r->n++];
+	memset(o, 0, sizeof *o);
+	memcpy(o->key, key, sizeof o->key);
+	fzn_hex_encode(key, 8, o->name);
+	o->name_len = 16;
+	return o;
+}
+
+static int reader_row(void *ctx, const uint8_t *msg, size_t len) {
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_READER_ROW, &b)) return 0;
+	const size_t n = fzn_messages_local_reader_row_name_len_get(b);
+	struct reader_rec *o = n <= FZN_RPC_PEER_NAME_MAX ? reader_more(ctx, fzn_messages_local_reader_row_reader_ptr(b)) : NULL;
+	if (!o) return 0;
+	o->stime_ms = fzn_messages_local_reader_row_stime_ms_get(b);
+	o->told_ms = fzn_messages_local_reader_row_told_ms_get(b);
+	if (n) {
+		memcpy(o->name, fzn_messages_local_reader_row_name_ptr(b), n);
+		o->name[o->name_len = n] = '\0';
+	}
+	return 1;
+}
+
+/* `READER,STIME,TOLD,NAME`, as the verb says one. */
+static int reader_word(void *ctx, size_t i, const char *w, size_t n) {
+	uint8_t key[8];
+	char hex[17];
+	(void)i;
+	if (n < 16 + 1 + 1 + 1 + 1 + 1 || w[16] != ',') return 0;
+	memcpy(hex, w, 16);
+	hex[16] = '\0';
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return 0;
+	uint64_t number[2] = {0, 0};
+	size_t at = 17;
+	for (int k = 0; k < 2; k++) {
+		const size_t from = at;
+		for (; at < n && w[at] >= '0' && w[at] <= '9' && at - from < 19; at++) number[k] = number[k] * 10 + (uint64_t)(w[at] - '0');
+		if (at == from || at >= n || w[at] != ',') return 0;
+		at++;
+	}
+	struct reader_rec *o = reader_more(ctx, key);
+	if (!o) return 0;
+	o->stime_ms = number[0];
+	o->told_ms = number[1];
+	return at == n || (fzn_unescape((const uint8_t *)w + at, n - at, (uint8_t *)o->name, FZN_RPC_PEER_NAME_MAX, &o->name_len) &&
+	                   (o->name[o->name_len] = '\0', 1));
+}
+
+static int readers_read(fzn_rpc_t *c, const char *who, size_t who_len, struct reader_rows *r) {
+	uint8_t ask[80];
+	uint32_t body = 0;
+	int text = 0, rc;
+	if (who_len > 65) return encode_failed(c);
+	ask[0] = FZN_CMD_MESSAGES;
+	ask[1] = FZN_MESSAGES_LOCAL_OP_READERS;
+	if (fzn_messages_local_readers_ask_build(ask + 2, sizeof ask - 2, (const uint8_t *)who, (uint32_t)who_len, &body) != SITU_OK)
+		return encode_failed(c);
+	rc = rest_ask(c, ask, 2 + body, reader_row, r, &text);
+	if (!text) return rc;
+	char what[24 + NODE_WORD_MAX];
+	size_t count = 0;
+	const int group = who_len && who[0] == '@';
+	snprintf(what, sizeof what, "message readers %s%s", group ? "@" : "", node_who_word(who + group, who_len - (size_t)group));
+	r->n = 0;
+	return paged_words(c, what, reader_word, r, &count);
+}
+
+void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p) {
+	free(p->readers);
+	free(p->reactions);
+	memset(p, 0, sizeof *p);
+}
+
+/* THE LINES GONE THROUGH, newest first, until the one asked for. */
+#define LINE_PEOPLE_PAGE 100
+#define LINE_PEOPLE_PAGES 512
+
+/* A REACTION TO IT KEPT, the newest of each person's, which comes first: one
+ * taken back is kept as taken, empty, until all are gathered. */
+static int reaction_seen(fzn_rpc_line_people_t *out, size_t *room, const fzn_rpc_inbox_entry_t *e, const uint8_t id[16]) {
+	uint8_t to[16];
+	size_t at = 0, len = 0;
+	if (!fzn_message_reaction_parse(e->text, e->text_len, to, &at, &len) || memcmp(to, id, 16) != 0) return 1;
+	for (size_t i = 0; i < out->reaction_count; i++) {
+		const fzn_rpc_line_reaction_t *r = &out->reactions[i];
+		if (r->self == (e->outgoing ? 1 : 0) &&
+		    (r->self || (r->name_len == e->sender_name_len && memcmp(r->name, e->sender_name, r->name_len) == 0)))
+			return 1;
+	}
+	if (out->reaction_count == *room) {
+		const size_t more = *room ? *room * 2 : 16;
+		fzn_rpc_line_reaction_t *grown = realloc(out->reactions, more * sizeof *grown);
+		if (!grown) return 0;
+		out->reactions = grown;
+		*room = more;
+	}
+	fzn_rpc_line_reaction_t *r = &out->reactions[out->reaction_count++];
+	memset(r, 0, sizeof *r);
+	r->self = e->outgoing ? 1 : 0;
+	r->name_len = r->self ? 0 : e->sender_name_len;
+	memcpy(r->name, e->sender_name, r->name_len);
+	r->reaction_len = len < sizeof r->reaction ? len : sizeof r->reaction - 1;
+	memcpy(r->reaction, e->text + at, r->reaction_len);
+	r->at = e->stime;
+	return 1;
+}
+
+int fzn_rpc_line_people(fzn_rpc_t *c, const char *who, size_t who_len, const uint8_t id[16], fzn_rpc_line_people_t *out) {
+	const int group = who_len > 1 && who[0] == '@';
+	fzn_rpc_lines_place_t place;
+	fzn_rpc_inbox_entry_t line;
+	uint64_t stime_ms = 0, next_own = UINT64_MAX;
+	uint8_t other[16];
+	size_t room = 0, at = 0, len = 0;
+	int rc = FZN_RPC_OK, more = 1, found = 0, next_read = 0;
+	memset(out, 0, sizeof *out);
+	memset(&place, 0, sizeof place);
+	memset(&line, 0, sizeof line);
+	fzn_rpc_group_line_t *page = calloc(LINE_PEOPLE_PAGE, sizeof *page);
+	fzn_rpc_inbox_entry_t *plain = group ? NULL : calloc(LINE_PEOPLE_PAGE, sizeof *plain);
+	if (!page || (!group && !plain)) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the conversation's lines");
+	for (unsigned p = 0; rc == FZN_RPC_OK && more && !found && p < LINE_PEOPLE_PAGES; p++) {
+		size_t count = 0;
+		rc = group ? fzn_rpc_group_lines_after(c, who + 1, who_len - 1, &place, page, LINE_PEOPLE_PAGE, &count, &more)
+		           : fzn_rpc_inbox_lines_after(c, who, who_len, &place, plain, LINE_PEOPLE_PAGE, &count, &more);
+		if (rc != FZN_RPC_OK || !count) break;
+		for (size_t i = 0; rc == FZN_RPC_OK && i < count && !found; i++) {
+			const fzn_rpc_inbox_entry_t *e = group ? &page[i].line : &plain[i];
+			if (memcmp(e->commitment, id, 16) == 0) {
+				found = 1;
+				line = *e;
+				stime_ms = group ? page[i].seq : 0;
+			} else if (!reaction_seen(out, &room, e, id)) {
+				rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the line's reactions");
+			} else if (e->outgoing && !fzn_message_reaction_parse(e->text, e->text_len, other, &at, &len) &&
+			           !fzn_message_edit_parse(e->text, e->text_len, other, &at) &&
+			           !fzn_message_unsend_parse(e->text, e->text_len, other)) {
+				/* THE LINE OF THIS USER'S AFTER IT: one who has read that
+				 * too is known to have by then, and not when they read this. */
+				next_own = group ? page[i].seq : 0;
+				next_read = e->state == FZN_RPC_LINE_READ;
+			}
+		}
+	}
+	free(page);
+	free(plain);
+	if (rc == FZN_RPC_OK && !found) rc = fail(c, FZN_RPC_ERR_NO_SUCH_MESSAGE, "no line of that conversation has that id");
+	/* THOSE TAKEN BACK LEFT OUT, and the oldest first. */
+	size_t kept_n = 0;
+	for (size_t i = 0; i < out->reaction_count; i++)
+		if (out->reactions[i].reaction_len) out->reactions[kept_n++] = out->reactions[i];
+	out->reaction_count = kept_n;
+	for (size_t i = 0; i < kept_n / 2; i++) {
+		const fzn_rpc_line_reaction_t r = out->reactions[i];
+		out->reactions[i] = out->reactions[kept_n - 1 - i];
+		out->reactions[kept_n - 1 - i] = r;
+	}
+	out->outgoing = line.outgoing;
+	if (rc == FZN_RPC_OK && line.outgoing) {
+		struct reader_rows r = {NULL, 0, 0, 0};
+		rc = readers_read(c, who, who_len, &r);
+		if (rc == FZN_RPC_OK && !(out->readers = calloc(r.n + 1, sizeof *out->readers)))
+			rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for who has read the line");
+		for (size_t i = 0; rc == FZN_RPC_OK && i < r.n; i++) {
+			struct reader_rec *o = &r.rows[i];
+			if (group ? o->stime_ms < stime_ms : line.state != FZN_RPC_LINE_READ) continue;
+			o->read = 1;
+			fzn_rpc_line_reader_t *to = &out->readers[out->reader_count++];
+			memcpy(to->name, o->name, o->name_len + 1);
+			to->name_len = o->name_len;
+			if (!(group ? o->stime_ms >= next_own : next_read) && o->told_ms / 1000 >= line.stime) to->by = o->told_ms / 1000;
+		}
+		/* THE OTHERS IT WENT TO: a contact, or the members now but this user. */
+		out->silent_known = !group;
+		out->silent = !group && !out->reader_count;
+		fzn_rpc_person_t *people = NULL;
+		size_t n = 0;
+		if (rc == FZN_RPC_OK && group && fzn_rpc_group_people(c, who + 1, who_len - 1, &people, &n) == FZN_RPC_OK) {
+			out->silent_known = 1;
+			for (size_t i = 0; i < n; i++) {
+				size_t k = 0;
+				while (k < r.n && !(r.rows[k].read && memcmp(r.rows[k].key, people[i].key, sizeof r.rows[k].key) == 0)) k++;
+				out->silent += people[i].member && !people[i].self && k == r.n;
+			}
+		}
+		free(r.rows);
+		free(people);
+	}
+	if (rc != FZN_RPC_OK) fzn_rpc_line_people_release(out);
+	return rc;
 }
 
 struct names_of {

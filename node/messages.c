@@ -2588,6 +2588,91 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
 	return 1;
 }
 
+/* ---- who has read, sec 2157 ----------------------------------------------- */
+
+struct reader_names {
+	const fzn_messages_reader_t *of;
+	size_t n;
+	fzn_contact_t *c; /* one for each, no name where none is found */
+};
+
+static int reader_named(void *ctx, const fzn_contact_t *c)
+{
+	struct reader_names *r = ctx;
+	size_t i;
+
+	for (i = 0; i < r->n; i++)
+		if (memcmp(r->of[i].reader, c->key, sizeof(r->of[i].reader)) == 0)
+			r->c[i] = *c;
+	return 1;
+}
+
+void fzn_node_messages_readers_each(fzn_node_messages_t *nm, const uint8_t conversation[FZN_PUBKEY_LEN],
+                                    void (*each)(void *ctx, const fzn_messages_reader_t *r, const char *name,
+                                                 size_t name_len),
+                                    void *ctx)
+{
+	static fzn_messages_reader_t readers[FZN_MESSAGES_READERS_MAX];
+	static fzn_contact_t contacts[FZN_MESSAGES_READERS_MAX];
+	struct reader_names names = { readers, 0, contacts };
+	size_t i;
+
+	names.n = fzn_messages_readers(&nm->m, conversation, readers);
+	memset(contacts, 0, names.n * sizeof(contacts[0]));
+	/* THE CONTACTS WALKED ONCE for them all. */
+	if (names.n)
+		(void)fzn_contact_each(nm->m.store, reader_named, &names);
+	for (i = 0; i < names.n; i++)
+		each(ctx, &readers[i], contacts[i].name, contacts[i].name_len);
+}
+
+struct readers_said {
+	size_t from, at, shown, used, limit;
+	char *out;
+	int full;
+};
+
+static void reader_said(void *ctx, const fzn_messages_reader_t *r, const char *name, size_t name_len)
+{
+	struct readers_said *w = ctx;
+	char word[16u + 1u + 20u + 1u + 20u + 1u + FZN_CONTACT_NAME_WORD_MAX + 2u];
+	size_t n = 0;
+
+	if (w->at++ < w->from || w->full)
+		return;
+	word[n++] = ' ';
+	hex_of(r->reader, sizeof(r->reader), word + n);
+	n += 2u * sizeof(r->reader);
+	n += (size_t)snprintf(word + n, sizeof(word) - n, ",%llu,%llu,", (unsigned long long)r->stime,
+	                      (unsigned long long)r->told);
+	n += fzn_contact_name_escape(name, name_len, word + n, sizeof(word) - n);
+	if (w->used + n >= w->limit) {
+		w->full = 1;
+		return;
+	}
+	memcpy(w->out + w->used, word, n);
+	w->used += n;
+	w->shown++;
+}
+
+/* `list message readers WHO [FROM]`, sec 2157: `ok TOTAL FROM
+ * READER,STIME,TOLD,NAME ...`, NAME empty for one who is no contact. */
+static size_t list_readers(fzn_node_messages_t *nm, const uint8_t conversation[FZN_PUBKEY_LEN], size_t from,
+                           char *reply, size_t cap)
+{
+	static char rows[FZN_REPLY_MAX], detail[FZN_REPLY_MAX];
+	const size_t room = fzn_reply_ok_room(cap) < sizeof(detail) ? fzn_reply_ok_room(cap) : sizeof(detail);
+	struct readers_said w = { from, 0, 0, 0, room > 64u ? room - 64u : 0u, rows, 0 };
+	int k;
+
+	fzn_node_messages_readers_each(nm, conversation, reader_said, &w);
+	k = snprintf(detail, sizeof(detail), "%zu %zu", w.at, from);
+	if (k < 0 || (size_t)k + w.used >= room)
+		return 0;
+	memcpy(detail + k, rows, w.used);
+	return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + w.used);
+}
+
 /* ONE LINE THAT NAMES THIS USER, as a page of them is sorted and cut. */
 typedef struct named_line {
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -3359,6 +3444,27 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 			return unread  ? list_unread(nm, ufrom, reply, cap)
 			       : named ? list_named(nm, ufrom, reply, cap)
 			               : list_newest(nm, ufrom, reply, cap);
+		}
+	}
+	/* WHO HAS READ A CONVERSATION, sec 2157: `readers WHO [FROM]`. A contact
+	 * named `readers` is reached by its key. */
+	{
+		static const char READERS_USAGE[] = "list message readers WHO [FROM]";
+		const uint8_t *u = at, *uw;
+		size_t u_left = left, uw_len, ufrom = 0, i2;
+
+		if (word(&u, &u_left, &uw, &uw_len) && is_word(uw, uw_len, "readers")) {
+			if (!word(&u, &u_left, &uw, &uw_len))
+				return say(reply, cap, FZN_REPLY_MALFORMED, READERS_USAGE);
+			if (!who(nm, uw, uw_len, contact))
+				return who_refused(reply, cap, READERS_USAGE);
+			if (word(&u, &u_left, &uw, &uw_len)) {
+				if (!all_digits(uw, uw_len) || uw_len > 9u || u_left)
+					return say(reply, cap, FZN_REPLY_MALFORMED, READERS_USAGE);
+				for (i2 = 0; i2 < uw_len; i2++)
+					ufrom = ufrom * 10u + (size_t)(uw[i2] - '0');
+			}
+			return list_readers(nm, contact, ufrom, reply, cap);
 		}
 	}
 	/* AN ALL-DIGIT WORD IS FROM: a contact named so is reached by its key.

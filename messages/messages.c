@@ -2177,36 +2177,81 @@ static int set_read(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LE
 
 /* ---- the contact's reading, sec 1269 -------------------------------- */
 
-#define SEEN_ROW_LEN (FZN_MESSAGE_ID_LEN + 8u)
+/* The line's id and its time, and since sec 2157 when that was told. */
+#define SEEN_ROW_OLD (FZN_MESSAGE_ID_LEN + 8u)
+#define SEEN_ROW_LEN (SEEN_ROW_OLD + 8u)
+/* How far back a line of this user's is looked for between two readings. */
+#define TOLD_WALK 128u
+
+/* WHEN A READING NOW AT `stime`, told at `now`, IS SAID TO HAVE BEEN TOLD, sec
+ * 2157: `was`, kept from one at `before`, while it passes no line of this user's
+ * besides -- somebody who goes on reading the others read this user's no later
+ * for that, nor is a reaction of this user's a line -- and else now. The newest lines alone looked through: past them it
+ * is now, by when they had read it too. */
+static int folded(const fzn_messages_t *m, const entry_t *e);
+
+static uint64_t told_when(const fzn_messages_t *m, const uint8_t conversation[FZN_PUBKEY_LEN], uint64_t before,
+                          uint64_t was, uint64_t stime, uint64_t now)
+{
+	static uint8_t buf[STORED_MAX];
+	stored_t s;
+	entry_t e;
+	uint64_t i, walked = 0;
+
+	if (!was)
+		return now;
+	for (i = count_of(m, conversation); i > 0u && walked < TOLD_WALK; i--, walked++) {
+		if (!index_entry(m, conversation, i - 1u, &e) || e.direction != FZN_MESSAGE_OUT || folded(m, &e)
+		    || !stored_load(m, e.device, e.seq, buf, &s) || s.stime > stime)
+			continue;
+		return s.stime > before ? now : was;
+	}
+	return i ? now : was;
+}
 
 /* KEPT where newer by the line's time than the one held. */
 static int keep_seen(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                     const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime)
+                     const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime, uint64_t now)
 {
 	uint8_t row[FZN_PUBKEY_LEN], held[SEEN_ROW_LEN], bytes[SEEN_ROW_LEN];
+	uint64_t before = 0, was = 0;
 	size_t len = 0;
 
 	if (!index_row(m, "seen", contact, 0u, row))
 		return 0;
 	if (m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len)
-	    && len == SEEN_ROW_LEN && fzn_get_be64(held + FZN_MESSAGE_ID_LEN) >= stime)
-		return 1;
+	    && (len == SEEN_ROW_LEN || len == SEEN_ROW_OLD)) {
+		before = fzn_get_be64(held + FZN_MESSAGE_ID_LEN);
+		was = len == SEEN_ROW_LEN ? fzn_get_be64(held + SEEN_ROW_OLD) : 0u;
+		if (before >= stime)
+			return 1;
+	}
 	memcpy(bytes, id, FZN_MESSAGE_ID_LEN);
 	fzn_put_be64(bytes + FZN_MESSAGE_ID_LEN, stime);
+	fzn_put_be64(bytes + SEEN_ROW_OLD, told_when(m, contact, before, was, stime, now));
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, bytes, sizeof(bytes));
 }
 
-int fzn_messages_seen_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t *stime)
+/* THE CONTACT'S SEEN ROW: 1 with the line's time and when it was told. */
+static int seen_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t *stime, uint64_t *told)
 {
 	uint8_t row[FZN_PUBKEY_LEN], held[SEEN_ROW_LEN];
 	size_t len = 0;
 
 	if (!ready(m) || !contact || !stime || !index_row(m, "seen", contact, 0u, row)
 	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len)
-	    || len != SEEN_ROW_LEN)
+	    || (len != SEEN_ROW_LEN && len != SEEN_ROW_OLD))
 		return 0;
 	*stime = fzn_get_be64(held + FZN_MESSAGE_ID_LEN);
+	*told = len == SEEN_ROW_LEN ? fzn_get_be64(held + SEEN_ROW_OLD) : 0u;
 	return 1;
+}
+
+int fzn_messages_seen_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t *stime)
+{
+	uint64_t told = 0;
+
+	return seen_row(m, contact, stime, &told);
 }
 
 fzn_messages_err_t fzn_messages_seen(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
@@ -2225,30 +2270,50 @@ fzn_messages_err_t fzn_messages_seen(const fzn_messages_t *m, const uint8_t cont
 	                               contact, body, sizeof(body), m->now(), NULL)
 	    != FZN_NODE_JOURNAL_OK)
 		return FZN_MESSAGES_ERR_JOURNAL;
-	if (!keep_seen(m, contact, id, stime) || (took_own(m, before) && !set_cursor(m, m->issuer, own_head(m))))
+	if (!keep_seen(m, contact, id, stime, m->now()) || (took_own(m, before) && !set_cursor(m, m->issuer, own_head(m))))
 		return FZN_MESSAGES_ERR_BACKEND;
 	return FZN_MESSAGES_OK;
 }
 
 /* ---- a group's members' reading, sec 1273 -------------------------- */
 
-#define READER_LEN (8u + 8u)
+#define READER_LEN (8u + 8u + 8u)
+#define READER_OLD (8u + 8u)
+#define READERS_LEN (FZN_MESSAGES_READERS_MAX * READER_LEN)
 
-/* THE GROUP'S ROW OF READERS: each member's key's first 8 bytes and the
- * time read up to; a later time replaces an earlier, and when the row is
+/* THE GROUP'S ROW OF READERS, `gread`: each member's key's first 8 bytes, the
+ * time read up to and when that was told. Where there is none, the row a program
+ * from before sec 2157 kept, `gseen`, which has no last. How many. */
+static size_t readers_load(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN], uint8_t held[READERS_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+	size_t len = 0, i;
+
+	if (index_row(m, "gread", group, 0u, row)
+	    && m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, READERS_LEN, &len))
+		return len % READER_LEN ? 0u : len / READER_LEN;
+	if (!index_row(m, "gseen", group, 0u, row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, READERS_LEN, &len) || len % READER_OLD)
+		return 0;
+	/* SPREAD FROM THE LAST, each to its longer place. */
+	for (i = len / READER_OLD > FZN_MESSAGES_READERS_MAX ? FZN_MESSAGES_READERS_MAX : len / READER_OLD, len = i; i > 0u; i--) {
+		memmove(held + (i - 1u) * READER_LEN, held + (i - 1u) * READER_OLD, READER_OLD);
+		fzn_put_be64(held + (i - 1u) * READER_LEN + READER_OLD, 0u);
+	}
+	return len;
+}
+
+/* A MEMBER'S READING KEPT: a later time replaces an earlier, and when the row is
  * full the oldest time gives way. Derived from the records. */
 static int keep_member_seen(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN],
-                            const uint8_t member[FZN_PUBKEY_LEN], uint64_t stime)
+                            const uint8_t member[FZN_PUBKEY_LEN], uint64_t stime, uint64_t now)
 {
-	uint8_t row[FZN_PUBKEY_LEN], held[FZN_MESSAGES_READERS_MAX * READER_LEN];
-	size_t len = 0, n, i, at = SIZE_MAX, oldest = 0;
+	uint8_t row[FZN_PUBKEY_LEN], held[READERS_LEN];
+	size_t n = readers_load(m, group, held), i, at = SIZE_MAX, oldest = 0;
+	uint64_t before = 0, was = 0;
 
-	if (!index_row(m, "gseen", group, 0u, row))
+	if (!index_row(m, "gread", group, 0u, row))
 		return 0;
-	if (!m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len)
-	    || len % READER_LEN)
-		len = 0;
-	n = len / READER_LEN;
 	for (i = 0; i < n; i++) {
 		if (!memcmp(held + i * READER_LEN, member, 8u))
 			at = i;
@@ -2256,7 +2321,9 @@ static int keep_member_seen(const fzn_messages_t *m, const uint8_t group[FZN_PUB
 			oldest = i;
 	}
 	if (at != SIZE_MAX) {
-		if (fzn_get_be64(held + at * READER_LEN + 8u) >= stime)
+		before = fzn_get_be64(held + at * READER_LEN + 8u);
+		was = fzn_get_be64(held + at * READER_LEN + 16u);
+		if (before >= stime)
 			return 1;
 	} else if (n < FZN_MESSAGES_READERS_MAX) {
 		at = n++;
@@ -2267,46 +2334,65 @@ static int keep_member_seen(const fzn_messages_t *m, const uint8_t group[FZN_PUB
 	}
 	memcpy(held + at * READER_LEN, member, 8u);
 	fzn_put_be64(held + at * READER_LEN + 8u, stime);
+	fzn_put_be64(held + at * READER_LEN + 16u, told_when(m, group, before, was, stime, now));
 	return m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, n * READER_LEN);
 }
 
 size_t fzn_messages_read_by(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN], uint64_t stime)
 {
-	uint8_t row[FZN_PUBKEY_LEN], held[FZN_MESSAGES_READERS_MAX * READER_LEN];
-	size_t len = 0, i, count = 0;
+	uint8_t held[READERS_LEN];
+	size_t i, n, count = 0;
 
-	if (!ready(m) || !group || !index_row(m, "gseen", group, 0u, row)
-	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len)
-	    || len % READER_LEN)
+	if (!ready(m) || !group)
 		return 0;
-	for (i = 0; i < len / READER_LEN; i++)
+	n = readers_load(m, group, held);
+	for (i = 0; i < n; i++)
 		count += fzn_get_be64(held + i * READER_LEN + 8u) >= stime;
 	return count;
+}
+
+size_t fzn_messages_readers(const fzn_messages_t *m, const uint8_t conversation[FZN_PUBKEY_LEN],
+                            fzn_messages_reader_t out[FZN_MESSAGES_READERS_MAX])
+{
+	uint8_t held[READERS_LEN];
+	size_t i, n;
+
+	if (!ready(m) || !conversation || !out)
+		return 0;
+	/* A CONTACT'S OWN READING, where they are who the conversation is with. */
+	if (seen_row(m, conversation, &out[0].stime, &out[0].told)) {
+		memcpy(out[0].reader, conversation, sizeof(out[0].reader));
+		return 1;
+	}
+	n = readers_load(m, conversation, held);
+	for (i = 0; i < n; i++) {
+		memcpy(out[i].reader, held + i * READER_LEN, sizeof(out[i].reader));
+		out[i].stime = fzn_get_be64(held + i * READER_LEN + 8u);
+		out[i].told = fzn_get_be64(held + i * READER_LEN + 16u);
+	}
+	return n;
 }
 
 fzn_messages_err_t fzn_messages_member_seen(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN],
                                             const uint8_t member[FZN_PUBKEY_LEN], uint64_t stime)
 {
-	uint8_t body[FZN_MESSAGE_MEMBER_SEEN_LEN], row[FZN_PUBKEY_LEN],
-	        held[FZN_MESSAGES_READERS_MAX * READER_LEN];
-	size_t len = 0, i;
+	uint8_t body[FZN_MESSAGE_MEMBER_SEEN_LEN], held[READERS_LEN];
+	size_t n, i;
 	uint64_t before;
 
 	if (!ready(m) || !group || !member || !fzn_message_member_seen_write(member, stime, body))
 		return FZN_MESSAGES_ERR_MALFORMED;
 	/* HELD ALREADY: no record for what moves nothing. */
-	if (index_row(m, "gseen", group, 0u, row)
-	    && m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len)
-	    && !(len % READER_LEN))
-		for (i = 0; i < len / READER_LEN; i++)
-			if (!memcmp(held + i * READER_LEN, member, 8u) && fzn_get_be64(held + i * READER_LEN + 8u) >= stime)
-				return FZN_MESSAGES_OK;
+	n = readers_load(m, group, held);
+	for (i = 0; i < n; i++)
+		if (!memcmp(held + i * READER_LEN, member, 8u) && fzn_get_be64(held + i * READER_LEN + 8u) >= stime)
+			return FZN_MESSAGES_OK;
 	before = own_head(m);
 	if (fzn_node_journal_append_on(m->journal, m->issuer, FZN_MESSAGE_STREAM, m->sign,
 	                               FZN_MESSAGE_MEMBER_SEEN_KIND, group, body, sizeof(body), m->now(), NULL)
 	    != FZN_NODE_JOURNAL_OK)
 		return FZN_MESSAGES_ERR_JOURNAL;
-	if (!keep_member_seen(m, group, member, stime)
+	if (!keep_member_seen(m, group, member, stime, m->now())
 	    || (took_own(m, before) && !set_cursor(m, m->issuer, own_head(m))))
 		return FZN_MESSAGES_ERR_BACKEND;
 	return FZN_MESSAGES_OK;
@@ -2535,7 +2621,7 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 		uint64_t stime = 0;
 
 		if (fzn_message_seen_read(fzn_record_body(rec), fzn_record_body_len(rec), id, &stime)
-		    && !keep_seen(m, contact, id, stime))
+		    && !keep_seen(m, contact, id, stime, fzn_record_issued_at(rec)))
 			return FZN_MESSAGES_ERR_BACKEND;
 	} else if (fresh && fzn_record_kind(rec) == FZN_MESSAGE_MEMBER_SEEN_KIND) {
 		/* A MEMBER'S READING, told another device of this user's (sec 1273). */
@@ -2543,7 +2629,7 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 		uint64_t stime = 0;
 
 		if (fzn_message_member_seen_read(fzn_record_body(rec), fzn_record_body_len(rec), member, &stime)
-		    && !keep_member_seen(m, contact, member, stime))
+		    && !keep_member_seen(m, contact, member, stime, fzn_record_issued_at(rec)))
 			return FZN_MESSAGES_ERR_BACKEND;
 	} else if (fresh && fzn_record_kind(rec) == FZN_MESSAGE_CALL_KIND) {
 		/* ANOTHER DEVICE'S CALL, sec 1255: into the history as its own are. */
@@ -3723,6 +3809,8 @@ fzn_messages_err_t fzn_messages_reindex(const fzn_messages_t *m, size_t *marks)
 					return FZN_MESSAGES_ERR_BACKEND;
 			} else if (fzn_record_kind(rec) == FZN_MESSAGE_MEMBER_SEEN_KIND) {
 				if (!index_row(m, "gseen", contact, 0u, row)
+				    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row)
+				    || !index_row(m, "gread", contact, 0u, row)
 				    || !m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row))
 					return FZN_MESSAGES_ERR_BACKEND;
 			} else if (fzn_record_kind(rec) == FZN_MESSAGE_CALL_KIND) {

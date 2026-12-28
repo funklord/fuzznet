@@ -575,6 +575,14 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t count, int more),
                                   void *ctx);
+/* WHO HAS READ `conversation`, sec 2157, as `list message readers` says them:
+ * each who tells this user of their reading, by their key's first 8 bytes, the
+ * line's time they have read up to, by when (0 not known), and this user's name
+ * for them, of no length for one who is no contact. */
+void fzn_node_messages_readers_each(fzn_node_messages_t *nm, const uint8_t conversation[FZN_PUBKEY_LEN],
+                                    void (*each)(void *ctx, const fzn_messages_reader_t *r, const char *name,
+                                                 size_t name_len),
+                                    void *ctx);
 /* THE LINES UNREAD THAT NAME THIS USER, sec 2156, as `list message named` says
  * them: in every group, a contact's never, newest first within one. TELL 1
  * where this user is to be told of it though the group is muted. 1, or 0 when

@@ -304,8 +304,23 @@ int fzn_messages_seen_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
  * devices take in, and kept in the group's row of who read how far -- the
  * newest FZN_MESSAGES_READERS_MAX members by their key's first 8 bytes, a
  * member's later time replacing an earlier, the oldest dropped when full.
- * `fzn_messages_read_by` counts the members at or past `stime`. */
-#define FZN_MESSAGES_READERS_MAX 32u
+ * `fzn_messages_read_by` counts the members at or past `stime`. As many as one
+ * row of 4096 bytes holds, which persist/cache.h keeps: it is read for each line
+ * of this user's that a page lists. */
+#define FZN_MESSAGES_READERS_MAX 170u
+/* ONE OF THEM, sec 2157: READER their key's first 8 bytes, STIME the line they
+ * have read up to, TOLD this host's clock when it was told of the reading that
+ * passed this user's newest line before STIME -- by when they had read that line
+ * -- or 0 where a program from before kept none. */
+typedef struct fzn_messages_reader {
+	uint8_t reader[8];
+	uint64_t stime, told;
+} fzn_messages_reader_t;
+/* THE GROUP'S, or a contact's own one, into `out`: how many. One who tells
+ * nothing of their reading is not among them, which is no word that they have
+ * not read. */
+size_t fzn_messages_readers(const fzn_messages_t *m, const uint8_t conversation[FZN_PUBKEY_LEN],
+                            fzn_messages_reader_t out[FZN_MESSAGES_READERS_MAX]);
 fzn_messages_err_t fzn_messages_member_seen(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN],
                                             const uint8_t member[FZN_PUBKEY_LEN], uint64_t stime);
 size_t fzn_messages_read_by(const fzn_messages_t *m, const uint8_t group[FZN_PUBKEY_LEN], uint64_t stime);

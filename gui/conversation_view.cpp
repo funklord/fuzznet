@@ -11,6 +11,7 @@
 #include "draft_keeper.h"
 #include "file_steps.h"
 #include "find_lines.h"
+#include "line_people.h"
 #include "open_way.h"
 #include "conversation_export.h"
 #include "long_work.h"
@@ -121,6 +122,8 @@ extern "C" {
  * on every line, it took back what was never given (fuzzypickles' walk,
  * 20261224T0251Z). */
 #define ROLE_REACTED (Qt::UserRole + 10)
+/* Whether anybody has reacted to it, sec 2157. */
+#define ROLE_REACTIONS (Qt::UserRole + 45)
 /* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, told back by the contact (sec 2043):
  * not theirs, so neither changed nor taken back as theirs. */
 #define ROLE_TAKEN_OUT (Qt::UserRole + 11)
@@ -887,6 +890,14 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* ABOVE THE LINES, where the older ones go. */
 	col->insertLayout(1, older);
 	col->insertWidget(2, m_find);
+	/* WHO HAS READ A LINE, sec 2157, in the lines' place while it is open. */
+	m_line_people = new fzn_line_people(this);
+	m_line_people->on_open([this](bool on) {
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	col->insertWidget(3, m_line_people, 1);
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
 	 * the picker above the line, never under it. */
@@ -1122,6 +1133,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_chosen.clear();
 		m_lines->clear();
 		m_find->close_it();
+		m_line_people->close_it();
 		m_older->setEnabled(false);
 		m_notice->clear();
 		close_picture();
@@ -1365,6 +1377,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_AT, (qulonglong)l->stime);
 	item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
 	item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
+	item->setData(ROLE_REACTIONS, !about.reactions.value(id_of(l)).isEmpty());
 	item->setData(ROLE_FILE, file_of(l->text, l->text_len));
 	item->setData(ROLE_RAW, raw_of(l, about));
 	item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
@@ -2707,6 +2720,14 @@ QStringList fzn_conversation_view::line_actions(int row)
 		out << tr("Unsend");
 	if (item->data(ROLE_TAKEN_OUT).toBool() && id.size() == (int)FZN_MESSAGE_ID_LEN)
 		out << tr("Not from me");
+	/* WHO, BY NAME, sec 2157: of a line of one's own who has read it, with
+	 * any reactions; of another's, who reacted. */
+	if (id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool() && !item->data(ROLE_CALL).toBool()) {
+		if (!item->data(ROLE_IN).toBool())
+			out << tr("Who has read it");
+		else if (item->data(ROLE_REACTIONS).toBool())
+			out << tr("Who reacted");
+	}
 	return out;
 }
 
@@ -2835,6 +2856,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return disown(id);
 	if (action == tr("Edit"))
 		return edit_line(id);
+	if (action == tr("Who has read it") || action == tr("Who reacted"))
+		return show_people(row, id);
 	if (action == tr("Play"))
 		return play_voice(row) || play_line(row);
 	if (action == tr("Show the picture"))
@@ -3277,6 +3300,7 @@ void fzn_conversation_view::find_open()
 		m_notice->say(tr("This conversation cannot be searched now: %1").arg(failed_words(m_rpc)));
 		return;
 	}
+	m_line_people->close_it();
 	m_find_open->hide();
 	m_find->open(key);
 }
@@ -3284,10 +3308,32 @@ void fzn_conversation_view::find_open()
 /* How far back a search hit is looked for: 256 pages of 200 lines. */
 #define FZN_SHOW_LINE_PAGES 256u
 
+/* WHO HAS READ A LINE AND WHO REACTED, sec 2157, in the lines' place. */
+bool fzn_conversation_view::show_people(int row, const QByteArray &id)
+{
+	const QByteArray who = m_contact.toUtf8();
+	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
+	const QString words = m_lines->item(row)->data(ROLE_BODY).toString().simplified();
+	fzn_rpc_line_people_t p;
+
+	if (fzn_rpc_line_people(&m_rpc->c, who.constData(), (size_t)who.size(), (const uint8_t *)id.constData(), &p)
+	    != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	if (m_find->opened())
+		m_find->close_it();
+	m_line_people->open(words.size() > 80 ? words.left(80) + QStringLiteral("...") : words, p,
+	                    [now](uint64_t at) { return when_words(now, at); });
+	fzn_rpc_line_people_release(&p);
+	return true;
+}
+
 bool fzn_conversation_view::show_line(const QByteArray &id)
 {
 	if (m_contact.isEmpty() || id.isEmpty())
 		return false;
+	m_line_people->close_it();
 	for (unsigned page = 0;; page++) {
 		for (int i = 0; i < m_lines->count(); i++)
 			if (m_lines->item(i)->data(ROLE_ID).toByteArray() == id) {
@@ -4903,6 +4949,7 @@ void fzn_conversation_view::apply_touch()
 	                    (QWidget *)m_find_open, (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_line_people->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_names->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut

@@ -9,7 +9,9 @@ Three stores over loopback. A (cy) is a contact of B (anna), and B of D
        names itself at A
     b  A writes a line and B reads it, read marks on at both: A hears `event
        message ID` naming the group once B's mark arrives, and `group-lines`
-       says "(read by 1)" by the group's name and by its id alike. On a
+       says "(read by 1)" by the group's name and by its id alike, and
+       `message-who` says B, by when, that nothing is known of D, and B's
+       reaction (sec 2157); a line to B alone the same. On a
        daemon that tells no event for a mark, a view going by events says
        nothing until it is opened again
     n  A names B by an `@`, and B names D, whom A does not know (sec 2156): each
@@ -105,7 +107,33 @@ def phase_b(prog, socks, gid, subs):
 	by_name = line_of(prog, socks["a"], "read me", "crew")
 	if "(read by 1)" not in by_name:
 		raise failed("b: by the group's id A says %r, and by its name %r" % (by_id, by_name))
-	print("livecheck: b: B's reading told at A, read by 1 by name and by id")
+	# WHO, BY NAME, sec 2157: B by when, D of whom nothing is known, and B's reaction.
+	cli(prog, socks["b"], ["message-react", "--to-group", gid, "--id", line_id, "--value", "+1"])
+	who = ["message-who", "--to-group", "crew", "--id"]
+	sent_id = by_name.split()[0]
+	said = until("b: A was not told who reacted: %r" % cli(prog, socks["a"], who + [sent_id]), TOLD_WITHIN,
+	             lambda: "anna: +1 " in cli(prog, socks["a"], who + [sent_id]) and cli(prog, socks["a"], who + [sent_id]))
+	if not re.fullmatch(r"read: anna by \S+Z\nnot known: 1, who do not tell when they have read\nanna: \+1 \S+Z\n", said):
+		raise failed("b: A says who has read its line as %r" % said)
+	by_verb = ask(socks["a"], "list message readers @crew").strip()
+	if not re.fullmatch(r"ok 1 0 [0-9a-f]{16},[0-9]+,[0-9]+,anna", by_verb):
+		raise failed("b: the verb says who has read crew as %r" % by_verb)
+	# A CONTACT ALONE: before they tell, and after.
+	cli(prog, socks["a"], ["message-send", "--to", "anna", "--text", "just you"])
+	def one(sock, name):
+		for ln in cli(prog, sock, ["inbox", "--ids", "--peer", name]).splitlines():
+			if "just you" in ln:
+				return re.search(r"[0-9a-f]{32}", ln).group(0)
+		return ""
+	mine = until("b: A does not list its own line to B", 5.0, lambda: one(socks["a"], "anna"))
+	theirs = until("b: A's line to B alone never came", TOLD_WITHIN, lambda: one(socks["b"], "cy"))
+	said = cli(prog, socks["a"], ["message-who", "--to", "anna", "--id", mine])
+	if said != "not known: 1, who do not tell when they have read\n":
+		raise failed("b: of a line B has said nothing of, A says %r" % said)
+	expect(socks["b"], "b", "set message cy read %s" % theirs, "ok")
+	until("b: A was not told by when B read it: %r" % cli(prog, socks["a"], ["message-who", "--to", "anna", "--id", mine]),
+	      TOLD_WITHIN, lambda: re.fullmatch(r"read: anna by \S+Z\n", cli(prog, socks["a"], ["message-who", "--to", "anna", "--id", mine])))
+	print("livecheck: b: B's reading told at A, read by 1 by name and by id, and who and by when; one to one too")
 
 
 def phase_n(prog, socks, gid, roots):

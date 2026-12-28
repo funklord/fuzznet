@@ -49,6 +49,8 @@ enum op : u8 {
 	marks       = 169, // the conversations so marked, as `list pinned` and `list marked`, each a muted_row
 	named       = 185, // the lines unread that name this user, in every group (sec 2156)
 	named_row   = 186, // an answer: one of them
+	readers     = 187, // who has read a conversation, and up to when, where they tell it (sec 2157)
+	reader_row  = 188, // an answer: one of them
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
@@ -291,6 +293,26 @@ struct named_row {
 	u8   tell [max = 1];
 }
 
+// WHO as unsend's.
+struct readers_ask {
+	u8   who_len [min = 1, max = 65];
+	u8   who[who_len];
+}
+
+// ONE WHO TOLD THIS USER WHAT THEY READ, sec 2157: every line this user sent at
+// or before STIME_MS they have read. READER the first eight bytes of their root
+// key, which is all that is kept of it; TOLD_MS when this user's host was told, so
+// by when they had, 0 where that is not known; NAME this user's contact for them, empty
+// for one who is none. One who tells nothing of their reading is not listed, and
+// that is no word that they have not read.
+struct reader_row {
+	u8   reader[8];
+	u64  stime_ms;
+	u64  told_ms;
+	u8   name_len [max = 64];
+	u8   name[name_len];
+}
+
 // PLACE the client's own name for where it was typed. TEXT a piece of it
 // FROM bytes in: from 0 it replaces what was kept, past 0 it follows what is
 // held, which must end at FROM. No TEXT at 0 lets it go.
@@ -403,6 +425,8 @@ struct message {
 		case op.marks:      marks_ask  marks;
 		case op.named:      nothing    named;
 		case op.named_row:  named_row  named_row;
+		case op.readers:    readers_ask readers;
+		case op.reader_row: reader_row reader_row;
 		default: error;
 	}
 }

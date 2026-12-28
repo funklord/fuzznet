@@ -17,6 +17,7 @@
 #include "../conversation_view.h"
 #include "../find_lines.h"
 #include "../name_list.h"
+#include "../line_people.h"
 #include "../allow_way.h"
 #include "../open_way.h"
 #include "../compact.h"
@@ -774,6 +775,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (crew_on && !strcmp(line, "list message named 0"))
 		return (size_t)snprintf(reply, cap, "ok 3 0 " CREW_ID "," ID4 ",1700005900000,1 " GROUP_ID "," ID2
 		                                    ",1700005800000,1 " CREW_ID "," ID1 ",1700005600000,1\n");
+	/* THE SAME CREW LATER, sec 2157: this user wrote ID2 and then ID4; bob has
+	 * read both, anna the first; bob reacted, anna did and took it back. */
+	if (crew_on == 2 && !strcmp(line, "list message readers @crew 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 b0b0000000000000,1700005900000,1700005950000,bob "
+		                                    "a1a1000000000000,1700005700000,1700005720000,anna\n");
+	if (crew_on == 2 && !strcmp(line, "list message @crew 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 7 0 " BOB ",@crew,%032d,out,delivered,1700005890000,1700005890000,1,fzn:react/" ID1 "%%20+1 "
+		                        BOB ",@crew:anna,%032d,in,-,1700005880000,1700005880000,1,fzn:react/" ID2 " "
+		                        BOB ",@crew:anna,%032d,in,-,1700005870000,1700005870000,1,fzn:react/" ID2 "%%20ha "
+		                        BOB ",@crew:bob,%032d,in,-,1700005860000,1700005860000,1,fzn:react/" ID2 "%%20wow "
+		                        BOB ",@crew," ID4 ",out,read,1700005800000,1700005800000,1,and%%20more "
+		                        BOB ",@crew," ID2 ",out,read,1700005700000,1700005700000,1,who%%20comes "
+		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n",
+		                        91, 92, 93, 94);
 	if (crew_on && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 4 0 " BOB ",@crew:anna," ID4 ",in,-,1700005900000,1700005900000,1,"
@@ -3942,6 +3958,36 @@ int main(int argc, char **argv)
 		      "the way did not lead to each line that names this user, oldest first, and then end");
 		/* THE ROSTER, asked once for a page of lines and not at every key. */
 		CHECK(crew_asked <= 3, "the group's roster was asked again and again");
+		/* WHO HAS READ A LINE AND WHO REACTED, sec 2157, from its menu. */
+		crew_on = 2;
+		(void)n.open("bob");
+		CHECK(n.open("@crew") && n.lines().size() == 3, qPrintable("the crew's later lines were not three: " + n.lines().join('|')));
+		fzn_line_people *who = n.people_of_line();
+		CHECK(n.line_actions(1).contains("Who has read it") && !n.line_actions(1).contains("Who reacted")
+		              && n.line_actions(0).contains("Who reacted") && !n.line_actions(0).contains("Who has read it"),
+		      "a line of this user's did not offer who has read it, or another's line who reacted");
+		CHECK(n.line_act(1, "Who has read it") && who->opened() && shown->isHidden()
+		              && who->rows().value(0) == "bob has read it" && who->rows().value(1) == "anna has read it, by 23:48"
+		              && who->rows().value(2).startsWith("1 other(s): not known") && who->rows().value(3) == "wow from bob, 23:51"
+		              && who->rows().size() == 4,
+		      qPrintable("who has read the line, and who reacted, was said as " + who->rows().join('|')));
+		n.show();
+		n.resize(320, 460);
+		app.processEvents();
+		CHECK(n.width() == 320 && who->width() <= 320, "who has read a line did not fit 320 px");
+		fzn_test_shot(&n, "conversation_view_people");
+		{
+			QKeyEvent back(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+			QApplication::sendEvent(who, &back);
+		}
+		CHECK(!who->opened() && !shown->isHidden(), "Escape did not bring the lines back");
+		CHECK(n.line_act(2, "Who has read it") && who->rows().value(0) == "bob has read it, by 23:52" && who->rows().size() == 2
+		              && who->rows().value(1).startsWith("2 other(s): not known"),
+		      qPrintable("the newer line was said as " + who->rows().join('|')));
+		CHECK(n.line_act(0, "Who reacted") && who->rows() == QStringList({ "+1 from you, 23:51" }),
+		      qPrintable("who reacted to anna's line was said as " + who->rows().join('|')));
+		CHECK(n.open("bob") && !who->opened() && !shown->isHidden(), "who has read a line stood over another conversation");
+		n.hide();
 		crew_on = 0;
 	}
 

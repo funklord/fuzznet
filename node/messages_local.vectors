@@ -55,6 +55,8 @@ message typing_row    0A A3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB A
 message typing_groups 0A A4
 message drafts        0A A5
 message draft_place   0A A6 08 63 68 61 74 2F 61 64 61 00 00 00 00 69 33 C3 40
-# The lines that name this user, sec 2156: op 185 (0xB9) on.
+# Named, and who has read, secs 2156 and 2157: op 185 (0xB9) on.
 message named         0A B9
 message named_row     0A BA AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 00 00 01 8B CF E5 68 00 01
+message readers       0A BB 03 62 6F 62
+message reader_row    0A BC AB AB AB AB AB AB AB AB 00 00 01 8B CF E5 68 00 00 00 01 8B CF E5 6B E8 03 62 6F 62

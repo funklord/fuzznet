@@ -2690,6 +2690,42 @@ typedef struct {
 	int tell;
 } fzn_rpc_naming_line_t;
 int fzn_rpc_naming_lines(fzn_rpc_t *c, fzn_rpc_naming_line_t *out, size_t cap, size_t *count);
+/*
+ * WHO HAS READ A LINE AND WHO REACTED TO IT (fuzznet sec 2157), by this user's
+ * names for them. `who` a contact's name or key, or `@GROUP` by name or id; `id`
+ * the line's, as a listing has it. READERS only of a line this user sent, and
+ * only those who tell of their reading: `silent` counts the others it went to,
+ * of whom nothing is known -- never that they have not read it -- or is 0 with
+ * `silent_known` 0 where the group's members could not be read. BY is by when
+ * they had read it, unix seconds, 0 where that is not known: this user's host
+ * was told then, so they may have a little before. FZN_RPC_ERR_NO_SUCH_MESSAGE where
+ * no line of the conversation has the id. The caller frees with
+ * fzn_rpc_line_people_release.
+ */
+typedef struct fzn_rpc_line_reader {
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t name_len;
+	uint64_t by;
+} fzn_rpc_line_reader_t;
+typedef struct fzn_rpc_line_reaction {
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t name_len;
+	uint8_t self;
+	char reaction[65];
+	size_t reaction_len;
+	uint64_t at; /* when they reacted, unix seconds, as they said it */
+} fzn_rpc_line_reaction_t;
+typedef struct fzn_rpc_line_people {
+	int outgoing;
+	fzn_rpc_line_reader_t *readers;
+	size_t reader_count;
+	size_t silent;
+	int silent_known;
+	fzn_rpc_line_reaction_t *reactions; /* each person's last, oldest first */
+	size_t reaction_count;
+} fzn_rpc_line_people_t;
+int fzn_rpc_line_people(fzn_rpc_t *c, const char *who, size_t who_len, const uint8_t id[16], fzn_rpc_line_people_t *out);
+void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p);
 /* SOMEBODY A LINE MAY NAME, by this user's name for them: a member of the
  * group, `member` 1, this user among them with `self` 1; and this user's
  * contacts besides, `member` 0, for a line that names one no longer in it. A

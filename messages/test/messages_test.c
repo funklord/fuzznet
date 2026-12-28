@@ -63,7 +63,7 @@ typedef struct row {
 	int has_subject;
 	uint8_t subject[FZN_PUBKEY_LEN];
 	size_t len;
-	uint8_t bytes[1280];
+	uint8_t bytes[4096];
 } row_t;
 
 typedef struct mem {
@@ -3370,6 +3370,80 @@ static void test_pages_after_a_place(void)
 	deep_clear();
 }
 
+static int own_line_at(const uint8_t *conversation, uint8_t id_byte, uint64_t stime)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	memset(id, id_byte, sizeof(id));
+	return fzn_messages_write(&A.m, conversation, FZN_MESSAGE_OUT, id, stime, "mine", 4u) == FZN_MESSAGES_OK;
+}
+
+/* BY WHEN A LINE WAS READ, sec 2157: when this host was told of the reading that
+ * passed it, kept while a reader goes on with others' lines and moved by the next
+ * of this user's; carried to the other device by its record; none for a row a
+ * program from before kept; and a contact's as a member's. */
+static void test_by_when_a_line_was_read(void)
+{
+	static fzn_messages_reader_t r[FZN_MESSAGES_READERS_MAX];
+	uint8_t group[FZN_PUBKEY_LEN], member[FZN_PUBKEY_LEN], row[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], old[32];
+	const uint64_t at = OCTOBER_2026;
+	uint64_t first, stime = 0;
+	size_t marks = 0;
+
+	setup();
+	memset(group, 0x47, sizeof(group));
+	memset(member, 0x61, sizeof(member));
+	memset(id, 0x77, sizeof(id));
+	CHECK(fzn_messages_readers(&A.m, group, r) == 0u, "a group nobody has read had a reader");
+	CHECK(own_line_at(group, 0x01, at) && fzn_messages_member_seen(&A.m, group, member, at) == FZN_MESSAGES_OK
+	              && fzn_messages_readers(&A.m, group, r) == 1u && !memcmp(r[0].reader, member, 8u) && r[0].stime == at
+	              && r[0].told > at && r[0].told <= clock_ms,
+	      "a member's reading was not said with when it was told");
+	first = r[0].told;
+	clock_ms += 3600000u;
+	CHECK(fzn_messages_member_seen(&A.m, group, member, at + 500u) == FZN_MESSAGES_OK && fzn_messages_readers(&A.m, group, r) == 1u
+	              && r[0].stime == at + 500u && r[0].told == first,
+	      "a member who read on was said to have read this user's line only then");
+	{
+		char plus[80];
+		size_t n = fzn_message_reaction_write(id, "+1", 2u, plus, sizeof(plus));
+
+		id[0] = 0x78;
+		CHECK(n && fzn_messages_write(&A.m, group, FZN_MESSAGE_OUT, id, at + 550u, plus, n) == FZN_MESSAGES_OK
+		              && fzn_messages_member_seen(&A.m, group, member, at + 560u) == FZN_MESSAGES_OK
+		              && fzn_messages_readers(&A.m, group, r) == 1u && r[0].stime == at + 560u && r[0].told == first,
+		      "a reaction of this user's was taken for a line read later");
+	}
+	CHECK(own_line_at(group, 0x02, at + 600u) && fzn_messages_member_seen(&A.m, group, member, at + 600u) == FZN_MESSAGES_OK
+	              && fzn_messages_readers(&A.m, group, r) == 1u && r[0].told > first + 3000000u,
+	      "a member's reading of a later line was said with the time of an earlier");
+	first = r[0].told;
+	sync_b();
+	CHECK(fzn_messages_readers(&B.m, group, r) == 1u && r[0].told && r[0].told <= clock_ms,
+	      "the other device was not told by when");
+	CHECK(fzn_messages_reindex(&A.m, &marks) == FZN_MESSAGES_OK && fzn_messages_readers(&A.m, group, r) == 1u
+	              && r[0].stime == at + 600u && r[0].told && r[0].told <= first,
+	      "a reindex did not rebuild by when a line was read");
+	/* THE ROW OF BEFORE: two members, no times. */
+	memset(old, 0x62, 8u);
+	fzn_put_be64(old + 8u, 700u);
+	memset(old + 16u, 0x63, 8u);
+	fzn_put_be64(old + 24u, 900u);
+	memset(group, 0x48, sizeof(group));
+	CHECK(index_row_of("gseen", group, row) && A.m.store->save(A.m.store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, old, sizeof(old))
+	              && fzn_messages_readers(&A.m, group, r) == 2u && r[0].reader[0] == 0x62 && r[0].stime == 700u && !r[0].told
+	              && r[1].reader[7] == 0x63 && r[1].stime == 900u && !r[1].told && fzn_messages_read_by(&A.m, group, 800u) == 1u,
+	      "the readers a program from before kept were lost, or said with a time");
+	member[0] = 0x64;
+	CHECK(fzn_messages_member_seen(&A.m, group, member, 1000u) == FZN_MESSAGES_OK && fzn_messages_readers(&A.m, group, r) == 3u
+	              && fzn_messages_read_by(&A.m, group, 800u) == 2u,
+	      "a reading after the old row left its readers behind");
+	/* A CONTACT. */
+	CHECK(fzn_messages_seen(&A.m, X, id, at) == FZN_MESSAGES_OK && fzn_messages_seen_at(&A.m, X, &stime) && stime == at
+	              && fzn_messages_readers(&A.m, X, r) == 1u && !memcmp(r[0].reader, X, 8u) && r[0].stime == at && r[0].told,
+	      "a contact's reading was not said with when it was told");
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -3398,6 +3472,7 @@ int main(void)
 	test_call_names_its_caller();
 	test_the_contacts_reading();
 	test_the_members_reading();
+	test_by_when_a_line_was_read();
 	test_reindex_orders_by_writing();
 	test_the_same_line_far_apart();
 	test_lines_from_before_marks();

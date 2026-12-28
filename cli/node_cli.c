@@ -242,6 +242,10 @@ static const char *const usage_pieces[] = {
 	      "  message-unpin (--to NAME | --to-group NAME)\n"
 	      "                (kept at the top of a window's list, on this device only)\n"
 	      "  message-pinned                             (what is kept at the top here, with its key)\n"
+	      "  message-who (--to NAME | --to-group NAME) --id HEX\n"
+	      "                (who has read a line of yours, by when where that is known, and\n"
+	      "                who reacted to it; of those who do not tell when they read\n"
+	      "                nothing is known, and it says of how many)\n"
 	      "  message-named                              (the unread group lines that name you, each\n"
 	      "                with its id: told though the group is muted, unless message.named\n"
 	      "                is off)\n",
@@ -4831,6 +4835,47 @@ static int names_marked(const char *group, const char *words, char *out, size_t 
 	}
 	memcpy(out, words, len + 1);
 	*n = len;
+	return 0;
+}
+
+/* WHO HAS READ A LINE and who reacted, by this user's names, sec 2157. */
+static int do_message_who(const cli_opts_t *o) {
+	const char *to = o->to ? o->to : o->to_group;
+	uint8_t id[16];
+	char who[CLI_WHO_MAX + 2];
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || !o->id || strlen(o->id) != 32 ||
+	    hex_decode(o->id, id, sizeof id) != 0) {
+		say("message-who requires --to NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids or group-lines "
+		    "prints it)\n");
+		return 2;
+	}
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	fzn_rpc_line_people_t p;
+	const int rc = fzn_rpc_line_people(&g_call, who, strlen(who), id, &p);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	for (size_t i = 0; i < p.reader_count; i++) {
+		printf("read: %s", cli_safe(p.readers[i].name, &n));
+		if (p.readers[i].by) {
+			printf(" by ");
+			print_inbox_timestamp(p.readers[i].by, p.readers[i].by);
+		}
+		printf("\n");
+	}
+	if (p.outgoing && !p.silent_known)
+		printf("not known: who else it went to could not be read\n");
+	else if (p.silent)
+		printf("not known: %zu, who do not tell when they have read\n", p.silent);
+	for (size_t i = 0; i < p.reaction_count; i++) {
+		const fzn_rpc_line_reaction_t *r = &p.reactions[i];
+		char safe[2 * sizeof r->reaction + 1];
+		printf("%s: %s ", r->self ? "you" : cli_safe(r->name, &n),
+		       fzn_rpc_tty_escape(r->reaction, r->reaction_len, safe, sizeof safe));
+		print_inbox_timestamp(r->at, r->at);
+		printf("\n");
+	}
+	if (!p.outgoing && !p.reaction_count) printf("(nobody has reacted to it)\n");
+	fzn_rpc_line_people_release(&p);
 	return 0;
 }
 
@@ -9569,6 +9614,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-muted") == 0) return do_message_flagged(0);
 	if (strcmp(cmd, "message-pinned") == 0) return do_message_flagged(1);
 	if (strcmp(cmd, "message-named") == 0) return do_message_named();
+	if (strcmp(cmd, "message-who") == 0) return do_message_who(o);
 	if (strcmp(cmd, "message-pin") == 0 || strcmp(cmd, "message-unpin") == 0) return do_message_pin(cmd, o);
 	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)

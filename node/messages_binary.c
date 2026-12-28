@@ -83,6 +83,23 @@ static void named_one(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uint8_
 	        && w->put(w->ctx, out, n);
 }
 
+static void reader_one(void *ctx, const fzn_messages_reader_t *r, const char *name, size_t name_len)
+{
+	struct rows *w = ctx;
+	uint8_t row[96], out[112];
+	uint32_t row_len = 0, n = 0;
+
+	if (!w->ok)
+		return;
+	w->ok = name_len <= 64u
+	        && fzn_messages_local_reader_row_build(row, sizeof(row), r->reader, r->stime, r->told, (const uint8_t *)name,
+	                                               (uint32_t)name_len, &row_len)
+	                   == SITU_OK
+	        && fzn_messages_local_message_build_reader_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+}
+
 static void line_one(void *ctx, const fzn_node_line_t *l)
 {
 	struct rows *w = ctx;
@@ -138,6 +155,20 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 	case FZN_MESSAGES_LOCAL_OP_NAMED:
 		listed = fzn_node_messages_named_each(nm, named_one, &w);
 		break;
+	/* WHO HAS READ A CONVERSATION, sec 2157, as `list message readers`. */
+	case FZN_MESSAGES_LOCAL_OP_READERS: {
+		uint8_t key[FZN_PUBKEY_LEN];
+		situ_view_t b;
+
+		if (fzn_messages_local_message_body_readers_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		if (!fzn_node_messages_who(nm, (const char *)fzn_messages_local_readers_ask_who_ptr(b),
+		                           fzn_messages_local_readers_ask_who_len_get(b), key))
+			return status(put, put_ctx, FZN_STATUS_ERROR, "no such conversation");
+		fzn_node_messages_readers_each(nm, key, reader_one, &w);
+		listed = 1;
+		break;
+	}
 	/* A CONVERSATION READ, sec 1223: as `set message KEY read ID`, through
 	 * the verbs' own handler, so the conversation is checked and a read at
 	 * the line already read is `unchanged`, as the verb says it. */

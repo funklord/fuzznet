@@ -1943,7 +1943,7 @@ static void test_names(void)
 		              "ok 1 0 " ID_A ",0102030405060708090a0b0c0d0e0f10,17650x0,1" },
 		            0, 2, 0, { { 0 } } };
 	static const fzn_rpc_person_t PEOPLE[] = {
-		{ { 0x11 }, "Anna", 4, 0, 1 }, { { 0x22 }, "Me Myself", 9, 1, 1 }, { { 0x33 }, "Bo", 2, 0, 1 }, { { 0x44 }, "Cy", 2, 0, 0 }
+		{ { 0x11 }, "Anna", 4, 0, 1, 0 }, { { 0x22 }, "Me Myself", 9, 1, 1, 0 }, { { 0x33 }, "Bo", 2, 0, 1, 0 }, { { 0x44 }, "Cy", 2, 0, 0, 0 }
 	};
 	fzn_rpc_naming_line_t rows[2];
 	static fzn_rpc_inbox_entry_t line;

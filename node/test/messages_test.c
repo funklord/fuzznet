@@ -2184,6 +2184,19 @@ static void test_lines_that_name_this_user(void)
 	CHECK(named_in(group, 0x16, "ask @anna", 4, 5, stranger, 6000u) && verb(&S, FZN_ORIGIN_SAME_USER, "list message newest")
 	              && strstr(reply, "@anna%20(b8b8b8b8)"),
 	      "a stranger named as somebody known was not told from them");
+	/* WHO HAS READ, sec 2157: the member by this user's name, a stranger by
+	 * none, in pages; in binary the same; nobody of a conversation unknown. */
+	CHECK(fzn_messages_member_seen(&S.nm.m, group, anna, 5000u) == FZN_MESSAGES_OK
+	              && fzn_messages_member_seen(&S.nm.m, group, stranger, 7000u) == FZN_MESSAGES_OK
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message readers @crew") && replied("ok 2 0 a7a7a7a7a7a7a7a7,5000,")
+	              && strstr(reply, ",mum b8b8b8b8b8b8b8b8,7000,"),
+	      "who has read the group was not said by name, or a stranger by their key");
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message readers @crew 1") && replied("ok 2 1 b8b8b8b8b8b8b8b8,7000,")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message readers @crew 2") && replied("ok 2 2")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message readers mum") && replied("ok 0 0")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message readers") && replied("malformed ")
+	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message readers @nobody") && !replied("ok"),
+	      "a page of who has read, a contact who told nothing, or no conversation, was answered wrongly");
 	/* READ, and none is left. */
 	snprintf(hex, sizeof(hex), "%s", "16161616161616161616161616161616");
 	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "set message @crew read 16161616161616161616161616161616") && replied("ok")

@@ -108593,3 +108593,58 @@ members offered, taken and put away at 320 px, two in one line, the way to where
 search's hit shows the writer's word. A host that notifies has to ask `named` beside `muted`
 (fuzzypickles, by its inbox). Names long enough to take a line past its 512 bytes as shown leave
 it with the writer's words.
+
+## 2157. Who has read a line, and who reacted, by name, 2026-12-27 {#who-has-read}
+
+Status:  settled 2026-12-27
+Decides: who-has-read
+
+**Why.** A group's line said "(read by 3)" and a reaction "+1 2", and nobody could ask which three
+or which two. The node knew: each member's reading is kept by their key (sec 1273), and a reaction
+is a line with a sender.
+
+**From a line's menu**, "Who has read it" on this user's own and "Who reacted" on another's: a
+list in the lines' place, closed by its button, Escape or a phone's Back. On the command line
+`message-who (--to NAME | --to-group NAME) --id HEX`. One call answers both,
+`fzn_rpc_line_people`, by this user's names.
+
+    bob has read it, by 14:05
+    anna has read it
+    3 other(s): not known, since each chooses whether to tell when they have read
+    +1 from bob, 14:06
+
+**Nobody is said not to have read.** `message/read-marks` is off unless chosen, so silence is no
+word either way: those who told are named, and the rest are counted as not known.
+
+**By when.** A read mark says up to which line, not at what time. The host now keeps when it was
+told, on its own clock, so what can be said is *by when*: it was told then, and they may have read
+a little before. Two rules keep that from misleading:
+
+- one who reads on through others' lines keeps the time of the mark that passed this user's last
+  line; the next line of this user's that they read moves it, and a reaction is no line.
+- a line they have read a later one of this user's after is said as read, with no time: the host
+  keeps one time for a person, not one for each line. Nor is a time said that is before the line.
+
+The user's other hosts take the time from the record that carries the reading, so nothing on the
+wire changed. The row that keeps a group's readers is a new one, with that time in it; the old is
+read where there is no new one. It holds 170 readers and not 32, all that fits a row kept in
+memory; past them the longest silent give way and are counted as not known.
+
+`list message readers WHO [FROM]` and ops 187 and 188: who, up to when, told when, and the name.
+
+*Rejected:* "not read" for those who have not told; a mark that carries when the line was read --
+it tells more of a person than they were asked about; a time for each line and reader -- 170 for
+every line, for a question asked of the newest; the names in every listing -- a page of 100 lines
+would carry them for one line's menu.
+
+**Tests:** `messages_test` (told once, kept while a reader goes on, moved by the next line,
+carried to the other device, rebuilt, the old row read), `node/test/messages_test` (the verb),
+`conversation_view_test` (the list at 320 px, a reaction taken back, both menus),
+`live_group_reading` b (three hosts: B named by when, one of whom nothing is known, B's reaction,
+and a line to B alone before and after). Sabotage, each built and run by hand:
+`read-by-when-moves-on`, `read-by-when-reaction-moves`, `readers-old-row-lost`, `line-people-later-line-timed`,
+`line-people-silent-unsaid`, `line-people-taken-back-shown`.
+
+**Left:** the line asked about is found by going back from the newest, a hundred lines at a time, so
+who read a line of years ago takes as long as scrolling to it. A person's times are one a
+conversation, as above.

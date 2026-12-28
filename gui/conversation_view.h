@@ -93,6 +93,8 @@ public:
 	 * lines, as Find and Ctrl+F open it, and what it is (`find_lines.h`). */
 	void find_open();
 	class fzn_find_lines *finding() const { return m_find; }
+	/* WHO HAS READ A LINE and who reacted, sec 2157, as its menu opened it. */
+	class fzn_line_people *people_of_line() const { return m_line_people; }
 	bool send_file(const QString &path);
 	/* THE CALLS A HOST'S WINDOW MAKES, sec 1529 (fuzzypickles' Files page
 	 * and share-in): a line or a file sent to any conversation, NAME or
@@ -609,6 +611,8 @@ private:
 	QString m_people_for;
 	QElapsedTimer m_people_read;
 	class fzn_name_list *m_names;
+	class fzn_line_people *m_line_people;
+	bool show_people(int row, const QByteArray &id);
 	QList<QByteArray> m_naming;
 	QSet<QByteArray> m_names_me; /* every line held that names them */
 	QPushButton *m_named = nullptr;
