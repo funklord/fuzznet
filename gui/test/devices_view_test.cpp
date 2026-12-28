@@ -64,8 +64,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
-	/* HOW THE JOIN STANDS, looked at beside whom this host serves as (sec 2035): asking. */
-	if (!strcmp(line, "get join"))
+	/* HOW THE JOIN STANDS, by its code, looked at beside whom this host serves as (sec 2035). */
+	if (!strncmp(line, "get join", 8))
 		return (size_t)snprintf(reply, cap, "ok asking\n");
 	if (!strcmp(line, "add invite delegable") && long_code) {
 		/* A REAL CODE'S LENGTH: some 150 characters, no space. */
@@ -85,9 +85,6 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* THIS HOST SERVES AS ITSELF, until the join has been looked at twice. */
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", DEV1, joined_after-- > 0 ? DEV1 : DEV2);
-	/* THE NODE STILL ASKING THE CODE'S HOST, sec 2042. */
-	if (!strcmp(line, "get join"))
-		return (size_t)snprintf(reply, cap, "ok asking\n");
 	/* JOIN BY REQUEST, sec 1288. */
 	if (!strcmp(line, "add offer 300"))
 		return (size_t)snprintf(reply, cap, "ok 6290 300\n");
