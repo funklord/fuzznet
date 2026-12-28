@@ -292,6 +292,11 @@ private:
 	int note_set(const QString &id, int field, const QByteArray &value, QString *why,
 	             const fzn_rpc_note_at *at = nullptr);
 	int note_item(int what, int index, const QString &text, QString *why);
+	/* What was ticked (1), unticked (0) or added (-1) here in the list open,
+	 * another's, by its words, until it is seen not to have stayed. */
+	void say_of_asked(const QStringList &items, int waiting);
+	QHash<QString, int> m_asked_here;
+	QString m_asked_of;
 	/* The title taken up, chosen whole where it is still `placeholder`. */
 	void start_in_title(const QString &placeholder);
 	int note_text(const QByteArray &text, QString *why, const fzn_rpc_note_at *at = nullptr);
@@ -320,7 +325,7 @@ private:
 	/* The items `get` names -- `get note ID`, or `get history ID N` --
 	 * as `[ ] TEXT` and `[x] TEXT` lines, every page; their ticks into
 	 * `ticks` when given. */
-	QStringList items_of(const QString &get, QList<bool> *ticks);
+	QStringList items_of(const QString &get, QList<bool> *ticks, int *waiting = nullptr);
 	void set_status(const QString &text);
 	bool shared() const { return !m_tree.isEmpty(); }
 	bool folders_of(const QString &id, QStringList *path, QStringList *titles, QString *why);

@@ -1321,6 +1321,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_save_file = new QPushButton(QStringLiteral("Save file as..."), this);
 	m_new_list = new QPushButton(QStringLiteral("New list"), this);
 	m_item_text = new QLineEdit(this);
+	m_item_text->setObjectName(QStringLiteral("item_text"));
 	m_item_text->setPlaceholderText(QStringLiteral("New item"));
 	m_add_item = new QPushButton(QStringLiteral("Add item"), this);
 	m_toggle = new QPushButton(QStringLiteral("Tick / untick"), this);
@@ -1346,7 +1347,8 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_shared_with = fzn_plain_label(this);
 	m_shared_with->setWordWrap(true);
 	m_warning = fzn_plain_label(QStringLiteral("Sharing sends this note and everything below it to "
-	                                      "the contact, and keeps sending changes. Unsharing "
+	                                      "the contact, and keeps sending changes. In a list "
+	                                      "they can tick items and add to it. Unsharing "
 	                                      "stops what comes next; what they already fetched "
 	                                      "stays with them."),
 	                       this);
@@ -2643,7 +2645,7 @@ void fzn_notebook_view::refresh_list()
 	m_up->setEnabled(!m_path.isEmpty());
 }
 
-QStringList fzn_notebook_view::items_of(const QString &get, QList<bool> *ticks)
+QStringList fzn_notebook_view::items_of(const QString &get, QList<bool> *ticks, int *waiting)
 {
 	QStringList lines;
 	QString detail;
@@ -2659,10 +2661,11 @@ QStringList fzn_notebook_view::items_of(const QString &get, QList<bool> *ticks)
 		w = detail.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 		total = w.value(0).toULongLong();
 		for (i = 2; i < w.size(); i++) {
-			bool ticked = (w[i].section(QLatin1Char(','), 0, 0).toUInt()
-			               & FZN_NOTE_ITEM_FLAG_CHECKED)
-			              != 0u;
+			const unsigned flags = w[i].section(QLatin1Char(','), 0, 0).toUInt();
+			const bool ticked = (flags & FZN_NOTE_ITEM_FLAG_CHECKED) != 0u;
 
+			if (waiting)
+				*waiting += (flags & FZN_NODE_NOTES_ITEM_WAITING) != 0u;
 			if (ticks)
 				*ticks << ticked;
 			lines << (ticked ? QStringLiteral("[x] ") : QStringLiteral("[ ] "))
@@ -2718,6 +2721,7 @@ void fzn_notebook_view::refresh_note()
 		QByteArray photo, version;
 		QStringList items;
 		QList<bool> ticks;
+		int waiting = 0;
 	} r;
 	bool read = false, unanswered = false;
 
@@ -2778,6 +2782,7 @@ void fzn_notebook_view::refresh_note()
 					const bool ticked = (item.flags & FZN_NOTE_ITEM_FLAG_CHECKED) != 0u;
 
 					r.ticks << ticked;
+					r.waiting += (item.flags & FZN_NODE_NOTES_ITEM_WAITING) != 0u;
 					r.items << (ticked ? QStringLiteral("[x] ") : QStringLiteral("[ ] "))
 					                   + QString::fromUtf8(reinterpret_cast<const char *>(item.text),
 					                                       (int)item.text_len);
@@ -2954,7 +2959,7 @@ void fzn_notebook_view::refresh_note()
 			} else if (m_is_list) {
 				if (r.items_known)
 					m_ticks = r.ticks;
-				const QStringList items = r.items_known ? r.items : items_of(get, &m_ticks);
+				const QStringList items = r.items_known ? r.items : items_of(get, &m_ticks, &r.waiting);
 				const QString text = items.join(QLatin1Char('\n'));
 
 				if (m_body->toPlainText() != text) {
@@ -2963,6 +2968,8 @@ void fzn_notebook_view::refresh_note()
 						keep_item_at(items, at_item, at_line, at_column);
 				}
 				m_body_read = text;
+				if (shared())
+					say_of_asked(items, r.waiting);
 			} else if (type != FZN_NOTE_TYPE_FOLDER) {
 				if (r.body_known) {
 					m_body_read = r.body;
@@ -3048,9 +3055,15 @@ void fzn_notebook_view::refresh_note()
 		rows_from_lines();
 	show_item_form();
 	m_new_list->setEnabled(editing);
-	m_item_text->setEnabled(editing && m_is_list && !pending);
-	m_add_item->setEnabled(editing && m_is_list && !pending);
-	m_toggle->setEnabled(editing && m_is_list && !pending);
+	/* A LIST ANOTHER SHARES is ticked and added to as well (sec 2195), and its
+	 * items are not changed or taken out. */
+	const bool asking = have && shared() && m_is_list && !pending;
+
+	m_item_text->setEnabled((editing && m_is_list && !pending) || asking);
+	m_add_item->setEnabled(m_item_text->isEnabled());
+	m_toggle->setEnabled(m_item_text->isEnabled());
+	m_remove_item->setVisible(!asking);
+	m_change_item->setVisible(!asking);
 	m_remove_item->setEnabled(editing && m_is_list && !pending);
 	m_change_item->setEnabled(editing && m_is_list && !pending);
 	if (m_changing >= 0 && !(have && m_is_list && m_open == read_before))
@@ -3107,7 +3120,7 @@ void fzn_notebook_view::refresh_note()
 	m_share_to->setEnabled(editing);
 	m_warning->setVisible(editing && have);
 	m_share_bar->setVisible(editing && have);
-	m_item_bar->setVisible(editing && have && m_is_list);
+	m_item_bar->setVisible((editing && have && m_is_list) || asking);
 	m_history_bar->setVisible(have);
 }
 
@@ -3835,12 +3848,14 @@ bool fzn_notebook_view::add_item(const QString &text)
 	QString why;
 	QString one_line = QString(text).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || !m_is_list || one_line.isEmpty())
+	if (!m_is_list || one_line.isEmpty())
 		return false;
 	if (note_item(FZN_RPC_NOTE_ITEM_ADD, 0, one_line, &why) != 1) {
 		fail(QStringLiteral("The item was not added: %1").arg(why));
 		return false;
 	}
+	if (shared())
+		m_asked_here.insert(one_line, -1);
 	refresh_note();
 	return true;
 }
@@ -3917,7 +3932,7 @@ bool fzn_notebook_view::change_item(int index, const QString &text)
  * wide as it is drawn, and to the edge beside it; the words place the cursor. */
 bool fzn_notebook_view::eventFilter(QObject *watched, QEvent *event)
 {
-	if (m_is_list && !shared() && m_toggle->isEnabled() && watched == m_body->viewport()
+	if (m_is_list && m_toggle->isEnabled() && watched == m_body->viewport()
 	    && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)) {
 		auto *mouse = static_cast<QMouseEvent *>(event);
 		const QPoint at = mouse->position().toPoint();
@@ -3948,7 +3963,7 @@ bool fzn_notebook_view::toggle_item(int index)
 {
 	QString why;
 
-	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size())
+	if (!m_is_list || index < 0 || index >= m_ticks.size())
 		return false;
 	const bool was = m_ticks[index];
 	if (!item_now(&index))
@@ -3961,8 +3976,41 @@ bool fzn_notebook_view::toggle_item(int index)
 		fail(QStringLiteral("The item was not changed: %1").arg(why));
 		return false;
 	}
+	if (shared())
+		m_asked_here.insert(m_body->document()->findBlockByNumber(index).text().mid(4), m_ticks[index] ? 0 : 1);
 	refresh_note();
 	return true;
+}
+
+/* WHAT BECAME OF A TICK OR AN ITEM in a list another shares, sec 2195: that it waits for
+ * their device, and that it did not stay. */
+void fzn_notebook_view::say_of_asked(const QStringList &items, int waiting)
+{
+	const QString whose = m_trees->currentText().startsWith(QStringLiteral("Shared by "))
+	                              ? m_trees->currentText().mid(10)
+	                              : m_trees->currentText();
+
+	if (m_asked_of != m_open) {
+		m_asked_of = m_open;
+		m_asked_here.clear();
+	}
+	if (waiting) {
+		set_status(tr("%n change(s) of yours wait(s) for a device of %1 to answer.", nullptr, waiting).arg(whose));
+		return;
+	}
+	QStringList back;
+	for (auto a = m_asked_here.constBegin(); a != m_asked_here.constEnd(); ++a) {
+		const bool open = items.contains(QStringLiteral("[ ] ") + a.key()), ticked = items.contains(QStringLiteral("[x] ") + a.key());
+
+		if (a.value() < 0 ? !open && !ticked : a.value() ? !ticked : !open)
+			back << a.key();
+	}
+	if (!back.isEmpty()) {
+		set_status(tr("Not as you left it: %1. It was changed since by %2, or their device did not take your change.")
+		                   .arg(back.join(QStringLiteral(", ")), whose));
+		for (const QString &b : back)
+			m_asked_here.remove(b);
+	}
 }
 
 bool fzn_notebook_view::remove_item(int index)

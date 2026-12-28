@@ -2108,6 +2108,205 @@ static void test_share_scope_in_order(void)
 	CHECK(seen_floored == 0u, "and a note under a floor keeps it through the sort");
 }
 
+/* AN ITEM REQUEST AS THE CONTACT `who` SENDS IT: the status answered, -1 for none. */
+static int item_from(const uint8_t *who, const char *list, uint8_t what, uint16_t index, const char *words)
+{
+	uint8_t id[FZN_TREE_ID_LEN], row[256], msg[300], out[FZN_STATUS_LEN_MAX];
+	uint32_t row_len = 0, msg_len = 0;
+	fzn_status_t code;
+	size_t n;
+
+	hex_id(list, id);
+	if (fzn_notes_local_item_build(row, sizeof(row), id, what, index, (const uint8_t *)words, (uint32_t)strlen(words),
+	                               &row_len)
+	            != SITU_OK
+	    || fzn_notes_local_message_build_item(msg, sizeof(msg), (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len) != SITU_OK)
+		return -1;
+	n = fzn_node_notes_remote(&notes, who, 1, msg, msg_len, out, sizeof(out));
+	return fzn_status_read(out, n, &code, NULL, NULL) ? (int)code : -1;
+}
+
+/* A LIST SHARED, TICKED AND ADDED TO BY WHO IT IS SHARED WITH, sec 2195: the sharer's end. */
+static void test_a_contact_ticks_and_adds(void)
+{
+	uint8_t carol[FZN_PUBKEY_LEN];
+	char list[65], other[65], line[200];
+	unsigned i, taken = 0;
+
+	setup(0);
+	memset(carol, 0xc4, sizeof(carol));
+	CHECK(fzn_contact_add(&OPS, carol, "carol", 5u, 1u) == FZN_CONTACT_OK, "fixture: the contact carol");
+	CHECK(ask("add list top shopping") == FZN_REPLY_OK, "fixture: a list");
+	take_id(list);
+	CHECK(ask("add list top mine") == FZN_REPLY_OK, "fixture: a list nobody is shown");
+	take_id(other);
+	snprintf(line, sizeof(line), "add item %s milk", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: milk");
+	snprintf(line, sizeof(line), "add item %s eggs", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: eggs");
+	snprintf(line, sizeof(line), "add item %s secret", other);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: an item nobody is shown");
+	CHECK(item_from(carol, list, 2u, 0u, "milk") == (int)FZN_STATUS_DENIED, "a contact ticked a list not shared with it");
+	snprintf(line, sizeof(line), "add share %s carol", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: shared with carol");
+	CHECK(item_from(carol, other, 2u, 0u, "secret") == (int)FZN_STATUS_DENIED, "a share of one list let another be ticked");
+	/* BY ITS WORDS: carol has not seen that something stands before it. */
+	CHECK(item_from(carol, list, 2u, 0u, "eggs") == (int)FZN_STATUS_OK, "a contact's tick was refused");
+	snprintf(line, sizeof(line), "get note %s items", list);
+	CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 0,milk 1,eggs"), "a contact's tick was not on the item meant");
+	CHECK(item_from(carol, list, 2u, 1u, "eggs") == (int)FZN_STATUS_OK && ask(line) == FZN_REPLY_OK
+	              && !strcmp(detail_of(), "2 0 0,milk 1,eggs"),
+	      "a tick that came twice was not one");
+	CHECK(item_from(carol, list, 1u, 0u, "bread") == (int)FZN_STATUS_OK
+	              && item_from(carol, list, 1u, 0u, "bread") == (int)FZN_STATUS_OK && ask(line) == FZN_REPLY_OK
+	              && !strcmp(detail_of(), "3 0 0,milk 1,eggs 0,bread"),
+	      "an item that came twice was not added once");
+	CHECK(item_from(carol, list, 3u, 1u, "eggs") == (int)FZN_STATUS_OK && ask(line) == FZN_REPLY_OK
+	              && !strcmp(detail_of(), "3 0 0,milk 0,eggs 0,bread"),
+	      "a contact's tick could not be taken back");
+	CHECK(item_from(carol, list, 4u, 0u, "milk") == (int)FZN_STATUS_DENIED && ask(line) == FZN_REPLY_OK && has("milk"),
+	      "a contact took an item out");
+	CHECK(item_from(carol, list, 2u, 0u, "caviar") == (int)FZN_STATUS_ERROR, "an item not there was ticked");
+	/* NO MORE THAN A HUNDRED A MINUTE: each is a version kept. */
+	for (i = 0; i < 130u; i++)
+		taken += item_from(carol, list, i & 1u ? 3u : 2u, 0u, "milk") == (int)FZN_STATUS_OK;
+	CHECK(taken < 101u && taken > 80u, "a contact could write versions without end");
+	clock_ms += 60000u;
+	CHECK(item_from(carol, list, 1u, 0u, "jam") == (int)FZN_STATUS_OK, "and a minute later it was still refused");
+	snprintf(line, sizeof(line), "remove share %s carol", list);
+	CHECK(ask(line) == FZN_REPLY_OK && item_from(carol, list, 1u, 0u, "salt") == (int)FZN_STATUS_DENIED,
+	      "a contact added to a list no more shared with it");
+}
+
+/* THE OTHER END, sec 2195: what is ticked and added here in carol's list is kept, laid over
+ * it, sent, and let go once her list shows it. */
+static void test_ticked_in_anothers_list(void)
+{
+	uint8_t carol[FZN_PUBKEY_LEN], id[FZN_TREE_ID_LEN], wrap[FZN_NOTE_WRAP_KEY_LEN];
+	static uint8_t before[FZN_RECORD_MAX_LEN], after[FZN_RECORD_MAX_LEN];
+	uint8_t key[FZN_PUBKEY_LEN], whose[FZN_PUBKEY_LEN], request[FZN_NODE_NOTES_ASK_MAX];
+	size_t before_len = 0, after_len = 0, len = 0;
+	char list[65], line[200], items[200];
+	fzn_notes_received_t seam;
+	fzn_persist_ops_t ops;
+	fzn_notes_store_t tree;
+	int wrote = 0;
+
+	/* CAROL'S LIST, as her host has it before and after. */
+	setup(0);
+	memset(carol, 0xc4, sizeof(carol));
+	CHECK(ask("add list top shopping") == FZN_REPLY_OK, "fixture: a list");
+	take_id(list);
+	hex_id(list, id);
+	snprintf(line, sizeof(line), "add item %s milk", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: milk");
+	snprintf(line, sizeof(line), "add item %s eggs", list);
+	CHECK(ask(line) == FZN_REPLY_OK && fzn_notes_get(&notes.store, id, SELF, before, sizeof(before), &before_len) == FZN_NOTES_OK
+	              && fzn_notes_wrap_get(&notes.store, id, wrap) == FZN_NOTES_OK,
+	      "fixture: eggs");
+	snprintf(line, sizeof(line), "add item %s bread", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: bread");
+	snprintf(line, sizeof(line), "set note %s item 1 check", list);
+	CHECK(ask(line) == FZN_REPLY_OK && fzn_notes_get(&notes.store, id, SELF, after, sizeof(after), &after_len) == FZN_NOTES_OK,
+	      "fixture: eggs ticked");
+	/* A HOST THAT HOLDS IT AS HERS. */
+	setup(0);
+	CHECK(fzn_contact_add(&OPS, carol, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_notes_received_ops(&seam, &OPS, &HASH, carol, &ops) == FZN_NOTES_OK
+	              && fzn_notes_store_init(&tree, &ops, &HASH) == FZN_NOTES_OK
+	              && fzn_notes_put(&tree, before, before_len, notes.author.policy, &SIGN, &wrote, NULL) == FZN_NOTES_OK
+	              && fzn_notes_wrap_put(&tree, id, wrap) == FZN_NOTES_OK,
+	      "fixture: the list in carol's tree");
+	snprintf(items, sizeof(items), "get shared carol %s items", list);
+	CHECK(ask(items) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 0,milk 0,eggs"), "fixture: read here");
+	CHECK(!fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len), "something waited before anything was done");
+
+	snprintf(line, sizeof(line), "set note %s item 1 check", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "an item of another's list was not to be ticked");
+	snprintf(line, sizeof(line), "add item %s bread", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "nothing could be added to another's list");
+	CHECK(notes.asked_fresh, "and nobody was told to send it");
+	CHECK(ask(items) == FZN_REPLY_OK && !strcmp(detail_of(), "3 0 0,milk 129,eggs 128,bread"),
+	      "what was done was not laid over the list as waiting");
+	snprintf(line, sizeof(line), "remove item %s 0", list);
+	CHECK(ask(line) == FZN_REPLY_ERROR && has("not changed"), "an item was taken out of another's list");
+	snprintf(line, sizeof(line), "set note %s item 0 text oat milk", list);
+	CHECK(ask(line) == FZN_REPLY_ERROR, "an item of another's list was given other words");
+	snprintf(line, sizeof(line), "set note %s item 9 check", list);
+	CHECK(ask(line) == FZN_REPLY_ERROR, "an item not there was ticked");
+
+	/* TAKEN BACK BEFORE IT WAS SENT: nothing is asked. */
+	snprintf(line, sizeof(line), "set note %s item 1 uncheck", list);
+	CHECK(ask(line) == FZN_REPLY_OK && ask(items) == FZN_REPLY_OK && !strcmp(detail_of(), "3 0 0,milk 0,eggs 128,bread"),
+	      "a tick taken back before it was sent still waited");
+	snprintf(line, sizeof(line), "set note %s item 1 check", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: ticked again");
+
+	/* OVER A RESTART. */
+	{
+		static fzn_node_notes_t fresh;
+
+		fzn_node_notes_free(&notes);
+		notes = fresh;
+		CHECK(fzn_node_notes_init(&notes, &OPS, &HASH, &SIGN, &RNG, SELF, (const uint8_t (*)[FZN_PUBKEY_LEN])PEER, 0,
+		                          (const uint8_t (*)[FZN_PUBKEY_LEN])PEER, 0, now_ms) == FZN_NOTES_OK,
+		      "fixture: started again");
+		hooks();
+		CHECK(ask(items) == FZN_REPLY_OK && !strcmp(detail_of(), "3 0 0,milk 129,eggs 128,bread"),
+		      "what waited was gone after a restart");
+	}
+
+	/* A TICK OF WHAT IS NOT YET ADDED WAITS FOR THAT. */
+	snprintf(line, sizeof(line), "set note %s item 2 check", list);
+	CHECK(ask(line) == FZN_REPLY_OK && fzn_node_notes_ask_next(&notes, 1u, key, whose, request, sizeof(request), &len)
+	              && !fzn_node_notes_ask_next(&notes, 2u, key, whose, request, sizeof(request), &len),
+	      "a tick was sent before the item it ticks");
+	snprintf(line, sizeof(line), "set note %s item 2 uncheck", list);
+	CHECK(ask(line) == FZN_REPLY_OK, "fixture: that tick taken back");
+
+	/* TAKEN BY HER HOST: no longer waiting, and still shown until her list shows it. */
+	while (fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len)) {
+		CHECK(!memcmp(whose, carol, sizeof(carol)) && len > 2u && request[0] == FZN_CMD_NOTES
+		              && request[1] == FZN_NOTES_LOCAL_OP_ITEM,
+		      "the request was not carol's to be asked");
+		CHECK(fzn_node_notes_asked(&notes, key, 1, 2u) == 1, "what she took was to be asked again");
+	}
+	CHECK(fzn_node_notes_asks_settle(&notes) > 0u && ask(items) == FZN_REPLY_OK
+	              && !strcmp(detail_of(), "3 0 0,milk 1,eggs 0,bread"),
+	      "what she took went from view before her list came");
+	CHECK(fzn_notes_put(&tree, after, after_len, notes.author.policy, &SIGN, &wrote, NULL) == FZN_NOTES_OK && wrote,
+	      "fixture: her list as it is now");
+	CHECK(fzn_node_notes_asks_settle(&notes) == 0u && ask(items) == FZN_REPLY_OK
+	              && !strcmp(detail_of(), "3 0 0,milk 1,eggs 0,bread"),
+	      "what her list shows was still kept");
+
+	/* TAKEN AND NEVER SEEN, let go after a minute; REFUSED, at once. */
+	snprintf(line, sizeof(line), "set note %s item 0 check", list);
+	CHECK(ask(line) == FZN_REPLY_OK && fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len),
+	      "fixture: milk ticked");
+	(void)fzn_node_notes_asked(&notes, key, 1, 1u);
+	clock_ms += 61000u;
+	CHECK(fzn_node_notes_asks_settle(&notes) == 0u && ask(items) == FZN_REPLY_OK && has("0,milk"),
+	      "a tick undone there was shown here for ever");
+	CHECK(ask(line) == FZN_REPLY_OK && fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len),
+	      "fixture: and again");
+	/* ONE OF HER HOSTS has not heard of the share: the other is asked, and is off. */
+	CHECK(fzn_node_notes_asked(&notes, key, 0, 2u) == 0 && fzn_node_notes_asked(&notes, key, -1, 2u) == 0
+	              && fzn_node_notes_asked(&notes, key, 0, 2u) == 0 && fzn_node_notes_asks_settle(&notes) == 1u
+	              && ask(items) == FZN_REPLY_OK && has("129,milk"),
+	      "a tick was let go because one of her hosts does not know the list yet");
+	CHECK(fzn_node_notes_asked(&notes, key, 0, 2u) == 1 && fzn_node_notes_asks_settle(&notes) == 0u
+	              && ask(items) == FZN_REPLY_OK && has("0,milk"),
+	      "a tick each of her hosts refused was still shown");
+	CHECK(ask(line) == FZN_REPLY_OK && fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len)
+	              && fzn_node_notes_asked(&notes, key, 0, 2u) == 0,
+	      "fixture: once more, refused by one");
+	clock_ms += 86400000u;
+	(void)fzn_node_notes_asked(&notes, key, -1, 2u);
+	CHECK(fzn_node_notes_asked(&notes, key, 0, 2u) == 1 && fzn_node_notes_asks_settle(&notes) == 0u,
+	      "a host of hers that is gone kept a tick waiting for ever");
+}
+
 static void test_shared_reads(void)
 {
 	uint8_t carol[FZN_PUBKEY_LEN], hid[FZN_TREE_ID_LEN], gid[FZN_TREE_ID_LEN];
@@ -6200,6 +6399,8 @@ int main(void)
 	test_share_scope_in_order();
 	test_a_purged_note_lets_its_files_go();
 	test_shared_reads();
+	test_a_contact_ticks_and_adds();
+	test_ticked_in_anothers_list();
 	test_list_in_binary();
 	test_writes_in_binary();
 	test_text_in_pieces();

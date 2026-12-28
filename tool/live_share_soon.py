@@ -13,6 +13,9 @@ Two stores over loopback, S sharing a note with R, each the other's contact.
     e  S puts T, a contact it shares nothing with, in a group of its own, is restarted, and
        shares a folder with the group: T has it within SOON_S, not at its next round
        (sec 1988)
+    f  S shares a list with R: both tick at once and R adds an item, and S and R both have all
+       three within SOON_S; R ticks while S is not running, sees it as waiting, is restarted,
+       and S has it within a minute of its return (sec 2195)
 
 BOUNDED FROM INSIDE as live_rejoin.py is: one deadline, each daemon in its own process
 group, and every daemon checked gone. Exit 0 on a pass, 1 on a failure.
@@ -168,6 +171,40 @@ def main(argv):
 			until(lambda: "e: T never pulled the folder shared with its group in %.0f s" % SOON_S,
 			      lambda: pulled("t") > had, SOON_S)
 			print("livecheck: e: a folder shared with a group at its member in %.1f s" % (time.monotonic() - began))
+			# f: A LIST TWO KEEP. An item's flag is 1 where ticked and 128 where S has not
+			# answered yet.
+			foods = does("s", "add list top foods").split()[1]
+			for item in ("milk", "eggs", "bread"):
+				does("s", "add item %s %s" % (foods, item))
+			does("s", "add share %s rory" % foods)
+			at_r = lambda: ask(socks["r"], "get shared sam %s items" % foods).split()[3:]
+			at_s = lambda: ask(socks["s"], "get note %s items" % foods).split()[3:]
+			until("f: R never had the list", lambda: at_r() == ["0,milk", "0,eggs", "0,bread"], 90.0)
+			began = time.monotonic()
+			does("s", "set note %s item 0 check" % foods)
+			does("r", "set note %s item 1 check" % foods)
+			does("r", "add item %s jam" % foods)
+			if at_r()[1:] != ["129,eggs", "0,bread", "128,jam"]:
+				raise failed("f: what R did is not shown at once: %s" % at_r())
+			want = ["1,milk", "1,eggs", "0,bread", "0,jam"]
+			until(lambda: "f: both ticked at once: S has %s" % at_s(), lambda: at_s() == want, SOON_S)
+			until(lambda: "f: both ticked at once: R has %s" % at_r(), lambda: at_r() == want, SOON_S)
+			print("livecheck: f: a list ticked by both at once whole at both in %.1f s" % (time.monotonic() - began))
+			started["s"].stop()
+			does("r", "set note %s item 2 check" % foods)
+			time.sleep(6.0)
+			started["r"].stop()
+			os.environ["FZN_MACHINE_ID"] = "share-r"
+			started["r"] = daemon(run, "r-again", dirs["r"], socks["r"], extra=["--udp-port=" + port["r"]])
+			if at_r()[2] != "129,bread":
+				raise failed("f: a tick S has not had was not kept over a restart: %s" % at_r())
+			os.environ["FZN_MACHINE_ID"] = "share-s"
+			started["s"] = daemon(run, "s-back", dirs["s"], socks["s"], extra=["--udp-port=" + port["s"]])
+			began = time.monotonic()
+			want[2] = "1,bread"
+			until(lambda: "f: a tick made while S was away: S has %s" % at_s(), lambda: at_s() == want, 75.0)
+			until(lambda: "f: a tick made while S was away: R has %s" % at_r(), lambda: at_r() == want, SOON_S)
+			print("livecheck: f: a tick made while the sharer was away in its list %.1f s after its return" % (time.monotonic() - began))
 			print("livecheck: a shared note's edit at its contact in seconds: passed")
 			return 0
 		except (failed, TimeoutError) as e:

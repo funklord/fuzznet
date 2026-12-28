@@ -70,6 +70,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a writer's record of a note";
 	case FZN_PERSIST_NOTE_PURGE:
 		return "a note's purge awaiting its hosts' consent";
+	case FZN_PERSIST_NOTE_ASKED:
+		return "an item ticked or added in a list another shares, not yet with them";
 	case FZN_PERSIST_NOTE_PURGE_HOSTS:
 		return "a piece of the hosts a note's purge awaits";
 	case FZN_PERSIST_NOTE_PARTNER:

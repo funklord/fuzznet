@@ -42713,6 +42713,125 @@ static void shares_told(void)
 	}
 }
 
+/* ---- ticked and added in a list another shares, sec 2195 ------------------------------
+ *
+ * EACH ASKED OF ONE HOST OF THE SHARER'S AT A TIME, the next one where that did not
+ * answer: two of them writing the same tick would be two versions of the list. Asked
+ * again after two seconds, then four, and so on to a minute, for as long as it is kept. */
+#define FZND_LIST_ASKS 64u
+#define FZND_LIST_ASK_AGAIN_MS 2000u
+#define FZND_LIST_ASK_AGAIN_MAX_MS 60000u
+static struct list_ask {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t again_ms;
+	unsigned tries;
+	size_t hosts; /* the sharer's, when it was asked last */
+	int used, out;
+} list_asks[FZND_LIST_ASKS];
+
+static void list_answered(void *ctx, const uint8_t *reply, size_t reply_len)
+{
+	struct list_ask *const a = &list_asks[(uintptr_t)ctx];
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	fzn_status_t code;
+
+	a->out = 0;
+	if (!reply || !fzn_status_read(reply, reply_len, &code, &why, &why_len) || code == FZN_STATUS_BUSY
+	    || code == FZN_STATUS_SHEDDING) {
+		say(FZN_ENTRY_DEBUG, "notes/asked", "a change to a list another shares is not taken yet: %s; asked again, %u time(s) so far",
+		    reply ? "their device is busy" : "no answer", a->tries);
+		(void)fzn_node_notes_asked(&node_notes, a->key, -1, a->hosts);
+		return;
+	}
+	if (!fzn_node_notes_asked(&node_notes, a->key, code == FZN_STATUS_OK, a->hosts)) {
+		say(FZN_ENTRY_INFO, "notes/asked", "a change to a list another shares is refused by one of their %zu devices, the next is asked: %s: %.*s",
+		    a->hosts, fzn_status_name(code), (int)why_len, why ? (const char *)why : "");
+		if (a->tries <= a->hosts)
+			a->again_ms = 0;
+		return;
+	}
+	a->used = 0;
+	if (code == FZN_STATUS_OK)
+		say(FZN_ENTRY_INFO, "notes/asked", "a change to a list another shares is in their list");
+	else
+		say(FZN_ENTRY_WARNING, "notes/asked", "a change to a list another shares was refused, and is let go: %s: %.*s",
+		    fzn_status_name(code), (int)why_len, why ? (const char *)why : "");
+	if (running_admin)
+		running_admin->received_fresh = 1;
+}
+
+/* THE `turn`TH HOST OF `who`'S that may be asked, going round, and how many there are. */
+static fzn_caller_t *list_host(const uint8_t who[FZN_PUBKEY_LEN], unsigned turn, size_t *hosts)
+{
+	fzn_caller_t *found = NULL;
+	size_t t, n = 0, at;
+	int pass;
+
+	for (pass = 0; pass < 2; pass++) {
+		at = 0;
+		for (t = 0; t < ncontact_targets; t++)
+			if (!memcmp(contact_targets[t].contact, who, FZN_PUBKEY_LEN) && contact_targets[t].pt.fd >= 0 && (!pass || at++ == turn % n)) {
+				found = &contact_targets[t].pt.caller;
+				n += !pass;
+			}
+		for (t = 0; t < ngroup_shares_in; t++)
+			if (!memcmp(group_shares_in[t].sharer, who, FZN_PUBKEY_LEN) && group_shares_in[t].pt.fd >= 0 && (!pass || at++ == turn % n)) {
+				found = &group_shares_in[t].pt.caller;
+				n += !pass;
+			}
+		if (!n)
+			return NULL;
+	}
+	*hosts = n;
+	return found;
+}
+
+static void list_asks_sent(void)
+{
+	static uint8_t request[FZN_NODE_NOTES_ASK_MAX];
+	static uint64_t looked_ms;
+	uint8_t key[FZN_PUBKEY_LEN], sharer[FZN_PUBKEY_LEN];
+	const uint64_t now_ms = mono_ms();
+	size_t at, i, len = 0;
+
+	if (!notes_on || (!node_notes.asked_fresh && now_ms - looked_ms < 1000u))
+		return;
+	node_notes.asked_fresh = 0;
+	looked_ms = now_ms;
+	if (!fzn_node_notes_asks_settle(&node_notes)) {
+		memset(list_asks, 0, sizeof(list_asks));
+		return;
+	}
+	for (at = 0; fzn_node_notes_ask_next(&node_notes, at, key, sharer, request, sizeof(request), &len); at++) {
+		struct list_ask *a = NULL;
+		fzn_caller_t *to;
+
+		for (i = 0; i < FZND_LIST_ASKS; i++)
+			if (list_asks[i].used && !memcmp(list_asks[i].key, key, FZN_PUBKEY_LEN))
+				a = &list_asks[i];
+		for (i = 0; !a && i < FZND_LIST_ASKS; i++)
+			if (!list_asks[i].used) {
+				a = &list_asks[i];
+				memset(a, 0, sizeof(*a));
+				memcpy(a->key, key, FZN_PUBKEY_LEN);
+				a->used = 1;
+			}
+		if (!a)
+			return; /* as many as are asked at once */
+		if (a->out || a->again_ms > now_ms || !(to = list_host(sharer, a->tries, &a->hosts)))
+			continue;
+		if (!fzn_node_asks_send(&round_asks, to, request, len, wall_clock() + 60u, 3000u, list_answered,
+		                        (void *)(uintptr_t)(a - list_asks)))
+			continue;
+		a->out = 1;
+		a->again_ms = now_ms + ((uint64_t)FZND_LIST_ASK_AGAIN_MS << (a->tries < 5u ? a->tries : 5u));
+		if (a->again_ms > now_ms + FZND_LIST_ASK_AGAIN_MAX_MS)
+			a->again_ms = now_ms + FZND_LIST_ASK_AGAIN_MAX_MS;
+		a->tries++;
+	}
+}
+
 /* TOLD BY A CONTACT THAT WHAT IT SHARES CHANGED: what it gave is pulled now. */
 static size_t share_news_remote(const uint8_t *sender, uint8_t *reply, size_t reply_cap)
 {
@@ -73940,6 +74059,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* HELLO to the peers it pulls from, sec 622. */
 				own_way_offered(own_way_tend());
 				shares_told();
+				list_asks_sent();
 				say_hello(pulls, npulls, state.udp_fd, now);
 				metric_log_legs(now);
 				grants_of_the_gone(now);

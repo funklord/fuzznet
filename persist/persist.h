@@ -491,13 +491,17 @@ typedef enum fzn_persist_slot {
 	 * STORE: this host's copy; another of the user's has its own.
 	 * `messages/messages.h` keeps it. sec 2185. */
 	FZN_PERSIST_MESSAGE_SLIP = 85u,
+	/* Keyed by a hash of whose list, which, and the item's words: what this user
+	 * ticked or added in a list another shares, until the sharer has it. STORE:
+	 * lost, it was never done. `node/notes.c` keeps it. sec 2195. */
+	FZN_PERSIST_NOTE_ASKED = 86u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 86u
+#define FZN_PERSIST_SLOT_END 87u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest
@@ -586,6 +590,9 @@ typedef enum fzn_persist_err {
  * reads. */
 #define FZN_PERSIST_BLOB_NOTE_PURGE_HEAD 34u
 #define FZN_PERSIST_BLOB_NOTE_PURGE_HOSTS 35u
+/* Whose list and then the request to its sharer, each as `node/notes_local.situ` lays it
+ * out: what waits to be ticked or added in a list another shares, sec 2195. */
+#define FZN_PERSIST_BLOB_NOTE_ASKED 36u
 
 /* Write a blob head, or refuse when `cap` cannot hold head and body. */
 fzn_persist_err_t fzn_persist_head_write(uint8_t *out, size_t cap, size_t body,

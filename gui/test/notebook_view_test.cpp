@@ -2088,6 +2088,67 @@ static void test_sharing_is_warned_before_and_said_after(void)
 	      "and unshared");
 }
 
+/* A LIST ANOTHER SHARES IS TICKED AND ADDED TO, sec 2195, what waits for their device said, and
+ * what did not stay. */
+static void test_anothers_list_is_ticked_and_added_to(void)
+{
+	uint8_t carol[FZN_PUBKEY_LEN], id[FZN_TREE_ID_LEN], wrap[FZN_NOTE_WRAP_KEY_LEN], key[FZN_PUBKEY_LEN], whose[FZN_PUBKEY_LEN];
+	static uint8_t record[FZN_RECORD_MAX_LEN], request[FZN_NODE_NOTES_ASK_MAX];
+	fzn_notes_received_t seam;
+	fzn_persist_ops_t ops;
+	fzn_notes_store_t tree;
+	QString list;
+	size_t len = 0;
+	int wrote = 0, i;
+
+	setup();
+	memset(carol, 0xc4, sizeof(carol));
+	{
+		fzn_notebook_view own(node_ask, nullptr);
+
+		CHECK(own.new_list(QStringLiteral("Food")) && own.add_item(QStringLiteral("milk")) && own.add_item(QStringLiteral("eggs")),
+		      "fixture: her list");
+		list = own.open_id();
+	}
+	for (i = 0; i < (int)FZN_TREE_ID_LEN; i++)
+		id[i] = (uint8_t)list.mid(2 * i, 2).toUInt(nullptr, 16);
+	CHECK(fzn_notes_get(&notes.store, id, SELF, record, sizeof(record), &len) == FZN_NOTES_OK
+	              && fzn_notes_wrap_get(&notes.store, id, wrap) == FZN_NOTES_OK,
+	      "fixture: as her device sends it");
+	setup();
+	CHECK(fzn_contact_add(&OPS, carol, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_notes_received_ops(&seam, &OPS, &HASH, carol, &ops) == FZN_NOTES_OK
+	              && fzn_notes_store_init(&tree, &ops, &HASH) == FZN_NOTES_OK
+	              && fzn_notes_put(&tree, record, len, notes.author.policy, &SIGN, &wrote, nullptr) == FZN_NOTES_OK
+	              && fzn_notes_wrap_put(&tree, id, wrap) == FZN_NOTES_OK,
+	      "fixture: held here as hers");
+	received = "ok 1 carol,127.0.0.1,7000";
+	for (int binary = 0; binary < 2; binary++) {
+		fzn_notebook_view w(node_ask, nullptr);
+		auto *words = w.findChild<QLineEdit *>(QStringLiteral("item_text"));
+
+		if (binary)
+			w.answer_binary(node_binary, nullptr);
+		CHECK(w.open_tree(QStringLiteral("carol")) && w.open_note(list) && w.body_text() == QStringLiteral("[ ] milk\n[ ] eggs"),
+		      "fixture: her list open");
+		CHECK(!w.editable() && words && words->isEnabled() && words->isVisibleTo(&w), "her list has no field to add an item in");
+		CHECK(!w.remove_item(0) && !w.change_item(0, QStringLiteral("oat milk")), "an item of hers was changed or taken out");
+		CHECK(w.toggle_item(1) && w.add_item(QStringLiteral("bread")) && w.body_text() == QStringLiteral("[ ] milk\n[x] eggs\n[ ] bread"),
+		      "her list was not ticked and added to");
+		CHECK(w.status() == QStringLiteral("2 change(s) of yours wait(s) for a device of carol to answer."),
+		      "what waits for her device is not said");
+		/* REFUSED THERE, or changed again since: said once, by name. */
+		while (fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len))
+			fzn_node_notes_asked(&notes, key, 0, 1u);
+		w.refresh();
+		CHECK(w.body_text() == QStringLiteral("[ ] milk\n[ ] eggs")
+		              && w.status().startsWith(QStringLiteral("Not as you left it: ")) && w.status().contains(QStringLiteral("eggs"))
+		              && w.status().contains(QStringLiteral("bread")) && w.status().contains(QStringLiteral("carol")),
+		      "a tick that did not stay went without a word");
+	}
+	received = NULL;
+}
+
 static void test_a_shared_tree_reads_and_cannot_be_written(void)
 {
 	uint8_t carol[FZN_PUBKEY_LEN], gid[FZN_TREE_ID_LEN];
@@ -3859,6 +3920,7 @@ int main(int argc, char **argv)
 	test_erasing_and_naming_are_asked_inline();
 	test_sharing_is_warned_before_and_said_after();
 	test_a_shared_tree_reads_and_cannot_be_written();
+	test_anothers_list_is_ticked_and_added_to();
 	test_an_export_is_imported_into_the_open_folder();
 	test_a_checklist_is_lines_ticked_one_at_a_time();
 	test_a_checklist_is_used_as_one();

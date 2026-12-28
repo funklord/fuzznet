@@ -233,6 +233,15 @@ typedef struct fzn_node_notes {
 	 * round: allocated as peers are met, in RAM alone. Zeroed to begin with. */
 	struct fzn_node_notes_whole **whole; /* each where it was made: a push holds one */
 	size_t whole_count;
+	/* WHAT THIS USER TICKED OR ADDED IN A LIST ANOTHER SHARES, sec 2195, until the
+	 * sharer has it: read from the store once. `asked_fresh` is set as one is kept,
+	 * for a caller to send it now; the caller clears it. */
+	struct fzn_node_notes_asked **asked;
+	size_t asked_count;
+	int asked_read, asked_fresh;
+	/* CONTACTS' OWN such, taken this minute. */
+	uint64_t items_since_ms;
+	unsigned items_taken;
 	/* The wall clock, in milliseconds. */
 	uint64_t (*now_ms)(void);
 	/* Set when a write takes -- a note, a share, an import -- or emptying
@@ -371,6 +380,26 @@ fzn_notes_err_t fzn_node_notes_index_stream(fzn_node_notes_t *n, fzn_node_notes_
                                             void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                             uint64_t *cursor, uint64_t to,
                                             fzn_node_notes_index_tally_t *tally);
+
+/* A LIST ANOTHER SHARES, ticked and added to, sec 2195: `add item`, and `set note ID item N
+ * check` or `uncheck`, of a list pulled from a contact are kept here and laid over it, each
+ * item so marked with this flag while its sharer has not answered. The sharer's host takes
+ * the request -- the local leg's own `item` message, with the item's words -- by
+ * `fzn_node_notes_remote`. The caller sends them:
+ *
+ * `fzn_node_notes_ask_next` is the `at`th still to be sent, 0 where there is none: its
+ * `key`, whose list it is, and the request, FZN_NODE_NOTES_ASK_MAX at most.
+ * `fzn_node_notes_asked` is what came of asking one of the sharer's `hosts`: taken, refused
+ * (0) or not answered (-1). 1 where that is the end of it, 0 where another host is to be
+ * asked, a refusal being the list's only once all of them give it. `fzn_node_notes_asks_settle`
+ * lets go of what the list pulled since shows, and of what a minute after it was taken still
+ * does not; how many are left. */
+#define FZN_NODE_NOTES_ITEM_WAITING 0x80u
+#define FZN_NODE_NOTES_ASK_MAX 7960u
+int fzn_node_notes_ask_next(fzn_node_notes_t *n, size_t at, uint8_t key[FZN_PUBKEY_LEN], uint8_t sharer[FZN_PUBKEY_LEN],
+                            uint8_t *request, size_t cap, size_t *request_len);
+int fzn_node_notes_asked(fzn_node_notes_t *n, const uint8_t key[FZN_PUBKEY_LEN], int taken, size_t hosts);
+size_t fzn_node_notes_asks_settle(fzn_node_notes_t *n);
 
 /* Whether a note the subtrees shared with `sender` reach has its text in the
  * blob `root`: the texts a contact may fetch from this node's shelf, sec 438.

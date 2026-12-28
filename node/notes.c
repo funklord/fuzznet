@@ -3289,6 +3289,12 @@ void fzn_node_notes_free(fzn_node_notes_t *notes)
 	for (i = 0; i < notes->n_outgrown; i++)
 		free(notes->outgrown[i]);
 	notes->n_outgrown = 0;
+	for (i = 0; i < notes->asked_count; i++)
+		free(notes->asked[i]);
+	free(notes->asked);
+	notes->asked = NULL;
+	notes->asked_count = 0;
+	notes->asked_read = 0;
 	free(notes->pulls);
 	notes->pulls = NULL;
 	notes->pull_count = 0;
@@ -3468,6 +3474,14 @@ static fzn_notes_err_t list_items(const fzn_note_t *note, uint8_t *out, size_t c
 	return FZN_NOTES_OK;
 }
 
+/* What is kept here of another's list laid over it, and the asking (sec 2195). */
+static const uint8_t *items_over(fzn_node_notes_t *n, const uint8_t sharer[FZN_PUBKEY_LEN], const uint8_t id[FZN_TREE_ID_LEN],
+                                 const uint8_t *items, size_t *len);
+static size_t shared_item(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], uint8_t what, size_t which,
+                          const uint8_t *text, size_t text_len, char *reply, size_t cap);
+/* WHOSE TREE `store` IS, or NULL for this node's own. */
+static const uint8_t *sharer_of(const fzn_node_notes_t *n, const fzn_notes_store_t *store);
+
 /* The next item of `len` bytes of items, as a list note's text holds them. */
 static fzn_note_err_t next_item(const uint8_t *bytes, size_t len, size_t *cursor,
                                 fzn_note_item_t *item)
@@ -3537,6 +3551,12 @@ static size_t get_items(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	r = open_list(n, store, id, version, &note, &items_len, reply, cap);
 	if (r)
 		return r;
+	if (!version && sharer_of(n, store)) {
+		const uint8_t *const over = items_over(n, sharer_of(n, store), id, items_buf, &items_len);
+
+		if (over != items_buf)
+			memcpy(items_buf, over, items_len);
+	}
 	while (next_item(items_buf, items_len, &cursor, &item) == FZN_NOTE_OK)
 		total++;
 	if (from > total)
@@ -3633,12 +3653,16 @@ static size_t set_item(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], c
                        size_t left, char *reply, size_t cap)
 {
 	const uint8_t *w, *how;
-	size_t w_len, how_len, which = 0;
+	size_t w_len, how_len, which = 0, r;
 	static const char USAGE[] = "set note ID item N check|uncheck|text TEXT";
 
 	if (!word(&at, &left, &w, &w_len) || !parse_index(w, w_len, &which)
 	    || !word(&at, &left, &how, &how_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
+	r = shared_item(n, id, is_word(how, how_len, "check") ? 2u : is_word(how, how_len, "uncheck") ? 3u : 0u, which, NULL, 0u,
+	                reply, cap);
+	if (r)
+		return r;
 	if (is_word(how, how_len, "check") || is_word(how, how_len, "uncheck"))
 		return rewrite_items(n, id, which, 0, 1,
 		                     is_word(how, how_len, "check") ? FZN_NOTE_ITEM_FLAG_CHECKED : 0u,
@@ -3667,10 +3691,14 @@ static size_t change_item(fzn_node_notes_t *n, int add, const uint8_t *at, size_
 	if (!add) {
 		if (!word(&at, &left, &w, &w_len) || !parse_index(w, w_len, &which))
 			return say(reply, cap, FZN_REPLY_MALFORMED, "remove item ID N");
-		return rewrite_items(n, id, which, 1, 0, 0u, NULL, 0u, reply, cap);
+		r = shared_item(n, id, 0u, which, NULL, 0u, reply, cap);
+		return r ? r : rewrite_items(n, id, which, 1, 0, 0u, NULL, 0u, reply, cap);
 	}
 	if (!left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add item ID TEXT");
+	r = shared_item(n, id, 1u, 0u, at, left, reply, cap);
+	if (r)
+		return r;
 	r = open_list(n, &n->store, id, NULL, &note, &items_len, reply, cap);
 	if (r)
 		return r;
@@ -4906,6 +4934,11 @@ static int open_shared(fzn_node_notes_t *n, const uint8_t key[FZN_PUBKEY_LEN], f
 	return 1;
 }
 
+static const uint8_t *sharer_of(const fzn_node_notes_t *n, const fzn_notes_store_t *store)
+{
+	return store == &n->store || store->stamp_ctx != &shared_seam ? NULL : shared_seam.sharer;
+}
+
 static size_t read_shared(fzn_node_notes_t *n, int listing, const uint8_t *at, size_t left,
                           char *reply, size_t cap)
 {
@@ -6079,6 +6112,8 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 		pending = err == FZN_NOTES_ERR_PENDING;
 		if (pending)
 			memset(&note, 0, sizeof(note));
+		if (!pending && store == &shared_store && node->content_type == FZN_NOTE_TYPE_LIST)
+			note.text = items_over(n, sharer, id, note.text, &note.text_len);
 		/* WHAT NAMES THE VERSION READ, sec 2011, before the standing
 		 * reloads nothing: the view is the one `find` read. */
 		memset(version, 0, sizeof(version));
@@ -8538,6 +8573,537 @@ uint64_t fzn_node_notes_share_digest(fzn_node_notes_t *n, const uint8_t contact[
 	return scope.count ? fzn_notes_sync_scope_digest(&n->store, &scope) : 0u;
 }
 
+/* ---- a list somebody else shares, ticked and added to from here, sec 2195 ----
+ *
+ * A LIST SHARED WITH THIS USER IS THE SHARER'S, and stays so: nothing here writes in
+ * the tree pulled from them. An item ticked or added is asked of the sharer's host,
+ * which writes it into its own list, and it comes back as any change of theirs does.
+ * Until it has, it is KEPT HERE, a row each, and laid over the list wherever this host
+ * reads it, marked FZN_NODE_NOTES_ITEM_WAITING until the sharer has answered -- so what
+ * a person does with a phone that reaches nobody is seen, and done later.
+ *
+ * THE ITEM IS NAMED BY ITS WORDS, its place telling one of two alike: the sharer may
+ * have put an item before it, or taken one away, since this host last saw the list.
+ *
+ * A TICK SAYS WHAT IT SHALL BE and an item added is one where none unticked has its
+ * words, so a request that comes twice, its first answer lost, does nothing twice. */
+
+struct fzn_node_notes_asked {
+	uint8_t key[FZN_PUBKEY_LEN]; /* the row's */
+	uint8_t sharer[FZN_PUBKEY_LEN], id[FZN_TREE_ID_LEN];
+	uint8_t what; /* the op's: FZN_RPC_NOTE_ITEM_ADD, _TICK or _UNTICK */
+	uint16_t index;
+	uint64_t taken_ms; /* when the sharer's host said it has it; 0 before */
+	int sent;          /* it may have it, whatever it has answered */
+	size_t refused;    /* by how many of the sharer's hosts, one after another */
+	uint64_t refused_ms; /* the first refusal of all */
+	size_t words_len;
+	uint8_t words[];
+};
+
+#define ITEM_ADD 1u
+#define ITEM_TICK 2u
+#define ITEM_UNTICK 3u
+#define ITEM_WORDS_MAX 7900u
+#define ITEM_ROW_MAX (FZN_TREE_ID_LEN + 1u + 2u + 2u + ITEM_WORDS_MAX)
+/* A ROW KEPT: whose list (the schema's own question for a note), then the request as it
+ * is sent, so nothing here is laid out by hand. */
+#define ASKED_WHOSE_LEN (2u + FZN_PUBKEY_LEN + FZN_TREE_ID_LEN)
+#define ASKED_ROW_MAX (FZN_PERSIST_HEAD_LEN + ASKED_WHOSE_LEN + 2u + ITEM_ROW_MAX)
+#define ASKED_REFUSED_MS 86400000u
+/* TAKEN AND NOT SEEN in the list after so long, it was done and undone there. */
+#define ASKED_TAKEN_MS 60000u
+#define ASKED_MAX 4096u
+
+static int item_message(const struct fzn_node_notes_asked *a, uint8_t *out, size_t cap, size_t *len)
+{
+	static uint8_t row[ITEM_ROW_MAX];
+	uint32_t row_len = 0, out_len = 0;
+
+	if (fzn_notes_local_item_build(row, sizeof(row), a->id, a->what, a->index, a->words, (uint32_t)a->words_len, &row_len)
+	            != SITU_OK
+	    || fzn_notes_local_message_build_item(out, (uint32_t)cap, (uint8_t)FZN_CMD_NOTES, row, row_len, &out_len) != SITU_OK)
+		return 0;
+	*len = out_len;
+	return 1;
+}
+
+/* AN ITEM REQUEST READ, from a row here or from a contact: its words where it says them. */
+static int item_read(const uint8_t *msg, size_t len, situ_view_t *b)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (len > UINT32_MAX)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	return fzn_notes_local_message_view(&m, 0u, (uint32_t)len, &v) == SITU_OK
+	       && fzn_notes_local_message_validate(v) == SITU_OK && fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ITEM
+	       && fzn_notes_local_message_body_item_view(v, b) == SITU_OK;
+}
+
+static int asked_key(const fzn_node_notes_t *n, const uint8_t sharer[FZN_PUBKEY_LEN], const uint8_t id[FZN_TREE_ID_LEN],
+                     uint8_t what, const uint8_t *words, size_t words_len, uint8_t key[FZN_PUBKEY_LEN])
+{
+	static uint8_t in[16u + FZN_PUBKEY_LEN + FZN_TREE_ID_LEN + ITEM_WORDS_MAX];
+	static const char LABEL[16] = "fuzznet-asked-v1";
+
+	memcpy(in, LABEL, sizeof(LABEL));
+	in[15] = what;
+	memcpy(in + 16, sharer, FZN_PUBKEY_LEN);
+	memcpy(in + 16 + FZN_PUBKEY_LEN, id, FZN_TREE_ID_LEN);
+	memcpy(in + 16 + FZN_PUBKEY_LEN + FZN_TREE_ID_LEN, words, words_len);
+	return n->store.hash->hash(n->store.hash->ctx, key, FZN_PUBKEY_LEN, in,
+	                           16u + FZN_PUBKEY_LEN + FZN_TREE_ID_LEN + words_len);
+}
+
+static struct fzn_node_notes_asked *asked_row(fzn_node_notes_t *n, const uint8_t key[FZN_PUBKEY_LEN], size_t *at)
+{
+	size_t i;
+
+	for (i = 0; i < n->asked_count; i++)
+		if (!memcmp(n->asked[i]->key, key, FZN_PUBKEY_LEN)) {
+			if (at)
+				*at = i;
+			return n->asked[i];
+		}
+	return NULL;
+}
+
+static int asked_hold(fzn_node_notes_t *n, struct fzn_node_notes_asked *a)
+{
+	struct fzn_node_notes_asked **more;
+	size_t at = 0;
+
+	if (asked_row(n, a->key, &at)) {
+		free(n->asked[at]);
+		n->asked[at] = a;
+		return 1;
+	}
+	more = n->asked_count < ASKED_MAX ? realloc(n->asked, (n->asked_count + 1u) * sizeof(*more)) : NULL;
+	if (!more)
+		return 0;
+	n->asked = more;
+	n->asked[n->asked_count++] = a;
+	return 1;
+}
+
+static void asked_drop(fzn_node_notes_t *n, size_t at)
+{
+	(void)n->store.ops->remove(n->store.ops->ctx, FZN_PERSIST_NOTE_ASKED, n->asked[at]->key);
+	free(n->asked[at]);
+	n->asked[at] = n->asked[--n->asked_count];
+}
+
+struct asked_keys {
+	uint8_t (*key)[FZN_PUBKEY_LEN];
+	size_t n;
+};
+
+static int asked_key_seen(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct asked_keys *k = ctx;
+	uint8_t(*more)[FZN_PUBKEY_LEN] = k->n < ASKED_MAX ? realloc(k->key, (k->n + 1u) * sizeof(*more)) : NULL;
+
+	if (!more)
+		return 0;
+	k->key = more;
+	memcpy(k->key[k->n++], subject, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+/* WHAT IS KEPT HERE, read once. */
+static void asked_load(fzn_node_notes_t *n)
+{
+	static uint8_t blob[ASKED_ROW_MAX];
+	struct asked_keys keys = { NULL, 0 };
+	size_t i;
+
+	if (n->asked_read)
+		return;
+	n->asked_read = 1;
+	(void)fzn_persist_each(n->store.ops, FZN_PERSIST_NOTE_ASKED, asked_key_seen, &keys);
+	for (i = 0; i < keys.n; i++) {
+		struct fzn_node_notes_asked *a;
+		const uint8_t *at = blob + FZN_PERSIST_HEAD_LEN;
+		size_t len = 0, words;
+		situ_msg_t m;
+		situ_view_t v, b;
+
+		if (!n->store.ops->load(n->store.ops->ctx, FZN_PERSIST_NOTE_ASKED, keys.key[i], blob, sizeof(blob), &len)
+		    || len < FZN_PERSIST_HEAD_LEN + ASKED_WHOSE_LEN
+		    || fzn_persist_head_check(blob, len, len - FZN_PERSIST_HEAD_LEN, FZN_PERSIST_BLOB_NOTE_ASKED) != FZN_PERSIST_OK)
+			continue;
+		situ_msg_init(&m, blob + FZN_PERSIST_HEAD_LEN, ASKED_WHOSE_LEN);
+		if (fzn_notes_local_message_view(&m, 0u, ASKED_WHOSE_LEN, &v) != SITU_OK
+		    || fzn_notes_local_message_op_get(v) != FZN_NOTES_LOCAL_OP_NOTE
+		    || fzn_notes_local_message_body_note_view(v, &b) != SITU_OK)
+			continue;
+		at = fzn_notes_local_note_ask_sharer_ptr(b);
+		if (!item_read(blob + FZN_PERSIST_HEAD_LEN + ASKED_WHOSE_LEN, len - FZN_PERSIST_HEAD_LEN - ASKED_WHOSE_LEN, &b))
+			continue;
+		words = fzn_notes_local_item_text_len_get(b);
+		a = calloc(1u, sizeof(*a) + words);
+		if (!a)
+			break;
+		memcpy(a->key, keys.key[i], FZN_PUBKEY_LEN);
+		memcpy(a->sharer, at, FZN_PUBKEY_LEN);
+		memcpy(a->id, fzn_notes_local_item_id_ptr(b), FZN_TREE_ID_LEN);
+		a->what = fzn_notes_local_item_what_get(b);
+		a->index = fzn_notes_local_item_index_get(b);
+		a->words_len = words;
+		a->sent = 1;
+		if (words)
+			memcpy(a->words, fzn_notes_local_item_text_ptr(b), words);
+		if (!asked_hold(n, a)) {
+			free(a);
+			break;
+		}
+	}
+	free(keys.key);
+}
+
+static int asked_put(fzn_node_notes_t *n, const uint8_t sharer[FZN_PUBKEY_LEN], const uint8_t id[FZN_TREE_ID_LEN],
+                     uint8_t what, size_t index, const uint8_t *words, size_t words_len)
+{
+	static uint8_t blob[ASKED_ROW_MAX], whose[FZN_PUBKEY_LEN + FZN_TREE_ID_LEN];
+	struct fzn_node_notes_asked *a = calloc(1u, sizeof(*a) + words_len);
+	uint8_t other[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0, whose_len = 0;
+	size_t len = 0, at = 0;
+
+	if (!a)
+		return 0;
+	memcpy(a->sharer, sharer, FZN_PUBKEY_LEN);
+	memcpy(a->id, id, FZN_TREE_ID_LEN);
+	a->what = what;
+	a->index = (uint16_t)(index > 0xffffu ? 0xffffu : index);
+	a->words_len = words_len;
+	if (words_len)
+		memcpy(a->words, words, words_len);
+	if (!asked_key(n, sharer, id, what, words, words_len, a->key)
+	    || fzn_notes_local_note_ask_build(whose, sizeof(whose), sharer, id, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_note(blob + FZN_PERSIST_HEAD_LEN, ASKED_WHOSE_LEN, (uint8_t)FZN_CMD_NOTES, whose,
+	                                          row_len, &whose_len) != SITU_OK
+	    || whose_len != ASKED_WHOSE_LEN
+	    || !item_message(a, blob + FZN_PERSIST_HEAD_LEN + ASKED_WHOSE_LEN,
+	                     sizeof(blob) - FZN_PERSIST_HEAD_LEN - ASKED_WHOSE_LEN, &len)
+	    || fzn_persist_head_write(blob, sizeof(blob), ASKED_WHOSE_LEN + len, FZN_PERSIST_BLOB_NOTE_ASKED) != FZN_PERSIST_OK
+	    || !n->store.ops->save(n->store.ops->ctx, FZN_PERSIST_NOTE_ASKED, a->key, blob,
+	                           FZN_PERSIST_HEAD_LEN + ASKED_WHOSE_LEN + len)) {
+		free(a);
+		return 0;
+	}
+	if (!asked_hold(n, a)) {
+		(void)n->store.ops->remove(n->store.ops->ctx, FZN_PERSIST_NOTE_ASKED, a->key);
+		free(a);
+		return 0;
+	}
+	/* A TICK TAKES AN UNTICK'S PLACE, and the other way. */
+	if (what != ITEM_ADD && asked_key(n, sharer, id, what == ITEM_TICK ? ITEM_UNTICK : ITEM_TICK, words, words_len, other)
+	    && asked_row(n, other, &at))
+		asked_drop(n, at);
+	n->asked_fresh = 1;
+	return 1;
+}
+
+/* THE ITEM CALLED `words` in `len` bytes of items, the nearest to `index`; `only_open`
+ * looks for one not ticked. How many there are, and `*at` the one, its flags in `*flags`. */
+static size_t item_called(const uint8_t *items, size_t len, const uint8_t *words, size_t words_len, size_t index,
+                          int only_open, size_t *at, uint8_t *flags)
+{
+	size_t cursor = 0, i, found = 0, off = 0;
+	fzn_note_item_t item;
+
+	for (i = 0; next_item(items, len, &cursor, &item) == FZN_NOTE_OK; i++) {
+		const size_t away = i > index ? i - index : index - i;
+
+		if (item.text_len != words_len || (words_len && memcmp(item.text, words, words_len) != 0)
+		    || (only_open && (item.flags & FZN_NOTE_ITEM_FLAG_CHECKED)))
+			continue;
+		if (!found++ || away < off) {
+			off = away;
+			*at = i;
+			*flags = item.flags;
+		}
+	}
+	return found;
+}
+
+/* WHAT IS KEPT HERE LAID OVER the `*len` bytes of items of `sharer`'s list `id`, into a
+ * buffer of its own: what the person here has done, and no flag of the sharer's that
+ * says it waits. */
+static const uint8_t *items_over(fzn_node_notes_t *n, const uint8_t sharer[FZN_PUBKEY_LEN], const uint8_t id[FZN_TREE_ID_LEN],
+                                 const uint8_t *items, size_t *len)
+{
+	static uint8_t over[FZN_NOTE_TEXT_MAX];
+	size_t used = 0, cursor = 0, i, k, at = 0;
+	fzn_note_item_t item;
+	uint8_t flags = 0;
+
+	asked_load(n);
+	while (next_item(items, *len, &cursor, &item) == FZN_NOTE_OK)
+		if (fzn_note_item_put(over, sizeof(over), &used, item.flags & (uint8_t)~FZN_NODE_NOTES_ITEM_WAITING, item.text,
+		                      item.text_len) != FZN_NOTE_OK)
+			return items;
+	/* ADDED FIRST, so that a tick finds its item. */
+	for (i = 0; i < 2u * n->asked_count; i++) {
+		const struct fzn_node_notes_asked *a = n->asked[i % n->asked_count];
+		const uint8_t waits = a->taken_ms ? 0u : FZN_NODE_NOTES_ITEM_WAITING;
+
+		if ((a->what == ITEM_ADD) != (i < n->asked_count) || memcmp(a->sharer, sharer, FZN_PUBKEY_LEN) != 0
+		    || memcmp(a->id, id, FZN_TREE_ID_LEN) != 0)
+			continue;
+		if (a->what == ITEM_ADD) {
+			if (!item_called(over, used, a->words, a->words_len, 0u, 1, &at, &flags))
+				(void)fzn_note_item_put(over, sizeof(over), &used, waits, a->words, a->words_len);
+			continue;
+		}
+		if (!item_called(over, used, a->words, a->words_len, a->index, 0, &at, &flags))
+			continue;
+		/* ITS FLAGS ARE ITS FIRST BYTE. */
+		for (cursor = 0, k = 0; k < at; k++)
+			(void)next_item(over, used, &cursor, &item);
+		over[cursor] = (uint8_t)((a->what == ITEM_TICK ? FZN_NOTE_ITEM_FLAG_CHECKED : 0u) | waits);
+	}
+	*len = used;
+	return over;
+}
+
+/* THE LIST `id` ANOTHER SHARES, its sharer in `sharer` and its items in `items_buf` as
+ * the sharer has them: 0, or no such list, or why not. */
+static int shared_list(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], uint8_t sharer[FZN_PUBKEY_LEN],
+                       size_t *items_len)
+{
+	static uint8_t sharers[NOTES_SEARCH_SHARERS][FZN_PUBKEY_LEN];
+	static char why[FZN_REPLY_MAX];
+	fzn_notes_store_t store;
+	size_t count = 0, i, idx = 0;
+	fzn_note_t note;
+
+	if (fzn_notes_received_sharers(n->store.ops, sharers, NOTES_SEARCH_SHARERS, &count) != FZN_NOTES_OK)
+		return 0;
+	for (i = 0; i < count; i++)
+		if (open_shared(n, sharers[i], &store) && fzn_notes_view_load(&store, view) == FZN_NOTES_OK && find(n, id, &idx)) {
+			memcpy(sharer, sharers[i], FZN_PUBKEY_LEN);
+			return open_list(n, &store, id, NULL, &note, items_len, why, sizeof(why)) ? -1 : 1;
+		}
+	return 0;
+}
+
+/* `what` OF ITEM `which`, or TEXT ADDED, where the list `id` is another's: 0 where it is
+ * nobody's here, for the caller to go on with. */
+static size_t shared_item(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], uint8_t what, size_t which,
+                          const uint8_t *text, size_t text_len, char *reply, size_t cap)
+{
+	static uint8_t words[ITEM_WORDS_MAX];
+	uint8_t sharer[FZN_PUBKEY_LEN], key[FZN_PUBKEY_LEN], flags = 0;
+	size_t items_len = 0, len, cursor = 0, i, at = 0, idx = 0;
+	const uint8_t *items;
+	fzn_note_item_t item = { 0 };
+	int found, there = 0;
+
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK || find(n, id, &idx))
+		return 0;
+	found = shared_list(n, id, sharer, &items_len);
+	if (!found)
+		return 0;
+	if (found < 0)
+		return say(reply, cap, FZN_REPLY_ERROR, "the items are not here yet");
+	if (what != ITEM_ADD && what != ITEM_TICK && what != ITEM_UNTICK)
+		return say(reply, cap, FZN_REPLY_ERROR, "somebody else shares this list: its items can be ticked and added to, not changed");
+	if (text_len > sizeof(words))
+		return say(reply, cap, FZN_REPLY_ERROR, "past what an item asked of another can hold");
+	if (what == ITEM_ADD) {
+		if (item_called(items_buf, items_len, text, text_len, 0u, 1, &at, &flags))
+			return say(reply, cap, FZN_REPLY_OK, NULL);
+		return asked_put(n, sharer, id, what, 0u, text, text_len)
+		               ? say(reply, cap, FZN_REPLY_OK, NULL)
+		               : say(reply, cap, FZN_REPLY_ERROR, "the item could not be kept here");
+	}
+	len = items_len;
+	items = items_over(n, sharer, id, items_buf, &len);
+	for (i = 0; next_item(items, len, &cursor, &item) == FZN_NOTE_OK; i++)
+		if (i == which) {
+			there = 1;
+			break;
+		}
+	if (!there || item.text_len > sizeof(words))
+		return say(reply, cap, FZN_REPLY_ERROR, "no such item");
+	memcpy(words, item.text, item.text_len);
+	/* AS THE SHARER HAS IT, and the other way not yet sent: that is taken back. */
+	if (item_called(items_buf, items_len, words, item.text_len, which, 0, &at, &flags)
+	    && ((flags & FZN_NOTE_ITEM_FLAG_CHECKED) != 0u) == (what == ITEM_TICK)) {
+		size_t row = 0;
+
+		if (asked_key(n, sharer, id, what == ITEM_TICK ? ITEM_UNTICK : ITEM_TICK, words, item.text_len, key)
+		    && asked_row(n, key, &row) && !n->asked[row]->sent) {
+			asked_drop(n, row);
+			return say(reply, cap, FZN_REPLY_OK, NULL);
+		}
+	}
+	return asked_put(n, sharer, id, what, which, words, item.text_len)
+	               ? say(reply, cap, FZN_REPLY_OK, NULL)
+	               : say(reply, cap, FZN_REPLY_ERROR, "the item could not be kept here");
+}
+
+int fzn_node_notes_ask_next(fzn_node_notes_t *n, size_t at, uint8_t key[FZN_PUBKEY_LEN], uint8_t sharer[FZN_PUBKEY_LEN],
+                            uint8_t *request, size_t cap, size_t *request_len)
+{
+	size_t i, k;
+
+	if (!n || !n->store.ops)
+		return 0;
+	asked_load(n);
+	for (i = 0; i < n->asked_count; i++) {
+		struct fzn_node_notes_asked *const a = n->asked[i];
+
+		if (a->taken_ms)
+			continue;
+		/* A TICK OF WHAT WAS ADDED waits for that. */
+		for (k = 0; a->what != ITEM_ADD && k < n->asked_count; k++)
+			if (n->asked[k]->what == ITEM_ADD && !n->asked[k]->taken_ms && n->asked[k]->words_len == a->words_len
+			    && !memcmp(n->asked[k]->id, a->id, FZN_TREE_ID_LEN) && !memcmp(n->asked[k]->words, a->words, a->words_len))
+				break;
+		if (a->what != ITEM_ADD && k < n->asked_count)
+			continue;
+		if (at--)
+			continue;
+		memcpy(key, a->key, FZN_PUBKEY_LEN);
+		memcpy(sharer, a->sharer, FZN_PUBKEY_LEN);
+		a->sent = 1;
+		return item_message(a, request, cap, request_len);
+	}
+	return 0;
+}
+
+int fzn_node_notes_asked(fzn_node_notes_t *n, const uint8_t key[FZN_PUBKEY_LEN], int taken, size_t hosts)
+{
+	struct fzn_node_notes_asked *a;
+	size_t at = 0;
+
+	if (!n || !asked_row(n, key, &at))
+		return 1;
+	a = n->asked[at];
+	if (taken > 0) {
+		a->taken_ms = now(n);
+		return 1;
+	}
+	if (taken < 0) {
+		a->refused = 0;
+		return 0;
+	}
+	/* NO IS THE LIST'S ONLY WHERE EVERY HOST SAYS SO: one of the sharer's that has not
+	 * heard of the share, or of the item, refuses what the next one takes. One that
+	 * never answers is waited for no longer than a day. */
+	a->refused++;
+	if (!a->refused_ms)
+		a->refused_ms = now(n);
+	if (a->refused < hosts && now(n) - a->refused_ms < ASKED_REFUSED_MS)
+		return 0;
+	asked_drop(n, at);
+	return 1;
+}
+
+size_t fzn_node_notes_asks_settle(fzn_node_notes_t *n)
+{
+	uint8_t sharer[FZN_PUBKEY_LEN], flags = 0;
+	size_t i, items_len = 0, at = 0;
+
+	if (!n || !n->store.ops)
+		return 0;
+	asked_load(n);
+	for (i = n->asked_count; i-- > 0u;) {
+		const struct fzn_node_notes_asked *a = n->asked[i];
+		const int here = shared_list(n, a->id, sharer, &items_len);
+		int done;
+
+		if (here < 0)
+			continue;
+		if (!here)
+			done = 1; /* no more shared, or taken away */
+		else if (!a->taken_ms)
+			done = 0; /* the sharer's to say, whatever was pulled last */
+		else if (a->what == ITEM_ADD)
+			done = item_called(items_buf, items_len, a->words, a->words_len, 0u, 0, &at, &flags) != 0u;
+		else
+			done = item_called(items_buf, items_len, a->words, a->words_len, a->index, 0, &at, &flags)
+			               ? ((flags & FZN_NOTE_ITEM_FLAG_CHECKED) != 0u) == (a->what == ITEM_TICK)
+			               : 0;
+		if (done || (a->taken_ms && now(n) - a->taken_ms > ASKED_TAKEN_MS))
+			asked_drop(n, i);
+	}
+	return n->asked_count;
+}
+
+/* A CONTACT'S TICK OR ITEM, in a list this user shares with it: written as this user's
+ * own change, so it goes where any does and the version before stays. No more than a
+ * hundred a minute of everybody's together, each being a version kept. */
+#define ITEMS_A_MINUTE 100u
+
+static size_t take_item(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *request, size_t request_len,
+                        uint8_t *reply, size_t reply_cap)
+{
+	static char said[FZN_REPLY_MAX];
+	fzn_notes_sync_scope_t scope;
+	uint8_t id[FZN_TREE_ID_LEN], what, flags = 0;
+	const uint8_t *words;
+	size_t words_len, at, items_len = 0, which = 0, idx = 0, wrote, cursor = 0;
+	const fzn_tree_node_t *node;
+	fzn_note_meta_t meta;
+	fzn_note_item_t item;
+	fzn_note_t note;
+	situ_view_t b;
+
+	if (request_len < 2u || request[0] != FZN_CMD_NOTES || request[1] != FZN_NOTES_LOCAL_OP_ITEM)
+		return 0;
+	if (!item_read(request, request_len, &b))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "not an item");
+	memcpy(id, fzn_notes_local_item_id_ptr(b), FZN_TREE_ID_LEN);
+	what = fzn_notes_local_item_what_get(b);
+	words = fzn_notes_local_item_text_ptr(b);
+	words_len = fzn_notes_local_item_text_len_get(b);
+	if ((what != ITEM_ADD && what != ITEM_TICK && what != ITEM_UNTICK) || !words_len)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "a list shared is ticked and added to, no more");
+	memset(&scope, 0, sizeof(scope));
+	shared_scope(n, sender, NULL, &scope);
+	at = scope.count ? reach_at(id, scope.count) : 0u;
+	if (at >= scope.count)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "no list shared here");
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK || !(node = find(n, id, &idx))
+	    || fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
+	    || (scope.floor_ms && meta.edited_at_ms < scope.floor_ms[at]) || (meta.flags & FZN_NOTE_FLAG_TRASHED))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "no list shared here");
+	if (now(n) - n->items_since_ms >= 60000u) {
+		n->items_since_ms = now(n);
+		n->items_taken = 0;
+	}
+	if (n->items_taken >= ITEMS_A_MINUTE)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, NULL);
+	if (open_list(n, &n->store, id, NULL, &note, &items_len, said, sizeof(said)))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "not a list that can be read here");
+	if (what == ITEM_ADD) {
+		if (item_called(items_buf, items_len, words, words_len, 0u, 1, &which, &flags))
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+		for (which = 0; next_item(items_buf, items_len, &cursor, &item) == FZN_NOTE_OK; which++)
+			;
+		wrote = rewrite_items(n, id, which, 0, 1, 0u, words, words_len, said, sizeof(said));
+	} else {
+		const uint8_t ticked = what == ITEM_TICK ? FZN_NOTE_ITEM_FLAG_CHECKED : 0u;
+
+		if (!item_called(items_buf, items_len, words, words_len, fzn_notes_local_item_index_get(b), 0, &which, &flags))
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no such item");
+		if ((flags & FZN_NOTE_ITEM_FLAG_CHECKED) == ticked)
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+		wrote = rewrite_items(n, id, which, 0, 1, ticked, NULL, 0u, said, sizeof(said));
+	}
+	if (wrote < 2u || memcmp(said, "ok", 2u) != 0)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the list would not change");
+	n->items_taken++;
+	n->fresh = 1;
+	return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+}
+
 static size_t answer_shared(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *request,
                             size_t request_len, uint8_t *reply, size_t reply_cap)
 {
@@ -8928,8 +9494,11 @@ size_t fzn_node_notes_remote(void *ctx, const uint8_t *sender, int shared,
 
 	if (!n)
 		return 0;
-	if (shared)
-		return answer_shared(n, sender, request, request_len, reply, reply_cap);
+	if (shared) {
+		const size_t taken = take_item(n, sender, request, request_len, reply, reply_cap);
+
+		return taken ? taken : answer_shared(n, sender, request, request_len, reply, reply_cap);
+	}
 	/* A MEMBER'S PUSHED TEXT, sec 448: taken from a sender this node
 	 * admits. A contact's requests never reach here. */
 	{
