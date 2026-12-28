@@ -53,6 +53,13 @@ static size_t holders_of(const uint8_t *entity)
 	return count;
 }
 
+static uint8_t gone[32];
+
+static int gone_issuer(const uint8_t issuer[32])
+{
+	return !memcmp(issuer, gone, 32u);
+}
+
 static void test_the_latest_record_stands(void)
 {
 	uint8_t a[32], b[32], song[32], body[256];
@@ -88,6 +95,15 @@ static void test_the_latest_record_stands(void)
 	                      == FZN_NODE_CATALOG_OK
 	              && holders_of(song) == 1u,
 	      "a retraction did not take the issuer's assertion back");
+	/* A HOST TAKEN OUT holds nothing for anybody; what it called the file stands. */
+	cat.issuer_gone = gone_issuer;
+	memcpy(gone, b, 32u);
+	CHECK(holders_of(song) == 0u && fzn_node_catalog_assertions(&cat, song, set, 8u) == 2u && set[1].live
+	              && set[1].value_len == 4u && !memcmp(set[1].value, "mine", 4u),
+	      "a host out of the estate still holds a file, or its name went with it");
+	gone[0] ^= 1u;
+	CHECK(holders_of(song) == 1u, "one that is in it does not");
+	cat.issuer_gone = NULL;
 	len = attribute("name", "back", body, sizeof(body));
 	CHECK(fzn_node_catalog_take(&cat, a, song, 7u, FZN_CATALOG_ATTRIBUTE_KIND, body, len)
 	                      == FZN_NODE_CATALOG_ERR_STALE

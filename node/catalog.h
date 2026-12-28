@@ -76,6 +76,9 @@ typedef struct fzn_node_catalog {
 	size_t *keys;     /* by (issuer, entity, name): entry + 1, 0 empty */
 	size_t *entities; /* by entity: its newest entry + 1, 0 empty */
 	size_t slots;     /* of each table, a power of two */
+	/* WHETHER `issuer` IS NO LONGER ONE OF THE ESTATE'S, sec 2205, or NULL: what it said of a
+	 * file stands, its name and its kind, but not that the file's bytes are there. */
+	int (*issuer_gone)(const uint8_t issuer[32]);
 } fzn_node_catalog_t;
 
 void fzn_node_catalog_init(fzn_node_catalog_t *c);

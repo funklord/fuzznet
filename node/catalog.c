@@ -254,7 +254,9 @@ void fzn_node_catalog_assertion_at(const fzn_node_catalog_t *c, size_t i,
 	out->attr_class = e->attr_class;
 	out->scope = e->scope;
 	out->merge = e->merge;
-	out->capability = e->capability;
+	out->capability = e->capability == FZN_CATALOG_CAP_HOLDER && c->issuer_gone && c->issuer_gone(e->issuer)
+	                          ? FZN_CATALOG_CAP_NONE
+	                          : e->capability;
 	out->live = e->live;
 	out->when_ms = e->when_ms;
 }

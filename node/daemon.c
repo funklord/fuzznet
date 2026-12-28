@@ -36507,7 +36507,39 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 	return 0;
 }
 #else
-static fzn_node_catalog_t node_catalog;
+/* A DISK THAT IS GONE HOLDS NOTHING, sec 2205: a host taken out of the estate was still said
+ * to have every file it had, so its owner removed the last copy there was. Asked at each file's
+ * claims, and judged by a chain's signatures, so what was found is kept this long. */
+#define HOLDER_OUT_MS 2000u
+
+static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN]);
+
+static int holder_out(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	static struct {
+		uint8_t key[FZN_PUBKEY_LEN];
+		uint64_t at;
+		int out;
+	} *seen;
+	static size_t n, cap;
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	for (i = 0; i < n && memcmp(seen[i].key, key, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i == n) {
+		if (!heap_room((void **)&seen, &cap, n + 1u, sizeof(*seen)))
+			return own_device_out(key);
+		memcpy(seen[n++].key, key, FZN_PUBKEY_LEN);
+	} else if (now - seen[i].at < HOLDER_OUT_MS) {
+		return seen[i].out;
+	}
+	seen[i].at = now;
+	seen[i].out = own_device_out(key);
+	return seen[i].out;
+}
+
+static fzn_node_catalog_t node_catalog = { .issuer_gone = holder_out };
 /* SET while `add`/`remove catalog` index their own record, sec 876. */
 static int catalog_hushed;
 static struct catalog_cursor {

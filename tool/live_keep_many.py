@@ -15,6 +15,8 @@ has those; B joined, set to keep everything.
        references of the files nobody has came too: it is their bytes that
        are missing, not the way to them. And a file put at A now is at B
        within seconds: B hears of it and looks at its key as they come
+    c  B taken out of the estate holds nothing for anybody: a file both had
+       is on A alone, and is said so before its last copy is removed
 
 BOUNDED FROM INSIDE as live_keep.py is, whose daemon handling this reuses:
 one deadline, the daemons in their own process groups, checked gone.
@@ -141,6 +143,21 @@ def main(argv):
 					time.sleep(0.2)
 				time.sleep(3.0)
 			print("livecheck: b: a file put at A is at B within seconds")
+
+			# c: A MACHINE TAKEN OUT HOLDS NOTHING: A's is the one copy of each now.
+			holders = ask(socks["a"], "get catalog " + held[0]).split()
+			if holders[:2] != ["ok", "2"]:
+				raise failed("c: the file both have is held by %r" % holders)
+			started["b"].stop()
+			lost = ask(socks["a"], "revoke peer " + prekey[PREKEY_HOST])
+			if not lost.startswith("ok"):
+				raise failed("c: A did not take B out: %r" % lost)
+			until = time.monotonic() + 20.0
+			while ask(socks["a"], "get catalog " + held[0]).split()[:2] != ["ok", "1"]:
+				if time.monotonic() > until:
+					raise failed("c: A says B, taken out, has the file yet: %r" % ask(socks["a"], "get catalog " + held[0]))
+				time.sleep(0.5)
+			print("livecheck: c: a machine taken out of the estate is no holder of a file")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for who, d in started.items():

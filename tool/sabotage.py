@@ -5401,6 +5401,20 @@ SABOTAGES = [
 		"a library's references come thirty-two a round, so 20000 files are kept elsewhere after ten hours; live_keep_many a -- sec 2205",
 	),
 	(
+		'holder-taken-out',
+		'node/catalog.c',
+		'e->capability == FZN_CATALOG_CAP_HOLDER && c->issuer_gone && c->issuer_gone(e->issuer)\n',
+		'0\n',
+		'a dead disk is still said to have the file, and its last copy is removed; node_catalog_test, live_keep_many c -- sec 2205',
+	),
+	(
+		'holder-gone-not-asked',
+		'node/daemon.c',
+		'static fzn_node_catalog_t node_catalog = { .issuer_gone = holder_out };\n',
+		'static fzn_node_catalog_t node_catalog;\n',
+		'the node never says who is out of the estate; live_keep_many c -- sec 2205',
+	),
+	(
 		'file-put-waits-out-the-minute',
 		'node/daemon.c',
 		'\tnews_round_due = 1;\n\tcatalog_hushed = 1;\n',

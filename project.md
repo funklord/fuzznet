@@ -111537,6 +111537,26 @@ the server after five seconds, where it was one to two minutes.
 **Tests.** `live_keep_many.py`: 200 files, 40 of them nobody's. `files_test`, `work_view_test`. Sabotage:
 fourteen entries.
 
+### The last copy, and a machine that is gone (sec 2205)
+
+"Remove this device's copy? Other hosts keep theirs" was asked of a photograph no other device had, and
+`fuzznet blob-remove` asked nothing. Both say now who else has it before it goes: how many others, or that
+it will be gone, or that it could not be read; `blob-remove` wants `--force` for the only one.
+
+**A machine taken out of the estate holds nothing.** Its word that it had a file stood for good, so with
+the server's disk dead and the server taken out every photograph was "here, and on 1 other host", and the
+removal of the last copy was offered as one of two. `fzn_node_catalog_t` asks who is out as it hands its
+assertions on: what such a host called a file stands, its name, its kind and when it was taken, and its
+claim to have the bytes does not. Every reader has it from there: the library, the photographs, who holds
+one, and what duplicates may be removed.
+
+A claim is still a claim: a disk that fails in a machine that is in the estate says so to nobody. The
+machine's own check ("Verify", `blob-scrub`) takes the claim back; taking the machine out does
+too.
+
+**Tests.** `node_catalog_test`, `live_keep_many.py` c, `library_view_test`, `live_node_cli.py` f.
+Sabotage: four entries.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30
