@@ -108771,6 +108771,11 @@ half, one a turn of the event loop: a year is thirty of them. A line that comes 
 reply being written to a line that went is a line of its own again, its words kept, and says so; who
 has read it (sec 2157) closes.
 
+**Mended 2026-12-28** (a second reader): a crash between a line's mark and its index entry left the
+entry standing, and the act, taken again, did nothing since the mark was there: an empty line,
+listed for good, that could not be let go. The entry is flagged again now (`test_let_go_is_gone_on_with`
+at every save, `letgo-entry-left-by-a-crash`).
+
 *Rejected:* a hash of the line's words -- guessable for a short line; a mark on the line's own
 record -- records are signed; a deletion kept for ever in the configuration (sec 535) -- it
 outlives what it names; erasing at once on every device -- one stolen device could then empty all;
@@ -108812,8 +108817,24 @@ own had taken in, that had not reached this one, stays for the same reason.
 **It costs the same for ten and for a hundred thousand.** The act is one record; a listing asks of
 an entry whether a clear covers the place it was written at, and starts from a floor below which
 nothing stands, kept once the first pass has been over the index. Then the rows are erased as sec
-2158's, 256 a step. A later clear by the same device replaces the earlier: a conversation cleared
-every day keeps one.
+2158's, 256 a step. A later clear by the same device takes the earlier's place **once it is carried out
+itself**, and until then each keeps its own time: of a conversation cleared every day the other
+devices keep a week of them, and its lines go from the other devices a week after each was cleared.
+
+**Mended 2026-12-28** (a second reader; each first a failing test):
+
+- *A line that came while a clear was being carried out was hidden for good.* The pass over the
+  index goes from its end down in steps, and the floor it left was the count at its end, above
+  what had been added since. It is no higher now than where the pass began.
+- *A late line put in below the pass moved one of the lines still to erase up past it*, and that one's
+  words stayed in the store with nothing due for them. The pass moves up with it.
+- *A later clear took over the earlier's week*, so on a conversation cleared daily no other device
+  ever erased anything, and one line not yet sent began its week again with each. Brought back
+  before it was carried out, the later one also left what the earlier had erased listed again,
+  empty.
+- *A line another device had cleared before it came here* was known by that clear, and filed after all
+  once a later clear had taken its place. A clear that was undone is now what is remembered, and
+  one taken over goes on refusing what it let go.
 
 Calls that ended before it go too. Everything else is as a line let go: hidden at once everywhere,
 erased here soon and on the siblings after a week, brought back by marking the device lost, the
@@ -108851,7 +108872,11 @@ back.
 second clear, a restart and a crash at every save; `test_a_clear_and_another_copy`: two devices'
 copies of a line come to rest), node `messages_test`, `rpc_test`, `conversations_view_test`,
 `tool/live_letgo.py` b, d and e (a group's lines asked again from the member who wrote them).
-Sabotage: `clear-late-line-stays`, `clear-replaces-an-earlier`, `clear-covers-sealed-lines`.
+`test_lines_that_come_while_a_clear_goes_on`, `test_a_conversation_cleared_every_day` and
+`test_a_line_cleared_before_it_came` are of the four mended 2026-12-28.
+Sabotage: `clear-late-line-stays`, `clear-replaces-an-earlier`, `clear-covers-sealed-lines`,
+`clear-floor-above-the-walk`, `clear-walk-not-moved`, `clear-takes-over-at-once`,
+`clear-by-one-taken-over-forgotten`.
 
 ## 2160. Lines that go after a time, 2026-12-28 {#lines-fade}
 
@@ -108868,7 +108893,8 @@ have chosen it, lines go at both ends.
 `message/typing/` is: `SECONDS@SINCE`, up to six, each standing until the next. A line goes by the
 term that stood when it was written. So choosing a day today lets nothing written yesterday go,
 and choosing "Never" tomorrow keeps no line that was written to go. Terms no line can still be
-under are dropped; past six the two oldest become one, of the longer time.
+under are dropped, a week late: a line written under one and a week on its way would else come under
+none, and stay for good where both had chosen that it go; past six the two oldest become one, of the longer time.
 
 **The word to the other side is a line**, `fzn:fade/SECONDS` (`messages/reply.h`), written when the
 choice changes: sealed, delivered, ordered and carried between devices as every other line, and
@@ -108879,7 +108905,10 @@ choice is theirs, told to nobody, and such a line from a member who is no admin 
 **When.** A line this user wrote goes S after it was written. One that came goes S after it was
 both written and filed on a device of theirs: one that was three days on its way to somebody whose
 phone was off is there for its day. One still to be sent waits for that, a week at most. An edit
-goes by its own time; one whose line is gone is shown by nothing. Calls stay.
+goes with its line, whenever it was written, as with a line let go: until 2026-12-28 it went by its
+own time, so what a line had been changed to stayed in the store, and was found by a search, for as
+long after the line as the edit had been. The pass looks for them before the lines go, in the same
+bounded pieces, no further than an edit may be written past the newest of them. Calls stay.
 
 **How.** `fzn_messages_fade` goes through a conversation's index from the oldest, stops at the
 first line written too lately, and keeps where it stopped, so a pass with nothing due reads one
@@ -108920,7 +108949,9 @@ words, the other's staying until its own word, and a member's word for the group
 Sabotage, each built and run by hand: `fade-late-line-has-its-time`, `fade-from-the-past-is-held`,
 `fade-unsent-line-waits`, `fade-word-of-it-stays`, `fade-floor-lowered-for-a-late-line`,
 `fade-by-the-term-it-was-written-under`, `fade-leaves-the-exchange`,
-`fade-terms-merged-keep-the-longer`, `fade-group-is-its-admins`.
+`fade-terms-merged-keep-the-longer`, `fade-group-is-its-admins`. Of the edits,
+`test_a_line_past_its_time_takes_its_edits`: `fade-leaves-the-edits`, `fade-edit-by-the-shared-id`,
+`fade-edit-come-meanwhile`; of the terms `fade-term-outlived-by-a-late-line`.
 
 **Left:** a default for every conversation; and a time a person types in the window, where the
 command line takes any from five minutes to a year.
@@ -109270,6 +109301,17 @@ items are looked for, so nothing gives one back meanwhile. A line that fades is 
 that a cut leaves it to be found again; another host whose own has not faded could have given the
 item back between two parts, to be handed on for good. While the lines of a pass are on their way
 out, a copy of one is refused (`fading_now`).
+
+**Every walk in steps, read for two things, 2026-12-28**: a line added at the end after it began, and
+one put in below where it is. A clear's pass failed both (sec 2159). The others stand: the fade's
+begins again from a floor lowered by what is put in; `fzn_messages_said_after` knows its place by
+the line there and halves again where that is another; what is owed is told by `passed_shift`; the
+merging of everyone's order is finished before anything moves; and `fzn_buckets_sweep_part` goes
+from the end down, where what is added is above it. An index built again from its rows moves all of
+them, and ended neither: a clear's pass begins again now, and its floor goes to nothing with the
+fade's, or the lines built below the old one were never listed (`test_a_reindex_after_a_clear`).
+Only a store from before sec 575 is built again so, and it holds no clear; one that did would keep
+the words of cleared lines not yet erased, listed by nothing.
 
 **Rejected:** *the floor raised past a line never settled* -- it is what is still owed. *A list of
 owed lines instead* (sec 1989 has one, for everyone's listing) -- a second truth to keep in step for

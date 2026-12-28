@@ -137,6 +137,9 @@ typedef struct fzn_message_term {
 } fzn_message_term_t;
 
 #define FZN_MESSAGE_TERMS_MAX 6u
+/* How long a term is kept past the last line under it, for one still on its way: as long
+ * as a line nobody took is tried. */
+#define FZN_MESSAGE_TERMS_LATE_MS (7u * 24u * 60u * 60u * 1000u)
 #define FZN_MESSAGE_TERMS_LEN_MAX (FZN_MESSAGE_TERMS_MAX * 32u)
 
 /* As a setting keeps them: `SECONDS@SINCE`, a space between two. A length, or 0. */

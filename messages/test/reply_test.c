@@ -215,8 +215,13 @@ static void test_a_fade(void)
 	              && !fzn_message_terms_read("3600@1 ", 7u, got, &k) && !fzn_message_terms_read("", 0u, got, &k)
 	              && !fzn_message_terms_read("1@1 1@2 1@3 1@4 1@5 1@6 1@7", 27u, got, &k),
 	      "a text that is no terms was read as some");
-	/* AN HOUR PAST THE HOUR, nothing under the first is left, nor what followed it. */
-	fzn_message_terms_say(t, &n, 86400u, 3000u + 3600000u);
+	/* A WEEK AND AN HOUR PAST THE HOUR, nothing under the first is left, nor what followed it. */
+	memcpy(got, t, sizeof(got));
+	k = n;
+	fzn_message_terms_say(got, &k, 86400u, 3000u + 3600000u + 604800000u - 1u);
+	CHECK(k == 3u && got[0].since == 1000u && got[0].seconds == 3600u && got[2].seconds == 86400u,
+	      "a term was let go while a line under it may still be on its way");
+	fzn_message_terms_say(t, &n, 86400u, 3000u + 3600000u + 604800000u);
 	CHECK(n == 1u && t[0].seconds == 86400u, "a term no line can be under was kept");
 	/* MORE THAN ARE KEPT: no line goes sooner than was said of it. */
 	n = 0;

@@ -4136,20 +4136,24 @@ static void test_let_go_is_gone_on_with(void)
 	clock_ms += 120000u;
 	CHECK(steps(&A) == UINT64_MAX && !rows_hold(&A, "with a file") && served(&items_a) == 1u,
 	      "a line let go was not gone on with");
-	for (at = 0; at < 24; at++) {
+	/* EACH PLACE TWICE: cut and begun again at once, and cut with a step tried first. */
+	for (at = 0; at < 48; at++) {
 		setup_two();
 		all &= write_line(&A, X, FZN_MESSAGE_IN, 1u, "one") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "two");
-		saves_left = at;
+		saves_left = at / 2;
 		(void)let_go_n(&A, FZN_MESSAGE_IN, 1u);
-		steps(&A);
+		if (at % 2)
+			steps(&A);
 		saves_left = -1;
 		sync_a();
 		clock_ms += 120000u;
+		steps(&A);
 		all &= let_go_n(&A, FZN_MESSAGE_IN, 1u);
 		steps(&A);
-		all &= list(&A, X, 0u, 4u) && count == 1u && is_line(0, 2u, FZN_MESSAGE_IN, "two") && !rows_hold(&A, "one");
-		CHECK(all, "letting a line go, cut part way, did not end the same");
+		all &= list(&A, X, 0u, 4u) && count == 1u && is_line(0, 2u, FZN_MESSAGE_IN, "two") && !rows_hold(&A, "one")
+		       && unread_of(&A) == 1u && all_of(&A, NULL) == 1u;
 	}
+	CHECK(all, "letting a line go, cut part way, did not end the same");
 }
 
 /* sec 2158: WHAT A LINE TAKEN BACK SAID is handed on no more, and a host that heard
@@ -4366,6 +4370,245 @@ static void test_lines_that_go_after_a_time(void)
 	clock_ms += 86400000u;
 	CHECK(faded_of(&A, t, 2u) == 1u && !rows_hold(&A, "came late") && rows_hold(&A, "to stay") && all_of(&A, X) == 3u,
 	      "a late line did not go a day after it came, or one written after went");
+}
+
+/* ---- walks that go on while lines come ---------------------------------------------- */
+
+/* A line of theirs stamped `ago` before now, given by its sender. */
+static int came_late(device_t *d, uint8_t n, uint64_t ago, const char *text)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	int written = 0;
+
+	id_of(id, n);
+	return fzn_messages_import(&d->m, X, FZN_MESSAGE_IN, id, clock_ms - ago, text, strlen(text), &written) == FZN_MESSAGES_OK
+	       && written;
+}
+
+/* A hundred and twenty lines, each a second after the last, cleared, and one step taken. */
+static int cleared_part_way(void)
+{
+	uint64_t next = 0;
+	int k, all = 1;
+
+	setup_standing();
+	for (k = 1; k <= 120; k++) {
+		clock_ms += 1000u;
+		all &= write_line(&A, X, FZN_MESSAGE_IN, (uint8_t)k, "before it");
+	}
+	clock_ms += 1000u;
+	return all && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && fzn_messages_let_go_step(&A.m, &next) == 1
+	       && rows_hold(&A, "before it");
+}
+
+/* sec 2159: A LINE THAT COMES WHILE A CLEAR IS BEING CARRIED OUT, at the end of the
+ * conversation or in its written place among what was cleared: it is listed, and every
+ * line that was cleared is erased. */
+static void test_lines_that_come_while_a_clear_goes_on(void)
+{
+	CHECK(cleared_part_way() && write_line(&A, X, FZN_MESSAGE_IN, 200u, "a new line"), "fixture: a line amid a clear");
+	steps(&A);
+	CHECK(all_of(&A, X) == 1u && unread_of(&A) == 1u && list(&A, X, 0u, 4u) && is_line(0, 200u, FZN_MESSAGE_IN, "a new line")
+	              && !rows_hold(&A, "before it"),
+	      "a line that came while a conversation was being cleared is hidden for good");
+	CHECK(cleared_part_way() && came_late(&A, 201u, 100500u, "a late line"), "fixture: a late line amid a clear");
+	steps(&A);
+	clock_ms += 30u * 86400000u;
+	CHECK(steps(&A) == UINT64_MAX && !rows_hold(&A, "before it") && all_of(&A, X) == 1u && rows_hold(&A, "a late line"),
+	      "a line cleared stayed in the store for ever, a late one having moved it past the walk");
+	/* ABOVE WHAT IS STILL TO LOOK AT, among those looked at: listed as well. */
+	CHECK(cleared_part_way() && came_late(&A, 202u, 1500u, "hardly late"), "fixture: one put in where the walk has been");
+	steps(&A);
+	CHECK(all_of(&A, X) == 1u && !rows_hold(&A, "before it"), "a line put in where a clear had been is not listed");
+	/* ANOTHER CONVERSATION'S LINE moves nothing in this one. */
+	CHECK(cleared_part_way() && write_line(&A, Y, FZN_MESSAGE_IN, 203u, "elsewhere"), "fixture: a line elsewhere");
+	{
+		uint8_t id[FZN_MESSAGE_ID_LEN];
+		int written = 0;
+
+		id_of(id, 204u);
+		CHECK(fzn_messages_import(&A.m, Y, FZN_MESSAGE_IN, id, clock_ms - 5000u, "elsewhere, late", 15u, &written) == FZN_MESSAGES_OK
+		              && written,
+		      "fixture: a late one elsewhere");
+	}
+	steps(&A);
+	CHECK(all_of(&A, X) == 0u && write_line(&A, X, FZN_MESSAGE_IN, 205u, "since") && all_of(&A, X) == 1u && all_of(&A, Y) == 2u,
+	      "a late line elsewhere moved a clear's walk");
+}
+
+/* sec 2159: CLEARED EVERY DAY for forty days: the other device erases what each clear let
+ * go a week after THAT clear, and what a later one let go not sooner. */
+static void test_a_conversation_cleared_every_day(void)
+{
+	char text[32];
+	int k, all = 1, kept = 1, went = 1;
+	size_t undone = 0;
+
+	setup_standing();
+	for (k = 0; k < 40; k++) {
+		snprintf(text, sizeof(text), "words of day %03d", k);
+		all &= write_line(&A, X, FZN_MESSAGE_IN, (uint8_t)(k + 1), text) && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK;
+		both();
+		steps(&A);
+		steps(&B);
+		all &= all_of(&A, X) == 0u && all_of(&B, X) == 0u && !rows_hold(&A, "words of day");
+		kept &= rows_hold(&B, text);
+		if (k >= 1) {
+			snprintf(text, sizeof(text), "words of day %03d", k > 6 ? k - 6 : 0);
+			kept &= rows_hold(&B, text);
+		}
+		if (k >= 7) {
+			snprintf(text, sizeof(text), "words of day %03d", k - 7);
+			went &= !rows_hold(&B, text);
+		}
+		clock_ms += 86400000u;
+	}
+	CHECK(all, "fixture: a line and a clear a day");
+	CHECK(went, "a conversation cleared every day is never erased on the other device");
+	CHECK(kept, "what a clear let go was erased on another device before its week was over");
+	/* EACH IS SAID BY THE LAST once that is carried out: they do not gather. */
+	CHECK(rows_in(&A.store, FZN_PERSIST_MESSAGE_LETGO) == 4u, "clears of one conversation gather at the device that made them");
+	/* NOW B LEARNS THAT A IS SOMEBODY ELSE'S: the week's come back, and of those erased
+	 * before not even that they were. */
+	CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone >= 6u && all_of(&B, X) == undone,
+	      "a lost device's clears brought back lines that were erased long ago, empty");
+	steps(&B);
+	clock_ms += 30u * 86400000u;
+	steps(&B);
+	CHECK(all_of(&B, X) == undone && list(&B, X, 0u, 1u) && is_line(0, 40u, FZN_MESSAGE_IN, "words of day 039"),
+	      "what was brought back went after all");
+	/* CARRIED OUT TO THE LAST, on another run: one is left of forty. */
+	setup_standing();
+	for (k = 0; k < 10; k++) {
+		all &= write_line(&A, X, FZN_MESSAGE_IN, (uint8_t)(k + 1), "every day") && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK;
+		both();
+		steps(&A);
+		steps(&B);
+		clock_ms += 86400000u;
+	}
+	clock_ms += 8u * 86400000u;
+	CHECK(all && steps(&B) == UINT64_MAX && !rows_hold(&B, "every day") && set_aside(&items_b) == 0u
+	              && rows_in(&B.store, FZN_PERSIST_MESSAGE_LETGO) == 4u && served(&items_b) == 1u,
+	      "clears of one conversation gather at the other device");
+}
+
+/* A LINE CLEARED AT ONE DEVICE BEFORE THE OTHER HAD IT, by the clear's item and then the
+ * line's: known there as let go, and still when a later clear has taken that one's place;
+ * and once the clear is undone, taken from its sender. */
+static void test_a_line_cleared_before_it_came(void)
+{
+	size_t undone = 0;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	int k;
+
+	id_of(id, 1u);
+	for (k = 0; k < 2; k++) {
+		setup_standing();
+		CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "twice") && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK
+		              && items_a.i[0].used && items_a.i[1].used,
+		      "fixture: a line cleared, both to be handed on");
+		journal_cut();
+		items_a.i[0].used = 0;
+		exchange(&A, &items_a, &B);
+		items_a.i[0].used = 1;
+		exchange(&A, &items_a, &B);
+		steps(&B);
+		CHECK(fzn_messages_let_go_is(&B.m, X, FZN_MESSAGE_IN, id) && all_of(&B, X) == 0u, "a line cleared before it came was kept");
+		if (k == 0) {
+			clock_ms += 1000u;
+			CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK, "fixture: cleared again");
+			exchange(&A, &items_a, &B);
+			clock_ms += 8u * 86400000u;
+			steps(&B);
+			CHECK(rows_in(&B.store, FZN_PERSIST_MESSAGE_LETGO) == 4u && fzn_messages_let_go_is(&B.m, X, FZN_MESSAGE_IN, id)
+			              && !came_late(&B, 1u, 0u, "twice") && all_of(&B, X) == 0u,
+			      "a line an earlier clear let go came back once a later one had taken its place");
+		} else
+			CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone == 1u
+			              && !fzn_messages_let_go_is(&B.m, X, FZN_MESSAGE_IN, id) && came_late(&B, 1u, 0u, "twice")
+			              && all_of(&B, X) == 1u,
+			      "a line a lost device cleared is not taken from its sender once that is undone");
+	}
+}
+
+/* sec 2160: THE EDITS OF A LINE PAST ITS TIME GO WITH IT, whoever's, though their own hour
+ * is not up; in a group by the id the others name it by; one that comes while the line is
+ * going says nothing. */
+static void test_a_line_past_its_time_takes_its_edits(void)
+{
+	fzn_message_term_t t[1];
+	size_t gone = 0;
+	int r;
+
+	setup_standing();
+	A.m.shared_id = shared_in_y;
+	t[0].since = clock_ms;
+	t[0].seconds = 3600u;
+	CHECK(faded_of(&A, t, 1u) == 0u && write_line(&A, X, FZN_MESSAGE_IN, 1u, "first words"), "fixture: a line for an hour");
+	clock_ms += 30u * 60000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 2u, "another"), "fixture: another half an hour on");
+	clock_ms += 20u * 60000u;
+	CHECK(write_edit(&A, X, FZN_MESSAGE_IN, 3u, 1u, "changed words") && write_edit(&A, X, FZN_MESSAGE_IN, 4u, 2u, "of another"),
+	      "fixture: both changed");
+	clock_ms += 10u * 60000u;
+	CHECK(faded_of(&A, t, 1u) == 1u && all_of(&A, X) == 2u && !listed(&A, X, "changed words", 3u) && listed(&A, X, "of another", 0u),
+	      "a line's new words were listed once the line had gone");
+	steps(&A);
+	CHECK(!rows_hold(&A, "changed words") && rows_hold(&A, "of another") && served(&items_a) == 2u,
+	      "a line's new words stayed in the store once the line had gone");
+	/* ONE THAT COMES BETWEEN TWO PIECES. */
+	clock_ms += 30u * 60000u;
+	CHECK((r = fzn_messages_fade(&A.m, X, t, 1u, &gone)) == 1 && write_edit(&A, X, FZN_MESSAGE_IN, 5u, 2u, "at the last moment")
+	              && !rows_hold(&A, "at the last moment") && faded_of(&A, t, 1u) == 1u && !listed(&A, X, "at the last", 99u),
+	      "an edit that came while its line was going was kept");
+	steps(&A);
+	/* IN A GROUP, where the others name this user's line by another id. */
+	{
+		uint8_t id[FZN_MESSAGE_ID_LEN], named[FZN_MESSAGE_ID_LEN];
+		char text[FZN_MESSAGE_TEXT_MAX + 1u];
+		size_t len, i, all = 0;
+
+		id_of(id, 6u);
+		for (i = 0; i < FZN_MESSAGE_ID_LEN; i++)
+			named[i] = id[i] ^ 0x80u;
+		CHECK(fzn_messages_fade(&A.m, Y, t, 1u, &gone) == 0 && write_line(&A, Y, FZN_MESSAGE_OUT, 6u, "to a group") && mark(&A, Y, FZN_MESSAGE_OUT, 6u, FZN_MESSAGE_DELIVERED),
+		      "fixture: a line in a group");
+		clock_ms += 50u * 60000u;
+		len = fzn_message_edit_write(named, "to a group, changed", 19u, text, sizeof(text));
+		id_of(id, 7u);
+		CHECK(len && fzn_messages_write(&A.m, Y, FZN_MESSAGE_OUT, id, clock_ms, text, len) == FZN_MESSAGES_OK
+		              && mark(&A, Y, FZN_MESSAGE_OUT, 7u, FZN_MESSAGE_DELIVERED),
+		      "fixture: changed there");
+		clock_ms += 10u * 60000u;
+		while ((r = fzn_messages_fade(&A.m, Y, t, 1u, &gone)) == 1)
+			all += gone;
+		CHECK(r == 0 && all + gone == 1u && all_of(&A, Y) == 0u, "a group's line went and left its new words listed");
+		steps(&A);
+		CHECK(!rows_hold(&A, "to a group"), "nor were they erased");
+	}
+}
+
+/* sec 2159: BUILT AGAIN FROM THE JOURNAL, a cleared conversation lists what came since. */
+static void test_a_reindex_after_a_clear(void)
+{
+	size_t marks = 0;
+	int k, all = 1;
+
+	setup_standing();
+	for (k = 1; k <= 10; k++)
+		all &= write_line(&A, X, FZN_MESSAGE_IN, (uint8_t)k, "before it");
+	all &= fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK;
+	steps(&A);
+	all &= write_line(&A, X, FZN_MESSAGE_IN, 11u, "after it");
+	CHECK(all && all_of(&A, X) == 1u, "fixture: one since a clear");
+	CHECK(fzn_messages_reindex(&A.m, &marks) == FZN_MESSAGES_OK && all_of(&A, X) == 1u && unread_of(&A) == 1u,
+	      "a conversation built again hides what came since it was cleared");
+	/* AND AMID THE CLEAR, whose walk was over the old index. */
+	CHECK(cleared_part_way() && write_line(&A, X, FZN_MESSAGE_IN, 200u, "a new line")
+	              && fzn_messages_reindex(&A.m, &marks) == FZN_MESSAGES_OK,
+	      "fixture: built again amid a clear");
+	steps(&A);
+	CHECK(all_of(&A, X) == 1u, "a clear gone on with over an index built again hides what came since");
 }
 
 /* WHAT EACH SIDE SAID by a line is kept, the latest by its stamp; and more lines than a
@@ -4656,6 +4899,11 @@ int main(void)
 	test_lines_that_go_after_a_time();
 	test_a_fade_is_heard_and_gone_on_with();
 	test_items_go_in_parts();
+	test_lines_that_come_while_a_clear_goes_on();
+	test_a_conversation_cleared_every_day();
+	test_a_line_cleared_before_it_came();
+	test_a_line_past_its_time_takes_its_edits();
+	test_a_reindex_after_a_clear();
 	test_said_after();
 	/* Last: it clears X, which is remembered for the store the next test would begin anew. */
 	test_owed_against_every_line();

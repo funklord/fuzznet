@@ -285,12 +285,13 @@ void fzn_message_terms_say(fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *
 	/* SAID TWICE AT ONCE: the later stands. */
 	if (*n && now <= t[*n - 1u].since)
 		now = t[*n - 1u].since + 1u;
-	/* THE OLDEST LET GO where every line under it has gone already, or it said
-	 * that lines stay, which is what is said of a line under none. */
+	/* THE OLDEST LET GO where every line under it has gone already, those that were
+	 * FZN_MESSAGE_TERMS_LATE_MS on their way too -- under no term, such a line would
+	 * stay -- or it said that lines stay, which is what is said of a line under none. */
 	while (*n) {
 		const uint64_t ends = *n > 1u ? t[1].since : now;
 
-		if (t[0].seconds && ends + 1000ull * t[0].seconds > now)
+		if (t[0].seconds && ends + 1000ull * t[0].seconds + FZN_MESSAGE_TERMS_LATE_MS > now)
 			break;
 		memmove(t, t + 1, (*n - 1u) * sizeof(*t));
 		(*n)--;
