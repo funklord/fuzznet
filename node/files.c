@@ -2383,6 +2383,8 @@ static int compare_node(void *ctx, uint64_t offset, const uint8_t *bytes, size_t
 	return 1;
 }
 
+static uint64_t files_mono_ms(void);
+
 /* A CHECK ENDED: what it found is told, and a file suspected is no longer, or
  * is given up where nothing was found or it could not be mended. */
 static void verify_told(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN], int found, int tree)
@@ -2569,6 +2571,11 @@ out:
 	if (*finished || err != FZN_NODE_FILES_OK) {
 		verify_told(files, v->root, err == FZN_NODE_FILES_OK && (tree_mended || *dropped != 0u),
 		            err == FZN_NODE_FILES_OK && tree_mended);
+		if (files->asked.on && memcmp(files->asked.root, v->root, FZN_BLOB_HASH_LEN) == 0) {
+			files->asked.ended = err == FZN_NODE_FILES_OK;
+			files->asked.dropped = *dropped;
+			files->asked.at_ms = files_mono_ms();
+		}
 		verify_end(files);
 	}
 	return err;
@@ -3843,6 +3850,23 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 			if (fzn_node_files_verify_progress(files, running, &done, &total)
 			    && memcmp(running, root, sizeof(root)) != 0)
 				fzn_node_files_verify_cancel(files);
+			/* ENDED BY THE SCRUB since the last ask, sec 2188: begun again
+			 * instead, a busy host's asker never heard of an end. */
+			if (files->asked.on && files->asked.ended && memcmp(files->asked.root, root, sizeof(root)) == 0
+			    && files_mono_ms() - files->asked.at_ms < FZN_NODE_FILES_ASKED_MS) {
+				fzn_node_file_status_t now_st;
+
+				dropped = files->asked.dropped;
+				memset(&files->asked, 0, sizeof(files->asked));
+				/* LET GO SINCE, it is said as any file not here is. */
+				err = fzn_node_files_status(files, root, &now_st);
+				if (err != FZN_NODE_FILES_OK)
+					return refused(reply, reply_cap, err);
+				goto told;
+			}
+			memset(&files->asked, 0, sizeof(files->asked));
+			memcpy(files->asked.root, root, sizeof(root));
+			files->asked.on = 1;
 			if (!files->verifying) {
 				err = fzn_node_files_verify_begin(files, root);
 				if (err != FZN_NODE_FILES_OK)
@@ -3866,6 +3890,8 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 				               (unsigned long long)total);
 				return answer(reply, reply_cap, FZN_REPLY_OK, line);
 			}
+			memset(&files->asked, 0, sizeof(files->asked));
+		told:
 			if (dropped)
 				files->fresh = 1;
 			if (dropped)

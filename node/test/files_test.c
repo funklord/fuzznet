@@ -2652,6 +2652,35 @@ int main(void)
 				for (steps = 0; e == FZN_NODE_FILES_OK && !checked && steps < 100; steps++)
 					e = fzn_node_files_scrub_slice(&B, 100u, &checked, &gone);
 				CHECK(e == FZN_NODE_FILES_OK && checked && gone == 0u, "the scrub did not finish the check it took on");
+				/* AN ASKER'S CHECK THE SCRUB ENDED, sec 2188: what it found is
+				 * told at their next ask, once, and the one after checks anew. */
+				{
+					char told[2][160] = { "", "" };
+					char hex_root[2u * FZN_BLOB_HASH_LEN + 1u];
+					size_t k;
+
+					for (k = 0; k < FZN_BLOB_HASH_LEN; k++)
+						(void)snprintf(hex_root + 2u * k, 3u, "%02x", big.root[k]);
+					(void)snprintf(line, sizeof(line), "file %s check", hex_root);
+					checked = 0;
+					e = FZN_NODE_FILES_OK;
+					memcpy(B.asked.root, big.root, sizeof(B.asked.root));
+					B.asked.on = 1;
+					CHECK(flip(dir_b, big.root, "", (20L * 1056L) + 40L)
+					              && fzn_node_files_verify_begin(&B, big.root) == FZN_NODE_FILES_OK,
+					      "fixture: a check asked for, leaf 20 changed");
+					for (steps = 0; e == FZN_NODE_FILES_OK && !checked && steps < 100; steps++)
+						e = fzn_node_files_scrub_slice(&B, 100u, &checked, &gone);
+					CHECK(e == FZN_NODE_FILES_OK && checked && gone == 1u
+					              && fzn_node_files_fetch(&B, big.root, peer_ask, &a_peer, 1000u, &placed)
+					                         == FZN_NODE_FILES_OK
+					              && placed == 1u,
+					      "fixture: the scrub ended the asker's check, and the leaf came back");
+					for (k = 0; k < 2u; k++)
+						(void)said(&B, FZN_VERB_GET, line, told[k], sizeof(told[k]));
+					CHECK(strcmp(told[0], "ok dropped 1") == 0 && strcmp(told[1], "ok intact") == 0,
+					      "a check the scrub ended was not told to its asker once");
+				}
 			}
 			/* ONLY THE TREE CHANGED: rebuilt, nothing dropped. */
 			CHECK(flip(dir_b, big.root, ".tree", 7L * 32L)

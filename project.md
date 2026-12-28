@@ -109772,3 +109772,52 @@ waited 138-140 ms, where one lane alone made it 60-90.
 **Left:** requests kept for their files wait for one another: an import behind one bringing a film
 waits for it where it brings more than 512 KiB itself. On a file system without `flock` two ranges
 begun at one place are both let in, as before.
+
+## 2188. A check's end told to whoever asked for it, 2026-12-28
+
+Status:  settled 2026-12-28
+
+Found by `live_yield` on a host at load 100: the 2 MB file came as fast as
+before, and `get file ROOT check` never said `intact`, in 150 s of asking.
+Since sec 1708 a person's check goes a slice a request, and the scrub takes
+the same one on between, which is right: a large file would otherwise wait
+for its asker's next ask. **But the end the scrub came to went to the log
+alone**, and the asker's next ask began the check again from nothing. Where
+the scrub was the quicker, each time, nobody ever heard.
+
+**Built.** The files' store keeps what a check somebody asks for ended with,
+`asked`, for a minute, and tells it at that file's next ask, once; the ask
+after that checks anew. A file let go meanwhile is said as absent.
+
+**Rejected**: the scrub leaving a person's check alone while they ask, since
+one that asks twice a second would drive a 10 GB file at 2 slices a second.
+
+`files_test`: a leaf changed, the scrub ending the check asked for; told as
+`dropped 1` once and `intact` after (sabotage `check-end-told-nobody`).
+`live_yield` whole again beside a
+hundred other processes.
+
+**And three tests that said the wrong thing.** `hull_hostup`: both machines
+have the host's root, and so its machine-id, by which since `cda00c68` two
+programs are known to be on one machine; the holder never woke the target,
+and switched itself off when idle. Each says its own name now.
+`live_deploy` d put its `uname` where nothing may run. `live_events` c, one
+second for a status behind 3000 silent connections, fails alike on a build
+of 2026-12-25 at this load.
+
+## 2191. Two of the holder's, asked 2026-12-28 {#asked-1228}
+
+Status:  open
+
+**1. Should a device that is told it is out erase what it holds?** (dirigent
+107.) A stolen phone that still comes online learns that it was taken out of
+the estate, and today only stops being answered: what it held stays readable
+to whoever has it unlocked. Erasing then would close that. The danger is the
+other way about: somebody in charge for an hour could erase the owner's own
+devices by the same word. Guess: only for a device a person marked lost, and
+only where two of the estate's devices say so. The holder's to decide; until
+then nothing erases.
+
+**2. A folder kept alike on two machines, both ways** (dirigent 108). The file
+catalog backs up one way. Guess: later, on the catalog's versions, both
+copies kept where both changed.

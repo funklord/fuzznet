@@ -38205,6 +38205,13 @@ SABOTAGES = [
 		"a fetch never learns what its link carries and asks one whole span at a time; files_test -- sec 1996",
 	),
 	(
+		"check-end-told-nobody",
+		"node/files.c",
+		"\t\t\tfiles->asked.ended = err == FZN_NODE_FILES_OK;\n",
+		"\t\t\tfiles->asked.ended = 0;\n",
+		"a check asked for and ended by the scrub is begun again at every ask, its end told nobody; files_test -- sec 2188",
+	),
+	(
 		"export-newest-first",
 		"node/messages.c",
 		"\tfor (i = g.n; i-- > 0;) {\n",
