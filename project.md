@@ -109823,7 +109823,7 @@ and switched itself off when idle. Each says its own name now.
 second for a status behind 3000 silent connections, fails alike on a build
 of 2026-12-25 at this load.
 
-## 2191. Two of the holder's, asked 2026-12-28 {#asked-1228}
+## 2191. Three of the holder's, asked 2026-12-28 {#asked-1228}
 
 Status:  open
 
@@ -109839,6 +109839,12 @@ then nothing erases.
 **2. A folder kept alike on two machines, both ways** (dirigent 108). The file
 catalog backs up one way. Guess: later, on the catalog's versions, both
 copies kept where both changed.
+
+**3. Should a device marked lost still be asked where it is?** (dirigent 110.) Marked lost, it
+is asked nothing (sec 1831), so the map keeps where it was when it was marked, at the moment it is
+wanted most; it is still made to ring. Asked on, whoever holds it learns that it is asked and from
+which of the estate's addresses, and what it answers is a lost device's own word, which may be
+made up. Guess: yes, its answer shown as that. Until then it is not asked.
 
 ## 2184. Walks that ended too soon, or never, 2026-12-28 {#walks-that-end-false}
 
@@ -110693,9 +110699,8 @@ a to e. Sabotage, each caught: `follow-own-without-asking`, `follow-own-asks-eve
 `gui-devices-silent-is-new`, `gui-devices-both-on-a-phone`, `gui-devices-take-the-keys`.
 
 **Left, the holder's:** whether a device marked lost is still to be asked where it is, as it is still
-made to ring. Marking it lost ends that today, at the moment it is wanted most; asking it on tells
-whoever holds it that it is asked, and which of the estate's addresses asks. And whether a device
-says on its own screen that its position-keeping was turned on from another. **Left besides:** the
+made to ring (sec 2191, 3). That a device says on its own screen that its position-keeping was turned
+on from another is sec 2197. **Left besides:** the
 picture of a map itself, which opens outside the program (sec 1197). A program that compiles
 `gui/location_view.cpp` itself compiles `gui/estate_tree.cpp` with it from here. What a person presses in
 `gui/hosts_view`, and the whole of the map as it is opened or refreshed by hand, still wait for the node on
@@ -111845,6 +111850,48 @@ the word. `reconcile_test` (`test_a_base_nobody_signed`). `messages_test`, `node
   are in the conversation there already.
 - **A log's copy has its name outside what is signed**: one of the same person's devices can offer a host's
   true segment under another's name, and it takes that one's place. The name belongs in the signed trailer.
+
+## 2197. A device says on its own screen that it keeps where it is, 2026-12-28 {#place-kept-said}
+
+Status:  settled 2026-12-28
+Decides: place-kept-said
+
+**Why.** Sec 2190 lets one of a person's devices turn on, from afar, that another keeps where it is.
+Whoever carries that other one was told nothing: it stood as a tick under *More choices* on the
+location page, and which device had set it stood nowhere. A family's phones are one estate, and so is
+a phone somebody else has set up; the one who carries it is owed that it is said, not found.
+
+- **`gui/place_notice`**: "This device keeps a record of where it is. laptop turned that on, DATE. ana
+  can see exactly where it is." For as long as it is so: it cannot be put away, unlike a notice
+  (`gui/notice_line.h`), and it goes by itself once the position is kept no more. Hidden meanwhile,
+  taking no room. The exact ones first, three named, the rest counted; nobody but one's own devices,
+  said so; and where who sees it could not be read, that is said, never that nobody does.
+- **One press leads to where it is stopped**: the host shows its location page and calls
+  `show_own_choices`, which opens *More choices* at that tick, ready to be pressed. The tick was
+  called "Read positions from gpsd"; it is what ends the keeping on a phone too (sec 774), so it now
+  says "Keep a record of where this device is", gpsd in its tip.
+- **Who set a value is asked of the node**: `get setting-by KEY`, and `value_by` in binary on the
+  local socket: for this host or above it, which host's word it is, whether this one's own, and when.
+  Of any setting, as another device can set nearly any. `fzn_rpc_setting_by` for a program. Refused
+  to another account. A node from before this names nobody, and the notice then says only that the
+  position is kept.
+- **`fzn_place_notice_read`** gives its words alone, for a phone's standing notice over other
+  programs, and `fuzznet location-status` says the same on a machine with no screen, with what stops it.
+
+*Rejected:* a notice said once as the setting arrives: it is missed by whoever was not looking, or was
+not the one carrying it then. A line inside the location page alone: it is where only somebody
+suspecting it would look. Letting the device refuse such a setting for good: the keeping can be
+stopped there, and is then off for everybody until it is turned on again, which is said again.
+
+**Tests:** `apply_test` (own, another's, nobody's, malformed, another account), `rpc_test`
+`test_setting_by` (bytes, a row, nobody, cut short, refused, in words), `settings_local.vectors`,
+`place_notice_test`, `location_view_test`, `qtty_render_test`; `tool/live_places.py` a (told from another
+machine, in words, in binary and by `fuzznet`). Sabotage: `setting-by-names-this-host`,
+`setting-by-told-to-another-account`, `place-notice-silent`, `place-notice-unread-is-nobody`,
+`place-notice-sharing-unsaid`, `place-notice-gone-while-away`, `place-choices-not-opened`.
+
+**Left:** that a host program shows it: fuzzypickles on its first page and as Android's standing
+notice. A setting's version is the second it was set in, or a little later where two were set in one.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

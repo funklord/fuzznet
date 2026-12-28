@@ -47148,6 +47148,58 @@ static int local_holders(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* WHO SET A VALUE, IN BINARY, sec 2197: `get setting-by KEY` through the verb's own handler, as a
+ * row, then a STATUS. */
+static int local_value_by(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	static char reply[FZN_REPLY_MAX + 1u];
+	char arg[16u + FZN_SETTING_KEY_MAX], where[8];
+	uint8_t setter[FZN_PUBKEY_LEN] = { 0 }, row[64], out[80];
+	unsigned long long when = 0;
+	uint32_t row_len = 0, out_len = 0;
+	const char *d = NULL;
+	const uint8_t *key;
+	size_t key_len, r, j;
+	int at = 0, own = 0, hex_at = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_body_value_by_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0;
+	key = fzn_settings_local_value_ask_key_ptr(b);
+	key_len = fzn_settings_local_value_ask_key_len_get(b);
+	if (!moved_word(key, key_len))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a setting's key"), 0;
+	r = moved_ask(origin, FZN_VERB_GET, arg,
+	              (size_t)snprintf(arg, sizeof(arg), "setting-by %.*s", (int)key_len, (const char *)key), reply,
+	              sizeof(reply));
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (strncmp(d, "default", 7u) != 0) {
+		if (sscanf(d, "%7s %n%*64[0-9a-f] %d %llu", where, &hex_at, &own, &when) != 3 || !hex_at)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "who set it did not read"), 0;
+		for (j = 0; j < FZN_PUBKEY_LEN; j++) {
+			const int hi = fzn_hex_digit(d[(size_t)hex_at + 2u * j]), lo = fzn_hex_digit(d[(size_t)hex_at + 2u * j + 1u]);
+
+			if (hi < 0 || lo < 0)
+				return local_binary_status(fd, FZN_STATUS_ERROR, "who set it did not read"), 0;
+			setter[j] = (uint8_t)(hi << 4 | lo);
+		}
+		at = strcmp(where, "host") == 0 ? 1 : 2;
+	}
+	if (fzn_settings_local_by_row_build(row, sizeof(row), (uint8_t)at, (uint8_t)(own ? 1 : 0), setter, (uint64_t)when,
+	                                    &row_len)
+	            != SITU_OK
+	    || fzn_settings_local_message_build_by_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &out_len)
+	               != SITU_OK
+	    || !local_put(&fd, out, out_len))
+		return 0;
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	/* THE DECLARATIONS ARE ANY LOCAL CALLER'S, as `list schema` is; who
@@ -47156,6 +47208,8 @@ static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_schema(fd, msg, len);
 	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOLDERS)
 		return local_holders(fd, origin, msg, len);
+	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_VALUE_BY)
+		return local_value_by(fd, origin, msg, len);
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return local_binary_status(fd, FZN_STATUS_DENIED, "decisions are this node's own user's"), 0;
 	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOST_SETTING)

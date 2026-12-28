@@ -7,6 +7,8 @@ R the first, P, T and at last U joined by R's cards. P is told from R to keep it
 position; T kept one and keeps none now.
 
     a  nothing asked for: R holds nobody's position, however long it runs
+       P says that R turned it on, in words and in binary, and T that itself
+       did (sec 2197), and `fuzznet` at each names whoever did
     b  asked for, in binary, by a person: R holds P's, and T's old one too
     c  `location/follow-own` on at R: P's next position comes with nobody
        asking; T's, which does not keep it, is not asked for by it
@@ -29,7 +31,9 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -45,8 +49,8 @@ live_trim.DEADLINE = time.monotonic() + 480.0
 
 
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_places.py PATH_TO_FAULTS_FUZZNETD", file=sys.stderr)
+	if len(argv) not in (2, 3):
+		print("usage: live_places.py PATH_TO_FAULTS_FUZZNETD [PATH_TO_FUZZNET]", file=sys.stderr)
 		return 2
 
 	class run:
@@ -135,8 +139,25 @@ def main(argv):
 			expect(socks["r"], "r", "set setting host=" + key["p"] + " location/enabled on", "ok")
 			until("a: P does not keep its position as R told it",
 			      lambda: said("p", "add location 10.0 18.0 acc 5 5").startswith("ok "), 40.0)
+			by = said("p", "get setting-by location/enabled").split()
+			if by[:4] != ["ok", "host", key["r"], "0"] or abs(int(by[4]) - time.time()) > 300:
+				raise failed("a: P says of who turned its position on: %r" % by)
+			got = binary(socks["p"], b"\x18\xa3\x10location/enabled")
+			if got[0][:4] != b"\x18\xa4\x01\x00" or got[0][4:36].hex() != key["r"] or int.from_bytes(got[0][36:44], "big") != int(by[4]):
+				raise failed("a: and in binary: %r" % got)
 			expect(socks["t"], "t", "set setting host location/enabled on", "ok")
 			is_at("t", 20)
+			by = said("t", "get setting-by location/enabled").split()
+			if by[:4] != ["ok", "host", key["t"], "1"]:
+				raise failed("a: T, which turned its own on, says %r" % by)
+			if len(argv) == 3:
+				expect(socks["r"], "r", "set setting host host/name kitchen", "ok")
+				until("a: P never heard what R is called", lambda: "kitchen" in said("p", "get setting host=" + key["r"] + " host/name"))
+				for who, by_whom in (("p", "kitchen"), ("t", "this machine")):
+					words = subprocess.run([os.path.abspath(argv[2]), "location-status", "--node-socket", socks[who]],
+					                       stdout=subprocess.PIPE, timeout=30, text=True).stdout
+					if not re.search("turned on: .* by %s\n" % by_whom, words) or "nobody else" not in words:
+						raise failed("a: at %s `fuzznet location-status` says %r" % (who, words))
 			expect(socks["t"], "t", "set setting host location/enabled off", "ok")
 			until("a: R never heard that T keeps no position",
 			      lambda: said("r", "get setting host=" + key["t"] + " location/enabled") == "ok host off", 40.0)

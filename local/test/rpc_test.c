@@ -8024,6 +8024,56 @@ static void test_settings_schema_in_binary(void)
 	}
 }
 
+/* WHOSE WORD A SETTING IS, sec 2197: its request's bytes, the row, a value nobody set, an answer
+ * cut before its STATUS, and a node of before asked in words, or knowing none. */
+static void test_setting_by(void)
+{
+	static struct bscript set, unset, cut, denied;
+	static struct script words = { { "ok above abababababababababababababababababababababababababababababababab 1 77", "ok default",
+		                         "ok above abab 1 77", "malformed unknown subject" },
+		                       0, 4, 0, { { 0 } } };
+	fzn_rpc_setting_by_t by;
+	uint8_t who[32], row[64], m[80];
+	uint32_t row_len = 0, n = 0;
+	char hex[65];
+
+	memset(who, 0xab, sizeof(who));
+	memset(hex, 0, sizeof(hex));
+	for (size_t i = 0; i < 64u; i += 2u)
+		hex[i] = 'a', hex[i + 1u] = 'b';
+	if (fzn_settings_local_by_row_build(row, sizeof(row), 1u, 0u, who, 1700000000u, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_by_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n) == SITU_OK) {
+		framed(&set, 0, m, n);
+		framed(&cut, 0, m, n);
+	}
+	status_onto(&set, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &set);
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) == FZN_RPC_OK && by.at == 1 && !by.own && !strcmp(by.setter, hex)
+	              && by.when == 1700000000u && set.asked_len[0] == 19u && set.asked[0][0] == FZN_CMD_SETTINGS
+	              && set.asked[0][1] == 0xa3 && set.asked[0][2] == 16u && !memcmp(set.asked[0] + 3, "location/enabled", 16),
+	      "who set a value was not asked by its key in binary, or its row did not read");
+	memset(who, 0, sizeof(who));
+	if (fzn_settings_local_by_row_build(row, sizeof(row), 0u, 0u, who, 0u, &row_len) == SITU_OK
+	    && fzn_settings_local_message_build_by_row(m, sizeof(m), (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n) == SITU_OK)
+		framed(&unset, 0, m, n);
+	status_onto(&unset, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &unset);
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) == FZN_RPC_OK && !by.at && !by.setter[0] && !by.when,
+	      "a value nobody set was given a setter");
+	bon(&c, &cut);
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) != FZN_RPC_OK && c.unreadable, "an answer cut short was taken");
+	status_onto(&denied, 0, FZN_STATUS_DENIED, "settings need this node's own user");
+	bon(&c, &denied);
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) == FZN_RPC_ERR_NOT_AUTHORIZED, "a refusal was not one");
+	on(&c, &words);
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) == FZN_RPC_OK && by.at == 2 && by.own && !strcmp(by.setter, hex)
+	              && by.when == 77u && !strcmp(words.asked[0], "get setting-by location/enabled"),
+	      "who set a value was not read in words");
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) == FZN_RPC_OK && !by.at, "nobody, in words, was somebody");
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) != FZN_RPC_OK, "half a key was taken for a host");
+	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) != FZN_RPC_OK, "a node that knows no such word answered it");
+}
+
 /* A CONTACT'S NUMBER IN BINARY, sec 2019: the request's bytes and act, the
  * row read as the verb's is, a number of another length and one with no
  * STATUS after it refused, and `get contact-check` asked of a node of
@@ -9926,6 +9976,7 @@ int main(void)
 	test_older_note_calls_in_binary();
 	test_identity_calls_in_binary();
 	test_settings_schema_in_binary();
+	test_setting_by();
 	test_check_in_binary();
 	test_visits_in_binary();
 	test_admit_in_binary();

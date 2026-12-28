@@ -1358,6 +1358,35 @@ static size_t get_setting(const fzn_node_settings_t *ns, const uint8_t *at, size
 	return answer(reply, cap, FZN_REPLY_OK, detail, n);
 }
 
+/* `get setting-by KEY`, sec 2197: `ok AT KEYHEX OWN WHEN`, whose word the value in force here is:
+ * AT `host`, or `above` for a group's or the estate's; OWN 1 where this host wrote it; WHEN its
+ * version, which is the second it was set in or later. `ok default` where nobody set any. A value
+ * is a person's own words or a device's: which device, only this says. */
+static size_t get_by(const fzn_node_settings_t *ns, const uint8_t *at, size_t left, char *reply, size_t cap)
+{
+	uint8_t about[FZN_SUBJECT_LEN], value[FZN_SETTING_VALUE_MAX], setter[FZN_PUBKEY_LEN];
+	char detail[8u + 2u * FZN_PUBKEY_LEN + 32u];
+	const uint8_t *key;
+	fzn_setting_rank_t rank;
+	fzn_scope_t scope;
+	uint64_t version = 0;
+	size_t key_len, value_len = 0, n, i;
+	int k;
+
+	if (!word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "get setting-by KEY");
+	/* A SEALED VALUE THIS HOST CANNOT OPEN is set all the same: whose word it is, is no secret. */
+	if (!fzn_node_settings_here(ns, key, key_len, value, &value_len, &rank, &scope, about)
+	    || !fzn_node_settings_standing_of(ns, scope, about, key, key_len, &version, setter))
+		return say(reply, cap, FZN_REPLY_OK, "default");
+	n = (size_t)snprintf(detail, sizeof(detail), "%s ", scope == FZN_SCOPE_HOST ? "host" : "above");
+	for (i = 0; i < FZN_PUBKEY_LEN; i++, n += 2u)
+		fzn_hex_byte(setter[i], detail + n);
+	k = snprintf(detail + n, sizeof(detail) - n, " %d %llu",
+	             ns->id && memcmp(setter, ns->id->pubkey, FZN_PUBKEY_LEN) == 0, (unsigned long long)version);
+	return k < 0 ? 0u : answer(reply, cap, FZN_REPLY_OK, detail, n + (size_t)k);
+}
+
 /* THE LISTING'S WALK: every value in force, the ones past `from` written. */
 struct listing {
 	size_t from, seen, shown, used, limit;
@@ -1604,6 +1633,14 @@ size_t fzn_node_settings_local(void *ctx, fzn_origin_t origin, const fzn_request
 		if (!ready(ns))
 			return say(reply, reply_cap, FZN_REPLY_UNSUPPORTED, "no store for settings");
 		return list_holders(ns, at, left, reply, reply_cap);
+	}
+	if (is_word(subject, subject_len, "setting-by") && request->parsed == FZN_VERB_GET) {
+		if (origin != FZN_ORIGIN_SAME_USER)
+			return say(reply, reply_cap, FZN_REPLY_DENIED,
+			           "settings need this node's own user");
+		if (!ready(ns))
+			return say(reply, reply_cap, FZN_REPLY_UNSUPPORTED, "no store for settings");
+		return get_by(ns, at, left, reply, reply_cap);
 	}
 	if (!is_word(subject, subject_len, "setting"))
 		return 0;

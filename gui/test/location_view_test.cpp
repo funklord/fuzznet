@@ -629,6 +629,18 @@ int main(int argc, char **argv)
 		if (more)
 			more->setChecked(true);
 		CHECK(more && v.minimumSizeHint().width() <= 320, "the choices made the view wider than a 320 px screen");
+		/* ONE PRESS OF THE DEVICE'S OWN NOTICE, sec 2197, leads to where it is stopped. */
+		if (more)
+			more->setChecked(false);
+		v.show();
+		v.show_own_choices();
+		QCheckBox *keeps = nullptr;
+		for (QCheckBox *c : v.findChildren<QCheckBox *>())
+			if (c->text().startsWith("Keep a record of where"))
+				keeps = c;
+		CHECK(more && more->isChecked() && keeps && keeps->isVisible() && v.focusWidget() == keeps,
+		      "where the position is stopped was not shown and ready to be pressed");
+		v.hide();
 	}
 	/* A CHOICE REFUSED IS SAID, never "keeps its position now" over it. */
 	silent = 1;

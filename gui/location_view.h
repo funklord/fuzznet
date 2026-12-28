@@ -178,6 +178,10 @@ public:
 	bool shows_devices() const;
 	QStringList device_actions() const;
 
+	/* WHERE THIS DEVICE'S OWN POSITION IS STOPPED, sec 2197: the choices opened at the one that
+	 * keeps it, for fzn_place_notice's press. */
+	void show_own_choices();
+
 	/* WHAT IS ON SCREEN: this host's line, each row as its cells joined by
 	 * " | ", and the status line. */
 	QString own() const;

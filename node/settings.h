@@ -25,6 +25,9 @@
  *     get setting SCOPE KEY           ok RANK VALUE, or `absent`
  *     list setting [FROM]             ok FROM SHOWN MORE, then each standing
  *                                     value as SCOPE,ABOUT,KEY,RANK,VERSION,VALUE
+ *     get setting-by KEY              ok host|above KEYHEX OWN WHEN, whose word the
+ *                                     value in force here is and since when, or
+ *                                     `default` (sec 2197)
  *     list setting-holders KEY [FROM] ok VERSION FROM SHOWN MORE, then each of
  *                                     the user's other devices as
  *                                     HOST,HELD,AT (sec 811); a device whose

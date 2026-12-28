@@ -8025,6 +8025,93 @@ int fzn_rpc_config_get(fzn_rpc_t *c, const char *key, size_t key_len, fzn_rpc_co
 	return node_config_get(c, key, key_len, out);
 }
 
+/* WHOSE WORD A SETTING IS, IN BINARY, sec 2197: a by_row, then a STATUS. */
+struct by_answer {
+	fzn_rpc_setting_by_t *out;
+	int rows, bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void by_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct by_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->rows || a->status_seen || len > UINT32_MAX ||
+	    fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK ||
+	    fzn_settings_local_message_validate(v) != SITU_OK ||
+	    fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_BY_ROW ||
+	    fzn_settings_local_message_body_by_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->out->at = fzn_settings_local_by_row_at_get(b);
+	a->out->own = fzn_settings_local_by_row_own_get(b);
+	a->out->when = fzn_settings_local_by_row_when_get(b);
+	if (a->out->at) fzn_hex_encode(fzn_settings_local_by_row_setter_ptr(b), 32, a->out->setter);
+	a->rows = 1;
+}
+
+/* AND IN WORDS: `ok default`, or `ok host|above KEYHEX OWN WHEN`. */
+static int setting_by_text(fzn_rpc_t *c, const char *slashed, fzn_rpc_setting_by_t *out) {
+	char arg[16 + FZN_RPC_CONFIG_KEY_MAX + 1];
+	const char *rest = NULL, *w;
+	size_t rest_len = 0, w_len;
+	uint64_t own = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "setting-by %s", slashed), &rest,
+	                            &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *p = rest, *end = rest + rest_len;
+	if (!node_word(&p, end, &w, &w_len)) return unreadable(c);
+	if (w_len == 7 && memcmp(w, "default", 7) == 0) return FZN_RPC_OK;
+	out->at = w_len == 4 && memcmp(w, "host", 4) == 0 ? 1 : 2;
+	if (!node_word(&p, end, &w, &w_len) || w_len != 64) return unreadable(c);
+	memcpy(out->setter, w, 64);
+	out->setter[64] = '\0';
+	if (!node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, &own) || own > 1
+	    || !node_word(&p, end, &w, &w_len) || !node_u64(w, w_len, &out->when))
+		return unreadable(c);
+	out->own = (int)own;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_setting_by(fzn_rpc_t *c, const char *key, fzn_rpc_setting_by_t *out) {
+	char slashed[FZN_RPC_CONFIG_KEY_MAX + 1];
+	uint8_t req[2 + 1 + 64];
+	struct by_answer a;
+	int text = 0;
+	memset(out, 0, sizeof(*out));
+	if (!node_key_slashed(key, strlen(key), slashed, sizeof slashed) || strlen(slashed) > 64)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "not a setting's key");
+	req[0] = FZN_CMD_SETTINGS;
+	req[1] = FZN_SETTINGS_LOCAL_OP_VALUE_BY;
+	req[2] = (uint8_t)strlen(slashed);
+	memcpy(req + 3, slashed, req[2]);
+	memset(&a, 0, sizeof a);
+	a.out = out;
+	const int rc = fzn_rpc_binary(c, req, 3u + req[2], by_each, &a, &text);
+	if (text) return setting_by_text(c, slashed, out);
+	if (rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* who set it cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return a.rows ? FZN_RPC_OK : unreadable(c);
+}
+
 /* THIS ESTATE'S OTHER HOSTS IN BINARY, sec 1176: a row a host, read as
  * node_siblings reads the text row, then a STATUS. */
 struct siblings_answer {

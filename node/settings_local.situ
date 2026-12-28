@@ -41,6 +41,8 @@ enum op : u8 {
 	budget_row   = 160, // an answer: one rule
 	rule_evaluate = 161, // every retention rule in force weighed beside its load, as `list rule-evaluate` (sec 2081)
 	evaluate_row = 162, // an answer: one rule
+	value_by  = 163, // who set the value in force here, and when, as `get setting-by` (sec 2197)
+	by_row    = 164, // an answer: who
 	default  = error,
 }
 
@@ -286,6 +288,16 @@ struct queue_row {
 	u8   trend[trend_len];
 }
 
+// WHO SET A VALUE, sec 2197: AT as value_row's, 0 where none is set and the
+// default stands; OWN 1 where this host did; SETTER the host whose word it
+// is, zero for none; WHEN, seconds since 1970, 0 for none.
+struct by_row {
+	u8   at [max = 2];
+	u8   own [max = 1];
+	u8   setter[32];
+	u64  when;
+}
+
 // WHEN, seconds since 1970; 0 for never.
 struct backup_row {
 	u64  when;
@@ -325,6 +337,8 @@ struct message {
 		case op.budget_row:   budget_row   budget_row;
 		case op.rule_evaluate: nothing     rule_evaluate;
 		case op.evaluate_row: evaluate_row evaluate_row;
+		case op.value_by:     value_ask    value_by;
+		case op.by_row:       by_row       by_row;
 		default: error;
 	}
 }

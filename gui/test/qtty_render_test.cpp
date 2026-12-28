@@ -98,6 +98,7 @@ extern "C" {
 #include "../call_bar.h"
 #include "../screen_view.h"
 #include "../ring_here.h"
+#include "../place_notice.h"
 #include "../new_group_view.h"
 #include "../group_view.h"
 #include "../location_view.h"
@@ -389,6 +390,17 @@ static size_t looked_for_node(void *ctx, const char *line, char *reply, size_t c
 	return (size_t)snprintf(reply, cap, "ok 1\n");
 }
 
+/* A node that keeps where it is, as a sibling told it to, sec 2197. */
+static size_t kept_place_node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	(void)ctx;
+	if (!strcmp(line, "get location"))
+		return (size_t)snprintf(reply, cap, "ok 1 off 30 10 5 0 1700003500 platform\n");
+	if (!strcmp(line, "get setting-by location/enabled"))
+		return (size_t)snprintf(reply, cap, "ok host %064d 0 1700000000\n", 1);
+	return (size_t)snprintf(reply, cap, "ok 0 0\n");
+}
+
 /* A node with no notes: every listing empty, every read refused. */
 /* NOTHING CATALOGUED, IN BINARY, sec 1449: a listing that is a STATUS ok
  * alone, framed as the node frames it. */
@@ -622,6 +634,8 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_screen_view screen_v([]() { return QImage(); });
 	fzn_ring_here ring_v(looked_for_node, nullptr);
 	(void)ring_v.refresh();
+	fzn_place_notice place_v(kept_place_node, nullptr);
+	(void)place_v.refresh();
 	fzn_new_group_view new_group_v(empty_node, nullptr);
 	fzn_group_view group_v(empty_node, nullptr);
 	fzn_location_view location_v(empty_node, nullptr);
@@ -998,6 +1012,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "screen_view", &screen_v, "Closer" },
 			/* LOOKED FOR by another of one's devices (sec 2183), by which. */
 			{ "ring_here", &ring_v, "laptop is looking" },
+			{ "place_notice", &place_v, "This device keeps a record" },
 			{ "new_group", &new_group_v, "Name the group" },
 			/* NO GROUP CHOSEN IS SAID (sec 1143). */
 			{ "group_view", &group_v, "No group chosen." },

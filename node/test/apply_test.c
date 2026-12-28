@@ -17,6 +17,7 @@
 #include "../settings.h"
 #include "../siblings.h"
 #include "../succession.h"
+#include "../../hex/hex.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -914,6 +915,24 @@ static void test_setting_holders(void)
 
 	CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "list setting-holders k") && replied("unsupported"),
 	      "with no siblings' positions the holders were listed");
+	/* WHOSE WORD IT IS, sec 2197: this host's own, another's above it, and nobody's. */
+	{
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		uint64_t at = 0;
+
+		for (size_t i = 0; i < FZN_PUBKEY_LEN; i++)
+			fzn_hex_byte(r[i], hex + 2u * i);
+		CHECK(fzn_node_settings_standing_of(&ns, FZN_SCOPE_ESTATE, estate, (const uint8_t *)"k", 1u, &at, setter), "fixture: k's cell");
+		(void)snprintf(want, sizeof(want), "ok above %s 1 %llu", hex, (unsigned long long)at);
+		CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "get setting-by k") && replied(want), "the estate's value was not said to be this host's own word");
+		me.pubkey[0] ^= 1u;
+		(void)snprintf(want, sizeof(want), "ok above %s 0 %llu", hex, (unsigned long long)at);
+		CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "get setting-by k") && replied(want), "another host's word was said to be this one's");
+		me.pubkey[0] ^= 1u;
+		CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "get setting-by other") && replied("ok default"), "a value nobody set was given a setter");
+		CHECK(said(&ns, FZN_ORIGIN_SAME_USER, "get setting-by k more") && replied("malformed"), "two keys were asked of at once");
+		CHECK(said(&ns, FZN_ORIGIN_LOCAL, "get setting-by k") && replied("denied"), "another account was told who set a value");
+	}
 	ns.sibling_at = sibling_at;
 	sibling_issuer = 0x95;
 	n_siblings = 3u;

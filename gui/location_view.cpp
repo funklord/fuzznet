@@ -185,12 +185,11 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * behind its settings. */
 	m_more = new QCheckBox(tr("More choices"), this);
 	m_choices = new QWidget(this);
-	/* GPSD'S, by name: a phone's platform gives positions by itself, and a
-	 * tick saying "keep this device's position" unticked beside "your
-	 * position is taken every 30 s" read as a contradiction. */
-	m_sample = new QCheckBox(tr("Read positions from gpsd"), m_choices);
-	m_sample->setToolTip(tr("Read where this device is from gpsd, a GPS service on this computer; a phone gives "
-	                        "its position by itself"));
+	/* WHAT IT DOES, and not where the positions are from, sec 2197: it was named for gpsd, and is
+	 * what ends the keeping on a phone too, whose platform hands them over (sec 774). Another of
+	 * one's devices may have turned it on, so its name is what somebody looks for to stop it. */
+	m_sample = new QCheckBox(tr("Keep a record of where this device is"), m_choices);
+	m_sample->setToolTip(tr("From the device itself on a phone, and from gpsd, a GPS service, on a computer"));
 	m_every = new fzn_combo_box(m_choices);
 	m_every->addItems({ tr("Every 30 s (default)"), tr("Every 5 minutes"), tr("Every 15 minutes"), tr("Every hour") });
 	m_every->setAccessibleName(tr("How often this device's position is kept"));
@@ -353,8 +352,8 @@ void fzn_location_view::choose_sample(bool on)
 	read_choices();
 	/* WHAT IT DID, only where it did it: a refusal stays said. */
 	if (done)
-		m_status->setText(on ? tr("This device reads its position from gpsd now.")
-		                     : tr("This device no longer reads its position from gpsd."));
+		m_status->setText(on ? tr("This device keeps a record of where it is now.")
+		                     : tr("This device keeps no record of where it is any more."));
 }
 
 void fzn_location_view::choose_every(int i)
@@ -384,6 +383,12 @@ void fzn_location_view::choose_follow(bool on)
 {
 	set_choice("location.follow", on ? QStringLiteral("on") : QStringLiteral("off"));
 	read_choices();
+}
+
+void fzn_location_view::show_own_choices()
+{
+	m_more->setChecked(true);
+	m_sample->setFocus(Qt::OtherFocusReason);
 }
 
 bool fzn_location_view::samples() const { return m_sample->isChecked(); }

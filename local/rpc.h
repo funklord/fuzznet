@@ -1763,6 +1763,17 @@ int fzn_rpc_location_keep(fzn_rpc_t *c, fzn_rpc_location_keep_t *out);
  * leaves the choice there was. */
 int fzn_rpc_location_keep_set(fzn_rpc_t *c, uint32_t age_s);
 
+/* WHOSE WORD A SETTING IN FORCE HERE IS (fuzznet sec 2197): `at` 0 where nobody set it and its
+ * default stands, 1 set for this host, 2 for its group or the estate; `own` 1 where this host set
+ * it; `setter` in 64 hex the host that did, "" for none; `when` seconds since 1970, the second it
+ * was set in or a little later. A node from before this refuses it. */
+typedef struct fzn_rpc_setting_by {
+	int at, own;
+	char setter[65];
+	uint64_t when;
+} fzn_rpc_setting_by_t;
+int fzn_rpc_setting_by(fzn_rpc_t *c, const char *key, fzn_rpc_setting_by_t *out);
+
 /* THE ESTATE'S GOVERNANCE (fuzznet secs 1023, 1261): its roots and k, the
  * votes this host holds against a key and for a host's setting, the
  * re-keys, the changes staged to revert, and the profile in force -- each

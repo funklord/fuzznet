@@ -6465,6 +6465,62 @@ static int do_config_clear(const cli_opts_t *o) {
 	return 0;
 }
 
+/* WHO TURNED IT ON, and who sees it, sec 2197: another of the same person's devices may have, and
+ * whoever is at this one is told. */
+struct setter_seek {
+	const char *key;
+	char name[64];
+};
+
+static void setter_named(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct setter_seek *s = ctx;
+	char hex[65];
+	fzn_hex_encode(e->host_pubkey, 32, hex);
+	if (strcmp(hex, s->key) == 0 && e->name_len)
+		snprintf(s->name, sizeof s->name, "%.*s", (int)e->name_len, (const char *)e->name);
+}
+
+static void location_turned_on_by(void) {
+	fzn_rpc_setting_by_t by;
+	char when[24];
+	/* A node from before this cannot say, and says so. */
+	if (fzn_rpc_setting_by(&g_call, "location.enabled", &by) != FZN_RPC_OK) {
+		printf("turned on:  by whom could not be read: %s\n", g_call.error);
+		return;
+	}
+	if (!by.at) {
+		printf("turned on:  by no one, it is this program's default\n");
+		return;
+	}
+	struct setter_seek s = { by.setter, "" };
+	if (!by.own) (void)fzn_rpc_siblings_each(&g_call, setter_named, &s);
+	cli_safe_t name;
+	printf("turned on:  %s, by %s\n", utc_words(by.when, when),
+	       by.own ? "this machine" : s.name[0] ? cli_safe(s.name, &name) : by.setter);
+}
+
+static void location_shared_with(void) {
+	static fzn_rpc_peer_list_resp_t v;
+	size_t n = 0;
+	cli_safe_t name;
+	if (peer_list_active(&g_call, &v) != FZN_RPC_OK || fzn_rpc_peer_shares(&g_call, &v) != FZN_RPC_OK) {
+		printf("shared:     with whom could not be read: %s\n", g_call.error);
+		return;
+	}
+	printf("shared:     your other machines can ask for it");
+	for (size_t i = 0; i < v.count; i++)
+		if (v.entries[i].share_location) {
+			const uint8_t p = v.entries[i].share_precision;
+			n++;
+			printf("; %s %s", cli_safe(v.entries[i].name, &name),
+			       p == FZN_RPC_LOCATION_PRECISION_COARSE   ? "to about 1 km"
+			       : p == FZN_RPC_LOCATION_PRECISION_REGION ? "to about 10 km"
+			                                                 : "exactly");
+		}
+	printf("%s\n", n ? "" : ", and nobody else");
+	printf("to stop:    config-set --key location.enabled --value off\n");
+}
+
 static int do_location_status(void) {
 	static fzn_rpc_location_status_resp_t st;
 	const int rc = fzn_rpc_location_status(&g_call, &st);
@@ -6497,6 +6553,10 @@ static int do_location_status(void) {
 			why = "no sampling timer could be registered";
 		}
 		printf("NOT sampling though it was asked to: %s\n", why);
+	}
+	if (st.configured) {
+		location_turned_on_by();
+		location_shared_with();
 	}
 	return 0;
 }
