@@ -471,7 +471,7 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_handover_err_str", r_handover, 6 },
 #ifdef FZN_RECORD_STORE_FILE_ON
 	{ "fzn_node_journal_err_str", r_njournal, 6 },
-	{ "fzn_fork_follow_result_str", r_follow, 5 },
+	{ "fzn_fork_follow_result_str", r_follow, 6 },
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 	{ "fzn_node_shelf_err_str", r_shelf, 9 },
