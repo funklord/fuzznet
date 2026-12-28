@@ -481,6 +481,26 @@ fzn_messages_err_t fzn_messages_said_at(const fzn_messages_t *m, const uint8_t c
                                         uint64_t *stime);
 
 /*
+ * THE LINES FROM ANOTHER WRITTEN AFTER ONE TIME, sec 2168, oldest first and read or not,
+ * until one `each` wants: 1 in `*found` where it answered nonzero of one, which is then
+ * where the next asking begins. Those counted in `fzn_messages_unread` alone, with
+ * `least` bytes of text or more and not let go.
+ *
+ * `from->after` is the time, set by the caller with the rest zeroed, and `from` kept
+ * from one asking to the next: a line is read once, and all of them again only where one
+ * was put in among those looked at. AN ASKING LOOKS AT FZN_MESSAGES_WALK_MAX lines and
+ * reads some hundreds; `*more` where it stopped at that, to go on at the next.
+ */
+typedef struct fzn_messages_from {
+	uint64_t after, at;
+	uint8_t below[FZN_MESSAGE_ID_LEN];
+} fzn_messages_from_t;
+fzn_messages_err_t fzn_messages_said_after(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                           fzn_messages_from_t *from, size_t least,
+                                           int (*each)(void *ctx, const char *text, size_t len), void *ctx, int *found,
+                                           int *more);
+
+/*
  * A PAGE, newest first, from the store alone: lines with `contact`, from
  * that conversation's index, in the order this store learned of them; or
  * with anyone for NULL, every line in the order it was learned, which an

@@ -41682,6 +41682,62 @@ SABOTAGES = [
 		"\t\tchar arg[48];\n\t\tconst int arg_len = snprintf(arg, sizeof arg, \"sharer",
 		"whether a group has a notebook, asked by its id of a node that reads no binary, is asked of half the id; live_rpc a -- sec 2177",
 	),
+	(
+		'away-named-unasked',
+		'node/daemon.c',
+		'(away_muted(o->name) && !away_named(o))',
+		'away_muted(o->name)',
+		'a muted group put away stays out of the list when a line names this user, who is notified of it all the same; live_rpc.py m2 -- sec 2168',
+	),
+	(
+		'away-named-stale-place',
+		'node/daemon.c',
+		'\tif (f->from.after != o->after) {',
+		'\tif (0 && f->from.after != o->after) {',
+		'a group put away once more comes straight back by the line that brought it back before; live_rpc.py m2 -- sec 2168',
+	),
+	(
+		'away-named-though-unwanted',
+		'node/messages.c',
+		'\t    || (nm->tells_named && !nm->tells_named(nm->tells_named_ctx, group)))\n\t\treturn 0;\n\treturn fzn_messages_said_after(',
+		')\n\t\treturn 0;\n\treturn fzn_messages_said_after(',
+		'a line that names this user brings a muted group back though they chose not to be told of it; node messages_test -- sec 2168',
+	),
+	(
+		'away-named-late-line-missed',
+		'messages/messages.c',
+		'\t    || (from->at && (!index_entry(m, contact, from->at - 1u, &e) || memcmp(e.id, from->below, sizeof(from->below)) != 0)))',
+		')',
+		'a line naming this user that comes late, below those looked at, never brings the group back; messages_test -- sec 2168',
+	),
+	(
+		'away-named-read-again',
+		'messages/messages.c',
+		'\tif (from->at > n\n',
+		'\tif (from->at > 0u\n',
+		'every line since a muted group was put away is read at each asking for the list; messages_test -- sec 2168',
+	),
+	(
+		'away-named-from-before',
+		'messages/messages.c',
+		'&& s.stime > from->after)\n',
+		'&& s.stime >= from->after)\n',
+		'a group put away comes back by the line that was its last as it was put away; messages_test -- sec 2168',
+	),
+	(
+		'away-marked-uncounted',
+		'gui/conversations_view.cpp',
+		'\t\t\taway_unread += r.unread ? r.unread : r.marked ? 1u : 0u;',
+		'\t\t\taway_unread += r.unread;',
+		'one marked unread by hand and put away is nowhere said to be unread; conversations_view_test -- sec 2168',
+	),
+	(
+		'away-named-unsaid',
+		'gui/conversations_view.cpp',
+		"\telse if (muted(to) && to.startsWith(QLatin1Char('@')) && told_when_named(m_rpc, key))",
+		"\telse if (0 && muted(to) && to.startsWith(QLatin1Char('@')) && told_when_named(m_rpc, key))",
+		'a muted group put away is said to stay there whatever is said, and comes back; conversations_view_test -- sec 2168',
+	),
 ]
 
 

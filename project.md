@@ -109082,7 +109082,9 @@ the same letter, are sec 2145.
 
 **What.** *Put away* in a row's menu takes it out of the list with its lines kept, under one row at
 the list's end, "Put away (3)", as Signal has it. A tap, Enter, the arrow or a screen reader's tap opens
-that row. It is on every device of the person's.
+that row. It is on every device of the person's. *Put away* is in the menu's first level, beside *Pin
+to the top*, not under *More* (sec 2159): a phone's list has it at the first touch, as a swipe or in
+the bar a long press opens. With it a contact's menu has ten rows, a group's nine, inside 320 by 460.
 
 - **It comes back by itself** when another person says something new in it: a line, a file, a
   sticker, a voice message. Not a reaction, an edit or a line taken back, which are no line of their
@@ -109091,6 +109093,15 @@ that row. It is on every device of the person's.
 - **Muted, it stays away** whatever is said, as in Telegram and as Signal offers. WhatsApp keeps
   every one away since 2021, muted or not, and offers the other; brought back is what was asked
   here. The mute ended or lifted, what was said meanwhile brings it back.
+- **But a line that names this user brings a muted group back** (`@name`, sec 2156), where they are
+  told of such a line though the group is muted: a notification for something that stands nowhere in
+  the list would be worse than none. Not where they chose not to be told of it, for that group or
+  for all; the line of a contact names nobody. Read or not, as any line that brings one back; the
+  line deleted or taken back, the group is away again. `fzn_messages_said_after` looks each line
+  written since through once, and the next asking begins where the last ended.
+- **Cleared while it is away** (sec 2159), it stays away, empty, and comes back by the next line:
+  clearing deletes, and says nothing new. **Marked unread by hand**, it stays where it is, one more
+  in the count on the row over those put away.
 - **The counts and the notifications agree with it.** One that is away has nothing new or is muted,
   so a host that asks `muted` before it notifies need ask nothing more. What was unread as it was put
   away is counted on its row and on the row over it, dimmed, and is none of `unread_total`. A client
@@ -109142,7 +109153,11 @@ kept through a refresh, found by name, opened by `select` without unfolding, its
 `live_rpc.py` phase m2: each rule on a daemon, in words and in binary. `live_chat.py` phase d5: put away
 on one host of A's, away on both; back on both by B's line; muted on one, away there and back on the
 other; a pin of the other's out and in again. `live_node_cli.py` phase i: the commands. Twenty-three sabotage
-entries, each applied and caught.
+entries, each applied and caught. With secs 2156, 2159 and 2170 joined to it: `messages_test`
+(`test_said_after`; a conversation cleared), node `messages_test`, `conversations_view_test`, `live_rpc.py`
+m2; `away-named-unasked`, `away-named-though-unwanted`, `away-named-late-line-missed`,
+`away-named-read-again`, `away-named-from-before`, `away-named-stale-place`, `away-marked-uncounted`,
+`away-named-unsaid`.
 
 **Left.**
 
@@ -109152,7 +109167,6 @@ entries, each applied and caught.
    after; what is shown is then as it was when it was put away.
 3. **A conversation with a contact since removed** has no menu, so none of this.
 4. **Muting is a device's own**, so one can be away on the device it is muted on and back on another.
-5. **@name in a muted group** put away does not bring it back.
 
 ## 2170. A long conversation costs its few lines, not all of them, 2026-12-28 {#many-lines-in-steps}
 
@@ -109235,8 +109249,8 @@ together at the next listing or new row.
 
 **Tests:** `messages_test` counts rows, not time: `test_a_long_conversation_costs_its_few` (3000
 lines: 23 rows for the second walk, 1 for whether a line is held, under 40 for its place, a walk and
-an upgrade's step bounded), `test_owed_against_every_line` (1500 chances, each answer against every
-line's own state), `test_what_is_owed`, `test_edits_go_with_their_line`,
+an upgrade's step bounded), `test_owed_against_every_line` (1500 chances, lines let go, faded and
+all cleared among them, each answer against every line's own state), `test_what_is_owed`, `test_edits_go_with_their_line`,
 `test_a_line_cut_at_every_save` (found by its id too); node `messages_test`
 (`test_a_start_notes_keys_in_steps`); `buckets_test` (a sweep in parts, cut at every save);
 `persist_file_test`; `test_items_go_in_parts` (no step judges more than its part, the other host

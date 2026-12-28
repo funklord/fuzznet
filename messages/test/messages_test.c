@@ -3023,8 +3023,8 @@ static void deep_up(void)
 	deep_clear();
 }
 
-/* THE SAME AS LOOKING AT EVERY LINE, sec 2170: lines put in anywhere, marked anyhow and
- * walked in between, by one fixed sequence of chances; after each, every question's
+/* THE SAME AS LOOKING AT EVERY LINE, sec 2170: lines put in anywhere, marked anyhow, let
+ * go, faded, all cleared and walked in between, by one fixed sequence of chances; after each, every question's
  * answer is what every line's own direction, device and state say it is. */
 #define ANY_LINES 260u
 static void test_owed_against_every_line(void)
@@ -3035,7 +3035,10 @@ static void test_owed_against_every_line(void)
 	} at_all[ANY_LINES];
 	static const uint8_t to[] = { FZN_MESSAGE_DELIVERED, FZN_MESSAGE_SETTLED, FZN_MESSAGE_SETTLED, FZN_MESSAGE_SETTLED,
 		                      FZN_MESSAGE_HANDED_OVER, FZN_MESSAGE_NOT_DELIVERED };
-	uint32_t chance = 2170u, k, n = 0, step, wrong = 0, seen = 0;
+	const fzn_message_term_t second = { OCTOBER_2026, 1u };
+	uint32_t chance = 2170u, k, n = 0, step, wrong = 0, seen = 0, went = 0;
+	uint64_t next;
+	size_t gone;
 	uint8_t id[FZN_MESSAGE_ID_LEN], what;
 	int ok = 1;
 
@@ -3052,12 +3055,25 @@ static void test_owed_against_every_line(void)
 			fzn_put_be32(id, n + 1u);
 			ok = fzn_messages_write(&A.m, X, at_all[n].direction, id, at_all[n].stime, "any", 3u) == FZN_MESSAGES_OK;
 			n++;
+		} else if (k % 5u == 1u && (k >> 5) % 4u == 0u) {
+			/* LET GO, secs 2158 to 2160, the step after or later: one still to send is
+			 * still owed, and its words are there. */
+			const uint32_t one = (k >> 7) % n;
+
+			fzn_put_be32(id, one + 1u);
+			ok = fzn_messages_let_go(&A.m, X, at_all[one].direction, id) == FZN_MESSAGES_OK;
 		} else {
 			const uint32_t one = k % n;
 
 			fzn_put_be32(id, one + 1u);
 			ok = fzn_messages_mark(&A.m, X, at_all[one].direction, id, to[(k >> 9) % sizeof(to)]) == FZN_MESSAGES_OK;
 		}
+		if (step == 700u)
+			ok = ok && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK;
+		if (step % 3u == 0u)
+			(void)fzn_messages_let_go_step(&A.m, &next);
+		if (step % 20u == 0u && fzn_messages_fade(&A.m, X, &second, 1u, &gone) >= 0)
+			went += (uint32_t)gone;
 		if (step % 7u)
 			continue;
 		for (what = 0; what < FZN_MESSAGES_OWED_KINDS && ok; what++) {
@@ -3084,7 +3100,7 @@ static void test_owed_against_every_line(void)
 			seen += got;
 		}
 	}
-	CHECK(ok && n == ANY_LINES && seen > 100u, "fixture: lines put in anywhere and marked anyhow");
+	CHECK(ok && n == ANY_LINES && seen > 100u && went, "fixture: lines put in anywhere, marked anyhow, let go and faded");
 	CHECK(!wrong, "the lines owed, by what was passed, were not those a look at every line finds");
 	deep_clear();
 }
@@ -4462,6 +4478,66 @@ static void test_items_go_in_parts(void)
 	ops_a.sweep_part = ops_b.sweep_part = NULL;
 }
 
+/* THE LINES SINCE ONE TIME, sec 2168: each of another's read once, oldest first, until one
+ * is wanted; that one asked of again at the next, and passed once it is let go; a line
+ * that comes late, below what was looked at, not missed. */
+static size_t said_read;
+static int said_wants(void *ctx, const char *text, size_t len)
+{
+	said_read++;
+	return len == strlen(ctx) && memcmp(text, ctx, len) == 0;
+}
+
+static int said_since(fzn_messages_from_t *from, const char *what)
+{
+	int found = 9, left = 9;
+
+	said_read = 0;
+	return fzn_messages_said_after(&A.m, X, from, 3u, said_wants, (void *)(uintptr_t)what, &found, &left) == FZN_MESSAGES_OK
+	               && !left
+	               ? found
+	               : 99;
+}
+
+static void test_said_after(void)
+{
+	const uint64_t was = clock_ms;
+	fzn_messages_from_t from = { 0 };
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at = 0;
+	int written = 0;
+
+	setup_standing();
+	from.after = clock_ms;
+	CHECK(said_since(&from, "nabs") == 0 && said_read == 0u, "a line was read where there is none");
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "nabs"), "fixture: at the time itself");
+	clock_ms += 10u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 2u, "nabs") && write_line(&A, X, FZN_MESSAGE_IN, 3u, "ab")
+	              && write_line(&A, X, FZN_MESSAGE_IN, 4u, "other") && said_since(&from, "nabs") == 0 && said_read == 1u,
+	      "a line at the time, one's own or one too short was asked of, or the one after was not");
+	CHECK(said_since(&from, "nabs") == 0 && said_read == 0u, "lines looked at were read again");
+	clock_ms += 10u;
+	id_of(id, 5u);
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 5u, "nabs") && write_line(&A, X, FZN_MESSAGE_IN, 6u, "later")
+	              && said_since(&from, "nabs") == 1 && said_read == 1u && said_since(&from, "nabs") == 1 && said_read == 1u
+	              && fzn_messages_read_up_to(&A.m, X, id) == FZN_MESSAGES_OK && said_since(&from, "nabs") == 1,
+	      "the line wanted was not found, not at once the next time, or no more once it was read");
+	CHECK(let_go_n(&A, FZN_MESSAGE_IN, 5u) && said_since(&from, "nabs") == 0 && said_read == 1u, "the line wanted was let go and still found");
+	id_of(id, 7u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, from.after + 5u, "nabs", 4u, &written) == FZN_MESSAGES_OK && written
+	              && said_since(&from, "nabs") == 1,
+	      "a line that came late, under those looked at, was missed");
+	memset(&from, 0, sizeof(from));
+	from.after = clock_ms;
+	CHECK(said_since(&from, "nabs") == 0 && said_read == 0u, "a line before the time was asked of");
+	/* WHAT IS CLEARED WAS SAID ALL THE SAME, sec 2159: put away and then cleared, a
+	 * conversation is as it was put away. */
+	CHECK(fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK
+	              && all_of(&A, X) == 0u && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms,
+	      "a conversation cleared had nothing said in it, or something new");
+	clock_ms = was;
+}
+
 /* WHAT IS UNREAD, where lines went: deleted, cleared or faded, sec 2156. The line
  * this user had read to goes like any other, and what they read before it is not
  * new again for that. */
@@ -4561,7 +4637,6 @@ int main(void)
 	test_a_line_disowned_by_its_writer();
 	test_forty_one_devices();
 	test_what_is_owed();
-	test_owed_against_every_line();
 	test_a_long_conversation_costs_its_few();
 	test_owed_past_the_deepest_page();
 	test_what_is_still_to_settle();
@@ -4577,6 +4652,9 @@ int main(void)
 	test_lines_that_go_after_a_time();
 	test_a_fade_is_heard_and_gone_on_with();
 	test_items_go_in_parts();
+	test_said_after();
+	/* Last: it clears X, which is remembered for the store the next test would begin anew. */
+	test_owed_against_every_line();
 	if (failures) {
 		fprintf(stderr, "messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

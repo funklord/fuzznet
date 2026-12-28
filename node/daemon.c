@@ -23573,15 +23573,58 @@ static int away_muted(const uint8_t name[48])
 	       && fzn_node_mute_stands(value, len, estate_clock(), &left);
 }
 
+/* HOW FAR EACH GROUP MUTED AND PUT AWAY has been looked through for a line that names this
+ * user, kept from one asking to the next: a list of conversations asks every few
+ * seconds, and a group left muted for a year has a year's lines. A row for each that was
+ * ever both on this run. */
+static struct away_from {
+	uint8_t key[FZN_PUBKEY_LEN];
+	fzn_messages_from_t from;
+} *away_froms;
+static size_t n_away_froms, away_froms_cap;
+
+/* WHETHER A LINE SINCE names this user, which they are told of though it is muted. */
+static int away_named(const struct away_one *o)
+{
+	struct away_from fresh, *f = NULL;
+	size_t i;
+
+	for (i = 0; i < n_away_froms && !f; i++)
+		if (memcmp(away_froms[i].key, o->key, FZN_PUBKEY_LEN) == 0)
+			f = &away_froms[i];
+	if (!f && n_away_froms == away_froms_cap) {
+		const size_t cap = away_froms_cap ? 2u * away_froms_cap : 16u;
+		struct away_from *grown = realloc(away_froms, cap * sizeof(*grown));
+
+		/* NO ROOM: looked through afresh this once. */
+		if (grown) {
+			away_froms = grown;
+			away_froms_cap = cap;
+		}
+	}
+	if (!f) {
+		f = n_away_froms < away_froms_cap ? &away_froms[n_away_froms++] : &fresh;
+		memset(f, 0, sizeof(*f));
+		memcpy(f->key, o->key, FZN_PUBKEY_LEN);
+		f->from.after = o->after;
+	}
+	/* PUT AWAY ONCE MORE since: from then on. */
+	if (f->from.after != o->after) {
+		memset(&f->from, 0, sizeof(f->from));
+		f->from.after = o->after;
+	}
+	return fzn_node_messages_named_after(&node_messages, o->key, &f->from);
+}
+
 /* WHETHER ONE PUT AWAY IS STILL: nothing said in it since by another, or it is
- * muted here. */
+ * muted here and nothing said since names this user. */
 static int away_stands(const struct away_one *o)
 {
 	uint64_t said = 0;
 
 	if (fzn_messages_said_at(&node_messages.m, o->key, &said) != FZN_MESSAGES_OK)
 		said = 0;
-	return fzn_node_away_stays(o->after, said, 0) || away_muted(o->name);
+	return fzn_node_away_stays(o->after, said, 0) || (away_muted(o->name) && !away_named(o));
 }
 
 /* AND ONLY THOSE STILL AWAY left so in `aways`: 1, or 0 as `away_read_all`. */
@@ -23622,7 +23665,7 @@ static fzn_node_settings_err_t away_write(const uint8_t name[48], const uint8_t 
 /* A PIN OR A MUTE about to be set on this host. A pin brings back what was put
  * away: at the top and out of the list are one choice. A mute of one that came
  * back makes that lasting, or it would be gone from the list again as it is
- * muted, a muted one staying away whatever is said in it. */
+ * muted, a muted one staying away unless a line names this user. */
 static void away_before(const uint8_t *key, size_t key_len)
 {
 	const int pin = key_len == 12u + 48u && !memcmp(key, "message/pin/", 12u);

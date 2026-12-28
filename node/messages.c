@@ -3061,6 +3061,30 @@ int fzn_node_messages_named_each(fzn_node_messages_t *nm,
 	return 1;
 }
 
+static int names_them(void *ctx, const char *text, size_t len)
+{
+	return fzn_message_names_user(text, len, ctx);
+}
+
+int fzn_node_messages_named_after(fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY_LEN], fzn_messages_from_t *from)
+{
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	const uint8_t *user = nm && nm->user ? *nm->user : NULL;
+	size_t name_len = 0;
+	int found = 0, more = 0;
+	fzn_contact_t c;
+
+	/* A GROUP'S ALONE, as `named_gather` has it, and where they are told of it. */
+	if (!user || !group || !from || fzn_contact_get(nm->m.store, group, &c) == FZN_CONTACT_OK
+	    || fzn_node_group_name(nm->m.store, group, name, &name_len) != FZN_CONTACT_OK
+	    || (nm->tells_named && !nm->tells_named(nm->tells_named_ctx, group)))
+		return 0;
+	return fzn_messages_said_after(&nm->m, group, from, 2u + FZN_MESSAGE_NAMES_TAIL_LEN(1u), names_them, (void *)(uintptr_t)user,
+	                               &found, &more)
+	               == FZN_MESSAGES_OK
+	       && found;
+}
+
 /* `list message named [FROM]`, sec 2156: `ok TOTAL FROM KEY,ID,STIME,TELL
  * ...`, the lines unread that name this user, a group's together and newest
  * first; TELL 1 where they are to be told though the group is muted. */

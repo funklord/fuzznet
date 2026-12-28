@@ -3720,6 +3720,65 @@ fzn_messages_err_t fzn_messages_said_at(const fzn_messages_t *m, const uint8_t c
 	return FZN_MESSAGES_OK;
 }
 
+/* The most texts one asking reads: 25 us each. */
+#define SAID_READ 512u
+
+fzn_messages_err_t fzn_messages_said_after(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                           fzn_messages_from_t *from, size_t least,
+                                           int (*each)(void *ctx, const char *text, size_t len), void *ctx, int *found,
+                                           int *more)
+{
+	static uint8_t buf[STORED_MAX];
+	uint64_t n, looked = 0, texts = 0;
+	stored_t s;
+	entry_t e;
+
+	if (!ready(m) || !contact || !from || !each || !found || !more)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	*found = *more = 0;
+	n = count_of(m, contact);
+	/* WHERE THE LAST ASKING LEFT IT, while the line under that place is the one that was:
+	 * a late one is put in its written place, and moves all above it. */
+	if (from->at > n
+	    || (from->at && (!index_entry(m, contact, from->at - 1u, &e) || memcmp(e.id, from->below, sizeof(from->below)) != 0)))
+		from->at = 0;
+	/* ELSE THE FIRST WRITTEN AFTER, by halving: the index is in that order. A row that
+	 * will not read counts as before, as `after_at` has it. */
+	if (!from->at) {
+		uint64_t hi = n;
+
+		while (from->at < hi) {
+			const uint64_t mid = from->at + (hi - from->at) / 2u;
+
+			if (index_entry(m, contact, mid, &e) && stored_load(m, e.device, e.seq, buf, &s) && s.stime > from->after)
+				hi = mid;
+			else
+				from->at = mid + 1u;
+		}
+	}
+	for (; from->at < n; from->at++) {
+		if (looked++ == FZN_MESSAGES_WALK_MAX || texts == SAID_READ) {
+			*more = 1;
+			break;
+		}
+		if (!index_entry(m, contact, from->at, &e) || e.direction != FZN_MESSAGE_IN || e.size < least || folded(m, &e)
+		    || entry_let_go(m, contact, &e))
+			continue;
+		texts++;
+		if (stored_load(m, e.device, e.seq, buf, &s) && s.opened && each(ctx, (const char *)s.text, s.text_len)) {
+			*found = 1;
+			break;
+		}
+	}
+	if (from->at) {
+		if (!index_entry(m, contact, from->at - 1u, &e))
+			from->at = 0;
+		else
+			memcpy(from->below, e.id, sizeof(from->below));
+	}
+	return FZN_MESSAGES_OK;
+}
+
 /* A listing's line, from its stored row. */
 static void fill(const fzn_messages_t *m, const stored_t *s, fzn_message_t *o)
 {

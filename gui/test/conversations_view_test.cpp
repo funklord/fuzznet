@@ -823,6 +823,31 @@ int main(int argc, char **argv)
 		      "one muted was not said to stay there");
 		bob_muted = 0;
 		put_away.clear();
+		v.set_layout(0);
+		/* A MUTED GROUP comes back by a line that names this user, as the node has
+		 * it no longer away; told as it is put away, by their choice for it. Back,
+		 * the line that names them asks for attention, and away nothing does. */
+		family_named = 2;
+		named_choice[0] = '\0';
+		CHECK(v.refresh() && v.act(1, 0, "Put away") && v.unread_total() == 0 && v.shown().last() == "Put away (1) (3 unread)"
+		              && v.status() == "@family is put away on all your devices. It is muted here, so it stays there unless a line names you.",
+		      qPrintable("a muted group put away was not said to come back when they are named: " + v.status()));
+		put_away.clear();
+		CHECK(v.refresh() && !v.shown().join("|").contains("Put away") && v.unread_total() == 1,
+		      "a group brought back by a line naming this user did not ask for attention");
+		snprintf(named_choice, sizeof named_choice, "off");
+		CHECK(v.act(1, 0, "Put away") && v.status().endsWith("It is muted here, so it stays there whatever is said in it."),
+		      "one not told of their name was said to be");
+		named_choice[0] = '\0';
+		family_named = 0;
+		put_away.clear();
+		/* MARKED UNREAD BY HAND and away: one more under that row, and nothing asks for
+		 * attention. */
+		CHECK(v.refresh() && v.act(0, 1, "Mark unread") && v.unread_total() == 3 && v.act(0, 1, "Put away") && v.unread_total() == 2
+		              && v.shown().last() == "Put away (1) (1 unread)",
+		      qPrintable("one marked unread and put away was not counted under the row alone: " + v.shown().join('|')));
+		dan_marked = 0;
+		put_away.clear();
 		no_away = 1;
 		CHECK(v.refresh() && !v.actions(0, 0).contains("Put away"), "putting away was offered of a node that cannot");
 		no_away = 0;

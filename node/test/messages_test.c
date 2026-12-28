@@ -2447,6 +2447,25 @@ static void test_lines_that_name_this_user(void)
 	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named 9") && replied("ok 2 9")
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named x") && replied("malformed "),
 	      "a page past the last, or from no number, was not said so");
+	/* NAMED SINCE ONE TIME, sec 2168, which brings back a group muted and put away: read or
+	 * not, by this user's choice for the group, and never by a contact's line. */
+	{
+		fzn_messages_from_t from = { 0 };
+		uint64_t at = 0;
+
+		CHECK(fzn_messages_said_at(&S.nm.m, group, &at) == FZN_MESSAGES_OK && at, "fixture: when it was said");
+		from.after = at - 1u;
+		CHECK(!fzn_node_messages_named_after(&S.nm, group, &from), "one who is not told of their name was");
+		names_told = 1;
+		CHECK(fzn_node_messages_named_after(&S.nm, group, &from) && fzn_node_messages_named_after(&S.nm, group, &from),
+		      "a line since that names this user was not found");
+		memset(&from, 0, sizeof(from));
+		from.after = at;
+		CHECK(!fzn_node_messages_named_after(&S.nm, group, &from), "a line of the time itself was one since");
+		memset(&from, 0, sizeof(from));
+		CHECK(!fzn_node_messages_named_after(&S.nm, anna, &from), "a contact's line named this user");
+		names_told = 0;
+	}
 	/* IN BINARY, op 0xb9, a row each and an ok. */
 	CHECK(bin_asked(&S, 0xb9) && bin.n == 3u && bin.len[0] == 2u + 32u + 16u + 8u + 1u && bin.m[0][1] == 0xba
 	              && bin.m[0][2] == 0x9c && bin.m[0][34] == 0x14 && bin.m[1][34] == 0x11 && bin.m[0][58] == 0
@@ -2489,7 +2508,7 @@ static void test_a_line_that_named_this_user_let_go(void)
 	static uint8_t me[FZN_PUBKEY_LEN];
 	static const uint8_t *user = me;
 	uint8_t group[FZN_PUBKEY_LEN];
-	fzn_message_term_t t = { 0 };
+	fzn_message_term_t term = { 0 };
 	size_t gone = 0, went = 0;
 	int more = 1, piece;
 
@@ -2501,8 +2520,8 @@ static void test_a_line_that_named_this_user_let_go(void)
 	S.nm.user = &user;
 	S.nm.tells_named = names_tell;
 	names_told = 1;
-	t.since = clock_ms;
-	t.seconds = 86400u;
+	term.since = clock_ms;
+	term.seconds = 86400u;
 	CHECK(fzn_node_group_rename(&S.store_ops, group, "crew", 4u) == FZN_CONTACT_OK
 	              && named_in(group, 0x11, "@nabs one", 0, 5, me, 1000u) && named_in(group, 0x12, "@nabs two", 0, 5, me, 2000u)
 	              && named_in(group, 0x13, "@nabs three", 0, 5, me, 43200000u)
@@ -2513,11 +2532,11 @@ static void test_a_line_that_named_this_user_let_go(void)
 	              && strstr(reply, ",1111") && strstr(reply, ",1313")
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message unread") && strstr(reply, ",2,0"),
 	      "a line deleted for this user still named them, or was unread");
-	CHECK(fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone) == 0 && !gone, "fixture: the term is known");
+	CHECK(fzn_messages_fade(&S.nm.m, group, &term, 1u, &gone) == 0 && !gone, "fixture: the term is known");
 	clock_ms += 86400000u + 60000u;
 	/* IN PIECES, sec 2170, called again while it answers 1. */
 	for (piece = 0; piece < 100 && more; piece++, went += gone)
-		more = fzn_messages_fade(&S.nm.m, group, &t, 1u, &gone);
+		more = fzn_messages_fade(&S.nm.m, group, &term, 1u, &gone);
 	CHECK(!more && went == 1u
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named") && replied("ok 1 0 ") && strstr(reply, ",1313")
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message unread") && strstr(reply, ",1,0"),

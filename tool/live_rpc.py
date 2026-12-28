@@ -485,7 +485,57 @@ def main(argv):
 			ask(sock, "set setting host %s on" % mute)
 			away(0, "muted after it came back")
 			ask(sock, "remove setting host " + mute)
-			print("livecheck: m2: a conversation put away until somebody else says something in it")
+			# CLEARED WHILE AWAY, sec 2159, it is away still, and comes back by a
+			# line as before; marked unread by hand, it is where it was.
+			put(1)
+			if not ask(sock, "remove message %s here all" % who).startswith("ok"):
+				raise failed("m2: fixture: clearing it answered %r" % ask(sock, "remove message %s here all" % who))
+			away(1, "cleared while it was away")
+			ask(sock, "set setting host message/unread/%s on" % short)
+			away(1, "marked unread by hand")
+			ask(sock, "remove setting host message/unread/" + short)
+			line("in", "after%20it%20was%20cleared")
+			away(0, "cleared, and then somebody else's line")
+			# A GROUP MUTED AND PUT AWAY comes back by a line that names this user,
+			# as they are told of it though it is muted: by no other, not where
+			# they chose not to be told, and it is back when that line is read.
+			made = ask(sock, "add group awaycrew").split()
+			me = ask(sock, "get identity").split()
+			if made[:1] != ["ok"] or me[:1] != ["ok"]:
+				raise failed("m2: fixture: a group: %r, %r" % (made, me))
+			crew = [w.split(",")[2] for w in ask(sock, "list group").split()[3:] if w.startswith("awaycrew,")]
+			if len(crew) != 1:
+				raise failed("m2: fixture: the group's id: %r" % ask(sock, "list group"))
+			crew, contact = crew[0], who
+			who, short, mute = "@" + crew, crew[:48], "message/mute/" + crew[:48]
+			named = "message/named/" + crew[:48]
+			nabs = "@nabs%%20come%%20fzn:names/0101000005%s" % me[2][:32]
+			line("in", "hello%20all")
+			put(1, crew)
+			ask(sock, "set setting host %s on" % mute)
+			line("in", "chatter")
+			away(1, "a muted group, and a line that names nobody")
+			line("in", nabs.replace(me[2][:32], "ab" * 16))
+			away(1, "a muted group, and a line that names another")
+			ask(sock, "set setting host %s off" % named)
+			at = line("in", nabs)
+			away(1, "named in a muted group, and not to be told of it")
+			ask(sock, "remove setting host " + named)
+			away(0, "named in a muted group")
+			if not ask(sock, "set message @awaycrew read " + at).startswith("ok"):
+				raise failed("m2: fixture: the line was not read")
+			line("in", "chatter")
+			away(0, "named in a muted group, and that line read")
+			put(1, crew)
+			away(1, "put away again after it")
+			line("in", "chatter")
+			away(1, "put away again, and a line that names nobody")
+			line("in", nabs)
+			away(0, "named once more")
+			ask(sock, "remove setting host " + mute)
+			who = contact
+			print("livecheck: m2: a conversation put away until somebody else says something in it, and a"
+			      " muted group until a line names this user")
 
 			# n: this host's identity and its prekey in binary, as the verbs say them
 			# (sec 2002); a reset guarded by a key that is no host's refused, the

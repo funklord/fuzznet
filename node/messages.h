@@ -618,6 +618,11 @@ int fzn_node_messages_named_each(fzn_node_messages_t *nm,
                                  void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                               const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime_ms, int tell),
                                  void *ctx);
+/* WHETHER A LINE FROM ANOTHER WRITTEN AFTER `from->after` NAMES THIS USER in `group`, read
+ * or not, sec 2168, where they are told of such a line though the group is muted:
+ * nonzero, or 0 -- also for a contact, and while a long one is still gone through, which
+ * the next asking goes on with. `from` as `fzn_messages_said_after` keeps it. */
+int fzn_node_messages_named_after(fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY_LEN], fzn_messages_from_t *from);
 /* A CONVERSATION'S LINES, as `list message [WHO] [FROM]` says them, sec
  * 1159: KEY's -- a contact's root key or a group's id -- or everyone's when
  * KEY is NULL, newest first, FROM skipped, at most MAX handed to `each`.

@@ -700,6 +700,10 @@ bool fzn_conversations_view::mark(const QByteArray &key, const QString &to, int 
 	return true;
 }
 
+/* WHETHER THIS USER IS TOLD of being named in the group of `key`, muted: defined by the
+ * choices below. */
+static bool told_when_named(fzn_gui_rpc *rpc, const QByteArray &key);
+
 /* PUT AWAY, OR BROUGHT BACK, sec 2168, on every device of the user's. */
 bool fzn_conversations_view::put_away(const QByteArray &key, const QString &to, bool on)
 {
@@ -710,6 +714,8 @@ bool fzn_conversations_view::put_away(const QByteArray &key, const QString &to, 
 	(void)refresh();
 	if (!on)
 		say(tr("%1 is back in the list on all your devices.").arg(to));
+	else if (muted(to) && to.startsWith(QLatin1Char('@')) && told_when_named(m_rpc, key))
+		say(tr("%1 is put away on all your devices. It is muted here, so it stays there unless a line names you.").arg(to));
 	else if (muted(to))
 		say(tr("%1 is put away on all your devices. It is muted here, so it stays there whatever is said in it.").arg(to));
 	else
@@ -958,7 +964,7 @@ void fzn_conversations_view::lay_out()
 			away->setData(0, ROLE_KIND, ROW_AWAY);
 		}
 		if (r.away)
-			away_unread += r.unread;
+			away_unread += r.unread ? r.unread : r.marked ? 1u : 0u;
 		/* MARKED UNREAD BY HAND, sec 2145: a dot where a count would stand. */
 		const QString unread = r.named ? QStringLiteral("@%1").arg(r.unread)
 		                       : r.unread ? QString::number(r.unread) : r.marked ? QStringLiteral("\u25cf") : QString();
@@ -1878,6 +1884,21 @@ static void choice_menu(fzn_gui_rpc *rpc, const conversation_choice &c, const QB
 	                        + (chosen == -1 ? mark : QString())
 	     << what + QObject::tr(c.tell) + (chosen == 1 ? mark : QString())
 	     << what + QObject::tr(c.dont) + (chosen == 0 ? mark : QString());
+}
+
+static bool told_when_named(fzn_gui_rpc *rpc, const QByteArray &key)
+{
+	const QByteArray k = choice_key(NAMED, key);
+	fzn_rpc_config_get_resp_t own, all;
+
+	memset(&own, 0, sizeof own);
+	memset(&all, 0, sizeof all);
+	/* THE GROUP'S OWN WORD where it has one; on where nothing is chosen, or none can
+	 * be read. */
+	if (fzn_rpc_config_get(&rpc->c, k.constData(), (size_t)k.size(), &own) == FZN_RPC_OK && own.set_at)
+		return own.value_len == 2 && !memcmp(own.value, "on", 2);
+	return fzn_rpc_config_get(&rpc->c, NAMED.every, strlen(NAMED.every), &all) != FZN_RPC_OK
+	       || (all.value_len == 2 && !memcmp(all.value, "on", 2));
 }
 
 /* WHAT A CONVERSATION'S CHOICE STANDS AT, read again before it is written
