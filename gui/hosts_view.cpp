@@ -666,7 +666,15 @@ bool fzn_hosts_view::refresh()
 	m_row_unlinked.clear();
 	for (i = 0; i < hosts->count; i++) {
 		const fzn_rpc_sibling_entry_t *h = &hosts->entries[i];
-		m_table->setItem((int)i, 0, new QTableWidgetItem(QString::fromUtf8(h->name, (int)h->name_len)));
+		/* BY THE NAME IT HAD, as the estate tree does: one marked lost is nameless here, what it
+		 * set being undone, at the moment it must be told apart (sec 2198). */
+		const QString key = QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 32).toHex());
+		QString name = QString::fromUtf8(h->name, (int)h->name_len);
+		if (!name.isEmpty() && name != key.left(16))
+			m_names.insert(key, name);
+		else if (h->out)
+			name = m_names.value(key, name);
+		m_table->setItem((int)i, 0, new QTableWidgetItem(name));
 		m_table->setItem((int)i, 1, new QTableWidgetItem(QString::fromLatin1(
 		                                    QByteArray((const char *)h->host_pubkey, 8).toHex())));
 		m_table->setItem((int)i, 2, new QTableWidgetItem(h->address_len ? QString::fromUtf8(h->address,
@@ -674,9 +682,10 @@ bool fzn_hosts_view::refresh()
 		                                                                : tr("not known")));
 		/* AS THE NODE JUDGED IT at this listing: a pairing either way, or
 		 * unlinked here (sec 1595), which sends it nothing whatever pairs. */
-		m_table->setItem((int)i, 3, new QTableWidgetItem(h->unlinked ? tr("unlinked")
+		m_table->setItem((int)i, 3, new QTableWidgetItem(h->out        ? tr("taken out or lost")
+		                                                 : h->unlinked ? tr("unlinked")
 		                                                 : h->valid ? tr("yes") : tr("no")));
-		m_row_keys << QString::fromLatin1(QByteArray((const char *)h->host_pubkey, 32).toHex());
+		m_row_keys << key;
 		m_row_unlinked << (h->unlinked != 0);
 	}
 	say(hosts->count ? QString() : tr("This user has no other host yet."));

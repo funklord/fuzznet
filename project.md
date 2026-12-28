@@ -111927,6 +111927,30 @@ is mended below, in the order of what is lost by it.
 Sabotage: `alarm-about-the-sayer`, `alarms-view-by-the-sayer`, `alarm-by-key`, `alarm-taken-out-silent`,
 `alarm-old-said-by-both`, `host-name-digits-always`.
 
+### Sec 2198: a machine taken out is none of theirs {#taken-out-is-gone}
+
+- The old router, taken out and in the bin, stood among the machines as if nothing had been done, and
+  the view offered to put it in charge as the second. The estate tree leaves out what the node judges out
+  (`out`, sec 1980), but one marked lost on this device, which is found again from its row.
+- **Whom to put in charge is the person's choice, and was the first in the list**: the sentence says that
+  another can be chosen where there is one, and the one chosen is offered, at once.
+- The list of hosts keeps such a one, and says *taken out or lost*; it was "no" under *Paired*. One marked
+  lost keeps its name there, as in the tree: what it set is undone, its name among it.
+
+**Tests:** `estate_tree_test`, `hosts_view_test`. Sabotage: `gui-estate-taken-out-stands`,
+`gui-estate-lost-is-gone`, `gui-estate-choice-not-offered`, `gui-hosts-lost-nameless`,
+`gui-hosts-out-is-unpaired`.
+
+### Sec 2198: an old machine goes without being called lost {#no-longer-used}
+
+- **"I no longer use it..."** on each machine that is not marked lost, beside "Lost or stolen...": a router
+  replaced could be taken out in no window but by saying it was lost, which refuses it at once and undoes what
+  it did. It asks first, says that what it did stays and that what only it holds is to be copied off it, and
+  takes it out for all one's devices as `fuzznet host-gone` does. One not in charge is told where it can be.
+- **Rejected:** a button for it in the list of devices beside "Unlink this host...": two places that do it.
+
+**Tests:** `estate_tree_test`. Sabotage: `gui-estate-old-one-called-lost`, `gui-estate-old-one-stays`.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30

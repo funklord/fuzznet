@@ -45,6 +45,7 @@ typedef struct fzn_rpc_estate_row {
 	int keeps_place;     /* its location/enabled (sec 2190): 1 on, 0 off, -1 it says nothing; in no line below */
 	int beside;          /* another here is on its machine by the word of both, each having heard the other there (sec 2194); in no line */
 	int ring_refused;    /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED, 0 it may; in no line */
+	int out;             /* out of the estate as the node judges it (sec 2198): taken out, or lost here; in no line */
 } fzn_rpc_estate_row_t;
 
 /* THE ROWS, through the node: this peer first, then each sibling, into

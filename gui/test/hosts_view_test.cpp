@@ -93,7 +93,7 @@ static int ring_refused;
 
 /* THE DESK BEARING THE PHONE'S NAME, sec 2190; and a node that takes its time, with how often it was
  * asked meanwhile. */
-static int twins;
+static int twins, phone_out;
 static std::atomic<int> slow_ms, slow_asks;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -144,8 +144,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "set admin ", 10))
 		return (size_t)snprintf(reply, cap, "malformed that chain does not verify\n");
 	if (!strcmp(line, "list sibling 0"))
-		return (size_t)snprintf(reply, cap, "ok 2 0 %s,192.0.2.4:4000,%s,9,phone %s,-,unpaired,-,%s\n",
-		                        PHONE, phone_unlinked ? "unlinked" : "paired", DESK, twins ? "phone" : "desk");
+		return (size_t)snprintf(reply, cap, phone_out ? "ok 2 0 %s,192.0.2.4:4000,%s,9,- %s,-,unpaired,-,%s\n" : "ok 2 0 %s,192.0.2.4:4000,%s,9,phone %s,-,unpaired,-,%s\n",
+		                        PHONE, phone_out ? "out" : phone_unlinked ? "unlinked" : "paired", DESK, twins ? "phone" : "desk");
 	/* UNLINKING, sec 1595: the phone unlinked and linked again by its key. */
 	if (!strcmp(line, "remove sibling " PHONE)) {
 		unlinks++;
@@ -545,6 +545,13 @@ int main(int argc, char **argv)
 			v.ask_from_threads(false);
 			(void)read(v);
 		}
+
+		/* MARKED LOST OR TAKEN OUT, it says so, by the name it had. */
+		phone_out = 1;
+		CHECK(v.refresh() && v.rows().value(0).startsWith("phone | 0a0a") && v.rows().value(0).endsWith("taken out or lost"),
+		      qPrintable("one taken out is nameless, or not said to be: " + v.rows().join(" / ")));
+		phone_out = 0;
+		CHECK(v.refresh() && v.rows().value(0).endsWith("yes"), "back again, it is not");
 
 		/* TWO OF ONE NAME: what is done, is done to the one chosen. */
 		twins = 1;

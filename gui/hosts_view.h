@@ -56,6 +56,7 @@
 #include "notebook_view.h"
 #include "press_again.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -314,6 +315,7 @@ private:
 	 * the reading of how they stand. */
 	QPushButton *m_ring;
 	QStringList m_ringing;
+	QHash<QString, QString> m_names; /* each one's name as last seen, for one taken out or lost */
 	class QTimer *m_ring_timer;
 	/* WHAT IS READ BY ITSELF, and what a person did since it was asked: that stands over it. */
 	class fzn_ask_aside *m_aside;

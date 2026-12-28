@@ -58,6 +58,7 @@ static void sibling(void *ctx, const fzn_rpc_sibling_entry_t *e)
 		return;
 	memcpy(r->peer, hex, sizeof r->peer);
 	r->unlinked = e->unlinked;
+	r->out = e->out;
 	if (e->address_len && e->address_len < sizeof r->address) {
 		memcpy(r->address, e->address, e->address_len);
 		r->address[e->address_len] = '\0';

@@ -6799,8 +6799,8 @@ SABOTAGES = [
 	(
 		"level-alarm-of-a-friends",
 		"node/daemon.c",
-		"\t\tif (memcmp(a->whose, own, FZN_PUBKEY_LEN) != 0)\n\t\t\tcontinue;\n\t\thex_of(a->host",
-		"\t\thex_of(a->host",
+		"\t\tif (memcmp(a->whose, own, FZN_PUBKEY_LEN) != 0 || host_out(a->host))\n",
+		"\t\tif (((void)own, host_out(a->host)))\n",
 		"live_wire_level b only: a friend's old fuzznet is an alarm of this user's, who cannot update it -- sec 2167",
 	),
 	(
@@ -14094,7 +14094,7 @@ SABOTAGES = [
 	(
 		"stolen-out-unasked",
 		"gui/estate_tree.cpp",
-		"\tif (!row || row->self || !row->lost || !m_can_ask)\n",
+		"\tif (!row || row->self || (!row->lost && !in_use) || !m_can_ask)\n",
 		"\tif (!row || row->self || !m_can_ask)\n",
 		"a machine nobody marked lost is taken out for good; estate_tree_test -- sec 1869",
 	),
@@ -15245,6 +15245,55 @@ SABOTAGES = [
 		"if ((h && said_ms <= h->said_ms) || !(h = here_row(r, who)))",
 		"if (!(h = here_row(r, who)))",
 		"let again at one program, it is barred once more by what the other said before; ring_test -- sec 2194",
+	),
+	(
+		"gui-estate-taken-out-stands",
+		"gui/estate_tree.cpp",
+		"\t\tif (!r.out || r.lost || r.self)\n",
+		"\t\tif (1)\n",
+		"a machine taken out stands among them, and is offered to be put in charge; estate_tree_test -- sec 2198",
+	),
+	(
+		"gui-estate-lost-is-gone",
+		"gui/estate_tree.cpp",
+		"\t\tif (!r.out || r.lost || r.self)\n",
+		"\t\tif (!r.out || r.self)\n",
+		"one marked lost here leaves the list, so that it is never found again; estate_tree_test -- sec 2198",
+	),
+	(
+		"gui-estate-choice-not-offered",
+		"gui/estate_tree.cpp",
+		"\t\t\tif (!offer || chosen)\n",
+		"\t\t\tif (!offer)\n",
+		"told to choose another machine to put in charge, the first is offered still; estate_tree_test -- sec 2198",
+	),
+	(
+		"gui-hosts-lost-nameless",
+		"gui/hosts_view.cpp",
+		"\t\t\tname = m_names.value(key, name);\n",
+		"\t\t\t;\n",
+		"one marked lost or taken out loses its name in the list of hosts; hosts_view_test -- sec 2198",
+	),
+	(
+		"gui-hosts-out-is-unpaired",
+		"gui/hosts_view.cpp",
+		"h->out        ? tr(\"taken out or lost\")",
+		"0        ? tr(\"taken out or lost\")",
+		"one taken out is said to be not paired; hosts_view_test -- sec 2198",
+	),
+	(
+		"gui-estate-old-one-called-lost",
+		"gui/estate_tree.cpp",
+		"menu.addAction(row->lost ? tr(\"It will not turn up...\") : tr(\"I no longer use it...\")) : nullptr;",
+		"menu.addAction(tr(\"It will not turn up...\")) : nullptr;",
+		"to be rid of a machine replaced, its person must say it was lost; estate_tree_test -- sec 2198",
+	),
+	(
+		"gui-estate-old-one-stays",
+		"gui/estate_tree.cpp",
+		"(!row->lost && !in_use)",
+		"!row->lost",
+		"an old machine asked out is not taken out; estate_tree_test -- sec 2198",
 	),
 	(
 		"ring-held-any-number",
@@ -32161,8 +32210,8 @@ SABOTAGES = [
 	(
 		"silence-alarm-for-a-machine-off-by-design",
 		"node/daemon.c",
-		"\t\t\t    || same_machine(hosts[j], node_alarms.self)\n\t\t\t    || fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],\n\t\t\t                             (const uint8_t *)\"host/idle-off\", 13u, value, &value_len, &rank))\n",
-		"\t\t\t    || same_machine(hosts[j], node_alarms.self))\n",
+		"\t\t\t    || host_out(hosts[j]) || same_machine(hosts[j], node_alarms.self)\n\t\t\t    || fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[j],\n\t\t\t                             (const uint8_t *)\"host/idle-off\", 13u, value, &value_len, &rank))\n",
+		"\t\t\t    || host_out(hosts[j]) || same_machine(hosts[j], node_alarms.self))\n",
 		"the backup machine kept off most of the time alarms every member as silent; live_hostup only -- sec 1817",
 	),
 	(
@@ -37140,8 +37189,8 @@ SABOTAGES = [
 	(
 		"host-names-unused",
 		"gui/host_names.h",
-		"\treturn name.isEmpty() ? key : QStringLiteral(\"%1 (%2)\").arg(name, key.left(8));\n",
-		"\treturn key;\n",
+		"\tif (name.isEmpty())\n\t\treturn key;\n",
+		"\tif (1)\n\t\treturn key;\n",
 		"a host a view could name is shown by its key's digits -- sec 1803",
 	),
 	(

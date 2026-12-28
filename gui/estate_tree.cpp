@@ -281,6 +281,7 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 	r.alarms = (int)g.alarms;
 	r.worst = QString::fromLatin1(g.worst);
 	r.lost = g.lost != 0;
+	r.out = g.out != 0;
 	r.keeps_place = g.keeps_place;
 	r.beside = g.beside != 0;
 	r.ring_refused = g.ring_refused;
@@ -460,6 +461,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		if (!m_edit->isHidden() && (m_chosen_machine != m_edit_machine || m_chosen_peer != m_edit_peer))
 			edit_moved();
 		read_settings_later();
+		read_alone(); /* another machine chosen is the one offered to be put in charge */
 		if (m_on_chosen)
 			m_on_chosen(m_chosen_machine, m_chosen_peer);
 	});
@@ -535,7 +537,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	QAction *where = placed_row() ? menu.addAction(tr("Show on a map")) : nullptr;
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
-	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
+	/* AND AN OLD ONE, sec 2198: to be rid of a router replaced, it had to be called lost. */
+	QAction *out = row && !row->self ? menu.addAction(row->lost ? tr("It will not turn up...") : tr("I no longer use it...")) : nullptr;
 	/* ONE ASKING AT A TIME OF A ROW (sec 2030): the built-ins greyed while it waits, with why. */
 	const QList<QAction *> built_in{ on, off, up, go, sound, insist, again, lost, out };
 	for (QAction *a : built_in)
@@ -755,19 +758,27 @@ void fzn_estate_tree::ask_lost_at(QWidget *over, const QPoint &at)
 void fzn_estate_tree::ask_out(const QPoint &at)
 {
 	QMenu menu;
+	const fzn_estate_row *row = chosen_row();
 
+	if (!row || row->self)
+		return;
+	const bool lost = row->lost;
 	/* NOT ASKED WHERE IT COULD ONLY BE REFUSED: said instead where it can be done, or how. */
 	bool acting = false, known = false;
 	const QSet<QString> in_charge = device_keys(&acting, &known);
 	if (known && !acting) {
 		m_status->setText(in_charge.isEmpty() ? no_one_left_words()
-		                                 : tr("This device is not in charge: take it out for all your devices on one that "
+		                  : !lost ? tr("This device is not in charge: take it out for all your devices on one that is.")
+		                          : tr("This device is not in charge: take it out for all your devices on one that "
 		                                      "is. Until then it is refused on this device and no other."));
 		return;
 	}
 
-	m_status->setText(tr("Take it out for all your devices? None of them lets it in again, and what it did since it was lost "
-	                     "is undone on each. If it turns up after all, it joins as a new device."));
+	m_status->setText(lost ? tr("Take it out for all your devices? None of them lets it in again, and what it did since it was lost "
+	                            "is undone on each. If it turns up after all, it joins as a new device.")
+	                       : tr("Take %1 out for all your devices? None of them lets it in again; what it did stays. Used again, it "
+	                            "joins as a new device. What only it holds, copy off it first.")
+	                                 .arg(machine_name(chosen_machine())));
 	QAction *yes = menu.addAction(tr("Take it out for good"));
 	/* AND WHERE IT WAS IN CHARGE, with one more loss from being locked out: the lower k
 	 * offered with the change, never after it (sec 1937). */
@@ -789,11 +800,11 @@ void fzn_estate_tree::ask_out(const QPoint &at)
 		return;
 	}
 	if (picked && picked == yes)
-		(void)take_out();
+		(void)take_out(0, !lost);
 	else if (picked && picked == and_lower)
-		(void)take_out(lower);
+		(void)take_out(lower, !lost);
 	else
-		m_status->setText(tr("Not taken out: it is refused on this device and no other."));
+		m_status->setText(lost ? tr("Not taken out: it is refused on this device and no other.") : tr("Not taken out: nothing changed."));
 }
 
 /* THE HELD PRESS: begun by a left press on a row, let go by a release, a move
@@ -917,16 +928,25 @@ void fzn_estate_tree::read_alone()
 		 * which runs no program of its own -- the one chosen where it is one; from there, this
 		 * one, where it is on another machine. */
 		const fzn_estate_row *offer = nullptr;
-		for (const fzn_estate_row &r : m_rows)
-			if (acting ? !r.self && !r.lost && !r.unlinked && r.program.isEmpty() && machine_key(r) != machine
-			                   && (!offer || r.peer == m_chosen_peer)
-			           : r.self && machine_key(r) != machine)
+		QSet<QString> could;
+		for (const fzn_estate_row &r : m_rows) {
+			const bool chosen = m_chosen_peer.isEmpty() ? machine_key(r) == m_chosen_machine : r.peer == m_chosen_peer;
+
+			if (!(acting ? !r.self && !r.lost && !r.unlinked && r.program.isEmpty() && machine_key(r) != machine
+			             : r.self && machine_key(r) != machine))
+				continue;
+			could.insert(machine_key(r));
+			if (!offer || chosen)
 				offer = &r;
+		}
 		if (offer && acting) {
 			m_alone_peer = offer->peer;
 			m_alone->setText(tr("Only this device is in charge. Were it lost, no other could take it out or let a new one in. "
 			                    "Put %1 in charge too, and either can.")
 			                         .arg(machine_name(machine_key(*offer))));
+			/* AND THAT THE CHOICE IS THEIRS, where there is one. */
+			if (could.size() > 1)
+				m_alone->setText(m_alone->text() + QLatin1Char(' ') + tr("Or choose another machine in the list first."));
 			/* A `&` in the name shown, not read as the button's key mark. */
 			m_alone_put->setText(
 			        tr("Put %1 in charge").arg(machine_name(machine_key(*offer)).replace(QLatin1Char('&'), QStringLiteral("&&"))));
@@ -1001,7 +1021,13 @@ bool fzn_estate_tree::put_in_charge()
 
 void fzn_estate_tree::set_rows(const QList<fzn_estate_row> &rows)
 {
-	m_rows = rows;
+	/* ONE TAKEN OUT IS NO MACHINE OF THEIRS, sec 2198: the old router in the bin stood among them,
+	 * answering, and was offered as the second to put in charge. One lost here stays, as it is
+	 * found again or taken out from its row. */
+	m_rows.clear();
+	for (const fzn_estate_row &r : rows)
+		if (!r.out || r.lost || r.self)
+			m_rows.append(r);
 	/* BY THE NAME IT HAD: marked lost, what it set after the line is undone here, its name among
 	 * it, at the moment it must be told apart (fuzzypickles). The name last seen for it stands. */
 	for (fzn_estate_row &r : m_rows) {
@@ -1485,12 +1511,13 @@ QStringList fzn_estate_tree::others_in_charge(const fzn_estate_row *out) const
 	return names;
 }
 
-bool fzn_estate_tree::take_out(unsigned lower_to)
+bool fzn_estate_tree::take_out(unsigned lower_to, bool in_use)
 {
 	const fzn_estate_row *row = chosen_row();
 
-	if (!row || row->self || !row->lost || !m_can_ask)
+	if (!row || row->self || (!row->lost && !in_use) || !m_can_ask)
 		return false;
+	const bool lost = row->lost;
 	const QByteArray key = QByteArray::fromHex(row->peer.toLatin1());
 	if (key.size() != 32)
 		return false;
@@ -1498,7 +1525,7 @@ bool fzn_estate_tree::take_out(unsigned lower_to)
 	 * here from the rows shown, as the job's thread touches none. */
 	const QStringList others = others_in_charge(row);
 	const QString name = row->name.isEmpty() ? tr("The device %1").arg(row->peer.left(8)) : row->name;
-	return ask_node(chosen_target_key(), tr("It will not turn up"), chosen_peers(), [key, lower_to, others, name](fzn_gui_rpc *r) {
+	return ask_node(chosen_target_key(), lost ? tr("It will not turn up") : tr("I no longer use it"), chosen_peers(), [key, lower_to, others, name, lost](fzn_gui_rpc *r) {
 		fzn_estate_answer a;
 		size_t voted = 0, refused = 0, waiting = 0, wants = 0;
 		unsigned now = 0;
@@ -1509,7 +1536,7 @@ bool fzn_estate_tree::take_out(unsigned lower_to)
 			QString why = QString::fromUtf8(fzn_gui_rpc_silent(r)).trimmed();
 			if (!why.isEmpty() && !why.endsWith(QLatin1Char('.')))
 				why.append(QLatin1Char('.'));
-			a.words = tr("Not taken out: %1 It is refused on this device and no other.").arg(why);
+			a.words = lost ? tr("Not taken out: %1 It is refused on this device and no other.").arg(why) : tr("Not taken out: %1").arg(why);
 			return a;
 		}
 		QStringList said;
@@ -2119,8 +2146,8 @@ QStringList fzn_estate_tree::actions() const
 		words << tr("Show on a map");
 	if (row && !row->self)
 		words << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
-	if (row && row->lost)
-		words << tr("It will not turn up...");
+	if (row && !row->self)
+		words << (row->lost ? tr("It will not turn up...") : tr("I no longer use it..."));
 	for (const auto &a : m_actions)
 		words << a.first;
 	for (const asked_action &a : m_asked_actions)
@@ -2231,7 +2258,8 @@ QString fzn_estate_tree::why_not(const QString &text) const
 	/* A BUILT-IN WAITS while the row is being asked something (sec 2030), as a program's does. */
 	const QStringList built_in{ tr("Turn on"), tr("Turn off"), tr("Keep it up for an hour"), tr("Let it go"),
 		                    tr("Let it make this device ring again"),
-		                    tr("Make it ring"), tr("Stop it ringing"), tr("Make it ring all the same"), tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up...") };
+		                    tr("Make it ring"), tr("Stop it ringing"), tr("Make it ring all the same"), tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up..."),
+		                    tr("I no longer use it...") };
 	if (m_can_ask && built_in.contains(text) && asking())
 		return tr("Still waiting for its answer to %1").arg(m_jobs.value(chosen_target_key())->text);
 	for (int i = 0; i < m_actions.size(); i++)

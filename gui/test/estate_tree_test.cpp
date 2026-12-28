@@ -54,7 +54,11 @@ static int checks, failures;
 #define BACKUP_ROOT "dbdbdbdb00000000000000000000000000000000000000000000000000000004"
 #define DESK_M "1111111111111111"
 #define BACKUP_M "2222222222222222"
+#define NAS "dddddddddddddddd000000000000000000000000000000000000000000000005"
+#define NAS_M "3333333333333333"
 
+/* A THIRD MACHINE, and backup03 taken out of the estate (sec 2198). */
+static int nas_there, backup_out;
 static int silent, marked_lost;
 static char last_hold[128];
 /* BACKUP IN CHARGE, two of three needed (sec 1937): taking it out offers a lower k. */
@@ -126,6 +130,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 1 0 " SNURRA ",-,paired,9,-\n");
 	if (backup_gone && !strcmp(line, "list machine"))
 		return (size_t)snprintf(reply, cap, "ok 2 " DESK_M "," SELF " " DESK_M "," SNURRA "\n");
+	if (nas_there && !strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 " SNURRA ",-,paired,9,- " NAS ",-,paired,9,nas " BACKUP ",-,%s,9,backup03\n",
+		                        backup_out ? "out" : "paired");
+	if (nas_there && !strcmp(line, "list machine"))
+		return (size_t)snprintf(reply, cap, "ok 4 " DESK_M "," SELF " " DESK_M "," SNURRA " " NAS_M "," NAS " " BACKUP_M "," BACKUP "\n");
+	if (nas_there && !strcmp(line, "get setting host=" NAS " host/name"))
+		return (size_t)snprintf(reply, cap, "ok host nas\n");
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 " SNURRA ",-,paired,9,- " BACKUP ",192.0.2.3:4000,paired,9,backup03\n");
 	if (!strcmp(line, "list machine"))
@@ -338,6 +349,7 @@ int main(int argc, char **argv)
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
 
+
 	/* EVERY INPUT NAMED, the setting's words too before any is typed (fuzzypickles, 20261223T1420Z). */
 	for (QLineEdit *e : v.findChildren<QLineEdit *>())
 		CHECK(!e->accessibleName().isEmpty() && !e->objectName().isEmpty(), "an input of the machine list has no name");
@@ -474,7 +486,8 @@ int main(int argc, char **argv)
 					in_menu = v.status();
 			for (QAction *a : menu->actions()) {
 				shown.append(a->text());
-				if (a->text().startsWith(QStringLiteral("Lost or stolen")) || a->text() == want)
+				if ((a->text().startsWith(QStringLiteral("Lost or stolen")) && !want.startsWith(QStringLiteral("I no longer")))
+				    || a->text() == want)
 					return a;
 			}
 			return nullptr;
@@ -554,6 +567,27 @@ int main(int argc, char **argv)
 		CHECK(v.refresh() && v.alone_said().startsWith("Only this device is in charge.") && v.alone_said().contains("backup03")
 		              && v.alone_offered() == QStringLiteral(BACKUP),
 		      "one machine alone in charge, with another there, was not said with whom to put in charge");
+		CHECK(!v.alone_said().contains("choose another"), "with one that could be, another was said to be there to choose");
+		/* TWO THAT COULD BE: the one chosen is offered, at once. */
+		nas_there = 1;
+		CHECK(v.refresh() && v.alone_said().contains("Or choose another machine"), "that another could be chosen was not said");
+		v.choose(NAS_M);
+		CHECK(v.alone_offered() == QStringLiteral(NAS) && v.alone_said().contains("Put nas in charge"),
+		      qPrintable("the nas chosen, another was offered: " + v.alone_said()));
+		v.choose(BACKUP_M);
+		CHECK(v.alone_offered() == QStringLiteral(BACKUP), "backup03 chosen, another was offered");
+		/* ONE TAKEN OUT is no machine of theirs: not listed, nor offered to be put in charge. */
+		backup_out = 1;
+		CHECK(v.refresh() && v.lines().filter("nas").size() && !v.lines().filter("backup03").size() && v.alone_offered() == QStringLiteral(NAS),
+		      qPrintable("a machine taken out stood among them: " + v.lines().join(" / ") + " | " + v.alone_said()));
+		/* AND ONE MARKED LOST HERE stays, to be found again from its row. */
+		marked_lost = 1;
+		CHECK(v.refresh() && v.lines().filter("backup03").size() && v.alone_offered() == QStringLiteral(NAS), "one marked lost left the list");
+		marked_lost = 0;
+		backup_out = 0;
+		nas_there = 0;
+		CHECK(v.refresh(), "fixture: two machines again");
+		v.choose(BACKUP_M);
 		last_hold[0] = '\0';
 		CHECK(settle(v.put_in_charge()) && !strcmp(last_hold, "add root " BACKUP) && v.status().startsWith("backup03 is in charge too"),
 		      "the device offered was not put in charge by its key");
@@ -589,6 +623,17 @@ int main(int argc, char **argv)
 		lost_reply = nullptr;
 		only_backup_in_charge = 0;
 		CHECK(settle(v.mark_found()) && !marked_lost, "the machine was not found again");
+		/* AN OLD ONE, sec 2198: out without being called lost, asked first and on the yes only. */
+		want = QStringLiteral("I no longer use it...");
+		last_hold[0] = '\0';
+		in_menu.clear();
+		tree->customContextMenuRequested(at);
+		CHECK(!last_hold[0] && in_menu.startsWith("Take backup03 out for all your devices?") && in_menu.contains("what it did stays")
+		              && v.status() == QStringLiteral("Not taken out: nothing changed."),
+		      qPrintable("taking out an old machine was not asked in its own words: " + in_menu + " / " + v.status()));
+		CHECK(!v.take_out(), "a machine in use is taken out by what takes out a lost one");
+		CHECK(settle(v.take_out(0, true)) && !strcmp(last_hold, "revoke machine " BACKUP) && v.status().startsWith("Taken out:"),
+		      "an old machine is not taken out for every device");
 		fzn_menu_set_exec(nullptr);
 	}
 

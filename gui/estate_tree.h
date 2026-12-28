@@ -84,6 +84,7 @@ struct fzn_estate_row {
 	int alarms;        /* alarms standing on it */
 	QString worst;     /* the worst one's level word; empty for none */
 	bool lost = false; /* marked lost or stolen on this device (sec 1831) */
+	bool out = false; /* no machine of theirs any more: taken out, or lost here (sec 2198) */
 	bool beside = false; /* another here is on its machine by the word of both (sec 2194), and not by its own alone */
 	int keeps_place = -1; /* whether it keeps its position (sec 2190): 1, 0, or -1 where it says nothing */
 	int ring_refused = 0; /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED */
@@ -280,7 +281,8 @@ public:
 	 * user's, its standing with it, at the line it was marked at (sec 1869). For good.
 	 * `lower_to`, where not 0, asked beside it as how many of those in charge a change takes
 	 * from then on (sec 1937's offer). */
-	bool take_out(unsigned lower_to = 0);
+	/* One marked lost; or with `in_use`, one its person has no more use for (sec 2198). */
+	bool take_out(unsigned lower_to = 0, bool in_use = false);
 	/* THE LOWER k TO OFFER beside taking the chosen out, where it is in charge and losing one
 	 * more after it would leave nobody able to change who is: 0 for none. */
 	unsigned lower_offered() const;
