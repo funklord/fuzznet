@@ -241,6 +241,9 @@ typedef struct fzn_node_notes {
 	int asked_read, asked_fresh;
 	/* CONTACTS' OWN such, taken this minute. */
 	uint64_t items_since_ms;
+	/* THE STAMP AS THE LISTS CHANGED APART WERE LAST LOOKED AT (sec 2195), and
+	 * as it stood the time before. */
+	uint64_t join_seen, join_done;
 	unsigned items_taken;
 	/* The wall clock, in milliseconds. */
 	uint64_t (*now_ms)(void);
@@ -396,6 +399,10 @@ fzn_notes_err_t fzn_node_notes_index_stream(fzn_node_notes_t *n, fzn_node_notes_
  * does not; how many are left. */
 #define FZN_NODE_NOTES_ITEM_WAITING 0x80u
 #define FZN_NODE_NOTES_ASK_MAX 7960u
+/* A LIST CHANGED ON TWO OF THIS USER'S DEVICES APART, made one with what each did in it,
+ * where that can be known (sec 2195): to be asked now and then, and quick where nothing
+ * has moved. How many were written. */
+size_t fzn_node_notes_lists_joined(fzn_node_notes_t *n);
 int fzn_node_notes_ask_next(fzn_node_notes_t *n, size_t at, uint8_t key[FZN_PUBKEY_LEN], uint8_t sharer[FZN_PUBKEY_LEN],
                             uint8_t *request, size_t cap, size_t *request_len);
 int fzn_node_notes_asked(fzn_node_notes_t *n, const uint8_t key[FZN_PUBKEY_LEN], int taken, size_t hosts);

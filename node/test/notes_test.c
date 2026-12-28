@@ -95,6 +95,8 @@ static int stub_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in,
 static const fzn_hash_ops_t HASH = { stub_hash, NULL };
 
 static uint8_t SELF[FZN_PUBKEY_LEN], PEER[FZN_PUBKEY_LEN];
+/* A third, its key below SELF's. */
+static uint8_t LESSER[FZN_PUBKEY_LEN];
 
 static int toy_sign(void *ctx, uint8_t sig[FZN_SIG_LEN], const uint8_t *msg, size_t msg_len)
 {
@@ -114,6 +116,7 @@ static int toy_verify(void *ctx, const uint8_t pubkey[FZN_PUBKEY_LEN], const uin
 
 static fzn_sign_ops_t SIGN = { toy_verify, toy_sign, SELF };
 static fzn_sign_ops_t PEER_SIGN = { toy_verify, toy_sign, PEER };
+static fzn_sign_ops_t LESSER_SIGN = { toy_verify, toy_sign, LESSER };
 
 static uint64_t counter = 11;
 
@@ -1297,6 +1300,108 @@ static void test_paging(void)
 	              && at == from,
 	      "the next page starts where the last ended");
 	CHECK(ask("list note top 41") == FZN_REPLY_MALFORMED, "past the end is malformed");
+}
+
+/* ITEMS as `get note ID items` says them, `FLAGS,WORDS` with a space between, into a
+ * list's text. */
+static size_t items_of(const char *list, uint8_t *text, size_t cap)
+{
+	size_t used = 0;
+
+	while (*list) {
+		const size_t len = strcspn(list + 2, " ");
+
+		(void)fzn_note_item_put(text, cap, &used, (uint8_t)(list[0] - '0'), (const uint8_t *)list + 2, len);
+		list += 2u + len;
+		list += *list == ' ';
+	}
+	return used;
+}
+
+/* A LIST CHANGED ON TWO DEVICES APART, sec 2195: made one of both where that can be. */
+static void test_lists_joined(void)
+{
+	static const struct {
+		const char *here, *there, *want;
+		int joined;
+	} CASES[] = {
+		{ "set note %s item 0 check", "0,milk 1,eggs 0,bread 0,jam", "4 0 1,milk 1,eggs 0,bread 0,jam", 1 },
+		{ "remove item %s 1", "0,milk 0,eggs 1,bread", "2 0 0,milk 1,bread", 1 },
+		{ "add item %s jam", "0,milk 0,eggs 0,bread 1,jam", "4 0 0,milk 0,eggs 0,bread 1,jam", 1 },
+		{ "add item %s milk", "1,milk 0,eggs 0,bread", "4 0 1,milk 0,eggs 0,bread 0,milk", 1 },
+		/* ONE TOOK OUT what the other ticked, and one changed the title too. */
+		{ "remove item %s 2", "0,milk 0,eggs 1,bread", "2 0 0,milk 0,eggs", 0 },
+		{ "set note %s title other", "0,milk 0,eggs 1,bread", "3 0 0,milk 0,eggs 0,bread", 0 },
+	};
+	static fzn_notes_writer_t all[3];
+	static fzn_notes_received_t beside;
+	static fzn_persist_ops_t beside_ops;
+	static fzn_notes_store_t there;
+	static uint8_t record[FZN_RECORD_MAX_LEN], text[256];
+	uint8_t wrap[FZN_NOTE_WRAP_KEY_LEN];
+	char list[65], line[256];
+	uint8_t id[FZN_TREE_ID_LEN];
+	size_t c, turn;
+
+	setup(1);
+	notes.store.stamp = written_stamp;
+	memcpy(all[0].key, SELF, FZN_PUBKEY_LEN);
+	memcpy(all[1].key, PEER, FZN_PUBKEY_LEN);
+	memcpy(all[2].key, LESSER, FZN_PUBKEY_LEN);
+	notes.author.policy = fzn_notes_policy_writers(all, 3u);
+	CHECK(fzn_notes_received_ops(&beside, &OPS, &HASH, LESSER, &beside_ops) == FZN_NOTES_OK
+	              && fzn_notes_store_init(&there, &beside_ops, &HASH) == FZN_NOTES_OK,
+	      "fixture: the other device");
+	for (c = 0; c < 2u * (sizeof(CASES) / sizeof(CASES[0])); c++) {
+		static const char *const WORDS[] = { "milk", "eggs", "bread" };
+		const size_t which = c / 2u;
+		/* THE OTHER ONE'S TO DO, where its key is the greater. */
+		const int ours = !(c & 1u), joined = ours && CASES[which].joined;
+		fzn_notes_author_t other;
+		fzn_note_t with;
+		size_t len = 0;
+		int put = 0;
+
+		CHECK(ask("add list top food") == FZN_REPLY_OK, "fixture: a list");
+		take_id(list);
+		id_of(list, id);
+		for (turn = 0; turn < 3u; turn++) {
+			snprintf(line, sizeof(line), "add item %s %s", list, WORDS[turn]);
+			CHECK(ask(line) == FZN_REPLY_OK, "fixture: an item");
+		}
+		/* THE OTHER DEVICE HAS IT, and each changes it, not seeing the other's. */
+		CHECK(fzn_notes_get(&notes.store, id, SELF, record, sizeof(record), &len) == FZN_NOTES_OK
+		              && fzn_notes_put(&there, record, len, notes.author.policy, &SIGN, &put, NULL) == FZN_NOTES_OK
+		              && fzn_notes_wrap_get(&notes.store, id, wrap) == FZN_NOTES_OK
+		              && fzn_notes_wrap_put(&there, id, wrap) == FZN_NOTES_OK,
+		      "fixture: the list at the other device");
+		other = notes.author;
+		other.store = &there;
+		other.issuer = ours ? LESSER : PEER;
+		other.sign = ours ? &LESSER_SIGN : &PEER_SIGN;
+		memset(&with, 0, sizeof(with));
+		with.text = text;
+		with.text_len = items_of(CASES[which].there, text, sizeof(text));
+		CHECK(fzn_notes_edit(&other, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now_ms()) == FZN_NOTES_OK,
+		      "fixture: the other device's version");
+		snprintf(line, sizeof(line), CASES[which].here, list);
+		CHECK(ask(line) == FZN_REPLY_OK, "fixture: this device's version");
+		CHECK(fzn_notes_get(&there, id, other.issuer, record, sizeof(record), &len) == FZN_NOTES_OK
+		              && fzn_notes_put(&notes.store, record, len, notes.author.policy, other.sign, &put, NULL) == FZN_NOTES_OK,
+		      "fixture: the other's comes here");
+		snprintf(line, sizeof(line), "get note %s", list);
+		CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 "), "fixture: two versions");
+		(void)fzn_node_notes_lists_joined(&notes);
+		CHECK(fzn_node_notes_lists_joined(&notes) == (joined ? 1u : 0u), "how many lists were made one was not so");
+		CHECK(ask(line) == FZN_REPLY_OK && has(joined ? " 1 0 " : " 1 1 "), "whether the list is one now was not so");
+		snprintf(line, sizeof(line), "get note %s items", list);
+		CHECK(!ours || (ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), CASES[which].want)),
+		      "the list was not what both did");
+		CHECK(fzn_node_notes_lists_joined(&notes) == 0u && fzn_node_notes_lists_joined(&notes) == 0u,
+		      "a list made one was made again");
+		snprintf(line, sizeof(line), "set note %s keep", list);
+		CHECK(joined || ask(line) == FZN_REPLY_OK, "fixture: the rest settled by hand");
+	}
 }
 
 /* sec 940: pages come from a list kept, and say what a list worked out afresh would.
@@ -6385,6 +6490,7 @@ int main(void)
 {
 	memset(SELF, 0x51, sizeof(SELF));
 	memset(PEER, 0x9e, sizeof(PEER));
+	memset(LESSER, 0x21, sizeof(LESSER));
 	/* A FLOATING TIME READ IN UTC wherever this runs: unset, TZ is the
 	 * system's zone now (sec 1689). */
 	setenv("TZ", "UTC", 1);
@@ -6412,6 +6518,7 @@ int main(void)
 	test_import_vcard();
 	test_checklist();
 	test_pages_kept();
+	test_lists_joined();
 	test_collecting_texts();
 	test_a_collection_reads_once();
 	test_history();

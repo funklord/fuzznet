@@ -73344,7 +73344,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	 * or not -- a second loop for a host with nothing to pull had drifted
 	 * from this one and never wrote a value held to its window. */
 	{
-		uint64_t next_pull = 0, last_fresh_round = 0, round_now = 0, round_began_ms = 0;
+		uint64_t joined_next = 0, next_pull = 0, last_fresh_round = 0, round_now = 0, round_began_ms = 0;
 		/* THE ROUND'S PERIOD, FZND_PULL_EVERY, or sec 692's bench's in a test
 		 * build. */
 		const uint64_t pull_every = FZN_TUNE("PULL_EVERY", FZND_PULL_EVERY, 86400u);
@@ -74060,6 +74060,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				own_way_offered(own_way_tend());
 				shares_told();
 				list_asks_sent();
+				/* AND A LIST TICKED ON TWO OF THIS USER'S DEVICES APART, made one. */
+				if (notes_on && now >= joined_next) {
+					const size_t joined = fzn_node_notes_lists_joined(&node_notes);
+
+					joined_next = now + 1u;
+					if (joined)
+						say(FZN_ENTRY_INFO, "notes/joined", "%zu list(s) changed on two devices apart made one", joined);
+				}
 				say_hello(pulls, npulls, state.udp_fd, now);
 				metric_log_legs(now);
 				grants_of_the_gone(now);

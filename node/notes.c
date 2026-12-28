@@ -3633,6 +3633,322 @@ static size_t rewrite_items(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LE
 	return set_text(n, id, fresh_buf, used, reply, cap);
 }
 
+/* ---- a list changed on two devices apart, joined, sec 2195 -----------------------------
+ *
+ * TICKED IN THE SHOP WHILE AN ITEM WAS ADDED AT HOME: two versions, each with half of what
+ * was done, and a person asked to choose one. Where both were written over one version
+ * held here, what each changed in it is known, so the list is written once more with all
+ * of it. BY ONE DEVICE, the one whose key is the greatest among those that wrote the
+ * versions: two joining at once would be two versions again. Left to the person where
+ * anything but the items differs, or one took out an item the other ticked. */
+#define JOIN_CLAIMS 4u
+#define JOIN_VERSIONS 256u
+
+struct join_version {
+	uint8_t record[FZN_RECORD_MAX_LEN];
+	uint8_t name[FZN_NOTE_BASE_LEN];
+	fzn_tree_node_t node;
+	fzn_note_meta_t meta;
+	const uint8_t *writer;
+	uint64_t seq;
+};
+
+struct join {
+	fzn_node_notes_t *n;
+	const uint8_t *id;
+	struct join_version *at;
+	size_t count, room;
+};
+
+static void join_take(struct join *j, const uint8_t *bytes, size_t len)
+{
+	struct join_version *v;
+	uint8_t hash[FZN_PUBKEY_LEN];
+	fzn_record_t rec;
+
+	if (j->count == j->room || len > sizeof(v->record))
+		return;
+	v = &j->at[j->count];
+	memcpy(v->record, bytes, len);
+	if (fzn_record_open(v->record, len, &rec) != FZN_RECORD_OK || fzn_record_kind(rec) != FZN_NOTE_KIND
+	    || fzn_tree_open(rec, &v->node) != FZN_TREE_OK
+	    || fzn_note_meta_open(v->node.content_type, v->node.content, v->node.content_len, &v->meta) != FZN_NOTE_OK
+	    || !j->n->store.hash->hash(j->n->store.hash->ctx, hash, sizeof(hash), v->record, len))
+		return;
+	memcpy(v->name, hash, sizeof(v->name));
+	v->writer = fzn_record_issuer(rec);
+	v->seq = fzn_record_seq(rec);
+	j->count++;
+}
+
+static void join_past(void *ctx, const uint8_t row[FZN_PUBKEY_LEN], fzn_record_t record)
+{
+	struct join *j = ctx;
+	static uint8_t bytes[FZN_RECORD_MAX_LEN];
+	size_t len = 0;
+
+	if (memcmp(fzn_record_subject(record), j->id, FZN_TREE_ID_LEN) == 0
+	    && fzn_notes_history_get(&j->n->store, row, bytes, sizeof(bytes), &len) == FZN_NOTES_OK)
+		join_take(j, bytes, len);
+}
+
+/* WHETHER `of` WAS WRITTEN OVER `v`: it names it, or one writer wrote both. */
+static int join_over(const struct join_version *of, const struct join_version *v)
+{
+	size_t i;
+
+	if (memcmp(of->writer, v->writer, FZN_PUBKEY_LEN) == 0)
+		return of->seq > v->seq;
+	for (i = 0; i < of->meta.base_count; i++)
+		if (memcmp(of->meta.bases[i], v->name, FZN_NOTE_BASE_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* THE NEWEST VERSION all of the first `claims` were written over, or `count` for none, or
+ * for two of which neither was written over the other. */
+static size_t join_base(const struct join *j, size_t claims)
+{
+	static uint8_t under[JOIN_CLAIMS][JOIN_VERSIONS + JOIN_CLAIMS];
+	size_t c, i, k, found = j->count, tops = 0;
+	int more;
+
+	memset(under, 0, sizeof(under));
+	for (c = 0; c < claims; c++) {
+		under[c][c] = 1u;
+		do {
+			more = 0;
+			for (i = 0; i < j->count; i++)
+				for (k = 0; k < j->count && !under[c][i]; k++)
+					if (under[c][k] && join_over(&j->at[k], &j->at[i]))
+						more = under[c][i] = 1u;
+		} while (more);
+	}
+	for (i = claims; i < j->count; i++) {
+		for (c = 0; c < claims && under[c][i]; c++)
+			;
+		if (c < claims)
+			continue;
+		for (k = claims; k < j->count; k++) {
+			for (c = 0; c < claims && under[c][k]; c++)
+				;
+			if (c == claims && k != i && join_over(&j->at[k], &j->at[i]))
+				break;
+		}
+		if (k < j->count)
+			continue;
+		found = i;
+		tops++;
+	}
+	return tops == 1u ? found : j->count;
+}
+
+struct join_text {
+	uint8_t *items;
+	size_t len;
+};
+
+/* THE `nth` ITEM CALLED `words`: 1 with its flags. */
+static int join_item(const struct join_text *t, const uint8_t *words, size_t words_len, size_t nth, uint8_t *flags)
+{
+	fzn_note_item_t item;
+	size_t cursor = 0;
+
+	while (next_item(t->items, t->len, &cursor, &item) == FZN_NOTE_OK)
+		if (item.text_len == words_len && !memcmp(item.text, words, words_len) && !nth--) {
+			*flags = item.flags;
+			return 1;
+		}
+	return 0;
+}
+
+/* HOW MANY ITEMS BEFORE `at` ARE CALLED `words`. */
+static size_t join_nth(const struct join_text *t, size_t at, const uint8_t *words, size_t words_len)
+{
+	fzn_note_item_t item;
+	size_t cursor = 0, n = 0;
+
+	while (cursor < at && next_item(t->items, t->len, &cursor, &item) == FZN_NOTE_OK)
+		if (cursor <= at && item.text_len == words_len && !memcmp(item.text, words, words_len))
+			n++;
+	return n;
+}
+
+/* `t[0]` to `t[claims - 1]`, each made from `t[claims]`, as one, into `fresh_buf`: 0 where
+ * they do not go together. */
+static int join_items(const struct join_text *t, size_t claims, size_t *used)
+{
+	const struct join_text *const base = &t[claims];
+	fzn_note_item_t item;
+	size_t c, k, at, cursor;
+
+	*used = 0;
+	/* WHAT ONE TOOK OUT AND ANOTHER TICKED is nobody's to decide here. */
+	for (cursor = at = 0; next_item(base->items, base->len, &cursor, &item) == FZN_NOTE_OK; at = cursor) {
+		const size_t nth = join_nth(base, at, item.text, item.text_len);
+		uint8_t flags = 0;
+		int gone = 0, moved = 0;
+
+		for (c = 0; c < claims; c++)
+			if (!join_item(&t[c], item.text, item.text_len, nth, &flags))
+				gone = 1;
+			else if (flags != item.flags)
+				moved = 1;
+		if (gone && moved)
+			return 0;
+	}
+	for (c = 0; c < claims; c++)
+		for (cursor = at = 0; next_item(t[c].items, t[c].len, &cursor, &item) == FZN_NOTE_OK; at = cursor) {
+			const size_t nth = join_nth(&t[c], at, item.text, item.text_len);
+			uint8_t was = 0, flags = 0, now_is = item.flags;
+			const int old = join_item(base, item.text, item.text_len, nth, &was);
+			int skip = 0;
+
+			for (k = 0; k < claims; k++) {
+				const int has = join_item(&t[k], item.text, item.text_len, nth, &flags);
+
+				if (k == c)
+					continue;
+				/* OF THE BASE, and out of one of them; or put down
+				 * already from one before. */
+				if ((old && !has) || (has && k < c))
+					skip = 1;
+				if (has && (old ? flags != was : flags != 0u))
+					now_is = flags;
+			}
+			if (!skip
+			    && fzn_note_item_put(fresh_buf, sizeof(fresh_buf), used, now_is, item.text, item.text_len) != FZN_NOTE_OK)
+				return 0;
+		}
+	return 1;
+}
+
+static int same_bytes(const uint8_t *a, size_t a_len, const uint8_t *b, size_t b_len)
+{
+	return a_len == b_len && (!a_len || !memcmp(a, b, a_len));
+}
+
+/* THE LIST `id`'s versions made one. 1 where it was written. */
+static int join_list(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN])
+{
+	static char said[64];
+	static uint8_t bytes[FZN_RECORD_MAX_LEN], first[FZN_NOTE_TITLE_MAX + FZN_NOTE_LABELS_MAX];
+	uint8_t writers[JOIN_CLAIMS][FZN_PUBKEY_LEN];
+	struct join_text t[JOIN_CLAIMS + 1u];
+	struct join j;
+	size_t claims = 0, i, base, used = 0, title_len = 0, labels_len = 0;
+	int ok = 1, greatest = 1, mine = 0;
+	fzn_note_meta_t meta;
+	fzn_note_t note;
+
+	memset(t, 0, sizeof(t));
+	memset(&j, 0, sizeof(j));
+	j.n = n;
+	j.id = id;
+	j.room = JOIN_VERSIONS + JOIN_CLAIMS;
+	/* THE VERSIONS SHOWN, first; and is it for this host to do? */
+	for (i = 0; i < view->count; i++) {
+		const int cmp = memcmp(view->writers[i], n->author.issuer, FZN_PUBKEY_LEN);
+
+		if (memcmp(view->nodes[i].id, id, FZN_TREE_ID_LEN) != 0)
+			continue;
+		if (claims == JOIN_CLAIMS || view->nodes[i].content_type != FZN_NOTE_TYPE_LIST)
+			return 0;
+		memcpy(writers[claims++], view->writers[i], FZN_PUBKEY_LEN);
+		greatest &= cmp <= 0;
+		mine |= cmp == 0;
+	}
+	if (claims < 2u || !greatest || !mine || !(j.at = calloc(j.room, sizeof(*j.at))))
+		return 0;
+	for (i = 0; i < claims; i++) {
+		size_t len = 0;
+
+		if (fzn_notes_get(&n->store, id, writers[i], bytes, sizeof(bytes), &len) == FZN_NOTES_OK)
+			join_take(&j, bytes, len);
+	}
+	ok = j.count == claims;
+	/* THEN WHAT THEY WERE WRITTEN OVER: another writer's claim not shown, and the
+	 * versions kept. */
+	for (i = 0; ok && i < n->author.policy.admitted_count; i++) {
+		const uint8_t *const who = n->author.policy.admitted[i].key;
+		size_t len = 0, k;
+
+		for (k = 0; k < claims && memcmp(j.at[k].writer, who, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k == claims && fzn_notes_get(&n->store, id, who, bytes, sizeof(bytes), &len) == FZN_NOTES_OK)
+			join_take(&j, bytes, len);
+	}
+	ok = ok && fzn_notes_history_each(&n->store, join_past, &j) == FZN_NOTES_OK;
+	base = ok ? join_base(&j, claims) : j.count;
+	ok = ok && base < j.count && j.at[base].node.content_type == FZN_NOTE_TYPE_LIST;
+	for (i = 0; ok && i <= claims; i++) {
+		const struct join_version *const v = &j.at[i < claims ? i : base];
+
+		ok = read_note(n, &n->store, &v->node, &meta, &note) == FZN_NOTES_OK && (t[i].items = malloc(note.text_len + 1u)) != NULL;
+		if (!ok)
+			break;
+		if (note.text_len)
+			memcpy(t[i].items, note.text, note.text_len);
+		t[i].len = note.text_len;
+		/* ANYTHING ELSE CHANGED in one of them is for the person. */
+		if (!i) {
+			title_len = note.title_len;
+			labels_len = note.labels_len;
+			if (title_len + labels_len > sizeof(first))
+				ok = 0;
+			if (ok && title_len)
+				memcpy(first, note.title, title_len);
+			if (ok && labels_len)
+				memcpy(first + title_len, note.labels, labels_len);
+		} else if (i < claims) {
+			ok = same_bytes(first, title_len, note.title, note.title_len)
+			     && same_bytes(first + title_len, labels_len, note.labels, note.labels_len)
+			     && meta.flags == j.at[0].meta.flags && meta.colour == j.at[0].meta.colour
+			     && !memcmp(v->node.parent, j.at[0].node.parent, FZN_TREE_ID_LEN);
+		}
+	}
+	ok = ok && !(j.at[0].meta.flags & FZN_NOTE_FLAG_TRASHED) && join_items(t, claims, &used);
+	if (ok)
+		ok = set_text(n, id, fresh_buf, used, said, sizeof(said)) >= 2u && !memcmp(said, "ok", 2u);
+	for (i = 0; i <= claims; i++)
+		free(t[i].items);
+	free(j.at);
+	return ok;
+}
+
+size_t fzn_node_notes_lists_joined(fzn_node_notes_t *n)
+{
+	uint8_t (*ids)[FZN_TREE_ID_LEN];
+	size_t i, count, done = 0;
+	uint64_t stamp;
+
+	if (!n || !n->store.ops || !n->store.stamp)
+		return 0;
+	/* ONCE A CHANGE HAS SETTLED: thousands arriving are looked at when they are in. */
+	stamp = n->store.stamp(n->store.stamp_ctx);
+	if (stamp != n->join_seen) {
+		n->join_seen = stamp;
+		return 0;
+	}
+	if (stamp == n->join_done)
+		return 0;
+	n->join_done = stamp;
+	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK)
+		return 0;
+	(void)is_disputed(n->author.issuer);
+	count = disputed.n;
+	if (!count || !(ids = malloc(count * sizeof(*ids))))
+		return 0;
+	memcpy(ids, disputed.ids, count * sizeof(*ids));
+	for (i = 0; i < count; i++)
+		if (fzn_notes_view_load(&n->store, view) == FZN_NOTES_OK && join_list(n, ids[i]))
+			done++;
+	free(ids);
+	if (done)
+		n->fresh = 1;
+	return done;
+}
+
 static int parse_index(const uint8_t *w, size_t w_len, size_t *out)
 {
 	size_t i, v = 0;
