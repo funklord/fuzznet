@@ -225,6 +225,12 @@ fzn_udp_err_t fzn_udp_send_marked(int fd, const fzn_udp_addr_t *to, const uint8_
 	if (len > FZN_UDP_DATAGRAM_MAX)
 		return FZN_UDP_ERR_OVERSIZED;
 #ifdef FZN_TEST_FAULTS
+	/* NO WAY OUT, as with the wifi off: the call says so, where a datagram
+	 * lost says nothing. */
+	if (FZN_FAULT_REFUSE("udp.send")) {
+		errno = ENETUNREACH;
+		return FZN_UDP_ERR_SYSTEM;
+	}
 	switch (FZN_FAULT_DATAGRAM(port_to(to))) {
 	case FZN_FAULT_DROP:
 		return FZN_UDP_OK;

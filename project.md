@@ -108363,6 +108363,9 @@ never from within the send. No step knows of it.
 - **A host from before this** answers in words: each question goes alone, in the same talk, and it is
   sent no opening for 32 rounds, as with the sums (sec 2075). No level (sec 2167) is needed.
 - The parts are judged, admitted and let go under load one by one, as the messages they are.
+- **One that could not be sent at all** gives back the place its clock's question holds, of 64: with
+  the wifi off for some minutes every place was held for good, and no peer's clock was asked again
+  until the program was started anew (`live_round_opening` f, a send refused at `udp.send`).
 
 **Sums as long as one bucket** (`fzn_buckets_even`): as many buckets as make the sums and one bucket's
 items the same bytes, so a position that differs costs by the square root of what is held: at 4000

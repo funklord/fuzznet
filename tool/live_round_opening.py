@@ -18,6 +18,8 @@ Six stores over loopback: R a root and five members joined to it, rounds of
     e  and so is one held at two ways, loopback and this machine's own address:
        heard once a round neither would be live beside the other. Skipped where
        the machine has no address of its own
+    f  a host with no way out for some rounds, every send of it refused, asks its
+       peers' clocks again once there is one
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses:
 one deadline, each daemon in its own process group, and every daemon checked
@@ -252,7 +254,7 @@ def main(argv):
 				os.kill(started["m0"].proc.pid, signal.SIGSTOP)
 				try:
 					up("m4")
-					time.sleep(ROUND_S)
+					wait("e: m4, started anew, had no round", lambda: "a round's end, " in started["m4"].log(), 60.0)
 				finally:
 					os.kill(started["m0"].proc.pid, signal.SIGCONT)
 				both = "hello to %s at a way held besides" % keys["m4"][:8]
@@ -269,6 +271,27 @@ def main(argv):
 					             "in each it is asked in" % (said, rounds))
 				print("livecheck: e: a sibling held at two ways was said hello to at both at every hello, %d in %d rounds"
 				      % (said, rounds))
+			# f: NO WAY OUT, as with the wifi off: every send of m1's fails, round after round, and
+			# with the way back it asks its peers' clocks as before. Eight places to ask in, not 64.
+			refuse = os.path.join(scratch, "refuse")
+			started["m1"].stop()
+			up("m1", {"FZN_TUNE_TIME_ASKS": "8", "FZN_TUNE_TIME_ASK_EVERY_S": "1", "FZN_FAULT_REFUSE_FILE": refuse})
+			opened = lambda log: len(OPENING_RE.findall(log))
+			wait("f: m1 opened no round", lambda: opened(started["m1"].log()) >= 4, 120.0)
+			with open(refuse, "w") as f:
+				f.write("udp.send\n")
+			mark = len(started["m1"].log())
+			wait("f: m1's rounds with no way out did not come",
+			     lambda: started["m1"].log()[mark:].count("a round's end, ") >= 6, 120.0)
+			os.unlink(refuse)
+			# A ROUND LET GO: the one under way began with no way out.
+			wait("f: with the way back m1 opened no round", lambda: opened(started["m1"].log()[mark:]) >= 2, 60.0)
+			mark = len(started["m1"].log())
+			wait("f: m1's rounds after it did not come", lambda: opened(started["m1"].log()[mark:]) >= 6, 60.0)
+			full = started["m1"].log()[mark:].count("questions about clocks are out")
+			if full:
+				raise failed("f: with the way back m1 found every place to ask a clock in taken, %d time(s) in 6 openings" % full)
+			print("livecheck: f: a host whose network was off for six rounds asks its peers' clocks again")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

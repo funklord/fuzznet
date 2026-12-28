@@ -41417,6 +41417,13 @@ SABOTAGES = [
 		"in an estate of more siblings than a turn, a sibling's two ways are never live beside each other, and the slow one is kept; live_round_opening e -- sec 2174",
 	),
 	(
+		"opening-unsent-keeps-its-clock",
+		"node/daemon.c",
+		"\t\topening_time_over(&opening_peers[i], NULL, 0u);\n\t\tfzn_opening_end(&opening_peers[i].o);\n",
+		"\t\tfzn_opening_end(&opening_peers[i].o);\n",
+		"a host with its network off for some minutes asks no peer's clock again until it is started anew; live_round_opening f -- sec 2174",
+	),
+	(
 		"way-in-use-never-doubted",
 		"node/daemon.c",
 		"\t\tdoubt = way_in_doubt(&pt->caller.node, &alt.remote, &slower) && !leg_over_budget(used) && !leg_over_budget(leg);\n",

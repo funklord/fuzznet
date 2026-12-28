@@ -10077,7 +10077,7 @@ static int journal_push_begin(struct journal_talk *jt, uint8_t *request, size_t 
 }
 
 /* HOW OLD A PEER'S CLOCK MAY BE before it is asked again. */
-#define TIME_ASK_EVERY 60u
+#define TIME_ASK_EVERY FZN_TUNE("TIME_ASK_EVERY_S", 60u, 3600u)
 
 /* ---- A ROUND'S OPENING, sec 2174 (`node/opening.h`) ------------------------
  *
@@ -10143,13 +10143,18 @@ static size_t time_ask_row(const struct pull_target *pt, int estate, int target,
                            size_t *len);
 static void time_answered(void *ctx, const uint8_t *reply, size_t reply_len);
 static int time_ask_one(struct pull_target *pt, int estate, int target, uint64_t now);
+static void opening_time_over(struct opening_peer *peer, const uint8_t *reply, size_t reply_len);
 
+/* THE CLOCK'S PLACE WITH THEM: one never sent, as with no way out of this host, is
+ * neither answered nor said unanswered, and 64 of those left no clock asked again. */
 static void openings_end(void)
 {
 	size_t i;
 
-	for (i = 0; i < n_opening_peers; i++)
+	for (i = 0; i < n_opening_peers; i++) {
+		opening_time_over(&opening_peers[i], NULL, 0u);
 		fzn_opening_end(&opening_peers[i].o);
+	}
 	n_opening_peers = 0;
 }
 
@@ -10811,11 +10816,17 @@ static size_t time_ask_row(const struct pull_target *pt, int estate, int target,
                            size_t *len)
 {
 	const fzn_random_ops_t *rng = pt->caller.rng;
+	const size_t places = FZN_TUNE("TIME_ASKS", FZN_NODE_ASKS_MAX, FZN_NODE_ASKS_MAX);
 	size_t i;
 
-	for (i = 0; i < FZN_NODE_ASKS_MAX && time_asks[i].used; i++)
+	for (i = 0; i < places && time_asks[i].used; i++)
 		;
-	if (i == FZN_NODE_ASKS_MAX || !rng || !rng->fill(rng->ctx, time_asks[i].nonce, sizeof(time_asks[i].nonce))
+	if (i >= places) {
+		say(FZN_ENTRY_DEBUG, "node/clock", "the clock of %s was not asked: all %zu questions about clocks are out", pt->host,
+		    places);
+		return 0;
+	}
+	if (!rng || !rng->fill(rng->ctx, time_asks[i].nonce, sizeof(time_asks[i].nonce))
 	    || !(*len = fzn_node_time_ask(time_asks[i].nonce, ask, FZN_NODE_TIME_ASK_LEN)))
 		return 0;
 	memcpy(time_asks[i].peer, pt->pairing.node, FZN_PUBKEY_LEN);
