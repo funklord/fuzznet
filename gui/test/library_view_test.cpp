@@ -781,6 +781,31 @@ int main(int argc, char **argv)
 		fzn_menu_set_exec(nullptr);
 		CHECK(v.offered() == "Share song.ogg with every contact?",
 		      "the file offered to share was the one chosen while the menu was open");
+		/* THE VIEW GONE WHILE ITS MENU STOOD, as its page's host may close it
+		 * from a poll: nothing shared, and the program goes on (sec 2182). */
+		{
+			auto *gone = new fzn_library_view(node, nullptr);
+			QPushButton *its = nullptr;
+
+			(void)gone->refresh();
+			settle(*gone);
+			gone->select(1);
+			for (QPushButton *b : gone->findChildren<QPushButton *>())
+				if (share && b->text() == share->text())
+					its = b;
+			fzn_menu_set_exec([&gone](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				QAction *any = menu->actions().value(0);
+
+				delete gone;
+				gone = nullptr;
+				return any;
+			});
+			last[0] = '\0';
+			if (its)
+				its->click();
+			fzn_menu_set_exec(nullptr);
+			CHECK(its && !gone && !strstr(last, "add share"), "the library closed under its menu, a file was shared all the same");
+		}
 		v.select(0);
 		v.select(1);
 	}

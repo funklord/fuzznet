@@ -3076,6 +3076,71 @@ int main(int argc, char **argv)
 		      "a line taken back can be copied or sent on");
 	}
 
+	/* THE CONVERSATION GONE WHILE A MENU OF ITS STOOD (sec 2182), as a program
+	 * that closes its window from another event does: React's, a line's, Forward's,
+	 * and the choice between a photo and a file. Nothing is sent, and the program
+	 * goes on. */
+	for (int which = 0; which < 4; which++) {
+		static fzn_conversation_view *gone;
+		static int menus;
+		QPushButton *react = nullptr, *file = nullptr;
+
+		forwarding = 1;
+		menus = 0;
+		gone = new fzn_conversation_view(node, nullptr);
+		gone->on_take_photo([](std::function<void(const QString &)>) {});
+		CHECK(gone->open("gil") && gone->line_actions(0).contains("Forward"), "fixture: a conversation");
+		gone->select_line(0);
+		QListWidget *lines = gone->findChild<QListWidget *>();
+		for (QPushButton *b : gone->findChildren<QPushButton *>()) {
+			if (b->text() == "React")
+				react = b;
+			if (b->text() == "Send a file" || b->accessibleName() == "Send a file")
+				file = b;
+		}
+		CHECK(react && file && lines && lines->item(0), "fixture: its buttons");
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			QAction *any = menu->actions().value(0);
+
+			menus++;
+			delete gone;
+			gone = nullptr;
+			return any;
+		});
+		last_add[0] = '\0';
+		if (which == 0 && react)
+			react->click();
+		else if (which == 1 && file)
+			file->click();
+		else if (which == 2)
+			CHECK(!gone->line_act(0, "Forward"), "a line was sent on from a view that is gone");
+		else if (lines)
+			lines->customContextMenuRequested(lines->visualItemRect(lines->item(0)).center());
+		fzn_menu_set_exec(nullptr);
+		CHECK(!gone && menus == 1 && !last_add[0], "closed under its menu, a conversation sent something, or opened none");
+		delete gone;
+		gone = nullptr;
+		forwarding = 0;
+	}
+
+	/* AND GONE WHILE ITS FILE DIALOG STOOD, for a file not here yet: it is
+	 * not asked for, by nobody. */
+	{
+		static fzn_conversation_view *gone;
+
+		file_partial = 1;
+		gone = new fzn_conversation_view(node, nullptr);
+		CHECK(gone->open("dan"), "fixture: a file, not here yet");
+		QTimer::singleShot(300, []() {
+			delete gone;
+			gone = nullptr;
+		});
+		last_file[0] = '\0';
+		CHECK(!gone->open_line(0, QString()) && !gone && strncmp(last_file, "fetch file ", 11),
+		      "a file was asked for by a conversation closed under its dialog");
+		file_partial = 0;
+	}
+
 	/* A PICTURE SEEN, sec 1767. */
 	{
 		QImage beach(1600, 1200, QImage::Format_RGB32);

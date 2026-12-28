@@ -1308,6 +1308,26 @@ int main(int argc, char **argv)
 	      "grants unread were offered as none, or not said");
 	grants_unread = 0;
 
+	/* THE LIST GONE WHILE A ROW'S MENU STOOD: nothing done, and the program
+	 * goes on (sec 2182). */
+	{
+		auto *gone = new fzn_conversations_view(node, nullptr);
+		QTreeWidget *rows = gone->findChild<QTreeWidget *>();
+
+		CHECK(rows && gone->refresh() && rows->topLevelItem(0) && rows->topLevelItem(0)->child(0), "fixture: a list");
+		rows->setCurrentItem(rows->topLevelItem(0)->child(0));
+		fzn_menu_set_exec([&gone](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			QAction *any = menu->actions().value(0);
+
+			delete gone;
+			gone = nullptr;
+			return any;
+		});
+		gone->show_chosen_menu(QPoint(0, 0));
+		fzn_menu_set_exec(nullptr);
+		CHECK(!gone, "the row's menu was not opened");
+	}
+
 	/* A ROW'S MENU ON A PHONE, sec 2159: with everything in it, bob's and the
 	 * family's each fit 320 by 460, every entry `actions` gives once in it, what is
 	 * chosen seldom under More, and who is in the group under its own. */

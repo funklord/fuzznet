@@ -8891,6 +8891,25 @@ style: $(OBJS)
 	else \
 		echo "style: $$n gui source(s) open every menu through fzn_menu_exec"; \
 	fi
+	@# AND NO MENU ON THE STACK IS A WINDOW'S CHILD, sec 2182: the window
+	@# may go while it stands, and takes it along, and its function's end
+	@# then deletes it again. A submenu, declared after its menu, may be
+	@# that menu's.
+	@n=0; bare=; \
+	for f in $(wildcard gui/*.cpp gui/*.h); do \
+		n=$$((n + 1)); \
+		if grep -nE '^[[:space:]]*QMenu [a-z_]+\([^)]' "$$f" | grep -q .; then \
+			bare="$$bare $$f"; \
+		fi; \
+	done; \
+	if [ "$$n" -eq 0 ]; then \
+		echo "style: no gui sources to check for a menu with a parent"; exit 1; \
+	elif [ -n "$$bare" ]; then \
+		echo "style: a menu on the stack with a parent, which aborts the program where the parent goes first, in:$$bare"; \
+		exit 1; \
+	else \
+		echo "style: $$n gui source(s) make no menu on the stack with a parent"; \
+	fi
 	@# AND NO DIALOG OF QT'S, sec 1515: a QInputDialog or QMessageBox is a
 	@# second top-level window, the same abort under TalkBack as a menu. A
 	@# view asks inline -- a line under its list, a press again to confirm.

@@ -907,7 +907,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * itself, past fzn_menu_exec, the abort under TalkBack that
 	 * menu_exec.h exists for (fuzzypickles, inbox 20261127T0950Z). */
 	connect(m_react, &QPushButton::clicked, [this]() {
-		QMenu menu(m_react);
+		QMenu menu;
 		for (const QString &r : reactions())
 			menu.addAction(r)->setData(r);
 		/* THE LINE CHOSEN AS IT WAS PRESSED, and its conversation still. */
@@ -1211,7 +1211,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			send_file(QString());
 			return;
 		}
-		QMenu menu(m_send_file);
+		QMenu menu;
 		QAction *photo = menu.addAction(tr("Take a photo"));
 		menu.addAction(tr("Choose a file"));
 		const QByteArray in = open_who();
@@ -3523,7 +3523,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return true;
 	}
 	if (action == tr("Forward")) {
-		QMenu menu(m_lines);
+		QMenu menu;
 		QHash<QString, QByteArray> keys;
 		for (const QString &to : forward_to(&keys))
 			menu.addAction(fzn_conversation_name(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
@@ -3695,9 +3695,13 @@ bool fzn_conversation_view::open_line(int row, const QString &save_path)
 	 * lands (sec 1526) -- the person was told to come back and tap again
 	 * (fuzzypickles' 0950Z item 4). */
 	QString where = save_path;
+	QPointer<fzn_conversation_view> here(this);
 	if (where.isEmpty())
 		where = QFileDialog::getSaveFileName(this, tr("Save the file when it arrives"),
 		                                     QString::fromUtf8(ref.mid(72)));
+	/* CLOSED UNDER THE DIALOG, which says no place then: fetched for nobody. */
+	if (!here)
+		return false;
 	return where.isEmpty() ? fetch() : save_file(ref, where);
 }
 
@@ -4548,7 +4552,7 @@ bool fzn_conversation_view::open_line_menu(const QPoint &at)
 	const QStringList actions = line_actions(row);
 	if (actions.isEmpty())
 		return false;
-	QMenu menu(m_lines), *react = nullptr;
+	QMenu menu, *react = nullptr;
 	/* THE REACTIONS UNDER ONE ENTRY, each by itself there: seven rows of the menu
 	 * on a phone, whose height the acts need. */
 	for (const QString &a : actions) {

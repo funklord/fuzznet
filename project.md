@@ -110146,6 +110146,13 @@ sees; a window shown alone goes on being seen behind it.
 - Both pictures at once, above. The last choice offered first: a press too many shows the wrong
   window.
 
+**A window gone while its menu stands.** A menu runs the event loop, and a program may close the
+window in it. The bar's was on the stack and the bar's child, so it was deleted twice and the
+program aborted; so were nine more in four views. A menu has no parent now, `fzn_menu_exec` gives
+nothing back where the widget it was for is gone, and `make style` refuses one with a parent. The
+sticker picker waited for ever for words where it was closed while it asked. Qt's file dialogs hold:
+closed with their window they say that no file was chosen.
+
 **Measured.** Three pictures of windows cut and encoded as they would be sent, on this machine at load
 90: a browser at 1200 by 760, 81 kB in 30 tiles, one of them a JPEG, so the whole of it is there
 0.8 s after it is chosen at the first rate; an image viewer full of photographs at 1200 by 800,
@@ -110162,7 +110169,7 @@ closer look, both widths, a long title, the bar gone under its menu. `screen_fee
 capture of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and
 without a compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of
 its own. `live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the
-entries that name this section, 45.
+entries that name this section, 49.
 
 **Left.**
 

@@ -391,6 +391,44 @@ int main(int argc, char **argv)
 		settle(true);
 	}
 
+	/* THE TREE GONE WHILE A MENU OF ITS STOOD (sec 2182): the machine's own, and
+	 * each of the two that ask again. Nothing is done, and the program goes on. */
+	for (int which = 0; which < 3; which++) {
+		auto *gone = new fzn_estate_tree(node, nullptr);
+		auto *rows = gone->findChild<QTreeWidget *>();
+		int menus = 0;
+
+		marked_lost = which == 2;
+		CHECK(gone->refresh(), "fixture: an estate");
+		gone->show();
+		app.processEvents();
+		QTreeWidgetItem *backup = nullptr;
+		for (int i = 0; rows && i < rows->topLevelItemCount(); i++)
+			if (rows->topLevelItem(i)->data(0, Qt::UserRole).toString() == QStringLiteral(BACKUP_M))
+				backup = rows->topLevelItem(i);
+		CHECK(backup, "fixture: the backup in it");
+		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			menus++;
+			for (QAction *a : menu->actions())
+				if (menus == 1
+				    && ((which == 1 && a->text().startsWith(QStringLiteral("Lost or stolen")))
+				        || (which == 2 && a->text().startsWith(QStringLiteral("It will not turn up")))))
+					return a;
+			QAction *any = menu->actions().value(0);
+			delete gone;
+			gone = nullptr;
+			return any;
+		});
+		last_hold[0] = '\0';
+		if (backup)
+			rows->customContextMenuRequested(rows->visualItemRect(backup).center());
+		fzn_menu_set_exec(nullptr);
+		CHECK(!gone && menus == (which ? 2 : 1), "the menu, or the one that asks again, was not opened");
+		CHECK(!last_hold[0], "the tree closed under its menu, something was done to a machine");
+		delete gone;
+		marked_lost = 0;
+	}
+
 	/* LOST OR STOLEN (sec 1831): asked since when, and nothing marked until
 	 * that is answered; marked, the row says so, what is left to do is said,
 	 * and the same place takes it back. Never offered for this machine. */

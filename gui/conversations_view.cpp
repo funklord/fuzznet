@@ -523,7 +523,7 @@ void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 	int group = 0, row = 0;
 	if (!place_of(m_tree, item, m_flat, &group, &row))
 		return;
-	QMenu menu(this), more(tr("More"), &menu), members(tr("Change the members"), &menu);
+	QMenu menu, more(tr("More"), &menu), members(tr("Change the members"), &menu);
 	QHash<QString, QMenu *> under;
 	/* WHAT IS DONE NOW AND THEN IS ONE LEVEL DOWN, so that the menu is of a phone's
 	 * height: who is in a group, and how this conversation is kept. The names

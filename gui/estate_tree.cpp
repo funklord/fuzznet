@@ -26,6 +26,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QPointer>
 #include <QPalette>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -488,7 +489,7 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		return;
 	/* THE ROW PRESSED is the one acted on. */
 	m_tree->setCurrentItem(m_tree->itemAt(at));
-	QMenu menu(this);
+	QMenu menu;
 	/* BUILT IN: the two a person needs of any machine (sec 1815) -- where
 	 * the tree can ask a node; one fed rows with no ask could only fail
 	 * them (raidcfgd, inbox 20261213T1800Z), and its program adds its own. */
@@ -662,7 +663,7 @@ void fzn_estate_tree::edit_moved()
  * shows it as it shows every other (menu_exec.h). */
 void fzn_estate_tree::ask_lost(const QPoint &at)
 {
-	QMenu menu(this);
+	QMenu menu;
 	const struct {
 		QString words;
 		qint64 ago_s;
@@ -685,7 +686,10 @@ void fzn_estate_tree::ask_lost(const QPoint &at)
 	                          : tr("Since when was it out of your hands? What it did since then is undone on this device."));
 	for (const auto &c : choices)
 		offered.append(menu.addAction(c.words));
+	QPointer<fzn_estate_tree> here(this);
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	if (!here)
+		return;
 	for (int i = 0; i < offered.size(); i++)
 		if (picked && picked == offered[i]) {
 			mark_lost(choices[i].ago_s, choices[i].nothing);
@@ -697,7 +701,7 @@ void fzn_estate_tree::ask_lost(const QPoint &at)
 /* FOR GOOD, so asked: a key taken out never comes back, whoever has it. */
 void fzn_estate_tree::ask_out(const QPoint &at)
 {
-	QMenu menu(this);
+	QMenu menu;
 
 	/* NOT ASKED WHERE IT COULD ONLY BE REFUSED: said instead where it can be done, or how. */
 	bool acting = false, known = false;
@@ -722,7 +726,10 @@ void fzn_estate_tree::ask_out(const QPoint &at)
 		                  + tr("It is in charge: without it, losing one more of your devices would leave none able to "
 		                       "change who is, unless fewer are enough."));
 	(void)menu.addAction(tr("Not now"));
+	QPointer<fzn_estate_tree> here(this);
 	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	if (!here)
+		return;
 	if (picked && picked == yes)
 		(void)take_out();
 	else if (picked && picked == and_lower)

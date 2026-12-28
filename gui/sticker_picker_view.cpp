@@ -32,6 +32,7 @@ extern "C" {
 #include <QLabel>
 #include <QListWidget>
 #include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
 #include <QHash>
 #include <QTabWidget>
@@ -631,7 +632,12 @@ bool fzn_sticker_picker_view::ask_words(int limit, QString *words)
 		answer = 0;
 		wait.quit();
 	});
+	/* GONE WHILE IT WAITS: the buttons that would end it are too. */
+	QPointer<fzn_sticker_picker_view> here(this);
+	connect(this, &QObject::destroyed, &wait, &QEventLoop::quit);
 	wait.exec();
+	if (!here)
+		return false;
 	disconnect(sent);
 	disconnect(entered);
 	disconnect(cancelled);
@@ -662,12 +668,13 @@ bool fzn_sticker_picker_view::pick_item(QListWidgetItem *item)
 	}
 	if (limit > 0) {
 		bool ok = false;
+		QPointer<fzn_sticker_picker_view> here(this);
 
 		if (m_words)
 			ok = m_words(item->data(ROLE_DESCRIPTION).toString(), limit, &words);
 		else
 			ok = ask_words(limit, &words);
-		if (!ok)
+		if (!ok || !here)
 			return false;
 		words = words.trimmed().left(limit);
 	}

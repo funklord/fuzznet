@@ -232,7 +232,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_share, &QPushButton::clicked, [this]() {
 		fzn_rpc_peer_list_resp_t peers;
 		fzn_rpc_group_list_resp_t groups;
-		QMenu menu(this);
+		QMenu menu;
 		size_t i;
 
 		/* THE FILE CHOSEN WHEN SHARE WAS PRESSED, sec 2025, as Save's. */

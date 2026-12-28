@@ -688,6 +688,22 @@ int main(int argc, char **argv)
 		picked.clear();
 		CHECK(v.pick_found(0) && picked == REF8 ":hi%20there",
 		      "a sticker's words were not asked on the picker's own row");
+		/* THE PICKER GONE WHILE IT WAITS FOR THE WORDS (sec 2182): nothing is
+		 * picked, and the program goes on -- it waited for ever, for buttons
+		 * that were no more. */
+		{
+			auto *gone = new fzn_sticker_picker_view(node, nullptr);
+			bool of_gone = false;
+
+			gone->on_pick([&of_gone](const QString &) { of_gone = true; });
+			(void)gone->refresh();
+			gone->set_find(QStringLiteral("thumbs"));
+			QTimer::singleShot(100, [&gone]() {
+				delete gone;
+				gone = nullptr;
+			});
+			CHECK(!gone->pick_found(0) && !gone && !of_gone, "the picker closed while it asked, a sticker was picked");
+		}
 		/* HANDED TO THE HOST AS CHOSEN (sec 1536): its pack, id and limit,
 		 * nothing picked here and no row of the picker's own. */
 		{
