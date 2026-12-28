@@ -28892,6 +28892,13 @@ SABOTAGES = [
 		"a machine woken for a hold let go before its next pass never sees it stand, takes itself for switched on by hand and stays on; live_hostup k -- sec 2161",
 	),
 	(
+		"kept-copy-forgotten-at-a-stop",
+		"node/daemon.c",
+		"\tkeeping_resume(now);\n",
+		"",
+		"a tune's lyrics that land as the program stops are never linked to it; live_keep g -- sec 2169",
+	),
+	(
 		"hostup-no-way-unsaid",
 		"node/daemon.c",
 		"\t\t\tif (!w->first_ms)\n\t\t\t\tw->first_ms = now;\n\t\t\tw->no_way = 1;\n",

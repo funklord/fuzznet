@@ -107993,3 +107993,27 @@ let go alone; the wake filed beside it is what says so then (sec 1827).
 **Proved** by `live_hostup` k with the passes 20 s apart
 (`FZN_TUNE_HOSTUP_PASS_MS`, the fault build's), and by the sabotage
 `hostup-hold-waits-a-pass`.
+
+## 2169. A copy that lands as the program stops is linked at the next start, 2026-12-28 {#kept-copy-over-a-stop}
+
+Status:  settled 2026-12-28
+Decides: kept-copy-over-a-stop
+
+A tune put on one host and its lyrics on another are linked by whoever keeps both (sec 1478), by
+the pass that finds the second one whole. Which copy was being fetched was held in memory alone,
+so one that landed whole just as the program stopped was, to the next start, a file held like any
+other: the tune never named its lyrics, on that host or any. `live_keep` g, which starts both
+hosts again at every round, failed by it in one run of three, and a phone that ends its apps does
+the same to a person.
+
+**The root of the copy being kept is written** to `keeping` in the state directory as its fetch
+begins, and removed when the copy is whole, let go of or set aside. A start that finds it takes it
+up where it was, once the catalogue is read: the tick runs before the first round reads it, and
+a file that has no name yet is linked to nothing.
+
+*Rejected:* linking everything held at each start -- each file with a companion's name walks the
+whole catalogue; linking whatever file lands, however it was asked for -- a person's own `fetch`
+of one tune is no wish that its lyrics be claimed, and they would be unlinked over a stop as well.
+
+**Tests:** `live_keep` g, now with a stop between the landing and the pass
+(`FZN_TUNE_KEEP_STOPS_FIRST`). Sabotage: `kept-copy-forgotten-at-a-stop`.

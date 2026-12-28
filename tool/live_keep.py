@@ -65,8 +65,10 @@ import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 480.0
 os.environ["FZN_TEST_STREAM_IDLE_S"] = "2"
+# EACH COPY LANDS AND ITS HOST STOPS before the pass that finds it whole (sec 2169).
+os.environ["FZN_TUNE_KEEP_STOPS_FIRST"] = "1"
 PREKEY_HOST = slice(4, 68)
-ROUNDS = 6
+ROUNDS = 8
 
 
 def main(argv):

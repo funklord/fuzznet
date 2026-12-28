@@ -34824,7 +34824,7 @@ static void put_tick(void)
 
 static struct {
 	uint64_t next, changed;
-	int fetching;
+	int fetching, resumed; /* resumed: begun before this start */
 	uint8_t root[FZN_PUBKEY_LEN];
 	uint64_t since, held;
 	struct {
@@ -34916,6 +34916,55 @@ static void keep_set_aside(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	memcpy(kept_copies.aside[kept_copies.aside_at].root, root, FZN_PUBKEY_LEN);
 	kept_copies.aside[kept_copies.aside_at].until = now + KEEP_ASIDE_S;
 	kept_copies.aside_at = (kept_copies.aside_at + 1u) % KEEP_ASIDE;
+}
+
+/* THE COPY BEGUN, KEPT ACROSS A STOP, sec 2169: what is done as it lands whole, its
+ * tune and lyrics linked, is done by the tick that finds it so. One that landed as
+ * the program stopped was held by the next start and taken for one done with, and
+ * a tune put on another host than its lyrics never named them. `keeping` in the
+ * state directory, its root in hex, gone once the copy is done with. */
+static void keeping_mark(const uint8_t *root)
+{
+	char path[1100], hex[2u * FZN_PUBKEY_LEN + 1u];
+	FILE *f;
+
+	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path))
+		return;
+	if (!root) {
+		(void)unlink(path);
+		return;
+	}
+	hex_of(root, FZN_PUBKEY_LEN, hex);
+	if (!(f = fopen(path, "w")) || fprintf(f, "%s\n", hex) < 0)
+		say(FZN_ENTRY_WARNING, "library", "which copy is being kept could not be written to %s: %s", path, strerror(errno));
+	if (f)
+		(void)fclose(f);
+}
+
+/* THE ONE A START BEFORE WAS KEEPING, taken up again, once a start, and not before the
+ * catalogue is read: a file whole by then has no name to be linked by until it is, and the
+ * first tick runs before the first round reads it. */
+static void keeping_resume(uint64_t now)
+{
+	static int looked;
+	char path[1100], line[2u * FZN_PUBKEY_LEN + 8u];
+	FILE *f;
+
+	if (looked || kept_copies.fetching || !node_catalog.count)
+		return;
+	looked = 1;
+	if (!state_core_dir || snprintf(path, sizeof(path), "%s/keeping", state_core_dir) >= (int)sizeof(path)
+	    || !(f = fopen(path, "r")))
+		return;
+	if (fgets(line, sizeof(line), f) && strlen(line) >= 2u * FZN_PUBKEY_LEN
+	    && unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, kept_copies.root)) {
+		kept_copies.fetching = 1;
+		kept_copies.resumed = 1;
+		kept_copies.since = now;
+		kept_copies.held = 0;
+		say(FZN_ENTRY_INFO, "library", "keeping the copy of %.16s... begun before this start", line);
+	}
+	(void)fclose(f);
 }
 
 /* LET GO ON PURPOSE, sec 1476: a file of a class this host keeps, removed
@@ -35059,6 +35108,8 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 	}
 	say(FZN_ENTRY_INFO, "library", "keeping a copy of %.16s..., as library/keep says", hex);
 	kept_copies.fetching = 1;
+	kept_copies.resumed = 0;
+	keeping_mark(root);
 	file_rule_note(root, FZN_RULE_DEFAULT, RULE_KEEP_COPIES, KEEP_COPIES_LABEL);
 	memcpy(kept_copies.root, root, FZN_PUBKEY_LEN);
 	kept_copies.since = now;
@@ -35260,9 +35311,12 @@ static void keep_tick(void)
 	 * whatever it keeps (sec 1474). */
 	stream_sweep(now, classes);
 	if (!classes) {
+		if (kept_copies.fetching)
+			keeping_mark(NULL);
 		kept_copies.fetching = 0;
 		return;
 	}
+	keeping_resume(now);
 	/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: none begun, and the one begun waits, its wait
 	 * no stall. */
 	{
@@ -35279,8 +35333,13 @@ static void keep_tick(void)
 	if (kept_copies.fetching) {
 		const int known = fzn_node_files_status(&files, kept_copies.root, &st) == FZN_NODE_FILES_OK;
 
+		/* STOPPED FIRST, always, in the fault build where asked (sec 2169): the
+		 * start that began a copy never comes to finish it. */
+		if (!kept_copies.resumed && FZN_TUNE("KEEP_STOPS_FIRST", 0u, 1u))
+			return;
 		if (!known || st.whole) {
 			kept_copies.fetching = 0;
+			keeping_mark(NULL);
 			/* ARRIVED WHOLE: linked to its tune or its companions, as a
 			 * file read here is (sec 1478) -- the two may have been put on
 			 * hosts that never held both. */
@@ -35300,6 +35359,7 @@ static void keep_tick(void)
 			say(FZN_ENTRY_INFO, "library", "a kept copy stalled; set aside for an hour");
 			keep_set_aside(kept_copies.root, now);
 			kept_copies.fetching = 0;
+			keeping_mark(NULL);
 		}
 	}
 	for (i = 0; i < node_catalog.count; i++) {
