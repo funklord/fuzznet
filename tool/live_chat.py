@@ -335,7 +335,7 @@ def main(argv):
 				"""A1's search with bob for `words`, once every host asked answered:
 				the rows."""
 				asked = said("a1", "fetch search with %s %s" % (NAME["b"], words)).split()
-				if len(asked) != 2 or asked[0] != "ok" or asked[1] == "0":
+				if len(asked) != 3 or asked[0] != "ok" or asked[1] == "0" or asked[2] == "0":
 					raise failed("b2: fetch search with %s %s answered %r"
 					             % (NAME["b"], words, asked))
 				got = polled("a1", "get search",

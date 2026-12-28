@@ -160,20 +160,20 @@ static void test_message_fetch_with(void **state)
 }
 
 /* message / get */
-static const uint8_t vector_message_get[2u] = {
-	0x1A, 0x82,
+static const uint8_t vector_message_get[6u] = {
+	0x1A, 0x82, 0x00, 0x00, 0x00, 0x00,
 };
 
 static void test_message_get(void **state)
 {
-	uint8_t     buf[2u];
+	uint8_t     buf[6u];
 	situ_msg_t  msg;
 	situ_view_t view;
 
 	(void)state;
 	memcpy(buf, vector_message_get, sizeof(buf));
-	situ_msg_init(&msg, buf, 2u);
-	situ_check_eq(fzn_search_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_msg_init(&msg, buf, 6u);
+	situ_check_eq(fzn_search_local_message_view(&msg, 0, 6u, &view), SITU_OK);
 	situ_check_eq(fzn_search_local_message_validate(view), SITU_OK);
 
 	/* Every value written back through its own setter must reproduce the
@@ -181,6 +181,30 @@ static void test_message_get(void **state)
 	fzn_search_local_message_cmd_set(view, fzn_search_local_message_cmd_get(view));
 	fzn_search_local_message_op_set(&msg, view, fzn_search_local_message_op_get(view));
 	situ_check_bytes(buf, vector_message_get, sizeof(buf));
+}
+
+/* message / get_id */
+static const uint8_t vector_message_get_id[6u] = {
+	0x1A, 0x82, 0x01, 0x02, 0x03, 0x04,
+};
+
+static void test_message_get_id(void **state)
+{
+	uint8_t     buf[6u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_get_id, sizeof(buf));
+	situ_msg_init(&msg, buf, 6u);
+	situ_check_eq(fzn_search_local_message_view(&msg, 0, 6u, &view), SITU_OK);
+	situ_check_eq(fzn_search_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_search_local_message_cmd_set(view, fzn_search_local_message_cmd_get(view));
+	fzn_search_local_message_op_set(&msg, view, fzn_search_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_get_id, sizeof(buf));
 }
 
 /* message / page */
@@ -232,20 +256,20 @@ static void test_message_hit(void **state)
 }
 
 /* message / fetched */
-static const uint8_t vector_message_fetched[3u] = {
-	0x1A, 0x85, 0x03,
+static const uint8_t vector_message_fetched[7u] = {
+	0x1A, 0x85, 0x03, 0x01, 0x02, 0x03, 0x04,
 };
 
 static void test_message_fetched(void **state)
 {
-	uint8_t     buf[3u];
+	uint8_t     buf[7u];
 	situ_msg_t  msg;
 	situ_view_t view;
 
 	(void)state;
 	memcpy(buf, vector_message_fetched, sizeof(buf));
-	situ_msg_init(&msg, buf, 3u);
-	situ_check_eq(fzn_search_local_message_view(&msg, 0, 3u, &view), SITU_OK);
+	situ_msg_init(&msg, buf, 7u);
+	situ_check_eq(fzn_search_local_message_view(&msg, 0, 7u, &view), SITU_OK);
 	situ_check_eq(fzn_search_local_message_validate(view), SITU_OK);
 
 	/* Every value written back through its own setter must reproduce the
@@ -261,6 +285,7 @@ int main(void)
 		situ_check_case(test_message_list_oat),
 		situ_check_case(test_message_fetch_with),
 		situ_check_case(test_message_get),
+		situ_check_case(test_message_get_id),
 		situ_check_case(test_message_page),
 		situ_check_case(test_message_hit),
 		situ_check_case(test_message_fetched),

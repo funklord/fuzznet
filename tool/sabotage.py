@@ -32052,8 +32052,8 @@ SABOTAGES = [
 	(
 		"search-with-group-asks-its-members",
 		"node/search.c",
-		"\t\tif (held.ask.query.within)\n\t\t\theld.asked += members_asked(",
-		"\t\tif (0)\n\t\t\theld.asked += members_asked(",
+		"\t\tif (h->ask.query.within)\n\t\t\th->asked += members_asked(",
+		"\t\tif (0)\n\t\t\th->asked += members_asked(",
 		"a search with a group asks none of its members' hosts -- sec 1400",
 	),
 	(
@@ -32199,7 +32199,7 @@ SABOTAGES = [
 	(
 		"search-with-group-asks-no-host",
 		"node/search.c",
-		"\t\theld.ask.query.within = held.ask.within;\n\t\tif (!(len = fzn_search_ask_write(",
+		"\t\th->ask.query.within = h->ask.within;\n\t\tif (!(len = fzn_search_ask_write(",
 		"\t\tif (!(len = fzn_search_ask_write(",
 		"a search with a group asks this user's hosts unscoped, every conversation answered -- sec 1400",
 	),
@@ -32612,8 +32612,8 @@ SABOTAGES = [
 	(
 		"search-stale-answer-taken",
 		"node/search.c",
-		"\tif (!held.live || generation != held.generation)\n",
-		"\tif (!held.live)\n",
+		"\t\tif (searches[i].generation == generation)\n",
+		"\t\tif (searches[i].generation)\n",
 		"an answer to an earlier search taken into the next; messages_test -- sec 1287",
 	),
 	(
@@ -43243,9 +43243,27 @@ SABOTAGES = [
 		'',
 		'a join whose card this device refuses reads as nothing asked, and why is in the log alone; live_secret only -- sec 2189',
 	),
-
-
-
+	(
+		'search-one-held',
+		'node/search.c',
+		'\tfor (i = 1; i < FZN_NODE_SEARCHES_HELD && h->generation; i++)\n',
+		'\tfor (i = 1; i < 1u && h->generation; i++)\n',
+		"two people searching at once read each other's hits, or that no search is held; node messages_test -- sec 2189",
+	),
+	(
+		'search-oldest-made-goes',
+		'node/search.c',
+		'\tif (!s || !h)\n\t\treturn 0;\n\th->looked = ++looks;\n',
+		'\tif (!s || !h)\n\t\treturn 0;\n',
+		'the search held longest goes though its asker is still looking at it, and one nobody reads stays; node messages_test -- sec 2189',
+	),
+	(
+		'search-id-unread',
+		'node/search_binary.c',
+		'\t\tid = fzn_search_local_which_id_get(b);\n',
+		'\t\tid = 0u * fzn_search_local_which_id_get(b);\n',
+		'a client asking for its own search in binary gets the last one anybody asked; node messages_test -- sec 2189',
+	),
 
 
 

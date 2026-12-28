@@ -10,7 +10,7 @@
 
 static situ_err_t fzn_search_local_hit_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t *marks, uint32_t depth);
 
-situ_err_t fzn_search_local_nothing_check(situ_view_t view, uint32_t *which)
+situ_err_t fzn_search_local_which_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
 	 * that does not want the identity passes NULL, and the
@@ -21,13 +21,22 @@ situ_err_t fzn_search_local_nothing_check(situ_view_t view, uint32_t *which)
 		which = &sink;
 	}
 	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_SEARCH_LOCAL_WHICH_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
 	(void)view;
 	return SITU_OK;
 }
 
-situ_err_t fzn_search_local_nothing_validate(situ_view_t view)
+situ_err_t fzn_search_local_which_validate(situ_view_t view)
 {
-	return fzn_search_local_nothing_check(view, NULL);
+	return fzn_search_local_which_check(view, NULL);
 }
 
 situ_err_t fzn_search_local_local_ask_check(situ_view_t view, uint32_t *which)
@@ -305,7 +314,7 @@ situ_err_t fzn_search_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_search_local_message_op_get(view) == 128u ? (fzn_search_local_message_body_list_extent(view)) : (fzn_search_local_message_op_get(view) == 129u ? (fzn_search_local_message_body_fetch_extent(view)) : (fzn_search_local_message_op_get(view) == 130u ? 0u : (fzn_search_local_message_op_get(view) == 131u ? 6u : (fzn_search_local_message_op_get(view) == 132u ? (fzn_search_local_message_body_hit_extent(view)) : (fzn_search_local_message_op_get(view) == 133u ? 1u : 0u)))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_search_local_message_op_get(view) == 128u ? (fzn_search_local_message_body_list_extent(view)) : (fzn_search_local_message_op_get(view) == 129u ? (fzn_search_local_message_body_fetch_extent(view)) : (fzn_search_local_message_op_get(view) == 130u ? 4u : (fzn_search_local_message_op_get(view) == 131u ? 6u : (fzn_search_local_message_op_get(view) == 132u ? (fzn_search_local_message_body_hit_extent(view)) : (fzn_search_local_message_op_get(view) == 133u ? 5u : 0u)))))))) {
 		*which = FZN_SEARCH_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
@@ -361,7 +370,7 @@ situ_err_t fzn_search_local_message_check(situ_view_t view, uint32_t *which)
 		const situ_err_t got = !(fzn_search_local_message_op_get(view) != 130u) ? fzn_search_local_message_body_get_view(view, &arm) : SITU_ERR_VERSION;
 
 		if (got == SITU_OK) {
-			const situ_err_t err = fzn_search_local_nothing_validate(arm);
+			const situ_err_t err = fzn_search_local_which_validate(arm);
 
 			if (err != SITU_OK) {
 				*which = FZN_SEARCH_LOCAL_MESSAGE_BODY_GET_CHECK;

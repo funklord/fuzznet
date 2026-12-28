@@ -3100,8 +3100,27 @@ static void test_the_search_here(void)
 		      "a line only another host holds did not lead the page by its score");
 		fzn_node_search_answered(&s, hosts_generation, NULL, 0u);
 		CHECK(SEARCH("get search") && replied("ok 3 0 2 2 1 "), "a host that never answered was not said late");
-		CHECK(SEARCH("fetch search in nowhere dinner") && replied("ok 2") && SEARCH("get search") && replied("ok 0 0 2 0 0"),
-		      "a new search kept the last one's hits");
+		{
+			const unsigned was = hosts_generation;
+			char mine[40], last[40];
+			unsigned i;
+
+			CHECK(SEARCH("fetch search in nowhere dinner") && replied("ok 2") && SEARCH("get search") && replied("ok 0 0 2 0 0"),
+			      "a new search kept the last one's hits");
+			/* TWO SEARCHING AT ONCE, sec 2189: each by the id it was given. */
+			(void)snprintf(mine, sizeof(mine), "get search %u", was);
+			(void)snprintf(last, sizeof(last), "get search %u", hosts_generation);
+			CHECK(was != hosts_generation && SEARCH(mine) && replied("ok 3 0 2 2 1 ") && SEARCH(last) && replied("ok 0 0 2 0 0"),
+			      "a search was answered with another's hits, asked since");
+			CHECK(SEARCH("get search 0") && replied("malformed") && SEARCH("get search x") && replied("malformed")
+			              && SEARCH("get search 1 2") && replied("malformed"),
+			      "a search asked for by what is no id was answered");
+			/* THE ONE LONGEST UNASKED GOES, and one still looked at stays. */
+			for (i = 0; i + 1u < FZN_NODE_SEARCHES_HELD; i++)
+				CHECK(SEARCH("fetch search in nowhere dinner") && SEARCH(mine) && replied("ok 3 0 2 2 1 "),
+				      "a search being looked at went for another");
+			CHECK(SEARCH(last) && replied("error that search is no longer held"), "a search let go was answered");
+		}
 		/* NOR THIS USER'S CONTACTS, nor a group's lines where its log will
 		 * not say the asker is a member. */
 		{
@@ -3322,10 +3341,16 @@ static void test_the_search_here(void)
 			              && search_msg[0][0] == FZN_CMD_STATUS && search_msg[0][1] != 0u,
 			      "a search with a key that is no contact was run");
 			msg[1] = 130u; /* get */
+			memset(msg + 2, 0, 4u); /* the last */
 			search_said = 0;
-			CHECK(fzn_node_search_binary(&s, msg, 2u, search_put, NULL) && search_said >= 2u && search_msg[0][1] == 131u
+			CHECK(fzn_node_search_binary(&s, msg, 6u, search_put, NULL) && search_said >= 2u && search_msg[0][1] == 131u
 			              && search_msg[search_said - 1u][0] == FZN_CMD_STATUS,
 			      "the search fetched was not got in binary");
+			memset(msg + 2, 0xee, 4u);
+			search_said = 0;
+			CHECK(fzn_node_search_binary(&s, msg, 6u, search_put, NULL) && search_said == 1u
+			              && search_msg[0][0] == FZN_CMD_STATUS && search_msg[0][1] != 0u,
+			      "a search nobody asked was got in binary");
 		}
 		s.ask_hosts = NULL;
 	}

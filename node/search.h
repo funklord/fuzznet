@@ -8,8 +8,8 @@
  *
  *     list search [with CONTACT] [in STORE] [after CURSOR] WORDS
  *     fetch search [with CONTACT] [in STORE] [after CURSOR] WORDS
- *                                                      ok ASKED
- *     get search                                       ok COUNT MORE ASKED ANSWERED LATE ROWS
+ *                                                      ok ASKED ID
+ *     get search [ID]                                  ok COUNT MORE ASKED ANSWERED LATE ROWS
  *
  * WORDS the rest of the line, as `list sticker match` takes them. STORE
  * `lines`, `stickers`, `notes`, `files` or `contacts`, repeatable; none asks all. CURSOR the
@@ -24,8 +24,10 @@
  * host of this user that a round reaches, at most FZN_NODE_SEARCH_HOSTS_MAX,
  * ASKED how many; `get search` says the page merged from this host's hits
  * and every answer come, with ASKED, ANSWERED and LATE (no answer by the
- * deadline): the page is everything only once ANSWERED is ASKED. One search
- * is held at a time; the next page is `fetch search after CURSOR` again.
+ * deadline): the page is everything only once ANSWERED is ASKED. The last
+ * FZN_NODE_SEARCHES_HELD are held, each asked for by its ID, and without one
+ * the last (sec 2189: one alone was held, and two people searching at once
+ * read each other's); the next page is `fetch search after CURSOR` again.
  *
  * `with CONTACT`, by its name here (sec 1292), searches what this user and
  * that contact share: this host's stores run as the contact -- their
@@ -81,6 +83,8 @@ typedef struct fzn_node_search {
 	size_t lines_looked;
 } fzn_node_search_t;
 
+/* How many searches fetched are held at once, the one longest unasked going. */
+#define FZN_NODE_SEARCHES_HELD 8u
 /* The most other hosts one search asks. */
 #define FZN_NODE_SEARCH_HOSTS_MAX 8u
 
@@ -106,15 +110,16 @@ size_t fzn_node_search_stores(fzn_node_search_t *s, fzn_search_store_t out[FZN_N
  * remote.h`), for the verbs and the binary leg alike, `with` a contact's
  * root key or NULL (sec 1292). LIST: this host's stores alone, into
  * `hits`, `*count` and `*more`; 1, or 0 for an ask that will not read.
- * FETCH: the search held from now on, this host's hits and the hosts
- * asked, `*asked` how many; 1, or 0. HELD: the search held, merged as far
- * as answered, with the hosts asked, answered and late; 0 for none. */
+ * FETCH: a search held from now on, this host's hits and the hosts
+ * asked, `*asked` how many and `*id` what it is asked for by; 1, or 0. HELD:
+ * the search of `id`, or of 0 the last, merged as far as answered, with the
+ * hosts asked, answered and late; 0 for one not held. */
 int fzn_node_search_list(fzn_node_search_t *s, const uint8_t *ask, size_t len, const uint8_t *with,
                          fzn_search_hit_t *hits, size_t *count, int *more);
 int fzn_node_search_fetch(fzn_node_search_t *s, const uint8_t *ask, size_t len, const uint8_t *with,
-                          size_t *asked);
-int fzn_node_search_held(fzn_node_search_t *s, fzn_search_hit_t *hits, size_t *count, int *more, size_t *asked,
-                         size_t *answered, size_t *late);
+                          size_t *asked, unsigned *id);
+int fzn_node_search_held(fzn_node_search_t *s, unsigned id, fzn_search_hit_t *hits, size_t *count, int *more,
+                         size_t *asked, size_t *answered, size_t *late);
 
 /* Whether `key` is a contact's root key here. */
 int fzn_node_search_is_contact(const fzn_node_search_t *s, const uint8_t key[FZN_PUBKEY_LEN]);

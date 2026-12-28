@@ -77,6 +77,10 @@ typedef struct fzn_rpc_call {
 	 * shows the last written value, so a caller says the chosen value is on
 	 * its way rather than reading back and appearing to have lost it. */
 	int held;
+	/* THE SEARCH LAST FETCHED through this, sec 2189, which `fzn_rpc_search_get` asks
+	 * for: another client searching meanwhile changes nothing of it. 0 for none,
+	 * or from a node that names none. */
+	uint32_t search_id;
 	/* The reply, here rather than on each caller's stack. */
 	uint8_t resp[FZN_RPC_REPLY_MAX];
 	/* Where fuzznetd answers (sec 284). A path rather than a descriptor: fuzznet's client

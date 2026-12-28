@@ -20799,6 +20799,7 @@ static int search_ask_write(fzn_rpc_t *c, uint8_t op, const char *with, const ch
 /* FETCHED, then a STATUS. */
 struct fetched_answer {
 	size_t asked;
+	uint32_t id;
 	int bad, seen, status_seen;
 	fzn_status_t code;
 	char why[FZN_STATUS_WHY_MAX + 1];
@@ -20829,6 +20830,7 @@ static void fetched_each(void *ctx, const uint8_t *msg, size_t len) {
 	}
 	a->seen = 1;
 	a->asked = fzn_search_local_fetched_asked_get(b);
+	a->id = fzn_search_local_fetched_id_get(b);
 }
 
 /* A REFUSAL IN A STATUS, as the client says them. */
@@ -20853,6 +20855,7 @@ int fzn_rpc_search_fetch_where(fzn_rpc_t *c, const char *with, const char *words
 		int text = 0;
 		if (!c || !asked) return c ? encode_failed(c) : FZN_RPC_ERR_MALFORMED;
 		*asked = 0;
+		c->search_id = 0;
 		const int wrc = search_ask_write(c, FZN_SEARCH_LOCAL_OP_FETCH, with, words, where, after, req, sizeof req, &req_len);
 		if (wrc != FZN_RPC_OK) return wrc;
 		memset(&a, 0, sizeof a);
@@ -20861,6 +20864,7 @@ int fzn_rpc_search_fetch_where(fzn_rpc_t *c, const char *with, const char *words
 			if (rc != FZN_RPC_OK) return rc;
 			if (!a.status_seen || a.bad || (a.code == FZN_STATUS_OK && !a.seen)) return unreadable(c);
 			*asked = a.asked;
+			c->search_id = a.id;
 			return search_status(c, a.code, a.why);
 		}
 	}
@@ -20871,7 +20875,11 @@ int fzn_rpc_search_fetch_where(fzn_rpc_t *c, const char *with, const char *words
 	if (n < 0) return encode_failed(c);
 	const int rc = fzn_rpc_node(c, "fetch", arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
-	return node_number(rest, rest_len, &at, asked) ? FZN_RPC_OK : unreadable(c);
+	if (!node_number(rest, rest_len, &at, asked)) return unreadable(c);
+	/* ITS ID, sec 2189; none from a node of before. */
+	size_t id = 0;
+	if (at < rest_len && node_number(rest, rest_len, &at, &id) && id <= UINT32_MAX) c->search_id = (uint32_t)id;
+	return FZN_RPC_OK;
 }
 
 int fzn_rpc_search_list(fzn_rpc_t *c, const char *with, const char *words, const fzn_rpc_search_hit_t *after,
@@ -20913,7 +20921,10 @@ int fzn_rpc_search_list_where(fzn_rpc_t *c, const char *with, const char *words,
 }
 
 int fzn_rpc_search_get(fzn_rpc_t *c, fzn_rpc_search_page_t *out) {
-	static const uint8_t ask[] = { FZN_CMD_SEARCH, FZN_SEARCH_LOCAL_OP_GET };
+	/* THE ONE THIS CLIENT FETCHED, sec 2189, whatever was searched for since. */
+	const uint32_t id = c->search_id;
+	const uint8_t ask[] = { FZN_CMD_SEARCH, FZN_SEARCH_LOCAL_OP_GET, (uint8_t)(id >> 24), (uint8_t)(id >> 16),
+	                        (uint8_t)(id >> 8), (uint8_t)id };
 	struct search_answer a;
 	int text = 0;
 	memset(out, 0, sizeof *out);
@@ -20923,7 +20934,9 @@ int fzn_rpc_search_get(fzn_rpc_t *c, fzn_rpc_search_page_t *out) {
 	if (text) {
 		const char *rest = NULL;
 		size_t rest_len = 0;
-		const int trc = fzn_rpc_node(c, "get", "search", 6, &rest, &rest_len);
+		char arg[24];
+		const int n = id ? snprintf(arg, sizeof arg, "search %u", (unsigned)id) : snprintf(arg, sizeof arg, "search");
+		const int trc = fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len);
 		return trc != FZN_RPC_OK ? trc : search_page_text(c, rest, rest_len, 1, out);
 	}
 	if (rc != FZN_RPC_OK) return rc;

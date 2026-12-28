@@ -110355,3 +110355,16 @@ nothing had been asked, and the reason was in the log.
 **Tests.** `invite_test`: each reason, a row kept and given way, one joined by that outlives the ending.
 `live_invite.py` c, d, e and h: each device hears why within seconds. `live_secret.py` d: a card refused,
 by `FZN_TUNE_REFUSE_CARD`. Sabotage: six entries.
+
+### Two searching at once (sec 2189)
+
+**Why.** One search was held: a second client's `fetch search` took its place, and the first's `get search`
+gave it the second's page as its own.
+
+**Eight are held**, each by the id `fetch search` answers, `ok ASKED ID`, and `get search ID` asks for; the one
+longest unasked goes for a new one, and one gone is said to be. Without an id it is the last, as before.
+In binary FETCHED carries the id and GET names it, 0 for the last, so both sides are built together; the
+library keeps the id for its caller, and no caller changed.
+
+**Tests.** `messages_test`: two at once, one looked at while eight more are made, one let go, and what is no
+id. The vectors of `search_local.situ`. Sabotage: three entries.

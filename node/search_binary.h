@@ -6,7 +6,8 @@
  * `fetch search` and `get search` (`node/search.h`). LIST and GET are
  * answered with a PAGE -- how many hits, whether more follow, the hosts
  * asked, answered and late -- a HIT each, and a STATUS ok; FETCH with
- * FETCHED, the hosts asked, and a STATUS ok. A refusal is a STATUS. Who
+ * FETCHED, the hosts asked and the id GET names the search by (sec 2189),
+ * and a STATUS ok. A refusal is a STATUS. Who
  * may ask is the caller's to judge: this node's own user, as the verbs
  * allow.
  */

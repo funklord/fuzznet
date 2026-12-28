@@ -14,6 +14,7 @@
 #include "scratch.h"
 #include "../search/filter.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -691,41 +692,66 @@ static size_t rows(const fzn_search_hit_t *hits, size_t count, int more, const c
 	return used;
 }
 
-/* THE SEARCH OF THIS USER'S HOSTS IN HAND, sec 1287 step 3: one at a time,
- * a later `fetch search` replacing it; its own hits and every answer's,
- * merged when asked. */
-static struct {
-	unsigned generation;
-	int live;
+/* THE SEARCHES OF THIS USER'S HOSTS IN HAND, sec 1287 step 3: each its own
+ * hits and every answer's, merged when asked. By `generation`, which is the
+ * id its asker has of it (sec 2189): one alone was held, a later one
+ * replacing it, and the first asker's next look read the other's page as
+ * their own. */
+static struct held {
+	unsigned generation; /* 0: none */
+	uint64_t looked;     /* `looks` when last asked for */
 	fzn_search_ask_t ask;
-	/* A SEARCH WITH A CONTACT, sec 1292: its root key, where `has_with`. */
-	uint8_t with[FZN_PUBKEY_LEN];
-	int has_with;
 	fzn_search_hit_t hits[(1u + FZN_NODE_SEARCH_HOSTS_MAX) * FZN_SEARCH_K_MAX];
 	size_t n, asked, answered, late;
 	int more_held, partial;
-} held;
+} searches[FZN_NODE_SEARCHES_HELD];
+static unsigned searches_last;
+static uint64_t looks;
+
+static struct held *held_of(unsigned generation)
+{
+	size_t i;
+
+	for (i = 0; generation && i < FZN_NODE_SEARCHES_HELD; i++)
+		if (searches[i].generation == generation)
+			return &searches[i];
+	return NULL;
+}
+
+/* ROOM FOR ONE MORE: a free one, or the one longest unasked. */
+static struct held *held_new(void)
+{
+	struct held *h = &searches[0];
+	size_t i;
+
+	for (i = 1; i < FZN_NODE_SEARCHES_HELD && h->generation; i++)
+		if (!searches[i].generation || searches[i].looked < h->looked)
+			h = &searches[i];
+	h->generation = 0;
+	return h;
+}
 
 void fzn_node_search_answered(fzn_node_search_t *s, unsigned generation, const uint8_t *answer, size_t len)
 {
 	static fzn_search_hit_t got[FZN_SEARCH_K_MAX];
+	struct held *h = held_of(generation);
 	size_t n = 0;
 	int more = 0;
 
 	(void)s;
-	if (!held.live || generation != held.generation)
+	if (!h)
 		return;
 	if (!answer || !fzn_search_answer_read(answer, len, got, FZN_SEARCH_K_MAX, &n, &more)) {
-		held.late++;
+		h->late++;
 		return;
 	}
-	held.answered++;
-	held.more_held |= more & 1;
-	held.partial |= (more & 2) != 0;
-	if (n > sizeof(held.hits) / sizeof(held.hits[0]) - held.n)
-		n = sizeof(held.hits) / sizeof(held.hits[0]) - held.n;
-	memcpy(held.hits + held.n, got, n * sizeof(got[0]));
-	held.n += n;
+	h->answered++;
+	h->more_held |= more & 1;
+	h->partial |= (more & 2) != 0;
+	if (n > sizeof(h->hits) / sizeof(h->hits[0]) - h->n)
+		n = sizeof(h->hits) / sizeof(h->hits[0]) - h->n;
+	memcpy(h->hits + h->n, got, n * sizeof(got[0]));
+	h->n += n;
 }
 
 size_t fzn_node_search_remote(fzn_node_search_t *s, const uint8_t *asker, const uint8_t *request, size_t len,
@@ -799,31 +825,30 @@ int fzn_node_search_list(fzn_node_search_t *s, const uint8_t *ask, size_t len, c
 }
 
 int fzn_node_search_fetch(fzn_node_search_t *s, const uint8_t *ask, size_t len, const uint8_t *with,
-                          size_t *asked)
+                          size_t *asked, unsigned *id)
 {
+	struct held *h;
 	fzn_search_store_t stores[FZN_NODE_SEARCH_STORES];
 	size_t n;
 
 	static uint8_t narrowed[FZN_SEARCH_TEXT_MAX + 2u * FZN_SEARCH_FILTER_MAX + 512u];
 
-	held.live = 0;
-	held.generation++;
-	if (!s || !fzn_search_ask_read(ask, len, &held.ask))
+	if (!s)
+		return 0;
+	h = held_new();
+	if (!fzn_search_ask_read(ask, len, &h->ask))
 		return 0;
 	/* WITH A GROUP, sec 1400: within its conversation, as this user, and
 	 * the ask the hosts are sent says so. */
 	if (with && is_group(s, with)) {
-		memcpy(held.ask.within, with, FZN_PUBKEY_LEN);
-		held.ask.query.within = held.ask.within;
-		if (!(len = fzn_search_ask_write(held.ask.words, held.ask.words_len, &held.ask.query, narrowed,
+		memcpy(h->ask.within, with, FZN_PUBKEY_LEN);
+		h->ask.query.within = h->ask.within;
+		if (!(len = fzn_search_ask_write(h->ask.words, h->ask.words_len, &h->ask.query, narrowed,
 		                                 sizeof(narrowed))))
 			return 0;
 		ask = narrowed;
 		with = NULL;
 	}
-	held.has_with = with != NULL;
-	if (with)
-		memcpy(held.with, with, FZN_PUBKEY_LEN);
 	n = fzn_node_search_stores(s, stores);
 	/* WITH A CONTACT, sec 1292: what this user and it share, so this
 	 * host's stores run as that contact -- each answering what the
@@ -832,31 +857,39 @@ int fzn_node_search_fetch(fzn_node_search_t *s, const uint8_t *ask, size_t len, 
 	 * user's own hosts run as this user within its conversation, and the
 	 * hosts of its members who are this user's contacts as this user, a
 	 * member, within it. A member who is no contact is not reached. */
-	held.partial = 0;
-	if (!fzn_search_run_partial(stores, n, &held.ask.query, with, held.hits, &held.n, &held.more_held, &held.partial)
-	    && !held.n)
+	h->partial = 0;
+	if (!fzn_search_run_partial(stores, n, &h->ask.query, with, h->hits, &h->n, &h->more_held, &h->partial)
+	    && !h->n)
 		return 0;
-	held.asked = held.answered = held.late = 0;
-	held.live = 1;
+	h->asked = h->answered = h->late = 0;
+	/* NEVER 0, which is no search. */
+	if (!++searches_last)
+		searches_last = 1u;
+	h->generation = searches_last;
+	h->looked = ++looks;
 	if (s->ask_hosts) {
-		held.asked = s->ask_hosts(s->ask_hosts_ctx, ask, len, with, held.generation);
-		if (held.ask.query.within)
-			held.asked += members_asked(s, ask, len, held.ask.query.within, held.generation);
+		h->asked = s->ask_hosts(s->ask_hosts_ctx, ask, len, with, h->generation);
+		if (h->ask.query.within)
+			h->asked += members_asked(s, ask, len, h->ask.query.within, h->generation);
 	}
-	*asked = held.asked;
+	*asked = h->asked;
+	*id = h->generation;
 	return 1;
 }
 
-int fzn_node_search_held(fzn_node_search_t *s, fzn_search_hit_t *hits, size_t *count, int *more, size_t *asked,
-                         size_t *answered, size_t *late)
+int fzn_node_search_held(fzn_node_search_t *s, unsigned id, fzn_search_hit_t *hits, size_t *count, int *more,
+                         size_t *asked, size_t *answered, size_t *late)
 {
-	if (!s || !held.live)
+	struct held *h = held_of(id ? id : searches_last);
+
+	if (!s || !h)
 		return 0;
-	(void)fzn_search_merge(&held.ask.query, held.hits, held.n, held.more_held, hits, count, more);
-	*more = (*more ? 1 : 0) | (held.partial ? 2 : 0);
-	*asked = held.asked;
-	*answered = held.answered;
-	*late = held.late;
+	h->looked = ++looks;
+	(void)fzn_search_merge(&h->ask.query, h->hits, h->n, h->more_held, hits, count, more);
+	*more = (*more ? 1 : 0) | (h->partial ? 2 : 0);
+	*asked = h->asked;
+	*answered = h->answered;
+	*late = h->late;
 	return 1;
 }
 
@@ -888,10 +921,18 @@ size_t fzn_node_search_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	/* THE SEARCH OF THIS USER'S HOSTS, merged: as far as they answered. */
 	if (request->parsed == FZN_VERB_GET) {
 		char extra[64];
-		size_t asked = 0, answered = 0, late = 0;
+		size_t asked = 0, answered = 0, late = 0, i;
+		unsigned id = 0;
 
-		if (!fzn_node_search_held(s, hits, &count, &more, &asked, &answered, &late))
-			return (size_t)snprintf(reply, cap, "error no search asked\n");
+		if (word(&at, &left, &w, &n)) {
+			for (i = 0; i < n && w[i] >= '0' && w[i] <= '9' && id <= (UINT_MAX - 9u) / 10u; i++)
+				id = id * 10u + (unsigned)(w[i] - '0');
+			if (i != n || !id || left)
+				return (size_t)snprintf(reply, cap, "malformed get search [ID]\n");
+		}
+		if (!fzn_node_search_held(s, id, hits, &count, &more, &asked, &answered, &late))
+			return (size_t)snprintf(reply, cap, id ? "error that search is no longer held: search again\n"
+			                                       : "error no search asked\n");
 		(void)snprintf(extra, sizeof(extra), " %zu %zu %zu", asked, answered, late);
 		return rows(hits, count, more, extra, reply, cap);
 	}
@@ -900,13 +941,14 @@ size_t fzn_node_search_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		size_t ask_len;
 
 		size_t asked = 0;
+		unsigned id = 0;
 
 		if (!parse(s, at, left, 20u, &a, with, &has_with)
 		    || !(ask_len = fzn_search_ask_write(a.words, a.words_len, &a.query, ask, sizeof(ask))))
 			return (size_t)snprintf(reply, cap, USAGE, "fetch");
-		if (!fzn_node_search_fetch(s, ask, ask_len, has_with ? with : NULL, &asked))
+		if (!fzn_node_search_fetch(s, ask, ask_len, has_with ? with : NULL, &asked, &id))
 			return (size_t)snprintf(reply, cap, "error a store would not read\n");
-		return (size_t)snprintf(reply, cap, "ok %zu\n", asked);
+		return (size_t)snprintf(reply, cap, "ok %zu %u\n", asked, id);
 	}
 	if (!parse(s, at, left, 20u, &a, with, &has_with))
 		return (size_t)snprintf(reply, cap, USAGE, "list");

@@ -1723,43 +1723,54 @@ void fzn_search_local_ask_messages(situ_view_t view, uint32_t *ids, size_t cap,
 #define FZN_SEARCH_LOCAL_ASK_NOTHING_ASKED_MSG 1u
 #define FZN_SEARCH_LOCAL_ASK_EXCLUSION_WITHOUT_WORDS_MSG 2u
 
-/* ---- struct nothing ---- */
+/* ---- struct which ---- */
 
-#define FZN_SEARCH_LOCAL_NOTHING_SIZE_FIXED 0u
-#define FZN_SEARCH_LOCAL_NOTHING_SIZE_MIN   0u
-#define FZN_SEARCH_LOCAL_NOTHING_SIZE_MAX   0u
+#define FZN_SEARCH_LOCAL_WHICH_SIZE_FIXED 4u
+#define FZN_SEARCH_LOCAL_WHICH_SIZE_MIN   4u
+#define FZN_SEARCH_LOCAL_WHICH_SIZE_MAX   4u
 
-/* INVALIDATION: nothing invalidates a nothing view.
+/* INVALIDATION: nothing invalidates a which view.
  * Every member has a fixed size, so no write can move another.
  */
 /** Acquire a view. This is the one bounds check; the field
  * accessors below are constant offsets from the view base.
  */
-static inline situ_err_t fzn_search_local_nothing_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+static inline situ_err_t fzn_search_local_which_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
 {
-	return situ_view_at(msg, offset, FZN_SEARCH_LOCAL_NOTHING_SIZE_FIXED, out);
+	return situ_view_at(msg, offset, FZN_SEARCH_LOCAL_WHICH_SIZE_FIXED, out);
 }
 
-/** How many bytes a whole `nothing` needs, given `have` of them.
+/** which.id : u32  at AbsoluteStatic(0x00)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_search_local_which_id_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 0u));
+}
+static inline void fzn_search_local_which_id_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
+}
+
+/** How many bytes a whole `which` needs, given `have` of them.
  *
  * This one has a single size, so the answer never depends on the bytes.
  * It is generated anyway: a caller framing a stream should not have to
  * write one loop for the fixed messages and another for the rest, and
  * a struct that gains a length field later keeps the same call.
  */
-static inline situ_err_t fzn_search_local_nothing_required(const uint8_t *data, uint32_t have, uint32_t *need)
+static inline situ_err_t fzn_search_local_which_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
 	(void)data;
-	*need = FZN_SEARCH_LOCAL_NOTHING_SIZE_FIXED;
-	(void)have;
-	return SITU_OK;
+	*need = FZN_SEARCH_LOCAL_WHICH_SIZE_FIXED;
+	return have >= FZN_SEARCH_LOCAL_WHICH_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
 }
 
 /** Check every constraint this schema states: [must_eq], [max],
  * [min], and the reserved-bit policy. Called on parse under
  * SITU_CHECKED, and available explicitly in any build.
  */
-situ_err_t fzn_search_local_nothing_validate(situ_view_t view);
+situ_err_t fzn_search_local_which_validate(situ_view_t view);
 
 /** The same walk, naming the member that refused. `*which` is one
  * of the ids below on a refusal and 0xFFFFFFFF when nothing
@@ -1768,7 +1779,7 @@ situ_err_t fzn_search_local_nothing_validate(situ_view_t view);
  * the verdict alone. The id is the contract and the name is
  * a macro, so nothing here costs a string (0051).
  */
-situ_err_t fzn_search_local_nothing_check(situ_view_t view, uint32_t *which);
+situ_err_t fzn_search_local_which_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct local_ask ---- */
 
@@ -2487,9 +2498,9 @@ situ_err_t fzn_search_local_hit_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct fetched ---- */
 
-#define FZN_SEARCH_LOCAL_FETCHED_SIZE_FIXED 1u
-#define FZN_SEARCH_LOCAL_FETCHED_SIZE_MIN   1u
-#define FZN_SEARCH_LOCAL_FETCHED_SIZE_MAX   1u
+#define FZN_SEARCH_LOCAL_FETCHED_SIZE_FIXED 5u
+#define FZN_SEARCH_LOCAL_FETCHED_SIZE_MIN   5u
+#define FZN_SEARCH_LOCAL_FETCHED_SIZE_MAX   5u
 
 /* INVALIDATION: nothing invalidates a fetched view.
  * Every member has a fixed size, so no write can move another.
@@ -2516,6 +2527,18 @@ static inline uint8_t *fzn_search_local_fetched_asked_ptr(situ_view_t view)
 static inline void fzn_search_local_fetched_asked_set(situ_view_t view, uint8_t value)
 {
 	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fetched.id : u32  at AbsoluteStatic(0x01)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_search_local_fetched_id_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 1u));
+}
+static inline void fzn_search_local_fetched_id_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 1u, (uint32_t)value);
 }
 
 /** How many bytes a whole `fetched` needs, given `have` of them.
@@ -2549,7 +2572,7 @@ situ_err_t fzn_search_local_fetched_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct message ---- */
 
-#define FZN_SEARCH_LOCAL_MESSAGE_SIZE_MIN   2u
+#define FZN_SEARCH_LOCAL_MESSAGE_SIZE_MIN   6u
 #define FZN_SEARCH_LOCAL_MESSAGE_SIZE_MAX   1585u
 
 /* INVALIDATION: a message view, and every view derived from
@@ -2608,7 +2631,7 @@ static inline fzn_search_local_op_t fzn_search_local_message_op_get(situ_view_t 
  * which takes the message and bumps its generation. */
 
 /* message.body : variant  at AbsoluteStatic(0x02)
- * size=Bounded(0, 1583) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ * size=Bounded(4, 1583) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
 /* `body` is a variant: exactly one of `list`, `fetch`, `get`, `page`, `hit`, `fetched` is
  * present, and which one is in the discriminant. The variant has no
@@ -2701,7 +2724,7 @@ static inline situ_err_t fzn_search_local_message_body_get_view(situ_view_t view
 	if (fzn_search_local_message_op_get(view) != 130u) {
 		return SITU_ERR_VERSION;
 	}
-	return situ_view_sub(view, 2u, FZN_SEARCH_LOCAL_NOTHING_SIZE_FIXED, out);
+	return situ_view_sub(view, 2u, FZN_SEARCH_LOCAL_WHICH_SIZE_FIXED, out);
 }
 
 /** message.body.page, present when the discriminant selects `op.page`.

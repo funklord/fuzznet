@@ -64,6 +64,7 @@ int fzn_node_search_binary(fzn_node_search_t *s, const uint8_t *msg, size_t len,
 	size_t count = 0, asked = 0, answered = 0, late = 0;
 	uint32_t ask_len;
 	int more = 0;
+	unsigned id = 0;
 	uint8_t op;
 	const uint8_t *with = NULL;
 
@@ -78,8 +79,12 @@ int fzn_node_search_binary(fzn_node_search_t *s, const uint8_t *msg, size_t len,
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a search request");
 	op = fzn_search_local_message_op_get(v);
 	if (op == FZN_SEARCH_LOCAL_OP_GET) {
-		if (!fzn_node_search_held(s, hits, &count, &more, &asked, &answered, &late))
-			return status(put, put_ctx, FZN_STATUS_ERROR, "no search asked");
+		if (fzn_search_local_message_body_get_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a search request");
+		id = fzn_search_local_which_id_get(b);
+		if (!fzn_node_search_held(s, id, hits, &count, &more, &asked, &answered, &late))
+			return status(put, put_ctx, FZN_STATUS_ERROR,
+			              id ? "that search is no longer held: search again" : "no search asked");
 		return page(put, put_ctx, hits, count, more, asked, answered, late);
 	}
 	if (op != FZN_SEARCH_LOCAL_OP_LIST && op != FZN_SEARCH_LOCAL_OP_FETCH)
@@ -102,12 +107,13 @@ int fzn_node_search_binary(fzn_node_search_t *s, const uint8_t *msg, size_t len,
 	if (with && !fzn_node_search_is_contact(s, with))
 		return status(put, put_ctx, FZN_STATUS_ERROR, "no such contact here");
 	if (op == FZN_SEARCH_LOCAL_OP_FETCH) {
-		uint8_t body[4], out[16];
+		uint8_t body[8], out[16];
 		uint32_t body_len = 0, n = 0;
 
-		if (!fzn_node_search_fetch(s, ask, 2u + (size_t)ask_len, with, &asked))
+		if (!fzn_node_search_fetch(s, ask, 2u + (size_t)ask_len, with, &asked, &id))
 			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a search the stores could run");
-		return fzn_search_local_fetched_build(body, sizeof(body), (uint8_t)(asked > 255u ? 255u : asked), &body_len)
+		return fzn_search_local_fetched_build(body, sizeof(body), (uint8_t)(asked > 255u ? 255u : asked), id,
+		                                      &body_len)
 		               == SITU_OK
 		       && fzn_search_local_message_build_fetched(out, sizeof(out), (uint8_t)FZN_CMD_SEARCH, body, body_len,
 		                                                 &n)

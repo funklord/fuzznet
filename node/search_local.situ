@@ -19,14 +19,16 @@ import "../search/search_ask.situ";
 enum op : u8 {
 	list    = 128, // this host's stores alone, as `list search`
 	fetch   = 129, // this host's and its hosts' (or a contact's), as `fetch search`
-	get     = 130, // the search fetched, merged as far as answered, as `get search`
+	get     = 130, // a search fetched, merged as far as answered, as `get search`
 	page    = 131, // an answer: what the page holds, and how far answered
 	hit     = 132, // an answer: one hit
-	fetched = 133, // an answer: how many hosts were asked
+	fetched = 133, // an answer: how many hosts were asked, and the search's id
 	default = error,
 }
 
-struct nothing {
+// WHICH SEARCH, by the id FETCHED gave it (sec 2189); 0 the last asked.
+struct which {
+	u32  id;
 }
 
 // WITH a contact's root key where HAS_WITH, zeros where not; then the
@@ -62,8 +64,10 @@ struct hit {
 	u8    snippet[snippet_len];
 }
 
+// ID is what GET asks for it by, never 0.
 struct fetched {
 	u8   asked;
+	u32  id;
 }
 
 struct message {
@@ -73,7 +77,7 @@ struct message {
 	variant body switch (op) {
 		case op.list:    local_ask list;
 		case op.fetch:   local_ask fetch;
-		case op.get:     nothing   get;
+		case op.get:     which     get;
 		case op.page:    page      page;
 		case op.hit:     hit       hit;
 		case op.fetched: fetched   fetched;
