@@ -110501,12 +110501,14 @@ take this one out. The answer always named the device; the three clients did not
 page, `host-hand-over` and the machine being taken out alike. **And the node does not begin over one
 being asked**: the same device goes on being asked, which began again at every ask, and another is
 refused until then, or until nobody has looked at the first for ten seconds: a device chosen by mistake,
-and off, held up the right one for ninety. Every client waits for that refusal to pass
+and off, held up the right one for ninety. **An answer nobody has read is waited on too**, by the same
+ten seconds: with two devices in charge, which answer within a second, one window's answer was asked over
+in the three seconds between its looks, six times in six. Every client waits for that refusal to pass
 (`fzn_rpc_apart_waits`); a machine being taken out stopped for good at it. A failure names its device too,
 `failed WHY [HOST]`.
 
 **Tests.** `rpc_test` and `hosts_view_test`: another device's `all` is not this one's. `live_apart.py` b.
-Sabotage: five entries.
+Sabotage: six entries.
 
 ### A secret over a secret, and a confirm too late (sec 2189)
 

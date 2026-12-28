@@ -62898,6 +62898,7 @@ static struct {
 	uint8_t key[FZN_PUBKEY_LEN]; /* the new host's */
 	char door[FZN_VISIT_TEXT_MAX]; /* and the code it is visited by */
 	uint64_t began_ms, looked_ms; /* `get apart` last asked, sec 2189 */
+	int unread;     /* how it ended, and nobody has looked since */
 	unsigned missed;
 	fzn_handover_t walk;
 	char why[160];
@@ -63070,6 +63071,7 @@ static void apart_over(enum apart_at at, const char *why)
 {
 	apart.at = at;
 	apart.going = 0;
+	apart.unread = 1;
 	node_journal.leaving = 0;
 	(void)snprintf(apart.why, sizeof(apart.why), "%s", why ? why : "");
 }
@@ -63416,6 +63418,7 @@ static void apart_begin(const uint8_t *host, int going)
 		memcpy(apart.host, host, FZN_PUBKEY_LEN);
 	apart.began_ms = apart.looked_ms = mono_ms();
 	apart.missed = 0;
+	apart.unread = 0;
 	apart.n_todo = 0;
 	apart.walk.store = node_apply.store;
 	apart.walk.hash = node_apply.hash;
@@ -63545,6 +63548,7 @@ static size_t apart_told(char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok apart %s %s %zu\n", was, hex, n);
 	}
 	apart.looked_ms = mono_ms();
+	apart.unread = 0;
 	hex_of(apart.host, FZN_PUBKEY_LEN, hex);
 	switch (apart.at) {
 	case APART_IDLE:
@@ -63721,11 +63725,16 @@ static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			return (size_t)snprintf(reply, cap, "malformed fetch apart [HOST]\n");
 		/* ONE ASKED ABOUT AT A TIME, sec 2189: asked again it goes on, and
 		 * another waits -- begun over it, the first asker read of the other
-		 * that it had everything here. Not on one whose asker looks no more: a
+		 * that it had everything here. AN ANSWER NOBODY HAS READ is waited on
+		 * too: asked over in the seconds between two looks, it was lost, and its
+		 * asker told to begin once more. Not on one whose asker looks no more: a
 		 * device chosen by mistake, and off, held up the right one for 90 s. */
-		if (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0
+		const int other = a ? !apart.named || memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0 : apart.named;
+
+		if (other && (apart.at == APART_ASKING ? a && apart.named : apart.unread)
 		    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {
-			say(FZN_ENTRY_INFO, "node/apart", "not asking a second device what it has of here while the first is asked");
+			say(FZN_ENTRY_INFO, "node/apart", "not asking a second device what it has of here while the first %s",
+			    apart.at == APART_ASKING ? "is asked" : "has answered and its asker has not looked");
 			return (size_t)snprintf(reply, cap, "error another device is being asked already: in a moment\n");
 		}
 		if (apart.at != APART_ASKING || (a && (!apart.named || memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0)))

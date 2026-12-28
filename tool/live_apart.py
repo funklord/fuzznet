@@ -200,6 +200,18 @@ def main(argv):
 			got = asked("n", "all")
 			if got.split()[2] != key["l"]:
 				raise failed("b: not L but %r was asked" % got)
+			# AN ANSWER NOT YET READ is not asked over (sec 2189): N2's asker waits until L's
+			# has looked, or ten seconds.
+			does("n", "fetch apart " + key["l"])
+			began = time.monotonic()
+			while "has answered and its asker has not looked" not in started["n"].log():
+				got = said("n", "fetch apart " + key["n2"])
+				if not got.startswith("error another device is being asked") or time.monotonic() - began > 9.0:
+					raise failed("b: N2 was asked over L's answer: %r after %.1f s" % (got, time.monotonic() - began))
+				time.sleep(0.3)
+			got = said("n", "get apart")
+			if got.split()[:3] != ["ok", "all", key["l"]]:
+				raise failed("b: whoever asked of L reads %r" % got)
 			# ANOTHER ASKED ABOUT MEANWHILE is refused, and L's ask goes on (sec 2189).
 			# N2, not in charge, is looked for for a minute and more, so it is asked about still.
 			does("n", "fetch apart " + key["n2"])

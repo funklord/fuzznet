@@ -44395,8 +44395,8 @@ SABOTAGES = [
 	(
 		'apart-asked-over',
 		'node/daemon.c',
-		'\t\tif (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0\n\t\t    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {\n',
-		'\t\tif (0) {\n',
+		'\t\tif (other && (apart.at == APART_ASKING ? a && apart.named : apart.unread)\n\t\t    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {\n',
+		'\t\tif (0 && other) {\n',
 		'a second device asked about ends the asking of the first, whose asker is answered of the second; live_apart only -- sec 2189',
 	),
 	(
@@ -44503,6 +44503,13 @@ SABOTAGES = [
 		'\t\t    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {\n',
 		'\t\t    ) {\n',
 		'a device chosen by mistake, and off, holds up the right one for a minute and a half; live_apart only -- sec 2189',
+	),
+	(
+		'apart-answer-unread-lost',
+		'node/daemon.c',
+		'\t\tif (other && (apart.at == APART_ASKING ? a && apart.named : apart.unread)\n',
+		'\t\tif (other && apart.at == APART_ASKING && a && apart.named\n',
+		'an answer is asked over in the seconds before its asker looks, who is told to begin once more; live_apart only -- sec 2189',
 	),
 	(
 		'secret-another-end-shown',
