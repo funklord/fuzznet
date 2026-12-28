@@ -689,8 +689,9 @@ private:
 	void look_unread();
 	void find_unread(bool marking);
 	void go_without(const QVector<struct fzn_rpc_group_line> &before);
-	bool m_all_again = false;        /* the older pages held asked again too (sec 2158) */
-	class QTimer *m_older_again;
+	class QTimer *m_older_again;     /* the older pages held, asked again one by one (sec 2158) */
+	void older_later();
+	void older_again();
 	QByteArray m_people_of;          /* the line who has read is shown of */
 	void say_days(uint32_t now, int rows);
 	int unread_row() const;

@@ -41293,8 +41293,8 @@ SABOTAGES = [
 	(
 		'gui-older-page-let-go-stays',
 		'gui/conversation_view.cpp',
-		'\tm_all_again = true;\n\trefresh();\n\tm_notice->say_briefly(tr("Deleted for you.',
-		'\trefresh();\n\tm_notice->say_briefly(tr("Deleted for you.',
+		'\tm_held->let_go = id;\n\trefresh();\n',
+		'\trefresh();\n',
 		'a line further back than the newest page stays shown once deleted; conversation_view_test -- sec 2158',
 	),
 	(
@@ -41307,7 +41307,7 @@ SABOTAGES = [
 	(
 		'gui-older-page-let-go-elsewhere',
 		'gui/conversation_view.cpp',
-		'\t\t\t\tm_older_again->start();\n',
+		'\t\t\t\tolder_later();\n',
 		'\t\t\t\t;\n',
 		'a line further back let go on another device stays on screen; conversation_view_test -- sec 2158',
 	),
@@ -41352,6 +41352,13 @@ SABOTAGES = [
 		'\t\t\tif (a == react_words(r))\n\t\t\t\twords = r;\n\t\tif (words == a',
 		'\t\t\tif (0)\n\t\t\t\twords = r;\n\t\tif (words == a',
 		"a line's menu gives six rows to reactions, and its acts are off a phone's screen; conversation_view_test -- sec 2158",
+	),
+	(
+		'gui-older-pages-asked-for-every-line',
+		'gui/conversation_view.cpp',
+		'if (was.size() > (int)LINES_PAGE && !newer_alone(was, m_held->lines))',
+		'if (was.size() > (int)LINES_PAGE)',
+		'every line that comes has all the older pages held read again, a year of them; conversation_view_test -- sec 2158',
 	),
 ]
 

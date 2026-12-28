@@ -629,7 +629,17 @@ struct fzn_conversation_view::held {
 	QByteArray unread, top, read_to;
 	int unread_n = 0, counted = 0;
 	bool go = false, seen = false;
-	held() { memset(&place, 0, sizeof place); }
+	/* THE OLDER PAGES ASKED AGAIN, sec 2158, a page a turn of the event loop,
+	 * and what was held as the last of them came; `let_go` the line this view
+	 * itself let go. */
+	QVector<fzn_rpc_group_line_t> again, was;
+	fzn_rpc_lines_place_t again_place;
+	QByteArray let_go;
+	held()
+	{
+		memset(&place, 0, sizeof place);
+		memset(&again_place, 0, sizeof again_place);
+	}
 };
 
 static QByteArray id_of(const fzn_rpc_inbox_entry_t *l)
@@ -874,11 +884,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_send = new QPushButton(tr("Send"), this);
 	m_older_again = new QTimer(this);
 	m_older_again->setSingleShot(true);
-	m_older_again->setInterval(1500);
-	connect(m_older_again, &QTimer::timeout, [this]() {
-		m_all_again = true;
-		(void)refresh();
-	});
+	connect(m_older_again, &QTimer::timeout, [this]() { older_again(); });
 	m_older = new QPushButton(tr("Older lines"), this);
 	m_send_file = new QPushButton(tr("Send a file"), this);
 	m_send_file->setAccessibleName(tr("Send a file"));
@@ -1359,6 +1365,7 @@ bool fzn_conversation_view::open(const QString &contact)
 	}
 	/* OPENED, ITS NEWEST PAGE: the older ones asked again for. */
 	m_held->of.clear();
+	m_older_again->stop();
 	/* BEFORE THE READ, which marks it read: then none is unread to list. */
 	naming_ask();
 	look_unread();
@@ -2042,6 +2049,57 @@ void fzn_conversation_view::set_watch_ms(int ms)
 	m_watch->start(ms);
 }
 
+/* WHETHER ALL THAT CHANGED among the newest page is a line come, or one's state:
+ * none of `was` is gone from `now`, and the page is not as it was. */
+static bool newer_alone(const QVector<fzn_rpc_group_line_t> &was, const QVector<fzn_rpc_group_line_t> &now)
+{
+	QSet<QByteArray> left;
+	bool same = was.size() == now.size();
+
+	for (int i = 0; i < now.size() && i < 2 * (int)LINES_PAGE; i++)
+		left.insert(id_of(&now[i].line));
+	for (int i = 0; i < was.size() && i < (int)LINES_PAGE; i++) {
+		if (!left.contains(id_of(&was[i].line)))
+			return false;
+		same = same && !memcmp(was[i].line.commitment, now[i].line.commitment, sizeof was[i].line.commitment)
+		       && was[i].line.state == now[i].line.state && was[i].read_by == now[i].read_by;
+	}
+	return !same;
+}
+
+/* THE OLDER PAGES HELD, READ AGAIN once the conversation has been quiet for
+ * OLDER_AGAIN_MS, a page a turn so that the window answers meanwhile: a year's
+ * lines are thirty of them (sec 2006). Begun anew by the next event, and let be
+ * where a page is refused: what is held stands. */
+#define OLDER_AGAIN_MS 1500
+void fzn_conversation_view::older_later()
+{
+	m_held->again.clear();
+	memset(&m_held->again_place, 0, sizeof m_held->again_place);
+	m_older_again->start(OLDER_AGAIN_MS);
+}
+
+void fzn_conversation_view::older_again()
+{
+	QVector<fzn_rpc_group_line_t> page;
+	int more = 0;
+
+	if (m_held->of != m_contact || !ask_page(&m_held->again_place, &page, &more)) {
+		m_held->again.clear();
+		return;
+	}
+	m_held->again += page;
+	if (more && !page.isEmpty() && m_held->again.size() < m_held->lines.size()) {
+		m_older_again->start(0);
+		return;
+	}
+	m_held->was = m_held->lines;
+	m_held->lines = std::exchange(m_held->again, {});
+	m_held->place = m_held->again_place;
+	m_held->more = more != 0;
+	(void)refresh();
+}
+
 void fzn_conversation_view::message_event(const QString &name)
 {
 	/* THE OPEN CONVERSATION NAMED, sec 2046: a member's reading moves no line and
@@ -2049,14 +2107,17 @@ void fzn_conversation_view::message_event(const QString &name)
 	 * older one of this user's moved -- nor does a line let go or faded further
 	 * back, a contact's as a group's (sec 2158). So its lines are read again,
 	 * where a look at the newest found nothing changed; and the older pages held,
-	 * once it has been quiet a while. */
+	 * once it has been quiet a while, unless what changed is seen in the newest: a
+	 * line come or delivered says nothing of those further back. */
 	if (isVisible() && !m_contact.isEmpty()) {
 		const QByteArray key = typing_key();
 
 		if (!key.isEmpty() && name == QString::fromLatin1(key.toHex())) {
-			if (m_held->lines.size() > (int)LINES_PAGE)
-				m_older_again->start();
+			const QVector<fzn_rpc_group_line_t> was = m_held->lines;
+
 			(void)refresh();
+			if (was.size() > (int)LINES_PAGE && !newer_alone(was, m_held->lines))
+				older_later();
 			return;
 		}
 	}
@@ -2478,7 +2539,9 @@ bool fzn_conversation_view::fill_lines()
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	fzn_rpc_lines_place_t place;
 	QVector<fzn_rpc_group_line_t> page;
-	const QVector<fzn_rpc_group_line_t> before = m_held->of == m_contact ? m_held->lines : QVector<fzn_rpc_group_line_t>();
+	const QVector<fzn_rpc_group_line_t> before = m_held->of != m_contact ? QVector<fzn_rpc_group_line_t>()
+	                                             : m_held->was.isEmpty() ? m_held->lines
+	                                                                     : m_held->was;
 	int more = 0;
 
 	/* THE NEWEST PAGE ALONE, sec 2006. */
@@ -2490,17 +2553,6 @@ bool fzn_conversation_view::fill_lines()
 	         && (memset(&place, 0, sizeof place), ask_page(&place, &page, &more)))) {
 		m_notice->say(failed_words(m_rpc), true);
 		return m_rpc->c.answered;
-	}
-	/* AND THE OLDER HELD, where a line among them may have been let go. */
-	if (m_all_again) {
-		m_all_again = false;
-		while (more && !page.isEmpty() && page.size() < before.size()) {
-			QVector<fzn_rpc_group_line_t> older;
-
-			if (!ask_page(&place, &older, &more))
-				break;
-			page += older;
-		}
 	}
 	/* WHAT IS HELD OF OLDER PAGES KEPT, from the newest page's oldest line
 	 * down: lines change near the end -- arrive, are delivered, read --
@@ -2516,7 +2568,9 @@ bool fzn_conversation_view::fill_lines()
 				joined = i;
 	}
 	if (joined >= 0) {
-		page += m_held->lines.mid(joined + 1);
+		for (const fzn_rpc_group_line_t &h : m_held->lines.mid(joined + 1))
+			if (m_held->let_go.isEmpty() || id_of(&h.line) != m_held->let_go)
+				page << h;
 		m_held->lines = page;
 	} else {
 		m_held->of = m_contact;
@@ -2524,6 +2578,8 @@ bool fzn_conversation_view::fill_lines()
 		m_held->place = place;
 		m_held->more = more != 0;
 	}
+	m_held->let_go.clear();
+	m_held->was.clear();
 	go_without(before);
 	/* BACK TO THE FIRST UNREAD, sec 2154, a few pages at the most: past them
 	 * the end is shown, and the count says how many there are. */
@@ -2995,7 +3051,7 @@ bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 		m_notice->say(failed_words(m_rpc));
 		return false;
 	}
-	m_all_again = true;
+	m_held->let_go = id;
 	refresh();
 	m_notice->say_briefly(tr("Deleted for you. Your other devices follow as they are heard from."));
 	return true;

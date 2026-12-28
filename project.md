@@ -108713,9 +108713,11 @@ A client asks in binary (op 180). `fuzznet message-delete --to WHO --id HEX`. In
 theirs, and done by Delete.
 
 **A conversation open on another device's screen** follows: it reads its newest page again as it is
-told that the conversation changed, a contact's as a group's, and the older pages held once it has
-been quiet for a second and a half. A reply being written to a line that went is a line of its own
-again, its words kept, and says so; who has read it (sec 2157) closes.
+told that the conversation changed, a contact's as a group's. Where that page is as it was, or a
+line of it went, the older pages held are read again too, once it has been quiet for a second and a
+half, one a turn of the event loop: a year is thirty of them. A line that comes has none read. A
+reply being written to a line that went is a line of its own again, its words kept, and says so; who
+has read it (sec 2157) closes.
 
 *Rejected:* a hash of the line's words -- guessable for a short line; a mark on the line's own
 record -- records are signed; a deletion kept for ever in the configuration (sec 535) -- it

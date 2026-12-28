@@ -452,6 +452,8 @@ static size_t deb_node(const char *line, char *reply, size_t cap)
 static unsigned una_n = 40, una_unread, una_step_s = 3u * 3600u, una_said = 40, una_out;
 /* THOSE LET GO, sec 2158, here or on another device: listed no more. */
 static QSet<unsigned> una_gone;
+/* THE FURTHEST BACK a page of hers was asked from. */
+static unsigned una_back;
 
 static size_t una_node(const char *line, char *reply, size_t cap)
 {
@@ -470,6 +472,7 @@ static size_t una_node(const char *line, char *reply, size_t cap)
 	}
 	if (sscanf(line, "list message una %u%n", &from, &used) != 1 || line[used] != '\0')
 		return 0;
+	una_back = qMax(una_back, from);
 	QVector<unsigned> left;
 	for (unsigned k = una_n; k > 0; k--)
 		if (!una_gone.contains(k))
@@ -4255,6 +4258,20 @@ int main(int argc, char **argv)
 		una_gone += 890;
 		u.message_event(QString::fromLatin1(key_at("c1")));
 		CHECK(!u.lines().join('|').contains("una line 890"), "a line another device let go stayed until a newer one came");
+		/* A LINE THAT COMES is in the newest page, and asks for no older one, once
+		 * the pages the last change asked for are read. */
+		const auto quiet = []() {
+			QElapsedTimer t;
+			t.start();
+			while (t.elapsed() < 2500)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		};
+		quiet();
+		una_n = 901;
+		una_back = 0;
+		u.message_event(QString::fromLatin1(key_at("c1")));
+		quiet();
+		CHECK(u.lines().last().endsWith("una line 901") && una_back < 200, qPrintable(QStringLiteral("one new line had the page from %1 asked again").arg(una_back)));
 		una_gone += 520;
 		u.message_event(QString::fromLatin1(key_at("c1")));
 		CHECK(pictures_until([&u]() { return !u.lines().join('|').contains("una line 520"); }),
