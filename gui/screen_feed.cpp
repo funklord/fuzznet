@@ -4,12 +4,17 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QObject>
+#include <QLibrary>
 #include <QPointer>
+#include <QProcess>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <memory>
 #include <mutex>
+#include <stdlib.h>
+#include <string.h>
 
 /* QScreenCapture is of Qt 6.5, QWindowCapture of 6.6. */
 #if defined(FZN_CAMERA_ON) && QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
@@ -27,6 +32,13 @@
 #include <QtCore/qnativeinterface.h>
 #endif
 #endif
+/* X11's own words, through the library Qt's plugin has open: only its headers
+ * are needed to build. */
+#if defined(FZN_SCREEN_ON) && defined(FZN_XCB_ON)
+#define FZN_SCREEN_X11
+#include <QtGui/qguiapplication_platform.h>
+#include <xcb/xcb.h>
+#endif
 #ifdef FZN_DBUS_ON
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -41,10 +53,11 @@
 
 static std::vector<fzn_screen_feed::choice> test_choices;
 static std::function<bool()> test_locked;
-static bool android_allowed;
+static bool android_allowed, test_holes;
 
 void fzn_screen_feed::set_test_choices(const std::vector<choice> &choices) { test_choices = choices; }
 void fzn_screen_feed::set_test_locked(std::function<bool()> locked) { test_locked = std::move(locked); }
+void fzn_screen_feed::set_test_holes(bool holes) { test_holes = holes; }
 void fzn_screen_feed::allow_android(bool allowed) { android_allowed = allowed; }
 
 #ifdef FZN_SCREEN_ON
@@ -67,6 +80,8 @@ struct fzn_screen_feed::impl {
 	QTimer *lock_tick;
 	/* WHICH SHOWING an answer about the lock is to. */
 	std::shared_ptr<bool> asking;
+	/* TRINITY BEING ASKED, one at a time. */
+	QPointer<QProcess> trinity;
 #ifdef FZN_SCREEN_ON
 	QScreenCapture *screen = nullptr;
 	QWindowCapture *window = nullptr;
@@ -148,7 +163,7 @@ std::vector<fzn_screen_feed::choice> fzn_screen_feed::choices()
 	for (int i = 0; i < windows.size(); i++)
 		if (windows[i].isValid() && !windows[i].description().trimmed().isEmpty())
 			out.push_back({ QObject::tr("Window: %1").arg(windows[i].description()), true, i, windows[i].description(),
-			                QRect() });
+			                QRect(), std::make_shared<const QCapturableWindow>(windows[i]) });
 #endif
 	return out;
 }
@@ -174,21 +189,18 @@ bool fzn_screen_feed::start(const choice &what)
 	}
 	m->session = new QMediaCaptureSession(m->owner);
 	m->sink = new QVideoSink(m->owner);
-	/* THE ONE CHOSEN, by its name where the list moved on since. */
+	/* THE ONE CHOSEN: a window itself, never another by its title; a screen by
+	 * its name where the list moved on since. */
 	if (what.window) {
-		const QList<QCapturableWindow> now = QWindowCapture::capturableWindows();
-		int pick = what.number < now.size() && now[what.number].description() == what.name ? what.number : -1;
+		const auto *held = static_cast<const QCapturableWindow *>(what.held.get());
 
-		for (int i = 0; pick < 0 && i < now.size(); i++)
-			if (now[i].description() == what.name)
-				pick = i;
-		if (pick < 0) {
+		if (!held || !held->isValid()) {
 			stop();
 			m->why = QObject::tr("The window is gone: %1").arg(what.name);
 			return false;
 		}
 		m->window = new QWindowCapture(m->owner);
-		m->window->setWindow(now[pick]);
+		m->window->setWindow(*held);
 		m->session->setWindowCapture(m->window);
 		QObject::connect(m->window, &QWindowCapture::errorOccurred, m->owner,
 		                 [this](QWindowCapture::Error, const QString &words) {
@@ -265,6 +277,9 @@ void fzn_screen_feed::stop()
 	if (m->asking)
 		*m->asking = false;
 	m->asking.reset();
+	/* LET GO OF, not waited for: it goes when it has ended. */
+	if (m->trinity)
+		m->trinity->kill();
 #ifdef FZN_SCREEN_ON
 	/* CUT OFF AT ONCE and deleted later, as camera_feed's: this is also
 	 * called from the capture's own signal. */
@@ -354,6 +369,198 @@ static void ask_locked(const QDBusConnection &bus, QDBusMessage call, std::funct
 }
 #endif
 
+/* TRINITY'S SCREEN SAVER speaks only DCOP, KDE 3's, for which the desktop has a
+ * command: asked where that desktop runs, one at a time, and let go of where it
+ * does not answer. It says that the screen is blanked, with a lock or without. */
+void fzn_screen_feed::ask_trinity(const QString &words)
+{
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID) && !defined(Q_OS_DARWIN)
+	const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP");
+
+	if (m->trinity || (qgetenv("TDE_FULL_SESSION").isEmpty() && !desktop.contains("TDE") && !desktop.contains("Trinity")))
+		return;
+	QString dcop = QStandardPaths::findExecutable(QStringLiteral("dcop"));
+	if (dcop.isEmpty())
+		dcop = QStandardPaths::findExecutable(
+		        QStringLiteral("dcop"), { qEnvironmentVariable("TDEDIR", QStringLiteral("/opt/trinity")) + QStringLiteral("/bin") });
+	if (dcop.isEmpty())
+		return;
+	auto *p = new QProcess;
+	const std::shared_ptr<bool> asking = m->asking;
+
+	m->trinity = p;
+	QObject::connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), p, [this, p, asking, words](int code, QProcess::ExitStatus how) {
+		const bool locked = how == QProcess::NormalExit && code == 0 && p->readAllStandardOutput().trimmed() == "true";
+
+		p->deleteLater();
+		if (!*asking)
+			return;
+		m->trinity = nullptr;
+		if (locked)
+			ended(words);
+	});
+	QObject::connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError why) {
+		if (why == QProcess::FailedToStart)
+			p->deleteLater();
+	});
+	QTimer::singleShot(LOCK_EVERY_MS * 4, p, &QProcess::kill);
+	p->setStandardErrorFile(QProcess::nullDevice());
+	p->start(dcop, { QStringLiteral("kdesktop"), QStringLiteral("KScreensaverIface"), QStringLiteral("isBlanked") },
+	         QIODevice::ReadOnly);
+#else
+	(void)words;
+#endif
+}
+
+#ifdef FZN_SCREEN_X11
+/* X11's OWN WORDS, by the connection Qt has and the library it has open. */
+struct x11_calls {
+	QLibrary x{ QStringLiteral("xcb"), 1 };
+#define X11_CALL(name) decltype(&::name) name = reinterpret_cast<decltype(&::name)>(x.resolve(#name))
+	X11_CALL(xcb_get_setup);
+	X11_CALL(xcb_setup_roots_iterator);
+	X11_CALL(xcb_intern_atom);
+	X11_CALL(xcb_intern_atom_reply);
+	X11_CALL(xcb_get_selection_owner);
+	X11_CALL(xcb_get_selection_owner_reply);
+	X11_CALL(xcb_query_tree);
+	X11_CALL(xcb_query_tree_reply);
+	X11_CALL(xcb_query_tree_children);
+	X11_CALL(xcb_query_tree_children_length);
+	X11_CALL(xcb_get_window_attributes);
+	X11_CALL(xcb_get_window_attributes_reply);
+	X11_CALL(xcb_get_geometry);
+	X11_CALL(xcb_get_geometry_reply);
+	X11_CALL(xcb_get_property);
+	X11_CALL(xcb_get_property_reply);
+#undef X11_CALL
+	bool all = xcb_get_setup && xcb_setup_roots_iterator && xcb_intern_atom && xcb_intern_atom_reply
+	           && xcb_get_selection_owner && xcb_get_selection_owner_reply && xcb_query_tree && xcb_query_tree_reply
+	           && xcb_query_tree_children && xcb_query_tree_children_length && xcb_get_window_attributes
+	           && xcb_get_window_attributes_reply && xcb_get_geometry && xcb_get_geometry_reply && xcb_get_property
+	           && xcb_get_property_reply;
+};
+
+static const x11_calls &x11()
+{
+	static const x11_calls calls;
+	return calls;
+}
+
+/* THE CONNECTION, null where this is not X11. */
+static xcb_connection_t *x11_connection()
+{
+	auto *app = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+
+	return app && x11().all ? app->connection() : nullptr;
+}
+
+/* AN ANSWER, freed when it is done with; none where the window went meanwhile. */
+template <class T> struct x11_free {
+	void operator()(T *p) const { free(p); }
+};
+template <class R, class C>
+static std::unique_ptr<R, x11_free<R>> x11_reply(R *(*take)(xcb_connection_t *, C, xcb_generic_error_t **), xcb_connection_t *c,
+                                                 C cookie)
+{
+	xcb_generic_error_t *wrong = nullptr;
+	std::unique_ptr<R, x11_free<R>> r(take(c, cookie, &wrong));
+
+	free(wrong);
+	return r;
+}
+
+static xcb_atom_t x11_atom(xcb_connection_t *c, const char *name)
+{
+	const auto r = x11_reply(x11().xcb_intern_atom_reply, c, x11().xcb_intern_atom(c, 1, (uint16_t)strlen(name), name));
+
+	return r ? r->atom : (xcb_atom_t)XCB_ATOM_NONE;
+}
+
+static std::vector<xcb_window_t> x11_children(xcb_connection_t *c, xcb_window_t of)
+{
+	const auto r = x11_reply(x11().xcb_query_tree_reply, c, x11().xcb_query_tree(c, of));
+
+	if (!r)
+		return {};
+	const xcb_window_t *at = x11().xcb_query_tree_children(r.get());
+	return std::vector<xcb_window_t>(at, at + x11().xcb_query_tree_children_length(r.get()));
+}
+
+/* WHETHER A WINDOW MANAGER HAS `w`: it marks what it manages, which is `w` or
+ * lies in the frame it put round it, a window or two down. */
+static bool x11_managed(xcb_connection_t *c, xcb_window_t w, xcb_atom_t mark, int depth)
+{
+	const auto r = x11_reply(x11().xcb_get_property_reply, c, x11().xcb_get_property(c, 0, w, mark, XCB_ATOM_ANY, 0, 1));
+
+	if (r && r->type != XCB_ATOM_NONE)
+		return true;
+	if (depth > 0)
+		for (const xcb_window_t in : x11_children(c, w))
+			if (x11_managed(c, in, mark, depth - 1))
+				return true;
+	return false;
+}
+
+/* A WINDOW OVER ALL THE OTHERS that covers a whole screen and that no window
+ * manager has, as a locker's: xscreensaver, i3lock and xlock draw themselves
+ * so, and tell nobody. From the top: what is small lies over a locker too; the
+ * first a window manager has says that there is none. What a compositor draws
+ * on, over it all, the server does not list. */
+static bool x11_covered()
+{
+	xcb_connection_t *c = x11_connection();
+
+	if (!c)
+		return false;
+	const std::vector<xcb_window_t> all =
+	        x11_children(c, x11().xcb_setup_roots_iterator(x11().xcb_get_setup(c)).data->root);
+	std::vector<xcb_get_window_attributes_cookie_t> looks;
+	std::vector<xcb_get_geometry_cookie_t> places;
+	const xcb_atom_t mark = x11_atom(c, "WM_STATE");
+	bool covered = false, done = false;
+
+	/* ALL ASKED AT ONCE, and each answer taken: two ways there and back,
+	 * however many windows. */
+	for (const xcb_window_t w : all) {
+		looks.push_back(x11().xcb_get_window_attributes(c, w));
+		places.push_back(x11().xcb_get_geometry(c, w));
+	}
+	for (size_t i = all.size(); i-- > 0u;) {
+		const auto look = x11_reply(x11().xcb_get_window_attributes_reply, c, looks[i]);
+		const auto at = x11_reply(x11().xcb_get_geometry_reply, c, places[i]);
+
+		if (done || !look || !at || look->map_state != XCB_MAP_STATE_VIEWABLE || look->_class != XCB_WINDOW_CLASS_INPUT_OUTPUT)
+			continue;
+		const QRect place(at->x, at->y, at->width + 2 * at->border_width, at->height + 2 * at->border_width);
+		bool whole = false;
+		for (const QScreen *s : QGuiApplication::screens())
+			whole = whole || place.contains(QRect(s->geometry().topLeft(), s->geometry().size() * s->devicePixelRatio()));
+		if (!look->override_redirect || (mark && x11_managed(c, all[i], mark, 2)))
+			done = true;
+		else if (whole)
+			covered = done = true;
+	}
+	return covered;
+}
+#endif
+
+/* WHETHER WINDOWS ARE DRAWN APART: a compositor says so by owning a name. */
+bool fzn_screen_feed::holes()
+{
+	if (!test_choices.empty())
+		return test_holes;
+#ifdef FZN_SCREEN_X11
+	if (xcb_connection_t *c = x11_connection()) {
+		const xcb_atom_t name = x11_atom(c, "_NET_WM_CM_S0");
+		const auto r = name ? x11_reply(x11().xcb_get_selection_owner_reply, c, x11().xcb_get_selection_owner(c, name)) : nullptr;
+
+		return !r || r->owner == XCB_WINDOW_NONE;
+	}
+#endif
+	return false;
+}
+
 void fzn_screen_feed::look_at_lock()
 {
 	if (!m->on)
@@ -374,6 +581,13 @@ void fzn_screen_feed::look_at_lock()
 
 	if (guard.isValid() && guard.callMethod<jboolean>("isKeyguardLocked", "()Z"))
 		ended(words);
+#endif
+	ask_trinity(words);
+#ifdef FZN_SCREEN_X11
+	if (test_choices.empty() && x11_covered()) {
+		ended(QObject::tr("Something covered the whole screen, as a lock does, and it is shown no more."));
+		return;
+	}
 #endif
 #ifdef FZN_DBUS_ON
 	/* AN ANSWER to a showing that ended meanwhile, or to a feed that is gone,

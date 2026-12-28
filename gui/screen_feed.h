@@ -15,7 +15,9 @@
  *
  * IT STOPS WITH THE SCREEN'S LOCK where that can be known: asked once a second
  * while it runs, of the desktop's screen saver by its D-Bus name and of logind
- * (FZN_DBUS_ON), or of Android's KeyguardManager.
+ * (FZN_DBUS_ON), of Trinity's by its own command, or of Android's
+ * KeyguardManager. On X11 a window over all the others that no window manager
+ * has is taken for a lock that tells nobody (FZN_XCB_ON).
  *
  * NO Q_OBJECT AND THEREFORE NO moc: signals are taken with lambdas.
  */
@@ -26,6 +28,7 @@
 #include <QString>
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 class QImage;
@@ -41,8 +44,11 @@ public:
 		QString words;
 		bool window;  /* one window, else a whole screen */
 		int number;   /* of its kind, as Qt listed them just now */
-		QString name; /* the screen's or the window's own, to know it again by */
+		QString name; /* the screen's, to know it again by; a window's title, to say */
 		QRect at;     /* the screen's place, empty for a window */
+		/* THE WINDOW ITSELF, Qt's own word for it: two have one title, and one
+		 * has another a moment later. */
+		std::shared_ptr<const void> held{};
 	};
 
 	/* `owner` parents what Qt makes. `stopped` is told an end not asked for
@@ -60,6 +66,10 @@ public:
 	/* WHAT CAN BE SHOWN NOW: each screen, then each window. */
 	static std::vector<choice> choices();
 
+	/* WHAT LIES OVER A WINDOW IS A HOLE IN IT: on X11, where nothing draws
+	 * each window apart. */
+	static bool holes();
+
 	/* SHOW `what`: true once asked. */
 	bool start(const choice &what);
 	void stop();
@@ -71,11 +81,13 @@ public:
 	static void set_test_choices(const std::vector<choice> &choices);
 	/* WHETHER THE SCREEN IS LOCKED, in place of the desktop's answer. */
 	static void set_test_locked(std::function<bool()> locked);
+	static void set_test_holes(bool holes);
 	void frame(const QImage &picture);
 	/* THE SECOND'S LOOK at the lock, the timer's, public for a test. */
 	void look_at_lock();
 
 private:
+	void ask_trinity(const QString &words);
 	void ended(const QString &why);
 
 	struct impl;

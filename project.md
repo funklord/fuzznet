@@ -110096,8 +110096,30 @@ or without its Multimedia; and on Android until the program says it can
 (`fzn_screen_feed::allow_android`), as the system ends one that captures without the service in its
 manifest.
 
+**The screen's lock** ends it, by whichever hears first, each looked at once a second:
+
+- the desktop's screen saver on D-Bus (the freedesktop name, GNOME, Cinnamon, MATE, Xfce) and
+  logind's LockedHint;
+- Trinity's, which speaks neither: `dcop kdesktop KScreensaverIface isBlanked`, its desktop's own
+  command, run only where that desktop runs, one at a time, let go of after 4 s;
+- on X11, a window over all the others that covers a screen and that no window manager has. So
+  xscreensaver was heard, locking an Xvfb; i3lock, xlock and slock are taken to draw themselves the
+  same way and were not tried. A film at full size is the window manager's, and what a
+  compositor draws on the server does not list, so neither is taken for one. An old game that covers the
+  screen past the window manager, or a tool that picks a part of it, is: the showing ends, and the
+  bar says why.
+
+Not heard: a Wayland locker that tells nobody, as swaylock by itself, since no program sees
+another's window there; an X11 locker in a build without xcb's headers; and one on macOS and
+Windows, which nothing here asks. Trinity's own lock was asked on a running desktop and answered,
+but none was locked to see it. While a whole screen is shown, such a lock is what the other end
+sees; a window shown alone goes on being seen behind it.
+
 **Rejected.**
 
+- A window found again by its title: two terminals have one, and the wrong one was shown with
+  nothing to tell it by. Qt's own word for the window is kept from the menu to the capture, and one
+  that is gone is said to be gone.
 - A larger JPEG on stream 2: one frame holds 8160 bytes, on which a page of text blurs, and an older
   program would draw it as small as before.
 - A video codec: it needs a decoder on every device, spends its bits on motion, and blurs letters
@@ -110114,11 +110136,12 @@ needed halving. A tile takes 5 to 18 ms to encode, 44 at worst, on the window's 
 read, 67 were held and the rest let go.
 
 **Tests.** `screen_test`: the tiles over a line that loses and reorders, one who joins late, the
-rate. `call_screen_test`: two bars joined by a line that counts what goes: nothing before the choice,
-nothing but the end after each way of stopping, each pixel the same at the other end, the small
-picture for an older program, the closer look, both widths. `screen_feed_test`: a real capture of an
-Xvfb of the test's own, and the lock asked over a D-Bus of its own. `live_call` e5 and e6: the node's
-two rules. Sabotage: the `screen-` entries, 24.
+rate. `call_screen_test`: two bars joined by a line that counts what goes: nothing before the
+choice, nothing but the end after each way of stopping, each pixel the same at the other end, the
+small picture for an older program, the closer look, both widths. `screen_feed_test`: a real capture
+of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and without a
+compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of its own.
+`live_call` e5 and e6: the node's two rules. Sabotage: the entries that name this section, 31.
 
 **Left.**
 
@@ -110127,5 +110150,7 @@ two rules. Sabotage: the `screen-` entries, 24.
   `QtScreenCaptureService` and the foreground service permissions, then calls `allow_android(true)`.
 - A program that builds these views itself adds `gui/call_screen.cpp`, `gui/screen_feed.cpp`,
   `gui/screen_view.cpp` and `media/screen.c` with its generated layout, and links Qt's D-Bus with
-  `FZN_DBUS_ON`; without that a locked Linux desktop does not end it.
+  `FZN_DBUS_ON`; without that a locked desktop other than Trinity does not end it by its own word. With
+  `FZN_XCB_ON` and xcb's headers it also sees a lock that tells nobody, and whether a window has
+  holes; nothing more is linked.
 - The pointer is in the picture only where Qt's capture draws it.
