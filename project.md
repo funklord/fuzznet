@@ -110416,16 +110416,23 @@ had answered; so the person there waited, and then looked for a fault in the net
 code's secret is told why now, in the sealed and signed refusal sec 2035 made. A device that has not the
 secret is answered nothing still.
 
-**An ended code's row stays** a quarter of an hour, or its own life where that is shorter, to say so.
-`remove invite` leaves the rows a device has joined by: ending them ended the answer that device asks for
-again where the card's datagram was lost, and it was in the estate without knowing it.
+**An ended code's row stays** a quarter of an hour, or its own life where that is shorter, to say so. A
+device waiting while its code is ended hears that, and not that a person said no to it: only `remove
+invite KEY` is that. A `join` file whose code is refused is asked by again after half an hour, where the
+answer coming at once made it each minute, a warning at both hosts each time; another file put in its
+place is asked by at once. `remove invite` leaves the rows a device has joined by: ending them ended the
+answer that device asks for again where the card's datagram was lost, and it was in the estate without
+knowing it.
 
 **A card this device cannot take** is said by `get join` as a refusal, with why. It said `idle`, as if
 nothing had been asked, and the reason was in the log.
 
+**Left.** A second `add join CODE` replaces the first: that is how a person mends a wrong code, and to refuse
+it would need a way to stop the first. Two windows joining by two codes at once is not worth one.
+
 **Tests.** `invite_test`: each reason, a row kept and given way, one joined by that outlives the ending.
 `live_invite.py` c, d, e and h: each device hears why within seconds. `live_secret.py` d: a card refused,
-by `FZN_TUNE_REFUSE_CARD`. Sabotage: six entries.
+by `FZN_TUNE_REFUSE_CARD`. Sabotage: seven entries.
 
 ### Two searching at once (sec 2189)
 

@@ -403,11 +403,12 @@ fzn_invite_open_t *fzn_invites_waiting(fzn_invites_t *t, const uint8_t device[FZ
 	return NULL;
 }
 
-void fzn_invite_end(fzn_invite_open_t *r, uint64_t now)
+void fzn_invite_end(fzn_invite_open_t *r, int turned_away, uint64_t now)
 {
 	if (!r || !r->used || r->claimed)
 		return;
 	r->ended = 1;
+	r->turned_away = turned_away;
 	r->approved = 0;
 	r->kept = 0;
 	if (r->expires_at > now + FZN_INVITE_ASK_FOR_S)
@@ -433,7 +434,7 @@ const char *fzn_invite_why_not(const fzn_invite_open_t *r, const uint8_t device[
 	if (r->claimed)
 		return its ? NULL : "that code was used by another device: ask for a new one";
 	if (r->ended)
-		return r->asked && its ? "the person there said no to this device"
+		return r->turned_away && its ? "the person there said no to this device"
 		                       : "that code was ended there: ask for a new one";
 	if (r->expires_at <= now)
 		return "that code is past its time: ask for a new one";
@@ -452,7 +453,7 @@ size_t fzn_invites_clear(fzn_invites_t *t, uint64_t now)
 		if (!live(&t->rows[i], now) || t->rows[i].claimed)
 			continue;
 		n++;
-		fzn_invite_end(&t->rows[i], now);
+		fzn_invite_end(&t->rows[i], 0, now);
 	}
 	return n;
 }

@@ -43688,8 +43688,8 @@ SABOTAGES = [
 	(
 		'invite-no-unsaid',
 		'node/invite.c',
-		'\t\treturn r->asked && its ? "the person there said no to this device"\n',
-		'\t\treturn 0 && r->asked && its ? "the person there said no to this device"\n',
+		'\t\treturn r->turned_away && its ? "the person there said no to this device"\n',
+		'\t\treturn 0 && r->turned_away && its ? "the person there said no to this device"\n',
 		'a device a person turned away hears that its code was ended, and asks for another; invite_test -- sec 2189',
 	),
 	(
@@ -43810,6 +43810,13 @@ SABOTAGES = [
 		'\tif (!s || !fzn_search_ask_read(ask, len, &unread))\n',
 		'\tif (!s)\n',
 		"a search that will not read ends another client's; node messages_test -- sec 2189",
+	),
+	(
+		'invite-code-ended-as-turned-away',
+		'node/invite.c',
+		'\tr->turned_away = turned_away;\n',
+		'\tr->turned_away = 1;\n\t(void)turned_away;\n',
+		'a device whose code was ended while it waited hears that a person said no to it; invite_test -- sec 2189',
 	),
 ]
 

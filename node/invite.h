@@ -191,6 +191,7 @@ typedef struct fzn_invite_open {
 	 * in by it nobody is, and it is kept FZN_INVITE_ASK_FOR_S, or its own life where
 	 * that is shorter, for whoever still asks by it to be told. */
 	int ended;
+	int turned_away;                        /* and `device` was what was said no to, not the code */
 	uint8_t device[FZN_PUBKEY_LEN];
 	uint8_t card[FZN_INVITE_CARD_MAX];
 	size_t card_len;
@@ -223,8 +224,9 @@ fzn_invite_open_t *fzn_invites_waiting(fzn_invites_t *t, const uint8_t device[FZ
 fzn_invite_open_t *fzn_invites_named(fzn_invites_t *t, const uint8_t secret[FZN_INVITE_SECRET_LEN],
                                      const char *name, uint64_t now);
 
-/* ENDED, `r`, as above. */
-void fzn_invite_end(fzn_invite_open_t *r, uint64_t now);
+/* ENDED, `r`, as above: `turned_away` where a person said no to the device waiting, 0 where
+ * the code was ended, whoever waits by it. */
+void fzn_invite_end(fzn_invite_open_t *r, int turned_away, uint64_t now);
 /* EVERY INVITE NOBODY HAS USED ENDED: how many were live. One used stays its
  * device's, whose card may be on its way (sec 2189). */
 size_t fzn_invites_clear(fzn_invites_t *t, uint64_t now);

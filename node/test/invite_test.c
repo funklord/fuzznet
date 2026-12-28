@@ -203,7 +203,16 @@ static void test_ended(fzn_invites_t *t, uint8_t s[FZN_INVITE_SECRET_LEN], const
 	CHECK(!fzn_invite_why_not(r, dev, 1001u) && (why = fzn_invite_why_not(r, other, 1001u)) != NULL
 	              && strstr(why, "another device is waiting"),
 	      "one waiting is refused, or another is not told why");
-	fzn_invite_end(r, 1001u);
+	/* THE CODE ENDED while it waits is no word about the device. */
+	{
+		fzn_invite_open_t was = *r;
+
+		fzn_invite_end(r, 0, 1001u);
+		CHECK((why = fzn_invite_why_not(r, dev, 1002u)) != NULL && strstr(why, "ended there"),
+		      "a device whose code was ended as it waited heard that a person had said no to it");
+		*r = was;
+	}
+	fzn_invite_end(r, 1, 1001u);
 	CHECK(!fzn_invites_waiting(t, dev, 1002u) && r->expires_at == 1001u + FZN_INVITE_ASK_FOR_S
 	              && (why = fzn_invite_why_not(r, dev, 1002u)) != NULL && strstr(why, "said no to this device"),
 	      "a device turned away waits on, or is not told");

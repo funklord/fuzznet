@@ -25548,6 +25548,9 @@ static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t 
 static void join_file_tick(void)
 {
 	static uint64_t next_ms;
+	static struct stat asked; /* the file last asked by, and when */
+	static uint64_t asked_ms;
+	struct stat st;
 	char path[4200], text[FZN_INVITE_TEXT_MAX + 2u], reply[160];
 	size_t n;
 	FILE *f;
@@ -25558,6 +25561,18 @@ static void join_file_tick(void)
 	(void)snprintf(path, sizeof(path), "%s/" JOIN_FILE, state_core_dir);
 	if (!(f = fopen(path, "re")))
 		return;
+	/* REFUSED, it is told so at once (sec 2189), and a dead code stays dead: the same file is
+	 * asked by again as seldom as one nobody answers, where every minute left a warning at
+	 * both hosts. Another put in its place is asked by at the next look. */
+	if (fstat(fileno(f), &st) != 0)
+		memset(&st, 0, sizeof(st));
+	if (join_ended.how == JOIN_ENDED_REFUSED && !memcmp(&st.st_mtim, &asked.st_mtim, sizeof(st.st_mtim))
+	    && st.st_ino == asked.st_ino && mono_ms() - asked_ms < 2u * FZND_INVITE_ASK_FOR_S * 1000u) {
+		(void)fclose(f);
+		return;
+	}
+	asked = st;
+	asked_ms = mono_ms();
 	n = fread(text, 1u, sizeof(text) - 1u, f);
 	(void)fclose(f);
 	while (n && (text[n - 1u] == '\n' || text[n - 1u] == '\r' || text[n - 1u] == ' '))
@@ -25973,7 +25988,7 @@ static size_t invite_end(const uint8_t *w, size_t w_len, char *reply, size_t cap
 		kept = r->kept;
 		say(FZN_ENTRY_NOTE, "node/invite", "the invite %s%s%s is ended unused", id, r->machine[0] ? " for the machine " : "",
 		    r->machine);
-		fzn_invite_end(r, now);
+		fzn_invite_end(r, 0, now);
 		fzn_wipe(&in, sizeof(in));
 		if (kept)
 			kept_invites_write();
@@ -26075,7 +26090,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			if (request->parsed == FZN_VERB_GRANT)
 				r->approved = 1;
 			else
-				fzn_invite_end(r, now);
+				fzn_invite_end(r, 1, now);
 			if (on_disk)
 				kept_invites_write();
 		}
