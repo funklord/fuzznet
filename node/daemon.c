@@ -22817,7 +22817,7 @@ static void again_free(struct again *a)
 	if (a->pipe >= 0)
 		(void)close(a->pipe);
 	if (a->putting)
-		fzn_node_files_put_cancel(&files);
+		fzn_node_files_put_lane_cancel(&files, FZN_NODE_FILES_PUT_REQUEST);
 	if (a->scratch)
 		(void)unlink(a->path);
 #ifdef FZND_STICKERS
@@ -23058,11 +23058,12 @@ static void again_put_end(struct again *a, fzn_node_files_err_t err, const fzn_n
 /* ---- a mail's parts as files, sec 1640 ----------------------------------- */
 
 /* THE BYTES OF FILES AN IMPORT'S ENTRY PUTS IN THE CALL, sec 2179: about 25 ms of
- * them, and none while another file is being put, which it would be refused for. */
+ * them. */
 #define NOTE_FILES_AT_ONCE (512u * 1024u)
 static uint64_t note_files_at_once(void *ctx)
 {
-	return ((const fzn_node_files_t *)ctx)->put ? 0u : NOTE_FILES_AT_ONCE;
+	(void)ctx;
+	return NOTE_FILES_AT_ONCE;
 }
 
 /* WHERE A PART WAITS while it is sealed or opened: the store's own
@@ -37264,9 +37265,6 @@ static void put_tick(void)
 	if (!put_running())
 		return;
 	e = put_now();
-	/* A REQUEST'S OWN FILE BEING PUT, sec 2179: the queue's next after it. */
-	if (!e && files.put)
-		return;
 	/* THE NEXT IN THE QUEUE, begun when none runs. */
 	for (i = 0; !e && i < put_n; i++) {
 		fzn_node_files_err_t err;
@@ -37364,7 +37362,7 @@ static int put_later(const char *path, int public_)
 	struct stat sb;
 
 	if (!file_client_may() || strlen(path) >= sizeof(e->path) || stat(path, &sb) != 0
-	    || (!put_running() && !files.put && sb.st_size <= (off_t)PUT_AT_ONCE))
+	    || (!put_running() && sb.st_size <= (off_t)PUT_AT_ONCE))
 		return 0;
 	e = put_queue(path, public_);
 	if (!e) {
@@ -38275,7 +38273,7 @@ static size_t jobs_said(char *out, size_t cap)
 		const char *const base = strrchr(again_list->what, '/');
 		uint64_t done = 0, total = 0;
 
-		fzn_node_files_put_progress(&files, &done, &total);
+		fzn_node_files_put_lane_progress(&files, FZN_NODE_FILES_PUT_REQUEST, &done, &total);
 		at = jobs_line(out, cap, at, "adding", done, total, "leaves", again_list->since,
 		               base ? base + 1 : again_list->what);
 	}
@@ -41270,9 +41268,7 @@ static void again_tick(void)
 	if (a->what && !a->putting) {
 		fzn_node_files_err_t err;
 
-		if (files.put)
-			return;
-		err = fzn_node_files_put_begin(&files, a->path, a->keyed ? a->key : NULL);
+		err = fzn_node_files_put_lane_begin(&files, FZN_NODE_FILES_PUT_REQUEST, a->path, a->keyed ? a->key : NULL);
 		if (a->scratch)
 			(void)unlink(a->path);
 		a->scratch = 0;
@@ -41281,7 +41277,8 @@ static void again_tick(void)
 			again_put_end(a, err, NULL);
 	}
 	while (a->putting && mono_ms() - began < PUT_TICK_MS) {
-		const fzn_node_files_err_t err = fzn_node_files_put_step(&files, PUT_STEP_LEAVES, &finished, &ref);
+		const fzn_node_files_err_t err = fzn_node_files_put_lane_step(&files, FZN_NODE_FILES_PUT_REQUEST, PUT_STEP_LEAVES,
+		                                                              &finished, &ref);
 
 		if (err != FZN_NODE_FILES_OK || finished)
 			again_put_end(a, err, &ref);

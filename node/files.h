@@ -134,6 +134,15 @@ enum fzn_node_files_suspect {
 	FZN_NODE_FILES_SUSPECT_GIVEN_UP
 };
 
+/* WHO PUTS, sec 2179: the queue of files a person adds, a request kept until
+ * its files are put, and the work done in one call. */
+typedef enum fzn_node_files_put_lane {
+	FZN_NODE_FILES_PUT_QUEUE,
+	FZN_NODE_FILES_PUT_REQUEST,
+	FZN_NODE_FILES_PUT_CALL,
+	FZN_NODE_FILES_PUT_LANES
+} fzn_node_files_put_lane_t;
+
 typedef struct fzn_node_files {
 	char dir[FZN_NODE_FILES_DIR_MAX];
 	const fzn_hash_ops_t *hash;
@@ -166,8 +175,8 @@ typedef struct fzn_node_files {
 		uint64_t leaf;
 	} *playheads;
 	size_t n_playheads, playheads_room;
-	/* A PUT RUNNING A STEP AT A TIME, sec 1707, or NULL. */
-	struct fzn_node_files_put *put;
+	/* THE PUTS RUNNING, sec 1707, one a lane or NULL. */
+	struct fzn_node_files_put *put[FZN_NODE_FILES_PUT_LANES];
 	/* A CHECK AT REST RUNNING A STEP AT A TIME, sec 1708, or NULL. */
 	struct fzn_node_files_verifying *verifying;
 	/* WHAT IS LARGE LET GO A PART AT A TIME, sec 2171: a file's blocks are
@@ -263,6 +272,16 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
                                              fzn_node_file_ref_t *ref);
 void fzn_node_files_put_progress(const fzn_node_files_t *files, uint64_t *done, uint64_t *total);
 void fzn_node_files_put_cancel(fzn_node_files_t *files);
+/* THE SAME IN A LANE, sec 2179: a put in each runs beside those of the others,
+ * its working names its own. The four above are the QUEUE's. */
+fzn_node_files_err_t fzn_node_files_put_lane_begin(fzn_node_files_t *files, fzn_node_files_put_lane_t lane,
+                                                   const char *path, const uint8_t *given);
+fzn_node_files_err_t fzn_node_files_put_lane_step(fzn_node_files_t *files, fzn_node_files_put_lane_t lane,
+                                                  uint64_t budget, int *finished, fzn_node_file_ref_t *ref);
+void fzn_node_files_put_lane_progress(const fzn_node_files_t *files, fzn_node_files_put_lane_t lane,
+                                      uint64_t *done, uint64_t *total);
+void fzn_node_files_put_lane_cancel(fzn_node_files_t *files, fzn_node_files_put_lane_t lane);
+/* AND IN ONE CALL, never refused for one in steps. */
 fzn_node_files_err_t fzn_node_files_put(fzn_node_files_t *files, const char *path,
                                         fzn_node_file_ref_t *ref);
 

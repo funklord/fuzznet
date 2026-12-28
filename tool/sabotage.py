@@ -15199,7 +15199,7 @@ SABOTAGES = [
 	(
 		"files-export-leaves-nothing-half",
 		"node/files.c",
-		"\t\tif (err != FZN_NODE_FILES_OK && !x->shift)\n\t\t\t(void)remove(x->path);\n",
+		"\t\tif (err != FZN_NODE_FILES_OK && !x->shift && ours)\n\t\t\t(void)remove(x->path);\n",
 		"",
 		"an export that fails part way leaves half a file at its destination, read as the file -- sec 490",
 	),
@@ -28652,20 +28652,8 @@ SABOTAGES = [
 		"\t\tif (0)\n",
 		"live_files_apart e only: files put for an import given up stay, named by nothing -- sec 2179",
 	),
-	(
-		"daemon-put-refused-for-a-request",
-		"node/daemon.c",
-		"\tif (!e && files.put)\n\t\treturn;\n",
-		"",
-		"live_files_apart f only: a file queued while a request brings one is refused as busy -- sec 2179",
-	),
-	(
-		"daemon-request-beside-a-put",
-		"node/daemon.c",
-		"\t\tif (files.put)\n\t\t\treturn;\n\t\terr = fzn_node_files_put_begin(&files, a->path",
-		"\t\terr = fzn_node_files_put_begin(&files, a->path",
-		"live_files_apart f only: an import asked while a file is put comes in without its files -- sec 2179",
-	),
+
+
 	(
 		"sticker-large-art-in-the-call",
 		"node/stickers.c",
@@ -28735,6 +28723,55 @@ SABOTAGES = [
 		"\tif (exporting != &exporting_here)\n\t\treturn;\n\tboth",
 		"\tif (exporting)\n\t\treturn;\n\tboth",
 		"live_files_apart b only: how far a folder's export is stays with the process that wrote the page -- sec 2179",
+	),
+	(
+		"files-two-writers-of-one",
+		"node/files.c",
+		"((flock(x->fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) || fstat",
+		"(fstat",
+		"two ranges begun at one place are both written, and the one given up cuts a hole under the other, answered whole -- sec 2179",
+	),
+	(
+		"files-first-range-unheld",
+		"node/files.c",
+		"\t} else if (x->fd >= 0) {\n\t\t(void)flock(x->fd, LOCK_EX | LOCK_NB);\n\t}\n",
+		"\t}\n",
+		"a range is written on to a file whose first range is being written -- sec 2179",
+	),
+	(
+		"files-export-removes-anothers",
+		"node/files.c",
+		"\t\tif (err != FZN_NODE_FILES_OK && !x->shift && ours)\n",
+		"\t\tif (err != FZN_NODE_FILES_OK && !x->shift)\n",
+		"an export given up removes the file another finished under its name -- sec 2179",
+	),
+	(
+		"files-put-one-lane",
+		"node/files.c",
+		"fzn_node_files_put_lane_begin(files, FZN_NODE_FILES_PUT_CALL, path, given);",
+		"files->put[0] ? FZN_NODE_FILES_ERR_BUSY : fzn_node_files_put_lane_begin(files, FZN_NODE_FILES_PUT_CALL, path, given);",
+		"a mail with an attachment is refused as too long while a film is being added -- sec 2179",
+	),
+	(
+		"files-put-lanes-share-names",
+		"node/files.c",
+		"{ \"put-call\", \"put-call.bits\", \"put-call.tree\" }",
+		"{ \"put\", \"put.bits\", \"put.tree\" }",
+		"a file put in one call writes over the one being put in steps -- sec 2179",
+	),
+	(
+		"files-put-lanes-one-blob",
+		"node/files.c",
+		"\t/* PUT BY ANOTHER LANE since the root was known: never written over. */\n\tif (put_held(files, p, ref)) {\n",
+		"\tif (0) {\n",
+		"a pack put by two at once is written over while it is read -- sec 2179",
+	),
+	(
+		"daemon-request-in-the-queues-lane",
+		"node/daemon.c",
+		"\t\terr = fzn_node_files_put_lane_begin(&files, FZN_NODE_FILES_PUT_REQUEST, a->path",
+		"\t\terr = files.put[0] ? FZN_NODE_FILES_ERR_BUSY : fzn_node_files_put_lane_begin(&files, FZN_NODE_FILES_PUT_REQUEST, a->path",
+		"live_files_apart f only: an import asked while a film is added comes in without its files -- sec 2179",
 	),
 	(
 		"files-scrub-restarts",
@@ -34530,7 +34567,7 @@ SABOTAGES = [
 	(
 		"files-put-second-begun",
 		"node/files.c",
-		"\tif (files->put)\n\t\treturn FZN_NODE_FILES_ERR_BUSY;\n",
+		"\tif (files->put[lane])\n\t\treturn FZN_NODE_FILES_ERR_BUSY;\n",
 		"",
 		"a second put begun over the one running -- sec 1707",
 	),

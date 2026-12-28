@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -494,9 +495,9 @@ int fzn_node_files_let_go_step(fzn_node_files_t *files)
 }
 
 /* Let a put go, its working names with it when it did not finish. */
-static void put_end(fzn_node_files_t *files, int finished)
+static void put_end(fzn_node_files_t *files, fzn_node_files_put_lane_t lane, int finished)
 {
-	struct fzn_node_files_put *p = files ? files->put : NULL;
+	struct fzn_node_files_put *p = files ? files->put[lane] : NULL;
 
 	if (!p)
 		return;
@@ -514,35 +515,44 @@ static void put_end(fzn_node_files_t *files, int finished)
 	free(p->present);
 	fzn_wipe(p, sizeof(*p));
 	free(p);
-	files->put = NULL;
+	files->put[lane] = NULL;
 }
 
-void fzn_node_files_put_cancel(fzn_node_files_t *files) { put_end(files, 0); }
-
-fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const char *path,
-                                              const uint8_t *given)
+void fzn_node_files_put_lane_cancel(fzn_node_files_t *files, fzn_node_files_put_lane_t lane)
 {
+	put_end(files, lane, 0);
+}
+
+fzn_node_files_err_t fzn_node_files_put_lane_begin(fzn_node_files_t *files, fzn_node_files_put_lane_t lane,
+                                                   const char *path, const uint8_t *given)
+{
+	/* EACH ITS OWN WORKING NAMES, or one would write into another's. */
+	static const char *const WORK[FZN_NODE_FILES_PUT_LANES][3] = {
+		{ "put", "put.bits", "put.tree" },
+		{ "put-request", "put-request.bits", "put-request.tree" },
+		{ "put-call", "put-call.bits", "put-call.tree" },
+	};
 	struct fzn_node_files_put *p;
 	struct stat st;
 
 	if (!files || !path)
 		return FZN_NODE_FILES_ERR_MALFORMED;
-	if (files->put)
+	if (files->put[lane])
 		return FZN_NODE_FILES_ERR_BUSY;
 	p = calloc(1u, sizeof(*p));
 	if (!p)
 		return FZN_NODE_FILES_ERR_STORE;
 	p->fd = p->tree_fd = -1;
 	p->file.fd = -1;
-	files->put = p;
-	if (!path_of(files, NULL, "put", p->work) || !path_of(files, NULL, "put.bits", p->work_bits)
-	    || !path_of(files, NULL, "put.tree", p->work_tree)) {
-		put_end(files, 0);
+	files->put[lane] = p;
+	if (!path_of(files, NULL, WORK[lane][0], p->work) || !path_of(files, NULL, WORK[lane][1], p->work_bits)
+	    || !path_of(files, NULL, WORK[lane][2], p->work_tree)) {
+		put_end(files, lane, 0);
 		return FZN_NODE_FILES_ERR_MALFORMED;
 	}
 	p->fd = open(path, O_RDONLY);
 	if (p->fd < 0 || fstat(p->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
-		put_end(files, 0);
+		put_end(files, lane, 0);
 		return FZN_NODE_FILES_ERR_ABSENT;
 	}
 	p->length = (uint64_t)st.st_size;
@@ -550,7 +560,7 @@ fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const cha
 	if (p->length == 0u || p->length > FZN_NODE_FILE_MAX
 	    || fzn_blob_geometry(p->length, &p->leaves, &p->last) != FZN_BLOB_OK || p->leaves == 0u
 	    || p->leaves > FZN_SPOOL_MAX_LEAVES) {
-		put_end(files, 0);
+		put_end(files, lane, 0);
 		return FZN_NODE_FILES_ERR_SIZE;
 	}
 	/* A WORKING NAME LEFT BY A CRASH is replaced, never resumed: it is a
@@ -564,13 +574,13 @@ fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const cha
 	if (given)
 		memcpy(p->key, given, sizeof(p->key));
 	else if (!files->rng->fill(files->rng->ctx, p->key, sizeof(p->key))) {
-		put_end(files, 0);
+		put_end(files, lane, 0);
 		return FZN_NODE_FILES_ERR_CRYPTO;
 	}
 	p->present = calloc(1u, FZN_SPOOL_BITMAP_LEN(p->leaves));
 	p->tree_fd = open(p->work_tree, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	if (!p->present || p->tree_fd < 0) {
-		put_end(files, 0);
+		put_end(files, lane, 0);
 		return FZN_NODE_FILES_ERR_STORE;
 	}
 	p->io.read = fd_read;
@@ -578,15 +588,16 @@ fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const cha
 	p->io.ctx = &p->tree_fd;
 	fzn_blob_tree_init(&p->tree);
 	if (fzn_blob_levels_begin(&p->builder, p->leaves) != FZN_BLOB_OK) {
-		put_end(files, 0);
+		put_end(files, lane, 0);
 		return FZN_NODE_FILES_ERR_CRYPTO;
 	}
 	return FZN_NODE_FILES_OK;
 }
 
-void fzn_node_files_put_progress(const fzn_node_files_t *files, uint64_t *done, uint64_t *total)
+void fzn_node_files_put_lane_progress(const fzn_node_files_t *files, fzn_node_files_put_lane_t lane,
+                                      uint64_t *done, uint64_t *total)
 {
-	const struct fzn_node_files_put *p = files ? files->put : NULL;
+	const struct fzn_node_files_put *p = files ? files->put[lane] : NULL;
 
 	*done = p ? (p->placing ? p->leaves : 0u) + p->i : 0u;
 	*total = p ? 2u * p->leaves : 0u;
@@ -605,12 +616,24 @@ static int put_changed(const struct fzn_node_files_put *p)
 	       || st.st_mtim.tv_nsec != p->mtime.tv_nsec;
 }
 
+/* THE SAME BLOB UNDER THE SAME KEY held already, sec 1278, `ref` then it. */
+static int put_held(const fzn_node_files_t *files, const struct fzn_node_files_put *p, fzn_node_file_ref_t *ref)
+{
+	uint64_t held_len = 0;
+
+	if (!p->given || fzn_node_files_held(files, p->root, &held_len) != FZN_NODE_FILES_OK || held_len != p->length)
+		return 0;
+	memcpy(ref->root, p->root, sizeof(p->root));
+	memcpy(ref->key, p->key, sizeof(p->key));
+	ref->length = p->length;
+	return 1;
+}
+
 /* THE ROOT KNOWN: a caller's key meeting a blob held answers it (sec 1278);
  * otherwise the store is opened to place the leaves into. */
-static fzn_node_files_err_t put_turn(fzn_node_files_t *files, int *finished,
+static fzn_node_files_err_t put_turn(const fzn_node_files_t *files, struct fzn_node_files_put *p, int *finished,
                                      fzn_node_file_ref_t *ref)
 {
-	struct fzn_node_files_put *p = files->put;
 	const fzn_spool_ops_t *ops;
 
 	if (fzn_blob_tree_root(files->hash, &p->tree, p->root) != FZN_BLOB_OK)
@@ -618,17 +641,9 @@ static fzn_node_files_err_t put_turn(fzn_node_files_t *files, int *finished,
 	/* THE SAME CONTENT UNDER THE SAME KEY IS THE SAME BLOB, sec 1278: one
 	 * already held is answered, never written over -- a transfer of it may
 	 * be running. Only a caller's key can meet one. */
-	if (p->given) {
-		uint64_t held_len = 0;
-
-		if (fzn_node_files_held(files, p->root, &held_len) == FZN_NODE_FILES_OK
-		    && held_len == p->length) {
-			memcpy(ref->root, p->root, sizeof(p->root));
-			memcpy(ref->key, p->key, sizeof(p->key));
-			ref->length = p->length;
-			*finished = 1;
-			return FZN_NODE_FILES_OK;
-		}
+	if (put_held(files, p, ref)) {
+		*finished = 1;
+		return FZN_NODE_FILES_OK;
 	}
 	ops = fzn_spool_file_open(&p->file, p->work);
 	if (!ops
@@ -643,8 +658,8 @@ static fzn_node_files_err_t put_turn(fzn_node_files_t *files, int *finished,
 	return FZN_NODE_FILES_OK;
 }
 
-fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t budget, int *finished,
-                                             fzn_node_file_ref_t *ref)
+fzn_node_files_err_t fzn_node_files_put_lane_step(fzn_node_files_t *files, fzn_node_files_put_lane_t lane,
+                                                  uint64_t budget, int *finished, fzn_node_file_ref_t *ref)
 {
 	static uint8_t sealed[PUT_SPAN][FZN_BLOB_SEALED_MAX];
 	const uint8_t *spans[PUT_SPAN];
@@ -656,10 +671,10 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 	unsigned siblings = 0;
 	uint64_t spent = 0, n, k;
 
-	if (!files || !finished || !ref || !files->put || budget == 0u)
+	if (!files || !finished || !ref || !files->put[lane] || budget == 0u)
 		return FZN_NODE_FILES_ERR_MALFORMED;
 	*finished = 0;
-	p = files->put;
+	p = files->put[lane];
 	/* THE ROOT AND THE TREE, one pass: every leaf sealed and hashed, the
 	 * root folded and the perfect subtrees written. */
 	while (!p->placing && p->i < p->leaves && spent < budget) {
@@ -683,11 +698,11 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 			err = FZN_NODE_FILES_ERR_CHANGED;
 			goto failed;
 		}
-		err = put_turn(files, finished, ref);
+		err = put_turn(files, p, finished, ref);
 		if (err != FZN_NODE_FILES_OK)
 			goto failed;
 		if (*finished) {
-			put_end(files, 0);
+			put_end(files, lane, 0);
 			return FZN_NODE_FILES_OK;
 		}
 	}
@@ -746,6 +761,12 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 		err = FZN_NODE_FILES_ERR_CHANGED;
 		goto failed;
 	}
+	/* PUT BY ANOTHER LANE since the root was known: never written over. */
+	if (put_held(files, p, ref)) {
+		*finished = 1;
+		put_end(files, lane, 0);
+		return FZN_NODE_FILES_OK;
+	}
 	err = FZN_NODE_FILES_ERR_STORE;
 	if (!fzn_spool_complete(&p->spool) || fzn_spool_file_checkpoint(&p->file, &p->spool) != FZN_SPOOL_OK
 	    || fsync(p->tree_fd) != 0)
@@ -761,15 +782,34 @@ fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t b
 	memcpy(ref->key, p->key, sizeof(p->key));
 	ref->length = p->length;
 	*finished = 1;
-	put_end(files, 1);
+	put_end(files, lane, 1);
 	return FZN_NODE_FILES_OK;
 failed:
-	put_end(files, 0);
+	put_end(files, lane, 0);
 	return err;
 }
 
-/* THE WHOLE PUT IN ONE CALL, its steps without a budget. A put already
- * running a step at a time is waited for by nobody: this one is refused. */
+/* THE FIRST LANE, for a store that puts one file at a time. */
+fzn_node_files_err_t fzn_node_files_put_begin(fzn_node_files_t *files, const char *path, const uint8_t *given)
+{
+	return fzn_node_files_put_lane_begin(files, FZN_NODE_FILES_PUT_QUEUE, path, given);
+}
+
+fzn_node_files_err_t fzn_node_files_put_step(fzn_node_files_t *files, uint64_t budget, int *finished,
+                                             fzn_node_file_ref_t *ref)
+{
+	return fzn_node_files_put_lane_step(files, FZN_NODE_FILES_PUT_QUEUE, budget, finished, ref);
+}
+
+void fzn_node_files_put_progress(const fzn_node_files_t *files, uint64_t *done, uint64_t *total)
+{
+	fzn_node_files_put_lane_progress(files, FZN_NODE_FILES_PUT_QUEUE, done, total);
+}
+
+void fzn_node_files_put_cancel(fzn_node_files_t *files) { put_end(files, FZN_NODE_FILES_PUT_QUEUE, 0); }
+
+/* THE WHOLE PUT IN ONE CALL, its steps without a budget, in a lane of its own:
+ * whoever puts a file so meets none being put in steps, sec 2179. */
 static fzn_node_files_err_t put_under(fzn_node_files_t *files, const char *path,
                                       const uint8_t *given, fzn_node_file_ref_t *ref)
 {
@@ -778,9 +818,9 @@ static fzn_node_files_err_t put_under(fzn_node_files_t *files, const char *path,
 
 	if (!files || !path || !ref)
 		return FZN_NODE_FILES_ERR_MALFORMED;
-	err = fzn_node_files_put_begin(files, path, given);
+	err = fzn_node_files_put_lane_begin(files, FZN_NODE_FILES_PUT_CALL, path, given);
 	while (err == FZN_NODE_FILES_OK && !finished)
-		err = fzn_node_files_put_step(files, UINT64_MAX, &finished, ref);
+		err = fzn_node_files_put_lane_step(files, FZN_NODE_FILES_PUT_CALL, UINT64_MAX, &finished, ref);
 	return err;
 }
 
@@ -2732,7 +2772,10 @@ fzn_node_files_err_t fzn_node_files_play(fzn_node_files_t *files,
 
 void fzn_node_files_release(fzn_node_files_t *files)
 {
-	put_end(files, 0);
+	int lane;
+
+	for (lane = 0; lane < FZN_NODE_FILES_PUT_LANES; lane++)
+		put_end(files, (fzn_node_files_put_lane_t)lane, 0);
 	if (!files)
 		return;
 	verify_end(files);
@@ -3263,7 +3306,10 @@ fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *file
 		fzn_spool_file_close(&h.file);
 	if (!opened || i <= x->last)
 		return FZN_NODE_FILES_ERR_ABSENT;
-	/* A NEW FILE, never one written over. */
+	/* A NEW FILE, never one written over, and held by its writer while it is
+	 * being written, sec 2179: two continuations begun at one place were both
+	 * let in, and the one given up cut the file under the other, which was
+	 * then answered whole over a hole. A file system without locks has none. */
 	x->fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 	/* A CONTINUATION, sec 1706: a range past the start written on to the
 	 * file the ranges before it made -- regular, this user's, and exactly
@@ -3273,7 +3319,7 @@ fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *file
 	if (x->fd < 0 && errno == EEXIST && offset > 0u) {
 		x->fd = open(path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
 		if (x->fd >= 0
-		    && (fstat(x->fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
+		    && ((flock(x->fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) || fstat(x->fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
 		        || (uint64_t)st.st_size != offset)) {
 			(void)close(x->fd);
 			x->fd = -1;
@@ -3283,6 +3329,8 @@ fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *file
 		} else {
 			errno = EEXIST;
 		}
+	} else if (x->fd >= 0) {
+		(void)flock(x->fd, LOCK_EX | LOCK_NB);
 	}
 	if (x->fd < 0)
 		return errno == EEXIST ? FZN_NODE_FILES_ERR_EXISTS : FZN_NODE_FILES_ERR_STORE;
@@ -3300,14 +3348,23 @@ fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *file
  * nothing. */
 static fzn_node_files_err_t exporting_end(fzn_node_files_exporting_t *x, fzn_node_files_err_t err)
 {
+	struct stat made, named;
+	int ours;
+
 	if (x->fd >= 0) {
 		if (err == FZN_NODE_FILES_OK && fsync(x->fd) != 0)
 			err = FZN_NODE_FILES_ERR_STORE;
 		if (err != FZN_NODE_FILES_OK && x->shift)
 			(void)ftruncate(x->fd, (off_t)x->shift);
+		/* STILL THE FILE MADE, and not another's of that name: its owner may
+		 * have deleted this one and had it written anew, sec 2179. */
+		ours = fstat(x->fd, &made) == 0 && lstat(x->path, &named) == 0 && made.st_dev == named.st_dev
+		       && made.st_ino == named.st_ino;
+		/* LET GO BY WORD, as a child of this host's may hold a copy of it. */
+		(void)flock(x->fd, LOCK_UN);
 		if (close(x->fd) != 0 && err == FZN_NODE_FILES_OK)
 			err = FZN_NODE_FILES_ERR_STORE;
-		if (err != FZN_NODE_FILES_OK && !x->shift)
+		if (err != FZN_NODE_FILES_OK && !x->shift && ours)
 			(void)remove(x->path);
 	}
 	fzn_wipe(x, sizeof(*x));

@@ -15,8 +15,9 @@ All through, another client asks `get version`, and no answer takes GAP_S.
     d  a spec that names a file not there is refused in the spec's words
     e  an import whose client hangs up while its film is put is given up: no
        note, no file, and what was asked after it is answered
-    f  an import asked while another client's `put file` runs waits for it, and
-       a put asked while an import's film is put waits for that
+    f  an import asked while another client's `put file` runs is put beside it, a
+       put beside an import's, and a mail with a small photo comes in at once:
+       it was refused as too long
 
 Each leaf read into memory takes as long too: the mail and the art are written
 out by a process of their own, others answered all the while.
@@ -292,6 +293,27 @@ def main(argv):
 				                 lambda: (time.sleep(0.5), ask(r, "add import %s %s" % (gone, late)))[1]])
 			if not said[0].startswith("ok ") or said[1] != "ok 1 0 0 0 0 0 0 0":
 				raise failed("f: a put and an import at once answered %r" % (said,))
+			# A SMALL ONE while a film is put, and answered before that is.
+			small = os.path.join(scratch, "small.eml")
+			with open(small, "wb") as f:
+				f.write(b"From: a@example.org\r\nSubject: Small\r\nMessage-ID: <small@example.org>\r\n"
+				        b"Content-Type: multipart/mixed; boundary=\"cut\"\r\n\r\n--cut\r\n"
+				        b"Content-Type: image/jpeg\r\nContent-Transfer-Encoding: base64\r\n"
+				        b"Content-Disposition: attachment; filename=s.jpg\r\n\r\n"
+				        + base64.encodebytes(os.urandom(300000)).replace(b"\n", b"\r\n") + b"--cut--\r\n")
+			ended = {}
+
+			def timed(name, line):
+				said = ask(r, line)
+				ended[name] = time.monotonic()
+				return said
+
+			said = together([lambda: timed("film", "put file " + film),
+			                 lambda: (time.sleep(0.5), timed("mail", "add import %s %s" % (box, small)))[1]])
+			if not said[0].startswith("ok ") or said[1] != "ok 1 0 0 0 0 0 0 0":
+				raise failed("f: a small mail imported while a film was put answered %r" % (said,))
+			if ended["mail"] > ended["film"] - 1.0:
+				raise failed("f: a small mail waited for a film to be put")
 			# AND THE OTHER WAY, the put asked while the import's film is being put.
 			last = os.path.join(scratch, "Last")
 			keep_export(last, "last", 3, {"last.mp4": SIZE})

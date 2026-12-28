@@ -834,6 +834,13 @@ static void test_an_export_in_steps(fzn_node_files_t *files)
 	      "an export did not go a step at a time, or wrote over a file");
 	fzn_node_files_exporting_cancel(&x);
 	CHECK(!is_there(out) && x.fd < 0, "an export cancelled left part of a file");
+	/* ITS FIRST RANGE BEING WRITTEN, a second begun where it has come to. */
+	CHECK(fzn_node_files_exporting_begin(files, &x, &ref, 0u, 200u * 1024u, out) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_begin(files, &y, &ref, 50u * 1024u, 1024u, out) == FZN_NODE_FILES_ERR_EXISTS,
+	      "a range was begun in a file whose first is being written");
+	fzn_node_files_exporting_cancel(&y);
+	fzn_node_files_exporting_cancel(&x);
 	CHECK(fzn_node_files_exporting_begin(files, &x, &ref, 0u, ref.length, out) == FZN_NODE_FILES_OK, "fixture: begun again");
 	for (steps = 0; e == FZN_NODE_FILES_OK && !finished && steps < 100u; steps++)
 		e = fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole);
@@ -849,6 +856,28 @@ static void test_an_export_in_steps(fzn_node_files_t *files)
 	fzn_node_files_exporting_cancel(&x);
 	CHECK(stat(out, &sb) == 0 && sb.st_size == (off_t)(100u * 1024u + 3u),
 	      "a range cancelled took the ranges before it, or left its own part");
+	/* TWO AT ONE PLACE, sec 2179: the second refused, so its end cuts nothing. */
+	CHECK(fzn_node_files_exporting_begin(files, &x, &ref, 100u * 1024u + 3u, 150u * 1024u, out) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_begin(files, &y, &ref, 100u * 1024u + 3u, 150u * 1024u, out)
+	                         == FZN_NODE_FILES_ERR_EXISTS,
+	      "a range was begun in a file another is being written on to");
+	fzn_node_files_exporting_cancel(&y);
+	for (finished = 0, e = FZN_NODE_FILES_OK, steps = 0; e == FZN_NODE_FILES_OK && !finished && steps < 100u; steps++)
+		e = fzn_node_files_exporting_step(files, &x, 20u, &finished, &whole);
+	CHECK(e == FZN_NODE_FILES_OK && finished
+	              && fzn_node_files_read_range(files, &ref, 250u * 1024u + 3u, ref.length - (250u * 1024u + 3u), out, &whole)
+	                         == FZN_NODE_FILES_OK
+	              && same_files(src_path, out),
+	      "ranges written one after another are not the file, or one ended keeps the next out");
+	(void)remove(out);
+	/* ANOTHER'S FILE BY NOW, sec 2179: deleted by its owner and made anew while
+	 * the first was being written, it is not the first's to remove. */
+	CHECK(fzn_node_files_exporting_begin(files, &x, &ref, 0u, ref.length, out) == FZN_NODE_FILES_OK
+	              && fzn_node_files_exporting_step(files, &x, 50u, &finished, &whole) == FZN_NODE_FILES_OK
+	              && remove(out) == 0 && fzn_node_files_export(files, &ref, out) == FZN_NODE_FILES_OK,
+	      "fixture: a file written where another's was being");
+	fzn_node_files_exporting_cancel(&x);
+	CHECK(same_files(src_path, out), "an export given up removed the file another had finished in its place");
 	(void)remove(out);
 	/* THE FILE REMOVED between two steps. */
 	CHECK(make_source(src_path, (200u * 1024u) + 9u) && fzn_node_files_put(files, src_path, &gone) == FZN_NODE_FILES_OK
@@ -2302,8 +2331,7 @@ int main(void)
 			              && fzn_node_files_put_keyed(&G, src_path, key, &whole_put) == FZN_NODE_FILES_OK,
 			      "fixture: two stores, one holding the file put in one call");
 			CHECK(fzn_node_files_put_begin(&E, src_path, key) == FZN_NODE_FILES_OK
-			              && fzn_node_files_put_begin(&E, src_path, key) == FZN_NODE_FILES_ERR_BUSY
-			              && fzn_node_files_put(&E, src_path, &none) == FZN_NODE_FILES_ERR_BUSY,
+			              && fzn_node_files_put_begin(&E, src_path, key) == FZN_NODE_FILES_ERR_BUSY,
 			      "a second put was begun while one ran");
 			while (e == FZN_NODE_FILES_OK && !finished && steps < 100) {
 				e = fzn_node_files_put_step(&E, 100u, &finished, &by_steps);
@@ -2328,6 +2356,63 @@ int main(void)
 				        (unsigned long long)done, (unsigned long long)of, steps,
 				        memcmp(by_steps.root, whole_put.root, FZN_BLOB_HASH_LEN) == 0);
 			(void)remove(e_out);
+			/* ANOTHER IN ONE CALL, AND A REQUEST'S, WHILE ONE RUNS, sec 2179:
+			 * each its own working names, and each the file; the same
+			 * content under the same key put by two is the one blob. */
+			{
+				fzn_node_file_ref_t in_call, asked, first;
+				int done_asked = 0;
+
+				finished = 0;
+				CHECK(fzn_node_files_put_begin(&E, src_path, NULL) == FZN_NODE_FILES_OK
+				              && fzn_node_files_put_step(&E, 350u, &finished, &first) == FZN_NODE_FILES_OK && !finished
+				              && fzn_node_files_put_lane_begin(&E, FZN_NODE_FILES_PUT_REQUEST, src_path, NULL)
+				                         == FZN_NODE_FILES_OK
+				              && fzn_node_files_put_lane_step(&E, FZN_NODE_FILES_PUT_REQUEST, 350u, &done_asked, &asked)
+				                         == FZN_NODE_FILES_OK
+				              && !done_asked && fzn_node_files_put(&E, src_path, &in_call) == FZN_NODE_FILES_OK
+				              && fzn_node_files_export(&E, &in_call, e_out) == FZN_NODE_FILES_OK
+				              && same_files(src_path, e_out) && remove(e_out) == 0,
+				      "a put in one call was refused while others ran in steps, or was not the file");
+				while (!done_asked
+				       && fzn_node_files_put_lane_step(&E, FZN_NODE_FILES_PUT_REQUEST, 100u, &done_asked, &asked)
+				                  == FZN_NODE_FILES_OK)
+					;
+				while (!finished && fzn_node_files_put_step(&E, 100u, &finished, &first) == FZN_NODE_FILES_OK)
+					;
+				CHECK(done_asked && finished && fzn_node_files_export(&E, &asked, e_out) == FZN_NODE_FILES_OK
+				              && same_files(src_path, e_out) && remove(e_out) == 0
+				              && fzn_node_files_export(&E, &first, e_out) == FZN_NODE_FILES_OK
+				              && same_files(src_path, e_out) && remove(e_out) == 0,
+				      "two puts in steps at once are not each the file");
+				{
+					uint8_t both[FZN_BLOB_KEY_LEN];
+					char hex_root[2u * FZN_BLOB_HASH_LEN + 1u], blob[320];
+					struct stat before, after;
+					fzn_node_file_ref_t kept, again;
+					size_t k;
+
+					memset(both, 0x77, sizeof(both));
+					finished = 0;
+					CHECK(fzn_node_files_put_begin(&E, src_path, both) == FZN_NODE_FILES_OK
+					              && fzn_node_files_put_step(&E, 350u, &finished, &again) == FZN_NODE_FILES_OK && !finished
+					              && fzn_node_files_put_keyed(&E, src_path, both, &kept) == FZN_NODE_FILES_OK,
+					      "fixture: one content put by two under one key");
+					for (k = 0; k < FZN_BLOB_HASH_LEN; k++)
+						(void)snprintf(hex_root + 2u * k, 3u, "%02x", kept.root[k]);
+					(void)snprintf(blob, sizeof(blob), "%s/%s", dir_e, hex_root);
+					CHECK(stat(blob, &before) == 0, "fixture: its blob");
+					while (!finished && fzn_node_files_put_step(&E, 100u, &finished, &again) == FZN_NODE_FILES_OK)
+						;
+					CHECK(finished && !memcmp(&again, &kept, sizeof(kept)) && stat(blob, &after) == 0
+					              && after.st_ino == before.st_ino && stat(work, &after) != 0,
+					      "a blob another put was written over, or the second's working file left");
+					(void)fzn_node_files_remove(&E, kept.root);
+				}
+				(void)fzn_node_files_remove(&E, in_call.root);
+				(void)fzn_node_files_remove(&E, asked.root);
+				(void)fzn_node_files_remove(&E, first.root);
+			}
 			fzn_node_files_put_progress(&E, &done, &of);
 			CHECK(done == 0u && of == 0u, "a finished put still said progress");
 			finished = 0;

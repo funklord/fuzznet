@@ -109674,8 +109674,8 @@ were listed or one of them drawn.
 - *a request whose files are put is run again.* `add import` and `put sticker`, in text or binary,
   are kept with their connection; the loop puts the file a step a pass, as `add put` is, and the
   request is run again from its start and finds it put. An entry of an import with more than 512 KiB
-  of files has a page of its own, so the run given up has changed nothing. One file is put at a
-  time: this one waits for `put file`'s and that for this one. A client that hangs up is let go, with
+  of files has a page of its own, so the run given up has changed nothing. It runs beside
+  `put file`'s (2179.2), one request's at a time. A client that hangs up is let go, with
   whatever was put for it. `rrpc jobs` says it is adding, as it does of `put file`;
 - *a pack is built by a child*, then put as above under the key its bytes give;
 - *a pack is read for what is asked*: its manifest alone, 64 KiB first, and one sticker's art or
@@ -109726,10 +109726,49 @@ long with another client answered. Sabotage, each caught: `notes-import-large-ma
 `files-read-into-gives-the-start`, `sticker-pack-of-its-first-piece`,
 `sticker-pack-read-whole`, `sticker-art-not-read`, `sticker-put-later-put-twice`,
 `sticker-large-art-in-the-call`, `sticker-small-art-apart`, `daemon-request-files-in-one-call`,
-`daemon-request-kept-for-nobody`, `daemon-request-files-left`, `daemon-put-refused-for-a-request`,
-`daemon-request-beside-a-put`, `daemon-read-in-the-call`, `daemon-child-goes-on`,
+`daemon-request-kept-for-nobody`, `daemon-request-files-left`, `daemon-read-in-the-call`, `daemon-child-goes-on`,
 `daemon-child-never-reaped`, `daemon-answered-twice`.
 
 **Left:** a mail of 16 MiB is read, cut and its part written beside the store in one call, twice:
 the 105-120 ms above (221 with builds beside it), at the most an import reads. A sticker under 1 MiB is read in the call, 17 ms at 1 MiB. Where
 four such requests are being answered already, the fifth is done in the call.
+
+### 2179.2 No put meets another, and no export another's file {#put-lanes}
+
+Status:  settled 2026-12-28
+Decides: put-lanes
+
+**Why.** A second reader proved three faults in what sec 2171 made steps of:
+
+- two continuations of one export begun at one place were both let in, the file being as long as
+  each asked for. One given up cut the file under the other, which wrote on past the cut and was
+  answered `ok whole` over a hole of zeroes;
+- an export given up removed its file by name. Where its owner had deleted it and had another
+  written there, that one went, finished and answered for;
+- a store put one file at a time, so while a film was being added a step a pass, everything the
+  node put itself was refused: a mail with an attachment, said to be too long, and `add named`.
+
+**What.** A writer holds its file while it writes (`flock`), and a range begun in a file somebody
+holds is refused as one that exists. A file is removed at an export's end only where the name still
+leads to the file made. A store has three lanes for puts, each with its own working names and
+state: the queue's, a kept request's, and the one-call put's, so none is refused for another. Where
+two lanes put the same content under the same key, the second finds the blob held and leaves it.
+
+*Rejected:* a list of the paths being exported, kept by the daemon: a range read in one call and
+another process would not be in it. Answering "a file is being added, ask again": a mail import
+would wait for a film, and each client would have to know to ask.
+
+**Tests:** `files_test` (a second range begun where one is written, or where a first range has come
+to, refused, and the first then the file; a file another finished in the same place left; a put in
+one call and a request's beside a queued one, each the file; one content put by two under one key),
+`live_files_apart` f (a small mail imported whole within a film's adding; an import with a film
+beside `put file`, both ways round). Sabotage, each caught: `files-two-writers-of-one`,
+`files-first-range-unheld`, `files-export-removes-anothers`, `files-put-one-lane` (by both),
+`files-put-lanes-share-names`, `files-put-lanes-one-blob`, `daemon-request-in-the-queues-lane`.
+
+**Measured:** two lanes stepped in one pass of the loop, each leaf slowed to 1 ms: another client
+waited 138-140 ms, where one lane alone made it 60-90.
+
+**Left:** requests kept for their files wait for one another: an import behind one bringing a film
+waits for it where it brings more than 512 KiB itself. On a file system without `flock` two ranges
+begun at one place are both let in, as before.
