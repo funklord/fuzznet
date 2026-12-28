@@ -41424,6 +41424,13 @@ SABOTAGES = [
 		"a host with its network off for some minutes asks no peer's clock again until it is started anew; live_round_opening f -- sec 2174",
 	),
 	(
+		"version-alarm-by-all-at-once",
+		"node/daemon.c",
+		"speaks_of(subject, a->host, speaks_stood(subject, now))",
+		"speaks_of(subject, a->host, UINT64_MAX)",
+		"an older host is said by every host of the estate in the same pass, a record and a withdrawal each; live_wire_level d -- sec 2166",
+	),
+	(
 		"way-in-use-never-doubted",
 		"node/daemon.c",
 		"\t\tdoubt = way_in_doubt(&pt->caller.node, &alt.remote, &slower) && !leg_over_budget(used) && !leg_over_budget(leg);\n",

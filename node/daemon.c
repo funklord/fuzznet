@@ -14074,6 +14074,11 @@ static struct {
 		char subject[64];
 	} *said; /* the alarms standing, whoever's */
 	size_t n_said, said_cap;
+	struct speaks_seen {
+		char subject[64];
+		uint64_t since, asked;
+	} *seen; /* what this host has found itself, and since when */
+	size_t n_seen, seen_cap;
 } speakers;
 
 static void speakers_said(void *ctx, const fzn_node_alarm_t *x)
@@ -14204,6 +14209,42 @@ static int speaks_of(const char *subject, const uint8_t about[FZN_NODE_ALARM_ID_
 		return 1;
 	return stood_ms / FZN_TUNE("SPEAK_STEP_MS", FZND_SPEAK_STEP_MS, 86400000u)
 	       >= (nearer < FZND_SPEAK_STEPS ? nearer : FZND_SPEAK_STEPS);
+}
+
+/* HOW LONG `subject` HAS STOOD HERE: from the first pass that found it, for what has no
+ * time of its own. One not found for two hours begins anew. */
+static uint64_t speaks_stood(const char *subject, uint64_t now)
+{
+	struct speaks_seen *row = NULL;
+	size_t i, kept = 0;
+
+	for (i = 0; i < speakers.n_seen; i++) {
+		if (now < speakers.seen[i].asked || now - speakers.seen[i].asked > 2u * FZND_SPEAK_HEARD_MS)
+			continue;
+		speakers.seen[kept] = speakers.seen[i];
+		if (strcmp(speakers.seen[kept].subject, subject) == 0)
+			row = &speakers.seen[kept];
+		kept++;
+	}
+	speakers.n_seen = kept;
+	if (!row) {
+		if (speakers.n_seen == speakers.seen_cap) {
+			const size_t cap = speakers.seen_cap ? 2u * speakers.seen_cap : 16u;
+			struct speaks_seen *grown = realloc(speakers.seen, cap * sizeof(*grown));
+
+			if (!grown) {
+				say(FZN_ENTRY_WARNING, "node/alarms", "no room to hold since when %s stands: said from here", subject);
+				return UINT64_MAX;
+			}
+			speakers.seen = grown;
+			speakers.seen_cap = cap;
+		}
+		row = &speakers.seen[speakers.n_seen++];
+		(void)snprintf(row->subject, sizeof(row->subject), "%s", subject);
+		row->since = now;
+	}
+	row->asked = now;
+	return now - row->since;
 }
 
 static void hostup_alarms(uint64_t now)
@@ -14530,7 +14571,7 @@ static void wave1_alarms(uint64_t now)
 		hex_of(node_ages.rows[j].peer, FZN_PUBKEY_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.version.%.16s", hex);
 		/* A NEWER ONE is this host's to be updated for, and said by it whoever else does. */
-		if (node_ages.rows[j].speaks < FZN_WIRE_GENERATION && !speaks_of(subject, node_ages.rows[j].peer, UINT64_MAX))
+		if (node_ages.rows[j].speaks < FZN_WIRE_GENERATION && !speaks_of(subject, node_ages.rows[j].peer, speaks_stood(subject, now)))
 			continue;
 		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
 		                         "host %.16s runs %s fuzznet than this one, and neither can read the "
@@ -14551,7 +14592,7 @@ static void wave1_alarms(uint64_t now)
 		hex_of(a->host, FZN_PUBKEY_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.version.part.%.16s", hex);
 		/* AS OF A GENERATION, above: an older one is said by one host of the estate. */
-		if (a->level < own_level() && !speaks_of(subject, a->host, UINT64_MAX))
+		if (a->level < own_level() && !speaks_of(subject, a->host, speaks_stood(subject, now)))
 			continue;
 		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
 		                         "host %.16s runs %s fuzznet than this one, and %s may not get through between them: "

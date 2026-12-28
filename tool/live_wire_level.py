@@ -64,7 +64,9 @@ def main(argv):
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
 		# An alarm cleared as soon as its check finds nothing, where that waits out a start's five minutes.
-		os.environ.update({"FZN_TUNE_ALARM_GRACE_MS": "1", "FZN_TUNE_ALARMS_EVERY_MS": "1000"})
+		os.environ.update({"FZN_TUNE_ALARM_GRACE_MS": "1", "FZN_TUNE_ALARMS_EVERY_MS": "1000",
+		                   # A host switched off may be the one nearest by key to say an alarm, sec 2166.
+		                   "FZN_TUNE_SPEAK_STEP_MS": "1000"})
 		# THE MACHINE'S LOCKS this run's alone, never the user's own (sec 1948).
 		os.environ["XDG_RUNTIME_DIR"] = os.path.join(scratch, "run")
 		os.mkdir(os.environ["XDG_RUNTIME_DIR"], 0o700)

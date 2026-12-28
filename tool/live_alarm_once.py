@@ -15,6 +15,8 @@ fuzznetd-faults`' daemon, whose silence, passes and turns are made short.
        next says it, a turn later
     e  those that say it stop too, and the member is back: it takes the alarm
        back itself, and calls none of those off silent before it has listened
+    f  all there, and one of them started with an older build's level: the nearest
+       says it is to be updated, and one more at most in 45 s
 
 Against a daemon where each says what it sees, phase a counts five.
 
@@ -79,11 +81,11 @@ def main(argv):
 			os.environ["FZN_MACHINE_ID"] = "machine-of-" + k
 			started[k] = daemon(run, k, dirs[k], socks[k], extra=extra)
 
-		def says(k, gone):
-			"""{host: since} of those whose alarm that `gone` is silent stands, as `k` holds them."""
+		def says(k, gone, what="silent"):
+			"""{host: since} of those whose alarm that `gone` is silent, or `what`, stands, as `k` holds them."""
 			out = {}
 			for row in rows_of(k, "list listed alarm"):
-				if "fzn.silent." + keys[gone][:16] in row:
+				if "fzn.%s.%s" % (what, keys[gone][:16]) in row:
 					value = row.split(",", 1)[1].replace("%20", " ").split()
 					out[row.split(".")[0]] = int(value[1])
 			return out
@@ -215,6 +217,33 @@ def main(argv):
 			until(lambda: "e: %s is back and still said silent by %s, which are off: %r"
 			      % (gone, sayers, says(rest[0], gone)), lambda: not says(rest[0], gone), 150.0)
 			print("livecheck: e: back, it took back what a host switched off since had said of it")
+
+			# f: found by all of them in one pass or the next, and no longer standing at one than another.
+			for k in sayers:
+				up(k)
+			for k in sayers:
+				until("f: %s: not answering" % k, lambda: ask(socks[k], "status").startswith("ok "), 30.0)
+			until("f: the hosts never all heard one another",
+			      lambda: all(len(set(ASKED_RE.findall(started[k].log()))) >= MEMBERS - 1 for k in members), 180.0)
+			started[gone].stop()
+			os.environ["FZN_TUNE_WIRE_LEVEL"] = "1"
+			try:
+				up(gone)
+			finally:
+				del os.environ["FZN_TUNE_WIRE_LEVEL"]
+			others = [k for k in who if k != gone]
+			behind = keys[gone][:16]
+			said_by = set()
+			until("f: nobody said %s is behind" % gone, lambda: any(says(k, gone, "version.part") for k in others), 200.0)
+			end = time.monotonic() + 45.0
+			while time.monotonic() < end:
+				for k in others:
+					said_by |= {r.split(".")[0] for r in rows_of(k, "list record under list/alarm/") if "fzn.version.part." + behind in r}
+				time.sleep(1.0)
+			# TWO AT MOST: the nearest may read the older one's level a turn after the next has.
+			if len(said_by) > 2:
+				raise failed("f: %d hosts said %s is to be updated, not the nearest alone" % (len(said_by), gone))
+			print("livecheck: f: of %d hosts that saw an older one, %d said it" % (len(others), len(said_by)))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

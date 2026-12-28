@@ -108024,6 +108024,8 @@ devices saw three rows for the fourth, marked one as seen, and had two more to m
   nearest may know nothing: it joined afterwards, another program of its machine sends the wakes,
   or it is itself the one just switched off. A host that says it goes on until one nearer says it
   too, or it is over.
+  An older host's version has no time of its own, and counts from when this host first found it;
+  until then every host said it in the one pass, and all but one took it back.
 - **What touches the estate's safety is still said by each**: a host taken out that a group still
   has, two devices as one key, the trusted set in a fight, lines from a stolen device. There what
   each host sees for itself is the evidence, and one that is silenced must not silence the rest.
@@ -108052,7 +108054,7 @@ and not carried, figures); `tool/live_alarm_once.py`, six hosts: one says it, th
 with the same since and still seen, nobody once it is back, the next where the nearest does
 not say it, and the machine itself taking it back. Sabotage: `alarm-said-by-every-host`, `alarm-next-never-says`,
 `alarm-figures-written-each-pass`, `alarm-alike-listed-each`, `alarm-since-not-kept`,
-`alarm-of-a-host-gone-stands`, `alarm-silent-while-asleep`.
+`alarm-of-a-host-gone-stands`, `alarm-silent-while-asleep`, `version-alarm-by-all-at-once` (f).
 
 **Left:** an older build says its own beside the one, a row the listing folds.
 
