@@ -236,6 +236,9 @@ typedef struct fzn_node_messages {
 	 * until the next ask. NULL refuses nothing. */
 	const char *(*refuses)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *refuses_ctx;
+	/* ONE WRITTEN FOR LATER WAITS FOR THE CLOCK, sec 2186: its time is here by a clock that was
+	 * just moved. Set by `fzn_node_messages_later_step`, said by a listing. */
+	int later_unsure;
 	/* THE OWN ROOM the tables above start on. */
 	uint8_t own_devices[FZN_MESSAGES_DEVICES_MAX][FZN_PUBKEY_LEN];
 	fzn_node_message_cursor_t own_cursors[FZN_MESSAGES_DEVICES_MAX];
@@ -645,6 +648,76 @@ void fzn_node_messages_kept_in(fzn_node_messages_t *nm, const uint8_t conversati
                                void *ctx);
 /* HOW MANY of `conversation`'s are kept, or of every one's for NULL. */
 size_t fzn_node_messages_kept_count(fzn_node_messages_t *nm, const uint8_t *conversation);
+/*
+ * A LINE WRITTEN NOW, SENT AT ITS TIME, sec 2186. Every device of its writer's holds it, and
+ * whichever is on sends it: the one it was written on when its time comes, another a while
+ * after (`grace_ms`), so that as a rule one does. Each would send it under the id it was
+ * written with, so where two did, not hearing of each other, its reader keeps one.
+ */
+typedef enum fzn_node_later_state {
+	FZN_NODE_LATER_WAITING = 1,   /* its time is to come, or another device's to send it */
+	FZN_NODE_LATER_CLOCK = 2,     /* its time is here by a clock just moved, and is not gone by yet */
+	FZN_NODE_LATER_GONE = 3,      /* not sent: whom it was for is no contact or group here now */
+	FZN_NODE_LATER_BARRED = 4,    /* not sent: this user may not write there any more */
+	FZN_NODE_LATER_TAKEN_OUT = 5, /* not sent: the device it was written on was taken out */
+	FZN_NODE_LATER_LATE = 6       /* sent, FZN_NODE_LATER_LATE_MS or more after its time */
+} fzn_node_later_state_t;
+#define FZN_NODE_LATER_LATE_MS 120000u
+
+typedef struct fzn_node_later {
+	const uint8_t *key;
+	const uint8_t *id;
+	int group, readable;
+	fzn_node_later_state_t state;
+	uint64_t due_ms, went_ms; /* estate time; 0 for not sent */
+	const char *name;
+	size_t name_len;
+	const char *text;
+	size_t text_len;
+} fzn_node_later_t;
+/* EVERY ONE WAITING OR NOT SENT, the first to go first, from the `from`th, while `each`
+ * answers 1: how many there are. `conversation` for its own alone, and after them those of
+ * it that went late, without their words, which it lists as lines; NULL for every one's. */
+size_t fzn_node_messages_later_each(fzn_node_messages_t *nm, const uint8_t *conversation, size_t from,
+                                    int (*each)(void *ctx, const fzn_node_later_t *l), void *ctx);
+
+/* WHAT THIS DEVICE DOES NOW of those whose time has come. */
+typedef struct fzn_node_later_turn {
+	/* How long after its time this device sends one written on another; 0 at once. */
+	uint64_t grace_ms;
+	/* 0 while the clock is not to be gone by, and nothing is sent; and how far it may be
+	 * ahead of the true time, which each waits for as well. */
+	int sure;
+	uint64_t ahead_ms;
+	/* Whether a device of this user's was taken out: one written there is not sent. NULL
+	 * says none was. */
+	int (*taken_out)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN]);
+	void *ctx;
+} fzn_node_later_turn_t;
+typedef struct fzn_node_later_tally {
+	size_t sent, late;          /* `late` of `sent` */
+	size_t already;             /* another device's had come: ended without a second line */
+	size_t gone, barred, out;   /* not sent, and said so */
+	size_t unsure, failed;      /* left to the next step */
+	uint64_t latest_ms;         /* how late the latest of `late` was */
+	uint64_t next_ms;           /* when the next is this device's to send, estate time, 0 for none */
+} fzn_node_later_tally_t;
+int fzn_node_messages_later_step(fzn_node_messages_t *nm, const fzn_node_later_turn_t *turn, fzn_node_later_tally_t *tally);
+
+/* WRITTEN, CHANGED OR MOVED: `at_ms` estate time, to come. 1; 0 refused, `*why` saying; -1
+ * for what is no such request. `attach` and `root` as `fzn_node_messages_send`'s. */
+int fzn_node_messages_later(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                            uint64_t at_ms, int attach, const uint8_t *root, const char *text, size_t len, const char **why);
+
+/* ONE THAT WAITS, OR WAS NOT SENT: sent now, to go at `at_ms`, or not to go. As above. */
+typedef enum fzn_node_later_act {
+	FZN_NODE_LATER_MOVE = 1,
+	FZN_NODE_LATER_NOW = 2,
+	FZN_NODE_LATER_WITHDRAW = 3
+} fzn_node_later_act_t;
+int fzn_node_messages_later_do(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                               fzn_node_later_act_t what, uint64_t at_ms, const char **why);
+
 /* A LINE'S TEXT CAME, sec 2185: where it changes a line this user keeps, the words kept
  * are changed with it. */
 void fzn_node_messages_kept_changed(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,

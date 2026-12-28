@@ -198,6 +198,17 @@ public:
 	 * menu do: past every rule and every clear, on this user's devices alone. `fzn_kept_view`
 	 * lists them all. */
 	bool keep(const QByteArray &id, bool came, bool on);
+	/* SENT AT A TIME CHOSEN, sec 2186: what is sent next -- a line, a file, a sticker, a voice
+	 * message -- waits until `at_ms`, a strip over the box saying so until it is sent or let
+	 * go, as Google Messages has it; 0 for at once again. Asked for by "Later", by holding
+	 * Send, or in File's menu on a phone. What waits is said under the lines and opened there
+	 * (`later_lines.h`); `later_bar` is what the strip over the box says, empty for none. */
+	void send_at(qint64 at_ms);
+	QString later_bar() const;
+	class fzn_later_lines *later() const { return m_later; }
+	class fzn_later_when *later_when() const { return m_later_when; }
+	bool can_send_later() const { return m_can_later; }
+	void ask_when(QWidget *by);
 	/* A LINE DELETED FOR THIS USER ALONE, sec 2158, as "Delete for me" on a chosen line
 	 * does after its question: on every device of theirs, the other side keeping theirs. */
 	bool delete_for_me(const QByteArray &id, bool came);
@@ -643,6 +654,23 @@ private:
 	QSet<QByteArray> m_lines_kept; /* those of its lines this user keeps, sec 2185 */
 	bool m_can_keep = false; /* the node knows of keeping */
 	void read_kept();
+	/* WHEN WHAT IS SENT NEXT GOES, 0 for at once, and the waiting line it changes, by its id;
+	 * when each file chosen goes, by its path, as it was as it was chosen (sec 2186). */
+	class fzn_later_lines *m_later = nullptr;
+	class fzn_later_when *m_later_when = nullptr;
+	class QWidget *m_later_row = nullptr;
+	QLabel *m_later_said = nullptr;
+	class QPushButton *m_later_cancel = nullptr, *m_send_later = nullptr;
+	class QTimer *m_send_hold = nullptr;
+	bool m_send_held = false, m_can_later = false;
+	qint64 m_later_at = 0;
+	int m_later_looks = 0;
+	QByteArray m_later_id, m_send_as;
+	QHash<QString, qint64> m_due;
+	void later_done();
+	void later_let_go(bool words);
+	void change_later(const struct fzn_later_row &row);
+	void read_later();
 	QSet<QByteArray> m_names_me; /* every line held that names them */
 	QPushButton *m_named = nullptr;
 	const QVector<struct fzn_rpc_person> &people(bool fresh);

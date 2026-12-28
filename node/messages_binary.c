@@ -97,6 +97,24 @@ static void kept_id_one(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], int out
 	        && w->put(w->ctx, out, n);
 }
 
+static int later_one(void *ctx, const fzn_node_later_t *l)
+{
+	struct rows *w = ctx;
+	uint8_t row[FZN_NODE_MESSAGES_BINARY_MAX], out[FZN_NODE_MESSAGES_BINARY_MAX + 8u];
+	uint32_t row_len = 0, n = 0;
+
+	w->ok = l->name_len <= 64u && l->text_len <= 512u
+	        && fzn_messages_local_later_row_build(row, sizeof(row), l->key, l->id, (uint8_t)(l->group ? 1 : 0),
+	                                              (uint8_t)(l->readable ? 1 : 0), (uint8_t)l->state, l->due_ms, l->went_ms,
+	                                              (const uint8_t *)l->name, (uint32_t)l->name_len, (const uint8_t *)l->text,
+	                                              (uint32_t)l->text_len, &row_len)
+	                   == SITU_OK
+	        && fzn_messages_local_message_build_later_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+	return w->ok;
+}
+
 static int kept_one(void *ctx, const fzn_node_kept_t *k)
 {
 	struct rows *w = ctx;
@@ -159,7 +177,8 @@ static void line_one(void *ctx, const fzn_node_line_t *l)
 
 int fzn_node_messages_binary_sends(const uint8_t *msg, size_t len)
 {
-	return msg && len >= 2u && msg[0] == FZN_CMD_MESSAGES && msg[1] == FZN_MESSAGES_LOCAL_OP_SEND;
+	return msg && len >= 2u && msg[0] == FZN_CMD_MESSAGES
+	       && (msg[1] == FZN_MESSAGES_LOCAL_OP_SEND || msg[1] == FZN_MESSAGES_LOCAL_OP_LATER_DO);
 }
 
 int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t len,
@@ -195,6 +214,44 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 		if (fzn_messages_local_message_body_kept_in_view(v, &b) != SITU_OK)
 			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
 		fzn_node_messages_kept_in(nm, fzn_messages_local_kept_in_key_ptr(b), kept_id_one, &w);
+		listed = 1;
+		break;
+	}
+	/* A LINE SENT AT A TIME, sec 2186, and what is done with one that waits. */
+	case FZN_MESSAGES_LOCAL_OP_LATER: {
+		situ_view_t b;
+		const char *why = NULL;
+		int did;
+
+		if (fzn_messages_local_message_body_later_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		did = fzn_node_messages_later(nm, fzn_messages_local_later_key_ptr(b), fzn_messages_local_later_id_ptr(b),
+		                              fzn_messages_local_later_due_ms_get(b), fzn_messages_local_later_attach_get(b),
+		                              fzn_messages_local_later_root_ptr(b), (const char *)fzn_messages_local_later_text_ptr(b),
+		                              fzn_messages_local_later_text_len(b), &why);
+		return status(put, put_ctx, did > 0 ? FZN_STATUS_OK : did < 0 ? FZN_STATUS_MALFORMED : FZN_STATUS_ERROR,
+		              did > 0 ? NULL : why);
+	}
+	case FZN_MESSAGES_LOCAL_OP_LATER_DO: {
+		situ_view_t b;
+		const char *why = NULL;
+		int did;
+
+		if (fzn_messages_local_message_body_later_do_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		did = fzn_node_messages_later_do(nm, fzn_messages_local_later_do_key_ptr(b), fzn_messages_local_later_do_id_ptr(b),
+		                                 (fzn_node_later_act_t)fzn_messages_local_later_do_what_get(b),
+		                                 fzn_messages_local_later_do_due_ms_get(b), &why);
+		return status(put, put_ctx, did > 0 ? FZN_STATUS_OK : did < 0 ? FZN_STATUS_MALFORMED : FZN_STATUS_ERROR,
+		              did > 0 ? NULL : why);
+	}
+	case FZN_MESSAGES_LOCAL_OP_LATER_LIST: {
+		situ_view_t b;
+
+		if (fzn_messages_local_message_body_later_list_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		(void)fzn_node_messages_later_each(nm, fzn_messages_local_later_list_one_get(b) ? fzn_messages_local_later_list_key_ptr(b) : NULL,
+		                                   0, later_one, &w);
 		listed = 1;
 		break;
 	}

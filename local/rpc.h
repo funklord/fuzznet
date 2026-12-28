@@ -110,6 +110,8 @@ typedef struct fzn_rpc_call {
 	 * FZN_RPC_ERR_TIMEOUT (sec 2027), the request having been written: the
 	 * node may yet do it, so a write is asked again by the same id. */
 	unsigned wait_ms;
+	/* When what is sent next is to go, 0 for at once (`fzn_rpc_send_later`). */
+	uint64_t later_ms;
 } fzn_rpc_t;
 
 void fzn_rpc_init(fzn_rpc_t *c);
@@ -2788,6 +2790,37 @@ typedef struct {
 } fzn_rpc_kept_id_t;
 int fzn_rpc_kept_in(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_kept_id_t **out, size_t *count);
 int fzn_rpc_kept_lines(fzn_rpc_t *c, fzn_rpc_kept_line_t **out, size_t *count);
+/* WHAT IS SENT THROUGH `c` FROM HERE ON WAITS until `at_ms`, estate time (fuzznet sec 2186),
+ * by any of the calls that send a line, a file or a sticker; 0 for at once, as it starts.
+ * Whichever of this user's hosts is on by then sends it. Under an id that waits already, the
+ * same call changes that one's words and time. A host of before refuses it. */
+void fzn_rpc_send_later(fzn_rpc_t *c, uint64_t at_ms);
+/* THOSE THAT WAIT AND THOSE NOT SENT, the first to go first, of `key`'s conversation or, for
+ * NULL, all; of one conversation, those of it that went late as well, their words left out,
+ * `went_ms` when. `*out` the caller's to free. */
+typedef enum {
+	FZN_RPC_LATER_WAITING = 1,
+	FZN_RPC_LATER_CLOCK = 2,     /* its time is here by a clock that may be wrong, and is not gone by yet */
+	FZN_RPC_LATER_GONE = 3,      /* not sent: no contact or group here by then */
+	FZN_RPC_LATER_BARRED = 4,    /* not sent: this user may not write there any more */
+	FZN_RPC_LATER_TAKEN_OUT = 5, /* not sent: the host it was written on was taken out */
+	FZN_RPC_LATER_LATE = 6
+} fzn_rpc_later_state_t;
+typedef struct {
+	uint8_t key[32];
+	uint8_t id[16];
+	int group, readable;
+	fzn_rpc_later_state_t state;
+	uint64_t due_ms, went_ms;
+	char name[65];
+	size_t name_len;
+	char text[513];
+	size_t text_len;
+} fzn_rpc_later_line_t;
+int fzn_rpc_later_lines(fzn_rpc_t *c, const uint8_t *key, fzn_rpc_later_line_t **out, size_t *count);
+/* ONE OF THEM moved to `at_ms`, sent now, or not to be sent. */
+typedef enum { FZN_RPC_LATER_MOVE = 1, FZN_RPC_LATER_NOW = 2, FZN_RPC_LATER_WITHDRAW = 3 } fzn_rpc_later_act_t;
+int fzn_rpc_later_do(fzn_rpc_t *c, const uint8_t key[32], const uint8_t id[16], fzn_rpc_later_act_t what, uint64_t at_ms);
 /* A CONVERSATION CLEARED UP TO NOW, likewise (fuzznet sec 2159): every line and call
  * there, for this user alone, on every host of theirs. */
 /* HOW LONG A CONVERSATION'S LINES STAY (fuzznet sec 2160), seconds, 0 for good: on this

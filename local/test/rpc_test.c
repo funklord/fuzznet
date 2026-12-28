@@ -2020,6 +2020,92 @@ static void test_marks(void)
 	      "a mark was not set and let go by its verb of a node of before");
 }
 
+/* LINES THAT WAIT FOR THEIR TIME (fuzznet sec 2186): what is sent goes later while the client
+ * says so, in binary and by the verb; those that wait read either way; one of them moved. */
+static void test_lines_for_later(void)
+{
+	static struct bscript8 b, old;
+	static struct script s;
+	uint8_t key[32], id[16], root[32], row[1100];
+	char hex[65], want[256];
+	fzn_rpc_later_line_t *rows = NULL;
+	size_t count = 0, i;
+	char row_text[256], row_text2[256];
+	uint32_t row_len = 0;
+
+	memset(key, 0x5b, sizeof(key));
+	memset(id, 0x11, sizeof(id));
+	memset(root, 0x77, sizeof(root));
+	fzn_hex_encode(key, 32, hex);
+	memset(&b, 0, sizeof(b));
+	for (i = 0; i < 4u; i++)
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	fzn_rpc_send_later(&c, 1799999000123u);
+	CHECK(fzn_rpc_message_send_as(&c, hex, 64u, "at eight", 8u, id) == FZN_RPC_OK && b.asked_len[0] == 101u && b.asked[0][1] == 172u
+	              && !memcmp(b.asked[0] + 2, key, 32) && !memcmp(b.asked[0] + 34, id, 16) && fzn_get_be64(b.asked[0] + 50) == 1799999000123u
+	              && b.asked[0][58] == 0 && !memcmp(b.asked[0] + 93, "at eight", 8),
+	      "a line for later was not sent in the schema's bytes");
+	CHECK(fzn_rpc_message_attach(&c, hex, 64u, 0, root, "a.txt", 5u) == FZN_RPC_OK && b.asked[1][1] == 172u && b.asked[1][58] == 1
+	              && !memcmp(b.asked[1] + 59, root, 32),
+	      "a file for later was not sent in the schema's bytes");
+	fzn_rpc_send_later(&c, 0);
+	CHECK(fzn_rpc_message_send_as(&c, hex, 64u, "now", 3u, id) == FZN_RPC_OK && b.asked[2][1] != 172u, "a line goes later once it is to go now");
+	CHECK(fzn_rpc_later_do(&c, key, id, FZN_RPC_LATER_MOVE, 77u) == FZN_RPC_OK && b.asked_len[3] == 59u && b.asked[3][1] == 173u
+	              && b.asked[3][50] == 1u && fzn_get_be64(b.asked[3] + 51) == 77u,
+	      "a line that waits was not moved in the schema's bytes");
+
+	memset(&b, 0, sizeof(b));
+	for (i = 0; i < 20u; i++) {
+		id[0] = (uint8_t)i;
+		if (fzn_messages_local_later_row_build(row, sizeof(row), key, id, 1u, 1u, (uint8_t)(1u + i % 6u), 500u + i, 9u, (const uint8_t *)"crew", 4u,
+		                                       (const uint8_t *)"words", 5u, &row_len) == SITU_OK)
+			rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_LATER_ROW, row, row_len);
+	}
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_later_lines(&c, key, &rows, &count) == FZN_RPC_OK && count == 20u && rows && b.asked_len[0] == 35u && b.asked[0][1] == 174u
+	              && b.asked[0][2] == 1u && rows[19].id[0] == 19u && rows[19].group && rows[19].state == FZN_RPC_LATER_CLOCK && rows[19].due_ms == 519u
+	              && rows[19].went_ms == 9u && !strcmp(rows[19].name, "crew") && !strcmp(rows[19].text, "words"),
+	      "the lines that wait were not read in binary");
+	free(rows);
+
+	/* A NODE OF BEFORE THESE, by the verb; and what it answers a line it does not know. */
+	memset(&s, 0, sizeof(s));
+	s.replies[0] = "ok";
+	s.replies[1] = "ok";
+	(void)snprintf(row_text, sizeof(row_text), "ok 2 0 %s,@our%%20crew,11111111111111111111111111111111,1765000000123,barred,0,1,at%%20eight", hex);
+	s.replies[2] = row_text;
+	(void)snprintf(row_text2, sizeof(row_text2), "ok 2 1 %s,-,22222222222222222222222222222222,5,late,9,0,", hex);
+	s.replies[3] = row_text2;
+	s.replies[4] = "ok";
+	s.replies[5] = "ok";
+	s.n = 6;
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 8u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	fzn_rpc_send_later(&c, 1799999000123u);
+	CHECK(fzn_rpc_message_attach_reply(&c, "bob", 3u, 0, root, "a.txt", 5u, id) == FZN_RPC_OK && strstr(s.asked[0], " later 1799999000123 attach 7777")
+	              && fzn_rpc_group_send_as(&c, "crew", 4u, "at eight", 8u, id) == FZN_RPC_OK && strstr(s.asked[1], "add message @crew out ")
+	              && strstr(s.asked[1], " later 1799999000123 at%20eight"),
+	      "what is to go later was not said so by the verb");
+	fzn_rpc_send_later(&c, 0);
+	CHECK(fzn_rpc_later_lines(&c, NULL, &rows, &count) == FZN_RPC_OK && count == 2u && !strcmp(s.asked[2], "list message later 0")
+	              && rows[0].group && !strcmp(rows[0].name, "our crew") && rows[0].state == FZN_RPC_LATER_BARRED && rows[0].due_ms == 1765000000123u
+	              && rows[0].readable && !strcmp(rows[0].text, "at eight") && rows[1].state == FZN_RPC_LATER_LATE && rows[1].went_ms == 9u
+	              && !rows[1].readable && !rows[1].name_len,
+	      "the lines that wait were not read from the verb's pages");
+	free(rows);
+	(void)snprintf(want, sizeof(want), "set message %s later 22222222222222222222222222222222 now", hex);
+	memset(id, 0x22, sizeof(id));
+	CHECK(fzn_rpc_later_do(&c, key, id, FZN_RPC_LATER_NOW, 0) == FZN_RPC_OK && !strcmp(s.asked[4], want), "a line was not sent at once by its verb");
+	(void)snprintf(want, sizeof(want), "remove message %s later 22222222222222222222222222222222", hex);
+	CHECK(fzn_rpc_later_do(&c, key, id, FZN_RPC_LATER_WITHDRAW, 0) == FZN_RPC_OK && !strcmp(s.asked[5], want), "a line was not withdrawn by its verb");
+}
+
 /* A LINE KEPT, AND THE LINES KEPT, sec 2185: asked and read in binary, more of them than the
  * first room holds; of a node with no binary by the verbs, a page that is none refused; and
  * nothing handed over where the asking failed. */
@@ -9725,6 +9811,7 @@ int main(void)
 	test_rest_messages_in_binary();
 	test_marks();
 	test_lines_kept();
+	test_lines_for_later();
 	test_names();
 	test_away();
 	test_mutes();

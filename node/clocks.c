@@ -276,6 +276,23 @@ fzn_node_clocks_err_t fzn_node_offsets_note(fzn_node_offsets_t *o,
 	return made;
 }
 
+void fzn_node_offsets_stepped(fzn_node_offsets_t *o, int64_t step_ms)
+{
+	const int64_t step_s = step_ms / 1000;
+	size_t i, k;
+
+	if (!o)
+		return;
+	for (i = 0; i < o->used; i++) {
+		fzn_node_offset_t *r = &o->rows[i];
+
+		for (k = 0; k < r->n; k++)
+			r->offset_ms[k] -= step_ms;
+		/* WHEN IT WAS SAMPLED, by the clock as it reads now, or every row is a day old. */
+		r->at = step_s < 0 && r->at < (uint64_t)-step_s ? 0u : r->at + (uint64_t)step_s;
+	}
+}
+
 static const fzn_node_offset_t *offset_row(const fzn_node_offsets_t *o,
                                            const uint8_t peer[FZN_PUBKEY_LEN])
 {
@@ -366,6 +383,60 @@ size_t fzn_node_offsets_local(fzn_node_offsets_t *o, fzn_origin_t origin,
 		out += (size_t)snprintf(reply + out, cap - out, " %s", row);
 	}
 	return out + (size_t)snprintf(reply + out, cap - out, "\n");
+}
+
+/* ---- a clock moved, sec 2186 -------------------------------------------- */
+
+static int vote(const fzn_node_offsets_t *o, uint64_t now, size_t i, int64_t *v);
+
+uint64_t fzn_node_clock_ahead(const fzn_node_offsets_t *o, uint64_t now, size_t *asked)
+{
+	int64_t v, slowest = 0;
+	size_t i, n = 0;
+
+	for (i = 1u; o && i <= o->used; i++)
+		if (vote(o, now, i, &v)) {
+			n++;
+			if (v < slowest)
+				slowest = v;
+		}
+	if (asked)
+		*asked = n;
+	return slowest <= -(int64_t)FZN_NODE_CLOCK_WRONG_MS ? (uint64_t)-slowest : 0u;
+}
+
+int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms, int measured, uint64_t hold_ms)
+{
+	int64_t step = 0;
+
+	if (!w || !boot_ms)
+		return 0;
+	if (w->boot && boot_ms >= w->boot)
+		step = (int64_t)(wall_ms - w->wall) - (int64_t)(boot_ms - w->boot);
+	w->wall = wall_ms;
+	w->boot = boot_ms;
+	if (step < (int64_t)FZN_NODE_CLOCK_WRONG_MS && step > -(int64_t)FZN_NODE_CLOCK_WRONG_MS)
+		step = 0;
+	/* PUT BACK, it makes nothing come early; but what put it back may put it forward again. */
+	if (step && !measured)
+		w->held_until = boot_ms + hold_ms;
+	if (w->held_until && (measured || boot_ms >= w->held_until))
+		w->held_until = 0;
+	return step;
+}
+
+int fzn_node_clock_agreed(fzn_node_clock_watch_t *w, int64_t offset_ms)
+{
+	if (!w || !w->held_until || offset_ms >= (int64_t)FZN_NODE_CLOCK_WRONG_MS
+	    || offset_ms <= -(int64_t)FZN_NODE_CLOCK_WRONG_MS)
+		return 0;
+	w->held_until = 0;
+	return 1;
+}
+
+int fzn_node_clock_sure(const fzn_node_clock_watch_t *w, uint64_t boot_ms)
+{
+	return w && (!w->held_until || boot_ms >= w->held_until);
 }
 
 /* ---- estate time, sec 719 stage 2 --------------------------------------- */

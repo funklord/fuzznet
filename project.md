@@ -110744,3 +110744,91 @@ Twenty-two sabotage entries, each applied and caught.
 
 1. **A device that joins after a change to a kept line was trimmed** shows the words it was kept with.
 2. **A kept file is held by the device that has it**: another fetches it when asked for, as from any line.
+
+## 2186. A line sent at a time chosen, 2026-12-28 {#line-later}
+
+Status:  settled 2026-12-28
+Decides: line-later
+
+**Why.** What is thought of at midnight is often for the morning. Outlook has sent a letter at a time since
+the nineties, and Telegram and Google Messages a line; here it had to be remembered.
+
+**What a person sees.** *Later* beside Send in a wide window, *Send later...* in File's menu on a phone, and
+Send held or pressed with the other button in either: this evening, tomorrow morning, Monday morning, or a day
+and a time. A strip over the box then says "What you send next goes tomorrow at 08:00.", as Google Messages
+has it, and whatever is sent next waits until then: a line, an answer, a file, a sticker, a voice message.
+Under the lines it says what waits and when it goes, or how many and the next; *Show* lists them, the first to
+go first, each with *Send now*, *Change the words*, *Change the time* and *Do not send*, as Telegram has them.
+The list of conversations says the same of all of them, for one to a contact since removed is in no
+conversation that opens. By `fuzznet ... --later WHEN` on `message-send`, `message-reply`, `group-send` and
+`file-send`, `message-later`, `message-later-change`, `-now` and `-withdraw`; `add message WHO out ID later MS
+...`, `set message WHO later ID now|MS`, `remove message WHO later ID`, `list message later [in WHO] [FROM]`;
+ops 172 to 175. A reaction, a change, an unsend and how long lines stay are refused it: each is of now, and a
+change has a day.
+
+**A line that waits is the record section 2185 keeps a line in**, `what` 2: in the conversation's stream,
+sealed to this person's devices, its time and its words changed by another of the same id. It is no line of
+the conversation until it goes, and is then one written at that moment: stamped with it, in its place among
+the others, and "(was to go today at 08:00)" after it where that is two minutes or more past its time.
+
+A clear and a retention rule are of what was said, and leave what waits, its file with it.
+
+**Once at the reader's end, whoever sent it.** Its id is drawn as it is written, and is the line's:
+
+- **Of one contact** a reader files a line by its id, whichever host brought it, and hosts of before do too.
+- **In a group** a line was filed by its host and its id together, so two devices' were two. A member's host
+  now passes over a line whose id another host of the same person already brought. *A member's host of before
+  keeps both.*
+- **The device it was written on sends it at its time**; each other device half a minute later and five
+  seconds more for each device before it by key, so that one that hears of the first sends nothing. A device
+  just started, or woken, first asks another what went meanwhile, for a minute at the most.
+- **That it went is a word nothing undoes**: a device that changed or withdrew it meanwhile, not having heard,
+  finds it sent.
+- **A mending does not make it wait again**: its record is written anew, and says when it was first said.
+
+**Late rather than never**: where no device was on, the first that is sends it, and says so in its
+conversation and in the log.
+
+**What is not sent, and says why**, its words kept until its person sends or deletes it:
+
+- to a contact removed by then, or a group that is no longer here;
+- to a group they were taken out of, or where they may not write;
+- **written on a device taken out since**. A device lost with lines waiting on it would else go on speaking
+  for its person through their other devices, after they took it out for that reason. *Send now* sends it.
+
+**By which clock.** A host's own, held against the others' (sec 719):
+
+- Two or more others asked, the estate's time is known and a clock that is off already counts as wrong.
+- One other asked that disagrees by a minute or more, nobody knows which is right: the line goes when both
+  say it is time.
+- **A clock put forward or back while the host runs** is seen against the time since it started, and said in
+  the log. With no other device's word on it, what is due waits until another device or a contact agrees with
+  the clock, or ten minutes; the line says that it waits, and for what.
+- *Wrong since before the host started, with nobody to ask*, cannot be known, and is gone by.
+
+**An older host** hands the record on in the journal without reading it, so no other device of a person's
+loses it; by buckets it is passed over as in section 2185. It refuses `later` as malformed, so a client that
+asks an older node never has a line sent early; a window on one is not offered it. It does not send what
+waits: where a person's other devices are all of before, it goes when one that knows of it is on.
+
+**Rejected.** *An id made from the line's words and time*: two devices would agree on it without a word, and
+so would the same words twice on purpose; the id drawn at first is already the same everywhere. *One device
+chosen to send*: it would be the one that was off. *Asking every other device first*: a device split from the
+rest would never send. *Held at the reader's side, sent sealed at once*: it could not be withdrawn, and a
+reader's host would know of it.
+
+**Tests.** `messages_test`: changed and ended in any order of arrival, one that went undone by nothing, the
+words of one not sent kept. `clocks_test`: a clock moved, what was measured before it, agreement. node
+`messages_test`: each state, the turn of a device, a clock that is ahead or not known, what is refused, the
+words of each verb. `rpc_test`: binary and by the verbs. `conversation_view_test`: chosen by button, menu and
+held Send at both widths, refused with nothing lost, every state said. `live_later.py`: three hosts, a contact
+and a group; the writer off, each alone in turn, nobody on, a clock put a day forward, a device taken out, a
+contact removed and a group left. Thirty sabotage entries, each applied and caught.
+
+**Left.**
+
+1. **An unsend or a change of a group's line that two devices sent**, made from the device whose copy a member
+   passed over, does not find the copy that member has.
+2. **While a line for later is written the other side may see "typing"**, as in any line.
+3. **A file goes when a device that holds it is on**: its line is sent at its time by whichever is, and is
+   got from the one it was chosen on.

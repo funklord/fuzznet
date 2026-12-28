@@ -372,6 +372,60 @@ static void test_in_binary(void)
 	      "a row sent as a request was answered as the listing");
 }
 
+/* A CLOCK MOVED, sec 2186: seen against the one that runs while a machine sleeps, and held
+ * until somebody says the time is right, or for so long; the estate's time goes on. */
+static void test_a_clock_moved(void)
+{
+	static const uint8_t FAR_ONE[FZN_PUBKEY_LEN] = { 7 }, OTHER[FZN_PUBKEY_LEN] = { 8 }, STRANGER[FZN_PUBKEY_LEN] = { 9 };
+	const uint64_t T = 1790000000000u;
+	fzn_node_offset_t rows[4];
+	fzn_node_offsets_t o;
+	fzn_node_clock_watch_t w;
+	fzn_node_clock_state_t was;
+	int64_t offset = 0;
+	size_t devices = 0;
+
+	memset(&w, 0, sizeof(w));
+	CHECK(fzn_node_clock_look(&w, T, 5000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 5000u)
+	              && fzn_node_clock_look(&w, T + 61000u, 65000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 65000u),
+	      "a clock that ran as it should was said to be moved");
+	/* AN HOUR ASLEEP is an hour on both; half a minute's correction is nobody's news. */
+	CHECK(fzn_node_clock_look(&w, T + 3691000u, 3665000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 3665000u),
+	      "a machine that slept, or was put right by seconds, was said to be moved");
+	CHECK(fzn_node_clock_look(&w, T + 3692000u + 86400000u, 3666000u, 0, 600000u) == 86400000
+	              && !fzn_node_clock_sure(&w, 3666000u) && fzn_node_clock_look(&w, T + 3693000u + 86400000u, 3667000u, 0, 600000u) == 0
+	              && !fzn_node_clock_sure(&w, 3667000u),
+	      "a clock put a day forward was gone by at once");
+	CHECK(!fzn_node_clock_agreed(&w, -86400000) && !fzn_node_clock_sure(&w, 3667000u) && fzn_node_clock_agreed(&w, 900)
+	              && fzn_node_clock_sure(&w, 3667000u) && !fzn_node_clock_agreed(&w, 900),
+	      "one that disagrees let the clock be gone by, or one that agrees did not");
+	CHECK(fzn_node_clock_look(&w, T + 3694000u, 3668000u, 0, 600000u) == -86400000 && !fzn_node_clock_sure(&w, 3668000u)
+	              && fzn_node_clock_look(&w, T + 4300000u, 4274000u, 0, 600000u) == 0 && fzn_node_clock_sure(&w, 4274000u),
+	      "a clock put back was not seen, or was held for good with nobody to ask");
+	CHECK(fzn_node_clock_look(&w, T + 9300000u, 4275000u, 1, 600000u) == 4999000 && fzn_node_clock_sure(&w, 4275000u),
+	      "a clock whose estate's time is measured was held");
+
+	/* THE ESTATE'S TIME, measured against two, is what it was. */
+	fzn_node_offsets_init(&o, rows, 4u);
+	CHECK(fzn_node_clock_ahead(&o, 1000000u, &devices) == 0u && devices == 0u, "a clock nobody was asked of is ahead");
+	(void)fzn_node_offsets_note(&o, FAR_ONE, 1, 2000, 5u, 1000000u);
+	(void)fzn_node_offsets_note(&o, STRANGER, 0, -9000000, 5u, 1000000u);
+	CHECK(fzn_node_clock_ahead(&o, 1000000u, &devices) == 0u && devices == 1u, "a clock right by one device is ahead, or a contact's counts");
+	fzn_node_offsets_stepped(&o, 86400000);
+	CHECK(fzn_node_clock_ahead(&o, 1086400u, &devices) == 86398000u && devices == 1u
+	              && fzn_node_clock_ahead(&o, 1086400u + FZN_NODE_CLOCKS_KEEP_S, &devices) == 0u && devices == 0u,
+	      "a clock put a day forward is not said to be ahead of the one device asked");
+	fzn_node_offsets_stepped(&o, -86400000);
+	(void)fzn_node_offsets_note(&o, OTHER, 1, 4000, 5u, 1000000u);
+	fzn_node_offsets_stepped(&o, 86400000);
+	was = fzn_node_clock_estate(&o, 1086401u, &offset, &devices);
+	/* THE MEDIAN is the other of the two now, its own clock no longer the slowest. */
+	CHECK(was == FZN_NODE_CLOCK_WRONG && devices == 2u && offset == 4000 - 86400000, "a clock put a day forward took the estate's time with it");
+	fzn_node_offsets_stepped(&o, -86400000);
+	CHECK(fzn_node_clock_estate(&o, 1000001u, &offset, &devices) == FZN_NODE_CLOCK_RIGHT && offset == 2000,
+	      "a clock put back again did not come to where it was");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -390,6 +444,7 @@ int main(void)
 	test_the_offsets();
 	test_estate_time();
 	test_in_binary();
+	test_a_clock_moved();
 	test_the_suite_can_tell_pass_from_fail();
 
 	printf("clocks_test: %d checks, %d failure(s)\n", checks, failures);

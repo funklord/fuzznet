@@ -1892,27 +1892,31 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
                   size_t cap)
 {
 	static const char USAGE[] =
-	        "add message WHO out|in ID [at MS] TEXT | file PATH | attach ROOT NAME [reply LINE]";
+	        "add message WHO out|in ID [at MS] TEXT | file PATH | attach ROOT NAME [reply LINE], "
+	        "or add message WHO out ID later MS ...";
 	static char text[FZN_MESSAGE_TEXT_MAX + 1u];
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], direction = 0;
 	uint64_t stime = nm->m.now();
 	const uint8_t *w, *rest;
 	size_t w_len, rest_left, len = 0, i;
 	fzn_messages_err_t err;
-	int first;
+	int first, later = 0;
 
 	if (!line_of(nm, &at, &left, contact, &direction, id))
 		return who_refused(reply, cap, USAGE);
 	rest = at;
 	rest_left = left;
-	if (word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "at")) {
-		if (!word(&rest, &rest_left, &w, &w_len) || w_len == 0u || w_len > 19u)
+	if (word(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "at") || is_word(w, w_len, "later"))) {
+		later = is_word(w, w_len, "later");
+		if (!word(&rest, &rest_left, &w, &w_len) || w_len == 0u || w_len > 19u || (later && direction != FZN_MESSAGE_OUT))
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		for (stime = 0, i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9')
 				return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 			stime = (stime * 10u) + (uint64_t)(w[i] - '0');
 		}
+		if (later && !rest_left)
+			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		at = rest;
 		left = rest_left;
 	}
@@ -2007,6 +2011,15 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 			memset(text, 0, sizeof(text));
 			return say(reply, cap, FZN_REPLY_MALFORMED, "how long lines stay is said by set message WHO fade SECONDS");
 		}
+	}
+	/* FOR LATER, sec 2186: kept until then, and refused now for what would refuse it now. */
+	if (later) {
+		const char *why = NULL;
+		const int kept = fzn_node_messages_later(nm, contact, id, stime, 0, NULL, text, len, &why);
+
+		memset(text, 0, sizeof(text));
+		return kept > 0 ? say(reply, cap, FZN_REPLY_OK, NULL)
+		                : say(reply, cap, kept < 0 ? FZN_REPLY_MALFORMED : FZN_REPLY_ERROR, why);
 	}
 	/* NO EDIT OF A LINE TAKEN BACK, sec 2080: its words went with it, and
 	 * new ones would be kept only to be let go. A group's line by its
@@ -2492,6 +2505,367 @@ static size_t list_kept(fzn_node_messages_t *nm, size_t from, char *reply, size_
 	return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + r.used);
 }
 
+/* ---- a line sent at its time, sec 2186 --------------------------------------------- */
+
+static int all_digits(const uint8_t *w, size_t w_len);
+
+/* WHOSE CONVERSATION, by the name this user calls it: 1 for a contact, 2 a group, 0 neither. */
+static int called(const fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], char name[FZN_CONTACT_NAME_MAX + 1u],
+                  size_t *len)
+{
+	fzn_contact_t c;
+
+	*len = 0;
+	if (fzn_contact_get(nm->m.store, key, &c) == FZN_CONTACT_OK) {
+		memcpy(name, c.name, c.name_len);
+		*len = c.name_len;
+		return 1;
+	}
+	return fzn_node_group_name(nm->m.store, key, name, len) == FZN_CONTACT_OK ? 2 : 0;
+}
+
+int fzn_node_messages_later(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                            uint64_t at_ms, int attach, const uint8_t *root, const char *text, size_t len, const char **why)
+{
+	static char line[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t named[FZN_MESSAGE_ID_LEN];
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t name_len, head = 0, n = 0;
+	uint32_t seconds = 0;
+	fzn_messages_err_t err;
+
+	*why = NULL;
+	if (!called(nm, key, name, &name_len)) {
+		*why = "no contact or group by that key";
+		return 0;
+	}
+	if (nm->refuses && (*why = nm->refuses(nm->refuses_ctx, key)) != NULL)
+		return 0;
+	if (at_ms <= nm->m.now()) {
+		*why = "that time is past";
+		return 0;
+	}
+	if (attach) {
+		fzn_attachment_t a;
+
+		memset(&a, 0, sizeof(a));
+		if (!root || !len || len > FZN_ATTACHMENT_NAME_MAX) {
+			*why = "an attachment's name is 1 to 64 bytes";
+			return -1;
+		}
+		memcpy(a.root, root, sizeof(a.root));
+		memcpy(a.name, text, len);
+		a.name_len = len;
+		if (!nm->file_of || !nm->file_of(nm->file_of_ctx, a.root, a.key, &a.size)) {
+			*why = "no such file is held here";
+			return 0;
+		}
+		if (!fzn_attachment_format(&a, line, sizeof(line), &len)) {
+			*why = "a name an attachment does not carry";
+			return -1;
+		}
+		text = line;
+	}
+	/* WHAT IS OF ANOTHER LINE -- changes it, takes it back, answers it with a sign -- or sets
+	 * how long lines stay, is for now: a change has a day for it (sec 1783), which would pass. */
+	if (fzn_message_edit_parse(text, len, named, &head) || fzn_message_unsend_parse(text, len, named)
+	    || fzn_message_reaction_parse(text, len, named, &head, &n) || fzn_message_fade_parse(text, len, &seconds)) {
+		*why = "only a line of its own waits for its time";
+		return -1;
+	}
+	err = fzn_messages_later(&nm->m, key, id, at_ms, text, len);
+	memset(line, 0, sizeof(line));
+	if (err != FZN_MESSAGES_OK) {
+		*why = err == FZN_MESSAGES_ERR_MALFORMED ? "that line was sent already, or says nothing" : fzn_messages_err_str(err);
+		return 0;
+	}
+	nm->fresh = 1;
+	return 1;
+}
+
+/* ONE GOES, as a line written now: 1 sent; 2 when it was already, by another device whose
+ * line came before the word that it went; 0 not, `how` saying why it never will, or 0. */
+static int later_go(fzn_node_messages_t *nm, const fzn_message_slip_t *l, const char *text, size_t len, uint64_t now, uint8_t *how)
+{
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t name_len;
+	int went = 1;
+
+	*how = 0;
+	if (fzn_messages_held(&nm->m, l->contact, FZN_MESSAGE_OUT, l->id)
+	    || fzn_messages_written_lately(&nm->m, l->contact, FZN_MESSAGE_OUT, l->id)) {
+		went = 2;
+	} else if (!called(nm, l->contact, name, &name_len)) {
+		*how = FZN_MESSAGE_SLIP_GONE;
+	} else if (nm->refuses && nm->refuses(nm->refuses_ctx, l->contact)) {
+		*how = FZN_MESSAGE_SLIP_BARRED;
+	} else if (fzn_messages_write(&nm->m, l->contact, FZN_MESSAGE_OUT, l->id, now, text, len) != FZN_MESSAGES_OK) {
+		return 0;
+	}
+	if (*how)
+		went = 0;
+	/* THE LINE FIRST, then that it went: cut between, the next step finds it written. */
+	if (fzn_messages_later_end(&nm->m, l->contact, l->id, *how ? *how : FZN_MESSAGE_SLIP_SENT) != FZN_MESSAGES_OK)
+		*how = 0;
+	nm->fresh = 1;
+	return went;
+}
+
+int fzn_node_messages_later_step(fzn_node_messages_t *nm, const fzn_node_later_turn_t *turn, fzn_node_later_tally_t *tally)
+{
+	static fzn_message_slip_t due[32];
+	static char text[FZN_MESSAGE_TEXT_MAX];
+	const fzn_message_slip_t *l;
+	size_t n = 0, i, k = 0;
+	uint64_t now;
+
+	memset(tally, 0, sizeof(*tally));
+	if (!nm || !turn)
+		return 0;
+	nm->later_unsure = 0;
+	if (!(l = fzn_messages_slip_list(&nm->m, FZN_MESSAGE_SLIP_LATER, &n)))
+		return 0;
+	now = nm->m.now();
+	/* COPIED OUT FIRST: what is written below changes the list. The rest at the next step. */
+	for (i = 0; i < n && k < sizeof(due) / sizeof(due[0]); i++) {
+		const int own = memcmp(l[i].signer, nm->m.issuer, FZN_PUBKEY_LEN) == 0;
+		const uint64_t due_at = l[i].at + (own ? 0u : turn->grace_ms), at = due_at + turn->ahead_ms;
+
+		if (l[i].state != FZN_MESSAGE_SLIP_STANDS)
+			continue;
+		if (!own && turn->taken_out && turn->taken_out(turn->ctx, l[i].signer)) {
+			due[k++] = l[i];
+			continue;
+		}
+		if (at > now) {
+			if (due_at <= now) {
+				tally->unsure++;
+				nm->later_unsure = 1;
+			}
+			if (!tally->next_ms || at < tally->next_ms)
+				tally->next_ms = at;
+			continue;
+		}
+		if (!l[i].opened)
+			continue;
+		if (!turn->sure) {
+			tally->unsure++;
+			nm->later_unsure = 1;
+			continue;
+		}
+		due[k++] = l[i];
+	}
+	for (i = 0; i < k; i++) {
+		fzn_message_slip_t one;
+		uint8_t how = 0;
+		int went;
+
+		if (memcmp(due[i].signer, nm->m.issuer, FZN_PUBKEY_LEN) != 0 && turn->taken_out
+		    && turn->taken_out(turn->ctx, due[i].signer)) {
+			tally->out += fzn_messages_later_end(&nm->m, due[i].contact, due[i].id, FZN_MESSAGE_SLIP_DEVICE_OUT)
+			              == FZN_MESSAGES_OK;
+			nm->fresh = 1;
+			continue;
+		}
+		if (!fzn_messages_slip_get(&nm->m, FZN_MESSAGE_SLIP_LATER, due[i].contact, FZN_MESSAGE_OUT, due[i].id, &one, text)
+		    || one.state != FZN_MESSAGE_SLIP_STANDS)
+			continue;
+		went = later_go(nm, &one, text, one.text_len, now, &how);
+		tally->sent += went == 1;
+		tally->already += went == 2;
+		tally->gone += how == FZN_MESSAGE_SLIP_GONE;
+		tally->barred += how == FZN_MESSAGE_SLIP_BARRED;
+		tally->failed += !went && !how;
+		if (went == 1 && now - one.at >= FZN_NODE_LATER_LATE_MS) {
+			tally->late++;
+			if (now - one.at > tally->latest_ms)
+				tally->latest_ms = now - one.at;
+		}
+	}
+	memset(text, 0, sizeof(text));
+	return tally->sent || tally->already || tally->gone || tally->barred || tally->out;
+}
+
+size_t fzn_node_messages_later_each(fzn_node_messages_t *nm, const uint8_t *conversation, size_t from,
+                                    int (*each)(void *ctx, const fzn_node_later_t *l), void *ctx)
+{
+	static char text[FZN_MESSAGE_TEXT_MAX];
+	const fzn_message_slip_t *k;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	fzn_node_later_t o;
+	size_t n = 0, i, seen = 0;
+	const uint64_t now = nm ? nm->m.now() : 0u;
+	int more = 1;
+
+	if (!nm || !each)
+		return 0;
+	k = fzn_messages_slip_list(&nm->m, FZN_MESSAGE_SLIP_LATER, &n);
+	for (i = 0; i < n; i++) {
+		fzn_message_slip_t one;
+
+		if ((conversation && !same_key(k[i].contact, conversation)) || seen++ < from || !more)
+			continue;
+		memset(&o, 0, sizeof(o));
+		if (!fzn_messages_slip_get(&nm->m, FZN_MESSAGE_SLIP_LATER, k[i].contact, FZN_MESSAGE_OUT, k[i].id, &one, text))
+			continue;
+		o.key = k[i].contact;
+		o.id = k[i].id;
+		o.due_ms = one.at;
+		o.readable = one.opened;
+		o.text = text;
+		o.text_len = one.text_len;
+		o.state = one.state == FZN_MESSAGE_SLIP_GONE         ? FZN_NODE_LATER_GONE
+		          : one.state == FZN_MESSAGE_SLIP_BARRED     ? FZN_NODE_LATER_BARRED
+		          : one.state == FZN_MESSAGE_SLIP_DEVICE_OUT ? FZN_NODE_LATER_TAKEN_OUT
+		          : nm->later_unsure && one.at <= now        ? FZN_NODE_LATER_CLOCK
+		                                                     : FZN_NODE_LATER_WAITING;
+		o.name = name;
+		o.group = called(nm, o.key, name, &o.name_len) == 2;
+		more = each(ctx, &o);
+	}
+	memset(text, 0, sizeof(text));
+	if (!conversation)
+		return seen;
+	k = fzn_messages_slip_heads(&nm->m, &n);
+	for (i = 0; i < n; i++) {
+		if (k[i].what != FZN_MESSAGE_SLIP_LATER || k[i].state != FZN_MESSAGE_SLIP_SENT || !same_key(k[i].contact, conversation)
+		    || !k[i].at || k[i].ended < k[i].at + FZN_NODE_LATER_LATE_MS || seen++ < from || !more)
+			continue;
+		memset(&o, 0, sizeof(o));
+		o.key = k[i].contact;
+		o.id = k[i].id;
+		o.due_ms = k[i].at;
+		o.went_ms = k[i].ended;
+		o.readable = 1;
+		o.state = FZN_NODE_LATER_LATE;
+		o.name = name;
+		o.group = called(nm, o.key, name, &o.name_len) == 2;
+		o.text = "";
+		more = each(ctx, &o);
+	}
+	return seen;
+}
+
+int fzn_node_messages_later_do(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                               fzn_node_later_act_t what, uint64_t at_ms, const char **why)
+{
+	static char text[FZN_MESSAGE_TEXT_MAX];
+	fzn_message_slip_t one;
+	fzn_messages_err_t err;
+	uint8_t how = 0;
+	int did;
+
+	*why = NULL;
+	if (!fzn_messages_slip_get(&nm->m, FZN_MESSAGE_SLIP_LATER, key, FZN_MESSAGE_OUT, id, &one, text)) {
+		*why = "no line with that id waits here: it was sent or withdrawn already";
+		return 0;
+	}
+	if (what == FZN_NODE_LATER_WITHDRAW) {
+		memset(text, 0, sizeof(text));
+		if ((err = fzn_messages_later_end(&nm->m, key, id, FZN_MESSAGE_SLIP_BY_PERSON)) != FZN_MESSAGES_OK) {
+			*why = fzn_messages_err_str(err);
+			return 0;
+		}
+		nm->fresh = 1;
+		return 1;
+	}
+	if (!one.opened) {
+		*why = "its words have not come to this device yet";
+		return 0;
+	}
+	if (what == FZN_NODE_LATER_MOVE) {
+		did = fzn_node_messages_later(nm, key, id, at_ms, 0, NULL, text, one.text_len, why);
+	} else {
+		did = later_go(nm, &one, text, one.text_len, nm->m.now(), &how) != 0;
+		if (!did)
+			*why = how == FZN_MESSAGE_SLIP_GONE     ? "whoever it was for is no contact or group here now"
+			       : how == FZN_MESSAGE_SLIP_BARRED ? nm->refuses(nm->refuses_ctx, key)
+			                                        : "it would not be written; it waits still";
+	}
+	memset(text, 0, sizeof(text));
+	return did;
+}
+
+/* `list message later [in WHO] [FROM]`, sec 2186: `ok TOTAL FROM KEY,NAME,ID,DUE,STATE,WENT,OPEN,TEXT ...`,
+ * the first to go first, KEY, NAME, OPEN and TEXT as `list message kept`'s; DUE and WENT ms, WENT 0
+ * unless sent. STATE `waiting`, `clock`, or not sent: `gone`, `barred`, `taken-out`; of one
+ * conversation, `late` too, one that went well after its time. */
+static int later_row(void *ctx, const fzn_node_later_t *l)
+{
+	static const char *const STANDS[] = { "-", "waiting", "clock", "gone", "barred", "taken-out", "late" };
+	struct kept_rows *r = ctx;
+	char head[2u * FZN_PUBKEY_LEN + FZN_CONTACT_NAME_WORD_MAX + 2u * FZN_MESSAGE_ID_LEN + 96u];
+	size_t h = 2u * FZN_PUBKEY_LEN, wrote = 0;
+	int n;
+
+	hex_of(l->key, FZN_PUBKEY_LEN, head);
+	head[h++] = ',';
+	if (l->group)
+		head[h++] = '@';
+	if (l->name_len)
+		h += fzn_contact_name_escape(l->name, l->name_len, head + h, sizeof(head) - h);
+	else
+		head[h++] = '-';
+	head[h++] = ',';
+	hex_of(l->id, FZN_MESSAGE_ID_LEN, head + h);
+	h += 2u * FZN_MESSAGE_ID_LEN;
+	n = snprintf(head + h, sizeof(head) - h, ",%llu,%s,%llu,%d,", (unsigned long long)l->due_ms, STANDS[l->state],
+	             (unsigned long long)l->went_ms, l->readable);
+	if (n < 0 || (size_t)n >= sizeof(head) - h)
+		return 0;
+	h += (size_t)n;
+	if (r->cap - r->used < h + 1u
+	    || escape((const uint8_t *)l->text, l->text_len, r->out + r->used + 1u + h, r->cap - r->used - 1u - h, &wrote)
+	               < l->text_len)
+		return 0;
+	r->out[r->used] = ' ';
+	memcpy(r->out + r->used + 1u, head, h);
+	r->used += 1u + h + wrote;
+	return 1;
+}
+
+static size_t list_later(fzn_node_messages_t *nm, const uint8_t *conversation, size_t from, char *reply, size_t cap)
+{
+	static char rows[FZN_REPLY_MAX], detail[FZN_REPLY_MAX];
+	const size_t limit = fzn_reply_ok_room(cap) < sizeof(detail) ? fzn_reply_ok_room(cap) : sizeof(detail);
+	struct kept_rows r = { rows, limit > 64u ? limit - 64u : 0u, 0 };
+	const size_t n = fzn_node_messages_later_each(nm, conversation, from, later_row, &r);
+	const int k = snprintf(detail, sizeof(detail), "%zu %zu", n, from);
+
+	if (k < 0 || (size_t)k + r.used > limit)
+		return 0;
+	memcpy(detail + k, rows, r.used);
+	return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)k + r.used);
+}
+
+/* `set message WHO later ID now|MS`, its words as they are, and `remove message WHO later ID`. */
+static size_t later_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], int withdraw, const uint8_t *at,
+                        size_t left, char *reply, size_t cap)
+{
+	const char *usage = withdraw ? "remove message WHO later ID" : "set message WHO later ID now|MS";
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	const char *why = NULL;
+	const uint8_t *w = NULL;
+	size_t w_len = 0, i;
+	uint64_t ms = 0;
+	int did;
+
+	if (!word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN)
+	    || (withdraw ? left != 0u
+	                 : !word(&at, &left, &w, &w_len) || left
+	                           || (!is_word(w, w_len, "now") && (!all_digits(w, w_len) || w_len > 19u))))
+		return say(reply, cap, FZN_REPLY_MALFORMED, usage);
+	for (i = 0; !withdraw && !is_word(w, w_len, "now") && i < w_len; i++)
+		ms = ms * 10u + (uint64_t)(w[i] - '0');
+	did = fzn_node_messages_later_do(nm, contact, id,
+	                                 withdraw                    ? FZN_NODE_LATER_WITHDRAW
+	                                 : is_word(w, w_len, "now") ? FZN_NODE_LATER_NOW
+	                                                             : FZN_NODE_LATER_MOVE,
+	                                 ms, &why);
+	return did > 0 ? say(reply, cap, FZN_REPLY_OK, NULL)
+	               : say(reply, cap, did < 0 ? FZN_REPLY_MALFORMED : FZN_REPLY_ERROR, why);
+}
+
 static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
                   size_t cap)
 {
@@ -2499,7 +2873,8 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	                            "delivered|settled|handed-over|not-delivered, "
 	                            "or set message WHO read ID, or set message WHO disown ID, "
 	                            "or set message WHO fade SECONDS, "
-	                            "or set message WHO keep|keep-no-more out|in ID";
+	                            "or set message WHO keep|keep-no-more out|in ID, "
+	                            "or set message WHO later ID now|MS";
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], direction = 0, state = 0;
 	const uint8_t *w, *rest = at;
 	size_t w_len, rest_left = left;
@@ -2544,6 +2919,9 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
 	           && word(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "keep") || is_word(w, w_len, "keep-no-more"))) {
 		return keep_set(nm, contact, is_word(w, w_len, "keep"), rest, rest_left, reply, cap);
+	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "later")) {
+		return later_set(nm, contact, 0, rest, rest_left, reply, cap);
 	} else {
 		if (!line_of(nm, &at, &left, contact, &direction, id)
 		    || !word(&at, &left, &w, &w_len) || !state_of(w, w_len, &state) || left)
@@ -4142,7 +4520,7 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 	fzn_messages_err_t err;
 
 	/* `unread`, AND A FROM OR NOTHING AFTER IT, sec 1084: every conversation's
-	 * unread count. A contact named `unread` (`newest`, `named`, `kept`) is reached by its
+	 * unread count. A contact named `unread` (`newest`, `named`, `kept`, `later`) is reached by its
 	 * key. */
 	{
 		const uint8_t *u = at, *uw;
@@ -4151,17 +4529,18 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 		/* `newest` THE SAME WAY, sec 1136: every conversation's newest line. */
 		if (word(&u, &u_left, &uw, &uw_len)
 		    && (is_word(uw, uw_len, "unread") || is_word(uw, uw_len, "newest") || is_word(uw, uw_len, "named")
-		        || is_word(uw, uw_len, "kept"))) {
+		        || is_word(uw, uw_len, "kept") || is_word(uw, uw_len, "later"))) {
 			const int unread = is_word(uw, uw_len, "unread"), named = is_word(uw, uw_len, "named"),
-			          kept = is_word(uw, uw_len, "kept");
+			          kept = is_word(uw, uw_len, "kept"), later = is_word(uw, uw_len, "later");
 			const char *usage = unread  ? "list message unread [FROM]"
 			                    : named ? "list message named [FROM]"
 			                    : kept  ? "list message kept [FROM], or list message kept in WHO [FROM]"
+			                    : later ? "list message later [FROM], or list message later in WHO [FROM]"
 			                            : "list message newest [FROM]";
 
 			int more_words = word(&u, &u_left, &uw, &uw_len), one = 0;
 
-			if (more_words && kept && is_word(uw, uw_len, "in")) {
+			if (more_words && (kept || later) && is_word(uw, uw_len, "in")) {
 				if (!word(&u, &u_left, &uw, &uw_len))
 					return say(reply, cap, FZN_REPLY_MALFORMED, usage);
 				if (!who(nm, uw, uw_len, contact))
@@ -4180,6 +4559,7 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 			}
 			return unread  ? list_unread(nm, ufrom, reply, cap)
 			       : named ? list_named(nm, ufrom, reply, cap)
+			       : later ? list_later(nm, one ? contact : NULL, ufrom, reply, cap)
 			       : one   ? list_kept_in(nm, contact, ufrom, reply, cap)
 			       : kept  ? list_kept(nm, ufrom, reply, cap)
 			               : list_newest(nm, ufrom, reply, cap);
@@ -4394,7 +4774,7 @@ static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUB
 static size_t take_back(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
                         size_t cap)
 {
-	static const char USAGE[] = "remove message WHO ID, or remove message WHO here out|in ID, or remove message WHO here all";
+	static const char USAGE[] = "remove message WHO ID, or remove message WHO here out|in ID, or remove message WHO here all, or remove message WHO later ID";
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], unsend_id[FZN_MESSAGE_ID_LEN];
 	uint8_t named[FZN_MESSAGE_ID_LEN];
 	char text[FZN_MESSAGE_UNSEND_LEN + 1u], group_name[FZN_CONTACT_NAME_MAX + 1u];
@@ -4408,6 +4788,8 @@ static size_t take_back(fzn_node_messages_t *nm, const uint8_t *at, size_t left,
 		return who_refused(reply, cap, USAGE);
 	if (is_word(w, w_len, "here"))
 		return let_go_here(nm, contact, at, left, reply, cap);
+	if (is_word(w, w_len, "later"))
+		return later_set(nm, contact, 1, at, left, reply, cap);
 	if (!parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
 		return who_refused(reply, cap, USAGE);
 	if (!nm->unsends || !nm->unsends(nm->unsends_ctx))

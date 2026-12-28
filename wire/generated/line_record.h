@@ -145,6 +145,7 @@ static inline int fzn_line_record_fzn_message_stream_of_is_known(fzn_line_record
  */
 typedef enum fzn_line_record_fzn_message_slip_kind {
 	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_KIND_KEPT = 1,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_KIND_LATER = 2,
 } fzn_line_record_fzn_message_slip_kind_t;
 
 /** Whether a value names a member of fzn_message_slip_kind (section 8.7).
@@ -153,6 +154,7 @@ static inline int fzn_line_record_fzn_message_slip_kind_is_known(fzn_line_record
 {
 	switch (value) {
 	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_KIND_KEPT:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_KIND_LATER:
 		return 1;
 	default:
 		return 0;
@@ -165,6 +167,10 @@ typedef enum fzn_line_record_fzn_message_slip_state {
 	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_STANDS = 0,
 	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_PERSON = 1,
 	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_TAKEN_BACK = 2,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_SENT = 3,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_GONE = 4,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_BARRED = 5,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_DEVICE = 6,
 } fzn_line_record_fzn_message_slip_state_t;
 
 /** Whether a value names a member of fzn_message_slip_state (section 8.7).
@@ -175,6 +181,10 @@ static inline int fzn_line_record_fzn_message_slip_state_is_known(fzn_line_recor
 	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_STANDS:
 	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_PERSON:
 	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_TAKEN_BACK:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_SENT:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_GONE:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_BARRED:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_DEVICE:
 		return 1;
 	default:
 		return 0;

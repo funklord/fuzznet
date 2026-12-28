@@ -157,6 +157,10 @@ fzn_node_clocks_err_t fzn_node_offsets_note(fzn_node_offsets_t *o,
                                             const uint8_t peer[FZN_PUBKEY_LEN], int estate,
                                             int64_t offset_ms, uint64_t rtt_ms, uint64_t now);
 
+/* THIS NODE'S CLOCK WAS MOVED by `step_ms`, sec 2186: every peer's offset is that much less
+ * than it was, so the estate's time goes on as before it, and is measured again as ever. */
+void fzn_node_offsets_stepped(fzn_node_offsets_t *o, int64_t step_ms);
+
 /* `peer`'s filtered offset and its round trip: 1 when it has one, 0 when
  * this node holds no sample of it. */
 int fzn_node_offsets_of(const fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBKEY_LEN],
@@ -193,6 +197,39 @@ typedef enum fzn_node_clock_state {
  * `*devices` the other devices it rests on. A contact counts for nothing. */
 fzn_node_clock_state_t fzn_node_clock_estate(const fzn_node_offsets_t *o, uint64_t now,
                                              int64_t *offset_ms, size_t *devices);
+
+/*
+ * WHETHER THE TIME MAY BE GONE BY, for what is done once at a time and cannot be undone, as a
+ * line written for later is sent (sec 2186).
+ *
+ * A clock that somebody moves by a day makes every such time come at once. Seen as a wall
+ * clock that ran more or less than the clock that counts while a machine sleeps, by
+ * FZN_NODE_CLOCK_WRONG_MS or more. Where the estate's time is measured it goes on as it
+ * was (`fzn_node_offsets_stepped`). Where one other device alone was asked, nobody knows
+ * which of the two is wrong, and the slower is gone by (`fzn_node_clock_ahead`): never early
+ * while either is right. Where nobody was, nothing is done by the clock until somebody says
+ * it is right, or until FZN_NODE_CLOCK_HOLD_MS is past, for a machine alone has nobody to
+ * ask and its person may have put it right.
+ */
+#define FZN_NODE_CLOCK_HOLD_MS 600000u
+typedef struct fzn_node_clock_watch {
+	uint64_t wall, boot; /* as last looked at, ms; boot 0 before the first */
+	uint64_t held_until; /* the boot clock's, 0 for not held */
+} fzn_node_clock_watch_t;
+
+/* LOOKED AT, by the wall clock and the boot clock, ms, `measured` 1 where the estate's time
+ * is: how far it was moved since the last look, 0 for not. */
+int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms, int measured, uint64_t hold_ms);
+
+/* A PEER'S OFFSET, measured now: one that agrees with this clock lets it go. 1 where it did. */
+int fzn_node_clock_agreed(fzn_node_clock_watch_t *w, int64_t offset_ms);
+
+/* 1 while the time is to be gone by. */
+int fzn_node_clock_sure(const fzn_node_clock_watch_t *w, uint64_t boot_ms);
+
+/* HOW FAR THIS NODE'S CLOCK IS AHEAD of the slowest of its estate's devices asked within
+ * FZN_NODE_CLOCKS_KEEP_S, ms, 0 for less than FZN_NODE_CLOCK_WRONG_MS. `*asked` how many. */
+uint64_t fzn_node_clock_ahead(const fzn_node_offsets_t *o, uint64_t now, size_t *asked);
 
 /* The state's word: `unsure`, `right` or `wrong`; `unknown` for a value
  * that is none of them. */

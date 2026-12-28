@@ -17,6 +17,8 @@
 #include "../conversation_view.h"
 #include "../find_lines.h"
 #include "../name_list.h"
+#include "../later_lines.h"
+#include "../later_when.h"
 #include "../line_people.h"
 #include "../found_words.h"
 #include "../day_words.h"
@@ -157,6 +159,13 @@ static bool settled(fzn_conversation_view &v, bool begun)
 
 static int forwarding, ivy_line_gone;
 #define HAL_KEY "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+/* WHAT WAITS FOR ITS TIME in hal's conversation, sec 2186: 1 none, 2 one, 3 one of each
+ * state; -1 refused. What the node was asked to do of it. */
+static int hal_later;
+static char last_later[600];
+static QStringList sent_later;
+#define TOMORROW_8 1700035200000ll
+#define MONDAY_8 1700467200000ll
 static int hal_keeps; /* 1 none, 2 the line ID2, 3 refused */
 /* LINES SENT TO BOB, and how many go before one is refused; -1 for all. */
 static QStringList sent_lines;
@@ -941,6 +950,31 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return said;
 	if (const size_t said = voice_node(line, reply, cap))
 		return said;
+	/* WHAT WAITS in hal's, sec 2186. */
+	if (hal_later && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 hal," HAL_KEY "\n");
+	if (hal_later && !strcmp(line, "list message later in " HAL_KEY " 0")) {
+		if (hal_later == 2)
+			return (size_t)snprintf(reply, cap, "ok 1 0 " HAL_KEY ",hal," ID4 ",%lld,waiting,0,1,fzn:reply/" ID2 "%%20see%%20you%%20at%%20six\n",
+			                        TOMORROW_8);
+		if (hal_later == 3)
+			return (size_t)snprintf(reply, cap, "ok 6 0 " HAL_KEY ",hal," ID3 ",1700000000000,barred,0,1,too%%20late%%20now "
+			                        HAL_KEY ",hal," ID5 ",1700001000000,taken-out,0,1,from%%20my%%20lost%%20phone "
+			                        HAL_KEY ",hal," ID2 ",1700001200000,late,1700005500000,1,- "
+			                        HAL_KEY ",hal,66666666666666666666666666666666,1700005000000,clock,0,1,is%%20it%%20time "
+			                        HAL_KEY ",hal," ID4 ",%lld,waiting,0,1,see%%20you%%20at%%20six "
+			                        HAL_KEY ",hal,77777777777777777777777777777777,%lld,waiting,0,1,fzn:file/%064d/%064d/19%%20plan.txt\n",
+			                        TOMORROW_8, MONDAY_8, 3, 4);
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	}
+	if (hal_later && (!strncmp(line, "set message " HAL_KEY " later", 12 + 64 + 6) || !strncmp(line, "remove message " HAL_KEY " later", 15 + 64 + 6))) {
+		snprintf(last_later, sizeof last_later, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (hal_later && (!strncmp(line, "add message " HAL_KEY " out ", 12 + 64 + 5) || !strncmp(line, "add message hal out ", 20))) {
+		sent_later << QString::fromUtf8(strstr(line, " out ") + 5).replace("%20", " ");
+		return (size_t)snprintf(reply, cap, hal_later == -1 ? "denied not now\n" : "ok\n");
+	}
 	/* WHAT THIS USER KEEPS of hal's, sec 2185. */
 	if (hal_keeps && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 hal," HAL_KEY "\n");
@@ -2684,6 +2718,181 @@ int main(int argc, char **argv)
 			              && k.status().contains("that line goes after a time"),
 			      "a line refused was said to be kept, or not why");
 			hal_keeps = 0;
+		}
+		/* SENT LATER, sec 2186. */
+		{
+			fzn_conversation_view before(node, nullptr);
+			fzn_conversation_view w(node, nullptr);
+			QPushButton *later = nullptr, *file = nullptr, *send = nullptr;
+			static QStringList offered;
+			static int take;
+
+			w.set_now(NOW);
+			w.resize(1000, 600);
+			w.show();
+			CHECK(before.open("hal") && !before.can_send_later(), "sending later was offered where the node knows of none");
+			before.ask_when(&before);
+			CHECK(before.later_bar().isEmpty(), "a time was asked for where the node knows of none");
+			hal_later = 1;
+			CHECK(w.open("hal") && w.can_send_later() && w.later()->strip_words().isEmpty(), "sending later was not offered");
+			for (QPushButton *b : w.findChildren<QPushButton *>()) {
+				later = b->text() == "Later" ? b : later;
+				file = b->text() == "Send a file" ? b : file;
+				send = b->text() == "Send" ? b : send;
+			}
+			CHECK(later && later->isVisible() && file && send, "a wide window has no Later beside Send");
+			fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				offered.clear();
+				for (QAction *a : menu->actions())
+					if (!a->isSeparator())
+						offered << a->text();
+				return take < 0 ? nullptr : menu->actions().value(take);
+			});
+			take = 0;
+			if (later)
+				later->click();
+			/* A QUARTER TO MIDNIGHT: this evening has gone. */
+			CHECK(offered == QStringList({ "Tomorrow at 08:00", "Monday at 08:00", "Another time..." })
+			              && w.later_bar() == "What you send next goes tomorrow at 08:00.",
+			      "the times offered, or what the one chosen means, is not said");
+			/* CANCEL, and it goes at once. */
+			w.send_at(0);
+			w.set_text("at once");
+			CHECK(w.later_bar().isEmpty() && w.send() && sent_later.size() == 1 && !sent_later[0].contains(" later "),
+			      "a time let go still held a line back");
+			/* SENT WITH ITS TIME, and what is sent after it at once. */
+			sent_later.clear();
+			if (later)
+				later->click();
+			w.set_text("in the morning");
+			CHECK(w.send() && sent_later.size() == 1 && sent_later[0].mid(32) == " later 1700035200000 in the morning"
+			              && w.later_bar().isEmpty() && w.text().isEmpty() && w.status() == "It goes tomorrow at 08:00.",
+			      "a line did not go to wait with its time, or that was not said");
+			w.set_text("and this now");
+			CHECK(w.send() && sent_later.size() == 2 && !sent_later[1].contains(" later "), "a time chosen once held the next line too");
+			/* REFUSED: the words and the time stay. */
+			if (later)
+				later->click();
+			w.set_text("refused");
+			hal_later = -1;
+			CHECK(!w.send() && w.text() == "refused" && w.later_bar() == "What you send next goes tomorrow at 08:00.",
+			      "a refusal lost the words or the time chosen");
+			hal_later = 1;
+			sent_later.clear();
+			CHECK(w.send() && sent_later.size() == 1 && sent_later[0].contains(" later 1700035200000 refused"), "tried again, it did not go");
+			/* A REACTION IS FOR NOW, whatever time was chosen. */
+			if (later)
+				later->click();
+			sent_later.clear();
+			CHECK(w.react(QByteArray::fromHex(ID2), "+1") && sent_later.size() == 1 && !sent_later[0].contains(" later ")
+			              && !w.later_bar().isEmpty(),
+			      "a reaction waited for the time chosen");
+			/* A FILE, by the time chosen as it was chosen. */
+			sent_later.clear();
+			CHECK(settled(w, w.send_file("/tmp/fzn-send-test.jpg")) && sent_later.size() == 1
+			              && sent_later[0].mid(32).startsWith(" later 1700035200000 attach " FILE_ROOT) && w.later_bar().isEmpty()
+			              && w.status().endsWith("goes tomorrow at 08:00."),
+			      "a file did not go to wait with its time");
+			/* ANOTHER TIME, by its row; one gone by is said. */
+			take = 3;
+			if (later)
+				later->click();
+			CHECK(w.later_when()->said() == "When is it to go?" && w.later_bar().isEmpty(), "another time was not asked for");
+			CHECK(!w.later_when()->set(QDateTime::fromSecsSinceEpoch(NOW - 60)) && w.later_when()->said().startsWith("That time has gone by."),
+			      "a time gone by was taken");
+			fzn_test_shot(&w, "conversation_view_later_when");
+			CHECK(w.later_when()->set(QDateTime::fromSecsSinceEpoch(NOW + 9 * 86400)) && w.later_bar() == "What you send next goes on 23 November at 23:46.",
+			      "another time was not taken");
+			/* SEND HELD asks when, and sends nothing. */
+			w.send_at(0);
+			sent_later.clear();
+			w.set_text("held");
+			take = 0;
+			offered.clear();
+			if (send) {
+				QMouseEvent down(QEvent::MouseButtonPress, QPointF(5, 5), send->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+				QMouseEvent up(QEvent::MouseButtonRelease, QPointF(5, 5), send->mapToGlobal(QPointF(5, 5)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+
+				QApplication::sendEvent(send, &down);
+				QElapsedTimer t;
+				t.start();
+				while (offered.isEmpty() && t.elapsed() < 5000)
+					QApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+				QApplication::sendEvent(send, &up);
+			}
+			CHECK(offered.size() == 3 && sent_later.isEmpty() && w.text() == "held" && !w.later_bar().isEmpty(),
+			      "Send held did not ask when, or sent");
+			/* A PHONE'S WIDTH: no fifth button, and File's menu has it. */
+			w.resize(320, 480);
+			QApplication::processEvents();
+			CHECK(later && !later->isVisible() && w.minimumSizeHint().width() <= 320, "Later does not fit a phone's width");
+			fzn_test_shot(&w, "conversation_view_later_bar");
+			w.send_at(0);
+			w.resize(320, 480);
+			QApplication::processEvents();
+			take = 1;
+			if (file)
+				file->click();
+			CHECK(offered.contains("Tomorrow at 08:00") && w.later_bar() == "What you send next goes on Monday at 08:00."
+			              && file && file->accessibleName() == "Send a file, or send later",
+			      "a phone's File did not lead to sending later");
+			w.send_at(0);
+			w.set_text("");
+			/* ONE THAT WAITS, seen under the lines and opened. */
+			hal_later = 2;
+			CHECK(w.refresh() && w.later()->strip_words() == "Goes tomorrow at 08:00. \"see you at six\"", "what waits is not said in its conversation");
+			w.later()->open();
+			CHECK(w.later()->rows() == QStringList({ "Goes tomorrow at 08:00.\nsee you at six" }) && w.later()->strip_words().isEmpty(),
+			      "what waits was not listed");
+			/* ITS WORDS CHANGED: in the box, in answer to what it answered, under its id. */
+			CHECK(w.later()->change_words() && !w.later()->opened() && w.text() == "see you at six"
+			              && w.replying() == QByteArray::fromHex(ID2) && w.later_bar() == "Changing the line that goes tomorrow at 08:00.",
+			      "the words of a waiting line were not put in the box");
+			sent_later.clear();
+			w.set_text("see you at seven");
+			CHECK(w.send() && sent_later == QStringList({ ID4 " later 1700035200000 fzn:reply/" ID2 " see you at seven" }) && w.later_bar().isEmpty()
+			              && w.replying().isEmpty(),
+			      "a waiting line was not changed where it waits");
+			w.later()->open();
+			(void)w.later()->change_words();
+			for (QPushButton *b : w.findChildren<QPushButton *>())
+				if (b->accessibleName() == "Cancel sending it later")
+					b->click();
+			CHECK(w.text().isEmpty() && w.later_bar().isEmpty() && w.replying().isEmpty(), "Cancel left a waiting line's words to be sent anew");
+			/* MOVED, SENT NOW, and not sent only when asked twice. */
+			w.later()->open();
+			CHECK(w.later()->move(MONDAY_8) && !strcmp(last_later, "set message " HAL_KEY " later " ID4 " 1700467200000")
+			              && w.later()->said() == "It goes on Monday at 08:00.",
+			      "a waiting line was not moved");
+			CHECK(w.later()->send_now() && !strcmp(last_later, "set message " HAL_KEY " later " ID4 " now"), "a waiting line was not sent now");
+			last_later[0] = '\0';
+			CHECK(!w.later()->drop() && !last_later[0] && w.later()->said().startsWith("Its words are deleted and it is not sent.")
+			              && w.later()->drop() && !strcmp(last_later, "remove message " HAL_KEY " later " ID4),
+			      "a waiting line was deleted unasked, or not at all");
+			/* EVERY STATE, and the one that went late said on its line. */
+			hal_later = 3;
+			CHECK(w.refresh() && w.lines().value(1) == "23:45 You: soon (delivered) (was to go today at 22:33)", "a line that went late does not say so");
+			CHECK(w.later()->rows()
+			              == QStringList({ "Not sent today at 22:13: you could not write there any more.\ntoo late now",
+			                               "Not sent: it was written on a device you took out, to go today at 22:30.\nfrom my lost phone",
+			                               "Was to go today at 23:36. It waits until this device knows that its clock is right.\nis it time",
+			                               "Goes tomorrow at 08:00.\nsee you at six", "Goes on Monday at 08:00.\na file: plan.txt, 19 bytes" }),
+			      "a line that waits or was not sent does not say why");
+			w.later()->select(4);
+			CHECK(!w.later()->change_words(), "a file's reference was put in the box as words");
+			w.later()->select(0);
+			CHECK(!w.later()->change_words(), "a line not sent was changed as if it waited");
+			fzn_test_shot(&w, "conversation_view_later_list");
+			w.later()->close_it();
+			CHECK(w.later()->strip_words() == "3 line(s) wait to be sent, the next today at 23:36. 2 line(s) not sent.",
+			      "how many wait and how many were not sent is not said");
+			fzn_test_shot(&w, "conversation_view_later_strip");
+			/* ANOTHER CONVERSATION has none of it. */
+			w.send_at(TOMORROW_8);
+			CHECK(w.open("bob") && w.later_bar().isEmpty() && w.later()->strip_words().isEmpty() && w.later()->late().isEmpty(),
+			      "a time chosen, or what waits, followed to another conversation");
+			fzn_menu_set_exec(nullptr);
+			hal_later = 0;
 		}
 		/* DELETED FOR THIS USER ALONE, sec 2158: asked first, saying whose copies stay; then
 		 * by which way the line went; and nothing done once another conversation is open. */

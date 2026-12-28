@@ -71,6 +71,10 @@ enum op : u8 {
 	kept_row    = 156, // an answer: one of them
 	kept_in     = 157, // which lines of one conversation are kept (sec 2185)
 	kept_id     = 158, // an answer: one of them, by its id
+	later       = 172, // a line kept until a time and sent then, by whichever host is on (sec 2186)
+	later_do    = 173, // one that waits sent now, moved, or not to be sent
+	later_list  = 174, // those that wait or were not sent, as `list message later`
+	later_row   = 175, // an answer: one of them
 	default     = error,
 }
 
@@ -253,6 +257,52 @@ struct keep {
 	u8   direction [min = 1, max = 2];
 	u8   id[16];
 	u8   on [max = 1];
+}
+
+// A LINE SENT AT A TIME, sec 2186: as send's, DUE_MS when by the estate's clock. Said again
+// under its ID it is changed, until it went.
+struct later {
+	u8   key[32];
+	u8   id[16];
+	u64  due_ms;
+	u8   attach [max = 1];
+	u8   root[32];
+	u16  text_len [max = 512];
+	u8   text[text_len];
+}
+
+// WHAT is done with one that waits, or was not sent: 1 moved to DUE_MS, 2 sent now,
+// 3 not to be sent.
+struct later_do {
+	u8   key[32];
+	u8   id[16];
+	u8   what [min = 1, max = 3];
+	u64  due_ms;
+}
+
+// ONE 1 for those of KEY's conversation, and with them those of it that went late;
+// 0 for every conversation's.
+struct later_list {
+	u8   one [max = 1];
+	u8   key[32];
+}
+
+// KEY, NAME, READABLE and TEXT as kept_row's. STATE 1 waits; 2 its time is here by a
+// clock that was just moved, and is not gone by yet; not sent, 3 whom it was for being
+// here no more, 4 this user not to write there, 5 the host it was written on taken
+// out; 6 sent, late, at WENT_MS, its words left out.
+struct later_row {
+	u8   key[32];
+	u8   id[16];
+	u8   group [max = 1];
+	u8   readable [max = 1];
+	u8   state [min = 1, max = 6];
+	u64  due_ms;
+	u64  went_ms;
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u16  text_len [max = 512];
+	u8   text[text_len];
 }
 
 // WHICH LINES OF ONE CONVERSATION ARE KEPT, for a list that marks them: KEY the
@@ -554,6 +604,10 @@ struct message {
 		case op.kept_row:   kept_row   kept_row;
 		case op.kept_in:    kept_in    kept_in;
 		case op.kept_id:    kept_id    kept_id;
+		case op.later:      later      later;
+		case op.later_do:   later_do   later_do;
+		case op.later_list: later_list later_list;
+		case op.later_row:  later_row  later_row;
 		default: error;
 	}
 }

@@ -158,6 +158,7 @@ struct fzn_message_clear {
 
 enum fzn_message_slip_kind : u8 {
 	kept = 1,	// a line this user keeps (sec 2185)
+	later = 2,	// one written now, sent at its time under this id (sec 2186)
 }
 
 // A LINE'S WORDS KEPT APART FROM ITS CONVERSATION, kind 0x837, sec 2185:
@@ -175,8 +176,8 @@ struct fzn_message_slip {
 	u8                     part [max = 1];          //  3
 	u8                     parts [min = 1, max = 2];//  4
 	u8                     id[16];                  //  5 the line's
-	u64                    at;                      // 21 kept: the line's own time, ms
-	u32                    epoch;                   // 29 the line's month
+	u64                    at;                      // 21 kept: the line's own time, ms; later: when it is to go
+	u32                    epoch;                   // 29 the line's month; later: 0
 	u64                    said;                    // 33 when these words were said, ms: a mending writes the record again, and they are not said again
 	u8                     who[32];                 // 41 a group's line that came: its sender's root; this user's own: the device that wrote it; else 0
 	u8                     nonce[24];               // 73
@@ -188,6 +189,10 @@ enum fzn_message_slip_state : u8 {
 	stands     = 0,	// never in a record
 	person     = 1,	// this user let it go
 	taken_back = 2,	// the line's sender took the line back; never in a record
+	sent       = 3,	// one written for later went, which nothing said after undoes
+	gone       = 4,	// it did not: whom it was for is no contact or group here now
+	barred     = 5,	// it did not: this user may not write there any more
+	device     = 6,	// it did not: the device it was written on was taken out
 }
 
 // AND SUCH WORDS ENDED, kind 0x937: the newest said of one line stands.

@@ -1562,6 +1562,14 @@ static int node_explain_who(fzn_rpc_t *c, int rc, const char *prefix, const char
 	return fail(c, FZN_RPC_ERR_NO_PEER, group ? "no such group" : "no such contact");
 }
 
+/* `later MS ` where what is sent is to wait (fuzznet sec 2186), and nothing otherwise. A host
+ * of before refuses the word, so it never sends early. */
+static const char *later_word(const fzn_rpc_t *c, char out[32]) {
+	out[0] = '\0';
+	if (c->later_ms) snprintf(out, 32, "later %llu ", (unsigned long long)c->later_ms);
+	return out;
+}
+
 static int node_message_add(fzn_rpc_t *c, const char *who_prefix, const char *who,
                             size_t who_len, const char *text, size_t text_len, const uint8_t *id) {
 	if (!who_len || !node_who_fits(who_len) || text_len > FZN_RPC_PEER_TEXT_MAX)
@@ -1575,7 +1583,9 @@ static int node_message_add(fzn_rpc_t *c, const char *who_prefix, const char *wh
 		if (id_rc != FZN_RPC_OK) return id_rc;
 	}
 	char arg[FZN_REQUEST_MAX];
-	int at = snprintf(arg, sizeof arg, "message %s%s out %s ", who_prefix, node_who_word(who, who_len), hex);
+	char when[32];
+	int at = snprintf(arg, sizeof arg, "message %s%s out %s %s", who_prefix, node_who_word(who, who_len), hex,
+	                  later_word(c, when));
 	size_t used = (size_t)at;
 	/* The line is `add SP ARG LF`, at most FZN_REQUEST_MAX. One escaped
 	 * word, by fuzznet's own escape (its sec 668): whole when it took every
@@ -1615,8 +1625,9 @@ static int node_message_attach(fzn_rpc_t *c, const char *who_prefix, const char 
 	if (id_rc != FZN_RPC_OK) return id_rc;
 	fzn_hex_encode(root, 32, root_hex);
 	char arg[FZN_REQUEST_MAX];
-	const int at = snprintf(arg, sizeof arg, "message %s%s out %s attach %s ", who_prefix,
-	                        node_who_word(who, who_len), hex, root_hex);
+	char when[32];
+	const int at = snprintf(arg, sizeof arg, "message %s%s out %s %sattach %s ", who_prefix,
+	                        node_who_word(who, who_len), hex, later_word(c, when), root_hex);
 	if (at < 0 || (size_t)at >= sizeof arg) return encode_failed(c);
 	size_t wrote = 0;
 	if (fzn_escape((const uint8_t *)name, name_len, arg + at, FZN_REQUEST_MAX - 5u - (size_t)at,
@@ -2638,6 +2649,7 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_MESSAGES_LOCAL_OP_READER_ROW: return fzn_messages_local_message_body_reader_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW: return fzn_messages_local_message_body_named_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_KEPT_ID: return fzn_messages_local_message_body_kept_id_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_LATER_ROW: return fzn_messages_local_message_body_later_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_KEPT_ROW: return fzn_messages_local_message_body_kept_row_view(v, b) == SITU_OK;
 	default: return 0;
 	}
@@ -8336,6 +8348,33 @@ int fzn_rpc_message_attach_reply(fzn_rpc_t *c, const char *to, size_t to_len, in
 int fzn_rpc_group_send(fzn_rpc_t *c, const char *group, size_t group_len, const char *text,
                         size_t text_len) {
 	return fzn_rpc_group_send_as(c, group, group_len, text, text_len, NULL);
+}
+
+/* ---- lines sent at a time, sec 2186 ---- */
+
+void fzn_rpc_send_later(fzn_rpc_t *c, uint64_t at_ms) {
+	if (c) c->later_ms = at_ms;
+}
+
+int fzn_rpc_later_do(fzn_rpc_t *c, const uint8_t key[32], const uint8_t id[16], fzn_rpc_later_act_t what, uint64_t at_ms) {
+	uint8_t body[64];
+	uint32_t body_len = 0;
+	char who[65], hex[33], arg[160];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int text = 0;
+	if (!key || !id) return encode_failed(c);
+	const int rc = moved_messages_ask(
+	    c, fzn_messages_local_later_do_build(body, sizeof body, key, id, (uint8_t)what, at_ms, &body_len), body, &body_len,
+	    fzn_messages_local_message_build_later_do, &text);
+	if (!text) return rc;
+	fzn_hex_encode(key, 32, who);
+	fzn_hex_encode(id, 16, hex);
+	const int n = what == FZN_RPC_LATER_WITHDRAW ? snprintf(arg, sizeof arg, "message %s later %s", who, hex)
+	              : what == FZN_RPC_LATER_NOW    ? snprintf(arg, sizeof arg, "message %s later %s now", who, hex)
+	                                             : snprintf(arg, sizeof arg, "message %s later %s %llu", who, hex,
+	                                                        (unsigned long long)at_ms);
+	return fzn_rpc_node(c, what == FZN_RPC_LATER_WITHDRAW ? "remove" : "set", arg, (size_t)n, &rest, &rest_len);
 }
 
 /* ---- step 3 (sec 281) ---- */
@@ -18915,6 +18954,114 @@ int fzn_rpc_kept_in(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_kept_id_t **out
 	return FZN_RPC_OK;
 }
 
+struct later_lines {
+	fzn_rpc_later_line_t *rows;
+	size_t n, room;
+	int full;
+};
+
+static fzn_rpc_later_line_t *later_next(struct later_lines *k) {
+	if (k->n == k->room) {
+		const size_t room = k->room ? 2 * k->room : 16;
+		fzn_rpc_later_line_t *more = room > SIZE_MAX / sizeof *more ? NULL : realloc(k->rows, room * sizeof *more);
+		if (!more) {
+			k->full = 1;
+			return NULL;
+		}
+		k->rows = more;
+		k->room = room;
+	}
+	memset(&k->rows[k->n], 0, sizeof k->rows[k->n]);
+	return &k->rows[k->n];
+}
+
+static int later_line_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct later_lines *k = ctx;
+	fzn_rpc_later_line_t *o;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_LATER_ROW, &b) || !(o = later_next(k))) return 0;
+	memcpy(o->key, fzn_messages_local_later_row_key_ptr(b), sizeof o->key);
+	memcpy(o->id, fzn_messages_local_later_row_id_ptr(b), sizeof o->id);
+	o->group = fzn_messages_local_later_row_group_get(b);
+	o->readable = fzn_messages_local_later_row_readable_get(b);
+	o->state = (fzn_rpc_later_state_t)fzn_messages_local_later_row_state_get(b);
+	o->due_ms = fzn_messages_local_later_row_due_ms_get(b);
+	o->went_ms = fzn_messages_local_later_row_went_ms_get(b);
+	o->name_len = fzn_messages_local_later_row_name_len_get(b);
+	memcpy(o->name, fzn_messages_local_later_row_name_ptr(b), o->name_len);
+	o->text_len = fzn_messages_local_later_row_text_len_get(b);
+	memcpy(o->text, fzn_messages_local_later_row_text_ptr(b), o->text_len);
+	k->n++;
+	return 1;
+}
+
+/* `KEY,NAME,ID,DUE,STATE,WENT,OPEN,TEXT`, as the verb says one. */
+static int later_line_word(void *ctx, size_t i, const char *w, size_t n) {
+	static const char *const said[] = {"", "waiting", "clock", "gone", "barred", "taken-out", "late"};
+	struct later_lines *k = ctx;
+	fzn_rpc_later_line_t *o = later_next(k);
+	const char *q = w, *f;
+	size_t f_len, s;
+	uint64_t open;
+	char hex[65];
+	(void)i;
+	if (!o || !node_field(&q, w + n, &f, &f_len) || f_len != 64) return 0;
+	memcpy(hex, f, 64);
+	hex[64] = '\0';
+	if (fzn_hex_decode(hex, o->key, sizeof o->key) != 0 || !node_field(&q, w + n, &f, &f_len) || !f_len) return 0;
+	o->group = f[0] == '@';
+	if (!(f_len == 1 && f[0] == '-') &&
+	    !fzn_unescape((const uint8_t *)f + o->group, f_len - (size_t)o->group, (uint8_t *)o->name, sizeof o->name - 1,
+	                  &o->name_len))
+		return 0;
+	if (!node_field(&q, w + n, &f, &f_len) || f_len != 32) return 0;
+	memcpy(hex, f, 32);
+	hex[32] = '\0';
+	if (fzn_hex_decode(hex, o->id, sizeof o->id) != 0 || !node_field(&q, w + n, &f, &f_len) ||
+	    !node_u64(f, f_len, &o->due_ms) || !node_field(&q, w + n, &f, &f_len))
+		return 0;
+	for (s = 1; s < sizeof said / sizeof said[0] && (strlen(said[s]) != f_len || memcmp(said[s], f, f_len) != 0); s++)
+		;
+	/* A WORD OF A LATER HOST'S is one that waits, as far as this client knows. */
+	o->state = s < sizeof said / sizeof said[0] ? (fzn_rpc_later_state_t)s : FZN_RPC_LATER_WAITING;
+	if (!node_field(&q, w + n, &f, &f_len) || !node_u64(f, f_len, &o->went_ms) || !node_field(&q, w + n, &f, &f_len) ||
+	    !node_u64(f, f_len, &open) ||
+	    !fzn_unescape((const uint8_t *)q, (size_t)(w + n - q), (uint8_t *)o->text, sizeof o->text - 1, &o->text_len))
+		return 0;
+	o->readable = open != 0;
+	k->n++;
+	return 1;
+}
+
+int fzn_rpc_later_lines(fzn_rpc_t *c, const uint8_t *key, fzn_rpc_later_line_t **out, size_t *count) {
+	uint8_t ask[2 + 1 + 32] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_LATER_LIST};
+	struct later_lines k = {NULL, 0, 0, 0};
+	size_t listed = 0;
+	int text = 0;
+	*out = NULL;
+	*count = 0;
+	ask[2] = key != NULL;
+	if (key) memcpy(ask + 3, key, 32);
+	int rc = rest_ask(c, ask, sizeof ask, later_line_row, &k, &text);
+	if (text) {
+		char what[96] = "message later", hex[65];
+		if (key) {
+			fzn_hex_encode(key, 32, hex);
+			snprintf(what, sizeof what, "message later in %s", hex);
+		}
+		k.n = 0;
+		rc = paged_words(c, what, later_line_word, &k, &listed);
+	}
+	if (k.full) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the lines that wait");
+	if (rc != FZN_RPC_OK) {
+		free(k.rows);
+		return rc;
+	}
+	*out = k.rows;
+	*count = k.n;
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_kept_lines(fzn_rpc_t *c, fzn_rpc_kept_line_t **out, size_t *count) {
 	static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_KEPT};
 	struct kept_lines k = {NULL, 0, 0, 0};
@@ -20432,7 +20579,8 @@ static int conversations_ask(fzn_rpc_t *c, uint8_t op, struct conversations_answ
 	uint8_t req[8];
 	uint32_t n = 0;
 	const int given = op == FZN_MESSAGES_LOCAL_OP_LINES || op == FZN_MESSAGES_LOCAL_OP_SEND
-	                  || op == FZN_MESSAGES_LOCAL_OP_READ || op == FZN_MESSAGES_LOCAL_OP_LINES_AFTER;
+	                  || op == FZN_MESSAGES_LOCAL_OP_READ || op == FZN_MESSAGES_LOCAL_OP_LINES_AFTER
+	                  || op == FZN_MESSAGES_LOCAL_OP_LATER;
 	a->row_op = op == FZN_MESSAGES_LOCAL_OP_NEWEST   ? FZN_MESSAGES_LOCAL_OP_NEWEST_ROW
 	            : op == FZN_MESSAGES_LOCAL_OP_UNREAD ? FZN_MESSAGES_LOCAL_OP_UNREAD_ROW
 	                                                 : FZN_MESSAGES_LOCAL_OP_LINE_ROW;
@@ -20545,16 +20693,22 @@ static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int att
 		*by_verb = 0;
 		return node_unasked(c, FZN_RPC_ERR_ENTROPY, "no randomness for the line's id");
 	}
-	if (fzn_messages_local_send_build(inner, sizeof inner, key, id, (uint8_t)(attach ? 1 : 0),
-	                                  attach ? root : no_root, (const uint8_t *)text, (uint32_t)text_len,
-	                                  &inner_len) != SITU_OK
-	    || fzn_messages_local_message_build_send(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner, inner_len,
-	                                             &req_len) != SITU_OK)
+	if (c->later_ms ? fzn_messages_local_later_build(inner, sizeof inner, key, id, c->later_ms, (uint8_t)(attach ? 1 : 0),
+	                                                 attach ? root : no_root, (const uint8_t *)text, (uint32_t)text_len,
+	                                                 &inner_len) != SITU_OK
+	                          || fzn_messages_local_message_build_later(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner,
+	                                                                    inner_len, &req_len) != SITU_OK
+	                : fzn_messages_local_send_build(inner, sizeof inner, key, id, (uint8_t)(attach ? 1 : 0),
+	                                                attach ? root : no_root, (const uint8_t *)text, (uint32_t)text_len,
+	                                                &inner_len) != SITU_OK
+	                          || fzn_messages_local_message_build_send(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner,
+	                                                                   inner_len, &req_len) != SITU_OK)
 		return FZN_RPC_OK;
 	memset(&a, 0, sizeof a);
 	a.count = &count;
 	a.total = &total;
-	rc = conversations_ask(c, FZN_MESSAGES_LOCAL_OP_SEND, &a, by_verb, req, req_len);
+	rc = conversations_ask(c, c->later_ms ? FZN_MESSAGES_LOCAL_OP_LATER : FZN_MESSAGES_LOCAL_OP_SEND, &a, by_verb, req,
+	                       req_len);
 	if (*by_verb) return FZN_RPC_OK;
 	/* NOBODY BY THAT KEY is no peer, as the verb's refusal of a WHO is. */
 	if (rc != FZN_RPC_OK && a.status_seen && a.code == FZN_STATUS_ERROR

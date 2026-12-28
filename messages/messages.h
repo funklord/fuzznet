@@ -402,8 +402,25 @@ int fzn_messages_slip_get(const fzn_messages_t *m, uint8_t what, const uint8_t c
                            uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], fzn_message_slip_t *out, char *text);
 
 /* EVERY LINE KEPT, newest kept first, `*n` of them: this module's own, good until
- * anything is kept, let go or taken in. NULL with `*n` 0 for none. */
+ * anything is kept, let go or taken in. NULL with `*n` 0 for none. Those written for later
+ * (sec 2186) by when they are to go, those not sent among them. */
 const fzn_message_slip_t *fzn_messages_slip_list(const fzn_messages_t *m, uint8_t what, size_t *n);
+
+/* A LINE WRITTEN NOW, TO BE SENT AT `at` (estate ms), sec 2186, under the `id` it will be
+ * sent with: whichever of this user's devices sends it, its reader has one line. Said again
+ * under its id, the newer words and time stand. MALFORMED for one sent already. */
+fzn_messages_err_t fzn_messages_later(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t at, const char *text, size_t len);
+
+/* AND ENDED: withdrawn (FZN_MESSAGE_SLIP_BY_PERSON), sent, or not sent and why (GONE,
+ * BARRED, DEVICE_OUT), which leaves its words. Sent stands whatever another device says
+ * after. OK for one that is not here. */
+fzn_messages_err_t fzn_messages_later_end(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                          const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t how);
+
+/* EVERY ROW'S HEAD, whatever became of it, in no order: `fzn_messages_slip_list`'s rules
+ * for how long it is good. */
+const fzn_message_slip_t *fzn_messages_slip_heads(const fzn_messages_t *m, size_t *n);
 
 /* THE LINE KEPT WAS CHANGED BY ITS SENDER, and says `text` now: this device's copy says
  * so too. 1, or 0 where the store failed; a line not kept is nothing to change. */

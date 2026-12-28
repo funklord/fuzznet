@@ -215,7 +215,15 @@ static const char *const usage_pieces[] = {
 	      "                                             leaves it out, bpm:120..130 is a span; a\n"
 	      "                                             filter alone lists the library's files,\n"
 	      "                                             or lines by what they hold, holds:link)\n"
-	      "  message-send --to NAME --text TEXT\n"
+	      "  message-send --to NAME --text TEXT [--later WHEN]\n"
+	      "                (WHEN: 18:30, the next time it is that; \"2027-01-04 08:00\"; or in\n"
+	      "                so long, +90m, +2h, +3d. Whichever of your devices is on by then\n"
+	      "                sends it. message-reply, group-send and file-send take it too)\n"
+	      "  message-later                              (the lines that wait for their time and\n"
+	      "                those not sent, each with its id)\n"
+	      "  message-later-change --id HEX [--text TEXT] [--later WHEN]\n"
+	      "  message-later-now --id HEX                 (sent at once)\n"
+	      "  message-later-withdraw --id HEX            (not to be sent)\n",
 	      "  message-reply (--to NAME | --to-group NAME) --id HEX --text TEXT\n"
 	      "                (answer a line, by the id inbox --ids or group-lines prints)\n"
 	      "  message-react (--to NAME | --to-group NAME) --id HEX [--value MARK]\n"
@@ -2399,6 +2407,66 @@ static int do_library_duplicates(void) {
  * said is the number the transfer will move rather than a second measurement
  * that could disagree with it.
  */
+/* WHEN, sec 2186: `HH:MM`, the next time it is that here; `YYYY-MM-DD HH:MM`; `+N` and m, h or
+ * d. 1 and `*ms`, or 0 with why said. */
+static int when_of(const char *text, uint64_t *ms) {
+	const time_t now = time(NULL);
+	struct tm day, had;
+	int year, month, dom, hour, minute, used = 0;
+	unsigned long n;
+	char unit;
+	time_t at;
+	if (!localtime_r(&now, &day)) return 0;
+	day.tm_sec = 0;
+	if (sscanf(text, "+%5lu%c%n", &n, &unit, &used) == 2 && !text[used] && n && strchr("mhd", unit)) {
+		*ms = ((uint64_t)now + (uint64_t)n * (unit == 'm' ? 60u : unit == 'h' ? 3600u : 86400u)) * 1000u;
+		return 1;
+	}
+	if (sscanf(text, "%4d-%2d-%2d%*1[ T]%2d:%2d%n", &year, &month, &dom, &hour, &minute, &used) == 5 && !text[used]) {
+		day.tm_year = year - 1900;
+		day.tm_mon = month - 1;
+		day.tm_mday = dom;
+	} else if (!(used = 0) && sscanf(text, "%2d:%2d%n", &hour, &minute, &used) == 2 && !text[used]) {
+		if (hour < day.tm_hour || (hour == day.tm_hour && minute <= day.tm_min)) day.tm_mday++;
+		year = 0;
+	} else {
+		say("--later takes 18:30, \"2027-01-04 08:00\", or +90m, +2h, +3d\n");
+		return 0;
+	}
+	day.tm_hour = hour;
+	day.tm_min = minute;
+	day.tm_isdst = -1;
+	had = day;
+	at = mktime(&day);
+	/* THE 31st OF APRIL, or 25:00, which mktime makes another time. */
+	if (at == (time_t)-1 || day.tm_min != had.tm_min || hour > 23 ||
+	    (year && (day.tm_mday != had.tm_mday || day.tm_mon != had.tm_mon))) {
+		say("%s is no time there is\n", text);
+		return 0;
+	}
+	if (at <= now) {
+		say("%s is past\n", text);
+		return 0;
+	}
+	*ms = (uint64_t)at * 1000u;
+	return 1;
+}
+
+/* A TIME OF THIS MACHINE'S ZONE, `Mon 4 Jan 2027 08:00`. */
+static const char *when_said(uint64_t ms, char out[64]) {
+	const time_t at = (time_t)(ms / 1000u);
+	struct tm t;
+	if (!localtime_r(&at, &t) || !strftime(out, 64, "%a %e %b %Y %H:%M", &t)) snprintf(out, 64, "%llu", (unsigned long long)ms / 1000u);
+	return out;
+}
+
+/* SENT, or waiting and until when: what is said of a line taken. */
+static void sent_said(const char *sent) {
+	char when[64];
+	if (g_call.later_ms) printf("waits until %s, and goes then from whichever of your devices is on (message-later)\n", when_said(g_call.later_ms, when));
+	else printf("%s\n", sent);
+}
+
 /* To a peer by --to, or to a group by --to-group (the word notes-share and
  * blob-share use), as the window sends one to either: the node grants the
  * file to whoever the line goes to. */
@@ -2488,7 +2556,8 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	const int rc = fzn_rpc_message_attach(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
-	printf("sent %s (%llu bytes) to %s%s%s%s%s\n", cli_safe(ref.name, &n), (unsigned long long)ref.size,
+	if (g_call.later_ms) sent_said("");
+	printf("%s %s (%llu bytes) to %s%s%s%s%s\n", g_call.later_ms ? "it is" : "sent", cli_safe(ref.name, &n), (unsigned long long)ref.size,
 	       is_group ? "the group " : "", to, clean[0] ? ", without where it was taken" : "",
 	       unhidden ? ", its name without what hid how it ends" : "", shortened ? ", its name shortened to fit" : "");
 	return 0;
@@ -2590,6 +2659,7 @@ typedef struct cli_opts {
 	const char *code;
 	const char *node_socket;
 	const char *at; /* another machine of this user's, sec 1834 */
+	const char *later; /* when a line is to go, sec 2186 */
 	const char *audience, *carries; /* a login's, sec 1745 */
 	const char *name, *address, *to, *to_group, *text, *title, *id, *root, *key, *value;
 	const char *if_current, *instance, *type, *duration, *parent, *labels, *from, *from_group;
@@ -2615,6 +2685,15 @@ typedef struct cli_opts {
 	                    * rule-load: every host of the estate, summed (sec 2068) */
 	int help; /* --help after a command: its lines alone, sec 1982 */
 } cli_opts_t;
+
+/* WHAT IS SENT NEXT WAITS, where --later says so: 1, or 0 with why said. */
+static int later_wanted(const cli_opts_t *o) {
+	uint64_t ms = 0;
+	if (!o->later) return 1;
+	if (!when_of(o->later, &ms)) return 0;
+	fzn_rpc_send_later(&g_call, ms);
+	return 1;
+}
 
 /* --row N, a note's version from 0 as notes-list numbers them (sec 2023):
  * -1 where it is not given; said and refused where it is not a number. */
@@ -5026,10 +5105,18 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 			return 1;
 		}
 	}
+	/* AN ANSWER WAITS as any line does; what is of another line does not (sec 2186). */
+	if (o->later && strcmp(cmd, "message-reply") != 0) {
+		say("--later is for a line of its own, or a message-reply\n");
+		return 2;
+	}
+	if (!later_wanted(o)) return 2;
 	const int rc = o->to_group ? fzn_rpc_group_send(&g_call, to, strlen(to), out, n)
 	                           : fzn_rpc_message_send(&g_call, to, strlen(to), out, n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	printf("sent to %s%s\n", o->to_group ? "the group " : "", to);
+	char said[CLI_WHO_MAX + 32];
+	snprintf(said, sizeof said, "sent to %s%s", o->to_group ? "the group " : "", to);
+	sent_said(said);
 	return 0;
 }
 
@@ -7433,9 +7520,10 @@ static int do_group_send(const cli_opts_t *o) {
 	char words[FZN_RPC_PEER_TEXT_MAX + 1];
 	size_t words_len = 0;
 	if (names_marked(o->group, o->text, words, sizeof words, &words_len)) return 1;
+	if (!later_wanted(o)) return 2;
 	const int rc = fzn_rpc_group_send(&g_call, o->group, strlen(o->group), words, words_len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	printf("message sent\n");
+	sent_said("message sent");
 	return 0;
 }
 
@@ -8959,6 +9047,82 @@ static int do_contact_check(const cli_opts_t *o) {
 	return 0;
 }
 
+/* THE LINES WAITING FOR THEIR TIME (fuzznet sec 2186), the first to go first. */
+static int do_message_later(void) {
+	static const char *const states[] = {
+		"", "", " (its time has come, by a clock that may be wrong: it waits until another device agrees)",
+		" NOT SENT: no contact or group of yours by then", " NOT SENT: you may not write there any more",
+		" NOT SENT: the device it was written on was taken out", ""};
+	fzn_rpc_later_line_t *rows = NULL;
+	size_t count = 0;
+	const int rc = fzn_rpc_later_lines(&g_call, NULL, &rows, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!count) printf("(nothing waits)\n");
+	for (size_t i = 0; i < count; i++) {
+		const fzn_rpc_later_line_t *k = &rows[i];
+		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128], name[4 * sizeof k->name + 65],
+		    when[64];
+		print_hex(k->id, sizeof k->id);
+		if (k->name_len) fzn_rpc_tty_escape(k->name, k->name_len, name, sizeof name);
+		else fzn_hex_encode(k->key, 32, name);
+		printf(" %s -> %s%s%s: ", when_said(k->due_ms, when), k->group ? "@" : "", name, states[k->state]);
+		if (!k->readable) {
+			printf("(its words have not come to this device yet)\n");
+			continue;
+		}
+		line_shown(k->text, shown, sizeof shown);
+		printf("%s\n", fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe));
+	}
+	free(rows);
+	return 0;
+}
+
+/* ONE OF THEM, by the id message-later prints, changed, sent now, or withdrawn. */
+static int do_message_later_do(const char *cmd, const cli_opts_t *o) {
+	const int change = strcmp(cmd, "message-later-change") == 0, now = strcmp(cmd, "message-later-now") == 0;
+	fzn_rpc_later_line_t *rows = NULL, one;
+	size_t count = 0, i;
+	uint8_t id[16];
+	uint64_t at = 0;
+	char when[64];
+	if (!o->id || strlen(o->id) != 32 || hex_decode(o->id, id, sizeof id) != 0 || (change && !o->text && !o->later)) {
+		say("%s requires --id HEX (32 hex, as message-later prints it)%s\n", cmd,
+		    change ? ", and --text TEXT, --later WHEN or both" : "");
+		return 2;
+	}
+	if (change && o->later && !when_of(o->later, &at)) return 2;
+	int rc = fzn_rpc_later_lines(&g_call, NULL, &rows, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (i = 0; i < count && memcmp(rows[i].id, id, 16) != 0; i++)
+		;
+	if (i < count) one = rows[i];
+	free(rows);
+	if (i == count) {
+		say("no line with that id waits: it was sent or withdrawn already, or message-later has another\n");
+		return 1;
+	}
+	if (change && o->text) {
+		char words[FZN_RPC_PEER_TEXT_MAX + 1], who[65];
+		size_t words_len = strlen(o->text);
+		if (!length_in(o->text, 1, FZN_RPC_PEER_TEXT_MAX)) {
+			say("the text is empty, or longer than a line holds, %d bytes\n", FZN_RPC_PEER_TEXT_MAX);
+			return 1;
+		}
+		memcpy(words, o->text, words_len);
+		if (one.group && one.name_len && names_marked(one.name, o->text, words, sizeof words, &words_len)) return 1;
+		fzn_hex_encode(one.key, 32, who);
+		fzn_rpc_send_later(&g_call, at ? at : one.due_ms);
+		rc = one.group ? fzn_rpc_group_send_as(&g_call, who, 64, words, words_len, id)
+		               : fzn_rpc_message_send_as(&g_call, who, 64, words, words_len, id);
+	} else {
+		rc = fzn_rpc_later_do(&g_call, one.key, id, change ? FZN_RPC_LATER_MOVE : now ? FZN_RPC_LATER_NOW : FZN_RPC_LATER_WITHDRAW, at);
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (change) printf("waits until %s\n", when_said(at ? at : one.due_ms, when));
+	else printf(now ? "sent\n" : "not to be sent\n");
+	return 0;
+}
+
 static int do_message_send(const cli_opts_t *o) {
 	/* A GROUP'S LINE HAS ITS OWN VERB, said as such rather than as --to
 	 * missing (sec 1982). */
@@ -8983,9 +9147,10 @@ static int do_message_send(const cli_opts_t *o) {
 		    strlen(o->text), FZN_RPC_PEER_TEXT_MAX);
 		return 1;
 	}
+	if (!later_wanted(o)) return 2;
 	const int rc = fzn_rpc_message_send(&g_call, o->to, strlen(o->to), o->text, strlen(o->text));
 	if (rc != FZN_RPC_OK) return who_failed(rc, o->to, NULL);
-	printf("sent (no delivery confirmation)\n");
+	sent_said("sent (no delivery confirmation)");
 	return 0;
 }
 
@@ -9041,6 +9206,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 	} valued[] = {
 		{"--node-socket", &o->node_socket},
 		{"--at", &o->at},
+		{"--later", &o->later},
 		{"--name", &o->name},
 		{"--for", &o->audience},
 		{"--carries", &o->carries},
@@ -10044,6 +10210,10 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-delete") == 0 || strcmp(cmd, "message-clear") == 0) return do_message_let_go(cmd, o);
 	if (strcmp(cmd, "message-keep") == 0 || strcmp(cmd, "message-keep-no-more") == 0) return do_message_keep(cmd, o);
 	if (strcmp(cmd, "message-kept") == 0) return do_message_kept();
+	if (strcmp(cmd, "message-later") == 0) return do_message_later();
+	if (strcmp(cmd, "message-later-change") == 0 || strcmp(cmd, "message-later-now") == 0 ||
+	    strcmp(cmd, "message-later-withdraw") == 0)
+		return do_message_later_do(cmd, o);
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);
 	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list(o);
@@ -10051,7 +10221,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0 || strcmp(cmd, "message-disown") == 0)
 		return do_message_act(cmd, o);
 	if (strcmp(cmd, "delivery") == 0) return do_delivery();
-	if (strcmp(cmd, "file-send") == 0) return do_file_send(o->to, o->to_group, o->file, o->whole);
+	if (strcmp(cmd, "file-send") == 0) return !later_wanted(o) ? 2 : do_file_send(o->to, o->to_group, o->file, o->whole);
 	if (strcmp(cmd, "file-save") == 0) return do_file_save(o->ref, o->out);
 	if (strcmp(cmd, "sticker-add") == 0) return do_sticker_add(o->file);
 	if (strcmp(cmd, "sticker-import") == 0) {

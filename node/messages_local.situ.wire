@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 mute_for=176 mutes=177 mute_row=178 mute_all=170 muted_here=171 away=179 aways=189 lines_after=151 place_row=152 lines_who=153 keep=154 kept=155 kept_row=156 kept_in=157 kept_id=158
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 mute_for=176 mutes=177 mute_row=178 mute_all=170 muted_here=171 away=179 aways=189 lines_after=151 place_row=152 lines_who=153 keep=154 kept=155 kept_row=156 kept_in=157 kept_id=158 later=172 later_do=173 later_list=174 later_row=175
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6 taken_out=7
@@ -101,6 +101,38 @@ struct kept_row size=72..712
   ~         2         u16        text_len  big max=512
   ~         0..512    u8         text  sized-by=text_len
 
+struct later size=91..603
+  @0x0000   32        u8         key  big
+  @0x0020   16        u8         id  big
+  @0x0030   8         u64        due_ms  big
+  @0x0038   1         u8         attach  max=1
+  @0x0039   32        u8         root  big
+  @0x0059   2         u16        text_len  big max=512
+  @0x005b   0..512    u8         text  sized-by=text_len
+
+struct later_do size=57
+  @0x0000   32        u8         key  big
+  @0x0020   16        u8         id  big
+  @0x0030   1         u8         what  min=1 max=3
+  @0x0031   8         u64        due_ms  big
+
+struct later_list size=33
+  @0x0000   1         u8         one  max=1
+  @0x0001   32        u8         key  big
+
+struct later_row size=70..646
+  @0x0000   32        u8         key  big
+  @0x0020   16        u8         id  big
+  @0x0030   1         u8         group  max=1
+  @0x0031   1         u8         readable  max=1
+  @0x0032   1         u8         state  min=1 max=6
+  @0x0033   8         u64        due_ms  big
+  @0x003b   8         u64        went_ms  big
+  @0x0043   1         u8         name_len  max=64
+  @0x0044   0..64     u8         name  sized-by=name_len
+  ~         2         u16        text_len  big max=512
+  ~         0..512    u8         text  sized-by=text_len
+
 struct let_go size=18..83
   @0x0000   1         u8         who_len  max=65
   @0x0001   0..65     u8         who  sized-by=who_len
@@ -159,63 +191,67 @@ struct message size=2..4117
   @0x0001   1         op         op
   @0x0002   0..4115   variant    body
   body switch: op
-  body case 128: newest nothing
-  body case 129: unread nothing
-  body case 130: newest_row newest_row
-  body case 131: unread_row unread_row
-  body case 132: lines lines_ask
-  body case 133: line_row line_row
-  body case 134: send send
-  body case 135: read read
-  body case 136: unsend unsend
-  body case 137: unread_one unread_one
-  body case 138: count_row count_row
-  body case 139: mail_read mail_read
-  body case 140: mail_unread nothing
-  body case 141: ring ring
-  body case 142: ring_row ring_row
-  body case 143: typing typing
-  body case 144: mute mute
-  body case 145: draft_set draft_set
-  body case 146: draft_get draft_get
-  body case 147: draft_row draft_row
-  body case 148: unsettled nothing
-  body case 149: write_out write_out
-  body case 150: written written
-  body case 151: lines_after lines_after
-  body case 152: place_row place_row
-  body case 153: lines_who lines_who
-  body case 154: keep keep
-  body case 155: kept nothing
-  body case 156: kept_row kept_row
-  body case 157: kept_in kept_in
-  body case 158: kept_id kept_id
-  body case 160: muted nothing
-  body case 161: muted_row muted_row
-  body case 162: typing_list typing_ask
-  body case 163: typing_row typing_row
-  body case 164: typing_groups nothing
-  body case 165: drafts nothing
-  body case 166: draft_place draft_place
-  body case 167: disown unsend
-  body case 168: mark mark
-  body case 169: marks marks_ask
-  body case 170: mute_all mute_all
-  body case 171: muted_here nothing
-  body case 176: mute_for mute_for
-  body case 177: mutes nothing
-  body case 178: mute_row mute_row
-  body case 179: away away
-  body case 180: let_go let_go
-  body case 181: clear unread_one
-  body case 182: fade_get unread_one
-  body case 183: fade_row fade_row
-  body case 184: fade_set fade_set
-  body case 185: named nothing
-  body case 186: named_row named_row
-  body case 187: readers readers_ask
-  body case 188: reader_row reader_row
-  body case 189: aways nothing
+  body case 128: newest nothing -
+  body case 129: unread nothing -
+  body case 130: newest_row newest_row -
+  body case 131: unread_row unread_row -
+  body case 132: lines lines_ask -
+  body case 133: line_row line_row -
+  body case 134: send send -
+  body case 135: read read -
+  body case 136: unsend unsend -
+  body case 137: unread_one unread_one -
+  body case 138: count_row count_row -
+  body case 139: mail_read mail_read -
+  body case 140: mail_unread nothing -
+  body case 141: ring ring -
+  body case 142: ring_row ring_row -
+  body case 143: typing typing -
+  body case 144: mute mute -
+  body case 145: draft_set draft_set -
+  body case 146: draft_get draft_get -
+  body case 147: draft_row draft_row -
+  body case 148: unsettled nothing -
+  body case 149: write_out write_out -
+  body case 150: written written -
+  body case 151: lines_after lines_after -
+  body case 152: place_row place_row -
+  body case 153: lines_who lines_who -
+  body case 154: keep keep -
+  body case 155: kept nothing -
+  body case 156: kept_row kept_row -
+  body case 157: kept_in kept_in -
+  body case 158: kept_id kept_id -
+  body case 160: muted nothing -
+  body case 161: muted_row muted_row -
+  body case 162: typing_list typing_ask -
+  body case 163: typing_row typing_row -
+  body case 164: typing_groups nothing -
+  body case 165: drafts nothing -
+  body case 166: draft_place draft_place -
+  body case 167: disown unsend -
+  body case 168: mark mark -
+  body case 169: marks marks_ask -
+  body case 170: mute_all mute_all -
+  body case 171: muted_here nothing -
+  body case 172: later later -
+  body case 173: later_do later_do -
+  body case 174: later_list later_list -
+  body case 175: later_row later_row -
+  body case 176: mute_for mute_for -
+  body case 177: mutes nothing -
+  body case 178: mute_row mute_row -
+  body case 179: away away -
+  body case 180: let_go let_go -
+  body case 181: clear unread_one -
+  body case 182: fade_get unread_one -
+  body case 183: fade_row fade_row -
+  body case 184: fade_set fade_set -
+  body case 185: named nothing -
+  body case 186: named_row named_row -
+  body case 187: readers readers_ask -
+  body case 188: reader_row reader_row -
+  body case 189: aways nothing -
   body case default: error
 
 struct mute size=25

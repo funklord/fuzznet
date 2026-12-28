@@ -14,6 +14,8 @@
 #include "draft_keeper.h"
 #include "file_steps.h"
 #include "find_lines.h"
+#include "later_lines.h"
+#include "later_when.h"
 #include "line_people.h"
 #include "line_words.h"
 #include "open_way.h"
@@ -557,6 +559,9 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
  * sender's newest standing and none taking theirs back. Gathered over the
  * lines shown, oldest first: a reply to a line older than the page says
  * so rather than quoting it. */
+/* WHAT WAITS TO BE SENT LOOKED AT AGAIN, in looks of the watch: some 10 s (sec 2186). */
+#define LATER_LOOK_EVERY 5
+
 struct about_lines {
 	QHash<QByteArray, QString> words;
 	QHash<QByteArray, QHash<QByteArray, QByteArray>> reactions;
@@ -573,6 +578,9 @@ struct about_lines {
 	bool group = false;
 	/* THE LINES THIS USER KEEPS, sec 2185, by their ids. */
 	QSet<QByteArray> kept;
+	/* THOSE THAT WENT AFTER THE TIME CHOSEN, sec 2186, by their ids: when they were to go. */
+	QHash<QByteArray, qint64> late;
+	qint64 now_ms = 0;
 	/* A FILE NOT TO BE HAD, in the host's words where it gave any (sec 2089). */
 	fzn_hidden_file_words_t hidden;
 };
@@ -1006,6 +1014,17 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			m_lines->setFocus();
 	});
 	col->insertWidget(3, m_line_people, 1);
+	/* WHAT WAITS FOR ITS TIME, sec 2186, where the lines end and it will stand. */
+	m_later = new fzn_later_lines(m_rpc, this, this);
+	m_later->on_open([this](bool on) {
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	m_later->on_changed([this]() { (void)refresh(); });
+	m_later->on_words([this](const fzn_later_row &row) { change_later(row); });
+	col->insertWidget(4, m_later, 1);
+	col->addWidget(m_later->strip());
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
 	 * the picker above the line, never under it. */
@@ -1051,9 +1070,57 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	}
 	m_words_row->hide();
 	col->addWidget(m_words_row);
+	/* WHEN WHAT IS SENT NEXT GOES, sec 2186: another time chosen in a row of its own, and
+	 * the time chosen said where the line is written, with a way out. */
+	m_later_when = new fzn_later_when(this);
+	col->addWidget(m_later_when);
+	m_later_row = new QWidget(this);
+	m_later_said = fzn_plain_label(m_later_row);
+	m_later_said->setWordWrap(true);
+	m_later_cancel = new QPushButton(tr("Cancel"), m_later_row);
+	{
+		auto *bar = new QHBoxLayout(m_later_row);
+		fzn_no_margins(bar);
+		m_later_cancel->setAccessibleName(tr("Cancel sending it later"));
+		bar->addWidget(m_later_said, 1);
+		bar->addWidget(m_later_cancel);
+		connect(m_later_cancel, &QPushButton::clicked, [this]() { later_let_go(true); });
+	}
+	m_later_row->hide();
+	col->addWidget(m_later_row);
+	m_send_later = new QPushButton(tr("Later"), this);
+	m_send_later->setAccessibleName(tr("Choose when it is to be sent"));
+	m_send_later->setToolTip(tr("Send it later"));
+	m_send_later->hide();
+	connect(m_send_later, &QPushButton::clicked, [this]() { ask_when(m_send_later); });
+	/* SEND HELD, or pressed with the other button, as Telegram and Google Messages have
+	 * it. The press that opened it sends nothing. */
+	m_send->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_send, &QPushButton::customContextMenuRequested, [this](const QPoint &) {
+		if (!m_send_held)
+			ask_when(m_send);
+	});
+	m_send_hold = new QTimer(this);
+	m_send_hold->setSingleShot(true);
+	m_send_hold->setInterval(FZN_HOLD_MS);
+	connect(m_send_hold, &QTimer::timeout, [this]() {
+		if (!m_send->isDown() || !m_can_later)
+			return;
+		m_send_held = true;
+		m_send->setDown(false);
+		ask_when(m_send);
+	});
+	connect(m_send, &QPushButton::pressed, [this]() {
+		m_send_held = false;
+		m_send_hold->start();
+	});
+	connect(m_send, &QPushButton::released, [this]() { m_send_hold->stop(); });
 	col->addLayout(write);
 
-	connect(m_send, &QPushButton::clicked, [this]() { send(); });
+	connect(m_send, &QPushButton::clicked, [this]() {
+		if (!m_send_held)
+			send();
+	});
 	connect(m_stickers, &QPushButton::toggled, [this](bool on) { show_stickers(on); });
 	qtkit_enter_key(m_text, Qt::EnterKeySend);
 	connect(m_text, &qtkit_line_box::sent, this, [this]() { send(); });
@@ -1171,18 +1238,23 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * Android walk, item 7): asked through the host's menu hook, as React's
 	 * menu is (sec 1515). */
 	connect(m_send_file, &QPushButton::clicked, [this]() {
-		if (!m_take_photo) {
+		/* LATER IS HERE where the row has no place for its own button. */
+		const bool offer_later = m_can_later && m_send_later->isHidden();
+		if (!m_take_photo && !offer_later) {
 			send_file(QString());
 			return;
 		}
 		QMenu menu;
-		QAction *photo = menu.addAction(tr("Take a photo"));
+		QAction *photo = m_take_photo ? menu.addAction(tr("Take a photo")) : nullptr;
 		menu.addAction(tr("Choose a file"));
+		QAction *when = offer_later ? menu.addAction(tr("Send later...")) : nullptr;
 		const QByteArray in = open_who();
 		QAction *chosen = fzn_menu_exec(&menu, m_send_file, m_send_file->mapToGlobal(QPoint(0, m_send_file->height())));
 		if (!chosen || in != open_who())
 			return;
-		if (chosen == photo)
+		if (chosen == when)
+			ask_when(m_send_file);
+		else if (chosen == photo)
 			(void)take_photo();
 		else
 			send_file(QString());
@@ -1255,6 +1327,8 @@ bool fzn_conversation_view::open(const QString &contact)
 		 * end, after the next one's draft was put in, cleared that. */
 		if (!m_edit_of.isEmpty())
 			reply_to(QByteArray());
+		/* AND SO DOES A TIME CHOSEN, the words of a waiting line with it. */
+		later_let_go(!m_later_id.isEmpty());
 		/* TYPING TO SOMEBODY ELSE NOW: the one left is told it stopped. */
 		typing_stop();
 		m_typing_key.clear();
@@ -1282,6 +1356,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_bubbles->looked_for.clear();
 		m_find->close_it();
 		m_line_people->close_it();
+		m_later->let_go();
 		m_older->setEnabled(false);
 		m_notice->clear();
 		close_picture();
@@ -1727,7 +1802,10 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	const QString said = shown_words(l, about);
 	const bool kept = about.kept.contains(id_of(l));
 	/* KEPT, said after where it has got to, by a word a screen reader reads too. */
-	const QString state = state_words(l, about.group ? h.read_by : 0u) + (kept ? tr(" (kept)") : QString());
+	const qint64 due = l->outgoing ? about.late.value(id_of(l)) : 0;
+	const QString state = state_words(l, about.group ? h.read_by : 0u)
+	                      + (due ? tr(" (was to go %1)").arg(fzn_due_words(due, about.now_ms)) : QString())
+	                      + (kept ? tr(" (kept)") : QString());
 	/* A DEVICE TAKEN OUT IS NOT "You", sec 2043: what it sent in this user's name is said as its. */
 	const bool taken_out = l->outgoing && l->state == FZN_RPC_LINE_TAKEN_OUT;
 	auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
@@ -1783,6 +1861,8 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 
 	about.hidden = m_hidden_file_words;
 	about.kept = m_lines_kept;
+	about.late = m_later->late();
+	about.now_ms = m_later->now_ms();
 	gather_held(m_held->lines, group, &about);
 	m_lines->clear();
 	for (int i = m_held->lines.size(); i-- > 0;) {
@@ -2376,8 +2456,12 @@ bool fzn_conversation_view::watch_now()
 {
 	const QByteArray now = newest_now();
 
-	if (now.isEmpty() || now == m_newest_seen)
+	if (now.isEmpty() || now == m_newest_seen) {
+		/* WHAT WAITS CHANGES ON ANOTHER DEVICE with no line of it: looked at now and then. */
+		if (m_can_later && ++m_later_looks % LATER_LOOK_EVERY == 0)
+			read_later();
 		return false;
+	}
 	(void)refresh();
 	return true;
 }
@@ -2531,6 +2615,7 @@ bool fzn_conversation_view::fill_lines()
 		return m_rpc->c.answered;
 	}
 	read_kept();
+	read_later();
 	/* WHAT IS HELD OF OLDER PAGES KEPT, from the newest page's oldest line
 	 * down: lines change near the end -- arrive, are delivered, read --
 	 * and a page further back is what it was. Where the newest page does
@@ -2609,6 +2694,7 @@ bool fzn_conversation_view::send()
 		if (!send_as_reply(QByteArray(ref, (int)ref_len)))
 			return false;
 		end_sticker_words();
+		later_done();
 		refresh();
 		return true;
 	}
@@ -2624,6 +2710,7 @@ bool fzn_conversation_view::send()
 	 * so nothing asked for them again. */
 	m_suggest_soon->stop();
 	suggest_now();
+	later_done();
 	refresh();
 	return true;
 }
@@ -2715,10 +2802,103 @@ bool fzn_conversation_view::send_as_reply(const QByteArray &text)
 		}
 		out = QByteArray(wrapped, (int)n);
 	}
-	if (!send_line(out))
+	/* AT THE TIME CHOSEN, sec 2186, each of several a millisecond after the one before it, so
+	 * they go in the order written; the first is the waiting line being changed. */
+	fzn_rpc_send_later(&m_rpc->c, (uint64_t)m_later_at);
+	m_send_as = m_later_id;
+	const bool sent = send_line(out);
+	fzn_rpc_send_later(&m_rpc->c, 0);
+	m_send_as.clear();
+	if (!sent)
 		return false;
+	m_later_id.clear();
+	if (m_later_at)
+		m_later_at++;
 	reply_to(QByteArray());
 	return true;
+}
+
+void fzn_conversation_view::ask_when(QWidget *by)
+{
+	const QByteArray in = open_who();
+
+	if (!m_can_later || m_contact.isEmpty())
+		return;
+	m_later_when->set_now_ms((qint64)m_now * 1000);
+	m_later_when->ask(by, by->mapToGlobal(QPoint(0, by->height())), m_later_at, [this, in](qint64 at) {
+		if (in == open_who())
+			send_at(at);
+	});
+}
+
+void fzn_conversation_view::send_at(qint64 at_ms)
+{
+	if (!at_ms) {
+		later_let_go(false);
+		return;
+	}
+	if (!m_can_later)
+		return;
+	m_later_at = at_ms;
+	m_later_said->setText((m_later_id.isEmpty() ? tr("What you send next goes %1.") : tr("Changing the line that goes %1."))
+	                              .arg(fzn_due_words(at_ms, m_later->now_ms())));
+	m_later_row->show();
+	qtkit_announce(m_later_row, m_later_said->text());
+	m_text->setFocus();
+}
+
+/* WHAT WAS SENT WAITS, said; what is sent next goes at once again. */
+void fzn_conversation_view::later_done()
+{
+	if (m_later_at)
+		m_notice->say_briefly(tr("It goes %1.").arg(fzn_due_words(m_later_at, m_later->now_ms())));
+	later_let_go(false);
+}
+
+/* NO TIME CHOSEN ANY MORE; `words` where those of a waiting line go from the box with it. */
+void fzn_conversation_view::later_let_go(bool words)
+{
+	const bool changing = !m_later_id.isEmpty();
+
+	m_later_at = 0;
+	m_later_id.clear();
+	m_later_when->close_it();
+	m_later_row->hide();
+	if (words && changing) {
+		m_text->clear();
+		reply_to(QByteArray());
+	}
+}
+
+/* A WAITING LINE'S WORDS IN THE BOX, to go at the time it has and in answer to what it did. */
+void fzn_conversation_view::change_later(const fzn_later_row &row)
+{
+	uint8_t answered[FZN_MESSAGE_ID_LEN];
+	size_t at = 0;
+
+	reply_to(QByteArray());
+	if (fzn_message_reply_parse(row.text.constData(), (size_t)row.text.size(), answered, &at))
+		reply_to(QByteArray((const char *)answered, (int)sizeof answered));
+	m_later_id = row.id;
+	m_text->setText(QString::fromUtf8(row.words()));
+	send_at(row.due);
+}
+
+QString fzn_conversation_view::later_bar() const { return m_later_row->isHidden() ? QString() : m_later_said->text(); }
+
+/* WHAT WAITS HERE, AND WHAT WENT LATE, read again; and "Later" offered where the node knows
+ * of it, the row laid out for one more button or without. */
+void fzn_conversation_view::read_later()
+{
+	const QByteArray key = typing_key();
+	const bool could = m_can_later;
+
+	m_later->set_now_ms((qint64)m_now * 1000);
+	m_later->set_hidden_file_words(m_hidden_file_words);
+	const bool read = key.size() == (int)FZN_PUBKEY_LEN && m_later->read(key);
+	m_can_later = read || (could && !m_rpc->c.answered);
+	if (m_can_later != could)
+		apply_touch();
 }
 
 void fzn_conversation_view::show_stickers(bool on)
@@ -2841,6 +3021,7 @@ bool fzn_conversation_view::send_suggested(int i)
 	m_drafts->keep();
 	m_suggest->clear();
 	m_suggest->hide();
+	later_done();
 	refresh();
 	return true;
 }
@@ -2852,6 +3033,7 @@ bool fzn_conversation_view::send_sticker(const QString &ref)
 	if (!send_as_reply(ref.toUtf8()))
 		return false;
 	show_stickers(false);
+	later_done();
 	refresh();
 	return true;
 }
@@ -2878,6 +3060,7 @@ bool fzn_conversation_view::same_person()
 	 * typed to them: an edit ends with its conversation, and took them. */
 	if (!changed_words().isEmpty())
 		m_edit_of.clear();
+	m_later_id.clear();
 	(void)open(m_contact);
 	m_notice->say(tr("%1 is somebody else now. Nothing was sent, and what you wrote is kept for whom you wrote it to.").arg(who), true);
 	return false;
@@ -2907,7 +3090,8 @@ bool fzn_conversation_view::send_line_to(const QString &conversation, const QByt
 	const bool group = conversation.startsWith(QLatin1Char('@'));
 	/* THE SAME LINE AGAIN after no answer goes under the id it went under,
 	 * sec 2027: the node may have filed it, and files it once. */
-	const uint8_t *id = m_unanswered.id_for(&m_rpc->c, who + '\n' + text);
+	const uint8_t *id = m_send_as.size() == (int)FZN_MESSAGE_ID_LEN ? (const uint8_t *)m_send_as.constData()
+	                                                                : m_unanswered.id_for(&m_rpc->c, who + '\n' + text);
 	if (!id) {
 		m_notice->say(failed_words(m_rpc));
 		return false;
@@ -4066,6 +4250,8 @@ bool fzn_conversation_view::show_older()
 
 	about.hidden = m_hidden_file_words;
 	about.kept = m_lines_kept;
+	about.late = m_later->late();
+	about.now_ms = m_later->now_ms();
 	gather_held(m_held->lines, group, &about);
 	/* THE ROWS SHOWN ALREADY that quote a line of this page, or name one,
 	 * said again: theirs was "a line not shown". THEM ALONE looked for, sec
@@ -4262,8 +4448,15 @@ QByteArray fzn_conversation_view::whose(const QString &conversation)
 /* A FILE CHOSEN FOR SOMEBODY, sent now or after others: whom is settled as it is chosen. */
 void fzn_conversation_view::mean(const QString &conversation, const QByteArray &key, const QStringList &paths)
 {
-	for (const QString &p : paths)
+	/* AND WHEN IT GOES, sec 2186, where that was chosen for the conversation open. */
+	const bool later = m_later_at && conversation == m_contact && !paths.isEmpty();
+
+	for (const QString &p : paths) {
 		m_meant.insert(p, qMakePair(conversation, key));
+		m_due.insert(p, later ? m_later_at++ : 0);
+	}
+	if (later && m_later_id.isEmpty())
+		later_let_go(false);
 }
 
 /* THE CONVERSATION TAKEN BY VALUE, copied as the call is made: a reference to m_contact followed the
@@ -4326,6 +4519,7 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 		QString conversation, from;
 		QByteArray to, key, name, reply_to;
 		bool group = false, batch = false; /* one of several, sec 2036 */
+		qint64 due = 0; /* when it goes, 0 at once, sec 2186 */
 		std::unique_ptr<fzn_file_add_steps> taking;
 	};
 	auto st = std::make_shared<send>();
@@ -4335,6 +4529,7 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 	st->group = conversation.startsWith(QLatin1Char('@'));
 	/* BY THEIR KEY, asked for once the file is taken in, which may be minutes. */
 	const QPair<QString, QByteArray> meant = m_meant.value(from);
+	st->due = meant.first == conversation ? m_due.value(from) : 0;
 	st->key = meant.first == conversation ? meant.second : QByteArray();
 	st->to = fzn_gui_who(st->key, false, st->group ? conversation.mid(1) : conversation);
 	st->name = fzn_attachment_name(qtkit_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
@@ -4363,14 +4558,16 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 		        }
 		        const fzn_rpc_blob_add_resp_t &stored = st->taking->added();
 		        const bool replying = !st->reply_to.isEmpty();
-		        if ((replying ? fzn_rpc_message_attach_reply(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
+		        fzn_rpc_send_later(&m_rpc->c, (uint64_t)st->due);
+		        const int rc = replying ? fzn_rpc_message_attach_reply(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
 		                                                     st->group ? 1 : 0, stored.root, st->name.constData(),
 		                                                     (size_t)st->name.size(),
 		                                                     (const uint8_t *)st->reply_to.constData())
 		                      : fzn_rpc_message_attach(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
 		                                               st->group ? 1 : 0, stored.root, st->name.constData(),
-		                                               (size_t)st->name.size()))
-		            != FZN_RPC_OK) {
+		                                               (size_t)st->name.size());
+		        fzn_rpc_send_later(&m_rpc->c, 0);
+		        if (rc != FZN_RPC_OK) {
 			        sent_one(st->conversation, st->from, QString::fromUtf8(st->name),
 			                 fzn_gui_by_name(failed_words(m_rpc), st->key, fzn_conversation_name(st->conversation)), QString(),
 			                 st->batch);
@@ -4383,7 +4580,10 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 			        refresh();
 		        const QString made = st->taking->made();
 		        sent_one(st->conversation, st->from, QString::fromUtf8(st->name), QString(),
-		                 made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
+		                 st->due ? tr("%1, %2, goes %3.")
+		                                   .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len),
+		                                        fzn_due_words(st->due, m_later->now_ms()))
+		                 : made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
 		                                : tr("Sent %1, %2, %3.")
 		                                          .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len), made),
 		                 st->batch);
@@ -4699,6 +4899,7 @@ void fzn_conversation_view::sent_one(const QString &conversation, const QString 
 	if (why.isEmpty()) {
 		let_go(from);
 		m_meant.remove(from);
+		m_due.remove(from);
 	}
 	if (!batch) {
 		if (why.isEmpty())
@@ -5698,10 +5899,13 @@ void fzn_conversation_view::apply_touch()
 	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && qtkit_finger() : m_touch_pin == 1;
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
 	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text,
-	                    (QWidget *)m_find_open, (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })
+	                    (QWidget *)m_find_open, (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back,
+	                    (QWidget *)m_later_cancel, (QWidget *)m_send_later })
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_line_people->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_later_when->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_names->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut
@@ -5723,6 +5927,8 @@ void fzn_conversation_view::apply_touch()
 		beside += b->sizeHint().width() + m_write->horizontalSpacing();
 	if (m_records)
 		beside += m_record->sizeHint().width() + m_write->horizontalSpacing();
+	if (m_can_later)
+		beside += m_send_later->sizeHint().width() + m_write->horizontalSpacing();
 	const bool crowded = width() - beside < FZN_LINE_LEAST_CHARS * fontMetrics().averageCharWidth();
 	lay_write((m_bubbles->narrow && !m_low) || crowded);
 	m_lines->doItemsLayout();
@@ -5734,9 +5940,17 @@ void fzn_conversation_view::lay_write(bool narrow)
 	QVector<QWidget *> buttons{ m_stickers, m_send_file };
 	if (records)
 		buttons << m_record;
+	/* LATER HAS ITS OWN BUTTON WHERE THE LINE IS BESIDE THEM, and is in File's menu where
+	 * four fill a phone's width. */
+	const bool later = m_can_later && !narrow;
+	if (later)
+		buttons << m_send_later;
 	buttons << m_send;
 	m_record->setVisible(records);
+	m_send_later->setVisible(later);
+	m_send_file->setAccessibleName(m_can_later && !later ? tr("Send a file, or send later") : tr("Send a file"));
 	m_write->removeWidget(m_record);
+	m_write->removeWidget(m_send_later);
 	const int n = (int)buttons.size();
 	/* ONLY AS WIDE AS ITS WORDS on a phone: a style's least button, four
 	 * abreast, is wider than 320 px. */
@@ -5744,7 +5958,9 @@ void fzn_conversation_view::lay_write(bool narrow)
 		const QFontMetrics fm = b->fontMetrics();
 		const int words = b == m_record ? qMax(fm.horizontalAdvance(tr("Voice")), fm.horizontalAdvance(tr("Discard")))
 		                                : fm.horizontalAdvance(static_cast<QPushButton *>(b)->text());
-		b->setMinimumWidth(narrow ? words + 12 : 0);
+		/* AND NO LEAST IN A WIDE WINDOW: five abreast would keep it from being
+		 * made narrow, where they are laid out otherwise before any is cut. */
+		b->setMinimumWidth(narrow ? words + 12 : 1);
 	}
 
 	m_write->removeWidget(m_text);
@@ -5753,7 +5969,7 @@ void fzn_conversation_view::lay_write(bool narrow)
 	m_write->addWidget(m_text, 0, 0, 1, narrow ? n : 1);
 	for (int i = 0; i < n; i++)
 		m_write->addWidget(buttons[i], narrow ? 1 : 0, narrow ? i : i + 1);
-	for (int c = 0; c < 5; c++)
+	for (int c = 0; c < 6; c++)
 		m_write->setColumnStretch(c, narrow ? (c < n ? 1 : 0) : (c == 0 ? 1 : 0));
 }
 

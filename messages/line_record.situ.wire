@@ -34,10 +34,10 @@ enum fzn_message_stream_of : u8 unknown=error
   device=1 sealer=2
 
 enum fzn_message_slip_kind : u8 unknown=error
-  kept=1
+  kept=1 later=2
 
 enum fzn_message_slip_state : u8 unknown=error
-  stands=0 person=1 taken_back=2
+  stands=0 person=1 taken_back=2 sent=3 gone=4 barred=5 device=6
 
 enum fzn_message_due_kind : u8 unknown=error
   line=1 clear=2 tell=3

@@ -229,7 +229,13 @@ protected:
 	/* UNDER 400 PIXELS, one list; wider, two headings (sec 1245). */
 	void resizeEvent(QResizeEvent *event) override;
 
+public:
+	/* WHAT WAITS TO BE SENT, in every conversation, and what was not sent (sec 2186): said
+	 * under the list and opened in its place (`later_lines.h`). */
+	class fzn_later_lines *later() const { return m_later; }
+
 private:
+	class fzn_later_lines *m_later = nullptr;
 	void lay_out();
 	/* THE COLUMNS' WIDTHS BY WHAT MATTERS, sec 1517: the names first. */
 	void fit_columns();

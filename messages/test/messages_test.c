@@ -5980,6 +5980,148 @@ static void test_what_ends_a_kept_line(void)
 	      "a line under a time was not said to go, or one under none was");
 }
 
+/* ---- lines sent at a time, sec 2186 ------------------------------------------------ */
+
+static fzn_messages_err_t later_n(device_t *d, const uint8_t *contact, uint8_t n, uint64_t at, const char *text)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_later(&d->m, contact, id, at, text, strlen(text));
+}
+
+static int later_end_n(device_t *d, const uint8_t *contact, uint8_t n, uint8_t how)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_later_end(&d->m, contact, id, how) == FZN_MESSAGES_OK;
+}
+
+/* What waits at `d`, the first to go first: "2:the words " with "!4" after the number of one
+ * not sent, how it ended. */
+static const char *waits_at(device_t *d)
+{
+	static char out[1024];
+	char text[FZN_MESSAGE_TEXT_MAX + 1u];
+	size_t n = 0, i, at = 0;
+	const fzn_message_slip_t *k = fzn_messages_slip_list(&d->m, FZN_MESSAGE_SLIP_LATER, &n);
+	fzn_message_slip_t one;
+
+	out[0] = '\0';
+	for (i = 0; i < n; i++) {
+		memset(text, 0, sizeof(text));
+		if (fzn_messages_slip_get(&d->m, FZN_MESSAGE_SLIP_LATER, k[i].contact, k[i].direction, k[i].id, &one, text))
+			at += (size_t)(one.state ? snprintf(out + at, sizeof(out) - at, "%u!%u:%s ", one.id[0], one.state, text)
+			                         : snprintf(out + at, sizeof(out) - at, "%u:%s ", one.id[0], text));
+	}
+	return out;
+}
+
+/* How line `n` written for later stands at `d`, whatever became of it. */
+static int stands_at(device_t *d, uint8_t n)
+{
+	size_t k = 0, i;
+	const fzn_message_slip_t *h = fzn_messages_slip_heads(&d->m, &k);
+
+	for (i = 0; i < k; i++)
+		if (h[i].what == FZN_MESSAGE_SLIP_LATER && h[i].id[0] == n)
+			return h[i].state;
+	return -1;
+}
+
+static void test_lines_for_later(void)
+{
+	const uint64_t DUE = OCTOBER_2026 + 3600000u;
+	size_t before_again;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	setup_two();
+	A.m.on_slip = B.m.on_slip = slip_told;
+	clock_ms = OCTOBER_2026;
+	slip_stands = slip_ends = 0;
+	CHECK(later_n(&A, X, 1u, DUE + 5u, "second") == FZN_MESSAGES_OK && later_n(&A, Y, 2u, DUE, "first") == FZN_MESSAGES_OK
+	              && !strcmp(waits_at(&A), "2:first 1:second ") && slip_stands == 2u && !strcmp(kept_of(&A), ""),
+	      "lines written for later do not wait, the first to go first, or are among those kept");
+	CHECK(list(&A, X, 0u, 8u) && count == 0u, "a line written for later is in its conversation before it went");
+	/* SAID AGAIN is one; other words, or another time, stand in its place. */
+	before_again = served(&items_a);
+	CHECK(later_n(&A, X, 1u, DUE + 5u, "second") == FZN_MESSAGES_OK && served(&items_a) == before_again, "a line asked again waits twice");
+	clock_ms++;
+	CHECK(later_n(&A, X, 1u, DUE - 5u, "sooner") == FZN_MESSAGES_OK && !strcmp(waits_at(&A), "1:sooner 2:first "),
+	      "a line changed before it went is not what it was changed to, when it was changed to");
+	sync_b();
+	keys_across();
+	CHECK(!strcmp(waits_at(&B), "1:sooner 2:first "), "this user's other device does not hold what waits");
+
+	/* ONE NOT SENT keeps its words on both, to be sent all the same or let go. */
+	clock_ms++;
+	CHECK(later_end_n(&A, Y, 2u, FZN_MESSAGE_SLIP_GONE), "fixture: one not sent");
+	exchange(&A, &items_a, &B);
+	CHECK(!strcmp(waits_at(&A), "1:sooner 2!4:first ") && !strcmp(waits_at(&B), "1:sooner 2!4:first "),
+	      "a line not sent lost its words, or is not said to be on the other device");
+	device_up(&B, 0x22, 2u);
+	memset(&items_b, 0, sizeof(items_b));
+	B.m.items = &ops_b;
+	exchange(&A, &items_a, &B);
+	keys_across();
+	CHECK(!strcmp(waits_at(&B), "1:sooner 2!4:first "), "a device new here takes a line not sent for one that waits, or without its words");
+	clock_ms++;
+	CHECK(later_n(&B, Y, 2u, DUE, "first") == FZN_MESSAGES_OK && !strcmp(waits_at(&B), "1:sooner 2:first "),
+	      "a line not sent cannot be told to go again");
+
+	/* SENT, on both by the journal: the line under the id it was written with, and it waits
+	 * nowhere; its words here once. */
+	clock_ms = DUE;
+	id_of(id, 1u);
+	CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, DUE, "sooner", 6u) == FZN_MESSAGES_OK
+	              && later_end_n(&A, X, 1u, FZN_MESSAGE_SLIP_SENT) && stands_at(&A, 1u) == FZN_MESSAGE_SLIP_SENT
+	              && !strstr(waits_at(&A), "sooner") && later_n(&A, X, 1u, DUE + 9u, "again") == FZN_MESSAGES_ERR_MALFORMED,
+	      "a line that went waits still, or could be written for later again");
+	/* WHAT ANOTHER DEVICE SAYS AFTER, not having heard, changes nothing. */
+	clock_ms += 5u;
+	CHECK(later_n(&B, X, 1u, DUE + 7u, "changed too late") == FZN_MESSAGES_OK, "fixture: changed at B, which has not heard");
+	exchange(&B, &items_b, &A);
+	exchange(&A, &items_a, &B);
+	CHECK(stands_at(&A, 1u) == FZN_MESSAGE_SLIP_SENT && stands_at(&B, 1u) == FZN_MESSAGE_SLIP_SENT && !strstr(waits_at(&B), "1:"),
+	      "a line that went was made to wait again by a device that had not heard");
+	/* THE ID IS SPENT where the line itself is not here to say so. */
+	CHECK(later_n(&A, X, 9u, DUE + 99u, "elsewhere") == FZN_MESSAGES_OK && later_end_n(&A, X, 9u, FZN_MESSAGE_SLIP_SENT)
+	              && later_n(&A, X, 9u, DUE + 99999u, "again") == FZN_MESSAGES_ERR_MALFORMED,
+	      "a line sent was made to wait again under its id");
+	setup_two();
+	clock_ms = OCTOBER_2026;
+	CHECK(later_n(&A, X, 5u, DUE, "both of us") == FZN_MESSAGES_OK, "fixture: one for both to send");
+	both();
+	keys_across();
+	/* TWO THAT SENT IT, apart from each other: one line in each one's conversation. */
+	id_of(id, 5u);
+	clock_ms = DUE;
+	CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, DUE, "both of us", 10u) == FZN_MESSAGES_OK && later_end_n(&A, X, 5u, FZN_MESSAGE_SLIP_SENT)
+	              && ++clock_ms && later_end_n(&B, X, 5u, FZN_MESSAGE_SLIP_BY_PERSON)
+	              && fzn_messages_write(&B.m, X, FZN_MESSAGE_OUT, id, DUE + 1u, "both of us", 10u) == FZN_MESSAGES_OK,
+	      "fixture: sent at A, and withdrawn and sent at B");
+	both();
+	exchange(&A, &items_a, &B);
+	exchange(&B, &items_b, &A);
+	CHECK(list(&A, X, 0u, 8u) && count == 1u && list(&B, X, 0u, 8u) && count == 1u, "a line two devices sent is there twice");
+	CHECK(stands_at(&A, 5u) == FZN_MESSAGE_SLIP_SENT && stands_at(&B, 5u) == FZN_MESSAGE_SLIP_SENT,
+	      "a line withdrawn at one device and sent at another is not said to be sent at both");
+	CHECK(later_n(&A, X, 5u, DUE + 99u, "x") == FZN_MESSAGES_ERR_MALFORMED && later_n(&A, X, 6u, 0u, "x") == FZN_MESSAGES_ERR_MALFORMED
+	              && later_n(&A, X, 6u, DUE, "") == FZN_MESSAGES_ERR_MALFORMED && later_end_n(&A, X, 77u, FZN_MESSAGE_SLIP_SENT)
+	              && !later_end_n(&A, X, 5u, FZN_MESSAGE_SLIP_TAKEN_BACK) && !later_end_n(&A, X, 5u, 7u),
+	      "what is no line for later was taken");
+	/* WITHDRAWN at the other device: gone from both, its words after their week. */
+	CHECK(later_n(&A, X, 8u, DUE + 99u, "never mind this") == FZN_MESSAGES_OK, "fixture: one to withdraw");
+	both();
+	keys_across();
+	clock_ms++;
+	CHECK(later_end_n(&B, X, 8u, FZN_MESSAGE_SLIP_BY_PERSON) && !strstr(waits_at(&B), "8:") && !rows_hold(&B, "never mind"),
+	      "a line withdrawn waits, or its words do");
+	exchange(&B, &items_b, &A);
+	CHECK(!strstr(waits_at(&A), "8:"), "a line withdrawn at one device waits at the other");
+}
+
 /* THE NEWEST WORD STANDS on both devices, whichever came first; and a list of thousands is
  * read from the store once. */
 static void test_kept_on_two_devices(void)
@@ -6061,8 +6203,9 @@ static void test_kept_over_a_mending(void)
 	      "fixture: one kept before it was lost, its key at A");
 	n_true = taken_out(3u, true_line, 4u);
 	clock_ms += 1000u;
-	CHECK(n_true == 1u && keep_n(&B, X, FZN_MESSAGE_IN, 2u, "two") && keep_n(&B, X, FZN_MESSAGE_IN, 3u, "three"),
-	      "fixture: two kept alone");
+	CHECK(n_true == 1u && keep_n(&B, X, FZN_MESSAGE_IN, 2u, "two") && keep_n(&B, X, FZN_MESSAGE_IN, 3u, "three")
+	              && later_n(&B, X, 9u, clock_ms + 60000u, "in a minute") == FZN_MESSAGES_OK,
+	      "fixture: two kept alone, and one to go in a minute");
 	both();
 	CHECK(!strcmp(kept_of(&A), "3? 2? ") && fzn_messages_key_wanted(&A.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub),
 	      "words under another key than the one held are not said to want it");
@@ -6076,7 +6219,8 @@ static void test_kept_over_a_mending(void)
 	      "a key held is asked for again at every start");
 	memset(at, 0, sizeof(at));
 	clock_ms += 1000u;
-	CHECK(drop_n(&A, X, FZN_MESSAGE_IN, 2u), "fixture: A lets one go");
+	CHECK(drop_n(&A, X, FZN_MESSAGE_IN, 2u) && later_end_n(&A, X, 9u, FZN_MESSAGE_SLIP_SENT),
+	      "fixture: A lets one go, and sends the other");
 	/* MENDED: the true record under its number, the two after it, said again at a new time. */
 	clock_ms += 1000u;
 	n_alone = taken_out(3u, alone, 4u);
@@ -6085,7 +6229,7 @@ static void test_kept_over_a_mending(void)
 	(void)fzn_node_journal_init_store(&B.journal, &rops, &B.sign, &HASH);
 	(void)fzn_node_journal_follow_stream(&B.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
 	(void)fzn_node_journal_follow_stream(&B.journal, A.pub, FZN_MESSAGE_STREAM, NULL);
-	CHECK(n_alone == 2u && fzn_messages_taken_back(&B.m, B.pub, 3u) == FZN_MESSAGES_OK
+	CHECK(n_alone == 3u && fzn_messages_taken_back(&B.m, B.pub, 3u) == FZN_MESSAGES_OK
 	              && fzn_messages_taken_back(&A.m, B.pub, 3u) == FZN_MESSAGES_OK && !strcmp(kept_of(&A), "3 "),
 	      "what is kept goes as a stream is taken back");
 	for (i = 0; i < n_alone; i++)
@@ -6103,6 +6247,10 @@ static void test_kept_over_a_mending(void)
 		(void)fzn_messages_key_take(&B.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, key, NULL);
 	CHECK(n == 2u && !strcmp(kept_of(&A), "3 1 ") && !strcmp(kept_of(&B), "3 1 "),
 	      "after a mending a line let go is kept again, or one kept is not");
+	/* AND WHAT WENT DOES NOT WAIT AGAIN, sec 2186, or it would be sent twice. */
+	(void)fzn_messages_slip_list(&A.m, FZN_MESSAGE_SLIP_LATER, &n);
+	CHECK(n == 0u && !fzn_messages_slip_list(&B.m, FZN_MESSAGE_SLIP_LATER, &n) && n == 0u,
+	      "after a mending a line sent already waits to be sent");
 	CHECK(!strcmp(kept_says(&A, X, FZN_MESSAGE_IN, 1u), "one") && !strcmp(kept_says(&B, X, FZN_MESSAGE_IN, 1u), "one")
 	              && !strcmp(kept_says(&B, X, FZN_MESSAGE_IN, 3u), "three"),
 	      "after a mending what is kept does not say what it did");
@@ -6209,6 +6357,7 @@ int main(void)
 	test_a_long_tail_taken_back();
 	test_lines_kept();
 	test_what_ends_a_kept_line();
+	test_lines_for_later();
 	test_kept_on_two_devices();
 	test_kept_over_a_mending();
 	/* Last: it clears X, which is remembered for the store the next test would begin anew. */

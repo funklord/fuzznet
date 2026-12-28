@@ -148,9 +148,16 @@
  * And how such words stand: they do; this user let them go; or the line's sender took
  * the line back. `messages/line_record.situ`. */
 #define FZN_MESSAGE_SLIP_KEPT 1u
+/* Or it is one written to be sent at a time, sec 2186. */
+#define FZN_MESSAGE_SLIP_LATER 2u
 #define FZN_MESSAGE_SLIP_STANDS 0u
 #define FZN_MESSAGE_SLIP_BY_PERSON 1u
 #define FZN_MESSAGE_SLIP_TAKEN_BACK 2u
+/* How one written for later ended: sent; or not, its words still here to be sent or let go. */
+#define FZN_MESSAGE_SLIP_SENT 3u
+#define FZN_MESSAGE_SLIP_GONE 4u
+#define FZN_MESSAGE_SLIP_BARRED 5u
+#define FZN_MESSAGE_SLIP_DEVICE_OUT 6u
 /* THE MONTH THEY ARE SEALED AND HANDED ON UNDER: none, so that no rule lets it go. */
 #define FZN_MESSAGE_SLIP_EPOCH 0u
 #define FZN_MESSAGE_SLIP_HEAD 113u

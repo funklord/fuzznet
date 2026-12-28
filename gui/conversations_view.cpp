@@ -12,6 +12,7 @@
 #include "phone_layout.h"
 #include <qtkit/qtkit_contrast.h>
 #include <qtkit/qtkit_list.h>
+#include "later_lines.h"
 #include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
@@ -394,6 +395,18 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_named);
 	col->addWidget(m_tree, 1);
+	/* EVERY LINE THAT WAITS FOR ITS TIME, sec 2186, and those not sent: one for a contact
+	 * removed since is in no conversation that can be opened. */
+	m_later = new fzn_later_lines(m_rpc, this, this);
+	m_later->on_open([this](bool on) {
+		m_tree->setVisible(!on);
+		if (!on)
+			m_tree->setFocus();
+	});
+	m_later->on_changed([this]() { (void)m_later->read(QByteArray()); });
+	m_later->on_place([this](const QString &to) { opened(to); });
+	col->addWidget(m_later, 1);
+	col->addWidget(m_later->strip());
 	col->addWidget(m_group_row);
 	col->addLayout(row);
 	col->addWidget(m_status);
@@ -1493,6 +1506,10 @@ bool fzn_conversations_view::refresh()
 			r.waiting = r.waiting.isEmpty() ? tr("pinned") : tr("%1, pinned").arg(r.waiting);
 		m_rows.append(r);
 	}
+	/* WHAT WAITS FOR ITS TIME, AND WHAT WAS NOT SENT, of every one, sec 2186. */
+	m_later->set_now_ms((qint64)m_now * 1000);
+	m_later->set_hidden_file_words(m_hidden_file_words);
+	(void)m_later->read(QByteArray());
 	/* ASKED AGAIN AS THE FIRST MUTE ENDS, so that its row and a host's count
 	 * are right at once though nothing else happens. */
 	{

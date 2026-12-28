@@ -8005,6 +8005,17 @@ static int is_slip(uint32_t kind)
 	return kind == FZN_MESSAGE_SLIP_RECORD_KIND || kind == FZN_MESSAGE_SLIP_END_RECORD_KIND;
 }
 
+/* ONE WRITTEN FOR LATER AND NOT SENT, sec 2186: its words stay for its person. */
+static int slip_unsent(uint8_t state)
+{
+	return state == FZN_MESSAGE_SLIP_GONE || state == FZN_MESSAGE_SLIP_BARRED || state == FZN_MESSAGE_SLIP_DEVICE_OUT;
+}
+
+static int slip_has_words(uint8_t state)
+{
+	return state == FZN_MESSAGE_SLIP_STANDS || slip_unsent(state);
+}
+
 static int slip_name(const fzn_messages_t *m, uint8_t what, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                       const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t row[FZN_PUBKEY_LEN])
 {
@@ -8255,7 +8266,7 @@ static int judge_slip(void *ctx, const uint8_t id[32], const uint8_t *item, size
 	    || !fzn_message_slip_read(fzn_record_body(rec), fzn_record_body_len(rec), &p))
 		return 1;
 	return p.what != a->what || p.direction != a->direction || memcmp(p.id, a->id, FZN_MESSAGE_ID_LEN) != 0
-	       || p.said > a->ended;
+	       || (a->state != FZN_MESSAGE_SLIP_SENT && p.said > a->ended);
 }
 
 /* WORDS ENDED AND ERASED: out of what is handed on first, so that a crash between
@@ -8351,17 +8362,23 @@ static int slip_take(const fzn_messages_t *m, const fzn_record_t *rec, size_t pa
 			memcpy(x.a.id, end.id, FZN_MESSAGE_ID_LEN);
 			x.parts = 1u;
 		}
-		if (slip_after(issued, signer, x.a.ended, x.a.ender) && !(had && issued < x.a.written)) {
-			const int stood = x.a.state == FZN_MESSAGE_SLIP_STANDS;
+		/* ONE THAT WENT, WENT, sec 2186: a device that withdrew or changed it meanwhile, not
+		 * having heard, does not undo that. Of two that sent it the first stands. */
+		const int went = x.a.state == FZN_MESSAGE_SLIP_SENT;
+
+		if (went ? end.how == FZN_MESSAGE_SLIP_SENT && issued < x.a.ended
+		         : end.how == FZN_MESSAGE_SLIP_SENT
+		                   || (slip_after(issued, signer, x.a.ended, x.a.ender) && !(had && issued < x.a.written))) {
+			const int stood = slip_has_words(x.a.state), ends = !slip_unsent(end.how);
 
 			x.a.state = end.how;
 			x.a.ended = issued;
 			memcpy(x.a.ender, signer, FZN_PUBKEY_LEN);
 			/* LET GO ON ANOTHER DEVICE, which may be in somebody else's hands: hidden
 			 * for as long as a line let go there is (sec 2158), then erased. */
-			if (had && !own && stood)
+			if (had && !own && stood && ends)
 				x.a.erase_at = m->now() + (m->hold_ms ? m->hold_ms : FZN_MESSAGES_HOLD_MS);
-			if (!slip_save(m, &x, !had, 0) || (had && own && !slip_erase(m, &x)))
+			if (!slip_save(m, &x, !had, 0) || (had && own && ends && !went && !slip_erase(m, &x)))
 				return 0;
 		}
 		return slip_item(m, rec, 1u);
@@ -8374,7 +8391,7 @@ static int slip_take(const fzn_messages_t *m, const fzn_record_t *rec, size_t pa
 			return -1;
 	issued = p[0].said;
 	had = slip_load(m, p[0].what, contact, p[0].direction, p[0].id, buf, &was);
-	if ((had && was.a.state != FZN_MESSAGE_SLIP_STANDS && issued <= was.a.ended)
+	if ((had && !slip_has_words(was.a.state) && (issued <= was.a.ended || was.a.state == FZN_MESSAGE_SLIP_SENT))
 	    || (p[0].what == FZN_MESSAGE_SLIP_KEPT
 	        && fzn_messages_state(m, contact, p[0].direction, p[0].id) == FZN_MESSAGE_UNSENT))
 		return -1;
@@ -8389,6 +8406,12 @@ static int slip_take(const fzn_messages_t *m, const fzn_record_t *rec, size_t pa
 		memcpy(x.a.who, p[0].who, FZN_PUBKEY_LEN);
 		x.a.written = issued;
 		memcpy(x.a.signer, signer, FZN_PUBKEY_LEN);
+		/* THE WORDS OF ONE NOT SENT, come after the word that it was not. */
+		if (had && slip_unsent(was.a.state) && issued <= was.a.ended) {
+			x.a.state = was.a.state;
+			x.a.ended = was.a.ended;
+			memcpy(x.a.ender, was.a.ender, FZN_PUBKEY_LEN);
+		}
 		x.parts = x.held = (uint8_t)parts;
 		for (i = 0; i < parts; i++) {
 			x.body[i] = fzn_record_body(rec[i]);
@@ -8473,10 +8496,10 @@ static int slip_open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_
 			continue;
 		if (!slip_open(m, &x, text)) {
 			if (sealed)
-				*sealed += x.a.state == FZN_MESSAGE_SLIP_STANDS;
+				*sealed += slip_has_words(x.a.state);
 			continue;
 		}
-		if ((ok = slip_save(m, &x, 0, 0)) != 0 && x.a.state == FZN_MESSAGE_SLIP_STANDS)
+		if ((ok = slip_save(m, &x, 0, 0)) != 0 && slip_has_words(x.a.state))
 			slip_tell(m, &x, 1);
 	}
 	memset(text, 0, sizeof(text));
@@ -8598,7 +8621,7 @@ static fzn_messages_err_t slip_end(const fzn_messages_t *m, uint8_t what, const 
 	fzn_record_t rec;
 	slip_t x;
 
-	if (!slip_load(m, what, contact, direction, id, buf, &x) || x.a.state != FZN_MESSAGE_SLIP_STANDS)
+	if (!slip_load(m, what, contact, direction, id, buf, &x) || !slip_has_words(x.a.state) || x.a.state == how)
 		return FZN_MESSAGES_OK;
 	e.what = what;
 	e.direction = direction;
@@ -8659,6 +8682,45 @@ fzn_messages_err_t fzn_messages_keep_no_more(const fzn_messages_t *m, const uint
 	return slip_end(m, FZN_MESSAGE_SLIP_KEPT, contact, direction, id, FZN_MESSAGE_SLIP_BY_PERSON);
 }
 
+fzn_messages_err_t fzn_messages_later(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t at, const char *text, size_t len)
+{
+	static uint8_t held[SLIP_ROW_MAX];
+	fzn_message_slip_part_t p;
+	slip_t was;
+
+	if (!ready(m) || !contact || !id || !at || !text || !len || len > FZN_MESSAGE_TEXT_MAX)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	if (slip_load(m, FZN_MESSAGE_SLIP_LATER, contact, FZN_MESSAGE_OUT, id, held, &was)) {
+		if (was.a.state == FZN_MESSAGE_SLIP_SENT)
+			return FZN_MESSAGES_ERR_MALFORMED;
+		/* SAID AGAIN by a client that had no answer: once. */
+		if (was.a.state == FZN_MESSAGE_SLIP_STANDS && was.a.at == at && was.a.opened && was.a.text_len == len
+		    && memcmp(was.text, text, len) == 0)
+			return FZN_MESSAGES_OK;
+	}
+	/* SENT ALREADY under that id, or let go: no second line of it. */
+	if (line_marked(m, contact, FZN_MESSAGE_OUT, id) || fzn_messages_written_lately(m, contact, FZN_MESSAGE_OUT, id))
+		return FZN_MESSAGES_ERR_MALFORMED;
+	memset(&p, 0, sizeof(p));
+	p.what = FZN_MESSAGE_SLIP_LATER;
+	p.direction = FZN_MESSAGE_OUT;
+	memcpy(p.id, id, FZN_MESSAGE_ID_LEN);
+	p.at = at;
+	p.text = (const uint8_t *)text;
+	p.text_len = len;
+	return slip_write(m, contact, &p);
+}
+
+fzn_messages_err_t fzn_messages_later_end(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                          const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t how)
+{
+	if (!ready(m) || !contact || !id || (how != FZN_MESSAGE_SLIP_BY_PERSON && how < FZN_MESSAGE_SLIP_SENT)
+	    || how > FZN_MESSAGE_SLIP_DEVICE_OUT)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	return slip_end(m, FZN_MESSAGE_SLIP_LATER, contact, FZN_MESSAGE_OUT, id, how);
+}
+
 int fzn_messages_slip_get(const fzn_messages_t *m, uint8_t what, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                            const uint8_t id[FZN_MESSAGE_ID_LEN], fzn_message_slip_t *out, char *text)
 {
@@ -8666,7 +8728,7 @@ int fzn_messages_slip_get(const fzn_messages_t *m, uint8_t what, const uint8_t c
 	slip_t x;
 
 	if (!ready(m) || !contact || !id || !out || !slip_load(m, what, contact, direction, id, buf, &x)
-	    || x.a.state != FZN_MESSAGE_SLIP_STANDS)
+	    || !slip_has_words(x.a.state))
 		return 0;
 	*out = x.a;
 	if (text && x.a.text_len)
@@ -8681,6 +8743,27 @@ static int slip_order(const void *a, const void *b)
 	if (x->written != y->written)
 		return x->written < y->written ? 1 : -1;
 	return memcmp(x->id, y->id, FZN_MESSAGE_ID_LEN);
+}
+
+/* THOSE WRITTEN FOR LATER, the first to go first. */
+static int slip_due_order(const void *a, const void *b)
+{
+	const fzn_message_slip_t *x = a, *y = b;
+
+	if (x->at != y->at)
+		return x->at < y->at ? -1 : 1;
+	return slip_order(b, a);
+}
+
+const fzn_message_slip_t *fzn_messages_slip_heads(const fzn_messages_t *m, size_t *n)
+{
+	if (!n)
+		return NULL;
+	*n = 0;
+	if (!ready(m) || !slip_all(m) || !slips.n)
+		return NULL;
+	*n = slips.n;
+	return slips.all;
 }
 
 const fzn_message_slip_t *fzn_messages_slip_list(const fzn_messages_t *m, uint8_t what, size_t *n)
@@ -8706,13 +8789,13 @@ const fzn_message_slip_t *fzn_messages_slip_list(const fzn_messages_t *m, uint8_
 		slips.list_room = slips.n;
 	}
 	for (i = 0; i < slips.n; i++)
-		if (slips.all[i].what == what && slips.all[i].state == FZN_MESSAGE_SLIP_STANDS)
+		if (slips.all[i].what == what && slip_has_words(slips.all[i].state))
 			slips.list[k++] = slips.all[i];
 	slips.listed = what;
 	slips.list_n = 0;
 	if (!k)
 		return NULL;
-	qsort(slips.list, k, sizeof(*slips.list), slip_order);
+	qsort(slips.list, k, sizeof(*slips.list), what == FZN_MESSAGE_SLIP_LATER ? slip_due_order : slip_order);
 	/* A ROW NAMED TWICE by a crash between its name and it is one row. */
 	for (i = 1u, *n = 1u; i < k; i++)
 		if (memcmp(&slips.list[i], &slips.list[*n - 1u], sizeof(*slips.list)) != 0)

@@ -10,6 +10,7 @@
 
 #include "../conversations_view.h"
 #include "../contrast.h"
+#include "../later_lines.h"
 #include "shot.h"
 #include "../menu_exec.h"
 
@@ -335,6 +336,11 @@ static QByteArray in_names(const char *line)
 	return l;
 }
 
+/* WHAT WAITS FOR ITS TIME, of every conversation, sec 2186, and what was asked of it. */
+static int later_waits;
+static char last_later[300];
+#define GONE_KEY "9999000000000000000000000000000000000000000000000000000000000009"
+
 static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
 {
 	const QByteArray named = in_names(asked_line);
@@ -343,6 +349,13 @@ static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (later_waits && !strcmp(line, "list message later 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 " GONE_KEY ",-,11111111111111111111111111111111,1700000000000,gone,0,1,are%%20you%%20there "
+		                        BOB ",bob,22222222222222222222222222222222,4100000000000,waiting,0,1,happy%%20birthday\n");
+	if (later_waits && (!strncmp(line, "remove message ", 15) || !strncmp(line, "set message ", 12)) && strstr(line, " later ")) {
+		snprintf(last_later, sizeof last_later, "%s", asked_line);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (bobs_name_taken && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 rob," BOB " bob," DAN "\n");
 	if (bobs_name_taken && !strcmp(line, "get group family member 0"))
@@ -1811,6 +1824,41 @@ int main(int argc, char **argv)
 		      "twenty thousand conversations were not all listed, with their badges");
 		CHECK(ms < REFRESH_BOUND_MS, "twenty thousand conversations took too long to refresh");
 		big = 0;
+	}
+	/* EVERY LINE THAT WAITS, said under the list and opened in its place, sec 2186: one to a
+	 * contact removed since can only be deleted, and one that waits leads to its chat. */
+	{
+		fzn_conversations_view w(node, nullptr);
+		QString went;
+
+		w.on_open([&went](const QString &to) { went = to; });
+		CHECK(w.refresh() && w.later()->strip_words().isEmpty(), "lines that wait were said where there are none");
+		later_waits = 1;
+		CHECK(w.refresh() && w.later()->strip_words().startsWith("1 line(s) wait to be sent, the next on ")
+		              && w.later()->strip_words().endsWith(" 1 line(s) not sent."),
+		      "what waits and what was not sent is not said under the list");
+		fzn_test_shot(&w, "conversations_view_later_strip");
+		w.later()->open();
+		const QStringList rows = w.later()->rows();
+		CHECK(rows.size() == 2 && rows[0].startsWith("To a chat that is gone\nNot sent ")
+		              && rows[0].endsWith(": they were no contact of yours any more.\nare you there") && rows[1].startsWith("To bob\nGoes on ")
+		              && rows[1].endsWith("\nhappy birthday"),
+		      "a line that waits does not say to whom");
+		w.later()->select(0);
+		QPushButton *now = nullptr, *place = nullptr;
+		for (QPushButton *b : w.findChildren<QPushButton *>()) {
+			now = b->text() == "Send now" ? b : now;
+			place = b->text() == "Show the chat" ? b : place;
+		}
+		CHECK(now && place && !now->isEnabled() && !place->isEnabled(), "a line to nobody here was offered to be sent");
+		CHECK(!w.later()->drop() && w.later()->drop() && !strcmp(last_later, "remove message " GONE_KEY " later 11111111111111111111111111111111"),
+		      "a line to a contact removed could not be deleted");
+		fzn_test_shot(&w, "conversations_view_later_list");
+		w.later()->select(1);
+		if (place)
+			place->click();
+		CHECK(went == "bob" && !w.later()->opened(), "a line that waits did not lead to its chat");
+		later_waits = 0;
 	}
 	CHECK(0, "deliberate");
 	failures--;
