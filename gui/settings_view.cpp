@@ -55,12 +55,17 @@ fzn_settings_view::fzn_settings_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_reached = fzn_plain_label(this);
 	m_reached->setWordWrap(true);
 
+	/* REFRESH IS THE LIST'S, and beside the value it made the view wider than a
+	 * phone's 320 px at a finger's sizes (sec 2187). */
+	auto *top = new QHBoxLayout;
+	top->addWidget(m_advanced);
+	top->addStretch(1);
+	top->addWidget(m_refresh);
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_value, 1);
 	row->addWidget(m_apply);
-	row->addWidget(m_refresh);
 	auto *col = new QVBoxLayout(this);
-	col->addWidget(m_advanced);
+	col->addLayout(top);
 	col->addWidget(m_list, 1);
 	col->addWidget(m_where);
 	col->addLayout(row);

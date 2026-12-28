@@ -14,6 +14,7 @@
 #include "text_box_canvas.h"
 
 #include <qtkit/qtkit_activity.h>
+#include <qtkit/qtkit_flow_layout.h>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -251,8 +252,12 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	audio_row->addWidget(m_audio, 1);
 	right_box->addLayout(audio_row);
 
-	m_text_grid = new QGridLayout();
+	/* THE BOX'S NUMBERS, its turn the last of them, over as many lines as they
+	 * need: with a finger's minus and plus, 48 px each, a phone has room for one or two on
+	 * a line (sec 2187). */
+	auto *box_row = new qtkit_flow_layout(nullptr, 0);
 	m_text_label = fzn_plain_label(tr("Text box"), m_detail);
+	box_row->addWidget(m_text_label);
 	QSpinBox **boxes[] = { &m_text_limit, &m_text_x, &m_text_y, &m_text_w, &m_text_h };
 	const char *box_names[] = { "sticker_editor_text_limit", "sticker_editor_text_x", "sticker_editor_text_y",
 		                    "sticker_editor_text_w", "sticker_editor_text_h" };
@@ -266,8 +271,17 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 		(*boxes[i])->setRange(0, 65535);
 		(*boxes[i])->setPrefix(QString::fromLatin1(box_labels[i]) + QStringLiteral(" "));
 		(*boxes[i])->setAccessibleName(tr("Text box %1").arg(tr(box_spoken[i])));
+		box_row->addWidget(*boxes[i]);
 	}
-	right_box->addLayout(m_text_grid);
+	m_text_angle = new QSpinBox(m_detail);
+	m_text_angle->setObjectName(QStringLiteral("sticker_editor_text_angle"));
+	m_text_angle->setRange(0, 359);
+	m_text_angle->setWrapping(true);
+	m_text_angle->setPrefix(tr("turn "));
+	m_text_angle->setSuffix(QStringLiteral("°"));
+	m_text_angle->setAccessibleName(tr("Text box turn, degrees clockwise"));
+	box_row->addWidget(m_text_angle);
+	right_box->addLayout(box_row);
 
 	/* THE BOX ON THE ART: LINE's custom-text packs show where the words go
 	 * only by placeholder asterisks painted into the art, so a box is found
@@ -299,16 +313,8 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 	m_text_pick_ink = new QPushButton(tr("Pick ink from art"), m_detail);
 	m_text_pick_ink->setObjectName(QStringLiteral("sticker_editor_text_pick_ink"));
 	m_text_pick_ink->setCheckable(true);
-	m_text_angle = new QSpinBox(m_detail);
-	m_text_angle->setObjectName(QStringLiteral("sticker_editor_text_angle"));
-	m_text_angle->setRange(0, 359);
-	m_text_angle->setWrapping(true);
-	m_text_angle->setPrefix(tr("turn "));
-	m_text_angle->setSuffix(QStringLiteral("°"));
-	m_text_angle->setAccessibleName(tr("Text box turn, degrees clockwise"));
 	ink_row->addWidget(m_text_ink, 1);
 	ink_row->addWidget(m_text_pick_ink);
-	ink_row->addWidget(m_text_angle);
 	right_box->addLayout(ink_row);
 	m_text_try = new QLineEdit(m_detail);
 	m_text_try->setObjectName(QStringLiteral("sticker_editor_text_try"));
@@ -550,7 +556,6 @@ void fzn_sticker_editor_view::arrange_layout(bool detail_had_focus)
 		m_form->setRowWrapPolicy(QFormLayout::DontWrapRows);
 		arrange_pack_row();
 		arrange_bottom_row();
-		arrange_text_row();
 		arrange_art_buttons();
 		show_mode_page(m_desktop_scroll, m_mobile_nav);
 		return;
@@ -577,7 +582,6 @@ void fzn_sticker_editor_view::arrange_layout(bool detail_had_focus)
 	m_form->setRowWrapPolicy(QFormLayout::WrapAllRows);
 	arrange_pack_row();
 	arrange_bottom_row();
-	arrange_text_row();
 	arrange_art_buttons();
 	show_mode_page(m_mobile_nav, m_desktop_scroll);
 	show_pack_page();
@@ -618,26 +622,6 @@ void fzn_sticker_editor_view::arrange_bottom_row()
 		m_bottom_grid->addWidget(m_status, 2, 0, 1, 2);
 		m_bottom_grid->setColumnStretch(3, 0);
 	}
-}
-
-/* Five spin boxes in a row WRAP on a phone, two to a row, rather than
- * shrinking to boxes nobody can hit. */
-void fzn_sticker_editor_view::arrange_text_row()
-{
-	QWidget *cells[] = { m_text_label, m_text_limit, m_text_x, m_text_y, m_text_w, m_text_h };
-
-	for (QWidget *w : cells)
-		m_text_grid->removeWidget(w);
-	if (m_layout == layout_mode::desktop) {
-		for (int i = 0; i < 6; i++)
-			m_text_grid->addWidget(cells[i], 0, i);
-		m_text_grid->setColumnStretch(6, 1);
-		return;
-	}
-	m_text_grid->addWidget(m_text_label, 0, 0, 1, 2);
-	for (int i = 1; i < 6; i++)
-		m_text_grid->addWidget(cells[i], 1 + (i - 1) / 2, (i - 1) % 2);
-	m_text_grid->setColumnStretch(6, 0);
 }
 
 void fzn_sticker_editor_view::arrange_art_buttons()

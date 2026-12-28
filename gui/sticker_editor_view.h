@@ -137,7 +137,6 @@ private:
 	void show_mode_page(QWidget *shown, QWidget *hidden);
 	void arrange_pack_row();
 	void arrange_bottom_row();
-	void arrange_text_row();
 	void arrange_art_buttons();
 	void show_pack_page();
 	void show_detail_page();
@@ -193,7 +192,6 @@ private:
 
 	QGridLayout *m_pack_grid = nullptr;
 	QGridLayout *m_bottom_grid = nullptr;
-	QGridLayout *m_text_grid = nullptr;
 	QGridLayout *m_art_button_grid = nullptr;
 	QLabel *m_text_label = nullptr;
 	QPushButton *m_add_rendition_button = nullptr;

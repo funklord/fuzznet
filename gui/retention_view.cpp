@@ -8,6 +8,7 @@
 #include "rpc_ask.h"
 #include "combo.h"
 #include "size_words.h"
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
 
 #include <QCheckBox>
@@ -152,8 +153,8 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		m_match->setAccessibleName(QStringLiteral("Only entries holding this text"));
 		form->addRow(QStringLiteral("Holding"), m_match);
 		auto *limit = new QWidget(form_box);
-		auto *limit_row = new QHBoxLayout(limit);
-		limit_row->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+		/* TWO LINES WHERE ONE IS TOO WIDE: a finger's minus and plus are 48 px each (sec 2187). */
+		auto *limit_row = new qtkit_flow_layout(limit, 0);
 		m_limit = new fzn_combo_box(limit);
 		m_limit->addItems({ QStringLiteral("For"), QStringLiteral("Up to"), QStringLiteral("The newest") });
 		m_limit->setAccessibleName(QStringLiteral("By age, by size or by count"));
@@ -164,7 +165,7 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		m_unit = new fzn_combo_box(limit);
 		m_unit->setAccessibleName(QStringLiteral("In what unit"));
 		limit_row->addWidget(m_limit);
-		limit_row->addWidget(m_amount, 1);
+		limit_row->addWidget(m_amount);
 		limit_row->addWidget(m_unit);
 		form->addRow(QStringLiteral("How much"), limit);
 		units_for_limit();

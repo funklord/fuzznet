@@ -229,6 +229,13 @@ int main(int argc, char **argv)
 	 * four made the view 370 here, and 380 in fuzzypickles' Estate page; 210 since. */
 	CHECK(view.minimumSizeHint().width() <= 320,
 	      "the view is wider than a 320 px cover screen");
+	/* AND A FINGER'S SIZES THERE, as a phone has them: the number's minus and plus
+	 * are 48 px each (sec 2187). */
+	{
+		const fzn_test_touch touch;
+		fzn_governance_view finger([](void *, const char *, char *, size_t) -> size_t { return 0; }, nullptr);
+		CHECK(finger.minimumSizeHint().width() <= 320, "at a finger's size the view is wider than a 320 px screen");
+	}
 
 	/* ---- EVERY INPUT NAMED for a screen reader, sec 1044: a placeholder or a
 	 * prefix is not a name, and fuzzypickles' check found the key and k unnamed. */

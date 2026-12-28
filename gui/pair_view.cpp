@@ -8,6 +8,7 @@
 #include "rpc_ask.h"
 
 #include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_activity.h>
 
 #include <QByteArray>
@@ -163,15 +164,14 @@ fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	auto *col = new QVBoxLayout(this);
 	auto *join_row = new QHBoxLayout;
 	/* A ROW OF ITS OWN: beside the code and Join, they made the view wider
-	 * than a phone. */
-	auto *scan_row = new QHBoxLayout;
+	 * than a phone. And two, where the text is large. */
+	auto *scan_row = new qtkit_flow_layout(nullptr, 0);
 
 	col->addWidget(m_intro);
 	join_row->addWidget(m_code, 1);
 	join_row->addWidget(m_join);
 	scan_row->addWidget(m_scan_camera);
 	scan_row->addWidget(m_scan_file);
-	scan_row->addStretch(1);
 	/* ABOVE THE STATUS, not at the foot: a phone's keyboard rises over the
 	 * bottom of the screen, and a person has to see what they type. */
 	col->addLayout(join_row);

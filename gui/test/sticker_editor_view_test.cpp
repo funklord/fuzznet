@@ -25,6 +25,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QScrollArea>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -320,6 +321,23 @@ static void phone_layout_moves_the_same_widgets()
 	CHECK(ed.current_layout() == fzn_sticker_editor_view::layout_mode::mobile && !ed.showing_detail(),
 	      "a phone's width did not arrange the editor for a phone, on the pack");
 	CHECK(ed.minimumSizeHint().width() <= 320, "a phone's editor is wider than a 320 px screen");
+	/* A STICKER'S OWN FIELDS at a finger's size, as a phone has them, with nothing to
+	 * scroll for sideways: a number's minus and plus are 48 px each (sec 2187). */
+	{
+		const fzn_test_touch touch;
+		fzn_sticker_editor_view finger(node, nullptr);
+		finger.add_sticker();
+		finger.show();
+		finger.resize(320, 700);
+		QApplication::processEvents();
+		auto *rows = finger.findChild<QListWidget *>(QStringLiteral("sticker_editor_list"));
+		rows->setCurrentRow(0);
+		rows->itemClicked(rows->item(0));
+		QApplication::processEvents();
+		auto *page = finger.findChild<QScrollArea *>(QStringLiteral("sticker_editor_detail_scroll"));
+		CHECK(page && page->isVisible() && page->widget()->minimumSizeHint().width() <= page->viewport()->width(),
+		      "at a finger's size a sticker's fields are wider than a 320 px screen");
+	}
 	list->setCurrentRow(0);
 	list->itemClicked(list->item(0));
 	CHECK(ed.showing_detail() && title->text().contains("ginger cat")

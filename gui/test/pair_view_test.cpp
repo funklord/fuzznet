@@ -534,6 +534,12 @@ int main(int argc, char **argv)
 			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
 	}
 	fzn_test_shot(&v, "pair_view");
+	/* NO WIDER THAN A 320 px SCREEN at a finger's size (sec 2187). */
+	{
+		const fzn_test_touch touch;
+		fzn_pair_view finger([](void *, const char *, char *, size_t) -> size_t { return 0; }, nullptr);
+		CHECK(finger.minimumSizeHint().width() <= 320, "at a finger's size the view is wider than a 320 px screen");
+	}
 	if (failures) {
 		fprintf(stderr, "gui pair_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -4,6 +4,7 @@
 #include "compact.h"
 #include "count_words.h"
 #include "plain_label.h"
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
 #include "combo.h"
 #include "rpc_ask.h"
@@ -107,12 +108,12 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	col->addLayout(row);
 	/* IN A PERSON'S WORDS, sec 1805: "k = 2" and "Set k" were the
 	 * protocol's letter, explained only by the line under them. */
-	row = new QHBoxLayout();
-	row->addWidget(fzn_plain_label(QStringLiteral("Votes to revoke:"), this));
-	row->addWidget(m_k);
-	row->addWidget(m_set_k);
-	row->addStretch(1);
-	col->addLayout(row);
+	/* TWO LINES WHERE ONE IS TOO WIDE: a finger's minus and plus are 48 px each (sec 2187). */
+	auto *votes = new qtkit_flow_layout(nullptr, 0);
+	votes->addWidget(fzn_plain_label(QStringLiteral("Votes to revoke:"), this));
+	votes->addWidget(m_k);
+	votes->addWidget(m_set_k);
+	col->addLayout(votes);
 	/* SAID BEFORE THE CLICK. */
 	/* ONE LINE ON AN 80x24 TERMINAL (qtty_render_test): the label beside
 	 * the number says what it is. */

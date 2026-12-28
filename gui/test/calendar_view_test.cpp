@@ -205,6 +205,12 @@ int main(int argc, char **argv)
 			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
 	}
 	fzn_test_shot(&v, "calendar_view");
+	/* NO WIDER THAN A 320 px SCREEN at a finger's size (sec 2187). */
+	{
+		const fzn_test_touch touch;
+		fzn_calendar_view finger([](void *, const char *, char *, size_t) -> size_t { return 0; }, nullptr);
+		CHECK(finger.minimumSizeHint().width() <= 320, "at a finger's size the view is wider than a 320 px screen");
+	}
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == QStringLiteral("The node did not answer."), "a silent node was not said");
 	/* A SCREEN READER's NAMES, as qtty_render_test asks of every view: no

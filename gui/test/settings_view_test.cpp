@@ -351,6 +351,15 @@ int main(int argc, char **argv)
 
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+	/* AND A VALUE TO WRITE IN at a finger's size, as a phone has it: its arrow is
+	 * 48 px wide (sec 2187). */
+	{
+		const fzn_test_touch touch;
+		fzn_settings_view finger(node, nullptr);
+		finger.refresh();
+		finger.select(2);
+		CHECK(finger.minimumSizeHint().width() <= 320, "at a finger's size the view is wider than a 320 px screen");
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "settings_view");

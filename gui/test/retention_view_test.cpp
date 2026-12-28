@@ -323,6 +323,20 @@ int main(int argc, char **argv)
 		fzn_retention_view w(node_ask, nullptr);
 		/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 		CHECK(w.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
+		/* AND WITH THE CHOICES OPEN at a finger's size, as a phone has them: the
+		 * number's minus and plus are 48 px each (sec 2187). */
+		{
+			const fzn_test_touch touch;
+			fzn_retention_view finger(node_ask, nullptr);
+			for (QCheckBox *b : finger.findChildren<QCheckBox *>())
+				if (b->text() == QLatin1String("From choices"))
+					b->setChecked(true);
+			finger.show();
+			finger.resize(320, 700);
+			QCoreApplication::processEvents();
+			CHECK(finger.minimumSizeHint().width() <= 320 && finger.width() == 320,
+			      "at a finger's size the choices are wider than a 320 px screen");
+		}
 		/* A RULE MADE FROM CHOICES, sec 1804: prune fuzznetd's debug and
 		 * trace in `notes`, holding "link up", past the newest gigabyte. */
 		{

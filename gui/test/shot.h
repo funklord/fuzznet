@@ -53,6 +53,23 @@ static void fzn_test_mends(void)
 }
 Q_COREAPP_STARTUP_FUNCTION(fzn_test_mends)
 
+/* A FINGER'S SIZES while this lives, as a phone's program has them (qtkit_set_touch):
+ * made before the view it is for. There has to be a finger, or qtkit keeps a mouse's. */
+struct fzn_test_touch {
+	fzn_test_touch()
+	{
+		qtkit_set_finger(1);
+		qtkit_set_touch(true);
+	}
+	~fzn_test_touch()
+	{
+		qtkit_set_touch(false);
+		qtkit_set_finger(-1);
+	}
+	fzn_test_touch(const fzn_test_touch &) = delete;
+	fzn_test_touch &operator=(const fzn_test_touch &) = delete;
+};
+
 /* AS COMPACT AS THE DESKTOP'S OWN PROGRAMS, sec 1876, asked of every view shown here, at a
  * desktop's size and with a mouse: no label with nothing to say keeps a line, no table's
  * rows are taller than their text wants, no button is wider than its words, and nothing is

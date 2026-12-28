@@ -7,12 +7,12 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_style.h>
 
 #include <QCalendarWidget>
 #include <QDateTime>
 #include <QFont>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
@@ -64,12 +64,12 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 	{
-		auto *bar = new QHBoxLayout();
+		/* ON TWO LINES where the text is large: three were wider than a phone. */
+		auto *bar = new qtkit_flow_layout(nullptr, 0);
 
 		bar->addWidget(m_previous);
 		bar->addWidget(m_this);
 		bar->addWidget(m_next);
-		bar->addStretch(1);
 		outer->addWidget(m_heading);
 		outer->addLayout(bar);
 	}

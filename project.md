@@ -110219,10 +110219,18 @@ read against qtkit's first:
 and `qtkit_start()` called, or a calendar's days are unnamed and tables are Qt's 30 pixels a row. A test
 that says there is a finger says it with `qtkit_set_finger()`; `fzn_finger_pin()` is gone.
 Under `qtkit_set_touch()` a number field has a minus and a plus beside each other, 48 pixels each, where it had
-two small arrows, and is that much wider.
+two small arrows, and a list one can write in has an arrow of 48. Four views were wider than a phone's 320 px by
+it: the number and its button go on two lines there in the devices' page (369 px) and the rules' (394), the
+sticker editor's numbers on as many as they need, its turn now among them, and Refresh in the settings (349)
+stands above its list and not beside the value. The calendar's month buttons and the pairing page's two for a
+picture go on two lines where the text is large.
 
 **Looked at** in pictures before and after, at 320, 411 and 1000 px: `notebook_view`'s rows, where a flow row now gives
 all in a line its height. A tick box stands level with the buttons beside it.
 
 **Tests:** the gui suites, now under the style a host has (`gui/test/shot.h`), and `qttycheck`. Sabotage: the entries of
-what went are gone or name the call that is left.
+what went are gone or name the call that is left; four came, for the four views, whose tests ask at a
+finger's sizes (`fzn_test_touch`).
+
+**Left, qtkit's:** `qtkit_exec_menu` goes on asking where the widget it is for is gone, and runs what is then
+chosen. `fzn_menu_exec` gives a view of ours null for it (sec 2182), so nothing of ours is done.
