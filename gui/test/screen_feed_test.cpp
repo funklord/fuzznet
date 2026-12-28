@@ -204,6 +204,67 @@ static void not_whole(void)
 	fzn_test_x11().write(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, {});
 }
 
+/* A SCREEN TAKEN AWAY while it is shown, by RandR's monitors: two halves of the
+ * test's display, the right one shown. What is at its place then is another. */
+static void taken_away(void)
+{
+	const QString xrandr = QStandardPaths::findExecutable("xrandr");
+	const auto monitor = [&xrandr](const QStringList &what) { return QProcess::execute(xrandr, what) == 0; };
+	QImage last;
+	bool stopped = false;
+	fzn_screen_feed feed(qApp, [&](const QImage &i) { last = i; }, [&]() { stopped = true; });
+
+	if (xrandr.isEmpty()) {
+		printf("gui screen_feed_test: no xrandr here: a second screen taken away was NOT tried\n");
+		return;
+	}
+	const auto two = [&]() {
+		const bool there = QGuiApplication::screens().size() == 1 && QGuiApplication::screens()[0]->name() == "left";
+
+		return (there || monitor({ "--setmonitor", "left", "640/170x800/210+0+0", "screen" }))
+		       && monitor({ "--setmonitor", "right", "640/170x800/210+640+0", "none" })
+		       && until(10000, []() { return QGuiApplication::screens().size() == 2; });
+	};
+	if (!two()) {
+		printf("gui screen_feed_test: this display has one monitor, whatever xrandr says: a second taken away was NOT tried\n");
+		return;
+	}
+	/* EACH NOT QUITE ITS SCREEN, or it is a locker. */
+	auto plain = coloured("Plain", "rgb(20, 200, 30)", QRect(640, 0, 640, 780), Qt::X11BypassWindowManagerHint);
+	auto secret = coloured("Secret", "rgb(230, 20, 20)", QRect(0, 0, 640, 780), Qt::X11BypassWindowManagerHint);
+	fzn_screen_feed::choice right{};
+	for (const auto &c : fzn_screen_feed::choices())
+		if (!c.window && c.at.x() == 640)
+			right = c;
+	CHECK(!right.name.isEmpty() && feed.start(right) && until(10000, [&]() { return stopped || !last.isNull(); }) && !stopped
+	              && last.size() == QSize(640, 800) && qGreen(last.pixel(5, 400)) > 180 && qGreen(last.pixel(635, 400)) > 180,
+	      "the second screen is not shown, or not as it is");
+	if (failures)
+		fprintf(stderr, "  \"%s\" at %d of %d, %dx%d: %s\n", qPrintable(right.name), right.at.x(),
+		        (int)QGuiApplication::screens().size(), last.width(), last.height(), qPrintable(feed.why()));
+	last = QImage();
+	CHECK(monitor({ "--delmonitor", "right" }) && until(10000, [&]() { return stopped; }) && !feed.running()
+	              && feed.why().contains("screens of this computer changed"),
+	      "the screen shown was taken away, and it is said to be shown");
+	bool seen = false;
+	(void)until(1000, []() { return false; });
+	if (!last.isNull())
+		for (int y = 0; y < last.height(); y += 8)
+			seen = seen || (qRed(last.pixel(last.width() / 2, y)) > 200 && qGreen(last.pixel(last.width() / 2, y)) < 60);
+	CHECK(!seen, "the screen shown was taken away, and the other was seen");
+	/* ONE THAT IS LEFT, but is of another size or at another place. */
+	CHECK(two(), "fixture: two screens again");
+	(void)until(1000, []() { return false; });
+	stopped = false;
+	fzn_screen_feed::choice left{};
+	for (const auto &c : fzn_screen_feed::choices())
+		if (!c.window && c.at.x() == 0)
+			left = c;
+	CHECK(feed.start(left) && !until(1500, [&]() { return stopped; }), "fixture: the first screen shown");
+	CHECK(monitor({ "--delmonitor", "right" }) && until(10000, [&]() { return stopped; }), "a screen gone, another is still shown");
+	(void)monitor({ "--delmonitor", "left" });
+}
+
 /* A LOCK THAT TELLS NOBODY is a window over all the others that no window
  * manager has: that ends it. What a person sees at full size does not. */
 static void covered(void)
@@ -342,6 +403,14 @@ int main(int argc, char **argv)
 		QApplication app(argc, argv);
 		return capture();
 	}
+#ifdef FZN_TEST_X11
+	if (argc > 1 && !strcmp(argv[1], "--monitors")) {
+		QApplication app(argc, argv);
+		taken_away();
+		printf("gui screen_feed_test: %d checks of a screen taken away, %d failed\n", checks, failures);
+		return failures != 0;
+	}
+#endif
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	/* THIS MACHINE'S OWN LOCK is nobody's here. */
 	qputenv("DBUS_SYSTEM_BUS_ADDRESS", "disabled:");
@@ -472,6 +541,11 @@ int main(int argc, char **argv)
 		printf("gui screen_feed_test: no Xvfb here: a real capture was NOT tried\n");
 	else
 		CHECK(came == 0, "a real capture did not pass");
+#ifdef FZN_TEST_X11
+	/* APART, as the display is another afterwards. */
+	if (came != FZN_NO_XVFB)
+		CHECK(fzn_on_own_display({ "--monitors" }, "1280x800x24", 120000) == 0, "a screen taken away did not pass");
+#endif
 	bus.terminate();
 	bus.waitForFinished(5000);
 

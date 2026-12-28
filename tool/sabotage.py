@@ -33766,6 +33766,27 @@ SABOTAGES = [
 		"where logind calls no session active, no screen can be shown; screen_feed_test -- sec 2182",
 	),
 	(
+		"screen-taken-away",
+		"gui/screen_feed.cpp",
+		"\t\t\twatch_screens();\n",
+		"",
+		"a monitor taken away while shown, another may be seen in its place; screen_feed_test -- sec 2182",
+	),
+	(
+		"screen-second-monitor",
+		"gui/screen_feed.cpp",
+		"\tif (m->on && m->screen && !m->place.isEmpty() && c) {\n",
+		"\tif (0) {\n",
+		"the second monitor is offered and cannot be shown; screen_feed_test -- sec 2182",
+	),
+	(
+		"screen-monitor-whole-root",
+		"gui/screen_feed.cpp",
+		"only.isEmpty() ? QRect(0, 0, at->width, at->height) : only",
+		"QRect(0, 0, at->width, at->height)",
+		"one monitor chosen, all are shown; screen_feed_test -- sec 2182",
+	),
+	(
 		"screen-tile-any-size",
 		"gui/call_screen.cpp",
 		"\tif (!size.isValid() || size.width() > (int)FZN_SCREEN_TILE_W || size.height() > (int)FZN_SCREEN_TILE_H)\n",

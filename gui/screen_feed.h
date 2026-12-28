@@ -91,7 +91,9 @@ public:
 private:
 	void ask_trinity(const QString &words);
 	void window_failed(const QString &words);
+	void screen_failed(const QString &words);
 	void look_at_window();
+	void watch_screens();
 	void ended(const QString &why);
 
 	struct impl;

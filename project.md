@@ -110160,6 +110160,13 @@ or without its Multimedia; and on Android until the program says it can
 (`fzn_screen_feed::allow_android`), as the system ends one that captures without the service in its
 manifest.
 
+**The screens changed** ends a whole screen's showing: one added, taken away, moved or of another size,
+whichever is shown. A monitor unplugged leaves its place to another, which nobody chose. Tried with RandR's monitors on an
+Xvfb cut in two, not with real ones: Qt 6.8.2 reads only the first monitor of X11 and said "Cannot get window attributes" for the
+second, which the menu offers. So where Qt fails, the monitor's part of the root window is read here, as a
+window partly outside is, and the second is shown; taken away, it is ended.
+A phone's one screen turns, and is not asked.
+
 **The screen's lock** ends it, by whichever hears first, each looked at once a second:
 
 - the desktop's screen saver on D-Bus (the freedesktop name, GNOME, Cinnamon, MATE, Xfce) and

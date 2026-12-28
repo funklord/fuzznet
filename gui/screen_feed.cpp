@@ -172,10 +172,11 @@ static xcb_window_t x11_titled(xcb_connection_t *c, const QString &title)
 
 /* A WINDOW'S PICTURE, as large as it is, with what is of it on the screen: Qt's
  * capture gives none where any is outside. Null with why: gone, hidden, or none
- * of it there. */
+ * of it there. ONLY that much of it, where that is not empty: a monitor's place
+ * in the root. */
 enum x11_had { X11_HAD, X11_GONE, X11_HIDDEN, X11_OUTSIDE };
 
-static QImage x11_window(xcb_connection_t *c, xcb_window_t w, enum x11_had *had)
+static QImage x11_window(xcb_connection_t *c, xcb_window_t w, const QRect &only, enum x11_had *had)
 {
 	const auto look = x11_reply(x11().xcb_get_window_attributes_reply, c, x11().xcb_get_window_attributes(c, w));
 	const auto at = x11_reply(x11().xcb_get_geometry_reply, c, x11().xcb_get_geometry(c, w));
@@ -192,7 +193,7 @@ static QImage x11_window(xcb_connection_t *c, xcb_window_t w, enum x11_had *had)
 	*had = X11_OUTSIDE;
 	if (!on || !all)
 		return QImage();
-	const QRect whole(0, 0, at->width, at->height);
+	const QRect whole = only.isEmpty() ? QRect(0, 0, at->width, at->height) : only;
 	const QRect part = whole.translated(on->dst_x, on->dst_y).intersected(QRect(0, 0, all->width, all->height));
 	if (part.isEmpty() || (at->depth != 24 && at->depth != 32))
 		return QImage();
@@ -211,7 +212,7 @@ static QImage x11_window(xcb_connection_t *c, xcb_window_t w, enum x11_had *had)
 	out.fill(Qt::black);
 	const uint8_t *from = x11().xcb_get_image_data(got.get());
 	for (int y = 0; y < part.height(); y++) {
-		QRgb *to = reinterpret_cast<QRgb *>(out.scanLine(y + part.y() - on->dst_y)) + (part.x() - on->dst_x);
+		QRgb *to = reinterpret_cast<QRgb *>(out.scanLine(y + part.y() - on->dst_y - whole.y())) + (part.x() - on->dst_x - whole.x());
 
 		memcpy(to, from + 4 * (size_t)y * (size_t)part.width(), 4u * (size_t)part.width());
 		for (int x = 0; x < part.width(); x++)
@@ -263,6 +264,9 @@ struct fzn_screen_feed::impl {
 	 * read here, a part of it being outside the screen. */
 	unsigned x11 = 0;
 	bool in_part = false;
+	QRect place; /* a monitor's, in the root window; empty for a window */
+	/* WHAT TELLS of the screens there are, while one is shown. */
+	QObject *screens = nullptr;
 #endif
 	bool was_active = false; /* the person's session had the screen, this showing */
 };
@@ -405,8 +409,12 @@ bool fzn_screen_feed::start(const choice &what)
 		m->session->setScreenCapture(m->screen);
 		QObject::connect(m->screen, &QScreenCapture::errorOccurred, m->owner,
 		                 [this](QScreenCapture::Error, const QString &words) {
-			                 ended(QObject::tr("The screen is not shown: %1").arg(words));
+			                 screen_failed(words);
 		                 });
+		if (pick) {
+			m->place = QRect(pick->geometry().topLeft(), pick->geometry().size() * pick->devicePixelRatio());
+			watch_screens();
+		}
 	}
 	m->session->setVideoSink(m->sink);
 	m->newest = std::make_shared<newest_screen>();
@@ -479,6 +487,15 @@ void fzn_screen_feed::stop()
 	m->newest.reset();
 	m->x11 = 0;
 	m->in_part = false;
+	m->place = QRect();
+	/* LATER: its own signal may be what stops it. */
+	if (m->screens) {
+		QObject::disconnect(qGuiApp, nullptr, m->screens, nullptr);
+		for (const QScreen *one : QGuiApplication::screens())
+			QObject::disconnect(one, nullptr, m->screens, nullptr);
+		m->screens->deleteLater();
+		m->screens = nullptr;
+	}
 	if (m->tick) {
 		m->tick->stop();
 		m->tick->deleteLater();
@@ -527,13 +544,31 @@ void fzn_screen_feed::window_failed(const QString &words)
 	ended(QObject::tr("The window is shown no more: %1").arg(words));
 }
 
+/* A MONITOR QT CANNOT READ: on X11 it reads the first and no other (6.8.2), as it
+ * takes the second for another display's. All are parts of one root window. */
+void fzn_screen_feed::screen_failed(const QString &words)
+{
+#ifdef FZN_SCREEN_X11
+	xcb_connection_t *c = x11_connection();
+
+	if (m->on && m->screen && !m->place.isEmpty() && c) {
+		QObject::disconnect(m->screen, nullptr, m->owner, nullptr);
+		m->x11 = x11().xcb_setup_roots_iterator(x11().xcb_get_setup(c)).data->root;
+		m->in_part = true;
+		look_at_window();
+		return;
+	}
+#endif
+	ended(QObject::tr("The screen is not shown: %1").arg(words));
+}
+
 /* THE WINDOW READ HERE, for as long as it is shown. */
 void fzn_screen_feed::look_at_window()
 {
 #ifdef FZN_SCREEN_X11
 	xcb_connection_t *c = x11_connection();
 	enum x11_had had = X11_GONE;
-	const QImage now = c ? x11_window(c, m->x11, &had) : QImage();
+	const QImage now = c ? x11_window(c, m->x11, m->place, &had) : QImage();
 
 	if (had == X11_GONE)
 		ended(QObject::tr("The window was closed, and is shown no more."));
@@ -543,6 +578,23 @@ void fzn_screen_feed::look_at_window()
 		ended(QObject::tr("The window is off the screen, and is shown no more."));
 	else
 		frame(now);
+#endif
+}
+
+/* THE SCREENS CHANGED while one is shown: ended, whichever changed. What was at
+ * its place may be another by then, which nobody chose. */
+void fzn_screen_feed::watch_screens()
+{
+#ifdef FZN_SCREEN_ON
+	if (QGuiApplication::platformName() == QLatin1String("android"))
+		return; /* one, which turns */
+	const auto changed = [this]() { ended(QObject::tr("The screens of this computer changed, and none is shown any more.")); };
+
+	m->screens = new QObject(m->owner);
+	QObject::connect(qGuiApp, &QGuiApplication::screenAdded, m->screens, changed);
+	QObject::connect(qGuiApp, &QGuiApplication::screenRemoved, m->screens, changed);
+	for (const QScreen *one : QGuiApplication::screens())
+		QObject::connect(one, &QScreen::geometryChanged, m->screens, changed);
 #endif
 }
 
