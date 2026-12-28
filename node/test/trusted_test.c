@@ -903,6 +903,24 @@ static void test_a_halt(void)
 	      standing(h[2]));
 	done(h, 3u);
 
+	/* C TOOK B OUT TOO, sec 2175: B, which outside a halt signs against who put it out by
+	 * itself (sec 2032), leaves the lift to its person. */
+	estate(h, 3u);
+	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK, "A could not halt");
+	hears(h[1]);
+	hears(h[2]);
+	CHECK(changes(h[2], C, 1, A) == FZN_NODE_ROOTS_OK && changes(h[2], C, 1, B) == FZN_NODE_ROOTS_OK
+	              && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK,
+	      "fixture: C's acts under the halt, and A's");
+	hears(h[1]);
+	CHECK(tends(h[1], B) == 0u && standing(h[1]) == 0u && fzn_node_roots_halted(&h[1]->roots, NULL),
+	      "B signed the lift with nobody there: %x", standing(h[1]));
+	CHECK(changes(h[1], B, 1, C) == FZN_NODE_ROOTS_OK && standing(h[1]) == (ONE(A) | ONE(B)), "B's person could not lift it: %x",
+	      standing(h[1]));
+	hears(h[0]);
+	CHECK(tends(h[0], A) == 0u && standing(h[0]) == (ONE(A) | ONE(B)), "the lift is not heard at A: %x", standing(h[0]));
+	done(h, 3u);
+
 	/* PRESSED BY MISTAKE, and taken back by who pressed it; nobody else can. */
 	estate(h, 3u);
 	CHECK(fzn_node_roots_halt(&h[0]->roots, &h[0]->store.ops, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK, "A could not halt");

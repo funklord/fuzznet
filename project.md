@@ -107941,3 +107941,32 @@ run by hand: `weigh-series-current-month-goes`, `weigh-series-merged-count`,
 catalog's pull (its size is known only once its version is read) and a watch are not weighed
 before they are set; an archive's copies as sec 2069 left them. This host stands in for every
 host, as in sec 2069.
+
+## 2175. No device lifts a halt with nobody there, 2026-12-28 {#halt-lift-by-hand}
+
+Status:  settled 2026-12-28
+Decides: halt-lift-by-hand
+
+**Found** by `tool/live_halt.py` c, twice in some seventy runs beside others on a busy machine:
+"one device alone lifted the halt". Three devices, A's person presses the halt, C, in other
+hands, takes A and then B out, which counts for nothing, and A takes C out -- one of the two
+words a lift wants (sec 1931). B's host gave the other by itself, within seconds: sec 2032's
+answer, by which a host the thief put out signs the taking out of the thief.
+
+**There the outcome was right; the rule was not.** The answer looks at every record held, however
+old and whether or not it ever counted. A person who once took B out from A's desk by mistake,
+in a fight or under a halt that ended otherwise, has left the record that makes B sign against
+A. With C stolen and the halt pressed, the thief's own taking A out would have had B's word
+beside it, and with it the estate.
+
+**A record that follows a halted set is signed by nobody unasked**
+(`fzn_node_trusted_put_out_answer`). A halt is pressed by a person who does not trust what the
+devices say by themselves, and is lifted by a person at two of them. Outside one the answer
+stands as it was: it settles at a friend's what the friend cannot (sec 2032), and a friend that
+hears the halt hears a silence and not a fight.
+
+*Rejected:* letting the answer look only at records that counted -- what a thief does under a
+halt never does, and the fight it was made for is between two that each count at one half.
+
+**Tests:** `trusted_test` `test_a_halt`: with C's taking both out held, B signs nothing until its
+person does. `live_halt` c passed 36 of 36 beside each other. Sabotage: `put-out-signs-a-lift`.

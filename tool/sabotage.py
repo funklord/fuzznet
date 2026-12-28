@@ -25227,6 +25227,13 @@ SABOTAGES = [
 		"a host the thief put out never signs the taking out of the thief; trusted_test, live_stolen_friend d -- sec 2032",
 	),
 	(
+		"put-out-signs-a-lift",
+		"node/trusted.c",
+		"\t\tif (fzn_trusted_set_halted(t->records, t->count, before))\n\t\t\tcontinue;\n",
+		"",
+		"one person's act lifts a halt, a device of theirs signing beside it with nobody there; trusted_test -- sec 2175",
+	),
+	(
 		"put-out-signs-the-thief",
 		"node/trusted.c",
 		"\t\t\tif (memcmp(x, by, FZN_PUBKEY_LEN) != 0 && fzn_trusted_set_member(before, x) && put_out_by(t, x, by))\n",

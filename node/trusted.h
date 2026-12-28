@@ -204,7 +204,8 @@ const fzn_trusted_set_record_t *fzn_node_trusted_halted(const fzn_node_trusted_t
  * A stolen device that took the others out while they were off, and was taken out by one of
  * them, is two in charge each leaving out the other, which nobody with neither's hand judges
  * (sec 1868's fight); a third that the thief put out is on one side, and says so. A thief can
- * make nobody sign against a key that never put them out. The first such record's row, or -1;
+ * make nobody sign against a key that never put them out. None that follows a halted set, sec
+ * 2175: that would lift the halt with one person's act. The first such record's row, or -1;
  * `fzn_node_trusted_sign_beside` signs it. */
 long fzn_node_trusted_put_out_answer(const fzn_node_trusted_t *t, const uint8_t by[FZN_PUBKEY_LEN]);
 fzn_node_trusted_made_t fzn_node_trusted_sign_beside(const fzn_node_trusted_t *t, size_t at, const uint8_t by[FZN_PUBKEY_LEN],

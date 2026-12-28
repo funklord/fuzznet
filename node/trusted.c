@@ -430,6 +430,10 @@ long fzn_node_trusted_put_out_answer(const fzn_node_trusted_t *t, const uint8_t 
 		before = fzn_trusted_set_before(t->records, t->count, r);
 		if (!before || !fzn_trusted_set_member(before, by))
 			continue;
+		/* NOT UNDER A HALT, sec 2175: its lift is two devices' word, each its person's, and
+		 * this one is given with nobody there. */
+		if (fzn_trusted_set_halted(t->records, t->count, before))
+			continue;
 		for (g = 0; g < r->gone_count; g++) {
 			const uint8_t *const x = r->gone + g * sizeof(fzn_trusted_gone_t);
 
