@@ -454,6 +454,17 @@ def main(argv):
 			r = cli(prog, ["library-list", "--kind", "video"] + at)
 			if "harbour.ogg" in r.stdout or "pier.jpg" in r.stdout or "no file of kind video, of 2 in the library" not in r.stdout:
 				raise failed("f: library-list --kind video listed %r" % r.stdout)
+			# WHETHER EVERYTHING IS SAFE, sec 2205: one node's files are on one device alone.
+			r = subprocess.run([prog, "library-copies"] + at, capture_output=True, text=True, timeout=60)
+			if r.returncode != 1 or "2 of 2 files on one device alone, 0 on none" not in r.stdout:
+				raise failed("f: library-copies said %r, rc %d" % (r.stdout, r.returncode))
+			r = subprocess.run([prog, "blob-remove", "--root", said["root"].strip()] + at, capture_output=True,
+			                   text=True, timeout=60)
+			if r.returncode != 1 or "removed here it is gone" not in r.stdout + r.stderr:
+				raise failed("f: the only copy was removed as any other: %r, rc %d" % (r.stdout + r.stderr, r.returncode))
+			r = cli(prog, ["job-list"] + at)
+			if not r.stdout.strip():
+				raise failed("f: job-list said nothing")
 			print("livecheck: f: a file listed by its kind alone, and its words with a kind left out; "
 			      "library-list by a kind and by its first part")
 

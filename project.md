@@ -111557,6 +111557,16 @@ too.
 **Tests.** `node_catalog_test`, `live_keep_many.py` c, `library_view_test`, `live_node_cli.py` f.
 Sabotage: four entries.
 
+### Whether everything is safe, in one look (sec 2205)
+
+The rows said it, file by file. The library's own line says now how many of the files are on one device
+alone, or on none, or that every one is on two or more; "On one device or none" beside the kinds shows
+those by themselves. It is said to a person with a second device only. For the server without a screen,
+`fuzznet library-copies` lists each such file and ends with 1 where there is one, so a timer can send word;
+and `job-list` says what a host is busy with, and how far, which only a window asked for.
+
+**Tests.** `library_view_test`, `live_node_cli.py` f. Sabotage: three entries.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30

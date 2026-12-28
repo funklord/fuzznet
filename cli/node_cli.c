@@ -323,6 +323,11 @@ static const char *const usage_pieces[] = {
 	      "                 holds, with how many hold each and whether this one does;\n"
 	      "                 with --kind those of that kind alone, audio/ogg, or audio\n"
 	      "                 for every audio/ kind)\n"
+	      "  library-copies                               (whether every file is on two of your\n"
+	      "                 devices or more, and each that is not, with where it is; ends\n"
+	      "                 with 1 where there is one)\n"
+	      "  job-list [--host MACHINE]                    (what this host, or another of\n"
+	      "                 yours, is busy with that may take long, and how far it is)\n"
 	      "  library-show --root HEX                      (one file: what it is, whether this\n"
 	      "                 host holds it, and the key of every host that claims it)\n"
 	      "  music-list [--root HEX]                      (the music your hosts hold, by\n"
@@ -688,8 +693,8 @@ static const char *const usage_pieces[] = {
 	      "                 contact fetch a stored file from this host, or no longer)\n"
 	      "  blob-remove --root HEX                     (delete this host's copy of a blob;\n"
 	      "                other hosts' copies stay and it can be fetched again from\n"
-	      "                one; held nowhere else, it leaves the library. Refused\n"
-	      "                while a transfer of it runs)\n"
+	      "                one; held nowhere else, it leaves the library, and that\n"
+	      "                takes --force. Refused while a transfer of it runs)\n"
 	      "  blob-scrub --root HEX                      (re-verify what this host holds of a\n"
 	      "                blob and drop anything that rotted; exits 1 if anything did)\n"
 	      "  blob-fetch --root HEX                      (start pulling a blob from whoever\n"
@@ -2203,6 +2208,60 @@ static int kind_is(const char *kind, size_t kind_len, const char *asked) {
 /* library-list: the whole listing, however many pages it took; with
  * --kind, the files of that kind alone. Taken and not used before sec
  * 2016, so `--kind audio` listed every file. */
+/*
+ * IS EVERYTHING SAFE, sec 2205: a server with no screen was asked file by file, and a file on
+ * one device alone looked like any other. A device taken out of the estate has none.
+ */
+static int do_library_copies(void) {
+	static fzn_rpc_library_list_all_t all;
+	const int rc = fzn_rpc_library_list(&g_call, &all);
+	size_t alone = 0, nowhere = 0;
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t i = 0; i < all.count; i++) {
+		const fzn_rpc_library_list_entry_t *e = &all.entries[i];
+		char safe_name[2 * 256 + 1];
+		if (e->holders > 1) continue;
+		alone += e->holders == 1;
+		nowhere += e->holders == 0;
+		printf("%s %-40s  ", !e->holders ? "nowhere" : e->held_here ? "here   " : "remote ",
+		       e->unreadable ? "(a newer host wrote this)"
+		       : e->name_len ? fzn_rpc_tty_escape(e->name, e->name_len, safe_name, sizeof safe_name)
+		                     : "(unnamed)");
+		print_hex(e->root, sizeof e->root);
+		printf("\n");
+	}
+	if (!all.count) printf("the library is empty\n");
+	else if (!alone && !nowhere) printf("each of the %zu files is on two devices or more\n", all.count);
+	else printf("%zu of %zu files on one device alone, %zu on none\n", alone, all.count, nowhere);
+	return alone || nowhere ? 1 : 0;
+}
+
+static int print_job(void *ctx, const fzn_rpc_job_t *j) {
+	char what[2 * sizeof j->what + 1], kind[2 * sizeof j->kind + 1], unit[2 * sizeof j->unit + 1];
+	(*(size_t *)ctx)++;
+	printf("%-10s ", fzn_rpc_tty_escape(j->kind, strlen(j->kind), kind, sizeof kind));
+	fzn_rpc_tty_escape(j->unit, strlen(j->unit), unit, sizeof unit);
+	if (j->total)
+		printf("%llu of %llu %s", (unsigned long long)j->done, (unsigned long long)j->total, unit);
+	else
+		printf("%llu %s", (unsigned long long)j->done, unit);
+	printf("  %s\n", fzn_rpc_tty_escape(j->what, strlen(j->what), what, sizeof what));
+	return 1;
+}
+
+/* A HOST'S LONG WORK, sec 2205: only a window asked for it, and the server keeping everybody's
+ * photographs has none. */
+static int host_named(const char *cmd, const char *said, uint8_t key[32]);
+static int do_job_list(const char *of) {
+	uint8_t host[32];
+	size_t n = 0;
+	if (of && !host_named("job-list", of, host)) return 1;
+	const int rc = fzn_rpc_jobs(&g_call, of ? host : NULL, print_job, &n);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!n) printf("nothing that takes long is running\n");
+	return 0;
+}
+
 static int do_library_list(const char *kind) {
 	static fzn_rpc_library_list_all_t all;
 	size_t listed = 0;
@@ -5933,9 +5992,22 @@ static int do_blob_remove(const cli_opts_t *o) {
 		say("blob-remove requires --root HEX (64 hex chars)\n");
 		return 2;
 	}
+	/* WHO ELSE HAS IT, sec 2205: the last copy went as any other, and nothing said so. Asked
+	 * before it goes; one not in the catalogue, or a node that keeps none, is removed as before. */
+	uint8_t others[1][8];
+	size_t n = 0, total = 0;
+	int here = 0;
+	const int known = fzn_rpc_library_holders(&g_call, root, others, 1, &n, &total, &here) == FZN_RPC_OK && total;
+	if (known && total == (here ? 1u : 0u) && !o->force) {
+		say("no other device of yours has this file: removed here it is gone. Give --force to do it\n");
+		return 1;
+	}
 	const int rc = fzn_rpc_file_remove(&g_call, root);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	printf("removed: this host's copy is gone\n");
+	if (known && total > (here ? 1u : 0u))
+		printf("removed: this host's copy is gone; %zu other device(s) of yours have it\n", total - (here ? 1u : 0u));
+	else
+		printf("removed: this host's copy is gone\n");
 	return 0;
 }
 
@@ -10348,6 +10420,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
 	if (strcmp(cmd, "library-list") == 0) return do_library_list(o->kind);
+	if (strcmp(cmd, "library-copies") == 0) return do_library_copies();
+	if (strcmp(cmd, "job-list") == 0) return do_job_list(o->host);
 	if (strcmp(cmd, "music-list") == 0) return do_music_list(o->root);
 	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();
 	if (strcmp(cmd, "library-read-tags") == 0) return do_library_read_tags();

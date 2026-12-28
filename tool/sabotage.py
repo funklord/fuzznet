@@ -5415,6 +5415,20 @@ SABOTAGES = [
 		'the node never says who is out of the estate; live_keep_many c -- sec 2205',
 	),
 	(
+		'blob-remove-only-copy-as-any',
+		'cli/node_cli.c',
+		'if (known && total == (here ? 1u : 0u) && !o->force) {\n',
+		'if (0) {\n',
+		'the server drops the last copy without a word; live_node_cli f -- sec 2205',
+	),
+	(
+		'library-copies-alone-is-well',
+		'cli/node_cli.c',
+		'return alone || nowhere ? 1 : 0;\n',
+		'return 0;\n',
+		'a script on the server takes files with one copy for safe; live_node_cli f -- sec 2205',
+	),
+	(
 		'file-put-waits-out-the-minute',
 		'node/daemon.c',
 		'\tnews_round_due = 1;\n\tcatalog_hushed = 1;\n',
