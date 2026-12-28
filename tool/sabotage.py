@@ -33752,6 +33752,20 @@ SABOTAGES = [
 		"a window minimised is said to be shown; screen_feed_test -- sec 2182",
 	),
 	(
+		"screen-to-another-session",
+		"gui/screen_feed.cpp",
+		"\t\tif (!active && m->was_active)\n",
+		"\t\tif (0)\n",
+		"another person's session has the screen, and this one's is still shown; screen_feed_test -- sec 2182",
+	),
+	(
+		"screen-never-active",
+		"gui/screen_feed.cpp",
+		"\t\tif (!active && m->was_active)\n",
+		"\t\tif (!active)\n",
+		"where logind calls no session active, no screen can be shown; screen_feed_test -- sec 2182",
+	),
+	(
 		"screen-tile-any-size",
 		"gui/call_screen.cpp",
 		"\tif (!size.isValid() || size.width() > (int)FZN_SCREEN_TILE_W || size.height() > (int)FZN_SCREEN_TILE_H)\n",

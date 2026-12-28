@@ -110164,6 +110164,8 @@ manifest.
 
 - the desktop's screen saver on D-Bus (the freedesktop name, GNOME, Cinnamon, MATE, Xfce) and
   logind's LockedHint;
+- logind's Active, which is false once another person's session has the screen: that ends it too. Only
+  where it was true since the showing began, as a session that logind never calls active was not left;
 - Trinity's, which speaks neither: `dcop kdesktop KScreensaverIface isBlanked`, its desktop's own
   command, run only where that desktop runs, one at a time, let go of after 4 s;
 - on X11, a window over all the others that covers a screen and that no window manager has. So

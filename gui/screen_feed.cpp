@@ -264,6 +264,7 @@ struct fzn_screen_feed::impl {
 	unsigned x11 = 0;
 	bool in_part = false;
 #endif
+	bool was_active = false; /* the person's session had the screen, this showing */
 };
 
 fzn_screen_feed::fzn_screen_feed(QObject *owner, each_t each, stopped_t stopped) : m(new impl)
@@ -462,6 +463,7 @@ void fzn_screen_feed::stop()
 	if (m->asking)
 		*m->asking = false;
 	m->asking.reset();
+	m->was_active = false;
 	/* LET GO OF, not waited for: it goes when it has ended. */
 	if (m->trinity)
 		m->trinity->kill();
@@ -575,7 +577,7 @@ static const struct {
 	{ "org.xfce.ScreenSaver", "/org/xfce/ScreenSaver", "org.xfce.ScreenSaver" },
 };
 
-static void ask_locked(const QDBusConnection &bus, QDBusMessage call, std::function<void(bool)> told)
+static void ask_whether(const QDBusConnection &bus, QDBusMessage call, std::function<void(bool)> told)
 {
 	if (!bus.isConnected())
 		return;
@@ -751,14 +753,28 @@ void fzn_screen_feed::look_at_lock()
 	};
 
 	for (const auto &s : savers)
-		ask_locked(QDBusConnection::sessionBus(),
+		ask_whether(QDBusConnection::sessionBus(),
 		           QDBusMessage::createMethodCall(QLatin1String(s.service), QLatin1String(s.path),
 		                                          QLatin1String(s.interface), QStringLiteral("GetActive")),
 		           told);
-	QDBusMessage hint = QDBusMessage::createMethodCall(
-	        QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1/session/auto"),
-	        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-	hint << QStringLiteral("org.freedesktop.login1.Session") << QStringLiteral("LockedHint");
-	ask_locked(QDBusConnection::systemBus(), hint, told);
+	const auto of_session = [](const char *property) {
+		QDBusMessage call = QDBusMessage::createMethodCall(
+		        QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1/session/auto"),
+		        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+		call << QStringLiteral("org.freedesktop.login1.Session") << QLatin1String(property);
+		return call;
+	};
+	ask_whether(QDBusConnection::systemBus(), of_session("LockedHint"), told);
+	/* ANOTHER PERSON'S SESSION HAS THE SCREEN: the one who chose is not
+	 * there. Only where theirs had it since: one that logind never calls
+	 * active is not one that was left. */
+	ask_whether(QDBusConnection::systemBus(), of_session("Active"), [this, asking](bool active) {
+		if (!*asking)
+			return;
+		if (!active && m->was_active)
+			ended(QObject::tr("Another session has the screen, and it is shown no more."));
+		else
+			m->was_active = active;
+	});
 #endif
 }

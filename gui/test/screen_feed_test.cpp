@@ -24,6 +24,7 @@
 #ifdef FZN_DBUS_ON
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusVariant>
 #include <QDBusVirtualObject>
 #endif
 
@@ -302,6 +303,23 @@ static int capture(void)
 }
 
 #ifdef FZN_DBUS_ON
+/* THE TEST AS logind, for its own session's two words. */
+class sessions : public QDBusVirtualObject {
+public:
+	bool active = true, locked = false;
+	int asked = 0;
+	QString introspect(const QString &) const override { return QString(); }
+	bool handleMessage(const QDBusMessage &m, const QDBusConnection &c) override
+	{
+		const QString what = m.arguments().value(1).toString();
+
+		if (m.member() != QLatin1String("Get") || m.arguments().value(0).toString() != "org.freedesktop.login1.Session")
+			return false;
+		asked += what == "Active";
+		return c.send(m.createReply(QVariant::fromValue(QDBusVariant(what == "Active" ? active : locked))));
+	}
+};
+
 /* THE TEST AS THE SCREEN SAVER. */
 class saver : public QDBusVirtualObject {
 public:
@@ -341,6 +359,8 @@ int main(int argc, char **argv)
 			address = bus.readLine().trimmed();
 	}
 	qputenv("DBUS_SESSION_BUS_ADDRESS", address.isEmpty() ? QByteArray("disabled:") : address);
+	/* THE SYSTEM'S BUS IS THAT ONE TOO, with a logind of the test's own. */
+	qputenv("DBUS_SYSTEM_BUS_ADDRESS", address.isEmpty() ? QByteArray("disabled:") : address);
 	QApplication app(argc, argv);
 
 	{
@@ -371,6 +391,25 @@ int main(int argc, char **argv)
 		      "the screen locked, it is still shown");
 		/* AN ANSWER LATE, to a showing that ended, ends no other. */
 		s.on = false;
+		/* AND logind: another session that has the screen, where this one had
+		 * it; not one it never called active. */
+		sessions l;
+		CHECK(mine.registerVirtualObject("/org/freedesktop/login1/session/auto", &l)
+		              && mine.registerService("org.freedesktop.login1"),
+		      "fixture: a logind on the bus");
+		stopped = false;
+		CHECK(feed.start(fzn_screen_feed::choices()[0]) && until(6000, [&]() { return l.asked >= 2; }) && !stopped,
+		      "a session that has the screen is not asked each second, or ended it");
+		l.active = false;
+		CHECK(until(5000, [&]() { return stopped; }) && !feed.running() && feed.why().contains("Another session"),
+		      "another session has the screen, and it is still shown");
+		stopped = false;
+		CHECK(feed.start(fzn_screen_feed::choices()[0]) && !until(3500, [&]() { return stopped; }),
+		      "a session that logind never called active cannot show its screen");
+		l.locked = true;
+		CHECK(until(5000, [&]() { return stopped; }) && feed.why().contains("locked"), "locked as logind says, it is still shown");
+		l.locked = false;
+		l.active = true;
 		stopped = false;
 		CHECK(feed.start(fzn_screen_feed::choices()[0]), "fixture: shown again");
 		CHECK(until(2500, [&]() { return stopped; }) == false && feed.running(), "unlocked again, it cannot be shown");
