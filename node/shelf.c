@@ -32,6 +32,7 @@ typedef struct fzn_node_shelf_ram {
 	uint64_t length;
 	uint64_t leaves;
 	int own; /* sealed here: no peer has it to send again */
+	int asked; /* a fetch waits on a peer for more of it, sec 2193 */
 	uint8_t present[FZN_NOTE_TEXT_PRESENT_LEN];
 	fzn_spool_ops_t ops;
 	size_t size;
@@ -237,7 +238,7 @@ static int ram_shed_one(fzn_node_shelf_t *shelf)
 	ram_t *r, *before = NULL;
 
 	for (r = shelf->ram; r; before = r, r = r->newer)
-		if (!r->own) {
+		if (!r->own && !r->asked) {
 			ram_drop(shelf, before, r);
 			shelf->ram_dropped++;
 			return 1;
@@ -785,7 +786,7 @@ fzn_node_shelf_err_t fzn_node_shelf_collect(fzn_node_shelf_t *shelf, fzn_node_sh
 			continue;
 		/* A TEXT ASKED FOR is kept though no note names it yet: the note
 		 * naming it is what made the want. */
-		if (wanted(shelf, root) || keep(keep_ctx, root)) {
+		if (wanted(shelf, root) || memcmp(shelf->asking, root, FZN_BLOB_HASH_LEN) == 0 || keep(keep_ctx, root)) {
 			(*kept)++;
 			continue;
 		}
@@ -883,7 +884,7 @@ size_t fzn_node_shelf_flush(fzn_node_shelf_t *shelf)
 
 		next = r->newer;
 		/* A TEXT PART WAY THROUGH ARRIVING stays, as it would not be held on disk. */
-		if (!ram_hold(r, &h) || !fzn_spool_complete(&h.spool)) {
+		if (r->asked || !ram_hold(r, &h) || !fzn_spool_complete(&h.spool)) {
 			before = r;
 			continue;
 		}
@@ -1082,7 +1083,7 @@ static int open_to_receive(fzn_node_shelf_t *shelf, held_t *h,
 			return 0;
 		/* THE RULE BELOW, FOR A TEXT BEGUN IN RAM: a last leaf proved its length,
 		 * and a length that proved nothing is begun again at the new one. */
-		if (fzn_spool_has(&h->spool, r->leaves - 1u)) {
+		if (r->asked || fzn_spool_has(&h->spool, r->leaves - 1u)) {
 			*err = FZN_NODE_SHELF_ERR_MALFORMED;
 			return 0;
 		}
@@ -1192,7 +1193,15 @@ static fzn_node_shelf_err_t fetch_with(fzn_node_shelf_t *shelf,
 		return FZN_NODE_SHELF_ERR_MALFORMED;
 	if (open_to_receive(shelf, &h, root, length, &err) == HELD_ALREADY || err != FZN_NODE_SHELF_OK)
 		return err;
+	/* HELD WHILE IT IS ASKED FOR, sec 2193: others are answered in the ask, and what
+	 * they bring -- a text put, one pushed, a trash emptied -- lets go of texts. */
+	if (h.ram)
+		h.ram->asked = 1;
+	memcpy(shelf->asking, root, FZN_BLOB_HASH_LEN);
 	err = fetch_spans(shelf, &h, root, ask, ask_ctx, span);
+	memset(shelf->asking, 0, FZN_BLOB_HASH_LEN);
+	if (h.ram)
+		h.ram->asked = 0;
 	if (held_checkpoint(&h) != FZN_SPOOL_OK
 	    && err == FZN_NODE_SHELF_OK)
 		err = FZN_NODE_SHELF_ERR_STORE;

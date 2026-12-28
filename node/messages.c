@@ -1807,6 +1807,10 @@ fzn_messages_err_t fzn_node_messages_settle(fzn_node_messages_t *nm,
 {
 	static fzn_message_t page[FZN_MESSAGES_PAGE_MAX];
 	static uint8_t item[FZN_MESSAGES_ITEM_MAX];
+	/* ITS OWN LIST, sec 2193: a verb answered while a member is asked lists the
+	 * conversations into `buckets`, and may move it. */
+	static fzn_bucket_t *listed;
+	static size_t listed_room;
 	size_t n = 0, b, count, i, k, len;
 	uint64_t at;
 	fzn_messages_err_t err;
@@ -1816,12 +1820,12 @@ fzn_messages_err_t fzn_node_messages_settle(fzn_node_messages_t *nm,
 		memset(tally, 0, sizeof(*tally));
 	if (!nm || (!members && n_members) || !tally)
 		return FZN_MESSAGES_ERR_MALFORMED;
-	if (!conversations_listed(nm, &n))
+	if (fzn_buckets_list_all(&nm->buckets, FZN_BUCKETS_MESSAGES, &listed, &listed_room, &n) != FZN_BUCKETS_OK)
 		return FZN_MESSAGES_ERR_BACKEND;
 	for (b = 0; b < n; b++) {
-		const uint8_t *contact = buckets[b].subject;
+		const uint8_t *contact = listed[b].subject;
 
-		if (b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
+		if (b > 0 && memcmp(listed[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
 			continue;
 		/* FILED HERE, NOT YET SETTLED: the host that took a contact's line
 		 * is the one that settles it. */

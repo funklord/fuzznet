@@ -3889,6 +3889,62 @@ static void test_a_line_settles_once_every_keeping_device_holds_it(void)
 
 }
 
+/* A CLIENT ANSWERED WHILE A MEMBER IS ASKED, sec 2193: it writes in a conversation listed
+ * before the others, reads the list, and lets the line asked about go: it settles all the same, as its
+ * writer is to offer it no more. */
+static unsigned asked_of_b;
+
+static int a_clients_meanwhile(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
+                               size_t reply_cap, size_t *reply_len)
+{
+	uint8_t first[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN];
+	char line[160], from[2u * FZN_PUBKEY_LEN + 1u];
+	size_t i;
+
+	if (!asked_of_b++) {
+		for (i = 0; i < 40u; i++) {
+			memset(first, 0x00, sizeof(first));
+			first[31] = (uint8_t)(i + 1u);
+			memset(id, 0x40 + (int)i, sizeof(id));
+			(void)fzn_messages_write(&A.nm.m, first, FZN_MESSAGE_OUT, id, 5000u + i, "first", 5u);
+		}
+		(void)verb(&A, FZN_ORIGIN_SAME_USER, "list message newest");
+		CHECK(replied("ok"), "fixture: the client reads its list");
+		for (i = 0; i < FZN_PUBKEY_LEN; i++)
+			(void)snprintf(from + 2u * i, 3u, "%02x", X[i]);
+		(void)snprintf(line, sizeof(line), "remove message %s here in b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", from);
+		(void)verb(&A, FZN_ORIGIN_SAME_USER, line);
+		CHECK(replied("ok"), "fixture: the client lets the line go");
+	}
+	return over(ctx, request, request_len, reply, reply_cap, reply_len);
+}
+
+static void test_settling_while_a_client_is_answered(void)
+{
+	link_t a_to_b = { &B, &A, 0 };
+	fzn_node_messages_member_t member = { B.pub, a_clients_meanwhile, &a_to_b };
+	uint8_t id[FZN_MESSAGE_ID_LEN], last[FZN_PUBKEY_LEN];
+	size_t found = 0;
+
+	setup();
+	b_keeps = 0;
+	B.nm.keeps = b_keeps_none;
+	asked_of_b = 0;
+	memset(last, 0xfe, sizeof(last));
+	memset(id, 0xb1, sizeof(id));
+	CHECK(memcmp(X, last, sizeof(last)) < 0 && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, 1u, "one", 3u) == FZN_MESSAGES_OK,
+	      "fixture: a line from a contact");
+	memset(id, 0xb2, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, last, FZN_MESSAGE_IN, id, 2u, "two", 3u) == FZN_MESSAGES_OK,
+	      "fixture: one from another, listed after");
+	CHECK(fzn_node_messages_settle(&A.nm, &member, 1u, 16u, &st) == FZN_MESSAGES_OK && st.weighed == 2u,
+	      "a conversation was passed over as a client had the list read again meanwhile");
+	CHECK(st.settled == 2u && state_of_line(&A, last, 0xb2, FZN_MESSAGE_IN, &found) == FZN_MESSAGE_SETTLED,
+	      "each is settled, the one let go while it was asked about too");
+	b_keeps = 1;
+	B.nm.keeps = NULL;
+}
+
 static void test_a_holds_question_is_exact(void)
 {
 	uint8_t req[FZN_NODE_MESSAGES_HOLDS_LEN + 1u], out[64];
@@ -4786,6 +4842,7 @@ int main(void)
 	test_another_devices_line_is_its_own_to_send();
 	test_which_hosts_keep_messages();
 	test_a_line_settles_once_every_keeping_device_holds_it();
+	test_settling_while_a_client_is_answered();
 	test_a_line_is_taken_over_from_a_writer_gone();
 	test_a_holds_question_is_exact();
 	test_seventy_devices();

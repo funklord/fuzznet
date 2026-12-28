@@ -987,6 +987,69 @@ static void *refusing_alloc(size_t len)
 	return NULL;
 }
 
+/* OTHERS ARE ANSWERED WHILE A PEER IS ASKED, sec 2193: each ask of a fetch into `into`
+ * first has it told what a client or a peer may bring meanwhile -- memory wanted, a
+ * trash emptied, the same text said to have another length. */
+static struct {
+	fzn_node_shelf_t *into;
+	peer_t *from;
+	const fzn_note_blob_ref_t *ref;
+	size_t let_go;
+	int kept_length;
+	const char *disk; /* takes writes again as the first is asked, the text pushed whole */
+} meanwhile;
+
+static int keep_all_but(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	return memcmp(ctx, root, FZN_BLOB_HASH_LEN) != 0;
+}
+
+static int ask_meanwhile(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
+                         size_t reply_cap, size_t *reply_len)
+{
+	const size_t held = meanwhile.into->ram_texts;
+	const uint8_t data[4] = { 0 };
+	size_t kept = 0, removed = 0;
+	int complete = 0;
+
+	(void)ctx;
+	if (meanwhile.disk) {
+		static uint8_t span[FZN_NODE_SHELF_REPLY_MAX];
+		size_t len = 0;
+		uint64_t first = 0, count = 0;
+
+		while (!complete
+		       && fzn_node_shelf_data_at(meanwhile.from->shelf, meanwhile.ref->root, first, span, sizeof(span), &len, &count)
+		                  == FZN_NODE_SHELF_OK
+		       && fzn_node_shelf_place(meanwhile.into, meanwhile.ref->root, meanwhile.ref->length, span, len, &complete)
+		                  == FZN_NODE_SHELF_OK)
+			first += count;
+		CHECK(complete && chmod(meanwhile.disk, 0700) == 0, "fixture: pushed whole, and the disk takes writes");
+		meanwhile.disk = NULL;
+	}
+	(void)fzn_node_shelf_shed(meanwhile.into);
+	(void)fzn_node_shelf_flush(meanwhile.into);
+	meanwhile.kept_length &= fzn_node_shelf_place(meanwhile.into, meanwhile.ref->root, meanwhile.ref->length - 1u, data,
+	                                              sizeof(data), &complete)
+	                         != FZN_NODE_SHELF_OK;
+	(void)fzn_node_shelf_collect(meanwhile.into, keep_all_but, (void *)(uintptr_t)meanwhile.ref->root, &kept, &removed);
+	meanwhile.let_go += removed + (held > meanwhile.into->ram_texts ? held - meanwhile.into->ram_texts : 0u);
+	/* GONE, and the fetch would write where it was. */
+	if (meanwhile.let_go)
+		return 0;
+	return ask(meanwhile.from, request, request_len, reply, reply_cap, reply_len);
+}
+
+static fzn_node_shelf_err_t fetch_meanwhile(fzn_node_shelf_t *into, peer_t *from, const fzn_note_blob_ref_t *ref)
+{
+	meanwhile.into = into;
+	meanwhile.from = from;
+	meanwhile.ref = ref;
+	meanwhile.let_go = 0;
+	meanwhile.kept_length = 1;
+	return fzn_node_shelf_fetch(into, ref->root, ref->length, ask_meanwhile, NULL);
+}
+
 static void test_a_disk_that_will_not_write(void)
 {
 	peer_t honest = { &A, 0, 0, 0, 0, 0 };
@@ -1061,6 +1124,17 @@ static void test_a_disk_that_will_not_write(void)
 	      "with no memory to be had, it is refused too");
 	D.alloc = NULL;
 
+	/* WHAT IS BEING ASKED FOR STAYS, sec 2193, in RAM and on a disk. */
+	CHECK(fetch_meanwhile(&D, &honest, &big) == FZN_NODE_SHELF_OK && !meanwhile.let_go && meanwhile.kept_length
+	              && fzn_node_shelf_open(&D, &big, out, sizeof(out), &len, &terr) == FZN_NODE_SHELF_OK
+	              && len == big.length && memcmp(out, text_b, big.length) == 0,
+	      "a text in RAM was let go, or given another length, while a peer was asked for the rest of it");
+	CHECK(fzn_node_shelf_shed(&D) == 1u, "and once it is here it can go as another's");
+	CHECK(fetch_meanwhile(&E, &honest, &big) == FZN_NODE_SHELF_OK && !meanwhile.let_go
+	              && fzn_node_shelf_open(&E, &big, out, sizeof(out), &len, &terr) == FZN_NODE_SHELF_OK
+	              && len == big.length && memcmp(out, text_b, big.length) == 0,
+	      "a text on the disk was collected while a peer was asked for the rest of it");
+
 	/* SHED: only what can be had again. */
 	CHECK(fzn_node_shelf_fetch(&D, big.root, big.length, ask, &honest) == FZN_NODE_SHELF_OK
 	              && D.ram_texts == 3u,
@@ -1099,6 +1173,14 @@ static void test_a_disk_that_will_not_write(void)
 	      "and the second");
 	file_of(dir_d, ref.root, ".bits", path, sizeof(path));
 	CHECK(exists(path), "by the sidecar a disk's text has");
+
+	/* NOR TO THE DISK FROM UNDER A FETCH, sec 2193: pushed whole as it is asked for, and
+	 * the disk back. */
+	CHECK(chmod(dir_d, 0500) == 0, "the disk stops again");
+	meanwhile.disk = dir_d;
+	CHECK(fetch_meanwhile(&again, &honest, &big) == FZN_NODE_SHELF_OK && !meanwhile.let_go,
+	      "a text pushed whole while it was asked for left RAM for the disk under the fetch");
+	CHECK(fzn_node_shelf_flush(&again) == 1u && again.ram_texts == 0u, "it goes there once the fetch is over");
 
 	/* A SHELF OPENED WHERE ITS DIRECTORY COULD NOT BE MADE. */
 	CHECK(chmod(top, 0500) == 0, "the parent stops taking writes");

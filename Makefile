@@ -9881,6 +9881,8 @@ else
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_late_lines.py $(FUZZNETD)
 	@# LINES LET GO AND CONVERSATIONS CLEARED, on every device, secs 2158 and 2159.
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_letgo.py $(BUILD_DIR)/faults/fuzznetd
+	@# THIS HOST'S OWN WINDOWS ANSWERED while its other devices are silent, sec 2193.
+	@TMPDIR=/dev/shm timeout 330 python3 tool/live_local_waits.py $(BUILD_DIR)/faults/fuzznetd
 	@# LINES KEPT past a clear, a rule and a device, sec 2185.
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_kept.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_later.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

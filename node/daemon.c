@@ -4235,10 +4235,17 @@ static void said_refusal(const char *host, const uint8_t *reply, size_t reply_le
  * asked in turn answers its peers' while it waits (sec 720). */
 static fzn_node_state_t *answering;
 /* AND LOCAL CLIENTS TOO, while a step that holds nothing a local verb
- * touches waits in turn (sec 727): set around reconciliation and the
- * introductions, which keep their state in buffers and tables of their own
- * that no local verb reloads. */
+ * touches waits in turn (sec 727): set around every step of the loop that asks
+ * a peer in turn, each keeping its state in buffers and tables of its own that
+ * no local verb reloads (sec 2193). A STEP ADDED WITHOUT IT holds every window
+ * of this host's for 3 s an ask, twice for each device just gone silent. */
 static int answering_local;
+#define ANSWERING_LOCAL(call)                                                                  \
+	do {                                                                                   \
+		answering_local = 1;                                                           \
+		call;                                                                          \
+		answering_local = 0;                                                           \
+	} while (0)
 /* SET WHILE A STEP WAITS IN TURN, sec 835: `fzn_daemon_local` is refused
  * there. */
 static int waiting_in_turn;
@@ -4709,6 +4716,21 @@ static int tick_near(void)
  * as that is no silence of the peer's. Not a client's own call, `wait_whole`. */
 static int wait_cut, wait_whole;
 
+/* WHERE AN ASK IN TURN WAITS for its answer: the caller's socket. On a faults
+ * build with FZN_TUNE_ASKS_UNHEARD every such ask goes unanswered while the
+ * conversations of a round are answered, as where every peer falls silent just as
+ * a step begins: what holds a local client up is measured so (sec 2193). */
+static int ask_fd(const fzn_caller_t *caller)
+{
+	static int quiet[2] = { -1, -1 };
+
+	if (!FZN_TUNE("ASKS_UNHEARD", 0u, 1u))
+		return caller->fd;
+	if (quiet[0] < 0 && pipe(quiet) != 0)
+		return caller->fd;
+	return quiet[0];
+}
+
 static unsigned ask_wait_ms = ASK_WAIT_MS; /* less for the second half of one question */
 static fzn_caller_err_t recv_answering(fzn_caller_t *caller, uint32_t msg,
                                        const uint8_t *request, size_t request_len,
@@ -4762,7 +4784,7 @@ static fzn_caller_err_t recv_answering(fzn_caller_t *caller, uint32_t msg,
 				const int ruled = rule_now.on;
 
 				rule_now.on = 0;
-				heard = !answering || wait_answering(caller->fd, (unsigned)(slice_end - at));
+				heard = !answering || wait_answering(ask_fd(caller), (unsigned)(slice_end - at));
 				rule_now.on = ruled;
 			}
 			waiting_in_turn = 0;
@@ -9923,6 +9945,8 @@ static void rebase_missed(struct pull_target *pulls, size_t npulls, size_t t, ui
 			others[n_witnesses].caller = &pulls[k].caller;
 			others[n_witnesses].now = now;
 			others[n_witnesses].host = pulls[k].host;
+			others[n_witnesses].pt = &pulls[k];
+			others[n_witnesses].missed = 0;
 			witnesses[n_witnesses].ask = quiet ? NULL : peer_ask;
 			witnesses[n_witnesses].ctx = &others[n_witnesses];
 			n_witnesses++;
@@ -11436,7 +11460,7 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
 			say(FZN_ENTRY_WARNING, "journal", "the journal from %s: %s", host,
 			    fzn_exchange_err_str(jt->pull_err));
 		else if (tally->missing)
-			rebase_missed(pulls, npulls, jt->t, now, tally);
+			ANSWERING_LOCAL(rebase_missed(pulls, npulls, jt->t, now, tally));
 		else if (tally->learned || tally->refused || tally->forks)
 			say(tally->forks ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "journal",
 			    "%zu record(s) from %s, %zu refused, %zu stream(s) stopped at a fork",
@@ -19926,6 +19950,7 @@ static void settle_lines(struct pull_target *pulls, size_t npulls)
 				asking[m].caller = &pulls[k].caller;
 				asking[m].now = wall_clock();
 				asking[m].host = pulls[k].host;
+				asking[m].pt = &pulls[k];
 				members[m].ask = peer_ask;
 				members[m].ctx = &asking[m];
 				break;
@@ -74107,7 +74132,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #ifdef FZN_RECORD_STORE_FILE_ON
 					mark_heard(pulls, npulls);
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
-					count_replicas(pulls, npulls, round_now);
+					ANSWERING_LOCAL(count_replicas(pulls, npulls, round_now));
 #endif
 #endif
 					break;
@@ -74157,7 +74182,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				case ROUND_MESSAGES_AFTER:
 #ifdef FZN_RECORD_STORE_FILE_ON
 					messages_give_up();
-					settle_lines(pulls, npulls);
+					ANSWERING_LOCAL(settle_lines(pulls, npulls));
 					/* THE NOTES INDEX FIRST, so the cut sees how far it has
 					 * read: a notes stream is cut no further than its cursor,
 					 * which the round's own index has not moved yet. sec 555. */
@@ -74226,7 +74251,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				case ROUND_RECEIVED_SETTLE_IN_ROUND:
 				case ROUND_SHARES_SETTLE:
 				case ROUND_GROUP_SHARES_SETTLE:
-					shares_settle();
+					ANSWERING_LOCAL(shares_settle());
 					break;
 #ifdef FZN_RECORD_STORE_FILE_ON
 				case ROUND_MESSAGES_ROUND:
@@ -74294,7 +74319,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						history_trim();
 						part[1] = mono_ms() - at, at += part[1];
 #ifdef FZN_SPOOL_FILE_ON
-						fetch_texts(pulls, npulls, round_now);
+						ANSWERING_LOCAL(fetch_texts(pulls, npulls, round_now));
 						part[2] = mono_ms() - at, at += part[2];
 						/* EVERY WANTED FILE, each round: the pump begins the
 						 * next when none is out (sec 694). */
@@ -74398,11 +74423,11 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* A TEXT JUST ASKED FOR is fetched now, not at the next
 				 * round. sec 424. */
 				if (shelf.fresh)
-					fetch_texts(pulls, npulls, now);
+					ANSWERING_LOCAL(fetch_texts(pulls, npulls, now));
 				else if (own_texts.on || n_share_texts)
-					texts_more();
+					ANSWERING_LOCAL(texts_more());
 				else
-					history_texts(pulls, npulls, now);
+					ANSWERING_LOCAL(history_texts(pulls, npulls, now));
 				if (files.fresh)
 					fetch_files(pulls, npulls, now);
 #endif

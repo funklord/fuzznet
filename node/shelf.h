@@ -118,6 +118,8 @@ typedef struct fzn_node_shelf {
 	int fresh;
 	/* Where the scrub left off, sec 452: the root it checked last. */
 	uint8_t scrub_after[FZN_BLOB_HASH_LEN];
+	/* THE TEXT A FETCH IS ASKING FOR, sec 2193, all zero for none. */
+	uint8_t asking[FZN_BLOB_HASH_LEN];
 	/* TEXTS THE DISK WOULD NOT TAKE, sec 919, oldest first. */
 	struct fzn_node_shelf_ram *ram, *ram_newest;
 	size_t ram_texts, ram_bytes, ram_budget;

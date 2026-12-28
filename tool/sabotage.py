@@ -17099,14 +17099,14 @@ SABOTAGES = [
 	(
 		"shelf-collect-asks-what-is-kept",
 		"node/shelf.c",
-		"\t\tif (wanted(shelf, root) || keep(keep_ctx, root)) {",
+		"\t\tif (wanted(shelf, root) || memcmp(shelf->asking, root, FZN_BLOB_HASH_LEN) == 0 || keep(keep_ctx, root)) {",
 		"\t\tif (wanted(shelf, root)) {",
 		"collecting removes the text of a note this node still holds -- sec 443",
 	),
 	(
 		"shelf-collect-keeps-what-is-wanted",
 		"node/shelf.c",
-		"\t\tif (wanted(shelf, root) || keep(keep_ctx, root)) {",
+		"\t\tif (wanted(shelf, root) || memcmp(shelf->asking, root, FZN_BLOB_HASH_LEN) == 0 || keep(keep_ctx, root)) {",
 		"\t\tif (keep(keep_ctx, root)) {",
 		"a text part way through its fetch is removed under it -- sec 443",
 	),
@@ -30762,7 +30762,7 @@ SABOTAGES = [
 	(
 		"shelf-sheds-its-own",
 		"node/shelf.c",
-		"\t\tif (!r->own) {\n",
+		"\t\tif (!r->own && !r->asked) {\n",
 		"\t\tif (1) {\n",
 		"a text sealed here has no other copy, and a budget gives it up as though a peer had it -- sec 919",
 	),
@@ -30783,8 +30783,8 @@ SABOTAGES = [
 	(
 		"shelf-flush-a-part",
 		"node/shelf.c",
-		"\t\tif (!ram_hold(r, &h) || !fzn_spool_complete(&h.spool)) {\n",
-		"\t\tif (!ram_hold(r, &h)) {\n",
+		"\t\tif (r->asked || !ram_hold(r, &h) || !fzn_spool_complete(&h.spool)) {\n",
+		"\t\tif (r->asked || !ram_hold(r, &h)) {\n",
 		"part of a text is written as held, its sidecar saying which leaves it has not -- sec 919",
 	),
 	(
@@ -30911,7 +30911,7 @@ SABOTAGES = [
 	(
 		"texts-stop-at-a-batch",
 		"node/daemon.c",
-		"\t\t\t\telse if (own_texts.on || n_share_texts)\n\t\t\t\t\ttexts_more();\n",
+		"\t\t\t\telse if (own_texts.on || n_share_texts)\n\t\t\t\t\tANSWERING_LOCAL(texts_more());\n",
 		"",
 		"a tree's texts come 16 a round, and a share is hours from being readable; "
 		"live_many_shared and live_many_notes only, as a batch is the loop's -- sec 944",
@@ -46757,6 +46757,48 @@ SABOTAGES = [
 		"\tif (who != m_shared_who)\n\t\tm_shared->clear();\n",
 		"",
 		"what one contact may fetch stands under the next until it is read -- sec 2202",
+	),
+	(
+		"waits-hold-local-clients",
+		"node/daemon.c",
+		"\t\tanswering_local = 1;                                                           \\\n",
+		"\t\tanswering_local = 0;                                                           \\\n",
+		"a round's waits on silent devices hold every window of this host's, 18 s at once; live_local_waits.py a -- sec 2193",
+	),
+	(
+		"settle-list-is-the-clients",
+		"node/messages.c",
+		"\tstatic fzn_bucket_t *listed;\n\tstatic size_t listed_room;\n",
+		"#define listed buckets\n#define listed_room buckets_room\n",
+		"a client answered while a line is settled moves the list the pass walks; node messages_test -- sec 2193",
+	),
+	(
+		"shelf-asked-for-is-shed",
+		"node/shelf.c",
+		"\t\tif (!r->own && !r->asked) {\n",
+		"\t\tif (!r->own) {\n",
+		"memory wanted while a text is fetched frees it under the fetch; shelf_test -- sec 2193",
+	),
+	(
+		"shelf-asked-for-is-flushed",
+		"node/shelf.c",
+		"\t\tif (r->asked || !ram_hold(r, &h)",
+		"\t\tif (!ram_hold(r, &h)",
+		"a text pushed whole while it is fetched is freed under the fetch as the disk comes back; shelf_test -- sec 2193",
+	),
+	(
+		"shelf-asked-for-is-begun-again",
+		"node/shelf.c",
+		"\t\tif (r->asked || fzn_spool_has(",
+		"\t\tif (fzn_spool_has(",
+		"a peer naming another length for a text being fetched has it freed under the fetch; shelf_test -- sec 2193",
+	),
+	(
+		"shelf-asked-for-is-collected",
+		"node/shelf.c",
+		" || memcmp(shelf->asking, root, FZN_BLOB_HASH_LEN) == 0 || keep(",
+		" || keep(",
+		"a trash emptied while an earlier version's text is fetched removes the file it is written to; shelf_test -- sec 2193",
 	),
 ]
 

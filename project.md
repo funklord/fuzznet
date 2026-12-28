@@ -112031,6 +112031,56 @@ wins**: each start then turns it round.
 **Left:** where two programs derive the same value the first is named, and its taking it back takes it
 from both until the other derives it again.
 
+## 2193. A window is answered while its host waits on the others, 2026-12-28 {#windows-answered-in-waits}
+
+    Status:  settled 2026-12-28
+    Decides: local-asks-in-waits
+
+A person clears a conversation just after their laptop closed, and their phone's window says that
+nothing answered: the host was waiting for the laptop. A client gives up after 5 s. A step that asks
+its peers in turn waits 3 s an ask and asks a device twice before it holds it silent, and only
+reconciliation, the introductions and the push of a grant answered local clients meanwhile (secs 727
+and 748). **Every step of the loop that asks a peer in turn does now** (`ANSWERING_LOCAL`).
+
+**Measured,** a root with four devices, each ask in turn unanswered and the rest of a round answered
+(`FZN_TUNE_ASKS_UNHEARD`), `get identity` asked every 50 ms for 75 s, on the ml350 at a load near 130:
+
+| what waited | the longest a client did, before | now |
+|---|---|---|
+| lines weighed for settling (`settle_lines`) | 6.0 s, every round that had one | 0.04 s |
+| notes' texts fetched (`fetch_texts`) | 18.0 s | under 0.1 s |
+
+Settling ends a line's asking at the first device that does not hold it, so it was 6 s however many
+were silent; texts are asked of each device, 6 s each. By their code the same as the second, and not
+measured: the pieces of archived logs, an earlier version's texts, a share's, the bridge over a
+stream cut. With all four devices stopped by a signal between steps instead, six times, no client
+waited: the round's conversations find them silent first. It takes a device going between them and
+the step, which is why it was met once in many runs.
+
+**What a step holds across an ask is its own**, or a client's verb pulls it from under it:
+
+- settling walked the list of conversations every verb reads into; it has its own. A line let go
+  while it is asked about is settled all the same, so its writer stops offering it.
+- a text being fetched is held (`asked`, `asking`): with the disk full it is in memory, and a text
+  put, memory wanted, the disk coming back, or a peer naming another length for it freed it under
+  the fetch. **Peers could do that before this**, being answered in every wait since sec 720.
+- the notes view, which kept a share's pass out in sec 727, is read before the ask and not after it.
+- settling and the bridge's witnesses did not count a device's silence, so the next step waited for
+  it again; they do.
+
+**Still waited for in turn,** by a client of its own asking and up to 3 s: a call of another host's
+procedure that cannot step (sec 2044), a visit's own ask, login1. And a host leaving its estate
+(`apart_tick`): one ask a pass, 3 s, clients answered between.
+
+**Tests:** `tool/live_local_waits.py`: lists, lines written, a conversation cleared and a trash
+emptied while the host waits, each answered in 1.5 s, then all settled and every text there. Node
+`messages_test`: a client writes, lists and lets go while a line is settled. `shelf_test`: a text
+shed, flushed, collected and given another length during its fetch. Sabotage:
+`waits-hold-local-clients`, `settle-list-is-the-clients`, `shelf-asked-for-is-shed`,
+`shelf-asked-for-is-flushed`, `shelf-asked-for-is-begun-again`, `shelf-asked-for-is-collected`.
+
+**Left:** the first day itself is not walked yet.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30
