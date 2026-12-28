@@ -458,6 +458,443 @@ fzn_notes_err_t fzn_notes_import_keep(const uint8_t *json, size_t len, fzn_notes
 	return fn(ctx, &e) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
 }
 
+/* ---- a text file, sec 2195 ------------------------------------------------- */
+
+/* THE LINE AT `*at`, without its end, CR LF's CR included; 0 past the last. */
+static int text_line(const uint8_t *s, size_t len, size_t *at, const uint8_t **l, size_t *n)
+{
+	const uint8_t *end;
+
+	if (*at >= len)
+		return 0;
+	*l = s + *at;
+	end = memchr(*l, '\n', len - *at);
+	*n = end ? (size_t)(end - *l) : len - *at;
+	*at += *n + (end ? 1u : 0u);
+	if (*n && (*l)[*n - 1u] == '\r')
+		(*n)--;
+	return 1;
+}
+
+static int blank(const uint8_t *l, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (l[i] != ' ' && l[i] != '\t')
+			return 0;
+	return 1;
+}
+
+static void trim(const uint8_t **l, size_t *n)
+{
+	while (*n && (**l == ' ' || **l == '\t')) {
+		(*l)++;
+		(*n)--;
+	}
+	while (*n && ((*l)[*n - 1u] == ' ' || (*l)[*n - 1u] == '\t'))
+		(*n)--;
+}
+
+static int starts(const uint8_t *l, size_t n, const char *with)
+{
+	const size_t k = strlen(with);
+
+	return n >= k && memcmp(l, with, k) == 0;
+}
+
+/* `YYYY-MM-DD[ T]HH:MM[:SS[.mmm]]`, read as UTC, in milliseconds; 0 for none. */
+static uint64_t text_time(const uint8_t *v, size_t n)
+{
+	unsigned f[7] = { 0, 1, 1, 0, 0, 0, 0 };
+	size_t i = 0, k;
+	int64_t y, days;
+	unsigned m, doy;
+
+	for (k = 0; k < 7u && i < n; k++) {
+		const size_t most = k == 0 ? 4u : k == 6u ? 3u : 2u;
+		size_t got = 0;
+		unsigned value = 0;
+
+		while (i < n && got < most && v[i] >= '0' && v[i] <= '9') {
+			value = (value * 10u) + (unsigned)(v[i++] - '0');
+			got++;
+		}
+		if (got < (k == 6u ? 1u : most))
+			break;
+		for (; k == 6u && got < 3u; got++)
+			value *= 10u;
+		f[k] = value;
+		if (i < n && (v[i] == '-' || v[i] == ':' || v[i] == 'T' || v[i] == ' ' || v[i] == '.'))
+			i++;
+		else
+			i = k == 5u ? n : i;
+	}
+	if (k < 3u || f[0] < 1970u || !f[1] || f[1] > 12u || !f[2] || f[2] > 31u || f[3] > 23u || f[4] > 59u || f[5] > 60u)
+		return 0;
+	/* DAYS FROM 1970, the year begun in March. */
+	y = (int64_t)f[0] - (f[1] <= 2u);
+	m = f[1] > 2u ? f[1] - 3u : f[1] + 9u;
+	doy = (((153u * m) + 2u) / 5u) + f[2] - 1u;
+	days = (y / 400 * 146097) + ((y % 400) * 365) + ((y % 400) / 4) - ((y % 400) / 100) + (int64_t)doy - 719468;
+	return ((((((uint64_t)days * 24u) + f[3]) * 60u) + f[4]) * 60u + f[5]) * 1000u + f[6];
+}
+
+/* A VALUE OF FRONT MATTER without its quotes, in place of `*l`: a double-quoted
+ * one's `\\` and `\"` and `\n` undone, into `item`. */
+static void text_value(const uint8_t **l, size_t *n)
+{
+	size_t i, used = 0;
+
+	trim(l, n);
+	if (*n < 2u || ((*l)[0] != '"' && (*l)[0] != '\'') || (*l)[*n - 1u] != (*l)[0])
+		return;
+	(*n) -= 2u;
+	(*l)++;
+	if ((*l)[-1] == '\'')
+		return;
+	for (i = 0; i < *n && used < sizeof(item); i++) {
+		if ((*l)[i] == '\\' && i + 1u < *n) {
+			i++;
+			item[used++] = (*l)[i] == 'n' ? '\n' : (*l)[i];
+		} else {
+			item[used++] = (*l)[i];
+		}
+	}
+	*l = item;
+	*n = used;
+}
+
+/* ONE LABEL MORE, unquoted, a `#` before it off. */
+static void text_label(fzn_notes_import_entry_t *e, const uint8_t *l, size_t n, int *over)
+{
+	const uint8_t nul = 0;
+
+	text_value(&l, &n);
+	if (n && l[0] == '#') {
+		l++;
+		n--;
+	}
+	if (!n)
+		return;
+	if (e->labels_len)
+		put(labels, sizeof(labels), &e->labels_len, &nul, 1u, over);
+	put(labels, sizeof(labels), &e->labels_len, l, n, over);
+}
+
+/* FRONT MATTER at the start of `s`, into `e`: how many bytes it is, 0 where there
+ * is none or where it says what no note here holds, which stays in the text. */
+static size_t text_front(const uint8_t *s, size_t len, fzn_notes_import_entry_t *e, int *named, int *over)
+{
+	size_t at = 0, n;
+	const uint8_t *l;
+	int tags = 0, others = 0, titled = 0;
+
+	*named = 0;
+	if (!text_line(s, len, &at, &l, &n) || n != 3u || memcmp(l, "---", 3u) != 0)
+		return 0;
+	while (text_line(s, len, &at, &l, &n)) {
+		const uint8_t *colon, *v;
+		size_t key, v_len;
+
+		if (n == 3u && memcmp(l, "---", 3u) == 0) {
+			*named = titled;
+			return others ? 0u : at;
+		}
+		if (blank(l, n))
+			continue;
+		/* `  - one`, of the tags above it. */
+		if (tags && (l[0] == ' ' || l[0] == '\t' || l[0] == '-')) {
+			trim(&l, &n);
+			if (n && l[0] == '-')
+				text_label(e, l + 1, n - 1u, over);
+			continue;
+		}
+		tags = 0;
+		colon = memchr(l, ':', n);
+		if (!colon) {
+			others = 1;
+			continue;
+		}
+		key = (size_t)(colon - l);
+		v = colon + 1;
+		v_len = n - key - 1u;
+		trim(&v, &v_len);
+		if ((key == 4u && !memcmp(l, "tags", 4u)) || (key == 6u && !memcmp(l, "labels", 6u))) {
+			tags = 1;
+			if (v_len >= 2u && v[0] == '[' && v[v_len - 1u] == ']') {
+				v++;
+				v_len -= 2u;
+			}
+			while (v_len) {
+				const uint8_t *comma = memchr(v, ',', v_len);
+				const size_t one = comma ? (size_t)(comma - v) : v_len;
+
+				text_label(e, v, one, over);
+				v += one + (comma ? 1u : 0u);
+				v_len -= one + (comma ? 1u : 0u);
+			}
+		} else if (key == 7u && !memcmp(l, "created", 7u)) {
+			text_value(&v, &v_len);
+			e->created_at_ms = text_time(v, v_len);
+			others |= !e->created_at_ms;
+		} else if (key == 5u && !memcmp(l, "title", 5u)) {
+			text_value(&v, &v_len);
+			e->title_len = 0;
+			put(title, sizeof(title), &e->title_len, v, v_len, over);
+			titled = 1;
+		} else if (key == 5u && !memcmp(l, "color", 5u)) {
+			unsigned hi = 0, lo = 0;
+
+			text_value(&v, &v_len);
+			if (v_len == 7u && v[0] == '#' && hex4(v, v_len, 1u, &hi) && hex4(v, v_len, 3u, &lo))
+				e->colour = ((((uint32_t)hi << 8) | (lo & 0xffu)) << 8) | 0xffu;
+			else
+				others = 1;
+		} else if ((key == 7u && !memcmp(l, "updated", 7u)) || (key == 8u && !memcmp(l, "modified", 8u))) {
+			; /* the file's own time says it, and a note here keeps none given to it */
+		} else if (key == 6u && !memcmp(l, "pinned", 6u)) {
+			e->flags |= starts(v, v_len, "true") ? FZN_NOTE_FLAG_PINNED : 0u;
+		} else if (key == 8u && !memcmp(l, "archived", 8u)) {
+			e->flags |= starts(v, v_len, "true") ? FZN_NOTE_FLAG_ARCHIVED : 0u;
+		} else {
+			others = 1;
+		}
+	}
+	/* NEVER CLOSED: a line of dashes, not front matter, and nothing read of it. */
+	e->labels_len = 0;
+	e->created_at_ms = 0;
+	e->flags = 0;
+	e->colour = 0;
+	*over = 0;
+	return 0;
+}
+
+/* WHETHER A FILE CALLED `stem` IS HOW A NOTE CALLED `t` IS WRITTEN: letter for
+ * letter, `_` for one no file's name holds, ` (2)` after it where two were called
+ * alike, and cut where a name was too long. */
+static int text_named(const uint8_t *t, size_t n, const uint8_t *stem, size_t k)
+{
+	size_t i, bare = k;
+
+	for (i = 0; i < n && i < k && (t[i] == stem[i] || (stem[i] == '_' && (t[i] < 0x20u || strchr("/\\:*?\"<>|. ", t[i])))); i++)
+		;
+	if (i == k && (k == n || k >= 150u))
+		return 1;
+	if (bare > 4u && stem[bare - 1u] == ')') {
+		bare--;
+		while (bare && stem[bare - 1u] >= '0' && stem[bare - 1u] <= '9')
+			bare--;
+		return bare > 2u && stem[bare - 1u] == '(' && stem[bare - 2u] == ' ' && i == bare - 2u && (i == n || i >= 150u);
+	}
+	return 0;
+}
+
+/* `- [ ] ` or `- [x] `, or the box alone: past it, or 0. */
+static size_t text_box(const uint8_t *l, size_t n, int *ticked)
+{
+	size_t i = 0;
+
+	while (i < n && (l[i] == ' ' || l[i] == '\t'))
+		i++;
+	if (n - i >= 2u && (l[i] == '-' || l[i] == '*' || l[i] == '+') && l[i + 1u] == ' ')
+		i += 2u;
+	if (n - i < 3u || l[i] != '[' || l[i + 2u] != ']' || (l[i + 1u] != ' ' && l[i + 1u] != 'x' && l[i + 1u] != 'X')
+	    || (n - i > 3u && l[i + 3u] != ' '))
+		return 0;
+	*ticked = l[i + 1u] != ' ';
+	return n - i > 3u ? i + 4u : i + 3u;
+}
+
+/* THE PICTURE `l` NAMES from `*at` on, `![x](name)` or `![[name]]`, `%20` and its
+ * like undone: its length in `out`, `*at` past it, and `*whole` where it is the
+ * whole line; 0 for none. */
+static size_t text_picture(const uint8_t *l, size_t n, size_t *at, uint8_t *out, size_t cap, int *whole)
+{
+	size_t i, from = *at;
+
+	for (i = from; i + 3u < n; i++) {
+		size_t open, close, used = 0, k;
+		int wiki;
+
+		if (l[i] != '!' || l[i + 1u] != '[')
+			continue;
+		wiki = l[i + 2u] == '[';
+		for (open = i + 2u; !wiki && open + 1u < n && !(l[open] == ']' && l[open + 1u] == '('); open++)
+			;
+		open += wiki ? 1u : 2u;
+		for (close = open; close < n && l[close] != (wiki ? ']' : ')') && l[close] != '|'; close++)
+			;
+		if (close >= n)
+			continue;
+		for (k = open; k < close && used < cap; k++) {
+			unsigned v = 0;
+
+			if (l[k] == '%' && k + 2u < close) {
+				static const char HEX[] = "0123456789abcdef";
+				const char *hi = strchr(HEX, l[k + 1u] | 0x20), *lo = strchr(HEX, l[k + 2u] | 0x20);
+
+				if (hi && lo && *hi && *lo) {
+					v = (unsigned)((hi - HEX) << 4 | (lo - HEX));
+					k += 2u;
+					out[used++] = (uint8_t)v;
+					continue;
+				}
+			}
+			out[used++] = l[k];
+		}
+		while (close < n && l[close] != (wiki ? ']' : ')'))
+			close++;
+		close += wiki ? 2u : 1u;
+		*whole = blank(l, i) && close <= n && blank(l + close, n - close);
+		*at = close < n ? close : n;
+		if (used && used < cap)
+			return used;
+	}
+	*at = n;
+	return 0;
+}
+
+fzn_notes_err_t fzn_notes_import_text(const uint8_t *data, size_t len, const char *name, uint64_t saved_at_ms,
+                                      fzn_notes_import_fn fn, void *ctx, fzn_notes_import_refused_fn refused,
+                                      void *refused_ctx)
+{
+	fzn_notes_import_entry_t e;
+	const uint8_t *l, *stem = (const uint8_t *)name, nl = '\n', nul = 0;
+	const char *dot = name ? strrchr(name, '.') : NULL;
+	size_t stem_len = dot && dot != name ? (size_t)(dot - name) : name ? strlen(name) : 0u;
+	size_t at, n, i, kept = 0, end = 0;
+	int over = 0, listed = 0, ticked = 0, other = 0, titled = 0;
+	fzn_notes_err_t err;
+
+	if ((!data && len) || !name || !fn)
+		return FZN_NOTES_ERR_MALFORMED;
+	memset(&e, 0, sizeof(e));
+	e.title = title;
+	e.text = text;
+	e.labels = labels;
+	e.files = files;
+	if (len >= 3u && data[0] == 0xefu && data[1] == 0xbbu && data[2] == 0xbfu) {
+		data += 3u;
+		len -= 3u;
+	}
+	if (len && (memchr(data, 0, len) || (len >= 2u && ((data[0] == 0xffu && data[1] == 0xfeu) || (data[0] == 0xfeu && data[1] == 0xffu))))) {
+		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_UNPARSED, stem, stem_len);
+		return FZN_NOTES_OK;
+	}
+	if (len > FZN_NOTE_TEXT_MAX) {
+		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, stem, stem_len);
+		return FZN_NOTES_OK;
+	}
+	/* NOT UTF-8 IS LATIN-1, made UTF-8 before anything of it is read. */
+	if (len && !situ_utf8_valid(data, (uint32_t)len)) {
+		uint8_t *whole = malloc(2u * len);
+
+		if (!whole)
+			return FZN_NOTES_ERR_FULL;
+		for (i = 0, n = 0; i < len; i++)
+			put_utf8(whole, 2u * len, &n, data[i], &over);
+		err = n > FZN_NOTE_TEXT_MAX ? FZN_NOTES_OK
+		                            : fzn_notes_import_text(whole, n, name, saved_at_ms, fn, ctx, refused, refused_ctx);
+		if (n > FZN_NOTE_TEXT_MAX)
+			refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, stem, stem_len);
+		free(whole);
+		return err;
+	}
+	at = text_front(data, len, &e, &titled, &over);
+	if (!titled) {
+		e.title_len = 0;
+		put(title, sizeof(title), &e.title_len, stem, stem_len, &over);
+	}
+	/* THE EMPTY LINE after front matter is its own. */
+	i = at;
+	if (at && text_line(data, len, &i, &l, &n) && blank(l, n))
+		at = i;
+	/* THE FIRST LINE THAT SAYS ANYTHING, where it is the file's own name. */
+	i = at;
+	while (text_line(data, len, &i, &l, &n) && blank(l, n))
+		;
+	if (!titled && n > 2u && i > at && l[0] == '#' && l[1] == ' ') {
+		l += 2;
+		n -= 2u;
+		trim(&l, &n);
+		if (text_named(l, n, stem, stem_len)) {
+			e.title_len = 0;
+			put(title, sizeof(title), &e.title_len, l, n, &over);
+			at = i;
+			if (text_line(data, len, &i, &l, &n) && blank(l, n))
+				at = i;
+		}
+	}
+	for (i = at; text_line(data, len, &i, &l, &n);) {
+		const size_t box = text_box(l, n, &ticked);
+		size_t from = 0;
+		int whole = 0;
+
+		listed |= box != 0u;
+		if (!box && text_picture(l, n, &from, item, sizeof(item), &whole) && whole)
+			continue;
+		other |= !box && !blank(l, n);
+	}
+	e.content_type = listed && !other ? FZN_NOTE_TYPE_LIST : FZN_NOTE_TYPE_NOTE;
+	while (text_line(data, len, &at, &l, &n)) {
+		size_t from = 0, k;
+		int whole = 0, only = 0;
+		const size_t box = e.content_type == FZN_NOTE_TYPE_LIST ? text_box(l, n, &ticked) : 0u;
+
+		if (box) {
+			uint8_t head[3];
+
+			if (n - box > ITEM_CAP) {
+				over = 1;
+				continue;
+			}
+			head[0] = ticked ? FZN_NOTE_ITEM_FLAG_CHECKED : 0u;
+			fzn_put_be16(head + 1, (uint16_t)(n - box));
+			put(text, sizeof(text), &e.text_len, head, 3u, &over);
+			put(text, sizeof(text), &e.text_len, l + box, n - box, &over);
+			continue;
+		}
+		while ((k = text_picture(l, n, &from, item, sizeof(item), &whole)) != 0u) {
+			if (!file_name_ok(item, k))
+				continue; /* a page on the web, or a directory of its own: the text keeps it */
+			/* NAMED TWICE is one file. */
+			for (i = 0; i < e.files_len && !(strlen((const char *)files + i) == k && !memcmp(files + i, item, k));)
+				i += strlen((const char *)files + i) + 1u;
+			if (i < e.files_len) {
+				only |= whole;
+				continue;
+			}
+			e.attachments++;
+			if (e.files_len + k + 2u > sizeof(files))
+				continue;
+			if (e.files_len)
+				put(files, sizeof(files), &e.files_len, &nul, 1u, &over);
+			put(files, sizeof(files), &e.files_len, item, k, &over);
+			files[e.files_len] = 0u;
+			only |= whole;
+		}
+		if (e.content_type == FZN_NOTE_TYPE_LIST)
+			continue;
+		if (kept)
+			put(text, sizeof(text), &e.text_len, &nl, 1u, &over);
+		put(text, sizeof(text), &e.text_len, l, n, &over);
+		kept++;
+		if (!only && !blank(l, n))
+			end = e.text_len;
+	}
+	/* THE PICTURES AFTER THE LAST WORDS come as files, not as lines. */
+	if (e.files_len && e.content_type == FZN_NOTE_TYPE_NOTE)
+		e.text_len = end;
+	if (over) {
+		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, stem, stem_len);
+		return FZN_NOTES_OK;
+	}
+	if (!e.created_at_ms)
+		e.created_at_ms = saved_at_ms;
+	return fn(ctx, &e) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
+}
+
 /* ---- KNotes: iCalendar VJOURNAL ---------------------------------------- */
 
 /* A logical line, unfolded: room for an escaped text at the bound. Read
@@ -1157,6 +1594,12 @@ static uint64_t held_key_of(uint16_t type, const uint8_t *name, size_t name_len,
 	return key_mix(key_mix(h, "b", 1u), body, body_len);
 }
 
+/* A note known by its time and its title: the title, its time being asked first. */
+static uint64_t dated_key_of(const uint8_t *name, size_t name_len)
+{
+	return key_mix(key_mix(14695981039346656037ull, "d", 1u), name, name_len);
+}
+
 static struct held_key *held_slot(const uint8_t id[FZN_TREE_ID_LEN])
 {
 	uint64_t h;
@@ -1201,7 +1644,8 @@ static int imported_before(fzn_notes_import_run_t *run,
 	const fzn_notes_view_t *view = run->author->view;
 	struct revision in, held;
 	const int fields = by_fields(e->content_type);
-	const uint64_t want = fields ? held_key_of(e->content_type, e->title, e->title_len, e->text, e->text_len) : 0u;
+	const uint64_t want = fields ? held_key_of(e->content_type, e->title, e->title_len, e->text, e->text_len)
+	                             : dated_key_of(e->title, e->title_len);
 	size_t i;
 	int unknown = 0;
 
@@ -1212,7 +1656,7 @@ static int imported_before(fzn_notes_import_run_t *run,
 
 	if (fzn_notes_view_load(run->author->store, run->author->view) != FZN_NOTES_OK)
 		return 0;
-	if (fields && !run->keyed) {
+	if (!run->keyed) {
 		held_run++;
 		run->keyed = 1;
 	}
@@ -1229,6 +1673,15 @@ static int imported_before(fzn_notes_import_run_t *run,
 		if (fields) {
 			if (view->nodes[i].content_type != e->content_type)
 				continue;
+		} else if (fzn_note_meta_open(view->nodes[i].content_type, view->nodes[i].content, view->nodes[i].content_len,
+		                              &meta) != FZN_NOTE_OK
+		           || meta.created_at_ms != e->created_at_ms) {
+			continue;
+		}
+		/* A DATED ENTRY TOO, sec 2195, by its title among those of its time: a
+		 * folder of files copied in one go is thousands of one second, and each
+		 * was read against every one before it. */
+		if (fields || !by_fields(view->nodes[i].content_type)) {
 			if (held_room()) {
 				k = held_slot(view->nodes[i].id);
 				if (k->state && k->run != held_run) {
@@ -1260,8 +1713,9 @@ static int imported_before(fzn_notes_import_run_t *run,
 				if (!k->state)
 					held_used++;
 				memcpy(k->id, view->nodes[i].id, FZN_TREE_ID_LEN);
-				k->key = held_key_of(view->nodes[i].content_type, note.title, note.title_len, note.text,
-				                     note.text_len);
+				k->key = fields ? held_key_of(view->nodes[i].content_type, note.title, note.title_len, note.text,
+				                              note.text_len)
+				                : dated_key_of(note.title, note.title_len);
 				k->content = content;
 				k->run = held_run;
 				k->state = 1;
@@ -1410,6 +1864,10 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 	note.labels_len = e->labels_len;
 	note.colour = e->colour;
 	note.flags = e->flags;
+	if (run->place && !run->place(run->place_ctx, run->folder)) {
+		fzn_notes_import_refuse(run, FZN_NOTES_IMPORT_FAILED, e->title, e->title_len);
+		return 0;
+	}
 	err = fzn_notes_create_dated(run->author, run->folder, e->content_type, &note,
 	                             e->created_at_ms, run->now_ms, id);
 	if (err != FZN_NOTES_OK) {

@@ -111,6 +111,26 @@ fzn_notes_err_t fzn_notes_import_keep(const uint8_t *json, size_t len, fzn_notes
                                       void *refused_ctx);
 
 /*
+ * A NOTE AS A TEXT FILE, sec 2195: Markdown or plain, what most programs that
+ * keep notes write and the only thing some can. `name` is the file's, without
+ * its directory; its stem is the title. `saved_at_ms` is when the file was last
+ * changed, its creation time where it says none.
+ *
+ * A file that opens with front matter (`---`, lines of `key: value`, `---`) of
+ * `created`, `tags` or `labels`, `pinned` and `archived` alone has them read and
+ * taken off; one with any other key keeps the whole of it as text, and its tags
+ * are read all the same. A first line `# TITLE` that is the file's own name is
+ * the title and taken off. One of nothing but `- [ ]` and `- [x]` lines is a
+ * list. A picture named in it (`![x](name)`, `![[name]]`) in the same directory
+ * comes with it, as a Keep note's does; the lines at the end that only name one
+ * are taken off. Bytes that are not UTF-8 are read as Latin-1; UTF-16, and a
+ * file with a NUL in it, is refused as UNPARSED. An empty file is an empty note.
+ */
+fzn_notes_err_t fzn_notes_import_text(const uint8_t *data, size_t len, const char *name, uint64_t saved_at_ms,
+                                      fzn_notes_import_fn fn, void *ctx, fzn_notes_import_refused_fn refused,
+                                      void *refused_ctx);
+
+/*
  * A KNotes calendar: every VJOURNAL in it. SUMMARY is the title, DESCRIPTION
  * the text, CREATED the creation time. Folded lines are unfolded first, which
  * is not optional: iCalendar wraps at 75 octets, and a parser skipping it
@@ -223,6 +243,11 @@ typedef struct fzn_notes_import_run {
 	size_t (*files)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t id[FZN_TREE_ID_LEN],
 	                int held);
 	void *files_ctx;
+	/* WHERE THE NEXT NEW NOTE GOES, asked just before it is made and written over
+	 * `folder`: 0 where there is nowhere, which refuses it. NULL, `folder` as it
+	 * is. sec 2195. */
+	int (*place)(void *ctx, uint8_t folder[FZN_TREE_ID_LEN]);
+	void *place_ctx;
 	/* AN ENTRY WHOSE FILES ARE LARGE IS A PAGE'S ONLY ONE, sec 2179: with
 	 * `entry_bounded`, one that would set aside more than `entry_max` bytes is
 	 * left to a page of its own, `heavy` while it is taken -- so a host may

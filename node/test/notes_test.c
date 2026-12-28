@@ -4379,7 +4379,7 @@ static void test_import(void)
 	snprintf(f_photo, sizeof(f_photo), "%s/photo.jpg", dir);
 	snprintf(f_big, sizeof(f_big), "%s.big.json", dir);
 	snprintf(f_ics, sizeof(f_ics), "%s.ics", dir);
-	snprintf(f_txt, sizeof(f_txt), "%s.txt", dir);
+	snprintf(f_txt, sizeof(f_txt), "%s.dat", dir);
 	snprintf(f_tea, sizeof(f_tea), "%s.tea.json", dir);
 	CHECK(made && put_file(f_milk, milk, sizeof(milk) - 1u)
 	              && put_file(f_eggs, eggs, sizeof(eggs) - 1u) && put_file(f_junk, "nope", 4u)
@@ -4443,6 +4443,48 @@ static void test_import(void)
 		      "and so does Takeout");
 		CHECK(unlink(one) == 0 && rmdir(keep) == 0 && rmdir(take) == 0 && rmdir(top) == 0,
 		      "cleanup: the archive");
+	}
+
+	/* A FOLDER OF TEXT FILES, sec 2195, and one in it: a note each, the inner
+	 * a folder here, made once however often it is read, and none for one with
+	 * no note in it; a link and another service's JSON below left alone. */
+	{
+		char top[112], in[128], bare[128], f[5][160], into[65], inner[65] = "";
+
+		snprintf(top, sizeof(top), "%s.vault", dir);
+		snprintf(in, sizeof(in), "%s/Food", top);
+		snprintf(bare, sizeof(bare), "%s/Pictures", top);
+		snprintf(f[0], sizeof(f[0]), "%s/hut.md", top);
+		snprintf(f[1], sizeof(f[1]), "%s/soup.txt", in);
+		snprintf(f[2], sizeof(f[2]), "%s/plugin.json", in);
+		snprintf(f[3], sizeof(f[3]), "%s/link.md", in);
+		snprintf(f[4], sizeof(f[4]), "%s/a.jpg", bare);
+		CHECK(mkdir(top, 0700) == 0 && mkdir(in, 0700) == 0 && mkdir(bare, 0700) == 0 && put_file(f[0], "key under the stone", 19u)
+		              && put_file(f[1], "beans", 5u) && put_file(f[2], "{}", 2u) && symlink(f[0], f[3]) == 0
+		              && put_file(f[4], "jpeg", 4u),
+		      "fixture: a folder of notes as another program keeps them");
+		CHECK(ask("add folder top Vault") == FZN_REPLY_OK, "fixture: a folder for them");
+		take_id(into);
+		snprintf(line, sizeof(line), "add import %s %s", into, top);
+		CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 0 1 0 0 0 0 ", 16u) && has("link.md"),
+		      "a folder of text files is not a note each, or a link in it was followed unsaid");
+		CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "0 2 0 1 ", 8u), "read again, its notes are not known");
+		snprintf(line, sizeof(line), "list note %s", into);
+		CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0", 3u) && has(",hut") && has(",Food") && !has("Pictures"),
+		      "the inner folder was made twice, or an empty one was");
+		{
+			const char *at = strstr(detail_of(), ",Food"), *start = at;
+
+			while (start && start > detail_of() && start[-1] != ' ')
+				start--;
+			if (start)
+				(void)snprintf(inner, sizeof(inner), "%.64s", start);
+		}
+		snprintf(line, sizeof(line), "list note %s", inner);
+		CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "1 0", 3u) && has(",soup"), "the inner folder does not hold its note");
+		for (size_t k = 0; k < 5u; k++)
+			CHECK(unlink(f[k]) == 0, "cleanup: a file of the folder");
+		CHECK(rmdir(in) == 0 && rmdir(bare) == 0 && rmdir(top) == 0, "cleanup: the folder");
 	}
 
 	/* WITH FILES BESIDE IT, sec 985: imported, and counted ATTACHED. */

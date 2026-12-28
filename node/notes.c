@@ -4201,10 +4201,36 @@ static void import_vcf_file(fzn_notes_import_run_t *run, const char *path, const
 	free(vcf);
 }
 
+/* A NOTE AS A TEXT FILE, sec 2195, by its name: nothing in it says so. */
+static int text_name(const char *name)
+{
+	const char *dot = strrchr(name, '.');
+
+	return dot && dot != name && (!strcasecmp(dot, ".md") || !strcasecmp(dot, ".markdown") || !strcasecmp(dot, ".txt"));
+}
+
+/* ITS TIME is the file's last change, where the note says none. */
+static void import_text_file(fzn_notes_import_run_t *run, const char *path, const char *name)
+{
+	size_t len = 0;
+	int too_big = 0;
+	struct stat st;
+	uint8_t *data = slurp(path, FZN_NOTE_TEXT_MAX, &len, &too_big);
+
+	if (!data) {
+		fzn_notes_import_refuse(run, too_big ? FZN_NOTES_IMPORT_TOO_LONG : FZN_NOTES_IMPORT_UNPARSED,
+		                        (const uint8_t *)name, strlen(name));
+		return;
+	}
+	(void)fzn_notes_import_text(data, len, name, stat(path, &st) == 0 ? (uint64_t)st.st_mtime * 1000u : 0u,
+	                            fzn_notes_import_take, run, fzn_notes_import_refuse, run);
+	free(data);
+}
+
 /* WHAT A DIRECTORY'S IMPORT READS, and the order: bytes, not the locale's. */
 static int importable(const struct dirent *e)
 {
-	return ends_with(e->d_name, ".json") || ends_with(e->d_name, ".ics") || ends_with(e->d_name, ".vcf")
+	return text_name(e->d_name) || ends_with(e->d_name, ".json") || ends_with(e->d_name, ".ics") || ends_with(e->d_name, ".vcf")
 	       || ends_with(e->d_name, ".eml") || ends_with(e->d_name, ".mbox");
 }
 
@@ -4344,8 +4370,8 @@ static size_t beside_bring(void *ctx, const fzn_notes_import_entry_t *e, const u
 	return left;
 }
 
-/* `add import PARENT PATH`: a KNotes `.ics`, a Keep note's `.json`, or a
- * Takeout directory of them, into the folder PARENT. sec 440. The node reads
+/* `add import PARENT PATH`: a KNotes `.ics`, a Keep note's `.json`, a note as
+ * `.md` or `.txt` (sec 2195), or a directory of them, into the folder PARENT. sec 440. The node reads
  * PATH as itself, which is why the verb needs its own user. Answers
  * `IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED NEXT` and the
  * refused notes' titles; PENDING counts the refused that import again once
@@ -4372,6 +4398,154 @@ static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_
 	hex_of(id, MAIL_READ_ID, member);
 	(void)fzn_node_records_list_change(n->records, (const uint8_t *)MAIL_READ_LIST, strlen(MAIL_READ_LIST),
 	                                   (const uint8_t *)member, sizeof(member), 1, NULL, 0u);
+}
+
+/* THE FOLDERS OF AN IMPORTED DIRECTORY, sec 2195: a directory in it is a folder
+ * here, found by its name under its parent or made when the first note goes in,
+ * so that nothing is made for notes that are here already. */
+#define IMPORT_DEEP 16
+struct import_place {
+	fzn_node_notes_t *n;
+	fzn_notes_import_run_t *run;
+	uint8_t id[IMPORT_DEEP + 1][FZN_TREE_ID_LEN]; /* the first is the one imported into */
+	const char *name[IMPORT_DEEP + 1];
+	int depth, known;
+};
+
+static int import_place(void *ctx, uint8_t folder[FZN_TREE_ID_LEN])
+{
+	struct import_place *at = ctx;
+	const fzn_notes_view_t *v = at->run->author->view;
+
+	while (at->known < at->depth) {
+		const uint8_t *parent = at->id[at->known];
+		const char *name = at->name[at->known + 1];
+		size_t len = strlen(name), i;
+
+		if (len > FZN_NOTE_TITLE_MAX)
+			for (len = FZN_NOTE_TITLE_MAX; len && ((uint8_t)name[len] & 0xc0u) == 0x80u; len--)
+				;
+		if (fzn_notes_view_load(&at->n->store, at->run->author->view) != FZN_NOTES_OK)
+			return 0;
+		for (i = 0; i < v->count; i++) {
+			fzn_note_meta_t meta;
+			fzn_note_t note;
+
+			if (v->nodes[i].content_type == FZN_NOTE_TYPE_FOLDER
+			    && memcmp(v->nodes[i].parent, parent, FZN_TREE_ID_LEN) == 0
+			    && fzn_note_meta_open(v->nodes[i].content_type, v->nodes[i].content, v->nodes[i].content_len, &meta)
+			               == FZN_NOTE_OK
+			    && !(meta.flags & FZN_NOTE_FLAG_TRASHED)
+			    && read_note(at->n, &at->n->store, &v->nodes[i], &meta, &note) == FZN_NOTES_OK && note.title_len == len
+			    && memcmp(note.title, name, len) == 0)
+				break;
+		}
+		if (i < v->count) {
+			memcpy(at->id[at->known + 1], v->nodes[i].id, FZN_TREE_ID_LEN);
+		} else {
+			fzn_note_t note;
+
+			memset(&note, 0, sizeof(note));
+			note.title = (const uint8_t *)name;
+			note.title_len = len;
+			if (fzn_notes_create(at->run->author, parent, FZN_NOTE_TYPE_FOLDER, &note, at->run->now_ms,
+			                     at->id[at->known + 1])
+			    != FZN_NOTES_OK)
+				return 0;
+		}
+		at->known++;
+	}
+	memcpy(folder, at->id[at->depth], FZN_TREE_ID_LEN);
+	return 1;
+}
+
+static int below(const struct dirent *e)
+{
+	return e->d_name[0] != '.';
+}
+
+/* A DIRECTORY: every `.json` at its top is a Keep note, and a `.md` or `.txt`, an
+ * `.ics`, a `.vcf` and mail are read wherever they are; anything else in it --
+ * attachments, the HTML twin of each note -- is no note and is left alone. IN
+ * ORDER OF NAME, sec 885: readdir's is the filesystem's hash, and an export reads
+ * the same on every host. Its own files first, then what is below, never through
+ * a link nor into a directory whose name begins with a dot. 0 where it could not
+ * be read. */
+static int import_directory(fzn_node_notes_t *n, fzn_notes_import_run_t *run, struct import_place *place,
+                            struct beside *beside, const char *path)
+{
+	struct dirent **entries = NULL;
+	int count = scandir(path, &entries, importable, by_name), i, keep = 0;
+	char file[1024];
+	struct stat st;
+
+	if (count < 0)
+		return 0;
+	for (i = 0; i < count; i++)
+		keep |= ends_with(entries[i]->d_name, ".json");
+	beside->dir = path;
+	for (i = 0; i < count; i++) {
+		const char *name = entries[i]->d_name;
+		const int k = snprintf(file, sizeof(file), "%s/%s", path, name);
+
+		/* NOT A NOTE: another service's JSON below the top, and Takeout's
+		 * list of labels beside Keep's own. */
+		if ((place->depth && ends_with(name, ".json")) || (keep && !strcmp(name, "Labels.txt"))) {
+			free(entries[i]);
+			continue;
+		}
+		/* PAST THE PAGE, the rest is the next request's; BEFORE IT, a
+		 * Keep note is one entry whatever it holds, so it is counted
+		 * and not read (sec 991). A calendar is read, its entries
+		 * being its own. */
+		if (run->stopped || run->waiting) {
+			free(entries[i]);
+			continue;
+		}
+		if (run->seen < run->from && !ends_with(name, ".ics") && !ends_with(name, ".vcf") && !ends_with(name, ".mbox")) {
+			run->seen++;
+			free(entries[i]);
+			continue;
+		}
+		if (k < 0 || (size_t)k >= sizeof(file) || lstat(file, &st) != 0 || (place->depth && !S_ISREG(st.st_mode)))
+			fzn_notes_import_refuse(run, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)name, strlen(name));
+		else if (ends_with(name, ".ics"))
+			import_ics_file(run, file, name);
+		else if (ends_with(name, ".vcf"))
+			import_vcf_file(run, file, name);
+		else if (ends_with(name, ".eml") || ends_with(name, ".mbox"))
+			import_mail_file(n, run, file, name);
+		else if (text_name(name))
+			import_text_file(run, file, name);
+		else
+			import_keep_file(run, file, name);
+		free(entries[i]);
+	}
+	free(entries);
+	entries = NULL;
+	count = scandir(path, &entries, below, by_name);
+	for (i = 0; i < count; i++) {
+		const int k = snprintf(file, sizeof(file), "%s/%s", path, entries[i]->d_name);
+
+		if (!run->stopped && !run->waiting && k > 0 && (size_t)k < sizeof(file) && lstat(file, &st) == 0
+		    && S_ISDIR(st.st_mode)) {
+			if (place->depth == IMPORT_DEEP) {
+				/* NAMED, NOT PASSED OVER. */
+				fzn_notes_import_refuse(run, FZN_NOTES_IMPORT_FAILED, (const uint8_t *)entries[i]->d_name,
+				                        strlen(entries[i]->d_name));
+			} else {
+				place->depth++;
+				place->name[place->depth] = entries[i]->d_name;
+				(void)import_directory(n, run, place, beside, file);
+				place->depth--;
+				if (place->known > place->depth)
+					place->known = place->depth;
+			}
+		}
+		free(entries[i]);
+	}
+	free(entries);
+	return 1;
 }
 
 /* A PAGE OF AN IMPORT, sec 991: into FOLDER from entry FROM, the export at
@@ -4465,49 +4639,24 @@ static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, cons
 		}
 	}
 	if (S_ISDIR(st.st_mode)) {
-		/* A TAKEOUT: every `.json` in the directory is one note, and an
-		 * `.ics` a KNotes calendar; anything else in it -- attachments, the
-		 * HTML twin of each note -- is not a note and is left alone. IN
-		 * ORDER OF NAME, sec 885: readdir's is the filesystem's hash, and an
-		 * export reads the same on every host. */
-		struct dirent **entries = NULL;
-		int count = scandir(path, &entries, importable, by_name), i;
+		struct import_place place;
 
-		if (count < 0)
+		memset(&place, 0, sizeof(place));
+		place.n = n;
+		place.run = run;
+		memcpy(place.id[0], run->folder, FZN_TREE_ID_LEN);
+		run->place = import_place;
+		run->place_ctx = &place;
+		k = import_directory(n, run, &place, &beside, path);
+		run->place = NULL;
+		if (!k)
 			return say(reply, cap, FZN_REPLY_ERROR, "cannot read that directory");
-		for (i = 0; i < count; i++) {
-			const char *name = entries[i]->d_name;
-			char file[1024];
+	} else if (text_name(path) && (!sniffed || ends_with(path, ".md"))) {
+		const char *base = strrchr(path, '/');
 
-			/* PAST THE PAGE, the rest is the next request's; BEFORE IT, a
-			 * Keep note is one entry whatever it holds, so it is counted
-			 * and not read (sec 991). A calendar is read, its entries
-			 * being its own. */
-			if (run->stopped || run->waiting) {
-				free(entries[i]);
-				continue;
-			}
-			if (run->seen < run->from && !ends_with(name, ".ics") && !ends_with(name, ".vcf")
-			    && !ends_with(name, ".mbox")) {
-				run->seen++;
-				free(entries[i]);
-				continue;
-			}
-			k = snprintf(file, sizeof(file), "%s/%s", path, name);
-			if (k < 0 || (size_t)k >= sizeof(file))
-				fzn_notes_import_refuse(run, FZN_NOTES_IMPORT_UNPARSED, (const uint8_t *)name,
-				                        strlen(name));
-			else if (ends_with(name, ".ics"))
-				import_ics_file(run, file, name);
-			else if (ends_with(name, ".vcf"))
-				import_vcf_file(run, file, name);
-			else if (ends_with(name, ".eml") || ends_with(name, ".mbox"))
-				import_mail_file(n, run, file, name);
-			else
-				import_keep_file(run, file, name);
-			free(entries[i]);
-		}
-		free(entries);
+		(void)snprintf(within, sizeof(within), "%.*s", base ? (int)(base - path) : 0, path);
+		beside.dir = within;
+		import_text_file(run, path, base ? base + 1 : path);
 	} else if (sniffed == 'i' || (!sniffed && ends_with(path, ".ics"))) {
 		size_t len = 0;
 		int too_big = 0;
@@ -4538,7 +4687,7 @@ static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, cons
 		import_keep_file(run, path, base ? base + 1 : path);
 	} else {
 		return say(reply, cap, FZN_REPLY_MALFORMED,
-		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
+		           "a note as .md or .txt, a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a directory of them");
 	}
 	if (run->waiting)
 		return say(reply, cap, FZN_REPLY_ERROR, "its files are being taken in; ask again");

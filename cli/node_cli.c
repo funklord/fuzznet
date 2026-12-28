@@ -1259,7 +1259,7 @@ static void print_inbox_timestamp(uint64_t stime, uint64_t rtime) {
  * notes in the hundreds of thousands). */
 #define IMPORT_DIR_SCAN_MAX 4000000
 
-enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3, IMPORT_CALENDAR = 4, IMPORT_MAIL = 5 };
+enum { IMPORT_UNREADABLE = -1, IMPORT_UNKNOWN = 0, IMPORT_KEEP = 1, IMPORT_KNOTES = 2, IMPORT_VCARD = 3, IMPORT_CALENDAR = 4, IMPORT_MAIL = 5, IMPORT_TEXT = 6 };
 
 /*
  * What one export file is, from its first bytes: the node reads and imports
@@ -1302,10 +1302,41 @@ static int has_ext(const char *name, const char *ext) {
 	return n > e && strcmp(name + n - e, ext) == 0;
 }
 
+/* A NOTE AS A TEXT FILE, sec 2195, by its name: nothing in it says so. */
+static int is_text_note(const char *name) {
+	const char *dot = strrchr(name, '.');
+	return dot && dot != name && (!strcasecmp(dot, ".md") || !strcasecmp(dot, ".markdown") || !strcasecmp(dot, ".txt"));
+}
+
+/* WHETHER ANYTHING UNDER `dir` is what the node reads below an export's top. */
+static int something_below(const char *dir, int depth, size_t *scanned) {
+	struct dirent *ent;
+	int found = 0;
+	DIR *d = depth < 16 ? opendir(dir) : NULL;
+
+	if (!d) return 0;
+	while (!found && *scanned < IMPORT_DIR_SCAN_MAX && (ent = readdir(d)) != NULL) {
+		char full[1024];
+		struct stat st;
+
+		++*scanned;
+		if (ent->d_name[0] == '.' || (size_t)snprintf(full, sizeof full, "%s/%s", dir, ent->d_name) >= sizeof full
+		    || lstat(full, &st) != 0)
+			continue;
+		found = S_ISDIR(st.st_mode)
+		                ? something_below(full, depth + 1, scanned)
+		                : S_ISREG(st.st_mode)
+		                          && (is_text_note(ent->d_name) || has_ext(ent->d_name, ".ics") || has_ext(ent->d_name, ".vcf")
+		                              || has_ext(ent->d_name, ".eml") || has_ext(ent->d_name, ".mbox"));
+	}
+	closedir(d);
+	return found;
+}
+
 /* Every export file in `dir`. Returns non-zero only if the directory itself
  * could not be read. */
 static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int *saw_vcard, int *saw_mail,
-                            size_t *skipped) {
+                            int *saw_text, size_t *skipped) {
 	size_t scanned = 0;
 	struct dirent *ent;
 	DIR *d = opendir(dir);
@@ -1318,6 +1349,10 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int
 
 		if (++scanned > IMPORT_DIR_SCAN_MAX) break;
 		if (ent->d_name[0] == '.') continue;
+		if (is_text_note(ent->d_name)) {
+			*saw_text |= strcmp(ent->d_name, "Labels.txt") != 0; /* Takeout's own */
+			continue;
+		}
 		if (!has_ext(ent->d_name, ".json") && !has_ext(ent->d_name, ".ics") && !has_ext(ent->d_name, ".vcf")
 		    && !has_ext(ent->d_name, ".eml") && !has_ext(ent->d_name, ".mbox"))
 			continue;
@@ -1583,7 +1618,8 @@ static int do_notes_import(const char *path, const char *label) {
 	uint8_t root[32];
 	const char *title;
 	size_t skipped = 0;
-	int saw_keep = 0, saw_knotes = 0, saw_vcard = 0, saw_mail = 0, is_dir;
+	int saw_keep = 0, saw_knotes = 0, saw_vcard = 0, saw_mail = 0, saw_text = 0, is_dir;
+	static char named[256];
 
 	if (!path) {
 		say("notes-import requires --file PATH\n");
@@ -1596,7 +1632,7 @@ static int do_notes_import(const char *path, const char *label) {
 	is_dir = S_ISDIR(st.st_mode);
 
 	if (is_dir) {
-		if (import_directory(path, &saw_keep, &saw_knotes, &saw_vcard, &saw_mail, &skipped) != 0) {
+		if (import_directory(path, &saw_keep, &saw_knotes, &saw_vcard, &saw_mail, &saw_text, &skipped) != 0) {
 			say("could not read the directory %s\n", path);
 			return 1;
 		}
@@ -1604,23 +1640,30 @@ static int do_notes_import(const char *path, const char *label) {
 		 * this looked for them in the folder itself and called it empty. */
 		static const char *const DEEPER[] = {"Keep", "Takeout/Keep"};
 		static char deeper[1024];
-		for (size_t i = 0; !saw_keep && !saw_knotes && !saw_vcard && !saw_mail && i < 2; i++) {
+		for (size_t i = 0; !saw_keep && !saw_knotes && !saw_vcard && !saw_mail && !saw_text && i < 2; i++) {
 			const int n = snprintf(deeper, sizeof deeper, "%s/%s", path, DEEPER[i]);
 			if (n > 0 && (size_t)n < sizeof deeper && stat(deeper, &st) == 0 && S_ISDIR(st.st_mode)
-			    && import_directory(deeper, &saw_keep, &saw_knotes, &saw_vcard, &saw_mail, &skipped) == 0
+			    && import_directory(deeper, &saw_keep, &saw_knotes, &saw_vcard, &saw_mail, &saw_text, &skipped) == 0
 			    && saw_keep)
 				path = deeper;
 		}
+		if (!saw_keep && !saw_knotes && !saw_vcard && !saw_mail && !saw_text) {
+			size_t scanned = 0;
+			saw_text = something_below(path, 0, &scanned);
+		}
 	} else {
-		switch (sniff_one_file(path)) {
+		int what = sniff_one_file(path);
+		if (is_text_note(path) && (what == IMPORT_UNKNOWN || has_ext(path, ".md"))) what = IMPORT_TEXT;
+		switch (what) {
 			case IMPORT_KEEP: saw_keep = 1; break;
 			case IMPORT_KNOTES: saw_knotes = 1; break;
 			case IMPORT_VCARD: saw_vcard = 1; break;
 			case IMPORT_CALENDAR: saw_knotes = 2; break;
 			case IMPORT_MAIL: saw_mail = 1; break;
+			case IMPORT_TEXT: saw_text = 1; break;
 			case IMPORT_UNKNOWN:
 				say(
-				        "%s is not a Keep note (JSON), a KNotes calendar (VJOURNAL), an "
+				        "%s is not a note (.md, .txt, Keep's JSON), a KNotes calendar (VJOURNAL), an "
 				        "address book (vCard) or mail (.eml, mbox)\n",
 				        path);
 				return 1;
@@ -1634,6 +1677,12 @@ static int do_notes_import(const char *path, const char *label) {
 	/* Named for what was actually found, not for what was hoped for. */
 	if (label) {
 		title = label;
+	} else if (saw_text) {
+		/* A FOLDER OF NOTES KEEPS ITS NAME. */
+		char whole[4096];
+		const char *base = is_dir && realpath(path, whole) ? strrchr(whole, '/') : NULL;
+		snprintf(named, sizeof named, "%.250s", base && base[1] ? base + 1 : "Imported notes");
+		title = named;
 	} else if (saw_mail && !saw_keep && !saw_knotes && !saw_vcard) {
 		title = "Mail";
 	} else if (saw_vcard && !saw_keep && !saw_knotes) {
@@ -1648,9 +1697,9 @@ static int do_notes_import(const char *path, const char *label) {
 		title = "Imported from Keep";
 	}
 
-	if (!saw_keep && !saw_knotes && !saw_vcard && !saw_mail) {
+	if (!saw_keep && !saw_knotes && !saw_vcard && !saw_mail && !saw_text) {
 		if (is_dir) {
-			printf("nothing to import: %s holds no Keep notes (.json), KNotes calendars "
+			printf("nothing to import: %s holds no notes (.md, .txt, Keep's .json), calendars "
 			       "(.ics), address books (.vcf) or mail (.eml, .mbox)\n",
 			       path);
 		} else {

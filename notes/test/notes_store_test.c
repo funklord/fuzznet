@@ -1604,6 +1604,60 @@ static void test_import_parsing(void)
 {
 	size_t i, n;
 
+	/* ---- A TEXT FILE, sec 2195 */
+	{
+		static const struct {
+			const char *data, *name;
+			uint16_t type;
+			const char *title, *text;
+			size_t labels, files;
+			uint64_t created;
+		} T[] = {
+			{ "warm socks\n\nmap\n", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "warm socks\n\nmap", 0, 0, 5000 },
+			{ "# Packing\n\nsocks", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "socks", 0, 0, 5000 },
+			{ "# Another\n\nsocks", "Packing.md", FZN_NOTE_TYPE_NOTE, "Packing", "# Another\n\nsocks", 0, 0, 5000 },
+			{ "\xef\xbb\xbf- [ ] milk\r\n- [x] eggs\r\n", "shop.txt", FZN_NOTE_TYPE_LIST, "shop",
+			  NULL, 0, 0, 5000 },
+			{ "for Sunday\n- [ ] milk\n", "shop.md", FZN_NOTE_TYPE_NOTE, "shop", "for Sunday\n- [ ] milk", 0, 0, 5000 },
+			{ "---\ntitle: \"Soup: \\\"red\\\"\"\ncreated: 2023-11-14T22:13:20.123Z\ntags:\n  - home\n  - \"#food\"\npinned: true\n---\n\nbeans\n",
+			  "Soup_ _red_.md", FZN_NOTE_TYPE_NOTE, "Soup: \"red\"", "beans", 9, 0, 1700000000123u },
+			{ "---\ntags: [a, b]\naliases: x\n---\nbeans", "s.md", FZN_NOTE_TYPE_NOTE, "s",
+			  "---\ntags: [a, b]\naliases: x\n---\nbeans", 3, 0, 5000 },
+			{ "---\nnot front matter", "s.md", FZN_NOTE_TYPE_NOTE, "s", "---\nnot front matter", 0, 0, 5000 },
+			{ "the hut\n\n![](a%20b.jpg)\n![[c.png]]\n![](https://x.example/y.png)\n", "hut.md", FZN_NOTE_TYPE_NOTE, "hut",
+			  "the hut\n\n![](a%20b.jpg)\n![[c.png]]\n![](https://x.example/y.png)", 0, 2, 5000 },
+			{ "the hut\n\n![](a%20b.jpg)\n", "hut.md", FZN_NOTE_TYPE_NOTE, "hut", "the hut", 0, 1, 5000 },
+			{ "caf\xe9", "l.txt", FZN_NOTE_TYPE_NOTE, "l", "caf\xc3\xa9", 0, 0, 5000 },
+			{ "", "empty.md", FZN_NOTE_TYPE_NOTE, "empty", "", 0, 0, 5000 },
+		};
+
+		for (i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
+			reset_collect();
+			const fzn_notes_err_t e = fzn_notes_import_text((const uint8_t *)T[i].data, strlen(T[i].data), T[i].name, 5000u,
+			                                                collect, NULL, note_refusal, NULL);
+			const int well = e == FZN_NOTES_OK && got_count == 1u && got[0].type == T[i].type
+			                 && is(got[0].title, got[0].title_len, T[i].title)
+			                 && (!T[i].text || is(got[0].text, got[0].text_len, T[i].text)) && got[0].labels_len == T[i].labels
+			                 && got[0].attachments == T[i].files && got[0].created == T[i].created;
+
+			CHECK(well, "a note that is a text file was not read as it stands");
+			if (!well)
+				fprintf(stderr, "    %zu: type %u title [%.*s] text [%.*s] labels %zu files %zu at %llu\n", i, got[0].type,
+				        (int)got[0].title_len, (const char *)got[0].title, (int)got[0].text_len, (const char *)got[0].text,
+				        got[0].labels_len, got[0].attachments, (unsigned long long)got[0].created);
+		}
+		reset_collect();
+		(void)fzn_notes_import_text((const uint8_t *)"- [ ] milk\n- [x] eggs", 21u, "shop.txt", 5000u, collect, NULL, note_refusal, NULL);
+		CHECK(got[0].text_len == 14u && !memcmp(got[0].text, "\0\0\4milk\1\0\4eggs", 14u), "a list's items and ticks are not its own");
+		reset_collect();
+		(void)fzn_notes_import_text((const uint8_t *)"h\0i\0", 4u, "wide.txt", 5000u, collect, NULL, note_refusal, NULL);
+		CHECK(!got_count && refusal_count == 1u && refusals[0] == FZN_NOTES_IMPORT_UNPARSED, "a file that is no text was taken as one");
+		memset(big, 'a', FZN_NOTE_TEXT_MAX + 1u);
+		reset_collect();
+		(void)fzn_notes_import_text(big, FZN_NOTE_TEXT_MAX + 1u, "big.txt", 5000u, collect, NULL, note_refusal, NULL);
+		CHECK(!got_count && refusal_count == 1u && refusals[0] == FZN_NOTES_IMPORT_TOO_LONG, "a text longer than a note was cut, or not said");
+	}
+
 	/* ---- Keep */
 	reset_collect();
 	CHECK(keep("{\"color\":\"DEFAULT\",\"isTrashed\":false,\"isPinned\":true,"
