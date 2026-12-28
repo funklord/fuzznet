@@ -331,6 +331,7 @@ private:
 	bool folders_of(const QString &id, QStringList *path, QStringList *titles, QString *why);
 	void reveal_open();
 	QListWidgetItem *row_of(const QString &id) const;
+	int rows_of(const QString &id) const; /* more than one for a note of two versions */
 	/* A note opened where the list already is: a row chosen. */
 	bool open_here(const QString &id, int row = -1);
 	QString parent_id() const;

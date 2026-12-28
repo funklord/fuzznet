@@ -2927,6 +2927,11 @@ void fzn_notebook_view::refresh_note()
 				set_status(tr("This note was changed on two devices at once, and each version "
 				              "is listed. Keep this one to go on with it; the other goes to "
 				              "its history."));
+			else if (r.contested && rows_of(m_open) > 1)
+				/* OPEN WHILE THE OTHER VERSION CAME, sec 2195: no row says
+				 * which of them this is. */
+				set_status(tr("This note was changed on two devices at once, and each version "
+				              "is listed. Press the one to go on with."));
 			else if (r.contested)
 				set_status(QStringLiteral("This note was moved to two folders on two devices, "
 				                          "and is shown in both."));
@@ -3538,6 +3543,15 @@ void fzn_notebook_view::reveal_open()
 }
 
 /* The row of the list shown holding note `id`, or null. */
+int fzn_notebook_view::rows_of(const QString &id) const
+{
+	int i, n = 0;
+
+	for (i = 0; i < m_list->count(); i++)
+		n += m_list->item(i)->data(ROLE_ID).toString() == id;
+	return n;
+}
+
 QListWidgetItem *fzn_notebook_view::row_of(const QString &id) const
 {
 	int i;

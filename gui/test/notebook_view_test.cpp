@@ -3105,7 +3105,20 @@ static void test_contested_and_elsewhere_are_said(void)
 	canned_line = "get note eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 	CHECK(w.open_note(e) && w.status().contains(QStringLiteral("folder is not here")),
 	      "and one whose folder is not here says so");
-	canned_line = canned_reply = NULL;
+	/* A SECOND VERSION COMES WHILE IT IS OPEN, sec 2195: under one folder, not two. */
+	snprintf(got, sizeof(got), "ok %d 0 1 1 %s blob 0 1 1 moved", FZN_NOTE_TYPE_FOLDER,
+	         QStringLiteral("00").repeated(32).toLatin1().constData());
+	canned_line2 = "get note cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+	canned_reply2 = got;
+	CHECK(w.open_note(c), "fixture: the note open");
+	snprintf(listing, sizeof(listing), "ok 2 0 %s,%d,0,1,1,moved, %s,%d,0,1,1,moved,", c.toLatin1().constData(),
+	         FZN_NOTE_TYPE_NOTE, c.toLatin1().constData(), FZN_NOTE_TYPE_NOTE);
+	canned_line = "list note top 0";
+	canned_reply = listing;
+	w.refresh();
+	CHECK(w.status().contains(QStringLiteral("on two devices at once")) && !w.status().contains(QStringLiteral("two folders")),
+	      "a note of two versions in one folder was said to be in two");
+	canned_line = canned_reply = canned_line2 = canned_reply2 = NULL;
 }
 
 /* A REFUSAL SAID WHERE THE PERSON IS LOOKING, sec 990: to the host's notice
