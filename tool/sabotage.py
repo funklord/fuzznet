@@ -43701,8 +43701,8 @@ SABOTAGES = [
 	(
 		"letgo-by-a-lost-device-refused",
 		"messages/messages.c",
-		"\t\tif (m->lost && m->lost(m->lost_ctx, device))\n\t\t\treturn FZN_MESSAGES_ERR_REFUSED;\n\t\tepoch = 0u;\n",
-		"\t\tepoch = 0u;\n",
+		"\t\tif (m->lost && m->lost(m->lost_ctx, device))\n\t\t\treturn FZN_MESSAGES_ERR_REFUSED;\n\t\t/* WHAT IT SAYS BY NUMBER is of",
+		"\t\t/* WHAT IT SAYS BY NUMBER is of",
 		"a deletion by a device marked lost is taken in again as an item, after it was brought back; messages_test -- sec 2158",
 	),
 	(

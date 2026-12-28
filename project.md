@@ -110881,7 +110881,6 @@ contact removed and a group left. Forty-seven sabotage entries, each applied and
 5. **A contact whose clock is wrong** can hold a line, where no other device or contact says otherwise, by as
    much as theirs is behind.
 
-## 2200. A person's ask reaches every device, 2026-12-28 {#past-what-others-hold}
 ## 2200. A device put back goes on past what others hold of it, and a person's ask reaches every device, 2026-12-28 {#past-what-others-hold}
 
 Status:  settled 2026-12-28
