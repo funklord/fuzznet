@@ -122,6 +122,87 @@ static void same_title(void)
 	fzn_test_x11().write(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, {});
 }
 
+/* A WINDOW NOT WHOLE ON THE SCREEN, which Qt cannot read: partly outside it goes
+ * on with what is there and nothing of what lies over it; closed, hidden or
+ * wholly outside it ends, said in words of ours. */
+static void not_whole(void)
+{
+	auto paint = coloured("Paint it", "rgb(20, 200, 30)", QRect(100, 100, 600, 400), Qt::FramelessWindowHint);
+	QImage last;
+	bool stopped = false;
+	fzn_screen_feed feed(qApp, [&](const QImage &i) { last = i; }, [&]() { stopped = true; });
+	const auto of_two = [&](const std::vector<uint32_t> &listed) {
+		fzn_screen_feed::choice it{};
+
+		fzn_test_x11().write(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, listed);
+		(void)until(10000, [&]() {
+			for (const auto &c : fzn_screen_feed::choices())
+				if (c.name == "Paint it")
+					it = c;
+			return it.window;
+		});
+		return it;
+	};
+	const auto shown = [&](const fzn_screen_feed::choice &it) {
+		last = QImage();
+		stopped = false;
+		return feed.start(it) && until(10000, [&]() { return stopped || !last.isNull(); }) && !stopped;
+	};
+	const auto green = [&](int x, int y) {
+		const QRgb p = last.isNull() ? 0 : last.pixel(x, y);
+		return qGreen(p) > 180 && qRed(p) < 80;
+	};
+	const auto one = of_two({ (uint32_t)paint->winId() });
+
+	CHECK(one.window && one.x11 == (unsigned)paint->winId() && shown(one) && green(300, 200), "fixture: a window shown");
+	paint->move(-200, 100);
+	(void)until(1000, []() { return false; });
+	last = QImage();
+	CHECK(until(5000, [&]() { return stopped || !last.isNull(); }) && !stopped && last.size() == QSize(600, 400)
+	              && green(500, 200) && !green(100, 200),
+	      "a window dragged a third off the screen is shown no more");
+	{
+		auto over = coloured("Private", "rgb(230, 20, 20)", QRect(200, 150, 100, 100), Qt::FramelessWindowHint);
+		(void)until(1000, []() { return false; });
+		bool seen = false;
+		for (int y = 0; y < last.height(); y++)
+			for (int x = 0; x < last.width(); x++)
+				seen = seen || (qRed(last.pixel(x, y)) > 200 && qGreen(last.pixel(x, y)) < 60);
+		CHECK(!last.isNull() && !seen, "what lies over a window partly outside is seen in it");
+	}
+	paint->move(100, 100);
+	(void)until(1000, []() { return false; });
+	CHECK(!stopped && green(100, 200) && green(500, 200), "brought back, it is not shown whole");
+	paint->move(-900, 100);
+	CHECK(until(5000, [&]() { return stopped; }) && feed.why() == "The window is off the screen, and is shown no more.",
+	      "a window off the screen did not end it, or it was not said");
+	paint->move(100, 100);
+	CHECK(shown(one), "fixture: shown again");
+	paint->hide();
+	CHECK(until(5000, [&]() { return stopped; })
+	              && feed.why() == "The window was minimised or is on another desktop, and is shown no more.",
+	      "a window hidden did not end it, or it was not said");
+	paint->show();
+	(void)until(500, []() { return false; });
+	/* OF TWO WITH ITS TITLE neither is guessed at: ended instead. */
+	auto other = coloured("Paint it", "rgb(20, 20, 220)", QRect(500, 300, 300, 200), Qt::FramelessWindowHint);
+	const auto either = of_two({ (uint32_t)paint->winId(), (uint32_t)other->winId() });
+	CHECK(either.window && !either.x11, "of two windows with one title, one is taken for the other");
+	CHECK(shown(either), "fixture: one of them shown");
+	paint->move(-200, 100);
+	other->move(-100, 300);
+	CHECK(until(5000, [&]() { return stopped; }) && !feed.why().contains("ximage") && feed.why().contains("partly off the screen"),
+	      "one of two with a title, partly outside, went on or was not said in our words");
+	other.reset();
+	paint->move(100, 100);
+	const auto last_one = of_two({ (uint32_t)paint->winId() });
+	CHECK(last_one.x11 && shown(last_one), "fixture: shown again");
+	paint.reset();
+	CHECK(until(5000, [&]() { return stopped; }) && feed.why() == "The window was closed, and is shown no more.",
+	      "a window closed did not end it, or it was not said");
+	fzn_test_x11().write(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, {});
+}
+
 /* A LOCK THAT TELLS NOBODY is a window over all the others that no window
  * manager has: that ends it. What a person sees at full size does not. */
 static void covered(void)
@@ -211,6 +292,7 @@ static int capture(void)
 #ifdef FZN_TEST_X11
 	green.hide();
 	same_title();
+	not_whole();
 	covered();
 #else
 	printf("gui screen_feed_test: no xcb here: two windows of one title, and a lock that tells nobody, were NOT tried\n");

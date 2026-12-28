@@ -49,6 +49,8 @@ public:
 		/* THE WINDOW ITSELF, Qt's own word for it: two have one title, and one
 		 * has another a moment later. */
 		std::shared_ptr<const void> held{};
+		/* AND X11's, where no other window has its title: 0 for none known. */
+		unsigned x11 = 0;
 	};
 
 	/* `owner` parents what Qt makes. `stopped` is told an end not asked for
@@ -88,6 +90,8 @@ public:
 
 private:
 	void ask_trinity(const QString &words);
+	void window_failed(const QString &words);
+	void look_at_window();
 	void ended(const QString &why);
 
 	struct impl;

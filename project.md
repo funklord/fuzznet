@@ -110080,6 +110080,14 @@ On X11 with nothing that draws each window apart, as Trinity is unless told othe
 alone is blank where another lies over it, and nothing of the other is seen. The menu says so above
 the windows, and also where Trinity's own compositor runs, which does not say that it does.
 
+**A window not whole on the screen.** Qt reads a window all at once, and X11 gives it none where any is
+outside the screen, minimised or on another virtual desktop; it said "Cannot get ximage" for all three. One dragged partly
+outside goes on: the part that is on the screen is read here, five times a second on the window's
+thread, the rest black, until the showing ends. That needs X11's own word for the window, which Qt does not tell, so it
+is found by its title where one window alone has that. Of two with one title neither is guessed at, and
+the showing ends. It ends too, saying which it was, for a window closed, minimised, on another desktop or
+wholly outside.
+
 **What the other end sees** stands in the bar where the picture was: whole at first, closer by the
 wheel, two fingers, a double press or a button, about the place pointed at, moved by a drag. On a
 desktop it goes into a window of its own (Larger). On a phone it does not, as a second window ends a
@@ -110207,7 +110215,8 @@ picture of a display of its own, under twin and under xfwm4 with its compositor 
 another program in front, the bar minimised, a full-screen window, an unmanaged one over it, and on
 another virtual desktop. What a machine has not installed is said to be untried: twin is not on the NAS.
 `screen_feed_test`: a real
-capture of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and
+capture of an Xvfb of the test's own, two windows of one title, one dragged
+partly and wholly outside, hidden and closed, a lock that tells nobody with and
 without a compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of
 its own. `call_video_test`: a full channel read a few at a time.
 `conversation_view_test` and `sticker_picker_view_test`: what is packed beside a photograph and a

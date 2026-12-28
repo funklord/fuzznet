@@ -51,6 +51,176 @@
 #define FRAME_EVERY_MS 200
 #define LOCK_EVERY_MS 1000
 
+#ifdef FZN_SCREEN_X11
+/* X11's OWN WORDS, by the connection Qt has and the library it has open. */
+struct x11_calls {
+	QLibrary x{ QStringLiteral("xcb"), 1 };
+#define X11_CALL(name) decltype(&::name) name = reinterpret_cast<decltype(&::name)>(x.resolve(#name))
+	X11_CALL(xcb_get_setup);
+	X11_CALL(xcb_setup_roots_iterator);
+	X11_CALL(xcb_intern_atom);
+	X11_CALL(xcb_intern_atom_reply);
+	X11_CALL(xcb_get_selection_owner);
+	X11_CALL(xcb_get_selection_owner_reply);
+	X11_CALL(xcb_query_tree);
+	X11_CALL(xcb_query_tree_reply);
+	X11_CALL(xcb_query_tree_children);
+	X11_CALL(xcb_query_tree_children_length);
+	X11_CALL(xcb_get_window_attributes);
+	X11_CALL(xcb_get_window_attributes_reply);
+	X11_CALL(xcb_get_geometry);
+	X11_CALL(xcb_get_geometry_reply);
+	X11_CALL(xcb_get_property);
+	X11_CALL(xcb_get_property_reply);
+	X11_CALL(xcb_get_property_value);
+	X11_CALL(xcb_get_property_value_length);
+	X11_CALL(xcb_translate_coordinates);
+	X11_CALL(xcb_translate_coordinates_reply);
+	X11_CALL(xcb_get_image);
+	X11_CALL(xcb_get_image_reply);
+	X11_CALL(xcb_get_image_data);
+	X11_CALL(xcb_get_image_data_length);
+#undef X11_CALL
+	bool all = xcb_get_setup && xcb_setup_roots_iterator && xcb_intern_atom && xcb_intern_atom_reply
+	           && xcb_get_selection_owner && xcb_get_selection_owner_reply && xcb_query_tree && xcb_query_tree_reply
+	           && xcb_query_tree_children && xcb_query_tree_children_length && xcb_get_window_attributes
+	           && xcb_get_window_attributes_reply && xcb_get_geometry && xcb_get_geometry_reply && xcb_get_property
+	           && xcb_get_property_reply && xcb_get_property_value && xcb_get_property_value_length && xcb_translate_coordinates
+	           && xcb_translate_coordinates_reply && xcb_get_image && xcb_get_image_reply && xcb_get_image_data
+	           && xcb_get_image_data_length;
+};
+
+static const x11_calls &x11()
+{
+	static const x11_calls calls;
+	return calls;
+}
+
+/* THE CONNECTION, null where this is not X11. */
+static xcb_connection_t *x11_connection()
+{
+	auto *app = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+
+	return app && x11().all ? app->connection() : nullptr;
+}
+
+/* AN ANSWER, freed when it is done with; none where the window went meanwhile. */
+template <class T> struct x11_free {
+	void operator()(T *p) const { free(p); }
+};
+template <class R, class C>
+static std::unique_ptr<R, x11_free<R>> x11_reply(R *(*take)(xcb_connection_t *, C, xcb_generic_error_t **), xcb_connection_t *c,
+                                                 C cookie)
+{
+	xcb_generic_error_t *wrong = nullptr;
+	std::unique_ptr<R, x11_free<R>> r(take(c, cookie, &wrong));
+
+	free(wrong);
+	return r;
+}
+
+static xcb_atom_t x11_atom(xcb_connection_t *c, const char *name)
+{
+	const auto r = x11_reply(x11().xcb_intern_atom_reply, c, x11().xcb_intern_atom(c, 1, (uint16_t)strlen(name), name));
+
+	return r ? r->atom : (xcb_atom_t)XCB_ATOM_NONE;
+}
+
+static std::vector<xcb_window_t> x11_children(xcb_connection_t *c, xcb_window_t of)
+{
+	const auto r = x11_reply(x11().xcb_query_tree_reply, c, x11().xcb_query_tree(c, of));
+
+	if (!r)
+		return {};
+	const xcb_window_t *at = x11().xcb_query_tree_children(r.get());
+	return std::vector<xcb_window_t>(at, at + x11().xcb_query_tree_children_length(r.get()));
+}
+
+/* THE BYTES of a window's `name`, 0 the root's; at most 64 KB. */
+static QByteArray x11_words(xcb_connection_t *c, xcb_window_t w, const char *name)
+{
+	const xcb_atom_t atom = x11_atom(c, name);
+	const auto r = x11_reply(x11().xcb_get_property_reply, c,
+	                         x11().xcb_get_property(c, 0, w ? w : x11().xcb_setup_roots_iterator(x11().xcb_get_setup(c)).data->root,
+	                                                atom, XCB_ATOM_ANY, 0, 16384));
+
+	return r ? QByteArray(static_cast<const char *>(x11().xcb_get_property_value(r.get())),
+	                      x11().xcb_get_property_value_length(r.get()))
+	         : QByteArray();
+}
+
+/* THE WINDOW WITH THIS TITLE, which Qt does not say: only where there is one,
+ * and 0 for two, as either could be the one that is not to be seen. */
+static xcb_window_t x11_titled(xcb_connection_t *c, const QString &title)
+{
+	const QByteArray listed = x11_words(c, 0, "_NET_CLIENT_LIST");
+	xcb_window_t found = 0;
+
+	for (qsizetype at = 0; at + 4 <= listed.size(); at += 4) {
+		xcb_window_t w;
+
+		memcpy(&w, listed.constData() + at, 4);
+		const QByteArray now = x11_words(c, w, "_NET_WM_NAME"), before = x11_words(c, w, "WM_NAME");
+		if (QString::fromUtf8(now) != title && QString::fromUtf8(before) != title && QString::fromLatin1(before) != title)
+			continue;
+		if (found)
+			return 0;
+		found = w;
+	}
+	return found;
+}
+
+/* A WINDOW'S PICTURE, as large as it is, with what is of it on the screen: Qt's
+ * capture gives none where any is outside. Null with why: gone, hidden, or none
+ * of it there. */
+enum x11_had { X11_HAD, X11_GONE, X11_HIDDEN, X11_OUTSIDE };
+
+static QImage x11_window(xcb_connection_t *c, xcb_window_t w, enum x11_had *had)
+{
+	const auto look = x11_reply(x11().xcb_get_window_attributes_reply, c, x11().xcb_get_window_attributes(c, w));
+	const auto at = x11_reply(x11().xcb_get_geometry_reply, c, x11().xcb_get_geometry(c, w));
+
+	*had = X11_GONE;
+	if (!look || !at)
+		return QImage();
+	*had = X11_HIDDEN;
+	if (look->map_state != XCB_MAP_STATE_VIEWABLE)
+		return QImage();
+	const auto on = x11_reply(x11().xcb_translate_coordinates_reply, c, x11().xcb_translate_coordinates(c, w, at->root, 0, 0));
+	const auto all = x11_reply(x11().xcb_get_geometry_reply, c, x11().xcb_get_geometry(c, at->root));
+
+	*had = X11_OUTSIDE;
+	if (!on || !all)
+		return QImage();
+	const QRect whole(0, 0, at->width, at->height);
+	const QRect part = whole.translated(on->dst_x, on->dst_y).intersected(QRect(0, 0, all->width, all->height));
+	if (part.isEmpty() || (at->depth != 24 && at->depth != 32))
+		return QImage();
+	const auto got = x11_reply(x11().xcb_get_image_reply, c,
+	                           x11().xcb_get_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, w, (int16_t)(part.x() - on->dst_x),
+	                                               (int16_t)(part.y() - on->dst_y), (uint16_t)part.width(), (uint16_t)part.height(), ~0u));
+	/* IT MOVED BETWEEN: the next look has it. */
+	if (!got || x11().xcb_get_image_data_length(got.get()) < 4 * part.width() * part.height()) {
+		*had = X11_HAD;
+		return QImage();
+	}
+	QImage out(whole.size(), QImage::Format_RGB32);
+	*had = X11_HAD;
+	if (out.isNull())
+		return out;
+	out.fill(Qt::black);
+	const uint8_t *from = x11().xcb_get_image_data(got.get());
+	for (int y = 0; y < part.height(); y++) {
+		QRgb *to = reinterpret_cast<QRgb *>(out.scanLine(y + part.y() - on->dst_y)) + (part.x() - on->dst_x);
+
+		memcpy(to, from + 4 * (size_t)y * (size_t)part.width(), 4u * (size_t)part.width());
+		for (int x = 0; x < part.width(); x++)
+			to[x] |= 0xff000000u;
+	}
+	return out;
+}
+#endif
+
 static std::vector<fzn_screen_feed::choice> test_choices;
 static std::function<bool()> test_locked;
 static bool android_allowed, test_holes;
@@ -89,6 +259,10 @@ struct fzn_screen_feed::impl {
 	QVideoSink *sink = nullptr;
 	QTimer *tick = nullptr;
 	std::shared_ptr<newest_screen> newest;
+	/* THE WINDOW SHOWN, where X11's own word for it is known; and whether it is
+	 * read here, a part of it being outside the screen. */
+	unsigned x11 = 0;
+	bool in_part = false;
 #endif
 };
 
@@ -161,9 +335,15 @@ std::vector<fzn_screen_feed::choice> fzn_screen_feed::choices()
 		return out;
 	const QList<QCapturableWindow> windows = QWindowCapture::capturableWindows();
 	for (int i = 0; i < windows.size(); i++)
-		if (windows[i].isValid() && !windows[i].description().trimmed().isEmpty())
+		if (windows[i].isValid() && !windows[i].description().trimmed().isEmpty()) {
+			unsigned x11 = 0;
+#ifdef FZN_SCREEN_X11
+			if (xcb_connection_t *c = x11_connection())
+				x11 = x11_titled(c, windows[i].description());
+#endif
 			out.push_back({ QObject::tr("Window: %1").arg(windows[i].description()), true, i, windows[i].description(),
-			                QRect(), std::make_shared<const QCapturableWindow>(windows[i]) });
+			                QRect(), std::make_shared<const QCapturableWindow>(windows[i]), x11 });
+		}
 #endif
 	return out;
 }
@@ -199,12 +379,13 @@ bool fzn_screen_feed::start(const choice &what)
 			m->why = QObject::tr("The window is gone: %1").arg(what.name);
 			return false;
 		}
+		m->x11 = what.x11;
 		m->window = new QWindowCapture(m->owner);
 		m->window->setWindow(*held);
 		m->session->setWindowCapture(m->window);
 		QObject::connect(m->window, &QWindowCapture::errorOccurred, m->owner,
 		                 [this](QWindowCapture::Error, const QString &words) {
-			                 ended(QObject::tr("The window is shown no more: %1").arg(words));
+			                 window_failed(words);
 		                 });
 	} else {
 		QScreen *pick = nullptr;
@@ -248,6 +429,10 @@ bool fzn_screen_feed::start(const choice &what)
 
 		if (!m->newest)
 			return;
+		if (m->in_part) {
+			look_at_window();
+			return;
+		}
 		{
 			std::lock_guard<std::mutex> hold(m->newest->lock);
 
@@ -290,6 +475,8 @@ void fzn_screen_feed::stop()
 		m->newest->frame = QVideoFrame();
 	}
 	m->newest.reset();
+	m->x11 = 0;
+	m->in_part = false;
 	if (m->tick) {
 		m->tick->stop();
 		m->tick->deleteLater();
@@ -315,6 +502,45 @@ void fzn_screen_feed::stop()
 	m->window = nullptr;
 	m->session = nullptr;
 	m->sink = nullptr;
+#endif
+}
+
+/* QT CANNOT READ THE WINDOW, and says one thing for all of it. Partly outside the
+ * screen, as one dragged aside is, it goes on with the part that is there,
+ * read here; else it ends, with what became of it. */
+void fzn_screen_feed::window_failed(const QString &words)
+{
+#ifdef FZN_SCREEN_X11
+	if (m->on && m->window && m->x11 && x11_connection()) {
+		QObject::disconnect(m->window, nullptr, m->owner, nullptr);
+		m->in_part = true;
+		look_at_window();
+		return;
+	}
+	if (m->on && x11_connection()) {
+		ended(QObject::tr("The window is shown no more: it was closed or minimised, is on another desktop, or is partly off the screen."));
+		return;
+	}
+#endif
+	ended(QObject::tr("The window is shown no more: %1").arg(words));
+}
+
+/* THE WINDOW READ HERE, for as long as it is shown. */
+void fzn_screen_feed::look_at_window()
+{
+#ifdef FZN_SCREEN_X11
+	xcb_connection_t *c = x11_connection();
+	enum x11_had had = X11_GONE;
+	const QImage now = c ? x11_window(c, m->x11, &had) : QImage();
+
+	if (had == X11_GONE)
+		ended(QObject::tr("The window was closed, and is shown no more."));
+	else if (had == X11_HIDDEN)
+		ended(QObject::tr("The window was minimised or is on another desktop, and is shown no more."));
+	else if (had == X11_OUTSIDE)
+		ended(QObject::tr("The window is off the screen, and is shown no more."));
+	else
+		frame(now);
 #endif
 }
 
@@ -413,80 +639,6 @@ void fzn_screen_feed::ask_trinity(const QString &words)
 }
 
 #ifdef FZN_SCREEN_X11
-/* X11's OWN WORDS, by the connection Qt has and the library it has open. */
-struct x11_calls {
-	QLibrary x{ QStringLiteral("xcb"), 1 };
-#define X11_CALL(name) decltype(&::name) name = reinterpret_cast<decltype(&::name)>(x.resolve(#name))
-	X11_CALL(xcb_get_setup);
-	X11_CALL(xcb_setup_roots_iterator);
-	X11_CALL(xcb_intern_atom);
-	X11_CALL(xcb_intern_atom_reply);
-	X11_CALL(xcb_get_selection_owner);
-	X11_CALL(xcb_get_selection_owner_reply);
-	X11_CALL(xcb_query_tree);
-	X11_CALL(xcb_query_tree_reply);
-	X11_CALL(xcb_query_tree_children);
-	X11_CALL(xcb_query_tree_children_length);
-	X11_CALL(xcb_get_window_attributes);
-	X11_CALL(xcb_get_window_attributes_reply);
-	X11_CALL(xcb_get_geometry);
-	X11_CALL(xcb_get_geometry_reply);
-	X11_CALL(xcb_get_property);
-	X11_CALL(xcb_get_property_reply);
-#undef X11_CALL
-	bool all = xcb_get_setup && xcb_setup_roots_iterator && xcb_intern_atom && xcb_intern_atom_reply
-	           && xcb_get_selection_owner && xcb_get_selection_owner_reply && xcb_query_tree && xcb_query_tree_reply
-	           && xcb_query_tree_children && xcb_query_tree_children_length && xcb_get_window_attributes
-	           && xcb_get_window_attributes_reply && xcb_get_geometry && xcb_get_geometry_reply && xcb_get_property
-	           && xcb_get_property_reply;
-};
-
-static const x11_calls &x11()
-{
-	static const x11_calls calls;
-	return calls;
-}
-
-/* THE CONNECTION, null where this is not X11. */
-static xcb_connection_t *x11_connection()
-{
-	auto *app = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
-
-	return app && x11().all ? app->connection() : nullptr;
-}
-
-/* AN ANSWER, freed when it is done with; none where the window went meanwhile. */
-template <class T> struct x11_free {
-	void operator()(T *p) const { free(p); }
-};
-template <class R, class C>
-static std::unique_ptr<R, x11_free<R>> x11_reply(R *(*take)(xcb_connection_t *, C, xcb_generic_error_t **), xcb_connection_t *c,
-                                                 C cookie)
-{
-	xcb_generic_error_t *wrong = nullptr;
-	std::unique_ptr<R, x11_free<R>> r(take(c, cookie, &wrong));
-
-	free(wrong);
-	return r;
-}
-
-static xcb_atom_t x11_atom(xcb_connection_t *c, const char *name)
-{
-	const auto r = x11_reply(x11().xcb_intern_atom_reply, c, x11().xcb_intern_atom(c, 1, (uint16_t)strlen(name), name));
-
-	return r ? r->atom : (xcb_atom_t)XCB_ATOM_NONE;
-}
-
-static std::vector<xcb_window_t> x11_children(xcb_connection_t *c, xcb_window_t of)
-{
-	const auto r = x11_reply(x11().xcb_query_tree_reply, c, x11().xcb_query_tree(c, of));
-
-	if (!r)
-		return {};
-	const xcb_window_t *at = x11().xcb_query_tree_children(r.get());
-	return std::vector<xcb_window_t>(at, at + x11().xcb_query_tree_children_length(r.get()));
-}
-
 /* WHETHER A WINDOW MANAGER HAS `w`: it marks what it manages, which is `w` or
  * lies in the frame it put round it, a window or two down. */
 static bool x11_managed(xcb_connection_t *c, xcb_window_t w, xcb_atom_t mark, int depth)
