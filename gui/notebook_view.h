@@ -177,6 +177,8 @@ public:
 	bool toggle_item(int index);
 	/* sec 453: the item at `index` goes, and the ones after move up. */
 	bool remove_item(int index);
+	/* ITEM `index`'s WORDS changed, its tick kept (sec 2195). */
+	bool change_item(int index, const QString &text);
 	/* MOVING, sec 453: cut the open note, open the folder it goes to, and
 	 * move it there. The node refuses a folder under its own descendant. */
 	bool cut();
@@ -288,6 +290,17 @@ private:
 	int note_share(const QString &to, int add, int catch_up, QString *why);
 	void say(const QString &line);
 	void tell(const QString &line);
+	/* AN ITEM AS IT WAS SHOWN, found again in the list as it is now: another
+	 * device may have moved it since. False where it is gone, said. */
+	bool item_now(int *index);
+	void change_item_started(int index);
+	void item_entered();
+	bool eventFilter(QObject *watched, QEvent *event) override;
+	/* The item whose words the field holds to be changed, as it was; none
+	 * where the field makes a new one. */
+	int m_changing = -1;
+	QString m_changing_was;
+	QPoint m_pressed_at;
 	void fail(const QString &line);
 	void refresh_trees();
 	void refresh_list();
@@ -508,6 +521,7 @@ private:
 	QPushButton *m_add_item;
 	QPushButton *m_toggle;
 	QPushButton *m_remove_item;
+	QPushButton *m_change_item;
 	QPushButton *m_cut_button;
 	QPushButton *m_move_here;
 	QComboBox *m_share_to;

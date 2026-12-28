@@ -54,6 +54,7 @@ extern "C" {
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -1319,6 +1320,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_add_item = new QPushButton(QStringLiteral("Add item"), this);
 	m_toggle = new QPushButton(QStringLiteral("Tick / untick"), this);
 	m_remove_item = new QPushButton(QStringLiteral("Remove item"), this);
+	m_change_item = new QPushButton(tr("Change item"), this);
+	m_change_item->setObjectName(QStringLiteral("change_item"));
+	m_change_item->setToolTip(tr("Put the words of the item at the cursor in the field, to be changed"));
+	m_body->viewport()->installEventFilter(this);
 	m_cut_button = new QPushButton(QStringLiteral("Cut"), this);
 	m_move_here = new QPushButton(QStringLiteral("Move here"), this);
 	auto *item_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
@@ -1391,6 +1396,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	item_row->addWidget(m_item_text);
 	item_row->addWidget(m_add_item);
 	item_row->addWidget(m_toggle);
+	item_row->addWidget(m_change_item);
 	item_row->addWidget(m_remove_item);
 	edit_row->addWidget(m_import);
 	edit_row->addWidget(m_export);
@@ -1540,10 +1546,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			        focus_title(QStringLiteral("New list"));
 		        }
 	        });
-	connect(m_add_item, &QPushButton::clicked, this, [this]() {
-		if (add_item(m_item_text->text()))
-			m_item_text->clear();
-	});
+	connect(m_add_item, &QPushButton::clicked, this, [this]() { item_entered(); });
+	connect(m_item_text, &QLineEdit::returnPressed, this, [this]() { item_entered(); });
+	connect(m_change_item, &QPushButton::clicked, this,
+	        [this]() { change_item_started(m_body->textCursor().blockNumber()); });
 	/* THE ITEM AT THE CURSOR: one line of the body is one item. */
 	connect(m_toggle, &QPushButton::clicked, this,
 	        [this]() { toggle_item(m_body->textCursor().blockNumber()); });
@@ -2925,6 +2931,9 @@ void fzn_notebook_view::refresh_note()
 	m_add_item->setEnabled(editing && m_is_list && !pending);
 	m_toggle->setEnabled(editing && m_is_list && !pending);
 	m_remove_item->setEnabled(editing && m_is_list && !pending);
+	m_change_item->setEnabled(editing && m_is_list && !pending);
+	if (m_changing >= 0 && !(have && m_is_list && m_open == read_before))
+		change_item_started(-1);
 	m_cut_button->setEnabled(editing && have && !m_trash);
 	m_move_here->setEnabled(editing && !m_trash && !m_cut.isEmpty());
 	m_new_note->setEnabled(editing);
@@ -3702,12 +3711,117 @@ bool fzn_notebook_view::add_item(const QString &text)
 	return true;
 }
 
+bool fzn_notebook_view::item_now(int *index)
+{
+	const QString was = m_body->document()->findBlockByNumber(*index).text().mid(4);
+	int found = -1;
+
+	refresh_note();
+	const QStringList lines = m_body->toPlainText().split(QLatin1Char('\n'));
+	if (!m_is_list || m_ticks.isEmpty())
+		return false;
+	for (int k = 0; k < qMin(lines.size(), m_ticks.size()); k++)
+		if (lines[k].mid(4) == was && (found < 0 || qAbs(k - *index) < qAbs(found - *index)))
+			found = k;
+	if (found < 0) {
+		fail(tr("\"%1\" is no longer in this list: it was changed on another device.").arg(was));
+		return false;
+	}
+	*index = found;
+	return true;
+}
+
+/* THE FIELD'S WORDS, by Enter or its button: a new item, or the one being
+ * changed. The field keeps the keyboard, for the next. */
+void fzn_notebook_view::item_entered()
+{
+	const QString words = m_item_text->text();
+
+	if (m_changing < 0) {
+		if (add_item(words))
+			m_item_text->clear();
+		return;
+	}
+	const int at = m_changing;
+	if (words == m_changing_was || change_item(at, words))
+		change_item_started(-1);
+}
+
+/* ITEM `index` INTO THE FIELD to be changed, or the field back to a new one. */
+void fzn_notebook_view::change_item_started(int index)
+{
+	const bool change = m_is_list && !shared() && index >= 0 && index < m_ticks.size();
+
+	if (!change && m_changing < 0)
+		return;
+	m_changing = change ? index : -1;
+	m_changing_was = change ? m_body->document()->findBlockByNumber(index).text().mid(4) : QString();
+	m_item_text->setText(m_changing_was);
+	m_item_text->setPlaceholderText(QStringLiteral("New item"));
+	m_add_item->setText(change ? tr("Save item") : QStringLiteral("Add item"));
+	if (change)
+		m_item_text->setFocus();
+}
+
+bool fzn_notebook_view::change_item(int index, const QString &text)
+{
+	QString why;
+	const QString one_line = QString(text).replace(QLatin1Char('\n'), QLatin1Char(' '));
+
+	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size() || one_line.isEmpty() || !item_now(&index))
+		return false;
+	if (note_item(FZN_RPC_NOTE_ITEM_WORDS, index, one_line, &why) != 1) {
+		fail(tr("The item was not changed: %1").arg(why));
+		return false;
+	}
+	refresh_note();
+	return true;
+}
+
+/* A LINE'S BOX PRESSED TICKS IT, sec 2195: the list is text, and the one way
+ * was to put the cursor on a line and press a button under it. The box is as
+ * wide as it is drawn, and to the edge beside it; the words place the cursor. */
+bool fzn_notebook_view::eventFilter(QObject *watched, QEvent *event)
+{
+	if (m_is_list && !shared() && m_toggle->isEnabled() && watched == m_body->viewport()
+	    && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)) {
+		auto *mouse = static_cast<QMouseEvent *>(event);
+		const QPoint at = mouse->position().toPoint();
+
+		if (mouse->button() == Qt::LeftButton && event->type() == QEvent::MouseButtonPress) {
+			m_pressed_at = at;
+		} else if (mouse->button() == Qt::LeftButton
+		           && (at - m_pressed_at).manhattanLength() < QApplication::startDragDistance()) {
+			QTextCursor line = m_body->cursorForPosition(at);
+
+			line.movePosition(QTextCursor::StartOfBlock);
+			const QRect first = m_body->cursorRect(line);
+			line.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 4);
+			const QRect words = m_body->cursorRect(line);
+			/* NOT BELOW THE LAST LINE, which the cursor goes to all the same. */
+			if (at.x() < words.left() && at.y() >= first.top() && at.y() <= first.bottom()) {
+				const int index = line.blockNumber();
+
+				/* AFTER THE TEXT HAS HAD ITS EVENT: a tick writes it anew. */
+				QMetaObject::invokeMethod(this, [this, index]() { (void)toggle_item(index); }, Qt::QueuedConnection);
+			}
+		}
+	}
+	return QWidget::eventFilter(watched, event);
+}
+
 bool fzn_notebook_view::toggle_item(int index)
 {
 	QString why;
 
 	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size())
 		return false;
+	const bool was = m_ticks[index];
+	if (!item_now(&index))
+		return false;
+	/* TICKED THERE ALREADY, as it was meant to be here. */
+	if (m_ticks[index] != was)
+		return true;
 	if (note_item(m_ticks[index] ? FZN_RPC_NOTE_ITEM_UNTICK : FZN_RPC_NOTE_ITEM_TICK, index, QString(), &why)
 	    != 1) {
 		fail(QStringLiteral("The item was not changed: %1").arg(why));
@@ -3721,7 +3835,7 @@ bool fzn_notebook_view::remove_item(int index)
 {
 	QString why;
 
-	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size())
+	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size() || !item_now(&index))
 		return false;
 	if (note_item(FZN_RPC_NOTE_ITEM_REMOVE, index, QString(), &why) != 1) {
 		fail(QStringLiteral("The item was not removed: %1").arg(why));

@@ -47,6 +47,8 @@ extern "C" {
 #include <QDateEdit>
 #include <QTimeEdit>
 #include <QLineEdit>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QListWidget>
 #include <QCheckBox>
 #include <QPlainTextEdit>
@@ -2230,6 +2232,92 @@ static void test_a_checklist_is_lines_ticked_one_at_a_time(void)
 	      "a note that is no list takes no items and loses none");
 }
 
+static void enter_key(QWidget *w)
+{
+	QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+	QKeyEvent up(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+
+	QApplication::sendEvent(w, &down);
+	QApplication::sendEvent(w, &up);
+}
+
+static void click_at(QWidget *w, const QPoint &at)
+{
+	QMouseEvent down(QEvent::MouseButtonPress, at, w->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	QMouseEvent up(QEvent::MouseButtonRelease, at, w->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+
+	QApplication::sendEvent(w, &down);
+	QApplication::sendEvent(w, &up);
+	QCoreApplication::processEvents();
+}
+
+/* A LIST IS TICKED WHERE ITS BOX IS, sec 2195, and typed into with Enter: the
+ * one way was a line chosen and a button under it, a box pressed did nothing,
+ * Enter did nothing, and an item's words could not be changed. */
+static void test_a_checklist_is_used_as_one(void)
+{
+	char reply[4096];
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *body = w.findChild<QPlainTextEdit *>();
+	QLineEdit *field = nullptr;
+	auto *change = w.findChild<QPushButton *>(QStringLiteral("change_item"));
+
+	for (QLineEdit *e : w.findChildren<QLineEdit *>())
+		if (e->accessibleName() == QStringLiteral("New item"))
+			field = e;
+	CHECK(body && field && change && w.new_list(QStringLiteral("shopping")), "fixture: a list");
+	if (!body || !field || !change)
+		return;
+	w.resize(500, 700);
+	w.show();
+	for (const char *word : { "milk", "eggs", "rye bread" }) {
+		field->setText(QString::fromLatin1(word));
+		enter_key(field);
+	}
+	CHECK(w.body_text() == QStringLiteral("[ ] milk\n[ ] eggs\n[ ] rye bread") && field->text().isEmpty(),
+	      "Enter in New item added nothing");
+	auto press = [&body](int line, int letter) {
+		QTextCursor at(body->document()->findBlockByNumber(line));
+
+		at.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, letter);
+		click_at(body->viewport(), body->cursorRect(at).center());
+	};
+	press(1, 1);
+	CHECK(w.body_text() == QStringLiteral("[ ] milk\n[x] eggs\n[ ] rye bread"), "a box pressed was not ticked");
+	press(1, 1);
+	CHECK(w.body_text().contains(QStringLiteral("[ ] eggs")), "or not unticked");
+	press(2, 8);
+	click_at(body->viewport(), QPoint(6, body->viewport()->height() - 4));
+	CHECK(!w.body_text().contains(QStringLiteral("[x]")), "an item's words pressed, or no item, ticked one");
+	/* THE ITEM MEANT, where another device took one out before it. */
+	node_ask(nullptr, ("remove item " + w.open_id() + " 0").toUtf8().constData(), reply, sizeof(reply));
+	CHECK(w.toggle_item(1) && w.body_text() == QStringLiteral("[x] eggs\n[ ] rye bread"),
+	      "another item than the one shown was ticked");
+	node_ask(nullptr, ("remove item " + w.open_id() + " 0").toUtf8().constData(), reply, sizeof(reply));
+	CHECK(!w.remove_item(0) && w.body_text() == QStringLiteral("[ ] rye bread")
+	              && w.status().contains(QStringLiteral("no longer in this list")),
+	      "another item than the one shown was removed");
+	/* ITS WORDS CHANGED, the tick kept. */
+	CHECK(w.toggle_item(0), "fixture: ticked");
+	body->setTextCursor(QTextCursor(body->document()));
+	change->click();
+	CHECK(field->text() == QStringLiteral("rye bread"), "Change item did not take the item's words");
+	field->setText(QStringLiteral("rye bread, two"));
+	enter_key(field);
+	CHECK(w.body_text() == QStringLiteral("[x] rye bread, two") && field->text().isEmpty(),
+	      "an item's words were not changed, or its tick went");
+	field->setText(QStringLiteral("salt"));
+	enter_key(field);
+	CHECK(w.body_text() == QStringLiteral("[x] rye bread, two\n[ ] salt"), "the next words were not a new item");
+	/* AND IN BINARY, as a host's socket is asked. */
+	w.answer_binary(node_binary, nullptr);
+	CHECK(w.change_item(1, QStringLiteral("sea salt")) && w.body_text().endsWith(QStringLiteral("[ ] sea salt")),
+	      "an item's words were not changed in binary");
+	w.answer_binary(nullptr, nullptr);
+}
+
 /* MOVING, sec 453: cut, open the folder, move it there. */
 /* OPENED FROM ELSEWHERE, sec 1663 (fuzzypickles, 20261204T0355Z): the
  * list goes to the note's folder with its row chosen, and the editor is
@@ -3635,6 +3723,7 @@ int main(int argc, char **argv)
 	test_a_shared_tree_reads_and_cannot_be_written();
 	test_an_export_is_imported_into_the_open_folder();
 	test_a_checklist_is_lines_ticked_one_at_a_time();
+	test_a_checklist_is_used_as_one();
 	test_history_is_listed_when_the_notes_move();
 	test_the_writes_go_in_binary();
 	test_a_note_opened_by_id_is_shown_in_its_folder();

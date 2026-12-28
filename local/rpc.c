@@ -10089,6 +10089,7 @@ int fzn_rpc_note_item(fzn_rpc_t *c, const uint8_t id[32], int what, unsigned ind
 	uint8_t row[32 + 1 + 2 + 2 + 7900], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	int tx = 0;
+	if (id && what == FZN_RPC_NOTE_ITEM_WORDS) return note_item_words(c, id, index, text ? text : "", text ? text_len : 0);
 	if (!id || what < 1 || what > 4 || index > 0xffffu || text_len > 7900 || (!text && text_len)
 	    || (what == FZN_RPC_NOTE_ITEM_ADD) != (text_len > 0))
 		return encode_failed(c);

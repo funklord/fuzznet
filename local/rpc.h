@@ -1113,7 +1113,8 @@ int fzn_rpc_note_open_at(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[3
  * a colour's four bytes RRGGBBAA, a folder's 32-byte id (zeros the top);
  * the flags take no value.
  * `item`: FZN_RPC_NOTE_ITEM_ADD `text` at the end, _TICK and _UNTICK and
- * _REMOVE item `index`. */
+ * _REMOVE item `index`, _WORDS gives item `index` `text`, its tick kept
+ * (sec 2195). */
 enum {
 	FZN_RPC_NOTE_SET_TITLE = 1,
 	FZN_RPC_NOTE_SET_LABELS = 2,
@@ -1129,7 +1130,8 @@ enum {
 	 * note, the others going to its history; takes no value, and a row. */
 	FZN_RPC_NOTE_SET_KEEP = 11
 };
-enum { FZN_RPC_NOTE_ITEM_ADD = 1, FZN_RPC_NOTE_ITEM_TICK = 2, FZN_RPC_NOTE_ITEM_UNTICK = 3, FZN_RPC_NOTE_ITEM_REMOVE = 4 };
+enum { FZN_RPC_NOTE_ITEM_ADD = 1, FZN_RPC_NOTE_ITEM_TICK = 2, FZN_RPC_NOTE_ITEM_UNTICK = 3, FZN_RPC_NOTE_ITEM_REMOVE = 4,
+       FZN_RPC_NOTE_ITEM_WORDS = 5 };
 int fzn_rpc_note_add(fzn_rpc_t *c, const uint8_t *parent, uint16_t type, const char *title, size_t title_len,
                      uint8_t id[32]);
 /* THE SAME UNDER THE CALLER'S ASKED ID, sec 2027 (fzn_rpc_asked_id), kept
