@@ -141,6 +141,7 @@ static int drafts_wait, drafts_blank, bob_muted, many_muted, bob_typing, family_
 /* WHO IS KEPT AT THE TOP AND WHO IS MARKED UNREAD, sec 2145: dan; and what was
  * asked to be. */
 static int dan_pinned, dan_marked;
+static bool dan_keeps;
 static QStringList marks_asked;
 
 /* BOB MUTED FOR A TIME, sec 2153: what is left of it, and for how long it was
@@ -223,6 +224,8 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 		return family_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " FAMILY "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list typing 0"))
 		return bob_typing ? (size_t)snprintf(reply, cap, "ok 1 0 " BOB "\n") : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (dan_keeps && !strncmp(line, "list message kept in ", 21))
+		return (size_t)snprintf(reply, cap, "ok 2 0 11111111111111111111111111111111,in,5 22222222222222222222222222222222,out,4\n");
 	if (!strcmp(line, "list pinned 0"))
 		return dan_pinned ? (size_t)snprintf(reply, cap, "ok 1 0 %.48s\n", DAN) : (size_t)snprintf(reply, cap, "ok 0 0\n");
 	if (!strcmp(line, "list marked 0"))
@@ -1159,6 +1162,12 @@ int main(int argc, char **argv)
 	              && v.status() == "Choose \"Clear chat\" again to delete everything with bob up to now, on all your devices. "
 	                               "It cannot be undone. Other people keep their copies.",
 	      "a chat was cleared at once, or what goes was not said");
+	/* AND HOW MANY OF ITS LINES STAY, sec 2185: those this user keeps. */
+	dan_keeps = true;
+	CHECK(v.act(0, 1, "Clear chat") && !strstr(asked, "here all") && v.status().contains("cleared") == false
+	              && v.status().endsWith("Other people keep their copies. 2 line(s) you keep stay."),
+	      "what a clear leaves was not said");
+	dan_keeps = false;
 	CHECK(v.act(1, 0, "Clear chat") && !strstr(asked, "here all"), "asked about one chat, another was cleared");
 	/* ASKED ABOUT BOB, and his name another's by the second choice: that chat is asked about
 	 * itself, and his goes by his key whatever he is called. */

@@ -2568,7 +2568,8 @@ int fzn_rpc_search_list(fzn_rpc_t *c, const char *with, const char *words, const
  * must not, `DIM=A|B` for any of several; NULL or empty for none. Each
  * host asked runs it on what it holds. A line's facets are `conversation`,
  * `from` (a writer's root key in hex), `with` (`contact`, `group`) and
- * `holds` (`picture`, `video`, `voice`, `file`, `sticker`, `link`; sec 2144); a
+ * `holds` (`picture`, `video`, `voice`, `file`, `sticker`, `link`; sec 2144); of the
+ * lines this user keeps `mark=kept` (sec 2185, their own asks alone); a
  * sticker's `pack` (sec 1319); a library file's its claims -- `kind`,
  * `genre`, `artist`, `year` -- as the library holds them (sec 1331). WORDS
  * empty or NULL with a filter is a LISTING (sec 1582): every library file
@@ -2757,6 +2758,36 @@ int fzn_rpc_message_read(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
  * `id` as a listing gives it, `outgoing` which way it went. The other side keeps
  * theirs and is told nothing. */
 int fzn_rpc_message_let_go(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16]);
+/* A LINE KEPT past every rule and every clear (fuzznet sec 2185), `on` 0 for no longer: for
+ * this user alone, on every host of theirs, told to nobody else. `outgoing` and `id` as
+ * let_go's. NOT_AUTHORIZED for a line that goes after a time, as was agreed. */
+int fzn_rpc_message_keep(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16], int on);
+/* THE LINES KEPT, newest kept first, whatever conversation they are of. `name` what this
+ * user calls it, empty where neither contact nor group is held any more; `id` as the
+ * conversation lists it, `here` 0 once it no longer does, the words kept standing;
+ * `readable` 0 while the key to them has not come. `sender` a group's member. `*out` the
+ * caller's to free. */
+typedef struct {
+	uint8_t key[32];
+	uint8_t id[16];
+	int group, outgoing, here, readable;
+	uint64_t kept_ms, stime_ms;
+	char name[65];
+	size_t name_len;
+	char sender[65];
+	size_t sender_len;
+	char text[513];
+	size_t text_len;
+} fzn_rpc_kept_line_t;
+/* WHICH LINES OF ONE CONVERSATION are kept, by the ids it lists them by, newest kept
+ * first: for a view that marks them. `*out` the caller's to free. */
+typedef struct {
+	uint8_t id[16];
+	int outgoing;
+	uint64_t kept_ms;
+} fzn_rpc_kept_id_t;
+int fzn_rpc_kept_in(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_kept_id_t **out, size_t *count);
+int fzn_rpc_kept_lines(fzn_rpc_t *c, fzn_rpc_kept_line_t **out, size_t *count);
 /* A CONVERSATION CLEARED UP TO NOW, likewise (fuzznet sec 2159): every line and call
  * there, for this user alone, on every host of theirs. */
 /* HOW LONG A CONVERSATION'S LINES STAY (fuzznet sec 2160), seconds, 0 for good: on this

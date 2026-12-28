@@ -486,6 +486,11 @@ typedef enum fzn_persist_slot {
 	 * more, having been ended by hand or barred (`node/ring.h`). STORE: lost, it
 	 * may make this device ring again. Kept by fuzznetd. sec 2194. */
 	FZN_PERSIST_RING_REFUSED = 84u,
+	/* Keyed by a hash of what they are, whose and which: the words of each line
+	 * this user keeps, apart from its conversation, and the list of those rows.
+	 * STORE: this host's copy; another of the user's has its own.
+	 * `messages/messages.h` keeps it. sec 2185. */
+	FZN_PERSIST_MESSAGE_SLIP = 85u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the

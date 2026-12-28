@@ -442,3 +442,136 @@ int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
 	}
 	return 1;
 }
+
+/* ---- words kept apart from their conversation, sec 2185 ------------------- */
+
+static const char SLIP_DOMAIN[] = "fuzznet message slip v1";
+#define SLIP_AAD_LEN (sizeof(SLIP_DOMAIN) - 1u + FZN_PUBKEY_LEN + FZN_MESSAGE_SLIP_OFF_NONCE)
+
+/* THE CONVERSATION AND EVERY BYTE BEFORE THE NONCE, as they stand in the record. */
+static void slip_aad(const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *body, uint8_t out[SLIP_AAD_LEN])
+{
+	size_t at = sizeof(SLIP_DOMAIN) - 1u;
+
+	memcpy(out, SLIP_DOMAIN, at);
+	memcpy(out + at, contact, FZN_PUBKEY_LEN);
+	memcpy(out + at + FZN_PUBKEY_LEN, body, FZN_MESSAGE_SLIP_OFF_NONCE);
+}
+
+size_t fzn_message_slip_parts_for(size_t len)
+{
+	return len > FZN_MESSAGE_TEXT_MAX ? 0u : len > FZN_MESSAGE_SLIP_PART_MAX ? 2u : 1u;
+}
+
+int fzn_message_slip_seal(const fzn_aead_ops_t *aead, const uint8_t key[FZN_CONVERSATION_KEY_LEN],
+                           const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_slip_part_t *p,
+                           const uint8_t nonce[FZN_AEAD_NONCE_LEN], uint8_t *body, size_t *body_len)
+{
+	static const uint8_t no_tag[FZN_AEAD_TAG_LEN];
+	uint8_t aad[SLIP_AAD_LEN];
+	size_t at, n;
+	uint32_t wrote = 0;
+
+	if (!aead || !aead->seal || !key || !contact || !p || !nonce || !body || !body_len || (!p->text && p->text_len)
+	    || p->parts != fzn_message_slip_parts_for(p->text_len) || p->part >= p->parts)
+		return 0;
+	at = p->part ? FZN_MESSAGE_SLIP_PART_MAX : 0u;
+	n = p->parts == 1u ? p->text_len : p->part ? p->text_len - at : FZN_MESSAGE_SLIP_PART_MAX;
+	if (fzn_line_record_fzn_message_slip_build(body, FZN_RECORD_BODY_MAX, FZN_MESSAGE_VERSION,
+	                                            (fzn_line_record_fzn_message_slip_kind_t)p->what,
+	                                            (fzn_line_record_fzn_message_direction_t)p->direction, p->part, p->parts,
+	                                            p->id, p->at, p->epoch, p->said, p->who, nonce, no_tag, n ? p->text + at : NULL,
+	                                            (uint32_t)n, &wrote)
+	            != SITU_OK
+	    || wrote != FZN_MESSAGE_SLIP_HEAD + n) {
+		memset(body, 0, FZN_RECORD_BODY_MAX);
+		return 0;
+	}
+	slip_aad(contact, body, aad);
+	if (!aead->seal(aead->ctx, key, nonce, aad, sizeof(aad), body + FZN_MESSAGE_SLIP_HEAD, n,
+	                body + FZN_MESSAGE_SLIP_OFF_TAG)) {
+		memset(body, 0, wrote);
+		return 0;
+	}
+	*body_len = wrote;
+	return 1;
+}
+
+int fzn_message_slip_read(const uint8_t *body, size_t len, fzn_message_slip_part_t *out)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!body || !out || len < FZN_MESSAGE_SLIP_HEAD || len > FZN_RECORD_BODY_MAX)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)body, (uint32_t)len);
+	if (fzn_line_record_fzn_message_slip_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_line_record_fzn_message_slip_validate(v) != SITU_OK)
+		return 0;
+	out->what = (uint8_t)fzn_line_record_fzn_message_slip_what_get(v);
+	out->direction = (uint8_t)fzn_line_record_fzn_message_slip_direction_get(v);
+	out->part = fzn_line_record_fzn_message_slip_part_get(v);
+	out->parts = fzn_line_record_fzn_message_slip_parts_get(v);
+	out->text_len = len - FZN_MESSAGE_SLIP_HEAD;
+	/* THE PARTS TILE THE TEXT ONE WAY ONLY, as a line's do. */
+	if (out->part >= out->parts
+	    || (out->parts == 2u && out->part == 0u && out->text_len != FZN_MESSAGE_SLIP_PART_MAX)
+	    || (out->parts == 2u && out->part == 1u
+	        && (!out->text_len || out->text_len > FZN_MESSAGE_TEXT_MAX - FZN_MESSAGE_SLIP_PART_MAX)))
+		return 0;
+	memcpy(out->id, fzn_line_record_fzn_message_slip_id_ptr(v), FZN_MESSAGE_ID_LEN);
+	out->at = fzn_line_record_fzn_message_slip_at_get(v);
+	out->epoch = fzn_line_record_fzn_message_slip_epoch_get(v);
+	out->said = fzn_line_record_fzn_message_slip_said_get(v);
+	memcpy(out->who, fzn_line_record_fzn_message_slip_who_ptr(v), sizeof(out->who));
+	out->text = fzn_line_record_fzn_message_slip_text_ptr(v);
+	return 1;
+}
+
+int fzn_message_slip_open(const fzn_aead_ops_t *aead, const uint8_t key[FZN_CONVERSATION_KEY_LEN],
+                           const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *body, size_t len, uint8_t *out,
+                           size_t cap, size_t *out_len)
+{
+	uint8_t aad[SLIP_AAD_LEN];
+	fzn_message_slip_part_t p;
+
+	if (!aead || !aead->open || !key || !contact || !out || !out_len || !fzn_message_slip_read(body, len, &p)
+	    || p.text_len > cap)
+		return 0;
+	memcpy(out, p.text, p.text_len);
+	slip_aad(contact, body, aad);
+	if (!aead->open(aead->ctx, key, body + FZN_MESSAGE_SLIP_OFF_NONCE, aad, sizeof(aad), out, p.text_len,
+	                body + FZN_MESSAGE_SLIP_OFF_TAG)) {
+		memset(out, 0, p.text_len);
+		return 0;
+	}
+	*out_len = p.text_len;
+	return 1;
+}
+
+int fzn_message_slip_end_write(const fzn_message_slip_end_t *e, uint8_t out[FZN_MESSAGE_SLIP_END_LEN])
+{
+	uint32_t wrote = 0;
+
+	return e && out && e->how != FZN_MESSAGE_SLIP_TAKEN_BACK
+	       && fzn_line_record_fzn_message_slip_end_build(out, FZN_MESSAGE_SLIP_END_LEN, FZN_MESSAGE_VERSION,
+	                                                      (fzn_line_record_fzn_message_slip_kind_t)e->what,
+	                                                      (fzn_line_record_fzn_message_direction_t)e->direction, e->id, e->said,
+	                                                      (fzn_line_record_fzn_message_slip_state_t)e->how, &wrote)
+	                  == SITU_OK;
+}
+
+int fzn_message_slip_end_read(const uint8_t *body, size_t len, fzn_message_slip_end_t *out)
+{
+	situ_view_t v;
+
+	if (!out)
+		return 0;
+	READ_FIXED(slip_end, body, len, FZN_MESSAGE_SLIP_END_LEN, v);
+	out->what = (uint8_t)fzn_line_record_fzn_message_slip_end_what_get(v);
+	out->direction = (uint8_t)fzn_line_record_fzn_message_slip_end_direction_get(v);
+	out->how = (uint8_t)fzn_line_record_fzn_message_slip_end_how_get(v);
+	memcpy(out->id, fzn_line_record_fzn_message_slip_end_id_ptr(v), FZN_MESSAGE_ID_LEN);
+	out->said = fzn_line_record_fzn_message_slip_end_said_get(v);
+	return out->how != FZN_MESSAGE_SLIP_TAKEN_BACK;
+}

@@ -619,6 +619,36 @@ void fzn_node_messages_readers_each(fzn_node_messages_t *nm, const uint8_t conve
                                     void (*each)(void *ctx, const fzn_messages_reader_t *r, const char *name,
                                                  size_t name_len),
                                     void *ctx);
+/* A LINE THIS USER KEEPS, sec 2185: as `fzn_node_line_t` says one, `kept_ms` when it was
+ * kept and `here` 1 while its conversation still holds it. `id` is the one the
+ * conversation lists it by; `name` of no length where neither contact nor group is held
+ * any more. */
+typedef struct fzn_node_kept {
+	const uint8_t *key;
+	const uint8_t *id;
+	int group, outgoing, readable, here;
+	uint64_t stime_ms, kept_ms;
+	const char *name;
+	size_t name_len;
+	const char *sender;
+	size_t sender_len;
+	const char *text;
+	size_t text_len;
+} fzn_node_kept_t;
+/* EVERY LINE KEPT from the `from`th, newest kept first, at most `max` (0 for all): each
+ * good until the next, while `each` answers 1. How many are kept in all. */
+size_t fzn_node_messages_kept_each(fzn_node_messages_t *nm, size_t from, size_t max,
+                                   int (*each)(void *ctx, const fzn_node_kept_t *k), void *ctx);
+/* WHICH of `conversation`'s are kept, newest kept first, by the id it lists each by. */
+void fzn_node_messages_kept_in(fzn_node_messages_t *nm, const uint8_t conversation[FZN_PUBKEY_LEN],
+                               void (*each)(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], int outgoing, uint64_t kept_ms),
+                               void *ctx);
+/* HOW MANY of `conversation`'s are kept, or of every one's for NULL. */
+size_t fzn_node_messages_kept_count(fzn_node_messages_t *nm, const uint8_t *conversation);
+/* A LINE'S TEXT CAME, sec 2185: where it changes a line this user keeps, the words kept
+ * are changed with it. */
+void fzn_node_messages_kept_changed(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                                    const uint8_t *text, size_t len);
 /* THE LINES UNREAD THAT NAME THIS USER, sec 2156, as `list message named` says
  * them: in every group, a contact's never, newest first within one. TELL 1
  * where this user is to be told of it though the group is muted. 1, or 0 when

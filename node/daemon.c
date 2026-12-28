@@ -11461,6 +11461,8 @@ static void lines_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 
 /* How long a pass of the loop erases for: the rest at the next. */
 #define FZND_LETGO_PASS_MS 20u
+/* And how often the lines kept are looked over for one whose time is up. */
+#define FZND_SLIP_LOOK_MS 15000u
 
 static int letgo_more;
 
@@ -11555,6 +11557,18 @@ static void messages_letgo_tick(void)
 	if (!messages_on || !order_read.done || node_journal.catching_up)
 		return;
 	letgo_of_the_lost();
+	/* AND THE LINES KEPT that another device let go, once their time to be brought back is
+	 * past, sec 2185: looked at a few times a minute, from memory. */
+	{
+		static uint64_t looked;
+		size_t went;
+
+		if (!looked || begun - looked >= FZND_SLIP_LOOK_MS) {
+			looked = begun ? begun : 1u;
+			if ((went = fzn_messages_slip_step(&node_messages.m)) != 0u)
+				say(FZN_ENTRY_INFO, "messages/kept", "%zu line(s) another device keeps no more erased here", went);
+		}
+	}
 	while ((letgo_more = fzn_messages_let_go_step(&node_messages.m, &next)) != 0) {
 		steps++;
 		if (mono_ms() - begun >= FZND_LETGO_PASS_MS)
@@ -22804,6 +22818,8 @@ static void text_seen(void *ctx, const uint8_t *contact, uint8_t direction, cons
 
 	sticker_seen(ctx, contact, direction, own, own_len);
 	attachment_seen(contact, direction, id, epoch, own, own_len);
+	/* AND WHAT THIS USER KEPT OF A LINE IT CHANGES, sec 2185. */
+	fzn_node_messages_kept_changed(&node_messages, contact, direction, text, len);
 }
 
 /* THE LINES KEPT BEFORE THE INDEX OF ATTACHMENTS, sec 796: each line
@@ -23440,6 +23456,44 @@ static int text_let_go(void *ctx, const uint8_t *contact, uint8_t direction, con
 	say(FZN_ENTRY_DEBUG, "messages/let-go", "file %02x%02x%02x%02x of a line let go: %s", a.root[0], a.root[1], a.root[2],
 	    a.root[3], !done ? "not now, again later" : removed ? "removed" : "kept, something else names it");
 	return done;
+}
+
+/* A LINE KEPT, OR KEPT NO MORE, sec 2185, on this device or as another says: the file it
+ * sent is held by what is kept as well as by the line, so that no rule lets it go and a
+ * conversation cleared leaves it; let go with it where nothing else holds it. */
+static void slip_told(void *ctx, const uint8_t *contact, uint8_t what, uint8_t direction, const uint8_t *id,
+                      const uint8_t *text, size_t len, int stands)
+{
+	static const char DOMAIN[] = "fuzznet.message.slip.hold";
+	uint8_t in[sizeof(DOMAIN) + 1u + FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN], hold[FZN_FILE_HOLD_ID_LEN];
+	const fzn_file_holds_t h = { node_attachments.store, node_attachments.hash };
+	size_t own_len, at = sizeof(DOMAIN) - 1u;
+	const uint8_t *own = (const uint8_t *)fzn_message_own_text((const char *)text, len, &own_len);
+	fzn_attachment_t a;
+	uint64_t left = 1;
+	int added = 0;
+
+	(void)ctx;
+	say(FZN_ENTRY_DEBUG, "messages/kept", "a line of %02x%02x%02x%02x %s, %zu bytes", contact[0], contact[1], contact[2],
+	    contact[3], stands ? "kept here" : "kept here no more", len);
+	if (!h.store || !fzn_attachment_parse((const char *)own, own_len, &a))
+		return;
+	memcpy(in, DOMAIN, at);
+	in[at++] = what;
+	in[at++] = direction;
+	memcpy(in + at, contact, FZN_PUBKEY_LEN);
+	memcpy(in + at + FZN_PUBKEY_LEN, id, FZN_MESSAGE_ID_LEN);
+	if (!h.hash->hash(h.hash->ctx, hold, sizeof(hold), in, at + FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN)
+	    || !(stands ? fzn_file_hold_claim(&h, a.root, FZN_FILE_HOLD_ATTACHMENT, hold, &added)
+	                : fzn_file_hold_release(&h, a.root, FZN_FILE_HOLD_ATTACHMENT, hold, &left))) {
+		say(FZN_ENTRY_WARNING, "messages/kept", "file %02x%02x%02x%02x of a line kept was not %s: the store failed",
+		    a.root[0], a.root[1], a.root[2], a.root[3], stands ? "held for it" : "let go with it");
+		return;
+	}
+	if (!stands && left == 0u && !attachment_held_elsewhere(NULL, a.root))
+		added = attachment_remove(NULL, a.root) ? -1 : 0;
+	say(FZN_ENTRY_DEBUG, "messages/kept", "file %02x%02x%02x%02x of a line %s: %s", a.root[0], a.root[1], a.root[2], a.root[3],
+	    stands ? "kept" : "kept no more", stands ? "held for it" : added < 0 ? "removed" : "something else names it");
 }
 
 static int attachment_remove(void *ctx, const uint8_t root[32])
@@ -45139,6 +45193,7 @@ static int moved_op(const uint8_t *msg, size_t len)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK || msg[1] == FZN_MESSAGES_LOCAL_OP_LET_GO
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_GET
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_KEEP
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_SET || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_FOR
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_AWAY || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_ALL;
 	case FZN_CMD_GROUPS:
@@ -45301,6 +45356,22 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		r = moved_ask(origin, FZN_VERB_REMOVE, arg,
 		              (size_t)snprintf(arg, arg_cap, "message %.*s here %s %s", (int)who_len, (const char *)who,
 		                               fzn_messages_local_let_go_direction_get(b) == FZN_MESSAGE_OUT ? "out" : "in", id),
+		              reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* A LINE KEPT, or no longer, sec 2185: `set message WHO keep|keep-no-more out|in ID`. */
+	case FZN_MESSAGES_LOCAL_OP_KEEP:
+		if (fzn_messages_local_message_body_keep_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_keep_who_ptr(b);
+		who_len = fzn_messages_local_keep_who_len(b);
+		if (!(who = moved_who(who, who_len, &who_len)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "set message WHO keep|keep-no-more out|in ID"), 0;
+		hex_of(fzn_messages_local_keep_id_ptr(b), 16u, id);
+		id[32] = '\0';
+		r = moved_ask(origin, FZN_VERB_SET, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s %s %s %s", (int)who_len, (const char *)who,
+		                               fzn_messages_local_keep_on_get(b) ? "keep" : "keep-no-more",
+		                               fzn_messages_local_keep_direction_get(b) == FZN_MESSAGE_OUT ? "out" : "in", id),
 		              reply, reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
 	/* HOW LONG A CONVERSATION'S LINES STAY, sec 2160: `get message WHO fade`, and
@@ -69991,6 +70062,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #if defined(FZN_SPOOL_FILE_ON)
 					node_messages.m.on_text = text_seen;
 					node_messages.m.on_let_go = text_let_go;
+					node_messages.m.on_slip = slip_told;
 					node_messages.file_of = file_of_here;
 					node_attachments.store = store_ops;
 					node_attachments.on_gone = rule_gone;
@@ -70008,6 +70080,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #if defined(FZN_SPOOL_FILE_ON)
 				(void)text_seen;
 				(void)text_let_go;
+				(void)slip_told;
 				(void)file_of_here;
 #endif
 #endif

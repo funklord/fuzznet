@@ -110674,3 +110674,73 @@ daemon started again. Sabotage, each caught: `ring-hand-ended-asked-again`, `rin
 **Left:** that the count goes by the other clock has no test: none here sets a machine's clock. A
 machine whose programs name no common machine is refused by key alone, so each of its programs is ended
 by hand once.
+
+## 2185. A line kept, 2026-12-28 {#line-kept}
+
+Status:  settled 2026-12-28
+Decides: line-kept
+
+**Why.** An address, a code, a recipe said in a chat is looked for again months later, and by then a rule
+may have let the month go or the chat may have been cleared. Every other chat lets a person keep one line;
+here nothing did.
+
+**What a person sees.** *Keep* in a line's menu, *Keep no more* in the same place; "(kept)" after the line,
+which a screen reader reads as the rest of it. *Lines you keep* (`gui/kept_view.h`) lists them from every
+conversation, last kept first, each with who said it, where and when; words are found among them, and each
+leads to its place while its chat has it. Conversation search has *Kept lines*. As WhatsApp's starred
+messages and Telegram's Saved Messages have it: the mark in the line's menu, one list across chats, told to
+nobody. By `fuzznet message-keep`, `message-keep-no-more`, `message-kept`; `set message WHO
+keep|keep-no-more out|in ID`, `list message kept [FROM]`, `list message kept in WHO [FROM]`; ops 154 to 158;
+`where mark=kept` in a search. A program that carries the view gives it a page, and `on_open` a way to the
+conversation.
+
+**A kept line is a copy of its own**, a record of the conversation's stream (kind 0x837, ended by 0x937)
+sealed under its device's key for that conversation and month 0. No month holds it, so what lets months go
+does not reach it, and it goes to the person's other devices as lines do: by the journal, and by the bucket
+exchange to a device that joins years later. The row is `FZN_PERSIST_MESSAGE_SLIP`.
+
+**What ends one.**
+
+- **A retention rule never does**, nor lets the file it sent go: the copy holds the file.
+- **A clear does not**, and says how many it leaves, before (the window's question) and after (`ok kept N`).
+- *Delete* of the line itself does, for its person said that line.
+- **Its writer taking it back does**, here and wherever a device keeps it later without having heard.
+- **A line that goes after a time (sec 2160) is not kept**: `denied`, for it was sent on the word that it
+  goes.
+- Let go on another device it is hidden at once and erased after a week, as a line let go is (sec 2158), so
+  that what a lost device let go comes back.
+
+A change by its writer changes the copy; one that another member of a group wrote of it does not. Of two
+devices' words the one said last stands.
+
+**A device put back from a backup (sec 2184)** has kept lines under numbers it had used, and under a second
+key. The words are known by the line's id, so its number, or its row moved aside, changes nothing, and any key
+held of that device opens them. A mending writes them again at a new time; so *when they were said* is in the
+record itself, or a line let go meanwhile would stand kept once more.
+
+**An older host** passes both kinds over in the journal and hands them on. By buckets it does not take
+month 0, asks for it again at most every six hours, and refuses it pushed: nothing is lost and nothing
+shown. A window on an older node is not offered *Keep*.
+
+**Rejected.** *A setting per line*, as pins are: settings are the whole estate's and read at every start,
+and a person keeps thousands. *A mark on the line, which the rules then pass over*: a month is let go whole,
+with its key, and a clear would leave one line of a conversation standing alone. *A kind of bucket of its
+own*: an older host would refuse the whole exchange.
+
+**Measured.** One daemon, `-Os`, its store in memory, the machine at a load of 90: keeping 5000 lines one after
+another, 8.0 ms each and 68 at worst, where adding a line takes 4.8; keeping one kept already, 6. The whole list
+of 5000 by the verb, some 200 pages, 4.0 s; which lines of a conversation are kept, 5 ms a page; the first list
+after a start 0.23 s, which reads every head. The view lays 5000 out twice and searches them in 0.47 s.
+
+**Tests.** `messages_test`: kept past a rule, a clear and a restart, in order, sealed until its key comes, by
+items alone to a new device, ended here and elsewhere, a lost device's undone, the newest word of two, 3000
+read from the store once, a device put back and mended. node `messages_test`: the verbs by the id a conversation lists, a writer's change
+and a stranger's, a line under a time refused, the search, and a contact told nothing. `rpc_test`: binary, and
+an older node by its verbs. `kept_view_test`, `conversation_view_test`, `conversations_view_test`.
+`live_kept.py`: three devices, a rule, a late one, a clear, a file, a line taken back, all started again.
+Twenty-two sabotage entries, each applied and caught.
+
+**Left.**
+
+1. **A device that joins after a change to a kept line was trimmed** shows the words it was kept with.
+2. **A kept file is held by the device that has it**: another fetches it when asked for, as from any line.

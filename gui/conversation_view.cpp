@@ -15,6 +15,7 @@
 #include "file_steps.h"
 #include "find_lines.h"
 #include "line_people.h"
+#include "line_words.h"
 #include "open_way.h"
 #include "conversation_export.h"
 #include "long_work.h"
@@ -109,6 +110,8 @@ extern "C" {
 #define ROLE_STICKER (Qt::UserRole + 1)
 /* Seconds plus one where another says how long lines stay, sec 2160; none, nothing. */
 #define ROLE_FADE (Qt::UserRole + 60)
+/* Whether this user keeps the line, sec 2185. */
+#define ROLE_KEPT (Qt::UserRole + 61)
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -549,47 +552,6 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
 	return QString();
 }
 
-/* WHAT A LINE SAYS, sec 1129: a file or a sticker said as one, by the
- * library's own readers (`fzn_attachment_parse`, `fzn_sticker_ref_parse`),
- * rather than as the reference it rides in; anything else as its text. All
- * of it someone else's, so all of it in caret form. A file not to be had,
- * its name hiding (sec 2089), in `hidden`'s words: it was its raw reference. */
-static QString content_words(const char *text, size_t len, const fzn_hidden_file_words_t &hidden)
-{
-	static fzn_attachment_t file;
-	static fzn_sticker_ref_t sticker;
-	char shown[4u * FZN_RPC_PEER_TEXT_MAX + 1u];
-	QString out;
-
-	if (fzn_attachment_parse(text, len, &file)) {
-		const int voice = fzn_voice_named(QString::fromUtf8(file.name, (int)file.name_len));
-		if (voice >= 0)
-			return fzn_voice_words(voice);
-		fzn_rpc_tty_escape(file.name, file.name_len, shown, sizeof shown);
-		return QObject::tr("a file: %1, %2").arg(QString::fromUtf8(shown), fzn_size_words(file.size));
-	}
-	if (fzn_hidden_file_said(text, len, hidden, &out))
-		return out;
-	if (fzn_sticker_ref_parse(text, len, &sticker)) {
-		const char *said = sticker.text_len ? sticker.text : sticker.description;
-		size_t said_len = sticker.text_len ? sticker.text_len : sticker.description_len;
-		fzn_rpc_tty_escape(said, said_len, shown, sizeof shown);
-		return said_len ? QObject::tr("a sticker: %1").arg(QString::fromUtf8(shown))
-		                : QObject::tr("a sticker");
-	}
-	/* ITS LINES KEPT, sec 1775, each in caret form -- and all but the first set
-	 * in, so that none reads as a line of the conversation's own. */
-	for (size_t at = 0; at <= len;) {
-		const char *end = (const char *)memchr(text + at, '\n', len - at);
-		const size_t n = end ? (size_t)(end - text) - at : len - at;
-
-		fzn_rpc_tty_escape(text + at, n && text[at + n - 1u] == '\r' ? n - 1u : n, shown, sizeof shown);
-		out += (at ? QStringLiteral("\n    ") : QString()) + QString::fromUtf8(shown);
-		at += n + 1u;
-	}
-	return out;
-}
-
 /* LINES ABOUT OTHER LINES, sec 1282: each line's words by its id, for a
  * reply to quote, and each reaction folded under the line it names, each
  * sender's newest standing and none taking theirs back. Gathered over the
@@ -609,6 +571,8 @@ struct about_lines {
 	};
 	QHash<QByteArray, edit> edits;
 	bool group = false;
+	/* THE LINES THIS USER KEEPS, sec 2185, by their ids. */
+	QSet<QByteArray> kept;
 	/* A FILE NOT TO BE HAD, in the host's words where it gave any (sec 2089). */
 	fzn_hidden_file_words_t hidden;
 };
@@ -730,12 +694,12 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 			continue;
 		}
 		a->words.insert(id_of(l), l->state == FZN_RPC_LINE_UNSENT ? QObject::tr("This line was taken back.")
-		                                                          : content_words(l->text, l->text_len, a->hidden));
+		                                                          : fzn_line_words(l->text, l->text_len, a->hidden));
 	}
 	/* A LINE QUOTED BY A REPLY IS QUOTED AS IT NOW READS. */
 	for (const fzn_rpc_inbox_entry_t *l : oldest_first)
 		if (const about_lines::edit *e = edit_for(l, *a))
-			a->words.insert(id_of(l), content_words(e->words.constData(), (size_t)e->words.size(), a->hidden));
+			a->words.insert(id_of(l), fzn_line_words(e->words.constData(), (size_t)e->words.size(), a->hidden));
 }
 
 /* A LINE'S WORDS, a reply's with the start of the line it answers, and the
@@ -753,17 +717,17 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		said = QObject::tr("This line was taken back.");
 	else if (fzn_message_reply_parse(l->text, l->text_len, id, &at)) {
 		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
-		const QString body = edited ? content_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden)
-		                            : content_words(l->text + at, l->text_len - at, a.hidden);
+		const QString body = edited ? fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden)
+		                            : fzn_line_words(l->text + at, l->text_len - at, a.hidden);
 		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(body)
 		                    : QObject::tr("(in reply to \"%1\") %2")
 		                              .arg(to.size() > 40 ? to.left(39) + QChar(0x2026) : to, body);
 	} else if (edited) {
-		said = content_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
+		said = fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
 	} else if (fzn_fade_said(l->text, l->text_len, l->outgoing, &said)) {
 		/* HOW LONG LINES STAY, sec 2160. */
 	} else {
-		said = content_words(l->text, l->text_len, a.hidden);
+		said = fzn_line_words(l->text, l->text_len, a.hidden);
 	}
 	/* CHANGED BY ITS WRITER, sec 1783, and said so. */
 	if (edited)
@@ -1761,7 +1725,9 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 		writer = QString::fromUtf8(who);
 	}
 	const QString said = shown_words(l, about);
-	const QString state = state_words(l, about.group ? h.read_by : 0u);
+	const bool kept = about.kept.contains(id_of(l));
+	/* KEPT, said after where it has got to, by a word a screen reader reads too. */
+	const QString state = state_words(l, about.group ? h.read_by : 0u) + (kept ? tr(" (kept)") : QString());
 	/* A DEVICE TAKEN OUT IS NOT "You", sec 2043: what it sent in this user's name is said as its. */
 	const bool taken_out = l->outgoing && l->state == FZN_RPC_LINE_TAKEN_OUT;
 	auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
@@ -1772,6 +1738,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	                                              said)
 	                                 + state);
 	item->setData(ROLE_TAKEN_OUT, taken_out);
+	item->setData(ROLE_KEPT, kept);
 	item->setData(ROLE_ID, id_of(l));
 	item->setData(ROLE_AT, (qulonglong)l->stime);
 	item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
@@ -1815,6 +1782,7 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	QByteArray to, reaction;
 
 	about.hidden = m_hidden_file_words;
+	about.kept = m_lines_kept;
 	gather_held(m_held->lines, group, &about);
 	m_lines->clear();
 	for (int i = m_held->lines.size(); i-- > 0;) {
@@ -2562,6 +2530,7 @@ bool fzn_conversation_view::fill_lines()
 		m_notice->say(failed_words(m_rpc), true);
 		return m_rpc->c.answered;
 	}
+	read_kept();
 	/* WHAT IS HELD OF OLDER PAGES KEPT, from the newest page's oldest line
 	 * down: lines change near the end -- arrive, are delivered, read --
 	 * and a page further back is what it was. Where the newest page does
@@ -3067,6 +3036,39 @@ bool fzn_conversation_view::unsend(const QByteArray &id)
 	return true;
 }
 
+/* WHICH OF ITS LINES THIS USER KEEPS, sec 2185. A node of before that knows of none marks
+ * none, and its refusal is nobody's news. */
+void fzn_conversation_view::read_kept()
+{
+	const QByteArray key = typing_key();
+	fzn_rpc_kept_id_t *rows = nullptr;
+	size_t count = 0;
+
+	m_lines_kept.clear();
+	m_can_keep = key.size() == (int)FZN_PUBKEY_LEN
+	             && fzn_rpc_kept_in(&m_rpc->c, (const uint8_t *)key.constData(), &rows, &count) == FZN_RPC_OK;
+	for (size_t i = 0; i < count; i++)
+		m_lines_kept.insert(QByteArray((const char *)rows[i].id, (int)sizeof rows[i].id));
+	free(rows);
+}
+
+bool fzn_conversation_view::keep(const QByteArray &id, bool came, bool on)
+{
+	const QByteArray who = open_who();
+
+	if (id.size() != (int)FZN_MESSAGE_ID_LEN || m_contact.isEmpty())
+		return false;
+	if (fzn_rpc_message_keep(&m_rpc->c, who.constData(), (size_t)who.size(), came ? 0 : 1, (const uint8_t *)id.constData(),
+	                         on ? 1 : 0)
+	    != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		return false;
+	}
+	refresh();
+	m_notice->say_briefly(on ? tr("Kept, for you alone. It stays when the chat is cleared.") : tr("Kept no more."));
+	return true;
+}
+
 bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 {
 	const QByteArray who = open_who();
@@ -3358,6 +3360,9 @@ QStringList fzn_conversation_view::line_actions(int row)
 		else if (item->data(ROLE_REACTIONS).toBool())
 			out << tr("Who reacted");
 	}
+	/* KEPT PAST EVERY RULE AND EVERY CLEAR, sec 2185. */
+	if (m_can_keep && id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool())
+		out << (item->data(ROLE_KEPT).toBool() ? tr("Keep no more") : tr("Keep"));
 	/* ANY LINE, whoever sent it and however old, sec 2158; not a past call. */
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN)
 		out << tr("Delete for me");
@@ -3494,6 +3499,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return unsend(id);
 	if (action == tr("Not from me"))
 		return disown(id);
+	if (action == tr("Keep") || action == tr("Keep no more"))
+		return keep(id, item->data(ROLE_IN).toBool(), action == tr("Keep"));
 	if (action == tr("Delete for me")) {
 		const bool came = item->data(ROLE_IN).toBool();
 		const QByteArray in = open_who();
@@ -4058,6 +4065,7 @@ bool fzn_conversation_view::show_older()
 	size_t at = 0;
 
 	about.hidden = m_hidden_file_words;
+	about.kept = m_lines_kept;
 	gather_held(m_held->lines, group, &about);
 	/* THE ROWS SHOWN ALREADY that quote a line of this page, or name one,
 	 * said again: theirs was "a line not shown". THEM ALONE looked for, sec

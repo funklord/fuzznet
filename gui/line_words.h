@@ -1,0 +1,67 @@
+/*
+ * gui/line_words.h -- what a line says, in a person's words, sec 1129: for every list
+ * that shows lines and is not the conversation they were said in.
+ *
+ * Header-only, with no Q_OBJECT.
+ */
+#ifndef FZN_GUI_LINE_WORDS_H
+#define FZN_GUI_LINE_WORDS_H
+
+#include "hidden_file_words.h"
+#include "size_words.h"
+#include "voice_words.h"
+
+extern "C" {
+#include "../local/rpc.h"
+#include "../local/rpc_encoding.h"
+#include "../messages/attachment.h"
+#include "../sticker/pack.h"
+}
+
+#include <QObject>
+#include <QString>
+
+#include <string.h>
+
+/* WHAT A LINE SAYS, sec 1129: a file or a sticker said as one, by the
+ * library's own readers (`fzn_attachment_parse`, `fzn_sticker_ref_parse`),
+ * rather than as the reference it rides in; anything else as its text. All
+ * of it someone else's, so all of it in caret form. A file not to be had,
+ * its name hiding (sec 2089), in `hidden`'s words: it was its raw reference. */
+inline QString fzn_line_words(const char *text, size_t len, const fzn_hidden_file_words_t &hidden)
+{
+	static fzn_attachment_t file;
+	static fzn_sticker_ref_t sticker;
+	char shown[4u * FZN_RPC_PEER_TEXT_MAX + 1u];
+	QString out;
+
+	if (fzn_attachment_parse(text, len, &file)) {
+		const int voice = fzn_voice_named(QString::fromUtf8(file.name, (int)file.name_len));
+		if (voice >= 0)
+			return fzn_voice_words(voice);
+		fzn_rpc_tty_escape(file.name, file.name_len, shown, sizeof shown);
+		return QObject::tr("a file: %1, %2").arg(QString::fromUtf8(shown), fzn_size_words(file.size));
+	}
+	if (fzn_hidden_file_said(text, len, hidden, &out))
+		return out;
+	if (fzn_sticker_ref_parse(text, len, &sticker)) {
+		const char *said = sticker.text_len ? sticker.text : sticker.description;
+		size_t said_len = sticker.text_len ? sticker.text_len : sticker.description_len;
+		fzn_rpc_tty_escape(said, said_len, shown, sizeof shown);
+		return said_len ? QObject::tr("a sticker: %1").arg(QString::fromUtf8(shown))
+		                : QObject::tr("a sticker");
+	}
+	/* ITS LINES KEPT, sec 1775, each in caret form -- and all but the first set
+	 * in, so that none reads as a line of the conversation's own. */
+	for (size_t at = 0; at <= len;) {
+		const char *end = (const char *)memchr(text + at, '\n', len - at);
+		const size_t n = end ? (size_t)(end - text) - at : len - at;
+
+		fzn_rpc_tty_escape(text + at, n && text[at + n - 1u] == '\r' ? n - 1u : n, shown, sizeof shown);
+		out += (at ? QStringLiteral("\n    ") : QString()) + QString::fromUtf8(shown);
+		at += n + 1u;
+	}
+	return out;
+}
+
+#endif /* FZN_GUI_LINE_WORDS_H */

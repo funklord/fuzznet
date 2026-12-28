@@ -1910,6 +1910,31 @@ int fzn_rpc_message_let_go(fzn_rpc_t *c, const char *peer, size_t peer_len, int 
 	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
 }
 
+int fzn_rpc_message_keep(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16], int on) {
+	/* `set message WHO keep|keep-no-more out|in ID` (fuzznet sec 2185). */
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[96];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c,
+		                                  fzn_messages_local_keep_build(body, sizeof body, (const uint8_t *)peer,
+		                                                                (uint32_t)peer_len, outgoing ? 1u : 2u, id,
+		                                                                on ? 1u : 0u, &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_keep, &text);
+		if (!text) return rc;
+	}
+	char hex[33];
+	fzn_hex_encode(id, 16, hex);
+	char arg[16 + NODE_WORD_MAX + 64];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s %s %s %s", node_who_word(peer, peer_len),
+	                             on ? "keep" : "keep-no-more", outgoing ? "out" : "in", hex);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
+}
+
 int fzn_rpc_conversation_clear(fzn_rpc_t *c, const char *peer, size_t peer_len) {
 	/* `remove message WHO here all` (fuzznet sec 2159). */
 	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
@@ -2612,6 +2637,8 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_MESSAGES_LOCAL_OP_DRAFT_PLACE: return fzn_messages_local_message_body_draft_place_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_READER_ROW: return fzn_messages_local_message_body_reader_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW: return fzn_messages_local_message_body_named_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_KEPT_ID: return fzn_messages_local_message_body_kept_id_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_KEPT_ROW: return fzn_messages_local_message_body_kept_row_view(v, b) == SITU_OK;
 	default: return 0;
 	}
 }
@@ -18730,6 +18757,184 @@ int fzn_rpc_naming_lines(fzn_rpc_t *c, fzn_rpc_naming_line_t *out, size_t cap, s
 		return rc;
 	}
 	return paged_words(c, "message named", naming_word, &r, count);
+}
+
+/* ---- lines kept, sec 2185 ---- */
+
+struct kept_lines {
+	fzn_rpc_kept_line_t *rows;
+	size_t n, room;
+	int full;
+};
+
+/* ROOM FOR THE NEXT, cleared; NULL for none, said by `full`. */
+static fzn_rpc_kept_line_t *kept_next(struct kept_lines *k) {
+	if (k->n == k->room) {
+		const size_t room = k->room ? 2 * k->room : 64;
+		fzn_rpc_kept_line_t *more = room > SIZE_MAX / sizeof *more ? NULL : realloc(k->rows, room * sizeof *more);
+		if (!more) {
+			k->full = 1;
+			return NULL;
+		}
+		k->rows = more;
+		k->room = room;
+	}
+	memset(&k->rows[k->n], 0, sizeof k->rows[k->n]);
+	return &k->rows[k->n];
+}
+
+static int kept_line_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct kept_lines *k = ctx;
+	fzn_rpc_kept_line_t *o;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_KEPT_ROW, &b) || !(o = kept_next(k))) return 0;
+	memcpy(o->key, fzn_messages_local_kept_row_key_ptr(b), sizeof o->key);
+	memcpy(o->id, fzn_messages_local_kept_row_id_ptr(b), sizeof o->id);
+	o->group = fzn_messages_local_kept_row_group_get(b);
+	o->outgoing = fzn_messages_local_kept_row_outgoing_get(b);
+	o->here = fzn_messages_local_kept_row_here_get(b);
+	o->readable = fzn_messages_local_kept_row_readable_get(b);
+	o->kept_ms = fzn_messages_local_kept_row_kept_ms_get(b);
+	o->stime_ms = fzn_messages_local_kept_row_stime_ms_get(b);
+	o->name_len = fzn_messages_local_kept_row_name_len_get(b);
+	memcpy(o->name, fzn_messages_local_kept_row_name_ptr(b), o->name_len);
+	o->sender_len = fzn_messages_local_kept_row_sender_len_get(b);
+	memcpy(o->sender, fzn_messages_local_kept_row_sender_ptr(b), o->sender_len);
+	o->text_len = fzn_messages_local_kept_row_text_len_get(b);
+	memcpy(o->text, fzn_messages_local_kept_row_text_ptr(b), o->text_len);
+	k->n++;
+	return 1;
+}
+
+/* `KEY,NAME,ID,out|in,KEPT,STIME,HERE,OPEN,SENDER,TEXT`, as the verb says one. */
+static int kept_line_word(void *ctx, size_t i, const char *w, size_t n) {
+	struct kept_lines *k = ctx;
+	fzn_rpc_kept_line_t *o = kept_next(k);
+	const char *q = w, *f;
+	size_t f_len;
+	uint64_t here, open;
+	char hex[65];
+	(void)i;
+	if (!o || !node_field(&q, w + n, &f, &f_len) || f_len != 64) return 0;
+	memcpy(hex, f, 64);
+	hex[64] = '\0';
+	if (fzn_hex_decode(hex, o->key, sizeof o->key) != 0 || !node_field(&q, w + n, &f, &f_len) || !f_len) return 0;
+	o->group = f[0] == '@';
+	if (!(f_len == 1 && f[0] == '-') &&
+	    !fzn_unescape((const uint8_t *)f + o->group, f_len - (size_t)o->group, (uint8_t *)o->name, sizeof o->name - 1,
+	                  &o->name_len))
+		return 0;
+	if (!node_field(&q, w + n, &f, &f_len) || f_len != 32) return 0;
+	memcpy(hex, f, 32);
+	hex[32] = '\0';
+	if (fzn_hex_decode(hex, o->id, sizeof o->id) != 0 || !node_field(&q, w + n, &f, &f_len)) return 0;
+	o->outgoing = f_len == 3 && !memcmp(f, "out", 3);
+	if (!node_field(&q, w + n, &f, &f_len) || !node_u64(f, f_len, &o->kept_ms) || !node_field(&q, w + n, &f, &f_len) ||
+	    !node_u64(f, f_len, &o->stime_ms) || !node_field(&q, w + n, &f, &f_len) || !node_u64(f, f_len, &here) ||
+	    !node_field(&q, w + n, &f, &f_len) || !node_u64(f, f_len, &open) || !node_field(&q, w + n, &f, &f_len))
+		return 0;
+	o->here = here != 0;
+	o->readable = open != 0;
+	if (!(f_len == 1 && f[0] == '-') &&
+	    !fzn_unescape((const uint8_t *)f, f_len, (uint8_t *)o->sender, sizeof o->sender - 1, &o->sender_len))
+		return 0;
+	if (!fzn_unescape((const uint8_t *)q, (size_t)(w + n - q), (uint8_t *)o->text, sizeof o->text - 1, &o->text_len)) return 0;
+	k->n++;
+	return 1;
+}
+
+struct kept_ids {
+	fzn_rpc_kept_id_t *rows;
+	size_t n, room;
+	int full;
+};
+
+static int kept_id_add(struct kept_ids *k, const uint8_t id[16], int outgoing, uint64_t kept_ms) {
+	if (k->n == k->room) {
+		const size_t room = k->room ? 2 * k->room : 64;
+		fzn_rpc_kept_id_t *more = room > SIZE_MAX / sizeof *more ? NULL : realloc(k->rows, room * sizeof *more);
+		if (!more) {
+			k->full = 1;
+			return 0;
+		}
+		k->rows = more;
+		k->room = room;
+	}
+	memcpy(k->rows[k->n].id, id, 16);
+	k->rows[k->n].outgoing = outgoing;
+	k->rows[k->n++].kept_ms = kept_ms;
+	return 1;
+}
+
+static int kept_id_row(void *ctx, const uint8_t *msg, size_t len) {
+	situ_view_t b;
+	return rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_KEPT_ID, &b) &&
+	       kept_id_add(ctx, fzn_messages_local_kept_id_id_ptr(b), fzn_messages_local_kept_id_outgoing_get(b),
+	                   fzn_messages_local_kept_id_kept_ms_get(b));
+}
+
+static int kept_id_word(void *ctx, size_t i, const char *w, size_t n) {
+	const char *q = w, *f;
+	size_t f_len;
+	uint8_t id[16];
+	char hex[33];
+	uint64_t at = 0;
+	int out;
+	(void)i;
+	if (!node_field(&q, w + n, &f, &f_len) || f_len != 32) return 0;
+	memcpy(hex, f, 32);
+	hex[32] = '\0';
+	if (fzn_hex_decode(hex, id, sizeof id) != 0 || !node_field(&q, w + n, &f, &f_len)) return 0;
+	out = f_len == 3 && !memcmp(f, "out", 3);
+	return node_field(&q, w + n, &f, &f_len) && node_u64(f, f_len, &at) && kept_id_add(ctx, id, out, at);
+}
+
+int fzn_rpc_kept_in(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_kept_id_t **out, size_t *count) {
+	uint8_t ask[2 + 32] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_KEPT_IN};
+	struct kept_ids k = {NULL, 0, 0, 0};
+	size_t listed = 0;
+	int text = 0;
+	*out = NULL;
+	*count = 0;
+	memcpy(ask + 2, key, 32);
+	int rc = rest_ask(c, ask, sizeof ask, kept_id_row, &k, &text);
+	if (text) {
+		char what[96], hex[65];
+		fzn_hex_encode(key, 32, hex);
+		snprintf(what, sizeof what, "message kept in %s", hex);
+		k.n = 0;
+		rc = paged_words(c, what, kept_id_word, &k, &listed);
+	}
+	if (k.full) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for which lines are kept");
+	if (rc != FZN_RPC_OK) {
+		free(k.rows);
+		return rc;
+	}
+	*out = k.rows;
+	*count = k.n;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_kept_lines(fzn_rpc_t *c, fzn_rpc_kept_line_t **out, size_t *count) {
+	static const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_KEPT};
+	struct kept_lines k = {NULL, 0, 0, 0};
+	size_t listed = 0;
+	int text = 0;
+	*out = NULL;
+	*count = 0;
+	int rc = rest_ask(c, ask, sizeof ask, kept_line_row, &k, &text);
+	if (text) {
+		k.n = 0;
+		rc = paged_words(c, "message kept", kept_line_word, &k, &listed);
+	}
+	if (k.full) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the lines kept");
+	if (rc != FZN_RPC_OK) {
+		free(k.rows);
+		return rc;
+	}
+	*out = k.rows;
+	*count = k.n;
+	return FZN_RPC_OK;
 }
 
 int fzn_rpc_group_people(fzn_rpc_t *c, const char *group, size_t group_len, fzn_rpc_person_t **out, size_t *count) {

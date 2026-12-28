@@ -3903,6 +3903,171 @@ static void test_seventy_devices(void)
 	      "given room, the next absorb did not note the six dropped keys again");
 }
 
+/* A LINE KEPT, sec 2185, by the verbs: by the id a conversation lists it by, its words as its
+ * writer last changed them and nobody else's, past a clear; not one that goes after a time;
+ * listed, and searched, by this user alone. */
+static void test_lines_kept_by_the_verbs(void)
+{
+	static fzn_node_search_t s;
+	static uint8_t answer[8192], ask[512];
+	static fzn_search_hit_t got[FZN_SEARCH_K_MAX];
+	const fzn_group_lines_t lines = { &A.store_ops, &HASH };
+	uint8_t id[FZN_MESSAGE_ID_LEN], crew[FZN_PUBKEY_LEN], by_id[FZN_MESSAGE_ID_LEN];
+	char line[300], byhex[33], edit[FZN_MESSAGE_TEXT_MAX + 1u];
+	fzn_search_query_t q;
+	size_t n, i, count = 0;
+	fzn_request_t r;
+	int more = 0, said_kept = 0;
+
+	setup();
+	device_up(&A, 0x11);
+	stay_n = 0;
+	A.nm.fade_get = stay_get;
+	A.nm.fade_put = stay_put;
+	memset(&s, 0, sizeof(s));
+	s.messages = &A.nm;
+	s.contacts = &A.store_ops;
+	memset(crew, 0x9d, sizeof(crew));
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_node_group_rename(&A.store_ops, crew, "crew", 4u) == FZN_CONTACT_OK,
+	      "fixture: a contact and a group");
+	memset(id, 0xe1, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, "the gate code", 13u) == FZN_MESSAGES_OK, "fixture: a line");
+	/* THE CREW'S: one of carol's, changed by her and by somebody else, and one of this user's. */
+	memset(id, 0xe2, sizeof(id));
+	CHECK(fzn_group_lines_sender_keep(&lines, crew, id, X) == FZN_GROUP_LINES_OK
+	              && fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_IN, id, clock_ms, "meet at six", 11u) == FZN_MESSAGES_OK,
+	      "fixture: carol's line to the crew");
+	for (i = 0; i < 2u; i++) {
+		uint8_t of[FZN_MESSAGE_ID_LEN];
+
+		memcpy(of, id, sizeof(of));
+		of[0] = (uint8_t)(0xe5u + i);
+		n = fzn_message_edit_write(id, i ? "forged words" : "meet at seven", i ? 12u : 13u, edit, sizeof(edit));
+		CHECK(fzn_group_lines_sender_keep(&lines, crew, of, i ? crew : X) == FZN_GROUP_LINES_OK
+		              && fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_IN, of, clock_ms + 1000u * (i + 1u), edit, n)
+		                         == FZN_MESSAGES_OK,
+		      "fixture: two changes of it, one another member's");
+	}
+	memset(id, 0xe3, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_OUT, id, clock_ms, "I bring bread", 13u) == FZN_MESSAGES_OK
+	              && fzn_group_lines_filed_id(&HASH, A.pub, id, by_id),
+	      "fixture: this user's line to the crew");
+	for (i = 0; i < 16u; i++)
+		(void)snprintf(byhex + 2u * i, 3u, "%02x", by_id[i]);
+
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && !strncmp(reply, "ok 0 0", 6u), "nothing kept did not list as none");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep in e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1") && replied("ok")
+	              && !strstr(reply, "unchanged") && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep in e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1")
+	              && replied("ok unchanged"),
+	      "a line was not kept, or kept twice was said as a change");
+	clock_ms += 1000u;
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message @crew keep in e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2") && replied("ok"), "a group's line was not kept");
+	clock_ms += 1000u;
+	(void)snprintf(line, sizeof(line), "set message @crew keep out %s", byhex);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok"), "this user's group line was not kept by the id a listing gives");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && replied("ok 3 0 9d9d") && strstr(reply, ",@crew,")
+	              && strstr(reply, byhex) && strstr(reply, ",1,1,-,I%20bring%20bread") && strstr(reply, ",1,1,carol,meet%20at%20seven")
+	              && strstr(reply, ",carol,e1e1") && strstr(reply, ",1,1,-,the%20gate%20code") && !strstr(reply, "forged"),
+	      "the lines kept are not listed with their words, their writers and as their writers changed them");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept 2") && replied("ok 3 2 ") && strstr(reply, "gate") && !strstr(reply, "bread"),
+	      "a page of the lines kept is not from where it was asked");
+	for (i = 0; i < 4u; i++) {
+		static const char *const BAD[] = { "set message carol keep e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", "set message carol keep in e1",
+			                           "list message kept x", "set message carol keep in e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1 x" };
+
+		CHECK(verb(&A, FZN_ORIGIN_SAME_USER, BAD[i]) && replied("malformed "), "what is no such request was taken");
+	}
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep in 77777777777777777777777777777777") && replied("error "),
+	      "a line that is not here was kept");
+	/* CHANGED AFTER IT WAS KEPT, by its writer: what is kept says so. */
+	memset(id, 0xe1, sizeof(id));
+	n = fzn_message_edit_write(id, "the new code", 12u, edit, sizeof(edit));
+	id[0] = 0xe9;
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, edit, n) == FZN_MESSAGES_OK, "fixture: a change");
+	fzn_node_messages_kept_changed(&A.nm, X, FZN_MESSAGE_IN, (const uint8_t *)edit, n);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && strstr(reply, "the%20new%20code") && !strstr(reply, "gate"),
+	      "a kept line its writer changed says its old words");
+	/* IN BINARY, each a row and then ok. */
+	CHECK(bin_asked(&A, 155u) && bin.n == 4u && bin.m[3][0] == 0x13 && bin.m[3][1] == 0 && bin.m[0][1] == 156u
+	              && !memcmp(bin.m[0] + 2, crew, 32u) && !memcmp(bin.m[0] + 34, by_id, 16u) && bin.m[0][50] == 1
+	              && bin.m[0][51] == 1 && bin.m[0][52] == 1 && bin.m[0][53] == 1 && bin.m[2][50] == 0 && bin.m[2][51] == 0,
+	      "the lines kept in binary are not three rows and an ok");
+
+	/* WHICH OF ONE CONVERSATION'S, by the ids it lists them by. */
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept in @crew") && replied("ok 2 0 ") && strstr(reply, byhex)
+	              && strstr(reply, "e2e2e2e2,in,") && !strstr(reply, "e1e1") && verb(&A, FZN_ORIGIN_SAME_USER, "list message kept in @crew 1")
+	              && replied("ok 2 1 e2e2") && verb(&A, FZN_ORIGIN_SAME_USER, "list message kept in") && replied("malformed "),
+	      "which of one conversation's lines are kept was not said");
+	{
+		uint8_t req[2u + FZN_PUBKEY_LEN] = { 0x0a, 157u };
+
+		memcpy(req + 2, crew, FZN_PUBKEY_LEN);
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, req, sizeof(req), bin_put, NULL) && bin.n == 3u && bin.m[0][1] == 158u
+		              && !memcmp(bin.m[0] + 2, by_id, 16u) && bin.m[0][18] == 1u && bin.m[1][2] == 0xe2 && bin.m[1][18] == 0u,
+		      "which of one conversation's lines are kept was not said in binary");
+	}
+	/* CLEARED: said how many stay; they do, no longer in the conversation. */
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "remove message @crew here all") && replied("ok kept 2")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && replied("ok 3 0 ") && strstr(reply, ",0,1,-,I%20bring")
+	              && strstr(reply, ",0,1,carol,meet%20at%20seven") && strstr(reply, ",1,1,-,the%20new"),
+	      "a clear took what was kept, or did not say what it leaves");
+	/* SEARCHED: those kept alone, gone from their conversation or not; an ordinary search
+	 * finds one gone too; and a contact who asks is told of none. */
+	memset(&r, 0, sizeof(r));
+#define SEARCH(line)                                                                                         \
+	(memset(reply, 0, sizeof(reply)), fzn_vocabulary_split((const uint8_t *)(line), strlen(line), &r)        \
+	         ? fzn_node_search_local(&s, FZN_ORIGIN_SAME_USER, &r, reply, sizeof(reply))                     \
+	         : 0u)
+	CHECK(SEARCH("list search in lines where mark=kept") && replied("ok 3 0 ") && SEARCH("list search in lines where mark=kept bread")
+	              && replied("ok 1 0 ") && strstr(reply, "bread") && SEARCH("list search in lines where mark=kept nothere")
+	              && replied("ok 0 0"),
+	      "a search of the lines kept is not of those alone");
+	/* AND OF ONE CONVERSATION'S, as the find of a conversation asks. */
+	for (i = 0; i < 32u; i++)
+		(void)snprintf(line + 2u * i, 3u, "%02x", crew[i]);
+	(void)snprintf(edit, sizeof(edit), "list search in lines where conversation=%.64s where mark=kept", line);
+	CHECK(SEARCH(edit) && replied("ok 2 0 ") && !strstr(reply, "new code"), "a search of one conversation's kept lines is not of those alone");
+	CHECK(SEARCH("list search in lines seven") && replied("ok 1 0 "), "a line kept and gone from its conversation is not found");
+	s.ask_hosts = fake_ask_hosts;
+	CHECK(SEARCH("fetch search in lines where mark=kept code") && hosts_ask_len, "fixture: an ask");
+	n = fzn_node_search_remote(&s, X, hosts_ask, hosts_ask_len, answer, sizeof(answer));
+	CHECK(n && fzn_search_answer_read(answer, n, got, FZN_SEARCH_K_MAX, &count, &more) && count == 0u,
+	      "a contact was told what this user keeps");
+	/* NOR BY WHAT IS LEFT OUT: one who asks for those not kept finds it all the same. */
+	hosts_ask_len = 0;
+	CHECK(SEARCH("fetch search in lines not mark=kept code") && hosts_ask_len, "fixture: an ask of those not kept");
+	n = fzn_node_search_remote(&s, X, hosts_ask, hosts_ask_len, answer, sizeof(answer));
+	CHECK(n && fzn_search_answer_read(answer, n, got, FZN_SEARCH_K_MAX, &count, &more) && count == 1u,
+	      "a contact was told what this user keeps by what was left out");
+	CHECK(fzn_search_query_init(&q, "code", 4u, 20u), "fixture: a query");
+	n = fzn_search_ask_write("code", 4u, &q, ask, sizeof(ask));
+	n = n ? fzn_node_search_remote(&s, X, ask, n, answer, sizeof(answer)) : 0u;
+	for (i = 0; i + 4u <= n; i++)
+		said_kept |= !memcmp(answer + i, "kept", 4u);
+	CHECK(n && fzn_search_answer_read(answer, n, got, FZN_SEARCH_K_MAX, &count, &more) && count == 1u && !said_kept,
+	      "a contact's search said that this user keeps the line, or did not find it");
+
+#undef SEARCH
+	/* KEPT NO MORE by the id that conversation listed, though it holds the line no more. */
+	(void)snprintf(line, sizeof(line), "set message @crew keep-no-more out %s", byhex);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok") && !strstr(reply, "unchanged")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && replied("ok 2 0 ") && !strstr(reply, "bread")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok unchanged"),
+	      "a line is kept that was let go");
+	/* AFTER A TIME AGREED, sec 2160. */
+	stay_t[0].since = 1u;
+	stay_t[0].seconds = 86400u;
+	stay_n = 1u;
+	memset(id, 0xea, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, clock_ms, "goes in a day", 13u) == FZN_MESSAGES_OK
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep out eaeaeaeaeaeaeaeaeaeaeaeaeaeaeaea") && replied("denied ")
+	              && fzn_node_messages_kept_count(&A.nm, NULL) == 2u,
+	      "a line that goes after a time was kept");
+	stay_n = 0;
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -3951,6 +4116,7 @@ int main(void)
 	test_wants_past_one_row();
 	CHECK(gives_seen > 0u && keys_left == 0u,
 	      "a give by steps left its keys in the request, or no round gave any");
+	test_lines_kept_by_the_verbs();
 	if (failures) {
 		fprintf(stderr, "node messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

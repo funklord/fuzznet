@@ -223,7 +223,15 @@ static const char *const usage_pieces[] = {
 	      "  message-delete (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (one line, for you alone, on all your devices)\n"
 	      "  message-clear (--to NAME | --to-group NAME) --force\n"
-	      "                (every line and call there up to now, likewise; they keep theirs)\n"
+	      "                (every line and call there up to now, likewise; they keep theirs)\n",
+	      "  message-keep (--to NAME | --to-group NAME) --id HEX\n"
+	      "  message-keep-no-more (--to NAME | --to-group NAME) --id HEX\n"
+	      "                (one line kept past every rule and every message-clear, with its\n"
+	      "                file, for you alone, on all your devices; its sender taking it\n"
+	      "                back takes it all the same)\n"
+	      "  message-kept                               (the lines kept, last kept first, from\n"
+	      "                every conversation, each with its id; search them with\n"
+	      "                search --text \"mark:kept WORDS\")\n"
 	      "  message-fade (--to NAME | --to-group NAME) [--value 1h|1d|1w|30d|off]\n"
 	      "                (lines written from now on go from your devices after that long, and\n"
 	      "                they are told; theirs go only if they do the same. No --value: how it is)\n"
@@ -5025,6 +5033,22 @@ static int do_message_act(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+/* HOW MANY LINES OF A CONVERSATION THIS USER KEEPS, by its name or key; 0 where that
+ * would not read. */
+static size_t kept_of(const char *to, const char *to_group) {
+	fzn_rpc_kept_line_t *rows = NULL;
+	size_t count = 0, n = 0;
+	const char *who = to ? to : to_group;
+	if (fzn_rpc_kept_lines(&g_call, &rows, &count) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < count; i++) {
+		char hex[65];
+		fzn_hex_encode(rows[i].key, 32, hex);
+		n += rows[i].group == (to_group != NULL) && (!strcmp(rows[i].name, who) || !strcmp(hex, who));
+	}
+	free(rows);
+	return n;
+}
+
 /* A LINE DELETED, OR A CONVERSATION CLEARED, for this user alone (fuzznet secs 2158 and
  * 2159). A LINE BY THE ID a listing gives, whichever way it went: ids are drawn at
  * random, so no two lines share one. A CLEAR cannot be taken back, so it says what it
@@ -5056,6 +5080,91 @@ static int do_message_let_go(const char *cmd, const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf(clear ? "cleared here; your other devices follow as they are heard from\n"
 	             : "deleted here; your other devices follow as they are heard from\n");
+	/* WHAT A CLEAR LEAVES, sec 2185. */
+	const size_t kept = clear ? kept_of(o->to, o->to_group) : 0;
+	if (kept) printf("%zu line(s) of it that you keep stay, in message-kept\n", kept);
+	return 0;
+}
+
+/* A LINE KEPT, OR NO LONGER (fuzznet sec 2185), by the id a listing gives, whichever way it
+ * went. */
+static int do_message_keep(const char *cmd, const cli_opts_t *o) {
+	const int on = strcmp(cmd, "message-keep") == 0;
+	const char *to = o->to ? o->to : o->to_group;
+	uint8_t id[16];
+	char who[CLI_WHO_MAX + 2];
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || !o->id || strlen(o->id) != 32 ||
+	    hex_decode(o->id, id, sizeof id) != 0) {
+		say("%s requires --to NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids, group-lines or "
+		    "message-kept prints it)\n",
+		    cmd);
+		return 2;
+	}
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	int rc = FZN_RPC_OK;
+	if (on) {
+		rc = fzn_rpc_message_keep(&g_call, who, strlen(who), 0, id, 1);
+		if (rc != FZN_RPC_OK && rc != FZN_RPC_ERR_NOT_AUTHORIZED) {
+			const int own = fzn_rpc_message_keep(&g_call, who, strlen(who), 1, id, 1);
+			if (own == FZN_RPC_OK || own == FZN_RPC_ERR_NOT_AUTHORIZED) rc = own;
+		}
+	} else {
+		/* ONE NOT KEPT IS NOTHING TO LET GO, so both ways are asked. */
+		rc = fzn_rpc_message_keep(&g_call, who, strlen(who), 0, id, 0);
+		if (rc == FZN_RPC_OK) rc = fzn_rpc_message_keep(&g_call, who, strlen(who), 1, id, 0);
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(on ? "kept, until message-keep-no-more; your other devices follow as they are heard from\n"
+	          : "kept no more; your other devices follow as they are heard from\n");
+	return 0;
+}
+
+static const char *line_shown(const char *text, char *out, size_t cap);
+
+/* THE LINES KEPT (fuzznet sec 2185), last kept first. */
+static int do_message_kept(void) {
+	fzn_rpc_kept_line_t *rows = NULL;
+	size_t count = 0;
+	const int rc = fzn_rpc_kept_lines(&g_call, &rows, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!count) printf("(nothing kept)\n");
+	struct names_kept names = {NULL, 0, 0};
+	const uint8_t *of = NULL;
+	for (size_t i = 0; i < count; i++) {
+		const fzn_rpc_kept_line_t *k = &rows[i];
+		static fzn_rpc_inbox_entry_t e;
+		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
+		char where[2 * 64 + 1], name[4 * sizeof k->name], sender[4 * sizeof k->sender];
+		print_hex(k->id, sizeof k->id);
+		printf(" ");
+		print_timestamp(k->stime_ms / 1000u);
+		/* WHOSE CONVERSATION, by its key where nobody here is called anything any more. */
+		if (k->name_len) fzn_rpc_tty_escape(k->name, k->name_len, name, sizeof name);
+		else fzn_hex_encode(k->key, 32, name);
+		snprintf(where, sizeof where, "%.120s", name);
+		printf(" %s%s%s", k->outgoing ? "-> " : "<- ", k->group ? "@" : "", where);
+		if (k->group && (k->outgoing || k->sender_len))
+			printf(" %s", k->outgoing ? "you" : fzn_rpc_tty_escape(k->sender, k->sender_len, sender, sizeof sender));
+		if (!k->readable) {
+			printf(": (its words have not come to this device yet)\n");
+			continue;
+		}
+		memset(&e, 0, sizeof e);
+		e.text_len = k->text_len < sizeof e.text ? k->text_len : sizeof e.text - 1;
+		memcpy(e.text, k->text, e.text_len);
+		/* A GROUP'S PEOPLE asked once for each run of its lines. */
+		if (!of || memcmp(of, k->key, 32) != 0) {
+			free(names.people);
+			memset(&names, 0, sizeof names);
+			of = k->key;
+		}
+		if (k->group && k->name_len) names_said(&names, k->name, &e);
+		line_shown(e.text, shown, sizeof shown);
+		printf(": %s%s\n", fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe),
+		       k->here ? "" : " (no longer in the conversation)");
+	}
+	free(names.people);
+	free(rows);
 	return 0;
 }
 
@@ -9933,6 +10042,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-export") == 0) return do_message_export(o);
 	if (strcmp(cmd, "message-fade") == 0) return do_message_fade(o);
 	if (strcmp(cmd, "message-delete") == 0 || strcmp(cmd, "message-clear") == 0) return do_message_let_go(cmd, o);
+	if (strcmp(cmd, "message-keep") == 0 || strcmp(cmd, "message-keep-no-more") == 0) return do_message_keep(cmd, o);
+	if (strcmp(cmd, "message-kept") == 0) return do_message_kept();
 	if (strcmp(cmd, "message-typing") == 0 || strcmp(cmd, "message-typing-stop") == 0)
 		return do_message_typing(cmd, o);
 	if (strcmp(cmd, "message-typing-list") == 0) return do_message_typing_list(o);

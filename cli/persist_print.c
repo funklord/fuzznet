@@ -196,6 +196,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a conversation cleared, how long its lines stay, or what is still to erase of a line let go";
 	case FZN_PERSIST_RING_REFUSED:
 		return "a device this one rings for no more, for a time or until it is let again";
+	case FZN_PERSIST_MESSAGE_SLIP:
+		return "a line this user keeps, its words apart from the conversation";
 	case FZN_PERSIST_RULE_LOAD:
 		return "the load a rule made here, by the hour for a day and in total";
 	}

@@ -78,6 +78,7 @@ class fzn_find_lines : public QWidget {
 		m_kind->addItem(tr("Voice messages"), QStringLiteral(" where holds=voice"));
 		m_kind->addItem(tr("Files"), QStringLiteral(" where holds=file"));
 		m_kind->addItem(tr("Links"), QStringLiteral(" where holds=link"));
+		m_kind->addItem(tr("Kept lines"), QStringLiteral(" where mark=kept"));
 		m_go = new QPushButton(tr("Find"), this);
 		m_go->setAccessibleName(tr("Find the words"));
 		m_older = new QPushButton(tr("Older"), this);
@@ -219,7 +220,9 @@ class fzn_find_lines : public QWidget {
 
 			item->setData(fzn_found_delegate::ROLE_FROM, when.size());
 		}
-		say(m_found.isEmpty() ? w.isEmpty() ? tr("None were sent here.")
+		say(m_found.isEmpty() ? w.isEmpty() ? m_kind->currentData().toString().contains(QLatin1String("mark="))
+		                                        ? tr("None are kept here.")
+		                                        : tr("None were sent here.")
 		                        : m_kind->currentIndex() > 0
 		                                ? tr("None sent here has \"%1\" in it.").arg(words.simplified())
 		                                : tr("Nothing said here has \"%1\" in it.").arg(words.simplified())

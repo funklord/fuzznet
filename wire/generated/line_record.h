@@ -141,6 +141,46 @@ static inline int fzn_line_record_fzn_message_stream_of_is_known(fzn_line_record
 	}
 }
 
+/** enum fzn_message_slip_kind : u8 -- unknown values are error
+ */
+typedef enum fzn_line_record_fzn_message_slip_kind {
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_KIND_KEPT = 1,
+} fzn_line_record_fzn_message_slip_kind_t;
+
+/** Whether a value names a member of fzn_message_slip_kind (section 8.7).
+ */
+static inline int fzn_line_record_fzn_message_slip_kind_is_known(fzn_line_record_fzn_message_slip_kind_t value)
+{
+	switch (value) {
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_KIND_KEPT:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/** enum fzn_message_slip_state : u8 -- unknown values are error
+ */
+typedef enum fzn_line_record_fzn_message_slip_state {
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_STANDS = 0,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_PERSON = 1,
+	FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_TAKEN_BACK = 2,
+} fzn_line_record_fzn_message_slip_state_t;
+
+/** Whether a value names a member of fzn_message_slip_state (section 8.7).
+ */
+static inline int fzn_line_record_fzn_message_slip_state_is_known(fzn_line_record_fzn_message_slip_state_t value)
+{
+	switch (value) {
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_STANDS:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_PERSON:
+	case FZN_LINE_RECORD_FZN_MESSAGE_SLIP_STATE_TAKEN_BACK:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 /** enum fzn_message_due_kind : u8 -- unknown values are error
  */
 typedef enum fzn_line_record_fzn_message_due_kind {
@@ -1407,6 +1447,355 @@ situ_err_t fzn_line_record_fzn_message_clear_check(situ_view_t view, uint32_t *w
 #define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_COUNT_CHECK 1u
 #define FZN_LINE_RECORD_FZN_MESSAGE_CLEAR_PLACES_CHECK 2u
 
+/* ---- struct fzn_message_slip ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_SIZE_MIN   113u
+/* No FZN_LINE_RECORD_FZN_MESSAGE_SLIP_SIZE_MAX: nothing in the schema bounds this
+ * struct's length. Give the driving length field a `[max = N]`
+ * to make it statically allocatable. */
+
+/* INVALIDATION: nothing invalidates a fzn_message_slip view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_slip_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_VERSION_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_VERSION_VALUE_MAX 1u
+
+/** fzn_message_slip.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_line_record_fzn_message_slip_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_slip.what : fzn_message_slip_kind  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_slip_kind_t fzn_line_record_fzn_message_slip_what_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_slip_kind_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_line_record_fzn_message_slip_what_set(situ_view_t view, fzn_line_record_fzn_message_slip_kind_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_message_slip.direction : fzn_message_direction  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_direction_t fzn_line_record_fzn_message_slip_direction_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_direction_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline void fzn_line_record_fzn_message_slip_direction_set(situ_view_t view, fzn_line_record_fzn_message_direction_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PART_VALUE_MAX 1u
+
+/** fzn_message_slip.part : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_part_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[3u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_part_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 3u);
+}
+static inline void fzn_line_record_fzn_message_slip_part_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[3u] = (uint8_t)value;
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PARTS_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PARTS_VALUE_MAX 2u
+
+/** fzn_message_slip.parts : u8  at AbsoluteStatic(0x04)
+ * size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_parts_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[4u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_parts_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 4u);
+}
+static inline void fzn_line_record_fzn_message_slip_parts_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[4u] = (uint8_t)value;
+}
+
+/** fzn_message_slip.id : u8  at AbsoluteStatic(0x05)
+ * size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ID_COUNT 16u
+static inline uint8_t *fzn_line_record_fzn_message_slip_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 5u;
+}
+
+/** fzn_message_slip.at : u64  at AbsoluteStatic(0x15)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 21u));
+}
+static inline void fzn_line_record_fzn_message_slip_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 21u, (uint64_t)value);
+}
+
+/** fzn_message_slip.epoch : u32  at AbsoluteStatic(0x1D)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_epoch_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 29u));
+}
+static inline void fzn_line_record_fzn_message_slip_epoch_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 29u, (uint32_t)value);
+}
+
+/** fzn_message_slip.said : u64  at AbsoluteStatic(0x21)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_said_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 33u));
+}
+static inline void fzn_line_record_fzn_message_slip_said_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 33u, (uint64_t)value);
+}
+
+/** fzn_message_slip.who : u8  at AbsoluteStatic(0x29)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_WHO_COUNT 32u
+static inline uint8_t *fzn_line_record_fzn_message_slip_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + 41u;
+}
+
+/** fzn_message_slip.nonce : u8  at AbsoluteStatic(0x49)
+ * size=Fixed(24) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_NONCE_COUNT 24u
+static inline uint8_t *fzn_line_record_fzn_message_slip_nonce_ptr(situ_view_t view)
+{
+	return situ_base(view) + 73u;
+}
+
+/** fzn_message_slip.tag : u8  at AbsoluteStatic(0x61)
+ * size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_TAG_COUNT 16u
+static inline uint8_t *fzn_line_record_fzn_message_slip_tag_ptr(situ_view_t view)
+{
+	return situ_base(view) + 97u;
+}
+
+/** fzn_message_slip.text : u8  at AbsoluteStatic(0x71)
+ * size=Unbounded align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_text_len(situ_view_t view)
+{
+	return situ_min_u32(situ_remaining_u32(view.limit, 113u),
+		situ_remaining_u32(view.limit, 113u));
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_text_ptr(situ_view_t view)
+{
+	return situ_base(view) + 113u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member with no upper bound on its length
+ *              changing its length moves everything after it
+ *   remedy:    bound whatever decides the extent: `[max = N]` on a length field, `max N` after `until` for a scan, `max N` on a `while` run. A `[remaining]` member is bounded only by the frame it sits in, and an aggregate by whatever inside it is unbounded
+ */
+
+/* No `fzn_message_slip_required`: it ends where the view ends, so how long one is is the transport's answer rather than the message's.
+ * Framing such a message is the layer below's job -- situ can say what
+ * the bytes mean and not when they have all arrived. */
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_slip_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_slip_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_VERSION_CHECK 0u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_WHAT_CHECK 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_DIRECTION_CHECK 2u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PART_CHECK 3u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PARTS_CHECK 4u
+
+/* ---- struct fzn_message_slip_end ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED 28u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_MIN   28u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_MAX   28u
+
+/* INVALIDATION: nothing invalidates a fzn_message_slip_end view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_slip_end_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED, out);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_VERSION_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_VERSION_VALUE_MAX 1u
+
+/** fzn_message_slip_end.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_end_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_end_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_line_record_fzn_message_slip_end_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_end.what : fzn_message_slip_kind  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_slip_kind_t fzn_line_record_fzn_message_slip_end_what_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_slip_kind_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_line_record_fzn_message_slip_end_what_set(situ_view_t view, fzn_line_record_fzn_message_slip_kind_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_end.direction : fzn_message_direction  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_direction_t fzn_line_record_fzn_message_slip_end_direction_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_direction_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline void fzn_line_record_fzn_message_slip_end_direction_set(situ_view_t view, fzn_line_record_fzn_message_direction_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_end.id : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_ID_COUNT 16u
+static inline uint8_t *fzn_line_record_fzn_message_slip_end_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 3u;
+}
+
+/** fzn_message_slip_end.said : u64  at AbsoluteStatic(0x13)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_end_said_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 19u));
+}
+static inline void fzn_line_record_fzn_message_slip_end_said_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 19u, (uint64_t)value);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_HOW_VALUE_MIN 1u
+
+/** fzn_message_slip_end.how : fzn_message_slip_state  at AbsoluteStatic(0x1B)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_slip_state_t fzn_line_record_fzn_message_slip_end_how_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_slip_state_t)((uint8_t)(situ_base(view))[27u]);
+}
+static inline void fzn_line_record_fzn_message_slip_end_how_set(situ_view_t view, fzn_line_record_fzn_message_slip_state_t value)
+{
+	(situ_base(view))[27u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `fzn_message_slip_end` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_slip_end_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED;
+	return have >= FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_slip_end_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_slip_end_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_VERSION_CHECK 0u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_WHAT_CHECK 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_DIRECTION_CHECK 2u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_HOW_CHECK 3u
+
 /* ---- struct fzn_message_stored_part ---- */
 
 #define FZN_LINE_RECORD_FZN_MESSAGE_STORED_PART_SIZE_MIN   74u
@@ -1553,6 +1942,605 @@ situ_err_t fzn_line_record_fzn_message_stored_part_validate(situ_view_t view);
 situ_err_t fzn_line_record_fzn_message_stored_part_check(situ_view_t view, uint32_t *which);
 #define FZN_LINE_RECORD_FZN_MESSAGE_STORED_PART_LEN_CHECK 0u
 #define FZN_LINE_RECORD_FZN_MESSAGE_STORED_PART_BODY_CHECK 1u
+
+/* ---- struct fzn_message_slip_row ---- */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIZE_MIN   189u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIZE_MAX   1729u
+
+/* INVALIDATION: a fzn_message_slip_row view, and every view derived from
+ * it, is invalidated by writing `held`, `text_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_slip_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_VERSION_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_VERSION_VALUE_MAX 1u
+
+/** fzn_message_slip_row.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_row_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_line_record_fzn_message_slip_row_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_row.what : fzn_message_slip_kind  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_slip_kind_t fzn_line_record_fzn_message_slip_row_what_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_slip_kind_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_line_record_fzn_message_slip_row_what_set(situ_view_t view, fzn_line_record_fzn_message_slip_kind_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_row.state : fzn_message_slip_state  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_slip_state_t fzn_line_record_fzn_message_slip_row_state_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_slip_state_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline void fzn_line_record_fzn_message_slip_row_state_set(situ_view_t view, fzn_line_record_fzn_message_slip_state_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_row.contact : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_CONTACT_COUNT 32u
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_contact_ptr(situ_view_t view)
+{
+	return situ_base(view) + 3u;
+}
+
+/** fzn_message_slip_row.direction : fzn_message_direction  at AbsoluteStatic(0x23)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_line_record_fzn_message_direction_t fzn_line_record_fzn_message_slip_row_direction_get(situ_view_t view)
+{
+	return (fzn_line_record_fzn_message_direction_t)((uint8_t)(situ_base(view))[35u]);
+}
+static inline void fzn_line_record_fzn_message_slip_row_direction_set(situ_view_t view, fzn_line_record_fzn_message_direction_t value)
+{
+	(situ_base(view))[35u] = (uint8_t)value;
+}
+
+/** fzn_message_slip_row.id : u8  at AbsoluteStatic(0x24)
+ * size=Fixed(16) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_ID_COUNT 16u
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 36u;
+}
+
+/** fzn_message_slip_row.at : u64  at AbsoluteStatic(0x34)
+ * size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_row_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 52u));
+}
+static inline void fzn_line_record_fzn_message_slip_row_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 52u, (uint64_t)value);
+}
+
+/** fzn_message_slip_row.epoch : u32  at AbsoluteStatic(0x3C)
+ * size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_row_epoch_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 60u));
+}
+static inline void fzn_line_record_fzn_message_slip_row_epoch_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 60u, (uint32_t)value);
+}
+
+/** fzn_message_slip_row.who : u8  at AbsoluteStatic(0x40)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_WHO_COUNT 32u
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + 64u;
+}
+
+/** fzn_message_slip_row.written : u64  at AbsoluteStatic(0x60)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_row_written_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 96u));
+}
+static inline void fzn_line_record_fzn_message_slip_row_written_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 96u, (uint64_t)value);
+}
+
+/** fzn_message_slip_row.signer : u8  at AbsoluteStatic(0x68)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIGNER_COUNT 32u
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_signer_ptr(situ_view_t view)
+{
+	return situ_base(view) + 104u;
+}
+
+/** fzn_message_slip_row.ended : u64  at AbsoluteStatic(0x88)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_row_ended_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 136u));
+}
+static inline void fzn_line_record_fzn_message_slip_row_ended_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 136u, (uint64_t)value);
+}
+
+/** fzn_message_slip_row.ender : u8  at AbsoluteStatic(0x90)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_ENDER_COUNT 32u
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_ender_ptr(situ_view_t view)
+{
+	return situ_base(view) + 144u;
+}
+
+/** fzn_message_slip_row.erase_at : u64  at AbsoluteStatic(0xB0)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_line_record_fzn_message_slip_row_erase_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 176u));
+}
+static inline void fzn_line_record_fzn_message_slip_row_erase_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 176u, (uint64_t)value);
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_VALUE_MIN 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_VALUE_MAX 2u
+
+/** fzn_message_slip_row.parts : u8  at AbsoluteStatic(0xB8)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_row_parts_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[184u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_parts_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 184u);
+}
+static inline void fzn_line_record_fzn_message_slip_row_parts_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[184u] = (uint8_t)value;
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_OPENED_VALUE_MAX 1u
+
+/** fzn_message_slip_row.opened : u8  at AbsoluteStatic(0xB9)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_row_opened_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[185u]);
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_opened_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 185u);
+}
+static inline void fzn_line_record_fzn_message_slip_row_opened_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[185u] = (uint8_t)value;
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_LEN_VALUE_MAX 512u
+
+/** fzn_message_slip_row.text_len : u16  at AbsoluteStatic(0xBA)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_line_record_fzn_message_slip_row_text_len_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 186u));
+}
+/* No plain setter: `text_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_line_record_fzn_message_slip_row_text_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_message_slip_row.text : u8  at AbsoluteStatic(0xBC)
+ * size=Bounded(0, 512) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_row_text_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 186u))),
+		situ_remaining_u32(view.limit, 188u));
+}
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_text_ptr(situ_view_t view)
+{
+	return situ_base(view) + 188u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_HELD_VALUE_MAX 2u
+
+/** fzn_message_slip_row.held : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_row_held_offset(situ_view_t view)
+{
+	uint32_t offset = 188u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 186u)))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_line_record_fzn_message_slip_row_held_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_line_record_fzn_message_slip_row_held_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_line_record_fzn_message_slip_row_held_offset(view)))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_line_record_fzn_message_slip_row_held_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_line_record_fzn_message_slip_row_held_offset(view));
+}
+/* No plain setter: `held` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_line_record_fzn_message_slip_row_held_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_message_slip_row.sealed : fzn_message_stored_part  at Dynamic
+ * size=Bounded(0, 1028) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_row_sealed_offset(situ_view_t view)
+{
+	uint32_t offset = 188u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 186u)))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_line_record_fzn_message_slip_row_sealed_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_line_record_fzn_message_slip_row_held_get(view)));
+}
+/** Element `index`, walked: these have no single size, so
+ * there is no stride to index by.
+ *
+ * O(index). A loop calling this for every element is
+ * O(n^2); walk the run with `fzn_line_record_fzn_message_slip_row_sealed_next` instead.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_slip_row_sealed_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	uint32_t at = fzn_line_record_fzn_message_slip_row_sealed_offset(view);
+	uint32_t n  = 0u;
+
+	if (index >= fzn_line_record_fzn_message_slip_row_sealed_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_line_record_fzn_message_stored_part_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (n == index) {
+			return situ_view_sub(view, at, size, out);
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return SITU_ERR_BOUNDS;
+}
+
+/** The element after the one `cursor` last handed out, or the
+ * first for a zeroed cursor: SITU_OK with *out set, SITU_ERR_BOUNDS
+ * once the run is over. `_at` walks from the start on every call;
+ * this walks from where the last call stopped, so a pass over the
+ * whole run is linear. */
+static inline situ_err_t fzn_line_record_fzn_message_slip_row_sealed_next(situ_view_t view, situ_cursor_t *cursor, situ_view_t *out)
+{
+	const uint32_t index = cursor->n;
+	uint32_t at = index == 0u ? fzn_line_record_fzn_message_slip_row_sealed_offset(view) : cursor->at;
+	uint32_t n  = index == 0u ? 0u : index - 1u;
+
+	if (index == 0u) {
+		cursor->total = fzn_line_record_fzn_message_slip_row_sealed_count(view);
+	}
+	if (index >= cursor->total) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_line_record_fzn_message_stored_part_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (n == index) {
+			cursor->at = at;
+			cursor->n  = index + 1u;
+			return situ_view_sub(view, at, size, out);
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return SITU_ERR_BOUNDS;
+}
+
+/** How far the whole run reaches. The count says how many elements there
+ * are and each one says how long it is, so this is the same walk with no
+ * index to stop at -- and it is what places every member after the run.
+ *
+ * Without it the run fell through to the counted-array branch, which
+ * multiplies the count by an element width: a run of `n` variable
+ * records was measured as `n` bytes, and whatever followed it read the
+ * middle of the run. The other three backends declined the member
+ * instead, so the four disagreed about the schema as well (26.46).
+ */
+static inline uint32_t fzn_line_record_fzn_message_slip_row_sealed_span_from(situ_view_t view, uint32_t start)
+{
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_line_record_fzn_message_slip_row_sealed_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_line_record_fzn_message_stored_part_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return at - start;
+}
+
+static inline uint32_t fzn_line_record_fzn_message_slip_row_sealed_span(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_slip_row_sealed_span_from(view, fzn_line_record_fzn_message_slip_row_sealed_offset(view));
+}
+
+/** Whether every one of `fzn_message_slip_row.sealed`'s declared elements is inside
+ * the frame. `check` asks this; a run's span cannot answer it, being
+ * summed into the enclosing extent (26.676).
+ *
+ * A zero extent is a `[depth]` cap or a degenerate element rather than a
+ * short frame, so the walk stopping there answers yes and leaves the
+ * message to the nesting guard above.
+ */
+static inline int fzn_line_record_fzn_message_slip_row_sealed_fits(situ_view_t view)
+{
+	const uint32_t total = fzn_line_record_fzn_message_slip_row_sealed_count(view);
+	uint32_t at = fzn_line_record_fzn_message_slip_row_sealed_offset(view);
+	uint32_t n  = 0u;
+
+	while (n < total) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (at >= view.limit) {
+			return 0;
+		}
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element)
+				!= SITU_OK) {
+			return 0;
+		}
+		size = fzn_line_record_fzn_message_stored_part_extent(element);
+		if (size == 0u) {
+			return 0;
+		}
+		if (size > situ_remaining_u32(view.limit, at)) {
+			return 0;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return 1;
+}
+
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_LEN_VALUE_MIN 72u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_LEN_VALUE_MAX 512u
+
+/** How many bytes a whole `fzn_message_slip_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_line_record_fzn_message_slip_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 189u;
+	uint32_t pos = 188u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_message_slip_row.text: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 188u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 186u)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* fzn_message_slip_row.sealed: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+
+	/* fzn_message_slip_row.sealed: a run of `fzn_message_stored_part`, framed one element at
+	 * a time. The walk the accessors use stops at the end of the bytes
+	 * as readily as at the end of the run; this asks each element whether
+	 * it is whole, which is the same question one level down. */
+	{
+		uint32_t n = 0u;
+		for (;;) {
+			uint32_t   part;
+			situ_err_t e;
+
+			if (n >= situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_line_record_fzn_message_slip_row_held_get(view)))) {
+				break;
+			}
+			if (have < pos) {
+				/* Not one byte of this element yet, and the count
+				 * is read: each element still owed is at least its
+				 * floor (26.946). */
+				*need = situ_need_u32(at,
+				        situ_need_mul_u32(situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_line_record_fzn_message_slip_row_held_get(view))) - n, 2u));
+				return SITU_ERR_TRUNCATED;
+			}
+			e = fzn_line_record_fzn_message_stored_part_required(data + pos, situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				/* The element is short, so its own lower bound is part of
+				 * this run's -- and so is a minimum for each element the
+				 * count still promises after it. That minimum is the
+				 * STRUCTURAL one, every value constraint ignored, because
+				 * it has to agree with what each of those elements will
+				 * itself report once reached -- FZN_LINE_RECORD_FZN_MESSAGE_STORED_PART_SIZE_MIN is derived from
+				 * the constraints and made this total fall as bytes arrived
+				 * (26.724). */
+				*need = situ_need_u32(at, part);
+				*need = situ_need_u32(*need, situ_need_mul_u32(situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_line_record_fzn_message_slip_row_held_get(view))) - n - 1u, 2u));
+				return SITU_ERR_TRUNCATED;
+			}
+			at  = situ_need_u32(at, part);
+			pos = situ_need_u32(pos, part);
+			n = n + 1u;
+		}
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_line_record_fzn_message_slip_row_held_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_line_record_fzn_message_slip_row_held_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_line_record_fzn_message_slip_row_held_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_line_record_fzn_message_slip_row_text_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 186u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_line_record_fzn_message_slip_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_line_record_fzn_message_slip_row_check(situ_view_t view, uint32_t *which);
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_VERSION_CHECK 0u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_WHAT_CHECK 1u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_STATE_CHECK 2u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_DIRECTION_CHECK 3u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_CHECK 4u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_OPENED_CHECK 5u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_LEN_CHECK 6u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_CHECK 7u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_HELD_CHECK 8u
+#define FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_CHECK 9u
 
 /* ---- struct fzn_message_stored ---- */
 

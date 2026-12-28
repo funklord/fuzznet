@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 mute_for=176 mutes=177 mute_row=178 mute_all=170 muted_here=171 away=179 aways=189 lines_after=151 place_row=152 lines_who=153
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 mute_for=176 mutes=177 mute_row=178 mute_all=170 muted_here=171 away=179 aways=189 lines_after=151 place_row=152 lines_who=153 keep=154 kept=155 kept_row=156 kept_in=157 kept_id=158
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6 taken_out=7
@@ -69,6 +69,37 @@ struct fade_set size=6..69
   @0x0000   1         u8         who_len  min=1 max=64
   @0x0001   1..64     u8         who  sized-by=who_len
   ~         4         u32        seconds  big
+
+struct keep size=19..84
+  @0x0000   1         u8         who_len  max=65
+  @0x0001   0..65     u8         who  sized-by=who_len
+  ~         1         u8         direction  min=1 max=2
+  ~         16        u8         id  big
+  ~         1         u8         on  max=1
+
+struct kept_id size=25
+  @0x0000   16        u8         id  big
+  @0x0010   1         u8         outgoing  max=1
+  @0x0011   8         u64        kept_ms  big
+
+struct kept_in size=32
+  @0x0000   32        u8         key  big
+
+struct kept_row size=72..712
+  @0x0000   32        u8         key  big
+  @0x0020   16        u8         id  big
+  @0x0030   1         u8         group  max=1
+  @0x0031   1         u8         outgoing  max=1
+  @0x0032   1         u8         here  max=1
+  @0x0033   1         u8         readable  max=1
+  @0x0034   8         u64        kept_ms  big
+  @0x003c   8         u64        stime_ms  big
+  @0x0044   1         u8         name_len  max=64
+  @0x0045   0..64     u8         name  sized-by=name_len
+  ~         1         u8         sender_len  max=64
+  ~         0..64     u8         sender  sized-by=sender_len
+  ~         2         u16        text_len  big max=512
+  ~         0..512    u8         text  sized-by=text_len
 
 struct let_go size=18..83
   @0x0000   1         u8         who_len  max=65
@@ -154,6 +185,11 @@ struct message size=2..4117
   body case 151: lines_after lines_after
   body case 152: place_row place_row
   body case 153: lines_who lines_who
+  body case 154: keep keep
+  body case 155: kept nothing
+  body case 156: kept_row kept_row
+  body case 157: kept_in kept_in
+  body case 158: kept_id kept_id
   body case 160: muted nothing
   body case 161: muted_row muted_row
   body case 162: typing_list typing_ask

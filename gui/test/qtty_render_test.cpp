@@ -68,6 +68,7 @@ extern "C" {
 #include "../../wire/status.h"
 }
 #include "../search_view.h"
+#include "../kept_view.h"
 #include "../traffic_view.h"
 #include "../reach_view.h"
 #include "../alarms_view.h"
@@ -536,6 +537,8 @@ static void test_every_widget_survives_a_terminal(void)
 	photo_v.answer_binary(empty_binary, nullptr);
 	(void)photo_v.refresh();
 	fzn_search_view search_v(empty_node, nullptr);
+	fzn_kept_view kept_v(empty_node, nullptr);
+	(void)kept_v.refresh();
 	fzn_traffic_view traffic_v(empty_node, nullptr);
 	(void)traffic_v.refresh();
 	fzn_reach_view reach_v(empty_node, nullptr);
@@ -944,6 +947,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "photo_view", &photo_v, "No photograph is catalogued yet." },
 			/* WHAT IS SEARCHED IS SAID, not a blank table (sec 1293). */
 			{ "search_view", &search_v, "Search your conversations" },
+			{ "kept_view", &kept_v, "You keep no lines." },
 			/* NOTHING MOVING IS SAID, not two empty trees (sec 1182). */
 			{ "traffic_view", &traffic_v, "Nothing moving." },
 			/* NOTHING KNOWN YET IS SAID, not a blank line (sec 1134). */

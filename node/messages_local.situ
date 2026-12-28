@@ -66,6 +66,11 @@ enum op : u8 {
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
+	keep        = 154, // a line kept, or no longer, for every host of this user's (sec 2185)
+	kept        = 155, // the lines kept, newest kept first, as `list message kept`
+	kept_row    = 156, // an answer: one of them
+	kept_in     = 157, // which lines of one conversation are kept (sec 2185)
+	kept_id     = 158, // an answer: one of them, by its id
 	default     = error,
 }
 
@@ -239,6 +244,48 @@ struct let_go {
 	u8   who[who_len];
 	u8   direction [min = 1, max = 2]; // 1 this user's, 2 one that came
 	u8   id[16];
+}
+
+// A LINE KEPT, sec 2185: WHO, DIRECTION and ID as let_go's; ON 0 lets it go.
+struct keep {
+	u8   who_len [max = 65];
+	u8   who[who_len];
+	u8   direction [min = 1, max = 2];
+	u8   id[16];
+	u8   on [max = 1];
+}
+
+// WHICH LINES OF ONE CONVERSATION ARE KEPT, for a list that marks them: KEY the
+// contact's or the group's, and a row for each with the ID the conversation lists it by.
+struct kept_in {
+	u8   key[32];
+}
+
+struct kept_id {
+	u8   id[16];
+	u8   outgoing [max = 1];
+	u64  kept_ms;
+}
+
+// KEY the conversation, NAME what this user calls it, empty where neither contact
+// nor group is held any more; ID the line's as the conversation lists it. HERE 0
+// once the conversation no longer holds the line; READABLE 0 while the key to its
+// words has not come. SENDER as line_row's.
+struct kept_row {
+	u8   key[32];
+	u8   id[16];
+	u8   group [max = 1];
+	u8   outgoing [max = 1];
+	u8   here [max = 1];
+	u8   readable [max = 1];
+	u64  kept_ms;
+	u64  stime_ms;
+	u8   name_len [max = 64];
+	u8   name[name_len];
+	u8   sender_len [max = 64];
+	u8   sender[sender_len];
+	u16  text_len [max = 512];
+	u8   text[text_len];
 }
 
 // MINE seconds this user's devices keep a line, 0 for good; THEIRS what the
@@ -502,6 +549,11 @@ struct message {
 		case op.mute_row:   mute_row   mute_row;
 		case op.away:       away       away;
 		case op.aways:      nothing    aways;
+		case op.keep:       keep       keep;
+		case op.kept:       nothing    kept;
+		case op.kept_row:   kept_row   kept_row;
+		case op.kept_in:    kept_in    kept_in;
+		case op.kept_id:    kept_id    kept_id;
 		default: error;
 	}
 }

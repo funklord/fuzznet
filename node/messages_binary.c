@@ -83,6 +83,40 @@ static void named_one(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const uint8_
 	        && w->put(w->ctx, out, n);
 }
 
+static void kept_id_one(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], int outgoing, uint64_t kept_ms)
+{
+	struct rows *w = ctx;
+	uint8_t row[64], out[72];
+	uint32_t row_len = 0, n = 0;
+
+	if (!w->ok)
+		return;
+	w->ok = fzn_messages_local_kept_id_build(row, sizeof(row), id, (uint8_t)(outgoing ? 1 : 0), kept_ms, &row_len) == SITU_OK
+	        && fzn_messages_local_message_build_kept_id(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+}
+
+static int kept_one(void *ctx, const fzn_node_kept_t *k)
+{
+	struct rows *w = ctx;
+	uint8_t row[FZN_NODE_MESSAGES_BINARY_MAX], out[FZN_NODE_MESSAGES_BINARY_MAX + 8u];
+	uint32_t row_len = 0, n = 0;
+
+	w->ok = k->name_len <= 64u && k->sender_len <= 64u && k->text_len <= 512u
+	        && fzn_messages_local_kept_row_build(row, sizeof(row), k->key, k->id, (uint8_t)(k->group ? 1 : 0),
+	                                             (uint8_t)(k->outgoing ? 1 : 0), (uint8_t)(k->here ? 1 : 0),
+	                                             (uint8_t)(k->readable ? 1 : 0), k->kept_ms, k->stime_ms,
+	                                             (const uint8_t *)k->name, (uint32_t)k->name_len,
+	                                             (const uint8_t *)k->sender, (uint32_t)k->sender_len,
+	                                             (const uint8_t *)k->text, (uint32_t)k->text_len, &row_len)
+	                   == SITU_OK
+	        && fzn_messages_local_message_build_kept_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+	return w->ok;
+}
+
 static void reader_one(void *ctx, const fzn_messages_reader_t *r, const char *name, size_t name_len)
 {
 	struct rows *w = ctx;
@@ -154,6 +188,20 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 	/* THE LINES THAT NAME THIS USER, sec 2156, as `list message named`. */
 	case FZN_MESSAGES_LOCAL_OP_NAMED:
 		listed = fzn_node_messages_named_each(nm, named_one, &w);
+		break;
+	case FZN_MESSAGES_LOCAL_OP_KEPT_IN: {
+		situ_view_t b;
+
+		if (fzn_messages_local_message_body_kept_in_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		fzn_node_messages_kept_in(nm, fzn_messages_local_kept_in_key_ptr(b), kept_id_one, &w);
+		listed = 1;
+		break;
+	}
+	/* THE LINES THIS USER KEEPS, sec 2185, as `list message kept`, every page of it. */
+	case FZN_MESSAGES_LOCAL_OP_KEPT:
+		(void)fzn_node_messages_kept_each(nm, 0, 0, kept_one, &w);
+		listed = 1;
 		break;
 	/* WHO HAS READ A CONVERSATION, sec 2157, as `list message readers`. */
 	case FZN_MESSAGES_LOCAL_OP_READERS: {

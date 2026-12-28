@@ -117,6 +117,115 @@ static inline situ_err_t fzn_line_record_fzn_message_line_edit_decode(const situ
 	return SITU_OK;
 }
 
+/* `fzn_message_slip`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t what;
+	uint8_t direction;
+	uint8_t part;
+	uint8_t parts;
+	uint8_t id[16u];
+	uint64_t at;
+	uint32_t epoch;
+	uint64_t said;
+	uint8_t who[32u];
+	uint8_t nonce[24u];
+	uint8_t tag[16u];
+	const uint8_t *text;	/* into your backing */
+	uint32_t text_len;
+} fzn_line_record_fzn_message_slip_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_line_record_fzn_message_slip_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_line_record_fzn_message_slip_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_line_record_fzn_message_slip_text_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_line_record_fzn_message_slip_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_line_record_fzn_message_slip_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_line_record_fzn_message_slip_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_line_record_fzn_message_slip_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = (uint8_t)fzn_line_record_fzn_message_slip_version_get(view);
+	out->what = (uint8_t)fzn_line_record_fzn_message_slip_what_get(view);
+	out->direction = (uint8_t)fzn_line_record_fzn_message_slip_direction_get(view);
+	out->part = (uint8_t)fzn_line_record_fzn_message_slip_part_get(view);
+	out->parts = (uint8_t)fzn_line_record_fzn_message_slip_parts_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->at = (uint64_t)fzn_line_record_fzn_message_slip_at_get(view);
+	out->epoch = (uint32_t)fzn_line_record_fzn_message_slip_epoch_get(view);
+	out->said = (uint64_t)fzn_line_record_fzn_message_slip_said_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_who_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->who[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_nonce_ptr(view);
+
+		for (uint32_t i = 0u; i < 24u; i++) {
+			out->nonce[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_tag_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->tag[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->text_len = fzn_line_record_fzn_message_slip_text_len(view);
+	out->text     = backing + at;
+	for (uint32_t i = 0u; i < out->text_len; i++) {
+		backing[at + i] = fzn_line_record_fzn_message_slip_text_ptr(view)[i];
+	}
+	at += out->text_len;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fzn_message_stored_part`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then
@@ -176,6 +285,134 @@ static inline situ_err_t fzn_line_record_fzn_message_stored_part_edit_decode(con
 		backing[at + i] = fzn_line_record_fzn_message_stored_part_body_ptr(view)[i];
 	}
 	at += out->body_len;
+	(void)at;
+	return SITU_OK;
+}
+
+/* `fzn_message_slip_row`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t what;
+	uint8_t state;
+	uint8_t contact[32u];
+	uint8_t direction;
+	uint8_t id[16u];
+	uint64_t at;
+	uint32_t epoch;
+	uint8_t who[32u];
+	uint64_t written;
+	uint8_t signer[32u];
+	uint64_t ended;
+	uint8_t ender[32u];
+	uint64_t erase_at;
+	uint8_t parts;
+	uint8_t opened;
+	uint16_t text_len;
+	const uint8_t *text;	/* into your backing */
+	uint32_t text_span;
+	uint8_t held;
+	/* `sealed`, a fzn_message_stored_part, is not copied: read it from the view. */
+} fzn_line_record_fzn_message_slip_row_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_line_record_fzn_message_slip_row_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_line_record_fzn_message_slip_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_line_record_fzn_message_slip_row_text_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_line_record_fzn_message_slip_row_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_line_record_fzn_message_slip_row_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_line_record_fzn_message_slip_row_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_line_record_fzn_message_slip_row_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = (uint8_t)fzn_line_record_fzn_message_slip_row_version_get(view);
+	out->what = (uint8_t)fzn_line_record_fzn_message_slip_row_what_get(view);
+	out->state = (uint8_t)fzn_line_record_fzn_message_slip_row_state_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_row_contact_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->contact[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->direction = (uint8_t)fzn_line_record_fzn_message_slip_row_direction_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_row_id_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->id[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->at = (uint64_t)fzn_line_record_fzn_message_slip_row_at_get(view);
+	out->epoch = (uint32_t)fzn_line_record_fzn_message_slip_row_epoch_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_row_who_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->who[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->written = (uint64_t)fzn_line_record_fzn_message_slip_row_written_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_row_signer_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->signer[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->ended = (uint64_t)fzn_line_record_fzn_message_slip_row_ended_get(view);
+	{
+		const uint8_t *from = fzn_line_record_fzn_message_slip_row_ender_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->ender[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->erase_at = (uint64_t)fzn_line_record_fzn_message_slip_row_erase_at_get(view);
+	out->parts = (uint8_t)fzn_line_record_fzn_message_slip_row_parts_get(view);
+	out->opened = (uint8_t)fzn_line_record_fzn_message_slip_row_opened_get(view);
+	out->text_len = (uint16_t)fzn_line_record_fzn_message_slip_row_text_len_get(view);
+	out->text_span = fzn_line_record_fzn_message_slip_row_text_len(view);
+	out->text     = backing + at;
+	for (uint32_t i = 0u; i < out->text_span; i++) {
+		backing[at + i] = fzn_line_record_fzn_message_slip_row_text_ptr(view)[i];
+	}
+	at += out->text_span;
+	out->held = (uint8_t)fzn_line_record_fzn_message_slip_row_held_get(view);
 	(void)at;
 	return SITU_OK;
 }

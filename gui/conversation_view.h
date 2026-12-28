@@ -194,6 +194,10 @@ public:
 	/* THIS USER'S LINE `id` TAKEN BACK, sec 1284, as "Unsend" on a chosen
 	 * line of its own does: the node holds the hour and the setting. */
 	bool unsend(const QByteArray &id);
+	/* A LINE KEPT, sec 2185, `on` false for no longer, as "Keep" and "Keep no more" in its
+	 * menu do: past every rule and every clear, on this user's devices alone. `fzn_kept_view`
+	 * lists them all. */
+	bool keep(const QByteArray &id, bool came, bool on);
 	/* A LINE DELETED FOR THIS USER ALONE, sec 2158, as "Delete for me" on a chosen line
 	 * does after its question: on every device of theirs, the other side keeping theirs. */
 	bool delete_for_me(const QByteArray &id, bool came);
@@ -636,6 +640,9 @@ private:
 	class fzn_line_people *m_line_people;
 	bool show_people(int row, const QByteArray &id);
 	QList<QByteArray> m_naming;
+	QSet<QByteArray> m_lines_kept; /* those of its lines this user keeps, sec 2185 */
+	bool m_can_keep = false; /* the node knows of keeping */
+	void read_kept();
 	QSet<QByteArray> m_names_me; /* every line held that names them */
 	QPushButton *m_named = nullptr;
 	const QVector<struct fzn_rpc_person> &people(bool fresh);

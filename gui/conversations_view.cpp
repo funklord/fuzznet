@@ -2173,9 +2173,17 @@ bool fzn_conversations_view::clear_chat(const QByteArray &key, const QString &by
 	/* CONFIRMED BY CHOOSING IT AGAIN, as leaving a group is: the first choice says what
 	 * goes, whose copies stay, and that nothing brings it back. */
 	if (!m_clear_again.confirmed(by)) {
-		say(tr("Choose \"Clear chat\" again to delete everything with %1 up to now, on all your devices. It cannot be "
-		       "undone. Other people keep their copies.")
-		            .arg(name));
+		fzn_rpc_kept_id_t *kept = nullptr;
+		size_t n = 0;
+		QString words = tr("Choose \"Clear chat\" again to delete everything with %1 up to now, on all your devices. It cannot be "
+		                   "undone. Other people keep their copies.")
+		                        .arg(name);
+
+		/* AND WHAT STAYS, sec 2185: the lines of it this user keeps. */
+		if (key.size() == 32 && fzn_rpc_kept_in(&m_rpc->c, (const uint8_t *)key.constData(), &kept, &n) == FZN_RPC_OK && n)
+			words += QLatin1Char(' ') + tr("%n line(s) you keep stay.", nullptr, (int)n);
+		free(kept);
+		say(words);
 		return true;
 	}
 	if (fzn_rpc_conversation_clear(&m_rpc->c, who.constData(), (size_t)who.size()) != FZN_RPC_OK) {

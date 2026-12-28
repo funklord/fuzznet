@@ -177,7 +177,24 @@ struct lines_walk {
 	uint8_t last[FZN_PUBKEY_LEN];
 	int last_known, last_group;
 	size_t looked;
+	/* The line met is one of those kept, read from what is kept of it (sec 2185). */
+	int from_kept;
 };
+
+/* WHETHER THIS USER KEEPS THE LINE, sec 2185: its own mark on it, said of no line to
+ * anybody else who asks. */
+static int line_kept(const struct lines_walk *w, const fzn_message_t *p)
+{
+	fzn_message_slip_t k;
+	uint8_t edited[FZN_MESSAGE_ID_LEN];
+	size_t at;
+
+	/* A CHANGE OF IT FOUND is its line, as below. */
+	return !w->asker
+	       && (w->from_kept
+	           || fzn_messages_slip_get(&w->ns->messages->m, FZN_MESSAGE_SLIP_KEPT, p->contact, p->direction,
+	                                    fzn_message_edit_parse(p->text, p->text_len, edited, &at) ? edited : p->id, &k, NULL));
+}
 
 /* ONE LINE MET: scored, and emitted where the asker reads it. 1 to go on, 0
  * when the engine wants no more. */
@@ -265,6 +282,8 @@ static int line_hit(struct lines_walk *w, const fzn_message_t *p)
 			(void)fzn_search_facet_add(&h, "from", hex, sizeof(hex));
 		}
 		(void)fzn_search_facet_add(&h, "with", is_group ? "group" : "contact", is_group ? 5u : 7u);
+		if (line_kept(w, p))
+			(void)fzn_search_facet_add(&h, "mark", "kept", 4u);
 		{
 			/* WHAT IT HOLDS, sec 2144: of its own text, past a reply's or an
 			 * edit's mark, which a file's reference may follow. */
@@ -345,6 +364,64 @@ static int conversation_asked(const fzn_node_search_t *ns, const fzn_search_quer
 	return 0;
 }
 
+/* THE LINES KEPT, sec 2185, from what is kept of them: with `all`, every one; else those
+ * the conversations no longer hold, which a walk of the lines has not met. 1 to go on. */
+static int walk_kept(struct lines_walk *w, const uint8_t *key, int all)
+{
+	static fzn_message_t p;
+	fzn_node_messages_t *nm = w->ns->messages;
+	const fzn_message_slip_t *k;
+	fzn_message_slip_t one;
+	uint64_t stime;
+	size_t n = 0, i;
+	int more = 1;
+
+	k = fzn_messages_slip_list(&nm->m, FZN_MESSAGE_SLIP_KEPT, &n);
+	w->from_kept = 1;
+	for (i = 0; i < n && more; i++) {
+		int readable = 0;
+		uint8_t device[FZN_PUBKEY_LEN];
+
+		if (!k[i].opened || (key && memcmp(k[i].contact, key, FZN_PUBKEY_LEN) != 0))
+			continue;
+		if (!all && fzn_messages_line_stime(&nm->m, k[i].contact, k[i].direction, k[i].id, &stime)
+		    && !fzn_messages_let_go_is(&nm->m, k[i].contact, k[i].direction, k[i].id)
+		    && fzn_messages_line_writer(&nm->m, k[i].contact, k[i].direction, k[i].id, device, &readable) && readable)
+			continue;
+		memset(&p, 0, sizeof(p));
+		if (!fzn_messages_slip_get(&nm->m, FZN_MESSAGE_SLIP_KEPT, k[i].contact, k[i].direction, k[i].id, &one, p.text))
+			continue;
+		memcpy(p.contact, one.contact, sizeof(p.contact));
+		memcpy(p.id, one.id, sizeof(p.id));
+		memcpy(p.device, one.who, sizeof(p.device));
+		p.direction = one.direction;
+		p.stime = one.at;
+		p.readable = 1;
+		p.text_len = one.text_len;
+		more = line_hit(w, &p);
+	}
+	w->from_kept = 0;
+	memset(p.text, 0, sizeof(p.text));
+	return more;
+}
+
+/* WHETHER THE FILTER ASKS FOR THE LINES KEPT alone: `where mark=kept`. */
+static int kept_asked(const fzn_search_query_t *q)
+{
+	fzn_search_filter_named_t f;
+	size_t i;
+
+	fzn_search_filter_named_read(&f, q->filter, q->filter_len);
+	for (i = 0; f.any && i < f.expr.pos_count; i++) {
+		const fzn_facet_term_t *t = &f.expr.pos[i];
+
+		if (t->kind == FZN_FACET_PREFIX && t->node.dim_len == 4u && memcmp(t->node.dim, "mark", 4u) == 0
+		    && t->node.id_len == 4u && memcmp(t->node.id, "kept", 4u) == 0)
+			return 1;
+	}
+	return 0;
+}
+
 /* WHETHER A LISTING IS OF LINES: its filter keeps by what a line holds. */
 static int lines_listed(const fzn_search_query_t *q)
 {
@@ -384,7 +461,7 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 
 	/* A LISTING NOT OF LINES, sec 2144 -- the library's music by genre: nothing
 	 * here is at what it asks, and every line would be read to find that out. */
-	if (!q->words.n && !lines_listed(q)) {
+	if (!q->words.n && !lines_listed(q) && !kept_asked(q)) {
 		ns->lines_looked = 0;
 		return 1;
 	}
@@ -394,6 +471,14 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 	w.asker = asker;
 	w.emit = emit;
 	w.emit_ctx = emit_ctx;
+	/* THE LINES THIS USER KEEPS, sec 2185: those alone are looked at, whether or not their
+	 * conversations hold them still. Nobody else is told of them, or that there are any. */
+	if (kept_asked(q)) {
+		if (!asker)
+			(void)walk_kept(&w, q->within ? q->within : conversation_asked(ns, q, key) ? key : NULL, 1);
+		ns->lines_looked = w.looked;
+		return 1;
+	}
 	/* WITHIN ONE CONVERSATION, sec 1400: no other is looked at. */
 	if (q->within)
 		r = walk_lines(&w, q->within);
@@ -410,6 +495,9 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 			if (w.r.open)
 				r = walk_lines(&w, key);
 		}
+	/* AND WHAT IS KEPT OF LINES THAT ARE GONE, sec 2185, found as they were before. */
+	if (r > 0 && !asker)
+		(void)walk_kept(&w, q->within ? q->within : conversation_asked(ns, q, key) ? key : NULL, 0);
 	ns->lines_looked = w.looked;
 	return r != 0;
 }

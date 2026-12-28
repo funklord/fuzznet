@@ -9,6 +9,13 @@
 #include "line_record.h"
 
 
+static inline uint8_t fzn_line_record_fzn_message_slip_row_held_get_from(situ_view_t view, uint32_t known)
+{
+	return situ_in_bounds(view, known, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + known))[0u])
+		: (uint8_t)0;
+}
+
 static inline uint8_t fzn_line_record_fzn_message_stored_held_get_from(situ_view_t view, uint32_t known)
 {
 	return situ_in_bounds(view, known, 1u)
@@ -16,6 +23,8 @@ static inline uint8_t fzn_line_record_fzn_message_stored_held_get_from(situ_view
 		: (uint8_t)0;
 }
 static situ_err_t fzn_line_record_fzn_message_stored_part_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_line_record_fzn_message_slip_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
+static situ_err_t fzn_line_record_fzn_message_slip_row_sealed_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_line_record_fzn_message_stored_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth);
 static situ_err_t fzn_line_record_fzn_message_stored_sealed_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth);
 
@@ -477,6 +486,117 @@ situ_err_t fzn_line_record_fzn_message_clear_validate(situ_view_t view)
 	return fzn_line_record_fzn_message_clear_check(view, NULL);
 }
 
+situ_err_t fzn_line_record_fzn_message_slip_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip.version [must_eq = 1] */
+	if (fzn_line_record_fzn_message_slip_version_get(view) != 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip.what: `fzn_message_slip_kind` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_kind_is_known(fzn_line_record_fzn_message_slip_what_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_WHAT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip.direction: `fzn_message_direction` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_direction_is_known(fzn_line_record_fzn_message_slip_direction_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip.part [max = 1] */
+	if (fzn_line_record_fzn_message_slip_part_get(view) > 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PART_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip.parts [min = 1] */
+	if (fzn_line_record_fzn_message_slip_parts_get(view) < 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PARTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip.parts [max = 2] */
+	if (fzn_line_record_fzn_message_slip_parts_get(view) > 2) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_PARTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_slip_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_slip_check(view, NULL);
+}
+
+situ_err_t fzn_line_record_fzn_message_slip_end_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_end.version [must_eq = 1] */
+	if (fzn_line_record_fzn_message_slip_end_version_get(view) != 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_end.what: `fzn_message_slip_kind` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_kind_is_known(fzn_line_record_fzn_message_slip_end_what_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_WHAT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_end.direction: `fzn_message_direction` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_direction_is_known(fzn_line_record_fzn_message_slip_end_direction_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_end.how: `fzn_message_slip_state` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_state_is_known(fzn_line_record_fzn_message_slip_end_how_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_HOW_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_end.how [min = 1] */
+	if (fzn_line_record_fzn_message_slip_end_how_get(view) < 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_HOW_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_slip_end_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_slip_end_check(view, NULL);
+}
+
 situ_err_t fzn_line_record_fzn_message_stored_part_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -520,6 +640,150 @@ situ_err_t fzn_line_record_fzn_message_stored_part_check(situ_view_t view, uint3
 situ_err_t fzn_line_record_fzn_message_stored_part_validate(situ_view_t view)
 {
 	return fzn_line_record_fzn_message_stored_part_check(view, NULL);
+}
+
+situ_err_t fzn_line_record_fzn_message_slip_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+	{
+		uint32_t span;
+
+		if (fzn_line_record_fzn_message_slip_row_check_fast(view, NULL, 0, &span, 0u) == SITU_OK) {
+			return SITU_OK;
+		}
+	}
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.version [must_eq = 1] */
+	if (fzn_line_record_fzn_message_slip_row_version_get(view) != 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.what: `fzn_message_slip_kind` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_kind_is_known(fzn_line_record_fzn_message_slip_row_what_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_WHAT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.state: `fzn_message_slip_state` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_state_is_known(fzn_line_record_fzn_message_slip_row_state_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.direction: `fzn_message_direction` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_direction_is_known(fzn_line_record_fzn_message_slip_row_direction_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.parts [min = 1] */
+	if (fzn_line_record_fzn_message_slip_row_parts_get(view) < 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.parts [max = 2] */
+	if (fzn_line_record_fzn_message_slip_row_parts_get(view) > 2) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.opened [max = 1] */
+	if (fzn_line_record_fzn_message_slip_row_opened_get(view) > 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_OPENED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.text_len [max = 512] */
+	if (fzn_line_record_fzn_message_slip_row_text_len_get(view) > 512) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.text: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 188u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 186u))))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.held: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_line_record_fzn_message_slip_row_held_offset(view), 1u)) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_HELD_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.held [max = 2] */
+	if (fzn_line_record_fzn_message_slip_row_held_get(view) > 2) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_HELD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.sealed: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	if (!fzn_line_record_fzn_message_slip_row_sealed_fits(view)) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.sealed: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, fzn_line_record_fzn_message_slip_row_sealed_offset(view)) < (fzn_line_record_fzn_message_slip_row_sealed_span(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.sealed: each `fzn_message_stored_part` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
+	{
+		const uint32_t total = situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_line_record_fzn_message_slip_row_held_get(view)));
+		uint32_t run_at = fzn_line_record_fzn_message_slip_row_sealed_offset(view);
+		uint32_t n  = 0u;
+
+		while (n < total && run_at < view.limit) {
+			situ_view_t element;
+			uint32_t    size;
+
+			if (situ_view_sub(view, run_at, situ_remaining_u32(view.limit, run_at), &element) != SITU_OK) {
+				break;
+			}
+			size = fzn_line_record_fzn_message_stored_part_extent(element);
+			if (size == 0u || size > situ_remaining_u32(view.limit, run_at)) {
+				break;
+			}
+			{
+				situ_view_t one;
+				situ_err_t  err = situ_view_sub(view, run_at, size, &one);
+
+				if (err == SITU_OK) {
+					err = fzn_line_record_fzn_message_stored_part_check(one, NULL);
+				}
+				if (err != SITU_OK) {
+					*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_CHECK;
+					return err;
+				}
+			}
+			run_at = run_at + size;
+			n  = n + 1u;
+		}
+		(void)n;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_line_record_fzn_message_slip_row_validate(situ_view_t view)
+{
+	return fzn_line_record_fzn_message_slip_row_check(view, NULL);
 }
 
 situ_err_t fzn_line_record_fzn_message_stored_check(situ_view_t view, uint32_t *which)
@@ -994,6 +1258,171 @@ static situ_err_t fzn_line_record_fzn_message_stored_part_check_fast(situ_view_t
 		*which = FZN_LINE_RECORD_FZN_MESSAGE_STORED_PART_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	return SITU_OK;
+}
+
+static situ_err_t fzn_line_record_fzn_message_slip_row_sealed_check_fast(situ_view_t view, uint32_t start, uint32_t *span, uint32_t depth)
+{
+	situ_err_t ok = SITU_OK;
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_line_record_fzn_message_slip_row_sealed_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		ok = fzn_line_record_fzn_message_stored_part_check_fast(element, NULL, 1, &size, depth);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		if (ok != SITU_OK) {
+			return ok;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	if (n != total) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	*span = at - start;
+	return SITU_OK;
+}
+
+static situ_err_t fzn_line_record_fzn_message_slip_row_check_fast(situ_view_t view, uint32_t *which, int narrow, uint32_t *span, uint32_t depth)
+{
+	uint32_t at = 0u;
+	uint32_t o_held = 0u;
+	uint32_t o_sealed = 0u;
+	uint32_t e_sealed = 0u;
+	uint32_t term;
+	situ_err_t ok;
+
+	*span = 0u;
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (188u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 188u;
+	term = (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 186u)));
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	o_held = at;
+	if (1u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 1u;
+	o_sealed = at;
+	ok = fzn_line_record_fzn_message_slip_row_sealed_check_fast(view, at, &term, depth);
+	if (ok != SITU_OK) {
+		return ok;
+	}
+	e_sealed = term;
+	if (term > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + term;
+	*span = at;
+	if (narrow) {
+		(void)situ_view_sub(view, 0u, at, &view);
+	}
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.version [must_eq = 1] */
+	if (fzn_line_record_fzn_message_slip_row_version_get(view) != 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.what: `fzn_message_slip_kind` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_kind_is_known(fzn_line_record_fzn_message_slip_row_what_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_WHAT_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.state: `fzn_message_slip_state` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_slip_state_is_known(fzn_line_record_fzn_message_slip_row_state_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.direction: `fzn_message_direction` rejects unknown values (section 8.7) */
+	if (!fzn_line_record_fzn_message_direction_is_known(fzn_line_record_fzn_message_slip_row_direction_get(view))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_DIRECTION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.parts [min = 1] */
+	if (fzn_line_record_fzn_message_slip_row_parts_get(view) < 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.parts [max = 2] */
+	if (fzn_line_record_fzn_message_slip_row_parts_get(view) > 2) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_PARTS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.opened [max = 1] */
+	if (fzn_line_record_fzn_message_slip_row_opened_get(view) > 1) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_OPENED_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.text_len [max = 512] */
+	if (fzn_line_record_fzn_message_slip_row_text_len_get(view) > 512) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_LEN_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.text: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 188u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 186u))))) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_TEXT_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.held: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_held, 1u)) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_HELD_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.held [max = 2] */
+	if (fzn_line_record_fzn_message_slip_row_held_get_from(view, o_held) > 2) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_HELD_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_message_slip_row.sealed: every element the count declares is in the
+	 * frame. No span check can see this -- a span is how far the run
+	 * REACHED, and a walk that gave up early reaches less (26.676). */
+	/* fzn_message_slip_row.sealed: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, o_sealed) < (e_sealed)) {
+		*which = FZN_LINE_RECORD_FZN_MESSAGE_SLIP_ROW_SEALED_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_message_slip_row.sealed: each `fzn_message_stored_part` the run holds, through its
+	 * own validator. A refusal names the run, or the variant it
+	 * is an arm of (26.789, 26.790). */
 	return SITU_OK;
 }
 

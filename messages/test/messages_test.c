@@ -85,6 +85,8 @@ static row_t *find(mem_t *m, fzn_persist_slot_t slot, const uint8_t *subject)
 /* States read, for a walk that must not read the done lines below its
  * floor again. */
 static size_t state_loads;
+/* And rows of lines kept, sec 2185. */
+static size_t slot_loads;
 
 static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
                     size_t cap, size_t *len)
@@ -92,6 +94,7 @@ static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, 
 	row_t *r = find((mem_t *)ctx, slot, subject);
 
 	state_loads += slot == FZN_PERSIST_MESSAGE_STATE;
+	slot_loads += slot == FZN_PERSIST_MESSAGE_SLIP;
 	if (!r || r->len > cap)
 		return 0;
 	memcpy(out, r->bytes, r->len);
@@ -938,9 +941,23 @@ static void test_a_stream_taken_back(void)
 		      "where a stream is taken in from was not taken back with it");
 		CHECK(lists(&B, X, TEXTS, IDS, 3u), "the lines that went are out of the list until they come again");
 		if (by_item == 2u) {
+			fzn_message_slip_t kept;
+			char says[FZN_MESSAGE_TEXT_MAX + 1u] = "";
+
 			at = 0u;
 			CHECK(fzn_messages_absorb(&B.m, &at, NULL, NULL, NULL) == FZN_MESSAGES_OK
-			              && lists(&B, X, TEXTS, IDS, 5u) && fzn_messages_clear(&B.m, X, NULL, 0u) == FZN_MESSAGES_OK
+			              && lists(&B, X, TEXTS, IDS, 5u),
+			      "fixture: all five, two off their numbers");
+			for (i = 0; i < count && page[i].id[0] != 2u; i++)
+				;
+			/* KEPT BY ITS ID while its row is off its number, sec 2185. */
+			id_of(id, 2u);
+			CHECK(fzn_messages_keep(&B.m, X, FZN_MESSAGE_OUT, id, NULL, TEXTS[1], strlen(TEXTS[1])) == FZN_MESSAGES_OK
+			              && fzn_messages_slip_get(&B.m, FZN_MESSAGE_SLIP_KEPT, X, FZN_MESSAGE_OUT, id, &kept, says)
+			              && !strcmp(says, TEXTS[1]) && i < count && kept.at == page[i].stime
+			              && memcmp(kept.who, B.pub, FZN_PUBKEY_LEN) == 0,
+			      "a line whose row was moved aside is not kept as itself");
+			CHECK(fzn_messages_clear(&B.m, X, NULL, 0u) == FZN_MESSAGES_OK
 			              && list(&B, X, 0u, FZN_MESSAGES_PAGE_MAX) && count == 0u,
 			      "a clear with lines off their numbers leaves some");
 		}
@@ -2282,13 +2299,14 @@ static void test_a_trim_reaches_every_device_key(void)
  * nor parts. */
 #define STORED_HEAD_LEN 115u
 
-/* Whether any line row holds `text` in the clear. */
+/* Whether any line row, or a line kept, holds `text` in the clear. */
 static int rows_hold(device_t *d, const char *text)
 {
 	size_t i, j, n = strlen(text);
 
 	for (i = 0; i < ROWS; i++)
-		if (d->store.rows[i].used && d->store.rows[i].slot == FZN_PERSIST_MESSAGE_LINE)
+		if (d->store.rows[i].used
+		    && (d->store.rows[i].slot == FZN_PERSIST_MESSAGE_LINE || d->store.rows[i].slot == FZN_PERSIST_MESSAGE_SLIP))
 			for (j = 0; j + n <= d->store.rows[i].len; j++)
 				if (memcmp(d->store.rows[i].bytes + j, text, n) == 0)
 					return 1;
@@ -4174,6 +4192,22 @@ static size_t served(const items_t *t)
 	return n;
 }
 
+/* THE WORDS KEPT APART of line `n`, sec 2185, among what is handed on. */
+static size_t served_words(const items_t *t, uint8_t n)
+{
+	fzn_message_slip_part_t p;
+	fzn_record_t rec;
+	size_t k, found = 0;
+
+	for (k = 0; k < ITEMS; k++)
+		if (t->i[k].used && !t->i[k].aside
+		    && fzn_record_open(t->i[k].bytes + 3u, fzn_get_be16(t->i[k].bytes + 1u), &rec) == FZN_RECORD_OK
+		    && fzn_record_kind(rec) == FZN_MESSAGE_SLIP_RECORD_KIND
+		    && fzn_message_slip_read(fzn_record_body(rec), fzn_record_body_len(rec), &p))
+			found += p.id[0] == n;
+	return found;
+}
+
 static size_t set_aside(const items_t *t)
 {
 	size_t k, n = 0;
@@ -4246,6 +4280,9 @@ static void setup_two(void)
 		int beyond = 0;
 
 		(void)fzn_messages_unread(&B.m, Y, &n, &beyond);
+		/* AND WHAT IT KEPT, which one store's is held of at a time. */
+		(void)fzn_messages_slip_list(&A.m, FZN_MESSAGE_SLIP_KEPT, &n);
+		(void)fzn_messages_slip_list(&B.m, FZN_MESSAGE_SLIP_KEPT, &n);
 	}
 }
 
@@ -5691,6 +5728,386 @@ static void test_the_unread_without_lines_let_go(void)
 	      "the line read to faded away, what was read before it was new again");
 }
 
+/* ---- lines kept, sec 2185 --------------------------------------------------------- */
+
+static size_t slip_stands, slip_ends;
+static char slip_text[FZN_MESSAGE_TEXT_MAX + 1u];
+
+static void slip_told(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what, uint8_t direction,
+                      const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *text, size_t len, int stands)
+{
+	(void)ctx;
+	(void)contact;
+	(void)what;
+	(void)direction;
+	(void)id;
+	slip_stands += stands != 0;
+	slip_ends += stands == 0;
+	memcpy(slip_text, text, len);
+	slip_text[len] = '\0';
+}
+
+static int keep_n(device_t *d, const uint8_t *contact, uint8_t direction, uint8_t n, const char *text)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_keep(&d->m, contact, direction, id, NULL, text, strlen(text)) == FZN_MESSAGES_OK;
+}
+
+static int drop_n(device_t *d, const uint8_t *contact, uint8_t direction, uint8_t n)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_keep_no_more(&d->m, contact, direction, id) == FZN_MESSAGES_OK;
+}
+
+/* The lines `d` keeps, newest kept first, by their numbers: "3 1 ". */
+static const char *kept_of(device_t *d)
+{
+	static char out[256];
+	size_t n = 0, i, at = 0;
+	const fzn_message_slip_t *k = fzn_messages_slip_list(&d->m, FZN_MESSAGE_SLIP_KEPT, &n);
+
+	out[0] = '\0';
+	for (i = 0; i < n && at + 8u < sizeof(out); i++)
+		at += (size_t)snprintf(out + at, sizeof(out) - at, "%u%s ", k[i].id[0], k[i].opened ? "" : "?");
+	return out;
+}
+
+/* What `d`'s kept copy of line `n` of `contact`'s says, "" for none. */
+static const char *kept_says(device_t *d, const uint8_t *contact, uint8_t direction, uint8_t n)
+{
+	static char out[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	fzn_message_slip_t k;
+
+	id_of(id, n);
+	memset(out, 0, sizeof(out));
+	(void)fzn_messages_slip_get(&d->m, FZN_MESSAGE_SLIP_KEPT, contact, direction, id, &k, out);
+	return out;
+}
+
+static void keys_across(void)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	const uint8_t *c[2] = { X, Y };
+	size_t i;
+
+	for (i = 0; i < 2u; i++) {
+		if (fzn_messages_key_get(&A.m, c[i], FZN_MESSAGE_SLIP_EPOCH, A.pub, 0u, key))
+			(void)fzn_messages_key_take(&B.m, c[i], FZN_MESSAGE_SLIP_EPOCH, A.pub, key, NULL);
+		if (fzn_messages_key_get(&B.m, c[i], FZN_MESSAGE_SLIP_EPOCH, B.pub, 0u, key))
+			(void)fzn_messages_key_take(&A.m, c[i], FZN_MESSAGE_SLIP_EPOCH, B.pub, key, NULL);
+	}
+}
+
+static void test_lines_kept(void)
+{
+	static char longest[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	fzn_message_slip_t k;
+	fzn_retain_rule_t rule = rule_of("prune messages age 60d");
+	size_t undone = 0, waits = 0;
+	int waiting = 0, wanted = 0;
+	uint32_t epoch = 9u;
+	uint8_t contact[FZN_PUBKEY_LEN];
+	size_t i;
+
+	setup_two();
+	A.m.on_slip = B.m.on_slip = slip_told;
+	slip_stands = slip_ends = 0;
+	memset(longest, 'w', FZN_MESSAGE_TEXT_MAX);
+	CHECK(write_in(&A, 678u, X, 1u, "the door code") && write_in(&A, 678u, Y, 2u, "the other") && write_in(&A, 678u, X, 3u, longest)
+	              && write_in(&A, 680u, X, 4u, "newer"),
+	      "fixture: lines of two people");
+	clock_ms = OCTOBER_2026;
+	both();
+	CHECK(!strcmp(kept_of(&A), "") && keep_n(&A, X, FZN_MESSAGE_OUT, 1u, "the door code") && ++clock_ms
+	              && keep_n(&A, Y, FZN_MESSAGE_OUT, 2u, "the other") && ++clock_ms && keep_n(&A, X, FZN_MESSAGE_OUT, 3u, longest),
+	      "lines were not kept");
+	CHECK(!strcmp(kept_of(&A), "3 2 1 ") && !strcmp(kept_says(&A, X, FZN_MESSAGE_OUT, 1u), "the door code")
+	              && !strcmp(kept_says(&A, X, FZN_MESSAGE_OUT, 3u), longest) && slip_stands == 3u,
+	      "the lines kept are not listed newest kept first, or not with their words");
+	id_of(id, 1u);
+	CHECK(fzn_messages_slip_get(&A.m, FZN_MESSAGE_SLIP_KEPT, X, FZN_MESSAGE_OUT, id, &k, NULL) && k.epoch == 678u
+	              && k.at == fzn_message_epoch_start(678u) + 9ull * 86400000u && k.written >= OCTOBER_2026,
+	      "what is kept does not say when the line was written");
+	/* SAID AGAIN, as a client asks again that had no answer: nothing more is said. */
+	undone = served(&items_a);
+	CHECK(keep_n(&A, X, FZN_MESSAGE_OUT, 1u, "the door code") && !strcmp(kept_of(&A), "3 2 1 ") && served(&items_a) == undone
+	              && slip_stands == 3u,
+	      "a line kept already was kept again");
+	id_of(id, 66u);
+	CHECK(fzn_messages_keep(&A.m, X, FZN_MESSAGE_OUT, id, NULL, "nothing", 7u) == FZN_MESSAGES_ERR_MALFORMED,
+	      "a line never held was kept");
+
+	/* THE OTHER DEVICE, by the journal: shells until the key comes, then their words. */
+	sync_b();
+	CHECK(!strcmp(kept_of(&B), "3? 2? 1? "), "the other device does not know what is kept");
+	keys_across();
+	CHECK(!strcmp(kept_of(&B), "3 2 1 ") && !strcmp(kept_says(&B, X, FZN_MESSAGE_OUT, 3u), longest),
+	      "the key opened nothing of what is kept");
+
+	/* A RULE LETS THE MONTH GO, and the lines kept stay, here and to be handed on. */
+	CHECK(trim(&A, &rule, 1u) && readable(&A, X, 1u) == 0 && !strcmp(kept_of(&A), "3 2 1 ")
+	              && !strcmp(kept_says(&A, X, FZN_MESSAGE_OUT, 1u), "the door code"),
+	      "a rule let a line kept go");
+	CHECK(fzn_messages_wanted(&A.m, &rule, 1u, OCTOBER_2026, X, FZN_MESSAGE_SLIP_EPOCH, &wanted) == FZN_MESSAGES_OK && wanted
+	              && fzn_messages_wanted(&A.m, &rule, 1u, OCTOBER_2026, X, 678u, &wanted) == FZN_MESSAGES_OK && !wanted,
+	      "what is kept is not asked for of others under a rule that lets its month go");
+
+	/* A DEVICE NEW HERE, past the journal's window, by items alone. */
+	device_up(&B, 0x22, 2u);
+	memset(&items_b, 0, sizeof(items_b));
+	B.m.items = &ops_b;
+	B.m.on_slip = slip_told;
+	for (i = 0; i < ITEMS; i++)
+		if (items_a.i[i].used && items_a.i[i].epoch == FZN_MESSAGE_SLIP_EPOCH) {
+			CHECK(fzn_messages_file(&B.m, items_a.i[i].bytes, items_a.i[i].len, contact, &epoch, &waiting) == FZN_MESSAGES_OK
+			              && epoch == FZN_MESSAGE_SLIP_EPOCH,
+			      "an item of a line kept was not filed under no month");
+			waits += (size_t)waiting;
+		}
+	keys_across();
+	CHECK(waits == 3u && !strcmp(kept_of(&B), "3 2 1 ") && !strcmp(kept_says(&B, Y, FZN_MESSAGE_OUT, 2u), "the other"),
+	      "a device new here did not get the lines kept, with every word");
+
+	/* LET GO: erased here, and out of what is handed on. */
+	slip_ends = 0;
+	CHECK(drop_n(&A, X, FZN_MESSAGE_OUT, 1u) && !strcmp(kept_of(&A), "3 2 ") && !rows_hold(&A, "the door code")
+	              && slip_ends == 1u && !strcmp(slip_text, "the door code") && drop_n(&A, X, FZN_MESSAGE_OUT, 1u),
+	      "a line let go is still kept, or its words are");
+	/* AND A COPY FROM ONE THAT HAS NOT HEARD does not bring it back. */
+	exchange(&B, &items_b, &A);
+	CHECK(!strcmp(kept_of(&A), "3 2 "), "a line let go was kept again by another device's older copy");
+	/* ELSEWHERE IT IS HIDDEN A WEEK first, as a line let go is, and a lost device's is undone. */
+	exchange(&A, &items_a, &B);
+	CHECK(!strcmp(kept_of(&B), "3 2 ") && rows_hold(&B, "the door code") && fzn_messages_slip_step(&B.m) == 0u,
+	      "a line let go on another device is still listed, or was erased at once");
+	CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone == 1u && !strcmp(kept_of(&B), "3 2 1 "),
+	      "what a lost device let go is not kept again");
+	B.m.lost = lost_is;
+	lost_key = A.pub;
+	exchange(&A, &items_a, &B);
+	CHECK(!strcmp(kept_of(&B), "3 2 1 "), "a lost device let a kept line go");
+	B.m.lost = NULL;
+	exchange(&A, &items_a, &B);
+	clock_ms += 8u * 86400000u;
+	CHECK(fzn_messages_slip_step(&B.m) == 1u && !rows_hold(&B, "the door code") && !strcmp(kept_of(&B), "3 2 ")
+	              && served(&items_b) == served(&items_a),
+	      "a line let go elsewhere was not erased after its week, or is still handed on");
+}
+
+/* WHAT ENDS A KEPT LINE AND WHAT DOES NOT: its sender, and this user letting the line go;
+ * not a conversation cleared. */
+static void test_what_ends_a_kept_line(void)
+{
+	static const fzn_message_term_t DAY = { 1000u, 86400u };
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	setup_two();
+	A.m.on_slip = slip_told;
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "taken back later") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "let go by hand")
+	              && write_line(&A, X, FZN_MESSAGE_IN, 3u, "cleared around") && keep_n(&A, X, FZN_MESSAGE_IN, 1u, "taken back later")
+	              && keep_n(&A, X, FZN_MESSAGE_IN, 2u, "let go by hand") && keep_n(&A, X, FZN_MESSAGE_IN, 3u, "cleared around"),
+	      "fixture: three lines kept");
+	both();
+	keys_across();
+	id_of(id, 1u);
+	slip_ends = 0;
+	CHECK(fzn_messages_unsend(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_OK && !strcmp(kept_of(&A), "3 2 ")
+	              && slip_ends == 1u && !strcmp(kept_says(&A, X, FZN_MESSAGE_IN, 1u), ""),
+	      "a line its sender took back is still kept");
+	/* KEPT AGAIN by a device that had not heard: nothing to keep. */
+	id_of(id, 1u);
+	clock_ms++;
+	CHECK(fzn_messages_keep_no_more(&B.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_OK && ++clock_ms
+	              && keep_n(&B, X, FZN_MESSAGE_IN, 1u, "taken back later") && !strcmp(kept_of(&B), "1 3 2 "),
+	      "fixture: B keeps it anew, not having heard");
+	exchange(&B, &items_b, &A);
+	CHECK(!strcmp(kept_of(&A), "3 2 ") && !rows_hold(&A, "taken back later"), "a line taken back was kept again by another device");
+	CHECK(served_words(&items_a, 2u) == 1u && let_go_n(&A, FZN_MESSAGE_IN, 2u) && !strcmp(kept_of(&A), "3 "),
+	      "a line this user deleted is still kept");
+	CHECK(served_words(&items_a, 2u) == 0u && served_words(&items_a, 3u) == 1u, "the words of a line kept no longer are handed on still");
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && list(&A, X, 0u, 8u) && count == 0u, "fixture: cleared");
+	steps(&A);
+	CHECK(!strcmp(kept_of(&A), "3 ") && !strcmp(kept_says(&A, X, FZN_MESSAGE_IN, 3u), "cleared around"),
+	      "a conversation cleared took a line kept with it");
+	/* CHANGED BY ITS SENDER: this device's copy says so too. */
+	id_of(id, 3u);
+	CHECK(fzn_messages_slip_say(&A.m, FZN_MESSAGE_SLIP_KEPT, X, FZN_MESSAGE_IN, id, (const uint8_t *)"in other words", 14u)
+	              && !strcmp(kept_says(&A, X, FZN_MESSAGE_IN, 3u), "in other words") && !rows_hold(&A, "cleared around"),
+	      "a kept line changed by its sender says its old words");
+	/* THE LAST SAID STANDS, whichever is heard last. */
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 31u, "kept on both"), "fixture: a line");
+	both();
+	keys_across();
+	CHECK(keep_n(&B, X, FZN_MESSAGE_IN, 31u, "said at B") && ++clock_ms && keep_n(&A, X, FZN_MESSAGE_IN, 31u, "said after at A"),
+	      "fixture: two devices keep it, each as it reads there");
+	exchange(&B, &items_b, &A);
+	exchange(&A, &items_a, &B);
+	keys_across();
+	CHECK(!strcmp(kept_says(&A, X, FZN_MESSAGE_IN, 31u), "said after at A") && !strcmp(kept_says(&B, X, FZN_MESSAGE_IN, 31u), "said after at A"),
+	      "of two devices' words for one line the one heard last stands");
+	/* WHAT A LINE SAYS NOW, its answer's head kept, and what it says once changed too late. */
+	{
+		char now[FZN_MESSAGE_TEXT_MAX], first[128], want[128];
+		uint8_t own[FZN_MESSAGE_ID_LEN];
+		size_t len = 0;
+		int n;
+
+		id_of(id, 3u);
+		n = snprintf(first, sizeof(first), "fzn:reply/%032d first words", 7);
+		CHECK(n > 0 && write_line(&A, Y, FZN_MESSAGE_IN, 21u, first) && write_edit(&A, Y, FZN_MESSAGE_IN, 22u, 21u, "second words")
+		              && write_edit(&A, Y, FZN_MESSAGE_OUT, 23u, 21u, "not its writer's"),
+		      "fixture: an answer and its edit");
+		clock_ms += 25u * 3600000u;
+		CHECK(write_edit(&A, Y, FZN_MESSAGE_IN, 24u, 21u, "a day late"), "fixture: an edit past its time");
+		id_of(id, 21u);
+		(void)snprintf(want, sizeof(want), "fzn:reply/%032d second words", 7);
+		CHECK(fzn_messages_line_now(&A.m, Y, FZN_MESSAGE_IN, id, NULL, NULL, own, now, &len) && len == strlen(want)
+		              && !memcmp(now, want, len) && !memcmp(own, id, sizeof(own)),
+		      "a line does not say what its writer last changed it to in time");
+		id_of(id, 88u);
+		CHECK(!fzn_messages_line_now(&A.m, Y, FZN_MESSAGE_IN, id, NULL, NULL, own, now, &len), "a line not here says something");
+	}
+	/* UNDER A TERM, sec 2160: said to be going, which is for the caller to refuse. */
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 9u, "goes in a day"), "fixture: a line");
+	id_of(id, 9u);
+	CHECK(fzn_messages_fades(&A.m, X, &DAY, 1u, FZN_MESSAGE_OUT, id) && !fzn_messages_fades(&A.m, X, &DAY, 0u, FZN_MESSAGE_OUT, id),
+	      "a line under a time was not said to go, or one under none was");
+}
+
+/* THE NEWEST WORD STANDS on both devices, whichever came first; and a list of thousands is
+ * read from the store once. */
+static void test_kept_on_two_devices(void)
+{
+	char name[64];
+	size_t n = 0, i, loads;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "both see it"), "fixture");
+	both();
+	clock_ms += 10u;
+	CHECK(keep_n(&A, X, FZN_MESSAGE_IN, 1u, "both see it"), "fixture: A keeps it");
+	clock_ms += 10u;
+	exchange(&A, &items_a, &B);
+	keys_across();
+	CHECK(drop_n(&B, X, FZN_MESSAGE_IN, 1u), "fixture: B lets it go");
+	clock_ms += 10u;
+	CHECK(drop_n(&A, X, FZN_MESSAGE_IN, 1u) && keep_n(&A, X, FZN_MESSAGE_IN, 1u, "both see it"),
+	      "fixture: A lets it go and keeps it again, not having heard");
+	exchange(&A, &items_a, &B);
+	exchange(&B, &items_b, &A);
+	CHECK(!strcmp(kept_of(&A), "1 ") && !strcmp(kept_of(&B), "1 "), "two devices do not agree on the newest word");
+	for (i = 0; i < 60u; i++) {
+		(void)snprintf(name, sizeof(name), "line %u", (unsigned)i);
+		memset(id, 0, sizeof(id));
+		id[0] = 200u;
+		id[1] = (uint8_t)(i >> 8);
+		id[2] = (uint8_t)i;
+		clock_ms++;
+		if (fzn_messages_write(&A.m, Y, FZN_MESSAGE_IN, id, clock_ms, name, strlen(name)) != FZN_MESSAGES_OK
+		    || fzn_messages_keep(&A.m, Y, FZN_MESSAGE_IN, id, NULL, name, strlen(name)) != FZN_MESSAGES_OK)
+			break;
+	}
+	CHECK(i == 60u && fzn_messages_slip_list(&A.m, FZN_MESSAGE_SLIP_KEPT, &n) && n == 61u, "sixty lines are not kept");
+	loads = slot_loads;
+	CHECK(fzn_messages_slip_list(&A.m, FZN_MESSAGE_SLIP_KEPT, &n)[0].id[2] == (uint8_t)59u && slot_loads - loads <= 1u,
+	      "the lines kept are read from the store at each ask");
+}
+
+/* A `seen` that counts the keys said to be wanting for what is kept apart. */
+static void count_not_held(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                           const uint8_t device[FZN_PUBKEY_LEN], int held)
+{
+	(void)contact;
+	(void)device;
+	*(size_t *)ctx += epoch == FZN_MESSAGE_SLIP_EPOCH && !held;
+}
+
+/* KEPT BY A DEVICE PUT BACK FROM A BACKUP, secs 2184 and 1764: what it kept before it was
+ * lost and what it kept alone after are under the same numbers and two keys, and the second
+ * is written again at a new time once the two are mended. */
+static void test_kept_over_a_mending(void)
+{
+	static struct rec true_line[4], alone[4];
+	static device_t lost;
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	size_t n_true, n_alone, i, n, not_held = 0;
+	fzn_record_t rec;
+	uint64_t at[2] = { 0u, 0u };
+	int new_key = 0;
+
+	setup_two();
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 1u, "one") && write_line(&B, X, FZN_MESSAGE_IN, 2u, "two")
+	              && write_line(&B, X, FZN_MESSAGE_IN, 3u, "three"),
+	      "fixture: three lines before the backup");
+	both();
+	lost = B;
+	lost.store_ops.ctx = &lost.store;
+	lost.m.store = &lost.store_ops;
+	lost.m.journal = &lost.journal;
+	lost.m.items = NULL;
+	(void)fzn_node_journal_init_store(&lost.journal, &rops, &B.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&lost.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+	clock_ms += 1000u;
+	CHECK(keep_n(&lost, X, FZN_MESSAGE_IN, 1u, "one")
+	              && fzn_messages_key_get(&lost.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, 0u, key)
+	              && fzn_messages_key_take(&A.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, key, NULL) == FZN_MESSAGES_OK,
+	      "fixture: one kept before it was lost, its key at A");
+	n_true = taken_out(3u, true_line, 4u);
+	clock_ms += 1000u;
+	CHECK(n_true == 1u && keep_n(&B, X, FZN_MESSAGE_IN, 2u, "two") && keep_n(&B, X, FZN_MESSAGE_IN, 3u, "three"),
+	      "fixture: two kept alone");
+	both();
+	CHECK(!strcmp(kept_of(&A), "3? 2? ") && fzn_messages_key_wanted(&A.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub),
+	      "words under another key than the one held are not said to want it");
+	CHECK(fzn_messages_key_get(&B.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, 0u, key)
+	              && fzn_messages_key_take(&A.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, key, &new_key) == FZN_MESSAGES_OK
+	              && new_key && !strcmp(kept_of(&A), "3 2 ")
+	              && !fzn_messages_key_wanted(&A.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub),
+	      "words are not opened by the second key of a device put back");
+	memset(at, 0, sizeof(at));
+	CHECK(fzn_messages_absorb(&A.m, at, count_not_held, &not_held, NULL) == FZN_MESSAGES_OK && !not_held,
+	      "a key held is asked for again at every start");
+	memset(at, 0, sizeof(at));
+	clock_ms += 1000u;
+	CHECK(drop_n(&A, X, FZN_MESSAGE_IN, 2u), "fixture: A lets one go");
+	/* MENDED: the true record under its number, the two after it, said again at a new time. */
+	clock_ms += 1000u;
+	n_alone = taken_out(3u, alone, 4u);
+	for (i = 0; i < n_true; i++)
+		recs[n_recs++] = true_line[i];
+	(void)fzn_node_journal_init_store(&B.journal, &rops, &B.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&B.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+	(void)fzn_node_journal_follow_stream(&B.journal, A.pub, FZN_MESSAGE_STREAM, NULL);
+	CHECK(n_alone == 2u && fzn_messages_taken_back(&B.m, B.pub, 3u) == FZN_MESSAGES_OK
+	              && fzn_messages_taken_back(&A.m, B.pub, 3u) == FZN_MESSAGES_OK && !strcmp(kept_of(&A), "3 "),
+	      "what is kept goes as a stream is taken back");
+	for (i = 0; i < n_alone; i++)
+		CHECK(fzn_record_open(alone[i].bytes, alone[i].len, &rec) == FZN_RECORD_OK
+		              && fzn_node_journal_append_on(&B.journal, B.pub, FZN_MESSAGE_STREAM, &B.sign, fzn_record_kind(rec),
+		                                            fzn_record_subject(rec), fzn_record_body(rec),
+		                                            fzn_record_body_len(rec), clock_ms, NULL)
+		                         == FZN_NODE_JOURNAL_OK,
+		      "fixture: written again");
+	(void)fzn_messages_absorb(&B.m, at, NULL, NULL, NULL);
+	both();
+	exchange(&A, &items_a, &B);
+	exchange(&B, &items_b, &A);
+	for (n = 0; fzn_messages_key_get(&A.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, n, key); n++)
+		(void)fzn_messages_key_take(&B.m, X, FZN_MESSAGE_SLIP_EPOCH, B.pub, key, NULL);
+	CHECK(n == 2u && !strcmp(kept_of(&A), "3 1 ") && !strcmp(kept_of(&B), "3 1 "),
+	      "after a mending a line let go is kept again, or one kept is not");
+	CHECK(!strcmp(kept_says(&A, X, FZN_MESSAGE_IN, 1u), "one") && !strcmp(kept_says(&B, X, FZN_MESSAGE_IN, 1u), "one")
+	              && !strcmp(kept_says(&B, X, FZN_MESSAGE_IN, 3u), "three"),
+	      "after a mending what is kept does not say what it did");
+}
+
 int main(void)
 {
 	fzn_aead_monocypher_init(&AEAD);
@@ -5790,6 +6207,10 @@ int main(void)
 	test_a_clear_waits_for_its_record();
 	test_a_missing_key_costs_once();
 	test_a_long_tail_taken_back();
+	test_lines_kept();
+	test_what_ends_a_kept_line();
+	test_kept_on_two_devices();
+	test_kept_over_a_mending();
 	/* Last: it clears X, which is remembered for the store the next test would begin anew. */
 	test_owed_against_every_line();
 	if (failures) {

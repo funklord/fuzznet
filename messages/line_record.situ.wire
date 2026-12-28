@@ -33,6 +33,12 @@ enum fzn_message_who_let_go : u8 unknown=error
 enum fzn_message_stream_of : u8 unknown=error
   device=1 sealer=2
 
+enum fzn_message_slip_kind : u8 unknown=error
+  kept=1
+
+enum fzn_message_slip_state : u8 unknown=error
+  stands=0 person=1 taken_back=2
+
 enum fzn_message_due_kind : u8 unknown=error
   line=1 clear=2 tell=3
 
@@ -165,6 +171,51 @@ struct fzn_message_seen size=25
   @0x0000   1         u8         version  must_eq=1
   @0x0001   16        u8         id  big
   @0x0011   8         u64        stime  big
+
+struct fzn_message_slip size=113..
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         fzn_message_slip_kind what
+  @0x0002   1         fzn_message_direction direction
+  @0x0003   1         u8         part  max=1
+  @0x0004   1         u8         parts  min=1 max=2
+  @0x0005   16        u8         id  big
+  @0x0015   8         u64        at  big
+  @0x001d   4         u32        epoch  big
+  @0x0021   8         u64        said  big
+  @0x0029   32        u8         who  big
+  @0x0049   24        u8         nonce  big
+  @0x0061   16        u8         tag  big
+  @0x0071   0..       u8         text  sized-by=remaining
+
+struct fzn_message_slip_end size=28
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         fzn_message_slip_kind what
+  @0x0002   1         fzn_message_direction direction
+  @0x0003   16        u8         id  big
+  @0x0013   8         u64        said  big
+  @0x001b   1         fzn_message_slip_state how  min=1
+
+struct fzn_message_slip_row size=189..1729
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         fzn_message_slip_kind what
+  @0x0002   1         fzn_message_slip_state state
+  @0x0003   32        u8         contact  big
+  @0x0023   1         fzn_message_direction direction
+  @0x0024   16        u8         id  big
+  @0x0034   8         u64        at  big
+  @0x003c   4         u32        epoch  big
+  @0x0040   32        u8         who  big
+  @0x0060   8         u64        written  big
+  @0x0068   32        u8         signer  big
+  @0x0088   8         u64        ended  big
+  @0x0090   32        u8         ender  big
+  @0x00b0   8         u64        erase_at  big
+  @0x00b8   1         u8         parts  min=1 max=2
+  @0x00b9   1         u8         opened  max=1
+  @0x00ba   2         u16        text_len  big max=512
+  @0x00bc   0..512    u8         text  sized-by=text_len
+  ~         1         u8         held  max=2
+  ~         0..1028   fzn_message_stored_part sealed  sized-by=held
 
 struct fzn_message_stored size=115..1655
   @0x0000   1         u8         version  must_eq=2

@@ -214,6 +214,13 @@ typedef struct fzn_messages {
 	int (*on_let_go)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
 	                 const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch, const uint8_t *text, size_t len);
 	void *on_let_go_ctx;
+	/* WORDS KEPT APART FROM THEIR CONVERSATION, sec 2185, as they are read here for the
+	 * first time, or after a change (`stands` 1), and as they are about to be erased (0):
+	 * a file they name is held as long as they stand. Told again for the same words, so
+	 * it must be idempotent. NULL for none. */
+	void (*on_slip)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what, uint8_t direction,
+	                 const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *text, size_t len, int stands);
+	void *on_slip_ctx;
 	/* FZN_MESSAGES_HOLD_MS where 0. */
 	uint64_t hold_ms;
 	/* WHETHER `device` IS IN SOMEBODY ELSE'S HANDS, sec 2158: what it lets go is
@@ -347,6 +354,81 @@ int fzn_messages_fade(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 /* WHAT EACH SIDE LAST SAID by a line, sec 2160: seconds and when, `*_at` 0 for never. */
 void fzn_messages_fade_said(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t *theirs,
                             uint64_t *theirs_at, uint32_t *ours, uint64_t *ours_at);
+
+/*
+ * A LINE KEPT, sec 2185: its words are kept apart from its conversation until this user
+ * lets them go, on every device of theirs, told to nobody else. So no rule that lets a
+ * month go reaches them, nor a conversation cleared; only the line's sender taking the
+ * line back does, or this user letting the line itself go.
+ *
+ * What each device keeps of them is one row a line, listed from memory: a list of
+ * thousands is read from the store once, and again after a change.
+ */
+typedef struct fzn_message_slip {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint8_t what, state, direction;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	/* The line's own time, ms, and its month. */
+	uint64_t at;
+	uint32_t epoch;
+	/* Who sent it, where it came into a group; the device that wrote it, where it is this
+	 * user's own; zero otherwise. */
+	uint8_t who[FZN_PUBKEY_LEN];
+	/* When it was kept, ms, and on which device. */
+	uint64_t written;
+	uint8_t signer[FZN_PUBKEY_LEN];
+	uint64_t ended;
+	uint8_t ender[FZN_PUBKEY_LEN];
+	uint64_t erase_at;
+	/* 0 while its key is not here. */
+	uint8_t opened;
+	uint16_t text_len;
+} fzn_message_slip_t;
+
+/* KEEP the line `id` of `contact`'s going `direction`, which says `text` now and was
+ * sent by `who` (NULL where the conversation says it, or it is this user's): MALFORMED for a
+ * line not here or one that says nothing any more. Kept already, OK, and nothing is said. */
+fzn_messages_err_t fzn_messages_keep(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                                     const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *who, const char *text,
+                                     size_t len);
+
+/* AND LET GO: OK for one not kept. */
+fzn_messages_err_t fzn_messages_keep_no_more(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                             uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
+/* WHAT IS KEPT OF ONE LINE, standing: 1 with `*out` and, where `text` is given (room for
+ * FZN_MESSAGE_TEXT_MAX), its words. */
+int fzn_messages_slip_get(const fzn_messages_t *m, uint8_t what, const uint8_t contact[FZN_PUBKEY_LEN],
+                           uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], fzn_message_slip_t *out, char *text);
+
+/* EVERY LINE KEPT, newest kept first, `*n` of them: this module's own, good until
+ * anything is kept, let go or taken in. NULL with `*n` 0 for none. */
+const fzn_message_slip_t *fzn_messages_slip_list(const fzn_messages_t *m, uint8_t what, size_t *n);
+
+/* THE LINE KEPT WAS CHANGED BY ITS SENDER, and says `text` now: this device's copy says
+ * so too. 1, or 0 where the store failed; a line not kept is nothing to change. */
+int fzn_messages_slip_say(const fzn_messages_t *m, uint8_t what, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                           const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *text, size_t len);
+
+/* WHAT ANOTHER DEVICE LET GO AND THIS ONE STILL HIDES (FZN_MESSAGES_HOLD_MS), erased once
+ * its time is up: how many. */
+size_t fzn_messages_slip_step(const fzn_messages_t *m);
+
+/* WHAT THE LINE `id` SAYS NOW: its words, or those its writer changed them to within the
+ * time there is for it (FZN_MESSAGE_EDIT_WINDOW_MS), an answer's head before either. `id`
+ * its own or the one a group knows it by; its own into `own`. `same` whether a change is of
+ * the line's own writer, asked where a group's member could be another; NULL for one to one.
+ * 0 for a line not here, taken back, or not opened. */
+int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                          const uint8_t id[FZN_MESSAGE_ID_LEN],
+                          int (*same)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN],
+                                      const uint8_t line[FZN_MESSAGE_ID_LEN], const uint8_t edit[FZN_MESSAGE_ID_LEN]),
+                          void *ctx, uint8_t own[FZN_MESSAGE_ID_LEN], char text[FZN_MESSAGE_TEXT_MAX], size_t *len);
+
+/* WHETHER THE LINE `id` GOES AFTER A TIME under the terms `t`, sec 2160: such a line is
+ * not kept, the other side having been told that it goes. */
+int fzn_messages_fades(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_term_t *t, size_t n,
+                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
 
 /* THE SENDER'S TIME of the line (`contact`, `direction`, `id`), as kept: 1
  * with `*stime`, 0 for a line not kept here. */

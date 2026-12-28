@@ -51,6 +51,9 @@
 /* A line let go, and a conversation cleared, secs 2158 and 2159. */
 #define FZN_MESSAGE_LET_GO_KIND 0x637u
 #define FZN_MESSAGE_CLEAR_KIND 0x737u
+/* A line's words kept apart from its conversation, and such words ended, sec 2185. */
+#define FZN_MESSAGE_SLIP_RECORD_KIND 0x837u
+#define FZN_MESSAGE_SLIP_END_RECORD_KIND 0x937u
 
 #define FZN_MESSAGE_VERSION 1u
 #define FZN_MESSAGE_ID_LEN 16u
@@ -141,6 +144,21 @@
 #define FZN_MESSAGE_CLEAR_PLACES_MAX 20u
 #define FZN_MESSAGE_CLEAR_LEN(n) (6u + 25u * (n))
 
+/* WHY WORDS ARE KEPT APART FROM THEIR CONVERSATION, sec 2185: this user keeps the line.
+ * And how such words stand: they do; this user let them go; or the line's sender took
+ * the line back. `messages/line_record.situ`. */
+#define FZN_MESSAGE_SLIP_KEPT 1u
+#define FZN_MESSAGE_SLIP_STANDS 0u
+#define FZN_MESSAGE_SLIP_BY_PERSON 1u
+#define FZN_MESSAGE_SLIP_TAKEN_BACK 2u
+/* THE MONTH THEY ARE SEALED AND HANDED ON UNDER: none, so that no rule lets it go. */
+#define FZN_MESSAGE_SLIP_EPOCH 0u
+#define FZN_MESSAGE_SLIP_HEAD 113u
+#define FZN_MESSAGE_SLIP_OFF_NONCE 73u
+#define FZN_MESSAGE_SLIP_OFF_TAG 97u
+#define FZN_MESSAGE_SLIP_PART_MAX (FZN_RECORD_BODY_MAX - FZN_MESSAGE_SLIP_HEAD)
+#define FZN_MESSAGE_SLIP_END_LEN 28u
+
 /* A conversation's key for one epoch. */
 #define FZN_CONVERSATION_KEY_LEN FZN_AEAD_KEY_LEN
 
@@ -202,6 +220,24 @@ typedef struct fzn_message_place {
 	uint64_t upto;
 	uint8_t head[FZN_MESSAGE_PLACE_KEY_LEN];
 } fzn_message_place_t;
+
+/* WORDS KEPT APART, one part of them, as its record says: `text` as `fzn_message_part_t`'s. */
+typedef struct fzn_message_slip_part {
+	uint8_t what, direction, part, parts;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at;
+	uint32_t epoch;
+	uint8_t who[32];
+	const uint8_t *text;
+	size_t text_len;
+	uint64_t said; /* when, ms, which the record written again keeps */
+} fzn_message_slip_part_t;
+
+typedef struct fzn_message_slip_end {
+	uint8_t what, direction, how;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t said;
+} fzn_message_slip_end_t;
 
 /* How many parts a text of `len` bytes takes: 1 or 2, 0 past the most. */
 size_t fzn_message_parts_for(size_t len);
@@ -274,5 +310,18 @@ int fzn_message_let_go_read(const uint8_t *body, size_t len, fzn_message_let_go_
 size_t fzn_message_clear_write(uint32_t epoch, const fzn_message_place_t *places, size_t n, uint8_t *out, size_t cap);
 int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
                            fzn_message_place_t places[FZN_MESSAGE_CLEAR_PLACES_MAX], size_t *n);
+
+/* WORDS KEPT APART, sec 2185, as `fzn_message_line_seal`, `_read` and `_open` do a line's:
+ * SEAL takes `p` with its text the whole text in the open, and writes part `part` of it. */
+size_t fzn_message_slip_parts_for(size_t len);
+int fzn_message_slip_seal(const fzn_aead_ops_t *aead, const uint8_t key[FZN_CONVERSATION_KEY_LEN],
+                           const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_slip_part_t *p,
+                           const uint8_t nonce[FZN_AEAD_NONCE_LEN], uint8_t *body, size_t *body_len);
+int fzn_message_slip_read(const uint8_t *body, size_t len, fzn_message_slip_part_t *out);
+int fzn_message_slip_open(const fzn_aead_ops_t *aead, const uint8_t key[FZN_CONVERSATION_KEY_LEN],
+                           const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *body, size_t len, uint8_t *out,
+                           size_t cap, size_t *out_len);
+int fzn_message_slip_end_write(const fzn_message_slip_end_t *e, uint8_t out[FZN_MESSAGE_SLIP_END_LEN]);
+int fzn_message_slip_end_read(const uint8_t *body, size_t len, fzn_message_slip_end_t *out);
 
 #endif /* FZN_MESSAGES_LINE_H */

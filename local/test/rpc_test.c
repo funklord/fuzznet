@@ -2020,6 +2020,99 @@ static void test_marks(void)
 	      "a mark was not set and let go by its verb of a node of before");
 }
 
+/* A LINE KEPT, AND THE LINES KEPT, sec 2185: asked and read in binary, more of them than the
+ * first room holds; of a node with no binary by the verbs, a page that is none refused; and
+ * nothing handed over where the asking failed. */
+static void test_lines_kept(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok", "ok",
+		              "ok 3 0 " ID_A ",@our%20crew,0102030405060708090a0b0c0d0e0f10,out,1765000000123,1765000000001,1,1,-,meet,%20at%20six "
+		              ID_B ",-,11111111111111111111111111111111,in,9,8,0,0,carol,-",
+		              "ok 3 2 " ID_B ",ada,21111111111111111111111111111111,in,7,6,1,1,-,hello", "ok 1 0 " ID_A ",ada,01" },
+		            0, 5, 0, { { 0 } } };
+	fzn_rpc_kept_line_t *rows = NULL;
+	uint8_t row[700], id[16], key[32];
+	uint32_t row_len = 0;
+	size_t count = 7, i;
+
+	memset(id, 0x0c, sizeof(id));
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	for (i = 0; i < 70u; i++) {
+		memset(key, (int)i, sizeof(key));
+		if (fzn_messages_local_kept_row_build(row, sizeof(row), key, id, (uint8_t)(i & 1u), 1u, 0u, 1u, 900u - i, 77u,
+		                                      (const uint8_t *)"crew", 4u, (const uint8_t *)"bo", 2u, (const uint8_t *)"hi", 2u,
+		                                      &row_len) == SITU_OK)
+			rest_row8(&b, 1, FZN_MESSAGES_LOCAL_OP_KEPT_ROW, row, row_len);
+	}
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	rest_row8(&b, 2, FZN_MESSAGES_LOCAL_OP_KEPT_ROW, row, row_len);
+	rest_row8(&b, 2, FZN_MESSAGES_LOCAL_OP_MUTED_ROW, row, 24u);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_message_keep(&c, "ada", 3u, 0, id, 1) == FZN_RPC_OK && b.asked_len[0] == 2u + 4u + 18u && b.asked[0][1] == 154u
+	              && b.asked[0][2] == 3u && b.asked[0][6] == 2u && b.asked[0][7] == 0x0c && b.asked[0][23] == 1u,
+	      "a line was not kept in the schema's bytes");
+	CHECK(fzn_rpc_kept_lines(&c, &rows, &count) == FZN_RPC_OK && count == 70u && rows && b.asked[1][1] == 155u
+	              && rows[69].key[31] == 69u && rows[69].group && !rows[68].group && rows[69].outgoing && !rows[69].here
+	              && rows[69].readable && rows[69].kept_ms == 831u && rows[69].stime_ms == 77u && !strcmp(rows[69].name, "crew")
+	              && !strcmp(rows[69].sender, "bo") && !strcmp(rows[69].text, "hi"),
+	      "the lines kept were not read in binary, all of them");
+	free(rows);
+	CHECK(fzn_rpc_kept_lines(&c, &rows, &count) != FZN_RPC_OK && !rows && !count, "another list's row was read as a line kept");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 4u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_message_keep(&c, "ada", 3u, 0, id, 1) == FZN_RPC_OK
+	              && !strcmp(s.asked[0], "set message ada keep in 0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c")
+	              && fzn_rpc_message_keep(&c, "@crew", 5u, 1, id, 0) == FZN_RPC_OK
+	              && !strcmp(s.asked[1], "set message @crew keep-no-more out 0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"),
+	      "a line was not kept, or no longer, by its verb");
+	CHECK(fzn_rpc_kept_lines(&c, &rows, &count) == FZN_RPC_OK && count == 3u && !strcmp(s.asked[2], "list message kept 0")
+	              && !strcmp(s.asked[3], "list message kept 2") && rows[0].group && !strcmp(rows[0].name, "our crew")
+	              && rows[0].outgoing && rows[0].kept_ms == 1765000000123u && rows[0].here && !rows[0].sender_len
+	              && !strcmp(rows[0].text, "meet, at six") && !rows[1].name_len && !rows[1].readable && !rows[1].here
+	              && !strcmp(rows[1].sender, "carol") && !strcmp(rows[2].text, "hello"),
+	      "the lines kept were not read from the verb's pages");
+	free(rows);
+	CHECK(fzn_rpc_kept_lines(&c, &rows, &count) != FZN_RPC_OK && !rows && !count, "a row cut short was read");
+	/* WHICH OF ONE CONVERSATION'S. */
+	{
+		static struct bscript8 in;
+		struct script t = { { "ok 2 0 0102030405060708090a0b0c0d0e0f10,out,5", "ok 2 1 1102030405060708090a0b0c0d0e0f10,in,4",
+			              "ok 1 0 01,out,5" },
+			            0, 3, 0, { { 0 } } };
+		fzn_rpc_kept_id_t *ids = NULL;
+
+		memset(&in, 0, sizeof(in));
+		for (i = 0; i < 66u; i++) {
+			memset(id, (int)i, sizeof(id));
+			if (fzn_messages_local_kept_id_build(row, sizeof(row), id, (uint8_t)(i & 1u), 500u - i, &row_len) == SITU_OK)
+				rest_row8(&in, 0, FZN_MESSAGES_LOCAL_OP_KEPT_ID, row, row_len);
+		}
+		status8(&in, 0, FZN_STATUS_OK, NULL);
+		for (i = 1; i < 4u; i++)
+			status8(&in, i, FZN_STATUS_MALFORMED, "not a messages request");
+		on(&c, &t);
+		c.binary_answer = bscripted8;
+		c.binary_ctx = &in;
+		CHECK(fzn_rpc_kept_in(&c, key, &ids, &count) == FZN_RPC_OK && count == 66u && in.asked_len[0] == 34u && in.asked[0][1] == 157u
+		              && in.asked[0][33] == key[31] && ids[65].id[0] == 65u && ids[65].outgoing && !ids[64].outgoing
+		              && ids[65].kept_ms == 435u,
+		      "which of a conversation's lines are kept was not read in binary");
+		free(ids);
+		CHECK(fzn_rpc_kept_in(&c, key, &ids, &count) == FZN_RPC_OK && count == 2u && !strncmp(t.asked[0], "list message kept in ", 21u)
+		              && ids[0].outgoing && ids[1].id[0] == 0x11 && !ids[1].outgoing && ids[1].kept_ms == 4u,
+		      "which of a conversation's lines are kept was not read by the verb");
+		free(ids);
+		CHECK(fzn_rpc_kept_in(&c, key, &ids, &count) != FZN_RPC_OK && !ids && !count, "an id cut short was read");
+	}
+}
+
 /* WHOM A GROUP'S LINE NAMES, sec 2156: the lines that name this user read in
  * binary and by the verb, a row that is none refused; words marked for the
  * members alone, and a line said by this user's own names. */
@@ -9631,6 +9724,7 @@ int main(void)
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
 	test_marks();
+	test_lines_kept();
 	test_names();
 	test_away();
 	test_mutes();

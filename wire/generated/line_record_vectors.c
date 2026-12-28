@@ -499,6 +499,98 @@ static void test_fzn_message_back_one(void **state)
 	situ_check_bytes(buf, vector_fzn_message_back_one, sizeof(buf));
 }
 
+/* fzn_message_slip / kept */
+static const uint8_t vector_fzn_message_slip_kept[115u] = {
+	0x01, 0x01, 0x02, 0x00, 0x01, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x68, 0x69,
+};
+
+static void test_fzn_message_slip_kept(void **state)
+{
+	uint8_t     buf[115u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_slip_kept, sizeof(buf));
+	situ_msg_init(&msg, buf, 115u);
+	situ_check_eq(fzn_line_record_fzn_message_slip_view(&msg, 0, 115u, &view), SITU_OK);
+	situ_check_eq(fzn_line_record_fzn_message_slip_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_line_record_fzn_message_slip_version_set(view, fzn_line_record_fzn_message_slip_version_get(view));
+	fzn_line_record_fzn_message_slip_what_set(view, fzn_line_record_fzn_message_slip_what_get(view));
+	fzn_line_record_fzn_message_slip_direction_set(view, fzn_line_record_fzn_message_slip_direction_get(view));
+	fzn_line_record_fzn_message_slip_part_set(view, fzn_line_record_fzn_message_slip_part_get(view));
+	fzn_line_record_fzn_message_slip_parts_set(view, fzn_line_record_fzn_message_slip_parts_get(view));
+	fzn_line_record_fzn_message_slip_at_set(view, fzn_line_record_fzn_message_slip_at_get(view));
+	fzn_line_record_fzn_message_slip_epoch_set(view, fzn_line_record_fzn_message_slip_epoch_get(view));
+	fzn_line_record_fzn_message_slip_said_set(view, fzn_line_record_fzn_message_slip_said_get(view));
+	situ_check_bytes(buf, vector_fzn_message_slip_kept, sizeof(buf));
+}
+
+/* fzn_message_slip_end / person */
+static const uint8_t vector_fzn_message_slip_end_person[FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED] = {
+	0x01, 0x01, 0x02, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x01,
+};
+
+static void test_fzn_message_slip_end_person(void **state)
+{
+	uint8_t     buf[FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_slip_end_person, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_LINE_RECORD_FZN_MESSAGE_SLIP_END_SIZE_FIXED);
+	situ_check_eq(fzn_line_record_fzn_message_slip_end_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_line_record_fzn_message_slip_end_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_line_record_fzn_message_slip_end_version_set(view, fzn_line_record_fzn_message_slip_end_version_get(view));
+	fzn_line_record_fzn_message_slip_end_what_set(view, fzn_line_record_fzn_message_slip_end_what_get(view));
+	fzn_line_record_fzn_message_slip_end_direction_set(view, fzn_line_record_fzn_message_slip_end_direction_get(view));
+	fzn_line_record_fzn_message_slip_end_said_set(view, fzn_line_record_fzn_message_slip_end_said_get(view));
+	fzn_line_record_fzn_message_slip_end_how_set(view, fzn_line_record_fzn_message_slip_end_how_get(view));
+	situ_check_bytes(buf, vector_fzn_message_slip_end_person, sizeof(buf));
+}
+
+/* fzn_message_slip_row / kept */
+static const uint8_t vector_fzn_message_slip_row_kept[191u] = {
+	0x01, 0x01, 0x00, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x02, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x02, 0x68, 0x69, 0x00,
+};
+
+static void test_fzn_message_slip_row_kept(void **state)
+{
+	uint8_t     buf[191u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_message_slip_row_kept, sizeof(buf));
+	situ_msg_init(&msg, buf, 191u);
+	situ_check_eq(fzn_line_record_fzn_message_slip_row_view(&msg, 0, 191u, &view), SITU_OK);
+	situ_check_eq(fzn_line_record_fzn_message_slip_row_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_line_record_fzn_message_slip_row_version_set(view, fzn_line_record_fzn_message_slip_row_version_get(view));
+	fzn_line_record_fzn_message_slip_row_what_set(view, fzn_line_record_fzn_message_slip_row_what_get(view));
+	fzn_line_record_fzn_message_slip_row_state_set(view, fzn_line_record_fzn_message_slip_row_state_get(view));
+	fzn_line_record_fzn_message_slip_row_direction_set(view, fzn_line_record_fzn_message_slip_row_direction_get(view));
+	fzn_line_record_fzn_message_slip_row_at_set(view, fzn_line_record_fzn_message_slip_row_at_get(view));
+	fzn_line_record_fzn_message_slip_row_epoch_set(view, fzn_line_record_fzn_message_slip_row_epoch_get(view));
+	fzn_line_record_fzn_message_slip_row_written_set(view, fzn_line_record_fzn_message_slip_row_written_get(view));
+	fzn_line_record_fzn_message_slip_row_ended_set(view, fzn_line_record_fzn_message_slip_row_ended_get(view));
+	fzn_line_record_fzn_message_slip_row_erase_at_set(view, fzn_line_record_fzn_message_slip_row_erase_at_get(view));
+	fzn_line_record_fzn_message_slip_row_parts_set(view, fzn_line_record_fzn_message_slip_row_parts_get(view));
+	fzn_line_record_fzn_message_slip_row_opened_set(view, fzn_line_record_fzn_message_slip_row_opened_get(view));
+	fzn_line_record_fzn_message_slip_row_text_len_set(&msg, view, fzn_line_record_fzn_message_slip_row_text_len_get(view));
+	fzn_line_record_fzn_message_slip_row_held_set(&msg, view, fzn_line_record_fzn_message_slip_row_held_get(view));
+	situ_check_bytes(buf, vector_fzn_message_slip_row_kept, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -517,6 +609,9 @@ int main(void)
 		situ_check_case(test_fzn_message_known_kept),
 		situ_check_case(test_fzn_message_passed_two),
 		situ_check_case(test_fzn_message_back_one),
+		situ_check_case(test_fzn_message_slip_kept),
+		situ_check_case(test_fzn_message_slip_end_person),
+		situ_check_case(test_fzn_message_slip_row_kept),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

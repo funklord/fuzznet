@@ -156,6 +156,8 @@ static bool settled(fzn_conversation_view &v, bool begun)
 }
 
 static int forwarding, ivy_line_gone;
+#define HAL_KEY "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+static int hal_keeps; /* 1 none, 2 the line ID2, 3 refused */
 /* LINES SENT TO BOB, and how many go before one is refused; -1 for all. */
 static QStringList sent_lines;
 static int lines_before_refused = -1;
@@ -939,6 +941,18 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return said;
 	if (const size_t said = voice_node(line, reply, cap))
 		return said;
+	/* WHAT THIS USER KEEPS of hal's, sec 2185. */
+	if (hal_keeps && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 hal," HAL_KEY "\n");
+	if (hal_keeps && !strcmp(line, "list message kept in " HAL_KEY " 0"))
+		return (size_t)snprintf(reply, cap, hal_keeps == 2 ? "ok 1 0 " ID2 ",out,1700005600000\n" : "ok 0 0\n");
+	if (hal_keeps && !strncmp(line, "set message " HAL_KEY " keep", 12 + 64 + 5)) {
+		snprintf(last_add, sizeof last_add, "%s", line);
+		if (hal_keeps == 3)
+			return (size_t)snprintf(reply, cap, "denied that line goes after a time, as was agreed, and is not kept\n");
+		hal_keeps = strstr(line, "keep-no-more") ? 1 : 2;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	/* HAL TOOK A LINE BACK, AND THIS USER SENT ONE 100 s AGO (sec 1284),
 	 * with unsend on here. */
 	/* OLA says how long lines stay, sec 2160, and this user does so once they ask to. */
@@ -2643,6 +2657,33 @@ int main(int argc, char **argv)
 			y.select_line(0);
 			CHECK(y.offered() != "Do the same" && y.status() == "Lines here go from your devices after a day too.",
 			      "what is done already was offered again");
+		}
+		/* KEPT, sec 2185: offered where the node knows of keeping, said after the line and to a
+		 * screen reader, let go the same way; one refused says why; one taken back is not
+		 * offered. */
+		CHECK(!e.line_actions(1).contains("Keep"), "keeping was offered where the node knows of none");
+		{
+			fzn_conversation_view k(node, nullptr);
+
+			k.set_now(NOW);
+			hal_keeps = 1;
+			last_add[0] = '\0';
+			CHECK(k.open("hal") && k.line_actions(1).contains("Keep") && !k.line_actions(1).contains("Keep no more")
+			              && !k.line_actions(0).contains("Keep") && k.lines().value(1) == "23:45 You: soon (delivered)",
+			      "keeping a line was not offered, or was of one taken back");
+			CHECK(k.line_act(1, "Keep") && !strcmp(last_add, "set message " HAL_KEY " keep out " ID2)
+			              && k.lines().value(1) == "23:45 You: soon (delivered) (kept)"
+			              && k.status() == "Kept, for you alone. It stays when the chat is cleared."
+			              && k.line_actions(1).contains("Keep no more") && !k.line_actions(1).contains("Keep"),
+			      "a line was not kept, or is not said to be");
+			CHECK(k.line_act(1, "Keep no more") && !strcmp(last_add, "set message " HAL_KEY " keep-no-more out " ID2)
+			              && k.lines().value(1) == "23:45 You: soon (delivered)" && k.line_actions(1).contains("Keep"),
+			      "a line kept was not let go");
+			hal_keeps = 3;
+			CHECK(k.refresh() && !k.line_actions(1).contains("Keep no more") && !k.keep(QByteArray::fromHex(ID2), false, true)
+			              && k.status().contains("that line goes after a time"),
+			      "a line refused was said to be kept, or not why");
+			hal_keeps = 0;
 		}
 		/* DELETED FOR THIS USER ALONE, sec 2158: asked first, saying whose copies stay; then
 		 * by which way the line went; and nothing done once another conversation is open. */

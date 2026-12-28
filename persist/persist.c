@@ -559,6 +559,7 @@ int fzn_persist_slot_is_core(fzn_persist_slot_t slot)
 	case FZN_PERSIST_RULE_LOAD:
 	case FZN_PERSIST_MESSAGE_LETGO:
 	case FZN_PERSIST_RING_REFUSED:
+	case FZN_PERSIST_MESSAGE_SLIP:
 		return 0;
 	default:
 		return 1;	/* named or not: see persist.h */
@@ -604,6 +605,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 	case FZN_PERSIST_POWER:
 	case FZN_PERSIST_LINE_FROM:
 	case FZN_PERSIST_MESSAGE_LETGO:
+	case FZN_PERSIST_MESSAGE_SLIP:
 		return FZN_RANK_USER;
 	case FZN_PERSIST_PEER:
 	case FZN_PERSIST_SEND_CHAIN:
