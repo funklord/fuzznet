@@ -79,7 +79,7 @@ public:
 	void look_in();
 	/* AGAIN at one that let them in before, by its key: the form, with who they
 	 * are there filled in and no code asked for. And that machine forgotten. */
-	bool again(const QString &host);
+	bool again(const QString &host, bool asked = true);
 	bool forget();
 	/* What they call the machine the form is for; kept as it lets them in. */
 	void call_it(const QString &name);
@@ -102,7 +102,7 @@ private:
 	void list_before();
 	void offer_again();
 	QString called(const QString &host, const QString &otherwise) const;
-	void show_form(bool shown, const QString &host = QString());
+	void show_form(bool shown, const QString &host = QString(), bool asked = true);
 
 	fzn_connect_target *m_target;
 	QComboBox *m_machines;

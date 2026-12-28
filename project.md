@@ -111118,6 +111118,12 @@ with a parent; and a question to the node repeated, by a timer or by row, on the
 - **"Watch it" says what it will do** (the third shape): the watchers were read again after a grant with
   the button's words left as they were, and it ended a watch begun elsewhere.
 
+**What: nobody's typing is taken** (`gui/connect_view`). A login at another machine that ends is found by
+whichever page asks next. The form to log in again took the keyboard, so the next keys of a name typed
+in Contacts went into a password's field; it does so now only from inside its own page, or from nowhere.
+And a form open for another machine was made this one's, with what was typed in it gone; it stays, and
+says that the login is over.
+
 *Rejected:* **the last row's neighbour**, as a file manager has it after a deletion: the person has
 seen what they deleted go, and has not seen this. Where the act was their own, as Mark done, the next
 one does come. **Asking before each act**: a question answered every day is read by nobody.
@@ -111135,3 +111141,5 @@ Of what an act is for: `governance_view_test`, `retention_view_test`, `settings_
 behind it, and closes the page under it. Sabotage: `gui-typed-key-over-row`,
 `gui-settings-held-over-typing`, `gui-work-cancels-the-next`, `gui-catalog-grant-by-row`,
 `gui-catalog-restores-the-next`, `gui-catalog-watch-words-old`.
+Of the keys: `connect_view_test`, with a field of another page in the same window. Sabotage:
+`gui-login-over-takes-keys`, `gui-login-over-clears-form`.

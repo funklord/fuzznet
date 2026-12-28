@@ -45140,6 +45140,20 @@ SABOTAGES = [
 		"\tif (!m_between->isChecked())\n",
 		"Watch it ends a watch begun elsewhere -- sec 2199",
 	),
+	(
+		"gui-login-over-takes-keys",
+		"gui/connect_view.cpp",
+		"\t\tif (asked || !at || at == this || isAncestorOf(at))\n",
+		"\t\tif (1)\n",
+		"a login over puts the next keys typed elsewhere into a password's field -- sec 2199",
+	),
+	(
+		"gui-login-over-clears-form",
+		"gui/connect_view.cpp",
+		"\tif (!m_form->isHidden()) {\n",
+		"\tif (0) {\n",
+		"a login over makes the form of another machine its own, and what was typed goes -- sec 2199",
+	),
 ]
 
 

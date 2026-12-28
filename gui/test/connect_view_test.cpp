@@ -8,6 +8,8 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
 
 #include <stdio.h>
 #include <string.h>
@@ -246,6 +248,46 @@ int main(int argc, char **argv)
 	v.look_in();
 	CHECK(v.chosen() == SHOP && changes == 1 && !v.asks_for_login() && box->currentText() == "the office, as al",
 	      "in again, the pages are not told to read");
+	/* OVER WHILE ANOTHER MACHINE IS BEING LOGGED IN AT, sec 2199: what is typed for
+	 * that one stays, and this is said beside it. */
+	{
+		const auto fields = v.findChildren<QLineEdit *>();
+
+		Q_EMIT box->activated(box->findText("Another machine..."));
+		fields[0]->setText("FZL1:HALF");
+		visit = "";
+		(void)fzn_connect_view::ask(v.ask_ctx(), "get setting host host/idle-off", reply, sizeof reply);
+		QCoreApplication::processEvents();
+		CHECK(fields[0]->text() == "FZL1:HALF" && !fields[0]->isHidden() && v.status() == "Your login at the office is over.",
+		      "another machine's form went for a login over elsewhere, or that was not said");
+		visit = "in";
+		CHECK(v.log_in(SHOP, "al", "a horse"), "fixture: in again");
+		v.look_in();
+	}
+	/* SOMEBODY TYPING ELSEWHERE in the window goes on typing there, sec 2199. */
+	{
+		QWidget window;
+		auto *col = new QVBoxLayout(&window);
+		auto *line = new QLineEdit(&window);
+
+		col->addWidget(&v);
+		col->addWidget(line);
+		window.show();
+		window.activateWindow();
+		line->setFocus();
+		QCoreApplication::processEvents();
+		CHECK(QApplication::focusWidget() == line && !v.asks_for_login(), "fixture: somebody types elsewhere");
+		visit = "";
+		(void)fzn_connect_view::ask(v.ask_ctx(), "get setting host host/idle-off", reply, sizeof reply);
+		QCoreApplication::processEvents();
+		CHECK(v.asks_for_login() && QApplication::focusWidget() == line, "a login over took the keys of somebody typing elsewhere");
+		col->removeWidget(&v);
+		v.setParent(nullptr);
+		v.show();
+		visit = "in";
+		CHECK(v.log_in(SHOP, "al", "a horse"), "fixture: in again");
+		v.look_in();
+	}
 	CHECK(v.leave() && box->findText("the office, log in again...") == 3, "left, it is no longer offered");
 	visit = "silent";
 	CHECK(v.again(SHOP) && v.log_in(SHOP, "al", "a horse"), "it could not be tried again");

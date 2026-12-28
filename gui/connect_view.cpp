@@ -13,6 +13,7 @@ extern "C" {
 #include "../hex/hex.h"
 }
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -415,7 +416,7 @@ void fzn_connect_view::on_changed(std::function<void()> changed) { m_changed = s
 QString fzn_connect_view::status() const { return (m_form->isHidden() ? m_status : m_answer)->text(); }
 bool fzn_connect_view::offers_to_let() const { return !m_let->isHidden(); }
 
-void fzn_connect_view::show_form(bool shown, const QString &host)
+void fzn_connect_view::show_form(bool shown, const QString &host, bool asked)
 {
 	const QSignalBlocker quiet(m_machines);
 	const QString row = host.isEmpty() ? QString::fromLatin1(ANOTHER) : QLatin1String(AGAIN) + host;
@@ -444,7 +445,12 @@ void fzn_connect_view::show_form(bool shown, const QString &host)
 		m_leave->hide();
 		m_status->clear();
 		m_status->hide(); /* its room to the machine's name */
-		(host.isEmpty() ? m_code : m_password)->setFocus();
+		/* NOBODY ASKED FOR IT, sec 2199: a login that ended while its page was
+		 * being typed in took the next keys, into a password's field. */
+		QWidget *const at = QApplication::focusWidget();
+
+		if (asked || !at || at == this || isAncestorOf(at))
+			(host.isEmpty() ? m_code : m_password)->setFocus();
 	} else {
 		m_waits->stop();
 		m_entering.clear();
@@ -605,14 +611,14 @@ QString fzn_connect_view::called(const QString &host, const QString &otherwise) 
 	return otherwise;
 }
 
-bool fzn_connect_view::again(const QString &host)
+bool fzn_connect_view::again(const QString &host, bool asked)
 {
 	for (const before &b : std::as_const(m_before)) {
 		if (b.host != host)
 			continue;
 		const bool myself = b.principal.startsWith(QStringLiteral("fuzznet:"));
 
-		show_form(true, host);
+		show_form(true, host, asked);
 		m_intro->setText(tr("Log in again at %1.").arg(b.name.isEmpty() ? b.where : tr("%1, %2").arg(b.name, b.where)));
 		m_myself->setChecked(myself);
 		m_who->setText(myself ? QString() : shown_name(b.principal.toUtf8().constData()));
@@ -632,7 +638,14 @@ void fzn_connect_view::offer_again()
 	if (host.isEmpty() || logging_in())
 		return;
 	refresh();
-	if (!m_visited.contains(host) && again(host))
+	/* A FORM OPEN IS SOMEBODY'S, sec 2199: opened for another machine, it was made
+	 * this one's, and the code and the password typed in it went. */
+	if (!m_form->isHidden()) {
+		if (!m_visited.contains(host) && m_again != host && m_answer->text().isEmpty())
+			m_answer->setText(tr("Your login at %1 is over.").arg(called(host, tr("that machine"))));
+		return;
+	}
+	if (!m_visited.contains(host) && again(host, false))
 		m_intro->setText(tr("Your login at %1 is over. Log in again to go on.")
 		                         .arg(called(host, tr("that machine"))));
 }
