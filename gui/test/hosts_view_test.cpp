@@ -649,6 +649,7 @@ int main(int argc, char **argv)
 			for (QCheckBox *more : v.findChildren<QCheckBox *>())
 				if (more->text() == "More choices" && !more->isChecked())
 					more->click();
+			v.open_part(1);
 			v.resize(400, 1600);
 			v.show();
 			const bool made = v.make_spare() && v.spares() == "You have no spare.";
@@ -771,8 +772,43 @@ int main(int argc, char **argv)
 		              && more->isVisibleTo(&v),
 		      "backup or a chain's Apply on the first screen, or no More choices");
 		v.set_chain_text("h1 dddd eeee");
-		CHECK(more && more->isChecked() && apply && apply->isVisibleTo(&v) && back_up->isVisibleTo(&v),
-		      "a chain set by the host left its Apply hidden");
+		CHECK(more && more->isChecked() && apply && apply->isVisibleTo(&v), "a chain set by the host left its Apply hidden");
+		/* IN PARTS, sec 2155: backing up first, and open as More choices is
+		 * opened; one at a time; each named whether open or not. */
+		{
+			fzn_hosts_view fresh(node, nullptr);
+			QCheckBox *all = fresh.findChild<QCheckBox *>();
+			const auto shown = [&fresh](const char *text) {
+				for (QPushButton *b : fresh.findChildren<QPushButton *>())
+					if (b->text().startsWith(text))
+						return b->isVisibleTo(&fresh);
+				return false;
+			};
+
+			fresh.resize(320, 800);
+			CHECK(fresh.part_names().size() == 7 && fresh.part_names().first().startsWith("Back up")
+			              && fresh.part_names().last().startsWith("Reset"),
+			      "More choices was not in parts, backing up first and resetting last");
+			if (all)
+				all->setChecked(true);
+			CHECK(all && fresh.part_open() == 0 && shown("Back up to") && !shown("Make a spare") && !shown("Reset this host"),
+			      "More choices did not open on backing up alone");
+			for (int i = 0; i < fresh.part_names().size(); i++) {
+				QPushButton *name = nullptr;
+
+				for (QPushButton *b : fresh.findChildren<QPushButton *>())
+					if (b->isCheckable() && b->accessibleName() == fresh.part_names().at(i))
+						name = b;
+				if (name && fresh.part_open() != i)
+					name->click();
+				CHECK(name && name->isVisibleTo(&fresh) && fresh.part_open() == i && fresh.minimumSizeHint().width() <= 320,
+				      "a part did not open from its name, or is wider than a cover screen");
+				fzn_test_shot(&fresh, qPrintable(QStringLiteral("hosts_view_part_%1").arg(i)));
+			}
+			CHECK(!shown("Back up to") && shown("Reset this host"), "a part opened left the one before it open");
+			fresh.open_part(-1);
+			CHECK(fresh.part_open() < 0 && !shown("Reset this host"), "a part could not be closed");
+		}
 	}
 	/* TOLD THE HOST (sec 1553): the outcome to its log, and the authority
 	 * changed. */

@@ -43056,6 +43056,61 @@ static int call_reached(const fzn_live_call_t *r)
 
 static int local_call_media(int fd, situ_view_t v, unsigned kind);
 
+/* A PAST CALL OF ANY CONVERSATION'S, sec 2155: as a row in binary, and as a word
+ * of `list call history`. */
+struct past_rows {
+	int fd, gone;
+	char *reply;
+	size_t n, cap, shown;
+};
+
+static void past_row_put(void *ctx, const uint8_t whose[FZN_PUBKEY_LEN], int group, const fzn_message_call_t *c)
+{
+	struct past_rows *p = ctx;
+	uint8_t row[96], out[128];
+	uint32_t row_len = 0, k = 0;
+
+	if (p->gone)
+		return;
+	if (fzn_call_past_all_row_build(row, sizeof(row), group ? 1u : 0u, whose, c->direction, c->kinds, c->outcome,
+	                                c->started, c->seconds, c->has_caller ? 1u : 0u, c->caller, &row_len) != SITU_OK
+	    || fzn_call_message_build_past_all_row(out, sizeof(out), (uint8_t)FZN_CMD_CALL, c->id, row, row_len, &k)
+	               != SITU_OK
+	    || !local_put(&p->fd, out, k))
+		p->gone = 1;
+}
+
+static const char *const CALL_OUTCOMES[] = { "",     "answered",  "missed",    "declined",
+	                                         "busy", "no-answer", "elsewhere", "failed" };
+
+/* `ID,DIRECTION,KINDS,OUTCOME,STARTED,SECONDS,CALLER`, as sec 1255 has it. */
+static size_t past_word(const fzn_message_call_t *c, char *out, size_t cap)
+{
+	char id[2u * FZN_MESSAGE_CALL_ID_LEN + 1u], caller[2u * FZN_PUBKEY_LEN + 1u] = "-";
+
+	hex_of(c->id, FZN_MESSAGE_CALL_ID_LEN, id);
+	if (c->has_caller)
+		hex_of(c->caller, FZN_PUBKEY_LEN, caller);
+	return (size_t)snprintf(out, cap, " %s,%s,%u,%s,%llu,%lu,%s", id, c->direction == FZN_MESSAGE_OUT ? "out" : "in",
+	                        (unsigned)c->kinds, CALL_OUTCOMES[c->outcome], (unsigned long long)c->started,
+	                        (unsigned long)c->seconds, caller);
+}
+
+static void past_word_put(void *ctx, const uint8_t whose[FZN_PUBKEY_LEN], int group, const fzn_message_call_t *c)
+{
+	struct past_rows *p = ctx;
+	char who[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (p->gone || p->n + 220u >= p->cap) {
+		p->gone = 1;
+		return;
+	}
+	hex_of(whose, FZN_PUBKEY_LEN, who);
+	p->n += past_word(c, p->reply + p->n, p->cap - p->n);
+	p->n += (size_t)snprintf(p->reply + p->n, p->cap - p->n, ",%s%s", group ? "@" : "", who);
+	p->shown++;
+}
+
 /* THIS USER'S CALLS IN BINARY, sec 1251: every live call a row, as `list
  * call` lists them; why one ended, as `get call ID` says; and one answered,
  * declined or hung up through `set call ID WHAT`, so every check is that
@@ -43082,8 +43137,22 @@ static int local_calls(int fd, fzn_origin_t origin, const uint8_t *msg, size_t l
 	kind = fzn_call_message_kind_get(v);
 	if (kind != FZN_CALL_KIND_CALLS && kind != FZN_CALL_KIND_ENDED && kind != FZN_CALL_KIND_RESPOND
 	    && kind != FZN_CALL_KIND_HISTORY && kind != FZN_CALL_KIND_FRAME_ADD && kind != FZN_CALL_KIND_FRAMES
-	    && kind != FZN_CALL_KIND_QUALITY)
+	    && kind != FZN_CALL_KIND_QUALITY && kind != FZN_CALL_KIND_PAST_ALL)
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a calls request"), 0;
+	/* EVERY CONVERSATION'S, sec 2155, as `list call history` lists them. */
+	if (kind == FZN_CALL_KIND_PAST_ALL) {
+		struct past_rows p = { .fd = fd };
+		size_t total = 0;
+
+		if (fzn_call_message_body_past_all_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a calls request"), 0;
+		if (!fzn_node_messages_calls_each(&node_messages, fzn_call_past_all_from_get(b), fzn_call_past_all_most_get(b),
+		                                  &total, past_row_put, &p)) {
+			say(FZN_ENTRY_WARNING, "node/session", "every conversation's past calls did not list");
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the past calls did not list"), 0;
+		}
+		return p.gone ? 0 : (local_binary_status(p.fd, FZN_STATUS_OK, NULL), 0);
+	}
 	/* A CONTACT'S PAST CALLS, sec 1255: a row each, newest first, as `list
 	 * call history NAME` lists them; kept whether or not this node makes
 	 * calls, since another device of the user may have. */
@@ -49166,34 +49235,41 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	 * group's call. `-` otherwise -- a call of two says who rang by its
 	 * DIRECTION, and 64 hex on each of twenty rows would push the list past
 	 * one reply, which then names the newest eight.
-	 * Kept on every device of this user, as lines are; never a line. */
+	 * Kept on every device of this user, as lines are; never a line.
+	 * `list call history [from N]`, sec 2155: every conversation's together,
+	 * `ok TOTAL N SHOWN` and each as above with a last field, WHOSE: the
+	 * contact's key, or `@` and the group's id. */
 	if (request->parsed == FZN_VERB_LIST && subject_len == 4u && left) {
-		static const char *const OUTCOMES[] = { "",         "answered",  "missed", "declined",
-			                                "busy",     "no-answer", "elsewhere", "failed" };
 		fzn_message_call_t got[FZN_MESSAGES_CALLS_MAX];
 		fzn_contact_t who;
 		size_t count = 0;
 
 		const char *refused;
 
-		if (!next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "history", 7u) != 0
-		    || !next_word(&at, &left, &w, &w_len) || left)
-			return (size_t)snprintf(reply, cap, "malformed list call [history NAME|@GROUP]\n");
+		if (!next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "history", 7u) != 0)
+			return (size_t)snprintf(reply, cap, "malformed list call [history [NAME|@GROUP|from N]]\n");
+		const int named = next_word(&at, &left, &w, &w_len);
+		if (!named || left) {
+			static char words[FZN_REPLY_MAX + 1u];
+			struct past_rows p = { .reply = words, .cap = cap < sizeof(words) ? cap - 60u : sizeof(words) - 60u };
+			uint64_t from = 0;
+			size_t total = 0;
+
+			if (named && (w_len != 4u || memcmp(w, "from", 4u) != 0 || !next_word(&at, &left, &w, &w_len) || left
+			              || !fzn_schema_count(w, w_len, 0, UINT32_MAX, &from)))
+				return (size_t)snprintf(reply, cap, "malformed list call [history [NAME|@GROUP|from N]]\n");
+			words[0] = '\0';
+			if (!fzn_node_messages_calls_each(&node_messages, (size_t)from, SIZE_MAX, &total, past_word_put, &p))
+				return (size_t)snprintf(reply, cap, "error the past calls did not list\n");
+			return (size_t)snprintf(reply, cap, "ok %zu %llu %zu%s\n", total, (unsigned long long)from, p.shown, words);
+		}
 		if (!call_history_subject(w, w_len, who.key, &refused))
 			return (size_t)snprintf(reply, cap, "error %s\n", refused);
 		if (fzn_messages_calls(&node_messages.m, who.key, got, FZN_MESSAGES_CALLS_MAX, &count) != FZN_MESSAGES_OK)
 			return (size_t)snprintf(reply, cap, "error this node keeps no messages\n");
 		n = (size_t)snprintf(reply, cap, "ok %zu", count);
 		for (i = 0; i < count && n + 150u < cap; i++) {
-			char id[2u * FZN_MESSAGE_CALL_ID_LEN + 1u], caller[2u * FZN_PUBKEY_LEN + 1u] = "-";
-
-			hex_of(got[i].id, FZN_MESSAGE_CALL_ID_LEN, id);
-			if (got[i].has_caller)
-				hex_of(got[i].caller, FZN_PUBKEY_LEN, caller);
-			n += (size_t)snprintf(reply + n, cap - n, " %s,%s,%u,%s,%llu,%lu,%s", id,
-			                      got[i].direction == FZN_MESSAGE_OUT ? "out" : "in", (unsigned)got[i].kinds,
-			                      OUTCOMES[got[i].outcome], (unsigned long long)got[i].started,
-			                      (unsigned long)got[i].seconds, caller);
+			n += past_word(&got[i], reply + n, cap - n);
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}

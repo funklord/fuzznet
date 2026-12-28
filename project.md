@@ -107322,7 +107322,7 @@ another call.
    the retention rules' ground to settle first.
 3. **@name in a group**, to be told although it is muted: needs a mark in the line, and the
    notifying host to read it.
-4. **Every call in one list**, missed ones to call back: `call-history` is a contact at a time.
+4. **Every call in one list**, missed ones to call back: built, sec 2155 (`{#calls-in-one-list}`).
 5. **A picture for a contact and for a group**: an initial is drawn. A contact's is the card's,
    whose name of one's own is a question already with the holder.
 6. **Pins and unread marks on all one's devices**: needs a setting a device that is no admin may
@@ -107333,7 +107333,7 @@ another call.
 9. **Lines that go by themselves after a day**: retention rules do it here, not at the other end;
    both ends agreeing to it is a design of its own.
 10. **The hosts view's "More choices" is one page of some fifteen matters**, backup among them, the
-    one a person should meet early: to be parted, backup first.
+    one a person should meet early: parted, backup first, sec 2155.
 11. **Polls, a line sent later**: fewer would miss them.
 
 ## 2152. One whose answers have no end is left alone a while, 2026-12-27 {#outsider-held}
@@ -108944,3 +108944,48 @@ alone, and no longer once Find is closed. Ten sabotage entries, each applied and
 **Left.** What Qt's list costs a page is still in proportion to the lines held: some 50 us each. A
 list that lays out only what is shown would end that, and is the view's own piece of work. Each
 line still says its date beside its time.
+
+## 2155. Every call in one list, and the hosts view's choices in parts, 2026-12-28 {#calls-in-one-list}
+
+Status:  settled 2026-12-28
+Decides: calls-in-one-list
+
+**Why.** Who rang while one was away was to be looked for a conversation at a time. And *More
+choices* where one's devices are listed was one page of fifteen matters, the backup, which a person
+should meet early, somewhere among halting an estate and resetting a device.
+
+**What, calls.** Under the live calls, every past one: contacts' and groups', missed, made and
+taken, newest first, as the calls page of a phone, of Signal and of WhatsApp has it. The missed are
+bold and say so in words, and *Missed only* leaves the rest out. *Call back* rings as it was rung,
+sound or picture; *Open* and a double click open its conversation, by a host's `on_open`. A double
+click never rings: a slip on an old call must not. Fifty at a time, and *Older*.
+
+- **The node lists them**: `past_all` and `past_all_row`, kinds 144 and 145 of `call.situ`, and
+  `list call history [from N]` in words. Each row says whose conversation it is by the contact's key
+  or the group's id, so a client asks each list of names once, whatever the number of calls. One
+  small read a conversation, and nothing new stored: twenty calls of each are kept, as before.
+- `fzn_rpc_call_history_all`; `fuzznet call-history` without `--peer`. A node of before refuses, and
+  the view then shows the live calls as it did.
+- **Read again** once a call here has begun or ended, and else at most each half minute.
+
+**What, the hosts view.** Seven parts under *More choices*, each its name, and what is in it shown
+while it is the one open, as a phone's settings group theirs: back up, restore, move; a spare; if a
+device is in other hands; servers; apps that use this device; authority given to it; reset. Backing
+up is first and is open as the box is ticked; resetting is last. A chain a host puts in
+(`set_chain_text`) opens the part it is applied in. `part_names`, `open_part` for a host that leads a
+person to one.
+
+**Rejected.** A count of missed calls not yet seen: it needs a mark the devices share, as pins do
+(sec 2145, 6). Tabs for the parts: seven do not fit 320 px, and a terminal's row holds fewer.
+A tree of settings in a window of its own: these are done to the devices listed above them.
+
+**Tests.** `messages_test`: two contacts' and a group's calls in one order, whose each is, a page
+past the newest. `rpc_test`: in binary, in words over two answers, a node of before, a row that says
+nobody's. `call_view_test`: 130 calls, a group's, a stranger's, called back with and without
+the camera, opened, older ones, the missed alone, a node that stops answering, 320 px.
+`hosts_view_test`: each part from its name at 320 px, one at a time. `live_call.py` k2: both ends' lists
+in words and binary. Thirteen sabotage entries, each applied and caught, and an older one
+repointed.
+
+**Left.** A call missed on another device shows within the half minute, not at once: no event says
+so. Rows say no picture of who rang.

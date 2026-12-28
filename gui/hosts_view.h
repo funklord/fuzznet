@@ -40,6 +40,13 @@
  * KDE Connect keeps its own device's name at the top; emptied, the device
  * goes by its plain name again.
  *
+ * AND THE REST IN PARTS, sec 2155, under "More choices": backing up first and
+ * open, then the spare, a device in other hands, hosts that are no device, the
+ * apps that use this one, authority given to it, and resetting it. Their names
+ * stand under each other and one is open at a time, as a phone's settings and
+ * the older control panels part theirs: fifteen matters on one page buried the
+ * one a person should meet early.
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`), as the
  * contacts and devices views are. NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -189,6 +196,12 @@ public:
 	void set_chain_text(const QString &chain);
 	bool apply_chain();
 
+	/* THE PARTS UNDER "More choices", sec 2155: their names in order; the one
+	 * open, or -1; and one opened, which closes the one that was. */
+	QStringList part_names() const;
+	int part_open() const;
+	void open_part(int part);
+
 	/* WHAT IS ON SCREEN: each host as its cells joined by " | ", the
 	 * address line, and the status line. */
 	QStringList rows() const;
@@ -204,6 +217,12 @@ public:
 private:
 	class QCheckBox *m_more = nullptr;
 	QWidget *m_choices = nullptr;
+	struct part {
+		QPushButton *name;
+		QWidget *body;
+	};
+	QList<part> m_parts;
+	int m_chain_part = -1;
 	void resizeEvent(class QResizeEvent *event) override;
 	struct fzn_gui_rpc *m_rpc;
 

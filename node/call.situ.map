@@ -163,6 +163,19 @@ struct message size=10.. mutate=Shifting repr=ValueConverted atomic=NonAtomic
   message.body.quality_row.jitter_ms     offset=AbsoluteStatic(0x14) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   message.body.quality_row.last_at_ms    offset=AbsoluteStatic(0x18) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   message.body.quality_row.held_ms       offset=AbsoluteStatic(0x1C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  message.body.past_all                  offset=AbsoluteStatic(0x0A) size=Fixed(6) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.past_all.from             offset=AbsoluteStatic(0x0A) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.past_all.most             offset=AbsoluteStatic(0x0E) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.past_all_row              offset=AbsoluteStatic(0x0A) size=Fixed(81) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.past_all_row.is_group     offset=AbsoluteStatic(0x0A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.past_all_row.whose        offset=AbsoluteStatic(0x0B) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.past_all_row.direction    offset=AbsoluteStatic(0x2B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.past_all_row.kinds        offset=AbsoluteStatic(0x2C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  message.body.past_all_row.outcome      offset=AbsoluteStatic(0x2D) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.past_all_row.started      offset=AbsoluteStatic(0x2E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.past_all_row.seconds      offset=AbsoluteStatic(0x36) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.past_all_row.has_caller   offset=AbsoluteStatic(0x3A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.past_all_row.caller       offset=AbsoluteStatic(0x3B) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
 
 struct nothing size=0
 
@@ -173,6 +186,21 @@ struct others size=2.. mutate=Shifting repr=ValueConverted
 struct participant size=34 repr=ValueConverted atomic=NonAtomic
   participant.index                      offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   participant.whom                       offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+
+struct past_all size=6 repr=ValueConverted
+  past_all.from                          offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  past_all.most                          offset=AbsoluteStatic(0x04) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+
+struct past_all_row size=81 repr=ValueConverted atomic=NonAtomic
+  past_all_row.is_group                  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  past_all_row.whose                     offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  past_all_row.direction                 offset=AbsoluteStatic(0x21) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  past_all_row.kinds                     offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  past_all_row.outcome                   offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  past_all_row.started                   offset=AbsoluteStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  past_all_row.seconds                   offset=AbsoluteStatic(0x2C) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  past_all_row.has_caller                offset=AbsoluteStatic(0x30) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  past_all_row.caller                    offset=AbsoluteStatic(0x31) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
 
 struct past_row size=48 repr=ValueConverted atomic=NonAtomic
   past_row.direction                     offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord

@@ -2721,6 +2721,94 @@ int fzn_node_messages_newest_each(fzn_node_messages_t *nm,
 	return 1;
 }
 
+/* ---- every conversation's past calls, sec 2155 -------------------------- */
+
+struct past_one {
+	uint8_t whose[FZN_PUBKEY_LEN];
+	int group;
+	fzn_message_call_t call;
+};
+struct past_walk {
+	fzn_node_messages_t *nm;
+	struct past_one *rows;
+	size_t n, cap;
+	int failed;
+};
+
+static int past_of(struct past_walk *w, const uint8_t whose[FZN_PUBKEY_LEN], int group)
+{
+	fzn_message_call_t got[FZN_MESSAGES_CALLS_MAX];
+	size_t n = 0, i;
+
+	if (fzn_messages_calls(&w->nm->m, whose, got, FZN_MESSAGES_CALLS_MAX, &n) != FZN_MESSAGES_OK)
+		return 0;
+	if (w->n + n > w->cap) {
+		const size_t cap = w->cap ? w->cap * 2u : 64u;
+		struct past_one *grown = realloc(w->rows, cap * sizeof(*grown));
+
+		if (!grown)
+			return 0;
+		w->rows = grown;
+		w->cap = cap;
+	}
+	for (i = 0; i < n; i++, w->n++) {
+		memcpy(w->rows[w->n].whose, whose, FZN_PUBKEY_LEN);
+		w->rows[w->n].group = group;
+		w->rows[w->n].call = got[i];
+	}
+	return 1;
+}
+
+static int past_contact(void *ctx, const fzn_contact_t *c)
+{
+	struct past_walk *w = ctx;
+
+	w->failed = !past_of(w, c->key, 0);
+	return !w->failed;
+}
+
+/* NEWEST FIRST, and of one second by their ids, so that a page's end falls in
+ * the same place every time. */
+static int past_order(const void *a, const void *b)
+{
+	const struct past_one *x = a, *y = b;
+
+	if (x->call.started != y->call.started)
+		return x->call.started > y->call.started ? -1 : 1;
+	return memcmp(x->call.id, y->call.id, FZN_MESSAGE_CALL_ID_LEN);
+}
+
+int fzn_node_messages_calls_each(fzn_node_messages_t *nm, size_t from, size_t most, size_t *total,
+                                 void (*each)(void *ctx, const uint8_t whose[FZN_PUBKEY_LEN], int group,
+                                              const fzn_message_call_t *call),
+                                 void *ctx)
+{
+	struct past_walk w;
+	fzn_group_held_t held = { NULL, 0, 0 };
+	size_t i;
+
+	memset(&w, 0, sizeof(w));
+	w.nm = nm;
+	*total = 0;
+	if (!nm || !each)
+		return 0;
+	/* ONE INDEX ROW A CONVERSATION, as the list of conversations reads it. */
+	if (fzn_contact_each(nm->m.store, past_contact, &w) != FZN_CONTACT_OK
+	    || fzn_group_log_held(nm->m.store, &held) != FZN_GROUP_LOG_OK)
+		w.failed = 1;
+	for (i = 0; i < held.n && !w.failed; i++)
+		w.failed = !past_of(&w, held.ids[i], 1);
+	fzn_group_held_free(&held);
+	if (!w.failed && w.n) {
+		qsort(w.rows, w.n, sizeof(*w.rows), past_order);
+		*total = w.n;
+		for (i = from; i < w.n && i - from < most; i++)
+			each(ctx, w.rows[i].whose, w.rows[i].group, &w.rows[i].call);
+	}
+	free(w.rows);
+	return !w.failed;
+}
+
 int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t count, int more),

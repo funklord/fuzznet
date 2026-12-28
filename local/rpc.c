@@ -11482,6 +11482,7 @@ int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
 struct calls_answer {
 	fzn_rpc_entry_t *out;
 	fzn_rpc_call_past_t *past;
+	fzn_rpc_call_past_of_t *past_of;
 	size_t cap, *count;
 	char *reason;
 	size_t reason_cap;
@@ -11572,6 +11573,23 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		p.has_caller = fzn_call_past_row_has_caller_get(b);
 		if (p.has_caller) memcpy(p.caller, fzn_call_past_row_caller_ptr(b), 32);
 		if (*a->count < a->cap) a->past[(*a->count)++] = p;
+		return;
+	}
+	if (a->past_of && fzn_call_message_kind_get(v) == FZN_CALL_KIND_PAST_ALL_ROW
+	    && fzn_call_message_body_past_all_row_view(v, &b) == SITU_OK) {
+		fzn_rpc_call_past_of_t p;
+		memset(&p, 0, sizeof p);
+		fzn_hex_encode(fzn_call_message_call_ptr(v), 8, p.call.id);
+		p.is_group = fzn_call_past_all_row_is_group_get(b);
+		memcpy(p.whose, fzn_call_past_all_row_whose_ptr(b), 32);
+		p.call.out = fzn_call_past_all_row_direction_get(b) == 1;
+		p.call.kinds = fzn_call_past_all_row_kinds_get(b);
+		p.call.outcome = fzn_call_past_all_row_outcome_get(b);
+		p.call.started = fzn_call_past_all_row_started_get(b);
+		p.call.seconds = fzn_call_past_all_row_seconds_get(b);
+		p.call.has_caller = fzn_call_past_all_row_has_caller_get(b);
+		if (p.call.has_caller) memcpy(p.call.caller, fzn_call_past_all_row_caller_ptr(b), 32);
+		if (*a->count < a->cap) a->past_of[(*a->count)++] = p;
 		return;
 	}
 	if (a->reason && !a->reason[0] && fzn_call_message_kind_get(v) == FZN_CALL_KIND_ENDED_ROW
@@ -11770,6 +11788,36 @@ static uint8_t call_outcome_of(const char *w, size_t n) {
 	return 0;
 }
 
+/* A PAST CALL'S FIELDS from `*q`, which is left past them: `ID,DIRECTION,KINDS,
+ * OUTCOME,STARTED,SECONDS,CALLER`. */
+static int past_word(const char **q, const char *stop, fzn_rpc_call_past_t *e) {
+	const char *f;
+	size_t f_len;
+	uint64_t kinds = 0, started = 0, seconds = 0;
+	memset(e, 0, sizeof *e);
+	if (!node_field(q, stop, &f, &f_len) || f_len != FZN_RPC_ID_HEX) return 0;
+	memcpy(e->id, f, FZN_RPC_ID_HEX);
+	if (!node_field(q, stop, &f, &f_len) || !((f_len == 3 && !memcmp(f, "out", 3)) || (f_len == 2 && !memcmp(f, "in", 2))))
+		return 0;
+	e->out = f_len == 3;
+	if (!node_field(q, stop, &f, &f_len) || !node_u64(f, f_len, &kinds) || !kinds || kinds > 3) return 0;
+	e->kinds = (uint8_t)kinds;
+	if (!node_field(q, stop, &f, &f_len) || !(e->outcome = call_outcome_of(f, f_len))) return 0;
+	if (!node_field(q, stop, &f, &f_len) || !node_u64(f, f_len, &started) || !node_field(q, stop, &f, &f_len)
+	    || !node_u64(f, f_len, &seconds) || seconds > UINT32_MAX)
+		return 0;
+	e->started = started;
+	e->seconds = (uint32_t)seconds;
+	/* CALLER, a seventh field since fuzznet sec 2054: 64 hex, or `-`. */
+	if (node_field(q, stop, &f, &f_len) && f_len == 64) {
+		char hex[65];
+		memcpy(hex, f, 64);
+		hex[64] = '\0';
+		e->has_caller = fzn_hex_decode(hex, e->caller, sizeof e->caller) == 0;
+	}
+	return 1;
+}
+
 int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_call_past_t *out, size_t cap,
                          size_t *count) {
 	*count = 0;
@@ -11807,34 +11855,64 @@ int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_
 	const char *p = rest + at, *end = rest + rest_len, *w;
 	size_t w_len;
 	while (node_word(&p, end, &w, &w_len)) {
-		const char *q = w, *stop = w + w_len, *f;
-		size_t f_len;
-		uint64_t kinds = 0, started = 0, seconds = 0;
 		fzn_rpc_call_past_t e;
-		memset(&e, 0, sizeof e);
-		if (!node_field(&q, stop, &f, &f_len) || f_len != FZN_RPC_ID_HEX) return unreadable(c);
-		memcpy(e.id, f, FZN_RPC_ID_HEX);
-		if (!node_field(&q, stop, &f, &f_len) || !((f_len == 3 && !memcmp(f, "out", 3)) || (f_len == 2 && !memcmp(f, "in", 2))))
-			return unreadable(c);
-		e.out = f_len == 3;
-		if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &kinds) || !kinds || kinds > 3) return unreadable(c);
-		e.kinds = (uint8_t)kinds;
-		if (!node_field(&q, stop, &f, &f_len) || !(e.outcome = call_outcome_of(f, f_len))) return unreadable(c);
-		if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &started) || !node_field(&q, stop, &f, &f_len)
-		    || !node_u64(f, f_len, &seconds) || seconds > UINT32_MAX)
-			return unreadable(c);
-		e.started = started;
-		e.seconds = (uint32_t)seconds;
-		/* CALLER, a seventh field since fuzznet sec 2054: 64 hex, or `-`. */
-		if (node_field(&q, stop, &f, &f_len) && f_len == 64) {
-			char hex[65];
-			memcpy(hex, f, 64);
-			hex[64] = '\0';
-			e.has_caller = fzn_hex_decode(hex, e.caller, sizeof e.caller) == 0;
-		}
+		const char *q = w;
+		if (!past_word(&q, w + w_len, &e)) return unreadable(c);
 		if (*count < cap) out[(*count)++] = e;
 	}
 	return FZN_RPC_OK;
+}
+
+int fzn_rpc_call_history_all(fzn_rpc_t *c, uint32_t from, fzn_rpc_call_past_of_t *out, size_t cap, size_t *count) {
+	*count = 0;
+	if (!cap || !out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "no room for the past calls was given");
+	{
+		uint8_t body[8], req[24];
+		uint32_t body_len = 0, req_len = 0;
+		static const uint8_t none[8];
+		struct calls_answer a;
+		int text = 0;
+		memset(&a, 0, sizeof a);
+		a.past_of = out;
+		a.cap = cap;
+		a.count = count;
+		if (fzn_call_past_all_build(body, sizeof body, from, (uint16_t)(cap > UINT16_MAX ? UINT16_MAX : cap), &body_len) != SITU_OK
+		    || fzn_call_message_build_past_all(req, sizeof req, (uint8_t)FZN_CMD_CALL, none, body, body_len, &req_len) != SITU_OK)
+			return encode_failed(c);
+		const int brc = calls_binary(c, req, req_len, &a, &text);
+		if (!text) return brc;
+		*count = 0;
+	}
+	/* IN WORDS a page at a time: `ok TOTAL FROM SHOWN ID,...,CALLER,WHOSE ...`. */
+	for (;;) {
+		char arg[48];
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, total = 0, start = 0, shown = 0, read = 0;
+		const int rc = fzn_rpc_node(c, "list", arg,
+		                            (size_t)snprintf(arg, sizeof arg, "call history from %lu", (unsigned long)(from + *count)),
+		                            &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &total) || !node_number(rest, rest_len, &at, &start)
+		    || !node_number(rest, rest_len, &at, &shown))
+			return unreadable(c);
+		const char *p = rest + at, *end = rest + rest_len, *w, *f;
+		size_t w_len, f_len;
+		while (node_word(&p, end, &w, &w_len)) {
+			const char *q = w;
+			fzn_rpc_call_past_of_t e;
+			char hex[65];
+			memset(&e, 0, sizeof e);
+			if (!past_word(&q, w + w_len, &e.call) || !node_field(&q, w + w_len, &f, &f_len)) return unreadable(c);
+			if (f_len == 65 && f[0] == '@') e.is_group = 1, f++, f_len--;
+			if (f_len != 64) return unreadable(c);
+			memcpy(hex, f, 64);
+			hex[64] = '\0';
+			if (fzn_hex_decode(hex, e.whose, sizeof e.whose) != 0) return unreadable(c);
+			read++;
+			if (*count < cap) out[(*count)++] = e;
+		}
+		if (*count >= cap || !read || (size_t)from + *count >= total) return FZN_RPC_OK;
+	}
 }
 
 int fzn_rpc_call_past_group_caller_words(const fzn_rpc_call_past_t *p, const char *group, const char *caller,

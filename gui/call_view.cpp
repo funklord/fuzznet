@@ -3,6 +3,7 @@
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "combo.h"
+#include "day_words.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
@@ -11,7 +12,9 @@
 
 #include <QByteArray>
 #include <QCheckBox>
+#include <QDateTime>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -19,14 +22,31 @@
 #include <QVector>
 
 #include <string.h>
+#include <time.h>
 
 #define ROLE_ID (Qt::UserRole)
 #define ROLE_STATE (Qt::UserRole + 1)
+/* A PAST CALL'S place among those held. */
+#define ROLE_AT (Qt::UserRole + 2)
+
+/* PAST CALLS asked for at a time. */
+#define PAST_PAGE 50
+/* How long the past calls are taken as read while nothing here says otherwise:
+ * one missed on another device comes with no word of it. */
+#define PAST_AGE_MS 30000
 
 struct fzn_call_view::seen {
 	QVector<QByteArray> ids;   /* each call's 16 hex */
 	QVector<QString> who;      /* the other end, as said */
 	QVector<uint8_t> state;    /* its state when last listed */
+};
+
+/* THE PAST CALLS HELD, newest first, each with its conversation as it is
+ * opened, empty where no name is known for it. */
+struct fzn_call_view::past_calls {
+	QVector<fzn_rpc_call_past_of_t> calls;
+	QStringList who, said;
+	bool more = false;
 };
 
 static QString failed_words(const fzn_gui_rpc *r)
@@ -42,7 +62,7 @@ static QString kinds_words(uint8_t kinds)
 }
 
 fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_seen(new seen)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_seen(new seen), m_held(new past_calls)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
@@ -69,6 +89,46 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	col->addWidget(m_list, 1);
 	col->addWidget(m_call_row);
 	col->addWidget(m_status);
+	/* THE PAST ONES, sec 2155, under what is said of the live ones; hidden
+	 * by a node that does not list them, or while there is none. */
+	m_past_part = new QWidget(this);
+	{
+		auto *box = new QVBoxLayout(m_past_part);
+		auto *acts = new QHBoxLayout;
+
+		fzn_no_margins(box);
+		m_missed = new QCheckBox(tr("Missed only"), m_past_part);
+		m_missed->setAccessibleName(tr("Show the missed calls only"));
+		m_past = new QListWidget(m_past_part);
+		m_past->setAccessibleName(tr("Past calls"));
+		m_past->setWordWrap(true);
+		m_none = fzn_plain_label(tr("No missed call."), m_past_part);
+		m_back = new QPushButton(tr("Call back"), m_past_part);
+		m_open = new QPushButton(tr("Open"), m_past_part);
+		m_open->setAccessibleName(tr("Open the conversation this call was in"));
+		m_older = new QPushButton(tr("Older"), m_past_part);
+		m_older->setAccessibleName(tr("Show older calls"));
+		acts->addWidget(m_back);
+		acts->addWidget(m_open);
+		acts->addWidget(m_older);
+		acts->addStretch(1);
+		box->addWidget(m_missed);
+		box->addWidget(m_none);
+		box->addWidget(m_past, 1);
+		box->addLayout(acts);
+	}
+	m_past_part->hide();
+	m_open->hide();
+	col->addWidget(m_past_part, 2);
+	connect(m_missed, &QCheckBox::toggled, [this]() { draw_past(); });
+	connect(m_past, &QListWidget::currentRowChanged, [this](int r) { select_past(r); });
+	/* A DOUBLE CLICK OPENS THE CONVERSATION and never rings: a slip must not
+	 * call somebody. */
+	connect(m_past, &QListWidget::itemActivated, [this]() { (void)open_conversation(); });
+	qtkit_choose_by_screen_reader(m_past, nullptr);
+	connect(m_back, &QPushButton::clicked, [this]() { (void)call_back(); });
+	connect(m_open, &QPushButton::clicked, [this]() { (void)open_conversation(); });
+	connect(m_older, &QPushButton::clicked, [this]() { (void)older(); });
 	/* MORE CHOICES: how long a call rings here (sec 1717), read on opening. */
 	m_more = new QCheckBox(tr("More choices"), this);
 	m_choices = new QWidget(this);
@@ -88,7 +148,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_choices->hide();
 	col->addWidget(m_more);
 	col->addWidget(m_choices);
-	col->addStretch(0); /* takes the room only while the list is hidden */
+	col->addStretch(0); /* takes the room only while the lists are hidden */
 	m_list->hide();
 	m_call_row->hide();
 	connect(m_more, &QCheckBox::toggled, [this](bool on) {
@@ -107,6 +167,164 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_status->setText(tr("No call."));
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer (sec 1225) */
 	select(-1);
+	select_past(-1);
+}
+
+/* ---- every past call, sec 2155 ---------------------------------------------- */
+
+/* WHEN, as a list of calls says it: the time today, the day and the time
+ * before. */
+static QString past_when(uint64_t started, uint32_t now)
+{
+	const QDateTime at = QDateTime::fromSecsSinceEpoch((qint64)started);
+	const QDate today = QDateTime::fromSecsSinceEpoch((qint64)now).date();
+	const QString time = at.toString(QStringLiteral("HH:mm"));
+
+	return at.date() == today ? time : fzn_day_words(at.date(), today) + QLatin1Char(' ') + time;
+}
+
+bool fzn_call_view::refresh_past()
+{
+	/* AS MANY AS WERE SHOWN, and one more to know whether there are. */
+	const int want = qMax(m_held->calls.size(), PAST_PAGE);
+	QVector<fzn_rpc_call_past_of_t> got(want + 1);
+	QHash<QByteArray, QString> names;
+	fzn_rpc_peer_list_resp_t peers;
+	fzn_rpc_group_list_resp_t groups;
+	size_t n = 0;
+
+	m_past_age.start();
+	if (fzn_rpc_call_history_all(&m_rpc->c, 0, got.data(), (size_t)got.size(), &n) != FZN_RPC_OK) {
+		/* A NODE OF BEFORE, or no answer, which the live calls say. What
+		 * was shown stays. */
+		return false;
+	}
+	/* EVERY NAME ASKED ONCE, however many calls there are. */
+	memset(&peers, 0, sizeof peers);
+	memset(&groups, 0, sizeof groups);
+	if (n && fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count; i++)
+			names.insert(QByteArray((const char *)peers.entries[i].root_pubkey, 32), QString::fromUtf8(peers.entries[i].name));
+	if (n && fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
+		for (size_t i = 0; i < groups.count; i++)
+			names.insert(QByteArray((const char *)groups.entries[i].chat_id, 32),
+			             QLatin1Char('@') + QString::fromUtf8(groups.entries[i].name));
+	fzn_rpc_peer_list_release(&peers);
+	fzn_rpc_group_list_release(&groups);
+	m_held->more = (int)n > want;
+	got.resize(qMin((int)n, want));
+	m_held->calls = got;
+	m_held->who.clear();
+	m_held->said.clear();
+	for (const fzn_rpc_call_past_of_t &p : got) {
+		const QString who = names.value(QByteArray((const char *)p.whose, 32));
+		const QString caller = p.call.has_caller ? names.value(QByteArray((const char *)p.call.caller, 32)) : QString();
+		const QByteArray name = who.isEmpty() ? (p.is_group ? tr("a group") : tr("someone")).toUtf8()
+		                                      : (p.is_group ? who.mid(1) : who).toUtf8();
+		char said[2 * FZN_RPC_PEER_NAME_MAX + 96] = "";
+
+		(void)(p.is_group ? fzn_rpc_call_past_group_caller_words(&p.call, name.constData(), caller.toUtf8().constData(), said, sizeof said)
+		                  : fzn_rpc_call_past_words(&p.call, name.constData(), said, sizeof said));
+		m_held->who << who;
+		m_held->said << QString::fromUtf8(said);
+	}
+	draw_past();
+	return true;
+}
+
+/* THE ROWS, the reader's place among them kept. */
+void fzn_call_view::draw_past()
+{
+	const uint32_t now = m_now ? m_now : (uint32_t)time(nullptr);
+	const bool missed_only = m_missed->isChecked();
+	fzn_keep_place place(m_past, 0, ROLE_ID);
+
+	m_past->clear();
+	for (int i = 0; i < m_held->calls.size(); i++) {
+		const fzn_rpc_call_past_of_t &p = m_held->calls.at(i);
+		const bool missed = p.call.outcome == FZN_RPC_CALL_MISSED;
+
+		if (missed_only && !missed)
+			continue;
+		auto *item = new QListWidgetItem(QStringLiteral("%1  %2").arg(past_when(p.call.started, now), m_held->said.at(i)), m_past);
+		item->setData(ROLE_ID, QByteArray(p.call.id, FZN_RPC_ID_HEX));
+		item->setData(ROLE_AT, i);
+		/* A MISSED ONE STANDS OUT, by its weight: the words say it too. */
+		if (missed) {
+			QFont bold = m_past->font();
+			bold.setBold(true);
+			item->setFont(bold);
+		}
+	}
+	m_past_part->setVisible(!m_held->calls.isEmpty());
+	m_past->setVisible(m_past->count() > 0);
+	m_none->setVisible(!m_past->count());
+	m_older->setVisible(m_held->more);
+	select_past(place.restore());
+}
+
+void fzn_call_view::set_missed_only(bool on) { m_missed->setChecked(on); }
+
+bool fzn_call_view::older()
+{
+	if (!m_held->more)
+		return false;
+	QVector<fzn_rpc_call_past_of_t> &held = m_held->calls;
+	const int had = held.size();
+
+	held.resize(had + PAST_PAGE);
+	if (!refresh_past()) {
+		held.resize(had);
+		m_status->setText(failed_words(m_rpc));
+		return false;
+	}
+	return true;
+}
+
+void fzn_call_view::select_past(int row)
+{
+	QListWidgetItem *item = row >= 0 ? m_past->item(row) : nullptr;
+
+	if (m_past->currentRow() != (item ? row : -1))
+		m_past->setCurrentRow(item ? row : -1);
+	const bool known = item && !m_held->who.value(item->data(ROLE_AT).toInt()).isEmpty();
+	m_back->setEnabled(known);
+	m_open->setEnabled(known);
+}
+
+bool fzn_call_view::call_back()
+{
+	const QListWidgetItem *item = m_past->currentItem();
+	const int at = item ? item->data(ROLE_AT).toInt() : -1;
+	const QString who = m_held->who.value(at);
+
+	return !who.isEmpty() && call(who, m_held->calls.at(at).call.kinds & FZN_RPC_VIDEO);
+}
+
+bool fzn_call_view::open_conversation()
+{
+	const QListWidgetItem *item = m_past->currentItem();
+	const QString who = item ? m_held->who.value(item->data(ROLE_AT).toInt()) : QString();
+
+	if (who.isEmpty() || !m_on_open)
+		return false;
+	m_on_open(who);
+	return true;
+}
+
+void fzn_call_view::on_open(std::function<void(const QString &conversation)> open)
+{
+	m_on_open = std::move(open);
+	m_open->setVisible(m_on_open != nullptr);
+}
+
+QStringList fzn_call_view::past() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_past->count(); i++)
+		out << m_past->item(i)->text();
+	return out;
 }
 
 /* ---- how long a call rings here, sec 1717 ---------------------------------------- */
@@ -188,6 +406,7 @@ bool fzn_call_view::choose_ring(int choice)
 fzn_call_view::~fzn_call_view()
 {
 	delete m_seen;
+	delete m_held;
 	delete m_rpc;
 }
 
@@ -266,7 +485,11 @@ bool fzn_call_view::refresh()
 		                : tr("The call with %1 ended: %2.")
 		                          .arg(m_seen->who.at(k), QString::fromUtf8(fzn_rpc_ended_words(reason)));
 	}
+	/* THE PAST ONES AGAIN once a call here has ended, and else now and then. */
+	const bool one_gone = m_seen->ids != now.ids;
 	*m_seen = now;
+	if (one_gone || !m_past_age.isValid() || m_past_age.hasExpired(PAST_AGE_MS))
+		(void)refresh_past();
 	m_list->setVisible(n > 0);
 	m_call_row->setVisible(n > 0);
 	m_status->setText(!ended.isEmpty() ? ended : n ? QString() : tr("No call."));

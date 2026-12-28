@@ -672,11 +672,11 @@ static const char *const usage_pieces[] = {
 	      "                 whom where the node says and they are a contact, the\n"
 	      "                 group whose call it is, and who else a call of several\n"
 	      "                 rings: `also rung: bo and cy`)\n"
-	      "  call-history --peer NAME|@GROUP             (that contact's or group's past\n"
+	      "  call-history [--peer NAME|@GROUP]           (that contact's or group's past\n"
 	      "                 calls, newest first, kept on every device of yours: when, and as the\n"
 	      "                 window says it -- \"Missed call from NAME\", \"You called\n"
 	      "                 NAME, 1:05\", a group's \"cy called everyone in GROUP,\n"
-	      "                 2:05\")\n",
+	      "                 2:05\"; without --peer everybody's, in one list)\n",
 	      "  call-watch                                  (prints `ring ID audio|video [NAME]` when a\n"
 	      "                 call starts ringing for this user, and after it `also NAME...\n"
 	      "                 [+N]` where a call of several rings others too, N those\n"
@@ -5520,15 +5520,55 @@ static int do_blob_add(const cli_opts_t *o) {
 	return 0;
 }
 
+/* A PAST CALL, said on a line of its own: when it was rung, and what became of it
+ * with `name`, a group's where GROUP. */
+static void past_said(const fzn_rpc_call_past_t *p, const char *name, int group) {
+	const time_t at = (time_t)p->started;
+	struct tm tm;
+	char when[32] = "unknown";
+	char said[160];
+	if (p->started) {
+		fzn_rpc_gmtime(&at, &tm);
+		strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &tm);
+	}
+	/* NO WORDS, NO GARBAGE: a call the words could not be made
+	 * for is said as one, rather than as an unwritten buffer. */
+	/* A GROUP'S said as the group's (sec 1984), and who rang it
+	 * where the node says (sec 2054). */
+	char caller[FZN_RPC_PEER_NAME_MAX + 1] = "";
+	if (group && p->has_caller) fzn_rpc_user_name(&g_call, p->caller, caller, sizeof caller);
+	if ((group ? fzn_rpc_call_past_group_caller_words(p, name, caller, said, sizeof said)
+	           : fzn_rpc_call_past_words(p, name, said, sizeof said))
+	    < 0)
+		snprintf(said, sizeof said, "a call");
+	printf("%s  %s\n", when, said);
+}
+
 /* CALLS (fuzznet secs 1017-1028): rung, answered and hung up from here; the
  * media is a client's to carry, and this one carries none. */
 static int do_call(const char *cmd, const cli_opts_t *o) {
 	/* A CONTACT'S PAST CALLS (sec 1255), so one missed while
 	 * nothing was looking is still found. */
 	if (strcmp(cmd, "call-history") == 0) {
+		/* EVERYBODY'S, sec 2155, where no --peer is given: each
+		 * conversation's in one list, newest first. */
 		if (!o->peer) {
-			say("call-history requires --peer NAME\n");
-			return 2;
+			uint32_t from = 0;
+			for (;;) {
+				fzn_rpc_call_past_of_t all[50];
+				size_t n = 0;
+				const int rc = fzn_rpc_call_history_all(&g_call, from, all, sizeof all / sizeof all[0], &n);
+				if (rc != FZN_RPC_OK) return call_failed(rc);
+				if (!n && !from) printf("no calls\n");
+				for (size_t i = 0; i < n; i++) {
+					char name[FZN_RPC_PEER_NAME_MAX + 1] = "";
+					if (all[i].is_group) fzn_rpc_group_name_of(&g_call, all[i].whose, name, sizeof name);
+					else fzn_rpc_user_name(&g_call, all[i].whose, name, sizeof name);
+					past_said(&all[i].call, name[0] ? name : all[i].is_group ? "a group" : "someone", all[i].is_group);
+				}
+				if (n < sizeof all / sizeof all[0]) return 0;
+				from += (uint32_t)n;
+			}
 		}
 		fzn_rpc_call_past_t past[FZN_RPC_CALL_HISTORY_MAX];
 		size_t n = 0;
@@ -5550,29 +5590,7 @@ static int do_call(const char *cmd, const cli_opts_t *o) {
 		const int rc = fzn_rpc_call_history(&g_call, who, strlen(who), past, FZN_RPC_CALL_HISTORY_MAX, &n);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		if (!n) printf("no calls with %s\n", o->peer);
-		for (size_t i = 0; i < n; i++) {
-			const time_t at = (time_t)past[i].started;
-			struct tm tm;
-			char when[32] = "unknown";
-			char said[160];
-			if (past[i].started) {
-				fzn_rpc_gmtime(&at, &tm);
-				strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S UTC", &tm);
-			}
-			/* NO WORDS, NO GARBAGE: a call the words could not be made
-			 * for is said as one, rather than as an unwritten buffer. */
-			/* A GROUP'S, by `@GROUP`, said as the group's (sec 1984), and
-			 * who rang it where the node says (sec 2054). */
-			char caller[FZN_RPC_PEER_NAME_MAX + 1] = "";
-			if (o->peer[0] == '@' && past[i].has_caller)
-				fzn_rpc_user_name(&g_call, past[i].caller, caller, sizeof caller);
-			if ((o->peer[0] == '@'
-			             ? fzn_rpc_call_past_group_caller_words(&past[i], o->peer + 1, caller, said, sizeof said)
-			             : fzn_rpc_call_past_words(&past[i], o->peer, said, sizeof said))
-			    < 0)
-				snprintf(said, sizeof said, "a call");
-			printf("%s  %s\n", when, said);
-		}
+		for (size_t i = 0; i < n; i++) past_said(&past[i], o->peer + (o->peer[0] == '@'), o->peer[0] == '@');
 		return 0;
 	}
 	if (strcmp(cmd, "call-list") == 0) {

@@ -681,6 +681,27 @@ def main(argv):
 					raise failed("k2: %s's history in binary %r against %r" % (who.upper(), listed, h))
 			print("livecheck: k2: each end's history holds f's call answered and k's %s, "
 			      "newest first, each from its own side" % "unanswered")
+			# AND EVERY CONVERSATION'S IN ONE LIST, sec 2155: in words, each with
+			# whose it is; past the newest; and in binary the same.
+			for who, name in (("a", "bea"), ("b", "ada")):
+				# AN ANSWER HOLDS WHAT IT HAS ROOM FOR: `ok TOTAL FROM SHOWN`, and on.
+				all_calls, total = [], 1
+				while len(all_calls) < total:
+					got = ask(socks[who], "list call history from %d" % len(all_calls) if all_calls else "list call history").split()
+					if len(got) < 5 or got[0] != "ok" or got[2] != str(len(all_calls)) or int(got[3]) != len(got) - 4:
+						raise failed("k2: %s's calls with everybody past %d are %r" % (who.upper(), len(all_calls), got))
+					total = int(got[1])
+					all_calls += [r.split(",") for r in got[4:]]
+				if len(all_calls) != total or any(len(r) != 8 for r in all_calls) \
+				   or any(r not in [c[:7] for c in all_calls] for r in history(who, name)) \
+				   or [int(r[4]) for r in all_calls] != sorted((int(r[4]) for r in all_calls), reverse=True):
+					raise failed("k2: %s's calls with everybody are %r" % (who.upper(), all_calls))
+				bins = binary(socks[who], bytes([0x12, 144]) + bytes(8) + (1).to_bytes(4, "big") + (2).to_bytes(2, "big"))
+				if [r[2:10].hex() for r in bins[:-1]] != [r[0] for r in all_calls[1:3]] \
+				   or [r[11:43].hex() for r in bins[:-1]] != [r[7].lstrip("@") for r in all_calls[1:3]] \
+				   or bins[-1][:2] != bytes([0x13, 0]):
+					raise failed("k2: %s's calls with everybody in binary are %r of %r" % (who.upper(), bins, all_calls))
+			print("livecheck: k2: everybody's calls in one list, in words and in binary, and past the newest")
 
 			def ring_b(rung):
 				"""A rings B once more: 1 once B holds it, its id then in `rung`."""

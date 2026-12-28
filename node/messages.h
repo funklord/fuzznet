@@ -579,6 +579,15 @@ typedef struct fzn_node_newest {
  * list or a line did not read. */
 int fzn_node_messages_newest_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const fzn_node_newest_t *line), void *ctx);
+/* EVERY CONVERSATION'S PAST CALLS TOGETHER, sec 2155, newest first by when each
+ * was rung: MOST of them past the FROM newest handed to `each`, WHOSE a
+ * contact's root key, or a group's id where GROUP. *TOTAL how many there are:
+ * of each conversation the FZN_MESSAGES_CALLS_MAX its history keeps. 1, or 0
+ * when a list did not read or there was no room. */
+int fzn_node_messages_calls_each(fzn_node_messages_t *nm, size_t from, size_t most, size_t *total,
+                                 void (*each)(void *ctx, const uint8_t whose[FZN_PUBKEY_LEN], int group,
+                                              const fzn_message_call_t *call),
+                                 void *ctx);
 /* EVERY CONVERSATION'S UNREAD COUNT, as `list message unread` says it (sec
  * 1084): MORE 1 when the count is a floor. 1, or 0 when one did not read. */
 int fzn_node_messages_unread_each(fzn_node_messages_t *nm,

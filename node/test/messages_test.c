@@ -1035,6 +1035,78 @@ static void test_every_conversations_newest_line(void)
 	}
 }
 
+/* EVERY CONVERSATION'S PAST CALLS TOGETHER, sec 2155: contacts' and a group's,
+ * newest first whichever they are in, two of one second in one order, and a
+ * part of them past the newest. */
+struct every_call {
+	uint8_t first[8], whose[8];
+	int group[8];
+	size_t n;
+};
+
+static void every_call_put(void *ctx, const uint8_t whose[FZN_PUBKEY_LEN], int group, const fzn_message_call_t *c)
+{
+	struct every_call *e = ctx;
+
+	if (e->n < 8u) {
+		e->first[e->n] = c->id[0];
+		e->whose[e->n] = whose[0];
+		e->group[e->n] = group;
+	}
+	e->n++;
+}
+
+static void test_every_conversations_calls(void)
+{
+	static fzn_group_t crew;
+	static const struct {
+		uint8_t id, whose;
+		uint64_t started;
+	} RUNG[] = { { 0x11, 'X', 50 }, { 0x12, 'X', 10 }, { 0x13, 'b', 30 }, { 0x14, 'b', 20 }, { 0x15, 'g', 40 }, { 0x16, 'g', 20 } };
+	static const uint8_t WANT[] = { 0x11, 0x15, 0x13, 0x14, 0x16, 0x12 };
+	struct every_call got;
+	uint8_t bob[FZN_PUBKEY_LEN];
+	size_t i, total = 9;
+
+	setup();
+	memset(bob, 0x62, sizeof(bob));
+	memset(&got, 0, sizeof(got));
+	CHECK(fzn_node_messages_calls_each(&A.nm, 0, 10u, &total, every_call_put, &got) && !total && !got.n,
+	      "nobody called, and there were calls");
+	memset(&crew, 0, sizeof(crew));
+	memset(crew.id, 0x9e, sizeof(crew.id));
+	memcpy(crew.members[0], bob, FZN_PUBKEY_LEN);
+	crew.n_members = 1;
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_contact_add(&A.store_ops, bob, "bob", 3u, 1u) == FZN_CONTACT_OK
+	              && fzn_group_log_put(&A.store_ops, &crew) == FZN_GROUP_LOG_OK,
+	      "fixture: two contacts and a group");
+	for (i = 0; i < sizeof(RUNG) / sizeof(RUNG[0]); i++) {
+		fzn_message_call_t call;
+
+		memset(&call, 0, sizeof(call));
+		call.direction = FZN_MESSAGE_IN;
+		call.kinds = 1u;
+		call.outcome = FZN_MESSAGE_CALL_MISSED;
+		call.started = RUNG[i].started;
+		memset(call.id, RUNG[i].id, sizeof(call.id));
+		CHECK(fzn_messages_call(&A.nm.m, RUNG[i].whose == 'X' ? X : RUNG[i].whose == 'b' ? bob : crew.id, &call)
+		              == FZN_MESSAGES_OK,
+		      "fixture: a call kept");
+	}
+	CHECK(fzn_node_messages_calls_each(&A.nm, 0, 10u, &total, every_call_put, &got) && total == 6u && got.n == 6u
+	              && !memcmp(got.first, WANT, sizeof(WANT)),
+	      "the calls of three conversations were not one list, newest first");
+	CHECK(got.group[1] && got.whose[1] == 0x9e && !got.group[2] && got.whose[2] == 0x62 && got.whose[0] == X[0],
+	      "a call was not said to be in its own conversation");
+	memset(&got, 0, sizeof(got));
+	CHECK(fzn_node_messages_calls_each(&A.nm, 2u, 2u, &total, every_call_put, &got) && total == 6u && got.n == 2u
+	              && got.first[0] == 0x13 && got.first[1] == 0x14,
+	      "two past the two newest were not those");
+	memset(&got, 0, sizeof(got));
+	CHECK(fzn_node_messages_calls_each(&A.nm, 6u, 2u, &total, every_call_put, &got) && !got.n, "past the last there were more");
+}
+
 static void test_the_verbs_need_the_user(void)
 {
 	static const char *const verbs[] = {
@@ -3588,6 +3660,7 @@ int main(void)
 	test_a_read_marks_text();
 	test_the_typing_word();
 	test_every_conversations_newest_line();
+	test_every_conversations_calls();
 	test_the_stickers_sent_lately();
 	test_the_lines_still_to_settle_in_binary();
 	test_a_conversation_written_out();

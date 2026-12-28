@@ -43,11 +43,49 @@ static int silent;
 static char ring[16];
 static int ring_sets;
 
+/* THE PAST CALLS, sec 2155: `past_n` of them, a missed one of a group's, one
+ * made to bob with the camera, one of a stranger's, and then bob's, missed each
+ * third. None is known to a node of before. */
+#define CREW "c3e3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+#define NOBODY "9999999999999999999999999999999999999999999999999999999999999999"
+#define NOW 1700005600u
+static int past_n, past_asks;
+static char rang[64];
+
+static size_t past(unsigned from, char *reply, size_t cap)
+{
+	const unsigned shown = from >= (unsigned)past_n ? 0u : qMin(40u, past_n - from);
+	size_t at = (size_t)snprintf(reply, cap, "ok %d %u %u", past_n, from, shown);
+
+	past_asks++;
+	for (unsigned i = from; i < from + shown; i++) {
+		const unsigned at_s = i < 3 ? NOW - 60 - i * 86400 : NOW - 3 * 86400 - i * 60;
+		if (i == 0)
+			at += (size_t)snprintf(reply + at, cap - at, " %016x,in,1,missed,%u,0," BOB ",@" CREW, i + 1, at_s);
+		else
+			at += (size_t)snprintf(reply + at, cap - at, " %016x,%s,%d,%s,%u,%d,-,%s", i + 1, i == 1 ? "out" : "in", i == 1 ? 3 : 1,
+			                       i == 1 ? "answered" : i % 3 ? "declined" : "missed", at_s, i == 1 ? 65 : 0,
+			                       i == 2 ? NOBODY : BOB);
+	}
+	return at + (size_t)snprintf(reply + at, cap - at, "\n");
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	unsigned from = 0;
+	int used = 0;
+
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (past_n && sscanf(line, "list call history from %u%n", &from, &used) == 1 && !line[used])
+		return past(from, reply, cap);
+	if (past_n && !strcmp(line, "list group 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 Crew,2," CREW ",0\n");
+	if (past_n && !strncmp(line, "add call ", 9)) {
+		snprintf(rang, sizeof rang, "%s", line + 9);
+		return (size_t)snprintf(reply, cap, "ok " OUT "\n");
+	}
 	snprintf(said, sizeof said, "%s", line);
 	if (!strcmp(line, "get schema call/ring"))
 		return (size_t)snprintf(reply, cap, "ok call/ring,duration,estate+host,5,600,45s,-,-,rings\n");
@@ -204,6 +242,71 @@ int main(int argc, char **argv)
 		v.read_ring();
 		if (more)
 			more->setChecked(false);
+	}
+
+	/* EVERY PAST CALL IN ONE LIST, sec 2155. */
+	{
+		qputenv("TZ", "UTC");
+		fzn_call_view p(node, nullptr);
+		QListWidget *list = p.findChildren<QListWidget *>().value(1);
+		QPushButton *back = nullptr, *open = nullptr;
+		QString opened;
+
+		for (QListWidget *l : p.findChildren<QListWidget *>())
+			if (l->accessibleName() == "Past calls")
+				list = l;
+		for (QPushButton *b : p.findChildren<QPushButton *>()) {
+			if (b->text() == "Call back")
+				back = b;
+			if (b->text() == "Open")
+				open = b;
+		}
+		p.set_now(NOW);
+		p.resize(320, 480);
+		p.show();
+		CHECK(p.refresh() && p.past().isEmpty() && !list->isVisible(), "a node of before has past calls, or its lack is in the way");
+		past_n = 130;
+		CHECK(p.refresh() && p.past().isEmpty(), "the past calls were asked for at every refresh");
+		CHECK(p.refresh_past() && p.past().size() == 50 && list->isVisible(), qPrintable(QString::number(p.past().size())));
+		CHECK(p.past().value(0) == "23:45  Missed call: bob called everyone in Crew" || p.past().value(0).contains("Crew"),
+		      qPrintable(p.past().value(0)));
+		CHECK(p.past().value(1).startsWith("Yesterday 23:45  ") && p.past().value(1).contains("bob") && p.past().value(1).contains("1:05"),
+		      qPrintable(p.past().value(1)));
+		CHECK(p.past().value(2).contains("someone"), qPrintable(p.past().value(2)));
+		CHECK(list->item(0)->font().bold() && !list->item(1)->font().bold(), "a missed call does not stand out");
+		CHECK(!back->isEnabled() && !p.call_back(), "with none chosen there is somebody to call back");
+		/* THE GROUP'S, rung back as it rang: sound; bob's with the camera. */
+		p.select_past(0);
+		CHECK(back->isEnabled() && p.call_back() && !strcmp(rang, "@Crew audio"), rang);
+		p.select_past(1);
+		CHECK(p.call_back() && !strcmp(rang, "bob both"), rang);
+		p.select_past(2);
+		CHECK(!back->isEnabled() && !p.call_back(), "a stranger can be called back by no name");
+		/* ITS CONVERSATION, where a host opens them; a double click too, and it
+		 * rings nobody. */
+		CHECK(!open->isVisible() && !p.open_conversation(), "Open is offered with nothing to open it");
+		p.on_open([&](const QString &c) { opened = c; });
+		p.select_past(0);
+		CHECK(open->isVisible() && p.open_conversation() && opened == "@Crew", qPrintable(opened));
+		rang[0] = '\0';
+		p.select_past(1);
+		Q_EMIT list->itemActivated(list->item(1));
+		CHECK(opened == "bob" && !rang[0], "a double click did not open the conversation, or rang");
+		fzn_test_shot(&p, "call_view_past");
+		/* OLDER ONES, the chosen one kept; and at the end no more of them. */
+		CHECK(p.older() && p.past().size() == 100 && list->currentRow() == 1, "older calls were not shown, or the choice went");
+		CHECK(p.older() && p.past().size() == 130 && !p.older(), qPrintable(QString::number(p.past().size())));
+		/* THE MISSED ALONE. */
+		p.set_missed_only(true);
+		CHECK(p.past().size() == 44 && p.past().filter("issed").size() == 44 && list->currentRow() == -1,
+		      qPrintable(QString::number(p.past().size())));
+		p.set_missed_only(false);
+		CHECK(p.past().size() == 130, "the others did not come back");
+		CHECK(p.minimumSizeHint().width() <= 320, "the past calls made the view wider than 320 px");
+		silent = 1;
+		CHECK(!p.refresh_past() && p.past().size() == 130, "a node that does not answer took the past calls away");
+		silent = 0;
+		past_n = 0;
 	}
 
 	fzn_test_shot(&v, "call_view");

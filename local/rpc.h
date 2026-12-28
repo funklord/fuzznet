@@ -1484,6 +1484,16 @@ typedef struct fzn_rpc_call_past {
 } fzn_rpc_call_past_t;
 int fzn_rpc_call_history(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_call_past_t *out, size_t cap,
                          size_t *count);
+/* EVERY CONVERSATION'S PAST CALLS TOGETHER, sec 2155: up to CAP of them past the
+ * FROM newest, newest first, each with WHOSE conversation it is in -- a
+ * contact's root key, or a group's id where IS_GROUP. Fewer than CAP are the
+ * last there are. */
+typedef struct fzn_rpc_call_past_of {
+	fzn_rpc_call_past_t call;
+	uint8_t is_group;
+	uint8_t whose[32];
+} fzn_rpc_call_past_of_t;
+int fzn_rpc_call_history_all(fzn_rpc_t *c, uint32_t from, fzn_rpc_call_past_of_t *out, size_t cap, size_t *count);
 /* REASON as a person reads it; the word itself for one this client does not
  * know, so a reason fuzznet adds later is still said. */
 const char *fzn_rpc_ended_words(const char *reason);

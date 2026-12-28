@@ -197,8 +197,26 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	 * scanned code, opens them. */
 	m_more = new QCheckBox(tr("More choices"), this);
 	m_choices = new QWidget(this);
-	auto *more = new QVBoxLayout(m_choices);
-	fzn_no_margins(more);
+	auto *parts = new QVBoxLayout(m_choices);
+	fzn_no_margins(parts);
+	/* A PART: its name, always there, and what is under it, there while it is
+	 * the one open. */
+	const auto part_of = [this, parts](const QString &name) {
+		auto *button = new QPushButton(m_choices);
+		auto *body = new QWidget(m_choices);
+		auto *in = new QVBoxLayout(body);
+		const int at = m_parts.size();
+
+		fzn_no_margins(in);
+		button->setCheckable(true);
+		button->setAccessibleName(name);
+		parts->addWidget(button, 0, Qt::AlignLeft);
+		parts->addWidget(body);
+		connect(button, &QPushButton::clicked, [this, at](bool on) { open_part(on ? at : -1); });
+		m_parts << part{ button, body };
+		return in;
+	};
+	auto *more = part_of(tr("Back up, restore, move"));
 	more->addWidget(backup_note);
 	more->addWidget(m_backed_up);
 	auto *backup = new QHBoxLayout;
@@ -214,6 +232,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* EACH ON A LINE OF ITS OWN: side by side they passed a cover screen's 320 px. */
 	more->addWidget(m_join_instead, 0, Qt::AlignLeft);
 	more->addWidget(m_hand_over, 0, Qt::AlignLeft);
+	more = part_of(tr("A spare, on paper or in your head"));
 	/* IT ONLY TAKES OUT (sec 1870), said where it is made: fuzzypickles met it with every device
 	 * in charge lost and the spare in hand, and nothing had said so. */
 	auto *spare_note = fzn_plain_label(tr("A spare is one more say in your devices, on paper. If one of them is stolen and "
@@ -287,6 +306,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			say(failed_words(m_rpc));
 		read_secret();
 	});
+	more = part_of(tr("If a device is in other hands"));
 	/* A PERSON'S BUTTON, sec 1931, beside the spare that lifts it. */
 	auto *halt_note = fzn_plain_label(tr("If a device of yours is in other hands and you cannot take it out yet, halt everything: "
 	                                     "nobody then has a say in who is in charge, on any device, until two of yours, or one and "
@@ -320,6 +340,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_two->hide();
 	more->addWidget(m_two);
 	connect(m_two, &QCheckBox::clicked, [this](bool on) { (void)set_two(on); });
+	more = part_of(tr("Servers, no device of yours"));
 	/* OR ONE THAT STAYS, and is said to be nobody's device (sec 1900). */
 	auto *own_note = fzn_plain_label(tr("A server's host is no device of yours, though it is among your hosts. Say so of the host "
 	                                    "chosen, and it is let nothing for being yours, only what the rules give its machine, "
@@ -343,9 +364,13 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A SERVER THAT IS NO DEVICE OF ONE'S OWN, sec 1883: once in its life too. */
 	m_apart = new fzn_apart_view(ask, ask_ctx, this);
 	more->addWidget(m_apart);
+	more = part_of(tr("Apps that use this device"));
 	/* AND THE APPS THAT USE IT, sec 1928, each held here to its list. */
 	m_clients = new fzn_clients_view(ask, ask_ctx, this);
 	more->addWidget(m_clients);
+	m_chain_part = m_parts.size();
+	auto *given_here = part_of(tr("Authority given to this device"));
+	more = part_of(tr("Reset this device"));
 	more->addWidget(m_reset_note);
 	auto *reset = new QHBoxLayout;
 	reset->addWidget(m_reset_typed, 1);
@@ -365,7 +390,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *apply = new QHBoxLayout;
 	apply->addWidget(m_chain, 1);
 	apply->addWidget(m_apply);
-	more->addLayout(apply);
+	given_here->addLayout(apply);
+	open_part(0);
 	m_choices->hide();
 	col->addWidget(m_more);
 	col->addWidget(m_choices);
@@ -1590,8 +1616,38 @@ QString fzn_hosts_view::status() const { return m_status->text(); }
 void fzn_hosts_view::set_chain_text(const QString &chain)
 {
 	m_chain->setText(chain);
-	if (!chain.isEmpty())
+	if (!chain.isEmpty()) {
 		m_more->setChecked(true);
+		open_part(m_chain_part);
+	}
+}
+
+void fzn_hosts_view::open_part(int part)
+{
+	for (int i = 0; i < m_parts.size(); i++) {
+		const bool on = i == part;
+
+		m_parts.at(i).name->setChecked(on);
+		m_parts.at(i).name->setText((on ? QStringLiteral("\u25be ") : QStringLiteral("\u25b8 ")) + m_parts.at(i).name->accessibleName());
+		m_parts.at(i).body->setVisible(on);
+	}
+}
+
+int fzn_hosts_view::part_open() const
+{
+	for (int i = 0; i < m_parts.size(); i++)
+		if (m_parts.at(i).name->isChecked())
+			return i;
+	return -1;
+}
+
+QStringList fzn_hosts_view::part_names() const
+{
+	QStringList out;
+
+	for (const part &p : m_parts)
+		out << p.name->accessibleName();
+	return out;
 }
 
 QString fzn_hosts_view::granted_chain() const { return m_given->text(); }

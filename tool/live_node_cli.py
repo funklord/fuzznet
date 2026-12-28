@@ -295,6 +295,8 @@ def mistakes_phases(prog, at, sock, scratch):
 			raise failed("p: %s said %r, not %r" % (" ".join(args)[:80], r.stderr[:300], want))
 	if "no calls with" not in cli(prog, ["call-history", "--peer", bo] + at).stdout:
 		raise failed("p: call-history by a contact's key was not answered")
+	if cli(prog, ["call-history"] + at).stdout != "no calls\n":
+		raise failed("p: call-history of everybody was not answered")
 	me = [ln.split()[2] for ln in cli(prog, ["status"] + at).stdout.splitlines() if ln.startswith("host pubkey:")]
 	cli(prog, ["alarm-raise", "--subject", "probe", "--kind", "note", "--text", "t"] + at)
 	cli(prog, ["alarm-seen", "--subject", "probe", "--host", me[0]] + at)

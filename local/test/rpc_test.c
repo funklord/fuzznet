@@ -5440,6 +5440,52 @@ static void test_call_history_in_binary(void)
 	      "a contact nobody has was not refused in the node's words");
 }
 
+/* EVERY CONVERSATION'S PAST CALLS, sec 2155: in binary, with whose each is; in
+ * words, as many asks as it takes; and of a node that has no such list. */
+static void test_call_history_of_all(void)
+{
+#define ADA "adadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadad"
+#define CREW "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+	static struct bscript held;
+	static struct script paged = {
+		{ "ok 3 1 1 b1000000000000b8,in,1,missed,1700005850,0,-,@" CREW,
+		  "ok 3 2 1 a1000000000000a8,out,3,answered,1700005800,61,-," ADA },
+		0, 2, 0, { { 0 } }
+	};
+	static struct script older = { { "malformed list call [history NAME|@GROUP]" }, 0, 1, 0, { { 0 } } };
+	static struct script short_one = { { "ok 1 0 1 a1000000000000a8,out,3,answered,1700005800,61,-" }, 0, 1, 0, { { 0 } } };
+	static const uint8_t id[8] = { 0xb1, 0, 0, 0, 0, 0, 0, 0xb8 };
+	fzn_rpc_call_past_of_t out[4];
+	uint8_t row[96], m[128], caller[32], crew[32];
+	uint32_t row_len = 0, n = 0;
+	size_t count = 0;
+
+	memset(caller, 0x7c, sizeof(caller));
+	memset(crew, 0xc3, sizeof(crew));
+	if (fzn_call_past_all_row_build(row, sizeof(row), 1u, crew, 2u, 1u, 2u, 1700005850u, 0u, 1u, caller, &row_len) == SITU_OK
+	    && fzn_call_message_build_past_all_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&held, 0, m, n);
+	status_onto(&held, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &held);
+	CHECK(fzn_rpc_call_history_all(&c, 5u, out, 4u, &count) == FZN_RPC_OK && count == 1u
+	              && !strcmp(out[0].call.id, "b1000000000000b8") && out[0].is_group && !memcmp(out[0].whose, crew, 32)
+	              && !out[0].call.out && out[0].call.kinds == 1u && out[0].call.outcome == FZN_RPC_CALL_MISSED
+	              && out[0].call.started == 1700005850u && out[0].call.has_caller && out[0].call.caller[31] == 0x7c
+	              && held.asked[0][0] == 0x12 && held.asked[0][1] == 144u && held.asked[0][13] == 5u && held.asked[0][15] == 4u,
+	      "everybody's past calls were not read in binary, with whose each is");
+	on(&c, &paged);
+	CHECK(fzn_rpc_call_history_all(&c, 1u, out, 4u, &count) == FZN_RPC_OK && count == 2u && out[0].is_group
+	              && !memcmp(out[0].whose, crew, 32) && !out[1].is_group && out[1].whose[0] == 0xad && out[1].call.seconds == 61u
+	              && !strcmp(paged.asked[0], "list call history from 1") && !strcmp(paged.asked[1], "list call history from 2"),
+	      "everybody's past calls were not read in words, over two answers");
+	on(&c, &older);
+	CHECK(fzn_rpc_call_history_all(&c, 0u, out, 4u, &count) != FZN_RPC_OK && !count, "a node of before was read as having no call");
+	on(&c, &short_one);
+	CHECK(fzn_rpc_call_history_all(&c, 0u, out, 4u, &count) != FZN_RPC_OK, "a call that does not say whose was read");
+#undef ADA
+#undef CREW
+}
+
 /* WHO ELSE A CALL RINGS AND WHO RANG ONE, IN WORDS, sec 2054: `list call`'s
  * seventh field read -- users joined by `+`, then how many more -- and `list
  * call history`'s, the caller; a node from before, saying neither, read as
@@ -9344,6 +9390,7 @@ int main(void)
 	test_call_media_in_binary();
 	test_jobs_in_binary();
 	test_call_history_in_binary();
+	test_call_history_of_all();
 	test_rules_in_binary();
 	test_location_keep();
 	test_notes_add_person_and_event();
