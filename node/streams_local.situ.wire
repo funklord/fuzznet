@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  location=128 location_row=129 status=130 status_row=131
+  location=128 location_row=129 status=130 status_row=131 fetch_own=132
 
 struct location_row size=80..112
   @0x0000   32        u8         host  big
@@ -48,6 +48,7 @@ struct message size=2..301
   body case 129: location_row location_row
   body case 130: status nothing
   body case 131: status_row status_row
+  body case 132: fetch_own nothing
   body case default: error
 
 struct nothing size=0

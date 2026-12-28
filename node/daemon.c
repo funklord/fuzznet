@@ -32287,6 +32287,7 @@ static struct {
 	size_t name_len;
 	uint8_t who[FZN_PUBKEY_LEN]; /* a contact's root, a group's id, or zero: own hosts */
 	int group;
+	int standing; /* own hosts, by `location/follow-own`: those that keep their position alone (sec 2190) */
 } stream_fetches[FZND_STREAM_FETCHES_MAX];
 static size_t n_stream_fetches;
 
@@ -33334,9 +33335,66 @@ static void follow_positions(uint64_t now)
 		stream_fetches[n_stream_fetches].name_len = 8u;
 		memcpy(stream_fetches[n_stream_fetches].who, ct->contact, FZN_PUBKEY_LEN);
 		stream_fetches[n_stream_fetches].group = 0;
+		stream_fetches[n_stream_fetches].standing = 0;
 		n_stream_fetches++;
 	}
 	from = (from + i) % ncontact_targets;
+}
+
+/* A FETCH OF THIS USER'S OWN HOSTS' `name`, queued for the loop's next turn: NULL, or why not. A
+ * rule too heavy and suspended is said to who asks, so a view shows why (sec 2137). */
+static const char *own_fetch_queue(const char *name, size_t name_len, int standing, char *why, size_t cap)
+{
+	uint8_t rule[FZN_RULE_ID_LEN];
+	char label[FZN_RULE_LABEL_MAX + 1u], hex[FZN_RULE_ID_HEX + 1u];
+
+	if (!node_streams.store)
+		return "this host keeps no streams";
+	if (n_stream_fetches == FZND_STREAM_FETCHES_MAX)
+		return "too many fetches waiting";
+	memset(&stream_fetches[n_stream_fetches], 0, sizeof(stream_fetches[0]));
+	memcpy(stream_fetches[n_stream_fetches].name, name, name_len);
+	stream_fetches[n_stream_fetches].name_len = name_len;
+	stream_fetches[n_stream_fetches].standing = standing;
+	if (stream_rule(n_stream_fetches, rule, label, sizeof(label)) && rule_suspended(rule)) {
+		fzn_rule_id_hex(rule, hex);
+		say(FZN_ENTRY_DEBUG, "node/rule-budget", "%s: refused, its rule %s is suspended", label, hex);
+		(void)snprintf(why, cap, "watching that stream is suspended as too heavy: rule-resume --rule %s", hex);
+		return why;
+	}
+	n_stream_fetches++;
+	return NULL;
+}
+
+/* WHETHER `host` SAYS THAT IT KEEPS ITS POSITION, its own `location/enabled` as this host knows it. */
+static int host_keeps_position(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+
+	return fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)"location/enabled", 16u, value, &len,
+	                             &rank)
+	       && fzn_schema_flag(value, len) == 1;
+}
+
+/* THE OWN DEVICES' POSITIONS FOLLOWED, sec 2190: a phone that is lost and off answers nobody, so
+ * where it was is known only to a device that asked before. With `location/follow-own` on, which is
+ * a person's to turn on, those that keep their position are asked for it every five minutes: no
+ * server, and none that is silent, which a person's own ask does ask. */
+#define FZND_FOLLOW_OWN_EVERY_S 300u
+static void follow_own_positions(uint64_t now)
+{
+	static uint64_t last;
+	char why[96];
+	const char *refused;
+
+	if (!node_streams.store || (last && now < last + FZN_TUNE("FOLLOW_OWN_EVERY", FZND_FOLLOW_OWN_EVERY_S, 86400u))
+	    || host_flag("location/follow-own") != 1)
+		return;
+	last = now;
+	if ((refused = own_fetch_queue("location", 8u, 1, why, sizeof(why))) != NULL)
+		say(FZN_ENTRY_DEBUG, "node/streams", "the own devices' positions are not asked for now: %s", refused);
 }
 
 /* THE FETCHES ASKED, carried out: a contact's hosts, a group's members'
@@ -33363,7 +33421,9 @@ static void streams_start(struct pull_target *pulls, size_t npulls, uint64_t now
 			 * contact's and a group's hosts never were. A silent one costs a
 			 * wait. */
 			for (i = 0; i < npulls; i++)
-				if (peer_in_estate(&pulls[i]))
+				if (peer_in_estate(&pulls[i])
+				    && (!stream_fetches[f].standing
+				        || (!silent_peer(&pulls[i]) && host_keeps_position(pulls[i].pairing.node))))
 					host_add(&pulls[i], HOST_STREAMS, 1, f, now);
 			continue;
 		}
@@ -34504,22 +34564,21 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "malformed name who\n");
 	}
 	if (request->parsed == FZN_VERB_FETCH) {
-		uint8_t rule[FZN_RULE_ID_LEN];
-		char label[FZN_RULE_LABEL_MAX + 1u], hex[FZN_RULE_ID_HEX + 1u];
+		static const uint8_t own[FZN_PUBKEY_LEN];
+		char words[96];
+		const char *refused;
 
+		if (!group && memcmp(who, own, FZN_PUBKEY_LEN) == 0)
+			return (refused = own_fetch_queue((const char *)name, name_len, 0, words, sizeof(words))) != NULL
+			               ? (size_t)snprintf(reply, cap, "error %s\n", refused)
+			               : (size_t)snprintf(reply, cap, "ok\n");
 		if (n_stream_fetches == FZND_STREAM_FETCHES_MAX)
 			return (size_t)snprintf(reply, cap, "error too many fetches waiting\n");
 		memcpy(stream_fetches[n_stream_fetches].name, name, name_len);
 		stream_fetches[n_stream_fetches].name_len = name_len;
 		memcpy(stream_fetches[n_stream_fetches].who, who, FZN_PUBKEY_LEN);
 		stream_fetches[n_stream_fetches].group = group;
-		/* SUSPENDED AS A RULE TOO HEAVY, sec 2137: said to who asks, so a view shows why. */
-		if (stream_rule(n_stream_fetches, rule, label, sizeof(label)) && rule_suspended(rule)) {
-			fzn_rule_id_hex(rule, hex);
-			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%s: refused, its rule %s is suspended", label, hex);
-			return (size_t)snprintf(reply, cap, "error watching that stream is suspended as too heavy: "
-			                                    "rule-resume --rule %s\n", hex);
-		}
+		stream_fetches[n_stream_fetches].standing = 0;
 		n_stream_fetches++;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -41356,6 +41415,13 @@ static int local_streams(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 		if (!local_put(&fd, out, k))
 			return 0;
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	/* THE OWN HOSTS ASKED FOR THEIRS, sec 2190, as `fetch stream location` does. */
+	if (fzn_streams_local_message_op_get(v) == FZN_STREAMS_LOCAL_OP_FETCH_OWN) {
+		char words[96];
+		const char *const refused = own_fetch_queue("location", 8u, 0, words, sizeof(words));
+
+		return local_binary_status(fd, refused ? FZN_STATUS_ERROR : FZN_STATUS_OK, refused), 0;
 	}
 	if (fzn_streams_local_message_op_get(v) != FZN_STREAMS_LOCAL_OP_LOCATION)
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a streams request"), 0;
@@ -70930,8 +70996,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				 * waits for the other's end, its flag kept. POSITIONS FOLLOWED
 				 * are queued as fetches first, so following starts the plan as
 				 * an ask does (sec 1240). */
-				if (!round_step)
+				if (!round_step) {
 					follow_positions(now);
+					follow_own_positions(now);
+				}
 				if (n_stream_fetches && !round_step) {
 					plan = streams_plan;
 					plan_at = 0;

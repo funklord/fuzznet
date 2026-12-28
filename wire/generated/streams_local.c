@@ -174,8 +174,8 @@ situ_err_t fzn_streams_local_message_check(situ_view_t view, uint32_t *which)
 		*which = FZN_STREAMS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.location, op.location_row, op.status, op.status_row, and `default: error` for the rest. */
-	if (fzn_streams_local_message_op_get(view) != 128u && fzn_streams_local_message_op_get(view) != 129u && fzn_streams_local_message_op_get(view) != 130u && fzn_streams_local_message_op_get(view) != 131u) {
+	/* message.body: an arm for op.location, op.location_row, op.status, op.status_row, op.fetch_own, and `default: error` for the rest. */
+	if (fzn_streams_local_message_op_get(view) != 128u && fzn_streams_local_message_op_get(view) != 129u && fzn_streams_local_message_op_get(view) != 130u && fzn_streams_local_message_op_get(view) != 131u && fzn_streams_local_message_op_get(view) != 132u) {
 		*which = FZN_STREAMS_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -249,6 +249,25 @@ situ_err_t fzn_streams_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_STREAMS_LOCAL_MESSAGE_BODY_STATUS_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.fetch_own: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_streams_local_message_op_get(view) != 132u) ? fzn_streams_local_message_body_fetch_own_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_streams_local_nothing_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_STREAMS_LOCAL_MESSAGE_BODY_FETCH_OWN_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

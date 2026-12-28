@@ -20,6 +20,7 @@ enum op : u8 {
 	location_row = 129, // an answer: one fix
 	status       = 130, // this host's sampling, as `get location` says it (sec 1249)
 	status_row   = 131, // an answer: the sampling
+	fetch_own    = 132, // ask this user's own hosts for the positions they keep, now (sec 2190)
 	default      = error,
 }
 
@@ -80,6 +81,7 @@ struct message {
 		case op.location_row: location_row location_row;
 		case op.status:       nothing      status;
 		case op.status_row:   status_row   status_row;
+		case op.fetch_own:    nothing      fetch_own;
 		default: error;
 	}
 }

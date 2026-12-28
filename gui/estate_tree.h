@@ -84,6 +84,9 @@ struct fzn_estate_row {
 	int alarms;        /* alarms standing on it */
 	QString worst;     /* the worst one's level word; empty for none */
 	bool lost = false; /* marked lost or stolen on this device (sec 1831) */
+	int keeps_place = -1; /* whether it keeps its position (sec 2190): 1, 0, or -1 where it says nothing */
+	qint64 placed_s = 0;  /* its newest position held here, seconds since 1970; 0 for none */
+	qint32 lat_e7 = 0, lon_e7 = 0;
 };
 
 /* THE ROWS, through the node: this peer and each sibling. Empty, and *answered
@@ -252,6 +255,17 @@ public:
 	bool read_rings();
 	/* Whether the chosen machine was asked from here and has not ended. */
 	bool rings() const;
+	/* WHERE IT IS, sec 2190: offered on a machine whose position is held here. `on_map` is told
+	 * the machine and the peer whose position it is, for a program that shows its own map
+	 * (fzn_location_view::show_device); with none, what opens a map on this device does. */
+	void on_map(std::function<void(const QString &machine, const QString &peer)> open);
+	bool show_on_map();
+	/* *Lost or stolen...* asked from another view, at `at` on the screen over `over`: the menu of
+	 * since when, and what it does (sec 1831). */
+	void ask_lost_at(QWidget *over, const QPoint &at);
+	/* TOLD EACH TIME WHAT THE TREE SAYS HAS CHANGED, its rows, an answer or the line under it: for
+	 * a view that shows the same devices its own way. */
+	void on_shown(std::function<void()> shown);
 	/* AND ONE THAT WILL NOT TURN UP, marked already: taken out for every device of this
 	 * user's, its standing with it, at the line it was marked at (sec 1869). For good.
 	 * `lower_to`, where not 0, asked beside it as how many of those in charge a change takes
@@ -298,7 +312,9 @@ private:
 	QString machine_state(const QList<fzn_estate_row> &peers) const;
 	QString chosen_target() const;
 	const fzn_estate_row *chosen_row() const;
-	void ask_lost(const QPoint &at);
+	const fzn_estate_row *placed_row() const;
+	std::function<void(const QString &, const QString &)> m_on_map;
+	std::function<void()> m_on_shown;
 	void ask_out(const QPoint &at);
 	void read_alone();
 	QSet<QString> device_keys(bool *acting, bool *known) const;

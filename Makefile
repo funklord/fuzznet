@@ -1639,7 +1639,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -4838,7 +4838,7 @@ $(BUILD_DIR)/gui/test/group_view_test: $(BUILD_DIR)/gui/test/group_view_test.o \
 # The location view measures from here with location/geo.c, so the maths
 # library comes with it (sec 1093).
 $(BUILD_DIR)/gui/test/location_view_test: $(BUILD_DIR)/gui/test/location_view_test.o \
-                                       $(BUILD_DIR)/gui/location_view.o $(RPC_LINK_OBJS) \
+                                       $(BUILD_DIR)/gui/location_view.o $(BUILD_DIR)/gui/estate_tree.o $(RPC_LINK_OBJS) \
                                        $(BUILD_DIR)/gui/compass_rose.o $(BUILD_DIR)/gui/heading_feed.o \
                                        $(BUILD_DIR)/location/geo.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
@@ -10156,6 +10156,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 580 python3 tool/live_lost.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE MADE TO RING so that it is found, sec 2183.
 	@timeout 580 python3 tool/live_ring.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# WHERE ONE'S OWN DEVICES WERE LAST, held on another of them, sec 2190.
+	@timeout 300 python3 tool/live_places.py $(BUILD_DIR)/faults/fuzznetd
 	@# ONE OF THIS USER'S MACHINES CONFIGURED FROM ANOTHER, sec 1834.
 	@timeout 300 python3 tool/live_at.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_visit.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

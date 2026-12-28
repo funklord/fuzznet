@@ -86,6 +86,12 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	void select(int row);
+	/* THE HOST CHOSEN MADE TO RING so that it is found, or no more (sec 2183), as the estate's
+	 * list and the map do it; what comes of it is said in the status line, read again until it
+	 * has ended. `read_rings` is that reading. */
+	bool ring(bool on);
+	bool rings() const;
+	void read_rings();
 	/* THIS DEVICE'S NAME, sec 1714: typed, then saved -- empty, the plain
 	 * name again. Whether the node took it. */
 	/* THE HOST PROGRAM'S NAME for the page where a device is voted out,
@@ -296,6 +302,12 @@ private:
 	/* UNLINKING, sec 1595: each row's whole key and whether the node has it
 	 * unlinked, and the row a first press armed, -1 for none. */
 	QCheckBox *m_machine_own;
+	/* MADE TO RING, sec 2190: its button, the hosts asked from here and not ended, by key, and
+	 * the reading of how they stand. */
+	QPushButton *m_ring;
+	QStringList m_ringing;
+	class QTimer *m_ring_timer;
+	QString chosen_key() const;
 	QPushButton *m_unlink;
 	QStringList m_row_keys; /* hex, 64 */
 	QList<bool> m_row_unlinked;

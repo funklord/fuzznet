@@ -110353,8 +110353,8 @@ also where the node refuses or is gone, and says so.
 *Rejected:* **a call to oneself.** A call is answered, missed and listed in a history, and goes by the
 ringer a phone on silent has switched off. **A message carried by the round**: it comes when a round
 does, and one marked lost has none. **The daemon playing the sound**: it links no sound library, and on
-a phone may not. **Beside the device on the map**: the map lists the people who share a position
-(`gui/location_view`), and one's own devices are not on it.
+a phone may not. Beside the device on the map it was left out here, the map listing people alone;
+sec 2190 puts one's own devices there.
 
 **Measured** (three daemons on one machine, the NAS at a load of about 90): the device's programs told
 within 53 ms of the asking; with none there that sounds, said so after 8.3 s; the one that asked
@@ -110473,3 +110473,81 @@ are kept half a minute past their end and said three times; contact requests, vi
 each keep how they ended. Two things stay as they are: the ends of a call at more than sixteen hosts are
 said again to the last sixteen, all having been told once; and a node stopped in a secret's hour has
 none, which `get secret` says.
+
+**Left:** a device reached only through a relay was not tried. On Android nothing shows it until its program does the above.
+
+## 2190. One's own devices are on the map, where a lost one is looked for first, 2026-12-28 {#own-devices-on-the-map}
+
+Status:  settled 2026-12-28
+Decides: own-devices-on-the-map
+
+**Why.** Somebody who has lost a phone looks for it on a map before anything else. The map
+(`gui/location_view`) listed the people who share a position and none of one's own devices, and what
+finds one -- making it ring (sec 2183), marking it lost (sec 1831) -- stood in another view.
+
+**What was already decided, and stands.** A device's position is readable by this user's own devices,
+whoever else it is shared with (sec 632), so nothing is shared here that was not. But a device keeps
+its position only where it was told to (`location/enabled`, off, sec 678), and nothing asked the own
+devices for theirs but `fetch stream location`, by hand. So for most people the map had nothing to
+show, and for a phone that is off it had nothing ever.
+
+**What.** *Your devices*, above *People* and apart from them, where there is another device at all:
+
+- **Each machine once**, by its name, with where it was, how exact, how long ago, how far and which
+  way: the newest position held of any of its programs. Those marked lost first, then the placed, the
+  newest first. The rose points at the one chosen.
+- **Where none is held, why:** it does not keep its position; it does not say that it does; asked, and
+  waited for; none has come yet; or, where positions are dropped by age here, none or one too old.
+- **Its menu:** *Show on a map*, *Make it ring* or *Stop it ringing*, *Let it keep its position* or no
+  more, *Lost or stolen...* or *It was found*. All but the first are the estate's own list's acts
+  (`gui/estate_tree`), kept unseen inside the view, so their words and questions are the same in both.
+- **Letting a device keep its position is one person's to decide**, the devices being one person's
+  (sec 420 on), so it is offered here and says what it does: that device writes down where it is, one's
+  own devices can ask it, and whom the position is shared with; on a phone the system must allow it
+  too. It is the setting `location/enabled` of that device, which its own rules may refuse, said so.
+- **Asked while looked at:** the own devices are asked as the view is on screen, twice a minute at the
+  most, and at once by *Refresh*. In the binary message set (`fetch_own`, `fzn_rpc_location_fetch_own`).
+- **And before it is lost:** *Ask them every 5 minutes* sets `location/follow-own` on this device, off
+  by default. A phone that is off answers nobody, so where it was is known only to a device that asked
+  before, and the view says that beside the choice. Asked by it are those that keep their position and
+  are not silent: no server is woken for it. A setting of the device and not of the estate, since one
+  that is always on is the one to do it, and each that does holds the positions.
+- **One marked lost is asked no more** (sec 1831: a round asks and pushes to it nothing), so its place
+  gets no newer. That is said before it is marked and after, and that it can still be made to ring.
+
+The estate's row whose position is held offers *Show on a map*, which opens the host program's own map
+at the device (`fzn_estate_tree::on_map`, `fzn_location_view::show_device`) or, with none, the system's.
+`gui/hosts_view`, whose rows are one's other hosts, has *Make it ring* for the one chosen. The words of
+a ring are in `gui/ring_words.h`, and the link to a map in `gui/map_link.h`, for all three.
+
+*Rejected:* **the devices among the people**: a person looks for one or for the other, and *Share* and
+*Ask where they are* are for people. **`location/enabled` on by default for a phone**: the most
+sensitive thing kept, and each person's to turn on. **Every device following every other by
+default**: the same positions held on all of them, asked for by nobody. **`location/follow` widened to
+the own devices**: it is an estate's, and somebody who follows friends did not ask for that. **An empty
+map**: it reads as a fault.
+
+**Measured** (three daemons on one machine, the NAS, following each 3 s where it is 5 minutes): the
+position let kept from another device came by the ask; the next two came unasked; the one that keeps
+none any more was not asked, and the one marked lost not at all. The view is 320 px wide with four
+devices in it, and at font scale 1.5 within 412.
+
+**Tests:** `location_view_test` (the devices in their order and words; the newest of two programs'; no
+asking unseen, nor twice in half a minute; the ring, the keeping, the marking and the finding; 320 px
+and font scale 1.5), `estate_tree_test` (the map of the row placed, and of no other), `hosts_view_test`
+(the ring), `rpc_test` (both messages, and a node of before), and `live_places`: three daemons, phases
+a to e. Sabotage, each caught: `follow-own-without-asking`, `follow-own-asks-every-host`,
+`follow-own-never-asks`, `fetch-own-binary-unanswered`, `rpc-location-own-dropped`,
+`rpc-fetch-own-older-node`, `gui-devices-older-position`, `gui-devices-this-one-listed`,
+`gui-devices-lost-not-first`, `gui-devices-no-place-unsaid`, `gui-devices-too-old-unsaid`,
+`gui-devices-asked-unseen`, `gui-devices-asked-each-refresh`, `gui-devices-refusal-said-done`,
+`gui-devices-lost-told-settings`, `gui-devices-lost-frozen-unsaid`, `gui-devices-rose-taken`,
+`gui-estate-place-not-newest`, `gui-estate-place-own-map`, `gui-hosts-ring-not-read`,
+`gui-hosts-ring-of-this`.
+
+**Left, the holder's:** whether a device marked lost is still to be asked where it is, as it is still
+made to ring. Marking it lost ends that today, at the moment it is wanted most; asking it on tells
+whoever holds it that it is asked, and which of the estate's addresses asks. And whether a device
+says on its own screen that its position-keeping was turned on from another. **Left besides:** the
+picture of a map itself, which opens outside the program (sec 1197). A program that compiles
+`gui/location_view.cpp` itself compiles `gui/estate_tree.cpp` with it from here.

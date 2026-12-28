@@ -15,6 +15,14 @@
  * host's ask callback (`rpc_ask.h`), as the other views are. The clock is the
  * host's to set, so a test fixes "now". NO Q_OBJECT AND THEREFORE NO moc.
  *
+ * AND ONE'S OWN DEVICES, above the people and apart from them, sec 2190: somebody who has lost a
+ * phone looks for it on a map first. Each machine of the estate but this one, with where it was,
+ * how sure and how long ago, how far and which way, and what finds it: a map, making it ring, and
+ * marking it lost (sec 2183, sec 1831), as the estate's own list does them, which this view keeps
+ * one of, unseen, for the devices and those acts. WHERE NONE IS HELD THAT IS SAID, AND WHY: a
+ * device keeps its position only where it was told to, so its menu lets it, saying what that does;
+ * and one that is off answers nobody, so this device may be told to ask while they still can.
+ *
  * WHAT A HOST'S OTHER WIDGETS DRAW, sec 1197, from fuzzypickles' list of
  * what its Nearby page did and this did not (inbox 20261117T0122Z): a
  * contact's badge -- an arrow and a distance while the fix is fresh, its
@@ -140,6 +148,29 @@ public:
 	void clear_heading();
 	const fzn_compass_rose *rose() const { return m_rose; }
 
+	/* ONE'S OWN DEVICES, sec 2190. Each by its machine (host/machine's 16 hex digits, or its
+	 * peer's first 16) or one of its peers' keys: chosen, and what is done with the one chosen,
+	 * public because a headless test cannot click. `show_device` is for a program whose own list
+	 * of devices opens the map there (fzn_estate_tree::on_map): it is chosen once it is read. */
+	void show_device(const QString &machine_or_peer);
+	QString chosen_device() const;
+	bool device_on_map();
+	bool ring_device(bool on);
+	/* WHETHER IT KEEPS ITS POSITION, set there through the estate's settings: its own devices may
+	 * ask it for that, and nobody else but whom this user shares it with. */
+	bool keep_device(bool on);
+	/* EVERY OWN DEVICE ASKED where it is, now; and those that keep their position asked every
+	 * five minutes by this one, so that where one was is held here once it is lost. */
+	bool ask_devices(bool by_hand = true);
+	bool choose_follow_own(bool on);
+	bool follows_own() const;
+	/* The devices as shown, each row as `rows` gives a person's; what is said of the one chosen;
+	 * whether anything of theirs is still being asked; and the menu of the one chosen in words. */
+	QStringList devices() const;
+	QString device_said() const;
+	bool devices_busy() const;
+	QStringList device_actions() const;
+
 	/* WHAT IS ON SCREEN: this host's line, each row as its cells joined by
 	 * " | ", and the status line. */
 	QString own() const;
@@ -205,6 +236,45 @@ private:
 	QLabel *m_status;
 	/* THIS DEVICE'S POSITION AND WHAT IS SHARED BY ITSELF, sec 1705: the
 	 * location settings as controls under "More choices". */
+	/* ONE'S OWN DEVICES, sec 2190: the estate's list unseen, each machine as shown, the newest
+	 * position held of each peer by its key or the start of it. */
+	struct device {
+		QString machine, name;
+		QStringList peers;
+		bool lost = false, placed = false;
+		int keeps = -1;
+		fix at{};
+		bool coarse = false;
+	};
+	class fzn_estate_tree *m_estate;
+	QWidget *m_device_part;
+	QLabel *m_people_head, *m_device_said, *m_follow_note;
+	QTableWidget *m_device_table;
+	class qtkit_refill *m_device_refill = nullptr;
+	QPushButton *m_device_map, *m_device_ring, *m_device_more;
+	class QCheckBox *m_follow_own;
+	class QTimer *m_device_again;
+	QList<device> m_devices;
+	QHash<QString, QPair<fix, bool>> m_own_fixes;
+	QString m_device, m_device_wanted, m_device_note;
+	QHash<QString, QString> m_keep_said_of; /* what came of telling one to keep its position */
+	bool m_point_at_device = false, m_lost_open = false, m_estate_read = false, m_follow_read = false;
+	uint32_t m_estate_at = 0, m_devices_asked = 0;
+	int m_device_waits = 0;
+	const device *the_device() const;
+	void make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx);
+	void fill_devices();
+	void fit_devices();
+	void read_follow_own();
+	bool narrow_now() const;
+	void choose_device(const QString &machine, bool by_hand);
+	void say_device();
+	void open_device_menu(const QPoint &at);
+	QString device_where(const device &d) const;
+	bool bearing_of(const fix &at, double *deg, double *metres) const;
+	void point();
+	void read_estate(bool now);
+
 	class QCheckBox *m_more;
 	QWidget *m_choices;
 	class QCheckBox *m_sample;

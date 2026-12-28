@@ -10,6 +10,7 @@
 #include "power_view.h"
 #include "phone_layout.h"
 #include <qtkit/qtkit_field.h>
+#include "ring_words.h"
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 #include "qr_view.h"
@@ -133,6 +134,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_reset->setEnabled(false);
 	m_make_admin = new QPushButton(tr("Make admin"), this);
 	m_unlink = new QPushButton(tr("Unlink this host..."), this);
+	m_ring = new QPushButton(tr("Make it ring"), this);
+	m_ring->setAccessibleName(tr("Make the chosen host ring, to find it"));
+	m_ring_timer = new QTimer(this);
+	m_ring_timer->setInterval(1500);
 	m_machine_own = new QCheckBox(tr("It is its machine's own"), this);
 	m_machine_own->setAccessibleName(tr("The host chosen is its machine's own, and no device of mine"));
 	m_given = new QLineEdit(this);
@@ -165,6 +170,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	over->addWidget(m_ssh_set);
 	auto *again = new QHBoxLayout;
 	again->addWidget(m_refresh);
+	again->addWidget(m_ring);
 	again->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	auto *name = new QHBoxLayout;
@@ -417,6 +423,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
 	connect(m_unlink, &QPushButton::clicked, [this]() { unlink(); });
+	connect(m_ring, &QPushButton::clicked, [this]() { (void)ring(!rings()); });
+	connect(m_ring_timer, &QTimer::timeout, [this]() { read_rings(); });
 	/* A CLICK, not a toggle: setting it from what the node said must not write it back. */
 	connect(m_machine_own, &QCheckBox::clicked, [this](bool on) { set_machine_own(on); });
 	connect(m_apply, &QPushButton::clicked, [this]() { apply_chain(); });
@@ -736,6 +744,8 @@ void fzn_hosts_view::select(int row)
 	                  : m_unlink_armed >= 0 ? tr("Yes, unlink it")
 	                                        : tr("Unlink this host..."));
 	m_unlink->setAccessibleName(m_unlink->text());
+	m_ring->setEnabled(!chosen_key().isEmpty());
+	m_ring->setText(rings() ? tr("Stop it ringing") : tr("Make it ring"));
 	int own = 0;
 	if (chosen && row < m_row_keys.size() && !m_row_keys[row].isEmpty())
 		(void)fzn_rpc_host_machine_own(&m_rpc->c, (const uint8_t *)QByteArray::fromHex(m_row_keys[row].toLatin1()).constData(), &own);
@@ -821,6 +831,79 @@ bool fzn_hosts_view::set_machine_own(bool own)
 	             "for being yours.").arg(name)
 	        : tr("%1 is a device of yours again.").arg(name));
 	return true;
+}
+
+/* THE KEY OF THE HOST CHOSEN, 64 hex digits; empty for none. */
+QString fzn_hosts_view::chosen_key() const
+{
+	const int row = m_table->currentRow();
+
+	return row >= 0 && row < m_row_keys.size() && m_row_keys[row].size() == 64 ? m_row_keys[row] : QString();
+}
+
+bool fzn_hosts_view::rings() const { return m_ringing.contains(chosen_key()); }
+
+bool fzn_hosts_view::ring(bool on)
+{
+	const QString key = chosen_key();
+	fzn_rpc_ring_t now;
+
+	if (key.isEmpty())
+		return false;
+	const QString name = m_table->item(m_table->currentRow(), 0)->text();
+	const QByteArray hex = key.toLatin1();
+	if ((on ? fzn_rpc_ring_start(&m_rpc->c, hex.constData(), &now) : fzn_rpc_ring_stop(&m_rpc->c, hex.constData())) != FZN_RPC_OK) {
+		say((on ? tr("%1 was not asked to ring: %2") : tr("%1 may still ring: %2")).arg(name, failed_words(m_rpc)));
+		return false;
+	}
+	/* TOLD TO STOP, it is read no more: what it was told is what is said. */
+	m_ringing.removeAll(key);
+	if (on) {
+		m_ringing.append(key);
+		m_ring_timer->start();
+	}
+	select(m_table->currentRow());
+	say(tr("%1: %2").arg(name, on ? fzn_ring_words(now) : tr("It is told to ring no more.")));
+	return true;
+}
+
+/* HOW THOSE ASKED FROM HERE STAND: said of the one chosen where it changed. */
+void fzn_hosts_view::read_rings()
+{
+	struct seen {
+		fzn_hosts_view *view;
+		QStringList left;
+	} s = { this, m_ringing };
+
+	if (m_ringing.isEmpty()) {
+		m_ring_timer->stop();
+		return;
+	}
+	const int rc = fzn_rpc_ring_list(
+	        &m_rpc->c,
+	        [](void *ctx, const fzn_rpc_ring_t *one) {
+		        auto *s = static_cast<seen *>(ctx);
+		        const QString key = QString::fromLatin1(one->key).toLower();
+		        fzn_hosts_view *const v = s->view;
+
+		        if (one->here || !s->left.removeAll(key))
+			        return;
+		        if (one->state >= FZN_RPC_RING_ENDED)
+			        v->m_ringing.removeAll(key);
+		        const int row = v->m_row_keys.indexOf(key);
+		        const QString words = row < 0 ? QString() : tr("%1: %2").arg(v->m_table->item(row, 0)->text(), fzn_ring_words(*one));
+
+		        if (key == v->chosen_key() && !words.isEmpty() && words != v->m_status->text())
+			        v->say(words);
+	        },
+	        &s);
+	/* ONE THE NODE NAMES NO MORE is asked no more. */
+	if (rc == FZN_RPC_OK)
+		for (const QString &gone : std::as_const(s.left))
+			m_ringing.removeAll(gone);
+	m_ring->setText(rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	if (m_ringing.isEmpty())
+		m_ring_timer->stop();
 }
 
 QString fzn_hosts_view::unlink_text() const { return m_unlink->text(); }

@@ -2290,12 +2290,25 @@ typedef struct fzn_rpc_location_latest {
 } fzn_rpc_location_latest_t;
 int fzn_rpc_location_latest(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room,
                              size_t *count);
+/* AND THIS USER'S OWN HOSTS', sec 2190, in the same walk: the newest fix of each, by its key in
+ * hex, this one's among them, grown and kept as `*out` is. A node asked in words gives the key's
+ * first sixteen digits alone, so a host is found by whether its key begins with `host`. A host
+ * that is no contact's any more is in it too: whose a key is, the estate's list says. */
+typedef struct fzn_rpc_location_own {
+	char host[65];
+	fzn_rpc_location_show_entry_t fix;
+} fzn_rpc_location_own_t;
+int fzn_rpc_location_held(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room, size_t *count,
+                          fzn_rpc_location_own_t **own, size_t *own_room, size_t *own_count);
 /* The fix of `name` in what fzn_rpc_location_latest read, or NULL. */
 const fzn_rpc_location_show_entry_t *fzn_rpc_location_latest_find(const fzn_rpc_location_latest_t *v,
                                                           size_t count, const char *name);
 int fzn_rpc_location_show(fzn_rpc_t *c, const char *origin, size_t origin_len,
                            fzn_rpc_location_show_resp_t *out);
 int fzn_rpc_location_fetch(fzn_rpc_t *c, const char *target, size_t target_len);
+/* THIS USER'S OWN HOSTS asked for the positions they keep (sec 2190), now; what they answer is
+ * read later, as a contact's is. */
+int fzn_rpc_location_fetch_own(fzn_rpc_t *c);
 /*
  * Hands this host a fix it measured itself -- the platform's location
  * service, or a pin dropped by hand. *recorded says whether it was kept (0:

@@ -100,6 +100,7 @@ registry node
   key="location/enabled" cell=flag default="off" safe=lower scope=host
   key="location/every" cell=count default="30" max=86400 min=1 scope=host
   key="location/follow" cell=flag default="off" safe=lower scope=estate\x20|\x20host
+  key="location/follow-own" cell=flag default="off" safe=lower scope=host
   key="location/gpsd" cell=address default="localhost\x202947" max_size=253 scope=host
   key="location/share-new" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="location/share-new-precision" cell=count default="0" max=3 min=0 scope=estate\x20|\x20host

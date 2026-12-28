@@ -28,6 +28,7 @@ typedef enum fzn_streams_local_op {
 	FZN_STREAMS_LOCAL_OP_LOCATION_ROW = 129,
 	FZN_STREAMS_LOCAL_OP_STATUS = 130,
 	FZN_STREAMS_LOCAL_OP_STATUS_ROW = 131,
+	FZN_STREAMS_LOCAL_OP_FETCH_OWN = 132,
 } fzn_streams_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -39,6 +40,7 @@ static inline int fzn_streams_local_op_is_known(fzn_streams_local_op_t value)
 	case FZN_STREAMS_LOCAL_OP_LOCATION_ROW:
 	case FZN_STREAMS_LOCAL_OP_STATUS:
 	case FZN_STREAMS_LOCAL_OP_STATUS_ROW:
+	case FZN_STREAMS_LOCAL_OP_FETCH_OWN:
 		return 1;
 	default:
 		return 0;
@@ -770,7 +772,7 @@ static inline fzn_streams_local_op_t fzn_streams_local_message_op_get(situ_view_
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 299) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `location`, `location_row`, `status`, `status_row` is
+/** `body` is a variant: exactly one of `location`, `location_row`, `status`, `status_row`, `fetch_own` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -891,6 +893,21 @@ static inline situ_err_t fzn_streams_local_message_body_status_row_view(situ_vie
 
 #define FZN_STREAMS_LOCAL_MESSAGE_BODY_STATUS_ROW_SOURCE_VALUE_MAX 2u
 
+/** message.body.fetch_own, present when the discriminant selects `op.fetch_own`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_streams_local_message_body_fetch_own_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_streams_local_message_op_get(view) != 132u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_STREAMS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -956,6 +973,13 @@ static inline situ_err_t fzn_streams_local_message_required(const uint8_t *data,
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_streams_local_message_op_get(view) == 132u) {
+			e = fzn_streams_local_nothing_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -997,6 +1021,7 @@ situ_err_t fzn_streams_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_STREAMS_LOCAL_MESSAGE_BODY_LOCATION_ROW_CHECK 4u
 #define FZN_STREAMS_LOCAL_MESSAGE_BODY_STATUS_CHECK 5u
 #define FZN_STREAMS_LOCAL_MESSAGE_BODY_STATUS_ROW_CHECK 6u
+#define FZN_STREAMS_LOCAL_MESSAGE_BODY_FETCH_OWN_CHECK 7u
 
 #ifdef __cplusplus
 }

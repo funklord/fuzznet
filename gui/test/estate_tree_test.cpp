@@ -66,6 +66,7 @@ static int only_backup_in_charge, revoke_refused, out_waits;
 static const char *lost_reply;
 /* A MACHINE MADE TO RING (sec 2183): how the node says that stands, and the end of its row. */
 static const char *ring_state = "asking,0,-,-,-,0";
+static int backup_placed; /* its position held here, sec 2190 */
 /* THE BACKUP GONE FROM THE ESTATE, sec 2025. */
 static int backup_gone;
 /* WHAT A LOST DEVICE SET AFTER ITS LINE, undone here: its name among it. */
@@ -142,6 +143,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* BACKUP IN CHARGE AS A KEY OF ITS OWN, which it says (sec 1949). */
 	if (!strcmp(line, "get setting host=" BACKUP " host/acts-as"))
 		return (size_t)snprintf(reply, cap, "ok host " BACKUP_ROOT "\n");
+	/* BACKUP PLACED, sec 2190: it keeps its position, and the newest of two is held here. */
+	if (backup_placed && !strcmp(line, "get setting host=" BACKUP " location/enabled"))
+		return (size_t)snprintf(reply, cap, "ok host on\n");
+	if (!strcmp(line, "list location 0"))
+		return (size_t)snprintf(reply, cap,
+		                        backup_placed ? "ok 2 0 %.16s,1,0,59.1000000,18.1000000,1700001000,-,-,5,5,-,0,- %.16s,2,0,59.3300000,18.0600000,1700003000,-,-,5,5,-,0,-\n"
+		                                      : "ok 0 0\n",
+		                        BACKUP, BACKUP);
 	if (!strncmp(line, "get setting ", 12))
 		return (size_t)snprintf(reply, cap, "ok absent\n");
 	if (!strcmp(line, "get hostup fedcba9876543210"))
@@ -624,6 +633,35 @@ int main(int argc, char **argv)
 			}
 		}
 		fzn_menu_set_exec(nullptr);
+	}
+
+	/* WHERE IT IS, sec 2190: offered on the row whose position is held and no other, and opened
+	 * in the program's own map. */
+	if (tree && tree->topLevelItemCount() > 1) {
+		QStringList opened, menu_words;
+
+		CHECK(!v.actions().contains("Show on a map"), "a machine nobody can place was offered on a map");
+		backup_placed = 1;
+		CHECK(v.reload() && settle(v.busy()), "fixture: the rows read with a position");
+		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions())
+				if (a->text() == "Show on a map")
+					return a;
+			return nullptr;
+		});
+		v.on_map([&opened](const QString &machine, const QString &peer) { opened << machine << peer; });
+		v.choose(DESK_M);
+		CHECK(!v.actions().contains("Show on a map") && !v.show_on_map(), "one with no position held was offered on a map");
+		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+		CHECK(opened == QStringList({ BACKUP_M, BACKUP }) && v.actions().contains("Show on a map"),
+		      qPrintable("the machine whose position is held did not open the map there: " + opened.join(", ")));
+		for (const fzn_estate_row &r : v.rows())
+			CHECK(r.keeps_place == (r.peer == BACKUP ? 1 : -1) && (r.placed_s == 1700003000) == (r.peer == BACKUP),
+			      "whether a machine keeps its position, or when it was placed, was not read");
+		v.on_map(nullptr);
+		fzn_menu_set_exec(nullptr);
+		backup_placed = 0;
+		CHECK(v.reload() && settle(v.busy()), "fixture: placed no more");
 	}
 
 	/* A PRESS HELD (sec 1541, fuzzypickles 20261214T0125Z): a phone's long

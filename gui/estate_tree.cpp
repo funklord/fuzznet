@@ -8,7 +8,9 @@
 #include "count_words.h"
 #include "menu_exec.h"
 #include "phone_layout.h"
+#include "map_link.h"
 #include "plain_label.h"
+#include "ring_words.h"
 #include "span_words.h"
 
 #include "rpc_ask.h"
@@ -34,9 +36,11 @@
 #include <QVBoxLayout>
 
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QRegularExpression>
 
+#include <stdlib.h>
 #include <string.h>
 
 #include <array>
@@ -154,6 +158,26 @@ static void fzn_estate_read_roots(fzn_gui_rpc *r, fzn_estate_facts *f)
 	delete roots;
 }
 
+/* WHERE EACH PEER WAS LAST, of the positions held here (sec 2190); a node that keeps none leaves
+ * every row without. */
+static void fzn_estate_read_places(fzn_gui_rpc *r, QList<fzn_estate_row> *rows)
+{
+	fzn_rpc_location_latest_t *people = nullptr;
+	fzn_rpc_location_own_t *own = nullptr;
+	size_t room = 0, n = 0, own_room = 0, n_own = 0;
+
+	if (fzn_rpc_location_held(&r->c, &people, &room, &n, &own, &own_room, &n_own) == FZN_RPC_OK)
+		for (fzn_estate_row &row : *rows)
+			for (size_t i = 0; i < n_own; i++)
+				if (row.peer.startsWith(QLatin1String(own[i].host), Qt::CaseInsensitive) && own[i].fix.utc_s > row.placed_s) {
+					row.placed_s = own[i].fix.utc_s;
+					row.lat_e7 = own[i].fix.lat_e7;
+					row.lon_e7 = own[i].fix.lon_e7;
+				}
+	free(own);
+	free(people);
+}
+
 /* THE ROWS AND WHO IS IN CHARGE, read through `r`: on a job's thread, or the window's for a
  * program that asks for it there (refresh). */
 static void fzn_estate_fetch(fzn_gui_rpc *r, fzn_estate_facts *f)
@@ -166,6 +190,7 @@ static void fzn_estate_fetch(fzn_gui_rpc *r, fzn_estate_facts *f)
 		f->silent = QString::fromUtf8(fzn_gui_rpc_silent(r));
 		return;
 	}
+	fzn_estate_read_places(r, &f->rows);
 	fzn_estate_read_roots(r, f);
 	for (const fzn_estate_row &row : f->rows)
 		if (!f->roots.isEmpty())
@@ -255,6 +280,7 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 	r.alarms = (int)g.alarms;
 	r.worst = QString::fromLatin1(g.worst);
 	r.lost = g.lost != 0;
+	r.keeps_place = g.keeps_place;
 	return r;
 }
 
@@ -497,6 +523,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	/* MISLAID, before it is lost (sec 2183): first of the two, and there for a lost one too. */
 	QAction *sound = row && !row->self ? menu.addAction(rings() ? tr("Stop it ringing") : tr("Make it ring")) : nullptr;
+	/* WHERE IT IS, first of what finds it, where that is known (sec 2190): asked of nobody. */
+	QAction *where = placed_row() ? menu.addAction(tr("Show on a map")) : nullptr;
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
 	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
@@ -622,6 +650,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		let_go();
 	else if (picked && picked == sound)
 		(void)ring(!rings());
+	else if (picked && picked == where)
+		(void)show_on_map();
 	else if (picked && picked == lost) {
 		/* READ AGAIN: the menu ran the event loop, and a refresh in it
 		 * made the rows anew. */
@@ -629,7 +659,7 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		if (row && row->lost)
 			mark_found();
 		else if (row)
-			ask_lost(at);
+			ask_lost_at(m_tree, m_tree->viewport()->mapToGlobal(at));
 	} else if (picked && picked == out) {
 		ask_out(at);
 	}
@@ -651,8 +681,12 @@ void fzn_estate_tree::edit_moved()
  * what its owner did and what may be a thief's, and picking one is the going
  * ahead -- nothing is marked by the first press. A menu, so a phone's host
  * shows it as it shows every other (menu_exec.h). */
-void fzn_estate_tree::ask_lost(const QPoint &at)
+void fzn_estate_tree::ask_lost_at(QWidget *over, const QPoint &at)
 {
+	const fzn_estate_row *row = chosen_row();
+
+	if (!row || row->self || row->lost)
+		return;
 	QMenu menu;
 	const struct {
 		QString words;
@@ -668,16 +702,16 @@ void fzn_estate_tree::ask_lost(const QPoint &at)
 	};
 	QList<QAction *> offered;
 
-	const fzn_estate_row *row = chosen_row();
-
-	m_status->setText(row && m_way_out.contains(row->peer)
+	m_status->setText(m_way_out.contains(row->peer)
 	                          ? tr("Since when was it out of your hands? Choose Lost just now: it put this device in charge "
 	                               "after it was lost, and an earlier time would undo that too.")
 	                          : tr("Since when was it out of your hands? What it did since then is undone on this device."));
 	for (const auto &c : choices)
 		offered.append(menu.addAction(c.words));
+	if (m_on_shown)
+		m_on_shown();
 	QPointer<fzn_estate_tree> here(this);
-	QAction *picked = fzn_menu_exec(&menu, m_tree, m_tree->viewport()->mapToGlobal(at));
+	QAction *picked = fzn_menu_exec(&menu, over, at);
 	if (!here)
 		return;
 	for (int i = 0; i < offered.size(); i++)
@@ -1470,63 +1504,36 @@ bool fzn_estate_tree::take_out(unsigned lower_to)
 	});
 }
 
-/* WHAT CAME OF ASKING IT TO RING, in a person's words (sec 2183): the truth of it, and where it
- * was last where that is held, since one that cannot be heard may still be looked for there. */
-static QString fzn_estate_ring_words(const fzn_rpc_ring_t &r)
-{
-	QString said;
+void fzn_estate_tree::on_shown(std::function<void()> shown) { m_on_shown = std::move(shown); }
 
-	switch (r.state) {
-	case FZN_RPC_RING_ASKING:
-		said = QObject::tr("Not reached yet. It is asked again for some minutes.");
-		break;
-	case FZN_RPC_RING_TOLD:
-		said = QObject::tr("Reached. Waiting for it to ring.");
-		break;
-	case FZN_RPC_RING_SHOWN:
-		said = QObject::tr("Its screen shows that you look for it. It makes no sound.");
-		break;
-	case FZN_RPC_RING_RINGS:
-		/* NO SECONDS: the line is spoken as it changes, and would be every one of them. */
-		said = QObject::tr("It rings.");
-		break;
-	case FZN_RPC_RING_SILENT:
-		said = QObject::tr("Reached, but nothing there can sound.");
-		break;
-	case FZN_RPC_RING_ENDED:
-		said = QObject::tr("Somebody ended it at the device.");
-		break;
-	case FZN_RPC_RING_OVER:
-		said = QObject::tr("It rang for two minutes, and nobody ended it there.");
-		break;
-	case FZN_RPC_RING_STOPPED:
-		said = QObject::tr("It rings no more.");
-		break;
-	case FZN_RPC_RING_BUSY:
-		said = QObject::tr("It was asked too often, and rings for nobody for a while.");
-		break;
-	case FZN_RPC_RING_DENIED:
-		said = QObject::tr("It does not let this device make it ring.");
-		break;
-	case FZN_RPC_RING_OLDER:
-		said = QObject::tr("Its program is too old to be made to ring. Update it first.");
-		break;
-	case FZN_RPC_RING_UNREACHED:
-		said = QObject::tr("It was not reached, and is asked no more. It may be off, or without a network.");
-		break;
-	default:
-		said = QObject::tr("This program is older than the answer it got.");
-		break;
+void fzn_estate_tree::on_map(std::function<void(const QString &, const QString &)> open) { m_on_map = std::move(open); }
+
+/* THE CHOSEN MACHINE'S PEER WHOSE POSITION IS THE NEWEST HELD HERE, or null for none. */
+const fzn_estate_row *fzn_estate_tree::placed_row() const
+{
+	const QStringList peers = chosen_peers();
+	const fzn_estate_row *newest = nullptr;
+
+	for (const fzn_estate_row &r : m_rows)
+		if (r.placed_s && peers.contains(r.peer) && (!newest || r.placed_s > newest->placed_s))
+			newest = &r;
+	return newest;
+}
+
+bool fzn_estate_tree::show_on_map()
+{
+	const fzn_estate_row *row = placed_row();
+
+	if (!row)
+		return false;
+	if (m_on_map) {
+		m_on_map(machine_key(*row), row->peer);
+		return true;
 	}
-	if (r.placed)
-		said = QObject::tr("%1 It was last at %2, %3 on %4.")
-		               .arg(said)
-		               .arg(r.lat_e7 / 1e7, 0, 'f', 5)
-		               .arg(r.lon_e7 / 1e7, 0, 'f', 5)
-		               .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)r.at_s), QLocale::ShortFormat));
-	else if (r.lost)
-		said = QObject::tr("%1 Where it was last is not known here.").arg(said);
-	return said;
+	if (QDesktopServices::openUrl(fzn_map_link(row->lat_e7, row->lon_e7, machine_name(machine_key(*row)))))
+		return true;
+	m_status->setText(tr("Nothing here opens a map."));
+	return false;
 }
 
 bool fzn_estate_tree::rings() const
@@ -1553,7 +1560,7 @@ bool fzn_estate_tree::ring(bool on)
 			return a;
 		}
 		a.done = true;
-		a.words = on ? fzn_estate_ring_words(now) : tr("It is told to ring no more.");
+		a.words = on ? fzn_ring_words(now) : tr("It is told to ring no more.");
 		return a;
 	}, [this, peer, target, on](fzn_estate_answer *a) {
 		if (!a->done)
@@ -1600,7 +1607,7 @@ bool fzn_estate_tree::read_rings()
 				           for (const fzn_rpc_ring_t &one : *got)
 					           if (!one.here && peer == QLatin1String(one.key))
 						           found = &one;
-				           const QString words = found ? fzn_estate_ring_words(*found) : QString();
+				           const QString words = found ? fzn_ring_words(*found) : QString();
 				           if (!found || found->state >= FZN_RPC_RING_ENDED)
 					           self->m_ringing.remove(peer);
 				           const QString said = tr("%1: %2").arg(tr("Make it ring"), words);
@@ -1837,6 +1844,8 @@ void fzn_estate_tree::landed(const std::shared_ptr<job> &j, const std::function<
 	m_alone_put->setEnabled(!m_jobs.contains(m_alone_peer.toLower()));
 	if (land) {
 		land();
+		if (m_on_shown)
+			m_on_shown();
 		return;
 	}
 	m_answers.insert(j->key, tr("%1: it failed on the way").arg(j->text));
@@ -1847,6 +1856,8 @@ void fzn_estate_tree::landed(const std::shared_ptr<job> &j, const std::function<
 		failed.words = tr("it failed on the way");
 		told(j->key, j->text, failed);
 	}
+	if (m_on_shown)
+		m_on_shown();
 }
 
 /* AN ACTION'S ANSWER, LANDED AND SHOWN (sec 2057): told to the program last, the row no longer
@@ -1924,6 +1935,8 @@ bool fzn_estate_tree::ask_node(const QString &key, const QString &text, const QS
 	m_answers.insert(key, tr("%1: asking...").arg(text));
 	rebuild();
 	m_status->setText(tr("%1: asked, waiting for its answer.").arg(text));
+	if (m_on_shown)
+		m_on_shown();
 	return true;
 }
 
@@ -1990,7 +2003,11 @@ QStringList fzn_estate_tree::actions() const
 		words << tr("Turn on") << tr("Turn off") << tr("Keep it up for an hour") << tr("Let it go");
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	if (row && !row->self)
-		words << (rings() ? tr("Stop it ringing") : tr("Make it ring")) << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
+		words << (rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	if (placed_row())
+		words << tr("Show on a map");
+	if (row && !row->self)
+		words << (row->lost ? tr("It was found") : tr("Lost or stolen..."));
 	if (row && row->lost)
 		words << tr("It will not turn up...");
 	for (const auto &a : m_actions)

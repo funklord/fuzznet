@@ -1,5 +1,8 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
+#include "estate_tree.h"
+#include "map_link.h"
+#include "menu_exec.h"
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "plain_label.h"
@@ -26,10 +29,16 @@ extern "C" {
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSet>
+#include <QSignalBlocker>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 #include <math.h>
 #include <stdlib.h>
@@ -38,6 +47,13 @@ extern "C" {
 
 /* THE PHONE'S COLUMN, after the five a desktop shows (sec 1233). */
 #define COL_PHONE 5
+
+/* THE OWN DEVICES' LIST READ AGAIN, and they asked again where they are, no oftener than this
+ * while the view is on screen (sec 2190). */
+#define ESTATE_EVERY_S 60u
+#define DEVICES_ASKED_EVERY_S 30u
+/* AS MANY DEVICES SHOWN AT ONCE; more scroll. */
+#define DEVICES_SHOWN 4
 
 /* WHERE A POSITION COMES FROM, in a person's words (sec 1800): the host
  * names its source "gpsd" or "platform", and "taken every 30 s from
@@ -127,6 +143,11 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	give->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(top);
+	make_devices(ask, ask_ctx);
+	col->addWidget(m_device_part);
+	m_people_head = fzn_plain_label(tr("People"), this);
+	m_people_head->hide();
+	col->addWidget(m_people_head);
 	col->addWidget(m_table, 1);
 	/* THE ROSE, sec 1211, pointing at the contact chosen. */
 	m_rose = new fzn_compass_rose(this);
@@ -202,15 +223,24 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_share_new, QOverload<int>::of(&QComboBox::activated), [this](int i) { choose_share_new(i); });
 	connect(m_follow, &QCheckBox::clicked, [this](bool on) { choose_follow(on); });
 
-	connect(m_table, &QTableWidget::currentCellChanged,
-	        [this](int r, int, int, int) { select(r); });
+	connect(m_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) {
+		/* A PERSON CHOSEN BY HAND is who the rose points at, and no device. */
+		if (m_table->hasFocus())
+			m_point_at_device = false;
+		select(r);
+	});
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_fetch, &QPushButton::clicked, [this]() { fetch(); });
 	connect(m_map, &QPushButton::clicked, [this]() { show_on_map(); });
 	connect(m_share, &QPushButton::clicked, [this]() { share(true); });
 	connect(m_unshare, &QPushButton::clicked, [this]() { share(false); });
-	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
+	connect(m_refresh, &QPushButton::clicked, [this]() {
+		/* A PERSON'S PRESS asks the devices again too, and reads their list. */
+		read_estate(true);
+		(void)ask_devices(true);
+		(void)refresh();
+	});
 	/* A PERSON'S CHOICE ONLY: `activated`, never a refresh setting it. */
 	connect(m_keep, QOverload<int>::of(&QComboBox::activated),
 	        [this](int i) { set_keep(m_keep->itemData(i).toUInt()); });
@@ -418,11 +448,13 @@ bool fzn_location_view::refresh()
 		           from->acc_e_m > from->acc_n_m ? from->acc_e_m : from->acc_n_m };
 
 	fzn_rpc_location_latest_t *latest = nullptr;
-	size_t room = 0, count = 0;
-	if (fzn_rpc_location_latest(&m_rpc->c, &latest, &room, &count) != FZN_RPC_OK) {
+	fzn_rpc_location_own_t *devices = nullptr;
+	size_t room = 0, count = 0, devices_room = 0, n_devices = 0;
+	if (fzn_rpc_location_held(&m_rpc->c, &latest, &room, &count, &devices, &devices_room, &n_devices) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
 		free(latest);
+		free(devices);
 		delete mine;
 		return m_rpc->c.answered;
 	}
@@ -521,6 +553,14 @@ bool fzn_location_view::refresh()
 		}
 	}
 	free(peers.entries);
+	m_own_fixes.clear();
+	for (size_t i = 0; i < n_devices; i++) {
+		const fzn_rpc_location_show_entry_t *f = &devices[i].fix;
+
+		m_own_fixes.insert(QString::fromLatin1(devices[i].host).toLower(),
+		                   { { f->lat_e7, f->lon_e7, f->utc_s, qMax(f->acc_e_m, f->acc_n_m) }, f->is_coarse != 0 });
+	}
+	free(devices);
 	free(latest);
 	delete mine;
 	/* EVERY ROW ITS LINES' HEIGHT, the ones this refill made too: fitted
@@ -565,6 +605,9 @@ bool fzn_location_view::refresh()
 		fzn_keep_answer::said(m_status);
 	}
 	keep_show();
+	read_estate(false);
+	m_follow_read = false;
+	fill_devices();
 	return true;
 }
 
@@ -635,7 +678,9 @@ void fzn_location_view::select(int row)
 		double b = 0.0;
 		const QString who = chosen && m_table->item(row, 0) ? m_table->item(row, 0)->text() : QString();
 
-		if (!who.isEmpty() && bearing_to(who, &b))
+		if (m_point_at_device)
+			point();
+		else if (!who.isEmpty() && bearing_to(who, &b))
 			m_rose->set_target(who, b);
 		else
 			m_rose->clear_target();
@@ -807,10 +852,16 @@ bool fzn_location_view::bearing_to(const QString &name, double *deg, double *met
 	const auto it = m_fixes.constFind(name);
 	if (!deg || it == m_fixes.constEnd() || !m_have_mine || badge_is_stale(name))
 		return false;
-	const double d = fzn_geo_distance_m(m_mine.lat_e7, m_mine.lon_e7, it->lat_e7, it->lon_e7);
-	if (!fzn_geo_bearing_is_meaningful(d, (double)m_mine.sure_m + (double)it->sure_m))
+	return bearing_of(*it, deg, metres);
+}
+
+/* FROM THIS HOST'S FIX TO `at`, both taken as current by who asks. */
+bool fzn_location_view::bearing_of(const fix &at, double *deg, double *metres) const
+{
+	const double d = fzn_geo_distance_m(m_mine.lat_e7, m_mine.lon_e7, at.lat_e7, at.lon_e7);
+	if (!fzn_geo_bearing_is_meaningful(d, (double)m_mine.sure_m + (double)at.sure_m))
 		return false;
-	*deg = fzn_geo_bearing_deg(m_mine.lat_e7, m_mine.lon_e7, it->lat_e7, it->lon_e7);
+	*deg = fzn_geo_bearing_deg(m_mine.lat_e7, m_mine.lon_e7, at.lat_e7, at.lon_e7);
 	if (metres)
 		*metres = d;
 	return true;
@@ -868,16 +919,7 @@ QUrl fzn_location_view::map_url(const QString &name) const
 	const auto it = m_fixes.constFind(name);
 	if (it == m_fixes.constEnd())
 		return QUrl();
-	const QString lat = QString::number(it->lat_e7 / 1e7, 'f', 7);
-	const QString lon = QString::number(it->lon_e7 / 1e7, 'f', 7);
-#ifdef Q_OS_ANDROID
-	/* geo:0,0?q=LAT,LON(LABEL) puts a pin there in any maps app. */
-	QUrl url(QStringLiteral("geo:0,0"));
-	url.setQuery(QStringLiteral("q=%1,%2(%3)").arg(lat, lon, name));
-	return url;
-#else
-	return QUrl(QStringLiteral("https://www.openstreetmap.org/?mlat=%1&mlon=%2#map=15/%1/%2").arg(lat, lon));
-#endif
+	return fzn_map_link(it->lat_e7, it->lon_e7, name);
 }
 
 bool fzn_location_view::show_on_map()
@@ -898,11 +940,519 @@ void fzn_location_view::resizeEvent(QResizeEvent *event)
 	const bool narrow = fzn_phone_layout(event->size().width());
 	/* A PHONE'S WIDTH, sec 1233: the one column with who, how far and how
 	 * long ago, and no header over it; a desktop's, the five. */
-	for (int c = 0; c < COL_PHONE; c++)
-		m_table->setColumnHidden(c, narrow);
-	m_table->setColumnHidden(COL_PHONE, !narrow);
-	m_table->horizontalHeader()->setVisible(!narrow);
-	m_table->resizeRowsToContents();
+	for (QTableWidget *t : { m_table, m_device_table }) {
+		for (int c = 0; c < COL_PHONE; c++)
+			t->setColumnHidden(c, narrow);
+		t->setColumnHidden(COL_PHONE, !narrow);
+		t->horizontalHeader()->setVisible(!narrow);
+		t->resizeRowsToContents();
+	}
+	fit_devices();
+}
+
+/* ---- one's own devices, sec 2190 ---------------------------------------- */
+
+/* THEIR PART OF THE VIEW, above the people: made once, shown where there are any. */
+void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
+{
+	/* THE ESTATE'S LIST, unseen: the devices, and what is done with one -- made to ring, marked
+	 * lost, a setting set -- as it does them, asked off the window's thread. */
+	m_estate = new fzn_estate_tree(ask, ask_ctx, this);
+	m_estate->hide();
+	m_estate->on_shown([this]() { fill_devices(); });
+	m_estate->on_answered([this](const QString &key, const QString &text, const fzn_estate_answer &a) {
+		const auto told = m_keep_said_of.find(key);
+
+		/* KEEPING ITS POSITION is a setting there, whose "Set on the machine" says nothing of what
+		 * was asked for: what it does is said, or why not. */
+		if (told == m_keep_said_of.end() || text != tr("Settings"))
+			return;
+		if (!a.done)
+			*told = a.words;
+		fill_devices();
+	});
+	m_device_part = new QWidget(this);
+	m_device_table = new QTableWidget(0, COL_PHONE + 1, m_device_part);
+	m_device_refill = new qtkit_refill(m_device_table, [this]() { fill_devices(); });
+	m_device_table->setHorizontalHeaderLabels(
+	        { tr("Device"), tr("Where"), tr("How sure"), tr("When"), tr("From here"), tr("Device") });
+	m_device_table->setColumnHidden(COL_PHONE, true);
+	m_device_table->setWordWrap(true);
+	m_device_table->verticalHeader()->hide();
+	m_device_table->horizontalHeader()->setStretchLastSection(true);
+	for (int c = 0; c < 4; c++)
+		m_device_table->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+	m_device_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+	m_device_table->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_device_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+	m_device_table->setContextMenuPolicy(Qt::CustomContextMenu);
+	m_device_table->setAccessibleName(tr("Your devices, and where each was last"));
+	m_device_map = new QPushButton(tr("Show on a map"), m_device_part);
+	m_device_map->setAccessibleName(tr("Show the chosen device's position on a map"));
+	m_device_ring = new QPushButton(tr("Make it ring"), m_device_part);
+	m_device_more = new QPushButton(tr("More..."), m_device_part);
+	m_device_more->setAccessibleName(tr("More to do with the chosen device"));
+	m_device_said = fzn_plain_label(m_device_part);
+	m_device_said->setWordWrap(true);
+	qtkit_announce_changes(m_device_said);
+	m_follow_own = new QCheckBox(tr("Ask them every 5 minutes"), m_device_part);
+	m_follow_own->setAccessibleName(tr("Ask my devices where they are every 5 minutes"));
+	m_follow_note = fzn_plain_label(tr("One that is lost and off answers nobody. Where it was is known here only if this "
+	                                   "device asked it before."),
+	                                m_device_part);
+	m_follow_note->setWordWrap(true);
+	m_device_again = new QTimer(this);
+	m_device_again->setSingleShot(true);
+
+	auto *part = new QVBoxLayout(m_device_part);
+	auto *acts = new QHBoxLayout;
+	fzn_no_margins(part);
+	part->addWidget(fzn_plain_label(tr("Your devices"), m_device_part));
+	part->addWidget(m_device_table);
+	acts->addWidget(m_device_map);
+	acts->addWidget(m_device_ring);
+	acts->addWidget(m_device_more);
+	acts->addStretch(1);
+	part->addLayout(acts);
+	part->addWidget(m_device_said);
+	part->addWidget(m_follow_own);
+	part->addWidget(m_follow_note);
+	m_device_part->hide();
+
+	connect(m_device_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) {
+		if (r >= 0 && r < m_devices.size())
+			choose_device(m_devices[r].machine, m_device_table->hasFocus());
+	});
+	qtkit_choose_by_screen_reader(m_device_table, nullptr);
+	connect(m_device_table, &QWidget::customContextMenuRequested, [this](const QPoint &at) {
+		const QTableWidgetItem *const it = m_device_table->itemAt(at);
+
+		if (it && it->row() < m_devices.size()) {
+			choose_device(m_devices[it->row()].machine, true);
+			open_device_menu(m_device_table->viewport()->mapToGlobal(at));
+		}
+	});
+	connect(m_device_map, &QPushButton::clicked, [this]() { (void)device_on_map(); });
+	connect(m_device_ring, &QPushButton::clicked, [this]() { (void)ring_device(!m_estate->rings()); });
+	connect(m_device_more, &QPushButton::clicked,
+	        [this]() { open_device_menu(m_device_more->mapToGlobal(QPoint(0, m_device_more->height()))); });
+	/* A PERSON'S CHOICE ONLY, never a refresh showing it. */
+	connect(m_follow_own, &QCheckBox::clicked, [this](bool on) { (void)choose_follow_own(on); });
+	/* WHAT THE DEVICES ANSWER is read as it may have come: soon, and twice later. */
+	connect(m_device_again, &QTimer::timeout, [this]() {
+		(void)refresh();
+		if (--m_device_waits > 0)
+			m_device_again->start(m_device_waits == 2 ? 5000 : 20000);
+	});
+}
+
+/* THEIR LIST READ, off the window's thread: at first, as a person asks, and again each minute
+ * while it is looked at. */
+void fzn_location_view::read_estate(bool by_hand)
+{
+	const uint32_t at = now();
+
+	if (m_estate_read && !by_hand && !(isVisible() && at - m_estate_at >= ESTATE_EVERY_S))
+		return;
+	m_estate_read = true;
+	m_estate_at = at;
+	(void)m_estate->reload();
+}
+
+/* THEIR TABLE AS HIGH AS ITS ROWS, four at the most, so that the people keep the rest. */
+void fzn_location_view::fit_devices()
+{
+	int high = 2 * m_device_table->frameWidth();
+
+	if (!m_device_table->horizontalHeader()->isHidden())
+		high += m_device_table->horizontalHeader()->sizeHint().height();
+	for (int r = 0; r < m_device_table->rowCount() && r < DEVICES_SHOWN; r++)
+		high += m_device_table->rowHeight(r);
+	m_device_table->setMinimumHeight(high);
+	m_device_table->setMaximumHeight(high);
+}
+
+/* WHERE ONE IS, or in words why that is not known here. */
+QString fzn_location_view::device_where(const device &d) const
+{
+	if (d.placed)
+		return QStringLiteral("%1, %2").arg(d.at.lat_e7 / 1e7, 0, 'f', 5).arg(d.at.lon_e7 / 1e7, 0, 'f', 5);
+	if (d.lost)
+		return tr("not known here");
+	if (d.keeps == 0)
+		return tr("it does not keep its position");
+	if (d.keeps < 0)
+		return tr("it does not say that it keeps its position");
+	if (m_devices_asked && now() - m_devices_asked < FZN_LOCATION_VIEW_ANSWER_S)
+		return tr("asked; waiting for its answer");
+	/* TOO OLD IS ONE WHERE A LIMIT STANDS: the record is gone, and nothing here says it was. */
+	return m_keep_s ? tr("none has come, or it was older than %1").arg(fzn_span_words(m_keep_s)) : tr("none has come yet");
+}
+
+void fzn_location_view::fill_devices()
+{
+	const QList<fzn_estate_row> rows = m_estate->rows();
+	QHash<QString, int> by;
+	QSet<QString> here;
+	const uint32_t at = now();
+
+	/* NOTHING MOVES UNDER A FINGER, as among the people (sec 1989). */
+	if (m_device_refill->held()) {
+		m_device_refill->ask();
+		return;
+	}
+	m_devices.clear();
+	const auto machine_of = [](const fzn_estate_row &r) { return (r.machine.isEmpty() ? r.peer.left(16) : r.machine).toLower(); };
+	for (const fzn_estate_row &r : rows)
+		if (r.self)
+			here.insert(machine_of(r));
+	for (const fzn_estate_row &r : rows) {
+		const QString machine = machine_of(r);
+
+		if (here.contains(machine))
+			continue;
+		if (!by.contains(machine)) {
+			by.insert(machine, (int)m_devices.size());
+			m_devices.append(device());
+			m_devices.last().machine = machine;
+		}
+		device &d = m_devices[by.value(machine)];
+		d.peers.append(r.peer.toLower());
+		/* THE MACHINE'S NAME, as its peer that is no program's own gives it. */
+		if (!r.name.isEmpty() && (d.name.isEmpty() || r.program.isEmpty()))
+			d.name = r.name;
+		d.lost = d.lost || r.lost;
+		d.keeps = qMax(d.keeps, r.keeps_place);
+		for (auto f = m_own_fixes.constBegin(); f != m_own_fixes.constEnd(); ++f)
+			if (r.peer.startsWith(f.key(), Qt::CaseInsensitive) && (!d.placed || f.value().first.utc_s > d.at.utc_s)) {
+				d.placed = true;
+				d.at = f.value().first;
+				d.coarse = f.value().second;
+			}
+	}
+	/* THE LOST FIRST, then those whose place is known, the newest first, then those that would
+	 * say it, and the servers last. */
+	std::stable_sort(m_devices.begin(), m_devices.end(), [](const device &a, const device &b) {
+		const auto rank = [](const device &d) { return d.lost ? 0 : d.placed ? 1 : d.keeps == 1 ? 2 : 3; };
+
+		return rank(a) != rank(b) ? rank(a) < rank(b) : a.placed && b.placed && a.at.utc_s > b.at.utc_s;
+	});
+	{
+		const QSignalBlocker quiet(m_device_table);
+
+		m_device_table->setRowCount((int)m_devices.size());
+		for (int i = 0; i < m_devices.size(); i++) {
+			const device &d = m_devices[i];
+			const QString name = d.name.isEmpty() ? tr("no name, %1").arg(d.machine.left(8)) : d.name;
+			const QString who = d.lost ? tr("%1, marked as lost").arg(name) : name, where = device_where(d);
+			QString sure, when, far, near;
+
+			if (d.placed) {
+				double b = 0.0;
+				char text[32];
+
+				sure = d.at.sure_m ? tr("within %1 m").arg(d.at.sure_m) : tr("unknown");
+				if (d.coarse)
+					sure = tr("%1, coarse").arg(sure);
+				when = age_words(at, d.at.utc_s);
+				if (m_have_mine) {
+					fzn_geo_format_distance(text, sizeof text,
+					                        fzn_geo_distance_m(m_mine.lat_e7, m_mine.lon_e7, d.at.lat_e7, d.at.lon_e7));
+					far = near = QString::fromUtf8(text);
+					if (bearing_of(d.at, &b, nullptr)) {
+						near += QLatin1Char(' ') + QString::fromUtf8(fzn_geo_compass_point(b));
+						far = near + QStringLiteral(" %1").arg(b, 0, 'f', 0) + QString::fromUtf8("\xc2\xb0");
+					}
+				} else {
+					far = tr("--");
+				}
+			}
+			const QString cells[] = { who, where, sure, when, far };
+			for (int c = 0; c < COL_PHONE; c++)
+				m_device_table->setItem(i, c, new QTableWidgetItem(cells[c]));
+			const QStringList known = near.isEmpty() ? QStringList({ when, sure }) : QStringList({ near, when, sure });
+			m_device_table->setItem(i, COL_PHONE,
+			                        new QTableWidgetItem(who + QLatin1Char('\n') + (d.placed ? known.join(QStringLiteral(", ")) : where)));
+		}
+		m_device_table->resizeRowsToContents();
+	}
+	fit_devices();
+	m_device_part->setVisible(!m_devices.isEmpty());
+	m_people_head->setVisible(!m_devices.isEmpty());
+	if (!m_devices.isEmpty() && !m_follow_read)
+		read_follow_own();
+	/* THE ONE CHOSEN, kept by its machine; the first where none is, so that its buttons work. */
+	if (!m_device_wanted.isEmpty())
+		for (const device &d : std::as_const(m_devices))
+			if (d.machine == m_device_wanted || d.peers.contains(m_device_wanted)) {
+				m_device_wanted.clear();
+				m_device_note.clear();
+				choose_device(d.machine, true);
+				m_device_table->setFocus();
+				return;
+			}
+	if (!m_devices.isEmpty())
+		choose_device(the_device() ? m_device : m_devices.first().machine, false);
+	/* ASKED WHERE THEY ARE as they are looked at: only those that keep it can say. */
+	const bool any = std::any_of(m_devices.cbegin(), m_devices.cend(), [](const device &d) { return d.keeps == 1 && !d.lost; });
+	if (any && isVisible() && (!m_devices_asked || at - m_devices_asked >= DEVICES_ASKED_EVERY_S))
+		(void)ask_devices(false);
+}
+
+const fzn_location_view::device *fzn_location_view::the_device() const
+{
+	for (const device &d : m_devices)
+		if (d.machine == m_device)
+			return &d;
+	return nullptr;
+}
+
+/* ONE CHOSEN, by hand or as the list was filled anew: by hand, the rose points at it. */
+void fzn_location_view::choose_device(const QString &machine, bool by_hand)
+{
+	if (machine != m_device)
+		m_device_note.clear();
+	m_device = machine;
+	if (by_hand)
+		m_point_at_device = true;
+	for (int i = 0; i < m_devices.size(); i++)
+		if (m_devices[i].machine == machine && m_device_table->currentRow() != i) {
+			const QSignalBlocker quiet(m_device_table);
+
+			m_device_table->setCurrentCell(i, narrow_now() ? COL_PHONE : 0);
+			m_device_table->scrollToItem(m_device_table->item(i, narrow_now() ? COL_PHONE : 0));
+		}
+	m_estate->choose(machine);
+	say_device();
+	if (m_point_at_device)
+		point();
+}
+
+bool fzn_location_view::narrow_now() const { return !m_device_table->isColumnHidden(COL_PHONE); }
+
+/* THE ROSE AT THE DEVICE CHOSEN, while where it is and where this one is are both fresh. */
+void fzn_location_view::point()
+{
+	const device *const d = the_device();
+	const uint32_t at = now();
+	double b = 0.0;
+
+	if (d && d->placed && m_have_mine && d->at.utc_s && (at <= d->at.utc_s || at - d->at.utc_s <= FZN_LOCATION_VIEW_FRESH_S)
+	    && bearing_of(d->at, &b, nullptr))
+		m_rose->set_target(d->name.isEmpty() ? d->machine.left(8) : d->name, b);
+	else
+		m_rose->clear_target();
+}
+
+/* WHAT IS SAID OF THE ONE CHOSEN: what came of the last thing asked of it, or what its row leaves
+ * out -- why no position is held and what mends that, and what being marked lost means for it. */
+void fzn_location_view::say_device()
+{
+	const device *const d = the_device();
+	QString said;
+
+	if (d) {
+		const QString name = d->name.isEmpty() ? tr("It") : d->name, asked = m_estate->asked(d->machine);
+
+		if (m_lost_open)
+			said = d->keeps == 1 ? tr("%1 Once it is marked, this device asks it no more where it is.").arg(m_estate->status())
+			                     : m_estate->status();
+		else if (!m_device_note.isEmpty())
+			said = m_device_note;
+		else if (asked.startsWith(tr("Settings") + QStringLiteral(": ")) && m_keep_said_of.contains(d->machine)
+		         && !m_estate->asking())
+			said = m_keep_said_of.value(d->machine);
+		else if (!asked.isEmpty())
+			said = asked;
+		else if (d->lost)
+			said = d->placed ? tr("%1 is marked as lost, so this device asks it no more: this is where it was last. It can "
+			                      "still be made to ring.")
+			                           .arg(name)
+			                 : tr("%1 is marked as lost, so this device asks it no more, and no position of it is held here. It "
+			                      "can still be made to ring.")
+			                           .arg(name);
+		else if (d->keeps != 1)
+			said = d->placed ? tr("%1 does not keep its position now: this is where it was last. More... lets it.").arg(name)
+			                 : tr("%1 does not keep its position, so it cannot say where it is. More... lets it: only your own "
+			                      "devices can ask it, and whom you share your position with.")
+			                           .arg(name);
+	}
+	m_device_said->setText(said);
+	m_device_said->setVisible(!said.isEmpty());
+	m_device_map->setEnabled(d && d->placed);
+	m_device_ring->setText(m_estate->rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	m_device_ring->setEnabled(d && !m_estate->asking());
+	m_device_more->setEnabled(d != nullptr);
+}
+
+/* WHAT MAY BE DONE WITH THE ONE CHOSEN, in the menu's order; the two buttons' are in it too. */
+QStringList fzn_location_view::device_actions() const
+{
+	const device *const d = the_device();
+	QStringList words;
+
+	if (!d)
+		return words;
+	if (d->placed)
+		words << tr("Show on a map");
+	words << (m_estate->rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	/* NOTHING IS TOLD ONE MARKED LOST: it hears no setting set here. */
+	if (!d->lost)
+		words << (d->keeps == 1 ? tr("Let it keep its position no more") : tr("Let it keep its position"));
+	words << (d->lost ? tr("It was found") : tr("Lost or stolen..."));
+	return words;
+}
+
+void fzn_location_view::open_device_menu(const QPoint &at)
+{
+	QMenu menu(this);
+
+	for (const QString &words : device_actions()) {
+		QAction *const a = menu.addAction(words);
+
+		if (m_estate->asking() && words != tr("Show on a map"))
+			a->setEnabled(false);
+	}
+	QAction *const picked = fzn_menu_exec(&menu, m_device_table, at);
+	/* THE LIST READ AGAIN MEANWHILE may hold it no more. */
+	if (!picked || !the_device())
+		return;
+	const QString words = picked->text();
+	m_estate->choose(m_device);
+	if (words == tr("Show on a map")) {
+		(void)device_on_map();
+	} else if (words == tr("Make it ring") || words == tr("Stop it ringing")) {
+		(void)ring_device(words == tr("Make it ring"));
+	} else if (words == tr("Let it keep its position") || words == tr("Let it keep its position no more")) {
+		(void)keep_device(words == tr("Let it keep its position"));
+	} else if (words == tr("It was found")) {
+		m_device_note.clear();
+		(void)m_estate->mark_found();
+	} else {
+		/* THE ESTATE'S OWN QUESTION, since when: said here while it stands open, with what it ends
+		 * for somebody who is looking for it. */
+		m_device_note.clear();
+		m_lost_open = true;
+		m_estate->ask_lost_at(m_device_table, at);
+		m_lost_open = false;
+		if (!m_estate->asking())
+			m_device_note = m_estate->status();
+		say_device();
+	}
+}
+
+QString fzn_location_view::chosen_device() const { return the_device() ? m_device : QString(); }
+
+void fzn_location_view::show_device(const QString &machine_or_peer)
+{
+	m_device_wanted = machine_or_peer.toLower();
+	if (m_devices.isEmpty())
+		(void)refresh();
+	fill_devices();
+}
+
+bool fzn_location_view::device_on_map()
+{
+	const device *const d = the_device();
+
+	if (!d || !d->placed)
+		return false;
+	const QUrl url = fzn_map_link(d->at.lat_e7, d->at.lon_e7, d->name);
+	if (m_open_map ? m_open_map(url) : QDesktopServices::openUrl(url))
+		return true;
+	m_device_note = tr("Nothing here opens a map.");
+	say_device();
+	return false;
+}
+
+bool fzn_location_view::ring_device(bool on)
+{
+	if (!the_device())
+		return false;
+	m_device_note.clear();
+	m_estate->choose(m_device);
+	return m_estate->ring(on);
+}
+
+bool fzn_location_view::keep_device(bool on)
+{
+	const device *const d = the_device();
+
+	if (!d || d->lost)
+		return false;
+	const QString name = d->name.isEmpty() ? tr("It") : d->name;
+	m_device_note.clear();
+	/* WHAT IT DOES, said where it is asked for. */
+	m_keep_said_of.insert(d->machine,
+	                      on ? tr("%1 keeps its position once it hears of this. Your own devices can ask it where it is, and "
+	                              "whom you share your position with. On a phone, its program must be allowed its location there.")
+	                                      .arg(name)
+	                         : tr("%1 keeps its position no more once it hears of this. What is held here stays as long as "
+	                              "positions are kept here.")
+	                                      .arg(name));
+	m_estate->choose(m_device);
+	return m_estate->set_setting(QStringLiteral("location/enabled"), on ? QStringLiteral("on") : QStringLiteral("off"));
+}
+
+/* `by_hand` where a person asked it: only then is a refusal said over what stands there. */
+bool fzn_location_view::ask_devices(bool by_hand)
+{
+	if (m_devices.isEmpty())
+		return false;
+	m_devices_asked = now();
+	if (fzn_rpc_location_fetch_own(&m_rpc->c) != FZN_RPC_OK) {
+		if (!by_hand)
+			return false;
+		m_device_note = tr("Your devices were not asked where they are: %1").arg(failed_words(m_rpc));
+		say_device();
+		return false;
+	}
+	m_device_waits = 3;
+	m_device_again->start(2000);
+	return true;
+}
+
+bool fzn_location_view::choose_follow_own(bool on)
+{
+	/* OFF IS WRITTEN, as each choice here (sec 2117). */
+	const bool done = set_choice("location.follow-own", on ? QStringLiteral("on") : QStringLiteral("off"));
+
+	if (done)
+		m_device_note = on ? tr("This device asks your devices that keep their position where they are every 5 minutes, and "
+		                        "keeps what they answer as long as positions are kept here.")
+		                   : tr("This device asks your devices where they are only while you look here.");
+	read_follow_own();
+	say_device();
+	return done;
+}
+
+void fzn_location_view::read_follow_own()
+{
+	fzn_rpc_config_get_resp_t got;
+
+	m_follow_read = true;
+	memset(&got, 0, sizeof got);
+	const bool on = fzn_rpc_config_get(&m_rpc->c, "location.follow-own", 19, &got) == FZN_RPC_OK && got.value_len == 2
+	                && !memcmp(got.value, "on", 2);
+	m_follow_own->setChecked(on);
+	m_follow_note->setVisible(!on);
+}
+
+bool fzn_location_view::follows_own() const { return m_follow_own->isChecked(); }
+QString fzn_location_view::device_said() const { return m_device_said->text(); }
+bool fzn_location_view::devices_busy() const { return m_estate->busy(); }
+
+QStringList fzn_location_view::devices() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_device_table->rowCount(); i++) {
+		QStringList cells;
+		for (int k = 0; k < COL_PHONE; k++)
+			cells << m_device_table->item(i, k)->text();
+		out << cells.join(QStringLiteral(" | "));
+	}
+	return out;
 }
 
 QString fzn_location_view::own() const { return m_own->text(); }

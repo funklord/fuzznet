@@ -307,6 +307,8 @@ registry node {
 		"the precision location/share-new grants: 0 exact to 3 the coarsest";
 	"location/follow" : flag [default = "off", scope = estate | host, safe = lower]
 		"fetch the position of each contact whose position this host holds every 30 s, not only when asked";
+	"location/follow-own" : flag [default = "off", scope = host, safe = lower]
+		"ask those of this user's own devices that keep their position for it every 5 minutes, so that where one was last is held here once it no longer answers";
 	"log/level" : log_level [min_size = 1, max_size = 8, scope = host]
 		"the least severe level this host's log file keeps, critical to trace; unset, `--log-level`'s, info by default";
 	"log/segment" : count [min = 4096, max = 1099511627776, unit = "bytes", scope = host, display = advanced]

@@ -14,6 +14,7 @@
 #include "shot.h"
 #include "font_scale.h"
 #include "../compass_rose.h"
+#include "../menu_exec.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -22,6 +23,7 @@
 #include <QHash>
 #include <QHeaderView>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QTableWidget>
 
 #include <stdio.h>
@@ -71,11 +73,94 @@ static size_t rules_listed(const QStringList &rules, char *reply, size_t cap)
 static QHash<QString, QString> loc_cells;
 static QString loc_said;
 
+/* ONE'S OWN DEVICES, sec 2190: this one, a phone that keeps its position and its app that does,
+ * later, a tablet that does not, a laptop that does and has given none -- or one, the phone placed
+ * nowhere -- and a server that says nothing. A phone marked lost, how the one asked rings, and what was last told a device. */
+#define PHONE "dd01000000000000000000000000000000000000000000000000000000000001"
+#define PHONE_APP "dd02000000000000000000000000000000000000000000000000000000000002"
+#define TABLET "dd03000000000000000000000000000000000000000000000000000000000003"
+#define LAPTOP "dd04000000000000000000000000000000000000000000000000000000000004"
+#define SERVER "dd05000000000000000000000000000000000000000000000000000000000005"
+#define PHONE_M "1111111111111111"
+#define TABLET_M "2222222222222222"
+#define LAPTOP_M "3333333333333333"
+#define SERVER_M "4444444444444444"
+static int devices_on, phone_lost, phone_placed = 1, keep_refused, own_asks, own_ask_refused;
+static const char *ring_state = "asking,0,-,-,-,0";
+static char told_device[200];
+
+static size_t devices(const char *line, char *reply, size_t cap)
+{
+	static const struct {
+		const char *key, *name, *keeps;
+	} each[] = { { PHONE, "phone", "on" },
+		     { PHONE_APP, "", "" },
+		     { TABLET, "tablet", "off" },
+		     { LAPTOP, "laptop", "on" },
+		     { SERVER, "", "" } };
+
+	if (!devices_on)
+		return (size_t)snprintf(reply, cap, !strncmp(line, "list ", 5) ? "ok 0 0\n" : "ok absent\n");
+	if (!strcmp(line, "list sibling 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 5 0 " PHONE ",-,paired,9,phone " PHONE_APP ",-,paired,9,- " TABLET ",-,paired,9,tablet " LAPTOP
+		                        ",-,paired,9,laptop " SERVER ",-,paired,9,-\n");
+	if (!strcmp(line, "list machine"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 6 0000000000000000," ME " " PHONE_M "," PHONE " " PHONE_M "," PHONE_APP " " TABLET_M "," TABLET
+		                        " " LAPTOP_M "," LAPTOP " " SERVER_M "," SERVER "\n");
+	if (!strcmp(line, "list lost 0"))
+		return (size_t)snprintf(reply, cap, phone_lost ? "ok 0 1 0 " PHONE ",1700000000,none\n" : "ok 0 0 0\n");
+	if (!strcmp(line, "list ring 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 there," PHONE ",%s,phone\n", ring_state);
+	for (const auto &d : each) {
+		char name[128], keeps[128];
+
+		snprintf(name, sizeof name, "get setting host=%s host/name", d.key);
+		snprintf(keeps, sizeof keeps, "get setting host=%s location/enabled", d.key);
+		if (!strcmp(line, name) && d.name[0])
+			return (size_t)snprintf(reply, cap, "ok host %s\n", d.name);
+		if (!strcmp(line, keeps) && d.keeps[0])
+			return (size_t)snprintf(reply, cap, "ok host %s\n", d.keeps);
+	}
+	if (!strcmp(line, "get setting host=" PHONE_APP " host/program"))
+		return (size_t)snprintf(reply, cap, "ok host fuzzypickles\n");
+	return (size_t)snprintf(reply, cap, !strncmp(line, "list ", 5) ? "ok 0 0\n" : "ok absent\n");
+}
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (!strcmp(line, "list sibling 0") || !strcmp(line, "list machine") || !strcmp(line, "list lost 0") || !strcmp(line, "list ring 0")
+	    || !strcmp(line, "list root") || !strcmp(line, "list alarm 0") || !strcmp(line, "get trusted-k")
+	    || !strncmp(line, "get setting host=", 17) || !strncmp(line, "get hostup ", 11))
+		return devices(line, reply, cap);
+	if (!strncmp(line, "add ring ", 9) || !strncmp(line, "remove ring ", 12) || !strncmp(line, "set setting host=", 17)
+	    || !strncmp(line, "add lost machine ", 17) || !strncmp(line, "remove lost machine ", 20)) {
+		snprintf(told_device, sizeof told_device, "%s", line);
+		if (strstr(line, " lost machine "))
+			phone_lost = line[0] == 'a';
+		if (!strncmp(line, "set setting", 11) && keep_refused)
+			return (size_t)snprintf(reply, cap, "denied that host lets no other set this\n");
+		if (!strncmp(line, "add ring ", 9))
+			return (size_t)snprintf(reply, cap, "ok there," PHONE ",%s,phone\n", ring_state);
+		return (size_t)snprintf(reply, cap, strstr(line, " lost machine ") ? "ok 1 0 0 4 -\n" : line[0] == 'r' ? "ok 1\n" : "ok\n");
+	}
+	if (!strcmp(line, "fetch stream location")) {
+		own_asks++;
+		return (size_t)snprintf(reply, cap, own_ask_refused ? "error too many are asked for already\n" : "ok\n");
+	}
+	if (devices_on && !strcmp(line, "list location 0"))
+		return (size_t)snprintf(reply, cap,
+		                        phone_placed ? "ok 4 0 aaaa000000000000,9,0,59.3300000,18.0600000,1700003590,-,-,5,5,-,0,- "
+		                                       "dd01000000000000,3,0,59.1000000,18.0600000,1700000000,-,-,8,8,-,0,- "
+		                                       "dd02000000000000,4,0,59.3400000,18.0600000,1700003420,-,-,20,20,-,0,- "
+		                                       "c0c0000000000000,4,0,59.3400000,18.0600000,1700003540,-,-,10,10,-,0,bob\n"
+		                                     : "ok 3 0 aaaa000000000000,9,0,59.3300000,18.0600000,1700003590,-,-,5,5,-,0,- "
+		                                       "dd04000000000000,1,0,59.3400000,18.0600000,1700003420,-,-,20,20,-,0,- "
+		                                       "c0c0000000000000,4,0,59.3400000,18.0600000,1700003540,-,-,10,10,-,0,bob\n");
 	{
 		char key[48];
 
@@ -558,6 +643,172 @@ int main(int argc, char **argv)
 		      "while following, dan was said not to be asked");
 		loc_cells = cells;
 		dan_shares = shared;
+	}
+	/* ONE'S OWN DEVICES ON THE MAP, sec 2190. */
+	{
+		CHECK(v.devices().isEmpty(), "a person with one device was shown a list of others");
+		const QHash<QString, QString> cells = loc_cells;
+
+		loc_cells.clear();
+		devices_on = 1;
+		own_asks = 0;
+		const auto settle = [&app](const fzn_location_view &of) {
+			QElapsedTimer waited;
+
+			waited.start();
+			do
+				app.processEvents(QEventLoop::AllEvents, 20);
+			while (of.devices_busy() && waited.elapsed() < 5000);
+			return !of.devices_busy();
+		};
+		fzn_location_view d(node, nullptr);
+		QUrl opened;
+		d.set_now(NOW);
+		d.set_map_opener([&opened](const QUrl &url) {
+			opened = url;
+			return true;
+		});
+		CHECK(d.refresh() && settle(d) && !own_asks, "the own devices were not read, or asked with nobody looking");
+		const QStringList is = d.devices();
+		CHECK(is.size() == 4 && is.value(0).startsWith("phone | 59.34000, 18.06000 | within 20 m | 3 min ago | 1.1 km N"),
+		      qPrintable("the phone's newest position, of either program of it, is not first: " + is.join(" / ")));
+		CHECK(is.value(1).startsWith("laptop | none has come yet |") && is.value(2).startsWith("tablet | it does not keep its position |")
+		              && is.value(3).startsWith("no name, 44444444 | it does not say that it keeps its position |"),
+		      qPrintable("why no position is held was not said, or this device was listed: " + is.join(" / ")));
+		CHECK(d.rows().size() == 3 && d.chosen() == "bob", "the devices came among the people");
+		CHECK(d.chosen_device() == PHONE_M && d.device_said().isEmpty(), "the first device was not the one chosen, quietly");
+		CHECK(d.rose()->said().startsWith("bob "), "a device chosen by nobody took the rose from the person");
+		CHECK(d.device_on_map() && opened.toString().contains("mlat=59.3400000&mlon=18.0600000"), "the phone was not shown on the map");
+		/* FROM THE LIST OF DEVICES, by a peer's key or the machine. */
+		d.show_device(TABLET);
+		CHECK(d.chosen_device() == TABLET_M && d.device_said().startsWith("tablet does not keep its position, so it cannot say where it is.")
+		              && d.device_said().contains("only your own devices can ask it"),
+		      qPrintable("one that keeps no position was not said to, or what letting it does: " + d.device_said()));
+		CHECK(d.rose()->said() == "No one to point at." && !d.device_on_map(), "a device nobody can place was pointed at");
+		d.show_device(PHONE_M);
+		CHECK(d.rose()->said().startsWith("phone is at 0 degrees"), "the rose does not point at the device chosen");
+
+		/* LOOKED AT, they are asked: once in half a minute, and quietly where that fails. */
+		own_ask_refused = 1;
+		d.show();
+		CHECK(d.refresh() && settle(d) && own_asks == 1 && d.device_said().isEmpty(), "looked at, the devices were not asked, or a failure was said");
+		own_ask_refused = 0;
+		CHECK(d.refresh() && settle(d) && own_asks == 1, "they were asked again at once");
+		d.set_now(NOW + 40u);
+		CHECK(d.refresh() && settle(d) && own_asks == 2, "looked at still, they were not asked again");
+		CHECK(d.devices().value(1).startsWith("laptop | asked; waiting for its answer"), "one asked was not said to be waited for");
+		own_ask_refused = 1;
+		CHECK(!d.ask_devices() && d.device_said().startsWith("Your devices were not asked where they are:"), "a person's own ask failed unsaid");
+		own_ask_refused = 0;
+		d.set_now(NOW);
+		d.hide();
+
+		/* MADE TO RING, and stopped, by its button. */
+		QPushButton *rings = nullptr;
+		for (QPushButton *b : d.findChildren<QPushButton *>())
+			if (b->text() == "Make it ring" && b->parentWidget() != nullptr)
+				rings = b;
+		ring_state = "rings,100,-,-,-,0";
+		if (rings)
+			rings->click();
+		CHECK(rings && settle(d) && !strcmp(told_device, "add ring " PHONE) && d.device_said().contains("It rings."),
+		      qPrintable("the phone was not made to ring, or that not said: " + d.device_said()));
+		CHECK(rings && rings->text() == "Stop it ringing" && d.device_actions().contains("Stop it ringing"), "one that rings is not offered to be stopped");
+		ring_state = "ended,0,-,-,-,0"; /* or the node says that it rings on */
+		CHECK(d.ring_device(false) && settle(d) && !strcmp(told_device, "remove ring " PHONE), "it was not told to stop");
+		{
+			/* HOW IT STANDS is read each second and a half. */
+			QElapsedTimer waited;
+
+			waited.start();
+			while (!d.device_actions().contains("Make it ring") && waited.elapsed() < 8000)
+				app.processEvents(QEventLoop::AllEvents, 20);
+			CHECK(d.device_actions().contains("Make it ring") && rings && rings->text() == "Make it ring"
+			              && d.device_said().contains("Somebody ended it"),
+			      "that it rings no more was not read, or not shown");
+		}
+
+		/* LET KEEP ITS POSITION, saying what that does; refused, why. */
+		QString pick;
+		QStringList offered;
+		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions()) {
+				offered << a->text();
+				if (a->text() == pick || (pick == "Lost or stolen..." && a->text() == "Lost just now: keep what it did"))
+					return a;
+			}
+			return nullptr;
+		});
+		QPushButton *more = nullptr;
+		for (QPushButton *b : d.findChildren<QPushButton *>())
+			if (b->text() == "More...")
+				more = b;
+		d.show_device(TABLET);
+		pick = "Let it keep its position";
+		if (more)
+			more->click();
+		CHECK(more && settle(d) && !strcmp(told_device, "set setting host=" TABLET " location/enabled on")
+		              && d.device_said().startsWith("tablet keeps its position once it hears of this."),
+		      qPrintable("the tablet was not let keep its position, or what that does not said: " + d.device_said()));
+		CHECK(!offered.contains("Show on a map") && offered.contains("Make it ring"), "the menu offers what cannot be done");
+		keep_refused = 1;
+		CHECK(d.keep_device(true) && settle(d) && d.device_said().contains("lets no other set this") && !d.device_said().contains("keeps its position once"),
+		      qPrintable("a refusal was said as done: " + d.device_said()));
+		keep_refused = 0;
+		d.show_device(PHONE);
+		CHECK(d.device_actions().contains("Let it keep its position no more") && d.keep_device(false) && settle(d)
+		              && strstr(told_device, " location/enabled off"),
+		      "off was not written there");
+
+		/* MARKED LOST, by the estate's own question: what that ends for it is said. */
+		offered.clear();
+		pick = "Lost or stolen...";
+		if (more)
+			more->click();
+		CHECK(settle(d) && phone_lost && offered.contains("Lost just now: keep what it did"),
+		      "marking it lost did not ask since when");
+		(void)d.refresh();
+		settle(d);
+		CHECK(d.devices().value(0).startsWith("phone, marked as lost | 59.34000") && !d.device_actions().filter("keep its position").size()
+		              && d.device_actions().contains("It was found") && d.device_actions().contains("Make it ring"),
+		      qPrintable("one marked lost is not first, or is told what it cannot hear: " + d.device_actions().join(", ")));
+		fzn_location_view e(node, nullptr);
+		e.set_now(NOW);
+		CHECK(e.refresh() && settle(e) && e.device_said().startsWith("phone is marked as lost, so this device asks it no more: this is where it was last."),
+		      qPrintable("what marking it lost ends was not said: " + e.device_said()));
+		phone_placed = 0;
+		CHECK(e.refresh() && settle(e) && e.devices().value(0).startsWith("phone, marked as lost | not known here |")
+		              && e.device_said().contains("no position of it is held here"),
+		      "one lost and never placed was not said so");
+		phone_placed = 1;
+		pick = "It was found";
+		if (more)
+			more->click();
+		CHECK(settle(d) && !phone_lost, "it was not found again");
+		fzn_menu_set_exec(nullptr);
+
+		/* ASKED EVERY FIVE MINUTES, where this person turns it on: off by default and said why. */
+		loc_said.clear();
+		CHECK(!d.follows_own() && d.choose_follow_own(true) && loc_said == "set setting host location/follow-own on; " && d.follows_own()
+		              && d.device_said().contains("every 5 minutes"),
+		      "asking them on was not turned on for this device");
+		loc_said.clear();
+		CHECK(d.choose_follow_own(false) && loc_said == "set setting host location/follow-own off; " && !d.follows_own(), "off was not written");
+		/* A LIMIT SET, none held may have been one too old. */
+		host_rules = QStringList{ "prune streams text=location age 1d" };
+		CHECK(d.refresh() && settle(d) && d.devices().value(1).startsWith("laptop | none has come, or it was older than a day"), "too old was not said as one reason");
+		host_rules.clear();
+		(void)d.refresh();
+
+		CHECK(d.minimumSizeHint().width() <= 320, "the devices made the view wider than 320 px");
+		QStringList wide;
+		CHECK(fzn_test_width_at_scale(&d, 1.5, 412, &wide) <= 412, qPrintable("with devices, at font scale 1.5 it is wider than 412 px: " + wide.join(", ")));
+		(void)d.refresh();
+		settle(d);
+		d.show_device(TABLET);
+		fzn_test_shot(&d, "location_view_devices");
+		devices_on = 0;
+		loc_cells = cells;
 	}
 	fzn_test_shot(&v, "location_view");
 	if (failures) {

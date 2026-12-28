@@ -15630,10 +15630,28 @@ struct latest_answer {
 	fzn_rpc_t *c;
 	fzn_rpc_location_latest_t **out;
 	size_t *room, *count;
+	fzn_rpc_location_own_t **own; /* sec 2190; NULL where they are not asked for */
+	size_t *own_room, *own_count;
 	int bad, status_seen, no_room;
 	fzn_status_t code;
 	char why[FZN_STATUS_WHY_MAX + 1];
 };
+
+/* A ROW'S FIX. */
+static void latest_fix(situ_view_t b, fzn_rpc_location_show_entry_t *f) {
+	f->seq = fzn_streams_local_location_row_seq_get(b);
+	f->lat_e7 = fzn_streams_local_location_row_lat_e7_get(b);
+	f->lon_e7 = fzn_streams_local_location_row_lon_e7_get(b);
+	f->utc_s = fzn_streams_local_location_row_utc_s_get(b);
+	f->has_alt = fzn_streams_local_location_row_has_alt_get(b);
+	f->alt_m = f->has_alt ? fzn_streams_local_location_row_alt_m_get(b) : 0;
+	f->has_bearing = fzn_streams_local_location_row_has_bearing_get(b);
+	f->bearing_deg = fzn_streams_local_location_row_bearing_get(b);
+	f->acc_e_m = fzn_streams_local_location_row_acc_e_m_get(b);
+	f->acc_n_m = fzn_streams_local_location_row_acc_n_m_get(b);
+	f->acc_v_m = fzn_streams_local_location_row_acc_v_m_get(b);
+	f->is_coarse = fzn_streams_local_location_row_coarse_get(b);
+}
 
 static void latest_each(void *ctx, const uint8_t *msg, size_t len) {
 	struct latest_answer *a = ctx;
@@ -15660,7 +15678,18 @@ static void latest_each(void *ctx, const uint8_t *msg, size_t len) {
 		return;
 	}
 	const size_t name_len = fzn_streams_local_location_row_whose_len(b);
-	if (!name_len || name_len > FZN_RPC_PEER_NAME_MAX) return;
+	if (name_len > FZN_RPC_PEER_NAME_MAX || (!name_len && !a->own)) return;
+	if (!name_len) {
+		if (room_for(a->c, (void **)a->own, a->own_room, *a->own_count + 1, sizeof **a->own) != FZN_RPC_OK) {
+			a->no_room = 1;
+			return;
+		}
+		fzn_rpc_location_own_t *o = &(*a->own)[(*a->own_count)++];
+		memset(o, 0, sizeof *o);
+		fzn_hex_encode(fzn_streams_local_location_row_host_ptr(b), 32, o->host);
+		latest_fix(b, &o->fix);
+		return;
+	}
 	if (room_for(a->c, (void **)a->out, a->room, *a->count + 1, sizeof **a->out) != FZN_RPC_OK) {
 		a->no_room = 1;
 		return;
@@ -15669,18 +15698,7 @@ static void latest_each(void *ctx, const uint8_t *msg, size_t len) {
 	memset(l, 0, sizeof *l);
 	memcpy(l->name, fzn_streams_local_location_row_whose_ptr(b), name_len);
 	l->name[name_len] = '\0';
-	l->fix.seq = fzn_streams_local_location_row_seq_get(b);
-	l->fix.lat_e7 = fzn_streams_local_location_row_lat_e7_get(b);
-	l->fix.lon_e7 = fzn_streams_local_location_row_lon_e7_get(b);
-	l->fix.utc_s = fzn_streams_local_location_row_utc_s_get(b);
-	l->fix.has_alt = fzn_streams_local_location_row_has_alt_get(b);
-	l->fix.alt_m = l->fix.has_alt ? fzn_streams_local_location_row_alt_m_get(b) : 0;
-	l->fix.has_bearing = fzn_streams_local_location_row_has_bearing_get(b);
-	l->fix.bearing_deg = fzn_streams_local_location_row_bearing_get(b);
-	l->fix.acc_e_m = fzn_streams_local_location_row_acc_e_m_get(b);
-	l->fix.acc_n_m = fzn_streams_local_location_row_acc_n_m_get(b);
-	l->fix.acc_v_m = fzn_streams_local_location_row_acc_v_m_get(b);
-	l->fix.is_coarse = fzn_streams_local_location_row_coarse_get(b);
+	latest_fix(b, &l->fix);
 }
 
 /* ONE ENTRY A CONTACT, newest first by name, as both forms leave them. */
@@ -15692,25 +15710,47 @@ static void location_latest_keep_newest(fzn_rpc_location_latest_t *v, size_t *co
 	*count = kept;
 }
 
-static int location_latest_text(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room,
-                                size_t *count);
+static int location_own_cmp(const void *a, const void *b) {
+	const fzn_rpc_location_own_t *x = a, *y = b;
+	const int d = strcmp(x->host, y->host);
+	if (d) return d;
+	return (x->fix.utc_s < y->fix.utc_s) - (x->fix.utc_s > y->fix.utc_s);
+}
+
+/* AND ONE A HOST of this user's own, the same (sec 2190). */
+static void location_own_keep_newest(fzn_rpc_location_own_t *v, size_t *count) {
+	if (*count) qsort(v, *count, sizeof *v, location_own_cmp);
+	size_t kept = 0;
+	for (size_t i = 0; i < *count; i++)
+		if (!kept || strcmp(v[kept - 1].host, v[i].host) != 0) v[kept++] = v[i];
+	*count = kept;
+}
+
+static int location_latest_text(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room, size_t *count,
+                                fzn_rpc_location_own_t **own, size_t *own_room, size_t *own_count);
 
 int fzn_rpc_location_latest(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room,
                              size_t *count) {
+	return fzn_rpc_location_held(c, out, room, count, NULL, NULL, NULL);
+}
+
+int fzn_rpc_location_held(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room, size_t *count,
+                          fzn_rpc_location_own_t **own, size_t *own_room, size_t *own_count) {
 	static const uint8_t ask[] = { FZN_CMD_STREAMS, FZN_STREAMS_LOCAL_OP_LOCATION };
 	struct latest_answer a;
 	int text = 0;
 	*count = 0;
+	if (own) *own_count = 0;
 	memset(&a, 0, sizeof a);
 	a.c = c;
 	a.out = out;
 	a.room = room;
 	a.count = count;
+	a.own = own;
+	a.own_room = own_room;
+	a.own_count = own_count;
 	const int rc = fzn_rpc_binary(c, ask, sizeof ask, latest_each, &a, &text);
-	if (text) {
-		*count = 0;
-		return location_latest_text(c, out, room, count);
-	}
+	if (text) return location_latest_text(c, out, room, count, own, own_room, own_count);
 	if (rc != FZN_RPC_OK) return rc;
 	if (a.no_room) return c->error_code ? c->error_code : FZN_RPC_ERR_STORAGE_IO;
 	if (a.bad || !a.status_seen) return unreadable(c); /* the positions cut short */
@@ -15718,12 +15758,14 @@ int fzn_rpc_location_latest(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	if (*out) location_latest_keep_newest(*out, count);
+	if (own && *own) location_own_keep_newest(*own, own_count);
 	return FZN_RPC_OK;
 }
 
-static int location_latest_text(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room,
-                                size_t *count) {
+static int location_latest_text(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, size_t *room, size_t *count,
+                                fzn_rpc_location_own_t **own, size_t *own_room, size_t *own_count) {
 	*count = 0;
+	if (own) *own_count = 0;
 	size_t from = 0;
 	/* Bounded by TOTAL, and by a page count no listing of sixteen fixes a
 	 * host reaches, so a node answering pages that never end cannot hold
@@ -15747,11 +15789,22 @@ static int location_latest_text(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, s
 			size_t at = w_len;
 			while (at && w[at - 1] != ',') at--;
 			const size_t name_len = w_len - at;
-			if (!at || !name_len || name_len > FZN_RPC_PEER_NAME_MAX || (name_len == 1 && w[at] == '-'))
+			const int mine = name_len == 1 && w[at] == '-';
+			if (!at || !name_len || name_len > FZN_RPC_PEER_NAME_MAX || (mine && !own))
 				continue;
 			const char *host;
 			fzn_rpc_location_show_entry_t e;
 			if (node_location_row(w, w_len, &host, &e) != 0) return unreadable(c);
+			if (mine) {
+				rc = room_for(c, (void **)own, own_room, *own_count + 1, sizeof **own);
+				if (rc != FZN_RPC_OK) return rc;
+				fzn_rpc_location_own_t *o = &(*own)[(*own_count)++];
+				memset(o, 0, sizeof *o);
+				for (size_t k = 0; k < 16; k++)
+					o->host[k] = (char)(host[k] >= 'A' && host[k] <= 'F' ? host[k] - 'A' + 'a' : host[k]);
+				o->fix = e;
+				continue;
+			}
 			rc = room_for(c, (void **)out, room, *count + 1, sizeof **out);
 			if (rc != FZN_RPC_OK) return rc;
 			fzn_rpc_location_latest_t *l = &(*out)[(*count)++];
@@ -15763,6 +15816,7 @@ static int location_latest_text(fzn_rpc_t *c, fzn_rpc_location_latest_t **out, s
 		if (!rows || from >= total) break;
 	}
 	if (*out) location_latest_keep_newest(*out, count);
+	if (own && *own) location_own_keep_newest(*own, own_count);
 	return FZN_RPC_OK;
 }
 
@@ -15794,6 +15848,14 @@ int fzn_rpc_location_fetch(fzn_rpc_t *c, const char *target, size_t target_len) 
 	int text = 0;
 	const int rc = rest_change(c, req, n, &text);
 	return text ? node_location_fetch(c, target, target_len) : rc;
+}
+
+int fzn_rpc_location_fetch_own(fzn_rpc_t *c) {
+	static const uint8_t ask[] = { FZN_CMD_STREAMS, FZN_STREAMS_LOCAL_OP_FETCH_OWN };
+	int text = 0;
+	const int rc = rest_change(c, ask, sizeof ask, &text);
+	/* A NODE OF BEFORE has the verb and not the message: rest_change says so. */
+	return text ? node_ack(c, "fetch", "stream location", 15) : rc;
 }
 
 /* node_degrees' inverse: 1e-7 degrees out as the seven places fuzznetd's

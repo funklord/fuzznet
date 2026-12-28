@@ -77,11 +77,26 @@ static int machine_own;
 /* THE PHONE IN CHARGE AS A FALLBACK, sec 1939: 1 so, 2 refusing to be. */
 static int fallback, fallback_waits;
 
+/* A HOST MADE TO RING, sec 2190: how the phone's stands, and an ask refused. */
+static const char *ring_state = "asking,0,-,-,-,0";
+static int ring_refused;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (!strcmp(line, "add ring " PHONE)) {
+		snprintf(last, sizeof last, "%s", line);
+		return ring_refused ? (size_t)snprintf(reply, cap, "error too many are asked at once\n")
+		                    : (size_t)snprintf(reply, cap, "ok there," PHONE ",%s,phone\n", ring_state);
+	}
+	if (!strcmp(line, "remove ring " PHONE)) {
+		snprintf(last, sizeof last, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok 1\n");
+	}
+	if (!strcmp(line, "list ring 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 2 0 here," PHONE ",told,100,-,-,-,0,phone there," PHONE ",%s,phone\n", ring_state);
 	/* ADMIN, sec 1157: the phone granted, the grants listed, a chain kept. */
 	if (!strcmp(line, "grant admin " PHONE)) {
 		granted = 1;
@@ -404,6 +419,37 @@ int main(int argc, char **argv)
 	CHECK(!v.set_address() && !last[0] && v.status().contains("HOST:PORT"), "an address with a space was asked");
 	v.set_address_text("   ");
 	CHECK(!v.set_address() && !last[0] && v.status().contains("HOST:PORT"), "no address was asked");
+
+	/* MADE TO RING so that it is found, sec 2190: the one chosen, and what comes of it said. */
+	{
+		QPushButton *ring = nullptr;
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Make it ring")
+				ring = b;
+		v.select(0);
+		if (ring)
+			ring->click();
+		CHECK(ring && !strcmp(last, "add ring " PHONE) && v.status() == "phone: Not reached yet. It is asked again for some minutes."
+		              && ring->text() == "Stop it ringing",
+		      qPrintable("the host chosen was not made to ring: " + v.status()));
+		v.select(1);
+		CHECK(ring && ring->text() == "Make it ring" && !v.rings(), "another host was offered to be stopped");
+		v.select(0);
+		ring_state = "rings,100,-,-,-,0";
+		v.read_rings();
+		CHECK(v.status() == "phone: It rings." && v.rings(), qPrintable("that it rings was not said: " + v.status()));
+		ring_state = "ended,0,-,-,-,0";
+		v.read_rings();
+		CHECK(v.status() == "phone: Somebody ended it at the device." && !v.rings() && ring && ring->text() == "Make it ring",
+		      qPrintable("that it ended was not said, or it is offered to be stopped: " + v.status()));
+		ring_state = "asking,0,-,-,-,0";
+		CHECK(v.ring(true) && v.ring(false) && !strcmp(last, "remove ring " PHONE) && v.status() == "phone: It is told to ring no more."
+		              && !v.rings(),
+		      "it was not told to stop");
+		ring_refused = 1;
+		CHECK(!v.ring(true) && v.status().startsWith("phone was not asked to ring:") && !v.rings(), "a refusal was said as asked");
+		ring_refused = 0;
+	}
 
 	/* OVER SSH, sec 1893: set for the chosen host by its key, no option to ssh asked, and
 	 * ended by an empty field. */

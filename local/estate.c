@@ -42,6 +42,7 @@ static fzn_rpc_estate_row_t *row_at(struct gather *g)
 	if (r) {
 		memset(r, 0, sizeof *r);
 		r->heard_s = -1;
+		r->keeps_place = -1;
 	}
 	return r;
 }
@@ -157,6 +158,8 @@ int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, si
 		}
 		setting_of(c, r->peer, "host/wake", value, sizeof value);
 		r->wakeable = value[0] != '\0';
+		setting_of(c, r->peer, "location/enabled", value, sizeof value);
+		r->keeps_place = !strcmp(value, "on") || !strcmp(value, "1") ? 1 : value[0] ? 0 : -1;
 		memcpy(k16, r->peer, 16);
 		k16[16] = '\0';
 		memset(&st, 0, sizeof st);
@@ -295,6 +298,7 @@ int fzn_rpc_estate_row_read(const char *line, size_t len, fzn_rpc_estate_row_t *
 	size_t i;
 
 	memset(r, 0, sizeof *r);
+	r->keeps_place = -1; /* no line says it */
 	if (!word(&at, end, &w, &w_len) || !hex_in(w, w_len, 64, r->peer) || !word(&at, end, &w, &w_len)
 	    || !((w_len == 1 && w[0] == '-') || hex_in(w, w_len, 16, r->machine))
 	    || !word(&at, end, &w, &w_len) || !text_in(w, w_len, r->name, sizeof r->name)

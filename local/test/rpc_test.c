@@ -3919,6 +3919,42 @@ static void test_positions_in_binary(void)
 	              && out[0].fix.acc_e_m == 5u && out[0].fix.acc_n_m == 9u && out[0].fix.acc_v_m == 19u
 	              && held.asked[0][0] == 0x0e && held.asked[0][1] == 0x80,
 	      "the positions were not read in binary, newest of a contact's kept, own hosts passed over");
+	{
+		/* AND THE OWN HOSTS' BESIDE THEM where asked for, sec 2190: the newest of each. */
+		static struct bscript both, fetched;
+		fzn_rpc_location_own_t *own = NULL;
+		size_t own_room = 0, own_count = 0;
+
+		fix_onto(&both, 0, 7u, 1700000100u, "alice");
+		fix_onto(&both, 0, 9u, 1700000300u, "");
+		fix_onto(&both, 0, 8u, 1700000200u, "");
+		status_onto(&both, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &both);
+		CHECK(fzn_rpc_location_held(&c, &out, &room, &count, &own, &own_room, &own_count) == FZN_RPC_OK && count == 1
+		              && own_count == 1 && strlen(own[0].host) == 64u && !strncmp(own[0].host, "5a5a5a", 6u)
+		              && own[0].fix.seq == 9u && own[0].fix.utc_s == 1700000300u && own[0].fix.acc_n_m == 9u,
+		      "an own host's newest fix was not read beside the contacts', by its whole key");
+		status_onto(&fetched, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &fetched);
+		CHECK(fzn_rpc_location_fetch_own(&c) == FZN_RPC_OK && fetched.asked_len[0] == 2u && fetched.asked[0][0] == 0x0e
+		              && fetched.asked[0][1] == 0x84,
+		      "the own hosts were not asked for their positions in binary");
+		/* A NODE OF BEFORE calls the message malformed, and is asked in the words it has. */
+		{
+			static struct bscript older;
+			static struct script words;
+
+			status_onto(&older, 0, FZN_STATUS_MALFORMED, "not a streams request");
+			words.replies[0] = "ok";
+			words.n = 1;
+			bon(&c, &older);
+			c.answer = scripted;
+			c.answer_ctx = &words;
+			CHECK(fzn_rpc_location_fetch_own(&c) == FZN_RPC_OK && !strcmp(words.asked[0], "fetch stream location"),
+			      "a node of before the message was not asked for the own hosts' positions by its verb");
+		}
+		free(own);
+	}
 	free(out);
 }
 
