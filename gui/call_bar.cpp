@@ -115,6 +115,8 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	fzn_no_margins(shown_row);
 	m_shown = fzn_plain_label(m_shown_row);
 	m_shown->setWordWrap(true);
+	/* NO TITLE AS LONG AS IT IS keeps the bar wide: its words are fitted to it. */
+	m_shown->setMinimumWidth(1);
 	m_shown->setStyleSheet(QStringLiteral("QLabel { " SHOWN_STYLE " }"));
 	m_unshow = new QPushButton(tr("Stop showing"), m_shown_row);
 	m_unshow->setObjectName(QStringLiteral("call_bar_unshow"));
@@ -492,6 +494,8 @@ void fzn_call_bar::resizeEvent(QResizeEvent *event)
 		place_words();
 		show_theirs();
 	}
+	if (screen_shown())
+		say_shown_row();
 }
 
 /* THE WORDS ABOVE THE BUTTONS AT A PHONE'S WIDTH, sec 2111: beside Mute,
@@ -845,7 +849,7 @@ void fzn_call_bar::ask_screen()
 	const QString call = m_up_id;
 	const std::vector<fzn_screen_feed::choice> choices = fzn_screen_feed::choices();
 	const seen s = m_seen.value(call);
-	QMenu menu(this);
+	QMenu menu;
 	QPointer<fzn_call_bar> here(this);
 
 	if (call.isEmpty() || !m_video)
@@ -853,7 +857,13 @@ void fzn_call_bar::ask_screen()
 	QAction *title = menu.addAction(s.group.isEmpty() ? tr("What %1 is to see:").arg(s.others.isEmpty() ? s.who : s.others)
 	                                                  : tr("What everyone in %1 is to see:").arg(s.group));
 	title->setEnabled(false);
+	bool told = !fzn_screen_feed::holes();
 	for (size_t i = 0; i < choices.size(); i++) {
+		/* A HOLE IN THE PICTURE, which the one who shows it cannot see. */
+		if (choices[i].window && !told) {
+			menu.addAction(tr("Keep a window you show in front: what lies over it may be blank for them."))->setEnabled(false);
+			told = true;
+		}
 		/* NO TITLE AS WIDE AS THE SCREEN, and an ampersand in one is itself. */
 		QAction *a = menu.addAction(QFontMetrics(menu.font())
 		                                    .elidedText(choices[i].words, Qt::ElideRight, 60 * QFontMetrics(menu.font()).averageCharWidth())
@@ -877,6 +887,9 @@ bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
 {
 	if (!m_video || m_up_id.isEmpty() || m_hung.contains(m_up_id))
 		return false;
+	/* ONE AT A TIME, with one strip: the one shown before is ended. */
+	if (screen_shown())
+		stop_screen();
 	m_unshown.clear();
 	if (m_camera->isChecked())
 		set_camera(false);
@@ -914,11 +927,9 @@ bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
 	row->addWidget(m_strip_said, 1);
 	row->addWidget(stop);
 	m_strip = strip;
+	m_strip_name = what.window ? QString() : what.name;
+	m_strip_on = QRect();
 	say_screen();
-	strip->adjustSize();
-	const QScreen *on = what.at.isEmpty() ? QWidget::screen() : nullptr;
-	const QRect place = on ? on->geometry() : what.at;
-	strip->move(place.x() + (place.width() - strip->width()) / 2, place.y());
 	strip->show();
 #else
 	say_screen();
@@ -950,6 +961,56 @@ void fzn_call_bar::screen_ended()
 		say_shown();
 }
 
+/* THE STRIP'S WORDS AND ITS PLACE: one line cut to what the screen has beside
+ * the button, whatever a page called itself; at the top of the screen shown, or
+ * for a window -- whose place Qt does not say -- of the one the bar is on. Put
+ * back where that changed, or where some of it is on no screen. */
+void fzn_call_bar::place_strip(const QString &line)
+{
+	const QScreen *on = QWidget::screen();
+
+	for (const QScreen *s : QGuiApplication::screens())
+		if (!m_strip_name.isEmpty() && s->name() == m_strip_name)
+			on = s;
+	const QRect place = on->geometry();
+	const auto *stop = m_strip->findChild<QPushButton *>();
+	/* THE LABEL'S OWN edges and the row's gap, as well as the button. */
+	const int beside = stop->sizeHint().width() + m_strip->layout()->spacing() + 12;
+	const QString words = m_strip_said->fontMetrics().elidedText(line, Qt::ElideRight, qMax(0, place.width() - beside));
+
+	if (words == m_strip_said->text() && place == m_strip_on && place.contains(m_strip->geometry()))
+		return;
+	m_strip_said->setText(words);
+	m_strip_said->setToolTip(line);
+	m_strip_on = place;
+	m_strip->layout()->activate();
+	const QSize size = m_strip->sizeHint().boundedTo(QSize(place.width(), place.height()));
+	m_strip->setGeometry(place.x() + (place.width() - size.width()) / 2, place.y(), size.width(), size.height());
+	m_strip->raise();
+}
+
+/* THE SAME IN THE BAR, over a few lines, its title no longer than the menu had
+ * it and than the bar can break: a page's address has no space to break at. */
+void fzn_call_bar::say_shown_row()
+{
+	const seen s = m_seen.value(m_screen_call);
+	const QString whom = !s.group.isEmpty()    ? tr("everyone in %1").arg(s.group)
+	                     : !s.others.isEmpty() ? s.others
+	                                           : s.who;
+	const QFontMetrics fm = m_shown->fontMetrics();
+	const int room = qMin(60 * fm.averageCharWidth(),
+	                      width() - m_unshow->sizeHint().width() - m_shown_row->layout()->spacing() - 40);
+	const QString line = tr("Your screen is shown to %1: %2")
+	                             .arg(whom, fm.elidedText(m_screen_what, Qt::ElideRight, qMax(room, 12 * fm.averageCharWidth())));
+
+	m_shown->setText(m_video->screen()->seen() || now() - m_screen_at < FZN_CALL_BAR_UNSEEN_S
+	                         ? line
+	                         : line + QLatin1Char('\n')
+	                                   + tr("Nothing there has said that it shows it. An older program shows it small."));
+	if (m_strip)
+		place_strip(tr("Your screen is shown to %1: %2").arg(whom, m_screen_what));
+}
+
 /* WHETHER THIS SCREEN IS SHOWN, wherever it is said: the line, the strip and
  * the button follow what is, not what was pressed. */
 void fzn_call_bar::say_screen()
@@ -973,19 +1034,8 @@ void fzn_call_bar::say_screen()
 		}
 		return;
 	}
-	const seen s = m_seen.value(m_screen_call);
-	const QString whom = !s.group.isEmpty()    ? tr("everyone in %1").arg(s.group)
-	                     : !s.others.isEmpty() ? s.others
-	                                           : s.who;
-	const QString line = tr("Your screen is shown to %1: %2").arg(whom, m_screen_what);
-
-	m_shown->setText(m_video->screen()->seen() || now() - m_screen_at < FZN_CALL_BAR_UNSEEN_S
-	                         ? line
-	                         : line + QLatin1Char('\n')
-	                                   + tr("Nothing there has said that it shows it. An older program shows it small."));
+	say_shown_row();
 	m_shown_row->show();
-	if (m_strip_said)
-		m_strip_said->setText(line);
 }
 
 /* THE OTHER END'S SCREEN, in the bar where its picture was, or in the window it

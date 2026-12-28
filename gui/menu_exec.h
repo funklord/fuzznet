@@ -13,6 +13,14 @@
  * returns the action chosen, or null. With no hook set it is `exec(at)`.
  * `make style` refuses a menu's own `exec(` or `popup(` in gui/ elsewhere.
  *
+ * A MENU HAS NO PARENT, and what opened it may be gone when it returns, sec
+ * 2182: it runs the event loop, and a program may close its window in it. A
+ * menu on the stack that is the window's child is then deleted with it, and
+ * again as its function ends, which aborts the program. So it is made with none
+ * -- `make style` refuses one -- and null is returned where `context` is gone,
+ * whatever was chosen: a caller that only acts on a choice is then safe, and one
+ * that says something without one holds a QPointer to itself.
+ *
  * Header-only, so a view's test links nothing more. The hook lives in an
  * inline function's static, which is one object across every translation
  * unit -- a `static` free function would give each its own, and a hook set
@@ -24,6 +32,8 @@
 #include <QAction>
 #include <QMenu>
 #include <QPoint>
+#include <QPointer>
+#include <QWindow>
 
 #include <functional>
 
@@ -43,9 +53,25 @@ inline void fzn_menu_set_exec(fzn_menu_exec_fn hook) { fzn_menu_exec_hook() = st
 
 inline QAction *fzn_menu_exec(QMenu *menu, QWidget *context, const QPoint &at)
 {
-	if (fzn_menu_exec_hook())
-		return fzn_menu_exec_hook()(menu, context, at);
-	return menu->exec(at); /* menu-exec-allow: the one place */
+	const QPointer<QWidget> here(context);
+	QAction *chosen = nullptr;
+
+	if (fzn_menu_exec_hook()) {
+		chosen = fzn_menu_exec_hook()(menu, context, at);
+	} else {
+		/* WHOSE IT IS, as its parent would have told: Wayland places a
+		 * menu by the window it belongs to, and shows none without. */
+		if (context && context->window()->windowHandle()) {
+			(void)menu->winId();
+			menu->windowHandle()->setTransientParent(context->window()->windowHandle());
+		}
+		/* AND IT GOES WITH WHAT OPENED IT, or it stands with nothing
+		 * behind it until it is pressed. */
+		if (context)
+			QObject::connect(context, &QObject::destroyed, menu, &QWidget::close);
+		chosen = menu->exec(at); /* menu-exec-allow: the one place */
+	}
+	return here ? chosen : nullptr;
 }
 
 #endif

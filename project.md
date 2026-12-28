@@ -110054,10 +110054,18 @@ trade: few pictures, each sharp.
 remembers the answer and nothing starts by itself. While one is shown, a red line says so, to whom
 and what, with Stop showing beside it: in the bar, and in a strip above every other window at the
 top of the screen shown, as the bar is then behind what the person works in. Skype and Zoom do the
-same. The strip closed is the screen stopped. It ends by itself with the call, when another call is
-answered, while the phone has a call of its own (sec 2110), with the screen's lock, as the camera is
-turned on, and with the call's channel; why is said in the bar for 20 s and to the host's log. A
-screen chosen for a call that ended while the menu stood is shown to nobody.
+same. A page chooses its window's title, so the strip is one line cut to the screen it is on, and
+the bar's row to the bar: the button is there at 320 px with a title of 250 letters. The strip is
+put back where its screen changed its size or went; for a window it is on the screen the bar is on,
+as Qt does not say where the window is. The strip closed is the screen stopped. It ends by itself
+with the call, when another call is answered, while the phone has a call of its own (sec 2110), with
+the screen's lock, as the camera is turned on, and with the call's channel; why is said in the bar
+for 20 s and to the host's log. A screen chosen for a call that ended while the menu stood is shown
+to nobody.
+
+On X11 with nothing that draws each window apart, as Trinity is unless told otherwise, a window shown
+alone is blank where another lies over it, and nothing of the other is seen. The menu says so above
+the windows, and also where Trinity's own compositor runs, which does not say that it does.
 
 **What the other end sees** stands in the bar where the picture was: whole at first, closer by the
 wheel, two fingers, a double press or a button, about the place pointed at, moved by a drag. On a
@@ -110150,10 +110158,11 @@ read, 67 were held and the rest let go.
 rate, an end under another number, and what a peer may have made. `call_screen_test`: two bars
 joined by a line that counts what goes: nothing before the choice, nothing but the end after each
 way of stopping, each pixel the same at the other end, the small picture for an older program, the
-closer look, both widths. `screen_feed_test`: a real capture of an Xvfb of the test's own, two
-windows of one title, a lock that tells nobody with and without a compositing window manager, and
-the lock asked over a D-Bus of its own and of a `dcop` of its own. `live_call` e5 to e7: the node's
-two rules, and a channel full for too long. Sabotage: the entries that name this section, 39.
+closer look, both widths, a long title, the bar gone under its menu. `screen_feed_test`: a real
+capture of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and
+without a compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of
+its own. `live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the
+entries that name this section, 45.
 
 **Left.**
 

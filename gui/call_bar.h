@@ -246,6 +246,8 @@ private:
 	 * shown no more where nobody here stopped it. */
 	void screen_ended();
 	void say_screen();
+	void place_strip(const QString &line);
+	void say_shown_row();
 	void show_theirs();
 	QWidget *m_shown_row;
 	QLabel *m_shown;
@@ -253,6 +255,8 @@ private:
 	QWidget *m_strip = nullptr;
 	QLabel *m_strip_said = nullptr;
 	QString m_screen_what, m_screen_call, m_unshown;
+	QString m_strip_name; /* the screen shown, by its name; empty for a window */
+	QRect m_strip_on;     /* where the screen the strip is on was */
 	uint32_t m_screen_at = 0, m_unshown_at = 0;
 	fzn_screen_view *m_theirs;
 	QWidget *m_window = nullptr;

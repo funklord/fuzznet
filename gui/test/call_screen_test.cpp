@@ -27,6 +27,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScreen>
+#include <QTimer>
 #include <QWheelEvent>
 
 #include <functional>
@@ -263,6 +265,8 @@ int main(int argc, char **argv)
 	snprintf(at_bob.live, sizeof at_bob.live, "1 " CALL ",up,1," CLEO);
 	QStringList told;
 	bool in_call = false;
+	/* THIS MACHINE'S OWN LOCK is nobody's here. */
+	fzn_screen_feed::set_test_locked([]() { return false; });
 	ada->audio()->set_test_phone_call([&in_call]() { return in_call; });
 	ada->on_log([&told](const QString &line) { told << line; });
 	l.ada = channel(*ada, CALL);
@@ -409,6 +413,47 @@ int main(int argc, char **argv)
 		CHECK(!bob->apart() && v->window() == bob->window() && !v->isHidden(), "its window closed, it is not back in the bar");
 	}
 
+	/* A WINDOW WHOSE TITLE IS LONG, as a page may choose it, with no space to
+	 * break it at: what stops it is on the screen all the same, in the strip
+	 * and in the bar at a phone's width; and who sees it is still said. */
+	{
+		const QString title = QStringLiteral("https://example.org/") + QString(230, QLatin1Char('w'));
+
+		CHECK(ada->show_screen({ QStringLiteral("Window: ") + title, true, 0, title, QRect() }), "fixture: a long title");
+		QWidget *strip = ada->screen_strip();
+		const QPushButton *stop = strip ? strip->findChild<QPushButton *>("call_bar_strip_stop") : nullptr;
+		const QRect on = QGuiApplication::primaryScreen()->geometry();
+
+		for (int turn = 0; turn < 2; turn++) {
+			ada->resize(320, 640);
+			QCoreApplication::processEvents();
+		}
+		CHECK(strip && strip->width() <= on.width() && on.contains(strip->geometry()) && stop
+		              && stop->width() >= stop->minimumSizeHint().width()
+		              && on.contains(QRect(stop->mapToGlobal(QPoint(0, 0)), stop->size())),
+		      "a long title puts the strip's button off the screen");
+		const QPushButton *unshow = ada->findChild<QPushButton *>("call_bar_unshow");
+		CHECK(ada->width() == 320 && ada->minimumSizeHint().width() <= 320 && unshow->isVisible()
+		              && ada->rect().contains(QRect(unshow->mapTo(ada, QPoint(0, 0)), unshow->size()))
+		              && unshow->width() >= unshow->minimumSizeHint().width(),
+		      "a long title puts the bar's button out of a phone's width");
+		CHECK(ada->screen_said().startsWith("Your screen is shown to bob: Window: https://")
+		              && strip->findChild<QLabel *>()->text().startsWith("Your screen is shown to bob"),
+		      "with a long title it is not said who sees the screen");
+		/* MOVED BACK with what it says, and with the screen it is on. */
+		strip->move(-500, 40);
+		ada->tick();
+		CHECK(on.contains(strip->geometry()), "the strip, off its screen, is not brought back");
+		if (const char *dir = getenv("FZN_SHOT_DIR")) {
+			(void)ada->grab().save(QStringLiteral("%1/call_bar_long_320.png").arg(QString::fromUtf8(dir)));
+			(void)strip->grab().save(QStringLiteral("%1/call_strip_long.png").arg(QString::fromUtf8(dir)));
+		}
+		ada->resize(1000, 700);
+		CHECK(ada->show_screen(choices[0]), "fixture: shown as before");
+		give(shown);
+		CHECK(l.run(15000, [&]() { return ada->video()->screen()->seen() && bob->their_screen(); }), "fixture: seen as before");
+	}
+
 	/* STOPPED, by one press: nothing of it goes any more, whatever the capture
 	 * still gives; and bob's view is gone with the word. */
 	l.run(200);
@@ -467,7 +512,7 @@ int main(int argc, char **argv)
 		ada->video()->screen_feed()->look_at_lock();
 		CHECK(ended() && ada->said().contains("locked") && told.last().contains("locked"),
 		      "the screen locked, it is still shown, or nobody was told why not");
-		fzn_screen_feed::set_test_locked(nullptr);
+		fzn_screen_feed::set_test_locked([]() { return false; });
 	}
 	{
 		CHECK(again(), "fixture: shown again");
@@ -530,6 +575,67 @@ int main(int argc, char **argv)
 	ada->tick();
 	CHECK(ada->screen_said().contains("An older program shows it small."),
 	      "ada was not told that nobody said they see it");
+
+	/* WHAT LIES OVER A WINDOW IS A HOLE IN IT, where the desktop does not
+	 * draw each window apart: said where a window is chosen, and only there. */
+	fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+		asked.clear();
+		for (QAction *a : menu->actions())
+			asked << a->text();
+		return nullptr;
+	});
+	fzn_screen_feed::set_test_holes(true);
+	ada->ask_screen();
+	CHECK(asked.size() == 4 && asked[2] == "Keep a window you show in front: what lies over it may be blank for them.",
+	      "nobody is told that a window under another has a hole in it");
+	fzn_screen_feed::set_test_choices({ choices[0] });
+	ada->ask_screen();
+	CHECK(asked.size() == 2, "it is told where there is no window to choose");
+	fzn_screen_feed::set_test_choices(choices);
+	fzn_screen_feed::set_test_holes(false);
+	ada->ask_screen();
+	CHECK(asked.size() == 3, "it is told where each window is drawn apart");
+
+	/* GONE WHILE ITS MENU STOOD, as a program that closes the window from
+	 * another event does: nothing is shown, and the program goes on. */
+	fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+		QAction *any = menu->actions().value(1);
+
+		delete ada;
+		ada = nullptr;
+		return any;
+	});
+	ada->stop_screen();
+	ada->ask_screen();
+	CHECK(!ada, "fixture: the bar gone under its menu");
+
+	/* AND THE SAME WITH A MENU OF QT'S OWN, which goes with it. */
+	fzn_menu_set_exec(nullptr);
+	{
+		struct scripted at_eve;
+		fzn_call_bar *eve = made(&at_eve);
+		QElapsedTimer t;
+		QTimer late;
+
+		snprintf(at_eve.live, sizeof at_eve.live, "1 " CALL ",up,1," BOB);
+		const int end = channel(*eve, CALL);
+		(void)eve->refresh();
+		eve->show();
+		QTimer::singleShot(300, [&eve]() {
+			delete eve;
+			eve = nullptr;
+		});
+		late.setSingleShot(true);
+		QObject::connect(&late, &QTimer::timeout, []() {
+			if (QWidget *menu = QApplication::activePopupWidget())
+				menu->close();
+		});
+		late.start(8000);
+		t.start();
+		eve->ask_screen();
+		CHECK(!eve && t.elapsed() < 5000, "the bar gone, its menu stands until it is pressed");
+		close(end);
+	}
 
 	/* GONE WITH THE BAR. */
 	delete ada;
