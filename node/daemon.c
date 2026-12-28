@@ -33422,6 +33422,80 @@ static int stream_level_of(const char *name, size_t name_len, const uint8_t *own
 	return best;
 }
 
+/* HOW FAR ANOTHER HOLDS THIS HOST'S OWN STREAMS, where that is further than this host does: it was
+ * put back from an older copy (sec 2200). In memory alone: whoever holds more says so at its next
+ * ask. */
+static struct stream_floor {
+	char name[FZN_STREAM_NAME_MAX];
+	size_t name_len;
+	uint64_t last;
+} *stream_floors;
+static size_t n_stream_floors, stream_floors_cap;
+
+static struct stream_floor *stream_floor_of(const char *name, size_t name_len)
+{
+	size_t i;
+
+	for (i = 0; i < n_stream_floors; i++)
+		if (stream_floors[i].name_len == name_len && memcmp(stream_floors[i].name, name, name_len) == 0)
+			return &stream_floors[i];
+	return NULL;
+}
+
+/* THE NUMBER OF THIS HOST'S NEXT RECORD of `name`: past every one of its own that anybody is known
+ * to hold. */
+static uint64_t own_stream_next(const char *name, size_t name_len)
+{
+	const struct stream_floor *const f = stream_floor_of(name, name_len);
+	const uint64_t next = fzn_streams_next(&node_streams, name, name_len, contact_id->pubkey);
+
+	return f && f->last >= next ? f->last + 1u : next;
+}
+
+/* `who` HOLDS THIS HOST'S `name` to `since`, further than the host itself: go on from there. ITS
+ * NEWEST RECORD IS NUMBERED ANEW where it was kept since this host last started, so that `who` has
+ * it now and not at the next -- one from before the copy may be older than what `who` holds. For a
+ * device of this user's alone: a contact says what number it likes, and may move the count but
+ * have nothing written here. This host's last, as it stands then. */
+static uint64_t own_stream_fell_back(const uint8_t *who, int member, const char *name, size_t name_len, uint64_t since,
+                                     uint64_t last)
+{
+	static fzn_stream_record_t newest;
+	struct stream_floor *f = stream_floor_of(name, name_len);
+	uint64_t now_last = last;
+	char hex[17];
+
+	if (f && f->last >= since)
+		return last;
+	if (!f) {
+		if (n_stream_floors == stream_floors_cap) {
+			const size_t cap = stream_floors_cap ? 2u * stream_floors_cap : 8u;
+			struct stream_floor *const more = realloc(stream_floors, cap * sizeof(*more));
+
+			if (!more)
+				return last;
+			stream_floors = more;
+			stream_floors_cap = cap;
+		}
+		f = &stream_floors[n_stream_floors++];
+		memset(f, 0, sizeof(*f));
+		memcpy(f->name, name, name_len);
+		f->name_len = name_len;
+	}
+	f->last = since;
+	if (member && last && fzn_streams_get(&node_streams, name, name_len, contact_id->pubkey, last, &newest) == FZN_STREAMS_OK
+	    && newest.at >= node_started) {
+		newest.seq = since + 1u;
+		if (fzn_streams_keep(&node_streams, name, name_len, contact_id->pubkey, &newest) == FZN_STREAMS_OK)
+			now_last = newest.seq;
+	}
+	hex_of(who, 8u, hex);
+	say(FZN_ENTRY_NOTE, "node/streams", "%s holds this device's own %.*s to record %llu, and this device to %llu: it was put "
+	    "back from an older copy, and its next is %llu", hex, (int)name_len, name, (unsigned long long)since,
+	    (unsigned long long)last, (unsigned long long)own_stream_next(name, name_len));
+	return now_last;
+}
+
 static size_t streams_remote(const uint8_t *sender, const uint8_t *request, size_t request_len,
                              uint8_t *reply, size_t reply_cap)
 {
@@ -33456,6 +33530,8 @@ static size_t streams_remote(const uint8_t *sender, const uint8_t *request, size
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "asked too soon");
 	/* THIS HOST'S OWN STREAM, never another's it holds. */
 	last = fzn_streams_last(&node_streams, name, name_len, contact_id->pubkey);
+	if (fzn_streams_fell_back(since, last))
+		last = own_stream_fell_back(sender, asker.member, name, name_len, since, last);
 	/* FROM WHAT THE RING CAN HOLD, not from `since`: each seq is a load. */
 	for (s = fzn_streams_answer_from(since, last); s && s <= last && cap > at; s++) {
 		size_t before = at;
@@ -34260,8 +34336,7 @@ static int location_write(const fzn_location_fix_t *fix, uint64_t *seq)
 		w.rendition_len[level] = FZN_LOCATION_FIX_LEN;
 	}
 	w.levels = FZN_LOCATION_LEVELS;
-	w.seq = fzn_streams_next(&node_streams, FZND_LOCATION_STREAM, FZND_LOCATION_STREAM_LEN,
-	                         contact_id->pubkey);
+	w.seq = own_stream_next(FZND_LOCATION_STREAM, FZND_LOCATION_STREAM_LEN);
 	w.at = wall_clock();
 	if (fzn_streams_keep(&node_streams, FZND_LOCATION_STREAM, FZND_LOCATION_STREAM_LEN,
 	                     contact_id->pubkey, &w) != FZN_STREAMS_OK)
@@ -35078,7 +35153,7 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 		}
 		if (!r.levels)
 			return (size_t)snprintf(reply, cap, "malformed add stream NAME HEX [HEX ...]\n");
-		r.seq = fzn_streams_next(&node_streams, (const char *)name, name_len, contact_id->pubkey);
+		r.seq = own_stream_next((const char *)name, name_len);
 		r.at = wall_clock();
 		if (fzn_streams_keep(&node_streams, (const char *)name, name_len, contact_id->pubkey, &r)
 		    != FZN_STREAMS_OK)

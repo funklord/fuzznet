@@ -160,6 +160,13 @@ static void test_answer_from(void)
 {
 	const uint64_t K = FZN_STREAM_KEEP;
 
+	/* AN OWNER PUT BACK FROM AN OLDER COPY, sec 2200: a reader holds more than it. A leap no
+	 * copy's age explains is not believed. */
+	CHECK(fzn_streams_fell_back(16u, 2u) && fzn_streams_fell_back(1u, 0u), "a reader past its owner's last was not seen");
+	CHECK(!fzn_streams_fell_back(5u, 5u) && !fzn_streams_fell_back(4u, 5u) && !fzn_streams_fell_back(0u, 0u),
+	      "an owner at its reader's last, or past it, had fallen back");
+	CHECK(fzn_streams_fell_back(FZN_STREAM_LEAP_MAX + 7u, 7u) && !fzn_streams_fell_back(FZN_STREAM_LEAP_MAX + 8u, 7u)
+	      && !fzn_streams_fell_back(UINT64_MAX, 5u), "a reader's word moved the count to where there are few numbers left");
 	CHECK(fzn_streams_answer_from(0u, 0u) == 0u, "an empty stream answered from a seq");
 	CHECK(fzn_streams_answer_from(5u, 5u) == 0u && fzn_streams_answer_from(9u, 5u) == 0u,
 	      "an asker as far on as the head was answered from a seq");

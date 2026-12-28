@@ -120,6 +120,15 @@ uint64_t fzn_streams_last(const fzn_streams_t *s, const char *name, size_t name_
  * has written a million fixes asks from 0. */
 uint64_t fzn_streams_answer_from(uint64_t since, uint64_t last);
 
+/* WHETHER THE OWNER OF A STREAM HAS FALLEN BACK, sec 2200: a reader that holds its records to
+ * `since` asks one whose last is `last`, the owner having been put back from an older copy of
+ * itself. It counted on from there, and the reader, which takes only what is past the last it
+ * holds, dropped each new record until the count had caught up. The owner goes on from `since`.
+ * A leap past FZN_STREAM_LEAP_MAX is no copy's age and is not believed: near the end of the
+ * numbers there would be none left to go on with. */
+#define FZN_STREAM_LEAP_MAX ((uint64_t)1u << 32)
+int fzn_streams_fell_back(uint64_t since, uint64_t last);
+
 /* A STREAM QUERY'S BODY, after its version and type: the name's length,
  * the name, and the last seq held of the asked host's records, 8 bytes
  * big-endian. ENCODE into `out`: its length, 0 for a name out of range

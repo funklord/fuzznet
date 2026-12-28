@@ -18,6 +18,9 @@ position; T kept one and keeps none now.
        still not reached
     g  and followed, each of the three is asked again and again, no round
        having come
+    h  P put back from a copy of before d: where it is now comes at the next
+       ask, and the one after that too; and so where R asked before P had
+       been anywhere
 
 BOUNDED FROM INSIDE: one deadline, each daemon in its own process group, every
 daemon checked gone.
@@ -26,6 +29,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -161,6 +165,9 @@ def main(argv):
 			if held()["t"] != "20.00":
 				raise failed("c: T, which keeps no position, was asked for it: %r" % held())
 			print("livecheck: c: those that keep their position are asked on, and no other")
+			started["p"].stop()
+			shutil.copytree(dirs["p"], dirs["p"] + "-old")
+			up("p")
 
 			if not said("r", "add lost machine " + key["p"]).startswith("ok 1 "):
 				raise failed("d: P was not marked lost")
@@ -226,6 +233,23 @@ def main(argv):
 				raise failed("g: T, which keeps no position, was asked for it: %r" % held())
 			expect(socks["r"], "r", "set setting host location/follow-own off", "ok")
 			print("livecheck: g: followed, each device is asked again in time")
+
+			# Asked before it is anywhere new, and after.
+			for asked_first, lats in ((False, (50, 51)), (True, (60, 61))):
+				started["p"].stop()
+				shutil.rmtree(dirs["p"])
+				shutil.copytree(dirs["p"] + "-old", dirs["p"])
+				up("p")
+				if asked_first:
+					time.sleep(3.5)
+					binary(socks["r"], b"\x0e\x84")
+				for lat in lats:
+					# Asked again within FZND_STREAM_EVERY_S, a device says that it was too soon.
+					time.sleep(3.5)
+					is_at("p", lat)
+					binary(socks["r"], b"\x0e\x84")
+					until("h: put back from an older copy, P is still where it was", lambda: held().get("p") == "%d.00" % lat, 30.0)
+			print("livecheck: h: put back from an older copy, where P is now came at the next ask")
 		finally:
 			for d in started.values():
 				d.stop()

@@ -110882,16 +110882,26 @@ contact removed and a group left. Forty-seven sabotage entries, each applied and
    much as theirs is behind.
 
 ## 2200. A person's ask reaches every device, 2026-12-28 {#past-what-others-hold}
+## 2200. A device put back goes on past what others hold of it, and a person's ask reaches every device, 2026-12-28 {#past-what-others-hold}
 
 Status:  settled 2026-12-28
 Decides: past-what-others-hold
 
-**Why.** Of an estate past eight, a
+**Why.** Whoever holds a device's records takes only those numbered past its last. A device put back from
+an older copy counts on from the copy, so what it said next was dropped by everybody, in silence, until its
+count had caught up: a phone put back stood on the map where it was before. And of an estate past eight, a
 person asking where their devices are was answered by the eight whose turn the round was; where the
 following (sec 2190) and the turns kept step, some were never asked at all.
 
 **What.**
 
+- **A stream's owner goes on past what others hold of it.** An ask says how far the asker holds; further
+  than the owner itself does, the owner was put back, and its next record is numbered past that
+  (`fzn_streams_fell_back`). Where one of its own devices asks, its newest is numbered anew at once, if it
+  was kept since this start, so the asker has it with that answer. Not for a contact: it says what number
+  it likes, and may move the count but have nothing written. A leap past 2^32 is not believed, so nobody
+  uses the numbers up. For every stream, not places alone, and it needs no notice that a backup was put
+  back: a copied folder or a machine's snapshot gives none.
 - **An ask of one's own devices goes on past the turn**: the turn's, and then the others 24 at a time by a
   way opened for the ask, as a ring has it (sec 2183), each few when those before have answered or not. A
   round that is due goes first. Asked for again meanwhile, it is done once more after, not beside.
@@ -110899,7 +110909,15 @@ following (sec 2190) and the turns kept step, some were never asked at all.
   24, one each 23 s. Only those that keep their position and were heard within a day.
 - **One marked lost, taken out or unlinked is not asked**, as before.
 
-*Rejected:* **A bigger turn for a person's ask**: a round's sockets and its time are
+**Looked through for the same shape**, and sound: settings, records, retention rules and decisions (their
+version is the clock's), prekeys and what is judged by them, the log and its copies (a start's own name is in
+each entry's), alarms (since when), telemetry, load and presence (held in memory, asked afresh), rings
+(an id drawn), a group member's word of what it holds (the latest stands, higher or lower), drafts (told to
+no other), and the journal, whose fork is met and mended (secs 1764, 1780).
+
+*Rejected:* **the owner asking others for its own last at each start**: a person's one other device may be
+off then, and whoever holds more says so whenever it asks. **Keeping the floor on the disk**: put back once
+more it would be the old one again. **A bigger turn for a person's ask**: a round's sockets and its time are
 counted for eight.
 
 **Measured.**
@@ -110907,10 +110925,18 @@ counted for eight.
 - **By a turn of one** (`live_places` f and g, a machine at load 80): one ask reached three devices, and each
   was followed again and again, with no round to come. Before, one ask reached one, and of two followed one
   was never asked in 120 s.
+- **A device put back** (h): where it is now came with the next ask, and so did the one after. Before, its
+  position numbered 2 was dropped where 16 were held, five asks over, until its 17th.
 
-**Tests.** `live_places.py` f and g: a turn of one host, one marked lost still not asked, a server not
-followed. Sabotage: `fetch-own-a-turn-alone`,
+**Tests.** `streams_test`: which asks say that the owner fell back.  `live_places.py` f, g and h: a turn of one host, one marked lost still not asked, a server not
+followed, a device's folder copied back. Sabotage: `stream-fell-back-unseen`, `stream-leap-believed`,
+`stream-newest-not-numbered-anew`, `stream-count-goes-on-behind`, `fetch-own-a-turn-alone`,
 `fetch-own-first-few-alone`, `fetch-own-asks-the-lost`, `follow-own-away-asks-every-host`.
 
-**Left.** **A device reached only through an
+**Left.** **A group's lines have the shape still**: this host's lines are numbered from what it holds, so one
+written in the seconds between the start of a device whose folder was copied back and its first round with
+another member takes a number the others have a line at, and they never take it. After that round it holds its
+own lines again and counts on. A backup put back is guarded by its first minute without writing
+(sec 1761). To mend: hold a group's sealing until one member has answered and had none of this host's own
+lines to give, or a minute has gone. By reading alone, not seen. **A device reached only through an
 introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.
