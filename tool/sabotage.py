@@ -559,8 +559,8 @@ SABOTAGES = [
 	(
 		"past-call-back-always-video",
 		"gui/call_view.cpp",
-		"m_held->calls.at(at).call.kinds & FZN_RPC_VIDEO);\n",
-		"true);\n",
+		"who, p.call.kinds & FZN_RPC_VIDEO);\n",
+		"who, true);\n",
 		"a voice call is rung back with the camera; call_view_test -- sec 2155",
 	),
 	(
@@ -3351,8 +3351,8 @@ SABOTAGES = [
 	(
 		"conversations-view-click-inert",
 		"gui/conversations_view.cpp",
-		"\t\tconst QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();\n\t\topened(to);\n",
-		"\t\tconst QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();\n",
+		"\t\tconst QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();\n\t\tconst bool head = item && item == away_head();\n\t\topened(to);\n",
+		"\t\tconst QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();\n\t\tconst bool head = item && item == away_head();\n",
 		"one click opens a conversation -- sec 1496",
 	),
 	(
@@ -3533,8 +3533,8 @@ SABOTAGES = [
 	(
 		"conversation-view-file-reply-plain",
 		"gui/conversation_view.cpp",
-		"\tif (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)\n",
-		"\tif (0)\n",
+		"\t\tst->reply_to = m_reply_to;\n",
+		"\t\t(void)0;\n",
 		"a file sent while replying names the line it answers -- sec 1510",
 	),
 	(
@@ -3757,8 +3757,8 @@ SABOTAGES = [
 	(
 		"conversation-view-photo-dropped",
 		"gui/conversation_view.cpp",
-		"\t\tif (self && !path.isEmpty())",
-		"\t\tif (0)",
+		"\t\tif (!self || path.isEmpty())",
+		"\t\tif (1)",
 		"a photo the host's camera took is sent -- fuzzypickles' Android walk, item 7",
 	),
 	(
@@ -5311,8 +5311,8 @@ SABOTAGES = [
 	(
 		"conversation-forward-by-row",
 		"gui/conversation_view.cpp",
-		"forward(row_still(key, in), chosen",
-		"forward(row, chosen",
+		"forward(row_still(key, in), to",
+		"forward(row, to",
 		"a line that comes in while it is asked whom to sends the next one on -- sec 1776",
 	),
 	(
@@ -6005,8 +6005,8 @@ SABOTAGES = [
 	(
 		"conversation-view-send-to-open-only",
 		"gui/conversation_view.cpp",
-		"\tQByteArray who = conversation.toUtf8();\n",
-		"\tQByteArray who = m_contact.toUtf8();\n",
+		"fzn_gui_who(key, conversation.startsWith(QLatin1Char('@')), conversation);",
+		"m_contact.toUtf8();",
 		"a line a host sends to another conversation reaches that one -- sec 1529",
 	),
 	(
@@ -26657,8 +26657,8 @@ SABOTAGES = [
 	(
 		"conversation-send-picks-one",
 		"gui/conversation_view.cpp",
-		"\t\treturn send_files_to(conversation, m_pick_files ? m_pick_files()\n",
-		"\t\treturn send_files_to(conversation, m_pick_files ? m_pick_files().mid(0, 1)\n",
+		"m_pick_files ? m_pick_files() :",
+		"m_pick_files ? m_pick_files().mid(0, 1) :",
 		"Send a file sends one of the files picked; caught by conversation_view_test -- sec 1998",
 	),
 	(
@@ -27112,8 +27112,8 @@ SABOTAGES = [
 	(
 		"contacts-view-remove-refusal-wordless",
 		"gui/contacts_view.cpp",
-		"\tif (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {\n\t\tsay(failed_words(m_rpc));\n",
-		"\tif (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {\n\t\tsay(tr(\"Refused.\"));\n",
+		"\tif (fzn_rpc_peer_remove(&m_rpc->c, who.constData(), (size_t)who.size()) != FZN_RPC_OK) {\n\t\tsay(fzn_gui_by_name(failed_words(m_rpc), key, name));\n",
+		"\tif (fzn_rpc_peer_remove(&m_rpc->c, who.constData(), (size_t)who.size()) != FZN_RPC_OK) {\n\t\tsay(tr(\"Refused.\"));\n",
 		"a refused remove loses the node's words -- sec 1107",
 	),
 	(
@@ -30981,7 +30981,7 @@ SABOTAGES = [
 	(
 		"conversations-delete-unconfirmed",
 		"gui/conversations_view.cpp",
-		"\t\tif (m_armed != group || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {\n",
+		"\t\tif (m_armed != by || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {\n",
 		"\t\tif (0) {\n",
 		"a group's copy is deleted from this device at the first choice, unasked -- sec 1246",
 	),
@@ -38625,7 +38625,7 @@ SABOTAGES = [
 	(
 		'conversations-menu-row-not-found-again',
 		'gui/conversations_view.cpp',
-		'\tif (!place_of(m_tree, item_of(opens, kind), m_flat, &group, &row)) {\n',
+		'\tif (!place_of(m_tree, item_of(opens, kind, key), m_flat, &group, &row)) {\n',
 		'\tif (0) {\n',
 		"a row's menu acts on the row it was opened on, found again after its loop; conversations_view_test -- sec 2024",
 	),
@@ -39472,8 +39472,8 @@ SABOTAGES = [
 	(
 		'conversation-failed-send-let-go',
 		'gui/conversation_view.cpp',
-		'\tif (why.isEmpty())\n\t\tlet_go(from);\n\tif (!batch) {\n',
-		'\tlet_go(from);\n\tif (!batch) {\n',
+		'\tif (why.isEmpty()) {\n\t\tlet_go(from);\n',
+		'\tlet_go(from);\n\tif (why.isEmpty()) {\n',
 		'a voice message or a pasted picture not sent is deleted, with nothing to send again; conversation_view_test -- sec 2036',
 	),
 	(
@@ -40347,8 +40347,8 @@ SABOTAGES = [
 	(
 		"photo-while-sending-dropped",
 		"gui/conversation_view.cpp",
-		"\tif (!m_sending->running() && m_to_send.isEmpty() && m_waiting.isEmpty())\n\t\treturn send_file_to(conversation, path);\n",
-		"\tif (1)\n\t\treturn send_file_to(conversation, path);\n",
+		"\tif (!m_sending->running() && m_to_send.isEmpty() && m_waiting.isEmpty())\n\t\treturn send_one_file(conversation, path);\n",
+		"\tif (1)\n\t\treturn send_one_file(conversation, path);\n",
 		"a photo taken while a file is being sent is told to wait and then sent never; conversation_view_test -- sec 2071",
 	),
 	(
@@ -41818,7 +41818,7 @@ SABOTAGES = [
 	(
 		'gui-cleared-still-marked',
 		'gui/conversations_view.cpp',
-		'\tunmark(conversation);\n\trefresh();\n',
+		'\tunmark(conversation, key);\n\trefresh();\n',
 		'\trefresh();\n',
 		'a chat cleared stays marked unread, with nothing in it; conversations_view_test -- sec 2159',
 	),
@@ -41961,6 +41961,76 @@ SABOTAGES = [
 		" + FZN_MESSAGE_TERMS_LATE_MS > now",
 		" > now",
 		"a line written under a time and a week on its way stays for good; reply_test -- sec 2160",
+	),
+	(
+		"conversations-clear-by-name",
+		"gui/conversations_view.cpp",
+		"\t\treturn clear_chat(item->data(0, ROLE_KEY).toByteArray(), who_of(item), to);",
+		"\t\treturn clear_chat(item->data(0, ROLE_KEY).toByteArray(), to, to);",
+		"a chat asked about and chosen again is cleared by name, whoever has it by then; conversations_view_test -- sec 2159",
+	),
+	(
+		"conversations-member-by-name",
+		"gui/conversations_view.cpp",
+		"\tconst QByteArray peer = key.isEmpty() ? who.toUtf8() : key.toHex();",
+		"\tconst QByteArray peer = who.toUtf8();",
+		"a member asked about and chosen again is taken out by name, whoever has it by then; conversations_view_test -- sec 2159",
+	),
+	(
+		"conversations-menu-member-another",
+		"gui/conversations_view.cpp",
+		"\tm_members_drawn = drawn;\n",
+		"",
+		"a member chosen in a menu is whoever has the name once it closes; conversations_view_test -- sec 2159",
+	),
+	(
+		"conversation-edit-lost-with-its-line",
+		"gui/conversation_view.cpp",
+		"\t\tif (!words.isEmpty())\n\t\t\tset_text(words);\n",
+		"",
+		"what a line that is gone was being changed to goes with it, unsaid; conversation_view_test -- sec 2158",
+	),
+	(
+		"conversation-edit-lost-with-its-name",
+		"gui/conversation_view.cpp",
+		"\tif (!changed_words().isEmpty())\n\t\tm_edit_of.clear();\n",
+		"",
+		"words said to be kept for whom they were written to are not; conversation_view_test -- sec 2162",
+	),
+	(
+		"conversation-act-by-the-name-now",
+		"gui/conversation_view.cpp",
+		"\treturn fzn_gui_who(typing_key(), m_typing_group, m_contact);",
+		"\treturn m_contact.toUtf8();",
+		"a line asked about is deleted with whoever has the name by then; conversation_view_test -- sec 2162",
+	),
+	(
+		"conversation-file-by-the-name-now",
+		"gui/conversation_view.cpp",
+		"\tst->key = meant.first == conversation ? meant.second : QByteArray();",
+		"\tst->key = QByteArray();",
+		"a photo asked for with one open goes to whoever has their name when it is taken; conversation_view_test -- sec 2162",
+	),
+	(
+		"conversation-file-takes-anothers-answer",
+		"gui/conversation_view.cpp",
+		"(st->key.isEmpty() || st->key == typing_key())",
+		"(st->key.isEmpty() || 1)",
+		"a photo for one person is not sent as the answer begun to whoever has their name now; conversation_view_test -- sec 2162",
+	),
+	(
+		"call-back-by-the-name-shown",
+		"gui/call_view.cpp",
+		"\treturn ring(fzn_gui_who(key, p.is_group, who), key,",
+		"\treturn ring(who.toUtf8(), key,",
+		"Call back rings whoever has the name the list was drawn with; call_view_test -- sec 2155",
+	),
+	(
+		"contacts-remove-by-name",
+		"gui/contacts_view.cpp",
+		"\tconst QByteArray key = m_keys->contact.at(row), who = fzn_gui_who(key, false, name);\n\tif (fzn_rpc_peer_remove",
+		"\tconst QByteArray key = m_keys->contact.at(row), who = name.toUtf8();\n\tif (fzn_rpc_peer_remove",
+		"a contact asked about by key is removed by name; contacts_view_test -- sec 2162",
 	),
 	(
 		"own-ask-takes-the-client",

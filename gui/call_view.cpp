@@ -298,7 +298,13 @@ bool fzn_call_view::call_back()
 	const int at = item ? item->data(ROLE_AT).toInt() : -1;
 	const QString who = m_held->who.value(at);
 
-	return !who.isEmpty() && call(who, m_held->calls.at(at).call.kinds & FZN_RPC_VIDEO);
+	if (who.isEmpty())
+		return false;
+	/* WHOSE CALL IT WAS, by their key: the names beside the list are as old as it is. */
+	const fzn_rpc_call_past_of_t &p = m_held->calls.at(at);
+	const QByteArray key((const char *)p.whose, 32);
+
+	return ring(fzn_gui_who(key, p.is_group, who), key, who, p.call.kinds & FZN_RPC_VIDEO);
 }
 
 bool fzn_call_view::open_conversation()
@@ -507,12 +513,16 @@ bool fzn_call_view::refresh()
 bool fzn_call_view::call(const QString &contact, bool video)
 {
 	/* ONE CONTACT OR GROUP, a comma in its name escaped (sec 2037). */
-	QByteArray who = fzn_gui_one_callee(contact.toUtf8());
+	return ring(fzn_gui_one_callee(contact.toUtf8()), QByteArray(), contact, video);
+}
+
+bool fzn_call_view::ring(const QByteArray &who, const QByteArray &key, const QString &name, bool video)
+{
 	char id[FZN_RPC_ID_HEX + 1];
 	if (fzn_rpc_ring(&m_rpc->c, who.constData(), (size_t)who.size(),
 	                 video ? (uint8_t)(FZN_RPC_AUDIO | FZN_RPC_VIDEO) : (uint8_t)FZN_RPC_AUDIO, id)
 	    != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		m_status->setText(fzn_gui_by_name(failed_words(m_rpc), key, name));
 		return false;
 	}
 	refresh();

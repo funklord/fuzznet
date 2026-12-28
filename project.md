@@ -109135,6 +109135,34 @@ these lines: a host does.
 **What, contacts.** `fzn_contacts_view::select_key`: the contact of a key chosen and brought into
 view, as `fzn_library_view::select_root` does.
 
+**What is asked first and done later, 2026-12-28** (a second reader). *Clear chat* asked about bob
+by name, and chosen again cleared whoever had the name by then, on every device, for good. Every
+act in the four windows of people was read for it. A conversation in the list, a line of the one
+open, a contact and a past call are now asked for by the key or the group's id the row or the
+conversation has, and what the node says of a key is said of the name:
+
+- **the list:** clear, leave, change the members, share my location, write out. The second choice
+  counts only for the same key, a member's too, and a menu finds its row again by it. A member
+  chosen in a menu whose name changed hands while it stood open is refused, saying so;
+- **the conversation:** unsend, delete for me, not from me, how long lines stay, who has read it,
+  write out; a line sent on goes to the one whose name was in the menu;
+- **files:** whom each is for is settled as it is chosen, so one waiting its turn, a photo asked for
+  before another conversation was opened, one offered again and one that takes minutes to be read
+  in all go to them, and none is sent as the answer begun to whoever has their name now;
+- **contacts:** remove, share, what they may fetch; **calls:** *Call back*.
+
+A line, a sticker and a reaction still ask whose the name is and go to it at once. What a host is
+told to do (`on_act`, `on_open`) is told by name, as its own functions take it.
+
+**An edit's words were not kept** (the same reader), though it was said that they were: the window
+found the name another's while a line was being changed, and ended the edit. They are now the draft
+of the one they were written to. A line that goes while it is being changed, let go elsewhere or
+its time up, took the new words too: they stay in the box, a line of their own, and it says so.
+Its old words, not yet changed, are kept by neither.
+
+**A host that read the list again as a conversation was opened** made the row go from under the
+click, which then looked at it: what it is, is asked first.
+
 **Rejected.** The node moving a draft at a rename: it holds places by a client's own words and
 does not know what they mean. The older place left as it was once read: the next to be given the
 name would find it.
@@ -109145,11 +109173,14 @@ and put before a newer, two of one name, one opened by its key, a node that does
 `conversations_view_test`: a row by the key, and two of one name. `alarms_view_test`,
 `power_view_test`: none, some, and a node that does not answer. `contacts_view_test`: by the key,
 and a key nobody has. Twelve sabotage entries, each applied and caught, and an older one
-repointed.
+repointed. Of 2026-12-28: `conversations_view_test`, bob's name given to another between the first
+choice and the second, for a chat and for a member, and while a menu stood open;
+`conversation_view_test`, the same of a line to delete and of a photo, and an edit whose name or
+whose line goes, changed and not; `call_view_test` and `contacts_view_test`, by the key. Ten
+entries more, each applied and caught.
 
-**Left.** Files waiting their turn behind another go to the name they were picked for, if the
-conversation shown is another by then. A line that is sent by its contact's key would need no
-asking, and is the node's to take.
+**Left.** A line is sent by the name, asked for a moment before; the node takes a key, so it could go
+by that.
 
 ## 2168. A conversation put away until something new is said, 2026-12-28 {#conversation-away}
 

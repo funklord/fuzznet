@@ -441,9 +441,12 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 		if (to == m_last_open && QDateTime::currentMSecsSinceEpoch() - m_last_open_at
 		                                 <= QApplication::doubleClickInterval())
 			return;
-		if (item && item == away_head())
-			show_away(!away_shown());
+		/* ASKED BEFORE THE OPENING, which the host may answer with a refresh: the
+		 * row is made again and what it was is no more. */
+		const bool head = item && item == away_head();
 		opened(to);
+		if (head)
+			show_away(!away_shown());
 	});
 	/* A DOUBLE CLICK IS THE FIRST CLICK'S ACT and not another: it would fold
 	 * those put away again as they are shown. */
@@ -459,10 +462,11 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	});
 	connect(m_tree, &QTreeWidget::itemClicked, [this](QTreeWidgetItem *item, int) {
 		const QString to = item ? item->data(0, ROLE_OPEN).toString() : QString();
+		const bool head = item && item == away_head();
 		opened(to);
 		m_last_open = to;
 		m_last_open_at = QDateTime::currentMSecsSinceEpoch();
-		if (item && item == away_head())
+		if (head)
 			show_away(!away_shown());
 	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
@@ -488,8 +492,13 @@ fzn_conversations_view::~fzn_conversations_view() { delete m_rpc; }
 /* A CONVERSATION WRITTEN OUT AS TEXT, sec 1991: what was written said. */
 bool fzn_conversations_view::export_to(const QString &conversation, const QString &path)
 {
+	return export_by(conversation, conversation.toUtf8(), path);
+}
+
+bool fzn_conversations_view::export_by(const QString &conversation, const QByteArray &who, const QString &path)
+{
 	QString said;
-	const bool written = fzn_conversation_export(m_rpc, this, conversation, path, &said);
+	const bool written = fzn_conversation_export(m_rpc, this, conversation, who, path, &said);
 
 	if (!said.isEmpty())
 		say(said);
@@ -569,32 +578,46 @@ void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 		menu.addMenu(&members);
 	if (!more.isEmpty())
 		menu.addMenu(&more);
-	/* THE ROW THE MENU IS FOR, by what it opens and its kind (sec 2024): the
+	/* THE ROW THE MENU IS FOR, by its key and its kind (sec 2024): the
 	 * menu's loop runs the host's polls, and a line from somebody else
 	 * reorders the list under it -- "Share my location" chosen in bob's
 	 * menu was for whoever stood in his place by then. Found again after,
 	 * and refused, saying so, where it has gone. */
 	const QString opens = item->data(0, ROLE_OPEN).toString();
 	const int kind = item->data(0, ROLE_KIND).toInt();
+	const QByteArray key = item->data(0, ROLE_KEY).toByteArray();
+	const QHash<QString, QByteArray> drawn = m_members;
 	const QString shown = item->text(0).left(item->data(0, ROLE_NAME_LEN).toInt());
 	QAction *chosen = fzn_menu_exec(&menu, m_tree, at);
 	if (!chosen)
 		return;
 	const QString action = chosen->data().toString();
 	/* SAID, and told the host, as every refusal here is. */
-	if (!place_of(m_tree, item_of(opens, kind), m_flat, &group, &row)) {
+	if (!place_of(m_tree, item_of(opens, kind, key), m_flat, &group, &row)) {
 		say(tr("%1 is no longer listed.").arg(shown.isEmpty() ? opens : shown));
 		return;
 	}
+	m_members_drawn = drawn;
 	act(group, row, action);
+	m_members_drawn.clear();
 }
 
-/* THE ROW THAT OPENS `open`, of `kind`: a contact and a group may share a
- * name (sec 1496), so both. Null where there is none now. */
-QTreeWidgetItem *fzn_conversations_view::item_of(const QString &open, int kind) const
+/* WHOM A ROW IS OF, as the node takes it: a contact's key or `@` and a group's id, so that
+ * an act on a row drawn a while ago, or chosen twice, is of them whatever they are called
+ * by now. By its name where it has no key. */
+static QString who_of(const QTreeWidgetItem *item)
+{
+	return QString::fromUtf8(fzn_gui_who(item->data(0, ROLE_KEY).toByteArray(), item->data(0, ROLE_KIND).toInt() == ROW_GROUP,
+	                                     item->data(0, ROLE_OPEN).toString()));
+}
+
+/* THE ROW OF `key`, of `kind`, or that opens `open` where it has no key: a contact and a
+ * group may share a name (sec 1496). Null where there is none now. */
+QTreeWidgetItem *fzn_conversations_view::item_of(const QString &open, int kind, const QByteArray &key) const
 {
 	for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
-		if ((*it)->data(0, ROLE_OPEN).toString() == open && (*it)->data(0, ROLE_KIND).toInt() == kind)
+		if ((*it)->data(0, ROLE_KIND).toInt() == kind
+		    && (fzn_gui_is_key(key) ? (*it)->data(0, ROLE_KEY).toByteArray() == key : (*it)->data(0, ROLE_OPEN).toString() == open))
 			return *it;
 	return nullptr;
 }
@@ -785,10 +808,10 @@ void fzn_conversations_view::show_away(bool shown)
 
 /* LET GO AS IT IS OPENED, and only where there is one: opening asks the node
  * nothing otherwise. One that could not be let go stays marked, and said. */
-void fzn_conversations_view::unmark(const QString &to)
+void fzn_conversations_view::unmark(const QString &to, const QByteArray &key)
 {
 	for (row &r : m_rows)
-		if (r.open == to && r.marked && r.key.size() == 32) {
+		if ((fzn_gui_is_key(key) ? r.key == key : r.open == to) && r.marked && r.key.size() == 32) {
 			if (fzn_rpc_mark(&m_rpc->c, FZN_RPC_MARK_UNREAD, (const uint8_t *)r.key.constData(), 0) != FZN_RPC_OK) {
 				say(failed_words(m_rpc));
 				return;
@@ -1608,7 +1631,7 @@ QTreeWidgetItem *fzn_conversations_view::row_item(int group, int row) const
 /* WHETHER THIS USER'S LOCATION IS SHARED WITH A CONTACT: asked when its
  * menu opens rather than with every refresh, since it costs a listing of
  * who holds the stream. 1, 0, or -1 when the node could not say. */
-int fzn_conversations_view::sharing(const QString &contact)
+int fzn_conversations_view::sharing(const QString &contact, const QByteArray &key)
 {
 	fzn_rpc_peer_list_resp_t peers;
 	int on = -1;
@@ -1617,7 +1640,8 @@ int fzn_conversations_view::sharing(const QString &contact)
 	 * offered, and said why. */
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK && fzn_rpc_peer_shares(&m_rpc->c, &peers) == FZN_RPC_OK) {
 		for (size_t i = 0; i < peers.count; i++)
-			if (QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len) == contact)
+			if (fzn_gui_is_key(key) ? !memcmp(peers.entries[i].root_pubkey, key.constData(), 32)
+			                : QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len) == contact)
 				on = peers.entries[i].share_location ? 1 : 0;
 	} else {
 		say(failed_words(m_rpc));
@@ -1654,12 +1678,12 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		 * call yet -- not offered and then refused. The node rings the
 		 * group's members itself (sec 1984), so no count of names bounds it. */
 		QStringList who;
-		if (callable(item->data(0, ROLE_OPEN).toString().mid(1), &who) && who.isEmpty())
+		if (callable(who_of(item).mid(1), &who) && who.isEmpty())
 			m_refused.insert(tr("Call everyone"), tr("nobody else to call yet"));
 		QStringList out({ tr("Send a file..."), tr("Call everyone"), tr("Members and admins...") });
 		/* WRITTEN OUT AS TEXT, sec 1991. */
 		out << fzn_export_words();
-		members_menu(item->data(0, ROLE_OPEN).toString().mid(1), &out);
+		members_menu(who_of(item).mid(1), &out);
 		read_marks_menu(item->data(0, ROLE_KEY).toByteArray(), &out);
 		out << tr("Clear chat");
 		return out;
@@ -1679,7 +1703,7 @@ QStringList fzn_conversations_view::actions(int group, int row)
 		out << tr("Clear chat");
 		return out;
 	}
-	const int on = sharing(item->data(0, ROLE_OPEN).toString());
+	const int on = sharing(item->data(0, ROLE_OPEN).toString(), item->data(0, ROLE_KEY).toByteArray());
 	if (on == 0)
 		out << tr("Share my location: exactly") << tr("Share my location: within a kilometre")
 		    << tr("Share my location: within ten kilometres");
@@ -1705,6 +1729,7 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 	QByteArray name = group.toUtf8();
 	QSet<QString> in;
 
+	m_members.clear();
 	memset(&show, 0, sizeof show);
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_group_show(&m_rpc->c, name.constData(), (size_t)name.size(), &show) != FZN_RPC_OK) {
@@ -1726,6 +1751,7 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 			if (who.isEmpty() || !memcmp(m->root_pubkey, show.self_root, 32))
 				continue;
 			in.insert(who);
+			m_members.insert(who, m_members.contains(who) ? QByteArray() : QByteArray((const char *)m->root_pubkey, 32));
 			*out << (m->admin ? tr("Stop being an admin: %1").arg(who) : tr("Make an admin: %1").arg(who))
 			     << tr("Remove: %1").arg(who);
 		}
@@ -1737,6 +1763,8 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 				if (peers.entries[i].state != FZN_RPC_CONTACT_ACTIVE || in.contains(who))
 					continue;
 				*out << tr("Add a member: %1").arg(who);
+				m_members.insert(who, m_members.contains(who) ? QByteArray()
+				                                              : QByteArray((const char *)peers.entries[i].root_pubkey, 32));
 				/* ADDED FROM A PREKEY, sec 1502: no root key yet, and a group
 				 * names its members by root key -- offered disabled saying
 				 * so, as fuzzypickles' list does. */
@@ -1750,14 +1778,44 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 	free(peers.entries);
 }
 
-/* ONE MEMBER ACT from the menu, sec 1246, said as done -- or, for an admin's
- * change other admins must agree to, how many more must ask. */
-bool fzn_conversations_view::member_act(const QString &group, const QString &action)
+/* THE KEY OF THE ONE GOING BY `who` NOW: a contact where they are to join, else a member
+ * of the group. Empty where none does, or two: the node then says so of the name. */
+QByteArray fzn_conversations_view::member_key(const QString &by, const QString &who, bool joins)
 {
-	const QByteArray name = group.toUtf8();
+	const QByteArray name = who.toUtf8(), group = by.toUtf8();
+	fzn_rpc_group_show_resp_t show;
+	fzn_rpc_peer_list_resp_t peers;
+	QByteArray key;
+	int found = 0;
+
+	memset(&show, 0, sizeof show);
+	memset(&peers, 0, sizeof peers);
+	if (joins && fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count; i++)
+			if (peers.entries[i].name_len == (size_t)name.size() && !memcmp(peers.entries[i].name, name.constData(), (size_t)name.size())
+			    && found++ == 0)
+				key = QByteArray((const char *)peers.entries[i].root_pubkey, 32);
+	if (!joins && fzn_rpc_group_show(&m_rpc->c, group.constData(), (size_t)group.size(), &show) == FZN_RPC_OK)
+		for (size_t i = 0; i < show.member_count; i++)
+			if (show.members[i].name_len == (size_t)name.size() && !memcmp(show.members[i].name, name.constData(), (size_t)name.size())
+			    && found++ == 0)
+				key = QByteArray((const char *)show.members[i].root_pubkey, 32);
+	free(show.members);
+	free(peers.entries);
+	return found == 1 && fzn_gui_is_key(key) ? key : QByteArray();
+}
+
+/* ONE MEMBER ACT from the menu, sec 1246, said as done -- or, for an admin's
+ * change other admins must agree to, how many more must ask. `by` is the group as the
+ * node takes it, by its id, and `group` its name, to say. BY THEIR KEYS both, where a name
+ * chosen twice could have changed hands between. */
+bool fzn_conversations_view::member_act(const QString &by, const QString &group, const QString &action)
+{
+	const QByteArray name = by.toUtf8();
 	const int colon = action.indexOf(QStringLiteral(": "));
 	const QString what = colon > 0 ? action.left(colon) : action, who = colon > 0 ? action.mid(colon + 2) : QString();
-	const QByteArray peer = who.toUtf8();
+	const QByteArray key = who.isEmpty() ? QByteArray() : member_key(by, who, what == tr("Add a member"));
+	const QByteArray peer = key.isEmpty() ? who.toUtf8() : key.toHex();
 	size_t approvals = 0, needed = 0;
 	int rc;
 
@@ -1766,8 +1824,8 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 		 * the first choice says what it does, the second within
 		 * FZN_CONVERSATIONS_CONFIRM_S does it. */
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
-		if (m_armed != group || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {
-			m_armed = group;
+		if (m_armed != by || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {
+			m_armed = by;
 			m_armed_at = now;
 			/* WHAT IT IS, fuzzypickles' of 2026-12-17: this user out of the group on
 			 * every device of theirs, where it said a copy here was deleted. */
@@ -1788,14 +1846,18 @@ bool fzn_conversations_view::member_act(const QString &group, const QString &act
 	}
 	if (who.isEmpty())
 		return false;
+	if (m_members_drawn.contains(who) && fzn_gui_is_key(m_members_drawn.value(who)) && m_members_drawn.value(who) != key) {
+		say(tr("%1 is somebody else now. Nothing was changed.").arg(who));
+		return false;
+	}
 	/* TAKING SOMEBODY OUT, OR CHANGING WHO RUNS IT, CONFIRMED by choosing it
 	 * again within FZN_CONVERSATIONS_CONFIRM_S (sec 1501), as deleting is:
 	 * the first choice says what it will do. */
 	if (what == tr("Remove") || what == tr("Make an admin") || what == tr("Stop being an admin")) {
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
-		const QString key = group + QLatin1Char('\x1f') + action;
-		if (m_armed != key || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {
-			m_armed = key;
+		const QString chosen = by + QLatin1Char('\x1f') + action + QLatin1Char('\x1f') + QString::fromUtf8(peer);
+		if (m_armed != chosen || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {
+			m_armed = chosen;
 			m_armed_at = now;
 			say(what == tr("Remove")
 			                          ? tr("Choose \"%1\" again to take %2 out of %3.").arg(action, who, group)
@@ -2069,7 +2131,7 @@ bool fzn_conversations_view::fade_act(const QByteArray &key, const QString &conv
 		if (!seconds)
 			return false;
 		/* CONFIRMED BY CHOOSING IT AGAIN, saying what is promised and what is not. */
-		if (!m_clear_again.confirmed(conversation + QLatin1Char('\n') + action)) {
+		if (!m_clear_again.confirmed(QString::fromLatin1(who) + QLatin1Char('\n') + action)) {
 			say(tr("Choose \"After %1\" again: lines with %2 written from now on go from your devices then, and %2 is "
 			       "told. Theirs go only if they choose the same, and nothing can hold them to it.")
 			            .arg(fzn_span_words(seconds), name));
@@ -2101,14 +2163,16 @@ bool fzn_conversations_view::read_marks_act(const QByteArray &key, const QString
 	return r == 1;
 }
 
-bool fzn_conversations_view::clear_chat(const QString &conversation)
+/* BY ITS KEY, `by` as the node takes it: asked about bob and chosen again once somebody
+ * else had the name, it was their chat that went, on every device, for good. */
+bool fzn_conversations_view::clear_chat(const QByteArray &key, const QString &by, const QString &conversation)
 {
-	const QByteArray who = conversation.toUtf8();
+	const QByteArray who = by.toUtf8();
 	const QString name = fzn_conversation_name(conversation);
 
 	/* CONFIRMED BY CHOOSING IT AGAIN, as leaving a group is: the first choice says what
 	 * goes, whose copies stay, and that nothing brings it back. */
-	if (!m_clear_again.confirmed(conversation)) {
+	if (!m_clear_again.confirmed(by)) {
 		say(tr("Choose \"Clear chat\" again to delete everything with %1 up to now, on all your devices. It cannot be "
 		       "undone. Other people keep their copies.")
 		            .arg(name));
@@ -2120,7 +2184,7 @@ bool fzn_conversations_view::clear_chat(const QString &conversation)
 	}
 	/* MARKED UNREAD BY HAND, sec 2145, to come back to what was in it: that is
 	 * gone. What is typed there and not sent is this user's still, and stays. */
-	unmark(conversation);
+	unmark(conversation, key);
 	refresh();
 	say(tr("The chat with %1 is cleared. Your other devices follow as they are heard from.").arg(name));
 	return true;
@@ -2156,7 +2220,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 	    && (action.startsWith(tr("Add a member: ")) || action.startsWith(tr("Remove: "))
 	        || action.startsWith(tr("Make an admin: ")) || action.startsWith(tr("Stop being an admin: "))
 	        || action == tr("Leave the group")))
-		return member_act(to.mid(1), action);
+		return member_act(who_of(item).mid(1), to.mid(1), action);
 	if (kind == ROW_CONTACT && action == tr("Is it really them?")) {
 		const QByteArray key = item->data(0, ROLE_KEY).toByteArray();
 
@@ -2193,7 +2257,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		return true;
 	}
 	if (action == tr("Clear chat"))
-		return clear_chat(to);
+		return clear_chat(item->data(0, ROLE_KEY).toByteArray(), who_of(item), to);
 	if (action == tr("Pin to the top") || action == tr("Unpin from the top"))
 		return mark(item->data(0, ROLE_KEY).toByteArray(), to, FZN_RPC_MARK_PINNED, action == tr("Pin to the top"));
 	if (action == tr("Put away") || action == tr("Bring back"))
@@ -2216,7 +2280,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		                      : action == tr("Share my location: within ten kilometres")
 		                              ? FZN_RPC_LOCATION_PRECISION_REGION
 		                              : FZN_RPC_LOCATION_PRECISION_EXACT;
-		QByteArray who = to.toUtf8();
+		const QByteArray who = who_of(item).toUtf8();
 		int siblings = 0;
 		if (fzn_rpc_location_share(&m_rpc->c, who.constData(), (size_t)who.size(), on ? 1 : 0, precision, &siblings)
 		    != FZN_RPC_OK) {
@@ -2237,7 +2301,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		return true;
 	}
 	if (action == fzn_export_words())
-		return export_to(to, QString());
+		return export_by(to, who_of(item).toUtf8(), QString());
 	if (!m_act)
 		return false;
 	if (action == tr("Send a file...")) {
@@ -2259,7 +2323,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		 * keeps it in the group's history. Handed over as the members' names,
 		 * each rung read "bob is calling you" and kept it as bob's. */
 		QStringList who;
-		if (!callable(to.mid(1), &who))
+		if (!callable(who_of(item).mid(1), &who))
 			return false;
 		if (who.isEmpty()) {
 			say(tr("Nobody else in %1 to call.").arg(to.mid(1)));

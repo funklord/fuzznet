@@ -56,6 +56,7 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	bool call(const QString &contact, bool video);
+	bool ring(const QByteArray &who, const QByteArray &key, const QString &name, bool video);
 	void select(int row);
 	bool answer();
 	bool decline();

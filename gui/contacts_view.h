@@ -200,7 +200,7 @@ private:
 	class fzn_check_view *m_check = nullptr;
 	QPushButton *m_check_open = nullptr;
 	QLabel *m_shared;
-	void read_shared(const QString &name);
+	void read_shared(const QString &name, const QByteArray &key);
 };
 
 #endif /* FZN_GUI_CONTACTS_VIEW_H */

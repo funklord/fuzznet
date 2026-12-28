@@ -140,6 +140,24 @@ static inline QByteArray fzn_gui_one_callee(const QByteArray &who)
 	return out;
 }
 
+/* A KEY THAT NAMES SOMEBODY: not one added from a prekey, whose root key is not
+ * known and stands as nothing but zeros. */
+static inline bool fzn_gui_is_key(const QByteArray &key) { return key.size() == 32 && key.count('\0') != 32; }
+
+/* WHOM TO ASK THE NODE FOR: a contact's key or `@` and a group's id, by which an act asked
+ * now and done later, or on a row drawn a while ago, is of them whoever has their name by then;
+ * by `name`, NAME or @GROUP, where no key is known. */
+static inline QByteArray fzn_gui_who(const QByteArray &key, bool group, const QString &name)
+{
+	return fzn_gui_is_key(key) ? (group ? QByteArray("@") : QByteArray()) + key.toHex() : name.toUtf8();
+}
+
+/* WHAT THE NODE SAID OF `key`, said of its name. */
+static inline QString fzn_gui_by_name(QString words, const QByteArray &key, const QString &name)
+{
+	return fzn_gui_is_key(key) ? words.replace(QString::fromLatin1(key.toHex()), name) : words;
+}
+
 struct fzn_gui_siblings {
 	std::vector<fzn_rpc_sibling_entry_t> entries;
 	size_t count = 0;

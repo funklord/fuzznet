@@ -178,8 +178,9 @@ public:
 	/* A CONVERSATION CLEARED up to now, on every device of this user's (sec 2159), as "Clear
 	 * chat" on its row does: asked once, it says what goes; asked again within some seconds
 	 * it does it. `conversation` a contact's name or `@GROUP`. */
-	bool clear_chat(const QString &conversation);
+	bool clear_chat(const QByteArray &key, const QString &who, const QString &conversation);
 	bool export_to(const QString &conversation, const QString &path);
+	bool export_by(const QString &conversation, const QByteArray &who, const QString &path);
 
 	/* The clock, seconds since 1970; 0 reads the system's. */
 	void set_now(uint32_t utc_s);
@@ -234,7 +235,11 @@ private:
 	void fit_columns();
 	bool eventFilter(QObject *watched, QEvent *event) override;
 	void members_menu(const QString &group, QStringList *out);
-	bool member_act(const QString &group, const QString &action);
+	bool member_act(const QString &by, const QString &group, const QString &action);
+	/* WHOM A MEMBER'S NAME STOOD FOR as the menu was drawn, by their keys: the
+	 * menu's own loop runs while a name changes hands. */
+	QHash<QString, QByteArray> m_members, m_members_drawn;
+	QByteArray member_key(const QString &by, const QString &who, bool joins);
 	/* A deletion asked for once, by group, and when: chosen again in time,
 	 * it is done (sec 1246). */
 	QString m_armed;
@@ -275,7 +280,7 @@ private:
 	 * whether the node knows of putting away at all. */
 	QTreeWidgetItem *away_head() const;
 	bool m_away_open = false, m_laying = false, m_can_put_away = false;
-	void unmark(const QString &to);
+	void unmark(const QString &to, const QByteArray &key = QByteArray());
 	QVector<row> m_rows;
 	/* How many conversations the last refresh had room for. */
 	size_t m_room = 0;
@@ -284,7 +289,7 @@ private:
 	fzn_gui_asked m_unanswered;
 	bool m_flat = false;
 	QTreeWidgetItem *row_item(int group, int row) const;
-	int sharing(const QString &contact);
+	int sharing(const QString &contact, const QByteArray &key);
 	/* A GROUP'S MEMBERS THIS USER CAN NAME, this user not among them; 0
 	 * when the node could not say. */
 	bool callable(const QString &group, QStringList *who);
@@ -322,7 +327,7 @@ private:
 	void opened(const QString &to);
 	QByteArray key_of(const QString &open) const;
 	void show_menu(QTreeWidgetItem *item, const QPoint &at);
-	QTreeWidgetItem *item_of(const QString &open, int kind) const;
+	QTreeWidgetItem *item_of(const QString &open, int kind, const QByteArray &key) const;
 };
 
 #endif /* FZN_GUI_CONVERSATIONS_VIEW_H */

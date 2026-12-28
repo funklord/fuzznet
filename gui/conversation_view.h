@@ -226,8 +226,8 @@ public:
 	 * host's `open`, or by the desktop; only http and https, and the menu says
 	 * whose it is, as the words around one need not. */
 	QString line_words(int row) const;
-	QStringList forward_to();
-	bool forward(int row, const QString &conversation);
+	QStringList forward_to(QHash<QString, QByteArray> *keys = nullptr);
+	bool forward(int row, const QString &conversation, const QByteArray &key = QByteArray());
 	QString line_link(int row) const;
 	void on_open_link(std::function<bool(const QString &url)> open);
 	/* A FILE SAVED, OPENED OR SHOWN IN ITS FOLDER (fuzzypickles' media walk,
@@ -429,6 +429,7 @@ private:
 	QByteArray m_reply_to;
 	/* THE LINE OF ONE'S OWN THE NEXT SEND CHANGES, by its id, sec 1783. */
 	QByteArray m_edit_of;
+	QString m_edit_was; /* and its words before */
 	bool may_edit(const class QListWidgetItem *item) const;
 	bool m_refreshing = false;
 	class bubble_delegate *m_bubbles;
@@ -463,7 +464,7 @@ private:
 	 * conversation, is another by then. */
 	int row_still(const QString &key, const QString &conversation) const;
 	bool send_words(const QString &words, bool from_box = true);
-	bool send_line_to(const QString &conversation, const QByteArray &text);
+	bool send_line_to(const QString &conversation, const QByteArray &text, const QByteArray &key = QByteArray());
 	/* A LINE SENT AND NOT ANSWERED, sec 2027: a second Enter sends it under
 	 * the same id, and the node files it once. */
 	fzn_gui_asked m_unanswered;
@@ -546,6 +547,13 @@ private:
 	fzn_hidden_file_words_t m_hidden_file_words;
 	bool m_waiting_look = false;
 	bool send_after(const QString &conversation, const QString &path);
+	bool send_one_file(const QString &conversation, const QString &path);
+	bool begin_files(const QString &conversation, const QStringList &paths);
+	/* WHOM EACH FILE STILL TO GO IS FOR, by its path: the name it was chosen for, and
+	 * whose key that was then. It goes to them, whoever has the name when its turn comes. */
+	QHash<QString, QPair<QString, QByteArray>> m_meant;
+	QByteArray whose(const QString &conversation);
+	void mean(const QString &conversation, const QByteArray &key, const QStringList &paths);
 	void send_waiting();
 	void begin_batch(const QString &conversation, const QStringList &paths);
 	void send_next_file();
@@ -662,6 +670,8 @@ private:
 	QString draft_place(QString *before);
 	QByteArray key_named(const QString &who);
 	bool same_person();
+	QByteArray open_who();
+	QString changed_words() const;
 	QByteArray conversation_key();
 	class fzn_find_lines *m_find;
 	class QPushButton *m_find_open;

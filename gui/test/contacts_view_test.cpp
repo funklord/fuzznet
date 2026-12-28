@@ -115,7 +115,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (silent)
 		return 0;
 	/* WHAT BOB MAY FETCH, sec 1504: two files, one the catalogue names. */
-	if (!strcmp(line, "get file shared bob 0"))
+	if (!strcmp(line, "get file shared " BOB " 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 %s %s\n", PHOTO, UNNAMED);
 	if (!strcmp(line, "list catalog " PHOTO " 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 " PHOTO ",name,photo.jpg,aaaa000000000000\n");
@@ -464,7 +464,7 @@ int main(int argc, char **argv)
 	v.set_name("robert");
 	CHECK(v.rename() && !strcmp(last, "add contact robert " BOB), "a rename was not asked by key");
 	v.select_contact(1);
-	CHECK(v.remove() && !strcmp(last, "remove contact alice"), "a contact was not removed by name");
+	CHECK(v.remove() && !strcmp(last, ("remove contact " + QByteArray(DAN)).constData()), "a contact was not removed by its key");
 
 	/* A CONTACT IN A STATE, sec 1118: removed on another host, added back
 	 * by its key under its name; removed for good, nothing asked. */
@@ -529,11 +529,11 @@ int main(int argc, char **argv)
 		CHECK(named, "the location row did not say whom it shares with");
 	}
 	last[0] = '\0';
-	CHECK(v.share_location(2) && !strcmp(last, "grant stream location alice 2")
+	CHECK(v.share_location(2) && !strcmp(last, "grant stream location " DAN " 2")
 	              && v.status() == "alice sees your location now, to about 10 km.",
 	      "a share from the contacts page was not asked of the node and said");
 	last[0] = '\0';
-	CHECK(v.stop_sharing() && !strcmp(last, "revoke stream location alice")
+	CHECK(v.stop_sharing() && !strcmp(last, "revoke stream location " DAN)
 	              && v.status() == "alice no longer sees your location.",
 	      "stopping a share from the contacts page was not asked of the node and said");
 	/* ON THIS DEVICE ALONE, sec 2028: the others still serve it, and said so. */

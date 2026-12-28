@@ -913,9 +913,9 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		/* THE LINE CHOSEN AS IT WAS PRESSED, and its conversation still. */
 		const QListWidgetItem *item = m_lines->currentItem();
 		const QByteArray id = item ? item->data(ROLE_ID).toByteArray() : QByteArray();
-		const QString in = m_contact;
+		const QByteArray in = open_who();
 		QAction *chosen = fzn_menu_exec(&menu, m_react, m_react->mapToGlobal(QPoint(0, m_react->height())));
-		if (chosen && in == m_contact)
+		if (chosen && in == open_who())
 			(void)react(id, chosen->data().toString());
 	});
 	m_react->setEnabled(false);
@@ -1214,9 +1214,9 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		QMenu menu(m_send_file);
 		QAction *photo = menu.addAction(tr("Take a photo"));
 		menu.addAction(tr("Choose a file"));
-		const QString in = m_contact;
+		const QByteArray in = open_who();
 		QAction *chosen = fzn_menu_exec(&menu, m_send_file, m_send_file->mapToGlobal(QPoint(0, m_send_file->height())));
-		if (!chosen || in != m_contact)
+		if (!chosen || in != open_who())
 			return;
 		if (chosen == photo)
 			(void)take_photo();
@@ -1518,8 +1518,17 @@ void fzn_conversation_view::go_without(const QVector<fzn_rpc_group_line_t> &befo
 	if (gone.contains(m_reply_to) || gone.contains(m_edit_of)) {
 		const bool edited = gone.contains(m_edit_of);
 
+		/* WHAT IT WAS BEING CHANGED TO is this user's still, and stays in the
+		 * box as a line of its own; its old words, unchanged, do not. */
+		const QString words = changed_words();
+
 		reply_to(QByteArray());
-		m_notice->say(edited ? tr("The line you were changing is deleted.") : tr("The line you were answering is deleted."));
+		if (!words.isEmpty())
+			set_text(words);
+		m_notice->say(!edited            ? tr("The line you were answering is deleted.")
+		              : words.isEmpty() ? tr("The line you were changing is deleted.")
+		                                : tr("The line you were changing is deleted. What you wrote is kept here, as a line of "
+		                                     "its own."));
 	}
 }
 
@@ -2896,14 +2905,33 @@ bool fzn_conversation_view::same_person()
 		return true;
 	const QString who = fzn_conversation_name(m_contact);
 
+	/* WORDS BEING WRITTEN AS A CHANGE of a line of theirs are kept as what is
+	 * typed to them: an edit ends with its conversation, and took them. */
+	if (!changed_words().isEmpty())
+		m_edit_of.clear();
 	(void)open(m_contact);
 	m_notice->say(tr("%1 is somebody else now. Nothing was sent, and what you wrote is kept for whom you wrote it to.").arg(who), true);
 	return false;
 }
 
-bool fzn_conversation_view::send_line_to(const QString &conversation, const QByteArray &text)
+/* THE OPEN CONVERSATION AS THE NODE TAKES IT, by its key: an act on a line of it is of
+ * them, whoever has the name by now. */
+QByteArray fzn_conversation_view::open_who()
 {
-	QByteArray who = conversation.toUtf8();
+	return fzn_gui_who(typing_key(), m_typing_group, m_contact);
+}
+
+/* WHAT A LINE OF ONE'S OWN IS BEING CHANGED TO, where it is to be anything else. */
+QString fzn_conversation_view::changed_words() const
+{
+	const QString words = m_edit_of.isEmpty() ? QString() : m_text->text();
+
+	return words.trimmed().isEmpty() || words == m_edit_was ? QString() : words;
+}
+
+bool fzn_conversation_view::send_line_to(const QString &conversation, const QByteArray &text, const QByteArray &key)
+{
+	const QByteArray who = fzn_gui_who(key, conversation.startsWith(QLatin1Char('@')), conversation);
 
 	if (conversation.isEmpty() || text.trimmed().isEmpty())
 		return false;
@@ -2927,7 +2955,7 @@ bool fzn_conversation_view::send_line_to(const QString &conversation, const QByt
 	m_unanswered.after(rc);
 	if (rc != FZN_RPC_OK) {
 		/* THE LINE KEPT, so nothing typed is lost to a refusal. */
-		m_notice->say(failed_words(m_rpc));
+		m_notice->say(fzn_gui_by_name(failed_words(m_rpc), key, fzn_conversation_name(conversation)));
 		return false;
 	}
 	return true;
@@ -2987,6 +3015,7 @@ bool fzn_conversation_view::edit_line(const QByteArray &id)
 
 		reply_to(QByteArray());
 		m_edit_of = id;
+		m_edit_was = words;
 		if (quoted.size() > 40)
 			quoted = quoted.left(39) + QChar(0x2026);
 		m_text->setText(words);
@@ -3024,7 +3053,7 @@ QString fzn_conversation_view::reply_bar() const
 
 bool fzn_conversation_view::unsend(const QByteArray &id)
 {
-	QByteArray who = m_contact.toUtf8();
+	const QByteArray who = open_who();
 
 	if (id.size() != (int)FZN_MESSAGE_ID_LEN || m_contact.isEmpty())
 		return false;
@@ -3040,7 +3069,7 @@ bool fzn_conversation_view::unsend(const QByteArray &id)
 
 bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 {
-	const QByteArray who = m_contact.toUtf8();
+	const QByteArray who = open_who();
 
 	if (id.size() != (int)FZN_MESSAGE_ID_LEN || m_contact.isEmpty())
 		return false;
@@ -3058,7 +3087,7 @@ bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 
 bool fzn_conversation_view::fade(uint32_t seconds)
 {
-	const QByteArray who = m_contact.toUtf8();
+	const QByteArray who = open_who();
 
 	if (m_contact.isEmpty())
 		return false;
@@ -3074,7 +3103,7 @@ bool fzn_conversation_view::fade(uint32_t seconds)
 
 bool fzn_conversation_view::disown(const QByteArray &id)
 {
-	const QByteArray who = m_contact.toUtf8();
+	const QByteArray who = open_who();
 
 	if (id.size() != (int)FZN_MESSAGE_ID_LEN || m_contact.isEmpty())
 		return false;
@@ -3157,9 +3186,13 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 	 * what it is worth said first. Nothing of this user's goes by another's word. */
 	if (item && item->data(ROLE_FADE).isValid()) {
 		const uint32_t seconds = item->data(ROLE_FADE).toUInt() - 1u;
-		const QByteArray who = m_contact.toUtf8();
+		const QByteArray who = open_who();
 		uint32_t mine = 0, theirs = 0;
 		uint64_t theirs_at = 0;
+		const auto same = [this, seconds, who]() {
+			if (who == open_who())
+				(void)fade(seconds);
+		};
 
 		if (fzn_rpc_fade_get(&m_rpc->c, who.constData(), (size_t)who.size(), &mine, &theirs, &theirs_at) != FZN_RPC_OK) {
 			m_notice->say(failed_words(m_rpc));
@@ -3172,7 +3205,7 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 			m_notice->offer(seconds ? tr("This is a promise by the sender's program: a screenshot, a backup or another "
 			                              "program can keep a line. Your devices keep theirs unless you do the same.")
 			                        : tr("Your devices still let lines here go after %1.").arg(fzn_span_words(mine)),
-			                tr("Do the same"), [this, seconds]() { (void)fade(seconds); });
+			                tr("Do the same"), same);
 		return;
 	}
 	if (!ref.isEmpty()) {
@@ -3361,21 +3394,28 @@ void fzn_conversation_view::on_open_link(std::function<bool(const QString &url)>
 	m_open_link = std::move(open);
 }
 
-QStringList fzn_conversation_view::forward_to()
+QStringList fzn_conversation_view::forward_to(QHash<QString, QByteArray> *keys)
 {
 	fzn_rpc_peer_list_resp_t peers;
 	fzn_rpc_group_list_resp_t groups;
 	QStringList out, named;
+	/* AND WHOSE EACH NAME IS; nobody's where two have it. */
+	const auto add = [keys](QStringList *to, const QString &name, const uint8_t *key) {
+		if (keys)
+			keys->insert(name, keys->contains(name) ? QByteArray() : QByteArray((const char *)key, 32));
+		*to << name;
+	};
 
 	memset(&peers, 0, sizeof peers);
 	memset(&groups, 0, sizeof groups);
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
 		for (size_t i = 0; i < peers.count; i++)
-			out << QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len);
+			add(&out, QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len), peers.entries[i].root_pubkey);
 	free(peers.entries);
 	if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
 		for (size_t i = 0; i < groups.count; i++)
-			named << QLatin1Char('@') + QString::fromUtf8(groups.entries[i].name, (int)groups.entries[i].name_len);
+			add(&named, QLatin1Char('@') + QString::fromUtf8(groups.entries[i].name, (int)groups.entries[i].name_len),
+			    groups.entries[i].chat_id);
 	fzn_rpc_group_list_release(&groups);
 	out.sort(Qt::CaseInsensitive);
 	named.sort(Qt::CaseInsensitive);
@@ -3385,7 +3425,7 @@ QStringList fzn_conversation_view::forward_to()
 	return out;
 }
 
-bool fzn_conversation_view::forward(int row, const QString &conversation)
+bool fzn_conversation_view::forward(int row, const QString &conversation, const QByteArray &key)
 {
 	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
 	const QByteArray raw = item ? item->data(ROLE_RAW).toByteArray() : QByteArray();
@@ -3395,7 +3435,7 @@ bool fzn_conversation_view::forward(int row, const QString &conversation)
 		return false;
 	if (!ref.isEmpty()) {
 		const bool group = conversation.startsWith(QLatin1Char('@'));
-		const QByteArray to = (group ? conversation.mid(1) : conversation).toUtf8(), name = ref.mid(72);
+		const QByteArray to = fzn_gui_who(key, false, group ? conversation.mid(1) : conversation), name = ref.mid(72);
 		fzn_rpc_blob_status_resp_t st;
 
 		/* THE FILE GOES FROM HERE: its sender gave it to this conversation and
@@ -3409,10 +3449,10 @@ bool fzn_conversation_view::forward(int row, const QString &conversation)
 		if (fzn_rpc_message_attach(&m_rpc->c, to.constData(), (size_t)to.size(), group ? 1 : 0,
 		                           (const uint8_t *)ref.constData(), name.constData(), (size_t)name.size())
 		    != FZN_RPC_OK) {
-			m_notice->say(failed_words(m_rpc));
+			m_notice->say(fzn_gui_by_name(failed_words(m_rpc), key, fzn_conversation_name(conversation)));
 			return false;
 		}
-	} else if (!send_line_to(conversation, raw)) {
+	} else if (!send_line_to(conversation, raw, key)) {
 		return false;
 	}
 	m_notice->say_briefly(tr("Sent on to %1.").arg(fzn_conversation_name(conversation)));
@@ -3456,7 +3496,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return disown(id);
 	if (action == tr("Delete for me")) {
 		const bool came = item->data(ROLE_IN).toBool();
-		const QString in = m_contact;
+		const QByteArray in = open_who();
 
 		/* ASKED FIRST, beside the line, saying whose copies go. */
 		m_notice->offer(m_contact.startsWith(QLatin1Char('@'))
@@ -3464,7 +3504,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		                        : tr("Delete this line on all your devices? %1 keeps theirs.")
 		                                  .arg(fzn_conversation_name(m_contact)),
 		                tr("Delete"), [this, id, came, in]() {
-			                if (in == m_contact)
+			                if (in == open_who())
 				                (void)delete_for_me(id, came);
 		                });
 		return true;
@@ -3484,7 +3524,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 	}
 	if (action == tr("Forward")) {
 		QMenu menu(m_lines);
-		for (const QString &to : forward_to())
+		QHash<QString, QByteArray> keys;
+		for (const QString &to : forward_to(&keys))
 			menu.addAction(fzn_conversation_name(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
 		if (menu.isEmpty()) {
 			m_notice->say(tr("There is nobody else to send it to."));
@@ -3495,7 +3536,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		const QString key = choice_key(item), in = m_contact;
 		const QAction *chosen = fzn_menu_exec(&menu, m_lines,
 		                                      m_lines->viewport()->mapToGlobal(m_lines->visualItemRect(item).topLeft()));
-		return chosen && forward(row_still(key, in), chosen->data().toString());
+		const QString to = chosen ? chosen->data().toString() : QString();
+		return chosen && forward(row_still(key, in), to, keys.value(to));
 	}
 	if (action == tr("Open %1").arg(QUrl(line_link(row)).host())) {
 		const QString link = line_link(row);
@@ -3844,6 +3886,13 @@ void fzn_conversation_view::on_pick_files(std::function<QStringList()> pick) { m
 bool fzn_conversation_view::send_files_to(const QString &conversation, QStringList paths)
 {
 	paths.removeAll(QString());
+	mean(conversation, whose(conversation), paths);
+	return begin_files(conversation, paths);
+}
+
+/* THOSE WHOSE PLACE TO GO IS KNOWN, now or again. */
+bool fzn_conversation_view::begin_files(const QString &conversation, const QStringList &paths)
+{
 	if (paths.isEmpty() || conversation.isEmpty())
 		return false;
 	if (working()) {
@@ -3926,7 +3975,7 @@ void fzn_conversation_view::find_open()
 /* WHO HAS READ A LINE AND WHO REACTED, sec 2157, in the lines' place. */
 bool fzn_conversation_view::show_people(int row, const QByteArray &id)
 {
-	const QByteArray who = m_contact.toUtf8();
+	const QByteArray who = open_who();
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	const QString words = m_lines->item(row)->data(ROLE_BODY).toString().simplified();
 	fzn_rpc_line_people_t p;
@@ -4150,7 +4199,7 @@ bool fzn_conversation_view::open_file(const QByteArray &ref, int how)
 bool fzn_conversation_view::export_to(const QString &path)
 {
 	QString said;
-	const bool written = fzn_conversation_export(m_rpc, this, m_contact, path, &said);
+	const bool written = fzn_conversation_export(m_rpc, this, m_contact, open_who(), path, &said);
 
 	if (!said.isEmpty())
 		m_notice->say(said, !written);
@@ -4192,6 +4241,19 @@ void fzn_conversation_view::hand_on(const QByteArray &ref, int how, const QStrin
 		              true);
 }
 
+/* WHOSE THE NAME IS NOW: the one open by the key it was opened by. */
+QByteArray fzn_conversation_view::whose(const QString &conversation)
+{
+	return conversation == m_contact ? typing_key() : key_named(conversation);
+}
+
+/* A FILE CHOSEN FOR SOMEBODY, sent now or after others: whom is settled as it is chosen. */
+void fzn_conversation_view::mean(const QString &conversation, const QByteArray &key, const QStringList &paths)
+{
+	for (const QString &p : paths)
+		m_meant.insert(p, qMakePair(conversation, key));
+}
+
 /* THE CONVERSATION TAKEN BY VALUE, copied as the call is made: a reference to m_contact followed the
  * view, and a notification clicked while the file dialog was open sent the file to the conversation
  * it opened (fuzzypickles, 20261223T2027Z). */
@@ -4199,9 +4261,22 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 {
 	/* SEVERAL AT ONCE where none is named (fuzzypickles' media walk, item 8):
 	 * six pictures by the button were six rounds of the dialog. */
-	if (path.isEmpty())
-		return send_files_to(conversation, m_pick_files ? m_pick_files()
-		                                                : QFileDialog::getOpenFileNames(this, tr("Send files")));
+	if (path.isEmpty()) {
+		/* WHOM IS SETTLED BEFORE THE DIALOG, which may stand open for long. */
+		const QByteArray key = whose(conversation);
+		QStringList paths = m_pick_files ? m_pick_files() : QFileDialog::getOpenFileNames(this, tr("Send files"));
+
+		paths.removeAll(QString());
+		mean(conversation, key, paths);
+		return begin_files(conversation, paths);
+	}
+	mean(conversation, whose(conversation), { path });
+	return send_one_file(conversation, path);
+}
+
+/* ONE FILE SENT to whom it was chosen for, `m_meant`. */
+bool fzn_conversation_view::send_one_file(const QString &conversation, const QString &path)
+{
 	const QString from = path;
 	if (conversation.isEmpty())
 		return false;
@@ -4237,7 +4312,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	 * provider names it. */
 	struct send {
 		QString conversation, from;
-		QByteArray to, name, reply_to;
+		QByteArray to, key, name, reply_to;
 		bool group = false, batch = false; /* one of several, sec 2036 */
 		std::unique_ptr<fzn_file_add_steps> taking;
 	};
@@ -4246,11 +4321,15 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	st->from = from;
 	st->batch = m_from_batch;
 	st->group = conversation.startsWith(QLatin1Char('@'));
-	st->to = (st->group ? conversation.mid(1) : conversation).toUtf8();
+	/* BY THEIR KEY, asked for once the file is taken in, which may be minutes. */
+	const QPair<QString, QByteArray> meant = m_meant.value(from);
+	st->key = meant.first == conversation ? meant.second : QByteArray();
+	st->to = fzn_gui_who(st->key, false, st->group ? conversation.mid(1) : conversation);
 	st->name = fzn_attachment_name(qtkit_picked_name(from), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
 	/* SENT IN REPLY while a reply is under way (sec 1510), as a line is:
 	 * the open conversation's reply alone, as it stood when sent. */
-	if (conversation == m_contact && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)
+	if (conversation == m_contact && (st->key.isEmpty() || st->key == typing_key())
+	    && m_reply_to.size() == (int)FZN_MESSAGE_ID_LEN)
 		st->reply_to = m_reply_to;
 	st->taking.reset(new fzn_file_add_steps(&m_rpc->c, from, "send", true));
 	m_sending->start(
@@ -4280,7 +4359,9 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 		                                               st->group ? 1 : 0, stored.root, st->name.constData(),
 		                                               (size_t)st->name.size()))
 		            != FZN_RPC_OK) {
-			        sent_one(st->conversation, st->from, QString::fromUtf8(st->name), failed_words(m_rpc), QString(), st->batch);
+			        sent_one(st->conversation, st->from, QString::fromUtf8(st->name),
+			                 fzn_gui_by_name(failed_words(m_rpc), st->key, fzn_conversation_name(st->conversation)), QString(),
+			                 st->batch);
 			        return (int)FZN_WORK_DONE;
 		        }
 		        const bool open_here = st->conversation == m_contact;
@@ -4534,6 +4615,7 @@ bool fzn_conversation_view::offer_dropped(const QMimeData *what)
 		files << path;
 	}
 	const QString to = m_contact;
+	mean(to, typing_key(), files);
 	const QString what_is = files.size() == 1 ? tr("%1, %2").arg(QFileInfo(files[0]).fileName(),
 	                                                             fzn_size_words((uint64_t)QFileInfo(files[0]).size()))
 	                                          : tr("%n files", nullptr, (int)files.size());
@@ -4555,7 +4637,7 @@ void fzn_conversation_view::send_next_file()
 		return;
 	}
 	m_from_batch = true;
-	const bool begun = send_file_to(m_to_send_to, m_to_send.takeFirst());
+	const bool begun = send_one_file(m_to_send_to, m_to_send.takeFirst());
 	m_from_batch = false;
 	/* REFUSED BEFORE IT BEGAN: the rest not sent, and the batch over --
 	 * unless a damaged picture is held for the person's word, after which
@@ -4602,8 +4684,10 @@ void fzn_conversation_view::sent_one(const QString &conversation, const QString 
 {
 	batch = batch && m_batch.total > 1;
 
-	if (why.isEmpty())
+	if (why.isEmpty()) {
 		let_go(from);
+		m_meant.remove(from);
+	}
 	if (!batch) {
 		if (why.isEmpty())
 			m_notice->say_briefly(said);
@@ -4659,9 +4743,9 @@ void fzn_conversation_view::offer_again(const QString &conversation, const QStri
 	        text, tr("Send again"),
 	        [this, conversation, there]() {
 		        if (there.size() == 1)
-			        (void)send_file_to(conversation, there.first());
+			        (void)send_one_file(conversation, there.first());
 		        else
-			        (void)send_files_to(conversation, there);
+			        (void)begin_files(conversation, there);
 	        },
 	        made.isEmpty() ? QString() : tr("Let it go"), [this, made]() {
 		        for (const QString &p : made)
@@ -5112,6 +5196,7 @@ bool fzn_conversation_view::send_voice()
 		return false;
 	}
 	f.close();
+	mean(m_contact, typing_key(), { path });
 	return send_after(m_contact, path);
 }
 
@@ -5129,10 +5214,13 @@ bool fzn_conversation_view::take_photo()
 	if (!m_take_photo || m_contact.isEmpty())
 		return false;
 	const QString to = m_contact;
+	const QByteArray key = typing_key();
 	QPointer<fzn_conversation_view> self(this);
-	m_take_photo([self, to](const QString &path) {
-		if (self && !path.isEmpty())
-			(void)self->send_after(to, path);
+	m_take_photo([self, to, key](const QString &path) {
+		if (!self || path.isEmpty())
+			return;
+		self->mean(to, key, { path });
+		(void)self->send_after(to, path);
 	});
 	return true;
 }
@@ -5147,7 +5235,7 @@ bool fzn_conversation_view::send_after(const QString &conversation, const QStrin
 	if (conversation.isEmpty() || path.isEmpty())
 		return false;
 	if (!m_sending->running() && m_to_send.isEmpty() && m_waiting.isEmpty())
-		return send_file_to(conversation, path);
+		return send_one_file(conversation, path);
 	m_waiting.append(qMakePair(conversation, path));
 	if (m_waiting_told)
 		m_waiting_told();
@@ -5185,7 +5273,7 @@ void fzn_conversation_view::send_waiting()
 	const QPair<QString, QString> next = m_waiting.takeFirst();
 	if (m_waiting_told)
 		m_waiting_told();
-	(void)send_file_to(next.first, next.second);
+	(void)send_one_file(next.first, next.second);
 	send_waiting();
 }
 

@@ -50,7 +50,7 @@ static int ring_sets;
 #define NOBODY "9999999999999999999999999999999999999999999999999999999999999999"
 #define NOW 1700005600u
 static int past_n, past_asks;
-static char rang[64];
+static char rang[96];
 
 static size_t past(unsigned from, char *reply, size_t cap)
 {
@@ -277,9 +277,9 @@ int main(int argc, char **argv)
 		CHECK(!back->isEnabled() && !p.call_back(), "with none chosen there is somebody to call back");
 		/* THE GROUP'S, rung back as it rang: sound; bob's with the camera. */
 		p.select_past(0);
-		CHECK(back->isEnabled() && p.call_back() && !strcmp(rang, "@Crew audio"), rang);
+		CHECK(back->isEnabled() && p.call_back() && !strcmp(rang, "@" CREW " audio"), rang);
 		p.select_past(1);
-		CHECK(p.call_back() && !strcmp(rang, "bob both"), rang);
+		CHECK(p.call_back() && !strcmp(rang, BOB " both"), rang);
 		p.select_past(2);
 		CHECK(!back->isEnabled() && !p.call_back(), "a stranger can be called back by no name");
 		/* ITS CONVERSATION, where a host opens them; a double click too, and it

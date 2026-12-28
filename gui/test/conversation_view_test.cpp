@@ -152,7 +152,7 @@ static bool settled(fzn_conversation_view &v, bool begun)
 	return begun;
 }
 
-static int forwarding;
+static int forwarding, ivy_line_gone;
 /* LINES SENT TO BOB, and how many go before one is refused; -1 for all. */
 static QStringList sent_lines;
 static int lines_before_refused = -1;
@@ -814,6 +814,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* IVY'S EDITS, sec 1783, newest first: ivy changing a line a day and
 	 * more after it, this user "changing" ivy's line, ivy changing it in
 	 * time, this user changing its own; then the three lines. */
+	/* THE LINE THIS USER WROTE HER is gone, let go on another device. */
+	if (!strcmp(line, "list message ivy 0") && ivy_line_gone)
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",ivy," ID1 ",in,read,1700005700000,1700005700000,1,lunch\n");
 	if (!strcmp(line, "list message ivy 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 7 0 " BOB ",ivy," ID4 ",in,-,1700090000000,1700090000000,1,fzn:edit/" ID3
@@ -854,10 +857,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                                    ",1700005800000,1 " CREW_ID "," ID1 ",1700005600000,1\n");
 	/* THE SAME CREW LATER, sec 2157: this user wrote ID2 and then ID4; bob has
 	 * read both, anna the first; bob reacted, anna did and took it back. */
-	if (crew_on == 2 && !strcmp(line, "list message readers @crew 0"))
+	if (crew_on == 2 && !strcmp(line, "list message readers @" CREW_ID " 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 b0b0000000000000,1700005900000,1700005950000,bob "
 		                                    "a1a1000000000000,1700005700000,1700005720000,anna\n");
-	if (crew_on == 2 && !strcmp(line, "list message @crew 0"))
+	if (crew_on == 2 && (!strcmp(line, "list message @crew 0") || !strcmp(line, "list message @" CREW_ID " 0")))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 7 0 " BOB ",@crew,%032d,out,delivered,1700005890000,1700005890000,1,fzn:react/" ID1 "%%20+1 "
 		                        BOB ",@crew:anna,%032d,in,-,1700005880000,1700005880000,1,fzn:react/" ID2 " "
@@ -954,7 +957,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok message/unsend,flag,estate+host,0,0,off,,safe-lower,x\n");
 	if (!strcmp(line, "get setting here message/unsend"))
 		return (size_t)snprintf(reply, cap, "ok host 0 on\n");
-	if (!strncmp(line, "remove message hal ", 19)) {
+	if (!strncmp(line, "remove message hal ", 19) || !strncmp(line, ("remove message " + key_at("ad")).constData(), 15 + 64)) {
 		snprintf(last_add, sizeof last_add, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -2857,6 +2860,83 @@ int main(int argc, char **argv)
 			CHECK(d.text() == "half a word", "the same name another's again kept the line that was there");
 			d.set_text(QString());
 		}
+		/* WORDS BEING PUT IN A LINE'S PLACE are what was written to them, no less: kept for them,
+		 * as is said. Nothing changed yet, nothing is kept. */
+		for (int changed = 0; changed < 2; changed++) {
+			const QByteArray ivy = "chat/" + key_at("ad");
+
+			draft_rows.clear();
+			people = { { "ivy", "ad" }, { "dan", "da" } };
+			fzn_conversation_view d(node, nullptr);
+			d.set_now(1700005900u);
+			CHECK(d.open("ivy") && d.line_act(2, "Edit") && d.text() == "at 9 then", "fixture: ivy's line edited");
+			if (changed)
+				d.set_text("at 10 then");
+			people = { { "ivy", "ae" }, { "ivy_b", "ad" }, { "dan", "da" } };
+			sent_was = last_add;
+			CHECK(!d.send() && sent_was == last_add && d.text().isEmpty() && d.editing().isEmpty() && said_on(d, "somebody else now")
+			              && draft_rows.value(ivy) == (changed ? "at 10 then" : ""),
+			      qPrintable("the words of a change were lost where they were said to be kept: " + QString(draft_rows.value(ivy))));
+			(void)d.open("ivy_b");
+			CHECK(d.text() == (changed ? "at 10 then" : "") && d.editing().isEmpty(), qPrintable(d.text()));
+		}
+		draft_rows.clear();
+		/* AND WHERE THE LINE GOES while it is changed: the new words stay in the box, a line of
+		 * their own; the old ones, unchanged, go with it. */
+		for (int changed = 0; changed < 2; changed++) {
+			people = { { "ivy", "ad" }, { "dan", "da" } };
+			fzn_conversation_view d(node, nullptr);
+			d.set_now(1700005900u);
+			CHECK(d.open("ivy") && d.line_act(2, "Edit") && d.text() == "at 9 then", "fixture: ivy's line edited");
+			if (changed)
+				d.set_text("at 10 then");
+			ivy_line_gone = 1;
+			(void)d.refresh();
+			ivy_line_gone = 0;
+			CHECK(d.editing().isEmpty() && d.reply_bar().isEmpty() && d.text() == (changed ? "at 10 then" : "")
+			              && d.status().startsWith("The line you were changing is deleted.")
+			              && d.status().contains("What you wrote is kept") == (changed != 0),
+			      qPrintable("what a line that is gone was being changed to went with it: " + d.text() + " | " + d.status()));
+			d.set_text(QString());
+		}
+		draft_rows.clear();
+		/* AN ACT ASKED FIRST AND DONE LATER is of whom it was asked about. */
+		{
+			people = { { "hal", "ad" }, { "dan", "da" } };
+			fzn_conversation_view d(node, nullptr);
+			d.set_now(1700005600u);
+			last_add[0] = '\0';
+			CHECK(d.open("hal") && d.line_act(1, "Delete for me") && d.offered() == "Delete", "fixture: hal's line asked about");
+			people = { { "hal", "ae" }, { "hal_b", "ad" }, { "dan", "da" } };
+			CHECK(d.take_offer() && last_add == "remove message " + key_at("ad") + " here out " ID2, last_add);
+		}
+		/* A PHOTO asked for with one open, and taken when another has the name. */
+		{
+			people = { { "ada", "ad" }, { "dan", "da" } };
+			fzn_conversation_view d(node, nullptr);
+			std::function<void(const QString &)> taken;
+			QTemporaryDir made;
+			QFile photo(made.filePath("photo.txt"));
+
+			CHECK(photo.open(QIODevice::WriteOnly) && photo.write("a photo") == 7, "fixture: a photo");
+			photo.close();
+			d.on_take_photo([&taken](std::function<void(const QString &)> t) { taken = std::move(t); });
+			CHECK(d.open("ada") && d.take_photo() && taken, "fixture: a photo asked for");
+			(void)d.open("dan");
+			people = { { "ada", "ae" }, { "ada_b", "ad" }, { "dan", "da" } };
+			/* An answer begun to whoever has the name now is not the photo's. */
+			CHECK(d.open("ada"), "fixture: who has the name now opened");
+			d.reply_to(QByteArray::fromHex(ID1));
+			last_add[0] = '\0';
+			sends_to_look_at = 1;
+			taken(photo.fileName());
+			settle(d);
+			sends_to_look_at = 0;
+			CHECK(!strncmp(last_add, ("add message " + key_at("ad") + " out ").constData(), 12 + 64 + 5) && strstr(last_add, " attach "),
+			      last_add[0] ? last_add : qPrintable("nothing was sent: " + d.status()));
+			CHECK(!strstr(last_add, " " ID1), last_add);
+		}
+		people = { { "ada", "ad" }, { "dan", "da" } };
 		/* WHAT AN OLDER BUILD KEPT BY THE NAME: taken over once, before what is
 		 * there already, and gone from the name. */
 		draft_rows.clear();

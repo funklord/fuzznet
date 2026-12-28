@@ -43,12 +43,13 @@ inline QString fzn_export_name(const QString &conversation)
 	return QObject::tr("Conversation with %1.txt").arg(name);
 }
 
-/* `conversation` -- NAME or @GROUP -- written to `where`, or where the
+/* `conversation` -- NAME or @GROUP, to say; asked for as `who`, by its key where that is
+ * known, since a file dialog stands open while a name changes hands -- written to `where`, or where the
  * person chooses when it is empty (`parent` the dialog's). What to say, in
  * `said`, and whether it was written; nothing said where no place was
  * chosen. */
 inline bool fzn_conversation_export(fzn_gui_rpc *rpc, QWidget *parent, const QString &conversation,
-                                    const QString &where_asked, QString *said)
+                                    const QByteArray &who, const QString &where_asked, QString *said)
 {
 	QString where = where_asked;
 	said->clear();
@@ -64,14 +65,16 @@ inline bool fzn_conversation_export(fzn_gui_rpc *rpc, QWidget *parent, const QSt
 		*said = QObject::tr("%1 could not be written: %2").arg(fzn_picked_shown(where), staged.errorString());
 		return false;
 	}
-	const QByteArray who = conversation.toUtf8(), path = node_path.toUtf8();
+	const QByteArray path = node_path.toUtf8();
 	size_t lines = 0;
 	uint64_t bytes = 0;
 	if (fzn_rpc_message_export(&rpc->c, who.constData(), (size_t)who.size(), path.constData(), (size_t)path.size(),
 	                           &lines, &bytes)
 	    != FZN_RPC_OK) {
 		*said = QObject::tr("The conversation was not written out: %1")
-		                .arg(QString::fromUtf8(fzn_gui_rpc_silent(rpc)));
+		                .arg(fzn_gui_by_name(QString::fromUtf8(fzn_gui_rpc_silent(rpc)),
+		                                     QByteArray::fromHex(who.startsWith('@') ? who.mid(1) : who),
+		                                     fzn_conversation_name(conversation)));
 		return false;
 	}
 	if (!fzn_stage_out_done(where, staged)) {

@@ -308,11 +308,44 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 /* THE LAST CONVERSATION ASKED TO BE WRITTEN OUT (sec 1991). */
 static char exported[600];
 
-static size_t node(void *ctx, const char *line, char *reply, size_t cap)
+/* THE NODE'S ACTS AS THE VIEW ASKED THEM, by key; `node` below answers by the names those keys
+ * have in `list contact`. */
+static QByteArray by_key;
+/* BOB RENAMED rob, and dan given his name. */
+static int bobs_name_taken;
+
+static QByteArray in_names(const char *line)
 {
+	static const char *const acts[] = { "remove message ", "grant stream location ", "revoke stream location ", "get group ",
+		                             "add admin ", "remove admin ", "add member ", "remove member ", "remove group ",
+		                             "list group " };
+	QByteArray l(line);
+
+	for (const char *a : acts)
+		if (l.startsWith(a)) {
+			if (!l.startsWith("get ") && !l.startsWith("list "))
+				by_key = l;
+			l.replace(FAMILY, "family");
+			l.replace(BOB, bobs_name_taken ? "rob" : "bob");
+			l.replace(DAN, bobs_name_taken ? "bob" : "dan");
+		}
+	return l;
+}
+
+static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
+{
+	const QByteArray named = in_names(asked_line);
+	const char *line = named.constData();
+
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (bobs_name_taken && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 rob," BOB " bob," DAN "\n");
+	if (bobs_name_taken && !strcmp(line, "get group family member 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 *" SELF " rob bob\n");
+	if (bobs_name_taken && !strncmp(line, "remove m", 8))
+		return (size_t)snprintf(reply, cap, "ok\n");
 	if (const size_t said = drafts_and_mutes(line, reply, cap))
 		return said;
 	/* A CONVERSATION WRITTEN OUT, sec 1991: what the node writes, and its
@@ -1127,6 +1160,57 @@ int main(int argc, char **argv)
 	                               "It cannot be undone. Other people keep their copies.",
 	      "a chat was cleared at once, or what goes was not said");
 	CHECK(v.act(1, 0, "Clear chat") && !strstr(asked, "here all"), "asked about one chat, another was cleared");
+	/* ASKED ABOUT BOB, and his name another's by the second choice: that chat is asked about
+	 * itself, and his goes by his key whatever he is called. */
+	{
+		const auto row_of = [&v](const char *name) {
+			const QTreeWidgetItem *people = v.findChild<QTreeWidget *>()->topLevelItem(0);
+
+			for (int i = 0; people && i < people->childCount(); i++)
+				if (people->child(i)->text(0).startsWith(QLatin1String(name)))
+					return i;
+			return -1;
+		};
+		by_key.clear();
+		CHECK(v.act(0, row_of("bob"), "Clear chat") && by_key.isEmpty(), "fixture: bob's chat asked about");
+		bobs_name_taken = 1;
+		CHECK(v.refresh() && row_of("rob") >= 0 && row_of("bob") >= 0, qPrintable("fixture: the names: " + v.shown().join('|')));
+		CHECK(v.act(0, row_of("bob"), "Clear chat") && by_key.isEmpty() && v.status().startsWith("Choose \"Clear chat\" again"),
+		      qPrintable("the chat of whoever has the name now was cleared, asked about once: " + QString(by_key)));
+		CHECK(v.act(0, row_of("rob"), "Clear chat") && by_key.isEmpty() && v.act(0, row_of("rob"), "Clear chat")
+		              && by_key == "remove message " BOB " here all",
+		      qPrintable("a chat was not cleared by whose it is: " + QString(by_key)));
+		/* A MEMBER TO TAKE OUT, no less: asked of one, chosen again of another. */
+		by_key.clear();
+		bobs_name_taken = 0;
+		CHECK(v.refresh() && v.act(1, 0, "Remove: bob") && by_key.isEmpty(), "fixture: bob asked about");
+		bobs_name_taken = 1;
+		CHECK(v.refresh() && v.act(1, 0, "Remove: bob") && by_key.isEmpty(),
+		      qPrintable("a member was taken out who was not asked about: " + QString(by_key)));
+		CHECK(v.act(1, 0, "Remove: bob") && by_key == "remove member " FAMILY " " DAN, qPrintable("a member was not taken out by key: " + by_key));
+		/* ONE CHOSEN IN A MENU drawn when the name was theirs. */
+		QTreeWidget *rows = v.findChild<QTreeWidget *>();
+		bobs_name_taken = 0;
+		(void)v.refresh();
+		rows->setCurrentItem(rows->topLevelItem(1)->child(0));
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			bobs_name_taken = 1;
+			for (QAction *a : menu->findChildren<QAction *>())
+				if (a->data().toString() == "Remove: bob")
+					return a;
+			return nullptr;
+		});
+		by_key.clear();
+		v.show_chosen_menu(QPoint(0, 0));
+		fzn_menu_set_exec(nullptr);
+		CHECK(by_key.isEmpty() && v.status() == "bob is somebody else now. Nothing was changed.",
+		      qPrintable("a menu's member was taken for whoever has the name now: " + v.status()));
+		bobs_name_taken = 0;
+		(void)v.refresh();
+		/* AS IT STOOD BEFORE: the group's asked about once. */
+		(void)v.act(1, 0, "Clear chat");
+		asked[0] = '\0';
+	}
 	CHECK(v.act(1, 0, "Clear chat") && strstr(asked, "remove message @family here all")
 	              && v.status().startsWith("The chat with family (group) is cleared."),
 	      "a chat chosen again was not cleared, or not said");

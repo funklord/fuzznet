@@ -535,11 +535,12 @@ bool fzn_contacts_view::set_share(bool on, int precision)
 	    || precision < 0 || precision > FZN_RPC_LOCATION_PRECISION_MAX)
 		return false;
 	const QString name = m_contacts->item(row, 0)->text();
-	const QByteArray who = name.toUtf8();
+	/* BY THE KEY OF THE ROW, drawn when its name was theirs. */
+	const QByteArray key = m_keys->contact.at(row), who = fzn_gui_who(key, false, name);
 	if (fzn_rpc_location_share(&m_rpc->c, who.constData(), (size_t)who.size(), on ? 1 : 0, (uint8_t)precision,
 	                           &siblings)
 	    != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
+		say(fzn_gui_by_name(failed_words(m_rpc), key, name));
 		return false;
 	}
 	/* READ BACK, not assumed (sec 1556's reason): the refresh asks the node
@@ -984,7 +985,7 @@ void fzn_contacts_view::select_contact(int row)
 	m_rename->setEnabled(chosen && state != FZN_RPC_CONTACT_RETIRED);
 	m_shared->clear();
 	if (chosen && state == FZN_RPC_CONTACT_ACTIVE)
-		read_shared(m_contacts->item(row, 0)->text());
+		read_shared(m_contacts->item(row, 0)->text(), m_keys->contact.at(row));
 	/* THE SHARE ROW FOR AN ACTIVE CONTACT CHOSEN ONLY (sec 1557): shown
 	 * always, it pushed the view's own status off an 80x24 terminal. */
 	{
@@ -1147,13 +1148,16 @@ bool fzn_contacts_view::remove()
 	int row = m_contacts->currentRow();
 	if (row < 0 || row >= m_keys->contact.size())
 		return false;
-	QByteArray name = m_contacts->item(row, 0)->text().toUtf8();
-	if (fzn_rpc_peer_remove(&m_rpc->c, name.constData(), (size_t)name.size()) != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
+	/* BY THE KEY IT WAS ASKED ABOUT: chosen again once somebody else has the name, it
+	 * would remove them. */
+	const QString name = m_contacts->item(row, 0)->text();
+	const QByteArray key = m_keys->contact.at(row), who = fzn_gui_who(key, false, name);
+	if (fzn_rpc_peer_remove(&m_rpc->c, who.constData(), (size_t)who.size()) != FZN_RPC_OK) {
+		say(fzn_gui_by_name(failed_words(m_rpc), key, name));
 		return false;
 	}
 	refresh();
-	say(tr("%1 removed.").arg(QString::fromUtf8(name)));
+	say(tr("%1 removed.").arg(name));
 	return true;
 }
 
@@ -1190,9 +1194,9 @@ QString fzn_contacts_view::shared() const { return m_shared->text(); }
 /* WHAT `name` MAY FETCH, by file name -- the first five, named from the
  * library; the rest counted. A node that cannot say leaves the line
  * empty. */
-void fzn_contacts_view::read_shared(const QString &name)
+void fzn_contacts_view::read_shared(const QString &name, const QByteArray &key)
 {
-	const QByteArray who = name.toUtf8();
+	const QByteArray who = fzn_gui_who(key, false, name);
 	fzn_rpc_root_t *roots = nullptr;
 	size_t room = 0, n = 0;
 	QStringList files;
