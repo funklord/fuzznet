@@ -110908,6 +110908,10 @@ following (sec 2190) and the turns kept step, some were never asked at all.
 - **Followed, those outside the turn are spread over the five minutes**: 300 devices are thirteen asks of
   24, one each 23 s. Only those that keep their position and were heard within a day.
 - **One marked lost, taken out or unlinked is not asked**, as before.
+- **The routing manifest's generation is the clock's**, at least, as a setting's version is (sec 549). It was
+  one past the last held, so a signer put back signed manifests nobody took; and of two signers, the one
+  behind was not heard while the other was away. And it is signed again when a day old: a signer whose copy
+  says what it would say now cannot know that others hold a newer one.
 
 **Looked through for the same shape**, and sound: settings, records, retention rules and decisions (their
 version is the clock's), prekeys and what is judged by them, the log and its copies (a start's own name is in
@@ -110928,10 +110932,12 @@ counted for eight.
 - **A device put back** (h): where it is now came with the next ask, and so did the one after. Before, its
   position numbered 2 was dropped where 16 were held, five asks over, until its 17th.
 
-**Tests.** `streams_test`: which asks say that the owner fell back.  `live_places.py` f, g and h: a turn of one host, one marked lost still not asked, a server not
+**Tests.** `streams_test`: which asks say that the owner fell back. `routing_test`: the next generation, and one
+a day old. `live_places.py` f, g and h: a turn of one host, one marked lost still not asked, a server not
 followed, a device's folder copied back. Sabotage: `stream-fell-back-unseen`, `stream-leap-believed`,
 `stream-newest-not-numbered-anew`, `stream-count-goes-on-behind`, `fetch-own-a-turn-alone`,
-`fetch-own-first-few-alone`, `fetch-own-asks-the-lost`, `follow-own-away-asks-every-host`.
+`fetch-own-first-few-alone`, `fetch-own-asks-the-lost`, `follow-own-away-asks-every-host`,
+`routing-generation-counted`, `routing-never-signed-again`.
 
 **Left.** **A group's lines have the shape still**: this host's lines are numbered from what it holds, so one
 written in the seconds between the start of a device whose folder was copied back and its first round with

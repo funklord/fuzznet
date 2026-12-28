@@ -328,6 +328,29 @@ static void test_newest_kept(void)
 	      "one user's manifest was held as another's");
 }
 
+/* THE NEXT GENERATION, sec 2200: a signer put back from a copy at 4, while others hold its 9,
+ * signs past both. */
+static void test_generation_past_the_clock(void)
+{
+	fzn_routing_t held;
+
+	memset(&held, 0, sizeof(held));
+	held.generation = 4u;
+	held.timestamp_ms = 1800000000000u;
+	CHECK(fzn_routing_generation_next(NULL, 1800000000999u) == 1800000000u
+	              && fzn_routing_generation_next(&held, 1800000000999u) == 1800000000u,
+	      "a generation counts from the one held, which may be an older copy's");
+	held.generation = 1800000000u;
+	CHECK(fzn_routing_generation_next(&held, 1800000000999u) == 1800000001u
+	              && fzn_routing_generation_next(&held, 5u) == 1800000001u
+	              && fzn_routing_generation_next(NULL, 5u) == 1u,
+	      "two in a second, or a clock set back, did not go past the one held");
+	CHECK(!fzn_routing_signed_long_ago(&held, held.timestamp_ms + FZN_ROUTING_SIGNED_AGAIN_MS - 1u)
+	              && fzn_routing_signed_long_ago(&held, held.timestamp_ms + FZN_ROUTING_SIGNED_AGAIN_MS)
+	              && !fzn_routing_signed_long_ago(&held, held.timestamp_ms - 1u),
+	      "one that says what it said is not signed again in a day, or sooner");
+}
+
 int main(void)
 {
 	memset(root, 0x91, 32u);
@@ -339,6 +362,7 @@ int main(void)
 	test_signed_and_checked();
 	test_one_encoding();
 	test_newest_kept();
+	test_generation_past_the_clock();
 	if (failures) {
 		fprintf(stderr, "routing_test: %d of %d checks failed\n", failures, checks);
 		return 1;

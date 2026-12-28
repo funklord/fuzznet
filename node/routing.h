@@ -114,6 +114,17 @@ fzn_routing_err_t fzn_routing_verify(const fzn_routing_t *r, const fzn_hash_ops_
                                      const uint8_t root[FZN_PUBKEY_LEN],
                                      const fzn_cap_id_t *admin, uint64_t now);
 
+/* THE GENERATION OF THE NEXT MANIFEST SIGNED BESIDE `held`, NULL for none, at `now_ms`, sec 2200:
+ * one past it, and no lower than the clock in seconds, as a setting's version is (sec 549). A
+ * count alone fell back with a host put back from an older copy, and stood behind another
+ * signer's; whoever held the higher one took no manifest after it, and nobody was told. */
+uint64_t fzn_routing_generation_next(const fzn_routing_t *held, uint64_t now_ms);
+
+/* WHETHER `held`, saying what would be signed now, is signed again all the same: a day old. A
+ * signer put back holds what it says and cannot know that others hold a newer one. */
+#define FZN_ROUTING_SIGNED_AGAIN_MS 86400000u
+int fzn_routing_signed_long_ago(const fzn_routing_t *held, uint64_t now_ms);
+
 /* Whether `a` is newer than `b`: generation, then signer bytes. */
 int fzn_routing_newer(const fzn_routing_t *a, const fzn_routing_t *b);
 

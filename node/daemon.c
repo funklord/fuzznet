@@ -8737,9 +8737,10 @@ static void mark_heard(struct pull_target *pulls, size_t npulls)
 }
 
 /* THE ESTATE'S MANIFEST, each round, sec 611: signed afresh by the root or
- * an admin when what the settings say has changed, at one past the
- * generation held; taken by any other member from a peer of the estate
- * that answers, once it verifies against the estate's root. */
+ * an admin when what the settings say has changed, or a day has gone, past
+ * the generation held and at the clock at least (sec 2200); taken by any
+ * other member from a peer of the estate that answers, once it verifies
+ * against the estate's root. */
 static void routing_start(struct pull_target *pulls, size_t npulls, uint64_t now);
 
 static void routing_round(struct pull_target *pulls, size_t npulls, uint64_t now)
@@ -8759,11 +8760,12 @@ static void routing_round(struct pull_target *pulls, size_t npulls, uint64_t now
 	    && (hop_count || memcmp(routing_self, node_apply.root, FZN_PUBKEY_LEN) == 0)) {
 		routing_derive(&derived);
 		if (!fzn_routing_content_hash(&derived, routing_hash, hash)
-		    || (have && memcmp(hash, held.content_hash, FZN_ROUTING_HASH_LEN) == 0))
+		    || (have && memcmp(hash, held.content_hash, FZN_ROUTING_HASH_LEN) == 0
+		        && !fzn_routing_signed_long_ago(&held, wall_ms())))
 			return;
 		if (fzn_routing_sign(&derived, routing_hash, routing_sign, routing_self,
 		                     (const uint8_t (*)[FZN_HOP_LEN])hops, hop_count,
-		                     have ? held.generation + 1u : 1u, wall_ms())
+		                     fzn_routing_generation_next(have ? &held : NULL, wall_ms()), wall_ms())
 		    != FZN_ROUTING_OK) {
 			say(FZN_ENTRY_WARNING, "routing", "the estate's routing manifest would not be signed");
 			return;

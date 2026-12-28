@@ -234,6 +234,18 @@ fzn_routing_err_t fzn_routing_verify(const fzn_routing_t *r, const fzn_hash_ops_
 	return FZN_ROUTING_OK;
 }
 
+uint64_t fzn_routing_generation_next(const fzn_routing_t *held, uint64_t now_ms)
+{
+	const uint64_t next = held && held->generation < UINT64_MAX ? held->generation + 1u : 1u;
+
+	return next > now_ms / 1000u ? next : now_ms / 1000u;
+}
+
+int fzn_routing_signed_long_ago(const fzn_routing_t *held, uint64_t now_ms)
+{
+	return now_ms > held->timestamp_ms && now_ms - held->timestamp_ms >= FZN_ROUTING_SIGNED_AGAIN_MS;
+}
+
 int fzn_routing_newer(const fzn_routing_t *a, const fzn_routing_t *b)
 {
 	if (a->generation != b->generation)
