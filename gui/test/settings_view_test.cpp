@@ -237,6 +237,17 @@ int main(int argc, char **argv)
 		while (waited.elapsed() < 1700)
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 		CHECK(taken && v.chosen() == "3m", "a held write was not read again once it landed");
+		/* AND NOT OVER ANOTHER VALUE begun meanwhile, sec 2199. */
+		write_reply = "ok held";
+		v.choose("4m");
+		(void)v.apply();
+		write_reply = "ok";
+		v.choose("5m");
+		waited.restart();
+		while (waited.elapsed() < 1700)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+		CHECK(v.chosen() == "5m", "a value begun was taken away as the one before landed");
+		(void)v.refresh();
 	}
 	/* A WITHHELD FLAG THAT IS SET (sec 1572), as remote/admin is: nothing
 	 * chosen, since "off" would be a guess, and Apply refuses rather than

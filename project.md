@@ -111103,6 +111103,21 @@ with a parent; and a question to the node repeated, by a timer or by row, on the
 - **A machine found ready to move out** stays so when the page is read again.
 - **A look the node does not answer** takes no choice away: the list stands as it was read last.
 
+**What: an act is for what was chosen when it was asked for.**
+
+- **A key typed or a row chosen, whichever came last** (`fzn_typed_or_chosen`): what was typed won
+  whenever there was any, so with a key typed for one act and a row chosen for the next, "Remove root"
+  removed the first at one press. Tab into a list is no choice: its first row is then current and not
+  chosen. The same for a retention rule removed.
+- **"Take back"** in a store's grants keeps the grant chosen, by its device and tree; it went by the row.
+- **Restore, a copy pulled and a version made** act after a folder is asked for on what was chosen
+  before it, or on nothing, said; a host reads the view again behind the dialog.
+- **"Cancel adding"** asks what is being added first: the node cancels whichever file it is at, and one
+  of several is over in the seconds before the press.
+- **A setting written late is read again by its key**, and not over another value begun since.
+- **"Watch it" says what it will do** (the third shape): the watchers were read again after a grant with
+  the button's words left as they were, and it ended a watch begun elsewhere.
+
 *Rejected:* **the last row's neighbour**, as a file manager has it after a deletion: the person has
 seen what they deleted go, and has not seen this. Where the act was their own, as Mark done, the next
 one does come. **Asking before each act**: a question answered every day is read by nobody.
@@ -111115,3 +111130,8 @@ buttons. Sabotage, each caught: `gui-choice-gone-is-the-first`, `gui-apart-place
 `gui-search-with-gone-is-mine`, `gui-governance-rekey-by-words`, `gui-governance-lost-gone-is-next`,
 `gui-catalog-host-gone-is-next`, `gui-catalog-store-unwatched-left`, `gui-catalog-version-chosen-lost`,
 `gui-governance-unread-is-gone`.
+Of what an act is for: `governance_view_test`, `retention_view_test`, `settings_view_test`,
+`work_view_test` and `catalog_view_test`, which answers the folder dialog itself, moves the choice
+behind it, and closes the page under it. Sabotage: `gui-typed-key-over-row`,
+`gui-settings-held-over-typing`, `gui-work-cancels-the-next`, `gui-catalog-grant-by-row`,
+`gui-catalog-restores-the-next`, `gui-catalog-watch-words-old`.

@@ -202,6 +202,7 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	m_weigh_soon->setSingleShot(true);
 	m_weigh_soon->setInterval(400);
 	connect(m_weigh_soon, &QTimer::timeout, this, [this]() { weigh_now(); });
+	fzn_watch_typed(m_rule, { m_node, m_estate }, Qt::DisplayRole);
 	connect(m_rule, &QLineEdit::textChanged, this, [this]() {
 		m_confirm.clear();
 		m_weigh_soon->start();
@@ -795,12 +796,10 @@ bool fzn_retention_view::add(bool estate)
 bool fzn_retention_view::remove(bool estate)
 {
 	QListWidget *list = estate ? m_estate : m_node;
-	QString rule = m_rule->text().trimmed();
+	/* THE ROW SELECTED, when nothing is typed or it was chosen after (sec
+	 * 2199): a listed rule is removed by the spelling the node listed it in. */
+	const QString rule = fzn_typed_or_chosen(m_rule, list, Qt::DisplayRole);
 
-	/* THE ROW SELECTED, when nothing is typed: a listed rule is removed by
-	 * the spelling the node listed it in. */
-	if (rule.isEmpty() && list->currentItem())
-		rule = list->currentItem()->text();
 	if (rule.isEmpty()) {
 		(estate ? m_estate_status : m_status)->setText(QStringLiteral("Type or select a rule first."));
 		return false;

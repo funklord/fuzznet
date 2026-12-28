@@ -455,9 +455,13 @@ bool fzn_settings_view::apply()
 	 * value is written about a second later, so the read just made shows
 	 * the last one. */
 	if (held) {
-		QTimer::singleShot(1500, this, [this, row]() {
-			if (current_row() == row)
-				(void)select(row);
+		/* BY ITS KEY, sec 2199, whose row a find or a refresh moves; and not
+		 * over another value begun since, which it took away as it was typed. */
+		QTimer::singleShot(1500, this, [this, key]() {
+			const int at = (int)keys().indexOf(key);
+
+			if (at >= 0 && current_row() == at && !m_edited)
+				(void)select(at);
 		});
 	}
 	return true;

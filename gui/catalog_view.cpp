@@ -309,6 +309,8 @@ static bool pulled_into(const QString &dir) { return QFileInfo(dir + QStringLite
 
 /* ------------------------------------------------------------- the view */
 
+static QList<uint64_t> chosen_numbers(const QTableWidget *t, const QList<fzn_gui_catalog::version> &all);
+
 fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_on(new fzn_gui_catalog)
 {
@@ -530,10 +532,17 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_make, &QPushButton::clicked, [this]() {
 		QString tree = m_on->root;
 
+		const QString into = store();
+
 		if (tree.isEmpty())
 			tree = QFileDialog::getExistingDirectory(this, tr("The folder to keep versions of"));
-		if (!tree.isEmpty())
-			(void)make_version(tree);
+		if (tree.isEmpty())
+			return;
+		if (store() != into) {
+			say(tr("No version is made: another store was chosen meanwhile."));
+			return;
+		}
+		(void)make_version(tree);
 	});
 	qtkit_choose_by_screen_reader(m_rows, nullptr);
 	connect(m_rows->selectionModel(), &QItemSelectionModel::selectionChanged, [this]() { show_detail(); });
@@ -545,15 +554,35 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_detail_close, &QPushButton::clicked, [this]() { close_detail(); });
 	for (QPushButton *b : { m_detail_restore, m_detail_was }) {
 		connect(b, &QPushButton::clicked, [this, b]() {
+			/* THE PATH AND ITS VERSION as they were when this was pressed, sec
+			 * 2199: a host reads the view again behind the dialog. */
+			const auto &c = m_on->chosen;
+			const QByteArray path = c.path;
+			const uint64_t number = c.number, was = c.was;
+			const QString of = m_on->dir;
 			const QString dir = QFileDialog::getExistingDirectory(this, tr("Restore it into this folder"));
-			if (!dir.isEmpty())
-				(void)restore_path_to(dir, b == m_detail_was);
+
+			if (dir.isEmpty())
+				return;
+			if (!c.on || c.path != path || c.number != number || c.was != was || m_on->dir != of) {
+				say(tr("Nothing is restored: what was chosen changed while the folder was chosen."));
+				return;
+			}
+			(void)restore_path_to(dir, b == m_detail_was);
 		});
 	}
 	connect(m_restore, &QPushButton::clicked, [this]() {
+		const QList<uint64_t> numbers = chosen_numbers(m_versions, m_on->all);
+		const QString of = m_on->dir;
 		const QString dir = QFileDialog::getExistingDirectory(this, tr("Restore into an empty folder"));
-		if (!dir.isEmpty())
-			(void)restore_to(dir);
+
+		if (dir.isEmpty())
+			return;
+		if (m_on->dir != of || chosen_numbers(m_versions, m_on->all) != numbers) {
+			say(tr("Nothing is restored: what was chosen changed while the folder was chosen."));
+			return;
+		}
+		(void)restore_to(dir);
 	});
 	connect(m_stop, &QPushButton::clicked, [this]() { stop(); });
 	connect(m_find, &QLineEdit::textChanged, [this](const QString &t) { set_find(t); });
@@ -571,9 +600,16 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	});
 	connect(m_grant, &QPushButton::clicked, [this]() { (void)grant(host_chosen(m_grant_host), m_grant_root->text()); });
 	connect(m_pull, &QPushButton::clicked, [this]() {
+		const QString from = m_pull_host->currentData().toString();
 		const QString into = QFileDialog::getExistingDirectory(this, tr("Copy the versions into"));
-		if (!into.isEmpty())
-			(void)pull(host_chosen(m_pull_host), m_pull_root->text(), into);
+
+		if (into.isEmpty())
+			return;
+		if (m_pull_host->currentData().toString() != from) {
+			m_pull_status->setText(tr("Nothing is copied: the device chosen changed while the folder was chosen."));
+			return;
+		}
+		(void)pull(host_chosen(m_pull_host), m_pull_root->text(), into);
 	});
 	connect(m_pull_stop, &QPushButton::clicked, [this]() { (void)stop_pull(); });
 	connect(m_pull_timer, &QTimer::timeout, [this]() { tick(); });
@@ -671,6 +707,9 @@ void fzn_catalog_view::read_node()
 	} else {
 		m_on->unanswered.clear();
 	}
+	/* THE BUTTON SAYS WHAT IT WILL DO, sec 2199: read again here alone, "Watch it"
+	 * ended a watch begun elsewhere. */
+	watcher_line();
 	if (!m_between->isChecked())
 		return;
 	m_on->grants.clear();
@@ -719,6 +758,10 @@ int fzn_catalog_view::host_chosen(const QComboBox *chooser) const
 
 void fzn_catalog_view::fill_grants()
 {
+	/* THE GRANT CHOSEN KEPT, by its device and its tree (sec 2199): filled in
+	 * place, "Take back" was for whichever grant came to its row. */
+	fzn_keep_place place(m_grants, 0, Qt::UserRole);
+
 	m_grants->setRowCount((int)m_on->grants.size());
 	for (int i = 0; i < (int)m_on->grants.size(); i++) {
 		const auto &g = m_on->grants[(size_t)i];
@@ -728,10 +771,14 @@ void fzn_catalog_view::fill_grants()
 		for (const auto &h : std::as_const(m_on->hosts))
 			if (!memcmp(h.key, g.host, 32))
 				name = h.name;
-		m_grants->setItem(i, 0, new QTableWidgetItem(name));
+		auto *who = new QTableWidgetItem(name);
+
+		who->setData(Qt::UserRole, key + QLatin1Char(' ') + QString::fromUtf8(g.root));
+		m_grants->setItem(i, 0, who);
 		m_grants->setItem(i, 1, new QTableWidgetItem(QString::fromUtf8(g.root)));
 		m_grants->setItem(i, 2, new QTableWidgetItem(QString::fromUtf8(g.store)));
 	}
+	(void)place.restore();
 	m_revoke->setEnabled(!m_grants->selectionModel()->selectedRows().isEmpty());
 	/* NONE GIVEN, NO EMPTY TABLE: a line says so. */
 	m_grants->setVisible(!m_on->grants.empty());

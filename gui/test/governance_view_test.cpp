@@ -326,7 +326,12 @@ int main(int argc, char **argv)
 	              && !view.roots_status().contains(QLatin1String("no more")) && view.rows(view.roots_list()).size() == 2,
 	      "a root signed out here and standing still was said to be a root no more");
 	node.b_waits = 0;
+	/* A KEY TYPED, AND THEN A ROW CHOSEN, sec 2199: the row is meant, at the looks
+	 * after too; and a key typed after that, the key. */
+	view.set_key(QLatin1String(ROOT_A));
+	view.select(view.roots_list(), 0);
 	view.select(view.roots_list(), 1);
+	CHECK(view.refresh() || true, "fixture: read again");
 	CHECK(view.remove_root() && asked_count(QStringLiteral("remove root ") + QLatin1String(ROOT_B)) == 2,
 	      "removing a selected root did not name its full key");
 

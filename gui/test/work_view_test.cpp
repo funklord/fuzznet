@@ -32,7 +32,7 @@ static int checks, failures;
 
 #define SONG "bbbb000000000000000000000000000000000000000000000000000000000001"
 
-static int idle, laptop_gone, adding, cancelled, fetching_here, removed;
+static int idle, laptop_gone, next_added, adding, cancelled, fetching_here, removed;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -49,6 +49,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "rrpc jobs") && fetching_here)
 		return (size_t)snprintf(reply, cap, "ok fetching%%205%%2020%%20leaves%%200%%20root=" SONG "%%20song.ogg%%0a\n");
+	if (!strcmp(line, "rrpc jobs") && next_added)
+		return (size_t)snprintf(reply, cap, "ok adding%%201%%2020%%20leaves%%200%%20song.ogg%%0a\n");
 	if (!strcmp(line, "rrpc jobs") && adding)
 		return (size_t)snprintf(reply, cap, "ok adding%%2030%%20120%%20leaves%%200%%20film.mkv%%0a"
 		                                    "adding%%200%%203%%20files%%200%%20files%%20waiting%%20to%%20be%%20added%%0a"
@@ -124,6 +126,14 @@ int main(int argc, char **argv)
 	CHECK(v.choose_row(0, 1) && !v.can_cancel() && !v.cancel() && cancelled == 0,
 	      "the line counting files waiting offered to cancel");
 	CHECK(v.choose_row(1, 0) && !v.can_cancel(), "another device's work offered to cancel from here");
+	/* ANOTHER ADDED BY THE TIME IT IS PRESSED, sec 2199: that one goes on. */
+	next_added = 1;
+	CHECK(v.choose_row(0, 0) && v.can_cancel() && !v.cancel() && cancelled == 0
+	              && v.status() == "Nothing was cancelled: this was over by then. Adding film.mkv"
+	              && v.rows().value(1).startsWith("  Adding song.ogg"),
+	      "the file being added by the time of the press was cancelled for the one chosen");
+	next_added = 0;
+	CHECK(v.refresh(), "fixture: film.mkv being added");
 	CHECK(v.choose_row(0, 0) && v.can_cancel() && v.cancel() && cancelled == 1
 	              && v.status() == "Cancelled: Adding film.mkv.",
 	      "the add running here was not cancelled, or not said");

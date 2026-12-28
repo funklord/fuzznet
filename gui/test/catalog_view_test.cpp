@@ -25,9 +25,13 @@ extern "C" {
 #include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileDialog>
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QTableWidget>
+#include <QTimer>
 #include <QTemporaryDir>
 
 #include <stdio.h>
@@ -565,6 +569,96 @@ static void test_path(fzn_catalog_view &v, const QTemporaryDir &dir, const QStri
 	CHECK(v.detail().isEmpty() && !v.restore_path_to(out), "a path's facts closed are still acted on");
 }
 
+/* A FOLDER CHOSEN in the dialog that `press` opens, `meanwhile` behind it. */
+template <typename act> static void in_folder(QPushButton *press, const QString &folder, act meanwhile)
+{
+	bool met = false;
+
+	QTimer::singleShot(200, press, [&]() {
+		auto *d = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+
+		if (!d)
+			return;
+		met = true;
+		meanwhile();
+		if (auto *typed = d->findChild<QLineEdit *>(QStringLiteral("fileNameEdit")))
+			typed->setText(folder);
+		static_cast<QDialog *>(d)->accept();
+	});
+	press->click();
+	CHECK(met, "fixture: no dialog for a folder came");
+}
+
+static QPushButton *button(const QWidget &v, const QString &words)
+{
+	for (QPushButton *b : v.findChildren<QPushButton *>())
+		if (b->text() == words)
+			return b;
+	return nullptr;
+}
+
+/* WHAT WAS CHOSEN WHEN RESTORE WAS PRESSED, sec 2199, and not what is chosen
+ * once the folder is. */
+static void test_dialog(fzn_catalog_view &v, const QTemporaryDir &dir)
+{
+	const QString into = dir.filePath(QStringLiteral("held"));
+	QPushButton *restore = button(v, QStringLiteral("Restore..."));
+
+	QDir().mkpath(into);
+	CHECK(restore, "fixture: Restore...");
+	if (!restore)
+		return;
+	v.choose(2);
+	in_folder(restore, into, [&v]() { v.choose(0); });
+	CHECK(!v.restoring() && v.status().startsWith("Nothing is restored") && QDir(into).isEmpty(),
+	      "another version chosen behind the dialog was restored");
+	v.choose(2);
+	in_folder(restore, into, []() {});
+	CHECK(v.restoring(), "the version chosen was not restored once its folder was");
+	wait_quiet(v);
+	CHECK(QFile::exists(into + "/a"), "the version chosen is not in the folder");
+	/* AND THE VIEW CLOSED UNDER ITS DIALOG is touched no more. */
+	auto *closed = new fzn_catalog_view(node, nullptr);
+	bool met = false;
+
+	closed->answer_binary(bnode, nullptr);
+	closed->set_store(v.store());
+	wait_quiet(*closed);
+	closed->choose(0);
+	restore = button(*closed, QStringLiteral("Restore..."));
+	QTimer::singleShot(200, qApp, [&met, closed]() {
+		met = qobject_cast<QFileDialog *>(QApplication::activeModalWidget()) != nullptr;
+		delete closed;
+	});
+	restore->click();
+	CHECK(met, "the view closed under its dialog did not end it");
+}
+
+/* THE GRANT CHOSEN BEFORE A REFRESH IS THE ONE TAKEN BACK, sec 2199. */
+static void test_grant_kept(fzn_catalog_view &v)
+{
+	QPushButton *back = button(v, QStringLiteral("Take back"));
+	QTableWidget *rows = nullptr;
+
+	for (QTableWidget *t : v.findChildren<QTableWidget *>())
+		if (back && t->rowCount() == 1 && t->item(0, 0) && t->item(0, 0)->text() == "nas")
+			rows = t;
+	CHECK(back && rows && grants.size() == 1, "fixture: one grant, and Take back");
+	if (!back || !rows)
+		return;
+	rows->selectRow(0);
+	const auto chosen = grants[0];
+	auto other = chosen;
+
+	other.first = "/another";
+	grants.insert(grants.begin(), other);
+	v.refresh();
+	back->click();
+	CHECK(grants.size() == 1 && grants[0].first == "/another", "a grant that came to its row was taken back for the one chosen");
+	grants = { chosen };
+	v.refresh();
+}
+
 /* A STORE KNOWN BY ITS WATCHER ALONE, sec 2199: its watcher ended, it is shown
  * still, and not the usual place with other versions under Restore. */
 static void test_known_by_its_watcher(const QString &store)
@@ -685,6 +779,7 @@ int main(int argc, char **argv)
 	wait_quiet(v);
 	CHECK(any(v.shown(), "c | added") && !any(v.shown(), "sub/b"), "version 2 was not compared with version 1");
 
+	test_dialog(v, dir);
 	/* RESTORED into an empty folder, on a thread, and never over what is there. */
 	const QString out = dir.filePath(QStringLiteral("out"));
 	v.choose(2);
@@ -715,7 +810,14 @@ int main(int argc, char **argv)
 	CHECK(v.hosts() == QStringList{ "nas" }, "this user's other devices are not offered");
 	CHECK(v.grant(0, QString()) && v.grants() == QStringList{ "nas | " + src + " | " + store },
 	      "a grant of the store's tree was not given, or not listed");
+	test_grant_kept(v);
+	/* "WATCH IT" WATCHES, sec 2199, begun meanwhile elsewhere or not: read with
+	 * the grants, it ended the watch the button did not speak of. */
+	watching = true;
 	CHECK(v.take_back(0) && v.grants().isEmpty(), "a grant was not taken back");
+	CHECK(v.watch_text() == "Stop watching", "a watch begun elsewhere and read is not said on its button");
+	watching = false;
+	v.refresh();
 	/* THE DEVICE CHOSEN GONE, sec 2199: the next is not let copy everything. */
 	{
 		QPushButton *let = nullptr;

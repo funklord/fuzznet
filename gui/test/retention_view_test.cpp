@@ -500,7 +500,8 @@ int main(int argc, char **argv)
 		              && w.node_rules().size() == 1,
 		      "an estate rule is listed on the estate's side, and only there");
 
-		w.set_rule(QString());
+		/* A RULE HALF TYPED AND THEN A ROW CHOSEN, sec 2199: the row is meant. */
+		w.set_rule(QStringLiteral("keep * age 1d"));
 		w.select(false, 0);
 		CHECK(w.remove(false) && w.node_rules().isEmpty(),
 		      "the row selected is removed by the spelling it was listed in");

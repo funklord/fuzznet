@@ -222,6 +222,14 @@ bool fzn_work_view::refresh()
 	return answered;
 }
 
+/* THE ADD RUNNING HERE NOW, in the words of its row. */
+static int adding_now(void *ctx, const fzn_rpc_job_t *j)
+{
+	if (!strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves"))
+		*static_cast<QString *>(ctx) = kind_words(j->kind, j->unit, QString::fromUtf8(j->what));
+	return 1;
+}
+
 bool fzn_work_view::cancel()
 {
 	const QTreeWidgetItem *chosen = m_tree->currentItem();
@@ -242,6 +250,15 @@ bool fzn_work_view::cancel()
 		(void)refresh();
 		m_status->setText(tr("Stopped: %1; what had arrived is gone.").arg(what));
 		return true;
+	}
+	/* THE ONE CHOSEN, sec 2199: the node cancels whichever file it adds now, and
+	 * one of several is over in the seconds a person takes to press this. */
+	QString running;
+
+	if (fzn_rpc_jobs(&m_rpc->c, nullptr, adding_now, &running) == FZN_RPC_OK && running != what) {
+		(void)refresh();
+		m_status->setText(tr("Nothing was cancelled: this was over by then. %1").arg(what));
+		return false;
 	}
 	if (fzn_rpc_blob_add_cancel_now(&m_rpc->c) != FZN_RPC_OK) {
 		m_status->setText(tr("Not cancelled: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));

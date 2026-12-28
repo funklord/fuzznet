@@ -7305,8 +7305,8 @@ SABOTAGES = [
 	(
 		"settings-view-held-not-reread",
 		"gui/settings_view.cpp",
-		"\t\t\tif (current_row() == row)\n\t\t\t\t(void)select(row);\n",
-		"\t\t\tif (current_row() == row)\n\t\t\t\t;\n",
+		"\t\t\t\t(void)select(at);\n\t\t});\n",
+		"\t\t\t\t;\n\t\t});\n",
 		"a held write is read again once it lands -- sec 1565",
 	),
 	(
@@ -19713,8 +19713,8 @@ SABOTAGES = [
 	(
 		"retention-view-removes-the-row-selected",
 		"gui/retention_view.cpp",
-		"\tif (rule.isEmpty() && list->currentItem())\n\t\trule = list->currentItem()->text();\n",
-		"",
+		"\tconst QString rule = fzn_typed_or_chosen(m_rule, list, Qt::DisplayRole);\n",
+		"\tconst QString rule = m_rule->text().trimmed();\n\t(void)list;\n",
 		"a selected rule cannot be removed without typing it again -- sec 485",
 	),
 	(
@@ -19734,8 +19734,8 @@ SABOTAGES = [
 	(
 		"governance-view-acts-on-the-shortening",
 		"gui/governance_view.cpp",
-		"\t\tkey = list->currentItem()->data(Qt::UserRole).toString();\n",
-		"\t\tkey = list->currentItem()->text();\n",
+		"\treturn fzn_typed_or_chosen(m_key, list, Qt::UserRole);\n",
+		"\treturn fzn_typed_or_chosen(m_key, list, Qt::DisplayRole);\n",
 		"a row's action names the key's shortened text, which the node holds no key by -- sec 1023",
 	),
 	(
@@ -45097,6 +45097,48 @@ SABOTAGES = [
 		"\tif (ok || m_rpc->c.answered) {\n",
 		"\tif (1) {\n",
 		"one look the node does not answer lets the device chosen go -- sec 2199",
+	),
+	(
+		"gui-typed-key-over-row",
+		"gui/keep_place.h",
+		"list->property(FZN_ROW_CAME_LAST).toBool()",
+		"false",
+		"a row chosen after a key was typed is passed over, and the key's root is removed -- sec 2199",
+	),
+	(
+		"gui-settings-held-over-typing",
+		"gui/settings_view.cpp",
+		"\t\t\tif (at >= 0 && current_row() == at && !m_edited)\n",
+		"\t\t\tif (at >= 0 && current_row() == at)\n",
+		"a value begun is taken away as the one before it lands -- sec 2199",
+	),
+	(
+		"gui-work-cancels-the-next",
+		"gui/work_view.cpp",
+		"&running) == FZN_RPC_OK && running != what) {",
+		"&running) == FZN_RPC_OK && 0) {",
+		"the file added by the time of the press is cancelled for the one chosen -- sec 2199",
+	),
+	(
+		"gui-catalog-grant-by-row",
+		"gui/catalog_view.cpp",
+		"\tfzn_keep_place place(m_grants, 0, Qt::UserRole);\n",
+		"\tfzn_keep_place place(m_grants, 0, Qt::DisplayRole);\n",
+		"Take back is for the grant that came to the row chosen -- sec 2199",
+	),
+	(
+		"gui-catalog-restores-the-next",
+		"gui/catalog_view.cpp",
+		"\t\tif (m_on->dir != of || chosen_numbers(m_versions, m_on->all) != numbers) {\n",
+		"\t\tif (0) {\n",
+		"a version chosen while the folder is asked for is restored for the one pressed for -- sec 2199",
+	),
+	(
+		"gui-catalog-watch-words-old",
+		"gui/catalog_view.cpp",
+		"\twatcher_line();\n\tif (!m_between->isChecked())\n",
+		"\tif (!m_between->isChecked())\n",
+		"Watch it ends a watch begun elsewhere -- sec 2199",
 	),
 ]
 

@@ -267,6 +267,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 		l->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	}
 
+	fzn_watch_typed(m_key, { m_roots, m_votes, m_successions }, Qt::UserRole);
 	connect(m_add_root, &QPushButton::clicked, this, [this]() { add_root(); });
 	connect(m_remove_root, &QPushButton::clicked, this, [this]() { remove_root(); });
 	connect(m_set_k, &QPushButton::clicked, this, [this]() { set_k(m_k->value()); });
@@ -598,14 +599,10 @@ void fzn_governance_view::select(QListWidget *list, int row)
 	list->setCurrentRow(row);
 }
 
-/* The key typed, or the selected row's. */
+/* The key typed, or the selected row's: the later of the two. */
 QString fzn_governance_view::key_for(QListWidget *list) const
 {
-	QString key = m_key->text().trimmed();
-
-	if (key.isEmpty() && list && list->currentItem())
-		key = list->currentItem()->data(Qt::UserRole).toString();
-	return key;
+	return fzn_typed_or_chosen(m_key, list, Qt::UserRole);
 }
 
 /* AN ACT'S ANSWER: on ok `done` said and every part read again; else the

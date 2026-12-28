@@ -19,7 +19,8 @@
  * One row at a time: a list where several are chosen is qtkit's.
  *
  * fzn_keep_answer, below, does the same for the status line, and
- * fzn_fill_choice for a chooser an act is aimed with.
+ * fzn_fill_choice for a chooser an act is aimed with, and fzn_typed_or_chosen
+ * for a button that acts on what is typed or on a row.
  * A refill held while a press is down on the list, or a menu is open, is
  * qtkit_refill's (sec 1989; sec 2045).
  *
@@ -33,6 +34,8 @@
 #include <QComboBox>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QVariant>
 
 #include <qtkit/qtkit_list.h>
@@ -187,6 +190,51 @@ inline void fzn_forget_choice(QComboBox *combo)
 {
 	combo->clear();
 	combo->setProperty(FZN_HAD_CHOICE, false);
+}
+
+/* A KEY TYPED, OR THE ROW CHOSEN: WHICHEVER CAME LAST (sec 2199).
+ *
+ * A line takes a key and a list beside it has rows, and one button acts on
+ * either. What was typed won whenever there was any, so a row chosen after was
+ * passed over and "Remove root" removed another. fzn_watch_typed is called once,
+ * where they are made; fzn_typed_or_chosen says what the button is for. Tab into
+ * a list makes its first row the current one and selects nothing: that is no
+ * choice. Nor is a refill that puts the same row back. */
+#define FZN_ROW_CAME_LAST "fzn_row_came_last"
+#define FZN_ROW_CHOSEN "fzn_row_chosen"
+
+inline QString fzn_chosen_row(const QListWidget *list, int role)
+{
+	const QListWidgetItem *item = list ? list->currentItem() : nullptr;
+
+	return item && item->isSelected() ? item->data(role).toString() : QString();
+}
+
+inline void fzn_watch_typed(QLineEdit *typed, const QList<QListWidget *> &lists, int role)
+{
+	QObject::connect(typed, &QLineEdit::textChanged, typed, [lists](const QString &text) {
+		for (QListWidget *list : lists)
+			if (!text.trimmed().isEmpty())
+				list->setProperty(FZN_ROW_CAME_LAST, false);
+	});
+	for (QListWidget *list : lists) {
+		QObject::connect(list, &QListWidget::itemSelectionChanged, list, [list, role]() {
+			const QString row = fzn_chosen_row(list, role);
+
+			if (row.isEmpty() || row == list->property(FZN_ROW_CHOSEN).toString())
+				return;
+			list->setProperty(FZN_ROW_CHOSEN, row);
+			list->setProperty(FZN_ROW_CAME_LAST, true);
+		});
+		QObject::connect(list, &QListWidget::itemClicked, list, [list]() { list->setProperty(FZN_ROW_CAME_LAST, true); });
+	}
+}
+
+inline QString fzn_typed_or_chosen(const QLineEdit *typed, const QListWidget *list, int role)
+{
+	const QString key = typed->text().trimmed(), row = fzn_chosen_row(list, role);
+
+	return key.isEmpty() || (!row.isEmpty() && list->property(FZN_ROW_CAME_LAST).toBool()) ? row : key;
 }
 
 #endif
