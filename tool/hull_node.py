@@ -463,6 +463,9 @@ def main(argv):
 		      file=sys.stderr)
 		return 2
 	opts = dict(a.split("=", 1) for a in argv[4:])
+	# A MACHINE EACH: every one of them has the host's root, and so its machine-id, by
+	# which two programs of one machine are told, and neither wakes the other.
+	os.environ["FZN_MACHINE_ID"] = "hull-" + socket.gethostname()
 	r = role(argv[1], argv[2], argv[3], opts)
 	try:
 		ROLES[argv[1]](r)

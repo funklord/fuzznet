@@ -149,7 +149,7 @@ def main(argv):
 			print("livecheck: c: started there, it joined by itself with keys of its own")
 
 			# d: FOR ANOTHER MACHINE'S NAME, asked from this one.
-			named = os.path.join(scratch, "named")
+			named = os.path.join(sock_dir, "named")
 			os.mkdir(named)
 			with open(os.path.join(named, "uname"), "w") as f:
 				f.write("#!/bin/sh\necho box\n")
