@@ -33529,8 +33529,8 @@ SABOTAGES = [
 	(
 		"screen-closes-channel",
 		"node/daemon.c",
-		"\t\t\tif (n && w->stream == FZN_LIVE_SCREEN &&",
-		"\t\t\tif (0 && n && w->stream == FZN_LIVE_SCREEN &&",
+		"\t\tif (errno != EAGAIN && errno != EWOULDBLOCK) {\n\t\t\tsay(FZN_ENTRY_INFO, \"node/call\", \"a media channel was closed",
+		"\t\tif (1) {\n\t\t\tsay(FZN_ENTRY_INFO, \"node/call\", \"a media channel was closed",
 		"a window that stood still a second loses the whole call's picture -- sec 2182",
 	),
 	(
@@ -33581,6 +33581,27 @@ SABOTAGES = [
 		"(mark && x11_managed(c, all[i], mark, 2))",
 		"(0 && mark && x11_managed(c, all[i], mark, 2))",
 		"a film at full size ends the showing -- sec 2182",
+	),
+	(
+		"media-full-but-a-screen",
+		"node/daemon.c",
+		"\t\tif (errno != EAGAIN && errno != EWOULDBLOCK) {\n\t\t\tsay(FZN_ENTRY_INFO, \"node/call\", \"a media channel was closed",
+		"\t\tif ((errno != EAGAIN && errno != EWOULDBLOCK) || w->stream != FZN_LIVE_SCREEN) {\n\t\t\tsay(FZN_ENTRY_INFO, \"node/call\", \"a media channel was closed",
+		"the first word of the sound to find a channel full closes it -- sec 2182",
+	),
+	(
+		"media-full-for-good",
+		"node/daemon.c",
+		"\treturn now - ch->full_ms >= most;\n",
+		"\t(void)most;\n\treturn 0;\n",
+		"a channel nobody will read again is kept, and its call with it -- sec 2182",
+	),
+	(
+		"media-full-counted-on",
+		"node/daemon.c",
+		"\t\t\tch->full_ms = 0;\n",
+		"",
+		"a channel full twice in a call is closed, though read between -- sec 2182",
 	),
 	(
 		"call-video-any-stream",

@@ -40759,13 +40759,16 @@ struct media_channel {
 	size_t in_len;
 	uint8_t in[2u + FZN_LOCAL_BINARY_MAX];
 	fzn_live_join_t join;
+	uint64_t full_ms; /* since when it takes nothing, 0 while it does */
+	unsigned long let_go; /* frames let go since then */
 };
 static struct media_channel **media_channels;
 static size_t n_media_channels, media_channels_room;
 
 /* A message written to a channel or a fresh connection: its length, then it.
- * 1 when written whole. A channel is no place for half a message, and a media
- * frame late is worth nothing: one that would block is the channel's end. */
+ * 1 when written whole. A channel is no place for half a message: one that
+ * would block is not written at all, with errno EAGAIN, and what that means is
+ * the caller's. */
 static int local_binary_send(int fd, const uint8_t *msg, size_t len)
 {
 	uint8_t head[2];
@@ -48774,8 +48777,31 @@ static int media_channel_ready(int fd)
 	}
 }
 
+/* HOW LONG A CHANNEL MAY TAKE NOTHING before it is closed: a window busy for a
+ * few seconds is not one that hangs (sec 2182). */
+#define MEDIA_CHANNEL_FULL_MS 15000u
+
+/* A CHANNEL THAT TAKES NOTHING NOW: the frame is let go, of whatever stream, as
+ * one late is worth nothing and the next is on its way. Closed at the first, it
+ * cost a call its picture for good: a screen filled it in a second, and the next
+ * word of the sound found it so. 1 when it has been full too long. */
+static int media_channel_full(struct media_channel *ch, unsigned stream)
+{
+	const uint64_t now = mono_ms();
+	const uint64_t most = FZN_TUNE("MEDIA_FULL_MS", MEDIA_CHANNEL_FULL_MS, MEDIA_CHANNEL_FULL_MS);
+
+	if (!ch->full_ms) {
+		ch->full_ms = now ? now : 1u;
+		ch->let_go = 0;
+		say(FZN_ENTRY_DEBUG, "node/call", "a media channel is full, its reader behind: frames are let go, the first on stream %u",
+		    stream);
+	}
+	ch->let_go++;
+	return now - ch->full_ms >= most;
+}
+
 /* A FRAME'S PIECE ARRIVED FOR `call`: joined for each of its channels, and a
- * frame made whole written to it; a channel that cannot take it goes. */
+ * frame made whole written to it, or let go where it is full. */
 static void media_channel_deliver(const uint8_t call[FZN_LIVE_CALL_LEN], const fzn_live_word_t *w)
 {
 	static uint8_t msg[FZN_LOCAL_BINARY_MAX];
@@ -48791,16 +48817,21 @@ static void media_channel_deliver(const uint8_t call[FZN_LIVE_CALL_LEN], const f
 		whole.kind = FZN_LIVE_MEDIA;
 		memcpy(whole.call, call, FZN_LIVE_CALL_LEN);
 		errno = 0;
-		if (!(n = fzn_live_write(&whole, msg, sizeof(msg))) || !local_binary_send(ch->fd, msg, n)) {
-			/* A SCREEN'S TILE LET GO, sec 2182: a window that stood still for
-			 * a second had filled the channel, and lost the whole call's
-			 * picture for it. A tile missed is asked for again. */
-			if (n && w->stream == FZN_LIVE_SCREEN && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-				say(FZN_ENTRY_DEBUG, "node/call", "a screen's frame %lu let go: its reader is behind",
-				    (unsigned long)w->seq);
-				continue;
-			}
-			say(FZN_ENTRY_INFO, "node/call", "a media channel fell behind and was closed");
+		if (!(n = fzn_live_write(&whole, msg, sizeof(msg))))
+			continue;
+		if (local_binary_send(ch->fd, msg, n)) {
+			if (ch->full_ms)
+				say(FZN_ENTRY_DEBUG, "node/call", "a media channel is read again: %lu frame(s) let go in %lu ms", ch->let_go,
+				    (unsigned long)(mono_ms() - ch->full_ms));
+			ch->full_ms = 0;
+			continue;
+		}
+		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+			say(FZN_ENTRY_INFO, "node/call", "a media channel was closed: %s", strerror(errno));
+			media_channel_close(i - 1u);
+		} else if (media_channel_full(ch, w->stream)) {
+			say(FZN_ENTRY_INFO, "node/call", "a media channel nobody read for %lu ms was closed, %lu frame(s) let go",
+			    (unsigned long)(mono_ms() - ch->full_ms), ch->let_go);
 			media_channel_close(i - 1u);
 		}
 	}

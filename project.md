@@ -65244,11 +65244,13 @@ binary **MEDIA_OPEN** for a call this host holds; the node answers a STATUS and 
 connection. Each **MEDIA** the client writes is a **whole frame** -- stream, seq, time, up to 8160
 bytes of media -- which the node splits into pieces a session carries (`FZN_LIVE_PIECE_MEDIA` each,
 999 bytes) and sends as `add frame` sends one, marked as sec 1111 marks it. Each frame that arrives
-for the call is **joined** at the far node (`fzn_live_join`: a piece's place follows from its number,
-four frames in progress, the oldest giving way, and a split it did not make refused) and written to
-every channel of the call whole. A channel a client stops reading is closed rather than buffered --
-a late frame is worth nothing -- and a channel whose call ended goes. `add frame` and `list frame`
-are unchanged for clients not yet moved.
+for the call is **joined** at the far node (`fzn_live_join`: a piece's place follows from its
+number, four frames in progress, the oldest giving way, and a split it did not make refused) and
+written to every channel of the call whole. Nothing is kept for a client that is behind, as a late
+frame is worth nothing: a frame that finds its channel full is let go, whatever its stream, and the
+channel stands; one that has taken nothing for 15 s is closed, and so is one with any other error
+(sec 2182; until then it was closed at the first frame that found it full). A channel whose call
+ended goes. `add frame` and `list frame` are unchanged for clients not yet moved.
 
 **The local leg's framing, settled by this first stage** (sec 1101): a binary message is **two
 bytes of length, big-endian and below 0x2000, then the message exactly as between hosts**. The
@@ -110082,9 +110084,11 @@ not.
 
 **The node** passes any stream on, so hosts from before carry it. Two rules are new here. A screen's
 frames are not among the 64 words kept for `list frame`: they pushed the sound out before a client
-200 ms late had read it. And one that finds a client's channel full is let go and the channel stands:
-a window that stood still for a second had its channel closed, and lost the call's picture for good
-(sec 1491). A tile let go is asked for again.
+200 ms late had read it. And a frame of any stream that finds a client's channel full is
+let go and the channel stands (sec 1113): a screen fills one in about a second of a window standing
+still, and whichever frame came next, the sound's as a rule, had it closed, and the call's picture
+lost for good (sec 1491). A tile let go is asked for again. One that takes nothing for 15 s is
+closed.
 
 **A program from before** ignores stream 3, and decodes a JPEG of any size on stream 2 into its place
 for the camera, blanking it after 1.5 s. So the screen also goes there, 320 by 240 at most and under
@@ -110141,7 +110145,8 @@ choice, nothing but the end after each way of stopping, each pixel the same at t
 small picture for an older program, the closer look, both widths. `screen_feed_test`: a real capture
 of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and without a
 compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of its own.
-`live_call` e5 and e6: the node's two rules. Sabotage: the entries that name this section, 31.
+`live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the entries
+that name this section, 34.
 
 **Left.**
 

@@ -79,7 +79,7 @@
 #define FZN_LIVE_VIDEO 2u
 /* THE STREAM A SCREEN GOES ON, sec 2182 (media/screen.h): no kind a call is rung
  * with, and sent in any call once it is up. Tiles, each said again when missed,
- * so what a program is too slow to read of it is let go and not kept. */
+ * so none is among the words kept for `list frame`. */
 #define FZN_LIVE_SCREEN 3u
 
 /* HOW LONG A CALL RINGS unanswered, and is kept with no frame either way.

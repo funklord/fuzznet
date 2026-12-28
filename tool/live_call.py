@@ -240,9 +240,12 @@ def main(argv):
 				# build: phase b's call goes up from the repeat alone.
 				if who == "b":
 					os.environ["FZN_TUNE_LOSE_ANSWER"] = "1"
+					# AND CLOSES A CHANNEL nobody reads sooner than 15 s (e7).
+					os.environ["FZN_TUNE_MEDIA_FULL_MS"] = "6000"
 				started[who] = daemon(run, who, dirs[who], socks[who],
 				                      extra=["--udp-port=" + port[who]])
 				os.environ.pop("FZN_TUNE_LOSE_ANSWER", None)
+				os.environ.pop("FZN_TUNE_MEDIA_FULL_MS", None)
 				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who],
 				       "ok")
 			card = ask(socks["b"], "get card bea")
@@ -436,10 +439,14 @@ def main(argv):
 					             % (total, kept()[1]))
 				# e6: A CHANNEL NOT READ while more of a screen comes than it holds
 				# stands, what was too much let go: read on, a frame sent after is
-				# there.
+				# there. So is a channel that the sound and the camera found full.
+				full_at = time.monotonic()
 				for n in range(100, 700):
 					media_send(chan["a"], call, 3, n, n, tile)
 					time.sleep(0.004)
+				for n in range(5):
+					media_send(chan["a"], call, 1, n, n, bytes(160))
+					media_send(chan["a"], call, 2, n, n, bytes(4000))
 				time.sleep(1.0)
 				held = 0
 				while True:
@@ -453,11 +460,45 @@ def main(argv):
 				one = media_recv(chan["b"], 5.0)
 				if not one or one[1] != 9999:
 					raise failed("e6: B's channel, not read for a while, was closed: %r" % (one and one[:4],))
+				# e7: FULL AGAIN, long after it was first: how long is counted from
+				# when it was last read, so it stands. And one full for as long as a
+				# window that hangs is closed (FZN_TUNE_MEDIA_FULL_MS), not kept for
+				# good: read then, it ends after what it held.
+				time.sleep(max(0.0, full_at + 7.5 - time.monotonic()))
+				for n in range(120):
+					media_send(chan["a"], call, 3, 20000 + n, 1, tile)
+					time.sleep(0.004)
+				media_send(chan["a"], call, 1, 20500, 1, bytes(160))
+				time.sleep(0.5)
+				held_again = 0
+				while media_recv(chan["b"], 1.0) is not None:
+					held_again += 1
+				media_send(chan["a"], call, 1, 20999, 1, bytes(160))
+				one = media_recv(chan["b"], 5.0)
+				if held_again >= 121 or not one or one[1] != 20999:
+					raise failed("e7: a channel full twice, and read between, was closed: %d held, then %r"
+					             % (held_again, one and one[:4]))
+				for n in range(120):
+					media_send(chan["a"], call, 3, 21000 + n, 1, tile)
+					time.sleep(0.004)
+				for n in range(40):
+					media_send(chan["a"], call, 1, 22000 + n, 1, bytes(160))
+					time.sleep(0.2)
+				chan["b"].settimeout(5.0)
+				left = 0
+				try:
+					while True:
+						left += len(recv_exact(chan["b"], int.from_bytes(recv_exact(chan["b"], 2), "big"))) > 0
+				except socket.timeout:
+					raise failed("e7: a channel nobody read for 8 s, of 6 allowed, is still open: %d held" % left)
+				except OSError:
+					pass
 			finally:
 				for c in chan.values():
 					c.close()
 			print("livecheck: e5: a screen's frames came whole, %d of 100, and left the sound's words" % got)
 			print("livecheck: e6: a channel not read stood, %d of 600 held, the rest let go" % held)
+			print("livecheck: e7: full again it stood; full for 6 s it was closed, %d held" % left)
 
 			# e2: THE ROUND TRIP, sec 1026: a frame stamped with this client's own
 			# clock; B's report of it carries its AT back and how long B held it, and
