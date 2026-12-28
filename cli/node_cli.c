@@ -8361,7 +8361,7 @@ static int do_host_hand_over(const cli_opts_t *o) {
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		do {
 			nanosleep(&(struct timespec){ 0, 300000000 }, NULL);
-			if ((rc = fzn_rpc_apart(&g_call, &a)) != FZN_RPC_OK) return call_failed(rc);
+			if ((rc = fzn_rpc_apart_of(&g_call, hex, &a)) != FZN_RPC_OK) return call_failed(rc);
 		} while (a.state == FZN_RPC_APART_ASKING && time(NULL) - moved <= 300);
 		if (a.state == FZN_RPC_APART_ALL) break;
 		if (a.state == FZN_RPC_APART_FAILED) {

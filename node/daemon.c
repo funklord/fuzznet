@@ -62109,7 +62109,7 @@ static int files_also_shared(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
  *
  *   fetch apart [HOST]     one of this person's devices in charge asked whether
  *                          it has everything here: HOST, or the first that is
- *                          reached. `ok`
+ *                          reached. `ok`, or an error while another is asked
  *   get apart              how it stands: `ok none`, `ok asking N`, `ok all HOST
  *                          N`, `ok lacking HOST N SLOT:COUNT:WORD,...`, `ok
  *                          failed WHY`, or, once apart, `ok apart WAS HOST LEFT`
@@ -62965,7 +62965,15 @@ static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	if (request->parsed == FZN_VERB_FETCH) {
 		if (a && !unhex32(a, a_len, key))
 			return (size_t)snprintf(reply, cap, "malformed fetch apart [HOST]\n");
-		apart_begin(a ? key : NULL, 0);
+		/* ONE ASKED ABOUT AT A TIME, sec 2189: asked again it goes on, and
+		 * another waits -- begun over it, the first asker read of the other
+		 * that it had everything here. */
+		if (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0) {
+			say(FZN_ENTRY_INFO, "node/apart", "not asking a second device what it has of here while the first is asked");
+			return (size_t)snprintf(reply, cap, "error another device is being asked already: in a moment\n");
+		}
+		if (apart.at != APART_ASKING || (a && !apart.named))
+			apart_begin(a ? key : NULL, 0);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	/* ONLY AFTER ASKING, so that what is lacking was seen, and of that device. */

@@ -23426,6 +23426,17 @@ int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_apart_of(fzn_rpc_t *there, const char *key, fzn_rpc_apart_t *out) {
+	const int rc = fzn_rpc_apart(there, out);
+	if (rc != FZN_RPC_OK || (out->state != FZN_RPC_APART_ALL && out->state != FZN_RPC_APART_LACKING)
+	    || strcmp(out->host, key) == 0)
+		return rc;
+	memset(out, 0, sizeof *out);
+	out->state = FZN_RPC_APART_FAILED;
+	snprintf(out->why, sizeof out->why, "another device was asked about from elsewhere meanwhile: begin once more");
+	return FZN_RPC_OK;
+}
+
 int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host) {
 	char arg[80], key[65];
 	if (host && !apart_hex(host, strlen(host), key)) return encode_failed(there);
@@ -23600,6 +23611,7 @@ int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *
 			apart_stop(m, there->error);
 			return rc;
 		}
+		memcpy(m->of, key, sizeof m->of);
 		m->at = FZN_RPC_APART_CHECKING;
 		m->told.state = FZN_RPC_APART_ASKING;
 		m->next_ms = now + 1000;
@@ -23607,7 +23619,8 @@ int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *
 	}
 	if (m->at == FZN_RPC_APART_CHECKING) {
 		if (!there) return FZN_RPC_ERR_MALFORMED;
-		if ((rc = fzn_rpc_apart(there, &m->told)) != FZN_RPC_OK) return rc;
+		if ((rc = m->of[0] ? fzn_rpc_apart_of(there, m->of, &m->told) : fzn_rpc_apart(there, &m->told)) != FZN_RPC_OK)
+			return rc;
 		if (m->told.state == FZN_RPC_APART_ALL) m->at = FZN_RPC_APART_READY;
 		else if (m->told.state == FZN_RPC_APART_LACKING) {
 			const int done = apart_mend(here, there);

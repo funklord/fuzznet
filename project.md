@@ -110368,3 +110368,18 @@ library keeps the id for its caller, and no caller changed.
 
 **Tests.** `messages_test`: two at once, one looked at while eight more are made, one let go, and what is no
 id. The vectors of `search_local.situ`. Sabotage: three entries.
+
+### Whether that device has everything (sec 2189)
+
+**Why.** `fetch apart HOST` asks one device whether it holds all that is here, before this one is taken
+out. Asked about another meanwhile, from another window or another device, `get apart` answered of that
+other: "it holds everything" of a device that lacked things only this one had, and the person was told to
+take this one out. The answer always named the device; the three clients did not look.
+
+**The library looks**, `fzn_rpc_apart_of`: another device's end is a failure with why, for the devices'
+page, `host-hand-over` and the machine being taken out alike. **And the node does not begin over one
+being asked**: the same device goes on being asked, which began again at every ask, and another is
+refused until then.
+
+**Tests.** `rpc_test` and `hosts_view_test`: another device's `all` is not this one's. `live_apart.py` b.
+Sabotage: two entries.

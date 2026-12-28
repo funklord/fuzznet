@@ -200,7 +200,11 @@ def main(argv):
 			got = asked("n", "all")
 			if got.split()[2] != key["l"]:
 				raise failed("b: not L but %r was asked" % got)
+			# ANOTHER ASKED ABOUT MEANWHILE is refused, and L's ask goes on (sec 2189).
 			does("n", "fetch apart " + key["n2"])
+			got = said("n", "fetch apart " + key["l"])
+			if said("n", "get apart").startswith("ok asking") and not got.startswith("error another device is being asked"):
+				raise failed("b: L asked over N2: %r" % got)
 			until("b: N2 is asked for ever", lambda: not said("n", "get apart").startswith("ok asking"), 120.0)
 			if not said("n", "get apart").startswith("ok failed"):
 				raise failed("b: N2, not in charge, was asked: %r" % said("n", "get apart"))

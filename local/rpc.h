@@ -438,6 +438,10 @@ typedef struct fzn_rpc_apart {
 } fzn_rpc_apart_t;
 #define FZN_RPC_APART_CODE_MAX FZN_RPC_VISIT_CODE_MAX
 int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out);
+/* AS IT STANDS FOR `key`, 64 hex, which this client asked about: FAILED, with why, where
+ * what came of it is another device's, asked about from elsewhere since (sec 2189). That
+ * one holding everything says nothing of this one. */
+int fzn_rpc_apart_of(fzn_rpc_t *there, const char *key, fzn_rpc_apart_t *out);
 int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host);
 int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char visit[FZN_RPC_APART_CODE_MAX + 1]);
 int fzn_rpc_apart_back(fzn_rpc_t *there);
@@ -472,6 +476,7 @@ typedef struct fzn_rpc_apart_move {
 	int known, visiting;
 	uint64_t next_ms;	/* not asked again before */
 	size_t brought;		/* files and shares seen to here */
+	char of[65];		/* this device's key, which the machine is asked about; "" not yet */
 	fzn_rpc_apart_t told;
 	char error[200];
 } fzn_rpc_apart_move_t;

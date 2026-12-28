@@ -198,6 +198,22 @@ static void test_apart(void)
 	              && here_does.at == 2u,
 	      "this device does on a machine's word more than fetch a file or share, or less");
 	CHECK(fzn_rpc_apart_go(&c, &m, NULL) != FZN_RPC_OK, "it went with something lacking");
+
+	/* THE MACHINE ASKED ABOUT ANOTHER DEVICE since, from elsewhere (sec 2189): that one
+	 * holding everything says nothing of this. */
+	{
+		static struct script other = { { "ok all " ID_B " 90", "ok all " ID_A " 90" }, 0, 2, 0, { { 0 } } };
+
+		on(&c, &other);
+		memset(&m, 0, sizeof m);
+		m.at = FZN_RPC_APART_CHECKING;
+		memcpy(m.of, ID_A, sizeof m.of);
+		m.told.state = FZN_RPC_APART_ASKING;
+		CHECK(fzn_rpc_apart_tend(&here, &c, &m) == FZN_RPC_OK && m.at == FZN_RPC_APART_STOPPED && strstr(m.error, "another device was asked"),
+		      "a machine that says another device has everything was believed of this one");
+		m.at = FZN_RPC_APART_CHECKING;
+		CHECK(fzn_rpc_apart_tend(&here, &c, &m) == FZN_RPC_OK && m.at == FZN_RPC_APART_READY, "and of this one, it is not");
+	}
 }
 
 /* AN APP LET IN AS A CLIENT, sec 1928: its list put on one line as a request is, what is let

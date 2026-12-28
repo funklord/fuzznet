@@ -43264,8 +43264,20 @@ SABOTAGES = [
 		'\t\tid = 0u * fzn_search_local_which_id_get(b);\n',
 		'a client asking for its own search in binary gets the last one anybody asked; node messages_test -- sec 2189',
 	),
-
-
+	(
+		'apart-another-believed',
+		'local/rpc.c',
+		'\t    || strcmp(out->host, key) == 0)\n\t\treturn rc;\n',
+		'\t    || strcmp(out->host, key) == 0 || 1)\n\t\treturn rc;\n',
+		'that another device holds everything is said of the one asked about, and this one is taken out with things only it held; rpc_test and hosts_view_test -- sec 2189',
+	),
+	(
+		'apart-asked-over',
+		'node/daemon.c',
+		'\t\tif (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0) {\n',
+		'\t\tif (0) {\n',
+		'a second device asked about ends the asking of the first, whose asker is answered of the second; live_apart only -- sec 2189',
+	),
 
 
 ]

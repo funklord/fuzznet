@@ -1086,7 +1086,7 @@ int fzn_hosts_view::poll_hand_over()
 
 	if (m_hand_key.isEmpty())
 		return -1;
-	if (fzn_rpc_apart(&m_rpc->c, &a) != FZN_RPC_OK)
+	if (fzn_rpc_apart_of(&m_rpc->c, key.constData(), &a) != FZN_RPC_OK)
 		return stop(tr("Not handed over: %1").arg(failed_words(m_rpc)), -1);
 	if (a.state == FZN_RPC_APART_ASKING)
 		return 0;

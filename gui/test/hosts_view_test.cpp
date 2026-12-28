@@ -70,7 +70,7 @@ static int spare_mark_refused;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
 /* A HAND-OVER, sec 2035: how many asks, the looks it lacks for, and whether the one asked is in charge. */
-static int hand_asks, hand_lacking_looks, hand_not_in_charge, hand_files;
+static int hand_asks, hand_lacking_looks, hand_not_in_charge, hand_files, hand_other;
 
 /* THE CHOSEN HOST ITS MACHINE'S OWN, sec 1900: 2 to refuse a change. */
 static int machine_own;
@@ -161,6 +161,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "get apart")) {
+		if (hand_other)
+			return (size_t)snprintf(reply, cap, "ok all %s 40\n", DESK);
 		if (hand_files)
 			return (size_t)snprintf(reply, cap, "ok lacking %s 2 0:1:files,8:1:files'+keys\n", PHONE);
 		if (hand_not_in_charge)
@@ -571,6 +573,12 @@ int main(int argc, char **argv)
 		CHECK(v.hand_over() && v.poll_hand_over() == -1 && v.status().contains("put it in charge first"),
 		      "a host not in charge was not said so");
 		hand_not_in_charge = 0;
+		/* ANOTHER DEVICE HAS EVERYTHING, asked about from elsewhere since (sec 2189). */
+		hand_other = 1;
+		CHECK(v.hand_over() && v.poll_hand_over() == -1 && !v.status().contains("holds everything")
+		              && v.status().contains("another device was asked about"),
+		      "that another device holds everything was said of this one");
+		hand_other = 0;
 		/* FILES ALONE, which the other fetches only when asked there: said so, after three looks. */
 		hand_files = 1;
 		CHECK(v.hand_over() && v.poll_hand_over() == 0 && v.poll_hand_over() == 0 && v.poll_hand_over() == -1
