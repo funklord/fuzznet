@@ -984,7 +984,7 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "check_view", &check_v, "01234  56789" },
 			{ "power_view", &power_v, "in as a device of" },
 			/* THIS MACHINE ALONE, counted in words (sec 1820). */
-			{ "estate_tree", &estate_v, "1 machine with 1 peer." },
+			{ "estate_tree", &estate_v, "1 machine, nothing is wrong." },
 			{ "load_view", &load_v, "No host has said how hard it works yet." },
 			/* AN EMPTY WEEK IS SAID, not a blank list (sec 1639). */
 			{ "agenda_view", &agenda_v, "Nothing this week." },

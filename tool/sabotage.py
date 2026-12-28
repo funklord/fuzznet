@@ -15366,6 +15366,13 @@ SABOTAGES = [
 		"an old machine asked out is not taken out; estate_tree_test -- sec 2198",
 	),
 	(
+		"sibling-heard-by-answers-alone",
+		"node/daemon.c",
+		"\tif ((when = peer_heard_ms(host) * 1000u) != 0) {\n",
+		"\tif (fzn_heard_when(node_apply.store, host, &when) == FZN_HEARD_OK) {\n",
+		"a machine that asks and cannot be asked is said never to have answered; live_node_cli n1 -- sec 2198",
+	),
+	(
 		"ring-held-any-number",
 		"node/ring_held.h",
 		"		if (text[i] < '0' || text[i] > '9' || ++digits > 18u)\n",

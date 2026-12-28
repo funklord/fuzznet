@@ -311,6 +311,11 @@ int main(int argc, char **argv)
 	      "a held, silent machine with an idle time and an alarm not said so");
 	CHECK(v.status() == QStringLiteral("2 machines, 1 alarm to look at. backup03 does not answer now."),
 	      qPrintable("whether all is well is not said: " + v.status()));
+	no_alarm = 1;
+	CHECK(v.refresh() && v.status() == QStringLiteral("2 machines, nothing is wrong. backup03 does not answer now."),
+	      qPrintable("with no alarm: " + v.status()));
+	no_alarm = 0;
+	CHECK(v.refresh(), "fixture: the alarm again");
 	for (const QString &s : l)
 		CHECK(!s.contains("host", Qt::CaseInsensitive), "the tree says host, which has meant both");
 
@@ -363,9 +368,6 @@ int main(int argc, char **argv)
 	CHECK(settle(v.turn(true)) && v.status().startsWith("backup03 does not answer") && v.status().contains("switch it on by hand"),
 	      qPrintable("turned on, and that nobody can but by hand was not said: " + v.status()));
 	no_wake = 0;
-	no_alarm = 1;
-	CHECK(v.refresh() && v.status().startsWith("2 machines, nothing is wrong. backup03 does not"), qPrintable("with no alarm: " + v.status()));
-	no_alarm = 0;
 	CHECK(v.refresh() && settle(v.turn(true)) && v.status().startsWith("Turned on: woken"), "one that can be woken is left to a hand");
 
 	/* EVERY INPUT NAMED, the setting's words too before any is typed (fuzzypickles, 20261223T1420Z). */

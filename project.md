@@ -111969,11 +111969,13 @@ of a machine that it can be woken where it cannot.
 - **`fuzznet host-list` says of each whether it answers**, or for how long it has not: `valid` of a machine
   silent for a week read as well. At the line's end, so that what reads its first words goes on.
 - "host: unknown" and "identity: unknown", for times no node keeps, are no longer said.
-- How long ago each answered is `heard_s` in a program's list of hosts, which the node always gave.
+- How long ago each answered is `heard_s` in a program's list of hosts, which the node always gave. It
+  counted answers alone: a laptop that asks and cannot be asked "never answered". A word of its own counts,
+  as it did for the alarms and for the waking.
 
 **Tests:** `rpc_test`, `estate_tree_test`, `live_node_cli` n1. Sabotage: `gui-estate-all-well-always`,
 `gui-estate-silent-unsaid`, `sibling-heard-unread`, `sibling-never-heard-is-now`,
-`cli-status-never-is-well`, `cli-status-alarms-unsaid`.
+`sibling-heard-by-answers-alone`, `cli-status-never-is-well`, `cli-status-alarms-unsaid`.
 
 ### Sec 2198: an old machine goes without being called lost {#no-longer-used}
 

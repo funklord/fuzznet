@@ -225,6 +225,7 @@ def names_phases(prog, at, sock, scratch, other):
 		# THE NAME IT PRINTS, whichever: A's own, or its key's head until that comes.
 		if len(listed) < 3 or len(listed[2]) != 64 or listed[0] == listed[2]:
 			raise failed("n1: fixture: R's host-list never listed A: %r" % listed)
+		# HEARD BY ASKING: A has asked R, and R asks nobody before its round, a minute off.
 		until = time.monotonic() + 30
 		while " answers\n" not in cli(prog, ["host-list"] + there).stdout and time.monotonic() < until:
 			time.sleep(0.3)
@@ -235,6 +236,7 @@ def names_phases(prog, at, sock, scratch, other):
 		if "unknown" in got:
 			raise failed("n1: status says what it does not know: %r" % got)
 		cli(prog, ["alarm-clear", "--subject", "test.disk"] + there)
+		listed = cli(prog, ["host-list"] + there).stdout.split()
 		r = cli(prog, ["host-lost", "--host", listed[0], "--value", "none"] + there)
 		if not r.stdout.startswith("marked lost on this device: "):
 			raise failed("n1: host-lost by the name host-list prints said %r" % r.stdout)

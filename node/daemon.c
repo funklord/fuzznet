@@ -16634,7 +16634,9 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
 	            && j < running_admin->state->peer_count;
 	     j++)
 		f->paired = memcmp(running_admin->state->peers[j].sender, host, FZN_PUBKEY_LEN) == 0;
-	if (fzn_heard_when(node_apply.store, host, &when) == FZN_HEARD_OK) {
+	/* AS THE ALARMS AND THE WAKING SEE IT, sec 2198: a laptop that asks and cannot be asked was
+	 * said to have never answered, with a word of its own here a second old. */
+	if ((when = peer_heard_ms(host) * 1000u) != 0) {
 		f->heard = 1;
 		f->heard_s = now_us > when ? (now_us - when) / 1000000u : 0u;
 	}
