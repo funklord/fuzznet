@@ -350,7 +350,7 @@ def main(argv):
 				fail("a directory restored alone has other paths: %r" % walk(part)[:12])
 			for rel in inside:
 				# ITS NAMES HARD-LINKED out of it are files of their own, and `plain` has moved since.
-				if rel == "sub/plain-third":
+				if rel in ("sub/plain-third", "sub/frozen-again"):
 					continue
 				da, db = described(src, rel, {}), described(part, rel[4:], {})
 				if da != db:

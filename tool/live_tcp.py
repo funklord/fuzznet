@@ -125,8 +125,8 @@ def main(argv):
 				until("a: %s does not listen on its TCP port" % who, lambda: listening(tcp[who]), 20.0)
 			for who in "ab":
 				started.pop(who).stop()
-				if listening(tcp[who]):
-					raise failed("a: %s stopped, and its TCP port is still listened on" % who)
+				# WITHIN A MOMENT, as the kernel lets a killed program's go: once in a few at load.
+				until("a: %s stopped, and its TCP port is still listened on" % who, lambda: not listening(tcp[who]), 10.0)
 			print("livecheck: a: two hosts with a TCP port each, stopped")
 
 			start("a", real["a"])

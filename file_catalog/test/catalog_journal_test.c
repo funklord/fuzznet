@@ -515,9 +515,11 @@ static void test_journal(void)
 	CHECK(res.visited * 2u < res.entries, "the scan by the journal stat()ed half the tree or more");
 	/* A NAME TAKEN FROM AN INODE whose other name the walk meets first
 	 * (t/b/pair-too, t/a/pair): that name was copied before the touch, so
-	 * the version is written again, the last one read twice (sec 2103). */
+	 * the version is written again, the last one read twice (sec 2103).
+	 * fanotify marks the name left too, and once is then enough. */
 	printf("  changed: the last version read %u time(s)\n", (unsigned)res.reads);
-	CHECK(res.reads == 2, "a name taken from an inode whose other name came first did not write the version again");
+	CHECK(res.reads == 2 || (hearing == FZN_FILE_CATALOG_HEAR_FANOTIFY && res.reads == 1),
+	      "a name taken from an inode whose other name came first did not write the version again");
 	walk_agrees(&s, n, "fresh1", "the changes");
 	/* AND BACK: a directory readable again, the flag taken off, the linked
 	 * name gone. */

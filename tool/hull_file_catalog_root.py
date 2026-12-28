@@ -25,7 +25,7 @@ journal into the version a walk makes.
 BOUNDED FROM INSIDE: the guest's run of the live test has 300 s; the machine's `hull run`
 has DEADLINE_S, under `timeout`; what still runs in this run's scratch afterwards -- a
 `hull core` names nothing else of it -- is stopped (hull_nat's stop_stragglers). The
-filesystem is a sparse file of at most 512 MiB in the guest's memory, gone with it.
+filesystem is a sparse file of at most 1536 MiB in the guest's memory, gone with it.
 Exit 0 on a pass, 1 on a failure, 2 when hull or /dev/kvm is not there to run it.
 """
 
@@ -92,7 +92,7 @@ def guest(fuzznet, unit_test, volume):
 		if os.geteuid() != 0:
 			result["why"] = "the guest's command ran as uid %d, not root" % os.geteuid()
 		elif not ((step(["modprobe", "loop"]) or os.path.exists("/dev/loop-control"))
-		          and step(["truncate", "-s", "512M", IMAGE]) and step(["mkfs.ext4", "-q", IMAGE])
+		          and step(["truncate", "-s", "1536M", IMAGE]) and step(["mkfs.ext4", "-q", IMAGE])
 		          and step(["mkdir", "-p", MOUNT]) and step(["mount", "-o", "loop", IMAGE, MOUNT])):
 			result["why"] = "no ext4 filesystem could be made to scan"
 		else:
