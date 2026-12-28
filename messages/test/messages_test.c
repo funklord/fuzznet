@@ -4865,6 +4865,32 @@ static void test_taken_back_after_a_stop(void)
 	CHECK(fzn_messages_state(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_HANDED_OVER, "and a mark among it");
 }
 
+/* A LINE WRITTEN with this device's own stream taken back and the lines not off their numbers yet, as
+ * a start stopped between leaves it: they are first, or it goes off its number with them. */
+static void test_written_before_all_is_taken_back(void)
+{
+	static struct rec alone[4];
+	size_t i, n;
+
+	setup();
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before") && write_line(&B, X, FZN_MESSAGE_OUT, 2u, "alone")
+	              && write_line(&B, X, FZN_MESSAGE_OUT, 3u, "alone too"),
+	      "fixture: three lines");
+	n = taken_out(1u, alone, 4u);
+	b_again();
+	CHECK(n == 2u && fzn_messages_back_note(&B.m, B.pub, 1u) && fzn_messages_backs(&B.m), "fixture: taken back, and noted");
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 5u, "after") && !fzn_messages_backs(&B.m)
+	              && fzn_messages_taken_in(&B.m, B.pub) == 2u,
+	      "a line is written on a number another line here still has");
+	CHECK(fzn_messages_back_step(&B.m, SIZE_MAX) == 0 && fzn_messages_taken_in(&B.m, B.pub) == 2u && list(&B, X, 0u, 9u)
+	              && count == 4u && list(&B, NULL, 0u, 9u) && count == 4u,
+	      "and goes off it with that one");
+	for (n = 0, i = 0; i < count; i++)
+		n += (size_t)(is_line(i, 1u, FZN_MESSAGE_OUT, "before") + is_line(i, 2u, FZN_MESSAGE_OUT, "alone")
+		              + is_line(i, 3u, FZN_MESSAGE_OUT, "alone too") + is_line(i, 5u, FZN_MESSAGE_OUT, "after"));
+	CHECK(n == 4u, "with other words than were written");
+}
+
 /* THE LAST RECORDS LOST with the power, and nothing noted: others come under their numbers. */
 static void test_a_journal_that_lost_its_end(void)
 {
@@ -5755,6 +5781,7 @@ int main(void)
 	test_a_number_said_by_another_host();
 	test_a_mending_cut_anywhere();
 	test_taken_back_after_a_stop();
+	test_written_before_all_is_taken_back();
 	test_a_journal_that_lost_its_end();
 	test_many_lines_under_one_number();
 	test_a_clear_at_a_third_device();
