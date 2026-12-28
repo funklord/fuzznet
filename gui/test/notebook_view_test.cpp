@@ -1858,6 +1858,9 @@ static void test_the_trash_is_its_own_view(void)
 	CHECK(w.new_note(QStringLiteral("bin")), "fixture: a note to bin");
 	b = w.open_id();
 	CHECK(w.trash() && w.open_id().isEmpty(), "the open note goes to the trash");
+	w.refresh();
+	CHECK(w.status() == QStringLiteral("Moved to the trash."), "where it went is said in the host's log alone");
+	CHECK(w.open_note(a) && !w.status().contains(QStringLiteral("trash")), "and is said of the next note opened");
 	CHECK(index_of(w.listed_ids(), b) < 0 && index_of(w.listed_ids(), a) >= 0,
 	      "and leaves the notebook's list");
 	/* WHAT ANOTHER MODE DOES IS NOT SHOWN, sec 1800: Restore and Empty
@@ -1877,7 +1880,10 @@ static void test_the_trash_is_its_own_view(void)
 	      "the trash shown did not bring its two buttons, or kept those of the notebook");
 	CHECK(w.listed_ids() == QStringList{ b }, "the trash lists only what was trashed");
 	CHECK(w.open_note(b) && w.restore(), "a trashed note is restored");
-	CHECK(w.status().contains(QStringLiteral("trash is empty")), "and the trash says it is empty");
+	CHECK(w.status() == QStringLiteral("Restored."), "and is not said to be");
+	w.show_trash(false);
+	w.show_trash(true);
+	CHECK(w.status().contains(QStringLiteral("trash is empty")), "the trash does not say it is empty");
 	w.show_trash(false);
 	CHECK(index_of(w.listed_ids(), b) >= 0, "the restored note is back in the notebook");
 	CHECK(w.open_note(b) && w.trash() && w.empty_trash(), "trashed again and emptied");
@@ -2119,7 +2125,8 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	      "the refused are named, and the pending among them told to import again");
 	imported = "ok 0 0 0 1 0 0 0 0 too-long,bad";
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
-	              && log.last() == QStringLiteral("1 could not be imported: bad (too long)"),
+	              && log.last() == QStringLiteral("1 could not be imported: bad (too long)")
+	              && w.status().contains(log.last()) && w.status().startsWith(QStringLiteral("Imported ")),
 	      "with none pending, nothing more is said");
 	/* TWO PAGES, sec 991: summed, the refused of both named. */
 	imported = "ok 200 50 0 1 0 2 0 256 unparsed,first";
@@ -2376,8 +2383,9 @@ static void test_pinned_first_and_the_archive_apart(void)
 	      "an archived note leaves the notebook's list");
 	w.show_archived(true);
 	CHECK(w.listed_ids() == QStringList{ a }, "and is the archive's");
-	CHECK(w.open_note(a) && w.archive(false) && w.status().contains(QStringLiteral("archived")),
-	      "brought back, the archive is empty and says so");
+	CHECK(w.open_note(a) && w.archive(false) && w.listed_ids().isEmpty()
+	              && w.status() == QStringLiteral("Back from the archive."),
+	      "brought back, it is in the archive still, or nothing says where it went");
 	w.show_archived(false);
 	CHECK(w.listed_ids().contains(a), "and the note is in the notebook again");
 	CHECK(w.open_note(b) && w.trash(), "fixture: a note trashed");
@@ -3036,7 +3044,11 @@ static void test_a_notes_history_is_read_and_restored(void)
 	QStringList log;
 	int i, found = -1, before;
 
+	static char identity[160];
 	setup();
+	snprintf(identity, sizeof(identity), "ok %s %s", QByteArray(32, 0x51).toHex().constData(), QByteArray(32, 0x51).toHex().constData());
+	canned_line2 = "get identity";
+	canned_reply2 = identity;
 	fzn_notebook_view w(node_ask, nullptr);
 
 	w.set_log([&log](const QString &l) { log << l; });
@@ -3050,6 +3062,16 @@ static void test_a_notes_history_is_read_and_restored(void)
 	      "the note opens on its current text");
 	before = w.history().size();
 	CHECK(before >= 1, "the note's earlier versions are listed");
+	/* A SAVE THAT CHANGES THE TEXT IS ONE VERSION, sec 2195, and one that changes
+	 * nothing none: the title went with each, and the history held two alike. */
+	CHECK(w.save() && w.open_note(note) && w.history().size() == before, "a save of nothing new made a version");
+	w.findChild<QPlainTextEdit *>()->setPlainText(first + second);
+	CHECK(w.save() && w.open_note(note) && w.history().size() == before + 1, "a save of the text made two versions");
+	w.findChild<QPlainTextEdit *>()->setPlainText(second);
+	CHECK(w.save() && w.open_note(note), "fixture: the second text again");
+	before = w.history().size();
+	/* BY THE DEVICE IT WAS WRITTEN ON. */
+	CHECK(w.history().value(0).contains(QStringLiteral("by this device")), "an earlier version says a key wrote it");
 	{
 		QComboBox *days = w.findChild<QComboBox *>(QStringLiteral("history_day"));
 		QComboBox *versions = w.findChild<QComboBox *>(QStringLiteral("history"));
@@ -3105,6 +3127,7 @@ static void test_a_notes_history_is_read_and_restored(void)
 		      "opening another note showed a version of it, not its current text");
 	}
 	CHECK(!w.view_version(w.history().size()), "a version past the last is not shown");
+	canned_line2 = canned_reply2 = NULL;
 }
 
 /* A CHECKLIST'S EARLIER ITEMS, sec 604: shown as they were, ticks and all,

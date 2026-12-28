@@ -24,6 +24,7 @@
 #include <qtkit/qtkit_activity.h>
 
 #include "rpc_ask.h"
+#include "host_names.h"
 
 extern "C" {
 #include "../local/client.h"
@@ -1007,11 +1008,12 @@ static QString version_day(const QString &item)
 /* With `day`, the date leads -- the whole label, as `history()` gives it;
  * without, the time alone, as the chooser of one day's versions shows it
  * (sec 605). */
-static QString version_label(const QString &item, bool day)
+static QString version_label(const QString &item, bool day, const QHash<QString, QString> &names)
 {
 	QString when = version_when(item).toString(day ? QStringLiteral("yyyy-MM-dd HH:mm")
 	                                               : QStringLiteral("HH:mm:ss"));
-	QString writer = item.section(QLatin1Char(','), 1, 1);
+	const QString key = item.section(QLatin1Char(','), 1, 1);
+	const QString writer = names.value(key.toLower(), key);
 
 	if (item.section(QLatin1Char(','), 2, 2) != QStringLiteral("here"))
 		return QStringLiteral("%1, by %2 -- not here yet").arg(when, writer);
@@ -1948,7 +1950,7 @@ bool fzn_notebook_view::save_part(int index, const QString &path)
 		fail(QStringLiteral("The attachment was not saved: %1 could not be written.").arg(fzn_picked_shown(where)));
 		return false;
 	}
-	say(QStringLiteral("Saved %1 bytes to %2.").arg(size).arg(fzn_picked_shown(where)));
+	tell(QStringLiteral("Saved %1 bytes to %2.").arg(size).arg(fzn_picked_shown(where)));
 	return true;
 }
 
@@ -2083,7 +2085,7 @@ bool fzn_notebook_view::mark_done(bool done)
 		fail(QStringLiteral("The task was not marked: %1").arg(why));
 		return false;
 	}
-	say(done ? QStringLiteral("Marked done.") : QStringLiteral("Marked not done."));
+	tell(done ? QStringLiteral("Marked done.") : QStringLiteral("Marked not done."));
 	refresh();
 	return true;
 }
@@ -2112,6 +2114,15 @@ void fzn_notebook_view::say(const QString &line)
 {
 	if (m_log)
 		m_log(line);
+}
+
+/* WHAT THE PERSON'S ACT DID, sec 2195: logged, and said over the note, where a
+ * poll leaves it standing -- a host's log is on another page, or on none. */
+void fzn_notebook_view::tell(const QString &line)
+{
+	say(line);
+	m_status->setText(line);
+	m_status->setVisible(!line.isEmpty());
 }
 
 /* A REFUSAL OF WHAT THE PERSON JUST DID, sec 990: logged, and said where
@@ -3007,13 +3018,21 @@ void fzn_notebook_view::refresh_history()
 			total = w.value(0).toULongLong();
 			/* A TITLE MAY HOLD ESCAPED SPACES ONLY, so a word is an item. */
 			for (i = 2; i < w.size(); i++) {
-				versions << version_label(w[i], true);
 				items << w[i];
 				from++;
 			}
 			if (from >= total || w.size() <= 2)
 				break;
 		}
+	/* BY THE DEVICE'S NAME, sec 2195: its key's first digits told nobody
+	 * which of their machines wrote it. */
+	QStringList writers;
+	for (const QString &item : items)
+		if (!writers.contains(item.section(QLatin1Char(','), 1, 1)))
+			writers << item.section(QLatin1Char(','), 1, 1);
+	m_writer_names = fzn_host_names(&m_rpc->c, writers);
+	for (const QString &item : items)
+		versions << version_label(item, true, m_writer_names);
 	m_versions = versions;
 	m_version_items = items;
 	if (keep >= versions.size())
@@ -3051,7 +3070,7 @@ void fzn_notebook_view::choose(int n)
 	m_history->clear();
 	for (i = m_version_items.size() - 1; n >= 0 && i >= 0; i--)
 		if (version_day(m_version_items[i]) == day)
-			m_history->addItem(version_label(m_version_items[i], false), i);
+			m_history->addItem(version_label(m_version_items[i], false, m_writer_names), i);
 	m_history->setCurrentIndex(n >= 0 ? m_history->findData(n) : -1);
 	m_history->setEnabled(n >= 0);
 	m_updating = false;
@@ -3127,7 +3146,7 @@ bool fzn_notebook_view::view_version(int n)
 		return false;
 	}
 	if (n >= m_versions.size() || !show_version(n)) {
-		say(QStringLiteral("That version could not be read."));
+		fail(QStringLiteral("That version could not be read."));
 		return false;
 	}
 	choose(n);
@@ -3164,7 +3183,7 @@ bool fzn_notebook_view::restore_version()
 	set_status(QString());
 	refresh_list();
 	refresh_note();
-	say(QStringLiteral("Restored the version of %1.").arg(which));
+	tell(QStringLiteral("Restored the version of %1.").arg(which));
 	return true;
 }
 
@@ -3483,6 +3502,9 @@ bool fzn_notebook_view::open_here(const QString &id, int row)
 		m_updating = false;
 		return false;
 	}
+	/* THE LAST ACT'S ANSWER was about another note. */
+	if (id != m_open)
+		fzn_keep_answer::drop(m_status);
 	/* OPENED IS READ AFRESH, the same note too: asked for by name, unlike a
 	 * refresh, which keeps an unsaved edit (sec 1003). */
 	m_read_note.clear();
@@ -3716,7 +3738,7 @@ bool fzn_notebook_view::cut()
 	m_cut = m_open;
 	m_cut_title = m_title->text();
 	refresh_note();
-	say(QStringLiteral("Cut %1; open the folder it goes to and move it there.")
+	tell(QStringLiteral("Cut %1; open the folder it goes to and move it there.")
 	            .arg(m_cut_title));
 	return true;
 }
@@ -3734,7 +3756,7 @@ bool fzn_notebook_view::move_here()
 		fail(QStringLiteral("Not moved: %1").arg(why));
 		return false;
 	}
-	say(QStringLiteral("Moved %1 to %2.")
+	tell(QStringLiteral("Moved %1 to %2.")
 	            .arg(m_cut_title, m_path_titles.isEmpty() ? QStringLiteral("the top")
 	                                                      : m_path_titles.last()));
 	m_cut.clear();
@@ -3757,7 +3779,9 @@ bool fzn_notebook_view::save()
 
 	if (shared() || m_open.isEmpty() || m_open_row >= 0)
 		return false;
-	if (!title.isEmpty()
+	/* ONLY WHAT CHANGED, sec 2195: every save wrote the title again, and the
+	 * note's history offered two versions alike for each. */
+	if (!title.isEmpty() && title != m_title_read
 	    && note_set(m_open, FZN_RPC_NOTE_SET_TITLE, title.toUtf8(), &why, &over) != 1) {
 		fail(QStringLiteral("The title was not saved: %1").arg(why));
 		return false;
@@ -3782,7 +3806,7 @@ bool fzn_notebook_view::save()
 	/* THE TEXT IN PIECES, sec 1219, through the typed client: it may hold
 	 * newlines and be far past one message. A folder has none to save. */
 	/* A MAIL's TEXT IS THE MESSAGE, sec 1636, shown read; never saved. */
-	if (m_body->isEnabled() && !m_is_list && !m_is_mail) {
+	if (m_body->isEnabled() && !m_is_list && !m_is_mail && m_body->toPlainText() != m_body_read) {
 		QByteArray text = m_body->toPlainText().toUtf8();
 
 		/* AN ENTRY's LINES BACK INTO ITS FIELDS, sec 1624; a line that
@@ -3814,11 +3838,7 @@ bool fzn_notebook_view::save()
 	                              ? tr("Saved. This note was changed on another device while you "
 	                                   "edited it: both versions are listed, for you to keep one.")
 	                              : QStringLiteral("Saved.");
-	say(saved);
-	/* SAID WHERE THE PERSON LOOKS, not only logged (fuzzypickles' walk):
-	 * an answer, which a poll leaves standing. */
-	m_status->setText(saved);
-	m_status->setVisible(true);
+	tell(saved);
 	return true;
 }
 
@@ -3843,10 +3863,10 @@ bool fzn_notebook_view::trash()
 	refresh_note();
 	refresh_shares();
 	if (version) {
-		say(tr("Moved to the trash as this version; the other one is in the note's history."));
+		tell(tr("Moved to the trash as this version; the other one is in the note's history."));
 		set_status(tr("Moved to the trash as this version; the other one is in the note's history."));
 	} else {
-		say(QStringLiteral("Moved to the trash."));
+		tell(QStringLiteral("Moved to the trash."));
 	}
 	return true;
 }
@@ -3868,10 +3888,10 @@ bool fzn_notebook_view::restore()
 	refresh_list();
 	refresh_note();
 	if (version) {
-		say(tr("Restored as this version; the other one is in the note's history."));
+		tell(tr("Restored as this version; the other one is in the note's history."));
 		set_status(tr("Restored as this version; the other one is in the note's history."));
 	} else {
-		say(QStringLiteral("Restored."));
+		tell(QStringLiteral("Restored."));
 	}
 	return true;
 }
@@ -3907,11 +3927,11 @@ bool fzn_notebook_view::empty_trash()
 	m_answered = true;
 	/* QUEUED and PENDING: what waits is waiting on other nodes, and says so. */
 	if (out.pending > 0)
-		say(QStringLiteral("Emptying %1; %2 wait for the other nodes holding them.")
+		tell(QStringLiteral("Emptying %1; %2 wait for the other nodes holding them.")
 		            .arg(fzn_count_words(out.queued, "note", "notes"))
 		            .arg(out.pending));
 	else
-		say(QStringLiteral("Emptied %1.").arg(fzn_count_words(out.queued, "note", "notes")));
+		tell(QStringLiteral("Emptied %1.").arg(fzn_count_words(out.queued, "note", "notes")));
 	m_open.clear();
 	refresh_list();
 	refresh_note();
@@ -3966,18 +3986,24 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 		const qulonglong *sum = st->sum;
 
 		m_stop->hide();
-		say(QStringLiteral("Imported %1; %2 here already.").arg(fzn_count_words(sum[0], "note", "notes"), sum[1] == 1 ? QStringLiteral("1 was") : QStringLiteral("%1 were").arg(sum[1])));
+		QStringList lines;
+		auto add = [this, &lines](const QString &line) {
+			say(line);
+			lines << line;
+		};
+
+		add(QStringLiteral("Imported %1; %2 here already.").arg(fzn_count_words(sum[0], "note", "notes"), sum[1] == 1 ? QStringLiteral("1 was") : QStringLiteral("%1 were").arg(sum[1])));
 		/* A LATER REVISION, sec 1659: a moved meeting or a changed card
 		 * written over the one held, said so the user knows which way it
 		 * went. */
 		if (sum[6] > 0)
-			say(QStringLiteral("%1 replaced by a later revision in the file; "
+			add(QStringLiteral("%1 replaced by a later revision in the file; "
 			                   "the earlier one is kept in each item's history.")
 			            .arg(sum[6] == 1 ? QStringLiteral("1 held item was") : QStringLiteral("%1 held items were").arg(sum[6])));
 		if (sum[3] > 0) {
-			say(QStringLiteral("%1 could not be imported: %2").arg(sum[3]).arg(st->refused.join(QStringLiteral(", "))));
+			add(QStringLiteral("%1 could not be imported: %2").arg(sum[3]).arg(st->refused.join(QStringLiteral(", "))));
 			if (sum[4] > 0)
-				say(QStringLiteral("%1 of them match notes whose content has not arrived "
+				add(QStringLiteral("%1 of them match notes whose content has not arrived "
 				                   "here yet; import the same file again once it has.")
 				            .arg(sum[4]));
 		}
@@ -3985,10 +4011,13 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 		 * or a recording is not lost without a word -- and a contact's
 		 * photo past what an entry holds, still in the .vcf (sec 1699). */
 		if (sum[5] > 0)
-			say(QStringLiteral("%1 files that could not be brought across; "
+			add(QStringLiteral("%1 files that could not be brought across; "
 			                   "they are still in the export.")
 			            .arg(sum[5] == 1 ? QStringLiteral("1 imported note had") : QStringLiteral("%1 imported notes had").arg(sum[5])));
 		refresh_list();
+		/* EVERY LINE OF IT, sec 2195: what was not imported most of all. */
+		m_status->setText(lines.join(QLatin1Char('\n')));
+		m_status->setVisible(true);
 	};
 	m_stop->setText(QStringLiteral("Stop importing"));
 	m_stop->show();
@@ -4149,7 +4178,7 @@ bool fzn_notebook_view::fetch_attachment()
 		fail(QStringLiteral("The file is not being fetched: %1").arg(why));
 		return false;
 	}
-	say(QStringLiteral("Fetching %1.").arg(m_title->text()));
+	tell(QStringLiteral("Fetching %1.").arg(m_title->text()));
 	return true;
 }
 
@@ -4234,7 +4263,7 @@ bool fzn_notebook_view::share_with(const QString &contact, int backfill)
 		return false;
 	}
 	refresh_shares();
-	say(QStringLiteral("Shared with %1.").arg(contact));
+	tell(QStringLiteral("Shared with %1.").arg(contact));
 	return true;
 }
 
@@ -4250,7 +4279,7 @@ bool fzn_notebook_view::unshare_with(const QString &contact)
 	}
 	refresh_shares();
 	/* SAID AGAIN AFTER, in the words the warning used before. */
-	say(QStringLiteral("No longer shared with %1; what they already fetched stays with them.")
+	tell(QStringLiteral("No longer shared with %1; what they already fetched stays with them.")
 	            .arg(contact));
 	return true;
 }
@@ -4284,7 +4313,7 @@ bool fzn_notebook_view::archive(bool on)
 	m_open.clear();
 	refresh_list();
 	refresh_note();
-	say(on ? QStringLiteral("Archived.") : QStringLiteral("Back from the archive."));
+	tell(on ? QStringLiteral("Archived.") : QStringLiteral("Back from the archive."));
 	return true;
 }
 

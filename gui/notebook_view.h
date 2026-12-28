@@ -287,6 +287,7 @@ private:
 	int note_text(const QByteArray &text, QString *why, const fzn_rpc_note_at *at = nullptr);
 	int note_share(const QString &to, int add, int catch_up, QString *why);
 	void say(const QString &line);
+	void tell(const QString &line);
 	void fail(const QString &line);
 	void refresh_trees();
 	void refresh_list();
@@ -421,6 +422,7 @@ private:
 	/* Each as `list history` gave it, `MS,WRITER,here|pending,TITLE`, for
 	 * its day (sec 605). */
 	QStringList m_version_items;
+	QHash<QString, QString> m_writer_names;
 	int m_viewing = -1;
 	bool m_version_text = false;
 
