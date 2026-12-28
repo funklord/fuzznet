@@ -12,6 +12,11 @@
 #include "../staged_file.h"
 #include "shot.h"
 
+#include <QLocale>
+#include <QFileInfo>
+#include <QEventLoop>
+#include <QElapsedTimer>
+#include <QDateTime>
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QFile>
@@ -77,6 +82,21 @@ static QMap<QByteArray, QByteArray> spare_marks;
 static int spare_mark_refused;
 #define SPARE "FZS1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 static QByteArray restored_read;
+static QString backup_beside;
+static int not_kept;
+/* STARTED AGAIN as the device a restore made it (sec 2192). */
+static int answers_as_other;
+
+/* THE BACKUP OR RESTORE BEGUN, waited for as the window waits: whether it was begun and done. */
+static bool ended(const fzn_hosts_view &v, bool begun)
+{
+	QElapsedTimer t;
+
+	t.start();
+	while (begun && v.backup_under_way() && t.elapsed() < 20000)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	return begun && v.backup_done();
+}
 /* A HAND-OVER, sec 2035: how many asks, the looks it lacks for, and whether the one asked is in charge. */
 static int hand_asks, hand_lacking_looks, hand_not_in_charge, hand_files, hand_other;
 
@@ -168,7 +188,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	/* WHO THIS HOST IS, for its reset (sec 1215): desk, of the user ROOT. */
 	if (!strcmp(line, "get identity"))
-		return (size_t)snprintf(reply, cap, "ok %s %s\n", DESK, ROOT);
+		return (size_t)snprintf(reply, cap, "ok %s %s\n", answers_as_other ? PHONE : DESK, ROOT);
 	if (!strcmp(line, "get setting host host/name"))
 		return (size_t)snprintf(reply, cap, "ok host %s\n", own_name[0] ? own_name : "desk");
 	if (!strcmp(line, "get schema host/name"))
@@ -216,6 +236,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		if (hand_lacking_looks > 0 && hand_lacking_looks--)
 			return (size_t)snprintf(reply, cap, "ok lacking %s 2 7:2:lines\n", PHONE);
 		return (size_t)snprintf(reply, cap, "ok all %s 40\n", PHONE);
+	}
+	if (!strcmp(line, "remove backup")) {
+		not_kept++;
+		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "get backup"))
 		return backed_up_at ? (size_t)snprintf(reply, cap, "ok %d\n", backed_up_at)
@@ -333,6 +357,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "put backup-file ", 16)) {
 		const QByteArray path = QByteArray(line + 16).split(' ').value(0);
 		QFile f(QString::fromUtf8(path));
+		backup_beside = QFileInfo(f.fileName()).absolutePath();
 		if (backup_refused)
 			return (size_t)snprintf(reply, cap, "error the file would not be written: is there room?\n");
 		if (f.exists() || !f.open(QIODevice::WriteOnly) || f.write("sealed") != 6)
@@ -343,7 +368,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "put restore ", 12)) {
 		QFile f(QString::fromUtf8(QByteArray(line + 12).split(' ').value(0)));
 		restored_read = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-		return restored_read == "sealed" ? (size_t)snprintf(reply, cap, "ok 39\n")
+		return restored_read == "sealed" ? (size_t)snprintf(reply, cap, "ok 39 1796774400\n")
 		                                 : (size_t)snprintf(reply, cap, "error that is not a backup\n");
 	}
 	/* A BACKUP: three files, or a directory that is not empty refused. */
@@ -649,24 +674,47 @@ int main(int argc, char **argv)
 		      "a short passphrase, or one mistyped, sealed a backup");
 		CHECK(kept.open(QIODevice::WriteOnly) && kept.write("an older one, longer") > 0, "fixture: a file there");
 		kept.close();
-		CHECK(v.back_up_to(to, "correct horse", "correct horse") && strstr(last, " correct%20horse")
+		CHECK(ended(v, v.back_up_to(to, "correct horse", "correct horse")) && strstr(last, " correct%20horse")
 		              && kept.open(QIODevice::ReadOnly) && kept.readAll() == "sealed"
 		              && !(kept.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)),
 		      "the backup is not where it was asked for, or others can read it");
 		kept.close();
+		/* BESIDE IT, sec 2192: the disk need not have room for it twice. */
+		CHECK(QFileInfo(backup_beside).canonicalFilePath() == QFileInfo(dir.path()).canonicalFilePath()
+		              && QDir(dir.path()).entryList(QDir::Files | QDir::Hidden) == QStringList("mine.fzb") && !not_kept,
+		      "a backup went by way of another disk, or left something beside it");
 		CHECK(cache.entryList(pattern).isEmpty(), "a copy of every key was left in the cache");
 		CHECK(v.backed_up() == "Last backed up 2026-12-09.", "when it was backed up is not said");
 		backup_refused = 1;
-		CHECK(!v.back_up_to(to, "correct horse", "correct horse") && v.status().contains("is there room")
+		CHECK(!ended(v, v.back_up_to(to, "correct horse", "correct horse")) && v.status().contains("is there room")
 		              && kept.open(QIODevice::ReadOnly) && kept.readAll() == "sealed",
 		      "a backup refused took the last one away, or did not say why");
 		kept.close();
 		backup_refused = 0;
 		/* A PHONE'S PICKER, its file read by way of one of the app's. */
 		fzn_stage_force(true);
-		CHECK(v.restore_from(to, "correct horse") && restored_read == "sealed"
+		CHECK(ended(v, v.restore_from(to, "correct horse")) && restored_read == "sealed"
 		              && !strstr(last, "mine.fzb") && v.status().startsWith("Restored."),
 		      "a picked file was not staged for the node, or not restored");
+		/* WHAT IS NOT IN IT, sec 2192, with its day: nothing else shows that anything is missing. */
+		{
+			bool said = false;
+			for (QLabel *l : v.findChildren<QLabel *>())
+				said |= l->text().contains("as it was on")
+				        && l->text().contains(QLocale().toString(QDateTime::fromSecsSinceEpoch(1796774400), QLocale::ShortFormat))
+				        && l->text().contains("add again anybody you added since");
+			CHECK(said, "a restore did not say of when it is, and what is not in it");
+			/* AND THAT IT ANSWERS AGAIN only once it does, as the other. */
+			QElapsedTimer t;
+			for (t.start(); t.elapsed() < 2500;)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			CHECK(!v.status().contains("answers again"), "a restored device was said to answer before it did");
+			answers_as_other = 1;
+			for (t.start(); t.elapsed() < 10000 && !v.status().contains("answers again");)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			CHECK(v.status().contains("answers again"), "a restored device that answers was not said to");
+			answers_as_other = 0;
+		}
 		fzn_stage_force(false);
 		/* INTO A PICKED NAME WITH BRACKETS, AND BACK, sec 2015: one QFile
 		 * cannot open, a phone's resolver can -- the seam stands in for
@@ -683,16 +731,34 @@ int main(int argc, char **argv)
 				return fd >= 0 && file.open(fd, mode, QFileDevice::AutoCloseHandle);
 			};
 			QFile put(real);
-			CHECK(v.back_up_to(uri, "correct horse", "correct horse") && put.open(QIODevice::ReadOnly)
+			CHECK(ended(v, v.back_up_to(uri, "correct horse", "correct horse")) && put.open(QIODevice::ReadOnly)
 			              && put.readAll() == "sealed",
 			      "a backup into a picked name with brackets was not put there");
 			restored_read.clear();
-			CHECK(v.restore_from(uri, "correct horse") && restored_read == "sealed" && v.status().startsWith("Restored."),
+			CHECK(ended(v, v.restore_from(uri, "correct horse")) && restored_read == "sealed" && v.status().startsWith("Restored."),
 			      "a backup picked by a name with brackets could not be read");
 			fzn_picked_opener() = nullptr;
 		}
-		CHECK(!v.restore_from(dir.filePath("none"), "correct horse") && v.status() == "that is not a backup",
+		CHECK(!ended(v, v.restore_from(dir.filePath("none"), "correct horse")) && v.status() == "that is not a backup",
 		      "a refused restore lost the node's words");
+		/* THE WINDOW GOES ON, sec 2192: nothing was asked of the node by the time the press
+		 * is over, and another is not begun beside it. */
+		{
+			last[0] = '\0';
+			const bool begun = v.back_up_to(to, "correct horse", "correct horse");
+			CHECK(begun && !last[0] && v.backup_under_way() && !v.restore_from(to, "correct horse")
+			              && v.status().contains("under way"),
+			      "a backup held the window, or a restore was begun beside it");
+			CHECK(ended(v, begun), "it was not made after all");
+		}
+		/* WHOLE, AND NOT PUT WHERE IT WAS ASKED FOR: no backup the person has, and the node told. */
+		not_kept = 0;
+		(void)QDir(dir.path()).mkpath("taken/inside");
+		const QStringList held = QDir(dir.path()).entryList(QDir::Files | QDir::Hidden);
+		CHECK(!ended(v, v.back_up_to(dir.filePath("taken"), "correct horse", "correct horse")) && not_kept == 1
+		              && v.status().contains("could not be put there")
+		              && QDir(dir.path()).entryList(QDir::Files | QDir::Hidden) == held,
+		      "a backup that was not put there was counted as one, or left behind");
 	}
 
 	/* A RESTORE BESIDE A THIEF, sec 2035: the first press says what it is not for and offers

@@ -1012,7 +1012,7 @@ int fzn_rpc_library_tag(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
  * with nothing running hands none. A host that does not answer, or one
  * from before, is the caller's error to show. */
 typedef struct fzn_rpc_job {
-	char kind[16];  /* adding, checking, looking, keeping, fetching, removing, or one this client does not know */
+	char kind[16];  /* adding, checking, looking, keeping, fetching, removing, backing-up, restoring, or one this client does not know */
 	uint64_t done, total;
 	char unit[16];  /* files, bytes, leaves */
 	uint64_t since; /* wall-clock seconds */
@@ -2231,9 +2231,14 @@ int fzn_rpc_identity_backup(fzn_rpc_t *c, const char *dir, size_t dir_len,
 int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
                         size_t *files, uint64_t *bytes);
 int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len);
+/* THE SAME, with `*made` the second the backup was made, 0 where the node does not say (sec
+ * 2192): this device is as it was then, and what came after is only on others. */
+int fzn_rpc_backup_restore_made(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
+                                uint64_t *made);
 /* THE LAST BACKUP MADE WAS NOT KEPT (fuzznet sec 1979's `remove backup`): a
  * client that makes one and moves it where the person said, and cannot, takes
- * its file away and says so here, so `fzn_rpc_backup_when` says what it said
+ * its file away and says so here -- or stops the one under way, or the restore, whose own
+ * call then answers that it was stopped (sec 2192) -- so `fzn_rpc_backup_when` says what it said
  * before -- or never, where the node no longer knows. */
 int fzn_rpc_backup_not_kept(fzn_rpc_t *c);
 int fzn_rpc_backup_when(fzn_rpc_t *c, uint64_t *when);

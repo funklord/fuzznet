@@ -58,6 +58,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -121,10 +122,15 @@ public:
 	/* THIS DEVICE IN ONE FILE, sec 1761, sealed by a passphrase typed twice,
 	 * wherever the person chooses to keep it -- a phone's picker too, whose
 	 * places are no directory. And such a file opened on a device nobody has
-	 * used, which is that device from then on. Whether it was done; the status
-	 * line says what came of it. */
+	 * used, which is that device from then on. MADE OFF THE WINDOW'S THREAD (sec 2192):
+	 * whether it was begun; the status line says how far it is and what came of it,
+	 * `backup_done` whether the last was done, and `stop_backup` ends one under way with
+	 * nothing left of it. */
 	bool back_up_to(const QString &path, const QString &pass, const QString &again);
 	bool restore_from(const QString &path, const QString &pass);
+	bool backup_under_way() const;
+	bool backup_done() const;
+	void stop_backup();
 	/* RESTORE PRESSED, sec 2035: false at the first press, which says what a restore beside
 	 * a device still running does and offers joining instead; true at a second in time. */
 	bool restore_pressed();
@@ -293,6 +299,16 @@ private:
 	int m_hand_files_looks = 0; /* looks in a row lacking files alone */
 	qint64 m_hand_moved = 0;
 	QLabel *m_backed_up;
+	enum backup_state { NONE, UNDER_WAY, DONE, FAILED };
+	class fzn_ask_aside *m_backup_work, *m_backup_looks, *m_backup_stops;
+	QPushButton *m_backup_stop;
+	class QTimer *m_backup_timer;
+	backup_state m_backup_at = NONE;
+	QByteArray m_restored_over; /* whom this device was before a restore, until it answers as another */
+	void backup_at(backup_state at, const QString &words);
+	bool backup_begun(const std::function<std::function<void()>(struct fzn_gui_rpc *rpc)> &work, const QString &words);
+	void look_at_backup();
+	void restored(uint64_t made, const QByteArray &over);
 	void read_backed_up();
 	bool pass_ok(const QString &pass, const QString &again);
 	QLineEdit *m_reset_typed;

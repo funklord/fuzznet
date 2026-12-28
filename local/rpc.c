@@ -18315,10 +18315,21 @@ int fzn_rpc_backup_make(fzn_rpc_t *c, const char *path, size_t path_len, const c
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len) {
+int fzn_rpc_backup_restore_made(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len,
+                                uint64_t *made) {
 	const char *rest = NULL;
-	size_t rest_len = 0;
-	return backup_ask(c, "restore", path, path_len, pass, pass_len, &rest, &rest_len);
+	size_t rest_len = 0, at = 0, files = 0, when = 0;
+	*made = 0;
+	const int rc = backup_ask(c, "restore", path, path_len, pass, pass_len, &rest, &rest_len);
+	/* FILES, and MADE from a node that says it. */
+	if (rc == FZN_RPC_OK && node_number(rest, rest_len, &at, &files) && node_number(rest, rest_len, &at, &when))
+		*made = when;
+	return rc;
+}
+
+int fzn_rpc_backup_restore(fzn_rpc_t *c, const char *path, size_t path_len, const char *pass, size_t pass_len) {
+	uint64_t made;
+	return fzn_rpc_backup_restore_made(c, path, path_len, pass, pass_len, &made);
 }
 
 int fzn_rpc_backup_not_kept(fzn_rpc_t *c) {

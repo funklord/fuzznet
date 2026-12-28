@@ -1,5 +1,6 @@
 /* A host's whole state in one sealed file: node/backup_file.h, sec 1761. */
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE 1 /* syscall(), for syncfs */
 
 #include "backup_file.h"
 
@@ -10,7 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 
 #include "../constant_time/constant_time.h"
 #include "mend.h"
@@ -37,6 +43,18 @@
 /* WHEN THE BACKUP RESTORED WAS MADE, in the state it was restored into until
  * the node has said so. */
 #define MADE ".backup-made"
+/* WHAT THE FILE IS, its first entry: a line each of `version`, `made`, and the `room` each
+ * directory takes. */
+#define OF ".backup-of"
+/* WHAT IS NOT AS IT WAS SEALED FIRST, gone or sealed again after this: each place and a NUL. */
+#define WENT ".backup-went"
+#define BLOCK 4096u
+/* HOW OFTEN IT IS SAID HOW FAR, in bytes and in files, as most files are a row of a few hundred. */
+#define STEP_BYTES (4u << 20)
+#define STEP_FILES 512u
+/* A FILE WRITTEN THIS SHORTLY BEFORE IT WAS SEALED may have been written after too, and its time not
+ * say so: a file system's clock is coarse. */
+#define SETTLED_S 2
 
 static const uint8_t MAGIC[8] = { 'F', 'Z', 'N', 'B', 'K', 'U', 'P', '\n' };
 
@@ -45,6 +63,25 @@ static int no(const char **why, const char *words)
 	if (why)
 		*why = words;
 	return 0;
+}
+
+/* WHAT IS WRITTEN UNDER `dir` ON THE DISK, all of it at once. A flush for each file was a
+ * millisecond and more each, and 100000 lines are 400000 files: a quarter of an hour of
+ * nothing else. */
+static int all_synced(const char *dir)
+{
+	int ok = 1;
+#if defined(__linux__) && defined(SYS_syncfs)
+	const int fd = open(dir, O_RDONLY | O_DIRECTORY);
+
+	ok = fd >= 0 && syscall(SYS_syncfs, fd) == 0;
+	if (fd >= 0)
+		(void)close(fd);
+#else
+	(void)dir;
+	sync();
+#endif
+	return ok;
 }
 
 static int write_all(int fd, const uint8_t *p, size_t n)
@@ -94,6 +131,14 @@ static void nonce_of(uint64_t piece, uint8_t nonce[FZN_AEAD_NONCE_LEN])
 
 /* ---- made --------------------------------------------------------------- */
 
+/* ONE SEALED WHILE THE HOST WENT ON, and what it was then. */
+struct sealed_first {
+	char *place;
+	uint64_t size, ino;
+	int64_t changed_s, changed_ns;
+	uint8_t apart, directory, again; /* again: not as it was, so sealed once more or gone */
+};
+
 struct making {
 	const fzn_backup_t *b;
 	int fd;
@@ -101,9 +146,25 @@ struct making {
 	uint64_t piece, bytes;
 	size_t files, used;
 	const char **why;
+	uint64_t total, room[2], told;
+	size_t told_files;
+	/* SEALED ALREADY, in order of the directory and the place once all are; `early` while they are. */
+	struct sealed_first *first;
+	size_t n_first, first_room;
+	int early;
 	uint8_t text[TEXT_MAX];
 	uint8_t sealed[PIECE_HEAD + TEXT_MAX];
 };
+
+static int stepped(const fzn_backup_t *b, uint64_t done, uint64_t total, uint64_t *told, size_t files, size_t *told_files,
+                   const char **why)
+{
+	if (!b->step || (done - *told < STEP_BYTES && files - *told_files < STEP_FILES))
+		return 1;
+	*told = done;
+	*told_files = files;
+	return b->step(b->step_ctx, done, total, 0) ? 1 : no(why, "it was stopped");
+}
 
 static int piece_out(struct making *m, int last)
 {
@@ -151,41 +212,182 @@ static int put_entry(struct making *m, fzn_backup_file_kind_t kind, int apart, u
 	return put(m, row, wrote);
 }
 
-/* A FILE AS LONG AS IT WAS WHEN IT WAS OPENED: one written to meanwhile has
- * that much, which is what it was. */
-static int put_file(struct making *m, const char *path, int apart, const char *place)
+/* A FILE AS LONG AS IT WAS WHEN IT WAS OPENED, `st`: one written to meanwhile has
+ * that much, which is what it was. One cut shorter while the host goes on is filled
+ * up, and sealed again later, its time having changed. */
+static int put_file(struct making *m, int fd, const struct stat *st, int apart, const char *place)
 {
 	uint8_t buf[16384];
-	struct stat st;
-	uint64_t left;
-	int fd = open(path, O_RDONLY | O_NOFOLLOW), ok;
+	uint64_t left = (uint64_t)st->st_size;
+	int ok = put_entry(m, FZN_BACKUP_FILE_KIND_FILE, apart, left, place);
 
-	if (fd < 0 || fstat(fd, &st) != 0) {
-		if (fd >= 0)
-			close(fd);
-		return no(m->why, "a file would not open");
-	}
-	left = (uint64_t)st.st_size;
-	ok = put_entry(m, FZN_BACKUP_FILE_KIND_FILE, apart, left, place);
+	m->files++;
 	while (ok && left) {
 		const size_t want = left < sizeof(buf) ? (size_t)left : sizeof(buf);
+		const ssize_t got = read_up_to(fd, buf, want);
 
-		if (read_up_to(fd, buf, want) != (ssize_t)want)
+		if (got < 0 || (!m->early && (size_t)got != want))
 			ok = no(m->why, "a file would not read whole");
-		else
+		else {
+			memset(buf + got, 0, want - (size_t)got);
+			m->bytes += want;
 			ok = put(m, buf, want);
+		}
 		left -= want;
+		ok = ok && stepped(m->b, m->bytes, m->total, &m->told, m->files, &m->told_files, m->why);
 	}
-	close(fd);
 	fzn_wipe(buf, sizeof(buf));
-	m->files++;
-	m->bytes += (uint64_t)st.st_size;
 	return ok;
+}
+
+/* WHETHER THIS ENTRY OF THE TWO DIRECTORIES IS A BACKUP'S OWN or a mending's, which none holds. */
+static int not_ours(const char *name)
+{
+	return !strcmp(name, UNPACKING) || !strcmp(name, UNPACKED) || !strcmp(name, MOVING) || !strcmp(name, FRESH)
+	       || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT)
+	       || !strncmp(name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u);
+}
+
+/* HOW MUCH THERE IS under `dir`, and the room it takes: for how far it is and for whoever
+ * restores it, so what goes meanwhile is passed over. */
+static void measured(struct making *m, const char *dir, int apart, unsigned depth)
+{
+	char path[PATH_ROOM];
+	struct dirent *e;
+	struct stat st;
+	DIR *d;
+
+	if (depth > DEPTH_MAX || !(d = opendir(dir)))
+		return;
+	while ((e = readdir(d)) != NULL) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (!depth && not_ours(e->d_name))
+		    || (size_t)snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) >= sizeof(path) || lstat(path, &st) != 0)
+			continue;
+		if (S_ISDIR(st.st_mode)) {
+			m->room[apart] += BLOCK;
+			measured(m, path, apart, depth + 1u);
+		} else if (S_ISREG(st.st_mode)) {
+			m->total += (uint64_t)st.st_size;
+			m->room[apart] += ((uint64_t)st.st_size + BLOCK - 1u) / BLOCK * BLOCK;
+		}
+	}
+	(void)closedir(d);
+}
+
+static int by_place(const void *a, const void *b)
+{
+	const struct sealed_first *x = a, *y = b;
+
+	return x->apart != y->apart ? (int)x->apart - (int)y->apart : strcmp(x->place, y->place);
+}
+
+static struct sealed_first *first_of(struct making *m, int apart, const char *place)
+{
+	struct sealed_first key;
+
+	if (m->early || !m->n_first)
+		return NULL;
+	memset(&key, 0, sizeof(key));
+	key.place = (char *)(uintptr_t)place;
+	key.apart = (uint8_t)apart;
+	return bsearch(&key, m->first, m->n_first, sizeof(key), by_place);
+}
+
+/* WHAT WAS SEALED while the host goes on, kept to be looked at once it stands still. */
+static int first_kept(struct making *m, const struct stat *st, int apart, const char *place)
+{
+	struct sealed_first *f;
+
+	if (!m->early)
+		return 1;
+	if (m->n_first == m->first_room) {
+		const size_t room = m->first_room ? 2u * m->first_room : 256u;
+		void *more = realloc(m->first, room * sizeof(*m->first));
+
+		if (!more)
+			return no(m->why, "no memory");
+		m->first = more;
+		m->first_room = room;
+	}
+	f = &m->first[m->n_first];
+	memset(f, 0, sizeof(*f));
+	if (!(f->place = strdup(place)))
+		return no(m->why, "no memory");
+	m->n_first++;
+	f->size = (uint64_t)st->st_size;
+	f->ino = (uint64_t)st->st_ino;
+	f->changed_s = (int64_t)st->st_ctim.tv_sec;
+	f->changed_ns = (int64_t)st->st_ctim.tv_nsec;
+	f->apart = (uint8_t)apart;
+	f->directory = S_ISDIR(st->st_mode) ? 1u : 0u;
+	f->again = !f->directory && time(NULL) - st->st_ctim.tv_sec <= SETTLED_S;
+	return 1;
+}
+
+/* THE HOST STANDING STILL: what is not as it was sealed is named, for whoever unpacks it to
+ * take away, a directory after what is in it. The next walk seals again what is there. */
+static int put_went(struct making *m, int apart)
+{
+	const char *const top = apart ? m->b->apart : m->b->core;
+	char path[PATH_ROOM], *names = NULL;
+	struct stat st;
+	size_t i, at = 0, room = 0;
+	int ok = 1;
+
+	for (i = m->n_first; ok && i--;) {
+		struct sealed_first *f = &m->first[i];
+		const size_t n = strlen(f->place) + 1u;
+
+		if (f->apart != apart)
+			continue;
+		if ((size_t)snprintf(path, sizeof(path), "%s/%s", top, f->place) >= sizeof(path) || lstat(path, &st) != 0)
+			f->again = 1;
+		else if (f->directory)
+			f->again = !S_ISDIR(st.st_mode);
+		else if (!S_ISREG(st.st_mode) || (uint64_t)st.st_size != f->size || (uint64_t)st.st_ino != f->ino
+		         || (int64_t)st.st_ctim.tv_sec != f->changed_s || (int64_t)st.st_ctim.tv_nsec != f->changed_ns)
+			f->again = 1;
+		if (!f->again)
+			continue;
+		if (at + n > room) {
+			char *more = realloc(names, room = 2u * room + n);
+
+			if (!more) {
+				ok = no(m->why, "no memory");
+				break;
+			}
+			names = more;
+		}
+		memcpy(names + at, f->place, n);
+		at += n;
+		if (!f->directory) {
+			m->files--;
+			m->bytes -= f->size;
+		}
+	}
+	/* COUNTED DOWN, and never up to where it was last said. */
+	m->told = m->bytes;
+	m->told_files = m->files;
+	if (ok && at)
+		ok = put_entry(m, FZN_BACKUP_FILE_KIND_FILE, apart, at, WENT) && put(m, (const uint8_t *)names, at);
+	free(names);
+	return ok;
+}
+
+static int put_of(struct making *m)
+{
+	char text[200];
+	const int n = snprintf(text, sizeof(text), "version %.32s\nmade %llu\nroom %llu %llu\n",
+	                       m->b->version ? m->b->version : "-", (unsigned long long)m->b->now,
+	                       (unsigned long long)m->room[0], (unsigned long long)m->room[1]);
+
+	return put_entry(m, FZN_BACKUP_FILE_KIND_FILE, 0, (uint64_t)n, OF) && put(m, (const uint8_t *)text, (size_t)n);
 }
 
 static int put_tree(struct making *m, const char *dir, int apart, const char *place, unsigned depth)
 {
 	char path[PATH_ROOM], under[PLACE_MAX + 1u];
+	const struct sealed_first *f;
 	struct dirent *e;
 	struct stat st;
 	DIR *d;
@@ -194,29 +396,49 @@ static int put_tree(struct making *m, const char *dir, int apart, const char *pl
 	if (depth > DEPTH_MAX)
 		return no(m->why, "the state directory is deeper than any store makes");
 	if (!(d = opendir(dir)))
-		return no(m->why, "a directory would not open");
+		return m->early && errno == ENOENT && depth ? 1 : no(m->why, "a directory would not open");
 	while (ok && (e = readdir(d)) != NULL) {
-		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")
-		    || (!depth && (!strcmp(e->d_name, UNPACKING) || !strcmp(e->d_name, UNPACKED)
-		                   || !strcmp(e->d_name, MOVING) || !strcmp(e->d_name, FRESH) || !strcmp(e->d_name, MADE)
-		                   || !strncmp(e->d_name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u))))
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (!depth && not_ours(e->d_name)))
 			continue;
 		if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) >= sizeof(path)
 		    || (size_t)snprintf(under, sizeof(under), "%s%s%s", place, *place ? "/" : "", e->d_name)
-		               >= sizeof(under))
+		               >= sizeof(under)) {
 			ok = no(m->why, "a path is too long");
-		else if (lstat(path, &st) != 0)
-			ok = no(m->why, "a file vanished while it was copied");
-		else if (S_ISREG(st.st_mode))
-			ok = put_file(m, path, apart, under);
-		else if (S_ISDIR(st.st_mode))
-			ok = put_entry(m, FZN_BACKUP_FILE_KIND_DIRECTORY, apart, 0u, under)
+			continue;
+		}
+		f = first_of(m, apart, under);
+		if (f && !f->again) {
+			ok = !f->directory || put_tree(m, path, apart, under, depth + 1u);
+			continue;
+		}
+		if (lstat(path, &st) != 0) {
+			if (!m->early || errno != ENOENT)
+				ok = no(m->why, "a file vanished while it was copied");
+		} else if (S_ISREG(st.st_mode)) {
+			const int fd = open(path, O_RDONLY | O_NOFOLLOW);
+
+			if (fd < 0 && m->early && errno == ENOENT)
+				continue;
+			if (fd < 0 || fstat(fd, &st) != 0)
+				ok = no(m->why, "a file would not open");
+			else
+				ok = first_kept(m, &st, apart, under) && put_file(m, fd, &st, apart, under);
+			if (fd >= 0)
+				(void)close(fd);
+		} else if (S_ISDIR(st.st_mode)) {
+			ok = first_kept(m, &st, apart, under) && put_entry(m, FZN_BACKUP_FILE_KIND_DIRECTORY, apart, 0u, under)
 			     && put_tree(m, path, apart, under, depth + 1u);
-		else
+		} else {
 			ok = no(m->why, "the state directory holds a link or a special file");
+		}
 	}
 	closedir(d);
 	return ok;
+}
+
+static int put_both(struct making *m)
+{
+	return put_tree(m, m->b->core, 0, "", 0u) && (!m->b->apart || put_tree(m, m->b->apart, 1, "", 0u));
 }
 
 /* Whether `path` is in `dir`: a backup of itself would never end. */
@@ -280,26 +502,47 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 	m->why = why;
 	m->fd = -1;
 	/* A NAME TAKEN IS REFUSED AT ONCE, not when the whole file is written: for a large store
-	 * that was minutes in which the node answered nobody (fuzzypickles, 2026-12-24). */
+	 * that was minutes in which the node answered nobody (fuzzypickles, 2026-12-24). Nor is a
+	 * passphrase stretched, seconds on a busy machine, for a place no file can be made in. */
 	if (lstat(path, &st) == 0)
 		ok = no(why, "a file of that name is there already");
+	else if ((m->fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) < 0)
+		ok = no(why, errno == EEXIST ? "a backup cut short is there by that name and " PART ": remove it first"
+		                             : "the file would not be made");
 	else if (!b->rng->fill(b->rng->ctx, salt, sizeof(salt)))
 		ok = no(why, "no randomness");
 	else if (!b->stretch(password, len, salt, kib, passes, m->key)
 	         || fzn_backup_file_head_build(head, sizeof(head), MAGIC, 1u, kib, passes, salt, &wrote) != SITU_OK)
 		ok = no(why, "the passphrase would not be stretched: no memory?");
-	else if ((m->fd = open(part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)) < 0)
-		ok = no(why, errno == EEXIST ? "a backup cut short is there by that name and " PART ": remove it first"
-		                             : "the file would not be made");
 	else
 		ok = 1;
 	if (ok) {
 		memcpy(m->aad, head, sizeof(head));
 		ok = write_all(m->fd, head, sizeof(head)) ? 1 : no(why, "the file would not be written: is there room?");
-		ok = ok && put_tree(m, b->core, 0, "", 0u) && (!b->apart || put_tree(m, b->apart, 1, "", 0u))
-		     && put_entry(m, FZN_BACKUP_FILE_KIND_END, b->apart ? 1 : 0, 0u, "") && piece_out(m, 1);
+		measured(m, b->core, 0, 0u);
+		if (b->apart)
+			measured(m, b->apart, 1, 0u);
+		ok = ok && put_of(m);
+		/* ALL OF IT ONCE WHILE THE HOST GOES ON, then, as it stands still, only what is not as it
+		 * was: a look at each file, and no reading of them. */
+		if (ok && b->step) {
+			m->early = 1;
+			ok = put_both(m);
+			m->early = 0;
+			if (ok && m->n_first)
+				qsort(m->first, m->n_first, sizeof(*m->first), by_place);
+			/* WHAT IS WRITTEN SO FAR to the disk first, so that the rest does not wait for it. */
+			if (ok && (fsync(m->fd) != 0 || !b->step(b->step_ctx, m->bytes, m->total, FZN_BACKUP_STAND)))
+				ok = no(why, "it was stopped");
+			ok = ok && put_went(m, 0) && (!b->apart || put_went(m, 1));
+		}
+		ok = ok && put_both(m) && put_entry(m, FZN_BACKUP_FILE_KIND_END, b->apart ? 1 : 0, 0u, "") && piece_out(m, 1);
+		if (ok && b->step && !b->step(b->step_ctx, m->bytes, m->total, FZN_BACKUP_GO_ON))
+			ok = no(why, "it was stopped");
 		if (ok && fsync(m->fd) != 0)
 			ok = no(why, "the file would not reach the disk");
+		if (ok && b->step && !b->step(b->step_ctx, m->bytes, m->total, 0))
+			ok = no(why, "it was stopped");
 	}
 	if (m->fd >= 0) {
 		if (close(m->fd) != 0 && ok)
@@ -324,6 +567,9 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 	}
 	*files = m->files;
 	*bytes = m->bytes;
+	while (m->n_first)
+		free(m->first[--m->n_first].place);
+	free(m->first);
 	fzn_wipe(m, sizeof(*m));
 	free(m);
 	return ok;
@@ -339,6 +585,8 @@ struct reading {
 	size_t at, have;
 	const char **why;
 	int part; /* a file named as one being made */
+	uint64_t made, done, total, told;
+	size_t told_files;
 	uint8_t sealed[PIECE_HEAD + TEXT_MAX];
 	uint8_t text[TEXT_MAX];
 };
@@ -380,7 +628,8 @@ static int piece_in(struct reading *r)
 	r->last = r->aad[HEAD_LEN];
 	r->at = 0;
 	r->have = n;
-	return 1;
+	r->done += PIECE_HEAD + n;
+	return stepped(r->b, r->done, r->total, &r->told, 0u, &r->told_files, r->why);
 }
 
 static int take(struct reading *r, uint8_t *out, size_t n)
@@ -436,11 +685,95 @@ static int take_file(struct reading *r, const char *path, uint64_t size)
 		size -= n;
 	}
 	fzn_wipe(buf, sizeof(buf));
-	if (fsync(fd) != 0 && ok)
-		ok = no(r->why, "a file would not reach the disk");
 	if (close(fd) != 0 && ok)
 		ok = no(r->why, "a file would not reach the disk");
 	return ok;
+}
+
+/* TWO VERSIONS, `1.02` and what follows a build's dash left out: whether `a` is the later. */
+static int later(const char *a, const char *b)
+{
+	unsigned a1, a2, b1, b2;
+
+	return sscanf(a, "%u.%u", &a1, &a2) == 2 && sscanf(b, "%u.%u", &b1, &b2) == 2 && (a1 > b1 || (a1 == b1 && a2 > b2));
+}
+
+/* WHETHER THERE IS THE ROOM IT TAKES, said with both numbers where there is not: each directory
+ * on its own disk, or both on one. */
+static int has_room(struct reading *r, const char *core, const char *apart, uint64_t core_room, uint64_t apart_room)
+{
+	static char words[160];
+	const char *const dirs[2] = { core, apart };
+	uint64_t need[2] = { core_room, apart_room };
+	struct stat a, b;
+	struct statvfs fs;
+	size_t i;
+
+	if (apart && stat(core, &a) == 0 && stat(apart, &b) == 0 && a.st_dev == b.st_dev) {
+		need[0] += need[1];
+		need[1] = 0;
+	}
+	for (i = 0; i < 2u; i++) {
+		uint64_t is;
+
+		if (!dirs[i] || !need[i] || statvfs(dirs[i], &fs) != 0)
+			continue;
+		is = (uint64_t)fs.f_bavail * fs.f_frsize;
+		if (is >= need[i])
+			continue;
+		(void)snprintf(words, sizeof(words), "there is no room: it takes %llu MB, and the disk has %llu MB free",
+		               (unsigned long long)((need[i] + 999999u) / 1000000u), (unsigned long long)(is / 1000000u));
+		return no(r->why, words);
+	}
+	return 1;
+}
+
+/* WHAT THE FILE SAYS IT IS: refused here where this host is not for it. */
+static int take_of(struct reading *r, const char *core, const char *apart, uint64_t size)
+{
+	static char words[200];
+	char text[256], version[33] = "-";
+	unsigned long long made = 0, room = 0, room_apart = 0;
+
+	if (size >= sizeof(text) || !take(r, (uint8_t *)text, (size_t)size))
+		return size >= sizeof(text) ? no(r->why, "the file is damaged") : 0;
+	text[size] = '\0';
+	if (sscanf(text, "version %32s\nmade %llu\nroom %llu %llu\n", version, &made, &room, &room_apart) != 4)
+		return no(r->why, "the file is damaged");
+	if (r->b->version && later(version, r->b->version)) {
+		(void)snprintf(words, sizeof(words),
+		               "the backup was made by fuzznet %s, and this is %s, which may not read all of it: update this "
+		               "device first",
+		               version, r->b->version);
+		return no(r->why, words);
+	}
+	r->made = made;
+	return has_room(r, core, apart, room, room_apart);
+}
+
+/* WHAT WAS UNPACKED AND WAS NOT TO STAY: gone, or in the file again after this. */
+static int take_went(struct reading *r, const char *dir, uint64_t size, size_t *files)
+{
+	char place[PLACE_MAX + 1u], path[PATH_ROOM];
+	size_t n = 0;
+
+	for (; size; size--) {
+		struct stat st;
+
+		if (n == sizeof(place))
+			return no(r->why, "the file is damaged");
+		if (!take(r, (uint8_t *)place + n, 1u))
+			return 0;
+		if (place[n++])
+			continue;
+		if (!place_ok(place, n - 1u) || (size_t)snprintf(path, sizeof(path), "%s/%s", dir, place) >= sizeof(path)
+		    || lstat(path, &st) != 0 || (S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path)) != 0)
+			return no(r->why, "the file is damaged");
+		if (!S_ISDIR(st.st_mode) && *files)
+			(*files)--;
+		n = 0;
+	}
+	return n ? no(r->why, "the file is damaged") : 1;
 }
 
 /* `dir` AND ALL UNDER IT gone, or where `keep` is set all but `keep` in it and
@@ -516,6 +849,12 @@ static int unpack_all(struct reading *r, const char *core, const char *apart, si
 		if (fzn_backup_file_entry_kind_get(v) == FZN_BACKUP_FILE_KIND_DIRECTORY) {
 			if (mkdir(path, 0700) != 0)
 				return no(r->why, "a directory would not be made");
+		} else if (!strcmp(place, OF)) {
+			if (!take_of(r, core, apart, fzn_backup_file_entry_size_get(v)))
+				return 0;
+		} else if (!strcmp(place, WENT)) {
+			if (!take_went(r, under, fzn_backup_file_entry_size_get(v), files))
+				return 0;
 		} else if (!take_file(r, path, fzn_backup_file_entry_size_get(v))) {
 			return 0;
 		} else {
@@ -524,21 +863,28 @@ static int unpack_all(struct reading *r, const char *core, const char *apart, si
 	}
 }
 
-static int made_marked(int fd, const char *core)
+/* AS THE FILE SAYS, or one from before by its own time. */
+static int made_marked(const struct reading *r, const char *core)
 {
 	char mark[PATH_ROOM], text[24];
 	struct stat st;
 	int out, n, ok;
 
-
-	if (fstat(fd, &st) != 0 || !named(mark, sizeof(mark), core, MADE))
+	if (fstat(r->fd, &st) != 0 || !named(mark, sizeof(mark), core, MADE))
 		return 0;
-	n = snprintf(text, sizeof(text), "%lld", (long long)st.st_mtime);
+	n = snprintf(text, sizeof(text), "%llu", r->made ? (unsigned long long)r->made : (unsigned long long)st.st_mtime);
 	out = open(mark, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
 	if (out < 0)
 		return 0;
 	ok = n > 0 && write_all(out, (const uint8_t *)text, (size_t)n);
 	return close(out) == 0 && ok;
+}
+
+uint64_t fzn_backup_file_waiting(const char *core)
+{
+	char dir[PATH_ROOM];
+
+	return core && named(dir, sizeof(dir), core, UNPACKED) ? fzn_backup_file_made(dir) : 0u;
 }
 
 uint64_t fzn_backup_file_made(const char *core)
@@ -606,6 +952,11 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 			ok = no(why, "the passphrase would not be stretched: no memory?");
 		memcpy(r->aad, head, sizeof(head));
 	}
+	if (ok) {
+		struct stat st;
+
+		r->total = fstat(r->fd, &st) == 0 ? (uint64_t)st.st_size : 0u;
+	}
 	/* ONE CUT SHORT BEFORE IS CLEARED FIRST. */
 	if (ok
 	    && (!cleared(core, NULL, 0u) || mkdir(core, 0700) != 0
@@ -617,16 +968,23 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 		ok = unpack_all(r, core, b->apart ? apart : NULL, files);
 		if (ok && read_up_to(r->fd, &over, 1u) != 0)
 			ok = no(why, "the file is damaged");
-		/* WHEN IT WAS MADE, its time put in place: the host restored says it
-		 * was backed up then, which the file itself cannot hold. */
-		if (ok && !made_marked(r->fd, core))
+		if (ok && !made_marked(r, core))
 			ok = no(why, "what was unpacked would not be marked");
+		/* ALL OF IT ON THE DISK before the name that says it is whole. */
+		if (ok && (!all_synced(core) || (b->apart && !all_synced(apart))))
+			ok = no(why, "what was unpacked would not reach the disk");
+		/* NOBODY WAITING FOR IT ANY MORE: a host that has gone on is not to find one put aside
+		 * for its next start. */
+		if (ok && b->step && !b->step(b->step_ctx, r->total, r->total, 0))
+			ok = no(why, "it was stopped");
 		/* THE STATE DIRECTORY'S LAST, since its name is what says it is whole. */
 		if (ok && b->apart
 		    && (!named(to, sizeof(to), b->apart, UNPACKED) || !cleared(to, NULL, 0u) || rename(apart, to) != 0))
 			ok = no(why, "what was unpacked would not be put aside");
 		if (ok && (!named(to, sizeof(to), b->core, UNPACKED) || !cleared(to, NULL, 0u) || rename(core, to) != 0))
 			ok = no(why, "what was unpacked would not be put aside");
+		if (ok)
+			dir_synced(to);
 		if (!ok) {
 			(void)cleared(core, NULL, 0u);
 			if (b->apart)
@@ -638,6 +996,16 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 	fzn_wipe(r, sizeof(*r));
 	free(r);
 	return ok;
+}
+
+void fzn_backup_file_drop(const char *core, const char *apart)
+{
+	char path[PATH_ROOM];
+
+	if (core && named(path, sizeof(path), core, UNPACKED))
+		(void)cleared(path, NULL, 0u);
+	if (apart && named(path, sizeof(path), apart, UNPACKED))
+		(void)cleared(path, NULL, 0u);
 }
 
 /* ---- put in place ------------------------------------------------------- */

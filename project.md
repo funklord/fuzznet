@@ -88398,9 +88398,7 @@ has no estate to keep it, and a friend's is not theirs to fill.
 - The old device, if it turns up, must not be started: two hosts of one key
   write apart. The view says to restore only when it is gone; nothing enforces it.
   Started all the same, an alarm says so on both: sec 1967.
-- The node answers nobody while it writes the file. At 64 MiB of Argon2 and tens of
-  megabytes of state that is a second or so; a host with gigabytes wants it in
-  steps.
+- The node answered nobody while it wrote the file: mended, sec 2192.
 
 **Tests:** `backup_file_test` (28), `live_identity` d and e, `hosts_view_test`
 (59), `clock_notice_test` (31), `node_journal_test`. Sabotage: nine entries.
@@ -112196,3 +112194,58 @@ alarms); and who holds a file told at a push of news, not at the next round.
 `library_view_test` and `photo_view_test` (each change beside a view that reads all of it),
 `live_duplicates`, `live_keep`, `live_keep_many`, `live_node_cli`. Sabotage: ten entries, and
 sixteen of before made to name the new lines.
+
+## 2192. The road back from a backup, walked, 2026-12-28 {#road-back}
+
+Every way a person comes back with a backup (sec 1761) was walked with `fuzznet` and in the
+devices view: on the same machine and on a new one, beside other devices and alone, the lost
+device about again later, an old backup, one half written, damaged, of a newer version, with the
+wrong passphrase, on a full disk, and one backup on two machines. What came of it:
+
+**A backup is made, and a restore unpacked, in a process of its own** (`backup_apart`). The host
+used to answer nobody meanwhile. Now all of it is sealed once while the host goes on, and then the host
+stands still while what changed since is sealed again and what went is named (`.backup-went`), so the file is of one
+moment. With 100000 lines and 2.3 GB on the disk, at load 120:
+
+| | before (100000 lines alone) | now (2.3 GB) |
+|---|---|---|
+| backup | 15.6 s | 25.0 s |
+| its host silent for | 15.6 s | 1.9 s at most |
+| restore, until it answers | 65 s | 87 s |
+
+A restore still ends in a start that reads all of the store, 54 s of those 87, and says that it is waiting.
+
+**It is seen and can be stopped.** Both are jobs, `backing-up` and `restoring`, with how far; `fuzznet` shows it on a
+terminal, and the view shows it with a Stop button while its window stays free. Whoever asked going away stops
+it too, and nothing is left of it, nor is it counted as a backup.
+
+**The file says what it is** (`.backup-of`): the version that made it, when, and the room it takes. So a
+restore is refused before anything is written where the disk has no room, with both numbers, or where a
+newer version made it. A file of a build from before says none of that, and the time on the file stands for when.
+
+**What is not in it is said.** Nothing on a restored device showed that anything was missing. Now it says "as it was at"
+and the day, that what came after is not in it, and what to do about it; and whoever restores is
+told when the device answers again, as the one restored, rather than that it has begun.
+
+What a person gets back, as walked:
+
+| the road | what comes back | what does not, and whether it is said |
+|---|---|---|
+| another device of theirs is about | all of it, from that one | nothing |
+| the same, with the lost one turning up | all of it | an alarm at both and at friends that two write as one, 26 s |
+| no other device | what is in the file | lines since, both ways, and people added since: said at the restore |
+| one backup on two machines | what is in the file | an alarm at all three within 220 s |
+| a group made since, one friend in it | the group, from that friend | lines in older groups since the backup |
+
+**Rejected:** making it with the host standing still and only faster, which is as long as the disk is slow;
+and copying the state aside first, which takes the room twice.
+
+**Left:**
+
+- **Alone, a restored device does not ask its friends for what they wrote to it since.** They have it. Whoever has a
+  stolen backup and its passphrase would be given that too, so it is the holder's to say.
+- **Somebody added after the backup** is unknown to the device restored, while they count it a contact. Neither is told.
+- `was shown act N` is logged at every round while two machines run on one backup.
+
+**Tests:** `backup_file_test` (54), `hosts_view_test` (168), and the main road whole in `live_road_back`.
+Sabotage: `backup-*`, `restore-*`.

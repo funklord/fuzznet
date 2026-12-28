@@ -9889,6 +9889,8 @@ else
 	@# LINES KEPT past a clear, a rule and a device, sec 2185.
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_kept.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_later.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# THE ROAD BACK FROM A BACKUP, walked whole, sec 2192.
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_road_back.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A START READS WHAT IS NEW, and is right about the rest, sec 2178.
 	@TMPDIR=/dev/shm timeout 730 python3 tool/live_start_new.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 440 python3 tool/live_deliver.py $(FUZZNETD)

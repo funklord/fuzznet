@@ -114,6 +114,10 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
 		return QObject::tr("Importing %1").arg(what);
 	if (!strcmp(kind, "exporting"))
 		return QObject::tr("Exporting %1").arg(what);
+	if (!strcmp(kind, "backing-up"))
+		return QObject::tr("Backing up this device into %1").arg(what);
+	if (!strcmp(kind, "restoring"))
+		return QObject::tr("Restoring this device from %1").arg(what);
 	if (!strcmp(kind, "removing"))
 		return QObject::tr("Removing copies another copy trumps");
 	return what.isEmpty() ? QString::fromUtf8(kind) : what;

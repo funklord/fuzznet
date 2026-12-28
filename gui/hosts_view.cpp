@@ -25,10 +25,12 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPlainTextEdit>
 #include <QTextDocument>
 #include <QPushButton>
@@ -39,6 +41,8 @@
 
 #include <memory>
 
+#include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 static QString failed_words(const fzn_gui_rpc *r)
@@ -140,6 +144,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_ring = new QPushButton(tr("Make it ring"), this);
 	m_ring->setAccessibleName(tr("Make the chosen host ring, to find it"));
 	m_aside = new fzn_ask_aside(this, ask, ask_ctx);
+	m_backup_work = new fzn_ask_aside(this, ask, ask_ctx);
+	m_backup_looks = new fzn_ask_aside(this, ask, ask_ctx);
+	m_backup_stops = new fzn_ask_aside(this, ask, ask_ctx);
 	m_ring_timer = new QTimer(this);
 	m_ring_timer->setInterval(1500);
 	m_machine_own = new QCheckBox(tr("It is its machine's own"), this);
@@ -235,6 +242,14 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *backup_acts = new QHBoxLayout;
 	backup_acts->addWidget(m_back_up);
 	backup_acts->addWidget(m_restore);
+	m_backup_stop = new QPushButton(tr("Stop"), this);
+	m_backup_stop->setAccessibleName(tr("Stop the backup or the restore"));
+	m_backup_stop->hide();
+	backup_acts->addWidget(m_backup_stop);
+	m_backup_timer = new QTimer(this);
+	m_backup_timer->setInterval(1000);
+	connect(m_backup_timer, &QTimer::timeout, [this]() { look_at_backup(); });
+	connect(m_backup_stop, &QPushButton::clicked, [this]() { stop_backup(); });
 	backup_acts->addStretch(1);
 	more->addLayout(backup_acts);
 	more->addWidget(m_restore_beside);
@@ -454,10 +469,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		const QString to = QFileDialog::getSaveFileName(
 		        this, tr("Back up to"),
 		        tr("backup-%1.fzb").arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"))));
-		if (!to.isEmpty() && back_up_to(to, m_backup_pass->text(), m_backup_again->text())) {
-			m_backup_pass->clear();
-			m_backup_again->clear();
-		}
+		if (!to.isEmpty())
+			(void)back_up_to(to, m_backup_pass->text(), m_backup_again->text());
 	});
 	connect(m_restore, &QPushButton::clicked, [this]() {
 		if (m_backup_pass->text().isEmpty()) {
@@ -467,8 +480,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		if (!restore_pressed())
 			return;
 		const QString from = QFileDialog::getOpenFileName(this, tr("Restore from"));
-		if (!from.isEmpty() && restore_from(from, m_backup_pass->text()))
-			m_backup_pass->clear();
+		if (!from.isEmpty())
+			(void)restore_from(from, m_backup_pass->text());
 	});
 	connect(m_join_instead, &QPushButton::clicked, [this]() {
 		if (m_join_go)
@@ -627,6 +640,9 @@ void fzn_hosts_view::set_lost_page(const QString &name)
 fzn_hosts_view::~fzn_hosts_view()
 {
 	delete m_aside;
+	delete m_backup_work;
+	delete m_backup_looks;
+	delete m_backup_stops;
 	delete m_rpc;
 }
 
@@ -944,7 +960,13 @@ void fzn_hosts_view::read_rings()
 }
 
 bool fzn_hosts_view::reading() const { return m_aside->busy(); }
-void fzn_hosts_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(safe); }
+void fzn_hosts_view::ask_from_threads(bool safe)
+{
+	m_aside->ask_from_threads(safe);
+	m_backup_work->ask_from_threads(safe);
+	m_backup_looks->ask_from_threads(safe);
+	m_backup_stops->ask_from_threads(safe);
+}
 
 QString fzn_hosts_view::unlink_text() const { return m_unlink->text(); }
 
@@ -1073,73 +1095,233 @@ bool fzn_hosts_view::pass_ok(const QString &pass, const QString &again)
 	return false;
 }
 
+/* ---- made and restored off the window's thread, sec 2192 ----------------- */
+
+bool fzn_hosts_view::backup_under_way() const { return m_backup_at == UNDER_WAY; }
+
+bool fzn_hosts_view::backup_done() const { return m_backup_at == DONE; }
+
+/* HOW FAR, asked each second while it goes on; then what it came to. */
+void fzn_hosts_view::backup_at(backup_state at, const QString &words)
+{
+	const bool on = at == UNDER_WAY;
+
+	m_backup_at = at;
+	/* KEPT UNTIL IT IS DONE: one that failed is tried again with the same. */
+	if (at == DONE) {
+		m_backup_pass->clear();
+		m_backup_again->clear();
+	}
+	m_back_up->setEnabled(!on);
+	m_restore->setEnabled(!on);
+	m_backup_stop->setVisible(on);
+	m_backup_stop->setEnabled(on);
+	if (on)
+		m_backup_timer->start();
+	else if (!m_restored_over.size())
+		m_backup_timer->stop();
+	say(words);
+}
+
+bool fzn_hosts_view::backup_begun(const fzn_ask_aside::work_fn &work, const QString &words)
+{
+	if (m_backup_at == UNDER_WAY) {
+		say(tr("A backup or a restore is under way here already."));
+		return false;
+	}
+	if (!m_backup_work->start([this, work](fzn_gui_rpc *rpc) -> std::function<void()> {
+		    try {
+			    return work(rpc);
+		    } catch (...) {
+			    return [this]() { backup_at(FAILED, tr("It ended before it was done. Try again.")); };
+		    }
+	    })) {
+		say(tr("It could not be begun. Try again."));
+		return false;
+	}
+	m_restored_over.clear();
+	backup_at(UNDER_WAY, words);
+	return true;
+}
+
+void fzn_hosts_view::look_at_backup()
+{
+	const QByteArray over = m_restored_over;
+
+	(void)m_backup_looks->start(
+	        [this, over](fzn_gui_rpc *rpc) -> std::function<void()> {
+		        /* RESTORED: whether it answers as the device it is now. */
+		        if (!over.isEmpty()) {
+			        uint8_t host[32], user[32];
+			        const bool here = fzn_rpc_identity(&rpc->c, host, user) == FZN_RPC_OK
+			                          && memcmp(host, over.constData(), sizeof host) != 0;
+			        return [this, here]() {
+				        if (!here || m_restored_over.isEmpty())
+					        return;
+				        m_restored_over.clear();
+				        m_backup_timer->stop();
+				        refresh();
+				        say(tr("Restored. This device answers again, as the one the backup was of."));
+			        };
+		        }
+		        fzn_rpc_job_t job;
+		        memset(&job, 0, sizeof job);
+		        (void)fzn_rpc_jobs(
+		                &rpc->c, nullptr,
+		                [](void *ctx, const fzn_rpc_job_t *j) {
+			                if (strcmp(j->kind, "backing-up") != 0 && strcmp(j->kind, "restoring") != 0)
+				                return 1;
+			                *static_cast<fzn_rpc_job_t *>(ctx) = *j;
+			                return 0;
+		                },
+		                &job);
+		        return [this, job]() {
+			        if (m_backup_at != UNDER_WAY || !job.total)
+				        return;
+			        const int per = (int)(qMin(job.done, job.total) * 100u / job.total);
+			        m_status->setText(!strcmp(job.kind, "backing-up") ? tr("Backing up: %1%.").arg(per)
+			                                                          : tr("Restoring: %1%.").arg(per));
+		        };
+	        });
+}
+
+void fzn_hosts_view::stop_backup()
+{
+	if (m_backup_at != UNDER_WAY)
+		return;
+	/* THE NODE'S OWN CALL then answers that it was stopped. */
+	m_backup_stop->setEnabled(false);
+	(void)m_backup_stops->start(
+	        [this](fzn_gui_rpc *rpc) -> std::function<void()> {
+		        if (fzn_rpc_backup_not_kept(&rpc->c) == FZN_RPC_OK)
+			        return nullptr;
+		        const QString why = failed_words(rpc);
+		        return [this, why]() {
+			        m_backup_stop->setEnabled(m_backup_at == UNDER_WAY);
+			        say(why);
+		        };
+	        });
+}
+
 bool fzn_hosts_view::back_up_to(const QString &path, const QString &pass, const QString &again)
 {
-	size_t files = 0;
-	uint64_t bytes = 0;
-
 	if (!pass_ok(pass, again) || path.isEmpty())
 		return false;
-	/* BY WAY OF A NAME OF ITS OWN, on every system: the node goes over no file,
-	 * and the person was asked already whether this one may be. */
-	QTemporaryFile room(fzn_staged_template("backup"));
-	if (!room.open()) {
-		say(tr("There is no room for the backup: %1").arg(room.errorString()));
-		return false;
-	}
-	const QString staged = room.fileName() + QStringLiteral(".fzb");
-	const QByteArray at = staged.toUtf8(), secret = pass.toUtf8();
-	if (fzn_rpc_backup_make(&m_rpc->c, at.constData(), (size_t)at.size(), secret.constData(),
-	                        (size_t)secret.size(), &files, &bytes)
-	    != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
-		return false;
-	}
-	QFile from(staged), to(path);
-	const bool kept = from.open(QIODevice::ReadOnly) && fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)
-	                  && fzn_copy_whole(from, to) && to.flush();
-	to.close();
-	from.remove();
-	if (!kept) {
-		say(tr("The backup was made and could not be put there: %1").arg(to.errorString()));
-		return false;
-	}
-	if (!fzn_picked_uri(path))
-		(void)to.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-	read_backed_up();
-	say(tr("Backed up. Keep the file somewhere other than this device."));
-	return true;
+	const QByteArray secret = pass.toUtf8();
+	return backup_begun(
+	        [this, path, secret](fzn_gui_rpc *rpc) -> std::function<void()> {
+		        size_t files = 0;
+		        uint64_t bytes = 0;
+		        QString why;
+		        const auto ended = [this](bool done, const QString &words) {
+			        return [this, done, words]() {
+				        read_backed_up();
+				        backup_at(done ? DONE : FAILED, words);
+			        };
+		        };
+		        /* BY WAY OF A NAME OF ITS OWN, on every system: the node goes over no file,
+		         * and the person was asked already whether this one may be. BESIDE IT where
+		         * it is a path, so the disk need not have room for it twice; a picker's
+		         * place takes a copy. */
+		        const bool picked = fzn_picked_uri(path);
+		        QTemporaryFile room(picked ? fzn_staged_template("backup")
+		                                   : QFileInfo(path).absolutePath() + QStringLiteral("/.backup-XXXXXX"));
+		        if (!room.open())
+			        return ended(false, tr("There is no room for the backup: %1").arg(room.errorString()));
+		        const QString staged = room.fileName() + QStringLiteral(".fzb");
+		        const QByteArray at = staged.toUtf8();
+		        if (fzn_rpc_backup_make(&rpc->c, at.constData(), (size_t)at.size(), secret.constData(),
+		                                (size_t)secret.size(), &files, &bytes)
+		            != FZN_RPC_OK)
+			        return ended(false, failed_words(rpc));
+		        if (picked) {
+			        QFile from(staged), to(path);
+			        if (!from.open(QIODevice::ReadOnly) || !fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)
+			            || !fzn_copy_whole(from, to) || !to.flush())
+				        why = to.errorString();
+			        to.close();
+			        from.close();
+		        } else {
+			        QFile whole(staged);
+			        (void)whole.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+#ifdef Q_OS_WIN
+			        (void)QFile::remove(path); /* no rename goes over one there */
+#endif
+			        if (::rename(QFile::encodeName(staged).constData(), QFile::encodeName(path).constData()) != 0)
+				        why = qt_error_string(errno);
+		        }
+		        if (!why.isNull()) {
+			        /* NOT WHERE IT WAS ASKED FOR, so not one the person has. */
+			        (void)QFile::remove(staged);
+			        (void)fzn_rpc_backup_not_kept(&rpc->c);
+			        return ended(false, tr("The backup was made and could not be put there: %1").arg(why));
+		        }
+		        (void)QFile::remove(staged);
+		        return ended(true, tr("Backed up, %1. Keep the file somewhere other than this device.")
+		                                   .arg(fzn_size_words(bytes)));
+	        },
+	        tr("Backing up. You can go on using this device."));
 }
 
 bool fzn_hosts_view::restore_from(const QString &path, const QString &pass)
 {
-	QTemporaryFile staged(fzn_staged_template("restore"));
-	QString from = path;
+	const QByteArray secret = pass.toUtf8();
 
-	if (fzn_picked_uri(path)) {
-		QFile picked(path);
-		if (!fzn_open_picked(picked, QIODevice::ReadOnly) || !staged.open() || !fzn_copy_whole(picked, staged)
-		    || !staged.flush()) {
-			say(tr("The file could not be read: %1").arg(picked.errorString()));
-			return false;
-		}
-		from = staged.fileName();
-	}
-	const QByteArray at = from.toUtf8(), secret = pass.toUtf8();
-	if (fzn_rpc_backup_restore(&m_rpc->c, at.constData(), (size_t)at.size(), secret.constData(),
-	                           (size_t)secret.size())
-	    != FZN_RPC_OK) {
-		say(failed_words(m_rpc));
-		return false;
-	}
+	return backup_begun(
+	        [this, path, secret](fzn_gui_rpc *rpc) -> std::function<void()> {
+		        QTemporaryFile staged(fzn_staged_template("restore"));
+		        uint8_t host[32] = { 0 }, user[32];
+		        uint64_t made = 0;
+		        QString from = path;
+		        const auto failed = [this](const QString &words) {
+			        return [this, words]() { backup_at(FAILED, words); };
+		        };
+
+		        if (fzn_picked_uri(path)) {
+			        QFile picked(path);
+			        if (!fzn_open_picked(picked, QIODevice::ReadOnly))
+				        return failed(tr("The file could not be read: %1").arg(picked.errorString()));
+			        /* A COPY ON THIS DEVICE, as only this app opens what a picker gives. */
+			        if (!staged.open() || !fzn_copy_whole(picked, staged) || !staged.flush())
+				        return failed(tr("The file could not be read: %1")
+				                              .arg(staged.error() != QFileDevice::NoError ? staged.errorString()
+				                                                                          : picked.errorString()));
+			        from = staged.fileName();
+		        }
+		        (void)fzn_rpc_identity(&rpc->c, host, user);
+		        const QByteArray at = from.toUtf8(), over(reinterpret_cast<const char *>(host), sizeof host);
+		        if (fzn_rpc_backup_restore_made(&rpc->c, at.constData(), (size_t)at.size(), secret.constData(),
+		                                        (size_t)secret.size(), &made)
+		            != FZN_RPC_OK)
+			        return failed(failed_words(rpc));
+		        return [this, made, over]() { restored(made, over); };
+	        },
+	        tr("Restoring. Do not use this device for anything else until it is done."));
+}
+
+/* WHAT IS NOT IN IT, with the day it was made, as nothing on the device shows that anything is
+ * missing; the way out where the old one may still run; and that it is starting. */
+void fzn_hosts_view::restored(uint64_t made, const QByteArray &over)
+{
+	QString words;
+
+	if (made)
+		words = tr("This device is as it was on %1. What was written, received or changed after that is not in the backup. "
+		           "Another device of yours gives back what it holds of that. With no other device it is gone from here: "
+		           "ask friends to send again what matters, and add again anybody you added since.")
+		                .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)made), QLocale::ShortFormat))
+		        + QStringLiteral("\n\n");
 	m_restore_beside->setText(
-	        tr("If the device the backup was of may still run, it runs as you too. Make a code here and join another "
-	           "device by it, put that one in charge, choose it above and press \"Hand over to the host chosen\". "
-	           "Only once it holds everything, take this device out there, then reset this one and join it "
-	           "again."));
+	        words
+	        + tr("If the device the backup was of may still run, it runs as you too. Make a code here and join another "
+	             "device by it, put that one in charge, choose it above and press \"Hand over to the host chosen\". "
+	             "Only once it holds everything, take this device out there, then reset this one and join it "
+	             "again."));
 	m_restore_beside->show();
-	say(tr("Restored. This device is the one the backup was of from now on."));
-	return true;
+	m_restored_over = over;
+	backup_at(DONE, tr("Restored. This device is starting again as the one the backup was of. With years of messages that takes a "
+	                   "minute."));
+	m_backup_timer->start();
 }
 
 /* A RESTORE BESIDE A THIEF, sec 2035: the two run as one device, and nothing on either

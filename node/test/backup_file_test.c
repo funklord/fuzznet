@@ -108,9 +108,37 @@ static int counting(void *ctx, uint8_t *out, size_t n)
 static const char *why;
 static size_t files;
 
+/* A HOST THAT GOES ON while its backup is made, sec 2192: what it does as it is asked to stand
+ * still, and what is asked of it. */
+static int moves_on, stands, went_on, stop_at_stand, stop_at;
+static uint64_t last_done, last_total;
+
+static int stepping(void *ctx, uint64_t done, uint64_t total, int quiet)
+{
+	(void)ctx;
+	last_done = done;
+	last_total = total;
+	if (quiet == FZN_BACKUP_GO_ON)
+		went_on++;
+	if (quiet == FZN_BACKUP_STAND) {
+		stands++;
+		if (moves_on) {
+			put("goes/changed", "after", 5u);
+			(void)unlink(at("goes/went"));
+			(void)unlink(at("goes/dir/inside"));
+			(void)rmdir(at("goes/dir"));
+			put("goes/new", "new", 3u);
+			(void)mkdir(at("goes/dir2"), 0700);
+			put("goes/dir2/inside", "two", 3u);
+		}
+		return !stop_at_stand;
+	}
+	return !stop_at;
+}
+
 /* A FILE AS SOMEBODY WHO KNOWS THE PASSPHRASE MIGHT MAKE ONE BY HAND, of one
  * small file put at `place`. */
-static void forged(const char *rel, const fzn_aead_ops_t *aead, const char *place)
+static void forged_of(const char *rel, const fzn_aead_ops_t *aead, const char *place, const char *held)
 {
 	static const uint8_t magic[8] = { 'F', 'Z', 'N', 'B', 'K', 'U', 'P', '\n' }, salt[16] = { 1 };
 	uint8_t key[FZN_AEAD_KEY_LEN], nonce[FZN_AEAD_NONCE_LEN] = { 0 }, tag[FZN_AEAD_TAG_LEN], text[512], out[1024];
@@ -119,10 +147,10 @@ static void forged(const char *rel, const fzn_aead_ops_t *aead, const char *plac
 
 	(void)fzn_password_monocypher_key((const uint8_t *)"pass", 4u, salt, 8u, 1u, key);
 	(void)fzn_backup_file_head_build(out, sizeof(out), magic, 1u, 8u, 1u, salt, &head);
-	(void)fzn_backup_file_entry_build(text, sizeof(text), FZN_BACKUP_FILE_KIND_FILE, 0u, 2u, (const uint8_t *)place,
+	(void)fzn_backup_file_entry_build(text, sizeof(text), FZN_BACKUP_FILE_KIND_FILE, 0u, strlen(held), (const uint8_t *)place,
 	                                  (uint32_t)strlen(place), &n);
-	memcpy(text + n, "hi", 2u);
-	n += 2u;
+	memcpy(text + n, held, strlen(held));
+	n += (uint32_t)strlen(held);
 	(void)fzn_backup_file_entry_build(text + n, sizeof(text) - n, FZN_BACKUP_FILE_KIND_END, 0u, 0u,
 	                                  (const uint8_t *)"", 0u, &m);
 	n += m;
@@ -131,6 +159,11 @@ static void forged(const char *rel, const fzn_aead_ops_t *aead, const char *plac
 	(void)aead->seal(aead->ctx, key, nonce, aad, sizeof(aad), text, n, tag);
 	(void)fzn_backup_file_piece_build(out + head, sizeof(out) - head, 1u, tag, text, n, &wrote);
 	put(rel, out, head + wrote);
+}
+
+static void forged(const char *rel, const fzn_aead_ops_t *aead, const char *place)
+{
+	forged_of(rel, aead, place, "hi");
 }
 
 static int unpack(const fzn_backup_t *b, const char *file, const char *pass)
@@ -230,6 +263,10 @@ int main(void)
 		CHECK(!fzn_backup_file_make(&late, at("file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
 		              && strstr(why, "there already") && !stretched,
 		      "a taken name was refused only once the backup was made");
+		/* NOR FOR A PLACE no file can be made in, sec 2192. */
+		CHECK(!fzn_backup_file_make(&late, at("none/file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+		              && strstr(why, "would not be made") && !stretched,
+		      "the passphrase was stretched before the file could be made");
 	}
 	/* ONE CUT SHORT BEFORE: its part is left as it is, and said. */
 	put("file3.part", "half", 4u);
@@ -356,6 +393,98 @@ int main(void)
 	              && !there("new-store/.restored"),
 	      "two directories did not come back as two");
 
+	/* MADE WHILE THE HOST GOES ON, sec 2192: what it was as it stood still, and nothing of
+	 * before that -- a file written after it was sealed, one gone, a directory gone and one
+	 * new. */
+	{
+		fzn_backup_t going = b;
+		char goes[300], goes_to[300];
+
+		(void)snprintf(goes, sizeof(goes), "%s/goes", base);
+		(void)snprintf(goes_to, sizeof(goes_to), "%s/goes-to", base);
+		(void)mkdir(goes, 0700);
+		(void)mkdir(goes_to, 0700);
+		(void)mkdir(at("goes/dir"), 0700);
+		put("goes/changed", "befor", 5u); /* as long as after: its length tells nothing */
+		put("goes/went", "went", 4u);
+		put("goes/dir/inside", "one", 3u);
+		put("goes/stays", big, sizeof(big));
+		/* LONG ENOUGH AGO that a look at it says whether it changed. */
+		(void)sleep(4);
+		going.core = goes;
+		going.step = stepping;
+		going.version = "1.05-003";
+		going.now = 1790000000u;
+		moves_on = 1;
+		CHECK(fzn_backup_file_make(&going, at("goes-file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why) && stands == 1
+		              && went_on == 1 && files == 4u && bytes == sizeof(big) + 5u + 3u + 3u,
+		      "a backup of a host that goes on was not made, or counted what is not in it");
+		CHECK(last_total && last_done == bytes, "how far it is was not said");
+		CHECK(stat(at("goes-file"), &st) == 0 && (size_t)st.st_size < sizeof(big) + 1000u,
+		      "what had not changed was sealed twice");
+		moves_on = 0;
+		/* STOPPED, at any of its steps: nothing left. */
+		stop_at_stand = 1;
+		CHECK(!fzn_backup_file_make(&going, at("goes-2"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+		              && strstr(why, "stopped") && !there("goes-2") && !there("goes-2.part"),
+		      "a backup stopped as the host was to stand still was made, or left something");
+		stop_at_stand = 0;
+		stop_at = 1;
+		CHECK(!fzn_backup_file_make(&going, at("goes-2"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+		              && strstr(why, "stopped") && !there("goes-2") && !there("goes-2.part"),
+		      "a backup stopped at its end was put in place");
+		going.core = goes_to;
+		CHECK(!unpack(&going, "goes-file", "pass") && strstr(why, "stopped") && !there("goes-to/.restored")
+		              && !there("goes-to/.restore-new"),
+		      "a restore nobody waits for was left for the next start");
+		stop_at = 0;
+		CHECK(unpack(&going, "goes-file", "pass") && files == 4u && fzn_backup_file_waiting(goes_to) == 1790000000u,
+		      "it does not open, or does not say when it was made");
+		fzn_backup_file_drop(goes_to, NULL);
+		CHECK(!there("goes-to/.restored") && !fzn_backup_file_waiting(goes_to), "one not wanted after all was not let go");
+		CHECK(unpack(&going, "goes-file", "pass") && fzn_backup_file_settle(goes_to, NULL, &why) == 1
+		              && holds("goes-to/changed", "after", 5u) && !there("goes-to/went") && !there("goes-to/dir")
+		              && holds("goes-to/new", "new", 3u) && holds("goes-to/dir2/inside", "two", 3u)
+		              && holds("goes-to/stays", big, sizeof(big)) && !there("goes-to/.backup-of")
+		              && !there("goes-to/.backup-went"),
+		      "what was restored is not the host as it stood still");
+		/* WHEN IT WAS MADE as it says, and not by a copy's own time. */
+		CHECK(fzn_backup_file_made(goes_to) == 1790000000u, "a backup copied was said made when it was copied");
+		fzn_backup_file_caught_up(goes_to);
+		fzn_backup_file_made_said(goes_to);
+
+		/* OF A NEWER VERSION: refused, both named; a build of the same, or an older, not. */
+		going.version = "1.04";
+		CHECK(!unpack(&going, "goes-file", "pass") && strstr(why, "1.05-003") && strstr(why, "1.04")
+		              && strstr(why, "update this device") && !there("goes-to/.restore-new"),
+		      "a backup of a newer version was taken, or not said to be one");
+		going.version = "1.05";
+		CHECK(unpack(&going, "goes-file", "pass"), "a backup of a later build of this version was refused");
+		going.version = "2.00";
+		CHECK(unpack(&going, "goes-file", "pass"), "a backup of an older version was refused");
+		fzn_backup_file_drop(goes_to, NULL);
+
+		/* NO ROOM, said with how much there is to be, before anything is written. */
+		forged_of("bent", &aead, ".backup-of", "version 1.05\nmade 5\nroom 4000000000000000000 0\n");
+		CHECK(!unpack(&going, "bent", "pass") && strstr(why, "there is no room") && strstr(why, "4000000000000 MB")
+		              && !there("goes-to/.restore-new"),
+		      "a restore there is no room for was begun, or not said to be one");
+		forged_of("bent", &aead, ".backup-of", "room for all\n");
+		CHECK(!unpack(&going, "bent", "pass") && strstr(why, "damaged"), "a backup that does not say what it is was taken");
+		{
+			static const char *const FILES[] = { "goes/changed", "goes/new", "goes/dir2/inside", "goes/stays",
+				                             "goes-to/changed", "goes-to/new", "goes-to/dir2/inside", "goes-to/stays",
+				                             "goes-file" };
+
+			for (i = 0; i < sizeof(FILES) / sizeof(FILES[0]); i++)
+				(void)unlink(at(FILES[i]));
+			(void)rmdir(at("goes/dir2"));
+			(void)rmdir(at("goes-to/dir2"));
+			(void)rmdir(goes);
+			(void)rmdir(goes_to);
+		}
+	}
+
 	/* ENTRIES ENDING JUST WHERE A PIECE DOES: the last piece is then empty. */
 	(void)mkdir(at("edge"), 0700);
 	small = b;
@@ -366,11 +495,16 @@ int main(void)
 		(void)snprintf(edge, sizeof(edge), "%s/edge", base);
 		(void)snprintf(edge_to, sizeof(edge_to), "%s/edge-to", base);
 		(void)mkdir(edge_to, 0700);
-		/* The entry's head, its one-letter name, and the end's head. */
-		put("edge/f", one_piece, sizeof(one_piece) - 12u - 1u - 12u);
+		/* What it is, an entry of ten letters and a line each; then the entry's head, its
+		 * one-letter name, and the end's head. */
+		put("edge/f", one_piece,
+		    sizeof(one_piece) - 12u - 10u - (sizeof("version -\nmade 0\nroom 65536 0\n") - 1u) - 12u - 1u - 12u);
 		small.core = edge;
 		CHECK(fzn_backup_file_make(&small, at("edge-file"), (const uint8_t *)"pass", 4u, &files, &bytes, &why),
-		      "fixture: a piece filled to the byte");
+		      "fixture: a backup of one piece");
+		CHECK(stat(at("edge-file"), &st) == 0
+		              && (size_t)st.st_size == FZN_BACKUP_FILE_HEAD_SIZE_FIXED + 2u * 21u + sizeof(one_piece),
+		      "fixture: a piece filled to the byte, and an empty one");
 		small.core = edge_to;
 		CHECK(unpack(&small, "edge-file", "pass") && fzn_backup_file_settle(edge_to, NULL, &why) == 1
 		              && there("edge-to/f"),

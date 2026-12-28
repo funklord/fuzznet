@@ -6814,6 +6814,60 @@ static void say_way_out_restored(void) {
 	       "this device and join it again\n");
 }
 
+#ifndef _WIN32
+/* HOW FAR, on a terminal alone, from a process of its own as this one waits for the answer. */
+static int backup_job_print(void *ctx, const fzn_rpc_job_t *j) {
+	(void)ctx;
+	if (strcmp(j->kind, "backing-up") != 0 && strcmp(j->kind, "restoring") != 0) return 1;
+	if (j->total) fprintf(stderr, "\r%3u%% ", (unsigned)(j->done >= j->total ? 100u : j->done * 100u / j->total));
+	fflush(stderr);
+	return 0;
+}
+
+static pid_t backup_progress(void) {
+	if (!isatty(STDERR_FILENO)) return 0;
+	const pid_t asked = getpid(), child = fork();
+	if (child != 0) return child;
+	/* ENDS WITH THE ONE THAT ASKED, however that ends. */
+	while (getppid() == asked) {
+		sleep(1);
+		(void)fzn_rpc_jobs(&g_call, NULL, backup_job_print, NULL);
+	}
+	_exit(0);
+}
+
+static void backup_progress_end(pid_t child) {
+	if (child <= 0) return;
+	(void)kill(child, SIGKILL);
+	(void)waitpid(child, NULL, 0);
+	fprintf(stderr, "\r     \r");
+}
+#endif
+
+/* STARTED AGAIN as the host restored, looked for each second: a host of a hundred thousand
+ * lines takes half a minute to its first answer, and one asked before says it is not there. */
+#define RESTORED_WAIT_S 600u
+static int restored_answers(const uint8_t before[32]) {
+	for (unsigned s = 0; s < RESTORED_WAIT_S; s++) {
+		uint8_t host[32], user[32];
+		if (fzn_rpc_identity(&g_call, host, user) == FZN_RPC_OK && memcmp(host, before, 32) != 0) return 1;
+		sleep(1);
+	}
+	return 0;
+}
+
+/* WHAT IS NOT IN IT, said with the day it was made: nothing on the device shows that anything
+ * is missing. */
+static void say_restored_as_of(uint64_t made) {
+	const time_t at = (time_t)made;
+	struct tm t;
+	char when[40];
+	if (!made || !localtime_r(&at, &t) || !strftime(when, sizeof when, "%Y-%m-%d %H:%M", &t)) return;
+	printf("it is as it was at %s: what was written, received or changed after that is not in it. Another device of "
+	       "yours gives back what it holds of that. With no other device it is gone from here: ask friends to send "
+	       "again what matters, and add again anybody you added since\n", when);
+}
+
 /* backup and restore, sec 1761's one sealed file: the passphrase from the
  * terminal, asked for twice as a file is made, or the one line of a pipe. */
 static int do_backup_file(const cli_opts_t *o, int make) {
@@ -6861,8 +6915,17 @@ static int do_backup_file(const cli_opts_t *o, int make) {
 		}
 	}
 #endif
+	uint8_t before[32] = { 0 }, user[32];
+	uint64_t made = 0;
+	if (!make) (void)fzn_rpc_identity(&g_call, before, user);
+#ifndef _WIN32
+	const pid_t progress = backup_progress();
+#endif
 	rc = make ? fzn_rpc_backup_make(&g_call, path, strlen(path), pass, strlen(pass), &files, &bytes)
-	          : fzn_rpc_backup_restore(&g_call, path, strlen(path), pass, strlen(pass));
+	          : fzn_rpc_backup_restore_made(&g_call, path, strlen(path), pass, strlen(pass), &made);
+#ifndef _WIN32
+	backup_progress_end(progress);
+#endif
 	memset(pass, 0, sizeof pass);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (make)
@@ -6871,7 +6934,14 @@ static int do_backup_file(const cli_opts_t *o, int make) {
 	else {
 		printf("restored: this host starts again as the one the file is of\n"
 		       "do not start that other one again beside it\n");
+		say_restored_as_of(made);
 		say_way_out_restored();
+		fflush(stdout);
+		if (!restored_answers(before)) {
+			say("it has not answered in %u s since: its log says what it is at\n", RESTORED_WAIT_S);
+			return 1;
+		}
+		printf("it answers again, as the device restored\n");
 	}
 	return 0;
 }

@@ -131,9 +131,13 @@ def said_when_silent(sock_path, line):
 		print("  " + l[:240], file=sys.stderr)
 
 
+# ANSWERED ONLY ONCE A PASSPHRASE IS STRETCHED, sec 1761, by design slow: 4 to 6 s at a load of 120.
+STRETCHED = ("put backup-file ", "put restore ")
+
+
 def ask(sock_path, line):
 	s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-	s.settimeout(min(5.0, left()))
+	s.settimeout(min(60.0 if line.startswith(STRETCHED) else 5.0, left()))
 	try:
 		s.connect(sock_path)
 		s.sendall(line.encode() + b"\n")

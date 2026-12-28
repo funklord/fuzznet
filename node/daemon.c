@@ -28338,6 +28338,313 @@ static void backup_made_tick(void)
 	    (unsigned long long)made);
 }
 
+/* WHETHER A CLIENT HAS HUNG UP, both ways: one that only said it would write no more is
+ * waiting still. */
+static int client_gone(int fd)
+{
+	struct pollfd p = { fd, 0, 0 };
+
+	return fd < 0 || (poll(&p, 1u, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL)));
+}
+
+/* MADE BY NOW, the backup of `began`: said, with the one before kept for `remove backup`. */
+static void backup_said(uint64_t began)
+{
+	uint8_t value[24];
+	fzn_setting_rank_t rank;
+	size_t n;
+
+	if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)BACKED_UP,
+	                           sizeof(BACKED_UP) - 1u, backup_before, &backup_before_len, &rank)
+	    || backup_before_len > sizeof(backup_before))
+		backup_before_len = 0;
+	n = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)began);
+	backed_up(1, value, n);
+}
+
+/* `ok FILES MADE`, MADE the second its backup was made; and this host starts again as it. */
+static size_t backup_restored(size_t count, char *reply, size_t cap)
+{
+	const uint64_t made = fzn_backup_file_waiting(state_core_dir);
+
+	say(FZN_ENTRY_NOTE, "node/identity", "a backup of %zu file(s) made at %llu unpacked; starting again as its host",
+	    count, (unsigned long long)made);
+	restart_due();
+	return (size_t)snprintf(reply, cap, "ok %zu %llu\n", count, (unsigned long long)made);
+}
+
+static size_t backup_made(size_t count, uint64_t bytes, uint64_t began, char *reply, size_t cap)
+{
+	backup_said(began);
+	say(FZN_ENTRY_NOTE, "node/identity", "backed up into one file: %zu file(s), %llu byte(s)", count,
+	    (unsigned long long)bytes);
+	return (size_t)snprintf(reply, cap, "ok %zu %llu\n", count, (unsigned long long)bytes);
+}
+
+#define BACKUP_USED "this device is in use already, and a restore would take that away: reset it first"
+
+#ifdef FZN_FILES_ON
+/* ---- made and restored in a process of its own, sec 2192 ------------------ *
+ *
+ * A backup of a hundred thousand lines is some hundred thousand files, and one with films in
+ * it many gigabytes: minutes in which this host answered nobody. So a child does it, says how
+ * far it is, and asks this host to stand still for the end of a backup alone, in which it
+ * looks at every file and reads only what is new. The client's connection is kept and
+ * answered here. It is made for whoever waits for it: one that hangs up ends it, and so
+ * does the end of this host, as the child finds its pipe closed. */
+enum backup_said { BACKUP_HOW_FAR = 1, BACKUP_STAND, BACKUP_GO_ON, BACKUP_DONE, BACKUP_FAILED };
+
+struct backup_word {
+	uint32_t kind;
+	uint64_t a, b;
+	char why[232];
+};
+
+/* THE LONGEST THIS HOST STANDS STILL for one before it gives it up. */
+#define BACKUP_STAND_S 120u
+
+static struct {
+	pid_t pid;
+	int from, to, client; /* `to` closed: it is to stop */
+	int making;
+	uint64_t done, total, since, began_ms;
+	char name[128];
+	struct backup_word got;
+	size_t got_len;
+} backup_job = { 0, -1, -1, -1, 0, 0, 0, 0, 0, { 0 }, { 0, 0, 0, { 0 } }, 0 };
+
+struct backup_child {
+	int in, out;
+	uint64_t told_ms;
+};
+
+static int backup_word_put(const struct backup_child *c, uint32_t kind, uint64_t a, uint64_t b, const char *why)
+{
+	struct backup_word w;
+
+	memset(&w, 0, sizeof(w));
+	w.kind = kind;
+	w.a = a;
+	w.b = b;
+	if (why)
+		(void)snprintf(w.why, sizeof(w.why), "%s", why);
+	/* WHOLE OR NOT AT ALL: less than a pipe takes at once. */
+	return write(c->out, &w, sizeof(w)) == (ssize_t)sizeof(w);
+}
+
+/* IN THE CHILD: how far, five times a second; and 0 once nobody wants it. */
+static int backup_step(void *ctx, uint64_t done, uint64_t total, int quiet)
+{
+	struct backup_child *const c = ctx;
+	struct pollfd p = { c->in, POLLIN, 0 };
+	uint8_t go;
+
+	if (quiet == FZN_BACKUP_STAND) {
+		return backup_word_put(c, BACKUP_STAND, done, total, NULL) && read(c->in, &go, 1u) == 1;
+	}
+	if (quiet == FZN_BACKUP_GO_ON)
+		return backup_word_put(c, BACKUP_GO_ON, done, total, NULL);
+	if (poll(&p, 1u, 0) > 0)
+		return 0;
+	if (mono_ms() < c->told_ms + 200u)
+		return 1;
+	c->told_ms = mono_ms();
+	return backup_word_put(c, BACKUP_HOW_FAR, done, total, NULL);
+}
+
+/* TOLD TO STOP: it ends by itself within a moment and leaves nothing. */
+static void backup_stop(const char *why)
+{
+	if (backup_job.to < 0)
+		return;
+	say(FZN_ENTRY_NOTE, "node/identity", "the %s under way is stopped at %llu of %llu bytes: %s",
+	    backup_job.making ? "backup" : "restore", (unsigned long long)backup_job.done, (unsigned long long)backup_job.total, why);
+	(void)close(backup_job.to);
+	backup_job.to = -1;
+}
+
+/* BEGUN, for the request in hand, whose connection is kept: 1, or 0 where it is done in the call. */
+static int backup_apart(fzn_backup_t *b, int make, const char *path, uint8_t *pass, size_t pass_len)
+{
+	struct again_hand *const h = &again_hand;
+	const char *const base = strrchr(path, '/');
+	int up[2], down[2];
+	size_t i;
+
+	if (!h->may || h->one || h->answering || h->answered)
+		return 0;
+	if (pipe(up) != 0)
+		return 0;
+	if (pipe(down) != 0) {
+		(void)close(up[0]);
+		(void)close(up[1]);
+		return 0;
+	}
+	backup_job.client = fcntl(h->fd, F_DUPFD_CLOEXEC, 3);
+	backup_job.pid = backup_job.client < 0 ? -1 : fork();
+	if (backup_job.pid == 0) {
+		struct backup_child c = { down[0], up[1], 0 };
+		const char *why = NULL;
+		uint64_t bytes = 0;
+		size_t count = 0;
+		int ok;
+
+		tcp_child_keeps(down[0], up[1]);
+#ifdef FZN_LOG_FILE_ON
+		dlog.on = 0; /* its names are the host's to give */
+#endif
+		(void)signal(SIGPIPE, SIG_IGN);
+		/* BEHIND what the host itself does; where it may not be said, beside it. */
+		(void)setpriority(PRIO_PROCESS, 0, 5);
+		b->step = backup_step;
+		b->step_ctx = &c;
+		ok = make ? fzn_backup_file_make(b, path, pass, pass_len, &count, &bytes, &why)
+		          : fzn_backup_file_unpack(b, path, pass, pass_len, &count, &why);
+		fzn_wipe(pass, pass_len);
+		(void)backup_word_put(&c, ok ? BACKUP_DONE : BACKUP_FAILED, count, bytes, why ? why : "not done");
+		_exit(0);
+	}
+	(void)close(up[1]);
+	(void)close(down[0]);
+	if (backup_job.pid < 0) {
+		say(FZN_ENTRY_WARNING, "node/identity", "no process for a %s (%s): done in the call",
+		    make ? "backup" : "restore", strerror(errno));
+		(void)close(up[0]);
+		(void)close(down[1]);
+		if (backup_job.client >= 0)
+			(void)close(backup_job.client);
+		backup_job.client = -1;
+		backup_job.pid = 0;
+		return 0;
+	}
+	(void)fcntl(up[0], F_SETFL, fcntl(up[0], F_GETFL) | O_NONBLOCK);
+	(void)fcntl(up[0], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(down[1], F_SETFD, FD_CLOEXEC);
+	backup_job.from = up[0];
+	backup_job.to = down[1];
+	backup_job.making = make;
+	backup_job.done = backup_job.total = 0;
+	backup_job.since = b->now;
+	backup_job.began_ms = mono_ms();
+	backup_job.got_len = 0;
+	(void)snprintf(backup_job.name, sizeof(backup_job.name), "%.127s", base ? base + 1 : path);
+	/* ONE LINE A JOB, as `jobs_name` has it. */
+	for (i = 0; backup_job.name[i]; i++)
+		if (backup_job.name[i] == '\n' || backup_job.name[i] == '\r')
+			backup_job.name[i] = ' ';
+	h->answered = 1;
+	say(FZN_ENTRY_NOTE, "node/identity", "a %s begun in process %ld: %s", make ? "backup" : "restore",
+	    (long)backup_job.pid, backup_job.name);
+	return 1;
+}
+
+/* A WORD FROM IT into `got`: 1; 0 none yet; -1 when it has ended. */
+static int backup_heard(void)
+{
+	ssize_t n;
+
+	if (backup_job.got_len == sizeof(backup_job.got))
+		backup_job.got_len = 0;
+	while ((n = read(backup_job.from, (uint8_t *)&backup_job.got + backup_job.got_len,
+	                 sizeof(backup_job.got) - backup_job.got_len)) != 0) {
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			return 0;
+		backup_job.got_len += (size_t)n;
+		if (backup_job.got_len == sizeof(backup_job.got)) {
+			backup_job.got.why[sizeof(backup_job.got.why) - 1u] = '\0';
+			return 1;
+		}
+	}
+	return -1;
+}
+
+/* STANDING STILL: nothing here writes until it has all it came for, or the time is up. */
+static int backup_stood(void)
+{
+	const uint64_t began = mono_ms(), most = FZN_TUNE("BACKUP_STAND_S", BACKUP_STAND_S, 3600u) * 1000u;
+	int got = 0;
+
+	flush_held();
+	if (backup_job.to < 0 || write(backup_job.to, "g", 1u) != 1)
+		return 0;
+	while (mono_ms() - began < most) {
+		struct pollfd p = { backup_job.from, POLLIN, 0 };
+
+		if (poll(&p, 1u, 200) <= 0 || !(got = backup_heard()))
+			continue;
+		if (got < 0 || backup_job.got.kind != BACKUP_HOW_FAR)
+			break;
+	}
+	if (!got || (got > 0 && backup_job.got.kind == BACKUP_HOW_FAR))
+		backup_stop("this host had stood still for as long as it does");
+	else
+		say(FZN_ENTRY_INFO, "node/identity", "stood still %llu ms for the backup's end",
+		    (unsigned long long)(mono_ms() - began));
+	return got;
+}
+
+static void backup_tick(void)
+{
+	char reply[400];
+	size_t n;
+	int got;
+
+	if (backup_job.pid <= 0)
+		return;
+	if (backup_job.to >= 0 && client_gone(backup_job.client))
+		backup_stop("whoever asked for it has gone");
+	while ((got = backup_heard()) > 0) {
+		if (backup_job.got.kind == BACKUP_STAND)
+			got = backup_stood();
+		if (got <= 0 || backup_job.got.kind == BACKUP_DONE || backup_job.got.kind == BACKUP_FAILED)
+			break;
+		backup_job.done = backup_job.got.a;
+		backup_job.total = backup_job.got.b;
+	}
+	if (!got)
+		return;
+	/* A RESTORE'S HOST USED WHILE IT WAS UNPACKED is a person's by now, and stays theirs; and one
+	 * told to stop just as it ended has nobody who waits for it. */
+	if (got > 0 && backup_job.got.kind == BACKUP_DONE && !backup_job.making && (backup_job.to < 0 || host_used())) {
+		fzn_backup_file_drop(state_core_dir, state_bulk_dir);
+		n = (size_t)snprintf(reply, sizeof(reply), "error %s\n", backup_job.to < 0 ? "it was stopped" : BACKUP_USED);
+	} else if (got > 0 && backup_job.got.kind == BACKUP_DONE) {
+		n = backup_job.making ? backup_made((size_t)backup_job.got.a, backup_job.got.b, backup_job.since, reply, sizeof(reply))
+		                      : backup_restored((size_t)backup_job.got.a, reply, sizeof(reply));
+	} else {
+		n = (size_t)snprintf(reply, sizeof(reply), "error %s\n",
+		                     got > 0 ? backup_job.got.why : "the process at it ended before it was done");
+		say(FZN_ENTRY_WARNING, "node/identity", "a %s ended after %llu s: %s", backup_job.making ? "backup" : "restore",
+		    (unsigned long long)((mono_ms() - backup_job.began_ms) / 1000u),
+		    got > 0 ? backup_job.got.why : "its process ended before it was done");
+	}
+	client_told(backup_job.client, reply, n, sizeof(reply), backup_job.making ? "a backup" : "a restore");
+	(void)close(backup_job.from);
+	if (backup_job.to >= 0)
+		(void)close(backup_job.to);
+	(void)waitpid(backup_job.pid, NULL, 0);
+	backup_job.pid = 0;
+	backup_job.from = backup_job.to = backup_job.client = -1;
+	fzn_wipe(&backup_job.got, sizeof(backup_job.got));
+}
+static int backup_running(void) { return backup_job.pid > 0; }
+#else
+static int backup_running(void) { return 0; }
+static void backup_tick(void) {}
+static void backup_stop(const char *why) { (void)why; }
+static int backup_apart(fzn_backup_t *b, int make, const char *path, uint8_t *pass, size_t pass_len)
+{
+	(void)b;
+	(void)make;
+	(void)path;
+	(void)pass;
+	(void)pass_len;
+	return 0;
+}
+#endif
+
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char MAKE[] = "backup-file", RESTORE[] = "restore", WHEN[] = "backup";
@@ -28349,7 +28656,7 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 	const char *why = NULL;
 	fzn_backup_t b;
 	uint64_t bytes = 0;
-	int make, ok;
+	int make;
 
 	if (!at || !next_word(&at, &left, &w, &n))
 		return 0;
@@ -28381,6 +28688,11 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 			return (size_t)snprintf(reply, cap, "malformed remove backup\n");
 		if (!contact_id)
 			return (size_t)snprintf(reply, cap, "error this node has no identity yet\n");
+		/* ONE UNDER WAY is what is not to be kept: stopped, and a restore as well. */
+		if (backup_running()) {
+			backup_stop("it was asked to be");
+			return (size_t)snprintf(reply, cap, "ok\n");
+		}
 		backed_up(backup_before_len != 0, backup_before, backup_before_len);
 		say(FZN_ENTRY_NOTE, "node/identity", "the last backup was not kept: %s said again",
 		    backup_before_len ? "the one before it" : "none");
@@ -28405,44 +28717,28 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 	b.stretch = fzn_password_monocypher_key;
 	b.aead = contact_aead_ops;
 	b.rng = contact_rng_ops;
-	if (make) {
-		const uint64_t began = wall_clock();
-
+	b.version = fzn_version_string();
+	b.now = wall_clock();
+	if (backup_running())
+		n = (size_t)snprintf(reply, cap, "error a backup or a restore is under way here already\n");
+	else if (!make && host_used())
+		n = (size_t)snprintf(reply, cap, "error " BACKUP_USED "\n");
+	else if (backup_apart(&b, make, (const char *)path, pass, pass_len))
+		n = 1; /* answered once it is done */
+	else {
 		/* WHAT IS HELD BACK FOR ITS WINDOW goes to the disk first. */
 		flush_held();
-		ok = fzn_backup_file_make(&b, (const char *)path, pass, pass_len, &count, &bytes, &why);
-		/* SAID ONCE THE FILE IS WHOLE AND AT ITS NAME, and not before: one cut
-		 * off half way was said made, a node killed in it leaving a part at the
-		 * name asked (fuzzypickles' wrong-day note, 2026-12-24). A device
-		 * restored from it learns the time from the restore (sec 1979). */
-		if (ok) {
-			/* THE ONE BEFORE KEPT, for `remove backup`. */
-			if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)BACKED_UP,
-			                           sizeof(BACKED_UP) - 1u, backup_before, &backup_before_len, &rank)
-			    || backup_before_len > sizeof(backup_before))
-				backup_before_len = 0;
-			value_len = (size_t)snprintf((char *)value, sizeof(value), "%llu", (unsigned long long)began);
-			backed_up(1, value, value_len);
-		}
-	} else if (host_used()) {
-		fzn_wipe(pass, sizeof(pass));
-		return (size_t)snprintf(reply, cap, "error this device is in use already, and a restore would take "
-		                                    "that away: reset it first\n");
-	} else {
-		ok = fzn_backup_file_unpack(&b, (const char *)path, pass, pass_len, &count, &why);
+		if (!(make ? fzn_backup_file_make(&b, (const char *)path, pass, pass_len, &count, &bytes, &why)
+		           : fzn_backup_file_unpack(&b, (const char *)path, pass, pass_len, &count, &why)))
+			n = (size_t)snprintf(reply, cap, "error %s\n", why ? why : "not done");
+		else
+			/* SAID ONCE THE FILE IS WHOLE AND AT ITS NAME, and not before: one cut
+			 * off half way was said made, a node killed in it leaving a part at the
+			 * name asked (fuzzypickles' wrong-day note, 2026-12-24). */
+			n = make ? backup_made(count, bytes, b.now, reply, cap) : backup_restored(count, reply, cap);
 	}
 	fzn_wipe(pass, sizeof(pass));
-	if (!ok)
-		return (size_t)snprintf(reply, cap, "error %s\n", why ? why : "not done");
-	if (!make) {
-		say(FZN_ENTRY_NOTE, "node/identity", "a backup of %zu file(s) unpacked; starting again as its host",
-		    count);
-		restart_due();
-		return (size_t)snprintf(reply, cap, "ok %zu\n", count);
-	}
-	say(FZN_ENTRY_NOTE, "node/identity", "backed up into one file: %zu file(s), %llu byte(s)", count,
-	    (unsigned long long)bytes);
-	return (size_t)snprintf(reply, cap, "ok %zu %llu\n", count, (unsigned long long)bytes);
+	return n;
 }
 
 #include "spare.h"
@@ -39675,14 +39971,7 @@ static int file_client_may(void)
 	       || (file_line_own && serving_state && serving_state->local_taking && !serving_state->local_taken);
 }
 
-/* WHETHER IT HAS HUNG UP, both ways: one that only said it would write no more
- * is waiting still. */
-static int file_client_gone(const struct file_client *c)
-{
-	struct pollfd p = { c->fd, 0, 0 };
-
-	return c->fd < 0 || (poll(&p, 1u, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL)));
-}
+static int file_client_gone(const struct file_client *c) { return client_gone(c->fd); }
 
 static void file_client_told(struct file_client *c, char *reply, size_t n, size_t cap, int put, const char *what)
 {
@@ -41094,7 +41383,8 @@ static void keep_tick(void)
  * 1709), `checking` (a file's check at rest, sec 1708), `looking` (files
  * printed and heard, sec 1704), `keeping` (a copy library/keep fetches, sec
  * 1473), `fetching` (a file asked for, arriving), `removing` (copies
- * another trumps, waiting to go); DONE and TOTAL in UNIT
+ * another trumps, waiting to go), `backing-up` and `restoring` (this device's
+ * state, sec 2192); DONE and TOTAL in UNIT
  * (`files`, `bytes` or `leaves`); SINCE the wall-clock second it began, 0
  * where not known; WHAT a person's words for it -- a fetch's begun with
  * `root=ROOT ` so a view can stop it (sec 1810). Read from what the host
@@ -41153,6 +41443,12 @@ static size_t jobs_said(char *out, size_t cap)
 		if (fzn_node_notes_exporting(estate_ms(), &done, &total, &since, name, sizeof(name)))
 			at = jobs_line(out, cap, at, "exporting", done, total, "entries", since, name);
 	}
+#ifdef FZN_FILES_ON
+	/* THIS DEVICE BACKED UP OR RESTORED, sec 2192. */
+	if (backup_running())
+		at = jobs_line(out, cap, at, backup_job.making ? "backing-up" : "restoring", backup_job.done, backup_job.total,
+		               "bytes", backup_job.since, backup_job.name);
+#endif
 	if (!files_on)
 		return at;
 	/* ADDING: a file taken in a step at a time, sec 1707. */
@@ -74893,6 +75189,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("typing_pay", typing_pay());
 			LOOP_TIMED("spare_tick", spare_tick());
 			LOOP_TIMED("backup_made_tick", backup_made_tick());
+			LOOP_TIMED("backup_tick", backup_tick());
 			LOOP_TIMED("secret_tick", secret_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("ring_tick", ring_tick());
@@ -74930,6 +75227,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			                                                                     || (!round_step && texts_waiting())
 			                                                                     || file_catalog_listing()
 			                                                             ? 0
+			                                                             : backup_running() ? 50
 			                                                             : 1000)));
 			loop_after_answering(&state);
 			/* AN IDENTITY RESET, sec 620, its answer out: wiped once more,

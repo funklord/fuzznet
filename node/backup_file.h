@@ -19,6 +19,16 @@
  * start, before any of it is opened; a start cut short is gone on with at the
  * next.
  *
+ * THE FIRST ENTRY SAYS WHAT IT IS (sec 2192), `.backup-of`: the version of fuzznet that made
+ * it, when, and the room it takes on a disk. So one of a newer version than this is refused
+ * before anything is written, as is one there is no room for, and when it was made is not
+ * the file's own time, which a copy of it moves. One from before has none of these, and the
+ * file's time is taken.
+ *
+ * MADE WHILE THE HOST GOES ON, all of it once; then the host is asked to stand still
+ * (`fzn_backup_t.step`), what is not as it was is named and sealed again, and the file is of
+ * that one moment. With no `step` it is sealed once, by a host that does nothing else.
+ *
  * THE HOST IT IS OF MUST BE GONE: two running with one identity each write
  * what the other did not, and neither is believed after.
  */
@@ -42,6 +52,9 @@ typedef int (*fzn_backup_stretch_fn)(const uint8_t *password, size_t len,
                                      const uint8_t salt[FZN_BACKUP_SALT_LEN], uint32_t kib, uint32_t passes,
                                      uint8_t key[FZN_AEAD_KEY_LEN]);
 
+#define FZN_BACKUP_STAND 1
+#define FZN_BACKUP_GO_ON 2
+
 typedef struct fzn_backup {
 	const char *core;  /* the state directory */
 	const char *apart; /* the store kept apart from it, or NULL */
@@ -49,6 +62,14 @@ typedef struct fzn_backup {
 	const fzn_aead_ops_t *aead;
 	const fzn_random_ops_t *rng; /* for making one */
 	uint32_t kib, passes;        /* the same; 0 for the two above */
+	const char *version; /* this fuzznet's, or NULL to say none and refuse none */
+	uint64_t now;        /* seconds, for making one: when it is made, 0 not said */
+	/* HOW FAR, now and then: bytes of `total`. While one is made, `quiet` is once
+	 * FZN_BACKUP_STAND, where 1 answered says that nothing under the two directories changes
+	 * until FZN_BACKUP_GO_ON. 0 ends it, with nothing left behind. NULL for a host that does
+	 * nothing else meanwhile. */
+	int (*step)(void *ctx, uint64_t done, uint64_t total, int quiet);
+	void *step_ctx;
 } fzn_backup_t;
 
 /* EVERYTHING KEPT, into a new file at `path`: 1 with how many files and bytes;
@@ -61,6 +82,9 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_t *password, size_t len,
                            size_t *files, const char **why);
 
+/* WHAT WAS UNPACKED and is not wanted after all: gone. */
+void fzn_backup_file_drop(const char *core, const char *apart);
+
 /* AT A START, before anything in either is opened: what was unpacked put in
  * place of what is there. 1 when there was one, 0 when not, -1 with `*why` when
  * it would not go, to be asked again. */
@@ -72,10 +96,10 @@ int fzn_backup_file_settle(const char *core, const char *apart, const char **why
 int fzn_backup_file_fresh(const char *core);
 void fzn_backup_file_caught_up(const char *core);
 
-/* WHEN THE BACKUP RESTORED HERE WAS MADE, seconds, from the settling on until
- * it is said; 0 for none. The time a host was backed up is written once its
- * file is whole, so the file cannot hold it, and a host restored from one
- * learns it here. */
+/* WHEN THE BACKUP RESTORED HERE WAS MADE, seconds, from the settling on until it is said; 0
+ * for none. As the file says, or one from before sec 2192 by its own time. `_waiting` is of
+ * one unpacked, which the next start puts in place. */
+uint64_t fzn_backup_file_waiting(const char *core);
 uint64_t fzn_backup_file_made(const char *core);
 void fzn_backup_file_made_said(const char *core);
 
