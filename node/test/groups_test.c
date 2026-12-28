@@ -2146,6 +2146,142 @@ static void test_own_lines_of_a_host_put_back(void)
 	CHECK(fzn_group_lines_checked(&l, group, host, &c) == FZN_GROUP_LINES_ERR_ABSENT, "a host forgotten is still agreed with");
 }
 
+/* HELD OF `host` in `group`: a head of `have`, from `base`, filed as far. */
+static int held_is(const fzn_group_lines_t *l, const uint8_t *group, const uint8_t *host, uint32_t have, uint32_t base,
+                   uint32_t filed)
+{
+	fzn_group_line_head_t h;
+	const int read = fzn_group_lines_head(l, group, host, &h) == FZN_GROUP_LINES_OK;
+
+	if (read && h.have == have && h.base == base && h.filed == filed)
+		return 1;
+	printf("  want %lu from %lu filed %lu, held %lu from %lu filed %lu\n", (unsigned long)have, (unsigned long)base,
+	       (unsigned long)filed, (unsigned long)h.have, (unsigned long)h.base, (unsigned long)h.filed);
+	return 0;
+}
+
+/* `last` SAID AT `at` BY THE HOST whose key is all `who`, as `by` signs, taken at `l`. */
+static fzn_group_lines_err_t said_taken(const fzn_group_lines_t *l, const uint8_t *group, uint8_t who, uint8_t by,
+                                        uint32_t last, uint64_t at, size_t *dropped)
+{
+	static const uint8_t self[32] = { 0x99 };
+	fzn_sign_ops_t sign = { stub_verify, stub_sign, &by };
+	uint8_t bytes[FZN_GROUP_LAST_LEN];
+	fzn_group_last_t said;
+
+	memcpy(said.group, group, sizeof(said.group));
+	memset(said.host, who, sizeof(said.host));
+	said.last = last;
+	said.at = at;
+	*dropped = 0;
+	return fzn_group_last_sign(&said, &sign, bytes) ? fzn_group_lines_last_take(l, bytes, sizeof(bytes), &sign, self, dropped)
+	                                                : FZN_GROUP_LINES_ERR_BACKEND;
+}
+
+/* A PLACE CLAIMED FOR ANOTHER HOST'S LINE, sec 2203: the line's own place is proven by
+ * nothing in it, and one taken near the end of the numbers left its host none that would
+ * be taken again. */
+static void test_a_place_claimed_for_another(void)
+{
+	static const uint8_t group[32] = { 0x61 };
+	static fzn_group_line_t line;
+	static uint8_t sealed[8][FZN_GROUP_LINE_MAX];
+	uint8_t secret[FZN_GROUP_SECRET_LEN], host[32], bytes[FZN_GROUP_LAST_LEN], got[FZN_GROUP_LAST_LEN];
+	struct user *a = &users[1];
+	fzn_group_last_t said;
+	fzn_group_lines_t l;
+	size_t lens[8], k, dropped = 0;
+
+	user_up(a, 0x21u);
+	memset(secret, 0x64, sizeof(secret));
+	memset(host, 0x62, sizeof(host));
+	memset(&line, 0, sizeof(line));
+	memcpy(line.group, group, sizeof(group));
+	memcpy(line.host, host, sizeof(host));
+	memcpy(line.sender, host, sizeof(host));
+	line.epoch = 1u;
+	line.text_len = 1u;
+	/* EACH WRITTEN AT ITS NUMBER TIMES A HUNDRED. */
+	for (k = 0; k < 8u; k++) {
+		line.id[0] = (uint8_t)(k + 1u);
+		line.stime = 100u * (k + 1u);
+		(void)fzn_group_line_seal(&line, secret, &HASH, &AEAD, &RNG, sealed[k], sizeof(sealed[k]), &lens[k]);
+	}
+	l.store = &a->ops;
+	l.hash = &HASH;
+#define GIVEN(n, k, first, writer) fzn_group_lines_given(&l, (n), sealed[k], lens[k], (first), (writer))
+	/* NOTHING SAID, as by a host of an older build: a gap is passed, and not to the end. */
+	CHECK(GIVEN(1u, 0, 1, 0) == FZN_GROUP_LINES_OK && GIVEN(2u, 1, 0, 0) == FZN_GROUP_LINES_OK
+	              && GIVEN(0x80000000u, 2, 1, 0) == FZN_GROUP_LINES_ERR_UNSAID
+	              && GIVEN(FZN_GROUP_LINES_UNSAID_MAX + 1u, 2, 1, 0) == FZN_GROUP_LINES_ERR_UNSAID
+	              && held_is(&l, group, host, 2u, 0u, 0u) && GIVEN(3u, 2, 0, 0) == FZN_GROUP_LINES_OK,
+	      "a line said to be at a place its host never came to was taken, or the true one after it not");
+	CHECK(GIVEN(1000u, 3, 1, 0) == FZN_GROUP_LINES_OK && held_is(&l, group, host, 1000u, 999u, 999u),
+	      "an older host's line past a gap was not taken");
+	/* THEN ITS HOST SAYS FIVE: that claim is let go and the host's own are taken, from the first. */
+	CHECK(said_taken(&l, group, 0x62u, 0x62u, 5u, 550u, &dropped) == FZN_GROUP_LINES_OK && dropped == 1u
+	              && held_is(&l, group, host, 0u, 0u, 0u) && GIVEN(1u, 0, 1, 0) == FZN_GROUP_LINES_OK
+	              && GIVEN(2u, 1, 0, 0) == FZN_GROUP_LINES_OK,
+	      "a host's own word did not undo the place claimed for its line");
+	/* A GAP AS FAR AS IT SAID, and no further, once it has. */
+	CHECK(GIVEN(6u, 5, 1, 0) == FZN_GROUP_LINES_ERR_UNSAID && GIVEN(5u, 4, 1, 0) == FZN_GROUP_LINES_OK
+	              && held_is(&l, group, host, 5u, 4u, 4u),
+	      "a gap was passed further than its host said, or not as far");
+	/* ONE BY ONE A LITTLE FURTHER: from an older host, without the newer word. */
+	CHECK(GIVEN(6u, 5, 1, 0) == FZN_GROUP_LINES_OK && GIVEN(7u, 0, 0, 0) == FZN_GROUP_LINES_OK
+	              && held_is(&l, group, host, 7u, 4u, 4u),
+	      "the line after the last was not taken without a newer word");
+	/* A WORD OF SIX, said after what is held at 7 was written, which it did not count: that
+	 * one was claimed. And one said before what is held past it was written leaves it. */
+	CHECK(said_taken(&l, group, 0x62u, 0x62u, 6u, 650u, &dropped) == FZN_GROUP_LINES_OK && dropped == 1u
+	              && held_is(&l, group, host, 6u, 4u, 4u) && GIVEN(7u, 6, 0, 0) == FZN_GROUP_LINES_OK
+	              && GIVEN(8u, 7, 0, 0) == FZN_GROUP_LINES_OK
+	              && said_taken(&l, group, 0x62u, 0x62u, 7u, 750u, &dropped) == FZN_GROUP_LINES_OK && dropped == 0u
+	              && held_is(&l, group, host, 8u, 4u, 4u),
+	      "a line claimed next after the last was kept, or one written since let go");
+	/* ANOTHER'S SIGNATURE, a word gone back, and what is kept to pass on. */
+	CHECK(said_taken(&l, group, 0x62u, 0x63u, 5000u, 900u, &dropped) == FZN_GROUP_LINES_ERR_MALFORMED
+	              && said_taken(&l, group, 0x62u, 0x62u, 2u, 900u, &dropped) == FZN_GROUP_LINES_OK && dropped == 0u
+	              && fzn_group_lines_last(&l, group, host, bytes, &said) == FZN_GROUP_LINES_OK && said.last == 7u
+	              && said.at == 750u && held_is(&l, group, host, 8u, 4u, 4u),
+	      "a word its host never signed was taken, or an older one in place of the newest");
+	/* NO FURTHER THAN A LITTLE, one by one, for whoever says nothing of it. */
+	CHECK(said_taken(&l, group, 0x62u, 0x62u, 9u, 1000u, &dropped) == FZN_GROUP_LINES_OK
+	              && fzn_group_lines_trim(&l, group, host, 9u + FZN_GROUP_LINES_PAST_MAX - 1u, NULL) == FZN_GROUP_LINES_OK
+	              && GIVEN(9u + FZN_GROUP_LINES_PAST_MAX, 0, 1, 0) == FZN_GROUP_LINES_OK
+	              && GIVEN(10u + FZN_GROUP_LINES_PAST_MAX, 0, 1, 0) == FZN_GROUP_LINES_ERR_UNSAID,
+	      "lines were taken without end past what their host said");
+	/* FROM THE HOST THAT SEALED IT any place is good: its lines are its own. */
+	CHECK(GIVEN(20000u, 1, 1, 1) == FZN_GROUP_LINES_OK && held_is(&l, group, host, 20000u, 19999u, 19999u),
+	      "a host was not believed of its own line");
+	/* EVERY BYTE OF THE WORD IS SIGNED, but for the signature: that is the last of it. */
+	{
+		uint8_t by = 0x62u;
+		const fzn_sign_ops_t sign = { stub_verify, stub_sign, &by };
+
+		CHECK(fzn_group_last_sign(&said, &sign, bytes) && fzn_group_last_read(bytes, sizeof(bytes), &sign, &said),
+		      "fixture: a word signed and read");
+		for (k = 0; k < sizeof(bytes); k++) {
+			memcpy(got, bytes, sizeof(got));
+			got[k] ^= 1u;
+			CHECK(!fzn_group_last_read(got, sizeof(got), &sign, &said), "a byte of a host's word changed and it was taken");
+		}
+		CHECK(!fzn_group_last_read(bytes, sizeof(bytes) - 1u, &sign, &said), "a word a byte short was read");
+	}
+	fzn_group_lines_water_forget(&l, group, host);
+	CHECK(fzn_group_lines_last(&l, group, host, NULL, &said) == FZN_GROUP_LINES_ERR_ABSENT, "a host forgotten is still believed");
+#undef GIVEN
+	/* THIS HOST'S OWN, once it said how many: given at a place it came to, and no further. */
+	{
+		static const uint8_t own_group[32] = { 0x51 }, own[32] = { 0x52 };
+		size_t taken = 0, again = 0;
+
+		CHECK(own_back("ab", FZN_GROUP_LINES_UNSAID_MAX + 1u, "c", 0u, &taken, &again) && taken == 0u
+		              && own_reads(&l, own_group, own, "ab"),
+		      "a member moved this host's numbers past what is believed");
+	}
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -2176,6 +2312,7 @@ int main(void)
 	test_lines_sealed_under_a_lost_secret_issued_again();
 	test_lines_trimmed_from_a_base();
 	test_own_lines_of_a_host_put_back();
+	test_a_place_claimed_for_another();
 	test_a_members_host_is_its_members();
 	test_two_groups_of_one_name();
 	test_the_last_admin_is_told_the_ways_out();

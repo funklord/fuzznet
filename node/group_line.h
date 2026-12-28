@@ -20,6 +20,11 @@
  * member it names (`fzn_group_line_admit`). An older epoch's host may have
  * left the log since, so there the line's opening is the whole check.
  *
+ * HOW MANY LINES A HOST HAS NUMBERED IS SIGNED, sec 2203, by the host itself
+ * and apart from any line (`fzn_group_last_t`): a line's place is no part of
+ * what is sealed, and whoever passed the line on could say any. The word
+ * names no line and no text, so it proves none was written by anybody.
+ *
  * The group epoch is a count of membership changes (`node/group_log.h`),
  * not the month `messages/` calls an epoch.
  */
@@ -92,6 +97,25 @@ fzn_group_line_err_t fzn_group_line_open(const uint8_t *bytes, size_t len,
  * otherwise. */
 fzn_group_line_err_t fzn_group_line_admit(const fzn_group_t *g, const fzn_group_line_t *line);
 
+/* HOW MANY LINES `host` HAS NUMBERED in `group`, by its own signature, sec 2203:
+ * `last` of them at `at`, its clock, ms. */
+#define FZN_GROUP_LAST_VERSION 1u
+#define FZN_GROUP_LAST_LEN (1u + FZN_GROUP_ID_LEN + FZN_PUBKEY_LEN + 4u + 8u + FZN_SIG_LEN)
+
+typedef struct fzn_group_last {
+	uint8_t group[FZN_GROUP_ID_LEN];
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint32_t last;
+	uint64_t at;
+} fzn_group_last_t;
+
+/* SAID by `said->host`, whose key `sign` signs with, into `out`. 1, or 0. */
+int fzn_group_last_sign(const fzn_group_last_t *said, const fzn_sign_ops_t *sign, uint8_t out[FZN_GROUP_LAST_LEN]);
+
+/* READ, exactly its length. With `sign`, 0 too where its host did not sign it;
+ * NULL is for one read back from this host's own store. */
+int fzn_group_last_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign, fzn_group_last_t *out);
+
 /* ---- A GROUP'S TYPING, sec 1796 ------------------------------------------
  *
  * A MEMBER TYPING is told to the group as a WORD: a group line whose text
@@ -103,7 +127,7 @@ fzn_group_line_err_t fzn_group_line_admit(const fzn_group_t *g, const fzn_group_
  * seconds. Each host holds a word FZN_GROUP_TYPING_HEARD_MS from when it
  * heard it, then remembers only its time until FZN_GROUP_TYPING_KEPT_MS,
  * so a word coming round again is not taken as new; one written more than
- * FZN_GROUP_TYPING_OLD_MS ago is not taken at all. Only a group of at most
+ * FZN_GROUP_TYPING_OLD_MS ago, or stamped as far ahead, is not taken at all. Only a group of at most
  * FZN_GROUP_TYPING_MEMBERS_MAX members is told -- the holder, 2026-12-12. */
 #define FZN_GROUP_TYPING_WORD_LEN                                                           \
 	(FZN_GROUP_LINE_HEAD_LEN + FZN_AEAD_NONCE_LEN + 2u + 1u + FZN_AEAD_TAG_LEN)

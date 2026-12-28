@@ -11,6 +11,14 @@
 # A struct's size is a bare number where it is fixed, `min..max` where
 # it is bounded, and `min..` where nothing bounds it.
 
+struct fzn_group_last size=141 repr=ValueConverted atomic=NonAtomic
+  fzn_group_last.version                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_last.group                   offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_last.host                    offset=AbsoluteStatic(0x21) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_last.last                    offset=AbsoluteStatic(0x41) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_last.at                      offset=AbsoluteStatic(0x45) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_last.signature               offset=AbsoluteStatic(0x4D) size=Fixed(64) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+
 struct fzn_group_line size=167..679 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fzn_group_line.version                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_group_line.group                   offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic

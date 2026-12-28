@@ -111449,8 +111449,9 @@ back with no network yet. The commonest case shows in no count: one line behind,
 - **Nobody waits to write.** A line is sealed and sent as before, and one that is put again is filed once by
   who has it already, by its id. A stop in the midst leaves a line twice, never lost.
 - **A member heard to hold more than was agreed** brings a round forward, once a minute at most a group.
-- **What a member may do with it**: any member could always seal a line naming any host (sec 625). A line more
-  than 2^24 past the last is not believed, and past 4096 put again in one group and run no more are looked at.
+- **What a member may do with it**: any member could always seal a line naming any host (sec 625). A line past
+  the last this host is known to have said it wrote, or past 2^20 where that is less, is not believed (sec 2203),
+  and past 4096 put again in one group and run no more are looked at.
 - Nothing on the wire changed: a host of an older build answers a mended one as it is.
 
 **No key and nonce are used twice for two texts, put back or not.**
@@ -111759,6 +111760,72 @@ each caught: `note-edit-lost-with-program`, `note-edit-back-over-newer`, `note-e
 `note-list-ask-not-kept`, `note-list-contact-takes-out`, `note-list-contact-not-shared`,
 `note-list-contact-without-end`, `note-list-joined-by-both`, `note-list-joined-over-removal`,
 `note-list-joined-over-title`, `note-list-joined-loses-tick`, `note-two-versions-two-folders`.
+that holds the older lines, is not checked. What a member says of ANOTHER host's lines is sec 2203.
+
+## 2203. A host says how many lines it wrote, and nobody says it for it, 2026-12-28 {#lines-said-so-far}
+
+Status:  settled 2026-12-28
+Decides: lines-said-so-far
+
+**Why.** A group's lines are passed on by any member, each with its number among its host's. **Nothing in the
+line proves that number**: it is not in the head, the key, the seal or the data sealed beside it. A member that
+said a line of A's was its two thousand millionth was believed, and whoever took it, who asks only for what
+is past that, took nothing more of A's, from A itself no more than from the member. No secret was needed.
+
+**What.**
+
+- **A host signs how many lines it has numbered in a group, and when** (`fzn_group_last`, 141 bytes): it goes
+  behind an answer's lines with that host's, and to an asker holding more than it says. It is kept with the
+  lines and passed on by whoever passes them on. The highest ever signed stands.
+- **The lines stay unsigned, and deniable** (secs 625, 628). What is signed is a count and a time, no line, no
+  text and no hash of one. That a host takes part is signed in the group's acts already; how much it wrote,
+  and by when, is what this adds.
+- **A place is believed** (`fzn_group_lines_given`): from the host that sealed the line, any; from another,
+  past a gap only as far as that host has said, and one by one at most 4096 further, for an older member that
+  holds the lines and not the newer word.
+- **A host of an older build says nothing**: its lines are read as before, at places up to 2^20, a million
+  lines in one group. A place claimed below that is still believed, and holds until that host's build is
+  newer or it meets the claim itself.
+- **What was claimed is undone** when the host's word comes: lines held past it, unless written since, go, and
+  the true ones are asked for in a round soon. A store harmed before this is mended so too.
+- **On the wire**: behind the lines, a byte for typing, a count and the words. An older asker reads the lines and
+  stops there; it misses that somebody types in such an answer. Requests are as they were.
+
+*Rejected:* **The number under the seal**: every member has the secret, so it stops only who is no member, and a line
+put again (sec 2201) would have to be sealed anew. **A signature on each line, or on its hash**: the lines would
+be provable to anybody. **Agreement between members**: one who is asleep alone with a liar has nobody to
+ask. **A lower bound for all**: a million lines from one that says nothing is already little to refuse.
+
+**Measured** on the NAS, at load 18 to 50.
+
+- `live_group_claimed`, B of the build before: it held the claimed line and never A's next, in 150 s with A up.
+- B mended: A's next in seconds, in the claim of 2^31 and in that of a thousand.
+- `live_group_claimed` in four copies at once, all passed; the claim a host of an older build would get by with
+  was undone there by its writer, which took the place as its own; by its signed word in `groups_test`.
+- `live_group_put_back` (sec 2201) with B, then D, of master's build 1836b774: passed, each line at everybody.
+- Eleven neighbours among the live scripts (groups, the journal's cut, a member back after long).
+
+**Tests.** `groups_test` (`test_a_place_claimed_for_another`): refused, believed, undone, each bound, every byte of
+the word. `live_group_claimed.py`, whose liar is the faults build's `FZN_TUNE_LINES_CLAIMED_ON`; `FZN_LIVE_B` there and
+`FZN_LIVE_A`, `_B`, `_D` in `live_group_put_back.py` name an older build for one host. Sabotage:
+`place-claimed-believed`, `place-claimed-never-undone`, `place-claimed-base-kept`,
+`place-one-written-since-undone`, `place-past-said-without-end`, `place-writer-not-believed`,
+`group-last-unsigned-taken`, `group-last-goes-back`, `group-last-never-said`; `own-lines-leap-believed`.
+
+**Left.**
+
+- **Everything else that is passed on by a third** is asked the same question in the next change.
+- **A member with the secret can seal a line in another host's name** and have it taken at a place that host did
+  come to: one true line is then not read there, unless its host puts it again (sec 2201). It can also say that
+  lines up to the last are gone. Neither outlives the lines it names.
+- **The same member can say, in an admin's name, that lines go after an hour, or take back another's line**: who
+  wrote a line is what the line says. An older gap than this, and it follows from lines nobody signs.
+- **A host's own numbers can be moved up once**, to 2^20 at most, by a member that gives it its own line there.
+  Nothing is lost by it.
+- **A host put back before it ever said its count** may have lines past its first word let go at a member; they
+  are in the conversation there already.
+- **A log's copy has its name outside what is signed**: one of the same person's devices can offer a host's
+  true segment under another's name, and it takes that one's place. The name belongs in the signed trailer.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

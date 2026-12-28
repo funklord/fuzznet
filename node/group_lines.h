@@ -24,8 +24,9 @@
  * Kept in FZN_PERSIST_GROUP_LINE (a line), FZN_PERSIST_GROUP_LINE_HEAD (a
  * head), FZN_PERSIST_GROUP_LINE_SENDER (a filed id's sender, and an id
  * a line goes by though it is filed under another) and
- * FZN_PERSIST_GROUP_LINE_WATER (a member's high water, and how far it holds this
- * host's own lines as this host does), none of them core:
+ * FZN_PERSIST_GROUP_LINE_WATER (a member's high water, how far it holds this
+ * host's own lines as this host does, and a host's word of its last), none of
+ * them core:
  * a line lost is fetched again from any member's host.
  */
 #ifndef FZN_NODE_GROUP_LINES_H
@@ -42,7 +43,8 @@ typedef enum fzn_group_lines_err {
 	FZN_GROUP_LINES_ERR_HELD = -2,      /* that line is already held */
 	FZN_GROUP_LINES_ERR_GAP = -3,       /* the line before it is not held yet */
 	FZN_GROUP_LINES_ERR_ABSENT = -4,    /* no such line or head */
-	FZN_GROUP_LINES_ERR_BACKEND = -5    /* the store refused, or cannot list */
+	FZN_GROUP_LINES_ERR_BACKEND = -5,   /* the store refused, or cannot list */
+	FZN_GROUP_LINES_ERR_UNSAID = -6     /* a place its host has not said it came to */
 } fzn_group_lines_err_t;
 
 const char *fzn_group_lines_err_str(fzn_group_lines_err_t err);
@@ -104,6 +106,38 @@ fzn_group_lines_err_t fzn_group_lines_trim(const fzn_group_lines_t *l,
 fzn_group_lines_err_t fzn_group_lines_put_from(const fzn_group_lines_t *l, uint32_t n,
                                                const uint8_t *bytes, size_t len);
 
+/* HOW FAR A HOST SAID IT HAS NUMBERED, sec 2203 (`fzn_group_last_t`): the furthest it
+ * signed of those seen here, as bytes to pass on, `bytes` NULL for whoever wants only
+ * `*out`. ABSENT where it has said nothing here, as a host of an older build never does. */
+fzn_group_lines_err_t fzn_group_lines_last(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                           const uint8_t host[FZN_PUBKEY_LEN], uint8_t bytes[FZN_GROUP_LAST_LEN],
+                                           fzn_group_last_t *out);
+
+/* ONE OF THEM TAKEN, kept where it goes further than the one kept; MALFORMED where its
+ * host did not sign it. AND LINES HELD PAST IT, of another host's than `self`, that the
+ * host had not numbered when it said so -- written before that, by their own stamp, or
+ * reached by passing the last of its lines over -- were claimed for it by somebody: they
+ * are let go, `*dropped` of them, and asked for again from there, or from the first where
+ * nothing below was held. A line's text filed already stays filed, and is once, by its id. */
+fzn_group_lines_err_t fzn_group_lines_last_take(const fzn_group_lines_t *l, const uint8_t *bytes, size_t len,
+                                                const fzn_sign_ops_t *sign, const uint8_t self[FZN_PUBKEY_LEN],
+                                                size_t *dropped);
+
+/* PLACES BELIEVED OF A HOST THAT SAID NOTHING: more lines than one writes in a group, and
+ * few enough that numbers are left once it says how many there are. */
+#define FZN_GROUP_LINES_UNSAID_MAX (1u << 20)
+/* How far past what its host said lines are taken one by one, from a host of an older
+ * build, which has them and not the newer word. */
+#define FZN_GROUP_LINES_PAST_MAX 4096u
+
+/* LINE `n` FROM A HOST THAT ANSWERED, sec 2203: `first` for the first of its sealing
+ * host's in the answer, which may start past this head (`fzn_group_lines_put_from`), and
+ * `by_writer` where the host that answered sealed it, whose word on its own lines is
+ * good. From any other a place past the last held is taken no further than the line's
+ * host said it has numbered: else UNSAID, and nothing changes. */
+fzn_group_lines_err_t fzn_group_lines_given(const fzn_group_lines_t *l, uint32_t n, const uint8_t *bytes, size_t len,
+                                            int first, int by_writer);
+
 /* A MEMBER'S HIGH WATER, sec 911: how much of this host's lines in `group`
  * `host` last said it holds, and when that last changed, ms. Its sync names
  * its heads, so this costs no byte on the wire. It is that host's word, and
@@ -138,15 +172,12 @@ typedef struct fzn_group_line_given {
 	int contested; /* scratch of `fzn_group_lines_own_back` */
 } fzn_group_line_given_t;
 
-/* How far past this host's last a line of its own is believed to be: more, and
- * a member could use its numbers up. */
-#define FZN_GROUP_LINES_LEAP_MAX (1u << 24)
-
 /* THIS HOST'S OWN LINES as a member's host holds them, `count` in `given` by
  * rising place, put beside what this host holds, sec 2201:
  *
  *   - past its last, taken: it was put back from an older copy, and goes on
- *     after them;
+ *     after them. No further than it once signed that it had come (sec 2203), or
+ *     FZN_GROUP_LINES_UNSAID_MAX: more, and a member could use its numbers up;
  *   - at a place where it holds another line, one it numbered since: the
  *     member's takes the place, as others hold it there too, and this host's
  *     is put again after its last. At a place up to `served`, which this host

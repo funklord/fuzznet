@@ -142,3 +142,41 @@ situ_err_t fzn_group_line_wire_fzn_group_typing_validate(situ_view_t view)
 	return fzn_group_line_wire_fzn_group_typing_check(view, NULL);
 }
 
+situ_err_t fzn_group_line_wire_fzn_group_last_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_LINE_WIRE_FZN_GROUP_LAST_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_last.version [must_eq = 1] */
+	if (fzn_group_line_wire_fzn_group_last_version_get(view) != 1) {
+		*which = FZN_GROUP_LINE_WIRE_FZN_GROUP_LAST_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_last.last [min = 1] */
+	if (fzn_group_line_wire_fzn_group_last_last_get(view) < 1) {
+		*which = FZN_GROUP_LINE_WIRE_FZN_GROUP_LAST_LAST_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_group_line_wire_fzn_group_last_validate(situ_view_t view)
+{
+	return fzn_group_line_wire_fzn_group_last_check(view, NULL);
+}
+

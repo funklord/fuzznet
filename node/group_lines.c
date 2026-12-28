@@ -21,6 +21,8 @@ const char *fzn_group_lines_err_str(fzn_group_lines_err_t err)
 		return "no such line";
 	case FZN_GROUP_LINES_ERR_BACKEND:
 		return "the store refused";
+	case FZN_GROUP_LINES_ERR_UNSAID:
+		return "its host has not said it came that far";
 	}
 	return "unknown";
 }
@@ -305,6 +307,8 @@ void fzn_group_lines_water_forget(const fzn_group_lines_t *l,
 		(void)l->store->remove(l->store->ctx, FZN_PERSIST_GROUP_LINE_WATER, subject);
 	if (usable(l) && group && host && l->store->remove && subject_of(l->hash, 'c', group, host, 0u, subject))
 		(void)l->store->remove(l->store->ctx, FZN_PERSIST_GROUP_LINE_WATER, subject);
+	if (usable(l) && group && host && l->store->remove && subject_of(l->hash, 'n', group, host, 0u, subject))
+		(void)l->store->remove(l->store->ctx, FZN_PERSIST_GROUP_LINE_WATER, subject);
 }
 
 fzn_group_lines_err_t fzn_group_lines_checked(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
@@ -343,6 +347,132 @@ fzn_group_lines_err_t fzn_group_lines_checked_keep(const fzn_group_lines_t *l, c
 	    || !l->store->save(l->store->ctx, FZN_PERSIST_GROUP_LINE_WATER, subject, bytes, sizeof(bytes)))
 		return FZN_GROUP_LINES_ERR_BACKEND;
 	return FZN_GROUP_LINES_OK;
+}
+
+/* ---- how far a host said it has numbered, sec 2203 ----------------------- */
+
+fzn_group_lines_err_t fzn_group_lines_last(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                           const uint8_t host[FZN_PUBKEY_LEN], uint8_t bytes[FZN_GROUP_LAST_LEN],
+                                           fzn_group_last_t *out)
+{
+	uint8_t row[FZN_GROUP_LAST_LEN], subject[FZN_PUBKEY_LEN];
+	size_t n = 0;
+
+	if (!usable(l) || !group || !host || !out)
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	if (!subject_of(l->hash, 'n', group, host, 0u, subject))
+		return FZN_GROUP_LINES_ERR_BACKEND;
+	if (!l->store->load(l->store->ctx, FZN_PERSIST_GROUP_LINE_WATER, subject, row, sizeof(row), &n))
+		return FZN_GROUP_LINES_ERR_ABSENT;
+	if (!fzn_group_last_read(row, n, NULL, out))
+		return FZN_GROUP_LINES_ERR_BACKEND;
+	if (bytes)
+		memcpy(bytes, row, sizeof(row));
+	return FZN_GROUP_LINES_OK;
+}
+
+/* HOW FAR `host` MAY HAVE NUMBERED: as it said, or what is believed of one that says nothing. */
+static uint32_t numbered_to(const fzn_group_lines_t *l, const uint8_t *group, const uint8_t *host)
+{
+	fzn_group_last_t said;
+
+	return fzn_group_lines_last(l, group, host, NULL, &said) == FZN_GROUP_LINES_OK
+	                       && said.last > FZN_GROUP_LINES_UNSAID_MAX
+	               ? said.last
+	               : FZN_GROUP_LINES_UNSAID_MAX;
+}
+
+/* LINES HELD PAST WHAT THEIR HOST SAID, looked at against its word `said`. */
+static fzn_group_lines_err_t claimed_drop(const fzn_group_lines_t *l, const fzn_group_last_t *said, size_t *dropped)
+{
+	static uint8_t bytes[FZN_GROUP_LINE_MAX];
+	static fzn_group_line_t line;
+	uint8_t subject[FZN_PUBKEY_LEN];
+	fzn_group_line_head_t h;
+	fzn_group_lines_err_t err = fzn_group_lines_head(l, said->group, said->host, &h);
+	uint32_t to = said->last, had, s;
+	size_t len = 0;
+
+	if (err != FZN_GROUP_LINES_OK || h.have <= said->last)
+		return err;
+	/* PASSED OVER ITS LAST: what was below is not here to go on from. */
+	if (h.base > said->last)
+		to = 0;
+	/* ONE IT WROTE SINCE, and an older host passed on without the newer word. */
+	else if (fzn_group_lines_get(l, said->group, said->host, said->last + 1u, bytes, sizeof(bytes), &len)
+	                 == FZN_GROUP_LINES_OK
+	         && fzn_group_line_peek(bytes, len, &line) == FZN_GROUP_LINE_OK && line.stime > said->at)
+		return FZN_GROUP_LINES_OK;
+	had = h.have;
+	s = h.base > to ? h.base : to;
+	h.have = to;
+	h.filed = h.filed < to ? h.filed : to;
+	h.base = h.base <= to ? h.base : to;
+	/* THE HEAD FIRST: a stop here leaves lines no head names, which the true ones replace. */
+	err = head_save(l, &h);
+	for (s++; err == FZN_GROUP_LINES_OK && s <= had; s++) {
+		if (!subject_of(l->hash, 'l', said->group, said->host, s, subject)
+		    || !l->store->remove(l->store->ctx, FZN_PERSIST_GROUP_LINE, subject))
+			return FZN_GROUP_LINES_ERR_BACKEND;
+		(*dropped)++;
+	}
+	return err;
+}
+
+fzn_group_lines_err_t fzn_group_lines_last_take(const fzn_group_lines_t *l, const uint8_t *bytes, size_t len,
+                                                const fzn_sign_ops_t *sign, const uint8_t self[FZN_PUBKEY_LEN],
+                                                size_t *dropped)
+{
+	fzn_group_last_t said, kept;
+	uint8_t subject[FZN_PUBKEY_LEN];
+
+	if (dropped)
+		*dropped = 0;
+	if (!usable(l) || !l->store->remove || !sign || !self || !dropped || !fzn_group_last_read(bytes, len, NULL, &said))
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	/* NO FURTHER THAN THE ONE KEPT: old news, and not worth a signature's check. */
+	if (fzn_group_lines_last(l, said.group, said.host, NULL, &kept) == FZN_GROUP_LINES_OK && kept.last >= said.last)
+		return FZN_GROUP_LINES_OK;
+	if (!fzn_group_last_read(bytes, len, sign, &said))
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	if (memcmp(said.host, self, FZN_PUBKEY_LEN) != 0) {
+		const fzn_group_lines_err_t err = claimed_drop(l, &said, dropped);
+
+		/* THE WORD IS KEPT LAST: a stop before it has the lines looked at again. */
+		if (err != FZN_GROUP_LINES_OK)
+			return err;
+	}
+	return subject_of(l->hash, 'n', said.group, said.host, 0u, subject)
+	                       && l->store->save(l->store->ctx, FZN_PERSIST_GROUP_LINE_WATER, subject, bytes, len)
+	               ? FZN_GROUP_LINES_OK
+	               : FZN_GROUP_LINES_ERR_BACKEND;
+}
+
+fzn_group_lines_err_t fzn_group_lines_given(const fzn_group_lines_t *l, uint32_t n, const uint8_t *bytes, size_t len,
+                                            int first, int by_writer)
+{
+	static fzn_group_line_t peeked;
+	fzn_group_line_head_t h;
+	fzn_group_last_t said;
+	fzn_group_lines_err_t err;
+
+	if (!usable(l) || !bytes || fzn_group_line_peek(bytes, len, &peeked) != FZN_GROUP_LINE_OK)
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	err = fzn_group_lines_head(l, peeked.group, peeked.host, &h);
+	if (err != FZN_GROUP_LINES_OK)
+		return err;
+	if (n > h.have && !by_writer) {
+		uint32_t to = FZN_GROUP_LINES_UNSAID_MAX;
+
+		if (fzn_group_lines_last(l, peeked.group, peeked.host, NULL, &said) == FZN_GROUP_LINES_OK) {
+			to = said.last;
+			if (n == h.have + 1u)
+				to = to > UINT32_MAX - FZN_GROUP_LINES_PAST_MAX ? UINT32_MAX : to + FZN_GROUP_LINES_PAST_MAX;
+		}
+		if (n > to)
+			return FZN_GROUP_LINES_ERR_UNSAID;
+	}
+	return (first ? fzn_group_lines_put_from : fzn_group_lines_put)(l, n, bytes, len);
 }
 
 fzn_group_lines_err_t fzn_group_lines_put(const fzn_group_lines_t *l, uint32_t n,
@@ -496,7 +626,7 @@ fzn_group_lines_err_t fzn_group_lines_own_back(const fzn_group_lines_t *l, const
 		    || given[i].n <= h.base)
 			continue;
 		if (given[i].n > h.have) {
-			if (given[i].n - h.have > FZN_GROUP_LINES_LEAP_MAX)
+			if (given[i].n > numbered_to(l, group, self))
 				continue;
 			err = fzn_group_lines_put_from(l, given[i].n, given[i].bytes, given[i].len);
 			if (err == FZN_GROUP_LINES_OK) {

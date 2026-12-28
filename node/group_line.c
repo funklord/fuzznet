@@ -83,6 +83,55 @@ fzn_group_line_err_t fzn_group_line_seal(const fzn_group_line_t *line,
 	return FZN_GROUP_LINE_OK;
 }
 
+/* WHAT IS SIGNED: the label, and every byte of the word before its signature. */
+static const char LAST_LABEL[] = "fuzznet group last";
+#define LAST_SIGNED (sizeof(LAST_LABEL) + FZN_GROUP_LAST_LEN - FZN_SIG_LEN)
+
+static void last_signed(const uint8_t *bytes, uint8_t out[LAST_SIGNED])
+{
+	memcpy(out, LAST_LABEL, sizeof(LAST_LABEL));
+	memcpy(out + sizeof(LAST_LABEL), bytes, FZN_GROUP_LAST_LEN - FZN_SIG_LEN);
+}
+
+int fzn_group_last_sign(const fzn_group_last_t *said, const fzn_sign_ops_t *sign, uint8_t out[FZN_GROUP_LAST_LEN])
+{
+	static const uint8_t unsigned_yet[FZN_SIG_LEN];
+	uint8_t over[LAST_SIGNED];
+	uint32_t wrote = 0;
+
+	if (!said || !sign || !sign->sign || !out
+	    || fzn_group_line_wire_fzn_group_last_build(out, FZN_GROUP_LAST_LEN, FZN_GROUP_LAST_VERSION, said->group,
+	                                                said->host, said->last, said->at, unsigned_yet, &wrote)
+	               != SITU_OK
+	    || wrote != FZN_GROUP_LAST_LEN)
+		return 0;
+	last_signed(out, over);
+	return sign->sign(sign->ctx, out + FZN_GROUP_LAST_LEN - FZN_SIG_LEN, over, sizeof(over)) != 0;
+}
+
+int fzn_group_last_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign, fzn_group_last_t *out)
+{
+	uint8_t over[LAST_SIGNED];
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!bytes || !out || len != FZN_GROUP_LAST_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
+	if (fzn_group_line_wire_fzn_group_last_view(&m, 0u, &v) != SITU_OK
+	    || fzn_group_line_wire_fzn_group_last_validate(v) != SITU_OK)
+		return 0;
+	memcpy(out->group, fzn_group_line_wire_fzn_group_last_group_ptr(v), FZN_GROUP_ID_LEN);
+	memcpy(out->host, fzn_group_line_wire_fzn_group_last_host_ptr(v), FZN_PUBKEY_LEN);
+	out->last = fzn_group_line_wire_fzn_group_last_last_get(v);
+	out->at = fzn_group_line_wire_fzn_group_last_at_get(v);
+	if (!sign)
+		return 1;
+	last_signed(bytes, over);
+	return sign->verify
+	       && sign->verify(sign->ctx, out->host, over, sizeof(over), bytes + FZN_GROUP_LAST_LEN - FZN_SIG_LEN);
+}
+
 fzn_group_line_err_t fzn_group_line_peek(const uint8_t *bytes, size_t len,
                                          fzn_group_line_t *out)
 {

@@ -21,6 +21,8 @@ where the others held lines of A's already, and nobody took it.
        back, three first. B and D hold those too, and D, asleep for the 300,
        every one of them
 
+FZN_LIVE_A, _B and _D name another fuzznetd for one of them, an older build's say.
+
 Each host's lines are read by the numbers A gave them and by their text.
 
 BOUNDED FROM INSIDE as live_group_reading.py is: one deadline, each daemon in
@@ -63,7 +65,8 @@ def main(argv):
 	class run:
 		pass
 
-	run.fuzznetd = os.path.abspath(argv[1])
+	binary = {k: os.path.abspath(os.environ.get("FZN_LIVE_" + k.upper(), argv[1])) for k in "abd"}
+	run.fuzznetd = binary["a"]
 	prog = os.path.abspath(argv[2])
 	run.started = []
 	base = free_slot(56000, 3, 200, 3)
@@ -78,6 +81,7 @@ def main(argv):
 
 		def up(who):
 			ups[0] += 1
+			run.fuzznetd = binary[who]
 			started[who] = daemon(run, "%s%d" % (who, ups[0]), dirs[who], socks[who],
 			                      extra=["--udp-port=" + port[who]])
 
@@ -267,7 +271,8 @@ def main(argv):
 				if os.path.exists("/proc/%d" % pid):
 					try:
 						with open("/proc/%d/cmdline" % pid, "rb") as f:
-							alive = run.fuzznetd.encode() in f.read()
+							seen = f.read()
+						alive = any(b.encode() in seen for b in binary.values())
 						# STILL OUR CHILD, sec 741.
 						with open("/proc/%d/stat" % pid) as f:
 							alive = alive and int(f.read().rsplit(")", 1)[1].split()[1]) == os.getpid()

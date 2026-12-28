@@ -6,7 +6,7 @@
 // The head is in the clear and is the AEAD's associated data; the text is
 // sealed under the hash of a label, the group epoch's secret and the
 // sealing host, with a random nonce. Not signed: group lines are deniable
-// (sec 625).
+// (sec 625). How many of them a host has numbered is (fzn_group_last).
 //
 // What the schema says and the generated code checks: the text at most 512
 // bytes and the line exactly its length. What it does not say yet: the
@@ -45,4 +45,18 @@ struct fzn_group_typing {
 
 struct fzn_group_typing_word {
 	u8   line[168];                         // a fzn_group_line, text 1 byte
+}
+
+// HOW MANY LINES A HOST HAS NUMBERED in a group, by its own signature, sec
+// 2203: a line's place travels beside the line and is proven by nothing in
+// it, so whoever passed one on could name any. Signed over a label and
+// every byte before the signature. It names no line and no text, so the
+// lines stay deniable. Passed on after an answer's lines, one a host.
+struct fzn_group_last {
+	u8   version [must_eq = 1];
+	u8   group[32];
+	u8   host[32];                          // the host that numbered, and signs
+	u32  last [min = 1];                    // its lines so far
+	u64  at;                                // when it said so, by its clock, ms
+	u8   signature[64];
 }

@@ -18,6 +18,14 @@
 endian big
 target buffer
 
+struct fzn_group_last size=141
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   32        u8         group  big
+  @0x0021   32        u8         host  big
+  @0x0041   4         u32        last  big min=1
+  @0x0045   8         u64        at  big
+  @0x004d   64        u8         signature  big
+
 struct fzn_group_line size=167..679
   @0x0000   1         u8         version  must_eq=1
   @0x0001   32        u8         group  big

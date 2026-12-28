@@ -31717,9 +31717,49 @@ static void group_typing_answer(const uint8_t *reply, size_t len)
 		(void)group_typing_hear(g, words + i * FZN_GROUP_TYPING_WORD_LEN);
 }
 
+/* HOW FAR EACH HOST SAID IT HAS NUMBERED, after an answer's lines, sec 2203: a byte that
+ * says typing is held or not, how many words follow, and they. An asker of an older build
+ * reads the lines its count names and nothing after. */
+#define FZND_LASTS_HEAD 3u
+
+/* THIS HOST'S OWN WORD of how many lines it has numbered in group `id`, signed anew where
+ * it has numbered more: 1 where there is one that says `have`. Said where a line is
+ * handed out, which is the only way one leaves here. */
+static int own_last_said(const uint8_t id[FZN_GROUP_ID_LEN], uint32_t have)
+{
+	uint8_t bytes[FZN_GROUP_LAST_LEN];
+	fzn_group_last_t said;
+	size_t dropped = 0;
+
+	if (!have || !contact_id->sign)
+		return 0;
+	if (fzn_group_lines_last(&group_lines, id, contact_id->pubkey, NULL, &said) == FZN_GROUP_LINES_OK
+	    && said.last >= have)
+		return 1;
+	memcpy(said.group, id, FZN_GROUP_ID_LEN);
+	memcpy(said.host, contact_id->pubkey, FZN_PUBKEY_LEN);
+	said.last = have;
+	said.at = wall_ms();
+	if (fzn_group_last_sign(&said, contact_id->sign, bytes)
+	    && fzn_group_lines_last_take(&group_lines, bytes, sizeof(bytes), contact_id->sign, contact_id->pubkey, &dropped)
+	               == FZN_GROUP_LINES_OK)
+		return 1;
+	say(FZN_ENTRY_WARNING, "node/groups", "how many lines this host has numbered in group %02x%02x%02x%02x, %lu, was not "
+	    "signed or kept: its lines go without, and past a gap are not believed", id[0], id[1], id[2], id[3],
+	    (unsigned long)have);
+	return 0;
+}
+
 static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
                                  size_t request_len, uint8_t *reply, size_t reply_cap)
 {
+	/* A TEST'S MEMBER THAT SAYS WHAT IS NOT SO: other hosts' lines given at places this
+	 * many on, their hosts' words left out. Nought but in the faults build. */
+	const uint32_t claimed = (uint32_t)FZN_TUNE("LINES_CLAIMED_ON", 0u, 0x80000000u);
+	/* WHOSE WORD GOES WITH THE ANSWER, places in `heads`. */
+	static size_t lasts[FZND_PULL_REPLY_MAX / FZN_GROUP_LAST_LEN];
+	size_t n_lasts = 0;
+	fzn_group_last_t said;
 	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, scratch: given back idle (sec 1828) */
 
 	if (!fzn_scratch((void **)&heads, FZN_GROUP_HOSTS_MAX * sizeof(*heads)))
@@ -31774,12 +31814,31 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	}
 	for (i = 0; i < n; i++) {
 		uint32_t from = 0, s;
+		int with_last;
+		size_t tail;
 
 		/* ANOTHER PAGE'S HOST, sec 1604: answered when that page asks. NOR ONE NOBODY'S
 		 * NOW, sec 1977: what it said before this host knew is not handed on. */
 		if (!fzn_group_lines_in_range(&range, heads[i].host) || host_gone(heads[i].host))
 			continue;
 		(void)fzn_group_lines_named(named, entries, heads[i].host, &from);
+		/* ITS HOST'S WORD OF ITS LAST, sec 2203, with the lines there are to give, and to
+		 * an asker that holds more than the host said there were. */
+		if (contact_id && memcmp(heads[i].host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0)
+			(void)own_last_said(g->id, heads[i].have);
+		with_last = n_lasts < sizeof(lasts) / sizeof(lasts[0])
+		            && fzn_group_lines_last(&group_lines, g->id, heads[i].host, NULL, &said) == FZN_GROUP_LINES_OK
+		            && (from < heads[i].have || from > said.last)
+		            && (!claimed || memcmp(heads[i].host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0);
+		tail = n_lasts || with_last ? FZND_LASTS_HEAD + (n_lasts + (with_last != 0)) * FZN_GROUP_LAST_LEN : 0u;
+		if (with_last && at + tail > cap) {
+			with_last = 0;
+			tail -= FZN_GROUP_LAST_LEN;
+			/* NO ROOM FOR IT, SO NONE OF ITS LINES: the page is asked again. */
+			from = heads[i].have;
+		}
+		if (with_last)
+			lasts[n_lasts++] = i;
 		/* FROM THE BASE, sec 664: the lines a rule trimmed here are gone,
 		 * and an answer starting past what was asked tells the asker so. */
 		if (from < heads[i].base)
@@ -31787,9 +31846,11 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 		for (s = from + 1u; s <= heads[i].have; s++) {
 			if (fzn_group_lines_get(&group_lines, g->id, heads[i].host, s, line, sizeof(line), &len)
 			            != FZN_GROUP_LINES_OK
-			    || at + 6u + len > cap)
+			    || at + 6u + len + tail > cap)
 				break;
-			fzn_put_be32(reply + at, s);
+			fzn_put_be32(reply + at, !claimed || memcmp(heads[i].host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+			                                 ? s
+			                                 : s + claimed);
 			fzn_put_be16(reply + at + 4u, (uint16_t)len);
 			memcpy(reply + at + 6u, line, len);
 			at += 6u + len;
@@ -31806,8 +31867,21 @@ static size_t group_lines_remote(const uint8_t *sender, const uint8_t *request,
 	/* TYPING HELD HERE for the group, sec 1796: one byte after the lines,
 	 * so the asker asks for it. An asker before it reads the lines its
 	 * count names and nothing after. */
-	if (at < cap && fzn_group_typing_words(&group_typing, g->id, sender, wall_ms(), NULL, 1u))
-		reply[at++] = 1u;
+	{
+		const int typing = fzn_group_typing_words(&group_typing, g->id, sender, wall_ms(), NULL, 1u) != 0u;
+
+		if (at < cap && (typing || n_lasts))
+			reply[at++] = typing ? 1u : 0u;
+	}
+	if (n_lasts) {
+		fzn_put_be16(reply + at, (uint16_t)n_lasts);
+		at += 2u;
+		for (k = 0; k < n_lasts; k++) {
+			if (fzn_group_lines_last(&group_lines, g->id, heads[lasts[k]].host, reply + at, &said) != FZN_GROUP_LINES_OK)
+				memset(reply + at, 0, FZN_GROUP_LAST_LEN); /* no word, and read as none */
+			at += FZN_GROUP_LAST_LEN;
+		}
+	}
 	reply[0] = FZN_CMD_GROUPS;
 	reply[1] = FZN_SUBCMD_GROUPS_LINES;
 	fzn_put_be16(reply + 2, (uint16_t)count);
@@ -31913,23 +31987,77 @@ static size_t group_lines_own_back(const uint8_t id[FZN_GROUP_ID_LEN], fzn_group
 	return taken + again;
 }
 
-/* A GROUP_LINES answer taken; all 0 for anything else. */
-static void group_lines_take(const uint8_t *reply, size_t len, struct lines_answer *a)
+/* WHERE AN ANSWER'S `count` LINES END: 0 where they run past it. */
+static size_t lines_end(const uint8_t *reply, size_t len, size_t count)
+{
+	size_t at = 4u, k;
+
+	for (k = 0; k < count; k++) {
+		if (at + 6u > len || at + 6u + fzn_get_be16(reply + at + 4u) > len)
+			return 0;
+		at += 6u + fzn_get_be16(reply + at + 4u);
+	}
+	return at;
+}
+
+/* WHAT FOLLOWS THE LINES: whether typing is held there, and each host's word of how many
+ * lines it has numbered, sec 2203, kept before the lines are looked at. A line held past
+ * what its own host says is one somebody claimed for it, and is let go. */
+static int lines_tail_take(const uint8_t *tail, size_t len)
+{
+	const int typing = len && tail[0] == 1u;
+	size_t k, n, dropped = 0, bad = 0;
+
+	if (len < FZND_LASTS_HEAD || !contact_id || !contact_id->sign)
+		return typing;
+	n = fzn_get_be16(tail + 1);
+	if (len != FZND_LASTS_HEAD + n * FZN_GROUP_LAST_LEN)
+		return typing;
+	for (k = 0; k < n; k++) {
+		const uint8_t *const bytes = tail + FZND_LASTS_HEAD + k * FZN_GROUP_LAST_LEN;
+		fzn_group_last_t said;
+		const fzn_group_lines_err_t err = fzn_group_lines_last_take(&group_lines, bytes, FZN_GROUP_LAST_LEN,
+		                                                            contact_id->sign, contact_id->pubkey, &dropped);
+
+		bad += err == FZN_GROUP_LINES_ERR_MALFORMED;
+		if (err == FZN_GROUP_LINES_ERR_BACKEND)
+			say(FZN_ENTRY_WARNING, "node/groups", "how many lines a host says it has numbered in a group was not kept");
+		if (dropped && fzn_group_last_read(bytes, FZN_GROUP_LAST_LEN, NULL, &said)) {
+			news_round_due = 1;
+			say(FZN_ENTRY_WARNING, "node/groups", "%zu line(s) let go in group %02x%02x%02x%02x, held past the %lu that "
+			    "host %02x%02x%02x%02x says it has written: somebody else numbered them for it, and they are asked for again",
+			    dropped, said.group[0], said.group[1], said.group[2], said.group[3], (unsigned long)said.last, said.host[0],
+			    said.host[1], said.host[2], said.host[3]);
+		}
+	}
+	if (bad)
+		say(FZN_ENTRY_NOTE, "node/groups", "%zu word(s) of how many lines a host has numbered refused: not that host's own", bad);
+	return typing;
+}
+
+/* A GROUP_LINES answer taken, `from` the host that gave it; `a` all 0 for anything else. */
+static void group_lines_take(const uint8_t *from, const uint8_t *reply, size_t len, struct lines_answer *a)
 {
 	/* AS MANY AS AN ANSWER HOLDS, each a line's shortest and its place. */
 	static fzn_group_line_given_t own[FZND_PULL_REPLY_MAX / (FZN_GROUP_LINE_HEAD_LEN + FZN_AEAD_NONCE_LEN) + 1u];
 	uint8_t own_group[FZN_GROUP_ID_LEN];
 	static fzn_group_line_t peeked;
 	uint8_t last_host[FZN_PUBKEY_LEN], gone_host[FZN_PUBKEY_LEN];
-	size_t count, k, at, taken = 0, refused = 0;
+	size_t count, k, at, taken = 0, refused = 0, unsaid = 0;
+	uint8_t unsaid_host[FZN_PUBKEY_LEN];
+	uint32_t unsaid_at = 0;
 	int any = 0, peeked_ok;
 
 	memset(a, 0, sizeof(*a));
 	if (!reply || len < 4u || reply[0] != FZN_CMD_GROUPS || reply[1] != FZN_SUBCMD_GROUPS_LINES)
 		return;
 	count = fzn_get_be16(reply + 2);
+	/* THE WORDS OF HOW MANY FIRST: a line past a gap is judged by them. */
+	at = lines_end(reply, len, count);
+	a->typing = at && at < len && lines_tail_take(reply + at, len - at);
 	for (k = 0, at = 4u; k < count && at + 6u <= len; k++) {
 		size_t line_len = fzn_get_be16(reply + at + 4u);
+		fzn_group_lines_err_t err;
 		int first;
 
 		if (at + 6u + line_len > len)
@@ -31962,13 +32090,18 @@ static void group_lines_take(const uint8_t *reply, size_t len, struct lines_answ
 			memcpy(last_host, peeked.host, FZN_PUBKEY_LEN);
 			any = 1;
 		}
-		taken += (first ? fzn_group_lines_put_from : fzn_group_lines_put)(
-		                 &group_lines, fzn_get_be32(reply + at), reply + at + 6u, line_len)
-		         == FZN_GROUP_LINES_OK;
+		err = fzn_group_lines_given(&group_lines, fzn_get_be32(reply + at), reply + at + 6u, line_len, first,
+		                            peeked_ok && memcmp(peeked.host, from, FZN_PUBKEY_LEN) == 0);
+		taken += err == FZN_GROUP_LINES_OK;
+		if (err == FZN_GROUP_LINES_ERR_UNSAID) {
+			if (!unsaid) {
+				memcpy(unsaid_host, peeked.host, FZN_PUBKEY_LEN);
+				unsaid_at = fzn_get_be32(reply + at);
+			}
+			unsaid++;
+		}
 		at += 6u + line_len;
 	}
-	/* THE ANSWERER HOLDING TYPING for the group, sec 1796. */
-	a->typing = k == count && at + 1u == len && reply[at] == 1u;
 	a->read = k == count;
 	a->given = count;
 	if (a->own) {
@@ -31983,6 +32116,11 @@ static void group_lines_take(const uint8_t *reply, size_t len, struct lines_answ
 		say(FZN_ENTRY_INFO, "node/groups",
 		    "%zu group line(s) of a host its owner's others took back refused: %02x%02x%02x%02x", refused,
 		    gone_host[0], gone_host[1], gone_host[2], gone_host[3]);
+	if (unsaid)
+		say(FZN_ENTRY_NOTE, "node/groups",
+		    "%zu line(s) from host %02x%02x%02x%02x not taken, the first at place %lu of host %02x%02x%02x%02x's: that "
+		    "host has not said it has written so many", unsaid, from[0], from[1], from[2], from[3], (unsigned long)unsaid_at,
+		    unsaid_host[0], unsaid_host[1], unsaid_host[2], unsaid_host[3]);
 	a->taken = taken;
 }
 
@@ -33397,7 +33535,7 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 			size_t taken;
 			int own;
 
-			group_lines_take(reply, reply_len, &a);
+			group_lines_take(node, reply, reply_len, &a);
 			taken = a.taken;
 			own = own_lines_answered(lines_groups[lt->groups[lt->at]], node, lt->own, &a);
 			lines_taken += taken;
