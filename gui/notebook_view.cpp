@@ -1563,18 +1563,25 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_restore, &QPushButton::clicked, this, [this]() { restore(); });
 	connect(m_empty, &QPushButton::clicked, this, [this]() { ask_empty_trash(); });
 	connect(m_attach, &QPushButton::clicked, this, [this]() {
-		QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Attach a file"));
+		/* THE FOLDER AS IT WAS WHEN ASKED, sec 2199: a host goes on behind
+		 * the dialog, and may open another meanwhile. */
+		const QPointer<fzn_notebook_view> here(this);
+		const QString to = attach_to();
+		const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Attach a file"));
 
-		if (!path.isEmpty())
-			attach_file(path);
+		if (here && !path.isEmpty())
+			attach_file(path, to);
 	});
 	connect(m_fetch_file, &QPushButton::clicked, this, [this]() { fetch_attachment(); });
 	connect(m_save_file, &QPushButton::clicked, this, [this]() {
-		QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save the file as"),
-		                                            m_title->text());
+		/* THE FILE NAMED IN THE DIALOG, whatever is shown behind it now. */
+		const QPointer<fzn_notebook_view> here(this);
+		const QString ref = m_ref;
+		const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save the file as"),
+		                                                  m_title->text());
 
-		if (!path.isEmpty())
-			save_attachment(path);
+		if (here && !path.isEmpty())
+			save_attachment(path, ref);
 	});
 	connect(m_import, &QPushButton::clicked, this, [this]() {
 		const QPointer<fzn_notebook_view> here(this);
@@ -1902,6 +1909,20 @@ void fzn_notebook_view::show_under(bool note)
 QString fzn_notebook_view::under() const { return m_under->isHidden() ? QString() : m_under->text(); }
 
 bool fzn_notebook_view::go_under() { return !m_under->isHidden() && descend(m_open, m_title_read); }
+
+/* A FILE GOES WITH THE NOTE BEING WRITTEN, sec 2195: under it, where the button
+ * above leads to it, and so with it where it is shared, moved, trashed or taken out.
+ * It lay in the folder beside the note, the two not told to belong together. Where
+ * no note is open, in the folder. A note written and not yet made is made first. */
+QString fzn_notebook_view::attach_to()
+{
+	if (m_drafting && (!m_title->text().isEmpty() || !m_body->toPlainText().isEmpty()) && !new_note_typed())
+		return parent_id();
+	return m_open.isEmpty() || m_open_row >= 0 || shared() || m_open_type == FZN_NOTE_TYPE_FOLDER
+	                       || m_open_type == FZN_NOTE_TYPE_ATTACHMENT
+	               ? parent_id()
+	               : m_open;
+}
 
 /* WHAT A PART ADDS TO, by its type: a calendar, an address book, or
  * nothing an import reads. */
@@ -4318,7 +4339,7 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 	return true;
 }
 
-bool fzn_notebook_view::attach_file(const QString &path)
+bool fzn_notebook_view::attach_file(const QString &path, const QString &to)
 {
 	if (shared() || path.isEmpty())
 		return false;
@@ -4337,7 +4358,7 @@ bool fzn_notebook_view::attach_file(const QString &path)
 	};
 	auto st = std::make_shared<attach>();
 	st->path = path;
-	st->parent = parent_id();
+	st->parent = to.isEmpty() ? parent_id() : to;
 	st->taking.reset(new fzn_file_add_steps(&m_rpc->c, path, "attach"));
 	m_stop->setText(QStringLiteral("Stop attaching"));
 	m_stop->show();
@@ -4371,6 +4392,12 @@ bool fzn_notebook_view::attach_file(const QString &path)
 		        }
 		        refresh_list();
 		        say(QStringLiteral("Attached %1.").arg(QFileInfo(st->path).fileName()));
+		        /* WITH THE NOTE STILL OPEN, that stays: what is being written goes on. */
+		        if (!st->parent.isEmpty() && st->parent == m_open) {
+			        m_under_note.clear();
+			        show_under(true);
+			        return (int)FZN_WORK_DONE;
+		        }
 		        (void)open_note(QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(id), 32).toHex()));
 		        return (int)FZN_WORK_DONE;
 	        },
@@ -4402,9 +4429,9 @@ bool fzn_notebook_view::fetch_attachment()
 
 bool fzn_notebook_view::save_attachment(const QString &path, const QString &of)
 {
-	const QByteArray ref = QByteArray::fromHex(m_ref.toLatin1());
+	const QByteArray ref = QByteArray::fromHex((of.isEmpty() ? m_ref : of).toLatin1());
 
-	if (m_ref.isEmpty() || path.isEmpty() || ref.size() != 72)
+	if (path.isEmpty() || ref.size() != 72)
 		return false;
 	if (m_work->running()) {
 		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));

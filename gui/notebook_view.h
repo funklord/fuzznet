@@ -220,8 +220,11 @@ public:
 	/* FILES IN A FOLDER, sec 1001: the file at `path` put and attached to
 	 * the folder open (sec 1000); the open attachment's file fetched --
 	 * from this user's hosts, or the friend sharing it -- or saved to
-	 * `path` once here. The buttons reach these. */
-	bool attach_file(const QString &path);
+	 * `path` once here. The buttons reach these, with the folder (`to`)
+	 * and the file (`of`) that were open when they were pressed. */
+	bool attach_file(const QString &path, const QString &to = QString());
+	/* Where the button puts one: under the note open, or in the folder. */
+	QString attach_to();
 	/* LONG WORK RUNNING here (sec 1710) -- an import, an export, a file
 	 * taken -- and stopping it. Each is begun and said when it ends, the
 	 * person going on meanwhile. */

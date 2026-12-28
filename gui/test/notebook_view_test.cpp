@@ -3156,6 +3156,67 @@ static void test_a_file_is_attached_fetched_and_saved(void)
 	      "a save the store refused was not said");
 }
 
+/* A FILE GOES WITH THE NOTE BEING WRITTEN, sec 2195, and where it goes is what it was when
+ * asked, sec 2199: a host goes on behind the file dialog. */
+static void test_a_file_goes_with_its_note(void)
+{
+	static const char REF[] = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+	                          "0102030405060708090a0b0c0d0e0f100102030405060708090a0b0c0d0e0f10"
+	                          "0000000000012345";
+	static char put_reply[200], save_line[240], status_line[100];
+	QStringList log;
+	QString trip;
+
+	setup();
+	fzn_notebook_view w(node_ask, nullptr);
+	auto *body = w.findChild<QPlainTextEdit *>();
+
+	w.set_log([&log](const QString &l) { log << l; });
+	snprintf(put_reply, sizeof(put_reply), "ok %s private", REF);
+	CHECK(w.new_folder(QStringLiteral("Trips")) && w.new_note(QStringLiteral("Hut")), "fixture: a folder and a note");
+	trip = w.open_id();
+	body->setPlainText(QStringLiteral("the way up"));
+	const QString with = w.attach_to();
+	CHECK(with == trip, "a file attached to an open note is not to go with it");
+	put_done[0] = '\0';
+	canned_line = "put file /tmp/hut.jpg";
+	canned_reply = put_reply;
+	CHECK(settled(w, w.attach_file(QStringLiteral("/tmp/hut.jpg"), with)) && w.open_id() == trip
+	              && w.under() == QStringLiteral("1 file(s) with this note...") && w.body_text() == QStringLiteral("the way up"),
+	      "a file attached did not go under its note, or the note was left");
+	CHECK(!w.listed_texts().contains(QStringLiteral("hut.jpg")), "and lies in the folder beside it");
+	/* WHAT IS OPEN BEHIND THE DIALOG by the time a file is chosen is another. */
+	CHECK(w.new_note(QStringLiteral("Other")) && w.under().isEmpty(), "fixture: another note");
+	put_done[0] = '\0';
+	canned_line = "put file /tmp/map.jpg";
+	CHECK(settled(w, w.attach_file(QStringLiteral("/tmp/map.jpg"), with)) && w.open_note(trip)
+	              && w.under() == QStringLiteral("2 file(s) with this note..."),
+	      "a file chosen for one note went with the one opened meanwhile");
+	/* A NOTE WRITTEN AND NOT YET MADE is made, the file with it. */
+	(void)w.open_note(QString());
+	w.findChild<QLineEdit *>(QStringLiteral("note_title"))->setText(QStringLiteral("Lake"));
+	const QString lake = w.attach_to();
+	CHECK(lake.size() == 64 && lake == w.open_id() && w.title_text() == QStringLiteral("Lake"),
+	      "a note not yet made lost its file to the folder");
+	/* NO NOTE OPEN: the folder. */
+	CHECK(w.descend(w.listed_ids().value((int)w.listed_texts().indexOf(QStringLiteral("Trips/"))), QStringLiteral("Trips"))
+	              && w.attach_to() != trip && w.attach_to().size() == 64,
+	      "a file attached with no note open is not to go into the folder");
+
+	/* THE FILE SAVED IS THE ONE THE DIALOG NAMED. */
+	snprintf(save_line, sizeof(save_line), "get file %s 0 74565 /tmp/out.jpg", REF);
+	snprintf(status_line, sizeof(status_line), "get file %.64s", REF);
+	canned_line = save_line;
+	canned_reply = "ok";
+	canned_line2 = status_line;
+	canned_reply2 = "ok 73 73 74565 whole private 0";
+	CHECK(w.new_note(QStringLiteral("Shown meanwhile"))
+	              && settled(w, w.save_attachment(QStringLiteral("/tmp/out.jpg"), QString::fromLatin1(REF)))
+	              && log.last() == QStringLiteral("Saved /tmp/out.jpg."),
+	      "the file named in the dialog was not the one saved");
+	canned_line = canned_reply = canned_line2 = canned_reply2 = NULL;
+}
+
 /* A PHONE HELD UPRIGHT, sec 989: the rows of buttons wrap, so the widget
  * fits 360 pixels, where their sum once set it at 823. */
 static void test_it_fits_a_phone(void)
@@ -3805,6 +3866,7 @@ int main(int argc, char **argv)
 	test_every_field_has_an_accessible_name();
 	test_it_fits_a_phone();
 	test_a_file_is_attached_fetched_and_saved();
+	test_a_file_goes_with_its_note();
 	test_a_refusal_is_said_inline();
 	test_contested_and_elsewhere_are_said();
 	test_two_versions_are_said_and_kept();
