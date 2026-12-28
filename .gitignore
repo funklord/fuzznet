@@ -106,6 +106,7 @@
 /gui/test/work_view_test
 /gui/test/music_view_test
 /gui/test/photo_view_test
+/gui/test/picture_load_test
 /gui/test/search_view_test
 /gui/test/rpc_ask_test
 /gui/test/traffic_view_test

@@ -15,7 +15,12 @@
  *
  * A JPEG'S PICTURE COMES IN SCANS, and each goes over the whole of it however
  * few bytes it is. What else it holds (EXIF, ICC, XMP), and a WebP's, is as
- * long as it says, unpacked by nobody.
+ * long as it says, unpacked by nobody. A GIF's packing is a PNG's fault again.
+ *
+ * ONLY WHAT IS KNOWN IS LET THROUGH, sec 2196: a part or an order of parts that
+ * is not one of those below is refused in a call, and in a file left out of the
+ * bytes the reader is given, which are what is measured. `gui/test/picture_load_test.cpp`
+ * changes real files and times the readers.
  */
 #ifndef FZN_GUI_PICTURE_PLAIN_H
 #define FZN_GUI_PICTURE_PLAIN_H
@@ -29,6 +34,13 @@
 /* MORE SCANS THAN ANY PROGRAM MAKES of a photograph: those that come in by
  * steps have about ten. */
 #define FZN_PICTURE_SCANS_MAX 32
+/* AND IN A CALL, where one comes every tenth of a second. */
+#define FZN_PICTURE_CALL_SCANS_MAX 12
+/* WHAT IS WRITTEN BESIDE A JPEG'S PICTURE, in so many parts: a profile or a
+ * camera's words of megabytes come in 64 KB each. Each is put at the end of a
+ * list that libjpeg walks for it, so 20000 empty ones are two seconds and a
+ * file of nothing else is hours. */
+#define FZN_PICTURE_BESIDE_MAX 256
 
 /* The decoder for these bytes, by their first few; null for none of the four. */
 static inline const char *fzn_picture_format(const QByteArray &bytes)
@@ -278,119 +290,407 @@ static inline uint64_t fzn_png_most(const uint8_t *ihdr)
 	return 2u * h * (bits / 8u + 2u) + 65536u;
 }
 
-/* WHETHER A PNG'S PICTURE, all its IDAT in turn, unpacks to no more than that. */
-static inline bool fzn_png_within(const uint8_t *p, size_t len)
-{
-	QByteArray all;
-	const uint8_t *one = nullptr; /* where there is but one, that */
-	size_t one_len = 0, n;
-	int count = 0;
+/* WHAT IS GIVEN TO A READER of a picture's bytes, and what they are. */
+struct fzn_picture_sifted {
+	QByteArray bytes;   /* nothing where it is not to be read */
+	bool heavy = false; /* and this is why: it is more work than a picture is */
+	bool whole = false; /* it ends as its format ends */
+	int scans = 0;      /* a JPEG's, each over the whole of it */
+};
 
-	if (len < 33u || memcmp(p + 12, "IHDR", 4))
-		return true; /* Qt's reader begins with it, or not at all */
-	for (size_t at = 8; at + 8u <= len; at += n) {
+/* WHAT IT IS SIFTED FOR. */
+enum fzn_picture_use {
+	FZN_SIFT_FILE,
+	FZN_SIFT_CALL, /* a call's, from the other end */
+	FZN_SIFT_OURS, /* one made here for a call: what Qt added is left out */
+	FZN_SIFT_END,  /* a file about to be sent: is it whole. Nothing is counted */
+};
+
+/* THE CHUNKS A PNG IS READ FROM: these once each, before its picture (EXIF may
+ * follow it), and an animated one's frames. */
+#define FZN_PNG_ONCE "PLTEtRNSgAMAcHRMsRGBsBITbKGDpHYseXIfacTL"
+#define FZN_PNG_FRAMES "fcTLfdAT"
+#define FZN_PNG_ONCE_MAX 65536u
+
+/* A PNG AS IT IS READ: its header first, then only the chunks named above, in the
+ * order they come in, its picture's in one run, and nothing after its end. What
+ * else it has is left out of the bytes given on, and what its picture packs is
+ * counted in those. FOR A CALL, any of that is no picture of a call's, and nor is
+ * one that comes in seven passes: nothing is given on.
+ *
+ * WHAT IS KNOWN IS LET THROUGH, sec 2196, and what is bad not looked for: the
+ * count was once made only where the header came first, so one empty chunk before
+ * it hid 200 MB. */
+static inline fzn_picture_sifted fzn_png_sift(const QByteArray &bytes, fzn_picture_use use)
+{
+	const bool call = use == FZN_SIFT_CALL || use == FZN_SIFT_OURS;
+	const uint8_t *p = reinterpret_cast<const uint8_t *>(bytes.constData());
+	const size_t len = (size_t)bytes.size();
+	fzn_picture_sifted out;
+	QByteArray packed; /* where the picture is in more chunks than one */
+	const uint8_t *one = nullptr;
+	size_t one_len = 0, kept = 0, end = len;
+	int runs = 0; /* 1 in the picture's run, 2 past it */
+	unsigned once = 0;
+	bool other = false;
+
+	if (!fzn_picture_is_png(p, len) || len < 33u || fzn_png_chunk(p, len, 8) != 25u || memcmp(p + 12, "IHDR", 4) || p[26] || p[27]
+	    || p[28] > (call ? 0u : 1u))
+		return out;
+	for (size_t at = 33, n; at < len; at += n) {
+		if (len - at < 8u) {
+			end = at;
+			break;
+		}
+		const uint8_t *type = p + at + 4;
+		bool keep = false;
+
 		n = fzn_png_chunk(p, len, at);
-		if (!memcmp(p + at + 4, "IDAT", 4)) {
-			if (++count == 2)
-				all.append(reinterpret_cast<const char *>(one), (qsizetype)one_len);
-			one = p + at + 8;
-			one_len = n ? n - 12u : len - at - 8u;
-			if (count > 1)
-				all.append(reinterpret_cast<const char *>(one), (qsizetype)one_len);
+		if (!memcmp(type, "IDAT", 4)) {
+			keep = runs < 2;
+			if (keep) {
+				if (runs)
+					packed.append(reinterpret_cast<const char *>(one), packed.isEmpty() ? (qsizetype)one_len : 0);
+				one = p + at + 8;
+				one_len = n ? n - 12u : len - at - 8u;
+				if (runs)
+					packed.append(reinterpret_cast<const char *>(one), (qsizetype)one_len);
+				runs = 1;
+			}
+		} else {
+			runs = runs ? 2 : 0;
+			if (n && !memcmp(type, "IEND", 4)) {
+				out.whole = runs != 0;
+				end = at + n;
+				break;
+			}
+			for (unsigned k = 0; n && FZN_PNG_ONCE[4u * k]; k++)
+				if (!memcmp(type, FZN_PNG_ONCE + 4u * k, 4)) {
+					keep = !(once >> k & 1u) && n <= FZN_PNG_ONCE_MAX && (!runs || !memcmp(type, "eXIf", 4))
+					       && (!call || k < 2u);
+					once |= 1u << k;
+				}
+			keep = keep || (n && !call && fzn_png_named(type, FZN_PNG_FRAMES));
+		}
+		if (!keep) {
+			other = true;
+			out.bytes.append(bytes.constData() + kept, (qsizetype)(at - kept));
+			kept = n ? at + n : len;
 		}
 		if (!n)
 			break;
 	}
-	return !count
-	       || (count == 1 ? fzn_deflate_within(one, one_len, fzn_png_most(p + 16))
-	                      : fzn_deflate_within(reinterpret_cast<const uint8_t *>(all.constData()), (size_t)all.size(),
-	                                           fzn_png_most(p + 16)));
+	if (!runs || (use == FZN_SIFT_CALL && (other || !out.whole || end != len))) {
+		out.bytes.clear();
+		return out;
+	}
+	if (use == FZN_SIFT_END) {
+		out.bytes = bytes;
+		return out;
+	}
+	if (packed.isEmpty() ? !fzn_deflate_within(one, one_len, fzn_png_most(p + 16))
+	                     : !fzn_deflate_within(reinterpret_cast<const uint8_t *>(packed.constData()), (size_t)packed.size(),
+	                                           fzn_png_most(p + 16))) {
+		out.bytes.clear();
+		out.heavy = true;
+		return out;
+	}
+	if (kept)
+		out.bytes.append(bytes.constData() + kept, (qsizetype)(end > kept ? end - kept : 0));
+	else
+		out.bytes = bytes;
+	return out;
 }
 
-/* THE SCANS of a JPEG, counted no further than `most` + 1. */
-static inline int fzn_jpeg_scans(const uint8_t *p, size_t len, int most)
+/* A JPEG AS IT IS READ: its frame, its tables and its scans, by the markers
+ * libjpeg reads it by; what a camera or a program wrote beside them is left as
+ * it is, being as long as it says. A marker with no length (a restart, 01) and
+ * bytes between two segments are left out of what is given on, as libjpeg steps
+ * over them: 01 taken for one with a length hid every scan after it (sec 2196).
+ * WHERE IT HOLDS ANY OTHER it ends, and is said not to be whole: what came before
+ * is still its picture, where a scan did.
+ *
+ * What follows its end is not looked at. A phone's moving photograph has a film
+ * there, whose bytes hold an ff da as often as not; and was said to be damaged
+ * by the last of those.
+ *
+ * FOR A CALL: nothing but what a program writes that makes one for a call, and no
+ * more of its scans. */
+static inline fzn_picture_sifted fzn_jpeg_sift(const QByteArray &bytes, bool call)
 {
-	int scans = 0;
-	size_t at = 2;
+	const uint8_t *p = reinterpret_cast<const uint8_t *>(bytes.constData());
+	const size_t len = (size_t)bytes.size();
+	const int most = call ? FZN_PICTURE_CALL_SCANS_MAX : FZN_PICTURE_SCANS_MAX;
+	fzn_picture_sifted out;
+	size_t at = 2, kept = 0; /* as far as this is in OUT, or left out of it */
+	bool frame = false, other = false;
+	unsigned parts = 0, besides = 0;
 
-	while (at + 4u <= len && scans <= most) {
-		/* BETWEEN MARKERS is what a scan packed, in which an 0xff is
-		 * followed by 0 or counts a restart. */
-		if (p[at] != 0xffu || p[at + 1] == 0u || p[at + 1] == 0xffu || (p[at + 1] >= 0xd0u && p[at + 1] <= 0xd8u)) {
-			const void *next = memchr(p + at + 1, 0xff, len - at - 1u);
+	if (len < 4u || p[0] != 0xffu || p[1] != 0xd8u)
+		return out;
+	for (;;) {
+		const size_t from = at;
 
-			if (!next)
+		/* TO THE NEXT MARKER, past what libjpeg would step over. */
+		while (at + 2u <= len && (p[at] != 0xffu || p[at + 1] == 0u || p[at + 1] == 0xffu || p[at + 1] == 1u
+		                         || (p[at + 1] >= 0xd0u && p[at + 1] <= 0xd7u))) {
+			if (p[at] == 0xffu) {
+				at += p[at + 1] == 0xffu ? 1u : 2u;
+				continue;
+			}
+			const void *next = memchr(p + at, 0xff, len - at);
+			at = next ? (size_t)(static_cast<const uint8_t *>(next) - p) : len;
+		}
+		if (at != from) {
+			other = true;
+			out.bytes.append(bytes.constData() + kept, (qsizetype)(from - kept));
+			kept = at;
+		}
+		if (at + 2u > len)
+			break;
+		const unsigned code = p[at + 1];
+		if (code == 0xd9u) {
+			out.whole = out.scans > 0;
+			at += 2u;
+			break;
+		}
+		const size_t n = at + 4u <= len ? (size_t)p[at + 2] << 8 | p[at + 3] : 0u;
+		if (n < 2u || n > len - at - 2u)
+			break;
+		const bool beside = (code >= 0xe0u && code <= 0xefu) || code == 0xfeu;
+		const bool known = call ? code == 0xe0u || code == 0xe2u || code == 0xeeu || code == 0xfeu : beside;
+		if (code == 0xc0u || code == 0xc2u || (!call && (code == 0xc1u || code == 0xc9u || code == 0xcau))) {
+			parts = n >= 8u ? p[at + 9] : 0u;
+			if (frame || !parts || parts > 4u || n != 8u + 3u * parts || !(p[at + 5] | p[at + 6]) || !(p[at + 7] | p[at + 8]))
 				break;
-			at = (size_t)(static_cast<const uint8_t *>(next) - p);
+			frame = true;
+		} else if (code == 0xdau) {
+			const unsigned of = n >= 6u ? p[at + 4] : 0u;
+			if (!frame || !of || of > parts || n != 6u + 2u * of)
+				break;
+			if (++out.scans > most) {
+				out.bytes.clear();
+				out.heavy = true;
+				return out;
+			}
+			/* WHAT IT PACKED, in which an ff is followed by 0 or counts a
+			 * restart. */
+			at += 2u + n;
+			while (at < len) {
+				const void *next = memchr(p + at, 0xff, len - at);
+
+				at = next ? (size_t)(static_cast<const uint8_t *>(next) - p) : len;
+				if (at + 2u > len || (p[at + 1] && p[at + 1] != 0xffu && (p[at + 1] < 0xd0u || p[at + 1] > 0xd7u)))
+					break;
+				at += p[at + 1] == 0xffu ? 1u : 2u;
+			}
+			if (at + 2u > len)
+				break;
+			continue;
+		} else if ((code == 0xdcu && !call) || (beside && ++besides > FZN_PICTURE_BESIDE_MAX)) {
+			/* THE HEIGHT AGAIN, which libjpeg does not read; or one more of
+			 * what is beside it than any program writes. */
+			other = true;
+			out.bytes.append(bytes.constData() + kept, (qsizetype)(at - kept));
+			kept = at + 2u + n;
+		} else if (!known && code != 0xdbu && code != 0xc4u && code != 0xddu && !(code == 0xccu && !call)) {
+			break;
+		}
+		at += 2u + n;
+	}
+	if (!out.scans || (call && (other || !out.whole || at != len))) {
+		out.bytes.clear();
+		return out;
+	}
+	if (other || (!out.whole && at + 2u <= len)) {
+		out.bytes.append(bytes.constData() + kept, (qsizetype)(at > kept ? at - kept : 0));
+		if (!out.whole)
+			out.bytes.append("\xff\xd9", 2);
+	} else {
+		out.bytes = bytes;
+	}
+	return out;
+}
+
+/* WHAT ONE OF A GIF'S PICTURES PACKS, its blocks from `*at` on, and `*at` past
+ * them. Each code may be 4096 pixels, and a reader makes them all, past the last
+ * row too: ten million codes in a file are a minute. */
+enum fzn_gif_came {
+	FZN_GIF_WELL,
+	FZN_GIF_CUT,    /* the bytes end first */
+	FZN_GIF_BROKEN, /* a code that is none there: `*at` is on it, in the block of `*block` */
+	FZN_GIF_HEAVY,  /* more than `most` pixels */
+};
+
+static inline fzn_gif_came fzn_gif_picture(const uint8_t *p, size_t len, size_t *at, size_t *block, uint64_t most)
+{
+	uint16_t length[4096];
+	const int least = *at < len ? p[*at] : 0;
+	const int clear = least >= 1 && least <= 8 ? 1 << least : 0;
+	int size = least + 1, next = clear + 2, before = -1;
+	uint64_t made = 0;
+	uint32_t held = 0;
+	int bits = 0;
+	bool over = false;
+
+	*block = 0;
+	if (!clear)
+		return *at < len ? FZN_GIF_BROKEN : FZN_GIF_CUT;
+	(*at)++;
+	for (int i = 0; i < clear; i++)
+		length[i] = 1;
+	while (*at < len) {
+		const size_t n = p[*at];
+
+		*block = *at;
+		(*at)++;
+		if (!n)
+			return FZN_GIF_WELL;
+		for (size_t i = 0; i < n && *at + i < len && !over; i++) {
+			held |= (uint32_t)p[*at + i] << bits;
+			bits += 8;
+			while (bits >= size && !over) {
+				const int code = (int)(held & ((1u << size) - 1u));
+
+				held >>= size;
+				bits -= size;
+				if (code == clear) {
+					size = least + 1;
+					next = clear + 2;
+					before = -1;
+					continue;
+				}
+				if (code == clear + 1) {
+					over = true;
+					continue;
+				}
+				/* A READER GOES ON FROM SUCH A ONE, making what it will. */
+				if (before < 0 ? code > clear : code > next || code == 4096) {
+					*at += i;
+					return FZN_GIF_BROKEN;
+				}
+				const uint16_t is = code < next ? length[code] : (uint16_t)(length[before] + 1u);
+				made += is;
+				if (made > most)
+					return FZN_GIF_HEAVY;
+				if (before >= 0 && next < 4096) {
+					length[next] = (uint16_t)(length[before] + 1u);
+					if (++next == 1 << size && size < 12)
+						size++;
+				}
+				before = code;
+			}
+		}
+		if (n > len - *at)
+			break;
+		*at += n;
+	}
+	*at = len;
+	return FZN_GIF_CUT;
+}
+
+/* A GIF AS IT IS READ: its screen, and then pictures, extensions and its end. One
+ * that has anything else, a code of a picture's among it, ends there in what is
+ * given on, and is not whole. */
+static inline fzn_picture_sifted fzn_gif_sift(const QByteArray &bytes)
+{
+	const uint8_t *p = reinterpret_cast<const uint8_t *>(bytes.constData());
+	const size_t len = (size_t)bytes.size();
+	fzn_picture_sifted out;
+	size_t at = 13, block = 0;
+	bool some = false;
+	fzn_gif_came came = FZN_GIF_WELL;
+
+	if (len < 14u)
+		return out;
+	const uint64_t screen = (uint64_t)(p[6] | (unsigned)p[7] << 8) * (p[8] | (unsigned)p[9] << 8);
+	if (p[10] & 0x80u)
+		at += 3u << ((p[10] & 7u) + 1u);
+	while (at < len) {
+		if (p[at] == ';') {
+			out.whole = some;
+			break;
+		}
+		if (p[at] == '!') {
+			size_t to = at + 2u;
+			while (to < len && p[to])
+				to += 1u + p[to];
+			if (to >= len)
+				break;
+			at = to + 1u;
 			continue;
 		}
-		if (p[at + 1] == 0xd9u)
+		if (p[at] != ',' || len - at < 11u)
 			break;
-		scans += p[at + 1] == 0xdau;
-		at += 2u + ((size_t)p[at + 2] << 8 | p[at + 3]);
+		const uint64_t picture = (uint64_t)(p[at + 5] | (unsigned)p[at + 6] << 8) * (p[at + 7] | (unsigned)p[at + 8] << 8);
+		const unsigned colours = p[at + 9];
+		const size_t before = at;
+
+		at += 10u + (colours & 0x80u ? 3u << ((colours & 7u) + 1u) : 0u);
+		came = screen && picture > 4u * screen + 65536u ? FZN_GIF_HEAVY
+		                                                  : fzn_gif_picture(p, len, &at, &block, picture + 4096u);
+		if (came == FZN_GIF_HEAVY) {
+			out.heavy = true;
+			return out;
+		}
+		some = some || block;
+		if (!block && came == FZN_GIF_BROKEN) {
+			/* NOTHING OF IT: the ones before it, then. */
+			at = before;
+			came = FZN_GIF_WELL;
+			break;
+		}
+		if (came != FZN_GIF_WELL)
+			break;
 	}
-	return scans;
+	if (!some)
+		return out;
+	out.bytes = bytes.left((qsizetype)(at < len ? at : len));
+	if (came == FZN_GIF_BROKEN) {
+		/* THE BLOCK IT IS IN as long as what comes before it. */
+		if (at == block + 1u)
+			out.bytes.chop(1);
+		else
+			out.bytes[(qsizetype)block] = (char)(at - block - 1u);
+		out.bytes.append('\0');
+	}
+	if (came != FZN_GIF_CUT)
+		out.bytes.append(';');
+	return out;
 }
 
-/* THE CHUNKS OF A PICTURE and nothing else. */
-#define FZN_PNG_PICTURE "IHDRPLTEtRNSIDATIEND"
+/* A FILE'S PICTURE AS IT IS READ, whichever of the four it is; a WebP's parts are
+ * as long as they say, and its picture no more than its size. Nothing, and not
+ * heavy, for one that is none of them, or has no picture that can be read. */
+static inline fzn_picture_sifted fzn_picture_sift(const QByteArray &bytes, fzn_picture_use use = FZN_SIFT_FILE)
+{
+	const char *format = fzn_picture_format(bytes);
+	fzn_picture_sifted out;
+
+	if (!format)
+		return out;
+	if (!strcmp(format, "jpeg"))
+		return fzn_jpeg_sift(bytes, false);
+	if (!strcmp(format, "png"))
+		return fzn_png_sift(bytes, use);
+	if (!strcmp(format, "gif"))
+		return fzn_gif_sift(bytes);
+	const uint8_t *b = reinterpret_cast<const uint8_t *>(bytes.constData());
+	out.bytes = bytes;
+	out.whole = ((uint64_t)b[4] | (uint64_t)b[5] << 8 | (uint64_t)b[6] << 16 | (uint64_t)b[7] << 24) + 8u <= (uint64_t)bytes.size();
+	return out;
+}
 
 /* A PICTURE AND NOTHING ELSE, as a program that makes them for a call makes
  * them: what holds more is no picture of a call's. */
 static inline bool fzn_picture_is_plain(const uint8_t *p, size_t len)
 {
-	if (len > 2u && p[0] == 0xffu && p[1] == 0xd8u)
-		return fzn_jpeg_scans(p, len, FZN_PICTURE_SCANS_MAX) <= FZN_PICTURE_SCANS_MAX;
-	if (!fzn_picture_is_png(p, len))
-		return false;
-	for (size_t at = 8, n; at < len; at += n) {
-		if (!(n = fzn_png_chunk(p, len, at)) || !fzn_png_named(p + at + 4, FZN_PNG_PICTURE))
-			return false;
-		if (!memcmp(p + at + 4, "IEND", 4))
-			return fzn_png_within(p, len);
-	}
-	return false;
+	const QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(p), (qsizetype)len);
+
+	return !(len > 2u && p[0] == 0xffu ? fzn_jpeg_sift(bytes, true) : fzn_png_sift(bytes, FZN_SIFT_CALL)).bytes.isEmpty();
 }
 
-/* A PNG WITH THE CHUNKS NAMED and no other: the same bytes where it has no
- * other. One cut short is cut short still. */
-static inline QByteArray fzn_png_kept(const QByteArray &bytes, const char *names)
-{
-	const uint8_t *p = reinterpret_cast<const uint8_t *>(bytes.constData());
-	const size_t len = (size_t)bytes.size();
-	QByteArray out;
-	size_t kept = 0; /* as far as this is in OUT */
-
-	for (size_t at = 8, n; at + 8u <= len; at += n) {
-		n = fzn_png_chunk(p, len, at);
-		if (!fzn_png_named(p + at + 4, names)) {
-			out.append(bytes.constData() + kept, (qsizetype)(at - kept));
-			kept = n ? at + n : len;
-		}
-		if (!n || !memcmp(p + at + 4, "IEND", 4))
-			break;
-	}
-	return kept ? out.append(bytes.constData() + kept, (qsizetype)(len - kept)) : bytes;
-}
-
-/* WHAT A FILE'S PICTURE IS DRAWN FROM: an animated one's frames too, and what
- * says how it is drawn, each a few bytes; a camera's own words are packed by
- * nobody. */
-#define FZN_PNG_DRAWN "IHDRPLTEtRNSIDATIENDacTLfcTLfdATgAMAcHRMsRGBsBITbKGDpHYseXIf"
-
-/* A FILE'S BYTES WITHOUT WHAT UNPACKS BESIDE THE PICTURE: the same where there
- * is none, and nothing for a JPEG of more scans than any program makes, or a
- * PNG that packs more than its picture. */
-static inline QByteArray fzn_picture_plain(const QByteArray &bytes)
-{
-	const uint8_t *p = reinterpret_cast<const uint8_t *>(bytes.constData());
-	const size_t len = (size_t)bytes.size();
-
-	if (len > 2u && p[0] == 0xffu && p[1] == 0xd8u)
-		return fzn_jpeg_scans(p, len, FZN_PICTURE_SCANS_MAX) > FZN_PICTURE_SCANS_MAX ? QByteArray() : bytes;
-	if (!fzn_picture_is_png(p, len))
-		return bytes;
-	return fzn_png_within(p, len) ? fzn_png_kept(bytes, FZN_PNG_DRAWN) : QByteArray();
-}
+/* A FILE'S BYTES AS THEY MAY BE UNPACKED: nothing where they may not. */
+static inline QByteArray fzn_picture_plain(const QByteArray &bytes) { return fzn_picture_sift(bytes).bytes; }
 
 #endif

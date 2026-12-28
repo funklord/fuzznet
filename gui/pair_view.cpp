@@ -4,6 +4,7 @@
 #include "plain_label.h"
 
 #include "camera_feed.h"
+#include "picture_load.h"
 #include "qr_frame.h"
 #include "rpc_ask.h"
 
@@ -639,7 +640,8 @@ fzn_camera_feed *fzn_pair_view::camera() const { return m_camera; }
 
 bool fzn_pair_view::scan_file(const QString &path)
 {
-	QImage picture(path);
+	/* THE FILE MAY BE ONE SOMEBODY SENT: read as those are, sec 2196. */
+	const QImage picture = fzn_picture_chosen(path, QSize(4096, 4096));
 
 	if (picture.isNull()) {
 		m_status->setText(tr("That file is not a picture this program can read."));

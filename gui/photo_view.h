@@ -121,8 +121,11 @@ private:
 	QList<QTreeWidgetItem *> shown() const;
 	void apply_filter();
 	void show_chosen();
+	void set_thumbnail(const QByteArray &root, const QImage &img, bool turn);
 
 	struct fzn_gui_rpc *m_rpc;
+	/* The one chosen being drawn, and the small one for a line. */
+	class fzn_picture_job *m_drawing, *m_thumbing;
 
 	QLineEdit *m_find;
 	QTreeWidget *m_tree;

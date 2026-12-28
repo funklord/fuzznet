@@ -110177,8 +110177,8 @@ somebody else made: a tile, the camera's, one in a line, a sticker, a photograph
   first, without unpacking it, and refused as soon as it is more than twice its size says. Counted right to the
   byte for 120 streams of zlib's; 80 ms for a photograph of 3.6 MB that takes 200 to draw. miniz has an inflater,
   but is a submodule that may be empty and that no window links; counting needs no output and is short.
-- A JPEG comes in scans, each over the whole picture for a few bytes: 32 at most, and as many pixels
-  gone over as 50 million in ten. Its EXIF, ICC and XMP, and a WebP's, are packed by nobody.
+- A JPEG comes in scans, each over the whole picture for a few bytes: 32 at most, 12 in a call, and
+  no more pixels gone over than sec 2196 says. Its EXIF, ICC and XMP, and a WebP's, are packed by nobody.
 - The camera's picture is at most 640 pixels a side, as 8 KB of JPEG may say 8000. A drawing
   (SVG) is no sticker and no photograph.
 
@@ -111014,3 +111014,59 @@ own lines again and counts on. A backup put back is guarded by its first minute 
 (sec 1761). To mend: hold a group's sealing until one member has answered and had none of this host's own
 lines to give, or a minute has gone. By reading alone, not seen. **A device reached only through an
 introduction** (sec 623) has no way for an ask outside the turn, and waits for its turn.
+
+## 2196. Only what is known of a picture is let through, 2026-12-28 {#picture-let-through}
+
+Status:  settled 2026-12-28
+Decides: picture-let-through
+
+**Why.** The gate of sec 2182 looked for what is known to be bad, and a second reading went round it
+twice: a marker with no length (`FF 01`) before each scan hid every scan of a JPEG, and an
+empty chunk before a PNG's header kept what its picture packs from being counted. 290 KB held a window
+for ten seconds. The same gate called 9 of 20 honest motion photographs damaged, by looking for a JPEG's
+end from the back, where a phone puts a film.
+
+**So the gate reads a picture as its decoder does and gives on what it knows**, `fzn_picture_sift` in
+`gui/picture_plain.h`, and what is measured is the bytes that are given on, not the ones that came.
+
+- **A PNG**: its header first; then the ten chunks that say how it looks, once each, before the picture;
+  the picture in one run; its end. A file is given on without anything else it holds. A call's tile
+  that holds anything else, or a byte after its end, is refused.
+- **A JPEG**: walked by its markers from the front to the first end. Tables, a frame of the five kinds that
+  are read, scans, and what programs write beside them. Bytes that libjpeg steps over are left out of what
+  is given on. A marker of no such kind ends the picture there: drawn so far, and said not to be whole.
+- **A GIF**: its packing counted code by code, as a reader makes up to 4096 pixels of each and goes on past the
+  last row. A code it has not made yet, from which Qt's reader goes on all the same, ends the picture.
+- **A WebP** is as long as it says, and its picture no more than its size.
+- Whatever else a file's first bytes name goes to no reader. On the photo page, and for a file somebody
+  chooses for its code or a sticker, TIFF, BMP, HEIC and AVIF do where Qt has a reader; a drawing (SVG) never.
+
+**A fuzzer looks for the next one**, `gui/test/picture_load_test.cpp`: pictures taken apart by their own
+format and put together otherwise, up to 2 MB, and the processor time of `fzn_picture_read`, or of a
+call's two decoders, is what is judged. It knows nothing of what is wrong, only what a picture of that size may
+take. It found the GIF's in its first minute: the gate stopped counting at a code that is not one,
+and Qt did not stop. In ten more it found that libjpeg walks a list for each part written beside the
+picture: 20000 empty comments are two seconds, and 24 MB of them would be hours. So 256 are given on
+and the rest left out. Three seconds of it are in the suite, the same each time;
+`picture_load_test SECONDS FILE...` with `FZN_FUZZ_SEED` and `FZN_FUZZ_OUT` is the long run.
+
+**What a phone writes is shown.** A screenshot rolled down a page (1080 by 26400) and a panorama 22000
+wide were refused for their longest side, 20000: that is now the 65535 a JPEG can have, and what is held
+is judged by its pixels. PNGs of 16 bits a colour count twice, and are said to be too large where
+they were called damaged. A JPEG may have 2.5 thousand million pixels gone over: 200 million in twelve
+scans, 1.8 s on the NAS; the photo page has the same bound, where it had none. HEIC and AVIF are said to be
+what they are, by their name before they are fetched, or by their first bytes whatever they are called:
+no reader of them is in Qt itself.
+
+**A large one is decoded beside the window** (`fzn_picture_job`): one of more than 4 million pixels gone
+over, or 512 KB, goes to the program's pool of threads; a smaller one is drawn at once, some
+milliseconds, so a list does not flicker. Another one chosen lets the first go: it is decoded to its end
+and nobody told. A moving picture of more than 4 million pixels stays still and says so: each of its
+frames is made on the window's thread, a tenth of a second and more of it.
+
+**Rejected.** A decoder in a process of its own, which would bound whatever comes: a phone has no such thing
+to start, and each picture would cost its start. Refusing every file that holds a chunk or marker off the
+list: programs write such, and a person would be told that a good photograph is not one.
+
+**Left:** a photograph that is sent is not made smaller where a side is over 20000, as a rolled screenshot would be a thread. Whether one is whole
+is looked at on the window's thread when it is sent, some milliseconds.

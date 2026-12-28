@@ -300,7 +300,7 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
  * root's digit, 4 to 9. */
 static QHash<char, QByteArray> pix_bytes;
 static unsigned ola_fade;
-static const char *const pix_names[] = { "too.png", "wide.jpg", "cut.jpg", "moving.gif", "half.png", "huge.png" };
+static const char *pix_names[] = { "too.png", "wide.jpg", "cut.jpg", "moving.gif", "half.png", "huge.png" };
 #define PIX_HUGE 30000000ll
 
 static QByteArray pix_root(char c) { return QByteArray(64, c); }
@@ -3677,6 +3677,39 @@ int main(int argc, char **argv)
 		if (save)
 			QApplication::sendEvent(save, &escape);
 		CHECK(!f.picture_shown(), "Escape on Save did not close the picture");
+
+		/* WHAT A PHONE WRITES, sec 2196: its own kinds said for what they are,
+		 * by the name or by the bytes; a screenshot rolled down a long page
+		 * drawn, and one of twenty-four million pixels in steps, which takes
+		 * a second, with the window going on meanwhile. */
+		{
+			const char *const were[] = { pix_names[0], pix_names[1] };
+			const QHash<char, QByteArray> bytes_were = pix_bytes;
+			const QByteArray heic = QByteArray("\0\0\0\x18" "ftypheic", 12) + QByteArray(100, '\0');
+			QImage page(1080, 26400, QImage::Format_RGB32), large(6000, 4000, QImage::Format_RGB32);
+
+			page.fill(QColor(240, 240, 240));
+			large.fill(Qt::blue);
+			pix_names[0] = "IMG_1.HEIC";
+			pix_names[1] = "named.jpg";
+			pix_bytes['4'] = pix_bytes['5'] = heic;
+			pix_bytes['6'] = fzn_test_saved(page, "PNG");
+			pix_bytes['8'] = fzn_test_saved(large, "JPG", true);
+			fzn_conversation_view phone(node, nullptr);
+			phone.resize(320, 300);
+			phone.show();
+			CHECK(phone.open("quinn") && pictures_until([&phone]() { return phone.pictured(2) && phone.pictured(4)
+			                                                                  && phone.lines().value(1).contains("HEIC or AVIF"); }),
+			      "a tall screenshot, or a large picture, was never drawn, or a HEIC not said to be one");
+			CHECK(phone.lines().value(0).contains("HEIC or AVIF") && !phone.lines().value(0).contains("damaged")
+			              && !phone.lines().value(2).contains("Too large"),
+			      "a HEIC by its name was not said to be one, or a tall screenshot too large");
+			CHECK(phone.show_picture(4) && !phone.picture_shown() && pictures_until([&phone]() { return phone.picture_shown(); }),
+			      "a large picture was decoded before its window went on, or never shown");
+			pix_names[0] = were[0];
+			pix_names[1] = were[1];
+			pix_bytes = bytes_were;
+		}
 
 		/* SCROLLED UP, a reader stays where they are as pictures land. */
 		fzn_conversation_view up(node, nullptr);

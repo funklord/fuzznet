@@ -5750,8 +5750,8 @@ SABOTAGES = [
 	(
 		"picture-decoder-unchosen",
 		"gui/picture_load.h",
-		"\tif (!format)\n\t\treturn got;\n",
-		"\tif (!format)\n\t\tformat = \"bmp\";\n",
+		"\t\tgot.said = fzn_picture_phones(bytes) ? FZN_PICTURE_PHONES : FZN_PICTURE_NONE;\n\t\treturn got;\n",
+		"\t\tformat = \"bmp\";\n\t\tother = \"bmp\";\n",
 		"bytes that are no picture by their first few go to a decoder all the same -- sec 1767",
 	),
 	(
@@ -5792,8 +5792,8 @@ SABOTAGES = [
 	(
 		"picture-too-large-unsaid",
 		"gui/picture_load.h",
-		"\tif ((huge && !scales) || slow) {\n\t\tgot.said = FZN_PICTURE_TOO_LARGE;\n",
-		"\tif ((huge && !scales) || slow) {\n\t\tgot.said = FZN_PICTURE_NONE;\n",
+		"|| work > FZN_PICTURE_SCANNED_MAX) {\n\t\tgot.said = FZN_PICTURE_TOO_LARGE;\n",
+		"|| work > FZN_PICTURE_SCANNED_MAX) {\n\t\tgot.said = FZN_PICTURE_NONE;\n",
 		"a picture of more pixels than Qt holds is a bare file, with no word -- sec 1999",
 	),
 	(
@@ -5806,7 +5806,7 @@ SABOTAGES = [
 	(
 		"picture-damaged-unsaid",
 		"gui/picture_load.h",
-		"\tgot.said = fzn_picture_ends(bytes, format) ? FZN_PICTURE_WELL : FZN_PICTURE_DAMAGED;\n",
+		"\tgot.said = sifted.whole ? FZN_PICTURE_WELL : FZN_PICTURE_DAMAGED;\n",
 		"\tgot.said = FZN_PICTURE_WELL;\n",
 		"a JPEG cut half way is drawn over grey, and nothing says it is damaged -- sec 1999",
 	),
@@ -7535,9 +7535,9 @@ SABOTAGES = [
 	),
 	(
 		"photo-view-orientation-ignored",
-		"gui/photo_view.cpp",
-		"\tQImageReader reader(&buf);\n\treader.setAutoTransform(true);\n",
-		"\tQImageReader reader(&buf);\n\treader.setAutoTransform(false);\n",
+		"gui/picture_load.h",
+		"\treader.setAutoTransform(true);\n",
+		"\treader.setAutoTransform(false);\n",
 		"a photograph shown as its camera turned it -- sec 1450",
 	),
 	(
@@ -34887,8 +34887,8 @@ SABOTAGES = [
 	(
 		"screen-tile-with-more",
 		"gui/picture_plain.h",
-		"|| !fzn_png_named(p + at + 4, FZN_PNG_PICTURE))\n",
-		")\n",
+		"(use == FZN_SIFT_CALL && (other || !out.whole || end != len))",
+		"(use == FZN_SIFT_CALL && !out.whole)",
 		"8 KB of a peer's unpack to 8 MB beside a tile, and hold the window half a second; call_screen_test -- sec 2182",
 	),
 	(
@@ -34908,7 +34908,7 @@ SABOTAGES = [
 	(
 		"screen-tile-says-more",
 		"gui/call_screen.cpp",
-		"QByteArray out = fzn_png_kept(saved(few.isNull() ? whole : few, \"PNG\", 50), FZN_PNG_PICTURE);",
+		"QByteArray out = fzn_png_sift(saved(few.isNull() ? whole : few, \"PNG\", 50), FZN_SIFT_OURS).bytes;",
 		"QByteArray out = saved(few.isNull() ? whole : few, \"PNG\", 50);",
 		"a tile made here is refused at the other end for what Qt writes beside it; call_screen_test -- sec 2182",
 	),
@@ -34950,15 +34950,93 @@ SABOTAGES = [
 	(
 		"picture-texts-unpacked",
 		"gui/picture_plain.h",
-		"return fzn_png_within(p, len) ? fzn_png_kept(bytes, FZN_PNG_DRAWN) : QByteArray();",
-		"return fzn_png_within(p, len) ? bytes : QByteArray();",
+		"\t\tif (!keep) {\n",
+		"\t\tif (use != FZN_SIFT_FILE && !keep) {\n",
 		"a photograph sent holds the window while a thousand texts are unpacked; conversation_view_test -- sec 2182",
+	),	(
+		"picture-marker-no-length",
+		"gui/picture_plain.h",
+		" || p[at + 1] == 0xffu || p[at + 1] == 1u\n",
+		" || p[at + 1] == 0xffu\n",
+		"a marker with no length ends what is looked at, and a photograph with one is said to be damaged; picture_load_test -- sec 2196",
 	),
+	(
+		"picture-unknown-marker",
+		"gui/picture_plain.h",
+		"!(code == 0xccu && !call)) {\n\t\t\tbreak;\n",
+		"!(code == 0xccu && !call)) {\n\t\t\t(void)known;\n",
+		"a part of a JPEG that no list has goes to its reader; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-parts-without-end",
+		"gui/picture_plain.h",
+		"++besides > FZN_PICTURE_BESIDE_MAX",
+		"false",
+		"a hundred thousand empty comments hold the reader of a photograph for a minute; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-film-behind-damaged",
+		"gui/picture_plain.h",
+		"\t\t\tout.whole = out.scans > 0;\n",
+		"\t\t\tout.whole = out.scans > 0 && at + 2u == len;\n",
+		"a phone's moving photograph is said to be damaged; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-gif-packs-more",
+		"gui/picture_plain.h",
+		"\t\t\t\tif (made > most)\n\t\t\t\t\treturn FZN_GIF_HEAVY;\n",
+		"",
+		"two megabytes of a GIF unpack for a minute, past its last row; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-gif-code-beyond",
+		"gui/picture_plain.h",
+		"code > next || code == 4096) {",
+		"code == 4096) {",
+		"a GIF is read on from a code it has not made, as its reader does, which makes what it will; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-on-the-window",
+		"gui/picture_load.h",
+		"fzn_picture_read(bytes, box, FZN_PICTURE_AT_ONCE, own)",
+		"fzn_picture_read(bytes, box, 0, own)",
+		"the window stands still for the second a large picture takes; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-sixteen-bits",
+		"gui/picture_load.h",
+		" == 16 ? 8u : 4u;",
+		" == 16 ? 4u : 4u;",
+		"a whole picture of 16 bits a colour is said to be damaged; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-phones-unsaid",
+		"gui/picture_load.h",
+		"\t\tgot.said = fzn_picture_phones(bytes) ? FZN_PICTURE_PHONES : FZN_PICTURE_NONE;\n",
+		"\t\tgot.said = FZN_PICTURE_NONE;\n",
+		"a phone's HEIC is a bare file, with no word; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-plays-though-large",
+		"gui/picture_load.h",
+		"got.moves && pixels > FZN_PICTURE_PLAYS_MAX;",
+		"got.moves && 0;",
+		"each frame of a large moving picture holds the window; picture_load_test -- sec 2196",
+	),
+	(
+		"picture-chosen-any-reader",
+		"gui/pair_view.cpp",
+		"fzn_picture_chosen(path, QSize(4096, 4096))",
+		"QImage(path)",
+		"a picture chosen for its code goes to any of Qt's readers; devices_view_test -- sec 2196",
+	),
+
+
 	(
 		"sticker-texts-each-frame",
 		"gui/sticker_render.cpp",
-		"memcmp(type, \"acTL\", 4) != 0 && fzn_png_named(type, FZN_PNG_DRAWN)",
-		"memcmp(type, \"acTL\", 4) != 0",
+		"\tpng = fzn_png_sift(png, FZN_SIFT_FILE).bytes;\n",
+		"",
 		"a moving sticker's texts are unpacked for each frame; sticker_picker_view_test -- sec 2182",
 	),
 	(

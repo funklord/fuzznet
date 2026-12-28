@@ -5617,6 +5617,12 @@ void fzn_conversation_view::draw_pictures()
 		const QString name = QString::fromUtf8(ref.mid(72));
 		const bool voice = fzn_voice_named(name) >= 0;
 
+		/* A PHONE'S OWN KIND, sec 2196: said for what it is, here or not, and not
+		 * fetched for a picture that cannot be drawn. */
+		if (ref.size() > 72 && fzn_picture_phones_named(name)) {
+			say_picture(item, fzn_picture_words(FZN_PICTURE_PHONES, false));
+			continue;
+		}
 		if (ref.size() <= 72 || item->data(ROLE_PICTURE).isValid() || (!voice && !fzn_picture_named(name))
 		    || m_pictures->here.contains(root))
 			continue;
@@ -5685,7 +5691,7 @@ void fzn_conversation_view::next_picture()
 
 	(void)m_pictures->reading.start(m_rpc, root, QSize(PICTURE_PX, PICTURE_PX) * dpr, [this, root, dpr](const fzn_picture_got &got) {
 		QPixmap pm = got.image.isNull() ? QPixmap() : QPixmap::fromImage(got.image);
-		const QString words = fzn_picture_words(got.said, got.moves);
+		const QString words = fzn_picture_words(got.said, got.moves, got.still);
 
 		pm.setDevicePixelRatio(dpr);
 		m_pictures->drawn.insert(root, pm);
@@ -5733,7 +5739,7 @@ bool fzn_conversation_view::show_picture(int row)
 		}
 		m_pictures->shown = got.image;
 		/* WHAT IS WRONG WITH IT is said over it too; that it moves, it does. */
-		const QString words = got.said == FZN_PICTURE_WELL ? QString() : fzn_picture_words(got.said, got.moves);
+		const QString words = got.said == FZN_PICTURE_WELL && !got.still ? QString() : fzn_picture_words(got.said, got.moves, got.still);
 		m_large_name->setText(words.isEmpty() ? m_pictures->name : tr("%1. %2").arg(m_pictures->name, words));
 		m_large->setAccessibleName(tr("%1, shown large: press to close").arg(m_pictures->name));
 		/* A MOVING ONE PLAYS, sec 1999, from its bytes, through the same four

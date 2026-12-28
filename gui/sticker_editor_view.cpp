@@ -7,6 +7,7 @@
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "phone_layout.h"
+#include "picture_load.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "staged_file.h"
@@ -951,7 +952,7 @@ void fzn_sticker_editor_view::refresh_text_canvas()
 	        r && !m_folder.isEmpty() ? QDir(m_folder).filePath(QString::fromUtf8(r->path, (int)r->path_len)) : QString();
 	if (path != m_canvas_art_path) {
 		m_canvas_art_path = path;
-		QImage art = path.isEmpty() ? QImage() : QImage(path);
+		QImage art = path.isEmpty() ? QImage() : fzn_picture_chosen(path, QSize(4096, 4096));
 		if (!art.isNull() && r->width && r->height && art.size() != QSize(r->width, r->height))
 			art = art.scaled(r->width, r->height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 		m_text_canvas->set_art(art.convertToFormat(QImage::Format_ARGB32));

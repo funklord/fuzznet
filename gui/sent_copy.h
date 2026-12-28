@@ -40,6 +40,9 @@ extern "C" {
  * so a terminal and this window send a photograph one way. */
 #include "../term/sent_smaller.h"
 #define FZN_SENT_SPANS 64u
+/* LONGER THAN THIS it is sent as it is: a screenshot rolled down a long page would
+ * be a thread at FZN_SENT_SIDE. */
+#define FZN_SENT_WAS_MAX 20000
 
 struct fzn_sent_copy {
 	QString from;  /* the file, where this process reads it */
@@ -64,7 +67,7 @@ static inline bool fzn_sent_smaller(fzn_sent_copy *c, const QByteArray &head)
 	reader.setAutoTransform(true);
 	const QSize size = reader.size();
 	if (!size.isValid() || (reader.supportsAnimation() && reader.imageCount() > 1)
-	    || size.width() > FZN_PICTURE_SIDE_MAX || size.height() > FZN_PICTURE_SIDE_MAX)
+	    || size.width() > FZN_SENT_WAS_MAX || size.height() > FZN_SENT_WAS_MAX)
 		return false;
 	const bool large = qMax(size.width(), size.height()) > FZN_SENT_SIDE;
 	if (!large && !(jpeg && QFile(c->from).size() > FZN_SENT_BYTES))

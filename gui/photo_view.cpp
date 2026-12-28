@@ -5,7 +5,7 @@
 #include "count_words.h"
 #include "answer_near.h"
 #include "phone_layout.h"
-#include "picture_plain.h"
+#include "picture_load.h"
 #include "plain_label.h"
 #include "clock_words.h"
 #include <qtkit/qtkit_sheet.h>
@@ -70,10 +70,8 @@ extern "C" {
 #define THUMB_DECODE_MAX (16u * 1024u * 1024u)
 
 /* THE MOST A PHOTOGRAPH SHOWN MAY BE: its bytes read whole, a camera's
- * largest raw JPEG well within it; and its canvas as its header says it,
- * so a small file naming an enormous one is not decoded (sec 1446's lesson). */
+ * largest JPEG well within it. */
 #define PHOTO_BYTES_MAX (64u * 1024u * 1024u)
-#define PHOTO_SIDE_MAX 20000
 /* A CAMERA'S OWN SMALL PICTURE: 160 pixels as a rule, some twice that. */
 #define THUMB_CAMERA_MAX 640
 /* The preview's side. */
@@ -104,7 +102,7 @@ static QString place_words(int32_t lat_e7, int32_t lon_e7)
 }
 
 fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_drawing(new fzn_picture_job), m_thumbing(new fzn_picture_job)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, as every view is (sec 1580). */
 	fzn_phone_layout_watch(this);
@@ -225,7 +223,12 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_answer_near(this, m_status);
 }
 
-fzn_photo_view::~fzn_photo_view() { delete m_rpc; }
+fzn_photo_view::~fzn_photo_view()
+{
+	delete m_drawing;
+	delete m_thumbing;
+	delete m_rpc;
+}
 
 /* ---- when it was taken, adjusted, sec 1718 ---------------------------------------- */
 
@@ -484,23 +487,12 @@ void fzn_photo_view::apply_filter()
 /* THE CHOSEN PHOTOGRAPH READ AND SHOWN: its bytes through the play slices,
  * its size from its header before it is decoded, decoded at the preview's
  * size and turned as it says. */
-/* A PHOTOGRAPH'S BYTES as they may be unpacked, sec 2182: none for a drawing,
- * which says how much work it is, and which no camera makes. */
-static QByteArray photo_bytes(const QByteArray &bytes)
-{
-	QByteArray plain = fzn_picture_plain(bytes);
-	QBuffer buf(&plain);
-
-	buf.open(QIODevice::ReadOnly);
-	const QByteArray format = QImageReader::imageFormat(&buf);
-	return format.startsWith("svg") || format == "pdf" ? QByteArray() : plain;
-}
-
 void fzn_photo_view::show_chosen()
 {
 	QTreeWidgetItem *it = chosen();
 	const bool photo = it && it->parent();
 
+	m_drawing->cancel();
 	m_shown = QImage();
 	m_picture->clear();
 	m_fetch->setEnabled(photo && !it->data(0, ROLE_HERE).toBool());
@@ -546,22 +538,23 @@ void fzn_photo_view::show_chosen()
 			break;
 	}
 	free(slice);
-	bytes = photo_bytes(bytes);
-	QBuffer buf(&bytes);
-	buf.open(QIODevice::ReadOnly);
-	QImageReader reader(&buf);
-	reader.setAutoTransform(true);
-	const QSize size = reader.size();
-	if (!size.isValid() || size.width() > PHOTO_SIDE_MAX || size.height() > PHOTO_SIDE_MAX) {
-		m_status->setText(tr("This photograph could not be shown."));
-		return;
-	}
-	reader.setScaledSize(size.scaled(PREVIEW_SIDE, PREVIEW_SIDE, Qt::KeepAspectRatio));
-	if (!reader.read(&m_shown)) {
-		m_status->setText(tr("This photograph could not be shown."));
-		return;
-	}
-	m_picture->setPixmap(QPixmap::fromImage(m_shown));
+	/* A LARGE ONE ON A THREAD OF ITS OWN, sec 2196, and shown when it is done if
+	 * it is still the one chosen: another choice lets it go. */
+	(void)m_drawing->start(bytes, QSize(PREVIEW_SIDE, PREVIEW_SIDE), true, [this](const fzn_picture_got &got) {
+		m_shown = got.image;
+		if (!m_shown.isNull())
+			m_picture->setPixmap(QPixmap::fromImage(m_shown));
+		if (m_status->text() == tr("Reading it..."))
+			m_status->clear();
+		if (got.said == FZN_PICTURE_TOO_LARGE)
+			m_status->setText(tr("This photograph is too large to show."));
+		else if (got.said == FZN_PICTURE_PHONES || (got.said == FZN_PICTURE_DAMAGED && !m_shown.isNull()))
+			m_status->setText(fzn_picture_words(got.said, false));
+		else if (m_shown.isNull())
+			m_status->setText(tr("This photograph could not be shown."));
+	});
+	if (m_drawing->running())
+		m_status->setText(tr("Reading it..."));
 }
 
 /* THE CAMERA'S OWN SMALL PICTURE, null where it says it is a large one: a few
@@ -596,6 +589,21 @@ static QImage turned(const QImage &img, int orientation)
 	return mirror ? out.mirrored(true, false) : out;
 }
 
+/* `img` ON EACH LINE of the photograph `root`, turned as its camera said where it
+ * is not already. */
+void fzn_photo_view::set_thumbnail(const QByteArray &root, const QImage &img, bool turn)
+{
+	for (int m = 0; m < m_tree->topLevelItemCount(); m++)
+		for (int i = 0; i < m_tree->topLevelItem(m)->childCount(); i++) {
+			QTreeWidgetItem *p = m_tree->topLevelItem(m)->child(i);
+
+			if (p->data(0, ROLE_ROOT).toByteArray() == root)
+				p->setIcon(0, QIcon(QPixmap::fromImage(turned(img, turn ? p->data(0, ROLE_TURN).toInt() : 1)
+				                                               .scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio,
+				                                                       Qt::SmoothTransformation))));
+		}
+}
+
 int fzn_photo_view::read_thumbnails(int n)
 {
 	int read = 0;
@@ -603,7 +611,7 @@ int fzn_photo_view::read_thumbnails(int n)
 
 	if (!slice)
 		return 0;
-	while (read < n && !m_thumbs_wanted.isEmpty()) {
+	while (read < n && !m_thumbs_wanted.isEmpty() && !m_thumbing->running()) {
 		const QByteArray root = m_thumbs_wanted.takeFirst();
 		QByteArray head;
 		uint64_t at = 0;
@@ -623,7 +631,6 @@ int fzn_photo_view::read_thumbnails(int n)
 		read++;
 		size_t off = 0, len = 0;
 		QImage img;
-		bool turned_already = false;
 		if (!fzn_media_exif_thumbnail((const uint8_t *)head.constData(), (size_t)head.size(), &off, &len)
 		    || (img = small_jpeg(head.mid((qsizetype)off, (qsizetype)len))).isNull()) {
 			/* NONE OF THE CAMERA'S: the rest read and the picture decoded
@@ -643,28 +650,17 @@ int fzn_photo_view::read_thumbnails(int n)
 			}
 			if (!complete || whole > THUMB_DECODE_MAX)
 				continue;
-			head = photo_bytes(head);
-			QBuffer buf(&head);
-			buf.open(QIODevice::ReadOnly);
-			QImageReader reader(&buf);
-			reader.setAutoTransform(true);
-			const QSize size = reader.size();
-			if (!size.isValid() || size.width() > PHOTO_SIDE_MAX || size.height() > PHOTO_SIDE_MAX)
-				continue;
-			reader.setScaledSize(size.scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio));
-			if (!reader.read(&img))
-				continue;
-			turned_already = true;
+			/* TURNED AS IT IS READ, and a large one on a thread of its own;
+			 * the next is read once it is done. */
+			(void)m_thumbing->start(head, QSize(THUMB_SIDE, THUMB_SIDE), true, [this, root](const fzn_picture_got &got) {
+				if (!got.image.isNull())
+					set_thumbnail(root, got.image, false);
+				if (!m_thumbs_wanted.isEmpty())
+					m_thumb_timer->start();
+			});
+			continue;
 		}
-		for (int m = 0; m < m_tree->topLevelItemCount(); m++)
-			for (int i = 0; i < m_tree->topLevelItem(m)->childCount(); i++) {
-				QTreeWidgetItem *p = m_tree->topLevelItem(m)->child(i);
-				if (p->data(0, ROLE_ROOT).toByteArray() == root)
-					p->setIcon(0, QIcon(QPixmap::fromImage(
-					                      turned(img, turned_already ? 1 : p->data(0, ROLE_TURN).toInt())
-					                              .scaled(THUMB_SIDE, THUMB_SIDE, Qt::KeepAspectRatio,
-					                                      Qt::SmoothTransformation))));
-			}
+		set_thumbnail(root, img, true);
 	}
 	free(slice);
 	return read;

@@ -77,7 +77,7 @@ QByteArray fzn_screen_tile_encode(const QImage &tile, size_t max)
 	const QImage from = tile.convertToFormat(QImage::Format_RGB32);
 	const QImage whole(from.constBits(), from.width(), from.height(), from.bytesPerLine(), QImage::Format_RGB32);
 	const QImage few = by_index(whole);
-	QByteArray out = fzn_png_kept(saved(few.isNull() ? whole : few, "PNG", 50), FZN_PNG_PICTURE);
+	QByteArray out = fzn_png_sift(saved(few.isNull() ? whole : few, "PNG", 50), FZN_SIFT_OURS).bytes;
 
 	if (!out.isEmpty() && (size_t)out.size() <= max)
 		return out;

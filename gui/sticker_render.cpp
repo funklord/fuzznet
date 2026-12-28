@@ -237,10 +237,9 @@ static bool apng_read(const uint8_t *b, size_t len, apng &a) {
 			a.frames.back().data.append((const char *)data + 4, (int)(n - 4));
 		} else if (!memcmp(type, "IEND", 4)) {
 			break;
-		} else if (!seen_idat && memcmp(type, "acTL", 4) != 0 && fzn_png_named(type, FZN_PNG_DRAWN)) {
-			/* A PALETTE, TRANSPARENCY, GAMMA ...: every frame's too. No
-			 * text or profile, which each frame would unpack again (sec
-			 * 2182). */
+		} else if (!seen_idat && memcmp(type, "acTL", 4) != 0) {
+			/* A PALETTE, TRANSPARENCY, GAMMA ...: every frame's too. A
+			 * text or profile goes no further than apng_part (sec 2182). */
 			put_chunk(a.shared, (const char *)type, data, n);
 		}
 		at += 12 + n;
@@ -271,10 +270,10 @@ static QImage apng_part(const apng &a, const apng_frame &f) {
 	png.append(a.shared);
 	put_chunk(png, "IDAT", (const uint8_t *)f.data.constData(), (size_t)f.data.size());
 	put_chunk(png, "IEND", nullptr, 0);
-	/* A FRAME THAT PACKS MORE than its picture is none. */
-	if (!fzn_png_within((const uint8_t *)png.constData(), (size_t)png.size()))
-		return QImage();
-	if (!part.loadFromData(png, "PNG"))
+	/* A FRAME THAT PACKS MORE than its picture is none, and what is
+	 * packed beside it is not unpacked again for each. */
+	png = fzn_png_sift(png, FZN_SIFT_FILE).bytes;
+	if (png.isEmpty() || !part.loadFromData(png, "PNG"))
 		return QImage();
 	return part;
 }
@@ -660,7 +659,13 @@ fzn_sticker_art_info fzn_sticker_inspect_art(const QString &path)
 		return info;
 #endif
 	} else {
-		QImageReader reader(path);
+		/* AS IT WOULD BE DRAWN, sec 2196: a sticker taken from elsewhere is
+		 * whoever's made it. */
+		QFile f(path);
+		QByteArray all = f.open(QIODevice::ReadOnly) && f.size() <= 24 * 1024 * 1024 ? f.readAll() : QByteArray();
+		all = fzn_picture_plain(all);
+		QBuffer buf(&all);
+		QImageReader reader(&buf, info.format == FZN_STICKER_WEBP ? "webp" : "png");
 		const QSize size = reader.size();
 		if (size.isValid() && size.width() > 0 && size.height() > 0) {
 			info.width = size.width();

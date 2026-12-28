@@ -1652,7 +1652,7 @@ GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp gui/test/kept_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
-            gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp \
+            gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp gui/test/picture_load_test.cpp \
             gui/test/share_view_test.cpp \
             gui/test/call_bar_test.cpp gui/test/ring_here_test.cpp gui/test/clock_notice_test.cpp gui/test/new_group_view_test.cpp \
             gui/test/group_view_test.cpp \
@@ -1838,6 +1838,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/call_video_test \
               $(BUILD_DIR)/gui/test/screen_feed_test \
               $(BUILD_DIR)/gui/test/call_screen_test \
+              $(BUILD_DIR)/gui/test/picture_load_test \
               $(BUILD_DIR)/gui/test/call_bar_test \
               $(BUILD_DIR)/gui/test/ring_here_test \
               $(BUILD_DIR)/gui/test/clock_notice_test \
@@ -4823,6 +4824,12 @@ $(BUILD_DIR)/gui/test/call_screen_test: $(BUILD_DIR)/gui/test/call_screen_test.o
                                      $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
+# A picture from somebody else, and changed at random (sec 2196).
+$(BUILD_DIR)/gui/test/picture_load_test: $(BUILD_DIR)/gui/test/picture_load_test.o \
+                                      $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/call_screen.o \
+                                      $(BUILD_DIR)/gui/screen_feed.o $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # This device looked for by another of its person's (sec 2183).
 $(BUILD_DIR)/gui/test/ring_here_test: $(BUILD_DIR)/gui/test/ring_here_test.o $(BUILD_DIR)/gui/ring_here.o \
                                    $(RPC_LINK_OBJS) $(QTKIT_OBJS)

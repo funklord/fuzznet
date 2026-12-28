@@ -16,6 +16,7 @@
  */
 
 #include "../photo_view.h"
+#include "packed_picture.h"
 #include "find_keys.h"
 #include "shot.h"
 #include "../keep_place.h"
@@ -439,6 +440,37 @@ int main(int argc, char **argv)
 		v.set_find("");
 		v.hide();
 	}
+	/* A LARGE ONE BESIDE THE WINDOW, sec 2196, and what is a phone's own kind, or
+	 * not whole, said for what it is. */
+	{
+		const QByteArray was = jpeg;
+		const auto shown = [&v](const QByteArray &as) {
+			QElapsedTimer t;
+
+			jpeg = as;
+			v.select(0);
+			v.select(5);
+			const bool at_once = v.status() != "Reading it...";
+			for (t.start(); v.status() == "Reading it..." && t.elapsed() < 60000;)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+			return at_once;
+		};
+		QImage large(6000, 4000, QImage::Format_RGB32), tall(1080, 26400, QImage::Format_RGB32);
+
+		large.fill(Qt::blue);
+		tall.fill(Qt::white);
+		const QByteArray large_whole = fzn_test_saved(large, "JPG", true);
+		CHECK(!shown(large_whole) && v.shown_picture().width() > 100 && v.status().isEmpty(),
+		      "a photograph of 24 million pixels was decoded on the window's thread, or not shown");
+		(void)shown(fzn_test_saved(tall, "PNG"));
+		CHECK(v.shown_picture().height() > 100 && v.status().isEmpty(), "a tall screenshot was not shown");
+		(void)shown(large_whole.left(large_whole.size() / 2));
+		CHECK(v.status().contains("damaged"), "a photograph cut short was not said to be damaged");
+		(void)shown(QByteArray("\0\0\0\x18" "ftypheic", 12) + QByteArray(100, '\0'));
+		CHECK(v.shown_picture().isNull() && v.status().contains("HEIC"), "a HEIC was not said to be one");
+		jpeg = was;
+	}
+
 	silent = 1;
 	CHECK(!v.refresh() && v.rows().size() == 11, "a node that does not answer cleared the photographs");
 

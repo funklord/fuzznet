@@ -330,6 +330,10 @@ int main(int argc, char **argv)
 		last[0] = '\0';
 		CHECK(!v.scan_file(without) && !last[0] && v.pair()->status() == "No code was found in that picture.",
 		      "a picture with no code was not said to have none");
+		/* ONE SOMEBODY SENT, sec 2196: another kind than a picture sent is,
+		 * whatever it is called, goes to none of the readers. */
+		CHECK(room.save(without, "PPM") && !v.scan_file(without) && v.pair()->status().contains("not a picture"),
+		      "a file of a kind nobody sends was read for its code");
 		CHECK(!v.scan_file(dir.filePath("absent.png")) && v.pair()->status().contains("not a picture"),
 		      "a missing file was not said to be no picture");
 	}
