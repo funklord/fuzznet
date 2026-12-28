@@ -19,7 +19,7 @@ static const char *const WORDS[FZN_RING_STATES] = {
 	[FZN_RING_SHOWN] = "shown",	 [FZN_RING_RINGS] = "rings",	   [FZN_RING_SILENT] = "silent",
 	[FZN_RING_ENDED] = "ended",	 [FZN_RING_OVER] = "over",	   [FZN_RING_STOPPED] = "stopped",
 	[FZN_RING_BUSY] = "busy",	 [FZN_RING_DENIED] = "denied",	   [FZN_RING_OLDER] = "older",
-	[FZN_RING_UNREACHED] = "unreached",
+	[FZN_RING_UNREACHED] = "unreached",  [FZN_RING_REFUSED] = "refused", [FZN_RING_BARRED] = "barred",
 };
 
 const char *fzn_ring_word(fzn_ring_state_t state)
@@ -65,6 +65,29 @@ static fzn_ring_here_t *here_of(const fzn_rings_here_t *r, const uint8_t who[FZN
 	return NULL;
 }
 
+/* ITS ROW, made where it has none: over, and naming no ring. NULL for no memory. */
+static fzn_ring_here_t *here_row(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN])
+{
+	fzn_ring_here_t *h = here_of(r, who);
+
+	if (h)
+		return h;
+	if (r->n == r->cap) {
+		const size_t cap = r->cap ? r->cap * 2u : 4u;
+		fzn_ring_here_t *more = realloc(r->rows, cap * sizeof(*more));
+
+		if (!more)
+			return NULL;
+		r->rows = more;
+		r->cap = cap;
+	}
+	h = &r->rows[r->n++];
+	memset(h, 0, sizeof(*h));
+	memcpy(h->who, who, FZN_RING_KEY_LEN);
+	h->ended = FZN_RING_OVER;
+	return h;
+}
+
 int fzn_ring_here_known(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id)
 {
 	const fzn_ring_here_t *h = here_of(r, who);
@@ -79,24 +102,14 @@ int fzn_ring_here_begin(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN]
 
 	if (h && strcmp(h->id, id) == 0)
 		return 0;
-	if (!h) {
-		if (r->n == r->cap) {
-			const size_t cap = r->cap ? r->cap * 2u : 4u;
-			fzn_ring_here_t *more = realloc(r->rows, cap * sizeof(*more));
-
-			if (!more)
-				return -1;
-			r->rows = more;
-			r->cap = cap;
-		}
-		h = &r->rows[r->n++];
-	}
+	if (!(h = here_row(r, who)))
+		return -1;
 	/* NOBODY HAS IT until a program says so of this one: what was said of a
 	 * ring before it is no news. One that sounds already for another goes on. */
-	memset(h, 0, sizeof(*h));
+	h->ended = FZN_RING_OVER;
 	if (!fzn_ring_here_live(r))
 		r->taken_ms = 0;
-	memcpy(h->who, who, FZN_RING_KEY_LEN);
+	h->ended = FZN_RING_NONE;
 	(void)snprintf(h->id, sizeof(h->id), "%s", id);
 	if (for_s > FZN_RING_FOR_S)
 		for_s = FZN_RING_FOR_S;
@@ -116,10 +129,21 @@ static int here_ended(fzn_ring_here_t *h, fzn_ring_state_t how)
 
 int fzn_ring_here_stop(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id, uint64_t now_ms)
 {
-	fzn_ring_here_t *h = here_of(r, who);
+	fzn_ring_here_t *h = here_row(r, who);
 
 	(void)fzn_ring_here_expire(r, now_ms);
+	/* A STOP THAT OVERTOOK ITS RING is remembered, or the ring, sent before it and heard after,
+	 * would go on with nobody left to end it from there. Never in place of one that lives. */
+	if (h && strcmp(h->id, id) != 0 && h->ended != FZN_RING_NONE) {
+		(void)snprintf(h->id, sizeof(h->id), "%s", id);
+		h->ended = FZN_RING_STOPPED;
+	}
 	return h && strcmp(h->id, id) == 0 && here_ended(h, FZN_RING_STOPPED);
+}
+
+static unsigned step_s(unsigned step)
+{
+	return step < 2u ? FZN_RING_REFUSE_1_S : step == 2u ? FZN_RING_REFUSE_2_S : FZN_RING_REFUSE_3_S;
 }
 
 size_t fzn_ring_here_end(fzn_rings_here_t *r, uint64_t now_ms)
@@ -127,9 +151,96 @@ size_t fzn_ring_here_end(fzn_rings_here_t *r, uint64_t now_ms)
 	size_t i, ended = 0;
 
 	(void)fzn_ring_here_expire(r, now_ms);
-	for (i = 0; i < r->n; i++)
-		ended += (size_t)here_ended(&r->rows[i], FZN_RING_ENDED);
+	for (i = 0; i < r->n; i++) {
+		fzn_ring_here_t *const h = &r->rows[i];
+
+		if (!here_ended(h, FZN_RING_ENDED))
+			continue;
+		ended++;
+		/* AGAIN SOON AFTER THE LAST, longer; one long after it is the first anew. */
+		if (h->step && now_ms >= h->forget_ms)
+			h->step = 0;
+		if (h->step < FZN_RING_REFUSE_STEPS)
+			h->step++;
+		h->refused_ms = now_ms + 1000u * (uint64_t)step_s(h->step);
+		h->forget_ms = h->refused_ms + 1000u * (uint64_t)FZN_RING_FORGET_S;
+		h->unsaved = 1;
+	}
 	return ended;
+}
+
+int fzn_ring_here_out(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms)
+{
+	fzn_ring_here_t *h = here_of(r, who);
+
+	(void)fzn_ring_here_expire(r, now_ms);
+	return h && here_ended(h, FZN_RING_DENIED);
+}
+
+int fzn_ring_here_bar(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms)
+{
+	fzn_ring_here_t *h = here_row(r, who);
+
+	if (!h)
+		return 0;
+	(void)fzn_ring_here_out(r, who, now_ms);
+	h->unsaved |= !h->barred;
+	h->barred = 1;
+	return 1;
+}
+
+void fzn_ring_here_allow(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN])
+{
+	fzn_ring_here_t *h = here_of(r, who);
+
+	if (!h)
+		return;
+	h->unsaved |= h->barred || h->step;
+	h->barred = 0;
+	h->step = 0;
+	h->refused_ms = 0;
+	h->forget_ms = 0;
+}
+
+fzn_ring_state_t fzn_ring_here_refused(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms,
+                                       unsigned *left_s)
+{
+	const fzn_ring_here_t *h = here_of(r, who);
+
+	*left_s = 0;
+	if (!h || (!h->barred && now_ms >= h->refused_ms))
+		return FZN_RING_NONE;
+	if (h->barred)
+		return FZN_RING_BARRED;
+	*left_s = left_of(h->refused_ms, now_ms);
+	return FZN_RING_REFUSED;
+}
+
+int fzn_ring_here_restore(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], unsigned step, int barred,
+                          uint64_t until_s, uint64_t wall_s, uint64_t now_ms)
+{
+	fzn_ring_here_t *h = here_row(r, who);
+
+	if (!h)
+		return 0;
+	h->barred = barred != 0;
+	h->step = 0;
+	if (!step || wall_s >= until_s + FZN_RING_FORGET_S)
+		return 1;
+	h->step = step < FZN_RING_REFUSE_STEPS ? step : FZN_RING_REFUSE_STEPS;
+	if (until_s > wall_s + step_s(h->step))
+		until_s = wall_s + step_s(h->step);
+	h->refused_ms = until_s > wall_s ? now_ms + 1000u * (until_s - wall_s) : 0u;
+	h->forget_ms = now_ms + 1000u * (until_s + FZN_RING_FORGET_S - wall_s);
+	return 1;
+}
+
+int fzn_ring_here_stored(const fzn_ring_here_t *h, uint64_t wall_s, uint64_t now_ms, uint64_t *until_s)
+{
+	const uint64_t forget_s = h->step ? wall_s + left_of(h->forget_ms, now_ms) : 0u;
+
+	*until_s = forget_s > FZN_RING_FORGET_S ? forget_s - FZN_RING_FORGET_S : 0u;
+	return h->barred || (h->step && now_ms < h->forget_ms);
 }
 
 size_t fzn_ring_here_take(fzn_rings_here_t *r, int sounds, uint64_t now_ms)
@@ -156,8 +267,11 @@ fzn_ring_state_t fzn_ring_here_state(const fzn_rings_here_t *r, const uint8_t wh
 	*left_s = 0;
 	if (!h || strcmp(h->id, id) != 0)
 		return FZN_RING_NONE;
-	if (h->ended != FZN_RING_NONE)
+	if (h->ended != FZN_RING_NONE) {
+		if (h->ended == FZN_RING_ENDED)
+			*left_s = left_of(h->refused_ms, now_ms);
 		return h->ended;
+	}
 	if (now_ms >= h->until_ms)
 		return h->taken ? FZN_RING_OVER : FZN_RING_SILENT;
 	*left_s = left_of(h->until_ms, now_ms);
@@ -299,7 +413,7 @@ void fzn_ring_leg_asked(fzn_ring_out_t *o, size_t i)
 	o->legs[i].waiting = 1;
 }
 
-void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, uint64_t now_ms)
+void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, unsigned left_s, uint64_t now_ms)
 {
 	fzn_ring_leg_t *l = &o->legs[i];
 
@@ -321,6 +435,7 @@ void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, uint6
 	}
 	l->silences = 0;
 	l->state = said;
+	l->again_ms = said == FZN_RING_ENDED && left_s ? now_ms + 1000u * (uint64_t)left_s : 0u;
 	if (!l->heard_ms && !fzn_ring_final(said))
 		l->heard_ms = now_ms ? now_ms : 1u;
 	l->next_ms = now_ms + (said == FZN_RING_TOLD                               ? TOLD_EVERY_MS
@@ -409,13 +524,14 @@ unsigned fzn_ring_out_left(const fzn_ring_out_t *o, uint64_t now_ms)
 	unsigned most = 0;
 	size_t i;
 
-	if (o->ended_ms)
-		return 0;
 	for (i = 0; i < o->n; i++) {
 		const fzn_ring_leg_t *l = &o->legs[i];
 		unsigned left = 0;
 
-		if (l->heard_ms && !fzn_ring_final(l->state))
+		/* OVER, NOTHING RINGS: what is left then is until it may be asked again. */
+		if (o->ended_ms)
+			left = o->state == FZN_RING_ENDED ? left_of(l->again_ms, now_ms) : 0u;
+		else if (l->heard_ms && !fzn_ring_final(l->state))
 			left = left_of(leg_until(l), now_ms);
 		if (left > most)
 			most = left;
@@ -482,9 +598,21 @@ size_t fzn_ring_ask_write(int what, const char *id, unsigned for_s, char *out, s
 	return n > 0 && (size_t)n < cap ? (size_t)n : 0u;
 }
 
-fzn_ring_state_t fzn_ring_answer_read(const uint8_t *answer, size_t len)
+fzn_ring_state_t fzn_ring_answer_read(const uint8_t *answer, size_t len, unsigned *left_s)
 {
 	const uint8_t *space = len ? memchr(answer, ' ', len) : NULL;
+	const fzn_ring_state_t said = space ? fzn_ring_of((const char *)answer, (size_t)(space - answer)) : FZN_RING_NONE;
+	size_t i;
 
-	return space ? fzn_ring_of((const char *)answer, (size_t)(space - answer)) : FZN_RING_NONE;
+	*left_s = 0;
+	/* WHAT IS LISTED THERE, and never an answer. */
+	if (said == FZN_RING_NONE || said == FZN_RING_REFUSED || said == FZN_RING_BARRED)
+		return FZN_RING_NONE;
+	for (i = (size_t)(space - answer) + 1u; i < len && answer[i] >= '0' && answer[i] <= '9'; i++) {
+		*left_s = *left_s * 10u + (unsigned)(answer[i] - '0');
+		/* NONE IS LONGER THAN THE LONGEST REFUSAL, whatever a device says. */
+		if (*left_s > FZN_RING_REFUSE_3_S)
+			*left_s = FZN_RING_REFUSE_3_S;
+	}
+	return said;
 }

@@ -39,6 +39,13 @@ inline QString fzn_ring_words(const fzn_rpc_ring_t &r)
 		break;
 	case FZN_RPC_RING_ENDED:
 		said = QObject::tr("Somebody ended it at the device.");
+		/* ROUGHLY, for the reason above: until when it is refused there (sec 2194). */
+		if (r.left_s > 3600u)
+			said = QObject::tr("Somebody ended it at the device. It rings for this one again within a day.");
+		else if (r.left_s > 600u)
+			said = QObject::tr("Somebody ended it at the device. It rings for this one again within an hour.");
+		else if (r.left_s)
+			said = QObject::tr("Somebody ended it at the device. It rings for this one again in some minutes.");
 		break;
 	case FZN_RPC_RING_OVER:
 		said = QObject::tr("It rang for two minutes, and nobody ended it there.");

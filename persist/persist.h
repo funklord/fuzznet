@@ -482,13 +482,17 @@ typedef enum fzn_persist_slot {
 	 * lost, a line let go here may be given back by a host that has not heard.
 	 * `messages/messages.h` keeps it. sec 2158. */
 	FZN_PERSIST_MESSAGE_LETGO = 83u,
+	/* Per device of this user's, keyed by its key: one this host rings for no
+	 * more, having been ended by hand or barred (`node/ring.h`). STORE: lost, it
+	 * may make this device ring again. Kept by fuzznetd. sec 2194. */
+	FZN_PERSIST_RING_REFUSED = 84u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 84u
+#define FZN_PERSIST_SLOT_END 85u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

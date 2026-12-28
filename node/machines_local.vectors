@@ -33,8 +33,10 @@ message log_row          1F 9B 00 05 FB 0B 8B 2A 2C 00 49 04 6E 6F 64 65 00 00 0
 
 # A device made to ring, sec 2183: op 156 (0x9C) on.
 message rings            1F 9C
-message ring_row         1F 9D 00 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 04 00 71 01 01 23 5C C8 40 0A C6 11 80 00 00 00 00 65 53 F1 00 05 70 68 6F 6E 65
+message ring_row         1F 9D 00 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 04 00 00 00 71 01 01 23 5C C8 40 0A C6 11 80 00 00 00 00 65 53 F1 00 05 70 68 6F 6E 65
 message ring_start       1F 9E AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message ring_stop        1F 9F AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message ring_end         1F A0
 message ring_take        1F A1 01
+message ring_bar         1F A2 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message ring_allow       1F A3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB

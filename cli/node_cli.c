@@ -567,6 +567,10 @@ static const char *const usage_pieces[] = {
 	      "                              (on the device that rings: ended; or said by a\n"
 	      "                              program that plays a sound for `event ring`, or only\n"
 	      "                              shows it, every five seconds while it does)\n"
+	      "  host-ring-here --value barred|allowed --host MACHINE\n"
+	      "                              (that one makes this device ring no more, or may\n"
+	      "                              again; one ended by hand is refused ten minutes,\n"
+	      "                              an hour if soon asked again, then a day)\n"
 	      "  host-invite                 (a code a new device joins by, for ten minutes;\n"
 	      "                              this node needs its address set)\n"
 	      "  host-invite-confirm --value on|off  (whether a device waits for a word here)\n"
@@ -8671,11 +8675,14 @@ static void ring_say(const fzn_rpc_ring_t *r) {
 		"refused: that device does not let this one make it ring",
 		"it runs an older fuzznet, which cannot be made to ring: update it first",
 		"not reached in five minutes, and asked no more: it may be off, or without a network",
+		"refused, having been ended here by hand",
+		"refused until --value allowed lets it again",
 	};
 	const int known = r->state > 0 && r->state < (int)(sizeof SAID / sizeof SAID[0]);
-	printf("%.16s%s%s%s: %s", r->key, r->name[0] ? " " : "", r->name, r->here ? ", which makes this device ring" : "",
+	printf("%.16s%s%s%s: %s", r->key, r->name[0] ? " " : "", r->name, !r->here ? "" : r->state < FZN_RPC_RING_REFUSED ? ", which makes this device ring" : ", which made this device ring",
 	       known ? SAID[r->state] : "how it stands is not known to this program");
-	if (r->left_s) printf(", for %u s more", r->left_s);
+	if (r->left_s && r->state == FZN_RPC_RING_ENDED) printf(", and it rings for none asked from here for %u s", r->left_s);
+	else if (r->left_s) printf(", for %u s more", r->left_s);
 	if (r->lost) printf("; it is marked lost here");
 	if (r->placed) {
 		const int64_t lat = r->lat_e7 < 0 ? -(int64_t)r->lat_e7 : r->lat_e7, lon = r->lon_e7 < 0 ? -(int64_t)r->lon_e7 : r->lon_e7;
@@ -8744,9 +8751,21 @@ static int do_host_ring_list(void) {
 
 static int do_host_ring_here(const cli_opts_t *o) {
 	const int end = o->value && strcmp(o->value, "stop") == 0, sounds = o->value && strcmp(o->value, "sounds") == 0;
+	const int bar = o->value && strcmp(o->value, "barred") == 0;
+	uint8_t key[32];
+	char hex[65];
 	int rc;
+	if (bar || (o->value && strcmp(o->value, "allowed") == 0)) {
+		if (!host_named("host-ring-here", o->host, key)) return 1;
+		fzn_hex_encode(key, sizeof key, hex);
+		rc = fzn_rpc_ring_bar(&g_call, hex, bar);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf(bar ? "it makes this device ring no more, until host-ring-here --value allowed; if it was stolen: host-lost\n"
+		           : "it may make this device ring again\n");
+		return 0;
+	}
 	if (!end && !sounds && !(o->value && strcmp(o->value, "shown") == 0)) {
-		say("host-ring-here takes --value stop, sounds or shown\n");
+		say("host-ring-here takes --value stop, sounds or shown, or barred or allowed with --host MACHINE\n");
 		return 2;
 	}
 	rc = end ? fzn_rpc_ring_end(&g_call) : fzn_rpc_ring_take(&g_call, sounds);

@@ -539,6 +539,7 @@ __pycache__/
 /wire/test/load_wire_vectors
 /wire/test/draft_row_vectors
 /wire/test/visited_row_vectors
+/wire/test/ring_refusal_row_vectors
 /wire/test/login1_reply_vectors
 /wire/test/lost_row_vectors
 /wire/test/rule_load_row_vectors

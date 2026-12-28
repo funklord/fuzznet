@@ -281,6 +281,7 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 	r.worst = QString::fromLatin1(g.worst);
 	r.lost = g.lost != 0;
 	r.keeps_place = g.keeps_place;
+	r.ring_refused = g.ring_refused;
 	return r;
 }
 
@@ -523,13 +524,15 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	/* MISLAID, before it is lost (sec 2183): first of the two, and there for a lost one too. */
 	QAction *sound = row && !row->self ? menu.addAction(rings() ? tr("Stop it ringing") : tr("Make it ring")) : nullptr;
+	/* WHAT WAS REFUSED AT THIS DEVICE'S OWN RINGING, undone here as it said (sec 2194). */
+	QAction *again = refuses_ring() ? menu.addAction(tr("Let it make this device ring again")) : nullptr;
 	/* WHERE IT IS, first of what finds it, where that is known (sec 2190): asked of nobody. */
 	QAction *where = placed_row() ? menu.addAction(tr("Show on a map")) : nullptr;
 	QAction *lost = row && !row->self ? menu.addAction(row->lost ? tr("It was found") : tr("Lost or stolen..."))
 	                                  : nullptr;
 	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
 	/* ONE ASKING AT A TIME OF A ROW (sec 2030): the built-ins greyed while it waits, with why. */
-	const QList<QAction *> built_in{ on, off, up, go, sound, lost, out };
+	const QList<QAction *> built_in{ on, off, up, go, sound, again, lost, out };
 	for (QAction *a : built_in)
 		if (a && asking())
 			grey(&menu, a, why_not(a->text()));
@@ -650,6 +653,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		let_go();
 	else if (picked && picked == sound)
 		(void)ring(!rings());
+	else if (picked && picked == again)
+		(void)let_ring();
 	else if (picked && picked == where)
 		(void)show_on_map();
 	else if (picked && picked == lost) {
@@ -1072,7 +1077,9 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 	qint64 heard = -1, idle = 0, until = 0;
 	int holds = 0;
 	bool self = false, lost = false;
+	int refused = 0;
 	for (const fzn_estate_row &r : peers) {
+		refused = qMax(refused, r.ring_refused);
 		lost = lost || r.lost;
 		if (r.heard_s >= 0 && (heard < 0 || r.heard_s < heard))
 			heard = r.heard_s;
@@ -1094,6 +1101,10 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 		said.append(tr("held by %1 until %2")
 		                    .arg(QString::number(holds), QLocale().toString(QDateTime::fromSecsSinceEpoch(until),
 		                                                                    QLocale::ShortFormat)));
+	if (refused == FZN_RPC_RING_BARRED)
+		said.append(tr("not let make this device ring"));
+	else if (refused)
+		said.append(tr("not let make this device ring for a while"));
 	if (lost)
 		said.prepend(tr("marked as lost"));
 	if (idle)
@@ -1214,6 +1225,8 @@ void fzn_estate_tree::rebuild()
 			n += QObject::tr(", unlinked");
 		if (r.lost)
 			n += QObject::tr(", marked as lost");
+		if (r.ring_refused)
+			n += QObject::tr(", not let make this device ring");
 		return n;
 	};
 	if (m_allow_all) {
@@ -1534,6 +1547,40 @@ bool fzn_estate_tree::show_on_map()
 		return true;
 	m_status->setText(tr("Nothing here opens a map."));
 	return false;
+}
+
+int fzn_estate_tree::refuses_ring(QString *key) const
+{
+	int held = 0;
+
+	for (const fzn_estate_row &r : m_rows) {
+		if ((m_chosen_peer.isEmpty() ? machine_key(r) != m_chosen_machine : r.peer != m_chosen_peer) || r.ring_refused <= held)
+			continue;
+		held = r.ring_refused;
+		if (key)
+			*key = r.peer;
+	}
+	return held;
+}
+
+bool fzn_estate_tree::let_ring()
+{
+	QString peer;
+
+	if (!refuses_ring(&peer) || !m_can_ask)
+		return false;
+	const QByteArray key = peer.toLatin1();
+	return ask_node(chosen_target_key(), tr("Let it make this device ring again"), chosen_peers(), [key](fzn_gui_rpc *r) {
+		fzn_estate_answer a;
+
+		if (fzn_rpc_ring_bar(&r->c, key.constData(), 0) != FZN_RPC_OK) {
+			a.words = tr("Still refused: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
+			return a;
+		}
+		a.done = true;
+		a.words = tr("It may make this device ring again.");
+		return a;
+	});
 }
 
 bool fzn_estate_tree::rings() const
@@ -2004,6 +2051,8 @@ QStringList fzn_estate_tree::actions() const
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	if (row && !row->self)
 		words << (rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	if (row && refuses_ring())
+		words << tr("Let it make this device ring again");
 	if (placed_row())
 		words << tr("Show on a map");
 	if (row && !row->self)
@@ -2119,7 +2168,7 @@ QString fzn_estate_tree::why_not(const QString &text) const
 	}
 	/* A BUILT-IN WAITS while the row is being asked something (sec 2030), as a program's does. */
 	const QStringList built_in{ tr("Turn on"), tr("Turn off"), tr("Keep it up for an hour"), tr("Let it go"),
-		                    tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up...") };
+		                    tr("Let it make this device ring again"), tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up...") };
 	if (m_can_ask && built_in.contains(text) && asking())
 		return tr("Still waiting for its answer to %1").arg(m_jobs.value(chosen_target_key())->text);
 	for (int i = 0; i < m_actions.size(); i++)

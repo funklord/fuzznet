@@ -20,6 +20,12 @@
  * programs there (`event ring`), and one that shows it takes it up, again every
  * few seconds while it does. With none by FZN_RING_TAKE_MS, nothing there can
  * sound -- a server with nobody at it -- and that is what is answered.
+ *
+ * ENDED BY HAND, IT RINGS FOR THAT ONE NO MORE FOR A WHILE, sec 2194: ten minutes,
+ * an hour where it was asked again soon after, then a day each time. And for a
+ * device its person bars, until they let it again. An asker is answered `ended`
+ * with the seconds left, or `denied`, both words of sec 2183 a device from before
+ * this one reads.
  */
 #ifndef FZN_NODE_RING_H
 #define FZN_NODE_RING_H
@@ -38,6 +44,17 @@
 #define FZN_RING_TAKEN_MS 15000u
 /* HOW LONG THE ONE WHO ASKED can still read how it ended. */
 #define FZN_RING_KEPT_S 600u
+/* HOW LONG ONE ENDED BY HAND IS REFUSED, the first, the second and each later
+ * time; the next is the first again once FZN_RING_FORGET_S have gone by since the
+ * last was over, or a phone mislaid each evening would soon ring for nobody. */
+#define FZN_RING_REFUSE_1_S 600u
+#define FZN_RING_REFUSE_2_S 3600u
+#define FZN_RING_REFUSE_3_S 86400u
+#define FZN_RING_REFUSE_STEPS 3u
+#define FZN_RING_FORGET_S 21600u
+/* A RING LASTS TWO MINUTES, so one more for each `call/ring-refill` of a minute, as
+ * a call has it, would be no limit: this many of them for each. */
+#define FZN_RING_REFILLS 10u
 
 typedef enum fzn_ring_state {
 	FZN_RING_NONE = 0,
@@ -53,6 +70,9 @@ typedef enum fzn_ring_state {
 	FZN_RING_DENIED,     /* that device lets this one make it ring no more */
 	FZN_RING_OLDER,      /* a fuzznet from before this */
 	FZN_RING_UNREACHED,  /* never reached, and given up */
+	/* OF A DEVICE THIS ONE RINGS FOR NO MORE, in what is listed here; no answer. */
+	FZN_RING_REFUSED,    /* for a time, having been ended by hand */
+	FZN_RING_BARRED,     /* until it is let again */
 	FZN_RING_STATES
 } fzn_ring_state_t;
 
@@ -71,6 +91,11 @@ typedef struct fzn_ring_here {
 	uint64_t since_ms, until_ms;
 	int taken;              /* a program here took it up at some time */
 	fzn_ring_state_t ended; /* NONE while it lives */
+	unsigned step;          /* times it was ended by hand, one soon after another */
+	uint64_t refused_ms;    /* and refused until, 0 never */
+	uint64_t forget_ms;     /* when those times are forgotten */
+	int barred;             /* until its person lets it again */
+	int unsaved;            /* what is held against it is another than what is stored */
 } fzn_ring_here_t;
 
 typedef struct fzn_rings_here {
@@ -88,14 +113,33 @@ int fzn_ring_here_known(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KE
  * is no memory. A new one ends the same asker's last. */
 int fzn_ring_here_begin(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id, unsigned for_s,
                         uint64_t now_ms);
-/* ENDED BY THE ONE WHO ASKED: 1 where it lived. */
+/* ENDED BY THE ONE WHO ASKED: 1 where it lived. One not heard of yet will not ring. */
 int fzn_ring_here_stop(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id, uint64_t now_ms);
-/* ENDED BY SOMEBODY HERE, whoever asks: how many lived. */
+/* ENDED BY SOMEBODY HERE, whoever asks: how many lived. Each is refused a while. */
 size_t fzn_ring_here_end(fzn_rings_here_t *r, uint64_t now_ms);
+/* `who` MADE NO LONGER WELCOME while it rings, marked lost or taken out: 1 where it
+ * lived. */
+int fzn_ring_here_out(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms);
+/* `who` RINGS THIS DEVICE NO MORE, what it rings now ended with it; or again, with
+ * nothing held against it. 0 where there is no memory. */
+int fzn_ring_here_bar(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms);
+void fzn_ring_here_allow(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN]);
+/* WHETHER `who` IS REFUSED: BARRED, REFUSED with `*left_s` of it left, or NONE. */
+fzn_ring_state_t fzn_ring_here_refused(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], uint64_t now_ms,
+                                       unsigned *left_s);
+/* A REFUSAL AS IT WAS STORED, in seconds of the wall's clock, which a restart does
+ * not begin anew: until `until_s`, it being `wall_s` now. One further off than its
+ * step is long was stored by a clock ahead of this one, and lasts that step. 0 where
+ * there is no memory. */
+int fzn_ring_here_restore(fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], unsigned step, int barred,
+                          uint64_t until_s, uint64_t wall_s, uint64_t now_ms);
+/* WHAT TO STORE of `h`: 1 with `*until_s`, 0 where nothing is held against it. */
+int fzn_ring_here_stored(const fzn_ring_here_t *h, uint64_t wall_s, uint64_t now_ms, uint64_t *until_s);
 /* A PROGRAM HERE HAS IT, sounding or only shown: how many live. Said again
  * every few seconds. */
 size_t fzn_ring_here_take(fzn_rings_here_t *r, int sounds, uint64_t now_ms);
-/* HOW `id` of `who` STANDS, `*left_s` what it still has; NONE where unknown. */
+/* HOW `id` of `who` STANDS, `*left_s` what it still has, or, ended by hand, how long
+ * `who` is refused; NONE where unknown. */
 fzn_ring_state_t fzn_ring_here_state(const fzn_rings_here_t *r, const uint8_t who[FZN_RING_KEY_LEN], const char *id,
                                      uint64_t now_ms, unsigned *left_s);
 /* THOSE WHOSE TIME IS OUT, ended: how many just were. */
@@ -112,6 +156,7 @@ typedef struct fzn_ring_leg {
 	int waiting;       /* an ask of it is out */
 	unsigned silences; /* asks in a row that nothing came of */
 	unsigned stops;    /* times it is still to be told to stop */
+	uint64_t again_ms; /* ended by hand there: refused until, 0 not said */
 } fzn_ring_leg_t;
 
 typedef struct fzn_ring_out {
@@ -142,14 +187,16 @@ fzn_ring_out_t *fzn_ring_out_serial(fzn_rings_out_t *r, uint32_t serial);
 /* WHAT TO ASK of leg `i` now: 0 nothing, 1 to ring, `*for_s` seconds, 2 to stop. */
 int fzn_ring_leg_due(const fzn_ring_out_t *o, size_t i, uint64_t now_ms, unsigned *for_s);
 void fzn_ring_leg_asked(fzn_ring_out_t *o, size_t i);
-/* AND WHAT CAME OF IT: `said` the state it answered, ASKING for no answer. */
-void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, uint64_t now_ms);
+/* AND WHAT CAME OF IT: `said` the state it answered, ASKING for no answer, with the
+ * seconds it said beside it. */
+void fzn_ring_leg_said(fzn_ring_out_t *o, size_t i, fzn_ring_state_t said, unsigned left_s, uint64_t now_ms);
 /* ENDED BY THE ONE WHO ASKED: 1 where it was not over. */
 int fzn_ring_out_stop(fzn_ring_out_t *o, uint64_t now_ms);
 /* THE WHOLE LOOKED AT: 1 where its state is another than last told, in
  * `o->state`. */
 int fzn_ring_out_settle(fzn_ring_out_t *o, uint64_t now_ms);
-/* THE LONGEST any program of it still has, seconds. */
+/* THE LONGEST any program of it still has, seconds; ended by hand there, the longest
+ * until it may be asked again. */
 unsigned fzn_ring_out_left(const fzn_ring_out_t *o, uint64_t now_ms);
 /* THOSE OVER FZN_RING_KEPT_S AGO dropped. */
 void fzn_rings_out_expire(fzn_rings_out_t *r, uint64_t now_ms);
@@ -160,7 +207,7 @@ void fzn_rings_out_expire(fzn_rings_out_t *r, uint64_t now_ms);
  * neither. */
 int fzn_ring_ask_read(const uint8_t *args, size_t len, char id[FZN_RING_ID_HEX + 1u], unsigned *for_s);
 size_t fzn_ring_ask_write(int what, const char *id, unsigned for_s, char *out, size_t cap);
-/* `STATE LEFT`: NONE for no answer of these. */
-fzn_ring_state_t fzn_ring_answer_read(const uint8_t *answer, size_t len);
+/* `STATE LEFT`: NONE for no answer of these. LEFT that will not read is 0. */
+fzn_ring_state_t fzn_ring_answer_read(const uint8_t *answer, size_t len, unsigned *left_s);
 
 #endif /* FZN_NODE_RING_H */

@@ -4993,13 +4993,15 @@ static void test_machines_in_binary(void)
 
 	/* A DEVICE MADE TO RING, sec 2183: asked by its key, its row read whole. */
 	{
-		struct bscript start, list, end, old;
+		struct bscript start, list, end, bar, old;
 		fzn_rpc_ring_t ring;
 		struct script old_text = { { "malformed no such thing here" }, 0, 1, 0, { { 0 } } };
 		struct script words = { { "ok 0 1 0 there,1f1f000000000000000000000000000000000000000000000000000000000003,"
 			                  "unreached,0,lost,59.3293000,-18.0686000,77,ann%27s%20phone",
-			                  "ok here,1f1f000000000000000000000000000000000000000000000000000000000003,told,120,-,-,-,0,-" },
-			                0, 2, 0, { { 0 } } };
+			                  "ok here,1f1f000000000000000000000000000000000000000000000000000000000003,told,120,-,-,-,0,-",
+			                  "ok 0 2 0 here,1f1f000000000000000000000000000000000000000000000000000000000003,barred,0,-,-,-,0,- "
+			                  "here,1f1f000000000000000000000000000000000000000000000000000000000004,refused,86400,-,-,-,0,-" },
+			                0, 3, 0, { { 0 } } };
 
 		memset(&start, 0, sizeof(start));
 		memset(&list, 0, sizeof(list));
@@ -5016,6 +5018,9 @@ static void test_machines_in_binary(void)
 		status_onto(&end, 0, FZN_STATUS_OK, NULL);
 		status_onto(&end, 1, FZN_STATUS_OK, NULL);
 		status_onto(&end, 2, FZN_STATUS_OK, NULL);
+		memset(&bar, 0, sizeof(bar));
+		status_onto(&bar, 0, FZN_STATUS_OK, NULL);
+		status_onto(&bar, 1, FZN_STATUS_OK, NULL);
 		status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a machines request");
 		bon(&c, &start);
 		memset(&ring, 0, sizeof(ring));
@@ -5034,6 +5039,12 @@ static void test_machines_in_binary(void)
 		              && fzn_rpc_ring_end(&c) == FZN_RPC_OK && end.asked[1][1] == 0xa0
 		              && fzn_rpc_ring_take(&c, 1) == FZN_RPC_OK && end.asked[2][1] == 0xa1 && end.asked[2][2] == 1u,
 		      "a ring was not ended, or not taken up");
+		/* NO MORE FROM ONE, and again, sec 2194. */
+		bon(&c, &bar);
+		CHECK(fzn_rpc_ring_bar(&c, key_hex, 1) == FZN_RPC_OK && bar.asked[0][1] == 0xa2 && bar.asked_len[0] == 34u
+		              && !memcmp(bar.asked[0] + 2, key, 32) && fzn_rpc_ring_bar(&c, key_hex, 0) == FZN_RPC_OK
+		              && bar.asked[1][1] == 0xa3 && fzn_rpc_ring_bar(&c, "ab12", 1) != FZN_RPC_OK,
+		      "a device was not refused to make this one ring, or not let again");
 		bon(&c, &old);
 		c.answer = scripted;
 		c.answer_ctx = &old_text;
@@ -5050,11 +5061,15 @@ static void test_machines_in_binary(void)
 		              && ring.here && ring.state == FZN_RPC_RING_TOLD && ring.left_s == 120u && !ring.lost && !ring.placed
 		              && !ring.name[0],
 		      "a row with nothing held did not read");
+		CHECK(fzn_rpc_ring_list(&c, machines_ring, NULL) == FZN_RPC_OK && ring_last.here && ring_last.state == FZN_RPC_RING_REFUSED
+		              && ring_last.left_s == 86400u,
+		      "one refused a day did not read whole");
 		CHECK(fzn_rpc_ring_start(&c, "ab12", NULL) != FZN_RPC_OK, "a key cut short was asked");
 		/* THE NUMBERS ARE THE NODE'S. */
 		CHECK(FZN_RPC_RING_ASKING == (int)FZN_RING_ASKING && FZN_RPC_RING_RINGS == (int)FZN_RING_RINGS
 		              && FZN_RPC_RING_SILENT == (int)FZN_RING_SILENT && FZN_RPC_RING_ENDED == (int)FZN_RING_ENDED
-		              && FZN_RPC_RING_UNREACHED == (int)FZN_RING_UNREACHED && FZN_RING_STATES == FZN_RING_UNREACHED + 1,
+		              && FZN_RPC_RING_UNREACHED == (int)FZN_RING_UNREACHED && FZN_RPC_RING_REFUSED == (int)FZN_RING_REFUSED
+		              && FZN_RPC_RING_BARRED == (int)FZN_RING_BARRED && FZN_RING_STATES == FZN_RING_BARRED + 1,
 		      "the states of a ring are numbered otherwise here than in the node");
 	}
 

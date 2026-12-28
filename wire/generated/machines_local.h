@@ -56,6 +56,8 @@ typedef enum fzn_machines_local_op {
 	FZN_MACHINES_LOCAL_OP_RING_STOP = 159,
 	FZN_MACHINES_LOCAL_OP_RING_END = 160,
 	FZN_MACHINES_LOCAL_OP_RING_TAKE = 161,
+	FZN_MACHINES_LOCAL_OP_RING_BAR = 162,
+	FZN_MACHINES_LOCAL_OP_RING_ALLOW = 163,
 } fzn_machines_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -95,6 +97,8 @@ static inline int fzn_machines_local_op_is_known(fzn_machines_local_op_t value)
 	case FZN_MACHINES_LOCAL_OP_RING_STOP:
 	case FZN_MACHINES_LOCAL_OP_RING_END:
 	case FZN_MACHINES_LOCAL_OP_RING_TAKE:
+	case FZN_MACHINES_LOCAL_OP_RING_BAR:
+	case FZN_MACHINES_LOCAL_OP_RING_ALLOW:
 		return 1;
 	default:
 		return 0;
@@ -3493,8 +3497,8 @@ situ_err_t fzn_machines_local_ring_take_check(situ_view_t view, uint32_t *which)
 
 /* ---- struct ring_row ---- */
 
-#define FZN_MACHINES_LOCAL_RING_ROW_SIZE_MIN   55u
-#define FZN_MACHINES_LOCAL_RING_ROW_SIZE_MAX   310u
+#define FZN_MACHINES_LOCAL_RING_ROW_SIZE_MIN   57u
+#define FZN_MACHINES_LOCAL_RING_ROW_SIZE_MAX   312u
 
 /* INVALIDATION: a ring_row view, and every view derived from
  * it, is invalidated by writing `name_len` -- those decide where the
@@ -3548,7 +3552,7 @@ static inline uint8_t *fzn_machines_local_ring_row_key_ptr(situ_view_t view)
 }
 
 #define FZN_MACHINES_LOCAL_RING_ROW_STATE_VALUE_MIN 1u
-#define FZN_MACHINES_LOCAL_RING_ROW_STATE_VALUE_MAX 12u
+#define FZN_MACHINES_LOCAL_RING_ROW_STATE_VALUE_MAX 14u
 
 /** ring_row.state : u8  at AbsoluteStatic(0x21)
  * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -3566,119 +3570,119 @@ static inline void fzn_machines_local_ring_row_state_set(situ_view_t view, uint8
 	(situ_base(view))[33u] = (uint8_t)value;
 }
 
-/** ring_row.left_s : u16  at AbsoluteStatic(0x22)
- * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+/** ring_row.left_s : u32  at AbsoluteStatic(0x22)
+ * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
-static inline uint16_t fzn_machines_local_ring_row_left_s_get(situ_view_t view)
+static inline uint32_t fzn_machines_local_ring_row_left_s_get(situ_view_t view)
 {
-	return (uint16_t)(situ_get_be16(situ_base(view) + 34u));
+	return (uint32_t)(situ_get_be32(situ_base(view) + 34u));
 }
-static inline void fzn_machines_local_ring_row_left_s_set(situ_view_t view, uint16_t value)
+static inline void fzn_machines_local_ring_row_left_s_set(situ_view_t view, uint32_t value)
 {
-	situ_put_be16(situ_base(view) + 34u, (uint16_t)value);
+	situ_put_be32(situ_base(view) + 34u, (uint32_t)value);
 }
 
 #define FZN_MACHINES_LOCAL_RING_ROW_LOST_VALUE_MAX 1u
 
-/** ring_row.lost : u8  at AbsoluteStatic(0x24)
- * size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+/** ring_row.lost : u8  at AbsoluteStatic(0x26)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint8_t fzn_machines_local_ring_row_lost_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[36u]);
+	return (uint8_t)((uint8_t)(situ_base(view))[38u]);
 }
 static inline uint8_t *fzn_machines_local_ring_row_lost_ptr(situ_view_t view)
 {
-	return (uint8_t *)(situ_base(view) + 36u);
+	return (uint8_t *)(situ_base(view) + 38u);
 }
 static inline void fzn_machines_local_ring_row_lost_set(situ_view_t view, uint8_t value)
 {
-	(situ_base(view))[36u] = (uint8_t)value;
+	(situ_base(view))[38u] = (uint8_t)value;
 }
 
 #define FZN_MACHINES_LOCAL_RING_ROW_PLACED_VALUE_MAX 1u
 
-/** ring_row.placed : u8  at AbsoluteStatic(0x25)
+/** ring_row.placed : u8  at AbsoluteStatic(0x27)
  * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint8_t fzn_machines_local_ring_row_placed_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[37u]);
+	return (uint8_t)((uint8_t)(situ_base(view))[39u]);
 }
 static inline uint8_t *fzn_machines_local_ring_row_placed_ptr(situ_view_t view)
 {
-	return (uint8_t *)(situ_base(view) + 37u);
+	return (uint8_t *)(situ_base(view) + 39u);
 }
 static inline void fzn_machines_local_ring_row_placed_set(situ_view_t view, uint8_t value)
 {
-	(situ_base(view))[37u] = (uint8_t)value;
+	(situ_base(view))[39u] = (uint8_t)value;
 }
 
-/** ring_row.lat_e7 : i32  at AbsoluteStatic(0x26)
- * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+/** ring_row.lat_e7 : i32  at AbsoluteStatic(0x28)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline int32_t fzn_machines_local_ring_row_lat_e7_get(situ_view_t view)
 {
-	return (int32_t)((int32_t)situ_get_be32(situ_base(view) + 38u));
+	return (int32_t)((int32_t)situ_get_be32(situ_base(view) + 40u));
 }
 static inline void fzn_machines_local_ring_row_lat_e7_set(situ_view_t view, int32_t value)
 {
-	situ_put_be32(situ_base(view) + 38u, (uint32_t)value);
+	situ_put_be32(situ_base(view) + 40u, (uint32_t)value);
 }
 
-/** ring_row.lon_e7 : i32  at AbsoluteStatic(0x2A)
- * size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+/** ring_row.lon_e7 : i32  at AbsoluteStatic(0x2C)
+ * size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline int32_t fzn_machines_local_ring_row_lon_e7_get(situ_view_t view)
 {
-	return (int32_t)((int32_t)situ_get_be32(situ_base(view) + 42u));
+	return (int32_t)((int32_t)situ_get_be32(situ_base(view) + 44u));
 }
 static inline void fzn_machines_local_ring_row_lon_e7_set(situ_view_t view, int32_t value)
 {
-	situ_put_be32(situ_base(view) + 42u, (uint32_t)value);
+	situ_put_be32(situ_base(view) + 44u, (uint32_t)value);
 }
 
-/** ring_row.at : u64  at AbsoluteStatic(0x2E)
- * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+/** ring_row.at : u64  at AbsoluteStatic(0x30)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint64_t fzn_machines_local_ring_row_at_get(situ_view_t view)
 {
-	return (uint64_t)(situ_get_be64(situ_base(view) + 46u));
+	return (uint64_t)(situ_get_be64(situ_base(view) + 48u));
 }
 static inline void fzn_machines_local_ring_row_at_set(situ_view_t view, uint64_t value)
 {
-	situ_put_be64(situ_base(view) + 46u, (uint64_t)value);
+	situ_put_be64(situ_base(view) + 48u, (uint64_t)value);
 }
 
 #define FZN_MACHINES_LOCAL_RING_ROW_NAME_LEN_VALUE_MAX 255u
 
-/** ring_row.name_len : u8  at AbsoluteStatic(0x36)
- * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+/** ring_row.name_len : u8  at AbsoluteStatic(0x38)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint8_t fzn_machines_local_ring_row_name_len_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[54u]);
+	return (uint8_t)((uint8_t)(situ_base(view))[56u]);
 }
 static inline uint8_t *fzn_machines_local_ring_row_name_len_ptr(situ_view_t view)
 {
-	return (uint8_t *)(situ_base(view) + 54u);
+	return (uint8_t *)(situ_base(view) + 56u);
 }
 /* No plain setter: `name_len` decides where later members
  * start, so writing it must invalidate outstanding views. Use
  * fzn_machines_local_ring_row_name_len_set(),
  * which takes the message and bumps its generation. */
 
-/** ring_row.name : u8  at AbsoluteStatic(0x37)
+/** ring_row.name : u8  at AbsoluteStatic(0x39)
  * size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_machines_local_ring_row_name_len(situ_view_t view)
 {
-	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u])),
-		situ_remaining_u32(view.limit, 55u));
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[56u])),
+		situ_remaining_u32(view.limit, 57u));
 }
 static inline uint8_t *fzn_machines_local_ring_row_name_ptr(situ_view_t view)
 {
-	return situ_base(view) + 55u;
+	return situ_base(view) + 57u;
 }
 
 /* No setter: mutate is Shifting.
@@ -3695,14 +3699,14 @@ static inline uint8_t *fzn_machines_local_ring_row_name_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_machines_local_ring_row_extent(situ_view_t view)
 {
-	uint8_t padded[56];
+	uint8_t padded[58];
 
-	if (!situ_in_bounds(view, 0u, 56u)) {
-		view = situ_view_padded(view, padded, 56u);
+	if (!situ_in_bounds(view, 0u, 58u)) {
+		view = situ_view_padded(view, padded, 58u);
 	}
 
-	uint32_t extent = 55u;
-	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u]))));
+	uint32_t extent = 57u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[56u]))));
 	return extent;
 }
 
@@ -3717,7 +3721,7 @@ static inline uint32_t fzn_machines_local_ring_row_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_machines_local_ring_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 55u;
+	uint32_t at = 57u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -3729,12 +3733,12 @@ static inline situ_err_t fzn_machines_local_ring_row_required(const uint8_t *dat
 
 	/* ring_row.name: reading its length means reading bytes that
 	 * have to be here first. */
-	if (have < 55u) {
+	if (have < 57u) {
 		*need = at;
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[54u]));
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[56u]));
 
 		at = situ_need_u32(at, len);
 	}
@@ -3750,7 +3754,7 @@ static inline situ_err_t fzn_machines_local_ring_row_required(const uint8_t *dat
  */
 static inline void fzn_machines_local_ring_row_name_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
 {
-	(situ_base(view))[54u] = (uint8_t)value;
+	(situ_base(view))[56u] = (uint8_t)value;
 	situ_msg_touch(msg);
 }
 
@@ -3837,7 +3841,7 @@ static inline fzn_machines_local_op_t fzn_machines_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 1101) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address`, `store`, `store_row`, `nameds`, `named_row`, `log`, `log_head_row`, `log_row`, `rings`, `ring_row`, `ring_start`, `ring_stop`, `ring_end`, `ring_take` is
+/** `body` is a variant: exactly one of `hostups`, `hostup_row`, `losts`, `lost_row`, `lost_mark`, `lost_found`, `lost_told_row`, `alarms`, `alarm_row`, `relay`, `relay_row`, `relay_peer_row`, `addresses`, `address_head_row`, `address_row`, `lan`, `lan_head_row`, `lan_row`, `sibling_address`, `store`, `store_row`, `nameds`, `named_row`, `log`, `log_head_row`, `log_row`, `rings`, `ring_row`, `ring_start`, `ring_stop`, `ring_end`, `ring_take`, `ring_bar`, `ring_allow` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4490,7 +4494,7 @@ static inline situ_err_t fzn_machines_local_message_body_ring_row_view(situ_view
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_machines_local_ring_row_extent(whole);
-	if (size < 55u) {
+	if (size < 57u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -4499,7 +4503,7 @@ static inline situ_err_t fzn_machines_local_message_body_ring_row_view(situ_view
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_HERE_VALUE_MAX 1u
 
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_STATE_VALUE_MIN 1u
-#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_STATE_VALUE_MAX 12u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_STATE_VALUE_MAX 14u
 
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ROW_LOST_VALUE_MAX 1u
 
@@ -4568,6 +4572,36 @@ static inline situ_err_t fzn_machines_local_message_body_ring_take_view(situ_vie
 }
 
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_TAKE_SOUNDS_VALUE_MAX 1u
+
+/** message.body.ring_bar, present when the discriminant selects `op.ring_bar`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_bar_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 162u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
+}
+
+/** message.body.ring_allow, present when the discriminant selects `op.ring_allow`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_machines_local_message_body_ring_allow_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_machines_local_message_op_get(view) != 163u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MACHINES_LOCAL_RING_ASK_SIZE_FIXED, out);
+}
 
 /** How many bytes a whole `message` needs, given `have` of them.
  *
@@ -4830,6 +4864,20 @@ static inline situ_err_t fzn_machines_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_machines_local_message_op_get(view) == 162u) {
+			e = fzn_machines_local_ring_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_machines_local_message_op_get(view) == 163u) {
+			e = fzn_machines_local_ring_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -4899,6 +4947,8 @@ situ_err_t fzn_machines_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_STOP_CHECK 32u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_END_CHECK 33u
 #define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_TAKE_CHECK 34u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_BAR_CHECK 35u
+#define FZN_MACHINES_LOCAL_MESSAGE_BODY_RING_ALLOW_CHECK 36u
 
 #ifdef __cplusplus
 }

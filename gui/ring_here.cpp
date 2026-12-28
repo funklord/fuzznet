@@ -76,7 +76,7 @@ private:
 };
 
 struct asked_here {
-	QStringList who;
+	QStringList who, keys;
 	unsigned left = 0;
 };
 
@@ -84,13 +84,15 @@ void kept(void *ctx, const fzn_rpc_ring_t *r)
 {
 	auto *a = static_cast<asked_here *>(ctx);
 
-	if (!r->here || !r->left_s)
+	/* ONE THAT IS REFUSED stands in the same list, and rings nothing. */
+	if (!r->here || !r->left_s || r->state >= FZN_RPC_RING_ENDED)
 		return;
 	QString name = r->name[0] ? QString::fromUtf8(r->name) : QString::fromLatin1(r->key, 16);
 	/* A NAME TOO LONG FOR A PHONE'S LINE, cut and seen to be. */
 	if (name.size() > 20)
 		name = name.left(19) + QChar(0x2026);
 	a->who << name;
+	a->keys << QString::fromLatin1(r->key);
 	a->left = qMax(a->left, r->left_s);
 }
 
@@ -124,7 +126,11 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	/* THE WHOLE OF A PHONE'S WIDTH, and no bar across a desktop's. */
 	m_end->setMaximumWidth(480);
 	m_end->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-	for (QLabel *l : { m_title, m_words }) {
+	m_after = fzn_plain_label(this);
+	m_after->setObjectName(QStringLiteral("ring_here_after"));
+	m_after->setText(tr("Stopped, it can be made to ring again after ten minutes at the soonest. \"No more\" is undone in the "
+	                    "list of your devices, where a stolen one is also marked as lost."));
+	for (QLabel *l : { m_title, m_words, m_after }) {
 		l->setWordWrap(true);
 		l->setAlignment(Qt::AlignCenter);
 	}
@@ -136,6 +142,11 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	row->addWidget(m_end, 1);
 	row->addStretch(0);
 	col->addLayout(row);
+	/* APART FROM THE LARGE ONE, so that a thumb aiming for that finds no other. */
+	col->addSpacing(QFontMetrics(font()).height() * 2);
+	m_nos = new QVBoxLayout;
+	col->addLayout(m_nos);
+	col->addWidget(m_after);
 	col->addStretch(1);
 	m_tick = new QTimer(this);
 	m_tick->setInterval(1000);
@@ -163,6 +174,42 @@ void fzn_ring_here::note(const QString &line)
 }
 
 QString fzn_ring_here::said() const { return m_title->text() + QLatin1Char(' ') + m_words->text(); }
+
+/* A BUTTON FOR EACH THAT ASKS, made anew only as who asks changes: one is pressed. */
+void fzn_ring_here::offer(const QStringList &keys, const QStringList &names)
+{
+	if (keys == m_offered)
+		return;
+	m_offered = keys;
+	while (QLayoutItem *old = m_nos->takeAt(0)) {
+		if (QLayout *line = old->layout())
+			while (QLayoutItem *in = line->takeAt(0)) {
+				if (in->widget()) {
+					in->widget()->hide();
+					in->widget()->deleteLater();
+				}
+				delete in;
+			}
+		delete old;
+	}
+	for (int i = 0; i < keys.size(); i++) {
+		auto *no = new QPushButton(tr("No more from %1").arg(QString(names[i]).replace(QLatin1Char('&'), QStringLiteral("&&"))), this);
+		auto *line = new QHBoxLayout;
+		const QString key = keys[i];
+
+		no->setObjectName(QStringLiteral("ring_here_no_%1").arg(i));
+		no->setMinimumHeight(5 * QFontMetrics(font()).height() / 2);
+		no->setMaximumWidth(480);
+		no->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+		/* ENTER IS THE LARGE ONE'S, wherever the focus is. */
+		no->setAutoDefault(false);
+		connect(no, &QPushButton::clicked, [this, key]() { (void)no_more(key); });
+		line->addStretch(0);
+		line->addWidget(no, 1);
+		line->addStretch(0);
+		m_nos->addLayout(line);
+	}
+}
 
 void fzn_ring_here::cover()
 {
@@ -268,6 +315,8 @@ bool fzn_ring_here::refresh()
 	const QString who = a.who.join(tr(" and "));
 	const bool anew = !m_ringing, other = m_ringing && who != m_who;
 
+	offer(a.keys, a.who);
+
 	m_left = a.left;
 	if (anew)
 		begin(who);
@@ -300,5 +349,26 @@ bool fzn_ring_here::end()
 		return false;
 	}
 	finish();
+	return true;
+}
+
+bool fzn_ring_here::no_more(const QString &key)
+{
+	const QByteArray which = key.toLatin1();
+
+	if (!m_ringing)
+		return false;
+	/* STILL AT ONCE where nobody else asks. */
+	if (m_offered.size() < 2)
+		sound(false);
+	if (fzn_rpc_ring_bar(&m_rpc->c, which.constData(), 1) != FZN_RPC_OK) {
+		m_why = tr("It is not refused: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		m_words->setText(m_why);
+		qtkit_announce(m_words, m_why);
+		note(m_why);
+		return false;
+	}
+	note(tr("%1 makes this device ring no more, until it is let again in the list of your devices.").arg(key.left(16)));
+	(void)refresh();
 	return true;
 }

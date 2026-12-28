@@ -683,7 +683,7 @@ typedef struct {
 	uint8_t here;
 	uint8_t key[32u];
 	uint8_t state;
-	uint16_t left_s;
+	uint32_t left_s;
 	uint8_t lost;
 	uint8_t placed;
 	int32_t lat_e7;
@@ -741,7 +741,7 @@ static inline situ_err_t fzn_machines_local_ring_row_edit_decode(const situ_msg_
 		}
 	}
 	out->state = (uint8_t)fzn_machines_local_ring_row_state_get(view);
-	out->left_s = (uint16_t)fzn_machines_local_ring_row_left_s_get(view);
+	out->left_s = (uint32_t)fzn_machines_local_ring_row_left_s_get(view);
 	out->lost = (uint8_t)fzn_machines_local_ring_row_lost_get(view);
 	out->placed = (uint8_t)fzn_machines_local_ring_row_placed_get(view);
 	out->lat_e7 = (int32_t)fzn_machines_local_ring_row_lat_e7_get(view);

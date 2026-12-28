@@ -85,6 +85,7 @@ struct fzn_estate_row {
 	QString worst;     /* the worst one's level word; empty for none */
 	bool lost = false; /* marked lost or stolen on this device (sec 1831) */
 	int keeps_place = -1; /* whether it keeps its position (sec 2190): 1, 0, or -1 where it says nothing */
+	int ring_refused = 0; /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED */
 	qint64 placed_s = 0;  /* its newest position held here, seconds since 1970; 0 for none */
 	qint32 lat_e7 = 0, lon_e7 = 0;
 };
@@ -252,9 +253,13 @@ public:
 	 * one, and one marked lost too. What comes of it stands on its row, read again by the tree
 	 * itself until it has ended; `read_rings` is that reading, public for a test. */
 	bool ring(bool on);
+	/* AND THE CHOSEN MACHINE LET MAKE THIS ONE RING AGAIN, refused by hand here (sec 2194). */
+	bool let_ring();
 	bool read_rings();
 	/* Whether the chosen machine was asked from here and has not ended. */
 	bool rings() const;
+	/* How this one refuses the chosen machine: FZN_RPC_RING_BARRED, _REFUSED for a while, or 0. */
+	int refuses_ring(QString *key = nullptr) const;
 	/* WHERE IT IS, sec 2190: offered on a machine whose position is held here. `on_map` is told
 	 * the machine and the peer whose position it is, for a program that shows its own map
 	 * (fzn_location_view::show_device); with none, what opens a map on this device does. */

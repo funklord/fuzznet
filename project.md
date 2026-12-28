@@ -110331,7 +110331,8 @@ looked for. Every other word to it has ended, so the asking opens a way for that
 nothing on it but this. Where it was last is said beside it if its position is held here.
 
 **Counted as a caller's rings are** (sec 1074), by the same three settings, for each device that
-asks: ten at once, one more a minute. A second request for one ring is not another.
+asks: ten at once, one more each ten minutes (sec 2194; a minute, a call's, was no limit for a ring of
+two). A second request for one ring is not another. One ended by hand is refused for a while (sec 2194).
 
 **At the device**, `gui/ring_here`: a view over every page of the window given it, saying which of
 one's devices asks, with **Stop ringing** a phone's width across and four lines high. Its sound is two notes by
@@ -110551,3 +110552,64 @@ whoever holds it that it is asked, and which of the estate's addresses asks. And
 says on its own screen that its position-keeping was turned on from another. **Left besides:** the
 picture of a map itself, which opens outside the program (sec 1197). A program that compiles
 `gui/location_view.cpp` itself compiles `gui/estate_tree.cpp` with it from here.
+
+## 2194. Ended by hand, it rings for the same one no more for a while, 2026-12-28 {#ring-refused}
+
+Status:  settled 2026-12-28
+Decides: ring-refused
+
+**Why.** A second reading of sec 2183 found that "Stop ringing" ended one ring and not the one who
+asks. One own device, stolen and not yet marked lost, or faulty, that asks once a minute with a new
+id sounded another all day; ended each time at once, it still began 1448 times a day, ten of them in
+the first minute. Nothing at the device could refuse it.
+
+**What.**
+
+- **Ended by hand, refused for a while:** ten minutes, an hour where it was asked and ended again
+  within six hours of the last being over, then a day each time. Long after, ten minutes again: a
+  phone mislaid every evening is found every evening. Whoever asks is answered `ended` with the
+  seconds left, and reads that somebody ended it there and about when it can ask again. Ended by the
+  one who asked, or by its own time, nothing is refused.
+- **"No more from NAME"**, a smaller button below the large one and apart from it, one for each that
+  asks: its ring ends, another's goes on, and it is refused, as `denied`, until let again. Both words
+  are sec 2183's, so a device from before this reads them.
+- **Undone in the list of one's devices** (`gui/estate_tree`): the row says that it is not let make
+  this device ring, and its menu has *Let it make this device ring again*, which ends the while of one
+  ended by hand too. The ringing view says so, and that a stolen one is marked as lost there. In words,
+  `set ring barred|allowed KEY`; in binary `ring_bar` and `ring_allow`; at the command line
+  `host-ring-here --value barred|allowed --host MACHINE`. `list ring` has those refused.
+- **By machine:** what is held against one program of a machine holds for its others.
+- **Kept across a restart**, in the slot `FZN_PERSIST_RING_REFUSED` (`node/ring_refusal_row.situ`), so a
+  device started again just after its ring was ended does not ring for the rest of it. Its time is the
+  wall's; read back, it is never longer than its step, whatever the clock was set to between.
+- **With nobody there to end it** the count is what stops it: one more ring each ten of
+  `call/ring-refill`, since a ring lasts two minutes and that setting is a minute.
+- **Marked lost, or taken out, while it rings this device,** its ring ends then.
+- **A stop that overtakes its ring** is remembered: sent first and heard after, the ring went on for its
+  two minutes, and the one who asked thought it ended.
+- **The count of rings and calls goes by the clock that is never set.** By the wall's, one set back
+  held a refill or a block for as long.
+
+*Rejected:* **a setting of the estate** for who is refused: the stolen device may be one that may
+write it. **A new word for the answer**: a device from before it would take it for nothing and ask on.
+**Refusing the one whose ring ran its time out**: nobody was there, and whoever walks through the house
+asks again on purpose. **Refusing from the list before anything rings**: marking it lost, or
+`remote/permit/ring`, does that.
+
+**Measured** (`ring_test`, a day of asking once a minute): ended each time, 3 rings where it was 1448;
+with nobody there, 60 rings and 3549 s of sound where it was all 86400.
+
+**Tests:** `ring_test` (each step, forgetting, storing and reading back, two that ask), `rpc_test`,
+`ring_here_test` (two that ask at 320 px, one refused and the other ringing on, a refusal not stored),
+`estate_tree_test` (said on the row, and undone from its menu), `live_ring`: b, e, and i, with the
+daemon started again. Sabotage, each caught: `ring-hand-ended-asked-again`, `ring-refusal-never-grows`,
+`ring-refusal-never-forgotten`, `ring-refusal-clock-ahead`, `ring-refusal-time-untold`,
+`ring-barred-rings-on`, `ring-nobody-there-all-day`, `ring-refused-rings`, `ring-refusal-not-stored`,
+`ring-refusals-not-read`, `ring-lost-rings-on`, `rpc-ring-barred-is-let`, `gui-ring-here-refused-shown`,
+`gui-ring-here-no-more-of-all`, `gui-ring-here-not-refused-unsaid`, `gui-ring-here-undo-unsaid`,
+`gui-ring-again-unsaid`, `gui-estate-refused-unsaid`, `gui-estate-refused-not-let`,
+`estate-ring-refused-dropped`, `ring-stop-overtakes`.
+
+**Left:** that the count goes by the other clock has no test: none here sets a machine's clock. A
+machine whose programs name no common machine is refused by key alone, so each of its programs is ended
+by hand once.

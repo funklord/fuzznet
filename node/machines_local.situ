@@ -51,6 +51,8 @@ enum op : u8 {
 	ring_stop        = 159, // and no more, as `remove ring KEY`
 	ring_end         = 160, // what rings here ended by somebody at this device, as `remove ring here`
 	ring_take        = 161, // a program here has what rings, as `set ring sounds|shown`
+	ring_bar         = 162, // a device this one rings for no more, as `set ring barred KEY` (sec 2194)
+	ring_allow       = 163, // and rings for again, as `set ring allowed KEY`
 	default  = error,
 }
 
@@ -226,15 +228,17 @@ struct ring_take {
 // HERE 1 for one that rings this device, KEY the device that asks; 0 for one
 // this device asks to ring, KEY that one. STATE numbered as fzn_ring_state_t
 // (node/ring.h) and FZN_RPC_RING_* (local/rpc.h) are, their numbers kept.
-// LEFT_S the seconds it still rings. LOST 1 where KEY is marked lost here.
+// LEFT_S the seconds it still rings; for one ended by hand at the device, until
+// it may be asked again, and for one refused here, until it may ring (sec 2194).
+// LOST 1 where KEY is marked lost here.
 // PLACED 1 where a position of it is held: LAT_E7 and LON_E7 in ten millionths
 // of a degree, AT when it was there, seconds since 1970. NAME its own
 // `host/name`, empty for none.
 struct ring_row {
 	u8   here [max = 1];
 	u8   key[32];
-	u8   state [min = 1, max = 12];
-	u16  left_s;
+	u8   state [min = 1, max = 14];
+	u32  left_s;
 	u8   lost [max = 1];
 	u8   placed [max = 1];
 	i32  lat_e7;
@@ -281,6 +285,8 @@ struct message {
 		case op.ring_stop:        ring_ask         ring_stop;
 		case op.ring_end:         nothing          ring_end;
 		case op.ring_take:        ring_take        ring_take;
+		case op.ring_bar:         ring_ask         ring_bar;
+		case op.ring_allow:       ring_ask         ring_allow;
 		default: error;
 	}
 }

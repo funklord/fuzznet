@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A device of one's own made to ring from another, so that it is found:
-`make livecheck`, sec 2183. Nothing here plays a sound: a program at the
+`make livecheck`, secs 2183 and 2194. Nothing here plays a sound: a program at the
 device only says that it does.
 
 Three daemons on loopback, each a machine of one user's (the faults build):
@@ -9,12 +9,17 @@ R the first, P and T joined by R's cards.
     a  R asks P: P's programs are told `event ring KEY` and it is listed there;
        none takes it up, so R says that nothing there can sound
     b  asked again by the command line, a program at P saying it sounds: R says
-       that it rings; ended at P, R says that somebody ended it there
+       that it rings; ended at P, R says that somebody ended it there, and until
+       when it is refused; asked anew meanwhile P does not ring, and does once
+       its person lets it
     c  asked, taken up, and ended by R: P is told, and rings no more
     d  P not running: R says that it was not reached and asks on; P started,
        it rings with nobody asking anew
-    e  P marked lost on R: R makes it ring all the same, and its row says lost;
+    e  P makes R ring and is marked lost there meanwhile: R rings no more. R makes it ring all the same, and its row says lost;
        P asking R to ring gets nothing, and R's programs are told nothing
+    i  ended by hand at P, which is then started again: refused still; barred at P
+       by its command line while it rings, which ends it, and still after another
+       start; and let again
     f  T's own rule, `remote/permit/ring none`: T is not made to ring, said
     g  asked for again and again, T refuses after its burst, said as busy, and
        P, which asked nothing of it, is still let
@@ -40,7 +45,7 @@ from live_rejoin import daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 700.0
 
 
 def main(argv):
@@ -169,8 +174,26 @@ def main(argv):
 			rc2, out2 = cli("p", "host-ring-here", "--value", "stop")
 			if rc or rc2 or "rings no more" not in out2:
 				raise failed("b: host-ring-here gave %r, %r" % (out, out2))
-			until("b: R never said that it was ended at P", stands("p", "ended"), 15.0)
-			print("livecheck: b: it rang where a program said so, and was ended there")
+			held = until("b: R never said that it was ended at P", stands("p", "ended"), 15.0)
+			if not 500 < int(held[0][2]) <= 600:
+				raise failed("b: R was not told how long it is refused: %r" % held)
+
+			def refused(phase, state):
+				"""R asks P anew, and is refused as `state` with nothing at P told or ringing."""
+				told.lines_within(0.3)
+				said("r", "add ring " + key["p"])
+				until("%s: R was not refused as %s" % (phase, state), stands("p", state), 30.0)
+				if rings_at_p() or [w for w in told.lines_within(0.5) if w.startswith("event ring")]:
+					raise failed("%s: P rings though it refuses: %r" % (phase, said("p", "list ring")))
+
+			def rings_at_p():
+				return [r for r in rows("p", "here") if r[1] not in ("refused", "barred")]
+
+			refused("b", "ended")
+			if [r[:2] for r in rows("p", "here")] != [(key["r"], "refused")]:
+				raise failed("b: P does not list what it refuses: %r" % said("p", "list ring"))
+			expect(socks["p"], "p", "set ring allowed " + key["r"], "ok 1")
+			print("livecheck: b: it rang where a program said so, was ended there, and rang for the same one no more until let")
 
 			if not said("r", "add ring " + key["p"]).startswith("ok there," + key["p"] + ",asking"):
 				raise failed("c: a ring that had ended was not begun anew")
@@ -199,10 +222,16 @@ def main(argv):
 			until("d: R never said that it rings", stands("p", "rings"), 15.0)
 			expect(socks["p"], "p", "remove ring here", "ok 1")
 			until("d: not ended", stands("p", "ended"), 15.0)
+			expect(socks["p"], "p", "set ring allowed " + key["r"], "ok 1")
 			print("livecheck: d: not reached, asked on, and it rang once it was there")
 
+			if not said("p", "add ring " + key["r"]).startswith("ok there,"):
+				raise failed("e: P would not ask R")
+			until("e: R was not asked by P", lambda: rows("r", "here"), 30.0)
 			if not said("r", "add lost machine " + key["p"]).startswith("ok 1 "):
 				raise failed("e: P was not marked lost")
+			until("e: R rings on for P, marked lost", lambda: not rows("r", "here"), 3.0)
+			said("p", "remove ring " + key["r"])
 			mine = subscriber(socks["r"], "R")
 			if not said("r", "add ring " + key["p"]).startswith("ok there,"):
 				raise failed("e: R would not ask one marked lost")
@@ -223,7 +252,38 @@ def main(argv):
 				raise failed("e: R rings for a device marked lost: %r" % said("r", "list ring"))
 			if not said("r", "remove lost machine " + key["p"]).startswith("ok 1 "):
 				raise failed("e: P was not found")
+			said("p", "remove ring " + key["r"])
 			print("livecheck: e: one marked lost is made to ring, and makes none ring")
+
+			def rung(phase):
+				said("r", "add ring " + key["p"])
+				until("%s: P does not ring" % phase, rings_at_p, 45.0)
+
+			def again():
+				started["p"].stop()
+				up("p")
+				return subscriber(socks["p"], "P")
+
+			rung("i")
+			expect(socks["p"], "p", "remove ring here", "ok 1")
+			told = again()
+			refused("i", "ended")
+			expect(socks["p"], "p", "set ring allowed " + key["r"], "ok 1")
+			rung("i")
+			rc, out = cli("p", "host-ring-here", "--value", "barred", "--host", key["r"])
+			if rc or "ring no more" not in out or rings_at_p():
+				raise failed("i: barred gave %d: %r, P %r" % (rc, out, said("p", "list ring")))
+			until("i: R, barred while it rang, was not told", stands("p", "denied"), 15.0)
+			told = again()
+			refused("i", "denied")
+			if said("p", "set ring barred " + key["p"]).startswith("ok"):
+				raise failed("i: P barred itself")
+			rc, out = cli("p", "host-ring-here", "--value", "allowed", "--host", key["r"])
+			if rc or [r for r in rows("p", "here")]:
+				raise failed("i: not let again: %d %r %r" % (rc, out, rows("p", "here")))
+			rung("i")
+			expect(socks["r"], "r", "remove ring " + key["p"], "ok 1")
+			print("livecheck: i: refused and barred, also by a daemon started again, until let")
 
 			expect(socks["t"], "t", "set setting host remote/permit/ring none", "ok")
 			said("r", "add ring " + key["t"])

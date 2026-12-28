@@ -1,0 +1,13 @@
+// A device of this user's that this one rings for no more, for a time or until
+// it is let again, as kept in persist slot FZN_PERSIST_RING_REFUSED, keyed by
+// that device's key: project.md sec 2194.
+
+target buffer;
+endian big;
+
+struct refusal {
+	u8   version [must_eq = 1];
+	u8   barred [max = 1];                    // 1 until the person here lets it again
+	u8   step [max = 3];                      // how often it was ended by hand here, one soon after another
+	u64  until_s;                             // and refused until, seconds since 1970, UTC
+}

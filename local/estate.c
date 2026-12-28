@@ -102,6 +102,18 @@ static void lost_mark(void *ctx, const fzn_rpc_lost_t *l)
 			g->rows[i].lost = 1;
 }
 
+static void ring_mark(void *ctx, const fzn_rpc_ring_t *r)
+{
+	struct gather *g = ctx;
+	size_t i, kept = g->n < g->cap ? g->n : g->cap;
+
+	if (!r->here || (r->state != FZN_RPC_RING_REFUSED && r->state != FZN_RPC_RING_BARRED))
+		return;
+	for (i = 0; i < kept; i++)
+		if (!strcmp(g->rows[i].peer, r->key))
+			g->rows[i].ring_refused = r->state;
+}
+
 int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, size_t *n)
 {
 	struct gather g;
@@ -174,6 +186,7 @@ int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, si
 	}
 	(void)fzn_rpc_alarm_list(c, alarm_count, &g);
 	(void)fzn_rpc_lost_list(c, lost_mark, &g);
+	(void)fzn_rpc_ring_list(c, ring_mark, &g);
 	*n = g.n;
 	return g.n > cap ? FZN_RPC_ERR_BUFFER_TOO_SMALL : FZN_RPC_OK;
 }

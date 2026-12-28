@@ -273,7 +273,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/machines_local.c \
              wire/generated/logins_local.c \
              wire/generated/identity_local.c \
-             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
+             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/ring_refusal_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -311,7 +311,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/machines_local_vectors.c \
                  wire/generated/logins_local_vectors.c \
                  wire/generated/identity_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/ring_refusal_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -849,6 +849,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/load_wire_vectors \
              $(BUILD_DIR)/wire/test/draft_row_vectors \
              $(BUILD_DIR)/wire/test/visited_row_vectors \
+             $(BUILD_DIR)/wire/test/ring_refusal_row_vectors \
              $(BUILD_DIR)/wire/test/login1_reply_vectors \
              $(BUILD_DIR)/wire/test/lost_row_vectors \
              $(BUILD_DIR)/wire/test/rule_load_row_vectors \
@@ -5598,6 +5599,12 @@ $(BUILD_DIR)/wire/test/visited_row_vectors: wire/generated/visited_row_vectors.c
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+$(BUILD_DIR)/wire/test/ring_refusal_row_vectors: wire/generated/ring_refusal_row_vectors.c \
+                                            wire/generated/ring_refusal_row.c wire/generated/situ.c \
+                                            $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 $(BUILD_DIR)/wire/test/login1_reply_vectors: wire/generated/login1_reply_vectors.c \
                                           wire/generated/login1_reply.c wire/generated/situ.c \
                                           $(wildcard wire/generated/*.h)
@@ -6335,7 +6342,8 @@ $(BUILD_DIR)/node/test/load_watch_test: $(BUILD_DIR)/node/test/load_watch_test.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 # A device made to ring, sec 2183: what each end decides.
-$(BUILD_DIR)/node/test/ring_test: $(BUILD_DIR)/node/test/ring_test.o $(BUILD_DIR)/node/ring.o
+$(BUILD_DIR)/node/test/ring_test: $(BUILD_DIR)/node/test/ring_test.o $(BUILD_DIR)/node/ring.o \
+                                  $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/constant_time/constant_time.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -6986,7 +6994,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/node/ring.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o $(BUILD_DIR)/node/twin.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/node/ring.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o $(BUILD_DIR)/node/twin.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/wire/generated/ring_refusal_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -9623,7 +9631,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/machines_local.situ \
               node/logins_local.situ \
               node/identity_local.situ \
-              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/login1_reply.situ node/lost_row.situ node/rule_load_row.situ node/opening_wire.situ node/backup_file.situ file_catalog/file_catalog_row.situ file_catalog/catalog_sync.situ file_catalog/catalog_journal.situ \
+              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/ring_refusal_row.situ node/login1_reply.situ node/lost_row.situ node/rule_load_row.situ node/opening_wire.situ node/backup_file.situ file_catalog/file_catalog_row.situ file_catalog/catalog_sync.situ file_catalog/catalog_journal.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -10155,7 +10163,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# THE ESTATE'S FIRST DEVICE STOLEN, the owner going to the others, sec 1831.
 	@timeout 580 python3 tool/live_lost.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A DEVICE MADE TO RING so that it is found, sec 2183.
-	@timeout 580 python3 tool/live_ring.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 720 python3 tool/live_ring.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHERE ONE'S OWN DEVICES WERE LAST, held on another of them, sec 2190.
 	@timeout 300 python3 tool/live_places.py $(BUILD_DIR)/faults/fuzznetd
 	@# ONE OF THIS USER'S MACHINES CONFIGURED FROM ANOTHER, sec 1834.
@@ -10849,6 +10857,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/visited_row.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_visited_row \
 	         --out $(BUILD_DIR)/.gen.new node/visited_row.situ node/visited_row.vectors >/dev/null 2>&1
+	@# AND WHAT IS HELD AGAINST ONE THAT MADE THIS DEVICE RING, sec 2194.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_ring_refusal_row --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/ring_refusal_row.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_ring_refusal_row \
+	         --out $(BUILD_DIR)/.gen.new node/ring_refusal_row.situ node/ring_refusal_row.vectors >/dev/null 2>&1
 	@# AND WHAT LOGIN1 SAYS HOLDS THE MACHINE, sec 1830.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_login1_reply --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/login1_reply.situ >/dev/null 2>&1
@@ -11189,6 +11202,7 @@ schema:
 	          load_wire.c load_wire.h load_wire_build.h load_wire_vectors.c \
 	          draft_row.c draft_row.h draft_row_edit.h draft_row_build.h draft_row_vectors.c \
 	          visited_row.c visited_row.h visited_row_build.h visited_row_vectors.c \
+	          ring_refusal_row.c ring_refusal_row.h ring_refusal_row_build.h ring_refusal_row_vectors.c \
 	          login1_reply.c login1_reply.h login1_reply_edit.h login1_reply_build.h login1_reply_vectors.c \
 	          lost_row.c lost_row.h lost_row_build.h lost_row_vectors.c \
 	          rule_load_row.c rule_load_row.h rule_load_row_build.h rule_load_row_edit.h rule_load_row_vectors.c \

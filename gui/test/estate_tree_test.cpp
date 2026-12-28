@@ -66,6 +66,8 @@ static int only_backup_in_charge, revoke_refused, out_waits;
 static const char *lost_reply;
 /* A MACHINE MADE TO RING (sec 2183): how the node says that stands, and the end of its row. */
 static const char *ring_state = "asking,0,-,-,-,0";
+/* AND WHETHER BACKUP MAKES THIS ONE RING NO MORE (sec 2194). */
+static const char *ring_held = "";
 static int backup_placed; /* its position held here, sec 2190 */
 /* THE BACKUP GONE FROM THE ESTATE, sec 2025. */
 static int backup_gone;
@@ -165,7 +167,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                      : (size_t)snprintf(reply, cap, "ok 1\n");
 	}
 	if (!strcmp(line, "list ring 0"))
-		return (size_t)snprintf(reply, cap, "ok 0 2 0 here," SNURRA ",told,100,-,-,-,0,- there," BACKUP ",%s,backup03\n", ring_state);
+		return (size_t)snprintf(reply, cap, "ok 0 %d 0 here," SNURRA ",told,100,-,-,-,0,- there," BACKUP ",%s,backup03%s\n", ring_held[0] ? 3 : 2,
+		                        ring_state, ring_held);
+	if (!strcmp(line, "set ring allowed " BACKUP)) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		ring_held = "";
+		return (size_t)snprintf(reply, cap, "ok 1\n");
+	}
 	if (!strcmp(line, "list lost 0"))
 		return (size_t)snprintf(reply, cap, marked_lost ? "ok 0 1 0 " BACKUP ",1700000000,none\n" : "ok 0 0 0\n");
 	if (!strncmp(line, "add lost machine ", 17) || !strncmp(line, "remove lost machine ", 20)) {
@@ -617,6 +625,14 @@ int main(int argc, char **argv)
 		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
 		settle(true);
 		CHECK(!strcmp(last_hold, "remove ring " BACKUP) && v.status() == "It is told to ring no more.", "it was not told to stop");
+		CHECK(stands("ended,599,-,-,-,0").endsWith("It rings for this one again in some minutes."), "until when it is refused there is unsaid");
+		settle(v.ring(true));
+		CHECK(v.status().endsWith("It rings for this one again in some minutes."), "nor said to one that asks again");
+		ring_state = "ended,86400,-,-,-,0";
+		settle(v.ring(true));
+		CHECK(v.status().endsWith("again within a day."), "a day is not said to be one");
+		ring_state = "ended,0,-,-,-,0";
+		settle(v.ring(true));
 		CHECK(stands("ended,0,-,-,-,0").endsWith("Somebody ended it at the device.") && !v.rings()
 		              && v.actions().contains("Make it ring"),
 		      "one that ended is still offered to be stopped");
@@ -632,6 +648,35 @@ int main(int argc, char **argv)
 				CHECK(v.status().contains(one.words), one.state);
 			}
 		}
+		fzn_menu_set_exec(nullptr);
+	}
+
+	/* NO MORE FROM IT, said at the ringing (sec 2194): on its row, and undone from it. */
+	if (tree && tree->topLevelItemCount() > 1) {
+		const auto row = [&]() { return v.lines().filter("backup03").join('\n'); };
+
+		CHECK(!v.actions().contains("Let it make this device ring again") && !row().contains("not let make"), "a machine refused nothing was let");
+		ring_held = " here," BACKUP ",refused,599,-,-,-,0,backup03";
+		CHECK(v.reload() && settle(v.busy()) && row().contains("not let make this device ring for a while")
+		              && v.actions().contains("Let it make this device ring again"),
+		      qPrintable("one ended by hand here is not said to be refused: " + row()));
+		ring_held = " here," BACKUP ",barred,0,-,-,-,0,backup03";
+		CHECK(v.reload() && settle(v.busy()) && row().contains("not let make this device ring") && !row().contains("a while"),
+		      qPrintable("one barred is not said to be: " + row()));
+		fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions())
+				if (a->text() == "Let it make this device ring again")
+					return a;
+			return nullptr;
+		});
+		tree->setCurrentItem(tree->topLevelItem(1));
+		last_hold[0] = '\0';
+		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+		settle(true);
+		CHECK(!strcmp(last_hold, "set ring allowed " BACKUP) && v.status() == "It may make this device ring again.",
+		      qPrintable("it was not let again from its row: " + v.status()));
+		CHECK(v.reload() && settle(v.busy()) && !row().contains("not let make") && !v.actions().contains("Let it make this device ring again"),
+		      "let again, and still said to be refused");
 		fzn_menu_set_exec(nullptr);
 	}
 

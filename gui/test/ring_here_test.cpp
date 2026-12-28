@@ -2,7 +2,7 @@
  * ring_here_test -- this device looked for by another of its person's, sec 2183, against a scripted
  * node: over the page and as large as it, by whom, the node told that it sounds or that it only
  * shows it, ended by the one button and by the asking device, the sound ended whatever the node
- * answers. Nothing here opens a sound device.
+ * answers, and one that asks let do it no more (sec 2194). Nothing here opens a sound device.
  */
 #include "../audio_device.h"
 #include "../contrast.h"
@@ -33,7 +33,7 @@ static int checks, failures;
 #define LAPTOP "aaaaaaaaaaaaaaaa000000000000000000000000000000000000000000000001"
 #define TABLET "bbbbbbbbbbbbbbbb000000000000000000000000000000000000000000000002"
 
-static const char *rows = "0 0 0";
+static const char *rows = "0 0 0", *after = "0 0 0";
 static int silent, refuse;
 static QStringList told;
 
@@ -49,6 +49,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "error the store does not write\n");
 	if (!strcmp(line, "remove ring here"))
 		rows = "0 0 0";
+	if (!strncmp(line, "set ring barred ", 16) && refuse)
+		return (size_t)snprintf(reply, cap, "error the store does not write\n");
+	if (!strcmp(line, "set ring barred " LAPTOP))
+		rows = after;
 	return (size_t)snprintf(reply, cap, "ok 1\n");
 }
 
@@ -79,8 +83,8 @@ int main(int argc, char **argv)
 
 	CHECK(here.refresh() && !here.isVisible() && !here.ringing() && told.isEmpty(), "shown with nothing asking");
 	/* ONE THIS DEVICE ASKS, and one that has ended, are not this device's ringing. */
-	rows = "0 2 0 there," TABLET ",rings,90,-,-,-,0,tablet here," LAPTOP ",ended,0,-,-,-,0,laptop";
-	CHECK(here.refresh() && !here.isVisible(), "shown for another's ringing, or one that ended");
+	rows = "0 3 0 there," TABLET ",rings,90,-,-,-,0,tablet here," LAPTOP ",refused,500,-,-,-,0,laptop here," TABLET ",barred,0,-,-,-,0,-";
+	CHECK(here.refresh() && !here.isVisible(), "shown for another's ringing, or one refused");
 
 	rows = "0 1 0 here," LAPTOP ",told,113,-,-,-,0,Ana%27s%20laptop";
 	CHECK(here.refresh() && here.isVisible() && here.ringing() && here.sounding() && sounds == 1, "it did not ring");
@@ -158,6 +162,56 @@ int main(int argc, char **argv)
 	refuse = 0;
 	end->click();
 	CHECK(!here.isVisible() && !here.ringing() && sounds == 0, "the button did not end it");
+
+	/* NO MORE FROM ONE, sec 2194: a button for each that asks, below the large one and smaller; the
+	 * one pressed is refused by its whole key, and the other rings on. */
+	{
+		const auto no = [&](int i) {
+			for (auto *b : here.findChildren<QPushButton *>(QStringLiteral("ring_here_no_%1").arg(i)))
+				if (!b->isHidden())
+					return b;
+			return (QPushButton *)nullptr;
+		};
+
+		window.resize(320, 640);
+		rows = "0 2 0 here," TABLET ",rings,120,-,-,-,0,Tom%20%26%20Al here," LAPTOP ",rings,80,-,-,-,0,laptop";
+		after = "0 2 0 here," TABLET ",rings,119,-,-,-,0,Tom%20%26%20Al here," LAPTOP ",barred,0,-,-,-,0,laptop";
+		(void)here.refresh();
+		app.processEvents();
+		here.setGeometry(window.rect());
+		app.processEvents();
+		CHECK(no(0) && no(1) && !no(2) && no(0)->text() == "No more from Tom && Al" && no(1)->text() == "No more from laptop",
+		      "who asks was not each offered to be refused");
+		CHECK(no(0) && no(1) && no(0)->isVisible() && no(1)->isVisible() && no(0)->y() > end->geometry().bottom() + 10
+		              && no(0)->height() < end->height() && no(1)->geometry().right() < 320 && no(1)->height() >= 30,
+		      "what refuses one is not apart from what stops it, or is cut, or too small for a thumb");
+		auto *said = here.findChild<QLabel *>(QStringLiteral("ring_here_after"));
+		CHECK(said && said->isVisible() && said->text().contains("list of your devices") && said->text().contains("marked as lost")
+		              && said->geometry().bottom() < 640 && said->height() >= said->heightForWidth(said->width()),
+		      "where it is undone, and a stolen one marked, is not said, or cut");
+		CHECK(end->hasFocus() && end->isDefault() && no(0) && !no(0)->isDefault(), "Enter is not the large button's");
+		if (getenv("FZN_SHOT_DIR"))
+			(void)window.grab().save(QString::fromLocal8Bit(qgetenv("FZN_SHOT_DIR")) + "/ring_here-two-320.png");
+		told.clear();
+		if (no(1))
+			no(1)->click();
+		CHECK(told.value(0) == "set ring barred " LAPTOP && here.ringing() && sounds == 1 && here.who() == "Tom & Al",
+		      qPrintable("one refused, and the other's ring ended: " + told.join(", ")));
+		app.processEvents();
+		CHECK(no(0) && !no(1), "one refused is still offered");
+		rows = "0 1 0 here," LAPTOP ",rings,80,-,-,-,0,laptop";
+		after = "0 1 0 here," LAPTOP ",barred,0,-,-,-,0,laptop";
+		(void)here.refresh();
+		app.processEvents();
+		refuse = 1;
+		CHECK(no(0) && (no(0)->click(), here.isVisible()) && sounds == 0 && here.said().contains("not refused"),
+		      qPrintable("a refusal that was not stored is not said: " + here.said()));
+		refuse = 0;
+		if (no(0))
+			no(0)->click();
+		CHECK(!here.isVisible() && !here.ringing() && sounds == 0, "the only one that asked, refused, and it stays");
+		window.resize(1000, 700);
+	}
 
 	/* NOTHING HERE CAN SOUND: shown, and said to be no more than that. */
 	can_sound = false;

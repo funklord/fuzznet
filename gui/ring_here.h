@@ -1,7 +1,7 @@
 /*
  * THIS DEVICE IS LOOKED FOR, sec 2183: another of the same person's devices asked it to ring, so
  * that it is found. Over every page of the window it is given: who asks, one large button that
- * ends it, and the sound. Hidden while nothing asks. It ends by itself (two minutes, the node's),
+ * ends it, a small one that lets the one who asks do it no more (sec 2194), and the sound. Hidden while nothing asks. It ends by itself (two minutes, the node's),
  * from the asking device, or by the button.
  *
  * THE NODE RINGS NOTHING. It hands its programs `event ring KEY`, and what the asking device is
@@ -23,6 +23,7 @@
 
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <functional>
@@ -30,6 +31,7 @@
 class QLabel;
 class QPushButton;
 class QTimer;
+class QVBoxLayout;
 class QIODevice;
 struct fzn_gui_rpc;
 
@@ -43,6 +45,9 @@ public:
 	bool refresh();
 	/* WHAT THE BUTTON DOES: the sound ends at once, and the ring at the node; whether it took it. */
 	bool end();
+	/* WHAT THE SMALL ONES DO: no more from `key`, whose ring ends, until it is let again in the
+	 * list of one's devices. Another that asks rings on. */
+	bool no_more(const QString &key);
 
 	/* THE HOST'S OWN SOUND: called with true as it begins and answering whether it is heard, and
 	 * with false as it ends. */
@@ -66,6 +71,7 @@ private:
 	void finish();
 	void sound(bool on);
 	void cover();
+	void offer(const QStringList &keys, const QStringList &names);
 	void cover_again();
 	void note(const QString &line);
 
@@ -73,8 +79,10 @@ private:
 	std::function<bool(bool)> m_sound;
 	std::function<void(bool, const QString &)> m_told;
 	std::function<void(const QString &)> m_log;
-	QLabel *m_title, *m_words;
+	QLabel *m_title, *m_words, *m_after;
 	QPushButton *m_end;
+	QVBoxLayout *m_nos;
+	QStringList m_offered;
 	QTimer *m_tick;
 	QObject *m_sink = nullptr;
 	QIODevice *m_notes = nullptr;

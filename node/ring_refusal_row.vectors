@@ -1,0 +1,4 @@
+# Golden vectors for node/ring_refusal_row.situ, written from its layout.
+
+refusal for_a_time 01 00 02 00 00 00 00 65 53 F1 00
+refusal barred     01 01 00 00 00 00 00 00 00 00 00

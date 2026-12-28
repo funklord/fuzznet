@@ -24018,7 +24018,8 @@ static int ring_row_read(void *ctx, unsigned op, situ_view_t v) {
 /* `here|there,KEY,STATE,LEFT,lost|-,LAT,LON,AT,NAME`, a `-` where nothing is held. */
 static int ring_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 	static const char *const WORDS[] = { "", "asking", "told", "shown", "rings", "silent", "ended",
-	                                     "over", "stopped", "busy", "denied", "older", "unreached" };
+	                                     "over", "stopped", "busy", "denied", "older", "unreached",
+	                                     "refused", "barred" };
 	const char *f[9];
 	size_t fl[9], i;
 	uint64_t left = 0;
@@ -24030,7 +24031,7 @@ static int ring_row(fzn_rpc_t *c, void *ctx, const char *w, size_t n) {
 	r.here = fl[0] == 4 && memcmp(f[0], "here", 4) == 0;
 	for (i = 1; i < sizeof WORDS / sizeof WORDS[0]; i++)
 		if (strlen(WORDS[i]) == fl[2] && memcmp(WORDS[i], f[2], fl[2]) == 0) r.state = (int)i;
-	r.left_s = left > 0xffffu ? 0xffffu : (unsigned)left;
+	r.left_s = left > 0xffffffffu ? 0xffffffffu : (unsigned)left;
 	r.lost = fl[4] == 4;
 	r.placed = fl[5] > 1 && fl[6] > 1;
 	if (r.placed && (!node_degrees(f[5], fl[5], &r.lat_e7) || !node_degrees(f[6], fl[6], &r.lon_e7))) return unreadable(c);
@@ -24089,6 +24090,19 @@ int fzn_rpc_ring_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_ring_t
 int fzn_rpc_ring_end(fzn_rpc_t *c) {
 	static const uint8_t req[] = { FZN_CMD_MACHINES, FZN_MACHINES_LOCAL_OP_RING_END };
 	return ring_act(c, req, sizeof req, "remove", "ring here", NULL);
+}
+
+/* THE NODE THAT RINGS AND KNOWS NEITHER is from sec 2183's time, and is said to be. */
+int fzn_rpc_ring_bar(fzn_rpc_t *c, const char *key, int bar) {
+	uint8_t req[34] = { FZN_CMD_MACHINES, (uint8_t)(bar ? FZN_MACHINES_LOCAL_OP_RING_BAR : FZN_MACHINES_LOCAL_OP_RING_ALLOW) };
+	char arg[80];
+	int rc;
+	if (!key || strlen(key) != 64 || fzn_hex_decode(key, req + 2, 32) != 0) return encode_failed(c);
+	(void)snprintf(arg, sizeof arg, "ring %s %s", bar ? "barred" : "allowed", key);
+	rc = ring_act(c, req, sizeof req, "set", arg, NULL);
+	if (rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE)
+		return fail(c, rc, "this node is from before a device could be refused to make it ring");
+	return rc;
 }
 
 int fzn_rpc_ring_take(fzn_rpc_t *c, int sounds) {

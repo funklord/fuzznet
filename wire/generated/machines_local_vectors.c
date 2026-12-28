@@ -760,20 +760,20 @@ static void test_message_rings(void **state)
 }
 
 /* message / ring_row */
-static const uint8_t vector_message_ring_row[62u] = {
-	0x1F, 0x9D, 0x00, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x04, 0x00, 0x71, 0x01, 0x01, 0x23, 0x5C, 0xC8, 0x40, 0x0A, 0xC6, 0x11, 0x80, 0x00, 0x00, 0x00, 0x00, 0x65, 0x53, 0xF1, 0x00, 0x05, 0x70, 0x68, 0x6F, 0x6E, 0x65,
+static const uint8_t vector_message_ring_row[64u] = {
+	0x1F, 0x9D, 0x00, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x04, 0x00, 0x00, 0x00, 0x71, 0x01, 0x01, 0x23, 0x5C, 0xC8, 0x40, 0x0A, 0xC6, 0x11, 0x80, 0x00, 0x00, 0x00, 0x00, 0x65, 0x53, 0xF1, 0x00, 0x05, 0x70, 0x68, 0x6F, 0x6E, 0x65,
 };
 
 static void test_message_ring_row(void **state)
 {
-	uint8_t     buf[62u];
+	uint8_t     buf[64u];
 	situ_msg_t  msg;
 	situ_view_t view;
 
 	(void)state;
 	memcpy(buf, vector_message_ring_row, sizeof(buf));
-	situ_msg_init(&msg, buf, 62u);
-	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 62u, &view), SITU_OK);
+	situ_msg_init(&msg, buf, 64u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 64u, &view), SITU_OK);
 	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
 
 	/* Every value written back through its own setter must reproduce the
@@ -879,6 +879,54 @@ static void test_message_ring_take(void **state)
 	situ_check_bytes(buf, vector_message_ring_take, sizeof(buf));
 }
 
+/* message / ring_bar */
+static const uint8_t vector_message_ring_bar[34u] = {
+	0x1F, 0xA2, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
+};
+
+static void test_message_ring_bar(void **state)
+{
+	uint8_t     buf[34u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_ring_bar, sizeof(buf));
+	situ_msg_init(&msg, buf, 34u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 34u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_ring_bar, sizeof(buf));
+}
+
+/* message / ring_allow */
+static const uint8_t vector_message_ring_allow[34u] = {
+	0x1F, 0xA3, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
+};
+
+static void test_message_ring_allow(void **state)
+{
+	uint8_t     buf[34u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_ring_allow, sizeof(buf));
+	situ_msg_init(&msg, buf, 34u);
+	situ_check_eq(fzn_machines_local_message_view(&msg, 0, 34u, &view), SITU_OK);
+	situ_check_eq(fzn_machines_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_machines_local_message_cmd_set(view, fzn_machines_local_message_cmd_get(view));
+	fzn_machines_local_message_op_set(&msg, view, fzn_machines_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_ring_allow, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -914,6 +962,8 @@ int main(void)
 		situ_check_case(test_message_ring_stop),
 		situ_check_case(test_message_ring_end),
 		situ_check_case(test_message_ring_take),
+		situ_check_case(test_message_ring_bar),
+		situ_check_case(test_message_ring_allow),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

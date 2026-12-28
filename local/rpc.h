@@ -547,11 +547,14 @@ int fzn_rpc_lost_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_lost_t
 #define FZN_RPC_RING_DENIED 10    /* it lets this device make it ring no more */
 #define FZN_RPC_RING_OLDER 11     /* a fuzznet from before this */
 #define FZN_RPC_RING_UNREACHED 12 /* never reached, and given up */
+/* AND OF ONE THAT MAKES THIS DEVICE RING NO MORE (sec 2194), `here` 1: */
+#define FZN_RPC_RING_REFUSED 13   /* for `left_s`, having been ended by hand */
+#define FZN_RPC_RING_BARRED 14    /* until it is let again */
 typedef struct fzn_rpc_ring {
 	char key[65];
 	int here;        /* 1: `key` makes this device ring; 0: this one asks `key` to */
 	int state;       /* FZN_RPC_RING_ */
-	unsigned left_s; /* it still rings */
+	unsigned left_s; /* it still rings; of ENDED and REFUSED, until it may again */
 	int lost;        /* `key` is marked lost here */
 	int placed;      /* a position of it is held: the three below */
 	int32_t lat_e7, lon_e7;
@@ -565,6 +568,9 @@ int fzn_rpc_ring_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_ring_t
  * has it, `sounds` 1 where it makes a noise and 0 where it only shows it, when it begins and again
  * every few seconds: what the device that asks is told is this, and nothing else. */
 int fzn_rpc_ring_end(fzn_rpc_t *c);
+/* NO MORE FROM `key`, which ends what it rings here (`bar` 1); or let it again, `bar` 0, which also
+ * ends the while it is refused for having been ended by hand. */
+int fzn_rpc_ring_bar(fzn_rpc_t *c, const char *key, int bar);
 int fzn_rpc_ring_take(fzn_rpc_t *c, int sounds);
 /* EVERY HOLD, page by page, each to `each`. */
 int fzn_rpc_hostup_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_hostup_hold_t *h), void *ctx);

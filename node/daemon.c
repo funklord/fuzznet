@@ -161,6 +161,8 @@
 #include "../wire/generated/groups_local_build.h"
 #include "../wire/generated/stickers_local.h"
 #include "../wire/generated/stickers_local_build.h"
+#include "../wire/generated/ring_refusal_row.h"
+#include "../wire/generated/ring_refusal_row_build.h"
 #include "../wire/generated/call.h"
 #include "../wire/generated/call_build.h"
 #include "../wire/generated/settings_local.h"
@@ -47474,14 +47476,14 @@ static int ring_row_put(int fd, const char *row, const char *end)
 		f[i] = machines_field(&row, end, &n[i]);
 	placed = n[5] != 1u || f[5][0] != '-';
 	if (n[1] != 2u * FZN_PUBKEY_LEN || !unhex32((const uint8_t *)f[1], n[1], key)
-	    || (state = fzn_ring_of(f[2], n[2])) == FZN_RING_NONE || !machines_u64(f[3], n[3], &left) || left > UINT16_MAX
+	    || (state = fzn_ring_of(f[2], n[2])) == FZN_RING_NONE || !machines_u64(f[3], n[3], &left) || left > UINT32_MAX
 	    || (placed
 	        && (!fzn_location_degrees_parse(f[5], n[5], FZN_LOCATION_LAT_E7_MAX, &lat)
 	            || !fzn_location_degrees_parse(f[6], n[6], FZN_LOCATION_LON_E7_MAX, &lon)))
 	    || !machines_u64(f[7], n[7], &at)
 	    || (!(n[8] == 1u && f[8][0] == '-') && !fzn_unescape((const uint8_t *)f[8], n[8], name, sizeof(name), &got)) || got > 255u)
 		return 0;
-	return fzn_machines_local_ring_row_build(out, sizeof(out), (uint8_t)(n[0] == 4u), key, (uint8_t)state, (uint16_t)left,
+	return fzn_machines_local_ring_row_build(out, sizeof(out), (uint8_t)(n[0] == 4u), key, (uint8_t)state, (uint32_t)left,
 	                                         (uint8_t)(n[4] == 4u), (uint8_t)placed, lat, lon, at, name, (uint32_t)got, &out_len)
 	               == SITU_OK
 	       && machines_put(fd, out, out_len, fzn_machines_local_message_build_ring_row);
@@ -47895,6 +47897,8 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 			return local_binary_status(fd, FZN_STATUS_ERROR, "the ring would not read"), 0;
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 	case FZN_MACHINES_LOCAL_OP_RING_STOP:
+	case FZN_MACHINES_LOCAL_OP_RING_BAR:
+	case FZN_MACHINES_LOCAL_OP_RING_ALLOW:
 	case FZN_MACHINES_LOCAL_OP_RING_END:
 	case FZN_MACHINES_LOCAL_OP_RING_TAKE: {
 		const int op = fzn_machines_local_message_op_get(v);
@@ -47904,6 +47908,14 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 				break;
 			hex_of(fzn_machines_local_ring_ask_key_ptr(f), FZN_PUBKEY_LEN, hex);
 			n = (size_t)snprintf(arg, sizeof(arg), "ring %s", hex);
+		} else if (op == FZN_MACHINES_LOCAL_OP_RING_BAR || op == FZN_MACHINES_LOCAL_OP_RING_ALLOW) {
+			const int bar = op == FZN_MACHINES_LOCAL_OP_RING_BAR;
+
+			if ((bar ? fzn_machines_local_message_body_ring_bar_view(v, &f) : fzn_machines_local_message_body_ring_allow_view(v, &f))
+			    != SITU_OK)
+				break;
+			hex_of(fzn_machines_local_ring_ask_key_ptr(f), FZN_PUBKEY_LEN, hex);
+			n = (size_t)snprintf(arg, sizeof(arg), "ring %s %s", bar ? "barred" : "allowed", hex);
 		} else if (op == FZN_MACHINES_LOCAL_OP_RING_TAKE) {
 			if (fzn_machines_local_message_body_ring_take_view(v, &f) != SITU_OK)
 				break;
@@ -47911,7 +47923,8 @@ static int local_machines(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		} else {
 			n = (size_t)snprintf(arg, sizeof(arg), "ring here");
 		}
-		r = moved_ask(origin, op == FZN_MACHINES_LOCAL_OP_RING_TAKE ? FZN_VERB_SET : FZN_VERB_REMOVE, arg, n, reply, sizeof(reply));
+		r = moved_ask(origin, op == FZN_MACHINES_LOCAL_OP_RING_STOP || op == FZN_MACHINES_LOCAL_OP_RING_END ? FZN_VERB_REMOVE : FZN_VERB_SET,
+		              arg, n, reply, sizeof(reply));
 		return moved_ok(fd, reply, r, &rest) ? (local_binary_status(fd, FZN_STATUS_OK, NULL), 0) : 0;
 	}
 	case FZN_MACHINES_LOCAL_OP_ADDRESSES:
@@ -49613,7 +49626,7 @@ static uint64_t here_amount(const char *key, int duration, uint64_t min, uint64_
 }
 
 /* `guard` a call's or a device's (sec 2183), each counting its own by one set of settings. */
-static fzn_guard_verdict_t rings_guarded(fzn_guard_t *guard, const uint8_t who[FZN_PUBKEY_LEN], int *first)
+static fzn_guard_verdict_t rings_guarded(fzn_guard_t *guard, const uint8_t who[FZN_PUBKEY_LEN], unsigned refills, int *first)
 {
 	if (fzn_guard_full(guard)) {
 		size_t cap = guard->cap ? guard->cap * 2u : 16u;
@@ -49626,9 +49639,10 @@ static fzn_guard_verdict_t rings_guarded(fzn_guard_t *guard, const uint8_t who[F
 				(void)fzn_guard_rows(guard, more, cap);
 		}
 	}
-	return fzn_guard_ask(guard, who, wall_ms(),
+	/* BY THE CLOCK THAT IS NEVER SET: set back, the wall's held a block or a refill for as long. */
+	return fzn_guard_ask(guard, who, mono_ms(),
 	                     (uint32_t)here_amount("call/ring-burst", 0, 1u, 1000u, 10u),
-	                     here_amount("call/ring-refill", 1, 1u, 86400u, 60u) * 1000u,
+	                     here_amount("call/ring-refill", 1, 1u, 86400u, 60u) * 1000u * refills,
 	                     here_amount("call/block-max", 1, 60u, 2592000u, 86400u) * 1000u, first);
 }
 
@@ -49797,7 +49811,7 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 		 * call's id kept among the ended, so its rings said again are not asks. */
 		if (!own) {
 			int first = 0;
-			fzn_guard_verdict_t v = rings_guarded(&ring_guard, owner, &first);
+			fzn_guard_verdict_t v = rings_guarded(&ring_guard, owner, 1u, &first);
 
 			if (v != FZN_GUARD_ADMIT) {
 				uint8_t word[FZN_LIVE_HEAD_LEN];
@@ -52559,6 +52573,104 @@ static void ring_told(const uint8_t key[FZN_PUBKEY_LEN])
 	(void)fzn_node_events_publish_extension(&node_events, "ring", hex);
 }
 
+/* WHAT IS HELD AGAINST ONE THAT ASKED, sec 2194, kept in FZN_PERSIST_RING_REFUSED: read once the
+ * store is there, and written as it changes, so that a daemon started again rings for none it had
+ * been told to refuse. */
+#define RING_REFUSAL_LEN 11u
+static void rings_keep(void)
+{
+	const fzn_persist_ops_t *const store = node_apply.store;
+	const uint64_t now = mono_ms(), wall_s = wall_ms() / 1000u;
+	size_t i;
+
+	for (i = 0; i < rings_here.n; i++) {
+		fzn_ring_here_t *const h = &rings_here.rows[i];
+		uint8_t row[RING_REFUSAL_LEN];
+		uint64_t until_s = 0;
+		uint32_t wrote = 0;
+		int ok;
+
+		if (!h->unsaved)
+			continue;
+		if (fzn_ring_here_stored(h, wall_s, now, &until_s))
+			ok = fzn_ring_refusal_row_refusal_build(row, sizeof(row), 1u, (uint8_t)h->barred, (uint8_t)h->step, until_s, &wrote)
+			             == SITU_OK
+			     && store && store->save && store->save(store->ctx, FZN_PERSIST_RING_REFUSED, h->who, row, wrote);
+		else
+			ok = store && store->remove && store->remove(store->ctx, FZN_PERSIST_RING_REFUSED, h->who);
+		h->unsaved = !ok;
+		if (!ok)
+			say(FZN_ENTRY_ERROR, "node/ring", "whether %02x%02x%02x%02x may make this device ring could not be stored: it "
+			    "holds until this daemon stops, and no longer", h->who[0], h->who[1], h->who[2], h->who[3]);
+	}
+}
+
+static int ring_refusal_one(void *ctx, const uint8_t who[FZN_PUBKEY_LEN])
+{
+	const fzn_persist_ops_t *const store = ctx;
+	uint8_t row[RING_REFUSAL_LEN + 1u];
+	size_t len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!store->load(store->ctx, FZN_PERSIST_RING_REFUSED, who, row, sizeof(row), &len))
+		return 1;
+	situ_msg_init(&m, row, (uint32_t)len);
+	if (len != RING_REFUSAL_LEN || fzn_ring_refusal_row_refusal_view(&m, 0u, &v) != SITU_OK
+	    || fzn_ring_refusal_row_refusal_validate(v) != SITU_OK
+	    || !fzn_ring_here_restore(&rings_here, who, fzn_ring_refusal_row_refusal_step_get(v),
+	                              fzn_ring_refusal_row_refusal_barred_get(v), fzn_ring_refusal_row_refusal_until_s_get(v),
+	                              wall_ms() / 1000u, mono_ms()))
+		say(FZN_ENTRY_ERROR, "node/ring", "what was held against %02x%02x%02x%02x, which made this device ring, would not read, "
+		    "%zu bytes: it may again", who[0], who[1], who[2], who[3], len);
+	return 1;
+}
+
+static void rings_load(const fzn_persist_ops_t *store)
+{
+	uint64_t until_s;
+	size_t i;
+
+	if (!store || !store->load)
+		return;
+	if (!fzn_persist_each(store, FZN_PERSIST_RING_REFUSED, ring_refusal_one, (void *)(uintptr_t)store))
+		say(FZN_ENTRY_ERROR, "node/ring", "which devices this one rings for no more did not all read: after %zu, the rest may again",
+		    rings_here.n);
+	/* ONE LONG OVER goes from the store too. */
+	for (i = 0; i < rings_here.n; i++)
+		rings_here.rows[i].unsaved = !fzn_ring_here_stored(&rings_here.rows[i], wall_ms() / 1000u, mono_ms(), &until_s);
+	rings_keep();
+	if (rings_here.n)
+		say(FZN_ENTRY_INFO, "node/ring", "%zu device(s) that made this one ring read back, with what is held against each",
+		    rings_here.n);
+}
+
+/* WHETHER `who` IS REFUSED, by its key or by that of another program on its machine: what was ended
+ * by hand is the machine, and its next program would ring for the first. */
+static fzn_ring_state_t ring_refused(const uint8_t who[FZN_PUBKEY_LEN], uint64_t now, unsigned *left_s)
+{
+	fzn_ring_state_t held = FZN_RING_NONE;
+	size_t i;
+
+	*left_s = 0;
+	for (i = 0; i < rings_here.n; i++) {
+		const uint8_t *const other = rings_here.rows[i].who;
+		unsigned left = 0;
+		const fzn_ring_state_t one = fzn_ring_here_refused(&rings_here, other, now, &left);
+
+		if (one == FZN_RING_NONE || (memcmp(other, who, FZN_PUBKEY_LEN) != 0 && !same_machine(other, who)))
+			continue;
+		if (one == FZN_RING_BARRED) {
+			*left_s = 0;
+			return one;
+		}
+		held = one;
+		if (left > *left_s)
+			*left_s = left;
+	}
+	return held;
+}
+
 /* ASKED BY ANOTHER DEVICE. That it is this user's, and let by the estate's rules and this host's
  * `remote/permit/ring`, `call_remote` has judged; one marked lost here, or taken out, is no
  * member there and never comes this far. */
@@ -52584,8 +52696,15 @@ static size_t ring_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
 			ring_told(caller);
 		}
 	} else if (!fzn_ring_here_known(&rings_here, caller, id)) {
+		/* REFUSED BY ITS PERSON, before it is counted: both words are read by a device of before. */
+		if ((state = ring_refused(caller, now, &left)) != FZN_RING_NONE) {
+			say(FZN_ENTRY_DEBUG, "node/ring", "%s asks this device to ring and is refused: %s", who,
+			    state == FZN_RING_BARRED ? "barred here by hand" : "it was ended here by hand");
+			return (size_t)snprintf((char *)answer, cap, "%s %u\n",
+			                        fzn_ring_word(state == FZN_RING_BARRED ? FZN_RING_DENIED : FZN_RING_ENDED), left);
+		}
 		/* COUNTED as a caller's rings are (sec 1074), a new one alone: one asked for again is no other. */
-		if (rings_guarded(&find_guard, caller, &first) != FZN_GUARD_ADMIT) {
+		if (rings_guarded(&find_guard, caller, FZN_RING_REFILLS, &first) != FZN_GUARD_ADMIT) {
 			if (first)
 				say(FZN_ENTRY_WARNING, "node/ring", "%s makes this device ring too often: refused until it leaves off", who);
 			return (size_t)snprintf((char *)answer, cap, "%s 0\n", fzn_ring_word(FZN_RING_BUSY));
@@ -52629,6 +52748,7 @@ static void ring_answered(struct call_waiting *w, unsigned said, const uint8_t *
 {
 	fzn_ring_out_t *const o = fzn_ring_out_serial(&rings_out, (uint32_t)w->owner);
 	fzn_ring_state_t state = FZN_RING_ASKING;
+	unsigned left_s = 0;
 
 	if (!o || w->row >= o->n)
 		return;
@@ -52637,13 +52757,13 @@ static void ring_answered(struct call_waiting *w, unsigned said, const uint8_t *
 	else if (said == FZN_RRPC_DENIED)
 		state = FZN_RING_DENIED;
 	else if (said == FZN_RRPC_OK && n > 3u)
-		state = fzn_ring_answer_read(got + 3, n - 3u);
+		state = fzn_ring_answer_read(got + 3, n - 3u, &left_s);
 	if (state == FZN_RING_NONE) {
 		say(FZN_ENTRY_INFO, "node/ring", "%02x%02x%02x%02x answered %zu bytes that are no word of a ring: asked again",
 		    w->host[0], w->host[1], w->host[2], w->host[3], n - 3u);
 		state = FZN_RING_ASKING;
 	}
-	fzn_ring_leg_said(o, w->row, state, mono_ms());
+	fzn_ring_leg_said(o, w->row, state, left_s, mono_ms());
 }
 
 static void ring_leg_ask(fzn_ring_out_t *o, size_t i, int what, unsigned for_s, uint64_t now)
@@ -52676,7 +52796,7 @@ static void ring_leg_ask(fzn_ring_out_t *o, size_t i, int what, unsigned for_s, 
 		return;
 	say(FZN_ENTRY_DEBUG, "node/ring", "%02x%02x%02x%02x has no way from here now: asked to ring again in a while", host[0],
 	    host[1], host[2], host[3]);
-	fzn_ring_leg_said(o, i, FZN_RING_ASKING, now);
+	fzn_ring_leg_said(o, i, FZN_RING_ASKING, 0u, now);
 }
 
 static void ring_tick(void)
@@ -52690,6 +52810,19 @@ static void ring_tick(void)
 		say(FZN_ENTRY_INFO, "node/ring", "this device's ringing is over: its time is out");
 		for (i = 0; i < rings_here.n; i++)
 			ring_told(rings_here.rows[i].who);
+	}
+	/* MARKED LOST, OR TAKEN OUT, WHILE IT RINGS: whoever holds it rings nothing here from then. */
+	for (i = 0; fzn_ring_here_live(&rings_here) && i < rings_here.n; i++) {
+		const uint8_t *const who = rings_here.rows[i].who;
+		const int lost = lost_here(who);
+
+		if (!lost && (!node_apply.capability || fzn_node_apply_holds(&node_apply, who, node_apply.capability)))
+			continue;
+		if (!fzn_ring_here_out(&rings_here, who, now))
+			continue;
+		say(FZN_ENTRY_NOTE, "node/ring", "%02x%02x%02x%02x, which makes this device ring, is %s: it rings for it no longer", who[0],
+		    who[1], who[2], who[3], lost ? "marked lost here" : "taken out of this user's devices");
+		ring_told(who);
 	}
 	for (i = 0; i < rings_out.n; i++) {
 		fzn_ring_out_t *const o = &rings_out.rows[i];
@@ -52800,10 +52933,50 @@ static size_t ring_hosts(const uint8_t key[FZN_PUBKEY_LEN], uint8_t (**out)[FZN_
 	return k;
 }
 
+#define RING_USAGE "add ring KEY, remove ring KEY|here, set ring sounds|shown, set ring barred|allowed KEY, or list ring"
+
+/* `set ring barred KEY` and `set ring allowed KEY`, KEY one of this user's devices, or for the second
+ * any that is refused: `ok 1`. The second frees every program of its machine. */
+static size_t ring_barred(int bar, const uint8_t *at, size_t left, uint64_t now, char *reply, size_t cap)
+{
+	uint8_t key[FZN_PUBKEY_LEN], (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const uint8_t *w;
+	size_t n = 0, count = 0, i;
+	int known = 0;
+
+	if (!next_word(&at, &left, &w, &n) || left || n != 2u * FZN_PUBKEY_LEN || !unhex32(w, n, key))
+		return (size_t)snprintf(reply, cap, "malformed set ring barred|allowed KEY, one of the device's keys, 64 hex digits\n");
+	if (!bar) {
+		for (i = 0; i < rings_here.n; i++)
+			if (memcmp(rings_here.rows[i].who, key, FZN_PUBKEY_LEN) == 0 || same_machine(rings_here.rows[i].who, key))
+				fzn_ring_here_allow(&rings_here, rings_here.rows[i].who);
+		rings_keep();
+		say(FZN_ENTRY_NOTE, "node/ring", "%02x%02x%02x%02x may make this device ring again, by its person here", key[0], key[1],
+		    key[2], key[3]);
+		ring_told(key);
+		return (size_t)snprintf(reply, cap, "ok 1\n");
+	}
+	if (!siblings_gather(&hosts, &count))
+		return (size_t)snprintf(reply, cap, "error this user's devices would not read\n");
+	for (i = 0; i < count && !known; i++)
+		known = memcmp(hosts[i], key, FZN_PUBKEY_LEN) == 0;
+	if (!known || (routing_self && memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0))
+		return (size_t)snprintf(reply, cap, "error that is none of this user's other devices\n");
+	if (!fzn_ring_here_bar(&rings_here, key, now))
+		return (size_t)snprintf(reply, cap, "error no memory to keep that it is barred\n");
+	rings_keep();
+	say(FZN_ENTRY_NOTE, "node/ring", "%02x%02x%02x%02x may make this device ring no more, by its person here", key[0], key[1], key[2],
+	    key[3]);
+	ring_told(key);
+	return (size_t)snprintf(reply, cap, "ok 1\n");
+}
+
 /* `add ring KEY`: `ok ROW`, the device asked and how that stands so far; what comes of it is told
  * by `event ring KEY` and read by `list ring`. `remove ring KEY` ends it. `remove ring here` ends
  * what rings this device, whoever asks, and `set ring sounds|shown` is said by a program here that
- * has it, every few seconds: `ok N`, how many. `list ring [FROM]`: `ok FROM SHOWN MORE ROW ...`. */
+ * has it, every few seconds: `ok N`, how many. `set ring barred KEY` ends what that device rings here
+ * and refuses it until `set ring allowed KEY`, which also ends a refusal of being ended by hand
+ * (sec 2194). `list ring [FROM]`: `ok FROM SHOWN MORE ROW ...`, those refused among them. */
 static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	const uint8_t *at = request ? request->arg : NULL, *w;
@@ -52836,7 +53009,8 @@ static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char
 
 			if (here) {
 				state = fzn_ring_here_state(&rings_here, h->who, h->id, now, &left_s);
-				if (h->ended != FZN_RING_NONE || fzn_ring_final(state) || !left_s)
+				if ((h->ended != FZN_RING_NONE || fzn_ring_final(state) || !left_s)
+				    && (state = fzn_ring_here_refused(&rings_here, h->who, now, &left_s)) == FZN_RING_NONE)
 					continue;
 			} else {
 				o = &rings_out.rows[i - rings_here.n];
@@ -52858,8 +53032,12 @@ static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return (size_t)snprintf(reply, cap, "ok %lld %zu %zu%.*s\n", from, shown,
 		                        total > (size_t)from + shown ? total - (size_t)from - shown : (size_t)0, (int)used, rows);
 	}
-	if (!next_word(&at, &left, &w, &n) || left)
-		return (size_t)snprintf(reply, cap, "malformed add ring KEY, remove ring KEY|here, set ring sounds|shown, or list ring\n");
+	if (!next_word(&at, &left, &w, &n))
+		return (size_t)snprintf(reply, cap, "malformed " RING_USAGE "\n");
+	if (request->parsed == FZN_VERB_SET && ((n == 6u && memcmp(w, "barred", 6u) == 0) || (n == 7u && memcmp(w, "allowed", 7u) == 0)))
+		return ring_barred(n == 6u, at, left, now, reply, cap);
+	if (left)
+		return (size_t)snprintf(reply, cap, "malformed " RING_USAGE "\n");
 	if (request->parsed == FZN_VERB_SET) {
 		if (!(n == 6u && memcmp(w, "sounds", 6u) == 0) && !(n == 5u && memcmp(w, "shown", 5u) == 0))
 			return (size_t)snprintf(reply, cap, "malformed set ring sounds|shown\n");
@@ -52867,9 +53045,16 @@ static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char
 	}
 	if (request->parsed == FZN_VERB_REMOVE && n == 4u && memcmp(w, "here", 4u) == 0) {
 		if ((n = fzn_ring_here_end(&rings_here, now)) != 0) {
-			say(FZN_ENTRY_INFO, "node/ring", "this device's ringing ended by its person here");
-			for (i = 0; i < rings_here.n; i++)
-				ring_told(rings_here.rows[i].who);
+			for (i = 0; i < rings_here.n; i++) {
+				const fzn_ring_here_t *const h = &rings_here.rows[i];
+				unsigned left_s = 0;
+
+				if (h->unsaved && fzn_ring_here_refused(&rings_here, h->who, now, &left_s) != FZN_RING_NONE)
+					say(FZN_ENTRY_INFO, "node/ring", "%02x%02x%02x%02x made this device ring, ended by its person here: "
+					    "refused for %u s", h->who[0], h->who[1], h->who[2], h->who[3], left_s);
+				ring_told(h->who);
+			}
+			rings_keep();
 		}
 		return (size_t)snprintf(reply, cap, "ok %zu\n", n);
 	}
@@ -69724,6 +69909,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				rounds_settled.hash = &hash_ops;
 				node_apply.settled = &rounds_settled;
 				node_apply.now = wall_clock;
+				/* WHO MAKES THIS DEVICE RING NO MORE, sec 2194. */
+				rings_load(store_ops);
 				/* STAGED CHANGES, sec 873. */
 				node_apply.stage = stage_apply;
 				/* THE ESTATE'S CONFIGURATION, sec 540, judged by the same
