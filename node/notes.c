@@ -4975,6 +4975,31 @@ static void score_field(const fzn_search_query_t *q, const uint8_t *text, size_t
 	}
 }
 
+/* WHICH NOTE IT IS, sec 2195, before the words found in it: a person who looks
+ * for "the hut's telephone" knows the note by its title. A third of the room at
+ * most, the words found keeping the rest. */
+static void title_before(fzn_search_hit_t *h, const uint8_t *title, size_t len)
+{
+	static const char THEN[] = ": ";
+	char found[FZN_SEARCH_SNIPPET_MAX];
+	size_t left = h->snippet_len;
+
+	if (len > FZN_SEARCH_SNIPPET_MAX / 3u)
+		for (len = FZN_SEARCH_SNIPPET_MAX / 3u; len && (title[len] & 0xc0u) == 0x80u; len--)
+			;
+	if (!len)
+		return;
+	if (left > FZN_SEARCH_SNIPPET_MAX - len - 2u)
+		for (left = FZN_SEARCH_SNIPPET_MAX - len - 2u; left && ((uint8_t)h->snippet[left] & 0xc0u) == 0x80u; left--)
+			;
+	memcpy(found, h->snippet, left);
+	memcpy(h->snippet, title, len);
+	memcpy(h->snippet + len, THEN, 2u);
+	memcpy(h->snippet + len + 2u, found, left);
+	h->snippet_len = len + 2u + left;
+	h->snippet[h->snippet_len] = '\0';
+}
+
 /* A KIND's OWN FACET, sec 1649, as sec 1616 names them: a task's status,
  * `open` or `done`; an event's month, `YYYY-MM` of its start as written;
  * a mail's sender, the address alone, lowered. None where it does not
@@ -5156,6 +5181,8 @@ static int search_tree(const fzn_node_notes_t *n, const fzn_notes_store_t *store
 		h.time_ms = meta.edited_at_ms;
 		/* THE FIELD THAT SCORED BEST is what the snippet shows. */
 		fzn_search_snippet(q, (const char *)from, from_len, &h);
+		if (from != note.title)
+			title_before(&h, note.title, note.title_len);
 		/* ITS FACETS, sec 1332, the same on every host that holds it: a
 		 * note or a checklist, and its labels while the hit has room --
 		 * those the query's filter names first (sec 1468), or a note's

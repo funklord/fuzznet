@@ -6086,6 +6086,27 @@ static void test_search(void)
 	CHECK(count == 1u && hits[0].key_len == 32u && !strcmp(key, milk) && !strcmp(hits[0].store, "notes")
 	              && hits[0].time_ms != 0u && strstr(hits[0].snippet, "oat milk"),
 	      "the hit is not the note by its id, timed, with its text's snippet");
+	/* WHICH NOTE IT IS, sec 2195, and on one line. */
+	CHECK(!strcmp(hits[0].snippet, "milk: two pints of oat milk, cold"), "a hit did not say which note it is of");
+	{
+		char id_hex[65];
+		uint8_t id[FZN_TREE_ID_LEN], text[400];
+		size_t at;
+
+		CHECK(ask("add note top \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 \xc3\xa9t\xc3\xa9 summer") == FZN_REPLY_OK,
+		      "fixture: a long title of letters of two bytes");
+		take_id(id_hex);
+		hex_id(id_hex, id);
+		for (at = 0; at < sizeof(text); at++)
+			text[at] = at % 10u == 9u ? '\n' : 'a';
+		memcpy(text + 200, "\nokapi\n", 7u);
+		CHECK(text_piece(id, text, sizeof(text), 0u, sizeof(text)) && status_at(0, FZN_STATUS_OK), "fixture: its text of many lines");
+		CHECK(fzn_search_query_init(&q, "okapi", 5u, 10u) && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u
+		              && hits[0].snippet_len <= FZN_SEARCH_SNIPPET_MAX && strstr(hits[0].snippet, "okapi")
+		              && !strncmp(hits[0].snippet, "\xc3\xa9t", 3u) && !strchr(hits[0].snippet, '\n')
+		              && !strncmp(hits[0].snippet + 39, ": ", 2u),
+		      "a long title took the place of what was found, or a letter was cut in two");
+	}
 	CHECK(fzn_search_query_init(&q, "parcel", 6u, 10u)
 	              && fzn_search_run(&store, 1u, &q, NULL, hits, &count, &more) && count == 1u,
 	      "a list's item was not found, or a trashed note was");

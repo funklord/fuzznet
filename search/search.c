@@ -222,7 +222,9 @@ void fzn_search_snippet(const fzn_search_query_t *q, const char *text, size_t le
 	to = len - from > FZN_SEARCH_SNIPPET_MAX ? from + FZN_SEARCH_SNIPPET_MAX : len;
 	while (to > from && to < len && !starts(text, to))
 		to--;
-	memcpy(hit->snippet, text + from, to - from);
+	/* ON ONE LINE, sec 2195: a line's end is shown as `^J` in a table of hits. */
+	for (i = from; i < to; i++)
+		hit->snippet[i - from] = text[i] == '\n' || text[i] == '\r' || text[i] == '\t' ? ' ' : text[i];
 	hit->snippet_len = to - from;
 	hit->snippet[hit->snippet_len] = '\0';
 }
