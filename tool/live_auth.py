@@ -65,6 +65,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, expect, free_slot  # noqa: E402
+from live_rpc import binary  # noqa: E402
 from live_trim import ask as ask_once, failed  # noqa: E402
 from live_lean import joined  # noqa: E402
 import live_trim  # noqa: E402
@@ -244,6 +245,14 @@ def command_line(fuzznet, sock):
 	print("livecheck: a2: the same by the command line, the password by a pipe, never an argument")
 
 
+def authorities(sock, audience):
+	"""Who checks AUDIENCE's passwords, in binary: each host's key, and how it is met (sec 2163)."""
+	got = binary(sock, bytes([0x1e, 0x9a, len(audience)]) + audience.encode())
+	if got[-1][:2] != b"\x13\x00" or any(m[1] != 0x9b for m in got[:-1]):
+		raise failed("who checks %s's passwords was answered %r" % (audience, got))
+	return {m[2:34].hex(): m[34] for m in got[:-1]}
+
+
 def certificate_print(scratch):
 	"""A certificate's SHA-256 as openssl gives it, or a made-up one without."""
 	try:
@@ -365,8 +374,8 @@ def no_authority(socks, c_host):
 	if not got.startswith("ok refuse no%20password%20is%20kept%20here"):
 		raise failed("g: C, told to decide itself, read a password: %r" % got)
 	expect(socks["c"], "hc", "remove setting host auth/decide", "ok")
-	got = ask(socks["c"], "list login-authority network").split()
-	if c_host in " ".join(got) or not any(w.endswith(",answers") for w in got[2:]):
+	got = authorities(socks["c"], "network")
+	if c_host in got or 2 not in got.values():
 		raise failed("g: who checks passwords was not said to C: %r" % (got,))
 	# GRANTED, it is sealed what it checks, the password as it was.
 	if not ask(socks["a"], "grant auth network " + c_host).startswith("ok h"):
@@ -387,9 +396,12 @@ def no_authority(socks, c_host):
 	print("livecheck: g: C checked its first password %.0f s after it was granted" % (time.monotonic() - began))
 	# TAKEN BACK where a login goes: nothing is left to check.
 	# WHO CHECKS, as C sees it (sec 1754).
-	got = ask(socks["c"], "list login-authority network").split()
-	if got[:1] != ["ok"] or c_host + ",here" not in got or len(got) - 2 != int(got[1]) or int(got[1]) < 2:
+	got = authorities(socks["c"], "network")
+	if got.get(c_host) != 1 or len(got) < 2:
 		raise failed("g: C's list of who checks passwords said %r" % (got,))
+	# MORE THAN A LINE HOLDS: how many, and none of them as if all.
+	expect(socks["c"], "hc", "list login-authority network",
+	       "error %d check it, too many to say in a line" % len(got))
 	print("livecheck: g: a member that is no authority asked one that is, checked nothing itself, "
 	      "and once granted was sealed the password as it stood")
 
@@ -552,6 +564,10 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
+	# WHO CHECKS PASSWORDS READ INTO A TABLE OF ONE FIRST, and a line that holds one,
+	# sec 2163: phase g's few stand for more than 64, and than 13. A faults build's only.
+	os.environ["FZN_TUNE_AUTHORITIES_FIRST"] = "1"
+	os.environ["FZN_TUNE_AUTHORITIES_LINE"] = "100"
 	d = None
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:

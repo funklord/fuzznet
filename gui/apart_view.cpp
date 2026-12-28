@@ -16,7 +16,6 @@
 
 #include <string.h>
 
-#define VISITED_MAX 64
 #define TICK_MS 300
 
 /* WHAT IS UNDER WAY, and the client that speaks to the machine through this device's own. */
@@ -131,8 +130,7 @@ bool fzn_apart_view::busy() const { return m_on->on; }
 bool fzn_apart_view::refresh()
 {
 	fzn_gui_siblings siblings;
-	fzn_rpc_visited_t visited[VISITED_MAX];
-	size_t n = 0;
+	std::vector<fzn_rpc_visited_t> visited;
 	const int was = m_machine->currentIndex();
 	const QString chosen = was >= 0 && was < m_on->all.size() ? m_on->all[was].key : QString();
 
@@ -149,10 +147,12 @@ bool fzn_apart_view::refresh()
 
 		m_on->all.append({ key, e.name_len ? QString::fromUtf8(e.name, (int)e.name_len) : key.left(8), true });
 	}
-	if (fzn_rpc_visited(&m_rpc->c, visited, VISITED_MAX, &n) == FZN_RPC_OK)
-		for (size_t i = 0; i < n && i < VISITED_MAX; i++)
-			m_on->all.append({ QString::fromLatin1(visited[i].host),
-			                   visited[i].name[0] ? QString::fromUtf8(visited[i].name) : QString::fromUtf8(visited[i].where), false });
+	(void)fzn_gui_every(visited, [this](fzn_rpc_visited_t *rows, size_t room, size_t *n) {
+		return fzn_rpc_visited(&m_rpc->c, rows, room, n);
+	});
+	for (const fzn_rpc_visited_t &v : visited)
+		m_on->all.append({ QString::fromLatin1(v.host),
+		                   v.name[0] ? QString::fromUtf8(v.name) : QString::fromUtf8(v.where), false });
 	{
 		const QSignalBlocker one(m_machine), two(m_beside);
 		const QString place = m_beside->currentData().toString();

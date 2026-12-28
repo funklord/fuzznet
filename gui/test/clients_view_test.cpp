@@ -30,6 +30,8 @@ static QStringList asked;
 static bool in;
 /* A SECOND APP LET IN, AND NOT ANSWERED FOR (sec 2028). */
 static bool silent_in, other_in;
+/* MORE APPS THAN A FIXED TABLE HELD, sec 2163. */
+static int many;
 
 static size_t node(void *, const char *line, char *reply, size_t cap)
 {
@@ -37,7 +39,11 @@ static size_t node(void *, const char *line, char *reply, size_t cap)
 	QByteArray r = "unsupported";
 
 	asked << QString::fromUtf8(l);
-	if (l == "list client" && other_in)
+	if (l == "list client" && many) {
+		r = "ok " + QByteArray::number(many);
+		for (int i = 0; i < many; i++)
+			r += " " + QByteArray::number(i, 16).rightJustified(64, '5') + ",a,events:look";
+	} else if (l == "list client" && other_in)
 		r = in ? "ok 2 " APP ",hydra,events:look,object:use " OTHER ",netcfgd,events:look"
 		       : "ok 1 " OTHER ",netcfgd,events:look";
 	else if (l == "list client")
@@ -114,6 +120,9 @@ int main(int argc, char **argv)
 	CHECK(!v.let_go(), "an app went with none chosen");
 	v.choose(0);
 	CHECK(v.let_go() && !in && v.apps().isEmpty() && v.status() == "Let go: hydra. It does nothing here any more.", "the app was not let go");
+	/* EVERY APP LET IN, past a fixed table's 32. sec 2163. */
+	many = 100;
+	CHECK(v.refresh() && v.apps().size() == many, "of a hundred apps let in, some are not listed");
 	printf("clients_view_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures != 0;
 }

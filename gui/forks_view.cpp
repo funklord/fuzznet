@@ -25,7 +25,6 @@ extern "C" {
 
 /* The most sides listed: a fork has two or three, and a person settles a
  * few at a time. */
-#define SIDES_MAX 128u
 
 /* A SIDE'S ITEM carries its subject and its value as the node listed them,
  * to settle with exactly those bytes. */
@@ -82,20 +81,20 @@ fzn_forks_view::~fzn_forks_view() { delete m_rpc; }
 
 bool fzn_forks_view::refresh()
 {
-	auto *sides = (fzn_rpc_fork_side_t *)calloc(SIDES_MAX, sizeof(fzn_rpc_fork_side_t));
-	size_t count = 0, i;
+	std::vector<fzn_rpc_fork_side_t> sides;
+	size_t i;
 	QTreeWidgetItem *subject = nullptr;
 	/* THE ANSWER TO THE LAST ACT KEPT across a refresh, sec 1733. */
 	fzn_keep_answer answer(m_status);
 
-	if (!sides)
-		return false;
-	if (fzn_rpc_fork_list(&m_rpc->c, sides, SIDES_MAX, &count) != FZN_RPC_OK) {
+	if (fzn_gui_every(sides, [this](fzn_rpc_fork_side_t *rows, size_t room, size_t *n) {
+		    return fzn_rpc_fork_list(&m_rpc->c, rows, room, n);
+	    }) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
-		free(sides);
 		return m_rpc->c.answered;
 	}
+	const size_t count = sides.size();
 	fzn_keep_place kept(m_tree);
 
 	m_tree->clear();
@@ -126,7 +125,6 @@ bool fzn_forks_view::refresh()
 		side->setData(0, ROLE_SUBJECT, QByteArray(s->subject));
 		side->setData(0, ROLE_VALUE, QByteArray(s->value));
 	}
-	free(sides);
 	m_status->setText(count ? QString() : tr("Your hosts agree on everything."));
 	m_keep->setEnabled(false);
 	answer.restore();

@@ -3952,6 +3952,28 @@ static int secret_read(const char *ask, char *out, size_t cap) {
 	return 1;
 }
 
+/* EVERY ROW THERE IS, sec 2163: `ask` over `rows`, a pointer kept between
+ * commands' calls with its `room`, asked again with more until some is left over,
+ * since a call that filled its table does not say whether that was all. `n` is
+ * how many, `rc` how it went. */
+static void rows_room(void **rows, size_t *room, size_t want, size_t size) {
+	size_t grown = *room ? *room * 2 : 64;
+	void *more;
+	if (want <= *room) return;
+	if (grown < want) grown = want;
+	if (!(more = realloc(*rows, grown * size))) {
+		say("out of memory for %zu rows\n", grown);
+		exit(3);
+	}
+	*rows = more;
+	*room = grown;
+}
+#define EVERY_ROW(rc, rows, room, n, ...) \
+	do { \
+		rows_room((void **)&(rows), &(room), (n) + 1, sizeof *(rows)); \
+		(rc) = __VA_ARGS__; \
+	} while ((rc) == FZN_RPC_OK && (n) >= (room))
+
 #define CLI_LOGINS_MAX 4096u
 
 static int do_login_list(const cli_opts_t *o) {
@@ -4214,11 +4236,13 @@ static const char *size_words(uint64_t n, char *out, size_t cap) {
 /* A MAIL's ATTACHMENTS under its text, sec 1643: numbered as notes-part
  * takes them. */
 static void print_mail_parts(const uint8_t id[32]) {
-	static fzn_rpc_mail_part_t parts[64];
+	static fzn_rpc_mail_part_t *parts;
+	static size_t room;
 	size_t count = 0, total = 0;
+	int rc;
 
-	if (fzn_rpc_note_parts(&g_call, id, parts, sizeof parts / sizeof parts[0], &count, &total) != FZN_RPC_OK
-	    || !total)
+	EVERY_ROW(rc, parts, room, count, fzn_rpc_note_parts(&g_call, id, parts, room, &count, &total));
+	if (rc != FZN_RPC_OK || !total)
 		return;
 	printf("\nattachments:\n");
 	for (size_t i = 0; i < count; i++) {
@@ -7399,9 +7423,11 @@ static int do_host_machine_own(const cli_opts_t *o) {
 }
 
 static int do_fork_list(void) {
-	static fzn_rpc_fork_side_t sides[64];
+	static fzn_rpc_fork_side_t *sides;
+	static size_t room;
 	size_t count = 0;
-	const int rc = fzn_rpc_fork_list(&g_call, sides, 64, &count);
+	int rc;
+	EVERY_ROW(rc, sides, room, count, fzn_rpc_fork_list(&g_call, sides, room, &count));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	if (!count) printf("nothing was decided apart\n");
 	for (size_t i = 0; i < count; i++) {
@@ -8098,11 +8124,13 @@ static int do_client_add(const cli_opts_t *o) {
 }
 
 static int do_client_list(void) {
-	fzn_rpc_client_t rows[32];
+	static fzn_rpc_client_t *rows;
+	static size_t room;
 	size_t n = 0;
-	const int rc = fzn_rpc_client_list(&g_call, rows, sizeof rows / sizeof rows[0], &n);
+	int rc;
+	EVERY_ROW(rc, rows, room, n, fzn_rpc_client_list(&g_call, rows, room, &n));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	for (size_t i = 0; i < n && i < sizeof rows / sizeof rows[0]; i++)
+	for (size_t i = 0; i < n; i++)
 		printf("%s %s\n", rows[i].key, rows[i].list);
 	if (!n) printf("no app uses this host\n");
 	return 0;
@@ -8644,9 +8672,11 @@ static int do_visit_address(const cli_opts_t *o) {
 }
 
 static int do_visitor_list(void) {
-	static fzn_rpc_visitor_t rows[256];
+	static fzn_rpc_visitor_t *rows;
+	static size_t room;
 	size_t n = 0;
-	const int rc = fzn_rpc_visitors(&g_call, rows, sizeof rows / sizeof rows[0], &n);
+	int rc;
+	EVERY_ROW(rc, rows, room, n, fzn_rpc_visitors(&g_call, rows, room, &n));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	for (size_t i = 0; i < n; i++) {
 		char safe[2 * sizeof rows[i].principal];
@@ -8667,13 +8697,21 @@ static int do_visitor_out(const cli_opts_t *o) {
 	return 0;
 }
 
-#define SUBJECTS_MAX 64
+/* WHAT A VISITOR CAN BE GRANTED HERE, every subject. */
+static fzn_rpc_door_subject_t *g_subjects;
+static size_t g_subjects_room;
+static int subjects_read(size_t *n) {
+	int rc;
+	*n = 0;
+	EVERY_ROW(rc, g_subjects, g_subjects_room, *n,
+	          fzn_rpc_door_subjects(&g_call, g_subjects, g_subjects_room, n));
+	return rc;
+}
 
 /* SOMEBODY LET IN, in one act (sec 1847): what to give them is what it prints. */
 static int do_visitor_let(const cli_opts_t *o) {
 	static const char *const LEVELS[] = {"nothing", "look", "change", "all"};
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], safe[2 * sizeof who], code[FZN_RPC_VISIT_CODE_MAX + 1];
-	fzn_rpc_door_subject_t subjects[SUBJECTS_MAX];
 	fzn_rpc_let_t told;
 	size_t n = 0;
 	int level = o->value ? -1 : FZN_RPC_LET_LOOK;
@@ -8684,11 +8722,11 @@ static int do_visitor_let(const cli_opts_t *o) {
 		say("--value is look, change, all or nothing: what they may do with the programs here\n");
 		return 2;
 	}
-	int rc = fzn_rpc_door_subjects(&g_call, subjects, SUBJECTS_MAX, &n);
+	int rc = subjects_read(&n);
 	/* NO MORE THAN WAS SAID, of a follower's either (sec 1850). */
 	if (rc == FZN_RPC_OK && level <= FZN_RPC_LET_LOOK) rc = fzn_rpc_visitor_narrow(&g_call, who, level);
 	memset(&told, 0, sizeof told);
-	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_let(&g_call, who, level, subjects, n, &told);
+	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_let(&g_call, who, level, g_subjects, n, &told);
 	if (rc != FZN_RPC_OK) {
 		rc = call_failed(rc);
 		if (told.password[0]) printf("password\t%s\n", told.password);
@@ -8957,17 +8995,17 @@ static int do_rule_remove(const cli_opts_t *o) {
 
 static int do_visitor_forbid(const cli_opts_t *o) {
 	char who[FZN_RPC_LOGIN_PRINCIPAL_MAX + 1];
-	fzn_rpc_door_subject_t subjects[SUBJECTS_MAX];
 	size_t n = 0;
 	if (!login_who(o, who, sizeof who)) return 1;
-	int rc = fzn_rpc_door_subjects(&g_call, subjects, SUBJECTS_MAX, &n);
-	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_forbid(&g_call, who, subjects, n);
+	int rc = subjects_read(&n);
+	if (rc == FZN_RPC_OK) rc = fzn_rpc_visitor_forbid(&g_call, who, g_subjects, n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("no longer let in\n");
 	return 0;
 }
 
-static fzn_rpc_visit_t g_visits[64];
+static fzn_rpc_visit_t *g_visits;
+static size_t g_visits_room;
 
 static const char *visit_state(const fzn_rpc_visit_t *v) {
 	return v->state == FZN_RPC_VISIT_ASKING    ? "asking"
@@ -8977,9 +9015,16 @@ static const char *visit_state(const fzn_rpc_visit_t *v) {
 	                                           : "did not answer";
 }
 
+static int visits_read(size_t *n) {
+	int rc;
+	*n = 0;
+	EVERY_ROW(rc, g_visits, g_visits_room, *n, fzn_rpc_visits(&g_call, g_visits, g_visits_room, n));
+	return rc;
+}
+
 static int do_visit_list(void) {
 	size_t n = 0;
-	const int rc = fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n);
+	const int rc = visits_read(&n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	for (size_t i = 0; i < n; i++) {
 		char safe[2 * sizeof g_visits[i].principal];
@@ -9072,11 +9117,18 @@ static int do_load_show(const cli_opts_t *o) {
 	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
 }
 
-static fzn_rpc_visited_t g_visited[256];
+static fzn_rpc_visited_t *g_visited;
+static size_t g_visited_room;
+static int visited_read(size_t *n) {
+	int rc;
+	*n = 0;
+	EVERY_ROW(rc, g_visited, g_visited_room, *n, fzn_rpc_visited(&g_call, g_visited, g_visited_room, n));
+	return rc;
+}
 
 static int do_visited_list(void) {
 	size_t n = 0;
-	const int rc = fzn_rpc_visited(&g_call, g_visited, sizeof g_visited / sizeof g_visited[0], &n);
+	const int rc = visited_read(&n);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	for (size_t i = 0; i < n; i++) {
 		char who[2 * sizeof g_visited[i].principal], name[2 * sizeof g_visited[i].name];
@@ -9122,7 +9174,7 @@ static int do_visit(const cli_opts_t *o) {
 	if (o->host && !named) {
 		/* AS WHOEVER THEY WERE THERE, and one who went in by a key does again. */
 		size_t n = 0;
-		const int lrc = fzn_rpc_visited(&g_call, g_visited, sizeof g_visited / sizeof g_visited[0], &n);
+		const int lrc = visited_read(&n);
 		if (lrc != FZN_RPC_OK) return call_failed(lrc);
 		for (size_t i = 0; i < n; i++)
 			if (!strcmp(g_visited[i].host, o->host) && strncmp(g_visited[i].principal, "fuzznet:", 8) != 0) {
@@ -9140,7 +9192,7 @@ static int do_visit(const cli_opts_t *o) {
 		const struct timespec little = {0, 150000000};
 		size_t n = 0;
 		const fzn_rpc_visit_t *v = NULL;
-		rc = fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n);
+		rc = visits_read(&n);
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		/* TWO AT ONE MACHINE, this one coming in and an older: this one's end
 		 * is when neither is asking. */
@@ -9171,11 +9223,10 @@ static int do_visit(const cli_opts_t *o) {
 
 /* A MACHINE THIS PERSON LOGGED IN AT, by what they call it, where one alone is called so. */
 static int at_called(const char *want, char out[65]) {
-	static fzn_rpc_visited_t called[64];
 	size_t of = 0, hits = 0;
-	if (fzn_rpc_visited(&g_call, called, sizeof called / sizeof called[0], &of) != FZN_RPC_OK) return 0;
-	for (size_t i = 0; i < of && i < sizeof called / sizeof called[0]; i++)
-		if (strcmp(called[i].name, want) == 0 && called[i].name[0] && !hits++) memcpy(out, called[i].host, 65);
+	if (visited_read(&of) != FZN_RPC_OK) return 0;
+	for (size_t i = 0; i < of; i++)
+		if (strcmp(g_visited[i].name, want) == 0 && g_visited[i].name[0] && !hits++) memcpy(out, g_visited[i].host, 65);
 	return hits == 1;
 }
 
@@ -9183,7 +9234,7 @@ static int at_called(const char *want, char out[65]) {
  * `out`. */
 static int at_visited(const char *want, char out[65]) {
 	size_t n = 0;
-	if (fzn_rpc_visits(&g_call, g_visits, sizeof g_visits / sizeof g_visits[0], &n) != FZN_RPC_OK) return 0;
+	if (visits_read(&n) != FZN_RPC_OK) return 0;
 	for (size_t i = 0; i < n; i++) {
 		const fzn_rpc_visit_t *v = &g_visits[i];
 		const char *port = strrchr(v->where, ':');

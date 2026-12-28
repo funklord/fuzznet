@@ -9,6 +9,7 @@
 #include "../chunk/erasure.h"
 #include "../hex/hex.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -48,6 +49,59 @@ int fzn_piece_buckets_init(fzn_piece_buckets_t *pb, const fzn_buckets_t *b, cons
 	pb->sign = sign;
 	memcpy(pb->self, self, 32u);
 	return 1;
+}
+
+static int by_id(const void *a, const void *b)
+{
+	return memcmp(a, b, FZN_BUCKETS_ID_LEN);
+}
+
+size_t fzn_piece_buckets_cuts(const fzn_piece_buckets_t *pb, const uint8_t after[FZN_BUCKETS_ID_LEN],
+                              uint8_t (*ids)[FZN_BUCKETS_ID_LEN], size_t max, size_t *all)
+{
+	uint8_t (*held)[FZN_BUCKETS_ID_LEN] = NULL;
+	size_t n = 0, cap = 0, from = 0, i;
+	struct dirent *e;
+	DIR *d;
+
+	if (all)
+		*all = 0;
+	if (!pb || !after || !ids || !max || (d = opendir(pb->dir)) == NULL)
+		return 0;
+	while ((e = readdir(d)) != NULL) {
+		/* `IDHEX.cut`: the id read from the name's first 64. */
+		if (strlen(e->d_name) != 2u * FZN_BUCKETS_ID_LEN + 4u
+		    || strcmp(e->d_name + 2u * FZN_BUCKETS_ID_LEN, ".cut") != 0
+		    || strspn(e->d_name, "0123456789abcdef") != 2u * FZN_BUCKETS_ID_LEN)
+			continue;
+		e->d_name[2u * FZN_BUCKETS_ID_LEN] = '\0';
+		if (n == cap) {
+			void *more = realloc(held, (cap ? 2u * cap : 64u) * sizeof(*held));
+
+			if (!more) {
+				free(held);
+				(void)closedir(d);
+				return 0;
+			}
+			held = more;
+			cap = cap ? 2u * cap : 64u;
+		}
+		if (fzn_hex_decode(e->d_name, held[n], FZN_BUCKETS_ID_LEN) == 0)
+			n++;
+	}
+	(void)closedir(d);
+	if (n)
+		qsort(held, n, sizeof(*held), by_id);
+	while (from < n && memcmp(held[from], after, FZN_BUCKETS_ID_LEN) <= 0)
+		from++;
+	if (all)
+		*all = n;
+	if (max > n)
+		max = n;
+	for (i = 0; i < max; i++)
+		memcpy(ids[i], held[(from + i) % n], FZN_BUCKETS_ID_LEN);
+	free(held);
+	return max;
 }
 
 void fzn_piece_buckets_close(fzn_piece_buckets_t *pb)

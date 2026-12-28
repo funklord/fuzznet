@@ -585,6 +585,9 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 static size_t auth_grant_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                                size_t cap);
 static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+static const char *authorities_of(fzn_origin_t origin, const char *audience, size_t len,
+                                  uint8_t (**hosts)[FZN_PUBKEY_LEN], size_t *n, fzn_cap_id_t *answers);
+static unsigned authority_how(uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t n, size_t i, const fzn_cap_id_t *answers);
 static size_t login_ask_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                            size_t cap);
@@ -1492,6 +1495,13 @@ static size_t log_programs(char (*out)[FZN_ENTRY_WORD_MAX + 1u])
 	for (k = 0; k < n_found && n < FZND_LOG_PROGRAMS_MAX; k++)
 		if (strcmp(found[k], "fuzznetd") != 0)
 			memcpy(out[n++], found[k], sizeof(found[k]));
+	if (n_found == FZND_LOG_PROGRAMS_MAX) {
+		static int told;
+
+		if (!told++)
+			say(FZN_ENTRY_WARNING, "log", "%u programs or more log in %s: past that, their logs are neither packed, "
+			    "signed nor pruned here", FZND_LOG_PROGRAMS_MAX, dlog.logger.dir);
+	}
 	return n;
 }
 #endif
@@ -7781,7 +7791,8 @@ static int peer_in_estate(const struct pull_target *pt)
 
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 /* THE FOSSILS THEIR PIECES HOLD, sec 599: of this host's cut fossils, the
- * ids whose pieces enough distinct hosts were found holding this round. */
+ * ids whose pieces enough distinct hosts were found holding this round. So many
+ * are counted a round, each asked of its keepers, in turns through them all. */
 #define FZND_PIECES_COUNTED 256u
 static uint8_t pieces_ok[FZND_PIECES_COUNTED][FZN_BUCKETS_ID_LEN];
 static size_t n_pieces_ok;
@@ -8107,11 +8118,13 @@ static size_t move_gone(struct pull_target *pulls, size_t npulls, uint64_t now,
 static void count_pieces(struct pull_target *pulls, size_t npulls, uint64_t now, unsigned want)
 {
 	static uint8_t keepers[FZN_ERASURE_PIECES_MAX][FZN_PUBKEY_LEN];
-	size_t counted = 0, short_of = 0, let_go = 0, put_back = 0, repairs = 0, moved = 0;
+	/* WHERE THE LAST ROUND STOPPED, sec 2163: the directory's first 256 were
+	 * counted every round and the rest never, so a keeper lost for good was
+	 * made good in those alone. */
+	static uint8_t ids[FZND_PIECES_COUNTED][FZN_BUCKETS_ID_LEN], last[FZN_BUCKETS_ID_LEN];
+	size_t n_ids, all = 0, at, counted = 0, short_of = 0, let_go = 0, put_back = 0, repairs = 0, moved = 0;
 	uint64_t now_us = wall_ms() * 1000u;
 	uint32_t gone_s = fzn_node_settings_gone_s(&node_settings);
-	struct dirent *e;
-	DIR *d;
 
 	n_pieces_ok = 0;
 	if (!pieces_ready || !dlog.has_host)
@@ -8120,22 +8133,16 @@ static void count_pieces(struct pull_target *pulls, size_t npulls, uint64_t now,
 	 * `mark_heard` earlier in the round (sec 616). */
 	(void)pulls;
 	(void)npulls;
-	if ((d = opendir(node_pieces.dir)) == NULL)
-		return;
-	while ((e = readdir(d)) != NULL && counted < FZND_PIECES_COUNTED) {
-		uint8_t id[FZN_BUCKETS_ID_LEN];
+	n_ids = fzn_piece_buckets_cuts(&node_pieces, last, ids,
+	                               FZN_TUNE("PIECES_COUNTED", FZND_PIECES_COUNTED, FZND_PIECES_COUNTED), &all);
+	if (n_ids)
+		memcpy(last, ids[n_ids - 1u], sizeof(last));
+	for (at = 0; at < n_ids; at++) {
+		const uint8_t *const id = ids[at];
 		unsigned k = 0, m = 0, need, held = 0, i;
 		uint32_t kept, here = 0, answered = 0;
-		char hex[65];
 
-		/* `IDHEX.cut`: the id read from the name's first 64. */
-		if (strlen(e->d_name) != 68u || strcmp(e->d_name + 64, ".cut") != 0
-		    || strspn(e->d_name, "0123456789abcdef") != 64u)
-			continue;
-		memcpy(hex, e->d_name, 64u);
-		hex[64] = '\0';
-		if (!hex_bytes(hex, id, sizeof(id))
-		    || !fzn_piece_buckets_cut_of(&node_pieces, id, &k, &m, keepers))
+		if (!fzn_piece_buckets_cut_of(&node_pieces, id, &k, &m, keepers))
 			continue;
 		counted++;
 		kept = pieces_kept(pulls, npulls, now, id, k + m, (const uint8_t (*)[32])keepers,
@@ -8176,16 +8183,15 @@ static void count_pieces(struct pull_target *pulls, size_t npulls, uint64_t now,
 				if (fzn_piece_buckets_let_go(&node_pieces, id, i))
 					let_go++;
 				else
-					say(FZN_ENTRY_WARNING, "log/copy", "a piece of %.8s would not be let go",
-					    e->d_name);
+					say(FZN_ENTRY_WARNING, "log/copy",
+					    "a piece of %02x%02x%02x%02x would not be let go", id[0], id[1], id[2], id[3]);
 			}
 	}
-	(void)closedir(d);
 	if (counted)
 		say(FZN_ENTRY_INFO, "log/copy",
 		    "pieces: %zu cut fossil(s), %zu held by too few hosts, %zu piece(s) let go to "
-		    "their keepers, %zu put back, %zu moved off gone hosts", counted, short_of, let_go,
-		    put_back, moved);
+		    "their keepers, %zu put back, %zu moved off gone hosts; %zu cut in all", counted, short_of, let_go,
+		    put_back, moved, all);
 }
 
 /* THE FOSSILS OF ONE ARCHIVE DIRECTORY WEIGHED, sec 592: each the `rules`
@@ -18992,7 +18998,15 @@ static void revocations_room(fzn_revocation_store_t *store)
 {
 	int entries = 4u * store->used >= 3u * store->capacity;
 	int confirms = store->confirms && 4u * store->confirms_used >= 3u * store->confirm_capacity;
+	static int admins_said;
 
+	/* THE ADMINS' TABLE DOES NOT GROW: said once, as an admin past it is not
+	 * counted, neither its revocations nor its confirmations (sec 2163). */
+	if (store->has_admin && store->admins_used >= store->admin_capacity && !admins_said) {
+		admins_said = 1;
+		say(FZN_ENTRY_ERROR, "revoke", "the admins' table is full at %zu keys: what any further "
+		    "admin revokes or confirms does not count here", store->admin_capacity);
+	}
 	if (!entries && !confirms)
 		return;
 	if (revocations_grow(store, entries ? 2u * store->capacity : 0u,
@@ -30970,19 +30984,28 @@ static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
  * besides, so a contact added straight back cannot catch the grant before
  * a sweep. */
 #define FZND_GONE_EVERY_S 30u
+/* AND OF THOUSANDS, sec 2163: so many incarnations looked at a turn of the loop,
+ * each a contact's row read, the sweep going on where it was until it has seen
+ * the last. It looked at the first 256 subjects, and one removed past them kept
+ * what it was granted. */
+#define FZND_GONE_A_TURN 256u
+static void gone_or_not(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	if (!fzn_node_admin_contact_stands(running_admin, subject))
+		contact_gone(ctx, subject);
+}
+
 static void grants_of_the_gone(uint64_t now)
 {
-	static uint8_t subjects[256][FZN_PUBKEY_LEN];
 	static uint64_t last;
-	size_t n, i;
+	static size_t at;
 
-	if (!running_admin || !node_streams.store || (last && now < last + FZND_GONE_EVERY_S))
+	if (!running_admin || !node_streams.store || (!at && last && now < last + FZND_GONE_EVERY_S))
 		return;
-	last = now;
-	n = fzn_node_roster_subjects(&node_roster, subjects, sizeof(subjects) / sizeof(subjects[0]));
-	for (i = 0; i < n; i++)
-		if (!fzn_node_admin_contact_stands(running_admin, subjects[i]))
-			contact_gone(NULL, subjects[i]);
+	if (!at)
+		last = now;
+	at = fzn_node_roster_walk(&node_roster, at, FZN_TUNE("GONE_A_TURN", FZND_GONE_A_TURN, 65536u),
+	                          gone_or_not, NULL);
 }
 
 static void contact_named(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const char *name,
@@ -33138,19 +33161,22 @@ static struct {
 	uint64_t changed;
 } catalog_page;
 
-/* WHO CLAIMS A FILE AS ITS HOLDER, sec 1497: at most CATALOG_HOLDERS_MAX
- * hosts into `who`, `*count` of them, their keys this function's own until
- * it is called again -- the one source of `get catalog ROOT` and its binary
- * twin (sec 1973). The catalogue indexed first. NULL, or why not. */
-#define CATALOG_HOLDERS_MAX 64u
-static const char *catalog_holders_of(const uint8_t root[FZN_PUBKEY_LEN], fzn_catalog_issuer_t *who,
+/* WHO CLAIMS A FILE AS ITS HOLDER, sec 1497: every host that does in `*who`,
+ * `*count` of them, table and keys this function's own until it is called again
+ * -- the one source of `get catalog ROOT` and its binary twin (sec 1973). The
+ * catalogue indexed first. NULL, or why not. A holder is an issuer of an
+ * assertion, so there are never more than assertions; at 64, a file on every
+ * host of an estate was said to be on 64 (sec 2163). */
+static const char *catalog_holders_of(const uint8_t root[FZN_PUBKEY_LEN], const fzn_catalog_issuer_t **who,
                                       size_t *count)
 {
 	static fzn_catalog_assertion_t *set;
-	static size_t set_cap;
+	static fzn_catalog_issuer_t *holders;
+	static size_t set_cap, holders_cap;
 	size_t n = fzn_node_catalog_count_of(&node_catalog, root), dropped = 0;
 
 	*count = 0;
+	*who = NULL;
 	if (n > set_cap) {
 		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
 
@@ -33160,9 +33186,12 @@ static const char *catalog_holders_of(const uint8_t root[FZN_PUBKEY_LEN], fzn_ca
 		set_cap = n;
 	}
 	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
-	if (fzn_catalog_holders(set, n, root, FZN_PUBKEY_LEN, who, CATALOG_HOLDERS_MAX, count, &dropped)
+	if (!heap_room((void **)&holders, &holders_cap, n ? n : 1u, sizeof(*holders)))
+		return "no memory";
+	if (fzn_catalog_holders(set, n, root, FZN_PUBKEY_LEN, holders, holders_cap, count, &dropped)
 	    != FZN_CATALOG_OK)
 		return "the holders did not read";
+	*who = holders;
 	return NULL;
 }
 
@@ -33213,22 +33242,30 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "malformed a value is one word, a space %%20\n");
 	index_catalog();
 	if (request->parsed == FZN_VERB_GET) {
-		static fzn_catalog_issuer_t who[CATALOG_HOLDERS_MAX];
+		const fzn_catalog_issuer_t *who = NULL;
 		size_t count = 0;
 		const char *why;
 
 		if (!have_root)
 			return (size_t)snprintf(reply, cap, "malformed get catalog ROOT\n");
-		why = catalog_holders_of(root, who, &count);
+		why = catalog_holders_of(root, &who, &count);
 		if (why)
 			return (size_t)snprintf(reply, cap, "error %s\n", why);
 		out = (size_t)snprintf(reply, cap, "ok %zu", count);
-		for (i = 0; i < count && out < cap; i++) {
-			char hex[17];
+		/* HOW MANY, EVERY ONE; WHICH, as many as a line holds (sec 2163): a file
+		 * on more than about sixty hosts was refused whole. */
+		for (k = 0; k < 2u; k++)
+			for (i = 0; i < count && out + 18u < cap; i++) {
+				/* THIS HOST'S OWN FIRST: a reader looks for it among those said. */
+				const int own = who[i].issuer_len == FZN_PUBKEY_LEN
+				                && !memcmp(who[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN);
+				char hex[17];
 
-			hex_of(who[i].issuer, 8u, hex);
-			out += (size_t)snprintf(reply + out, cap - out, " %s", hex);
-		}
+				if (own != (k == 0u))
+					continue;
+				hex_of(who[i].issuer, 8u, hex);
+				out += (size_t)snprintf(reply + out, cap - out, " %s", hex);
+			}
 		return out < cap ? out + (size_t)snprintf(reply + out, cap - out, "\n")
 		                 : (size_t)snprintf(reply, cap, "error too many to say\n");
 	}
@@ -36234,10 +36271,8 @@ static void keeping_resume(uint64_t now)
  * the policy, and a person's `remove file ROOT` an exception to it, kept
  * in `unkept` in the state directory until a plain `fetch file ROOT` asks
  * for it again. */
-#define UNKEPT_MAX 4096u
-
 static uint8_t (*let_go_roots)[FZN_PUBKEY_LEN];
-static size_t n_unkept;
+static size_t n_unkept, unkept_cap; /* as many as were let go, sec 2163 */
 static int unkept_loaded;
 
 static int unkept_path(char *out, size_t cap)
@@ -36279,13 +36314,17 @@ static void unkept_load(void)
 	if (unkept_loaded)
 		return;
 	unkept_loaded = 1;
-	if (!let_go_roots && !(let_go_roots = malloc(UNKEPT_MAX * sizeof(*let_go_roots))))
-		return;
 	if (!unkept_path(path, sizeof(path)) || !(f = fopen(path, "r")))
 		return;
-	while (n_unkept < UNKEPT_MAX && fgets(line, sizeof(line), f))
+	while (fgets(line, sizeof(line), f)) {
+		if (!heap_room((void **)&let_go_roots, &unkept_cap, n_unkept + 1u, sizeof(*let_go_roots))) {
+			say(FZN_ENTRY_WARNING, "library", "no memory for the files let go by hand past %zu: the rest may be "
+			    "fetched back", n_unkept);
+			break;
+		}
 		if (unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, let_go_roots[n_unkept]))
 			n_unkept++;
+	}
 	fclose(f);
 }
 
@@ -36305,9 +36344,12 @@ static void keep_let_go(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	const unsigned classes = keep_classes();
 
-	if (!classes || !((classes & KEEP_ALL) || (keep_class_of(root) & classes)) || unkept_at(root) != SIZE_MAX
-	    || !let_go_roots || n_unkept == UNKEPT_MAX)
+	if (!classes || !((classes & KEEP_ALL) || (keep_class_of(root) & classes)) || unkept_at(root) != SIZE_MAX)
 		return;
+	if (!heap_room((void **)&let_go_roots, &unkept_cap, n_unkept + 1u, sizeof(*let_go_roots))) {
+		say(FZN_ENTRY_WARNING, "library", "no memory to remember a file let go by hand: it will be fetched back");
+		return;
+	}
 	memcpy(let_go_roots[n_unkept++], root, FZN_PUBKEY_LEN);
 	unkept_save();
 	say(FZN_ENTRY_INFO, "library", "a kept file let go by hand; not fetched back until asked for");
@@ -36390,14 +36432,15 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
  * The roots are kept in `streamed` in the state directory with when each
  * was last read, written at most once a minute a read, so a restart lets
  * go what it would have. */
-#define STREAM_MAX 256u
 #define STREAM_IDLE_S 600u
 
+/* AS MANY AS WERE STREAMED, sec 2163: past 256 a copy was marked by nothing, and
+ * so never let go. */
 static struct {
 	uint8_t root[FZN_PUBKEY_LEN];
 	uint64_t last;
-} streamed[STREAM_MAX];
-static size_t n_streamed;
+} *streamed;
+static size_t n_streamed, streamed_cap;
 static int streamed_loaded;
 static uint64_t streamed_saved;
 
@@ -36444,7 +36487,12 @@ static void streamed_load(void)
 	streamed_loaded = 1;
 	if (!streamed_path(path, sizeof(path)) || !(f = fopen(path, "r")))
 		return;
-	while (n_streamed < STREAM_MAX && fgets(line, sizeof(line), f))
+	while (fgets(line, sizeof(line), f)) {
+		if (!heap_room((void **)&streamed, &streamed_cap, n_streamed + 1u, sizeof(*streamed))) {
+			say(FZN_ENTRY_WARNING, "library", "no memory for the streamed files past %zu: the rest are not let go",
+			    n_streamed);
+			break;
+		}
 		if (unhex32((const uint8_t *)line, 2u * FZN_PUBKEY_LEN, streamed[n_streamed].root)) {
 			const uint64_t last = line[2u * FZN_PUBKEY_LEN] == ' '
 			                              ? strtoull(line + 2u * FZN_PUBKEY_LEN + 1u, NULL, 10)
@@ -36453,6 +36501,7 @@ static void streamed_load(void)
 			/* A TIME TO COME is no time read: idle from now. */
 			streamed[n_streamed++].last = last && last <= now ? last : now;
 		}
+	}
 	fclose(f);
 }
 
@@ -36470,8 +36519,12 @@ static size_t streamed_at(const uint8_t root[FZN_PUBKEY_LEN])
 static void stream_mark(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	streamed_load();
-	if (streamed_at(root) != SIZE_MAX || n_streamed == STREAM_MAX)
+	if (streamed_at(root) != SIZE_MAX)
 		return;
+	if (!heap_room((void **)&streamed, &streamed_cap, n_streamed + 1u, sizeof(*streamed))) {
+		say(FZN_ENTRY_WARNING, "library", "no memory to mark a file as streamed: it will not be let go by itself");
+		return;
+	}
 	memcpy(streamed[n_streamed].root, root, FZN_PUBKEY_LEN);
 	streamed[n_streamed++].last = wall_clock();
 	streamed_save();
@@ -39619,10 +39672,29 @@ static int verb_status(int fd, const char *reply, size_t n)
 /* A FILE'S STATE HERE for the library, as `list file` says it: whole, or
  * being fetched and how far -- the wanted roots read once a listing. */
 struct library_files {
-	uint8_t wanted[FZN_NODE_FILES_WANTS_MAX][FZN_BLOB_HASH_LEN];
-	uint64_t lengths[FZN_NODE_FILES_WANTS_MAX];
-	size_t n;
+	uint8_t (*wanted)[FZN_BLOB_HASH_LEN];
+	uint64_t *lengths;
+	size_t n, wanted_cap, lengths_cap;
 };
+
+/* EVERY FILE WANTED, sec 2163, the table grown to them: past 64 one arriving was
+ * listed as not here at all. As many as fit where there is no memory. */
+static void library_wanted(struct library_files *lf)
+{
+	size_t n;
+
+	do {
+		lf->n = lf->wanted_cap < lf->lengths_cap ? lf->wanted_cap : lf->lengths_cap;
+		n = fzn_node_files_wanted(&files, lf->wanted, lf->lengths, lf->n);
+		if (n <= lf->n) {
+			lf->n = n;
+			return;
+		}
+	} while (heap_room((void **)&lf->wanted, &lf->wanted_cap, n, sizeof(*lf->wanted))
+	         && heap_room((void **)&lf->lengths, &lf->lengths_cap, n, sizeof(*lf->lengths)));
+	say(FZN_ENTRY_WARNING, "library", "no memory to list the %zu files being fetched: the first %zu are said to be",
+	    n, lf->n);
+}
 
 static int library_file(void *ctx, const uint8_t root[32], uint64_t *length, int *whole,
                         uint16_t *arriving)
@@ -40101,16 +40173,16 @@ static int local_files_lists(int fd, const uint8_t *msg, size_t len)
 	if (!journal_on || !contact_id)
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no catalogue"), 0;
 	if (op == FZN_FILES_LOCAL_OP_HOLDERS) {
-		static fzn_catalog_issuer_t who[CATALOG_HOLDERS_MAX];
+		const fzn_catalog_issuer_t *who = NULL;
 		size_t count = 0;
 
 		if (fzn_files_local_message_body_holders_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
 		index_catalog();
-		why = catalog_holders_of(fzn_files_local_file_root_ptr(b), who, &count);
+		why = catalog_holders_of(fzn_files_local_file_root_ptr(b), &who, &count);
 		if (why)
 			return local_binary_status(fd, FZN_STATUS_ERROR, why), 0;
-		for (i = 0; i < count && i < CATALOG_HOLDERS_MAX; i++) {
+		for (i = 0; i < count; i++) {
 			uint8_t key[FZN_PUBKEY_LEN] = { 0 };
 			const size_t key_len = who[i].issuer_len < FZN_PUBKEY_LEN ? who[i].issuer_len : FZN_PUBKEY_LEN;
 
@@ -40249,9 +40321,7 @@ static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 	if (!files_on)
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no files"), 0;
 	index_catalog();
-	lf.n = fzn_node_files_wanted(&files, lf.wanted, lf.lengths, FZN_NODE_FILES_WANTS_MAX);
-	if (lf.n > FZN_NODE_FILES_WANTS_MAX)
-		lf.n = FZN_NODE_FILES_WANTS_MAX;
+	library_wanted(&lf);
 	(void)fzn_node_library_binary(&node_catalog, contact_id->pubkey, library_file, &lf, msg, len,
 	                              local_put, &fd);
 	return 0;
@@ -43785,7 +43855,6 @@ static int logins_form_set(int fd, fzn_origin_t origin, const fzn_peer_t *peer, 
 
 static int logins_more(int fd, fzn_origin_t origin, const fzn_peer_t *peer, situ_view_t v, unsigned op)
 {
-	static const char *const HOW[] = { "here", "answers", "away", "unmet", "waiting" };
 	static char reply[FZN_REPLY_MAX + 1u];
 	char arg[FZN_REQUEST_MAX], a[3u * FZN_AUTH_PRINCIPAL_MAX + 1u], b[3u * 128u + 1u], hex[2u * FZN_PUBKEY_LEN + 1u];
 	const char *rest = NULL;
@@ -43827,37 +43896,24 @@ static int logins_more(int fd, fzn_origin_t origin, const fzn_peer_t *peer, situ
 		verb = FZN_VERB_REMOVE;
 		break;
 	case FZN_LOGINS_LOCAL_OP_AUTHORITIES: {
-		const char *at, *end;
+		uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+		fzn_cap_id_t answers;
+		const char *why;
+		size_t i;
 
 		if (!MORE_BODY(authorities))
 			break;
-		if (!MORE_LINE("login-authority %.*s", (int)fzn_logins_local_logins_ask_audience_len(f),
-		               (const char *)fzn_logins_local_logins_ask_audience_ptr(f)))
-			return local_binary_status(fd, FZN_STATUS_ERROR, "the audience would not fit a line"), 0;
-		r = logins_run(origin, peer, FZN_VERB_LIST, arg, n, reply, sizeof(reply), &rest, &rest_len);
-		if (!rest)
-			return verb_status(fd, reply, r);
-		/* `COUNT HOST,HOW ...`: each a row. */
-		end = rest + rest_len;
-		for (at = memchr(rest, ' ', rest_len); at && at < end;) {
-			const char *word = at + 1, *stop = memchr(word, ' ', (size_t)(end - word));
-			uint8_t key[FZN_PUBKEY_LEN], how = 0;
-			size_t len, i;
-
-			stop = stop ? stop : end;
-			len = (size_t)(stop - word);
-			if (len < 66u || word[64] != ',' || !unhex32((const uint8_t *)word, 64u, key))
-				return local_binary_status(fd, FZN_STATUS_ERROR, "an authority would not read"), 0;
-			for (i = 0; i < 5u; i++)
-				if (strlen(HOW[i]) == len - 65u && !memcmp(HOW[i], word + 65, len - 65u))
-					how = (uint8_t)(i + 1u);
-			if (!how)
-				return local_binary_status(fd, FZN_STATUS_ERROR, "an authority would not read"), 0;
-			if (fzn_logins_local_authority_row_build(row, sizeof(row), key, how, &row_len) != SITU_OK
+		why = authorities_of(origin, (const char *)fzn_logins_local_logins_ask_audience_ptr(f),
+		                     fzn_logins_local_logins_ask_audience_len(f), &hosts, &n, &answers);
+		if (why)
+			return verb_status(fd, why, strlen(why));
+		/* EACH A ROW, however many (sec 2163). */
+		for (i = 0; i < n; i++)
+			if (fzn_logins_local_authority_row_build(row, sizeof(row), hosts[i],
+			                                         (uint8_t)authority_how(hosts, n, i, &answers), &row_len)
+			            != SITU_OK
 			    || !logins_put(fd, row, row_len, fzn_logins_local_message_build_authority_row))
 				return 0;
-			at = stop < end ? stop : NULL;
-		}
 		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 	}
 	case FZN_LOGINS_LOCAL_OP_GRANT:
@@ -50496,13 +50552,64 @@ static int auth_outside(void *ctx, const fzn_node_auth_question_t *q, fzn_node_a
 	return 1;
 }
 
-/* `list login-authority AUDIENCE`, sec 1754: who checks its passwords, and
- * whether each is there to. */
+/* WHO CHECKS AUDIENCE'S PASSWORDS, sec 1754: every host that does in `*hosts`,
+ * grown to them, `*n` of them, and the capability that says so in `*answers`.
+ * NULL, or why not, in the words a refusal carries. One source for the verb and
+ * its binary twin, which read the verb's line and so said no more of them than a
+ * line holds, thirteen (sec 2163). */
+static const char *authorities_of(fzn_origin_t origin, const char *audience, size_t len,
+                                  uint8_t (**hosts)[FZN_PUBKEY_LEN], size_t *n, fzn_cap_id_t *answers)
+{
+	static uint8_t (*room)[FZN_PUBKEY_LEN];
+	static size_t room_cap;
+	size_t most;
+
+	*n = 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return "denied the logins are this host's user's";
+	if (!fzn_node_auth_audience_ok(audience, len))
+		return "malformed list login-authority AUDIENCE";
+	if (!node_apply.store || !node_settings.id || !auth_answer_capability(NULL, audience, len, answers))
+		return "error this node knows no capability";
+	/* FULL IS PERHAPS CUT: asked again with more room until some is left. */
+	for (most = FZN_TUNE("AUTHORITIES_FIRST", 64u, 64u);; most *= 2u) {
+		if (!heap_room((void **)&room, &room_cap, most, sizeof(*room)))
+			return "error no memory";
+		if ((*n = hosts_answering(answers, room, most)) < most)
+			break;
+	}
+	(void)auth_logins_read();
+	*hosts = room;
+	return NULL;
+}
+
+/* AND WHETHER THE ONE AT `i` IS THERE TO: `FZN_LOGINS_LOCAL`'s `how`, one more than
+ * its place in AUTHORITY_HOW. */
+static const char *const AUTHORITY_HOW[] = { "here", "answers", "away", "unmet", "waiting" };
+static unsigned authority_how(uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t n, size_t i, const fzn_cap_id_t *answers)
+{
+	size_t j;
+
+	if (!memcmp(hosts[i], node_settings.id->pubkey, FZN_PUBKEY_LEN))
+		return 1u;
+	for (j = 0; loop_pulls && loop_npulls && j < *loop_npulls; j++)
+		if (!memcmp(loop_pulls[j].pairing.node, hosts[i], FZN_PUBKEY_LEN)) {
+			const size_t m = call_memory_of(hosts[i]);
+
+			if (call_gone(j) || (call_memory[m].away && mono_ms() - call_memory[m].away < CALL_AWAY_MS))
+				return 3u;
+			return auth_waiting(hosts[i], answers, hosts, n) ? 5u : 2u;
+		}
+	return 4u;
+}
+
+/* `list login-authority AUDIENCE`: `ok COUNT HOST,HOW ...`, or refused where a line
+ * does not hold them all, which the local socket's binary answer always does. */
 static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char WORD[] = "login-authority ";
-	static uint8_t hosts[64][FZN_PUBKEY_LEN];
-	const char *audience = (const char *)request->arg + sizeof(WORD) - 1u;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const char *audience = (const char *)request->arg + sizeof(WORD) - 1u, *why;
 	fzn_cap_id_t answers;
 	size_t len, n, i, j, at;
 
@@ -50510,39 +50617,18 @@ static size_t authorities_local(fzn_origin_t origin, const fzn_request_t *reques
 	    || memcmp(request->arg, WORD, sizeof(WORD) - 2u) != 0
 	    || (request->arg_len >= sizeof(WORD) - 1u && request->arg[sizeof(WORD) - 2u] != ' '))
 		return 0;
-	if (origin != FZN_ORIGIN_SAME_USER)
-		return (size_t)snprintf(reply, cap, "denied the logins are this host's user's\n");
 	len = request->arg_len >= sizeof(WORD) - 1u ? request->arg_len - (sizeof(WORD) - 1u) : 0u;
-	if (!fzn_node_auth_audience_ok(audience, len))
-		return (size_t)snprintf(reply, cap, "malformed list login-authority AUDIENCE\n");
-	if (!node_apply.store || !node_settings.id || !auth_answer_capability(NULL, audience, len, &answers))
-		return (size_t)snprintf(reply, cap, "error this node knows no capability\n");
-	n = hosts_answering(&answers, hosts, sizeof(hosts) / sizeof(hosts[0]));
-	(void)auth_logins_read();
-	if (cap < 16u + n * (2u * FZN_PUBKEY_LEN + 10u))
-		return (size_t)snprintf(reply, cap, "error too many to say\n");
+	why = authorities_of(origin, audience, len, &hosts, &n, &answers);
+	if (why)
+		return (size_t)snprintf(reply, cap, "%s\n", why);
+	if (FZN_TUNE("AUTHORITIES_LINE", cap, FZN_REPLY_MAX) < 16u + n * (2u * FZN_PUBKEY_LEN + 10u))
+		return (size_t)snprintf(reply, cap, "error %zu check it, too many to say in a line\n", n);
 	at = (size_t)snprintf(reply, cap, "ok %zu", n);
 	for (i = 0; i < n; i++) {
-		const char *how = "unmet";
-
-		if (!memcmp(hosts[i], node_settings.id->pubkey, FZN_PUBKEY_LEN))
-			how = "here";
-		for (j = 0; loop_pulls && loop_npulls && j < *loop_npulls; j++)
-			if (!memcmp(loop_pulls[j].pairing.node, hosts[i], FZN_PUBKEY_LEN)) {
-				const size_t m = call_memory_of(hosts[i]);
-
-				how = call_gone(j)
-				                      || (call_memory[m].away
-				                          && mono_ms() - call_memory[m].away < CALL_AWAY_MS)
-				              ? "away"
-				      : auth_waiting(hosts[i], &answers, hosts, n) ? "waiting"
-				                                         : "answers";
-				break;
-			}
 		reply[at++] = ' ';
 		for (j = 0; j < FZN_PUBKEY_LEN; j++, at += 2u)
 			fzn_hex_byte(hosts[i][j], reply + at);
-		at += (size_t)snprintf(reply + at, cap - at, ",%s", how);
+		at += (size_t)snprintf(reply + at, cap - at, ",%s", AUTHORITY_HOW[authority_how(hosts, n, i, &answers) - 1u]);
 	}
 	at += (size_t)snprintf(reply + at, cap - at, "\n");
 	return at;
@@ -63515,7 +63601,6 @@ static int follow_step(follow_t *f, const short ev[2])
  * The words are letters, digits and `.@_:-`, none starting with `-`, so that nothing in
  * them is an option to ssh. Ended when the setting goes, and with the node. */
 #define SSH_PREFIX "net/ssh/"
-#define SSH_WAYS_MAX 64u
 static struct ssh_way {
 	uint8_t prefix[FZN_NODE_SETTINGS_VIA_BYTES];
 	pid_t pid;
@@ -63523,8 +63608,8 @@ static struct ssh_way {
 	uint64_t began_ms, seen_ms;
 	int worked; /* the host answered by it since it began */
 	int turn;   /* made in place of one that worked, its host not yet asked there */
-} ssh_ways[SSH_WAYS_MAX];
-static size_t n_ssh_ways;
+} *ssh_ways; /* one a host with a way set, as many as there are (sec 2163) */
+static size_t n_ssh_ways, ssh_ways_cap;
 
 static int ssh_word_ok(const char *w, size_t n)
 {
@@ -63645,8 +63730,11 @@ static int ssh_via(const uint8_t host[FZN_PUBKEY_LEN], char out[FZN_NODE_SETTING
 		if (!memcmp(ssh_ways[i].prefix, host, FZN_NODE_SETTINGS_VIA_BYTES))
 			w = &ssh_ways[i];
 	if (!w) {
-		if (n_ssh_ways == SSH_WAYS_MAX)
+		if (!heap_room((void **)&ssh_ways, &ssh_ways_cap, n_ssh_ways + 1u, sizeof(*ssh_ways))) {
+			say(FZN_ENTRY_WARNING, "node/ssh", "no memory for the way by ssh to %02x%02x%02x%02x: not used", host[0],
+			    host[1], host[2], host[3]);
 			return 0;
+		}
 		w = &ssh_ways[n_ssh_ways++];
 		memset(w, 0, sizeof(*w));
 		memcpy(w->prefix, host, FZN_NODE_SETTINGS_VIA_BYTES);
@@ -66487,7 +66575,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * store's ceiling, and a confirmation table set before anything
 		 * is loaded, since an admin admitted before it could never be
 		 * confirmed. */
-		static fzn_revocation_admin_t admins[32];
+		static fzn_revocation_admin_t *admins;
 		size_t loaded = 0, nrevoked = 0, nroots = 0, rows = 0, confirm_rows = 0;
 
 		/* THE REVOCATIONS THIS NODE ISSUED, admitted again before any
@@ -66500,6 +66588,13 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * not count. With nothing stored, the pinned root alone. */
 		/* SIZED BY WHAT IS STORED, sec 704: room for every row the load
 		 * reads and as many again, on the heap and grown as it fills. */
+		/* THE ADMINS' TABLE WHOLE, sec 2163: untouched pages of it cost
+		 * nothing. At 32, a 33rd admin's revocations were passed over, and
+		 * the device they took out kept its access. */
+		if (state.config.has_admin && !(admins = calloc(FZN_REVOCATION_ADMINS_MAX, sizeof(*admins)))) {
+			fprintf(stderr, "fuzznetd: no memory for the admins' table\n");
+			return 1;
+		}
 		if (fzn_node_revocations_rows(store_ops, &rows, &confirm_rows) != FZN_PERSIST_OK
 		    || !revocations_grow(&revoked, 2u * rows, 2u * confirm_rows, 0)
 		    || fzn_revocation_store_init(&revoked, revocation_heap.entries,
@@ -66509,7 +66604,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		                                               ? &state.config.admin_capability
 		                                               : NULL,
 		                                       state.config.has_admin ? admins : NULL,
-		                                       state.config.has_admin ? 32u : 0u)
+		                                       state.config.has_admin ? FZN_REVOCATION_ADMINS_MAX : 0u)
 		               != FZN_CHAIN_OK
 		    || (state.config.has_admin
 		        && fzn_revocation_store_set_confirmations(&revoked, revocation_heap.confirms,

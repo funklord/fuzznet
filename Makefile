@@ -6880,7 +6880,7 @@ $(BUILD_DIR)/node/test/pieces_fuzz: $(BUILD_DIR)/node/test/pieces_fuzz.o \
 	$(CC) $(CFLAGS) $^ -o $@
 
 $(BUILD_DIR)/node/test/piece_buckets_test: $(BUILD_DIR)/node/test/piece_buckets_test.o \
-                                           $(BUILD_DIR)/node/piece_buckets.o \
+                                           $(BUILD_DIR)/node/piece_buckets.o $(BUILD_DIR)/hex/hex.o \
                                            $(BUILD_DIR)/node/pieces.o $(BUILD_DIR)/wire/generated/piece_wire.o \
                                            $(BUILD_DIR)/chunk/erasure.o \
                                            $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/wire/generated/reconcile_wire.o $(NODE_APPLY_LINK)
@@ -6970,7 +6970,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
                 $(BUILD_DIR)/log/gather.o $(BUILD_DIR)/wire/generated/gather_wire.o) \
               $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o $(BUILD_DIR)/log/copy.o \
                 $(BUILD_DIR)/node/log_buckets.o $(BUILD_DIR)/node/pieces.o $(BUILD_DIR)/wire/generated/piece_wire.o \
-                $(BUILD_DIR)/node/piece_buckets.o $(BUILD_DIR)/chunk/erasure.o) \
+                $(BUILD_DIR)/node/piece_buckets.o $(BUILD_DIR)/hex/hex.o $(BUILD_DIR)/chunk/erasure.o) \
               $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/routing.o \
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
@@ -9703,7 +9703,7 @@ else
 ifdef CATALOG_ON
 	@timeout 540 python3 tool/live_catalog.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 endif
-	@timeout 1360 python3 tool/live_auth.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@timeout 1360 python3 tool/live_auth.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 420 python3 tool/live_join.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_invite.py $(FUZZNETD)
 	@timeout 1110 python3 tool/live_here.py $(FUZZNETD)
@@ -9746,7 +9746,7 @@ endif
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_preset.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 700 python3 tool/live_votes.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
-	@timeout 1100 python3 tool/live_group_hosts.py $(FUZZNETD)
+	@timeout 1100 python3 tool/live_group_hosts.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 1160 python3 tool/live_group_backfill.py $(FUZZNETD)
 	@# A ROSTER CHANGED ELSEWHERE, TOLD AS IT HAPPENS (sec 1985).
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_group_roster.py $(FUZZNETD)

@@ -166,9 +166,14 @@ fzn_roster_state_t fzn_node_roster_standing(const fzn_node_roster_t *nr,
                                             const fzn_revocation_store_t *revocations,
                                             size_t k);
 
-/* Every subject with an incarnation held, once each, at most `cap`. */
-size_t fzn_node_roster_subjects(const fzn_node_roster_t *nr, uint8_t (*out)[FZN_PUBKEY_LEN],
-                                size_t cap);
+/* EVERY SUBJECT HELD, a stretch at a time, sec 2163: `each` told the subject of
+ * at most `most` incarnations from place `at`. The place to go on from, 0 once
+ * the last was told. One with two incarnations is told twice. A list of the
+ * subjects stopped at its caller's 256, and those past it were never looked at.
+ * `each` changes no roster. */
+size_t fzn_node_roster_walk(const fzn_node_roster_t *nr, size_t at, size_t most,
+                            void (*each)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN]),
+                            void *ctx);
 
 /* THE RECORD FILED UNDER `id` in slot 28, and its writer's chain, as the
  * load reads it. 1 when one reads. */

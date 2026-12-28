@@ -3222,41 +3222,75 @@ static int node_notes_list(fzn_rpc_t *c, const char *tree, const uint8_t parent[
  * list is shown by encoding its items, and written as the item changes
  * that make the text asked for. An item's text goes to the end of the
  * request line, so one holding a newline is refused. */
-#define NODE_ITEMS_MAX 128
-
 #define NODE_ITEM_TEXT_MAX 1024
 
+/* AS MANY AS THE LIST HAS, sec 2163, their texts one after another in the list's
+ * own room: at 128 a longer checklist was shown as its first 128, as if that were
+ * the whole of it, and could not be written at all. */
 typedef struct node_item {
-	char text[NODE_ITEM_TEXT_MAX + 1];
-	size_t len;
+	size_t at, len;
 	uint8_t checked;
 } node_item_t;
+typedef struct node_items {
+	node_item_t *v;
+	char *text;
+	size_t n, room, text_len, text_room;
+} node_items_t;
 
-/* the clients' item text into items; 0 when it is not one. */
-static int node_items_decode(const char *text, size_t text_len, node_item_t *items, size_t *n) {
-	*n = 0;
+static void node_items_gone(void *what) {
+	node_items_t *l = what;
+	free(l->v);
+	free(l->text);
+	memset(l, 0, sizeof *l);
+}
+
+/* A THREAD'S OWN LIST, emptied for the call that fills it. */
+static node_items_t *node_items_begin(fzn_rpc_t *c, node_items_t *l) {
+	kept(c, node_items_gone, l);
+	l->n = l->text_len = 0;
+	return l;
+}
+
+/* Room for one more item, of up to `len` bytes of text: where that goes, or NULL. */
+static char *node_item_room(fzn_rpc_t *c, node_items_t *l, size_t len) {
+	if (room_for(c, &l->v, &l->room, l->n + 1, sizeof *l->v) != FZN_RPC_OK
+	    || room_for(c, &l->text, &l->text_room, l->text_len + len + 1, 1) != FZN_RPC_OK)
+		return NULL;
+	return l->text + l->text_len;
+}
+
+/* THE ITEM whose text was just put there. */
+static void node_item_put(node_items_t *l, size_t len, uint8_t checked) {
+	l->v[l->n].at = l->text_len;
+	l->v[l->n].len = len;
+	l->v[l->n++].checked = checked;
+	l->text_len += len;
+}
+
+/* the clients' item text into items; FZN_RPC_OK, or refused where it is not one. */
+static int node_items_refused(fzn_rpc_t *c);
+static int node_items_decode(fzn_rpc_t *c, const char *text, size_t text_len, node_items_t *l) {
 	for (size_t at = 0; at < text_len;) {
-		if (text_len - at < 3 || *n >= NODE_ITEMS_MAX) return 0;
+		if (text_len - at < 3) return node_items_refused(c);
 		const size_t len = (size_t)((uint8_t)text[at + 1] << 8 | (uint8_t)text[at + 2]);
 		if (len > text_len - at - 3 || len > NODE_ITEM_TEXT_MAX ||
 		    memchr(text + at + 3, '\n', len) || memchr(text + at + 3, '\r', len))
-			return 0;
-		items[*n].checked = (uint8_t)(text[at] & 0x01);
-		memcpy(items[*n].text, text + at + 3, len);
-		items[*n].len = len;
-		(*n)++;
+			return node_items_refused(c);
+		char *const to = node_item_room(c, l, len);
+		if (!to) return c->error_code;
+		memcpy(to, text + at + 3, len);
+		node_item_put(l, len, (uint8_t)(text[at] & 0x01));
 		at += 3 + len;
 	}
-	return 1;
+	return FZN_RPC_OK;
 }
 
 /* `get note ID items [FROM]` (or in a sharer's tree, `tree` the words
  * before ID): `ok TOTAL FROM FLAGS,TEXT ...`, paged, into `items`. */
-static int node_items_read(fzn_rpc_t *c, const char *tree, const char *hex, node_item_t *items,
-                           size_t *n) {
-	*n = 0;
+static int node_items_read(fzn_rpc_t *c, const char *tree, const char *hex, node_items_t *l) {
 	size_t from = 0;
-	for (unsigned page = 0; page <= NODE_ITEMS_MAX; page++) {
+	/* EACH PAGE BRINGS SOME, and the node says how many there are. */
+	for (;;) {
 		char arg[192];
 		const int arg_len = snprintf(arg, sizeof arg, "%s %s items %zu", tree, hex, from);
 		const char *rest = NULL;
@@ -3271,19 +3305,17 @@ static int node_items_read(fzn_rpc_t *c, const char *tree, const char *hex, node
 			size_t end = at;
 			while (end < rest_len && rest[end] != ' ') end++;
 			const char *q = rest + at, *stop = rest + end, *f;
-			size_t f_len;
+			size_t f_len, len = 0;
 			at = end < rest_len ? end + 1 : end;
 			listed++;
 			uint64_t flags = 0;
 			if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &flags)) return unreadable(c);
-			if (*n >= NODE_ITEMS_MAX) continue;
 			int cut = 0;
 			const char *t = q <= stop ? q : stop;
-			if (!node_unescape(t, (size_t)(stop - t), items[*n].text, NODE_ITEM_TEXT_MAX,
-			                   &items[*n].len, &cut))
-				return unreadable(c);
-			items[*n].checked = (uint8_t)(flags & 0x01);
-			(*n)++;
+			char *const to = node_item_room(c, l, NODE_ITEM_TEXT_MAX);
+			if (!to) return c->error_code;
+			if (!node_unescape(t, (size_t)(stop - t), to, NODE_ITEM_TEXT_MAX, &len, &cut)) return unreadable(c);
+			node_item_put(l, len, (uint8_t)(flags & 0x01));
 		}
 		from += listed;
 		if (!listed || from >= total) break;
@@ -3292,14 +3324,14 @@ static int node_items_read(fzn_rpc_t *c, const char *tree, const char *hex, node
 }
 
 /* Items as the clients' text, as many whole items as FZN_RPC_NOTES_TEXT_MAX holds. */
-static void node_items_encode(const node_item_t *items, size_t n, char *text, size_t *text_len) {
+static void node_items_encode(const node_items_t *l, char *text, size_t *text_len) {
 	*text_len = 0;
-	for (size_t i = 0; i < n && *text_len + 3 + items[i].len <= FZN_RPC_NOTES_TEXT_MAX; i++) {
-		text[(*text_len)++] = (char)items[i].checked;
-		text[(*text_len)++] = (char)(items[i].len >> 8);
-		text[(*text_len)++] = (char)(items[i].len & 0xff);
-		memcpy(text + *text_len, items[i].text, items[i].len);
-		*text_len += items[i].len;
+	for (size_t i = 0; i < l->n && *text_len + 3 + l->v[i].len <= FZN_RPC_NOTES_TEXT_MAX; i++) {
+		text[(*text_len)++] = (char)l->v[i].checked;
+		text[(*text_len)++] = (char)(l->v[i].len >> 8);
+		text[(*text_len)++] = (char)(l->v[i].len & 0xff);
+		memcpy(text + *text_len, l->text + l->v[i].at, l->v[i].len);
+		*text_len += l->v[i].len;
 	}
 }
 
@@ -3307,19 +3339,19 @@ static void node_items_encode(const node_item_t *items, size_t n, char *text, si
  * reworded or (un)checked where it differs, then the rest added at the end,
  * or the surplus removed from the end. */
 /* fuzznet's items, each FLAGS LEN(2, big-endian) TEXT, into `items`: only
- * the tick kept, each text cut to what the clients hold, as many as the
- * text path reads. */
-static void node_items_of(const char *raw, size_t raw_len, node_item_t *items, size_t *n) {
-	*n = 0;
-	for (size_t at = 0; at + 3 <= raw_len && *n < NODE_ITEMS_MAX;) {
+ * the tick kept, each text cut to what the clients hold. */
+static int node_items_of(fzn_rpc_t *c, const char *raw, size_t raw_len, node_items_t *l) {
+	for (size_t at = 0; at + 3 <= raw_len;) {
 		const size_t len = (size_t)((uint8_t)raw[at + 1] << 8 | (uint8_t)raw[at + 2]);
 		if (len > raw_len - at - 3) break;
-		items[*n].checked = (uint8_t)(raw[at] & 0x01);
-		items[*n].len = len > NODE_ITEM_TEXT_MAX ? NODE_ITEM_TEXT_MAX : len;
-		memcpy(items[*n].text, raw + at + 3, items[*n].len);
-		(*n)++;
+		const size_t kept_len = len > NODE_ITEM_TEXT_MAX ? NODE_ITEM_TEXT_MAX : len;
+		char *const to = node_item_room(c, l, kept_len);
+		if (!to) return c->error_code;
+		memcpy(to, raw + at + 3, kept_len);
+		node_item_put(l, kept_len, (uint8_t)(raw[at] & 0x01));
 		at += 3 + len;
 	}
+	return FZN_RPC_OK;
 }
 
 static int note_open_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int row,
@@ -3328,44 +3360,46 @@ static int note_item_words(fzn_rpc_t *c, const uint8_t id[32], size_t index, con
 
 /* A CHECKLIST'S ITEMS AS THEY STAND, in binary first (sec 2002): the
  * note's own bytes, or `get note ID items` page by page. */
-static int node_items_have(fzn_rpc_t *c, const uint8_t id[32], const char *hex, node_item_t *have, size_t *n_have) {
+static int node_items_have(fzn_rpc_t *c, const uint8_t id[32], const char *hex, node_items_t *have) {
 	fzn_rpc_note_open_t open;
 	int text = 0;
-	*n_have = 0;
 	int rc = note_open_binary(c, NULL, id, -1, &open, &text);
 	if (!text && rc == FZN_RPC_OK) {
 		if (open.content_type != 0x0002) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "not a checklist");
 		else if (open.pending) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "the items are not here yet");
-		else node_items_of(open.text, open.text_len, have, n_have);
+		else rc = node_items_of(c, open.text, open.text_len, have);
 	}
 	fzn_rpc_note_open_release(&open);
-	return text ? node_items_read(c, "note", hex, have, n_have) : rc;
+	return text ? node_items_read(c, "note", hex, have) : rc;
 }
 
 /* The item changes that make checklist ID's items `want`, each asked in
  * binary first (sec 2002) and by its verb where the node reads none:
  * `add item`, `set note ID item N text|check|uncheck`, `remove item`. A
  * note just made has no items, `fresh`, so none are read. */
-static int node_items_write(fzn_rpc_t *c, const char *hex, int fresh, const node_item_t *want, size_t n_want) {
-	static FZN_PER_THREAD node_item_t *have_room;
-	node_item_t *const have = thread_room(c, &have_room, NODE_ITEMS_MAX * sizeof *have);
+static int node_items_write(fzn_rpc_t *c, const char *hex, int fresh, const node_items_t *want) {
+	static FZN_PER_THREAD node_items_t have_room;
+	node_items_t *const have = node_items_begin(c, &have_room);
 	uint8_t id[32];
-	size_t n_have = 0;
-	if (!have) return c->error_code;
 	if (!node_key(hex, 64, id)) return encode_failed(c);
-	int rc = fresh ? FZN_RPC_OK : node_items_have(c, id, hex, have, &n_have);
-	for (size_t i = 0; rc == FZN_RPC_OK && i < n_want; i++) {
-		if (!want[i].len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a checklist item cannot be empty");
-		if (i >= n_have)
-			rc = fzn_rpc_note_item(c, id, FZN_RPC_NOTE_ITEM_ADD, 0, want[i].text, want[i].len);
-		else if (have[i].len != want[i].len || memcmp(have[i].text, want[i].text, want[i].len))
-			rc = note_item_words(c, id, i, want[i].text, want[i].len);
-		const uint8_t was = i < n_have ? have[i].checked : 0;
-		if (rc == FZN_RPC_OK && was != want[i].checked)
-			rc = fzn_rpc_note_item(c, id, want[i].checked ? FZN_RPC_NOTE_ITEM_TICK : FZN_RPC_NOTE_ITEM_UNTICK,
+	int rc = fresh ? FZN_RPC_OK : node_items_have(c, id, hex, have);
+	/* ONE PAST WHAT A NOTE'S TEXT HOLDS was shown cut, so the text given back is not
+	 * all of it: written, the items never shown would be taken out. */
+	if (rc == FZN_RPC_OK && have->text_len + 3 * have->n > FZN_RPC_NOTES_TEXT_MAX)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED,
+		                    "that checklist is too long to write as a whole: change its items one at a time");
+	for (size_t i = 0; rc == FZN_RPC_OK && i < want->n; i++) {
+		const node_item_t *w = &want->v[i], *h = i < have->n ? &have->v[i] : NULL;
+		const char *words = want->text + w->at;
+		if (!w->len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a checklist item cannot be empty");
+		if (!h) rc = fzn_rpc_note_item(c, id, FZN_RPC_NOTE_ITEM_ADD, 0, words, w->len);
+		else if (h->len != w->len || memcmp(have->text + h->at, words, w->len))
+			rc = note_item_words(c, id, i, words, w->len);
+		if (rc == FZN_RPC_OK && (h ? h->checked : 0) != w->checked)
+			rc = fzn_rpc_note_item(c, id, w->checked ? FZN_RPC_NOTE_ITEM_TICK : FZN_RPC_NOTE_ITEM_UNTICK,
 			                       (unsigned)i, NULL, 0);
 	}
-	for (size_t i = n_have; rc == FZN_RPC_OK && i > n_want; i--)
+	for (size_t i = have->n; rc == FZN_RPC_OK && i > want->n; i--)
 		rc = fzn_rpc_note_item(c, id, FZN_RPC_NOTE_ITEM_REMOVE, (unsigned)(i - 1), NULL, 0);
 	return rc;
 }
@@ -3419,12 +3453,10 @@ static int node_notes_show(fzn_rpc_t *c, const char *tree, const uint8_t id[32],
 	out->contested = contested != 0;
 	if (pending) return FZN_RPC_OK; /* the text is not here yet: a title alone */
 	if (type == 0x0002) { /* a checklist: its items, as the clients' text */
-		static FZN_PER_THREAD node_item_t *items_room;
-		node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
-		size_t n = 0;
-		if (!items) return c->error_code;
-		rc = node_items_read(c, tree, hex, items, &n);
-		if (rc == FZN_RPC_OK) node_items_encode(items, n, out->text, &out->text_len);
+		static FZN_PER_THREAD node_items_t items_room;
+		node_items_t *const items = node_items_begin(c, &items_room);
+		rc = node_items_read(c, tree, hex, items);
+		if (rc == FZN_RPC_OK) node_items_encode(items, out->text, &out->text_len);
 		return rc;
 	}
 	if (!len) return FZN_RPC_OK;
@@ -3510,18 +3542,17 @@ static int node_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *ti
 	if (text_len > FZN_RPC_NOTES_TEXT_MAX)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that note's text is too long");
 	if (folder && text_len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a folder has no text");
-	static FZN_PER_THREAD node_item_t *items_room;
-	node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
-	size_t n_items = 0;
-	if (!items) return c->error_code;
-	if (list && !node_items_decode(text, text_len, items, &n_items)) return node_items_refused(c);
+	static FZN_PER_THREAD node_items_t items_room;
+	node_items_t *const items = node_items_begin(c, &items_room);
+	int rc = list ? node_items_decode(c, text, text_len, items) : FZN_RPC_OK;
+	if (rc != FZN_RPC_OK) return rc;
 	/* IN BINARY FIRST, sec 2002: the note made, then its text or items,
 	 * each call asking in binary and by its verb where the node reads none. */
-	const int rc = fzn_rpc_note_add(c, parent, content_type, title, title_len, out->id);
+	rc = fzn_rpc_note_add(c, parent, content_type, title, title_len, out->id);
 	if (rc != FZN_RPC_OK || !text_len) return rc;
 	char made[65];
 	fzn_hex_encode(out->id, 32, made);
-	return list ? node_items_write(c, made, 1, items, n_items) : fzn_rpc_note_set_text(c, out->id, text, text_len);
+	return list ? node_items_write(c, made, 1, items) : fzn_rpc_note_set_text(c, out->id, text, text_len);
 }
 
 /* `set note ID title TEXT`, `set note ID file PATH`, `set note ID trash`
@@ -3570,16 +3601,13 @@ static int node_notes_edit(fzn_rpc_t *c, const uint8_t id[32], uint8_t fields, c
 		size_t type = 0;
 		rc = node_note_type(c, id, hex, &type);
 		if (rc == FZN_RPC_OK && type == 0x0002) {
-			static FZN_PER_THREAD node_item_t *items_room;
-			node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
-			size_t n = 0;
-			rc = !items                                         ? c->error_code
-			     : node_items_decode(text, text_len, items, &n) ? FZN_RPC_OK
-			                                                    : node_items_refused(c);
+			static FZN_PER_THREAD node_items_t items_room;
+			node_items_t *const items = node_items_begin(c, &items_room);
+			rc = node_items_decode(c, text, text_len, items);
 			/* ITS ITEMS ARE A CHANGE EACH, so its title is one as well. */
 			if (rc == FZN_RPC_OK && both)
 				rc = fzn_rpc_note_set(c, id, FZN_RPC_NOTE_SET_TITLE, (const uint8_t *)title, title_len);
-			if (rc == FZN_RPC_OK) rc = node_items_write(c, hex, 0, items, n);
+			if (rc == FZN_RPC_OK) rc = node_items_write(c, hex, 0, items);
 		} else if (rc == FZN_RPC_OK && both) {
 			int tx = 0;
 			rc = note_whole_binary(c, id, title, title_len, text, text_len, &tx);
@@ -3783,15 +3811,17 @@ static int node_shares_out_text(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) 
 }
 
 /* WHO SHARED NOTES WITH THIS NODE IN BINARY, sec 2002: a sharer_row each,
- * then a STATUS -- `list sharer [@GROUP]` in one request. Up to `cap` are
- * kept, KEYS and, where wanted, KINDS (0 a contact, 1 a group's member, 2
- * neither) and NAMES; the rest counted in `*seen`. */
+ * then a STATUS -- `list sharer [@GROUP]` in one request. KEYS and, where
+ * wanted, KINDS (0 a contact, 1 a group's member, 2 neither) and NAMES: every
+ * one where KEYS may grow, `room` saying how many it holds, else `cap`. */
 struct sharers_answer {
-	uint8_t (*keys)[32];
+	fzn_rpc_t *c;
+	uint8_t (**keys)[32];
+	size_t *room;
 	uint8_t *kinds;
 	char (*names)[FZN_RPC_PEER_NAME_MAX + 1];
 	size_t cap, n;
-	int bad, status_seen;
+	int bad, status_seen, no_room;
 	fzn_status_t code;
 	char why[FZN_STATUS_WHY_MAX + 1];
 };
@@ -3820,8 +3850,12 @@ static void sharers_each(void *ctx, const uint8_t *msg, size_t len) {
 		a->bad = 1;
 		return;
 	}
-	if (a->n >= a->cap) return;
-	memcpy(a->keys[a->n], fzn_notes_local_sharer_row_key_ptr(b), 32);
+	if (a->no_room || (!a->room && a->n >= a->cap)) return;
+	if (a->room && room_for(a->c, a->keys, a->room, a->n + 1, 32) != FZN_RPC_OK) {
+		a->no_room = 1;
+		return;
+	}
+	memcpy((*a->keys)[a->n], fzn_notes_local_sharer_row_key_ptr(b), 32);
 	if (a->kinds) a->kinds[a->n] = fzn_notes_local_sharer_row_kind_get(b);
 	if (a->names) {
 		size_t name_len = fzn_notes_local_sharer_row_name_len(b);
@@ -3835,8 +3869,8 @@ static void sharers_each(void *ctx, const uint8_t *msg, size_t len) {
 /* The sharers, GROUP (this host's name, without its `@`) narrowing them
  * where given: FZN_RPC_OK and `*text` 0 when answered, `*text` 1 when the
  * node reads none. */
-static int sharers_binary(fzn_rpc_t *c, const char *group, size_t group_len, uint8_t (*keys)[32], uint8_t *kinds,
-                          char (*names)[FZN_RPC_PEER_NAME_MAX + 1], size_t cap, size_t *n, int *text) {
+static int sharers_binary(fzn_rpc_t *c, const char *group, size_t group_len, uint8_t (**keys)[32], size_t *room,
+                          uint8_t *kinds, char (*names)[FZN_RPC_PEER_NAME_MAX + 1], size_t cap, size_t *n, int *text) {
 	uint8_t row[1 + 64], msg[sizeof row + 8];
 	uint32_t row_len = 0, msg_len = 0;
 	struct sharers_answer a;
@@ -3849,12 +3883,15 @@ static int sharers_binary(fzn_rpc_t *c, const char *group, size_t group_len, uin
 	               != SITU_OK)
 		return encode_failed(c);
 	memset(&a, 0, sizeof a);
+	a.c = c;
 	a.keys = keys;
+	a.room = room;
 	a.kinds = kinds;
 	a.names = names;
 	a.cap = cap;
 	const int rc = fzn_rpc_binary(c, msg, msg_len, sharers_each, &a, text);
 	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.no_room) return c->error_code;
 	if (a.bad || !a.status_seen) return unreadable(c); /* the sharers cut short */
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
@@ -3877,14 +3914,14 @@ static int node_notes_shares(fzn_rpc_t *c, fzn_rpc_notes_shares_resp_t *out) {
 		 * is gone; a group member's is read through the group's notebook. */
 		static FZN_PER_THREAD uint8_t (*keys_room)[32], *kinds_room;
 		static FZN_PER_THREAD char (*said_room)[FZN_RPC_PEER_NAME_MAX + 1];
-		uint8_t(*const keys)[32] = thread_room(c, &keys_room, FZN_RPC_NOTES_SHARES_LIST_MAX * sizeof *keys);
+		uint8_t(*keys)[32] = thread_room(c, &keys_room, FZN_RPC_NOTES_SHARES_LIST_MAX * sizeof *keys);
 		uint8_t *const kinds = keys ? thread_room(c, &kinds_room, FZN_RPC_NOTES_SHARES_LIST_MAX) : NULL;
 		char(*const said)[FZN_RPC_PEER_NAME_MAX + 1] =
 		    kinds ? thread_room(c, &said_room, FZN_RPC_NOTES_SHARES_LIST_MAX * sizeof *said) : NULL;
 		size_t n = 0;
 		int text = 0;
 		if (!said) return c->error_code;
-		const int brc = sharers_binary(c, NULL, 0, keys, kinds, said, FZN_RPC_NOTES_SHARES_LIST_MAX, &n, &text);
+		const int brc = sharers_binary(c, NULL, 0, &keys, NULL, kinds, said, FZN_RPC_NOTES_SHARES_LIST_MAX, &n, &text);
 		if (!text && brc != FZN_RPC_OK) return brc;
 		for (size_t i = 0; !text && i < n; i++) {
 			if (kinds[i] == 1) continue;
@@ -5707,12 +5744,11 @@ static int node_library_play(fzn_rpc_t *c, const uint8_t root[32], uint64_t offs
  * `group`, NAME `@GROUP` by this host's name for it, found from the clients'
  * chat_id through `list group`'s id. A sharer in several groups is named by
  * the first group held (fuzznet sec 640), so it is under that one alone. */
-#define NODE_GROUP_SHARERS_MAX 32
-static int node_group_sharers_at(fzn_rpc_t *c, const char *want,
-                                 uint8_t keys[NODE_GROUP_SHARERS_MAX][32], size_t *n);
+static int node_group_sharers_at(fzn_rpc_t *c, const char *want, uint8_t (**keys)[32], size_t *n);
 
-static int node_group_sharers(fzn_rpc_t *c, const uint8_t chat_id[32],
-                              uint8_t keys[NODE_GROUP_SHARERS_MAX][32], size_t *n) {
+/* Every sharer's key in `*keys`, this thread's own until the next asking: at 32,
+ * what the thirty-third shared was in nobody's notebook (sec 2163). */
+static int node_group_sharers(fzn_rpc_t *c, const uint8_t chat_id[32], uint8_t (**keys)[32], size_t *n) {
 	*n = 0;
 	static FZN_PER_THREAD fzn_rpc_group_list_resp_t rows;
 	kept(c, group_list_gone, &rows);
@@ -5730,15 +5766,20 @@ static int node_group_sharers(fzn_rpc_t *c, const uint8_t chat_id[32],
 /* The same for a group named `want`, `@NAME`: a caller that has the listing
  * already, as one walking every group does, would otherwise read it again
  * for each -- groups squared, 600000 requests a keypress at 3000. */
-static int node_group_sharers_at(fzn_rpc_t *c, const char *want,
-                                 uint8_t keys[NODE_GROUP_SHARERS_MAX][32], size_t *n) {
+static int node_group_sharers_at(fzn_rpc_t *c, const char *want, uint8_t (**keys)[32], size_t *n) {
+	static FZN_PER_THREAD uint8_t (*held)[32];
+	static FZN_PER_THREAD size_t room;
 	*n = 0;
-	int rc;
+	int rc = room_for(c, &held, &room, 1, sizeof *held);
+	*keys = held;
+	if (rc != FZN_RPC_OK) return rc;
+	kept(c, heap_gone, &held);
 	size_t from = 0;
 	{
 		/* IN BINARY FIRST, sec 2002: the group's members in one request. */
 		int text = 0;
-		rc = sharers_binary(c, want + 1, strlen(want + 1), keys, NULL, NULL, NODE_GROUP_SHARERS_MAX, n, &text);
+		rc = sharers_binary(c, want + 1, strlen(want + 1), &held, &room, NULL, NULL, 0, n, &text);
+		*keys = held;
 		if (!text) return rc;
 		*n = 0;
 	}
@@ -5770,7 +5811,10 @@ static int node_group_sharers_at(fzn_rpc_t *c, const char *want,
 			    !node_field(&q, stop, &kind, &kind_len) || !node_field(&q, stop, &name, &name_len))
 				return unreadable(c);
 			(void)kind, (void)kind_len, (void)name, (void)name_len;
-			if (*n < NODE_GROUP_SHARERS_MAX) memcpy(keys[(*n)++], key, 32);
+			rc = room_for(c, &held, &room, *n + 1, sizeof *held);
+			*keys = held;
+			if (rc != FZN_RPC_OK) return rc;
+			memcpy(held[(*n)++], key, 32);
 		}
 		from += listed;
 		if (!listed || from >= total) break;
@@ -5784,9 +5828,9 @@ static int node_group_sharers_at(fzn_rpc_t *c, const char *want,
  * refusal only when none did. */
 static int node_group_notes_list(fzn_rpc_t *c, const uint8_t chat_id[32], const uint8_t parent[32],
                                  fzn_rpc_notes_list_resp_t *out) {
-	uint8_t keys[NODE_GROUP_SHARERS_MAX][32];
+	uint8_t (*keys)[32] = NULL;
 	size_t n = 0;
-	int rc = node_group_sharers(c, chat_id, keys, &n);
+	int rc = node_group_sharers(c, chat_id, &keys, &n);
 	out->count = 0;
 	out->truncated = 0;
 	if (rc != FZN_RPC_OK) return rc;
@@ -5824,9 +5868,9 @@ int fzn_rpc_group_notebook_held(fzn_rpc_t *c, const char *group, size_t group_le
 	if (!group_len || group_len > FZN_RPC_PEER_NAME_MAX) return encode_failed(c);
 	char want[2 + FZN_RPC_PEER_NAME_MAX + 1];
 	snprintf(want, sizeof want, "@%.*s", (int)group_len, group);
-	uint8_t keys[NODE_GROUP_SHARERS_MAX][32];
+	uint8_t (*keys)[32] = NULL;
 	size_t n = 0;
-	const int rc = node_group_sharers_at(c, want, keys, &n);
+	const int rc = node_group_sharers_at(c, want, &keys, &n);
 	if (rc != FZN_RPC_OK) return rc;
 	static FZN_PER_THREAD fzn_rpc_notes_list_resp_t one;
 	kept(c, notes_list_gone, &one);
@@ -5845,9 +5889,9 @@ static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t 
 /* A note in the notebook: in whichever sharer's tree holds it. */
 static int node_group_notes_show(fzn_rpc_t *c, const uint8_t chat_id[32], const uint8_t id[32],
                                  fzn_rpc_notes_show_resp_t *out) {
-	uint8_t keys[NODE_GROUP_SHARERS_MAX][32];
+	uint8_t (*keys)[32] = NULL;
 	size_t n = 0;
-	int rc = node_group_sharers(c, chat_id, keys, &n);
+	int rc = node_group_sharers(c, chat_id, &keys, &n);
 	if (rc != FZN_RPC_OK) return rc;
 	rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no such note in the group's notebook");
 	for (size_t i = 0; i < n; i++) {
@@ -9469,24 +9513,15 @@ static int notes_show_binary(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t 
 		out->text_len = open.ref_len;
 	} else if (!open.pending && open.content_type == 0x0002) {
 		/* ITS ITEMS, each FLAGS LEN TEXT as fuzznet keeps them: only the
-		 * tick kept, as many as the text path reads. */
-		static FZN_PER_THREAD node_item_t *items_room;
-		node_item_t *const items = thread_room(c, &items_room, NODE_ITEMS_MAX * sizeof *items);
-		size_t n = 0;
-		if (!items) {
+		 * tick kept. */
+		static FZN_PER_THREAD node_items_t items_room;
+		node_items_t *const items = node_items_begin(c, &items_room);
+		const int rc_items = node_items_of(c, open.text, open.text_len, items);
+		if (rc_items != FZN_RPC_OK) {
 			fzn_rpc_note_open_release(&open);
-			return c->error_code;
+			return rc_items;
 		}
-		for (size_t at = 0; at + 3 <= open.text_len && n < NODE_ITEMS_MAX;) {
-			const size_t len = (size_t)((uint8_t)open.text[at + 1] << 8 | (uint8_t)open.text[at + 2]);
-			if (len > open.text_len - at - 3) break;
-			items[n].checked = (uint8_t)(open.text[at] & 0x01);
-			items[n].len = len > NODE_ITEM_TEXT_MAX ? NODE_ITEM_TEXT_MAX : len;
-			memcpy(items[n].text, open.text + at + 3, items[n].len);
-			n++;
-			at += 3 + len;
-		}
-		node_items_encode(items, n, out->text, &out->text_len);
+		node_items_encode(items, out->text, &out->text_len);
 	} else if (!open.pending) {
 		out->text_len = open.text_len > FZN_RPC_NOTES_TEXT_MAX ? FZN_RPC_NOTES_TEXT_MAX : open.text_len;
 		if (out->text_len) memcpy(out->text, open.text, out->text_len);
@@ -10878,9 +10913,9 @@ int fzn_rpc_note_ref(fzn_rpc_t *c, const uint8_t id[32], const uint8_t *from, in
 	}
 	/* A group's notebook: in whichever sharer's tree holds the note, as a
 	 * note shown there is found (node_group_notes_show). */
-	uint8_t keys[NODE_GROUP_SHARERS_MAX][32];
+	uint8_t (*keys)[32] = NULL;
 	size_t n = 0;
-	int rc = node_group_sharers(c, from, keys, &n);
+	int rc = node_group_sharers(c, from, &keys, &n);
 	if (rc != FZN_RPC_OK) return rc;
 	rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no such note in the group's notebook");
 	for (size_t i = 0; i < n; i++) {
@@ -22178,7 +22213,10 @@ int fzn_rpc_visitor_let(fzn_rpc_t *c, const char *principal, int level, const fz
 
 int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level) {
 	char p[3 * FZN_RPC_LOGIN_PRINCIPAL_MAX + 1], arg[sizeof p + 20];
-	fzn_rpc_door_subject_t of[64];
+	/* EVERY SUBJECT THEY ARE GRANTED, sec 2163: past 64, what was to be taken
+	 * back stayed theirs, and it was said to be done. */
+	static FZN_PER_THREAD fzn_rpc_door_subject_t *of;
+	static FZN_PER_THREAD size_t of_room;
 	size_t n = 0;
 	if (level != FZN_RPC_LET_NOTHING && level != FZN_RPC_LET_LOOK) return encode_failed(c);
 	const size_t p_len = node_escape(principal, strlen(principal), p, sizeof p);
@@ -22186,11 +22224,15 @@ int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level) {
 	/* WHAT THEY ARE GRANTED, IN BINARY FIRST (sec 2048): LOGINS'
 	 * subjects_of, the name raw; `get visit-subjects PRINCIPAL` from a node
 	 * of before. */
-	int rc = FZN_RPC_OK, text = 1;
-	{
+	int rc = FZN_RPC_OK, text;
+	kept(c, heap_gone, &of);
+	do {
 		const size_t raw = strlen(principal);
 		uint8_t req[3 + FZN_RPC_LOGIN_PRINCIPAL_MAX];
-		struct subject_rows l = { of, 64, &n };
+		if ((rc = room_for(c, &of, &of_room, n + 1, sizeof *of)) != FZN_RPC_OK) return rc;
+		n = 0;
+		text = 1;
+		struct subject_rows l = { of, of_room, &n };
 		struct logins_answer a = { 0 };
 		a.body = fzn_logins_local_message_body_subject_row_view;
 		a.row = subject_row_read;
@@ -22202,12 +22244,12 @@ int fzn_rpc_visitor_narrow(fzn_rpc_t *c, const char *principal, int level) {
 			memcpy(req + 3, principal, raw);
 			rc = more_binary(c, req, 3 + raw, &a, &text);
 		}
-	}
-	if (text) {
-		n = 0;
-		rc = door_subjects(c, arg, (size_t)snprintf(arg, sizeof arg, "visit-subjects %.*s", (int)p_len, p), of, 64,
-		                   &n);
-	}
+		if (text) {
+			n = 0;
+			rc = door_subjects(c, arg, (size_t)snprintf(arg, sizeof arg, "visit-subjects %.*s", (int)p_len, p), of,
+			                   of_room, &n);
+		}
+	} while (rc == FZN_RPC_OK && n >= of_room);
 	for (size_t i = 0; rc == FZN_RPC_OK && i < n; i++) {
 		fzn_rpc_door_grant_t rows[FZN_RPC_DOOR_ADMINS_MAX];
 		size_t count = 0, k = 0;
@@ -22804,10 +22846,18 @@ int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *
 		              "there, lets you in");
 		return FZN_RPC_OK;
 	}
-	fzn_rpc_visit_t visits[64];
+	/* EVERY PLACE THEY ARE IN, sec 2163: with the new one past 64, this waited for
+	 * it for good. */
+	static FZN_PER_THREAD fzn_rpc_visit_t *visits;
+	static FZN_PER_THREAD size_t visits_room;
 	size_t n = 0;
-	if ((rc = fzn_rpc_visits(here, visits, 64, &n)) != FZN_RPC_OK) return rc;
-	for (size_t i = 0; i < n && i < 64; i++) {
+	kept(here, heap_gone, &visits);
+	do {
+		if ((rc = room_for(here, &visits, &visits_room, n + 1, sizeof *visits)) != FZN_RPC_OK
+		    || (rc = fzn_rpc_visits(here, visits, visits_room, &n)) != FZN_RPC_OK)
+			return rc;
+	} while (n >= visits_room);
+	for (size_t i = 0; i < n; i++) {
 		if (strcmp(visits[i].host, m->key) != 0) continue;
 		if (visits[i].state == FZN_RPC_VISIT_IN) {
 			(void)fzn_rpc_visited_name(here, m->key, m->name);

@@ -418,10 +418,10 @@ fzn_chain_err_t fzn_revocation_store_set_roots(fzn_revocation_store_t *store,
 	return FZN_CHAIN_OK;
 }
 
-/* The most admins a store judges: the second stratum needs a flag per admin
- * and this library allocates nothing, so the flags live on the stack. A
- * user's estate has a handful. */
-#define REVOCATION_ADMINS_MAX 32u
+/* The most admins a store judges, `FZN_REVOCATION_ADMINS_MAX`: the second
+ * stratum needs a flag per admin and this library allocates nothing, so the
+ * flags live on the stack. */
+#define REVOCATION_ADMINS_MAX FZN_REVOCATION_ADMINS_MAX
 
 fzn_chain_err_t fzn_revocation_store_set_k(fzn_revocation_store_t *store, size_t quorum)
 {

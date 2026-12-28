@@ -22,6 +22,22 @@ extern "C" {
 
 #include <vector>
 
+/* EVERY ROW THERE IS, sec 2163: `ask(rows, room, &n)` until some room is left
+ * over, since a call that filled its table does not say whether that was all.
+ * `rows` holds just those, none where it failed; what `ask` answered is
+ * returned. A view's own 32 or 64 showed the first of them as if they were all. */
+template <typename row, typename asker> int fzn_gui_every(std::vector<row> &rows, asker ask)
+{
+	size_t n = 0;
+	int rc;
+
+	rows.resize(64);
+	while ((rc = ask(rows.data(), rows.size(), &n)) == FZN_RPC_OK && n >= rows.size())
+		rows.resize(n < 2u * rows.size() ? 2u * rows.size() : n + 1u);
+	rows.resize(rc == FZN_RPC_OK ? n : 0u);
+	return rc;
+}
+
 struct fzn_gui_rpc {
 	fzn_rpc_t c;
 	fzn_notebook_view_ask_t ask;

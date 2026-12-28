@@ -60,6 +60,14 @@ int fzn_piece_buckets_init(fzn_piece_buckets_t *pb, const fzn_buckets_t *b, cons
 /* Let go of the staging memory. */
 void fzn_piece_buckets_close(fzn_piece_buckets_t *pb);
 
+/* THE FOSSILS CUT HERE, sec 2163, in turns: the ids of at most `max` of the
+ * directory's `IDHEX.cut`, those that follow `after` by value and then, past the
+ * last, those from the first -- so a caller giving back the last id it was given
+ * comes to every one, whatever is cut or let go meanwhile. `*all` is how many
+ * there are; 0 where the directory would not read or there is no memory. */
+size_t fzn_piece_buckets_cuts(const fzn_piece_buckets_t *pb, const uint8_t after[FZN_BUCKETS_ID_LEN],
+                              uint8_t (*ids)[FZN_BUCKETS_ID_LEN], size_t max, size_t *all);
+
 /* THE RENDEZVOUS ORDER of `n` hosts for the item `id`: `order[0]` the index
  * of the host to keep piece 0, and so on -- descending by the hash of the
  * id and the host's key, a tie by the key. 0 on a hash failure. */

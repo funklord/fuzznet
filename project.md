@@ -108449,3 +108449,75 @@ measure at 100 hosts: 18.5 MiB at the member of most without it and 7.2 with, th
 - 300, 600 and 1000 hosts, with the runs sec 2139 leaves.
 - The first round after a start, and the first with a peer whose clock was never read, ask alone.
 - A phone's own trade of data against waiting, above: the holder's.
+
+## 2163. Tables that dropped what came after they were full, 2026-12-28 {#tables-that-dropped}
+
+Status:  settled 2026-12-28
+Decides: tables-that-dropped
+
+**Why.** The holder's rule (2026-10-23): no arbitrary caps; a table holds thousands, and stays
+small only where something is truly limited. Two were found by chance, each reachable: a contact
+removed past the 256th on a roster kept its position grant for good, and who checks an
+audience's passwords was read into 64 and answered in the 13 a line holds, in binary too. So
+every fixed table and `cap` was asked what becomes of entry N+1.
+
+**Looked at:** the 827 defines that name a count, of 11863 defines, and the arrays callers pass
+with a `cap`. Those not in the tables below refuse aloud, count what they leave out, take turns, or
+drop the oldest by a design written beside them.
+
+**Mended**, worst first. Reachable by an estate of 1000 hosts or a person's years of use:
+
+| Table | Bound | Past it, before | Now |
+|---|---|---|---|
+| a roster's subjects, for grants of the gone | 256 | a removed contact kept its position grant | the whole roster, 256 a loop turn |
+| a visitor's subjects, narrowed or let go | 64 | the 65th stayed granted, and it was said to be done | every one |
+| admins whose revocations count (`chain/revocation.h`) | 32 | the 33rd admin's vote did not count; said each time | 1024, and full said once |
+| files let go by hand (`unkept`) | 4096 | fetched back | grown |
+| streamed copies (`streamed`) | 256 | never let go | grown |
+| a checklist's items, client side | 128 | shown as the first 128; the whole not editable | grown; one too long to show is not written back whole |
+| a group's sharers, client side | 32 | the 33rd's shares in nobody's notebook | grown |
+| who checks an audience's passwords | 64, then 13 | the first few, as if all | binary: every one; the verb says how many and names none |
+| fossils whose pieces a round counts | 256 | those past it never counted nor put back | 256 a round, in turns by id |
+| files here, against a library list | 64 | an arriving file listed as not here | grown |
+| a catalogue version's holders | 64 | "too many to say" | binary: every one; the verb the true count and as many as fit |
+| ways to a host by ssh | 64 | a way not tried | grown |
+| rows asked by `fuzznet` and the views: apps, visitors, visits, where this user was let in, forks, a mail's parts, versions | 16 to 256 | the first of them, as if all | asked again until some room is left |
+
+**Kept, with why:**
+
+| Table | Bound | Past it |
+|---|---|---|
+| admins, above | 1024 | each vote is checked against each admin, so a log full of made-up admins would cost every check; said once, at error |
+| programs whose logs one round tends | 32 | our own programs, a dozen; now said once |
+| contact requests, LAN offers, strangers' tables | 16 to 4096 | outsiders fill them: the bound is the defence |
+| readers of a line | 32 | the oldest gives way (`messages/`; the read lists' own piece) |
+| a user's logins, in the views and `fuzznet` | 1024, 4096 | one person's estate; not reached |
+| spare keys, door grants | 8, 32, 64 | what a setting's 256 bytes, or a drawer of paper, holds |
+| files fetched at once, jobs shown, duplicates' holders, sibling lists | 8 to 32 | refused busy, or the count said beside the few |
+
+**A list that stops at its caller's `cap`** answers a count no larger than `cap`, so a full table
+and a cut one look alike. The client's calls are asked again while the table comes back full:
+`EVERY_ROW` in `cli/node_cli.c`, `fzn_gui_every` in `gui/rpc_ask.h`.
+
+*Rejected:* larger constants -- a daemon's memory is measured in its statics (sec 2066), and the
+next bound is found the same way; paging in the verb -- the binary set is the local socket's
+interface, and a verb that cannot say all says so.
+
+**Tests:** `revocation_test` (forty admins, 39 votes of 40 take nothing out, the fortieth's
+does), `admin_test` (700 on a roster, each told once in three turns), `piece_buckets_test`
+(seven fossils three a turn, one let go and one cut between), `rpc_test` (300 items shown and
+one ticked, a list past 256 KiB not written back, the last of forty sharers, seventy subjects
+taken back), `clients_view_test` (a hundred apps); `live_auth` g (read into a table of one
+first, and a line that holds one), `live_keep` e2 and f (the last of 300 streamed, of 5001 let
+go), `live_group_hosts` a4, its roster swept one a turn. Sabotage, each built and run by hand:
+`roster-walk-one-stretch`, `revoke-admins-thirty-two`, `piece-cuts-first-only`,
+`checklist-shown-cut-at-128`, `checklist-cut-written-back`, `group-sharers-thirty-two`,
+`visitor-narrowed-first-64`, `gui-every-first-asking` (by the unit tests),
+`authorities-sixty-four`, `authorities-line-cut` (by `live_auth`), `streamed-remembers-256`,
+`unkept-remembers-4096` (by `live_keep`), `gone-grants-first-stretch` (by `live_group_hosts`).
+
+**Left:** no test goes past the old bound of a catalogue version's holders, the files here
+against a library list, or the ways by ssh: each needs dozens of hosts, and each grows by the
+same `heap_room`. `fuzznet`'s own lists and the views but the apps' are held by the one loop each
+shares. A checklist past 256 KiB is still shown cut, not said in the view. The log's gathering
+holds 1024 segments of a directory, not shown to be reached.

@@ -430,6 +430,17 @@ static inline void fzn_revocation_signed_bytes(fzn_revocation_record_t rec, cons
  * self-contained rather than relying on what its neighbours pulled in. */
 struct flog_t;
 
+/* THE MOST ADMINS A STORE HOLDS, and so the largest table `set_quorum` takes.
+ * An admin that ever revoked or confirmed keeps its row for good, one long gone
+ * included, and what an admin past the table revoked does not count: at 32 (until
+ * sec 2163) that was within reach of an estate of hundreds of devices, and let a
+ * device taken out back in. Judging keeps ten bytes an admin on the stack, so a
+ * small build sets it lower. A row is only ever of a key that showed an admin
+ * chain from a root, so no stranger can fill it. */
+#ifndef FZN_REVOCATION_ADMINS_MAX
+#define FZN_REVOCATION_ADMINS_MAX 1024u
+#endif
+
 /* AN ADMIN AS THE STORE REMEMBERS IT: a key that showed a chain for the
  * store's admin capability, kept as each hop's grantor and grantee so the
  * store can ask later whether that chain has itself been revoked. sec 397. */

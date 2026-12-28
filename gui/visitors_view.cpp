@@ -27,7 +27,6 @@
 #include <vector>
 
 #define LOGINS_MAX 1024
-#define VISITORS_MAX 256
 #define ROLE_PRINCIPAL (Qt::UserRole)
 #define ROLE_LEVEL (Qt::UserRole + 1)
 
@@ -247,7 +246,7 @@ bool fzn_visitors_view::refresh()
 {
 	fzn_keep_answer answer(m_status);
 	std::vector<fzn_rpc_login_t> logins(LOGINS_MAX);
-	std::vector<fzn_rpc_visitor_t> in(VISITORS_MAX);
+	std::vector<fzn_rpc_visitor_t> in;
 	/* AN ARRAY IS NO ELEMENT for a vector, and the NDK's refuses one
 	 * (fuzzypickles, inbox 20261215T1436Z). */
 	struct door_admin {
@@ -255,7 +254,7 @@ bool fzn_visitors_view::refresh()
 	};
 	std::vector<door_admin> admins(FZN_RPC_DOOR_ADMINS_MAX);
 	std::vector<fzn_rpc_door_grant_t> grants;
-	size_t n_logins = 0, n_in = 0, n_admins = 0;
+	size_t n_logins = 0, n_admins = 0;
 	char audience[17], text[FZN_RPC_VISIT_CODE_MAX + 1];
 
 	if (fzn_rpc_door(&m_rpc->c, audience) != FZN_RPC_OK) {
@@ -280,7 +279,9 @@ bool fzn_visitors_view::refresh()
 		m_audience->setText(QString::fromLatin1(audience));
 	if (fzn_rpc_login_list(&m_rpc->c, audience, logins.data(), logins.size(), &n_logins) != FZN_RPC_OK
 	    || fzn_rpc_door_admins(&m_rpc->c, &admins.data()->name, admins.size(), &n_admins) != FZN_RPC_OK
-	    || fzn_rpc_visitors(&m_rpc->c, in.data(), in.size(), &n_in) != FZN_RPC_OK) {
+	    || fzn_gui_every(in, [this](fzn_rpc_visitor_t *rows, size_t room, size_t *n) {
+		       return fzn_rpc_visitors(&m_rpc->c, rows, room, n);
+	       }) != FZN_RPC_OK) {
 		(void)fail();
 		fzn_keep_answer::said(m_status);
 		return m_rpc->c.answered;
@@ -387,7 +388,7 @@ bool fzn_visitors_view::refresh()
 		fzn_keep_place kept(m_in, 0, ROLE_PRINCIPAL);
 
 		m_in->clear();
-		for (size_t i = 0; i < n_in; i++) {
+		for (size_t i = 0; i < in.size(); i++) {
 			const QString p = QString::fromUtf8(in[i].principal);
 			auto *item = new QListWidgetItem(tr("%1, in for %2").arg(named(p), for_how_long(in[i].in_s)), m_in);
 
@@ -395,10 +396,10 @@ bool fzn_visitors_view::refresh()
 		}
 	}
 	m_in->updateGeometry();
-	m_in->setVisible(n_in != 0);
-	m_out->setVisible(n_in != 0);
+	m_in->setVisible(!in.empty());
+	m_out->setVisible(!in.empty());
 	m_out->setEnabled(m_in->currentRow() >= 0);
-	m_in_label->setText(n_in ? tr("Logged in here now") : tr("Nobody is logged in here now."));
+	m_in_label->setText(!in.empty() ? tr("Logged in here now") : tr("Nobody is logged in here now."));
 	if (fzn_rpc_visit_code(&m_rpc->c, text, sizeof text) == FZN_RPC_OK) {
 		m_code->setText(QString::fromLatin1(text));
 		m_qr->show_text(QString::fromLatin1(text), FZN_QR_LEVEL_M);

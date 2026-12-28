@@ -4126,7 +4126,7 @@ static void test_a_device_removed_by_hand(void)
 static void test_a_quorum_is_one_or_more(void)
 {
 	struct fixture f;
-	fzn_revocation_admin_t admins[33];
+	static fzn_revocation_admin_t admins[FZN_REVOCATION_ADMINS_MAX + 1u];
 	fzn_cap_id_t adm;
 
 	fixture_init(&f);
@@ -4136,11 +4136,47 @@ static void test_a_quorum_is_one_or_more(void)
 	      FZN_CHAIN_ERR_MALFORMED, "a quorum of zero was accepted");
 	CHECK(fzn_revocation_store_set_quorum(&f.store, 2u, &adm, NULL, 4u) ==
 	      FZN_CHAIN_ERR_MALFORMED, "an admin capability with no table was accepted");
-	CHECK(fzn_revocation_store_set_quorum(&f.store, 2u, &adm, admins, 33u) ==
-	      FZN_CHAIN_ERR_MALFORMED, "33 admins were accepted past a bound of 32");
-	CHECK(fzn_revocation_store_set_quorum(&f.store, 2u, &adm, admins, 32u) == FZN_CHAIN_OK,
-	      "32 admins were refused at a bound of 32");
+	CHECK(fzn_revocation_store_set_quorum(&f.store, 2u, &adm, admins, FZN_REVOCATION_ADMINS_MAX + 1u) ==
+	      FZN_CHAIN_ERR_MALFORMED, "an admin table past its bound was accepted");
+	CHECK(fzn_revocation_store_set_quorum(&f.store, 2u, &adm, admins, FZN_REVOCATION_ADMINS_MAX) == FZN_CHAIN_OK,
+	      "an admin table of the most there may be was refused");
 	CHECK(fzn_revocation_store_sound(&f.store), "a store with a quorum is not sound");
+}
+
+/* FORTY ADMINS, sec 2163, each of whom votes: 39 of a quorum of 40 take nothing out
+ * and the fortieth's does. At 32 rows the thirty-third was refused, and what it
+ * and those after it revoked did not count. */
+static void test_admins_past_thirty_two(void)
+{
+	enum { MANY = 40 };
+	static fzn_revocation_admin_t admins[MANY];
+	static fzn_revocation_t entries[MANY];
+	static uint8_t bytes[MANY][FZN_HOP_LEN];
+	struct fixture f;
+	uint8_t revoked[FZN_CHAIN_MAX_HOPS], last[FZN_PUBKEY_LEN];
+	fzn_chain_hop_t hop;
+	fzn_cap_id_t cap, adm;
+	size_t i, taken = 0;
+
+	capability_id(&cap, 0xc0);
+	capability_id(&adm, 0xad);
+	fixture_init(&f);
+	(void)fzn_revocation_store_init(&f.store, entries, MANY);
+	CHECK(fzn_revocation_store_set_quorum(&f.store, MANY, &adm, admins, MANY) == FZN_CHAIN_OK,
+	      "a table of forty admins was refused");
+	for (i = 0; i < MANY; i++) {
+		mint_hop(&f, bytes[i], &hop, 0, (uint8_t)(20u + i), &adm, 1000, FZN_NO_EXPIRY, 0);
+		if (i == MANY - 1u) {
+			judge(&f, &cap, revoked);
+			CHECK(!revoked[1], "39 votes of 40 took the device out");
+		}
+		taken += cast(&f, (uint8_t)(20u + i), &cap, 2, &hop, 0u, NULL, NULL) == FZN_CHAIN_OK;
+	}
+	CHECK(taken == MANY, "%zu of 40 admins' votes were taken", taken);
+	judge(&f, &cap, revoked);
+	CHECK(revoked[1], "the fortieth admin's vote did not count");
+	key(last, 20u + MANY - 1u);
+	CHECK(fzn_revocation_admin_stands(&f.store, last), "the fortieth admin does not stand");
 }
 
 /* K OF N, AND THE LATCH. At quorum 2 one entitled revocation does nothing,
@@ -4806,6 +4842,7 @@ int main(void)
 	test_a_revoked_keys_acts_stand_to_the_cut();
 	test_a_roots_undo_overrides_a_member_at_k_1();
 	test_a_quorum_is_one_or_more();
+	test_admins_past_thirty_two();
 	test_k_of_n_revokes_and_latches();
 	test_an_admin_is_named_by_its_chain();
 	test_admins_that_revoke_each_other_both_fall();

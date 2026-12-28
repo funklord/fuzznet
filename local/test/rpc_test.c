@@ -7610,6 +7610,184 @@ static void test_staged_in_binary(void)
 	}
 }
 
+/* LISTS PAST WHAT THE CLIENT ONCE KEPT OF THEM, sec 2163: a node with a checklist
+ * of three hundred items, a group with forty sharers of whom the last alone shared
+ * something, and a visitor granted seventy subjects. */
+#define MANY_ITEMS 300u
+#define MANY_SHARERS 40u
+#define MANY_SUBJECTS 70u
+struct many {
+	uint8_t text[MANY_ITEMS * 12u];
+	size_t text_len, ticks, others, sharers_asked, sets;
+	unsigned ticked;
+};
+
+static size_t many_put(uint8_t *reply, size_t at, const uint8_t *msg, size_t len)
+{
+	reply[at] = (uint8_t)(len >> 8);
+	reply[at + 1u] = (uint8_t)len;
+	memcpy(reply + at + 2u, msg, len);
+	return at + 2u + len;
+}
+
+static int many_answer(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap, size_t *reply_len)
+{
+	struct many *t = ctx;
+	uint8_t row[1300], m[1400], key[32], parent[32];
+	uint32_t row_len = 0, n = 0;
+	fzn_status_t code = FZN_STATUS_OK;
+	size_t at = 0, i;
+
+	(void)reply_cap;
+	memset(parent, 0, sizeof(parent));
+	memset(key, 0, sizeof(key));
+	if (msg[0] == FZN_CMD_NOTES && msg[1] == 0x86) { /* the note whole */
+		if (fzn_notes_local_note_fields_build(row, sizeof(row), 2u, 1u, 1000u, 2000u, parent, 0u, (uint32_t)t->text_len, 1u,
+		                                      0u, 0u, (const uint8_t *)"packing", 7, NULL, 0, NULL, 0, NO_VERSION, 0u, 1u,
+		                                      &row_len)
+		            == SITU_OK
+		    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n) == SITU_OK)
+			at = many_put(reply, at, m, n);
+		for (i = 0; i < t->text_len; i += 1000u) {
+			const uint32_t take = (uint32_t)(t->text_len - i < 1000u ? t->text_len - i : 1000u);
+
+			if (fzn_notes_local_note_text_build(row, sizeof(row), (uint32_t)i, t->text + i, take, &row_len) == SITU_OK
+			    && fzn_notes_local_message_build_note_text(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+			               == SITU_OK)
+				at = many_put(reply, at, m, n);
+		}
+	} else if (msg[0] == FZN_CMD_NOTES && msg[1] == 0x8c && msg[34] == 2u) { /* an item ticked */
+		t->ticks++;
+		t->ticked = (unsigned)msg[35] << 8 | msg[36];
+	} else if (msg[0] == FZN_CMD_NOTES && msg[1] == 0xab) { /* the group's sharers */
+		for (i = 0; i < MANY_SHARERS; i++) {
+			key[0] = (uint8_t)(i + 1u);
+			if (fzn_notes_local_sharer_row_build(row, sizeof(row), key, 1u, (const uint8_t *)"team", 4u, &row_len) == SITU_OK
+			    && fzn_notes_local_message_build_sharer_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
+			               == SITU_OK)
+				at = many_put(reply, at, m, n);
+		}
+	} else if (msg[0] == FZN_CMD_NOTES && msg[1] == 0x80) { /* one sharer's tree */
+		t->sharers_asked++;
+		if (msg[2] != MANY_SHARERS)
+			code = FZN_STATUS_ERROR;
+		else if (fzn_notes_local_note_row_build(row, sizeof(row), key, 1u, 0u, 0u, 0u, (const uint8_t *)"last", 4, NULL, 0, 0,
+		                                        1, &row_len)
+		                 == SITU_OK
+		         && fzn_notes_local_message_build_note_row(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n) == SITU_OK)
+			at = many_put(reply, at, m, n);
+	} else if (msg[0] == FZN_CMD_LOGINS && msg[1] == FZN_LOGINS_LOCAL_OP_SUBJECTS_OF) {
+		for (i = 0; i < MANY_SUBJECTS; i++) {
+			char name[16];
+			const int name_len = snprintf(name, sizeof(name), "program%zu", i);
+
+			if (fzn_logins_local_subject_row_build(row, sizeof(row), (const uint8_t *)name, (uint32_t)name_len, &row_len)
+			            == SITU_OK
+			    && fzn_logins_local_message_build_subject_row(m, sizeof(m), (uint8_t)FZN_CMD_LOGINS, row, row_len, &n)
+			               == SITU_OK)
+				at = many_put(reply, at, m, n);
+		}
+	} else if (msg[0] == FZN_CMD_LOGINS && msg[1] == FZN_LOGINS_LOCAL_OP_DOOR_VALUE_SET) {
+		t->sets++;
+	} else if (msg[0] == FZN_CMD_LOGINS) { /* what a subject's setting holds */
+		if (fzn_logins_local_door_value_row_build(row, sizeof(row), 1u, (const uint8_t *)"login:ann=rwx", 13u, &row_len)
+		            == SITU_OK
+		    && fzn_logins_local_message_build_door_value_row(m, sizeof(m), (uint8_t)FZN_CMD_LOGINS, row, row_len, &n)
+		               == SITU_OK)
+			at = many_put(reply, at, m, n);
+	} else {
+		t->others++;
+	}
+	at = many_put(reply, at, m, fzn_status_write(m, sizeof(m), code, code == FZN_STATUS_OK ? NULL : "no such note"));
+	(void)len;
+	*reply_len = at;
+	return FZN_RPC_OK;
+}
+
+/* A NODE READING NO NOTES IN BINARY, with a checklist of 300 items of 900 bytes, an item
+ * a page: past the 256 KiB a note's text holds. */
+static int wide_answer(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply, size_t cap,
+                       size_t *reply_len)
+{
+	size_t *changes = ctx, from = 0;
+	char word[128];
+	const char *items;
+
+	(void)snprintf(word, sizeof(word), "%.*s", (int)arg_len, arg);
+	items = strstr(word, " items ");
+	if (items)
+		from = (size_t)strtoul(items + 7, NULL, 10);
+	if (strcmp(verb, "get") != 0) {
+		(*changes)++;
+		*reply_len = (size_t)snprintf((char *)reply, cap, "ok");
+	} else if (items) {
+		*reply_len = (size_t)snprintf((char *)reply, cap, "ok 300 %zu 0,%0900u", from, 7u);
+	} else {
+		*reply_len = (size_t)snprintf((char *)reply, cap, "ok 2 0 0");
+	}
+	return FZN_RPC_OK;
+}
+
+static void test_lists_past_the_old_bounds(void)
+{
+	static struct many t;
+	static fzn_rpc_notes_show_resp_t out;
+	static char want[sizeof(t.text) + 16u];
+	uint8_t id[32];
+	int held = 0;
+
+	memset(id, 0x5a, sizeof(id));
+	for (size_t i = 0; i < MANY_ITEMS; i++) {
+		char words[12];
+		const int n = snprintf(words, sizeof(words), "item %zu", i);
+
+		t.text[t.text_len++] = 0;
+		t.text[t.text_len++] = 0;
+		t.text[t.text_len++] = (uint8_t)n;
+		memcpy(t.text + t.text_len, words, (size_t)n);
+		t.text_len += (size_t)n;
+	}
+	fzn_rpc_init(&c);
+	c.binary_answer = many_answer;
+	c.binary_ctx = &t;
+	CHECK(fzn_rpc_notes_show(&c, id, NULL, 0, &out) == FZN_RPC_OK && out.text_len == t.text_len
+	              && !memcmp(out.text, t.text, t.text_len),
+	      "a checklist of 300 items was not shown whole");
+
+	/* THE 251st TICKED, in the whole text as a view gives it back: one change, and
+	 * neither end of the list touched. */
+	memcpy(want, t.text, t.text_len);
+	{
+		size_t at = 0;
+
+		for (size_t i = 0; i < 250u; i++)
+			at += 3u + (uint8_t)want[at + 2u];
+		want[at] = 1;
+	}
+	CHECK(fzn_rpc_notes_edit(&c, id, FZN_RPC_NOTES_EDIT_TEXT, NULL, 0u, want, t.text_len) == FZN_RPC_OK && t.ticks == 1u
+	              && t.ticked == 250u && t.others == 0u,
+	      "ticking item 250 of 300 was not that one change alone");
+
+	CHECK(fzn_rpc_group_notebook_held(&c, "team", 4u, &held) == FZN_RPC_OK && held && t.sharers_asked == MANY_SHARERS,
+	      "what the last of 40 sharers shared is in no notebook");
+
+	CHECK(fzn_rpc_visitor_narrow(&c, "login:ann", FZN_RPC_LET_NOTHING) == FZN_RPC_OK && t.sets == MANY_SUBJECTS,
+	      "a visitor granted 70 subjects had only some of them taken back");
+
+	/* ONE PAST WHAT A NOTE'S TEXT HOLDS is not written back from its shown part,
+	 * which would take out what was never shown. */
+	{
+		size_t changes = 0;
+
+		fzn_rpc_init(&c);
+		c.answer = wide_answer;
+		c.answer_ctx = &changes;
+		CHECK(fzn_rpc_notes_edit(&c, id, FZN_RPC_NOTES_EDIT_TEXT, NULL, 0u, want, t.text_len) != FZN_RPC_OK
+		              && strstr(c.error, "one at a time") && !changes,
+		      "a checklist shown cut was written back as if whole");
+	}
+}
+
 /* A NAMED FILE KEPT, for the machines' test of sec 2019. */
 struct named_kept {
 	fzn_rpc_named_t one[2];
@@ -8979,6 +9157,7 @@ int main(void)
 	test_notes_stamp_in_binary();
 	test_shares_in_binary();
 	test_note_open_in_binary();
+	test_lists_past_the_old_bounds();
 	test_older_note_calls_in_binary();
 	test_identity_calls_in_binary();
 	test_settings_schema_in_binary();

@@ -16,6 +16,8 @@ pulling from A.
        let go -- and A's copy untouched
     e  streamed again and then asked for plainly, it is kept: a plain fetch
        is a host asking to keep a copy
+    e2 three hundred copies streamed, the photograph last (sec 2163): B, started
+       again, still lets it go once idle, where 256 were remembered
     f  the tune, of a class B keeps, removed by hand is not fetched back
        (sec 1476), across rounds and restarts; asked for plainly, it is
     g  a second tune and its lyrics A never linked (sec 1478): B keeping
@@ -200,8 +202,29 @@ def main(argv):
 				raise failed("e: a copy asked for after its stream was let go")
 			print("livecheck: e: streamed and then asked for plainly, the photograph is kept")
 
+			# e2: AS MANY AS WERE STREAMED, sec 2163.
+			started.pop("b").stop()
+			with open(os.path.join(dirs["b"], "streamed"), "w") as fh:
+				for i in range(299):
+					fh.write("%064x 1000\n" % (0xe2 << 240 | i))
+				fh.write(photo + " 1000\n")
+			turn("b", "b-e2")
+			until(lambda: not ask(socks["b"], "get file " + photo).startswith("ok "), "e2")
+			print("livecheck: e2: the last of 300 streamed copies was let go once idle")
+
 			# f: let go by hand, not fetched back until asked for.
 			expect(socks["b"], "f", "remove file " + tune, "ok")
+			# AND THE LAST OF 5000 LET GO, sec 2163, where 4096 were remembered.
+			started.pop("b").stop()
+			unkept = os.path.join(dirs["b"], "unkept")
+			with open(unkept) as fh:
+				last = fh.read()
+			if tune not in last:
+				raise failed("f: a tune let go by hand was not written down")
+			with open(unkept, "w") as fh:
+				for i in range(5000):
+					fh.write("%064x\n" % (0xf1 << 240 | i))
+				fh.write(last)
 			for rnd in range(2):
 				for who in ("a", "b"):
 					turn(who, "%s-f%d" % (who, rnd))

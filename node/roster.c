@@ -409,21 +409,17 @@ fzn_roster_state_t fzn_node_roster_standing(const fzn_node_roster_t *nr,
 	return best;
 }
 
-size_t fzn_node_roster_subjects(const fzn_node_roster_t *nr, uint8_t (*out)[FZN_PUBKEY_LEN],
-                                size_t cap)
+size_t fzn_node_roster_walk(const fzn_node_roster_t *nr, size_t at, size_t most,
+                            void (*each)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN]),
+                            void *ctx)
 {
-	size_t i, j, n = 0;
+	size_t n;
 
-	if (!nr || !out)
+	if (!nr || !each || at >= nr->roster.used)
 		return 0;
-	for (i = 0; i < nr->roster.used && n < cap; i++) {
-		for (j = 0; j < n; j++)
-			if (memcmp(out[j], nr->roster.entries[i].subject, FZN_PUBKEY_LEN) == 0)
-				break;
-		if (j == n)
-			memcpy(out[n++], nr->roster.entries[i].subject, FZN_PUBKEY_LEN);
-	}
-	return n;
+	for (n = 0; n < most && at < nr->roster.used; n++, at++)
+		each(ctx, nr->roster.entries[at].subject);
+	return at < nr->roster.used ? at : 0u;
 }
 
 fzn_node_roster_err_t fzn_node_roster_name_arrivals(const fzn_node_roster_t *nr,

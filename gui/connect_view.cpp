@@ -35,8 +35,6 @@ static const char ANOTHER[] = "another";
 static const char AGAIN[] = "again:";
 #define LOOK_EVERY_MS 250
 #define LOOKS_MAX 60
-#define VISITS_MAX 64
-#define BEFORE_MAX 256
 /* What the node keeps of a name, in bytes. */
 #define NAME_BYTES 64
 
@@ -261,14 +259,14 @@ void fzn_connect_view::refresh()
 		/* AND EACH LOGGED IN AT, sec 1835, by where it is: its owner's name for
 		 * it is not this user's to know. A node before visits lists none. */
 		{
-			std::vector<fzn_rpc_visit_t> visits(VISITS_MAX);
-			size_t n = 0;
+			std::vector<fzn_rpc_visit_t> visits;
 
-			if (fzn_rpc_visits(&m_target->here.c, visits.data(), visits.size(), &n) != FZN_RPC_OK)
-				n = 0;
+			(void)fzn_gui_every(visits, [this](fzn_rpc_visit_t *rows, size_t room, size_t *n) {
+				return fzn_rpc_visits(&m_target->here.c, rows, room, n);
+			});
 			m_visited.clear();
 			list_before();
-			for (size_t i = 0; i < n; i++) {
+			for (size_t i = 0; i < visits.size(); i++) {
 				if (visits[i].state != FZN_RPC_VISIT_IN)
 					continue;
 				m_visited.append(QString::fromLatin1(visits[i].host));
@@ -491,16 +489,16 @@ bool fzn_connect_view::logging_in() const { return !m_entering.isEmpty(); }
 
 void fzn_connect_view::look_in()
 {
-	std::vector<fzn_rpc_visit_t> visits(VISITS_MAX);
+	std::vector<fzn_rpc_visit_t> visits;
 	const fzn_rpc_visit_t *mine = nullptr;
-	size_t n = 0;
 	bool asking = false;
 
 	if (!logging_in())
 		return;
-	if (fzn_rpc_visits(&m_target->here.c, visits.data(), visits.size(), &n) != FZN_RPC_OK)
-		n = 0;
-	for (size_t i = 0; i < n; i++)
+	(void)fzn_gui_every(visits, [this](fzn_rpc_visit_t *rows, size_t room, size_t *n) {
+		return fzn_rpc_visits(&m_target->here.c, rows, room, n);
+	});
+	for (size_t i = 0; i < visits.size(); i++)
 		if (m_entering == QLatin1String(visits[i].host)) {
 			asking = asking || visits[i].state == FZN_RPC_VISIT_ASKING;
 			/* THE NEWEST: one may be in there already by another name. */
@@ -584,13 +582,13 @@ void fzn_connect_view::look_in()
  * lists none. */
 void fzn_connect_view::list_before()
 {
-	std::vector<fzn_rpc_visited_t> rows(BEFORE_MAX);
-	size_t n = 0;
+	std::vector<fzn_rpc_visited_t> rows;
 
 	m_before.clear();
-	if (fzn_rpc_visited(&m_target->here.c, rows.data(), rows.size(), &n) != FZN_RPC_OK)
+	if (fzn_gui_every(rows, [this](fzn_rpc_visited_t *at, size_t room, size_t *n) {
+		    return fzn_rpc_visited(&m_target->here.c, at, room, n);
+	    }) != FZN_RPC_OK)
 		return;
-	rows.resize(n);
 	std::stable_sort(rows.begin(), rows.end(),
 	                 [](const fzn_rpc_visited_t &a, const fzn_rpc_visited_t &b) { return a.at_s > b.at_s; });
 	for (const fzn_rpc_visited_t &r : rows)

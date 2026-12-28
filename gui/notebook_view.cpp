@@ -1744,8 +1744,8 @@ void fzn_notebook_view::on_event(const QString &subject, const QString &name)
 
 void fzn_notebook_view::show_parts(bool mail)
 {
-	static fzn_rpc_mail_part_t parts[64];
-	size_t count = 0, total = 0;
+	std::vector<fzn_rpc_mail_part_t> parts;
+	size_t total = 0;
 	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
 
 	if (!mail || idb.size() != 32) {
@@ -1759,14 +1759,15 @@ void fzn_notebook_view::show_parts(bool mail)
 	m_parts->clear();
 	m_part_names.clear();
 	m_part_types.clear();
-	if (fzn_rpc_note_parts(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), parts,
-	                       sizeof(parts) / sizeof(parts[0]), &count, &total)
-	            != FZN_RPC_OK
-	    || !count) {
+	if (fzn_gui_every(parts, [this, &idb, &total](fzn_rpc_mail_part_t *rows, size_t room, size_t *n) {
+		    return fzn_rpc_note_parts(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), rows, room, n,
+		                              &total);
+	    }) != FZN_RPC_OK
+	    || parts.empty()) {
 		m_parts_bar->hide();
 		return;
 	}
-	for (size_t i = 0; i < count; i++) {
+	for (size_t i = 0; i < parts.size(); i++) {
 		const QString name = QString::fromUtf8(parts[i].name, (int)parts[i].name_len);
 
 		m_part_names << name;

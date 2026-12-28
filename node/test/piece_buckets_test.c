@@ -856,6 +856,62 @@ static void test_shape_refused(void)
 	}
 }
 
+/* EVERY FOSSIL IN ITS TURN, sec 2163: seven cut, three a turn, and one let go and
+ * one cut between two turns; each there throughout is given in every pass. */
+static void cut_named(const char *dir, uint8_t first, int make)
+{
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	char path[700];
+	size_t i;
+	int n = snprintf(path, sizeof(path), "%s/", dir);
+
+	memset(id, 0, sizeof(id));
+	id[0] = first;
+	for (i = 0; i < sizeof(id); i++, n += 2)
+		snprintf(path + n, 3u, "%02x", id[i]);
+	snprintf(path + n, 5u, ".cut");
+	if (make) {
+		FILE *f = fopen(path, "w");
+
+		if (f)
+			(void)fclose(f);
+	} else {
+		(void)remove(path);
+	}
+}
+
+static void test_cuts_in_turns(void)
+{
+	static const uint8_t WANT[4][3] = { { 1, 2, 3 }, { 5, 6, 7 }, { 9, 1, 2 }, { 3, 5, 6 } };
+	uint8_t ids[8][FZN_BUCKETS_ID_LEN], last[FZN_BUCKETS_ID_LEN];
+	char dir[128];
+	fzn_piece_buckets_t pb;
+	size_t all = 0, turn, i, n;
+
+	snprintf(dir, sizeof(dir), "%s/cuts", top);
+	memset(&pb, 0, sizeof(pb));
+	snprintf(pb.dir, sizeof(pb.dir), "%s", dir);
+	memset(last, 0, sizeof(last));
+	CHECK(mkdir(dir, 0700) == 0, "fixture: no directory of cuts");
+	for (i = 1; i <= 7u; i++)
+		cut_named(dir, (uint8_t)i, 1);
+	for (turn = 0; turn < 4u; turn++) {
+		if (turn == 1u) {
+			cut_named(dir, 4u, 0);
+			cut_named(dir, 9u, 1);
+		}
+		n = fzn_piece_buckets_cuts(&pb, last, ids, 3u, &all);
+		CHECK(n == 3u && all == 7u && ids[0][0] == WANT[turn][0] && ids[1][0] == WANT[turn][1] && ids[2][0] == WANT[turn][2],
+		      "a turn of three did not give the three that follow the last");
+		memcpy(last, ids[2], sizeof(last));
+	}
+	n = fzn_piece_buckets_cuts(&pb, last, ids, 8u, &all);
+	CHECK(n == 7u && ids[0][0] == 7u && ids[6][0] == 6u, "more asked than there are did not give each once");
+	for (i = 1; i <= 9u; i++)
+		cut_named(dir, (uint8_t)i, 0);
+	CHECK(rmdir(dir) == 0, "the directory of cuts is not empty");
+}
+
 int main(void)
 {
 	size_t i;
@@ -886,6 +942,7 @@ int main(void)
 	test_released();
 	test_cut_refused();
 	test_shape_refused();
+	test_cuts_in_turns();
 
 	fzn_piece_buckets_close(&pb_a);
 	fzn_piece_buckets_close(&pb_b);

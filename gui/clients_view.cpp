@@ -20,7 +20,6 @@ extern "C" {
 
 #include <string.h>
 
-#define CLIENTS_MAX 32
 /* A list beside a program is a few lines: one far past that is no list. */
 #define LIST_FILE_MAX 4096
 
@@ -125,16 +124,15 @@ fzn_clients_view::~fzn_clients_view() { delete m_rpc; }
 
 bool fzn_clients_view::refresh()
 {
-	fzn_rpc_client_t rows[CLIENTS_MAX];
-	size_t n = 0;
+	std::vector<fzn_rpc_client_t> rows;
 
-	if (fzn_rpc_client_list(&m_rpc->c, rows, CLIENTS_MAX, &n) != FZN_RPC_OK)
+	if (fzn_gui_every(rows, [this](fzn_rpc_client_t *at, size_t room, size_t *n) {
+		    return fzn_rpc_client_list(&m_rpc->c, at, room, n);
+	    }) != FZN_RPC_OK)
 		return m_rpc->c.answered;
-	if (n > CLIENTS_MAX)
-		n = CLIENTS_MAX;
 	m_apps->clear();
 	m_keys.clear();
-	for (size_t i = 0; i < n; i++) {
+	for (size_t i = 0; i < rows.size(); i++) {
 		fzn_client_list_t l;
 		if (fzn_client_list_read(rows[i].list, strlen(rows[i].list), &l))
 			continue;

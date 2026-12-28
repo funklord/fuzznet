@@ -78,6 +78,9 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
+	# THE ROSTER SWEPT ONE A TURN, sec 2163: a4's removed contact is past the first
+	# turn, as she is past 256 on a large estate. Only a faults build reads it.
+	os.environ["FZN_TUNE_GONE_A_TURN"] = "1"
 	base = free_slot(32000, 4, 150, 4)
 	port = {"a": str(base), "b": str(base + 1), "c": str(base + 2), "b2": str(base + 3)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \

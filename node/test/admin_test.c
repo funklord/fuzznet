@@ -409,6 +409,46 @@ static fzn_roster_entry_t roster_wide[128];
 static fzn_roster_writer_t roster_wide_writers[16];
 static size_t roster_asked;
 
+/* THE ROSTER WALKED A STRETCH AT A TIME, sec 2163: past the 256 a list of its
+ * subjects once held, every one told once, whatever the stretch. */
+struct walked {
+	unsigned char told[700];
+	size_t n;
+};
+
+static void walked_one(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	struct walked *w = ctx;
+
+	w->told[(size_t)subject[0] << 8 | subject[1]]++;
+	w->n++;
+}
+
+static void test_roster_walked_whole(void)
+{
+	static fzn_node_roster_t ro;
+	static fzn_roster_entry_t entries[700];
+	static struct walked w;
+	size_t i, at = 0, turns = 0, once = 0;
+
+	for (i = 0; i < 700u; i++) {
+		entries[i].subject[0] = (uint8_t)(i >> 8);
+		entries[i].subject[1] = (uint8_t)i;
+	}
+	ro.roster.entries = entries;
+	ro.roster.used = 700u;
+	do {
+		at = fzn_node_roster_walk(&ro, at, 256u, walked_one, &w);
+		turns++;
+	} while (at && turns < 10u);
+	for (i = 0; i < 700u; i++)
+		once += w.told[i] == 1u;
+	CHECK(turns == 3u && w.n == 700u && once == 700u,
+	      "700 subjects were not each told once in three turns of 256");
+	CHECK(fzn_node_roster_walk(&ro, 700u, 256u, walked_one, &w) == 0u && w.n == 700u,
+	      "a place past the last told one more");
+}
+
 static int roster_stub(void *ctx, fzn_node_roster_t *nr)
 {
 	size_t entries = 0, writers = 0;
@@ -913,6 +953,7 @@ int main(void)
 	const uint8_t *detail = NULL;
 	size_t reply_len = 0, detail_len = 0, card_len = 0;
 
+	test_roster_walked_whole();
 	fzn_hash_monocypher_init(&hash_ops);
 	fzn_agree_monocypher_init(&agree_ops);
 	fzn_random_system_init(&rng_ops);

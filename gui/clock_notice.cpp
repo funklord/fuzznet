@@ -317,13 +317,15 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 		delete roots;
 	}
 	{
-		fzn_rpc_version_row_t ages[16];
+		/* EVERY ONE, sec 2163: the notice says how many more there are. */
+		std::vector<fzn_rpc_version_row_t> ages;
 		unsigned speaks = 0;
-		size_t n = 0;
-		if (fzn_rpc_version_list(&rpc.c, &speaks, ages, 16u, &n) == FZN_RPC_OK && n) {
-			if (n > 16u)
-				n = 16u;
-			const QString said = fzn_version_notice_text(speaks, ages, n, names);
+		(void)fzn_gui_every(ages, [&rpc, &speaks](fzn_rpc_version_row_t *rows, size_t room, size_t *count) {
+			return fzn_rpc_version_list(&rpc.c, &speaks, rows, room, count);
+		});
+		const size_t n = ages.size();
+		if (n) {
+			const QString said = fzn_version_notice_text(speaks, ages.data(), n, names);
 			*which |= (unsigned)FZN_NOTICE_VERSION;
 			*text = text->isEmpty() ? said : said + QLatin1Char('\n') + *text;
 			QStringList parts;
