@@ -108712,6 +108712,11 @@ A client asks in binary (op 180). `fuzznet message-delete --to WHO --id HEX`. In
 "Delete for me" on a line's menu, any line of either side's: asked under the log, saying who keeps
 theirs, and done by Delete.
 
+**A conversation open on another device's screen** follows: it reads its newest page again as it is
+told that the conversation changed, a contact's as a group's, and the older pages held once it has
+been quiet for a second and a half. A reply being written to a line that went is a line of its own
+again, its words kept, and says so; who has read it (sec 2157) closes.
+
 *Rejected:* a hash of the line's words -- guessable for a short line; a mark on the line's own
 record -- records are signed; a deletion kept for ever in the configuration (sec 535) -- it
 outlives what it names; erasing at once on every device -- one stolen device could then empty all;
@@ -108914,7 +108919,9 @@ where one day ends. And a line that was found (sec 2143) had to be read whole fo
   they are marked read when the end is reached, not before: *30 new line(s) below* is there to tap.
   It looks five pages back, a thousand lines, and beyond that opens at the oldest it has. It stays
   while the conversation is open, a turned phone included, until this user answers. Lines that come
-  while the window is not looked at begin a new one.
+  while the window is not looked at begin a new one. Lines deleted, cleared or gone after their
+  time meanwhile (secs 2158 to 2160) are counted no more, here and in *new line(s) below*; the rule
+  goes to the next that is unread, and goes away with the last.
 - **The day** over the first line of each: "Today", "Yesterday", the weekday for a week, then the
   date, with its year where that is another. `gui/day_words.h`.
 - **The word that was looked for** is marked in each line of the list of what was found, and in the

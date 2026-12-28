@@ -872,6 +872,13 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_text->setPlaceholderText(tr("Write a line"));
 	m_text->setAccessibleName(tr("A line to send"));
 	m_send = new QPushButton(tr("Send"), this);
+	m_older_again = new QTimer(this);
+	m_older_again->setSingleShot(true);
+	m_older_again->setInterval(1500);
+	connect(m_older_again, &QTimer::timeout, [this]() {
+		m_all_again = true;
+		(void)refresh();
+	});
 	m_older = new QPushButton(tr("Older lines"), this);
 	m_send_file = new QPushButton(tr("Send a file"), this);
 	m_send_file->setAccessibleName(tr("Send a file"));
@@ -1436,6 +1443,80 @@ void fzn_conversation_view::find_unread(bool marking)
 	}
 }
 
+/* THE LINES LET GO SINCE THE LAST FILL, deleted, cleared or faded here or on
+ * another device (secs 2158 to 2160): `before` those held until now, newest
+ * first. What was said of one goes with it: a reply being written to it, who has
+ * read it, the way to it as one that names this user; and where the unread
+ * begin, how far this user has read and the count below are of the lines left. */
+void fzn_conversation_view::go_without(const QVector<fzn_rpc_group_line_t> &before)
+{
+	QSet<QByteArray> now, gone;
+	int till = m_held->more ? 0 : before.size(), top = 0, unread = -1, below = 0, went = 0;
+
+	for (const fzn_rpc_group_line_t &h : m_held->lines)
+		now.insert(id_of(&h.line));
+	/* ONE OLDER THAN WHAT IS HELD NOW is not known to be gone. */
+	for (int i = 0; m_held->more && !m_held->lines.isEmpty() && i < before.size(); i++)
+		if (id_of(&before[i].line) == id_of(&m_held->lines.last().line))
+			till = i;
+	for (int i = 0; i < till; i++)
+		if (!now.contains(id_of(&before[i].line)))
+			gone.insert(id_of(&before[i].line));
+	if (gone.isEmpty())
+		return;
+	for (int i = 0; i < before.size(); i++) {
+		const QByteArray id = id_of(&before[i].line);
+
+		if (id == m_held->top)
+			top = i;
+		if (id == m_held->unread)
+			unread = i;
+		if (to_read(&before[i].line) && below < m_unseen) {
+			below++;
+			went += gone.contains(id);
+		}
+	}
+	m_unseen -= went;
+	if (unread >= 0) {
+		m_held->unread.clear();
+		for (int i = unread; i >= top; i--) {
+			const QByteArray id = id_of(&before[i].line);
+
+			if (!to_read(&before[i].line))
+				continue;
+			if (gone.contains(id))
+				m_held->unread_n--;
+			else if (m_held->unread.isEmpty())
+				m_held->unread = id;
+		}
+		if (m_held->unread.isEmpty())
+			m_held->unread_n = 0;
+	}
+	/* A PLACE AT ONE THAT WENT is at the next older that is left; where none is,
+	 * all that is held came after it. */
+	for (QByteArray *at : { &m_held->top, &m_held->read_to }) {
+		int i = 0;
+
+		while (i < before.size() && id_of(&before[i].line) != *at)
+			i++;
+		while (i < before.size() && gone.contains(id_of(&before[i].line)))
+			i++;
+		if (i < before.size())
+			*at = id_of(&before[i].line);
+	}
+	for (int i = m_naming.size(); i-- > 0;)
+		if (gone.contains(m_naming[i]) || (!m_held->more && !now.contains(m_naming[i])))
+			m_naming.removeAt(i);
+	if (gone.contains(m_people_of))
+		m_line_people->close_it();
+	if (gone.contains(m_reply_to) || gone.contains(m_edit_of)) {
+		const bool edited = gone.contains(m_edit_of);
+
+		reply_to(QByteArray());
+		m_notice->say(edited ? tr("The line you were changing is deleted.") : tr("The line you were answering is deleted."));
+	}
+}
+
 int fzn_conversation_view::unread_row() const
 {
 	for (int i = m_lines->count(); !m_held->unread.isEmpty() && i-- > 0;)
@@ -1963,14 +2044,18 @@ void fzn_conversation_view::set_watch_ms(int ms)
 
 void fzn_conversation_view::message_event(const QString &name)
 {
-	/* THE OPEN GROUP NAMED, sec 2046: a member's reading moves no line and no
-	 * line's state -- the newest line's mark stands while "(read by N)" on an
-	 * older one of this user's moved -- so its lines are read again, where a
-	 * look at the newest found nothing changed. */
-	if (isVisible() && m_contact.startsWith(QLatin1Char('@'))) {
+	/* THE OPEN CONVERSATION NAMED, sec 2046: a member's reading moves no line and
+	 * no line's state -- the newest line's mark stands while "(read by N)" on an
+	 * older one of this user's moved -- nor does a line let go or faded further
+	 * back, a contact's as a group's (sec 2158). So its lines are read again,
+	 * where a look at the newest found nothing changed; and the older pages held,
+	 * once it has been quiet a while. */
+	if (isVisible() && !m_contact.isEmpty()) {
 		const QByteArray key = typing_key();
 
 		if (!key.isEmpty() && name == QString::fromLatin1(key.toHex())) {
+			if (m_held->lines.size() > (int)LINES_PAGE)
+				m_older_again->start();
 			(void)refresh();
 			return;
 		}
@@ -2393,6 +2478,7 @@ bool fzn_conversation_view::fill_lines()
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	fzn_rpc_lines_place_t place;
 	QVector<fzn_rpc_group_line_t> page;
+	const QVector<fzn_rpc_group_line_t> before = m_held->of == m_contact ? m_held->lines : QVector<fzn_rpc_group_line_t>();
 	int more = 0;
 
 	/* THE NEWEST PAGE ALONE, sec 2006. */
@@ -2404,6 +2490,17 @@ bool fzn_conversation_view::fill_lines()
 	         && (memset(&place, 0, sizeof place), ask_page(&place, &page, &more)))) {
 		m_notice->say(failed_words(m_rpc), true);
 		return m_rpc->c.answered;
+	}
+	/* AND THE OLDER HELD, where a line among them may have been let go. */
+	if (m_all_again) {
+		m_all_again = false;
+		while (more && !page.isEmpty() && page.size() < before.size()) {
+			QVector<fzn_rpc_group_line_t> older;
+
+			if (!ask_page(&place, &older, &more))
+				break;
+			page += older;
+		}
 	}
 	/* WHAT IS HELD OF OLDER PAGES KEPT, from the newest page's oldest line
 	 * down: lines change near the end -- arrive, are delivered, read --
@@ -2427,6 +2524,7 @@ bool fzn_conversation_view::fill_lines()
 		m_held->place = place;
 		m_held->more = more != 0;
 	}
+	go_without(before);
 	/* BACK TO THE FIRST UNREAD, sec 2154, a few pages at the most: past them
 	 * the end is shown, and the count says how many there are. */
 	find_unread(mark);
@@ -2897,6 +2995,7 @@ bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 		m_notice->say(failed_words(m_rpc));
 		return false;
 	}
+	m_all_again = true;
 	refresh();
 	m_notice->say_briefly(tr("Deleted for you. Your other devices follow as they are heard from."));
 	return true;
@@ -3784,6 +3883,7 @@ bool fzn_conversation_view::show_people(int row, const QByteArray &id)
 	}
 	if (m_find->opened())
 		m_find->close_it();
+	m_people_of = id;
 	m_line_people->open(words.size() > 80 ? words.left(80) + QStringLiteral("...") : words, p,
 	                    [now](uint64_t at) { return when_words(now, at); });
 	fzn_rpc_line_people_release(&p);

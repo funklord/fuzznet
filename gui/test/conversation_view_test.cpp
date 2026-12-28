@@ -450,6 +450,8 @@ static size_t deb_node(const char *line, char *reply, size_t cap)
  * the `una_unread` newest unread until a line is marked read; those past
  * `una_said` came later, and the last of those this user's where `una_out`. */
 static unsigned una_n = 40, una_unread, una_step_s = 3u * 3600u, una_said = 40, una_out;
+/* THOSE LET GO, sec 2158, here or on another device: listed no more. */
+static QSet<unsigned> una_gone;
 
 static size_t una_node(const char *line, char *reply, size_t cap)
 {
@@ -462,12 +464,20 @@ static size_t una_node(const char *line, char *reply, size_t cap)
 		una_unread = 0;
 		return 0;
 	}
+	if (sscanf(line, "remove message una here in %x%n", &from, &used) == 1 && line[used] == '\0') {
+		una_gone.insert(from);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (sscanf(line, "list message una %u%n", &from, &used) != 1 || line[used] != '\0')
 		return 0;
-	const unsigned shown = from >= una_n ? 0u : (una_n - from < 50u ? una_n - from : 50u);
-	size_t at = (size_t)snprintf(reply, cap, "ok %u %u %d", from, shown, from + shown < una_n);
+	QVector<unsigned> left;
+	for (unsigned k = una_n; k > 0; k--)
+		if (!una_gone.contains(k))
+			left << k;
+	const unsigned n = (unsigned)left.size(), shown = from >= n ? 0u : (n - from < 50u ? n - from : 50u);
+	size_t at = (size_t)snprintf(reply, cap, "ok %u %u %d", from, shown, from + shown < n);
 	for (unsigned i = 0; i < shown && at < cap; i++) {
-		const unsigned k = una_n - from - i; /* 1 the oldest */
+		const unsigned k = left[(int)(from + i)]; /* 1 the oldest */
 		const unsigned long long when = (NOW - (unsigned long long)(una_said - (k > una_said ? una_said : k)) * una_step_s) * 1000ull + k;
 
 		at += (size_t)snprintf(reply + at, cap - at, " " BOB ",una,%032x,%s,read,%llu,%llu,1,una%%20line%%20%u", k,
@@ -854,6 +864,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        BOB ",@crew," ID2 ",out,read,1700005700000,1700005700000,1,who%%20comes "
 		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n",
 		                        91, 92, 93, 94);
+	/* AND WITH A LINE OF EACH LET GO. */
+	if (crew_on == 3 && !strcmp(line, "list message @crew 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",@crew," ID4 ",out,read,1700005800000,1700005800000,1,and%%20more "
+		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n");
+	if (crew_on == 4 && !strcmp(line, "list message @crew 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",@crew:anna," ID3 ",in,-,1700005800000,1700005800000,1,ask\n");
 	if (crew_on && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 4 0 " BOB ",@crew:anna," ID4 ",in,-,1700005900000,1700005900000,1,"
@@ -4171,6 +4188,81 @@ int main(int argc, char **argv)
 		      qPrintable(QStringLiteral("%1 days, the first %2").arg(over().size()).arg(u.over_line(0).join("|"))));
 		una_n = una_said = 40;
 		una_step_s = 3 * 3600;
+		/* LINES LET GO UNDER AN OPEN CONVERSATION, secs 2158 to 2160: where the
+		 * unread begin and how many are of those left, none where none is. */
+		una_unread = 30;
+		u.resize(320, 480);
+		(void)u.open("rot");
+		(void)u.open("una");
+		app.processEvents();
+		CHECK(u.below() == "30 new line(s) below", qPrintable("fixture: thirty below: " + u.below()));
+		una_gone = { 40, 39, 3 };
+		(void)u.refresh();
+		CHECK(u.below() == "28 new line(s) below" && over().filter("new").value(0).endsWith("28 new lines"),
+		      qPrintable("lines let go were still said to wait below: " + u.below() + over().join(" | ")));
+		una_gone.clear();
+		una_unread = 5;
+		u.resize(320, 480);
+		(void)u.open("rot");
+		(void)u.open("una");
+		CHECK(over().filter("new") == QStringList({ "36: 5 new lines" }), qPrintable("fixture: " + over().join(" | ")));
+		una_gone = { 36 };
+		(void)u.refresh();
+		CHECK(over().filter("new") == QStringList({ "36: 4 new lines" }), qPrintable("the first unread let go took the mark with it, or not itself: " + over().join(" | ")));
+		una_gone += { 38, 40, 12 };
+		(void)u.refresh();
+		CHECK(over().filter("new") == QStringList({ "35: 2 new lines" }), qPrintable("a line let go was counted as unread: " + over().join(" | ")));
+		/* A REPLY BEING WRITTEN to one, and the words typed stay. */
+		u.reply_to(QByteArray::fromHex("00000000000000000000000000000027"));
+		u.set_text("so it is");
+		CHECK(!u.replying().isEmpty(), "fixture: a reply to the 39th");
+		una_gone += 39;
+		(void)u.refresh();
+		CHECK(u.replying().isEmpty() && u.reply_bar().isEmpty() && u.text() == "so it is" && u.status().contains("is deleted"),
+		      "a line that is gone was still answered, or the words went with it");
+		u.set_text(QString());
+		una_gone += 37;
+		(void)u.refresh();
+		CHECK(over().filter("new").isEmpty(), "with every unread line let go, something was still marked new");
+		/* THE LINE READ LAST LET GO, and then one comes unseen: that alone is new. */
+		u.mark_read_when([]() { return false; });
+		una_gone += 35;
+		(void)u.refresh();
+		una_n = 41;
+		(void)u.refresh();
+		CHECK(over().filter("new").value(0).endsWith(": 1 new line"), qPrintable("lines read before were new again once the last of them was let go: " + over().join(" | ")));
+		/* CLEARED, and one after it. */
+		una_n = 42;
+		for (unsigned k = 1; k < 42; k++)
+			una_gone += k;
+		(void)u.refresh();
+		CHECK(u.lines().size() == 1 && over().filter("new").size() == 1 && over().filter("1 new line").size() == 1,
+		      qPrintable("after a clear the one new line was not marked as one: " + over().join(" | ")));
+		u.mark_read_when(nullptr);
+		una_gone.clear();
+		/* ONE FURTHER BACK THAN THE NEWEST PAGE, let go from its menu: gone from
+		 * what is shown. And one let go by another device, told as an event of a
+		 * contact whose newest line stands as it did. */
+		una_n = una_said = 900;
+		una_unread = 0;
+		una_step_s = 60;
+		people = { { "una", "c1" } };
+		(void)u.open("rot");
+		(void)u.open("una");
+		CHECK(u.show_older() && u.lines().size() == 400 && u.lines().value(9).endsWith("una line 510"), "fixture: two pages of una's");
+		CHECK(u.line_act(9, "Delete for me") && u.take_offer() && !u.lines().join('|').contains("una line 510"),
+		      "a line of an older page was still shown once deleted");
+		una_gone += 890;
+		u.message_event(QString::fromLatin1(key_at("c1")));
+		CHECK(!u.lines().join('|').contains("una line 890"), "a line another device let go stayed until a newer one came");
+		una_gone += 520;
+		u.message_event(QString::fromLatin1(key_at("c1")));
+		CHECK(pictures_until([&u]() { return !u.lines().join('|').contains("una line 520"); }),
+		      "a line of an older page that another device let go stayed");
+		people.clear();
+		una_gone.clear();
+		una_n = una_said = 40;
+		una_step_s = 3 * 3600;
 	}
 
 	/* THE WORDS FOUND, MARKED, sec 2154: as the search judges them. */
@@ -4397,6 +4489,15 @@ int main(int argc, char **argv)
 		n.hide();
 		crew_read = 0;
 		CHECK(n.open("@crew") && crew_read && n.named().startsWith("You were named in 2 line"), qPrintable("the crew's lines that name this user were not counted: " + n.named()));
+		/* THOSE THAT NAME THIS USER LET GO: no way to what is not there. */
+		const int asked_before = crew_asked;
+		crew_on = 4;
+		CHECK(n.refresh() && n.named().isEmpty(), qPrintable("a line let go was still said to name this user: " + n.named()));
+		crew_on = 1;
+		crew_read = 0;
+		(void)n.open("bob");
+		(void)n.open("@crew");
+		crew_asked = asked_before;
 		QListWidget *shown = nullptr;
 		for (QListWidget *l : n.findChildren<QListWidget *>())
 			if (l->count() == n.lines().size() && l != offered)
@@ -4436,6 +4537,9 @@ int main(int argc, char **argv)
 		      qPrintable("the newer line was said as " + who->rows().join('|')));
 		CHECK(n.line_act(0, "Who reacted") && who->rows() == QStringList({ "+1 from you, 23:51" }),
 		      qPrintable("who reacted to anna's line was said as " + who->rows().join('|')));
+		CHECK(n.line_act(1, "Who has read it") && who->opened(), "fixture: who has read the line");
+		crew_on = 3;
+		CHECK(n.refresh() && !who->opened() && !shown->isHidden() && n.lines().size() == 2, "who has read a line stood once it was deleted");
 		CHECK(n.open("bob") && !who->opened() && !shown->isHidden(), "who has read a line stood over another conversation");
 		n.hide();
 		crew_on = 0;
