@@ -2061,6 +2061,11 @@ int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *jo
  * says it gave up. */
 int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
                               uint8_t before[32]);
+/* THE SAME, and *over 1 where another code was being asked by and this one takes its place
+ * (fuzznet sec 2189): one is asked by at a time. 0 of a node from before, which did it in
+ * silence. */
+int fzn_rpc_device_join_begin_over(fzn_rpc_t *c, const char *code, size_t code_len,
+                                   uint8_t before[32], int *over);
 int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined);
 /* HOW THE JOIN STANDS (fuzznet sec 2035): the node still asking, its host's refusal with
  * the host's words in `why` -- this device paired there already, which a reset answers --
@@ -2068,13 +2073,19 @@ int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined);
  * said at once rather than after the node's five minutes. A node from before that speaks
  * only text says asking or idle; one that speaks binary refuses the ask, and the caller
  * goes on waiting as before. */
-enum { FZN_RPC_JOIN_IDLE = 0, FZN_RPC_JOIN_ASKING = 1, FZN_RPC_JOIN_REFUSED = 2, FZN_RPC_JOIN_UNANSWERED = 3 };
+enum { FZN_RPC_JOIN_IDLE = 0, FZN_RPC_JOIN_ASKING = 1, FZN_RPC_JOIN_REFUSED = 2, FZN_RPC_JOIN_UNANSWERED = 3,
+       FZN_RPC_JOIN_REPLACED = 4 };
 #define FZN_RPC_JOIN_WHY_MAX 200
 int fzn_rpc_device_join_state(fzn_rpc_t *c, int *state, char why[FZN_RPC_JOIN_WHY_MAX + 1]);
+/* AND OF THE JOIN BY `code`, which is what whoever gave it asks (fuzznet sec 2189): REPLACED
+ * once another was given to this node since, whose asking, and whose end, were read here as
+ * this one's. A node from before says how the last one stands. */
+int fzn_rpc_device_join_how(fzn_rpc_t *c, const char *code, size_t code_len, int *state,
+                            char why[FZN_RPC_JOIN_WHY_MAX + 1]);
 /* WHETHER THE NODE IS STILL ASKING the code's host (`get join`, sec 2042): *asking 1 while it
  * is, 0 once it has stopped -- the host joined, refused, or FZN_INVITE_ASK_FOR_S passed. A node
  * that cannot say (one from before, or starting again) is an error, and *asking stays 1. Read
- * by fzn_rpc_device_join_state, the one reader of `get join`. */
+ * by fzn_rpc_device_join_state. */
 int fzn_rpc_device_join_asking(fzn_rpc_t *c, int *asking);
 /* WHO THIS HOST SERVES AS (fuzznet sec 2004): its own key in `host` and
  * its user's in `user`, the one the estate serves under -- the same where the

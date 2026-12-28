@@ -110470,13 +110470,22 @@ nothing had been asked, and the reason was in the log.
 by the code. A `join` file was held back the half hour for those too, so a device let go there meanwhile stood
 outside for it. After a minute, then two, then four, to the half hour (`fzn_invite_why_final`).
 
-**Left.** A second `add join CODE` replaces the first: that is how a person mends a wrong code, and to refuse
-it would need a way to stop the first. Two windows joining by two codes at once is not worth one.
+**A second `add join CODE` takes the place of the first, and says so.** One code is asked by at a time, and
+another given is how a person mends a wrong one, so it is not refused. But it was done in silence: a window
+that had given the first read the second's refusal as its own. The second is answered `ok asking in place
+of another code`, the event `join replaced` goes out, and `get join CODE` answers `replaced` of a code that
+another came after. `fzn_rpc_device_join_begin_over` and `fzn_rpc_device_join_how` carry both, and the page for
+joining and `host-join` say them; `get join` alone is how the last one stands, as before.
+
+**An event by a word reached nobody**: `join refused`, `join failed` and `pressure tight` were handed to a
+function that takes an item's hex name alone, and dropped without a word, since the day each was written.
+`fzn_node_events_publish_word` tells them.
 
 **Tests.** `invite_test`: each reason, which are final, a row kept and given way, one joined by that outlives the
-ending. `live_invite.py` c, d, e and h: each device hears why within seconds; k: a device let go where it was
-paired comes in by the invite put there. `live_secret.py` d: a card refused, by `FZN_TUNE_REFUSE_CARD`.
-Sabotage: nine entries.
+ending. `live_invite.py` c, d, e and h: each device hears why within seconds; k: a code over a code, in text and
+binary, and a device let go where it was paired that comes in by the invite put there. `rpc_test` and
+`pair_view_test`: both said, and a node from before. `live_secret.py` d: a card refused, by
+`FZN_TUNE_REFUSE_CARD`. `events_test`: a word told. Sabotage: fourteen entries.
 
 ### Two searching at once (sec 2189)
 

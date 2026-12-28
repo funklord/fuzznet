@@ -567,6 +567,12 @@ static void publish(const char *subject, const char *name)
 		catalog_untold = 0;
 	(void)fzn_node_events_publish(&node_events, subject, name);
 }
+/* BY A WORD where no item has an id, `event join refused`: `publish` tells hex alone, and what was
+ * said so by it reached nobody (sec 2189). */
+static void publish_word(const char *subject, const char *word)
+{
+	(void)fzn_node_events_publish_word(&node_events, subject, word);
+}
 /* THIS HOST'S OWN WORD of how it reaches another, sec 1906, below. */
 static void way_said(const fzn_request_t *request);
 
@@ -26135,7 +26141,7 @@ static void invite_card_whole(void)
 
 		join_ended.how = JOIN_ENDED_REFUSED;
 		(void)snprintf(join_ended.why, sizeof(join_ended.why), "%.*s", (int)strcspn(why, "\n"), why);
-		publish("join", "refused");
+		publish_word("join", "refused");
 	}
 }
 
@@ -26160,11 +26166,28 @@ static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
 		fzn_wipe(&invited, sizeof(invited));
 		join_ended.how = JOIN_ENDED_REFUSED;
 		(void)snprintf(join_ended.why, sizeof(join_ended.why), "%s", why);
-		publish("join", "refused");
+		publish_word("join", "refused");
 		return;
 	}
 	if (invited.on && fzn_invite_card_take(&invited.card, invited.invite.secret, plain, len))
 		invite_card_whole();
+}
+
+/* AN INVITE'S NAME, sec 1897: what it is listed and ended by, saying nothing of the secret. */
+#define INVITE_ID_LEN 8u
+static int invite_name(const uint8_t secret[FZN_INVITE_SECRET_LEN], char hex[2u * INVITE_ID_LEN + 1u])
+{
+	static const char LABEL[] = "fzn/invite-id";
+	uint8_t in[sizeof(LABEL) + FZN_INVITE_SECRET_LEN], id[32];
+	int ok;
+
+	memcpy(in, LABEL, sizeof(LABEL));
+	memcpy(in + sizeof(LABEL), secret, FZN_INVITE_SECRET_LEN);
+	ok = contact_id && contact_id->hash->hash(contact_id->hash->ctx, id, sizeof(id), in, sizeof(in));
+	fzn_wipe(in, sizeof(in));
+	if (ok)
+		hex_of(id, INVITE_ID_LEN, hex);
+	return ok;
 }
 
 /* THE ASK, sent again until it is answered or given up. */
@@ -26182,7 +26205,7 @@ static void invite_tick(void)
 		fzn_wipe(&invited, sizeof(invited));
 		join_ended.how = JOIN_ENDED_UNANSWERED;
 		join_ended.why[0] = '\0';
-		publish("join", "failed");
+		publish_word("join", "failed");
 		return;
 	}
 	invited.next_ask = now + FZND_INVITE_ASK_EVERY_S;
@@ -26195,22 +26218,58 @@ static void invite_tick(void)
 		(void)send_box(peers_state->udp_fd, &to, invited.invite.agree, box, box_len);
 }
 
-/* `add join FZI1:...`: the asking begun. Its end is a start again in place. */
+/* WHICH CODE WAS LAST ASKED BY, by its name (invite_name), so that whoever gave one before
+ * it is told so (sec 2189); "" since this host started. */
+static char join_code[2u * INVITE_ID_LEN + 1u];
+
+/* HOW A JOIN STANDS, sec 2035: join_row's state. `code` is whose, sec 2189, NULL for the
+ * last given: another given since took its place, and its end is not that one's. */
+static unsigned join_stands(const uint8_t *code, size_t len)
+{
+	char name[2u * INVITE_ID_LEN + 1u];
+	fzn_invite_t in;
+
+	if (code && join_code[0] && fzn_invite_parse((const char *)code, len, &in)) {
+		const int read = invite_name(in.secret, name);
+
+		fzn_wipe(&in, sizeof(in));
+		if (read && strcmp(name, join_code) != 0)
+			return 4u;
+	}
+	return invited.on                                ? 1u
+	       : join_ended.how == JOIN_ENDED_REFUSED    ? 2u
+	       : join_ended.how == JOIN_ENDED_UNANSWERED ? 3u
+	                                                 : 0u;
+}
+
+/* `add join FZI1:...`: the asking begun. Its end is a start again in place. ONE AT A TIME:
+ * another code takes the place of the one asked by, which is how a person mends a wrong one,
+ * and both are told, sec 2189: `ok asking in place of another code`, and the event. */
+#define JOIN_OVER "in place of another code"
 static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t cap)
 {
+	char name[2u * INVITE_ID_LEN + 1u] = "";
+	int over;
 	fzn_invite_t parsed;
 
 	if (!fzn_invite_parse((const char *)text, len, &parsed))
 		return (size_t)snprintf(reply, cap, "malformed that is not an invite\n");
 	if (!peers_state || peers_state->udp_fd < 0 || !contact_id || !contact_rng_ops)
 		return (size_t)snprintf(reply, cap, "error this node listens on no UDP port\n");
-	memset(&invited, 0, sizeof(invited));
+	(void)invite_name(parsed.secret, name);
+	over = invited.on && strcmp(name, join_code) != 0;
+	if (over)
+		say(FZN_ENTRY_NOTE, "node/invite", "another code was given to join by: the one before is asked by no more");
+	memcpy(join_code, name, sizeof(join_code));
+	fzn_wipe(&invited, sizeof(invited));
 	memset(&join_ended, 0, sizeof(join_ended));
 	invited.invite = parsed;
 	invited.on = 1;
 	invited.until = wall_clock() + FZND_INVITE_ASK_FOR_S;
 	fzn_wipe(&parsed, sizeof(parsed));
-	return (size_t)snprintf(reply, cap, "ok asking\n");
+	if (over)
+		publish_word("join", "replaced");
+	return (size_t)snprintf(reply, cap, over ? "ok asking " JOIN_OVER "\n" : "ok asking\n");
 }
 
 /* `add invite [delegable|here [as NAME]] [open|confirm] [LIFE]`: `ok TEXT`, one use, LIFE
@@ -26222,9 +26281,9 @@ static size_t join_invited(const uint8_t *text, size_t len, char *reply, size_t 
  * `ID,EXPIRES,open|waits|granted,kept|-,MACHINE|-,DEVICE|-`.
  * `get invite`: `ok N` open. `list invite`: `ok N KEY ...`, the devices waiting.
  * `grant invite KEY` lets one in, and `remove invite KEY` turns it away.
- * `get join`: `ok asking` while an invite's ask is out, `ok refused WHY` once its host
- * said why it would not or this one why the card would not do, `ok unanswered` once it
- * lapsed unanswered, or `ok idle`. */
+ * `get join [CODE]`: `ok replaced` where another code was given since CODE, `ok asking`
+ * while an invite's ask is out, `ok refused WHY` once its host said why it would not or this
+ * one why the card would not do, `ok unanswered` once it lapsed unanswered, or `ok idle`. */
 static int program_ok(const uint8_t *w, size_t n)
 {
 	size_t i;
@@ -26234,23 +26293,6 @@ static int program_ok(const uint8_t *w, size_t n)
 		      || w[i] == '.' || w[i] == '_' || w[i] == '-'))
 			return 0;
 	return n && n <= FZN_INVITE_PROGRAM_MAX;
-}
-
-/* AN INVITE'S NAME, sec 1897: what it is listed and ended by, saying nothing of the secret. */
-#define INVITE_ID_LEN 8u
-static int invite_id(const fzn_invite_open_t *r, char hex[2u * INVITE_ID_LEN + 1u])
-{
-	static const char LABEL[] = "fzn/invite-id";
-	uint8_t in[sizeof(LABEL) + FZN_INVITE_SECRET_LEN], id[32];
-	int ok;
-
-	memcpy(in, LABEL, sizeof(LABEL));
-	memcpy(in + sizeof(LABEL), r->secret, FZN_INVITE_SECRET_LEN);
-	ok = contact_id && contact_id->hash->hash(contact_id->hash->ctx, id, sizeof(id), in, sizeof(in));
-	fzn_wipe(in, sizeof(in));
-	if (ok)
-		hex_of(id, INVITE_ID_LEN, hex);
-	return ok;
 }
 
 static int invite_is_open(const fzn_invite_open_t *r, uint64_t now)
@@ -26271,7 +26313,7 @@ static size_t invites_open_list(size_t from, char *reply, size_t cap)
 		char id[2u * INVITE_ID_LEN + 1u], device[2u * FZN_PUBKEY_LEN + 1u] = "-";
 		size_t n;
 
-		if (!invite_is_open(r, now) || k++ < from || !invite_id(r, id))
+		if (!invite_is_open(r, now) || k++ < from || !invite_name(r->secret, id))
 			continue;
 		if (r->asked)
 			hex_of(r->device, FZN_PUBKEY_LEN, device);
@@ -26299,7 +26341,7 @@ static size_t invite_end(const uint8_t *w, size_t w_len, char *reply, size_t cap
 		char id[2u * INVITE_ID_LEN + 1u];
 		int kept;
 
-		if (!invite_is_open(r, now) || !invite_id(r, id)
+		if (!invite_is_open(r, now) || !invite_name(r->secret, id)
 		    || (code ? !fzn_ct_memeq(r->secret, in.secret, FZN_INVITE_SECRET_LEN)
 		             : w_len != 2u * INVITE_ID_LEN || memcmp(id, w, w_len) != 0))
 			continue;
@@ -26332,12 +26374,17 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 
 	if (!at || !next_word(&at, &left, &subject, &subject_len))
 		return 0;
-	if (subject_len == 4u && memcmp(subject, "join", 4u) == 0
-	    && request->parsed == FZN_VERB_GET && !left)
-		return invited.on ? (size_t)snprintf(reply, cap, "ok asking\n")
-		       : join_ended.how == JOIN_ENDED_REFUSED ? (size_t)snprintf(reply, cap, "ok refused %s\n", join_ended.why)
-		       : join_ended.how == JOIN_ENDED_UNANSWERED ? (size_t)snprintf(reply, cap, "ok unanswered\n")
-		                                                 : (size_t)snprintf(reply, cap, "ok idle\n");
+	if (subject_len == 4u && memcmp(subject, "join", 4u) == 0 && request->parsed == FZN_VERB_GET) {
+		static const char *const STANDS[] = { "idle", "asking", "refused ", "unanswered", "replaced" };
+		unsigned state;
+
+		w = NULL;
+		w_len = 0;
+		if (left && (!next_word(&at, &left, &w, &w_len) || left))
+			return (size_t)snprintf(reply, cap, "malformed get join [CODE]\n");
+		state = join_stands(w, w_len);
+		return (size_t)snprintf(reply, cap, "ok %s%s\n", STANDS[state], state == 2u ? join_ended.why : "");
+	}
 	if (subject_len != 6u || memcmp(subject, "invite", 6u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_GET
@@ -34425,7 +34472,7 @@ static void pressure_tick(void)
 		say(host_pressure.state == FZN_PRESSURE_CALM ? FZN_ENTRY_NOTE : FZN_ENTRY_WARNING, "node",
 		    "pressure %s: %zu row(s) held in RAM of %zu byte(s), %lu dropped",
 		    fzn_pressure_state_str(host_pressure.state), held.rows, held.bytes, held.dropped);
-		publish("pressure", fzn_pressure_state_str(host_pressure.state));
+		publish_word("pressure", fzn_pressure_state_str(host_pressure.state));
 	}
 }
 
@@ -43726,7 +43773,11 @@ static int local_estate(int fd, fzn_origin_t origin, situ_view_t v)
 		    || memchr(fzn_members_local_word_ask_word_ptr(b), ' ', fzn_members_local_word_ask_word_len_get(b)))
 			return local_binary_status(fd, FZN_STATUS_ERROR, "that is not a join code (FZI1:...)"), 0;
 		n = (size_t)WORD_ARG("join");
-		return verb_status(fd, reply, estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply)));
+		r = estate_line(origin, FZN_VERB_ADD, arg, n, reply, sizeof(reply));
+		/* IN PLACE OF ANOTHER, told beside the ok, sec 2189. */
+		if (gov_ok(reply, r) && r < sizeof(reply) && strstr(reply, JOIN_OVER))
+			return local_binary_status(fd, FZN_STATUS_OK, JOIN_OVER), 0;
+		return verb_status(fd, reply, r);
 	case FZN_MEMBERS_LOCAL_OP_MACHINES:
 		r = estate_line(origin, FZN_VERB_LIST, "machine", 7u, reply, sizeof(reply));
 		return gov_ok(reply, r) ? estate_machines(fd, reply, r) : gov_refused(fd, reply, r);
@@ -43914,7 +43965,7 @@ static int local_staged(int fd, fzn_origin_t origin, situ_view_t v)
 {
 	static char reply[FZN_REPLY_MAX + 64u];
 	char arg[1400];
-	uint8_t row[64], root[FZN_PUBKEY_LEN];
+	uint8_t row[256], root[FZN_PUBKEY_LEN];
 	uint32_t row_len = 0;
 	situ_view_t b;
 	const char *p, *w;
@@ -43965,6 +44016,19 @@ static int local_staged(int fd, fzn_origin_t origin, situ_view_t v)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "set admin CHAIN|PATH, on one line"), 0;
 		n = (size_t)snprintf(arg, sizeof(arg), "admin %.*s", (int)n, w);
 		return verb_status(fd, reply, estate_line(origin, FZN_VERB_SET, arg, n, reply, sizeof(reply)));
+	case FZN_MEMBERS_LOCAL_OP_JOIN_HOW: {
+		unsigned state;
+
+		if (fzn_members_local_message_body_join_how_view(v, &b) != SITU_OK)
+			break;
+		state = join_stands(fzn_members_local_word_ask_word_ptr(b), fzn_members_local_word_ask_word_len_get(b));
+		if (fzn_members_local_join_row_build(row, sizeof(row), (uint8_t)state, (const uint8_t *)join_ended.why,
+		                                     state == 2u ? (uint32_t)strlen(join_ended.why) : 0u, &row_len)
+		    != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the join's state did not fit a row"), 0;
+		ESTATE_ROW(fd, join_row, row, row_len);
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
 	default:
 		break;
 	}
@@ -44014,7 +44078,7 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_SSH_WAY_ROW)
 		return local_estate(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) >= FZN_MEMBERS_LOCAL_OP_INSTALL
-	    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_ADMIN_INSTALL)
+	    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_JOIN_HOW)
 		return local_staged(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_SELF)
 		return running_admin ? local_self(fd, origin)
@@ -55456,10 +55520,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		return machine_setting_votes(fd, origin, reply);
 	/* HOW A JOIN STANDS, sec 2035: `get join`'s answer as a row, from where it is kept. */
 	if (what == FZN_MEMBERS_LOCAL_MACHINE_WHAT_JOIN_STATE) {
-		const unsigned state = invited.on                                ? 1u
-		                       : join_ended.how == JOIN_ENDED_REFUSED    ? 2u
-		                       : join_ended.how == JOIN_ENDED_UNANSWERED ? 3u
-		                                                                 : 0u;
+		const unsigned state = join_stands(NULL, 0u);
 		const size_t why_len = state == 2u ? strlen(join_ended.why) : 0u;
 
 		if (fzn_members_local_join_row_build(row, sizeof(row), (uint8_t)state, (const uint8_t *)join_ended.why,

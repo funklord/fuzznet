@@ -533,6 +533,9 @@ struct message size=2..4357 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.admin_install             offset=AbsoluteStatic(0x02) size=Bounded(2, 1026) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.admin_install.word_len    offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.admin_install.word        offset=AbsoluteStatic(0x04) size=Bounded(0, 1024) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.join_how                  offset=AbsoluteStatic(0x02) size=Bounded(2, 1026) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.join_how.word_len         offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.join_how.word             offset=AbsoluteStatic(0x04) size=Bounded(0, 1024) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
 
 struct named_add_ask size=7..4355 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   named_add_ask.name_len                 offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

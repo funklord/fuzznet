@@ -541,6 +541,9 @@ int main(int argc, char **argv)
 				failed++;
 				fprintf(stderr, "rpc_probe: fzn_rpc_device_join_asking: a fresh host said %d, not idle\n", asking);
 			}
+			char why[FZN_RPC_JOIN_WHY_MAX + 1];
+
+			BINARY(fzn_rpc_device_join_how, "FZI1:ABCD", 9u, &asking, why);
 		}
 		/* ITS STORE, ITS NAMED FILES AND ITS LOG (sec 2019), each held to the
 		 * binary leg; a fresh host has logged its start. */

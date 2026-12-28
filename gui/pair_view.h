@@ -163,6 +163,7 @@ private:
 	void looked();
 	void given_up();
 	void refused(const QString &why);
+	void replaced();
 	void seen_joined(const QString &user, const QString &host);
 
 	/* SEC 2042: ASKED OFF THE WINDOW'S THREAD, as sec 2030's machine list. */

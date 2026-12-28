@@ -63,6 +63,7 @@ extern "C" {
 
 struct fzn_pair_view::keys {
 	uint8_t before[32]; /* whom this host served as when the join began */
+	QByteArray code; /* and the code, while it is asked by (sec 2189) */
 	QString user, host; /* once joined, 64 hex each */
 };
 
@@ -427,22 +428,27 @@ bool fzn_pair_view::join(const QString &code)
 	}
 	const bool begun = run(JOB_BEGIN, [this, text](fzn_gui_rpc *rpc) -> std::function<void()> {
 		uint8_t before[32];
-		const int rc = fzn_rpc_device_join_begin(&rpc->c, text.constData(), (size_t)text.size(), before);
+		int over = 0;
+		const int rc = fzn_rpc_device_join_begin_over(&rpc->c, text.constData(), (size_t)text.size(), before, &over);
 		const QString why = rc == FZN_RPC_OK ? QString() : failed_words(rpc);
 		std::array<uint8_t, 32> kept;
 
 		memcpy(kept.data(), before, 32);
 		/* `this` touched only by what lands, on the window's thread. */
-		return [this, rc, why, kept]() {
+		return [this, text, rc, why, kept, over]() {
 			if (rc != FZN_RPC_OK) {
 				asking(false);
 				m_status->setText(why);
 				return;
 			}
 			memcpy(m_keys->before, kept.data(), 32);
+			m_keys->code = text;
 			m_join_looks = JOIN_LOOKS;
 			m_join_timer->start();
-			m_status->setText(tr("Asking the code's host. This can take a few minutes."));
+			/* ANOTHER WAS ASKED BY, from another window or a file put here. */
+			m_status->setText(over ? tr("Asking the code's host. This can take a few minutes. Another code was being "
+			                            "asked by here, and this one has taken its place.")
+			                       : tr("Asking the code's host. This can take a few minutes."));
 		};
 	});
 	if (!begun) {
@@ -466,7 +472,8 @@ bool fzn_pair_view::poll_join()
 		memcpy(b.data(), m_keys->before, 32);
 		return b;
 	}();
-	return run(JOB_LOOK, [this, before](fzn_gui_rpc *rpc) -> std::function<void()> {
+	const QByteArray code = m_keys->code;
+	return run(JOB_LOOK, [this, before, code](fzn_gui_rpc *rpc) -> std::function<void()> {
 		uint8_t host[32], user[32];
 		int joined = 0, state = FZN_RPC_JOIN_ASKING;
 		char why[FZN_RPC_JOIN_WHY_MAX + 1];
@@ -487,8 +494,11 @@ bool fzn_pair_view::poll_join()
 		 * still serves as before when looked at once more, the node having
 		 * perhaps joined and started again between the two. A node that
 		 * cannot say goes on being looked at. */
-		if (fzn_rpc_device_join_state(&rpc->c, &state, why) != FZN_RPC_OK)
+		if (fzn_rpc_device_join_how(&rpc->c, code.constData(), (size_t)code.size(), &state, why) != FZN_RPC_OK)
 			state = FZN_RPC_JOIN_ASKING;
+		/* ANOTHER CODE HAS ITS PLACE, sec 2189: what the node asks now is not this. */
+		if (state == FZN_RPC_JOIN_REPLACED)
+			return [this]() { replaced(); };
 		if (state == FZN_RPC_JOIN_REFUSED) {
 			const QString words = QString::fromUtf8(why);
 
@@ -523,6 +533,7 @@ void fzn_pair_view::looked()
 void fzn_pair_view::given_up()
 {
 	m_join_looks = 0;
+	m_keys->code.clear();
 	m_join_timer->stop();
 	asking(false);
 	m_status->setText(tr("The code's host did not answer. Make a new code there and try again."));
@@ -535,9 +546,22 @@ void fzn_pair_view::refused(const QString &why)
 	if (!m_join_looks)
 		return;
 	m_join_looks = 0;
+	m_keys->code.clear();
 	m_join_timer->stop();
 	asking(false);
 	m_status->setText(tr("The code's host would not let this device in: %1.").arg(why));
+}
+
+/* ANOTHER CODE WAS GIVEN to this host's node since, sec 2189, elsewhere than here. */
+void fzn_pair_view::replaced()
+{
+	if (!m_join_looks)
+		return;
+	m_join_looks = 0;
+	m_keys->code.clear();
+	m_join_timer->stop();
+	asking(false);
+	m_status->setText(tr("Another code was given to this device meanwhile, from elsewhere, and is asked by now."));
 }
 
 void fzn_pair_view::seen_joined(const QString &user, const QString &host)
@@ -545,6 +569,7 @@ void fzn_pair_view::seen_joined(const QString &user, const QString &host)
 	if (!m_join_looks)
 		return;
 	m_join_looks = 0;
+	m_keys->code.clear();
 	m_join_timer->stop();
 	asking(false);
 	m_code->clear();

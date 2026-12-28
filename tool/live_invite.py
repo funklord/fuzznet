@@ -24,8 +24,10 @@ hold nothing but what they read, and nothing is carried back by a person.
        which `open` overrides -- that second round in binary (sec 1250):
        the code, F waiting as a row, an unknown key refused in words, F
        let in
-    k  A CODE PUT IN G'S DIRECTORY (sec 2189), refused while R has G paired,
-       lets G in soon after R has not, not half an hour later
+    k  A CODE OVER A CODE (sec 2189): H, asking by one nobody answers, is
+       given another, which says that it takes its place, and whoever gave
+       the first hears so. And A CODE PUT IN G'S DIRECTORY, refused while R
+       has G paired, lets G in soon after R has not, not half an hour later
     i  JOIN BY REQUEST (sec 1288): R opens an offer; H, knowing nothing of R,
        probes the network, lists R by name and key, joins by the code heard,
        waits, and is let in; R ends the offer
@@ -72,6 +74,14 @@ def renamed_host(code):
 	body = code[5:]
 	raw = bytearray(base64.b32decode(body + "=" * (-len(body) % 8)))
 	raw[0] ^= 0xff
+	return code[:5] + base64.b32encode(bytes(raw)).decode().rstrip("=")
+
+
+def answered_by_nobody(code):
+	"""`code` with its host's port changed to the discard port, which nothing here has."""
+	body = code[5:]
+	raw = bytearray(base64.b32decode(body + "=" * (-len(body) % 8)))
+	raw[80:82] = (9).to_bytes(2, "big")
 	return code[:5] + base64.b32encode(bytes(raw)).decode().rstrip("=")
 
 
@@ -304,7 +314,39 @@ def main(argv):
 			print("livecheck: h: a confirmed code held F until R's user said, and turned it away "
 			      "when told; invite/confirm made that the default")
 
-			# k: A REFUSAL THAT PASSES: R has G paired since f, and then no longer.
+			# k: A CODE OVER A CODE, sec 2189, in text and in binary.
+			key_h = key_of("h")
+			lost, wrong = answered_by_nobody(code()), answered_by_nobody(code())
+			with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sub:
+				sub.settimeout(SETTLE_S)
+				sub.connect(socks["h"])
+				sub.sendall(b"get events\n")
+				expect(socks["h"], "h", "add join " + lost, "ok asking")
+				expect(socks["h"], "h", "add join " + lost, "ok asking")
+				expect(socks["h"], "h", "get join " + lost, "ok asking")
+				expect(socks["h"], "h", "add join " + wrong, "ok asking in place of another code")
+				heard = b""
+				while b"event join replaced" not in heard:
+					more = sub.recv(4096)
+					if not more:
+						raise failed("k: H's subscriber heard %r" % heard[-200:])
+					heard += more
+			expect(socks["h"], "h", "get join " + lost, "ok replaced")
+			expect(socks["h"], "h", "get join " + wrong, "ok asking")
+			expect(socks["h"], "h", "get join", "ok asking")
+
+			def in_binary(op, word):
+				return binary(socks["h"], bytes([0x09, op]) + len(word).to_bytes(2, "big") + word.encode())
+
+			if in_binary(0xF5, lost) != [bytes([0x09, 0xF1, 4, 0]), bytes([0x13, 0, 0])]:
+				raise failed("k: how the first join stands, in binary: %r" % in_binary(0xF5, lost))
+			got = in_binary(0xBD, lost)
+			if len(got) != 1 or got[0][:2] != bytes([0x13, 0]) or b"in place of another code" not in got[0]:
+				raise failed("k: a code over a code, in binary: %r" % got)
+			if in_binary(0xF5, wrong) != [bytes([0x09, 0xF1, 4, 0]), bytes([0x13, 0, 0])]:
+				raise failed("k: how the second join stands, in binary: %r" % in_binary(0xF5, wrong))
+
+			# A REFUSAL THAT PASSES: R has G paired since f, and then no longer.
 			if not paired(key_g):
 				raise failed("k: fixture: G is not paired at R")
 			# Its ask since f, whose card it refused, goes on for fifteen minutes else.
@@ -328,8 +370,8 @@ def main(argv):
 					if time.monotonic() > until:
 						raise failed("k: the invite put at G is there still")
 					time.sleep(0.5)
-			print("livecheck: k: "
-			      "G, paired at R no longer, was let in by the invite put there")
+			print("livecheck: k: a second code said that it takes the first's place, whose giver heard so; "
+			      "and G, paired at R no longer, was let in by the invite put there")
 
 			# i: JOIN BY REQUEST, sec 1288. R's user opens an offer; H, which
 			# knows nothing of R, probes the network (loopback here), lists R by
@@ -357,7 +399,7 @@ def main(argv):
 			name, fingerprint, heard = listed[2].split(",", 2)
 			if name != "the%20root" or fingerprint != key_of("r")[:16] or not heard.startswith("FZI1:"):
 				raise failed("i: H listed %r, not R by its name and key with a code" % listed[2])
-			expect(socks["h"], "h", "add join " + heard, "ok asking")
+			expect(socks["h"], "h", "add join " + heard, "ok asking in place of another code")
 			waiting(key_h)
 			if paired(key_h):
 				raise failed("i: R paired H, found on the network, with nobody's word")

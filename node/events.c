@@ -145,7 +145,10 @@ static int word_of(const char *s, size_t max, const char *allowed)
 	return n > 0u && n <= max && strspn(s, allowed) == n;
 }
 
-static size_t publish(fzn_node_events_t *ev, const char *subject, const char *name, int extension)
+static const char HEX[] = "0123456789abcdef";
+static const char WORD[] = "abcdefghijklmnopqrstuvwxyz-";
+
+static size_t publish(fzn_node_events_t *ev, const char *subject, const char *name, const char *allowed, int extension)
 {
 	char line[16u + FZN_NODE_EVENTS_SUBJECT_MAX + FZN_NODE_EVENTS_NAME_MAX];
 	size_t i, took = 0;
@@ -155,7 +158,7 @@ static size_t publish(fzn_node_events_t *ev, const char *subject, const char *na
 		name = "-";
 	if (!ev || !word_of(subject, FZN_NODE_EVENTS_SUBJECT_MAX, "abcdefghijklmnopqrstuvwxyz-")
 	    || !(strcmp(name, "-") == 0
-	         || word_of(name, FZN_NODE_EVENTS_NAME_MAX, "0123456789abcdef")))
+	         || word_of(name, FZN_NODE_EVENTS_NAME_MAX, allowed)))
 		return 0;
 	len = snprintf(line, sizeof(line), "event %s %s\n", subject, name);
 	if (len <= 0 || (size_t)len >= sizeof(line))
@@ -201,13 +204,18 @@ int fzn_node_events_words_ok(const char *subject, const char *name)
 
 size_t fzn_node_events_publish(fzn_node_events_t *ev, const char *subject, const char *name)
 {
-	return publish(ev, subject, name, 0);
+	return publish(ev, subject, name, HEX, 0);
+}
+
+size_t fzn_node_events_publish_word(fzn_node_events_t *ev, const char *subject, const char *word)
+{
+	return publish(ev, subject, word, WORD, 0);
 }
 
 size_t fzn_node_events_publish_extension(fzn_node_events_t *ev, const char *subject,
                                          const char *name)
 {
-	return publish(ev, subject, name, 1);
+	return publish(ev, subject, name, HEX, 1);
 }
 
 int fzn_node_events_ready(fzn_node_events_t *ev, int fd)

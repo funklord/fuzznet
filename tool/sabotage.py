@@ -13528,8 +13528,7 @@ SABOTAGES = [
 	(
 		"join-refusal-unread",
 		"local/rpc.c",
-		"\t\tif (fzn_rpc_device_join_state(c, &state, why) == FZN_RPC_OK && state == FZN_RPC_JOIN_REFUSED)\n"
-		"\t\t\treturn fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, why);\n",
+		"\t\t\tif (state == FZN_RPC_JOIN_REFUSED) return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, why);\n",
 		"",
 		"host-join says still asking of a join its host refused; live_restore_way only -- sec 2035",
 	),
@@ -24959,7 +24958,7 @@ SABOTAGES = [
 	(
 		"events-names-only-hex",
 		"node/events.c",
-		"\t    || !(strcmp(name, \"-\") == 0\n\t         || word_of(name, FZN_NODE_EVENTS_NAME_MAX, \"0123456789abcdef\")))\n",
+		"\t    || !(strcmp(name, \"-\") == 0\n\t         || word_of(name, FZN_NODE_EVENTS_NAME_MAX, allowed)))\n",
 		"\t    )\n",
 		"a name with a space or a newline in it writes a line a subscriber splits wrongly -- sec 609",
 	),
@@ -28601,8 +28600,8 @@ SABOTAGES = [
 	(
 		"devices-view-join-looked-at-after-seen",
 		"gui/pair_view.cpp",
-		"\t\treturn;\n\tm_join_looks = 0;\n\tm_join_timer->stop();\n\tasking(false);\n\tm_code->clear();\n",
-		"\t\treturn;\n\tm_join_timer->stop();\n\tasking(false);\n\tm_code->clear();\n",
+		"\t\treturn;\n\tm_join_looks = 0;\n\tm_keys->code.clear();\n\tm_join_timer->stop();\n\tasking(false);\n\tm_code->clear();\n",
+		"\t\treturn;\n\tm_keys->code.clear();\n\tm_join_timer->stop();\n\tasking(false);\n\tm_code->clear();\n",
 		"a join already seen goes on being asked about -- sec 1123",
 	),
 	(
@@ -41174,7 +41173,7 @@ SABOTAGES = [
 	(
 		"staged-unrouted",
 		"node/daemon.c",
-		"\tif (fzn_members_local_message_op_get(v) >= FZN_MEMBERS_LOCAL_OP_INSTALL\n\t    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_ADMIN_INSTALL)\n\t\treturn local_staged(fd, origin, v);\n",
+		"\tif (fzn_members_local_message_op_get(v) >= FZN_MEMBERS_LOCAL_OP_INSTALL\n\t    && fzn_members_local_message_op_get(v) <= FZN_MEMBERS_LOCAL_OP_JOIN_HOW)\n\t\treturn local_staged(fd, origin, v);\n",
 		"",
 		"a join's install and an admin chain asked in binary find no handler and are asked again by the verbs; live_rpc only -- sec 2048",
 	),
@@ -44524,6 +44523,41 @@ SABOTAGES = [
 		'\treturn why && (!strcmp(why, WHY_USED) ||',
 		'\treturn why && 0 && (!strcmp(why, WHY_USED) ||',
 		"a dead code put in a device's directory is asked by as one whose refusal may pass; invite_test -- sec 2189",
+	),
+	(
+		'join-second-in-silence',
+		'node/daemon.c',
+		'\tover = invited.on && strcmp(name, join_code) != 0;\n',
+		'\tover = 0;\n',
+		'a second code takes the place of the first, and neither who gave it nor who gave the first hears so; live_invite only -- sec 2189',
+	),
+	(
+		'join-another-end-shown',
+		'node/daemon.c',
+		'\t\tif (read && strcmp(name, join_code) != 0)\n',
+		'\t\tif (0 && read)\n',
+		'whoever gave a code reads how the one given after it stands as its own; live_invite only -- sec 2189',
+	),
+	(
+		'join-over-unread',
+		'local/rpc.c',
+		'\t\tif (over) *over = rc == FZN_RPC_OK && join_over(said);\n',
+		'\t\tif (over) *over = 0;\n',
+		'a window does not say that its code took the place of another; rpc_test -- sec 2189',
+	),
+	(
+		'join-how-not-asked-of-the-code',
+		'gui/pair_view.cpp',
+		'fzn_rpc_device_join_how(&rpc->c, code.constData(), (size_t)code.size(), &state, why)',
+		'fzn_rpc_device_join_how(&rpc->c, "", 0, &state, why)',
+		'a window reads how another join stands as its own; pair_view_test -- sec 2189',
+	),
+	(
+		'event-word-untold',
+		'node/events.c',
+		'\treturn publish(ev, subject, word, WORD, 0);\n',
+		'\treturn publish(ev, subject, word, HEX, 0);\n',
+		'that a join was refused, or lapsed, is told to no subscriber; events_test and live_invite -- sec 2189',
 	),
 	(
 		'secret-another-end-shown',

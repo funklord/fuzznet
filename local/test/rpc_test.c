@@ -1445,6 +1445,34 @@ static void test_join_asking_read(void)
 	s.refuse = 0;
 }
 
+/* A CODE OVER A CODE, sec 2189, in text: that it takes the first's place is said to who
+ * gives it, and to who gave the first; a node from before takes no code with `get join`,
+ * and how the last join stands is read. */
+static void test_a_code_over_a_code(void)
+{
+	static const char *const SAID[] = {
+		"ok " ID_A " " ID_A, "ok asking",
+		"ok " ID_A " " ID_A, "ok asking in place of another code",
+		"ok replaced", "malformed get join", "ok asking",
+	};
+	struct script s = { { NULL }, 0, 7, 0, { { 0 } } };
+	uint8_t before[32];
+	char why[FZN_RPC_JOIN_WHY_MAX + 1];
+	int over = -1, state = -1;
+
+	memcpy(s.replies, SAID, sizeof(SAID));
+	on(&c, &s);
+	CHECK(fzn_rpc_device_join_begin_over(&c, "FZI1:ABCD", 9, before, &over) == FZN_RPC_OK && over == 0
+	              && fzn_rpc_device_join_begin_over(&c, "FZI1:EFGH", 9, before, &over) == FZN_RPC_OK && over == 1,
+	      "that a code takes the place of another was not read");
+	CHECK(fzn_rpc_device_join_how(&c, "FZI1:ABCD", 9, &state, why) == FZN_RPC_OK && state == FZN_RPC_JOIN_REPLACED
+	              && !strcmp(s.asked[4], "get join FZI1:ABCD"),
+	      "that a code's place was taken was not read");
+	CHECK(fzn_rpc_device_join_how(&c, "FZI1:ABCD", 9, &state, why) == FZN_RPC_OK && state == FZN_RPC_JOIN_ASKING
+	              && !strcmp(s.asked[6], "get join"),
+	      "a node from before was not asked how its last join stands");
+}
+
 /* THE NODE'S FIGURES CARRIED, sec 1125: the legs it counts unmeasured,
  * and how many reporters agree on this host's address. */
 static void test_dropped_figures_are_carried(void)
@@ -6426,6 +6454,29 @@ static void test_estate_in_binary(void)
 	CHECK(fzn_rpc_device_join_begin(&c, "FZI1:ABCD", 9, before) == FZN_RPC_OK && join.asked[0][0] == FZN_CMD_IDENTITY
 	              && join.asked[1][1] == 0xbd && !memcmp(join.asked[1] + 4, "FZI1:ABCD", 9) && before[0] == 0xaa,
 	      "a join code was not handed over in binary");
+	{
+		static struct bscript over_it, how;
+		char said[FZN_RPC_JOIN_WHY_MAX + 1];
+		int over = -1, state = -1;
+
+		/* A CODE OVER A CODE, sec 2189. */
+		memset(before, 0xaa, sizeof(before));
+		if (fzn_identity_local_identity_row_build(row, sizeof(row), before, before, &row_len) == SITU_OK
+		    && fzn_identity_local_message_build_identity_row(msg, sizeof(msg), (uint8_t)FZN_CMD_IDENTITY, row, row_len, &n)
+		               == SITU_OK)
+			framed(&over_it, 0, msg, n);
+		status_onto(&over_it, 0, FZN_STATUS_OK, NULL);
+		status_onto(&over_it, 1, FZN_STATUS_OK, "in place of another code");
+		bon(&c, &over_it);
+		CHECK(fzn_rpc_device_join_begin_over(&c, "FZI1:EFGH", 9, before, &over) == FZN_RPC_OK && over == 1,
+		      "that a code takes the place of another was not read in binary");
+		EROW(how, fzn_members_local_join_row_build, fzn_members_local_message_build_join_row, 4u, (const uint8_t *)"", 0u);
+		status_onto(&how, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &how);
+		CHECK(fzn_rpc_device_join_how(&c, "FZI1:ABCD", 9, &state, said) == FZN_RPC_OK && state == FZN_RPC_JOIN_REPLACED
+		              && how.asked[0][1] == 0xf5 && !memcmp(how.asked[0] + 4, "FZI1:ABCD", 9),
+		      "that a code's place was taken was not read in binary");
+	}
 
 	EROW(machines, fzn_members_local_machine_row_build, fzn_members_local_message_build_machine_row,
 	     (const uint8_t *)"00112233aabbccdd", key);
@@ -9943,6 +9994,7 @@ int main(void)
 	test_a_media_channel_carries_whole_frames();
 	test_a_join_is_asked_and_then_seen();
 	test_join_asking_read();
+	test_a_code_over_a_code();
 	test_an_offer_is_made_and_found();
 	test_login_authorities_say_how_many();
 	test_waiting_by_verb_says_how_many();

@@ -114,6 +114,7 @@ enum op : u8 {
 	install          = 242, // this device joins by an approval staged, as `add join PATH [HOST PORT]`
 	joined_row       = 243, // an answer: the root of the estate joined
 	admin_install    = 244, // an admin chain kept, as `set admin CHAIN|PATH`
+	join_how         = 245, // how the join by a code stands, as `get join CODE` (sec 2189)
 	default        = error,
 }
 
@@ -661,7 +662,7 @@ struct power_row {
 // HOW A JOIN BY A CODE STANDS (sec 2035): STATE 0 none asked, 1 asking, 2 refused
 // by the code's host, WHY its words, 3 lapsed with no answer.
 struct join_row {
-	u8   state [max = 3];
+	u8   state [max = 4];
 	u8   why_len [max = 200];
 	u8   why[why_len];
 }
@@ -800,6 +801,7 @@ struct message {
 		case op.install:          install_ask       install;
 		case op.joined_row:       joined_row        joined_row;
 		case op.admin_install:    word_ask          admin_install;
+		case op.join_how:         word_ask          join_how;
 		default: error;
 	}
 }

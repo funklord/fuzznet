@@ -4575,7 +4575,9 @@ static void estate_each(void *ctx, const uint8_t *msg, size_t len) {
 
 /* REQ asked, each row handed to ROW: FZN_RPC_OK once the node said ok, its
  * refusal in its words, or *text where it reads no such message. */
-static int estate_ask(fzn_rpc_t *c, const uint8_t *req, size_t len, estate_row_t row, void *ctx, int *text) {
+/* `said`, FZN_STATUS_WHY_MAX and one, takes what a node says beside its ok; NULL for not. */
+static int estate_ask_said(fzn_rpc_t *c, const uint8_t *req, size_t len, estate_row_t row, void *ctx, int *text,
+                           char *said) {
 	struct estate_answer a;
 	memset(&a, 0, sizeof a);
 	a.row = row;
@@ -4586,12 +4588,17 @@ static int estate_ask(fzn_rpc_t *c, const uint8_t *req, size_t len, estate_row_t
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
+	if (said) memcpy(said, a.why, sizeof a.why);
 	return FZN_RPC_OK;
 }
 
+static int estate_ask(fzn_rpc_t *c, const uint8_t *req, size_t len, estate_row_t row, void *ctx, int *text) {
+	return estate_ask_said(c, req, len, row, ctx, text, NULL);
+}
+
 /* OP with no body, or a word_ask: CMD, OP, a two-byte length, the word. */
-static int estate_word(fzn_rpc_t *c, uint8_t op, const char *word, size_t len, estate_row_t row, void *ctx,
-                       int *text) {
+static int estate_word_said(fzn_rpc_t *c, uint8_t op, const char *word, size_t len, estate_row_t row, void *ctx,
+                            int *text, char *said) {
 	uint8_t req[4 + 1024];
 	if (len > 1024) {
 		*text = 1;
@@ -4602,7 +4609,12 @@ static int estate_word(fzn_rpc_t *c, uint8_t op, const char *word, size_t len, e
 	req[2] = (uint8_t)(len >> 8);
 	req[3] = (uint8_t)len;
 	if (len) memcpy(req + 4, word, len);
-	return estate_ask(c, req, 4 + len, row, ctx, text);
+	return estate_ask_said(c, req, 4 + len, row, ctx, text, said);
+}
+
+static int estate_word(fzn_rpc_t *c, uint8_t op, const char *word, size_t len, estate_row_t row, void *ctx,
+                       int *text) {
+	return estate_word_said(c, op, word, len, row, ctx, text, NULL);
 }
 
 /* THE ESTATE JOINED, its root from a joined_row. */
@@ -5085,8 +5097,16 @@ int fzn_rpc_identity(fzn_rpc_t *c, uint8_t host[32], uint8_t user[32]) {
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
-                              uint8_t before[32]) {
+int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len, uint8_t before[32]) {
+	return fzn_rpc_device_join_begin_over(c, code, code_len, before, NULL);
+}
+
+/* IN PLACE OF ANOTHER CODE, as the node says it beside its ok, in binary and in text. */
+static int join_over(const char *said) { return strstr(said, "in place of another") != NULL; }
+
+int fzn_rpc_device_join_begin_over(fzn_rpc_t *c, const char *code, size_t code_len,
+                                   uint8_t before[32], int *over) {
+	if (over) *over = 0;
 	if (code_len < 5 || memcmp(code, "FZI1:", 5) != 0 || code_len > FZN_REQUEST_MAX - 16u ||
 	    memchr(code, ' ', code_len))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that is not a join code (FZI1:...)");
@@ -5096,10 +5116,19 @@ int fzn_rpc_device_join_begin(fzn_rpc_t *c, const char *code, size_t code_len,
 	const char *rest = NULL;
 	size_t rest_len = 0;
 	int text = 0;
-	rc = estate_word(c, FZN_MEMBERS_LOCAL_OP_JOIN, code, code_len, NULL, NULL, &text);
-	if (!text) return rc;
+	char said[FZN_STATUS_WHY_MAX + 1] = "";
+	rc = estate_word_said(c, FZN_MEMBERS_LOCAL_OP_JOIN, code, code_len, NULL, NULL, &text, said);
+	if (!text) {
+		if (over) *over = rc == FZN_RPC_OK && join_over(said);
+		return rc;
+	}
 	const int arg_len = snprintf(arg, sizeof arg, "join %.*s", (int)code_len, code);
-	return fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	rc = fzn_rpc_node(c, "add", arg, (size_t)arg_len, &rest, &rest_len);
+	if (rc == FZN_RPC_OK && over) {
+		snprintf(said, sizeof said, "%.*s", (int)rest_len, rest);
+		*over = join_over(said);
+	}
+	return rc;
 }
 
 int fzn_rpc_device_joined(fzn_rpc_t *c, const uint8_t before[32], int *joined) {
@@ -5136,8 +5165,12 @@ int fzn_rpc_device_join(fzn_rpc_t *c, const char *code, size_t code_len, int *jo
 		/* REFUSED BY THE CODE'S HOST, sec 2035: its words, at once. */
 		int state = FZN_RPC_JOIN_ASKING;
 		char why[FZN_RPC_JOIN_WHY_MAX + 1];
-		if (fzn_rpc_device_join_state(c, &state, why) == FZN_RPC_OK && state == FZN_RPC_JOIN_REFUSED)
-			return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, why);
+		if (fzn_rpc_device_join_how(c, code, code_len, &state, why) == FZN_RPC_OK) {
+			if (state == FZN_RPC_JOIN_REFUSED) return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED, why);
+			if (state == FZN_RPC_JOIN_REPLACED)
+				return fail(c, FZN_RPC_ERR_NOT_AUTHORIZED,
+				            "another code was given to this device meanwhile, and that one is asked by now");
+		}
 		struct timespec tick = {0, 100000000};
 		nanosleep(&tick, NULL);
 	}
@@ -25432,15 +25465,19 @@ static void join_state_of(struct machine_answer *a, unsigned op, situ_view_t v) 
 	a->got = 1;
 }
 
-/* `get join`: `ok asking|idle|unanswered`, or `ok refused WHY`. */
-static int join_state_text(fzn_rpc_t *c, int *state, char *why) {
+/* `get join [CODE]`: `ok asking|idle|unanswered|replaced`, or `ok refused WHY`. */
+static int join_state_text(fzn_rpc_t *c, const char *code, size_t code_len, int *state, char *why) {
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	const int rc = fzn_rpc_node(c, "get", "join", 4, &rest, &rest_len);
+	char arg[FZN_REQUEST_MAX];
+	const int n = snprintf(arg, sizeof arg, "join%s%.*s", code_len ? " " : "", (int)code_len, code);
+	if (n >= (int)sizeof arg) return encode_failed(c);
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)n, &rest, &rest_len);
 	if (rc != FZN_RPC_OK) return rc;
 	if (rest_len == 6 && !memcmp(rest, "asking", 6)) *state = FZN_RPC_JOIN_ASKING;
 	else if (rest_len == 4 && !memcmp(rest, "idle", 4)) *state = FZN_RPC_JOIN_IDLE;
 	else if (rest_len == 10 && !memcmp(rest, "unanswered", 10)) *state = FZN_RPC_JOIN_UNANSWERED;
+	else if (rest_len == 8 && !memcmp(rest, "replaced", 8)) *state = FZN_RPC_JOIN_REPLACED;
 	else if (rest_len > 8 && rest_len - 8 <= FZN_RPC_JOIN_WHY_MAX && !memcmp(rest, "refused ", 8)) {
 		*state = FZN_RPC_JOIN_REFUSED;
 		memcpy(why, rest + 8, rest_len - 8);
@@ -25457,9 +25494,31 @@ int fzn_rpc_device_join_state(fzn_rpc_t *c, int *state, char why[FZN_RPC_JOIN_WH
 	*state = FZN_RPC_JOIN_IDLE;
 	why[0] = '\0';
 	const int rc = machine_what(c, FZN_MEMBERS_LOCAL_MACHINE_WHAT_JOIN_STATE, join_state_of, &out, &a, &text);
-	if (text) return join_state_text(c, state, why);
+	if (text) return join_state_text(c, "", 0, state, why);
 	if (rc == FZN_RPC_OK && !a.got) return unreadable(c);
 	return rc;
+}
+
+static int join_how_row(void *ctx, unsigned op, situ_view_t v) {
+	struct machine_answer *a = ctx;
+	join_state_of(a, op, v);
+	return !a->bad;
+}
+
+int fzn_rpc_device_join_how(fzn_rpc_t *c, const char *code, size_t code_len, int *state,
+                            char why[FZN_RPC_JOIN_WHY_MAX + 1]) {
+	struct join_state_out out = { state, why };
+	struct machine_answer a = { 0 };
+	int text = 0;
+	*state = FZN_RPC_JOIN_IDLE;
+	why[0] = '\0';
+	if (!code_len || memchr(code, ' ', code_len)) return fzn_rpc_device_join_state(c, state, why);
+	a.out = &out;
+	int rc = estate_word(c, FZN_MEMBERS_LOCAL_OP_JOIN_HOW, code, code_len, join_how_row, &a, &text);
+	if (text) rc = join_state_text(c, code, code_len, state, why);
+	else if (rc == FZN_RPC_OK && !a.got) rc = unreadable(c);
+	/* A NODE FROM BEFORE takes no code here: how the last given stands, then. */
+	return rc == FZN_RPC_OK ? rc : fzn_rpc_device_join_state(c, state, why);
 }
 
 int fzn_rpc_fallback_add(fzn_rpc_t *c, const char *host) {

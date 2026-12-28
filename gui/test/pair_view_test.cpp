@@ -63,6 +63,9 @@ static char last[200];
 /* WHAT `get join` SAYS; and how often the node was called off the window's
  * thread, which a program's own ask never is unless it says it may be. */
 static const char *join_said = "asking";
+/* AND WHAT IT WAS ASKED BY, with the code whose join it is; and `add join`'s answer. */
+static char asked_how[200];
+static const char *join_word = "ok";
 static int off_window;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -72,7 +75,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		off_window++;
 	/* REFUSED BY THE CODE'S HOST after this many looks, sec 2035: its words;
 	 * otherwise what `get join` is set to say. */
-	if (!strcmp(line, "get join")) {
+	if (!strncmp(line, "get join", 8)) {
+		snprintf(asked_how, sizeof asked_how, "%s", line);
 		if (refused_after > 0 && --refused_after == 0)
 			return (size_t)snprintf(reply, cap, "ok refused this device is already paired here: reset it first, "
 			                                    "then join it with a new code\n");
@@ -88,7 +92,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	snprintf(last, sizeof last, "%s", line);
 	if (refuse_join && !strncmp(line, "add join ", 9))
 		return (size_t)snprintf(reply, cap, "error that code has run out\n");
-	return (size_t)snprintf(reply, cap, "ok\n");
+	return (size_t)snprintf(reply, cap, "%s\n", strncmp(line, "add join ", 9) ? "ok" : join_word);
 }
 
 /* A NODE THAT HOLDS EACH LINE while `holding`, two seconds at the most, as
@@ -104,7 +108,7 @@ static size_t slow_node(void *ctx, const char *line, char *reply, size_t cap)
 		slow_off_window++;
 	for (int i = 0; i < 200 && holding; i++)
 		QThread::msleep(10);
-	if (!strcmp(line, "get join"))
+	if (!strncmp(line, "get join", 8))
 		return (size_t)snprintf(reply, cap, "ok asking\n");
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", HOST, HOST);
@@ -386,6 +390,22 @@ int main(int argc, char **argv)
 		CHECK(!v.poll_join() && !v.joining(), "a join refused was looked at again");
 		joined_after = 0;
 		refused_after = 0;
+	}
+
+	/* ANOTHER CODE GIVEN FROM ELSEWHERE, sec 2189: said, with nothing more looked at, where the
+	 * other's end was read as this one's; and one that took another's place says that. */
+	{
+		joined_after = 100000;
+		join_word = "ok asking in place of another code";
+		CHECK(v.join("FZI1:FIRSTOFTWO"), "a code was not handed over");
+		settle(&v);
+		CHECK(v.joining() && v.status().contains("taken its place"), "a code in place of another was not said to be");
+		join_word = "ok";
+		join_said = "replaced";
+		CHECK(look(&v) && !v.joining() && v.status().contains("Another code was given") && !strcmp(asked_how, "get join FZI1:FIRSTOFTWO"),
+		      "a join whose code another took the place of was looked at on, or not said");
+		join_said = "asking";
+		joined_after = 0;
 	}
 
 	/* A CODE OF THE APP'S OWN KIND, sec 2042: offered first, typed or

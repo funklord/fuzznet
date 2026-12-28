@@ -199,6 +199,16 @@ static void test_since_a_cursor(void)
 	out[n] = '\0';
 	CHECK(strcmp(out, "3 1") == 0, "a cursor past the end -- a node started again -- was not "
 	                               "answered NEXT below it");
+	/* BY A WORD, sec 2189: told where it is said to be one, and by nothing else -- `join
+	 * refused` handed to the other reached nobody, and nobody was told that. */
+	CHECK(!fzn_node_events_publish(&ev, "join", "refused") && !fzn_node_events_words_ok("join", "refused"),
+	      "an item's name that is no hex was taken");
+	(void)fzn_node_events_publish_word(&ev, "join", "refused");
+	(void)fzn_node_events_publish_word(&ev, "join", "two words");
+	(void)fzn_node_events_publish_word(&ev, "join", "a\nline");
+	n = fzn_node_events_since(&ev, 3, out, sizeof(out), 1020u);
+	out[n] = '\0';
+	CHECK(strcmp(out, "4 1 join refused") == 0, "a word was not told, or one that cannot be split was");
 	/* PAST THE RING: FIRST moves, and a reader from 1 is shown it fell
 	 * behind by FIRST above its cursor. */
 	memset(hex, 'f', 64u);
@@ -207,7 +217,7 @@ static void test_since_a_cursor(void)
 		(void)fzn_node_events_publish(&ev, "message", hex);
 	n = fzn_node_events_since(&ev, 1, out, sizeof(out), 1020u);
 	out[n] = '\0';
-	(void)snprintf(want, sizeof(want), " %u ", (unsigned)(FZN_NODE_EVENTS_KEPT + 13u - FZN_NODE_EVENTS_KEPT));
+	(void)snprintf(want, sizeof(want), " %u ", (unsigned)(FZN_NODE_EVENTS_KEPT + 14u - FZN_NODE_EVENTS_KEPT));
 	CHECK(n && strstr(out, want) == out + strcspn(out, " "),
 	      "a ring passed did not say its first is above the reader's cursor");
 	/* WITHIN THE BUDGET: each event here escapes to 6 + 7 + 64 = 77, so
