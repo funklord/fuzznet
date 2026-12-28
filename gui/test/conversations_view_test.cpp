@@ -1040,6 +1040,58 @@ int main(int argc, char **argv)
 	      "grants unread were offered as none, or not said");
 	grants_unread = 0;
 
+	/* A ROW'S MENU ON A PHONE, sec 2159: with everything in it, bob's and the
+	 * family's each fit 320 by 460, every entry `actions` gives once in it, what is
+	 * chosen seldom under More, and who is in the group under its own. */
+	{
+		static QStringList top, all;
+		static QSize widest;
+		static int tallest;
+		QTreeWidget *rows = v.findChild<QTreeWidget *>();
+
+		/* THE LONGEST: not muted, so five ways to. */
+		family_named = family_timed = 1;
+		(void)v.refresh();
+		for (int g = 0; rows && g < 2; g++) {
+			top.clear();
+			all.clear();
+			widest = QSize();
+			tallest = 0;
+			rows->setCurrentItem(rows->topLevelItem(g)->child(0));
+			fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					top << a->text();
+				for (QAction *a : menu->findChildren<QAction *>())
+					if (!a->menu() && a->data().isValid())
+						all << a->data().toString();
+				QList<QMenu *> each = menu->findChildren<QMenu *>();
+				for (QMenu *m : each << menu) {
+					widest = widest.expandedTo(m->sizeHint());
+					if (qEnvironmentVariableIsSet("FZN_SHOT_DIR") && (m == menu || m->title() == "More")) {
+						m->resize(m->sizeHint());
+						fzn_test_shot(m, m == menu ? (top.contains("Call everyone") ? "conversations_menu_group" : "conversations_menu")
+						                           : (top.contains("Call everyone") ? "conversations_menu_group_more" : "conversations_menu_more"));
+					}
+				}
+				tallest = menu->actions().size();
+				return nullptr;
+			});
+			v.show_chosen_menu(QPoint(0, 0));
+			fzn_menu_set_exec(nullptr);
+			QStringList want = v.actions(g, 0);
+			want.sort();
+			all.sort();
+			CHECK(all == want, qPrintable("a row's menu left something out, or had it twice: " + all.join('|')));
+			CHECK(tallest <= 10 && widest.width() <= 320 && widest.height() <= 460,
+			      qPrintable(QStringLiteral("a row's menu is %1 by %2 with %3 rows: ").arg(widest.width()).arg(widest.height()).arg(tallest) + top.join('|')));
+			CHECK(top.contains("More") && top.last() == "More" && !top.contains("Clear chat") && !top.contains("Read marks")
+			              && top.contains("Send a file...") && top.contains("Mute") && top.contains("Change the members") == (g == 1),
+			      qPrintable("what is chosen often was not at hand, or the rest was: " + top.join('|')));
+		}
+		family_named = family_timed = 0;
+		(void)v.refresh();
+	}
+
 	/* A GROUP'S MEMBERS FROM ITS ROW'S MENU, sec 1246: an admin offered each
 	 * member made an admin or removed, and this device's copy deleted; the
 	 * change waiting on other admins said so; the deletion asked once and

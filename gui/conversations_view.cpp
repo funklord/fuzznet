@@ -455,33 +455,58 @@ void fzn_conversations_view::say(const QString &line)
 }
 
 /* A ROW'S MENU at `at`, global. */
+/* HOW THE CHOICES EACH CONVERSATION HAS begin in its menu. */
+static QStringList choices_begin();
+
 void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 {
 	int group = 0, row = 0;
 	if (!place_of(m_tree, item, m_flat, &group, &row))
 		return;
-	QMenu menu(this);
+	QMenu menu(this), more(tr("More"), &menu), members(tr("Change the members"), &menu);
 	QHash<QString, QMenu *> under;
+	/* WHAT IS DONE NOW AND THEN IS ONE LEVEL DOWN, so that the menu is of a phone's
+	 * height: who is in a group, and how this conversation is kept. The names
+	 * are those `actions` gives, as they are there (sec 2159). */
+	const QStringList rare = QStringList({ fzn_export_words(), tr("Clear chat"), tr("Leave the group"),
+	                                       tr("Lines go") + QStringLiteral(": ") })
+	                         + choices_begin();
+	const QString who[] = { tr("Add a member"), tr("Remove a member"), tr("Make an admin: %1").arg(QString()),
+	                        tr("Stop being an admin: %1").arg(QString()), tr("Remove: %1").arg(QString()) };
+	const auto top_of = [&](const QString &a) -> QMenu * {
+		for (const QString &r : rare)
+			if (a.startsWith(r))
+				return &more;
+		for (const QString &w : who)
+			if (a.startsWith(w))
+				return &members;
+		return &menu;
+	};
 	for (const QString &a : actions(group, row)) {
 		/* "WHAT: WHO" UNDER A SUBMENU OF WHAT (sec 1246), and the act
 		 * named in full however it was reached. */
 		const int colon = a.indexOf(QStringLiteral(": "));
-		QMenu *in = &menu;
+		QMenu *const top = top_of(a), *in = top;
 		if (colon > 0) {
 			const QString what = a.left(colon);
 			if (!under.contains(what))
-				under.insert(what, menu.addMenu(what));
+				under.insert(what, top->addMenu(what));
 			in = under.value(what);
 		}
 		/* A `&` IN A MEMBER'S NAME SHOWN, not read as a key's mark (sec 2037). */
-		QAction *offered = in->addAction(QString(colon > 0 ? a.mid(colon + 2) : a).replace(QLatin1Char('&'), QStringLiteral("&&")));
+		const QString words = QString(colon > 0 ? a.mid(colon + 2) : a).replace(QLatin1Char('&'), QStringLiteral("&&"));
+		QAction *offered = in->addAction(words);
 		offered->setData(a);
 		/* OFFERED DISABLED, SAYING WHY, rather than refused when chosen. */
 		if (!refused(a).isEmpty()) {
 			offered->setEnabled(false);
-			offered->setText(tr("%1 -- %2").arg(a, refused(a)));
+			offered->setText(tr("%1 -- %2").arg(words, refused(a)));
 		}
 	}
+	if (!members.isEmpty())
+		menu.addMenu(&members);
+	if (!more.isEmpty())
+		menu.addMenu(&more);
 	/* THE ROW THE MENU IS FOR, by what it opens and its kind (sec 2024): the
 	 * menu's loop runs the host's polls, and a line from somebody else
 	 * reorders the list under it -- "Share my location" chosen in bob's
@@ -1659,6 +1684,15 @@ static const conversation_choice NAMED = { "message.named", "message.named.", "W
 	                                   "Tell me even when muted", "Don't tell me when muted",
 	                                   "You are told when you are named in %1, muted or not.",
 	                                   "You are not told when you are named in %1 while it is muted." };
+
+static QStringList choices_begin()
+{
+	QStringList out;
+
+	for (const conversation_choice *c : { &READ_MARKS, &TYPING, &NAMED })
+		out << QObject::tr(c->what) + QStringLiteral(": ");
+	return out;
+}
 
 static QByteArray choice_key(const conversation_choice &c, const QByteArray &key)
 {

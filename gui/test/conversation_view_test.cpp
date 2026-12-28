@@ -4537,6 +4537,37 @@ int main(int argc, char **argv)
 		      qPrintable("the newer line was said as " + who->rows().join('|')));
 		CHECK(n.line_act(0, "Who reacted") && who->rows() == QStringList({ "+1 from you, 23:51" }),
 		      qPrintable("who reacted to anna's line was said as " + who->rows().join('|')));
+		/* ITS MENU ON A PHONE, sec 2158: the reactions under one entry, and all
+		 * of it in 320 by 460. */
+		{
+			static QStringList top, under;
+			static QSize size;
+
+			fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				QAction *pick = nullptr;
+				for (QAction *a : menu->actions()) {
+					top << a->text();
+					for (QAction *r : a->menu() ? a->menu()->actions() : QList<QAction *>()) {
+						under << r->text();
+						pick = pick ? pick : r;
+					}
+				}
+				size = menu->sizeHint();
+				if (qEnvironmentVariableIsSet("FZN_SHOT_DIR")) {
+					menu->resize(size);
+					fzn_test_shot(menu, "conversation_line_menu");
+				}
+				return pick;
+			});
+			last_add[0] = '\0';
+			const QRect row = shown->visualItemRect(shown->item(1));
+			CHECK(n.open_line_menu(row.center()) && top.contains("Reply") && top.contains("React") && top.contains("Delete for me")
+			              && top.contains("Who has read it") && under == fzn_conversation_view::reactions()
+			              && top.filter("React").size() == 1 && top.size() <= 10 && size.width() <= 320 && size.height() <= 460,
+			      qPrintable(QStringLiteral("a line's menu is %1 by %2: ").arg(size.width()).arg(size.height()) + top.join('|') + " / " + under.join('|')));
+			CHECK(strstr(last_add, "fzn:react/" ID2), "a reaction chosen from the submenu was not sent for that line");
+			fzn_menu_set_exec(nullptr);
+		}
 		CHECK(n.line_act(1, "Who has read it") && who->opened(), "fixture: who has read the line");
 		crew_on = 3;
 		CHECK(n.refresh() && !who->opened() && !shown->isHidden() && n.lines().size() == 2, "who has read a line stood once it was deleted");

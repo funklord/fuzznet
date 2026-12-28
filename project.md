@@ -108772,6 +108772,13 @@ goes and that it cannot be undone, chosen again it is done, as leaving a group i
 unread put on it by hand (sec 2145) goes with the lines; what is typed there and not sent (sec
 2162) is no line yet, and stays.
 
+**The menus had grown past a phone.** With this, the fade, the mutes, the read marks and the rest a
+row's menu had up to 17 entries and a line's 16. A row's has now what is done often, *Mute* and
+*Share my location* each opening its own, then *Change the members* for a group's admin and *More*:
+written out as text, read marks, typing, when named, lines go, clear, leave. A line's has its six
+reactions under *React*. Each fits 320 by 460. `actions()` and `act()` name everything as before; a
+host that shows the menus itself (`fzn_menu_set_exec`) is handed menus in menus, now two deep.
+
 *Rejected:* a record a line -- a hundred thousand records, each signed and handed to every host;
 clearing by the stamp; removing the conversation from the list with it -- a contact is still
 there to write to.

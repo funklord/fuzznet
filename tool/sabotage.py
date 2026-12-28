@@ -41332,6 +41332,27 @@ SABOTAGES = [
 		'\t\tn += r.muted ? (r.muted_left ? 0u : r.named_told) : r.unread ?',
 		'one named in a group muted for a time is not told, where muted for good they are; conversations_view_test -- sec 2153',
 	),
+	(
+		'gui-row-menu-all-at-top',
+		'gui/conversations_view.cpp',
+		'\t\t\tif (a.startsWith(r))\n\t\t\t\treturn &more;\n',
+		'\t\t\tif (0)\n\t\t\t\treturn &more;\n',
+		"a row's menu is longer than a phone is high; conversations_view_test -- sec 2159",
+	),
+	(
+		'gui-row-menu-choices-at-top',
+		'gui/conversations_view.cpp',
+		'for (const conversation_choice *c : { &READ_MARKS, &TYPING, &NAMED })',
+		'for (const conversation_choice *c : { &TYPING, &NAMED })',
+		'a choice made once a year stands among what is done every day; conversations_view_test -- sec 2159',
+	),
+	(
+		'gui-line-menu-reactions-at-top',
+		'gui/conversation_view.cpp',
+		'\t\t\tif (a == react_words(r))\n\t\t\t\twords = r;\n\t\tif (words == a',
+		'\t\t\tif (0)\n\t\t\t\twords = r;\n\t\tif (words == a',
+		"a line's menu gives six rows to reactions, and its acts are off a phone's screen; conversation_view_test -- sec 2158",
+	),
 ]
 
 

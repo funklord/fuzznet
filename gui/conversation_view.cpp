@@ -4412,9 +4412,23 @@ bool fzn_conversation_view::open_line_menu(const QPoint &at)
 	const QStringList actions = line_actions(row);
 	if (actions.isEmpty())
 		return false;
-	QMenu menu(m_lines);
-	for (const QString &a : actions)
-		menu.addAction(a)->setData(a);
+	QMenu menu(m_lines), *react = nullptr;
+	/* THE REACTIONS UNDER ONE ENTRY, each by itself there: seven rows of the menu
+	 * on a phone, whose height the acts need. */
+	for (const QString &a : actions) {
+		QString words = a;
+
+		for (const QString &r : reactions())
+			if (a == react_words(r))
+				words = r;
+		if (words == a && a != tr("Take back your reaction")) {
+			menu.addAction(a)->setData(a);
+			continue;
+		}
+		if (!react)
+			react = menu.addMenu(tr("React"));
+		react->addAction(words)->setData(a);
+	}
 	const QString key = choice_key(m_lines->item(row)), in = m_contact;
 	QAction *chosen = fzn_menu_exec(&menu, m_lines, m_lines->viewport()->mapToGlobal(at));
 	if (chosen)
