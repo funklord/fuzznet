@@ -25845,8 +25845,8 @@ SABOTAGES = [
 	(
 		"faster-way-not-taken",
 		"node/daemon.c",
-		"\t\tif (measured && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {\n",
-		"\t\tif (measured && 0 && fzn_reach_faster(in_ms, alt_ms) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {\n",
+		"\t\tif (measured && fzn_reach_faster(used.measure, other.measure) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {\n",
+		"\t\tif (measured && 0 && fzn_reach_faster(used.measure, other.measure) && fzn_udp_addr_text(&alt.remote, there, &there_port) == FZN_UDP_OK) {\n",
 		"a way that answers in a tenth of the time is never taken while the slow one answers; live_together d only -- sec 1934",
 	),
 	(
@@ -25880,7 +25880,7 @@ SABOTAGES = [
 	(
 		"floor-not-asked",
 		"node/daemon.c",
-		"\t\t\tif (fzn_reach_faster(in_floor, alt_floor)) {\n",
+		"\t\t\tif (fzn_reach_outdone(&used, &other)) {\n",
 		"\t\t\tif (1) {\n",
 		"of two ways alike, the one measured while the host was busy is left for the other; live_together c only, at load -- sec 1994",
 	),
@@ -41394,6 +41394,48 @@ SABOTAGES = [
 		"\t(void)mallopt(M_MMAP_THRESHOLD, 128 * 1024);\n",
 		"",
 		"a table made after another was let go is in the heap, cleared whole and every page written: a member of 100 hosts holds 18 MiB for 7; make scale-gate -- sec 2174",
+	),
+	(
+		"hello-once-to-two-ways",
+		"node/daemon.c",
+		"\t       && (!reach_ready() || fzn_reach_ways(&reach_table, pt->pairing.node, wall_clock(), ways, 2u) < 2u)\n",
+		"\t       && (1 || fzn_reach_ways(&reach_table, pt->pairing.node, wall_clock(), ways, 2u) < 2u)\n",
+		"in an estate of more siblings than a turn, a sibling's two ways are never live beside each other, and the slow one is kept; live_round_opening e -- sec 2174",
+	),
+	(
+		"way-in-use-never-doubted",
+		"node/daemon.c",
+		"\t\tdoubt = way_in_doubt(&pt->caller.node, &alt.remote, &slower) && !leg_over_budget(used) && !leg_over_budget(leg);\n",
+		"\t\tdoubt = 0 && way_in_doubt(&pt->caller.node, &alt.remote, &slower) && !leg_over_budget(used) && !leg_over_budget(leg);\n",
+		"a way that slowed is measured by the one question an idle round asks, and left after minutes; live_together d only -- sec 2174",
+	),
+	(
+		"outdone-by-the-measure",
+		"node/reach.c",
+		"\treturn fzn_reach_faster(in_use->measure, other->measure) && fzn_reach_faster(in_use->floor, other->floor);\n",
+		"\treturn fzn_reach_faster(in_use->measure, other->measure);\n",
+		"a busy host's two slow answers have its way left, and the doubt is over before the floor is asked; reach_test -- sec 2174",
+	),
+	(
+		"doubt-of-an-old-answer",
+		"node/reach.c",
+		"\t\t*ms = f->ms[(f->next + FZN_REACH_FLOOR_N - 1u) % FZN_REACH_FLOOR_N];\n",
+		"\t\t*ms = f->ms[f->next % FZN_REACH_FLOOR_N];\n",
+		"the way in use is doubted by its oldest answer held, not its last, eight answers late; reach_test -- sec 2174",
+	),
+	(
+		"doubt-asked-soon-for-good",
+		"node/reach.c",
+		"\tconst uint64_t gap = asked < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST\n",
+		"\tconst uint64_t gap = lost_in_row < FZN_REACH_PROBE_LOST\n",
+		"two ways at the margin, which no answers settle, are asked four times a second for good; reach_test -- sec 2174",
+	),
+	(
+		"doubt-silence-asked-soon",
+		"node/reach.c",
+		"\tconst uint64_t gap = asked < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST\n",
+		"\tconst uint64_t gap = asked < FZN_REACH_PROBE_SETTLE\n",
+		"a way in doubt that then answers nothing is asked twice a second; reach_test -- sec 2174",
 	),
 	(
 		"hello-once-to-a-relay",

@@ -338,6 +338,70 @@ static void test_floor(void)
 	CHECK(fzn_reach_floor_of(&f, &ms) && ms == 300u, "a way slowed kept the floor of its answers before");
 }
 
+/* What `n` answers of `ms` each leave a way's times at. */
+static void answers(fzn_reach_floor_t *f, fzn_reach_times_t *t, uint32_t ms, unsigned n)
+{
+	for (; n; n--) {
+		fzn_reach_floor_note(f, ms);
+		t->measure = ms > t->measure ? t->measure + (ms - t->measure) / 8u : t->measure - (t->measure - ms) / 8u;
+	}
+	(void)fzn_reach_floor_last(f, &t->last);
+	(void)fzn_reach_floor_of(f, &t->floor);
+}
+
+/* TWO WAYS IN DOUBT, sec 2174: from the first answer that says the way in use is the slower until
+ * what is held says so too, or one answers otherwise; and never while they answer alike. */
+static void test_in_doubt(void)
+{
+	const uint64_t t = 1000000u;
+	fzn_reach_floor_t f, g;
+	fzn_reach_times_t used = { 0u, 6u, 0u }, other = { 0u, 6u, 0u };
+	uint32_t last = 7u;
+	unsigned i;
+
+	memset(&f, 0, sizeof(f));
+	memset(&g, 0, sizeof(g));
+	CHECK(!fzn_reach_floor_last(&f, &last) && last == 7u, "a way never answered had a last answer");
+	for (i = 0; i < 2u * FZN_REACH_FLOOR_N + 3u; i++) {
+		fzn_reach_floor_note(&f, 4u + i % 3u);
+		CHECK(fzn_reach_floor_last(&f, &last) && last == 4u + i % 3u, "the last answer was not the last noted");
+	}
+	/* THE WAY IN USE SLOWED. */
+	answers(&f, &used, 5u, FZN_REACH_FLOOR_N);
+	answers(&g, &other, 5u, FZN_REACH_FLOOR_N);
+	CHECK(!fzn_reach_in_doubt(&used, &other), "ways that answer alike were in doubt");
+	answers(&f, &used, 22u, 1u);
+	CHECK(!fzn_reach_in_doubt(&used, &other), "a way a few ms slower was in doubt");
+	for (i = 1; i <= FZN_REACH_FLOOR_N; i++) {
+		CHECK(!fzn_reach_outdone(&used, &other), "a way slowed was left before its floor was slow");
+		answers(&f, &used, 300u, 1u);
+		CHECK(fzn_reach_in_doubt(&used, &other) == (i < FZN_REACH_FLOOR_N),
+		      "a way slowed was not in doubt from its first slow answer to its last");
+	}
+	CHECK(fzn_reach_outdone(&used, &other), "a way slowed was not measured slower by as many answers as its floor is of");
+	answers(&f, &used, 5u, 1u);
+	CHECK(!fzn_reach_in_doubt(&used, &other) && !fzn_reach_outdone(&used, &other), "a way that answered quickly was still in doubt");
+	/* THE WAY BESIDE IT SLOW ONCE, and quick now: its measure is minutes behind. */
+	answers(&f, &used, 150u, 40u);
+	answers(&g, &other, 300u, 40u);
+	CHECK(!fzn_reach_in_doubt(&used, &other), "a way was in doubt beside one that answers slower");
+	answers(&g, &other, 1u, 1u);
+	for (i = 1; fzn_reach_in_doubt(&used, &other) && i < FZN_REACH_PROBE_SETTLE; i++)
+		answers(&g, &other, 1u, 1u);
+	CHECK(i > 1u && i < FZN_REACH_PROBE_SETTLE && fzn_reach_outdone(&used, &other),
+	      "a way quick again was not taken for its answers within those a measure settles in");
+	/* HOW OFTEN. */
+	CHECK(fzn_reach_doubt_due(0u, 0u, 0u, t) && !fzn_reach_doubt_due(0u, 0u, t, t + FZN_REACH_DOUBT_MS - 1u)
+	              && fzn_reach_doubt_due(FZN_REACH_PROBE_SETTLE - 1u, FZN_REACH_PROBE_LOST - 1u, t, t + FZN_REACH_DOUBT_MS),
+	      "a way in doubt was not asked every FZN_REACH_DOUBT_MS, or more often");
+	CHECK(!fzn_reach_doubt_due(0u, FZN_REACH_PROBE_LOST, t, t + FZN_REACH_PROBE_SOON_MS)
+	              && fzn_reach_doubt_due(0u, FZN_REACH_PROBE_LOST, t, t + FZN_REACH_PROBE_EVERY_MS),
+	      "a way in doubt that answers nothing was asked every moment, or never again");
+	CHECK(!fzn_reach_doubt_due(FZN_REACH_PROBE_SETTLE, 0u, t, t + FZN_REACH_PROBE_EVERY_MS - 1u)
+	              && fzn_reach_doubt_due(FZN_REACH_PROBE_SETTLE, 0u, t, t + FZN_REACH_PROBE_EVERY_MS),
+	      "ways that no number of answers settles were asked every moment for good, or never again");
+}
+
 /* AN UNUSED WAY ASKED, sec 2107: soon until its measure has left the prior, then once a minute,
  * and once a minute where it answers nothing. */
 static void test_probe_due(void)
@@ -500,6 +564,7 @@ int main(void)
 	test_beside();
 	test_begun();
 	test_floor();
+	test_in_doubt();
 	test_probe_due();
 	test_faster();
 	test_onward();

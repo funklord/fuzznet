@@ -164,6 +164,27 @@ typedef struct fzn_reach_floor {
 void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms);
 /* The least of what was noted, into `ms`: 1, or 0 where nothing was. */
 int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms);
+/* The last noted, into `ms`: 1, or 0 where nothing was. */
+int fzn_reach_floor_last(const fzn_reach_floor_t *f, uint32_t *ms);
+
+/* WHAT A WAY ANSWERED IN: its last answer, its measure with losses counted, and its floor, ms. */
+typedef struct fzn_reach_times {
+	uint32_t last, measure, floor;
+} fzn_reach_times_t;
+
+/* Whether `in_use` is measured so much slower than `other` that it is left for it: by the
+ * measures (sec 1934) and by the floors (sec 1994). */
+int fzn_reach_outdone(const fzn_reach_times_t *in_use, const fzn_reach_times_t *other);
+
+/* WHETHER THE WAY IN USE IS IN DOUBT, and both ways to be asked again soon, sec 2174: its last
+ * answer was slower than the last of the way beside it by sec 1934's margin, and what is held of
+ * the two does not say so yet. A measure moves an eighth a sample and a floor is the least of
+ * FZN_REACH_FLOOR_N answers, and an idle round asks a host one thing where it asked a dozen: a
+ * way that slowed was left after as many minutes, and one that had been slow once, asked once a
+ * minute, was taken again after as many. Asked soon (`fzn_reach_doubt_due`) it is settled in a
+ * few seconds, by answers that go on so, or by the first that does not; and ways that answer as
+ * they did are asked nothing. */
+int fzn_reach_in_doubt(const fzn_reach_times_t *in_use, const fzn_reach_times_t *other);
 
 /* WHETHER A WAY NOTHING IS SENT ON IS TO BE ASKED NOW, sec 2107: a way beside the one in use
  * (`fzn_reach_beside`) carries nothing, so it is never measured, and only ways measured are
@@ -184,6 +205,13 @@ int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms);
 #define FZN_REACH_PROBE_EVERY_MS 60000u
 #define FZN_REACH_PROBE_LOST 3u
 int fzn_reach_probe_due(uint64_t answered, uint32_t lost_in_row, uint64_t probed_at_ms, uint64_t now_ms);
+
+/* AND WHETHER ONE OF TWO WAYS IN DOUBT IS, sec 2174, asked `asked` times since the doubt began:
+ * every FZN_REACH_DOUBT_MS, about as close together as a round's asks were, for as many as a
+ * measure takes to settle; then once a minute, since two ways at the very margin, or one losing
+ * some, are in doubt for good; and so from FZN_REACH_PROBE_LOST in a row unanswered. */
+#define FZN_REACH_DOUBT_MS 500u
+int fzn_reach_doubt_due(uint32_t asked, uint32_t lost_in_row, uint64_t probed_at_ms, uint64_t now_ms);
 
 /* EVERY WAY STILL HELD for `host` at `now`, each remote once, into `out`, at
  * most `cap` of them: how many were written. A hello said at each, sec 1907,

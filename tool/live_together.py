@@ -197,6 +197,17 @@ def main(argv):
 					out.append(f[0].split(":")[0])
 			return out
 
+		def second_on(net):
+			"""The legs on `net` by which the second asks, or is asked, now."""
+			out = []
+			for who in WHO:
+				for row in ask(socks[who], "list leg 0").split()[4:]:
+					f = row.split(",")
+					if (len(f) > 13 and f[0].startswith(net) and f[13] == "1"
+					    and (who == "h2" or f[0].endswith(".2:%d" % PORT))):
+						out.append("%s at %s" % (who, f[0]))
+			return out
+
 		def probes_answered(who, at):
 			n = 0
 			for name in os.listdir(os.path.join(scratch, "log-" + who)):
@@ -372,12 +383,22 @@ def main(argv):
 				probed = probes_answered("h2", other) - probed_before[other]
 				if not probed:
 					raise failed("e: the third was taken at %s with no probe answered there, so this looked at nothing" % other)
+				# EACH HOST FINDS OUT BY ITS OWN ROUND, sec 2174: the second and the root, and what
+				# they ask it, are off the slowed one before it is asked whether any goes back.
+				while second_on(slowed[:5]):
+					if time.monotonic() - began > PROBED_S:
+						raise failed("e: after %.0f s the second is still asked or asking on the slowed network: %s"
+						             % (PROBED_S, second_on(slowed[:5])))
+					all_found("e: the rest on the way to the faster one", FOUND_S)
+					time.sleep(2.0)
+				all_took = time.monotonic() - began
 				before = turned()
 				time.sleep(KEEPS_S)
 				if asking_third() != [other] or turned() != before:
 					raise failed("e: the faster way was not kept: %s, %s then %s" % (asking_third(), before, turned()))
 				print("livecheck: e: the second, started again, asked the third at %s; slowed there, it took %s in %.1f s, "
-				      "%d probes answered there, and kept to it" % (slowed, other, took, probed), flush=True)
+				      "%d probes answered there, all three were off it in %.1f s, and kept to it"
+				      % (slowed, other, took, probed, all_took), flush=True)
 			print("livecheck: three hosts that meet, move at once and have two ways: passed")
 			return 0
 		except (failed, TimeoutError) as e:

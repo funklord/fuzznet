@@ -15,6 +15,9 @@ Six stores over loopback: R a root and five members joined to it, rounds of
        every other asks it each question alone, and says so once; what it
        writes reaches them, and what they write reaches it
     d  a sibling that relays is said hello to at every hello, as before
+    e  and so is one held at two ways, loopback and this machine's own address:
+       heard once a round neither would be live beside the other. Skipped where
+       the machine has no address of its own
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses:
 one deadline, each daemon in its own process group, and every daemon checked
@@ -25,6 +28,8 @@ Exit 0 on a pass, 1 on a failure.
 
 import os
 import re
+import signal
+import socket
 import sys
 import tempfile
 import time
@@ -49,6 +54,17 @@ OPENING_RE = re.compile(r"the opening with \S+: (\d+) question\(s\) answered as 
 ASKED_RE = re.compile(r"asked since the round before \([^)]*\):((?: \d+\.\d+:\d+/\d+/\d+/\d+)*)")
 ALONE = "answered no opening, as an older host does"
 NO_HELLO = re.compile(r"no hello again this round to (\d+) sibling\(s\)")
+
+
+def own_address():
+	"""This machine's own address, or None; nothing is sent to learn it."""
+	with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+		try:
+			s.connect(("10.255.255.255", 9))
+			at = s.getsockname()[0]
+		except OSError:
+			return None
+	return None if at.startswith("127.") or at == "0.0.0.0" else at
 
 
 def commands():
@@ -219,6 +235,40 @@ def main(argv):
 			if any(held.values()):
 				raise failed("d: siblings that relay were said hello to once a round: %r" % held)
 			print("livecheck: d: siblings that relay are said hello to at every hello")
+
+			# e: held at two ways. m4, started anew where m0 says it is at this machine's own
+			# address, asks it there and says hello from there, and m0 holds both.
+			at = own_address()
+			if not at:
+				print("livecheck: e: skipped: this machine has no address but loopback")
+			else:
+				for k in who:
+					expect(socks[k], k, "set setting host relay/enabled 0", "ok")
+				expect(socks["m0"], "m0", "set setting host net/address %s %d" % (at, port["m0"]), "ok")
+				wait("e: where m0 says it is not read at m4",
+				     lambda: at in ask(socks["m4"], "get setting host=%s net/address" % keys["m0"]))
+				# M0 HELD STILL meanwhile: a hello of its own from loopback first, and m4 asks it there.
+				started["m4"].stop()
+				os.kill(started["m0"].proc.pid, signal.SIGSTOP)
+				try:
+					up("m4")
+					time.sleep(ROUND_S)
+				finally:
+					os.kill(started["m0"].proc.pid, signal.SIGCONT)
+				both = "hello to %s at a way held besides" % keys["m4"][:8]
+				wait("e: m0 never held m4 at two ways", lambda: both in started["m0"].log()[-20000:], 120.0)
+				time.sleep(2 * ROUND_S)
+				mark = len(started["m0"].log())
+				wait("e: m0's rounds did not come",
+				     lambda: started["m0"].log()[mark:].count("a round's end, ") >= 8, 120.0)
+				log = started["m0"].log()[mark:]
+				rounds, said = log.count("a round's end, "), log.count(both)
+				# THREE ROUNDS OF FOUR HAVE IT IN TURN: said once in each is 0.75 a round.
+				if said * 2 < rounds * 3:
+					raise failed("e: a sibling held at two ways was said hello to at the second %d time(s) in %d rounds: once "
+					             "in each it is asked in" % (said, rounds))
+				print("livecheck: e: a sibling held at two ways was said hello to at both at every hello, %d in %d rounds"
+				      % (said, rounds))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

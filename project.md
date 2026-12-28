@@ -105731,7 +105731,8 @@ the third on the slowed way, "one of them unmeasured (150 and 0 ms)". e's first 
 first host back at addresses never used -- is what showed sec 1916's rule taking a new way at
 its first hello (above), so it measured nothing of this. The script's bound is 1100 s now.
 
-**Left:** contact hosts were not probed: built, sec 2146.
+**Left:** contact hosts were not probed: built, sec 2146. Both ways are asked so, and soon, while
+the last answers of the two disagree with what is held of them: sec 2174.
 
 **Tests:** `reach_test` (probe_due), `tool/live_together.py` e. Sabotage: `probe-not-settled`,
 `probe-silence-asked-soon` (reach_test), `way-probe-never-sent` (live_together e only).
@@ -108366,9 +108367,36 @@ positions some 3.4 KiB, where it was 8 KiB of sums before anything differed.
 one is let go when it lapses; a revocation lets all go as before. At 1000 members the hourly proof was
 2 MiB an hour.
 
-**Hello once a round to a sibling asked in its turn**, not every 20 s (sec 622): the next round is past
-it, so nothing kept that way open anyway. One that relays (`relay/enabled`), a base target, a contact's
-host, and everybody when this host has moved are said hello to as before.
+**Hello once a round to a sibling asked in its turn**, not every 20 s (sec 622): the next round is
+past it, so nothing kept that way open anyway. One that relays (`relay/enabled`), one held at more
+than one way, a base target, a contact's host, and everybody when this host has moved are said hello
+to as before.
+
+**The way in use is asked again soon when it is slow** (`fzn_reach_in_doubt`,
+`fzn_reach_doubt_due`). A way is left for one beside it by what its answers measured (secs 1934,
+1994): the measure moves an eighth an answer, and the floor is the least of eight. A round asked a
+host a dozen things and had its eight at once; asking one, a way that slowed was left after eight
+rounds. Of `tool/live_together.py` d, which slows a network by 300 ms and gives 90 s, two runs of
+each side by side: before this section 57.7 s twice; with it, failed twice; with the hellos as
+before and the opening, failed twice; with the opening off, 57.8 and 59.0 s. So the opening was the
+cause. Now, where another way is live beside it and the way in use answered last slower than that
+one did, by sec 1934's margin, the two are in doubt: each is asked the time (sec 2107's ask, 18
+bytes) every half second, until what is held of them says so too and the way is left, or one answers
+otherwise; 32 asks of each at most, then once a minute, for two ways at the very margin. And
+whenever a time ask has shown the way in use the slower, its ways are looked at then, not at the
+host's next hello.
+Four runs side by side: d in 60.4 to 63.0 s; four of the daemon before this section, 56.3, 57.7, 57.7
+and 75.8. In e, a second's way slowed is left by all three in 62 to 71 s; the daemon
+before this section, looked at the same way, left the others there past 240 s, as the way beside it
+had been slow in d and was asked once a minute; so did asking the way in use alone soon.
+Ways that answer as they did, and a host held at one way, are asked nothing more: 40 hosts on the NAS,
+each of one way, cost 8.1 KiB a member a round (p90 9.1), 10.9 questions, 40 KiB in 168 datagrams on
+the wire.
+*And the hellos*: said once a round, two ways of a sibling in turn were never live beside each other
+(50 s, sec 1994), so neither was compared. By the code, in an estate of more siblings than a turn;
+live_together's three hosts are fewer, and never lost a hello.
+*Rejected:* a time ask with every round to every host -- the traffic saved, given back; a shorter
+floor, or one that ages -- a busy host's slow reply would turn hosts to and fro (sec 1994).
 
 **A large block is always a mapping of its own** (`mallopt`, the daemon's start). This is sec 2139's
 question which mapping held ten MiB more in half the members at 300: **the heap**, and in use --
@@ -108430,17 +108458,21 @@ question gives where all agree; sums of sums, a tree -- two more trips where one
 the digest of the whole answer is that tree's root already; raising the round's length -- what a
 change waits.
 
-**Tests.** `opening_test`: agreed is a byte, a wrong guess comes whole, each answer once; whatever the
-room it is kept to and each question has its word; words, another's answer and one cut short are none;
-an opening inside one is not served. `opening_wire_vectors`. `pair_test`: a known answer sends
-nothing, is told by the next pass and is due at once. `admin_test`: the members' sums as expected are
-those answered; a chain's end is kept. `types_test`: the CMDs with 25-28, 33 and 34. **Live**,
+**Tests.** `opening_test`: agreed is a byte, a wrong guess comes whole, each answer once; whatever
+the room it is kept to and each question has its word; words, another's answer and one cut short are
+none; an opening inside one is not served. `opening_wire_vectors`. `pair_test`: a known answer sends
+nothing, is told by the next pass and is due at once. `admin_test`: the members' sums as expected
+are those answered; a chain's end is kept. `types_test`: the CMDs with 25-28, 33 and 34. **Live**,
 `live_round_opening` (livecheck-faults), six hosts: rounds that ask an opening and none of what it
 saves; a setting and a note still travel, and a peer pushed a record is asked anew in that round; a
-host that answers no opening, both ways; hellos. `live_round_parts`' late host answers no opening now,
-or its lateness is the journal's wait. `make scale-gate` bounds a member's whole round at 30 KiB,
-not a host, and its memory at 10 MiB. `scale_estate.py` says questions by message, the wire's bytes
-and datagrams, and takes `--spreads` and `--stagger`.
+host that answers no opening, both ways; hellos, at a sibling's two ways also (e). `reach_test`: a
+way in doubt from its first slow answer to its eighth or a quick one, and beside one quick again;
+how often. `live_together` d; its e waits until all three are off the slowed way before it looks for
+one going back: each finds out by its own round, and it failed of that with the daemon before this
+section too, one run in four. `live_round_parts`' late host answers no opening now, or its lateness
+is the journal's wait. `make scale-gate` bounds a member's whole round at 30 KiB, not a host, and
+its memory at 10 MiB. `scale_estate.py` says questions by message, the wire's bytes and datagrams,
+and takes `--spreads` and `--stagger`.
 
 Sabotage, each by hand and caught: `opening-same-unchecked`, `opening-guess-kept-where-it-differs`,
 `opening-answer-taken-twice`, `opening-serves-an-opening`, `opening-crowds-out-the-rest`,
@@ -108448,8 +108480,10 @@ Sabotage, each by hand and caught: `opening-same-unchecked`, `opening-guess-kept
 `asks-known-answer-not-due` (pair_test); `members-expected-with-the-server`, `members-lapse-unnoted`
 (admin_test); `buckets-even-one` (exchange_test); `opening-older-host-asked-each-round`,
 `opening-moved-forgets-nothing`, `opening-guesses-nothing`, `hello-every-time-to-a-sibling-in-turn`,
-`hello-once-to-a-relay` (live_round_opening); `heap-tables-cleared-whole` by its
-measure at 100 hosts: 18.5 MiB at the member of most without it and 7.2 with, the bound 10.
+`hello-once-to-a-relay`, `hello-once-to-two-ways` (live_round_opening); `outdone-by-the-measure`,
+`doubt-of-an-old-answer`, `doubt-asked-soon-for-good`, `doubt-silence-asked-soon` (reach_test);
+`way-in-use-never-doubted` (live_together d); `heap-tables-cleared-whole` by its measure at 100
+hosts: 18.5 MiB at the member of most without it and 7.2 with, the bound 10.
 
 **Left:**
 - `make scale-gate` as it stands, rounds of 10 s and a window of a minute, held 7 MiB either way: the

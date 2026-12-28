@@ -275,13 +275,27 @@ int fzn_reach_begun(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], co
 	return 0;
 }
 
+static int asked_long_ago(uint64_t probed_at_ms, uint64_t now_ms, uint64_t gap)
+{
+	return !probed_at_ms || now_ms < probed_at_ms || now_ms - probed_at_ms >= gap;
+}
+
+int fzn_reach_doubt_due(uint32_t asked, uint32_t lost_in_row, uint64_t probed_at_ms, uint64_t now_ms)
+{
+	const uint64_t gap = asked < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST
+	                             ? FZN_REACH_DOUBT_MS
+	                             : FZN_REACH_PROBE_EVERY_MS;
+
+	return asked_long_ago(probed_at_ms, now_ms, gap);
+}
+
 int fzn_reach_probe_due(uint64_t answered, uint32_t lost_in_row, uint64_t probed_at_ms, uint64_t now_ms)
 {
 	const uint64_t gap = answered < FZN_REACH_PROBE_SETTLE && lost_in_row < FZN_REACH_PROBE_LOST
 	                             ? FZN_REACH_PROBE_SOON_MS
 	                             : FZN_REACH_PROBE_EVERY_MS;
 
-	return !probed_at_ms || now_ms < probed_at_ms || now_ms - probed_at_ms >= gap;
+	return asked_long_ago(probed_at_ms, now_ms, gap);
 }
 
 void fzn_reach_floor_note(fzn_reach_floor_t *f, uint32_t ms)
@@ -308,6 +322,25 @@ int fzn_reach_floor_of(const fzn_reach_floor_t *f, uint32_t *ms)
 	if (ms)
 		*ms = least;
 	return 1;
+}
+
+int fzn_reach_floor_last(const fzn_reach_floor_t *f, uint32_t *ms)
+{
+	if (!f || !f->n)
+		return 0;
+	if (ms)
+		*ms = f->ms[(f->next + FZN_REACH_FLOOR_N - 1u) % FZN_REACH_FLOOR_N];
+	return 1;
+}
+
+int fzn_reach_outdone(const fzn_reach_times_t *in_use, const fzn_reach_times_t *other)
+{
+	return fzn_reach_faster(in_use->measure, other->measure) && fzn_reach_faster(in_use->floor, other->floor);
+}
+
+int fzn_reach_in_doubt(const fzn_reach_times_t *in_use, const fzn_reach_times_t *other)
+{
+	return fzn_reach_faster(in_use->last, other->last) && !fzn_reach_outdone(in_use, other);
 }
 
 size_t fzn_reach_ways(const fzn_reach_t *r, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now,
