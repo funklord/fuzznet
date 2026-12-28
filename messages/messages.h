@@ -674,6 +674,15 @@ uint64_t fzn_messages_taken_in(const fzn_messages_t *m, const uint8_t device[FZN
  * finds it kept -- and where another line comes under the number of one, both are. */
 fzn_messages_err_t fzn_messages_taken_back(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t to);
 
+/* THE SAME IN PARTS, for a loop: noted first, BEFORE the journal is taken back, so that a
+ * stop anywhere between is taken up at the next start -- a place left past records that
+ * went would pass over as many of those that come. Then `lines` of them a step until it
+ * answers 0; 1 is more to do, -1 a store that refused. Until then nothing is taken in, by
+ * `fzn_messages_absorb` or as an act. `fzn_messages_backs` says whether any is left. */
+int fzn_messages_back_note(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t to);
+int fzn_messages_back_step(const fzn_messages_t *m, size_t lines);
+int fzn_messages_backs(const fzn_messages_t *m);
+
 /*
  * ABSORB what every device's stream gained since `at` -- one entry per
  * device, parallel to `devices`, 0 to read from the beginning -- merged

@@ -109922,6 +109922,34 @@ the third device and in no list of it. A start mended the first two, a conversat
 **Rejected.** *Letting what went go as the stream is taken back*: it is what a person wrote or was
 sent. *Reading every stream from its beginning at each parting*: seconds of a loop, for a tail.
 
+- **Noted before the journal is taken back, and then done in steps** (`fzn_messages_back_note`,
+  `_back_step`). With the journal first, a stop between left a third device's place past records that
+  were gone, and as many of those that came were passed over for good. A stream found to end below its
+  place all the same, as where a disk lost its last records, is taken back so too. Until the lines are off their
+  numbers nothing is taken in, of any stream; an act that comes by itself, a clear made here and a
+  line of this device's own while its own stream is the one have it finished first.
+- **A place off the numbers is made of what the line is**, so as many lines as there are may once have
+  had one number. There were 64 places for each, and with the 65th no conversation took in a line.
+- **A line is moved wherever it is listed.** A stop as a line is put in among older ones lists one of
+  them twice, side by side; with one of the two moved, the other named a row that was gone and hid
+  it. The count goes up before the others are moved along, or that stop lost the last line.
+
+**A clear says which record it goes up to** (`fzn_message_place`'s `head`, a change of the wire: 25
+bytes a stream, 20 in a record). A number alone is of either history, and a third device that cleared
+what the restored one wrote alone let go lines of before the loss that nobody there had seen.
+
+- Where that record is here, the clear is of what is here, and from then on goes by the number.
+- Where another is, it says nothing of what is here.
+- Where none is yet, the lines are hidden and kept, and nothing is erased, until one is; for a week,
+  and then what else it clears is erased.
+- **As a stream is taken back** each clear settled before goes to where the stream ends now, and its
+  lines past that are let go by name. The device that made it says both anew, the clear with the time
+  it was made, as the others cannot tell otherwise which lines it was of.
+- One that goes no further by `issued` and by the numbers than a later one of the same device is over
+  once that one is known to be of what is here.
+
+**Rejected.** *Naming every line cleared*: a conversation of a hundred thousand is then as many acts.
+
 **What the conversations have beside it.** A line that is missing comes by the buckets (sec 565) all
 the same, so what was lost of them for good was what is no line: that one was read, taken back or
 delivered. Notes and claims have no such second way.
@@ -109934,13 +109962,24 @@ of it on all three, one start to mend it, and a line read before the loss read o
 numbers; every line of both conversations is on both, with its words and once, after the mending,
 after more is written, and after a clear. Before the numbers were kept apart, the lines of before the
 loss were missing on the restored host, and with them kept beside, a clear took every line after it.
-Sabotage: twelve entries.
+`messages_test`, since the second reading: mendings of lines by chance, with items in any order, the
+power gone at each save in turn; ninety lines under one number; a clear at a third device, heard before,
+with and after the true line; one made alone, one undone; and what a line costs at a tail of 150 and
+of 1200; `mend_test`, that who reads a stream is told before it is taken back. Sabotage: thirty-two
+entries.
 
-**Cost.** Some ten small writes for each line written alone, once, as the stream is taken back.
+**Cost.** Five small writes for each line that goes off its number, six as it comes again, whatever the
+tail. Measured with the rows in memory, on this machine at load 110: a hundred thousand lines and a tail
+of fifty thousand, 5.4 s off and 7.0 s on again; 20000 and 10000, 1.1 and 1.4 s. Off is in steps of
+20 ms between the loop's other work. On again goes as the records come. Every line's place in every line's
+order is held meanwhile, 16 to 32 bytes a line, and let go after.
 
-**Left.** A clear made on the restored host while it is alone names, by number, records it never had:
-written again after the mending it lets go the lines of before the loss in that conversation, on
-every device.
+**A key nobody has** is looked for once: which place lacks one was asked at every absorb by walking the
+conversation, 20000 rows for a line. Now 7.
+
+**Left.** A clear by a build of before the head was said is not read by this one, nor this one's by that:
+they were on master for some hours, in no release. A
+line sent from this device that never settled keeps its words a week past a clear, as before.
 
 ### Duplicates removed by groups found before the catalogue changed (sec 2184)
 

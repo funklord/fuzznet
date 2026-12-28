@@ -655,13 +655,29 @@ fzn_node_journal_err_t fzn_node_journal_cut(fzn_node_journal_t *nj,
 	return FZN_NODE_JOURNAL_OK;
 }
 
+int fzn_node_journal_id_at(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                           uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	const fzn_journal_entry_t *e;
+	fzn_record_t rec;
+	uint64_t base;
+
+	if (!nj || !key || !id || !(e = entry_of(nj, key, stream)) || seq > e->received)
+		return 0;
+	base = base_get(nj, key, stream, id);
+	if (seq < base)
+		return seq + 1u == base;
+	return fzn_record_store_get(&nj->store, key, stream, seq, buf, sizeof(buf), &rec) == FZN_RECORD_STORE_OK
+	       && nj->hash->hash(nj->hash->ctx, id, FZN_RECORD_ID_LEN, rec.base, rec.len);
+}
+
 fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
                                                   const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
                                                   uint64_t after)
 {
-	uint8_t buf[FZN_RECORD_MAX_LEN], head[FZN_RECORD_ID_LEN];
+	uint8_t head[FZN_RECORD_ID_LEN];
 	fzn_journal_entry_t *e;
-	fzn_record_t rec;
 	uint64_t base;
 
 	if (!nj || !key || !(e = entry_of(nj, key, stream)))
@@ -673,10 +689,11 @@ fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
 	base = base_get(nj, key, stream, head);
 	if (after + 1u < base)
 		return FZN_NODE_JOURNAL_MALFORMED;
-	if (after >= base
-	    && (fzn_record_store_get(&nj->store, key, stream, after, buf, sizeof(buf), &rec)
-	                != FZN_RECORD_STORE_OK
-	        || !nj->hash->hash(nj->hash->ctx, head, sizeof(head), rec.base, rec.len)))
+	if (after >= base && !fzn_node_journal_id_at(nj, key, stream, after, head))
+		return FZN_NODE_JOURNAL_STORE;
+	/* WHO KEEPS A PLACE IN IT writes that down first, or a stop between leaves that place
+	 * past records that are gone, and as many of those that come passed over. */
+	if (nj->taking_back && !nj->taking_back(nj->taking_back_ctx, key, stream, after))
 		return FZN_NODE_JOURNAL_STORE;
 	if (fzn_record_store_cut(&nj->store, key, stream, after + 1u, e->received + 1u) != FZN_RECORD_STORE_OK)
 		return FZN_NODE_JOURNAL_STORE;

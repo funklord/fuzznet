@@ -138,8 +138,8 @@
 #define FZN_MESSAGE_PLACE_DEVICE 1u
 #define FZN_MESSAGE_PLACE_SEALER 2u
 #define FZN_MESSAGE_PLACE_KEY_LEN 8u
-#define FZN_MESSAGE_CLEAR_PLACES_MAX 29u
-#define FZN_MESSAGE_CLEAR_LEN(n) (6u + 17u * (n))
+#define FZN_MESSAGE_CLEAR_PLACES_MAX 20u
+#define FZN_MESSAGE_CLEAR_LEN(n) (6u + 25u * (n))
 
 /* A conversation's key for one epoch. */
 #define FZN_CONVERSATION_KEY_LEN FZN_AEAD_KEY_LEN
@@ -191,12 +191,16 @@ typedef struct fzn_message_let_go {
 	uint32_t epoch;
 } fzn_message_let_go_t;
 
-/* A PLACE IN A STREAM, sec 2159: whose, by the first of its key, and the last
- * sequence at or before which a line is let go. */
+/* A PLACE IN A STREAM, sec 2159: whose, by the first of its key, the last
+ * sequence at or before which a line is let go, and the first of the id of the
+ * record there, zeros where that is not said. A device put back from a backup
+ * uses its numbers again, so a number alone names a line of one of its two
+ * histories (sec 2184). */
 typedef struct fzn_message_place {
 	uint8_t of;
 	uint8_t key[FZN_MESSAGE_PLACE_KEY_LEN];
 	uint64_t upto;
+	uint8_t head[FZN_MESSAGE_PLACE_KEY_LEN];
 } fzn_message_place_t;
 
 /* How many parts a text of `len` bytes takes: 1 or 2, 0 past the most. */

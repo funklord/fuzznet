@@ -11497,6 +11497,52 @@ static void letgo_of_the_lost(void)
 	}
 }
 
+/* A CONVERSATIONS STREAM ABOUT TO BE TAKEN BACK, sec 2184: noted before the journal is. */
+static int messages_taking_back(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t after)
+{
+	(void)ctx;
+	return stream != FZN_MESSAGE_STREAM || !messages_on || fzn_messages_back_note(&node_messages.m, key, after);
+}
+
+/* ITS LINES OFF THEIR NUMBERS, a step at a time between the loop's other work: fifty thousand
+ * in one go held the loop for minutes. Then what has come under those numbers is taken in. */
+#define FZND_BACK_STEP 32u
+#define FZND_BACK_AGAIN_MS 10000u /* after a store that refused */
+static int back_more;
+
+static void messages_back_tick(void)
+{
+	static uint64_t began, again;
+	const uint64_t begun = mono_ms();
+	int more;
+
+	if (!back_more && begun < again)
+		return;
+	if (!messages_on || !order_read.done || !fzn_messages_backs(&node_messages.m)) {
+		back_more = 0;
+		return;
+	}
+	if (!back_more)
+		began = begun;
+	do
+		more = fzn_messages_back_step(&node_messages.m, FZND_BACK_STEP);
+	while (more > 0 && mono_ms() - begun < FZND_LETGO_PASS_MS);
+	back_more = more > 0;
+	if (more > 0)
+		return;
+	if (more < 0) {
+		again = begun + FZND_BACK_AGAIN_MS;
+		say(FZN_ENTRY_WARNING, "messages",
+		    "lines of a conversations stream taken back would not go off their numbers, the store refusing: tried "
+		    "again in %u s, and nothing that arrives is listed until then", FZND_BACK_AGAIN_MS / 1000u);
+		return;
+	}
+	say(FZN_ENTRY_INFO, "messages", "the lines of a conversations stream taken back are off their numbers, over %llu ms",
+	    (unsigned long long)(mono_ms() - began));
+	(void)messages_absorb();
+	news_round_due = 1;
+}
+
 /* THE LINES LET GO ERASED, a step at a time between the loop's other work. */
 static void messages_letgo_tick(void)
 {
@@ -11505,7 +11551,8 @@ static void messages_letgo_tick(void)
 	size_t steps = 0;
 
 	letgo_more = 0;
-	if (!messages_on || !order_read.done)
+	/* NOTHING IS WRITTEN while this device's own history is mended, and this writes. */
+	if (!messages_on || !order_read.done || node_journal.catching_up)
 		return;
 	letgo_of_the_lost();
 	while ((letgo_more = fzn_messages_let_go_step(&node_messages.m, &next)) != 0) {
@@ -11664,7 +11711,7 @@ static void messages_fade_tick(void)
 
 static int messages_letgo_pending(void)
 {
-	return messages_on && (letgo_more || fade_more || keys_more);
+	return messages_on && (back_more || letgo_more || fade_more || keys_more);
 }
 
 /* THE KEYS OF LINES TAKEN IN BEFORE THIS START, noted a step at a time, sec 2170: which are
@@ -69900,6 +69947,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				                           &hash_ops, estate_ms)
 				    == FZN_MESSAGES_OK) {
 					messages_on = 1;
+					node_journal.taking_back = messages_taking_back;
 					/* TAKEN BACK AT THIS START to be mended, sec 2184: before
 					 * any of the true line is learnt. */
 					stream_back(identity.pubkey, FZN_MESSAGE_STREAM,
@@ -71477,6 +71525,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("let_go_tick", let_go_tick());
 			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
 			LOOP_TIMED("messages_order_tick", messages_order_tick());
+			LOOP_TIMED("messages_back_tick", messages_back_tick());
 			LOOP_TIMED("messages_letgo_tick", messages_letgo_tick());
 			LOOP_TIMED("messages_keys_tick", messages_keys_tick());
 			LOOP_TIMED("messages_fade_tick", messages_fade_tick());

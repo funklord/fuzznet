@@ -140,18 +140,19 @@ struct fzn_message_place {
 	fzn_message_stream_of   of;
 	u8                     key[8];                  // the first of its key
 	u64                    upto;                    // the last sequence let go
+	u8                     head[8];                 // the first of that record's id, or zeros
 }
 
 // A CONVERSATION CLEARED, kind 0x737, sec 2159: every line of it written at or
 // before a place in the stream it was written on, as far as the clearing
 // host had each. The same size for ten lines and a hundred thousand, and a
 // line that comes late, or was written on another host meanwhile, is past
-// every place and stays. More than 29 streams take another record, each
+// every place and stays. More than 20 streams take another record, each
 // standing by itself. Calls that ended before it was written go too.
 struct fzn_message_clear {
 	u8                     version [must_eq = 1];   //  0
 	u32                    epoch;                   //  1 the month it was cleared in
-	u8                     count [max = 29];        //  5
+	u8                     count [max = 20];        //  5
 	fzn_message_place      places[count];           //  6
 }
 
@@ -207,6 +208,7 @@ struct fzn_message_cleared {
 enum fzn_message_due_kind : u8 {
 	line  = 1,
 	clear = 2,
+	tell  = 3,	// a clear's lines that went off their numbers, to be said by name
 }
 
 enum fzn_message_due_step : u8 {
@@ -229,6 +231,16 @@ struct fzn_message_due {
 	u8               act[32];		// the act's item's id
 	u64              taken;			// when this host took the act in, ms
 	u64              next;			// not before, ms
+}
+
+// A DEVICE'S STREAM TAKEN BACK, sec 2184, whose lines are not all off their numbers yet:
+// one row each in the index slot, numbered from 0. Written before the journal is taken
+// back, so that a stop anywhere in it is taken up again.
+struct fzn_message_back {
+	u8   version [must_eq = 1];
+	u8   device[32];
+	u64  to;			// where it ends now
+	u64  at;			// the last that is still to be looked at
 }
 
 // WHEN A HOST FIRST SAW a term of this user's, sec 2160: one it heard of only after

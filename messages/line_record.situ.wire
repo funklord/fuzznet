@@ -34,13 +34,19 @@ enum fzn_message_stream_of : u8 unknown=error
   device=1 sealer=2
 
 enum fzn_message_due_kind : u8 unknown=error
-  line=1 clear=2
+  line=1 clear=2 tell=3
 
 enum fzn_message_due_step : u8 unknown=error
   set_aside=1 held=2 erase=3
 
 enum fzn_message_line_what : u8 unknown=error
   kept=1 let_go=2
+
+struct fzn_message_back size=49
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   32        u8         device  big
+  @0x0021   8         u64        to  big
+  @0x0029   8         u64        at  big
 
 struct fzn_message_call size=24
   @0x0000   1         u8         version  must_eq=1
@@ -61,11 +67,11 @@ struct fzn_message_call2 size=56
   @0x0014   4         u32        seconds  big
   @0x0018   32        u8         caller  big
 
-struct fzn_message_clear size=6..499
+struct fzn_message_clear size=6..506
   @0x0000   1         u8         version  must_eq=1
   @0x0001   4         u32        epoch  big
-  @0x0005   1         u8         count  max=29
-  @0x0006   0..493    fzn_message_place places  sized-by=count
+  @0x0005   1         u8         count  max=20
+  @0x0006   0..500    fzn_message_place places  sized-by=count
 
 struct fzn_message_cleared size=81..587
   @0x0000   1         u8         version  must_eq=1
@@ -145,10 +151,11 @@ struct fzn_message_passed size=73
   @0x0001   8         u64        upto  big
   @0x0009   64        u8         chunk  big
 
-struct fzn_message_place size=17
+struct fzn_message_place size=25
   @0x0000   1         fzn_message_stream_of of
   @0x0001   8         u8         key  big
   @0x0009   8         u64        upto  big
+  @0x0011   8         u8         head  big
 
 struct fzn_message_read size=17
   @0x0000   1         u8         version  must_eq=1

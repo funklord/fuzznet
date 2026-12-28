@@ -89,6 +89,10 @@ typedef struct fzn_node_journal {
 	 * hold already, and this node's every later act be refused by them. While
 	 * set, a write answers WAITING. */
 	int catching_up;
+	/* `stream` OF `key` IS ABOUT TO BE TAKEN BACK to end at `after`, before anything of it goes:
+	 * whoever keeps a place in it writes that down. 0 refuses, and it is not. NULL for nobody. */
+	int (*taking_back)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t after);
+	void *taking_back_ctx;
 	/* ABOUT TO LEAVE its estate, sec 1883, with another host being asked whether
 	 * it has everything here: a write now would be had by nobody, so it answers
 	 * WAITING too. */
@@ -295,6 +299,11 @@ fzn_node_journal_err_t fzn_node_journal_base_set(fzn_node_journal_t *nj,
 uint64_t fzn_node_journal_base_below(const fzn_node_journal_t *nj,
                                      const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
                                      uint8_t below[FZN_RECORD_ID_LEN]);
+
+/* THE ID OF RECORD `seq` OF `key`'s `stream`, which the next one names: its own, or what the
+ * base says, one under that. 1, or 0 where nothing here says it. */
+int fzn_node_journal_id_at(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                           uint8_t id[FZN_RECORD_ID_LEN]);
 
 /* A STREAM OF THIS NODE'S OWN TAKEN BACK to end at `after`, sec 1764: the
  * records above it let go, and the next written or pulled follows the one

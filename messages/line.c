@@ -406,6 +406,7 @@ size_t fzn_message_clear_write(uint32_t epoch, const fzn_message_place_t *places
 		fzn_line_record_fzn_message_place_of_set(p, (fzn_line_record_fzn_message_stream_of_t)places[i].of);
 		memcpy(fzn_line_record_fzn_message_place_key_ptr(p), places[i].key, FZN_MESSAGE_PLACE_KEY_LEN);
 		fzn_line_record_fzn_message_place_upto_set(p, places[i].upto);
+		memcpy(fzn_line_record_fzn_message_place_head_ptr(p), places[i].head, FZN_MESSAGE_PLACE_KEY_LEN);
 	}
 	return len;
 }
@@ -437,6 +438,7 @@ int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
 		places[i].of = (uint8_t)fzn_line_record_fzn_message_place_of_get(p);
 		memcpy(places[i].key, fzn_line_record_fzn_message_place_key_ptr(p), FZN_MESSAGE_PLACE_KEY_LEN);
 		places[i].upto = fzn_line_record_fzn_message_place_upto_get(p);
+		memcpy(places[i].head, fzn_line_record_fzn_message_place_head_ptr(p), FZN_MESSAGE_PLACE_KEY_LEN);
 	}
 	return 1;
 }

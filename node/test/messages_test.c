@@ -1960,6 +1960,7 @@ static void test_a_cut_keeps_a_line_whole(void)
 	CHECK(fzn_node_messages_back(&A.nm, A.pub, held + 5u) && *at == held
 	              && fzn_messages_taken_in(&A.nm.m, A.pub) == held
 	              && fzn_node_messages_back(&A.nm, A.pub, first - 1u) && *at == first - 1u
+	              && fzn_messages_back_step(&A.nm.m, SIZE_MAX) == 0
 	              && fzn_messages_taken_in(&A.nm.m, A.pub) == first - 1u && !fzn_node_messages_keys_left(&A.nm),
 	      "a stream taken back was not to be taken in from there");
 }

@@ -93,6 +93,17 @@ static uint8_t w[FZN_PUBKEY_LEN];
 static fzn_node_journal_t here, there, copy;
 static fzn_mend_t *mending_here;
 
+static uint64_t told_after;
+
+static int told_back(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t after)
+{
+	(void)ctx;
+	(void)key;
+	(void)stream;
+	told_after = after;
+	return 0;
+}
+
 /* THE DAEMON'S HOOK while taken back, sec 1781. */
 static int refuse_aside(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
                         const uint8_t id[FZN_RECORD_ID_LEN])
@@ -263,6 +274,12 @@ int main(void)
 	              FZN_NODE_JOURNAL_STREAM, 2u) == FZN_NODE_JOURNAL_OK && says(&here, "ab"),
 	      "fixture: without the hook the copy is learnt, and taken back again");
 	here.journal.refuse = refuse_aside;
+	/* WHO KEEPS A PLACE IN IT is told before anything goes, and may refuse it, sec 2184. */
+	here.taking_back = told_back;
+	CHECK(fzn_node_journal_take_back(&here, w, FZN_NODE_JOURNAL_STREAM, 1u) == FZN_NODE_JOURNAL_STORE && told_after == 1u
+	              && says(&here, "ab"),
+	      "a stream is taken back before who reads it has written that down");
+	here.taking_back = NULL;
 	/* STOPPED WITH THE TRUE LINE LEARNT, and nothing put again. */
 	CHECK(pulled(&here, &there, &forks) == 2u && !forks && says(&here, "abcd") && again()
 	              && !fzn_mend_take_back(&m, &n) && says(&here, "abcd") && fzn_mend_state(core) == FZN_MEND_TAKEN,

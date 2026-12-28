@@ -547,7 +547,7 @@ int fzn_node_messages_back(fzn_node_messages_t *nm, const uint8_t device[FZN_PUB
 			c->upto = c->upto > to ? to : c->upto;
 			c->noted = c->noted > to ? to : c->noted;
 		}
-	return fzn_messages_taken_back(&nm->m, device, to) == FZN_MESSAGES_OK;
+	return fzn_messages_back_note(&nm->m, device, to);
 }
 
 uint64_t fzn_node_messages_cut_point(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN],
@@ -3985,7 +3985,7 @@ static int sealed_places(fzn_node_messages_t *nm, const uint8_t group[FZN_PUBKEY
 	if (!heads)
 		return 0;
 	err = fzn_group_lines_heads(&lines, group, heads, FZN_GROUP_HOSTS_MAX, &count);
-	if (err == FZN_GROUP_LINES_OK && count && (*places = malloc(count * sizeof(**places))))
+	if (err == FZN_GROUP_LINES_OK && count && (*places = calloc(count, sizeof(**places))))
 		for (i = 0; i < count; i++) {
 			(*places)[i].of = FZN_MESSAGE_PLACE_SEALER;
 			memcpy((*places)[i].key, heads[i].host, FZN_MESSAGE_PLACE_KEY_LEN);

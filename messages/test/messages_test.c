@@ -1277,6 +1277,40 @@ static void test_a_line_cut_at_every_save(void)
 	CHECK(all_ok, "a line cut at a save stopped the conversation, or was listed other than once");
 }
 
+/* THE SAME IN A CONVERSATION OF MORE THAN ONE CHUNK (sec 2184), a line put in before all of
+ * it: a cut between two chunks' moving left the last line past the count, written over. */
+static void test_a_line_put_in_a_long_conversation(void)
+{
+	static mem_t kept;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t i, from, held_once, cuts = 0;
+	uint64_t at[1];
+	int cut = 1, wrong = 0;
+	long k;
+
+	for (k = 0; cut && k < 64; k++) {
+		setup();
+		for (i = 1u; i <= 20u; i++)
+			CHECK(write_line(&A, X, FZN_MESSAGE_OUT, (uint8_t)i, "before"), "fixture");
+		id_of(id, 21u);
+		saves_left = k;
+		cut = fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, id, OCTOBER_2026 - 1000u, "cut", 3u) != FZN_MESSAGES_OK;
+		saves_left = -1;
+		cuts += (size_t)cut;
+		memcpy(&kept, &A.store, sizeof(kept));
+		device_up(&A, 0x11, 1u);
+		memcpy(&A.store, &kept, sizeof(kept));
+		at[0] = 0u;
+		CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 22u, "after") && fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK,
+		      "a line cut as it was put in stops a long conversation");
+		for (held_once = 0, from = 0; list(&A, X, from, FZN_MESSAGES_PAGE_MAX) && count; from += count)
+			for (i = 0; i < count; i++)
+				held_once += page[i].id[0] != 21u;
+		wrong += held_once != 21u;
+	}
+	CHECK(cuts > 4u && !cut && !wrong, "a line put in before others and cut loses the last of them");
+}
+
 /* A WINDOW IS NOT REBUILT FROM, sec 560: A's stream held from part way --
  * here its base moved past the first record -- and a reindex refuses before
  * clearing anything, both lines still listed; while the base is the start
@@ -4558,6 +4592,556 @@ static void test_a_clear_and_another_copy(void)
 	      "a line cleared came back as another device's copy of it");
 }
 
+/* ---- a stream taken back, by every way it may be cut short, sec 2184 ------------ */
+
+/* B AS IT WAS BEFORE IT WAS PUT BACK FROM ITS BACKUP: its store and journal as they are. */
+static device_t before;
+
+static void parted(void)
+{
+	before = B;
+	before.store_ops.ctx = &before.store;
+	before.m.store = &before.store_ops;
+	before.m.journal = &before.journal;
+	(void)fzn_node_journal_init_store(&before.journal, &rops, &B.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&before.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+}
+
+static void b_again(void)
+{
+	(void)fzn_node_journal_init_store(&B.journal, &rops, &B.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&B.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+}
+
+static void learnt(const struct rec *r, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		recs[n_recs++] = r[i];
+}
+
+static int written_again(const struct rec *r, size_t n)
+{
+	fzn_record_t rec;
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (fzn_record_open(r[i].bytes, r[i].len, &rec) != FZN_RECORD_OK
+		    || fzn_node_journal_append_on(&B.journal, B.pub, FZN_MESSAGE_STREAM, &B.sign, fzn_record_kind(rec),
+		                                  fzn_record_subject(rec), fzn_record_body(rec), fzn_record_body_len(rec), clock_ms,
+		                                  NULL)
+		               != FZN_NODE_JOURNAL_OK)
+			return 0;
+	return 1;
+}
+
+/* The line that begins at record `i` of `n`, given to `d` by itself. */
+static void given_item(device_t *d, const struct rec *r, size_t n, size_t i)
+{
+	static uint8_t item[FZN_MESSAGES_ITEM_MAX];
+	fzn_message_part_t p;
+	fzn_record_t rec;
+	size_t at = 1u, k;
+
+	if (i >= n || fzn_record_open(r[i].bytes, r[i].len, &rec) != FZN_RECORD_OK || fzn_record_kind(rec) != FZN_MESSAGE_LINE_KIND
+	    || !fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p) || p.part)
+		return;
+	item[0] = p.parts;
+	for (k = 0; k < p.parts; k++) {
+		item[at] = (uint8_t)(r[i + k].len >> 8);
+		item[at + 1u] = (uint8_t)r[i + k].len;
+		memcpy(item + at + 2u, r[i + k].bytes, r[i + k].len);
+		at += 2u + r[i + k].len;
+	}
+	(void)fzn_messages_file(&d->m, item, at, NULL, NULL, NULL);
+}
+
+static unsigned chance_at;
+
+static unsigned chance(unsigned n)
+{
+	chance_at = chance_at * 1103515245u + 12345u;
+	return (chance_at >> 16) % n;
+}
+
+#define SAID_MAX 24u
+static struct {
+	uint8_t id;
+	const uint8_t *contact;
+	const char *text;
+} said_by[SAID_MAX];
+static size_t n_said;
+static char in_two[500];
+
+static void says_one(device_t *d, uint8_t id)
+{
+	said_by[n_said].id = id;
+	said_by[n_said].contact = chance(2u) ? X : Y;
+	said_by[n_said].text = chance(3u) ? (chance(2u) ? "short" : "words") : in_two;
+	(void)write_line(d, said_by[n_said].contact, FZN_MESSAGE_OUT, id, said_by[n_said].text);
+	n_said++;
+}
+
+/* EACH LINE SAID ONCE, in its conversation and in everyone's. */
+static int each_once(device_t *d)
+{
+	const uint8_t *const of[2] = { X, Y };
+	size_t c, k, i, hits, all = 0;
+
+	for (c = 0; c < 2u; c++) {
+		if (!list(d, of[c], 0u, FZN_MESSAGES_PAGE_MAX))
+			return 0;
+		all += count;
+		for (k = 0; k < n_said; k++) {
+			if (said_by[k].contact != of[c])
+				continue;
+			for (hits = 0, i = 0; i < count; i++)
+				hits += (size_t)is_line(i, said_by[k].id, FZN_MESSAGE_OUT, said_by[k].text);
+			if (hits != 1u)
+				return 0;
+		}
+	}
+	return all == n_said && list(d, NULL, 0u, FZN_MESSAGES_PAGE_MAX) && count == n_said;
+}
+
+/* A HOST STARTED AGAIN after the power went, if it did: what it was at is gone on with. */
+static void power_back(void)
+{
+	if (saves_left == 0)
+		saves_left = -1;
+}
+
+/* EVERY KEY B HAS HAD, as `d` holds them, given to `to`: what it wrote before it was put back
+ * may be under one its backup had not. */
+static void keys_of_b(device_t *d, device_t *to)
+{
+	const uint8_t *const of[2] = { X, Y };
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	uint32_t epoch;
+	size_t c, n;
+
+	for (c = 0; c < 2u; c++)
+		for (epoch = 676u; epoch <= 682u; epoch++)
+			for (n = 0; n < FZN_MESSAGES_KEYS_A_PLACE; n++)
+				if (fzn_messages_key_get(&d->m, of[c], epoch, B.pub, n, key))
+					(void)fzn_messages_key_take(&to->m, of[c], epoch, B.pub, key, NULL);
+}
+
+/* ONE MENDING OF LINES BY CHANCE, seen by A, which loses its power at its `cut`th save.
+ * 1 all well, 0 not, and `*over` where the cut never came. */
+static int one_mended(unsigned seed, long cut, int *over)
+{
+	static struct rec true_line[SAID_MAX * 2u], alone[SAID_MAX * 2u];
+	uint8_t id = 1;
+	uint64_t fork;
+	unsigned k, n;
+	size_t n_true, n_alone;
+	long left;
+
+	chance_at = seed;
+	n_said = 0;
+	setup();
+	saves_left = -1;
+	for (n = 1u + chance(3u), k = 0; k < n; k++)
+		says_one(&B, id++);
+	sync_a();
+	keys_b_to_a();
+	fork = fzn_node_journal_received(&B.journal, B.pub, FZN_MESSAGE_STREAM);
+	parted();
+	clock_ms += 1000u * chance(50u);
+	for (n = 1u + chance(5u), k = 0; k < n; k++)
+		says_one(&before, id++);
+	n_true = taken_out(fork, true_line, SAID_MAX * 2u);
+	clock_ms += 1000u * chance(50u);
+	for (n = 1u + chance(5u), k = 0; k < n; k++)
+		says_one(&B, id++);
+	sync_a();
+	keys_b_to_a();
+	for (n = chance(3u), k = 0; k < n; k++)
+		given_item(&A, true_line, n_true, chance((unsigned)n_true));
+	n_alone = taken_out(fork, alone, SAID_MAX * 2u);
+	b_again();
+	(void)fzn_messages_taken_back(&B.m, B.pub, fork);
+	/* A NOTES IT, and then the journal goes: a cut before the note is one before that. */
+	saves_left = cut;
+	if (!fzn_messages_back_note(&A.m, B.pub, fork)) {
+		saves_left = -1;
+		(void)fzn_messages_back_note(&A.m, B.pub, fork);
+	}
+	(void)fzn_messages_back_step(&A.m, chance(4u));
+	power_back();
+	left = saves_left;
+	saves_left = -1;
+	for (n = chance(3u), k = 0; k < n; k++)
+		given_item(&A, true_line, n_true, chance((unsigned)n_true));
+	learnt(true_line, n_true);
+	b_again();
+	sync_b();
+	saves_left = left;
+	if (chance(2u))
+		sync_a();
+	power_back();
+	left = saves_left;
+	saves_left = -1;
+	(void)written_again(alone, n_alone);
+	sync_b();
+	saves_left = left;
+	sync_a();
+	*over = saves_left > 0;
+	saves_left = -1;
+	sync_a();
+	sync_a();
+	keys_of_b(&before, &B);
+	keys_of_b(&before, &A);
+	keys_of_b(&B, &A);
+	return !fzn_messages_backs(&A.m)
+	       && fzn_messages_taken_in(&A.m, B.pub) == fzn_node_journal_received(&B.journal, B.pub, FZN_MESSAGE_STREAM)
+	       && each_once(&A) && each_once(&B);
+}
+
+static void test_a_mending_cut_anywhere(void)
+{
+	unsigned seed, wrong = 0, runs = 0, of = 0;
+	long cut, at = 0;
+	int over;
+
+	memset(in_two, 'b', sizeof(in_two) - 1u);
+	for (seed = 1; seed <= 24u; seed++)
+		if (!one_mended(seed, -1, &over) && !wrong++)
+			of = seed;
+	if (wrong)
+		fprintf(stderr, "  with no cut: %u of 24 wrong, seed %u the first\n", wrong, of);
+	CHECK(!wrong, "a mending loses a line, or lists one twice");
+	for (wrong = 0, seed = 1; seed <= 2u; seed++)
+		for (over = 0, cut = 1; !over && cut < 2000; cut++, runs++)
+			if (!one_mended(seed, cut, &over) && !wrong++) {
+				of = seed;
+				at = cut;
+			}
+	if (wrong)
+		fprintf(stderr, "  %u of %u wrong, seed %u cut at %ld the first\n", wrong, runs, of, at);
+	CHECK(!wrong && runs > 100u, "a mending cut short by the power loses a line, or lists one twice");
+}
+
+/* THE JOURNAL TAKEN BACK AND THE POWER GONE before the lines were: noted, and nothing taken in
+ * until they are off their numbers. */
+static void test_taken_back_after_a_stop(void)
+{
+	static struct rec true_line[4], alone[4];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t n_true, n_alone;
+	uint64_t at[2] = { 9u, 9u };
+
+	setup();
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before"), "fixture: before");
+	sync_a();
+	keys_b_to_a();
+	parted();
+	CHECK(mark(&before, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_HANDED_OVER) && write_line(&before, X, FZN_MESSAGE_OUT, 4u, "true"),
+	      "fixture: the true line");
+	n_true = taken_out(1u, true_line, 4u);
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 2u, "alone") && write_line(&B, X, FZN_MESSAGE_OUT, 3u, "alone too"),
+	      "fixture: alone");
+	sync_a();
+	CHECK(fzn_messages_back_note(&A.m, B.pub, 2u) && fzn_messages_back_note(&A.m, B.pub, 1u)
+	              && fzn_messages_back_note(&A.m, B.pub, 2u) && fzn_messages_backs(&A.m)
+	              && fzn_messages_back_step(&A.m, 1u) == 1 && fzn_messages_taken_in(&A.m, B.pub) == 3u,
+	      "a stream taken back is not noted, or done in one");
+	n_alone = taken_out(1u, alone, 4u);
+	learnt(true_line, n_true);
+	b_again();
+	(void)fzn_messages_taken_back(&B.m, B.pub, 1u);
+	(void)written_again(alone, n_alone);
+	/* THE CALLER HAD READ PAST where it ends now. */
+	(void)fzn_node_journal_init_store(&A.journal, &rops, &A.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&A.journal, A.pub, FZN_MESSAGE_STREAM, NULL);
+	(void)fzn_node_journal_follow_stream(&A.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+	CHECK(fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK
+	              && fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK && !fzn_messages_backs(&A.m)
+	              && list(&A, X, 0u, 9u) && count == 4u,
+	      "after a stop with the journal taken back, what came under those numbers is passed over");
+	id_of(id, 1u);
+	CHECK(fzn_messages_state(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGE_HANDED_OVER, "and a mark among it");
+}
+
+/* THE LAST RECORDS LOST with the power, and nothing noted: others come under their numbers. */
+static void test_a_journal_that_lost_its_end(void)
+{
+	static struct rec lost[4];
+	size_t n_lost;
+
+	setup();
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before") && write_line(&B, X, FZN_MESSAGE_OUT, 2u, "lost here"), "fixture");
+	sync_a();
+	keys_b_to_a();
+	parted();
+	n_lost = taken_out(1u, lost, 4u);
+	sync_a();
+	(void)fzn_node_journal_init_store(&before.journal, &rops, &B.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&before.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+	CHECK(n_lost == 1u && write_line(&before, X, FZN_MESSAGE_OUT, 3u, "under its number"), "fixture: another under the second");
+	sync_a();
+	CHECK(list(&A, X, 0u, 9u) && count == 3u && is_line(0, 3u, FZN_MESSAGE_OUT, "under its number"),
+	      "a line is passed over where the journal had lost its end");
+}
+
+/* AS MANY LINES UNDER ONE NUMBER AS THERE ARE, and those of others are taken in all the same. */
+static void test_many_lines_under_one_number(void)
+{
+	static struct rec one[2];
+	static device_t other;
+	unsigned k, kept = 0;
+
+	setup();
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before"), "fixture: before");
+	sync_a();
+	keys_b_to_a();
+	parted();
+	for (k = 0; k < 90u; k++) {
+		other = before;
+		other.m.store = &other.store_ops;
+		other.m.journal = &other.journal;
+		(void)fzn_node_journal_init_store(&other.journal, &rops, &B.sign, &HASH);
+		(void)fzn_node_journal_follow_stream(&other.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+		(void)write_line(&other, Y, FZN_MESSAGE_OUT, (uint8_t)(10u + k), "one of many");
+		(void)taken_out(1u, one, 2u);
+		given_item(&A, one, 1u, 0u);
+	}
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 2u, "the journal's"), "fixture: the journal's under that number");
+	sync_a();
+	for (k = 0; list(&A, Y, k, FZN_MESSAGES_PAGE_MAX) && count; k += (unsigned)count)
+		kept += (unsigned)count;
+	CHECK(kept == 90u, "of many lines under one number some are not kept");
+	CHECK(fzn_messages_taken_in(&A.m, B.pub) == 2u && list(&A, X, 0u, 9u) && count == 2u
+	              && is_line(0, 2u, FZN_MESSAGE_OUT, "the journal's"),
+	      "and with them no conversation takes in a line any more");
+}
+
+/* CLEARED AT A THIRD DEVICE, A, which had what B wrote alone and not the true line: the line
+ * nobody there had seen stays, and what A cleared goes on both. B hears it with the numbers
+ * free (0), with the true line under them (1), or before A knows of any mending (2). */
+static void test_a_clear_at_a_third_device(void)
+{
+	static const char *const LEFT[] = { "true, the first", "true, the second" };
+	static const uint8_t LEFT_IDS[] = { 4u, 5u };
+	static struct rec true_line[4], alone[4];
+	const uint8_t was = X[FZN_PUBKEY_LEN - 1u];
+	size_t n_true, n_alone, how, k;
+
+	for (how = 0; how < 3u; how++) {
+		setup_two();
+		X[FZN_PUBKEY_LEN - 1u] = (uint8_t)(was + 0x61u + how);
+		CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before"), "fixture: before");
+		both();
+		parted();
+		clock_ms += 1000u;
+		CHECK(write_line(&before, X, FZN_MESSAGE_OUT, 4u, LEFT[0]) && write_line(&before, X, FZN_MESSAGE_OUT, 5u, LEFT[1]),
+		      "fixture: the true line");
+		n_true = taken_out(1u, true_line, 4u);
+		clock_ms += 1000u;
+		CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 2u, "alone") && write_line(&B, X, FZN_MESSAGE_OUT, 3u, "alone too"),
+		      "fixture: alone");
+		both();
+		clock_ms += 1000u;
+		CHECK(all_of(&A, X) == 3u && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && all_of(&A, X) == 0u,
+		      "fixture: cleared at A");
+		/* THE TRUE LINE BY ITSELF, from a host that has it, before A follows. */
+		if (how == 2u)
+			given_item(&A, true_line, n_true, 0u);
+		n_alone = taken_out(1u, alone, 4u);
+		b_again();
+		CHECK(fzn_messages_taken_back(&B.m, B.pub, 1u) == FZN_MESSAGES_OK, "fixture: B taken back");
+		if (how == 0u)
+			sync_b();
+		learnt(true_line, n_true);
+		b_again();
+		sync_b();
+		CHECK(written_again(alone, n_alone), "fixture: written again");
+		sync_b();
+		if (how != 2u)
+			CHECK(fzn_messages_taken_back(&A.m, B.pub, 1u) == FZN_MESSAGES_OK, "fixture: A follows");
+		else
+			CHECK(fzn_messages_back_note(&A.m, B.pub, 1u), "fixture: A is to follow");
+		for (k = 0; k < 4u; k++) {
+			sync_a();
+			(void)steps(&A);
+			keys_b_to_a();
+			sync_b();
+			(void)steps(&B);
+		}
+		CHECK(lists(&A, X, LEFT, LEFT_IDS, 2u), "a line nobody had seen goes with a clear of others under its number");
+		CHECK(lists(&B, X, LEFT, LEFT_IDS, 2u), "what was cleared at one device stays on the one that was mended");
+		/* AND THE WORDS, once none waits any more for lines never settled. */
+		clock_ms += 9u * 86400000u;
+		(void)steps(&A);
+		(void)steps(&B);
+		CHECK(!rows_hold(&A, "alone") && !rows_hold(&B, "alone") && rows_hold(&A, LEFT[0]) && rows_hold(&B, LEFT[0]),
+		      "the words of what was cleared are kept, or of what was not are gone");
+	}
+	X[FZN_PUBKEY_LEN - 1u] = was;
+}
+
+/* CLEARED BY THE RESTORED DEVICE ITSELF while it was alone: written again after the mending,
+ * it lets go what stood there then, and no line of before the loss. */
+static void test_a_clear_made_alone(void)
+{
+	static const char *const LEFT[] = { "true, the first" };
+	static const uint8_t LEFT_IDS[] = { 4u };
+	static struct rec true_line[4], alone[4];
+	const uint8_t was = X[FZN_PUBKEY_LEN - 1u];
+	size_t n_true, n_alone, k;
+
+	setup_two();
+	X[FZN_PUBKEY_LEN - 1u] = (uint8_t)(was + 0x71u);
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before"), "fixture: before");
+	both();
+	parted();
+	clock_ms += 1000u;
+	CHECK(write_line(&before, X, FZN_MESSAGE_OUT, 4u, LEFT[0]), "fixture: the true line");
+	sync_a();
+	n_true = taken_out(1u, true_line, 4u);
+	clock_ms += 1000u;
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 2u, "alone") && fzn_messages_clear(&B.m, X, NULL, 0u) == FZN_MESSAGES_OK
+	              && all_of(&B, X) == 0u,
+	      "fixture: a line and a clear alone");
+	n_alone = taken_out(1u, alone, 4u);
+	b_again();
+	CHECK(fzn_messages_taken_back(&B.m, B.pub, 1u) == FZN_MESSAGES_OK, "fixture: taken back");
+	learnt(true_line, n_true);
+	b_again();
+	sync_b();
+	CHECK(n_alone == 2u && written_again(alone, n_alone), "fixture: written again");
+	for (k = 0; k < 4u; k++) {
+		sync_b();
+		(void)steps(&B);
+		sync_a();
+		(void)steps(&A);
+		keys_b_to_a();
+	}
+	CHECK(lists(&A, X, LEFT, LEFT_IDS, 1u) && lists(&B, X, LEFT, LEFT_IDS, 1u),
+	      "a clear made while a device was alone lets go what it had never seen, or not what it had");
+	X[FZN_PUBKEY_LEN - 1u] = was;
+}
+
+/* A CLEAR BROUGHT BACK, its device lost, after one of its lines went off its number. */
+static void test_a_clear_undone_after_a_mending(void)
+{
+	static struct rec alone[4];
+	size_t undone = 0;
+
+	setup_two();
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 1u, "before") && write_line(&B, X, FZN_MESSAGE_OUT, 2u, "second"), "fixture");
+	both();
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK, "fixture: cleared at A");
+	sync_b();
+	CHECK(all_of(&B, X) == 0u && taken_out(1u, alone, 4u) == 1u, "fixture: cleared at B");
+	b_again();
+	CHECK(fzn_messages_taken_back(&B.m, B.pub, 1u) == FZN_MESSAGES_OK && all_of(&B, X) == 0u,
+	      "a line cleared is listed again as it goes off its number");
+	CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && all_of(&B, X) == 2u,
+	      "a lost device's clear is not all brought back once a line of it went off its number");
+}
+
+/* A CLEAR SAID OF RECORDS NOT HERE YET erases nothing: it waits for the one it names. */
+static void test_a_clear_waits_for_its_record(void)
+{
+	static struct rec alone[4];
+	size_t n_alone;
+
+	setup_two();
+	/* LINES THAT CAME IN: one still to be sent keeps its words a week. */
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 1u, "before") && write_line(&B, X, FZN_MESSAGE_IN, 2u, "second"), "fixture");
+	both();
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK, "fixture: cleared to the second");
+	n_alone = taken_out(1u, alone, 4u);
+	b_again();
+	CHECK(fzn_messages_taken_back(&B.m, B.pub, 1u) == FZN_MESSAGES_OK, "fixture: B's second gone");
+	/* HELD AN HOUR ALONE, so the wait for the record is what keeps them. */
+	B.m.hold_ms = 3600000u;
+	sync_b();
+	(void)steps(&B);
+	clock_ms += 2u * 3600000u;
+	(void)steps(&B);
+	CHECK(rows_hold(&B, "before"), "a clear not known to be of what is here erases it");
+	learnt(alone, n_alone);
+	b_again();
+	B.m.hold_ms = 3600000u;
+	sync_b();
+	clock_ms += 2u * 3600000u;
+	(void)steps(&B);
+	CHECK(all_of(&B, X) == 0u && !rows_hold(&B, "before") && !rows_hold(&B, "second"),
+	      "a clear whose record came is not of the lines it says");
+}
+
+/* A KEY NOBODY HAS is looked for once, not at every line that comes. */
+static void test_a_missing_key_costs_once(void)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	uint32_t epoch;
+	size_t was;
+
+	deep_clear();
+	setup();
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 1u, "sealed"), "fixture: a line under B's key");
+	epoch = fzn_message_epoch_of(clock_ms);
+	A.store_ops.load = deep_load;
+	A.store_ops.save = deep_save;
+	A.store_ops.remove = deep_remove;
+	A.store_ops.list = NULL;
+	sync_a();
+	CHECK(fzn_messages_key_wanted(&A.m, X, epoch, B.pub), "fixture: its key is wanted");
+	was = line_loads;
+	CHECK(fzn_messages_key_wanted(&A.m, X, epoch, B.pub) && line_loads == was,
+	      "a key known to be missing walks the conversation again");
+	CHECK(fzn_messages_key_get(&B.m, X, epoch, B.pub, 0u, key)
+	              && fzn_messages_key_take(&A.m, X, epoch, B.pub, key, NULL) == FZN_MESSAGES_OK
+	              && !fzn_messages_key_wanted(&A.m, X, epoch, B.pub),
+	      "a key that came is wanted still");
+	deep_clear();
+}
+
+/* WHAT A STREAM TAKEN BACK COSTS, a line: the same for a long tail as for a short one. */
+static void test_a_long_tail_taken_back(void)
+{
+	size_t n, was, cost[2];
+	unsigned k;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at;
+
+	for (n = 0; n < 2u; n++) {
+		const unsigned tail = n ? 1200u : 150u;
+
+		deep_clear();
+		setup();
+		B.store_ops.load = deep_load;
+		B.store_ops.save = deep_save;
+		B.store_ops.remove = deep_remove;
+		B.store_ops.list = NULL;
+		for (k = 1; k <= tail + 50u; k++) {
+			id_of(id, (uint8_t)k);
+			id[1] = (uint8_t)(k >> 8);
+			if (fzn_messages_write(&B.m, X, FZN_MESSAGE_OUT, id, clock_ms + k, "words", 5u) != FZN_MESSAGES_OK)
+				break;
+		}
+		CHECK(k == tail + 51u, "fixture: a long conversation");
+		was = index_loads;
+		at = 0;
+		CHECK(fzn_messages_taken_back(&B.m, B.pub, 50u) == FZN_MESSAGES_OK
+		              && fzn_messages_absorb(&B.m, &at, NULL, NULL, NULL) == FZN_MESSAGES_OK
+		              && fzn_messages_taken_in(&B.m, B.pub) == tail + 50u,
+		      "a long tail taken back does not come again");
+		cost[n] = (index_loads - was) / tail;
+	}
+	if (cost[1] > cost[0] + cost[0] / 2u)
+		fprintf(stderr, "  %zu index rows read a line at a tail of 150, %zu at 1200\n", cost[0], cost[1]);
+	CHECK(cost[1] <= cost[0] + cost[0] / 2u, "a long tail taken back costs its square");
+	CHECK(list(&B, NULL, 0u, FZN_MESSAGES_PAGE_MAX) && count == FZN_MESSAGES_PAGE_MAX && page[0].readable
+	              && list(&B, NULL, 800u, FZN_MESSAGES_PAGE_MAX) && count == FZN_MESSAGES_PAGE_MAX && page[0].readable,
+	      "and a line that came again is out of everyone's listing");
+	deep_clear();
+}
+
 /* A clock that stands until it is moved, for what goes to the moment. */
 static uint64_t standing(void)
 {
@@ -4776,6 +5360,8 @@ static void test_a_line_cleared_before_it_came(void)
 		if (k == 0) {
 			clock_ms += 1000u;
 			CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK, "fixture: cleared again");
+			exchange(&A, &items_a, &B);
+			/* AND THE LINE AFTER IT, which is the record it names (sec 2184). */
 			exchange(&A, &items_a, &B);
 			clock_ms += 8u * 86400000u;
 			steps(&B);
@@ -5094,6 +5680,7 @@ int main(void)
 	test_written_order_not_learned();
 	test_filed_apart_listed_alike();
 	test_a_line_cut_at_every_save();
+	test_a_line_put_in_a_long_conversation();
 	test_the_written_order_window();
 	test_a_backlog_in_its_place();
 	test_no_reindex_from_a_window();
@@ -5166,6 +5753,16 @@ int main(void)
 	test_said_after();
 	test_a_stream_taken_back();
 	test_a_number_said_by_another_host();
+	test_a_mending_cut_anywhere();
+	test_taken_back_after_a_stop();
+	test_a_journal_that_lost_its_end();
+	test_many_lines_under_one_number();
+	test_a_clear_at_a_third_device();
+	test_a_clear_made_alone();
+	test_a_clear_undone_after_a_mending();
+	test_a_clear_waits_for_its_record();
+	test_a_missing_key_costs_once();
+	test_a_long_tail_taken_back();
 	/* Last: it clears X, which is remembered for the store the next test would begin anew. */
 	test_owed_against_every_line();
 	if (failures) {
