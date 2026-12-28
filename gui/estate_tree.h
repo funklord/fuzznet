@@ -106,6 +106,10 @@ struct fzn_estate_setting {
 	QString label;      /* what a person reads, a sentence's start */
 	QStringList values; /* what may be set; empty for words the person types */
 	QStringList words;  /* what each value says, beside `values`; the empty value is "not set" */
+	/* WHAT MAY BE TYPED where there are no values, in words, and what is sent for what was: itself
+	 * where this is not given. */
+	QString hint = QString();
+	std::function<QString(const QString &typed)> sent = nullptr;
 };
 
 /* A MACHINE'S STATE IN A PROGRAM'S EYES, sec 1992 (diskcfgd, 20261223T1345Z): a cell the tree

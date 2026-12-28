@@ -2,6 +2,7 @@
 #include "schema.h"
 #include "permit.h"
 #include "ring_held.h"
+#include "wake_words.h"
 #include "rule.h"
 #include "../state/scope.h"
 #include "../local/escape.h"
@@ -435,6 +436,15 @@ static const char *ring_let_check(const uint8_t *value, size_t len)
 	return i < len || len != 16u ? "sixteen hex digits, new each time" : NULL;
 }
 
+static const char *wake_check(const uint8_t *value, size_t len)
+{
+	fzn_wake_t how;
+
+	return fzn_wake_parse(value, len, &how) ? NULL
+	                                        : "lan and the address of its network card, as lan 52:54:00:12:34:56, with ADDRESS[:PORT] "
+	                                          "after it for another network than its own; or object NAME";
+}
+
 /* THE HAND-ONLY CHECKS, by key: the grammars the registry types as
  * printable text of their bounds (sec 1330), attached to its rows here. */
 static const struct {
@@ -451,7 +461,7 @@ static const struct {
 	{ "message/muteall/", mute_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
-	{ "ring/let/", ring_let_check },
+	{ "ring/let/", ring_let_check },         { "host/wake", wake_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };

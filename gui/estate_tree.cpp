@@ -307,7 +307,14 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	idle.words = QStringList() << tr("never") << tr("10 minutes") << tr("30 minutes") << tr("an hour") << tr("4 hours");
 	m_settings.append(idle);
 	wake.key = QStringLiteral("host/wake");
-	wake.label = tr("Is woken by (lan MAC [ADDRESS], or object NAME)");
+	wake.label = tr("Is switched on from afar by");
+	wake.hint = tr("the address of its network card, as 52:54:00:12:34:56, or object and the name of a smart plug");
+	/* AN ADDRESS ALONE is what a card's label and a router's list give. */
+	wake.sent = [](const QString &typed) {
+		static const QRegularExpression mac(QStringLiteral("^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}( .*)?$"));
+
+		return mac.match(typed).hasMatch() ? QStringLiteral("lan ") + typed : typed;
+	};
 	m_settings.append(wake);
 	m_machines = new QPushButton(tr("Machines"), this);
 	m_peers = new QPushButton(tr("Peers"), this);
@@ -451,7 +458,11 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 			m_status->setText(tr("%1 is no longer listed; %2 was not set.").arg(m_edit_said, m_edit->accessibleName()));
 			return;
 		}
-		(void)set_setting(m_edit_key, m_edit->text().trimmed());
+		QString value = m_edit->text().trimmed();
+		for (const fzn_estate_setting &s : m_settings)
+			if (s.key == m_edit_key && s.sent && !value.isEmpty())
+				value = s.sent(value);
+		(void)set_setting(m_edit_key, value);
 	});
 	connect(m_machines, &QPushButton::clicked, [this]() { show_peers(false); });
 	connect(m_peers, &QPushButton::clicked, [this]() { show_peers(true); });
@@ -650,11 +661,12 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 				m_edit_peer = m_chosen_peer;
 				m_edit_said = machine_name(chosen_machine());
 				m_edit->setAccessibleName(s.label);
-				m_edit->setPlaceholderText(s.label);
+				m_edit->setPlaceholderText(s.hint.isEmpty() ? s.label : s.hint);
 				m_edit->setText(setting(s.key));
 				m_edit->show();
 				fzn_type_here(m_edit);
-				m_status->setText(tr("%1: type it, and press Enter.").arg(s.label));
+				m_status->setText(s.hint.isEmpty() ? tr("%1: type it, and press Enter.").arg(s.label)
+				                                   : tr("%1: type %2, and press Enter.").arg(s.label, s.hint));
 			} else {
 				(void)set_setting(s.key, t.second.second);
 			}
@@ -1131,7 +1143,7 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 {
 	qint64 heard = -1, idle = 0, until = 0;
 	int holds = 0;
-	bool self = false, lost = false;
+	bool self = false, lost = false, wakeable = false;
 	int refused = 0;
 	for (const fzn_estate_row &r : peers) {
 		refused = qMax(refused, r.ring_refused);
@@ -1141,6 +1153,7 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 		if (r.idle_off_s > idle)
 			idle = r.idle_off_s;
 		holds += r.holds;
+		wakeable = wakeable || r.wakeable;
 		if (r.held_until > until)
 			until = r.held_until;
 		self = self || r.self;
@@ -1149,12 +1162,12 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 	if (self)
 		said.append(tr("this machine"));
 	else if (holds && (heard < 0 || heard >= 180))
-		said.append(tr("waking"));
+		said.append(wakeable ? tr("being switched on") : tr("needed, and to be switched on by hand"));
 	else
 		said.append(heard_words(heard));
 	if (holds)
-		said.append(tr("held by %1 until %2")
-		                    .arg(QString::number(holds), QLocale().toString(QDateTime::fromSecsSinceEpoch(until),
+		said.append(tr("kept on until %1")
+		                    .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch(until),
 		                                                                    QLocale::ShortFormat)));
 	if (refused == FZN_RPC_RING_BARRED)
 		said.append(tr("not let make this device ring"));
@@ -1813,7 +1826,20 @@ bool fzn_estate_tree::turn(bool on)
 		m_status->setText(tr("Not turned off: %1").arg(why));
 		return false;
 	}
-	return ask_node(chosen_target_key(), on ? tr("Turn on") : tr("Turn off"), chosen_peers(), [target, on](fzn_gui_rpc *r) {
+	/* SILENT, and nothing says how it is switched on from afar: a person has to. */
+	const QStringList peers = chosen_peers();
+	const QString name = machine_name(chosen_machine());
+	qint64 heard = -1;
+	bool wakeable = false, self = false;
+	for (const fzn_estate_row &r : m_rows)
+		if (peers.contains(r.peer)) {
+			self = self || r.self;
+			wakeable = wakeable || r.wakeable;
+			if (r.heard_s >= 0 && (heard < 0 || r.heard_s < heard))
+				heard = r.heard_s;
+		}
+	const bool by_hand = !self && !wakeable && (heard < 0 || heard >= 180);
+	return ask_node(chosen_target_key(), on ? tr("Turn on") : tr("Turn off"), chosen_peers(), [target, on, by_hand, name](fzn_gui_rpc *r) {
 		fzn_estate_answer a;
 		size_t held = 0;
 
@@ -1822,7 +1848,10 @@ bool fzn_estate_tree::turn(bool on)
 			return a;
 		}
 		a.done = true;
-		a.words = on ? tr("Turned on: woken if it is off, and kept up until turned off.")
+		a.words = on && by_hand ? tr("%1 does not answer, and nothing says how it is switched on from afar: switch it on by hand. "
+		                             "It is kept on from then. Settings has how, for the next time.")
+		                                  .arg(name)
+		          : on ? tr("Turned on: woken if it is off, and kept up until turned off.")
 		          : held ? tr("Not switched off: %1 keep it up, and are followed.")
 		                           .arg(fzn_count_words((long long)held, "hold", "holds"))
 		                 : tr("Turned off: it switches itself off now.");

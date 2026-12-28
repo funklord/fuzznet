@@ -59,6 +59,7 @@ static int checks, failures;
 
 /* A THIRD MACHINE, and backup03 taken out of the estate (sec 2198). */
 static int nas_there, backup_out;
+static int no_wake; /* nothing says how backup03 is switched on from afar */
 static int silent, marked_lost;
 static char last_hold[128];
 /* BACKUP IN CHARGE, two of three needed (sec 1937): taking it out offers a lower k. */
@@ -151,6 +152,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok host backup03\n");
 	if (!strcmp(line, "get setting host=" BACKUP " host/idle-off"))
 		return (size_t)snprintf(reply, cap, "ok host 1800\n");
+	if (!strcmp(line, "get setting host=" BACKUP " host/wake") && no_wake)
+		return (size_t)snprintf(reply, cap, "ok absent\n");
 	if (!strcmp(line, "get setting host=" BACKUP " host/wake"))
 		return (size_t)snprintf(reply, cap, "ok host lan%%20aa:bb:cc:dd:ee:ff\n");
 	/* BACKUP IN CHARGE AS A KEY OF ITS OWN, which it says (sec 1949). */
@@ -300,7 +303,7 @@ int main(int argc, char **argv)
 	CHECK(l.value(0).startsWith("desk | this machine"), "this machine not named and said");
 	CHECK(l.value(1).startsWith("  desk, this one") && l.value(2).startsWith("  no name, key bbbbbbbb (snurra) | answering"),
 	      "two peers of one machine not grouped under it");
-	CHECK(l.value(3).startsWith("backup03 | waking, held by 1 until") && l.value(3).contains("may switch itself off after")
+	CHECK(l.value(3).startsWith("backup03 | being switched on, kept on until") && l.value(3).contains("may switch itself off after")
 	              && l.value(3).endsWith("1 alarm, the worst error"),
 	      "a held, silent machine with an idle time and an alarm not said so");
 	CHECK(v.status() == QStringLiteral("2 machines with 3 peers."), "the count is not in words");
@@ -349,6 +352,14 @@ int main(int argc, char **argv)
 	              && v.status().startsWith("Not switched off: 2 holds keep it up"),
 	      "turning a machine on and off was not asked of the node by its peer's key, or holds not said");
 
+	/* NOTHING SAYS HOW IT IS SWITCHED ON FROM AFAR, sec 2198: it is a person's to do, and that is said. */
+	no_wake = 1;
+	CHECK(v.refresh() && v.lines().value(3).startsWith("backup03 | needed, and to be switched on by hand"),
+	      qPrintable("a machine nothing here can wake is said to be woken: " + v.lines().value(3)));
+	CHECK(settle(v.turn(true)) && v.status().startsWith("backup03 does not answer") && v.status().contains("switch it on by hand"),
+	      qPrintable("turned on, and that nobody can but by hand was not said: " + v.status()));
+	no_wake = 0;
+	CHECK(v.refresh() && settle(v.turn(true)) && v.status().startsWith("Turned on: woken"), "one that can be woken is left to a hand");
 
 	/* EVERY INPUT NAMED, the setting's words too before any is typed (fuzzypickles, 20261223T1420Z). */
 	for (QLineEdit *e : v.findChildren<QLineEdit *>())
@@ -403,6 +414,29 @@ int main(int argc, char **argv)
 			if (e->isVisible() && e->text().startsWith(QStringLiteral("lan ")))
 				edit = e;
 		CHECK(backup && edit, "fixture: Change... opened for the backup");
+		CHECK(v.status().contains("52:54:00:12:34:56") && edit && edit->placeholderText().contains("network card"),
+		      "what is to be typed is not said");
+		/* THE CARD'S ADDRESS ALONE, as its label has it, is enough. */
+		if (edit) {
+			edit->setText(QStringLiteral("52-54-00-12-34-56"));
+			Q_EMIT edit->returnPressed();
+		}
+		CHECK(settle(true) && !strcmp(last_hold, "set setting host=" BACKUP " host/wake lan 52-54-00-12-34-56"),
+		      qPrintable(QString("a card's address was not enough: %1").arg(last_hold)));
+		/* READ AGAIN once set, and the rows made anew by the answer. */
+		QElapsedTimer read;
+		read.start();
+		while (!v.settings_read() && read.elapsed() < 20000)
+			app.processEvents(QEventLoop::AllEvents, 10);
+		backup = nullptr;
+		for (int i = 0; i < tree->topLevelItemCount(); i++)
+			if (tree->topLevelItem(i)->data(0, Qt::UserRole).toString() == QStringLiteral(BACKUP_M))
+				backup = tree->topLevelItem(i);
+		fzn_menu_set_exec([&change](QMenu *menu, QWidget *, const QPoint &) -> QAction * { return change(menu); });
+		if (backup)
+			tree->customContextMenuRequested(tree->visualItemRect(backup).center());
+		fzn_menu_set_exec(nullptr);
+		CHECK(edit && edit->isVisible(), "fixture: Change... opened again");
 		v.choose(DESK_M);
 		settle(true);
 		CHECK(edit && edit->isHidden() && v.status().contains("was not set on backup03"),

@@ -416,6 +416,25 @@ static void test_the_verbs(void)
 		set.about = own;
 		CHECK(fzn_node_schema_unusable(NULL, &set, own, &e) != NULL,
 		      "this host's own cell past its bound is not said");
+		/* HOW IT IS SWITCHED ON FROM AFAR, sec 2198: said where it is set, not on the night it is needed. */
+		{
+			static const char *const GOOD[] = { "lan 52:54:00:12:34:56", "lan 52-54-00-12-34-56 10.9.0.255:9", "object plug_1" };
+			static const char *const BAD[] = { "52:54:00:12:34:56", "lan nas.local", "backup plug", "object Plug" };
+			size_t i;
+
+			set.key = (const uint8_t *)"host/wake";
+			set.key_len = 9u;
+			for (i = 0; i < sizeof(GOOD) / sizeof(GOOD[0]); i++) {
+				set.value = (const uint8_t *)GOOD[i];
+				set.value_len = (uint32_t)strlen(GOOD[i]);
+				CHECK(fzn_node_schema_unusable(NULL, &set, own, &e) == NULL, GOOD[i]);
+			}
+			for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++) {
+				set.value = (const uint8_t *)BAD[i];
+				set.value_len = (uint32_t)strlen(BAD[i]);
+				CHECK(fzn_node_schema_unusable(NULL, &set, own, &e) != NULL, BAD[i]);
+			}
+		}
 		set.key = (const uint8_t *)"nobody/declares";
 		set.key_len = 15u;
 		CHECK(fzn_node_schema_unusable(NULL, &set, own, &e) == NULL, "an undeclared key is said");

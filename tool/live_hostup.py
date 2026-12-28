@@ -213,6 +213,9 @@ def main(argv):
 
 			# a: named and wakeable, held by name from A, read on R.
 			expect(socks["r"], "r", "set setting host host/name backup", "ok")
+			got = said("r", "set setting host host/wake backup_plug")
+			if not got.startswith("malformed") or "network card" not in got:
+				raise failed("a: a way to wake it that is none was taken, or refused in no words: %r" % got)
 			expect(socks["r"], "r", "set setting host host/wake lan aa:bb:cc:dd:ee:ff 127.0.0.1:%d"
 			       % catch.getsockname()[1], "ok")
 			polled("a", "add hostup backup job 600", lambda g: g == "ok",

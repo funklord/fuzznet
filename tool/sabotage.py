@@ -15282,6 +15282,34 @@ SABOTAGES = [
 		"one taken out is said to be not paired; hosts_view_test -- sec 2198",
 	),
 	(
+		"wake-any-words",
+		"node/schema.c",
+		"         { \"host/wake\", wake_check },\n",
+		"\n",
+		"words that wake nothing are taken, and found out on the night it is needed; schema_test, live_hostup a -- sec 2198",
+	),
+	(
+		"gui-estate-wakes-by-nothing",
+		"gui/estate_tree.cpp",
+		"\t\tsaid.append(wakeable ? tr",
+		"\t\tsaid.append(1 ? tr",
+		"a machine nothing here can wake is said to be switched on; estate_tree_test -- sec 2198",
+	),
+	(
+		"gui-estate-by-hand-unsaid",
+		"gui/estate_tree.cpp",
+		"\tconst bool by_hand = !self",
+		"\tconst bool by_hand = 0 && !self",
+		"turned on where only a hand can, it is said to be woken; estate_tree_test -- sec 2198",
+	),
+	(
+		"gui-estate-card-alone-refused",
+		"gui/estate_tree.cpp",
+		"\t\t\tif (s.key == m_edit_key && s.sent && !value.isEmpty())\n",
+		"\t\t\tif (0)\n",
+		"a network card's address alone wakes nothing; estate_tree_test -- sec 2198",
+	),
+	(
 		"gui-estate-old-one-called-lost",
 		"gui/estate_tree.cpp",
 		"menu.addAction(row->lost ? tr(\"It will not turn up...\") : tr(\"I no longer use it...\")) : nullptr;",
@@ -32118,7 +32146,7 @@ SABOTAGES = [
 	),
 	(
 		"wake-any-object-name",
-		"node/wake.c",
+		"node/wake_words.h",
 		"\t\t\tif (!((w[i] >= 'a' && w[i] <= 'z') || (w[i] >= '0' && w[i] <= '9') || w[i] == '_'))\n\t\t\t\treturn 0;\n",
 		"",
 		"a wake by an object no object can be named is taken, and wakes nothing -- sec 1815",

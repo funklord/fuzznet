@@ -111941,6 +111941,24 @@ Sabotage: `alarm-about-the-sayer`, `alarms-view-by-the-sayer`, `alarm-by-key`, `
 `gui-estate-lost-is-gone`, `gui-estate-choice-not-offered`, `gui-hosts-lost-nameless`,
 `gui-hosts-out-is-unpaired`.
 
+### Sec 2198: how a machine is switched on from afar {#wake-in-words}
+
+- **"Is woken by (lan MAC [ADDRESS], or object NAME)"** was the menu's word for it, and whatever was typed
+  was taken: "backup_plug" stood for months, until the night it was needed. The menu says *Is switched on
+  from afar by*, and asks for the address of the network card or `object` and the name of a smart plug. The
+  card's address alone is enough there. The node refuses at once what wakes nothing, in words
+  (`node/wake_words.h`, which the settings' check and the waking both read).
+- **What cannot be woken is said to be a hand's to switch on**, in its row and as *Turn on* is pressed: it
+  said "waking", and "Turned on: woken if it is off".
+- "held by 1 until" is "kept on until".
+
+*Rejected:* **the machine's own card published by the daemon**: whether a card wakes its machine is known
+to whoever sets it up, which is netcfgd (`set derived host/wake`), and one published without that would say
+of a machine that it can be woken where it cannot.
+
+**Tests:** `schema_test`, `records_test`, `estate_tree_test`, `live_hostup` a. Sabotage: `wake-any-words`,
+`gui-estate-wakes-by-nothing`, `gui-estate-by-hand-unsaid`, `gui-estate-card-alone-refused`.
+
 ### Sec 2198: an old machine goes without being called lost {#no-longer-used}
 
 - **"I no longer use it..."** on each machine that is not marked lost, beside "Lost or stolen...": a router

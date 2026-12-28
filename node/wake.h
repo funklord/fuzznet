@@ -19,24 +19,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FZN_WAKE_KEY "host/wake"
+#include "wake_words.h"
+
 #define FZN_WAKE_PACKET_LEN 102u
-#define FZN_WAKE_PORT 9u
-#define FZN_WAKE_OBJECT_MAX 32u
-
-typedef enum fzn_wake_kind { FZN_WAKE_NONE = 0, FZN_WAKE_LAN = 1, FZN_WAKE_OBJECT = 2 } fzn_wake_kind_t;
-
-typedef struct fzn_wake {
-	fzn_wake_kind_t kind;
-	uint8_t mac[6];
-	uint8_t address[4]; /* 255.255.255.255 unless named */
-	uint16_t port;
-	char object[FZN_WAKE_OBJECT_MAX + 1u];
-	size_t object_len;
-} fzn_wake_t;
-
-/* A SETTING'S VALUE read: 1, or 0 for one out of shape. */
-int fzn_wake_parse(const uint8_t *value, size_t len, fzn_wake_t *out);
 
 /* THE MAGIC PACKET: six 0xff, then the MAC sixteen times. */
 void fzn_wake_packet(const uint8_t mac[6], uint8_t out[FZN_WAKE_PACKET_LEN]);
