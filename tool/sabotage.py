@@ -44127,6 +44127,27 @@ SABOTAGES = [
 		"what a line that is gone was being changed to goes with it, unsaid; conversation_view_test -- sec 2158",
 	),
 	(
+		"files-waited-for-asked-at-once",
+		"gui/conversation_view.cpp",
+		"\t\tif (within_ms >= 0 && asked && since.elapsed() >= within_ms)\n",
+		"\t\tif (0 && within_ms >= 0 && asked)\n",
+		"ten files waited for from a slow node hold the window; conversation_view_test -- sec 1526",
+	),
+	(
+		"files-waited-for-the-first-alone",
+		"gui/conversation_view.cpp",
+		"\t\tm_pending_turn = i + 1;\n",
+		"",
+		"from a slow node the first file alone is ever looked for; conversation_view_test -- sec 1526",
+	),
+	(
+		"picture-closed-takes-the-keys",
+		"gui/conversation_view.cpp",
+		"\tif (had_keys)\n\t\tm_lines->setFocus();\n",
+		"\t(void)had_keys;\n\tm_lines->setFocus();\n",
+		"a picture closed as a conversation opens takes the keys from whoever types; conversation_view_test -- sec 1242",
+	),
+	(
 		"conversation-edit-lost-with-its-name",
 		"gui/conversation_view.cpp",
 		"\t\tif (!words.isEmpty())\n\t\t\tend_change(words);\n",

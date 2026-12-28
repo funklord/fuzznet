@@ -370,7 +370,9 @@ public:
 	 * lands, sec 1526: looked at on the watch's tick, shown or not. How
 	 * many are waiting, and a look now: how many were written. */
 	int pending_saves() const;
-	int land_pending();
+	/* `within_ms`: those asked about in this time and at least one, the rest at the next
+	 * look; -1 for all. */
+	int land_pending(int within_ms = -1);
 	/* A STICKER WHOSE PACK HAS NOT COME, drawn when it lands (sec 1534):
 	 * looked for again on the watch's tick while shown, for a minute from
 	 * its first miss (sec 1563), then left as its words. How many were
@@ -492,6 +494,7 @@ private:
 		int how;         /* 0 a save; FZN_OPEN_* a copy to hand on (sec 1991) */
 	};
 	QVector<pending_save> m_pending;
+	int m_pending_turn = 0;
 	bool save_ref(const QByteArray &ref, const QString &where, int how = 0);
 	bool refused_open(const QByteArray &ref, const QString &path);
 	void hand_on(const QByteArray &ref, int how, const QString &path);

@@ -1685,6 +1685,16 @@ int main(int argc, char **argv)
 		              && d.status() == "Nothing here opens holiday.jpg; save it instead.",
 		      "a host that opened nothing was not said");
 		takes = true;
+		/* ONE A LOOK WHERE THE NODE IS SLOW, each in its turn: the second at the second look,
+		 * though the first waits still. */
+		file_partial = 1;
+		CHECK(d.line_act(0, "Open") && d.open_line(0, "/tmp/again.jpg") && d.pending_saves() == 2 && d.land_pending(0) == 0,
+		      "fixture: two waits for one file");
+		file_partial = 0;
+		last_file[0] = '\0';
+		CHECK(d.land_pending(0) == 1 && (settle(d), true) && d.pending_saves() == 1 && strstr(last_file, " /tmp/again.jpg"),
+		      "a look at the files waited for asks for all of them at once, or for the first alone");
+		CHECK(d.land_pending(0) == 1 && (settle(d), true) && d.pending_saves() == 0, "a wait passed over was not looked at again");
 		fzn_on_open_file(nullptr);
 	}
 
@@ -3647,6 +3657,16 @@ int main(int argc, char **argv)
 		if (back)
 			back->click();
 		CHECK(!f.picture_shown() && !f.picture_moving(), "Back did not close the picture, or it played on");
+		/* CLOSED UNDER A PERSON WHO TYPES, it leaves them the keys. */
+		CHECK(f.show_picture(3) && pictures_until([&f]() { return f.picture_shown(); }), "fixture: a picture shown again");
+		if (QPlainTextEdit *box = f.findChild<QPlainTextEdit *>()) {
+			f.activateWindow();
+			box->show();
+			box->setFocus();
+			CHECK(box->hasFocus(), "fixture: a box with the keys");
+			f.close_picture();
+			CHECK(box->hasFocus(), "a picture that closed took the keys from whoever types");
+		}
 		CHECK(f.show_picture(2) && pictures_until([&f]() { return f.picture_shown(); }) && !f.picture_moving(), "a damaged picture was not shown");
 		named = nullptr;
 		for (QLabel *l : f.findChildren<QLabel *>())

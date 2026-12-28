@@ -561,6 +561,8 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
  * so rather than quoting it. */
 /* WHAT WAITS TO BE SENT LOOKED AT AGAIN, in looks of the watch: some 10 s (sec 2186). */
 #define LATER_LOOK_EVERY 5
+/* HOW LONG A LOOK at the files waited for may hold the window, past the one it is at. */
+#define LAND_MS 50
 
 struct about_lines {
 	QHash<QByteArray, QString> words;
@@ -935,7 +937,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_watch = new QTimer(this);
 	m_watch->setInterval(2000);
 	connect(m_watch, &QTimer::timeout, [this]() {
-		(void)land_pending();
+		(void)land_pending(LAND_MS);
 		(void)follow_arriving();
 		if (isVisible() && !watch_now())
 			(void)redraw_waiting();
@@ -3971,11 +3973,20 @@ int fzn_conversation_view::pending_saves() const { return m_pending.size(); }
 
 /* EACH FILE WAITING, written once whole; one the node no longer knows, or
  * that could not be written, said and let go. */
-int fzn_conversation_view::land_pending()
+int fzn_conversation_view::land_pending(int within_ms)
 {
-	int landed = 0;
+	int landed = 0, asked = 0;
+	QElapsedTimer since;
 
-	for (int i = 0; i < m_pending.size();) {
+	/* EACH IN ITS TURN from where the last look ended, and no more of them than the time
+	 * allows: a slow node asked for all of ten files held the window for good. */
+	since.start();
+	for (int left = m_pending.size(), i = left ? m_pending_turn % left : 0; left > 0 && !m_pending.isEmpty(); left--) {
+		if (within_ms >= 0 && asked && since.elapsed() >= within_ms)
+			break;
+		i %= m_pending.size();
+		asked++;
+		m_pending_turn = i + 1;
 		const pending_save p = m_pending.value(i);
 		fzn_rpc_blob_status_resp_t st;
 
@@ -3995,12 +4006,14 @@ int fzn_conversation_view::land_pending()
 				continue;
 			}
 			m_pending.removeAt(i);
+			m_pending_turn = i;
 			m_notice->say(tr("%1 did not arrive within a day and is no longer waited for; open it again to "
 			                 "ask once more.")
 			                      .arg(QString::fromUtf8(p.ref.mid(72))));
 			continue;
 		}
 		m_pending.removeAt(i);
+		m_pending_turn = i;
 		if (save_ref(p.ref, p.where, p.how))
 			landed++;
 	}
@@ -5752,8 +5765,10 @@ bool fzn_conversation_view::save_shown_picture(const QString &path)
 {
 	if (!picture_shown() || m_pictures->ref.size() < 72)
 		return false;
+	/* THE ONE SHOWN AS IT WAS ASKED: another may be by the time the file dialog closes. */
+	const QByteArray ref = m_pictures->ref;
 	const QString where = path.isEmpty() ? QFileDialog::getSaveFileName(this, tr("Save the picture"), m_pictures->name) : path;
-	return !where.isEmpty() && save_file(m_pictures->ref, where);
+	return !where.isEmpty() && save_file(ref, where);
 }
 
 void fzn_conversation_view::close_picture()
@@ -5769,10 +5784,14 @@ void fzn_conversation_view::close_picture()
 	}
 	if (m_large_box->isHidden())
 		return;
+	/* THE KEYS BACK TO THE LINES where the picture had them: it is closed as another
+	 * conversation opens too, and whoever types there goes on typing. */
+	const bool had_keys = m_large_box->isAncestorOf(QApplication::focusWidget());
 	m_large_box->hide();
 	m_large->setIcon(QIcon());
 	m_pictures->shown = QImage();
-	m_lines->setFocus();
+	if (had_keys)
+		m_lines->setFocus();
 }
 
 /* THE ROOM UNDER ITS BAR, in device pixels. */
