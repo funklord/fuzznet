@@ -214,6 +214,37 @@ static void test_apart(void)
 		m.at = FZN_RPC_APART_CHECKING;
 		CHECK(fzn_rpc_apart_tend(&here, &c, &m) == FZN_RPC_OK && m.at == FZN_RPC_APART_READY, "and of this one, it is not");
 	}
+	/* ANOTHER'S FAILURE is not this one's, and one with no name is a node's from before. */
+	{
+		static struct script failed = { { "ok failed that device is off [" ID_B "]", "ok failed that device is off [" ID_A "]",
+			                          "ok failed that device is off" },
+			                        0, 3, 0, { { 0 } } };
+
+		on(&c, &failed);
+		CHECK(fzn_rpc_apart_of(&c, ID_A, &a) == FZN_RPC_OK && a.state == FZN_RPC_APART_FAILED && strstr(a.why, "another device was asked"),
+		      "why another device could not be asked was said of this one");
+		CHECK(fzn_rpc_apart_of(&c, ID_A, &a) == FZN_RPC_OK && !strcmp(a.why, "that device is off") && !strcmp(a.host, ID_A)
+		              && fzn_rpc_apart_of(&c, ID_A, &a) == FZN_RPC_OK && !strcmp(a.why, "that device is off") && !a.host[0],
+		      "why this one could not be asked is not said, or not as words");
+	}
+	/* REFUSED WHILE ANOTHER IS ASKED ABOUT, it waits; refused otherwise, it stops. */
+	{
+		static struct script busy = { { "error another device is being asked already: in a moment", "ok", "error no" }, 0, 3, 0, { { 0 } } };
+		static struct script who = { { "ok " ID_A " " ID_A, "ok " ID_A " " ID_A, "ok " ID_A " " ID_A }, 0, 3, 0, { { 0 } } };
+
+		on(&c, &busy);
+		on(&here, &who);
+		memset(&m, 0, sizeof m);
+		m.at = FZN_RPC_APART_CHECKING;
+		m.told.state = FZN_RPC_APART_LACKING;
+		CHECK(fzn_rpc_apart_tend(&here, &c, &m) == FZN_RPC_OK && m.at == FZN_RPC_APART_CHECKING && m.next_ms && !m.error[0],
+		      "a machine being taken out stopped for good as another device was asked about");
+		m.next_ms = 0;
+		CHECK(fzn_rpc_apart_tend(&here, &c, &m) == FZN_RPC_OK && m.told.state == FZN_RPC_APART_ASKING, "nor was asked again");
+		m.next_ms = 0;
+		m.told.state = FZN_RPC_APART_LACKING;
+		CHECK(fzn_rpc_apart_tend(&here, &c, &m) != FZN_RPC_OK && m.at == FZN_RPC_APART_STOPPED, "one refused otherwise went on");
+	}
 }
 
 /* AN APP LET IN AS A CLIENT, sec 1928: its list put on one line as a request is, what is let
@@ -4494,8 +4525,8 @@ static void test_machine_in_binary(void)
 	status_onto(&state, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &state);
 	CHECK(fzn_rpc_secret_state(&c, &sec) == FZN_RPC_OK && sec.state == FZN_RPC_SECRET_MAKING && sec.done == 10u
-	              && sec.steps == 1000u && !sec.key[0],
-	      "how far a secret is was not read in binary");
+	              && sec.steps == 1000u && !strncmp(sec.key, "abab", 4),
+	      "how far a secret is was not read in binary, with which work it is");
 	ONTO(tk, fzn_members_local_trusted_k_row_build, fzn_members_local_message_build_trusted_k_row, 2u, 3ull, 2u, 1u);
 	status_onto(&tk, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &tk);

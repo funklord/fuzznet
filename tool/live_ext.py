@@ -561,6 +561,15 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 		got = ask(socks["a"], "add confirm " + "00" * 16)
 		if not got.startswith("error no staged change waits by that token"):
 			raise failed("d4: a confirm of no stage answered %r" % got)
+		# ANOTHER HOST'S CONFIRM, sec 2189: it was `ok`, and the change was put back.
+		until = time.monotonic() + 15.0
+		while tokens["stage/a"] not in ask(socks["b"], "list staged"):
+			if time.monotonic() > until:
+				raise failed("d4: B never held A's stage")
+			time.sleep(0.2)
+		got = ask(socks["b"], "add confirm " + tokens["stage/a"])
+		if not got.startswith("error that change was made on another device"):
+			raise failed("d4: B's confirm of A's change answered %r" % got)
 		listed = ask(socks["a"], "list staged").split()
 		if listed[:2] != ["ok", "2"] or tokens["stage/b"] in " ".join(listed):
 			raise failed("d4: A's list staged was %r" % listed)
@@ -589,6 +598,8 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 			got = ask(socks["a"], "add confirm " + tokens[key])
 			if not got.startswith("error ") or words not in got:
 				raise failed("d4: a confirm of %s after its deadline answered %r" % (key, got))
+		if not ask(socks["b"], "add confirm " + tokens["stage/a"]).startswith("error that change was not confirmed"):
+			raise failed("d4: B said A's change stands, after both put it back")
 		print("livecheck: d4: an unconfirmed staged change was reverted by A and by B each, a "
 		      "confirmed one stood, and one written over was not undone")
 		# d5: A VALUE SEALED TO A GROUP, sec 874: A seals zone1's passphrase;

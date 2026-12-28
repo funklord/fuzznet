@@ -309,6 +309,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_secret_stop, &QPushButton::clicked, [this]() {
 		if (fzn_rpc_secret_stop(&m_rpc->c) != FZN_RPC_OK)
 			say(failed_words(m_rpc));
+		else
+			m_secret_shown = m_secret_lost = false;
 		read_secret();
 	});
 	more = part_of(tr("If a device is in other hands"));
@@ -1143,7 +1145,9 @@ bool fzn_hosts_view::hand_over()
 	m_hand_key = m_row_keys[row];
 	m_hand_name = m_table->item(row, 0)->text();
 	const QByteArray key = m_hand_key.toLatin1();
-	if (fzn_rpc_apart_ask(&m_rpc->c, key.constData()) != FZN_RPC_OK) {
+	/* ANOTHER ASKED ABOUT from elsewhere is waited for, a moment. */
+	m_hand_waits = false;
+	if (fzn_rpc_apart_ask(&m_rpc->c, key.constData()) != FZN_RPC_OK && !(m_hand_waits = fzn_rpc_apart_waits(&m_rpc->c))) {
 		say(tr("Not handed over: %1").arg(failed_words(m_rpc)));
 		return false;
 	}
@@ -1169,6 +1173,13 @@ int fzn_hosts_view::poll_hand_over()
 
 	if (m_hand_key.isEmpty())
 		return -1;
+	if (m_hand_waits) {
+		if (fzn_rpc_apart_ask(&m_rpc->c, key.constData()) == FZN_RPC_OK)
+			m_hand_waits = false;
+		else if (!fzn_rpc_apart_waits(&m_rpc->c) || QDateTime::currentSecsSinceEpoch() - m_hand_moved > 300)
+			return stop(tr("Not handed over: %1").arg(failed_words(m_rpc)), -1);
+		return 0;
+	}
 	if (fzn_rpc_apart_of(&m_rpc->c, key.constData(), &a) != FZN_RPC_OK)
 		return stop(tr("Not handed over: %1").arg(failed_words(m_rpc)), -1);
 	if (a.state == FZN_RPC_APART_ASKING)
@@ -1216,7 +1227,7 @@ int fzn_hosts_view::poll_hand_over()
 		                    .arg(m_hand_name),
 		            -1);
 	/* ASKED AGAIN, so each thing it lacks is offered it once more. */
-	(void)fzn_rpc_apart_ask(&m_rpc->c, key.constData());
+	m_hand_waits = fzn_rpc_apart_ask(&m_rpc->c, key.constData()) != FZN_RPC_OK && fzn_rpc_apart_waits(&m_rpc->c);
 	return 0;
 }
 
@@ -1389,6 +1400,13 @@ bool fzn_hosts_view::make_secret()
 	                               .arg(QString::fromLatin1(words)));
 	memset(words, 0, sizeof words);
 	m_secret_shown = true;
+	m_secret_lost = false;
+	/* WHICH WORK THEY ARE OF, so that another's end is not said to be theirs. */
+	{
+		fzn_rpc_secret_t s;
+
+		m_secret_id = fzn_rpc_secret_state(&m_rpc->c, &s) == FZN_RPC_OK ? QByteArray(s.key) : QByteArray();
+	}
 	m_secret_said->show();
 	m_secret_make->setEnabled(false);
 	m_secret_stop->show();
@@ -1409,6 +1427,7 @@ bool fzn_hosts_view::use_secret(const QString &text)
 		say(failed_words(m_rpc));
 		return false;
 	}
+	m_secret_lost = false;
 	say(tr("This device works the words through for about an hour. You can go on meanwhile."));
 	read_secret();
 	return true;
@@ -1420,7 +1439,21 @@ void fzn_hosts_view::read_secret()
 	const bool known = fzn_rpc_secret_state(&m_rpc->c, &s) == FZN_RPC_OK;
 	const bool working = known && (s.state == FZN_RPC_SECRET_MAKING || s.state == FZN_RPC_SECRET_OPENING);
 
-	if (working) {
+	/* STOPPED FROM ELSEWHERE, and another begun or not, sec 2189: these words open nothing,
+	 * and that another's work is done is not said of them. */
+	if (known && m_secret_shown
+	    && (working ? !m_secret_id.isEmpty() && s.key[0] && m_secret_id != s.key : s.state == FZN_RPC_SECRET_NONE))
+		m_secret_lost = true;
+	if (m_secret_lost) {
+		m_secret_shown = false;
+		m_secret_said->setText(tr("The work on the secret you were shown was stopped before it was done: forget its three words, "
+		                          "they open nothing."));
+		m_secret_said->show();
+		if (working)
+			m_secret_timer->start();
+		else
+			m_secret_timer->stop();
+	} else if (working) {
 		const QString far = tr("%1%").arg(s.steps ? (int)(100.0 * (double)s.done / (double)s.steps) : 0);
 		/* THE WORDS STAY ON SCREEN while they are being made, and are said below them. */
 		if (s.state == FZN_RPC_SECRET_OPENING || !m_secret_shown)

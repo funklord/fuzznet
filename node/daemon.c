@@ -21082,35 +21082,6 @@ static int nibble_of(uint8_t c)
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
-/* A STAGE OR ITS CONFIRM come in the estate stream of `signer`: a stage
- * held, its revert a setting `signer` signed; a confirm letting its stage
- * go. 1 taken, 0 refused (`node_apply.stage`). */
-static int stage_apply(void *ctx, const uint8_t *body, size_t len,
-                       const uint8_t signer[FZN_PUBKEY_LEN])
-{
-	fzn_stage_t st;
-	fzn_setting_t revert;
-
-	(void)ctx;
-	if (!node_apply.store || !node_settings.verify
-	    || !fzn_stage_open(body, len, node_settings.verify, &st)
-	    || memcmp(st.setter, signer, FZN_PUBKEY_LEN) != 0)
-		return 0;
-	if (st.act == FZN_STAGE_ACT_CONFIRM)
-		return fzn_stage_drop(node_apply.store, st.setter, st.token) ? 1 : 1;
-	if (fzn_setting_open(st.revert, st.revert_len, node_settings.verify, &revert)
-	            != FZN_SETTING_OK
-	    || memcmp(revert.setter, signer, FZN_PUBKEY_LEN) != 0)
-		return 0;
-	return fzn_stage_hold(node_apply.store, body, len, &st);
-}
-
-/* THE STAGES DUE, each second: a stage past its deadline has its revert
- * applied here, judged as any setting from its setter is -- while the cell
- * still stands at the staged version by the staged setter; a change made
- * since supersedes it, and the revert is let go unapplied. */
-static size_t stages_reverted, stages_superseded;
-
 /* HOW EACH STAGE ENDED HERE, sec 2189, the last FZND_STAGES_ENDED of them: a
  * confirm later than the deadline was answered `ok`, and the change it was for
  * had been put back. */
@@ -21124,8 +21095,14 @@ static size_t stages_ended_next;
 
 static void stage_ended(const uint8_t token[FZN_STAGE_TOKEN_LEN], int how)
 {
-	const size_t at = stages_ended_next++ % FZND_STAGES_ENDED;
+	size_t at;
 
+	/* ONE ROW A TOKEN: how it ended last is how it ended. */
+	for (at = 0; at < FZND_STAGES_ENDED; at++)
+		if (stages_ended[at].how && memcmp(stages_ended[at].token, token, FZN_STAGE_TOKEN_LEN) == 0)
+			break;
+	if (at == FZND_STAGES_ENDED)
+		at = stages_ended_next++ % FZND_STAGES_ENDED;
 	memcpy(stages_ended[at].token, token, FZN_STAGE_TOKEN_LEN);
 	stages_ended[at].how = how;
 }
@@ -21140,10 +21117,11 @@ static int stage_how(const uint8_t token[FZN_STAGE_TOKEN_LEN])
 	return 0;
 }
 
-/* WHETHER THE STAGE OF `token` IS HELD. */
+/* WHETHER THE STAGE OF `token` IS HELD, and which host made it. */
 struct stage_wanted {
 	const uint8_t *token;
 	int held;
+	uint8_t setter[FZN_PUBKEY_LEN];
 };
 
 static void stage_is(void *ctx, const uint8_t *bytes, size_t len, const fzn_stage_t *st)
@@ -21152,9 +21130,48 @@ static void stage_is(void *ctx, const uint8_t *bytes, size_t len, const fzn_stag
 
 	(void)bytes;
 	(void)len;
-	if (st->act == FZN_STAGE_ACT_STAGE && memcmp(st->token, w->token, FZN_STAGE_TOKEN_LEN) == 0)
+	if (st->act == FZN_STAGE_ACT_STAGE && memcmp(st->token, w->token, FZN_STAGE_TOKEN_LEN) == 0) {
 		w->held = 1;
+		memcpy(w->setter, st->setter, FZN_PUBKEY_LEN);
+	}
 }
+
+/* A STAGE OR ITS CONFIRM come in the estate stream of `signer`: a stage
+ * held, its revert a setting `signer` signed; a confirm letting its stage
+ * go. 1 taken, 0 refused (`node_apply.stage`). */
+static int stage_apply(void *ctx, const uint8_t *body, size_t len,
+                       const uint8_t signer[FZN_PUBKEY_LEN])
+{
+	fzn_stage_t st;
+	fzn_setting_t revert;
+
+	(void)ctx;
+	if (!node_apply.store || !node_settings.verify
+	    || !fzn_stage_open(body, len, node_settings.verify, &st)
+	    || memcmp(st.setter, signer, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	if (st.act == FZN_STAGE_ACT_CONFIRM) {
+		struct stage_wanted want = { st.token, 0, { 0 } };
+
+		/* ONE HELD STILL stands now; past its deadline it was put back here. */
+		if (fzn_stage_each(node_apply.store, node_settings.verify, stage_is, &want) >= 0 && want.held
+		    && memcmp(want.setter, st.setter, FZN_PUBKEY_LEN) == 0)
+			stage_ended(st.token, STAGE_CONFIRMED);
+		(void)fzn_stage_drop(node_apply.store, st.setter, st.token);
+		return 1;
+	}
+	if (fzn_setting_open(st.revert, st.revert_len, node_settings.verify, &revert)
+	            != FZN_SETTING_OK
+	    || memcmp(revert.setter, signer, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	return fzn_stage_hold(node_apply.store, body, len, &st);
+}
+
+/* THE STAGES DUE, each second: a stage past its deadline has its revert
+ * applied here, judged as any setting from its setter is -- while the cell
+ * still stands at the staged version by the staged setter; a change made
+ * since supersedes it, and the revert is let go unapplied. */
+static size_t stages_reverted, stages_superseded;
 
 static void stage_due(void *ctx, const uint8_t *bytes, size_t len, const fzn_stage_t *st)
 {
@@ -21244,7 +21261,8 @@ static void stage_row(void *ctx, const uint8_t *bytes, size_t len, const fzn_sta
  *                                        SECONDS unless confirmed: `ok TOKEN`
  *   add confirm TOKEN                    the change stands; `ok`, said again
  *                                        for one confirmed already, or why it
- *                                        cannot be: put back, or changed since
+ *                                        cannot be: put back, changed since, or
+ *                                        made at another host, whose it is to say
  *   list staged                          `ok N TOKEN,DEADLINE,KEY ...`, held
  */
 static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -21286,7 +21304,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			token[i] = (uint8_t)((hi << 4) | lo);
 		}
 		{
-			struct stage_wanted want = { token, 0 };
+			struct stage_wanted want = { token, 0, { 0 } };
 			const int how = stage_how(token);
 
 			if (fzn_stage_each(node_apply.store, node_settings.verify, stage_is, &want) < 0)
@@ -21303,6 +21321,18 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 				                        : how == STAGE_SUPERSEDED
 				                                ? "what that change was of has been changed since, and stands as it is"
 				                                : "no staged change waits by that token");
+			}
+			/* ANOTHER HOST'S, sec 2189: the hosts let a stage stand on the word of the
+			 * one that made it alone, so a confirm from here was `ok` and the change
+			 * was put back. */
+			if (memcmp(want.setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) != 0) {
+				char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+				hex_of(want.setter, FZN_PUBKEY_LEN, hex);
+				say(FZN_ENTRY_NOTE, "node/stage", "a confirm here of a change staged at %.8s is refused: only that "
+				    "host's own counts", hex);
+				return (size_t)snprintf(reply, cap, "error that change was made on another device, %s: confirm it "
+				                                    "there before its time is over, or it is put back\n", hex);
 			}
 		}
 		if (!fzn_stage_issue(node_settings.id->pubkey, node_settings.id->sign,
@@ -27208,6 +27238,7 @@ static struct {
 	int fd;
 	int making;          /* 1 making, 0 opening */
 	uint32_t done, steps;
+	uint8_t id[FZN_PUBKEY_LEN]; /* this work's own, sec 2189: whose words are on a screen are of it, or of none */
 	uint8_t salt[FZN_SECRET_SALT_LEN];
 	uint8_t want[FZN_PUBKEY_LEN]; /* opening: the key it is to be, by the estate's setting */
 	uint64_t began_ms;
@@ -27216,7 +27247,7 @@ static struct {
 	uint8_t key[FZN_PUBKEY_LEN];
 	uint8_t got[4u + FZN_SIGN_SEED_LEN];
 	size_t got_len;
-} secret_job = { 0, -1, 0, 0, 0, { 0 }, { 0 }, 0, 0, { 0 }, { 0 }, 0 };
+} secret_job = { 0, -1, 0, 0, 0, { 0 }, { 0 }, { 0 }, 0, 0, { 0 }, { 0 }, 0 };
 
 #define SECRET_SEED_MARK 0xffffffffu
 
@@ -27305,6 +27336,8 @@ static int secret_start(const char words[FZN_SECRET_TEXT_LEN], const uint8_t sal
 	secret_job.done = 0;
 	secret_job.steps = steps;
 	memcpy(secret_job.salt, salt, FZN_SECRET_SALT_LEN);
+	if (!contact_rng_ops->fill(contact_rng_ops->ctx, secret_job.id, sizeof(secret_job.id)))
+		memset(secret_job.id, 0, sizeof(secret_job.id));
 	secret_job.began_ms = mono_ms();
 	secret_job.last = 0;
 	return 1;
@@ -27439,7 +27472,7 @@ static void secret_seen(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ra
 /* `add secret`: three words made, `ok WORDS STEPS`, shown once, and an hour's work begun, at its
  * end a key in charge that no device keeps. `put secret WORDS`: worked through against the
  * estate's secret, `ok STEPS`, and at its end in hand as a spare is. `get secret`: `ok none`,
- * `ok making|opening DONE STEPS`, or what came of the last, `ok made|opened KEY`, `ok wrong` or
+ * `ok making|opening DONE STEPS ID`, ID that work's own, or what came of the last, `ok made|opened KEY`, `ok wrong` or
  * `ok failed`. One is worked on at a time. `remove secret` stops it. `list secret`: `ok N`, those the estate holds. */
 static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
@@ -27466,9 +27499,11 @@ static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	if (request->parsed != FZN_VERB_PUT && left)
 		return (size_t)snprintf(reply, cap, "malformed add, get, list or remove secret, or put secret WORDS\n");
 	if (request->parsed == FZN_VERB_GET) {
-		if (secret_job.pid > 0)
-			return (size_t)snprintf(reply, cap, "ok %s %lu %lu\n", secret_job.making ? "making" : "opening",
-			                        (unsigned long)secret_job.done, (unsigned long)secret_job.steps);
+		if (secret_job.pid > 0) {
+			hex_of(secret_job.id, FZN_PUBKEY_LEN, hex);
+			return (size_t)snprintf(reply, cap, "ok %s %lu %lu %s\n", secret_job.making ? "making" : "opening",
+			                        (unsigned long)secret_job.done, (unsigned long)secret_job.steps, hex);
+		}
 		if (secret_job.last == 1 || secret_job.last == 2) {
 			hex_of(secret_job.key, FZN_PUBKEY_LEN, hex);
 			return (size_t)snprintf(reply, cap, "ok %s %s\n", LAST[secret_job.last], hex);
@@ -43172,7 +43207,7 @@ static int estate_machines(int fd, const char *reply, size_t r)
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
-/* `get apart`: `none`, `failed WHY`, `asking N`, `ending N WAS`, `apart WAS
+/* `get apart`: `none`, `failed WHY [HOST]`, `asking N`, `ending N WAS`, `apart WAS
  * HOST LEFT`, or `all|lacking HOST N [SLOT:COUNT:WORDS,...]`. */
 static int estate_apart(int fd, const char *reply, size_t r)
 {
@@ -43181,7 +43216,7 @@ static int estate_apart(int fd, const char *reply, size_t r)
 	uint32_t row_len = 0;
 	unsigned long long count = 0;
 	const char *p = reply + 2, *w, *why = "";
-	size_t n, st;
+	size_t n, st, why_len = SIZE_MAX;
 	long what_len;
 
 	(void)r;
@@ -43196,6 +43231,10 @@ static int estate_apart(int fd, const char *reply, size_t r)
 		while (*p == ' ')
 			p++;
 		why = p;
+		/* OF WHICH DEVICE, in the row's own place. */
+		n = strcspn(p, "\n");
+		if (n > 67u && p[n - 1u] == ']' && !memcmp(p + n - 67u, " [", 2u) && gov_key(p + n - 65u, 64u, host))
+			why_len = n - 67u;
 	} else if (st == 1u || st == 6u) {
 		if (!gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1 || (st == 6u && (gov_word(&p, &w) != 64u || !gov_key(w, 64u, was))))
 			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
@@ -43207,8 +43246,10 @@ static int estate_apart(int fd, const char *reply, size_t r)
 		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, host) || !gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
 	}
+	if (why_len == SIZE_MAX)
+		why_len = strlen(why);
 	if (fzn_members_local_apart_row_build(row, sizeof(row), (uint8_t)st, count, was,
-	                                      host, (const uint8_t *)why, (uint32_t)(strlen(why) > 199u ? 199u : strlen(why)),
+	                                      host, (const uint8_t *)why, (uint32_t)(why_len > 199u ? 199u : why_len),
 	                                      &row_len)
 	    != SITU_OK)
 		return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands would not write"), 0;
@@ -55150,7 +55191,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		break;
 	}
 	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_SECRET_STATE: {
-		/* `ok STATE [DONE STEPS | KEY]`. */
+		/* `ok STATE [DONE STEPS ID | KEY]`, the row's KEY either. */
 		unsigned s;
 
 		memset(key, 0, sizeof(key));
@@ -55164,7 +55205,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		}
 		if (s == 1u || s == 2u)
 			rc = next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a) && next_word(&at, &left, &w, &n)
-			     && machine_u64(w, n, 0, &b);
+			     && machine_u64(w, n, 0, &b) && next_word(&at, &left, &w, &n) && machine_hex32(w, n, key);
 		else if (s == 3u || s == 4u)
 			rc = next_word(&at, &left, &w, &n) && machine_hex32(w, n, key);
 		rc = rc && fzn_members_local_secret_row_build(row, sizeof(row), (uint8_t)s, a, b, key, &row_len) == SITU_OK;
@@ -62493,6 +62534,9 @@ static int files_also_shared(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
 #define FZND_APART_TODO 4096u
 /* How long a pass of the loop asks for. */
 #define FZND_APART_MS 60u
+/* ITS ASKER GONE, where `get apart` has not come for so long: every client looks each three
+ * seconds or oftener. */
+#define FZND_APART_UNLOOKED_MS 10000u
 #define FZND_APART_TRIES 4u
 
 enum apart_at { APART_IDLE, APART_ASKING, APART_ALL, APART_LACKING, APART_FAILED };
@@ -62504,7 +62548,7 @@ static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint8_t key[FZN_PUBKEY_LEN]; /* the new host's */
 	char door[FZN_VISIT_TEXT_MAX]; /* and the code it is visited by */
-	uint64_t began_ms;
+	uint64_t began_ms, looked_ms; /* `get apart` last asked, sec 2189 */
 	unsigned missed;
 	fzn_handover_t walk;
 	char why[160];
@@ -63021,7 +63065,7 @@ static void apart_begin(const uint8_t *host, int going)
 	apart.named = host != NULL;
 	if (host)
 		memcpy(apart.host, host, FZN_PUBKEY_LEN);
-	apart.began_ms = mono_ms();
+	apart.began_ms = apart.looked_ms = mono_ms();
 	apart.missed = 0;
 	apart.n_todo = 0;
 	apart.walk.store = node_apply.store;
@@ -63151,6 +63195,7 @@ static size_t apart_told(char *reply, size_t cap)
 		fzn_wipe(line, sizeof(line));
 		return (size_t)snprintf(reply, cap, "ok apart %s %s %zu\n", was, hex, n);
 	}
+	apart.looked_ms = mono_ms();
 	hex_of(apart.host, FZN_PUBKEY_LEN, hex);
 	switch (apart.at) {
 	case APART_IDLE:
@@ -63158,7 +63203,9 @@ static size_t apart_told(char *reply, size_t cap)
 	case APART_ASKING:
 		return (size_t)snprintf(reply, cap, "ok asking %zu\n", apart.walk.asked);
 	case APART_FAILED:
-		return (size_t)snprintf(reply, cap, "ok failed %s\n", apart.why);
+		/* AND OF WHICH, where one was named: another who asks of their own device took
+		 * this for its answer (sec 2189). Last, after the words a client of before shows. */
+		return (size_t)snprintf(reply, cap, apart.named ? "ok failed %s [%s]\n" : "ok failed %s\n", apart.why, hex);
 	case APART_ALL:
 		return (size_t)snprintf(reply, cap, "ok all %s %zu\n", hex, apart.walk.asked);
 	case APART_LACKING:
@@ -63325,12 +63372,14 @@ static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			return (size_t)snprintf(reply, cap, "malformed fetch apart [HOST]\n");
 		/* ONE ASKED ABOUT AT A TIME, sec 2189: asked again it goes on, and
 		 * another waits -- begun over it, the first asker read of the other
-		 * that it had everything here. */
-		if (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0) {
+		 * that it had everything here. Not on one whose asker looks no more: a
+		 * device chosen by mistake, and off, held up the right one for 90 s. */
+		if (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0
+		    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {
 			say(FZN_ENTRY_INFO, "node/apart", "not asking a second device what it has of here while the first is asked");
 			return (size_t)snprintf(reply, cap, "error another device is being asked already: in a moment\n");
 		}
-		if (apart.at != APART_ASKING || (a && !apart.named))
+		if (apart.at != APART_ASKING || (a && (!apart.named || memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0)))
 			apart_begin(a ? key : NULL, 0);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}

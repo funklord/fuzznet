@@ -12927,7 +12927,7 @@ SABOTAGES = [
 	(
 		"hand-over-unwaited",
 		"cli/node_cli.c",
-		"\t\tint rc = fzn_rpc_apart_ask(&g_call, hex);\n\t\tif (rc != FZN_RPC_OK) return call_failed(rc);\n",
+		"\t\tint rc = fzn_rpc_apart_ask(&g_call, hex);\n",
 		"\t\tint rc = FZN_RPC_OK;\n\t\tbreak;\n",
 		"host-hand-over says done before the other holds the lines; live_restore_way only -- sec 2035",
 	),
@@ -43737,7 +43737,7 @@ SABOTAGES = [
 	(
 		'apart-asked-over',
 		'node/daemon.c',
-		'\t\tif (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0) {\n',
+		'\t\tif (apart.at == APART_ASKING && a && apart.named && memcmp(apart.host, key, FZN_PUBKEY_LEN) != 0\n\t\t    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {\n',
 		'\t\tif (0) {\n',
 		'a second device asked about ends the asking of the first, whose asker is answered of the second; live_apart only -- sec 2189',
 	),
@@ -43817,6 +43817,41 @@ SABOTAGES = [
 		'\tr->turned_away = turned_away;\n',
 		'\tr->turned_away = 1;\n\t(void)turned_away;\n',
 		'a device whose code was ended while it waited hears that a person said no to it; invite_test -- sec 2189',
+	),
+	(
+		'stage-confirmed-elsewhere',
+		'node/daemon.c',
+		'\t\t\tif (memcmp(want.setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) != 0) {\n',
+		'\t\t\tif (0) {\n',
+		'a staged change confirmed at a host that did not make it is said to stand, and is put back; live_ext only -- sec 2189',
+	),
+	(
+		'apart-busy-stops',
+		'local/rpc.c',
+		'\t\t\tif (fzn_rpc_apart_waits(there)) {\n',
+		'\t\t\tif (0 && fzn_rpc_apart_waits(there)) {\n',
+		'a machine being taken out stops for good as somebody asks about another device; rpc_test -- sec 2189',
+	),
+	(
+		'apart-failure-of-another',
+		'local/rpc.c',
+		'\t        && !(out->state == FZN_RPC_APART_FAILED && out->host[0]))\n',
+		'\t        )\n',
+		'that another device is not in charge is said of this one; rpc_test -- sec 2189',
+	),
+	(
+		'apart-unlooked-holds',
+		'node/daemon.c',
+		'\t\t    && mono_ms() - apart.looked_ms < FZND_APART_UNLOOKED_MS) {\n',
+		'\t\t    ) {\n',
+		'a device chosen by mistake, and off, holds up the right one for a minute and a half; live_apart only -- sec 2189',
+	),
+	(
+		'secret-another-end-shown',
+		'gui/hosts_view.cpp',
+		'\t\tm_secret_lost = true;\n',
+		'\t\tm_secret_lost = false;\n',
+		'the words of a secret stopped from elsewhere stay on the screen as good, and are said to be made; hosts_view_test -- sec 2189',
 	),
 ]
 

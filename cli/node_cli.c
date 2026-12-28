@@ -8362,6 +8362,11 @@ static int do_host_hand_over(const cli_opts_t *o) {
 	}
 	for (time_t moved = time(NULL);;) {
 		int rc = fzn_rpc_apart_ask(&g_call, hex);
+		/* ANOTHER IS ASKED ABOUT from another window: this waits, minutes of handing over behind it. */
+		if (rc != FZN_RPC_OK && fzn_rpc_apart_waits(&g_call) && time(NULL) - moved <= 300) {
+			nanosleep(&(struct timespec){ 2, 0 }, NULL);
+			continue;
+		}
 		if (rc != FZN_RPC_OK) return call_failed(rc);
 		do {
 			nanosleep(&(struct timespec){ 0, 300000000 }, NULL);

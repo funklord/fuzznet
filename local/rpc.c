@@ -18177,6 +18177,7 @@ static int secret_state_text(fzn_rpc_t *c, fzn_rpc_secret_t *out) {
 		if (!node_number(rest, rest_len, &at, &a) || !node_number(rest, rest_len, &at, &b)) return unreadable(c);
 		out->done = (unsigned long)a;
 		out->steps = (unsigned long)b;
+		if (rest_len >= at + 64) memcpy(out->key, rest + rest_len - 64, 64);
 	} else if (w == FZN_RPC_SECRET_MADE || w == FZN_RPC_SECRET_OPENED) {
 		if (rest_len != at + 64) return unreadable(c);
 		memcpy(out->key, rest + at, 64);
@@ -23451,7 +23452,11 @@ int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
 	if (n == 6 && memcmp(w, "failed", 6) == 0) {
 		out->state = FZN_RPC_APART_FAILED;
 		while (p < end && *p == ' ') p++;
-		snprintf(out->why, sizeof out->why, "%.*s", (int)(end - p), p);
+		/* OF WHICH DEVICE, `[HOST]` after the words, from a node of sec 2189 and later. */
+		const char *upto = end;
+		while (upto > p && (upto[-1] == '\n' || upto[-1] == ' ')) upto--;
+		if (upto - p > 67 && upto[-1] == ']' && upto[-67] == ' ' && upto[-66] == '[' && apart_hex(upto - 65, 64, out->host)) upto -= 67;
+		snprintf(out->why, sizeof out->why, "%.*s", (int)(upto - p), p);
 		return FZN_RPC_OK;
 	}
 	const int ending = n == 6 && memcmp(w, "ending", 6) == 0;
@@ -23501,7 +23506,10 @@ int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
 
 int fzn_rpc_apart_of(fzn_rpc_t *there, const char *key, fzn_rpc_apart_t *out) {
 	const int rc = fzn_rpc_apart(there, out);
-	if (rc != FZN_RPC_OK || (out->state != FZN_RPC_APART_ALL && out->state != FZN_RPC_APART_LACKING)
+	/* FAILED of a node from before names nobody. */
+	if (rc != FZN_RPC_OK
+	    || (out->state != FZN_RPC_APART_ALL && out->state != FZN_RPC_APART_LACKING
+	        && !(out->state == FZN_RPC_APART_FAILED && out->host[0]))
 	    || strcmp(out->host, key) == 0)
 		return rc;
 	memset(out, 0, sizeof *out);
@@ -23509,6 +23517,8 @@ int fzn_rpc_apart_of(fzn_rpc_t *there, const char *key, fzn_rpc_apart_t *out) {
 	snprintf(out->why, sizeof out->why, "another device was asked about from elsewhere meanwhile: begin once more");
 	return FZN_RPC_OK;
 }
+
+int fzn_rpc_apart_waits(const fzn_rpc_t *there) { return strstr(there->error, "another device is being asked already") != NULL; }
 
 int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host) {
 	char arg[80], key[65];
@@ -23681,6 +23691,11 @@ int fzn_rpc_apart_tend(fzn_rpc_t *here, fzn_rpc_t *there, fzn_rpc_apart_move_t *
 		if ((rc = fzn_rpc_node(here, "get", "identity", 8, &p, &len)) != FZN_RPC_OK) return rc;
 		if (!apart_word(&p, p + len, &w, &n) || !apart_hex(w, n, key)) return unreadable(here);
 		if ((rc = fzn_rpc_apart_ask(there, key)) != FZN_RPC_OK) {
+			/* ANOTHER IS ASKED ABOUT from elsewhere: waited for, as the node says. */
+			if (fzn_rpc_apart_waits(there)) {
+				m->next_ms = now + 2000;
+				return FZN_RPC_OK;
+			}
 			apart_stop(m, there->error);
 			return rc;
 		}
@@ -24986,6 +25001,7 @@ static void secret_state_of(struct machine_answer *a, unsigned op, situ_view_t v
 	if (out->state == FZN_RPC_SECRET_MAKING || out->state == FZN_RPC_SECRET_OPENING) {
 		out->done = (unsigned long)fzn_members_local_secret_row_done_get(b);
 		out->steps = (unsigned long)fzn_members_local_secret_row_steps_get(b);
+		estate_hex_or_none(fzn_members_local_secret_row_key_ptr(b), out->key);
 	} else if (out->state == FZN_RPC_SECRET_MADE || out->state == FZN_RPC_SECRET_OPENED) {
 		char hex[65];
 		fzn_hex_encode(fzn_members_local_secret_row_key_ptr(b), 32, hex);

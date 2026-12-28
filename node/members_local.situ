@@ -347,7 +347,8 @@ struct machine_waiting {
 
 // STATE as `fzn_rpc_apart_t` has it, 0 none to 6 ending; COUNT what was
 // asked so far, or lacking, or still to be told, as the state says; WAS the
-// key it had, HOST the device asked of, zeros for none; WHY why it failed.
+// key it had, HOST the device asked of, FAILED too (sec 2189), zeros for none;
+// WHY why it failed.
 struct apart_row {
 	u8   state [max = 6];
 	u64  count;
@@ -613,7 +614,8 @@ struct secret_steps_row {
 }
 
 // STATE none 0, making 1, opening 2, made 3, opened 4, wrong 5, failed 6;
-// DONE and STEPS how far, making or opening; KEY made or opened.
+// DONE and STEPS how far, making or opening; KEY made or opened, or while it
+// is worked on the work's own number (sec 2189), zeros from a node of before.
 struct secret_row {
 	u8   state [max = 6];
 	u64  done;

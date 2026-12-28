@@ -110461,24 +110461,31 @@ take this one out. The answer always named the device; the three clients did not
 **The library looks**, `fzn_rpc_apart_of`: another device's end is a failure with why, for the devices'
 page, `host-hand-over` and the machine being taken out alike. **And the node does not begin over one
 being asked**: the same device goes on being asked, which began again at every ask, and another is
-refused until then.
+refused until then, or until nobody has looked at the first for ten seconds: a device chosen by mistake,
+and off, held up the right one for ninety. Every client waits for that refusal to pass
+(`fzn_rpc_apart_waits`); a machine being taken out stopped for good at it. A failure names its device too,
+`failed WHY [HOST]`.
 
 **Tests.** `rpc_test` and `hosts_view_test`: another device's `all` is not this one's. `live_apart.py` b.
-Sabotage: two entries.
+Sabotage: five entries.
 
 ### A secret over a secret, and a confirm too late (sec 2189)
 
 **A second secret is refused while one is worked on.** `add secret` shows three words once and works for
 an hour; another begun meanwhile, or words typed to open one, ended it and said nothing, and what the
-person had learnt by heart opened nothing. `remove secret` stops it, as before.
+person had learnt by heart opened nothing. `remove secret` stops it, as before, and each work has a number
+of its own, which `get secret` says: a window still showing words whose work was stopped from elsewhere
+says that they open nothing, where it kept them up and then said that the secret was made.
 
 **`add confirm` says whether the change stands.** Past its deadline a staged change is put back by each
 host, and a confirm that came after was answered `ok`. How the last sixty-four stages here ended is kept
 till the node ends: one confirmed is `ok` again, one put back, one changed since and a token of none are
-each said to be. One put back by another host first is told from a later change by its value, the version
-being the same.
+each said to be. **Only the host that staged a change confirms it**: the others let it stand on that
+host's word alone, so a confirm elsewhere, which was answered `ok`, let nothing stand; it is refused, with
+the device it is to be given at. One put back by another host first is told from a later change by its
+value, the version being the same.
 
-**Tests.** `live_secret.py` a, `live_ext.py` d4. Sabotage: two entries.
+**Tests.** `live_secret.py` a, `live_ext.py` d4, `hosts_view_test`. Sabotage: four entries.
 
 ### What was found sound (sec 2189)
 

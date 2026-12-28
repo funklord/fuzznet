@@ -443,6 +443,9 @@ int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out);
  * one holding everything says nothing of this one. */
 int fzn_rpc_apart_of(fzn_rpc_t *there, const char *key, fzn_rpc_apart_t *out);
 int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host);
+/* WHETHER `there` REFUSED THE LAST ASK only as another device is being asked about: asked
+ * again in a moment it is taken, and nothing is wrong. */
+int fzn_rpc_apart_waits(const fzn_rpc_t *there);
 int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char visit[FZN_RPC_APART_CODE_MAX + 1]);
 int fzn_rpc_apart_back(fzn_rpc_t *there);
 int fzn_rpc_apart_end(fzn_rpc_t *there);
@@ -2221,7 +2224,7 @@ enum { FZN_RPC_SECRET_NONE, FZN_RPC_SECRET_MAKING, FZN_RPC_SECRET_OPENING, FZN_R
 typedef struct fzn_rpc_secret {
 	int state;
 	unsigned long done, steps;
-	char key[65]; /* made or opened */
+	char key[65]; /* made or opened; while it is worked on, the work's own (sec 2189), or "" from a node of before */
 } fzn_rpc_secret_t;
 int fzn_rpc_secret_make(fzn_rpc_t *c, char words[FZN_RPC_SECRET_WORDS], unsigned long *steps);
 int fzn_rpc_secret_open(fzn_rpc_t *c, const char *words, size_t len, unsigned long *steps);

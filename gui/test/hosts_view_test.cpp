@@ -60,6 +60,7 @@ static int name_clears;
 static int spare_late;
 /* A SPARE MADE AND NOT ANSWERED FOR (sec 2028). */
 static int spare_silent;
+static int secret_work = 1, hand_busy;
 static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
 /* THIS HOST'S MARKS OF THE SPARES IT SHOWED, sec 2055, by `spare/written/` and
  * the first 32 hex of the key, kept across the views a test makes as a node
@@ -172,6 +173,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 12\n");
 	}
 	if (!strcmp(line, "fetch apart " PHONE)) {
+		if (hand_busy > 0 && hand_busy--)
+			return (size_t)snprintf(reply, cap, "error another device is being asked already: in a moment\n");
 		hand_asks++;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -202,7 +205,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 3600\n");
 	}
 	if (!strcmp(line, "get secret"))
-		return secret_state == 1   ? (size_t)snprintf(reply, cap, "ok making 900 3600\n")
+		return secret_state == 1   ? (size_t)snprintf(reply, cap, "ok making 900 3600 %064d\n", secret_work)
+		       : secret_state == 4 ? (size_t)snprintf(reply, cap, "ok made %064d\n", 7)
 		       : secret_state == 2 ? (size_t)snprintf(reply, cap, "ok opening 1800 3600\n")
 		       : secret_state == 3 ? (size_t)snprintf(reply, cap, "ok opened %064d\n", 7)
 		                           : (size_t)snprintf(reply, cap, "ok none\n");
@@ -631,6 +635,11 @@ int main(int argc, char **argv)
 		              && v.status().contains("not 1 file(s) only this device holds"),
 		      "a hand-over lacking files alone was not said so");
 		hand_files = 0;
+		/* ANOTHER ASKED ABOUT from elsewhere first: waited for, and nothing is wrong. */
+		hand_busy = 2;
+		CHECK(v.hand_over() && v.poll_hand_over() == 0 && v.poll_hand_over() == 0 && v.poll_hand_over() == 1
+		              && v.status().startsWith("phone holds everything"),
+		      "a hand-over was given up as another device was asked about");
 	}
 
 	/* A PERSON'S BUTTON, sec 1931: at the second press, said with who pressed it, and taken back. */
@@ -647,6 +656,19 @@ int main(int argc, char **argv)
 		CHECK(v.make_secret() && v.secret_said().contains("tabek moril sudak"), "the secret's words are not shown as made");
 		v.read_secret();
 		CHECK(v.secret_said().contains("tabek moril sudak"), "the words went from the screen while they are being made");
+		/* STOPPED FROM ELSEWHERE and another begun, sec 2189: its end is not these words'. */
+		secret_work = 2;
+		v.read_secret();
+		CHECK(!v.secret_said().contains("tabek") && v.secret_said().contains("they open nothing"),
+		      "the words stay on the screen as good while another secret is made in their place");
+		secret_state = 4;
+		v.read_secret();
+		CHECK(v.secret_said().contains("they open nothing") && !v.secret_said().contains("is made"),
+		      "another secret's end was said of the words shown here");
+		CHECK(v.make_secret() && v.secret_said().contains("tabek moril sudak"), "a secret made anew is not shown");
+		secret_state = 4;
+		v.read_secret();
+		CHECK(v.secret_said().contains("is made"), "the secret's own end is not said");
 		CHECK(!v.use_secret("tabek moril sudax") && v.status().contains("letter of the secret is wrong"),
 		      "why the words were refused is not said");
 		CHECK(v.use_secret("  tabek moril sudak ") && v.secret_said().contains("50%"), "how far the opening is, is not said");

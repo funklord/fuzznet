@@ -260,6 +260,8 @@ private:
 	class QPushButton *m_secret_make, *m_secret_use, *m_secret_stop;
 	class QTimer *m_secret_timer;
 	bool m_secret_shown = false; /* the words on screen, as they were made */
+	QByteArray m_secret_id;      /* the work they are of, sec 2189 */
+	bool m_secret_lost = false;  /* and it was stopped from elsewhere */
 	class QPlainTextEdit *m_spare_text;
 	QLabel *m_spare_said = nullptr;
 	void say_spare(const QString &line);
@@ -281,6 +283,7 @@ private:
 	QString m_join_page, m_hand_key, m_hand_name;
 	std::function<void()> m_join_go;
 	size_t m_hand_lacking = (size_t)-1;
+	bool m_hand_waits = false;  /* another device is asked about first, sec 2189 */
 	int m_hand_files_looks = 0; /* looks in a row lacking files alone */
 	qint64 m_hand_moved = 0;
 	QLabel *m_backed_up;

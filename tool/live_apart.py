@@ -201,13 +201,22 @@ def main(argv):
 			if got.split()[2] != key["l"]:
 				raise failed("b: not L but %r was asked" % got)
 			# ANOTHER ASKED ABOUT MEANWHILE is refused, and L's ask goes on (sec 2189).
+			# N2, not in charge, is looked for for a minute and more, so it is asked about still.
 			does("n", "fetch apart " + key["n2"])
 			got = said("n", "fetch apart " + key["l"])
-			if said("n", "get apart").startswith("ok asking") and not got.startswith("error another device is being asked"):
+			if not got.startswith("error another device is being asked"):
 				raise failed("b: L asked over N2: %r" % got)
-			until("b: N2 is asked for ever", lambda: not said("n", "get apart").startswith("ok asking"), 120.0)
-			if not said("n", "get apart").startswith("ok failed"):
-				raise failed("b: N2, not in charge, was asked: %r" % said("n", "get apart"))
+			until("b: N2 is asked for ever", lambda: not said("n", "get apart").startswith("ok asking"), 150.0)
+			got = said("n", "get apart")
+			if not got.startswith("ok failed") or not got.endswith("[%s]" % key["n2"]):
+				raise failed("b: N2, not in charge, was asked, or the failure is nobody's: %r" % got)
+			# ONE NOBODY LOOKS AT gives way in ten seconds, not in ninety.
+			does("n", "fetch apart " + key["n2"])
+			began = time.monotonic()
+			until("b: L is held up by an asking nobody looks at",
+			      lambda: said("n", "fetch apart " + key["l"]).startswith("ok"), 45.0)
+			if time.monotonic() - began < 5.0:
+				raise failed("b: L asked over N2 after %.1f s" % (time.monotonic() - began))
 			print("livecheck: b: the file fetched, L has everything N holds of the person's; N2 is no one to ask")
 
 			asked("n", "all", key["l"])
