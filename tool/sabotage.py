@@ -4765,6 +4765,20 @@ SABOTAGES = [
 		"live_keep g2: and one that landed after this host was started again -- sec 2184",
 	),
 	(
+		"mail-cut-part-left-out",
+		"pim/mail.c",
+		"\tif (p->over || !p->in || p->part_at >= p->len)\n",
+		"\tif (p)\n",
+		"the last part of a mail cut before its closing delimiter is no text and no file; mail_test -- sec 2184",
+	),
+	(
+		"mail-nothing-after-a-delimiter-a-part",
+		"pim/mail.c",
+		"\tif (p->over || !p->in || p->part_at >= p->len)\n",
+		"\tif (p->over || !p->in)\n",
+		"a mail cut right after a delimiter has an empty text; mail_test -- sec 2184",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",
@@ -20588,8 +20602,8 @@ SABOTAGES = [
 	(
 		"mail-first-text-past-room-answered-by-another",
 		'pim/mail.c',
-		"\t\t\t\tif (got_text)\n\t\t\t\t\treturn got_text;",
-		"\t\t\t\tif (got_text == 1)\n\t\t\t\t\treturn got_text;",
+		"\t\t\tif (got_text)\n\t\t\t\treturn got_text;",
+		"\t\t\tif (got_text == 1)\n\t\t\t\treturn got_text;",
 		"a mail whose text is too long is stored as its second part's, as though that were what it said -- sec 1635",
 	),
 	(

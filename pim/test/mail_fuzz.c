@@ -371,7 +371,8 @@ int main(int argc, char **argv)
 			printf("mail_fuzz: FAILED on case %lu (seed %lu)\n", c, c + 1u);
 			return 1;
 		}
-	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 8u) || cov.split < floor_of(cases, 16u)
+	/* FEWER ARE REFUSED since a cut mail's last part is read (sec 2184). */
+	if (cov.text < floor_of(cases, 4u) || cov.refused < floor_of(cases, 12u) || cov.split < floor_of(cases, 16u)
 	    || cov.attached < floor_of(cases, 16u) || cov.quoted < floor_of(cases, 64u)) {
 		printf("mail_fuzz: REACHED TOO LITTLE -- %lu texts read, %lu refused, %lu split, %lu with attachments "
 		       "decoded, %lu with a From line quoted in %lu cases.\n",

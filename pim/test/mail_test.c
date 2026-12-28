@@ -163,6 +163,19 @@ static void test_mime(void)
 		              && !fzn_mail_join((const uint8_t *)deep, k, fetch, NULL, deep_out, sizeof(deep_out), &dn),
 		      "nor split, nor joined (sec 1640)");
 	}
+	{
+		/* THE INNER ONE NEVER CLOSED, the outer ending it; and the whole cut. */
+		static const char inner[] = "Content-Type: multipart/mixed; boundary=o\r\n\r\n"
+		                            "--o\r\nContent-Type: multipart/alternative; boundary=i\r\n\r\n"
+		                            "--i\r\nContent-Type: text/plain\r\n\r\nthe text\r\n--o--\r\n",
+		                  whole[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+		                            "--x\r\nContent-Type: text/plain\r\n\r\nas far as it ca";
+
+		CHECK(fzn_mail_text(M(inner), out, sizeof(out), &out_len) && is("the text"),
+		      "a part its own delimiter never closed was not read to the outer one");
+		CHECK(fzn_mail_text(M(whole), out, sizeof(out), &out_len) && is("as far as it ca"),
+		      "the text of a mail cut in its last part was not read to the end");
+	}
 	CHECK(!fzn_mail_text(M(alt), out, 10u, &out_len), "a text past the room refused");
 	{
 		static const char two[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
@@ -222,6 +235,11 @@ static void test_split(void)
 	static const char forged[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
 	                             "--x\r\nContent-Type: image/png\r\nX-Fuzznet-Part: p0\r\n\r\n--x--\r\n";
 	static const char quoted[] = "Subject: a forward\r\n\r\nX-Fuzznet-Part: p0\r\n";
+	static const char cut[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+	                          "--x\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+	                          "--x\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: base64\r\n\r\n/9j/4AAQ",
+	                  cut_at[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+	                             "--x\r\nContent-Type: text/html\r\n\r\n<p>\r\n--x\r\n";
 	static const char lf[] = "Content-Type: multipart/mixed; boundary=x\n\n"
 	                         "--x\nContent-Type: text/plain\n\nhello\n"
 	                         "--x\nContent-Type: image/png\nContent-Transfer-Encoding: base64\n\niVBORw0KGgo=\n--x--\n";
@@ -260,6 +278,15 @@ static void test_split(void)
 	              && fzn_mail_parts_named(M(forged)) == 1u,
 	      "a message already naming a part is refused");
 	CHECK(fzn_mail_parts_named(M(quoted)) == 0u, "a body's line is no header");
+	/* CUT BEFORE ITS CLOSING DELIMITER, sec 2184: the last part is what came of
+	 * it, set aside and joined back; one cut right after a delimiter has none. */
+	kept_n = 0;
+	CHECK(fzn_mail_split(M(cut), keep, NULL, split, sizeof(split), &n, &parts) && parts == 1u && kept_len[0] == 8u
+	              && !memcmp(kept[0], "/9j/4AAQ", 8u) && fzn_mail_parts_named(split, n) == 1u
+	              && fzn_mail_join(split, n, fetch, NULL, joined, sizeof(joined), &j) && j == sizeof(cut) - 1u
+	              && !memcmp(joined, cut, j),
+	      "a mail cut in its last part was not split and joined back");
+	CHECK(!fzn_mail_text(M(cut_at), out, sizeof(out), &out_len), "nothing after a delimiter was read as an empty text");
 	refuse_keep = 1;
 	CHECK(!fzn_mail_split(M(alt), keep, NULL, split, sizeof(split), &n, &parts), "a part refused refuses the split");
 	refuse_keep = 0;
@@ -316,6 +343,15 @@ static void test_attachments(void)
 	      "name; RFC 2231 continued in Latin-1, and extended in UTF-8; decoded sizes");
 	CHECK(fzn_mail_attachments_each(M(photo), attachment_seen, (void *)1) == 1u, "a walk stopped by its caller stops");
 	CHECK(fzn_mail_attachments_each(M(plain), NULL, NULL) == 0u, "a plain message has none");
+	{
+		static const char cut[] = "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+		                          "--x\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+		                          "--x\r\nContent-Type: image/jpeg; name=a.jpg\r\n\r\nJFIF";
+
+		seen_len = 0;
+		CHECK(fzn_mail_attachments_each(M(cut), attachment_seen, NULL) == 1u && !strcmp(seen, "0:a.jpg:image/jpeg::4:0;"),
+		      "the photo a mail was cut in is not among its files");
+	}
 	kept_n = 0;
 	seen_len = 0;
 	CHECK(fzn_mail_split(M(photo), keep, NULL, split, sizeof(split), &n, &parts) && parts == 3u

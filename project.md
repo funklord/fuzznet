@@ -110019,3 +110019,16 @@ picker waits for when it is opened, about 2 ms a pack.
 
 **Tests.** `files_test`: three hundred packs, their names of every length, each once and in order, the
 total on every page. `sticker_picker_view_test`: seven hundred, each a tab. Sabotage: three entries.
+
+### The last part of a mail that was cut (sec 2184)
+
+**Why.** A part was taken when the delimiter after it was met, so in a mail cut in transit the last
+part belonged to nobody: the text of a mail cut in its text was empty, and a photo cut near its end
+was no file of it. The mail itself was whole in the store.
+
+**The last part goes to the end of what there is**, as mail programs read it, in the text, the files,
+and what is set aside and joined back (secs 1640, 1643), which is byte for byte as before. A mail cut
+right after a delimiter has no part there. The four walks of a multipart body are one now.
+
+**Tests.** `mail_test`: a mail cut in its text, in its photo and after a delimiter, and an inner body
+its own delimiter never closed. `mail_fuzz` joins each back to what it was. Sabotage: two entries.

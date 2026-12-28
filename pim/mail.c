@@ -670,6 +670,49 @@ static int is_delimiter(const uint8_t *l, size_t n, const char *b, size_t bn, in
 	return 0;
 }
 
+/* THE PARTS OF A MULTIPART BODY, one a call: 1 with where it begins and ends. A part
+ * ends before the line break that precedes its delimiter (RFC 2046 section 5.1.1), and
+ * the last at the end of what there is where the closing delimiter never came (sec
+ * 2184): a mail cut in transit shows what arrived of it, as mail programs do. */
+struct parts_walk {
+	const uint8_t *body;
+	size_t len;
+	const char *boundary;
+	size_t boundary_len, at, part_at;
+	int in, over;
+};
+
+static int next_part(struct parts_walk *p, size_t *begins, size_t *ends)
+{
+	size_t from, ln;
+	int last = 0;
+
+	while (!p->over && next_line(p->body, p->len, &p->at, &from, &ln)) {
+		const int was_in = p->in;
+
+		if (!is_delimiter(p->body + from, ln, p->boundary, p->boundary_len, &last))
+			continue;
+		*begins = p->part_at;
+		*ends = from;
+		p->over = last;
+		p->in = 1;
+		p->part_at = p->at;
+		if (!was_in)
+			continue;
+		if (*ends > *begins && p->body[*ends - 1u] == '\n')
+			(*ends)--;
+		if (*ends > *begins && p->body[*ends - 1u] == '\r')
+			(*ends)--;
+		return 1;
+	}
+	if (p->over || !p->in || p->part_at >= p->len)
+		return 0;
+	p->over = 1;
+	*begins = p->part_at;
+	*ends = p->len;
+	return 1;
+}
+
 /* 1 with the text, 0 for an entity holding none, -1 for text that does
  * not fit -- which ends the walk, rather than a later part being answered
  * as though it were the first. */
@@ -700,32 +743,17 @@ static int entity_text(const uint8_t *e, size_t len, unsigned depth, char *out, 
 			return 0;
 	}
 	if (!strncmp(type, "multipart/", 10u)) {
-		size_t at = 0, from, ln, part_at = 0;
-		int in = 0, last = 0;
+		struct parts_walk p = { body, body_len, boundary, 0, 0, 0, 0, 0 };
+		size_t begins, ends;
 
 		if (!param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) || !bn)
 			return 0;
-		while (next_line(body, body_len, &at, &from, &ln)) {
-			if (!is_delimiter(body + from, ln, boundary, bn, &last))
-				continue;
-			if (in) {
-				/* THE PART ends before the line break that precedes
-				 * its delimiter (RFC 2046 section 5.1.1). */
-				size_t end = from;
+		p.boundary_len = bn;
+		while (next_part(&p, &begins, &ends)) {
+			const int got_text = entity_text(body + begins, ends - begins, depth + 1u, out, cap, out_len);
 
-				if (end > part_at && body[end - 1u] == '\n')
-					end--;
-				if (end > part_at && body[end - 1u] == '\r')
-					end--;
-				int got_text = entity_text(body + part_at, end - part_at, depth + 1u, out, cap, out_len);
-
-				if (got_text)
-					return got_text;
-			}
-			if (last)
-				break;
-			in = 1;
-			part_at = at;
+			if (got_text)
+				return got_text;
 		}
 		return 0;
 	}
@@ -829,34 +857,17 @@ static int split_entity(const uint8_t *e, size_t len, unsigned depth, int root, 
 		             && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment");
 	}
 	if (!strncmp(type, "multipart/", 10u) && param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) && bn) {
-		size_t at = 0, from, ln, part_at = 0, copied = 0;
-		int in = 0, last = 0;
+		struct parts_walk p = { body, body_len, boundary, bn, 0, 0, 0, 0 };
+		size_t begins, ends, copied = 0;
 
-		/* THE HEADERS AND EVERY DELIMITER copied; each part between two
-		 * walked in its turn. */
+		/* THE HEADERS AND EVERY DELIMITER copied, the preamble and what follows
+		 * the last too; each part between two walked in its turn. */
 		put(w, e, head);
-		while (next_line(body, body_len, &at, &from, &ln)) {
-			if (!is_delimiter(body + from, ln, boundary, bn, &last))
-				continue;
-			if (in) {
-				size_t end = from;
-
-				if (end > part_at && body[end - 1u] == '\n')
-					end--;
-				if (end > part_at && body[end - 1u] == '\r')
-					end--;
-				if (!split_entity(body + part_at, end - part_at, depth + 1u, 0, keep, ctx, w, parts))
-					return 0;
-				copied = end;
-			}
-			/* FROM WHERE THE LAST PART ENDED to this delimiter's line
-			 * end: the preamble, or the line break and the delimiter. */
-			put(w, body + copied, at - copied);
-			copied = at;
-			if (last)
-				break;
-			in = 1;
-			part_at = at;
+		while (next_part(&p, &begins, &ends)) {
+			put(w, body + copied, begins - copied);
+			if (!split_entity(body + begins, ends - begins, depth + 1u, 0, keep, ctx, w, parts))
+				return 0;
+			copied = ends;
 		}
 		put(w, body + copied, body_len - copied);
 		return !w->full;
@@ -945,30 +956,15 @@ static int join_entity(const uint8_t *e, size_t len, unsigned depth, fzn_mail_fe
 		n = 0;
 	(void)first_word(v, n, type, sizeof(type));
 	if (!strncmp(type, "multipart/", 10u) && param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) && bn) {
-		size_t at = 0, from, ln, part_at = 0, copied = 0;
-		int in = 0, last = 0;
+		struct parts_walk p = { body, body_len, boundary, bn, 0, 0, 0, 0 };
+		size_t begins, ends, copied = 0;
 
 		put(w, e, head);
-		while (next_line(body, body_len, &at, &from, &ln)) {
-			if (!is_delimiter(body + from, ln, boundary, bn, &last))
-				continue;
-			if (in) {
-				size_t end = from;
-
-				if (end > part_at && body[end - 1u] == '\n')
-					end--;
-				if (end > part_at && body[end - 1u] == '\r')
-					end--;
-				if (!join_entity(body + part_at, end - part_at, depth + 1u, fetch, ctx, w, named, each))
-					return 0;
-				copied = end;
-			}
-			put(w, body + copied, at - copied);
-			copied = at;
-			if (last)
-				break;
-			in = 1;
-			part_at = at;
+		while (next_part(&p, &begins, &ends)) {
+			put(w, body + copied, begins - copied);
+			if (!join_entity(body + begins, ends - begins, depth + 1u, fetch, ctx, w, named, each))
+				return 0;
+			copied = ends;
 		}
 		put(w, body + copied, body_len - copied);
 		return !w->full;
@@ -1184,28 +1180,14 @@ static void attach_entity(const uint8_t *e, size_t len, unsigned depth, struct a
 		dn = 0;
 	attachment = dn && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment");
 	if (!strncmp(type, "multipart/", 10u)) {
-		size_t at = 0, from, ln, part_at = 0;
-		int in = 0, last = 0;
+		struct parts_walk p = { body, body_len, boundary, 0, 0, 0, 0, 0 };
+		size_t begins, ends;
 
 		if (!param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) || !bn)
 			return;
-		while (!aw->stop && next_line(body, body_len, &at, &from, &ln)) {
-			if (!is_delimiter(body + from, ln, boundary, bn, &last))
-				continue;
-			if (in) {
-				size_t end = from;
-
-				if (end > part_at && body[end - 1u] == '\n')
-					end--;
-				if (end > part_at && body[end - 1u] == '\r')
-					end--;
-				attach_entity(body + part_at, end - part_at, depth + 1u, aw);
-			}
-			if (last)
-				break;
-			in = 1;
-			part_at = at;
-		}
+		p.boundary_len = bn;
+		while (!aw->stop && next_part(&p, &begins, &ends))
+			attach_entity(body + begins, ends - begins, depth + 1u, aw);
 		return;
 	}
 	if (!(dn && name_param(d, dn, "filename", name, sizeof(name), &name_len))
