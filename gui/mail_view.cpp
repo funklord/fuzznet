@@ -84,13 +84,13 @@ fzn_mail_view::fzn_mail_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	outer->addWidget(m_status);
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int) { current_changed(); });
 	connect(m_mark, &QPushButton::clicked, this, [this]() {
-		const int row = m_list->currentRow();
+		const int row = chosen_row();
 
 		if (row >= 0)
 			(void)mark_row(row, row_unread(row));
 	});
 	connect(m_flag, &QPushButton::clicked, this, [this]() {
-		const int row = m_list->currentRow();
+		const int row = chosen_row();
 
 		if (row >= 0)
 			(void)flag_row(row, !row_flagged(row));
@@ -340,9 +340,19 @@ void fzn_mail_view::say_more()
 	m_more->setVisible(left > 0);
 }
 
+/* THE ROW CHOSEN THAT IS TO BE SEEN, sec 2202: one a filter hides stays the
+ * list's current one, and Mark read was for mail nobody saw. It is chosen
+ * again as the filter goes. */
+int fzn_mail_view::chosen_row() const
+{
+	const QListWidgetItem *item = m_list->currentItem();
+
+	return item && !item->isHidden() ? m_list->row(item) : -1;
+}
+
 void fzn_mail_view::current_changed()
 {
-	const int row = m_list->currentRow();
+	const int row = chosen_row();
 
 	m_mark->setEnabled(row >= 0);
 	m_mark->setText(row >= 0 && row_unread(row) ? QStringLiteral("Mark read") : QStringLiteral("Mark unread"));
@@ -396,6 +406,7 @@ void fzn_mail_view::filter(const QString &text)
 		item->setHidden((!text.isEmpty() && !item->text().contains(text, Qt::CaseInsensitive))
 		                || (m_unread_only->isChecked() && !item->data(ASKED_UNREAD_ROLE).toBool()));
 	}
+	current_changed();
 	/* WHAT A FILTER SEARCHES, said while there is more (sec 2016). */
 	if (m_shown < m_total)
 		say_unread();
@@ -418,7 +429,7 @@ void fzn_mail_view::set_threads(bool on)
 bool fzn_mail_view::open_row(int row)
 {
 	const QListWidgetItem *item = m_list->item(row);
-	const QString id = item ? item->data(Qt::UserRole).toString() : QString();
+	const QString id = item && !item->isHidden() ? item->data(Qt::UserRole).toString() : QString();
 
 	if (id.isEmpty())
 		return false;

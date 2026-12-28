@@ -111622,6 +111622,8 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
 - **`gui/share_view`** sends the words as they stood at the press. Words changed or files shared while a
   file is taken in stay, are said not to be sent, and the host is told only once nothing is held, since
   it closes the page then. They were let go unsent, and "Sent" was said.
+- **`gui/mail_view`**: a mail the filter hides is not marked, flagged or opened. It is still the one
+  chosen once the filter is cleared.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

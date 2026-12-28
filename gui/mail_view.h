@@ -104,6 +104,7 @@ private:
 	void show_row(int row);
 	void say_unread();
 	void current_changed();
+	int chosen_row() const;
 };
 
 #endif /* FZN_GUI_MAIL_VIEW_H */

@@ -279,6 +279,29 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.rows().size() == 1, "a refresh dropped the filter");
 	v.filter(QString());
 	CHECK(v.rows().size() == 3, "a cleared filter did not show every mail again");
+	/* A ROW HIDDEN IS NOT ACTED ON, sec 2202, and is chosen again once seen. */
+	{
+		QListWidget *list = v.findChild<QListWidget *>();
+		QList<QPushButton *> acts;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text().startsWith(QStringLiteral("Mark ")) || b->text() == QStringLiteral("Flag")
+			    || b->text() == QStringLiteral("Unflag"))
+				acts << b;
+		if (list)
+			list->setCurrentRow(0);
+		CHECK(acts.size() == 2 && acts[0]->isEnabled() && acts[1]->isEnabled(), "fixture: a mail chosen");
+		v.filter(QStringLiteral("grace"));
+		asked[0] = '\0';
+		for (QPushButton *b : acts) {
+			CHECK(!b->isEnabled(), "a button stood ready for a mail the filter hid");
+			Q_EMIT b->clicked();
+		}
+		CHECK(!asked[0], "a mail the filter hid was marked or flagged");
+		v.filter(QString());
+		CHECK(list && list->currentRow() == 0 && acts[0]->isEnabled() && acts[1]->isEnabled(),
+		      "a mail seen again was no longer the one chosen");
+	}
 	/* A FINDER'S KEYS, sec 1975: Down in the field goes into the list, to
 	 * the first found, past rows the filter hid; Return opens that row and
 	 * says no returnPressed. */

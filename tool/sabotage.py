@@ -46114,6 +46114,20 @@ SABOTAGES = [
 		"files_since = false;",
 		"a file shared while another is sent is let go unsent -- sec 2202",
 	),
+	(
+		"gui-mail-hidden-acted-on",
+		"gui/mail_view.cpp",
+		"\treturn item && !item->isHidden() ? m_list->row(item) : -1;\n",
+		"\treturn item ? m_list->row(item) : -1;\n",
+		"a mail the filter hides is marked and flagged -- sec 2202",
+	),
+	(
+		"gui-mail-filter-leaves-buttons",
+		"gui/mail_view.cpp",
+		"\tcurrent_changed();\n\t/* WHAT A FILTER",
+		"\t/* WHAT A FILTER",
+		"the buttons stand ready for a mail the filter hid -- sec 2202",
+	),
 ]
 
 
