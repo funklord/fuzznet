@@ -249,6 +249,10 @@ def main(argv):
 			def once(k):
 				rows = of_versions(k)
 				return len(rows) == 1 and rows[0].startswith(behind + ",fzn.version.old,")
+			# EACH HAS FOUND IT OLDER, looked for once a minute: what none of them may say is known to all.
+			until("f: the hosts never all found %s older" % gone,
+			      lambda: all("%s, a device of this user's, runs a fuzznet of level 1" % behind in started[k].log()
+			                  for k in others), 180.0)
 			until(lambda: "f: the older one is not said once, by itself: %r" % of_versions(others[0]),
 			      lambda: all(once(k) for k in others), 240.0)
 			end = time.monotonic() + 45.0
