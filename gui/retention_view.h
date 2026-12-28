@@ -139,6 +139,7 @@ private:
 	bool run(work_fn work) { return run(work, m_job); }
 	bool hold(int row, int what);
 	class QListWidget *m_load = nullptr;
+	bool m_load_unheard = false; /* the last weighing asked was not answered at all */
 	QPushButton *m_evaluate = nullptr, *m_suspend = nullptr, *m_resume = nullptr, *m_keep = nullptr;
 	QLabel *m_load_status = nullptr;
 	void landed(const std::shared_ptr<job> &j, const std::function<void()> &land);

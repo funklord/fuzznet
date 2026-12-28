@@ -531,6 +531,26 @@ int main(int argc, char **argv)
 		      "removing with nothing typed or selected asks for a rule");
 		fzn_test_shot(&w, "retention_view");
 	}
+	/* MADE BEFORE ITS NODE ANSWERS, sec 2202, as a phone's window is: evaluated
+	 * by the first look that finds it there, and by no look after. */
+	{
+		silent = 1;
+		fzn_retention_view w(node_ask, nullptr);
+		const auto settled = [&w]() {
+			for (int i = 0; i < 1000 && w.evaluating(); i++) {
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+				QThread::msleep(5);
+			}
+			return !w.evaluating();
+		};
+		CHECK(settled() && w.load_status().contains(QStringLiteral("did not answer")) && !w.refresh() && !w.evaluating(),
+		      "a silent node was not said so, or was asked again while silent");
+		silent = 0;
+		CHECK(w.refresh() && w.evaluating() && settled() && w.load_rules().size() == 2
+		              && !w.load_status().contains(QStringLiteral("did not answer")),
+		      "the rules were not evaluated once the node answered");
+		CHECK(w.refresh() && !w.evaluating(), "every look evaluated the rules again");
+	}
 	if (failures) {
 		fprintf(stderr, "retention_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

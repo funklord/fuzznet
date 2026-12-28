@@ -46065,6 +46065,20 @@ SABOTAGES = [
 		"\t\t\t(void)0;\n",
 		"every picture is asked for again at each refresh -- sec 2199",
 	),
+	(
+		"gui-retention-asked-once",
+		"gui/retention_view.cpp",
+		"\tif (m_load_unheard && !evaluating() && m_rpc->c.answered)\n",
+		"\tif (0)\n",
+		"a page made before its node answers never evaluates its rules -- sec 2202",
+	),
+	(
+		"gui-retention-asked-each-look",
+		"gui/retention_view.cpp",
+		"m_load_unheard = rc != FZN_RPC_OK && !answered;\n",
+		"m_load_unheard = true;\n",
+		"every look evaluates every rule again -- sec 2202",
+	),
 ]
 
 

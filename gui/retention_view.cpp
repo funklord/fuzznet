@@ -531,13 +531,15 @@ bool fzn_retention_view::evaluate_now()
 		        const int rc = fzn_rpc_rule_evaluate(&rpc->c, take_rule, g.get());
 		        if (rc != FZN_RPC_OK)
 			        why = QString::fromUtf8(fzn_gui_rpc_silent(rpc));
-		        else
+		        const bool answered = rpc->c.answered;
+		        if (rc == FZN_RPC_OK)
 			        (void)fzn_rpc_rule_budgets(&rpc->c, take_budget, g.get());
-		        return [this, g, rc, why]() {
+		        return [this, g, rc, why, answered]() {
 			        const QString chosen = m_load->currentItem() ? m_load->currentItem()->data(Qt::UserRole).toString() : QString();
 			        int heavy = 0, suspended = 0;
 
 			        m_evaluate->setEnabled(true);
+			        m_load_unheard = rc != FZN_RPC_OK && !answered;
 			        if (rc != FZN_RPC_OK) {
 				        m_load_status->setText(tr("Not evaluated: %1").arg(why.isEmpty() ? tr("the node did not answer.") : why));
 				        return;
@@ -725,6 +727,10 @@ bool fzn_retention_view::refresh()
 {
 	bool here = fill(false), estate = fill(true);
 
+	/* NOBODY WAS THERE TO WEIGH THEM, sec 2202: a phone's window is made before its
+	 * node has started, and its page said so until Evaluate was pressed. */
+	if (m_load_unheard && !evaluating() && m_rpc->c.answered)
+		(void)evaluate_now();
 	return here && estate;
 }
 

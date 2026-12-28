@@ -111601,6 +111601,23 @@ finger.
 
 **Tests.** `library_view_test`, `photo_view_test`. Sabotage: ten entries.
 
+## 2202. On a phone: a page made before its node, a keyboard with the field, a heading let go, 2026-12-28 {#a-phone-made-first}
+
+Status:  settled 2026-12-28
+Decides: a-phone-made-first
+
+**Why.** fuzzypickles saw three things on a phone (API 36). The rules' page said "Not evaluated: The node
+did not answer." until Evaluate was pressed: a phone's window is made before its node has started, and
+the page asked once, as it was made. New group put the cursor in a name with nothing to type it with:
+Android shows its keyboard for a finger on a field and not for `setFocus()`. And "Contacts", tapped,
+stayed blue in a list told to keep no row. With them go what section 2199's reading had left.
+
+**What.**
+
+- **`gui/retention_view`** evaluates again at the first look that finds the node there, where the last
+  evaluation was not answered at all; a refusal is an answer, and is not asked again. It was the one
+  view asking something in its constructor that its `refresh()` did not.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30
