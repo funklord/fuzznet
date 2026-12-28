@@ -85724,7 +85724,8 @@ keep tick asks whether a file is trumped every 5 s. So only a person
 asking (`list duplicates`) gets groups found from the catalogue as it
 stands; where the last finding took 50 ms or more, the keep and remove
 ticks take groups up to 60 s old, so long as the settings are those they
-were found by, and a removal can lag a change by that much. A smaller
+were found by, and a removal can lag a change by that much (never remove by
+groups that old: sec 2184). A smaller
 library is found again at every change: a first version that let every
 tick take stale groups left a host just started with the empty groups
 it found before its catalogue was read, and `live_keep` h never ended. Each root's length, read from its reference for the
@@ -109937,3 +109938,18 @@ Sabotage: twelve entries.
 **Left.** A clear made on the restored host while it is alone names, by number, records it never had:
 written again after the mending it lets go the lines of before the loss in that conversation, on
 every device.
+
+### Duplicates removed by groups found before the catalogue changed (sec 2184)
+
+**Why.** With `library/duplicates remove`, the groups a pass removes by may be up to a minute old
+where finding them is slow (sec 1704). A file named otherwise or a trump changed in that minute,
+on any host, was not seen: the copy removed was then the one that should have been kept, and where
+two hosts were at different ages of the same groups, each removed the copy the other kept. The
+rule that holds this off is that every host reads the same groups.
+
+**Before a pass's first removal the groups are found again**, once, if the catalogue has changed
+since; the pass then goes by those. A pass that removes nothing costs what it did.
+
+**Tests.** `live_duplicates.py` h, a run of its own in which each finding is taken for a slow one: a
+copy kept by a person's word said after the groups were found stays, and the other goes. Sabotage:
+one entry.

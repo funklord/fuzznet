@@ -42,6 +42,13 @@ library does:
        other picture -- and keeps every trump and every file in no group;
        `list duplicates` then finds none, and the host says why it removed
 
+And, a run of its own of a faults build with FZN_TUNE_DUPLICATES_ANY_SLOW=1:
+
+    h  after a and b, each finding taken for a slow one, whose groups the
+       passes use for a minute: the JPEG is kept by a person's word and
+       duplicates set to be removed, and the PNG goes, not the JPEG, though
+       the groups in hand still say the PNG trumps (sec 2184)
+
 BOUNDED FROM INSIDE as live_sound.py is, whose daemon handling and tune this
 reuses: one deadline, the daemon in its own process group, checked gone.
 
@@ -210,6 +217,28 @@ def main(argv):
 			if any(r in g for g in got for r in (other_picture, other_tune)):
 				raise failed("b: another picture or tune was grouped: %r" % got)
 			print("livecheck: b: the PNG trumps its JPEG, and a lossless copy the MP3")
+
+			# h: GROUPS OF BEFORE A WORD, alone: as a library slow to go through.
+			if os.environ.get("FZN_TUNE_DUPLICATES_ANY_SLOW") == "1":
+				def whole(root):
+					try:
+						os.unlink(made("out-h"))
+					except OSError:
+						pass
+					return ask(sock, "get file %s %s" % (root, made("out-h"))).startswith("ok")
+
+				expect(sock, "h", "set duplicates kept %s this" % jpg, "ok")
+				expect(sock, "h", "set setting estate library/duplicates remove", "ok")
+				began = time.monotonic()
+				while whole(png) and whole(jpg):
+					if time.monotonic() - began > 40:
+						raise failed("h: 40 s on, neither the PNG nor the JPEG has gone")
+					time.sleep(0.3)
+				if not whole(jpg):
+					raise failed("h: the JPEG a person said to keep was removed, by groups found before the word")
+				print("livecheck: h: the copy kept by a word said after the groups were found stayed, and "
+				      "the other went in %.1f s" % (time.monotonic() - began))
+				return 0
 
 			# c: paged.
 			_, first = groups()

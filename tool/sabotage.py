@@ -4744,6 +4744,13 @@ SABOTAGES = [
 		"a month let go keeps a device's other key, and its lines open still; node messages_test -- sec 2184",
 	),
 	(
+		"duplicates-removed-by-old-groups",
+		"node/daemon.c",
+		"\t\t\tif (dups.changed != node_catalog.changed) {\n\t\t\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"duplicates: found again",
+		"\t\t\tif (0) {\n\t\t\t\tsay(FZN_ENTRY_DEBUG, \"library\", \"duplicates: found again",
+		"live_duplicates h: a copy a person said to keep is removed by groups found before the word -- sec 2184",
+	),
+	(
 		"mend-put-again-signed-anew",
 		"node/mend.c",
 		"\t\t\t     && (put_back(m, k.at[i].stream, rec)\n",
@@ -35411,8 +35418,8 @@ SABOTAGES = [
 	(
 		"duplicates-never-found-again",
 		"node/daemon.c",
-		"(!fresh && dups_took_ms >= DUPLICATES_SLOW_MS && wall_clock()",
-		"(dups_took_ms + DUPLICATES_SLOW_MS >= DUPLICATES_SLOW_MS && wall_clock()",
+		"(!fresh && (dups_took_ms >= DUPLICATES_SLOW_MS || FZN_TUNE(\"DUPLICATES_ANY_SLOW\", 0u, 1u))",
+		"((dups_took_ms + 1u > 0u || FZN_TUNE(\"DUPLICATES_ANY_SLOW\", 0u, 1u))",
 		"a person asking is answered groups a minute stale, and a copy put since is not in them -- live_duplicates d, sec 1704",
 	),
 	(

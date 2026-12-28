@@ -9791,6 +9791,7 @@ endif
 	@timeout 150 python3 tool/live_tags.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_sound.py $(FUZZNETD)
 	@timeout 300 python3 tool/live_duplicates.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@FZN_TUNE_DUPLICATES_ANY_SLOW=1 timeout 300 python3 tool/live_duplicates.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 300 python3 tool/live_duplicates_in.py $(BUILD_DIR)/fuzznet-duplicates
 	@# THE FILE CATALOG, sec 2049: a tree scanned, restored, read apart by Python.
 	@timeout 300 python3 tool/live_file_catalog.py $(BUILD_DIR)/fuzznet

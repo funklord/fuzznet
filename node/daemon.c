@@ -36582,7 +36582,8 @@ static int duplicates_find(int fresh)
 	if (dups.found && dups.methods == methods && dups_order_n == order_n
 	    && !memcmp(dups_order, order, order_n * sizeof(*order))
 	    && (dups.changed == node_catalog.changed
-	        || (!fresh && dups_took_ms >= DUPLICATES_SLOW_MS && wall_clock() < dups_found_at + DUPLICATES_STALE_S)))
+	        || (!fresh && (dups_took_ms >= DUPLICATES_SLOW_MS || FZN_TUNE("DUPLICATES_ANY_SLOW", 0u, 1u))
+	            && wall_clock() < dups_found_at + DUPLICATES_STALE_S)))
 		return 1;
 	memcpy(dups_order, order, sizeof(order));
 	dups_order_n = order_n;
@@ -36735,6 +36736,7 @@ static void duplicates_tick(void)
 {
 	const uint64_t now = wall_clock();
 	size_t i, removed = 0;
+	int fresh = 0;
 
 	if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
 		return;
@@ -36757,6 +36759,20 @@ static void duplicates_tick(void)
 		    || fzn_node_files_status(&files, dups.files[i].root, &st) != FZN_NODE_FILES_OK
 		    || !st.whole || !duplicates_held(dups.files[dups.group[i]].root))
 			continue;
+		/* NOT BY GROUPS OF BEFORE, sec 2184: a person's word that keeps this copy,
+		 * or a trump gone since, may have come after they were found. So what is
+		 * about to go is asked of the catalogue as it is, once a pass: a library
+		 * slow to go through pays for that only where something would go. */
+		if (!fresh) {
+			fresh = 1;
+			if (dups.changed != node_catalog.changed) {
+				say(FZN_ENTRY_DEBUG, "library", "duplicates: found again before any is removed");
+				if (!duplicates_find(1))
+					return;
+				i = (size_t)-1;
+				continue;
+			}
+		}
 		hex_of(dups.files[i].root, FZN_PUBKEY_LEN, hex);
 		hex_of(dups.files[dups.group[i]].root, FZN_PUBKEY_LEN, trump);
 		memset(&req, 0, sizeof(req));
