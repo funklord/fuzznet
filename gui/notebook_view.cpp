@@ -1098,6 +1098,8 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_photo->hide();
 	m_title = new QLineEdit(this);
 	m_title->setObjectName(QStringLiteral("note_title"));
+	/* TWO EMPTY FIELDS OTHERWISE, and nothing says which is which, sec 2195. */
+	m_title->setPlaceholderText(tr("Title"));
 	m_labels = new QLineEdit(this);
 	m_labels->setPlaceholderText(QStringLiteral("Labels, separated by commas"));
 	m_labels->setAccessibleName(QStringLiteral("Labels"));
@@ -1511,13 +1513,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* THE TITLE TAKES THE FOCUS of a note just made (fuzzypickles' walk:
 	 * left on the button, a keyboard's next keys went nowhere), its
 	 * placeholder chosen so typing replaces it. */
-	auto focus_title = [this](const QString &placeholder) {
-		fzn_type_here(m_title);
-		if (m_title->text() == placeholder)
-			m_title->selectAll();
-		else
-			m_title->end(false);
-	};
+	auto focus_title = [this](const QString &placeholder) { start_in_title(placeholder); };
 	connect(m_new_note, &QPushButton::clicked, this, [this, focus_title]() {
 		if (new_note_typed())
 			focus_title(QStringLiteral("Untitled"));
@@ -3760,7 +3756,20 @@ bool fzn_notebook_view::new_event(const QString &summary, const QDate &day)
 	if (!day.isValid() || !new_event(summary))
 		return false;
 	m_body->setPlainText(QStringLiteral("start: %1").arg(day.toString(QStringLiteral("yyyyMMdd"))));
-	return save();
+	if (!save())
+		return false;
+	/* ITS NAME IS WHAT IS WRITTEN NEXT, sec 2195, as after New event here. */
+	start_in_title(summary);
+	return true;
+}
+
+void fzn_notebook_view::start_in_title(const QString &placeholder)
+{
+	fzn_type_here(m_title);
+	if (m_title->text() == placeholder)
+		m_title->selectAll();
+	else
+		m_title->end(false);
 }
 
 /* AN ADDRESS-BOOK ENTRY, sec 1624: made with its name and no fields, then

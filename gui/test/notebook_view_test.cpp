@@ -753,6 +753,18 @@ static void test_an_event_is_made_and_edited_as_lines(void)
 	w.findChild<QPlainTextEdit *>()->clear();
 	CHECK(w.open_afresh(entry) && w.body_text() == QStringLiteral("start: 20300309"), "and saved on that day, all day");
 	CHECK(!w.new_event(QStringLiteral("Nothing"), QDate()), "an event on no day is not made");
+	/* ITS NAME IS WHAT IS WRITTEN NEXT, sec 2195. */
+	{
+		auto *title = w.findChild<QLineEdit *>(QStringLiteral("note_title"));
+
+		w.show();
+		w.activateWindow();
+		w.findChild<QListWidget *>()->setFocus();
+		CHECK(w.new_event(QStringLiteral("Untitled event"), QDate(2030, 3, 10)) && w.focusWidget() == title
+		              && title->selectedText() == QStringLiteral("Untitled event"),
+		      "an event made on a day was not left with its name to be written over");
+		CHECK(!title->placeholderText().isEmpty(), "an empty title does not say what it is");
+	}
 }
 
 /* A TASK, sec 1629: made with no fields, a due day and a priority saved as

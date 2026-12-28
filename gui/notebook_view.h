@@ -292,6 +292,8 @@ private:
 	int note_set(const QString &id, int field, const QByteArray &value, QString *why,
 	             const fzn_rpc_note_at *at = nullptr);
 	int note_item(int what, int index, const QString &text, QString *why);
+	/* The title taken up, chosen whole where it is still `placeholder`. */
+	void start_in_title(const QString &placeholder);
 	int note_text(const QByteArray &text, QString *why, const fzn_rpc_note_at *at = nullptr);
 	int note_share(const QString &to, int add, int catch_up, QString *why);
 	void say(const QString &line);
