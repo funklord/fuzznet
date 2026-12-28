@@ -36329,7 +36329,9 @@ static struct {
 static int file_line_own;
 
 static void client_told(int client, const char *reply, size_t len, size_t room, const char *what);
+#ifdef FZND_LIBRARY /* which has the files' binary verbs */
 static int rest_files_said(int fd, char *reply, size_t n, int put);
+#endif
 
 static struct file_client file_client_take(void)
 {
@@ -36367,9 +36369,13 @@ static void file_client_told(struct file_client *c, char *reply, size_t n, size_
 {
 	if (c->fd < 0)
 		return;
+#ifdef FZND_LIBRARY
 	if (c->binary)
 		(void)rest_files_said(c->fd, reply, n, put);
 	else
+#else
+	(void)put;
+#endif
 		client_told(c->fd, reply, n, cap, what);
 	(void)close(c->fd);
 	c->fd = -1;
