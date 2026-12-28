@@ -88747,7 +88747,8 @@ of them in what its own tests did not ask.
 - **The note a restored device keeps was let go too soon** (sec 1764). That no fork was met was
   taken for one line; but two lines as long as each other are offered to neither, and the device
   that answered may lack the true line too. The note is kept now, and ends when the history
-  here begins past it, after three mendings that taught nothing, or with no other device.
+  here begins past it, after three mendings that taught nothing, or with no other device. (The
+  three never came in a row where another device took what each put again: sec 2184.)
 - **Going on was not noted where any one device had answered**, though the one asleep held more.
   It is noted whenever there are others.
 - **An act of the true line could be written twice**, where the other device fell asleep in the
@@ -88894,7 +88895,8 @@ Decides: fork-follow
   there, each record signed by the stream's key, numbered next and naming the one before,
   and takes this host's back to where they part. The next pull brings the other line as any.
   Bounded by 256 requests and 65536 records, and by the stream's base, below which records
-  have been cut and nothing can be held against them. A node's own streams are its
+  have been cut and nothing can be held against them (parting right at the base, or before
+  the first record of all: sec 2184). A node's own streams are its
   mending's. A fork that stays -- a copied key's -- is read again with every peer each round:
   a cost only a fork that is a fault pays.
 
@@ -109821,3 +109823,38 @@ then nothing erases.
 **2. A folder kept alike on two machines, both ways** (dirigent 108). The file
 catalog backs up one way. Guess: later, on the catalog's versions, both
 copies kept where both changed.
+
+## 2184. Walks that ended too soon, or never, 2026-12-28 {#walks-that-end-false}
+
+Status:  settled 2026-12-28
+Decides: walks-that-end-false
+
+A reading of `node/`, `file_catalog/`, `log/` and `library/` for one shape: a walk done in steps
+that takes something for its end which is not, and so says a false thing for good. Each of what
+follows was first made to happen, by a program run or by a test, and then mended.
+
+### A restored host that started again without end (sec 2184)
+
+**Why.** A host put back from a backup, whose notes, catalogue or messages held nothing yet when
+the backup was made, started again at every round to mend them: 55, 60 and 52 starts in some
+eight minutes, on three runs. Two faults, one under the other.
+
+- **Where two lines part before the first record held was "not known"** (sec 1780): the search
+  goes down to the first record, and one that differs there left nothing before it to be alike. A
+  record names the one before it, so the first held says it: naming the same as the peer's, the two
+  part right there, at the stream's beginning or at a base cut since, and the line is read and
+  judged as any. Naming another, they part lower than all a mending takes back
+  (`FZN_FORK_FOLLOW_BELOW`): nothing is started again for that, and a third device leaves it.
+- **Three mendings that taught nothing were never three in a row** (sec 1776). What was put again
+  was signed anew each time. A device that had taken it at one mending then held a fork of the
+  next one's, and that copy, which is not the very record put aside (sec 1781), was learnt as the
+  true line: every second mending "taught" this host its own acts, and wrote them once more
+  after. Where nothing came between, they are put back as the records they were now, so what
+  another took of them is no other line, and the third in vain is the last.
+
+**Rejected.** *A count of starts in an hour*: it ends the noise and leaves the lines apart.
+*Leaving a third device's line at "not known" as mended*: it is what it was.
+
+**Tests.** `fork_follow_test` (28): both for a stream empty at the backup and for one cut to where
+they part, taught, followed and pulled after; one cut lower told as that. `mend_test` (32): another
+that takes what is put again each time, and the third in vain the last. Sabotage: four entries.

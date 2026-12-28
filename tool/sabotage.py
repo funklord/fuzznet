@@ -4623,6 +4623,34 @@ SABOTAGES = [
 		"a record its caller would not learn is admitted -- sec 1781",
 	),
 	(
+		"mend-put-again-signed-anew",
+		"node/mend.c",
+		"\t\t\t     && (put_back(m, k.at[i].stream, rec)\n",
+		"\t\t\t     && ((0 && put_back(m, k.at[i].stream, rec))\n",
+		"a mending that teaches nothing leaves records of its own to be learnt back as the true line, and the node starts again without end -- sec 2184",
+	),
+	(
+		"fork-parted-before-the-first",
+		"node/fork_follow.c",
+		"\t\t\tif (f->from <= lo) {\n",
+		"\t\t\tif (f->from <= lo)\n\t\t\t\treturn over(f, FZN_FORK_FOLLOW_UNKNOWN);\n\t\t\tif (0) {\n",
+		"lines parting before the first record held are never told apart, nor followed; fork_follow_test -- sec 2184",
+	),
+	(
+		"fork-parted-lower-taken-for-there",
+		"node/fork_follow.c",
+		"\t\t\t\tif (memcmp(fzn_record_prev(rec), fzn_record_prev(held), FZN_RECORD_ID_LEN) != 0)\n",
+		"\t\t\t\tif (0)\n",
+		"lines parting below a cut are taken to part at it; fork_follow_test -- sec 2184",
+	),
+	(
+		"fork-below-mended",
+		"node/fork_follow.c",
+		"\treturn r != FZN_FORK_FOLLOW_KEPT && r != FZN_FORK_FOLLOW_BELOW;\n",
+		"\treturn r != FZN_FORK_FOLLOW_KEPT;\n",
+		"a fork below what is held starts the node three times to mend what no taking back reaches; fork_follow_test -- sec 2184",
+	),
+	(
 		"mend-refuse-never-set",
 		"node/daemon.c",
 		"\t\tnode_journal.journal.refuse = mend_refuse;\n",
@@ -4646,7 +4674,7 @@ SABOTAGES = [
 	(
 		"fork-learn-taught-dropped",
 		"node/daemon.c",
-		"\t\tif (jt->follow.result != FZN_FORK_FOLLOW_KEPT)\n\t\t\tjt->teaches = 1;\n",
+		"\t\tif (fzn_fork_learn_mends(jt->follow.result))\n\t\t\tjt->teaches = 1;\n",
 		"\t\tif (0)\n\t\t\tjt->teaches = 1;\n",
 		"live_identity f and g only: a fork that teaches the restored device is never mended -- sec 1780",
 	),

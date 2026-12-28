@@ -188,7 +188,7 @@ static int there_is(const char *name)
 int main(void)
 {
 	fzn_mend_t m = { core, &here, w, &SIGN };
-	size_t forks = 0, n = 0, vain;
+	size_t forks = 0, n = 0, vain, laid;
 	char path[700], notes[700];
 	FILE *f;
 
@@ -318,7 +318,30 @@ int main(void)
 	              && says(&here, "abcdxyzeqprsutu123"),
 	      "what had been written was written again");
 
+	/* AND WHERE ANOTHER TAKES WHAT IS PUT AGAIN EACH TIME, sec 2184: put again
+	 * after nothing learnt they are the records they were, so the other's copy is
+	 * no line of its own, learnt back the next time as one. Signed anew each made
+	 * a fork of its own, and taught this host its own acts every second mending. */
+	fzn_mend_over(core);
+	CHECK(pulled(&there, &here, &forks) != 999u && !forks && fzn_mend_note(&m) && act(&here, 'm') && act(&here, 'n')
+	              && pulled(&there, &here, &forks) == 2u && !forks,
+	      "fixture: two written since the note, and taken by the other");
+	for (n = 0, vain = 0, laid = 0; vain < 10u && fzn_mend_fork(&m); vain++) {
+		if (!fzn_mend_take_back(&m, &n))
+			break;
+		here.journal.refuse = refuse_aside;
+		(void)pulled(&here, &there, &forks);
+		here.journal.refuse = NULL;
+		if (!fzn_mend_put_again(&m, 7000u + vain, &n))
+			break;
+		laid += n;
+		(void)pulled(&there, &here, &forks);
+	}
+	CHECK(vain == 3u && laid == 6u && says(&here, "abcdxyzeqprsutu123mn") && says(&there, "abcdxyzeqprsutu123mn"),
+	      "a mending that teaches nothing makes a fork of its own, and the node starts again without end");
 	/* A FORK NO TAKING BACK MENDS: given up after three that taught nothing. */
+	fzn_mend_over(core);
+	CHECK(fzn_mend_note(&m), "fixture: noted again");
 	for (n = 0, vain = 0; vain < 10u && act(&here, 'v') && fzn_mend_fork(&m); vain++)
 		if (!fzn_mend_take_back(&m, &n) || !fzn_mend_put_again(&m, 6000u, &n))
 			break;

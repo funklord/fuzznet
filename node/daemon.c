@@ -10552,8 +10552,9 @@ static void journal_followed(struct journal_talk *jt)
 		say(f->result == FZN_FORK_FOLLOW_KEPT ? FZN_ENTRY_INFO : FZN_ENTRY_DEBUG, "journal",
 		    "stream %lu of %s... forked, and %s's line not followed: %s", (unsigned long)f->stream, who,
 		    jt->m.host,
-		    f->result == FZN_FORK_FOLLOW_KEPT ? "it lacks an act held here, or holds no more"
-		                                      : "where the two part was not found");
+		    f->result == FZN_FORK_FOLLOW_KEPT    ? "it lacks an act held here, or holds no more"
+		    : f->result == FZN_FORK_FOLLOW_BELOW ? "the two part below the first act held here"
+		                                         : "where the two part was not found");
 	}
 }
 
@@ -10584,8 +10585,13 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		}
 		/* NOT TOLD, it is mended as any fork was before: a mending that
 		 * teaches nothing is given up after three (sec 1776). */
-		if (jt->follow.result != FZN_FORK_FOLLOW_KEPT)
+		if (fzn_fork_learn_mends(jt->follow.result))
 			jt->teaches = 1;
+		else if (jt->follow.result == FZN_FORK_FOLLOW_BELOW)
+			say(FZN_ENTRY_INFO, "journal",
+			    "a fork of this device's own stream %lu met at %s parts below %llu, the first act of it "
+			    "still held here: no taking back mends it, and this device does not start again for it",
+			    (unsigned long)jt->follow.stream, jt->m.host, (unsigned long long)jt->follow.base);
 		/* ACTS OF THIS DEVICE'S OWN IT NEVER WROTE: another runs as it, or a
 		 * restore's line not yet mended -- which goes on decides (sec 1967). */
 		if (jt->follow.result == FZN_FORK_TEACHES)

@@ -71,7 +71,8 @@ int fzn_mend_take_back(const fzn_mend_t *m, size_t *n);
 
 /* WHAT WAS PUT ASIDE WRITTEN AGAIN after what each stream holds now, `*n` of
  * them this time: 1 when none is left, each stream noted from where the true line
- * ended. 0 cut short, PUTTING from then on, and called again it goes on with the
+ * ended. Where a stream taught nothing they are the very records they were, sec
+ * 2184, which another may hold by now. 0 cut short, PUTTING from then on, and called again it goes on with the
  * next, however far it had got. */
 int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n);
 

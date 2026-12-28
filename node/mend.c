@@ -207,6 +207,25 @@ refused:
 	return 0;
 }
 
+/* ONE PUT BACK AS IT WAS, sec 2184: 1 where it is still the stream's next, which
+ * it is where nothing came between. Another may have taken it since, and the act
+ * signed anew at the same number would be a fork of that one's copy: the next
+ * mending learnt the copy as the true line, so that no mending ever taught
+ * nothing and the node started again without end. */
+static int put_back(const fzn_mend_t *m, uint32_t stream, fzn_record_t rec)
+{
+	const fzn_journal_entry_t *e = fzn_journal_entry(&m->journal->journal, m->self, stream);
+	uint8_t id[FZN_RECORD_ID_LEN];
+
+	return e && e->has_head && fzn_record_seq(rec) == e->received + 1u
+	       && memcmp(fzn_record_prev(rec), e->head, sizeof(e->head)) == 0
+	       && m->journal->hash->hash(m->journal->hash->ctx, id, sizeof(id), rec.base, rec.len)
+	       && fzn_record_store_put(&m->journal->store, rec) == FZN_RECORD_STORE_OK
+	       && fzn_journal_admit_chained(&m->journal->journal, m->self, stream, fzn_record_seq(rec),
+	                                    fzn_record_prev(rec), id)
+	                  == FZN_JOURNAL_OK;
+}
+
 int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n)
 {
 	uint8_t buf[FZN_RECORD_MAX_LEN], made[FZN_RECORD_MAX_LEN];
@@ -244,10 +263,11 @@ int fzn_mend_put_again(const fzn_mend_t *m, uint64_t now, size_t *n)
 
 			ok = fzn_record_store_get(&aside, m->self, k.at[i].stream, seq, buf, sizeof(buf), &rec)
 			             == FZN_RECORD_STORE_OK
-			     && fzn_node_journal_write(m->journal, m->self, k.at[i].stream, m->sign, fzn_record_kind(rec),
-			                               fzn_record_subject(rec), fzn_record_body(rec),
-			                               fzn_record_body_len(rec), now, made, sizeof(made), &len, NULL)
-			                == FZN_NODE_JOURNAL_OK;
+			     && (put_back(m, k.at[i].stream, rec)
+			         || fzn_node_journal_write(m->journal, m->self, k.at[i].stream, m->sign, fzn_record_kind(rec),
+			                                   fzn_record_subject(rec), fzn_record_body(rec),
+			                                   fzn_record_body_len(rec), now, made, sizeof(made), &len, NULL)
+			                    == FZN_NODE_JOURNAL_OK);
 			*n += ok ? 1u : 0u;
 		}
 	}

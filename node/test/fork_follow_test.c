@@ -195,6 +195,45 @@ static int made(int i, const char *first, const char *then)
 	       && fzn_node_journal_received(&line[i], w, FZN_NODE_JOURNAL_STREAM) >= strlen(first) && acts(&line[i], then);
 }
 
+/* WHERE A STREAM'S BASE AND ITS SPINE ARE KEPT, for a cut. */
+static struct {
+	uint8_t key[FZN_PUBKEY_LEN], bytes[2048];
+	size_t len;
+	int slot;
+} rows[8];
+
+static int row_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *key, uint8_t *bytes, size_t cap, size_t *len)
+{
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < 8u; i++)
+		if (rows[i].len && rows[i].slot == (int)slot && !memcmp(rows[i].key, key, FZN_PUBKEY_LEN)
+		    && rows[i].len <= cap) {
+			memcpy(bytes, rows[i].bytes, rows[i].len);
+			*len = rows[i].len;
+			return 1;
+		}
+	return 0;
+}
+
+static int row_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *key, const uint8_t *bytes, size_t len)
+{
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < 8u; i++)
+		if (!rows[i].len || (rows[i].slot == (int)slot && !memcmp(rows[i].key, key, FZN_PUBKEY_LEN)))
+			break;
+	if (i == 8u || len > sizeof(rows[i].bytes))
+		return 0;
+	memcpy(rows[i].key, key, FZN_PUBKEY_LEN);
+	memcpy(rows[i].bytes, bytes, len);
+	rows[i].slot = (int)slot;
+	rows[i].len = len;
+	return 1;
+}
+
 int main(void)
 {
 	enum { TRUE_ = 0, ALONE = 1, MENDED = 2, THIRD = 3, CLONE = 4, SHORT = 5, EVEN = 6, DEEP = 7 };
@@ -319,6 +358,67 @@ int main(void)
 			(void)unlink(path);
 		}
 		(void)rmdir(here_dir);
+	}
+
+	/* PARTED BEFORE ANY RECORD THIS HOST HOLDS, sec 2184: the streams empty at the
+	 * backup, and the streams cut since. The first held names the one before it,
+	 * so the two are alike up to there where the peer's names the same. */
+	for (i = 0; i < 3u; i++) {
+		static const char *const SHARED[] = { "", "ab", "ab" };
+		static const char *const MENDED_SAYS[] = { "cde", "abcde", "abcde" };
+		static const uint64_t CUT[] = { 1u, 3u, 4u };
+		static const fzn_persist_ops_t KEEP = { row_load, row_save, NULL, NULL, NULL, NULL, NULL };
+		fzn_node_journal_t part[4]; /* the true line, that written alone, the mended, the third */
+		char part_dir[4][320];
+		const size_t shared = strlen(SHARED[i]);
+		int ok = 1;
+
+		for (k = 0; k < 4u; k++) {
+			(void)snprintf(part_dir[k], sizeof(part_dir[k]), "%s/part%zu", base, k);
+			ok &= mkdir(part_dir[k], 0700) == 0
+			      && fzn_node_journal_init(&part[k], part_dir[k], &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+			      && fzn_node_journal_follow(&part[k], w, NULL) == FZN_NODE_JOURNAL_OK
+			      && acts(&part[k], SHARED[i]);
+		}
+		ok &= acts(&part[0], "c") && acts(&part[1], "de") && acts(&part[2], "cde") && acts(&part[3], "de");
+		/* CUT THE SAME AT THE ONE WRITTEN ALONE AND AT THE THIRD. */
+		memset(rows, 0, sizeof(rows));
+		part[1].keep = part[3].keep = &KEEP;
+		ok &= CUT[i] == 1u
+		      || (fzn_node_journal_cut(&part[3], w, FZN_NODE_JOURNAL_STREAM, CUT[i], NULL) == FZN_NODE_JOURNAL_OK
+		          && fzn_node_journal_base(&part[1], w, FZN_NODE_JOURNAL_STREAM) == CUT[i]);
+		CHECK(ok && pulled(&part[3], &part[2], &t) == 0u && t.forks == 1u, "fixture: parted lines met");
+		if (i < 2u) {
+			CHECK(learned(&part[1], &part[0]) == FZN_FORK_TEACHES
+			              && learned(&part[2], &part[3]) == FZN_FORK_FOLLOW_KEPT,
+			      "lines parting before the first held: what the other teaches was not told");
+			CHECK(followed(&part[3], &part[2], 8u, NULL) == FZN_FORK_FOLLOWED
+			              && fzn_node_journal_received(&part[3], w, FZN_NODE_JOURNAL_STREAM) == shared
+			              && pulled(&part[3], &part[2], &t) == 3u && t.forks == 0u
+			              && (CUT[i] != 1u || says(&part[3], MENDED_SAYS[i])),
+			      "a line parting before the first held was not followed");
+		} else {
+			/* LOWER YET: nothing taken back reaches it, so nothing is mended
+			 * or followed for it, round after round. */
+			CHECK(learned(&part[1], &part[0]) == FZN_FORK_FOLLOW_KEPT && learned(&part[1], &part[2]) == FZN_FORK_FOLLOW_BELOW
+			              && followed(&part[3], &part[2], 8u, NULL) == FZN_FORK_FOLLOW_BELOW
+			              && fzn_node_journal_received(&part[3], w, FZN_NODE_JOURNAL_STREAM) == 4u,
+			      "lines parting below what is held were not told as that");
+			CHECK(!fzn_fork_learn_mends(FZN_FORK_FOLLOW_BELOW) && !fzn_fork_learn_mends(FZN_FORK_FOLLOW_KEPT)
+			              && fzn_fork_learn_mends(FZN_FORK_TEACHES) && fzn_fork_learn_mends(FZN_FORK_FOLLOW_UNKNOWN),
+			      "a fork no taking back reaches is one to start again for, or one that teaches is not");
+		}
+		for (k = 0; k < 4u; k++) {
+			size_t b;
+			int at = snprintf(path, sizeof(path), "%s/", part_dir[k]);
+
+			fzn_node_journal_close(&part[k]);
+			for (b = 0; b < FZN_PUBKEY_LEN; b++)
+				at += snprintf(path + at, sizeof(path) - (size_t)at, "%02x", w[b]);
+			(void)snprintf(path + at, sizeof(path) - (size_t)at, "-%08x.rec", (unsigned)FZN_NODE_JOURNAL_STREAM);
+			(void)unlink(path);
+			(void)rmdir(part_dir[k]);
+		}
 	}
 
 	for (i = 0; i < LINES; i++) {

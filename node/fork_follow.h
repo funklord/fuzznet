@@ -32,7 +32,9 @@
  *
  * Bounded: FZN_FORK_FOLLOW_ASKS requests, FZN_FORK_FOLLOW_ACTS records of
  * the peer's line, and nothing below the stream's base, where records have
- * been cut and cannot be held against anything.
+ * been cut and cannot be held against anything. The first record held names
+ * the one before it, so a stream that parts right there -- at its beginning,
+ * or at its base -- is told and followed as any (sec 2184).
  */
 #ifndef FZN_NODE_FORK_FOLLOW_H
 #define FZN_NODE_FORK_FOLLOW_H
@@ -52,8 +54,10 @@ typedef enum fzn_fork_follow_result {
 	FZN_FORK_FOLLOW_KEPT = 2,     /* the other lacks an act of this line, or holds no more */
 	FZN_FORK_FOLLOW_UNKNOWN = 3,  /* not found: unanswered, a record refused, past the
 	                                * base, or past the bounds */
-	FZN_FORK_TEACHES = 4          /* asked by `fzn_fork_learn_begin`: the peer's line
+	FZN_FORK_TEACHES = 4,         /* asked by `fzn_fork_learn_begin`: the peer's line
 	                                * holds an act this one lacks */
+	FZN_FORK_FOLLOW_BELOW = 5     /* they part lower than the record before the first
+	                                * held here, sec 2184: nothing taken back reaches it */
 } fzn_fork_follow_result_t;
 
 typedef struct fzn_fork_follow {
@@ -84,7 +88,8 @@ int fzn_fork_follow_begin(fzn_fork_follow_t *f, fzn_node_journal_t *nj, const ui
  * TEACHES where the peer's line, from where the two part, holds an act this
  * one lacks; KEPT where it holds none, a peer holding only a copy of what this
  * node wrote alone and has written again since, which no mending of its own
- * mends (`node/mend.h`); UNKNOWN where it could not be told. */
+ * mends (`node/mend.h`); BELOW where they part lower than anything a mending can
+ * take back; UNKNOWN where it could not be told. */
 int fzn_fork_learn_begin(fzn_fork_follow_t *f, fzn_node_journal_t *nj, const uint8_t self[FZN_PUBKEY_LEN],
                          uint32_t stream, uint16_t window, uint8_t *request, size_t cap, size_t *request_len);
 
@@ -95,6 +100,11 @@ int fzn_fork_follow_step(fzn_fork_follow_t *f, const uint8_t *reply, size_t repl
 
 /* What it holds let go; the result stays. */
 void fzn_fork_follow_end(fzn_fork_follow_t *f);
+
+/* WHETHER A FORK THAT ENDED AS `r` SAYS, asked by `fzn_fork_learn_begin`, is one for
+ * `fzn_mend_fork`: not one that teaches nothing, nor one parted below all a mending
+ * takes back. One that could not be told is, and three in vain end it. */
+int fzn_fork_learn_mends(fzn_fork_follow_result_t r);
 
 const char *fzn_fork_follow_result_str(fzn_fork_follow_result_t r);
 

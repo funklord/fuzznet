@@ -21,10 +21,17 @@ const char *fzn_fork_follow_result_str(fzn_fork_follow_result_t r)
 		return "not known";
 	case FZN_FORK_TEACHES:
 		return "teaches";
+	case FZN_FORK_FOLLOW_BELOW:
+		return "parted below what is held";
 	case FZN_FORK_FOLLOW_NONE:
 		return "not over";
 	}
 	return "unknown";
+}
+
+int fzn_fork_learn_mends(fzn_fork_follow_result_t r)
+{
+	return r != FZN_FORK_FOLLOW_KEPT && r != FZN_FORK_FOLLOW_BELOW;
 }
 
 static void ask(fzn_fork_follow_t *f, uint64_t from, uint64_t max, uint8_t *request, size_t *len)
@@ -243,8 +250,22 @@ int fzn_fork_follow_step(fzn_fork_follow_t *f, const uint8_t *reply, size_t repl
 			/* APART ALREADY at the first asked, or the peer holds none so high:
 			 * a window lower. */
 			/* A PEER HOLDING NOTHING OF THE STREAM teaches nothing of it. */
-			if (f->from <= lo)
-				return over(f, f->learn && count == 0 ? FZN_FORK_FOLLOW_KEPT : FZN_FORK_FOLLOW_UNKNOWN);
+			if (f->from <= lo && count == 0)
+				return over(f, f->learn ? FZN_FORK_FOLLOW_KEPT : FZN_FORK_FOLLOW_UNKNOWN);
+			/* APART AT THE FIRST HELD, sec 2184: each names the one before it, so
+			 * naming the same they part right there -- the start of a stream empty
+			 * when the backup was made, or a base cut since. Naming another they
+			 * part lower than anything held here says. */
+			if (f->from <= lo) {
+				if (memcmp(fzn_record_prev(rec), fzn_record_prev(held), FZN_RECORD_ID_LEN) != 0)
+					return over(f, FZN_FORK_FOLLOW_BELOW);
+				f->apart = lo - 1u;
+				memcpy(f->chain, fzn_record_prev(held), FZN_RECORD_ID_LEN);
+				f->phase = READ;
+				f->next = lo;
+				ask(f, f->next, f->window, request, request_len);
+				return 1;
+			}
 			f->top = f->from - 1u;
 			f->from = f->top - lo + 1u > f->window ? f->top - f->window + 1u : lo;
 			ask(f, f->from, f->top - f->from + 1u, request, request_len);
