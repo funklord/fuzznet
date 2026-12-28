@@ -1377,6 +1377,11 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_trees->setAccessibleName(QStringLiteral("Whose notes"));
 	m_location->setAccessibleName(QStringLiteral("Folder"));
 	m_status->setAccessibleName(QStringLiteral("Status"));
+	m_item_said = fzn_plain_label(this);
+	m_item_said->setObjectName(QStringLiteral("item_said"));
+	m_item_said->setWordWrap(true);
+	m_item_said->hide();
+	qtkit_announce_changes(m_item_said);
 	m_list->setAccessibleName(QStringLiteral("Notes"));
 	m_title->setAccessibleName(QStringLiteral("Title"));
 	m_body->setAccessibleName(QStringLiteral("Text"));
@@ -1449,6 +1454,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	outer->addWidget(m_title);
 	outer->addWidget(m_labels);
 	outer->addWidget(m_body, 1);
+	outer->addWidget(m_item_said);
 	outer->addWidget(m_fields_area, 1);
 	outer->addWidget(m_fields_bar);
 	outer->addWidget(m_parts_bar);
@@ -3133,6 +3139,7 @@ void fzn_notebook_view::refresh_note()
 	m_warning->setVisible(editing && have);
 	m_share_bar->setVisible(editing && have);
 	m_item_bar->setVisible((editing && have && m_is_list) || asking);
+	m_item_said->setVisible(asking && !m_item_said->text().isEmpty());
 	m_history_bar->setVisible(have);
 }
 
@@ -4014,9 +4021,11 @@ void fzn_notebook_view::say_of_asked(const QStringList &items, int waiting)
 	if (m_asked_of != m_open) {
 		m_asked_of = m_open;
 		m_asked_here.clear();
+		m_item_said->clear();
 	}
 	if (waiting) {
-		set_status(tr("%n change(s) of yours wait(s) for a device of %1 to answer.", nullptr, waiting).arg(whose));
+		m_item_said->setText(tr("%n change(s) of yours wait(s) for a device of %1 to answer.", nullptr, waiting).arg(whose));
+		m_asked_waited = true;
 		return;
 	}
 	QStringList back;
@@ -4026,12 +4035,17 @@ void fzn_notebook_view::say_of_asked(const QStringList &items, int waiting)
 		if (a.value() < 0 ? !open && !ticked : a.value() ? !ticked : !open)
 			back << a.key();
 	}
-	if (!back.isEmpty()) {
-		set_status(tr("Not as you left it: %1. It was changed since by %2, or their device did not take your change.")
+	if (back.isEmpty()) {
+		/* ALL OF IT THERE: what did not stay is said until the list is left. */
+		if (m_asked_waited)
+			m_item_said->clear();
+	} else {
+		m_item_said->setText(tr("Not as you left it: %1. It was changed since by %2, or their device did not take your change.")
 		                   .arg(back.join(QStringLiteral(", ")), whose));
 		for (const QString &b : back)
 			m_asked_here.remove(b);
 	}
+	m_asked_waited = false;
 }
 
 bool fzn_notebook_view::remove_item(int index)

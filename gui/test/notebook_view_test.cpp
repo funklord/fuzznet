@@ -44,6 +44,7 @@ extern "C" {
 #include <QDir>
 #include <QComboBox>
 #include <QLabel>
+#include <QLayout>
 #include <QDateEdit>
 #include <QTimeEdit>
 #include <QLineEdit>
@@ -2134,7 +2135,12 @@ static void test_anothers_list_is_ticked_and_added_to(void)
 	for (int binary = 0; binary < 2; binary++) {
 		fzn_notebook_view w(node_ask, nullptr);
 		auto *words = w.findChild<QLineEdit *>(QStringLiteral("item_text"));
+		auto *said = w.findChild<QLabel *>(QStringLiteral("item_said"));
 
+		if (!said) {
+			CHECK(0, "a list says nothing of what waits under it");
+			break;
+		}
 		if (binary)
 			w.answer_binary(node_binary, nullptr);
 		CHECK(w.open_tree(QStringLiteral("carol")) && w.open_note(list) && w.body_text() == QStringLiteral("[ ] milk\n[ ] eggs"),
@@ -2143,16 +2149,28 @@ static void test_anothers_list_is_ticked_and_added_to(void)
 		CHECK(!w.remove_item(0) && !w.change_item(0, QStringLiteral("oat milk")), "an item of hers was changed or taken out");
 		CHECK(w.toggle_item(1) && w.add_item(QStringLiteral("bread")) && w.body_text() == QStringLiteral("[ ] milk\n[x] eggs\n[ ] bread"),
 		      "her list was not ticked and added to");
-		CHECK(w.status() == QStringLiteral("2 change(s) of yours wait(s) for a device of carol to answer."),
+		CHECK(said->text() == QStringLiteral("2 change(s) of yours wait(s) for a device of carol to answer."),
 		      "what waits for her device is not said");
+		/* WHERE THE PERSON IS, who has scrolled a phone down to the list. */
+		CHECK(said->isVisibleTo(&w) && said->parentWidget()->layout()->indexOf(said)
+		              == said->parentWidget()->layout()->indexOf(w.findChild<QPlainTextEdit *>()) + 1,
+		      "what waits is said away from the list it is of");
 		/* REFUSED THERE, or changed again since: said once, by name. */
 		while (fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len))
 			fzn_node_notes_asked(&notes, key, 0, 1u);
 		w.refresh();
 		CHECK(w.body_text() == QStringLiteral("[ ] milk\n[ ] eggs")
-		              && w.status().startsWith(QStringLiteral("Not as you left it: ")) && w.status().contains(QStringLiteral("eggs"))
-		              && w.status().contains(QStringLiteral("bread")) && w.status().contains(QStringLiteral("carol")),
+		              && said->text().startsWith(QStringLiteral("Not as you left it: ")) && said->text().contains(QStringLiteral("eggs"))
+		              && said->text().contains(QStringLiteral("bread")) && said->text().contains(QStringLiteral("carol")),
 		      "a tick that did not stay went without a word");
+		w.refresh();
+		CHECK(said->isVisibleTo(&w) && said->text().startsWith(QStringLiteral("Not as you left it: ")),
+		      "that a tick did not stay was gone at the next look");
+		/* TAKEN THERE: nothing waits, and nothing is said to. */
+		CHECK(w.toggle_item(1) && said->text().startsWith(QStringLiteral("1 change")), "fixture: ticked again");
+		CHECK(w.toggle_item(1), "fixture: and taken back");
+		w.refresh();
+		CHECK(w.open_tree(QStringLiteral("carol")) && !said->isVisibleTo(&w), "what waited is said with no list open");
 	}
 	received = NULL;
 }

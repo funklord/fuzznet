@@ -295,8 +295,12 @@ private:
 	/* What was ticked (1), unticked (0) or added (-1) here in the list open,
 	 * another's, by its words, until it is seen not to have stayed. */
 	void say_of_asked(const QStringList &items, int waiting);
+	/* Where that is said: under the list, since on a phone the list is
+	 * scrolled to and the status is above it. */
+	QLabel *m_item_said;
 	QHash<QString, int> m_asked_here;
 	QString m_asked_of;
+	bool m_asked_waited = false; /* m_item_said tells of what waits */
 	/* The title taken up, chosen whole where it is still `placeholder`. */
 	void start_in_title(const QString &placeholder);
 	int note_text(const QByteArray &text, QString *why, const fzn_rpc_note_at *at = nullptr);
