@@ -114,6 +114,11 @@ def main(argv):
 			words = r.stdout.splitlines()[0] if r.stdout else ""
 			if r.returncode or len(words) != 17 or words.count(" ") != 2:
 				raise failed("a: secret-make said %d %r %r" % (r.returncode, r.stdout, r.stderr))
+			# NOT A SECOND OVER IT, sec 2189: those words would have opened nothing.
+			for line in ("add secret", "put secret " + words.replace(" ", "-")):
+				got = ask(socks["a"], line)
+				if not got.startswith("error a secret is being made here already"):
+					raise failed("a: %s while a secret is made: %r" % (line[:10], got))
 			until("a: the secret was never made: %r" % ask(socks["a"], "get secret"),
 			      lambda: does("a", "get secret").startswith("ok made "), 60.0)
 			made = does("a", "get secret").split()[2]

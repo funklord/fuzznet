@@ -21109,30 +21109,90 @@ static int stage_apply(void *ctx, const uint8_t *body, size_t len,
  * since supersedes it, and the revert is let go unapplied. */
 static size_t stages_reverted, stages_superseded;
 
+/* HOW EACH STAGE ENDED HERE, sec 2189, the last FZND_STAGES_ENDED of them: a
+ * confirm later than the deadline was answered `ok`, and the change it was for
+ * had been put back. */
+#define FZND_STAGES_ENDED 64u
+enum { STAGE_CONFIRMED = 1, STAGE_REVERTED, STAGE_SUPERSEDED };
+static struct {
+	uint8_t token[FZN_STAGE_TOKEN_LEN];
+	int how;
+} stages_ended[FZND_STAGES_ENDED];
+static size_t stages_ended_next;
+
+static void stage_ended(const uint8_t token[FZN_STAGE_TOKEN_LEN], int how)
+{
+	const size_t at = stages_ended_next++ % FZND_STAGES_ENDED;
+
+	memcpy(stages_ended[at].token, token, FZN_STAGE_TOKEN_LEN);
+	stages_ended[at].how = how;
+}
+
+static int stage_how(const uint8_t token[FZN_STAGE_TOKEN_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < FZND_STAGES_ENDED; i++)
+		if (stages_ended[i].how && memcmp(stages_ended[i].token, token, FZN_STAGE_TOKEN_LEN) == 0)
+			return stages_ended[i].how;
+	return 0;
+}
+
+/* WHETHER THE STAGE OF `token` IS HELD. */
+struct stage_wanted {
+	const uint8_t *token;
+	int held;
+};
+
+static void stage_is(void *ctx, const uint8_t *bytes, size_t len, const fzn_stage_t *st)
+{
+	struct stage_wanted *w = ctx;
+
+	(void)bytes;
+	(void)len;
+	if (st->act == FZN_STAGE_ACT_STAGE && memcmp(st->token, w->token, FZN_STAGE_TOKEN_LEN) == 0)
+		w->held = 1;
+}
+
 static void stage_due(void *ctx, const uint8_t *bytes, size_t len, const fzn_stage_t *st)
 {
 	uint64_t now = *(const uint64_t *)ctx, version = 0;
 	uint8_t setter[FZN_PUBKEY_LEN];
 	fzn_setting_t revert;
 	fzn_setting_rank_t rank;
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	size_t value_len = 0;
+	int opened, standing;
 
 	(void)bytes;
 	(void)len;
 	if (st->act != FZN_STAGE_ACT_STAGE || st->deadline_ms > now)
 		return;
-	if (fzn_setting_open(st->revert, st->revert_len, node_settings.verify, &revert)
-	            == FZN_SETTING_OK
-	    && fzn_node_settings_standing_of(&node_settings, revert.scope, revert.about, revert.key,
-	                                     revert.key_len, &version, setter)
-	    && version + 1u == revert.version && memcmp(setter, st->setter, FZN_PUBKEY_LEN) == 0
+	opened = fzn_setting_open(st->revert, st->revert_len, node_settings.verify, &revert) == FZN_SETTING_OK;
+	standing = opened && fzn_node_settings_standing_of(&node_settings, revert.scope, revert.about, revert.key,
+	                                                   revert.key_len, &version, setter);
+	if (standing && version + 1u == revert.version && memcmp(setter, st->setter, FZN_PUBKEY_LEN) == 0
 	    && fzn_node_apply_rank(&node_apply, st->setter, revert.scope, revert.about, &rank) == 1
 	    && fzn_node_settings_learn(&node_settings, st->revert, st->revert_len, rank)
 	               == FZN_NODE_SETTINGS_OK) {
 		stages_reverted++;
 		say(FZN_ENTRY_NOTE, "node/stage", "a staged %.*s unconfirmed at its deadline: reverted",
 		    (int)revert.key_len, (const char *)revert.key);
+		stage_ended(st->token, STAGE_REVERTED);
 	} else {
 		stages_superseded++;
+		/* PUT BACK ALL THE SAME, where another host's revert came first: the
+		 * version alone is its setter's next change too. */
+		if (standing && version == revert.version && memcmp(setter, st->setter, FZN_PUBKEY_LEN) == 0) {
+			const int has = fzn_node_settings_get(&node_settings, revert.scope, revert.about, revert.key,
+			                                      revert.key_len, value, &value_len, &rank);
+
+			standing = has == revert.set && (!has || (value_len == revert.value_len
+			                                          && memcmp(value, revert.value, value_len) == 0));
+		} else {
+			standing = 0;
+		}
+		stage_ended(st->token, standing ? STAGE_REVERTED : STAGE_SUPERSEDED);
 	}
 	(void)fzn_stage_drop(node_apply.store, st->setter, st->token);
 }
@@ -21180,7 +21240,9 @@ static void stage_row(void *ctx, const uint8_t *bytes, size_t len, const fzn_sta
  *   set staged SECONDS SCOPE KEY VALUE   KEY set at SCOPE as `set setting`
  *                                        does, reverted on every host in
  *                                        SECONDS unless confirmed: `ok TOKEN`
- *   add confirm TOKEN                    the change stands; `ok`
+ *   add confirm TOKEN                    the change stands; `ok`, said again
+ *                                        for one confirmed already, or why it
+ *                                        cannot be: put back, or changed since
  *   list staged                          `ok N TOKEN,DEADLINE,KEY ...`, held
  */
 static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -21221,6 +21283,26 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 				return (size_t)snprintf(reply, cap, "malformed add confirm TOKEN\n");
 			token[i] = (uint8_t)((hi << 4) | lo);
 		}
+		{
+			struct stage_wanted want = { token, 0 };
+			const int how = stage_how(token);
+
+			if (fzn_stage_each(node_apply.store, node_settings.verify, stage_is, &want) < 0)
+				return (size_t)snprintf(reply, cap, "error the stages could not be read\n");
+			if (!want.held) {
+				if (how == STAGE_CONFIRMED)
+					return (size_t)snprintf(reply, cap, "ok\n");
+				say(FZN_ENTRY_NOTE, "node/stage", "a confirm came for a staged change that waits no more: %s",
+				    how == STAGE_REVERTED ? "put back at its deadline"
+				    : how == STAGE_SUPERSEDED ? "changed since" : "none goes by that token");
+				return (size_t)snprintf(reply, cap, "error %s\n",
+				                        how == STAGE_REVERTED
+				                                ? "that change was not confirmed in time, and is put back: make it again"
+				                        : how == STAGE_SUPERSEDED
+				                                ? "what that change was of has been changed since, and stands as it is"
+				                                : "no staged change waits by that token");
+			}
+		}
 		if (!fzn_stage_issue(node_settings.id->pubkey, node_settings.id->sign,
 		                     FZN_STAGE_ACT_CONFIRM, token, 0u, NULL, 0u, obj, &len)
 		    || fzn_node_journal_append_object(&node_journal, node_settings.id->pubkey,
@@ -21228,6 +21310,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		               != FZN_NODE_JOURNAL_OK)
 			return (size_t)snprintf(reply, cap, "error the confirm was not written\n");
 		(void)fzn_stage_drop(node_apply.store, node_settings.id->pubkey, token);
+		stage_ended(token, STAGE_CONFIRMED);
 		journal_pushed = 1;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -27340,7 +27423,7 @@ static void secret_seen(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ra
  * end a key in charge that no device keeps. `put secret WORDS`: worked through against the
  * estate's secret, `ok STEPS`, and at its end in hand as a spare is. `get secret`: `ok none`,
  * `ok making|opening DONE STEPS`, or what came of the last, `ok made|opened KEY`, `ok wrong` or
- * `ok failed`. `remove secret` stops it. `list secret`: `ok N`, those the estate holds. */
+ * `ok failed`. One is worked on at a time. `remove secret` stops it. `list secret`: `ok N`, those the estate holds. */
 static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
 	static const char *const LAST[] = { "none", "made", "opened", "wrong", "failed" };
@@ -27376,6 +27459,15 @@ static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		return (size_t)snprintf(reply, cap, "ok %s\n", LAST[secret_job.last]);
 	}
 	memset(&f, 0, sizeof(f));
+	/* ONE AT A TIME, sec 2189: a second begun ended the first unsaid, whose person
+	 * had its words on paper and an hour behind them, and read of the second's end
+	 * as their own. */
+	if ((request->parsed == FZN_VERB_ADD || request->parsed == FZN_VERB_PUT) && secret_job.pid > 0) {
+		say(FZN_ENTRY_NOTE, "node/secret", "a second secret refused while one is %s, at step %lu of %lu",
+		    secret_job.making ? "made" : "opened", (unsigned long)secret_job.done, (unsigned long)secret_job.steps);
+		return (size_t)snprintf(reply, cap, "error a secret is being %s here already: wait for it, or stop it first\n",
+		                        secret_job.making ? "made" : "opened");
+	}
 	if (request->parsed == FZN_VERB_LIST) {
 		(void)fzn_node_settings_each(&node_settings, secret_seen, &f);
 		return (size_t)snprintf(reply, cap, "ok %zu\n", f.n);

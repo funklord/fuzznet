@@ -43278,8 +43278,20 @@ SABOTAGES = [
 		'\t\tif (0) {\n',
 		'a second device asked about ends the asking of the first, whose asker is answered of the second; live_apart only -- sec 2189',
 	),
-
-
+	(
+		'secret-over-secret',
+		'node/daemon.c',
+		'\tif ((request->parsed == FZN_VERB_ADD || request->parsed == FZN_VERB_PUT) && secret_job.pid > 0) {\n',
+		'\tif (0) {\n',
+		'a secret begun while one is worked on ends it unsaid, and the words already shown for good open nothing; live_secret only -- sec 2189',
+	),
+	(
+		'confirm-too-late-ok',
+		'node/daemon.c',
+		'\t\t\tif (!want.held) {\n\t\t\t\tif (how == STAGE_CONFIRMED)\n',
+		'\t\t\tif (0) {\n\t\t\t\tif (how == STAGE_CONFIRMED)\n',
+		'a change confirmed after its deadline is said to stand, and has been put back; live_ext only -- sec 2189',
+	),
 ]
 
 

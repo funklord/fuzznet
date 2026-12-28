@@ -556,6 +556,11 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 		if ask(socks["a"], "add confirm " + tokens["stage/b"]) != "ok" \
 		   or ask(socks["a"], "set setting estate stage/c later") != "ok":
 			raise failed("d4: A's confirm or later write was refused")
+		if ask(socks["a"], "add confirm " + tokens["stage/b"]) != "ok":
+			raise failed("d4: a confirm said again was refused")
+		got = ask(socks["a"], "add confirm " + "00" * 16)
+		if not got.startswith("error no staged change waits by that token"):
+			raise failed("d4: a confirm of no stage answered %r" % got)
 		listed = ask(socks["a"], "list staged").split()
 		if listed[:2] != ["ok", "2"] or tokens["stage/b"] in " ".join(listed):
 			raise failed("d4: A's list staged was %r" % listed)
@@ -579,6 +584,11 @@ def c_marks(daemon_path, plain, scratch, sock_dir):
 				raise failed("d4: a stage was still held after its deadline: %r" % held)
 			print("livecheck: d4: a stage waiting for its sweep: %r" % held)
 			time.sleep(0.5)
+		# TOO LATE, sec 2189: said to be, where it was answered `ok` with the change put back.
+		for key, words in (("stage/a", "is put back"), ("stage/c", "changed since")):
+			got = ask(socks["a"], "add confirm " + tokens[key])
+			if not got.startswith("error ") or words not in got:
+				raise failed("d4: a confirm of %s after its deadline answered %r" % (key, got))
 		print("livecheck: d4: an unconfirmed staged change was reverted by A and by B each, a "
 		      "confirmed one stood, and one written over was not undone")
 		# d5: A VALUE SEALED TO A GROUP, sec 874: A seals zone1's passphrase;

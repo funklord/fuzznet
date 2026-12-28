@@ -110383,3 +110383,27 @@ refused until then.
 
 **Tests.** `rpc_test` and `hosts_view_test`: another device's `all` is not this one's. `live_apart.py` b.
 Sabotage: two entries.
+
+### A secret over a secret, and a confirm too late (sec 2189)
+
+**A second secret is refused while one is worked on.** `add secret` shows three words once and works for
+an hour; another begun meanwhile, or words typed to open one, ended it and said nothing, and what the
+person had learnt by heart opened nothing. `remove secret` stops it, as before.
+
+**`add confirm` says whether the change stands.** Past its deadline a staged change is put back by each
+host, and a confirm that came after was answered `ok`. How the last sixty-four stages here ended is kept
+till the node ends: one confirmed is `ok` again, one put back, one changed since and a token of none are
+each said to be. One put back by another host first is told from a later change by its value, the version
+being the same.
+
+**Tests.** `live_secret.py` a, `live_ext.py` d4. Sabotage: two entries.
+
+### What was found sound (sec 2189)
+
+`put file` and an export keep their client and answer it; `add put` is kept ten minutes by its id; a
+catalogue pull asked again is followed, another is refused, and its state names it; a backup, a restore
+and a letting go keep their ends; an export of notes or mail names its next place in each page; calls
+are kept half a minute past their end and said three times; contact requests, visits and staged reverts
+each keep how they ended. Two things stay as they are: the ends of a call at more than sixteen hosts are
+said again to the last sixteen, all having been told once; and a node stopped in a secret's hour has
+none, which `get secret` says.
