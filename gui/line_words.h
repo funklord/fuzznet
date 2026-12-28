@@ -9,12 +9,14 @@
 
 #include "hidden_file_words.h"
 #include "size_words.h"
+#include "span_words.h"
 #include "voice_words.h"
 
 extern "C" {
 #include "../local/rpc.h"
 #include "../local/rpc_encoding.h"
 #include "../messages/attachment.h"
+#include "../messages/reply.h"
 #include "../sticker/pack.h"
 }
 
@@ -51,6 +53,10 @@ inline QString fzn_line_words(const char *text, size_t len, const fzn_hidden_fil
 		return said_len ? QObject::tr("a sticker: %1").arg(QString::fromUtf8(shown))
 		                : QObject::tr("a sticker");
 	}
+	/* HOW LONG LINES STAY is said with it, and is no reference a person reads (sec 2160). */
+	uint32_t stay = 0;
+	if (fzn_message_fade_parse(text, len, &stay))
+		return stay ? QObject::tr("how long lines stay: %1").arg(fzn_span_words(stay)) : QObject::tr("how long lines stay: for good");
 	/* ITS LINES KEPT, sec 1775, each in caret form -- and all but the first set
 	 * in, so that none reads as a line of the conversation's own. */
 	for (size_t at = 0; at <= len;) {

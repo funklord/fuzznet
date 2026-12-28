@@ -785,6 +785,12 @@ struct fzn_conversation_view::saving {
 	~saving() { let_go(); }
 };
 
+/* TWO THINGS A PERSON WROTE, neither lost, in one box. */
+static QString both_drafts(const QString &first, const QString &second)
+{
+	return first.trimmed().isEmpty() ? second : second.trimmed().isEmpty() ? first : first + QLatin1Char('\n') + second;
+}
+
 fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                              QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0), m_held(new held)
@@ -1097,7 +1103,9 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * it. The press that opened it sends nothing. */
 	m_send->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_send, &QPushButton::customContextMenuRequested, [this](const QPoint &) {
-		if (!m_send_held)
+		/* THE HOLD THAT HAS OPENED IT asks for it a second time on a touch screen; its
+		 * release may have gone to the menu, so it is that hold only for a moment. */
+		if (!m_send_held || m_send_held_at.elapsed() > 2 * FZN_HOLD_MS)
 			ask_when(m_send);
 	});
 	m_send_hold = new QTimer(this);
@@ -1107,6 +1115,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		if (!m_send->isDown() || !m_can_later)
 			return;
 		m_send_held = true;
+		m_send_held_at.start();
 		m_send->setDown(false);
 		ask_when(m_send);
 	});
@@ -1563,7 +1572,7 @@ void fzn_conversation_view::go_without(const QVector<fzn_rpc_group_line_t> &befo
 
 		reply_to(QByteArray());
 		if (!words.isEmpty())
-			set_text(words);
+			set_text(both_drafts(m_text->text(), words));
 		m_notice->say(!edited            ? tr("The line you were answering is deleted.")
 		              : words.isEmpty() ? tr("The line you were changing is deleted.")
 		                                : tr("The line you were changing is deleted. What you wrote is kept here, as a line of "
@@ -2458,8 +2467,10 @@ bool fzn_conversation_view::watch_now()
 
 	if (now.isEmpty() || now == m_newest_seen) {
 		/* WHAT WAITS CHANGES ON ANOTHER DEVICE with no line of it: looked at now and then. */
-		if (m_can_later && ++m_later_looks % LATER_LOOK_EVERY == 0)
+		if (m_can_later && ++m_later_looks % LATER_LOOK_EVERY == 0) {
 			read_later();
+			change_too_late();
+		}
 		return false;
 	}
 	(void)refresh();
@@ -2643,6 +2654,7 @@ bool fzn_conversation_view::fill_lines()
 	m_held->let_go.clear();
 	m_held->was.clear();
 	go_without(before);
+	change_too_late();
 	/* BACK TO THE FIRST UNREAD, sec 2154, a few pages at the most: past them
 	 * the end is shown, and the count says how many there are. */
 	find_unread(mark);
@@ -2704,6 +2716,7 @@ bool fzn_conversation_view::send()
 	 * says nothing more. */
 	m_typing_on = m_typing_asked = false;
 	m_text->clear();
+	end_change();
 	m_names->done();
 	m_drafts->keep();
 	/* THE STICKERS SUGGESTED FOR IT go with it, sec 1757: a clear is no edit,
@@ -2824,6 +2837,10 @@ void fzn_conversation_view::ask_when(QWidget *by)
 
 	if (!m_can_later || m_contact.isEmpty())
 		return;
+	if (!m_edit_of.isEmpty()) {
+		m_notice->say(tr("A change of a line already sent goes at once."));
+		return;
+	}
 	m_later_when->set_now_ms((qint64)m_now * 1000);
 	m_later_when->ask(by, by->mapToGlobal(QPoint(0, by->height())), m_later_at, [this, in](qint64 at) {
 		if (in == open_who())
@@ -2834,10 +2851,10 @@ void fzn_conversation_view::ask_when(QWidget *by)
 void fzn_conversation_view::send_at(qint64 at_ms)
 {
 	if (!at_ms) {
-		later_let_go(false);
+		later_let_go(true);
 		return;
 	}
-	if (!m_can_later)
+	if (!m_can_later || !m_edit_of.isEmpty())
 		return;
 	m_later_at = at_ms;
 	m_later_said->setText((m_later_id.isEmpty() ? tr("What you send next goes %1.") : tr("Changing the line that goes %1."))
@@ -2865,9 +2882,27 @@ void fzn_conversation_view::later_let_go(bool words)
 	m_later_when->close_it();
 	m_later_row->hide();
 	if (words && changing) {
-		m_text->clear();
+		end_change();
 		reply_to(QByteArray());
 	}
+}
+
+void fzn_conversation_view::begin_change(const QString &words)
+{
+	if (!m_changing)
+		m_drafts->set_aside();
+	m_changing = true;
+	m_text->setText(words);
+}
+
+void fzn_conversation_view::end_change(const QString &keep)
+{
+	if (!m_changing)
+		return;
+	m_changing = false;
+	m_text->setText(both_drafts(m_drafts->take_back(), keep));
+	if (!keep.isEmpty())
+		m_drafts->edited();
 }
 
 /* A WAITING LINE'S WORDS IN THE BOX, to go at the time it has and in answer to what it did. */
@@ -2876,11 +2911,15 @@ void fzn_conversation_view::change_later(const fzn_later_row &row)
 	uint8_t answered[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
 
+	if (!m_words_pack.isEmpty())
+		end_sticker_words();
+	/* ANOTHER BEING CHANGED gives way, and what was typed comes back before it is put aside. */
+	later_let_go(true);
 	reply_to(QByteArray());
 	if (fzn_message_reply_parse(row.text.constData(), (size_t)row.text.size(), answered, &at))
 		reply_to(QByteArray((const char *)answered, (int)sizeof answered));
 	m_later_id = row.id;
-	m_text->setText(QString::fromUtf8(row.words()));
+	begin_change(QString::fromUtf8(row.words()));
 	send_at(row.due);
 }
 
@@ -2897,8 +2936,26 @@ void fzn_conversation_view::read_later()
 	m_later->set_hidden_file_words(m_hidden_file_words);
 	const bool read = key.size() == (int)FZN_PUBKEY_LEN && m_later->read(key);
 	m_can_later = read || (could && !m_rpc->c.answered);
+	/* ITS TIME CAME WHILE IT WAS BEING CHANGED, or another device ended it: what it was to
+	 * say is this person's still, and may be sent as a line of its own. */
+	m_later_went = read && !m_later_id.isEmpty() && !m_later->waits_for(m_later_id);
 	if (m_can_later != could)
 		apply_touch();
+}
+
+void fzn_conversation_view::change_too_late()
+{
+	const QString words = m_text->text();
+
+	if (!m_later_went || m_later_id.isEmpty())
+		return;
+	m_later_went = false;
+	m_later_id.clear();
+	later_let_go(false);
+	reply_to(QByteArray());
+	end_change(words);
+	m_notice->say(tr("The line you were changing waits no more: it was sent as it was, or deleted. What you wrote is kept "
+	                 "here, as a line of its own."));
 }
 
 void fzn_conversation_view::show_stickers(bool on)
@@ -3058,9 +3115,15 @@ bool fzn_conversation_view::same_person()
 
 	/* WORDS BEING WRITTEN AS A CHANGE of a line of theirs are kept as what is
 	 * typed to them: an edit ends with its conversation, and took them. */
-	if (!changed_words().isEmpty())
-		m_edit_of.clear();
-	m_later_id.clear();
+	{
+		const QString words = m_later_id.isEmpty() ? changed_words() : m_text->text();
+
+		if (!words.isEmpty())
+			m_edit_of.clear();
+		m_later_id.clear();
+		if (!words.isEmpty())
+			end_change(words);
+	}
 	(void)open(m_contact);
 	m_notice->say(tr("%1 is somebody else now. Nothing was sent, and what you wrote is kept for whom you wrote it to.").arg(who), true);
 	return false;
@@ -3122,6 +3185,7 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 	if (!m_edit_of.isEmpty()) {
 		m_edit_of.clear();
 		m_text->clear();
+		end_change();
 	}
 	m_reply_to = id.size() == (int)FZN_MESSAGE_ID_LEN ? id : QByteArray();
 	for (int i = 0; !m_reply_to.isEmpty() && i < m_lines->count() && quoted.isEmpty(); i++)
@@ -3166,12 +3230,16 @@ bool fzn_conversation_view::edit_line(const QByteArray &id)
 		const QString words = QString::fromUtf8(item->data(ROLE_RAW).toByteArray());
 		QString quoted = words.simplified();
 
+		if (!m_words_pack.isEmpty())
+			end_sticker_words();
+		/* A CHANGE GOES AT ONCE: no time chosen before is for it. */
+		later_let_go(true);
 		reply_to(QByteArray());
 		m_edit_of = id;
 		m_edit_was = words;
 		if (quoted.size() > 40)
 			quoted = quoted.left(39) + QChar(0x2026);
-		m_text->setText(words);
+		begin_change(words);
 		m_text->setPlaceholderText(tr("Your line, changed"));
 		if (m_reply_row) {
 			m_reply_said->setText(tr("Changing your line: %1").arg(quoted));
@@ -3545,7 +3613,10 @@ QStringList fzn_conversation_view::line_actions(int row)
 			out << tr("Who reacted");
 	}
 	/* KEPT PAST EVERY RULE AND EVERY CLEAR, sec 2185. */
-	if (m_can_keep && id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool())
+	uint32_t stay = 0;
+	const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+	if (m_can_keep && id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool()
+	    && !fzn_message_fade_parse(raw.constData(), (size_t)raw.size(), &stay))
 		out << (item->data(ROLE_KEPT).toBool() ? tr("Keep no more") : tr("Keep"));
 	/* ANY LINE, whoever sent it and however old, sec 2158; not a past call. */
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN)
@@ -5760,6 +5831,11 @@ void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id
 {
 	if (pack.isEmpty() || limit <= 0)
 		return;
+	/* A LINE BEING CHANGED gives way, and what was typed before it is what is put aside. */
+	if (!m_edit_of.isEmpty())
+		reply_to(QByteArray());
+	if (!m_later_id.isEmpty())
+		later_let_go(true);
 	m_words_pack = pack;
 	m_words_id = id;
 	show_stickers(false);

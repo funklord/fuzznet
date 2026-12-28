@@ -1847,7 +1847,7 @@ int main(int argc, char **argv)
 		w.later()->select(0);
 		QPushButton *now = nullptr, *place = nullptr;
 		for (QPushButton *b : w.findChildren<QPushButton *>()) {
-			now = b->text() == "Send now" ? b : now;
+			now = b->text() == "Send now" && b->accessibleName() != "Send now what waits for the clock" ? b : now;
 			place = b->text() == "Show the chat" ? b : place;
 		}
 		CHECK(now && place && !now->isEnabled() && !place->isEnabled(), "a line to nobody here was offered to be sent");

@@ -2859,6 +2859,60 @@ int main(int argc, char **argv)
 				if (b->accessibleName() == "Cancel sending it later")
 					b->click();
 			CHECK(w.text().isEmpty() && w.later_bar().isEmpty() && w.replying().isEmpty(), "Cancel left a waiting line's words to be sent anew");
+			/* WHAT WAS BEING TYPED is put aside for a change, and back at its end, sent or not; and
+			 * the window closed in the middle keeps it, and not the waiting line's words. */
+			for (int way = 0; way < 4; way++) {
+				fzn_conversation_view c(node, nullptr);
+
+				draft_rows.clear();
+				c.set_now(NOW);
+				CHECK(c.open("hal"), "fixture: hal's opened again");
+				c.set_text("half a thought");
+				if (way == 3) {
+					CHECK(c.edit_line(QByteArray::fromHex(ID2)) && c.text() != "half a thought", "fixture: a line sent, changed");
+					c.reply_to(QByteArray());
+				} else {
+					c.later()->open();
+					CHECK(c.later()->change_words() && c.text() == "see you at six", "fixture: a waiting line, changed");
+				}
+				if (way == 0)
+					CHECK(c.send(), "fixture: the change sent");
+				for (QPushButton *b : c.findChildren<QPushButton *>())
+					if (way == 1 && b->accessibleName() == "Cancel sending it later")
+						b->click();
+				if (way == 2) {
+					hal_later = 1;
+					CHECK(c.refresh() && c.text() == "half a thought\nsee you at six" && c.later_bar().isEmpty() && c.replying().isEmpty()
+					              && c.status().startsWith("The line you were changing waits no more"),
+					      "a line that went while it was being changed left its change to be refused");
+					hal_later = 2;
+				} else {
+					CHECK(c.text() == "half a thought", "a change of a line, or its Cancel, lost what was being typed");
+				}
+			}
+			{
+				fzn_conversation_view c(node, nullptr);
+
+				draft_rows.clear();
+				c.set_now(NOW);
+				(void)c.open("hal");
+				c.set_text("half a thought");
+				c.later()->open();
+				CHECK(c.later()->change_words(), "fixture: a waiting line, changed");
+			}
+			CHECK(draft_rows.values() == QList<QByteArray>({ "half a thought" }), "a waiting line's words were kept as a draft, to be sent beside it");
+			draft_rows.clear();
+			/* A CHANGE OF A LINE SENT goes at once: a time chosen before is not for it, nor one asked
+			 * for meanwhile, and nothing says that it waits. */
+			w.send_at(TOMORROW_8);
+			CHECK(w.edit_line(QByteArray::fromHex(ID2)) && w.later_bar().isEmpty() && !w.reply_bar().isEmpty(), "a change of a line has a time to go at");
+			w.ask_when(&w);
+			CHECK(w.later_bar().isEmpty() && w.status() == "A change of a line already sent goes at once.", "a time was asked for a change");
+			sent_later.clear();
+			w.set_text("said better");
+			CHECK(w.send() && sent_later.size() == 1 && sent_later[0].mid(32) == " fzn:edit/" ID2 " said better" && !w.status().startsWith("It goes"),
+			      "a change of a line went for later, or was said to");
+			(void)w.refresh();
 			/* MOVED, SENT NOW, and not sent only when asked twice. */
 			w.later()->open();
 			CHECK(w.later()->move(MONDAY_8) && !strcmp(last_later, "set message " HAL_KEY " later " ID4 " 1700467200000")
@@ -2884,8 +2938,15 @@ int main(int argc, char **argv)
 			CHECK(!w.later()->change_words(), "a line not sent was changed as if it waited");
 			fzn_test_shot(&w, "conversation_view_later_list");
 			w.later()->close_it();
-			CHECK(w.later()->strip_words() == "3 line(s) wait to be sent, the next today at 23:36. 2 line(s) not sent.",
-			      "how many wait and how many were not sent is not said");
+			CHECK(w.later()->strip_words() == "1 line(s) whose time has come wait until this device knows that its clock is right. "
+			                                  "2 more wait(s) for a later time. 2 line(s) not sent.",
+			      "how many wait, and what for, and how many were not sent is not said");
+			last_later[0] = '\0';
+			for (QPushButton *b : w.findChildren<QPushButton *>())
+				if (b->accessibleName() == "Send now what waits for the clock" && b->isVisible())
+					b->click();
+			CHECK(!strcmp(last_later, "set message " HAL_KEY " later 66666666666666666666666666666666 now"),
+			      "what waits for the clock cannot be sent from where that is said");
 			fzn_test_shot(&w, "conversation_view_later_strip");
 			/* ANOTHER CONVERSATION has none of it. */
 			w.send_at(TOMORROW_8);

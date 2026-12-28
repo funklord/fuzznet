@@ -663,6 +663,7 @@ private:
 	class QPushButton *m_later_cancel = nullptr, *m_send_later = nullptr;
 	class QTimer *m_send_hold = nullptr;
 	bool m_send_held = false, m_can_later = false;
+	QElapsedTimer m_send_held_at;
 	qint64 m_later_at = 0;
 	int m_later_looks = 0;
 	QByteArray m_later_id, m_send_as;
@@ -707,6 +708,14 @@ private:
 	bool same_person();
 	QByteArray open_who();
 	QString changed_words() const;
+	/* A LINE ALREADY WRITTEN IN THE BOX, to change it: what was being typed is put aside,
+	 * and comes back at its end; or, with `keep`, before the words being changed to, both
+	 * this person's still. */
+	void begin_change(const QString &words);
+	void end_change(const QString &keep = QString());
+	bool m_changing = false, m_later_went = false;
+	/* THE LINE BEING CHANGED went, or was deleted, as `read_later` found. */
+	void change_too_late();
 	QByteArray conversation_key();
 	class fzn_find_lines *m_find;
 	class QPushButton *m_find_open;

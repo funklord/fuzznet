@@ -107,6 +107,11 @@ class fzn_later_lines : public QWidget {
 		fzn_no_margins(bar);
 		bar->addWidget(m_strip_said, 1);
 		bar->addWidget(m_show, 0, Qt::AlignVCenter);
+		m_now = new QPushButton(tr("Send now"), m_strip);
+		m_now->setAccessibleName(tr("Send now what waits for the clock"));
+		m_now->hide();
+		bar->addWidget(m_now, 0, Qt::AlignVCenter);
+		connect(m_now, &QPushButton::clicked, [this]() { (void)send_doubted(); });
 		m_strip->hide();
 		hide();
 
@@ -215,6 +220,14 @@ class fzn_later_lines : public QWidget {
 		m_list->setFocus();
 	}
 	bool opened() const { return !isHidden(); }
+	/* WHETHER THE LINE `id` WAITS STILL, by the last reading. */
+	bool waits_for(const QByteArray &id) const
+	{
+		for (const fzn_later_row &r : m_rows)
+			if (r.id == id)
+				return r.waits();
+		return false;
+	}
 	void close_it()
 	{
 		m_when->close_it();
@@ -229,6 +242,21 @@ class fzn_later_lines : public QWidget {
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	void select(int row) { m_list->setCurrentRow(row); }
 	bool send_now() { return at() && act(at()->key, at()->id, FZN_RPC_LATER_NOW, 0); }
+	/* EVERY ONE WHOSE TIME HAS COME by a clock nobody vouches for, the first due first. */
+	bool send_doubted()
+	{
+		QList<QPair<QByteArray, QByteArray>> which;
+
+		for (const fzn_later_row &r : m_rows)
+			if (r.state == FZN_RPC_LATER_CLOCK)
+				which << qMakePair(r.key, r.id);
+		for (const auto &one : which)
+			if (!act(one.first, one.second, FZN_RPC_LATER_NOW, 0)) {
+				m_strip_said->setText(m_said->text());
+				return false;
+			}
+		return !which.isEmpty();
+	}
 	bool move(qint64 t) { return at() && act(at()->key, at()->id, FZN_RPC_LATER_MOVE, t); }
 	bool drop()
 	{
@@ -267,7 +295,7 @@ class fzn_later_lines : public QWidget {
 	}
 	void set_least_height(int px)
 	{
-		for (QPushButton *b : { m_close, m_send_now, m_words, m_time, m_drop, m_place, m_show })
+		for (QPushButton *b : { m_close, m_send_now, m_words, m_time, m_drop, m_place, m_show, m_now })
 			b->setMinimumHeight(px);
 		m_when->set_least_height(px);
 	}
@@ -307,17 +335,19 @@ class fzn_later_lines : public QWidget {
 		case FZN_RPC_LATER_TAKEN_OUT:
 			return tr("Not sent: it was written on a device you took out, to go %1.").arg(when);
 		default:
-			return tr("Goes %1.").arg(when);
+			/* DUE, AND NOT GONE: the device it was written on is off, or it would not be written. */
+			return r.due + LATE_MS < now_ms() ? tr("Was to go %1, and has not gone yet.").arg(when) : tr("Goes %1.").arg(when);
 		}
 	}
 	void lay_out()
 	{
-		int waits = 0, unsent = 0;
+		int waits = 0, unsent = 0, doubted = 0;
 		const fzn_later_row *next = nullptr;
 
 		for (const fzn_later_row &r : m_rows) {
 			waits += r.waits();
 			unsent += !r.waits();
+			doubted += r.state == FZN_RPC_LATER_CLOCK;
 			if (r.waits() && !next)
 				next = &r;
 		}
@@ -327,6 +357,10 @@ class fzn_later_lines : public QWidget {
 			if (words.size() > 60)
 				words = words.left(59) + QChar(0x2026);
 			said << tr("%1 \"%2\"", "when a line goes, and its words").arg(head_of(*next), words);
+		} else if (waits && doubted) {
+			said << tr("%n line(s) whose time has come wait until this device knows that its clock is right.", nullptr, doubted);
+			if (waits > doubted)
+				said << tr("%n more wait(s) for a later time.", nullptr, waits - doubted);
 		} else if (waits) {
 			said << tr("%n line(s) wait to be sent, the next %1.", nullptr, waits).arg(fzn_due_words(next->due, now_ms()));
 		}
@@ -338,6 +372,7 @@ class fzn_later_lines : public QWidget {
 			qtkit_announce(m_strip, now);
 		m_unsent = unsent;
 		m_strip_said->setText(now);
+		m_now->setVisible(doubted > 0);
 		m_strip->setVisible(!now.isEmpty() && isHidden());
 		if (isHidden())
 			return;
@@ -416,6 +451,9 @@ class fzn_later_lines : public QWidget {
 		return true;
 	}
 
+	/* HOW LONG AFTER ITS TIME it is still about to go: another device waits half a minute. */
+	static constexpr qint64 LATE_MS = 120000;
+
 	fzn_gui_rpc *m_rpc;
 	QVector<fzn_later_row> m_rows;
 	QHash<QByteArray, qint64> m_late;
@@ -429,7 +467,7 @@ class fzn_later_lines : public QWidget {
 	std::function<void(const QString &)> m_to_place;
 	QLabel *m_said, *m_strip_said;
 	QListWidget *m_list;
-	QPushButton *m_close, *m_send_now, *m_words, *m_time, *m_drop, *m_place, *m_show;
+	QPushButton *m_close, *m_send_now, *m_words, *m_time, *m_drop, *m_place, *m_show, *m_now;
 	fzn_later_when *m_when;
 	QWidget *m_strip;
 };
