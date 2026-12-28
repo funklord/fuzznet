@@ -84,6 +84,7 @@ struct fzn_estate_row {
 	int alarms;        /* alarms standing on it */
 	QString worst;     /* the worst one's level word; empty for none */
 	bool lost = false; /* marked lost or stolen on this device (sec 1831) */
+	bool beside = false; /* another here is on its machine by the word of both (sec 2194), and not by its own alone */
 	int keeps_place = -1; /* whether it keeps its position (sec 2190): 1, 0, or -1 where it says nothing */
 	int ring_refused = 0; /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED */
 	qint64 placed_s = 0;  /* its newest position held here, seconds since 1970; 0 for none */
@@ -253,6 +254,10 @@ public:
 	 * one, and one marked lost too. What comes of it stands on its row, read again by the tree
 	 * itself until it has ended; `read_rings` is that reading, public for a test. */
 	bool ring(bool on);
+	/* AND ONE THAT REFUSED THIS ONE, as whoever holds it said there, told to let it: heeded where this
+	 * device is in charge of the estate (sec 2194). Offered while the last answer is a refusal. */
+	bool ring_all_the_same();
+	bool ring_refused_there() const;
 	/* AND THE CHOSEN MACHINE LET MAKE THIS ONE RING AGAIN, refused by hand here (sec 2194). */
 	bool let_ring();
 	bool read_rings();
@@ -333,6 +338,9 @@ private:
 	void *m_ask_ctx;
 	QTimer *m_hold = nullptr;
 	QTimer *m_ring_tick = nullptr;
+	bool ask_ring(int how); /* 0 no more, 1 ring, 2 ring all the same */
+	QSet<QString> m_ring_refused; /* the peers whose last answer was a refusal */
+	QString ring_said(const QString &peer, const struct fzn_rpc_ring &r);
 	QHash<QString, QString> m_ringing; /* the peer asked, by the row it was asked on */
 	QPoint m_hold_at;
 	QTreeWidget *m_tree;

@@ -161,6 +161,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok idle - 5\n");
 	if (!strcmp(line, "list alarm 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 fedcba9876543210,fzn.files,error,1700000000,0,no%%20store\n");
+	if (!strcmp(line, "add ring " BACKUP " insist")) {
+		snprintf(last_hold, sizeof last_hold, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok there," BACKUP ",asking,0,-,-,-,0,backup03\n");
+	}
 	if (!strcmp(line, "add ring " BACKUP) || !strcmp(line, "remove ring " BACKUP)) {
 		snprintf(last_hold, sizeof last_hold, "%s", line);
 		return line[0] == 'a' ? (size_t)snprintf(reply, cap, "ok there," BACKUP ",%s,backup03\n", ring_state)
@@ -625,12 +629,12 @@ int main(int argc, char **argv)
 		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
 		settle(true);
 		CHECK(!strcmp(last_hold, "remove ring " BACKUP) && v.status() == "It is told to ring no more.", "it was not told to stop");
-		CHECK(stands("ended,599,-,-,-,0").endsWith("It rings for this one again in some minutes."), "until when it is refused there is unsaid");
+		CHECK(stands("ended,599,-,-,-,0").contains("It rings for this one again in some minutes."), "until when it is refused there is unsaid");
 		settle(v.ring(true));
-		CHECK(v.status().endsWith("It rings for this one again in some minutes."), "nor said to one that asks again");
+		CHECK(v.status().contains("It rings for this one again in some minutes."), "nor said to one that asks again");
 		ring_state = "ended,86400,-,-,-,0";
 		settle(v.ring(true));
-		CHECK(v.status().endsWith("again within a day."), "a day is not said to be one");
+		CHECK(v.status().contains("again within a day."), "a day is not said to be one");
 		ring_state = "ended,0,-,-,-,0";
 		settle(v.ring(true));
 		CHECK(stands("ended,0,-,-,-,0").endsWith("Somebody ended it at the device.") && !v.rings()
@@ -648,6 +652,37 @@ int main(int argc, char **argv)
 				CHECK(v.status().contains(one.words), one.state);
 			}
 		}
+		/* REFUSED THERE, by whoever holds it: one in charge has it let this one all the same, and that
+		 * is offered while the last answer is a refusal, and not of one that was merely found. */
+		for (const char *state : { "denied,0,-,-,-,0", "ended,599,-,-,-,0" }) {
+			ring_state = state;
+			settle(v.ring(true));
+			(void)v.read_rings();
+			settle(true);
+			CHECK(v.actions().contains("Make it ring all the same") && v.status().contains("it can make it ring all the same"),
+			      qPrintable("one that refuses is left at that: " + v.status()));
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					if (a->text() == "Make it ring all the same")
+						return a;
+				return nullptr;
+			});
+			tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)).center());
+			CHECK(!v.why_not("Make it ring").isEmpty() && !v.why_not("Make it ring all the same").isEmpty(),
+			      "asked while it is being asked, and why it is grey is unsaid");
+			ring_state = "rings,100,-,-,-,0";
+			settle(true);
+			CHECK(!strcmp(last_hold, "add ring " BACKUP " insist") && v.status().startsWith("Not reached yet."),
+			      qPrintable(QString("it was not told to let this one: ") + last_hold + " | " + v.status()));
+			(void)v.read_rings();
+			settle(true);
+			CHECK(v.rings() && !v.actions().contains("Make it ring all the same"), "it rings, and that is offered still");
+		}
+		ring_state = "ended,0,-,-,-,0";
+		settle(v.ring(true));
+		(void)v.read_rings();
+		settle(true);
+		CHECK(!v.actions().contains("Make it ring all the same"), "one that was found is offered as if it refused");
 		/* ENDED AT THE DEVICE WHILE THE MENU STOOD: "Stop it ringing" asks for no new ring. And
 		 * another chosen meanwhile, nothing is done to either. */
 		{

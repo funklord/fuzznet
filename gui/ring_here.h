@@ -23,6 +23,7 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
@@ -31,6 +32,8 @@
 #include <functional>
 
 class QLabel;
+class QScrollArea;
+class QSpacerItem;
 class QPushButton;
 class QTimer;
 class QVBoxLayout;
@@ -64,9 +67,13 @@ public:
 	/* Who asks, as shown; empty for nothing. */
 	QString who() const { return m_who; }
 	QString said() const;
+	QSize minimumSizeHint() const override;
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
+	/* TAB STAYS AMONG ITS OWN BUTTONS: the page under it is not seen, and is worked by nobody. */
+	bool focusNextPrevChild(bool next) override;
+	void resizeEvent(QResizeEvent *event) override;
 
 private:
 	void begin(const QString &who);
@@ -75,6 +82,7 @@ private:
 	void cover();
 	void offer(const QStringList &keys, const QStringList &names);
 	void cover_again();
+	void fit();
 	void note(const QString &line);
 
 	struct fzn_gui_rpc *m_rpc;
@@ -83,8 +91,12 @@ private:
 	std::function<void(const QString &)> m_log;
 	QLabel *m_title, *m_words, *m_after;
 	QPushButton *m_end;
+	QScrollArea *m_scroll;
+	QWidget *m_page;
 	QVBoxLayout *m_nos;
+	QSpacerItem *m_apart;
 	QStringList m_offered;
+	QList<QPushButton *> m_no;
 	QTimer *m_tick;
 	QObject *m_sink = nullptr;
 	QIODevice *m_notes = nullptr;

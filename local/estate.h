@@ -43,6 +43,7 @@ typedef struct fzn_rpc_estate_row {
 	char worst[9];       /* the worst one's level word; empty for none */
 	int lost;            /* marked lost or stolen on this device (sec 1831) */
 	int keeps_place;     /* its location/enabled (sec 2190): 1 on, 0 off, -1 it says nothing; in no line below */
+	int beside;          /* another here is on its machine by the word of both, each having heard the other there (sec 2194); in no line */
 	int ring_refused;    /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED, 0 it may; in no line */
 } fzn_rpc_estate_row_t;
 

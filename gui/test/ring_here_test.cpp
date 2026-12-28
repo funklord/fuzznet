@@ -16,6 +16,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStringList>
 
 #include <stdio.h>
@@ -224,6 +226,111 @@ int main(int argc, char **argv)
 			no(0)->click();
 		CHECK(!here.isVisible() && !here.ringing() && sounds == 0, "the only one that asked, refused, and it stays");
 		window.resize(1000, 700);
+	}
+
+	/* THE KEYBOARD goes round its own buttons, never to the page under it, and Enter is the button's
+	 * that has the focus. */
+	{
+		QWidget desk;
+		auto *under = new QLineEdit(&desk);
+		fzn_ring_here over(node, nullptr, &desk);
+		QStringList went;
+
+		over.on_sound([](bool) { return true; });
+		desk.resize(360, 640);
+		desk.show();
+		desk.activateWindow();
+		app.processEvents();
+		rows = "0 2 0 here," TABLET ",rings,120,-,-,-,0,tablet here," LAPTOP ",rings,80,-,-,-,0,laptop";
+		after = "0 1 0 here," TABLET ",rings,119,-,-,-,0,tablet";
+		(void)over.refresh();
+		t.restart();
+		while (t.elapsed() < 2200)
+			app.processEvents(QEventLoop::AllEvents, 50);
+		for (int i = 0; i < 4; i++) {
+			went << (QApplication::focusWidget() ? QApplication::focusWidget()->objectName() : QString());
+			press(Qt::Key_Tab, "\t");
+		}
+		CHECK(went == QStringList({ "ring_here_end", "ring_here_no_0", "ring_here_no_1", "ring_here_end" }) && !under->hasFocus(),
+		      qPrintable("Tab went to " + went.join(", ")));
+		press(Qt::Key_Tab, "\t"); /* the second */
+		told.clear();
+		press(Qt::Key_Return, "\r");
+		CHECK(told.value(0) == "set ring barred " LAPTOP && over.ringing(), qPrintable("Enter on \"No more\" sent " + told.join(", ")));
+		rows = "0 0 0";
+		(void)over.refresh();
+	}
+
+	/* ONE STOPPED, and the node did not take it: the next that asks sounds, and is not told of the
+	 * first. */
+	{
+		int heard = 0;
+		fzn_ring_here over(node, nullptr, nullptr);
+
+		over.on_sound([&](bool on) { return heard += on ? 1 : -1, true; });
+		rows = "0 1 0 here," LAPTOP ",rings,120,-,-,-,0,laptop";
+		refuse = 1;
+		(void)over.refresh();
+		(void)over.end();
+		CHECK(!heard && over.said().contains("was not told"), "it was not quiet to begin with");
+		rows = "0 2 0 here," LAPTOP ",rings,80,-,-,-,0,laptop here," TABLET ",told,120,-,-,-,0,tablet";
+		told.clear();
+		(void)over.refresh();
+		CHECK(heard == 1 && over.sounding() && told.contains("set ring sounds") && !over.said().contains("was not told"),
+		      qPrintable("the second one's ring is silent: " + over.said()));
+		(void)over.refresh();
+		CHECK(heard == 1, "begun again at each look");
+		refuse = 0;
+		(void)over.end();
+	}
+
+	/* AT TWICE THE LETTERS nothing is cut on a phone held upright, with two that ask; on its side it
+	 * scrolls, and the large button is there without. */
+	{
+		const QFont was = QApplication::font();
+		QFont twice = was;
+
+		if (twice.pointSizeF() > 0)
+			twice.setPointSizeF(twice.pointSizeF() * 2.0);
+		else
+			twice.setPixelSize(twice.pixelSize() * 2);
+		QApplication::setFont(twice);
+		for (const QSize &size : { QSize(360, 640), QSize(640, 360) }) {
+			QWidget desk;
+			fzn_ring_here over(node, nullptr, &desk);
+
+			over.on_sound([](bool) { return true; });
+			desk.resize(size);
+			desk.show();
+			rows = "0 2 0 here," TABLET ",rings,120,-,-,-,0,tablet here," LAPTOP ",rings,80,-,-,-,0,laptop";
+			(void)over.refresh();
+			t.restart();
+			while (t.elapsed() < 200)
+				app.processEvents(QEventLoop::AllEvents, 50);
+			auto *scroll = over.findChild<QScrollArea *>();
+			auto *said = over.findChild<QLabel *>(QStringLiteral("ring_here_after"));
+			auto *stop = over.findChild<QPushButton *>(QStringLiteral("ring_here_end"));
+			const QRect at(stop->mapTo(&over, QPoint(0, 0)), stop->size());
+			const int more = scroll ? scroll->verticalScrollBar()->maximum() : -1;
+
+			CHECK(said && said->height() >= said->heightForWidth(said->width()), "the words under the buttons are cut");
+			CHECK(over.rect().contains(at), "the button that stops it is not in the window");
+			/* UPRIGHT, what can be pressed is all in sight, and only words are scrolled to. */
+			if (size.width() == 360) {
+				for (const char *no : { "ring_here_no_0", "ring_here_no_1" }) {
+					auto *b = over.findChild<QPushButton *>(QString::fromLatin1(no));
+
+					CHECK(b && over.rect().contains(QRect(b->mapTo(&over, QPoint(0, 0)), b->size())), "one cannot be refused without scrolling");
+				}
+			}
+			CHECK(more >= 0 && scroll->verticalScrollBar()->isVisible() == (more > 0), "what is out of sight cannot be scrolled to");
+			if (getenv("FZN_SHOT_DIR"))
+				(void)desk.grab().save(QString::fromLocal8Bit(qgetenv("FZN_SHOT_DIR"))
+				                       + QString("/ring_here-twice-%1.png").arg(size.width()));
+			rows = "0 0 0";
+			(void)over.refresh();
+		}
+		QApplication::setFont(was);
 	}
 
 	/* SOMEBODY TYPING as it begins: their next words end nothing, and are typed nowhere unseen; once

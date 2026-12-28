@@ -19,6 +19,13 @@
 #include <QCheckBox>
 #include <QHeaderView>
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QTimer>
+
+#include <atomic>
+#include <functional>
+#include <utility>
 #include <QTextDocument>
 #include <QScrollBar>
 #include <QPlainTextEdit>
@@ -80,13 +87,28 @@ static int fallback, fallback_waits;
 
 /* A HOST MADE TO RING, sec 2190: how the phone's stands, and an ask refused. */
 static const char *ring_state = "asking,0,-,-,-,0";
+/* WHAT IS DONE once how it rings was read, and before that is said. */
+static std::function<void()> since_read;
 static int ring_refused;
+
+/* THE DESK BEARING THE PHONE'S NAME, sec 2190; and a node that takes its time, with how often it was
+ * asked meanwhile. */
+static int twins;
+static std::atomic<int> slow_ms, slow_asks;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	if (slow_ms) {
+		slow_asks++;
+		QThread::msleep((unsigned long)slow_ms);
+	}
 	if (silent)
 		return 0;
+	if (twins && !strncmp(line, "grant admin ", 12)) {
+		snprintf(last, sizeof last, "%s", line);
+		return (size_t)snprintf(reply, cap, "ok h1 aaaa bbbb cccc\n");
+	}
 	if (!strcmp(line, "add ring " PHONE)) {
 		snprintf(last, sizeof last, "%s", line);
 		return ring_refused ? (size_t)snprintf(reply, cap, "error too many are asked at once\n")
@@ -96,8 +118,14 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(last, sizeof last, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok 1\n");
 	}
-	if (!strcmp(line, "list ring 0"))
-		return (size_t)snprintf(reply, cap, "ok 0 2 0 here," PHONE ",told,100,-,-,-,0,phone there," PHONE ",%s,phone\n", ring_state);
+	if (!strcmp(line, "list ring 0")) {
+		const size_t n = (size_t)snprintf(reply, cap, "ok 0 2 0 here," PHONE ",told,100,-,-,-,0,phone there," PHONE ",%s,phone\n", ring_state);
+		const auto then = std::exchange(since_read, nullptr);
+
+		if (then)
+			then();
+		return n;
+	}
 	/* ADMIN, sec 1157: the phone granted, the grants listed, a chain kept. */
 	if (!strcmp(line, "grant admin " PHONE)) {
 		granted = 1;
@@ -116,8 +144,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "set admin ", 10))
 		return (size_t)snprintf(reply, cap, "malformed that chain does not verify\n");
 	if (!strcmp(line, "list sibling 0"))
-		return (size_t)snprintf(reply, cap, "ok 2 0 %s,192.0.2.4:4000,%s,9,phone %s,-,unpaired,-,desk\n",
-		                        PHONE, phone_unlinked ? "unlinked" : "paired", DESK);
+		return (size_t)snprintf(reply, cap, "ok 2 0 %s,192.0.2.4:4000,%s,9,phone %s,-,unpaired,-,%s\n",
+		                        PHONE, phone_unlinked ? "unlinked" : "paired", DESK, twins ? "phone" : "desk");
 	/* UNLINKING, sec 1595: the phone unlinked and linked again by its key. */
 	if (!strcmp(line, "remove sibling " PHONE)) {
 		unlinks++;
@@ -331,6 +359,15 @@ int main(int argc, char **argv)
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	QApplication app(argc, argv);
 	fzn_hosts_view v(node, nullptr);
+	const auto read = [&app](const fzn_hosts_view &of) {
+		QElapsedTimer waited;
+
+		waited.start();
+		do
+			app.processEvents(QEventLoop::AllEvents, 20);
+		while (of.reading() && waited.elapsed() < 10000);
+		return !of.reading();
+	};
 
 	/* WHAT THIS HOST HOLDS, sec 1505, read with the host itself. */
 	CHECK(v.refresh() && v.held() == "This host holds: member (usable), admin (does not verify) until 2030-01-01.",
@@ -441,9 +478,11 @@ int main(int argc, char **argv)
 		v.select(0);
 		ring_state = "rings,100,-,-,-,0";
 		v.read_rings();
+		(void)read(v);
 		CHECK(v.status() == "phone: It rings." && v.rings(), qPrintable("that it rings was not said: " + v.status()));
 		ring_state = "ended,0,-,-,-,0";
 		v.read_rings();
+		(void)read(v);
 		CHECK(v.status() == "phone: Somebody ended it at the device." && !v.rings() && ring && ring->text() == "Make it ring",
 		      qPrintable("that it ended was not said, or it is offered to be stopped: " + v.status()));
 		ring_state = "asking,0,-,-,-,0";
@@ -453,6 +492,71 @@ int main(int argc, char **argv)
 		ring_refused = 1;
 		CHECK(!v.ring(true) && v.status().startsWith("phone was not asked to ring:") && !v.rings(), "a refusal was said as asked");
 		ring_refused = 0;
+
+		/* STOPPED SINCE IT WAS ASKED how that stands: the answer is of what was. */
+		CHECK(v.ring(true), "fixture: it is asked");
+		ring_state = "rings,100,-,-,-,0";
+		v.read_rings();
+		CHECK(v.ring(false) && v.ring(true) && read(v) && v.status() == "phone: It rings.", "fixture: rings");
+		v.read_rings();
+		CHECK(v.ring(false) && read(v) && !v.rings() && v.status() == "phone: It is told to ring no more.",
+		      qPrintable("told to stop, it was said to ring on by what was read before: " + v.status()));
+		/* AND ENDED THERE, READ, AND MADE TO RING ANEW before that is said: it rings. */
+		CHECK(v.ring(true), "fixture: it is asked again");
+		ring_state = "ended,0,-,-,-,0";
+		bool anew = false;
+		since_read = [&]() {
+			ring_state = "rings,100,-,-,-,0";
+			anew = v.ring(true);
+		};
+		v.read_rings();
+		CHECK(read(v) && anew && v.rings() && v.status() == "phone: It rings.",
+		      qPrintable("made to ring anew, the end of the last one was said of it: " + v.status()));
+		CHECK(v.ring(false), "fixture: stopped again");
+		/* ENDED SINCE ITS BUTTON SAID "Stop it ringing": it stops, and starts none. */
+		CHECK(v.ring(true) && ring && ring->text() == "Stop it ringing", "fixture: it rings, and may be stopped");
+		ring_state = "asking,0,-,-,-,0";
+
+		/* A NODE THAT TAKES ITS TIME: how it rings is read each second and a half, and the window
+		 * moves meanwhile. A program whose ask may be called on any thread. */
+		{
+			QTimer beat;
+			QElapsedTimer since, waited;
+			qint64 longest = 0;
+
+			v.ask_from_threads(true);
+			slow_asks = 0;
+			slow_ms = 1500;
+			beat.setInterval(5);
+			QObject::connect(&beat, &QTimer::timeout, [&]() {
+				longest = qMax(longest, since.elapsed());
+				since.restart();
+			});
+			since.start();
+			waited.start();
+			beat.start();
+			while ((slow_asks < 2 || v.reading()) && waited.elapsed() < 30000)
+				app.processEvents(QEventLoop::AllEvents, 20);
+			slow_ms = 0;
+			printf("hosts: a node that takes 1500 ms an answer, asked %d times: the window stood still for %lld ms at most\n",
+			       slow_asks.load(), (long long)longest);
+			CHECK(slow_asks >= 2 && longest < 1200, "the window stood still while it was read how a device rings");
+			CHECK(v.ring(false), "fixture: stopped");
+			v.ask_from_threads(false);
+			(void)read(v);
+		}
+
+		/* TWO OF ONE NAME: what is done, is done to the one chosen. */
+		twins = 1;
+		fzn_hosts_view w(node, nullptr);
+		CHECK(w.refresh() && w.rows().value(1).startsWith("phone | 0b0b"), "fixture: two of one name");
+		w.select(1);
+		CHECK(w.make_admin() && !strcmp(last, "grant admin " DESK), qPrintable(QString("another of the same name was put in charge: %1").arg(last)));
+		w.select(1);
+		w.set_address_text("198.51.100.7:4000");
+		CHECK(w.set_address() && !strcmp(last, "set setting host=" DESK " net/address 198.51.100.7 4000"),
+		      qPrintable(QString("the address was set of another of the same name: %1").arg(last)));
+		twins = 0;
 	}
 
 	/* OVER SSH, sec 1893: set for the chosen host by its key, no option to ssh asked, and

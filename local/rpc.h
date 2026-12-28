@@ -1909,6 +1909,8 @@ int fzn_rpc_contacts_checked(fzn_rpc_t *c, void (*each)(void *ctx, const uint8_t
 int fzn_rpc_contact_check_same(const fzn_rpc_contact_check_t *mine, const char *theirs, size_t len);
 int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
                                  const char *address, size_t address_len);
+/* THE SAME OF THE ONE WITH THIS KEY: two may bear one name (sec 2190). */
+int fzn_rpc_host_set_address(fzn_rpc_t *c, const uint8_t host[32], const char *address, size_t address_len);
 /* THE SIBLING A NAME NAMES (or its key's first 16 hex and on), UNLINKED
  * (sec 1595) as `fzn_rpc_host_unlink` unlinks it, and linked again. */
 int fzn_rpc_sibling_remove(fzn_rpc_t *c, const char *name, size_t name_len);

@@ -1,5 +1,6 @@
 /* Positions shared with this user, as a widget: gui/location_view.h, sec 1109. */
 #include "location_view.h"
+#include "ask_aside.h"
 #include "estate_tree.h"
 #include "map_link.h"
 #include "menu_exec.h"
@@ -22,6 +23,7 @@ extern "C" {
 #include "../location/geo.h"
 }
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -40,6 +42,7 @@ extern "C" {
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <vector>
 
 #include <math.h>
 #include <stdlib.h>
@@ -136,7 +139,8 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	top->addWidget(m_own, 1);
 	top->addWidget(m_refresh, 0, Qt::AlignTop);
 	auto *grant = new QHBoxLayout;
-	grant->addWidget(fzn_plain_label(tr("Share yours:"), this));
+	QLabel *const yours = fzn_plain_label(tr("Share yours:"), this);
+	grant->addWidget(yours);
 	grant->addWidget(m_precision, 1);
 	auto *give = new QHBoxLayout;
 	give->addWidget(m_share);
@@ -145,9 +149,11 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(top);
 	make_devices(ask, ask_ctx);
+	col->addWidget(m_which);
 	col->addWidget(m_device_part);
 	m_people_head = fzn_plain_label(tr("People"), this);
 	m_people_head->hide();
+	m_of_people = { m_table, m_fetch, m_map, yours, m_precision, m_share, m_unshare };
 	col->addWidget(m_people_head);
 	col->addWidget(m_table, 1);
 	/* THE ROSE, sec 1211, pointing at the contact chosen. */
@@ -250,6 +256,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 
 fzn_location_view::~fzn_location_view()
 {
+	delete m_aside;
 	delete m_feed;
 	delete m_rpc;
 }
@@ -403,6 +410,7 @@ bool fzn_location_view::refresh()
 	if (fzn_rpc_location_status(&m_rpc->c, &st) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
 		fzn_keep_answer::said(m_status);
+		date_again();
 		return m_rpc->c.answered;
 	}
 	/* IN A PERSON'S WORDS, sec 1233: theirs, not the host's. */
@@ -436,13 +444,8 @@ bool fzn_location_view::refresh()
 	 * words, so they are the line's tooltip; a place's name waits for the
 	 * map (sec 1267). */
 	QString at;
-	if (from) {
-		const uint32_t m = from->acc_e_m > from->acc_n_m ? from->acc_e_m : from->acc_n_m;
-		own += QLatin1Char(' ')
-		       + (m ? tr("Your newest position was taken %1, within %2 m.").arg(age_words(now, from->utc_s)).arg(m)
-		            : tr("Your newest position was taken %1.").arg(age_words(now, from->utc_s)));
+	if (from)
 		at = where_words(from);
-	}
 	m_have_mine = from != nullptr;
 	if (from)
 		m_mine = { from->lat_e7, from->lon_e7, from->utc_s,
@@ -457,15 +460,19 @@ bool fzn_location_view::refresh()
 		free(latest);
 		free(devices);
 		delete mine;
+		date_again();
 		return m_rpc->c.answered;
 	}
+	m_silent = false;
 	/* NO FIX OF ITS OWN, sec 1197: why no distance shows, said where it is
 	 * missed -- and that a map needs none. */
-	if (!from && count)
-		own += QLatin1Char(' ')
-		       + tr("With no position of yours, how far anyone is cannot be said -- turn "
-		            "Location on, or give this device a source. Show on a map works without it.");
-	m_own->setText(own);
+	m_own_before = own;
+	m_own_after = from || !count
+	                      ? QString()
+	                      : QLatin1Char(' ')
+	                                + tr("With no position of yours, how far anyone is cannot be said -- turn "
+	                                     "Location on, or give this device a source. Show on a map works without it.");
+	m_own->setText(m_own_before + newest_words() + m_own_after);
 	m_own->setToolTip(at);
 	m_fixes.clear();
 	/* THE ONE CHOSEN, kept by name across the refill (sec 1225): the rose
@@ -504,6 +511,7 @@ bool fzn_location_view::refresh()
 		                                      + (near.isEmpty() ? age_words(now, f->utc_s)
 		                                                        : tr("%1, %2").arg(near, age_words(now, f->utc_s)))));
 		m_table->item((int)i, 0)->setData(Qt::UserRole, -2);
+		m_table->item((int)i, COL_PHONE)->setData(Qt::UserRole, near);
 	}
 	/* WHAT THIS HOST GRANTS EACH, sec 1119: -1 nothing, else the level; left
 	 * unknown (-2) where the contacts or the grants could not be read, which
@@ -554,13 +562,7 @@ bool fzn_location_view::refresh()
 		}
 	}
 	free(peers.entries);
-	m_own_fixes.clear();
-	for (size_t i = 0; i < n_devices; i++) {
-		const fzn_rpc_location_show_entry_t *f = &devices[i].fix;
-
-		m_own_fixes.insert(QString::fromLatin1(devices[i].host).toLower(),
-		                   { { f->lat_e7, f->lon_e7, f->utc_s, qMax(f->acc_e_m, f->acc_n_m) }, f->is_coarse != 0 });
-	}
+	put_own_fixes(devices, n_devices);
 	free(devices);
 	free(latest);
 	delete mine;
@@ -610,6 +612,79 @@ bool fzn_location_view::refresh()
 	m_follow_read = false;
 	fill_devices();
 	return true;
+}
+
+/* THE WORDS THAT SAY HOW OLD this host's own position is, with a space before them. */
+QString fzn_location_view::newest_words() const
+{
+	if (!m_have_mine)
+		return QString();
+	return QLatin1Char(' ')
+	       + (m_mine.sure_m ? tr("Your newest position was taken %1, within %2 m.").arg(age_words(now(), m_mine.utc_s)).arg(m_mine.sure_m)
+	                        : tr("Your newest position was taken %1.").arg(age_words(now(), m_mine.utc_s)));
+}
+
+/* THE NODE SAID NOTHING, so what is shown is what it last said: as old as it is now, and not as it
+ * was then. "3 min ago" stood two hours beside "the node does not answer". */
+void fzn_location_view::date_again()
+{
+	const uint32_t at = now();
+
+	m_silent = true;
+	if (!m_own_before.isEmpty())
+		m_own->setText(m_own_before + newest_words() + m_own_after);
+	for (int r = 0; r < m_table->rowCount(); r++) {
+		const QTableWidgetItem *const who = m_table->item(r, 0);
+		const auto f = who ? m_fixes.constFind(who->text()) : m_fixes.constEnd();
+		QTableWidgetItem *const when = m_table->item(r, 3), *const phone = m_table->item(r, COL_PHONE);
+
+		if (f == m_fixes.constEnd() || !when || !phone)
+			continue;
+		const QString near = phone->data(Qt::UserRole).toString(), age = age_words(at, f->utc_s);
+		when->setText(age);
+		phone->setText(who->text() + QLatin1Char('\n') + (near.isEmpty() ? age : tr("%1, %2").arg(near, age)));
+	}
+	fill_devices();
+}
+
+void fzn_location_view::put_own_fixes(const fzn_rpc_location_own_t *devices, size_t n)
+{
+	m_own_fixes.clear();
+	for (size_t i = 0; i < n; i++) {
+		const fzn_rpc_location_show_entry_t *f = &devices[i].fix;
+
+		m_own_fixes.insert(QString::fromLatin1(devices[i].host).toLower(),
+		                   { { f->lat_e7, f->lon_e7, f->utc_s, qMax(f->acc_e_m, f->acc_n_m) }, f->is_coarse != 0 });
+	}
+}
+
+/* WHAT THE DEVICES HAVE ANSWERED, off the window's thread: three times after each asking, by
+ * itself. The whole of the page read again there held the window a second each on a slow node. */
+void fzn_location_view::read_devices()
+{
+	(void)m_aside->start([this](fzn_gui_rpc *r) -> std::function<void()> {
+		fzn_rpc_location_latest_t *latest = nullptr;
+		fzn_rpc_location_own_t *devices = nullptr;
+		size_t room = 0, count = 0, devices_room = 0, n = 0;
+		const bool read = fzn_rpc_location_held(&r->c, &latest, &room, &count, &devices, &devices_room, &n) == FZN_RPC_OK;
+		const std::vector<fzn_rpc_location_own_t> got = read && n ? std::vector<fzn_rpc_location_own_t>(devices, devices + n)
+		                                                          : std::vector<fzn_rpc_location_own_t>();
+
+		free(latest);
+		free(devices);
+		if (!read)
+			return nullptr;
+		return [this, got]() {
+			put_own_fixes(got.data(), got.size());
+			fill_devices();
+		};
+	});
+}
+
+void fzn_location_view::ask_from_threads(bool safe)
+{
+	m_aside->ask_from_threads(safe);
+	m_estate->ask_from_threads(safe);
 }
 
 
@@ -949,6 +1024,7 @@ void fzn_location_view::resizeEvent(QResizeEvent *event)
 		t->resizeRowsToContents();
 	}
 	fit_devices();
+	lay_parts();
 }
 
 /* ---- one's own devices, sec 2190 ---------------------------------------- */
@@ -960,6 +1036,7 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	 * lost, a setting set -- as it does them, asked off the window's thread. */
 	m_estate = new fzn_estate_tree(ask, ask_ctx, this);
 	m_estate->hide();
+	m_aside = new fzn_ask_aside(this, ask, ask_ctx);
 	m_estate->on_shown([this]() { fill_devices(); });
 	m_estate->on_answered([this](const QString &key, const QString &text, const fzn_estate_answer &a) {
 		const auto told = m_keep_said_of.find(key);
@@ -972,6 +1049,24 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 			*told = a.words;
 		fill_devices();
 	});
+	m_which = new QWidget(this);
+	m_which_devices = new QPushButton(tr("Your devices"), m_which);
+	m_which_people = new QPushButton(tr("People"), m_which);
+	{
+		auto *both = new QHBoxLayout(m_which);
+
+		fzn_no_margins(both);
+		for (QPushButton *b : { m_which_devices, m_which_people }) {
+			b->setCheckable(true);
+			b->setAutoExclusive(true);
+			both->addWidget(b, 1);
+		}
+	}
+	m_which_devices->setAccessibleName(tr("Show where your devices are"));
+	m_which_people->setAccessibleName(tr("Show where people are"));
+	m_which->hide();
+	connect(m_which_devices, &QPushButton::clicked, [this]() { show_part(true); });
+	connect(m_which_people, &QPushButton::clicked, [this]() { show_part(false); });
 	m_device_part = new QWidget(this);
 	m_device_table = new QTableWidget(0, COL_PHONE + 1, m_device_part);
 	m_device_refill = new qtkit_refill(m_device_table, [this]() { fill_devices(); });
@@ -1008,7 +1103,8 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	auto *part = new QVBoxLayout(m_device_part);
 	auto *acts = new QHBoxLayout;
 	fzn_no_margins(part);
-	part->addWidget(fzn_plain_label(tr("Your devices"), m_device_part));
+	m_device_head = fzn_plain_label(tr("Your devices"), m_device_part);
+	part->addWidget(m_device_head);
 	part->addWidget(m_device_table);
 	acts->addWidget(m_device_map);
 	acts->addWidget(m_device_ring);
@@ -1042,7 +1138,7 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	connect(m_follow_own, &QCheckBox::clicked, [this](bool on) { (void)choose_follow_own(on); });
 	/* WHAT THE DEVICES ANSWER is read as it may have come: soon, and twice later. */
 	connect(m_device_again, &QTimer::timeout, [this]() {
-		(void)refresh();
+		read_devices();
 		if (--m_device_waits > 0)
 			m_device_again->start(m_device_waits == 2 ? 5000 : 20000);
 	});
@@ -1060,6 +1156,34 @@ void fzn_location_view::read_estate(bool by_hand)
 	m_estate_at = at;
 	(void)m_estate->reload();
 }
+
+/* ONE BELOW THE OTHER where there is the width of a desktop; at a phone's, one of the two. Both
+ * there made the page half as high again as it had been, with the people under all of it. */
+void fzn_location_view::lay_parts()
+{
+	const bool any = !m_devices.isEmpty(), one = any && narrow_now();
+
+	/* THE DEVICES FIRST where one is lost, or it is known where one is; else the people. */
+	if (any && m_part < 0)
+		m_part = std::any_of(m_devices.cbegin(), m_devices.cend(), [](const device &d) { return d.lost || d.placed; }) ? 1 : 0;
+	const bool theirs = any && (!one || m_part == 1), people = !one || m_part != 1;
+
+	m_which->setVisible(one);
+	(m_part == 1 ? m_which_devices : m_which_people)->setChecked(true);
+	m_device_part->setVisible(theirs);
+	m_device_head->setVisible(!one);
+	m_people_head->setVisible(any && !one);
+	for (QWidget *w : std::as_const(m_of_people))
+		w->setVisible(people);
+}
+
+void fzn_location_view::show_part(bool the_devices)
+{
+	m_part = the_devices ? 1 : 0;
+	lay_parts();
+}
+
+bool fzn_location_view::shows_devices() const { return !m_device_part->isHidden(); }
 
 /* THEIR TABLE AS HIGH AS ITS ROWS, four at the most, so that the people keep the rest. */
 void fzn_location_view::fit_devices()
@@ -1104,7 +1228,16 @@ void fzn_location_view::fill_devices()
 		return;
 	}
 	m_devices.clear();
-	const auto machine_of = [](const fzn_estate_row &r) { return (r.machine.isEmpty() ? r.peer.left(16) : r.machine).toLower(); };
+	/* ONE THAT CALLS ITSELF THE LAPTOP'S MACHINE, and none there says so of it, is a device of its
+	 * own: where a stolen one was stood on the map as the laptop's place. */
+	QHash<QString, int> share;
+	for (const fzn_estate_row &r : rows)
+		share[r.machine.toLower()]++;
+	const auto machine_of = [&share](const fzn_estate_row &r) {
+		if (r.machine.isEmpty())
+			return r.peer.left(16).toLower();
+		return (r.beside || r.self || share.value(r.machine.toLower()) < 2 ? r.machine : r.peer).toLower();
+	};
 	for (const fzn_estate_row &r : rows)
 		if (r.self)
 			here.insert(machine_of(r));
@@ -1117,6 +1250,7 @@ void fzn_location_view::fill_devices()
 			by.insert(machine, (int)m_devices.size());
 			m_devices.append(device());
 			m_devices.last().machine = machine;
+			m_devices.last().apart = machine.size() == 64;
 		}
 		device &d = m_devices[by.value(machine)];
 		d.peers.append(r.peer.toLower());
@@ -1145,7 +1279,9 @@ void fzn_location_view::fill_devices()
 		m_device_table->setRowCount((int)m_devices.size());
 		for (int i = 0; i < m_devices.size(); i++) {
 			const device &d = m_devices[i];
-			const QString name = d.name.isEmpty() ? tr("no name, %1").arg(d.machine.left(8)) : d.name;
+			const QString name = d.name.isEmpty() ? tr("no name, %1").arg(d.machine.left(8))
+			                     : d.apart      ? tr("%1, %2").arg(d.name, d.machine.left(8))
+			                                    : d.name;
 			const QString who = d.lost ? tr("%1, marked as lost").arg(name) : name, where = device_where(d);
 			QString sure, when, far, near;
 
@@ -1179,8 +1315,7 @@ void fzn_location_view::fill_devices()
 		m_device_table->resizeRowsToContents();
 	}
 	fit_devices();
-	m_device_part->setVisible(!m_devices.isEmpty());
-	m_people_head->setVisible(!m_devices.isEmpty());
+	lay_parts();
 	if (!m_devices.isEmpty() && !m_follow_read)
 		read_follow_own();
 	/* THE ONE CHOSEN, kept by its machine; the first where none was, so that its buttons work. */
@@ -1189,8 +1324,11 @@ void fzn_location_view::fill_devices()
 			if (d.machine == m_device_wanted || d.peers.contains(m_device_wanted)) {
 				m_device_wanted.clear();
 				m_device_note.clear();
+				show_part(true);
 				choose_device(d.machine, true);
-				m_device_table->setFocus();
+				/* THE KEYS TOO, unless somebody has gone on to another page meanwhile. */
+				if (const QWidget *at_keys = QApplication::focusWidget(); !at_keys || at_keys == this || isAncestorOf(at_keys))
+					m_device_table->setFocus();
 				return;
 			}
 	/* GONE FROM THE LIST, nothing is chosen in its place, and that is said: the first of them was,
@@ -1208,7 +1346,7 @@ void fzn_location_view::fill_devices()
 	}
 	/* ASKED WHERE THEY ARE as they are looked at: only those that keep it can say. */
 	const bool any = std::any_of(m_devices.cbegin(), m_devices.cend(), [](const device &d) { return d.keeps == 1 && !d.lost; });
-	if (any && isVisible() && (!m_devices_asked || at - m_devices_asked >= DEVICES_ASKED_EVERY_S))
+	if (any && !m_silent && isVisible() && (!m_devices_asked || at - m_devices_asked >= DEVICES_ASKED_EVERY_S))
 		(void)ask_devices(false);
 }
 
@@ -1313,6 +1451,8 @@ QStringList fzn_location_view::device_actions() const
 	if (d->placed)
 		words << tr("Show on a map");
 	words << (m_estate->rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	if (m_estate->ring_refused_there() && !m_estate->rings())
+		words << tr("Make it ring all the same");
 	/* NOTHING IS TOLD ONE MARKED LOST: it hears no setting set here. */
 	if (!d->lost)
 		words << (d->keeps == 1 ? tr("Let it keep its position no more") : tr("Let it keep its position"));
@@ -1351,6 +1491,9 @@ void fzn_location_view::open_device_menu(const QPoint &at)
 		(void)device_on_map();
 	} else if (words == tr("Make it ring") || words == tr("Stop it ringing")) {
 		(void)ring_device(words == tr("Make it ring"));
+	} else if (words == tr("Make it ring all the same")) {
+		m_device_note.clear();
+		(void)m_estate->ring_all_the_same();
 	} else if (words == tr("Let it keep its position") || words == tr("Let it keep its position no more")) {
 		(void)keep_device(words == tr("Let it keep its position"));
 	} else if (words == tr("It was found")) {
@@ -1470,7 +1613,7 @@ void fzn_location_view::read_follow_own()
 
 bool fzn_location_view::follows_own() const { return m_follow_own->isChecked(); }
 QString fzn_location_view::device_said() const { return m_device_said->text(); }
-bool fzn_location_view::devices_busy() const { return m_estate->busy(); }
+bool fzn_location_view::devices_busy() const { return m_estate->busy() || m_aside->busy(); }
 
 QStringList fzn_location_view::devices() const
 {

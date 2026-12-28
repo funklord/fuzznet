@@ -281,6 +281,7 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 	r.worst = QString::fromLatin1(g.worst);
 	r.lost = g.lost != 0;
 	r.keeps_place = g.keeps_place;
+	r.beside = g.beside != 0;
 	r.ring_refused = g.ring_refused;
 	return r;
 }
@@ -526,6 +527,7 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	const bool rang = rings(), was_lost = row && row->lost;
 	const QString machine_of = m_chosen_machine, peer_of = m_chosen_peer;
 	QAction *sound = row && !row->self ? menu.addAction(rang ? tr("Stop it ringing") : tr("Make it ring")) : nullptr;
+	QAction *insist = row && ring_refused_there() && !rang ? menu.addAction(tr("Make it ring all the same")) : nullptr;
 	/* WHAT WAS REFUSED AT THIS DEVICE'S OWN RINGING, undone here as it said (sec 2194). */
 	QAction *again = refuses_ring() ? menu.addAction(tr("Let it make this device ring again")) : nullptr;
 	/* WHERE IT IS, first of what finds it, where that is known (sec 2190): asked of nobody. */
@@ -534,7 +536,7 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	                                  : nullptr;
 	QAction *out = row && row->lost ? menu.addAction(tr("It will not turn up...")) : nullptr;
 	/* ONE ASKING AT A TIME OF A ROW (sec 2030): the built-ins greyed while it waits, with why. */
-	const QList<QAction *> built_in{ on, off, up, go, sound, again, lost, out };
+	const QList<QAction *> built_in{ on, off, up, go, sound, insist, again, lost, out };
 	for (QAction *a : built_in)
 		if (a && asking())
 			grey(&menu, a, why_not(a->text()));
@@ -665,6 +667,8 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 	else if (picked && picked == sound)
 		/* WHAT ITS WORDS SAID, though the ring ended meanwhile: "Stop it ringing" started one. */
 		(void)ring(!rang);
+	else if (picked && picked == insist)
+		(void)ring_all_the_same();
 	else if (picked && picked == again)
 		(void)let_ring();
 	else if (picked && picked == where)
@@ -1614,28 +1618,59 @@ bool fzn_estate_tree::rings() const
 	return row && m_ringing.contains(row->peer.toLower());
 }
 
-bool fzn_estate_tree::ring(bool on)
+bool fzn_estate_tree::ring(bool on) { return ask_ring(on ? 1 : 0); }
+bool fzn_estate_tree::ring_all_the_same() { return ring_refused_there() && ask_ring(2); }
+
+bool fzn_estate_tree::ring_refused_there() const
 {
+	const fzn_estate_row *row = chosen_row();
+
+	/* ONE MARKED LOST hears nothing that is set here, this among it. */
+	return row && !row->self && !row->lost && m_ring_refused.contains(row->peer.toLower());
+}
+
+/* HOW IT ANSWERED, kept where it refuses, for what is offered of it; and what is said of that. */
+QString fzn_estate_tree::ring_said(const QString &peer, const fzn_rpc_ring_t &r)
+{
+	const bool refused = r.state == FZN_RPC_RING_DENIED || (r.state == FZN_RPC_RING_ENDED && r.left_s);
+
+	if (!refused) {
+		m_ring_refused.remove(peer);
+		return fzn_ring_words(r);
+	}
+	m_ring_refused.insert(peer);
+	return tr("%1 If this device is in charge of your devices, it can make it ring all the same.").arg(fzn_ring_words(r));
+}
+
+bool fzn_estate_tree::ask_ring(int how)
+{
+	const bool on = how != 0;
 	const fzn_estate_row *row = chosen_row();
 
 	if (!row || row->self || !m_can_ask)
 		return false;
 	const QByteArray key = row->peer.toLatin1();
 	const QString peer = row->peer.toLower(), target = chosen_target_key();
-	const bool asked = ask_node(target, on ? tr("Make it ring") : tr("Stop it ringing"), QStringList(), [key, on](fzn_gui_rpc *r) {
+	const QString what = how == 2 ? tr("Make it ring all the same") : on ? tr("Make it ring") : tr("Stop it ringing");
+	auto answered = std::make_shared<fzn_rpc_ring_t>();
+	const bool asked = ask_node(target, what, QStringList(), [key, on, how, answered](fzn_gui_rpc *r) {
 		fzn_estate_answer a;
-		fzn_rpc_ring_t now;
+		fzn_rpc_ring_t &now = *answered;
 
-		if ((on ? fzn_rpc_ring_start(&r->c, key.constData(), &now) : fzn_rpc_ring_stop(&r->c, key.constData())) != FZN_RPC_OK) {
+		if ((how == 2 ? fzn_rpc_ring_insist(&r->c, key.constData(), &now)
+		     : on     ? fzn_rpc_ring_start(&r->c, key.constData(), &now)
+		              : fzn_rpc_ring_stop(&r->c, key.constData())) != FZN_RPC_OK) {
 			a.words = (on ? tr("Not asked to ring: %1") : tr("It may still ring: %1")).arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
 			return a;
 		}
 		a.done = true;
 		a.words = on ? fzn_ring_words(now) : tr("It is told to ring no more.");
 		return a;
-	}, [this, peer, target, on](fzn_estate_answer *a) {
+	}, [this, peer, target, on, answered](fzn_estate_answer *a) {
 		if (!a->done)
 			return;
+		if (on)
+			a->words = ring_said(peer, *answered);
 		if (on)
 			m_ringing.insert(peer, target);
 		m_ring_tick->start();
@@ -1678,7 +1713,7 @@ bool fzn_estate_tree::read_rings()
 				           for (const fzn_rpc_ring_t &one : *got)
 					           if (!one.here && peer == QLatin1String(one.key))
 						           found = &one;
-				           const QString words = found ? fzn_ring_words(*found) : QString();
+				           const QString words = found ? self->ring_said(peer, *found) : QString();
 				           if (!found || found->state >= FZN_RPC_RING_ENDED)
 					           self->m_ringing.remove(peer);
 				           const QString said = tr("%1: %2").arg(tr("Make it ring"), words);
@@ -2075,6 +2110,8 @@ QStringList fzn_estate_tree::actions() const
 	const fzn_estate_row *row = m_can_ask ? chosen_row() : nullptr;
 	if (row && !row->self)
 		words << (rings() ? tr("Stop it ringing") : tr("Make it ring"));
+	if (ring_refused_there() && !rings())
+		words << tr("Make it ring all the same");
 	if (row && refuses_ring())
 		words << tr("Let it make this device ring again");
 	if (placed_row())
@@ -2192,7 +2229,8 @@ QString fzn_estate_tree::why_not(const QString &text) const
 	}
 	/* A BUILT-IN WAITS while the row is being asked something (sec 2030), as a program's does. */
 	const QStringList built_in{ tr("Turn on"), tr("Turn off"), tr("Keep it up for an hour"), tr("Let it go"),
-		                    tr("Let it make this device ring again"), tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up...") };
+		                    tr("Let it make this device ring again"),
+		                    tr("Make it ring"), tr("Stop it ringing"), tr("Make it ring all the same"), tr("Lost or stolen..."), tr("It was found"), tr("It will not turn up...") };
 	if (m_can_ask && built_in.contains(text) && asking())
 		return tr("Still waiting for its answer to %1").arg(m_jobs.value(chosen_target_key())->text);
 	for (int i = 0; i < m_actions.size(); i++)

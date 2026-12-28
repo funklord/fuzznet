@@ -15,6 +15,8 @@
 #include <QLabel>
 #include <QMetaObject>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSpacerItem>
 #include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -107,12 +109,21 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	setObjectName(QStringLiteral("ring_here"));
 	setAutoFillBackground(true);
-	auto *col = new QVBoxLayout(this);
-	m_title = fzn_plain_label(this);
+	/* IN A PLACE THAT SCROLLS, for a phone on its side at twice the letters: nothing else of it is
+	 * ever out of reach (`fit`). */
+	m_scroll = new QScrollArea(this);
+	m_scroll->setFrameShape(QFrame::NoFrame);
+	m_scroll->setWidgetResizable(true);
+	m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_scroll->setFocusPolicy(Qt::NoFocus);
+	m_page = new QWidget;
+	m_scroll->setWidget(m_page);
+	auto *col = new QVBoxLayout(m_page);
+	m_title = fzn_plain_label(m_page);
 	m_title->setObjectName(QStringLiteral("ring_here_title"));
-	m_words = fzn_plain_label(this);
+	m_words = fzn_plain_label(m_page);
 	m_words->setObjectName(QStringLiteral("ring_here_words"));
-	m_end = new QPushButton(tr("Stop ringing"), this);
+	m_end = new QPushButton(tr("Stop ringing"), m_page);
 	m_end->setObjectName(QStringLiteral("ring_here_end"));
 	QFont big = font();
 	if (big.pointSizeF() > 0)
@@ -123,17 +134,16 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_end->setFont(big);
 	/* FOUND WITHOUT LOOKING FOR IT, as Answer is (call_bar): large, and its white on this green
 	 * reads at 4.5 to 1. */
-	m_end->setMinimumHeight(4 * QFontMetrics(big).height());
 	m_end->setStyleSheet(fzn_solid_button(QStringLiteral("#188038")));
 	m_end->setDefault(true);
 	/* THE WHOLE OF A PHONE'S WIDTH, and no bar across a desktop's. */
 	m_end->setMaximumWidth(480);
 	m_end->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-	m_after = fzn_plain_label(this);
+	m_after = fzn_plain_label(m_page);
 	m_after->setObjectName(QStringLiteral("ring_here_after"));
 	m_end->installEventFilter(this);
-	m_after->setText(tr("Stopped, it can be made to ring again after ten minutes at the soonest. \"No more\" is undone in the "
-	                    "list of your devices, where a stolen one is also marked as lost."));
+	m_after->setText(tr("Stopped, it can be made to ring again; stopped twice running, not for ten minutes. \"No more\" is "
+	                    "undone in the list of your devices, where a stolen one is also marked as lost."));
 	for (QLabel *l : { m_title, m_words, m_after }) {
 		l->setWordWrap(true);
 		l->setAlignment(Qt::AlignCenter);
@@ -147,7 +157,8 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	row->addStretch(0);
 	col->addLayout(row);
 	/* APART FROM THE LARGE ONE, so that a thumb aiming for that finds no other. */
-	col->addSpacing(QFontMetrics(font()).height() * 2);
+	m_apart = new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Fixed);
+	col->addSpacerItem(m_apart);
 	m_nos = new QVBoxLayout;
 	col->addLayout(m_nos);
 	col->addWidget(m_after);
@@ -185,6 +196,7 @@ void fzn_ring_here::offer(const QStringList &keys, const QStringList &names)
 	if (keys == m_offered)
 		return;
 	m_offered = keys;
+	m_no.clear();
 	while (QLayoutItem *old = m_nos->takeAt(0)) {
 		if (QLayout *line = old->layout())
 			while (QLayoutItem *in = line->takeAt(0)) {
@@ -197,7 +209,7 @@ void fzn_ring_here::offer(const QStringList &keys, const QStringList &names)
 		delete old;
 	}
 	for (int i = 0; i < keys.size(); i++) {
-		auto *no = new QPushButton(tr("No more from %1").arg(QString(names[i]).replace(QLatin1Char('&'), QStringLiteral("&&"))), this);
+		auto *no = new QPushButton(tr("No more from %1").arg(QString(names[i]).replace(QLatin1Char('&'), QStringLiteral("&&"))), m_page);
 		auto *line = new QHBoxLayout;
 		const QString key = keys[i];
 
@@ -205,8 +217,10 @@ void fzn_ring_here::offer(const QStringList &keys, const QStringList &names)
 		no->setMinimumHeight(5 * QFontMetrics(font()).height() / 2);
 		no->setMaximumWidth(480);
 		no->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-		/* ENTER IS THE LARGE ONE'S, wherever the focus is. */
-		no->setAutoDefault(false);
+		/* ENTER PRESSES THE ONE THAT HAS THE FOCUS, as space does: outside a dialogue Qt gives it
+		 * to no button by itself. The focus begins at the large one. */
+		no->setAutoDefault(true);
+		m_no << no;
 		no->installEventFilter(this);
 		connect(no, &QPushButton::clicked, [this, key]() { (void)no_more(key); });
 		line->addStretch(0);
@@ -214,6 +228,47 @@ void fzn_ring_here::offer(const QStringList &keys, const QStringList &names)
 		line->addStretch(0);
 		m_nos->addLayout(line);
 	}
+	fit();
+}
+
+/* THE WHOLE OF IT IN THE WINDOW, with letters twice as large too: the words that say what a press
+ * does were cut off under the buttons. The room about them goes first, and what still does not
+ * fit -- a phone on its side -- scrolls. */
+void fzn_ring_here::fit()
+{
+	const int big = QFontMetrics(m_end->font()).height(), line = QFontMetrics(font()).height();
+
+	for (const bool tight : { false, true }) {
+		m_end->setMinimumHeight(tight ? 2 * big : 4 * big);
+		m_apart->changeSize(0, tight ? line / 2 : 2 * line, QSizePolicy::Minimum, QSizePolicy::Fixed);
+		m_page->layout()->invalidate();
+		if (m_page->layout()->heightForWidth(width()) <= height())
+			break;
+	}
+}
+
+QSize fzn_ring_here::minimumSizeHint() const { return QSize(m_page->minimumSizeHint().width(), QWidget::minimumSizeHint().height()); }
+
+void fzn_ring_here::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	m_scroll->setGeometry(rect());
+	fit();
+}
+
+bool fzn_ring_here::focusNextPrevChild(bool next)
+{
+	QList<QPushButton *> all{ m_end };
+
+	for (QPushButton *no : m_no)
+		if (no->isVisible())
+			all << no;
+	const int at = (int)all.indexOf(qobject_cast<QPushButton *>(window()->focusWidget())), n = (int)all.size();
+	QPushButton *const to = all[at < 0 ? 0 : (at + (next ? 1 : n - 1)) % n];
+
+	to->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+	m_scroll->ensureWidgetVisible(to);
+	return true;
 }
 
 void fzn_ring_here::cover()
@@ -301,6 +356,7 @@ void fzn_ring_here::begin(const QString &who)
 	m_keys_wait = true;
 	m_key_last.start();
 	m_end->setFocus(Qt::OtherFocusReason);
+	m_scroll->ensureWidgetVisible(m_end);
 	m_tick->start();
 	if (m_told)
 		m_told(true, who);
@@ -336,7 +392,21 @@ bool fzn_ring_here::refresh()
 	}
 	const QString who = a.who.join(tr(" and "));
 	const bool anew = !m_ringing, other = m_ringing && who != m_who;
+	bool joined = false;
 
+	for (const QString &key : a.keys)
+		joined = joined || !m_offered.contains(key);
+	/* ANOTHER ASKS after a stop the node did not take: that quiet was of the first, and the device
+	 * the second looks for made no sound and said why of somebody else. */
+	if (!anew && joined) {
+		m_why.clear();
+		if (!m_begun) {
+			sound(true);
+			note(m_sounding ? tr("%1 looks for this device: it rings.").arg(who)
+			                : tr("%1 looks for this device: shown, and nothing here can sound.").arg(who));
+			m_since_said = SAY_EVERY;
+		}
+	}
 	offer(a.keys, a.who);
 
 	m_left = a.left;
@@ -348,6 +418,7 @@ bool fzn_ring_here::refresh()
 	m_words->setText(m_why.isEmpty() ? tr("It ends by itself in %1.").arg(fzn_span_words(a.left)) : m_why);
 	if (anew || other)
 		qtkit_announce(m_title, m_title->text());
+	fit();
 	/* SAID AGAIN AND AGAIN while it does: a program that ended tells nobody. */
 	if (++m_since_said >= SAY_EVERY) {
 		m_since_said = 0;

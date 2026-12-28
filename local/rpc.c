@@ -14511,18 +14511,29 @@ int fzn_rpc_peer_remove(fzn_rpc_t *c, const char *name, size_t name_len) {
  * may set another host's setting is fuzznetd's to say. */
 int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
                                  const char *address, size_t address_len) {
-	/* IN BINARY, sec 2001, once the address reads and the sibling is found:
-	 * a bad address or name is refused here, as the verbs' path refuses it. */
 	size_t host_len = 0, port = 0;
 	char hex[65];
-	uint8_t key[32], body[300], req[310];
-	uint32_t body_len = 0, n = 0;
-	int text = 0;
+	uint8_t key[32];
+	/* A BAD ADDRESS OR NAME is refused here, as the verbs' path refuses it. */
 	if (!node_split_address(address, address_len, &host_len, &port))
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "an address is HOST:PORT");
 	const int rc = node_sibling_named(c, name, name_len, hex);
 	if (rc != FZN_RPC_OK) return rc;
-	if (host_len <= 253 && fzn_hex_decode(hex, key, sizeof key) == 0
+	if (fzn_hex_decode(hex, key, sizeof key) != 0) return unreadable(c);
+	return fzn_rpc_host_set_address(c, key, address, address_len);
+}
+
+int fzn_rpc_host_set_address(fzn_rpc_t *c, const uint8_t key[32], const char *address, size_t address_len) {
+	/* IN BINARY, sec 2001, once the address reads. */
+	size_t host_len = 0, port = 0;
+	char hex[65];
+	uint8_t body[300], req[310];
+	uint32_t body_len = 0, n = 0;
+	int text = 0;
+	if (!node_split_address(address, address_len, &host_len, &port))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "an address is HOST:PORT");
+	fzn_hex_encode(key, 32, hex);
+	if (host_len <= 253
 	    && fzn_machines_local_sibling_address_build(body, sizeof body, key, (const uint8_t *)address, (uint32_t)host_len,
 	                                                (uint16_t)port, &body_len)
 	           == SITU_OK
@@ -14532,7 +14543,7 @@ int fzn_rpc_sibling_set_address(fzn_rpc_t *c, const char *name, size_t name_len,
 		const int brc = machines_binary(c, req, n, NULL, NULL, &text);
 		if (!text) return brc;
 	}
-	/* A NODE OF BEFORE: the verb, the sibling already found. */
+	/* A NODE OF BEFORE: the verb. */
 	char arg[FZN_REQUEST_MAX];
 	return node_ack(c, "set", arg,
 	                snprintf(arg, sizeof arg, "setting host=%s net/address %.*s %zu", hex, (int)host_len, address, port));

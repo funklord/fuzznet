@@ -5,6 +5,7 @@
 #include "size_words.h"
 #include "answer_near.h"
 #include "apart_view.h"
+#include "ask_aside.h"
 #include "clients_view.h"
 #include "plain_label.h"
 #include "power_view.h"
@@ -35,6 +36,8 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <memory>
 
 #include <string.h>
 
@@ -136,6 +139,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_unlink = new QPushButton(tr("Unlink this host..."), this);
 	m_ring = new QPushButton(tr("Make it ring"), this);
 	m_ring->setAccessibleName(tr("Make the chosen host ring, to find it"));
+	m_aside = new fzn_ask_aside(this, ask, ask_ctx);
 	m_ring_timer = new QTimer(this);
 	m_ring_timer->setInterval(1500);
 	m_machine_own = new QCheckBox(tr("It is its machine's own"), this);
@@ -296,7 +300,19 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* HOW FAR, asked every two seconds while it works and not otherwise. */
 	m_secret_timer = new QTimer(this);
 	m_secret_timer->setInterval(2000);
-	connect(m_secret_timer, &QTimer::timeout, [this]() { read_secret(); });
+	connect(m_secret_timer, &QTimer::timeout, [this]() {
+		const unsigned acts = m_secret_acts;
+
+		(void)m_aside->start([this, acts](fzn_gui_rpc *r) -> std::function<void()> {
+			auto s = std::make_shared<fzn_rpc_secret_t>();
+			const bool known = fzn_rpc_secret_state(&r->c, s.get()) == FZN_RPC_OK;
+
+			return [this, acts, known, s]() {
+				if (acts == m_secret_acts)
+					show_secret(known, *s);
+			};
+		});
+	});
 	connect(m_secret_make, &QPushButton::clicked, [this]() { make_secret(); });
 	connect(m_secret_use, &QPushButton::clicked, [this]() {
 		if (use_secret(m_secret_typed->text()))
@@ -425,7 +441,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_make_admin, &QPushButton::clicked, [this]() { make_admin(); });
 	connect(m_unlink, &QPushButton::clicked, [this]() { unlink(); });
-	connect(m_ring, &QPushButton::clicked, [this]() { (void)ring(!rings()); });
+	/* WHAT ITS WORDS SAY, also where the ring ended since they were written. */
+	connect(m_ring, &QPushButton::clicked, [this]() { (void)ring(m_ring->text() == tr("Make it ring")); });
 	connect(m_ring_timer, &QTimer::timeout, [this]() { read_rings(); });
 	/* A CLICK, not a toggle: setting it from what the node said must not write it back. */
 	connect(m_machine_own, &QCheckBox::clicked, [this](bool on) { set_machine_own(on); });
@@ -607,7 +624,11 @@ void fzn_hosts_view::set_lost_page(const QString &name)
 	                        .arg(name));
 }
 
-fzn_hosts_view::~fzn_hosts_view() { delete m_rpc; }
+fzn_hosts_view::~fzn_hosts_view()
+{
+	delete m_aside;
+	delete m_rpc;
+}
 
 /* WHAT AN ACT CAME TO, said and told the host's log (sec 1553), as the
  * conversations list says it (sec 1508): a host that hides or replaces
@@ -852,6 +873,7 @@ bool fzn_hosts_view::ring(bool on)
 
 	if (key.isEmpty())
 		return false;
+	m_ring_acts++;
 	const QString name = m_table->item(m_table->currentRow(), 0)->text();
 	const QByteArray hex = key.toLatin1();
 	if ((on ? fzn_rpc_ring_start(&m_rpc->c, hex.constData(), &now) : fzn_rpc_ring_stop(&m_rpc->c, hex.constData())) != FZN_RPC_OK) {
@@ -872,41 +894,48 @@ bool fzn_hosts_view::ring(bool on)
 /* HOW THOSE ASKED FROM HERE STAND: said of the one chosen where it changed. */
 void fzn_hosts_view::read_rings()
 {
-	struct seen {
-		fzn_hosts_view *view;
-		QStringList left;
-	} s = { this, m_ringing };
-
 	if (m_ringing.isEmpty()) {
 		m_ring_timer->stop();
 		return;
 	}
-	const int rc = fzn_rpc_ring_list(
-	        &m_rpc->c,
-	        [](void *ctx, const fzn_rpc_ring_t *one) {
-		        auto *s = static_cast<seen *>(ctx);
-		        const QString key = QString::fromLatin1(one->key).toLower();
-		        fzn_hosts_view *const v = s->view;
+	const unsigned acts = m_ring_acts;
+	(void)m_aside->start([this, acts](fzn_gui_rpc *r) -> std::function<void()> {
+		QList<fzn_rpc_ring_t> seen;
 
-		        if (one->here || !s->left.removeAll(key))
-			        return;
-		        if (one->state >= FZN_RPC_RING_ENDED)
-			        v->m_ringing.removeAll(key);
-		        const int row = v->m_row_keys.indexOf(key);
-		        const QString words = row < 0 ? QString() : tr("%1: %2").arg(v->m_table->item(row, 0)->text(), fzn_ring_words(*one));
+		if (fzn_rpc_ring_list(&r->c, [](void *ctx, const fzn_rpc_ring_t *one) { static_cast<QList<fzn_rpc_ring_t> *>(ctx)->append(*one); }, &seen)
+		    != FZN_RPC_OK)
+			return nullptr;
+		return [this, acts, seen]() {
+			QStringList left = m_ringing;
 
-		        if (key == v->chosen_key() && !words.isEmpty() && words != v->m_status->text())
-			        v->say(words);
-	        },
-	        &s);
-	/* ONE THE NODE NAMES NO MORE is asked no more. */
-	if (rc == FZN_RPC_OK)
-		for (const QString &gone : std::as_const(s.left))
-			m_ringing.removeAll(gone);
-	m_ring->setText(rings() ? tr("Stop it ringing") : tr("Make it ring"));
-	if (m_ringing.isEmpty())
-		m_ring_timer->stop();
+			/* MADE TO RING, OR TO STOP, since this was asked: the next reading says it. */
+			if (acts != m_ring_acts)
+				return;
+			for (const fzn_rpc_ring_t &one : seen) {
+				const QString key = QString::fromLatin1(one.key).toLower();
+
+				if (one.here || !left.removeAll(key))
+					continue;
+				if (one.state >= FZN_RPC_RING_ENDED)
+					m_ringing.removeAll(key);
+				const int row = m_row_keys.indexOf(key);
+				const QString words = row < 0 ? QString() : tr("%1: %2").arg(m_table->item(row, 0)->text(), fzn_ring_words(one));
+
+				if (key == chosen_key() && !words.isEmpty() && words != m_status->text())
+					say(words);
+			}
+			/* ONE THE NODE NAMES NO MORE is asked no more. */
+			for (const QString &gone : std::as_const(left))
+				m_ringing.removeAll(gone);
+			m_ring->setText(rings() ? tr("Stop it ringing") : tr("Make it ring"));
+			if (m_ringing.isEmpty())
+				m_ring_timer->stop();
+		};
+	});
 }
+
+bool fzn_hosts_view::reading() const { return m_aside->busy(); }
+void fzn_hosts_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(safe); }
 
 QString fzn_hosts_view::unlink_text() const { return m_unlink->text(); }
 
@@ -957,12 +986,14 @@ void fzn_hosts_view::set_address_text(const QString &address) { m_address->setTe
 bool fzn_hosts_view::set_address()
 {
 	int row = m_table->currentRow();
-	if (row < 0 || row >= m_table->rowCount())
+	/* BY ITS KEY: two may bear one name. */
+	const QByteArray key = QByteArray::fromHex(chosen_key().toLatin1());
+
+	if (row < 0 || row >= m_table->rowCount() || key.size() != 32)
 		return false;
 	QByteArray name = m_table->item(row, 0)->text().toUtf8();
 	QByteArray at = m_address->text().trimmed().toUtf8();
-	if (fzn_rpc_sibling_set_address(&m_rpc->c, name.constData(), (size_t)name.size(), at.constData(),
-	                                (size_t)at.size())
+	if (fzn_rpc_host_set_address(&m_rpc->c, (const uint8_t *)key.constData(), at.constData(), (size_t)at.size())
 	    != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
 		return false;
@@ -1389,6 +1420,7 @@ bool fzn_hosts_view::make_secret()
 	char words[FZN_RPC_SECRET_WORDS];
 	unsigned long steps = 0;
 
+	m_secret_acts++; /* a look asked before this is of what was */
 	if (fzn_rpc_secret_make(&m_rpc->c, words, &steps) != FZN_RPC_OK) {
 		say(failed_words(m_rpc));
 		return false;
@@ -1437,6 +1469,13 @@ void fzn_hosts_view::read_secret()
 {
 	fzn_rpc_secret_t s;
 	const bool known = fzn_rpc_secret_state(&m_rpc->c, &s) == FZN_RPC_OK;
+
+	m_secret_acts++;
+	show_secret(known, s);
+}
+
+void fzn_hosts_view::show_secret(bool known, const fzn_rpc_secret_t &s)
+{
 	const bool working = known && (s.state == FZN_RPC_SECRET_MAKING || s.state == FZN_RPC_SECRET_OPENING);
 
 	/* STOPPED FROM ELSEWHERE, and another begun or not, sec 2189: these words open nothing,
@@ -1779,17 +1818,19 @@ bool fzn_hosts_view::make_admin()
 	auto *hosts = new fzn_gui_siblings;
 	fzn_rpc_cap_grant_resp_t out;
 	const QString name = row >= 0 && row < m_table->rowCount() ? m_table->item(row, 0)->text() : QString();
+	/* THE ROW'S OWN KEY: the first of its name was granted, and two may bear one. */
+	const QByteArray chosen = QByteArray::fromHex(chosen_key().toLatin1());
 	size_t i;
 	const uint8_t *key = nullptr;
 
-	if (name.isEmpty() || fzn_gui_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
-		if (!name.isEmpty())
+	if (chosen.size() != 32 || fzn_gui_sibling_list(&m_rpc->c, hosts) != FZN_RPC_OK) {
+		if (chosen.size() == 32)
 			say(failed_words(m_rpc));
 		delete hosts;
 		return false;
 	}
 	for (i = 0; i < hosts->count && !key; i++)
-		if (QString::fromUtf8(hosts->entries[i].name, (int)hosts->entries[i].name_len) == name)
+		if (!memcmp(hosts->entries[i].host_pubkey, chosen.constData(), 32))
 			key = hosts->entries[i].host_pubkey;
 	if (!key || fzn_rpc_cap_grant(&m_rpc->c, FZN_RPC_CAP_ADMIN, key, 0, &out) != FZN_RPC_OK) {
 		say(key ? failed_words(m_rpc) : tr("%1 is no longer one of this user's hosts.").arg(name));

@@ -5438,6 +5438,14 @@ static void test_machines_in_binary(void)
 		              && !memcmp(sibling.asked[1] + 35, "10.0.0.4", 8) && sibling.asked[1][43] == 0x0f
 		              && sibling.asked[1][44] == 0xa0 && sibling.asked_len[1] == 45u,
 		      "a sibling's address was not set in binary by its key");
+		/* AND OF THE ONE WITH THIS KEY, whatever others are named: nobody is looked for by a name. */
+		memset(&sibling, 0, sizeof(sibling));
+		status_onto(&sibling, 0, FZN_STATUS_OK, NULL);
+		bon(&c, &sibling);
+		CHECK(fzn_rpc_host_set_address(&c, key, "10.0.0.4:4000", 13) == FZN_RPC_OK && sibling.asked[0][0] == 0x1f
+		              && sibling.asked[0][1] == 0x94 && !memcmp(sibling.asked[0] + 2, key, 32) && sibling.asked_len[0] == 45u
+		              && fzn_rpc_host_set_address(&c, key, "10.0.0.4", 8) != FZN_RPC_OK,
+		      "an address was not set of the host with this key");
 
 		/* A GROUP'S MEMBERS BY ITS NAME: who this is, the group's id by the
 		 * listing, then its roster. */

@@ -88,10 +88,14 @@ public:
 	void select(int row);
 	/* THE HOST CHOSEN MADE TO RING so that it is found, or no more (sec 2183), as the estate's
 	 * list and the map do it; what comes of it is said in the status line, read again until it
-	 * has ended. `read_rings` is that reading. */
+	 * has ended. `read_rings` is that reading, off the window's thread as every reading this view
+	 * makes by itself, on and on; `reading` while one is out. The program's ask is called on the
+	 * window's thread unless it says that it may be called on others (gui/ask_aside.h). */
 	bool ring(bool on);
 	bool rings() const;
 	void read_rings();
+	bool reading() const;
+	void ask_from_threads(bool safe);
 	/* THIS DEVICE'S NAME, sec 1714: typed, then saved -- empty, the plain
 	 * name again. Whether the node took it. */
 	/* THE HOST PROGRAM'S NAME for the page where a device is voted out,
@@ -142,6 +146,7 @@ public:
 	bool make_secret();
 	bool use_secret(const QString &words);
 	void read_secret();
+	void show_secret(bool known, const struct fzn_rpc_secret &s);
 	QString secret_said() const;
 	bool make_spare();
 	void spare_written(); /* the text off the screen again */
@@ -310,6 +315,9 @@ private:
 	QPushButton *m_ring;
 	QStringList m_ringing;
 	class QTimer *m_ring_timer;
+	/* WHAT IS READ BY ITSELF, and what a person did since it was asked: that stands over it. */
+	class fzn_ask_aside *m_aside;
+	unsigned m_ring_acts = 0, m_secret_acts = 0;
 	QString chosen_key() const;
 	QPushButton *m_unlink;
 	QStringList m_row_keys; /* hex, 64 */

@@ -114,6 +114,17 @@ static void ring_mark(void *ctx, const fzn_rpc_ring_t *r)
 			g->rows[i].ring_refused = r->state;
 }
 
+/* WHETHER `says`, a host's `host/beside`, names `peer`. */
+static int beside_names(const char *says, const char *peer)
+{
+	size_t len = strlen(says), at;
+
+	for (at = 0; at + 16 <= len; at += 17)
+		if (!memcmp(says + at, peer, 16))
+			return 1;
+	return 0;
+}
+
 int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, size_t *n)
 {
 	struct gather g;
@@ -182,6 +193,25 @@ int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, si
 				r->holds = (uint32_t)st.count;
 				r->held_until = st.until_s;
 			}
+		}
+	}
+	/* WHO IS ON ONE MACHINE by the word of both: `host/machine` alone is each one's own, and one that is
+	 * stolen may name the laptop's. Asked only of those that share one. */
+	for (i = 0; i < kept; i++) {
+		size_t k;
+
+		for (k = 0; k < kept && (k == i || !rows[i].machine[0] || strcmp(rows[k].machine, rows[i].machine) != 0); k++)
+			;
+		if (k == kept)
+			continue;
+		setting_of(c, rows[i].peer, "host/beside", value, sizeof value);
+		for (k = 0; k < kept && !rows[i].beside; k++) {
+			char theirs[FZN_RPC_ESTATE_TEXT_MAX + 1u];
+
+			if (k == i || strcmp(rows[k].machine, rows[i].machine) != 0 || !beside_names(value, rows[k].peer))
+				continue;
+			setting_of(c, rows[k].peer, "host/beside", theirs, sizeof theirs);
+			rows[i].beside = beside_names(theirs, rows[i].peer);
 		}
 	}
 	(void)fzn_rpc_alarm_list(c, alarm_count, &g);

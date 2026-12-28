@@ -22,12 +22,16 @@
 #include <QComboBox>
 #include <QHash>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QThread>
 #include <QTimer>
+#include <QVBoxLayout>
+#include <atomic>
 
 #include <new>
 #include <stdio.h>
@@ -89,6 +93,10 @@ static QString loc_said;
 #define TABLET_M "2222222222222222"
 #define LAPTOP_M "3333333333333333"
 #define SERVER_M "4444444444444444"
+/* THE LAPTOP CALLING ITSELF THE PHONE'S MACHINE, whose own programs do not say that of it (sec
+ * 2194); and a node that takes its time, with how often it was asked meanwhile. */
+static int laptop_claims;
+static std::atomic<int> slow_ms, slow_asks;
 static int devices_on, phone_away, phone_lost, phone_placed = 1, keep_refused, own_asks, own_ask_refused;
 static const char *ring_state = "asking,0,-,-,-,0";
 static char told_device[200];
@@ -113,6 +121,16 @@ static size_t devices(const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 5 0 " PHONE ",-,paired,9,phone " PHONE_APP ",-,paired,9,- " TABLET ",-,paired,9,tablet " LAPTOP
 		                        ",-,paired,9,laptop " SERVER ",-,paired,9,-\n");
+	if (!strcmp(line, "get setting host=" PHONE " host/beside"))
+		return (size_t)snprintf(reply, cap, "ok host dd02000000000000\n");
+	if (!strcmp(line, "get setting host=" PHONE_APP " host/beside"))
+		return (size_t)snprintf(reply, cap, "ok host dd01000000000000\n");
+	if (!strcmp(line, "get setting host=" LAPTOP " host/beside"))
+		return (size_t)snprintf(reply, cap, laptop_claims ? "ok host dd01000000000000 dd02000000000000\n" : "ok absent\n");
+	if (!strcmp(line, "list machine") && laptop_claims)
+		return (size_t)snprintf(reply, cap,
+		                        "ok 6 0000000000000000," ME " " PHONE_M "," PHONE " " PHONE_M "," PHONE_APP " " TABLET_M "," TABLET
+		                        " " PHONE_M "," LAPTOP " " SERVER_M "," SERVER "\n");
 	if (!strcmp(line, "list machine"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 6 0000000000000000," ME " " PHONE_M "," PHONE " " PHONE_M "," PHONE_APP " " TABLET_M "," TABLET
@@ -139,6 +157,10 @@ static size_t devices(const char *line, char *reply, size_t cap)
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	if (slow_ms) {
+		slow_asks++;
+		QThread::msleep((unsigned long)slow_ms);
+	}
 	if (silent)
 		return 0;
 	if (!strcmp(line, "list sibling 0") || !strcmp(line, "list machine") || !strcmp(line, "list lost 0") || !strcmp(line, "list ring 0")
@@ -160,6 +182,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		own_asks++;
 		return (size_t)snprintf(reply, cap, own_ask_refused ? "error too many are asked for already\n" : "ok\n");
 	}
+	if (devices_on && laptop_claims && !strcmp(line, "list location 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 dd01000000000000,3,0,59.1000000,18.0600000,1700000000,-,-,8,8,-,0,- "
+		                                    "dd04000000000000,1,0,59.9900000,18.0600000,1700003590,-,-,20,20,-,0,-\n");
 	if (devices_on && !strcmp(line, "list location 0"))
 		return (size_t)snprintf(reply, cap,
 		                        phone_placed ? "ok 4 0 aaaa000000000000,9,0,59.3300000,18.0600000,1700003590,-,-,5,5,-,0,- "
@@ -890,7 +915,7 @@ int main(int argc, char **argv)
 			for (QPushButton *b : gone->findChildren<QPushButton *>())
 				if (b->text() == "More...")
 					its_more = b;
-			if (how)
+			if (how) {
 				fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
 					for (QAction *a : menu->actions())
 						if (how == 2 && a->text() == "Lost or stolen...")
@@ -899,8 +924,9 @@ int main(int argc, char **argv)
 					close();
 					return any;
 				});
-			else
+			} else {
 				QTimer::singleShot(100, [&]() { close(); });
+			}
 			told_device[0] = '\0';
 			if (its_more)
 				its_more->click();
@@ -908,6 +934,165 @@ int main(int argc, char **argv)
 			CHECK(its_more && !left && !told_device[0], "the view closed under its menu, and something was done");
 			close();
 			::operator delete(room);
+		}
+
+		/* ONE THAT CALLS ITSELF THE PHONE'S MACHINE: its place is no place of the phone's, and marked as
+		 * lost it is marked alone. */
+		{
+			laptop_claims = 1;
+			fzn_location_view c(node, nullptr);
+			c.set_now(NOW);
+			CHECK(c.refresh() && settle(c), "fixture: the devices");
+			const QStringList are = c.devices();
+			CHECK(are.filter("phone | 59.10000").size() == 1 && are.filter("laptop, dd040000 | 59.99000").size() == 1 && are.size() == 4,
+			      qPrintable("where the laptop is was shown as where the phone is: " + are.join(" / ")));
+			c.show_device(LAPTOP);
+			fzn_menu_set_exec([&](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					if (a->text() == "Lost or stolen..." || a->text() == "Lost just now: keep what it did")
+						return a;
+				return nullptr;
+			});
+			told_device[0] = '\0';
+			for (QPushButton *b : c.findChildren<QPushButton *>())
+				if (b->text() == "More...")
+					b->click();
+			settle(c);
+			fzn_menu_set_exec(nullptr);
+			CHECK(!strncmp(told_device, "add lost machine " LAPTOP, 17 + 64),
+			      qPrintable(QString("marked as lost, another was marked: %1").arg(told_device)));
+			phone_lost = 0;
+			laptop_claims = 0;
+		}
+
+		/* A NODE THAT TAKES ITS TIME: what the devices answered is read by itself, and the window moves
+		 * meanwhile. */
+		{
+			fzn_location_view s(node, nullptr);
+			QTimer beat;
+			QElapsedTimer since, waited;
+			qint64 longest = 0;
+
+			s.set_now(NOW);
+			CHECK(s.refresh() && settle(s) && s.ask_devices(), "fixture: asked where they are");
+			s.ask_from_threads(true);
+			slow_asks = 0;
+			slow_ms = 1500;
+			beat.setInterval(5);
+			QObject::connect(&beat, &QTimer::timeout, [&]() {
+				longest = qMax(longest, since.elapsed());
+				since.restart();
+			});
+			since.start();
+			waited.start();
+			beat.start();
+			while ((!slow_asks || s.devices_busy()) && waited.elapsed() < 30000)
+				app.processEvents(QEventLoop::AllEvents, 20);
+			slow_ms = 0;
+			printf("location: a node that takes 1500 ms an answer, asked %d times: the window stood still for %lld ms at most\n",
+			       slow_asks.load(), (long long)longest);
+			CHECK(slow_asks && longest < 1200, "the window stood still while it was read where the devices are");
+		}
+
+		/* THE NODE SAYS NOTHING for two hours: what stands is two hours older. */
+		{
+			fzn_location_view o(node, nullptr);
+			o.set_now(NOW);
+			CHECK(o.refresh() && settle(o) && o.rows().value(0).contains("1 min ago") && o.devices().value(0).contains("3 min ago"),
+			      "fixture: what was read");
+			silent = 1;
+			o.set_now(NOW + 7200u);
+			(void)o.refresh();
+			settle(o);
+			CHECK(o.rows().value(0).contains("| 2 h ago |") && o.devices().value(0).contains("| 2 h ago |") && o.own().contains("taken 2 h ago"),
+			      qPrintable("with the node silent, what is old is said to be new: " + o.rows().value(0) + " / " + o.devices().value(0) + " / " + o.own()));
+			silent = 0;
+			CHECK(o.refresh() && settle(o), "fixture: the node again");
+		}
+
+		/* AT A PHONE'S WIDTH, the devices or the people, a button for each; else both. */
+		{
+			fzn_location_view p(node, nullptr);
+			QPushButton *people = nullptr, *own = nullptr;
+
+			p.set_now(NOW);
+			p.resize(360, 640);
+			p.show();
+			CHECK(p.refresh() && settle(p), "fixture: the devices");
+			app.processEvents();
+			for (QPushButton *b : p.findChildren<QPushButton *>()) {
+				if (b->text() == "People")
+					people = b;
+				if (b->text() == "Your devices")
+					own = b;
+			}
+			CHECK(people && own && !people->isHidden() && people->parentWidget()->isVisible() && p.shows_devices() && own->isChecked(),
+			      "at a phone's width there is no choice of the two, or the devices whose place is known are not first");
+			const int with_devices = p.sizeHint().height();
+			fzn_test_shot(&p, "location_view-phone-devices");
+			p.resize(360, 640);
+			if (people)
+				people->click();
+			app.processEvents();
+			const int with_people = p.sizeHint().height();
+			CHECK(!p.shows_devices() && people && people->isChecked(), "the people do not take the devices' place");
+			fzn_test_shot(&p, "location_view-phone-people");
+			(void)p.refresh();
+			settle(p);
+			CHECK(!p.shows_devices(), "read again, the choice is undone");
+			p.show_device(TABLET);
+			settle(p);
+			CHECK(p.shows_devices(), "a device asked for from its row elsewhere is out of sight");
+			p.resize(1000, 700);
+			app.processEvents();
+			(void)p.refresh();
+			settle(p);
+			app.processEvents();
+			const int both = p.sizeHint().height();
+			CHECK(p.shows_devices() && people && !people->parentWidget()->isVisible(), "with room for both, one is hidden");
+			{
+				/* AS HIGH AS IT ASKS TO BE AT LEAST, nothing of it is under another. */
+				QTableWidget *devices_table = nullptr;
+				QPushButton *ring_it = nullptr;
+
+				for (QTableWidget *t : p.findChildren<QTableWidget *>())
+					if (t->accessibleName().contains("devices", Qt::CaseInsensitive))
+						devices_table = t;
+				for (QPushButton *b : p.findChildren<QPushButton *>())
+					if (b->text() == "Make it ring" && b->isVisible())
+						ring_it = b;
+				for (const int high : { 700, 585 }) {
+					p.resize(900, high);
+					app.processEvents();
+					printf("location: asked to be %d high, it is %d, its least %d\n", high, p.height(), p.minimumSizeHint().height());
+					CHECK(devices_table && ring_it && ring_it->mapTo(&p, QPoint(0, 0)).y() >= devices_table->mapTo(&p, QPoint(0, devices_table->height())).y(),
+					      "what can be done with a device lies over its list");
+				}
+				p.resize(1000, 700);
+				app.processEvents();
+			}
+			printf("location: at 360 px it is %d high with the devices and %d with the people; at 1000 px, both, %d\n", with_devices, with_people, both);
+			fzn_test_shot(&p, "location_view-desktop-devices");
+		}
+
+		/* SOMEBODY TYPING ON ANOTHER PAGE when a device asked for is read keeps the keys. */
+		{
+			QWidget desk;
+			auto *line = new QLineEdit(&desk);
+			auto *there = new fzn_location_view(node, nullptr, &desk);
+			auto *col = new QVBoxLayout(&desk);
+
+			col->addWidget(line);
+			col->addWidget(there);
+			there->set_now(NOW);
+			desk.show();
+			desk.activateWindow();
+			for (int i = 0; i < 100 && QApplication::activeWindow() != &desk; i++)
+				app.processEvents(QEventLoop::AllEvents, 20);
+			there->show_device(LAPTOP_M);
+			line->setFocus();
+			settle(*there);
+			CHECK(QApplication::focusWidget() == line && there->chosen_device() == LAPTOP_M, "the devices read, the keys were taken from who typed");
 		}
 
 		/* ASKED EVERY FIVE MINUTES, where this person turns it on: off by default and said why. */

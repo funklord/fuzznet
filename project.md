@@ -110379,7 +110379,11 @@ turns through the default output; or the host's, by `on_sound`. The button ends 
 also where the node refuses or is gone, and says so. **Somebody typing as it begins ends nothing**: it takes
 the focus, so that no word goes unseen into the page under it, and takes no key until two seconds went by
 without one; then a space or Enter ends it, and the focus goes back where it was. A space did end it, and
-the one that asked was told that somebody had, and was refused.
+the one that asked was told that somebody had, and was refused. Tab goes round its own buttons and never to
+the page under it, and Enter presses the one that has the focus. At twice the letters the words that say what
+a press does were cut off: the room about the buttons goes first, and what is still too high for a phone,
+words alone where it stands upright, scrolls. One that asks after a stop the node did not take is heard, and
+nothing is said to it of the first.
 
 **What a program on Android has to do**, since a phone on silent is Android's matter and not Qt's:
 
@@ -110417,7 +110421,9 @@ device. Sabotage, each caught: `ring-asked-again-rings-anew`, `ring-never-ends-b
 `gui-ring-here-page-over-it`, `gui-ring-here-says-once`, `gui-ring-here-says-it-sounds`,
 `gui-ring-here-refused-sounds-on`, `gui-ring-here-node-gone`, `gui-ring-here-of-others`,
 `gui-estate-rings-itself`, `gui-estate-ring-not-read-again`, `gui-estate-ring-place-unsaid`,
-`gui-ring-here-ended-by-typing`, `gui-ring-here-focus-kept`.
+`gui-ring-here-ended-by-typing`, `gui-ring-here-focus-kept`, `gui-ring-here-tab-leaves`,
+`gui-ring-here-enter-of-another`, `gui-ring-here-second-silent`, `gui-ring-here-cut-at-twice`,
+`gui-estate-ring-grey-unsaid`.
 
 **Left:** a device reached only through a relay was not tried. `gui/hosts_view`, the other list of
 one's devices, does not offer it. On Android nothing shows it until its program does the above.
@@ -110600,7 +110606,17 @@ show, and for a phone that is off it had nothing ever.
   leaves nothing chosen, said, and is chosen again when it is back: the first of the list was, unsaid, and
   "Lost or stolen" marked the laptop. A menu does nothing once another is chosen under it, here and in the
   estate's list, says so, and does what its words said: "Stop it ringing" started a ring where the ring had
-  ended meanwhile.
+  ended meanwhile. In the list of hosts what is done is done by the key of the row: put in charge, and the
+  address set, was the first that bore the name.
+- **What a view reads by itself it reads off the window's thread** (`gui/ask_aside.h`): how a device rings,
+  each second and a half; how far a secret is, each two seconds; and what the devices answered to being asked
+  where they are. A node that took a second an answer held the window for as long, again and again. What a
+  person did since is not undone by an answer from before it.
+- **On a phone, the devices or the people**, a button for each; the devices first where the place of one is
+  known. Both under one another made the page half as high again as it had been.
+- **The node silent, what stands is dated anew**: "3 min ago" stood for hours beside the words that the node
+  does not answer.
+- **Read, it takes the keys only from its own page**, and not from who has gone on to write on another.
 
 The estate's row whose position is held offers *Show on a map*, which opens the host program's own map
 at the device (`fzn_estate_tree::on_map`, `fzn_location_view::show_device`) or, with none, the system's.
@@ -110617,7 +110633,10 @@ map**: it reads as a fault.
 **Measured** (three daemons on one machine, the NAS, following each 3 s where it is 5 minutes): the
 position let kept from another device came by the ask; the next two came unasked; the one that keeps
 none any more was not asked, and the one marked lost not at all. The view is 320 px wide with four
-devices in it, and at font scale 1.5 within 412.
+devices in it, and at font scale 1.5 within 412. At 360 px the page is 607 px high with the devices and
+650 with the people, where it was 958 with both and 621 before there were devices. With a node that takes
+1500 ms an answer the window stood still for 12 ms at the most while a ring was read, and for 8 while the
+devices were.
 
 **Tests:** `location_view_test` (the devices in their order and words; the newest of two programs'; no
 asking unseen, nor twice in half a minute; the ring, the keeping, the marking and the finding; 320 px
@@ -110632,14 +110651,18 @@ a to e. Sabotage, each caught: `follow-own-without-asking`, `follow-own-asks-eve
 `gui-estate-place-not-newest`, `gui-estate-place-own-map`, `gui-hosts-ring-not-read`,
 `gui-hosts-ring-of-this`, `gui-devices-gone-first-chosen`, `gui-devices-menu-of-another`,
 `gui-devices-closed-under-question`, `gui-estate-stop-starts`,
-`gui-estate-menu-of-another`, `gui-estate-lost-of-another`.
+`gui-estate-menu-of-another`, `gui-estate-lost-of-another`, `gui-hosts-admin-by-name`,
+`gui-hosts-address-by-name`, `gui-hosts-ring-read-before`, `gui-aside-on-the-window`,
+`gui-devices-silent-is-new`, `gui-devices-both-on-a-phone`, `gui-devices-take-the-keys`.
 
 **Left, the holder's:** whether a device marked lost is still to be asked where it is, as it is still
 made to ring. Marking it lost ends that today, at the moment it is wanted most; asking it on tells
 whoever holds it that it is asked, and which of the estate's addresses asks. And whether a device
 says on its own screen that its position-keeping was turned on from another. **Left besides:** the
 picture of a map itself, which opens outside the program (sec 1197). A program that compiles
-`gui/location_view.cpp` itself compiles `gui/estate_tree.cpp` with it from here.
+`gui/location_view.cpp` itself compiles `gui/estate_tree.cpp` with it from here. What a person presses in
+`gui/hosts_view`, and the whole of the map as it is opened or refreshed by hand, still wait for the node on
+the window's thread, as does the ringing page, which asks each second while it is shown.
 
 ## 2194. Ended by hand, it rings for the same one no more for a while, 2026-12-28 {#ring-refused}
 
@@ -110987,6 +111010,8 @@ introduction** (sec 623) has no way for an ask outside the turn, and waits for i
 `ring-1970-for-its-day`, `ring-1970-never-judged`, `ring-let-each-time`, `ring-held-older-taken`, `ring-held-any-number`,
 `ring-insist-ends-refused`, `ring-let-unheard`, `ring-let-from-before`, `ring-machine-by-own-word`,
 `ring-held-by-one-program`.
+`ring-held-by-one-program`, `estate-beside-one-says-so`, `gui-devices-by-own-word`,
+`gui-estate-insist-as-before`, `gui-estate-insist-when-found`.
 **Left:** that it all goes by the clock that runs in suspend has no test: none here sets a machine's
 clock or suspends it. Nor has whose address counts as this machine's: the hosts of a test are all on
 one, and one is taken for another's by its key (`FZN_TUNE_ELSEWHERE`). A machine whose programs

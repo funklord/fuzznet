@@ -169,6 +169,13 @@ public:
 	QStringList devices() const;
 	QString device_said() const;
 	bool devices_busy() const;
+	/* WHAT IS READ AGAIN BY ITSELF is read off the window's thread; the program's ask is called on
+	 * the window's all the same, unless it says that others may call it (gui/ask_aside.h). */
+	void ask_from_threads(bool safe);
+	/* AT A PHONE'S WIDTH one of the two is shown, the devices or the people, with a button for
+	 * each above: whether it is the devices. */
+	void show_part(bool the_devices);
+	bool shows_devices() const;
 	QStringList device_actions() const;
 
 	/* WHAT IS ON SCREEN: this host's line, each row as its cells joined by
@@ -197,6 +204,10 @@ private:
 	QHash<QString, fix> m_fixes;
 	fix m_mine;
 	bool m_have_mine;
+	/* THIS HOST'S LINE about the words that say how old its position is, and whether the node
+	 * answered the last time it was asked. */
+	QString m_own_before, m_own_after;
+	bool m_silent = false;
 	/* When each contact was last asked, for "too soon" (FZN_LOCATION_VIEW_ASK_GAP_S). */
 	QHash<QString, uint32_t> m_asked;
 	uint32_t now() const;
@@ -241,14 +252,21 @@ private:
 	struct device {
 		QString machine, name;
 		QStringList peers;
-		bool lost = false, placed = false;
+		bool lost = false, placed = false, apart = false; /* apart: of a machine by its own word alone */
 		int keeps = -1;
 		fix at{};
 		bool coarse = false;
 	};
 	class fzn_estate_tree *m_estate;
+	class fzn_ask_aside *m_aside;
 	QWidget *m_device_part;
-	QLabel *m_people_head, *m_device_said, *m_follow_note;
+	/* WHICH OF THE TWO a phone shows, and what is the people's. */
+	QWidget *m_which;
+	QPushButton *m_which_devices, *m_which_people;
+	QList<QWidget *> m_of_people;
+	int m_part = -1; /* 1 the devices, 0 the people, -1 not settled yet */
+	void lay_parts();
+	QLabel *m_people_head, *m_device_head, *m_device_said, *m_follow_note;
 	QTableWidget *m_device_table;
 	class qtkit_refill *m_device_refill = nullptr;
 	QPushButton *m_device_map, *m_device_ring, *m_device_more;
@@ -265,6 +283,10 @@ private:
 	void make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx);
 	void fill_devices();
 	void fit_devices();
+	void date_again();
+	QString newest_words() const;
+	void put_own_fixes(const struct fzn_rpc_location_own *devices, size_t n);
+	void read_devices();
 	void read_follow_own();
 	bool narrow_now() const;
 	void choose_device(const QString &machine, bool by_hand);
