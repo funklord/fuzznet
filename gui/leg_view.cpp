@@ -1,7 +1,6 @@
 /* This host's legs, as a widget: leg_view.h, sec 1210. */
 #include "leg_view.h"
 #include <qtkit/qtkit_announce.h>
-#include "compact.h"
 #include "plain_label.h"
 #include "phone_layout.h"
 #include "size_words.h"
@@ -48,7 +47,6 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
-	fzn_compact_rows(m_table);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setAccessibleName(tr("This host's legs"));

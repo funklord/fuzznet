@@ -1,13 +1,13 @@
 /* Joining this device to its person's other hosts, as a widget: gui/pair_view.h, sec 2004. */
 #include "pair_view.h"
 #include "answer_near.h"
-#include "enter_key.h"
 #include "plain_label.h"
 
 #include "camera_feed.h"
 #include "qr_frame.h"
 #include "rpc_ask.h"
 
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_activity.h>
 
 #include <QByteArray>
@@ -118,7 +118,7 @@ fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	/* A CODE, not words: a phone's keyboard neither guesses nor capitalises
 	 * it (netcfgd's pairing page). */
 	m_code->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase | Qt::ImhPreferLatin);
-	fzn_enter_key(m_code, Qt::EnterKeyGo);
+	qtkit_enter_key(m_code, Qt::EnterKeyGo);
 	m_join = new QPushButton(tr("Join"), this);
 	m_join->setAccessibleName(tr("Join with that code"));
 	m_scan_camera = new QPushButton(tr("Scan with the camera"), this);

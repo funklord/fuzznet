@@ -3,11 +3,11 @@
 #include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
-#include "enter_key.h"
 #include "answer_near.h"
 #include "combo.h"
 #include "plain_label.h"
 #include "phone_layout.h"
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 #include <qtkit/qtkit_refill.h>
@@ -88,7 +88,6 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 	t->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	t->verticalHeader()->hide();
-	fzn_compact_rows(t);
 	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
 	 * "b0b000000..." at its default width with the row's room free
 	 * (sec 1705's pass); the last takes the rest. */
@@ -226,7 +225,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			m_card_row->hide();
 		}
 	});
-	fzn_enter_key(m_card, Qt::EnterKeySend);
+	qtkit_enter_key(m_card, Qt::EnterKeySend);
 	connect(m_card, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
 	connect(cancel_card, &QPushButton::clicked, [this]() {
 		stop_camera();
@@ -340,7 +339,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* THE NAME TYPED (sec 1553): Approve follows it, and Enter does what
 	 * the choice offers -- approves a request, renames a contact. */
 	connect(m_name, &QLineEdit::textChanged, [this](const QString &) { approve_state(); });
-	fzn_enter_key(m_name, Qt::EnterKeyDone);
+	qtkit_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name, &QLineEdit::returnPressed, [this]() {
 		const int request = m_requests->currentRow();
 		if (request >= 0 && request < m_keys->request.size())

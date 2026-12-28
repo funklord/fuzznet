@@ -92,7 +92,6 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
-	fzn_compact_rows(m_table);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);

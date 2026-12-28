@@ -286,7 +286,6 @@ static void table_ways(QTableView *t, const QString &name)
 {
 	t->horizontalHeader()->setStretchLastSection(true);
 	t->verticalHeader()->hide();
-	fzn_compact_rows(t);
 	t->setSelectionBehavior(QAbstractItemView::SelectRows);
 	t->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	t->setAccessibleName(name);

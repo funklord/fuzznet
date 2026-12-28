@@ -1,11 +1,11 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "keep_place.h"
 #include "count_words.h"
-#include "enter_key.h"
 #include "file_steps.h"
 #include "draft_keeper.h"
 #include "long_work.h"
@@ -1292,7 +1292,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			}
 		};
 		connect(m_folder_create, &QPushButton::clicked, this, create);
-		fzn_enter_key(m_folder_name, Qt::EnterKeyDone);
+		qtkit_enter_key(m_folder_name, Qt::EnterKeyDone);
 		connect(m_folder_name, &QLineEdit::returnPressed, this, create);
 		connect(cancel, &QPushButton::clicked, this, [this]() {
 			m_folder_name->clear();

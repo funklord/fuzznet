@@ -14,11 +14,12 @@
 #ifndef FZN_GUI_NAME_LIST_H
 #define FZN_GUI_NAME_LIST_H
 
-#include "line_box.h"
 
 extern "C" {
 #include "../local/rpc.h"
 }
+
+#include <qtkit/qtkit_field.h>
 
 #include <QByteArray>
 #include <QKeyEvent>
@@ -37,7 +38,7 @@ extern "C" {
 
 class fzn_name_list : public QListWidget {
       public:
-	fzn_name_list(QWidget *parent, fzn_line_box *box) : QListWidget(parent), m_box(box)
+	fzn_name_list(QWidget *parent, qtkit_line_box *box) : QListWidget(parent), m_box(box)
 	{
 		setAccessibleName(QObject::tr("Members to name"));
 		setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -206,7 +207,7 @@ class fzn_name_list : public QListWidget {
 		return QString::fromLatin1(QByteArray((const char *)p.key, 4).toHex());
 	}
 
-	fzn_line_box *m_box;
+	qtkit_line_box *m_box;
 	std::function<const QVector<fzn_rpc_person_t> &()> m_people;
 	QList<QByteArray> m_chosen;
 	int m_least = 0, m_passed = -1;

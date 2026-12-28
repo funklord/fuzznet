@@ -4,10 +4,10 @@
 #include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
-#include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include "menu_exec.h"
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
 #include <qtkit/qtkit_contrast.h>
@@ -375,7 +375,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	m_named->setPlaceholderText(tr("Find a name"));
 	m_named->setAccessibleName(tr("Find a conversation by name"));
 	m_named->setClearButtonEnabled(true);
-	fzn_enter_key(m_named, Qt::EnterKeyGo);
+	qtkit_enter_key(m_named, Qt::EnterKeyGo);
 	m_named->hide();
 	connect(m_named, &QLineEdit::textChanged, [this](const QString &) {
 		lay_out();
@@ -403,7 +403,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 			m_group_row->hide();
 		}
 	});
-	fzn_enter_key(m_group_name, Qt::EnterKeyDone);
+	qtkit_enter_key(m_group_name, Qt::EnterKeyDone);
 	connect(m_group_name, &QLineEdit::returnPressed, [this]() { m_make_group->click(); });
 	connect(cancel_group, &QPushButton::clicked, [this]() {
 		m_group_name->clear();

@@ -4533,8 +4533,8 @@ SABOTAGES = [
 	),
 	(
 		"enter-key-moves-on",
-		"gui/enter_key.h",
-		"\t\tquery->setValue(Qt::ImEnterKeyType, QVariant::fromValue(m_key));\n",
+		"gui/conversation_view.cpp",
+		"\tqtkit_enter_key(m_text, Qt::EnterKeySend);\n",
 		"",
 		"a phone's Enter goes to the next button and sends nothing -- sec 1762",
 	),
@@ -5518,9 +5518,9 @@ SABOTAGES = [
 	),
 	(
 		"line-box-return-is-a-line",
-		"gui/line_box.h",
-		"\t\t    && !(event->modifiers() & Qt::ShiftModifier)) {\n",
-		"\t\t    && (event->modifiers() & Qt::ShiftModifier)) {\n",
+		"gui/conversation_view.cpp",
+		"\tconnect(m_text, &qtkit_line_box::sent, this, [this]() { send(); });\n",
+		"",
 		"Return writes a new line and sends nothing -- sec 1775",
 	),
 	(
@@ -13947,13 +13947,6 @@ SABOTAGES = [
 		"every line a view may answer on is a gap in its page until it does; check_view_test reach_view_test -- sec 1876",
 	),
 	(
-		"compact-rows-as-qt-has-them",
-		"gui/compact.h",
-		"\tif (!fzn_finger())\n\t\trows->setDefaultSectionSize",
-		"\tif (fzn_finger())\n\t\trows->setDefaultSectionSize",
-		"a table shows half the rows it has room for; alarms_view_test -- sec 1876",
-	),
-	(
 		"texts-offered-every-round",
 		"node/notes.c",
 		"\t\tif (!fzn_notes_ref_of(&view->nodes[i], &ref) || whole_there(x->whole, ref.root))\n",
@@ -21097,13 +21090,6 @@ SABOTAGES = [
 		"a client exporting a folder stops after its first page -- sec 1657",
 	),
 	(
-		"tasks-box-target-drawn-only",
-		'gui/tasks_view.cpp',
-		"\tm_list->viewport()->installEventFilter(this);",
-		"\t(void)0;",
-		"a finger at the edge of a task's small check box opens the row instead of ticking it -- sec 1658",
-	),
-	(
 		"revision-never-replaces",
 		'notes/import.c',
 		"\t\tif (before == 2) {",
@@ -26809,7 +26795,7 @@ SABOTAGES = [
 	(
 		"state-sorted-as-words",
 		"gui/estate_tree.cpp",
-		"\t\tit->setData(column, FZN_ESTATE_SORT_ROLE, st);\n",
+		"\t\tit->setData(column, qtkit_sorted_item::k_value, st);\n",
 		"",
 		"a program's state column sorts by its words, so OK comes above Critical -- sec 1992",
 	),
@@ -39769,13 +39755,6 @@ SABOTAGES = [
 		'\tif (!m_press_dragged && (at - m_hold_at).manhattanLength() <= QApplication::startDragDistance()) {\n',
 		'\tif (true) {\n',
 		'a press let go away from where it began is a scroll, not a choice; conversation_view_test -- sec 2015',
-	),
-	(
-		'recording-hint-not-drawn',
-		'gui/line_box.h',
-		'\t\tQPlainTextEdit::setPlaceholderText(hint);\n\t\tviewport()->update();\n',
-		'\t\tQPlainTextEdit::setPlaceholderText(hint);\n',
-		'"Recording, 0:01" is drawn as the seconds go; conversation_view_test -- sec 2015',
 	),
 	(
 		'host-played-tap-plays-nothing',

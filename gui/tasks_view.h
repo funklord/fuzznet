@@ -32,10 +32,6 @@ class QListWidget;
 class QPushButton;
 struct fzn_gui_rpc;
 
-/* A FINGER'S TARGET, in logical pixels: Android's 48 dp, which Qt's logical
- * pixel is on a phone (FZN_NOTICE_LINE_TOUCH_PX). */
-#define FZN_TASKS_BOX_PX 48
-
 class fzn_tasks_view : public QWidget {
 public:
 	fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
@@ -58,12 +54,6 @@ public:
 	QStringList rows() const;
 	QString status() const;
 
-protected:
-	/* THE BOX's FINGER TARGET, sec 1658: a press and release in a row's
-	 * first FZN_TASKS_BOX_PX ticks its box, though the box Qt draws is
-	 * smaller. */
-	bool eventFilter(QObject *watched, QEvent *event) override;
-
 private:
 	struct fzn_gui_rpc *m_rpc;
 	std::function<void(const QString &)> m_open;
@@ -77,8 +67,6 @@ private:
 	int m_ticked_row = -1;
 	qint64 m_ticked_at = 0;
 	bool m_filling = false;
-	/* The row a press in the box's target began on, -1 for none. */
-	int m_box_press = -1;
 	/* THE TASK THIS VIEW LAST MARKED, sec 2025: gone from the list after
 	 * it, the next takes its place; gone otherwise, nothing is chosen. */
 	QString m_marked_id;

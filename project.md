@@ -88411,7 +88411,7 @@ Two faults fuzzypickles saw on the emulator (inbox 20261210T2343Z).
 
 **The keyboard's Enter moved to the Sticker button and sent nothing.** Android's
 keyboard asks the field what its Enter is, and Qt answers "next" wherever another
-widget of the window is below it. `gui/enter_key.h` has a field say what its
+widget of the window is below it. `qtkit_enter_key` (`gui/enter_key.h` until sec 2187) has a field say what its
 Return does, for every field here whose Return does something: Send, Search or
 Done.
 
@@ -88729,7 +88729,7 @@ between them.
 Status:  settled 2026-12-11
 Decides: long-messages
 
-- **The box takes several lines** (`gui/line_box.h`), grows to five and then scrolls.
+- **The box takes several lines** (`qtkit_line_box`), grows to five and then scrolls.
   Return sends and Shift+Return is a new line; a phone's Enter is its Send, as before.
 - **A message past one line's 512 bytes goes as several**, up to forty, cut between two
   paragraphs, else two sentences, else two words, and never inside a letter
@@ -93782,13 +93782,13 @@ with a test of their own, as a window 900 by 680 under a mouse, 65 faults of fou
 | | was | is |
 |---|---|---|
 | a label with nothing to say yet | a line of the page, 17 px and more | no height (`fzn_label`) |
-| a table's row | Qt's 30 px | what its text needs, 19 to 22 (`fzn_compact_rows`) |
+| a table's row | Qt's 30 px | what its text needs, 19 to 22 (the style's since sec 2187) |
 | a button alone in its row | as wide as the window | as wide as its words |
-| a finger's sizes, 48 px | wherever the window was narrow | where there is a finger (`fzn_finger`) |
+| a finger's sizes, 48 px | wherever the window was narrow | where there is a finger (`qtkit_finger`) |
 | a box that only holds others | the page's margin again, at each depth | none (`fzn_no_margins`) |
 
 - **`gui/compact.h`**, header alone. What is a finger is asked of the devices there are, or
-  Android; `fzn_finger_pin` for a program that knows better, and for a test. *Narrow is a
+  Android; `qtkit_set_finger` for a program that knows better, and for a test. *Narrow is a
   layout and not a finger*: the conversation's 48 px buttons and the calendar's tall days went
   by the width, and a person may choose the narrow one with a mouse in hand.
 - **The margins round a page and between what is on it stay the program's**, by its style.
@@ -110182,3 +110182,47 @@ entries that name this section, 49.
   `FZN_XCB_ON` and xcb's headers it also sees a lock that tells nobody, and whether a window has
   holes; nothing more is linked.
 - The pointer is in the picture only where Qt's capture draws it.
+
+## 2187. The new qtkit, and which copies of ours went, 2026-12-28 {#qtkit-copies-gone}
+
+Status:  settled 2026-12-28
+Decides: qtkit-copies-gone
+
+**Why.** qtkit took in what several of our files did. Two copies of a mend drift, and a view shown in another
+program brought ours beside that program's own.
+
+**What.** `qtkit` at 2a4da9a. Our sources of it, named by hand in the `Makefile`, stay the fifteen they were: the
+new ones (`qtkit_opened`, `qtkit_full_screen`, `qtkit_fit`) are reached from nothing a view calls. Gone, each
+read against qtkit's first:
+
+- `gui/enter_key.h`: `qtkit_enter_key`, the same line for line.
+- `gui/line_box.h`: `qtkit_line_box`. Better there: past the most it takes nothing, where ours cut the end off
+  what stood there before, and Undo works after it. It has signals, `edited` and `sent`.
+- a finger or not, and a table's rows as tall as their text (`gui/compact.h`): `qtkit_finger` and
+  `qtkit_style`, which fuzzypickles and diskcfgd install. What is left there is a box with no margins.
+- a task's box a finger wide to press (sec 1658): the style's, for every list with boxes, where the controls are at
+  a finger's size. Under a mouse the box is now as large as it is drawn; ours took 48 pixels there too.
+- a calendar's parts named: `qtkit_name_calendars`. Ours also named the buttons of Qt's bar, "not shown"; the
+  bar is hidden for good (sec 1680), so nobody hears them, and the tests pass over it.
+- the estate tree's row that sorts by its state: `qtkit_sorted_item`. A machine with no state is last whichever way it
+  is sorted; ours had it first in one.
+
+**Kept:**
+
+- `fzn_keep_place` is qtkit's with two things it does not do: it says which row is chosen after a refill,
+  and lets a choice go in a table filled in place, where another row has come to that number.
+- **Names said to a screen reader beside a field's grey words** stay written out, also the dozen that are the same
+  words. qtkit names a field only by those, and most of ours say more ("The backup's passphrase", not
+  "Passphrase"). None is a copy of its mend.
+
+**For who shows these views:** a program needs qtkit at 2a4da9a or later beside them, its `qtkit_style` installed
+and `qtkit_start()` called, or a calendar's days are unnamed and tables are Qt's 30 pixels a row. A test
+that says there is a finger says it with `qtkit_set_finger()`; `fzn_finger_pin()` is gone.
+Under `qtkit_set_touch()` a number field has a minus and a plus beside each other, 48 pixels each, where it had
+two small arrows, and is that much wider.
+
+**Looked at** in pictures before and after, at 320, 411 and 1000 px: `notebook_view`'s rows, where a flow row now gives
+all in a line its height. A tick box stands level with the buttons beside it.
+
+**Tests:** the gui suites, now under the style a host has (`gui/test/shot.h`), and `qttycheck`. Sabotage: the entries of
+what went are gone or name the call that is left.

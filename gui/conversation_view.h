@@ -51,7 +51,7 @@ class QListWidgetItem;
 class QTimer;
 
 class QLabel;
-class fzn_line_box;
+class qtkit_line_box;
 class QListWidget;
 class QPushButton;
 class QRect;
@@ -679,7 +679,7 @@ private:
 	void typing_edited();
 	void typing_stop();
 	QListWidget *m_lines;
-	fzn_line_box *m_text;
+	qtkit_line_box *m_text;
 	QPushButton *m_send;
 	QPushButton *m_older;
 	QPushButton *m_send_file;

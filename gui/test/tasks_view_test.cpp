@@ -220,8 +220,9 @@ int main(int argc, char **argv)
 		      "a long title ran past the edge at 300 px");
 	}
 	long_title = 0;
-	/* THE BOX's FINGER TARGET, sec 1658: a tap 40 px in, past the box Qt
-	 * draws but within a finger's 48, ticks it and opens nothing; one
+	/* THE BOX's FINGER TARGET, sec 1658, the style's now (sec 2187): with
+	 * controls at a finger's size a tap 40 px in, past the box Qt draws
+	 * but within a finger's 48, ticks it and opens nothing; one
 	 * further in opens the row and ticks nothing (fuzzypickles,
 	 * 2026-12-04). */
 	CHECK(v.refresh(), "fixture: the list again");
@@ -247,6 +248,9 @@ int main(int argc, char **argv)
 			opens++;
 		});
 		marked[0] = '\0';
+		qtkit_set_finger(1);
+		qtkit_set_touch(true);
+		QApplication::processEvents();
 		CHECK(list && list->item(0) && list->item(0)->checkState() == Qt::Unchecked, "fixture: an open first row");
 		if (list && list->item(0))
 			tap(200);
@@ -257,6 +261,8 @@ int main(int argc, char **argv)
 		CHECK(!strcmp(marked, "set note " ID_A " done") && opens == 1,
 		      "a tap 40 px into a row, within a finger's target for its box, did not tick it alone");
 		v.set_open([&opened](const QString &id) { opened = id; });
+		qtkit_set_touch(false);
+		qtkit_set_finger(-1);
 	}
 	fzn_test_shot(&v, "tasks_view");
 	empty = 1;

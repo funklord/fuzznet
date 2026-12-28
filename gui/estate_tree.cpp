@@ -47,25 +47,6 @@
 #include <thread>
 #include <vector>
 
-/* WHAT A COLUMN SORTS BY where it is not its words: a state's rank (sec 1992). */
-#define FZN_ESTATE_SORT_ROLE (Qt::UserRole + 2)
-
-/* A ROW THAT SORTS A STATE BY ITS RANK and words as words; a row with no state goes last when
- * the worst come first. Qt's sort is stable, so rows alike keep the node's order. */
-class fzn_estate_item : public QTreeWidgetItem {
-public:
-	using QTreeWidgetItem::QTreeWidgetItem;
-	bool operator<(const QTreeWidgetItem &other) const override
-	{
-		const int c = treeWidget() ? treeWidget()->sortColumn() : 0;
-		const QVariant a = data(c, FZN_ESTATE_SORT_ROLE), b = other.data(c, FZN_ESTATE_SORT_ROLE);
-
-		if (a.isValid() || b.isValid())
-			return (a.isValid() ? a.toInt() : -1) < (b.isValid() ? b.toInt() : -1);
-		return QString::localeAwareCompare(text(c), other.text(c)) < 0;
-	}
-};
-
 /* ONE ASKING OFF THE WINDOW'S THREAD (sec 2030): what it was asked as, of which row, and whether
  * the person stopped waiting for it -- then nothing it found is shown. */
 struct fzn_estate_tree::job {
@@ -1148,7 +1129,7 @@ void fzn_estate_tree::rebuild()
 
 		it->setText(column, text.isEmpty() ? word : tr("%1: %2").arg(word, text));
 		it->setForeground(column, QBrush(fzn_readable(ink[st], base)));
-		it->setData(column, FZN_ESTATE_SORT_ROLE, st);
+		it->setData(column, qtkit_sorted_item::k_value, st);
 	};
 	auto own_cells = [&](QTreeWidgetItem *it, const QString &key, const QList<fzn_estate_row> *peers = nullptr) {
 		const auto cells = m_cells.value(key.toLower());
@@ -1193,7 +1174,7 @@ void fzn_estate_tree::rebuild()
 		return n;
 	};
 	if (m_allow_all) {
-		auto *all = new fzn_estate_item(m_tree, QStringList{ tr("All machines") });
+		auto *all = new qtkit_sorted_item(m_tree, QStringList{ tr("All machines") });
 		all->setData(0, Qt::UserRole, QString());
 		all->setData(0, Qt::UserRole + 1, QString());
 	}
@@ -1201,7 +1182,7 @@ void fzn_estate_tree::rebuild()
 		for (const fzn_estate_row &r : m_rows) {
 			if (!m_program.isEmpty() && r.program != m_program)
 				continue;
-			auto *it = new fzn_estate_item(m_tree, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
+			auto *it = new qtkit_sorted_item(m_tree, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
 			                                                    alarms_words(r.alarms, r.worst), machine_key(r),
 			                                                    r.program, r.address });
 			it->setData(0, Qt::UserRole, machine_key(r));
@@ -1233,7 +1214,7 @@ void fzn_estate_tree::rebuild()
 			/* A MACHINE RUNNING NONE OF THE PROGRAM'S PEERS is left out. */
 			if (!any_of_program)
 				continue;
-			auto *top = new fzn_estate_item(m_tree, QStringList{ name.isEmpty() ? tr("no name, %1").arg(m.left(8)) : name,
+			auto *top = new qtkit_sorted_item(m_tree, QStringList{ name.isEmpty() ? tr("no name, %1").arg(m.left(8)) : name,
 			                                                     machine_state(peers), alarms_words(alarms, worst) });
 			top->setData(0, Qt::UserRole, m);
 			top->setData(0, Qt::UserRole + 1, QString());
@@ -1242,7 +1223,7 @@ void fzn_estate_tree::rebuild()
 			for (const fzn_estate_row &r : peers) {
 				if (m_only)
 					break;
-				auto *it = new fzn_estate_item(top, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
+				auto *it = new qtkit_sorted_item(top, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
 				                                                 alarms_words(r.alarms, r.worst) });
 				it->setData(0, Qt::UserRole, m);
 				it->setData(0, Qt::UserRole + 1, r.peer);

@@ -13,6 +13,8 @@
 #include "shot.h"
 #include "font_scale.h"
 
+#include <qtkit/qtkit_style.h>
+
 #include <QApplication>
 #include <QTableView>
 #include <QHeaderView>
@@ -212,6 +214,11 @@ int main(int argc, char **argv)
 		int twice = 0;
 
 		for (QWidget *c : v.findChildren<QWidget *>()) {
+			/* QT's OWN BAR over the month is never shown (sec 1680), so
+			 * nobody is told of its buttons beside the view's own. */
+			if (c->parentWidget()->objectName() == QLatin1String("qt_calendar_navigationbar")
+			    && !c->isVisibleTo(&v))
+				continue;
 			if (qobject_cast<QHeaderView *>(c) || qobject_cast<QAbstractSpinBox *>(c->parentWidget())
 			    || qobject_cast<QAbstractItemView *>(c->parentWidget()))
 				continue;
@@ -233,15 +240,15 @@ int main(int argc, char **argv)
 		auto *month = v.findChild<QCalendarWidget *>();
 		int phone = 0, rows = 0, turned = 0, desk = 0;
 
-		fzn_finger_pin(1);
+		qtkit_set_finger(1);
 		v.show();
 		v.resize(411, 914);
 		QApplication::processEvents();
 		phone = grid ? grid->rowHeight(3) : 0;
 		rows = v.findChild<QListWidget *>()->height();
-		fzn_finger_pin(-1);
+		qtkit_set_finger(-1);
 		fzn_test_shot(&v, "calendar_view_phone");
-		fzn_finger_pin(1);
+		qtkit_set_finger(1);
 		v.resize(411, 914);
 		QApplication::processEvents();
 		v.resize(411, 460);
@@ -254,7 +261,7 @@ int main(int argc, char **argv)
 		CHECK(turned <= 460, "the month would not shrink on a phone turned sideways");
 		CHECK(desk <= month->sizeHint().height() + 2, "the month grew on a desk");
 		/* AND UNDER A MOUSE in a narrow window, sec 1876. */
-		fzn_finger_pin(-1);
+		qtkit_set_finger(-1);
 		v.resize(411, 914);
 		QApplication::processEvents();
 		CHECK(month->height() <= month->sizeHint().height() + 2, "a mouse in a narrow window gets a finger's days");

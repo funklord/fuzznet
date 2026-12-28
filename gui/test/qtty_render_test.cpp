@@ -109,6 +109,8 @@ extern "C" {
 #include "../../record/record.h"
 }
 
+#include <qtkit/qtkit_announce.h>
+
 #include <qtty/grid.h>
 #ifdef FZN_HAVE_QUIRC
 #include <qtty/application.h>
@@ -1038,6 +1040,10 @@ static void test_every_widget_survives_a_terminal(void)
 
 				for (QWidget *c : cases[i].widget->findChildren<QWidget *>()) {
 					QWidget *up = c->parentWidget();
+					/* QT's OWN BAR over a month, which no view shows (sec 1680). */
+					if (up->objectName() == QLatin1String("qt_calendar_navigationbar")
+					    && !c->isVisibleTo(cases[i].widget))
+						continue;
 					if (qobject_cast<QHeaderView *>(c) || qobject_cast<QAbstractSpinBox *>(up)
 					    || qobject_cast<QAbstractItemView *>(up))
 						continue;
@@ -1151,6 +1157,9 @@ int main(int argc, char **argv)
 	signal(SIGALRM, run_over_bound);
 	alarm(RUN_BOUND_S);
 	QApplication app(argc, argv);
+	/* A CALENDAR'S PARTS NAMED, which the views leave to a host's
+	 * qtkit_start() (sec 2187). */
+	qtkit_name_calendars(app);
 
 	memset(root, 0xa7, sizeof(root));
 	fzn_trust_init(&trust);

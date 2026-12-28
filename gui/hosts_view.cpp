@@ -3,13 +3,13 @@
 #include "compact.h"
 #include "count_words.h"
 #include "size_words.h"
-#include "enter_key.h"
 #include "answer_near.h"
 #include "apart_view.h"
 #include "clients_view.h"
 #include "plain_label.h"
 #include "power_view.h"
 #include "phone_layout.h"
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
 #include "qr_view.h"
@@ -54,7 +54,6 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	/* NO ROW NUMBERS, which say nothing and take a phone's room (sec 1705). */
 	m_table->verticalHeader()->hide();
-	fzn_compact_rows(m_table);
 	/* EVERY COLUMN BUT THE LAST WHOLE: a short key was cut to
 	 * "b0b000000..." at its default width with the row's room free
 	 * (sec 1705's pass); the last takes the rest. */
@@ -411,7 +410,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
-	fzn_enter_key(m_name, Qt::EnterKeyDone);
+	qtkit_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name, &QLineEdit::returnPressed, [this]() { rename(); });
 	connect(m_set, &QPushButton::clicked, [this]() { set_address(); });
 	connect(m_ssh_set, &QPushButton::clicked, [this]() { set_ssh(); });

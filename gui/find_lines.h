@@ -23,11 +23,11 @@
 
 #include "combo.h"
 #include "compact.h"
-#include "enter_key.h"
 #include "found_words.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "voice_words.h"
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_sheet.h>
@@ -114,7 +114,7 @@ class fzn_find_lines : public QWidget {
 		col->addLayout(step);
 		col->addWidget(m_list, 1);
 
-		fzn_enter_key(m_words, Qt::EnterKeySearch);
+		qtkit_enter_key(m_words, Qt::EnterKeySearch);
 		connect(m_words, &QLineEdit::returnPressed, [this]() { (void)find(m_words->text()); });
 		connect(m_go, &QPushButton::clicked, [this]() { (void)find(m_words->text()); });
 		/* A KIND CHOSEN IS LOOKED FOR AT ONCE; everything, once words are typed. */

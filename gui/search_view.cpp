@@ -1,14 +1,13 @@
 /* The one search, as a widget: gui/search_view.h, sec 1293. */
 #include "search_view.h"
 #include "keep_place.h"
-#include "compact.h"
 #include "count_words.h"
-#include "enter_key.h"
 #include "answer_near.h"
 
 #include "../search/filter.h"
 #include "phone_layout.h"
 #include "plain_label.h"
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include <qtkit/qtkit_refill.h>
@@ -107,7 +106,6 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
 	m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 	m_table->verticalHeader()->hide();
-	fzn_compact_rows(m_table);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_table->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -137,7 +135,7 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(m_status);
 
 	connect(m_go, &QPushButton::clicked, [this]() { search(m_find->text(), m_who->currentData().toString()); });
-	fzn_enter_key(m_find, Qt::EnterKeySearch);
+	qtkit_enter_key(m_find, Qt::EnterKeySearch);
 	/* Down into the results; Return stays the search's own. */
 	qtkit_find_by_keys(m_find, m_table);
 	connect(m_find, &QLineEdit::returnPressed,

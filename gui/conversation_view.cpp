@@ -1,6 +1,8 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "fade_words.h"
 #include "conversation_view.h"
+#include <qtkit/qtkit_style.h>
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
 #include "conversation_name.h"
 #include "allow_way.h"
@@ -8,7 +10,6 @@
 #include "count_words.h"
 #include "day_words.h"
 #include "found_words.h"
-#include "enter_key.h"
 #include "contrast.h"
 #include "draft_keeper.h"
 #include "file_steps.h"
@@ -18,7 +19,6 @@
 #include "conversation_export.h"
 #include "long_work.h"
 #include "picture_load.h"
-#include "line_box.h"
 #include "line_pieces.h"
 #include "name_list.h"
 #include "voice_message.h"
@@ -878,7 +878,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * own height then brought, and the list scrolled sideways on a phone
 	 * (sec 1705's pass at 320 px). */
 	m_lines->setResizeMode(QListView::Adjust);
-	m_text = new fzn_line_box(this);
+	m_text = new qtkit_line_box(this);
 	m_text->setPlaceholderText(tr("Write a line"));
 	m_text->setAccessibleName(tr("A line to send"));
 	m_send = new QPushButton(tr("Send"), this);
@@ -969,7 +969,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_suggest_soon->setSingleShot(true);
 	m_suggest_soon->setInterval(250);
 	connect(m_suggest_soon, &QTimer::timeout, [this]() { suggest_now(); });
-	m_text->on_edited([this]() {
+	connect(m_text, &qtkit_line_box::edited, this, [this]() {
 		m_suggest_soon->start();
 		m_drafts->edited();
 		typing_edited();
@@ -1091,8 +1091,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 
 	connect(m_send, &QPushButton::clicked, [this]() { send(); });
 	connect(m_stickers, &QPushButton::toggled, [this](bool on) { show_stickers(on); });
-	fzn_enter_key(m_text, Qt::EnterKeySend);
-	m_text->on_send([this]() { send(); });
+	qtkit_enter_key(m_text, Qt::EnterKeySend);
+	connect(m_text, &qtkit_line_box::sent, this, [this]() { send(); });
 	/* A FILE DROPPED ANYWHERE HERE, the line among it, which would take its
 	 * address as words, and one pasted there. */
 	setAcceptDrops(true);
@@ -5687,7 +5687,7 @@ void fzn_conversation_view::apply_touch()
 	 * (sec 1527) came after the list was written and stayed 25 px tall on a
 	 * phone beside a 48 px Older lines. */
 	/* AND OF A FINGER, sec 1876: a narrow window under a mouse is a layout. */
-	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && fzn_finger() : m_touch_pin == 1;
+	const bool finger = m_touch_pin < 0 ? m_bubbles->narrow && qtkit_finger() : m_touch_pin == 1;
 	for (QWidget *w : { (QWidget *)m_send, (QWidget *)m_send_file, (QWidget *)m_stickers, (QWidget *)m_record, (QWidget *)m_older,
 	                    (QWidget *)m_react, (QWidget *)m_reply_cancel, (QWidget *)m_words_cancel, (QWidget *)m_text,
 	                    (QWidget *)m_find_open, (QWidget *)m_below, (QWidget *)m_large_save, (QWidget *)m_large_back })

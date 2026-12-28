@@ -10,8 +10,10 @@
 #ifndef FZN_GUI_TEST_SHOT_H
 #define FZN_GUI_TEST_SHOT_H
 
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_focus.h>
+#include <qtkit/qtkit_style.h>
 
 #include <QAbstractItemView>
 #include <QAccessible>
@@ -34,8 +36,9 @@
 #include <string.h>
 
 /* THE MENDS OF THE WHOLE PROGRAM that a host's qtkit_start() puts on, and that
- * these views now leave to it (sec 2045): Tab out of a table, and a line the
- * program fills showing its beginning. Put on as each test's QApplication is
+ * these views now leave to it (secs 2045, 2187): Tab out of a table, a line the
+ * program fills showing its beginning, a calendar's parts named; and the style its
+ * windows are drawn with. Put on as each test's QApplication is
  * made, so a view is tried as fuzzypickles shows it. */
 static void fzn_test_mends(void)
 {
@@ -45,6 +48,8 @@ static void fzn_test_mends(void)
 		return;
 	qtkit_tab_out_of_tables(*app);
 	qtkit_show_beginnings(*app);
+	qtkit_name_calendars(*app);
+	(void)qtkit_style::install(*app);
 }
 Q_COREAPP_STARTUP_FUNCTION(fzn_test_mends)
 

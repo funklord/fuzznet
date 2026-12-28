@@ -1,11 +1,11 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
 
+#include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
-#include "enter_key.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
@@ -78,7 +78,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		naming->addWidget(name_leave);
 	}
 	m_name_row->hide();
-	fzn_enter_key(m_name, Qt::EnterKeyDone);
+	qtkit_enter_key(m_name, Qt::EnterKeyDone);
 	connect(m_name_ask, &QPushButton::clicked, [this]() { ask_name(); });
 	connect(name_give, &QPushButton::clicked, [this]() { rename(m_name->text()); });
 	connect(m_name, &QLineEdit::returnPressed, name_give, &QPushButton::click);

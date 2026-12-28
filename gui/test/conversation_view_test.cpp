@@ -34,6 +34,8 @@
 #include "../../local/rpc_types.h"
 #include "../notice_line.h"
 
+#include <qtkit/qtkit_style.h>
+
 #include <QUrl>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -1402,7 +1404,7 @@ int main(int argc, char **argv)
 				send = b;
 		/* A NARROW WINDOW UNDER A MOUSE is no finger's, sec 1876. */
 		CHECK(send && send->minimumHeight() == 0 && send->height() < 40, "a mouse in a narrow window gets a finger's button");
-		fzn_finger_pin(1);
+		qtkit_set_finger(1);
 		v.resize(321, 600);
 		v.resize(320, 600);
 		app.processEvents();
@@ -1421,7 +1423,7 @@ int main(int argc, char **argv)
 				short_ones += b->minimumHeight() < FZN_NOTICE_LINE_TOUCH_PX;
 		}
 		CHECK(short_ones == 0, "on a phone a button of the conversation was less than a finger's height");
-		fzn_finger_pin(-1);
+		qtkit_set_finger(-1);
 	}
 	v.resize(800, 600);
 	app.processEvents();

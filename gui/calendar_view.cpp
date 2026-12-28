@@ -1,12 +1,13 @@
 /* The calendar as a widget: gui/calendar_view.h, sec 1654. */
 #include "calendar_view.h"
-#include "compact.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
 #include "notice_line.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+
+#include <qtkit/qtkit_style.h>
 
 #include <QCalendarWidget>
 #include <QDateTime>
@@ -49,24 +50,6 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * a Qt::Popup, which aborts a Widgets app on Android under TalkBack
 	 * (sec 1357). The month is turned by this view's own buttons below. */
 	m_month->setNavigationBarVisible(false);
-	/* ITS PARTS NAMED, as a screen reader says them: Qt leaves the grid and
-	 * the year's field unnamed, and its two arrows speak alike as nothing
-	 * (qtty_render_test). Found by the names Qt gives them; the hidden
-	 * bar's said as not shown, apart from the buttons that are. */
-	{
-		static const char *const parts[][2] = {
-			{ "qt_calendar_calendarview", "Days of the month" },
-			{ "qt_calendar_yearedit", "Year, not shown" },
-			{ "qt_calendar_prevmonth", "Previous month, not shown" },
-			{ "qt_calendar_nextmonth", "Next month, not shown" },
-			{ "qt_calendar_monthbutton", "Choose the month, not shown" },
-			{ "qt_calendar_yearbutton", "Choose the year, not shown" },
-		};
-
-		for (const auto &part : parts)
-			if (QWidget *w = m_month->findChild<QWidget *>(QString::fromLatin1(part[0])))
-				w->setAccessibleName(QString::fromLatin1(part[1]));
-	}
 	m_heading = fzn_plain_label(this);
 	m_previous = new QPushButton(QStringLiteral("Previous month"), this);
 	m_this = new QPushButton(QStringLiteral("This month"), this);
@@ -125,7 +108,7 @@ void fzn_calendar_view::resizeEvent(QResizeEvent *event)
 	 * far as three quarters of what the month and the day's list share: a
 	 * share and not a least height, which a phone turned sideways could not
 	 * shrink from. Qt's own size, 21 px a day, elsewhere. */
-	const bool phone = fzn_phone_layout(width()) && fzn_finger();
+	const bool phone = fzn_phone_layout(width()) && qtkit_finger();
 	auto *outer = static_cast<QVBoxLayout *>(layout());
 
 	outer->setStretchFactor(m_month, phone ? 3 : 0);
