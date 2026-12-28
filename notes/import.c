@@ -697,6 +697,20 @@ static int imported_before(fzn_notes_import_run_t *run, const fzn_notes_import_e
 static int in_page(fzn_notes_import_run_t *run);
 static void page_timed(fzn_notes_import_run_t *run);
 
+/* WHETHER A MAIL of `len` bytes ENDS THE PAGE BEFORE IT, sec 2179: its parts
+ * are more than a page sets aside beside others. */
+static int page_of_its_own(fzn_notes_import_run_t *run, size_t len)
+{
+	if (!run || !fzn_notes_import_in_page(run))
+		return 0;
+	run->heavy = run->entry_bounded && len > run->entry_max;
+	if (!run->heavy || run->seen == run->from)
+		return 0;
+	run->stopped = 1;
+	run->next = run->seen;
+	return 1;
+}
+
 /* A MAIL HELD ALREADY, known before its parts are kept, sec 1711: a
  * re-imported export put every attachment again before the take found the
  * mail held by its Message-ID, and the files were left with nothing naming
@@ -764,8 +778,12 @@ static int mail_one(const uint8_t *msg, size_t len, fzn_notes_import_fn fn, void
 				return held;
 		}
 
+		if (fn == fzn_notes_import_take && page_of_its_own((fzn_notes_import_run_t *)ctx, len))
+			return 1;
 		/* PAST A NOTE: the attachments set aside, the rest kept. */
 		if (!keep || !fzn_mail_split(msg, len, keep, keep_ctx, split, sizeof(split), &split_len, &parts) || !parts) {
+			if (fn == fzn_notes_import_take && ((fzn_notes_import_run_t *)ctx)->waiting)
+				return 1;
 			refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, (const uint8_t *)subject, subject_n);
 			return 0;
 		}
@@ -876,7 +894,7 @@ int fzn_notes_import_in_page(const fzn_notes_import_run_t *run)
 {
 	const size_t at = run->seen;
 
-	if (run->stopped || at < run->from)
+	if (run->stopped || run->waiting || at < run->from)
 		return 0;
 	return !page_over(run, at);
 }
@@ -897,7 +915,7 @@ static int in_page(fzn_notes_import_run_t *run)
 	size_t at = run->seen++;
 
 	/* STOPPED ALREADY: NEXT stays the entry it stopped before. */
-	if (run->stopped)
+	if (run->stopped || run->waiting)
 		return -1;
 	if (at < run->from)
 		return 0;
@@ -1311,6 +1329,20 @@ int fzn_notes_import_take(void *ctx, const fzn_notes_import_entry_t *e)
 
 	if (!run || !run->author || !e)
 		return 1;
+	if (run->ready && e->files_len && fzn_notes_import_in_page(run)) {
+		uint8_t held[FZN_TREE_ID_LEN];
+		const int before = e->created_at_ms ? imported_before(run, e, held) : 0;
+		const int ready = before < 0 ? 0 : run->ready(run->files_ctx, e, before ? held : NULL, run->seen > run->from);
+
+		if (ready < 0)
+			run->waiting = 1;
+		else if (ready > 0) {
+			run->stopped = 1;
+			run->next = run->seen;
+		}
+		if (ready)
+			return 1;
+	}
 	page = in_page(run);
 	if (page <= 0)
 		return page < 0;

@@ -157,6 +157,14 @@ static uint8_t *slurp(const char *path, size_t max, size_t *len)
 	return buf;
 }
 
+/* A PART OF A PACK READ AND WRITTEN IN THE CALL, at most: under 20 ms (sec 2179). */
+#define PART_IN_CALL (1u << 20)
+
+static int part_apart(const fzn_node_stickers_t *st, size_t len)
+{
+	return len > PART_IN_CALL && st->read_apart && st->read_apart(st->put_ctx);
+}
+
 /* A NEW FILE AT `path`, made exclusively, holding `len` bytes: 1, or 0
  * with nothing left behind. */
 static int spill(const char *path, const uint8_t *bytes, size_t len)
@@ -191,38 +199,62 @@ static void scratch_path(const fzn_node_stickers_t *st, char *out, size_t cap)
 	(void)snprintf(out, cap, "%s/.sticker.%ld.%u", st->files->dir, (long)getpid(), n++);
 }
 
-/* THE PACK `ref` NAMES, read whole into a buffer the caller frees, and
- * opened into `m`, its entries allocated for as many stickers as it holds
- * -- no cap of 64 since sec 702 -- and freed by `pack_done`: NULL when it
- * is not held, or is no pack. */
+/* THE PACK `ref` NAMES, opened into `m`, its entries allocated for as many
+ * stickers as it holds -- no cap of 64 since sec 702 -- and freed by
+ * `pack_done`: NULL when it is not held, or is no pack. What it says of its
+ * stickers alone is read, sec 2179: a pack is 64 MiB at most, a second to
+ * open, and nearly all of it art. The buffer is the pack's length, the art's
+ * part of it untouched until `pack_part` reads some. */
+#define PACK_HEAD (64u * 1024u)
+
 static uint8_t *pack_of(const fzn_node_stickers_t *st, const fzn_node_file_ref_t *ref,
                         fzn_sticker_manifest_t *m, const uint8_t **data, size_t *data_len)
 {
-	char path[FZN_NODE_FILES_DIR_MAX + 48u];
 	uint8_t *bytes;
-	size_t len = 0;
+	size_t len, have = 0, want = PACK_HEAD;
+	uint64_t held = 0;
+	int ok;
 
 	memset(m, 0, sizeof(*m));
-	if (ref->length > FZN_STICKER_PACK_MAX_LEN)
+	if (ref->length == 0u || ref->length > FZN_STICKER_PACK_MAX_LEN
+	    || fzn_node_files_held(st->files, ref->root, &held) != FZN_NODE_FILES_OK || held != ref->length)
 		return NULL;
-	scratch_path(st, path, sizeof(path));
-	if (fzn_node_files_export(st->files, ref, path) != FZN_NODE_FILES_OK)
+	len = (size_t)ref->length;
+	if (!(bytes = calloc(1u, len)))
 		return NULL;
-	bytes = slurp(path, FZN_STICKER_PACK_MAX_LEN, &len);
-	(void)unlink(path);
-	if (!bytes)
-		return NULL;
-	/* ASKED ITS COUNT FIRST, with no room, then read into room for it. */
-	if (!fzn_sticker_pack_open(bytes, len, m, data, data_len) && FZN_STICKER_TOO_SMALL(m)
-	    && (m->entries = calloc(m->count, sizeof(m->entries[0])))) {
-		m->cap = m->count;
-		if (fzn_sticker_pack_open(bytes, len, m, data, data_len))
+	for (;;) {
+		if (want > len)
+			want = len;
+		if (fzn_node_files_read_into(st->files, ref, have, want - have, bytes + have) != FZN_NODE_FILES_OK
+		    || bytes[0] != FZN_STICKER_VERSION)
+			break;
+		have = want;
+		/* ASKED ITS COUNT FIRST, with no room, then read into room for it. */
+		ok = fzn_sticker_pack_open(bytes, len, m, data, data_len);
+		if (!ok && FZN_STICKER_TOO_SMALL(m) && (m->entries = calloc(m->count, sizeof(m->entries[0])))) {
+			m->cap = m->count;
+			ok = fzn_sticker_pack_open(bytes, len, m, data, data_len);
+		}
+		/* READ NO FURTHER THAN WHAT IS HERE: past it are zeros, not the pack. */
+		if (ok && (size_t)(*data - bytes) <= have)
 			return bytes;
+		free(m->entries);
+		memset(m, 0, sizeof(*m));
+		if (have == len)
+			break;
+		want = 4u * have;
 	}
-	free(m->entries);
-	m->entries = NULL;
 	free(bytes);
 	return NULL;
+}
+
+/* `len` BYTES OF ITS ART from `at`, read into their place in `bytes`: 1, or 0. */
+static int pack_part(const fzn_node_stickers_t *st, const fzn_node_file_ref_t *ref, uint8_t *bytes,
+                     const uint8_t *data, size_t at, size_t len)
+{
+	const size_t from = (size_t)(data - bytes) + at;
+
+	return fzn_node_files_read_into(st->files, ref, from, len, bytes + from) == FZN_NODE_FILES_OK;
 }
 
 static void pack_done(fzn_sticker_manifest_t *m, uint8_t *bytes)
@@ -346,33 +378,26 @@ static int pack_key(const fzn_node_stickers_t *st, const uint8_t *pack, size_t l
 	return st->hash->hash(st->hash->ctx, key, FZN_BLOB_KEY_LEN, in, sizeof(in)) == 1;
 }
 
-/* A BUILT PACK PUT under its own key, from a working name in the files'
- * directory: 1 with `ref`, or 0. */
-static int put_pack(const fzn_node_stickers_t *st, const uint8_t *pack, size_t len,
-                    fzn_node_file_ref_t *ref)
+/* A BUILT PACK as `build` leaves it: written to `b->path` with its own key, to
+ * be put. 1, or 0. */
+static int pack_built(const fzn_node_stickers_t *st, const uint8_t *pack, size_t len, const char *name,
+                      size_t name_len, fzn_node_sticker_built_t *b)
 {
-	char scratch[FZN_NODE_FILES_DIR_MAX + 48u];
-	uint8_t key[FZN_BLOB_KEY_LEN];
-	int ok;
-
-	if (!pack_key(st, pack, len, key))
+	if (name_len >= sizeof(b->name) || !pack_key(st, pack, len, b->key))
 		return 0;
-	scratch_path(st, scratch, sizeof(scratch));
-	if (!spill(scratch, pack, len))
-		return 0;
-	ok = fzn_node_files_put_keyed(st->files, scratch, key, ref) == FZN_NODE_FILES_OK;
-	(void)unlink(scratch);
-	return ok;
+	memcpy(b->name, name, name_len);
+	b->name[name_len] = '\0';
+	b->name_len = name_len;
+	return spill(b->path, pack, len);
 }
 
 /* `put sticker PATH` WHERE PATH IS A BUILT PACK, sec 1278: put under its
  * own key and kept. A pack of version 1 to 4 is refused, with the program
  * that converts one named. */
 static size_t put_pack_file(const fzn_node_stickers_t *st, const uint8_t *bytes, size_t len,
-                            char *reply, size_t cap)
+                            fzn_node_sticker_built_t *b, char *reply, size_t cap)
 {
 	fzn_sticker_manifest_t m;
-	fzn_node_file_ref_t ref;
 	const uint8_t *data;
 	size_t data_len;
 
@@ -392,12 +417,12 @@ static size_t put_pack_file(const fzn_node_stickers_t *st, const uint8_t *bytes,
 		       ? REPLY("malformed that pack is of version %u; sticker_convert makes it %u\n",
 		               (unsigned)bytes[0], FZN_STICKER_VERSION)
 		       : REPLY("malformed that file is neither a spec nor a pack\n");
-	if (!put_pack(st, bytes, len, &ref))
+	if (!pack_built(st, bytes, len, m.name, m.name_len, b))
 		return REPLY("error the pack would not be put\n");
-	return save_pack(st, &ref, m.name, m.name_len, reply, cap);
+	return 0;
 }
 
-/* WHAT `put sticker` HOLDS while it builds, each row one sticker's, freed
+/* WHAT the build of a pack HOLDS while it builds, each row one sticker's, freed
  * together. */
 struct building {
 	fzn_sticker_manifest_t m;
@@ -424,28 +449,23 @@ static void building_done(struct building *b)
 	memset(b, 0, sizeof(*b));
 }
 
-static size_t put_sticker(const fzn_node_stickers_t *st, const uint8_t *w, size_t n,
-                          char *reply, size_t cap)
+size_t fzn_node_stickers_build(const fzn_node_stickers_t *st, const char *spec_path, fzn_node_sticker_built_t *built,
+                               char *reply, size_t cap)
 {
 	struct building b;
-	char spec_path[1024], dir[1024], file[1024 + FZN_STICKER_PATH_MAX + 2u], err[160];
+	char dir[1024], file[1024 + FZN_STICKER_PATH_MAX + 2u], err[160];
 	size_t spec_len = 0, pack_len = 0, largest = 0, i, r, k;
 	uint64_t total = 0;
 	uint8_t *spec, *pack = NULL;
 	const char *slash, *why = NULL;
 	int derive = 0;
-	fzn_node_file_ref_t ref;
 
-	if (n >= sizeof(spec_path) || w[0] != '/')
-		return REPLY("malformed the spec's path is absolute\n");
-	memcpy(spec_path, w, n);
-	spec_path[n] = '\0';
 	if (!(spec = slurp(spec_path, SPEC_MAX, &spec_len)))
 		return REPLY("error the spec would not read\n");
 	/* A BUILT PACK, sec 1278: its first byte its version, 1 to 5 -- a
 	 * control character no spec, which is text, begins with. */
 	if (spec_len && spec[0] >= 1u && spec[0] <= FZN_STICKER_VERSION) {
-		size_t said = put_pack_file(st, spec, spec_len, reply, cap);
+		size_t said = put_pack_file(st, spec, spec_len, built, reply, cap);
 
 		free(spec);
 		return said;
@@ -574,21 +594,49 @@ static size_t put_sticker(const fzn_node_stickers_t *st, const uint8_t *w, size_
 		building_done(&b);
 		return REPLY("malformed the pack would not build\n");
 	}
-	/* PUT UNDER ITS OWN KEY, sec 1278. */
-	if (!put_pack(st, pack, pack_len, &ref)) {
+	/* TO BE PUT UNDER ITS OWN KEY, sec 1278. */
+	{
+		const int ok = pack_built(st, pack, pack_len, b.m.name, b.m.name_len, built);
+
 		free(pack);
 		building_done(&b);
-		return REPLY("error the pack would not be put\n");
+		return ok ? 0u : REPLY("error the pack would not be put\n");
 	}
-	free(pack);
-	{
-		char name[FZN_STICKER_NAME_MAX + 1u];
-		size_t name_len = b.m.name_len;
+}
 
-		memcpy(name, b.m.name, name_len);
-		building_done(&b);
-		return save_pack(st, &ref, name, name_len, reply, cap);
+/* `put sticker PATH`: built, put and kept. The first two take three seconds of a
+ * pack of 64 MiB, so a daemon does them apart and asks this again when they are
+ * done (sec 2179); with nobody to do them, here. */
+static size_t put_sticker(const fzn_node_stickers_t *st, const uint8_t *w, size_t n, char *reply, size_t cap)
+{
+	fzn_node_sticker_built_t b;
+	fzn_node_file_ref_t ref;
+	char spec_path[1024];
+	size_t said;
+	int ok;
+
+	if (n >= sizeof(spec_path) || w[0] != '/')
+		return REPLY("malformed the spec's path is absolute\n");
+	memcpy(spec_path, w, n);
+	spec_path[n] = '\0';
+	memset(&b, 0, sizeof(b));
+	switch (st->put_apart ? st->put_apart(st->put_ctx, spec_path, &b, &ref, reply, cap) : FZN_NODE_STICKERS_PUT_HERE) {
+	case FZN_NODE_STICKERS_PUT_DONE:
+		return save_pack(st, &ref, b.name, b.name_len, reply, cap);
+	case FZN_NODE_STICKERS_PUT_REFUSED:
+		return strlen(reply);
+	case FZN_NODE_STICKERS_PUT_LATER:
+		return REPLY("error the pack is being put\n");
+	case FZN_NODE_STICKERS_PUT_HERE:
+	default:
+		break;
 	}
+	scratch_path(st, b.path, sizeof(b.path));
+	if ((said = fzn_node_stickers_build(st, spec_path, &b, reply, cap)) != 0u)
+		return said;
+	ok = fzn_node_files_put_keyed(st->files, b.path, b.key, &ref) == FZN_NODE_FILES_OK;
+	(void)unlink(b.path);
+	return ok ? save_pack(st, &ref, b.name, b.name_len, reply, cap) : REPLY("error the pack would not be put\n");
 }
 
 /* THE MOST PACKS A COLLECTION LISTS: a setting each, and fzpd's registry
@@ -1207,6 +1255,14 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 		memcpy(path, p, p_len);
 		path[p_len] = '\0';
 		sound_len = e->audio_len;
+		if (part_apart(st, e->audio_len)) {
+			pack_done(&m, bytes);
+			return REPLY("error the sound is being written\n");
+		}
+		if (!pack_part(st, ref, bytes, data, e->audio_offset, e->audio_len)) {
+			pack_done(&m, bytes);
+			return REPLY("error the sound would not read\n");
+		}
 		if (!spill(path, data + e->audio_offset, e->audio_len)) {
 			pack_done(&m, bytes);
 			return REPLY("error the sound would not write: %s\n",
@@ -1232,6 +1288,14 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 		memcpy(path, p, p_len);
 		path[p_len] = '\0';
 		x = fzn_sticker_pick(e, (fzn_sticker_role_t)(i + 1u));
+		if (x && part_apart(st, x->len)) {
+			pack_done(&m, bytes);
+			return REPLY("error the rendition is being written\n");
+		}
+		if (x && !pack_part(st, ref, bytes, data, x->offset, x->len)) {
+			pack_done(&m, bytes);
+			return REPLY("error the rendition would not read\n");
+		}
 		if (!x || !spill(path, data + x->offset, x->len)) {
 			pack_done(&m, bytes);
 			return REPLY("error the rendition would not write: %s\n",

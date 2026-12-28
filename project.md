@@ -108171,8 +108171,8 @@ call would be six. Sabotage, each built and run by hand: `levels-land-forgets-an
 `daemon-put-in-one-call`, `daemon-tree-in-one-call`, `daemon-export-kept-for-nobody`,
 `daemon-tree-needs-a-peer`, `daemon-large-removed-never-let-go`.
 
-**Left:** callers inside the node that write a held file out or put one in one call still: a mail
-part and a note's file kept, a sticker's export. A catalog's version (sec 2135) has its tree as it
+**Left:** callers inside the node that wrote a held file out or put one in one call -- a mail
+part and a note's file kept, a sticker's export -- are sec 2179's second half. A catalog's version (sec 2135) has its tree as it
 lands now, but one with none kept is made in its one call. An export given up part way frees what
 it wrote in one call, in the person's directory, where no name of ours may stand. A node of a
 tree over its leaves changed on the disk was not found at rest: sec 2179.
@@ -109657,3 +109657,79 @@ damaged. Sabotage, each caught: `files-scrub-sees-no-inner-node`, `files-scrub-i
 
 **Left:** a file catalog's own store (sec 2135) has no check at rest: a damaged tree there sends no
 wrong proof now, and is not mended until the version is made again.
+
+### 2179.1 Files a request brings, and those it writes out, hold nobody {#request-files-apart}
+
+Status:  settled 2026-12-28
+Decides: request-files-apart
+
+**Why.** Sec 2171 left what the node itself puts and exports inside a request. Measured as the
+largest each can be, all of it with every other client and peer waiting: a mail of 16 MiB, the most
+an import reads, 0.92 s in and 0.33 s out; the file beside a Keep note, which has no bound, 11.2 s
+at 256 MiB; a sticker pack of 62 MiB (64 is the most) 3.6 s in, and a second each time its stickers
+were listed or one of them drawn.
+
+**What.** Four ways, each where it fits:
+
+- *a request whose files are put is run again.* `add import` and `put sticker`, in text or binary,
+  are kept with their connection; the loop puts the file a step a pass, as `add put` is, and the
+  request is run again from its start and finds it put. An entry of an import with more than 512 KiB
+  of files has a page of its own, so the run given up has changed nothing. One file is put at a
+  time: this one waits for `put file`'s and that for this one. A client that hangs up is let go, with
+  whatever was put for it. `rrpc jobs` says it is adding, as it does of `put file`;
+- *a pack is built by a child*, then put as above under the key its bytes give;
+- *a pack is read for what is asked*: its manifest alone, 64 KiB first, and one sticker's art or
+  sound when that is wanted;
+- *a request that only reads is answered by a child*: a mail, its folder or one of its parts
+  written out, a mail's parts measured, art or sound over 1 MiB. The child goes on where the request stood,
+  answers the client on its own connection and ends, in 120 s at the most; four at once, and a
+  fifth is done in the call. It writes no log: the names of entries are the host's to give.
+
+An mbox, vCard or iCalendar of a folder ends its page after 50 ms, as an import does, and an mbox's
+page is a child's too: how far it came is in memory both have, so `rrpc jobs` says it still.
+
+The lean daemon did not link since sec 2171, whose late answer to a binary client is the
+library's; it does again.
+
+*Rejected:* a child for the puts too: a put ends in tables of this host's memory, which a second
+process would change in its own copy. An import that answers at once and says how it went later: each client of it would have to be written again. Reading every
+file in steps where it is wanted in memory: each caller would be cut in two at the middle of a mail.
+
+**Measured** (NAS, tmpfs, `-Os`, another client asking `get version` throughout; the longest any
+answer took, before -> after):
+
+| the request, at the largest it can be | before | after |
+|---|---|---|
+| a mail of 15.9 MiB imported | 920 ms | 105-120 ms |
+| its message written out | 334 ms | 4 ms |
+| nine mails, 48 MiB, written as an mbox | 960 ms in one page | 4 ms |
+| a film of 256 MiB beside a note imported (no bound) | 11.2 s | 24-25 ms |
+| a pack of 62 MiB put | 3.6 s | 25-28 ms |
+| its stickers listed | 1.03 s | 1 ms |
+| a sticker of 100 kB drawn from it | 1.0 s | 4 ms |
+| a sticker of 31 MiB drawn from it | 1.0 s | 6 ms |
+
+The request itself takes as long as it did, and up to a fifth longer where a file is put: 11.2 s
+is 11.8-12.4 s, and 3.6 s 4.1-4.5 s. An idle host answers in 4-10 ms.
+
+**Tests:** `files_test` (a range read into memory from any offset, none of one damaged or past the
+end; a pack whose manifest is past the first piece listed without its art, one sticker's art damaged
+and another drawn; put and drawn by somebody else); `notes_test` (a mail and a note with large files
+each alone in a page, asked again, made once; nothing put again for an entry held; a folder's pages
+by their time, the same file as in one; a mail, a part and a folder written by somebody else);
+`live_files_apart`: an import of Keep and of a mail, a pack in text and in binary, a client gone, an
+import beside a put both ways round, a mail, a folder and a sticker written out, each some seconds
+long with another client answered. Sabotage, each caught: `notes-import-large-mail-beside-others`,
+`notes-import-large-files-beside-others`, `notes-import-answered-before-its-files`,
+`notes-import-held-files-put-again`, `notes-folder-page-untimed`, `notes-message-in-the-call`,
+`notes-part-in-the-call`, `notes-folder-in-the-call`, `notes-folder-progress-lost`,
+`files-read-into-gives-the-start`, `sticker-pack-of-its-first-piece`,
+`sticker-pack-read-whole`, `sticker-art-not-read`, `sticker-put-later-put-twice`,
+`sticker-large-art-in-the-call`, `sticker-small-art-apart`, `daemon-request-files-in-one-call`,
+`daemon-request-kept-for-nobody`, `daemon-request-files-left`, `daemon-put-refused-for-a-request`,
+`daemon-request-beside-a-put`, `daemon-read-in-the-call`, `daemon-child-goes-on`,
+`daemon-child-never-reaped`, `daemon-answered-twice`.
+
+**Left:** a mail of 16 MiB is read, cut and its part written beside the store in one call, twice:
+the 105-120 ms above (221 with builds beside it), at the most an import reads. A sticker under 1 MiB is read in the call, 17 ms at 1 MiB. Where
+four such requests are being answered already, the fifth is done in the call.

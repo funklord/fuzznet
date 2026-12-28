@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* A BINARY WRITE THAT SAYS NO VERSION SEEN, sec 2011. */
@@ -281,6 +282,39 @@ static int keep_beside(void *ctx, const char *path, uint8_t ref[FZN_NOTE_BLOB_RE
 	memset(ref, 0x5a, FZN_NOTE_BLOB_REF_LEN);
 	return 1;
 }
+/* AN ENTRY'S FILES PUT APART, sec 2179: the most one puts in the call, how many
+ * times each hook is to say "not yet" first, and how often each was asked. */
+static uint64_t most_at_once;
+static unsigned parts_not_yet, parts_asked_apart, files_not_yet, files_asked_apart;
+
+static uint64_t at_once(void *ctx)
+{
+	(void)ctx;
+	return most_at_once;
+}
+
+static int file_apart(void *ctx, const char *path)
+{
+	(void)ctx;
+	(void)path;
+	files_asked_apart++;
+	if (!files_not_yet)
+		return 1;
+	files_not_yet--;
+	return -1;
+}
+
+/* A PART'S READER, sec 2179: whether somebody else answers. */
+static int read_later;
+static unsigned read_asked;
+
+static int read_apart(void *ctx)
+{
+	(void)ctx;
+	read_asked++;
+	return read_later;
+}
+
 static char reply[FZN_REPLY_MAX + 1u];
 static size_t reply_len;
 
@@ -2274,6 +2308,32 @@ static int part_keep(void *ctx, const uint8_t *body, size_t len, char *name, siz
 	return 1;
 }
 
+/* The same, put apart where the import lets it be, sec 2179. */
+static fzn_node_notes_t *parts_of;
+
+static int part_keep_apart(void *ctx, const uint8_t *body, size_t len, char *name, size_t cap, size_t *name_len)
+{
+	if (parts_of->parts_apart) {
+		parts_asked_apart++;
+		if (parts_not_yet) {
+			parts_not_yet--;
+			return -1;
+		}
+	}
+	return part_keep(ctx, body, len, name, cap, name_len);
+}
+
+/* A part read back slowly, so a page of them runs out of time. */
+static int part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len);
+
+static int part_fetch_slow(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len)
+{
+	const struct timespec nap = { 0, 5000000 };
+
+	(void)nanosleep(&nap, NULL);
+	return part_fetch(ctx, name, name_len, out, cap, len);
+}
+
 /* THE PARTS LET GO, sec 1645: each name, a space after it. */
 static char parts_dropped[512];
 
@@ -3911,6 +3971,16 @@ static void test_import_vcard(void)
 		snprintf(out_path, sizeof(out_path), "/tmp/fzn-notes-bigmail-out-%ld", (long)getpid());
 		snprintf(bline, sizeof(bline), "get note %s message %s", bid, out_path);
 		got = 0;
+		/* ANSWERED BY SOMEBODY ELSE, sec 2179: nothing written here. */
+		notes.read_apart = read_apart;
+		read_later = 1;
+		CHECK(ask(bline) == FZN_REPLY_ERROR && read_asked == 1u && access(out_path, F_OK) != 0,
+		      "a mail somebody else writes out was written here too");
+		snprintf(bline, sizeof(bline), "get note %s part 0 %s", bid, out_path);
+		CHECK(ask(bline) == FZN_REPLY_ERROR && read_asked == 2u && access(out_path, F_OK) != 0,
+		      "a part somebody else writes out was written here too");
+		read_later = 0;
+		snprintf(bline, sizeof(bline), "get note %s message %s", bid, out_path);
 		CHECK(ask(bline) == FZN_REPLY_OK && (f = fopen(out_path, "rb")) != NULL
 		              && (got = fread(back, 1u, sizeof(back), f), fclose(f) == 0) && got == len
 		              && !memcmp(back, big, len),
@@ -4049,6 +4119,82 @@ static void test_import_vcard(void)
 		/* HELD ALREADY, NOTHING SET ASIDE AGAIN (sec 1711): the re-import
 		 * kept no part -- each would be a file no note names. */
 		CHECK(parts_n == 3u, "a re-imported mail held already had its parts put again");
+		/* THE FOLDER WRITTEN A PAGE AT A TIME where a page runs out of
+		 * time, sec 2179: the same file as in one. */
+		{
+			static uint8_t one[1200 * 1024], paged[1200 * 1024];
+			char one_path[112], paged_path[112];
+			size_t from = 0, one_n = 0, pages = 0;
+			unsigned long wrote, left, bytes;
+			FILE *f;
+
+			snprintf(one_path, sizeof(one_path), "%s.one", box_path);
+			snprintf(paged_path, sizeof(paged_path), "%s.paged", box_path);
+			snprintf(bline, sizeof(bline), "get note %s mbox %s", into, one_path);
+			CHECK(ask(bline) == FZN_REPLY_OK && !strncmp(detail_of(), "3 0 ", 4u), "fixture: the folder in one page");
+			/* AND BY SOMEBODY ELSE: not here. */
+			notes.read_apart = read_apart;
+			read_later = 1;
+			snprintf(bline, sizeof(bline), "get note %s mbox %s", into, paged_path);
+			CHECK(ask(bline) == FZN_REPLY_ERROR && access(paged_path, F_OK) != 0,
+			      "a folder somebody else writes out was written here too");
+			read_later = 0;
+			notes.fetch_part = part_fetch_slow;
+			notes.import_ms = 1u;
+			for (pages = 0; pages < 9u; pages++) {
+				if (from)
+					snprintf(bline, sizeof(bline), "get note %s mbox %zu %s", into, from, paged_path);
+				else
+					snprintf(bline, sizeof(bline), "get note %s mbox %s", into, paged_path);
+				if (ask(bline) != FZN_REPLY_OK
+				    || sscanf(detail_of(), "%lu %lu %lu %zu", &wrote, &left, &bytes, &from) != 4 || wrote == 0u
+				    || !from)
+					break;
+			}
+			notes.import_ms = 600000u;
+			notes.fetch_part = part_fetch;
+			CHECK(pages == 2u && !from && (f = fopen(one_path, "rb")) != NULL
+			              && (one_n = fread(one, 1u, sizeof(one), f)) > 900000u && fclose(f) == 0
+			              && (f = fopen(paged_path, "rb")) != NULL && fread(paged, 1u, sizeof(paged), f) == one_n
+			              && fclose(f) == 0 && !memcmp(one, paged, one_n),
+			      "a folder's pages did not end by their time, or are not the folder in one");
+			CHECK(unlink(one_path) == 0 && unlink(paged_path) == 0, "cleanup: the folder's files");
+		}
+		/* A MAIL OF MORE THAN IS PUT IN THE CALL, sec 2179: a page to itself,
+		 * run again once its photo is put, and nothing made before. */
+		for (k = 0; k < parts_n; k++)
+			free(parts_kept[k]);
+		parts_n = 0;
+		snprintf(bline, sizeof(bline), "add folder %s apart", folder);
+		CHECK(ask(bline) == FZN_REPLY_OK, "fixture: another folder for them");
+		take_id(into);
+		/* THREE NOT HELD YET: the same, of other names. */
+		for (k = 0; k + 7u < len; k++)
+			if (!memcmp(box + k, "<photos", 7u))
+				box[k + 1u] = 'q';
+		CHECK(put_file(box_path, box, len), "fixture: three others");
+		parts_of = &notes;
+		notes.keep_part = part_keep_apart;
+		notes.at_once = at_once;
+		most_at_once = 1000u;
+		parts_not_yet = 1u;
+		parts_asked_apart = 0u;
+		snprintf(bline, sizeof(bline), "add import %s %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_ERROR && parts_n == 0u && parts_asked_apart == 1u,
+		      "a mail whose photo is being put was answered, or the next was gone on to");
+		snprintf(bline, sizeof(bline), "list note %s", into);
+		CHECK(ask(bline) == FZN_REPLY_OK && !has(",Photos"), "a mail was made before its photo was put");
+		snprintf(bline, sizeof(bline), "add import %s %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 1") && parts_n == 1u,
+		      "asked again, the mail was not made with its photo, or the next large one was taken beside it");
+		most_at_once = 1u << 20;
+		parts_not_yet = 1u;
+		parts_asked_apart = 0u;
+		snprintf(bline, sizeof(bline), "add import %s 1 %s", into, box_path);
+		CHECK(ask(bline) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 0 0 0 0 0 0") && parts_n == 3u
+		              && parts_asked_apart == 0u,
+		      "mails small enough to be put in the call were put apart, or a page each");
+		notes.at_once = NULL;
 		for (k = 0; k < parts_n; k++)
 			free(parts_kept[k]);
 		parts_n = 0;
@@ -4266,6 +4412,41 @@ static void test_import(void)
 			CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 1 0 0 0 1 0 0") && !strstr(beside_kept, "a.jpg")
 			              && strstr(beside_kept, "/b.3gp "),
 			      "a note that is only a recording is refused, or files brought before are brought twice");
+			/* MORE OF THEM THAN IS PUT IN THE CALL, sec 2179: a page to the
+			 * note, run again once they are put, the note not made before --
+			 * and nothing asked for files that are under it already. */
+			{
+				static const char surf[] = "{\"title\":\"surf\",\"textContent\":\"x\",\"createdTimestampUsec\":1700000001888000,"
+				                           "\"attachments\":[{\"filePath\":\"a.jpg\"},{\"filePath\":\"b.3gp\"},{\"filePath\":\"gone.png\"}]}",
+				                  heard[] = "{\"title\":\"heard\",\"textContent\":\"x\",\"createdTimestampUsec\":1700000001999000,"
+				                            "\"attachments\":[{\"filePath\":\"b.3gp\"}]}";
+				char into[65];
+
+				CHECK(put_file(f[0], surf, sizeof(surf) - 1u) && put_file(f[3], heard, sizeof(heard) - 1u),
+				      "fixture: two notes not held yet");
+				snprintf(line, sizeof(line), "add folder %s apart files", folder);
+				CHECK(ask(line) == FZN_REPLY_OK, "fixture: a folder for the same notes");
+				take_id(into);
+				notes.at_once = at_once;
+				notes.file_apart = file_apart;
+				most_at_once = 4u;
+				files_not_yet = 1u;
+				files_asked_apart = 0u;
+				beside_kept[0] = '\0';
+				snprintf(line, sizeof(line), "add import %s %s", into, d);
+				CHECK(ask(line) == FZN_REPLY_ERROR && files_asked_apart == 1u && !beside_kept[0],
+				      "a note whose file is being put was answered");
+				CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 0 0 1") && files_asked_apart == 2u,
+				      "asked again, the note was not made alone, or was made twice");
+				snprintf(line, sizeof(line), "add import %s 1 %s", into, d);
+				CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "1 0 0 0 0 1 0 0") && files_asked_apart == 4u,
+				      "the second note's files were not each asked for");
+				snprintf(line, sizeof(line), "add import %s %s", into, d);
+				CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "0 2 0 0 0 1 0 0") && files_asked_apart == 4u,
+				      "files already under their notes were put again, or given a page");
+				notes.at_once = NULL;
+				notes.file_apart = NULL;
+			}
 			notes.keep_file = NULL;
 			for (i = 0; i < 5u; i++)
 				CHECK(unlink(f[i]) == 0, "cleanup: a Keep note's file");

@@ -289,6 +289,12 @@ fzn_node_files_err_t fzn_node_files_held(const fzn_node_files_t *files,
 fzn_node_files_err_t fzn_node_files_export(const fzn_node_files_t *files,
                                            const fzn_node_file_ref_t *ref, const char *path);
 
+/* A RANGE OF THE FILE INTO MEMORY, sec 2179, `len` bytes from `offset` at
+ * `out`: each leaf it touches opened with the key, no file made. ABSENT where
+ * one of them is not here; what was read of a range that failed is wiped. */
+fzn_node_files_err_t fzn_node_files_read_into(const fzn_node_files_t *files, const fzn_node_file_ref_t *ref,
+                                              uint64_t offset, size_t len, uint8_t *out);
+
 /* AN EXPORT A STEP AT A TIME, sec 2171, whole (`offset` 0, `len` the file's
  * length) or `fzn_node_files_read_range`'s range, with its rules and its
  * answers: begun, its file made; then `budget` leaves a step until

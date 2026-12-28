@@ -160,7 +160,7 @@ def until(what, tag, within=60.0):
 
 
 def slow_daemon(run, tag, store, sock, extra):
-	slow = {"FZN_TUNE_%s_LEAF_US" % w: LEAF_US for w in ("PUT", "EXPORT", "TREE")}
+	slow = {"FZN_TUNE_%s_LEAF_US" % w: LEAF_US for w in ("PUT", "EXPORT", "TREE", "READ")}
 	slow["FZN_TUNE_PULL_EVERY"] = "2"
 	os.environ.update(slow)
 	try:

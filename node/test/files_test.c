@@ -137,6 +137,9 @@ static int stub_seal(void *ctx, const uint8_t key[FZN_AEAD_KEY_LEN],
 	return 1;
 }
 
+/* LEAVES OPENED so far, so what a reader reads can be counted (sec 2179). */
+static uint64_t opened_leaves;
+
 static int stub_open(void *ctx, const uint8_t key[FZN_AEAD_KEY_LEN],
                      const uint8_t nonce[FZN_AEAD_NONCE_LEN], const uint8_t *aad,
                      size_t aad_len, uint8_t *text, size_t text_len,
@@ -145,6 +148,7 @@ static int stub_open(void *ctx, const uint8_t key[FZN_AEAD_KEY_LEN],
 	uint8_t want[FZN_AEAD_TAG_LEN];
 
 	(void)ctx;
+	opened_leaves++;
 	tag_over(key, nonce, aad, aad_len, text, text_len, want);
 	if (memcmp(want, tag, FZN_AEAD_TAG_LEN) != 0)
 		return 0;
@@ -1618,6 +1622,211 @@ static void test_a_key_from_the_content(fzn_node_files_t *files)
 	(void)fzn_node_files_remove(files, c.root);
 }
 
+/* `arg` asked of the stickers as their own user: 1 with an answer. */
+static int said_stickers(fzn_node_stickers_t *st, fzn_verb_t verb, const char *arg, char *reply, size_t cap)
+{
+	fzn_request_t r;
+	size_t n;
+
+	memset(&r, 0, sizeof(r));
+	r.parsed = verb;
+	r.arg = (const uint8_t *)arg;
+	r.arg_len = strlen(arg);
+	n = fzn_node_stickers_local(st, FZN_ORIGIN_SAME_USER, &r, reply, cap - 1u);
+	reply[n < cap ? n : 0u] = '\0';
+	return n != 0u;
+}
+
+/* A RANGE READ INTO MEMORY, sec 2179: any of it as the file has it, and none
+ * of one that is damaged or past its end. */
+static void test_a_range_is_read_into_memory(fzn_node_files_t *files, const char *in)
+{
+	static const struct {
+		uint64_t at;
+		size_t len;
+	} RANGES[] = { { 0u, 9000u }, { 0u, 1u }, { 1023u, 2u }, { 1500u, 4000u }, { 8999u, 1u } };
+	static uint8_t whole[9000], out[9000];
+	static const uint8_t none[9000];
+	fzn_node_file_ref_t ref;
+	size_t i, wrong = 0;
+	FILE *f;
+
+	CHECK(make_source(src_path, sizeof(whole)) && (f = fopen(src_path, "rb")) != NULL
+	              && fread(whole, 1u, sizeof(whole), f) == sizeof(whole) && fclose(f) == 0
+	              && fzn_node_files_put_keyed(files, src_path, (const uint8_t *)"a key of this test's own, 32 byte", &ref)
+	                         == FZN_NODE_FILES_OK,
+	      "fixture: a file to read from");
+	for (i = 0; i < sizeof(RANGES) / sizeof(RANGES[0]); i++)
+		wrong += fzn_node_files_read_into(files, &ref, RANGES[i].at, RANGES[i].len, out) != FZN_NODE_FILES_OK
+		         || memcmp(out, whole + RANGES[i].at, RANGES[i].len) != 0;
+	CHECK(wrong == 0u && fzn_node_files_read_into(files, &ref, 8999u, 2u, out) == FZN_NODE_FILES_ERR_MALFORMED,
+	      "a range read into memory was not the file's, or one past its end was read");
+	memset(out, 0, sizeof(out));
+	CHECK(flip(in, ref.root, "", (3L * 1056L) + 100L)
+	              && fzn_node_files_read_into(files, &ref, 0u, 9000u, out) == FZN_NODE_FILES_ERR_CRYPTO
+	              && memcmp(out, none, sizeof(out)) == 0
+	              && fzn_node_files_read_into(files, &ref, 4096u, 4000u, out) == FZN_NODE_FILES_OK
+	              && memcmp(out, whole + 4096, 4000u) == 0,
+	      "a range over a damaged leaf was given, or the rest of the file refused for it");
+	(void)fzn_node_files_remove(files, ref.root);
+}
+
+/* What `put_apart` is made to say, and how often it was asked. */
+static struct {
+	fzn_node_stickers_put_how_t how;
+	unsigned asked;
+	fzn_node_file_ref_t ref;
+} apart;
+
+static fzn_node_stickers_put_how_t put_apart(void *ctx, const char *path, fzn_node_sticker_built_t *built,
+                                             fzn_node_file_ref_t *ref, char *reply, size_t cap)
+{
+	(void)ctx;
+	(void)path;
+	apart.asked++;
+	if (apart.how == FZN_NODE_STICKERS_PUT_REFUSED)
+		(void)snprintf(reply, cap, "malformed as the child said\n");
+	(void)snprintf(built->name, sizeof(built->name), "a large pack");
+	built->name_len = strlen(built->name);
+	*ref = apart.ref;
+	return apart.how;
+}
+
+/* What `read_apart` answers, and how often it was asked. */
+static int read_later;
+static unsigned read_asked;
+
+static int read_apart(void *ctx)
+{
+	(void)ctx;
+	read_asked++;
+	return read_later;
+}
+
+/* A LARGE PACK, sec 2179: what it says of its stickers read past the first
+ * piece, its art only where it is asked for, and put by somebody else. */
+#define PACK_STICKERS 60u
+static void test_a_large_pack_reads_only_what_is_asked(fzn_node_files_t *files, const char *in)
+{
+	static uint8_t art_bytes[PACK_STICKERS][4096], drawn[4097], large[(1u << 20) + 7u], large_drawn[sizeof(large) + 1u];
+	static const uint8_t *art[PACK_STICKERS][FZN_STICKER_RENDITIONS_MAX];
+	static uint32_t art_len[PACK_STICKERS][FZN_STICKER_RENDITIONS_MAX];
+	static const uint8_t *sound[PACK_STICKERS];
+	static uint32_t sound_len[PACK_STICKERS];
+	static char spec[256u * 1024u], reply[FZN_REPLY_MAX + 2u];
+	static uint8_t estate[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN];
+	static fzn_node_settings_t ns;
+	fzn_sticker_manifest_t m;
+	fzn_node_stickers_t st;
+	char err[160], root[65], arg[400], out[300];
+	uint8_t *pack = NULL;
+	size_t at, i, k, len = 0;
+	uint64_t before;
+	FILE *f;
+
+	memset(cells, 0, sizeof(cells));
+	memset(estate, 0xe5, sizeof(estate));
+	memset(host, 0x40, sizeof(host));
+	ns.estate = estate;
+	memset(&st, 0, sizeof(st));
+	st.files = files;
+	st.settings = &ns;
+	st.host = host;
+	st.hash = &HASH;
+	at = (size_t)snprintf(spec, sizeof(spec), "name a large pack\n");
+	for (i = 0; i < PACK_STICKERS; i++) {
+		at += (size_t)snprintf(spec + at, sizeof(spec) - at, "sticker %zu static\n", i + 1u);
+		for (k = 0; k < 8u; k++)
+			at += (size_t)snprintf(spec + at, sizeof(spec) - at, "keyword %zu %0200zu\n", k, i);
+		at += (size_t)snprintf(spec + at, sizeof(spec) - at, "main png 8 8 art/a.png\n");
+		memset(art_bytes[i], (int)(i + 1u), sizeof(art_bytes[i]));
+		art[i][0] = art_bytes[i];
+		art_len[i][0] = sizeof(art_bytes[i]);
+	}
+	memset(large, 0x5b, sizeof(large));
+	art[1][0] = large;
+	art_len[1][0] = sizeof(large);
+	memset(&m, 0, sizeof(m));
+	m.entries = calloc(PACK_STICKERS, sizeof(m.entries[0]));
+	m.cap = PACK_STICKERS;
+	CHECK(m.entries && fzn_sticker_spec_parse(spec, at, &m, err, sizeof(err)), "fixture: a spec of sixty stickers");
+	m.id = 78u;
+	CHECK(fzn_sticker_pack_build(&m, (const uint8_t *const(*)[FZN_STICKER_RENDITIONS_MAX])art,
+	                             (const uint32_t(*)[FZN_STICKER_RENDITIONS_MAX])art_len, (const uint8_t *const *)sound,
+	                             sound_len, NULL, 0, &len)
+	              && (pack = malloc(len)) != NULL
+	              && fzn_sticker_pack_build(&m, (const uint8_t *const(*)[FZN_STICKER_RENDITIONS_MAX])art,
+	                                        (const uint32_t(*)[FZN_STICKER_RENDITIONS_MAX])art_len,
+	                                        (const uint8_t *const *)sound, sound_len, pack, len, &len)
+	              && len > 64u * 1024u + sizeof(art_bytes) && (f = fopen(src_path, "wb")) != NULL
+	              && fwrite(pack, 1u, len, f) == len && fclose(f) == 0,
+	      "fixture: its pack, what it says of them past the first piece read");
+	free(pack);
+	free(m.entries);
+
+	/* PUT BY SOMEBODY ELSE: not here until they say it is, and then kept. */
+	(void)snprintf(arg, sizeof(arg), "sticker %s", src_path);
+	CHECK(fzn_node_files_put_keyed(files, src_path, (const uint8_t *)"another key of this test, 32 byte", &apart.ref)
+	              == FZN_NODE_FILES_OK,
+	      "fixture: the pack put");
+	st.put_apart = put_apart;
+	apart.asked = 0;
+	apart.how = FZN_NODE_STICKERS_PUT_LATER;
+	CHECK(said_stickers(&st, FZN_VERB_PUT, arg, reply, sizeof(reply)) && !strncmp(reply, "error ", 6u)
+	              && said_stickers(&st, FZN_VERB_LIST, "sticker", reply, sizeof(reply)) && !strncmp(reply, "ok 0 ", 5u),
+	      "a pack being put apart was answered as put, or kept before it was");
+	apart.how = FZN_NODE_STICKERS_PUT_REFUSED;
+	CHECK(said_stickers(&st, FZN_VERB_PUT, arg, reply, sizeof(reply)) && !strcmp(reply, "malformed as the child said\n"),
+	      "why a pack was not built was not said");
+	apart.how = FZN_NODE_STICKERS_PUT_DONE;
+	CHECK(said_stickers(&st, FZN_VERB_PUT, arg, reply, sizeof(reply)) && !strncmp(reply, "ok ", 3u) && apart.asked == 3u,
+	      "a pack put apart was not kept");
+	memcpy(root, reply + 3, 64u);
+	root[64] = '\0';
+
+	/* WHAT IT SAYS, and no more: a page of its stickers, the art unread. */
+	(void)snprintf(arg, sizeof(arg), "sticker %s", root);
+	before = opened_leaves;
+	CHECK(said_stickers(&st, FZN_VERB_LIST, arg, reply, sizeof(reply)) && !strncmp(reply, "ok 60 0 1,", 10u),
+	      "a pack whose stickers run past the first piece was not listed");
+	CHECK(opened_leaves - before > 64u && opened_leaves - before < (len / 1024u) - 80u,
+	      "a pack's art was read to list its stickers");
+	/* A LARGE ONE'S ART WRITTEN BY SOMEBODY ELSE, and not here as well; a small
+	 * one's in the call. */
+	(void)snprintf(out, sizeof(out), "%s/drawn", top);
+	(void)snprintf(arg, sizeof(arg), "sticker %s 2 main %s", root, out);
+	st.read_apart = read_apart;
+	read_later = 1;
+	read_asked = 0;
+	before = opened_leaves;
+	CHECK(said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "error ", 6u) && read_asked == 1u
+	              && access(out, F_OK) != 0 && opened_leaves - before < 500u,
+	      "a large rendition being written by somebody else was read or written here too");
+	read_later = 0;
+	CHECK(said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "ok ", 3u) && read_asked == 2u
+	              && (f = fopen(out, "rb")) != NULL && fread(large_drawn, 1u, sizeof(large_drawn), f) == sizeof(large)
+	              && fclose(f) == 0 && !memcmp(large_drawn, large, sizeof(large)) && remove(out) == 0,
+	      "a large rendition nobody else writes was not written here");
+	read_later = 1;
+	(void)snprintf(arg, sizeof(arg), "sticker %s 3 main %s", root, out);
+	CHECK(said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "ok ", 3u) && read_asked == 2u
+	              && remove(out) == 0,
+	      "a small rendition was not written in the call");
+	read_later = 0;
+	/* THE LAST ONE'S ART DAMAGED: the first one's is written out all the same. */
+	(void)snprintf(arg, sizeof(arg), "sticker %s 1 main %s", root, out);
+	CHECK(flip(in, apart.ref.root, "", (long)((len - 100u) / 1024u) * 1056L + 40L)
+	              && said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "ok ", 3u)
+	              && (f = fopen(out, "rb")) != NULL && fread(drawn, 1u, sizeof(drawn), f) == 4096u && fclose(f) == 0
+	              && memcmp(drawn, art_bytes[0], 4096u) == 0 && remove(out) == 0,
+	      "one sticker's art was not written out as it is, or refused for another's");
+	(void)snprintf(arg, sizeof(arg), "sticker %s 60 main %s", root, out);
+	CHECK(said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "error the rendition", 19u)
+	              && access(out, F_OK) != 0,
+	      "a sticker's damaged art was written out");
+	(void)fzn_node_files_remove(files, apart.ref.root);
+}
+
 /* A PACK FILE KEPT BY ITS BYTES, sec 1278: put by path twice, one root;
  * one of version 4 refused, the converter named; a name past its cell
  * kept cut at a character. */
@@ -2708,6 +2917,8 @@ int main(void)
 		test_a_file_changed_while_put();
 #ifdef FZN_STICKERS_ON
 		test_the_sticker_verbs_are_this_users(&F);
+		test_a_range_is_read_into_memory(&F, dir);
+		test_a_large_pack_reads_only_what_is_asked(&F, dir);
 		test_a_key_from_the_content(&F);
 		test_a_pack_file_is_kept_by_its_bytes(&F);
 #endif

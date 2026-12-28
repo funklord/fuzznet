@@ -223,6 +223,19 @@ typedef struct fzn_notes_import_run {
 	size_t (*files)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t id[FZN_TREE_ID_LEN],
 	                int held);
 	void *files_ctx;
+	/* AN ENTRY WHOSE FILES ARE LARGE IS A PAGE'S ONLY ONE, sec 2179: with
+	 * `entry_bounded`, one that would set aside more than `entry_max` bytes is
+	 * left to a page of its own, `heavy` while it is taken -- so a host may
+	 * put its files in steps and run that page again, having changed nothing.
+	 * `ready` is asked before such an entry is made, of the files not yet
+	 * under it (`held`, the note an earlier import made, or NULL), `after`
+	 * where the page took one before it: 0 to take it, 1 to end the page
+	 * before it, -1 when its files are being put. Then, or where a mail's
+	 * part is, the run is `waiting`: nothing more is taken or refused, and
+	 * the page is to be run again. */
+	int entry_bounded, heavy, waiting;
+	uint64_t entry_max;
+	int (*ready)(void *ctx, const fzn_notes_import_entry_t *entry, const uint8_t *held, int after);
 } fzn_notes_import_run_t;
 
 /* WHETHER THE NEXT ENTRY IS ONE THIS PAGE TAKES, sec 1711, asked before

@@ -35,6 +35,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1800,6 +1801,8 @@ static int part_decoded(const fzn_node_notes_t *n, const fzn_mail_attachment_t *
 	if (!body) {
 		const size_t room = FZN_NODE_NOTES_IMPORT_ICS_MAX;
 
+		if (n->read_apart && n->read_apart(n->part_ctx))
+			return 0;
 		if (!n->fetch_part || !(fetched = malloc(room))
 		    || !n->fetch_part(n->part_ctx, a->part, a->part_len, fetched, room, &body_len)) {
 			free(fetched);
@@ -1993,7 +1996,22 @@ struct paging {
 	char what[96];
 	uint64_t done, total, since_ms, last_ms;
 };
-static struct paging importing, exporting;
+static struct paging importing, exporting_here, *exporting = &exporting_here;
+
+/* AN EXPORT'S PAGE MAY BE WRITTEN BY A CHILD, sec 2179, which says here how far
+ * it came: in memory both have. Without it, the export is said by nobody. */
+static void exporting_shared(void)
+{
+	void *both;
+
+	if (exporting != &exporting_here)
+		return;
+	both = mmap(NULL, sizeof(*exporting), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (both == MAP_FAILED)
+		return;
+	memcpy(both, &exporting_here, sizeof(exporting_here));
+	exporting = both;
+}
 
 #define IMPORTING_STALE_MS 60000u
 
@@ -2019,8 +2037,8 @@ int fzn_node_notes_importing(uint64_t now_ms, uint64_t *done, uint64_t *since_s,
 int fzn_node_notes_exporting(uint64_t now_ms, uint64_t *done, uint64_t *total, uint64_t *since_s, char *what,
                              size_t cap)
 {
-	*total = exporting.total;
-	return paging_said(&exporting, now_ms, done, since_s, what, cap);
+	*total = exporting->total;
+	return paging_said(exporting, now_ms, done, since_s, what, cap);
 }
 
 /* A PAGE ANSWERED: `next` 0 ends the work named `shown`; otherwise it is
@@ -2057,6 +2075,18 @@ static void shown_name(const char *path, char *shown, size_t cap)
 }
 
 
+/* THE PAGE'S CLOCK, sec 2013: monotonic, so a wall clock set back holds
+ * no page open. */
+static uint64_t page_clock_ms(void *ctx)
+{
+	struct timespec ts;
+
+	(void)ctx;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0u;
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
 static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
                            const uint8_t folder[FZN_TREE_ID_LEN], enum folder_format format, size_t from,
                            const char *path, char *reply, size_t cap)
@@ -2070,6 +2100,7 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	struct folder_row *rows = NULL;
 	struct file_out o;
 	size_t count = 0, room = 0, i, written = 0, left_out = 0;
+	const uint64_t until = page_clock_ms(NULL) + (n->import_ms ? n->import_ms : FZN_NODE_NOTES_IMPORT_MS);
 	int k, ok = 1;
 
 	for (i = 0; i < view->count; i++) {
@@ -2102,6 +2133,13 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		return say(reply, cap, FZN_REPLY_MALFORMED, "past the last");
 	}
 	end = count - from > batch ? from + batch : count;
+	if (format == FOLDER_MBOX && n->read_apart) {
+		exporting_shared();
+		if (n->read_apart(n->part_ctx)) {
+			free(rows);
+			return say(reply, cap, FZN_REPLY_ERROR, "the folder is being written");
+		}
+	}
 	/* 0600: the mail is as private as the store it came from. A later
 	 * page adds to the file the first made. */
 	o.fd = from ? open(path, O_WRONLY | O_APPEND) : open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -2119,6 +2157,13 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		size_t body_len;
 		uint8_t *joined = NULL;
 
+		/* A PAGE'S TIME, sec 2179, as an import's: a mail's parts are read
+		 * back from their files, 16 MiB of them at most, and 256 such held
+		 * everybody else for half a minute. */
+		if (i > from && page_clock_ms(NULL) >= until) {
+			end = i;
+			break;
+		}
 		if (fzn_note_meta_open(node->content_type, node->content, node->content_len, &meta) != FZN_NOTE_OK
 		    || read_note(n, store, node, &meta, &note) != FZN_NOTES_OK) {
 			left_out++;
@@ -2171,7 +2216,7 @@ static size_t write_folder(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		char shown[96];
 
 		shown_name(path, shown, sizeof(shown));
-		paging_page(&exporting, shown, from, end < count ? end : (size_t)0, count, now(n));
+		paging_page(exporting, shown, from, end < count ? end : (size_t)0, count, now(n));
 	}
 	k = snprintf(detail, sizeof(detail), "%zu %zu %llu %zu", written, left_out, (unsigned long long)o.bytes,
 	             end < count ? end : (size_t)0);
@@ -2464,6 +2509,8 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 			if (fzn_mail_parts_named(note.text, note.text_len)) {
 				if (!n->fetch_part)
 					return say(reply, cap, FZN_REPLY_ERROR, "its parts are files this host cannot read");
+				if (n->read_apart && n->read_apart(n->part_ctx))
+					return say(reply, cap, FZN_REPLY_ERROR, "the message is being written");
 				if (!(joined = malloc(room)))
 					return say(reply, cap, FZN_REPLY_ERROR, "no memory for the message");
 				if (!fzn_mail_join(note.text, note.text_len, n->fetch_part, n->part_ctx, joined, room, &body_len)) {
@@ -3937,6 +3984,7 @@ static void import_ics_file(fzn_notes_import_run_t *run, const char *path, const
 
 /* A PART KEPT, ITS BYTES COUNTED against the page's budget, sec 1711. */
 struct kept_counted {
+	fzn_node_notes_t *n;
 	fzn_notes_import_run_t *run;
 	fzn_mail_keep_fn keep;
 	void *ctx;
@@ -3951,7 +3999,14 @@ static int keep_counted(void *ctx, const uint8_t *body, size_t len, char *name, 
 	 * parts were put again on every page after the one that took it. */
 	if (!fzn_notes_import_in_page(k->run))
 		return 0;
+	k->n->parts_apart = k->run->heavy;
 	r = k->keep(k->ctx, body, len, name, cap, name_len);
+	k->n->parts_apart = 0;
+	/* BEING PUT, sec 2179: the page is run again once it is. */
+	if (r < 0) {
+		k->run->waiting = 1;
+		return 0;
+	}
 	if (r)
 		k->run->kept += len;
 	return r;
@@ -3971,7 +4026,7 @@ static void import_mail_file(fzn_node_notes_t *n, fzn_notes_import_run_t *run, c
 		return;
 	}
 	{
-		struct kept_counted counted = { run, n->keep_part, n->part_ctx };
+		struct kept_counted counted = { n, run, n->keep_part, n->part_ctx };
 
 		(void)fzn_notes_import_mail(mail, len, fzn_notes_import_take, run, fzn_notes_import_refuse, run,
 		                            n->keep_part ? keep_counted : NULL, &counted);
@@ -4055,6 +4110,49 @@ static int beside_held(fzn_node_notes_t *n, const uint8_t parent[FZN_TREE_ID_LEN
 	return 0;
 }
 
+/* THE FILES `e` NAMES THAT ARE NOT UNDER ITS NOTE YET, each in its turn: the
+ * path of the next one there into `path` and its size into `st`, 0 past the
+ * last. */
+static int beside_next(const struct beside *b, const fzn_notes_import_entry_t *e, const uint8_t *held, size_t *at,
+                       char *path, size_t cap, struct stat *st)
+{
+	while (*at < e->files_len) {
+		const uint8_t *end = memchr(e->files + *at, 0, e->files_len - *at);
+		const size_t len = end ? (size_t)(end - (e->files + *at)) : e->files_len - *at;
+		char name[256];
+
+		if (len >= sizeof(name))
+			return 0;
+		memcpy(name, e->files + *at, len);
+		name[len] = '\0';
+		*at += len + 1u;
+		if ((!held || !beside_held(b->n, held, name)) && beside_path(b->dir, name, path, cap, st))
+			return 1;
+	}
+	return 0;
+}
+
+/* WHETHER ITS FILES ARE PUT, or small enough to be in the call, sec 2179. */
+static int beside_ready(void *ctx, const fzn_notes_import_entry_t *e, const uint8_t *held, int after)
+{
+	const struct beside *b = ctx;
+	char path[1024];
+	struct stat st;
+	uint64_t bytes = 0;
+	size_t at = 0;
+
+	while (beside_next(b, e, held, &at, path, sizeof(path), &st))
+		bytes += (uint64_t)st.st_size;
+	if (bytes <= b->run->entry_max)
+		return 0;
+	if (after)
+		return 1;
+	for (at = 0; beside_next(b, e, held, &at, path, sizeof(path), &st);)
+		if (b->n->file_apart(b->n->part_ctx, path) < 0)
+			return -1;
+	return 0;
+}
+
 static size_t beside_bring(void *ctx, const fzn_notes_import_entry_t *e, const uint8_t id[FZN_TREE_ID_LEN], int held)
 {
 	const struct beside *b = ctx;
@@ -4131,18 +4229,6 @@ static void mail_made(void *ctx, const fzn_notes_import_entry_t *e, const uint8_
  * note handed to `on_refused` -- the one source of `add import` and its
  * binary twin (sec 1973). 0 when the page ran, else the refusal, written
  * in `reply` in the verb's words. */
-/* THE PAGE'S CLOCK, sec 2013: monotonic, so a wall clock set back holds
- * no page open. */
-static uint64_t page_clock_ms(void *ctx)
-{
-	struct timespec ts;
-
-	(void)ctx;
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-		return 0u;
-	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
 static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, const uint8_t folder[FZN_TREE_ID_LEN],
                           size_t from, const uint8_t *at, size_t left, fzn_notes_import_refused_fn on_refused,
                           void *refused_ctx, char *reply, size_t cap)
@@ -4172,6 +4258,12 @@ static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, cons
 	beside.dir = path;
 	run->files = beside_bring;
 	run->files_ctx = &beside;
+	if (n->at_once) {
+		run->entry_bounded = 1;
+		run->entry_max = n->at_once(n->part_ctx);
+		if (n->file_apart && n->keep_file)
+			run->ready = beside_ready;
+	}
 	/* AN ABSOLUTE PATH ONLY, sec 662. */
 	if (left == 0u || left >= sizeof(path) || memchr(at, '\0', left) || at[0] != '/')
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH, PATH absolute");
@@ -4241,7 +4333,7 @@ static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, cons
 			 * Keep note is one entry whatever it holds, so it is counted
 			 * and not read (sec 991). A calendar is read, its entries
 			 * being its own. */
-			if (run->stopped) {
+			if (run->stopped || run->waiting) {
 				free(entries[i]);
 				continue;
 			}
@@ -4298,6 +4390,8 @@ static size_t import_page(fzn_node_notes_t *n, fzn_notes_import_run_t *run, cons
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           "a KNotes .ics, a Keep .json, a vCard .vcf, mail as .eml or .mbox, or a Takeout directory");
 	}
+	if (run->waiting)
+		return say(reply, cap, FZN_REPLY_ERROR, "its files are being taken in; ask again");
 	paging_page(&importing, shown, run->from, run->stopped ? run->next : 0u, 0u, run->now_ms);
 	return 0;
 }

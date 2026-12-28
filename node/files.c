@@ -3183,6 +3183,51 @@ fzn_node_files_err_t fzn_node_files_status(const fzn_node_files_t *files,
  * written a step. Each step opens the blob afresh, as a check's does (sec
  * 1708), so nothing holds the bitmap every read reuses, and a file removed
  * between two steps ends its export. */
+fzn_node_files_err_t fzn_node_files_read_into(const fzn_node_files_t *files, const fzn_node_file_ref_t *ref,
+                                              uint64_t offset, size_t len, uint8_t *out)
+{
+	static held_t h;
+	uint8_t sealed[FZN_BLOB_SEALED_MAX], plain[FZN_BLOB_LEAF_SIZE];
+	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
+	size_t done = 0;
+	int opened = 0;
+
+	if (!files || !ref || !out || len == 0u)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	if (!open_any(files, ref->root, &h, &opened) || !opened)
+		return FZN_NODE_FILES_ERR_ABSENT;
+	if (h.length != ref->length)
+		err = FZN_NODE_FILES_ERR_ABSENT;
+	else if (offset >= h.length || len > h.length - offset)
+		err = FZN_NODE_FILES_ERR_MALFORMED;
+	while (err == FZN_NODE_FILES_OK && done < len) {
+		const uint64_t i = (offset + done) / FZN_BLOB_LEAF_SIZE;
+		const size_t skip = (size_t)((offset + done) % FZN_BLOB_LEAF_SIZE);
+		size_t got = 0, plain_len = 0, n;
+
+		FILES_FAULT_SLOW_LEAF("READ_LEAF_US");
+		if (!fzn_spool_has(&h.spool, i))
+			err = FZN_NODE_FILES_ERR_ABSENT;
+		else if (fzn_spool_read(&h.spool, i, sealed, sizeof(sealed), &got) != FZN_SPOOL_OK
+		         || got < sealed_len_of(&h, i))
+			err = FZN_NODE_FILES_ERR_STORE;
+		else if (fzn_blob_leaf_open(files->hash, files->aead, ref->key, i, sealed, sealed_len_of(&h, i), plain,
+		                            sizeof(plain), &plain_len) != FZN_BLOB_OK
+		         || plain_len <= skip)
+			err = FZN_NODE_FILES_ERR_CRYPTO;
+		else {
+			n = plain_len - skip < len - done ? plain_len - skip : len - done;
+			memcpy(out + done, plain + skip, n);
+			done += n;
+		}
+	}
+	fzn_wipe(plain, sizeof(plain));
+	fzn_spool_file_close(&h.file);
+	if (err != FZN_NODE_FILES_OK)
+		fzn_wipe(out, done);
+	return err;
+}
+
 fzn_node_files_err_t fzn_node_files_exporting_begin(const fzn_node_files_t *files,
                                                     fzn_node_files_exporting_t *x,
                                                     const fzn_node_file_ref_t *ref, uint64_t offset,

@@ -259,6 +259,19 @@ typedef struct fzn_node_notes {
 	 * where they are, and are said to. `part_ctx` is handed it. */
 	int (*keep_file)(void *ctx, const char *path, uint8_t ref[FZN_NOTE_BLOB_REF_LEN]);
 	void *part_ctx;
+	/* THE BYTES OF FILES ONE ENTRY OF AN IMPORT PUTS IN THE CALL, sec 2179,
+	 * asked at each page: past them the entry has a page to itself, for which
+	 * `parts_apart` is set and `keep_part` may answer -1, and `file_apart`
+	 * is asked of each file beside it, -1 while it is being put and 1 when
+	 * `keep_file` may be: the page is then answered `error`, changed nothing,
+	 * and is to be asked again. NULL, every one is put in the call. */
+	uint64_t (*at_once)(void *ctx);
+	int (*file_apart)(void *ctx, const char *path);
+	int parts_apart;
+	/* A MAIL'S PART READ BACK to write the mail, its folder or the part out, or
+	 * to say its size, sec 2179: 1 when somebody else will answer the request, and what
+	 * this call answers goes nowhere. NULL or 0, it is done in the call. */
+	int (*read_apart)(void *ctx);
 	/* AND LET GO when the mail is purged here, sec 1645: each part's file
 	 * removed by the name it was kept by -- and an attachment's file, by
 	 * its reference in hex (sec 1726). Not asked for a file another note

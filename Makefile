@@ -10050,6 +10050,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A LARGE FILE PUT, WRITTEN OUT AND MENDED while others are answered, sec
 	@# 2171: FZN_TUNE_EXPORT_LEAF_US and TREE_LEAF_US too.
 	@TMPDIR=/dev/shm timeout 330 python3 tool/live_file_loop.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# FILES PUT FOR A REQUEST that brings them, sec 2179: a note's film, a mail's
+	@# parts and a sticker pack, others answered meanwhile.
+	@TMPDIR=/dev/shm timeout 330 python3 tool/live_files_apart.py $(BUILD_DIR)/faults/fuzznetd
 	@# A GROUP'S TYPING, sec 1796: a group past the bound with three hosts by
 	@# FZN_TUNE_GROUP_TYPING_MEMBERS, which only this build reads.
 	@timeout 600 python3 tool/live_group_typing.py $(BUILD_DIR)/faults/fuzznetd

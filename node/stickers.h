@@ -74,6 +74,22 @@
 #include "../search/search.h"
 
 struct fzn_sticker_ref; /* sticker/pack.h */
+/* A PACK BUILT AND NOT YET PUT, sec 2179: a file at `path`, to be put under
+ * `key`, and the name it goes by. */
+typedef struct fzn_node_sticker_built {
+	char path[FZN_NODE_FILES_DIR_MAX + 48u];
+	uint8_t key[FZN_BLOB_KEY_LEN];
+	char name[256];	/* FZN_STICKER_NAME_MAX and its NUL */
+	size_t name_len;
+} fzn_node_sticker_built_t;
+
+typedef enum fzn_node_stickers_put_how {
+	FZN_NODE_STICKERS_PUT_HERE = 0, /* nobody does it apart: here, in the call */
+	FZN_NODE_STICKERS_PUT_LATER,    /* begun; the same request is asked again when it is done */
+	FZN_NODE_STICKERS_PUT_REFUSED,  /* why, a whole answer, in the reply */
+	FZN_NODE_STICKERS_PUT_DONE      /* put, its reference and `name` given */
+} fzn_node_stickers_put_how_t;
+
 typedef struct fzn_node_stickers {
 	fzn_node_files_t *files;
 	const fzn_node_settings_t *settings;	/* `estate` set */
@@ -87,7 +103,23 @@ typedef struct fzn_node_stickers {
 	 * links none of them; NULL refuses `list sticker recent`. */
 	size_t (*recent)(void *ctx, struct fzn_sticker_ref *out, size_t max);
 	void *recent_ctx;
+	/* `put sticker PATH`'S WORK DONE APART, sec 2179: the pack built from
+	 * PATH and put, answered nobody meanwhile. NULL, it is done in the call. */
+	fzn_node_stickers_put_how_t (*put_apart)(void *ctx, const char *path, fzn_node_sticker_built_t *built,
+	                                         fzn_node_file_ref_t *ref, char *reply, size_t cap);
+	void *put_ctx;
+	/* A LARGE RENDITION OR SOUND WRITTEN OUT, sec 2179, answered by somebody
+	 * else: 1 when it will be, and what this call answers goes nowhere. NULL
+	 * or 0, it is done in the call. */
+	int (*read_apart)(void *ctx);
 } fzn_node_stickers_t;
+
+/* THE FIRST HALF of `put sticker PATH`, sec 2179: a spec built, or a pack's file
+ * read and checked, and written to `built->path`, which must not be there. It
+ * reads and writes files alone and changes nothing the store knows, so a child
+ * may do it. 0 when it is, or the length of the refusal in `reply`. */
+size_t fzn_node_stickers_build(const fzn_node_stickers_t *st, const char *path, fzn_node_sticker_built_t *built,
+                               char *reply, size_t cap);
 
 /* The most stickers `list sticker recent` says. */
 #define FZN_NODE_STICKERS_RECENT_MAX 20u

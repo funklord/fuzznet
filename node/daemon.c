@@ -1313,6 +1313,36 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 /* THE LINE IN HAND, told from the same verb run by another inside it: only the first can be
  * answered later (sec 2171). One the daemon asks of itself is told apart by fzn_daemon_local. */
 static const fzn_request_t *local_own;
+
+#ifdef FZN_FILES_ON
+/* A REQUEST RUN AGAIN WHEN ITS FILES ARE PUT, sec 2179. An import's note with a
+ * large file beside it, a mail past a note and a sticker pack each put a file in
+ * the request that asked, three quarters of a second a 16 MiB and nobody
+ * answered. Such a request is kept instead, its connection with it: the loop
+ * puts the file a step a pass, and then runs the request again from its start,
+ * which finds the file put. Nothing may have been changed by the run that was
+ * given up, and its answer is not sent. */
+struct again;
+/* THE REQUEST IN HAND: `may` be kept, or `one` made for it. */
+static struct again_hand {
+	int may, binary, fd;
+	size_t parts; /* a mail's, counted: its name among what is put */
+	void *ctx;
+	fzn_authz_verdict_t verdict;
+	fzn_origin_t origin;
+	const fzn_peer_t *peer;
+	const fzn_request_t *request;
+	const uint8_t *msg;
+	size_t len;
+	struct again *one;
+	/* OR ANSWERED BY A CHILD: in it, `answering`; here, `answered`. */
+	int answering, answered;
+} again_hand;
+static int again_kept(void);
+static void again_child_answers(const char *reply, size_t n, size_t cap);
+static fzn_node_state_t *serving_state;
+#endif
+
 static size_t local_handle_own(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t origin, const fzn_peer_t *peer,
                                const fzn_request_t *request, char *reply, size_t reply_cap)
 {
@@ -1320,7 +1350,30 @@ static size_t local_handle_own(void *ctx, fzn_authz_verdict_t verdict, fzn_origi
 	size_t n;
 
 	local_own = request;
+#ifdef FZN_FILES_ON
+	{
+		const struct again_hand was = again_hand;
+
+		memset(&again_hand, 0, sizeof(again_hand));
+		again_hand.may = origin == FZN_ORIGIN_SAME_USER && serving_state && serving_state->local_taking
+		                 && !serving_state->local_taken;
+		again_hand.fd = again_hand.may ? serving_state->local_fd : -1;
+		again_hand.ctx = ctx;
+		again_hand.verdict = verdict;
+		again_hand.origin = origin;
+		again_hand.peer = peer;
+		again_hand.request = request;
+		n = local_handle(ctx, verdict, origin, peer, request, reply, reply_cap);
+		again_child_answers(reply, n, reply_cap);
+		if (again_kept()) {
+			serving_state->local_taken = 1;
+			n = 0;
+		}
+		again_hand = was;
+	}
+#else
 	n = local_handle(ctx, verdict, origin, peer, request, reply, reply_cap);
+#endif
 	local_own = outer;
 	return n;
 }
@@ -22715,7 +22768,302 @@ static int attachment_held_elsewhere(void *ctx, const uint8_t root[32])
 }
 
 #ifdef FZN_FILES_ON
+/* ---- requests run again, sec 2179 ---------------------------------------- */
+
+/* A FILE PUT FOR ONE, by what the request calls it. */
+struct again_put {
+	char *what;
+	int ok, ours, used; /* `ours` when its key is, so nothing else holds it */
+	fzn_node_file_ref_t ref;
+};
+
+struct again {
+	struct again *next;
+	int fd, binary, wanted;
+	void *ctx;
+	fzn_authz_verdict_t verdict;
+	fzn_origin_t origin;
+	fzn_peer_t peer;
+	fzn_request_t request;
+	uint8_t *bytes; /* the message, or the line's verb and its argument */
+	size_t len;
+	struct again_put *puts;
+	size_t n_puts;
+	/* WHAT IT WAITS FOR: a file to put, `putting` once begun, or a child. */
+	char *what, path[FZN_SPOOL_FILE_PATH_MAX];
+	int putting, scratch, keyed;
+	uint8_t key[FZN_BLOB_KEY_LEN];
+	pid_t pid;
+	int pipe;
+#ifdef FZND_STICKERS
+	int built; /* 1 the pack is, -1 why not in `said` */
+	fzn_node_sticker_built_t pack;
+	char said[512];
+#endif
+	uint64_t began_ms, since;
+};
+static struct again *again_list;
+
+static int again_running(void) { return again_list != NULL; }
+
+static void again_free(struct again *a)
+{
+	size_t i;
+
+	if (a->pid > 0) {
+		(void)kill(a->pid, SIGKILL);
+		(void)waitpid(a->pid, NULL, 0);
+	}
+	if (a->pipe >= 0)
+		(void)close(a->pipe);
+	if (a->putting)
+		fzn_node_files_put_cancel(&files);
+	if (a->scratch)
+		(void)unlink(a->path);
+#ifdef FZND_STICKERS
+	if (a->pack.path[0])
+		(void)unlink(a->pack.path);
+	fzn_wipe(&a->pack, sizeof(a->pack));
+#endif
+	/* PUT AND NAMED BY NOTHING, the request having ended without it. */
+	for (i = 0; i < a->n_puts; i++) {
+		if (a->puts[i].ok && a->puts[i].ours && !a->puts[i].used)
+			(void)fzn_node_files_remove(&files, a->puts[i].ref.root);
+		free(a->puts[i].what);
+	}
+	if (a->puts)
+		fzn_wipe(a->puts, a->n_puts * sizeof(*a->puts));
+	free(a->puts);
+	free(a->what);
+	free(a->bytes);
+	free(a);
+}
+
+/* A REQUEST THAT ONLY READS, answered by a child: a mail written out with 16 MiB
+ * of parts, or a sticker's art, is one read of a held file and one write of the
+ * person's, a quarter of a second and more. The child goes on with the request
+ * where this host left it, answers the client itself and ends. */
+#define READING_MAX 4u
+#define READING_S 120u
+static pid_t reading_pid[READING_MAX];
+static void tcp_child_keeps(int a, int b);
+static int tcp_alive_ready(void);
+static void client_told(int client, const char *reply, size_t len, size_t room, const char *what);
+
+static int again_read_apart(void *ctx)
+{
+	struct again_hand *const h = &again_hand;
+	size_t i;
+	pid_t k;
+
+	(void)ctx;
+	if (h->answered)
+		return 1;
+	if (!h->may || h->one || h->answering
+	    || (!h->binary
+	        && !(h->request->parsed == FZN_VERB_GET
+	             && ((h->request->arg_len > 5u && !memcmp(h->request->arg, "note ", 5u))
+	                 || (h->request->arg_len > 8u && !memcmp(h->request->arg, "sticker ", 8u))))))
+		return 0;
+	for (i = 0; i < READING_MAX && reading_pid[i] > 0; i++)
+		;
+	if (i == READING_MAX) {
+		say(FZN_ENTRY_INFO, "files", "%u requests are being answered by a process each: this one in the call",
+		    READING_MAX);
+		return 0;
+	}
+	if (!tcp_alive_ready())
+		return 0;
+	if ((k = fork()) < 0) {
+		say(FZN_ENTRY_WARNING, "files", "no process to answer a request (%s): answered in the call", strerror(errno));
+		return 0;
+	}
+	if (k == 0) {
+		tcp_child_keeps(h->fd, -1);
+#ifdef FZN_LOG_FILE_ON
+		/* THE LOG'S NAMES ARE THE HOST'S to give, not a second process's. */
+		dlog.on = 0;
+#endif
+		(void)signal(SIGALRM, SIG_DFL);
+		(void)alarm(READING_S);
+		h->answering = 1;
+		return 0;
+	}
+	reading_pid[i] = k;
+	h->answered = 1;
+	return 1;
+}
+
+/* IN THE CHILD, the request done: a line's answer sent, a message's sent already. */
+static void again_child_answers(const char *reply, size_t n, size_t cap)
+{
+	if (!again_hand.answering)
+		return;
+	if (reply)
+		client_told(again_hand.fd, reply, n, cap, "a request answered by a process of its own");
+	_exit(0);
+}
+
+static void reading_tick(void)
+{
+	size_t i;
+
+	for (i = 0; i < READING_MAX; i++) {
+		int status = 0;
+
+		if (reading_pid[i] <= 0 || waitpid(reading_pid[i], &status, WNOHANG) == 0)
+			continue;
+		if (status != 0)
+			say(FZN_ENTRY_ERROR, "files", "the process answering a request ended before it had: status %d", status);
+		reading_pid[i] = 0;
+	}
+}
+
+/* THE ONE KEPT FOR THE REQUEST IN HAND, made at the first thing it waits for;
+ * NULL where it cannot be kept, and the work is done in the call. */
+static struct again *again_one(void)
+{
+	struct again_hand *const h = &again_hand;
+	struct again *a;
+
+	if (h->one || !h->may)
+		return h->one;
+	/* ITS OWN WORK ONLY: a line that has another run inside it has changed
+	 * something by then, and is not to be run twice. */
+	if (!h->binary
+	    && !(h->request->parsed == FZN_VERB_ADD && h->request->arg_len > 7u && !memcmp(h->request->arg, "import ", 7u))
+	    && !(h->request->parsed == FZN_VERB_PUT && h->request->arg_len > 8u && !memcmp(h->request->arg, "sticker ", 8u)))
+		return NULL;
+	if (!(a = calloc(1u, sizeof(*a))))
+		return NULL;
+	a->pipe = -1;
+	a->fd = h->fd;
+	a->binary = h->binary;
+	a->ctx = h->ctx;
+	a->verdict = h->verdict;
+	a->origin = h->origin;
+	a->peer = *h->peer;
+	a->len = h->binary ? h->len : h->request->verb_len + h->request->arg_len;
+	if (!(a->bytes = malloc(a->len + 1u))) {
+		free(a);
+		return NULL;
+	}
+	if (h->binary)
+		memcpy(a->bytes, h->msg, a->len);
+	else {
+		a->request = *h->request;
+		if (a->request.verb_len)
+			memcpy(a->bytes, h->request->verb, a->request.verb_len);
+		if (a->request.arg_len)
+			memcpy(a->bytes + a->request.verb_len, h->request->arg, a->request.arg_len);
+		a->request.verb = a->bytes;
+		a->request.arg = a->bytes + a->request.verb_len;
+	}
+	a->began_ms = mono_ms();
+	a->since = wall_clock();
+	return h->one = a;
+}
+
+/* THE RUN IN HAND IS OVER: 1 when its request waits, and is then the loop's. */
+static int again_kept(void)
+{
+	struct again *const a = again_hand.one;
+	struct again **end = &again_list;
+
+	/* A CHILD'S BY NOW: its connection is closed here, and the child's end of it
+	 * is what the client reads. */
+	if (again_hand.answered) {
+		(void)close(again_hand.fd);
+		return 1;
+	}
+	if (!a)
+		return 0;
+	again_hand.one = NULL;
+	if (!a->wanted) {
+		again_free(a);
+		return 0;
+	}
+	while (*end)
+		end = &(*end)->next;
+	*end = a;
+	return 1;
+}
+
+/* A FILE PUT FOR THE REQUEST IN HAND, `what` it calls it: 1 with its `ref`, 0
+ * where it would not be put, -1 while it is being. `key` the caller's, or NULL
+ * for a fresh one; a `scratch` file goes once it is read. */
+static int again_put(const char *what, const char *path, const uint8_t *key, int scratch, fzn_node_file_ref_t *ref)
+{
+	struct again *const a = again_one();
+	size_t i;
+
+	for (i = 0; a && i < a->n_puts; i++)
+		if (!strcmp(a->puts[i].what, what)) {
+			a->puts[i].used = 1;
+			*ref = a->puts[i].ref;
+			return a->puts[i].ok;
+		}
+	if (!a || a->what || strlen(path) >= sizeof(a->path) || !(a->what = strdup(what)))
+		return 0;
+	memcpy(a->path, path, strlen(path) + 1u);
+	a->scratch = scratch;
+	a->keyed = key != NULL;
+	if (key)
+		memcpy(a->key, key, sizeof(a->key));
+	a->wanted = 1;
+	return -1;
+}
+
+/* Whether the request in hand has had `what` put, or refused. */
+static int again_has(const char *what)
+{
+	const struct again *const a = again_hand.one;
+	size_t i;
+
+	for (i = 0; a && i < a->n_puts; i++)
+		if (!strcmp(a->puts[i].what, what))
+			return 1;
+	return 0;
+}
+
+/* ITS FILE PUT, or `err` why not. */
+static void again_put_end(struct again *a, fzn_node_files_err_t err, const fzn_node_file_ref_t *ref)
+{
+	struct again_put *more = realloc(a->puts, (a->n_puts + 1u) * sizeof(*more));
+
+	a->putting = 0;
+	if (err != FZN_NODE_FILES_OK)
+		say(FZN_ENTRY_WARNING, "files", "a file a request brings, %s, would not be put: %s", a->what,
+		    fzn_node_files_err_str(err));
+	if (!more) {
+		/* NOTHING SAYS IT IS PUT, so it would be asked for for ever. */
+		say(FZN_ENTRY_ERROR, "files", "no memory for a request's files: its client is not answered");
+		(void)shutdown(a->fd, SHUT_RDWR);
+		free(a->what);
+		a->what = NULL;
+		return;
+	}
+	a->puts = more;
+	memset(&more[a->n_puts], 0, sizeof(*more));
+	more[a->n_puts].what = a->what;
+	more[a->n_puts].ours = !a->keyed;
+	if (err == FZN_NODE_FILES_OK) {
+		more[a->n_puts].ok = 1;
+		more[a->n_puts].ref = *ref;
+	}
+	a->n_puts++;
+	a->what = NULL;
+}
+
 /* ---- a mail's parts as files, sec 1640 ----------------------------------- */
+
+/* THE BYTES OF FILES AN IMPORT'S ENTRY PUTS IN THE CALL, sec 2179: about 25 ms of
+ * them, and none while another file is being put, which it would be refused for. */
+#define NOTE_FILES_AT_ONCE (512u * 1024u)
+static uint64_t note_files_at_once(void *ctx)
+{
+	return ((const fzn_node_files_t *)ctx)->put ? 0u : NOTE_FILES_AT_ONCE;
+}
 
 /* WHERE A PART WAITS while it is sealed or opened: the store's own
  * directory, never the working one. */
@@ -22728,18 +23076,31 @@ static int mail_part_keep(void *ctx, const uint8_t *body, size_t len, char *name
 	fzn_node_files_t *f = ctx;
 	fzn_node_file_ref_t ref;
 	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
-	char path[FZN_NODE_SHELF_DIR_MAX + 32];
+	char path[FZN_NODE_SHELF_DIR_MAX + 32], what[48];
 	int fd, ok, n;
 
 	if (!f || cap < 2u * FZN_NODE_FILE_REF_LEN)
 		return 0;
+	/* ONE OF A LARGE MAIL'S, put between the loop's passes: by its place and
+	 * length in the mail, which each run splits the same way. */
+	const int apart = node_notes.parts_apart && again_one();
+	if (apart) {
+		(void)snprintf(what, sizeof(what), "part %zu of %zu bytes", ++again_hand.parts, len);
+		if (again_has(what)) {
+			ok = again_put(what, what, NULL, 0, &ref);
+			goto said;
+		}
+	}
 	n = snprintf(path, sizeof(path), "%s/mail-part.XXXXXX", mail_part_dir);
 	if (n < 0 || (size_t)n >= sizeof(path) || (fd = mkstemp(path)) < 0)
 		return 0;
 	ok = write(fd, body, len) == (ssize_t)len;
 	ok = (close(fd) == 0) && ok;
+	if (ok && apart && (ok = again_put(what, path, NULL, 1, &ref)) < 0)
+		return -1;
 	ok = ok && fzn_node_files_put(f, path, &ref) == FZN_NODE_FILES_OK;
 	(void)unlink(path);
+said:
 	if (!ok)
 		return 0;
 	fzn_node_file_ref_write(&ref, bytes);
@@ -22757,23 +23118,34 @@ static int note_file_keep(void *ctx, const char *path, uint8_t ref[FZN_NOTE_BLOB
 	fzn_node_file_ref_t r;
 
 	_Static_assert(FZN_NOTE_BLOB_REF_LEN == FZN_NODE_FILE_REF_LEN, "an attachment note holds a file's reference");
-	if (!ctx || fzn_node_files_put((fzn_node_files_t *)ctx, path, &r) != FZN_NODE_FILES_OK)
+	if (!ctx || (again_has(path) ? !again_put(path, path, NULL, 0, &r)
+	                             : fzn_node_files_put((fzn_node_files_t *)ctx, path, &r) != FZN_NODE_FILES_OK))
 		return 0;
 	fzn_node_file_ref_write(&r, ref);
 	fzn_wipe(&r, sizeof(r));
 	return 1;
 }
 
-/* And fetched back: opened into a working file, read, and the file gone. */
+/* AND BEFORE IT, a large one's: -1 while the loop puts it, sec 2179. */
+static int note_file_apart(void *ctx, const char *path)
+{
+	fzn_node_file_ref_t r;
+
+	(void)ctx;
+	if (!again_one() || again_has(path))
+		return 1;
+	return again_put(path, path, NULL, 0, &r) < 0 ? -1 : 1;
+}
+
+/* And fetched back, read into the caller's own bytes: written to a working file
+ * and read from it, 16 MiB took 0.24 s (sec 2179). */
 static int mail_part_fetch(void *ctx, const char *name, size_t name_len, uint8_t *out, size_t cap, size_t *len)
 {
 	const fzn_node_files_t *f = ctx;
 	fzn_node_file_ref_t ref;
 	uint8_t bytes[FZN_NODE_FILE_REF_LEN];
-	char path[FZN_NODE_SHELF_DIR_MAX + 32];
-	ssize_t got;
 	size_t i;
-	int fd, n, ok;
+	int ok;
 
 	if (!f || name_len != 2u * FZN_NODE_FILE_REF_LEN)
 		return 0;
@@ -22791,28 +23163,10 @@ static int mail_part_fetch(void *ctx, const char *name, size_t name_len, uint8_t
 		fzn_wipe(&ref, sizeof(ref));
 		return 0;
 	}
-	n = snprintf(path, sizeof(path), "%s/mail-part.XXXXXX", mail_part_dir);
-	if (n < 0 || (size_t)n >= sizeof(path) || (fd = mkstemp(path)) < 0) {
-		fzn_wipe(&ref, sizeof(ref));
-		return 0;
-	}
-	/* THE EXPORT MAKES ITS FILE ITSELF, and refuses one that is there. */
-	(void)close(fd);
-	(void)unlink(path);
-	ok = fzn_node_files_export(f, &ref, path) == FZN_NODE_FILES_OK;
+	ok = ref.length != 0u && fzn_node_files_read_into(f, &ref, 0u, (size_t)ref.length, out) == FZN_NODE_FILES_OK;
+	*len = (size_t)ref.length;
 	fzn_wipe(&ref, sizeof(ref));
-	if (!ok)
-		return 0;
-	fd = open(path, O_RDONLY);
-	(void)unlink(path);
-	if (fd < 0)
-		return 0;
-	got = read(fd, out, cap);
-	(void)close(fd);
-	if (got < 0)
-		return 0;
-	*len = (size_t)got;
-	return 1;
+	return ok;
 }
 
 /* WHETHER ANYTHING BUT A NOTE HOLDS `root`, sec 1726 -- the notes asked
@@ -36910,6 +37264,9 @@ static void put_tick(void)
 	if (!put_running())
 		return;
 	e = put_now();
+	/* A REQUEST'S OWN FILE BEING PUT, sec 2179: the queue's next after it. */
+	if (!e && files.put)
+		return;
 	/* THE NEXT IN THE QUEUE, begun when none runs. */
 	for (i = 0; !e && i < put_n; i++) {
 		fzn_node_files_err_t err;
@@ -37007,7 +37364,7 @@ static int put_later(const char *path, int public_)
 	struct stat sb;
 
 	if (!file_client_may() || strlen(path) >= sizeof(e->path) || stat(path, &sb) != 0
-	    || (!put_running() && sb.st_size <= (off_t)PUT_AT_ONCE))
+	    || (!put_running() && !files.put && sb.st_size <= (off_t)PUT_AT_ONCE))
 		return 0;
 	e = put_queue(path, public_);
 	if (!e) {
@@ -37227,6 +37584,9 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 static int put_running(void) { return 0; }
 static int export_running(void) { return 0; }
 static void export_tick(void) {}
+static int again_running(void) { return 0; }
+static void again_tick(void) {}
+static void reading_tick(void) {}
 static const int letting_go = 0;
 static void let_go_tick(void) {}
 
@@ -37910,6 +38270,15 @@ static size_t jobs_said(char *out, size_t cap)
 			at = jobs_line(out, cap, at, "adding", 0u, waiting, "files", 0u, "files waiting to be added");
 	}
 #ifdef FZN_FILES_ON
+	/* AND ONE A REQUEST BROUGHT, sec 2179, by the name it has on the disk. */
+	if (again_list && again_list->putting) {
+		const char *const base = strrchr(again_list->what, '/');
+		uint64_t done = 0, total = 0;
+
+		fzn_node_files_put_progress(&files, &done, &total);
+		at = jobs_line(out, cap, at, "adding", done, total, "leaves", again_list->since,
+		               base ? base + 1 : again_list->what);
+	}
 	/* EXPORTING: a file written out for a client, sec 2171, how far in the
 	 * whole file though a range was asked, as a view asks one after another. */
 	{
@@ -40318,6 +40687,11 @@ static int local_binary_send_wait(int fd, const uint8_t *msg, size_t len)
 
 static int local_put(void *ctx, const uint8_t *msg, size_t len)
 {
+#ifdef FZN_FILES_ON
+	/* A RUN GIVEN UP answers nobody, sec 2179: its request is run again. */
+	if (again_hand.binary && (again_hand.answered || (again_hand.one && again_hand.one->wanted)))
+		return 1;
+#endif
 	if (len >= 2u && msg[0] == FZN_CMD_STATUS) {
 		local_last_status = msg[1];
 		local_last_unchanged = len >= 12u && msg[2] == 9u && memcmp(msg + 3, "unchanged", 9u) == 0;
@@ -40760,6 +41134,187 @@ static int local_stickers(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no stickers"), 0;
 	(void)fzn_node_stickers_binary(&node_stickers, msg, len, local_put, &fd);
 	return 0;
+}
+
+#ifdef FZN_FILES_ON
+/* THE CHILD'S WORK, sec 2179: the pack built to its file, and what came of it
+ * said once. */
+struct pack_said {
+	int ok;
+	fzn_node_sticker_built_t pack;
+	char why[512];
+};
+
+static void pack_child(const char *path, const fzn_node_sticker_built_t *to, int out)
+{
+	static struct pack_said said;
+
+	tcp_child_keeps(out, -1);
+#ifdef FZN_LOG_FILE_ON
+	dlog.on = 0; /* its names are the host's to give */
+#endif
+	said.pack = *to;
+	said.ok = fzn_node_stickers_build(&node_stickers, path, &said.pack, said.why, sizeof(said.why)) == 0u;
+	_exit(write(out, &said, sizeof(said)) == (ssize_t)sizeof(said) ? 0 : 1);
+}
+
+/* `put sticker PATH`: a child builds the pack, the loop puts it. */
+static fzn_node_stickers_put_how_t pack_put_apart(void *ctx, const char *path, fzn_node_sticker_built_t *built,
+                                                  fzn_node_file_ref_t *ref, char *reply, size_t cap)
+{
+	static unsigned serial;
+	struct again *const a = again_one();
+	int fds[2], r;
+
+	(void)ctx;
+	if (!a)
+		return FZN_NODE_STICKERS_PUT_HERE;
+	if (!a->built) {
+		(void)snprintf(a->pack.path, sizeof(a->pack.path), "%s/.sticker.%ld.apart.%u", files.dir, (long)getpid(), serial++);
+		if (!tcp_alive_ready() || pipe(fds) != 0) {
+			a->pack.path[0] = '\0';
+			return FZN_NODE_STICKERS_PUT_HERE;
+		}
+		if ((a->pid = fork()) == 0) {
+			(void)close(fds[0]);
+			pack_child(path, &a->pack, fds[1]);
+		}
+		(void)close(fds[1]);
+		if (a->pid < 0) {
+			(void)close(fds[0]);
+			a->pid = 0;
+			a->pack.path[0] = '\0';
+			say(FZN_ENTRY_WARNING, "stickers", "no process to build %s in (%s): built in the call", path, strerror(errno));
+			return FZN_NODE_STICKERS_PUT_HERE;
+		}
+		(void)fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+		a->pipe = fds[0];
+		a->wanted = 1;
+		return FZN_NODE_STICKERS_PUT_LATER;
+	}
+	if (a->built < 0) {
+		(void)snprintf(reply, cap, "%s", a->said);
+		return FZN_NODE_STICKERS_PUT_REFUSED;
+	}
+	if ((r = again_put("the pack", a->pack.path, a->pack.key, 1, ref)) < 0)
+		return FZN_NODE_STICKERS_PUT_LATER;
+	*built = a->pack;
+	if (r > 0)
+		return FZN_NODE_STICKERS_PUT_DONE;
+	(void)snprintf(reply, cap, "error the pack would not be put\n");
+	return FZN_NODE_STICKERS_PUT_REFUSED;
+}
+
+/* ITS CHILD ENDED, or -1 while it works. */
+static int again_child(struct again *a)
+{
+	static struct pack_said said;
+	int status = 0;
+	pid_t k = waitpid(a->pid, &status, WNOHANG);
+
+	if (k == 0 || (k < 0 && errno == EINTR))
+		return -1;
+	a->pid = 0;
+	/* LESS THAN A PIPE HOLDS, so all of it is there at the end. */
+	_Static_assert(sizeof(said) <= 4096u, "a pack's answer fits the pipe");
+	memset(&said, 0, sizeof(said));
+	if (read(a->pipe, &said, sizeof(said)) != (ssize_t)sizeof(said)) {
+		say(FZN_ENTRY_ERROR, "stickers", "the process building a pack ended before it was built: status %d", status);
+		said.ok = 0;
+		(void)snprintf(said.why, sizeof(said.why), "error the pack was not built\n");
+	}
+	(void)close(a->pipe);
+	a->pipe = -1;
+	if (said.ok) {
+		a->pack = said.pack;
+		a->built = 1;
+	} else {
+		(void)snprintf(a->said, sizeof(a->said), "%s", said.why);
+		a->built = -1;
+	}
+	fzn_wipe(&said, sizeof(said));
+	return 0;
+}
+#endif
+#endif
+
+#ifdef FZN_FILES_ON
+static int local_binary(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *msg, size_t len);
+
+/* THE FIRST OF THEM a step on, and run again when what it waits for is done; one
+ * whose client hung up is let go, with what was put for it. */
+static void again_tick(void)
+{
+	static char reply[FZN_NODE_LOCAL_REPLY_MAX + 1u];
+	struct again *const a = again_list;
+	struct file_client client = { -1, 0 };
+	const uint64_t began = mono_ms();
+	fzn_node_file_ref_t ref;
+	size_t n;
+	int finished = 0;
+
+	if (!a)
+		return;
+	client.fd = a->fd;
+	if (file_client_gone(&client)) {
+		say(FZN_ENTRY_INFO, "files", "a request waiting for its files given up: whoever asked is gone");
+		again_list = a->next;
+		(void)close(a->fd);
+		again_free(a);
+		return;
+	}
+#ifdef FZND_STICKERS
+	if (a->pid > 0 && again_child(a) < 0)
+		return;
+#endif
+	if (a->what && !a->putting) {
+		fzn_node_files_err_t err;
+
+		if (files.put)
+			return;
+		err = fzn_node_files_put_begin(&files, a->path, a->keyed ? a->key : NULL);
+		if (a->scratch)
+			(void)unlink(a->path);
+		a->scratch = 0;
+		a->putting = err == FZN_NODE_FILES_OK;
+		if (err != FZN_NODE_FILES_OK)
+			again_put_end(a, err, NULL);
+	}
+	while (a->putting && mono_ms() - began < PUT_TICK_MS) {
+		const fzn_node_files_err_t err = fzn_node_files_put_step(&files, PUT_STEP_LEAVES, &finished, &ref);
+
+		if (err != FZN_NODE_FILES_OK || finished)
+			again_put_end(a, err, &ref);
+	}
+	fzn_wipe(&ref, sizeof(ref));
+	if (a->putting || mono_ms() - began >= PUT_TICK_MS)
+		return;
+	/* ALL IT WAITED FOR IS DONE: from its start. */
+	again_list = a->next;
+	a->next = NULL;
+	a->wanted = 0;
+	memset(&again_hand, 0, sizeof(again_hand));
+	again_hand.binary = a->binary;
+	again_hand.fd = a->fd;
+	again_hand.one = a;
+	again_hand.msg = a->binary ? a->bytes : NULL;
+	again_hand.request = a->binary ? NULL : &a->request;
+	if (a->binary)
+		(void)local_binary(a->ctx, a->fd, a->origin, &a->peer, a->bytes, a->len);
+	else {
+		n = local_handle(a->ctx, a->verdict, a->origin, &a->peer, &a->request, reply, sizeof(reply) - 1u);
+		if (!n)
+			n = fzn_node_status_line(a->verdict, a->origin, reply, sizeof(reply) - 1u);
+		if (!a->wanted)
+			client_told(a->fd, reply, n, sizeof(reply) - 1u, "a request that waited for its files");
+	}
+	if (!a->wanted) {
+		say(FZN_ENTRY_DEBUG, "files", "a request answered %llu ms after it was asked, %zu file(s) put for it",
+		    (unsigned long long)(mono_ms() - a->began_ms), a->n_puts);
+		(void)close(a->fd);
+	}
+	(void)again_kept();
+	memset(&again_hand, 0, sizeof(again_hand));
 }
 #endif
 
@@ -43812,7 +44367,32 @@ static int local_binary(void *ctx, int fd, fzn_origin_t origin, const fzn_peer_t
 
 	local_last_status = -1;
 	local_last_unchanged = 0;
+#ifdef FZN_FILES_ON
+	{
+		const struct again_hand was = again_hand;
+
+		/* FRESH, or one of again_tick's, which it has set up. */
+		if (!again_hand.one || again_hand.msg != msg) {
+			memset(&again_hand, 0, sizeof(again_hand));
+			again_hand.may = origin == FZN_ORIGIN_SAME_USER;
+			again_hand.binary = 1;
+			again_hand.fd = fd;
+			again_hand.ctx = ctx;
+			again_hand.origin = origin;
+			again_hand.peer = peer;
+			again_hand.msg = msg;
+			again_hand.len = len;
+			r = local_binary_answer(ctx, fd, origin, peer, msg, len);
+			again_child_answers(NULL, 0, 0);
+			if (again_kept())
+				r = 1;
+			again_hand = was;
+		} else
+			r = local_binary_answer(ctx, fd, origin, peer, msg, len);
+	}
+#else
 	r = local_binary_answer(ctx, fd, origin, peer, msg, len);
+#endif
 	if (subject && local_last_status == (int)FZN_STATUS_OK && !local_last_unchanged) {
 		situ_msg_t m;
 		situ_view_t v, b;
@@ -60744,7 +61324,7 @@ static void scrub_files(uint64_t now)
 		return;
 	/* AFTER WHAT SOMEBODY WAITS FOR, sec 2171: a file put in or written out, and
 	 * a tree being made, take their slice of the pass alone. */
-	if (put_running() || export_running() || fetch_tree_on())
+	if (put_running() || export_running() || fetch_tree_on() || again_running())
 		return;
 	/* OUT OF ITS TURN AND AT ONCE, sec 2179: one whose proof did not hold when a
 	 * peer asked for it, which this host serves no part of that does not. */
@@ -68616,6 +69196,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_stickers.settings = &node_settings;
 					node_stickers.host = identity.pubkey;
 					node_stickers.hash = &hash_ops;
+#ifdef FZN_FILES_ON
+					node_stickers.put_apart = pack_put_apart;
+					node_stickers.read_apart = again_read_apart;
+#endif
 #ifdef FZN_MESSAGES_ON
 					node_stickers.recent = stickers_recent;
 #endif
@@ -68687,6 +69271,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						node_notes.fetch_part = mail_part_fetch;
 						node_notes.drop_part = mail_part_drop;
 						node_notes.keep_file = note_file_keep;
+						node_notes.file_apart = note_file_apart;
+						node_notes.at_once = note_files_at_once;
+						node_notes.read_apart = again_read_apart;
 						node_notes.part_ctx = &files;
 					}
 #endif
@@ -69772,6 +70359,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* A FILE TAKEN IN A STEP AT A TIME, sec 1707. */
 			LOOP_TIMED("put_tick", put_tick());
 			LOOP_TIMED("export_tick", export_tick());
+			LOOP_TIMED("again_tick", again_tick());
+			LOOP_TIMED("reading_tick", reading_tick());
 			LOOP_TIMED("let_go_tick", let_go_tick());
 			/* EVERY LINE'S OLD ORDER READ A STEP AT A TIME, sec 2022. */
 			LOOP_TIMED("messages_order_tick", messages_order_tick());
@@ -69829,7 +70418,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
 			                                                                     || put_running()
-			                                                                     || export_running() || letting_go
+			                                                                     || export_running() || again_running() || letting_go
 			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending() || messages_letgo_pending()
 			                                                                     || (!round_step && texts_waiting())
