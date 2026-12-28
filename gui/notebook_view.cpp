@@ -1,6 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "type_here.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
@@ -1497,7 +1498,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * left on the button, a keyboard's next keys went nowhere), its
 	 * placeholder chosen so typing replaces it. */
 	auto focus_title = [this](const QString &placeholder) {
-		m_title->setFocus(Qt::OtherFocusReason);
+		fzn_type_here(m_title);
 		if (m_title->text() == placeholder)
 			m_title->selectAll();
 		else
@@ -3811,7 +3812,7 @@ void fzn_notebook_view::ask_new_folder()
 	if (!m_new_folder->isEnabled())
 		return;
 	m_folder_row->show();
-	m_folder_name->setFocus();
+	fzn_type_here(m_folder_name);
 }
 
 bool fzn_notebook_view::empty_trash()

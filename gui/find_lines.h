@@ -21,6 +21,7 @@
 #ifndef FZN_GUI_FIND_LINES_H
 #define FZN_GUI_FIND_LINES_H
 
+#include "type_here.h"
 #include "combo.h"
 #include "compact.h"
 #include "found_words.h"
@@ -151,7 +152,7 @@ class fzn_find_lines : public QWidget {
 		m_key = key;
 		m_kind->setCurrentIndex(0);
 		show();
-		m_words->setFocus();
+		fzn_type_here(m_words);
 		m_words->selectAll();
 	}
 	bool opened() const { return !isHidden(); }

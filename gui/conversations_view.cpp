@@ -1,6 +1,7 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "fade_words.h"
 #include "conversations_view.h"
+#include "type_here.h"
 #include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
@@ -893,7 +894,7 @@ void fzn_conversations_view::let_go_unless_kept()
 void fzn_conversations_view::ask_group_name()
 {
 	m_group_row->show();
-	m_group_name->setFocus();
+	fzn_type_here(m_group_name);
 }
 
 void fzn_conversations_view::on_open(std::function<void(const QString &)> open) { m_open = open; }

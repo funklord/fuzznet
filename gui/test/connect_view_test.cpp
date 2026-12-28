@@ -2,6 +2,7 @@
  * chosen, a line asked of it through this one's node and its answer read; and
  * answering, silent and refusing each said, the last with its button. */
 #include "../connect_view.h"
+#include "keyboard.h"
 #include "../rpc_ask.h"
 #include "shot.h"
 
@@ -205,8 +206,12 @@ int main(int argc, char **argv)
 	v.look_in();
 	CHECK(v.chosen() == SHOP && box->currentText() == "192.0.2.9:29300, as yourself", "in as oneself is not said so");
 	CHECK(v.leave(), "oneself could not leave");
-	Q_EMIT box->activated(box->count() - 1);
-	CHECK(v.asks_for_login(), "Another machine did not ask for what it needs");
+	{
+		const fzn_test_keyboard keyboard;
+		Q_EMIT box->activated(box->count() - 1);
+		CHECK(v.asks_for_login(), "Another machine did not ask for what it needs");
+		CHECK(keyboard.field() == v.findChildren<QLineEdit *>().value(0), "asked for a code, a phone brought no keyboard");
+	}
 	fzn_test_shot(&v, "connect_view_login");
 
 	/* WHERE THEY WERE LET IN BEFORE, sec 1845: listed, asked for the password
@@ -238,10 +243,14 @@ int main(int argc, char **argv)
 	CHECK(fzn_connect_view::ask(v.ask_ctx(), "get setting host host/idle-off", reply, sizeof reply)
 	              && !strncmp(reply, "error that visit is over", 24) && !v.asks_for_login(),
 	      "a page is not told its login is over");
-	QCoreApplication::processEvents();
-	CHECK(v.asks_for_login() && v.chosen() == SHOP && changes == 0
-	              && v.findChildren<QLineEdit *>()[2]->text().isEmpty(),
-	      "a login that ended is not asked for again where it was");
+	{
+		const fzn_test_keyboard keyboard;
+		QCoreApplication::processEvents();
+		CHECK(v.asks_for_login() && v.chosen() == SHOP && changes == 0
+		              && v.findChildren<QLineEdit *>()[2]->text().isEmpty(),
+		      "a login that ended is not asked for again where it was");
+		CHECK(!keyboard.field(), "a login that ended by itself brought a phone's keyboard up unasked");
+	}
 	fzn_test_shot(&v, "connect_view_over");
 	visit = "in";
 	CHECK(v.log_in(SHOP, "al", "a horse"), "it could not be logged in at again");

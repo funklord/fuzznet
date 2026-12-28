@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "type_here.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
@@ -395,7 +396,7 @@ bool fzn_music_view::open_details()
 	                           "of itself; the file is left as it is.")
 	                                .arg(words(e->title[0] ? e->title : e->name)));
 	m_edit->show();
-	m_fields.value(0)->setFocus();
+	fzn_type_here(m_fields.value(0));
 	return true;
 }
 

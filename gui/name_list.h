@@ -16,6 +16,7 @@
 
 
 extern "C" {
+#include "type_here.h"
 #include "../local/rpc.h"
 }
 
@@ -123,7 +124,7 @@ class fzn_name_list : public QListWidget {
 		c.setPosition(at + 1 + (int)typed.size(), QTextCursor::KeepAnchor);
 		c.insertText(name + QLatin1Char(' '));
 		m_box->setTextCursor(c);
-		m_box->setFocus();
+		fzn_type_here(m_box);
 		put_away();
 		return true;
 	}

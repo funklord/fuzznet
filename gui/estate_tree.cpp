@@ -1,5 +1,6 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
+#include "type_here.h"
 #include "keep_place.h"
 #include <qtkit/qtkit_announce.h>
 #include "contrast.h"
@@ -649,7 +650,7 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 				m_edit->setPlaceholderText(s.label);
 				m_edit->setText(setting(s.key));
 				m_edit->show();
-				m_edit->setFocus();
+				fzn_type_here(m_edit);
 				m_status->setText(tr("%1: type it, and press Enter.").arg(s.label));
 			} else {
 				(void)set_setting(s.key, t.second.second);
@@ -2438,7 +2439,7 @@ void fzn_estate_tree::show_join(bool shown)
 	m_add_machine->setVisible(!shown);
 	if (!shown)
 		return;
-	m_join_paste->setFocus();
+	fzn_type_here(m_join_paste);
 	if (joining() || !m_join_key->text().isEmpty())
 		return;
 	/* THIS MACHINE'S KEY TO GIVE, its prekey record in hex, read off the window's thread. */

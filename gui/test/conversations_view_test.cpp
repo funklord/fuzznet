@@ -9,6 +9,7 @@
  */
 
 #include "../conversations_view.h"
+#include "keyboard.h"
 #include "../contrast.h"
 #include "../later_lines.h"
 #include "shot.h"
@@ -1702,6 +1703,7 @@ int main(int argc, char **argv)
 			      "the row's menu was not opened through the host's hook, or its choice not acted on");
 		}
 		/* A NEW GROUP NAMED INLINE, no dialog. */
+		const fzn_test_keyboard keyboard;
 		w.ask_group_name();
 		QLineEdit *name = nullptr;
 		for (QLineEdit *e : w.findChildren<QLineEdit *>())
@@ -1712,6 +1714,7 @@ int main(int argc, char **argv)
 			if (b->text() == "Make the group")
 				make = b;
 		CHECK(name && make && name->isVisibleTo(&w), "New group did not ask the name inline");
+		CHECK(name && keyboard.field() == name, "New group asked a name with no keyboard on a phone");
 		if (name && make) {
 			name->setText("gardeners");
 			make->click();

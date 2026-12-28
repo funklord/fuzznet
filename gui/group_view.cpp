@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "type_here.h"
 
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -500,7 +501,7 @@ void fzn_group_view::ask_name()
 	m_name->setText(m_group);
 	m_name->selectAll();
 	show_naming(true);
-	m_name->setFocus();
+	fzn_type_here(m_name);
 }
 
 /* THE GROUP BY ITS ID AMONG THIS USER'S, under another name than it had

@@ -1,6 +1,7 @@
 /* The photographs this user's hosts hold, as a widget: gui/photo_view.h,
  * secs 1450, 1460. */
 #include "photo_view.h"
+#include "type_here.h"
 #include "compact.h"
 #include "count_words.h"
 #include "answer_near.h"
@@ -272,7 +273,7 @@ bool fzn_photo_view::open_date()
 	const QDateTime at = QDateTime::fromString(it->data(0, ROLE_TAKEN).toString(), QStringLiteral("yyyy-MM-ddTHH:mm:ss"));
 	m_date->setDateTime(at.isValid() ? at : QDateTime(QDate::currentDate(), QTime(12, 0)));
 	m_date_bar->show();
-	m_date->setFocus();
+	fzn_type_here(m_date);
 	return true;
 }
 

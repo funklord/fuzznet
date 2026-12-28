@@ -13,6 +13,7 @@
 #ifndef FZN_GUI_LATER_WHEN_H
 #define FZN_GUI_LATER_WHEN_H
 
+#include "type_here.h"
 #include "compact.h"
 #include "menu_exec.h"
 #include "plain_label.h"
@@ -134,7 +135,7 @@ class fzn_later_when : public QWidget {
 		m_time->setTime(was.time());
 		m_said->setText(tr("When is it to go?"));
 		show();
-		m_date->setFocus();
+		fzn_type_here(m_date);
 	}
 	/* THE ROW'S OWN, SET: false, and said, for one gone by. */
 	bool set(const QDateTime &at)

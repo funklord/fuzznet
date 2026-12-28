@@ -7192,7 +7192,7 @@ SABOTAGES = [
 	(
 		"contacts-view-card-unasked",
 		"gui/contacts_view.cpp",
-		"\t\tm_card_row->show();\n\t\tm_card->setFocus();\n",
+		"\t\tm_card_row->show();\n\t\tfzn_type_here(m_card);\n",
 		"",
 		"Add from a card asks the card inline -- sec 1515",
 	),
@@ -29418,7 +29418,7 @@ SABOTAGES = [
 	(
 		"contacts-not-a-card-focus-on-ask",
 		"gui/contacts_view.cpp",
-		"\t\t\tm_card->setFocus();\n\t\t\tm_card->selectAll();\n",
+		"\t\t\tfzn_type_here(m_card);\n\t\t\tm_card->selectAll();\n",
 		"",
 		"a card that is none leaves the focus on the card to mend, not Ask -- sec 1515",
 	),
@@ -38706,7 +38706,7 @@ SABOTAGES = [
 	(
 		"notebook-new-note-focus-on-button",
 		"gui/notebook_view.cpp",
-		"\t\tm_title->setFocus(Qt::OtherFocusReason);\n",
+		"\t\tfzn_type_here(m_title);\n",
 		"",
 		"New note leaves the focus on its button, and the next keys go nowhere; notebook_view_test",
 	),
@@ -42024,11 +42024,11 @@ SABOTAGES = [
 		'a backup into a picked name with brackets is put there; hosts_view_test -- sec 2015',
 	),
 	(
-		'sticker-picker-hidden-focus-lost',
-		'gui/conversation_view.cpp',
-		'\t\t\tm_text->setFocus(Qt::OtherFocusReason);\n',
-		'\t\t\t(void)0;\n',
-		'the sticker picker hidden leaves the lines at their end, the sticker sent in sight; conversation_view_test -- sec 2015',
+		"sticker-picker-hidden-focus-lost",
+		"gui/conversation_view.cpp",
+		"\t\t\tm_text->setFocus(Qt::OtherFocusReason); /* keyboard-not: put away, not to type */\n",
+		"\t\t\t(void)0;\n",
+		"the sticker picker hidden leaves the lines at their end, the sticker sent in sight; conversation_view_test -- sec 2015",
 	),
 	(
 		'line-drag-chooses',
@@ -46040,8 +46040,8 @@ SABOTAGES = [
 	(
 		"gui-login-over-takes-keys",
 		"gui/connect_view.cpp",
-		"\t\tif (asked || !at || at == this || isAncestorOf(at))\n",
-		"\t\tif (1)\n",
+		"\t\telse if (!at || at == this || isAncestorOf(at))\n",
+		"\t\telse\n",
 		"a login over puts the next keys typed elsewhere into a password's field -- sec 2199",
 	),
 	(
@@ -46064,6 +46064,27 @@ SABOTAGES = [
 		"\t\t\tm_drawings->at.insert(pack, kept.take(pack));\n",
 		"\t\t\t(void)0;\n",
 		"every picture is asked for again at each refresh -- sec 2199",
+	),
+	(
+		"gui-keyboard-not-brought",
+		"gui/type_here.h",
+		"\tfzn_keyboard_hook()(field);\n",
+		"",
+		"a field a press brings up has no keyboard on a phone -- sec 2202",
+	),
+	(
+		"gui-group-name-no-keyboard",
+		"gui/conversations_view.cpp",
+		"\tfzn_type_here(m_group_name);\n",
+		"\tm_group_name->setFocus();\n",
+		"New group's name has no keyboard on a phone -- sec 2202",
+	),
+	(
+		"gui-login-over-brings-keyboard",
+		"gui/connect_view.cpp",
+		"\t\tif (asked)\n\t\t\tfzn_type_here(field);\n",
+		"\t\tif (1)\n\t\t\tfzn_type_here(field);\n",
+		"a login over brings a phone's keyboard up unasked -- sec 2202",
 	),
 	(
 		"gui-heading-stays-chosen",

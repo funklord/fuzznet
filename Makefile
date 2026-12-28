@@ -1645,7 +1645,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/ask_aside.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/later_when.h gui/later_lines.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/later_when.h gui/later_lines.h gui/type_here.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -9004,6 +9004,30 @@ style: $(OBJS)
 		exit 1; \
 	else \
 		echo "style: $$n gui source(s) make no menu on the stack with a parent"; \
+	fi
+	@# AND NOBODY PUT IN A FIELD WITHOUT A KEYBOARD, sec 2202: setFocus()
+	@# brings none up on Android, so a field a person's press brings up is
+	@# taken by fzn_type_here (gui/type_here.h). A field here is a name its
+	@# file or that file's header declares as one; what is no plain name,
+	@# as (a ? b : c)->setFocus(), hides which it is and is refused too.
+	@n=0; bare=; \
+	for f in $(wildcard gui/*.cpp gui/*.h); do \
+		[ "$$f" = gui/type_here.h ] && continue; \
+		n=$$((n + 1)); h=$${f%.cpp}; h=$${h%.h}.h; [ -f "$$h" ] || h=$$f; \
+		for w in $$(grep -v 'keyboard-not:' "$$f" | grep -oE '[A-Za-z_0-9)]+(->|\.)setFocus\(' | sed -E 's/(->|\.)setFocus\($$//' | sort -u); do \
+			case "$$w" in *\)) bare="$$bare $$f:$$w"; continue;; esac; \
+			if grep -qE "\\b(Q[A-Za-z]*Edit|QSpinBox|QDoubleSpinBox|qtkit_line_box)\\b[^;(]*\\*(const )?$$w\\b" "$$f" "$$h"; then \
+				bare="$$bare $$f:$$w"; \
+			fi; \
+		done; \
+	done; \
+	if [ "$$n" -eq 0 ]; then \
+		echo "style: no gui sources to check for a field without a keyboard"; exit 1; \
+	elif [ -n "$$bare" ]; then \
+		echo "style: a field given the focus with no keyboard on a phone (fzn_type_here, or keyboard-not: and why), in:$$bare"; \
+		exit 1; \
+	else \
+		echo "style: $$n gui source(s) put nobody in a field without a keyboard"; \
 	fi
 	@# AND NO DIALOG OF QT'S, sec 1515: a QInputDialog or QMessageBox is a
 	@# second top-level window, the same abort under TalkBack as a menu. A

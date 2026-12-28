@@ -1,6 +1,7 @@
 /* See connect_view.h. */
 
 #include "connect_view.h"
+#include "type_here.h"
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "combo.h"
@@ -449,8 +450,12 @@ void fzn_connect_view::show_form(bool shown, const QString &host, bool asked)
 		 * being typed in took the next keys, into a password's field. */
 		QWidget *const at = QApplication::focusWidget();
 
-		if (asked || !at || at == this || isAncestorOf(at))
-			(host.isEmpty() ? m_code : m_password)->setFocus();
+		QLineEdit *const field = host.isEmpty() ? m_code : m_password;
+
+		if (asked)
+			fzn_type_here(field);
+		else if (!at || at == this || isAncestorOf(at))
+			field->setFocus(); /* keyboard-not: nobody asked for it */
 	} else {
 		m_waits->stop();
 		m_entering.clear();

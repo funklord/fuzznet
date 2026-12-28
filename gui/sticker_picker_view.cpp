@@ -1,5 +1,6 @@
 /* Choosing a sticker, and keeping packs: gui/sticker_picker_view.h, sec 1141. */
 #include "sticker_picker_view.h"
+#include "type_here.h"
 #include "compact.h"
 #include "count_words.h"
 #include "staged_file.h"
@@ -678,7 +679,7 @@ bool fzn_sticker_picker_view::ask_words(int limit, QString *words)
 	m_words_edit->setMaxLength(limit);
 	m_words_edit->clear();
 	m_words_row->show();
-	m_words_edit->setFocus();
+	fzn_type_here(m_words_edit);
 	QEventLoop wait;
 	int answer = 0;
 	const QMetaObject::Connection sent = connect(m_words_send, &QPushButton::clicked, [&]() {

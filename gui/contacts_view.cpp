@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "type_here.h"
 #include "ask_aside.h"
 #include "contrast.h"
 #include "compact.h"
@@ -399,7 +400,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	});
 	connect(m_add, &QPushButton::clicked, [this]() {
 		m_card_row->show();
-		m_card->setFocus();
+		fzn_type_here(m_card);
 	});
 	select_contact(-1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
@@ -772,7 +773,7 @@ bool fzn_contacts_view::offer_card(const QString &card, const QString &said)
 	if (fzn_rpc_node_card_read(text.constData(), (size_t)text.size(), offered, sizeof(offered), where,
 	                           sizeof(where))
 	    != FZN_RPC_OK) {
-		m_card->setFocus();
+		fzn_type_here(m_card);
 		say(first + tr("That is not a fuzznet card: it begins FZC1:."));
 		return false;
 	}
@@ -796,7 +797,7 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 		/* THE CARD TO MEND, not Ask: the focus left on Ask after this
 		 * refusal (fuzzypickles' walk, 20261224T0251Z). */
 		if (m_card_row->isVisibleTo(this)) {
-			m_card->setFocus();
+			fzn_type_here(m_card);
 			m_card->selectAll();
 		}
 		say(tr("That is not a fuzznet card: it begins FZC1:."));

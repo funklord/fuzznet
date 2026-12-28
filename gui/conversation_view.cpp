@@ -1,6 +1,7 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "fade_words.h"
 #include "conversation_view.h"
+#include "type_here.h"
 #include <qtkit/qtkit_style.h>
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
@@ -2863,7 +2864,7 @@ void fzn_conversation_view::send_at(qint64 at_ms)
 	                              .arg(fzn_due_words(at_ms, m_later->now_ms())));
 	m_later_row->show();
 	qtkit_announce(m_later_row, m_later_said->text());
-	m_text->setFocus();
+	fzn_type_here(m_text);
 }
 
 /* WHAT WAS SENT WAITS, said; what is sent next goes at once again. */
@@ -2970,7 +2971,7 @@ void fzn_conversation_view::show_stickers(bool on)
 	if (!on && m_picker->isVisible()) {
 		QWidget *focus = QApplication::focusWidget();
 		if (focus && (focus == m_picker || m_picker->isAncestorOf(focus)))
-			m_text->setFocus(Qt::OtherFocusReason);
+			m_text->setFocus(Qt::OtherFocusReason); /* keyboard-not: put away, not to type */
 	}
 	if (on)
 		(void)m_picker->refresh();
@@ -3214,7 +3215,7 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 		m_reply_row->setVisible(!m_reply_to.isEmpty());
 	}
 	if (!m_reply_to.isEmpty())
-		m_text->setFocus();
+		fzn_type_here(m_text);
 	suggest_now();
 }
 
@@ -3247,7 +3248,7 @@ bool fzn_conversation_view::edit_line(const QByteArray &id)
 			m_reply_said->setText(tr("Changing your line: %1").arg(quoted));
 			m_reply_row->setVisible(true);
 		}
-		m_text->setFocus();
+		fzn_type_here(m_text);
 		return true;
 	}
 	return false;
@@ -5870,7 +5871,7 @@ void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id
 	m_text->setPlaceholderText(tr("Its words, up to %1").arg(fzn_count_words(limit, "character", "characters")));
 	m_words_said->setText(what.isEmpty() ? tr("Words for the sticker") : tr("Words for %1").arg(what));
 	m_words_row->show();
-	m_text->setFocus();
+	fzn_type_here(m_text);
 }
 
 bool fzn_conversation_view::sticker_waits_for_words() const { return !m_words_pack.isEmpty(); }

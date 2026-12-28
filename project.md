@@ -111616,6 +111616,12 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
 - **`gui/retention_view`** evaluates again at the first look that finds the node there, where the last
   evaluation was not answered at all; a refusal is an answer, and is not asked again. It was the one
   view asking something in its constructor that its `refresh()` did not.
+- **`fzn_type_here(field)`** (`gui/type_here.h`) gives a field the focus and brings the keyboard, by
+  `qtkit_bring_keyboard`. Every field that a person's own press brings up is taken by it, 21 places in
+  14 files. **Not where nobody asked:** a login that ends by itself, a view opened or read again, the
+  sticker picker put away; a keyboard then covers half the page.
+- **`make style` refuses a bare `setFocus()` on a field** in `gui/`, and one on an expression that hides
+  what it is, but where the line says `keyboard-not:` and why.
 - **A heading tapped** in `gui/conversations_view` is let go where the list keeps no row; on a desktop
   it stays, for the arrow keys go on from it.
 - **`gui/share_view`** sends the words as they stood at the press. Words changed or files shared while a
@@ -111632,6 +111638,26 @@ stayed blue in a list told to keep no row. With them go what section 2199's read
   questions at each look; an answer about another than the one chosen by then is not said. A program
   that gives its own way of asking has it called on the window's thread, a question at a time between
   events, unless it says `ask_from_threads(true)`.
+
+*Rejected:* **the keyboard with every focus**, by a filter over the application: it cannot tell a press
+from a refresh. **`gui/visitors_view` asked aside:** "Let in" and "Allow all" take what somebody may do
+already off the rows just read, and a row not read yet would lower it.
+
+**Tests:** `retention_view_test` with a node silent at first; `conversations_view_test` and
+`connect_view_test` with a keyboard of the test's own (`gui/test/keyboard.h`), brought for a press and
+not for a login over; `share_view_test`, `mail_view_test`, `governance_view_test`, `work_view_test` and
+`contacts_view_test`. Sabotage, each caught: `gui-keyboard-not-brought`, `gui-group-name-no-keyboard`,
+`gui-login-over-brings-keyboard`, `gui-heading-stays-chosen`, `gui-heading-let-go-on-desktop`,
+`gui-retention-asked-once`, `gui-retention-asked-each-look`, `gui-share-changed-words-let-go`,
+`gui-share-changed-words-go`, `gui-share-later-file-let-go`, `gui-mail-hidden-acted-on`,
+`gui-mail-filter-leaves-buttons`, `gui-governance-picked-put-back`,
+`gui-governance-profile-not-followed`, `gui-work-answer-let-go`, `gui-work-look-forgets`,
+`gui-work-outcome-over`, `gui-contacts-shared-of-another`, `gui-contacts-shared-stays`. The rule in
+`make style`, run over the tree as it was, named each file and field changed here.
+
+**Left:** no keyboard was seen on a phone from here: the tests hold that it is asked for, and
+`qtkit_bring_keyboard` that Android shows it. `gui/visitors_view` waits for about a dozen answers at
+each look, and for each subject offered, on the window's thread.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

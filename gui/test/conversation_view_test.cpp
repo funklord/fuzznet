@@ -4891,7 +4891,7 @@ int main(int argc, char **argv)
 			for (int i = 0; i < 5; i++)
 				app.processEvents();
 			CHECK(focused && !s.stickers_shown() && bar->maximum() > 0 && bar->value() == bar->maximum()
-			              && !list->hasFocus(),
+			              && !list->hasFocus() && qobject_cast<qtkit_line_box *>(QApplication::focusWidget()),
 			      "the sticker picker hidden took the lines away from their end");
 		}
 		/* A DRAG DOES NOT CHOOSE (item 9): a line tapped offers, the offer

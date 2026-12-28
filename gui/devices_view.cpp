@@ -1,5 +1,6 @@
 /* Adding a device to this user's hosts, as a widget: gui/devices_view.h, sec 1122. */
 #include "devices_view.h"
+#include "type_here.h"
 #include "answer_near.h"
 #include "compact.h"
 #include "plain_label.h"
@@ -204,7 +205,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_ssh, &QPushButton::toggled, [this](bool on) {
 		m_ssh_fields->setVisible(on);
 		if (on)
-			m_ssh_at->setFocus();
+			fzn_type_here(m_ssh_at);
 	});
 	auto go = [this]() {
 		if (deploying())
