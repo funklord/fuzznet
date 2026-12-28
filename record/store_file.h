@@ -139,6 +139,17 @@ const fzn_record_store_ops_t *fzn_record_store_file_open(fzn_record_store_file_t
 int fzn_record_store_file_forget(fzn_record_store_file_t *file,
                                  const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream);
 
+/*
+ * ONE STREAM'S FILE AS IT STANDS, sec 2178: its number, its length and both its
+ * times, in nanoseconds, which every write moves and a copy does not carry over.
+ * With `synced` it is on the disk first, so that what is said of it holds after
+ * a power cut. Whether a write after it would have another time is `persist/file_time.h`'s
+ * to say. 1, or 0 for no such file, or one that would not be synced.
+ */
+int fzn_record_store_file_stands(fzn_record_store_file_t *file, const uint8_t issuer[FZN_PUBKEY_LEN],
+                                 uint32_t stream, int synced, uint64_t *inode, uint64_t *size,
+                                 uint64_t *modified, uint64_t *changed);
+
 /* Close whatever stream file is cached. Idempotent, so a cleanup path may
  * call it without asking whether an open succeeded. */
 void fzn_record_store_file_close(fzn_record_store_file_t *file);

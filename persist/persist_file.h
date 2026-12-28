@@ -49,6 +49,41 @@ typedef struct fzn_persist_file {
 void fzn_persist_file_index_on(fzn_persist_file_t *store);
 
 /* ITS MEMORY LET GO, and listing goes back to the directory. */
+/* THE INDEX CARRIED OVER A START, sec 2178, by `persist/file_names.h`, which writes it
+ * and reads it. What the directory's own number and times are says whether it is as it
+ * was then: any file made, renamed or removed in it moves them. */
+typedef struct fzn_persist_file_stand {
+	uint64_t inode, modified, changed; /* the times in nanoseconds */
+} fzn_persist_file_stand_t;
+
+/* HOW THE DIRECTORY STANDS, where the index follows it: 1, or 0 where it does not, or
+ * the directory moved by another's doing. */
+int fzn_persist_file_index_stands(fzn_persist_file_t *store, fzn_persist_file_stand_t *stand);
+
+/* `slot`'s subjects, sorted, where they have been asked for by this run or the one it
+ * took them from: 1, or 0 for a slot nobody walks, whose names are not worth carrying. */
+int fzn_persist_file_index_slot(fzn_persist_file_t *store, unsigned slot, const uint8_t (**rows)[FZN_PUBKEY_LEN],
+                                size_t *n);
+
+/* THE INDEX AS ANOTHER RUN LEFT IT: slot `slots[i]` holds `rows[i]`, `n` of them sorted by
+ * slot and subject, for the slots `known` has a 1 for. A slot not among them is found by
+ * reading the directory, when it is walked. 1 when taken, 0 where the directory does not
+ * stand as `stand` says, or for no memory: it is read then, as ever. */
+int fzn_persist_file_index_take(fzn_persist_file_t *store, const fzn_persist_file_stand_t *stand,
+                                const uint8_t known[FZN_PERSIST_FILE_SLOT_MAX + 1u], const uint8_t *slots,
+                                const uint8_t (*rows)[FZN_PUBKEY_LEN], size_t n);
+
+/* `fn` CALLED BEFORE THE NEXT ROW IS WRITTEN OR REMOVED, once. */
+void fzn_persist_file_index_moving(fzn_persist_file_t *store, void (*fn)(void *ctx), void *ctx);
+
+/* A FILE OF THE CALLER'S OWN written or removed in the directory, which is no row: said
+ * before with `done` 0 and after with 1, so that the index does not take it for another's
+ * doing, and read every name again. */
+void fzn_persist_file_index_beside(fzn_persist_file_t *store, int done);
+
+/* How many times the directory was read whole. */
+uint64_t fzn_persist_file_index_reads(const fzn_persist_file_t *store);
+
 void fzn_persist_file_index_off(fzn_persist_file_t *store);
 
 /*

@@ -1,0 +1,35 @@
+// Which conversation keys the lines in a host's journal want, kept across a start,
+// project.md sec 2178. node/message_keys.c writes and reads the file through the code
+// situ generates from this; `_record`, so the generated file's name meets no source's.
+//
+// What the schema says and the generated code checks: the version, the counts' bounds
+// and the file exactly its length. What it cannot say: `signature` is this host's own,
+// over a hash of everything before it, and nothing is believed until it verifies; and
+// what is said of a device is used only where record `seq` of its lines has that id.
+
+target buffer;
+endian big;
+
+// A DEVICE'S LINES looked through, to record `seq`.
+struct fzn_message_keys_mark {
+	u8   device[32];
+	u64  seq;
+	u8   id[32];                     // that record's
+}
+
+// A KEY some line of the journal's is under.
+struct fzn_message_keys_place {
+	u8   contact[32];
+	u32  epoch;
+	u8   device[32];                 // whose line
+	u64  newest;                     // the last such line's record
+}
+
+struct fzn_message_keys_file {
+	u8   version [must_eq = 1];
+	u32  n_marks [max = 1048576];    // FZN_MESSAGE_KEYS_MARKS_MAX
+	fzn_message_keys_mark marks[n_marks];
+	u32  n_places [max = 16777216];  // FZN_MESSAGE_KEYS_MAX, 1 << 24
+	fzn_message_keys_place places[n_places];
+	u8   signature[64];
+}

@@ -1,0 +1,45 @@
+// Where a host's streams stood when they were last read through, kept across a
+// start, project.md sec 2178. node/journal_place.c writes and reads the file
+// through the code situ generates from this; `_record`, so the generated file's
+// name meets no source's.
+//
+// What the schema says and the generated code checks: the version, the count's
+// bound and the file exactly its length. What it cannot say: `signature` is this
+// host's own, over a hash of everything before it, and nothing is believed until
+// it verifies; and a place is used only where the store shows it to be of itself.
+
+target buffer;
+endian big;
+
+struct fzn_journal_place_row {
+	u8   key[32];                    // whose stream
+	u32  stream;
+	u64  base;                       // the first record held then
+	u64  seq;                        // the last, from `base` all read and proved
+	u8   id[32];                     // that record's
+	u64  inode;                      // the file as it stood, all zero where it was
+	u64  size;                       // not read through since it last changed
+	u64  modified;                   // nanoseconds
+	u64  changed;                    // nanoseconds
+	u64  whole;                      // when all of it was last read, seconds
+	u64  at;                         // and how far the next reading is, 0 for not begun
+	u8   before[32];                 // the id of the record before `at`
+}
+
+// RECORDS OF THIS HOST'S OWN THAT BROKE, `n` of them from `from`, waiting to be given back.
+struct fzn_journal_place_break {
+	u32  stream;
+	u64  from;
+	u64  n;
+	u8   before[32];                 // the id of the record before the first
+	u8   said [max = 1];             // the log has it
+}
+
+struct fzn_journal_place_file {
+	u8   version [must_eq = 1];
+	u32  count [max = 16777216];     // FZN_JOURNAL_PLACES_MAX, 1 << 24
+	fzn_journal_place_row rows[count];
+	u32  n_breaks [max = 16777216];  // FZN_JOURNAL_PLACES_MAX too
+	fzn_journal_place_break breaks[n_breaks];
+	u8   signature[64];
+}

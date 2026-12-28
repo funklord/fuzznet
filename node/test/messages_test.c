@@ -1252,6 +1252,186 @@ static void test_a_start_notes_keys_in_steps(void)
 	CHECK(round_driven(&A, &B) && t.taken == 1u && readable_on(&A) == 1, "and so it was not asked for");
 }
 
+static int rec_cut(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t from, uint64_t below)
+{
+	recs_t *s = (recs_t *)ctx;
+	size_t i, n = 0;
+
+	for (i = 0; i < s->n; i++)
+		if (s->r[i].stream != stream || s->r[i].seq < from || s->r[i].seq >= below
+		    || memcmp(s->r[i].issuer, issuer, FZN_PUBKEY_LEN) != 0)
+			s->r[n++] = s->r[i];
+	s->n = n;
+	return 1;
+}
+
+/* A AND B followed at A as a start does, by a journal that can be cut. */
+static void a_follows(void)
+{
+	static const fzn_record_store_ops_t cut_ops = { rec_put, rec_get, &shared, rec_cut };
+	uint8_t keys[2][FZN_PUBKEY_LEN];
+
+	memcpy(keys[0], A.pub, FZN_PUBKEY_LEN);
+	memcpy(keys[1], B.pub, FZN_PUBKEY_LEN);
+	(void)fzn_node_journal_init_store(&A.journal, &cut_ops, &A.sign, &HASH);
+	A.journal.keep = &A.store_ops;
+	(void)fzn_node_messages_devices(&A.nm, (const uint8_t(*)[FZN_PUBKEY_LEN])keys, 2u);
+}
+
+/* A STARTS AGAIN with what is at `path` of its keys, takes in what came, and has every key
+ * noted: how many records it read for that. */
+static size_t started_with_keys(fzn_message_keys_t *kept, const char *path)
+{
+	size_t steps = 0, before;
+
+	(void)fzn_node_messages_init(&A.nm, &A.store_ops, &A.journal, A.pub, &A.sign, &RNG, &AEAD, &HASH, now_ms);
+	fzn_message_keys_free(kept);
+	(void)fzn_message_keys_load(kept, path, A.pub, &A.sign, &HASH);
+	fzn_node_messages_use_keys_kept(&A.nm, kept);
+	a_follows();
+	before = records_read;
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK, "a start's first absorb was refused");
+	while (fzn_node_messages_keys_left(&A.nm) && steps++ < 100u)
+		CHECK(fzn_node_messages_keys_step(&A.nm) == FZN_MESSAGES_OK, "a step was refused");
+	return records_read - before;
+}
+
+/* THE KEYS A RUN NOTED, KEPT, sec 2178: the next reads the lines that came since, and has
+ * the same keys lacked and to give as one that reads every line. */
+static void test_a_start_takes_the_keys_kept(void)
+{
+	static const uint8_t Y[FZN_PUBKEY_LEN] = { 0x59, 9 };
+	static fzn_message_keys_t kept;
+	fzn_message_keys_mark_t other;
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	char path[64];
+	uint32_t k;
+	uint64_t end;
+	size_t i;
+	int ok = 1;
+	FILE *f;
+
+	setup();
+	(void)snprintf(path, sizeof(path), "/tmp/fzn-message-keys-%ld", (long)getpid());
+	memset(id, 0, sizeof(id));
+	for (k = 0; k < START_LINES && ok; k++) {
+		fzn_put_be32(id, k + 1u);
+		ok = fzn_messages_write(&B.nm.m, X, FZN_MESSAGE_IN, id, k + 1u, "old", 3u) == FZN_MESSAGES_OK;
+	}
+	fzn_put_be32(id, 1u);
+	ok = ok && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 5u, "mine", 4u) == FZN_MESSAGES_OK;
+	a_follows();
+	CHECK(ok && started_with_keys(&kept, path) >= START_LINES && A.nm.n_lacks == 1u && A.nm.n_gives == 1u,
+	      "fixture: B's lines at A, their key lacked and its own to give");
+	CHECK(fzn_node_messages_keys_save(&A.nm, path), "the keys were not saved");
+	CHECK(started_with_keys(&kept, path) < 8u && A.nm.n_lacks == 1u && A.nm.n_gives == 1u,
+	      "a start with the keys kept read the lines for them, or has not the same");
+
+	/* A KILL: a line under another key came since, and nothing was saved. */
+	fzn_put_be32(id, 7000u);
+	CHECK(fzn_messages_write(&B.nm.m, Y, FZN_MESSAGE_IN, id, 9u, "new", 3u) == FZN_MESSAGES_OK, "fixture");
+	a_follows();
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && A.nm.n_lacks == 2u, "fixture: a second key lacked");
+	CHECK(started_with_keys(&kept, path) < 12u && A.nm.n_lacks == 2u && A.nm.n_gives == 1u,
+	      "the key of a line that came after the keys were kept is not noted");
+
+	/* NO ROOM for them, and then room: none is lost, and no line read for it. */
+	{
+		static fzn_node_message_key_t lacks[8], gives[8];
+
+		CHECK(fzn_node_messages_keys_save(&A.nm, path), "fixture: saved");
+		(void)fzn_node_messages_init(&A.nm, &A.store_ops, &A.journal, A.pub, &A.sign, &RNG, &AEAD, &HASH, now_ms);
+		fzn_message_keys_free(&kept);
+		CHECK(fzn_message_keys_load(&kept, path, A.pub, &A.sign, &HASH), "fixture: loaded");
+		fzn_node_messages_use_keys_kept(&A.nm, &kept);
+		a_follows();
+		A.nm.keys_cap = 1u;
+		(void)fzn_node_messages_absorb(&A.nm, &t);
+		CHECK(A.nm.n_lacks == 1u && A.nm.keys_wanted, "fixture: a key past the room");
+		i = records_read;
+		CHECK(fzn_node_messages_use_keys(&A.nm, lacks, gives, 8u) && fzn_node_messages_keys_step(&A.nm) == FZN_MESSAGES_OK
+		              && A.nm.n_lacks == 2u && A.nm.n_gives == 1u && records_read == i,
+		      "a key past the room was not noted once there was some, or the lines were read for it");
+	}
+
+	/* THE KEY CAME while the host was down: asked of the store, not of the file. */
+	{
+		uint8_t key[FZN_CONVERSATION_KEY_LEN];
+		size_t at;
+
+		for (at = 0; at < A.nm.n_lacks && memcmp(A.nm.lacks[at].contact, Y, FZN_PUBKEY_LEN) != 0; at++)
+			;
+		CHECK(at < A.nm.n_lacks && fzn_messages_key_get(&B.nm.m, Y, A.nm.lacks[at].epoch, B.pub, 0u, key)
+		              && fzn_messages_key_take(&A.nm.m, Y, A.nm.lacks[at].epoch, B.pub, key, NULL) == FZN_MESSAGES_OK,
+		      "fixture: the key given");
+		CHECK(started_with_keys(&kept, path) < 12u && A.nm.n_lacks == 1u && fzn_node_messages_keys_save(&A.nm, path),
+		      "a key held since is still said to be lacked");
+	}
+
+	/* ANOTHER HISTORY: the file ends at a record that is not the store's. */
+	end = fzn_node_journal_received(&A.journal, B.pub, FZN_MESSAGE_STREAM);
+	memset(&other, 0, sizeof(other));
+	memcpy(other.device, B.pub, FZN_PUBKEY_LEN);
+	other.seq = end;
+	memset(other.id, 0x77, sizeof(other.id));
+	{
+		static fzn_message_keys_t none;
+
+		CHECK(fzn_message_keys_save(&none, &other, 1u, path, &A.sign, &HASH), "fixture: of another history");
+	}
+	CHECK(started_with_keys(&kept, path) >= START_LINES && A.nm.n_lacks == 1u && A.nm.n_gives == 1u,
+	      "keys of another history were taken, and those of these lines are not known");
+
+	/* SOME OF THE LINES UNDER A KEY CUT from the journal, and then all: nobody asks for it. */
+	CHECK(fzn_node_messages_keys_save(&A.nm, path)
+	              && fzn_node_journal_cut(&A.journal, B.pub, FZN_MESSAGE_STREAM, 100u, NULL) == FZN_NODE_JOURNAL_OK
+	              && started_with_keys(&kept, path) < 12u && A.nm.n_lacks == 1u,
+	      "the key of lines still in the journal is not asked for, as older ones were cut");
+	CHECK(fzn_node_messages_keys_save(&A.nm, path)
+	              && fzn_node_journal_cut(&A.journal, B.pub, FZN_MESSAGE_STREAM, end, NULL) == FZN_NODE_JOURNAL_OK,
+	      "fixture: cut");
+	CHECK(started_with_keys(&kept, path) < 12u && A.nm.n_lacks == 0u && A.nm.n_gives == 1u,
+	      "a key no line in the journal is under is still asked for");
+
+	/* A BYTE OF IT CHANGED, or its end gone: none of it is taken. */
+	CHECK(fzn_node_messages_keys_save(&A.nm, path) && (f = fopen(path, "r+b")) != NULL, "fixture: the file");
+	(void)fseek(f, 20, SEEK_SET);
+	(void)fputc(0x5a, f);
+	(void)fclose(f);
+	fzn_message_keys_free(&kept);
+	CHECK(!fzn_message_keys_load(&kept, path, A.pub, &A.sign, &HASH) && !kept.n && !kept.n_marks, "a file changed was taken");
+	CHECK(started_with_keys(&kept, path) && fzn_node_messages_keys_save(&A.nm, path) && truncate(path, 100) == 0
+	              && !fzn_message_keys_load(&kept, path, A.pub, &A.sign, &HASH),
+	      "a file cut short was taken");
+
+	/* RECORDS FOUND GONE from a stream: what comes in their place is new. */
+	setup();
+	a_follows();
+	for (k = 0; k < 10u && ok; k++) {
+		fzn_put_be32(id, k + 1u);
+		ok = fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, k + 1u, "mine", 4u) == FZN_MESSAGES_OK;
+	}
+	CHECK(ok && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK
+	              && fzn_node_journal_take_back(&A.journal, A.pub, FZN_MESSAGE_STREAM, 5u) == FZN_NODE_JOURNAL_OK,
+	      "fixture: five of ten records gone");
+	CHECK(fzn_node_messages_back(&A.nm, A.pub, 5u), "fixture: told so");
+	fzn_put_be32(id, 11u);
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 11u, "mine", 4u) == FZN_MESSAGES_OK
+	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK
+	              && fzn_messages_held(&A.nm.m, X, FZN_MESSAGE_OUT, id) && A.nm.cursors[0].at == 6u,
+	      "a line written where records were gone is not taken in");
+	/* AND FOUND GONE BY A START that read them all, before it had a cursor. */
+	CHECK(fzn_node_journal_take_back(&A.journal, A.pub, FZN_MESSAGE_STREAM, 3u) == FZN_NODE_JOURNAL_OK, "fixture");
+	(void)started_with_keys(&kept, path);
+	CHECK(fzn_node_messages_back(&A.nm, A.pub, 3u), "fixture: told, as a start does");
+	fzn_put_be32(id, 12u);
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 12u, "mine", 4u) == FZN_MESSAGES_OK
+	              && fzn_messages_held(&A.nm.m, X, FZN_MESSAGE_OUT, id),
+	      "after a start that found records gone, a line written is listed nowhere");
+	fzn_message_keys_free(&kept);
+	CHECK(unlink(path) == 0, "the file of keys would not go");
+}
+
 static void test_keys_cannot_be_planted(void)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN], key[FZN_CONVERSATION_KEY_LEN];
@@ -1344,12 +1524,41 @@ static int opened_on(device_t *d)
 	return n;
 }
 
+/* `d` STARTED TWICE, the second time with the keys the first noted, sec 2178, and in between
+ * given the `key` of `from`, or NULL: how many are lacked then. */
+static size_t lacked_with_keys_kept(device_t *d, const uint8_t *key, const uint8_t from[FZN_PUBKEY_LEN])
+{
+	static fzn_message_keys_t kept;
+	char path[64];
+	int k, steps, ok = 1;
+
+	(void)snprintf(path, sizeof(path), "/tmp/fzn-message-two-keys-%ld", (long)getpid());
+	(void)unlink(path);
+	for (k = 0; k < 2; k++) {
+		(void)fzn_node_messages_init(&d->nm, &d->store_ops, &d->journal, d->pub, &d->sign, &RNG, &AEAD, &HASH, now_ms);
+		fzn_message_keys_free(&kept);
+		ok = ok && fzn_message_keys_load(&kept, path, d->pub, &d->sign, &HASH) == k;
+		fzn_node_messages_use_keys_kept(&d->nm, &kept);
+		synced(d);
+		ok = ok && fzn_node_messages_absorb(&d->nm, &t) == FZN_MESSAGES_OK;
+		for (steps = 0; fzn_node_messages_keys_left(&d->nm) && steps < 100; steps++)
+			ok = ok && fzn_node_messages_keys_step(&d->nm) == FZN_MESSAGES_OK;
+		if (key && !k)
+			ok = ok && fzn_messages_key_take(&d->nm.m, X, 681u, from, key, NULL) == FZN_MESSAGES_OK;
+		ok = ok && fzn_node_messages_keys_save(&d->nm, path);
+	}
+	CHECK(ok && unlink(path) == 0, "two starts, the second with the keys the first noted");
+	fzn_node_messages_use_keys_kept(&d->nm, NULL);
+	fzn_message_keys_free(&kept);
+	return d->nm.n_lacks;
+}
+
 /* A DEVICE THAT DREW TWO KEYS OF A MONTH, sec 2184: A writes a line, B learns it and its
  * key, and A is put back from a backup of before either. Its next line is under a key drawn
  * anew. Every line opens on all three, whatever each learnt first, over a start too. */
 static void test_two_keys_of_a_month(void)
 {
-	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint8_t id[FZN_MESSAGE_ID_LEN], key[FZN_CONVERSATION_KEY_LEN];
 	int k;
 
 	setup();
@@ -1365,11 +1574,17 @@ static void test_two_keys_of_a_month(void)
 	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 6u, "after", 5u) == FZN_MESSAGES_OK
 	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && opened_on(&A) == 1 && t.lacking == 1u,
 	      "fixture: A put back, its line of before sealed under a key it lacks");
+	CHECK(lacked_with_keys_kept(&A, NULL, NULL) == 1u && A.nm.n_gives == 1u,
+	      "after a start that reads no line again, the second key of a month is asked for by nobody");
 	synced(&B);
 	synced(&H);
 	CHECK(fzn_node_messages_absorb(&B.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u && opened_on(&B) == 1
 	              && fzn_node_messages_absorb(&H.nm, &t) == FZN_MESSAGES_OK && t.lacking == 1u,
 	      "a line under a device's other key was not seen to lack it");
+	/* ONE OF THE TWO COMES TO H, which had neither, and it starts again. */
+	CHECK(fzn_messages_key_get(&A.nm.m, X, 681u, A.pub, 0u, key)
+	              && lacked_with_keys_kept(&H, key, A.pub) == 1u && opened_on(&H) == 1,
+	      "one of two keys came, and after a start the other is asked for by nobody");
 	CHECK(round_with(&B, &A) && t.taken == 1u && t.lacking == 0u && opened_on(&B) == 2,
 	      "B did not take the key A drew after");
 	CHECK(round_with(&A, &B) && t.taken == 1u && t.lacking == 0u && opened_on(&A) == 2,
@@ -4543,6 +4758,7 @@ int main(void)
 	test_keys_travel();
 	test_keys_through_a_hub();
 	test_a_start_notes_keys_in_steps();
+	test_a_start_takes_the_keys_kept();
 	test_keys_cannot_be_planted();
 	test_two_keys_of_a_month();
 	test_marks_are_absorbed();

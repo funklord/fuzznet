@@ -369,6 +369,9 @@ struct slot_rows {
 	 * Each at once moved half the array, a megabyte and a half of a hundred
 	 * thousand rows, and a row removed to be saved again moved it twice. */
 	uint8_t *gone;
+	/* ITS ROWS ARE KNOWN: read with the directory, or taken from another run, sec
+	 * 2178. And ASKED FOR, by this run or that one. */
+	int known, asked;
 };
 
 static uint64_t file_generations;
@@ -378,6 +381,9 @@ struct fzn_persist_file_index {
 	struct timespec dir_time;
 	int whole;
 	uint64_t generation; /* reads of the directory whole, sec 971 */
+	uint64_t reads;
+	void (*moving)(void *ctx); /* before the next write, once */
+	void *moving_ctx;
 };
 
 static int by_subject(const void *a, const void *b)
@@ -471,7 +477,9 @@ static int index_read(fzn_persist_file_t *store)
 		x->slots[s].n = 0;
 		free(x->slots[s].gone);
 		x->slots[s].gone = NULL;
+		x->slots[s].known = 0;
 	}
+	x->reads++;
 	if (!dir_time_of(store, &x->dir_time) || !(d = opendir(store->dir)))
 		return 0;
 	while ((ent = readdir(d)) != NULL) {
@@ -486,9 +494,11 @@ static int index_read(fzn_persist_file_t *store)
 		memcpy(x->slots[s].rows + x->slots[s].n++ * FZN_PUBKEY_LEN, subject, FZN_PUBKEY_LEN);
 	}
 	(void)closedir(d);
-	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++)
+	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++) {
 		if (x->slots[s].n)
 			qsort(x->slots[s].rows, x->slots[s].n, FZN_PUBKEY_LEN, by_subject);
+		x->slots[s].known = 1;
+	}
 	x->whole = 1;
 	/* ONE COUNT FOR EVERY STORE IN THE PROCESS, so no two stores ever say one
 	 * stamp: a reader keeps by stamp, and a store made where another was
@@ -505,7 +515,9 @@ static const struct slot_rows *index_of(fzn_persist_file_t *store, fzn_persist_s
 
 	if (!x || !dir_time_of(store, &now))
 		return NULL;
-	if ((!x->whole || now.tv_sec != x->dir_time.tv_sec || now.tv_nsec != x->dir_time.tv_nsec)
+	x->slots[(unsigned)slot].asked = 1;
+	if ((!x->whole || now.tv_sec != x->dir_time.tv_sec || now.tv_nsec != x->dir_time.tv_nsec
+	     || !x->slots[(unsigned)slot].known)
 	    && !index_read(store))
 		return NULL;
 	rows_settle(&x->slots[(unsigned)slot]);
@@ -543,6 +555,12 @@ static void index_before(const fzn_persist_file_t *store)
 	struct fzn_persist_file_index *x = store->index;
 	struct timespec now;
 
+	if (x && x->moving) {
+		void (*fn)(void *ctx) = x->moving;
+
+		x->moving = NULL;
+		fn(x->moving_ctx);
+	}
 	if (!x || !x->whole)
 		return;
 	if (!dir_time_of(store, &now) || now.tv_sec != x->dir_time.tv_sec
@@ -557,7 +575,7 @@ static void index_wrote(const fzn_persist_file_t *store, fzn_persist_slot_t slot
                         const uint8_t *subject, int kept)
 {
 	struct fzn_persist_file_index *x = store->index;
-	struct slot_rows *r;
+	struct slot_rows *r = NULL;
 	size_t at;
 	int held;
 
@@ -566,6 +584,9 @@ static void index_wrote(const fzn_persist_file_t *store, fzn_persist_slot_t slot
 	if (subject) {
 		r = &x->slots[(unsigned)slot];
 		r->moved++;
+	}
+	/* A SLOT WHOSE ROWS ARE NOT KNOWN stays so: it is read when it is asked for. */
+	if (subject && r->known) {
 		held = row_at(r, subject, &at);
 		if (kept && !held) {
 			if (r->gone) {
@@ -618,6 +639,96 @@ void fzn_persist_file_index_on(fzn_persist_file_t *store)
 {
 	if (store && !store->index)
 		store->index = calloc(1u, sizeof(*store->index));
+}
+
+int fzn_persist_file_index_stands(fzn_persist_file_t *store, fzn_persist_file_stand_t *stand)
+{
+	const struct fzn_persist_file_index *x = store ? store->index : NULL;
+	struct stat st;
+
+	if (!x || !stand || stat(store->dir, &st) != 0)
+		return 0;
+	stand->inode = (uint64_t)st.st_ino;
+	stand->modified = (uint64_t)st.st_mtim.tv_sec * 1000000000u + (uint64_t)st.st_mtim.tv_nsec;
+	stand->changed = (uint64_t)st.st_ctim.tv_sec * 1000000000u + (uint64_t)st.st_ctim.tv_nsec;
+	return x->whole && st.st_mtim.tv_sec == x->dir_time.tv_sec && st.st_mtim.tv_nsec == x->dir_time.tv_nsec;
+}
+
+int fzn_persist_file_index_slot(fzn_persist_file_t *store, unsigned slot, const uint8_t (**rows)[FZN_PUBKEY_LEN],
+                                size_t *n)
+{
+	struct fzn_persist_file_index *x = store ? store->index : NULL;
+
+	if (!x || !x->whole || !rows || !n || slot > FZN_PERSIST_FILE_SLOT_MAX || !x->slots[slot].known
+	    || !x->slots[slot].asked)
+		return 0;
+	rows_settle(&x->slots[slot]);
+	*rows = (const uint8_t(*)[FZN_PUBKEY_LEN])x->slots[slot].rows;
+	*n = x->slots[slot].n;
+	return 1;
+}
+
+int fzn_persist_file_index_take(fzn_persist_file_t *store, const fzn_persist_file_stand_t *stand,
+                                const uint8_t known[FZN_PERSIST_FILE_SLOT_MAX + 1u], const uint8_t *slots,
+                                const uint8_t (*rows)[FZN_PUBKEY_LEN], size_t n)
+{
+	struct fzn_persist_file_index *x = store ? store->index : NULL;
+	fzn_persist_file_stand_t now;
+	size_t i;
+	unsigned s;
+
+	if (!x || !stand || !known || (n && (!slots || !rows)))
+		return 0;
+	(void)fzn_persist_file_index_stands(store, &now);
+	if (!dir_time_of(store, &x->dir_time) || now.inode != stand->inode || now.modified != stand->modified
+	    || now.changed != stand->changed)
+		return 0;
+	/* IN ORDER AND OF KNOWN SLOTS, or it is not what a run left. */
+	for (i = 0; i < n; i++)
+		if (slots[i] > FZN_PERSIST_FILE_SLOT_MAX || !known[slots[i]]
+		    || (i && (slots[i] < slots[i - 1u]
+		              || (slots[i] == slots[i - 1u] && memcmp(rows[i - 1u], rows[i], FZN_PUBKEY_LEN) >= 0))))
+			return 0;
+	for (s = 0; s <= FZN_PERSIST_FILE_SLOT_MAX; s++) {
+		x->slots[s].n = 0;
+		free(x->slots[s].gone);
+		x->slots[s].gone = NULL;
+		x->slots[s].known = x->slots[s].asked = known[s] != 0u;
+	}
+	x->whole = 0;
+	for (i = 0; i < n; i++) {
+		struct slot_rows *r = &x->slots[slots[i]];
+
+		if (!row_room(r))
+			return 0;
+		memcpy(r->rows + r->n++ * FZN_PUBKEY_LEN, rows[i], FZN_PUBKEY_LEN);
+	}
+	x->whole = 1;
+	x->generation = ++file_generations;
+	return 1;
+}
+
+void fzn_persist_file_index_moving(fzn_persist_file_t *store, void (*fn)(void *ctx), void *ctx)
+{
+	if (!store || !store->index)
+		return;
+	store->index->moving = fn;
+	store->index->moving_ctx = ctx;
+}
+
+void fzn_persist_file_index_beside(fzn_persist_file_t *store, int done)
+{
+	if (!store)
+		return;
+	if (done)
+		index_wrote(store, (fzn_persist_slot_t)0, NULL, 0);
+	else
+		index_before(store);
+}
+
+uint64_t fzn_persist_file_index_reads(const fzn_persist_file_t *store)
+{
+	return store && store->index ? store->index->reads : 0u;
 }
 
 void fzn_persist_file_index_off(fzn_persist_file_t *store)

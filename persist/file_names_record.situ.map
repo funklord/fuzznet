@@ -1,0 +1,29 @@
+# situ capability map v1
+# schema: file_names_record.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct fzn_file_name size=33 atomic=NonAtomic
+  fzn_file_name.slot                     offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_file_name.subject                  offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_file_names size=161..2162849 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  fzn_file_names.version                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_file_names.inode                   offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_file_names.modified                offset=AbsoluteStatic(0x09) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_file_names.changed                 offset=AbsoluteStatic(0x11) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_file_names.known                   offset=AbsoluteStatic(0x19) size=Fixed(100) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_file_names.count                   offset=AbsoluteStatic(0x7D) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_file_names.names                   offset=AbsoluteStatic(0x81) size=Bounded(0, 2162688) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_file_names.names[]                 offset=FrameStatic(0x00) size=Fixed(33) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_file_names.names[].slot            offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_file_names.names[].subject         offset=FrameStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_file_names.digest                  offset=Dynamic size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable

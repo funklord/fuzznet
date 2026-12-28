@@ -2773,6 +2773,79 @@ static void test_siblings_of_hundreds(void)
 	}
 }
 
+/* A RECORD OF THIS HOST'S OWN BROKEN on the disk, sec 2178: what it says above it is applied. */
+static int (*true_get)(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq, uint8_t *out,
+                       size_t cap, size_t *len_out, int *found_out);
+
+static int get_but_the_second(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                              uint8_t *out, size_t cap, size_t *len_out, int *found_out)
+{
+	const int got = true_get(ctx, issuer, stream, seq, out, cap, len_out, found_out);
+
+	if (seq == 2u)
+		*found_out = 0;
+	return got && seq != 2u;
+}
+
+static void test_an_own_record_broken(void)
+{
+	static fzn_node_journal_t nj;
+	static fzn_journal_places_t places;
+	static fzn_revocation_t rev_entries[8];
+	static fzn_node_apply_t ap;
+	static fzn_node_roster_t roster;
+	fzn_record_store_ops_t broken;
+	fzn_revocation_store_t revs;
+	fzn_persist_ops_t store = { 0 };
+	fzn_node_apply_tally_t t;
+	static const uint8_t none[FZN_RECORD_ID_LEN];
+	fzn_cap_id_t cap;
+	uint8_t r[FZN_PUBKEY_LEN], m[FZN_PUBKEY_LEN], obj[FZN_ROSTER_MAX_LEN], inc[FZN_ROSTER_INCARNATION_LEN];
+	uint8_t i;
+	size_t len = 0;
+	int ok = 1;
+
+	memset(rows, 0, sizeof(rows));
+	store.load = mem_load;
+	store.save = mem_save;
+	store.list = mem_list;
+	memset(&cap, 0x61, sizeof(cap));
+	key(r, 0xe7);
+	memset(inc, 0x0e, sizeof(inc));
+	CHECK(fzn_node_journal_init(&nj, dir, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_revocation_store_init(&revs, rev_entries, 8) == FZN_CHAIN_OK
+	              && fzn_node_roster_init(&roster, r, &cap, &SIGN, NULL, &HASH) == FZN_NODE_ROSTER_OK,
+	      "fixture: a journal");
+	for (i = 0; i < 3u; i++) {
+		key(m, (uint8_t)(0xe8u + i));
+		signing_as = 0xe7;
+		ok = ok && fzn_roster_issue_add(r, m, inc, 1u, &SIGN, obj, sizeof(obj), &len) == FZN_ROSTER_OK
+		     && put(&nj, 0xe7, obj, len);
+	}
+	broken = *nj.store.ops;
+	true_get = broken.get;
+	broken.get = get_but_the_second;
+	nj.store.ops = &broken;
+	CHECK(ok && fzn_journal_break_add(&places, FZN_NODE_JOURNAL_STREAM, 2u, 1u, none), "fixture: three contacts");
+	nj.places = &places;
+	nj.own = r;
+	memset(&ap, 0, sizeof(ap));
+	ap.journal = &nj;
+	ap.revocations = &revs;
+	ap.roster = &roster;
+	ap.store = &store;
+	ap.root = r;
+	ap.capability = &cap;
+	ap.sign = &SIGN;
+	ap.hash = &HASH;
+	key(m, 0xea);
+	CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && t.contacts == 2u
+	              && fzn_node_roster_standing(&roster, m, &revs, 2u) == FZN_ROSTER_ACTIVE,
+	      "what this host said after a record of its own that broke is not applied");
+	fzn_journal_places_free(&places);
+	fzn_node_journal_close(&nj);
+}
+
 int main(void)
 {
 	char path[512];
@@ -2800,6 +2873,7 @@ int main(void)
 	test_siblings_of_hundreds();
 	test_a_vote_before_its_admin_grant();
 	test_a_delegable_members_vote_before_its_admin_grant();
+	test_an_own_record_broken();
 	/* EVERY STREAM FILE, BY NAME, then the directory. */
 	for (i = 0; i < n_used; i++) {
 		static const char DIGITS[] = "0123456789abcdef";

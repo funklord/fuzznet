@@ -205,6 +205,7 @@
 /persist/test/persist_test
 /persist/test/persist_kat_test
 /persist/test/persist_file_test
+/persist/test/file_names_test
 /spool/test/plan_test
 /spool/test/message_test
 /spool/test/transfer_test
@@ -502,6 +503,7 @@ __pycache__/
 /persist/test/delta_test
 /persist/test/cache_test
 /node/test/verify_memo_test
+/node/test/journal_place_test
 /node/test/sessions_test
 /node/test/live_test
 /node/test/reach_test
@@ -597,4 +599,7 @@ __pycache__/
 /wire/test/sync_wire_vectors
 /wire/test/members_wire_vectors
 /wire/test/persist_wire_vectors
+/wire/test/journal_place_record_vectors
+/wire/test/message_keys_record_vectors
+/wire/test/file_names_record_vectors
 /node/test/settings_registry_test

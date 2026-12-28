@@ -1,0 +1,40 @@
+# situ capability map v1
+# schema: message_keys_record.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct fzn_message_keys_file size=73..1350565961 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  fzn_message_keys_file.version          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_keys_file.n_marks          offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_message_keys_file.marks            offset=AbsoluteStatic(0x05) size=Bounded(0, 75497472) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_message_keys_file.marks[]          offset=FrameStatic(0x00) size=Fixed(72) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_message_keys_file.marks[].device   offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_keys_file.marks[].seq      offset=FrameStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_keys_file.marks[].id       offset=FrameStatic(0x28) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_keys_file.n_places         offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  fzn_message_keys_file.places           offset=Dynamic size=Bounded(0, 1275068416) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  fzn_message_keys_file.places[]         offset=FrameStatic(0x00) size=Fixed(76) align=Aligned(8) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  fzn_message_keys_file.places[].contact offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_message_keys_file.places[].epoch   offset=FrameStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord address=FrameStable
+  fzn_message_keys_file.places[].device  offset=FrameStatic(0x24) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_message_keys_file.places[].newest  offset=FrameStatic(0x44) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  fzn_message_keys_file.signature        offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct fzn_message_keys_mark size=72 repr=ValueConverted atomic=NonAtomic
+  fzn_message_keys_mark.device           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_keys_mark.seq              offset=AbsoluteStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_keys_mark.id               offset=AbsoluteStatic(0x28) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_message_keys_place size=76 repr=ValueConverted atomic=NonAtomic
+  fzn_message_keys_place.contact         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_keys_place.epoch           offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_message_keys_place.device          offset=AbsoluteStatic(0x24) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_keys_place.newest          offset=AbsoluteStatic(0x44) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic

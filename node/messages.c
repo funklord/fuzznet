@@ -366,6 +366,11 @@ int fzn_node_messages_use_keys(fzn_node_messages_t *nm, fzn_node_message_key_t *
 	/* KEYS DROPPED FOR WANT OF ROOM are noted again only by an absorb from
 	 * each stream's base, which a start makes: so the noting goes back
 	 * there, and every key is noted as after a start. */
+	if (nm->dropped && nm->kept && !nm->kept->lost) {
+		/* AS EVERY ONE IS KEPT, sec 2178, they are handed out again from there. */
+		fzn_message_keys_again(nm->kept);
+		nm->dropped = 0;
+	}
 	if (nm->dropped) {
 		size_t k;
 
@@ -414,8 +419,8 @@ static int line_continues(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBK
 	fzn_message_part_t p;
 	fzn_record_t rec;
 
-	return fzn_record_store_get(&nm->m.journal->store, device, FZN_MESSAGE_STREAM, seq, buf,
-	                            sizeof(buf), &rec) == FZN_RECORD_STORE_OK
+	return fzn_node_journal_read(nm->m.journal, device, FZN_MESSAGE_STREAM, seq, buf,
+	                             sizeof(buf), &rec) == FZN_RECORD_STORE_OK
 	       && fzn_record_kind(rec) == FZN_MESSAGE_LINE_KIND
 	       && fzn_message_line_read(fzn_record_body(rec), fzn_record_body_len(rec), &p)
 	       && p.part + 1u < p.parts;
@@ -653,6 +658,78 @@ static fzn_messages_err_t key_came(fzn_node_messages_t *nm, const uint8_t contac
 	return err;
 }
 
+static void placed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                   const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq)
+{
+	fzn_node_messages_t *nm = (fzn_node_messages_t *)ctx;
+
+	fzn_message_keys_note(nm->kept, contact, epoch, device, seq);
+}
+
+void fzn_node_messages_use_keys_kept(fzn_node_messages_t *nm, fzn_message_keys_t *kept)
+{
+	if (!nm)
+		return;
+	nm->kept = kept;
+	nm->m.placed = kept ? placed : NULL;
+	nm->m.placed_ctx = nm;
+}
+
+/* The id of `device`'s record `seq`: 1, or 0. */
+static int record_id(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
+                     uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t rec;
+
+	return fzn_node_journal_read(nm->m.journal, device, FZN_MESSAGE_STREAM, seq, buf, sizeof(buf), &rec)
+	               == FZN_RECORD_STORE_OK
+	       && nm->m.hash->hash(nm->m.hash->ctx, id, FZN_RECORD_ID_LEN, rec.base, rec.len);
+}
+
+/* THE KEYS A RUN BEFORE THIS ONE NOTED of `c`'s device, taken where the journal is still
+ * the one it read, sec 2178: those lines need not be read for them. */
+static void keys_kept_from(fzn_node_messages_t *nm, fzn_node_message_cursor_t *c)
+{
+	const fzn_message_keys_mark_t *mark = fzn_message_keys_mark_of(nm->kept, c->key);
+	const uint64_t base = fzn_node_journal_base(nm->m.journal, c->key, FZN_MESSAGE_STREAM);
+	uint8_t id[FZN_RECORD_ID_LEN];
+	int same;
+
+	if (!nm->kept)
+		return;
+	same = mark && mark->seq >= base
+	       && mark->seq <= fzn_node_journal_received(nm->m.journal, c->key, FZN_MESSAGE_STREAM)
+	       && record_id(nm, c->key, mark->seq, id) && memcmp(id, mark->id, sizeof(id)) == 0;
+	fzn_message_keys_device(nm->kept, c->key, same, base);
+	if (same)
+		c->noted = mark->seq < c->upto ? mark->seq : c->upto;
+}
+
+int fzn_node_messages_keys_save(fzn_node_messages_t *nm, const char *path)
+{
+	fzn_message_keys_mark_t *marks;
+	size_t k, n = 0;
+	int ok;
+
+	if (!nm || !nm->kept || !path || !(marks = calloc(nm->n_cursors + 1u, sizeof(*marks))))
+		return 0;
+	for (k = 0; k < nm->n_cursors; k++) {
+		const fzn_node_message_cursor_t *c = &nm->cursors[k];
+		const uint64_t seq = c->noted < c->upto ? c->noted : c->at;
+
+		/* NONE LEFT in the journal, or nothing yet: nothing to say. */
+		if (!seq || seq < fzn_node_journal_base(nm->m.journal, c->key, FZN_MESSAGE_STREAM)
+		    || !record_id(nm, c->key, seq, marks[n].id))
+			continue;
+		memcpy(marks[n].device, c->key, FZN_PUBKEY_LEN);
+		marks[n++].seq = seq;
+	}
+	ok = fzn_message_keys_save(nm->kept, marks, n, path, nm->m.sign, nm->m.hash);
+	free(marks);
+	return ok;
+}
+
 /* WHERE `device` WAS LAST ABSORBED TO, or -- `make` -- a cursor made where the
  * runs before this one had taken it in to, the keys of what is before that still
  * to be noted. NULL with no room, `devices_wanted` then set. */
@@ -680,15 +757,27 @@ static uint64_t *cursor_at(fzn_node_messages_t *nm, const uint8_t device[FZN_PUB
 	if (c->at < c->noted)
 		c->at = c->noted;
 	c->upto = c->at;
+	keys_kept_from(nm, c);
 	return &c->at;
+}
+
+/* HOW FAR `c`'S LINES ARE THERE TO BE LOOKED THROUGH for their keys: a stream set back for a
+ * record that broke, sec 2178, has the rest once it has come again. */
+static uint64_t notes_to(const fzn_node_messages_t *nm, const fzn_node_message_cursor_t *c)
+{
+	const uint64_t held = fzn_node_journal_received(nm->m.journal, c->key, FZN_MESSAGE_STREAM);
+
+	return c->upto < held ? c->upto : held;
 }
 
 int fzn_node_messages_keys_left(const fzn_node_messages_t *nm)
 {
 	size_t k;
 
+	if (nm && nm->kept && nm->kept->untold)
+		return 1;
 	for (k = 0; nm && k < nm->n_cursors; k++)
-		if (nm->cursors[k].noted < nm->cursors[k].upto)
+		if (nm->cursors[k].noted < notes_to(nm, &nm->cursors[k]))
 			return 1;
 	return 0;
 }
@@ -696,17 +785,21 @@ int fzn_node_messages_keys_left(const fzn_node_messages_t *nm)
 fzn_messages_err_t fzn_node_messages_keys_step(fzn_node_messages_t *nm)
 {
 	size_t k, left = FZN_NODE_MESSAGES_KEYS_STEP;
+	const fzn_message_keys_place_t *p;
 
 	if (!nm)
 		return FZN_MESSAGES_ERR_MALFORMED;
+	/* THOSE A RUN BEFORE NOTED, each asked of the store as a line's own is. */
+	for (; left && (p = fzn_message_keys_next(nm->kept)) != NULL; left--)
+		fzn_messages_key_note(&nm->m, p->contact, p->epoch, p->device, seen, nm);
 	for (k = 0; k < nm->n_cursors && left; k++) {
 		fzn_node_message_cursor_t *c = &nm->cursors[k];
-		const uint64_t from = c->noted;
+		const uint64_t from = c->noted, to = notes_to(nm, c);
 		fzn_messages_err_t err;
 
-		if (c->noted >= c->upto)
+		if (c->noted >= to)
 			continue;
-		err = fzn_messages_keys_note(&nm->m, c->key, &c->noted, c->upto, left, seen, nm);
+		err = fzn_messages_keys_note(&nm->m, c->key, &c->noted, to, left, seen, nm);
 		if (err != FZN_MESSAGES_OK) {
 			/* A RECORD THAT WILL NOT READ is passed, not stopped at for good. */
 			c->noted++;

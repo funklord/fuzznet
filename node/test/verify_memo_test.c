@@ -113,6 +113,20 @@ static void test_many_are_all_held(void)
 	CHECK(inner_checks == before, "a third pass checked none: nothing puts another out");
 	CHECK(m.room > FZN_VERIFY_MEMO_SLOTS, "the table grew past its first size");
 	CHECK(m.room <= 4u * MANY, "and no further than the load asks: 4 slots a digest at most");
+	/* AND TAKEN IN AT A START in a table made once, sec 2178, that holds them all. */
+	{
+		fzn_verify_memo_t again;
+		char path[64];
+
+		(void)snprintf(path, sizeof(path), "/tmp/fzn-memo-many-%ld", (long)getpid());
+		fzn_verify_memo_init(&again, &INNER, &HASH, &ops);
+		CHECK(fzn_verify_memo_save(&m, path) && fzn_verify_memo_load(&again, path, key) == m.filled && again.filled == m.filled,
+		      "many digests did not come back");
+		/* Once for how many they are, and once more where two sets happen to fill. */
+		CHECK(again.grown <= 2u && again.room <= 8u * MANY, "the table for them was grown a doubling at a time");
+		CHECK(unlink(path) == 0, "the file of many would not go");
+		fzn_verify_memo_free(&again);
+	}
 	fzn_verify_memo_free(&m);
 }
 

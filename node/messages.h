@@ -55,6 +55,7 @@
 #include "../local/vocabulary.h"
 #include "../messages/messages.h"
 #include "buckets.h"
+#include "message_keys.h"
 
 /* `messages/keys_wire.situ`: notes-sync's version byte, types after notes' 22. */
 #define FZN_NODE_MESSAGES_GIVE 23u
@@ -157,6 +158,10 @@ typedef struct fzn_node_messages {
 	size_t keys_cap, n_lacks, n_gives, keys_wanted;
 	/* Keys noted past the room above. */
 	size_t dropped;
+	/* WHICH KEYS THE JOURNAL'S LINES WANT, sec 2178, as a start before this one left it
+	 * and as this one reads on: NULL reads them all. Set before the first absorb, by
+	 * `fzn_node_messages_use_keys_kept`. */
+	fzn_message_keys_t *kept;
 	/* SET BY A WRITE THROUGH THE VERBS, sec 528, so the daemon pushes it
 	 * now rather than at its next round; the daemon clears it. */
 	int fresh;
@@ -298,6 +303,12 @@ fzn_messages_err_t fzn_node_messages_absorb(fzn_node_messages_t *nm,
 #define FZN_NODE_MESSAGES_KEYS_STEP 128u
 int fzn_node_messages_keys_left(const fzn_node_messages_t *nm);
 fzn_messages_err_t fzn_node_messages_keys_step(fzn_node_messages_t *nm);
+
+/* `kept`, loaded or empty, for the start to go by and to be kept up with what is read. */
+void fzn_node_messages_use_keys_kept(fzn_node_messages_t *nm, fzn_message_keys_t *kept);
+
+/* IT SAVED at `path`, as far as each device's lines are looked through: 1, or 0. */
+int fzn_node_messages_keys_save(fzn_node_messages_t *nm, const char *path);
 
 /* A LINE GIVEN UP ON, secs 607 and 616: every OUT line still HANDED_OVER
  * in the conversation of a contact that no longer stands, and every one

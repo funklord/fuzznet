@@ -32,6 +32,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "journal_place.h"
 #include "../persist/persist.h"
 #include "../record/exchange.h"
 #include "../chain/revocation.h"
@@ -97,7 +98,103 @@ typedef struct fzn_node_journal {
 	 * it has everything here: a write now would be had by nobody, so it answers
 	 * WAITING too. */
 	int leaving;
+	/* WHERE ITS STREAMS STOOD, sec 2178, loaded before the first is followed;
+	 * NULL for none kept, and every record is read at every start. */
+	fzn_journal_places_t *places;
+	/* THE STREAM WHOSE FILE MAY HAVE CHANGED since and is still taken from where it
+	 * stood, what is under that read again in steps: one whose readers all go through
+	 * `fzn_node_journal_read`, and which a start does not read from its base. 0, or
+	 * any stream that is not, has the others read at once. */
+	uint32_t steps_stream;
+	/* WHAT FOLLOWING COST: records read, and streams taken from where they stood. */
+	uint64_t replayed;
+	size_t stood;
+	/* HOW MANY of them are being read again now, and breaks still to be said. */
+	size_t again;
+	/* SECONDS SINCE 1970, the caller's to keep: the date a whole reading is given. And
+	 * how long one lasts, 0 for FZN_NODE_JOURNAL_WHOLE_S. */
+	uint64_t now_s, whole_s;
+	/* THIS HOST'S OWN KEY, or NULL: `fzn_node_journal_give`. */
+	const uint8_t *own;
 } fzn_node_journal_t;
+
+/* RECORD `seq` OF `key`'s `stream`, as `fzn_record_store_get`, and proved by its
+ * signature where this run has not read that far yet (`steps_stream`): SHAPE for one
+ * changed on disk, as for one that will not open. */
+fzn_record_store_err_t fzn_node_journal_read(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
+                                             uint32_t stream, uint64_t seq, uint8_t *buf, size_t cap,
+                                             fzn_record_t *rec);
+
+/* A RECORD THAT DID NOT PROVE when read again. */
+typedef struct fzn_node_journal_broken {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint32_t stream;
+	uint64_t seq, held; /* the record, and how far the stream was taken to go */
+} fzn_node_journal_broken_t;
+
+/* What `*broke` says: its stream is set back to the one before it; or it is this host's
+ * own, and the stream goes on past it. */
+#define FZN_NODE_JOURNAL_BROKE 1
+#define FZN_NODE_JOURNAL_BROKE_STUCK 2
+
+/* READ AGAIN what a start took from where it stood though its file had changed, `most`
+ * records of it, in the order and by the checks of `fzn_node_journal_follow_stream`. A
+ * record that is gone, changed or chained to another sets the stream back to the one
+ * before it, as a start that read it would have: which in `*what`, and how in `*broke`.
+ * How many streams are still to be read and breaks to be said, 0 when all is.
+ *
+ * ONE OF THIS HOST'S OWN STREAMS (`nj->own`) IS NEVER SET BACK. It may hold what nobody
+ * else does yet, a line answered `ok` a moment ago, and a number is used once: other
+ * devices, this one's own rows and what is said "up to" one all go by it. So the record
+ * stays broken, said once, and the stream goes on being written above it, until another
+ * of the user's devices gives the record back: `fzn_node_journal_give`. */
+size_t fzn_node_journal_again_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
+                                   int *broke);
+
+/* EVERY STREAM ONCE IN A WHILE, `most` records at a time: one not read from its base for
+ * FZN_NODE_JOURNAL_WHOLE_S goes to be read, as a medium that lost a byte moved no time of
+ * the file. Broken as above. 1 while there is one to read, 0 for none due. `*read` (may be
+ * NULL) counts the records, `*done` the streams read to their end. */
+#define FZN_NODE_JOURNAL_WHOLE_S (7u * 24u * 3600u)
+int fzn_node_journal_slow_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
+                               int *broke, size_t *read, size_t *done);
+
+/* THE `i`TH PLACE WHERE RECORDS OF THIS HOST'S OWN BROKE: `n` of them, `seq` the first. 1, or
+ * 0 past the last. */
+int fzn_node_journal_broken(const fzn_node_journal_t *nj, size_t i, uint32_t *stream, uint64_t *seq, uint64_t *n);
+
+/* Whether record `seq` of `key`'s `stream` is one: for a reader to pass over, as nothing
+ * above it waits. */
+int fzn_node_journal_broken_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
+                               uint64_t seq);
+
+/* THE `n` FROM `from` GIVEN BACK, all of them, `bytes` as another device's answer has them, each a
+ * length of two bytes and a record: put where they stood.
+ * 1, or 0 with nothing put, for any that is not it: not this host's own and signed so, not
+ * the number that broke, or not between the records on either side of them here -- a device
+ * that holds another history of the stream has others there. */
+int fzn_node_journal_give(fzn_node_journal_t *nj, uint32_t stream, uint64_t from, const uint8_t *bytes, size_t len);
+
+/* Whether `key`'s `stream` is still being read again. */
+int fzn_node_journal_again(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream);
+
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* A STREAM SHORTER THAN THIS HAS NO PLACE KEPT: it is read in less than a place costs. */
+#define FZN_NODE_JOURNAL_PLACE_LEAST 64u
+
+/* THE FILES OF STREAMS THAT MOVED SYNCED, `most` of them, before their places are saved:
+ * a sync waits for a disk, and an estate can move hundreds at once. How many are left. */
+size_t fzn_node_journal_places_sync(fzn_node_journal_t *nj, size_t most);
+
+/* THE PLACES AS THEY STAND NOW, into `nj->places` and over `path`, signed with `sign`
+ * as this host. A stream whose file changed while no record of it came, one not read through
+ * again yet, one that moved and is not synced, and one whose file's time a change could
+ * leave alone (`persist/file_time.h`) are said to be not known, so the next start reads
+ * them; it waits two ticks of the clock at most, for all of them together. `*unknown` (may be NULL) is how many. 0 for places
+ * not kept, records the disk has not taken yet, or a file that would not be written. */
+int fzn_node_journal_places_save(fzn_node_journal_t *nj, const char *path, const fzn_sign_ops_t *sign,
+                                 size_t *unknown);
+#endif
 
 /* WHAT THE DISK WOULD NOT TAKE, WRITTEN BACK if it will now, sec 917: how many
  * records went, and how many and how many bytes are still held in RAM. */

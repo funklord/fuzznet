@@ -1,0 +1,60 @@
+# situ capability map v1
+# schema: journal_place_record.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct fzn_journal_place_break size=53 repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_break.stream         offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_journal_place_break.from           offset=AbsoluteStatic(0x04) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_break.n              offset=AbsoluteStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_break.before         offset=AbsoluteStatic(0x14) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_place_break.said           offset=AbsoluteStatic(0x34) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+
+struct fzn_journal_place_file size=73..3640655945 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.version         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_journal_place_file.count           offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows            offset=AbsoluteStatic(0x05) size=Bounded(0, 2751463424) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_journal_place_file.rows[]          offset=FrameStatic(0x00) size=Fixed(164) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].key      offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_place_file.rows[].stream   offset=FrameStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_journal_place_file.rows[].base     offset=FrameStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].seq      offset=FrameStatic(0x2C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].id       offset=FrameStatic(0x34) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_place_file.rows[].inode    offset=FrameStatic(0x54) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].size     offset=FrameStatic(0x5C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].modified offset=FrameStatic(0x64) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].changed  offset=FrameStatic(0x6C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].whole    offset=FrameStatic(0x74) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].at       offset=FrameStatic(0x7C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_file.rows[].before   offset=FrameStatic(0x84) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_place_file.n_breaks        offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  fzn_journal_place_file.breaks          offset=Dynamic size=Bounded(0, 889192448) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  fzn_journal_place_file.breaks[]        offset=FrameStatic(0x00) size=Fixed(53) align=Aligned(8) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  fzn_journal_place_file.breaks[].stream offset=FrameStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord address=FrameStable
+  fzn_journal_place_file.breaks[].from   offset=FrameStatic(0x04) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  fzn_journal_place_file.breaks[].n      offset=FrameStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic address=FrameStable
+  fzn_journal_place_file.breaks[].before offset=FrameStatic(0x14) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
+  fzn_journal_place_file.breaks[].said   offset=FrameStatic(0x34) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord address=FrameStable
+  fzn_journal_place_file.signature       offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct fzn_journal_place_row size=164 repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.key              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_place_row.stream           offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_journal_place_row.base             offset=AbsoluteStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.seq              offset=AbsoluteStatic(0x2C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.id               offset=AbsoluteStatic(0x34) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+  fzn_journal_place_row.inode            offset=AbsoluteStatic(0x54) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.size             offset=AbsoluteStatic(0x5C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.modified         offset=AbsoluteStatic(0x64) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.changed          offset=AbsoluteStatic(0x6C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.whole            offset=AbsoluteStatic(0x74) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.at               offset=AbsoluteStatic(0x7C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  fzn_journal_place_row.before           offset=AbsoluteStatic(0x84) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic

@@ -263,6 +263,23 @@ int fzn_record_store_file_forget(fzn_record_store_file_t *file,
 	return unlink(path) == 0 || errno == ENOENT;
 }
 
+int fzn_record_store_file_stands(fzn_record_store_file_t *file, const uint8_t issuer[FZN_PUBKEY_LEN],
+                                 uint32_t stream, int synced, uint64_t *inode, uint64_t *size,
+                                 uint64_t *modified, uint64_t *changed)
+{
+	struct stat st;
+	int fd;
+
+	if (!file || !issuer || !inode || !size || !modified || !changed
+	    || (fd = stream_fd(file, issuer, stream, 0)) < 0 || (synced && fsync(fd) != 0) || fstat(fd, &st) != 0)
+		return 0;
+	*inode = (uint64_t)st.st_ino;
+	*size = (uint64_t)st.st_size;
+	*modified = (uint64_t)st.st_mtim.tv_sec * 1000000000u + (uint64_t)st.st_mtim.tv_nsec;
+	*changed = (uint64_t)st.st_ctim.tv_sec * 1000000000u + (uint64_t)st.st_ctim.tv_nsec;
+	return 1;
+}
+
 void fzn_record_store_file_close(fzn_record_store_file_t *file)
 {
 	int fd;

@@ -118,6 +118,7 @@
  * that never calls it exactly nothing. */
 #ifdef FZN_PERSIST_FILE_ON
 #include <fuzznet/persist/persist_file.h>
+#include <fuzznet/persist/file_names.h>
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 #include <fuzznet/spool/spool_file.h>
@@ -155,6 +156,8 @@
 #include <fuzznet/node/fork_follow.h>
 #include <fuzznet/node/twin.h>
 #endif
+#include <fuzznet/node/journal_place.h>
+#include <fuzznet/node/message_keys.h>
 #include <fuzznet/node/journal.h>
 #include <fuzznet/node/opjournal.h>
 #include <fuzznet/messages/line.h>
@@ -474,6 +477,7 @@
 #include "session/agree.h"
 #include "session/session.h"
 #include "session/box.h"
+#include "persist/file_time.h"
 #include "persist/persist.h"
 #include "spool/spool.h"
 #include "spool/plan.h"
@@ -482,6 +486,7 @@
 #include "spool/scrub.h"
 #ifdef FZN_PERSIST_FILE_ON
 #include "persist/persist_file.h"
+#include "persist/file_names.h"
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 #include "spool/spool_file.h"
@@ -516,6 +521,8 @@
 #ifdef FZN_RECORD_STORE_FILE_ON
 #include "record/store_file.h"
 #endif
+#include "node/journal_place.h"
+#include "node/message_keys.h"
 #include "node/journal.h"
 #include "node/opjournal.h"
 #include "messages/line.h"

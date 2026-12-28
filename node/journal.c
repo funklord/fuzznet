@@ -1,7 +1,13 @@
 /* See journal.h. */
 
-#include "journal.h"
+#define _POSIX_C_SOURCE 200809L /* clock_gettime, nanosleep: persist/file_time.h */
 
+#include "journal.h"
+#ifdef FZN_RECORD_STORE_FILE_ON
+#include "../persist/file_time.h"
+#endif
+
+#include <stdlib.h>
 #include <string.h>
 
 const char *fzn_node_journal_err_str(fzn_node_journal_err_t err)
@@ -100,8 +106,6 @@ void fzn_node_journal_close(fzn_node_journal_t *nj)
 #ifdef FZN_RECORD_STORE_FILE_ON
 	if (nj && nj->has_file)
 		fzn_record_store_file_close(&nj->file);
-#else
-	(void)nj;
 #endif
 }
 
@@ -162,6 +166,611 @@ static fzn_journal_entry_t *entry_of(const fzn_node_journal_t *nj,
 	return fzn_journal_entry(&nj->journal, key, stream);
 }
 
+/* ---- where a stream stood, sec 2178 ---------------------------------------- */
+
+/* Whether `seq` of `p`'s stream has yet to be read again. */
+static int not_yet_read(const fzn_journal_place_t *p, uint64_t seq)
+{
+	return p && p->checking && seq >= p->at && seq <= p->seq;
+}
+
+fzn_record_store_err_t fzn_node_journal_read(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
+                                             uint32_t stream, uint64_t seq, uint8_t *buf, size_t cap,
+                                             fzn_record_t *rec)
+{
+	fzn_record_store_err_t err;
+
+	if (!nj)
+		return FZN_RECORD_STORE_ERR_MALFORMED;
+	err = fzn_record_store_get(&nj->store, key, stream, seq, buf, cap, rec);
+	if (err == FZN_RECORD_STORE_OK
+	    && (not_yet_read(fzn_journal_place_of(nj->places, key, stream), seq)
+	        || fzn_node_journal_broken_at(nj, key, stream, seq))
+	    && fzn_record_verify(*rec, nj->sign) != FZN_RECORD_OK)
+		return FZN_RECORD_STORE_ERR_SHAPE;
+	return err;
+}
+
+int fzn_node_journal_again(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
+{
+	const fzn_journal_place_t *p = nj ? fzn_journal_place_of(nj->places, key, stream) : NULL;
+
+	return p && p->checking;
+}
+
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* The file as it is, or all zero and 0 for one whose time says nothing of it. */
+static int file_state(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, int synced,
+                      fzn_journal_file_state_t *out)
+{
+	memset(out, 0, sizeof(*out));
+	return nj->has_file
+	       && fzn_record_store_file_stands(&nj->file, key, stream, synced, &out->inode, &out->size,
+	                                       &out->modified, &out->changed);
+}
+
+/* AS IT IS ABOUT TO BE READ, once the clock has ticked past it, which it has but for a file
+ * written a moment ago: not known where a change could still leave its time alone. */
+static void file_as_read(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
+                         fzn_journal_file_state_t *out)
+{
+	if (!file_state(nj, key, stream, 0, out) || !fzn_file_time_wait(out->changed)
+	    || !file_state(nj, key, stream, 0, out))
+		memset(out, 0, sizeof(*out));
+}
+#endif
+
+/* WHERE THE STREAM IS TAKEN FROM: the sequence `e` was moved up to by its place, or
+ * `base` less one with `e` as it was. `below` is the id under the base.
+ *
+ * NOT WHILE A RECORD MAY BE REFUSED (`fzn_journal_t.refuse`), as a mending does: each
+ * is then to be asked about. */
+static uint64_t place_taken(fzn_node_journal_t *nj, fzn_journal_entry_t *e, uint64_t base,
+                            const uint8_t below[FZN_RECORD_ID_LEN])
+{
+#ifdef FZN_RECORD_STORE_FILE_ON
+	fzn_journal_place_t *p = fzn_journal_place_of(nj->places, e->issuer, e->stream);
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_journal_file_state_t now;
+	fzn_record_t rec;
+	int same;
+
+	if (!p || !p->seq)
+		return base - 1u;
+	/* THE STORE'S OWN LAST RECORD OF THEN, by its id: what it chains to is every
+	 * record under it. A base put back to an earlier one speaks of records that
+	 * were cut. */
+	if (nj->journal.refuse || base < p->base || base > p->seq
+	    || fzn_record_store_get(&nj->store, e->issuer, e->stream, p->seq, buf, sizeof(buf), &rec)
+	               != FZN_RECORD_STORE_OK
+	    || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
+	    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len)
+	    || memcmp(id, p->id, sizeof(id)) != 0) {
+		p->seq = 0;
+		return base - 1u;
+	}
+	same = fzn_journal_file_state_known(&p->file) && file_state(nj, e->issuer, e->stream, 0, &now)
+	       && fzn_journal_file_state_same(&now, &p->file);
+	if (!same && (!nj->steps_stream || e->stream != nj->steps_stream)) {
+		p->seq = 0;
+		return base - 1u;
+	}
+	if (!same) {
+		file_as_read(nj, e->issuer, e->stream, &p->file);
+		p->checking = 1;
+		nj->again++;
+		p->at = base;
+		memcpy(p->before, below, sizeof(p->before));
+	}
+	nj->stood++;
+	e->received = p->seq;
+	memcpy(e->head, id, sizeof(id));
+	e->has_head = 1;
+	return p->seq;
+#else
+	(void)nj;
+	(void)e;
+	(void)below;
+	return base - 1u;
+#endif
+}
+
+/* `p`'S NEXT RECORD read again and proved: 1, or 0. */
+static int again_one(fzn_node_journal_t *nj, fzn_journal_place_t *p)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_record_t rec;
+
+	if (fzn_record_store_get(&nj->store, p->key, p->stream, p->at, buf, sizeof(buf), &rec) != FZN_RECORD_STORE_OK
+	    || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
+	    || memcmp(fzn_record_prev(rec), p->before, FZN_RECORD_ID_LEN) != 0
+	    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len)
+	    || (p->at == p->seq && memcmp(id, p->id, sizeof(id)) != 0))
+		return 0;
+	memcpy(p->before, id, sizeof(id));
+	p->at++;
+	return 1;
+}
+
+static int is_own(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	return nj->own && memcmp(nj->own, key, FZN_PUBKEY_LEN) == 0;
+}
+
+/* Record `seq` of this host's `stream` out of the store, where it proves by itself. */
+static int own_stands(fzn_node_journal_t *nj, uint32_t stream, uint64_t seq, uint8_t buf[FZN_RECORD_MAX_LEN],
+                      fzn_record_t *rec)
+{
+	return fzn_record_store_get(&nj->store, nj->own, stream, seq, buf, FZN_RECORD_MAX_LEN, rec) == FZN_RECORD_STORE_OK
+	       && fzn_record_verify(*rec, nj->sign) == FZN_RECORD_OK;
+}
+
+/* RECORD `from` OF THIS HOST'S `stream` BROKE, and those after it that do not prove either,
+ * up to `last`: noted, how many. `id` is the one's before it, and then the last of
+ * theirs, which the next one names, or is `top`. */
+static uint64_t own_broke(fzn_node_journal_t *nj, uint32_t stream, uint64_t from, uint64_t last,
+                          const uint8_t top[FZN_RECORD_ID_LEN], uint8_t id[FZN_RECORD_ID_LEN])
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_record_t next;
+	uint64_t n = 1u;
+
+	while (from + n <= last && !own_stands(nj, stream, from + n, buf, &next))
+		n++;
+	(void)fzn_journal_break_add(nj->places, stream, from, n, id);
+	memcpy(id, from + n <= last ? fzn_record_prev(next) : top, FZN_RECORD_ID_LEN);
+	return n;
+}
+
+/* A BREAK NOT SAID YET, in `*what` where `*broke` says nothing else: how many are left. */
+static size_t break_said(fzn_node_journal_t *nj, fzn_node_journal_broken_t *what, int *broke)
+{
+	size_t i, left = 0;
+
+	for (i = 0; i < nj->places->n_breaks; i++) {
+		fzn_journal_break_t *b = &nj->places->breaks[i];
+
+		if (b->said || !nj->own)
+			continue;
+		if (*broke) {
+			left++;
+			continue;
+		}
+		memcpy(what->key, nj->own, sizeof(what->key));
+		what->stream = b->stream;
+		what->seq = b->from;
+		what->held = fzn_node_journal_received(nj, nj->own, b->stream);
+		b->said = 1;
+		*broke = FZN_NODE_JOURNAL_BROKE_STUCK;
+	}
+	return left;
+}
+
+/* `p`'S STREAM READ ON from `p->at`, at most `*most` records: 1 once it is at its end,
+ * which leaves `p` with nothing begun. */
+static int read_on(fzn_node_journal_t *nj, fzn_journal_place_t *p, size_t *most, fzn_node_journal_broken_t *what,
+                   int *broke)
+{
+	fzn_journal_entry_t *e = entry_of(nj, p->key, p->stream);
+	uint8_t below[FZN_RECORD_ID_LEN];
+	const uint64_t base = base_get(nj, p->key, p->stream, below);
+
+	/* CUT meanwhile: from its base as it is. */
+	if (base > p->at) {
+		p->at = base;
+		memcpy(p->before, below, sizeof(below));
+	}
+	while (e && *most && p->at <= p->seq) {
+		(*most)--;
+		if (again_one(nj, p)) {
+			/* IT WAS SAID TO BE BROKEN, and is as it was. */
+			if (nj->places->n_breaks && fzn_node_journal_broken_at(nj, p->key, p->stream, p->at - 1u))
+				fzn_journal_breaks_drop(nj->places, p->stream, p->at - 1u, p->at);
+			continue;
+		}
+		if (is_own(nj, p->key)) {
+			const uint64_t n = own_broke(nj, p->stream, p->at, p->seq, p->id, p->before);
+
+			p->at += n;
+			*most -= n - 1u < *most ? (size_t)(n - 1u) : *most;
+			continue;
+		}
+		memcpy(what->key, p->key, sizeof(what->key));
+		what->stream = p->stream;
+		what->seq = p->at;
+		what->held = e->received;
+		*broke = FZN_NODE_JOURNAL_BROKE;
+		/* BACK TO THE ONE BEFORE IT, whose id is known. */
+		e->received = p->at - 1u;
+		if (e->applied > e->received)
+			e->applied = e->received;
+		memcpy(e->head, p->before, sizeof(e->head));
+		e->has_head = 1;
+		p->seq = e->received;
+		memcpy(p->id, p->before, sizeof(p->id));
+	}
+	if (e && p->at <= p->seq)
+		return 0;
+	p->checking = 0;
+	p->at = 0;
+	p->whole = nj->now_s;
+	return 1;
+}
+
+size_t fzn_node_journal_again_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
+                                   int *broke)
+{
+	size_t i, left = 0;
+
+	if (broke)
+		*broke = 0;
+	if (!nj || !nj->places || !what || !broke)
+		return 0;
+	for (i = 0; i < nj->places->n; i++) {
+		fzn_journal_place_t *p = &nj->places->rows[i];
+
+		if (!p->checking)
+			continue;
+		/* ONE AT A TIME IS SAID: the next at the next call. */
+		if (*broke || !most || !read_on(nj, p, &most, what, broke))
+			left++;
+	}
+	nj->again = left + break_said(nj, what, broke);
+	return nj->again;
+}
+
+/* Whether all of `p`'s stream is to be read: begun, or not read for as long as that lasts.
+ * One dated later than that from now was dated by a clock since set back. */
+static int whole_due(const fzn_node_journal_t *nj, const fzn_journal_place_t *p)
+{
+	const uint64_t lasts = nj->whole_s ? nj->whole_s : FZN_NODE_JOURNAL_WHOLE_S;
+
+	if (p->checking || !p->seq)
+		return 0;
+	return p->at || (nj->now_s && (nj->now_s >= p->whole + lasts || p->whole > nj->now_s + lasts));
+}
+
+int fzn_node_journal_slow_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
+                               int *broke, size_t *read, size_t *done)
+{
+	fzn_journal_place_t *p = NULL;
+	const size_t all = most;
+	size_t i;
+
+	if (broke)
+		*broke = 0;
+	if (read)
+		*read = 0;
+	if (done)
+		*done = 0;
+	if (!nj || !nj->places || !what || !broke)
+		return 0;
+	/* ONE BEGUN IS ENDED FIRST, then the one read longest ago. */
+	for (i = 0; i < nj->places->n; i++) {
+		fzn_journal_place_t *q = &nj->places->rows[i];
+
+		if (whole_due(nj, q) && (!p || (q->at && !p->at) || (!q->at == !p->at && q->whole < p->whole)))
+			p = q;
+	}
+	if (!p)
+		return 0;
+	if (!p->at) {
+		p->at = base_get(nj, p->key, p->stream, p->before);
+#ifdef FZN_RECORD_STORE_FILE_ON
+		file_as_read(nj, p->key, p->stream, &p->began);
+#endif
+	}
+	if (read_on(nj, p, &most, what, broke)) {
+		if (done)
+			*done = 1u;
+#ifdef FZN_RECORD_STORE_FILE_ON
+		/* READ WHOLE, its file as when that began, whatever moved it before. */
+		if (*broke != FZN_NODE_JOURNAL_BROKE && fzn_journal_file_state_known(&p->began)) {
+			fzn_journal_file_state_t now;
+
+			if (file_state(nj, p->key, p->stream, 0, &now) && fzn_journal_file_state_same(&now, &p->began))
+				p->file = now;
+		}
+#endif
+	}
+	(void)break_said(nj, what, broke);
+	if (read)
+		*read = all - most;
+	return 1;
+}
+
+int fzn_node_journal_broken(const fzn_node_journal_t *nj, size_t i, uint32_t *stream, uint64_t *seq, uint64_t *n)
+{
+	if (!nj || !nj->own || !nj->places || i >= nj->places->n_breaks)
+		return 0;
+	*stream = nj->places->breaks[i].stream;
+	*seq = nj->places->breaks[i].from;
+	*n = nj->places->breaks[i].n;
+	return 1;
+}
+
+int fzn_node_journal_broken_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
+                               uint64_t seq)
+{
+	return nj && nj->places && nj->places->n_breaks && is_own(nj, key)
+	       && fzn_journal_break_of(nj->places, stream, seq) != NULL;
+}
+
+int fzn_node_journal_give(fzn_node_journal_t *nj, uint32_t stream, uint64_t from, const uint8_t *bytes, size_t len)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	const fzn_journal_entry_t *e;
+	const fzn_journal_break_t *b;
+	fzn_record_t rec, there;
+	uint64_t seq;
+	size_t at, n;
+
+	if (!nj || !nj->own || !nj->places || !bytes || !(e = entry_of(nj, nj->own, stream))
+	    || !(b = fzn_journal_break_of(nj->places, stream, from)) || b->from != from)
+		return 0;
+	memcpy(id, b->before, sizeof(id));
+	for (seq = from, at = 0; at < len; seq++, at += 2u + n) {
+		n = len - at < 2u ? len : fzn_get_be16(bytes + at);
+		if (seq > e->received || n > len - at - 2u || fzn_record_open(bytes + at + 2u, n, &rec) != FZN_RECORD_OK
+		    || memcmp(fzn_record_issuer(rec), nj->own, FZN_PUBKEY_LEN) != 0 || fzn_record_stream(rec) != stream
+		    || fzn_record_seq(rec) != seq || memcmp(fzn_record_prev(rec), id, sizeof(id)) != 0
+		    || fzn_record_verify(rec, nj->sign) != FZN_RECORD_OK
+		    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len))
+			return 0;
+	}
+	/* THE NEXT ONE HERE NAMES THE LAST OF THEM, or the head does. */
+	if (seq != from + b->n
+	    || (seq > e->received ? memcmp(e->head, id, sizeof(id)) != 0
+	                          : !own_stands(nj, stream, seq, buf, &there)
+	                                    || memcmp(fzn_record_prev(there), id, sizeof(id)) != 0))
+		return 0;
+	for (at = 0; at < len; at += 2u + n) {
+		n = fzn_get_be16(bytes + at);
+		if (fzn_record_open(bytes + at + 2u, n, &rec) != FZN_RECORD_OK
+		    || fzn_record_store_put(&nj->store, rec) != FZN_RECORD_STORE_OK)
+			return 0;
+	}
+	fzn_journal_breaks_drop(nj->places, stream, from, from + 1u);
+	return 1;
+}
+
+/* How far `key`'s `stream` was known to go, 0 for not known. */
+static uint64_t stood_at(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream)
+{
+	const fzn_journal_place_t *p = fzn_journal_place_of(nj->places, key, stream);
+
+	return p ? p->seq : 0u;
+}
+
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* Whether `e` is a stream that has a place: `*base` its own. */
+static int has_place(const fzn_node_journal_t *nj, const fzn_journal_entry_t *e, uint64_t *base)
+{
+	uint8_t below[FZN_RECORD_ID_LEN];
+
+	if (e->forked || !e->has_head || e->received < FZN_NODE_JOURNAL_PLACE_LEAST)
+		return 0;
+	*base = base_get(nj, e->issuer, e->stream, below);
+	return e->received + 1u - *base >= FZN_NODE_JOURNAL_PLACE_LEAST;
+}
+
+/* AN OWN STREAM THAT STOPPED AT A RECORD THAT BROKE, at a start: the records above it are
+ * this host's, and each was answered ok. The stream goes on to the last of them, past each
+ * that broke. `stood`: how far it was known to go, 0 for not known.
+ *
+ * NOT WHILE A RECORD MAY BE REFUSED (`fzn_journal_t.refuse`), nor where the next one proves
+ * and is of another history: neither is damage. A take-back empties what it takes from the
+ * top, so nothing of it is found here. */
+#define ABOVE_LOOK 64u /* records looked past one that broke: a block is six */
+static void own_above(fzn_node_journal_t *nj, fzn_journal_entry_t *e, uint64_t stood)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN], id[FZN_RECORD_ID_LEN];
+	fzn_journal_place_t *p;
+	fzn_record_t rec;
+	uint64_t base;
+	int any = 0;
+
+	if (!nj->places || !is_own(nj, e->issuer) || nj->journal.refuse || e->forked)
+		return;
+	for (;;) {
+		const uint64_t at = e->received + 1u, most = (stood > at ? stood : at) + ABOVE_LOOK;
+		const fzn_record_store_err_t err = fzn_record_store_get(&nj->store, e->issuer, e->stream, at, buf, sizeof(buf), &rec);
+		uint64_t next = at + 1u;
+
+		if (!e->has_head)
+			memset(e->head, 0, sizeof(e->head));
+		if (err == FZN_RECORD_STORE_OK && fzn_record_verify(rec, nj->sign) == FZN_RECORD_OK) {
+			if (!any || memcmp(fzn_record_prev(rec), e->head, sizeof(e->head)) != 0
+			    || !nj->hash->hash(nj->hash->ctx, id, sizeof(id), rec.base, rec.len))
+				break;
+			memcpy(e->head, id, sizeof(id));
+			e->received = at;
+			nj->replayed++;
+			continue;
+		}
+		while (next <= most && !own_stands(nj, e->stream, next, buf, &rec))
+			next++;
+		if (next > most) {
+			/* THE LAST OF ALL BROKE, whose id is written down: bytes that are no record, and
+			 * it was known to go past them. With nothing there at all, and nothing above, the
+			 * store is one of an earlier day. */
+			p = fzn_journal_place_of(nj->places, e->issuer, e->stream);
+			if (stood < at || err == FZN_RECORD_STORE_ERR_ABSENT || !p)
+				break;
+			memcpy(id, p->id, sizeof(id));
+			next = stood + 1u;
+		} else {
+			memcpy(id, fzn_record_prev(rec), sizeof(id));
+		}
+		if (!fzn_journal_break_add(nj->places, e->stream, at, next - at, e->head))
+			break;
+		memcpy(e->head, id, sizeof(id));
+		e->received = next - 1u;
+		e->has_head = 1;
+		any = 1;
+	}
+	if (!any)
+		return;
+	nj->again++;
+	/* A SHORT ONE HAS A PLACE TOO, or a break at its end would be forgotten. */
+	if (!has_place(nj, e, &base) && (p = fzn_journal_place_add(nj->places, e->issuer, e->stream)) != NULL) {
+		p->base = base_get(nj, e->issuer, e->stream, id);
+		p->seq = e->received;
+		memcpy(p->id, e->head, sizeof(p->id));
+	}
+}
+
+static int has_break(const fzn_node_journal_t *nj, const fzn_journal_entry_t *e)
+{
+	size_t i;
+
+	for (i = 0; is_own(nj, e->issuer) && i < nj->places->n_breaks; i++)
+		if (nj->places->breaks[i].stream == e->stream)
+			return 1;
+	return 0;
+}
+
+/* Whether nothing of `e`'s came or went since `p` was as it is. */
+static int unmoved(const fzn_journal_entry_t *e, const fzn_journal_place_t *p, uint64_t base)
+{
+	return p && p->seq == e->received && p->base == base && memcmp(p->id, e->head, sizeof(p->id)) == 0;
+}
+
+/* A STREAM READ WHOLE JUST NOW, its file `was` when that began. */
+static void place_made(fzn_node_journal_t *nj, const fzn_journal_entry_t *e, const fzn_journal_file_state_t *was)
+{
+	fzn_journal_place_t *p = fzn_journal_place_of(nj->places, e->issuer, e->stream);
+	uint64_t base;
+
+	/* TAKEN FROM ITS PLACE, and what came after that read on to here. */
+	if (p && p->seq) {
+		p->seq = e->received;
+		memcpy(p->id, e->head, sizeof(p->id));
+		return;
+	}
+	if (nj->journal.refuse || !has_place(nj, e, &base) || !(p = fzn_journal_place_add(nj->places, e->issuer, e->stream)))
+		return;
+	p->base = base;
+	p->seq = e->received;
+	memcpy(p->id, e->head, sizeof(p->id));
+	p->file = *was;
+	p->whole = nj->now_s;
+	p->at = 0;
+}
+
+size_t fzn_node_journal_places_sync(fzn_node_journal_t *nj, size_t most)
+{
+	size_t i, left = 0;
+
+	if (!nj || !nj->places || !nj->has_file)
+		return 0;
+	for (i = 0; i < nj->journal.used; i++) {
+		const fzn_journal_entry_t *e = &nj->journal.entries[i];
+		fzn_journal_place_t *p = fzn_journal_place_of(nj->places, e->issuer, e->stream);
+		uint64_t base;
+
+		if (!has_place(nj, e, &base) || (p && (p->checking || p->synced == e->received || unmoved(e, p, base))))
+			continue;
+		if (!most) {
+			left++;
+			continue;
+		}
+		most--;
+		if (!p) {
+			if (!(p = fzn_journal_place_add(nj->places, e->issuer, e->stream)))
+				continue;
+			/* EVERY RECORD OF IT came in this run, and was proved as it did. */
+			p->whole = nj->now_s;
+		}
+		p->synced = e->received;
+		if (!file_state(nj, e->issuer, e->stream, 1, &p->fresh) || fzn_file_time_of(p->fresh.changed) == FZN_FILE_TIME_NEVER)
+			memset(&p->fresh, 0, sizeof(p->fresh));
+	}
+	return left;
+}
+
+int fzn_node_journal_places_save(fzn_node_journal_t *nj, const char *path, const fzn_sign_ops_t *sign,
+                                 size_t *unknown)
+{
+	fzn_journal_places_t more = { NULL, 0, 0, NULL, 0, 0 };
+	size_t i, unread = 0;
+	uint64_t newest = 0;
+
+	if (unknown)
+		*unknown = 0;
+	if (!nj || !nj->places || !path || !nj->has_file || nj->held.rows
+	    || (nj->journal.used && !(more.rows = calloc(nj->journal.used, sizeof(*more.rows)))))
+		return 0;
+	more.room = nj->journal.used;
+	/* ONE WAIT FOR ALL OF THEM: once the clock has ticked past the newest. */
+	for (i = 0; i < nj->places->n; i++)
+		if (nj->places->rows[i].fresh.changed > newest)
+			newest = nj->places->rows[i].fresh.changed;
+	if (newest)
+		(void)fzn_file_time_wait(newest);
+	for (i = 0; i < nj->journal.used; i++) {
+		const fzn_journal_entry_t *e = &nj->journal.entries[i];
+		const fzn_journal_place_t *old = fzn_journal_place_of(nj->places, e->issuer, e->stream);
+		fzn_journal_place_t *p = &more.rows[more.n];
+		fzn_journal_file_state_t now;
+		uint8_t below[FZN_RECORD_ID_LEN];
+		uint64_t base = 0;
+
+		const int lasts = has_place(nj, e, &base);
+
+		/* A SHORT ONE WITH A RECORD THAT BROKE is kept too, to be read whole. */
+		if (!old || (!lasts && (e->forked || !has_break(nj, e))))
+			continue;
+		*p = *old;
+		if (!lasts) {
+			p->base = base_get(nj, e->issuer, e->stream, below);
+			p->seq = e->received;
+			memcpy(p->id, e->head, sizeof(p->id));
+			memset(&p->file, 0, sizeof(p->file));
+		} else if (old->checking) {
+			memset(&p->file, 0, sizeof(p->file));
+		} else if (unmoved(e, old, base)) {
+			/* NOTHING OF IT CAME, so nothing here wrote its file: one that
+			 * changed was changed by another, and is to be read. */
+			if (!file_state(nj, e->issuer, e->stream, 0, &now) || !fzn_journal_file_state_same(&now, &old->file))
+				memset(&p->file, 0, sizeof(p->file));
+		} else if (old->synced == e->received) {
+			p->base = base;
+			p->seq = e->received;
+			memcpy(p->id, e->head, sizeof(p->id));
+			if (fzn_file_time_of(old->fresh.changed) == FZN_FILE_TIME_PAST
+			    && file_state(nj, e->issuer, e->stream, 0, &now) && fzn_journal_file_state_same(&now, &old->fresh))
+				p->file = now;
+			else
+				memset(&p->file, 0, sizeof(p->file));
+		} else if (!old->seq) {
+			continue;
+		} else {
+			/* MOVED AGAIN SINCE ITS SYNC: as far as it was known before. */
+			memset(&p->file, 0, sizeof(p->file));
+		}
+		memset(&p->fresh, 0, sizeof(p->fresh));
+		p->synced = 0;
+		unread += !fzn_journal_file_state_known(&p->file);
+		more.n++;
+	}
+	fzn_journal_places_sort(more.rows, more.n);
+	more.breaks = nj->places->breaks;
+	more.n_breaks = nj->places->n_breaks;
+	if (!fzn_journal_places_save(&more, path, sign, nj->hash)) {
+		free(more.rows);
+		return 0;
+	}
+	free(nj->places->rows);
+	nj->places->rows = more.rows;
+	nj->places->n = more.n;
+	nj->places->room = more.room;
+	if (unknown)
+		*unknown = unread;
+	return 1;
+}
+#endif
+
 fzn_node_journal_err_t fzn_node_journal_follow(fzn_node_journal_t *nj,
                                                const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t *replayed)
@@ -178,6 +787,10 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
 	fzn_journal_err_t jerr;
 	uint64_t seq, base;
 	size_t n = 0;
+	uint64_t stood;
+#ifdef FZN_RECORD_STORE_FILE_ON
+	fzn_journal_file_state_t was;
+#endif
 
 	if (replayed)
 		*replayed = 0;
@@ -202,8 +815,13 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
 	}
 	/* WHAT THE STORE HOLDS, through the same checks a pull applies: a
 	 * record edited on disk stops the stream there rather than being
-	 * believed. */
-	for (seq = base;; seq++) {
+	 * believed. FROM WHERE IT STOOD, sec 2178, where that is known. */
+#ifdef FZN_RECORD_STORE_FILE_ON
+	if (nj->places)
+		file_as_read(nj, key, stream, &was);
+#endif
+	stood = stood_at(nj, key, stream);
+	for (seq = place_taken(nj, e, base, below) + 1u;; seq++) {
 		fzn_record_t rec;
 		fzn_record_store_err_t serr;
 
@@ -217,6 +835,12 @@ fzn_node_journal_err_t fzn_node_journal_follow_stream(fzn_node_journal_t *nj,
 			break;
 		n++;
 	}
+	nj->replayed += n;
+#ifdef FZN_RECORD_STORE_FILE_ON
+	own_above(nj, e, stood);
+	if (nj->places)
+		place_made(nj, e, &was);
+#endif
 	if (replayed)
 		*replayed = n;
 	return FZN_NODE_JOURNAL_OK;
@@ -518,7 +1142,7 @@ fzn_node_journal_err_t fzn_node_journal_base_set(fzn_node_journal_t *nj,
 	    || !(e = entry_of(nj, key, stream)) || base <= base_get(nj, key, stream, below)
 	    || base - 1u > e->received)
 		return FZN_NODE_JOURNAL_MALFORMED;
-	if (fzn_record_store_get(&nj->store, key, stream, base - 1u, buf, sizeof(buf), &rec)
+	if (fzn_node_journal_read(nj, key, stream, base - 1u, buf, sizeof(buf), &rec)
 	            != FZN_RECORD_STORE_OK
 	    || !nj->hash->hash(nj->hash->ctx, below, sizeof(below), rec.base, rec.len))
 		return FZN_NODE_JOURNAL_STORE;
@@ -614,7 +1238,7 @@ uint64_t fzn_node_journal_cut_point(fzn_node_journal_t *nj, const uint8_t key[FZ
 	for (; seq <= limit && seq <= e->received; seq++) {
 		fzn_record_t rec;
 
-		if (fzn_record_store_get(&nj->store, key, stream, seq, buf, sizeof(buf), &rec)
+		if (fzn_node_journal_read(nj, key, stream, seq, buf, sizeof(buf), &rec)
 		            != FZN_RECORD_STORE_OK
 		    || fzn_record_issued_ms(rec) >= older_than_ms)
 			break;
@@ -643,13 +1267,16 @@ fzn_node_journal_err_t fzn_node_journal_cut(fzn_node_journal_t *nj,
 	/* THE SPINE FIRST: an estate act's standing outlives its record. */
 	if (stream == FZN_NODE_JOURNAL_STREAM)
 		for (seq = base; seq < below; seq++)
-			if ((err = fzn_node_journal_spine_keep(nj, key, seq)) != FZN_NODE_JOURNAL_OK)
+			if (!fzn_node_journal_broken_at(nj, key, stream, seq)
+			    && (err = fzn_node_journal_spine_keep(nj, key, seq)) != FZN_NODE_JOURNAL_OK)
 				return err;
 	/* THEN THE BASE, so no reader starts in the hole about to open. */
 	if ((err = fzn_node_journal_base_set(nj, key, stream, below)) != FZN_NODE_JOURNAL_OK)
 		return err;
 	if (fzn_record_store_cut(&nj->store, key, stream, base, below) != FZN_RECORD_STORE_OK)
 		return FZN_NODE_JOURNAL_STORE;
+	if (is_own(nj, key))
+		fzn_journal_breaks_drop(nj->places, stream, 0u, below);
 	if (cut)
 		*cut = (size_t)(below - base);
 	return FZN_NODE_JOURNAL_OK;
@@ -677,6 +1304,7 @@ fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
                                                   uint64_t after)
 {
 	uint8_t head[FZN_RECORD_ID_LEN];
+	fzn_journal_place_t *place;
 	fzn_journal_entry_t *e;
 	uint64_t base;
 
@@ -703,6 +1331,17 @@ fzn_node_journal_err_t fzn_node_journal_take_back(fzn_node_journal_t *nj,
 	memcpy(e->head, head, sizeof(head));
 	e->has_head = 1;
 	e->forked = 0;
+	/* AND NO FURTHER is it read again, as what comes now is others: a record that broke
+	 * above went with them. */
+	if (is_own(nj, key))
+		fzn_journal_breaks_drop(nj->places, stream, after + 1u, UINT64_MAX);
+	place = fzn_journal_place_of(nj->places, key, stream);
+	if (place && place->checking && place->seq > after) {
+		place->seq = after;
+		memcpy(place->id, head, sizeof(head));
+	} else if (place && place->seq > after) {
+		place->seq = place->at = place->synced = 0;
+	}
 	return FZN_NODE_JOURNAL_OK;
 }
 

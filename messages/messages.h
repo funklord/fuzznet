@@ -184,6 +184,11 @@ typedef struct fzn_messages {
 	void (*on_late_edit)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
 	                     const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime, const uint8_t *text, size_t len);
 	void *on_late_edit_ctx;
+	/* A LINE of `device`'s, record `seq`, is under `contact`'s key of `epoch`, sec 2178:
+	 * told of each as the journal is read, whether the key is held or the line kept. */
+	void (*placed)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+	               const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq);
+	void *placed_ctx;
 	/* WHETHER THIS HOST KEEPS `contact`'S LINES, sec 886: a sibling's line of
 	 * a conversation it does not is passed by as the journal is read. NULL
 	 * keeps every one. */
@@ -770,6 +775,10 @@ int fzn_messages_key_wanted(const fzn_messages_t *m, const uint8_t contact[FZN_P
 typedef void (*fzn_messages_seen_fn)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN],
                                      uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN],
                                      int held);
+
+/* `seen` TOLD OF ONE KEY that `placed` was, as of a line under it read now. */
+void fzn_messages_key_note(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                           const uint8_t device[FZN_PUBKEY_LEN], fzn_messages_seen_fn seen, void *ctx);
 
 /*
  * THE KEYS OF LINES ALREADY TAKEN IN, sec 2170, reported to `seen` as `absorb` reports

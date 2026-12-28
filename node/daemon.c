@@ -44,6 +44,9 @@
 #include "../device/device.h"
 #include "../persist/cache.h"
 #include "verify_memo.h"
+#ifdef FZN_PERSIST_FILE_ON
+#include "../persist/file_names.h"
+#endif
 #include "scratch.h"
 #include "../persist/delta.h"
 #include "pressure.h"
@@ -60,6 +63,7 @@
 #include "../wire/generated/address.h"
 #include "../wire/generated/members_wire.h"
 #include "../wire/generated/members_wire_build.h"
+#include "../wire/generated/exchange_wire_build.h"
 #include "../wire/generated/address_build.h"
 #include "talk.h"
 #include "routing.h"
@@ -861,6 +865,61 @@ static fzn_persist_cache_t contact_cache, note_cache, label_cache, setting_cache
 static fzn_verify_memo_t verify_memo;
 static char verify_memo_path[512];
 static size_t verify_memo_kept;
+/* AND WHERE THE JOURNAL'S STREAMS STOOD, sec 2178, by this host's own key: NULL on a
+ * run that serves nobody, which reads them all. */
+static const uint8_t *places_own;
+/* WHAT ONLY A START GOES BY, in a directory of its own, so that writing it does not move
+ * the store's: `persist/file_names.h` makes it and keeps the names there. sec 2178. */
+#define FZND_START_DIR "start"
+static fzn_file_names_file_t core_names, bulk_names;
+static fzn_persist_file_t *core_kept;
+
+/* A FILE OF THIS PROGRAM'S BESIDE THE STORE'S ROWS made, moved or removed, said to the
+ * index first: it would take the directory for changed by another and read all of it. */
+static FILE *store_file_new(const char *path)
+{
+	FILE *f;
+
+	fzn_persist_file_index_beside(core_kept, 0);
+	f = fopen(path, "w");
+	fzn_persist_file_index_beside(core_kept, 1);
+	return f;
+}
+
+static int store_file_open(const char *path, int flags)
+{
+	int fd;
+
+	fzn_persist_file_index_beside(core_kept, 0);
+	fd = open(path, flags, 0600);
+	fzn_persist_file_index_beside(core_kept, 1);
+	return fd;
+}
+
+static int store_file_moved(const char *from, const char *to)
+{
+	int failed;
+
+	fzn_persist_file_index_beside(core_kept, 0);
+	failed = rename(from, to);
+	fzn_persist_file_index_beside(core_kept, 1);
+	return failed;
+}
+
+static int store_file_gone(const char *path)
+{
+	int failed;
+
+	/* MOST OFTEN IT IS NOT THERE, and the names are not let go for that. */
+	if (access(path, F_OK) != 0 && errno == ENOENT)
+		return -1;
+	fzn_persist_file_index_beside(core_kept, 0);
+	failed = unlink(path);
+	fzn_persist_file_index_beside(core_kept, 1);
+	return failed;
+}
+#define FZND_PLACES_QUIET_S 60u
+#define FZND_PLACES_EVERY_S 600u
 #define FZND_VERIFY_MEMO_EVERY_S 600u
 #define FZND_VERIFY_MEMO_MOVED 256u
 static fzn_persist_ops_t contact_cached, note_cached, label_cached, setting_cached;
@@ -951,6 +1010,8 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 static void index_catalog(void);
 static void catalog_skip(const uint8_t *issuer, uint64_t to);
 static void catalog_back(const uint8_t *issuer, uint64_t to);
+/* A RECORD OF THIS HOST'S OWN PUT BACK, sec 2178. */
+static void own_given(uint32_t stream, uint64_t seq);
 /* `fetch lan`, sec 624: its probes sent, how many, and why none. */
 static size_t lan_probe(const char **why, char *address, size_t address_cap);
 /* WHEN THE LAST PROBES WENT, seconds, for `get lan` (sec 659). */
@@ -5925,6 +5986,40 @@ static int journal_chain(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN],
 
 #endif
 
+#ifdef FZN_RECORD_STORE_FILE_ON
+/* WHERE ITS STREAMS STOOD, sec 2178: `followed` in the state directory, taken in before
+ * the first stream is followed. A conversation's stream is the one that grows for years,
+ * and nothing a start does reads it from its base, so it alone is read again in steps
+ * where its file changed: by a kill, most often, after the last save. */
+static fzn_journal_places_t journal_places;
+static char places_path[512], keys_path[512];
+static fzn_message_keys_t keys_kept;
+
+static void places_on(const char *store_dir, const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash)
+{
+	int w;
+
+	if (!places_own)
+		return;
+	w = snprintf(places_path, sizeof(places_path), "%s/" FZND_START_DIR "/followed", store_dir);
+	if (w <= 0 || (size_t)w >= sizeof(places_path)) {
+		places_path[0] = '\0';
+		return;
+	}
+	(void)fzn_journal_places_load(&journal_places, places_path, places_own, sign, hash);
+	node_journal.places = &journal_places;
+	node_journal.own = places_own;
+	node_journal.now_s = wall_clock();
+	node_journal.steps_stream = FZN_MESSAGE_STREAM;
+	/* AND WHICH KEYS ITS LINES WANT, beside it. */
+	w = snprintf(keys_path, sizeof(keys_path), "%s/" FZND_START_DIR "/keys", store_dir);
+	if (w <= 0 || (size_t)w >= sizeof(keys_path))
+		keys_path[0] = '\0';
+	else
+		(void)fzn_message_keys_load(&keys_kept, keys_path, places_own, sign, hash);
+}
+#endif
+
 /* THE JOURNAL FOR `roots`, sec 508: opened once in `records/` under
  * `store_dir`, and `roots` then log every act into it and judge every cut by
  * it. The running daemon and `--pair` both come here, since an act logged
@@ -5957,6 +6052,7 @@ static int journal_for(const char *store_dir, fzn_node_roots_t *roots, const fzn
 		node_journal.file.dir_may_lack = access(records_dir, F_OK) != 0;
 		journal_on = 1;
 		node_journal.catching_up = restored_fresh;
+		places_on(store_dir, sign, hash);
 	}
 	/* THE SPINE AND THE BASES IN THE NODE'S STORE, secs 546 and 547, so an
 	 * act cut from the journal is still judged and a cut stream is read
@@ -6295,8 +6391,14 @@ static void index_notes(void)
 			        - 1u;
 		if (c->at >= to)
 			continue;
-		err = fzn_node_notes_index_stream(&node_notes, journal_read, NULL, notes_keys[i], &c->at,
-		                                  to, &t);
+		/* PAST EACH OF THIS HOST'S OWN THAT BROKE, sec 2178, to what is above it. */
+		while ((err = fzn_node_notes_index_stream(&node_notes, journal_read, NULL, notes_keys[i], &c->at, to, &t))
+		               == FZN_NOTES_ERR_BACKEND
+		       && c->at < to
+		       && fzn_node_journal_broken_at(&node_journal, notes_keys[i], FZN_NOTE_STREAM, c->at + 1u)) {
+			changed |= t.filed || t.purged;
+			c->at++;
+		}
 		if (err != FZN_NOTES_OK)
 			say(FZN_ENTRY_WARNING, "notes/index", "a notes stream would not all file: %s",
 			    fzn_notes_err_str(err));
@@ -9883,6 +9985,14 @@ struct journal_talk {
 	 * streams teaches it anything: only one that does is mended (sec 1780). */
 	int checking, teaches;
 	size_t check_at;
+	/* AND LAST, sec 2178, a record of this node's own that broke on its disk asked back,
+	 * with those that broke after it: `give_n` of them from `give_seq`, what has come in
+	 * `given`. The next of its streams at `give_at`. */
+	int giving;
+	size_t give_at, given_len;
+	uint32_t give_stream;
+	uint64_t give_seq, give_n, given_n;
+	uint8_t *given;
 	/* THE PUSH'S MESSAGE BOUND, sec 708: by the peer's journal window, so a
 	 * push is as many datagrams as a pull's request for as many records. */
 	size_t push_cap;
@@ -10516,6 +10626,78 @@ static int journal_learn_next(struct journal_talk *jt, uint8_t *request, size_t 
 	return 0;
 }
 
+/* THE REST OF THEM ASKED for, from where the last answer ended. */
+static int journal_give_ask(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len)
+{
+	const uint32_t *window = journal_window(jt->m.pt);
+	const uint64_t w = window && *window ? *window : FZN_NODE_JOURNAL_WINDOW, left = jt->give_n - jt->given_n;
+	uint32_t wrote = 0;
+
+	jt->giving = cap >= FZN_EXCHANGE_RECORDS_QUERY_LEN
+	             && fzn_exchange_wire_fzn_exchange_records_query_build(
+	                        request, FZN_EXCHANGE_RECORDS_QUERY_LEN, (uint8_t)FZN_CMD_EXCHANGE,
+	                        FZN_EXCHANGE_WIRE_FZN_EXCHANGE_TYPE_RECORDS_QUERY, contact_id->pubkey, jt->give_stream,
+	                        jt->give_seq + jt->given_n, (uint16_t)(left < w ? left : w), &wrote)
+	                        == SITU_OK;
+	if (!jt->giving)
+		return 0;
+	*request_len = wrote;
+	meter_asked(&jt->m, *request_len);
+	return 1;
+}
+
+/* THE NEXT OF THIS NODE'S OWN STREAMS WITH A RECORD THAT BROKE, sec 2178, asked of the
+ * peer: 1 with its request, 0 with none left. WHAT THE PEER HOLDS IS ITS ANSWER: one with
+ * nothing there has it not, and another is asked, or this one at the next round. */
+static int journal_give_next(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len)
+{
+	free(jt->given);
+	jt->given = NULL;
+	jt->given_len = 0;
+	jt->given_n = 0;
+	jt->giving = 0;
+	return jt->pull_err == FZN_EXCHANGE_OK && contact_id && peer_in_estate(jt->m.pt)
+	       && fzn_node_journal_broken(&node_journal, jt->give_at++, &jt->give_stream, &jt->give_seq, &jt->give_n)
+	       && journal_give_ask(jt, request, cap, request_len);
+}
+
+/* THE PEER'S ANSWER: more of them asked for while it has some and they are not all here,
+ * and then all put back. */
+static int journal_give_step(struct journal_talk *jt, const uint8_t *reply, size_t reply_len, uint8_t *request,
+                             size_t cap, size_t *request_len)
+{
+	const size_t body = reply && reply_len > FZN_EXCHANGE_RECORDS_HEAD_LEN && reply[0] == (uint8_t)FZN_CMD_EXCHANGE
+	                                    && reply[1] == (uint8_t)FZN_EXCHANGE_RECORDS
+	                            ? reply_len - FZN_EXCHANGE_RECORDS_HEAD_LEN
+	                            : 0u;
+	const uint64_t n = body ? fzn_get_be16(reply + 2) : 0u;
+	uint8_t *more;
+
+	if (n && (more = realloc(jt->given, jt->given_len + body)) != NULL) {
+		jt->given = more;
+		memcpy(more + jt->given_len, reply + FZN_EXCHANGE_RECORDS_HEAD_LEN, body);
+		jt->given_len += body;
+		jt->given_n += n;
+		if (jt->given_n < jt->give_n)
+			return journal_give_ask(jt, request, cap, request_len);
+	}
+	if (fzn_node_journal_give(&node_journal, jt->give_stream, jt->give_seq, jt->given, jt->given_len)) {
+		say(FZN_ENTRY_NOTE, "journal",
+		    "record %llu of stream %lu, this device's own, that was gone from the disk or changed there is put back as "
+		    "%s has it, %llu record(s) in all",
+		    (unsigned long long)jt->give_seq, (unsigned long)jt->give_stream, jt->m.host, (unsigned long long)jt->give_n);
+		own_given(jt->give_stream, jt->give_seq);
+		jt->give_at--; /* the next one has its place in the list now */
+	} else {
+		say(FZN_ENTRY_DEBUG, "journal", "record %llu of stream %lu, this device's own and broken here: %s has it not%s",
+		    (unsigned long long)jt->give_seq, (unsigned long)jt->give_stream, jt->m.host,
+		    jt->given_n ? ", but another in its place" : "");
+	}
+	if (!reply)
+		return jt->giving = 0;
+	return journal_give_next(jt, request, cap, request_len);
+}
+
 /* TWO HOSTS RUNNING AS ONE, sec 1967: each key whose stream was met forked with
  * another line read, and whether that line moves on. `twin_alarms` judges. */
 static fzn_twin_t node_twins;
@@ -10644,7 +10826,8 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		if (!reply)
 			return jt->checking = 0;
 		return journal_learn_next(jt, request, cap, request_len)
-		       || journal_follow_next(jt, request, cap, request_len);
+		       || journal_follow_next(jt, request, cap, request_len)
+		       || journal_give_next(jt, request, cap, request_len);
 	}
 	if (jt->following) {
 		if (fzn_fork_follow_step(&jt->follow, reply, reply_len, request, cap, request_len)) {
@@ -10653,8 +10836,12 @@ static int journal_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		}
 		journal_followed(jt);
 		fzn_fork_follow_end(&jt->follow);
-		return reply ? journal_follow_next(jt, request, cap, request_len) : (jt->following = 0);
+		if (!reply)
+			return jt->following = 0;
+		return journal_follow_next(jt, request, cap, request_len) || journal_give_next(jt, request, cap, request_len);
 	}
+	if (jt->giving)
+		return journal_give_step(jt, reply, reply_len, request, cap, request_len);
 	if (!jt->pushing) {
 		jt->pull_err = fzn_exchange_pull_step(&jt->pull, reply, reply_len, request, cap,
 		                                      request_len, &done);
@@ -10693,7 +10880,8 @@ static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t c
 	return jt->push_err == FZN_EXCHANGE_ERR_NO_ANSWER
 	               ? 0
 	               : journal_learn_next(jt, request, cap, request_len)
-	                         || journal_follow_next(jt, request, cap, request_len);
+	                         || journal_follow_next(jt, request, cap, request_len)
+	                         || journal_give_next(jt, request, cap, request_len);
 }
 
 /* PEERS' CLOCKS ASKED, sec 719 stage 1: each pull target not sampled in
@@ -11054,7 +11242,10 @@ static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now
 		if (jt->following || jt->checking)
 			fzn_fork_follow_end(&jt->follow);
 		jt->following = jt->checking = jt->teaches = 0;
-		jt->follow_at = jt->check_at = 0;
+		jt->follow_at = jt->check_at = jt->give_at = 0;
+		free(jt->given);
+		jt->given = NULL;
+		jt->giving = 0;
 		jt->push_err = FZN_EXCHANGE_OK;
 		memset(&jt->push.tally, 0, sizeof(jt->push.tally));
 		len = 0;
@@ -11529,6 +11720,13 @@ static void lines_trimmed(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 #define FZND_LETGO_PASS_MS 20u
 /* And how often the lines kept are looked over for one whose time is up. */
 #define FZND_SLIP_LOOK_MS 15000u
+#define FZND_AGAIN_STEP 64u /* records read again between two looks at the clock */
+#define FZND_PLACES_SYNC 4u /* streams' files synced in a pass of the loop */
+#define FZND_SLOW_STEP 16u  /* records read slowly in one go, */
+#define FZND_SLOW_MS 1000u  /* and how long until the next */
+#define FZND_SLOW_LOOK_MS 600000u /* until it is looked again which streams are due */
+#define FZND_STOP_SYNC_MS 2000u   /* and a stop for the files of streams that moved */
+static int slow_unsaved; /* read slowly since the places were saved */
 
 static int letgo_more;
 
@@ -11657,7 +11855,7 @@ static struct fading_one {
 } *fading;
 static size_t n_fading, fading_room;
 static uint64_t fading_read;
-static int fade_more, keys_more;
+static int fade_more, keys_more, again_more;
 
 #define FADE_KEY "message/fade/"
 #define FADE_KEY_LEN (sizeof(FADE_KEY) - 1u + 48u)
@@ -11791,7 +11989,170 @@ static void messages_fade_tick(void)
 
 static int messages_letgo_pending(void)
 {
-	return messages_on && (back_more || letgo_more || fade_more || keys_more);
+	return messages_on && (back_more || letgo_more || fade_more || keys_more || again_more);
+}
+
+/* THE JOURNAL'S STREAMS SAVED AS THEY STAND, sec 2178, by `why`. */
+static void places_save(const char *why)
+{
+	size_t unknown = 0;
+
+	if (!journal_on || !places_path[0])
+		return;
+	if (!fzn_node_journal_places_save(&node_journal, places_path, node_journal.sign, &unknown))
+		say(FZN_ENTRY_INFO, "journal", "where the streams stand was not saved, %s: the next start reads them all", why);
+	else
+		say(FZN_ENTRY_DEBUG, "journal", "where %zu stream(s) stand saved, %s; %zu to be read through at the next start",
+		    journal_places.n, why, unknown);
+	if (messages_on && keys_path[0] && !fzn_node_messages_keys_save(&node_messages, keys_path))
+		say(FZN_ENTRY_INFO, "messages/keys",
+		    "which keys the journal's lines want was not saved, %s: the next start reads the lines for them", why);
+}
+
+/* ONCE NOTHING HAS COME FOR A MINUTE, or every ten while it does: a program killed, as a
+ * phone kills one, then starts from there with nothing to read. */
+static void places_keep(uint64_t now)
+{
+	static uint64_t saved_of, seen_of, seen_at, saved_at;
+	static size_t passes;
+	uint64_t of = 0;
+	size_t i;
+
+	if (!journal_on || !places_path[0] || again_more)
+		return;
+	for (i = 0; i < node_journal.journal.used; i++)
+		of += node_journal.journal.entries[i].received;
+	if (!saved_at)
+		saved_at = now; /* the first look: what a start took is where it was left */
+	if (of != seen_of || !seen_at) {
+		seen_of = of;
+		seen_at = now;
+	}
+	if (of == saved_of ? !slow_unsaved || now - saved_at < FZND_PLACES_EVERY_S
+	                   : now - seen_at < FZN_TUNE("PLACES_QUIET_S", FZND_PLACES_QUIET_S, 3600u)
+	                             && now - saved_at < FZND_PLACES_EVERY_S)
+		return;
+	/* A FEW FILES SYNCED EACH PASS, as each may wait for the disk; and no longer than
+	 * there are streams, where they go on moving. */
+	if (fzn_node_journal_places_sync(&node_journal, FZND_PLACES_SYNC)
+	    && ++passes < 2u + node_journal.journal.used / FZND_PLACES_SYNC)
+		return;
+	passes = 0;
+	slow_unsaved = 0;
+	saved_of = of;
+	saved_at = now;
+	places_save("as nothing came lately");
+}
+
+/* A RECORD THAT DID NOT PROVE, said, and what is built on it told. */
+static void journal_broke(const fzn_node_journal_broken_t *b, int broke)
+{
+	if (broke == FZN_NODE_JOURNAL_BROKE_STUCK) {
+		say(FZN_ENTRY_WARNING, "journal",
+		    "record %llu of stream %lu, this device's own, is gone from the disk or was changed there: it is asked of "
+		    "this user's other devices, and the %llu above it stay as they are; where none has it, the others' journals "
+		    "end below it",
+		    (unsigned long long)b->seq, (unsigned long)b->stream, (unsigned long long)(b->held - b->seq));
+		object_round_due = 1;
+		return;
+	}
+	say(FZN_ENTRY_WARNING, "journal",
+	    "record %llu of stream %lu of %02x%02x%02x%02x is gone from the disk or was changed there: "
+	    "the stream goes to the one before it, not to %llu",
+	    (unsigned long long)b->seq, (unsigned long)b->stream, b->key[0], b->key[1], b->key[2], b->key[3],
+	    (unsigned long long)b->held);
+	news_round_due = 1;
+}
+
+/* A RECORD OF THIS DEVICE'S OWN PUT BACK, from `seq`: a reader that passed over it goes to
+ * it again, as at a start. Not the conversations, whose lines have rows of their own. */
+static void own_given(uint32_t stream, uint64_t seq)
+{
+	size_t i;
+
+	if (stream != FZN_MESSAGE_STREAM)
+		stream_back(places_own, stream, seq - 1u);
+	for (i = 0; stream == FZN_NODE_JOURNAL_STREAM && i < node_journal.journal.used; i++) {
+		fzn_journal_entry_t *e = &node_journal.journal.entries[i];
+
+		if (e->stream == stream && memcmp(e->issuer, places_own, FZN_PUBKEY_LEN) == 0 && e->applied >= seq)
+			e->applied = seq - 1u;
+	}
+	news_round_due = 1;
+}
+
+/* EVERY STREAM READ WHOLE ONCE A WEEK, sec 2178, a few records a second, for what a medium
+ * lost by itself. ONLY WHEN THE LOOP RUNS ANYWAY: it asks for no pass, so a phone asleep
+ * sleeps on. Nothing says to fuzznetd that it runs on a battery (sec 2174), so what it
+ * costs is kept to where that does not matter: 11 KB read and 16 hashes a second. */
+static void journal_slow_tick(void)
+{
+	static uint64_t next, begun_s, records;
+	static size_t streams;
+	const uint64_t now = mono_ms();
+	fzn_node_journal_broken_t b;
+	size_t read, done;
+	int broke;
+
+	if (!journal_on || !places_path[0] || now < next || again_more)
+		return;
+	node_journal.whole_s = FZN_TUNE("WHOLE_S", FZN_NODE_JOURNAL_WHOLE_S, FZN_NODE_JOURNAL_WHOLE_S);
+	if (!fzn_node_journal_slow_step(&node_journal, FZND_SLOW_STEP, &b, &broke, &read, &done)) {
+		if (records)
+			say(FZN_ENTRY_INFO, "journal", "%zu stream(s) read whole, %llu record(s) over %llu s, as none had been for a "
+			    "while: the next in days", streams, (unsigned long long)records,
+			    (unsigned long long)(wall_clock() - begun_s));
+		records = streams = 0;
+		next = now + FZN_TUNE("WHOLE_LOOK_MS", FZND_SLOW_LOOK_MS, FZND_SLOW_LOOK_MS);
+		return;
+	}
+	if (!records)
+		begun_s = wall_clock();
+	records += read;
+	streams += done;
+	slow_unsaved = 1;
+	next = now + FZN_TUNE("WHOLE_STEP_MS", FZND_SLOW_MS, FZND_SLOW_MS);
+	if (broke)
+		journal_broke(&b, broke);
+}
+
+/* WHAT THIS START TOOK FROM WHERE IT STOOD THOUGH ITS FILE HAD CHANGED, read again a
+ * step at a time. A record that does not prove sets its stream back to before it, as a
+ * start that read it all would have, and what this host has not is asked for again. */
+static void journal_again_tick(void)
+{
+	static uint64_t began, steps;
+	const uint64_t begun = mono_ms();
+	fzn_node_journal_broken_t b;
+	int broke;
+
+	if (!journal_on)
+		return;
+	node_journal.now_s = wall_clock();
+	/* ONE FOLLOWED LATER counts itself, and one whose record was given back. */
+	if (steps && !node_journal.again)
+		return;
+	if (!again_more)
+		began = begun;
+	do {
+		again_more = fzn_node_journal_again_step(&node_journal, FZND_AGAIN_STEP, &b, &broke) != 0u;
+		if (!steps++) {
+			say(FZN_ENTRY_INFO, "journal",
+			    "%zu stream(s) followed, %zu taken from where they stood, %llu record(s) read%s",
+			    node_journal.journal.used, node_journal.stood, (unsigned long long)node_journal.replayed,
+			    again_more ? "; a conversation's file has changed since, and is read through again" : "");
+			say(FZN_ENTRY_DEBUG, "store", "the store's directory read whole %llu time(s) at this start",
+			    (unsigned long long)(fzn_persist_file_index_reads(core_names.store)
+			                         + fzn_persist_file_index_reads(bulk_names.store)));
+		}
+		if (broke)
+			journal_broke(&b, broke);
+	} while (again_more && mono_ms() - begun < FZND_LETGO_PASS_MS);
+	if (!again_more && steps > 1u) {
+		say(FZN_ENTRY_INFO, "journal", "the conversations' records read through again, as their file had changed, over %llu ms",
+		    (unsigned long long)(mono_ms() - began));
+		places_save("all read through");
+	}
 }
 
 /* THE KEYS OF LINES TAKEN IN BEFORE THIS START, noted a step at a time, sec 2170: which are
@@ -11804,7 +12165,7 @@ static void messages_keys_tick(void)
 	fzn_messages_err_t err;
 
 	keys_more = 0;
-	if (!messages_on || !order_read.done)
+	if (!messages_on || !order_read.done || again_more)
 		return;
 	while (fzn_node_messages_keys_left(&node_messages)) {
 		if (!steps++)
@@ -13329,11 +13690,11 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
 
 	hostup_stopped_path(path, sizeof(path));
 	if (!path[0] || !now || snprintf(fresh, sizeof(fresh), "%s.new", path) >= (int)sizeof(fresh)
-	    || !(f = fopen(fresh, "w")))
+	    || !(f = store_file_new(fresh)))
 		return;
 	(void)fprintf(f, "%llu %llu\n", (unsigned long long)now, (unsigned long long)next);
 	if (fclose(f) == 0)
-		(void)rename(fresh, path);
+		(void)store_file_moved(fresh, path);
 }
 
 /* HOW LONG LOGIN1 IS WAITED FOR, once, as the host is about to be switched
@@ -26072,7 +26433,7 @@ static void kept_invites_write(void)
 		return;
 	(void)snprintf(path, sizeof(path), "%s/" KEPT_INVITES, state_core_dir);
 	(void)snprintf(tmp, sizeof(tmp), "%s.new", path);
-	if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600)) < 0 || !(f = fdopen(fd, "w"))) {
+	if ((fd = store_file_open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC)) < 0 || !(f = fdopen(fd, "w"))) {
 		if (fd >= 0)
 			(void)close(fd);
 		say(FZN_ENTRY_ERROR, "node/invite", "the kept invites could not be written: %s", strerror(errno));
@@ -26094,8 +26455,8 @@ static void kept_invites_write(void)
 		fputc('\n', f);
 	}
 	fzn_wipe(hex, sizeof(hex));
-	if (fflush(f) != 0 || fsync(fd) != 0 || fclose(f) != 0 || rename(tmp, path) != 0) {
-		(void)unlink(tmp);
+	if (fflush(f) != 0 || fsync(fd) != 0 || fclose(f) != 0 || store_file_moved(tmp, path) != 0) {
+		(void)store_file_gone(tmp);
 		say(FZN_ENTRY_ERROR, "node/invite", "the kept invites could not be written: %s", strerror(errno));
 	}
 }
@@ -26201,7 +26562,7 @@ static void join_file_tick(void)
 	text[n] = '\0';
 	if (memcmp(estate_owner(), contact_id->pubkey, FZN_PUBKEY_LEN) != 0) {
 		/* JOINED: what it was for is done. */
-		if (unlink(path) == 0)
+		if (store_file_gone(path) == 0)
 			say(FZN_ENTRY_NOTE, "node/invite", "joined by the invite put here; %s is removed", path);
 		fzn_wipe(text, sizeof(text));
 		return;
@@ -26362,8 +26723,8 @@ static void here_note(const char *here)
 
 	if (!state_core_dir || (size_t)snprintf(path, sizeof(path), "%s" HERE_NOTE, state_core_dir) >= sizeof(path))
 		return;
-	(void)unlink(path);
-	if (!here[0] || !(f = fopen(path, "w")))
+	(void)store_file_gone(path);
+	if (!here[0] || !(f = store_file_new(path)))
 		return;
 	if (fprintf(f, "%s\n", here) < 0)
 		say(FZN_ENTRY_WARNING, "node/invite", "which machine this is on was not kept");
@@ -26387,7 +26748,7 @@ static void here_named(void)
 	(void)fclose(f);
 	n = ok ? strcspn(line, "\n") : 0u;
 	if (n < MACHINE_LEN) {
-		(void)unlink(path);
+		(void)store_file_gone(path);
 		return;
 	}
 	ok = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)MACHINE_KEY,
@@ -26400,7 +26761,7 @@ static void here_named(void)
 		     == FZN_NODE_SETTINGS_OK;
 	if (!ok)
 		return;
-	(void)unlink(path);
+	(void)store_file_gone(path);
 	journal_pushed = 1;
 	news_round_due = 1;
 }
@@ -34866,7 +35227,7 @@ static int held_mark_write(const char *word, size_t rows, int sync)
 	memset(line + n, ' ', HELD_MARK_LEN - 1u - (size_t)n);
 	line[HELD_MARK_LEN - 1u] = '\n';
 	if ((fd = open(path, O_WRONLY | O_CLOEXEC)) < 0 && (errno != ENOENT
-	    || (fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0600)) < 0)) {
+	    || (fd = store_file_open(path, O_WRONLY | O_CREAT | O_CLOEXEC)) < 0)) {
 		say(FZN_ENTRY_DEBUG, "node/store", "what a stop would lose is not kept in %s: %s", path, strerror(errno));
 		return 0;
 	}
@@ -35741,6 +36102,8 @@ static void index_catalog(void)
 		for (; c->at < to; c->at++) {
 			fzn_record_t rec;
 
+			if (fzn_node_journal_broken_at(&node_journal, notes_keys[i], FZN_CATALOG_STREAM, c->at + 1u))
+				continue; /* and what is above it, sec 2178 */
 			if (fzn_record_store_get(&node_journal.store, notes_keys[i], FZN_CATALOG_STREAM,
 			                         c->at + 1u, bytes, sizeof(bytes), &rec)
 			    != FZN_RECORD_STORE_OK)
@@ -38970,12 +39333,12 @@ static void keeping_save(void)
 	    || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
 		return;
 	if (!kept_copies.fetching && !kept_copies.n_late) {
-		(void)unlink(path);
+		(void)store_file_gone(path);
 		return;
 	}
 	if (kept_copies.fetching)
 		hex_of(kept_copies.root, FZN_PUBKEY_LEN, hex);
-	f = fopen(tmp, "w");
+	f = store_file_new(tmp);
 	ok = f && fprintf(f, "%s\n", hex) > 0;
 	for (i = 0; ok && i < kept_copies.n_late; i++) {
 		hex_of(kept_copies.late[i], FZN_PUBKEY_LEN, hex);
@@ -38983,7 +39346,7 @@ static void keeping_save(void)
 	}
 	if (f)
 		ok = (fclose(f) == 0) && ok;
-	if (!ok || rename(tmp, path) != 0)
+	if (!ok || store_file_moved(tmp, path) != 0)
 		say(FZN_ENTRY_WARNING, "library", "which copies are being kept could not be written to %s: %s", path,
 		    strerror(errno));
 }
@@ -39104,19 +39467,19 @@ static void unkept_save(void)
 	if (!unkept_path(path, sizeof(path)) || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
 		return;
 	if (!n_unkept) {
-		(void)unlink(path);
+		(void)store_file_gone(path);
 		return;
 	}
-	if (!(f = fopen(tmp, "w")))
+	if (!(f = store_file_new(tmp)))
 		return;
 	for (i = 0; i < n_unkept; i++) {
 		hex_of(let_go_roots[i], FZN_PUBKEY_LEN, hex);
 		fprintf(f, "%s\n", hex);
 	}
 	if (fclose(f) == 0)
-		(void)rename(tmp, path);
+		(void)store_file_moved(tmp, path);
 	else
-		(void)unlink(tmp);
+		(void)store_file_gone(tmp);
 }
 
 static void unkept_load(void)
@@ -39294,10 +39657,10 @@ static void streamed_save(void)
 	if (!streamed_path(path, sizeof(path)) || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
 		return;
 	if (!n_streamed) {
-		(void)unlink(path);
+		(void)store_file_gone(path);
 		return;
 	}
-	if (!(f = fopen(tmp, "w")))
+	if (!(f = store_file_new(tmp)))
 		return;
 	for (i = 0; i < n_streamed; i++) {
 		hex_of(streamed[i].root, FZN_PUBKEY_LEN, hex);
@@ -39305,9 +39668,9 @@ static void streamed_save(void)
 	}
 	streamed_saved = wall_clock();
 	if (fclose(f) == 0)
-		(void)rename(tmp, path);
+		(void)store_file_moved(tmp, path);
 	else
-		(void)unlink(tmp);
+		(void)store_file_gone(tmp);
 }
 
 static void streamed_load(void)
@@ -66663,11 +67026,11 @@ static void face_udp_write(const char *core_dir, long port)
 
 	(void)snprintf(path, sizeof(path), "%s/" FACE_UDP_FILE, core_dir);
 	(void)snprintf(tmp, sizeof(tmp), "%s.new", path);
-	if (!(f = fopen(tmp, "w")))
+	if (!(f = store_file_new(tmp)))
 		return;
 	(void)fprintf(f, "%ld\n", port);
-	if (fclose(f) != 0 || rename(tmp, path) != 0)
-		(void)unlink(tmp);
+	if (fclose(f) != 0 || store_file_moved(tmp, path) != 0)
+		(void)store_file_gone(tmp);
 }
 
 static long face_udp_read(const char *core_dir)
@@ -66682,7 +67045,7 @@ static long face_udp_read(const char *core_dir)
 	if (fscanf(f, "%ld", &port) != 1 || port <= 0 || port > 65535)
 		port = 0;
 	(void)fclose(f);
-	(void)unlink(path);
+	(void)store_file_gone(path);
 	return port;
 }
 
@@ -66693,9 +67056,9 @@ static char face_off_written[1100];
 static void face_unwrite(void)
 {
 	if (face_written[0])
-		(void)unlink(face_written);
+		(void)store_file_gone(face_written);
 	if (face_off_written[0])
-		(void)unlink(face_off_written);
+		(void)store_file_gone(face_off_written);
 	face_off_written[0] = '\0';
 }
 
@@ -66736,13 +67099,17 @@ static void face_off_say(uint64_t idle_s)
 	static uint64_t said_s;
 	static int tried;
 	fzn_face_off_t off;
+	int wrote;
 
 	/* ONCE AN IDLE TIME, written or not: a store that will take no file is said once. */
 	if (!face_dir || (tried && idle_s == said_s))
 		return;
 	tried = 1;
 	face_off_mine(&off, idle_s);
-	if (!fzn_face_off_write(face_dir, &off)) {
+	fzn_persist_file_index_beside(core_kept, 0);
+	wrote = fzn_face_off_write(face_dir, &off);
+	fzn_persist_file_index_beside(core_kept, 1);
+	if (!wrote) {
 		say(FZN_ENTRY_WARNING, "node/hostup", "whether this face switches the machine off could not be written beside "
 		    "its claim in %s: the programs following it cannot know", face_dir);
 		said_s = idle_s;
@@ -66761,13 +67128,13 @@ static void face_write(const char *core_dir, const char *sock)
 
 	(void)snprintf(face_written, sizeof(face_written), "%s/" FACE_FILE, core_dir);
 	(void)snprintf(tmp, sizeof(tmp), "%s.new", face_written);
-	if (!(f = fopen(tmp, "w"))) {
+	if (!(f = store_file_new(tmp))) {
 		face_written[0] = '\0';
 		return;
 	}
 	(void)fprintf(f, "%s\n", sock);
-	if (fclose(f) != 0 || rename(tmp, face_written) != 0) {
-		(void)unlink(tmp);
+	if (fclose(f) != 0 || store_file_moved(tmp, face_written) != 0) {
+		(void)store_file_gone(tmp);
 		face_written[0] = '\0';
 		return;
 	}
@@ -66835,6 +67202,45 @@ static void face_copy(const char *own_sock, const char *face_sock)
 /* STOPPED AS ASKED, sec 835: the socket closed and removed, the face file
  * removed and the claim released, so a follower takes the face at once
  * rather than finding a stale one. */
+static void verify_memo_store(void)
+{
+	/* A FILE IN THE STORE'S DIRECTORY that is no row of it. */
+	fzn_persist_file_index_beside(core_kept, 0);
+	(void)fzn_verify_memo_save(&verify_memo, verify_memo_path);
+	fzn_persist_file_index_beside(core_kept, 1);
+}
+
+/* THE STORE'S NAMES SAVED AS THEY STAND, sec 2178: where they already are, nothing. */
+static void names_save(const char *why)
+{
+	const int core = !core_names.store || fzn_file_names_save(&core_names);
+	const int bulk = !bulk_names.store || fzn_file_names_save(&bulk_names);
+
+	if (!core || !bulk)
+		say(FZN_ENTRY_DEBUG, "store", "the names of the store's rows were not saved, %s: the next start reads the directory", why);
+}
+
+/* ONCE NOTHING WAS WRITTEN FOR A MINUTE, or every ten while it is, as the streams' places
+ * are: two looks at the directory that agree. */
+static void names_keep(uint64_t now)
+{
+	static uint64_t next, saved_at, seen;
+	fzn_persist_file_stand_t core = { 0, 0, 0 }, bulk = { 0, 0, 0 };
+
+	if (now < next || (core_names.there && (!bulk_names.store || bulk_names.there)))
+		return;
+	next = now + FZN_TUNE("PLACES_QUIET_S", FZND_PLACES_QUIET_S, 3600u);
+	(void)fzn_persist_file_index_stands(core_names.store, &core);
+	(void)fzn_persist_file_index_stands(bulk_names.store, &bulk);
+	if (core.changed + bulk.changed != seen && now - saved_at < FZND_PLACES_EVERY_S) {
+		seen = core.changed + bulk.changed;
+		return;
+	}
+	seen = core.changed + bulk.changed;
+	saved_at = now;
+	names_save("while running");
+}
+
 /* KEPT WHEN IT MOVED: at start, once what it read is verified, then now and then. So
  * a host that crashes starts as fast as its last save, and the disk is not worn. */
 static void verify_memo_keep(uint64_t now)
@@ -66845,7 +67251,7 @@ static void verify_memo_keep(uint64_t now)
 	    || verify_memo.added < verify_memo.added_saved + FZND_VERIFY_MEMO_MOVED)
 		return;
 	next = now + FZND_VERIFY_MEMO_EVERY_S;
-	(void)fzn_verify_memo_save(&verify_memo, verify_memo_path);
+	verify_memo_store();
 }
 
 /* THE WRITES HELD TO THEIR WINDOW, stored before the table holding them goes,
@@ -66881,7 +67287,14 @@ static int stop_serving(int lfd, const char *sock_path, int ufd)
 		hostup_stopped_save(node_records.now_ms(), 0u);
 	say(FZN_ENTRY_NOTE, "node", "stopping, as asked");
 	if (verify_memo_path[0] && verify_memo.added != verify_memo.added_saved)
-		(void)fzn_verify_memo_save(&verify_memo, verify_memo_path);
+		verify_memo_store();
+	{
+		const uint64_t begun = mono_ms();
+
+		while (journal_on && fzn_node_journal_places_sync(&node_journal, 1u) && mono_ms() - begun < FZND_STOP_SYNC_MS)
+			;
+	}
+	places_save("stopping");
 	fzn_node_serve_release(serving_state);
 	fzn_node_sessions_release(&granted_sessions);
 	fzn_socket_close(lfd, sock_path);
@@ -66896,6 +67309,8 @@ static int stop_serving(int lfd, const char *sock_path, int ufd)
 		face_claim = NULL;
 	}
 #endif
+	/* LAST, as the face's files were in the store's directory. */
+	names_save("stopping");
 	return 0;
 }
 
@@ -67174,10 +67589,10 @@ static void offers_withdraw(void)
 		if (strcmp(held, offer_sock) == 0) {
 			char beside[FZN_RRPC_NAME_MAX + 6u];
 
-			(void)unlink(path);
+			(void)store_file_gone(path);
 			(void)snprintf(beside, sizeof(beside), "%.*s.rule", (int)FZN_RRPC_NAME_MAX, name);
 			offer_file(offer_core, beside, path, sizeof(path));
-			(void)unlink(path);
+			(void)store_file_gone(path);
 		}
 	}
 	{
@@ -67186,7 +67601,7 @@ static void offers_withdraw(void)
 		offer_file(offer_core, "said", path, sizeof(path));
 		if (offer_text_at(path, held, sizeof(held)) && strncmp(held, offer_sock, strlen(offer_sock)) == 0
 		    && held[strlen(offer_sock)] == '\n')
-			(void)unlink(path);
+			(void)store_file_gone(path);
 	}
 	fzn_socket_close(offer_fd, offer_sock);
 	offer_fd = -1;
@@ -67280,21 +67695,21 @@ static void offers_make(const char *core_dir)
 
 			(void)snprintf(beside, sizeof(beside), "%s.rule", path);
 			n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
-			if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = fopen(tmp, "w")))
+			if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = store_file_new(tmp)))
 				continue;
 			(void)fprintf(f, "%s\n%s\nwide\n", offer_sock, rule ? rule : "");
-			if (fclose(f) != 0 || rename(tmp, beside) != 0) {
-				(void)unlink(tmp);
+			if (fclose(f) != 0 || store_file_moved(tmp, beside) != 0) {
+				(void)store_file_gone(tmp);
 				fprintf(stderr, "fuzznetd: who may call %s could not be written: it is not offered\n", name);
 				continue;
 			}
 		}
 		n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
-		if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = fopen(tmp, "w")))
+		if (n < 0 || (size_t)n >= sizeof(tmp) || !(f = store_file_new(tmp)))
 			continue;
 		(void)fprintf(f, "%s\n", offer_sock);
-		if (fclose(f) != 0 || rename(tmp, path) != 0)
-			(void)unlink(tmp);
+		if (fclose(f) != 0 || store_file_moved(tmp, path) != 0)
+			(void)store_file_gone(tmp);
 	}
 	/* AND TO HEAR WHAT IS SAID, under the name its rule has. */
 	if (daemon_ext->said) {
@@ -67303,10 +67718,10 @@ static void offers_make(const char *core_dir)
 
 		offer_file(core_dir, "said", path, sizeof(path));
 		n = snprintf(tmp, sizeof(tmp), "%s.%ld", path, (long)getpid());
-		if (n > 0 && (size_t)n < sizeof(tmp) && (f = fopen(tmp, "w")) != NULL) {
+		if (n > 0 && (size_t)n < sizeof(tmp) && (f = store_file_new(tmp)) != NULL) {
 			(void)fprintf(f, "%s\n", offer_sock);
-			if (fclose(f) != 0 || rename(tmp, path) != 0)
-				(void)unlink(tmp);
+			if (fclose(f) != 0 || store_file_moved(tmp, path) != 0)
+				(void)store_file_gone(tmp);
 		}
 	}
 	fprintf(stderr, "fuzznetd: offering %zu procedure(s) to the face on %s\n",
@@ -68883,13 +69298,13 @@ static void wait_mark(const char *core_dir, int on)
 	wait_path(core_dir, (long)getpid(), path[0], sizeof(path[0]));
 	(void)snprintf(path[1], sizeof(path[1]), "%s/" WAIT_PREFIX_OLD "%ld", core_dir, (long)getpid());
 	if (!on) {
-		(void)unlink(path[0]);
-		(void)unlink(path[1]);
+		(void)store_file_gone(path[0]);
+		(void)store_file_gone(path[1]);
 		return;
 	}
 	(void)snprintf(line, sizeof(line), "%u\n", carries());
 	for (k = 0; k < 2u; k++)
-		if ((f = fopen(path[k], "w")) != NULL) {
+		if ((f = store_file_new(path[k])) != NULL) {
 			(void)fputs(line, f);
 			(void)fclose(f);
 		}
@@ -68922,7 +69337,7 @@ static long richer_waiting(const char *core_dir)
 			continue;
 		wait_path(core_dir, pid, path, sizeof(path));
 		if (kill((pid_t)pid, 0) != 0 && errno == ESRCH) {
-			(void)unlink(path);
+			(void)store_file_gone(path);
 			continue;
 		}
 		if ((f = fopen(path, "r")) != NULL) {
@@ -70035,6 +70450,13 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		fzn_persist_file_index_on(&core_file);
 		if (route.store != route.core)
 			fzn_persist_file_index_on(&bulk_file);
+		/* AND WHAT THEY HELD WHEN A RUN WAS LAST DONE WITH THEM, sec 2178. */
+		if (serving) {
+			(void)fzn_file_names_load(&core_names, &core_file, &hash_ops);
+			if (route.store != route.core)
+				(void)fzn_file_names_load(&bulk_names, &bulk_file, &hash_ops);
+			core_kept = &core_file;
+		}
 		fzn_persist_route_ops(&route, &routed);
 		/* THE CONTACTS AND NOTES IN RAM, sec 926, 928: walked often. */
 		fzn_persist_cache_init(&note_cache, &routed, FZN_PERSIST_NOTE, &note_cached);
@@ -70117,6 +70539,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		                       < sizeof(verify_memo_path)) {
 			verify_memo_kept = fzn_verify_memo_load(&verify_memo, verify_memo_path, identity.pubkey);
 			verify_memo.own = identity.pubkey;
+			places_own = identity.pubkey;
 		} else {
 			verify_memo_path[0] = '\0';
 		}
@@ -71204,6 +71627,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				    == FZN_MESSAGES_OK) {
 					messages_on = 1;
 					node_journal.taking_back = messages_taking_back;
+					/* THE KEYS ITS LINES WANT, as the last run left them, sec 2178. */
+					if (keys_path[0])
+						fzn_node_messages_use_keys_kept(&node_messages, &keys_kept);
 					/* TAKEN BACK AT THIS START to be mended, sec 2184: before
 					 * any of the true line is learnt. */
 					stream_back(identity.pubkey, FZN_MESSAGE_STREAM,
@@ -72797,6 +73223,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("clock_moved_tick", clock_moved_tick());
 			LOOP_TIMED("messages_later_tick", messages_later_tick());
 			LOOP_TIMED("messages_letgo_tick", messages_letgo_tick());
+			LOOP_TIMED("journal_again_tick", journal_again_tick());
+			LOOP_TIMED("journal_slow_tick", journal_slow_tick());
 			LOOP_TIMED("messages_keys_tick", messages_keys_tick());
 			LOOP_TIMED("messages_fade_tick", messages_fade_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
@@ -72815,6 +73243,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			 * A COPY BEING VERIFIED takes its next step and waits for
 			 * nothing either (sec 751). */
 			LOOP_TIMED("verify_memo_keep", verify_memo_keep(now));
+			LOOP_TIMED("places_keep", places_keep(now));
+			LOOP_TIMED("names_keep", names_keep(now));
 			LOOP_TIMED("live_pump", live_pump());
 			LOOP_TIMED("typing_sweep", typing_sweep());
 			LOOP_TIMED("typing_pay", typing_pay());

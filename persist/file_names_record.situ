@@ -1,0 +1,27 @@
+// The names of the rows a store's walks ask for, kept across a start, project.md sec
+// 2178. persist/file_names.c writes and reads the file through the code situ generates
+// from this; `_record`, so the generated file's name meets no source's.
+//
+// What the schema says and the generated code checks: the version, the count's bound and
+// the file exactly its length. What it cannot say: `digest` is a hash of everything
+// before it, as the file is not synced and may be cut short by a power cut; and none of it
+// is used unless the directory's own number and times are still these.
+
+target buffer;
+endian big;
+
+struct fzn_file_name {
+	u8   slot;
+	u8   subject[32];
+}
+
+struct fzn_file_names {
+	u8   version [must_eq = 1];
+	u64  inode;                      // the directory's
+	u64  modified;                   // nanoseconds
+	u64  changed;                    // nanoseconds
+	u8   known[100];                 // 1 for a slot whose names are all here
+	u32  count [max = 65536];        // FZN_FILE_NAMES_MAX
+	fzn_file_name names[count];      // by slot, then by subject
+	u8   digest[32];
+}

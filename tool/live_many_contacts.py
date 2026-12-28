@@ -164,6 +164,8 @@ def main(argv):
 				byte = f.read(1)
 				f.seek(100)
 				f.write(bytes([byte[0] ^ 1]))
+			# AND WHERE ITS STREAMS STOOD gone, sec 2178, or no record is read to check.
+			os.unlink(os.path.join(store, "start", "followed"))
 			d = daemon(run, "s2", store, sock)
 			# EVERY SIGNATURE CHECKED AGAIN before it answers: 3 s of one processor, and
 			# more than an ask's 5 where fifty want it.

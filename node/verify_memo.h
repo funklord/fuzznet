@@ -54,6 +54,7 @@ typedef struct fzn_verify_memo {
 	 * so its own records cost nothing at the first start after they were written. */
 	const uint8_t *own;
 	unsigned long added, added_saved; /* digests taken in, and at the last save */
+	unsigned long grown;              /* times the table was made larger, sec 2178 */
 } fzn_verify_memo_t;
 
 /* `ops`, which verify through `m` and sign through `inner`. `inner` and `hash` must

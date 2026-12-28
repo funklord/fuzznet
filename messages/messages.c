@@ -85,6 +85,8 @@ static int item_keep(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
                      uint32_t epoch, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
                      uint8_t parts);
 static int waits_replay(const fzn_messages_t *m, fzn_messages_seen_fn seen, void *ctx);
+static int wait_add(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                    const uint8_t device[FZN_PUBKEY_LEN]);
 static int owed_take(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                      const uint8_t id[FZN_MESSAGE_ID_LEN]);
 static int owed_again(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
@@ -871,7 +873,7 @@ fzn_messages_err_t fzn_messages_key_take(const fzn_messages_t *m,
 {
 	static const uint8_t NONE[FZN_CONVERSATION_KEY_LEN];
 	uint8_t held[FZN_CONVERSATION_KEY_LEN], row[FZN_PUBKEY_LEN];
-	size_t nth;
+	size_t nth, sealed = 0;
 	int same = 0;
 
 	if (was_new)
@@ -896,7 +898,8 @@ fzn_messages_err_t fzn_messages_key_take(const fzn_messages_t *m,
 	/* KEPT, THEN EVERY ROW IT OPENS OPENED, sec 539: a line that arrived
 	 * before its key has waited sealed for it. */
 	if (!m->store->save(m->store->ctx, FZN_PERSIST_CONVERSATION_KEY, row, key, FZN_CONVERSATION_KEY_LEN)
-	    || !open_waiting(m, contact, epoch, device, NULL))
+	    || !open_waiting(m, contact, epoch, device, &sealed)
+	    || (sealed && !wait_add(m, contact, epoch, device))) /* another's, still wanted */
 		return FZN_MESSAGES_ERR_BACKEND;
 	if (was_new)
 		*was_new = 1;
@@ -3428,14 +3431,22 @@ static int parts_of(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN
 	return 1;
 }
 
-/* THE KEY OF A LINE'S RECORD REPORTED: `opens` whether one held opens it. */
+/* THE KEY OF A LINE'S RECORD REPORTED: `opens` whether one held opens it. UNDER ANOTHER THAN THOSE
+ * HELD (sec 2184) it is written down as a want, as a start that reads no line of it (sec 2178)
+ * knows only that a key is held. */
 static void key_seen(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], const uint8_t *contact,
                      uint32_t epoch, int opens, fzn_messages_seen_fn seen, void *ctx)
 {
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+
 	/* A TRIMMED MONTH'S LINE is reported to nobody: its key is not to
 	 * be asked for, nor given. */
-	if (!is_gone(m, contact, epoch))
-		seen(ctx, contact, epoch, device, opens);
+	if (is_gone(m, contact, epoch))
+		return;
+	if (!opens && epoch != FZN_MESSAGE_SLIP_EPOCH && key_of(m, contact, epoch, device, 0u, key))
+		(void)wait_add(m, contact, epoch, device);
+	memset(key, 0, sizeof(key));
+	seen(ctx, contact, epoch, device, opens);
 }
 
 /* A SIBLING'S LINE OF A CONVERSATION THIS HOST KEEPS NONE OF, sec 886: passed by, as a
@@ -3463,6 +3474,8 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 	    && p.part + 1u == p.parts) {
 		const int passed = passed_by(m, device, contact);
 
+		if (seen && m->placed)
+			m->placed(m->placed_ctx, contact, p.epoch, device, seq);
 		if (seen && !passed)
 			key_seen(m, device, contact, p.epoch, part_opens(m, contact, device, &p), seen, ctx);
 		/* KEPT, THEN THE CURSOR MOVED, at once: an index entry is the one
@@ -3493,6 +3506,8 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 		else
 			n = slip_records(m, device, seq, rec, part);
 		if (seen && n && fzn_record_kind(rec) == FZN_MESSAGE_SLIP_RECORD_KIND) {
+			if (m->placed)
+				m->placed(m->placed_ctx, contact, FZN_MESSAGE_SLIP_EPOCH, device, seq);
 			key_seen(m, device, contact, FZN_MESSAGE_SLIP_EPOCH, slip_opens(m, rec), seen, ctx);
 		}
 		if (fresh && n) {
@@ -3613,6 +3628,12 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 			if (at[d] >= w[d].to)
 				continue;
 			if (!w[d].loaded) {
+				/* ONE OF OUR OWN THAT BROKE, sec 2178: those above it are ours still. */
+				while (at[d] < w[d].to
+				       && fzn_node_journal_broken_at(m->journal, m->devices[d], FZN_MESSAGE_STREAM, at[d] + 1u))
+					at[d]++;
+				if (at[d] >= w[d].to)
+					continue;
 				if (!record_at(m, m->devices[d], at[d] + 1u, buf, sizeof(buf), &head))
 					return FZN_MESSAGES_ERR_JOURNAL;
 				w[d].issued = fzn_record_issued_at(head);
@@ -3836,6 +3857,8 @@ fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t
 		         || p.part + 1u != p.parts)
 			continue;
 		opens = p.epoch == FZN_MESSAGE_SLIP_EPOCH ? slip_opens(m, rec) : part_opens(m, fzn_record_subject(rec), device, &p);
+		if (m->placed)
+			m->placed(m->placed_ctx, fzn_record_subject(rec), p.epoch, device, *at);
 		/* THE LINE BEFORE IT, as a rule, had the same one, and it is said once -- while
 		 * it opens what comes: one under the device's other key is said too (sec 2184). */
 		if (any && p.epoch == last_epoch && memcmp(last, fzn_record_subject(rec), FZN_PUBKEY_LEN) == 0
@@ -3849,6 +3872,19 @@ fzn_messages_err_t fzn_messages_keys_note(const fzn_messages_t *m, const uint8_t
 			key_seen(m, device, last, p.epoch, opens, seen, ctx);
 	}
 	return FZN_MESSAGES_OK;
+}
+
+void fzn_messages_key_note(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
+                           const uint8_t device[FZN_PUBKEY_LEN], fzn_messages_seen_fn seen, void *ctx)
+{
+	uint8_t key[FZN_CONVERSATION_KEY_LEN];
+	int held;
+
+	if (!ready(m) || !contact || !device || !seen || passed_by(m, device, contact) || is_gone(m, contact, epoch))
+		return;
+	held = key_of(m, contact, epoch, device, 0u, key) != 0;
+	memset(key, 0, sizeof(key));
+	seen(ctx, contact, epoch, device, held);
 }
 
 /* ---- items: a line as its device signed it, sec 564 ---------------------- */
@@ -4217,8 +4253,7 @@ fzn_messages_err_t fzn_messages_items_backfill(const fzn_messages_t *m, size_t *
 static int record_at(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq,
                      uint8_t *buf, size_t cap, fzn_record_t *rec)
 {
-	return fzn_record_store_get(&m->journal->store, device, FZN_MESSAGE_STREAM, seq, buf, cap,
-	                            rec)
+	return fzn_node_journal_read(m->journal, device, FZN_MESSAGE_STREAM, seq, buf, cap, rec)
 	       == FZN_RECORD_STORE_OK;
 }
 

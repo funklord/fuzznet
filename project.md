@@ -109376,7 +109376,7 @@ owed lines instead* (sec 1989 has one, for everyone's listing) -- a second truth
 four questions, where a bit that is wrong the safe way costs a chunk read. *A hash of ids in memory*
 -- 100000 lines are 5 MB on a phone and a walk of them all at each start; the mark is one row, and
 was there. *What the journal holds believed at a start without checking* -- a record changed on disk
-stops its stream there, and is meant to.
+stops its stream there, and is meant to. Sec 2178 keeps that, and reads what may have changed.
 
 **Measured**, 100000 lines in one conversation, 200000 records in the journal, on the ml350 at a load of 45
 to 90, its store on /dev/shm:
@@ -109424,9 +109424,7 @@ Sabotage: `messages-passed-not-shifted`,
   "cleared", a line with no state being one still to send. Neither is a small step, and both leave a
   block to a mark. What gives the room back, for lines kept as well, is many small rows to a file in
   `persist/persist_file.c`: a store's format, so the holder's to weigh.
-- **A start** before its first answer: every record of the journal's 60 days is read and its hash
-  checked (`fzn_node_journal_follow_stream`), then the names of all rows read and sorted. Both grow
-  with what is held. A checked place kept across starts would end the first.
+- ~~**A start** before its first answer, which grew with what is held~~: settled by sec 2178.
 - A line named by its shared id in a group, and the edits of a line taken back, are looked for from
   the newest. Filed lines settle 16 a round, so a large import takes days to be weighed.
 
@@ -111186,6 +111184,152 @@ picker's lists, a job line for each device in `gui/work_view` and up to five sha
 `gui/contacts_view` are still asked for one after another on the window's thread, a few answers at each
 look. No menu or dialog on the stack has a parent in the views read; Qt's own file dialogs return
 nothing when the page behind them closes, which `catalog_view_test` holds.
+
+## 2178. A start reads what is new, not what is held, 2026-12-28 {#start-reads-what-is-new}
+
+    Status:  settled 2026-12-28
+    Decides: start-reads-what-is-new
+
+**Why.** Sec 2170 left it: with 100000 lines in one conversation, 200000 records, a start took 2 to 5 s to its
+first answer, on a phone at each time the system had killed the program. Measured, four things grew
+with what is held:
+
+- every record of the journal read, its hash made and looked for among those verified, before the
+  first answer: about two thirds of it, and 140 MB off a cold disk;
+- the store's directory read and its 414000 names sorted (sec 936): most of the rest;
+- the memo's table (sec 938) grown a doubling at a time as its 200000 digests came in;
+- and after the first answer every record once more, in steps, for the key its line is under.
+
+**What:** three files in `STORE/start/`, each written at a stop, once nothing has come for a minute,
+and every ten minutes while it does. None is needed: without one, or with one that does not speak
+of this very store, the start reads what it read before.
+
+**`followed`, where each stream stood** (`node/journal_place.h`): the last record read and proved, its
+id, the base, and the stream's file as it was -- its number, length and both times. Signed.
+- A record names the one before it by its hash. So if the store's record of that number has that
+  id, every record under it is the one that was read, or is damaged, or gone; never another. A
+  store put back from an earlier day or mended (sec 1967) does not have it, and is read whole.
+- And if the file is as it was, no program changed it: none sets a file's change time. A copy, a
+  backup put back, an older build that wrote or a hand each move it. Then nothing under it is read
+  at the start. **The medium moves no time**: a rotted sector is for the slow reading below.
+- **Which times are believed** is `persist/file_time.h`'s to say, for streams and names alike. One
+  within a tick of the clock, 20 ms, is waited for, once for all files together. One ahead of the
+  clock, or in whole seconds (ext4 with small inodes, NFS), never is: the stream is kept as not
+  known and read again at the next start, and the names are not written.
+- Each stream that moved is synced first, four a pass of the loop, and at a stop for 2 s at most.
+- With the first alone, the conversations' stream is taken from there and the rest read again 64
+  records at a time from the loop. Until a record is read, whoever reads it checks its signature
+  (`fzn_node_journal_read`), so a changed one is refused as before. Every other stream is read at
+  once, as what is built from it is built at the start.
+- A record found changed or gone sets its stream back to the one before it, as a start that reads
+  all has it, and the log says so at WARNING. What a program changed is therefore found at a start
+  as before; what the medium lost, within about a week.
+- A stream first followed later in the run is read again then. One read whole has its file as it
+  was when the reading began, not as it is at the first save.
+
+**Every stream read whole once a week**, for what no time says (`fzn_node_journal_slow_step`): 16 records a
+second, the one read longest ago first, by the same checks. Its date and how far a reading has come
+stand in the stream's place, so it goes on over a stop. 200000 records are three and a half hours of
+running time. It asks the loop for no pass, so a phone asleep sleeps on. Nothing tells
+fuzznetd that it runs on a battery (sec 2174), so it cannot wait for a charger.
+
+**This device's own stream is never set back for a record that broke**, as it may hold a line
+answered `ok` a moment ago that nobody else has, and as a number used again puts another line on its
+row (sec 2184). It is noted as broken in `followed`, `fzn_journal_break_t`: from which record, how many, and
+the id before them.
+- Any number of them, at any places of a stream. Each reading goes on past one it knows of, so one
+  nobody has hides no other; one that reads right again is no longer noted.
+- Said once, over all runs. The broken record is handed to nobody, those above it keep their numbers,
+  more are written after them, and each reader passes over that one (`fzn_node_journal_broken_at`).
+- A start that meets it does the same for every kind of stream: it looks past it for what stands
+  above and takes the stream to the last of them. The last one of all broken, its number is not used
+  again: the place says how far the stream went.
+- At the end of its talk in a round each other device is asked for that very record, and for those
+  that broke next to it (sec 1780's query). One that has them gives them; they are put into their own
+  slots (`fzn_node_journal_give`). Nothing else moves: no line is taken
+  in twice, nothing is refused meanwhile, nothing is held in memory alone.
+- Taken is only what fits: this device's own, signed so, of those numbers, and between the records
+  that stand on either side. A device with another history of the stream has others there.
+- There is no limit of time. A device that slept for a month gives it back when it wakes.
+
+**`names`, the store's rows** (`persist/file_names.h`): those of the kinds somebody walks, which are a
+dozen or so where the lines' own are 400000 and found by name. Taken where the directory's number
+and both times are the ones written; a kind not in it is found by reading the directory when it is
+first walked, never said to be empty. The file goes before the store's next write, or a clock that
+has not ticked would let a changed directory pass. The daemon's own files beside the rows (`face`
+and others) now say so to the index: each had every name read again.
+
+**`keys`, which conversation keys the journal's lines want** (`node/message_keys.h`): one row to a
+conversation, month and device, with the last line under it. Whether the key is held and the
+conversation kept is asked of the store as it is taken in, so it cannot go stale by those. A line under
+a device's second key of a month (sec 2184), where the first is held, is put among the store's wants
+(sec 564) as it is read, which every start hands out: a row here says only that some key is wanted.
+
+**A line written after records were lost was listed nowhere.** Found by the test for a changed
+record, and older than this: a host's own stream set back to 119 writes 120 next, which its "taken
+in to 300" passed by, though `add message` had said `ok`. `fzn_messages_taken_back` (sec 2184), at a start too.
+
+**An answer meanwhile is right or refused.** Lines, states and lists are rows of the store, not of the
+journal, and are what they were. What waits is said in the log: how many streams were taken from
+their place, how many records read, and when the reading again is over.
+
+**Rejected:** *serving before the streams are followed* (sec 938 had) -- every handler would need a
+"not known yet". *A place believed by its id alone* -- a record changed on disk would then never be
+found. *Every stream read again in steps* -- the settings, rosters and grants are built from what
+the follow hands on, and would be built from records nobody proved. *The rows' names all kept* -- 14
+MB to write after each new line. *A hash of each stream's file* -- reading it is the cost.
+*The own stream read to its end before its first line is written*
+-- a pause of seconds at 100000 lines, and no help for a break found by the slow reading.
+*The own stream set back until somebody gives the record, and those above it signed again where nobody
+has it* -- built first. Signed again they move down by what broke, so the next lines had numbers of
+old ones and took their rows; a device away meanwhile saw two histories, which reads as two devices
+run as one; and writes were refused while it lasted.
+
+**Measured** on the ml350 at a load of 60 to 117; cold is a machine of its own under hull with ext4
+and its cache dropped, the store of 100000 lines. "Now" is a start with nothing new:
+
+| | before | now |
+|---|---|---|
+| 100000 lines, to the first answer | 4.2 to 7.9 s | 0.5 to 1.6 s, once 2.6 |
+| its processor time | 2.0 to 2.3 s | 0.25 to 0.37 s, once 0.8 |
+| the same, cold | 4.4 to 5.6 s, 185 MB read | 0.4 to 0.7 s, once 1.9, 7 MB |
+| work in the 8 s after | 0.6 s | 0.2 s |
+| 10000 lines | 0.33 to 1.4 s | 0.06 to 0.21 s |
+| the same, cold | 0.67 to 0.93 s, 19 MB | 0.1 to 0.2 s, 1.6 MB |
+
+The first start after the upgrade is as before. No idle machine and no phone was to be had.
+
+**Tests:** `journal_place_test` counts records read and signatures checked: nothing new, killed, a backup put
+back with its own files and with later ones, an older build that added, cut and mended between, a
+record changed or gone, one of its own among them on a long stream and a short, alone and six in a row,
+the first and the last, two places of one stream with one nobody has, and what is not to be taken for it; a stop half way through the reading, a file cut short at every length; and with
+the kernel's word changed, a byte lost with no time moved, whole seconds, a clock an hour back.
+`file_names_test` counts readings of the directory. `test_a_start_takes_the_keys_kept` and the memo's.
+`tool/live_start_new.py`: the same cases on a running host, a second device that has not the record,
+and one that slept as it broke and gives it back, with every line counted at both. Sabotage: `journal-place-*`, `journal-own-*`, `file-time-*`, `slow-reading-off`,
+`journal-given-*`, `journal-break*`, `journal-second-break-waits-for-the-first`, `messages-own-broken-*`, `journal-places-of-anyone`, `file-names-*`, `file-beside-the-rows-reads-them`, `message-keys-*`,
+`memo-grown-a-doubling-at-a-time`, `start-*`.
+
+**Left:**
+
+- **The memo** is most of the quarter second: 6.4 MB read, hashed and put in its table at each start,
+  though hardly a digest in it is asked for now. Loaded only when a check misses, it would cost
+  nothing; a start checks a few signatures always, so it wants a small one for those.
+- **A quiet stream changed while the host runs** is found at the next start. One changed so and then
+  written to by the host itself before the next save waits for the slow reading.
+- **A record nobody has stays broken** until the rules for what is kept cut it away, and till then every
+  other device's copy of that stream ends below it, as a journal is a chain. The lines above get
+  there by the buckets, as they do to a device that joined late, and what is reconciled of the estate
+  by that. **Notes and the catalogue's claims have no second way** (sec 2184): those this device writes
+  after it stay on it alone. A read mark or a line taken back has none either.
+  To close it: a record of a kind every reader passes by, under the same number and naming the same
+  one before -- which needs the next to name it, so those above would be signed again under their
+  own numbers. No line's row would move by that; a device that has the old ones would see a fork.
+- **Without `followed`** the same is found, by looking 64 records past the one that broke.
+- **A host killed within a minute of a write** reads the directory at its next start, and one killed
+  within ten of the last save, while lines came all along, those lines.
+- The names are read again wherever some file beside the rows is made by code that does not say so.
+- **The file to a row** stays as sec 2170 left it: the holder's.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

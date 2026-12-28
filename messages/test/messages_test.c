@@ -4291,6 +4291,39 @@ static int tell_let_go(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t
 }
 
 /* Two devices with items, each following the other. */
+/* ONE RECORD OF OUR OWN BROKEN on the disk, sec 2178: what stands above it, and every other
+ * device's, is taken in all the same. */
+static void test_an_own_record_broken(void)
+{
+	static fzn_journal_places_t places;
+	static const uint8_t none[FZN_RECORD_ID_LEN];
+	uint64_t at[2] = { 0u, 0u };
+	uint8_t n;
+	size_t i;
+	int ok = 1;
+
+	setup();
+	for (n = 1u; n <= 5u; n++)
+		ok = ok && write_line(&A, X, FZN_MESSAGE_OUT, n, "ours");
+	ok = ok && write_line(&B, X, FZN_MESSAGE_OUT, 9u, "theirs");
+	sync_a();
+	CHECK(ok && fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM) == 5u, "fixture: lines at both");
+	for (i = 0; i < n_recs; i++)
+		if (memcmp(recs[i].issuer, A.pub, FZN_PUBKEY_LEN) == 0 && (recs[i].seq == 2u || recs[i].seq == 4u))
+			recs[i].bytes[recs[i].len - 1u] ^= 1u;
+	fzn_journal_places_free(&places);
+	CHECK(fzn_journal_break_add(&places, FZN_MESSAGE_STREAM, 2u, 1u, none)
+	              && fzn_journal_break_add(&places, FZN_MESSAGE_STREAM, 4u, 1u, none),
+	      "fixture: said to be broken");
+	A.journal.places = &places;
+	A.journal.own = A.pub;
+	CHECK(fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK && at[0] == 5u && at[1] == 1u,
+	      "a record of our own broken stops every line above it, and every other device's");
+	A.journal.places = NULL;
+	A.journal.own = NULL;
+	fzn_journal_places_free(&places);
+}
+
 static void setup_two(void)
 {
 	setup();
@@ -6327,6 +6360,7 @@ int main(void)
 	fzn_hash_monocypher_init(&HASH);
 	memset(X, 0x58, sizeof(X));
 	memset(Y, 0x59, sizeof(Y));
+	test_an_own_record_broken();
 	test_the_suite_can_tell_pass_from_fail();
 	test_the_epoch();
 	test_the_codec();

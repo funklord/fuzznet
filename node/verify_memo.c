@@ -127,6 +127,24 @@ static int grow(fzn_verify_memo_t *m)
 	free(m->table);
 	m->table = more;
 	m->room = slots;
+	m->grown++;
+	return 1;
+}
+
+/* AN EMPTY TABLE MADE LARGE ENOUGH for `n`: 1, or 0 where it stays as it is, and grows. */
+static int room_for(fzn_verify_memo_t *m, size_t n)
+{
+	uint8_t (*more)[FZN_VERIFY_MEMO_DIGEST];
+	size_t slots = m->room;
+
+	while (n >= slots / 4u * 3u)
+		slots *= 2u;
+	if (slots == m->room || !FZN_FAULT_RAM() || !(more = calloc(slots, FZN_VERIFY_MEMO_DIGEST)))
+		return 0;
+	free(m->table);
+	m->table = more;
+	m->room = slots;
+	m->grown++;
 	return 1;
 }
 
@@ -328,11 +346,12 @@ size_t fzn_verify_memo_load(fzn_verify_memo_t *m, const char *path,
 		free(file);
 		return 0;
 	}
-	for (i = 0; i < n; i++) {
-		const uint8_t *digest = file + FILE_HEAD_LEN + i * FZN_VERIFY_MEMO_DIGEST;
-
-		keep(m, digest);
-	}
+	/* ROOM FOR ALL OF THEM AT ONCE, sec 2178: grown a doubling at a time, two hundred
+	 * thousand digests were put in their places seven times over. */
+	if (!m->filled)
+		(void)room_for(m, n);
+	for (i = 0; i < n; i++)
+		keep(m, file + FILE_HEAD_LEN + i * FZN_VERIFY_MEMO_DIGEST);
 	free(file);
 	return n;
 }
