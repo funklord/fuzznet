@@ -111064,6 +111064,9 @@ milliseconds, so a list does not flicker. Another one chosen lets the first go: 
 and nobody told. A moving picture of more than 4 million pixels stays still and says so: each of its
 frames is made on the window's thread, a tenth of a second and more of it.
 
+**The menu of windows** asked the display for every window's title once for each window, most of a
+second for 80 of them; it asks once.
+
 **Rejected.** A decoder in a process of its own, which would bound whatever comes: a phone has no such thing
 to start, and each picture would cost its start. Refusing every file that holds a chunk or marker off the
 list: programs write such, and a person would be told that a good photograph is not one.

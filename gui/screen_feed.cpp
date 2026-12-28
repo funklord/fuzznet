@@ -149,23 +149,40 @@ static QByteArray x11_words(xcb_connection_t *c, xcb_window_t w, const char *nam
 	         : QByteArray();
 }
 
-/* THE WINDOW WITH THIS TITLE, which Qt does not say: only where there is one,
- * and 0 for two, as either could be the one that is not to be seen. */
-static xcb_window_t x11_titled(xcb_connection_t *c, const QString &title)
+/* EVERY WINDOW and the titles it goes by, read once for a menu: read for each of
+ * its lines, 80 windows held the window most of a second (sec 2196). */
+struct x11_window_title {
+	xcb_window_t w;
+	QString now, before, latin;
+};
+
+static std::vector<x11_window_title> x11_titles(xcb_connection_t *c)
 {
 	const QByteArray listed = x11_words(c, 0, "_NET_CLIENT_LIST");
-	xcb_window_t found = 0;
+	std::vector<x11_window_title> out;
 
 	for (qsizetype at = 0; at + 4 <= listed.size(); at += 4) {
 		xcb_window_t w;
 
 		memcpy(&w, listed.constData() + at, 4);
 		const QByteArray now = x11_words(c, w, "_NET_WM_NAME"), before = x11_words(c, w, "WM_NAME");
-		if (QString::fromUtf8(now) != title && QString::fromUtf8(before) != title && QString::fromLatin1(before) != title)
+		out.push_back({ w, QString::fromUtf8(now), QString::fromUtf8(before), QString::fromLatin1(before) });
+	}
+	return out;
+}
+
+/* THE WINDOW WITH THIS TITLE, which Qt does not say: only where there is one,
+ * and 0 for two, as either could be the one that is not to be seen. */
+static xcb_window_t x11_titled(const std::vector<x11_window_title> &all, const QString &title)
+{
+	xcb_window_t found = 0;
+
+	for (const x11_window_title &one : all) {
+		if (one.now != title && one.before != title && one.latin != title)
 			continue;
 		if (found)
 			return 0;
-		found = w;
+		found = one.w;
 	}
 	return found;
 }
@@ -339,12 +356,15 @@ std::vector<fzn_screen_feed::choice> fzn_screen_feed::choices()
 	if (on == QLatin1String("android"))
 		return out;
 	const QList<QCapturableWindow> windows = QWindowCapture::capturableWindows();
+#ifdef FZN_SCREEN_X11
+	xcb_connection_t *const c = windows.isEmpty() ? nullptr : x11_connection();
+	const std::vector<x11_window_title> titles = c ? x11_titles(c) : std::vector<x11_window_title>();
+#endif
 	for (int i = 0; i < windows.size(); i++)
 		if (windows[i].isValid() && !windows[i].description().trimmed().isEmpty()) {
 			unsigned x11 = 0;
 #ifdef FZN_SCREEN_X11
-			if (xcb_connection_t *c = x11_connection())
-				x11 = x11_titled(c, windows[i].description());
+			x11 = x11_titled(titles, windows[i].description());
 #endif
 			out.push_back({ QObject::tr("Window: %1").arg(windows[i].description()), true, i, windows[i].description(),
 			                QRect(), std::make_shared<const QCapturableWindow>(windows[i]), x11 });
