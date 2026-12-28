@@ -2388,6 +2388,36 @@ static void test_the_store_outlives_the_journal(void)
 	}
 }
 
+/* A DEVICE THAT JOINED after another's first records went by their age: its journal begins past
+ * them, and what is there is taken in, whatever its caller had read to. */
+static void test_a_stream_that_begins_later(void)
+{
+	uint64_t at[2] = { 0u, 0u };
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t i;
+
+	setup();
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 1u, "gone by age") && write_line(&B, X, FZN_MESSAGE_IN, 2u, "gone too")
+	              && write_line(&B, X, FZN_MESSAGE_IN, 3u, "there"),
+	      "fixture: three lines at B");
+	(void)fzn_node_journal_init_store(&A.journal, &rops, &A.sign, &HASH);
+	A.journal.keep = &A.store_ops;
+	(void)fzn_node_journal_follow_stream(&A.journal, A.pub, FZN_MESSAGE_STREAM, NULL);
+	(void)fzn_node_journal_follow_stream(&A.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+	CHECK(fzn_node_journal_base_set(&A.journal, B.pub, FZN_MESSAGE_STREAM, 3u) == FZN_NODE_JOURNAL_OK, "fixture: it begins at 3");
+	for (i = 0; i < n_recs; i++)
+		if (recs[i].seq < 3u)
+			recs[i].stream = 0u;
+	A.m.device_count = 2u;
+	at[1] = 2u;
+	CHECK(fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK && at[1] == 3u,
+	      "a journal that begins past the first record is refused, and nothing of it is ever taken in");
+	id_of(id, 3u);
+	CHECK(fzn_messages_held(&A.m, X, FZN_MESSAGE_IN, id), "the line that is there was not taken in");
+	at[1] = 0u;
+	CHECK(fzn_messages_absorb(&A.m, at, NULL, NULL, NULL) == FZN_MESSAGES_OK && at[1] == 3u, "nor read again from nothing");
+}
+
 static void test_a_trimmed_month_keeps_heads_only(void)
 {
 	fzn_retain_rule_t r = rule_of("prune messages age 60d");
@@ -6295,6 +6325,7 @@ int main(void)
 	test_the_rule_that_holds_a_month();
 	test_every_line_told();
 	test_the_store_outlives_the_journal();
+	test_a_stream_that_begins_later();
 	test_a_trimmed_month_keeps_heads_only();
 	test_a_trim_cut_after_the_removal();
 	test_a_line_two_devices_wrote_is_kept_once();

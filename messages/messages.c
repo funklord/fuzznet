@@ -3559,6 +3559,7 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 	size_t cap = m && m->work ? m->work_cap : FZN_MESSAGES_DEVICES_MAX;
 	fzn_record_t head;
 	size_t d, read = 0;
+	uint64_t base;
 	fzn_messages_err_t err;
 
 	if (!ready(m) || !at || !m->devices || m->device_count > cap)
@@ -3593,6 +3594,11 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 		/* FROM WHERE A STREAM TAKEN BACK ENDS, whatever the caller had read of it. */
 		if (at[d] > w[d].done)
 			at[d] = w[d].done;
+		/* BUT NO LOWER THAN THE JOURNAL BEGINS: a device that joined after the first records
+		 * went by their age has none of them, and never will. */
+		base = fzn_node_journal_base(m->journal, m->devices[d], FZN_MESSAGE_STREAM);
+		if (at[d] + 1u < base)
+			at[d] = base - 1u;
 		w[d].loaded = 0;
 	}
 	/* OLDEST FIRST ACROSS THE DEVICES, so a conversation's index follows

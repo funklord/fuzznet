@@ -109930,6 +109930,9 @@ sent. *Reading every stream from its beginning at each parting*: seconds of a lo
   line of this device's own while its own stream is the one have it finished first.
 - **A place off the numbers is made of what the line is**, so as many lines as there are may once have
   had one number. There were 64 places for each, and with the 65th no conversation took in a line.
+- **Read from where the stream ends now, and never from before it begins.** A device that joined after
+  the first records went by their age has a place of nought and a journal that begins later. Put back
+  to that place it asked for a record nobody has, and took in no line of that device's, for good.
 - **A line is moved wherever it is listed.** A stop as a line is put in among older ones lists one of
   them twice, side by side; with one of the two moved, the other named a row that was gone and hid
   it. The count goes up before the others are moved along, or that stop lost the last line.

@@ -44056,6 +44056,13 @@ SABOTAGES = [
 		"what a stolen device let go is erased at once everywhere, nothing left to bring back; messages_test -- sec 2158",
 	),
 	(
+		"messages-taken-in-from-before-it-begins",
+		"messages/messages.c",
+		"\t\tif (at[d] + 1u < base)\n\t\t\tat[d] = base - 1u;\n",
+		"\t\t(void)base;\n",
+		"a device that joined after a stream's first records went by age takes in none of its lines, for good; messages_test, and live_kept -- sec 2184",
+	),
+	(
 		"letgo-by-a-lost-device-refused",
 		"messages/messages.c",
 		"\t\tif (m->lost && m->lost(m->lost_ctx, device))\n\t\t\treturn FZN_MESSAGES_ERR_REFUSED;\n\t\t/* WHAT IT SAYS BY NUMBER is of",
