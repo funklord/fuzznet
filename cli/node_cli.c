@@ -2968,6 +2968,57 @@ static int do_rule_load(const cli_opts_t *o) {
 	return 0;
 }
 
+/* HOW LONG AGO, for a person: the largest whole unit. */
+static const char *span_words(uint64_t s, char out[32]) {
+	const uint64_t n = s >= 172800u ? s / 86400u : s >= 7200u ? s / 3600u : s >= 120u ? s / 60u : s;
+	snprintf(out, 32, "%llu %s", (unsigned long long)n, s >= 172800u ? "days" : s >= 7200u ? "hours" : s >= 120u ? "min" : "s");
+	return out;
+}
+
+/* WHETHER ALL IS WELL, sec 2198: on a machine with no screen, `status` is where it is asked. */
+#define ANSWERS_S 180 /* as gui/estate_tree says "answering" */
+
+typedef struct {
+	size_t n, silent, alarms;
+	int64_t longest; /* of the silent, -1 for one that never answered */
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+} well_t;
+
+static void well_sibling(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	well_t *w = ctx;
+	if (e->out || e->unlinked) return;
+	w->n++;
+	if (e->heard_s >= 0 && e->heard_s < ANSWERS_S) return;
+	/* ONE THAT DID ANSWER ONCE is named first: it is what changed. */
+	if (!w->silent++ || (e->heard_s >= 0 && w->longest < e->heard_s)) {
+		w->longest = e->heard_s;
+		snprintf(w->name, sizeof w->name, "%s", e->name);
+	}
+}
+
+static void well_alarm(void *ctx, const fzn_rpc_alarm_t *a) { ((well_t *)ctx)->alarms += !a->seen && strcmp(a->level, "clear") != 0; }
+
+static void say_whether_well(void) {
+	well_t w;
+	cli_safe_t sn;
+	char span[32];
+	memset(&w, 0, sizeof w);
+	if (fzn_rpc_siblings_each(&g_call, well_sibling, &w) != FZN_RPC_OK) {
+		fprintf(stderr, "your other devices could not be read: %s\n", g_call.error);
+	} else if (w.n && !w.silent) {
+		printf("devices:     %zu other%s, %s\n", w.n, w.n == 1 ? "" : "s", w.n == 1 ? "which answers" : "all of which answer");
+	} else if (w.n) {
+		printf("devices:     %zu other%s, %zu %s not answer: %s, ", w.n, w.n == 1 ? "" : "s", w.silent, w.silent == 1 ? "does" : "do",
+		       cli_safe(w.name, &sn));
+		if (w.longest < 0) printf("which never did");
+		else printf("for %s", span_words((uint64_t)w.longest, span));
+		printf("%s\n", w.silent > 1 ? ", and others (host-list)" : "");
+	}
+	if (fzn_rpc_alarm_list(&g_call, well_alarm, &w) != FZN_RPC_OK) fprintf(stderr, "the alarms could not be read: %s\n", g_call.error);
+	else if (w.alarms) printf("alarms:      %zu to look at (alarm-list)\n", w.alarms);
+	else printf("alarms:      none\n");
+}
+
 static int do_status(void) {
 	static fzn_rpc_status_resp_t v;
 	const int rc = fzn_rpc_status(&g_call, &v);
@@ -2975,7 +3026,7 @@ static int do_status(void) {
 	printf("user pubkey: ");
 	print_hex(v.user_pubkey, sizeof(v.user_pubkey));
 	printf("\nroot:        %s\n", v.is_root ? "yes" : "no");
-	if (v.is_root) {
+	if (v.is_root && v.identity_created_at) {
 		printf("identity:    ");
 		print_timestamp(v.identity_created_at);
 		printf("\n");
@@ -2985,12 +3036,16 @@ static int do_status(void) {
 		printf("host name:   %s\n", cli_safe(v.host_name, &hn));
 		printf("host pubkey: ");
 		print_hex(v.host_pubkey, sizeof(v.host_pubkey));
-		printf("\nhost:        ");
-		print_timestamp(v.host_created_at);
+		/* NOT KEPT by a node, and then nothing to say (sec 2198). */
+		if (v.host_created_at) {
+			printf("\nhost:        ");
+			print_timestamp(v.host_created_at);
+		}
 		printf("\ncross-signed: %s\n", v.cross_signed ? "yes" : "no");
 	} else {
 		printf("host:        none\n");
 	}
+	say_whether_well();
 	/*
 	 * Only when there is something to say. A line reading "held: 0"
 	 * on every status invocation would train the reader to skip
@@ -8522,7 +8577,15 @@ static void host_line(void *ctx, const fzn_rpc_sibling_entry_t *e) {
 	printf("%-16s %-8s ", cli_safe(e->name, &sn),
 	       e->out ? "out" : e->unlinked ? "unlinked" : e->valid ? "valid" : "INVALID");
 	print_hex(e->host_pubkey, sizeof(e->host_pubkey));
-	printf(" %s\n", cli_safe(e->address, &sa));
+	printf(" %s", cli_safe(e->address, &sa));
+	/* WHETHER IT ANSWERS, sec 2198: `valid` of a machine silent for a week read as well. */
+	if (!e->out && !e->unlinked) {
+		char span[32];
+		if (e->heard_s < 0) printf(" never answered");
+		else if (e->heard_s < ANSWERS_S) printf(" answers");
+		else printf(" no answer for %s", span_words((uint64_t)e->heard_s, span));
+	}
+	printf("\n");
 }
 
 /* THIS DEVICE'S OWN ALARM THAT IT IS OUT, sec 2034: its text, where it stands. */

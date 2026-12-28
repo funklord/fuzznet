@@ -820,6 +820,7 @@ typedef struct fzn_rpc_sibling_entry {
 	int out; /* 1 when it is out of the estate as the node judges it --
 	            taken out, revoked or marked lost (fuzznet sec 1980) --
 	            whatever pairing stands; `valid` and `unlinked` are then 0 */
+	int64_t heard_s; /* since it last answered this node, -1 for never */
 } fzn_rpc_sibling_entry_t;
 
 typedef struct fzn_rpc_sibling_list_resp {

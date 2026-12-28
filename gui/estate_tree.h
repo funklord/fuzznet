@@ -333,6 +333,7 @@ private:
 	std::function<void()> m_on_shown;
 	void ask_out(const QPoint &at);
 	void read_alone();
+	QString well_words(const QStringList &machines) const;
 	QSet<QString> device_keys(bool *acting, bool *known) const;
 	QString no_one_left_words() const;
 	QString machine_name(const QString &machine) const;

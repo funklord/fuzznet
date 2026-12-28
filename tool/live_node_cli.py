@@ -210,6 +210,11 @@ def names_phases(prog, at, sock, scratch, other):
 		path = os.path.join(scratch, "n1card")
 		with open(path, "w") as f:
 			f.write(card[-1] + "\n")
+		# WHETHER ALL IS WELL, sec 2198, in `status`: a device let in that never answered; then one
+		# that does; and what is wrong until it is looked at.
+		got = cli(prog, ["status", "--node-socket", socks["r"]]).stdout
+		if "unknown" in got or "devices:     1 other, 1 does not answer: " not in got or "which never did\n" not in got or "alarms:      " not in got:
+			raise failed("n1: status with a device that never answered: %r" % got)
 		if card[0] != "ok" or not ask(socks["a"], "add join " + path).startswith("ok"):
 			raise failed("n1: fixture: A did not join by R's card")
 		there = ["--node-socket", socks["r"]]
@@ -220,6 +225,16 @@ def names_phases(prog, at, sock, scratch, other):
 		# THE NAME IT PRINTS, whichever: A's own, or its key's head until that comes.
 		if len(listed) < 3 or len(listed[2]) != 64 or listed[0] == listed[2]:
 			raise failed("n1: fixture: R's host-list never listed A: %r" % listed)
+		until = time.monotonic() + 30
+		while " answers\n" not in cli(prog, ["host-list"] + there).stdout and time.monotonic() < until:
+			time.sleep(0.3)
+		cli(prog, ["alarm-raise", "--subject", "test.disk", "--kind", "error", "--text", "a disk fails"] + there)
+		got = cli(prog, ["status"] + there).stdout
+		if "devices:     1 other, which answers\n" not in got or not re.search(r"alarms:      [0-9]+ to look at \(alarm-list\)\n", got):
+			raise failed("n1: status with a device that answers and an alarm: %r" % got)
+		if "unknown" in got:
+			raise failed("n1: status says what it does not know: %r" % got)
+		cli(prog, ["alarm-clear", "--subject", "test.disk"] + there)
 		r = cli(prog, ["host-lost", "--host", listed[0], "--value", "none"] + there)
 		if not r.stdout.startswith("marked lost on this device: "):
 			raise failed("n1: host-lost by the name host-list prints said %r" % r.stdout)

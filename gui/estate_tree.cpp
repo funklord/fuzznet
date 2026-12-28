@@ -1372,13 +1372,41 @@ void fzn_estate_tree::rebuild()
 				seen.append(machine_key(r));
 				n_machines++;
 			}
-		m_status->setText(m_only ? tr("%1.").arg(fzn_count_words(n_machines, "machine", "machines"))
-		                         : tr("%1 with %2.").arg(fzn_count_words(n_machines, "machine", "machines"),
-		                                        fzn_count_words(m_rows.size(), "peer", "peers")));
+		const QString machines = fzn_count_words(n_machines, "machine", "machines");
+		m_status->setText(m_only      ? tr("%1.").arg(machines)
+		                  : m_peer_view ? tr("%1 with %2.").arg(machines, fzn_count_words(m_rows.size(), "peer", "peers"))
+		                                : tr("%1, %2").arg(machines, well_words(seen)));
 	}
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
 	if (!m_chosen_machine.isEmpty() || !m_chosen_peer.isEmpty())
 		choose(m_chosen_peer.isEmpty() ? m_chosen_machine : m_chosen_peer);
+}
+
+/* WHETHER ALL IS WELL, in one look (sec 2198): what is to be looked at, and who does not answer
+ * now, which of a phone asleep or a laptop shut is no fault. One marked lost is neither. */
+QString fzn_estate_tree::well_words(const QStringList &machines) const
+{
+	int alarms = 0;
+	QStringList silent;
+
+	for (const QString &m : machines) {
+		bool answers = false;
+
+		for (const fzn_estate_row &r : m_rows)
+			if (machine_key(r) == m) {
+				alarms += r.alarms;
+				answers = answers || r.self || r.lost || (r.heard_s >= 0 && r.heard_s < 180);
+			}
+		if (!answers)
+			silent.append(machine_name(m));
+	}
+	const QString said = alarms ? tr("%1 to look at.").arg(fzn_count_words(alarms, "alarm", "alarms")) : tr("nothing is wrong.");
+	if (silent.isEmpty())
+		return said;
+	return said + QLatin1Char(' ')
+	       + (silent.size() == 1   ? tr("%1 does not answer now.").arg(silent[0])
+	          : silent.size() == 2 ? tr("%1 and %2 do not answer now.").arg(silent[0], silent[1])
+	                               : tr("%1 machines do not answer now.").arg(silent.size()));
 }
 
 void fzn_estate_tree::choose(const QString &machine_or_peer)

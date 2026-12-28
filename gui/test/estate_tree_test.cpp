@@ -59,6 +59,7 @@ static int checks, failures;
 
 /* A THIRD MACHINE, and backup03 taken out of the estate (sec 2198). */
 static int nas_there, backup_out;
+static int no_alarm;
 static int no_wake; /* nothing says how backup03 is switched on from afar */
 static int silent, marked_lost;
 static char last_hold[128];
@@ -174,6 +175,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "get hostup ", 11))
 		return (size_t)snprintf(reply, cap, "ok idle - 5\n");
 	/* ANOTHER MACHINE'S WORD ABOUT IT, counted on the one it is about (sec 2198). */
+	if (!strcmp(line, "list alarm 0") && no_alarm)
+		return (size_t)snprintf(reply, cap, "ok 0 0 0\n");
 	if (!strcmp(line, "list alarm 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 bbbbbbbbbbbbbbbb,fzn.hostup.wake.fedcba9876543210,error,1700000000,0,backup03%%20is%%20needed\n");
 	if (!strcmp(line, "add ring " BACKUP " insist")) {
@@ -306,7 +309,8 @@ int main(int argc, char **argv)
 	CHECK(l.value(3).startsWith("backup03 | being switched on, kept on until") && l.value(3).contains("may switch itself off after")
 	              && l.value(3).endsWith("1 alarm, the worst error"),
 	      "a held, silent machine with an idle time and an alarm not said so");
-	CHECK(v.status() == QStringLiteral("2 machines with 3 peers."), "the count is not in words");
+	CHECK(v.status() == QStringLiteral("2 machines, 1 alarm to look at. backup03 does not answer now."),
+	      qPrintable("whether all is well is not said: " + v.status()));
 	for (const QString &s : l)
 		CHECK(!s.contains("host", Qt::CaseInsensitive), "the tree says host, which has meant both");
 
@@ -359,6 +363,9 @@ int main(int argc, char **argv)
 	CHECK(settle(v.turn(true)) && v.status().startsWith("backup03 does not answer") && v.status().contains("switch it on by hand"),
 	      qPrintable("turned on, and that nobody can but by hand was not said: " + v.status()));
 	no_wake = 0;
+	no_alarm = 1;
+	CHECK(v.refresh() && v.status().startsWith("2 machines, nothing is wrong. backup03 does not"), qPrintable("with no alarm: " + v.status()));
+	no_alarm = 0;
 	CHECK(v.refresh() && settle(v.turn(true)) && v.status().startsWith("Turned on: woken"), "one that can be woken is left to a hand");
 
 	/* EVERY INPUT NAMED, the setting's words too before any is typed (fuzzypickles, 20261223T1420Z). */

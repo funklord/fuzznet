@@ -8751,6 +8751,7 @@ static void test_siblings_in_binary(void)
 	              && out.entries[1].address_len == 0 && !out.entries[1].valid && held.asked[0][0] == 0x09
 	              && held.asked[0][1] == 0x80,
 	      "the siblings were not read in binary, by name, address and pairing");
+	CHECK(out.entries[0].heard_s == 42, "how long ago a sibling answered was not read in binary");
 	sibling_onto(&cut, 0, 0x5a, 1u, "", "");
 	bon(&c, &cut);
 	CHECK(fzn_rpc_sibling_list(&c, &out) != FZN_RPC_OK, "a siblings listing cut before its STATUS was read as whole");
@@ -8785,8 +8786,8 @@ static void test_siblings_in_binary(void)
 		c.binary_answer = bscripted;
 		c.binary_ctx = &none;
 		CHECK(fzn_rpc_sibling_list(&c, &out) == FZN_RPC_OK && out.count == 1 && out.entries[0].unlinked
-		              && !out.entries[0].valid,
-		      "a sibling unlinked, in text, was not read as unlinked");
+		              && !out.entries[0].valid && out.entries[0].heard_s == -1,
+		      "a sibling unlinked, in text, was not read as unlinked, or never heard as heard");
 		memset(key, 0x7c, sizeof(key));
 		status_onto(&ack, 0, FZN_STATUS_OK, NULL);
 		bon(&c, &ack);

@@ -111895,7 +111895,7 @@ notice. A setting's version is the second it was set in, or a little later where
 
 ## 2198. One's machines, walked as their owner, 2026-12-28 {#machines-walked}
 
-Status:  open
+Status:  settled 2026-12-28
 Decides: machines-walked
 
 **Why.** A person with two phones, a laptop, a server in the cellar, a NAS and a router, none of them an
@@ -111959,6 +111959,22 @@ of a machine that it can be woken where it cannot.
 **Tests:** `schema_test`, `records_test`, `estate_tree_test`, `live_hostup` a. Sabotage: `wake-any-words`,
 `gui-estate-wakes-by-nothing`, `gui-estate-by-hand-unsaid`, `gui-estate-card-alone-refused`.
 
+### Sec 2198: whether all is well, in one look {#status-well}
+
+- **Under the machines it is said**: "6 machines, nothing is wrong. laptop does not answer now.", or how
+  many alarms are to be looked at; it said "6 machines with 6 peers". One that does not answer is named and
+  is no fault: a laptop shut, until its six hours are over and it is an alarm.
+- **`fuzznet status` says it**: how many other devices there are and whether each answers, the one silent
+  the longest by its name, and how many alarms are to be looked at, with the command for each. It said keys.
+- **`fuzznet host-list` says of each whether it answers**, or for how long it has not: `valid` of a machine
+  silent for a week read as well. At the line's end, so that what reads its first words goes on.
+- "host: unknown" and "identity: unknown", for times no node keeps, are no longer said.
+- How long ago each answered is `heard_s` in a program's list of hosts, which the node always gave.
+
+**Tests:** `rpc_test`, `estate_tree_test`, `live_node_cli` n1. Sabotage: `gui-estate-all-well-always`,
+`gui-estate-silent-unsaid`, `sibling-heard-unread`, `sibling-never-heard-is-now`,
+`cli-status-never-is-well`, `cli-status-alarms-unsaid`.
+
 ### Sec 2198: an old machine goes without being called lost {#no-longer-used}
 
 - **"I no longer use it..."** on each machine that is not marked lost, beside "Lost or stolen...": a router
@@ -111968,6 +111984,17 @@ of a machine that it can be woken where it cannot.
 - **Rejected:** a button for it in the list of devices beside "Unlink this host...": two places that do it.
 
 **Tests:** `estate_tree_test`. Sabotage: `gui-estate-old-one-called-lost`, `gui-estate-old-one-stays`.
+
+### Sec 2198: what stays {#machines-walked-left}
+
+- **One marked lost and then taken out for good stays in the tree of the device it was marked on**, as lost,
+  until *It was found* is pressed there. The mark is what refuses it on that device by itself, and to let it
+  go with the vote is right only once the vote is known to stand there.
+- A power cut is an alarm for each machine it silenced: which of them went for one reason nobody knows.
+- `prekey` and `op journal` still stand in the words of the node's rarer alarms.
+- **netcfgd:** says the card its machine is woken by, where Wake-on-LAN is set (`set derived host/wake`).
+- **diskcfgd:** a failing disk's alarm names the disk as its person would find it, and what to do.
+- **fuzzypickles:** the tree's line of whether all is well belongs on its first page too, beside the notices.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

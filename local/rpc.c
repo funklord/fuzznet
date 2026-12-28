@@ -6328,7 +6328,8 @@ static int node_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rp
 			/* KEY,WHERE,PAIRED,HEARD[,NAME]: the device's own `host/name`
 			 * since fuzznet's sec 847, escaped, or `-`. */
 			const char *named = NULL;
-			size_t named_len = 0;
+			size_t named_len = 0, heard = 0, heard_at = 0;
+			const int was_heard = node_number(f, f_len, &heard_at, &heard);
 			if (q <= stop && !node_field(&q, stop, &named, &named_len)) return unreadable(c);
 			fzn_rpc_sibling_entry_t one, *const e = &one;
 			memset(e, 0, sizeof *e);
@@ -6357,6 +6358,7 @@ static int node_siblings_each(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rp
 			 * of the estate, sec 1980. */
 			e->unlinked = paired_len == 8 && memcmp(paired, "unlinked", 8) == 0;
 			e->out = paired_len == 3 && memcmp(paired, "out", 3) == 0;
+			e->heard_s = was_heard ? (int64_t)heard : -1;
 			each(ctx, e);
 		}
 		from += listed;
@@ -8169,6 +8171,7 @@ static void siblings_each(void *ctx, const uint8_t *msg, size_t len) {
 	e->valid = fzn_members_local_sibling_row_paired_get(b) == 1;
 	e->unlinked = fzn_members_local_sibling_row_paired_get(b) == 2;
 	e->out = fzn_members_local_sibling_row_paired_get(b) == 3;
+	e->heard_s = fzn_members_local_sibling_row_heard_get(b) ? (int64_t)fzn_members_local_sibling_row_heard_s_get(b) : -1;
 	a->each(a->ctx, e);
 }
 
