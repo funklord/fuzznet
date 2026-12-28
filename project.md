@@ -110230,7 +110230,7 @@ without a compositing window manager, and the lock asked over a D-Bus of its own
 its own. `call_video_test`: a full channel read a few at a time.
 `conversation_view_test` and `sticker_picker_view_test`: what is packed beside a photograph and a
 sticker. `live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the
-entries that name this section, 49.
+entries that name this section, 72.
 
 **Left.**
 
@@ -110263,6 +110263,7 @@ read against qtkit's first:
   `qtkit_style`, which fuzzypickles and diskcfgd install. What is left there is a box with no margins.
 - a task's box a finger wide to press (sec 1658): the style's, for every list with boxes, where the controls are at
   a finger's size. Under a mouse the box is now as large as it is drawn; ours took 48 pixels there too.
+  So the target hangs on the program: only one that called `qtkit_set_touch(true)`, where there is a finger, has it.
 - a calendar's parts named: `qtkit_name_calendars`. Ours also named the buttons of Qt's bar, "not shown"; the
   bar is hidden for good (sec 1680), so nobody hears them, and the tests pass over it.
 - the estate tree's row that sorts by its state: `qtkit_sorted_item`. A machine with no state is last whichever way it
@@ -110278,7 +110279,9 @@ read against qtkit's first:
 
 **For who shows these views:** a program needs qtkit at 2a4da9a or later beside them, its `qtkit_style` installed
 and `qtkit_start()` called, or a calendar's days are unnamed and tables are Qt's 30 pixels a row. A test
-that says there is a finger says it with `qtkit_set_finger()`; `fzn_finger_pin()` is gone.
+that says there is a finger says it with `qtkit_set_finger()`; `fzn_finger_pin()` is gone. A program for a phone calls
+`qtkit_set_touch(true)` with its phone's layout: without it a task is ticked by a box as small as it is drawn,
+where the view itself saw to 48 pixels before.
 Under `qtkit_set_touch()` a number field has a minus and a plus beside each other, 48 pixels each, where it had
 two small arrows, and a list one can write in has an arrow of 48. Four views were wider than a phone's 320 px by
 it: the number and its button go on two lines there in the devices' page (369 px) and the rules' (394), the
