@@ -909,9 +909,16 @@ bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
 #ifndef Q_OS_ANDROID
 	/* ABOVE EVERY OTHER WINDOW, at the top of the screen that is shown: the
 	 * bar is behind what the person now does there. Android says it itself,
-	 * in its status bar, and has no such window for a program. */
-	auto *strip = new told_window(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint
-	                              | Qt::WindowDoesNotAcceptFocus);
+	 * in its status bar, and has no such window for a program.
+	 *
+	 * ON X11 NO WINDOW MANAGER HAS IT: whatever one makes of a hint, the
+	 * screen is shown on. Trinity's hides a program's tools as soon as
+	 * another program is used, and any leaves a window behind on the virtual
+	 * desktop it was made on. It is kept in front by `place_strip`, and takes
+	 * no keyboard: the bar's own button is what a keyboard stops it by. */
+	const bool x11 = QGuiApplication::platformName() == QLatin1String("xcb");
+	auto *strip = new told_window((x11 ? Qt::Window | Qt::X11BypassWindowManagerHint : Qt::Tool) | Qt::FramelessWindowHint
+	                              | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
 	strip->setObjectName(QStringLiteral("call_bar_strip"));
 	strip->setAttribute(Qt::WA_ShowWithoutActivating);
 	strip->setAttribute(Qt::WA_MacAlwaysShowToolWindow);
@@ -965,7 +972,8 @@ void fzn_call_bar::screen_ended()
 /* THE STRIP'S WORDS AND ITS PLACE: one line cut to what the screen has beside
  * the button, whatever a page called itself; at the top of the screen shown, or
  * for a window -- whose place Qt does not say -- of the one the bar is on. Put
- * back where that changed, or where some of it is on no screen. */
+ * back where that changed, or where some of it is on no screen; and in front
+ * each second, of a window that came over it as unmanaged as it is. */
 void fzn_call_bar::place_strip(const QString &line)
 {
 	const QScreen *on = QWidget::screen();
@@ -979,8 +987,11 @@ void fzn_call_bar::place_strip(const QString &line)
 	const int beside = stop->sizeHint().width() + m_strip->layout()->spacing() + 12;
 	const QString words = m_strip_said->fontMetrics().elidedText(line, Qt::ElideRight, qMax(0, place.width() - beside));
 
-	if (words == m_strip_said->text() && place == m_strip_on && place.contains(m_strip->geometry()))
+	if (words == m_strip_said->text() && place == m_strip_on && place.contains(m_strip->geometry())) {
+		if (m_strip->windowFlags() & Qt::X11BypassWindowManagerHint)
+			m_strip->raise();
 		return;
+	}
 	m_strip_said->setText(words);
 	m_strip_said->setToolTip(line);
 	m_strip_on = place;

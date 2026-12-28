@@ -17,6 +17,7 @@
 #include "../call_video.h"
 #include "../menu_exec.h"
 #include "../screen_view.h"
+#include "own_display.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -28,6 +29,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScreen>
+#include <QSocketNotifier>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -198,8 +200,215 @@ static fzn_call_bar *made(struct scripted *n)
 	return b;
 }
 
+#ifdef FZN_TEST_X11
+/* ANOTHER PROGRAM on the strip's display, told on its standard input what its
+ * window is to be: a letter a time, answered with whether it has the keyboard. */
+static int front(void)
+{
+	QWidget work, film(nullptr, Qt::X11BypassWindowManagerHint);
+	QSocketNotifier in(0, QSocketNotifier::Read);
+
+	work.setWindowTitle("Another program");
+	work.setStyleSheet("background: rgb(20, 60, 200);");
+	film.setStyleSheet("background: black;");
+	work.setGeometry(0, 0, 1000, 700);
+	/* NOT QUITE THE SCREEN: one that is, the feed takes for a locker and ends
+	 * the showing (screen_feed_test's `covered`), and Xfce's compositor draws
+	 * nothing over it at all. */
+	film.setGeometry(QGuiApplication::primaryScreen()->geometry().adjusted(0, 0, -40, 0));
+	QObject::connect(&in, &QSocketNotifier::activated, [&]() {
+		char what = 0;
+
+		if (read(0, &what, 1) != 1 || what == 'q') {
+			QCoreApplication::quit();
+			return;
+		}
+		if (what == 'w')
+			work.showNormal();
+		if (what == 'f')
+			work.showFullScreen();
+		if (what == 'w' || what == 'f') {
+			work.raise();
+			work.activateWindow();
+		}
+		if (what == 'u')
+			film.show();
+		if (what == 'd')
+			film.hide();
+		(void)!write(1, work.isActiveWindow() ? "1" : "0", 1);
+	});
+	return QCoreApplication::exec();
+}
+
+/* THE STRIP AS THE DISPLAY HAS IT, sec 2182, under a window manager: its red is
+ * looked for in the server's own picture of the whole screen, whatever is in
+ * front. What its flags are says nothing of that: a tool window was hidden by
+ * twin as soon as another program was used. */
+static int strip(const QString &which)
+{
+	struct scripted at_ada;
+	struct line l;
+	QProcess wm, other;
+	const fzn_test_x11 x;
+	const QByteArray name = which.toLocal8Bit();
+	const auto wait = [&l](int ms, const std::function<bool()> &done) { return l.run(ms, done); };
+
+	fzn_call_audio::set_test_no_devices();
+	fzn_screen_feed::set_test_locked([]() { return false; });
+	fzn_bounded(wm);
+	fzn_bounded(other);
+	/* EACH STARTS MORE, which outlive it -- a bus and what is on it, Trinity's
+	 * five: all in a process namespace that goes with it, their sockets in a
+	 * /tmp/.ICE-unix of their own. */
+	const bool apart = QProcess::execute("unshare", { "--user", "--map-root-user", "--mount", "--pid", "--fork", "true" }) == 0;
+	const QStringList run = QStringList({ "dbus-run-session", "--" }) + which.split(' ');
+	if (apart)
+		wm.start("unshare", QStringList({ "--user", "--map-root-user", "--mount", "--pid", "--fork", "--kill-child=KILL", "sh", "-c",
+		                                  "mkdir -p /tmp/.ICE-unix; mount -t tmpfs none /tmp/.ICE-unix; exec \"$@\"", "sh" })
+		                            + run);
+	else if (!which.endsWith("twin"))
+		wm.start(run[0], run.mid(1));
+	else {
+		printf("gui call_screen_test: no namespace for %s here: the strip was NOT tried under it\n", name.constData());
+		return 0;
+	}
+	/* ITS NAME COMES FIRST, and the desktop only once it has the windows: ten
+	 * seconds later of twin. */
+	CHECK(wait(60000, [&]() { return x.read("_NET_CURRENT_DESKTOP", ~0u) != ~0u; }), "fixture: no window manager started");
+	if (failures) {
+		fprintf(stderr, "  %s: %s\n", name.constData(), wm.readAllStandardError().constData());
+		return 1;
+	}
+	x.ask("_NET_NUMBER_OF_DESKTOPS", 4);
+
+	fzn_call_bar *ada = made(&at_ada);
+	snprintf(at_ada.live, sizeof at_ada.live, "1 " CALL ",up,1," BOB);
+	l.ada = channel(*ada, CALL);
+	const QScreen *screen = QGuiApplication::primaryScreen();
+	fzn_screen_feed::set_test_choices({ { "The whole screen", false, 0, screen->name(), screen->geometry() } });
+	ada->resize(700, 400);
+	ada->show();
+	ada->refresh();
+	const auto bar_there = [&]() {
+		const QImage all = QGuiApplication::primaryScreen()->grabWindow(0).toImage();
+		return ada->isActiveWindow() && qGray(all.pixel(ada->geometry().center())) > 40;
+	};
+	CHECK(wait(20000, bar_there), "fixture: the bar is not on the screen");
+	other.start(QCoreApplication::applicationFilePath(), { "--front" });
+	CHECK(other.waitForStarted(5000) && ada->show_screen(fzn_screen_feed::choices()[0]), "fixture: a screen shown");
+
+	const char *dir = getenv("FZN_SHOT_DIR");
+	int shot = 0;
+	const auto red = [&]() {
+		const QRect at = ada->screen_strip() ? ada->screen_strip()->geometry() : QRect();
+		const QImage all = QGuiApplication::primaryScreen()->grabWindow(0).toImage();
+		int n = 0;
+
+		for (int py = at.top(); py <= at.bottom() && at.isValid(); py++)
+			for (int px = at.left(); px <= at.right(); px++) {
+				const QRgb p = all.pixel(px, py);
+				n += qRed(p) == 0xb3 && qGreen(p) == 0x26 && qBlue(p) == 0x1e;
+			}
+		return n > at.width() * at.height() / 3;
+	};
+	/* SEEN, and still so two seconds on. */
+	const auto seen = [&](const char *what) {
+		const bool came = wait(4000, red) && (wait(2000, nullptr), red());
+
+		if (dir && *dir)
+			(void)QGuiApplication::primaryScreen()->grabWindow(0).save(
+			        QStringLiteral("%1/strip_%2_%3.png").arg(QString::fromUtf8(dir), QString(which).replace('/', '_')).arg(shot++));
+		if (!came)
+			fprintf(stderr, "  under %s: %s\n", name.constData(), what);
+		return came;
+	};
+	/* TOLD, AND DONE: its last answer. */
+	const auto tell = [&](char what) {
+		(void)other.write(&what, 1);
+		(void)wait(3000, [&]() { return other.bytesAvailable() > 0; });
+		(void)wait(700, nullptr);
+		return other.readAll().endsWith('1');
+	};
+	CHECK(seen("nothing in front"), "the strip is not on the screen");
+	(void)tell('w');
+	CHECK(tell('?'), "fixture: another program in front, with the keyboard");
+	CHECK(seen("another program in front"), "another program in front, the strip is gone and the screen still shown");
+	CHECK(tell('?'), "the strip takes the keyboard from the program that is used");
+	ada->showMinimized();
+	CHECK(seen("the bar minimised"), "the bar minimised, the strip is gone with it");
+	(void)tell('f');
+	CHECK(seen("a full-screen window"), "under a full-screen window the strip is not seen");
+	(void)tell('w');
+	(void)tell('u');
+	CHECK(seen("an unmanaged window over it"), "a window that no manager has covers the strip for good");
+	(void)tell('d');
+	x.ask("_NET_CURRENT_DESKTOP", 2);
+	CHECK(wait(5000, [&]() { return x.read("_NET_CURRENT_DESKTOP", 0) == 2u; }), "fixture: another virtual desktop");
+	CHECK(seen("another virtual desktop"), "on another virtual desktop the screen is shown and no strip says so");
+	x.ask("_NET_CURRENT_DESKTOP", 0);
+	/* THE KEYBOARD STILL STOPS IT: the bar brought back has its button. */
+	ada->showNormal();
+	ada->activateWindow();
+	QPushButton *stop = nullptr;
+	for (QPushButton *b : ada->findChildren<QPushButton *>())
+		if (b->isVisible() && b->text() == "Stop showing")
+			stop = b;
+	CHECK(wait(5000, [&]() { return ada->isActiveWindow(); }) && stop && stop->focusPolicy() & Qt::TabFocus,
+	      "the bar cannot be given the keyboard, or its button not");
+	ada->stop_screen();
+	CHECK(!ada->screen_strip() && wait(1000, [&]() { return !red(); }), "stopped, the strip stays");
+	(void)tell('q');
+	other.waitForFinished(5000);
+	wm.kill();
+	wm.waitForFinished(5000);
+	delete ada;
+	printf("gui call_screen_test: %d checks of the strip under %s, %d failed\n", checks, name.constData(), failures);
+	return failures != 0;
+}
+#endif
+
+/* UNDER EACH WINDOW MANAGER there is here, and said of each there is not. */
+static void strips(void)
+{
+#ifdef FZN_TEST_X11
+	const QString twin = QStandardPaths::findExecutable("twin").isEmpty()
+	                             ? QStandardPaths::findExecutable("twin", { "/opt/trinity/bin" })
+	                             : QStandardPaths::findExecutable("twin");
+	const QString xfwm = QStandardPaths::findExecutable("xfwm4");
+
+	if (twin.isEmpty())
+		printf("gui call_screen_test: no twin here: the strip was NOT tried under it\n");
+	if (xfwm.isEmpty())
+		printf("gui call_screen_test: no xfwm4 here: the strip was NOT tried under it\n");
+	for (const QString &wm : { twin, xfwm.isEmpty() ? QString() : xfwm + " --compositor=on",
+	                           xfwm.isEmpty() ? QString() : xfwm + " --compositor=off" }) {
+		if (wm.isEmpty())
+			continue;
+		const int came = fzn_on_own_display({ "--strip", wm }, "1280x800x24", 180000);
+
+		if (came == FZN_NO_XVFB) {
+			printf("gui call_screen_test: no Xvfb here: the strip was NOT looked for on a display\n");
+			return;
+		}
+		CHECK(came == 0, "the strip is not seen whatever is in front");
+	}
+#else
+	printf("gui call_screen_test: no xcb here: the strip was NOT looked for on a display\n");
+#endif
+}
+
 int main(int argc, char **argv)
 {
+#ifdef FZN_TEST_X11
+	if (argc > 1 && !strcmp(argv[1], "--front")) {
+		QApplication app(argc, argv);
+		return front();
+	}
+	if (argc > 2 && !strcmp(argv[1], "--strip")) {
+		QApplication app(argc, argv);
+		return strip(QString::fromLocal8Bit(argv[2]));
+	}
+#endif
 	qputenv("QT_QPA_PLATFORM", "offscreen");
 	QApplication app(argc, argv);
 	fzn_call_audio::set_test_no_devices();
@@ -641,6 +850,8 @@ int main(int argc, char **argv)
 	delete ada;
 	delete bob;
 	fzn_menu_set_exec(nullptr);
+
+	strips();
 
 	if (failures) {
 		fprintf(stderr, "gui call_screen_test: %d of %d checks failed\n", failures, checks);

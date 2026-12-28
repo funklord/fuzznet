@@ -110061,6 +110061,21 @@ the screen's lock, as the camera is turned on, and with the call's channel; why 
 for 20 s and to the host's log. A screen chosen for a call that ended while the menu stood is shown
 to nobody.
 
+**The strip is seen whatever is in front**, as the screen is shown on whatever is in front. On X11 no
+window manager has it (`Qt::X11BypassWindowManagerHint`). It was a tool window, kept above the others by
+a hint: Trinity's twin hides a program's tools as soon as another program is used, and twin and xfwm4
+both left it on the virtual desktop it was made on, with the screen still shown from the next. One
+that is told to be on all desktops would answer the second and not the first. Unmanaged, it is above
+a full-screen window too, and is put in front again each second, as another unmanaged window may come over it.
+It never takes the keyboard: Stop showing is reached with one in the bar. Two things follow. It lies over
+a menu opened at the top of the screen, within a second. And Xfce's compositor draws nothing over an
+unmanaged window of just the screen's size, which the lock's rule below takes for a locker, and ends the
+showing.
+
+A Wayland desktop lets no program place a window, keep it in front or put it on every desktop. The
+strip there is a window like any other and may be behind; that the screen is shown is said by the desktop
+that was asked for it, in its own bar, as GNOME and KDE are documented to. Not tried here.
+
 On X11 with nothing that draws each window apart, as Trinity is unless told otherwise, a window shown
 alone is blank where another lies over it, and nothing of the other is seen. The menu says so above
 the windows, and also where Trinity's own compositor runs, which does not say that it does.
@@ -110163,7 +110178,11 @@ read, 67 were held and the rest let go.
 rate, an end under another number, and what a peer may have made. `call_screen_test`: two bars
 joined by a line that counts what goes: nothing before the choice, nothing but the end after each
 way of stopping, each pixel the same at the other end, the small picture for an older program, the
-closer look, both widths, a long title, the bar gone under its menu. `screen_feed_test`: a real
+closer look, both widths, a long title, the bar gone under its menu; and the strip looked for in the
+picture of a display of its own, under twin and under xfwm4 with its compositor and without, with
+another program in front, the bar minimised, a full-screen window, an unmanaged one over it, and on
+another virtual desktop. What a machine has not installed is said to be untried: twin is not on the NAS.
+`screen_feed_test`: a real
 capture of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and
 without a compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of
 its own. `live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the

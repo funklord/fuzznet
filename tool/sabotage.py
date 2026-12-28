@@ -33590,6 +33590,21 @@ SABOTAGES = [
 		"a screen chosen for a call that ended meanwhile is shown to the next one -- sec 2182",
 	),
 	(
+		"screen-strip-a-tool",
+		"gui/call_bar.cpp",
+		"\tconst bool x11 = QGuiApplication::platformName() == QLatin1String(\"xcb\");\n",
+		"\tconst bool x11 = false;\n",
+		"another program in front, or another virtual desktop, the screen is shown with nothing saying so; "
+		"call_screen_test under twin or xfwm4 -- sec 2182",
+	),
+	(
+		"screen-strip-covered",
+		"gui/call_bar.cpp",
+		"\t\tif (m_strip->windowFlags() & Qt::X11BypassWindowManagerHint)\n\t\t\tm_strip->raise();\n",
+		"",
+		"a window that no manager has covers the strip for good; call_screen_test under twin or xfwm4 -- sec 2182",
+	),
+	(
 		"screen-strip-closed-on",
 		"gui/call_bar.cpp",
 		"\tstrip->closed = [this]() { stop_screen(); };\n",

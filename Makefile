@@ -4519,6 +4519,7 @@ CAMERA_LIBS    += $(if $(SCREEN_DBUS_ON),$(shell pkg-config --libs Qt6DBus))
 SCREEN_XCB     := $(if $(CAMERA_ON),$(shell pkg-config --exists xcb 2>/dev/null && echo -DFZN_XCB_ON && pkg-config --cflags xcb))
 $(BUILD_DIR)/gui/screen_feed.o: CXXFLAGS += $(CAMERA_CFLAGS) $(SCREEN_DBUS) $(SCREEN_XCB)
 $(BUILD_DIR)/gui/test/screen_feed_test.o: CXXFLAGS += $(SCREEN_DBUS) $(SCREEN_XCB)
+$(BUILD_DIR)/gui/test/call_screen_test.o: CXXFLAGS += $(SCREEN_XCB)
 # AND ITS TEST, sec 1409, which hands the feed a phone camera's frame.
 $(BUILD_DIR)/gui/test/devices_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)
 $(BUILD_DIR)/gui/test/pair_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)

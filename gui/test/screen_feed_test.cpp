@@ -8,6 +8,7 @@
  * for is said, and not taken for passed.
  */
 #include "../screen_feed.h"
+#include "own_display.h"
 
 #include <QApplication>
 #include <QColor>
@@ -15,7 +16,6 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QImage>
-#include <QLibrary>
 #include <QProcess>
 #include <QScreen>
 #include <QStandardPaths>
@@ -27,21 +27,12 @@
 #include <QDBusVirtualObject>
 #endif
 
-#if defined(FZN_XCB_ON) && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
-#include <QtGui/qguiapplication_platform.h>
-#include <xcb/xcb.h>
-#endif
-
 #include <functional>
 #include <memory>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
 
 static int checks, failures;
 
@@ -64,37 +55,7 @@ static bool until(int ms, const std::function<bool()> &done)
 	return done();
 }
 
-/* A PROGRAM THAT GOES when this test does, however it ends. */
-static void bounded(QProcess &p)
-{
-#ifdef __linux__
-	p.setChildProcessModifier([]() { (void)prctl(PR_SET_PDEATHSIG, SIGKILL); });
-#endif
-	p.setProcessChannelMode(QProcess::SeparateChannels);
-}
-
-#if defined(FZN_XCB_ON) && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
-/* WHAT A WINDOW MANAGER WRITES, by the connection Qt has: 32-bit words in
- * `name` of `window`, 0 the root. */
-static void write_property(WId window, const char *name, xcb_atom_t type, const std::vector<uint32_t> &words)
-{
-	QLibrary x(QStringLiteral("xcb"), 1);
-	xcb_connection_t *c = qApp->nativeInterface<QNativeInterface::QX11Application>()->connection();
-	const auto intern = reinterpret_cast<decltype(&xcb_intern_atom)>(x.resolve("xcb_intern_atom"));
-	const auto interned = reinterpret_cast<decltype(&xcb_intern_atom_reply)>(x.resolve("xcb_intern_atom_reply"));
-	const auto change = reinterpret_cast<decltype(&xcb_change_property)>(x.resolve("xcb_change_property"));
-	const auto flush = reinterpret_cast<decltype(&xcb_flush)>(x.resolve("xcb_flush"));
-	const auto setup = reinterpret_cast<decltype(&xcb_get_setup)>(x.resolve("xcb_get_setup"));
-	const auto roots = reinterpret_cast<decltype(&xcb_setup_roots_iterator)>(x.resolve("xcb_setup_roots_iterator"));
-	xcb_intern_atom_reply_t *a = interned(c, intern(c, 0, (uint16_t)strlen(name), name), nullptr);
-
-	if (a)
-		(void)change(c, XCB_PROP_MODE_REPLACE, window ? (xcb_window_t)window : roots(setup(c)).data->root, a->atom,
-		             type ? type : a->atom, 32, (uint32_t)words.size(), words.data());
-	free(a);
-	(void)flush(c);
-}
-
+#ifdef FZN_TEST_X11
 /* A WINDOW OF ONE COLOUR with a title. */
 static std::unique_ptr<QWidget> coloured(const QString &title, const char *colour, const QRect &at,
                                          Qt::WindowFlags flags = Qt::WindowFlags())
@@ -120,7 +81,7 @@ static void same_title(void)
 	fzn_screen_feed feed(qApp, [&](const QImage &i) { last = i; }, [&]() { stopped = true; });
 	std::vector<fzn_screen_feed::choice> two;
 
-	write_property(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, { (uint32_t)red->winId(), (uint32_t)green->winId() });
+	fzn_test_x11().write(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, { (uint32_t)red->winId(), (uint32_t)green->winId() });
 	const bool both = until(10000, [&]() {
 		two.clear();
 		for (const auto &c : fzn_screen_feed::choices())
@@ -158,7 +119,7 @@ static void same_title(void)
 	last = QImage();
 	CHECK(!feed.start(two[0]) && feed.why().contains("gone") && !until(1000, [&]() { return !last.isNull(); }),
 	      "a window that is gone is shown as another with its title");
-	write_property(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, {});
+	fzn_test_x11().write(0, "_NET_CLIENT_LIST", XCB_ATOM_WINDOW, {});
 }
 
 /* A LOCK THAT TELLS NOBODY is a window over all the others that no window
@@ -173,7 +134,7 @@ static void covered(void)
 	CHECK(feed.start(fzn_screen_feed::choices()[0]), "fixture: the screen shown");
 	{
 		auto film = coloured("A film", "black", all, Qt::X11BypassWindowManagerHint);
-		write_property(film->winId(), "WM_STATE", 0, { 1u, 0u });
+		fzn_test_x11().write(film->winId(), "WM_STATE", 0, { 1u, 0u });
 		CHECK(stands(), "a window at full size, as a film is seen, ended it");
 	}
 	{
@@ -193,7 +154,7 @@ static void covered(void)
 		return;
 	}
 	QProcess wm;
-	bounded(wm);
+	fzn_bounded(wm);
 	wm.start(xfwm, { "--compositor=on" });
 	CHECK(wm.waitForStarted(5000) && until(15000, []() { return !fzn_screen_feed::holes(); }),
 	      "windows drawn apart are said to have holes");
@@ -247,7 +208,7 @@ static int capture(void)
 	fzn_screen_feed::choice gone = choices[0];
 	gone.name = "none of that name";
 	CHECK(!feed.start(gone) && !feed.why().isEmpty() && !feed.running(), "a screen that is gone is shown as another");
-#if defined(FZN_XCB_ON) && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+#ifdef FZN_TEST_X11
 	green.hide();
 	same_title();
 	covered();
@@ -289,7 +250,7 @@ int main(int argc, char **argv)
 
 	/* THE BUS FIRST, as Qt reads where it is once. */
 	QProcess bus;
-	bounded(bus);
+	fzn_bounded(bus);
 	QByteArray address;
 	const QString daemon = QStandardPaths::findExecutable("dbus-daemon");
 	if (!daemon.isEmpty()) {
@@ -385,46 +346,11 @@ int main(int argc, char **argv)
 		qputenv("PATH", path);
 	}
 
-	const QString xvfb = QStandardPaths::findExecutable("Xvfb");
-	if (xvfb.isEmpty()) {
+	const int came = fzn_on_own_display({ "--capture" }, "1280x800x24", 150000);
+	if (came == FZN_NO_XVFB)
 		printf("gui screen_feed_test: no Xvfb here: a real capture was NOT tried\n");
-	} else {
-		QProcess x, self;
-
-		bounded(x);
-		bounded(self);
-		x.start("/bin/sh", { "-c", "exec \"$0\" -displayfd 1 -screen 0 1280x800x24 -nolisten tcp 2>/dev/null", xvfb });
-		QByteArray number;
-		while (!number.contains('\n') && x.waitForReadyRead(20000))
-			number += x.readAll();
-		number = number.trimmed();
-		CHECK(!number.isEmpty(), "fixture: Xvfb gave no display");
-		QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-		env.insert("DISPLAY", ":" + QString::fromLatin1(number));
-		env.insert("QT_QPA_PLATFORM", "xcb");
-		/* BY WHICH Qt knows that windows can be captured. */
-		env.insert("XDG_SESSION_TYPE", "x11");
-		env.remove("WAYLAND_DISPLAY");
-		env.remove("XAUTHORITY");
-		/* AND WHAT A WINDOW MANAGER WRITES of its own goes with the test. */
-		QTemporaryDir home;
-		env.insert("HOME", home.path());
-		env.insert("XDG_CONFIG_HOME", home.path());
-		env.insert("XDG_CACHE_HOME", home.path());
-		self.setProcessEnvironment(env);
-		self.setProcessChannelMode(QProcess::ForwardedChannels);
-		/* NEVER WITHOUT ONE: what is left is the desktop's. */
-		if (!number.isEmpty())
-			self.start(QCoreApplication::applicationFilePath(), { "--capture" });
-		if (!self.waitForFinished(150000))
-			self.kill();
-		self.waitForFinished(5000);
-		CHECK(self.exitStatus() == QProcess::NormalExit && self.exitCode() == 0, "a real capture did not pass");
-		x.terminate();
-		if (!x.waitForFinished(5000))
-			x.kill();
-		x.waitForFinished(5000);
-	}
+	else
+		CHECK(came == 0, "a real capture did not pass");
 	bus.terminate();
 	bus.waitForFinished(5000);
 
