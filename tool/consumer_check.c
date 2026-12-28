@@ -407,6 +407,7 @@
 #include <fuzznet/wire/status.h>
 #include <fuzznet/wire/cmd.h>
 #include <fuzznet/wire/seal.h>
+#include <fuzznet/wire/level.h>
 #include <fuzznet/wire/json_walk.h>
 #else
 #include "chain/chain.h"
@@ -721,6 +722,7 @@
 #include "wire/status.h"
 #include "wire/cmd.h"
 #include "wire/seal.h"
+#include "wire/level.h"
 #include "wire/json_walk.h"
 #endif
 

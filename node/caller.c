@@ -240,7 +240,7 @@ static fzn_caller_err_t send_sealed(fzn_caller_t *caller, const uint8_t *payload
 	 * thread. Not round a want (sec 1214), whose command must show. */
 	if (wrap && caller->wrap && payload_len) {
 		static uint8_t wrapped[1u << 17];
-		size_t n = caller->wrap(caller->wrap_ctx, payload, payload_len, wrapped,
+		size_t n = caller->wrap(caller->wrap_ctx, caller, payload, payload_len, wrapped,
 		                        sizeof(wrapped));
 
 		if (n > sizeof(wrapped))
@@ -694,7 +694,7 @@ static fzn_caller_err_t seal_one(fzn_caller_t *caller, const uint8_t *payload,
 	/* THE WRAP, as `fzn_caller_send` puts it round, sec 465. */
 	if (caller->wrap && payload_len) {
 		static uint8_t wrapped[1u << 17];
-		size_t n = caller->wrap(caller->wrap_ctx, payload, payload_len, wrapped,
+		size_t n = caller->wrap(caller->wrap_ctx, caller, payload, payload_len, wrapped,
 		                        sizeof(wrapped));
 
 		if (n > sizeof(wrapped))

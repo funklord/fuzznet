@@ -110,8 +110,11 @@ typedef struct fzn_caller {
 	 * the payload to send into `out` and returns its length, or 0 to send
 	 * it as it is. It is how a daemon puts its log causes round requests
 	 * the library sends on its behalf -- roots, votes -- which it never sees
-	 * (`log/cause.h`); the caller knows nothing of what is put round them. */
-	size_t (*wrap)(void *ctx, const uint8_t *in, size_t in_len, uint8_t *out, size_t out_cap);
+	 * (`log/cause.h`); the caller knows nothing of what is put round them.
+	 * `caller` is this one, its `asks` the host the request is for: what
+	 * may be put round it depends on what that host reads (sec 2167). */
+	size_t (*wrap)(void *ctx, const struct fzn_caller *caller, const uint8_t *in, size_t in_len, uint8_t *out,
+	               size_t out_cap);
 	void *wrap_ctx;
 	/* WHAT CROSSES, sec 685, when set: `sent` with each request as it went
 	 * out, after the wrap, and the `msg` it went under -- by

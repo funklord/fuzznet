@@ -3,8 +3,11 @@
 #include "count_words.h"
 #include "rpc_ask.h"
 
+#include "../wire/level.h"
+
 #include <QDateTime>
 #include <QCoreApplication>
+#include <QSet>
 #include <QStringList>
 
 #include <stdlib.h>
@@ -92,6 +95,79 @@ QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *ro
 	text[0] = text[0].toUpper();
 	if (count > 1)
 		text += QLatin1Char(' ') + tr_("The same goes for %1 more.").arg(count - 1);
+	return text;
+}
+
+QString fzn_level_broke_text(unsigned level)
+{
+	/* THE LEVELS' OWN WORDS (`../wire/level.h`), each marked for translation here, C having no
+	 * place that lupdate reads. */
+	static const struct {
+		const char *said, *shown;
+	} WORDS[] = {
+		{ "groups", QT_TRANSLATE_NOOP("clock_notice", "groups") },
+		{ "shared notes", QT_TRANSLATE_NOOP("clock_notice", "shared notes") },
+	};
+	const char *broke = fzn_wire_level_broke(level);
+
+	for (const auto &w : WORDS)
+		if (broke && !strcmp(w.said, broke))
+			return tr_(w.shown);
+	return QString();
+}
+
+/* WHOSE A ROW IS: its contact, or the device itself where it is this user's own. */
+static QByteArray level_whose(const fzn_rpc_level_row_t &r)
+{
+	const QByteArray whose(reinterpret_cast<const char *>(r.whose), 32);
+
+	return whose == QByteArray(32, '\0') ? QByteArray(reinterpret_cast<const char *>(r.key), 32) : whose;
+}
+
+QString fzn_level_notice_text(unsigned mine, const fzn_rpc_level_row_t *rows, size_t count,
+                              const QHash<QByteArray, QString> &names)
+{
+	const auto apart = [mine](const fzn_rpc_level_row_t &r) { return r.level > mine ? r.level - mine : mine - r.level; };
+	QSet<QByteArray> people;
+	QStringList broke;
+	size_t which = 0;
+
+	if (!count)
+		return QString();
+	/* THE ONE THAT MISSES MOST, then the one heard last. */
+	for (size_t i = 0; i < count; i++) {
+		people.insert(level_whose(rows[i]));
+		if (apart(rows[i]) > apart(rows[which]) || (apart(rows[i]) == apart(rows[which]) && rows[i].at > rows[which].at))
+			which = i;
+	}
+	const fzn_rpc_level_row_t &r = rows[which];
+	const QByteArray whose = level_whose(r);
+	const bool own = whose == QByteArray(reinterpret_cast<const char *>(r.key), 32);
+	QString who = names.value(whose);
+	if (who.isEmpty())
+		who = tr_("a device (%1)").arg(QString::fromLatin1(whose.left(4).toHex()));
+	for (unsigned l = 1; l <= FZN_WIRE_LEVEL; l++)
+		if (fzn_wire_level_between(mine, r.level, l))
+			broke << fzn_level_broke_text(l);
+	/* ONE NEWER THAN THIS BUILD'S WORDS broke what it cannot name. */
+	if (!fzn_wire_level_known(mine, r.level))
+		broke << (broke.isEmpty() ? tr_("some things") : tr_("other things"));
+	QString things = broke.takeFirst();
+	while (broke.size() > 1)
+		things = tr_("%1, %2").arg(things, broke.takeFirst());
+	if (!broke.isEmpty())
+		things = tr_("%1 and %2").arg(things, broke.takeFirst());
+	QString text = r.level > mine
+	                       ? tr_("%1 runs a newer version than this device: %2 may not get through until this device is "
+	                             "updated.")
+	                                 .arg(who, things)
+	               : own ? tr_("%1 runs an older version than this device: %2 may not get through until it is updated.")
+	                               .arg(who, things)
+	                     : tr_("%1 runs an older version than this device: %2 may not get through until they update it.")
+	                               .arg(who, things);
+	text[0] = text[0].toUpper();
+	if (people.size() > 1)
+		text += QLatin1Char(' ') + tr_("Some things may not get through to %1 more.").arg(people.size() - 1);
 	return text;
 }
 
@@ -190,6 +266,26 @@ bool fzn_clock_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *
 	*text = fzn_clock_notice_text(estate, rows, names);
 	*which |= text->isEmpty() ? 0u : (unsigned)FZN_NOTICE_CLOCK;
 	*signature = text->isEmpty() ? QString() : fzn_clock_notice_signature(estate, rows);
+	/* SOME THINGS DO NOT GET THROUGH, sec 2167: after what stops everything. */
+	{
+		fzn_rpc_level_row_t levels[64];
+		unsigned mine = 0;
+		size_t n = 0;
+		if (fzn_rpc_level_list(&rpc.c, &mine, levels, 64u, &n) == FZN_RPC_OK && n) {
+			if (n > 64u)
+				n = 64u;
+			const QString said = fzn_level_notice_text(mine, levels, n, names);
+			*which |= (unsigned)FZN_NOTICE_PARTIAL;
+			*text = text->isEmpty() ? said : *text + QLatin1Char('\n') + said;
+			QStringList parts;
+			for (i = 0; i < n; i++)
+				parts << QString::fromLatin1(level_whose(levels[i]).toHex()) + QLatin1Char('l')
+				                 + QString::number(levels[i].level);
+			parts.sort();
+			parts.removeDuplicates();
+			*signature += QStringLiteral("|l%1,").arg(mine) + parts.join(QLatin1Char(','));
+		}
+	}
 	/* NO OTHER DEVICE HOLDS WHAT THIS ONE DOES, sec 1761, and no file either:
 	 * said once there is somebody known here to lose, and last, as nothing
 	 * is wrong yet. */

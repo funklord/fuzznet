@@ -180,6 +180,11 @@ fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store
 /* THE LISTING BY SUMS, sec 2140: QUERY and LIST, the asker saying what it holds. */
 #define FZN_CONTACT_DEVICES_QUERY_IN 82u
 #define FZN_CONTACT_DEVICES_LIST_IN 83u
+/* LEVEL ASK and LEVEL, sec 2167: how much two builds that talk share, each saying its
+ * own (`wire/level.h`). */
+#define FZN_CONTACT_DEVICES_LEVEL_ASK 84u
+#define FZN_CONTACT_DEVICES_LEVEL 85u
+#define FZN_CONTACT_DEVICES_LEVEL_LEN 3u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u
@@ -222,6 +227,17 @@ size_t fzn_contact_devices_told_answer(const uint8_t *request, size_t request_le
                                        int (*take)(void *ctx, const uint8_t *record, size_t len), void *ctx, uint8_t *reply,
                                        size_t reply_cap);
 size_t fzn_contact_devices_news_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap);
+
+/* LEVEL ASK saying `level`, into `request`, FZN_CONTACT_DEVICES_LEVEL_LEN: 1 when written. */
+int fzn_contact_devices_level_ask(uint8_t level, uint8_t *request, size_t cap, size_t *request_len);
+/* A LEVEL ASK, answered LEVEL with `level`, the asker's own in `*its`: the answer's length,
+ * or 0 for anything else. */
+size_t fzn_contact_devices_level_answer(const uint8_t *request, size_t request_len, uint8_t level, uint8_t *its,
+                                        uint8_t *reply, size_t reply_cap);
+/* ITS ANSWER READ: the level said, 0 to 255; 0 as well for a host of before the message, which
+ * refuses a type it does not know (denied, unsupported or malformed, or words that are no
+ * STATUS); -1 for no answer, or for one that says nothing of it: a host that could not answer now. */
+int fzn_contact_devices_level_reply(const uint8_t *reply, size_t reply_len);
 
 /* AN OFFER, answered: `take` is handed the entry decoded -- not verified,
  * which is its to do -- and says whether it took it. 0 for anything that is

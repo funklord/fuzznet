@@ -2404,6 +2404,52 @@ static void test_moved_more_in_binary(void)
 	              && rows[1].at == 1700000001u && b.asked[0][0] == 0x0c && b.asked[0][1] == 0x83
 	              && b.asked[1][5] == 1u,
 	      "the hosts too old or too new were not read in binary, page after page");
+	/* AND THOSE THAT MISS SOMETHING, sec 2167: likewise; and by its verb of a node of before. */
+	{
+		static fzn_rpc_level_row_t levels[4];
+		struct script s = { { NULL }, 0, 2, 0, { { 0 } } };
+		uint8_t whose[32];
+		unsigned mine = 0;
+
+		memset(whose, 0, sizeof(whose));
+		memset(&b, 0, sizeof(b));
+		for (i = 0; i < 2u; i++) {
+			if (fzn_reach_local_partial_page_build(row, sizeof(row), 2u, 2u, (uint32_t)i, &row_len) == SITU_OK
+			    && fzn_reach_local_message_build_partial_page(m, sizeof(m), (uint8_t)FZN_CMD_REACH, row, row_len, &n)
+			               == SITU_OK)
+				framed8(&b, i, m, n);
+			key[0] = (uint8_t)(0xa0u + i);
+			whose[0] = (uint8_t)(0x70u * i);
+			if (fzn_reach_local_partial_row_build(row, sizeof(row), key, (uint8_t)i, 1700000000u + i, whose, &row_len)
+			            == SITU_OK
+			    && fzn_reach_local_message_build_partial_row(m, sizeof(m), (uint8_t)FZN_CMD_REACH, row, row_len, &n)
+			               == SITU_OK)
+				framed8(&b, i, m, n);
+			status8(&b, i, FZN_STATUS_OK, NULL);
+		}
+		bon8(&c, &b);
+		CHECK(fzn_rpc_level_list(&c, &mine, levels, 4, &count) == FZN_RPC_OK && mine == 2u && count == 2u
+		              && levels[0].key[0] == 0xa0 && !levels[0].whose[0] && !levels[0].level && levels[1].key[0] == 0xa1
+		              && levels[1].whose[0] == 0x70 && levels[1].level == 1u && levels[1].at == 1700000001u
+		              && b.asked[0][0] == 0x0c && b.asked[0][1] == 0x86 && b.asked[1][5] == 1u,
+		      "the hosts that miss something were not read in binary, page after page");
+		s.replies[0] = "ok 2 1 0 a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0,1,88,"
+		               "7070707070707070707070707070707070707070707070707070707070707070";
+		s.replies[1] = "malformed list version [FROM]";
+		memset(&old, 0, sizeof(old));
+		status8(&old, 0, FZN_STATUS_MALFORMED, "not a request this node reads");
+		status8(&old, 1, FZN_STATUS_MALFORMED, "not a request this node reads");
+		on(&c, &s);
+		c.binary_answer = bscripted8;
+		c.binary_ctx = &old;
+		CHECK(fzn_rpc_level_list(&c, &mine, levels, 4, &count) == FZN_RPC_OK && mine == 2u && count == 1u
+		              && levels[0].level == 1u && levels[0].at == 88u && levels[0].whose[31] == 0x70
+		              && !strcmp(s.asked[0], "list version part 0"),
+		      "the hosts that miss something were not read of a node reading no binary");
+		CHECK(fzn_rpc_level_list(&c, &mine, levels, 4, &count) != FZN_RPC_OK && !count,
+		      "a node of before the list was taken to have answered it");
+		bon8(&c, &b);
+	}
 	/* THE CONTACTS CHECKED IN PERSON: a page, then a contact a row. */
 	memset(&b, 0, sizeof(b));
 	if (fzn_contacts_local_checked_page_build(row, sizeof(row), 0u, 2u, 0u, &row_len) == SITU_OK

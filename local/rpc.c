@@ -18522,6 +18522,96 @@ int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *
 	return unreadable(c);
 }
 
+/* THE SAME OF THOSE THAT TALK AND MISS SOMETHING, sec 2167. */
+static int level_list_binary(fzn_rpc_t *c, unsigned *level, fzn_rpc_level_row_t *rows, size_t cap, size_t *count,
+                             int *text) {
+	size_t n = 0;
+	for (unsigned page = 0; page < 1u << 16; page++) {
+		uint8_t body[8];
+		uint32_t body_len = 0, total = 0;
+		size_t listed = 0;
+		situ_msg_t m;
+		situ_view_t v, b;
+		const uint32_t from = (uint32_t)n;
+		const int rc = moved_more_ask(c, (uint8_t)FZN_CMD_REACH,
+		                              fzn_reach_local_versions_ask_build(body, sizeof body, from, &body_len), body,
+		                              &body_len, fzn_reach_local_message_build_partials, text);
+		if (rc != FZN_RPC_OK || *text) return rc;
+		if (!moved_row(0, fzn_reach_local_message_view, fzn_reach_local_message_validate, &m, &v)
+		    || fzn_reach_local_message_op_get(v) != FZN_REACH_LOCAL_OP_PARTIAL_PAGE
+		    || fzn_reach_local_message_body_partial_page_view(v, &b) != SITU_OK
+		    || fzn_reach_local_partial_page_from_get(b) != n)
+			return unreadable(c);
+		*level = fzn_reach_local_partial_page_level_get(b);
+		total = fzn_reach_local_partial_page_total_get(b);
+		for (size_t i = 1; i < moved.n; i++) {
+			fzn_rpc_level_row_t row;
+			if (!moved_row(i, fzn_reach_local_message_view, fzn_reach_local_message_validate, &m, &v)
+			    || fzn_reach_local_message_op_get(v) != FZN_REACH_LOCAL_OP_PARTIAL_ROW
+			    || fzn_reach_local_message_body_partial_row_view(v, &b) != SITU_OK)
+				return unreadable(c);
+			memset(&row, 0, sizeof row);
+			memcpy(row.key, fzn_reach_local_partial_row_key_ptr(b), 32);
+			memcpy(row.whose, fzn_reach_local_partial_row_whose_ptr(b), 32);
+			row.level = fzn_reach_local_partial_row_level_get(b);
+			row.at = fzn_reach_local_partial_row_at_get(b);
+			if (n < cap) rows[n] = row;
+			n++;
+			listed++;
+		}
+		*count = n;
+		if (!listed || n >= total) return FZN_RPC_OK;
+	}
+	return unreadable(c);
+}
+
+int fzn_rpc_level_list(fzn_rpc_t *c, unsigned *level, fzn_rpc_level_row_t *rows, size_t cap, size_t *count) {
+	size_t n = 0;
+	*level = 0;
+	*count = 0;
+	{
+		int text = 0;
+		const int rc = level_list_binary(c, level, rows, cap, count, &text);
+		if (!text) return rc;
+		*level = 0;
+		*count = 0;
+	}
+	for (unsigned page = 0; page < 1u << 16; page++) {
+		char arg[40];
+		const int arg_len = snprintf(arg, sizeof arg, "version part %zu", n);
+		const char *rest = NULL;
+		size_t rest_len = 0, at = 0, mine = 0, total = 0, start = 0, listed = 0;
+		const int rc = fzn_rpc_node(c, "list", arg, (size_t)arg_len, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		if (!node_number(rest, rest_len, &at, &mine) || !node_number(rest, rest_len, &at, &total) ||
+		    !node_number(rest, rest_len, &at, &start) || start != n)
+			return unreadable(c);
+		*level = (unsigned)mine;
+		while (at < rest_len) {
+			size_t end = at, f_len;
+			while (end < rest_len && rest[end] != ' ') end++;
+			const char *q = rest + at, *stop = rest + end, *f;
+			uint64_t its = 0;
+			fzn_rpc_level_row_t row;
+			at = end < rest_len ? end + 1 : end;
+			memset(&row, 0, sizeof row);
+			if (!node_field(&q, stop, &f, &f_len) || !node_key(f, f_len, row.key) ||
+			    !node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &its) || its > 255u ||
+			    !node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &row.at) ||
+			    !node_field(&q, stop, &f, &f_len) ||
+			    (!(f_len == 1 && *f == '-') && !node_key(f, f_len, row.whose)))
+				return unreadable(c);
+			row.level = (unsigned)its;
+			if (n < cap) rows[n] = row;
+			n++;
+			listed++;
+		}
+		*count = n;
+		if (!listed || n >= total) return FZN_RPC_OK;
+	}
+	return unreadable(c);
+}
+
 void fzn_rpc_clock_list_release(fzn_rpc_clock_list_t *l) {
 	free(l->rows);
 	l->rows = NULL;

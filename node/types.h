@@ -28,7 +28,7 @@
  *   9  MEMBERS: `node/members.h`, 11, 12
  *  10  MESSAGES: `node/messages.h`, 23..28, 33, 34 the holds, 35, 36 the
  *      read mark and 37 typing
- *  11  CONTACTS: `node/contact_devices.h`, 29..32, 53..60, 63, 64
+ *  11  CONTACTS: `node/contact_devices.h`, 29..32, 53..60, 63, 64, 72..85
  *  12  REACH: here, 35, 37, 38, 62, 66..69
  *  13  GROUPS: here, 39..42
  *  14  STREAMS: here, 43, 44

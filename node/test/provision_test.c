@@ -45,10 +45,13 @@ static void ok(int cond, const char *what)
 static const uint8_t PAYLOAD[] = { 'p', 'i', 'n', 'g' };
 
 /* A WRAP, sec 465: "w:" before the payload, or nothing for a long one. */
-static size_t prefix_wrap(void *ctx, const uint8_t *in, size_t in_len, uint8_t *out,
+static uint8_t wrapped_for[FZN_SENDER_LEN]; /* the host the caller said it was for */
+
+static size_t prefix_wrap(void *ctx, const fzn_caller_t *caller, const uint8_t *in, size_t in_len, uint8_t *out,
                           size_t out_cap)
 {
 	(void)ctx;
+	memcpy(wrapped_for, caller->asks, sizeof(wrapped_for));
 	if (in_len + 2u > out_cap || in_len > 32u)
 		return 0;
 	out[0] = 'w';
@@ -662,6 +665,7 @@ int main(void)
 		 * wrap wrote, and a wrap writing nothing sends the payload as it
 		 * is. */
 		caller.wrap = prefix_wrap;
+		memset(caller.asks, 0x5a, sizeof(caller.asks));
 		observed.called = 0;
 		observed.payload_len = 0;
 		ok(fzn_caller_send(&caller, PAYLOAD, sizeof(PAYLOAD), 2000u, &asked)
@@ -670,6 +674,8 @@ int main(void)
 		       && observed.payload_len == sizeof(PAYLOAD) + 2u
 		       && memcmp(observed.payload, "w:ping", 6u) == 0,
 		   "the node did not receive the payload as the caller's wrap wrote it");
+		ok(memcmp(wrapped_for, caller.asks, sizeof(wrapped_for)) == 0,
+		   "the wrap was not told which host the request is for, sec 2167");
 		(void)fzn_caller_recv(&caller, asked, answer, sizeof(answer), &alen, 200u);
 		{
 			static uint8_t long_req[40];

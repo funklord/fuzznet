@@ -6,6 +6,8 @@
  */
 #include "../clock_notice.h"
 
+#include "../../wire/level.h"
+
 #include <QDateTime>
 #include <QCoreApplication>
 
@@ -25,6 +27,13 @@ static int checks, failures;
 
 #define LAPTOP "1a1a000000000000000000000000000000000000000000000000000000000001"
 
+/* HOSTS THAT TALK AND MISS SOMETHING, sec 2167, as the node lists them; NULL for a node that
+ * knows no such list. */
+static const char *levels_said;
+#define ADA "2b2b000000000000000000000000000000000000000000000000000000000002"
+#define ADAS_PHONE "3c3c000000000000000000000000000000000000000000000000000000000003"
+#define ADAS_TABLET "4d4d000000000000000000000000000000000000000000000000000000000004"
+
 static const char *backup_said = "never";
 static int only_device;
 /* IN CHARGE, 0 where the node lists nobody, and of them spares. */
@@ -38,6 +47,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 0 1 unsure\n");
 	if (!strcmp(line, "list clock 0") && !only_device)
 		return (size_t)snprintf(reply, cap, "ok 1 0 " LAPTOP ",behind,600,1000\n");
+	if (!strcmp(line, "list version part 0"))
+		return levels_said ? (size_t)snprintf(reply, cap, "%s\n", levels_said)
+		                   : (size_t)snprintf(reply, cap, "malformed list version [FROM]\n");
+	if (!strcmp(line, "list contact 0") && levels_said)
+		return (size_t)snprintf(reply, cap, "ok 1 0 ada," ADA "\n");
 	if (!strcmp(line, "list version 0"))
 		return ctx ? (size_t)snprintf(reply, cap, "ok 1 1 0 " LAPTOP ",%s,1000\n", (const char *)ctx)
 		           : (size_t)snprintf(reply, cap, "unsupported no such list\n");
@@ -166,6 +180,58 @@ int main(int argc, char **argv)
 		              && both.endsWith(QStringLiteral("The same goes for 1 more.")),
 		      "of an older and a newer, the newer is not the one named, or the other not counted");
 		CHECK(fzn_version_notice_text(2, v, 0, names).isEmpty(), "with none there are words");
+	}
+
+	/* ONE THAT TALKS AND MISSES SOMETHING, sec 2167: named by what, and which to update. */
+	{
+		QString text, signature, was;
+		unsigned about = 0;
+
+		for (unsigned l = 1; l <= FZN_WIRE_LEVEL; l++)
+			CHECK(fzn_level_broke_text(l) == QString::fromLatin1(fzn_wire_level_broke(l)) && !fzn_level_broke_text(l).isEmpty(),
+			      "a level of wire/level.h has no words marked for translation in clock_notice.cpp");
+		CHECK(fzn_level_broke_text(0).isEmpty() && fzn_level_broke_text(FZN_WIRE_LEVEL + 1u).isEmpty(),
+		      "a level that broke nothing here has words");
+		levels_said = "ok 2 2 0 " ADAS_PHONE ",0,1000," ADA " " ADAS_TABLET ",0,1001," ADA;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && (about & FZN_NOTICE_PARTIAL)
+		              && !(about & FZN_NOTICE_VERSION)
+		              && text.contains(QStringLiteral("Ada runs an older version than this device: groups and shared notes "
+		                                              "may not get through until they update it."))
+		              && !text.contains(QStringLiteral("more.")) && text.contains(QStringLiteral("clock")),
+		      "an old friend with two devices is not named once, by what does not get through");
+		was = signature;
+		levels_said = "ok 2 1 0 " ADAS_PHONE ",1,1000," ADA;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("than this device: shared notes may not get through until they"))
+		              && signature != was,
+		      "a friend one level behind is said to miss more than that level broke, or a notice put away stays so");
+		was = signature;
+		levels_said = "ok 2 1 0 " ADAS_PHONE ",1,2000," ADA;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature) && signature == was,
+		      "heard again and nothing else, a notice put away comes back");
+		levels_said = "ok 2 2 0 " LAPTOP ",0,1000,- " ADAS_PHONE ",1,1000," ADA;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("Laptop runs an older version than this device: groups and shared notes "
+		                                              "may not get through until it is updated. Some things may not get "
+		                                              "through to 1 more.")),
+		      "this user's own old laptop is not named before a friend who misses less, or the friend not counted");
+		levels_said = "ok 2 1 0 " LAPTOP ",3,1000,-";
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("Laptop runs a newer version than this device: some things may not get "
+		                                              "through until this device is updated.")),
+		      "a newer laptop, whose breaks this build cannot name, does not ask for this device's update");
+		levels_said = "ok 1 1 0 " LAPTOP ",3,1000,-";
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature)
+		              && text.contains(QStringLiteral("this device: shared notes and other things may not get through")),
+		      "of a newer one's breaks, those this build can name are not named");
+		levels_said = "ok 2 0 0";
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && !(about & FZN_NOTICE_PARTIAL)
+		              && !text.contains(QStringLiteral("version")),
+		      "with nobody behind there are words");
+		levels_said = nullptr;
+		CHECK(fzn_clock_notice_read(node, nullptr, &text, &signature, &about) && !(about & FZN_NOTICE_PARTIAL)
+		              && !text.isEmpty(),
+		      "a node with no such list cost the rest of the notice");
 	}
 
 	/* A PERSON'S ONLY DEVICE, sec 1761, never backed up, not lately, and so. */

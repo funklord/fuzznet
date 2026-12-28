@@ -108200,3 +108200,101 @@ rule. `media/av.c`, which the census counts now, has `media-av-found-and-unsaid`
 
 **Left:** a source with no header of its own name is not seen by the check: `installcheck` finds it by
 the link.
+
+## 2167. What two builds miss of each other is said, 2026-12-28 {#wire-level}
+
+Status:  settled 2026-12-28
+Decides: wire-level
+
+**Why.** A break of everything is said since sec 1759: neither host reads the other's frames, a
+notice says so. A break of one thing was said nowhere. Between a build from before sec 2040 and
+one after it a group's changes are refused, and since sec 2088 a shared note's writers are not
+read, while messages, files and calls go on -- so a person sees a group gone quiet and no reason.
+
+**A level beside the generation** (`wire/level.h`). `FZN_WIRE_LEVEL`, 2 now, counts the changes
+that stopped one thing people do, each with its word: 1 groups, 2 shared notes. Between levels A
+and B, what is above the lower and up to the higher may not get through. The header says when to
+raise it; a level without its word does not compile, and one without its translated word in
+`gui/clock_notice.cpp` fails that test. FZN_WIRE_GENERATION is not raised: old and new go on
+talking.
+
+**How a host learns another's:**
+
+- **In the estate, a setting**, `host/wire-level`, each host's own, written when it changes and
+  read by all. A device with none is not judged by waiting. It is asked, at the end of the
+  round's talk of devices, and only its refusal makes it level 0; so one that has just joined, or
+  is slow, is never said to be old.
+- **Between friends, a question**: LEVEL_ASK (CONTACTS 84), the asker's level in it, answered
+  LEVEL (85). Last in the talk with a contact's host, once a start and once a day, again after ten
+  minutes where nothing came. Whoever is asked keeps the asker's, so of two that talk one question
+  tells both, and an updated host tells its friends as it starts. Kept in memory alone.
+- **Every build from before this refuses the question** as a request it does not know: denied,
+  unsupported or malformed. That is level 0. Busy, an error or silence says nothing.
+
+**Where it is said:**
+
+- `list version part [FROM]`, `ok LEVEL TOTAL FROM` and a row a host, `KEY,LEVEL,AT,WHOSE`, WHOSE
+  the contact or `-` for this user's own; binary ops 134-136; `fzn_rpc_level_list`. **Not in
+  `list version`**: every reader of that one says of each row that nothing gets through.
+- The window's notice (`fzn_clock_notice`), after what stops everything: "Bob runs an older
+  version than this device: groups and shared notes may not get through until they update it."
+- An alarm `fzn.version.part.` and the first 16 hex of the key, a warning, for this user's own
+  devices alone, an older one's said by one host of the estate (sec 2166); gone when the level is
+  this one's. A friend's is not this user's to update.
+- The log, `node/version`, when a host's level is found to be another and when it no longer is.
+
+The hosts' view says nothing of the generation, so nothing of this.
+
+**A request for a rule, to a host from before sec 2068.** That section put such a request in an
+envelope with the rule's id, and a host from before it refuses the whole: a named file, a kept
+copy, a log's copy, any kind's records asked for under a retention rule, never came from an older
+host. That is not said but mended: **the envelope goes only to a host that has said a level**, in
+its setting or asked. To any other the request goes without the id, which costs only that host's
+own count of what it served for the rule; the asker's count is as before. The caller's `wrap` is
+told the caller, so it knows whom each request is for. A request sealed for a host behind a relay
+is wrapped for that host and the one carrying it for the relay, each by its own caller.
+
+*Rejected:* a level raised for sec 2068, saying that files may not arrive -- they can be made to
+arrive; the envelope sent and the request sent again bare on a refusal -- a second round trip for
+each page, and a refusal does not say what was refused; a device taken as old when its setting has
+not come within some time -- wrong of every host that is slow; the level in every frame, or a
+second generation -- a byte a frame for what changes a few times a year.
+
+**Measured** 2026-12-28, builds 800ee47c (between secs 2040 and 2068) and 4c65838b (before 2040):
+
+- A friend and a device of either old build beside this one: both listed at 0, a line went each
+  way, a setting reached the old device, a file named at it landed here.
+- The old tree's own `live_named` and `live_quiet_round`, half the hosts old and half this build,
+  both ways about: pass, 4 of 4. Before, `live_named` failed where the asker was the new one, and
+  `live_quiet_round` with it, by the same cause: the records asked for under a retention rule
+  were in the envelope too.
+- The old `live_rejoin`, an old root and a new device: failed at b before, passes now. The lines a
+  device missed never came, as the month's ids (bucket_ids_query) were asked in the envelope and
+  answered malformed. Every other refusal in that run is answered by the way there was before:
+  opening_query (sec 2141) by each question alone, item_put_ruled (sec 2102) by item_put,
+  QUERY_IN (sec 2140) by the plain listing; and LEVEL_ASK, whose refusal is the answer.
+- A friend asked once in four rounds, by one side alone; the question and the answer are 3 bytes
+  each before the seal, 144 bytes, and the names round them: one frame each. Said and let go within 5 s of the word.
+
+**Tests:** `ages_test` (what is between two levels, when a host is asked, a device with no
+setting, the listing and who may read it); `contact_devices_test` (the question, each answer and
+refusal); `rpc_test`; `provision_test` (the wrap told whom it is for); `clock_notice_test` (each
+sentence, each level's word); `types_test`. `tool/live_wire_level.py`: a, all of one build, nobody
+listed while a device joins; b, a friend a level behind, then updated; c, one from before levels;
+d, a device from before levels and before sec 2068, its alarm, and the named file. Given an old
+daemon as second argument it runs c and d on that. Sabotage, each built and run by hand:
+`level-between-from-the-lower`, `level-asked-each-round`, `level-unread-is-old`,
+`level-list-told-anybody`, `level-busy-is-old`, `level-refusal-unread`, `level-notice-by-host` by
+the unit tests; `level-not-told-the-estate`, `level-device-unasked`, `level-alarm-of-a-friends`,
+`rule-wrapped-to-the-old` by `live_wire_level`.
+
+**Left:**
+
+- A build between sec 2088 and this one misses nothing and says no level, so it is said to be at
+  0 until it is updated. Nothing it answers tells it from an older one.
+- A group's member who is no contact is not asked, as nobody but a contact is.
+- A device put back to a build from before this keeps its setting: it is taken for what it was,
+  and a request for a rule is refused by it if it is from before sec 2068.
+- Until a new sibling's level has come, some seconds after it joins, what it serves for a rule is
+  not in its own count.
+- The minute's pass over a large estate's hosts is not timed.

@@ -211,6 +211,23 @@ struct fzn_contact_devices_list_in {
 	fzn_contact_devices_listed entries[count];
 }
 
+// LEVEL ASK, sec 2167: how much the asker's build shares with others
+// (FZN_WIRE_LEVEL, wire/level.h), and the asked is to say the same. Answered
+// LEVEL. A host from before it refuses the message, as it does every type it
+// does not know, and that refusal is its answer: level 0.
+struct fzn_contact_devices_level_ask {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 84];
+	u8   level;                             // the asker's
+}
+
+// LEVEL: the answerer's.
+struct fzn_contact_devices_level {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 85];
+	u8   level;
+}
+
 // A CONTACT'S ROOT'S REVOCATIONS, sec 776, numbered 57 and 58 since sec 1005
 // (33 and 34 are messages' HOLDS and HOLDING, 49 a CALL): the asker wants the records the
 // answerer's root signed for the member capability -- revocations and

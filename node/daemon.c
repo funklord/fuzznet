@@ -105,6 +105,7 @@
 #include "../contact/contact.h"
 #include "admin.h"
 #include "ages.h"
+#include "../wire/level.h"
 #include "backup_file.h"
 #include "mend.h"
 #include "fork_follow.h"
@@ -983,6 +984,20 @@ static int64_t estate_offset_ms;
 static fzn_node_clocks_t node_clocks;
 /* PEERS OF ANOTHER GENERATION OF FUZZNET, sec 1759: `list version`. */
 static fzn_node_ages_t node_ages;
+/* HOSTS THAT TALK, AND THAT SOME THINGS DO NOT GET THROUGH TO, sec 2167: what each said when
+ * asked, and those whose level is another as `levels_tick` last found them -- what `list
+ * version part` lists and the alarm names. */
+static fzn_node_levels_t node_levels;
+static fzn_node_apart_t *levels_apart;
+static size_t n_levels_apart, levels_apart_cap;
+static int levels_moved;
+
+/* THIS HOST'S LEVEL (`wire/level.h`), and whether it says so at all: another, or a build from
+ * before levels, in the fault build alone. */
+static uint8_t own_level(void) { return (uint8_t)FZN_TUNE("WIRE_LEVEL", FZN_WIRE_LEVEL, 255u); }
+static int level_told(void) { return FZN_TUNE("WIRE_LEVEL_MUTE", 0u, 2u) == 0u; }
+/* At 2, and one from before sec 2068 too: a request in a rule's envelope is not read. */
+static int rule_unread(void) { return FZN_TUNE("WIRE_LEVEL_MUTE", 0u, 2u) == 2u; }
 /* PEERS' OFFSETS, sec 719, defined with the asking below. */
 static fzn_node_offsets_t node_offsets;
 
@@ -1240,6 +1255,10 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = power_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = load_local(origin, request, reply, reply_cap);
+	/* `list version part`, sec 2167, before `list version`, which would read the word as
+	 * its page. */
+	if (!n)
+		n = fzn_node_levels_local(levels_apart, n_levels_apart, own_level(), origin, request, reply, reply_cap);
 	/* `list version`, sec 1759. */
 	if (!n)
 		n = fzn_node_ages_local(&node_ages, origin, request, wall_clock(), reply, reply_cap);
@@ -1381,11 +1400,13 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
 		publish(subject, name);
 }
 
+static int says_level(const uint8_t host[FZN_PUBKEY_LEN]);
+
 /* EVERY REQUEST A PULL OR A SHARE'S CALLER SENDS, in an envelope naming the
  * round, sec 465 -- the roots and votes pulls the library makes included,
  * which this daemon never sees. 0, sending it bare, when the round has no
  * name. */
-static size_t caller_wrap(void *ctx, const uint8_t *in, size_t in_len, uint8_t *out,
+static size_t caller_wrap(void *ctx, const fzn_caller_t *caller, const uint8_t *in, size_t in_len, uint8_t *out,
                           size_t out_cap)
 {
 	const fzn_entry_name_t *cause = round_cause();
@@ -1412,8 +1433,12 @@ static size_t caller_wrap(void *ctx, const uint8_t *in, size_t in_len, uint8_t *
 #endif
 	/* AND THE RULE IT IS MADE FOR, sec 2068, round the names or the request
 	 * bare: the names' envelope moved to the tail first, where the rule's
-	 * may be built round it. One too long goes as it was, uncounted there. */
-	if (rule_now.on && out_cap >= (n ? n : in_len)) {
+	 * may be built round it. One too long goes as it was, uncounted there.
+	 * NOT TO A HOST THAT SAYS NO LEVEL, sec 2167: one from before sec 2068
+	 * refuses the whole request for the envelope round it, and a named file,
+	 * a kept copy or a log copy came from it never. It is out of that host's
+	 * count of what it served for the rule, and nothing else. */
+	if (rule_now.on && out_cap >= (n ? n : in_len) && says_level(caller->asks)) {
 		const uint8_t *inner = in;
 		size_t inner_len = in_len;
 
@@ -2463,6 +2488,64 @@ static void age_noted(const uint8_t host[FZN_PUBKEY_LEN], uint8_t speaks)
 	publish("version", hex);
 }
 
+/* WHAT A HOST SAID OF ITS LEVEL, sec 2167: kept, and `levels_tick` looks at once where that is
+ * news. */
+static int heap_room(void **table, size_t *cap, size_t want, size_t size);
+
+static void level_noted(const uint8_t host[FZN_PUBKEY_LEN], uint8_t level)
+{
+	fzn_node_ages_err_t err;
+
+	if (!heap_room((void **)&node_levels.rows, &node_levels.cap, node_levels.used + 1u, sizeof(*node_levels.rows))) {
+		say(FZN_ENTRY_WARNING, "node/version", "no memory to keep what %.2x%.2x%.2x%.2x said of its fuzznet's level: asked "
+		    "again later", host[0], host[1], host[2], host[3]);
+		return;
+	}
+	err = fzn_node_levels_note(&node_levels, host, level, wall_clock());
+	if (err == FZN_NODE_AGES_NEW)
+		levels_moved = 1;
+}
+
+/* THE NEXT QUESTION OF A TALK WITH `host`, where it is to be asked its level, into `request`: 1. */
+static int level_ask(const uint8_t host[FZN_PUBKEY_LEN], uint8_t *request, size_t cap, size_t *len)
+{
+	const uint64_t now = wall_clock();
+
+	if (!level_told() || !fzn_node_levels_due(&node_levels, host, now)
+	    || !heap_room((void **)&node_levels.rows, &node_levels.cap, node_levels.used + 1u, sizeof(*node_levels.rows))
+	    || !fzn_node_levels_asked(&node_levels, host, now)
+	    || !fzn_contact_devices_level_ask(own_level(), request, cap, len))
+		return 0;
+	say(FZN_ENTRY_DEBUG, "node/version", "%.2x%.2x%.2x%.2x is asked its fuzznet's level, this one's being %u", host[0],
+	    host[1], host[2], host[3], (unsigned)own_level());
+	return 1;
+}
+
+/* AND ITS ANSWER: what it says, or 0 where it refuses the question, as a build from before it
+ * does every type it does not know. Asked last in a talk whose other questions it answered, so
+ * a refusal is of this one. One that could not answer now is asked again. */
+static void level_answered(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *reply, size_t reply_len)
+{
+	const int level = fzn_contact_devices_level_reply(reply, reply_len);
+
+	if (level >= 0)
+		level_noted(host, (uint8_t)level);
+	else
+		say(FZN_ENTRY_DEBUG, "node/version", "%.2x%.2x%.2x%.2x did not say its fuzznet's level: asked again in %u s", host[0],
+		    host[1], host[2], host[3], FZN_NODE_LEVELS_AGAIN_S);
+}
+
+/* WHETHER `host` SPEAKS ANOTHER GENERATION, and nothing gets through to it at all. */
+static int age_other(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < node_ages.used; i++)
+		if (memcmp(node_ages.rows[i].peer, host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
 static void age_heard(void *ctx, const uint8_t *notice, size_t len)
 {
 	uint8_t host[FZN_PUBKEY_LEN], speaks = 0;
@@ -2606,8 +2689,11 @@ static size_t metered_remote(void *ctx, fzn_node_remote_result_t result, const f
 	if (req)
 		family = fzn_meter_family_of(req->payload, req->payload_len, key, &key_len);
 	pushed_for.on = 0;
+	/* AS A BUILD FROM BEFORE sec 2068, in the fault build: what it answers a request it cannot read. */
+	if (req && rule_unread() && req->payload_len && req->payload[0] == FZN_CMD_RULE)
+		n = fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, NULL);
 	/* WHAT THE LADDER HAS LET GO, sec 917: said, so the asker waits for nothing. */
-	if (req && result == FZN_NODE_REMOTE_GRANTED
+	else if (req && result == FZN_NODE_REMOTE_GRANTED
 	    && !fzn_pressure_admits(host_pressure.state,
 	                            fzn_pressure_ruled_rank(&host_rules, family, req->payload,
 	                                                    req->payload_len)))
@@ -13381,6 +13467,31 @@ static void hostup_alarms(uint64_t now)
 /* OP JOURNAL GAPS still growing within this long are an alarm. */
 #define FZND_OPJOURNAL_ALARM_MS (10u * 60000u)
 
+#define FZND_LEVEL_WORDS 160u
+
+/* WHAT DOES NOT GET THROUGH between this host and one of level `its`, sec 2167, as an alarm or
+ * the log says it: "groups and shared notes"; "other things" where one of the two is newer than
+ * this build's words. */
+static const char *level_broke_words(uint8_t its, char *out, size_t cap)
+{
+	const unsigned mine = own_level();
+	const char *part[FZN_WIRE_LEVEL + 1u];
+	size_t n = 0, i, at = 0;
+	unsigned l;
+
+	for (l = 1u; l <= FZN_WIRE_LEVEL; l++)
+		if (fzn_wire_level_between(mine, its, l))
+			part[n++] = fzn_wire_level_broke(l);
+	if (!fzn_wire_level_known(mine, its)) {
+		part[n] = n ? "other things" : "some things";
+		n++;
+	}
+	out[0] = '\0';
+	for (i = 0; i < n && at < cap; i++)
+		at += (size_t)snprintf(out + at, cap - at, "%s%s", !i ? "" : i + 1u == n ? " and " : ", ", part[i]);
+	return out;
+}
+
 static void wave1_alarms(uint64_t now)
 {
 	static uint64_t listening_ms, last_ms; /* since when, and the pass before */
@@ -13634,6 +13745,28 @@ static void wave1_alarms(uint64_t now)
 		                         "other: update %s",
 		                         hex, node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "a newer" : "an older",
 		                         node_ages.rows[j].speaks > FZN_WIRE_GENERATION ? "this one" : "that one");
+	}
+	/* A DEVICE OF THIS USER'S THAT TALKS, and that some things do not get through to, sec 2167:
+	 * until it is of this one's level, or has not been heard for two days. A contact's is said
+	 * by the clock's notice line alone: it is not this user's to update. */
+	for (j = 0; j < n_levels_apart; j++) {
+		static const uint8_t own[FZN_PUBKEY_LEN];
+		const fzn_node_apart_t *a = &levels_apart[j];
+		char hex[2u * FZN_PUBKEY_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u], broke[FZND_LEVEL_WORDS];
+
+		if (memcmp(a->whose, own, FZN_PUBKEY_LEN) != 0)
+			continue;
+		hex_of(a->host, FZN_PUBKEY_LEN, hex);
+		(void)snprintf(subject, sizeof(subject), "fzn.version.part.%.16s", hex);
+		/* AS OF A GENERATION, above: an older one is said by one host of the estate. */
+		if (a->level < own_level() && !speaks_of(subject, a->host, UINT64_MAX))
+			continue;
+		fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_WARNING,
+		                         "host %.16s runs %s fuzznet than this one, and %s may not get through between them: "
+		                         "update %s",
+		                         hex, a->level > own_level() ? "a newer" : "an older",
+		                         level_broke_words(a->level, broke, sizeof(broke)),
+		                         a->level > own_level() ? "this one" : "that one");
 	}
 	/* A SIBLING SILENT for hours, not one that may be off by its own word --
 	 * and once this host has been there to ask it: one started again, or
@@ -16882,6 +17015,18 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	 * however long it was left. */
 	if (running_admin && running_admin->contact_devices_from)
 		heard_heard(running_admin->contact_devices_from, 0);
+	/* THE TWO BUILDS' LEVELS, sec 2167: told to a contact's host and to a member alike, and a
+	 * contact's own kept, so of two that talk one question a day says it to both. */
+	if (level_told()) {
+		uint8_t its = 0;
+
+		n = fzn_contact_devices_level_answer(request, request_len, own_level(), &its, reply, reply_cap);
+		if (n) {
+			if (owner && running_admin && running_admin->contact_devices_from)
+				level_noted(running_admin->contact_devices_from, its);
+			return n;
+		}
+	}
 	if (!owner) {
 		n = fzn_contact_revoked_answer(request, request_len, kept_revocation_at, NULL, reply,
 		                               reply_cap);
@@ -22726,6 +22871,153 @@ static void idle_deployed_tick(void)
 		say(FZN_ENTRY_INFO, "node/hostup", "this host's deployed idle time, %s s, said to the estate", want);
 }
 
+/* THE LEVEL `host`, one of this user's, says in its setting, sec 2167; -1 where none is held. */
+#define WIRE_LEVEL_KEY "host/wire-level"
+static int level_set_by(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	uint8_t have[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+	fzn_setting_rank_t rank;
+
+	return fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, (const uint8_t *)WIRE_LEVEL_KEY,
+	                             sizeof(WIRE_LEVEL_KEY) - 1u, have, &len, &rank)
+	               ? fzn_node_level_is(have, len, NULL)
+	               : -1;
+}
+
+/* WHETHER `host` HAS SAID A LEVEL, in its setting or asked: so it reads every envelope there was
+ * when levels began, FZN_CMD_RULE among them. */
+static int says_level(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const fzn_node_level_t *l;
+
+	if (level_set_by(host) > 0)
+		return 1;
+	l = fzn_node_levels_of(&node_levels, host);
+	return l && l->known && l->level > 0u;
+}
+
+/* THIS HOST'S LEVEL SAID TO THE ESTATE, sec 2167 (`wire/level.h`): `host/wire-level`, a number,
+ * written when it changes; checked a minute. The build's own, so nothing a person sets. */
+static void wire_level_tick(void)
+{
+	static uint64_t next;
+	const uint64_t now = wall_ms();
+	char want[8];
+	size_t n;
+
+	if (now < next && next <= now + 60000u)
+		return;
+	next = now + 60000u;
+	if (!contact_id || !level_told() || level_set_by(contact_id->pubkey) == (int)own_level())
+		return;
+	n = (size_t)snprintf(want, sizeof(want), "%u", (unsigned)own_level());
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)WIRE_LEVEL_KEY,
+	                            sizeof(WIRE_LEVEL_KEY) - 1u, 1, (const uint8_t *)want, n)
+	    == FZN_NODE_SETTINGS_OK)
+		say(FZN_ENTRY_INFO, "node/version", "this fuzznet's level, %s, said to the estate", want);
+}
+
+/* ONE MORE WHOSE LEVEL IS ANOTHER, into `levels_apart`; said, and `event version`, where it was not
+ * there before or was at another: `was`, `n_was` of them. */
+static void level_apart_add(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *whose, uint8_t level, uint64_t at,
+                            const fzn_node_apart_t *was, size_t n_was)
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u], broke[FZND_LEVEL_WORDS];
+	fzn_node_apart_t *a;
+	size_t i;
+
+	if (!heap_room((void **)&levels_apart, &levels_apart_cap, n_levels_apart + 1u, sizeof(*levels_apart)))
+		return;
+	a = &levels_apart[n_levels_apart++];
+	memset(a, 0, sizeof(*a));
+	memcpy(a->host, host, FZN_PUBKEY_LEN);
+	if (whose)
+		memcpy(a->whose, whose, FZN_PUBKEY_LEN);
+	a->level = level;
+	a->at = at;
+	for (i = 0; i < n_was && memcmp(was[i].host, host, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i < n_was && was[i].level == level)
+		return;
+	hex_of(host, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_NOTE, "node/version",
+	    "%.16s, %s, runs a fuzznet of level %u%s, this one is of %u: %s may not get through between them until %s is "
+	    "updated", hex, whose ? "a contact's host" : "a device of this user's", (unsigned)level,
+	    level ? "" : ", or says none", (unsigned)own_level(), level_broke_words(level, broke, sizeof(broke)),
+	    level > own_level() ? "this one" : "that one");
+	publish("version", hex);
+}
+
+/* THE HOSTS THAT TALK, AND THAT SOME THINGS DO NOT GET THROUGH TO, sec 2167, found anew: each of
+ * this user's by its setting, else by what it answered; each contact's by what it answered. One
+ * not heard for two days is left out, as is one nothing gets through to, which `list version`
+ * has. Each minute, and within five seconds of one saying what it had not. */
+static void levels_tick(void)
+{
+	static struct {
+		fzn_node_apart_t *rows;
+		size_t cap;
+	} was;
+	static uint64_t next, soonest;
+	const uint64_t now = wall_ms();
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, whose[FZN_PUBKEY_LEN];
+	size_t n_hosts = 0, n_was, i, k;
+
+	if (now < next && next <= now + 60000u && !(levels_moved && (now >= soonest || soonest > now + 5000u)))
+		return;
+	next = now + 60000u;
+	soonest = now + 5000u;
+	if (!contact_id || !node_apply.store)
+		return;
+	/* THE LAST LIST KEPT to say what is new against; with no room for it, this one stands. */
+	if (!heap_room((void **)&was.rows, &was.cap, n_levels_apart, sizeof(*was.rows)))
+		return;
+	levels_moved = 0;
+	n_was = n_levels_apart;
+	if (n_was)
+		memcpy(was.rows, levels_apart, n_was * sizeof(*was.rows));
+	n_levels_apart = 0;
+	if (!siblings_gather(&hosts, &n_hosts))
+		n_hosts = 0;
+	for (i = 0; i < n_hosts; i++) {
+		const int set = level_set_by(hosts[i]);
+		const fzn_node_level_t *said = fzn_node_levels_of(&node_levels, hosts[i]);
+		const int level = set >= 0 ? set : said ? (int)said->level : -1;
+		uint64_t heard;
+
+		if (level < 0 || level == (int)own_level() || memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+		    || age_other(hosts[i]) || !(heard = peer_heard_ms(hosts[i])) || heard + FZN_NODE_LEVELS_KEEP_S * 1000u < now
+		    || fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL))
+			continue;
+		level_apart_add(hosts[i], NULL, (uint8_t)level, heard / 1000u, was.rows, n_was);
+	}
+	for (i = 0; running_admin && i < node_levels.used; i++) {
+		const fzn_node_level_t *l = &node_levels.rows[i];
+
+		if (!l->known || l->level == own_level() || l->at + FZN_NODE_LEVELS_KEEP_S < now / 1000u || age_other(l->host))
+			continue;
+		for (k = 0; k < n_hosts && memcmp(hosts[k], l->host, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k < n_hosts || !fzn_node_admin_contact_of(running_admin, l->host, whose))
+			continue;
+		level_apart_add(l->host, whose, l->level, l->at, was.rows, n_was);
+	}
+	for (i = 0; i < n_was; i++) {
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+		for (k = 0; k < n_levels_apart && memcmp(levels_apart[k].host, was.rows[i].host, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k < n_levels_apart)
+			continue;
+		hex_of(was.rows[i].host, FZN_PUBKEY_LEN, hex);
+		say(FZN_ENTRY_INFO, "node/version",
+		    "%.16s, which ran a fuzznet of level %u, is of this one's now, or is heard no more", hex,
+		    (unsigned)was.rows[i].level);
+		publish("version", hex);
+	}
+}
+
 /* A HOST LET IN HERE: named as this machine's, and a root where this one is.
  * Neither failing undoes the joining: it is a member, and the log says what
  * it was not made. */
@@ -25585,7 +25877,7 @@ struct devices_talk {
 	fzn_node_talk_t talk;
 	struct meter m;
 	uint8_t request[FZN_CONTACT_DEVICES_QUERY_IN_MAX]; /* the longest of the three it asks */
-	int revoked, rows;
+	int revoked, rows, level;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_rows_querying_t wq;
 	fzn_contact_devices_querying_t q;
@@ -25655,6 +25947,11 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	int done = 0, ok;
 
 	meter_answer(&dt->m, reply, reply_len);
+	if (dt->level) {
+		if (reply)
+			level_answered(dt->m.pt->pairing.node, reply, reply_len);
+		return 0;
+	}
 	if (dt->rows) {
 		/* THE SAME FOR THE ROWS: a member older than sec 782 moves on. */
 		if (reply && fzn_contact_rows_query_step(&dt->wq, reply, reply_len, request, cap,
@@ -25693,8 +25990,15 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	}
 	ok = fzn_contact_devices_query_step(&dt->q, reply, reply_len, request, cap, request_len,
 	                                    &done);
-	if (!ok || done)
+	if (!ok)
 		return 0;
+	if (done) {
+		/* ONE THAT HAS SET NO LEVEL, sec 2167, is asked it: its setting may only not have come
+		 * yet, and a build from before levels refuses the question. */
+		if (level_set_by(dt->m.pt->pairing.node) >= 0 || !level_ask(dt->m.pt->pairing.node, request, cap, request_len))
+			return 0;
+		dt->level = 1;
+	}
 	meter_asked(&dt->m, *request_len);
 	return 1;
 }
@@ -25762,7 +26066,8 @@ enum {
 	CONTACT_TWIN = 10,
 	CONTACT_TWIN_TELL = 11,
 	CONTACT_GROUP_LINES = 12,
-	CONTACT_DISOWN = 13
+	CONTACT_DISOWN = 13,
+	CONTACT_LEVEL = 14
 };
 
 /* HOW MANY LINES A TALK LOOKS AT, AND TELLS, at most, sec 2043: a conversation deeper than
@@ -26435,6 +26740,20 @@ static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, s
 	return 1;
 }
 
+/* THE TALK'S LAST QUESTION, sec 2167: which level the host asked is of, where it is due, once a
+ * start and a day. Last, and with `ok` set, so a host that will not answer it has done all the
+ * rest. None of one taken on its card's word, which is told nothing of this user's hosts. */
+static int contact_level_next(struct contact_talk *ct, uint8_t *request, size_t cap, size_t *request_len)
+{
+	const struct pull_target *pt = ct->hosts[ct->at];
+
+	ct->phase = CONTACT_LEVEL;
+	if (worded_target(pt) || !level_ask(pt->pairing.node, request, cap, request_len))
+		return 0;
+	meter_asked(&ct->m, *request_len);
+	return 1;
+}
+
 static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                              size_t cap, size_t *request_len)
 {
@@ -26446,6 +26765,10 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	meter_answer(&ct->m, reply, reply_len);
 	if (!reply)
 		return 0;
+	if (ct->phase == CONTACT_LEVEL) {
+		level_answered(ct->hosts[ct->at]->pairing.node, reply, reply_len);
+		return 0;
+	}
 	if (contact_twin_step(ct, reply, reply_len)) {
 		/* WHERE THIS DEVICE'S OWN LINE IS, sec 2064: answered above. */
 	} else if (ct->phase == CONTACT_TELL) {
@@ -26596,7 +26919,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		ct->phase = CONTACT_ROUTING;
 		if (routing_quiet_of(ct->contact, ct->now)) {
 			ct->ok = 1;
-			return 0;
+			return contact_level_next(ct, request, cap, request_len);
 		}
 	} else {
 		/* A REFUSAL, held off on: answered all the same. Anything but the
@@ -26612,7 +26935,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 			                   ct->now);
 		}
 		ct->ok = 1;
-		return 0;
+		return contact_level_next(ct, request, cap, request_len);
 	}
 	if (!contact_next(ct, request, cap, request_len))
 		return 0;
@@ -26962,6 +27285,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 
 		dt->revoked = 1;
 		dt->rows = 0;
+		dt->level = 0;
 		if (silent_peer(&pulls[i]) || !peer_in_estate(&pulls[i])
 		    || !fzn_contact_revoked_query_begin(&dt->rq, take_member_revoked, NULL, dt->request,
 		                                        sizeof(dt->request), &len))
@@ -43805,7 +44129,7 @@ static int moved_more_op(const uint8_t *msg, size_t len)
 		return msg[1] == FZN_SETTINGS_LOCAL_OP_FORK_SETTLE || msg[1] == FZN_SETTINGS_LOCAL_OP_SYNC_LOAD
 		       || msg[1] == FZN_SETTINGS_LOCAL_OP_BACKUP_WHEN || msg[1] == FZN_SETTINGS_LOCAL_OP_BACKUP_NOT_KEPT;
 	case FZN_CMD_REACH:
-		return msg[1] == FZN_REACH_LOCAL_OP_VERSIONS;
+		return msg[1] == FZN_REACH_LOCAL_OP_VERSIONS || msg[1] == FZN_REACH_LOCAL_OP_PARTIALS;
 	case FZN_CMD_STICKERS:
 		return msg[1] == FZN_STICKERS_LOCAL_OP_PACK_ID;
 	case FZN_CMD_CONTACTS:
@@ -43947,6 +44271,59 @@ static int moved_versions(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		if (!local_put(&fd, out, k))
 			return 0;
 		for (p = end; *p == ' '; p++)
+			;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
+/* `list version part FROM`, sec 2167: its page as a row, each host as a row, then ok. A
+ * row's KEY,LEVEL,AT,WHOSE. */
+static int moved_partials(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
+                          size_t reply_cap)
+{
+	uint8_t row[96], out[112], key[FZN_PUBKEY_LEN], whose[FZN_PUBKEY_LEN];
+	uint32_t row_len = 0, k = 0;
+	unsigned long mine = 0, total = 0, start = 0;
+	const char *d = NULL, *p;
+	situ_view_t b;
+	size_t r;
+	int used = 0;
+
+	if (fzn_reach_local_message_body_partials_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "list version part FROM"), 0;
+	r = moved_ask(origin, FZN_VERB_LIST, arg,
+	              (size_t)snprintf(arg, arg_cap, "version part %lu", (unsigned long)fzn_reach_local_versions_ask_from_get(b)),
+	              reply, reply_cap);
+	if (!moved_ok(fd, reply, r, &d))
+		return 0;
+	if (sscanf(d, "%lu %lu %lu%n", &mine, &total, &start, &used) != 3 || mine > 255u
+	    || fzn_reach_local_partial_page_build(row, sizeof(row), (uint8_t)mine, (uint32_t)total, (uint32_t)start,
+	                                          &row_len)
+	               != SITU_OK
+	    || fzn_reach_local_message_build_partial_page(out, sizeof(out), (uint8_t)FZN_CMD_REACH, row, row_len, &k)
+	               != SITU_OK
+	    || !local_put(&fd, out, k))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the levels did not read"), 0;
+	for (p = d + used; *p == ' '; p++)
+		;
+	while (*p) {
+		char hexkey[2u * FZN_PUBKEY_LEN + 1u], hexwhose[2u * FZN_PUBKEY_LEN + 1u];
+		unsigned its = 0;
+		unsigned long long at = 0;
+
+		used = 0;
+		memset(whose, 0, sizeof(whose));
+		if (sscanf(p, "%64[0-9a-f],%u,%llu,%64[0-9a-f-]%n", hexkey, &its, &at, hexwhose, &used) != 4 || its > 255u
+		    || !hex_bytes(hexkey, key, sizeof(key))
+		    || (strcmp(hexwhose, "-") != 0 && !hex_bytes(hexwhose, whose, sizeof(whose)))
+		    || fzn_reach_local_partial_row_build(row, sizeof(row), key, (uint8_t)its, (uint64_t)at, whose, &row_len)
+		               != SITU_OK
+		    || fzn_reach_local_message_build_partial_row(out, sizeof(out), (uint8_t)FZN_CMD_REACH, row, row_len, &k)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "a host's level did not read"), 0;
+		if (!local_put(&fd, out, k))
+			return 0;
+		for (p += used; *p == ' '; p++)
 			;
 	}
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
@@ -44179,6 +44556,8 @@ static int local_moved_more(int fd, fzn_origin_t origin, const uint8_t *msg, siz
 		if (fzn_reach_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 		    || fzn_reach_local_message_validate(v) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a reach request"), 0;
+		if (msg[1] == FZN_REACH_LOCAL_OP_PARTIALS)
+			return moved_partials(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 		return moved_versions(fd, origin, v, arg, sizeof(arg), reply, sizeof(reply));
 	case FZN_CMD_STICKERS:
 		if (fzn_stickers_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
@@ -67390,6 +67769,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("machine_tick", machine_tick());
 			LOOP_TIMED("acts_as_tick", acts_as_tick());
 			LOOP_TIMED("idle_deployed_tick", idle_deployed_tick());
+			LOOP_TIMED("wire_level_tick", wire_level_tick());
+			LOOP_TIMED("levels_tick", levels_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */

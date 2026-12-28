@@ -369,6 +369,64 @@ situ_err_t fzn_reach_local_version_row_validate(situ_view_t view)
 	return fzn_reach_local_version_row_check(view, NULL);
 }
 
+situ_err_t fzn_reach_local_partial_page_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_reach_local_partial_page_validate(situ_view_t view)
+{
+	return fzn_reach_local_partial_page_check(view, NULL);
+}
+
+situ_err_t fzn_reach_local_partial_row_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_reach_local_partial_row_validate(situ_view_t view)
+{
+	return fzn_reach_local_partial_row_check(view, NULL);
+}
+
 situ_err_t fzn_reach_local_message_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -401,12 +459,12 @@ situ_err_t fzn_reach_local_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 2u) < ((fzn_reach_local_message_op_get(view) == 128u ? 0u : (fzn_reach_local_message_op_get(view) == 129u ? 8u : (fzn_reach_local_message_op_get(view) == 130u ? (fzn_reach_local_message_body_leg_row_extent(view)) : (fzn_reach_local_message_op_get(view) == 131u ? 4u : (fzn_reach_local_message_op_get(view) == 132u ? 9u : (fzn_reach_local_message_op_get(view) == 133u ? 41u : 0u)))))))) {
+	if (situ_remaining_u32(view.limit, 2u) < ((fzn_reach_local_message_op_get(view) == 128u ? 0u : (fzn_reach_local_message_op_get(view) == 129u ? 8u : (fzn_reach_local_message_op_get(view) == 130u ? (fzn_reach_local_message_body_leg_row_extent(view)) : (fzn_reach_local_message_op_get(view) == 131u ? 4u : (fzn_reach_local_message_op_get(view) == 132u ? 9u : (fzn_reach_local_message_op_get(view) == 133u ? 41u : (fzn_reach_local_message_op_get(view) == 134u ? 4u : (fzn_reach_local_message_op_get(view) == 135u ? 9u : (fzn_reach_local_message_op_get(view) == 136u ? 73u : 0u))))))))))) {
 		*which = FZN_REACH_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for op.legs, op.legs_summary, op.leg_row, op.versions, op.version_page, op.version_row, and `default: error` for the rest. */
-	if (fzn_reach_local_message_op_get(view) != 128u && fzn_reach_local_message_op_get(view) != 129u && fzn_reach_local_message_op_get(view) != 130u && fzn_reach_local_message_op_get(view) != 131u && fzn_reach_local_message_op_get(view) != 132u && fzn_reach_local_message_op_get(view) != 133u) {
+	/* message.body: an arm for op.legs, op.legs_summary, op.leg_row, op.versions, op.version_page, op.version_row, op.partials, op.partial_page, op.partial_row, and `default: error` for the rest. */
+	if (fzn_reach_local_message_op_get(view) != 128u && fzn_reach_local_message_op_get(view) != 129u && fzn_reach_local_message_op_get(view) != 130u && fzn_reach_local_message_op_get(view) != 131u && fzn_reach_local_message_op_get(view) != 132u && fzn_reach_local_message_op_get(view) != 133u && fzn_reach_local_message_op_get(view) != 134u && fzn_reach_local_message_op_get(view) != 135u && fzn_reach_local_message_op_get(view) != 136u) {
 		*which = FZN_REACH_LOCAL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -518,6 +576,63 @@ situ_err_t fzn_reach_local_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_REACH_LOCAL_MESSAGE_BODY_VERSION_ROW_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.partials: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_reach_local_message_op_get(view) != 134u) ? fzn_reach_local_message_body_partials_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_reach_local_versions_ask_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_REACH_LOCAL_MESSAGE_BODY_PARTIALS_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.partial_page: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_reach_local_message_op_get(view) != 135u) ? fzn_reach_local_message_body_partial_page_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_reach_local_partial_page_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_REACH_LOCAL_MESSAGE_BODY_PARTIAL_PAGE_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.partial_row: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_reach_local_message_op_get(view) != 136u) ? fzn_reach_local_message_body_partial_row_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_reach_local_partial_row_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_REACH_LOCAL_MESSAGE_BODY_PARTIAL_ROW_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

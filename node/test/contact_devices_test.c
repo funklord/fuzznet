@@ -6,6 +6,7 @@
 #include "../contact_devices.h"
 #include "../../record/record.h"
 #include "../../state/setting.h"
+#include "../../wire/status.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2158,6 +2159,37 @@ static void test_group_lines_and_disowns(void)
 	      "an alarm table emptied reads back with what it had");
 }
 
+/* THE TWO BUILDS' LEVELS, sec 2167: asked and answered; and a refusal is a build of before. */
+static void test_the_level_messages(void)
+{
+	uint8_t ask[8], reply[64], its = 9u;
+	size_t len = 0, n;
+
+	CHECK(fzn_contact_devices_level_ask(2u, ask, sizeof(ask), &len) && len == FZN_CONTACT_DEVICES_LEVEL_LEN && ask[2] == 2u
+	              && !fzn_contact_devices_level_ask(2u, ask, 2u, &len),
+	      "a level's question does not say the asker's");
+	n = fzn_contact_devices_level_answer(ask, len, 5u, &its, reply, sizeof(reply));
+	CHECK(n == FZN_CONTACT_DEVICES_LEVEL_LEN && its == 2u && fzn_contact_devices_level_reply(reply, n) == 5,
+	      "a level's question does not tell each the other's");
+	its = 9u;
+	CHECK(!fzn_contact_devices_level_answer(reply, n, 5u, &its, ask, sizeof(ask)) && its == 9u,
+	      "an answer was answered, as two hosts would for ever");
+	(void)fzn_contact_devices_level_ask(2u, ask, sizeof(ask), &len);
+	ask[1] = (uint8_t)FZN_CONTACT_DEVICES_TAKEN;
+	CHECK(!fzn_contact_devices_level_answer(ask, len, 5u, &its, reply, sizeof(reply))
+	              && !fzn_contact_devices_level_answer(ask, len - 1u, 5u, &its, reply, sizeof(reply)),
+	      "another message was answered as a level's question");
+	n = fzn_status_write(reply, sizeof(reply), FZN_STATUS_DENIED, "a contact may only fetch what is shared with it");
+	CHECK(fzn_contact_devices_level_reply(reply, n) == 0, "a contact's host that refuses the question is not of level 0");
+	n = fzn_status_write(reply, sizeof(reply), FZN_STATUS_UNSUPPORTED, NULL);
+	CHECK(fzn_contact_devices_level_reply(reply, n) == 0, "a sibling that knows no such question is not of level 0");
+	n = fzn_status_write(reply, sizeof(reply), FZN_STATUS_BUSY, NULL);
+	CHECK(fzn_contact_devices_level_reply(reply, n) == -1, "a busy host was taken as an old one");
+	n = fzn_status_write(reply, sizeof(reply), FZN_STATUS_SHEDDING, NULL);
+	CHECK(fzn_contact_devices_level_reply(reply, n) == -1, "a host that sheds the question was taken as an old one");
+	CHECK(fzn_contact_devices_level_reply(NULL, 0u) == -1, "no answer was taken as an old host's");
+}
+
 int main(void)
 {
 	test_news();
@@ -2192,6 +2224,7 @@ int main(void)
 	test_heard_and_told();
 	test_lines_told_back();
 	test_group_lines_and_disowns();
+	test_the_level_messages();
 	if (failures) {
 		fprintf(stderr, "node contact_devices_test: %d of %d checks failed\n", failures, checks);
 		return 1;

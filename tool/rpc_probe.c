@@ -797,10 +797,11 @@ int main(int argc, char **argv)
 	 * whole and let go. */
 	{
 		static fzn_rpc_version_row_t versions[4];
+		static fzn_rpc_level_row_t levels[4];
 		static fzn_rpc_sync_load_t binary_load;
 		static char typed[700], back[700];
 		static const char *const bins[] = { "fzn_rpc_sync_load", "fzn_rpc_backup_when", "fzn_rpc_version_list",
-			                            "fzn_rpc_contacts_checked", "fzn_rpc_draft_set", "fzn_rpc_draft_get",
+			                            "fzn_rpc_level_list", "fzn_rpc_contacts_checked", "fzn_rpc_draft_set", "fzn_rpc_draft_get",
 			                            "fzn_rpc_draft_set none", "fzn_rpc_backup_not_kept" };
 		uint64_t when = 1;
 		unsigned speaks = 0;
@@ -820,6 +821,7 @@ int main(int argc, char **argv)
 		BIN(fzn_rpc_sync_load, &binary_load);
 		BIN(fzn_rpc_backup_when, &when);
 		BIN(fzn_rpc_version_list, &speaks, versions, 4, &count);
+		BIN(fzn_rpc_level_list, &speaks, levels, 4, &count);
 		BIN(fzn_rpc_contacts_checked, checked_none, NULL);
 		BIN(fzn_rpc_draft_set, "probe/draft", 11, typed, sizeof typed);
 		BIN(fzn_rpc_draft_get, "probe/draft", 11, back, sizeof back, &got);

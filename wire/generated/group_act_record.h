@@ -3979,6 +3979,268 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_devices_list_in_valida
 }
 
 
+/* ---- struct fzn_contact_devices_level_ask ---- */
+
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_FIXED 3u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_MIN   3u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_MAX   3u
+
+/* INVALIDATION: nothing invalidates a fzn_contact_devices_level_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_FIXED, out);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_VERSION_VALUE_MIN 11u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_level_ask.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_contact_devices_level_ask_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_contact_devices_level_ask_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_group_act_record_fzn_contact_devices_level_ask_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_TYPE_VALUE_MIN 84u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_TYPE_VALUE_MAX 84u
+
+/** fzn_contact_devices_level_ask.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_contact_devices_level_ask_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_contact_devices_level_ask_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_group_act_record_fzn_contact_devices_level_ask_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_level_ask.level : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_contact_devices_level_ask_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_contact_devices_level_ask_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_group_act_record_fzn_contact_devices_level_ask_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `fzn_contact_devices_level_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_FIXED;
+	return have >= FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** `fzn_contact_devices_level_ask` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_VERSION_CHECK 0u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_TYPE_CHECK 1u
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_ask_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_level_ask.version [must_eq = 11] */
+	if (fzn_group_act_record_fzn_contact_devices_level_ask_version_get(view) != 11) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_level_ask.type [must_eq = 84] */
+	if (fzn_group_act_record_fzn_contact_devices_level_ask_type_get(view) != 84) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_ASK_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_ask_validate(situ_view_t view)
+{
+	return fzn_group_act_record_fzn_contact_devices_level_ask_check(view, NULL);
+}
+
+
+/* ---- struct fzn_contact_devices_level ---- */
+
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_FIXED 3u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_MIN   3u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_MAX   3u
+
+/* INVALIDATION: nothing invalidates a fzn_contact_devices_level view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_FIXED, out);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_VERSION_VALUE_MIN 11u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_level.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_contact_devices_level_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_contact_devices_level_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_group_act_record_fzn_contact_devices_level_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_TYPE_VALUE_MIN 85u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_TYPE_VALUE_MAX 85u
+
+/** fzn_contact_devices_level.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_contact_devices_level_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_contact_devices_level_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_group_act_record_fzn_contact_devices_level_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_level.level : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_contact_devices_level_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_contact_devices_level_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_group_act_record_fzn_contact_devices_level_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `fzn_contact_devices_level` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_FIXED;
+	return have >= FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** `fzn_contact_devices_level` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_VERSION_CHECK 0u
+#define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_TYPE_CHECK 1u
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_level.version [must_eq = 11] */
+	if (fzn_group_act_record_fzn_contact_devices_level_version_get(view) != 11) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_level.type [must_eq = 85] */
+	if (fzn_group_act_record_fzn_contact_devices_level_type_get(view) != 85) {
+		*which = FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_LEVEL_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_level_validate(situ_view_t view)
+{
+	return fzn_group_act_record_fzn_contact_devices_level_check(view, NULL);
+}
+
+
 /* ---- struct fzn_contact_devices_revoked ---- */
 
 #define FZN_GROUP_ACT_RECORD_FZN_CONTACT_DEVICES_REVOKED_SIZE_FIXED 6u

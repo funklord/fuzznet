@@ -177,3 +177,140 @@ size_t fzn_node_ages_local(fzn_node_ages_t *a, fzn_origin_t origin, const fzn_re
 	}
 	return out + (size_t)snprintf(reply + out, cap - out, "\n");
 }
+
+/* ---- builds that talk and still miss something of each other, sec 2167 ---- */
+
+static fzn_node_level_t *level_row(const fzn_node_levels_t *l, const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; l && host && i < l->used; i++)
+		if (!memcmp(l->rows[i].host, host, FZN_PUBKEY_LEN))
+			return &l->rows[i];
+	return NULL;
+}
+
+const fzn_node_level_t *fzn_node_levels_of(const fzn_node_levels_t *l, const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const fzn_node_level_t *r = level_row(l, host);
+
+	return r && r->known ? r : NULL;
+}
+
+int fzn_node_levels_due(const fzn_node_levels_t *l, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
+{
+	const fzn_node_level_t *r = level_row(l, host);
+
+	/* A CLOCK PUT BACK past the asking makes it due, not due never. */
+	return l && host
+	       && (!r || now < r->asked || now - r->asked >= (r->known ? FZN_NODE_LEVELS_ASK_S : FZN_NODE_LEVELS_AGAIN_S));
+}
+
+/* `host`'s row, a new one where it has none; NULL with no room. */
+static fzn_node_level_t *level_row_made(fzn_node_levels_t *l, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
+{
+	fzn_node_level_t *r;
+	size_t i = 0;
+
+	while (i < l->used) {
+		if (now > l->rows[i].asked && now - l->rows[i].asked > FZN_NODE_LEVELS_KEEP_S
+		    && memcmp(l->rows[i].host, host, FZN_PUBKEY_LEN) != 0)
+			l->rows[i] = l->rows[--l->used];
+		else
+			i++;
+	}
+	if ((r = level_row(l, host)) != NULL)
+		return r;
+	if (l->used >= l->cap)
+		return NULL;
+	r = &l->rows[l->used++];
+	memset(r, 0, sizeof(*r));
+	memcpy(r->host, host, FZN_PUBKEY_LEN);
+	return r;
+}
+
+int fzn_node_levels_asked(fzn_node_levels_t *l, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
+{
+	fzn_node_level_t *r = l && host ? level_row_made(l, host, now) : NULL;
+
+	if (!r)
+		return 0;
+	r->asked = now;
+	return 1;
+}
+
+fzn_node_ages_err_t fzn_node_levels_note(fzn_node_levels_t *l, const uint8_t host[FZN_PUBKEY_LEN], uint8_t level,
+                                         uint64_t now)
+{
+	fzn_node_level_t *r;
+	int same;
+
+	if (!l || !host)
+		return FZN_NODE_AGES_MALFORMED;
+	if (!(r = level_row_made(l, host, now)))
+		return FZN_NODE_AGES_ROOM;
+	same = r->known && r->level == level;
+	r->level = level;
+	r->known = 1u;
+	r->at = r->asked = now;
+	return same ? FZN_NODE_AGES_OK : FZN_NODE_AGES_NEW;
+}
+
+int fzn_node_level_is(const uint8_t *setting, size_t len, const fzn_node_level_t *row)
+{
+	size_t v = 0;
+
+	if (setting && from_of(setting, len, &v) && v <= 255u)
+		return (int)v;
+	return row && row->known ? (int)row->level : -1;
+}
+
+static const char PART[] = "version part";
+#define PART_LEN (sizeof(PART) - 1u)
+
+int fzn_node_levels_asks(const fzn_request_t *request)
+{
+	return request && request->arg && request->parsed == FZN_VERB_LIST && request->arg_len >= PART_LEN
+	       && memcmp(request->arg, PART, PART_LEN) == 0
+	       && (request->arg_len == PART_LEN || request->arg[PART_LEN] == ' ');
+}
+
+size_t fzn_node_levels_local(const fzn_node_apart_t *rows, size_t n, uint8_t mine, fzn_origin_t origin,
+                             const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const uint8_t none[FZN_PUBKEY_LEN];
+	size_t from = 0, i, k, out;
+
+	if (!reply || cap < 2u || !fzn_node_levels_asks(request))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return REPLY("denied what other hosts speak is this node's own user's\n");
+	if (request->arg_len > PART_LEN && !from_of(request->arg + PART_LEN + 1u, request->arg_len - PART_LEN - 1u, &from))
+		return REPLY("malformed list version part [FROM]\n");
+	if (!rows)
+		n = 0;
+	if (from > n)
+		from = n;
+	out = (size_t)snprintf(reply, cap, "ok %u %zu %zu", (unsigned)mine, n, from);
+	for (i = from; i < n; i++) {
+		char row[4u * FZN_PUBKEY_LEN + 40u];
+		size_t at = 2u * FZN_PUBKEY_LEN;
+		int m;
+
+		for (k = 0; k < FZN_PUBKEY_LEN; k++)
+			fzn_hex_byte(rows[i].host[k], row + 2u * k);
+		m = snprintf(row + at, sizeof(row) - at, ",%u,%llu,-", (unsigned)rows[i].level, (unsigned long long)rows[i].at);
+		if (m < 0)
+			break;
+		at += (size_t)m;
+		if (memcmp(rows[i].whose, none, FZN_PUBKEY_LEN) != 0) {
+			for (at--, k = 0; k < FZN_PUBKEY_LEN; k++, at += 2u)
+				fzn_hex_byte(rows[i].whose[k], row + at);
+			row[at] = '\0';
+		}
+		if (out + 1u + at + 1u >= cap)
+			break;
+		out += (size_t)snprintf(reply + out, cap - out, " %s", row);
+	}
+	return out + (size_t)snprintf(reply + out, cap - out, "\n");
+}

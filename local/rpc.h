@@ -2354,6 +2354,21 @@ typedef struct fzn_rpc_version_row {
 } fzn_rpc_version_row_t;
 int fzn_rpc_version_list(fzn_rpc_t *c, unsigned *speaks, fzn_rpc_version_row_t *rows, size_t cap,
                          size_t *count);
+/*
+ * Hosts that this node talks with, and that some things do not get through to
+ * (sec 2167's `list version part`): `*level` this node's own FZN_WIRE_LEVEL
+ * (`wire/level.h`), and a row a host at another, 0 for one from before hosts said
+ * it. `fzn_wire_level_between` says what is broken between two levels. `whose` is
+ * the root of the contact whose host it is, all zero for a device of this user's
+ * own. Rows and `*count` as above; a node from before sec 2167 refuses it.
+ */
+typedef struct fzn_rpc_level_row {
+	uint8_t key[32];
+	uint8_t whose[32];
+	unsigned level;
+	uint64_t at;
+} fzn_rpc_level_row_t;
+int fzn_rpc_level_list(fzn_rpc_t *c, unsigned *level, fzn_rpc_level_row_t *rows, size_t cap, size_t *count);
 void fzn_rpc_clock_list_release(fzn_rpc_clock_list_t *l);
 
 /*

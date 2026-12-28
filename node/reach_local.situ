@@ -19,6 +19,9 @@ enum op : u8 {
 	versions     = 131, // hosts too old or too new to talk to, as `list version FROM` (sec 1759)
 	version_page = 132, // an answer: the page's place, and what this host speaks
 	version_row  = 133, // an answer: one host
+	partials     = 134, // hosts that some things do not get through to, as `list version part FROM` (sec 2167)
+	partial_page = 135, // an answer: the page's place, and this host's level
+	partial_row  = 136, // an answer: one host
 	default      = error,
 }
 
@@ -91,6 +94,24 @@ struct version_row {
 	u64  at;
 }
 
+// LEVEL this host's own (FZN_WIRE_LEVEL, wire/level.h); TOTAL the hosts
+// listed; FROM where this page starts. Asked with a `versions_ask`.
+struct partial_page {
+	u8   level;
+	u32  total;
+	u32  from;
+}
+
+// KEY the host's; LEVEL its own, 0 for one that says none; AT when it was
+// last heard, seconds; WHOSE the root of the contact whose host it is, all
+// zero for a device of this user's own.
+struct partial_row {
+	u8   key[32];
+	u8   level;
+	u64  at;
+	u8   whose[32];
+}
+
 struct message {
 	u8   cmd [must_eq = 12];
 	op   op;
@@ -102,6 +123,9 @@ struct message {
 		case op.versions:     versions_ask versions;
 		case op.version_page: version_page version_page;
 		case op.version_row:  version_row  version_row;
+		case op.partials:     versions_ask partials;
+		case op.partial_page: partial_page partial_page;
+		case op.partial_row:  partial_row  partial_row;
 		default: error;
 	}
 }

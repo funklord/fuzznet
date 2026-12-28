@@ -30,6 +30,9 @@ typedef enum fzn_reach_local_op {
 	FZN_REACH_LOCAL_OP_VERSIONS = 131,
 	FZN_REACH_LOCAL_OP_VERSION_PAGE = 132,
 	FZN_REACH_LOCAL_OP_VERSION_ROW = 133,
+	FZN_REACH_LOCAL_OP_PARTIALS = 134,
+	FZN_REACH_LOCAL_OP_PARTIAL_PAGE = 135,
+	FZN_REACH_LOCAL_OP_PARTIAL_ROW = 136,
 } fzn_reach_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -43,6 +46,9 @@ static inline int fzn_reach_local_op_is_known(fzn_reach_local_op_t value)
 	case FZN_REACH_LOCAL_OP_VERSIONS:
 	case FZN_REACH_LOCAL_OP_VERSION_PAGE:
 	case FZN_REACH_LOCAL_OP_VERSION_ROW:
+	case FZN_REACH_LOCAL_OP_PARTIALS:
+	case FZN_REACH_LOCAL_OP_PARTIAL_PAGE:
+	case FZN_REACH_LOCAL_OP_PARTIAL_ROW:
 		return 1;
 	default:
 		return 0;
@@ -1237,6 +1243,184 @@ situ_err_t fzn_reach_local_version_row_validate(situ_view_t view);
  */
 situ_err_t fzn_reach_local_version_row_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct partial_page ---- */
+
+#define FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_FIXED 9u
+#define FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_MIN   9u
+#define FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_MAX   9u
+
+/* INVALIDATION: nothing invalidates a partial_page view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reach_local_partial_page_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_FIXED, out);
+}
+
+/** partial_page.level : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reach_local_partial_page_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_reach_local_partial_page_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_reach_local_partial_page_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+/** partial_page.total : u32  at AbsoluteStatic(0x01)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_reach_local_partial_page_total_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 1u));
+}
+static inline void fzn_reach_local_partial_page_total_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 1u, (uint32_t)value);
+}
+
+/** partial_page.from : u32  at AbsoluteStatic(0x05)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_reach_local_partial_page_from_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 5u));
+}
+static inline void fzn_reach_local_partial_page_from_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 5u, (uint32_t)value);
+}
+
+/** How many bytes a whole `partial_page` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reach_local_partial_page_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_FIXED;
+	return have >= FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reach_local_partial_page_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reach_local_partial_page_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct partial_row ---- */
+
+#define FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_FIXED 73u
+#define FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_MIN   73u
+#define FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_MAX   73u
+
+/* INVALIDATION: nothing invalidates a partial_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reach_local_partial_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_FIXED, out);
+}
+
+/** partial_row.key : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_REACH_LOCAL_PARTIAL_ROW_KEY_COUNT 32u
+static inline uint8_t *fzn_reach_local_partial_row_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** partial_row.level : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reach_local_partial_row_level_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[32u]);
+}
+static inline uint8_t *fzn_reach_local_partial_row_level_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 32u);
+}
+static inline void fzn_reach_local_partial_row_level_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[32u] = (uint8_t)value;
+}
+
+/** partial_row.at : u64  at AbsoluteStatic(0x21)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_reach_local_partial_row_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 33u));
+}
+static inline void fzn_reach_local_partial_row_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 33u, (uint64_t)value);
+}
+
+/** partial_row.whose : u8  at AbsoluteStatic(0x29)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_REACH_LOCAL_PARTIAL_ROW_WHOSE_COUNT 32u
+static inline uint8_t *fzn_reach_local_partial_row_whose_ptr(situ_view_t view)
+{
+	return situ_base(view) + 41u;
+}
+
+/** How many bytes a whole `partial_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reach_local_partial_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_FIXED;
+	return have >= FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reach_local_partial_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reach_local_partial_row_check(situ_view_t view, uint32_t *which);
+
 /* ---- struct message ---- */
 
 #define FZN_REACH_LOCAL_MESSAGE_SIZE_MIN   2u
@@ -1300,7 +1484,7 @@ static inline fzn_reach_local_op_t fzn_reach_local_message_op_get(situ_view_t vi
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 248) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `legs`, `legs_summary`, `leg_row`, `versions`, `version_page`, `version_row` is
+/** `body` is a variant: exactly one of `legs`, `legs_summary`, `leg_row`, `versions`, `version_page`, `version_row`, `partials`, `partial_page`, `partial_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -1423,6 +1607,51 @@ static inline situ_err_t fzn_reach_local_message_body_version_row_view(situ_view
 	return situ_view_sub(view, 2u, FZN_REACH_LOCAL_VERSION_ROW_SIZE_FIXED, out);
 }
 
+/** message.body.partials, present when the discriminant selects `op.partials`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_reach_local_message_body_partials_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_reach_local_message_op_get(view) != 134u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_REACH_LOCAL_VERSIONS_ASK_SIZE_FIXED, out);
+}
+
+/** message.body.partial_page, present when the discriminant selects `op.partial_page`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_reach_local_message_body_partial_page_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_reach_local_message_op_get(view) != 135u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_REACH_LOCAL_PARTIAL_PAGE_SIZE_FIXED, out);
+}
+
+/** message.body.partial_row, present when the discriminant selects `op.partial_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_reach_local_message_body_partial_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_reach_local_message_op_get(view) != 136u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_REACH_LOCAL_PARTIAL_ROW_SIZE_FIXED, out);
+}
+
 /** How many bytes a whole `message` needs, given `have` of them.
  *
  * SITU_OK            a complete one is present; *need is its length
@@ -1502,6 +1731,27 @@ static inline situ_err_t fzn_reach_local_message_required(const uint8_t *data, u
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_reach_local_message_op_get(view) == 134u) {
+			e = fzn_reach_local_versions_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_reach_local_message_op_get(view) == 135u) {
+			e = fzn_reach_local_partial_page_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_reach_local_message_op_get(view) == 136u) {
+			e = fzn_reach_local_partial_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		}
 		(void)e;
 		at = situ_need_u32(at, part);
@@ -1545,6 +1795,9 @@ situ_err_t fzn_reach_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_REACH_LOCAL_MESSAGE_BODY_VERSIONS_CHECK 6u
 #define FZN_REACH_LOCAL_MESSAGE_BODY_VERSION_PAGE_CHECK 7u
 #define FZN_REACH_LOCAL_MESSAGE_BODY_VERSION_ROW_CHECK 8u
+#define FZN_REACH_LOCAL_MESSAGE_BODY_PARTIALS_CHECK 9u
+#define FZN_REACH_LOCAL_MESSAGE_BODY_PARTIAL_PAGE_CHECK 10u
+#define FZN_REACH_LOCAL_MESSAGE_BODY_PARTIAL_ROW_CHECK 11u
 
 #ifdef __cplusplus
 }

@@ -485,7 +485,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              chunk/reassembly.h \
              chunk/split.h chunk/erasure.h \
              tree/tree.h \
-             wire/seal.h wire/session_frame.h wire/relay.h wire/status.h wire/cmd.h wire/bytes.h wire/json_walk.h wire/drawable.h session/aead.h \
+             wire/seal.h wire/level.h wire/session_frame.h wire/relay.h wire/status.h wire/cmd.h wire/bytes.h wire/json_walk.h wire/drawable.h session/aead.h \
              session/random.h session/random_system.h session/agree.h \
              session/session.h session/box.h \
              version/version.h \
@@ -9965,6 +9965,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 540 python3 tool/live_twin.py $(BUILD_DIR)/faults/fuzznetd
 	@# AND WITH A FRIEND THE ONLY THIRD, one device restored beside the one it came from, sec 2064.
 	@TMPDIR=/dev/shm FZN_TUNE_TWIN_APART_MS=20000 FZN_TUNE_TWIN_HOLD_MS=40000 FZN_TUNE_ALARM_GRACE_MS=1 timeout 660 python3 tool/live_twin_friend.py $(BUILD_DIR)/faults/fuzznetd
+	@# WHAT TWO BUILDS MISS OF EACH OTHER, sec 2167: said while they talk, and a request made
+	@# for a rule sent to a host from before sec 2068 as it reads it.
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_wire_level.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 450 python3 tool/live_stream.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 700 python3 tool/live_group_skew.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 500 python3 tool/live_logs.py $(BUILD_DIR)/faults/fuzznetd

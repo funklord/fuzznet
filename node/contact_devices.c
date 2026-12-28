@@ -14,6 +14,7 @@
 #include "../record/record.h"
 #include "../state/setting.h"
 #include "../wire/bytes.h"
+#include "../wire/status.h"
 
 _Static_assert(FZN_RECORD_MAX_LEN <= FZN_CONTACT_ACT_MAX, "a record fits an act-log entry");
 _Static_assert(FZN_RECORD_ID_LEN == 32u && FZN_SUBJECT_LEN == 32u,
@@ -851,6 +852,61 @@ size_t fzn_contact_devices_news_answer(const uint8_t *request, size_t request_le
 	               != SITU_OK)
 		return 0;
 	return wrote;
+}
+
+int fzn_contact_devices_level_ask(uint8_t level, uint8_t *request, size_t cap, size_t *request_len)
+{
+	uint32_t wrote = 0;
+
+	if (!request || !request_len || cap < FZN_CONTACT_DEVICES_LEVEL_LEN
+	    || fzn_contact_devices_wire_fzn_contact_devices_level_ask_build(request, FZN_CONTACT_DEVICES_LEVEL_LEN,
+	                                                                    FZN_CMD_CONTACTS, FZN_CONTACT_DEVICES_LEVEL_ASK,
+	                                                                    level, &wrote)
+	               != SITU_OK)
+		return 0;
+	*request_len = wrote;
+	return 1;
+}
+
+size_t fzn_contact_devices_level_answer(const uint8_t *request, size_t request_len, uint8_t level, uint8_t *its,
+                                        uint8_t *reply, size_t reply_cap)
+{
+	uint32_t wrote = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!request || !reply || !its || request_len != FZN_CONTACT_DEVICES_LEVEL_LEN || reply_cap < FZN_CONTACT_DEVICES_LEVEL_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_contact_devices_wire_fzn_contact_devices_level_ask_view(&m, 0u, &v) != SITU_OK
+	    || fzn_contact_devices_wire_fzn_contact_devices_level_ask_validate(v) != SITU_OK)
+		return 0;
+	*its = fzn_contact_devices_wire_fzn_contact_devices_level_ask_level_get(v);
+	if (fzn_contact_devices_wire_fzn_contact_devices_level_build(reply, FZN_CONTACT_DEVICES_LEVEL_LEN, FZN_CMD_CONTACTS,
+	                                                             FZN_CONTACT_DEVICES_LEVEL, level, &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
+int fzn_contact_devices_level_reply(const uint8_t *reply, size_t reply_len)
+{
+	fzn_status_t code;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!reply || !reply_len)
+		return -1;
+	if (reply_len == FZN_CONTACT_DEVICES_LEVEL_LEN && reply[0] == FZN_CMD_CONTACTS && reply[1] == FZN_CONTACT_DEVICES_LEVEL) {
+		situ_msg_init(&m, (uint8_t *)(uintptr_t)reply, (uint32_t)reply_len);
+		if (fzn_contact_devices_wire_fzn_contact_devices_level_view(&m, 0u, &v) != SITU_OK
+		    || fzn_contact_devices_wire_fzn_contact_devices_level_validate(v) != SITU_OK)
+			return -1;
+		return fzn_contact_devices_wire_fzn_contact_devices_level_level_get(v);
+	}
+	if (fzn_status_read(reply, reply_len, &code, NULL, NULL))
+		return code == FZN_STATUS_DENIED || code == FZN_STATUS_UNSUPPORTED || code == FZN_STATUS_MALFORMED ? 0 : -1;
+	return 0;
 }
 
 int fzn_contact_devices_told(const uint8_t *record, size_t record_len, uint8_t *request, size_t cap, size_t *request_len)

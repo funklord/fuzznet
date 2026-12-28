@@ -84,6 +84,16 @@ struct fzn_contact_devices_kept_rows size=8..436568
   @0x0007   1         u8         more  max=1
   @0x0008   0..436560 fzn_contact_estate_row rows  sized-by=count
 
+struct fzn_contact_devices_level size=3
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=85
+  @0x0002   1         u8         level
+
+struct fzn_contact_devices_level_ask size=3
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=84
+  @0x0002   1         u8         level
+
 struct fzn_contact_devices_line_disown size=50
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=80

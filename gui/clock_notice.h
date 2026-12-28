@@ -59,6 +59,16 @@ QString fzn_clock_notice_signature(const fzn_rpc_clock_estate_t &estate, const f
 QString fzn_version_notice_text(unsigned speaks, const fzn_rpc_version_row_t *rows, size_t count,
                                 const QHash<QByteArray, QString> &names);
 
+/* A FUZZNET THAT TALKS WITH THIS ONE AND MISSES SOMETHING OF IT, sec 2167: what may not get
+ * through, by name, and which of the two is to be updated. `mine` is this node's own level
+ * (`../wire/level.h`). Each contact is named once however many hosts of theirs are listed, and
+ * of several the one that misses most is named and the rest counted; empty with no rows. */
+QString fzn_level_notice_text(unsigned mine, const fzn_rpc_level_row_t *rows, size_t count,
+                              const QHash<QByteArray, QString> &names);
+/* WHAT STOPPED AT `level`, in the person's language; empty for a level this build has no words
+ * for. Its test holds each of the levels to words here. */
+QString fzn_level_broke_text(unsigned level);
+
 /* A PERSON'S ONLY DEVICE NOT BACKED UP, sec 1761, or not for three months
  * (`before`): the same line says it, as nobody looks for it until too late.
  * WHERE IT IS DONE is the host's to say, sec 2016, as only it knows its
@@ -76,7 +86,7 @@ QString fzn_spare_notice_text(const QString &page = QString(), const QString &wh
 
 /* WHICH OF THEM A NOTICE SAYS, bits, as one may say several: for a host with a
  * page of its own for what to do, which had only the words to go by. */
-enum fzn_notice_about { FZN_NOTICE_CLOCK = 1, FZN_NOTICE_VERSION = 2, FZN_NOTICE_BACKUP = 4, FZN_NOTICE_SPARE = 8 };
+enum fzn_notice_about { FZN_NOTICE_CLOCK = 1, FZN_NOTICE_VERSION = 2, FZN_NOTICE_BACKUP = 4, FZN_NOTICE_SPARE = 8, FZN_NOTICE_PARTIAL = 16 };
 
 /* WHERE A NOTICE's ACT IS DONE, in the host's words (sec 2016): asked with the
  * one notice's bit, FZN_NOTICE_BACKUP or FZN_NOTICE_SPARE; empty for none. */
