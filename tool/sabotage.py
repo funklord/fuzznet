@@ -15155,6 +15155,13 @@ SABOTAGES = [
 		"live_file_loop c only: a file written out holds every other client until it is done -- sec 2171",
 	),
 	(
+		"daemon-later-answer-in-words",
+		"node/daemon.c",
+		"\tif (c->binary) {\n",
+		"\tif (0) {\n",
+		"live_rpc only: a file verb asked in binary and answered later is answered in words -- sec 2171",
+	),
+	(
 		"daemon-put-in-one-call",
 		"node/daemon.c",
 		"\t\t\t\t\tfiles.put_later = put_later;\n",

@@ -108153,6 +108153,11 @@ answer its client: the client read `ok`, and the file was never named. `live_nam
 `live_rule_kinds` found it. The same held, before this section, for a call at another host made
 from inside a client's request (sec 2020).
 
+**A client asking in binary is answered in binary.** From 8c4870f3 until the fix it was answered in
+words, which it could not read: `file_client_told` asked for `FZND_LIBRARY` some 4000 lines before it
+was defined, so the binary answer was compiled into no build. It is defined before the first that
+asks now. `live_rpc.py` found it: `daemon-later-answer-in-words`.
+
 **Tests:** `levels_test` (leaves landing in any order leave what the builder writes), `spool_test`
 (the hashes told, the count), `files_test` `test_the_tree_is_kept`, `test_an_export_in_steps` and
 `test_a_large_file_let_go`, and `live_file_loop.py`, which slows each leaf by a millisecond and asks

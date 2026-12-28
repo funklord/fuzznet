@@ -36708,6 +36708,11 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 }
 #endif
 
+/* THE LIBRARY'S PART, which has the files' binary verbs: named here, before the first that asks. */
+#if defined(FZN_CATALOG_ON) && defined(FZN_SPOOL_FILE_ON)
+#define FZND_LIBRARY 1
+#endif
+
 /* ---- what a host keeps a copy of, sec 1473 ---------------------------------------
  *
  * `library/keep`, this host's own: the classes of the library's files it
@@ -36734,7 +36739,7 @@ static struct {
 static int file_line_own;
 
 static void client_told(int client, const char *reply, size_t len, size_t room, const char *what);
-#ifdef FZND_LIBRARY /* which has the files' binary verbs */
+#ifdef FZND_LIBRARY
 static int rest_files_said(int fd, char *reply, size_t n, int put);
 #endif
 
@@ -36775,13 +36780,16 @@ static void file_client_told(struct file_client *c, char *reply, size_t n, size_
 	if (c->fd < 0)
 		return;
 #ifdef FZND_LIBRARY
-	if (c->binary)
+	if (c->binary) {
 		(void)rest_files_said(c->fd, reply, n, put);
-	else
+		(void)close(c->fd);
+		c->fd = -1;
+		return;
+	}
 #else
 	(void)put;
 #endif
-		client_told(c->fd, reply, n, cap, what);
+	client_told(c->fd, reply, n, cap, what);
 	(void)close(c->fd);
 	c->fd = -1;
 }
@@ -40780,8 +40788,7 @@ static int verb_status(int fd, const char *reply, size_t n)
 	       0;
 }
 
-#if defined(FZN_CATALOG_ON) && defined(FZN_SPOOL_FILE_ON)
-#define FZND_LIBRARY 1
+#ifdef FZND_LIBRARY
 #include "library_binary.h"
 #include "../wire/generated/files_local.h"
 #include "../wire/generated/files_local_build.h"
