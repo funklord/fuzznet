@@ -285,7 +285,7 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
  * items 9 to 11): what quinn sent, oldest first, each here whole -- by its
  * root's digit, 4 to 9. */
 static QHash<char, QByteArray> pix_bytes;
-static unsigned una_fade;
+static unsigned ola_fade;
 static const char *const pix_names[] = { "too.png", "wide.jpg", "cut.jpg", "moving.gif", "half.png", "huge.png" };
 #define PIX_HUGE 30000000ll
 
@@ -915,15 +915,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return said;
 	/* HAL TOOK A LINE BACK, AND THIS USER SENT ONE 100 s AGO (sec 1284),
 	 * with unsend on here. */
-	/* UNA says how long lines stay, sec 2160, and this user does so once they ask to. */
-	if (!strcmp(line, "list message una 0"))
+	/* OLA says how long lines stay, sec 2160, and this user does so once they ask to. */
+	if (!strcmp(line, "list message ola 0"))
 		return (size_t)snprintf(reply, cap,
-		                        "ok 0 2 0 " BOB ",una," ID2 ",out,delivered,1700005500000,1700005500000,1,fzn:fade/3600 "
-		                        BOB ",una," ID1 ",in,read,1700005400000,1700005400000,1,fzn:fade/86400\n");
-	if (!strcmp(line, "get message una fade"))
-		return (size_t)snprintf(reply, cap, "ok %u 86400 1700005400000\n", una_fade);
-	if (!strncmp(line, "set message una fade ", 21)) {
-		una_fade = (unsigned)strtoul(line + 21, nullptr, 10);
+		                        "ok 0 2 0 " BOB ",ola," ID2 ",out,delivered,1700005500000,1700005500000,1,fzn:fade/3600 "
+		                        BOB ",ola," ID1 ",in,read,1700005400000,1700005400000,1,fzn:fade/86400\n");
+	if (!strcmp(line, "get message ola fade"))
+		return (size_t)snprintf(reply, cap, "ok %u 86400 1700005400000\n", ola_fade);
+	if (!strncmp(line, "set message ola fade ", 21)) {
+		ola_fade = (unsigned)strtoul(line + 21, nullptr, 10);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "list message hal 0"))
@@ -2601,15 +2601,15 @@ int main(int argc, char **argv)
 		{
 			fzn_conversation_view y(node, nullptr);
 			y.set_now(NOW);
-			CHECK(y.open("una") && y.lines().value(0).contains("From here on, lines go from the sender's devices after a day.")
+			CHECK(y.open("ola") && y.lines().value(0).contains("From here on, lines go from the sender's devices after a day.")
 			              && y.lines().value(1).contains("From here on, lines go from your devices after 1 h."),
 			      "what a side says of how long its lines stay was shown as its reference");
 			y.select_line(0);
-			CHECK(y.offered() == "Do the same" && !una_fade
+			CHECK(y.offered() == "Do the same" && !ola_fade
 			              && y.status() == "This is a promise by the sender's program: a screenshot, a backup or another program "
 			                               "can keep a line. Your devices keep theirs unless you do the same.",
 			      "a word of theirs was done here unasked, or its worth was not said");
-			CHECK(y.take_offer() && una_fade == 86400u
+			CHECK(y.take_offer() && ola_fade == 86400u
 			              && y.status() == "Lines written from now on go from your devices after a day.",
 			      "the same was not done here once asked");
 			y.select_line(1);
@@ -4405,8 +4405,9 @@ int main(int argc, char **argv)
 		CHECK(n.show_named() && at().contains("hi @you") && n.named().startsWith("You were named in 1 line")
 		              && n.show_named() && at().contains("@you?") && n.named().isEmpty() && !n.show_named(),
 		      "the way did not lead to each line that names this user, oldest first, and then end");
-		/* THE ROSTER, asked once for a page of lines and not at every key. */
-		CHECK(crew_asked <= 3, "the group's roster was asked again and again");
+		/* THE ROSTER, asked as it is opened and for each line sent, whose the name
+		 * is (sec 2162): not at every key, of which there were some forty. */
+		CHECK(crew_asked <= 5, qPrintable(QStringLiteral("the group's roster was asked %1 times").arg(crew_asked)));
 		/* WHO HAS READ A LINE AND WHO REACTED, sec 2157, from its menu. */
 		crew_on = 2;
 		(void)n.open("bob");
