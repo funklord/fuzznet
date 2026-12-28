@@ -374,12 +374,18 @@ static int frame_one(void *ctx, const uint8_t *msg, size_t len)
 
 static int binary_asked;
 
+/* Bytes looked for in what is asked in binary, and how often they were met. */
+static QByteArray sought;
+static int sought_met;
+
 static int node_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
 	struct framing f = { reply, cap, 0 };
 
 	(void)ctx;
 	binary_asked++;
+	if (!sought.isEmpty() && QByteArray(reinterpret_cast<const char *>(msg), (int)len).contains(sought))
+		sought_met++;
 	if (len && msg[0] == FZN_CMD_NOTES)
 		(void)fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, len, frame_one, &f);
 	else {
@@ -1830,9 +1836,15 @@ static void test_a_folder_as_files(void)
 	      "fixture: a note in it");
 	w.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("beans"));
 	CHECK(w.save(), "fixture: written");
+	/* TWO OF ONE NAME, as two notes a person never named are. */
+	for (const char *words : { "the one", "the other" }) {
+		CHECK(w.new_note(QStringLiteral("Untitled")), "fixture: a note of a name taken");
+		w.findChild<QPlainTextEdit *>()->setPlainText(QString::fromLatin1(words));
+		CHECK(w.save(), "fixture: written");
+	}
 	w.ascend();
 	const QString out = dir.filePath(QStringLiteral("Cabin"));
-	CHECK(settled(w, w.export_files(dir.path())) && log.last().startsWith(QStringLiteral("Exported to %1: 3 note(s)").arg(out)),
+	CHECK(settled(w, w.export_files(dir.path())) && log.last().startsWith(QStringLiteral("Exported to %1: 5 note(s)").arg(out)),
 	      "a folder was not written as files, or where was not said");
 	CHECK(file_holds((out + "/Packing.md").toLocal8Bit().constData(), got, sizeof(got), &n) && strstr(got, "title: \"Packing\"\n")
 	              && strstr(got, "  - \"home\"\n  - \"trip\"\n") && strstr(got, "---\n\nwarm socks\n\nmap\n"),
@@ -1840,6 +1852,10 @@ static void test_a_folder_as_files(void)
 	CHECK(file_holds((out + "/shopping.md").toLocal8Bit().constData(), got, sizeof(got), &n) && strstr(got, "- [x] milk\n- [ ] eggs\n"),
 	      "a list is not in its file, each item with its box");
 	CHECK(QFile::exists(out + "/Food/Soup_ red _ white.md"), "a title no file may have was not given one it may");
+	QString both;
+	for (const char *name : { "/Food/Untitled.md", "/Food/Untitled (2).md" })
+		both += file_holds((out + name).toLocal8Bit().constData(), got, sizeof(got), &n) ? QString::fromUtf8(got) : QString();
+	CHECK(both.contains(QStringLiteral("the one")) && both.contains(QStringLiteral("the other")), "of two notes of one name one was written over the other");
 	CHECK(settled(w, w.export_files(dir.path())) && QFile::exists(out + " (2)/Packing.md"), "a second export wrote into the first");
 	CHECK(!w.export_files(QString()), "an export to nowhere was begun");
 	/* READ BACK WHERE NOTHING IS, as on another program's first day here. */
@@ -3891,6 +3907,7 @@ static void test_an_edit_survives_the_program_stopped(void)
 	draft_rows.clear();
 	/* NEVER ENDED: neither a close nor a leaving saves it. */
 	auto *killed = new fzn_notebook_view(node_ask, nullptr);
+	killed->answer_binary(node_binary, nullptr);
 	auto *title = killed->findChild<QLineEdit *>(QStringLiteral("note_title"));
 	auto *body = killed->findChild<QPlainTextEdit *>();
 
@@ -3903,16 +3920,28 @@ static void test_an_edit_survives_the_program_stopped(void)
 	QElapsedTimer waited; /* the node's clock here ticks as it is read */
 	for (waited.start(); draft_rows.isEmpty() && waited.elapsed() < 5000;)
 		QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+	/* CHANGED ELSEWHERE while the program was away: what is saved names the
+	 * version it was typed over, so the two are kept side by side (sec 2011). */
+	const QByteArray typed_over = QByteArray::fromHex(draft_rows.isEmpty() ? QByteArray() : draft_rows.first().left(32));
+	CHECK(typed_over.size() == 16, "the edit kept does not say which version it was typed over");
+	CHECK(node_ask(nullptr, ("set note " + id + " title Changed").toUtf8().constData(), reply, sizeof(reply))
+	              && strncmp(reply, "ok", 2) == 0,
+	      "fixture: changed since");
 	{
 		fzn_notebook_view w(node_ask, nullptr);
 
+		w.answer_binary(node_binary, nullptr);
 		CHECK(w.open_note(id) && w.title_text() == QStringLiteral("Letter to Ada")
 		              && w.body_text() == QStringLiteral("Dear Ada,\nI am"),
 		      "an edit was gone with the program it was typed in");
 		CHECK(w.status().contains(QStringLiteral("had not saved is back")), "and nothing said it is one");
 		w.refresh();
 		CHECK(w.body_text() == QStringLiteral("Dear Ada,\nI am"), "a refresh threw the edit away");
+		sought = typed_over;
+		sought_met = 0;
 		CHECK(w.save() && draft_rows.isEmpty(), "saved, the edit is still kept");
+		sought.clear();
+		CHECK(sought_met > 0, "an edit brought back was saved over a change made since, as if it had been seen");
 		CHECK(node_ask(nullptr, ("get note " + id).toUtf8().constData(), reply, sizeof(reply))
 		              && strstr(reply, "Letter%20to%20Ada"),
 		      "the edit brought back was not the one saved");

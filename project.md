@@ -111659,6 +111659,107 @@ not for a login over; `share_view_test`, `mail_view_test`, `governance_view_test
 `qtkit_bring_keyboard` that Android shows it. `gui/visitors_view` waits for about a dozen answers at
 each look, and for each subject offered, on the window's thread.
 
+## 2195. A person's notes, lists and dates, walked from beginning to end, 2026-12-28 {#notes-walked}
+
+Status:  settled 2026-12-28
+Decides: notes-walked
+
+Walked with real daemons -- a phone and a laptop of one person, and another person's host -- and our own
+views at 360x640 and 1000 px, as somebody who had a phone's notes app and a shared shopping list before.
+
+**What was lost or unsaid, and is mended,** in the order of what a person loses:
+
+- **An edit left.** What was typed in a note went when another was opened, a folder, the trash or an
+  earlier version, and with the program, which a phone ends behind its owner. It is saved on leaving, kept
+  as a draft while it is typed, and where another device wrote meanwhile it is offered, not put over that.
+- **An earlier version's title** was read from the field before it, and showed two digits before it.
+- **What a contact changed** in a note they share moved no stamp, so no view read it again until this
+  person's own notes moved.
+- **What an act did** -- moved to the trash, archived, what an import refused -- went to the log's page. It is
+  said over the note.
+- **A list another shares** could be read and not ticked: a shopping list for two was one person's. Below.
+- **A list ticked on two devices of one person, both offline,** became two versions with a choice between
+  them that lost a tick, called "in two folders". Below.
+- **Taken out, and brought in.** Everything is written as files in folders, Markdown with the dates and
+  labels in front, a list as `- [ ]`, attachments beside their note, and never over a file that is there.
+  Text files are read in, with the front matter other programs write. An imported note keeps when it was
+  changed last, where all were dated the day of the import; a person, an event and a task still get that
+  day, their formats saying it seldom.
+- **A photograph attached while a note is written** went beside the note, into its folder. It goes under it,
+  and to the note open when the button was pressed: the program goes on behind the file dialog, and may
+  show another by the time it is answered.
+- **A new event on a day** took no name: the field had the keyboard nowhere. It starts in its name, and its
+  start is asked its date and not a person's "Type" and "Preferred".
+- **What search found** was a line of a note without the note's name.
+- **A box of a list** is ticked by pressing it.
+
+### Another person's list, ticked and added to (sec 2195) {#list-ticked-by-receiver}
+
+Status:  settled 2026-12-28
+Decides: list-ticked-by-receiver
+
+A list belongs to the estate that shares it, and stays theirs: whoever it is shared with **asks** for a tick,
+an untick or an item added, and a device of the sharer writes it, as its own claim. Nothing else is taken
+from them -- no item changed or removed, no title -- and 100 a minute at most. **Every share of a list gives
+this**, and the words by Share say so; there is no share that only shows a list. Who wants that shares a note.
+
+What is asked is kept in a slot of its own (`FZN_PERSIST_NOTE_ASKED`, 86) until it is answered, shown in the
+list at once with `FZN_NODE_NOTES_ITEM_WAITING` on the item, and said under the list. The sharer's devices are
+asked **one at a time**, since two would each write a claim of it. **A refusal counts only once every one of
+them has refused in a row**, or a day after the first: a share takes up to a round to be known on the
+sharer's second device, which refused what the first would have taken, and the tick was gone. What did not
+stay is said by its words.
+
+*Rejected:* **both writing the list**, claims of two estates in one note: every reader of a note would have to
+know whose claim may say what, and a removal by a guest could not be told from the owner's. **A share with
+"may tick" to choose**: a question at each share whose answer for a list is yes.
+
+**Measured** (`tool/live_share_soon.py`, step f): ticked by both at once, whole at both in 0.3 s; ticked while
+the sharer was away, in their list 0.8 s after their return.
+
+### One list of two devices' (sec 2195) {#list-of-two-devices-joined}
+
+Status:  settled 2026-12-28
+Decides: list-of-two-devices-joined
+
+Two versions of a list, neither knowing of the other, are made one by comparing both with the version they
+came from: a tick, an untick, an item added or removed on either side is kept. **One device writes it, the
+one whose key is the greatest of the versions' writers**, or each would write one and there would be two
+again. It is left to the person, as before, where the title, the labels, the colour or the folder differ, or
+where one side removed what the other ticked. A note of text is never joined: a sentence made of two is
+nobody's. The note says that there are two versions and not that it is in two folders.
+
+### What stands (sec 2195)
+
+**Shared notes do not wait a round.** Sec 1004's rest was mended by sec 1911: 0.3 to 2.3 s here. What still
+takes up to a round is that a share made on one device is known on the person's others.
+
+**With 5000 notes:** import 5 to 10 s; a folder opened 0.65 to 0.9 s; a note 0.13 to 0.18 s; a search 0.12 s;
+an edit 0.2 to 2.7 s; the first note made after the import 13 to 17 s, once.
+
+**Records (secs 752, 814, 854) are not a person's.** They are what machines state, for netcfgd and its
+like, and no list of a person is one, so no view here shows them.
+
+**Left:** a note, archived or in the trash, opened from a search does not say that it is archived.
+Pinning and archiving count as an edit, and move the date. A photograph is a file under its note and is
+not shown in it. A trashed note is found for the 2 s until the other devices have heard of it.
+
+**Open: a note kept from a guest at the screen.** Nothing here locks a note, a view or the program. What
+would open it (the desktop's own lock, a word of the note's, a finger), and whether the store is sealed by
+it or only the view, is the holder's to decide.
+
+**Tests:** `notes_test`, `notes_store_test`, `notebook_view_test`, `tool/live_share_soon.py` step f. Sabotage,
+each caught: `note-edit-lost-with-program`, `note-edit-back-over-newer`, `note-edit-left-by-trash-box`,
+`note-edit-left-by-folder`, `note-version-title-of-fields`, `note-shared-stamp-unmoved`,
+`note-shared-key-unmoved`, `note-act-said-in-the-log`, `note-save-writes-title-again`,
+`note-text-front-kept-time`, `note-import-dated-today`, `note-import-keep-edit-time`,
+`note-export-overwrites`, `note-export-list-unticked`, `note-attach-beside`, `note-event-asked-preferred`,
+`note-event-name-not-taken`, `note-search-says-no-note`, `note-list-ask-let-go-by-one`,
+`note-list-ask-for-ever`, `note-list-waits-said-above`, `note-list-not-stayed-gone-at-next-look`,
+`note-list-ask-not-kept`, `note-list-contact-takes-out`, `note-list-contact-not-shared`,
+`note-list-contact-without-end`, `note-list-joined-by-both`, `note-list-joined-over-removal`,
+`note-list-joined-over-title`, `note-list-joined-loses-tick`, `note-two-versions-two-folders`.
+
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 
 Status:  settled 2026-12-30
