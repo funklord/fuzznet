@@ -282,6 +282,7 @@
 #include <fuzznet/media/ulaw.h>
 #include <fuzznet/media/jitter.h>
 #include <fuzznet/media/conceal.h>
+#include <fuzznet/media/screen.h>
 #include <fuzznet/media/tags.h>
 #include <fuzznet/media/analysis.h>
 #include <fuzznet/media/decode.h>
@@ -633,6 +634,7 @@
 #include "media/ulaw.h"
 #include "media/jitter.h"
 #include "media/conceal.h"
+#include "media/screen.h"
 #include "media/tags.h"
 #include "media/analysis.h"
 #include "media/decode.h"

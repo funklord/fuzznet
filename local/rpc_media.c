@@ -8,6 +8,7 @@
 #include "rpc_err.h"
 #include "per_thread.h"
 #include "../hex/hex.h"
+#include "../media/screen.h"
 #include "../node/live.h"
 #include "../wire/status.h"
 
@@ -21,6 +22,7 @@
 #include <unistd.h>
 
 _Static_assert(FZN_RPC_MEDIA_MAX == FZN_LIVE_MEDIA_MAX, "one most a whole frame carries");
+_Static_assert(FZN_SCREEN_STREAM == FZN_LIVE_SCREEN, "one stream a screen goes on");
 
 static int media_fail(fzn_rpc_t *c, int code, const char *text)
 {

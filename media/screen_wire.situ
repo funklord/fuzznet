@@ -1,0 +1,65 @@
+// A screen shown in a call, as its frames on the call's stream 3 carry it:
+// project.md sec 2182. A call's media is opaque to the node, which numbers
+// and carries whole frames; this is what is in one of them, between the
+// program that shows a screen and those that look at it.
+//
+// THE SCREEN IS CUT INTO TILES, 256 by 128 pixels in rows from the top left,
+// the last of a row or a column as wide or high as is left, and each is a
+// picture of its own: PNG where that fits one frame, JPEG otherwise. A tile
+// is sent when what is in it changed, and again to one who did not get it.
+//
+// SHARE numbers one showing of one size, by the program that shows it: a
+// size changed, or another window chosen, is another. A VERSION numbers what
+// a tile shows, from 1 round past 255 to 1 again; 0 is a tile not sent yet.
+
+target buffer;
+endian big;
+
+enum kind : u8 {
+	state = 1,   // the tiles as they are now, once a second
+	tile  = 2,   // one tile
+	seen  = 3,   // from one who looks, to each state
+	over  = 4,   // the showing ended
+	default = error,
+}
+
+// WIDTH and HEIGHT the screen's pixels as sent; VERSIONS one a tile.
+struct state {
+	u16  width  [min = 1, max = 2560];
+	u16  height [min = 1, max = 2560];
+	u8   versions[remaining];
+}
+
+// NUMBER the tile's, by rows. WIDTH and HEIGHT again, so that a tile is
+// drawn though the state before it was lost.
+struct tile {
+	u16  width  [min = 1, max = 2560];
+	u16  height [min = 1, max = 2560];
+	u16  number [max = 199];
+	u8   version [min = 1];
+	u8   picture[remaining];
+}
+
+// WAITED_MS how much longer than the quickest of them the newest frame was
+// on its way: what stands in queues, the sender's to slow down for.
+// MISSING the numbers of the tiles not had as the state says, two bytes each.
+struct seen {
+	u16  waited_ms;
+	u8   missing[remaining];
+}
+
+struct nothing {
+}
+
+struct message {
+	kind  kind;
+	u8    share;
+
+	variant body switch (kind) {
+		case kind.state: state    state;
+		case kind.tile:  tile     tile;
+		case kind.seen:  seen     seen;
+		case kind.over:  nothing  over;
+		default: error;
+	}
+}

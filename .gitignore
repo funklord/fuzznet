@@ -132,6 +132,8 @@
 /gui/test/clock_notice_test
 /gui/test/new_group_view_test
 /gui/test/call_video_test
+/gui/test/screen_feed_test
+/gui/test/call_screen_test
 /gui/test/call_view_test
 /gui/test/share_view_test
 /gui/test/group_view_test
@@ -464,6 +466,7 @@ __pycache__/
 /sticker/test/sticker_fuzz
 /messages/test/attachment_test
 /messages/test/names_test
+/media/test/screen_test
 /messages/test/reply_test
 /search/test/search_test
 /term/test/term_gfx_test
@@ -578,6 +581,7 @@ __pycache__/
 /wire/test/deliver_wire_vectors
 /wire/test/keys_wire_vectors
 /wire/test/names_record_vectors
+/wire/test/screen_wire_vectors
 /wire/test/line_record_vectors
 /wire/test/buckets_row_vectors
 /wire/test/provision_record_vectors

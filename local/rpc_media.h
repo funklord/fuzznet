@@ -38,7 +38,7 @@ typedef struct fzn_rpc_media {
  * holds until the next receive. `from` is the sender's number in a call of
  * several (sec 1024), 0 for the other end of a call of two. */
 typedef struct fzn_rpc_media_frame {
-	uint8_t stream; /* 1 audio, 2 video */
+	uint8_t stream; /* 1 audio, 2 video, 3 a screen (media/screen.h) */
 	uint16_t from;
 	uint32_t seq, at_ms;
 	const uint8_t *media;
@@ -57,7 +57,7 @@ int fzn_rpc_media_attach(fzn_rpc_t *c, fzn_rpc_media_t *m, int fd, const uint8_t
 
 int fzn_rpc_media_fd(const fzn_rpc_media_t *m);
 
-/* SEND one whole frame on stream 1 (audio) or 2 (video). FZN_RPC_OK, or
+/* SEND one whole frame on stream 1 (audio), 2 (video) or 3 (a screen). FZN_RPC_OK, or
  * FZN_RPC_ERR_MALFORMED past FZN_RPC_MEDIA_MAX, FZN_RPC_ERR_SEND_FAILED when
  * the channel is gone or full. */
 int fzn_rpc_media_send(fzn_rpc_media_t *m, uint8_t stream, uint32_t seq, uint32_t at_ms,

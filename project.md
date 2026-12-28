@@ -110038,3 +110038,94 @@ its own delimiter never closed. `mail_fuzz` joins each back to what it was. Sabo
 `fzn_seal_build` writes the head's length and then the sender, the nonce and the payload through views
 taken before it. situ 1.22 counts those stale, since a length places what is behind it: refused in a
 build that checks views, unnoticed in ours, the bytes being where they were. Both are taken again.
+
+## 2182. This screen shown in a call, 2026-12-28 {#call-screen}
+
+Status:  settled 2026-12-28
+Decides: call-screen
+
+**Why.** Two people in a call who want to look at the same thing had the camera: 320 by 240, eight
+times a second, on which no letter of a screen can be read. A screen wants the other end of the
+trade: few pictures, each sharp.
+
+**What a person does.** Screen... in a call up asks which screen or window, each time; nothing
+remembers the answer and nothing starts by itself. While one is shown, a red line says so, to whom
+and what, with Stop showing beside it: in the bar, and in a strip above every other window at the
+top of the screen shown, as the bar is then behind what the person works in. Skype and Zoom do the
+same. The strip closed is the screen stopped. It ends by itself with the call, when another call is
+answered, while the phone has a call of its own (sec 2110), with the screen's lock, as the camera is
+turned on, and with the call's channel; why is said in the bar for 20 s and to the host's log. A
+screen chosen for a call that ended while the menu stood is shown to nobody.
+
+**What the other end sees** stands in the bar where the picture was: whole at first, closer by the
+wheel, two fingers, a double press or a button, about the place pointed at, moved by a drag. On a
+desktop it goes into a window of its own (Larger). On a phone it does not, as a second window ends a
+Qt program there while a screen reader runs.
+
+**One picture at a time.** The protocol could carry both, the camera on stream 2 and the screen on
+its own. The camera goes off when the screen begins and is not turned on again after. The way there
+is best spent on the one looked at, the window has one place for a picture, and stream 2 is needed
+for programs from before.
+
+**On the wire: tiles, on stream 3** (`media/screen_wire.situ`, `media/screen.h`), as VNC does it.
+The screen is cut into tiles of 256 by 128. One is sent when what is in it changed, as a PNG where
+that fits a frame, so that letters arrive as they are, else as a JPEG. Once a second the showing end
+says which version each tile has; the other answers with those it lacks and with how much longer than
+the quickest the newest frame was on its way. So a lost tile is sent again, one who joins late gets
+all of it, and a screen that stands still costs a few hundred bytes a second. Looked at five times a
+second, a side of at most 2560, 200 tiles.
+
+**The rate** begins at 100 kB/s, halves where a queue stands (200 ms) or most of what went was lost,
+and grows by a quarter where it was what held things back: 16 to 250 kB/s. The sound's own rate (secs
+1875-1880) is not touched, and the screen carries no DSCP mark, so that it waits and the voice does
+not.
+
+**The node** passes any stream on, so hosts from before carry it. Two rules are new here. A screen's
+frames are not among the 64 words kept for `list frame`: they pushed the sound out before a client
+200 ms late had read it. And one that finds a client's channel full is let go and the channel stands:
+a window that stood still for a second had its channel closed, and lost the call's picture for good
+(sec 1491). A tile let go is asked for again.
+
+**A program from before** ignores stream 3, and decodes a JPEG of any size on stream 2 into its place
+for the camera, blanking it after 1.5 s. So the screen also goes there, 320 by 240 at most and under
+5000 bytes, every 700 ms. Where nobody says they see the tiles for 5 s, the person is told that an
+older program shows it small.
+
+**Not offered** where nothing can be captured: a character grid, a plain framebuffer, Qt before 6.6
+or without its Multimedia; and on Android until the program says it can
+(`fzn_screen_feed::allow_android`), as the system ends one that captures without the service in its
+manifest.
+
+**Rejected.**
+
+- A larger JPEG on stream 2: one frame holds 8160 bytes, on which a page of text blurs, and an older
+  program would draw it as small as before.
+- A video codec: it needs a decoder on every device, spends its bits on motion, and blurs letters
+  until the picture stands. Films shown this way are poor, and that is the trade.
+- Both pictures at once, above. The last choice offered first: a press too many shows the wrong
+  window.
+
+**Measured.** Three pictures of windows cut and encoded as they would be sent, on this machine at load
+90: a browser at 1200 by 760, 81 kB in 30 tiles, one of them a JPEG, so the whole of it is there
+0.8 s after it is chosen at the first rate; an image viewer full of photographs at 1200 by 800,
+151 kB, 29 of 35 tiles JPEGs, 1.5 s; this bar with a page of text in it, 61 kB, 0.6 s. No tile
+needed halving. A tile takes 5 to 18 ms to encode, 44 at worst, on the window's thread. In
+`live_call`, 100 frames of 5000 bytes in turns of 20 all came whole; of 600 sent to a channel nobody
+read, 67 were held and the rest let go.
+
+**Tests.** `screen_test`: the tiles over a line that loses and reorders, one who joins late, the
+rate. `call_screen_test`: two bars joined by a line that counts what goes: nothing before the choice,
+nothing but the end after each way of stopping, each pixel the same at the other end, the small
+picture for an older program, the closer look, both widths. `screen_feed_test`: a real capture of an
+Xvfb of the test's own, and the lock asked over a D-Bus of its own. `live_call` e5 and e6: the node's
+two rules. Sabotage: the `screen-` entries, 24.
+
+**Left.**
+
+- Never run on Android, macOS, Windows or a Wayland desktop. The Android branch is compiled only
+  against the arm64 kit. A program that wants it there declares Qt's
+  `QtScreenCaptureService` and the foreground service permissions, then calls `allow_android(true)`.
+- A program that builds these views itself adds `gui/call_screen.cpp`, `gui/screen_feed.cpp`,
+  `gui/screen_view.cpp` and `media/screen.c` with its generated layout, and links Qt's D-Bus with
+  `FZN_DBUS_ON`; without that a locked Linux desktop does not end it.
+- The pointer is in the picture only where Qt's capture draws it.

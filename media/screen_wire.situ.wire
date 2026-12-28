@@ -1,0 +1,51 @@
+# situ wire signature v4
+# schema: screen_wire.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum kind : u8 unknown=error
+  state=1 tile=2 seen=3 over=4
+
+struct message size=2..
+  @0x0000   1         kind       kind
+  @0x0001   1         u8         share
+  @0x0002   0..       variant    body
+  body switch: kind
+  body case 1: state state
+  body case 2: tile tile
+  body case 3: seen seen
+  body case 4: over nothing
+  body case default: error
+
+struct nothing size=0
+
+struct seen size=2..
+  @0x0000   2         u16        waited_ms  big
+  @0x0002   0..       u8         missing  sized-by=remaining
+
+struct state size=4..
+  @0x0000   2         u16        width  big min=1 max=2560
+  @0x0002   2         u16        height  big min=1 max=2560
+  @0x0004   0..       u8         versions  sized-by=remaining
+
+struct tile size=7..
+  @0x0000   2         u16        width  big min=1 max=2560
+  @0x0002   2         u16        height  big min=1 max=2560
+  @0x0004   2         u16        number  big max=199
+  @0x0006   1         u8         version  min=1
+  @0x0007   0..       u8         picture  sized-by=remaining

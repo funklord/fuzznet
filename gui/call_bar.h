@@ -15,6 +15,16 @@
  * person would for a few seconds -- "Call with bob ended, 0:42.", "Missed
  * call from bob." -- and the bar goes.
  *
+ * AND THIS DEVICE'S SCREEN SHOWN, sec 2182, where it has one that can be: one
+ * button asks which screen or window, each time, and nothing remembers the
+ * answer. While it is shown a red line says so, to whom and what, with one
+ * button to stop it -- in the bar, and in a strip of its own above every other
+ * window, as the bar is then behind what is shown. It ends by itself with the
+ * call, when another call is answered, when the phone takes a call of its own,
+ * with the screen's lock, and as the camera is turned on. The other end's
+ * screen stands in the bar where its picture was, to be looked at closer, or
+ * in a window of its own.
+ *
  * The host refreshes it when the node says a call changed (`event call`)
  * or on a timer. Through the typed client on the host's ask callback.
  * NO Q_OBJECT AND THEREFORE NO moc.
@@ -23,6 +33,7 @@
 #define FZN_GUI_CALL_BAR_H
 
 #include "notebook_view.h"
+#include "screen_feed.h"
 
 #include <QHash>
 #include <QImage>
@@ -38,6 +49,7 @@ class QLabel;
 class QPushButton;
 class fzn_call_audio;
 class fzn_call_video;
+class fzn_screen_view;
 struct fzn_gui_rpc;
 
 /* How long a call's ending stays said before the bar goes. */
@@ -45,6 +57,12 @@ struct fzn_gui_rpc;
 /* A PICTURE THAT STOPPED is blanked after this long without another, not
  * left standing as though live (fuzzypickles, seen on two emulators). */
 #define FZN_CALL_BAR_STILL_MS 1500
+
+/* NOBODY HAVING SAID they see the screen for this long, the person is told that
+ * the other end may have a program from before, which shows it small; and why
+ * it stopped by itself stays said this long. */
+#define FZN_CALL_BAR_UNSEEN_S 5u
+#define FZN_CALL_BAR_UNSHOWN_S 20u
 
 class fzn_call_bar : public QWidget {
 public:
@@ -79,6 +97,22 @@ public:
 	 * choice -- a phone (sec 2100): a video call starts on the
 	 * loudspeaker, a call of sound on the earpiece, as a phone's own do. */
 	void set_speaker(bool loud);
+
+	/* THIS DEVICE'S SCREEN, sec 2182: which, asked in a menu; one chosen,
+	 * shown to the call up; and shown no more. */
+	void ask_screen();
+	bool show_screen(const fzn_screen_feed::choice &what);
+	void stop_screen();
+	bool screen_shown() const;
+	/* THE RED LINE while it is, empty otherwise; and the strip above every
+	 * other window that says the same, null while there is none. */
+	QString screen_said() const;
+	QWidget *screen_strip() const { return m_strip; }
+	/* THE OTHER END'S SCREEN, null while they show none; and in a window of
+	 * its own, or back in the bar. */
+	fzn_screen_view *their_screen() const;
+	void set_apart(bool apart);
+	bool apart() const { return m_window != nullptr; }
 
 	/* WHAT IS SHOWN: the line, and the buttons offered, by their words. */
 	QString said() const;
@@ -208,6 +242,21 @@ private:
 	std::function<void(const QString &, bool)> m_missed_told;
 	class QTimer *m_ticker;
 	QLabel *m_picture;
+	/* THIS SCREEN: which was chosen, for which call, when, and why it is
+	 * shown no more where nobody here stopped it. */
+	void screen_ended();
+	void say_screen();
+	void show_theirs();
+	QWidget *m_shown_row;
+	QLabel *m_shown;
+	QPushButton *m_screen, *m_unshow, *m_apart;
+	QWidget *m_strip = nullptr;
+	QLabel *m_strip_said = nullptr;
+	QString m_screen_what, m_screen_call, m_unshown;
+	uint32_t m_screen_at = 0, m_unshown_at = 0;
+	fzn_screen_view *m_theirs;
+	QWidget *m_window = nullptr;
+	bool m_theirs_shown = false;
 	void say_shown();
 	QString m_ended;
 	uint32_t m_ended_at = 0;

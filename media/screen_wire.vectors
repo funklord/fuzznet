@@ -1,0 +1,10 @@
+# Golden vectors for media/screen_wire.situ, written by hand from its layout:
+# a screen of 300 by 200 pixels, four tiles, the third changed twice; its
+# third tile; what one who looks answers, 40 ms late and without tiles 1 and
+# 3; and the end.
+
+message state   01 07 01 2C 00 C8 01 01 02 01
+message tile    02 07 01 2C 00 C8 00 02 02 89 50 4E 47
+message seen    03 07 00 28 00 01 00 03
+message had     03 07 00 00
+message over    04 07

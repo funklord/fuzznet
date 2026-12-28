@@ -15,6 +15,13 @@
  * picture is seen on a call this end took as sound only. The camera is
  * `camera_feed`'s, thinned to eight frames a second.
  *
+ * OR THIS DEVICE'S SCREEN IN THE CAMERA'S PLACE, sec 2182: one or the other,
+ * never both, as the way there is worth spending on the one looked at. The
+ * screen goes on the call's stream 3 in tiles that can be read (`call_screen.h`),
+ * and on stream 2, as a camera would, a small picture of it a program from
+ * before shows. Shown only between `show_screen` and `stop_screen`, or until
+ * the channel closes, whichever is first: a channel opened again shows none.
+ *
  * TEST SEAM: `attach` takes a connection the host -- or a test's
  * socketpair -- made, and `send_picture` sends as the camera would.
  * NO Q_OBJECT AND THEREFORE NO moc.
@@ -22,7 +29,10 @@
 #ifndef FZN_GUI_CALL_VIDEO_H
 #define FZN_GUI_CALL_VIDEO_H
 
+#include "screen_feed.h"
+
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QtGlobal>
 #include <QHash>
 #include <QImage>
@@ -34,7 +44,9 @@
 
 class QObject;
 class QSocketNotifier;
+class QTimer;
 class fzn_camera_feed;
+class fzn_call_screen;
 struct fzn_rpc_media;
 
 /* The largest picture sent; the rate is the camera feed's, eight a second. */
@@ -46,6 +58,12 @@ struct fzn_rpc_media;
 QByteArray fzn_video_encode(const QImage &image, size_t max);
 /* A FRAME MADE A PICTURE AGAIN; null when it is not one. */
 QImage fzn_video_decode(const uint8_t *media, size_t len);
+
+/* THE SMALL PICTURE OF A SCREEN, for a program from before sec 2182: this often,
+ * inside the time such a program leaves a picture standing (1.5 s), and at
+ * most this many bytes. */
+#define FZN_CALL_SCREEN_SMALL_MS 700
+#define FZN_CALL_SCREEN_SMALL_MAX 5000u
 
 /* A PARTICIPANT SHOWN gives way to another after this long without a picture. */
 #define FZN_CALL_VIDEO_SHOWN_MS 2000
@@ -95,6 +113,26 @@ public:
 	 * next channel opened, as `stop` closes it with the channel. */
 	void set_camera(bool on);
 	bool camera_on() const;
+	/* THIS DEVICE'S SCREEN, or a window, as a person chose it (sec 2182): the
+	 * camera goes off, and stays off. False, and why in `screen_trouble`,
+	 * where it cannot be shown or no channel is open. */
+	bool show_screen(const fzn_screen_feed::choice &what);
+	void stop_screen();
+	bool screen_shown() const;
+	QString screen_trouble() const { return m_screen_trouble; }
+	/* TOLD when it stopped unasked: the window closed, the screen locked, the
+	 * channel gone. */
+	void on_screen_stopped(std::function<void()> told) { m_screen_stopped = told; }
+	/* THE SCREENS OF THIS CALL: the other end's to look at, and whether
+	 * anybody said they see this one's. */
+	fzn_call_screen *screen() { return m_screen; }
+	/* THE OTHER END'S SCREEN as it stands now, null for none. */
+	QImage their_screen() const;
+	/* The capture, for a test to hand it pictures. */
+	fzn_screen_feed *screen_feed() { return m_feed; }
+	/* What is due of a screen sent: a timer's, public for a test. */
+	void screen_tick();
+
 	/* Send a picture now, as the camera would. False with no channel open
 	 * or a picture that will not fit. */
 	bool send_picture(const QImage &image);
@@ -120,6 +158,15 @@ private:
 	bool m_showing = false;
 	QString m_closed_id;
 	bool m_camera_wanted = false;
+	uint64_t clock_ms() const;
+	fzn_call_screen *m_screen;
+	fzn_screen_feed *m_feed;
+	QTimer *m_screen_timer;
+	QElapsedTimer m_clock;
+	QString m_screen_trouble;
+	std::function<void()> m_screen_stopped;
+	uint32_t m_screen_sent = 0;
+	qint64 m_small_ms = 0;
 	qint64 m_picture_at_ms = -1;
 	uint32_t m_sent = 0, m_received = 0;
 	qint64 m_started_ms = 0;

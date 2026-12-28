@@ -1,0 +1,85 @@
+/*
+ * This device's screen, or one window of it, as a stream of pictures: fuzznet
+ * sec 2182. What `camera_feed` is to a camera, and through the same Qt 6
+ * Multimedia (FZN_CAMERA_ON), for showing one's screen in a call.
+ *
+ * NOTHING IS LOOKED AT until `start` is given one of `choices`, which a person
+ * chose; nothing chooses, remembers or starts by itself.
+ *
+ * WHERE THERE IS SUCH A THING: X11, Windows, macOS; Wayland, where the desktop
+ * asks which screen in a window of its own, through its portal, and says no
+ * where it has none; Android only where the host says its manifest names the
+ * service Qt's documentation asks for (`allow_android`), Android itself then
+ * asking the person each time. Nowhere else -- a character grid has no screen
+ * to show -- and `offered` says so.
+ *
+ * IT STOPS WITH THE SCREEN'S LOCK where that can be known: asked once a second
+ * while it runs, of the desktop's screen saver by its D-Bus name and of logind
+ * (FZN_DBUS_ON), or of Android's KeyguardManager.
+ *
+ * NO Q_OBJECT AND THEREFORE NO moc: signals are taken with lambdas.
+ */
+#ifndef FZN_GUI_SCREEN_FEED_H
+#define FZN_GUI_SCREEN_FEED_H
+
+#include <QRect>
+#include <QString>
+
+#include <functional>
+#include <vector>
+
+class QImage;
+class QObject;
+
+class fzn_screen_feed {
+public:
+	typedef std::function<void(const QImage &frame)> each_t;
+	typedef std::function<void()> stopped_t;
+
+	/* ONE THING THAT CAN BE SHOWN, in words. */
+	struct choice {
+		QString words;
+		bool window;  /* one window, else a whole screen */
+		int number;   /* of its kind, as Qt listed them just now */
+		QString name; /* the screen's or the window's own, to know it again by */
+		QRect at;     /* the screen's place, empty for a window */
+	};
+
+	/* `owner` parents what Qt makes. `stopped` is told an end not asked for
+	 * -- the window closed, the screen locked, no permission -- with the
+	 * words in `why()`. */
+	fzn_screen_feed(QObject *owner, each_t each, stopped_t stopped);
+	~fzn_screen_feed();
+	fzn_screen_feed(const fzn_screen_feed &) = delete;
+	fzn_screen_feed &operator=(const fzn_screen_feed &) = delete;
+
+	/* WHETHER this device has a screen this build can show. */
+	static bool offered();
+	/* THE HOST'S MANIFEST names Qt's screen capture service. */
+	static void allow_android(bool allowed);
+	/* WHAT CAN BE SHOWN NOW: each screen, then each window. */
+	static std::vector<choice> choices();
+
+	/* SHOW `what`: true once asked. */
+	bool start(const choice &what);
+	void stop();
+	bool running() const;
+	QString why() const;
+
+	/* FOR A TEST: `choices` in place of the device's; frames then come only
+	 * by `frame`. An empty list puts the device's back. */
+	static void set_test_choices(const std::vector<choice> &choices);
+	/* WHETHER THE SCREEN IS LOCKED, in place of the desktop's answer. */
+	static void set_test_locked(std::function<bool()> locked);
+	void frame(const QImage &picture);
+	/* THE SECOND'S LOOK at the lock, the timer's, public for a test. */
+	void look_at_lock();
+
+private:
+	void ended(const QString &why);
+
+	struct impl;
+	impl *m;
+};
+
+#endif /* FZN_GUI_SCREEN_FEED_H */

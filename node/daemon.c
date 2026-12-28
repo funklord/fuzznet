@@ -40505,7 +40505,7 @@ static int ring_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, si
  * FZND_LIVE_KEPT, numbered from 0 as they came: a client that reads more slowly than
  * they come loses the oldest, which a call would rather than wait. */
 #define FZND_LIVE_KEPT 64u
-/* STREAMS A CALL COUNTS: the kinds' numbers, audio 1 and video 2, below this. */
+/* STREAMS A CALL COUNTS: the kinds' numbers, audio 1 and video 2, and a screen's 3, below this. */
 #define FZND_LIVE_STREAMS 4u
 #define FZND_LIVE_REPORT_MS 1000u
 #define FZND_LIVE_RING_AGAIN_MS 1000u
@@ -40713,7 +40713,8 @@ static size_t call_others(const struct live_kept *k, const uint8_t *besides, uin
  * took it. */
 /* A CALL'S MEDIA MARKED BY ITS STREAM, sec 1111 (netcfgd's decision 0321):
  * voice EF, served first by netcfgd's queues and Wi-Fi's voice class; video
- * AF41, interactive video by RFC 8325; anything else unmarked. */
+ * AF41, interactive video by RFC 8325; anything else unmarked -- a screen
+ * among it (sec 2182), which can wait and is not to stand before the voice. */
 static uint8_t live_dscp(uint8_t stream)
 {
 	return stream == 1u ? (uint8_t)FZN_UDP_DSCP_EF : stream == 2u ? (uint8_t)FZN_UDP_DSCP_AF41 : 0u;
@@ -48789,7 +48790,16 @@ static void media_channel_deliver(const uint8_t call[FZN_LIVE_CALL_LEN], const f
 			continue;
 		whole.kind = FZN_LIVE_MEDIA;
 		memcpy(whole.call, call, FZN_LIVE_CALL_LEN);
+		errno = 0;
 		if (!(n = fzn_live_write(&whole, msg, sizeof(msg))) || !local_binary_send(ch->fd, msg, n)) {
+			/* A SCREEN'S TILE LET GO, sec 2182: a window that stood still for
+			 * a second had filled the channel, and lost the whole call's
+			 * picture for it. A tile missed is asked for again. */
+			if (n && w->stream == FZN_LIVE_SCREEN && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+				say(FZN_ENTRY_DEBUG, "node/call", "a screen's frame %lu let go: its reader is behind",
+				    (unsigned long)w->seq);
+				continue;
+			}
 			say(FZN_ENTRY_INFO, "node/call", "a media channel fell behind and was closed");
 			media_channel_close(i - 1u);
 		}
@@ -49654,13 +49664,17 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 			{
 				/* NUMBERED as this participant, sec 1024, whatever FROM it came
 				 * with, kept so, and passed on so. */
-				uint8_t *slot = k->words[k->total % FZND_LIVE_KEPT];
+				static uint8_t passed[FZN_SESSION_FRAME_PAYLOAD_MAX];
+				const int kept = w.stream != FZN_LIVE_SCREEN;
+				uint8_t *slot = kept ? k->words[k->total % FZND_LIVE_KEPT] : passed;
 
 				memcpy(slot, bytes, len);
 				fzn_put_be16(slot + FZN_LIVE_FRAME_FROM_AT,
 				             (uint16_t)((size_t)(m - k->participants) + 1u));
-				k->lens[k->total % FZND_LIVE_KEPT] = (uint16_t)len;
-				k->total++;
+				if (kept) {
+					k->lens[k->total % FZND_LIVE_KEPT] = (uint16_t)len;
+					k->total++;
+				}
 				/* EACH PARTICIPANT'S PATH ITS OWN, sec 1027. */
 				if (w.stream < FZND_LIVE_STREAMS)
 					fzn_live_count(&m->path.rx[w.stream], w.seq, w.at_ms, wall_ms());
@@ -49677,7 +49691,7 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 				if (k->has_sibling)
 					(void)say_frame(k->sibling, slot, len, w.stream);
 			}
-			{
+			if (w.stream != FZN_LIVE_SCREEN) {
 				char name[2u * FZN_LIVE_CALL_LEN + 1u];
 
 				hex_of(w.call, FZN_LIVE_CALL_LEN, name);
@@ -49795,15 +49809,20 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 			break;
 		/* JOINED FOR THE CALL'S CHANNELS, sec 1113, as well as kept. */
 		media_channel_deliver(w.call, &w);
-		memcpy(k->words[k->total % FZND_LIVE_KEPT], bytes, len);
-		k->lens[k->total % FZND_LIVE_KEPT] = (uint16_t)len;
-		k->total++;
+		/* A SCREEN'S FOR THE CHANNELS ALONE, sec 2182: the last few words are
+		 * kept for who reads the sound by asking, and a screen's hundreds a
+		 * second had it lost where the asking was a quarter of a second late. */
+		if (w.stream != FZN_LIVE_SCREEN) {
+			memcpy(k->words[k->total % FZND_LIVE_KEPT], bytes, len);
+			k->lens[k->total % FZND_LIVE_KEPT] = (uint16_t)len;
+			k->total++;
+		}
 		/* THE HUB'S OWN CLIENT'S ONLY, sec 1027: the frames of this path. The
 		 * other participants' come over theirs, which their hub measures; counted
 		 * here they would interleave their numbering with these. */
 		if (w.stream < FZND_LIVE_STREAMS && w.from == 0u)
 			fzn_live_count(&k->path.rx[w.stream], w.seq, w.at_ms, wall_ms());
-		{
+		if (w.stream != FZN_LIVE_SCREEN) {
 			char name[2u * FZN_LIVE_CALL_LEN + 1u];
 
 			hex_of(w.call, FZN_LIVE_CALL_LEN, name);

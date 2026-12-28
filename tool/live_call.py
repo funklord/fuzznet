@@ -405,6 +405,60 @@ def main(argv):
 					c.close()
 			print("livecheck: e3: A wrote a 5000-byte frame on its channel, and B's gave it whole")
 
+			# e5: A SCREEN'S FRAMES, sec 2182, stream 3: whole on B's channel as
+			# any, and none among the last words `list frame` keeps, which are the
+			# sound's: a word sent before a hundred of them is still there after.
+			chan = {who: media_open(socks[who], call) for who in ("a", "b")}
+			try:
+				if not ask(socks["a"], "add frame %s 0 77 0 0 1 5b5b" % call).startswith("ok"):
+					raise failed("e5: A's word of sound was not sent")
+				kept = lambda: ask(socks["b"], "list frame %s" % call).split()
+				last_kept = lambda: ask(socks["b"], "list frame %s %d" % (call, int(kept()[1]) - 1))
+				until("e5: B never had A's word of sound", lambda: "5b5b" in last_kept())
+				total = kept()[1]
+				tile = bytes((i * 11 + 3) & 0xff for i in range(5000))
+				got = 0
+				for n in range(100):
+					media_send(chan["a"], call, 3, n, n, tile)
+					if n % 20 != 19:
+						time.sleep(0.02)
+						continue
+					# READ AS IT GOES, as a window does: the channel holds some
+					# forty of them.
+					one = media_recv(chan["b"], 5.0)
+					while one is not None:
+						got += one[0] == 3 and one[4] == tile
+						one = None if one[1] == n else media_recv(chan["b"], 2.0)
+				if got < 80:
+					raise failed("e5: B's channel gave %d of A's 100 screen frames whole" % got)
+				if kept()[1] != total or "5b5b" not in last_kept():
+					raise failed("e5: a screen's frames are kept among the sound's words: %s, then %s"
+					             % (total, kept()[1]))
+				# e6: A CHANNEL NOT READ while more of a screen comes than it holds
+				# stands, what was too much let go: read on, a frame sent after is
+				# there.
+				for n in range(100, 700):
+					media_send(chan["a"], call, 3, n, n, tile)
+					time.sleep(0.004)
+				time.sleep(1.0)
+				held = 0
+				while True:
+					one = media_recv(chan["b"], 1.0)
+					if one is None:
+						break
+					held += 1
+				if held >= 595:
+					raise failed("e6: B's channel held all of %d frames: nothing was proved" % held)
+				media_send(chan["a"], call, 3, 9999, 1, tile)
+				one = media_recv(chan["b"], 5.0)
+				if not one or one[1] != 9999:
+					raise failed("e6: B's channel, not read for a while, was closed: %r" % (one and one[:4],))
+			finally:
+				for c in chan.values():
+					c.close()
+			print("livecheck: e5: a screen's frames came whole, %d of 100, and left the sound's words" % got)
+			print("livecheck: e6: a channel not read stood, %d of 600 held, the rest let go" % held)
+
 			# e2: THE ROUND TRIP, sec 1026: a frame stamped with this client's own
 			# clock; B's report of it carries its AT back and how long B held it, and
 			# this clock's now less both is the round trip -- no clock of B's in it.

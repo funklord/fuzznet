@@ -3,18 +3,27 @@
 #include "plain_label.h"
 #include "call_audio.h"
 #include "clock_words.h"
+#include "call_screen.h"
 #include "call_video.h"
+#include "compact.h"
+#include "menu_exec.h"
+#include "screen_view.h"
 #include "rpc_ask.h"
 #include "phone_layout.h"
 
 #include <QByteArray>
 #include <QBoxLayout>
+#include <QCloseEvent>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
+#include <QPointer>
 #include <QPixmap>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScreen>
 #include <QTimer>
 
 #include <string.h>
@@ -41,6 +50,28 @@ static QFont scaled(QFont f, double by)
 		f.setPointSizeF(18.0);
 	return f;
 }
+
+namespace {
+/* A WINDOW OF THE BAR'S that tells it when a person closes it. */
+class told_window : public QWidget {
+public:
+	explicit told_window(Qt::WindowFlags flags) : QWidget(nullptr, flags) {}
+	std::function<void()> closed;
+
+protected:
+	void closeEvent(QCloseEvent *event) override
+	{
+		/* LATER: what it does deletes this window. */
+		event->ignore();
+		if (closed)
+			QTimer::singleShot(0, this, closed);
+	}
+};
+} /* namespace */
+
+/* THE GROUND OF THE LINE that says a screen is shown: a red white words read on
+ * at 6 to 1, as whoever shows theirs is to see it without looking for it. */
+#define SHOWN_STYLE "background: #b3261e; color: white; padding: 4px;"
 
 fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QString &node_socket, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_audio(new fzn_call_audio(ask, ask_ctx)),
@@ -76,6 +107,24 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_picture->setAccessibleName(tr("The other end's picture"));
 	m_picture->hide();
 	m_col = new QBoxLayout(QBoxLayout::TopToBottom, this);
+	/* THIS DEVICE'S SCREEN SHOWN, above everything (sec 2182). */
+	m_shown_row = new QWidget(this);
+	m_shown_row->setObjectName(QStringLiteral("call_bar_shown"));
+	m_shown_row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+	auto *shown_row = new QHBoxLayout(m_shown_row);
+	fzn_no_margins(shown_row);
+	m_shown = fzn_plain_label(m_shown_row);
+	m_shown->setWordWrap(true);
+	m_shown->setStyleSheet(QStringLiteral("QLabel { " SHOWN_STYLE " }"));
+	m_unshow = new QPushButton(tr("Stop showing"), m_shown_row);
+	m_unshow->setObjectName(QStringLiteral("call_bar_unshow"));
+	shown_row->addWidget(m_shown, 1);
+	shown_row->addWidget(m_unshow);
+	m_shown_row->hide();
+	m_col->addWidget(m_shown_row);
+	m_theirs = new fzn_screen_view([this]() { return m_video ? m_video->their_screen() : QImage(); }, this);
+	m_theirs->hide();
+	m_col->addWidget(m_theirs, 1);
 	m_col->addWidget(m_picture);
 	m_row = new QBoxLayout(QBoxLayout::LeftToRight);
 	m_col->addLayout(m_row);
@@ -94,8 +143,19 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	choose->addWidget(m_answer);
 	choosing->addLayout(choose);
 	m_row->addLayout(choosing);
-	for (QPushButton *b : { m_mute, m_speaker, m_camera, m_hang_up })
+	m_screen = new QPushButton(tr("Screen..."), this);
+	m_screen->setToolTip(tr("Show them this screen, or one window of it"));
+	m_screen->setAccessibleName(tr("Show my screen"));
+	m_screen->setObjectName(QStringLiteral("call_bar_screen"));
+	m_apart = new QPushButton(tr("Larger"), this);
+	m_apart->setObjectName(QStringLiteral("call_bar_apart"));
+	m_apart->setToolTip(tr("Their screen in a window of its own"));
+	m_apart->hide();
+	for (QPushButton *b : { m_mute, m_speaker, m_camera, m_screen, m_apart, m_hang_up })
 		m_row->addWidget(b);
+	connect(m_screen, &QPushButton::clicked, [this]() { ask_screen(); });
+	connect(m_unshow, &QPushButton::clicked, [this]() { stop_screen(); });
+	connect(m_apart, &QPushButton::clicked, [this]() { set_apart(!apart()); });
 	connect(m_answer, &QPushButton::clicked, [this]() { answer(); });
 	connect(m_decline, &QPushButton::clicked, [this]() { decline(); });
 	connect(m_hang_up, &QPushButton::clicked, [this]() { hang_up(); });
@@ -116,6 +176,8 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 			m_own = image;
 			show_pictures();
 		});
+		m_video->on_screen_stopped([this]() { screen_ended(); });
+		m_video->screen()->on_change([this]() { show_theirs(); });
 	}
 	/* EACH SECOND WHILE UP, the time said again, nothing asked. */
 	m_ticker = new QTimer(this);
@@ -123,7 +185,7 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	QObject::connect(m_ticker, &QTimer::timeout, [this]() { tick(); });
 	/* NOTHING OFFERED until a call is read (sec 1513): a node that cannot
 	 * list calls left every button showing over an empty window. */
-	for (QPushButton *b : { m_answer, m_decline, m_mute, m_speaker, m_camera, m_hang_up })
+	for (QPushButton *b : { m_answer, m_decline, m_mute, m_speaker, m_camera, m_screen, m_hang_up })
 		b->hide();
 	fzn_phone_layout_watch(this);
 	refresh();
@@ -134,7 +196,14 @@ fzn_call_bar::~fzn_call_bar()
 	/* THE VIDEO IS NO QObject, so `this` as its owner frees nothing: let
 	 * go here, its channel closed and its camera with it, before the
 	 * widget's children go. Unfreed, a bar closed mid-call held the
-	 * node's media channel open (found by sancheck, sec 1712). */
+	 * node's media channel open (found by sancheck, sec 1712). Told of
+	 * nothing any more: what it would say it to is going. */
+	if (m_video) {
+		m_video->on_screen_stopped(nullptr);
+		m_video->screen()->on_change(nullptr);
+	}
+	delete m_strip;
+	delete m_window;
 	delete m_video;
 	delete m_audio;
 	delete m_rpc;
@@ -180,6 +249,14 @@ void fzn_call_bar::carry(const QString &id, bool up)
 	}
 	if (m_video && m_video->running() && m_video->id() != id)
 		m_video->stop();
+	/* THE SCREEN IS THE CALL'S IT WAS CHOSEN FOR, sec 2182, and is not shown
+	 * while the phone has a call of its own: nobody watches over it then. */
+	if (screen_shown() && m_audio->away()) {
+		stop_screen();
+		m_unshown = tr("The phone has a call of its own: your screen is shown no more.");
+		m_unshown_at = now();
+		log(m_unshown);
+	}
 	if (m_video && !m_video->running())
 		(void)m_video->start(id);
 }
@@ -360,6 +437,10 @@ bool fzn_call_bar::refresh()
 	m_mute->setVisible(up != nullptr);
 	m_speaker->setVisible(up && m_audio->can_choose_speaker());
 	m_camera->setVisible(up && m_video);
+	/* NOT OFFERED where there is no screen that can be shown. */
+	m_screen->setVisible(up && !hung && m_video && m_video->running() && !screen_shown() && fzn_screen_feed::offered());
+	say_screen();
+	show_theirs();
 	m_hang_up->setVisible(up || m_state == FZN_RPC_RINGING_OUT);
 	/* RINGING HERE: the host told as it starts and stops, and the bar a
 	 * screen while it rings, where allowed (sec 1247). */
@@ -409,6 +490,7 @@ void fzn_call_bar::resizeEvent(QResizeEvent *event)
 		m_phone = phone;
 		say_answer();
 		place_words();
+		show_theirs();
 	}
 }
 
@@ -423,9 +505,14 @@ void fzn_call_bar::place_words()
 	if (m_phone && beside) {
 		m_row->removeWidget(m_said);
 		m_col->insertWidget(m_col->indexOf(m_picture) + 1, m_said);
+		/* AND A FIFTH BUTTON under the four, which fill the width. */
+		m_row->removeWidget(m_screen);
+		m_col->addWidget(m_screen);
 	} else if (!m_phone && !beside) {
 		m_col->removeWidget(m_said);
 		m_row->insertWidget(0, m_said, 1);
+		m_col->removeWidget(m_screen);
+		m_row->insertWidget(m_row->indexOf(m_camera) + 1, m_screen);
 	}
 }
 
@@ -463,6 +550,9 @@ QString fzn_call_bar::up_words(const QString &id) const
 		                                  "rule: they hear nothing, and say nothing."));
 	if (!trouble.isEmpty())
 		line += QLatin1Char(' ') + trouble;
+	/* WHY THIS SCREEN IS SHOWN NO MORE, or was not (sec 2182). */
+	if (!m_unshown.isEmpty() && now() - m_unshown_at < FZN_CALL_BAR_UNSHOWN_S)
+		line += QLatin1Char(' ') + m_unshown;
 	return line;
 }
 
@@ -511,7 +601,12 @@ void fzn_call_bar::tick()
 		 * bring no refresh (sec 2100). */
 		if (m_audio->running())
 			m_audio->look_again();
+		/* AND THE PHONE'S OWN CALL, which brings no refresh. */
+		if (screen_shown() && m_audio->away())
+			refresh();
 		say_shown();
+		say_screen();
+		show_theirs();
 		show_pictures();
 	}
 }
@@ -535,7 +630,7 @@ void fzn_call_bar::show_pictures()
 		m_remote = QImage();
 	if (m_video && !m_video->camera_on())
 		m_own = QImage();
-	if (m_remote.isNull() && m_own.isNull()) {
+	if ((m_remote.isNull() && m_own.isNull()) || m_theirs_shown) {
 		m_picture->clear();
 		m_picture->hide();
 		return;
@@ -653,6 +748,10 @@ bool fzn_call_bar::respond(const char *what, int state)
 	const bool held = m_answer->hasFocus() || m_decline->hasFocus();
 	QStringList ending;
 
+	/* THE CALL UP GIVES WAY to the one answered, and the screen shown in it
+	 * goes first (sec 2182), whatever the node then answers. */
+	if (state == FZN_RPC_RINGING_IN && !strcmp(what, "answer") && m_state == state)
+		stop_screen();
 	/* EVERY OTHER CALL UP OR RINGING OUT, as the node last listed them:
 	 * one up left standing beside the one answered was the one refresh
 	 * showed again, equal in rank, and the friend answered heard nobody
@@ -733,6 +832,217 @@ void fzn_call_bar::set_speaker(bool loud)
 	m_speaker->setText(loud ? tr("Speaker off") : tr("Speaker"));
 }
 
+bool fzn_call_bar::screen_shown() const { return m_video && m_video->screen_shown(); }
+
+QString fzn_call_bar::screen_said() const { return screen_shown() ? m_shown->text() : QString(); }
+
+fzn_screen_view *fzn_call_bar::their_screen() const { return m_theirs_shown ? m_theirs : nullptr; }
+
+/* ASKED EACH TIME, and answered only for the call it was asked in: one that
+ * ended, or gave way, while the menu stood is shown nothing. */
+void fzn_call_bar::ask_screen()
+{
+	const QString call = m_up_id;
+	const std::vector<fzn_screen_feed::choice> choices = fzn_screen_feed::choices();
+	const seen s = m_seen.value(call);
+	QMenu menu(this);
+	QPointer<fzn_call_bar> here(this);
+
+	if (call.isEmpty() || !m_video)
+		return;
+	QAction *title = menu.addAction(s.group.isEmpty() ? tr("What %1 is to see:").arg(s.others.isEmpty() ? s.who : s.others)
+	                                                  : tr("What everyone in %1 is to see:").arg(s.group));
+	title->setEnabled(false);
+	for (size_t i = 0; i < choices.size(); i++) {
+		/* NO TITLE AS WIDE AS THE SCREEN, and an ampersand in one is itself. */
+		QAction *a = menu.addAction(QFontMetrics(menu.font())
+		                                    .elidedText(choices[i].words, Qt::ElideRight, 60 * QFontMetrics(menu.font()).averageCharWidth())
+		                                    .replace(QLatin1Char('&'), QLatin1String("&&")));
+		a->setData((int)i);
+	}
+	const QAction *chosen = fzn_menu_exec(&menu, m_screen, m_screen->mapToGlobal(QPoint(0, m_screen->height())));
+
+	if (!here || !chosen || !chosen->data().isValid())
+		return;
+	const int i = chosen->data().toInt();
+
+	if (m_up_id != call || i < 0 || (size_t)i >= choices.size()) {
+		log(tr("The call the screen was chosen for is over: nothing is shown."));
+		return;
+	}
+	(void)show_screen(choices[(size_t)i]);
+}
+
+bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
+{
+	if (!m_video || m_up_id.isEmpty() || m_hung.contains(m_up_id))
+		return false;
+	m_unshown.clear();
+	if (m_camera->isChecked())
+		set_camera(false);
+	m_screen_what = what.words;
+	m_screen_call = m_up_id;
+	m_screen_at = now();
+	if (!m_video->show_screen(what)) {
+		m_unshown = m_video->screen_trouble();
+		m_unshown_at = now();
+		log(tr("The screen is not shown: %1").arg(m_unshown));
+		say_screen();
+		say_shown();
+		return false;
+	}
+	log(tr("The screen is shown to %1: %2").arg(m_seen.value(m_up_id).who, what.words));
+#ifndef Q_OS_ANDROID
+	/* ABOVE EVERY OTHER WINDOW, at the top of the screen that is shown: the
+	 * bar is behind what the person now does there. Android says it itself,
+	 * in its status bar, and has no such window for a program. */
+	auto *strip = new told_window(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint
+	                              | Qt::WindowDoesNotAcceptFocus);
+	strip->setObjectName(QStringLiteral("call_bar_strip"));
+	strip->setAttribute(Qt::WA_ShowWithoutActivating);
+	strip->setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+	strip->setWindowTitle(tr("Your screen is shown"));
+	/* CLOSED IS STOPPED: never shown on with nothing saying so. */
+	strip->closed = [this]() { stop_screen(); };
+	auto *row = new QHBoxLayout(strip);
+	fzn_no_margins(row);
+	m_strip_said = fzn_plain_label(strip);
+	m_strip_said->setStyleSheet(QStringLiteral("QLabel { " SHOWN_STYLE " }"));
+	auto *stop = new QPushButton(tr("Stop showing"), strip);
+	stop->setObjectName(QStringLiteral("call_bar_strip_stop"));
+	connect(stop, &QPushButton::clicked, [this]() { stop_screen(); });
+	row->addWidget(m_strip_said, 1);
+	row->addWidget(stop);
+	m_strip = strip;
+	say_screen();
+	strip->adjustSize();
+	const QScreen *on = what.at.isEmpty() ? QWidget::screen() : nullptr;
+	const QRect place = on ? on->geometry() : what.at;
+	strip->move(place.x() + (place.width() - strip->width()) / 2, place.y());
+	strip->show();
+#else
+	say_screen();
+#endif
+	m_screen->hide();
+	say_shown();
+	return true;
+}
+
+void fzn_call_bar::stop_screen()
+{
+	const bool was = screen_shown();
+
+	if (m_video)
+		m_video->stop_screen();
+	if (was)
+		log(tr("The screen is shown no more."));
+	say_screen();
+}
+
+/* ENDED WITH NOBODY HERE STOPPING IT: said why. */
+void fzn_call_bar::screen_ended()
+{
+	m_unshown = m_video->screen_trouble();
+	m_unshown_at = now();
+	log(tr("The screen is shown no more: %1").arg(m_unshown.isEmpty() ? tr("the call's picture stopped") : m_unshown));
+	say_screen();
+	if (!m_id.isEmpty())
+		say_shown();
+}
+
+/* WHETHER THIS SCREEN IS SHOWN, wherever it is said: the line, the strip and
+ * the button follow what is, not what was pressed. */
+void fzn_call_bar::say_screen()
+{
+	if (!screen_shown()) {
+		const bool was = !m_shown_row->isHidden();
+
+		m_shown_row->hide();
+		m_shown->clear();
+		if (m_strip) {
+			/* LATER: its own button may be what stopped it. */
+			m_strip->hide();
+			m_strip->deleteLater();
+			m_strip = nullptr;
+			m_strip_said = nullptr;
+		}
+		m_screen_call.clear();
+		if (was) {
+			m_screen->setVisible(!m_up_id.isEmpty() && m_video && m_video->running() && fzn_screen_feed::offered());
+			show_pictures();
+		}
+		return;
+	}
+	const seen s = m_seen.value(m_screen_call);
+	const QString whom = !s.group.isEmpty()    ? tr("everyone in %1").arg(s.group)
+	                     : !s.others.isEmpty() ? s.others
+	                                           : s.who;
+	const QString line = tr("Your screen is shown to %1: %2").arg(whom, m_screen_what);
+
+	m_shown->setText(m_video->screen()->seen() || now() - m_screen_at < FZN_CALL_BAR_UNSEEN_S
+	                         ? line
+	                         : line + QLatin1Char('\n')
+	                                   + tr("Nothing there has said that it shows it. An older program shows it small."));
+	m_shown_row->show();
+	if (m_strip_said)
+		m_strip_said->setText(line);
+}
+
+/* THE OTHER END'S SCREEN, in the bar where its picture was, or in the window it
+ * was put in; gone with it. */
+void fzn_call_bar::show_theirs()
+{
+	const bool is = m_video && !m_video->their_screen().isNull();
+
+	if (is != m_theirs_shown) {
+		m_theirs_shown = is;
+		if (is)
+			log(tr("%1 shows their screen.").arg(m_seen.value(m_up_id).who));
+		else
+			set_apart(false);
+		/* ROOM TO READ IN: half the window's height, where it has it. */
+		m_theirs->setMinimumHeight(is ? qMax(m_theirs->minimumSizeHint().height(), window()->height() / 2) : 0);
+		m_theirs->setVisible(is);
+		show_pictures();
+	}
+#ifndef Q_OS_ANDROID
+	m_apart->setVisible(is && (!m_phone || m_window));
+#endif
+	if (is)
+		m_theirs->changed();
+}
+
+void fzn_call_bar::set_apart(bool apart)
+{
+	if (apart == (m_window != nullptr) || (apart && !m_theirs_shown))
+		return;
+	if (apart) {
+		auto *w = new told_window(Qt::Window);
+
+		w->setObjectName(QStringLiteral("call_bar_window"));
+		w->setWindowTitle(tr("The screen of %1").arg(m_seen.value(m_up_id).who));
+		w->closed = [this]() { set_apart(false); };
+		auto *col = new QVBoxLayout(w);
+		m_col->removeWidget(m_theirs);
+		col->addWidget(m_theirs);
+		m_window = w;
+		/* AS LARGE AS WHAT IT SHOWS, where the desktop has the room. */
+		const QSize room = QWidget::screen()->availableSize();
+		w->resize(QSize(m_theirs->screen_size() + QSize(40, 80)).boundedTo(QSize(room.width() * 9 / 10, room.height() * 9 / 10)));
+		m_theirs->show();
+		w->show();
+	} else {
+		m_theirs->setParent(this);
+		m_col->insertWidget(m_col->indexOf(m_shown_row) + 1, m_theirs, 1);
+		m_theirs->setVisible(m_theirs_shown);
+		m_window->hide();
+		m_window->deleteLater();
+		m_window = nullptr;
+	}
+	m_theirs->show_whole();
+	m_apart->setText(m_window ? tr("Back here") : tr("Larger"));
+}
+
 void fzn_call_bar::set_camera(bool on)
 {
 	if (m_video)
@@ -742,6 +1052,8 @@ void fzn_call_bar::set_camera(bool on)
 	m_camera->blockSignals(false);
 	m_camera->setText(on ? tr("Stop camera") : tr("Camera"));
 	m_camera_call = on ? m_up_id : QString();
+	/* THE SCREEN GAVE WAY to it (sec 2182). */
+	say_screen();
 	show_pictures();
 }
 
@@ -750,8 +1062,8 @@ QString fzn_call_bar::said() const { return m_said->text(); }
 QStringList fzn_call_bar::buttons() const
 {
 	QStringList out;
-	for (const QPushButton *b : { m_decline, m_answer, m_mute, m_speaker, m_camera, m_hang_up })
-		if (!b->isHidden())
+	for (const QPushButton *b : { m_decline, m_answer, m_mute, m_speaker, m_camera, m_screen, m_unshow, m_apart, m_hang_up })
+		if (!b->isHidden() && (b != m_unshow || !m_shown_row->isHidden()))
 			out << b->text();
 	return out;
 }

@@ -288,7 +288,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/tree_row.c wire/generated/revocation_record.c wire/generated/manifest_record.c \
              wire/generated/chain_wire.c wire/generated/roster_record.c wire/generated/root_act_record.c \
              wire/generated/attribute_row.c wire/generated/piece_wire.c wire/generated/gather_wire.c \
-             wire/generated/note_row.c wire/generated/deliver_wire.c wire/generated/keys_wire.c wire/generated/names_record.c \
+             wire/generated/note_row.c wire/generated/deliver_wire.c wire/generated/keys_wire.c wire/generated/names_record.c wire/generated/screen_wire.c \
              wire/generated/line_record.c wire/generated/buckets_row.c wire/generated/provision_record.c \
              wire/generated/exchange_wire.c wire/generated/message_wire.c wire/generated/contact_devices_wire.c \
              wire/generated/reconcile_wire.c wire/generated/sync_wire.c wire/generated/members_wire.c \
@@ -328,7 +328,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/root_act_record_vectors.c wire/generated/attribute_row_vectors.c \
                  wire/generated/piece_wire_vectors.c wire/generated/gather_wire_vectors.c \
                  wire/generated/note_row_vectors.c wire/generated/deliver_wire_vectors.c \
-                 wire/generated/keys_wire_vectors.c wire/generated/names_record_vectors.c wire/generated/line_record_vectors.c \
+                 wire/generated/keys_wire_vectors.c wire/generated/names_record_vectors.c wire/generated/screen_wire_vectors.c wire/generated/line_record_vectors.c \
                  wire/generated/buckets_row_vectors.c wire/generated/provision_record_vectors.c \
                  wire/generated/exchange_wire_vectors.c wire/generated/message_wire_vectors.c \
                  wire/generated/contact_devices_wire_vectors.c wire/generated/reconcile_wire_vectors.c \
@@ -341,7 +341,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c local/deploy.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c local/estate.c \
              cli/node_cli.c cli/deploy.c term/term_gfx.c term/sticker_draw.c term/sent_smaller.c \
-             hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/tags.c media/placeless.c \
+             hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/screen.c media/tags.c media/placeless.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/rule_load.c node/opening.c node/rule_budget.c node/sync_load.c node/schema.c node/schema_files.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/visited.c node/backup_file.c node/clocks_binary.c \
              net/udp.c net/ports.c net/bearer.c net/stream.c device/device.c persist/delta.c persist/cache.c node/verify_memo.c node/pressure.c record/store_held.c fault/fault.c \
@@ -443,7 +443,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/av.h \
+             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/screen.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/av.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h \
@@ -609,7 +609,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/types_test.c node/test/meter_test.c node/test/rule_load_test.c node/test/opening_test.c node/test/rule_budget_test.c node/test/sync_load_test.c node/test/round_parts_test.c node/test/schema_test.c node/test/settings_registry_test.c location/test/location_test.c \
              node/test/log_list_test.c node/test/clocks_test.c node/test/ages_test.c node/test/drafts_test.c node/test/visited_test.c node/test/login1_test.c node/test/hostup_user_test.c node/test/backup_file_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
-             sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c messages/test/names_test.c search/test/search_test.c search/test/remote_test.c \
+             sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c messages/test/names_test.c media/test/screen_test.c search/test/search_test.c search/test/remote_test.c \
              term/test/term_gfx_test.c \
              sticker/test/sticker_fuzz.c node/test/records_test.c node/test/duplicates_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
              node/test/group_fuzz.c \
@@ -785,6 +785,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/messages/test/attachment_test \
              $(BUILD_DIR)/messages/test/reply_test \
              $(BUILD_DIR)/messages/test/names_test \
+             $(BUILD_DIR)/media/test/screen_test \
              $(BUILD_DIR)/search/test/search_test \
              $(BUILD_DIR)/term/test/term_gfx_test \
              $(BUILD_DIR)/search/test/remote_test \
@@ -892,6 +893,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/deliver_wire_vectors \
              $(BUILD_DIR)/wire/test/keys_wire_vectors \
              $(BUILD_DIR)/wire/test/names_record_vectors \
+             $(BUILD_DIR)/wire/test/screen_wire_vectors \
              $(BUILD_DIR)/wire/test/line_record_vectors \
              $(BUILD_DIR)/wire/test/buckets_row_vectors \
              $(BUILD_DIR)/wire/test/provision_record_vectors \
@@ -1593,7 +1595,7 @@ GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/forks_view.cpp gui/logins_view.cpp gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/catalog_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp \
             gui/traffic_view.cpp gui/search_view.cpp \
             gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
-            gui/call_view.cpp gui/call_bar.cpp gui/group_view.cpp \
+            gui/call_view.cpp gui/call_bar.cpp gui/screen_view.cpp gui/call_screen.cpp gui/screen_feed.cpp gui/group_view.cpp \
             gui/share_view.cpp \
             gui/sticker_render.cpp gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
             gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/clock_notice.cpp gui/new_group_view.cpp \
@@ -1636,7 +1638,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/enter_key.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_box.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -1648,7 +1650,7 @@ GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
-            gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp \
+            gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp \
             gui/test/share_view_test.cpp \
             gui/test/call_bar_test.cpp gui/test/clock_notice_test.cpp gui/test/new_group_view_test.cpp \
             gui/test/group_view_test.cpp \
@@ -1831,6 +1833,8 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/share_view_test \
               $(BUILD_DIR)/gui/test/call_audio_test \
               $(BUILD_DIR)/gui/test/call_video_test \
+              $(BUILD_DIR)/gui/test/screen_feed_test \
+              $(BUILD_DIR)/gui/test/call_screen_test \
               $(BUILD_DIR)/gui/test/call_bar_test \
               $(BUILD_DIR)/gui/test/clock_notice_test \
               $(BUILD_DIR)/gui/test/new_group_view_test \
@@ -4103,7 +4107,7 @@ $(BUILD_DIR)/qr/test/qr_test: $(BUILD_DIR)/qr/test/qr_test.o $(BUILD_DIR)/qr/qr.
 RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/local/estate.o $(BUILD_DIR)/node/client.o \
             $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
             $(BUILD_DIR)/local/call_sound.o $(BUILD_DIR)/local/deploy.o $(BUILD_DIR)/media/ulaw.o $(BUILD_DIR)/media/jitter.o \
-            $(BUILD_DIR)/media/conceal.o $(BUILD_DIR)/local/rpc_describe.o \
+            $(BUILD_DIR)/media/conceal.o $(BUILD_DIR)/media/screen.o $(BUILD_DIR)/wire/generated/screen_wire.o $(BUILD_DIR)/local/rpc_describe.o \
             $(BUILD_DIR)/local/rpc_encoding.o \
             $(BUILD_DIR)/local/rpc_sticker_read.o $(BUILD_DIR)/local/rpc_media.o \
             $(BUILD_DIR)/node/live.o $(BUILD_DIR)/wire/generated/call.o \
@@ -4502,6 +4506,14 @@ CAMERA_ON      := $(if $(filter Qt6Widgets,$(FZN_PROBE_QT)),$(shell pkg-config -
 CAMERA_CFLAGS  := $(if $(CAMERA_ON),-DFZN_CAMERA_ON $(shell pkg-config --cflags Qt6Multimedia))
 CAMERA_LIBS    := $(if $(CAMERA_ON),$(shell pkg-config --libs Qt6Multimedia))
 $(BUILD_DIR)/gui/camera_feed.o: CXXFLAGS += $(CAMERA_CFLAGS)
+# AND THE SCREEN, sec 2182: Qt 6 Multimedia's capture; and Qt's D-Bus, where it
+# is, to know when the screen is locked. Named with the camera's libraries, as
+# whatever links the one links the other.
+SCREEN_DBUS_ON := $(if $(CAMERA_ON),$(shell pkg-config --exists Qt6DBus 2>/dev/null && echo 1))
+SCREEN_DBUS    := $(if $(SCREEN_DBUS_ON),-DFZN_DBUS_ON $(shell pkg-config --cflags Qt6DBus))
+CAMERA_LIBS    += $(if $(SCREEN_DBUS_ON),$(shell pkg-config --libs Qt6DBus))
+$(BUILD_DIR)/gui/screen_feed.o: CXXFLAGS += $(CAMERA_CFLAGS) $(SCREEN_DBUS)
+$(BUILD_DIR)/gui/test/screen_feed_test.o: CXXFLAGS += $(SCREEN_DBUS)
 # AND ITS TEST, sec 1409, which hands the feed a phone camera's frame.
 $(BUILD_DIR)/gui/test/devices_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)
 $(BUILD_DIR)/gui/test/pair_view_test.o: CXXFLAGS += $(CAMERA_CFLAGS)
@@ -4772,14 +4784,29 @@ $(BUILD_DIR)/gui/test/call_audio_test.o: CXXFLAGS += $(OPUS_CFLAGS)
 # A call's picture on the held channel, over a socketpair standing in for
 # the node (sec 1237); the camera is camera_feed's.
 $(BUILD_DIR)/gui/test/call_video_test: $(BUILD_DIR)/gui/test/call_video_test.o \
-                                    $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
+                                    $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/call_screen.o $(BUILD_DIR)/gui/screen_feed.o \
+                                    $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
+# This device's screen, captured, its lock, and the other end's looked at (sec 2182).
+$(BUILD_DIR)/gui/test/screen_feed_test: $(BUILD_DIR)/gui/test/screen_feed_test.o \
+                                     $(BUILD_DIR)/gui/screen_feed.o $(BUILD_DIR)/gui/screen_view.o $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # One line for the call that matters, carrying its media (sec 1238).
 $(BUILD_DIR)/gui/test/call_bar_test: $(BUILD_DIR)/gui/test/call_bar_test.o $(BUILD_DIR)/gui/call_bar.o \
                                   $(BUILD_DIR)/gui/call_audio.o $(BUILD_DIR)/gui/call_opus.o \
-                                  $(BUILD_DIR)/gui/call_video.o \
+                                  $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/call_screen.o \
+                                  $(BUILD_DIR)/gui/screen_feed.o $(BUILD_DIR)/gui/screen_view.o \
                                   $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
+# A screen shown in a call, one bar to another (sec 2182).
+$(BUILD_DIR)/gui/test/call_screen_test: $(BUILD_DIR)/gui/test/call_screen_test.o $(BUILD_DIR)/gui/call_bar.o \
+                                     $(BUILD_DIR)/gui/call_audio.o $(BUILD_DIR)/gui/call_opus.o \
+                                     $(BUILD_DIR)/gui/call_video.o $(BUILD_DIR)/gui/call_screen.o \
+                                     $(BUILD_DIR)/gui/screen_feed.o $(BUILD_DIR)/gui/screen_view.o \
+                                     $(BUILD_DIR)/gui/camera_feed.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(OPUS_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # What another program shares, sent to a conversation (sec 1257).
@@ -5688,6 +5715,13 @@ $(BUILD_DIR)/wire/test/line_record_vectors: wire/generated/line_record_vectors.c
 # CONVERSATION KEYS BETWEEN MEMBERS, generated, sec 1378.
 $(BUILD_DIR)/wire/test/keys_wire_vectors: wire/generated/keys_wire_vectors.c \
                                          wire/generated/keys_wire.c wire/generated/situ.c \
+                                         $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
+# A SCREEN SHOWN IN A CALL, generated, sec 2182.
+$(BUILD_DIR)/wire/test/screen_wire_vectors: wire/generated/screen_wire_vectors.c \
+                                         wire/generated/screen_wire.c wire/generated/situ.c \
                                          $(wildcard wire/generated/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
@@ -7349,6 +7383,12 @@ $(BUILD_DIR)/search/test/remote_test: $(BUILD_DIR)/search/test/remote_test.o $(B
                                      $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o \
                                       $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
                                       $(BUILD_DIR)/wire/generated/search_wire.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# A screen shown in a call, sec 2182.
+$(BUILD_DIR)/media/test/screen_test: $(BUILD_DIR)/media/test/screen_test.o $(BUILD_DIR)/media/screen.o \
+                                     $(BUILD_DIR)/wire/generated/screen_wire.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -9264,6 +9304,7 @@ style: $(OBJS)
 	@# heading and draws nothing, and gui/compass_rose is drawn inside
 	@# location_view, which is (sec 1211); gui/call_audio and gui/call_video
 	@# carry a call's sound and picture and draw nothing (secs 1236, 1237),
+	@# as do gui/call_screen and gui/screen_feed a screen's (sec 2182),
 	@# and gui/call_opus is the sound's codec (sec 1254), and
 	@# gui/voice_message records and plays one (sec 1768); gui/clock_notice
 	@# is words for a host's notice line, and draws nothing (sec 1507).
@@ -9274,7 +9315,7 @@ style: $(OBJS)
 	@# required the suffix. A token is matched whole, so fzn_call_bar_x
 	@# would not count as fzn_call_bar.
 	@have=`ls gui/*.cpp 2>/dev/null | sed -e 's|gui/||' -e 's|\.cpp$$||' \
-	       | grep -vxF -e sticker_render -e camera_feed -e heading_feed -e compass_rose -e call_audio -e voice_message -e call_opus -e call_video -e clock_notice | sort -u`; \
+	       | grep -vxF -e sticker_render -e camera_feed -e heading_feed -e compass_rose -e call_audio -e voice_message -e call_opus -e call_video -e call_screen -e screen_feed -e clock_notice | sort -u`; \
 	walked=`grep -oE '#include "\.\./[a-z_]+\.h"' gui/test/qtty_render_test.cpp \
 	         | sed -e 's|.*/||' -e 's|\.h"||' | sort -u`; \
 	used=`grep -oE 'fzn_[a-z_]+' gui/test/qtty_render_test.cpp \
@@ -9539,7 +9580,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/heard_row.situ node/routing_record.situ node/contact_devices_wire.situ \
               node/contact_card_record.situ node/contact_request_record.situ node/group_act_record.situ \
               node/settings_registry.situ node/group_line_wire.situ location/fix_row.situ sticker/pack.situ node/objects.situ node/rrpc_local.situ node/permit.situ \
-              media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ pim/tzif.situ pim/item.situ \
+              media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ media/screen_wire.situ pim/tzif.situ pim/item.situ \
               node/messages_local.situ node/contacts_local.situ node/groups_local.situ \
               node/streams_local.situ node/stickers_local.situ node/files_local.situ \
               node/members_local.situ node/meter_local.situ node/reach_local.situ \
@@ -10462,7 +10503,7 @@ QTTY_VIEW_SRCS := gui/trust_view.cpp gui/log_view.cpp \
                   gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp \
                   gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
                   gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \
-                  gui/call_bar.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/new_group_view.cpp \
+                  gui/call_bar.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/call_screen.cpp gui/screen_feed.cpp gui/screen_view.cpp gui/new_group_view.cpp \
                   gui/sticker_render.cpp \
                   gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
                   gui/location_view.cpp \
@@ -10867,6 +10908,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new messages/keys_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_keys_wire \
 	         --out $(BUILD_DIR)/.gen.new messages/keys_wire.situ messages/keys_wire.vectors >/dev/null 2>&1
+	@# AND A SCREEN SHOWN IN A CALL, sec 2182.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_screen_wire --layer edit \
+	         --out $(BUILD_DIR)/.gen.new media/screen_wire.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_screen_wire \
+	         --out $(BUILD_DIR)/.gen.new media/screen_wire.situ media/screen_wire.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_names_record --layer edit \
 	         --out $(BUILD_DIR)/.gen.new messages/names_record.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_names_record \
@@ -11151,7 +11197,7 @@ schema:
 	          gather_wire.c gather_wire.h gather_wire_build.h gather_wire_edit.h gather_wire_vectors.c \
 	          note_row.c note_row.h note_row_build.h note_row_edit.h note_row_vectors.c \
 	          deliver_wire.c deliver_wire.h deliver_wire_build.h deliver_wire_edit.h deliver_wire_vectors.c \
-	          names_record.c names_record.h names_record_build.h names_record_vectors.c \
+	          screen_wire.c screen_wire.h screen_wire_build.h screen_wire_edit.h screen_wire_vectors.c names_record.c names_record.h names_record_build.h names_record_vectors.c \
 	          keys_wire.c keys_wire.h keys_wire_build.h keys_wire_vectors.c \
 	          line_record.c line_record.h line_record_build.h line_record_edit.h line_record_vectors.c \
 	          buckets_row.c buckets_row.h buckets_row_build.h buckets_row_edit.h buckets_row_vectors.c \

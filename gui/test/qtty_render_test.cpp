@@ -95,6 +95,7 @@ extern "C" {
 #include "../call_view.h"
 #include "../share_view.h"
 #include "../call_bar.h"
+#include "../screen_view.h"
 #include "../new_group_view.h"
 #include "../group_view.h"
 #include "../location_view.h"
@@ -603,6 +604,7 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_call_view call_v(empty_node, nullptr);
 	fzn_share_view share_v(empty_node, nullptr);
 	fzn_call_bar bar_v(ringing_node, nullptr);
+	fzn_screen_view screen_v([]() { return QImage(); });
 	fzn_new_group_view new_group_v(empty_node, nullptr);
 	fzn_group_view group_v(empty_node, nullptr);
 	fzn_location_view location_v(empty_node, nullptr);
@@ -974,6 +976,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "share_view", &share_v, "Nothing to send." },
 			/* A CALL RINGING HERE IS SAID, with who (sec 1238). */
 			{ "call_bar", &bar_v, "bob is calling you" },
+			/* THE OTHER END'S SCREEN, with how to look closer (sec 2182). */
+			{ "screen_view", &screen_v, "Closer" },
 			{ "new_group", &new_group_v, "Name the group" },
 			/* NO GROUP CHOSEN IS SAID (sec 1143). */
 			{ "group_view", &group_v, "No group chosen." },
