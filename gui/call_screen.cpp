@@ -263,7 +263,7 @@ void fzn_call_screen::heard(uint16_t from, const uint8_t *media, size_t len, uin
 		if (fzn_screen_in_live(m_in, now_ms) || w.kind == FZN_SCREEN_OVER)
 			return;
 		m_from = from;
-		memset(m_in, 0, sizeof(*m_in));
+		fzn_screen_in_another(m_in);
 	}
 	const int took = fzn_screen_in_take(m_in, &w, at_ms, now_ms);
 

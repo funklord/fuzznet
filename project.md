@@ -110090,6 +110090,13 @@ still, and whichever frame came next, the sound's as a rule, had it closed, and 
 lost for good (sec 1491). A tile let go is asked for again. One that takes nothing for 15 s is
 closed.
 
+**What a peer may ask of the one who looks.** A picture is made anew, of up to 26 MB, for a word of
+ten bytes: only for a showing under a number of its own, which every sender gives another size, and
+twice a second at most. What was put off is begun by the state said each second. The end of a showing
+ends whatever is up from before it, also one of a number never seen here, as the size may change just
+before Stop; and the end of another is no sign that this one goes on. Where the word of the end is
+lost, its channel closed with it, the picture stands until 6 s are silent.
+
 **A program from before** ignores stream 3, and decodes a JPEG of any size on stream 2 into its place
 for the camera, blanking it after 1.5 s. So the screen also goes there, 320 by 240 at most and under
 5000 bytes, every 700 ms. Where nobody says they see the tiles for 5 s, the person is told that an
@@ -110140,13 +110147,13 @@ needed halving. A tile takes 5 to 18 ms to encode, 44 at worst, on the window's 
 read, 67 were held and the rest let go.
 
 **Tests.** `screen_test`: the tiles over a line that loses and reorders, one who joins late, the
-rate. `call_screen_test`: two bars joined by a line that counts what goes: nothing before the
-choice, nothing but the end after each way of stopping, each pixel the same at the other end, the
-small picture for an older program, the closer look, both widths. `screen_feed_test`: a real capture
-of an Xvfb of the test's own, two windows of one title, a lock that tells nobody with and without a
-compositing window manager, and the lock asked over a D-Bus of its own and of a `dcop` of its own.
-`live_call` e5 to e7: the node's two rules, and a channel full for too long. Sabotage: the entries
-that name this section, 34.
+rate, an end under another number, and what a peer may have made. `call_screen_test`: two bars
+joined by a line that counts what goes: nothing before the choice, nothing but the end after each
+way of stopping, each pixel the same at the other end, the small picture for an older program, the
+closer look, both widths. `screen_feed_test`: a real capture of an Xvfb of the test's own, two
+windows of one title, a lock that tells nobody with and without a compositing window manager, and
+the lock asked over a D-Bus of its own and of a `dcop` of its own. `live_call` e5 to e7: the node's
+two rules, and a channel full for too long. Sabotage: the entries that name this section, 39.
 
 **Left.**
 

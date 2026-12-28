@@ -229,6 +229,72 @@ int main(void)
 	CHECK(fzn_screen_in_take(&l[0].in, &w, 0, now + 300u) == FZN_SCREEN_TOOK_NOTHING, "a showing gives way to the one before");
 	CHECK(!fzn_screen_in_live(&l[0].in, now + 200u + FZN_SCREEN_SILENT_MS), "one that fell silent is still shown");
 
+	/* A SHOWING ENDED UNDER A NUMBER NEVER SEEN HERE, its size changed just
+	 * before: the word ends the one that is. And one that ends nothing is no
+	 * sign that the screen is still shown. */
+	{
+		fzn_screen_in_t in;
+
+		memset(&in, 0, sizeof(in));
+		memset(&w, 0, sizeof(w));
+		w.kind = FZN_SCREEN_TILE;
+		w.share = 254;
+		w.width = 1280;
+		w.height = 800;
+		w.version = 1;
+		CHECK(fzn_screen_in_take(&in, &w, 0, 10000) == (FZN_SCREEN_TOOK_NEW | FZN_SCREEN_TOOK_WORD), "fixture: a showing");
+		w.kind = FZN_SCREEN_OVER;
+		w.share = 253;
+		CHECK(fzn_screen_in_take(&in, &w, 0, 15000) == FZN_SCREEN_TOOK_NOTHING && fzn_screen_in_live(&in, 15000),
+		      "the end of the showing before, late, ended this one");
+		CHECK(!fzn_screen_in_live(&in, 10000 + FZN_SCREEN_SILENT_MS), "the end of another showing kept one that fell silent");
+		w.share = 1; /* two on, round past 255 */
+		CHECK(fzn_screen_in_take(&in, &w, 0, 15500) == FZN_SCREEN_TOOK_OVER && !fzn_screen_in_live(&in, 15500),
+		      "ended under a number never seen here, the screen is still shown");
+		w.kind = FZN_SCREEN_TILE;
+		w.share = 0;
+		CHECK(fzn_screen_in_take(&in, &w, 0, 15600) == FZN_SCREEN_TOOK_NOTHING, "a late tile of before the end begins it again");
+		w.share = 2;
+		CHECK(fzn_screen_in_take(&in, &w, 0, 15700) == (FZN_SCREEN_TOOK_NEW | FZN_SCREEN_TOOK_WORD), "the next showing is not one");
+	}
+
+	/* A PICTURE MADE ANEW is large, and a word that asks for one is ten bytes:
+	 * another size only under another number, and those few a second. */
+	{
+		fzn_screen_in_t in;
+		int made = 0;
+
+		memset(&in, 0, sizeof(in));
+		memset(&w, 0, sizeof(w));
+		w.kind = FZN_SCREEN_TILE;
+		w.version = 1;
+		w.width = 2560;
+		for (i = 0; i < 200u; i++) {
+			w.height = (uint16_t)(2560u - (i & 1u));
+			made += (fzn_screen_in_take(&in, &w, 0, 20000 + 5 * i) & FZN_SCREEN_TOOK_NEW) != 0;
+		}
+		CHECK(made == 1 && in.height == 2560u, "each size said under one number made another picture");
+		made = 0;
+		for (i = 0; i < 200u; i++) {
+			w.share++;
+			made += (fzn_screen_in_take(&in, &w, 0, 22000 + 5 * i) & FZN_SCREEN_TOOK_NEW) != 0;
+		}
+		CHECK(made >= 1 && made <= 3, "each number said made another picture, however many a second");
+		made = 0;
+		for (i = 0; i < 100u; i++) {
+			/* ENDED BETWEEN, and from another of the call. */
+			w.kind = FZN_SCREEN_OVER;
+			(void)fzn_screen_in_take(&in, &w, 0, 24000 + 10 * i);
+			fzn_screen_in_another(&in);
+			w.kind = FZN_SCREEN_TILE;
+			w.share++;
+			made += (fzn_screen_in_take(&in, &w, 0, 24005 + 10 * i) & FZN_SCREEN_TOOK_NEW) != 0;
+		}
+		CHECK(made >= 1 && made <= 3, "ended and begun again, or by one after another, a picture is made each time");
+		/* AND IT IS SHOWN, once it stands. */
+		CHECK(fzn_screen_in_take(&in, &w, 0, 26000) & FZN_SCREEN_TOOK_WORD, "a screen that changed often is never shown");
+	}
+
 	if (failures) {
 		fprintf(stderr, "media screen_test: %d of %d checks failed\n", failures, checks);
 		return 1;

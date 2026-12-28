@@ -303,24 +303,37 @@ int fzn_screen_in_take(fzn_screen_in_t *in, const fzn_screen_word_t *w, uint32_t
 	int took = FZN_SCREEN_TOOK_WORD;
 
 	if (w->kind == FZN_SCREEN_OVER) {
-		/* ITS TILES STILL ON THEIR WAY are nothing from here on. */
-		const int was = in->live && in->share == w->share;
+		/* THIS SHOWING, or a later one never seen here, as its size may
+		 * change just before: the one there is ended either way. That of
+		 * one before, late, is nothing, and no sign of life. */
+		const int was = in->live;
 
+		if (was && (uint8_t)(w->share - in->share) >= 128u)
+			return FZN_SCREEN_TOOK_NOTHING;
+		/* ITS TILES STILL ON THEIR WAY are nothing from here on. */
 		in->over = 1;
 		in->over_share = w->share;
-		in->heard_ms = now_ms;
-		if (was)
-			in->live = 0;
+		in->over_ms = now_ms;
+		in->live = 0;
 		return was ? FZN_SCREEN_TOOK_OVER : FZN_SCREEN_TOOK_NOTHING;
 	}
 	if ((w->kind != FZN_SCREEN_STATE && w->kind != FZN_SCREEN_TILE)
-	    || (in->over && in->over_share == w->share && now_ms - in->heard_ms < FZN_SCREEN_SILENT_MS))
+	    || (in->over && (w->share == in->over_share || (uint8_t)(w->share - in->over_share) >= 128u)
+	        && now_ms - in->over_ms < FZN_SCREEN_SILENT_MS))
 		return FZN_SCREEN_TOOK_NOTHING;
 	if (!in->live || in->share != w->share || in->width != w->width || in->height != w->height) {
 		/* ONE OF THE SHOWING BEFORE, late: numbers go on, round past 255.
 		 * One not heard of any more is not before anything. */
 		if (fzn_screen_in_live(in, now_ms) && (uint8_t)(w->share - in->share) >= 128u)
 			return FZN_SCREEN_TOOK_NOTHING;
+		/* EACH IS A PICTURE MADE, of up to 26 MB, for ten bytes of a
+		 * peer's: another size only under a number of its own, as every
+		 * sender gives it, and those a few a second. The state, said once
+		 * a second, begins what was put off. */
+		if ((fzn_screen_in_live(in, now_ms) && in->share == w->share)
+		    || (in->new_ms && now_ms - in->new_ms < FZN_SCREEN_NEW_MS))
+			return FZN_SCREEN_TOOK_NOTHING;
+		in->new_ms = now_ms;
 		in->live = 1;
 		in->over = 0;
 		in->share = w->share;
@@ -337,6 +350,14 @@ int fzn_screen_in_take(fzn_screen_in_t *in, const fzn_screen_word_t *w, uint32_t
 		in->quickest = in->newest;
 	in->timed = 1;
 	return took;
+}
+
+void fzn_screen_in_another(fzn_screen_in_t *in)
+{
+	const uint64_t new_ms = in->new_ms;
+
+	memset(in, 0, sizeof(*in));
+	in->new_ms = new_ms;
 }
 
 int fzn_screen_in_news(const fzn_screen_in_t *in, const fzn_screen_word_t *tile)
