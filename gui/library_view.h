@@ -157,7 +157,10 @@ private:
 	QString m_fetching_said;
 	QPushButton *m_all = nullptr;
 	bool is_one_of(int row, int what) const;
-	bool all(int what, const QString &to);
+	/* The files shown that `what` is for, by root; and `what` done to those of `roots`. */
+	QList<QByteArray> roots_of_all(int what) const;
+	bool can_be(int row, int what) const;
+	bool all(int what, const QString &to, const QList<QByteArray> &roots);
 	void add_receivers(class QMenu *menu);
 	void choose_all();
 	class QPushButton *m_stop = nullptr;

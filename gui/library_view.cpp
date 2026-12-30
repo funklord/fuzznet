@@ -1475,28 +1475,38 @@ void fzn_library_view::add_receivers(QMenu *menu)
  * every file the finder and the kind show. Removed are those another device has alone. */
 bool fzn_library_view::is_one_of(int row, int what) const
 {
+	return !m_table->isRowHidden(row) && can_be(row, what);
+}
+
+/* THE FILE OF `row`, shown or not, as it stands now: whether `what` is for it. */
+bool fzn_library_view::can_be(int row, int what) const
+{
 	const QTableWidgetItem *it = m_table->item(row, 0);
 	const bool here = it->data(ROLE_HERE).toBool();
 
-	if (m_table->isRowHidden(row))
-		return false;
 	return what == FZN_LIBRARY_ALL_GET      ? !here && !it->data(ROLE_ARRIVING).toBool()
 	       : what == FZN_LIBRARY_ALL_REMOVE ? here && it->data(ROLE_HOLDERS).toUInt() >= 2u
 	                                        : here;
 }
 
-int fzn_library_view::count_all(int what) const
+QList<QByteArray> fzn_library_view::roots_of_all(int what) const
 {
-	int n = 0;
+	QList<QByteArray> roots;
 
 	for (int r = 0; r < m_table->rowCount(); r++)
-		n += is_one_of(r, what);
-	return n;
+		if (is_one_of(r, what))
+			roots << m_table->item(r, 0)->data(ROLE_ROOT).toByteArray();
+	return roots;
 }
+
+int fzn_library_view::count_all(int what) const { return (int)roots_of_all(what).size(); }
 
 void fzn_library_view::ask_all(int what, const QString &to)
 {
-	const int n = count_all(what);
+	/* THE FILES THE QUESTION IS ABOUT, sec 2209: those shown now. The list is read again
+	 * while it stands, and the finder may be written in; the button is for these. */
+	const QList<QByteArray> roots = roots_of_all(what);
+	const int n = (int)roots.size();
 	uint64_t bytes = 0;
 	int alone = 0;
 	bool keeps = false;
@@ -1504,13 +1514,13 @@ void fzn_library_view::ask_all(int what, const QString &to)
 	if (!n)
 		return;
 	if (what == FZN_LIBRARY_ALL_GET) {
-		(void)all(what, to);
+		(void)all(what, to, roots);
 		return;
 	}
 	if (what == FZN_LIBRARY_ALL_SHARE) {
 		m_confirm->offer(to.isEmpty() ? tr("Share the %n file(s) shown with every contact?", nullptr, n)
 		                              : tr("Share the %n file(s) shown with %1?", nullptr, n).arg(to),
-		                 tr("Share"), [this, to]() { (void)all(FZN_LIBRARY_ALL_SHARE, to); });
+		                 tr("Share"), [this, to, roots]() { (void)all(FZN_LIBRARY_ALL_SHARE, to, roots); });
 		return;
 	}
 	for (int r = 0; r < m_table->rowCount(); r++) {
@@ -1528,10 +1538,12 @@ void fzn_library_view::ask_all(int what, const QString &to)
 	if (keeps)
 		ask += QLatin1Char(' ')
 		       + tr("This device keeps copies of some kinds, and will get those again unless that is unticked first.");
-	m_confirm->offer(ask, tr("Remove"), [this]() { (void)all(FZN_LIBRARY_ALL_REMOVE, QString()); });
+	m_confirm->offer(ask, tr("Remove"), [this, roots]() { (void)all(FZN_LIBRARY_ALL_REMOVE, QString(), roots); });
 }
 
-bool fzn_library_view::all(int what, const QString &to)
+/* `what` with each of `roots` it is still for: one that has come to be on this device alone
+ * since it was asked about is not removed. */
+bool fzn_library_view::all(int what, const QString &to, const QList<QByteArray> &roots)
 {
 	struct many { QList<QByteArray> roots; int at = 0, did = 0; QString why; };
 	auto st = std::make_shared<many>();
@@ -1541,10 +1553,12 @@ bool fzn_library_view::all(int what, const QString &to)
 		return false;
 	}
 	for (int r = 0; r < m_table->rowCount(); r++)
-		if (is_one_of(r, what))
+		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
 			st->roots << m_table->item(r, 0)->data(ROLE_ROOT).toByteArray();
-	if (st->roots.isEmpty())
+	if (st->roots.isEmpty()) {
+		say(tr("None of those files can be any more: the library has changed."));
 		return false;
+	}
 	const auto ended = [this, st, what, to](bool stopped) {
 		const int left = (int)st->roots.size() - st->did;
 		QString line = what == FZN_LIBRARY_ALL_GET

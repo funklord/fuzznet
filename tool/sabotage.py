@@ -5795,8 +5795,8 @@ SABOTAGES = [
 	(
 		'all-those-hidden-too',
 		'gui/library_view.cpp',
-		'\tif (m_table->isRowHidden(row))\n\t\treturn false;\n\treturn what == FZN_LIBRARY_ALL_GET',
-		'\treturn what == FZN_LIBRARY_ALL_GET',
+		'\treturn !m_table->isRowHidden(row) && can_be(row, what);\n',
+		'\treturn can_be(row, what);\n',
 		'what is done to the files shown is done to every file; library_view_test -- sec 2205',
 	),
 	(
@@ -47672,6 +47672,13 @@ SABOTAGES = [
 	 """				export_files(dir);
 """,
 	 "the folder opened behind the dialog is exported and not the one asked for; notebook_view_test 'the folder opened behind the dialog was exported' -- sec 2209"),
+	("every-file-shown-when-answered",
+	 "gui/library_view.cpp",
+	 """		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
+""",
+	 """		if (is_one_of(r, what) && !roots.isEmpty())
+""",
+	 "a file that came to the library after its question was asked is shared or removed with those it was about; library_view_test 'a file that came after the question was shared' -- sec 2209"),
 ]
 
 

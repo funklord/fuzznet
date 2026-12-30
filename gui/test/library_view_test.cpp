@@ -113,6 +113,8 @@ static int song_big;
 static int talk_here;
 /* WHAT THE NODE SAYS OF THE TALK as it comes (sec 2205). */
 static const char *talk_file;
+/* THE TALK LISTED among the files here (sec 2209). */
+static int talk_listed;
 static int song_alone;
 static QStringList parts_asked, said_parts;
 /* WHAT THE VIEW SAID AS ITS SECOND SLICE WAS ASKED FOR (sec 1705). */
@@ -325,6 +327,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok %s %s\n", ME, ME);
+	if (talk_listed && !strcmp(line, "list file 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 " SONG ",4194304 " TALK ",9017753\n");
 	if (!strcmp(line, "list file 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 " SONG ",4194304 " MOVIE
 		                                    ",734003200,fetching=400/1000\n");
@@ -644,6 +648,30 @@ int main(int argc, char **argv)
 		CHECK(v.confirm() && (settle(v), true) && removed == 1 && v.status() == "1 file(s) removed from this device.",
 		      "room was not made, or not said");
 		removed = 0;
+		/* THE FILES THE QUESTION NAMED, sec 2209, whatever is shown by its answer: more are
+		 * here by then, or the finder says something else, or the last is on no other. */
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_SHARE, "bob");
+		talk_listed = 1;
+		CHECK(v.offered() == "Share the 1 file(s) shown with bob?" && v.refresh() && v.offered() == "Share the 1 file(s) shown with bob?"
+		              && v.count_all(fzn_library_view::FZN_LIBRARY_ALL_SHARE) == 2,
+		      "fixture: a second file came here while the first was asked about");
+		CHECK(v.confirm() && (settle(v), true) && v.status() == "1 file(s) shared with bob.",
+		      "a file that came after the question was shared with the one it was about");
+		snprintf(shares, sizeof shares, "%s", shares_were.constData());
+		talk_listed = 0;
+		removed = 0;
+		v.set_find("song");
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE, QString());
+		v.set_find("talk");
+		CHECK(v.confirm() && (settle(v), true) && removed == 1, "the file asked about was left, the finder saying another");
+		v.set_find("");
+		removed = 0;
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE, QString());
+		song_alone = 1;
+		CHECK(v.refresh() && v.confirm() && (settle(v), true) && !removed && !v.status().isEmpty(),
+		      "a file on no other device by the time of the answer was removed");
+		song_alone = 0;
+		(void)v.refresh();
 		snprintf(shares, sizeof shares, "%s", shares_were.constData());
 	}
 
