@@ -7842,9 +7842,9 @@ SABOTAGES = [
 	),
 	(
 		"contacts-view-card-address-unoffered",
-		"gui/contacts_view.cpp",
-		"\tm_address_row->show();\n\tsay(m_card_address->count()",
-		"\tsay(m_card_address->count()",
+		"gui/own_address_row.h",
+		"\t\tshow();\n\t\treturn lead",
+		"\t\treturn lead",
 		"a card refused for want of an address offers where peers see this host -- sec 1539",
 	),
 	(
@@ -8025,7 +8025,7 @@ SABOTAGES = [
 	(
 		"contacts-view-card-undrawn",
 		"gui/contacts_view.cpp",
-		"\t\t\tm_card_qr->show_text(card, FZN_QR_LEVEL_M);\n",
+		"\tm_card_qr->show_text(card, FZN_QR_LEVEL_M);\n",
 		"",
 		"my card is drawn as a code to scan -- sec 1555",
 	),
@@ -8101,16 +8101,16 @@ SABOTAGES = [
 	),
 	(
 		"contacts-view-card-own-interfaces-unoffered",
-		"gui/contacts_view.cpp",
+		"gui/own_address_row.h",
 		"\t\tif (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK && self.peer_port) {\n",
 		"\t\tif (false) {\n",
 		"a fresh host's card offers its own interfaces on the peer port -- sec 1561",
 	),
 	(
 		"contacts-view-typed-port-unchecked",
-		"gui/contacts_view.cpp",
-		"\tif (colon <= 0 || !port_ok || port == 0u || port > 65535u) {\n",
-		"\tif (colon <= 0) {\n",
+		"gui/own_address_row.h",
+		"\t\tif (colon <= 0 || !port_ok || port == 0u || port > 65535u)\n",
+		"\t\tif (colon <= 0)\n",
 		"an address typed without a usable port is refused -- sec 1561",
 	),
 	(
@@ -47513,6 +47513,13 @@ SABOTAGES = [
 		"they are contacts\", hex);\n\tpublish(\"contact\", hex);\n",
 		"they are contacts\", hex);\n",
 		"who asked somebody to be a contact is told nothing of the yes, and their window says they wait; live_typing setup -- sec 2208",
+	),
+	(
+		"gui-own-picture-not-fetched",
+		"gui/conversation_view.cpp",
+		"\t\tif (m_pictures->asked.contains(root) || file_size(ref)",
+		"\t\tif (!item->data(ROLE_IN).toBool() || m_pictures->asked.contains(root) || file_size(ref)",
+		"a picture this person sent from one device is a bare file line on their others; conversation_view_test -- sec 2208",
 	),
 	(
 		"gui-media-loaded-on-the-window",

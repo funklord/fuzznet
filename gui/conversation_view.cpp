@@ -5676,7 +5676,9 @@ void fzn_conversation_view::draw_pictures()
 				m_pictures->wanted << root;
 			continue;
 		}
-		if (!item->data(ROLE_IN).toBool() || m_pictures->asked.contains(root) || file_size(ref) > FZN_PICTURE_FETCH_MAX)
+		/* THIS USER'S OWN TOO, sec 2208: one sent from another device of theirs is not
+		 * here either, and stood as a bare file's line. */
+		if (m_pictures->asked.contains(root) || file_size(ref) > FZN_PICTURE_FETCH_MAX)
 			continue;
 		if (m_pictures->fetches < 0) {
 			fzn_rpc_config_get_resp_t on;

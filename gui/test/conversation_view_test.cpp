@@ -261,6 +261,13 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		                        ",pia," ID1 ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_A "/" PIC_A
 		                        "/%lld%%20beach.png\n",
 		                        (long long)picture_bmp.size(), (long long)picture_png.size());
+	/* WHAT THIS USER SENT MIA FROM ANOTHER DEVICE, sec 2208: neither here. */
+	if (!strcmp(line, "list message mia 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",mia," ID2 ",out,delivered,1700005900000,1700005900000,1,fzn:file/" PIC_D
+		                        "/" PIC_D "/9000000%%20big.jpg " BOB ",mia," ID1
+		                        ",out,delivered,1700005800000,1700005800000,1,fzn:file/" PIC_C "/" PIC_C
+		                        "/3000000%%20mine.jpg\n");
 	/* VIC'S VIDEOS, the first here and the second not. */
 	if (!strcmp(line, "list message vic 0"))
 		return (size_t)snprintf(reply, cap,
@@ -3561,6 +3568,18 @@ int main(int argc, char **argv)
 		(void)f.open("pia");
 		(void)pictures_until([&f]() { return f.pictured(0) && f.pictured(2); });
 		fzn_test_shot(&f, "conversation_pictures");
+		/* SENT FROM ANOTHER DEVICE OF THIS USER'S, sec 2208: fetched as one that came
+		 * in is, by the same size, and drawn. */
+		pictures_fetched.clear();
+		picture_arrived = 0;
+		{
+			fzn_conversation_view other(node, nullptr);
+			other.resize(320, 480);
+			CHECK(other.open("mia") && other.lines().size() == 2 && pictures_fetched == "c",
+			      "a picture this user sent from another device was not fetched, or one too large was");
+			picture_arrived = 1;
+			CHECK(pictures_until([&other]() { return other.pictured(0); }), "a picture this user sent was not drawn once here");
+		}
 		pictures_fetched.clear();
 		picture_arrived = 0;
 		pictures_off = 1;
