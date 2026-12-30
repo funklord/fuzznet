@@ -40624,7 +40624,10 @@ static int trump_safe(const uint8_t root[FZN_PUBKEY_LEN])
 #define DUPLICATES_PER_PASS 64u
 static struct {
 	uint64_t next, changed, took_ms;
+	size_t at; /* how far a pass has come that is not through, and 0 between two */
 } dups_ticking;
+
+static int duplicates_letting(void) { return dups.on && dups_ticking.at; }
 
 static void duplicates_tick(void)
 {
@@ -40643,19 +40646,29 @@ static void duplicates_tick(void)
 	 * gone since, may be what is not read yet. */
 	if (duplicates_behind())
 		return;
-	if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
-		return;
-	dups_ticking.next = now + DUPLICATES_EVERY_S;
-	dups_ticking.changed = node_catalog.changed;
+	if (!dups_ticking.at) {
+		if (now < dups_ticking.next && node_catalog.changed == dups_ticking.changed)
+			return;
+		dups_ticking.next = now + DUPLICATES_EVERY_S;
+		dups_ticking.changed = node_catalog.changed;
+	}
 	const int mode = duplicates_mode();
+	const uint64_t began = mono_ms();
 
-	for (i = 0; i < dups.ix.n && removed < DUPLICATES_PER_PASS; i++) {
+	/* IN STEPS, sec 2216: whether each trump is to be had is read from disk, and ten thousand
+	 * may wait for one laptop. A file that comes to stand elsewhere between two steps is
+	 * looked at by the next pass. */
+	for (i = dups_ticking.at, dups_ticking.at = 0; i < dups.ix.n && removed < DUPLICATES_PER_PASS; i++) {
 		fzn_node_file_status_t st;
 		fzn_request_t req;
 		char line[8u + 2u * FZN_PUBKEY_LEN + 1u], reply[256], hex[2u * FZN_PUBKEY_LEN + 1u],
 		        trump[2u * FZN_PUBKEY_LEN + 1u];
 		size_t n;
 
+		if (i % 16u == 15u && mono_ms() - began >= DUPLICATES_PASS_MS) {
+			dups_ticking.at = i;
+			break;
+		}
 		/* EVERY TRUMPED COPY where the estate removes them; where it lists
 		 * them, those of a group a person said to keep one copy only of. */
 		if (dups.ix.group[i] == i || (mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)
@@ -41607,6 +41620,7 @@ static struct {
 	size_t passed_n, passed_cap, files, here;
 	int filled; /* as many begun as at once, and not half of them here */
 	uint64_t began; /* when copies began to be wanting */
+	uint64_t swept, swept_changed; /* when the streamed copies were last looked at, and the catalogue's changes then */
 	struct {
 		uint8_t root[FZN_PUBKEY_LEN];
 		uint64_t until;
@@ -42440,12 +42454,15 @@ static void keep_tick(void)
 	const uint64_t now = wall_clock();
 	const int due = now >= kept_copies.next || node_catalog.changed != kept_copies.changed;
 	const int look = kept_copies.look;
+	/* WHAT IS PLAYED, sec 2216: as often, and at a change of the catalogue once a second at most;
+	 * a program open for a few seconds would else look once, before it has heard anybody. */
+	const int sweep = now >= kept_copies.swept + (node_catalog.changed != kept_copies.swept_changed ? 1u : KEEP_EVERY_S);
 	unsigned classes;
 
 	/* EVERY FEW SECONDS, at once when the catalogue has changed -- a file
 	 * catalogued is looked at as it arrives -- or a fetch has ended, and each
 	 * pass while the catalogue is walked. */
-	if (!due && !look && !keep_pressing())
+	if (!due && !look && !sweep && !keep_pressing())
 		return;
 	/* WHICH COPIES ANOTHER TRUMPS IS NOT KNOWN YET, sec 2206: one fetched now might only be removed. */
 	if (duplicates_filling())
@@ -42460,8 +42477,11 @@ static void keep_tick(void)
 	classes = keep_classes();
 	/* WHAT IS STREAMED AND NOT KEPT, let go once idle -- on every host,
 	 * whatever it keeps (sec 1474). */
-	if (due)
+	if (sweep) {
+		kept_copies.swept = now;
+		kept_copies.swept_changed = node_catalog.changed;
 		stream_sweep(now, classes);
+	}
 	if (!classes) {
 		memset(&kept_copies.begins, 0, sizeof(kept_copies.begins));
 		memset(&kept_copies.counts, 0, sizeof(kept_copies.counts));
@@ -76441,7 +76461,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((round_step && !round_pending && !step_held)
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
-			                                                                     || put_running() || keep_pressing() || duplicates_behind()
+			                                                                     || put_running() || keep_pressing() || duplicates_behind() || duplicates_letting()
 			                                                                     || export_running() || again_running() || letting_go
 			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending() || messages_letgo_pending()

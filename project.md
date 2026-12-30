@@ -112459,6 +112459,10 @@ stays, and is looked at again: once another has fetched the file, it goes. A mac
 as it may have let go of the file unheard; its copy costs disk here until it is back. Where two hosts have a played copy
 each and nobody else has the file, the one with the smaller key waits ten minutes more, so it hears of the other's.
 
+Whether a holder was heard is read from disk for each file, and ten thousand duplicates may wait for one laptop: the
+pass over them stops after 5 ms and goes on in the next turn of the loop, and played copies are looked at every five
+seconds, or once a second while the catalogue changes.
+
 **A person is told as much.** Of all the files shown, removed at once, those stay whose other holders have all been
 silent for a month, and how many is said. Removing a copy was let through with "1 other device of yours has it", also where that one
 was not heard of for months. The library says for how long, from a day on, and which device was heard last; `fuzznet

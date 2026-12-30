@@ -132,7 +132,8 @@ def said_when_silent(sock_path, line):
 
 
 # ANSWERED ONLY ONCE A PASSPHRASE IS STRETCHED, sec 1761, by design slow: 4 to 6 s at a load of 120.
-STRETCHED = ("put backup-file ", "put restore ")
+# AND ONLY ONCE THE FILE IS STORED: 48 MB in more than 5 s at a load of 85.
+STRETCHED = ("put backup-file ", "put restore ", "put file ")
 
 
 def ask(sock_path, line):

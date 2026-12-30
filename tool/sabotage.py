@@ -6050,8 +6050,8 @@ SABOTAGES = [
 	(
 		"duplicates-removed-by-old-groups",
 		"node/daemon.c",
-		"\tif (duplicates_behind())\n\t\treturn;\n\tif (now < dups_ticking.next",
-		"\tif (now < dups_ticking.next",
+		"\tif (duplicates_behind())\n\t\treturn;\n\tif (!dups_ticking.at) {",
+		"\tif (!dups_ticking.at) {",
 		"live_duplicates h: a copy a person said to keep is removed by groups found before the word -- sec 2184",
 	),
 	(
