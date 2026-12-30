@@ -38684,14 +38684,14 @@ SABOTAGES = [
 		"node/daemon.c",
 		"|| (mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)\n",
 		"|| 0\n",
-		"a host removes its duplicates though the estate said only to list them -- live_duplicates b, sec 1704",
+		"a host removes its duplicates though the estate said only to list them -- live_duplicates a, sec 1704",
 	),
 	(
 		"duplicates-trump-removed",
 		"node/daemon.c",
 		"if (dups.ix.group[i] == i || (mode",
 		"if (dups.ix.group[i] != i || (mode",
-		"the copy that trumps is removed and the poorer kept -- live_duplicates g, sec 1704",
+		"the copy that trumps is removed and the poorer kept -- live_duplicates f2, sec 1704",
 	),
 	(
 		"duplicates-settings-unread",
@@ -38761,7 +38761,7 @@ SABOTAGES = [
 		"node/daemon.c",
 		"dups.read != library_changes.next) {\n",
 		"0) {\n",
-		"a person asking is answered groups a minute stale, and a copy put since is not in them -- live_duplicates d, sec 1704",
+		"a person asking is answered groups a minute stale, and a copy put since is not in them -- live_duplicates b, sec 1704",
 	),
 	(
 		"sound-picture-never-printed",

@@ -73,6 +73,7 @@ from live_sound import write_tune  # noqa: E402
 from live_rpc import binary  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 260.0
+REMOVED_RE = re.compile(r"removed [0-9a-f]{16}\.\.\., a duplicate [0-9a-f]{16}\.\.\. trumps")
 
 
 def ffmpeg(*args):
@@ -131,6 +132,11 @@ def main(argv):
 			while time.monotonic() < live_trim.DEADLINE:
 				if all(listed(r).get("printed") == "1" for r in roots):
 					return
+				# A COPY REMOVED HAS NO PRINT TO WAIT FOR, and the deadline said nothing of why.
+				gone = REMOVED_RE.search(started[0].log())
+				if gone:
+					raise failed("%s: a copy was removed though the estate only lists duplicates: %s"
+					             % (what, gone.group(0)))
 				time.sleep(0.3)
 			raise failed("%s: not every file was printed: %r" % (what, [listed(r) for r in roots]))
 
@@ -387,8 +393,7 @@ def main(argv):
 				raise failed("g: a trump or a file in no group went: %r" % [r for r in kept if not held(r)])
 			if groups() != (0, []):
 				raise failed("g: after the removals, list duplicates found %r" % (groups(),))
-			started[0].wait_for(re.compile(r"removed [0-9a-f]{16}\.\.\., a duplicate [0-9a-f]{16}\.\.\. trumps"),
-			                    "the host saying why it removed a copy", within=5.0)
+			started[0].wait_for(REMOVED_RE, "the host saying why it removed a copy", within=5.0)
 			print("livecheck: g: library/duplicates remove: four trumped copies removed in %.1f s, every trump "
 			      "and every other file kept, none found after" % took)
 		except failed as e:
