@@ -43046,7 +43046,7 @@ static struct list_ask {
 	uint64_t again_ms;
 	unsigned tries;
 	size_t hosts; /* the sharer's, when it was asked last */
-	int used, out;
+	int used, out, seen;
 } list_asks[FZND_LIST_ASKS];
 
 static void list_answered(void *ctx, const uint8_t *reply, size_t reply_len)
@@ -43119,10 +43119,16 @@ static void list_asks_sent(void)
 		return;
 	node_notes.asked_fresh = 0;
 	looked_ms = now_ms;
+	/* NOT ONE WHOSE ANSWER IS STILL TO COME, sec 2211: the answer finds its row by its
+	 * place, and was taken for the change asked from there next. */
 	if (!fzn_node_notes_asks_settle(&node_notes)) {
-		memset(list_asks, 0, sizeof(list_asks));
+		for (i = 0; i < FZND_LIST_ASKS; i++)
+			if (!list_asks[i].out)
+				list_asks[i].used = 0;
 		return;
 	}
+	for (i = 0; i < FZND_LIST_ASKS; i++)
+		list_asks[i].seen = 0;
 	for (at = 0; fzn_node_notes_ask_next(&node_notes, at, key, sharer, request, sizeof(request), &len); at++) {
 		struct list_ask *a = NULL;
 		fzn_caller_t *to;
@@ -43138,7 +43144,8 @@ static void list_asks_sent(void)
 				a->used = 1;
 			}
 		if (!a)
-			return; /* as many as are asked at once */
+			continue; /* as many as are asked at once */
+		a->seen = 1;
 		if (a->out || a->again_ms > now_ms || !(to = list_host(sharer, a->tries, &a->hosts)))
 			continue;
 		if (!fzn_node_asks_send(&round_asks, to, request, len, wall_clock() + 60u, 3000u, list_answered,
@@ -43150,6 +43157,10 @@ static void list_asks_sent(void)
 			a->again_ms = now_ms + FZND_LIST_ASK_AGAIN_MAX_MS;
 		a->tries++;
 	}
+	/* A ROW WHOSE CHANGE IS LET GO is another's, though one that nobody answers still waits. */
+	for (i = 0; i < FZND_LIST_ASKS; i++)
+		if (!list_asks[i].seen && !list_asks[i].out)
+			list_asks[i].used = 0;
 }
 
 /* TOLD BY A CONTACT THAT WHAT IT SHARES CHANGED: what it gave is pulled now. */

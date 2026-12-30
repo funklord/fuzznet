@@ -112134,8 +112134,13 @@ asked its ways by a copy of its target's caller, on that socket; the answer ende
 entry in use. With one such the room for contacts never grew again (sec 1926). The answer is now its own, where
 the two share their keys.
 
+A change to a shared list whose answer was still to come had its row cleared when the last change was let go,
+and the answer was taken for the change asked from that row next: a refusal could drop it. The row stays until
+its answer. And a row whose change was let go while others waited was never free again; 64 such, and no change
+to a shared list was asked until a restart. It is freed when its change is no longer among them.
+
 **Found by** reading for one shape: a place in a table held while something else may rebuild it.
 
 **Tests:** `live_targets_moved`; `pair_test`, two callers on one socket. Sabotage:
 `targets-moved-under-their-asks`, `asks-beside-on-one-socket-stranded`. **Not tested:** the siblings', the
-sharers' and the members' tables, which go through the same two functions.
+sharers' and the members' tables, which go through the same two functions; the list's row.
