@@ -41077,6 +41077,11 @@ static int duplicates_behind(void)
 	return 0;
 }
 
+static int duplicates_letting(void)
+{
+	return 0;
+}
+
 static int duplicates_filling(void)
 {
 	return 0;
