@@ -112245,12 +112245,32 @@ already on the one that came back, a friend was in the roster twice, and `remove
 round later the friend was a contact again, as `c_` and eight digits. So with any contact two devices added apart. Now
 each add the device holds is removed.
 
+**And every add of its own that it had lost** (`fzn_node_roster_remove_before`). A friend was added after the backup, by
+the device that was then lost. Put back, it does not know that add, though it signed it; the other device gives it back. Whoever let
+that friend in again and removed them before the other device was heard had removed the second add alone, and a round
+later the friend was a contact on both, however long after. In six runs of eight of `live_road_back` the
+removal fell 0.2 s before the restored device met its own lost stream.
+
+Neither the record nor its number says which came first, as a device put back counts on from the backup. Its own stream does, once
+mended: what it had lost, and after it what it wrote alone. So where a host meets its own removal of somebody in its
+stream, each add of its own below that and still in force is removed too, by a record of its own. One added again since
+is above it and stays. And while it catches up, nobody who arrives is given a name, without which nobody is served as
+a contact.
+
+- *Rejected:* refusing `remove contact` until the other devices have been heard. They may be away for a week, and the
+  person wants somebody gone now. *Holding a removal against every add that arrives later*: another device's add
+  may be the later word, and nothing says when it was (sec 489).
+
 **Left:**
 
 - **Alone, a restored device does not ask its friends for what they wrote to it since.** They have it. Whoever has a
   stolen backup and its passphrase would be given that too, so it is the holder's to say.
 - **Somebody added after the backup** is unknown to the device restored, while they count it a contact. Neither is told.
+- An add by another device, which the restored one has not heard of as it removes that person, still counts as a new one
+  (sec 489), also where it was made before the backup was put back.
 - `was shown act N` is logged at every round while two machines run on one backup.
 
-**Tests:** `backup_file_test` (54), `hosts_view_test` (168), `pair_test`, and the main road whole in `live_road_back`.
-Sabotage: `backup-*`, `restore-*`, `roster-removal-of-one-add-alone`.
+**Tests:** `backup_file_test` (54), `hosts_view_test` (168), `pair_test`, `apply_test`, and the main road
+whole in `live_road_back`.
+Sabotage: `backup-*`, `restore-*`, `roster-removal-of-one-add-alone`, `roster-lost-add-*`,
+`roster-added-again-removed`, `roster-anothers-add-removed`.

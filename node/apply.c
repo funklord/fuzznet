@@ -2,6 +2,7 @@
 
 #include "apply.h"
 #include "roots.h"
+#include "roster.h"
 #include "settings.h"
 #include "siblings.h"
 
@@ -876,11 +877,62 @@ static enum outcome apply_body(fzn_node_apply_t *ap, uint32_t kind, const uint8_
 	}
 }
 
+/* An add judged against the removal under `cut` in this host's own stream. */
+struct own_removal {
+	fzn_node_journal_t *nj;
+	const uint8_t *self;
+	uint8_t cut[FZN_RECORD_ID_LEN];
+	int held_back;
+};
+
+static int added_before(void *ctx, const uint8_t act[FZN_REVOCATION_ID_LEN])
+{
+	struct own_removal *o = ctx;
+
+	if (!fzn_node_journal_stands(o->nj, o->self, o->cut, act))
+		return 0;
+	/* NOTHING OF THIS HOST'S IS WRITTEN NOW: a removal in no log would reach no other device. */
+	if (o->nj->catching_up || o->nj->leaving) {
+		o->held_back = 1;
+		return 0;
+	}
+	return 1;
+}
+
+/* THIS HOST'S REMOVAL OF A CONTACT, IN ITS STREAM, sec 2192. Back from a backup it had
+ * let somebody in again and removed them, knowing nothing of its own add of before
+ * the loss; another device gives that back, and the person was a contact again. The
+ * stream has the two in their order since the mending, so the removal is of both.
+ * One added again after the removal comes after it in the stream, and stays. */
+static enum outcome removed_here(fzn_node_apply_t *ap, fzn_record_t rec)
+{
+	struct own_removal o = { ap->journal, ap->id->pubkey, { 0 }, 0 };
+	uint8_t subject[FZN_PUBKEY_LEN];
+	fzn_node_roster_err_t err;
+	fzn_roster_record_t r;
+	size_t n = 0;
+
+	if (fzn_roster_open(fzn_record_body(rec), fzn_record_body_len(rec), &r) != FZN_ROSTER_OK
+	    || !fzn_record_id(rec, ap->hash, o.cut))
+		return APPLIED;
+	memcpy(subject, fzn_roster_subject(r), sizeof(subject));
+	err = fzn_node_roster_remove_before(ap->roster, ap->store, ap->id, ap->authority, subject, ap->revocations,
+	                                    ap->revocations->quorum, added_before, &o, &n);
+	if (n && ap->removed_again)
+		ap->removed_again(ap->removed_again_ctx, subject, n, err == FZN_NODE_ROSTER_OK);
+	return err == FZN_NODE_ROSTER_NOT_SAVED ? NOT_SAVED : o.held_back ? WAIT : APPLIED;
+}
+
 static enum outcome apply_one(fzn_node_apply_t *ap, fzn_record_t rec,
                               fzn_node_apply_tally_t *tally)
 {
-	return apply_body(ap, fzn_record_kind(rec), fzn_record_body(rec), fzn_record_body_len(rec),
-	                  fzn_record_issuer(rec), tally);
+	const enum outcome out = apply_body(ap, fzn_record_kind(rec), fzn_record_body(rec), fzn_record_body_len(rec),
+	                                    fzn_record_issuer(rec), tally);
+
+	if (out == APPLIED && ap->id && ap->roster && fzn_record_kind(rec) == (uint32_t)FZN_OBJECT_ROSTER_REMOVE
+	    && fzn_ct_memeq(fzn_record_issuer(rec), ap->id->pubkey, FZN_PUBKEY_LEN))
+		return removed_here(ap, rec);
+	return out;
 }
 
 fzn_node_apply_outcome_t fzn_node_apply_object(fzn_node_apply_t *ap, const uint8_t *object,

@@ -114,6 +114,13 @@ typedef struct fzn_node_apply {
 	int (*stage)(void *ctx, const uint8_t *body, size_t len,
 	             const uint8_t signer[FZN_PUBKEY_LEN]);
 	void *stage_ctx;
+	/* THIS HOST, sec 2192, or NULL: where its own removal of a contact comes in its stream
+	 * after an add of its own that it had lost, that add is removed too, by `id` under
+	 * `authority`, and `removed_again` told of it unless NULL. */
+	const fzn_node_identity_t *id;
+	const fzn_node_authority_t *authority;
+	void (*removed_again)(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], size_t adds, int logged);
+	void *removed_again_ctx;
 	/* WHAT RECONCILING NEED NOT DO AGAIN, sec 1882 (`node/reconcile.h`); NULL
 	 * does it every round. */
 	struct fzn_reconcile_settled *settled;

@@ -159,6 +159,21 @@ fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
                                             const fzn_revocation_store_t *revocations,
                                             size_t k);
 
+/* THIS NODE'S OWN REMOVAL HELD AGAINST ITS OWN EARLIER ADDS, sec 2192: every ACTIVE
+ * incarnation of `subject` that `id` added, and whose add `before` answers 1 for by the
+ * record's hash, removed as `fzn_node_roster_write` removes one. A node back from a
+ * backup does not know the adds it lost, so a removal it wrote did not name them; its
+ * own log says that they came first. Another member's add is not touched: whether that
+ * came before the removal nothing says. `*removed` counts them; NOT_SAVED and
+ * NOT_LOGGED as for a write, those removed being in force. */
+fzn_node_roster_err_t fzn_node_roster_remove_before(fzn_node_roster_t *nr, const fzn_persist_ops_t *store,
+                                                    const fzn_node_identity_t *id,
+                                                    const fzn_node_authority_t *authority,
+                                                    const uint8_t subject[FZN_PUBKEY_LEN],
+                                                    const fzn_revocation_store_t *revocations, size_t k,
+                                                    int (*before)(void *ctx, const uint8_t act[FZN_REVOCATION_ID_LEN]),
+                                                    void *ctx, size_t *removed);
+
 /* WHAT `subject` IS HERE: ACTIVE when any incarnation is; otherwise RETIRED
  * when any is, SUSPENDED when any is, ABSENT when none is held or every
  * writer is revoked. */

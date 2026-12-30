@@ -2866,6 +2866,179 @@ static void test_an_own_record_lost(void)
 	fzn_node_journal_close(&nj);
 }
 
+/* What `fzn_node_admin_log_roster` does in the daemon: the record in its writer's stream. */
+static int into_the_stream(void *ctx, const uint8_t *record, size_t len)
+{
+	return put(ctx, record[FZN_ROSTER_OFF_WRITER], record, len);
+}
+
+static int any_act(void *ctx, const uint8_t act[FZN_REVOCATION_ID_LEN])
+{
+	(void)ctx;
+	(void)act;
+	return 1;
+}
+
+static size_t again_told, again_adds;
+
+static void again(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], size_t adds, int logged)
+{
+	(void)ctx;
+	(void)subject;
+	again_told += logged ? 1u : 100u;
+	again_adds += adds;
+}
+
+/* A REMOVAL BY A HOST BACK FROM A BACKUP, sec 2192. Before it was lost it had added carol
+ * (LOST); put back, it does not know that, adds her again (ANEW) and removes that one.
+ * Mended, its stream has the three in this order. Then dave, removed and added again:
+ * he stays. And erin, whom M added too: M's add stays, as nothing says when it was. */
+static void test_a_removal_after_an_add_that_was_lost(void)
+{
+	static fzn_node_journal_t nj;
+	static fzn_revocation_t rev_entries[8];
+	static fzn_node_apply_t ap;
+	static fzn_node_roster_t roster, fresh;
+	fzn_node_identity_t id;
+	fzn_revocation_store_t revs;
+	fzn_persist_ops_t store = { 0 };
+	fzn_node_apply_tally_t t;
+	fzn_cap_id_t cap;
+	uint8_t r[FZN_PUBKEY_LEN], m[FZN_PUBKEY_LEN], carol[FZN_PUBKEY_LEN], dave[FZN_PUBKEY_LEN], erin[FZN_PUBKEY_LEN];
+	uint8_t obj[FZN_ROSTER_MAX_LEN], hop[FZN_HOP_LEN], inc[FZN_ROSTER_INCARNATION_LEN];
+	uint64_t held;
+	size_t len = 0, i, count = 0;
+	int ok = 1;
+	/* Who writes, 0 an add and 1 a removal, of whom, which incarnation. */
+	const struct {
+		uint8_t by, remove;
+		const uint8_t *whom;
+		uint8_t inc;
+	} said[] = { { 0x9a, 0, carol, 1 }, { 0x9a, 0, carol, 2 }, { 0x9a, 1, carol, 2 }, { 0x9a, 0, dave, 3 },
+		     { 0x9a, 1, dave, 3 },  { 0x9a, 0, dave, 4 },  { 0x9b, 0, erin, 5 },  { 0x9a, 0, erin, 6 },
+		     { 0x9a, 1, erin, 6 } };
+
+	memset(rows, 0, sizeof(rows));
+	again_told = again_adds = 0;
+	store.load = mem_load;
+	store.save = mem_save;
+	store.list = mem_list;
+	memset(&cap, 0x61, sizeof(cap));
+	key(r, 0x9a);
+	key(m, 0x9b);
+	key(carol, 0x9c);
+	key(dave, 0x9d);
+	key(erin, 0x9e);
+	memset(&id, 0, sizeof(id));
+	memcpy(id.pubkey, r, sizeof(r));
+	id.sign = &SIGN;
+	id.hash = &HASH;
+	CHECK(fzn_node_journal_init(&nj, dir, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_revocation_store_init(&revs, rev_entries, 8) == FZN_CHAIN_OK
+	              && fzn_node_roster_init(&roster, r, &cap, &SIGN, NULL, &HASH) == FZN_NODE_ROSTER_OK
+	              && fzn_node_roster_init(&fresh, r, &cap, &SIGN, NULL, &HASH) == FZN_NODE_ROSTER_OK,
+	      "fixture: a journal and a roster");
+	nj.own_sign = &SIGN;
+	nj.own = r;
+	roster.wrote = into_the_stream;
+	roster.wrote_ctx = &nj;
+	memset(&ap, 0, sizeof(ap));
+	ap.journal = &nj;
+	ap.revocations = &revs;
+	ap.roster = &roster;
+	ap.store = &store;
+	ap.root = r;
+	ap.capability = &cap;
+	ap.sign = &SIGN;
+	ap.hash = &HASH;
+	ap.id = &id;
+	ap.removed_again = again;
+	signing_as = 0x9a;
+	ok = fzn_chain_mint(r, m, &cap, 100u, FZN_NO_EXPIRY, 0, &SIGN, hop) == FZN_CHAIN_OK
+	     && put(&nj, 0x9a, hop, sizeof(hop));
+	for (i = 0; ok && i < sizeof(said) / sizeof(said[0]); i++) {
+		const uint8_t *by = said[i].by == 0x9a ? r : m;
+
+		memset(inc, said[i].inc, sizeof(inc));
+		signing_as = said[i].by;
+		/* THE LOST ADD NUMBERED PAST THE REMOVAL: a host put back counts on from the
+		 * backup, so the numbers do not say which came first. */
+		ok = (said[i].remove ? fzn_roster_issue_remove(by, said[i].whom, inc, 2u + i, &SIGN, obj, sizeof(obj), &len)
+		                     : fzn_roster_issue_add(by, said[i].whom, inc, i ? 2u + i : 90u, &SIGN, obj, sizeof(obj), &len))
+		             == FZN_ROSTER_OK
+		     && put(&nj, said[i].by, obj, len);
+	}
+	CHECK(ok, "fixture: the two hosts' streams");
+	held = fzn_node_journal_received(&nj, r, FZN_NODE_JOURNAL_STREAM);
+
+	/* WHILE NOTHING IS WRITTEN the removal waits, and with it what is after it. */
+	nj.catching_up = 1;
+	CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && t.waiting == 1u && !again_told
+	              && fzn_node_roster_standing(&roster, carol, &revs, 2u) == FZN_ROSTER_ACTIVE
+	              && fzn_node_roster_standing(&roster, dave, &revs, 2u) == FZN_ROSTER_ABSENT,
+	      "a removal was written by a host that is catching up, or passed over");
+	nj.catching_up = 0;
+	signing_as = 0x9a;
+	CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && t.waiting == 0u
+	              && fzn_node_roster_standing(&roster, carol, &revs, 2u) == FZN_ROSTER_RETIRED,
+	      "somebody removed is a contact again by an add this host had lost");
+	CHECK(again_told == 1u && again_adds == 1u
+	              && fzn_node_journal_received(&nj, r, FZN_NODE_JOURNAL_STREAM) == held + 1u,
+	      "the add removed after all is not told of, or its removal is in no log");
+	CHECK(fzn_node_roster_standing(&roster, dave, &revs, 2u) == FZN_ROSTER_ACTIVE,
+	      "somebody removed and then added again was removed by the removal of before");
+	CHECK(fzn_node_roster_standing(&roster, erin, &revs, 2u) == FZN_ROSTER_ACTIVE,
+	      "another host's add was removed by a removal that had not heard of it");
+	/* AND SO FROM THE STORE, and nothing more is said. */
+	CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && again_told == 1u
+	              && fzn_node_roster_load(&fresh, &store, &count) == FZN_NODE_ROSTER_OK
+	              && fzn_node_roster_standing(&fresh, carol, &revs, 2u) == FZN_ROSTER_RETIRED
+	              && fzn_node_roster_standing(&fresh, dave, &revs, 2u) == FZN_ROSTER_ACTIVE,
+	      "the removal of the add that was lost did not come back from the store");
+	/* STARTED AGAIN, the stream is walked from its beginning over a roster that has all
+	 * of it: dave's removal meets the add made after it, which stands. */
+	{
+		static fzn_node_apply_t after;
+		static fzn_revocation_t after_entries[8];
+		fzn_revocation_store_t after_revs;
+		size_t removed = 9;
+
+		fresh.wrote = into_the_stream;
+		fresh.wrote_ctx = &nj;
+		memset(&after, 0, sizeof(after));
+		after.journal = &nj;
+		after.revocations = &after_revs;
+		after.roster = &fresh;
+		after.store = &store;
+		after.root = r;
+		after.capability = &cap;
+		after.sign = &SIGN;
+		after.hash = &HASH;
+		after.id = &id;
+		after.removed_again = again;
+		/* WHERE A STREAM IS APPLIED TO is the open journal's own, so it is opened again. */
+		fzn_node_journal_close(&nj);
+		CHECK(fzn_node_journal_init(&nj, dir, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+		              && fzn_node_journal_follow(&nj, r, NULL) == FZN_NODE_JOURNAL_OK
+		              && fzn_node_journal_follow(&nj, m, NULL) == FZN_NODE_JOURNAL_OK
+		              && fzn_node_journal_received(&nj, r, FZN_NODE_JOURNAL_STREAM) == held + 1u,
+		      "fixture: the journal opened again");
+		nj.own_sign = &SIGN;
+		nj.own = r;
+		CHECK(fzn_revocation_store_init(&after_revs, after_entries, 8) == FZN_CHAIN_OK
+		              && fzn_node_apply_round(&after, &t) == FZN_NODE_PULL_OK && t.applied && again_told == 1u
+		              && fzn_node_roster_standing(&fresh, dave, &after_revs, 2u) == FZN_ROSTER_ACTIVE
+		              && fzn_node_roster_standing(&fresh, erin, &after_revs, 2u) == FZN_ROSTER_ACTIVE,
+		      "somebody added again after a removal was removed as the host started again");
+		/* ITS OWN ADDS ALONE, whatever is answered of another's. */
+		CHECK(fzn_node_roster_remove_before(&fresh, &store, &id, NULL, erin, &after_revs, 2u, any_act, NULL, &removed)
+		                      == FZN_NODE_ROSTER_OK
+		              && removed == 0u,
+		      "another host's add was taken for this one's own");
+	}
+	fzn_node_journal_close(&nj);
+}
+
 int main(void)
 {
 	char path[512];
@@ -2894,6 +3067,7 @@ int main(void)
 	test_a_vote_before_its_admin_grant();
 	test_a_delegable_members_vote_before_its_admin_grant();
 	test_an_own_record_lost();
+	test_a_removal_after_an_add_that_was_lost();
 	/* EVERY STREAM FILE, BY NAME, then the directory. */
 	for (i = 0; i < n_used; i++) {
 		static const char DIGITS[] = "0123456789abcdef";

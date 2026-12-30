@@ -327,6 +327,90 @@ static fzn_node_roster_err_t keep_own(fzn_node_roster_t *nr, const fzn_persist_o
 	return FZN_NODE_ROSTER_OK;
 }
 
+/* STANDING FIRST: the root alone, or a chain naming this node as its last
+ * grantee for the capability. Admission would refuse anything else; asking
+ * first says why. OK with the chain it writes under in `*hops`. */
+static fzn_node_roster_err_t writes_under(const fzn_node_roster_t *nr, const fzn_node_identity_t *id,
+                                          const fzn_node_authority_t *authority,
+                                          const uint8_t (**hops)[FZN_HOP_LEN], size_t *hop_count)
+{
+	fzn_chain_hop_t opened[FZN_CHAIN_MAX_HOPS];
+	size_t i;
+
+	*hops = NULL;
+	*hop_count = 0;
+	if (!authority || !authority->hop_count)
+		return memcmp(id->pubkey, nr->root, FZN_PUBKEY_LEN) == 0
+		                       || (nr->authority.roots
+		                           && nr->authority.roots->member(nr->authority.roots->ctx, id->pubkey))
+		               ? FZN_NODE_ROSTER_OK
+		               : FZN_NODE_ROSTER_NO_STANDING;
+	if (authority->hop_count > FZN_CHAIN_MAX_HOPS || !authority->hops)
+		return FZN_NODE_ROSTER_NO_STANDING;
+	for (i = 0; i < authority->hop_count; i++)
+		if (fzn_hop_open(authority->hops[i], FZN_HOP_LEN, &opened[i]) != FZN_CHAIN_OK)
+			return FZN_NODE_ROSTER_NO_STANDING;
+	if (memcmp(fzn_hop_grantee(opened[authority->hop_count - 1u]), id->pubkey, FZN_PUBKEY_LEN) != 0
+	    || memcmp(fzn_hop_capability(opened[authority->hop_count - 1u]), &nr->capability,
+	              sizeof(nr->capability)) != 0)
+		return FZN_NODE_ROSTER_NO_STANDING;
+	*hops = authority->hops;
+	*hop_count = authority->hop_count;
+	return FZN_NODE_ROSTER_OK;
+}
+
+/* ONE INCARNATION REMOVED, by a record of this node's. */
+static fzn_node_roster_err_t remove_one(fzn_node_roster_t *nr, const fzn_persist_ops_t *store,
+                                        const fzn_node_identity_t *id, const uint8_t subject[FZN_PUBKEY_LEN],
+                                        const uint8_t incarnation[FZN_ROSTER_INCARNATION_LEN],
+                                        const uint8_t (*hops)[FZN_HOP_LEN], size_t hop_count)
+{
+	uint8_t record[FZN_ROSTER_MIN_LEN];
+	size_t len = 0;
+
+	if (fzn_roster_issue_remove(id->pubkey, subject, incarnation, nr->roster.seq_seen + 1u, id->sign,
+	                            record, sizeof(record), &len) != FZN_ROSTER_OK
+	    || len != sizeof(record))
+		return FZN_NODE_ROSTER_REFUSED;
+	return keep_own(nr, store, record, hops, hop_count);
+}
+
+fzn_node_roster_err_t fzn_node_roster_remove_before(fzn_node_roster_t *nr, const fzn_persist_ops_t *store,
+                                                    const fzn_node_identity_t *id,
+                                                    const fzn_node_authority_t *authority,
+                                                    const uint8_t subject[FZN_PUBKEY_LEN],
+                                                    const fzn_revocation_store_t *revocations, size_t k,
+                                                    int (*before)(void *ctx, const uint8_t act[FZN_REVOCATION_ID_LEN]),
+                                                    void *ctx, size_t *removed)
+{
+	const uint8_t (*hops)[FZN_HOP_LEN] = NULL;
+	fzn_node_roster_err_t one, err = FZN_NODE_ROSTER_OK;
+	size_t hop_count = 0, i;
+
+	if (!nr || !store || !id || !id->sign || !subject || !before || !removed)
+		return FZN_NODE_ROSTER_MALFORMED;
+	*removed = 0;
+	/* A removal adds no entry to those held, so they are walked in place. */
+	for (i = 0; i < nr->roster.used; i++) {
+		const fzn_roster_entry_t *e = &nr->roster.entries[i];
+
+		if (memcmp(e->subject, subject, FZN_PUBKEY_LEN) != 0 || !e->added
+		    || memcmp(nr->roster.writers[e->add_writer].key, id->pubkey, FZN_PUBKEY_LEN) != 0
+		    || fzn_roster_state(&nr->roster, subject, e->incarnation, revocations, k) != FZN_ROSTER_ACTIVE
+		    || !before(ctx, e->add_act))
+			continue;
+		one = writes_under(nr, id, authority, &hops, &hop_count);
+		if (one == FZN_NODE_ROSTER_OK)
+			one = remove_one(nr, store, id, subject, e->incarnation, hops, hop_count);
+		if (one != FZN_NODE_ROSTER_OK && one != FZN_NODE_ROSTER_NOT_SAVED && one != FZN_NODE_ROSTER_NOT_LOGGED)
+			return one;
+		(*removed)++;
+		if (err == FZN_NODE_ROSTER_OK)
+			err = one;
+	}
+	return err;
+}
+
 fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
                                             const fzn_persist_ops_t *store,
                                             const fzn_node_identity_t *id,
@@ -338,34 +422,15 @@ fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
 {
 	uint8_t incarnation[FZN_ROSTER_INCARNATION_LEN];
 	uint8_t record[FZN_ROSTER_MIN_LEN];
-	fzn_chain_hop_t opened[FZN_CHAIN_MAX_HOPS];
 	size_t len = 0, hop_count = 0, i;
 	const uint8_t (*hops)[FZN_HOP_LEN] = NULL;
 	fzn_node_roster_err_t one, err = FZN_NODE_ROSTER_ABSENT;
 
 	if (!nr || !store || !id || !id->sign || !subject || (add && (!rng || !rng->fill)))
 		return FZN_NODE_ROSTER_MALFORMED;
-	/* STANDING FIRST: the root alone, or a chain naming this node as its
-	 * last grantee for the capability. Admission would refuse anything
-	 * else; asking first says why. */
-	if (authority && authority->hop_count) {
-		if (authority->hop_count > FZN_CHAIN_MAX_HOPS || !authority->hops)
-			return FZN_NODE_ROSTER_NO_STANDING;
-		for (i = 0; i < authority->hop_count; i++)
-			if (fzn_hop_open(authority->hops[i], FZN_HOP_LEN, &opened[i]) != FZN_CHAIN_OK)
-				return FZN_NODE_ROSTER_NO_STANDING;
-		if (memcmp(fzn_hop_grantee(opened[authority->hop_count - 1u]), id->pubkey,
-		           FZN_PUBKEY_LEN) != 0
-		    || memcmp(fzn_hop_capability(opened[authority->hop_count - 1u]), &nr->capability,
-		              sizeof(nr->capability)) != 0)
-			return FZN_NODE_ROSTER_NO_STANDING;
-		hops = authority->hops;
-		hop_count = authority->hop_count;
-	} else if (memcmp(id->pubkey, nr->root, FZN_PUBKEY_LEN) != 0
-	           && !(nr->authority.roots
-	                && nr->authority.roots->member(nr->authority.roots->ctx, id->pubkey))) {
-		return FZN_NODE_ROSTER_NO_STANDING;
-	}
+	one = writes_under(nr, id, authority, &hops, &hop_count);
+	if (one != FZN_NODE_ROSTER_OK)
+		return one;
 	if (add) {
 		/* AN ADD OF WHAT IS ACTIVE writes nothing: a second incarnation of
 		 * a live contact would only race the first. */
@@ -391,12 +456,7 @@ fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
 	for (i = 0; i < nr->roster.used; i++) {
 		if (!removable(nr, subject, id->pubkey, revocations, k, incarnation))
 			break;
-		if (fzn_roster_issue_remove(id->pubkey, subject, incarnation,
-		                            nr->roster.seq_seen + 1u, id->sign, record,
-		                            sizeof(record), &len) != FZN_ROSTER_OK
-		    || len != sizeof(record))
-			return FZN_NODE_ROSTER_REFUSED;
-		one = keep_own(nr, store, record, hops, hop_count);
+		one = remove_one(nr, store, id, subject, incarnation, hops, hop_count);
 		/* IN FORCE and not saved or logged is said, and the rest removed. */
 		if (one != FZN_NODE_ROSTER_OK && one != FZN_NODE_ROSTER_NOT_SAVED
 		    && one != FZN_NODE_ROSTER_NOT_LOGGED)

@@ -6614,8 +6614,26 @@ static void own_acts_applied(const fzn_node_admin_t *admin, const char *reply, s
 /* A CONTACT ADDED ON ANOTHER MEMBER came in, sec 1907: the round that names it and asks
  * that member for its hosts begins soon, and not a minute on. */
 static int contact_came;
+/* CONTACTS LEFT UNNAMED while this device caught up, sec 2192: a round soon after it has. */
+static int names_wait;
 /* A SETTING OR A PREKEY APPLIED, sec 2031: a sibling this host may have a way to now. */
 static int way_came;
+
+/* A CONTACT REMOVED HERE, whom an add of this device's own from before it was lost had made
+ * one again, sec 2192: the name a round may have given them meanwhile goes too. */
+static void removed_again(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], size_t adds, int logged)
+{
+	fzn_node_admin_t *admin = ctx;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	hex_of(subject, FZN_PUBKEY_LEN, hex);
+	say(logged ? FZN_ENTRY_NOTE : FZN_ENTRY_WARNING, "contact/roster",
+	    "%.16s, removed here, had %zu add(s) from before this device was lost, which another device gave back: "
+	    "removed too%s",
+	    hex, adds, logged ? "" : ", and not in this device's log or store");
+	if (!fzn_node_admin_contact_stands(admin, subject))
+		(void)fzn_node_admin_contact_remove(admin, subject, NULL);
+}
 
 static size_t apply_journal(void)
 {
@@ -28222,10 +28240,11 @@ static void caught_up(const char *how, size_t others)
 	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup, and %s", how);
 	/* ITS BACKUP TIME WRITTEN NOW, the first write it takes. */
 	backup_made_tick();
-	if (n) {
+	if (n)
 		journal_arrived = 1;
+	if (n || names_wait)
 		object_round_due = 1;
-	}
+	names_wait = 0;
 }
 
 /* AFTER A ROUND'S JOURNAL: `lacked` what this round's pulls brought, `answered`
@@ -73632,6 +73651,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_apply.revocations = &revoked;
 				node_apply.roots = &estate_roots;
 				node_apply.roster = roster_on ? &node_roster : NULL;
+				node_apply.id = &identity;
+				node_apply.authority = my_authority;
+				node_apply.removed_again = removed_again;
+				node_apply.removed_again_ctx = &admin;
 				node_apply.successions = successions_on ? &node_successions : NULL;
 				node_apply.store = store_ops;
 				node_apply.root = state.config.root;
@@ -74683,7 +74706,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						);
 					/* CONTACTS ADDED ON ANOTHER MEMBER, sec 489, named here so
 					 * they can be shared with and removed by name. */
-					if (roster_on && running_admin) {
+					/* NOT WHILE CATCHING UP, sec 2192: an add of before the loss
+					 * may be of somebody removed since, which is known once what
+					 * was put aside is written again, and with no name nobody is
+					 * served as a contact. */
+#ifdef FZN_RECORD_STORE_FILE_ON
+					names_wait = node_journal.catching_up;
+#endif
+					if (roster_on && running_admin && !names_wait) {
 						size_t named = 0;
 
 						if (fzn_node_roster_name_arrivals(&node_roster, store_ops, running,
