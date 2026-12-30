@@ -5150,8 +5150,8 @@ SABOTAGES = [
 	(
 		"backup-copy-left-in-cache",
 		"gui/hosts_view.cpp",
-		"\tto.close();\n\tfrom.remove();\n",
-		"\tto.close();\n",
+		"\t\t        (void)QFile::remove(staged);\n\t\t        return ended(true,",
+		"\t\t        return ended(true,",
 		"every key of a device is left in the cache -- sec 1761",
 	),
 	(
@@ -6624,8 +6624,8 @@ SABOTAGES = [
 	(
 		"live-backup-not-made-counts",
 		"node/daemon.c",
-		"\t\tif (ok) {\n\t\t\t/* THE ONE BEFORE KEPT, for `remove backup`. */\n",
-		"\t\t{\n\t\t\t/* THE ONE BEFORE KEPT, for `remove backup`. */\n",
+		"\t} else {\n\t\tn = (size_t)snprintf(reply, sizeof(reply), \"error %s\\n\",\n",
+		"\t} else {\n\t\tbackup_said(backup_job.since);\n\t\tn = (size_t)snprintf(reply, sizeof(reply), \"error %s\\n\",\n",
 		"live_identity d only: a backup that failed counts as one -- sec 1769, said only after since sec 1979",
 	),
 	(
@@ -14535,8 +14535,8 @@ SABOTAGES = [
 	(
 		"backup-name-taken-found-late",
 		"node/backup_file.c",
-		"\tif (lstat(path, &st) == 0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if (!b->rng",
-		"\tif (0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if (!b->rng",
+		"\tif (lstat(path, &st) == 0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if ((m->fd",
+		"\tif (0)\n\t\tok = no(why, \"a file of that name is there already\");\n\telse if ((m->fd",
 		"a backup to a name taken is refused only once the whole file is written; backup_file_test",
 	),
 	(
@@ -42731,18 +42731,18 @@ SABOTAGES = [
 		'a save to a picked name is said by its name, not its content:// address; conversation_view_test -- sec 2015',
 	),
 	(
-		'picked-restore-qfile-only',
-		'gui/hosts_view.cpp',
-		'\t\tif (!fzn_open_picked(picked, QIODevice::ReadOnly) || !staged.open()',
-		'\t\tif (!picked.open(QIODevice::ReadOnly) || !staged.open()',
-		'a backup picked by a name with brackets is read to be restored; hosts_view_test -- sec 2015',
+		"picked-restore-qfile-only",
+		"gui/hosts_view.cpp",
+		"if (!fzn_open_picked(picked, QIODevice::ReadOnly))",
+		"if (!picked.open(QIODevice::ReadOnly))",
+		"a backup picked by a name with brackets is read to be restored; hosts_view_test -- sec 2015",
 	),
 	(
-		'picked-backup-qfile-only',
-		'gui/hosts_view.cpp',
-		'from.open(QIODevice::ReadOnly) && fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)',
-		'from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate)',
-		'a backup into a picked name with brackets is put there; hosts_view_test -- sec 2015',
+		"picked-backup-qfile-only",
+		"gui/hosts_view.cpp",
+		"!fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)",
+		"!to.open(QIODevice::WriteOnly | QIODevice::Truncate)",
+		"a backup into a picked name with brackets is put there; hosts_view_test -- sec 2015",
 	),
 	(
 		"sticker-picker-hidden-focus-lost",

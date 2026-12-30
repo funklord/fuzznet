@@ -118,8 +118,10 @@ static int stepping(void *ctx, uint64_t done, uint64_t total, int quiet)
 	(void)ctx;
 	last_done = done;
 	last_total = total;
-	if (quiet == FZN_BACKUP_GO_ON)
+	if (quiet == FZN_BACKUP_GO_ON) {
 		went_on++;
+		return 1;
+	}
 	if (quiet == FZN_BACKUP_STAND) {
 		stands++;
 		if (moves_on) {

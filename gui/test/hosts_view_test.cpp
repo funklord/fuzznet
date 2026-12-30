@@ -738,6 +738,11 @@ int main(int argc, char **argv)
 			CHECK(ended(v, v.restore_from(uri, "correct horse")) && restored_read == "sealed" && v.status().startsWith("Restored."),
 			      "a backup picked by a name with brackets could not be read");
 			fzn_picked_opener() = nullptr;
+			CHECK(cache.entryList(pattern).isEmpty() && cache.entryList(QStringList("restore-*")).isEmpty(),
+			      "a picked file's copy, with every key, was left in the cache");
+			/* A FAILED RUN'S copies would fail the next one for nothing. */
+			for (const QString &left : cache.entryList(pattern))
+				(void)QFile::remove(cache.filePath(left));
 		}
 		CHECK(!ended(v, v.restore_from(dir.filePath("none"), "correct horse")) && v.status() == "that is not a backup",
 		      "a refused restore lost the node's words");
