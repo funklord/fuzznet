@@ -760,6 +760,26 @@ int main(int argc, char **argv)
 		picked.clear();
 		CHECK(v.pick_found(0) && picked == REF8 ":hi%20there",
 		      "a sticker's words were not asked on the picker's own row");
+		/* ANOTHER CHOSEN WHILE THE FIRST WAITS for its words: that one is sent, once. */
+		{
+			QStringList sent;
+			bool second = false;
+
+			v.on_pick([&sent](const QString &ref) { sent << ref; });
+			QTimer::singleShot(100, [&v, &second]() {
+				QTimer::singleShot(100, [&v]() {
+					for (QLineEdit *e : v.findChildren<QLineEdit *>())
+						if (e->accessibleName() == "What the sticker says") {
+							e->setText(QStringLiteral("hi there"));
+							emit_return(e);
+						}
+				});
+				second = v.pick_found(0);
+			});
+			CHECK(!v.pick_found(0) && second && sent.size() == 1 && sent.value(0) == REF8 ":hi%20there",
+			      "two stickers went with the words of one");
+			v.on_pick([&](const QString &ref) { picked = ref; });
+		}
 		/* THE PICKER GONE WHILE IT WAITS FOR THE WORDS (sec 2182): nothing is
 		 * picked, and the program goes on -- it waited for ever, for buttons
 		 * that were no more. */

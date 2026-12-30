@@ -682,12 +682,15 @@ bool fzn_sticker_picker_view::ask_words(int limit, QString *words)
 	fzn_type_here(m_words_edit);
 	QEventLoop wait;
 	int answer = 0;
+	/* ANOTHER STICKER CHOSEN MEANWHILE has the row, and this one is not sent: both waited on
+	 * the one button, and went with the words of the second. */
+	const unsigned mine = ++m_words_asks;
 	const QMetaObject::Connection sent = connect(m_words_send, &QPushButton::clicked, [&]() {
-		answer = 1;
+		answer = mine == m_words_asks;
 		wait.quit();
 	});
 	const QMetaObject::Connection entered = connect(m_words_edit, &QLineEdit::returnPressed, [&]() {
-		answer = 1;
+		answer = mine == m_words_asks;
 		wait.quit();
 	});
 	const QMetaObject::Connection cancelled = connect(m_words_cancel, &QPushButton::clicked, [&]() {

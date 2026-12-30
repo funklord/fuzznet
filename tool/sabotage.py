@@ -48008,6 +48008,15 @@ SABOTAGES = [
 	 "if (!file_state(nj, key, stream, 0, out) || !out->size || !fzn_file_time_wait(out->changed)",
 	 "if (!file_state(nj, key, stream, 0, out) || !fzn_file_time_wait(out->changed)",
 	 "the first start of a host with 300 devices takes half a minute; journal_place_test 'waited for the clock at each device' -- sec 2178"),
+	("words-sent-with-two-stickers",
+	 "gui/sticker_picker_view.cpp",
+	 """&QLineEdit::returnPressed, [&]() {
+		answer = mine == m_words_asks;
+""",
+	 """&QLineEdit::returnPressed, [&]() {
+		answer = 1;
+""",
+	 "two stickers chosen, one press of Send sends both; sticker_picker_view_test 'two stickers went with the words of one' -- sec 1515"),
 	("every-file-shown-when-answered",
 	 "gui/library_view.cpp",
 	 """		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))

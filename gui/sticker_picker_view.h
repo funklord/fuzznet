@@ -180,6 +180,7 @@ private:
 	 * host's sheet does, and gone. */
 	bool ask_words(int limit, QString *words);
 	class QWidget *m_words_row = nullptr;
+	unsigned m_words_asks = 0; /* the ask the row is for, and no older one */
 	class QLineEdit *m_words_edit = nullptr;
 	class QLabel *m_words_said = nullptr;
 	class QPushButton *m_words_send = nullptr, *m_words_cancel = nullptr;
