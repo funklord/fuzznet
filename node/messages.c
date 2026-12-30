@@ -1053,6 +1053,10 @@ static int keys_next(fzn_node_messages_rounding_t *r, uint8_t *request, size_t *
 
 	if (r->phase == KEYS_GIVE && nm->n_gives) {
 		r->n = nm->n_gives < FZN_NODE_MESSAGES_PER ? nm->n_gives : FZN_NODE_MESSAGES_PER;
+		/* WHICH THESE ARE, sec 2209: a line that comes while they are out puts its own
+		 * key after them, and what goes from the list is what was sent. */
+		for (l = 0; l < r->n; l++)
+			r->asked[l] = nm->gives[nm->n_gives - 1u - l];
 		r->sent = *request_len = give_request(nm, r->n, request);
 		return 1;
 	}
@@ -1116,6 +1120,7 @@ int fzn_node_messages_round_step(fzn_node_messages_rounding_t *r, const uint8_t 
 		situ_msg_t m;
 		situ_view_t v;
 		uint8_t taken, refused;
+		size_t i;
 
 		/* READ AS THE SCHEMA SAYS, sec 1378; no more answered than given
 		 * the codec's. */
@@ -1131,7 +1136,9 @@ int fzn_node_messages_round_step(fzn_node_messages_rounding_t *r, const uint8_t 
 			return keys_end(r, done, 0);
 		r->tally.given += taken;
 		r->tally.refused += refused;
-		r->nm->n_gives -= r->n;
+		for (i = 0; i < r->n; i++)
+			drop_key(r->nm->gives, &r->nm->n_gives, r->asked[i].contact, r->asked[i].epoch,
+			         r->asked[i].device);
 		return keys_next(r, request, request_len, done);
 	}
 	if (!want_take(r->nm, r->asked + r->i, r->n, reply, reply_len, &r->tally))

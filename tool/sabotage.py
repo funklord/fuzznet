@@ -47563,6 +47563,15 @@ SABOTAGES = [
 		"\t(void)of;\n",
 		"a client has the list a fetched text's root is read from filled again as a peer is asked; shelf_test -- sec 2209",
 	),
+	("a-give-takes-off-as-many",
+	 "node/messages.c",
+	 """			drop_key(r->nm->gives, &r->nm->n_gives, r->asked[i].contact, r->asked[i].epoch,
+			         r->asked[i].device);
+""",
+	 """			r->nm->n_gives--;
+""",
+	 "the keys given are taken off the end of the list: one noted while they were out is dropped "
+	 "in place of one sent, and never given; test_a_key_noted_while_one_is_given -- sec 2209"),
 ]
 
 

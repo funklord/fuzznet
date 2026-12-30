@@ -1212,6 +1212,37 @@ static void test_keys_through_a_hub(void)
 	      "B, which never talks to A, asks the hub and reads A's line");
 }
 
+/* A LINE WRITTEN WHILE A GIVE IS OUT, sec 2209, of another conversation: its key comes
+ * after those on their way, and is given too, where it went from the list for one sent. */
+static void test_a_key_noted_while_one_is_given(void)
+{
+	static fzn_node_messages_rounding_t r;
+	static uint8_t req[FZN_NODE_MESSAGES_REQUEST_MAX], out[FZN_NODE_MESSAGES_REPLY_MAX];
+	uint8_t id[FZN_MESSAGE_ID_LEN], other[FZN_PUBKEY_LEN];
+	link_t l = { &H, &A, 0 };
+	size_t req_len = 0, out_len = 0;
+	int ok, done = 0, turns = 0;
+
+	setup();
+	memcpy(other, X, sizeof(other));
+	other[3] ^= 0x55;
+	memset(id, 0x41, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, 5u, "one", 3u) == FZN_MESSAGES_OK
+	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && A.nm.n_gives == 1u
+	              && fzn_node_messages_round_begin(&r, &A.nm, req, sizeof(req), &req_len, &done) && !done,
+	      "fixture: a key on its way to be given");
+	id[0] = 0x42;
+	CHECK(fzn_messages_write(&A.nm.m, other, FZN_MESSAGE_OUT, id, 6u, "two", 3u) == FZN_MESSAGES_OK
+	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && A.nm.n_gives == 2u,
+	      "fixture: another noted meanwhile");
+	do {
+		ok = over(&l, req, req_len, out, sizeof(out), &out_len)
+		     && fzn_node_messages_round_step(&r, out, out_len, req, sizeof(req), &req_len, &done);
+	} while (ok && !done && turns++ < 8);
+	CHECK(ok && done && r.tally.given == 2u && A.nm.n_gives == 0u && rows_in(&H.store, FZN_PERSIST_CONVERSATION_KEY) == 2u,
+	      "a key noted while another was given was dropped, and never given");
+}
+
 /* A START, sec 2170: what was taken in before is not read again at once. The keys of its
  * lines are noted, those this device gives and those it lacks, a step at a time; and what
  * came meanwhile is taken in without waiting for that. */
@@ -4818,6 +4849,7 @@ int main(void)
 	test_the_verbs_need_the_user();
 	test_keys_travel();
 	test_keys_through_a_hub();
+	test_a_key_noted_while_one_is_given();
 	test_a_start_notes_keys_in_steps();
 	test_a_start_takes_the_keys_kept();
 	test_keys_cannot_be_planted();
