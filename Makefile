@@ -1754,7 +1754,7 @@ QT_CFLAGS += -I$(QTKIT_DIR)/include
 # test build after it.
 QT_CFLAGS += $(if $(SOFTKEYS_OBJS),-I$(SOFTKEYS_INCLUDE))
 QT_MOC    := $(shell pkg-config --variable=libexecdir $(subst Widgets,Core,$(FZN_PROBE_QT)))/moc
-QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_activity \
+QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_upgrade qtkit_activity \
               qtkit_announce qtkit_contrast qtkit_field qtkit_focus qtkit_picked qtkit_plain qtkit_refill qtkit_secret
 QTKIT_MOCS := qtkit_flow_layout qtkit_sheet qtkit_wrapping_label qtkit_field
 QTKIT_OBJS := $(QTKIT_SRCS:%=$(BUILD_DIR)/qtkit-build/%.o) $(QTKIT_MOCS:%=$(BUILD_DIR)/qtkit-build/moc_%.o)
