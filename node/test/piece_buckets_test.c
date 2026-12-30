@@ -256,7 +256,7 @@ static int serves_b(void *ctx, fzn_buckets_kind_t kind, const uint8_t subject[FZ
 	return kind == FZN_BUCKETS_PIECES && memcmp(subject, key_b, 32u) == 0;
 }
 
-static fzn_reconcile_gate_t gate_b = { serves_b, NULL, NULL };
+static fzn_reconcile_gate_t gate_b = { serves_b, NULL, NULL, NULL };
 
 /* A ANSWERING B. */
 static int to_a(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -307,7 +307,7 @@ static int serve_all;
 static int to_b(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
                 size_t cap, size_t *reply_len)
 {
-	fzn_reconcile_gate_t gate = { serves_a, NULL, NULL };
+	fzn_reconcile_gate_t gate = { serves_a, NULL, NULL, NULL };
 	fzn_reconcile_server_t srv;
 	size_t n;
 

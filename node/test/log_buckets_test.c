@@ -300,6 +300,8 @@ static size_t reply_cap = FZN_RECONCILE_REPLY_MIN;
 static int rename_in_flight;
 
 /* A ANSWERING B. */
+static const fzn_reconcile_gate_t *gate_a; /* what A serves by, NULL for everything */
+
 static int to_a(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
                 size_t cap, size_t *reply_len)
 {
@@ -312,6 +314,7 @@ static int to_a(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	srv.hash = &HASH;
 	srv.takers[FZN_BUCKETS_LOGS] = &filer_a;
 	srv.sender = key_b;
+	srv.gate = gate_a;
 	n = fzn_reconcile_serve(&srv, request, request_len, answer_buf,
 	                        cap < reply_cap ? cap : reply_cap);
 	if (!n)
@@ -902,6 +905,21 @@ static void test_archived_before_scanned(void)
 	CHECK(rmdir(archive) == 0, "the archive held something else, or would not go");
 }
 
+/* A IS ABOUT TO LET ONE GO, sec 2217. */
+static uint8_t going_id[FZN_BUCKETS_ID_LEN];
+static int all_served(void *ctx, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	(void)kind;
+	(void)subject;
+	return 1;
+}
+static int is_going(void *ctx, fzn_buckets_kind_t kind, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	(void)ctx;
+	return kind == FZN_BUCKETS_LOGS && memcmp(id, going_id, FZN_BUCKETS_ID_LEN) == 0;
+}
+
 /* WHETHER A PEER HOLDS AN ITEM, sec 592: B asks A, and A's answer carries
  * the length alone -- held, let go, or never held. */
 static void test_peer_holds(void)
@@ -925,6 +943,30 @@ static void test_peer_holds(void)
 	                      == FZN_RECONCILE_OK
 	              && held == 1,
 	      "a segment A holds was not said held");
+	/* ONE IT IS ABOUT TO LET GO is none for another host to count on, and is served yet. */
+	{
+		const fzn_reconcile_gate_t gate = { all_served, NULL, NULL, is_going };
+		static uint8_t whole[1u << 16];
+		uint8_t request[FZN_RECONCILE_ITEM_QUERY_LEN];
+		size_t got = 0;
+
+		gate_a = &gate;
+		CHECK(fzn_reconcile_peer_holds(FZN_BUCKETS_LOGS, id, to_a, NULL, reply, sizeof(reply), &held) == FZN_RECONCILE_OK
+		              && held == 1,
+		      "a segment was said not held, though another is the one about to go");
+		memcpy(going_id, id, sizeof(going_id));
+		CHECK(fzn_reconcile_peer_holds(FZN_BUCKETS_LOGS, id, to_a, NULL, reply, sizeof(reply), &held) == FZN_RECONCILE_OK
+		              && held == 0,
+		      "a segment A is about to let go was said held, for another host to count on");
+		request[0] = (uint8_t)FZN_CMD_RECONCILE;
+		request[1] = (uint8_t)FZN_RECONCILE_ITEM_QUERY;
+		request[2] = (uint8_t)FZN_BUCKETS_LOGS;
+		memcpy(request + 3, id, FZN_BUCKETS_ID_LEN);
+		memset(request + 3 + FZN_BUCKETS_ID_LEN, 0, sizeof(request) - 3u - FZN_BUCKETS_ID_LEN);
+		CHECK(to_a(NULL, request, sizeof(request), whole, sizeof(whole), &got) && got > FZN_RECONCILE_ITEM_HEAD_LEN,
+		      "a segment A is about to let go was served to nobody while it was there");
+		gate_a = NULL;
+	}
 	memset(none, 0x7d, sizeof(none));
 	CHECK(fzn_reconcile_peer_holds(FZN_BUCKETS_LOGS, none, to_a, NULL, reply, sizeof(reply),
 	                               &held)

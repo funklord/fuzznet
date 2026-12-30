@@ -45,7 +45,8 @@ older than the 60-day window when A next cuts:
     i  B archives its own segments, which A holds as copies; with the
        estate's `archive/replicas` at 3, `prune * archived count 0` holds
        every fossil back, two hosts holding each; at 2 it prunes them
-       (sec 592); and the same of its archived copy of A's (sec 593)
+       (sec 592); and the same of its archived copy of A's (sec 593). With
+       both to prune the two there are, one of them stays (sec 2217)
     j  B archives segments again and, with the estate's `archive/erasure`
        at 1+1, cuts each fossil into two pieces placed over its two hosts:
        A keeps one piece of each, the one placed on it, and B both until
@@ -789,12 +790,48 @@ def main(argv):
 				raise failed("i: under three replicas B held back %s of %s copies and keeps %r"
 				             % (got.group(2), got.group(1), packed(copy_archive)))
 			set_replicas(2)
+			before = [(d, d + "-before-i5") for d in (b_dir, b_logs)]
+			for d, saved in before:
+				shutil.copytree(d, saved, symlinks=True)
 			b_run("i5", ["prune * copy archived count 0"], COPY_PRUNED_RE)
 			if packed(copy_archive):
 				raise failed("i: under two replicas, A holding its own, B keeps %r"
 				             % packed(copy_archive))
 			print("livecheck: i: B's archived copy held back under three replicas, pruned "
 			      "under two")
+			# AND BOTH AT ONCE, sec 2217: B as it was before that, and A's rules
+			# prune its own as B's do the copies. Each has the other to count.
+			for d, saved in before:
+				shutil.rmtree(d)
+				os.rename(saved, d)
+			own_rules = ["--log-rule=archive * count 0", "--log-rule=prune * archived count 0"]
+			a = daemon(run, "ai6", a_dir, a_sock, extra=["--udp-port=" + port] + small + own_rules,
+			           log_dir=a_logs)
+			try:
+				b = daemon(run, "bi6", b_dir, b_sock,
+				           extra=["--root-at", "127.0.0.1", port] + small
+				           + ["--log-rule=prune * copy archived count 0"], log_dir=b_logs)
+				try:
+					until = time.time() + 45
+					while time.time() < until and not (COPY_PRUNED_RE.search(b.log())
+					                                   or OWN_PRUNED_RE.search(a.log())):
+						time.sleep(0.2)
+					# THE OTHER'S NEXT ROUND AND PASS, where it would go too.
+					time.sleep(12)
+				finally:
+					b.stop()
+			finally:
+				a.stop()
+			at_a = packed(os.path.join(a_logs, "archive"))
+			at_b = packed(copy_archive)
+			lost = [n for n in kept_copies if n not in at_a and n not in at_b]
+			both_have = [n for n in kept_copies if n in at_a and n in at_b]
+			if lost or both_have:
+				raise failed("i: of %d segment(s) two hosts were each to prune, %d are nowhere and %d "
+				             "on both; one was to go and one to stay"
+				             % (len(kept_copies), len(lost), len(both_have)))
+			print("livecheck: i: both hosts to prune the last two copies of %d segment(s): one of "
+			      "each stayed" % len(kept_copies))
 
 			# j: fossils cut into pieces, sec 597. B's own were pruned in
 			# phase i, so it logs until it has segments to archive again.

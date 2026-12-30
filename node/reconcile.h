@@ -174,6 +174,10 @@ typedef struct fzn_reconcile_gate {
 	int (*serves_item)(void *ctx, fzn_buckets_kind_t kind,
 	                   const uint8_t subject[FZN_PUBKEY_LEN],
 	                   const uint8_t id[FZN_BUCKETS_ID_LEN]);
+	/* ONE THIS HOST IS ABOUT TO LET GO, sec 2217 (may be NULL): whoever asks
+	 * whether it is held (`fzn_reconcile_peer_holds`), to let go of its own, is
+	 * told that it is not. Its bytes are served for as long as they are here. */
+	int (*going)(void *ctx, fzn_buckets_kind_t kind, const uint8_t id[FZN_BUCKETS_ID_LEN]);
 } fzn_reconcile_gate_t;
 
 /* `fzn_reconcile_answer`, with the buckets of append-only kinds answered

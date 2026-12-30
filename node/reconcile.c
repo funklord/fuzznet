@@ -545,6 +545,9 @@ static int readable(const fzn_reconcile_filer_t *filer, const uint8_t *ref, size
 	       && filer->read(filer->ctx, ref, ref_len, size - 1u, &probe, 1u);
 }
 
+/* PAST ANY END: whether an item is held, asked for its length and no byte. */
+#define HOLDS_ASKED_AT 0xffffffffu
+
 static size_t answer_item(const fzn_reconcile_server_t *srv, const fzn_buckets_t *b,
                           const fzn_reconcile_gate_t *gate, const uint8_t *request,
                           size_t request_len, uint8_t *reply, size_t reply_cap)
@@ -587,6 +590,8 @@ static size_t answer_item(const fzn_reconcile_server_t *srv, const fzn_buckets_t
 	}
 	if (err != FZN_BUCKETS_ABSENT && !served(gate, kind, subject)
 	    && !(gate && gate->serves_item && gate->serves_item(gate->ctx, (fzn_buckets_kind_t)kind, subject, id)))
+		len = 0;
+	if (offset == HOLDS_ASKED_AT && len && gate && gate->going && gate->going(gate->ctx, (fzn_buckets_kind_t)kind, id))
 		len = 0;
 	/* NOT HELD answers 0 of 0; an offset past the end, nothing of all. */
 	if (offset < len) {
@@ -2351,10 +2356,10 @@ fzn_reconcile_err_t fzn_reconcile_peer_holds(fzn_buckets_kind_t kind,
 	    || (unsigned)kind >= FZN_BUCKETS_KINDS)
 		return FZN_RECONCILE_ERR_MALFORMED;
 	/* PAST ANY END: the length, and no byte. */
-	item_query(request, (uint8_t)kind, id, 0xffffffffu);
+	item_query(request, (uint8_t)kind, id, HOLDS_ASKED_AT);
 	if (!ask(ask_ctx, request, sizeof(request), reply, reply_cap, &reply_len))
 		return FZN_RECONCILE_ERR_NO_ANSWER;
-	if (!item_answer(&m, reply, reply_len, (uint8_t)kind, id, 0xffffffffu, &v))
+	if (!item_answer(&m, reply, reply_len, (uint8_t)kind, id, HOLDS_ASKED_AT, &v))
 		return FZN_RECONCILE_ERR_SHAPE;
 	*held = fzn_reconcile_wire_fzn_reconcile_item_total_get(v) > 0u;
 	return FZN_RECONCILE_OK;

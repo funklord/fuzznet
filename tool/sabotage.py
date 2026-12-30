@@ -5779,6 +5779,13 @@ SABOTAGES = [
 		'a copy is removed for one on a device not heard of for months, and nothing says so; library_view_test -- sec 2216',
 	),
 	(
+		'fossil-going-said-held',
+		'node/reconcile.c',
+		'	if (offset == HOLDS_ASKED_AT && len && gate',
+		'	if (0 && gate',
+		'two hosts each let go of an archived segment for the copy the other is letting go of; log_buckets_test -- sec 2217',
+	),
+	(
 		'library-copies-of-any-host',
 		'cli/node_cli.c',
 		'\t\tif (of && (!s || memcmp(s->host, host, 8) != 0)) continue;\n',

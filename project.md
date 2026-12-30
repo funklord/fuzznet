@@ -112815,3 +112815,22 @@ Not read: `node/tcp_way.c`, `node/pressure.c`, part of `node/contact_devices.c`,
 `log/capture.c`, `spool/spool_file.c` and `spool/plan.c`, `roster/`, `chain/`, `session/`,
 `media/jitter.c`, `file_catalog/version.c`, `record/store_held.c`, `notes/import.c`, the
 walks `persist/` hands to drafts, groups, holdings and pairings, and the daemon's start.
+
+## 2217. Two hosts do not each let go of a fossil for the other's, 2026-12-30 {#replicas-one-at-a-time}
+
+Status:  settled 2026-12-30
+Decides: replicas-one-at-a-time
+
+Sec 592 lets a host prune an archived segment once `archive/replicas` hosts hold it, two unless set, itself counted, and
+promises that the last one stays. Each host asked the others and pruned some seconds later in the same round. Two whose
+rules came due together, as a rule by age makes them, each counted the other, and both pruned.
+
+**A host about to let one go says that it does not hold it** to whoever asks in order to let go of its own
+(`fzn_reconcile_gate_t`'s `going`); the segment itself is served for as long as it is there. Where both are asking at the
+same moment, the one with the smaller key goes first, and one that has answered *held* while it was asking keeps its own.
+What is counted once is asked again each round, so a host that said so and then kept it is counted from the next.
+
+*Rejected:* waiting some rounds by the order of the keys, as a played copy does (sec 2216): a host is asked here and answers
+now, so there is nothing to wait for.
+
+**Tests:** `log_buckets_test` `test_peer_holds`; `live_rejoin` i. Sabotage: `fossil-going-said-held`.

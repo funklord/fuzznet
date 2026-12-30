@@ -1891,6 +1891,40 @@ static void archive_where(char *out, size_t cap)
 #define FZND_REPLICA_NAMES 256u
 static char replica_ok[FZND_REPLICA_NAMES][FZN_BUCKETS_REF_MAX + 1u];
 static size_t n_replica_ok;
+/* AND THEIR ITEMS, sec 2217: whoever asks for one, to let go of its own, is told that it is not
+ * held here. Two hosts whose rules came due in the same minute each counted the other, and both
+ * let go of what was then nowhere. */
+static uint8_t replica_going[FZND_REPLICA_NAMES][FZN_BUCKETS_ID_LEN];
+/* THE ONE BEING COUNTED, while its holders are asked; 2 where one of them counts on this host's
+ * by now, and it stays. */
+static uint8_t replica_weighed[FZN_BUCKETS_ID_LEN];
+static int replica_weighing;
+
+static void replica_confirm(const char *ref, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	if (n_replica_ok >= FZND_REPLICA_NAMES)
+		return;
+	(void)snprintf(replica_ok[n_replica_ok], sizeof(replica_ok[0]), "%s", ref);
+	memcpy(replica_going[n_replica_ok++], id, FZN_BUCKETS_ID_LEN);
+}
+
+/* WHETHER THIS HOST LETS GO of `id`, asked by `asker`. Where both are counting it in the same
+ * moment, the one with the smaller key goes first. */
+static int replica_goes(const uint8_t id[FZN_BUCKETS_ID_LEN], const uint8_t asker[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	if (replica_weighing && memcmp(replica_weighed, id, FZN_BUCKETS_ID_LEN) == 0) {
+		if (memcmp(dlog.host, asker, FZN_PUBKEY_LEN) < 0)
+			return 1;
+		replica_weighing = 2;
+		return 0;
+	}
+	for (i = 0; i < n_replica_ok; i++)
+		if (memcmp(replica_going[i], id, FZN_BUCKETS_ID_LEN) == 0)
+			return 1;
+	return 0;
+}
 
 /* WHETHER `name` MAY GO: its ref, `ctx` its prefix -- `o/` for this node's
  * own, `c/HOSTHEX/` for a copy (sec 593) -- among those confirmed. */
@@ -7971,8 +8005,15 @@ static int serves_piece(void *ctx, fzn_buckets_kind_t kind, const uint8_t subjec
 	       && memcmp(host, to->sender, FZN_PUBKEY_LEN) == 0;
 }
 #define SERVES_PIECE serves_piece
+/* A FOSSIL ABOUT TO GO HERE is none for another host to count on, sec 2217. */
+static int item_going(void *ctx, fzn_buckets_kind_t kind, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	return kind == FZN_BUCKETS_LOGS && replica_goes(id, ((const struct serving_to *)ctx)->sender);
+}
+#define ITEM_GOING item_going
 #else
 #define SERVES_PIECE NULL
+#define ITEM_GOING NULL
 #endif
 
 static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *request,
@@ -7980,7 +8021,7 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 {
 	const fzn_node_apply_t *ap = (const fzn_node_apply_t *)ctx;
 	struct serving_to to = { sender, -1 };
-	fzn_reconcile_gate_t gate = { serves_bucket, &to, SERVES_PIECE };
+	fzn_reconcile_gate_t gate = { serves_bucket, &to, SERVES_PIECE, ITEM_GOING };
 	fzn_reconcile_filer_t lines = { line_file, line_wanted, &line_rules, NULL, NULL, NULL, NULL, NULL, NULL, lines_pushed };
 	fzn_reconcile_server_t srv;
 
@@ -8523,10 +8564,11 @@ static void weigh(struct pull_target *pulls, size_t npulls, uint64_t now, const 
 			}
 			/* HELD BY ITS PIECES, sec 599: as good as `want` replicas. */
 			if (prefix[0] == 'o' && pieces_enough(id)) {
-				if (n_replica_ok < FZND_REPLICA_NAMES)
-					memcpy(replica_ok[n_replica_ok++], ref, sizeof(replica_ok[0]));
+				replica_confirm(ref, id);
 				continue;
 			}
+			memcpy(replica_weighed, id, FZN_BUCKETS_ID_LEN);
+			replica_weighing = 1;
 			for (t = 0; t < npulls && holders < want; t++) {
 				struct peer_asking asking = { &pulls[t].caller, now, pulls[t].host, &pulls[t], 0 };
 				int has = 0;
@@ -8539,8 +8581,11 @@ static void weigh(struct pull_target *pulls, size_t npulls, uint64_t now, const 
 				    && has)
 					holders++;
 			}
-			if (holders >= want && n_replica_ok < FZND_REPLICA_NAMES)
-				memcpy(replica_ok[n_replica_ok++], ref, sizeof(replica_ok[0]));
+			const int counted_on = replica_weighing == 2;
+
+			replica_weighing = 0;
+			if (holders >= want && !counted_on && n_replica_ok < FZND_REPLICA_NAMES)
+				replica_confirm(ref, id);
 			else
 				(*short_of)++;
 		}
@@ -9507,6 +9552,7 @@ static int reconcile_begin_part(struct reconcile_peer *rp)
 		rp->gate.serves = serves_bucket;
 		rp->gate.ctx = &rp->to;
 		rp->gate.serves_item = NULL;
+		rp->gate.going = NULL;
 		switch (rp->part) {
 		case RECONCILE_CLASSES:
 			reconcile_notes.file = notes_file;
