@@ -463,11 +463,11 @@ static const struct subject SUBJECTS[] = {
 	{ "fzn_group_act_err_str", r_group_act, 4 },
 	{ "fzn_group_log_err_str", r_group_log, 11 },
 	{ "fzn_group_line_err_str", r_group_line, 6 },
-	{ "fzn_group_lines_err_str", r_group_lines, 6 },
+	{ "fzn_group_lines_err_str", r_group_lines, 7 },
 	{ "fzn_streams_err_str", r_streams, 7 },
 	{ "fzn_node_catalog_err_str", r_node_catalog, 4 },
 	{ "fzn_erasure_err_str", r_erasure, 3 },
-	{ "fzn_reconcile_err_str", r_reconcile, 6 },
+	{ "fzn_reconcile_err_str", r_reconcile, 7 },
 	{ "fzn_handover_err_str", r_handover, 6 },
 #ifdef FZN_RECORD_STORE_FILE_ON
 	{ "fzn_node_journal_err_str", r_njournal, 6 },

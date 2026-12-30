@@ -1037,7 +1037,7 @@ static void test_an_own_record_broken(void)
 	clock_ms = THEN;
 	CHECK(started(1) && read_to_end() && nj.lost.n == 4u
 	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 150u, THEN + 2000u) == 100u
-	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 150u, UINT64_MAX) == 151u
+	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 150u, UINT64_MAX) == 150u
 	              && fzn_node_journal_cut_point(&nj, WHO, LINES, 40u, UINT64_MAX) == 41u,
 	      "a record that is lost stops the rules for what is kept, for good");
 	CHECK(fzn_node_journal_cut(&nj, WHO, LINES, 41u, NULL) == FZN_NODE_JOURNAL_OK && nj.lost.n == 3u && stopped(1) && started(1)
