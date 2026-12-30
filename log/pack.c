@@ -737,7 +737,7 @@ void fzn_log_pack_dir_end(fzn_log_pack_stepping_t *s)
 		p.cc = s->cc;
 		packing_close(&p);
 	}
-	if (s->on && s->phase == 2)
+	if (s->on && (s->phase == 2 || s->phase == 3))
 		fzn_log_pack_verify_end(&s->check);
 	if (s->on && s->phase != 0 && s->at < s->n) {
 		char tmp[PATH_MAX_];
@@ -860,6 +860,34 @@ fzn_log_pack_err_t fzn_log_pack_dir_begin(fzn_log_pack_stepping_t *s, const char
 	return err;
 }
 
+/* WHETHER `packed` IS TO BE CHECKED before its segment is packed again: there, under a trailer
+ * whose prev is put in `s->state`, and not found wanting already. The one read that is not in
+ * steps, and made only after a pass was cut short. */
+static int packed_before(fzn_log_pack_stepping_t *s, const char *packed)
+{
+	return !s->unsound && access(packed, F_OK) == 0
+	       && fzn_log_pack_trailer_prev(packed, s->state) == FZN_LOG_PACK_OK
+	       && fzn_log_pack_verify_begin(&s->check, packed, s->state, s->hash, NULL, UINT64_MAX)
+	                  == FZN_LOG_PACK_OK;
+}
+
+/* AND FOUND SOUND, `carry` what the next segment is to name: the chain moved on to it where the
+ * pass was cut short before that, and only then the segment removed. */
+static fzn_log_pack_err_t packed_before_kept(fzn_log_pack_stepping_t *s, const char *from,
+                                             const uint8_t carry[FZN_LOG_PACK_HASH_LEN])
+{
+	if (memcmp(s->state, s->prev, FZN_LOG_PACK_HASH_LEN) == 0) {
+		if (!write_chain(s->fd, carry))
+			return FZN_LOG_PACK_ERR_FILE;
+		memcpy(s->prev, carry, sizeof(s->prev));
+	}
+	if (remove(from) != 0)
+		return FZN_LOG_PACK_ERR_FILE;
+	s->at++;
+	s->found++;
+	return FZN_LOG_PACK_OK;
+}
+
 fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t budget, int *done,
                                          size_t *packed)
 {
@@ -882,7 +910,9 @@ fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t bu
 			err = FZN_LOG_PACK_ERR_MALFORMED;
 			break;
 		}
-		if (s->phase == 0) {
+		if (s->phase == 0 && packed_before(s, to)) {
+			s->phase = 3;
+		} else if (s->phase == 0) {
 			struct packing p;
 
 			err = packing_open(&p, from, tmp, s->prev);
@@ -916,6 +946,25 @@ fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t bu
 			}
 			if (err != FZN_LOG_PACK_OK)
 				break;
+		} else if (s->phase == 3) {
+			uint8_t carry[FZN_LOG_PACK_HASH_LEN];
+			const uint64_t before = s->check.unpacked;
+			const char *name = strrchr(to, '/') + 1;
+			int checked_done = 0, is_signed = 0, sound;
+
+			sound = fzn_log_pack_verify_step(&s->check, budget - worked, &checked_done, carry, &is_signed,
+			                                 NULL)
+			        == FZN_LOG_PACK_OK;
+			worked += s->check.unpacked - before;
+			if (sound && !checked_done)
+				continue;
+			sound = sound && (!s->check.named[0] || strcmp(s->check.named, name) == 0);
+			fzn_log_pack_verify_end(&s->check);
+			s->phase = 0;
+			/* NOT WHOLE, or another's: packed afresh, over it. */
+			s->unsound = !sound;
+			if (sound && (err = packed_before_kept(s, from, carry)) != FZN_LOG_PACK_OK)
+				break;
 		} else {
 			uint8_t checked[FZN_LOG_PACK_HASH_LEN];
 			const uint64_t before = s->check.unpacked;
@@ -943,6 +992,7 @@ fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t bu
 				break;
 			}
 			memcpy(s->prev, s->next, sizeof(s->prev));
+			s->unsound = 0;
 			s->at++;
 			s->packed++;
 		}

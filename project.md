@@ -112948,6 +112948,17 @@ replaced by the one in the backup, so a second host could take the same store wh
 *Rejected:* a command taking the claim for a moment and settling: the claim is let go as it ends, so the daemon beside
 it could start on what the command was still moving.
 
+**A segment of the log that was packed was packed again after itself.** A pass renames the packed file into place, moves the
+chain on to it and removes the segment. Stopped between any two of those, or with the removal refused, both were there; the
+next pass packed the segment again, now naming its own hash as the one before it, and `--check-log` called the chain broken
+there for good. Now a pass which finds the packed file beside its segment checks it, under the hash its own trailer says is
+before it, in steps as it checks what it packs. Where it holds and says the segment's name, the chain is moved on if it had
+not been, and the segment removed; where it does not, the segment is packed over it, as ever.
+
+*Rejected:* the chain written before the renaming: cut short there, it names a segment that is nowhere.
+
 **Tests:** `backup_file_test` "THE CLAIM IS THE PROCESS'S"; `apart_test`; `live_road_back` b, a command run over and over
 while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`, `store-read-while-another-is-put-in-place`,
-`restore-clears-the-claim`, `restore-puts-an-old-claim-back`, `backup-holds-the-claim`.
+`restore-clears-the-claim`, `restore-puts-an-old-claim-back`, `backup-holds-the-claim`;
+`pack_test` `test_cut_short`: `log-pack-again-what-is-packed`, `log-pack-found-chain-not-moved`,
+`log-pack-found-of-another-name`.

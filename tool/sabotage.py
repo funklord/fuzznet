@@ -45350,6 +45350,27 @@ SABOTAGES = [
 		"a stepped pass holds no lock on the chain, and another instance packs the same segments between its steps; pack_test's test_steps -- sec 2085",
 	),
 	(
+		"log-pack-again-what-is-packed",
+		"log/pack.c",
+		"\treturn !s->unsound && access(packed, F_OK) == 0\n",
+		"\treturn 0 && access(packed, F_OK) == 0\n",
+		"a segment whose pass was cut short before its removal is packed after itself, and the chain broken for good; pack_test's test_cut_short -- sec 2219",
+	),
+	(
+		"log-pack-found-chain-not-moved",
+		"log/pack.c",
+		"\tif (memcmp(s->state, s->prev, FZN_LOG_PACK_HASH_LEN) == 0) {\n",
+		"\tif (0) {\n",
+		"a segment found packed that the chain has not come to is passed over, and the next names the one before it; pack_test's test_cut_short -- sec 2219",
+	),
+	(
+		"log-pack-found-of-another-name",
+		"log/pack.c",
+		"\t\t\tsound = sound && (!s->check.named[0] || strcmp(s->check.named, name) == 0);\n",
+		"",
+		"a packed file of another segment is taken for this one's, and its lines are removed; pack_test's test_cut_short -- sec 2219",
+	),
+	(
 		"log-pass-in-one-slice",
 		"node/daemon.c",
 		"\t\t\terr = fzn_log_pack_dir_step(&log_packing.pass, FZN_LOG_PACK_CHUNK, &done, &n);\n",

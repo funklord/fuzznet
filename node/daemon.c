@@ -2206,6 +2206,9 @@ static void log_pack_pump(void)
 		} else if (done && n) {
 			say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s packed", n, program);
 		}
+		if (done && err == FZN_LOG_PACK_OK && log_packing.pass.found)
+			say(FZN_ENTRY_NOTE, "log", "%zu segment(s) of %s were packed already, by a pass cut short: what it had not "
+			    "come to is done, and nothing packed twice", log_packing.pass.found, program);
 		if (done) {
 			log_packing.packed += n;
 			log_packing.at++;

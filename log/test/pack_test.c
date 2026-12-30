@@ -1116,6 +1116,80 @@ static void test_steps(void)
 	CHECK(rmdir(dir) == 0, "the directory of the steps did not empty");
 }
 
+/* `from` as `to`, whole. */
+static int copied(const char *from, const char *to)
+{
+	static uint8_t b[400000];
+	FILE *in = fopen(from, "rb"), *out = fopen(to, "wb");
+	size_t n = in ? fread(b, 1u, sizeof(b), in) : 0u;
+	int ok = in && out && n < sizeof(b) && fwrite(b, 1u, n, out) == n;
+
+	if (in)
+		(void)fclose(in);
+	return out && fclose(out) == 0 && ok;
+}
+
+/* A PASS CUT SHORT, sec 2219: between the packed file's renaming and the
+ * chain, or between that and the segment's removal, and one whose removal
+ * failed. Packed again, the segment named itself as the one before it, and
+ * the chain was broken there for good. */
+static void test_cut_short(void)
+{
+	static const uint64_t SETTLE = 10u * 1000000u;
+	static fzn_log_pack_stepping_t s;
+	fzn_log_pack_report_t report;
+	char dir[96], path[5][160], z[5][168], aside[128], chain_path[128], chain_was[128];
+	size_t packed = 0, i, steps = 0;
+	int done = 0;
+	fzn_log_pack_err_t err;
+
+	snprintf(dir, sizeof(dir), "%s/cut", top);
+	snprintf(aside, sizeof(aside), "%s/aside", dir);
+	snprintf(chain_path, sizeof(chain_path), "%s/netcfgd.chain", dir);
+	snprintf(chain_was, sizeof(chain_was), "%s/chain-was", dir);
+	CHECK(mkdir(dir, 0700) == 0, "fixture: a directory of its own");
+	for (i = 0; i < 5u; i++) {
+		snprintf(path[i], sizeof(path[i]), "%s/netcfgd.%zu.%zu.log", dir, 1000000u + i * 1000u, i);
+		snprintf(z[i], sizeof(z[i]), "%s/netcfgd.%zu.%zu.log.zst", dir, 1000000u + i * 1000u, i);
+	}
+#define PASS() fzn_log_pack_dir(dir, "netcfgd", &HASH, NULL, 9000000u + SETTLE, SETTLE, &packed)
+#define HELD(n)                                                                                \
+	(fzn_log_pack_check(dir, "netcfgd", &HASH, &SIGN, &report) == FZN_LOG_PACK_OK          \
+	 && report.segments == (n))
+	CHECK(make_segment(path[0], 30000u) && copied(path[0], aside) && PASS() == FZN_LOG_PACK_OK && packed == 1u
+	              && rename(aside, path[0]) == 0 && make_segment(path[1], 200u),
+	      "fixture: one packed and in the chain, its segment left, and another after it");
+	err = fzn_log_pack_dir_begin(&s, dir, "netcfgd", &HASH, NULL, 9000000u + SETTLE, SETTLE);
+	while (err == FZN_LOG_PACK_OK && !done && ++steps < 100u)
+		err = fzn_log_pack_dir_step(&s, 1000u, &done, &packed);
+	CHECK(err == FZN_LOG_PACK_OK && done && packed == 1u && s.found == 1u && steps > 20u,
+	      "the one packed already was packed again, or checked in one step");
+	CHECK(!exists(path[0]) && !exists(path[1]) && HELD(2u), "after a removal cut short the chain does not hold");
+
+	CHECK(copied(chain_path, chain_was) && make_segment(path[2], 300u) && copied(path[2], aside)
+	              && PASS() == FZN_LOG_PACK_OK && rename(aside, path[2]) == 0 && rename(chain_was, chain_path) == 0
+	              && make_segment(path[3], 400u),
+	      "fixture: one packed that the chain has not come to");
+	CHECK(PASS() == FZN_LOG_PACK_OK && packed == 1u && !exists(path[2]) && !exists(path[3]) && HELD(4u),
+	      "after a pass cut short before the chain, it does not hold");
+
+	/* NOT WHOLE, or packed as another: packed afresh. */
+	CHECK(make_segment(path[4], 500u) && copied(z[3], z[4]) && PASS() == FZN_LOG_PACK_OK && packed == 1u
+	              && !exists(path[4]) && HELD(5u) && strstr(packed_text(z[4]), "netcfgd.1004000.4.log.zst"),
+	      "another segment's packed file was taken for this one's");
+	CHECK(make_segment(path[4], 500u) && truncate(z[4], 40) == 0 && PASS() == FZN_LOG_PACK_OK && packed == 1u
+	              && !exists(path[4]) && packed_text(z[4])[0] == 'a',
+	      "a packed file that is not whole was taken for the segment");
+#undef PASS
+#undef HELD
+	for (i = 0; i < 5u; i++) {
+		(void)remove(path[i]);
+		(void)remove(z[i]);
+	}
+	(void)remove(chain_path);
+	CHECK(rmdir(dir) == 0, "the directory of the passes cut short did not empty");
+}
+
 int main(void)
 {
 	(void)snprintf(top, sizeof(top), "/tmp/fzn-pack-test-XXXXXX");
@@ -1131,6 +1205,7 @@ int main(void)
 	test_archive();
 	test_three_hundred_segments();
 	test_steps();
+	test_cut_short();
 	CHECK(rmdir(top) == 0, "the scratch directory is empty, and goes");
 
 	if (failures) {

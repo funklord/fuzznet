@@ -301,18 +301,26 @@ fzn_log_pack_err_t fzn_log_pack_dir(const char *dir, const char *program,
  * open and locked, so a caller must not run another call of this file on
  * the same program meanwhile -- closing any descriptor of the chain's file
  * would let the lock go. The struct is large: keep it where it lives long.
+ *
+ * A PASS CUT SHORT between the packed file's renaming and the segment's
+ * removal, or whose removal failed, leaves both, sec 2219. The next takes a
+ * packed file that verifies, under its own trailer's prev, for what it is:
+ * the chain is moved on to it where it had not been, the segment removed and
+ * `found` counted. Packed again, it named itself as the one before it.
  */
 typedef struct fzn_log_pack_stepping {
 	int on;      /* a pass is under way, BEGIN to its last STEP or END */
 	int fd;      /* the chain's file, locked, while `on` and not `idle` */
 	int idle;    /* nothing to pack, or another instance packs */
-	int phase;   /* 0 the next segment, 1 packing it, 2 checking it */
+	int phase;   /* 0 the next segment, 1 packing it, 2 checking it, 3 checking one found packed */
+	int unsound; /* the one found did not hold: it is packed again */
 	const fzn_hash_ops_t *hash;
 	fzn_log_pack_signer_t signer;
 	int has_signer;
 	char dir[512];
 	char (*names)[256]; /* the settled segments, oldest first */
 	size_t n, at, cap, packed;
+	size_t found; /* found packed already, and their segments removed */
 	void *in, *out, *cc; /* the segment under way, while `phase` is 1 */
 	uint8_t prev[FZN_LOG_PACK_HASH_LEN], state[FZN_LOG_PACK_HASH_LEN];
 	uint8_t next[FZN_LOG_PACK_HASH_LEN];
