@@ -329,6 +329,14 @@ int fzn_node_wake_due(uint64_t now, uint64_t heard_ms, uint64_t sent_ms, uint64_
 	return !sent_ms || now < sent_ms || now - sent_ms >= FZN_NODE_WAKE_EVERY_MS;
 }
 
+void fzn_node_idle_woke(fzn_node_idle_t *s, uint64_t now)
+{
+	if (!s || !s->started)
+		return;
+	s->woke = now;
+	s->caught_up = 0;
+}
+
 int fzn_node_idle_due(fzn_node_idle_t *s, const fzn_node_hostup_state_t *st, uint64_t now,
                       uint64_t idle_ms)
 {

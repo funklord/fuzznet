@@ -172,14 +172,19 @@ int fzn_node_wake_due(uint64_t now, uint64_t heard_ms, uint64_t sent_ms, uint64_
 /* THIS HOST'S IDLE CLOCK, zeroed at start. */
 typedef struct fzn_node_idle {
 	uint64_t started;   /* when this host started, ms */
-	uint64_t caught_up; /* when a pull was first answered since, ms; 0 not yet */
+	uint64_t caught_up; /* when a pull was first answered since that or `woke`, ms; 0 not yet */
 	uint64_t since;     /* when a hold last stood on it, ms; 0 none since start */
 	uint64_t asked;     /* when it last asked to be switched off, ms; 0 never */
+	uint64_t woke;      /* when it last woke from a sleep, ms; 0 not since it started */
 } fzn_node_idle_t;
+
+/* AWAKE AGAIN at `now`, sec 2214: holds and switches written while it slept have not reached
+ * it, as at a start, so it is to hear another host before it switches itself off. */
+void fzn_node_idle_woke(fzn_node_idle_t *s, uint64_t now);
 
 /* 1 WHEN THIS HOST SHOULD SWITCH ITSELF OFF NOW, its holds `st` at `now`, and
  * `idle_ms` its idle time (0: never). Not before it has heard another host
- * since it started -- holds written while it was off reach it in a round --
+ * since it started or woke -- holds written while it was off reach it in a round --
  * nor while one is about to start, nor twice in one idle time. */
 int fzn_node_idle_due(fzn_node_idle_t *s, const fzn_node_hostup_state_t *st, uint64_t now,
                       uint64_t idle_ms);

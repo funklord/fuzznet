@@ -130,6 +130,34 @@ SABOTAGES = [
 		'a change written again in its own second loses to the revert signed with it; node apply_test -- sec 2214',
 	),
 	(
+		'away-off-asleep-obeyed',
+		'node/daemon.c',
+		'\tif (node_idle.woke != woke_seen) {\n',
+		'\tif (0 && node_idle.woke != woke_seen) {\n',
+		'a machine told to switch off while it slept does so under whoever opens it; live_away e -- sec 2214',
+	),
+	(
+		'away-woke-not-told',
+		'node/daemon.c',
+		'\t\t\t\tif (node_records.now_ms)\n\t\t\t\t\tfzn_node_idle_woke(',
+		'\t\t\t\tif (0 && node_records.now_ms)\n\t\t\t\t\tfzn_node_idle_woke(',
+		'a machine woken for a hold switches itself off before it hears of it; live_away f -- sec 2214',
+	),
+	(
+		'away-woke-is-heard',
+		'node/hostup.c',
+		'\ts->woke = now;\n\ts->caught_up = 0;\n',
+		'\ts->woke = now;\n',
+		'a machine awake again counts what it heard before it slept; node records_test -- sec 2214',
+	),
+	(
+		'away-offer-open',
+		'node/daemon.c',
+		'\treturn boot_ms() / 1000u;\n',
+		'\treturn mono_ms() / 1000u;\n',
+		"an offer to be found is open after a sleep, its code's life over; live_away g -- sec 2214",
+	),
+	(
 		'away-sleep-unseen',
 		'node/clocks.c',
 		'(gone > stood && gone - stood >= FZN_NODE_BACK_SLEPT_MS)',
@@ -14661,8 +14689,8 @@ SABOTAGES = [
 	(
 		"off-by-the-holders-clock",
 		"node/daemon.c",
-		"\t            && (off_at >= node_idle.started || (off_caught && off_at > off_at_caught));\n",
-		"\t            && off_at >= node_idle.started;\n",
+		"\t            && (off_at >= back_at || (off_caught && off_at > off_at_caught));\n",
+		"\t            && off_at >= back_at;\n",
 		"a machine whose clock runs ahead never counts a turn-off; live_hostup p -- sec 1950",
 	),
 	(

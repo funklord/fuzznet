@@ -1639,6 +1639,16 @@ static void test_waking_and_idling(void)
 	CHECK(fzn_node_idle_due(&s, &none, t + 2u * idle + 1000u, idle), "not switched off when idle");
 	CHECK(!fzn_node_idle_due(&s, &none, t + 2u * idle + 2000u, idle), "asked to switch off twice at once");
 	CHECK(fzn_node_idle_due(&s, &none, t + 3u * idle + 2000u, idle), "not asked again an idle time later");
+	/* AWAKE AFTER A SLEEP longer than its idle time, sec 2214: as after a start. */
+	fzn_node_idle_woke(&s, t + 9u * idle);
+	CHECK(!fzn_node_idle_due(&s, &none, t + 9u * idle, idle), "switched off as it woke, before hearing anybody");
+	CHECK(!fzn_node_idle_due(&s, &none, t + 11u * idle, idle), "awake, switched off before hearing anybody");
+	s.caught_up = t + 11u * idle;
+	CHECK(!fzn_node_idle_due(&s, &none, t + 12u * idle - 1u, idle) && fzn_node_idle_due(&s, &none, t + 12u * idle, idle),
+	      "awake, the idle time is not counted from when it heard another");
+	memset(&s, 0, sizeof(s));
+	fzn_node_idle_woke(&s, t);
+	CHECK(!s.woke, "a host with no start yet woke");
 }
 
 static void test_the_wake(void)

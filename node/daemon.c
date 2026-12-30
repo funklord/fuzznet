@@ -14406,6 +14406,10 @@ static void hostup_idle(uint64_t now)
 	static int on_decided;
 	int status, off_asked, off_now, woken, held;
 	uint64_t woke_at;
+	/* AWAKE AGAIN IS AS A START, sec 2214, for a turn-off sent meanwhile. */
+	const uint64_t back_at = node_idle.woke ? node_idle.woke : node_idle.started;
+	static uint64_t woke_seen, off_known;
+	static int off_slept;
 	char by[256];
 
 	if (switch_off_pid > 0 && waitpid(switch_off_pid, &status, WNOHANG) == switch_off_pid) {
@@ -14472,12 +14476,27 @@ static void hostup_idle(uint64_t now)
 	 * clock of this host's in it. A turn-off's stamp is its writer's clock, and a machine whose
 	 * clock ran ahead took every one for older than its start and was never switched off
 	 * (diskcfgd's hull check, 2026-12-23, a guest an hour ahead, sec 1950). */
+	if (node_idle.woke != woke_seen) {
+		woke_seen = node_idle.woke;
+		off_caught = 0;
+		off_slept = 1;
+	}
 	if (node_idle.caught_up && !off_caught) {
+		/* TURNED OFF WHILE IT SLEPT, and opened since: obeyed now it went off under whoever
+		 * opened it. Whether a person did, or the estate for a hold, is found as at a start. */
+		if (off_slept && off_at > off_known && off_at < back_at) {
+			say(FZN_ENTRY_NOTE, "node/hostup", "turned off while this machine slept, and awake since: it is not switched "
+			    "off for that now");
+			on_decided = 0;
+		}
 		off_at_caught = off_at;
 		off_caught = 1;
+		off_slept = 0;
 	}
+	if (off_caught)
+		off_known = off_at;
 	off_asked = off_at > off_done_at && node_idle.started
-	            && (off_at >= node_idle.started || (off_caught && off_at > off_at_caught));
+	            && (off_at >= back_at || (off_caught && off_at > off_at_caught));
 	/* ONE PROGRAM OF THE MACHINE DECIDES, sec 1943: the claim's, taken by the first with a way
 	 * off and something to act on, and kept; another does nothing, and uses nothing up. */
 	if (switch_off_command && (idle_s || off_asked) && !switch_off_delegated())
@@ -14502,7 +14521,7 @@ static void hostup_idle(uint64_t now)
 	if (node_idle.caught_up && !on_decided) {
 		on_decided = 1;
 		if (!st.holding && on_at <= last_off && !woken)
-			on_since = by_hand = node_idle.started;
+			on_since = by_hand = back_at;
 		/* WHAT IT DECIDED FROM, for a machine that stays on unexpectedly
 		 * (raidcfgd, inbox 20261214T0404Z, not reproduced here). */
 		say(FZN_ENTRY_DEBUG, "node/hostup",
@@ -14517,7 +14536,7 @@ static void hostup_idle(uint64_t now)
 	 * hold that began before this start says it was woken; one made since
 	 * does not undo a person's switching on, nor is an `on` undone. */
 	if (by_hand && on_since == by_hand && st.holding) {
-		struct woken_for w = { node_idle.started, now, 0 };
+		struct woken_for w = { by_hand, now, 0 };
 
 		if (fzn_node_hostup_each(&node_hostup, woken_for_one, &w) && w.found) {
 			say(FZN_ENTRY_NOTE, "node/hostup", "woken for a hold, not switched on by hand: its holds rule it");
@@ -75538,6 +75557,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					object_round_due = 1;
 				else
 					next_pull = 0;
+				if (node_records.now_ms)
+					fzn_node_idle_woke(&node_idle, node_records.now_ms());
 			}
 			/* ONE SAYING HELLO FROM SOMEWHERE ELSE, sec 1907. */
 			if (relay_tables.moved && !round_step) {
