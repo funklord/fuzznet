@@ -717,7 +717,15 @@ int main(int argc, char **argv)
 		pick(&w, WAKE, "Yes, for this long:");
 		QCoreApplication::processEvents();
 		QScrollArea *const fields = by_name<QScrollArea>(&w, "What the work needs said");
-		CHECK(w.width() == 320 && fields->widget()->width() <= fields->viewport()->width(), "the form is cut off at 320 px");
+		const bool fits = w.width() == 320 && fields->widget()->width() <= fields->viewport()->width();
+		CHECK(fits, "the form is cut off at 320 px");
+		/* AND BY WHAT, as fonts differ from machine to machine. */
+		if (!fits)
+			for (const QWidget *part : fields->widget()->findChildren<QWidget *>())
+				if (!part->isHidden() && part->minimumSizeHint().width() > fields->viewport()->width() / 3)
+					fprintf(stderr, "    %d of %d px: %s '%s' in %s\n", part->minimumSizeHint().width(), fields->viewport()->width(),
+					        part->metaObject()->className(), qPrintable(part->accessibleName()),
+					        part->parentWidget()->metaObject()->className());
 		if (getenv("FZN_SHOT_DIR"))
 			(void)w.grab().save(QString::fromUtf8(getenv("FZN_SHOT_DIR")) + "/touch.png");
 	}

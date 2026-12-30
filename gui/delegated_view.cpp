@@ -303,7 +303,8 @@ static fzn_combo_box *chooser(QWidget *parent, const QString &name, const QStrin
 	c->setEditable(typed);
 	c->setAccessibleName(name);
 	c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-	c->setMinimumContentsLength(8);
+	/* TWO BESIDE EACH OTHER ON A COVER SCREEN, whatever its font: at eight, 2 px too wide on one machine. */
+	c->setMinimumContentsLength(6);
 	c->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	if (typed) {
 		/* NOTHING PUT IN FOR THE PERSON as they type: "back" was made "backup". */
