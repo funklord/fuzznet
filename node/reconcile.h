@@ -210,6 +210,10 @@ struct fzn_reconcile_filer;
  * every id of the month listed, twice for each peer, every round. Where the id
  * at that place is another now, the list is not the one it was, and it is
  * gone through from its start; as it is every FZN_RECONCILE_SETTLED_S.
+ * AND THE LAST ID ALONE DOES NOT SAY SO, sec 2209: a line let go has the list's
+ * newest put in its place, before the one gone on from. So the ids gone through are
+ * summed, and where they with the rest do not make the bucket's digest, nothing is
+ * noted of it, and the next round goes through it from its start.
  *
  * Forgetting costs one more ask, so a table that cannot grow is emptied.
  * Zeroed to begin with, and `hash` set; the caller sets `peer` (its key) and
@@ -232,6 +236,8 @@ typedef struct fzn_reconcile_settled {
 		 * this node's. */
 		uint64_t theirs, mine;
 		uint8_t last_theirs[32], last_mine[32];
+		/* THE SUM of those ids, sec 2209: what a bucket's digest is of. */
+		uint8_t sum_theirs[32], sum_mine[32];
 	} *through;
 	size_t through_cap, through_used;
 } fzn_reconcile_settled_t;
@@ -353,6 +359,7 @@ typedef struct fzn_reconcile_bucket_tally {
 	size_t waiting;  /* items filed whose key, or writer, is not here yet */
 	size_t refused;  /* items judged and refused, or not their id */
 	size_t full;     /* 1 when either side has too many buckets to list */
+	size_t moved;    /* buckets whose ids moved while gone through: from their start next (sec 2209) */
 	/* PUSHED FOR THE PEER'S RULES, sec 2102: pieces whose answer named the
 	 * rule that took them, and 1 where the peer answered ITEM_PUT_RULED in
 	 * words, a host from before. */

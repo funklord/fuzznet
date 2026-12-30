@@ -347,7 +347,7 @@ static long chunk_load(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 }
 
 /* sum += id, modulo 2^256. */
-static void sum_add(uint8_t sum[FZN_BUCKETS_ID_LEN], const uint8_t id[FZN_BUCKETS_ID_LEN])
+void fzn_buckets_sum_add(uint8_t sum[FZN_BUCKETS_ID_LEN], const uint8_t id[FZN_BUCKETS_ID_LEN])
 {
 	unsigned carry = 0;
 	size_t i;
@@ -462,7 +462,7 @@ static fzn_buckets_err_t take(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 			situ_view_t v = bucket_view(bucket, &m);
 
 			fzn_buckets_row_fzn_buckets_bucket_count_set(v, count + 1u);
-			sum_add(fzn_buckets_row_fzn_buckets_bucket_sum_ptr(v), id);
+			fzn_buckets_sum_add(fzn_buckets_row_fzn_buckets_bucket_sum_ptr(v), id);
 		}
 		if (!row_of(b, "fuzznet.bucket", kind, subject, 1, month, 0, 0u, row)
 		    || !b->store->save(b->store->ctx, FZN_PERSIST_BUCKET, row, bucket, B_LEN))
@@ -645,6 +645,23 @@ fzn_buckets_err_t fzn_buckets_let_go(const fzn_buckets_t *b, fzn_buckets_kind_t 
 	    != SITU_OK)
 		return FZN_BUCKETS_BACKEND;
 	return item_save(b, kind, id, gone, L_LEN) ? FZN_BUCKETS_OK : FZN_BUCKETS_BACKEND;
+}
+
+int fzn_buckets_digest_of(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                          uint32_t month, uint64_t count, const uint8_t sum[FZN_BUCKETS_ID_LEN],
+                          uint8_t digest[FZN_BUCKETS_ID_LEN])
+{
+	uint8_t bytes[B_LEN];
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!ready(b, kind) || !subject || !sum || !digest)
+		return 0;
+	bucket_new(bytes, kind, subject, month);
+	v = bucket_view(bytes, &m);
+	fzn_buckets_row_fzn_buckets_bucket_count_set(v, count);
+	memcpy(fzn_buckets_row_fzn_buckets_bucket_sum_ptr(v), sum, FZN_BUCKETS_ID_LEN);
+	return digest_of(b, bytes, digest);
 }
 
 fzn_buckets_err_t fzn_buckets_bucket(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
@@ -918,7 +935,7 @@ static int writing_put(const fzn_buckets_t *b, writing_t *w, fzn_buckets_kind_t 
 	const size_t k = (size_t)(w->n % FZN_BUCKETS_CHUNK);
 
 	memcpy(w->chunk + k * FZN_BUCKETS_ID_LEN, id, FZN_BUCKETS_ID_LEN);
-	sum_add(fzn_buckets_row_fzn_buckets_bucket_sum_ptr(bucket_view(w->bucket, &m)), id);
+	fzn_buckets_sum_add(fzn_buckets_row_fzn_buckets_bucket_sum_ptr(bucket_view(w->bucket, &m)), id);
 	w->n++;
 	return k + 1u < FZN_BUCKETS_CHUNK || writing_chunk(b, w, kind, subject, month);
 }

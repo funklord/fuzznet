@@ -1251,6 +1251,80 @@ static void test_a_bucket_is_gone_on_with(void)
 	fzn_reconcile_settled_free(&settled);
 }
 
+/* Stays but for the items of the first five numbers. */
+static int judge_first(void *ctx, const uint8_t id[32], const uint8_t *item, size_t len)
+{
+	(void)ctx;
+	(void)id;
+	return !(len > 1u && item[0] < 5u && item[1] == 0u);
+}
+
+static int holds_n(const fzn_buckets_t *b, unsigned from, unsigned n)
+{
+	uint8_t item[64], id[FZN_BUCKETS_ID_LEN];
+	int all = 1;
+
+	while (n--)
+		all &= fzn_buckets_id(&HASH, item, item_of(item, from + n, 25u), id) && fzn_buckets_has(b, FZN_BUCKETS_MESSAGES, id);
+	return all;
+}
+
+/* THE NEWEST PUT WHERE OLD ONES WENT, sec 2209, between two rounds: five come, and the
+ * first five are let go, so the five new are listed before the place gone on from, and
+ * the id at that place is the one it was. They come, or go, within two rounds all the
+ * same, and nothing says that the bucket was gone through with nothing to do. */
+static void test_a_bucket_swept_between_two_rounds(void)
+{
+	fzn_reconcile_settled_t settled;
+	fzn_reconcile_bucket_tally_t took, gave;
+	uint8_t s[FZN_PUBKEY_LEN];
+	size_t went = 0;
+	unsigned i;
+	int all = 1, there;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	memset(&settled, 0, sizeof(settled));
+	settled.hash = &HASH;
+	settled.now = 1000u;
+	settled.peer[0] = 0xaa;
+	wanted_months_below = 0;
+	asked.lie = 0;
+	subject_of(s, 32);
+	for (i = 0; i < 100u; i++)
+		all &= add_n(&B, s, 782u, i, 25u);
+	all &= add_n(&A, s, 782u, 1000u, 25u);
+	CHECK(all && round_of_a(&settled, &took, &gave) && took.applied == 100u && gave.sent == 1u && took.moved == 0u
+	              && gave.moved == 0u && same_buckets(),
+	      "fixture: a hundred taken and one given");
+	/* AT THE PEER. */
+	for (i = 0; i < 7u; i++)
+		all &= add_n(&B, s, 782u, 2000u + i, 25u);
+	CHECK(all && fzn_buckets_sweep(&B, FZN_BUCKETS_MESSAGES, FZN_BUCKETS_MESSAGES, s, 782u, judge_first, NULL, &went)
+	                     == FZN_BUCKETS_OK
+	              && went == 5u,
+	      "fixture: seven more at the peer, and its first five let go");
+	CHECK(round_of_a(&settled, &took, &gave) && took.moved == 1u, "a list whose newest had moved was taken for the one it was");
+	CHECK(round_of_a(&settled, &took, &gave) && holds_n(&A, 2000u, 7u),
+	      "what a peer put where others went was never asked for");
+	CHECK(round_of_a(&settled, &took, &gave) && round_of_a(&settled, &took, &gave) && took.buckets == 0u && gave.buckets == 0u,
+	      "a bucket gone through whole was gone through again");
+	/* AND HERE. */
+	for (i = 0; i < 7u; i++)
+		all &= add_n(&A, s, 782u, 3000u + i, 25u);
+	there = holds_n(&B, 3000u, 1u);
+	CHECK(all && !there && fzn_buckets_sweep(&A, FZN_BUCKETS_MESSAGES, FZN_BUCKETS_MESSAGES, s, 782u, judge_first, NULL, &went)
+	                               == FZN_BUCKETS_OK
+	              && went == 5u,
+	      "fixture: seven more here, and the first five let go");
+	CHECK(round_of_a(&settled, &took, &gave) && gave.moved == 1u, "this node's list, its newest moved, was taken for the one it was");
+	CHECK(round_of_a(&settled, &took, &gave) && holds_n(&B, 3000u, 7u),
+	      "what was put here where others went was never sent");
+	fzn_reconcile_settled_free(&settled);
+}
+
 /* AN IDS ANSWER, THEN A BUCKETS ANSWER, from one server, sec 970: the ids'
  * grown room was once declared under the buckets' own name, which C makes
  * one variable, so after any class was served its ids every buckets answer
@@ -2768,6 +2842,7 @@ int main(void)
 	test_a_push_passes_over_what_is_not_sent();
 	test_what_is_settled_is_not_asked_again();
 	test_a_bucket_is_gone_on_with();
+	test_a_bucket_swept_between_two_rounds();
 	test_ids_served_leave_the_buckets_room();
 	test_what_a_push_does_not_leave();
 	test_large_items_pulled_and_pushed();

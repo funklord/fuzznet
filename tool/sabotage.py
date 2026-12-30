@@ -47572,6 +47572,26 @@ SABOTAGES = [
 """,
 	 "the keys given are taken off the end of the list: one noted while they were out is dropped "
 	 "in place of one sent, and never given; test_a_key_noted_while_one_is_given -- sec 2209"),
+	("a-swept-list-taken-for-the-one-it-was",
+	 "node/reconcile.c",
+	 """	if (f->walked.all) {
+		take_through(f);
+""",
+	 """	if ((f->walked.all = 1) != 0) {
+		take_through(f);
+""",
+	 "a peer's lines put where others were let go are listed before the place gone on from, and not "
+	 "asked for in six hours; test_a_bucket_swept_between_two_rounds -- sec 2209"),
+	("an-own-swept-list-taken-for-the-one-it-was",
+	 "node/reconcile.c",
+	 """		if (!f->walked.all) {
+			tally->moved++;
+""",
+	 """		if (0) {
+			tally->moved++;
+""",
+	 "this node's lines put where others were let go are not pushed in six hours; "
+	 "test_a_bucket_swept_between_two_rounds -- sec 2209"),
 ]
 
 

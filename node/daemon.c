@@ -9413,6 +9413,10 @@ static void reconcile_part_over(struct reconcile_peer *rp, fzn_reconcile_err_t e
 			say(bt->refused || bt->full ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
 			    "%zu line(s) from %s, %zu waiting for a key, %zu refused%s", bt->applied + bt->waiting, pt->host,
 			    bt->waiting, bt->refused, bt->full ? ", too many months to list" : "");
+		if (bt->moved)
+			say(FZN_ENTRY_DEBUG, "reconcile", "%zu month(s) of lines %s %s were in another order than when last gone "
+			    "through, some let go since: gone through from the start next", bt->moved,
+			    "from", pt->host);
 		reconcile_pass.lines_lacked += bt->lacked;
 		reconcile_pass.lines_filed += bt->applied + bt->waiting;
 		reconcile_pass.lines_passed += bt->passed;
@@ -9426,6 +9430,10 @@ static void reconcile_part_over(struct reconcile_peer *rp, fzn_reconcile_err_t e
 		if (bt->sent || bt->refused)
 			say(bt->refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
 			    "%zu line(s) pushed to %s, %zu refused there", bt->sent, pt->host, bt->refused);
+		if (bt->moved)
+			say(FZN_ENTRY_DEBUG, "reconcile", "%zu month(s) of lines %s %s were in another order than when last gone "
+			    "through, some let go since: gone through from the start next", bt->moved,
+			    "to", pt->host);
 		reconcile_pass.lines_pushed += bt->sent;
 		break;
 	case RECONCILE_RECORDS_IN:

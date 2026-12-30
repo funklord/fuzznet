@@ -96,6 +96,15 @@ typedef struct fzn_bucket {
 	uint8_t digest[FZN_BUCKETS_ID_LEN];
 } fzn_bucket_t;
 
+/* WHAT A BUCKET'S DIGEST IS OF, sec 2209: how many ids, and their sum modulo 2^256.
+ * So whoever went through a bucket's list a part at a time, adding each to `sum`
+ * (zeroed to begin with), can tell whether those were all of it. 1, or 0 where the
+ * hash fails. */
+void fzn_buckets_sum_add(uint8_t sum[FZN_BUCKETS_ID_LEN], const uint8_t id[FZN_BUCKETS_ID_LEN]);
+int fzn_buckets_digest_of(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                          uint32_t month, uint64_t count, const uint8_t sum[FZN_BUCKETS_ID_LEN],
+                          uint8_t digest[FZN_BUCKETS_ID_LEN]);
+
 /* An item's id: the hash of its bytes. */
 int fzn_buckets_id(const fzn_hash_ops_t *hash, const uint8_t *item, size_t len,
                    uint8_t id[FZN_BUCKETS_ID_LEN]);
