@@ -1154,6 +1154,28 @@ int main(int argc, char **argv)
 	/* WHAT THE WORKING DIRECTORY HELD, so a file the fixtures leave there is
 	 * seen (sec 2036). */
 	const QStringList here_before = QDir::current().entryList(QDir::Files | QDir::Hidden | QDir::System);
+	/* THE FIRST CONVERSATION OF A RUN, sec 2208: opened before the system's sound is ready,
+	 * which it only begins; Voice comes once that is, with a microphone. */
+	{
+		fzn_conversation_view first(node, nullptr);
+		QPushButton *record = nullptr;
+		const bool loaded_at_once = fzn_voice_message::ready();
+		bool ready = false;
+
+		first.resize(320, 480);
+		first.show();
+		first.voice()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		for (QPushButton *b : first.findChildren<QPushButton *>())
+			record = b->text() == "Voice" ? b : record;
+		CHECK(first.open("bob"), "bob's conversation did not open");
+#ifdef FZN_CAMERA_ON
+		CHECK(!loaded_at_once && record && record->isHidden(),
+		      "the system's sound was loaded on the window's thread, which stands still meanwhile");
+#endif
+		fzn_voice_message::when_ready(&app, [&ready]() { ready = true; });
+		CHECK(pictures_until([&]() { return ready; }) && (loaded_at_once || (record && record->isHidden() != first.voice()->can_record())),
+		      "with the sound ready, Voice was not offered in the conversation already open");
+	}
 	fzn_conversation_view v(node, nullptr);
 
 	v.set_now(NOW);

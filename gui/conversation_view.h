@@ -539,6 +539,8 @@ private:
 	QString m_line_hint;
 	int m_play_seconds = 0;
 	bool m_records = false; /* this device can record */
+	bool m_records_waits = false; /* whether it can is not known yet, sec 2208 */
+	void look_records();
 	void voice_changed();
 	void voice_controls();
 	std::function<void(const QByteArray &, const QString &)> m_play_file;

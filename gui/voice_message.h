@@ -40,8 +40,13 @@ public:
 	fzn_voice_message();
 	~fzn_voice_message();
 
+	/* NEITHER BEFORE THE SYSTEM'S SOUND IS READY, which the first ask begins and
+	 * does not wait for (gui/media_ready.h, sec 2208): `when_ready` calls `then`
+	 * once it is, on the window's thread, unless `context` has gone. */
 	bool can_record() const;
 	bool can_play() const;
+	static bool ready();
+	static void when_ready(QObject *context, std::function<void()> then);
 
 	/* RECORD, until `finish` or `discard`: false, `trouble` saying why. Where
 	 * the person has not yet said whether this may hear them, they are asked,

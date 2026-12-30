@@ -47514,6 +47514,20 @@ SABOTAGES = [
 		"they are contacts\", hex);\n",
 		"who asked somebody to be a contact is told nothing of the yes, and their window says they wait; live_typing setup -- sec 2208",
 	),
+	(
+		"gui-media-loaded-on-the-window",
+		"gui/media_ready.h",
+		"\t\tload.thread->start(QThread::LowPriority);\n",
+		"\t\tload.thread->start(QThread::LowPriority);\n\t\tload.thread->wait();\n",
+		"the first conversation of a run holds the window for as long as the system's sound takes to load, 2.6 to 9 s; conversation_view_test -- sec 2208",
+	),
+	(
+		"gui-conversation-voice-not-looked-again",
+		"gui/conversation_view.cpp",
+		"\t\t\tm_records_waits = false;\n\t\t\tlook_records();\n",
+		"\t\t\tm_records_waits = false;\n",
+		"the first conversation of a run offers no Voice until another is opened; conversation_view_test -- sec 2208",
+	),
 ]
 
 

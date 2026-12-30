@@ -1,6 +1,7 @@
 /* This device is looked for: see ring_here.h. */
 #include "ring_here.h"
 #include "audio_device.h"
+#include "media_ready.h"
 #include "contrast.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
@@ -107,6 +108,9 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
     : QWidget(over), m_rpc(new fzn_gui_rpc)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
+	/* BEFORE IT HAS TO SOUND, sec 2208: asked for as it rings, the devices held the window. */
+	if (!fzn_audio_no_devices)
+		(void)fzn_media_ready();
 	setObjectName(QStringLiteral("ring_here"));
 	setAutoFillBackground(true);
 	/* IN A PLACE THAT SCROLLS, for a phone on its side at twice the letters: nothing else of it is

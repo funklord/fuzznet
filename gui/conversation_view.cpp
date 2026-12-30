@@ -1406,13 +1406,10 @@ bool fzn_conversation_view::open(const QString &contact)
 	m_find_open->setEnabled(!contact.isEmpty());
 	m_send_file->setEnabled(!contact.isEmpty());
 	m_record->setEnabled(!contact.isEmpty());
-	/* A MICROPHONE, ASKED FOR ONCE A CONVERSATION: the first ask loads the
-	 * system's sound, which a window that opens none need not wait for, and one
-	 * plugged in since is offered at the next. */
-	if (!contact.isEmpty() && m_voice->can_record() != m_records) {
-		m_records = !m_records;
-		apply_touch();
-	}
+	/* A MICROPHONE, ASKED FOR ONCE A CONVERSATION: one plugged in since is
+	 * offered at the next. */
+	if (!contact.isEmpty())
+		look_records();
 	/* OPENED, ITS NEWEST PAGE: the older ones asked again for. */
 	m_held->of.clear();
 	m_older_again->stop();
@@ -1420,6 +1417,24 @@ bool fzn_conversation_view::open(const QString &contact)
 	naming_ask();
 	look_unread();
 	return refresh();
+}
+
+/* WHETHER VOICE IS OFFERED. The first ask of a run loads the system's sound, which held the
+ * window for seconds as the first conversation opened (sec 2208): looked at again once it is
+ * loaded, and the button comes then. */
+void fzn_conversation_view::look_records()
+{
+	if (!fzn_voice_message::ready() && !m_records_waits) {
+		m_records_waits = true;
+		fzn_voice_message::when_ready(this, [this]() {
+			m_records_waits = false;
+			look_records();
+		});
+	}
+	if (m_voice->can_record() == m_records)
+		return;
+	m_records = !m_records;
+	apply_touch();
 }
 
 /* HOW MANY WAIT HERE UNREAD, sec 2154, asked before the lines are, since

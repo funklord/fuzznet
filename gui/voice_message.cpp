@@ -2,6 +2,7 @@
 #include "voice_message.h"
 
 #include "audio_device.h"
+#include "media_ready.h"
 #include "call_opus.h"
 
 #include <QIODevice>
@@ -63,9 +64,16 @@ static bool has_opus()
 	return has;
 }
 
+bool fzn_voice_message::ready() { return fzn_media_ready(); }
+
+void fzn_voice_message::when_ready(QObject *context, std::function<void()> then)
+{
+	fzn_media_when_ready(context, std::move(then));
+}
+
 bool fzn_voice_message::can_record() const
 {
-	if (!has_opus())
+	if (!has_opus() || !ready())
 		return false;
 	if (m_test_source)
 		return true;
@@ -78,7 +86,7 @@ bool fzn_voice_message::can_record() const
 
 bool fzn_voice_message::can_play() const
 {
-	if (!has_opus())
+	if (!has_opus() || !ready())
 		return false;
 	if (m_test_sink)
 		return true;

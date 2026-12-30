@@ -1,6 +1,7 @@
 /* A call's sound on this device: call_audio.h, fuzznet secs 1236, 2100. */
 #include "call_audio.h"
 #include "audio_device.h"
+#include "media_ready.h"
 #include "call_opus.h"
 #include "rpc_ask.h"
 
@@ -796,6 +797,10 @@ fzn_call_audio::fzn_call_audio(fzn_notebook_view_ask_t ask, void *ask_ctx)
 {
 	if (fzn_audio_no_devices)
 		set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+	else
+		/* MADE READY BEFORE A CALL COMES, sec 2208: answering one asked for the
+		 * devices, and held the window for seconds where nothing had before. */
+		(void)fzn_media_ready();
 }
 
 fzn_call_audio::~fzn_call_audio()
