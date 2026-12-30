@@ -67,6 +67,8 @@
 extern "C" {
 #include "../../wire/status.h"
 }
+#include "../../wire/generated/files_local.h"
+#include "../../wire/generated/files_local_build.h"
 #include "../search_view.h"
 #include "../kept_view.h"
 #include "../traffic_view.h"
@@ -401,26 +403,37 @@ static size_t kept_place_node(void *ctx, const char *line, char *reply, size_t c
 	return (size_t)snprintf(reply, cap, "ok 0 0\n");
 }
 
-/* A node with no notes: every listing empty, every read refused. */
 /* NOTHING CATALOGUED, IN BINARY, sec 1449: a listing that is a STATUS ok
- * alone, framed as the node frames it. */
+ * alone, framed as the node frames it; and one asked for what changed says
+ * how far it goes before that (sec 2206). */
 static int empty_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
-	uint8_t s[FZN_STATUS_LEN_MAX];
-	size_t n = fzn_status_write(s, sizeof(s), FZN_STATUS_OK, NULL);
+	uint8_t state[64], out[FZN_STATUS_LEN_MAX + 64u];
+	uint32_t state_len = 0, out_len = 0;
+	size_t at = 0;
 
 	(void)ctx;
-	(void)msg;
-	(void)len;
-	if (!n || n + 2u > cap)
+	if (len >= 2 && msg[1] == FZN_FILES_LOCAL_OP_LIBRARY_SINCE) {
+		if (fzn_files_local_library_state_build(state, sizeof(state), 1u, 0u, 1u, 0u, &state_len) != SITU_OK
+		    || fzn_files_local_message_build_library_state(out, sizeof(out), msg[0], state, state_len, &out_len) != SITU_OK
+		    || out_len + 2u > cap)
+			return -1;
+		reply[0] = (uint8_t)(out_len >> 8);
+		reply[1] = (uint8_t)out_len;
+		memcpy(reply + 2, out, out_len);
+		at = out_len + 2u;
+	}
+	const size_t n = fzn_status_write(out, sizeof(out), FZN_STATUS_OK, NULL);
+	if (!n || at + n + 2u > cap)
 		return -1;
-	reply[0] = (uint8_t)(n >> 8);
-	reply[1] = (uint8_t)n;
-	memcpy(reply + 2, s, n);
-	*reply_len = n + 2u;
+	reply[at] = (uint8_t)(n >> 8);
+	reply[at + 1u] = (uint8_t)n;
+	memcpy(reply + at + 2u, out, n);
+	*reply_len = at + n + 2u;
 	return 0;
 }
 
+/* A node with no notes: every listing empty, every read refused. */
 static size_t empty_node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
