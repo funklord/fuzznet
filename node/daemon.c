@@ -3638,7 +3638,7 @@ static uint64_t boot_ms(void)
 	struct timespec t;
 
 	if (clock_gettime(CLOCK_BOOTTIME, &t) == 0 && t.tv_sec >= 0)
-		return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
+		return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u + FZN_FAULT_SLEPT_MS();
 #endif
 	return mono_ms();
 }

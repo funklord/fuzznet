@@ -81,12 +81,18 @@ int fzn_fault_refuse(const char *name);
  * `def`. Said once on stderr when it is set. */
 unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long max);
 
+/* HOW LONG THE MACHINE IS SAID TO HAVE SLEPT, ms: the seconds in the file
+ * FZN_FAULT_SLEPT_FILE names, read at each call, 0 with none. Added to the clock
+ * that runs through a sleep, so a test needs no machine suspended. */
+unsigned long long fzn_fault_slept_ms(void);
+
 #define FZN_FAULT_DATAGRAM(port) fzn_fault_datagram(port)
 #define FZN_FAULT_POINT(name) fzn_fault_point(name)
 #define FZN_FAULT_WRITE(n) fzn_fault_write(n)
 #define FZN_FAULT_RAM() fzn_fault_ram()
 #define FZN_FAULT_REFUSE(name) fzn_fault_refuse(name)
 #define FZN_TUNE(name, def, max) fzn_fault_tune(name, def, max)
+#define FZN_FAULT_SLEPT_MS() fzn_fault_slept_ms()
 
 #else
 
@@ -96,6 +102,7 @@ unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long 
 #define FZN_FAULT_RAM() 1
 #define FZN_FAULT_REFUSE(name) 0
 #define FZN_TUNE(name, def, max) (def)
+#define FZN_FAULT_SLEPT_MS() 0u
 
 #endif
 

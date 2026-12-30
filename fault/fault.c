@@ -204,6 +204,23 @@ int fzn_fault_write(size_t n)
 	return 1;
 }
 
+unsigned long long fzn_fault_slept_ms(void)
+{
+	const char *path = getenv("FZN_FAULT_SLEPT_FILE");
+	char text[32];
+	FILE *fp;
+	size_t len;
+	long s;
+
+	if (!path || !*path || !(fp = fopen(path, "r")))
+		return 0;
+	len = fread(text, 1, sizeof(text) - 1u, fp);
+	fclose(fp);
+	text[len] = '\0';
+	s = strtol(text, NULL, 10);
+	return s > 0 ? (unsigned long long)s * 1000u : 0u;
+}
+
 unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long max)
 {
 	char var[64];
