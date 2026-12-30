@@ -629,6 +629,16 @@ void fzn_devices_view::refused_for_address(const QString &lead, std::function<bo
 	m_status->setText(m_address_row->offer(lead));
 }
 
+/* WHAT WAS MADE, SAID, and that it carries an address this device has left, where it does:
+ * a code from a phone since moved kept the new device asking for minutes, and nobody said why. */
+void fzn_devices_view::say_made(const QString &words, std::function<bool()> again)
+{
+	const QString left = m_address_row->left();
+
+	m_address_then = left.isEmpty() ? nullptr : std::move(again);
+	m_status->setText(left.isEmpty() ? words : words + QLatin1Char(' ') + left);
+}
+
 QStringList fzn_devices_view::addresses() const { return m_address_row->offered(); }
 
 bool fzn_devices_view::use_address(const QString &typed)
@@ -652,7 +662,6 @@ bool fzn_devices_view::invite()
 		refused_for_address(code_needs_address(), [this]() { return invite(); });
 		return false;
 	}
-	m_address_row->hide();
 	m_shown_id.clear();
 	m_hosts_before.clear();
 	(void)hosts_new(true);
@@ -672,7 +681,7 @@ bool fzn_devices_view::invite()
 		if (fresh.size() == 1)
 			m_shown_id = fresh.first();
 	}
-	m_status->setText(tr("Give this code to the new device within ten minutes."));
+	say_made(tr("Give this code to the new device within ten minutes."), [this]() { return invite(); });
 	return true;
 }
 
@@ -682,10 +691,10 @@ bool fzn_devices_view::offer()
 		refused_for_address(tr("A device that finds this one is told where it is reached."), [this]() { return offer(); });
 		return false;
 	}
-	m_address_row->hide();
-	m_status->setText(tr("For five minutes, a device on this network that looks for hosts finds this "
-	                     "one. It waits under \"Waiting to join\" until you let it in: compare the key "
-	                     "it shows with the one listed here."));
+	say_made(tr("For five minutes, a device on this network that looks for hosts finds this "
+	            "one. It waits under \"Waiting to join\" until you let it in: compare the key "
+	            "it shows with the one listed here."),
+	         [this]() { return offer(); });
 	m_offering = true;
 	m_offer->setText(tr("Stop letting devices find this host"));
 	m_offer_timer->start();

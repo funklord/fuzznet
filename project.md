@@ -112076,7 +112076,7 @@ shed, flushed, collected and given another length during its fetch. Sabotage:
 `waits-hold-local-clients`, `settle-list-is-the-clients`, `shelf-asked-for-is-shed`,
 `shelf-asked-for-is-flushed`, `shelf-asked-for-is-begun-again`, `shelf-asked-for-is-collected`.
 
-**Left:** the first day itself is not walked yet.
+**Left:** nothing of its own. The first day itself is walked in sec 2208.
 
 ## 2210. A log's segment says which one it is, 2026-12-30 {#log-segment-says-its-name}
 
@@ -112658,3 +112658,80 @@ sent while it was stopped; a thief's word heard before being off (h); one host a
 `away-sleep-unseen`, `away-stop-unseen`, `away-answer-of-before`, `away-waits-for-ever`, `away-settles-unheard`,
 `away-settle-asks-nobody`, `away-hearing-through-a-gap`, `away-hearing-through-a-sleep`. **Not tested:** the
 confirm answered as too late at the host that made the change.
+
+## 2208. A new person's first day, walked, 2026-12-30 {#first-day-walked}
+
+Status:  settled 2026-12-30
+Decides: first-day-walked
+
+**Why.** Anna has a phone with nothing on it, a friend Bo who is here already, and a tablet: walked from the
+first start to a backup restored on another phone, with real daemons and the views, at 360x640 and 1000 px.
+What stopped her, stood still or was not said is mended below, in the order she met it.
+
+### Sec 2208: nothing can be begun without an address, so one is offered {#first-address-offered}
+
+- **Four acts of a first day were refused with nothing to press**: a code for a second device, letting one
+  find this host, reaching a machine over ssh, and a friend's card added. "error this host has no net/address
+  to invite to" is no sentence to somebody who has had the program for a minute. Only the person's own card
+  offered an address (sec 1539).
+- The offer is one row (`gui/own_address_row.h`) each of these shows: what other devices report seeing, then this
+  machine's own (sec 1561), or one typed. *Use it* writes it and does the refused act again, all of the cards
+  where several were pasted.
+- The card made that way was copied and not drawn, so the friend across the table had nothing to scan.
+- **An address this device has left is said as a code or a card is made with it**, and the ones it has now offered:
+  set at home and carried to another network, or restored from a backup on a new phone, a code told the new
+  device a dead address and it asked there for minutes. Told only of a private address that is none of this
+  machine's (`fzn_own_address_left`), and never put right unasked: behind a router of its own it may be right.
+- **A join code cut short as it was copied** read "that is not an invite". It says that the code is not whole.
+
+*Rejected:* an address chosen unasked: which network a person is to be reached on is theirs to say (secs 1196, 1561).
+
+**Tests:** `devices_view_test`, `contacts_view_test`, `pair_view_test`, `own_address_test`. Sabotage: `gui-devices-code-no-address-offered`,
+`gui-devices-address-not-followed`, `gui-contacts-ask-no-address-offered`, `gui-contacts-card-undrawn`,
+`own-address-left-though-here`, `gui-own-address-left-unsaid`, `gui-pair-code-cut-short`.
+
+### Sec 2208: whoever waits for an answer hears it {#first-answers-said}
+
+- **A friend's yes was told to nobody.** The node that asked marked its request answered and raised no event, so
+  "Asked Bo to be a contact; they answer from their requests." stood until something else had the lists read. It
+  raises `event contact KEY` once, and the view says "Bo said yes: you are contacts now."
+- **A device that joined was not said to who made its code**: "it was used, ended, or ran out". It is named, or
+  given by the start of its key while it has no name.
+
+**Tests:** `live_typing` (as the two become contacts), `contacts_view_test`, `devices_view_test`. Sabotage:
+`contact-yes-untold`, `gui-contacts-yes-unsaid`, `gui-devices-join-unsaid`.
+
+### Sec 2208: the first conversation opens at once {#media-off-the-window}
+
+- **It held the window for 2.6 to 6.6 s.** "Is there a microphone?" is the first thing asked of Qt Multimedia, and
+  loads its plugin, which tries each way the graphics card may decode video. The plugin is loaded on a thread of
+  its own (`gui/media_ready.h`), and the Voice button comes when that is done. Answering a call and the first ring
+  asked the same on the window's thread; both begin the load as they are made.
+- **Only the plugin**: the sound devices are asked for on the window's thread after, in a millisecond. Made on the
+  other, their timers belong to a thread that has ended.
+
+**Tests:** `conversation_view_test`. Sabotage: `gui-media-loaded-on-the-window`,
+`gui-conversation-voice-not-looked-again`.
+
+### Sec 2208: what one device wrote is on the other {#first-second-device}
+
+- **A note written in a window waited for the round**, 3.7 to 70 s, "(not here yet)" on the second device. Every
+  window writes in binary, and only the text verbs marked the notes fresh (sec 449). Now 0.0 to 0.8 s.
+- **A picture this person sent was a bare file line on their other devices**: only what came in was fetched
+  unasked (sec 1767). Their own is fetched by the same rule: its conversation open, 8 MiB at the most, and
+  `message/pictures`.
+
+**Tests:** `notes_test`, `conversation_view_test`. Sabotage: `notes-binary-row-not-fresh`,
+`notes-binary-write-not-fresh`, `gui-own-picture-not-fetched`.
+
+**Left:**
+
+- **An address chosen stays when the network changes**, until a code or a card is next made: `net/address` is a
+  pin. Contacts are met again all the same, as they have an address to be dialled at. The tablet, which joined by
+  a code and was never asked for one, was not, once the phone's backup was restored on another: a line written on
+  the new phone was not on it after ten minutes, and nothing said so. Giving the tablet's address on the new
+  phone, under *Your other hosts*, mends it within half a minute; giving the phone's on the tablet is refused
+  ("this setter may not set that"), as it is not in charge.
+- A host started again holds no address for a device that joined it, until that one's round or hello (sec 1607's
+  heard way is in memory): what is written there meanwhile waits, 41 and 51 s measured.
+- A device joined and never named reads "no name, 9cfdfd2a" in lists; nothing asks for a name as it joins.

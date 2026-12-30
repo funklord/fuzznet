@@ -129,3 +129,18 @@ size_t fzn_own_address_candidates(const char *advertised, const fzn_iface_addr_t
 	}
 	return w;
 }
+
+int fzn_own_address_left(const char *advertised, const fzn_iface_addr_t *locals, size_t n) {
+	unsigned a, b, c, d;
+	char after = '\0', ip[16];
+	if (!advertised || !locals || n == 0) return 0;
+	if (sscanf(advertised, " %3u.%3u.%3u.%3u%c", &a, &b, &c, &d, &after) < 4 || a > 255 || b > 255 ||
+	    c > 255 || d > 255 || (after != '\0' && after != ':' && after != ' '))
+		return 0;
+	if (!(a == 10 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168) || (a == 169 && b == 254)))
+		return 0;
+	snprintf(ip, sizeof ip, "%u.%u.%u.%u", a, b, c, d);
+	for (size_t i = 0; i < n; i++)
+		if (strcmp(locals[i].ip, ip) == 0) return 0;
+	return 1;
+}

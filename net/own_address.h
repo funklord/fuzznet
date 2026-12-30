@@ -40,4 +40,14 @@ size_t fzn_own_address_candidates(const char *advertised, const fzn_iface_addr_t
                                   size_t n, uint16_t port,
                                   char out[][FZN_OWN_ADDRESS_MAX + 1], size_t cap);
 
+/*
+ * Whether `advertised`, "ip:port" or "ip port", is an address this machine had
+ * and has no longer (fuzznet sec 2208): a private IPv4 address that is none of
+ * its interfaces'. A name, a public address and loopback are never said to be,
+ * since a router may carry those here, nor is anything while no interface is up.
+ * NOT CERTAIN of a machine behind another private network's own router, so it
+ * is to be asked about and never acted on. Pure, as the candidates are.
+ */
+int fzn_own_address_left(const char *advertised, const fzn_iface_addr_t *locals, size_t n);
+
 #endif /* FZN_NET_OWN_ADDRESS_H */

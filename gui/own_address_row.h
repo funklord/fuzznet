@@ -62,29 +62,36 @@ public:
 	 * for what needs one. */
 	QString offer(const QString &lead)
 	{
-		fzn_rpc_addr_observe_resp_t seen;
-		fzn_rpc_status_resp_t self;
-
-		memset(&seen, 0, sizeof seen);
-		memset(&self, 0, sizeof self);
-		m_address->clear();
-		if (fzn_rpc_addr_observe(&m_rpc->c, 0, &seen) == FZN_RPC_OK)
-			for (size_t i = 0; i < seen.count; i++)
-				add(QString::fromUtf8(seen.entries[i].address, (int)seen.entries[i].address_len));
-		if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK && self.peer_port) {
-			fzn_iface_addr_t locals[16];
-			char found[16][FZN_OWN_ADDRESS_MAX + 1];
-			const size_t n = fzn_local_ipv4_addresses(locals, 16u);
-			const size_t k = fzn_own_address_candidates(nullptr, locals, n, self.peer_port, found, 16u);
-
-			for (size_t i = 0; i < k; i++)
-				add(QString::fromUtf8(found[i]));
-		}
+		fill(QString());
 		show();
 		return lead + QLatin1Char(' ')
 		       + (m_address->count()
 		                  ? QObject::tr("The address shown is likely this device's: press Use it, or type another as HOST:PORT.")
 		                  : QObject::tr("None was found, as this device is on no network: join one and try again, or type it as HOST:PORT."));
+	}
+
+	/* AN ADDRESS THIS DEVICE HAS LEFT, in what was just made: set at home and carried to
+	 * another network, or restored from a backup on a new phone. The ones it has now are
+	 * offered, and that is said; otherwise the row is put away, and nothing is. */
+	QString left()
+	{
+		fzn_rpc_config_get_resp_t set;
+		fzn_iface_addr_t locals[16];
+		const size_t n = fzn_local_ipv4_addresses(locals, 16u);
+
+		hide();
+		memset(&set, 0, sizeof set);
+		if (fzn_rpc_config_get(&m_rpc->c, "net.address", 11u, &set) != FZN_RPC_OK
+		    || !fzn_own_address_left(set.value, locals, n))
+			return QString();
+		const QString was = QString::fromUtf8(set.value).replace(QLatin1Char(' '), QLatin1Char(':'));
+		fill(was);
+		if (!m_address->count())
+			return QString();
+		show();
+		return QObject::tr("It says this device is reached at %1, which is no address of it now. If it has moved to "
+		                   "another network, press Use it for the one shown, and it is made again.")
+		        .arg(was);
 	}
 
 	/* WHAT IS OFFERED NOW, nothing while the row is hidden. */
@@ -120,9 +127,31 @@ public:
 	}
 
 private:
-	void add(const QString &at)
+	/* The addresses to offer, `not_this` left out. */
+	void fill(const QString &not_this)
 	{
-		if (!at.isEmpty() && m_address->findText(at) < 0)
+		fzn_rpc_addr_observe_resp_t seen;
+		fzn_rpc_status_resp_t self;
+
+		memset(&seen, 0, sizeof seen);
+		memset(&self, 0, sizeof self);
+		m_address->clear();
+		if (fzn_rpc_addr_observe(&m_rpc->c, 0, &seen) == FZN_RPC_OK)
+			for (size_t i = 0; i < seen.count; i++)
+				add(not_this, QString::fromUtf8(seen.entries[i].address, (int)seen.entries[i].address_len));
+		if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK && self.peer_port) {
+			fzn_iface_addr_t locals[16];
+			char found[16][FZN_OWN_ADDRESS_MAX + 1];
+			const size_t n = fzn_local_ipv4_addresses(locals, 16u);
+			const size_t k = fzn_own_address_candidates(nullptr, locals, n, self.peer_port, found, 16u);
+
+			for (size_t i = 0; i < k; i++)
+				add(not_this, QString::fromUtf8(found[i]));
+		}
+	}
+	void add(const QString &not_this, const QString &at)
+	{
+		if (!at.isEmpty() && at != not_this && m_address->findText(at) < 0)
 			m_address->addItem(at);
 	}
 	fzn_gui_rpc *m_rpc;

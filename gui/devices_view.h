@@ -148,6 +148,7 @@ private:
 	/* What was refused, done once an address is written. */
 	std::function<bool()> m_address_then;
 	void refused_for_address(const QString &lead, std::function<bool()> then);
+	void say_made(const QString &words, std::function<bool()> again);
 	/* THE DEVICES THIS USER HAD as the code on the page was made, sec 2208: one
 	 * more as the code goes is the one that joined with it, said by its name. */
 	QList<QByteArray> m_hosts_before;

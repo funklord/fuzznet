@@ -15,6 +15,7 @@
 #include "shot.h"
 #include "font_scale.h"
 extern "C" {
+#include "../../net/own_address.h"
 #include "../../qr/qr.h"
 }
 
@@ -60,6 +61,8 @@ static int open_rows, for_asked, refuse_for;
 static int shown_state;
 /* No address to invite to yet, and what it was set to; and a second device of this user's (sec 2208). */
 static int no_address, second_device, invites_made;
+/* The address set is one this machine has not: it moved (sec 2208). */
+static int address_left;
 static char address_set[160];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -70,6 +73,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* HOW THE JOIN STANDS, by its code, looked at beside whom this host serves as (sec 2035). */
 	if (!strncmp(line, "get join", 8))
 		return (size_t)snprintf(reply, cap, "ok asking\n");
+	if (address_left && !strncmp(line, "get setting ", 12) && strstr(line, "net/address"))
+		return (size_t)snprintf(reply, cap, "ok %s10.255.255.254%%204000\n", strstr(line, " here ") ? "host root " : "root ");
 	if (no_address && (!strcmp(line, "add invite delegable") || !strcmp(line, "add offer 300")))
 		return (size_t)snprintf(reply, cap, "error this host has no net/address to invite to\n");
 	if (!strcmp(line, "get address"))
@@ -78,7 +83,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok net/address,address,host,0,253,-,-,advertised,where\n");
 	if (!strncmp(line, "set setting ", 12) && strstr(line, "net/address")) {
 		snprintf(address_set, sizeof address_set, "%s", line);
-		no_address = 0;
+		no_address = address_left = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (!strcmp(line, "list sibling 0"))
@@ -488,6 +493,20 @@ int main(int argc, char **argv)
 		CHECK(invites_made == 1 && v.status().startsWith("For five minutes, a device on this network"),
 		      "the address chosen, this device cannot be found");
 		(void)v.end_offer();
+		/* AND ONE THIS DEVICE HAS LEFT: the code is made and says so, and is made again
+		 * once the right one is chosen. Not on a machine with no network, which cannot tell. */
+		fzn_iface_addr_t here[4];
+		if (fzn_local_ipv4_addresses(here, 4)) {
+			address_left = 1;
+			CHECK(v.invite() && v.code_drawn() && use->isVisibleTo(&v)
+			              && v.status().startsWith("Give this code to the new device within ten minutes. It says this device is "
+			                                       "reached at 10.255.255.254:4000, which is no address of it now."),
+			      "a code was made with an address this device has left, and nothing said so");
+			use->click();
+			CHECK(!address_left && invites_made == 3 && !use->isVisibleTo(&v)
+			              && v.status() == "Give this code to the new device within ten minutes.",
+			      "the right address chosen, the code was not made again");
+		}
 	}
 
 	/* THE CODES NOBODY HAS USED, sec 1897: the one that waits is in the other list,

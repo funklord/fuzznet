@@ -437,7 +437,10 @@ bool fzn_contacts_view::show_card(const QString &said)
 	QGuiApplication::clipboard()->setText(card);
 	m_card_qr->show_text(card, FZN_QR_LEVEL_M);
 	m_card_qr->setVisible(m_card_qr->has_code());
-	say(said);
+	/* AN ADDRESS THIS DEVICE HAS LEFT, sec 2208: the card made again once one it has is chosen. */
+	const QString left = m_address_row->left();
+	m_address_then = nullptr;
+	say(left.isEmpty() ? said : said + QLatin1Char(' ') + left);
 	return true;
 }
 

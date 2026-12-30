@@ -47522,6 +47522,20 @@ SABOTAGES = [
 		"a picture this person sent from one device is a bare file line on their others; conversation_view_test -- sec 2208",
 	),
 	(
+		"own-address-left-though-here",
+		"net/own_address.c",
+		"\t\tif (strcmp(locals[i].ip, ip) == 0) return 0;\n",
+		"",
+		"a device is said to have left the address it is at; own_address_test -- sec 2208",
+	),
+	(
+		"gui-own-address-left-unsaid",
+		"gui/own_address_row.h",
+		"\t\treturn QObject::tr(\"It says this device is reached at %1,",
+		"\t\treturn QString();\n\t\treturn QObject::tr(\"It says this device is reached at %1,",
+		"a code or a card carries an address this device has left, and the other end asks it for minutes; devices_view_test, contacts_view_test -- sec 2208",
+	),
+	(
 		"gui-media-loaded-on-the-window",
 		"gui/media_ready.h",
 		"\t\tload.thread->start(QThread::LowPriority);\n",

@@ -97,6 +97,8 @@ static int silent;
 static int no_peers;
 /* This host has no address yet; one is set (sec 1539). */
 static int no_address;
+/* The address set is one this machine has not: it moved (sec 2208). */
+static int address_left;
 /* Alice has answered the request to her (sec 2208). */
 static int said_yes;
 static char address_set[160];
@@ -172,9 +174,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok net/address,address,host,0,253,-,-,advertised,where\n");
 	if (!strncmp(line, "set setting ", 12) && strstr(line, "net")) {
 		snprintf(address_set, sizeof address_set, "%s", line);
-		no_address = 0;
+		no_address = address_left = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	if (address_left && !strncmp(line, "get setting ", 12) && strstr(line, "net/address"))
+		return (size_t)snprintf(reply, cap, "ok %s10.255.255.254%%204000\n", strstr(line, " here ") ? "host root " : "root ");
 	if (!strncmp(line, "add contact ", 12) && no_address)
 		return (size_t)snprintf(reply, cap, "error no card: this host has no address and its estate no manifest entry; "
 		                                    "nothing was added\n");
@@ -684,6 +688,22 @@ int main(int argc, char **argv)
 		CHECK(qr && v.card_drawn() && qr->isVisibleTo(&v)
 		              && v.status().startsWith("Your card carries 203.0.113.5:4000"),
 		      "the card made after an address was chosen was not drawn to be scanned");
+		/* AND WHERE THIS DEVICE HAS LEFT the address set: said, and the card made again. */
+		QPushButton *mine = nullptr;
+		fzn_iface_addr_t here[4];
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			mine = b->text() == "Copy my card" ? b : mine;
+		address_left = fzn_local_ipv4_addresses(here, 4) != 0;
+		if (mine && address_left) {
+			mine->click();
+			CHECK(use->isVisibleTo(&v)
+			              && v.status().contains("reached at 10.255.255.254:4000, which is no address of it now."),
+			      "a card was copied with an address this device has left, and nothing said so");
+			use->click();
+			CHECK(!address_left && !use->isVisibleTo(&v) && v.status().startsWith("Your card carries 203.0.113.5:4000"),
+			      "the right address chosen, the card was not made again");
+		}
+		CHECK(mine, "no button copies this user's card");
 	}
 	/* ALICE SAYS YES, sec 2208: said over the words that she was asked, once. */
 	{
