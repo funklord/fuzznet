@@ -112923,3 +112923,31 @@ What is counted once is asked again each round, so a host that said so and then 
 now, so there is nothing to wait for.
 
 **Tests:** `log_buckets_test` `test_peer_holds`; `live_rejoin` i. Sabotage: `fossil-going-said-held`.
+
+## 2219. A state is put in place by the one that holds it, and a pass cut short is gone on with, 2026-12-31 {#in-place-by-its-holder}
+
+Status:  settled 2026-12-31
+Decides: in-place-by-its-holder
+
+Read through for walks in steps that something else changes meanwhile (sec 2209), four faults were found and shown.
+
+**A command that opened the store and ended took a restore away.** A backup is unpacked beside the state by the host that
+runs, for a minute where there is much of it, and put in place at that host's next start. Whatever opened the store did the
+same settling: `--ask`, `--prekey` or `--pair`, typed in another terminal meanwhile, took the half that was unpacked for one
+cut short and removed it. The restore went on, answered that it was done, and a quarter of the files were not there.
+
+**And a restore took the claim away.** The file that is locked was cleared out with the state it stands beside, or
+replaced by the one in the backup, so a second host could take the same store while the first ran on it.
+
+- **Only a daemon that serves the store settles it, under its claim.** A command which finds a state about to be put in
+  place reads nothing either: it says so, answers 1, and is asked again once the host is up. A restore still being unpacked
+  is not one yet, and the command goes on with the state there is.
+- **`claim` is no part of the state**: in no backup, spared where the state is cleared, and one that a backup of before
+  holds is dropped as it is put in place. An aside host had that already (sec 1883).
+
+*Rejected:* a command taking the claim for a moment and settling: the claim is let go as it ends, so the daemon beside
+it could start on what the command was still moving.
+
+**Tests:** `backup_file_test` "THE CLAIM IS THE PROCESS'S"; `apart_test`; `live_road_back` b, a command run over and over
+while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`, `store-read-while-another-is-put-in-place`,
+`restore-clears-the-claim`, `restore-puts-an-old-claim-back`, `backup-holds-the-claim`.

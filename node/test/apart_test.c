@@ -86,8 +86,11 @@ static void test_leave_and_return(void)
 	      "made again, with nothing of the one before");
 	put(path, "7-key", "new key");
 	CHECK(persons(), "all still in place until the start");
+	CHECK(!fzn_apart_pending(core), "nothing to settle yet");
 	CHECK(fzn_apart_leave(core, store, &why) && fzn_apart_state(core) == FZN_APART_LEAVING, "to leave");
+	CHECK(fzn_apart_pending(core), "and that is to be settled, for whoever would read the store meanwhile");
 	CHECK(fzn_apart_settle(core, store, &why) == 1 && fzn_apart_state(core) == FZN_APART_IS, "apart");
+	CHECK(!fzn_apart_pending(core), "and is");
 	CHECK(holds(core, "7-key", "new key") && !there(core, "log") && !there(store, "37-line"),
 	      "the new host's, and nothing of the person's in its place");
 	CHECK(holds(core, "apart-old/7-key", "old key") && holds(core, "apart-old/log/one", "old log")

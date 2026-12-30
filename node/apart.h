@@ -65,8 +65,13 @@ int fzn_apart_return(const char *core, const char *store, const char **why);
 
 /* AT A START, before anything is opened: what is under way, done. 1 when
  * something was, 0 when nothing is, -1 with `*why` where it would not go, to
- * be started again. */
+ * be started again. ONLY BY WHO HOLDS THE CLAIM on the state directory, sec
+ * 2219. */
 int fzn_apart_settle(const char *core, const char *store, const char **why);
+
+/* WHETHER `fzn_apart_settle` HAS ANYTHING TO DO, or would refuse: 1, and the
+ * state is not to be read by anybody else. Nothing is touched. */
+int fzn_apart_pending(const char *core);
 
 /* TO LET THE OLD HOST'S STORE GO, with no way back from here: 1 once that is on
  * the disk, the files still to go by `fzn_apart_let_go`. The caller has asked

@@ -284,15 +284,22 @@ int fzn_apart_let_go(const char *core, const char *store, size_t most, size_t *f
 	return 1;
 }
 
+int fzn_apart_pending(const char *core)
+{
+	const int state = core ? fzn_apart_state(core) : (int)FZN_APART_NONE;
+
+	return state != FZN_APART_NONE && state != FZN_APART_IS && state != FZN_APART_ENDING;
+}
+
 int fzn_apart_settle(const char *core, const char *store, const char **why)
 {
 	char path[PATH_ROOM];
 	size_t files = 0;
 	int state;
 
-	if (!core || (state = fzn_apart_state(core)) == FZN_APART_NONE || state == FZN_APART_IS
-	    || state == FZN_APART_ENDING)
+	if (!fzn_apart_pending(core))
 		return 0;
+	state = fzn_apart_state(core);
 	if (state < 0) {
 		(void)no(why, "the file `apart` in the state directory says nothing this reads, so nothing was moved");
 		return -1;

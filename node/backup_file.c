@@ -38,6 +38,9 @@
 #define UNPACKED ".restored"
 #define MOVING ".restoring"
 #define FRESH ".restored-fresh"
+/* THE FILE A HOST'S CLAIM ON ITS STATE IS A LOCK ON, sec 2219: the process's and no part of the
+ * state, so it stays the file it is whatever is put in place around it. */
+#define CLAIM "claim"
 /* A FILE BEING MADE, beside where it goes. */
 #define PART ".part"
 /* WHEN THE BACKUP RESTORED WAS MADE, in the state it was restored into until
@@ -246,7 +249,7 @@ static int put_file(struct making *m, int fd, const struct stat *st, int apart, 
 static int not_ours(const char *name)
 {
 	return !strcmp(name, UNPACKING) || !strcmp(name, UNPACKED) || !strcmp(name, MOVING) || !strcmp(name, FRESH)
-	       || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT)
+	       || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT) || !strcmp(name, CLAIM)
 	       || !strncmp(name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u);
 }
 
@@ -793,7 +796,8 @@ static int cleared(const char *dir, const char *keep, unsigned depth)
 	if (!(d = opendir(dir)))
 		return errno == ENOENT;
 	while ((e = readdir(d)) != NULL) {
-		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (keep && !strcmp(e->d_name, keep)))
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")
+		    || (keep && (!strcmp(e->d_name, keep) || !strcmp(e->d_name, CLAIM))))
 			continue;
 		if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) >= sizeof(path)
 		    || lstat(path, &st) != 0)
@@ -1057,13 +1061,30 @@ static int moved_in(const char *dir)
 	}
 	if (!(d = opendir(moving)))
 		return 0;
-	while ((e = readdir(d)) != NULL)
-		if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0
-		    && (!named(a, sizeof(a), moving, e->d_name) || !named(b, sizeof(b), dir, e->d_name)
-		        || rename(a, b) != 0))
+	while ((e = readdir(d)) != NULL) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		if (!named(a, sizeof(a), moving, e->d_name) || !named(b, sizeof(b), dir, e->d_name))
 			ok = 0;
+		/* THE CLAIM OF THE HOST BACKED UP, in a backup of before sec 2219: over the one that
+		 * is locked, it would have the next process lock another file. */
+		else if (!strcmp(e->d_name, CLAIM))
+			ok = unlink(a) == 0 && ok;
+		else if (rename(a, b) != 0)
+			ok = 0;
+	}
 	closedir(d);
 	return ok && rmdir(moving) == 0;
+}
+
+int fzn_backup_file_pending(const char *core)
+{
+	char path[PATH_ROOM];
+	struct stat st;
+
+	return core
+	       && ((named(path, sizeof(path), core, UNPACKED) && lstat(path, &st) == 0)
+	           || (named(path, sizeof(path), core, MOVING) && lstat(path, &st) == 0));
 }
 
 int fzn_backup_file_settle(const char *core, const char *apart, const char **why)

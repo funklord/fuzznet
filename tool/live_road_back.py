@@ -12,6 +12,8 @@ A and B are two devices of one person, F a friend's. Everything the person does 
     b  more written, A lost and B off: `fuzznet restore` on a new machine says of when it is
        and what is not in it, comes back once the device answers again as A, and has every
        line of before; a second restore over it is refused
+       And a command that opens the store and ends, run beside it all, takes nothing of it
+       away and moves none of it; the state stays that one process's (sec 2219)
     c  the friend and the restored device hear each other, with nothing added again
     d  G, a friend added after the backup, whom the restored device cannot know: G's device, not
        answered, says that they are contacts, and it stands at the restored one as an ask
@@ -26,6 +28,7 @@ BOUNDED FROM INSIDE: one deadline, each daemon gone with this script, scratch re
 Exit 0 on a pass, 1 on a failure.
 """
 
+import fcntl
 import os
 import re
 import signal
@@ -249,15 +252,50 @@ def main(argv):
 			started.pop("a").stop()
 			# THE FILE CARRIED to another machine, with the time of that on it.
 			os.utime(file, (began - 90 * 86400, began - 90 * 86400))
+			aside = [run.fuzznetd, "--prekey", "--fuzznet-dir=" + dirs["new"]]
+			ready = os.path.join(dirs["new"], ".restored")
+			os.mkdir(ready)
+			r = subprocess.run(aside, capture_output=True, text=True, timeout=60)
+			if r.returncode != 1 or "another state is being put in place" not in r.stderr or os.listdir(dirs["new"]) != [".restored"]:
+				raise failed("b: a command beside a restore to be put in place answered %d %r, and left %r"
+				             % (r.returncode, r.stderr[-300:], os.listdir(dirs["new"])))
+			os.rmdir(ready)
 			start("a", "new", "a2")
 			until("the new machine is not up", lambda: said("a", "status").startswith("ok "), 30.0)
-			rc, words = person("a", "restore", "--from", file, "--value", "yes")
+			beside, over = [], threading.Event()
+
+			def look_aside():
+				while not over.is_set():
+					under = os.path.isdir(os.path.join(dirs["new"], ".restore-new"))
+					r = subprocess.run(aside, capture_output=True, text=True, timeout=60)
+					beside.append((under, r.returncode, r.stderr[-300:]))
+					time.sleep(0.02)
+
+			t = threading.Thread(target=look_aside)
+			t.start()
+			try:
+				rc, words = person("a", "restore", "--from", file, "--value", "yes")
+			finally:
+				over.set()
+				t.join()
 			told = re.search(r"as it was at (\d+-\d+-\d+ \d+:\d+)", words)
 			made = time.mktime(time.strptime(told.group(1), "%Y-%m-%d %H:%M")) if told else 0
 			if rc or abs(made - began) > 120 or "not in it" not in words or "answers again" not in words:
 				raise failed("b: `fuzznet restore` answered %d %r" % (rc, words[:900]))
 			if said("a", "get identity").split()[1] != mine:
 				raise failed("b: it said that it answers as the device restored, and is another")
+			held = sum(os.stat(os.path.join(at, n)).st_size for at, _, names in os.walk(dirs["new"]) for n in names)
+			if held < BIG * FILES:
+				raise failed("b: with a command run beside it %d times, the restore has %d MiB of %d"
+				             % (len(beside), held >> 20, (BIG * FILES) >> 20))
+			if not [1 for under, _, _ in beside if under]:
+				raise failed("b: no command was run while the restore was unpacked, of %d" % len(beside))
+			with open(os.path.join(dirs["new"], "claim"), "rb") as c:
+				try:
+					fcntl.flock(c, fcntl.LOCK_EX | fcntl.LOCK_NB)
+					raise failed("b: another process may take the state the restored device runs on")
+				except BlockingIOError:
+					pass
 			until("b: the lines of before are not all there",
 			      lambda: set(w for w in wrote if w.startswith("before")) == set(w for w in lines("a", "fred")
 			                                                                   if w.startswith("before")), 30.0)

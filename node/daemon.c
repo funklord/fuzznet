@@ -73665,8 +73665,23 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			fprintf(stderr, "fuzznetd: %s is not a directory\n", store_dir);
 			return 1;
 		}
+		/* ONLY BY THE DAEMON THAT SERVES IT, sec 2219, under its claim: a command that opens
+		 * the store and ends -- `--ask`, `--prekey`, `--pair` -- took a restore half unpacked
+		 * by the host that runs for one cut short, and removed what there was of it. Such a one
+		 * moves nothing, and reads no store that is about to be moved. */
+#ifdef FZN_CLAIM_FILE_ON
+		const int settles = serving && face_claim;
+#else
+		const int settles = serving;
+#endif
+
+		if (!settles && (fzn_apart_pending(store_dir) || fzn_backup_file_pending(store_dir))) {
+			fprintf(stderr, "fuzznetd: another state is being put in place in %s, by the daemon that serves it "
+			                "as it starts: nothing was read or changed; try again once it runs\n", store_dir);
+			return 1;
+		}
 		/* A HOST'S STORE SET ASIDE, or put back, sec 1883, the same. */
-		{
+		if (settles) {
 			const char *why = NULL;
 			const int put = fzn_apart_settle(store_dir, bulk_dir == store_dir ? NULL : bulk_dir, &why);
 
@@ -73682,7 +73697,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				                  "one's store is gone");
 		}
 		/* A BACKUP UNPACKED, sec 1761, put in place before anything is opened. */
-		{
+		if (settles) {
 			const char *why = NULL;
 			const int put = fzn_backup_file_settle(store_dir, bulk_dir == store_dir ? NULL : bulk_dir, &why);
 
@@ -73692,8 +73707,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			}
 			if (put)
 				fprintf(stderr, "fuzznetd: a backup was put in place\n");
-			restored_fresh = fzn_backup_file_fresh(store_dir);
 		}
+		restored_fresh = fzn_backup_file_fresh(store_dir);
 		route.core = fzn_persist_file_init(&core_file, store_dir);
 		route.store = (bulk_dir == store_dir) ? route.core
 		                                      : fzn_persist_file_init(&bulk_file, bulk_dir);

@@ -379,6 +379,41 @@ int main(void)
 	              && holds("new/rows/big", big, sizeof(big)) && !there("new/.restoring"),
 	      "a restore cut short lost what it had moved, or never ended");
 
+	/* THE CLAIM IS THE PROCESS'S, sec 2219: the file it locks stays that file through a
+	 * settling, is in no backup, and one in a backup of before goes over nothing. */
+	{
+		struct stat held, after;
+
+		put("new/claim", "", 0u);
+		put("old/claim", "", 0u);
+		CHECK(stat(at("new/claim"), &held) == 0
+		              && fzn_backup_file_make(&(fzn_backup_t){ .core = core, .stretch = b.stretch, .aead = b.aead, .rng = b.rng,
+		                                                       .kib = b.kib, .passes = b.passes },
+		                                      at("claimed"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
+		              && files == 3u,
+		      "a backup holds the claim of the host it is of");
+		CHECK(unpack(&b, "claimed", "pass") && !there("new/.restored/claim")
+		              && fzn_backup_file_settle(other, NULL, &why) == 1 && stat(at("new/claim"), &after) == 0
+		              && after.st_ino == held.st_ino,
+		      "a restore took away the file a running host's claim is on");
+		forged("bent", &aead, "claim");
+		CHECK(unpack(&b, "bent", "pass") && there("new/.restored/claim") && fzn_backup_file_settle(other, NULL, &why) == 1
+		              && stat(at("new/claim"), &after) == 0 && after.st_ino == held.st_ino && holds("new/claim", "", 0u)
+		              && !there("new/.restoring"),
+		      "the claim in a backup of before went over the running host's");
+		/* AND WHAT ANOTHER PROCESS MAY ASK, touching nothing: half a restore is none yet. */
+		(void)mkdir(at("new/.restore-new"), 0700);
+		CHECK(!fzn_backup_file_pending(other) && there("new/.restore-new"), "a restore being unpacked is taken for whole");
+		CHECK(rename(at("new/.restore-new"), at("new/.restored")) == 0 && fzn_backup_file_pending(other)
+		              && rename(at("new/.restored"), at("new/.restoring")) == 0 && fzn_backup_file_pending(other),
+		      "one to be put in place, or half in place, is not said to be");
+		(void)rmdir(at("new/.restoring"));
+		(void)unlink(at("new/claim"));
+		(void)unlink(at("old/claim"));
+		(void)unlink(at("claimed"));
+		CHECK(unpack(&b, "file", "pass") && fzn_backup_file_settle(other, NULL, &why) == 1, "fixture: as it was");
+	}
+
 	/* THE STORE APART. */
 	two = b;
 	two.core = core;

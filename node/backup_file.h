@@ -87,8 +87,14 @@ void fzn_backup_file_drop(const char *core, const char *apart);
 
 /* AT A START, before anything in either is opened: what was unpacked put in
  * place of what is there. 1 when there was one, 0 when not, -1 with `*why` when
- * it would not go, to be asked again. */
+ * it would not go, to be asked again. ONLY BY WHO HOLDS THE CLAIM on the state
+ * directory, sec 2219: half a restore still being unpacked is taken for one
+ * cut short, and goes; and what is there is taken from under who runs on it. */
 int fzn_backup_file_settle(const char *core, const char *apart, const char **why);
+
+/* WHETHER THERE IS ONE TO PUT IN PLACE, or half put in place: 1, and the state
+ * is not to be read by anybody else. Nothing is touched. */
+int fzn_backup_file_pending(const char *core);
 
 /* RESTORED, AND NOT YET CAUGHT UP: a mark in the state directory from the
  * settling on, across restarts, until it is taken away. A backup made meanwhile
