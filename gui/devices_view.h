@@ -29,6 +29,8 @@
 
 #include "notebook_view.h"
 
+#include <QByteArray>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -146,6 +148,10 @@ private:
 	/* What was refused, done once an address is written. */
 	std::function<bool()> m_address_then;
 	void refused_for_address(const QString &lead, std::function<bool()> then);
+	/* THE DEVICES THIS USER HAD as the code on the page was made, sec 2208: one
+	 * more as the code goes is the one that joined with it, said by its name. */
+	QList<QByteArray> m_hosts_before;
+	QStringList hosts_new(bool keep);
 	struct keys;
 	keys *m_keys; /* each waiting device's full key */
 

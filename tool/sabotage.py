@@ -47480,6 +47480,13 @@ SABOTAGES = [
 		"the address chosen for a code, no code comes; devices_view_test -- sec 2208",
 	),
 	(
+		"gui-devices-join-unsaid",
+		"gui/devices_view.cpp",
+		"used ? QStringList() : hosts_new(false)",
+		"QStringList()",
+		"a device that joined is told of as a code that was used, ended, or ran out; devices_view_test -- sec 2208",
+	),
+	(
 		"gui-contacts-ask-no-address-offered",
 		"gui/contacts_view.cpp",
 		"\t\t                     [this, card, name]() { return add_contact(card, name); }))\n",

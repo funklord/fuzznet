@@ -446,6 +446,21 @@ int main(int argc, char **argv)
 		shown_state = 0;
 		CHECK(v.refresh() && !v.code_drawn() && v.status().contains("lets nobody in now"),
 		      "a code gone from the node's list stayed on the page as if good");
+		/* THE DEVICE JOINED WITH IT, sec 2208: said, by its name where it has one. */
+		for (second_device = 0; second_device < 2;) {
+			const int next = second_device + 1;
+
+			second_device = 0;
+			shown_state = 1;
+			CHECK(v.invite() && v.code_drawn(), "no code was made");
+			shown_state = 0;
+			second_device = next;
+			CHECK(v.refresh() && !v.code_drawn()
+			              && v.status().startsWith(next == 1 ? "A new device, key " + QString::fromLatin1(DEV2).left(16) + ", has joined"
+			                                                 : QStringLiteral("phone has joined")),
+			      "that a device joined was not said to who made its code");
+		}
+		second_device = 0;
 	}
 	/* NO ADDRESS ON THE FIRST DAY, sec 2208: one offered where the code was refused, and
 	 * the code made once it is chosen; and the same where the device was to be found. */

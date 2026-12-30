@@ -346,6 +346,28 @@ static void invite_shown(void *ctx, const fzn_rpc_invite_t *one)
 	shown->ids << QString::fromLatin1(one->id);
 }
 
+/* THIS USER'S DEVICES NOT IN `m_hosts_before`, by name, and by key where one has none yet;
+ * `keep` makes those here now that list. Empty where they would not be read. */
+QStringList fzn_devices_view::hosts_new(bool keep)
+{
+	fzn_gui_siblings hosts;
+	QStringList out;
+
+	if (fzn_gui_sibling_list(&m_rpc->c, &hosts) != FZN_RPC_OK)
+		return out;
+	for (const fzn_rpc_sibling_entry_t &h : hosts.entries) {
+		const QByteArray key((const char *)h.host_pubkey, 32);
+		const QString shown = QString::fromLatin1(key.left(8).toHex());
+		const QString name = QString::fromUtf8(h.name, (int)h.name_len);
+
+		if (keep)
+			m_hosts_before << key;
+		else if (!m_hosts_before.contains(key) && !h.out)
+			out << (name.isEmpty() || name == shown ? tr("A new device, key %1,").arg(shown) : name);
+	}
+	return out;
+}
+
 bool fzn_devices_view::refresh_invites()
 {
 	invites_shown got;
@@ -376,16 +398,22 @@ bool fzn_devices_view::refresh_invites()
 	 * nobody hands a dead code to the next device. */
 	if (ok && !m_shown_id.isEmpty() && !got.open.contains(m_shown_id)) {
 		const bool used = got.listed.contains(m_shown_id);
+		const QStringList joined = used ? QStringList() : hosts_new(false);
 
 		m_shown_id.clear();
 		m_code->clear();
 		m_code->hide();
 		m_qr->show_text(QString(), FZN_QR_LEVEL_M);
 		m_qr->hide();
-		m_status->setText(used ? tr("The code shown has been used: a device has asked to join with it. "
-		                            "Make another for the next device.")
-		                       : tr("The code shown lets nobody in now: it was used, ended, or ran out. "
-		                            "Make another for the next device."));
+		/* WHO CAME, sec 2208, not what may have become of the code: the person who made it
+		 * is waiting to hear that. */
+		m_status->setText(
+		        used              ? tr("The code shown has been used: a device has asked to join with it. "
+		                               "Make another for the next device.")
+		        : joined.isEmpty() ? tr("The code shown lets nobody in now: it was used, ended, or ran out. "
+		                                "Make another for the next device.")
+		                           : tr("%1 has joined: it is one of your devices now. Make another code for the next one.")
+		                                     .arg(joined.join(QStringLiteral(", "))));
 	}
 	if (ok)
 		m_listed_ids = got.listed;
@@ -626,6 +654,8 @@ bool fzn_devices_view::invite()
 	}
 	m_address_row->hide();
 	m_shown_id.clear();
+	m_hosts_before.clear();
+	(void)hosts_new(true);
 	m_code->setPlainText(QString::fromLatin1(code));
 	m_code->show();
 	/* M: a code photographed off a screen, at arm's length. */
