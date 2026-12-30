@@ -39861,14 +39861,34 @@ static size_t duplicates_holders(const uint8_t root[FZN_PUBKEY_LEN])
 	               : 0u;
 }
 
-/* HELD SOMEWHERE: whole here, or a host of the estate claims to hold it. */
-static int duplicates_held(const uint8_t root[FZN_PUBKEY_LEN])
+/* NO COPY GOES BY ITSELF FOR ANOTHER THAT MAY BE GONE, sec 2216: how many of this user's other
+ * hosts have `root` and were heard of late. One silent for longer may have let go of it unheard,
+ * or be a laptop in a drawer that nobody said was lost. `*after`, where given, is how many of
+ * them have a larger key: where two hosts have a streamed copy each and nobody else has any, they
+ * do not both let go in the same minute, each for the other's. */
+#define HOLDER_HEARD_MS (10u * 60000u)
+static size_t held_by_one_heard(const uint8_t root[FZN_PUBKEY_LEN], size_t *after)
 {
-	fzn_node_file_status_t st;
+	const uint64_t now = wall_ms();
+	const fzn_catalog_issuer_t *who = NULL;
+	size_t i, count = 0, n = 0;
 
-	if (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole)
-		return 1;
-	return duplicates_holders(root) > 0u;
+	if (after)
+		*after = 0;
+	if (!contact_id || catalog_holders_of(root, &who, &count))
+		return 0;
+	for (i = 0; i < count; i++) {
+		const uint64_t heard = who[i].issuer_len == FZN_PUBKEY_LEN && memcmp(who[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN)
+		                               ? peer_heard_ms(who[i].issuer)
+		                               : 0u;
+
+		if (!heard || (now > heard && now - heard > FZN_TUNE("HOLDER_HEARD_MS", HOLDER_HEARD_MS, HOLDER_HEARD_MS)))
+			continue;
+		n++;
+		if (after)
+			*after += memcmp(who[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) > 0;
+	}
+	return n;
 }
 
 /* 1 where `library/duplicates` is remove and another copy trumps `root`:
@@ -39884,9 +39904,17 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 	return dups.ix.group[at] != at && (mode == DUPLICATES_REMOVE || dups.ix.files[dups.ix.group[at]].kept == 2);
 }
 
+/* THE COPY THAT TRUMPS IS THERE TO BE HAD, sec 2216: whole here, or with a host heard of late. */
+static int trump_safe(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	fzn_node_file_status_t st;
+
+	return (fzn_node_files_status(&files, root, &st) == FZN_NODE_FILES_OK && st.whole) || held_by_one_heard(root, NULL) > 0u;
+}
+
 /* REMOVED WHERE THE ESTATE SAID SO, sec 1704: with `library/duplicates` set
  * to remove, each host removes its own copy of a file another copy trumps,
- * once the copy that trumps it is held somewhere -- the `remove file` a
+ * once the copy that trumps it is there to be had -- the `remove file` a
  * person would type, its claims retracted and the file marked let go, so
  * nothing fetches it back. Every host orders a group alike from the same
  * catalogue, so none keeps what another removes, and nothing is recorded
@@ -39933,7 +39961,7 @@ static void duplicates_tick(void)
 		 * them, those of a group a person said to keep one copy only of. */
 		if (dups.ix.group[i] == i || (mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)
 		    || fzn_node_files_status(&files, dups.ix.files[i].root, &st) != FZN_NODE_FILES_OK
-		    || !st.whole || !duplicates_held(dups.ix.files[dups.ix.group[i]].root))
+		    || !st.whole || !trump_safe(dups.ix.files[dups.ix.group[i]].root))
 			continue;
 		hex_of(dups.ix.files[i].root, FZN_PUBKEY_LEN, hex);
 		hex_of(dups.ix.files[dups.ix.group[i]].root, FZN_PUBKEY_LEN, trump);
@@ -41457,6 +41485,19 @@ static void stream_sweep(uint64_t now, unsigned classes)
 		if (st.busy || now - streamed[i].last < stream_idle_s()) {
 			i++;
 			continue;
+		}
+		{
+			size_t after = 0;
+			const size_t elsewhere = held_by_one_heard(root, &after);
+
+			if (!elsewhere || now - streamed[i].last < stream_idle_s() * (1u + (after < 6u ? after : 6u))) {
+				if (!elsewhere)
+					say(FZN_ENTRY_DEBUG, "library",
+					    "a streamed copy idle, kept: no other device heard of late has it, %02x%02x%02x%02x", root[0], root[1],
+					    root[2], root[3]);
+				i++;
+				continue;
+			}
 		}
 		hex_of(root, FZN_PUBKEY_LEN, hex);
 		n = (size_t)snprintf(arg, sizeof(arg), "file %s", hex);

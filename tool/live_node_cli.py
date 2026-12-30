@@ -475,6 +475,14 @@ def main(argv):
 			r = subprocess.run([prog, "library-copies"] + at, capture_output=True, text=True, timeout=60)
 			if r.returncode != 1 or "2 of 2 files on one device alone, 0 on none" not in r.stdout:
 				raise failed("f: library-copies said %r, rc %d" % (r.stdout, r.returncode))
+			# WHAT WOULD GO WITH ONE MACHINE, sec 2215: this one's name, and one nobody has.
+			key = re.search(r"^host pubkey: *([0-9a-f]{64})", cli(prog, ["status"] + at).stdout, re.M).group(1)
+			r = subprocess.run([prog, "library-copies", "--host", key] + at, capture_output=True, text=True, timeout=60)
+			if r.returncode != 1 or "2 of 2 files are on" not in r.stdout or "harbour.ogg" not in r.stdout:
+				raise failed("f: library-copies --host said %r, rc %d" % (r.stdout + r.stderr, r.returncode))
+			r = subprocess.run([prog, "library-copies", "--host", "7" * 64] + at, capture_output=True, text=True, timeout=60)
+			if r.returncode != 0 or "nothing is on" not in r.stdout:
+				raise failed("f: a machine that has nothing alone said %r, rc %d" % (r.stdout + r.stderr, r.returncode))
 			r = subprocess.run([prog, "blob-remove", "--root", said["root"].strip()] + at, capture_output=True,
 			                   text=True, timeout=60)
 			if r.returncode != 1 or "removed here it is gone" not in r.stdout + r.stderr:

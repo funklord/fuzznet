@@ -132,6 +132,9 @@ static void settle(fzn_library_view &v)
 
 static const char *song_claims = "ok 2 cccc000000000000 aaaa000000000000\n";
 
+/* HOW LONG AGO the laptop was heard of, in seconds. */
+static int laptop_heard;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -174,7 +177,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 0 Tom%%20&%%20Jo," BOB "\n");
 	if (!strcmp(line, "list sibling 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 0 aaaa%060d,-,1,0,laptop\n", 0);
+		return (size_t)snprintf(reply, cap, "ok 1 0 aaaa%060d,-,1,%d,laptop\n", 0, laptop_heard);
 	if (!strcmp(line, "get file " MOVIE))
 		return (size_t)snprintf(reply, cap, "ok 400 1000 734003200 partial private 0\n");
 	if (talk_here && !strcmp(line, "get reference " TALK))
@@ -1270,6 +1273,13 @@ int main(int argc, char **argv)
 	v.ask_remove();
 	CHECK(v.offered() == "Remove this device's copy of song.ogg? 1 other device(s) of yours have it." && !removed,
 	      "remove did not ask inline before acting");
+	/* THE OTHER COPY ON A LAPTOP IN A DRAWER, sec 2216: said, to the day. */
+	laptop_heard = 40 * 86400 + 77;
+	v.ask_remove();
+	CHECK(v.offered().endsWith("None of them was heard of for 40 days; the last was laptop.") && !removed,
+	      "the other copy is on a device not heard of for 40 days, and that was not said");
+	laptop_heard = 0;
+	v.ask_remove();
 	/* STILL ASKED AFTER THE HOST's REFRESH, sec 1734: the question stays for
 	 * the same file until the person answers or chooses another. */
 	CHECK(v.refresh() && v.offered().startsWith("Remove this device's copy of song.ogg?") && !removed,

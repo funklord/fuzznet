@@ -16,6 +16,8 @@ pulling from A.
        let go -- and A's copy untouched
     e  streamed again and then asked for plainly, it is kept: a plain fetch
        is a host asking to keep a copy
+    e1 A's copy taken off, B's streamed one is the last and stays, idle or not
+       (sec 2216); once A has fetched it again, B's goes
     e2 three hundred copies streamed, the photograph last (sec 2163): B, started
        again, still lets it go once idle, where 256 were remembered
     f  the tune, of a class B keeps, removed by hand is not fetched back
@@ -216,7 +218,24 @@ def main(argv):
 				raise failed("e: a copy asked for after its stream was let go")
 			print("livecheck: e: streamed and then asked for plainly, the photograph is kept")
 
+			# e1: THE LAST COPY IS NOT LET GO, sec 2216, though it was made by playing: A's is taken off.
+			expect(socks["a"], "e1", "remove file " + photo, "ok")
+			until(lambda: ask(socks["b"], "get catalog " + photo).startswith("ok 1 "), "e1-told")
+			started.pop("b").stop()
+			with open(os.path.join(dirs["b"], "streamed"), "w") as fh:
+				fh.write(photo + " 1000\n")
+			turn("b", "b-e1")
+			time.sleep(6)
+			if not whole("b", photo):
+				raise failed("e1: the only copy there was, made by playing it, was let go")
+			expect(socks["a"], "e1", "fetch file " + photo, "ok")
+			until(lambda: whole("a", photo), "e1-back")
+			until(lambda: not ask(socks["b"], "get file " + photo).startswith("ok "), "e1-gone")
+			print("livecheck: e1: a streamed copy stays while no other device has the file, and goes once one does")
+
 			# e2: AS MANY AS WERE STREAMED, sec 2163.
+			expect(socks["b"], "e2", "fetch file " + photo, "ok")
+			until(lambda: whole("b", photo), "e2-whole")
 			started.pop("b").stop()
 			with open(os.path.join(dirs["b"], "streamed"), "w") as fh:
 				for i in range(299):

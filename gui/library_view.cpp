@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include "duplicates_page.h"
+#include "span_words.h"
 #include "plain_label.h"
 #include "menu_exec.h"
 #include "clock_words.h"
@@ -1424,18 +1425,20 @@ void fzn_library_view::ask_remove()
 		return;
 	/* WHO ELSE HAS IT, asked as it is offered, sec 2205: "other hosts keep theirs" was said of
 	 * the only copy there was. */
-	uint8_t prefix[1][8];
-	size_t n = 0, total = 0;
-	int here = 0;
-	const bool known = fzn_rpc_library_holders(&m_rpc->c, (const uint8_t *)chosen_root().constData(), prefix, 1, &n,
-	                                           &total, &here) == FZN_RPC_OK;
-	const int others = known ? (int)total - (here ? 1 : 0) : 0;
-	const QString ask =
+	fzn_rpc_library_else_t other;
+	const bool known = fzn_rpc_library_else(&m_rpc->c, (const uint8_t *)chosen_root().constData(), &other) == FZN_RPC_OK;
+	const int others = known ? (int)other.others : 0;
+	QString ask =
 	        !known      ? tr("Remove this device's copy of %1? Whether another device has it could not be read.").arg(chosen_name())
 	        : others > 0 ? tr("Remove this device's copy of %1? %n other device(s) of yours have it.", nullptr, others)
 	                               .arg(chosen_name())
 	                     : tr("Remove %1? None of your other devices has it: it will be gone.").arg(chosen_name());
 
+	/* A COPY ON A DEVICE NOT HEARD OF, sec 2216: said, as it may be all there is to count on. */
+	if (others && other.heard_s > 86400)
+		ask += QLatin1Char(' ')
+		       + tr("None of them was heard of for %1; the last was %2.")
+		                 .arg(fzn_span_words((uint32_t)qMin<long long>(other.heard_s, UINT32_MAX) / 86400u * 86400u), QString::fromUtf8(other.name));
 	m_confirm->offer(ask, tr("Remove"), [this]() { (void)remove(); });
 }
 

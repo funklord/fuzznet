@@ -254,6 +254,14 @@ public:
 	 * `ago_s` seconds ago, 0 for keeping all it did but what removed this
 	 * device, or with none of it kept. And found again. */
 	bool mark_lost(qint64 ago_s, bool keep_nothing = false);
+	/* What a device alone has, answered by a test: asked in binary alone. */
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx)
+	{
+		m_binary = answer;
+		m_binary_ctx = ctx;
+	}
 	bool mark_found();
 	/* THE CHOSEN MACHINE MADE TO RING so that it is found, or no more (sec 2183): any but this
 	 * one, and one marked lost too. What comes of it stands on its row, read again by the tree
@@ -437,6 +445,8 @@ private:
 	QHash<QString, QString> m_acts_as;
 	QHash<QString, QHash<QString, QString>> m_setting_values; /* by peer, then key */
 	QString m_settings_for; /* the machine whose settings were last asked for */
+	int (*m_binary)(void *, const uint8_t *, size_t, uint8_t *, size_t, size_t *) = nullptr;
+	void *m_binary_ctx = nullptr;
 };
 
 #endif /* FZN_GUI_ESTATE_TREE_H */

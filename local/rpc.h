@@ -710,6 +710,18 @@ int fzn_rpc_sync_load(fzn_rpc_t *c, fzn_rpc_sync_load_t *out);
 /* What to tell a person about a verdict, or NULL when it is `ok`. */
 const char *fzn_rpc_sync_load_advice(const fzn_rpc_sync_load_t *v);
 
+/* A file one device of this user's alone has, sec 2215: `host` the first eight bytes of that
+ * device's key, this one's too. */
+typedef struct {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	uint8_t host[8];
+} fzn_rpc_library_sole_entry_t;
+typedef struct {
+	fzn_rpc_library_sole_entry_t *entries;
+	size_t count;
+	size_t room;
+} fzn_rpc_library_sole_t;
+
 /* A list's room, given back; a static one held for the program's life need not. */
 void fzn_rpc_peer_list_release(fzn_rpc_peer_list_resp_t *v);
 void fzn_rpc_group_list_release(fzn_rpc_group_list_resp_t *v);
@@ -719,6 +731,7 @@ void fzn_rpc_library_list_release(fzn_rpc_library_list_all_t *v);
 void fzn_rpc_music_list_release(fzn_rpc_music_list_t *v);
 void fzn_rpc_photo_list_release(fzn_rpc_photo_list_t *v);
 void fzn_rpc_gone_release(fzn_rpc_gone_t *v);
+void fzn_rpc_library_sole_release(fzn_rpc_library_sole_t *v);
 int fzn_rpc_peer_list(fzn_rpc_t *c, fzn_rpc_peer_list_resp_t *out);
 /* Whether location is shared with each contact, filled into a list read above:
  * one listing, of who holds the stream. FZN_RPC_OK, or why the grants could
@@ -994,6 +1007,16 @@ int fzn_rpc_library_show(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN]
  * included. A view matches the prefixes to its siblings' keys. */
 int fzn_rpc_library_holders(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint8_t (*prefix)[8],
                              size_t cap, size_t *count, size_t *total, int *claimed_here);
+/* WHO ELSE HAS A FILE, to say before this device's copy is removed (sec 2216): how many other devices of
+ * this user's, and the one of them heard of last, its name and how many seconds ago -- -1 where none was
+ * ever heard, or the node does not say. A copy on a laptop not heard for a year is no copy to count on. */
+typedef struct {
+	size_t others;
+	long long heard_s;
+	char name[33];
+	int here;
+} fzn_rpc_library_else_t;
+int fzn_rpc_library_else(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_library_else_t *out);
 /*
  * The whole listing, page by page (sec 167), into `out`. Bounded by the most
  * a library holds, in case a daemon keeps saying "more" without moving. On a
@@ -1148,6 +1171,12 @@ int fzn_rpc_photo_list(fzn_rpc_t *c, fzn_rpc_photo_list_t *out);
  * `at->every`. `at` is as it was where the answer is not FZN_RPC_OK. */
 int fzn_rpc_library_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_library_list_all_t *out, fzn_rpc_gone_t *gone);
 int fzn_rpc_photo_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_photo_list_t *out, fzn_rpc_gone_t *gone);
+/* WHAT WOULD BE LOST WITH A DEVICE, sec 2215: every file of the library that one device alone has, and
+ * which, into `out`, released by its _release. One on no device is not in it. A node from before
+ * answers FZN_RPC_ERR_MALFORMED. */
+int fzn_rpc_library_sole(fzn_rpc_t *c, fzn_rpc_library_sole_t *out);
+/* HOW MANY FILES THE DEVICE `host` ALONE HAS, to say before it goes: 0 where that could not be read. */
+size_t fzn_rpc_library_sole_of(fzn_rpc_t *c, const uint8_t host[32]);
 int fzn_rpc_transfer_list(fzn_rpc_t *c, fzn_rpc_transfer_list_resp_t *out);
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out);
 /* `instance` and `expected` NULL or empty where there is none.

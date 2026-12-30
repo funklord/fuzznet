@@ -10309,6 +10309,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 900 python3 tool/live_chat.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 300 python3 tool/live_identify.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 800 python3 tool/live_keep.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 300 python3 tool/live_last_copy.py $(BUILD_DIR)/faults/fuzznetd
 	@# MANY FILES KEPT, sec 2205: some that nobody has among them.
 	@TMPDIR=/dev/shm timeout 330 python3 tool/live_keep_many.py $(BUILD_DIR)/faults/fuzznetd
 	@# HOLDS, sec 1815: the faults build, so a silent target is found in 5 s.

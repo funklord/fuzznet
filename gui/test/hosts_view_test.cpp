@@ -9,6 +9,7 @@
  */
 
 #include "../hosts_view.h"
+#include "sole_node.h"
 #include "../staged_file.h"
 #include "shot.h"
 
@@ -467,6 +468,20 @@ int main(int argc, char **argv)
 	              && v.status().contains("all your hosts")
 	              && v.unlink_text() == "Yes, unlink it",
 	      "the first press unlinked, or did not say what unlinking does not do");
+	/* WHAT IT ALONE HAS, sec 2215: said before it goes, and of no other. */
+	CHECK(!v.status().contains("alone has"), "a device with nothing of its own alone is said to have some");
+	v.answer_binary(sole_binary, nullptr);
+	sole_files = 3;
+	sole_host = DESK;
+	v.select(1);
+	v.select(0);
+	CHECK(!v.unlink() && !v.status().contains("alone has"), "another device's files were said to go with this one");
+	sole_host = PHONE;
+	v.select(1);
+	v.select(0);
+	CHECK(!v.unlink() && v.status().contains("It alone has 3 files of your library"),
+	      "a device was offered to go, and nothing said what only it has");
+	v.answer_binary(nullptr, nullptr);
 	v.select(1);
 	v.select(0);
 	CHECK(v.unlink_text() == "Unlink this host..." && !v.unlink() && !unlinks,

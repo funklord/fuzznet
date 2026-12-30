@@ -46,6 +46,7 @@ typedef struct fzn_node_library_row {
 	uint64_t size;
 	uint64_t duration_ms;
 	uint16_t holders;
+	uint8_t sole[8]; /* where `holders` is 1, whose: the first bytes of its key */
 	uint8_t held_here;
 	uint16_t arriving; /* per mille, 0 when not being fetched */
 	uint8_t kind[FZN_NODE_LIBRARY_KIND_MAX];

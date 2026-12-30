@@ -1167,6 +1167,54 @@ static void test_message_library_state(void **state)
 	situ_check_bytes(buf, vector_message_library_state, sizeof(buf));
 }
 
+/* message / library_sole */
+static const uint8_t vector_message_library_sole[2u] = {
+	0x01, 0xB7,
+};
+
+static void test_message_library_sole(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_library_sole, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_files_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_files_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_files_local_message_cmd_set(view, fzn_files_local_message_cmd_get(view));
+	fzn_files_local_message_op_set(&msg, view, fzn_files_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_library_sole, sizeof(buf));
+}
+
+/* message / library_sole_row */
+static const uint8_t vector_message_library_sole_row[42u] = {
+	0x01, 0xB8, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD,
+};
+
+static void test_message_library_sole_row(void **state)
+{
+	uint8_t     buf[42u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_library_sole_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 42u);
+	situ_check_eq(fzn_files_local_message_view(&msg, 0, 42u, &view), SITU_OK);
+	situ_check_eq(fzn_files_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_files_local_message_cmd_set(view, fzn_files_local_message_cmd_get(view));
+	fzn_files_local_message_op_set(&msg, view, fzn_files_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_library_sole_row, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -1214,6 +1262,8 @@ int main(void)
 		situ_check_case(test_message_library_since),
 		situ_check_case(test_message_library_gone),
 		situ_check_case(test_message_library_state),
+		situ_check_case(test_message_library_sole),
+		situ_check_case(test_message_library_sole_row),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

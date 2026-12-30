@@ -61,6 +61,8 @@ enum op : u8 {
 	library_since = 180, // the rows of a list that changed since it was last read (sec 2206)
 	library_gone  = 181, // an answer: a file no longer in it
 	library_state = 182, // an answer: how far this one goes, for the next asking
+	library_sole  = 183, // the files one device alone has, and which (sec 2215)
+	library_sole_row = 184, // an answer: one such file
 	default     = error,
 }
 
@@ -462,6 +464,14 @@ struct library_state {
 	u64  groups;
 }
 
+// WHAT ONE DEVICE ALONE HAS, sec 2215, answering library_sole: a row a file
+// of this user's library that one host of theirs holds, HOST the first eight
+// bytes of its key, this one's too; then ok. A file on none has no row.
+struct library_sole_row {
+	u8   root[32];
+	u8   host[8];
+}
+
 struct message {
 	u8   cmd [must_eq = 1];
 	op   op;
@@ -515,6 +525,8 @@ struct message {
 		case op.library_since: library_since library_since;
 		case op.library_gone:  library_gone  library_gone;
 		case op.library_state: library_state library_state;
+		case op.library_sole:  nothing       library_sole;
+		case op.library_sole_row: library_sole_row library_sole_row;
 		default: error;
 	}
 }

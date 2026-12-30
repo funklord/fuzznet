@@ -142,6 +142,31 @@ static void test_labels_take_the_first_live_value(void)
 	fzn_node_catalog_free(&cat);
 }
 
+static struct {
+	unsigned n;
+	uint8_t root[4], host[4];
+	int ok;
+} soles;
+
+static int sole_put(void *ctx, const uint8_t *msg, size_t len)
+{
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	(void)ctx;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		soles.ok = 1;
+		return 1;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK || soles.n == 4u
+	    || fzn_files_local_message_body_library_sole_row_view(v, &b) != SITU_OK)
+		return 0;
+	soles.root[soles.n] = fzn_files_local_library_sole_row_root_ptr(b)[0];
+	soles.host[soles.n++] = fzn_files_local_library_sole_row_host_ptr(b)[0];
+	return 1;
+}
+
 static void test_holders_are_issuers_and_the_bytes(void)
 {
 	uint8_t song[32], film[32], twin[32];
@@ -185,6 +210,27 @@ static void test_holders_are_issuers_and_the_bytes(void)
 	list(host_a, &h);
 	CHECK(!rows[0].held_here && rows[0].holders == 2u && rows[0].size == 0u,
 	      "this host's claim read as the bytes being here");
+	/* WHICH DEVICE ALONE HAS ONE, sec 2215: the film is host_b's; whole here too, it is on two. */
+	CHECK(rows[1].holders == 1u && memcmp(rows[1].sole, host_b, 8u) == 0, "a file's one holder was not named");
+	memset(film, 0x61, sizeof(film));
+	capability = FZN_CATALOG_CAP_NONE;
+	say(host_b, film, "name", "nobody's claim");
+	capability = FZN_CATALOG_CAP_HOLDER;
+	memcpy(h.root[0], film, 32u);
+	h.n = 1u;
+	list(host_a, &h);
+	CHECK(rows[2].holders == 1u && memcmp(rows[2].sole, host_a, 8u) == 0,
+	      "a file whole here and claimed by nobody did not name this host its one holder");
+	{
+		static const uint8_t ask[2] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_LIBRARY_SOLE };
+
+		memset(&soles, 0, sizeof(soles));
+		CHECK(fzn_node_library_binary(&cat, host_a, file_here, &h, ask, sizeof(ask), sole_put, NULL) && soles.ok,
+		      "what one device alone has was not answered");
+		CHECK(soles.n == 2u && soles.root[0] == 0x60u && soles.host[0] == host_b[0] && soles.root[1] == 0x61u
+		              && soles.host[1] == host_a[0],
+		      "the files on one device alone were not those two, each with its device");
+	}
 	fzn_node_catalog_free(&cat);
 }
 

@@ -968,6 +968,14 @@ void fzn_hosts_view::ask_from_threads(bool safe)
 	m_backup_stops->ask_from_threads(safe);
 }
 
+void fzn_hosts_view::answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+                                                 size_t *reply_len),
+                                   void *ctx)
+{
+	m_rpc->c.binary_answer = answer;
+	m_rpc->c.binary_ctx = ctx;
+}
+
 QString fzn_hosts_view::unlink_text() const { return m_unlink->text(); }
 
 bool fzn_hosts_view::unlink()
@@ -992,12 +1000,17 @@ bool fzn_hosts_view::unlink()
 	if (m_unlink_armed != row) {
 		m_unlink_armed = row;
 		select(row);
+		const size_t alone = fzn_rpc_library_sole_of(&m_rpc->c, (const uint8_t *)key.constData());
 		/* EVERY HOST OF THE USER'S, sec 1606: the unlink a person is
 		 * offered travels the estate; the one here only is the node's. */
 		say(tr("Unlinking %1 stops all your hosts sending it anything. It does not revoke it: it "
 		       "can still ask for what its grants allow. To end its access, vote to revoke it "
 		       "under %2. Press again to unlink.")
-		            .arg(name, m_governance));
+		            .arg(name, m_governance)
+		    /* WHAT ONLY IT HAS, sec 2215. */
+		    + (alone ? QLatin1Char(' ') + tr("It alone has %1 of your library: get them on another device first.")
+		                                             .arg(fzn_count_words((long long)alone, "file", "files"))
+		             : QString()));
 		return false;
 	}
 	m_unlink_armed = -1;

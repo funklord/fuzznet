@@ -10,6 +10,7 @@
  */
 
 #include "../estate_tree.h"
+#include "sole_node.h"
 #include "../contrast.h"
 #include "../rpc_ask.h"
 #include "shot.h"
@@ -601,6 +602,16 @@ int main(int argc, char **argv)
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
 		last_hold[0] = '\0';
 		CHECK(!v.take_out() && !last_hold[0], "one nobody marked lost is taken out");
+		/* WHAT IT ALONE HAD, sec 2215. */
+		sole_files = 1;
+		sole_host = BACKUP;
+		v.answer_binary(sole_binary, nullptr);
+		CHECK(settle(v.mark_lost(0)) && v.status().contains("It alone had 1 file of your library") && settle(v.mark_found()),
+		      "a device was lost, and nothing said what went with it");
+		sole_host = "7777777777777777";
+		CHECK(settle(v.mark_lost(0)) && !v.status().contains("alone had") && settle(v.mark_found()),
+		      "another device's files were said to be lost with this one");
+		v.answer_binary(nullptr, nullptr);
 		CHECK(settle(v.mark_lost(3600)) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
 		              && settle(v.mark_found()),
 		      "an hour out of hand is not a time an hour ago");

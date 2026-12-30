@@ -328,6 +328,8 @@ static const char *const usage_pieces[] = {
 	      "  library-copies                               (whether every file is on two of your\n"
 	      "                 devices or more, and each that is not, with where it is; ends\n"
 	      "                 with 1 where there is one)\n"
+	      "  library-copies --host MACHINE                (what is on that machine alone, and\n"
+	      "                 would be lost with it: a disk that is failing, a laptop sold)\n"
 	      "  job-list [--host MACHINE]                    (what this host, or another of\n"
 	      "                 yours, is busy with that may take long, and how far it is)\n"
 	      "  library-show --root HEX                      (one file: what it is, whether this\n"
@@ -2299,27 +2301,87 @@ static int kind_is(const char *kind, size_t kind_len, const char *asked) {
  * IS EVERYTHING SAFE, sec 2205: a server with no screen was asked file by file, and a file on
  * one device alone looked like any other. A device taken out of the estate has none.
  */
-static int do_library_copies(void) {
+static int host_named(const char *cmd, const char *said, uint8_t key[32]);
+/* THE DEVICE THAT ALONE HAS A FILE, sec 2215: its name, for the first eight bytes of its key. */
+struct sole_names {
+	struct sole_name {
+		uint8_t host[8];
+		char name[33];
+	} *of;
+	size_t n, room;
+};
+static void sole_name_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct sole_names *s = ctx;
+	if (s->n == s->room) {
+		const size_t room = s->room ? 2 * s->room : 16;
+		struct sole_name *more = realloc(s->of, room * sizeof *more);
+		if (!more) return;
+		s->of = more;
+		s->room = room;
+	}
+	memcpy(s->of[s->n].host, e->host_pubkey, 8);
+	(void)snprintf(s->of[s->n++].name, sizeof s->of->name, "%.*s", (int)e->name_len, e->name);
+}
+static int sole_order(const void *a, const void *b) {
+	return memcmp(((const fzn_rpc_library_sole_entry_t *)a)->root, ((const fzn_rpc_library_sole_entry_t *)b)->root, 32);
+}
+
+static int do_library_copies(const char *of) {
 	static fzn_rpc_library_list_all_t all;
 	const int rc = fzn_rpc_library_list(&g_call, &all);
-	size_t alone = 0, nowhere = 0;
+	size_t alone = 0, nowhere = 0, its = 0;
+	uint8_t host[32];
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (of && !host_named("library-copies", of, host)) return 2;
+	fzn_rpc_library_sole_t sole = { NULL, 0, 0 };
+	struct sole_names names = { NULL, 0, 0 };
+	/* A HOST FROM BEFORE cannot say which: said as till now, unless that is what was asked. */
+	const int sole_rc = fzn_rpc_library_sole(&g_call, &sole);
+	if (of && sole_rc != FZN_RPC_OK) {
+		fzn_rpc_library_list_release(&all);
+		(void)call_failed(sole_rc);
+		return 2;
+	}
+	if (sole.count) {
+		qsort(sole.entries, sole.count, sizeof *sole.entries, sole_order);
+		(void)fzn_rpc_siblings_each(&g_call, sole_name_one, &names);
+	}
 	for (size_t i = 0; i < all.count; i++) {
 		const fzn_rpc_library_list_entry_t *e = &all.entries[i];
 		char safe_name[2 * 256 + 1];
 		if (e->holders > 1) continue;
+		fzn_rpc_library_sole_entry_t key;
+		memcpy(key.root, e->root, sizeof key.root);
+		const fzn_rpc_library_sole_entry_t *s =
+			sole.count ? bsearch(&key, sole.entries, sole.count, sizeof key, sole_order) : NULL;
+		if (of && (!s || memcmp(s->host, host, 8) != 0)) continue;
+		its++;
+		const char *where = !e->holders ? "nowhere" : e->held_here ? "here" : "remote";
+		for (size_t k = 0; s && !e->held_here && k < names.n; k++)
+			if (memcmp(names.of[k].host, s->host, 8) == 0 && names.of[k].name[0]) where = names.of[k].name;
+		char safe_where[2 * 33 + 1];
 		alone += e->holders == 1;
 		nowhere += e->holders == 0;
-		printf("%s %-40s  ", !e->holders ? "nowhere" : e->held_here ? "here   " : "remote ",
+		printf("%-7s %-40s  ", fzn_rpc_tty_escape(where, strlen(where), safe_where, sizeof safe_where),
 		       e->unreadable ? "(a newer host wrote this)"
 		       : e->name_len ? fzn_rpc_tty_escape(e->name, e->name_len, safe_name, sizeof safe_name)
 		                     : "(unnamed)");
 		print_hex(e->root, sizeof e->root);
 		printf("\n");
 	}
-	if (!all.count) printf("the library is empty\n");
-	else if (!alone && !nowhere) printf("each of the %zu files is on two devices or more\n", all.count);
-	else printf("%zu of %zu files on one device alone, %zu on none\n", alone, all.count, nowhere);
+	const size_t files = all.count;
+	fzn_rpc_library_list_release(&all);
+	fzn_rpc_library_sole_release(&sole);
+	free(names.of);
+	if (of) {
+		cli_safe_t n;
+		if (its) printf("%zu of %zu files are on %s alone, and would be lost with it\n", its, files, cli_safe(of, &n));
+		else printf("nothing is on %s alone, of %zu files\n", cli_safe(of, &n), files);
+		return its ? 1 : 0;
+	}
+	if (!files) printf("the library is empty\n");
+	else if (!alone && !nowhere) printf("each of the %zu files is on two devices or more\n", files);
+	else printf("%zu of %zu files on one device alone, %zu on none\n", alone, files, nowhere);
 	return alone || nowhere ? 1 : 0;
 }
 
@@ -2338,7 +2400,6 @@ static int print_job(void *ctx, const fzn_rpc_job_t *j) {
 
 /* A HOST'S LONG WORK, sec 2205: only a window asked for it, and the server keeping everybody's
  * photographs has none. */
-static int host_named(const char *cmd, const char *said, uint8_t key[32]);
 static int do_job_list(const char *of) {
 	uint8_t host[32];
 	size_t n = 0;
@@ -6182,18 +6243,24 @@ static int do_blob_remove(const cli_opts_t *o) {
 	}
 	/* WHO ELSE HAS IT, sec 2205: the last copy went as any other, and nothing said so. Asked
 	 * before it goes; one not in the catalogue, or a node that keeps none, is removed as before. */
-	uint8_t others[1][8];
-	size_t n = 0, total = 0;
-	int here = 0;
-	const int known = fzn_rpc_library_holders(&g_call, root, others, 1, &n, &total, &here) == FZN_RPC_OK && total;
-	if (known && total == (here ? 1u : 0u) && !o->force) {
+	fzn_rpc_library_else_t other;
+	char span[32];
+	cli_safe_t sn;
+	const int known = fzn_rpc_library_else(&g_call, root, &other) == FZN_RPC_OK && (other.others || other.here);
+	if (known && !other.others && !o->force) {
 		say("no other device of yours has this file: removed here it is gone. Give --force to do it\n");
+		return 1;
+	}
+	/* A COPY NOT HEARD OF FOR A MONTH is none to count on, sec 2216. */
+	if (known && other.heard_s > 30ll * 86400 && !o->force) {
+		say("%zu other device(s) of yours have this file, and none was heard of for %s; the last was %s. Give --force to "
+		    "remove it here\n", other.others, span_words((uint64_t)other.heard_s, span), cli_safe(other.name, &sn));
 		return 1;
 	}
 	const int rc = fzn_rpc_file_remove(&g_call, root);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	if (known && total > (here ? 1u : 0u))
-		printf("removed: this host's copy is gone; %zu other device(s) of yours have it\n", total - (here ? 1u : 0u));
+	if (known && other.others)
+		printf("removed: this host's copy is gone; %zu other device(s) of yours have it\n", other.others);
 	else
 		printf("removed: this host's copy is gone\n");
 	return 0;
@@ -10816,7 +10883,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "notes-empty-trash") == 0) return do_notes_empty_trash();
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
 	if (strcmp(cmd, "library-list") == 0) return do_library_list(o->kind);
-	if (strcmp(cmd, "library-copies") == 0) return do_library_copies();
+	if (strcmp(cmd, "library-copies") == 0) return do_library_copies(o->host);
 	if (strcmp(cmd, "job-list") == 0) return do_job_list(o->host);
 	if (strcmp(cmd, "music-list") == 0) return do_music_list(o->root);
 	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();

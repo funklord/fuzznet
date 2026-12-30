@@ -78,8 +78,8 @@ static void row_of(const fzn_catalog_assertion_t *set, size_t n, const uint8_t r
 		for (j = 0; j < k && !seen; j++)
 			seen = set[j].live && set[j].capability == FZN_CATALOG_CAP_HOLDER
 			       && set[j].issuer_len >= 8u && memcmp(set[j].issuer, a->issuer, 8u) == 0;
-		if (!seen)
-			holders++;
+		if (!seen && !holders++)
+			memcpy(r->sole, a->issuer, sizeof(r->sole));
 		if (memcmp(a->issuer, host, 8u) == 0)
 			claimed = 1;
 	}
@@ -91,6 +91,8 @@ static void row_of(const fzn_catalog_assertion_t *set, size_t n, const uint8_t r
 	 * says why): whole here and unclaimed, this host is a holder too. */
 	if (whole) {
 		r->held_here = 1;
+		if (!holders)
+			memcpy(r->sole, host, sizeof(r->sole));
 		if (!claimed && r->holders < 0xffffu)
 			r->holders++;
 	} else {
@@ -170,6 +172,21 @@ static void row_one(void *ctx, const fzn_node_library_row_t *r)
 	                == SITU_OK
 	        && fzn_files_local_message_build_library_row(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row,
 	                                                     row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+}
+
+/* WHAT ONE DEVICE ALONE HAS, sec 2215. */
+static void sole_one(void *ctx, const fzn_node_library_row_t *r)
+{
+	struct rows *w = ctx;
+	uint8_t row[48], out[56];
+	uint32_t row_len = 0, n = 0;
+
+	if (!w->ok || r->holders != 1u)
+		return;
+	w->ok = fzn_files_local_library_sole_row_build(row, sizeof(row), r->root, r->sole, &row_len) == SITU_OK
+	        && fzn_files_local_message_build_library_sole_row(out, sizeof(out), (uint8_t)FZN_CMD_FILES, row, row_len, &n)
 	                   == SITU_OK
 	        && w->put(w->ctx, out, n);
 }
@@ -684,10 +701,10 @@ int fzn_node_library_binary(const fzn_node_catalog_t *cat, const uint8_t *host,
 		return answer_media(cat, host, file, file_ctx, op, &w);
 	if (op == FZN_FILES_LOCAL_OP_MUSIC_FILE)
 		return answer_music_one(cat, host, file, file_ctx, v, &w);
-	if (op != FZN_FILES_LOCAL_OP_LIBRARY)
+	if (op != FZN_FILES_LOCAL_OP_LIBRARY && op != FZN_FILES_LOCAL_OP_LIBRARY_SOLE)
 		return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a library request");
 	/* A ROW EACH, then a STATUS ok: an ended list told from a cut one. */
-	if (!fzn_node_library_each(cat, host, file, file_ctx, row_one, &w))
+	if (!fzn_node_library_each(cat, host, file, file_ctx, op == FZN_FILES_LOCAL_OP_LIBRARY ? row_one : sole_one, &w))
 		return w.ok && status(put, put_ctx, FZN_STATUS_ERROR, "the library did not list");
 	return w.ok && status(put, put_ctx, FZN_STATUS_OK, NULL);
 }

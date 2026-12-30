@@ -112417,3 +112417,52 @@ Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vo
 `task-gone-on-with-after-away`, `task-wrong-tried-elsewhere`, `task-command-left-at-it`, `delegated-view-left-out-unmarked`,
 `delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
 `delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.
+
+## 2215. What one device alone has, 2026-12-30 {#one-device-alone}
+
+Status:  settled 2026-12-30
+Decides: one-device-alone
+
+Sec 2206 left it: a machine's disk begins to fail, or a laptop is to be sold, and nothing said which files it alone
+has. The library said how many devices hold a file, and not which one where it was one.
+
+**`library_sole` (183, `node/files_local.situ`)** is answered with a row a file that one device of this user's has, with the
+first bytes of that device's key; `fzn_rpc_library_sole` in C. `fuzznet library-copies` names the device where it
+said `remote`, and `library-copies --host nas` lists what is on nas alone, ending with 1 where there is something,
+so a script can ask before a machine goes.
+
+**Said before a device goes:** unlinking one says how many files it alone has, at the press that asks, and marking one
+as lost says how many went with it (`fzn_rpc_library_sole_of`), read before the mark, after which it holds nothing.
+
+*Rejected:* a field in `library_row`, which every program that lists the library reads, and which only this use
+wants; asking `holders` file by file, a round to the node each, 20,000 of them.
+
+## 2216. No copy goes by itself for one that may be gone, 2026-12-30 {#streamed-last-copy}
+
+Status:  settled 2026-12-30
+Decides: streamed-last-copy
+
+A tune played from another device leaves a copy here, let go once idle for ten minutes (sec 1474's streaming). Nothing
+asked whether another device still had the file. Somebody who played a tune on the laptop and then took it off the NAS was
+told that another device has it, which was that copy; ten minutes later it was gone.
+
+The removal of duplicates (sec 1704) had the same hole: a copy went because a better one trumps it, wherever that was
+said to be. That could be a laptop in a drawer that nobody had said was lost.
+
+**A copy goes only where another host of this user's has the file, or the better copy, and was heard of within ten
+minutes.** With none, it
+stays, and is looked at again: once another has fetched the file, it goes. A machine that is off is no holder for this,
+as it may have let go of the file unheard; its copy costs disk here until it is back. Where two hosts have a played copy
+each and nobody else has the file, the one with the smaller key waits ten minutes more, so it hears of the other's.
+
+**A person is told as much.** Removing a copy was let through with "1 other device of yours has it", also where that one
+was not heard of for months. The library says for how long, from a day on, and which device was heard last; `fuzznet
+blob-remove` wants `--force` where that is over 30 days (`fzn_rpc_library_else`).
+
+**Left:** a file taken off elsewhere within the last minute or so before this copy goes, unheard here, is still lost. To close
+that, a copy would first be said to be going and be removed a round later, with its claims made again where nobody else
+has it. *Not taken now:* the claims made again are a fetched file's with all its words, and there is one minute in ten
+in which it matters.
+
+**Tests:** `live_keep` e1, `live_last_copy`. Sabotage: `streamed-last-copy-let-go`, `duplicate-goes-for-a-silent-one`,
+`other-copy-silent-unsaid`.

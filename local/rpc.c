@@ -248,6 +248,10 @@ void fzn_rpc_gone_release(fzn_rpc_gone_t *v) {
 	free(v->roots);
 	memset(v, 0, sizeof *v);
 }
+void fzn_rpc_library_sole_release(fzn_rpc_library_sole_t *v) {
+	free(v->entries);
+	memset(v, 0, sizeof *v);
+}
 
 static int unreadable(fzn_rpc_t *c) {
 	c->unreadable = 1;
@@ -26773,6 +26777,76 @@ int fzn_rpc_library_holders(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_L
 	}
 	*count = a.count;
 	*total = a.rows;
+	return FZN_RPC_OK;
+}
+
+static int sole_take(struct rows_answer *a, situ_view_t v, unsigned op) {
+	fzn_rpc_library_sole_t *o = a->out;
+	situ_view_t b;
+	(void)op;
+	if (fzn_files_local_message_body_library_sole_row_view(v, &b) != SITU_OK) return 0;
+	if (room_for(a->c, (void **)&o->entries, &o->room, o->count + 1, sizeof *o->entries) != FZN_RPC_OK) {
+		a->no_room = 1;
+		return 1;
+	}
+	memcpy(o->entries[o->count].root, fzn_files_local_library_sole_row_root_ptr(b), FZN_RPC_BLOB_HASH_LEN);
+	memcpy(o->entries[o->count++].host, fzn_files_local_library_sole_row_host_ptr(b), 8);
+	return 1;
+}
+
+int fzn_rpc_library_sole(fzn_rpc_t *c, fzn_rpc_library_sole_t *out) {
+	static const uint8_t ask[2] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_LIBRARY_SOLE };
+	struct rows_answer a;
+	int text = 0;
+	if (!out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put the files");
+	out->count = 0;
+	memset(&a, 0, sizeof a);
+	a.c = c;
+	a.files = 1;
+	a.op = FZN_FILES_LOCAL_OP_LIBRARY_SOLE_ROW;
+	a.take = sole_take;
+	a.out = out;
+	const int rc = rows_binary(c, ask, sizeof ask, &a, &text);
+	if (text) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the host is older: it cannot say which device alone has a file");
+	if (rc != FZN_RPC_OK) out->count = 0;
+	return rc;
+}
+
+size_t fzn_rpc_library_sole_of(fzn_rpc_t *c, const uint8_t host[32]) {
+	fzn_rpc_library_sole_t v = { NULL, 0, 0 };
+	size_t n = 0;
+	if (host && fzn_rpc_library_sole(c, &v) == FZN_RPC_OK)
+		for (size_t i = 0; i < v.count; i++) n += memcmp(v.entries[i].host, host, 8) == 0;
+	fzn_rpc_library_sole_release(&v);
+	return n;
+}
+
+struct else_seek {
+	uint8_t prefix[64][8];
+	size_t n;
+	fzn_rpc_library_else_t *out;
+};
+static void else_one(void *ctx, const fzn_rpc_sibling_entry_t *e) {
+	struct else_seek *s = ctx;
+	size_t i;
+	for (i = 0; i < s->n && memcmp(s->prefix[i], e->host_pubkey, 8) != 0; i++) {}
+	if (i == s->n || (s->out->name[0] && (e->heard_s < 0 || (s->out->heard_s >= 0 && s->out->heard_s <= e->heard_s)))) return;
+	s->out->heard_s = e->heard_s;
+	(void)snprintf(s->out->name, sizeof s->out->name, "%.*s", (int)e->name_len, (const char *)e->name);
+}
+
+int fzn_rpc_library_else(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_library_else_t *out) {
+	struct else_seek s;
+	size_t total = 0;
+	if (!out) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "nowhere to put who has it");
+	memset(out, 0, sizeof *out);
+	out->heard_s = -1;
+	s.out = out;
+	const int rc = fzn_rpc_library_holders(c, root, s.prefix, sizeof s.prefix / sizeof s.prefix[0], &s.n, &total, &out->here);
+	if (rc != FZN_RPC_OK) return rc;
+	out->others = total - (out->here && total ? 1u : 0u);
+	/* THE NAMES ARE AN ADDITION: without them the count stands. */
+	if (s.n) (void)fzn_rpc_siblings_each(c, else_one, &s);
 	return FZN_RPC_OK;
 }
 

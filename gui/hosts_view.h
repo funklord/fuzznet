@@ -75,6 +75,10 @@ class fzn_hosts_view : public QWidget {
 public:
 	/* EVERY ACT'S OUTCOME TOLD THE HOST'S LOG (sec 1553). */
 	void on_log(std::function<void(const QString &line)> log);
+	/* The binary asks answered by a test, as fzn_photo_view's. */
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
 	/* TOLD AFTER A CHAIN IS APPLIED HERE (sec 1553). */
 	void on_capabilities_changed(std::function<void()> changed);
 	fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);

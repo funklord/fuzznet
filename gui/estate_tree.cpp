@@ -1473,13 +1473,25 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 	const quint64 since = ago_s > 0 ? (quint64)(QDateTime::currentSecsSinceEpoch() - ago_s) : 0;
 	auto told = std::make_shared<fzn_rpc_lost_told_t>();
 	auto was_in_charge = std::make_shared<bool>(false);
+	auto alone = std::make_shared<size_t>(0);
+	const QStringList of_machine = chosen_peers();
+	const auto binary = m_binary;
+	void *const binary_ctx = m_binary_ctx;
 	return ask_node(
 	        chosen_target_key(), tr("Lost or stolen"), chosen_peers(),
-	        [key, since, keep_nothing, told, was_in_charge, peer](fzn_gui_rpc *r) {
+	        [key, since, keep_nothing, told, was_in_charge, alone, peer, of_machine, binary, binary_ctx](fzn_gui_rpc *r) {
 		        fzn_estate_answer a;
 
 		        /* IN CHARGE AS IT IS MARKED, for the lower k offered when it is taken out (lower_offered). */
 		        *was_in_charge = fzn_estate_in_charge_now(r, peer);
+		        /* WHAT ONLY IT HAS, sec 2215: read before the mark, after which it counts for nothing. */
+		        if (binary) {
+			        r->c.binary_answer = binary;
+			        r->c.binary_ctx = binary_ctx;
+		        }
+		        for (const QString &p : of_machine)
+			        *alone += fzn_rpc_library_sole_of(
+			                &r->c, (const uint8_t *)QByteArray::fromHex(p.toLatin1()).leftJustified(32, 0).constData());
 		        if (fzn_rpc_lost_mark(&r->c, key.constData(), since, keep_nothing ? 1 : 0, told.get()) != FZN_RPC_OK) {
 			        a.words = tr("Not marked as lost: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(r)));
 			        return a;
@@ -1487,7 +1499,7 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 		        a.done = true;
 		        return a;
 	        },
-	        [this, told, was_in_charge, peer](fzn_estate_answer *a) {
+	        [this, told, was_in_charge, alone, peer](fzn_estate_answer *a) {
 		        if (*was_in_charge)
 			        m_in_charge_when_lost.insert(peer);
 		        else
@@ -1512,6 +1524,9 @@ bool fzn_estate_tree::mark_lost(qint64 ago_s, bool keep_nothing)
 			        said.append(tr("It took the estate from %1 of yours before that time, which still counts: choose "
 			                       "an earlier time to undo it.")
 			                            .arg(fzn_count_words((long long)told->removals, "device", "devices")));
+		        if (*alone)
+			        said.append(tr("It alone had %1 of your library: they are in a backup of that device, or gone with it.")
+			                            .arg(fzn_count_words((long long)*alone, "file", "files")));
 		        a->words = said.join(QLatin1Char(' '));
 	        });
 }

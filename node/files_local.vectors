@@ -48,3 +48,6 @@ message reference_row 01 B3 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB A
 message library_since 01 B4 01 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 09
 message library_gone  01 B5 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
 message library_state 01 B6 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 0C 00 00 00 00 00 00 00 00 03
+# What one device alone has, sec 2215: op 183 (0xB7).
+message library_sole  01 B7
+message library_sole_row 01 B8 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB CD CD CD CD CD CD CD CD
