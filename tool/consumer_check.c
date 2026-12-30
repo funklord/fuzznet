@@ -174,6 +174,7 @@
 #include <fuzznet/search/remote.h>
 #include <fuzznet/search/filter.h>
 #include <fuzznet/net/ports.h>
+#include <fuzznet/node/library_log.h>
 #include <fuzznet/node/file_holds.h>
 #include <fuzznet/node/attachments.h>
 #include <fuzznet/node/records.h>
@@ -188,6 +189,7 @@
 #include <fuzznet/node/nvidia_load.h>
 #include <fuzznet/node/login1.h>
 #include <fuzznet/node/wake.h>
+#include <fuzznet/node/wake_words.h>
 #include <fuzznet/node/alarms.h>
 #include <fuzznet/node/named.h>
 #include <fuzznet/wire/drawable.h>
@@ -540,6 +542,7 @@
 #include "node/offer.h"
 #include "search/remote.h"
 #include "net/ports.h"
+#include "node/library_log.h"
 #include "node/file_holds.h"
 #include "node/attachments.h"
 #include "node/records.h"
@@ -550,6 +553,7 @@
 #include "node/hostup_user.h"
 #include "node/machine_load.h"
 #include "node/wake.h"
+#include "node/wake_words.h"
 #include "node/alarms.h"
 #include "node/named.h"
 #include "wire/drawable.h"
