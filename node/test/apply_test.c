@@ -917,7 +917,7 @@ static void test_setting_holders(void)
 	      "with no siblings' positions the holders were listed");
 	/* WHOSE WORD IT IS, sec 2197: this host's own, another's above it, and nobody's. */
 	{
-		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		char hex[2u * FZN_PUBKEY_LEN + 1u] = "";
 		uint64_t at = 0;
 
 		for (size_t i = 0; i < FZN_PUBKEY_LEN; i++)
@@ -960,8 +960,30 @@ static void test_setting_holders(void)
 		      "a word written after another's was not later than it");
 		CHECK(fzn_node_settings_write_after(&ns, FZN_SCOPE_HOST, r, KEY, sizeof(KEY) - 1u, 1, (const uint8_t *)"off", 3u, 5u)
 		                      == FZN_NODE_SETTINGS_OK
-		              && fzn_node_settings_each(&ns, at_of_pin, &at) == FZN_NODE_SETTINGS_OK && at == 9000002u,
+		              && fzn_node_settings_each(&ns, at_of_pin, &at) == FZN_NODE_SETTINGS_OK && at == 9000003u,
 		      "a word was not later than the cell's own of before");
+		/* ABOVE A STAGED CHANGE'S REVERT, sec 2214: written again in its own second, as a
+		 * confirm writes it, it wins over the revert signed at one past it. */
+		{
+			uint8_t revert[FZN_SETTING_MAX];
+			size_t revert_len = 0;
+			static const uint8_t STAGED[] = "staged/x";
+			uint8_t got[FZN_SETTING_VALUE_MAX];
+			size_t got_len = 0;
+			fzn_setting_rank_t got_rank;
+
+			CHECK(fzn_node_settings_write_staged(&ns, FZN_SCOPE_ESTATE, estate, STAGED, sizeof(STAGED) - 1u, (const uint8_t *)"new",
+			                                     3u, revert, &revert_len)
+			              == FZN_NODE_SETTINGS_OK
+			              && fzn_node_settings_write(&ns, FZN_SCOPE_ESTATE, estate, STAGED, sizeof(STAGED) - 1u, 1,
+			                                         (const uint8_t *)"new", 3u)
+			                         == FZN_NODE_SETTINGS_OK
+			              && fzn_node_settings_learn(&ns, revert, revert_len, FZN_SETTING_RANK_ROOT) == FZN_NODE_SETTINGS_STALE
+			              && fzn_node_settings_get(&ns, FZN_SCOPE_ESTATE, estate, STAGED, sizeof(STAGED) - 1u, got, &got_len,
+			                                       &got_rank)
+			              && got_len == 3u && memcmp(got, "new", 3u) == 0,
+			      "a change written again was undone by the revert signed with it");
+		}
 		CHECK(fzn_node_settings_write_after(&ns, FZN_SCOPE_HOST, r, KEY, sizeof(KEY) - 1u, 1, (const uint8_t *)"on", 2u, UINT64_MAX)
 		              == FZN_NODE_SETTINGS_MALFORMED,
 		      "a word was written after the last there can be");

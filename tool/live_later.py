@@ -58,7 +58,7 @@ def main(argv):
 	run.started = []
 	os.environ["FZN_TUNE_PULL_EVERY"] = "3"
 	os.environ["FZN_TUNE_LATER_GRACE_MS"] = "6000"
-	os.environ["FZN_TUNE_LATER_HEAR_MS"] = "12000"
+	os.environ["FZN_TUNE_BACK_HEAR_MS"] = "12000"
 	base = free_slot(41940, 3, 100, 3)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \

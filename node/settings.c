@@ -528,10 +528,12 @@ fzn_node_settings_err_t fzn_node_settings_write_after(const fzn_node_settings_t 
 	 * a setting this node may not make is never in its stream. */
 	if (fzn_node_apply_rank(ns->apply, ns->id->pubkey, scope, about, &rank) != 1)
 		return FZN_NODE_SETTINGS_REFUSED;
-	/* ONE PAST EVERY VERSION HELD FOR THE CELL, at any rank, AND NO LOWER
-	 * THAN THE CLOCK, sec 549: a clear is forgotten here once the window
-	 * has passed, and a write after that must still supersede it on a
-	 * node that has not forgotten it yet. */
+	/* TWO PAST EVERY VERSION HELD FOR THE CELL, at any rank: the one between is that of a
+	 * staged change's revert, signed as the change was (sec 873), and a host cut off since
+	 * puts it in force at the deadline. A write after the change must win over that one too,
+	 * the confirming one above all (sec 2214). AND NO LOWER THAN THE CLOCK, sec 549: a clear
+	 * is forgotten here once the window has passed, and a write after that must still
+	 * supersede it on a node that has not forgotten it yet. */
 	if (after == UINT64_MAX)
 		return FZN_NODE_SETTINGS_MALFORMED;
 	version = ns->now();
@@ -541,8 +543,8 @@ fzn_node_settings_err_t fzn_node_settings_write_after(const fzn_node_settings_t 
 		fzn_setting_t s;
 
 		if (standing(ns, cell, (fzn_setting_rank_t)r, buf, &s, NULL, NULL)
-		    && s.version >= version)
-			version = s.version + 1u;
+		    && s.version + 1u >= version)
+			version = s.version + 2u;
 	}
 	if (version == 0u)
 		version = 1u;

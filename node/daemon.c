@@ -6997,8 +6997,23 @@ static int hostup_due;
 #define FZND_NEWS_FOLLOWUPS_MAX 6u
 /* A host asked of and gone is looked for no oftener than this, sec 1763. */
 #define FZND_GONE_AGAIN_MS 15000u
-/* Longer between two passes of the loop than any wait in one. */
-#define FZND_ASLEEP_MS 10000u
+/* JUST BACK, sec 2214, and how long it waits to hear another before it goes on alone. */
+#define FZND_BACK_HEAR_MS 60000u
+static fzn_node_back_t just_back;
+static unsigned back_asked; /* `just_back.times` as this round's journals were asked for */
+static int others_there(void);
+
+static int back_unheard(void)
+{
+	return fzn_node_back_unheard(&just_back, boot_ms(), FZN_TUNE("BACK_HEAR_MS", FZND_BACK_HEAR_MS, 600000u));
+}
+
+/* AND THERE IS ANOTHER of this user's to hear. */
+static int back_waits(void)
+{
+	return back_unheard() && others_there();
+}
+
 static int news_round_due;
 /* A GROUP'S TYPING WORD NEW HERE, sec 1796: a round soon, apart from news's
  * six -- a member typing says a word every 10 s and its stop besides, which
@@ -11357,6 +11372,7 @@ static void journal_start(struct pull_target *pulls, size_t npulls, uint64_t now
 	size_t t, len;
 	uint32_t *window, *whole;
 
+	back_asked = just_back.times;
 	n_journal_talks = 0;
 	if (opens)
 		openings_end();
@@ -19145,10 +19161,6 @@ static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN])
  * device before this one by its key, of those heard lately (sec 2213). */
 #define FZND_LATER_GRACE_MS 30000u
 #define FZND_LATER_TURN_MS 5000u
-/* WHAT ANOTHER SENT WHILE THIS ONE WAS OFF, or asleep, is asked for first: a round answered
- * since, or so long without one. */
-#define FZND_LATER_HEAR_MS 60000u
-#define FZND_LATER_SLEPT_MS 30000u
 
 static int group_seal_due;
 
@@ -19172,11 +19184,19 @@ static uint64_t later_wait(size_t *others)
 	return fzn_responsible_wait(before, lately.n + 1u, FZND_LATER_TURN_MS);
 }
 
+static int others_there(void)
+{
+	size_t others = 0;
+
+	(void)later_wait(&others);
+	return others != 0;
+}
+
 static void messages_later_tick(void)
 {
-	static uint64_t looked, since, was_up, was_mono;
+	static uint64_t looked;
 	static size_t unsure, others_said;
-	const uint64_t up = boot_ms(), mono = mono_ms();
+	const uint64_t up = boot_ms();
 	fzn_node_later_turn_t turn;
 	fzn_node_later_tally_t did;
 	size_t waiting = 0, others = 0;
@@ -19184,18 +19204,14 @@ static void messages_later_tick(void)
 	if (!messages_on || !order_read.done || (looked && up - looked < 1000u))
 		return;
 	looked = up;
-	/* ASLEEP the one clock went on and the other did not. */
-	if (!since || (up - was_up) - (mono - was_mono) >= FZND_LATER_SLEPT_MS)
-		since = up;
-	was_up = up;
-	was_mono = mono;
 	if (!fzn_messages_slip_list(&node_messages.m, FZN_MESSAGE_SLIP_LATER, &waiting) || !waiting) {
 		unsure = 0;
 		return;
 	}
 	memset(&turn, 0, sizeof(turn));
 	turn.grace_ms = FZN_TUNE("LATER_GRACE_MS", FZND_LATER_GRACE_MS, FZND_LATER_GRACE_MS) + later_wait(&others);
-	if (others && later_round_ms < since && up - since < FZN_TUNE("LATER_HEAR_MS", FZND_LATER_HEAR_MS, FZND_LATER_HEAR_MS))
+	/* WHAT ANOTHER SENT WHILE THIS ONE WAS OFF, or asleep, is asked for first. */
+	if (others && back_unheard())
 		return;
 	/* MEASURED AGAINST TWO OR MORE the estate's time is known, and is what is gone by. */
 	if (clock_state == FZN_NODE_CLOCK_UNSURE) {
@@ -22931,7 +22947,7 @@ static int nibble_of(uint8_t c)
  * confirm later than the deadline was answered `ok`, and the change it was for
  * had been put back. */
 #define FZND_STAGES_ENDED 64u
-enum { STAGE_CONFIRMED = 1, STAGE_REVERTED, STAGE_SUPERSEDED };
+enum { STAGE_STAGED = 0, STAGE_CONFIRMED, STAGE_REVERTED, STAGE_SUPERSEDED };
 static struct {
 	uint8_t token[FZN_STAGE_TOKEN_LEN];
 	int how;
@@ -22962,11 +22978,13 @@ static int stage_how(const uint8_t token[FZN_STAGE_TOKEN_LEN])
 	return 0;
 }
 
-/* WHETHER THE STAGE OF `token` IS HELD, and which host made it. */
+/* WHETHER THE STAGE OF `token` IS HELD, which host made it, and what it would put back. */
 struct stage_wanted {
 	const uint8_t *token;
 	int held;
 	uint8_t setter[FZN_PUBKEY_LEN];
+	uint8_t revert[FZN_STAGE_REVERT_MAX];
+	size_t revert_len;
 };
 
 static void stage_is(void *ctx, const uint8_t *bytes, size_t len, const fzn_stage_t *st)
@@ -22978,7 +22996,57 @@ static void stage_is(void *ctx, const uint8_t *bytes, size_t len, const fzn_stag
 	if (st->act == FZN_STAGE_ACT_STAGE && memcmp(st->token, w->token, FZN_STAGE_TOKEN_LEN) == 0) {
 		w->held = 1;
 		memcpy(w->setter, st->setter, FZN_PUBKEY_LEN);
+		w->revert_len = st->revert_len <= sizeof(w->revert) ? st->revert_len : 0u;
+		memcpy(w->revert, st->revert, w->revert_len);
 	}
+}
+
+/* A STAGED CHANGE AS IT STANDS HERE: STAGE_STAGED at the version and by the host it was made,
+ * STAGE_REVERTED where the revert came in first from another host -- the version alone is its
+ * setter's next change too -- else STAGE_SUPERSEDED. */
+static int stage_standing(const fzn_setting_t *revert)
+{
+	uint8_t setter[FZN_PUBKEY_LEN], value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	uint64_t version = 0;
+	size_t value_len = 0;
+	int has;
+
+	if (!fzn_node_settings_standing_of(&node_settings, revert->scope, revert->about, revert->key, revert->key_len,
+	                                   &version, setter)
+	    || memcmp(setter, revert->setter, FZN_PUBKEY_LEN) != 0)
+		return STAGE_SUPERSEDED;
+	if (version + 1u == revert->version)
+		return STAGE_STAGED;
+	if (version != revert->version)
+		return STAGE_SUPERSEDED;
+	has = fzn_node_settings_get(&node_settings, revert->scope, revert->about, revert->key, revert->key_len, value,
+	                            &value_len, &rank);
+	return has == revert->set && (!has || (value_len == revert->value_len && memcmp(value, revert->value, value_len) == 0))
+	               ? STAGE_REVERTED
+	               : STAGE_SUPERSEDED;
+}
+
+/* THE CHANGE WRITTEN ONCE MORE, as it is confirmed, sec 2214: above its own revert, which a host
+ * that was cut off, and heard no confirm, puts in force at the deadline. Met again, that revert
+ * was the newer of the two and won on every host, over a confirm answered `ok`. 1, or 0 where it
+ * would not be written; one changed since stands above the revert already. */
+static int stage_kept(const struct stage_wanted *w)
+{
+	fzn_setting_t revert;
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t value_len = 0;
+
+	if (fzn_setting_open(w->revert, w->revert_len, node_settings.verify, &revert) != FZN_SETTING_OK)
+		return 0;
+	if (stage_standing(&revert) != STAGE_STAGED)
+		return 1;
+	return fzn_node_settings_get(&node_settings, revert.scope, revert.about, revert.key, revert.key_len, value,
+	                             &value_len, &rank)
+	       && fzn_node_settings_write(&node_settings, revert.scope, revert.about, revert.key, revert.key_len, 1, value,
+	                                  value_len)
+	                  == FZN_NODE_SETTINGS_OK;
 }
 
 /* A STAGE OR ITS CONFIRM come in the estate stream of `signer`: a stage
@@ -22996,7 +23064,7 @@ static int stage_apply(void *ctx, const uint8_t *body, size_t len,
 	    || memcmp(st.setter, signer, FZN_PUBKEY_LEN) != 0)
 		return 0;
 	if (st.act == FZN_STAGE_ACT_CONFIRM) {
-		struct stage_wanted want = { st.token, 0, { 0 } };
+		struct stage_wanted want = { st.token, 0, { 0 }, { 0 }, 0u };
 
 		/* ONE HELD STILL stands now; past its deadline it was put back here. */
 		if (fzn_stage_each(node_apply.store, node_settings.verify, stage_is, &want) >= 0 && want.held
@@ -23020,22 +23088,32 @@ static size_t stages_reverted, stages_superseded;
 
 static void stage_due(void *ctx, const uint8_t *bytes, size_t len, const fzn_stage_t *st)
 {
-	uint64_t now = *(const uint64_t *)ctx, version = 0;
-	uint8_t setter[FZN_PUBKEY_LEN];
+	static unsigned told;
+	uint64_t now = *(const uint64_t *)ctx;
 	fzn_setting_t revert;
 	fzn_setting_rank_t rank;
-	uint8_t value[FZN_SETTING_VALUE_MAX];
-	size_t value_len = 0;
-	int opened, standing;
+	int how;
 
 	(void)bytes;
 	(void)len;
 	if (st->act != FZN_STAGE_ACT_STAGE || st->deadline_ms > now)
 		return;
-	opened = fzn_setting_open(st->revert, st->revert_len, node_settings.verify, &revert) == FZN_SETTING_OK;
-	standing = opened && fzn_node_settings_standing_of(&node_settings, revert.scope, revert.about, revert.key,
-	                                                   revert.key_len, &version, setter);
-	if (standing && version + 1u == revert.version && memcmp(setter, st->setter, FZN_PUBKEY_LEN) == 0
+	/* CONFIRMED WHILE THIS HOST WAS AWAY it may be, sec 2214, and the others are asked first; a
+	 * host the change cut off hears nobody, and puts it back when that wait is over. The host
+	 * that made the change knows by itself, unless its own acts are still to come back to it. */
+	if (node_journal.catching_up
+	    || (node_settings.id && memcmp(st->setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) != 0 && back_waits())) {
+		if (told != just_back.times)
+			say(FZN_ENTRY_NOTE, "node/stage", "a staged change is past its deadline and this host was away: asking whether "
+			    "it was confirmed before it is put back");
+		told = just_back.times;
+		return;
+	}
+	how = fzn_setting_open(st->revert, st->revert_len, node_settings.verify, &revert) == FZN_SETTING_OK
+	              && memcmp(revert.setter, st->setter, FZN_PUBKEY_LEN) == 0
+	              ? stage_standing(&revert)
+	              : STAGE_SUPERSEDED;
+	if (how == STAGE_STAGED
 	    && fzn_node_apply_rank(&node_apply, st->setter, revert.scope, revert.about, &rank) == 1
 	    && fzn_node_settings_learn(&node_settings, st->revert, st->revert_len, rank)
 	               == FZN_NODE_SETTINGS_OK) {
@@ -23045,18 +23123,8 @@ static void stage_due(void *ctx, const uint8_t *bytes, size_t len, const fzn_sta
 		stage_ended(st->token, STAGE_REVERTED);
 	} else {
 		stages_superseded++;
-		/* PUT BACK ALL THE SAME, where another host's revert came first: the
-		 * version alone is its setter's next change too. */
-		if (standing && version == revert.version && memcmp(setter, st->setter, FZN_PUBKEY_LEN) == 0) {
-			const int has = fzn_node_settings_get(&node_settings, revert.scope, revert.about, revert.key,
-			                                      revert.key_len, value, &value_len, &rank);
-
-			standing = has == revert.set && (!has || (value_len == revert.value_len
-			                                          && memcmp(value, revert.value, value_len) == 0));
-		} else {
-			standing = 0;
-		}
-		stage_ended(st->token, standing ? STAGE_REVERTED : STAGE_SUPERSEDED);
+		/* PUT BACK ALL THE SAME, where another host's revert came first. */
+		stage_ended(st->token, how == STAGE_REVERTED ? STAGE_REVERTED : STAGE_SUPERSEDED);
 	}
 	(void)fzn_stage_drop(node_apply.store, st->setter, st->token);
 }
@@ -23149,11 +23217,24 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			token[i] = (uint8_t)((hi << 4) | lo);
 		}
 		{
-			struct stage_wanted want = { token, 0, { 0 } };
-			const int how = stage_how(token);
+			struct stage_wanted want = { token, 0, { 0 }, { 0 }, 0u };
+			int how = stage_how(token);
 
 			if (fzn_stage_each(node_apply.store, node_settings.verify, stage_is, &want) < 0)
 				return (size_t)snprintf(reply, cap, "error the stages could not be read\n");
+			/* PUT BACK BY ANOTHER HOST ALREADY, this one away past the deadline: too late here
+			 * too, though the stage is held still. */
+			if (want.held && memcmp(want.setter, node_settings.id->pubkey, FZN_PUBKEY_LEN) == 0) {
+				fzn_setting_t revert;
+
+				if (fzn_setting_open(want.revert, want.revert_len, node_settings.verify, &revert) == FZN_SETTING_OK
+				    && stage_standing(&revert) == STAGE_REVERTED) {
+					(void)fzn_stage_drop(node_apply.store, want.setter, token);
+					stage_ended(token, STAGE_REVERTED);
+					how = STAGE_REVERTED;
+					want.held = 0;
+				}
+			}
 			if (!want.held) {
 				if (how == STAGE_CONFIRMED)
 					return (size_t)snprintf(reply, cap, "ok\n");
@@ -23179,6 +23260,9 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 				return (size_t)snprintf(reply, cap, "error that change was made on another device, %s: confirm it "
 				                                    "there before its time is over, or it is put back\n", hex);
 			}
+			/* BEFORE THE CONFIRM in the stream: ended between the two, the change stands. */
+			if (!stage_kept(&want))
+				return (size_t)snprintf(reply, cap, "error the confirm was not written\n");
 		}
 		if (!fzn_stage_issue(node_settings.id->pubkey, node_settings.id->sign,
 		                     FZN_STAGE_ACT_CONFIRM, token, 0u, NULL, 0u, obj, &len)
@@ -29040,10 +29124,11 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 	 * so holds written while it was off have reached it. Hearing another host
 	 * was taken for it, and is not: a machine woken by a hold heard its root,
 	 * had not yet pulled the hold, and switched itself off again (found on
-	 * hull, sec 1826). */
-	if (answered)
-		later_round_ms = boot_ms();
-	if (answered && !node_idle.caught_up && node_records.now_ms)
+	 * hull, sec 1826). NOR ONE ASKED FOR before a sleep, sec 2214. */
+	if (answered) {
+		fzn_node_back_answered(&just_back, back_asked);
+	}
+	if (answered && just_back.heard && !node_idle.caught_up && node_records.now_ms)
 		node_idle.caught_up = node_records.now_ms();
 
 	if (!node_journal.catching_up) {
@@ -75445,16 +75530,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* ASLEEP A WHILE, sec 1758: a phone's app frozen in the background,
 			 * a laptop shut. What the others did meanwhile is asked for now,
 			 * as a person opening it looks, and not at the minute. */
-			{
-				static uint64_t last_pass;
-				const uint64_t pass = wall_ms();
-
-				if (last_pass && pass > last_pass + FZND_ASLEEP_MS && !round_step) {
-					say(FZN_ENTRY_INFO, "node/round", "asleep %llu s; asking the others now",
-					    (unsigned long long)((pass - last_pass) / 1000u));
+			if (fzn_node_back_look(&just_back, boot_ms(), mono_ms(), !round_step) && just_back.times > 1u) {
+				say(FZN_ENTRY_INFO, "node/round", "asleep %llu s; asking the others now",
+				    (unsigned long long)(just_back.away_ms / 1000u));
+				/* AFTER THE ONE IT SLEPT IN, whose answers may be from before. */
+				if (round_step)
+					object_round_due = 1;
+				else
 					next_pull = 0;
-				}
-				last_pass = pass;
 			}
 			/* ONE SAYING HELLO FROM SOMEWHERE ELSE, sec 1907. */
 			if (relay_tables.moved && !round_step) {

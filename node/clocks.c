@@ -406,6 +406,39 @@ uint64_t fzn_node_clock_ahead(const fzn_node_offsets_t *o, uint64_t now, size_t 
 	return slowest <= -(int64_t)FZN_NODE_CLOCK_WRONG_MS ? (uint64_t)-slowest : 0u;
 }
 
+int fzn_node_back_look(fzn_node_back_t *b, uint64_t boot_ms, uint64_t mono_ms, int between)
+{
+	uint64_t gone, stood;
+	int away;
+
+	if (!b)
+		return 0;
+	gone = b->since && boot_ms > b->up ? boot_ms - b->up : 0u;
+	stood = mono_ms > b->mono ? mono_ms - b->mono : 0u;
+	away = !b->since || (gone > stood && gone - stood >= FZN_NODE_BACK_SLEPT_MS)
+	       || gone >= (between ? FZN_NODE_BACK_STOPPED_MS : FZN_NODE_BACK_IN_ROUND_MS);
+	b->up = boot_ms;
+	b->mono = mono_ms;
+	if (!away)
+		return 0;
+	b->since = boot_ms ? boot_ms : 1u;
+	b->away_ms = gone;
+	b->times++;
+	b->heard = 0;
+	return 1;
+}
+
+void fzn_node_back_answered(fzn_node_back_t *b, unsigned times)
+{
+	if (b && b->times && times == b->times)
+		b->heard = 1;
+}
+
+int fzn_node_back_unheard(const fzn_node_back_t *b, uint64_t boot_ms, uint64_t wait_ms)
+{
+	return b && b->since && !b->heard && (boot_ms < b->since || boot_ms - b->since < wait_ms);
+}
+
 int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms)
 {
 	int64_t step = 0;

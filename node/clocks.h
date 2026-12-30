@@ -234,6 +234,56 @@ uint64_t fzn_node_clock_doubt(const fzn_node_clock_watch_t *w);
 int fzn_node_clock_keep(const fzn_node_clock_watch_t *w, const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash);
 int fzn_node_clock_kept(fzn_node_clock_watch_t *w, const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash);
 
+/*
+ * WHETHER THIS HOST IS JUST BACK, sec 2214: started, or awake again, and no round answered
+ * since. What it holds is as old as its sleep, so what it does by its own record alone -- a
+ * change put back, itself switched off, a line sent -- it leaves until it has heard another,
+ * or has been back for a time without one.
+ */
+typedef struct fzn_node_back {
+	uint64_t up, mono; /* as last looked at, ms, the clock that runs through a sleep and the one that does not */
+	uint64_t since;    /* back since, by `up`'s clock; 0 before the first look */
+	uint64_t away_ms;  /* for how long it was away, 0 for a start */
+	unsigned times;    /* how often it came back, its start among them */
+	int heard;         /* a round asked since then was answered */
+} fzn_node_back_t;
+
+/* AWAY FOR THIS LONG IT HEARD NOTHING, ms: asleep, by the one clock past the other; stopped, as
+ * a phone's app is in the background, between two looks; and in the middle of a round, whose
+ * steps may take a while of themselves. */
+#define FZN_NODE_BACK_SLEPT_MS 5000u
+#define FZN_NODE_BACK_STOPPED_MS 10000u
+#define FZN_NODE_BACK_IN_ROUND_MS 30000u
+
+/* LOOKED AT each pass of the loop, `between` two rounds or in one: 1 where it started or is back
+ * since the last look. */
+int fzn_node_back_look(fzn_node_back_t *b, uint64_t boot_ms, uint64_t mono_ms, int between);
+
+/* A ROUND ANSWERED, one asked when `times` was so: an answer asked for before a sleep says
+ * nothing of what was missed in it. */
+void fzn_node_back_answered(fzn_node_back_t *b, unsigned times);
+
+/* 1 WHILE IT IS TO WAIT: nothing heard since it is back, for `wait_ms` at the most. */
+int fzn_node_back_unheard(const fzn_node_back_t *b, uint64_t boot_ms, uint64_t wait_ms);
+
+/*
+ * HOW LONG THIS HOST HAS HEARD THE OTHERS without a break, sec 2214, for what cannot be gone back
+ * on: from a round that was answered and brought nothing more to learn, over every one answered
+ * since. A coming back, or FZN_NODE_HEARING_GAP_MS with none answered, is a break: a host awake
+ * with its network down hears no more than one asleep.
+ */
+typedef struct fzn_node_hearing {
+	uint64_t since, last; /* `fzn_node_back_t`'s clock that runs through a sleep; 0 for none */
+	unsigned times;       /* the coming back it is of */
+} fzn_node_hearing_t;
+
+#define FZN_NODE_HEARING_GAP_MS 600000u
+
+/* A ROUND ANSWERED, asked when the host had come back `times` times; `lacked` what it brought. */
+void fzn_node_hearing_answered(fzn_node_hearing_t *h, uint64_t boot_ms, unsigned times, size_t lacked);
+/* 1 WHERE IT HAS HEARD THEM for `ms` and does still, `times` its comings back now. */
+int fzn_node_hearing_for(const fzn_node_hearing_t *h, uint64_t boot_ms, unsigned times, uint64_t ms);
+
 /* HOW FAR THIS NODE'S CLOCK IS AHEAD of the slowest of its estate's devices asked within
  * FZN_NODE_CLOCKS_KEEP_S, ms, 0 for less than FZN_NODE_CLOCK_WRONG_MS. `*asked` how many. */
 uint64_t fzn_node_clock_ahead(const fzn_node_offsets_t *o, uint64_t now, size_t *asked);

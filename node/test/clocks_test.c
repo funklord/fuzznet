@@ -503,8 +503,36 @@ static void test_the_suite_can_tell_pass_from_fail(void)
 	checks -= 1;
 }
 
+static void test_just_back(void)
+{
+	fzn_node_back_t b;
+
+	memset(&b, 0, sizeof(b));
+	CHECK(!fzn_node_back_unheard(&b, 100u, 60000u), "a host not looked at yet waits");
+	CHECK(fzn_node_back_look(&b, 100000u, 50000u, 1) && b.times == 1u && b.away_ms == 0u, "a start is not a coming back");
+	CHECK(fzn_node_back_unheard(&b, 159999u, 60000u) && !fzn_node_back_unheard(&b, 160000u, 60000u),
+	      "a host just started does not wait, or waits for ever");
+	fzn_node_back_answered(&b, 0u);
+	CHECK(fzn_node_back_unheard(&b, 101000u, 60000u), "an answer to what was asked before it was back counted");
+	fzn_node_back_answered(&b, 1u);
+	CHECK(!fzn_node_back_unheard(&b, 101000u, 60000u), "a round answered, it waits still");
+	CHECK(!fzn_node_back_look(&b, 101000u, 51000u, 1) && !fzn_node_back_look(&b, 110999u, 60999u, 1), "a pass of some seconds was a sleep");
+	CHECK(!fzn_node_back_look(&b, 111000u + 29998u, 61000u + 29998u, 0), "a long step of a round was a sleep");
+	/* THE ONE CLOCK WENT ON, the other stood. */
+	CHECK(!fzn_node_back_look(&b, 146000u, 91001u, 0), "less than five seconds asleep was a sleep");
+	CHECK(fzn_node_back_look(&b, 152000u, 92000u, 0) && b.times == 2u && b.away_ms == 6000u && fzn_node_back_unheard(&b, 152000u, 60000u),
+	      "a sleep of five seconds in a round was not one");
+	fzn_node_back_answered(&b, 1u);
+	CHECK(fzn_node_back_unheard(&b, 153000u, 60000u), "the answer of a round asked before the sleep counted");
+	fzn_node_back_answered(&b, 2u);
+	/* BOTH WENT ON, and the loop did not: stopped. */
+	CHECK(fzn_node_back_look(&b, 162000u, 102000u, 1) && b.times == 3u, "a host stopped for ten seconds was not away");
+	CHECK(fzn_node_back_look(&b, 192000u, 132000u, 0) && b.times == 4u, "one stopped for half a minute in a round was not away");
+}
+
 int main(void)
 {
+	test_just_back();
 	test_the_rows();
 	test_the_verb();
 	test_the_probe();
