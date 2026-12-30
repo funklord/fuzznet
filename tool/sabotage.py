@@ -47608,6 +47608,28 @@ SABOTAGES = [
 	 """	if (from->sealed && from->opened != opened_late && !from->after)
 """,
 	 "a line naming this user, whose key came after it was looked past, never brings its group back; messages_test 'a line whose key came after it was looked past is never looked at' -- sec 2209"),
+	("a-line-brought-back-is-not-looked-at",
+	 "messages/messages.c",
+	 """		ok = ok && cleared_floor_lower(m, d.contact, 0u) && fading_floor_lower(m, d.contact, 0u);
+""",
+	 """		ok = ok && cleared_floor_lower(m, d.contact, 0u);
+""",
+	 "a line a lost device let go, brought back under a place the fading pass had come past, never goes after its time; messages_test 'a line brought back never goes after its time' -- sec 2209"),
+	("a-line-brought-back-stays-under-a-clear",
+	 "messages/messages.c",
+	 """		ok = ok && cleared_floor_lower(m, d.contact, 0u) && fading_floor_lower(m, d.contact, 0u);
+""",
+	 """		ok = ok && fading_floor_lower(m, d.contact, 0u);
+""",
+	 "a line a lost device let go, brought back above a clear that is done, is under what that is said to hide and never listed; messages_test 'a line brought back stays hidden under a clear it came after' -- sec 2209"),
+	("a-line-hidden-wrongly-is-not-looked-at",
+	 "messages/messages.c",
+	 """		(void)fading_floor_lower(m, contact, 0u);
+	}
+""",
+	 """	}
+""",
+	 "a line listed again as its clear was of others lies under a place the fading pass had come past; messages_test 'a line a clear did not hide after all never goes after its time' -- sec 2209"),
 ]
 
 

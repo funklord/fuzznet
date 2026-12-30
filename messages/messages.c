@@ -6264,8 +6264,10 @@ static size_t cleared_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
 		cleared_held.n++;
 	}
 	/* WHAT IT HID is listed again: nothing of it was let go of. */
-	if (apart)
+	if (apart) {
 		(void)letgo_number_save(m, "floor", contact, 0u);
+		(void)fading_floor_lower(m, contact, 0u);
+	}
 	cleared_held.store = m->store;
 	memcpy(cleared_held.contact, contact, FZN_PUBKEY_LEN);
 	cleared_held.valid = 1;
@@ -7742,6 +7744,10 @@ fzn_messages_err_t fzn_messages_let_go_undo(const fzn_messages_t *m, const uint8
 			if (ok && m->items && m->items->months)
 				ok = m->items->months(m->items->ctx, d.contact, &months, &n_months);
 		}
+		/* WHAT IS LISTED AGAIN IS LOOKED AT AGAIN, sec 2209: a pass over those that go after
+		 * a time, or a clear's, went by the line while it was let go, and began above it ever
+		 * after -- so it never faded, or stayed hidden under a floor that says all below are. */
+		ok = ok && cleared_floor_lower(m, d.contact, 0u) && fading_floor_lower(m, d.contact, 0u);
 		for (i = 0; ok && i < n_months; i++)
 			ok = sweep(m, d.contact, months ? months[i] : one, 1, FZN_MESSAGES_ITEMS_BACK, judge_back, &b);
 		free(months);

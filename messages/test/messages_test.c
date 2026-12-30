@@ -5462,6 +5462,72 @@ static void setup_standing(void)
 	A.m.now = B.m.now = standing;
 }
 
+/* A LOST DEVICE'S WORD TAKEN BACK, sec 2209, after a pass had gone by the line it hid: the
+ * line goes after its time as any other does, and is not under what a clear hides. */
+static void test_what_an_undo_brings_back_is_looked_at(void)
+{
+	fzn_message_term_t t = { 0 };
+	size_t undone = 0;
+
+	setup_standing();
+	t.since = clock_ms;
+	t.seconds = 86400u;
+	clock_ms += 1000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "brought back") && ++clock_ms && write_line(&A, X, FZN_MESSAGE_IN, 2u, "beside it"),
+	      "fixture: two lines for a day");
+	both();
+	CHECK(let_go_n(&B, FZN_MESSAGE_IN, 1u), "fixture: let go at B");
+	sync_a();
+	CHECK(all_of(&A, X) == 1u && faded_of(&A, &t, 1u) == 0u, "fixture: a pass, the line let go");
+	CHECK(fzn_messages_let_go_undo(&A.m, B.pub, &undone) == FZN_MESSAGES_OK && undone == 1u && all_of(&A, X) == 2u,
+	      "fixture: brought back");
+	clock_ms += 86400000u;
+	(void)faded_of(&A, &t, 1u);
+	CHECK(!rows_hold(&A, "beside it") && !rows_hold(&A, "brought back"), "a line brought back never goes after its time");
+
+	setup_standing();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "cleared") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "cleared too"), "fixture");
+	both();
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && ++clock_ms
+	              && write_line(&A, X, FZN_MESSAGE_IN, 3u, "after the clear"),
+	      "fixture: cleared, and a line after it");
+	both();
+	clock_ms += FZN_MESSAGES_HOLD_MS - 1000u;
+	CHECK(let_go_n(&B, FZN_MESSAGE_IN, 3u), "fixture: that one let go at B");
+	sync_a();
+	clock_ms += 1000u;
+	(void)steps(&A);
+	CHECK(all_of(&A, X) == 0u && !rows_hold(&A, "cleared too") && rows_hold(&A, "after the clear"), "fixture: the clear is done");
+	CHECK(fzn_messages_let_go_undo(&A.m, B.pub, &undone) == FZN_MESSAGES_OK && undone == 1u && all_of(&A, X) == 1u,
+	      "a line brought back stays hidden under a clear it came after");
+}
+
+/* A CLEAR FOUND TO BE OF OTHER LINES, sec 2209, after a pass had gone by what it hid: that goes
+ * after its time as any other does. */
+static void test_what_a_clear_hid_wrongly_is_looked_at(void)
+{
+	static struct rec alone[4];
+	fzn_message_term_t t = { 0 };
+
+	setup_standing();
+	t.since = clock_ms;
+	t.seconds = 86400u;
+	clock_ms += 1000u;
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 1u, "hidden") && write_line(&B, X, FZN_MESSAGE_IN, 2u, "second"), "fixture");
+	both();
+	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && taken_out(1u, alone, 4u), "fixture: cleared to the second");
+	b_again();
+	CHECK(fzn_messages_taken_back(&B.m, B.pub, 1u) == FZN_MESSAGES_OK, "fixture: B's second gone");
+	sync_b();
+	/* THE SECOND, off its number, is listed still. */
+	CHECK(faded_of(&B, &t, 1u) == 0u && all_of(&B, X) == 1u && page[0].id[0] == 2u, "fixture: a pass, the line hidden");
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 3u, "another") && all_of(&B, X) >= 1u, "fixture: another line under that number");
+	CHECK(rows_hold(&B, "hidden"), "fixture: the line hidden is here");
+	clock_ms += 86400000u;
+	(void)faded_of(&B, &t, 1u);
+	CHECK(!rows_hold(&B, "another") && !rows_hold(&B, "hidden"), "a line a clear did not hide after all never goes after its time");
+}
+
 /* sec 2160: LINES THAT GO AFTER A DAY, on both of a person's devices, each by the terms
  * that stood when it was written. */
 static void test_lines_that_go_after_a_time(void)
@@ -6602,6 +6668,7 @@ int main(void)
 	test_a_conversation_cleared();
 	test_a_clear_and_another_copy();
 	test_lines_that_go_after_a_time();
+	test_what_an_undo_brings_back_is_looked_at();
 	test_a_fade_is_heard_and_gone_on_with();
 	test_items_go_in_parts();
 	test_lines_that_come_while_a_clear_goes_on();
@@ -6622,6 +6689,7 @@ int main(void)
 	test_a_clear_told_while_lines_come();
 	test_a_clear_undone_after_a_mending();
 	test_a_clear_waits_for_its_record();
+	test_what_a_clear_hid_wrongly_is_looked_at();
 	test_a_missing_key_costs_once();
 	test_a_long_tail_taken_back();
 	test_lines_kept();
