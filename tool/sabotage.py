@@ -17895,9 +17895,16 @@ SABOTAGES = [
 		"every contact record a member pulls is refused, so a contact added or removed on one member never reaches another -- sec 489",
 	),
 	(
+		"roster-removal-of-one-add-alone",
+		"node/roster.c",
+		"\tfor (i = 0; i < nr->roster.used; i++) {\n\t\tif (!removable(",
+		"\tfor (i = 0; i < 1u; i++) {\n\t\tif (!removable(",
+		"a contact two devices each added while apart is back, under a name made of their key, after the person removed them -- sec 2192",
+	),
+	(
 		"roster-written-is-logged",
 		"node/roster.c",
-		"\tif (nr->wrote && !nr->wrote(nr->wrote_ctx, record, len))\n",
+		"\tif (nr->wrote && !nr->wrote(nr->wrote_ctx, record, FZN_ROSTER_MIN_LEN))\n",
 		"\tif (0)\n",
 		"a root's roster record is never in its log, and falls at the root's removal whatever the cut -- sec 489",
 	),

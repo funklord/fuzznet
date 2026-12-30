@@ -308,6 +308,25 @@ static int removable(const fzn_node_roster_t *nr, const uint8_t subject[FZN_PUBK
 	return 0;
 }
 
+/* ONE SIGNED RECORD OF THIS NODE'S, in force, saved and logged. */
+static fzn_node_roster_err_t keep_own(fzn_node_roster_t *nr, const fzn_persist_ops_t *store,
+                                      const uint8_t record[FZN_ROSTER_MIN_LEN],
+                                      const uint8_t (*hops)[FZN_HOP_LEN], size_t hop_count)
+{
+	/* IN FORCE FIRST, SAVED SECOND, as a revocation is: a removal unsaved
+	 * is a smaller failure than one saved and not in force. */
+	fzn_node_roster_err_t err = admit(nr, record, FZN_ROSTER_MIN_LEN, hops, hop_count);
+
+	if (err != FZN_NODE_ROSTER_OK)
+		return err;
+	err = save(store, nr->hash, record, hops, hop_count);
+	if (err != FZN_NODE_ROSTER_OK)
+		return err;
+	if (nr->wrote && !nr->wrote(nr->wrote_ctx, record, FZN_ROSTER_MIN_LEN))
+		return FZN_NODE_ROSTER_NOT_LOGGED;
+	return FZN_NODE_ROSTER_OK;
+}
+
 fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
                                             const fzn_persist_ops_t *store,
                                             const fzn_node_identity_t *id,
@@ -322,8 +341,7 @@ fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
 	fzn_chain_hop_t opened[FZN_CHAIN_MAX_HOPS];
 	size_t len = 0, hop_count = 0, i;
 	const uint8_t (*hops)[FZN_HOP_LEN] = NULL;
-	fzn_roster_err_t rerr;
-	fzn_node_roster_err_t err;
+	fzn_node_roster_err_t one, err = FZN_NODE_ROSTER_ABSENT;
 
 	if (!nr || !store || !id || !id->sign || !subject || (add && (!rng || !rng->fill)))
 		return FZN_NODE_ROSTER_MALFORMED;
@@ -360,28 +378,33 @@ fzn_node_roster_err_t fzn_node_roster_write(fzn_node_roster_t *nr,
 			for (i = 0; i < sizeof(incarnation) && !incarnation[i]; i++)
 				;
 		} while (i == sizeof(incarnation));
-		rerr = fzn_roster_issue_add(id->pubkey, subject, incarnation, nr->roster.seq_seen + 1u,
-		                            id->sign, record, sizeof(record), &len);
-	} else {
-		if (!removable(nr, subject, id->pubkey, revocations, k, incarnation))
-			return FZN_NODE_ROSTER_ABSENT;
-		rerr = fzn_roster_issue_remove(id->pubkey, subject, incarnation,
-		                               nr->roster.seq_seen + 1u, id->sign, record,
-		                               sizeof(record), &len);
+		if (fzn_roster_issue_add(id->pubkey, subject, incarnation, nr->roster.seq_seen + 1u,
+		                         id->sign, record, sizeof(record), &len) != FZN_ROSTER_OK
+		    || len != sizeof(record))
+			return FZN_NODE_ROSTER_REFUSED;
+		return keep_own(nr, store, record, hops, hop_count);
 	}
-	if (rerr != FZN_ROSTER_OK || len != sizeof(record))
-		return FZN_NODE_ROSTER_REFUSED;
-	/* IN FORCE FIRST, SAVED SECOND, as a revocation is: a removal unsaved
-	 * is a smaller failure than one saved and not in force. */
-	err = admit(nr, record, len, hops, hop_count);
-	if (err != FZN_NODE_ROSTER_OK)
-		return err;
-	err = save(store, nr->hash, record, hops, hop_count);
-	if (err != FZN_NODE_ROSTER_OK)
-		return err;
-	if (nr->wrote && !nr->wrote(nr->wrote_ctx, record, len))
-		return FZN_NODE_ROSTER_NOT_LOGGED;
-	return FZN_NODE_ROSTER_OK;
+	/* EVERY INCARNATION HELD, sec 2192: two devices apart that each added a
+	 * person left two, and a removal of the one alone brought the person back
+	 * under the other. Each pass takes one from what is removable, so there
+	 * are no more passes than entries. */
+	for (i = 0; i < nr->roster.used; i++) {
+		if (!removable(nr, subject, id->pubkey, revocations, k, incarnation))
+			break;
+		if (fzn_roster_issue_remove(id->pubkey, subject, incarnation,
+		                            nr->roster.seq_seen + 1u, id->sign, record,
+		                            sizeof(record), &len) != FZN_ROSTER_OK
+		    || len != sizeof(record))
+			return FZN_NODE_ROSTER_REFUSED;
+		one = keep_own(nr, store, record, hops, hop_count);
+		/* IN FORCE and not saved or logged is said, and the rest removed. */
+		if (one != FZN_NODE_ROSTER_OK && one != FZN_NODE_ROSTER_NOT_SAVED
+		    && one != FZN_NODE_ROSTER_NOT_LOGGED)
+			return one;
+		if (i == 0 || err == FZN_NODE_ROSTER_OK)
+			err = one;
+	}
+	return err;
 }
 
 fzn_roster_state_t fzn_node_roster_standing(const fzn_node_roster_t *nr,

@@ -142,8 +142,9 @@ fzn_node_roster_err_t fzn_node_roster_learn(fzn_node_roster_t *nr,
                                             size_t hop_count);
 
 /* THIS NODE'S ACT: an add of `subject` -- a new incarnation, from `rng` --
- * or, `add` 0, a removal of its active incarnation as `revocations` and `k`
- * judge it (ABSENT when it has none to remove). Signed by `id`, on
+ * or, `add` 0, a removal of every incarnation of it that is active as
+ * `revocations` and `k` judge them, two devices apart having each added it
+ * (sec 2192; ABSENT when it has none to remove). Signed by `id`, on
  * `authority` as a member or alone as the root (`authority` NULL), admitted
  * and saved. An add of a subject already ACTIVE writes nothing and answers
  * OK. A removal of a subject SUSPENDED by another member removes that

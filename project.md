@@ -112240,6 +112240,11 @@ What a person gets back, as walked:
 **Rejected:** making it with the host standing still and only faster, which is as long as the disk is slow;
 and copying the state aside first, which takes the room twice.
 
+**A removal takes every add of a contact** (`fzn_node_roster_write`). Let in on the restored device, and known
+already on the one that came back, a friend was in the roster twice, and `remove contact` took one: it said `ok`, and a
+round later the friend was a contact again, as `c_` and eight digits. So with any contact two devices added apart. Now
+each add the device holds is removed.
+
 **Left:**
 
 - **Alone, a restored device does not ask its friends for what they wrote to it since.** They have it. Whoever has a
@@ -112247,5 +112252,5 @@ and copying the state aside first, which takes the room twice.
 - **Somebody added after the backup** is unknown to the device restored, while they count it a contact. Neither is told.
 - `was shown act N` is logged at every round while two machines run on one backup.
 
-**Tests:** `backup_file_test` (54), `hosts_view_test` (168), and the main road whole in `live_road_back`.
-Sabotage: `backup-*`, `restore-*`.
+**Tests:** `backup_file_test` (54), `hosts_view_test` (168), `pair_test`, and the main road whole in `live_road_back`.
+Sabotage: `backup-*`, `restore-*`, `roster-removal-of-one-add-alone`.

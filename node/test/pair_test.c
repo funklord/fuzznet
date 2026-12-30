@@ -4697,6 +4697,25 @@ static void test_contacts_travel(const fzn_cap_id_t *cap)
 	                         == FZN_ROSTER_ACTIVE,
 	      "M's roster did not come back from its store whole");
 
+	/* ADDED ON BOTH, APART, sec 2192: M has X again, and N, which has not
+	 * heard of it, adds X itself. Removed at M, X is gone at both, not back
+	 * under the add M's removal did not name. */
+	CHECK(fzn_node_roster_write(&n_ro, &n.ops, &n.id, &n_auth, &rng_ops, x.id.pubkey, 1, &n_revs,
+	                            2u) == FZN_NODE_ROSTER_OK
+	              && carry(&n, &m, &m_ap, &t) && t.applied == 1u
+	              && rows_in(&m, FZN_PERSIST_ROSTER) == 5u,
+	      "fixture: X added at M and at N, and N's add at M");
+	CHECK(fzn_node_roster_write(&m_ro, &m.ops, &m.id, &m_auth, &rng_ops, x.id.pubkey, 0, &m_revs,
+	                            2u) == FZN_NODE_ROSTER_OK
+	              && rows_in(&m, FZN_PERSIST_ROSTER) == 7u
+	              && fzn_node_roster_standing(&m_ro, x.id.pubkey, &m_revs, 2u)
+	                         != FZN_ROSTER_ACTIVE,
+	      "a contact added on two devices apart was still one after its removal");
+	CHECK(carry(&m, &n, &n_ap, &t)
+	              && fzn_node_roster_standing(&n_ro, x.id.pubkey, &n_revs, 2u)
+	                         != FZN_ROSTER_ACTIVE,
+	      "the other device kept a contact removed after both had added it");
+
 	/* A CONTACT FROM BEFORE, named on R with no record, is carried -- and
 	 * R, writing as the root, logs the record as its act, sec 413. */
 	{
