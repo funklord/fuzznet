@@ -5940,6 +5940,18 @@ static void test_said_after(void)
 	              && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms && let_go_n(&A, FZN_MESSAGE_IN, 9u)
 	              && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == clock_ms - 1u,
 	      "a line let go was still the last thing said");
+	/* A LINE WHOSE KEY COMES AFTER IT, sec 2209, passed by sealed: looked at once the key
+	 * is here, and no line again and again for one that never comes. */
+	memset(&from, 0, sizeof(from));
+	from.after = clock_ms;
+	clock_ms += 10u;
+	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 20u, "nabs"), "fixture: a line at B");
+	sync_a();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 21u, "later") && said_since(&from, "nabs") == 0 && said_read == 1u
+	              && said_since(&from, "nabs") == 0 && said_read == 0u,
+	      "fixture: passed by without its key");
+	keys_b_to_a();
+	CHECK(said_since(&from, "nabs") == 1, "a line whose key came after it was looked past is never looked at");
 	CHECK(fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK && all_of(&A, X) == 0u
 	              && fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at == 0u,
 	      "a conversation cleared had something said in it");

@@ -616,6 +616,9 @@ fzn_messages_err_t fzn_messages_said_at(const fzn_messages_t *m, const uint8_t c
 typedef struct fzn_messages_from {
 	uint64_t after, at;
 	uint8_t below[FZN_MESSAGE_ID_LEN];
+	/* One up from the first line passed by whose key was not here, 0 for none, and what
+	 * had been opened late by then: from there again once more has (sec 2209). */
+	uint64_t sealed, opened;
 } fzn_messages_from_t;
 fzn_messages_err_t fzn_messages_said_after(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                            fzn_messages_from_t *from, size_t least,

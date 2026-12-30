@@ -558,19 +558,24 @@ static int open_parts(const fzn_messages_t *m, const stored_t *s, uint8_t *text,
 static int edit_gone(const stored_t *s);
 static int edit_of_unsent(const fzn_messages_t *m, const stored_t *s);
 
+/* HOW MANY ROWS were opened after they were kept sealed, sec 2209: a reader that passed a
+ * sealed one by looks again once this has moved. */
+static uint64_t opened_late;
+
 /* SAVE `s` OPENED when its key is here, sealed when it is not: the parts
  * are let go once the text is kept. */
 static int stored_keep(const fzn_messages_t *m, stored_t *s)
 {
 	uint8_t text[FZN_MESSAGE_TEXT_MAX];
 	size_t n = 0;
-	int ok;
+	int ok, late = 0;
 
 	if (!s->opened && s->held && open_parts(m, s, text, &n)) {
 		s->opened = 1u;
 		s->text = text;
 		s->text_len = n;
 		s->held = 0u;
+		late = 1;
 	}
 	/* AN EDIT OF A LINE TAKEN BACK, sec 2080, kept after it -- delivered
 	 * late, from another device's stream, or opened once its key came: its
@@ -585,6 +590,7 @@ static int stored_keep(const fzn_messages_t *m, stored_t *s)
 	}
 	/* AND WHAT A SIDE SAYS OF HOW LONG LINES STAY, sec 2160, heard wherever a line is. */
 	ok = stored_save(m, s) && fade_heard(m, s);
+	opened_late += (uint64_t)late;
 	if (ok && m->on_text && s->opened && s->text && s->text_len && !edit_gone(s))
 		m->on_text(m->on_text_ctx, s->contact, s->direction, s->id, s->epoch, s->text,
 		           s->text_len);
@@ -4604,7 +4610,14 @@ fzn_messages_err_t fzn_messages_said_after(const fzn_messages_t *m, const uint8_
 	 * a late one is put in its written place, and moves all above it. */
 	if (from->at > n
 	    || (from->at && (!index_entry(m, contact, from->at - 1u, &e) || memcmp(e.id, from->below, sizeof(from->below)) != 0)))
-		from->at = 0;
+		from->at = from->sealed = 0;
+	/* A LINE PASSED BY WITHOUT ITS KEY, sec 2209, is looked at once a key opened one: the
+	 * place under it is the one that was, as all below where the last asking stopped are. */
+	if (from->sealed && from->opened != opened_late)
+		from->at = from->sealed - 1u;
+	from->opened = opened_late;
+	if (from->at < from->sealed)
+		from->sealed = 0;
 	/* ELSE THE FIRST WRITTEN AFTER, by halving: the index is in that order. A row that
 	 * will not read counts as before, as `after_at` has it. */
 	if (!from->at) {
@@ -4628,7 +4641,11 @@ fzn_messages_err_t fzn_messages_said_after(const fzn_messages_t *m, const uint8_
 		    || entry_let_go(m, contact, &e))
 			continue;
 		texts++;
-		if (stored_load(m, e.device, e.seq, buf, &s) && s.opened && each(ctx, (const char *)s.text, s.text_len)) {
+		if (!stored_load(m, e.device, e.seq, buf, &s))
+			continue;
+		if (!s.opened && s.held && !from->sealed)
+			from->sealed = from->at + 1u;
+		if (s.opened && each(ctx, (const char *)s.text, s.text_len)) {
 			*found = 1;
 			break;
 		}

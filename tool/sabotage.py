@@ -47601,6 +47601,13 @@ SABOTAGES = [
 		telling.at++;
 """,
 	 "a late line put in under those a clear is saying by name moves the next one past it, unsaid; messages_test 'a line of a clear was not said by name' -- sec 2209"),
+	("a-line-passed-sealed-is-passed-for-good",
+	 "messages/messages.c",
+	 """	if (from->sealed && from->opened != opened_late)
+""",
+	 """	if (from->sealed && from->opened != opened_late && !from->after)
+""",
+	 "a line naming this user, whose key came after it was looked past, never brings its group back; messages_test 'a line whose key came after it was looked past is never looked at' -- sec 2209"),
 ]
 
 
