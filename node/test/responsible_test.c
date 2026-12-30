@@ -232,9 +232,23 @@ static void test_the_turns(void)
 	      "one that is not among them has a turn");
 }
 
+/* A WAIT EACH ITS OWN, sec 2213, however many: the later the place the longer, by a step at least. */
+static void test_the_waits(void)
+{
+	size_t i, wrong = 0;
+
+	for (i = 1u; i < 1000u; i++)
+		wrong += fzn_responsible_wait(i, 1000u, 5u) < fzn_responsible_wait(i - 1u, 1000u, 5u) + 5u;
+	CHECK(!wrong, "two of a thousand wait as long as each other");
+	CHECK(!fzn_responsible_wait(0, 1000u, 5u) && fzn_responsible_wait(3u, 4u, 5u) == 15u
+	              && fzn_responsible_wait(1u, 1000u, 5u) > fzn_responsible_wait(1u, 4u, 5u),
+	      "the first waits, or a large estate no longer than a small one");
+}
+
 int main(void)
 {
 	test_the_order();
+	test_the_waits();
 	test_the_turns();
 	test_the_verb();
 	test_many_hosts();

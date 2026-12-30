@@ -67,7 +67,7 @@ def main(argv):
 		run.scratch = scratch
 		dirs = {k: os.path.join(scratch, k) for k in who}
 		socks = {k: os.path.join(sock_dir, k) for k in who}
-		started, keys, logs = {}, {}, []
+		started, keys, logs, woke = {}, {}, [], {}
 
 		def up(k):
 			extra = ["--udp-port=%d" % port[k]]
@@ -118,7 +118,7 @@ def main(argv):
 			return False
 
 		def wakers(ks):
-			return [k for k in ks if WOKE_RE.search(started[k].log())]
+			return [k for k in ks if len(WOKE_RE.findall(started[k].log())) > woke.get(k, 0)]
 
 		try:
 			for d in dirs.values():
@@ -148,7 +148,9 @@ def main(argv):
 			time.sleep(6.0)
 			left = list(members)
 			if len(argv) == 2:
-				# a: one sends it.
+				# a: one sends it. WHAT WAS SENT BEFORE, as the hosts came up and T was slow, is not counted.
+				packets(0.5)
+				woke.update((k, len(WOKE_RE.findall(started[k].log()))) for k in left)
 				started["t"].stop()
 				first_packet("a: T held and silent was woken by none", 60.0)
 				more = packets(TURN_S - 8.0)

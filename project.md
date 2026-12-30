@@ -112513,7 +112513,6 @@ woken by two of four.
   the first at once, and wakes it only when that brought nothing. At most half of a round goes to such.
 - **That it was woken and does not answer is said by who woke it**, and not by the nearest of all (sec 2166),
   which may never have looked.
-
 - **Turned on is once** (sec 1827). Whether the target had come was each host's own hearing, so one that was off
   or asleep meanwhile woke it again, each minute, hours after its person had switched it off by hand. The target
   says that it was served, in a list of its own (`hostserved`, a record new to the estate, that a build from before
@@ -112526,6 +112525,20 @@ woken by two of four.
 *Rejected:* one elected for the estate -- it may be on another network than the target; a hail through every host
 for who is beside it -- a broadcast to learn where to send one.
 
+**Waits with an end.** A line whose time has come goes from the device it was written on, and thirty seconds
+later from the others by key, five seconds each (sec 2186), of the first twelve; every other had the thirteenth
+place, and the places were given to devices switched off as well. With twelve of the lower keys off, the three
+that were there sent it together, 67 s after its time (measured). An epoch nobody keyed (sec 2040) fell to a
+group's hosts at five moments six seconds apart, two hundred of a thousand at each, their acts lost forks to each
+other.
+
+- **Only a host heard lately is waited for**, and each has a moment of its own (`fzn_responsible_wait`), with no
+  place past which all have one. In a large estate the steps are longer, by how many times a thing is passed on
+  before all have it.
+- **In a group, by the member too**: the first of each member's hosts come one after the other, then the second of
+  each. Another member's host counts as there unless it was heard here once and is no more, so in a group of a
+  thousand strangers of whom three are there, an epoch its maker left unkeyed may wait an hour or two for them.
+
 *Heard lately* is within the hour, or two turns of the siblings where those are longer (sec 964), from what
 this host heard itself; two hosts may differ in it, and then both may do a thing, never neither.
 
@@ -112535,14 +112548,24 @@ to every host for each file, and one that dies with it still needs the turn; no 
 measurements with a file fetched (sec 1014) -- a phone that lets its copy go takes its claims back, and the server
 would listen to every photograph again.
 
-**Tests:** `tool/live_sound_once.py`, four hosts: each file once, by its first; the next where that one is gone;
-one host's own at once; one taken out done again. `node_catalog_test`.
-`tool/live_wake_once.py`, five machines: one wakes, the next where that one is gone, none where the target is up and
-seldom heard. `tool/live_wake_again.py`: one away while the target was up, an `on` nobody serves, a hold after a hold.
-`responsible_test`, the turns; `records_test`, an `on` served and past its hour. Sabotage: `media-heard-by-each-holder`,
-`media-next-never-hears`, `media-printed-by-this-host-alone`, `catalog-measured-by-one-out-stands`, `wake-by-every-machine`,
-`wake-next-has-no-turn`, `wake-one-not-asked`, `responsible-turn-once`, `on-served-not-said`, `on-wakes-for-ever`,
-`on-before-a-round`, `silence-outlives-its-hold`.
+**Tests:** `tool/live_sound_once.py`, four hosts: each file once, by its first; the next where that one is gone; one
+host's own at once; one taken out done again. `node_catalog_test`. `tool/live_wake_once.py`, five machines: one
+wakes, the next where that one is gone, none where the target is up and seldom heard. `tool/live_wake_again.py`: one
+away while the target was up, an `on` nobody serves, a hold after a hold. `responsible_test`, the turns;
+`records_test`, an `on` served and past its hour. `tool/live_later_many.py`, fifteen devices, twelve off: one sends.
+`groups_test`, a thousand hosts of three members, half of one's off. Sabotage: `media-heard-by-each-holder`,
+`media-next-never-hears`, `media-printed-by-this-host-alone`, `catalog-measured-by-one-out-stands`,
+`wake-by-every-machine`, `wake-next-has-no-turn`, `wake-one-not-asked`, `responsible-turn-once`,
+`on-served-not-said`, `on-wakes-for-ever`, `on-before-a-round`, `silence-outlives-its-hold`,
+`later-off-devices-waited-for`, `responsible-wait-capped`, `group-duty-waits-for-one-off`,
+`group-duty-two-owners-together`.
 
 **Left:** the order knows nothing of a battery or a slow processor: a phone gets its share. What a holder took up
 of a file with its copy, from a device since taken out, is that holder's word and stands.
+
+- *A group's line its writer never sealed* is sealed by no other of its devices (`seal_wanted`). Read, not seen: a
+  line is sealed as it is written, so one is left only where the host lacked the epoch's key at that moment, or
+  stopped in between, after its record had reached another device; and it is sealed once the host is back. It is
+  lost where that host never comes back, and the others then show it as unsent for good. Another could seal it
+  after a wait, a line sent twice being one line everywhere since sec 2186.
+- *Asking the contacts each round, and telling them of a host taken out,* is each host's still.

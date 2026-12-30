@@ -47,6 +47,19 @@
 int fzn_responsible_order(const fzn_hash_ops_t *hash, const uint8_t *key, size_t key_len,
                           const uint8_t (*members)[32], size_t n, size_t *order);
 
+/* HOW LONG THE ONE AT `place` OF `n` WAITS for those before it, sec 2213: `step` for each, and
+ * twice that and more in an estate where what the one before did takes longer to come here, a host
+ * passing it on to some eight others. NO CAP: past one, every host there was did the thing at the
+ * same moment, some two hundred of a thousand at each of five. */
+static inline uint64_t fzn_responsible_wait(size_t place, size_t n, uint64_t step)
+{
+	uint64_t hops = 1u;
+
+	for (; n > 9u; n /= 8u)
+		hops++;
+	return (uint64_t)place * step * hops;
+}
+
 /* WHOSE TURN IT IS, sec 2213, of `n` that take turns of `step_ms` each at what no one of them
  * may be able to do: 1 where it is `place`'s, `waited_ms` after it began to be needed. The first
  * has the first turn, and after the last it is the first's again. */

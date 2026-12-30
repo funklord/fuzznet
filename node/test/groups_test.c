@@ -1891,6 +1891,58 @@ static void test_a_leavers_epoch_is_keyed_by_the_first_host(void)
 	      "the first host listed did not key a leaver's epoch at once");
 }
 
+/* AN EPOCH OWED FALLS TO ONE HOST AT A TIME, sec 2213: a thousand of three members, every other
+ * one of the first member's off, and no two that are there have the same wait; those off
+ * lengthen nobody's. */
+static int duty_here(const uint8_t key[FZN_PUBKEY_LEN], int own)
+{
+	(void)own;
+	return key[0] != 0u || (key[2] & 1u);
+}
+
+static int by_length(const void *a, const void *b)
+{
+	const uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+
+	return x < y ? -1 : x > y;
+}
+
+static void test_an_epoch_owed_falls_to_one_at_a_time(void)
+{
+	static fzn_group_t g;
+	static uint64_t waits[1000];
+	fzn_node_groups_t ng;
+	size_t i, n = 0, same = 0;
+	uint64_t whole;
+
+	memset(&ng, 0, sizeof(ng));
+	memset(&g, 0, sizeof(g));
+	g.n_members = 3u;
+	for (i = 0; i < 3u; i++)
+		memset(g.members[i], (int)(0x40u + i), FZN_PUBKEY_LEN);
+	for (g.n_hosts = 0; g.n_hosts < 1000u && g.n_hosts < FZN_GROUP_HOSTS_MAX; g.n_hosts++) {
+		fzn_group_host_t *const h = &g.hosts[g.n_hosts];
+
+		memcpy(h->owner, g.members[g.n_hosts % 3u], FZN_PUBKEY_LEN);
+		h->key[0] = (uint8_t)(g.n_hosts % 3u);
+		h->key[1] = (uint8_t)(g.n_hosts / 3u >> 8);
+		h->key[2] = (uint8_t)(g.n_hosts / 3u);
+	}
+	whole = fzn_node_groups_duty_wait(&ng, &g, g.hosts[g.n_hosts - 1u].key);
+	ng.host_here = duty_here;
+	for (i = 0; i < g.n_hosts; i++)
+		if (duty_here(g.hosts[i].key, 1))
+			waits[n++] = fzn_node_groups_duty_wait(&ng, &g, g.hosts[i].key);
+	qsort(waits, n, sizeof(*waits), by_length);
+	for (i = 1u; i < n; i++)
+		same += waits[i] == waits[i - 1u];
+	CHECK(n > 5u && !same, "two hosts of a group come to an epoch owed at the same moment");
+	CHECK(waits[0] == 20u, "the first of them waits longer than it did");
+	/* THE LAST HOST OF THE FIRST MEMBER'S, half of those before it off. */
+	CHECK(fzn_node_groups_duty_wait(&ng, &g, g.hosts[g.n_hosts - 1u].key) - 20u <= (whole - 20u) / 2u + 100u,
+	      "hosts switched off are waited for");
+}
+
 /* THE HOST A's JUDGEMENT CALLS TAKEN OUT BY ITS PERSON, sec 2052: one key, or none. */
 static uint8_t judged_out[FZN_PUBKEY_LEN];
 
@@ -2328,6 +2380,7 @@ int main(void)
 	test_a_member_is_added_with_its_hosts();
 	test_the_one_that_began_an_epoch_keys_it();
 	test_a_leavers_epoch_is_keyed_by_the_first_host();
+	test_an_epoch_owed_falls_to_one_at_a_time();
 
 	test_a_group_id_by_its_name();
 	if (failures) {

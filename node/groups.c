@@ -1,5 +1,6 @@
 /* Groups as a host uses them: project.md sec 626, and the header. */
 #include "groups.h"
+#include "responsible.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -912,13 +913,33 @@ static uint32_t backfill_epoch(const fzn_node_groups_t *g, const fzn_group_t *he
  * and their KEYS acts, made for one place in the log, lost forks to each other one a
  * round: 395 while a group of thirty settled. They wait instead, and do it only when
  * it is still owed DUTY_WAIT_S after the log's newest act -- the one that keys gone
- * -- each a little later than the one listed before it, so that even then they do
- * not all act together. By the act's own time, which every host reads alike and a
+ * -- each a little later than the one before it, so that even then they do
+ * not all act together (sec 2213: five at a time apart, a fifth of a large group's
+ * hosts still did). By the act's own time, which every host reads alike and a
  * restart does not forget: a wait kept in memory began again at each start, and a
  * host started for a round at a time never keyed a leaver's epoch. */
 #define DUTY_WAIT_S 20u
 #define DUTY_STAGGER_S 6u
-#define DUTY_STAGGERS 5u
+
+uint64_t fzn_node_groups_duty_wait(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t self[FZN_PUBKEY_LEN])
+{
+	const fzn_group_host_t *const me = fzn_group_host(held, self);
+	size_t place = 0, whose = 0, i, m;
+
+	/* ONE NOT LISTED YET is behind every host that is. */
+	for (i = 0; i < held->n_hosts && memcmp(held->hosts[i].key, self, FZN_PUBKEY_LEN) != 0; i++)
+		if (!me || (memcmp(held->hosts[i].owner, me->owner, FZN_PUBKEY_LEN) == 0
+		            && (!g->host_here || g->host_here(held->hosts[i].key, 1))))
+			place++;
+	/* AND BEHIND EACH MEMBER BEFORE ITS OWN that has a host there. */
+	for (m = 0; me && m < held->n_members && memcmp(held->members[m], me->owner, FZN_PUBKEY_LEN) != 0; m++) {
+		for (i = 0; i < held->n_hosts && (memcmp(held->hosts[i].owner, held->members[m], FZN_PUBKEY_LEN) != 0
+		                                  || (g->host_here && !g->host_here(held->hosts[i].key, 0))); i++)
+			;
+		whose += i < held->n_hosts;
+	}
+	return DUTY_WAIT_S + fzn_responsible_wait(place * (held->n_members ? held->n_members : 1u) + whose, held->n_hosts, DUTY_STAGGER_S);
+}
 
 /* WHETHER THIS HOST KEYS NOW, by the rule above. */
 static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t *self)
@@ -927,7 +948,7 @@ static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const u
 	static fzn_group_act_t a;
 	const uint8_t *keyer = NULL;
 	uint64_t newest = 0;
-	size_t len = 0, rank = 0;
+	size_t len = 0;
 	uint32_t s;
 
 	for (s = held->seq; s-- > 0u && !keyer;) {
@@ -948,9 +969,7 @@ static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const u
 	 * before it, which keys at once (sec 2076's test). */
 	if ((memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 && !FZN_TUNE("GROUP_KEYER_WAITS", 0u, 1u)) || !g->clock)
 		return 1;
-	while (rank < held->n_hosts && memcmp(held->hosts[rank].key, self, FZN_PUBKEY_LEN) != 0)
-		rank++;
-	return g->clock() >= newest + DUTY_WAIT_S + DUTY_STAGGER_S * (uint64_t)(rank % DUTY_STAGGERS);
+	return g->clock() >= newest + fzn_node_groups_duty_wait(g, held, self);
 }
 
 fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,

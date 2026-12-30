@@ -139,7 +139,16 @@ typedef struct fzn_node_groups {
 	 * sealer's own choice, needing no admin. NULL: none is. */
 	int (*host_out)(void *ctx, const fzn_group_t *g, const fzn_group_host_t *h);
 	void *host_out_ctx;
+	/* WHETHER HOST `key` MAY BE THERE, sec 2213: `own`, of this host's own estate, where it was heard
+	 * lately; another person's unless it was heard once and is no more. One that is not is waited
+	 * for by nobody. NULL: each is. */
+	int (*host_here)(const uint8_t key[FZN_PUBKEY_LEN], int own);
 } fzn_node_groups_t;
+
+/* HOW LONG HOST `self` LEAVES AN EPOCH of `held` to those before it, seconds, sec 2213, once it is
+ * owed: by its owner's place among the members, and its own among its owner's hosts that were heard
+ * lately, so that no two hosts, of one person's or of two, come to it together. */
+uint64_t fzn_node_groups_duty_wait(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t self[FZN_PUBKEY_LEN]);
 
 /* MAKE AN ACT on `id`'s head -- or with `id` NULL a new group, its id into
  * `made` -- signed as this host, and offered to the log. */

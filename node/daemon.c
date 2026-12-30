@@ -13497,6 +13497,20 @@ static void lately_read(void)
 	lately.read = 1;
 }
 
+/* WHETHER `key` MAY BE THERE: a host of this estate's (`own`) that is this one or was heard lately;
+ * another's, unless it was heard once and is no more. */
+static int lately_here(const uint8_t key[FZN_PUBKEY_LEN], int own)
+{
+	if (!own) {
+		const uint64_t heard = peer_heard_ms(key), now = wall_ms();
+
+		return !heard || now < heard || now - heard < FZN_TUNE("LATELY_MS", FZND_LATELY_MS, 86400000u);
+	}
+	lately_read();
+	return !contact_id || memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+	       || (lately.n && bsearch(key, lately.keys, lately.n, sizeof(*lately.keys), lately_order));
+}
+
 /* WHEN THIS HOST CAME TO BE HERE, `wall_ms`: started, or awake again. What it knows of the
  * others is from before, until they are asked. */
 static uint64_t here_since_ms(void)
@@ -19128,10 +19142,9 @@ static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN])
 /* ---- lines sent at their time, sec 2186 -------------------------------------------- */
 
 /* HOW LONG AFTER ITS TIME a line is left to the device it was written on, and to each other
- * device before this one by its key. */
+ * device before this one by its key, of those heard lately (sec 2213). */
 #define FZND_LATER_GRACE_MS 30000u
 #define FZND_LATER_TURN_MS 5000u
-#define FZND_LATER_TURNS 12u
 /* WHAT ANOTHER SENT WHILE THIS ONE WAS OFF, or asleep, is asked for first: a round answered
  * since, or so long without one. */
 #define FZND_LATER_HEAR_MS 60000u
@@ -19145,24 +19158,18 @@ static int later_taken_out(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
 	return own_device_out(device);
 }
 
-/* THIS DEVICE'S PLACE among this user's others, by key; `*others` how many those are. */
-static uint64_t later_place(size_t *others)
+/* HOW LONG THIS DEVICE LEAVES A LINE to this user's others, by its place among those heard lately,
+ * by key; `*others` how many there are, heard or not. The twelve lowest keys were given a turn
+ * each, switched off or not, and all the rest one together. */
+static uint64_t later_wait(size_t *others)
 {
-	static struct key_room room;
-	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
-	size_t n = 0, i;
-	uint64_t before = 0;
+	size_t before = 0;
 
-	*others = 0;
-	if (siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK || !contact_id)
-		return 0;
-	for (i = 0; i < n; i++) {
-		const int at = memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN);
-
-		*others += at != 0;
-		before += at < 0;
-	}
-	return before < FZND_LATER_TURNS ? before : FZND_LATER_TURNS;
+	lately_read();
+	*others = lately.listed;
+	while (contact_id && before < lately.n && memcmp(lately.keys[before], contact_id->pubkey, FZN_PUBKEY_LEN) < 0)
+		before++;
+	return fzn_responsible_wait(before, lately.n + 1u, FZND_LATER_TURN_MS);
 }
 
 static void messages_later_tick(void)
@@ -19187,7 +19194,7 @@ static void messages_later_tick(void)
 		return;
 	}
 	memset(&turn, 0, sizeof(turn));
-	turn.grace_ms = FZN_TUNE("LATER_GRACE_MS", FZND_LATER_GRACE_MS, FZND_LATER_GRACE_MS) + FZND_LATER_TURN_MS * later_place(&others);
+	turn.grace_ms = FZN_TUNE("LATER_GRACE_MS", FZND_LATER_GRACE_MS, FZND_LATER_GRACE_MS) + later_wait(&others);
 	if (others && later_round_ms < since && up - since < FZN_TUNE("LATER_HEAR_MS", FZND_LATER_HEAR_MS, FZND_LATER_HEAR_MS))
 		return;
 	/* MEASURED AGAINST TWO OR MORE the estate's time is known, and is what is gone by. */
@@ -74943,6 +74950,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			node_groups.lines = &group_lines;
 			/* A HOST ITS OWN PERSON TOOK OUT, sealed nothing here, sec 2052. */
 			node_groups.host_out = group_host_taken_out;
+			node_groups.host_here = lately_here;
 			/* GROUPS KEPT BY AN EARLIER BUILD read anew from their acts,
 			 * sec 2076. */
 			groups_reread();
