@@ -9,6 +9,11 @@
 // SIGNED BY THE HOST the asker's card names, over every byte before the
 // signature; the tag is the signed-object tag 149.
 //
+// VERSION 2, sec 2192, is laid out alike and says one thing more: that the
+// asker holds the other as a contact already, as where the other came back
+// from a backup made before. A claim, and shown as one. A host from before
+// takes it for no request, and shows nothing.
+//
 // The card is typed as the card it holds, so `validate` reads its layout;
 // what the codec still checks is the card's own signature and the request's.
 
@@ -18,7 +23,7 @@ endian big;
 import "contact_card_record.situ";
 
 struct fzn_contact_request {
-	u8   version [must_eq = 1];
+	u8   version [min = 1, max = 2];        // 2: the asker says the two are contacts already
 	u8   tag [must_eq = 149];               // FZN_OBJECT_CONTACT_REQUEST
 	u8   target[32];                        // the host it is for
 	u16  card_len;

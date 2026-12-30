@@ -700,9 +700,9 @@ int main(int argc, char **argv)
 		{
 			bool said = false;
 			for (QLabel *l : v.findChildren<QLabel *>())
-				said |= l->text().contains("as it was on")
+				said |= l->text().contains("as it was on") && l->text().contains("They are not lost")
 				        && l->text().contains(QLocale().toString(QDateTime::fromSecsSinceEpoch(1796774400), QLocale::ShortFormat))
-				        && l->text().contains("add again anybody you added since");
+				        && l->text().contains("they show up in Contacts as asking");
 			CHECK(said, "a restore did not say of when it is, and what is not in it");
 			/* AND THAT IT ANSWERS AGAIN only once it does, as the other. */
 			QElapsedTimer t;

@@ -40,7 +40,7 @@ static int unnamed_request;
 static int two_unnamed;
 /* The request's device on its card's word (sec 2009), or a node from before that says
  * nothing of it. */
-static int on_word_request, whose_unsaid;
+static int on_word_request, whose_unsaid, knows_request;
 static int checks, failures;
 
 #define CHECK(cond, what)                                                                       \
@@ -186,9 +186,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        EVE, FOX);
 	if (!strcmp(line, "list request 0"))
 		return nobody_asks ? (size_t)snprintf(reply, cap, "ok 0\n")
-		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080%s\n", EVE,
+		                   : (size_t)snprintf(reply, cap, "ok 1 %s,%s,1700000000,10.0.0.9:48080%s%s\n", EVE,
 		                                      unnamed_request ? "" : "eve",
-		                                      whose_unsaid ? "" : on_word_request ? ",word" : ",theirs");
+		                                      whose_unsaid ? "" : on_word_request ? ",word" : ",theirs",
+		                                      knows_request ? ",knows" : "");
 	/* A READ THIS FAKE DOES NOT ANSWER is refused, and not taken for the
 	 * last act the checks look for (sec 1504's reads on choosing). */
 	if (!strncmp(line, "get ", 4) || !strncmp(line, "list ", 5))
@@ -333,6 +334,18 @@ int main(int argc, char **argv)
 		CHECK(table && table->item(0, 2) && table->item(0, 2)->text() == "10.0.0.9:48080 -- not yet shown to be theirs",
 		      "the requests window did not say beside the request that its device is not yet shown to be theirs");
 		on_word_request = 0;
+		/* AND ONE WHO SAYS THEY ARE A CONTACT ALREADY, sec 2192: said as their word, with how it can
+		 * be, and approved no sooner. */
+		CHECK(!v.request_detail(0).contains("contacts already"), "a request that says nothing of it was said to");
+		knows_request = 1;
+		v.select_contact(1);
+		CHECK(v.refresh() && v.requests() == QStringList({ "eve e7e0000000000000 (says they know you)" }),
+		      "a request of somebody who says they are a contact was not said so beside it");
+		v.select_request(0);
+		CHECK(v.request_detail(0).contains("They say that you are contacts already")
+		              && v.request_detail(0).contains("Nothing here shows it") && v.request_detail(0).contains("from 10.0.0.9:48080."),
+		      "a request of somebody who says they are a contact, chosen, did not say what that is worth");
+		knows_request = 0;
 		whose_unsaid = 1;
 		v.select_contact(1);
 		CHECK(v.refresh() && v.requests() == QStringList({ "eve e7e0000000000000" }),

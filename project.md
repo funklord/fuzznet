@@ -112224,8 +112224,9 @@ restore is refused before anything is written where the disk has no room, with b
 newer version made it. A file of a build from before says none of that, and the time on the file stands for when.
 
 **What is not in it is said.** Nothing on a restored device showed that anything was missing. Now it says "as it was at"
-and the day, that what came after is not in it, and what to do about it; and whoever restores is
-told when the device answers again, as the one restored, rather than that it has begun.
+and the day, that what came after is not in it, and that lines since then with friends are not lost but at the
+friends', which this device does not fetch; and whoever restores is told when the device answers again, as the one
+restored, rather than that it has begun.
 
 What a person gets back, as walked:
 
@@ -112233,12 +112234,27 @@ What a person gets back, as walked:
 |---|---|---|
 | another device of theirs is about | all of it, from that one | nothing |
 | the same, with the lost one turning up | all of it | an alarm at both and at friends that two write as one, 26 s |
-| no other device | what is in the file | lines since, both ways, and people added since: said at the restore |
+| no other device | what is in the file, and people added since, who ask to be let in | lines since, both ways: said at the restore |
 | one backup on two machines | what is in the file | an alarm at all three within 220 s |
 | a group made since, one friend in it | the group, from that friend | lines in older groups since the backup |
 
 **Rejected:** making it with the host standing still and only faster, which is as long as the disk is slow;
 and copying the state aside first, which takes the room twice.
+
+**A friend added after the backup asks to be known again.** The restored device knows nothing of them, so it opens no
+session with theirs, which hears nothing and cannot tell that from a device switched off. So a contact not heard for ten minutes
+is sent an ordinary contact request (sec 619) marked `knows`, sixteen contacts a round and each once an hour.
+A device that only slept passes it over. One that does not know them shows it as every stranger's ask, under the same
+limits, with "says they know you", and on choosing it: that nothing here shows it, and to compare keys.
+Nothing is taken or answered before they are let in; then the lines they wrote meanwhile come.
+
+- **Removed on purpose, they are not shown**, nor are they told: their device asks and hears nothing, as before.
+- **Turned away once, that kind of ask never shows again** from them; one they make themselves does.
+- **It carries the name they gave when they first asked**, and none where they gave none.
+- **Left:** a restored device at an address its friends never heard of is not reached by it, nor does a friend's
+  device with no address of its own send it, having no card. A build from before this one shows nothing.
+- *Rejected:* telling from an answer. A device answers strangers nothing, and one that said "I do not know you" would say
+  to anybody that it was restored, and to somebody removed that they were.
 
 **A removal takes every add of a contact** (`fzn_node_roster_write`). Let in on the restored device, and known
 already on the one that came back, a friend was in the roster twice, and `remove contact` took one: it said `ok`, and a
@@ -112263,14 +112279,30 @@ a contact.
 
 **Left:**
 
-- **Alone, a restored device does not ask its friends for what they wrote to it since.** They have it. Whoever has a
-  stolen backup and its passphrase would be given that too, so it is the holder's to say.
-- **Somebody added after the backup** is unknown to the device restored, while they count it a contact. Neither is told.
 - An add by another device, which the restored one has not heard of as it removes that person, still counts as a new one
   (sec 489), also where it was made before the backup was put back.
 - `was shown act N` is logged at every round while two machines run on one backup.
 
-**Tests:** `backup_file_test` (54), `hosts_view_test` (168), `pair_test`, `apply_test`, and the main road
-whole in `live_road_back`.
-Sabotage: `backup-*`, `restore-*`, `roster-removal-of-one-add-alone`, `roster-lost-add-*`,
+**Tests:** `backup_file_test` (54), `hosts_view_test` (169), `contact_request_test`, `rpc_test`,
+`contacts_view_test`, `pair_test`, `apply_test`, and the main road whole in `live_road_back`, where a friend is
+removed before the other device is back.
+Sabotage: `backup-*`, `restore-*`, `request-knows-*`, `roster-removal-of-one-add-alone`, `roster-lost-add-*`,
 `roster-added-again-removed`, `roster-anothers-add-removed`.
+
+### Whether a restored device asks friends for the lines since (sec 2192) {#restored-asks-friends}
+
+Status:  open
+Decides: restored-asks-friends
+
+The holder's. Somebody with one device restores a backup: what they and a friend wrote to each other since is on the
+friend's device still, and does not come back. Today it is not fetched, and the restore says so and why.
+
+- **Ask each friend for it**, by the restored device's own key alone. Everything between the two comes back. The price:
+  whoever has a stolen backup and its passphrase is given the lines written after it too, not only those in it.
+- **Leave it as it is.** A stolen backup gives what was in it and what is written from then on, and a person who
+  lost their device asks friends to send again.
+- **Ask, and have the friend let it**, a question on their side for each. The thief is stopped by a friend who checks;
+  the friend is asked something few can judge.
+
+The guess here is the first: somebody who lost their only device is far more common than a thief with both backup and
+passphrase, and that thief reads what comes next in any case.

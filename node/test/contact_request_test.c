@@ -357,6 +357,47 @@ static void many_free(void)
 }
 
 /* As `request_from`, from the user whose root is numbered `n`. */
+/* ONE THAT SAYS THE TWO ARE CONTACTS ALREADY, sec 2192: said on the wire and in the store, under the
+ * signature; and refused once, none of its kind is shown again, whatever its nonce and however long
+ * after, while an ask a person makes is. */
+static void test_one_that_says_it_knows(void)
+{
+	static fzn_contact_request_t r, back;
+	static fzn_contact_request_held_t held;
+	static uint8_t bytes[FZN_CONTACT_REQUEST_MAX];
+	uint8_t root[FZN_PUBKEY_LEN];
+	size_t len = 0;
+
+	request_from(&r, 0x77, 5000u);
+	r.knows = 1;
+	(void)fzn_contact_request_sign(&r, &SIGN);
+	memcpy(root, r.card.host.owner, sizeof(root));
+	CHECK(fzn_contact_request_encode(&r, bytes, sizeof(bytes), &len) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_decode(bytes, len, &back) == FZN_CONTACT_REQUEST_OK && back.knows == 1u,
+	      "that the asker says they are a contact already does not come across");
+	back.knows = 0;
+	CHECK(fzn_contact_request_verify(&back, &SIGN, &member, r.target, 2000u) == FZN_CONTACT_REQUEST_ERR_REFUSED,
+	      "that the asker says so is not under the signature");
+	CHECK(fzn_contact_request_keep(&STORE, &r, 2000u, NULL) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_get(&STORE, root, &held) == FZN_CONTACT_REQUEST_OK && held.request.knows == 1u,
+	      "a request kept forgets that its asker says so");
+	CHECK(fzn_contact_request_refuse(&STORE, root) == FZN_CONTACT_REQUEST_OK, "fixture: refused");
+	r.nonce[0] ^= 0xffu;
+	CHECK(fzn_contact_request_refused(&STORE, &r, 90000000u), "one of its kind, refused, is shown again under another nonce");
+	r.knows = 0;
+	CHECK(!fzn_contact_request_refused(&STORE, &r, 90000000u), "a person's own ask is taken for one refused before");
+	/* AND A PERSON'S ASK REFUSED SINCE does not bring the other kind back. */
+	r.expires_at = 90000100u;
+	(void)fzn_contact_request_sign(&r, &SIGN);
+	CHECK(fzn_contact_request_keep(&STORE, &r, 90000000u, NULL) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_refuse(&STORE, root) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_refused(&STORE, &r, 90000000u),
+	      "fixture: a person's ask refused");
+	r.knows = 1;
+	r.nonce[1] ^= 0xffu;
+	CHECK(fzn_contact_request_refused(&STORE, &r, 90000000u), "a refusal of a person's ask forgets the one of its kind");
+}
+
 static void request_numbered(fzn_contact_request_t *r, size_t n, uint64_t expires_at)
 {
 	uint8_t root[32], agree[FZN_PREKEY_LEN];
@@ -538,6 +579,7 @@ int main(void)
 	test_the_queue_of_strangers();
 	test_the_requests_asked();
 	test_a_refusal_is_remembered();
+	test_one_that_says_it_knows();
 	test_thousands();
 	if (failures) {
 		fprintf(stderr, "node contact_request_test: %d of %d checks failed\n", failures, checks);

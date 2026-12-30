@@ -13,8 +13,14 @@ A and B are two devices of one person, F a friend's. Everything the person does 
        and what is not in it, comes back once the device answers again as A, and has every
        line of before; a second restore over it is refused
     c  the friend and the restored device hear each other, with nothing added again
-    d  B comes back: what was written after the backup, and what the restored device wrote
-       alone, is on both, each line once
+    d  G, a friend added after the backup, whom the restored device cannot know: G's device, not
+       answered, says that they are contacts, and it stands at the restored one as an ask
+       marked so; no line of theirs is taken before they are let in, and those written meanwhile
+       come once they are
+    e  G removed on purpose while B is still away, and B comes back: what was written after the
+       backup, and what the restored device wrote alone, is on both, each line once, and G is a
+       contact on neither, though B gives back the add of G from before the loss
+    f  F removed too: the devices of both say that they are contacts, and no ask is shown
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script, scratch removed.
 Exit 0 on a pass, 1 on a failure.
@@ -36,7 +42,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 760.0
 PASS = "correct horse battery"
 BIG = 48 << 20 # each of FILES
 FILES = 4
@@ -56,13 +62,14 @@ def main(argv):
 	run.started = []
 	os.environ["FZN_TUNE_PULL_EVERY"] = "3"
 	os.environ["FZN_TUNE_CATCH_UP_S"] = "10"
-	base = free_slot(42100, 4, 100, 3)
-	port = {"a": str(base), "b": str(base + 1), "f": str(base + 2)}
+	os.environ["FZN_TUNE_KNOWN_UNHEARD_S"] = "5"
+	base = free_slot(42100, 4, 100, 4)
+	port = {"a": str(base), "b": str(base + 1), "f": str(base + 2), "g": str(base + 3)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
 		socks = {k: os.path.join(sock_dir, k) for k in port}
-		dirs = {k: os.path.join(scratch, k) for k in ("a", "b", "f", "new")}
+		dirs = {k: os.path.join(scratch, k) for k in ("a", "b", "f", "g", "new")}
 		started = {}
 		wrote = []
 
@@ -139,12 +146,12 @@ def main(argv):
 		try:
 			for d in dirs.values():
 				os.mkdir(d)
-			for who in ("a", "f"):
+			for who in ("a", "f", "g"):
 				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 			for who in port:
 				start(who, who, who + "1")
 				until("%s is not up" % who, lambda: said(who, "status").startswith("ok "), 30.0)
-			for who in ("a", "f"):
+			for who in ("a", "f", "g"):
 				address(who)
 			code = does("a", "add invite delegable").split()[1]
 			until("B's asking was not taken", lambda: said("b", "add join " + code).startswith("ok"), 30.0)
@@ -225,6 +232,15 @@ def main(argv):
 			      % (took, slowest[0]))
 
 			# b
+			with open(card, "w") as o:
+				o.write(does("a", "get card ann").split(" ", 1)[1])
+			does("g", "add contact ann %s as gina" % card)
+			late = said("g", "get identity").split()
+			until("A was not asked by G", lambda: late[1] in said("a", "list request"))
+			does("a", "grant request %s gina" % late[1])
+			until("G and A are no contacts", lambda: late[2] in said("a", "list contact") and said("g", "list asked") == "ok 0")
+			does("g", "add message ann out %s gina-before" % os.urandom(16).hex())
+			until("A has no line of G's", lambda: lines("a", "gina") == ["gina-before"])
 			line("a", "fred", "after-a")
 			line("f", "ann", "after-f")
 			for who, contact in (("a", "fred"), ("b", "fred"), ("f", "ann")):
@@ -264,11 +280,55 @@ def main(argv):
 			until("c: the restored device does not hear the friend", lambda: "alone-f" in lines("a", "fred"))
 			print("livecheck: c: it and the friend hear each other, with nothing added again")
 
-			# d
+			# d, before the device that knows G is back
+			if late[2] in said("a", "list contact"):
+				raise failed("d: fixture: the restored device knows G")
+			does("g", "add message ann out %s gina-unheard" % os.urandom(16).hex())
+			until("d: G, who counts it a contact, does not show at the restored device as asking",
+			      lambda: late[1] in said("a", "list request"), 120.0)
+			row = [r.split(",") for r in said("a", "list request").split()[2:] if r.startswith(late[1])][0]
+			if row[1] != "gina" or row[-1] != "knows":
+				raise failed("d: G's ask is not said to be of one who says they are a contact: %r" % row)
+			rc, words = person("a", "peer-request-list", given="")
+			if rc or "they say you are contacts already" not in words:
+				raise failed("d: `fuzznet peer-request-list` answered %d %r" % (rc, words[:300]))
+			if "gina-unheard" in said("a", "list message"):
+				raise failed("d: a line of one who only says they are a contact was taken")
+			does("a", "grant request %s gina" % late[1])
+			until("d: let in again, G's line does not come", lambda: "gina-unheard" in lines("a", "gina"), 120.0)
+			print("livecheck: d: a friend added after the backup asks to be known again")
+
+			# e, G REMOVED BEFORE B IS HEARD, which holds an add of G this device knows nothing of
+			does("a", "remove contact gina")
 			start("b", "b", "b2")
 			for who, contact in (("b", "fred"), ("a", "fred"), ("f", "ann")):
-				whole(who, contact, "d", 180.0)
-			print("livecheck: d: the other device back, every line is on all three, each once")
+				whole(who, contact, "e", 180.0)
+
+			def stands(who):
+				"""Whether G is a contact on WHO: listed, with no word after the key that it is none."""
+				return any(r.split(",")[1:] == [late[2]] for r in said(who, "list contact").split())
+
+			# B HOLDS THE ADD OF BEFORE THE LOSS from its start, so G stands there until A's removal of it comes.
+			until(lambda: "e: G, removed at the restored device, is a contact still: at it %s, at the other %s"
+			      % (stands("a"), stands("b")), lambda: not stands("a") and not stands("b"), 60.0)
+			if late[2] in said("a", "list contact"):
+				raise failed("e: G is listed at the restored device after the removal: %r" % said("a", "list contact")[:300])
+			print("livecheck: e: the other device back, every line is on all three, each once, and G stays removed")
+
+			# f
+			again = "a refused request from %s, sent again" % late[1][:16]
+			before = started["a"].log().count(again)
+			# WHILE THE TWO CATCH UP it says to try again.
+			until("f: fred is not removed", lambda: said("a", "remove contact fred").startswith("ok"))
+			until("f: F's device, whose person was removed, never said that they are a contact",
+			      lambda: "%s, who was removed here, says that they are a contact" % friend[1][:16] in started["a"].log(), 120.0)
+			until("f: G's device never said it again",
+			      lambda: started["a"].log().count(again) > before, 120.0)
+			for who in ("a", "b"):
+				got = said(who, "list request")
+				if friend[1] in got or late[1] in got:
+					raise failed("f: %s shows one who was removed as asking: %r" % (who, got[:300]))
+			print("livecheck: f: of those removed on purpose, whose devices say it too, nothing is shown")
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

@@ -1307,8 +1307,10 @@ void fzn_hosts_view::restored(uint64_t made, const QByteArray &over)
 
 	if (made)
 		words = tr("This device is as it was on %1. What was written, received or changed after that is not in the backup. "
-		           "Another device of yours gives back what it holds of that. With no other device it is gone from here: "
-		           "ask friends to send again what matters, and add again anybody you added since.")
+		           "Another device of yours gives back what it holds of that. With no other device, the lines between you and "
+		           "your friends since then are not shown here, because the backup was made before them. They are not lost: "
+		           "your friends still have them, and this device does not fetch them from there. Anybody you added since is "
+		           "not here either: they show up in Contacts as asking, once their devices have missed you for a while.")
 		                .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)made), QLocale::ShortFormat))
 		        + QStringLiteral("\n\n");
 	m_restore_beside->setText(

@@ -268,6 +268,7 @@ static inline situ_err_t fzn_contacts_local_request_row_build(
 		const uint8_t *where_,
 		uint32_t where__len,
 		uint8_t on_word,
+		uint8_t knows,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -341,6 +342,12 @@ static inline situ_err_t fzn_contacts_local_request_row_build(
 		return SITU_ERR_BOUNDS;
 	}
 	situ_out[situ_at] = (uint8_t)on_word;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)knows;
 	situ_at += 1u;
 
 	/* Constraints are the view's to state and this reuses them

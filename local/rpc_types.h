@@ -851,6 +851,9 @@ typedef struct fzn_rpc_pending_request_entry {
 	 * the asker's, no set of theirs vouching (fuzznet sec 2009); 0 from a node
 	 * from before, which did not say. */
 	uint8_t on_word;
+	/* 1 where the asker says that they are contacts already, as after a restore from a
+	 * backup made before (fuzznet sec 2192): their word, and nothing here shows it. */
+	uint8_t knows;
 } fzn_rpc_pending_request_entry_t;
 
 typedef struct fzn_rpc_peer_request_list_resp {

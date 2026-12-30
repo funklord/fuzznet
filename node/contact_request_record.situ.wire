@@ -244,7 +244,7 @@ struct fzn_contact_estate_row size=36..1712
   @0x0022   2..1678   u8         rest  big sized-by=len-32
 
 struct fzn_contact_request size=124..65659
-  @0x0000   1         u8         version  must_eq=1
+  @0x0000   1         u8         version  min=1 max=2
   @0x0001   1         u8         tag  must_eq=149
   @0x0002   32        u8         target  big
   @0x0022   2         u16        card_len  big

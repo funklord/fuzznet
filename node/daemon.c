@@ -20807,6 +20807,21 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		    hex);
 		return;
 	}
+	/* ONE THAT SAYS WE ARE CONTACTS ALREADY, sec 2192: so where this device came back from a backup
+	 * made before they were added, and shown as an ask like any other. NOT WHERE THIS PERSON
+	 * REMOVED THEM, whose hosts say it too, not having been told; nor over an ask a person made. */
+	if (r.knows) {
+		fzn_contact_request_held_t held;
+
+		if (fzn_node_admin_contact_removed(running_admin, r.card.host.owner)) {
+			say(FZN_ENTRY_DEBUG, "contact/request",
+			    "%.16s, who was removed here, says that they are a contact: not shown", hex);
+			return;
+		}
+		if (fzn_contact_request_get(node_apply.store, r.card.host.owner, &held) == FZN_CONTACT_REQUEST_OK
+		    && !held.request.knows && held.request.expires_at >= now)
+			return;
+	}
 	/* ONE HELD ALREADY, sent again: by its asker's rounds, and to this host's address and each
 	 * seed at once, so four came together and each said it waited (fuzzypickles,
 	 * 20261220T2023Z). Kept again, as it may be newer, and said once. */
@@ -20833,7 +20848,8 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		say(FZN_ENTRY_DEBUG, "contact/request", "a contact request from %.16s, held already, again", hex);
 		return;
 	}
-	say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, waiting", hex);
+	say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, waiting%s", hex,
+	    r.knows ? ": they say that they are a contact already" : "");
 	publish("request", hex);
 }
 
@@ -20889,6 +20905,122 @@ static int send_one_asked(void *ctx, const fzn_contact_asked_t *asked)
 			sa->sent++;
 	}
 	return 1;
+}
+
+/* THE CONTACTS THAT DO NOT ANSWER, sec 2192, each since when, and when it was last told that this
+ * user has it for a contact. */
+struct unheard_contact {
+	uint8_t contact[FZN_PUBKEY_LEN];
+	uint64_t heard_ms, told_ms;
+};
+
+static struct unheard_contact *unheard;
+static size_t n_unheard, unheard_cap, unheard_at;
+/* TEN MINUTES, so that a restart or a walk through a tunnel is none; then once an hour, sixteen of
+ * them a round, as each costs a box sealed. */
+#define UNHEARD_MS (FZN_TUNE("KNOWN_UNHEARD_S", 600u, UINT32_MAX / 1000u) * UINT64_C(1000))
+#define UNHEARD_AGAIN_MS (6u * UNHEARD_MS)
+#define UNHEARD_A_ROUND 16u
+
+static int heap_room(void **table, size_t *cap, size_t want, size_t size);
+
+/* `contact` is asked this round, or, with `heard`, answered. */
+static void unheard_note(const uint8_t contact[FZN_PUBKEY_LEN], int heard)
+{
+	size_t i;
+
+	for (i = 0; i < n_unheard && memcmp(unheard[i].contact, contact, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i == n_unheard) {
+		if (!heap_room((void **)&unheard, &unheard_cap, n_unheard + 1u, sizeof(*unheard)))
+			return;
+		memcpy(unheard[i].contact, contact, FZN_PUBKEY_LEN);
+		unheard[i].told_ms = 0;
+		n_unheard++;
+		heard = 1;
+	}
+	if (heard)
+		unheard[i].heard_ms = mono_ms();
+}
+
+/* TOLD THAT THIS USER HAS IT FOR A CONTACT, each of its hosts where it was last reached: a host that came back
+ * from a backup made before this user was added opens no session with this one, and could not
+ * know who asks. One that is only away gets nothing by it, one that knows this user passes it over,
+ * and so does one whose person removed this user. Nothing is said of it here either: an answer
+ * that never comes is all that somebody removed would learn. How many boxes were sent. */
+static size_t unheard_tell(struct unheard_contact *q, const fzn_contact_card_t *card, int *fd)
+{
+	static struct devices_room room;
+	static uint8_t bytes[FZN_CONTACT_REQUEST_MAX], box[FZN_UDP_DATAGRAM_MAX];
+	static fzn_contact_request_t r;
+	size_t n = 0, i, k, len = 0, box_len = 0, sent = 0;
+
+	if (devices_list(&room, &n) != FZN_CONTACT_DEVICE_OK)
+		return 0;
+	for (i = 0; i < ncontact_targets; i++) {
+		const struct contact_target *ct = &contact_targets[i];
+
+		if (memcmp(ct->contact, q->contact, FZN_PUBKEY_LEN) != 0)
+			continue;
+		for (k = 0; k < n && memcmp(fzn_contact_device_key(&room.at[k]), ct->pt.pairing.node, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k == n)
+			continue;
+		memset(&r, 0, sizeof(r));
+		r.card = *card;
+		r.knows = 1;
+		memcpy(r.target, ct->pt.pairing.node, FZN_PUBKEY_LEN);
+		r.expires_at = wall_clock() + FZND_REQUEST_LIFE_S;
+		if (!contact_rng_ops->fill(contact_rng_ops->ctx, r.nonce, sizeof(r.nonce))
+		    || fzn_contact_request_sign(&r, contact_id->sign) != FZN_CONTACT_REQUEST_OK
+		    || fzn_contact_request_encode(&r, bytes, sizeof(bytes), &len) != FZN_CONTACT_REQUEST_OK
+		    || fzn_box_seal(contact_id->agree, contact_id->hash, contact_aead_ops, contact_rng_ops,
+		                    room.at[k].record + FZN_PREKEY_OFF_PREKEY, bytes, len, box, sizeof(box), &box_len)
+		               != FZN_BOX_OK)
+			continue;
+		if (*fd < 0 && fzn_udp_bind(contact_family, NULL, 0, fd) != FZN_UDP_OK) {
+			*fd = -1;
+			return sent;
+		}
+		sent += send_box(*fd, &ct->pt.caller.node, room.at[k].record + FZN_PREKEY_OFF_PREKEY, box, box_len) != 0;
+	}
+	return sent;
+}
+
+static void tell_unheard(void)
+{
+	static int fd = -1;
+	static fzn_contact_card_t card;
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX];
+	static fzn_contact_asked_t asked;
+	const uint64_t now = mono_ms();
+	size_t i, told = 0, sent = 0, len = 0;
+
+	if (!contact_id || !running_admin || !node_apply.store || !contact_rng_ops)
+		return;
+	for (i = 0; i < n_unheard && told < UNHEARD_A_ROUND; i++) {
+		struct unheard_contact *q = &unheard[unheard_at++ % n_unheard];
+		int was;
+
+		if (now - q->heard_ms < UNHEARD_MS || (q->told_ms && now - q->told_ms < UNHEARD_AGAIN_MS)
+		    || !fzn_node_admin_contact_stands(running_admin, q->contact))
+			continue;
+		/* ONE STILL TO ANSWER THIS USER'S FIRST ASK is no contact on its side, and has that. */
+		was = fzn_contact_asked_get(node_apply.store, q->contact, &asked) == FZN_CONTACT_REQUEST_OK;
+		if (was && !asked.answered)
+			continue;
+		/* BY THE NAME IT WAS GIVEN THEN, where it was given one. */
+		if (!own_card(&card, was ? (const uint8_t *)asked.request.card.name : NULL, was ? asked.request.card.name_len : 0u,
+		              FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, card_bytes, &len))
+			return;
+		q->told_ms = now;
+		told++;
+		sent += unheard_tell(q, &card, &fd);
+	}
+	if (told)
+		say(FZN_ENTRY_DEBUG, "contact/request",
+		    "%zu contact(s) not heard for %llu s or more told that this user has them for contacts, in %zu datagram(s)", told,
+		    (unsigned long long)(UNHEARD_MS / 1000u), sent);
 }
 
 static void send_asked(void)
@@ -21043,10 +21175,11 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
  *   add contact NAME CARD|PATH [as SELF]
  *                                ask for contact by a card (`FZC1:...`),
  *                                naming this host SELF to the one asked
- *   list request                 `ok COUNT ROOT,NAME,RECEIVED,ADDRESS,WHOSE ...`,
+ *   list request                 `ok COUNT ROOT,NAME,RECEIVED,ADDRESS,WHOSE[,knows] ...`,
  *                                oldest first; WHOSE `theirs`, or `word` where
  *                                the card's host is not yet shown to be
- *                                ROOT's (sec 2009)
+ *                                ROOT's (sec 2009); `knows` where they say they
+ *                                are contacts already (sec 2192)
  *   list asked [FROM]            `ok COUNT ROOT,EXPIRES_AT ...`: the users
  *                                this one asked and who have not answered,
  *                                expired ones too (sec 1986)
@@ -21311,11 +21444,12 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 
 			hex_of(c->host.owner, FZN_PUBKEY_LEN, hex);
 			/* THE NAME OFFERED AS ONE WORD, escaped, sec 2017. */
-			k = (size_t)snprintf(reply + at_out, cap - at_out, " %s,%.*s,%llu,%.*s,%s", hex,
+			k = (size_t)snprintf(reply + at_out, cap - at_out, " %s,%.*s,%llu,%.*s,%s%s", hex,
 			                     word_len ? (int)word_len : 1, word_len ? word : "-",
 			                     (unsigned long long)requests_held[i].received_at,
 			                     where_len ? (int)where_len : 1, where_len ? where : "-",
-			                     request_on_word(c) ? "word" : "theirs");
+			                     request_on_word(c) ? "word" : "theirs",
+			                     requests_held[i].request.knows ? ",knows" : "");
 			if (at_out + k >= cap)
 				break;
 			at_out += k;
@@ -30880,6 +31014,7 @@ static void contact_talk_over(void *ctx)
 	if (round_pending)
 		round_pending--;
 	if (ct->ok) {
+		unheard_note(ct->contact, 1);
 		/* A CONTACT THAT ANSWERS has answered any request to it, sec 619. */
 		(void)fzn_contact_asked_answered(node_apply.store, ct->contact);
 		/* AND ONE DROPPED AS TAKEN OUT that answers is asked on, sec 2052. */
@@ -31070,6 +31205,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 			ct->n_hosts = ct->at = 0;
 			ct->ok = ct->by_relay = 0;
 			ct->now = now;
+			unheard_note(contact, 0);
 		}
 		ct = &contact_talks[k];
 		if (ct->n_hosts < FZND_CONTACT_HOSTS_TRIED) {
@@ -44423,7 +44559,7 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 			                                            requests_held[i].received_at,
 			                                            (const uint8_t *)c->name, (uint32_t)c->name_len,
 			                                            (const uint8_t *)where, (uint32_t)where_len,
-			                                            (uint8_t)request_on_word(c), &row_len)
+			                                            (uint8_t)request_on_word(c), requests_held[i].request.knows, &row_len)
 			               != SITU_OK
 			    || fzn_contacts_local_message_build_request_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS,
 			                                                    row, row_len, &k)
@@ -74799,6 +74935,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				case ROUND_REFERENCES:
 					file_refs_round(pulls, npulls, round_now);
 					send_asked();
+					tell_unheard();
 					/* Every contact at once, the round waiting. sec 636. */
 					deliver_start(round_now);
 					break;

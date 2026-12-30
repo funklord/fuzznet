@@ -6864,8 +6864,10 @@ static void say_restored_as_of(uint64_t made) {
 	char when[40];
 	if (!made || !localtime_r(&at, &t) || !strftime(when, sizeof when, "%Y-%m-%d %H:%M", &t)) return;
 	printf("it is as it was at %s: what was written, received or changed after that is not in it. Another device of "
-	       "yours gives back what it holds of that. With no other device it is gone from here: ask friends to send "
-	       "again what matters, and add again anybody you added since\n", when);
+	       "yours gives back what it holds of that. With no other device, the lines between you and your friends since "
+	       "then are not shown here, because the backup was made before them. They are not lost: your friends still "
+	       "have them, and this device does not fetch them from there. Anybody you added since is not here either; "
+	       "they show up as asking for contact once their devices have missed you for a while\n", when);
 }
 
 /* backup and restore, sec 1761's one sealed file: the passphrase from the
@@ -8827,6 +8829,7 @@ static int do_peer_request_list(void) {
 		print_timestamp(e->received_at);
 		/* NOT YET SHOWN TO BE THE ASKER'S DEVICE, sec 2009: said, as the GUI says it. */
 		if (e->on_word) printf(" (device not yet shown to be theirs)");
+		if (e->knows) printf(" (they say you are contacts already; nothing here shows it)");
 		printf("\n");
 	}
 	return 0;

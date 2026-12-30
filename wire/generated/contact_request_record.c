@@ -28,8 +28,13 @@ situ_err_t fzn_contact_request_record_fzn_contact_request_check(situ_view_t view
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
-	/* fzn_contact_request.version [must_eq = 1] */
-	if (fzn_contact_request_record_fzn_contact_request_version_get(view) != 1) {
+	/* fzn_contact_request.version [min = 1] */
+	if (fzn_contact_request_record_fzn_contact_request_version_get(view) < 1) {
+		*which = FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_request.version [max = 2] */
+	if (fzn_contact_request_record_fzn_contact_request_version_get(view) > 2) {
 		*which = FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_VERSION_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

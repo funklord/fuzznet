@@ -34,6 +34,7 @@
 #include "../persist/persist.h"
 
 #define FZN_CONTACT_REQUEST_VERSION 1u
+#define FZN_CONTACT_REQUEST_VERSION_KNOWS 2u /* `knows`, sec 2192 */
 #define FZN_CONTACT_REQUEST_NONCE_LEN 16u
 #define FZN_CONTACT_REQUEST_MAX                                                          \
 	(2u + FZN_PUBKEY_LEN + 2u + FZN_CONTACT_CARD_MAX + FZN_CONTACT_REQUEST_NONCE_LEN + 8u \
@@ -67,6 +68,8 @@ typedef struct fzn_contact_request {
 	uint8_t target[FZN_PUBKEY_LEN];
 	uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN];
 	uint64_t expires_at;
+	/* THE ASKER SAYS THEY ARE CONTACTS ALREADY, sec 2192: 1 or 0. Its word and no more. */
+	uint8_t knows;
 	uint8_t sig[FZN_SIG_LEN];
 } fzn_contact_request_t;
 
@@ -132,7 +135,9 @@ fzn_contact_request_err_t fzn_contact_request_drop(const fzn_persist_ops_t *stor
  * sends a request again each round until it is answered or expires --
  * does not put the same request before this user again. ABSENT when none
  * is held. A new request from the same root, another nonce, is a new ask
- * and is shown. */
+ * and is shown. BUT ONE THAT SAYS THE TWO ARE CONTACTS ALREADY (sec 2192) is
+ * asked by the asker's hosts and not by a person, again and again: refused
+ * once, none of that kind is shown from that root again. */
 fzn_contact_request_err_t fzn_contact_request_refuse(const fzn_persist_ops_t *store,
                                                      const uint8_t root[FZN_PUBKEY_LEN]);
 

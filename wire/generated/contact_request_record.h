@@ -52,7 +52,7 @@ static inline situ_err_t fzn_contact_request_record_fzn_contact_request_view(con
 }
 
 #define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_VERSION_VALUE_MIN 1u
-#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_VERSION_VALUE_MAX 1u
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_VERSION_VALUE_MAX 2u
 
 /** fzn_contact_request.version : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed

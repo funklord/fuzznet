@@ -114,11 +114,11 @@ def main(argv):
 			return row[0][4] if row and len(row[0]) > 4 else None
 
 		def whose_binary(who, root):
-			"""The same in binary (CONTACTS requests, sec 1169): the row's last byte, ON_WORD,
+			"""The same in binary (CONTACTS requests, sec 1169): the row's last byte but one, ON_WORD,
 			as `theirs` or `word`; None where no row is ROOT's."""
 			rows = [m for m in binary(socks[who], bytes([0x0B, 0x85])) if m[:2] == bytes([0x0B, 0x86])]
 			row = [m for m in rows if m[2:34].hex() == root]
-			return None if not row else "word" if row[0][-1] == 1 else "theirs" if row[0][-1] == 0 else repr(row[0])
+			return None if not row else "word" if row[0][-2] == 1 else "theirs" if row[0][-2] == 0 else repr(row[0])
 
 		def card_of(who, name, path):
 			with open(path, "w") as f:

@@ -205,6 +205,18 @@ situ_err_t fzn_contacts_local_request_row_check(situ_view_t view, uint32_t *whic
 		*which = FZN_CONTACTS_LOCAL_REQUEST_ROW_ON_WORD_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
+	/* request_row.knows: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_contacts_local_request_row_knows_offset(view), 1u)) {
+		*which = FZN_CONTACTS_LOCAL_REQUEST_ROW_KNOWS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* request_row.knows [max = 1] */
+	if (fzn_contacts_local_request_row_knows_get(view) > 1) {
+		*which = FZN_CONTACTS_LOCAL_REQUEST_ROW_KNOWS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
 	return SITU_OK;
 }
 

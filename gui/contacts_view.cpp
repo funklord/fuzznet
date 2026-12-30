@@ -692,12 +692,16 @@ QString fzn_contacts_view::request_detail(int row) const
 	const QString from = cell ? cell->data(Qt::UserRole).toString() : QString();
 	const QString said = tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(from),
 	                                                    groups.join(QLatin1Char(' ')));
+	QStringList all(said);
+	/* THEY SAY YOU ARE CONTACTS ALREADY, sec 2192: how that can be, and that it is no proof. */
+	if (cell && cell->data(Qt::UserRole + 2).toInt())
+		all << tr("They say that you are contacts already. That can be so where this device came back from a backup "
+		          "made before you added them. Nothing here shows it: compare their key with them before you approve.");
 	/* ON ITS CARD'S WORD, sec 2009: what approving it would and would not do. */
 	if (cell && cell->data(Qt::UserRole + 1).toInt())
-		return said + QLatin1Char(' ')
-		       + tr("The device that asked is not yet shown to be theirs: approving lets the person in, "
-		            "and the device is used only once their other devices vouch for it.");
-	return said;
+		all << tr("The device that asked is not yet shown to be theirs: approving lets the person in, "
+		          "and the device is used only once their other devices vouch for it.");
+	return all.join(QLatin1Char(' '));
 }
 
 QStringList fzn_contacts_view::card_addresses() const
@@ -921,9 +925,14 @@ bool fzn_contacts_view::refresh()
 		 * the request, the address kept apart for what is said on choosing it. */
 		{
 			const QString from = QString::fromUtf8(r->address, (int)r->address_len);
-			auto *cell = new QTableWidgetItem(!r->on_word      ? from
-			                                  : from.isEmpty() ? tr("Not yet shown to be theirs")
-			                                                   : tr("%1 -- not yet shown to be theirs").arg(from));
+			const QString whose = !r->on_word      ? from
+			                      : from.isEmpty() ? tr("Not yet shown to be theirs")
+			                                       : tr("%1 -- not yet shown to be theirs").arg(from);
+			/* THEY SAY YOU ARE CONTACTS ALREADY, sec 2192: their word, and said as that. */
+			auto *cell = new QTableWidgetItem(!r->knows         ? whose
+			                                  : whose.isEmpty() ? tr("Says they know you")
+			                                                    : tr("%1 -- says they know you").arg(whose));
+			cell->setData(Qt::UserRole + 2, r->knows ? 1 : 0);
 			cell->setData(Qt::UserRole, from);
 			cell->setData(Qt::UserRole + 1, r->on_word ? 1 : 0);
 			if (r->on_word)
@@ -1188,6 +1197,8 @@ QStringList fzn_contacts_view::requests() const
 		/* AND WHERE IT IS ON ITS CARD'S WORD, sec 2009, as the row says it. */
 		if (m_requests->item(i, 2) && m_requests->item(i, 2)->data(Qt::UserRole + 1).toInt())
 			row += QLatin1String(" (") + tr("not yet shown to be theirs") + QLatin1Char(')');
+		if (m_requests->item(i, 2) && m_requests->item(i, 2)->data(Qt::UserRole + 2).toInt())
+			row += QLatin1String(" (") + tr("says they know you") + QLatin1Char(')');
 		out << row;
 	}
 	return out;
