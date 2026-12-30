@@ -1580,6 +1580,27 @@ static void test_the_hostup_holds(void)
 		              && fzn_node_hostup_switched(&n, target, 0) == clock_ms
 		              && fzn_node_hostup_switched(&n, target, 1) == clock_ms - 2000u,
 		      "a second off did not replace the first, or touched the on");
+
+		/* AN ON IS WAITED ON until the target says it was served, an off came or its hour is
+		 * past, sec 2213; the target says it once, and by the request's stamp. */
+		clock_ms += 1000u;
+		CHECK(!fzn_node_hostup_on_wanted(&n, target, clock_ms, 3600000u), "an on with an off after it still wakes");
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "set hostup backup03 on") && replied("ok")
+		              && fzn_node_hostup_on_wanted(&n, target, clock_ms, 3600000u)
+		              && fzn_node_hostup_on_wanted(&n, target, clock_ms + 3599999u, 3600000u),
+		      "an on nobody served does not wake");
+		CHECK(!fzn_node_hostup_on_wanted(&n, target, clock_ms + 3600000u, 3600000u),
+		      "an on wakes its target for ever");
+		{
+			fzn_node_hostup_t at_target = n;
+
+			at_target.self = target;
+			clock_ms -= 500u;
+			CHECK(fzn_node_hostup_serve(&at_target) && !fzn_node_hostup_serve(&at_target),
+			      "the target did not say once that it was turned on");
+			clock_ms += 500u;
+			CHECK(!fzn_node_hostup_on_wanted(&n, target, clock_ms, 3600000u), "an on that was served wakes again");
+		}
 	}
 
 	/* SELF, a start ahead, and a period. */
@@ -1959,7 +1980,7 @@ static void test_the_alarms(void)
 	{
 		fzn_retain_rule_t d[16];
 
-		CHECK(fzn_node_records_defaults(d, 16u) == 11u && d[1].data == FZN_RETAIN_RECORDS
+		CHECK(fzn_node_records_defaults(d, 16u) == 12u && d[1].data == FZN_RETAIN_RECORDS
 		              && d[2].data == FZN_RETAIN_RECORDS && d[3].data == FZN_RETAIN_RECORDS,
 		      "holds and alarms are not each host's newest alone by default");
 	}

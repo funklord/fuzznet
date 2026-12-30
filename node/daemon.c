@@ -7147,6 +7147,7 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 			      { "list/hostoff/", "hostup" },
 			      { "list/hoston/", "hostup" },
 			      { "list/hostwoke/", "hostup" },
+			      { "list/hostserved/", "hostup" },
 			      { "list/named/", "named" },
 			      { "list/task/", "task" },
 			      { "list/taskword/", "task" },
@@ -13512,6 +13513,8 @@ static uint64_t here_since_ms(void)
 
 /* ---- holds: waking a host, and switching this one off, sec 1815 ---------- */
 
+static uint64_t later_round_ms; /* when another device last answered a round, `boot_ms` */
+
 /* A TARGET NAMED as its `host/name` says: this host, or a sibling. */
 static int hostup_named(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_PUBKEY_LEN])
 {
@@ -13986,6 +13989,51 @@ static int wake_said_by_another(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN]);
 /* EVERY HELD TARGET SILENT TOO LONG is sent a wake as its own `host/wake` says, by the machine
  * whose turn it is (sec 2213), and by the next while it stays silent. */
 
+/* WHETHER `target`, TURNED ON, IS STILL TO BE WOKEN (sec 1827): not where it, or another program of
+ * its machine, was heard after. This host's own hearing is not all there is: one that was off or
+ * asleep since would wake a machine again that came, and that its person switched off by hand. So a
+ * request from before this host was here is left until another has answered a round, and with it
+ * the target's own word that it was served (sec 2213). */
+static int on_wanted(const uint8_t target[FZN_PUBKEY_LEN], uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t count, uint64_t now)
+{
+	const uint64_t on_at = fzn_node_hostup_switched(&node_hostup, target, 1), here = here_since_ms();
+	size_t k;
+
+	if (!fzn_node_hostup_on_wanted(&node_hostup, target, now, FZN_TUNE("ON_WAKES_MS", FZN_NODE_HOSTUP_ON_WAKES_MS, 86400000u)))
+		return 0;
+	if (on_at < here && (!later_round_ms || now < here || boot_ms() - later_round_ms > now - here))
+		return 0;
+	for (k = 0; k < count; k++)
+		if ((memcmp(hosts[k], target, FZN_PUBKEY_LEN) == 0 || same_machine(hosts[k], target)) && peer_heard_ms(hosts[k]) >= on_at)
+			return 0;
+	return 1;
+}
+
+static void silence_anew(struct hostup_woken *w)
+{
+	w->silent_ms = w->first_ms = w->placed_ms = 0;
+	w->no_way = 0;
+}
+
+/* A SILENCE THAT IS OVER, sec 2213: the target heard since, no longer needed, or this host away in
+ * between. The next has its own turns and its own quarter of an hour: one that slept after a wake
+ * said at the next night's hold, the target still starting, that it never answered. */
+static void silences_over(const struct held_targets *held)
+{
+	const uint64_t here = here_since_ms();
+	size_t i, k;
+
+	for (i = 0; i < n_hostup_sent; i++) {
+		struct hostup_woken *const w = &hostup_sent[i];
+
+		for (k = 0; k < held->n && memcmp(held->ids[k], w->id, FZN_NODE_HOSTUP_ID_LEN) != 0; k++)
+			;
+		if (k < held->n && (!w->silent_ms || w->silent_ms >= here))
+			continue;
+		silence_anew(w);
+	}
+}
+
 static void hostup_wake(uint64_t now)
 {
 	static struct key_room room;
@@ -14003,12 +14051,10 @@ static void hostup_wake(uint64_t now)
 	/* TURNED ON (sec 1827): woken as if held, until heard after the request --
 	 * once served, never again, so a machine its person then switches off
 	 * is not woken back up -- and not where an off came after it. */
-	for (i = 0; i < count; i++) {
-		const uint64_t on_at = fzn_node_hostup_switched(&node_hostup, hosts[i], 1);
-
-		if (on_at && on_at > fzn_node_hostup_switched(&node_hostup, hosts[i], 0) && peer_heard_ms(hosts[i]) < on_at)
+	for (i = 0; i < count; i++)
+		if (on_wanted(hosts[i], hosts, count, now))
 			held_add(&held, hosts[i], FZN_NODE_HOSTUP_ON_LIST, sizeof(FZN_NODE_HOSTUP_ON_LIST) - 1u);
-	}
+	silences_over(&held);
 	if (!held.n)
 		return;
 	/* ONE PROGRAM OF THIS MACHINE SENDS THEM (sec 1947), not each. */
@@ -14048,10 +14094,12 @@ static void hostup_wake(uint64_t now)
 			continue;
 		/* HEARD: its next silence starts its turns and its alarm's clock afresh. */
 		if (!fzn_node_wake_due(now, heard_us / 1000u, 0, FZN_TUNE("WAKE_SILENT_MS", FZN_NODE_WAKE_SILENT_MS, 3600000u))) {
-			w->silent_ms = w->first_ms = w->placed_ms = 0;
-			w->no_way = 0;
+			silence_anew(w);
 			continue;
 		}
+		/* HEARD SINCE, and silent again: a silence of its own. */
+		if (w->silent_ms && heard_us / 1000u > w->silent_ms)
+			silence_anew(w);
 		if (!w->silent_ms)
 			w->silent_ms = now;
 		way = fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of], (const uint8_t *)FZN_WAKE_KEY,
@@ -14561,6 +14609,8 @@ static void hostup_pass(void)
 	hostup_due = 0;
 	last = now;
 	hostup_wake(now);
+	if (fzn_node_hostup_serve(&node_hostup))
+		say(FZN_ENTRY_INFO, "node/hostup", "this host was turned on, and says so: none wakes it for that any more");
 	hostup_idle(now);
 }
 
@@ -19088,7 +19138,6 @@ static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN])
 #define FZND_LATER_SLEPT_MS 30000u
 
 static int group_seal_due;
-static uint64_t later_round_ms; /* when another device last answered a round, `boot_ms` */
 
 static int later_taken_out(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
 {

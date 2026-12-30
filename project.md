@@ -112514,6 +112514,15 @@ woken by two of four.
 - **That it was woken and does not answer is said by who woke it**, and not by the nearest of all (sec 2166),
   which may never have looked.
 
+- **Turned on is once** (sec 1827). Whether the target had come was each host's own hearing, so one that was off
+  or asleep meanwhile woke it again, each minute, hours after its person had switched it off by hand. The target
+  says that it was served, in a list of its own (`hostserved`, a record new to the estate, that a build from before
+  passes on and does not read); a host back from an absence leaves a request older than its return until it has had
+  an answer from another; and an `on` nobody has served is waited on for an hour, no longer.
+- **A silence ends** when the target was heard since, when nothing needs it any more, and when this host was away
+  itself. The next one has its own quarter of an hour before it is said that the target does not answer: a host
+  that slept after its wake said so at the next night's hold, of a machine still starting.
+
 *Rejected:* one elected for the estate -- it may be on another network than the target; a hail through every host
 for who is beside it -- a broadcast to learn where to send one.
 
@@ -112529,9 +112538,11 @@ would listen to every photograph again.
 **Tests:** `tool/live_sound_once.py`, four hosts: each file once, by its first; the next where that one is gone;
 one host's own at once; one taken out done again. `node_catalog_test`.
 `tool/live_wake_once.py`, five machines: one wakes, the next where that one is gone, none where the target is up and
-seldom heard. `responsible_test`, the turns. Sabotage: `media-heard-by-each-holder`,
+seldom heard. `tool/live_wake_again.py`: one away while the target was up, an `on` nobody serves, a hold after a hold.
+`responsible_test`, the turns; `records_test`, an `on` served and past its hour. Sabotage: `media-heard-by-each-holder`,
 `media-next-never-hears`, `media-printed-by-this-host-alone`, `catalog-measured-by-one-out-stands`, `wake-by-every-machine`,
-`wake-next-has-no-turn`, `wake-one-not-asked`, `responsible-turn-once`.
+`wake-next-has-no-turn`, `wake-one-not-asked`, `responsible-turn-once`, `on-served-not-said`, `on-wakes-for-ever`,
+`on-before-a-round`, `silence-outlives-its-hold`.
 
 **Left:** the order knows nothing of a battery or a slow processor: a phone gets its share. What a holder took up
 of a file with its copy, from a device since taken out, is that holder's word and stands.

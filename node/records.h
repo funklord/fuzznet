@@ -188,6 +188,7 @@ int fzn_node_records_rule_reaches(const fzn_node_records_t *nr, const struct fzn
 #define FZN_NODE_RECORDS_DEFAULT_HOSTOFF "prune records text=list/hostoff/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_HOSTON "prune records text=list/hoston/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_HOSTWOKE "prune records text=list/hostwoke/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_HOSTSERVED "prune records text=list/hostserved/ count 1"
 /* AND FOR A TASK, where its hosts stand with it and what is so of each (sec 2212). */
 #define FZN_NODE_RECORDS_DEFAULT_TASK "prune records text=list/task/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_TASK_WORD "prune records text=list/taskword/ count 1"

@@ -38,7 +38,8 @@
  * stays on, its idle time not switching it off, until it is turned off;
  * then hostup's holds and idle time rule it again. Each is a request in its
  * list, keyed `TARGET.HOLDER`, valued when it was made in ms:
- *   `hoston`  wake it if it is off, once -- served when it is heard after;
+ *   `hoston`  wake it if it is off, once -- served when it is heard after, or
+ *             says so itself in `hostserved` (sec 2213);
  *             and keep it on, if made since it last stopped
  *   `hostoff` it is on no more: off now if nothing holds it, else when the
  *             holds and idle time say -- never a hold of its own, and never
@@ -52,6 +53,11 @@
  * whose hold was let go before it could read it still knows it was woken,
  * not switched on by a person (raidcfgd, inbox 20261214T0404Z). */
 #define FZN_NODE_HOSTUP_WOKE_LIST "hostwoke"
+/* TURNED ON, AND WAS: the target's own word, valued with when the `on` it
+ * served was made, so that a host which was away meanwhile does not wake it again. */
+#define FZN_NODE_HOSTUP_SERVED_LIST "hostserved"
+/* AN `on` IS WAITED ON this long and no longer, sec 2213. */
+#define FZN_NODE_HOSTUP_ON_WAKES_MS 3600000u
 /* A HOST IN A HOLD'S KEY: the first bytes of its key, as sixteen hex digits. */
 #define FZN_NODE_HOSTUP_ID_LEN 8u
 /* A TAG, a-z 0-9 `_` `-`: what the hold is for -- backup, maintenance. */
@@ -139,6 +145,13 @@ uint64_t fzn_node_hostup_switched(const fzn_node_hostup_t *n, const uint8_t targ
 /* A WAKE SENT to `target`, filed now; and the newest filed for it, ms, 0 none. */
 fzn_node_hostup_err_t fzn_node_hostup_woke(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
 uint64_t fzn_node_hostup_woken(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN]);
+
+/* THE NEWEST `on` FOR THIS HOST said to be served, by this host: once an `on`. 1 where that is
+ * filed now, 0 where there is nothing to say or it could not be; and whether the newest for `target`
+ * still wants a wake at `now`: made after any `off`, not served, not past its hour. */
+int fzn_node_hostup_serve(const fzn_node_hostup_t *n);
+int fzn_node_hostup_on_wanted(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], uint64_t now,
+                              uint64_t wakes_ms);
 
 /* A TARGET IS SILENT when not heard from for this long: past a few rounds, so
  * a host up and answering is not woken for one round's delay. */

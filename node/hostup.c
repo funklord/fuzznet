@@ -602,20 +602,29 @@ static size_t switch_member(const uint8_t target[FZN_NODE_HOSTUP_ID_LEN],
 	return n + id_hex(holder, out + n);
 }
 
-/* A REQUEST, ON OR OFF, as this holder's record made now. */
-static fzn_node_hostup_err_t switch_request(const fzn_node_hostup_t *n, const char *list,
-                                          const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+/* `at` FILED in `list` for `target`, as this holder's record. */
+static fzn_node_hostup_err_t switch_file(const fzn_node_hostup_t *n, const char *list,
+                                       const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], uint64_t at)
 {
 	char member[2u * ID_HEX + 2u], value[24];
 	int len;
 
-	if (!n || !n->records || !n->self || !target || !n->records->now_ms)
+	if (!n || !n->records || !n->self || !target)
 		return FZN_NODE_HOSTUP_MALFORMED;
-	len = snprintf(value, sizeof(value), "%llu", (unsigned long long)n->records->now_ms());
+	len = snprintf(value, sizeof(value), "%llu", (unsigned long long)at);
 	if (len <= 0 || (size_t)len >= sizeof(value))
 		return FZN_NODE_HOSTUP_MALFORMED;
 	return change_in(n, list, member, switch_member(target, n->self, member), 1, (const uint8_t *)value,
 	                 (size_t)len);
+}
+
+/* A REQUEST, ON OR OFF, made now. */
+static fzn_node_hostup_err_t switch_request(const fzn_node_hostup_t *n, const char *list,
+                                          const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
+{
+	if (!n || !n->records || !n->records->now_ms)
+		return FZN_NODE_HOSTUP_MALFORMED;
+	return switch_file(n, list, target, n->records->now_ms());
 }
 
 fzn_node_hostup_err_t fzn_node_hostup_on(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
@@ -655,6 +664,24 @@ fzn_node_hostup_err_t fzn_node_hostup_woke(const fzn_node_hostup_t *n, const uin
 uint64_t fzn_node_hostup_woken(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN])
 {
 	return newest_in(n, FZN_NODE_HOSTUP_WOKE_LIST, target);
+}
+
+int fzn_node_hostup_serve(const fzn_node_hostup_t *n)
+{
+	const uint64_t on_at = n && n->self ? fzn_node_hostup_switched(n, n->self, 1) : 0u;
+
+	/* BY THE REQUEST'S OWN STAMP: this host's clock may be behind its writer's. */
+	return on_at && on_at > newest_in(n, FZN_NODE_HOSTUP_SERVED_LIST, n->self)
+	       && switch_file(n, FZN_NODE_HOSTUP_SERVED_LIST, n->self, on_at) == FZN_NODE_HOSTUP_OK;
+}
+
+int fzn_node_hostup_on_wanted(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], uint64_t now,
+                              uint64_t wakes_ms)
+{
+	const uint64_t on_at = fzn_node_hostup_switched(n, target, 1);
+
+	return on_at && on_at > fzn_node_hostup_switched(n, target, 0) && (now < on_at || now - on_at < wakes_ms)
+	       && on_at > newest_in(n, FZN_NODE_HOSTUP_SERVED_LIST, target);
 }
 
 uint64_t fzn_node_hostup_switched(const fzn_node_hostup_t *n, const uint8_t target[FZN_NODE_HOSTUP_ID_LEN], int on)

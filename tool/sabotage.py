@@ -32658,8 +32658,8 @@ SABOTAGES = [
 	(
 		"wake-alarm-outlives-the-answer",
 		"node/daemon.c",
-		"\t\t\tw->silent_ms = w->first_ms = w->placed_ms = 0;\n",
-		"\t\t\tw->silent_ms = w->placed_ms = 0;\n",
+		"\tw->silent_ms = w->first_ms = w->placed_ms = 0;\n",
+		"\tw->silent_ms = w->placed_ms = 0;\n",
 		"a machine that answered stays alarmed as unwakeable while it is held; live_hostup only -- sec 1817",
 	),
 	(
@@ -33102,6 +33102,34 @@ SABOTAGES = [
 		"waited_ms / step_ms % n == place",
 		"waited_ms / step_ms == place",
 		"after the last had its turn at a thing nobody ever does it again; responsible_test -- sec 2213",
+	),
+	(
+		"on-served-not-said",
+		"node/hostup.c",
+		"\treturn on_at && on_at > newest_in(n, FZN_NODE_HOSTUP_SERVED_LIST, n->self)\n",
+		"\treturn 0 && on_at > newest_in(n, FZN_NODE_HOSTUP_SERVED_LIST, n->self)\n",
+		"a host that was away wakes again a machine that was turned on, came and was switched off by hand; records_test, live_wake_again a -- sec 2213",
+	),
+	(
+		"on-wakes-for-ever",
+		"node/hostup.c",
+		" && (now < on_at || now - on_at < wakes_ms)\n",
+		"\n",
+		"a machine turned on that nobody can wake is woken each minute for good; records_test, live_wake_again b -- sec 2213",
+	),
+	(
+		"on-before-a-round",
+		"node/daemon.c",
+		"\tif (on_at < here && (!later_round_ms || now < here || boot_ms() - later_round_ms > now - here))\n\t\treturn 0;\n",
+		"",
+		"a host back wakes one turned on while it was away before it has asked whether it came; live_wake_again a -- sec 2213",
+	),
+	(
+		"silence-outlives-its-hold",
+		"node/daemon.c",
+		"\t\tif (k < held->n && (!w->silent_ms || w->silent_ms >= here))\n",
+		"\t\tif (1)\n",
+		"a machine needed anew is said at once never to have answered; live_wake_again c -- sec 2213",
 	),
 	(
 		"alarm-of-a-host-gone-stands",
