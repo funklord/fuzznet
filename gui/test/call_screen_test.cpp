@@ -297,11 +297,15 @@ static int strip(const QString &which)
 	ada->resize(700, 400);
 	ada->show();
 	ada->refresh();
+	/* A FIXTURE'S WAIT, as long as the manager's own above: on a loaded machine
+	 * the keyboard asked for before the manager was ready is asked for again. */
 	const auto bar_there = [&]() {
 		const QImage all = QGuiApplication::primaryScreen()->grabWindow(0).toImage();
+		if (!ada->isActiveWindow())
+			ada->activateWindow();
 		return ada->isActiveWindow() && qGray(all.pixel(ada->geometry().center())) > 40;
 	};
-	CHECK(wait(20000, bar_there), "fixture: the bar is not on the screen");
+	CHECK(wait(60000, bar_there), "fixture: the bar is not on the screen");
 	other.start(QCoreApplication::applicationFilePath(), { "--front" });
 	CHECK(other.waitForStarted(5000) && ada->show_screen(fzn_screen_feed::choices()[0]), "fixture: a screen shown");
 
