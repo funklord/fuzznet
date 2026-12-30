@@ -44,6 +44,9 @@ static int toy(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, size_
 }
 #endif
 static size_t reply_cap = 600u;
+/* THE FILE WRITTEN TO ROTATED after this many pages more, where not 0. */
+static unsigned rotate_after;
+static int segment(const char *name, const char *program, uint64_t first, size_t n);
 static int answer_garbage;
 
 static int host(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -74,6 +77,14 @@ static int host(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	}
 	*reply_len = fzn_gather_answer(top, request, request_len, reply,
 	                               cap < reply_cap ? cap : reply_cap);
+	if (rotate_after && --rotate_after == 0u) {
+		char from[300], to[300];
+
+		(void)snprintf(from, sizeof(from), "%s/netcfgd.log", top);
+		(void)snprintf(to, sizeof(to), "%s/netcfgd.14500000.3.log", top);
+		if (rename(from, to) != 0 || !segment("netcfgd.log", "netcfgd", 15u, 5u))
+			return 0;
+	}
 	return *reply_len > 0u;
 }
 
@@ -297,6 +308,20 @@ int main(void)
 	CHECK(fzn_gather_fetch(host, NULL, &q, 64u, note, NULL, &lines) == FZN_GATHER_OK
 	              && n_seen == 1u && seen[0] == 12u,
 	      "a match on an instance field finds that entry");
+
+	/* THE FILE ROTATED BETWEEN TWO PAGES, sec 2209, the first ending in the middle of it. */
+	{
+		char from[300], to[300];
+
+		n_seen = 0;
+		q = query(10u * 1000000u, UINT64_MAX, "");
+		rotate_after = 1u;
+		CHECK(fzn_gather_fetch(host, NULL, &q, 64u, note, NULL, &lines) == FZN_GATHER_OK && !rotate_after && consecutive(10u, 10u),
+		      "a log rotated between two pages lost the rest of what it was, or the start of the next");
+		(void)snprintf(from, sizeof(from), "%s/netcfgd.14500000.3.log", top);
+		(void)snprintf(to, sizeof(to), "%s/netcfgd.log", top);
+		CHECK(rename(from, to) == 0, "fixture: as before");
+	}
 
 	/* WHAT IS NOT A QUERY falls through; what is a broken one is refused. */
 	{

@@ -295,6 +295,10 @@ static char *reader_line(struct reader *r, size_t *len)
 	}
 }
 
+/* A cursor in the file that follows the segment whose key the rest is; a key is a time in
+ * microseconds, and has not this bit. */
+#define FOLLOWS ((uint64_t)1u << 63)
+
 /* ---- the answer ---------------------------------------------------------- */
 
 size_t fzn_gather_answer(const char *dir, const uint8_t *request, size_t request_len,
@@ -306,7 +310,8 @@ size_t fzn_gather_answer(const char *dir, const uint8_t *request, size_t request
 	fzn_gather_query_t q;
 	struct dirent *e;
 	size_t n = 0, i, used = FZN_GATHER_LINES_HEAD;
-	uint64_t key = UINT64_MAX, off = 0;
+	uint64_t key = UINT64_MAX, off = 0, begin, closed = 0;
+	int follows;
 	unsigned count = 0;
 	int done = 1;
 	DIR *d;
@@ -332,6 +337,11 @@ size_t fzn_gather_answer(const char *dir, const uint8_t *request, size_t request
 	}
 	(void)closedir(d);
 	qsort(segs, n, sizeof(segs[0]), by_key);
+	/* THE FILE THAT FOLLOWS a closed one, sec 2209, as a page that ended in the file being
+	 * written says it: rotated since, it is a segment with a key of its own, and the rest of
+	 * it, and the start of the one after, were never read. */
+	follows = q.cursor_key != UINT64_MAX && (q.cursor_key & FOLLOWS) != 0u;
+	begin = follows ? (q.cursor_key & ~FOLLOWS) + 1u : q.cursor_key;
 	for (i = 0; i < n && done; i++) {
 		char *line;
 		size_t len;
@@ -341,12 +351,15 @@ size_t fzn_gather_answer(const char *dir, const uint8_t *request, size_t request
 		 * is whole. */
 		if (i > 0u && segs[i].key == segs[i - 1u].key)
 			continue;
-		if (segs[i].key < q.cursor_key)
+		if (segs[i].key != UINT64_MAX)
+			closed = segs[i].key;
+		if (segs[i].key < begin)
 			continue;
 		/* CLOSED BEFORE THE WINDOW: nothing in it can be in it. */
 		if (segs[i].key != UINT64_MAX && segs[i].key < q.since_us)
 			continue;
-		start = segs[i].key == q.cursor_key ? q.cursor_off : 0u;
+		start = follows || segs[i].key == q.cursor_key ? q.cursor_off : 0u;
+		follows = 0;
 		(void)snprintf(path, sizeof(path), "%s/%.255s", dir, segs[i].name);
 		if (!reader_open(&r, path, segs[i].packed))
 			continue;
@@ -365,7 +378,7 @@ size_t fzn_gather_answer(const char *dir, const uint8_t *request, size_t request
 			if (len > 0xffffu || reply_cap - FZN_GATHER_LINES_HEAD < 2u + len)
 				continue;
 			if (reply_cap - used < 2u + len) {
-				key = segs[i].key;
+				key = segs[i].key == UINT64_MAX ? closed | FOLLOWS : segs[i].key;
 				off = here;
 				done = 0;
 				break;
@@ -375,7 +388,7 @@ size_t fzn_gather_answer(const char *dir, const uint8_t *request, size_t request
 			used += 2u + len;
 			count++;
 			if (count == 0xffffu) {
-				key = segs[i].key;
+				key = segs[i].key == UINT64_MAX ? closed | FOLLOWS : segs[i].key;
 				off = at;
 				done = 0;
 				break;

@@ -47630,6 +47630,13 @@ SABOTAGES = [
 	 """	}
 """,
 	 "a line listed again as its clear was of others lies under a place the fading pass had come past; messages_test 'a line a clear did not hide after all never goes after its time' -- sec 2209"),
+	("a-gather-goes-by-the-file-written-to",
+	 "log/gather.c",
+	 """	follows = q.cursor_key != UINT64_MAX && (q.cursor_key & FOLLOWS) != 0u;
+""",
+	 """	follows = 0;
+""",
+	 "a log rotated between two pages of a gather loses the rest of the file that was written to; gather_test 'a log rotated between two pages' -- sec 2209"),
 ]
 
 
