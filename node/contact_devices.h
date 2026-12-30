@@ -757,10 +757,26 @@ int fzn_contact_acts_query_step(fzn_contact_acts_querying_t *q, const uint8_t *r
 
 /* AN ACTS QUERY, answered: `act_at` fills the `i`th entry of `key`'s log
  * down from its head, 0 past the last. 0 for anything that is not one. */
+typedef struct fzn_contact_acts_kept fzn_contact_acts_kept_t;
 size_t fzn_contact_acts_answer(const uint8_t *request, size_t request_len,
                                int (*act_at)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                              size_t i, fzn_contact_act_t *out),
                                void *ctx, uint8_t *reply, size_t reply_cap);
+
+/* A LOG AS LISTED, for `act_at`: its entries kept from the first page to the last, zeroed to
+ * begin. ONE KEY'S AT A TIME, sec 2209: two contacts' hosts ask by turns, and a page of
+ * one key's log was answered from the other's. So listed anew for a first page, and for a
+ * key that is not the one kept. `list` hands each entry to `_add`, and 0 is no log. */
+struct fzn_contact_acts_kept {
+	fzn_contact_act_t *rows;
+	size_t n, cap;
+	int listed;
+	uint8_t key[FZN_PUBKEY_LEN];
+};
+int fzn_contact_acts_kept_add(void *kept, int spine, const uint8_t *bytes, size_t len);
+int fzn_contact_acts_kept_at(fzn_contact_acts_kept_t *kept,
+                             int (*list)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], fzn_contact_acts_kept_t *kept),
+                             void *ctx, const uint8_t key[FZN_PUBKEY_LEN], size_t i, fzn_contact_act_t *out);
 
 /* KEEP ONE ENTRY of `key`'s act log for the contact `owner`: a record that
  * opens, is signed by `key` and is of its estate stream (`stream`); or a

@@ -47637,6 +47637,13 @@ SABOTAGES = [
 	 """	follows = 0;
 """,
 	 "a log rotated between two pages of a gather loses the rest of the file that was written to; gather_test 'a log rotated between two pages' -- sec 2209"),
+	("a-page-of-another-keys-act-log",
+	 "node/contact_devices.c",
+	 """	if (i == 0 || !kept->listed || memcmp(kept->key, key, FZN_PUBKEY_LEN) != 0) {
+""",
+	 """	if (i == 0) {
+""",
+	 "two contacts asking for two keys' act logs by turns get pages of each other's; contact_devices_test 'a page of one key's act log was answered from another's' -- sec 2209"),
 ]
 
 

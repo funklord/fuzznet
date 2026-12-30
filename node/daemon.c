@@ -19019,31 +19019,9 @@ static uint8_t estate_k(void)
 
 /* A KEY'S ACT LOG, sec 783, as a contact asks for it: walked afresh at the
  * first of a page's, its records and spine entries down from the head this
- * journal admitted, into room grown to hold them. Only a key this node's
+ * journal admitted. Only a key this node's
  * journal follows has one to give, and only a key this estate cut. */
-static fzn_contact_act_t *act_log_rows;
-static size_t act_log_n, act_log_cap;
-
-static int act_log_listed(void *ctx, int spine, const uint8_t *bytes, size_t len)
-{
-	(void)ctx;
-	if (len > FZN_CONTACT_ACT_MAX)
-		return 0;
-	if (act_log_n == act_log_cap) {
-		size_t cap = act_log_cap ? act_log_cap * 2u : 16u;
-		fzn_contact_act_t *more = realloc(act_log_rows, cap * sizeof(*more));
-
-		if (!more)
-			return 0;
-		act_log_rows = more;
-		act_log_cap = cap;
-	}
-	act_log_rows[act_log_n].spine = spine;
-	act_log_rows[act_log_n].len = len;
-	memcpy(act_log_rows[act_log_n].bytes, bytes, len);
-	act_log_n++;
-	return 1;
-}
+static fzn_contact_acts_kept_t act_log;
 
 /* WHETHER THIS ESTATE HOLDS A CUT OF `key`'s, sec 783: the holder's word
  * of 2026-10-31 -- a key's act log reaches a contact only then
@@ -19053,20 +19031,16 @@ static int key_has_held_cut(const uint8_t key[FZN_PUBKEY_LEN])
 	return node_apply.store && fzn_node_estate_cut_held(node_apply.store, key) == 1;
 }
 
+static int act_log_list(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], fzn_contact_acts_kept_t *kept)
+{
+	(void)ctx;
+	return journal_on && key_has_held_cut(key) && fzn_node_journal_act_log(&node_journal, key, fzn_contact_acts_kept_add, kept);
+}
+
 static int act_log_at(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], size_t i,
                       fzn_contact_act_t *out)
 {
-	(void)ctx;
-	if (i == 0) {
-		act_log_n = 0;
-		if (!journal_on || !key_has_held_cut(key)
-		    || !fzn_node_journal_act_log(&node_journal, key, act_log_listed, NULL))
-			act_log_n = 0;
-	}
-	if (i >= act_log_n)
-		return 0;
-	*out = act_log_rows[i];
-	return 1;
+	return fzn_contact_acts_kept_at(&act_log, act_log_list, ctx, key, i, out);
 }
 
 /* THE CONTACTS' ROOTS' RECORDS THIS NODE SAVED, sec 780, as a member asks

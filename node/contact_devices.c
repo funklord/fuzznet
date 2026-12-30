@@ -2043,6 +2043,45 @@ size_t fzn_contact_acts_answer(const uint8_t *request, size_t request_len,
 	return at;
 }
 
+int fzn_contact_acts_kept_add(void *kept, int spine, const uint8_t *bytes, size_t len)
+{
+	fzn_contact_acts_kept_t *k = kept;
+
+	if (len > FZN_CONTACT_ACT_MAX)
+		return 0;
+	if (k->n == k->cap) {
+		const size_t cap = k->cap ? k->cap * 2u : 16u;
+		fzn_contact_act_t *more = realloc(k->rows, cap * sizeof(*more));
+
+		if (!more)
+			return 0;
+		k->rows = more;
+		k->cap = cap;
+	}
+	k->rows[k->n].spine = spine;
+	k->rows[k->n].len = len;
+	memcpy(k->rows[k->n].bytes, bytes, len);
+	k->n++;
+	return 1;
+}
+
+int fzn_contact_acts_kept_at(fzn_contact_acts_kept_t *kept,
+                             int (*list)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], fzn_contact_acts_kept_t *kept),
+                             void *ctx, const uint8_t key[FZN_PUBKEY_LEN], size_t i, fzn_contact_act_t *out)
+{
+	if (i == 0 || !kept->listed || memcmp(kept->key, key, FZN_PUBKEY_LEN) != 0) {
+		kept->n = 0;
+		memcpy(kept->key, key, FZN_PUBKEY_LEN);
+		kept->listed = 1;
+		if (!list(ctx, key, kept))
+			kept->n = 0;
+	}
+	if (i >= kept->n)
+		return 0;
+	*out = kept->rows[i];
+	return 1;
+}
+
 /* WHETHER `act` IS AN ENTRY OF `key`'s LOG THIS NODE MAY KEEP. */
 static int act_checked(const fzn_contact_act_t *act, const uint8_t key[FZN_PUBKEY_LEN],
                        uint32_t stream, const fzn_sign_ops_t *sign)

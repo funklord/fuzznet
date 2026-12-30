@@ -1683,6 +1683,19 @@ static void log_take(void *ctx, const uint8_t key[32], const fzn_contact_act_t *
 	             && memcmp(act->bytes, log_entries[log_taken].bytes, act->len) == 0;
 }
 
+/* `other`'s log, or `phone`'s of its last three; `*ctx` how often the first was listed. */
+static int log_listed(void *ctx, const uint8_t key[32], fzn_contact_acts_kept_t *kept)
+{
+	const int first = memcmp(key, other, 32u) == 0;
+	size_t i;
+
+	*(size_t *)ctx += (size_t)first;
+	for (i = first ? 0u : 27u; i < 30u; i++)
+		if (!fzn_contact_acts_kept_add(kept, 0, log_entries[i].bytes, log_entries[i].len))
+			return 0;
+	return 1;
+}
+
 static void test_the_act_log_messages(void)
 {
 	static uint8_t page[FZN_CONTACT_DEVICES_REPLY_MAX + 1u];
@@ -1715,6 +1728,25 @@ static void test_the_act_log_messages(void)
 	                                   &done)
 	              && log_taken == 0u,
 	      "an act-log page with a trailing byte was taken, or taken in part");
+	/* TWO KEYS' LOGS ASKED BY TURNS, sec 2209, as two contacts' hosts do: each page is of
+	 * the key it is asked for. */
+	{
+		static fzn_contact_acts_kept_t kept;
+		fzn_contact_act_t got;
+		size_t listed_other = 0;
+
+		for (i = 0; i < 30u; i++) {
+			if (i == 20u)
+				(void)fzn_contact_acts_kept_at(&kept, log_listed, &listed_other, phone, 0u, &got);
+			CHECK(fzn_contact_acts_kept_at(&kept, log_listed, &listed_other, other, i, &got)
+			              && got.len == log_entries[i].len && memcmp(got.bytes, log_entries[i].bytes, got.len) == 0,
+			      "a page of one key's act log was answered from another's");
+		}
+		CHECK(listed_other == 2u && !fzn_contact_acts_kept_at(&kept, log_listed, &listed_other, other, 30u, &got),
+		      "a log was walked again for each entry of a page, or went past its end");
+		free(kept.rows);
+		memset(&kept, 0, sizeof(kept));
+	}
 	/* ANOTHER KEY ASKED is answered with nothing. */
 	(void)fzn_contact_acts_query_begin(&q, phone, log_take, NULL, req, sizeof(req), &req_len);
 	page_len = fzn_contact_acts_answer(req, req_len, log_at, NULL, page, sizeof(page));
