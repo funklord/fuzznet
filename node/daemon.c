@@ -69841,15 +69841,16 @@ static int history_on;
 static void history_texts(struct pull_target *pulls, size_t npulls, uint64_t now)
 {
 	const uint64_t ms = mono_ms();
-	const uint8_t *root;
+	uint8_t root[FZN_BLOB_HASH_LEN];
 	uint64_t length = 0, have;
+	int more = 0;
 	size_t n, t, asked = 0, got = 0;
 
 	if (!shelf_on || !notes_on || (!history_on && ms < history_next_ms))
 		return;
 	if (!history_on) {
 		fzn_node_notes_history_refresh(&node_notes);
-		for (n = 0; fzn_node_notes_history_text(n, NULL); n++)
+		for (n = 0; fzn_node_notes_history_text(n, root, NULL); n++)
 			;
 		/* LOOKED FOR AGAIN in a few seconds, which costs a walk of the rows,
 		 * and asked about only where there are more, or it is time. */
@@ -69862,7 +69863,7 @@ static void history_texts(struct pull_target *pulls, size_t npulls, uint64_t now
 		history_at = 0;
 		history_on = 1;
 	}
-	for (; asked < FZND_HISTORY_TEXTS_PASS && (root = fzn_node_notes_history_text(history_at, &length)) != NULL;
+	for (; asked < FZND_HISTORY_TEXTS_PASS && (more = fzn_node_notes_history_text(history_at, root, &length)) != 0;
 	     history_at++) {
 		if (fzn_node_shelf_held(&shelf, root, &have) == FZN_NODE_SHELF_OK)
 			continue;
@@ -69880,7 +69881,7 @@ static void history_texts(struct pull_target *pulls, size_t npulls, uint64_t now
 	}
 	if (got)
 		say(FZN_ENTRY_INFO, "shelf/fetch", "%zu text(s) of notes' earlier versions fetched", got);
-	if (root)
+	if (more)
 		return;
 	/* DONE: the next look in a sixtieth of the time, sixty of them to the next ask. */
 	history_on = 0;

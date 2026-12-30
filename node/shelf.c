@@ -1187,10 +1187,15 @@ static fzn_node_shelf_err_t fetch_with(fzn_node_shelf_t *shelf,
                                        fzn_node_shelf_ask_t ask, void *ask_ctx, uint32_t *span)
 {
 	static held_t h;
+	uint8_t of[FZN_BLOB_HASH_LEN];
 	fzn_node_shelf_err_t err;
 
 	if (!shelf || !root || !ask)
 		return FZN_NODE_SHELF_ERR_MALFORMED;
+	/* WHICH TEXT, COPIED, sec 2209: `root` may lie in a table that a client's verb,
+	 * answered in the ask, fills again. */
+	memcpy(of, root, sizeof(of));
+	root = of;
 	if (open_to_receive(shelf, &h, root, length, &err) == HELD_ALREADY || err != FZN_NODE_SHELF_OK)
 		return err;
 	/* HELD WHILE IT IS ASKED FOR, sec 2193: others are answered in the ask, and what

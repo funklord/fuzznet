@@ -47556,6 +47556,13 @@ SABOTAGES = [
 		"\t\t\tm_records_waits = false;\n",
 		"the first conversation of a run offers no Voice until another is opened; conversation_view_test -- sec 2208",
 	),
+	(
+		"shelf-fetch-goes-by-the-list",
+		"node/shelf.c",
+		"\tmemcpy(of, root, sizeof(of));\n\troot = of;\n",
+		"\t(void)of;\n",
+		"a client has the list a fetched text's root is read from filled again as a peer is asked; shelf_test -- sec 2209",
+	),
 ]
 
 

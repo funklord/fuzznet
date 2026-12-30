@@ -2748,13 +2748,14 @@ static void history_root(void *ctx, const uint8_t row[FZN_PUBKEY_LEN], fzn_recor
 	}
 }
 
-const uint8_t *fzn_node_notes_history_text(size_t i, uint64_t *length)
+int fzn_node_notes_history_text(size_t i, uint8_t root[FZN_BLOB_HASH_LEN], uint64_t *length)
 {
-	if (i >= n_history_roots)
-		return NULL;
+	if (i >= n_history_roots || !root)
+		return 0;
 	if (length)
 		*length = history_lengths[i];
-	return history_roots[i];
+	memcpy(root, history_roots[i], FZN_BLOB_HASH_LEN);
+	return 1;
 }
 
 void fzn_node_notes_history_refresh(fzn_node_notes_t *n)

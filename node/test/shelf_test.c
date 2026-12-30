@@ -304,6 +304,31 @@ static void test_a_fetch_brings_the_text_across(void)
 	      "a text already here costs no question");
 }
 
+/* THE LIST THE ROOT WAS READ FROM, FILLED AGAIN while the peer is asked, sec 2209: another
+ * text's root then stands where this one's did. */
+static uint8_t listed[FZN_BLOB_HASH_LEN];
+
+static int ask_as_the_list_moves(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
+                                 size_t reply_cap, size_t *reply_len)
+{
+	const int answered = ask(ctx, request, request_len, reply, reply_cap, reply_len);
+
+	memset(listed, 0xa5, sizeof(listed));
+	return answered;
+}
+
+static void test_a_fetch_knows_its_text_as_the_list_moves(void)
+{
+	peer_t p = { &A, 0, 0, 0, 0, 0 };
+	uint64_t length = 0;
+
+	memcpy(listed, small.root, sizeof(listed));
+	CHECK(fzn_node_shelf_held(&C, small.root, &length) != FZN_NODE_SHELF_OK
+	              && fzn_node_shelf_fetch(&C, listed, small.length, ask_as_the_list_moves, &p) == FZN_NODE_SHELF_OK
+	              && fzn_node_shelf_held(&C, small.root, &length) == FZN_NODE_SHELF_OK && length == small.length,
+	      "a text whose place in a list another took while a peer was asked for it did not come");
+}
+
 static void test_a_long_text_travels_in_spans(void)
 {
 	/* FORTY LEAVES, so more than one span of FZN_NODE_SHELF_SPAN. */
@@ -1230,6 +1255,7 @@ int main(void)
 
 	test_a_put_text_is_held_and_opens();
 	test_a_fetch_brings_the_text_across();
+	test_a_fetch_knows_its_text_as_the_list_moves();
 	test_a_long_text_travels_in_spans();
 	test_a_small_reply_gets_a_smaller_span();
 	test_a_disk_that_will_not_write();
