@@ -138,7 +138,9 @@ def main(argv):
 			unpacked = subprocess.run(["zstd", "-dcq", packed], capture_output=True, timeout=60).stdout
 			body = unpacked[:size]
 			trailer = unpacked[size:]
-			if len(body) != size or not trailer.startswith(b"#fuzznet-log-trailer "):
+			# ITS NAME, sec 2210, and then the trailer.
+			named = b"#fuzznet-log-name " + os.path.basename(packed).encode() + b"\n#fuzznet-log-trailer "
+			if len(body) != size or not trailer.startswith(named):
 				raise failed("a: the packed segment unpacks to %d bytes, %r after the first %d"
 				             % (len(unpacked), trailer[:40], size))
 			print("livecheck: a: a closed segment of %d MiB packed, the segment gone" % SEGMENT_MIB)

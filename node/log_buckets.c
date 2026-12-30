@@ -63,7 +63,7 @@ uint64_t fzn_log_buckets_copy_max(const fzn_log_buckets_t *lb, const uint8_t sub
 
 	if (stated > FZN_LOG_BUCKETS_STATED_MAX)
 		stated = FZN_LOG_BUCKETS_STATED_MAX;
-	return (stated > floor ? stated : floor) + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TRAILER_MAX;
+	return (stated > floor ? stated : floor) + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TAIL_MAX;
 }
 
 void fzn_log_buckets_close(fzn_log_buckets_t *lb)
@@ -346,13 +346,15 @@ int fzn_log_buckets_scan(fzn_log_buckets_t *lb, size_t *taken, size_t *let_go)
 /* A COPY'S CHECK ENDED: kept, renamed into place and taken, when it held
  * and its trailer is signed by its subject; its file let go otherwise. */
 static fzn_node_apply_outcome_t verified(fzn_log_buckets_t *lb, fzn_log_pack_err_t err,
-                                         int is_signed, const uint8_t key[32],
+                                         const char *named, int is_signed, const uint8_t key[32],
                                          const uint8_t subject[32], uint32_t month,
                                          const uint8_t id[FZN_BUCKETS_ID_LEN], uint64_t len,
                                          const char *tmp, const char *path, const char *ref)
 {
-	/* NO SIGNER UNTIL ONE IS READ: an unsigned trailer writes none. */
-	if (err != FZN_LOG_PACK_OK || !is_signed || memcmp(key, subject, 32u) != 0) {
+	/* NO SIGNER UNTIL ONE IS READ: an unsigned trailer writes none. NOR ANOTHER SEGMENT OF THE SAME HOST'S, sec 2210: true, signed, and put in the place
+	 * of the one whose name it is offered under. */
+	if (err != FZN_LOG_PACK_OK || !is_signed || memcmp(key, subject, 32u) != 0
+	    || (named[0] && strcmp(named, strrchr(path, '/') + 1) != 0)) {
 		(void)remove(tmp);
 		return FZN_NODE_APPLY_REFUSED;
 	}
@@ -384,8 +386,8 @@ int fzn_log_buckets_verify_step(fzn_log_buckets_t *lb, fzn_node_apply_outcome_t 
 	if (err == FZN_LOG_PACK_OK && !done)
 		return 1;
 	lb->parked = 0;
-	out = verified(lb, err, is_signed, key, lb->parked_subject, lb->parked_month, lb->parked_id,
-	               lb->parked_len, lb->parked_tmp, lb->parked_path, lb->parked_ref);
+	out = verified(lb, err, lb->verifying.named, is_signed, key, lb->parked_subject, lb->parked_month,
+	               lb->parked_id, lb->parked_len, lb->parked_tmp, lb->parked_path, lb->parked_ref);
 	if (outcome)
 		*outcome = out;
 	return 0;
@@ -475,7 +477,7 @@ static fzn_node_apply_outcome_t keep(fzn_log_buckets_t *lb, const uint8_t subjec
 		snprintf(lb->parked_ref, sizeof(lb->parked_ref), "%s", ref);
 		return FZN_NODE_APPLY_WAITING;
 	}
-	return verified(lb, err, is_signed, key, subject, month, id, len, tmp, path, ref);
+	return verified(lb, err, v->named, is_signed, key, subject, month, id, len, tmp, path, ref);
 }
 
 static fzn_node_apply_outcome_t item_file(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN],

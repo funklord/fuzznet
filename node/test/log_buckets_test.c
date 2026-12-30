@@ -462,6 +462,33 @@ static void test_signed_by_its_subject_only(void)
 	      "a segment not signed by its host was kept, or left half written");
 }
 
+/* NOR UNDER ANOTHER'S NAME, sec 2210: A's own segment, true and signed by A, offered in the
+ * place of a later one of A's is refused, and under its own name taken. */
+static void test_not_under_another_s_name(void)
+{
+	char copies[300], own[300], other[300];
+	fzn_reconcile_bucket_tally_t t;
+	uint8_t prev[32];
+	size_t taken;
+
+	fresh();
+	memset(prev, 0, sizeof(prev));
+	snprintf(own, sizeof(own), "%s/netcfgd.%llu.42.log.zst", dir_a, (unsigned long long)JULY_2026);
+	snprintf(other, sizeof(other), "%s/netcfgd.%llu.42.log.zst", dir_a,
+	         (unsigned long long)JULY_2026 + 1000u);
+	CHECK(make_packed(dir_a, JULY_2026, 20000u, prev, &SIGN_A, key_a) && rename(own, other) == 0
+	              && fzn_log_buckets_scan(&lb_a, &taken, NULL) && taken == 1u,
+	      "fixture: a segment of A's under the name of a later one");
+	copy_dir_of(dir_b, key_a, copies, sizeof(copies));
+	CHECK(pull_b(&t) == FZN_RECONCILE_OK && t.refused == 1u && t.applied == 0u
+	              && count_in(copies, ".log.zst") == 0u && count_in(copies, ".new") == 0u,
+	      "a host's segment was kept in the place of another of its");
+	CHECK(rename(other, own) == 0 && fzn_log_buckets_scan(&lb_a, &taken, NULL)
+	              && pull_b(&t) == FZN_RECONCILE_OK && t.applied == 1u
+	              && count_in(copies, ".log.zst") == 1u,
+	      "the same segment under its own name was refused");
+}
+
 /* A COPY WITHIN WHAT ITS HOST COULD WRITE, sec 750: under a floor of 4096
  * bytes, a segment of 40000 is past 4096 plus a line and a trailer, and B
  * refuses it, leaving nothing; told A rotates at 65536, B takes it. A
@@ -491,7 +518,7 @@ static void test_a_copy_within_its_hosts_segment(void)
 	lb_b.segment_of = segment_of_a;
 	stated = 0u;
 	CHECK(fzn_log_buckets_copy_max(&lb_b, key_a)
-	              == 4096u + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TRAILER_MAX,
+	              == 4096u + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TAIL_MAX,
 	      "with nothing stated, a copy's bound is not the floor and a line and a trailer");
 	CHECK(pull_b(&t) == FZN_RECONCILE_OK && t.refused == 1u && t.applied == 0u
 	              && count_in(copies, ".log.zst") == 0u && count_in(copies, ".new") == 0u,
@@ -501,7 +528,7 @@ static void test_a_copy_within_its_hosts_segment(void)
 	      "a copy within the size its host states was refused");
 	stated = UINT64_MAX;
 	CHECK(fzn_log_buckets_copy_max(&lb_b, key_a)
-	              == FZN_LOG_BUCKETS_STATED_MAX + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TRAILER_MAX,
+	              == FZN_LOG_BUCKETS_STATED_MAX + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TAIL_MAX,
 	      "a stated size past a setting's bound was not held to it");
 	lb_b.segment_of = NULL;
 	lb_b.copy_floor = FZN_LOG_BUCKETS_COPY_FLOOR;
@@ -656,11 +683,11 @@ static void test_kept_elsewhere(void)
 }
 
 /* A SEGMENT IS ITS ID'S, AND ITS MONTH'S: a name changed in flight -- which
- * no signature covers -- is refused by its id, and one offered under
+ * the item's id covers -- is refused by its id, and one offered under
  * another month than it closed in is refused by its name. */
 static void test_its_id_and_its_month(void)
 {
-	static uint8_t item[512];
+	static uint8_t item[1024];
 	char copies[300];
 	fzn_reconcile_bucket_tally_t t;
 	uint8_t subject[32], ref[FZN_BUCKETS_REF_MAX], ids[4][FZN_BUCKETS_ID_LEN];
@@ -949,6 +976,7 @@ int main(void)
 	test_a_scan_takes_its_own();
 	test_pulled_and_kept_as_copies();
 	test_signed_by_its_subject_only();
+	test_not_under_another_s_name();
 	test_a_copy_within_its_hosts_segment();
 	test_a_copy_verified_in_steps();
 	test_wanted_by_the_rules();

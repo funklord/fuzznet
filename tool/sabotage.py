@@ -22658,8 +22658,8 @@ SABOTAGES = [
 	(
 		'log-buckets-kept-only-signed-by-its-subject',
 		'node/log_buckets.c',
-		'\tif (err != FZN_LOG_PACK_OK || !is_signed || memcmp(key, subject, 32u) != 0) {',
-		'\tif (err != FZN_LOG_PACK_OK) {',
+		'\tif (err != FZN_LOG_PACK_OK || !is_signed || memcmp(key, subject, 32u) != 0\n',
+		'\tif (err != FZN_LOG_PACK_OK\n',
 		"a segment signed by another key, or unsigned, is kept as the host's copy -- sec 571",
 	),
 	(
@@ -22675,6 +22675,20 @@ SABOTAGES = [
 		"\t\tif (e->caller != caller && memcmp(e->caller->send_key, caller->send_key, sizeof(caller->send_key)) != 0) {\n\t\t\tfinish(asks, e, NULL, 0);\n\t\t\tcontinue;\n\t\t}\n",
 		"\t\tif (e->caller != caller)\n\t\t\tcontinue;\n",
 		"an answer read through another caller on its socket leaves the request out for good, and the room for contacts never grows; pair_test -- sec 2211",
+	),
+	(
+		'log-buckets-kept-under-its-own-name',
+		'node/log_buckets.c',
+		"\t    || (named[0] && strcmp(named, strrchr(path, '/') + 1) != 0)) {",
+		'\t    ) {',
+		"a host's own segment, true and signed, takes the place of another of its; log_buckets_test -- sec 2210",
+	),
+	(
+		'log-pack-check-asks-no-name',
+		'log/pack.c',
+		'\t\tif (err == FZN_LOG_PACK_OK && named[0] && strcmp(named, segs[i].name) != 0)\n\t\t\terr = FZN_LOG_PACK_ERR_CHAIN;\n',
+		'',
+		"the oldest segment held is reported sound under another's name; pack_test -- sec 2210",
 	),
 	(
 		'log-buckets-kept-under-its-month',
@@ -25696,8 +25710,8 @@ SABOTAGES = [
 	(
 		'log-buckets-stated-size-over-the-floor',
 		'node/log_buckets.c',
-		'\treturn (stated > floor ? stated : floor) + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TRAILER_MAX;',
-		'\treturn floor + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TRAILER_MAX;',
+		'\treturn (stated > floor ? stated : floor) + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TAIL_MAX;',
+		'\treturn floor + FZN_ENTRY_LINE_MAX + FZN_LOG_PACK_TAIL_MAX;',
 		'a host that rotates past the floor has its copies refused -- sec 750',
 	),
 	(
@@ -44337,8 +44351,8 @@ SABOTAGES = [
 	(
 		"log-pack-step-past-budget",
 		"log/pack.c",
-		"\t\t\terr = packing_more(&p, s->hash, budget - worked, &ended, &worked);\n",
-		"\t\t\terr = packing_more(&p, s->hash, UINT64_MAX, &ended, &worked);\n",
+		"\t\t\terr = packing_more(&p, from, s->hash, budget - worked, &ended, &worked);\n",
+		"\t\t\terr = packing_more(&p, from, s->hash, UINT64_MAX, &ended, &worked);\n",
 		"a step of the log's pass reads a whole segment, the loop held for all of it; pack_test's test_steps -- sec 2085",
 	),
 	(

@@ -169,23 +169,51 @@ static fzn_log_pack_err_t packing_open(struct packing *p, const char *log_path, 
 	return FZN_LOG_PACK_OK;
 }
 
+#define NAME_LINE "#fuzznet-log-name "
+
+/* THE LINE THAT SAYS THE SEGMENT'S NAME, sec 2210, for the end of the one at `log_path`:
+ * its length, 0 for a name that cannot be said. Begun on a line of its own, also
+ * where the segment was cut short in the middle of one. */
+static size_t name_line(FILE *in, const char *log_path, char out[FZN_LOG_PACK_NAME_MAX + 32u])
+{
+	const char *slash = strrchr(log_path, '/'), *name = slash ? slash + 1 : log_path;
+	int k, c = '\n';
+
+	if (strlen(name) + 5u > FZN_LOG_PACK_NAME_MAX || strpbrk(name, "\r\n"))
+		return 0;
+	if (fseek(in, -1L, SEEK_END) == 0)
+		c = fgetc(in);
+	k = snprintf(out, FZN_LOG_PACK_NAME_MAX + 32u, "%s" NAME_LINE "%s.zst\n", c == '\n' ? "" : "\n", name);
+	return k > 0 && (size_t)k < FZN_LOG_PACK_NAME_MAX + 32u ? (size_t)k : 0u;
+}
+
 /* AT MOST `budget` MORE BYTES of the segment read, folded and compressed,
  * a chunk at a time, so a step may run over by less than one; `*ended` once
  * the segment has been read to its end. `*worked` gains what was read. */
-static fzn_log_pack_err_t packing_more(struct packing *p, const fzn_hash_ops_t *hash, uint64_t budget,
-                                       int *ended, uint64_t *worked)
+static fzn_log_pack_err_t packing_more(struct packing *p, const char *log_path, const fzn_hash_ops_t *hash,
+                                       uint64_t budget, int *ended, uint64_t *worked)
 {
+	char line[FZN_LOG_PACK_NAME_MAX + 32u];
 	uint64_t done = 0;
-	size_t n;
+	size_t n, said = 0, at = 0, more;
 
 	*ended = 0;
-	while (done < budget) {
-		if ((n = fread(chunk, 1u, sizeof(chunk), p->in)) == 0u) {
+	/* ONCE ENDED, what is left of the name's line is folded too, whatever the budget:
+	 * a chunk is a chunk of the segment with that line on it. */
+	while (at < said || (!*ended && done < budget)) {
+		n = *ended ? 0u : fread(chunk, 1u, sizeof(chunk), p->in);
+		if (!*ended && n < sizeof(chunk)) {
 			if (ferror(p->in))
 				return FZN_LOG_PACK_ERR_FILE;
 			*ended = 1;
-			break;
+			said = name_line(p->in, log_path, line);
 		}
+		more = said - at < sizeof(chunk) - n ? said - at : sizeof(chunk) - n;
+		memcpy(chunk + n, line + at, more);
+		at += more;
+		n += more;
+		if (!n)
+			break;
 		if (!fold_chunk(hash, p->state, chunk, n))
 			return FZN_LOG_PACK_ERR_CHAIN;
 		if (!compress_into(p->cc, p->out, chunk, n, ZSTD_e_continue))
@@ -253,7 +281,7 @@ fzn_log_pack_err_t fzn_log_pack_segment(const char *log_path, const char *zst_pa
 		return FZN_LOG_PACK_ERR_MALFORMED;
 	err = packing_open(&p, log_path, zst_path, prev);
 	if (err == FZN_LOG_PACK_OK)
-		err = packing_more(&p, hash, UINT64_MAX, &ended, &worked);
+		err = packing_more(&p, log_path, hash, UINT64_MAX, &ended, &worked);
 	if (err != FZN_LOG_PACK_OK || !ended) {
 		packing_close(&p);
 		return err != FZN_LOG_PACK_OK ? err : FZN_LOG_PACK_ERR_FILE;
@@ -422,6 +450,25 @@ fzn_log_pack_err_t fzn_log_pack_verify_begin(fzn_log_pack_verifying_t *v, const 
 	return FZN_LOG_PACK_OK;
 }
 
+/* THE NAME THE LINE BEFORE THE TRAILER SAYS, sec 2210: the window's first `end` bytes, the
+ * last of the segment, hold it whole wherever it is. Empty for a line that says none. */
+static void named_from(const fzn_log_pack_verifying_t *v, size_t end, char out[FZN_LOG_PACK_NAME_MAX])
+{
+	const size_t head = sizeof(NAME_LINE) - 1u;
+	size_t at;
+
+	out[0] = '\0';
+	if (end < 2u || v->pending[end - 1u] != '\n')
+		return;
+	for (at = end - 1u; at > 0u && v->pending[at - 1u] != '\n'; at--)
+		;
+	if ((at == 0u && v->folded) || end - at <= head + 1u || memcmp(v->pending + at, NAME_LINE, head) != 0
+	    || end - 1u - at - head >= FZN_LOG_PACK_NAME_MAX)
+		return;
+	memcpy(out, v->pending + at + head, end - 1u - at - head);
+	out[end - 1u - at - head] = '\0';
+}
+
 /* THE LAST LINE, once the frame has ended: after the newline before the
  * final one, which a segment folded already must have left in the window.
  * The rest is folded in the same chunks the packer folded, at most two. */
@@ -429,6 +476,7 @@ static fzn_log_pack_err_t verify_finish(fzn_log_pack_verifying_t *v,
                                         uint8_t hash_out[FZN_LOG_PACK_HASH_LEN], int *is_signed,
                                         uint8_t signer_out[FZN_LOG_PACK_HASH_LEN])
 {
+	char named[FZN_LOG_PACK_NAME_MAX];
 	trailer_t tr;
 	size_t start;
 
@@ -442,6 +490,7 @@ static fzn_log_pack_err_t verify_finish(fzn_log_pack_verifying_t *v,
 	if ((start == 0u && v->folded) || v->have - start > TRAILER_MAX
 	    || !parse_trailer(v->pending + start, v->have - start, &tr))
 		return FZN_LOG_PACK_ERR_CHAIN;
+	named_from(v, start, named);
 	if (start > FZN_LOG_PACK_CHUNK) {
 		if (!fold_chunk(v->hash, v->state, v->pending, FZN_LOG_PACK_CHUNK)
 		    || !fold_chunk(v->hash, v->state, v->pending + FZN_LOG_PACK_CHUNK,
@@ -454,6 +503,7 @@ static fzn_log_pack_err_t verify_finish(fzn_log_pack_verifying_t *v,
 	    || memcmp(tr.hash, v->state, FZN_LOG_PACK_HASH_LEN) != 0)
 		return FZN_LOG_PACK_ERR_CHAIN;
 	memcpy(hash_out, carried(&tr), FZN_LOG_PACK_HASH_LEN);
+	memcpy(v->named, named, sizeof(v->named));
 	if (!v->sign || !tr.has_sig)
 		return FZN_LOG_PACK_OK;
 	/* A SIGNATURE THAT DOES NOT HOLD is worse than none: somebody changed a
@@ -468,7 +518,7 @@ static fzn_log_pack_err_t verify_finish(fzn_log_pack_verifying_t *v,
 
 /* The trailer is the last line, and it is held back from the chain: the
  * stream's bytes are folded in chunks only once more than the longest
- * trailer follows them, so they cannot be the trailer. Each step unpacks
+ * trailer and the line before it follow them, so they cannot be either. Each step unpacks
  * into the window until it has unpacked `budget` more bytes, or the frame
  * has ended. */
 fzn_log_pack_err_t fzn_log_pack_verify_step(fzn_log_pack_verifying_t *v, uint64_t budget,
@@ -549,7 +599,8 @@ static fzn_log_pack_err_t verify_whole(const char *zst_path, const uint8_t *prev
                                        const fzn_hash_ops_t *hash, const fzn_sign_ops_t *sign,
                                        uint64_t unpacked_max,
                                        uint8_t hash_out[FZN_LOG_PACK_HASH_LEN], int *is_signed,
-                                       uint8_t signer_out[FZN_LOG_PACK_HASH_LEN])
+                                       uint8_t signer_out[FZN_LOG_PACK_HASH_LEN],
+                                       char named[FZN_LOG_PACK_NAME_MAX])
 {
 	static fzn_log_pack_verifying_t v;
 	fzn_log_pack_err_t err;
@@ -558,6 +609,8 @@ static fzn_log_pack_err_t verify_whole(const char *zst_path, const uint8_t *prev
 	err = fzn_log_pack_verify_begin(&v, zst_path, prev, hash, sign, unpacked_max);
 	while (err == FZN_LOG_PACK_OK && !done)
 		err = fzn_log_pack_verify_step(&v, UINT64_MAX, &done, hash_out, is_signed, signer_out);
+	if (named)
+		memcpy(named, v.named, sizeof(v.named));
 	fzn_log_pack_verify_end(&v);
 	return err;
 }
@@ -571,7 +624,7 @@ fzn_log_pack_err_t fzn_log_pack_verify(const char *zst_path,
 
 	if (!prev || !hash_out)
 		return FZN_LOG_PACK_ERR_MALFORMED;
-	return verify_whole(zst_path, prev, hash, NULL, UINT64_MAX, hash_out, &is_signed, NULL);
+	return verify_whole(zst_path, prev, hash, NULL, UINT64_MAX, hash_out, &is_signed, NULL, NULL);
 }
 
 fzn_log_pack_err_t fzn_log_pack_verify_signed(const char *zst_path,
@@ -599,7 +652,7 @@ fzn_log_pack_err_t fzn_log_pack_verify_signed_within(const char *zst_path,
 		return FZN_LOG_PACK_ERR_MALFORMED;
 	*is_signed = 0;
 	return verify_whole(zst_path, prev, hash, sign, unpacked_max, hash_out, is_signed,
-	                    signer_out);
+	                    signer_out, NULL);
 }
 
 /* ---- packing a directory ------------------------------------------------- */
@@ -849,7 +902,7 @@ fzn_log_pack_err_t fzn_log_pack_dir_step(fzn_log_pack_stepping_t *s, uint64_t bu
 			p.cc = s->cc;
 			memcpy(p.prev, s->prev, sizeof(p.prev));
 			memcpy(p.state, s->state, sizeof(p.state));
-			err = packing_more(&p, s->hash, budget - worked, &ended, &worked);
+			err = packing_more(&p, from, s->hash, budget - worked, &ended, &worked);
 			memcpy(s->state, p.state, sizeof(s->state));
 			if (err == FZN_LOG_PACK_OK && ended) {
 				s->in = s->out = s->cc = NULL;
@@ -1782,6 +1835,7 @@ fzn_log_pack_err_t fzn_log_pack_check(const char *dir, const char *program,
 		fzn_log_pack_err_t err;
 		int is_signed = 0;
 		uint8_t key[FZN_LOG_PACK_HASH_LEN];
+		char named[FZN_LOG_PACK_NAME_MAX];
 
 		if (snprintf(path, sizeof(path), "%s/%s", dir, segs[i].name) >= (int)sizeof(path))
 			return FZN_LOG_PACK_ERR_MALFORMED;
@@ -1808,7 +1862,11 @@ fzn_log_pack_err_t fzn_log_pack_check(const char *dir, const char *program,
 				return FZN_LOG_PACK_ERR_CHAIN;
 			}
 		}
-		err = fzn_log_pack_verify_signed(path, prev, hash, sign, next, &is_signed, key);
+		err = verify_whole(path, prev, hash, sign, UINT64_MAX, next, &is_signed, key, named);
+		/* IN THE PLACE IT WAS PACKED FOR, sec 2210: the oldest held starts from the prev
+		 * its own trailer names, so there the chain alone cannot say. */
+		if (err == FZN_LOG_PACK_OK && named[0] && strcmp(named, segs[i].name) != 0)
+			err = FZN_LOG_PACK_ERR_CHAIN;
 		if (err != FZN_LOG_PACK_OK) {
 			snprintf(report->broken, sizeof(report->broken), "%.255s", segs[i].name);
 			return err;

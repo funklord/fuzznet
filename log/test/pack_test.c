@@ -93,7 +93,7 @@ static int toy_verify(void *ctx, const uint8_t pub[FZN_PUBKEY_LEN], const uint8_
 
 static fzn_sign_ops_t SIGN = { toy_verify, toy_sign, toy_key };
 static char top[64];
-static uint8_t seg[300000], back[400000];
+static uint8_t seg[300000 + 64], back[400000];
 
 /* The chain over `n` bytes from `prev`, by this test's own loop. */
 static void chain(const uint8_t *b, size_t n, const uint8_t prev[32], uint8_t out[32])
@@ -160,6 +160,14 @@ static int exists(const char *p)
 	return stat(p, &st) == 0;
 }
 
+/* The line that says `name`, put after the `n` bytes in `seg`: its length. */
+static size_t name_after(size_t n, const char *name)
+{
+	const int k = snprintf((char *)seg + n, 64u, "#fuzznet-log-name %s\n", name);
+
+	return k > 0 ? (size_t)k : 0u;
+}
+
 static void test_one_segment(void)
 {
 	static const size_t SIZES[] = { 1u, 97u, FZN_LOG_PACK_CHUNK, 2u * FZN_LOG_PACK_CHUNK,
@@ -173,6 +181,8 @@ static void test_one_segment(void)
 	snprintf(zst, sizeof(zst), "%s/one.log.zst", top);
 	for (i = 0; i < sizeof(SIZES) / sizeof(SIZES[0]); i++) {
 		n = make_segment(log, SIZES[i]);
+		/* WHAT IS PACKED is the segment and the line that says its name, sec 2210. */
+		n += name_after(n, "one.log.zst");
 		chain(seg, n, prev, want);
 		CHECK(n && fzn_log_pack_segment(log, zst, prev, &HASH, NULL, h) == FZN_LOG_PACK_OK
 		              && memcmp(h, want, 32u) == 0,
@@ -783,6 +793,18 @@ static void test_signed_trailers(void)
 	              && memcmp(report.signer, toy_key, 32u) == 0,
 	      "the directory's chain holds, one of two signed, by the key");
 
+	/* THE OLDEST HELD, UNDER ANOTHER'S NAME, sec 2210: nothing before it proves its place,
+	 * and only the line that says its name can. */
+	{
+		char moved[200];
+
+		snprintf(moved, sizeof(moved), "%s/netcfgd.900000.30.log.zst", top);
+		CHECK(rename(za, moved) == 0
+		              && fzn_log_pack_check(top, "netcfgd", &HASH, &SIGN, &report) == FZN_LOG_PACK_ERR_CHAIN
+		              && strstr(report.broken, "netcfgd.900000.30") && rename(moved, za) == 0,
+		      "the oldest segment under another's name was reported sound");
+	}
+
 	/* A THIRD SEGMENT SIGNED BY ANOTHER KEY: the chain holds, and the
 	 * report says two keys signed. */
 	{
@@ -1069,7 +1091,7 @@ static void test_steps(void)
 	memcpy(prev, zero, sizeof(prev));
 	for (i = 0; i < 3u; i++) {
 		snprintf(z, sizeof(z), "%s.zst", path[i]);
-		chain(seg, SIZE, prev, want);
+		chain(seg, SIZE + name_after(SIZE, strrchr(z, '/') + 1), prev, want);
 		CHECK(!exists(path[i]) && fzn_log_pack_verify(z, prev, &HASH, h[i]) == FZN_LOG_PACK_OK
 		              && memcmp(h[i], want, 32u) == 0,
 		      "each segment packed in steps chains from the one before, as in one call");

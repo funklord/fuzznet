@@ -111849,8 +111849,7 @@ the word. `reconcile_test` (`test_a_base_nobody_signed`). `messages_test`, `node
   Nothing is lost by it.
 - **A host put back before it ever said its count** may have lines past its first word let go at a member; they
   are in the conversation there already.
-- **A log's copy has its name outside what is signed**: one of the same person's devices can offer a host's
-  true segment under another's name, and it takes that one's place. The name belongs in the signed trailer.
+- ~~A log's copy has its name outside what is signed~~: it is signed with it, `project.md#log-segment-says-its-name`.
 
 ## 2197. A device says on its own screen that it keeps where it is, 2026-12-28 {#place-kept-said}
 
@@ -112080,6 +112079,31 @@ shed, flushed, collected and given another length during its fetch. Sabotage:
 `shelf-asked-for-is-flushed`, `shelf-asked-for-is-begun-again`, `shelf-asked-for-is-collected`.
 
 **Left:** the first day itself is not walked yet.
+
+## 2210. A log's segment says which one it is, 2026-12-30 {#log-segment-says-its-name}
+
+Status:  settled 2026-12-30
+Decides: log-segment-says-its-name
+
+A copy of a host's log was held to be that host's: chained, signed, closed in the month it was offered
+under. **Which of the host's segments it was, nothing signed said.** The name travels beside the bytes, so a
+person's stolen device could offer a host's true segment of a quiet afternoon under the name of the one that
+shows what the thief did; the copy was kept, and the true one, arriving after, found its place taken.
+
+**The packer writes the name as the segment's last line**, before the trailer and under the hash the trailer
+signs: `#fuzznet-log-name PROGRAM.TIME.PID.log.zst`. A copy whose line names another place is refused, and
+`log_pack_check` reports one found under another's name on the disk -- the oldest held, whose place in the
+chain nothing before it proves.
+
+**A line, not a field of the trailer.** A build from before this refuses a trailer it cannot read, so with a
+field an estate updated host by host would have stopped taking log copies between new and old. A line
+beginning `#` it already reads as no entry, and thinning keeps it. A segment packed before says no name and
+is taken as it was: **what is already archived is not better proved by this**, and a copy without the line is
+refused only once every host packs with it, which nothing can know yet.
+
+**Tests:** `log_buckets_test`, a host's own segment under a later one's name refused, and taken under its own;
+`pack_test`, the line at every size round a chunk's edge, in one call and in steps, and the check over a
+renamed file. Sabotage: `log-buckets-kept-under-its-own-name`, `log-pack-check-asks-no-name`.
 
 ## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
 

@@ -49,6 +49,16 @@
  * they did. A signed one whose signature does not hold is refused: a
  * changed signed line is what signing exists to show.
  *
+ * WHOSE PLACE A SEGMENT IS IN IS SIGNED WITH IT (sec 2210). Its last line, before the
+ * trailer and under the chain's hash as every other, says the name it was packed as:
+ *
+ *     #fuzznet-log-name PROGRAM.TIME.PID.log.zst
+ *
+ * so one of a host's segments, true and signed, is not taken for another of its. It is
+ * a line and no field of the trailer, because a build from before reads a trailer it
+ * does not know as a broken one and a line beginning `#` as no entry. A segment packed
+ * before says no name, and is held to none.
+ *
  * TAMPER EVIDENCE, NOT PREVENTION: whoever can write the directory can
  * rewrite the whole chain. What it gives is that a rewrite must be of
  * everything after the change, which a signed trailer later pins.
@@ -128,6 +138,9 @@ fzn_log_pack_err_t fzn_log_pack_verify_signed(const char *zst_path,
 
 /* THE LONGEST TRAILER LINE a packed segment ends in, its newline included. */
 #define FZN_LOG_PACK_TRAILER_MAX 576u
+/* A segment's name with its end, and the longest last lines: the one that says it, the trailer. */
+#define FZN_LOG_PACK_NAME_MAX 256u
+#define FZN_LOG_PACK_TAIL_MAX (FZN_LOG_PACK_TRAILER_MAX + 32u + FZN_LOG_PACK_NAME_MAX)
 
 /* As `fzn_log_pack_verify_signed`, refused TOO_LARGE as soon as the segment
  * unpacks past `unpacked_max` bytes, its trailer included (sec 750): a
@@ -164,9 +177,12 @@ typedef struct fzn_log_pack_verifying {
 	uint8_t prev[FZN_LOG_PACK_HASH_LEN], state[FZN_LOG_PACK_HASH_LEN];
 	size_t have, last, in_pos, in_size;
 	int folded, ended, out_full;
+	/* THE NAME IT WAS PACKED AS, sec 2210, once the check is done and held; empty for a
+	 * segment that says none. The caller compares it with the one it is offered under. */
+	char named[FZN_LOG_PACK_NAME_MAX];
 	/* Everything above is cleared by BEGIN; the buffers need not be. */
 	uint8_t inbuf[1u << 16];
-	uint8_t pending[FZN_LOG_PACK_CHUNK + FZN_LOG_PACK_TRAILER_MAX];
+	uint8_t pending[FZN_LOG_PACK_CHUNK + FZN_LOG_PACK_TAIL_MAX];
 } fzn_log_pack_verifying_t;
 
 fzn_log_pack_err_t fzn_log_pack_verify_begin(fzn_log_pack_verifying_t *v, const char *zst_path,
@@ -240,7 +256,6 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
 /* THE SEGMENTS THE RULES WOULD REMOVE WHOLE from `program` in `dir`, sec
  * 592, by name into `names` (at most `max`), `*count` of them: the
  * segment plan, nothing read and nothing removed. */
-#define FZN_LOG_PACK_NAME_MAX 256u
 fzn_log_pack_err_t fzn_log_pack_plan(const char *dir, const char *program,
                                      const fzn_retain_rule_t *rules, size_t n_rules,
                                      uint64_t now_us, char (*names)[FZN_LOG_PACK_NAME_MAX],
