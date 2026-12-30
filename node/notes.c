@@ -3789,11 +3789,12 @@ static int join_items(const struct join_text *t, size_t claims, size_t *used)
 		uint8_t flags = 0;
 		int gone = 0, moved = 0;
 
-		for (c = 0; c < claims; c++)
+		for (c = 0; c < claims; c++) {
 			if (!join_item(&t[c], item.text, item.text_len, nth, &flags))
 				gone = 1;
 			else if (flags != item.flags)
 				moved = 1;
+		}
 		if (gone && moved)
 			return 0;
 	}
