@@ -1016,6 +1016,9 @@ typedef struct {
 	char name[33];
 	int here;
 } fzn_rpc_library_else_t;
+/* HOW LONG a device may be silent and its copy still be counted on: past it a person is asked
+ * twice, and what is removed by the hundred stays. */
+#define FZN_RPC_ELSE_COUNTED_S (30ll * 86400)
 int fzn_rpc_library_else(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], fzn_rpc_library_else_t *out);
 /*
  * The whole listing, page by page (sec 167), into `out`. Bounded by the most

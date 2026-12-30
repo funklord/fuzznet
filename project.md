@@ -112455,7 +112455,8 @@ stays, and is looked at again: once another has fetched the file, it goes. A mac
 as it may have let go of the file unheard; its copy costs disk here until it is back. Where two hosts have a played copy
 each and nobody else has the file, the one with the smaller key waits ten minutes more, so it hears of the other's.
 
-**A person is told as much.** Removing a copy was let through with "1 other device of yours has it", also where that one
+**A person is told as much.** Of all the files shown, removed at once, those stay whose other holders have all been
+silent for a month, and how many is said. Removing a copy was let through with "1 other device of yours has it", also where that one
 was not heard of for months. The library says for how long, from a day on, and which device was heard last; `fuzznet
 blob-remove` wants `--force` where that is over 30 days (`fzn_rpc_library_else`).
 
@@ -112465,7 +112466,8 @@ has it. *Not taken now:* the claims made again are a fetched file's with all its
 in which it matters.
 
 **Tests:** `live_keep` e1, `live_last_copy`. Sabotage: `streamed-last-copy-let-go`, `duplicate-goes-for-a-silent-one`,
-`other-copy-silent-unsaid`.
+`other-copy-silent-unsaid`,
+`all-removed-for-the-silent`.
 
 ## 2213. One host of an estate does what each of them did, 2026-12-30 {#done-by-one}
 

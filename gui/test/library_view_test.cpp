@@ -648,6 +648,18 @@ int main(int argc, char **argv)
 		CHECK(v.confirm() && (settle(v), true) && removed == 1 && v.status() == "1 file(s) removed from this device.",
 		      "room was not made, or not said");
 		removed = 0;
+		/* THE ONLY OTHER COPY ON A LAPTOP NOT HEARD OF FOR LONG, sec 2216. */
+		laptop_heard = 40 * 86400;
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE, QString());
+		CHECK(v.confirm() && (settle(v), true) && !removed
+		              && v.status() == "0 file(s) removed from this device. 1 stayed: no other device that has them was heard of for "
+		                               "a month.",
+		      "a copy went with the rest for one on a device silent for 40 days");
+		laptop_heard = 29 * 86400;
+		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_REMOVE, QString());
+		CHECK(v.confirm() && (settle(v), true) && removed == 1, "a copy stayed though another device has it, heard of within the month");
+		laptop_heard = 0;
+		removed = 0;
 		/* THE FILES THE QUESTION NAMED, sec 2209, whatever is shown by its answer: more are
 		 * here by then, or the finder says something else, or the last is on no other. */
 		v.ask_all(fzn_library_view::FZN_LIBRARY_ALL_SHARE, "bob");

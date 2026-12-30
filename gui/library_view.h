@@ -160,6 +160,7 @@ private:
 	/* The files shown that `what` is for, by root; and `what` done to those of `roots`. */
 	QList<QByteArray> roots_of_all(int what) const;
 	bool can_be(int row, int what) const;
+	bool silent_elsewhere(const uint8_t *root, QHash<QByteArray, long long> *heard);
 	bool all(int what, const QString &to, const QList<QByteArray> &roots);
 	void add_receivers(class QMenu *menu);
 	void choose_all();

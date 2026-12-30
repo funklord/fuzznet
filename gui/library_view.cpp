@@ -1541,11 +1541,43 @@ void fzn_library_view::ask_all(int what, const QString &to)
 	m_confirm->offer(ask, tr("Remove"), [this, roots]() { (void)all(FZN_LIBRARY_ALL_REMOVE, QString(), roots); });
 }
 
+/* WHETHER EACH OTHER DEVICE THAT HAS `root` has been silent for longer than its copy is counted
+ * on, sec 2216. The devices are asked for once, into `heard`; what cannot be read is no silence. */
+bool fzn_library_view::silent_elsewhere(const uint8_t *root, QHash<QByteArray, long long> *heard)
+{
+	uint8_t who[64][8];
+	size_t n = 0, total = 0;
+	int here = 0;
+	bool silent = false;
+
+	if (heard->isEmpty())
+		(void)fzn_rpc_siblings_each(
+		        &m_rpc->c,
+		        [](void *ctx, const fzn_rpc_sibling_entry_t *e) {
+			        ((QHash<QByteArray, long long> *)ctx)->insert(QByteArray((const char *)e->host_pubkey, 8), e->heard_s);
+		        },
+		        heard);
+	if (fzn_rpc_library_holders(&m_rpc->c, root, who, sizeof who / sizeof who[0], &n, &total, &here) != FZN_RPC_OK)
+		return false;
+	for (size_t i = 0; i < n; i++) {
+		const auto at = heard->constFind(QByteArray((const char *)who[i], 8));
+
+		/* THIS DEVICE is none of its siblings. */
+		if (at == heard->constEnd())
+			continue;
+		if (at.value() <= FZN_RPC_ELSE_COUNTED_S)
+			return false;
+		silent = true;
+	}
+	return silent;
+}
+
 /* `what` with each of `roots` it is still for: one that has come to be on this device alone
  * since it was asked about is not removed. */
 bool fzn_library_view::all(int what, const QString &to, const QList<QByteArray> &roots)
 {
-	struct many { QList<QByteArray> roots; int at = 0, did = 0; QString why; };
+	/* `heard`, each device by the first bytes of its key: seconds since it was heard of. */
+	struct many { QList<QByteArray> roots; int at = 0, did = 0, silent = 0; QString why; QHash<QByteArray, long long> heard; };
 	auto st = std::make_shared<many>();
 
 	if (m_work->running()) {
@@ -1560,7 +1592,7 @@ bool fzn_library_view::all(int what, const QString &to, const QList<QByteArray> 
 		return false;
 	}
 	const auto ended = [this, st, what, to](bool stopped) {
-		const int left = (int)st->roots.size() - st->did;
+		const int left = (int)st->roots.size() - st->did - st->silent;
 		QString line = what == FZN_LIBRARY_ALL_GET
 		                       ? tr("Asked for %n file(s). They arrive in the background.", nullptr, st->did)
 		               : what == FZN_LIBRARY_ALL_REMOVE
@@ -1573,6 +1605,9 @@ bool fzn_library_view::all(int what, const QString &to, const QList<QByteArray> 
 			line += QLatin1Char(' ') + tr("Stopped with %n to go.", nullptr, (int)st->roots.size() - st->at);
 		else if (left)
 			line += QLatin1Char(' ') + tr("%n could not be: %1", nullptr, left).arg(st->why);
+		if (st->silent)
+			line += QLatin1Char(' ')
+			        + tr("%n stayed: no other device that has them was heard of for a month.", nullptr, st->silent);
 		(void)refresh();
 		say(line);
 	};
@@ -1583,12 +1618,17 @@ bool fzn_library_view::all(int what, const QString &to, const QList<QByteArray> 
 		        const QByteArray who = to.toUtf8();
 		        const uint8_t *root = (const uint8_t *)st->roots[st->at].constData();
 		        fzn_rpc_blob_fetch_resp_t out;
-		        const int rc = what == FZN_LIBRARY_ALL_GET ? fzn_rpc_blob_fetch(&m_rpc->c, root, &out)
+		        /* ONLY ON DEVICES SILENT FOR LONG, sec 2216: not removed by the hundred. */
+		        const bool silent = what == FZN_LIBRARY_ALL_REMOVE && silent_elsewhere(root, &st->heard);
+		        const int rc = silent ? (int)FZN_RPC_OK
+		                       : what == FZN_LIBRARY_ALL_GET ? fzn_rpc_blob_fetch(&m_rpc->c, root, &out)
 		                       : what == FZN_LIBRARY_ALL_REMOVE
 		                               ? fzn_rpc_file_remove(&m_rpc->c, root)
 		                               : fzn_rpc_file_share(&m_rpc->c, root, to.isEmpty() ? nullptr : who.constData(), 1);
 
-		        if (rc == FZN_RPC_OK)
+		        if (silent)
+			        st->silent++;
+		        else if (rc == FZN_RPC_OK)
 			        st->did++;
 		        else if (st->why.isEmpty())
 			        st->why = failed_words(m_rpc);

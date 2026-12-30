@@ -6252,7 +6252,7 @@ static int do_blob_remove(const cli_opts_t *o) {
 		return 1;
 	}
 	/* A COPY NOT HEARD OF FOR A MONTH is none to count on, sec 2216. */
-	if (known && other.heard_s > 30ll * 86400 && !o->force) {
+	if (known && other.heard_s > FZN_RPC_ELSE_COUNTED_S && !o->force) {
 		say("%zu other device(s) of yours have this file, and none was heard of for %s; the last was %s. Give --force to "
 		    "remove it here\n", other.others, span_words((uint64_t)other.heard_s, span), cli_safe(other.name, &sn));
 		return 1;

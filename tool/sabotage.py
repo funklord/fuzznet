@@ -5758,6 +5758,13 @@ SABOTAGES = [
 		'the picture at hand goes for a better one on a laptop not heard for a year; live_last_copy a -- sec 2216',
 	),
 	(
+		'all-removed-for-the-silent',
+		'gui/library_view.cpp',
+		'		if (at.value() <= FZN_RPC_ELSE_COUNTED_S)\n',
+		'		if (1)\n',
+		'making room removes by the hundred what only a laptop in a drawer has beside this device; library_view_test -- sec 2216',
+	),
+	(
 		'other-copy-silent-unsaid',
 		'gui/library_view.cpp',
 		'\tif (others && other.heard_s > 86400)\n',
