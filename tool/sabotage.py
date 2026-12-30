@@ -165,6 +165,20 @@ SABOTAGES = [
 		'every reminder of the night is said at once in the morning; live_away g -- sec 2214',
 	),
 	(
+		'away-spare-signs-after',
+		'node/daemon.c',
+		'\tif (!spare_until || boot_ms() >= spare_until) {\n',
+		'\tif (!spare_until) {\n',
+		'a spare typed in signs for whoever opens the laptop the next day; live_away g -- sec 2214',
+	),
+	(
+		'away-spare-by-the-clock-that-stood',
+		'node/daemon.c',
+		'\tspare_until = boot_ms() + FZN_SPARE_IN_HAND_S * 1000u;\n',
+		'\tspare_until = boot_ms() + 144u * FZN_SPARE_IN_HAND_S * 1000u;\n',
+		'a spare in hand outlives a sleep past its time; live_away g -- sec 2214',
+	),
+	(
 		'away-offer-open',
 		'node/daemon.c',
 		'\treturn boot_ms() / 1000u;\n',
@@ -14451,8 +14465,8 @@ SABOTAGES = [
 	(
 		"spare-in-hand-for-ever",
 		"node/daemon.c",
-		"\tif (spare_until && mono_ms() >= spare_until) {\n",
-		"\tif (spare_until && mono_ms() < 1u) {\n",
+		"\tif (spare_until && boot_ms() >= spare_until) {\n",
+		"\tif (spare_until && boot_ms() < 1u) {\n",
 		"a spare typed in once signs at that device from then on; by hand only -- sec 1870",
 	),
 	(
@@ -14752,7 +14766,7 @@ SABOTAGES = [
 	(
 		"offer-by-the-wall-clock",
 		"node/daemon.c",
-		"\treturn mono_ms() / 1000u;\n",
+		"\treturn boot_ms() / 1000u;\n",
 		"\treturn wall_clock();\n",
 		"a host offered for ten minutes is found for seventy after its clock is set back an hour; live_alarm_clock d -- sec 1972",
 	),

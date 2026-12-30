@@ -22619,11 +22619,12 @@ static int media_channel_ready(int fd);
 
 /* ---- join by request, sec 1288 ------------------------------------------ */
 
-/* THE OFFER'S CLOCK, seconds on the monotonic one: a host offered for ten minutes was found
- * for seventy where its wall clock was set back an hour (fuzzypickles, 2026-12-24). */
+/* THE OFFER'S CLOCK, seconds on one nobody sets: a host offered for ten minutes was found for
+ * seventy where its wall clock was set back an hour (fuzzypickles, 2026-12-24). It runs while
+ * the machine sleeps, as the life of the code in the offer does (sec 2214). */
 static uint64_t offer_clock_s(void)
 {
-	return mono_ms() / 1000u;
+	return boot_ms() / 1000u;
 }
 
 /* THE HOST'S OFFER: the discovery socket while it is open, -1 otherwise,
@@ -29663,7 +29664,9 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 
 /* THE ONE IN HAND, its seed in the signer and nowhere else, until this moment. */
 static fzn_sign_monocypher_t spare_signer;
-static fzn_sign_ops_t spare_sign_ops;
+static fzn_sign_ops_t spare_sign_ops, spare_raw_ops;
+/* BY `boot_ms`, sec 2214: by a clock that stood while the machine slept, one typed in and the lid
+ * shut was in hand still for whoever opened it the next day. */
 static uint64_t spare_until;
 
 static void spare_away(void)
@@ -29674,9 +29677,20 @@ static void spare_away(void)
 	spare_until = 0;
 }
 
+/* ITS TIME LOOKED AT AS IT SIGNS: what woke the machine may be asked for before `spare_tick`. */
+static int spare_signs(void *ctx, uint8_t sig[FZN_SIG_LEN], const uint8_t *msg, size_t msg_len)
+{
+	(void)ctx;
+	if (!spare_until || boot_ms() >= spare_until) {
+		say(FZN_ENTRY_NOTE, "node/spare", "the spare that was typed in is past its time: it signs nothing here");
+		return 0;
+	}
+	return spare_raw_ops.sign(spare_raw_ops.ctx, sig, msg, msg_len);
+}
+
 static void spare_tick(void)
 {
-	if (spare_until && mono_ms() >= spare_until) {
+	if (spare_until && boot_ms() >= spare_until) {
 		spare_away();
 		say(FZN_ENTRY_INFO, "node/spare", "the spare that was typed in is let go: it signs no more here");
 	}
@@ -29728,8 +29742,10 @@ static const char *spare_hold(const uint8_t seed[FZN_SIGN_SEED_LEN], uint8_t key
 		return "that is a spare of somebody else's, or of before you began anew: it has no say here";
 	}
 	memcpy(roots->spare, key, FZN_PUBKEY_LEN);
+	spare_raw_ops = spare_sign_ops;
+	spare_sign_ops.sign = spare_signs;
 	roots->spare_sign = &spare_sign_ops;
-	spare_until = mono_ms() + FZN_SPARE_IN_HAND_S * 1000u;
+	spare_until = boot_ms() + FZN_SPARE_IN_HAND_S * 1000u;
 	hex_of(key, FZN_PUBKEY_LEN, hex);
 	say(FZN_ENTRY_NOTE, "node/spare", "a spare in hand here, %.8s: what is taken out in the next %u s is signed by it too", hex,
 	    FZN_SPARE_IN_HAND_S);
@@ -29783,7 +29799,7 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	/* `get spare`, sec 1870: in hand, and for how many more seconds, or none (fuzzypickles,
 	 * 20261223T1358Z: nothing said it, so no client could and no test could see it end). */
 	if (request->parsed == FZN_VERB_GET) {
-		const uint64_t now = mono_ms();
+		const uint64_t now = boot_ms();
 
 		if (left)
 			return (size_t)snprintf(reply, cap, "malformed get spare\n");
@@ -29792,7 +29808,7 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		return (size_t)snprintf(reply, cap, "ok none\n");
 	}
 	if (request->parsed == FZN_VERB_REMOVE) {
-		const int held = spare_until != 0;
+		const int held = spare_until > boot_ms();
 
 		spare_away();
 		return (size_t)snprintf(reply, cap, held ? "ok\n" : "error no spare is in hand here\n");
