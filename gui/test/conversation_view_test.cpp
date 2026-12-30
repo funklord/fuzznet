@@ -39,6 +39,7 @@
 
 #include <qtkit/qtkit_style.h>
 
+#include <QEventLoop>
 #include <QUrl>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -157,7 +158,7 @@ static bool settled(fzn_conversation_view &v, bool begun)
 	return begun;
 }
 
-static int forwarding, ivy_line_gone;
+static int forwarding, ivy_line_gone, kim_line_gone;
 #define HAL_KEY "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
 /* WHAT WAITS FOR ITS TIME in hal's conversation, sec 2186: 1 none, 2 one, 3 one of each
  * state; -1 refused. What the node was asked to do of it. */
@@ -698,6 +699,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 			reply[at++] = (char)('a' + i % 26);
 		return at + (size_t)snprintf(reply + at, cap - at, "\n");
 	}
+	if (!strcmp(line, "list message kim 0") && kim_line_gone)
+		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",kim," ID2 ",in,read,1700005700000,1700005700000,1,lunch\n");
 	if (!strcmp(line, "list message kim 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 1 0 " BOB ",kim," ID1 ",in,-,1700005800000,1700005800000,1,"
@@ -1150,6 +1153,15 @@ protected:
 		return false;
 	}
 };
+
+/* The timers run for `ms`. */
+static void wait_ms(int ms)
+{
+	QEventLoop loop;
+
+	QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+	loop.exec();
+}
 
 int main(int argc, char **argv)
 {
@@ -2029,6 +2041,16 @@ int main(int argc, char **argv)
 		CHECK(k.drawn(0) && !k.playing(), "an APNG sticker was not drawn, or played unchosen");
 		k.select_line(0);
 		CHECK(k.playing(), "the chosen APNG sticker did not play");
+		/* THE LINES DRAWN AGAIN WHILE IT PLAYS, sec 2209: it plays on in the new line; and
+		 * with its line gone nothing plays, nor is the line that was let go of drawn to. */
+		CHECK(k.refresh() && k.playing(), "a sticker stopped as its lines were drawn again");
+		wait_ms(150);
+		CHECK(k.playing(), "a sticker drawn again did not play on");
+		kim_line_gone = 1;
+		CHECK(k.refresh() && !k.playing(), "a sticker plays on in a line that is gone");
+		if (!k.playing())
+			wait_ms(150);
+		kim_line_gone = 0;
 	}
 	/* ITS SOUND, sec 1301: the sticker flagged with one hands it to the
 	 * host's player, written once; one without, nothing. */

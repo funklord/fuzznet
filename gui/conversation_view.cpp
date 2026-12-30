@@ -1891,6 +1891,9 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	about.late = m_later->late();
 	about.now_ms = m_later->now_ms();
 	gather_held(m_held->lines, group, &about);
+	/* THE LINE WHOSE STICKER PLAYS goes with them, sec 2209: it plays on in the one drawn
+	 * in its place, which the choice made again finds, or ends with the line. */
+	m_playing = nullptr;
 	m_lines->clear();
 	for (int i = m_held->lines.size(); i-- > 0;) {
 		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
@@ -3426,10 +3429,13 @@ void fzn_conversation_view::select_line(int row)
 	/* A REFRESH PUTS THE CHOICE BACK ITSELF, and the same line chosen again
 	 * offers nothing new: its notice stands, an act's answer included. */
 	const QString key = choice_key(item);
-	if (!m_refreshing)
-		play(item);
-	if (m_refreshing || key == m_chosen)
+	if (m_refreshing)
 		return;
+	if (key == m_chosen) {
+		play_on(item);
+		return;
+	}
+	play(item);
 	m_chosen = key;
 	/* A NEW CHOICE ONLY: its sound once, not again at a refresh; and a
 	 * pop-up sticker across the log (sec 1302). */
@@ -4732,11 +4738,15 @@ bool fzn_conversation_view::take_second_offer() { return m_notice->act_second();
 /* THE CHOSEN LINE'S STICKER PLAYED, sec 1300, where its art is a Lottie
  * one this build draws; any other line chosen, or none, stops it on its
  * still. */
+static QByteArray sticker_key(const QListWidgetItem *item)
+{
+	return item ? item->data(ROLE_STICKER).toByteArray() + '\n' + item->data(ROLE_STICKER_TEXT).toString().toUtf8()
+	            : QByteArray();
+}
+
 void fzn_conversation_view::play(QListWidgetItem *item)
 {
-	const QByteArray key = item ? item->data(ROLE_STICKER).toByteArray() + '\n'
-	                                      + item->data(ROLE_STICKER_TEXT).toString().toUtf8()
-	                            : QByteArray();
+	const QByteArray key = sticker_key(item);
 
 	if (m_playing && m_playing != item)
 		rest();
@@ -4746,6 +4756,17 @@ void fzn_conversation_view::play(QListWidgetItem *item)
 	m_playing_key = key;
 	m_art->playing_for.start();
 	m_play->start();
+}
+
+/* THE SAME LINE CHOSEN AGAIN BY A REFRESH, sec 2209, `item` drawn in its place: what
+ * played goes on from where it was, and what has played out does not begin again. One whose
+ * art came only now plays. */
+void fzn_conversation_view::play_on(QListWidgetItem *item)
+{
+	if (!item || sticker_key(item) != m_playing_key)
+		play(item);
+	else if (m_play->isActive())
+		m_playing = item;
 }
 
 /* THE PLAYED STICKER BACK ON ITS STILL, the timer stopped. */

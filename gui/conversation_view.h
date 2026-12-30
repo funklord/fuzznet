@@ -458,6 +458,7 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	int sticker_box(const QByteArray &pack, qulonglong id, struct fzn_sticker_entry *out);
 	void play(QListWidgetItem *item);
+	void play_on(QListWidgetItem *item);
 	void rest();
 	void play_frame();
 	void sound(QListWidgetItem *item);

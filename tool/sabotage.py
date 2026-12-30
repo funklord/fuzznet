@@ -47679,6 +47679,14 @@ SABOTAGES = [
 	 """		if (is_one_of(r, what) && !roots.isEmpty())
 """,
 	 "a file that came to the library after its question was asked is shared or removed with those it was about; library_view_test 'a file that came after the question was shared' -- sec 2209"),
+	("a-playing-sticker-outlives-its-line",
+	 "gui/conversation_view.cpp",
+	 """	m_playing = nullptr;
+	m_lines->clear();
+""",
+	 """	m_lines->clear();
+""",
+	 "the lines drawn again while a sticker plays leave the view drawing its frames to a line freed; conversation_view_test 'a sticker plays on in a line that is gone' -- sec 2209"),
 ]
 
 
