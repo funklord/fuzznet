@@ -2490,6 +2490,39 @@ static void test_a_checklist_is_used_as_one(void)
 	field->setText(QStringLiteral("salt"));
 	enter_key(field);
 	CHECK(w.body_text() == QStringLiteral("[x] rye bread, two\n[ ] salt"), "the next words were not a new item");
+	/* THE LIST READ AGAIN WHILE THE WORDS ARE WRITTEN, sec 2209, another device having taken
+	 * out the item before: the words are for the item they were begun for, and for none. */
+	for (const char *word : { "flour", "yeast" }) {
+		field->setText(QString::fromLatin1(word));
+		enter_key(field);
+	}
+	body->setTextCursor(QTextCursor(body->document()->findBlockByNumber(2)));
+	change->click();
+	field->setText(QStringLiteral("rye flour"));
+	node_ask(nullptr, ("remove item " + w.open_id() + " 1").toUtf8().constData(), reply, sizeof(reply));
+	w.refresh();
+	enter_key(field);
+	CHECK(w.body_text() == QStringLiteral("[x] rye bread, two\n[ ] rye flour\n[ ] yeast"),
+	      "an item's words, begun before the list was read again, went over another item");
+	body->setTextCursor(QTextCursor(body->document()->findBlockByNumber(1)));
+	change->click();
+	field->setText(QStringLiteral("spelt flour"));
+	node_ask(nullptr, ("remove item " + w.open_id() + " 1").toUtf8().constData(), reply, sizeof(reply));
+	w.refresh();
+	enter_key(field);
+	CHECK(w.body_text() == QStringLiteral("[x] rye bread, two\n[ ] yeast")
+	              && w.status().contains(QStringLiteral("no longer in this list")) && field->text() == QStringLiteral("spelt flour"),
+	      "an item's words went over another once it was gone, or were lost");
+	body->setTextCursor(QTextCursor(body->document()));
+	change->click();
+	field->clear();
+	field->setText(QStringLiteral("rye bread, two"));
+	enter_key(field);
+	node_ask(nullptr, ("remove item " + w.open_id() + " 1").toUtf8().constData(), reply, sizeof(reply));
+	w.refresh();
+	field->setText(QStringLiteral("salt"));
+	enter_key(field);
+	CHECK(w.body_text() == QStringLiteral("[x] rye bread, two\n[ ] salt"), "fixture: as before");
 	/* AND IN BINARY, as a host's socket is asked. */
 	w.answer_binary(node_binary, nullptr);
 	CHECK(w.change_item(1, QStringLiteral("sea salt")) && w.body_text().endsWith(QStringLiteral("[ ] sea salt")),

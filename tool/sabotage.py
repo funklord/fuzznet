@@ -47651,6 +47651,13 @@ SABOTAGES = [
 	 """	if (from && !w->roots && from == w->next)
 """,
 	 "a file removed between two pages of `add tags from N` moves the rest down, and the next is never read; files_test 'a file was passed by' -- sec 2209"),
+	("an-item-changed-by-its-line",
+	 "gui/notebook_view.cpp",
+	 """change_item(m_changing, words, m_changing_was))
+""",
+	 """change_item(m_changing, words))
+""",
+	 "the words written for one item of a list go over another, a device having taken one out before it; notebook_view_test 'went over another item' -- sec 2209"),
 ]
 
 

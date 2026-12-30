@@ -3888,9 +3888,13 @@ bool fzn_notebook_view::add_item(const QString &text)
 	return true;
 }
 
-bool fzn_notebook_view::item_now(int *index)
+QString fzn_notebook_view::words_at(int index) const
 {
-	const QString was = m_body->document()->findBlockByNumber(*index).text().mid(4);
+	return m_body->document()->findBlockByNumber(index).text().mid(4);
+}
+
+bool fzn_notebook_view::item_now(int *index, const QString &was)
+{
 	int found = -1;
 
 	refresh_note();
@@ -3919,8 +3923,9 @@ void fzn_notebook_view::item_entered()
 			m_item_text->clear();
 		return;
 	}
-	const int at = m_changing;
-	if (words == m_changing_was || change_item(at, words))
+	/* THE ITEM THE FIELD WAS GIVEN, sec 2209: the list goes on being read while it is written
+	 * in, and another may stand at that line by now. */
+	if (words == m_changing_was || change_item(m_changing, words, m_changing_was))
 		change_item_started(-1);
 }
 
@@ -3932,7 +3937,7 @@ void fzn_notebook_view::change_item_started(int index)
 	if (!change && m_changing < 0)
 		return;
 	m_changing = change ? index : -1;
-	m_changing_was = change ? m_body->document()->findBlockByNumber(index).text().mid(4) : QString();
+	m_changing_was = change ? words_at(index) : QString();
 	m_item_text->setText(m_changing_was);
 	m_item_text->setPlaceholderText(QStringLiteral("New item"));
 	m_add_item->setText(change ? tr("Save item") : QStringLiteral("Add item"));
@@ -3942,10 +3947,15 @@ void fzn_notebook_view::change_item_started(int index)
 
 bool fzn_notebook_view::change_item(int index, const QString &text)
 {
+	return change_item(index, text, words_at(index));
+}
+
+bool fzn_notebook_view::change_item(int index, const QString &text, const QString &was)
+{
 	QString why;
 	const QString one_line = QString(text).replace(QLatin1Char('\n'), QLatin1Char(' '));
 
-	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size() || one_line.isEmpty() || !item_now(&index))
+	if (shared() || !m_is_list || index < 0 || one_line.isEmpty() || !item_now(&index, was))
 		return false;
 	if (note_item(FZN_RPC_NOTE_ITEM_WORDS, index, one_line, &why) != 1) {
 		fail(tr("The item was not changed: %1").arg(why));
@@ -3994,7 +4004,7 @@ bool fzn_notebook_view::toggle_item(int index)
 	if (!m_is_list || index < 0 || index >= m_ticks.size())
 		return false;
 	const bool was = m_ticks[index];
-	if (!item_now(&index))
+	if (!item_now(&index, words_at(index)))
 		return false;
 	/* TICKED THERE ALREADY, as it was meant to be here. */
 	if (m_ticks[index] != was)
@@ -4052,7 +4062,7 @@ bool fzn_notebook_view::remove_item(int index)
 {
 	QString why;
 
-	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size() || !item_now(&index))
+	if (shared() || !m_is_list || index < 0 || index >= m_ticks.size() || !item_now(&index, words_at(index)))
 		return false;
 	if (note_item(FZN_RPC_NOTE_ITEM_REMOVE, index, QString(), &why) != 1) {
 		fail(QStringLiteral("The item was not removed: %1").arg(why));

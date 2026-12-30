@@ -308,8 +308,11 @@ private:
 	void say(const QString &line);
 	void tell(const QString &line);
 	/* AN ITEM AS IT WAS SHOWN, found again in the list as it is now: another
-	 * device may have moved it since. False where it is gone, said. */
-	bool item_now(int *index);
+	 * device may have moved it since. False where it is gone, said.
+	 * `was` is its words, `words_at` those at a line now. */
+	bool item_now(int *index, const QString &was);
+	QString words_at(int index) const;
+	bool change_item(int index, const QString &text, const QString &was);
 	void change_item_started(int index);
 	void item_entered();
 	bool eventFilter(QObject *watched, QEvent *event) override;
