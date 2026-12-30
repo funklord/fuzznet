@@ -18784,17 +18784,38 @@ static size_t n_news_from;
  * request being answered holds a pointer into it -- the reply was sealed
  * under whichever peer the reload left at that slot, measured in sec 614
  * as an offer answered under another device's session and timing out. */
+static void asked_answered(const uint8_t root[FZN_PUBKEY_LEN]);
+
 static int take_offered(void *ctx, const fzn_contact_device_t *d)
 {
 	if (!keep_device((const uint8_t *)ctx, d))
 		return 0;
 	contact_pair_due = 1;
 	/* AN OFFER FROM A USER THIS ONE ASKED is the answer, sec 619. */
-	(void)fzn_contact_asked_answered(node_apply.store, (const uint8_t *)ctx);
+	asked_answered((const uint8_t *)ctx);
 	return 1;
 }
 
 static void hex_of(const uint8_t *b, size_t n, char *out);
+
+/* A REQUEST THIS USER SENT IS ANSWERED, and the windows told the first time, sec 2208:
+ * nothing was, so whoever asked read "waiting for them to answer" until something else
+ * had their lists read again. */
+static void asked_answered(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	static fzn_contact_asked_t a;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (fzn_contact_asked_get(node_apply.store, root, &a) != FZN_CONTACT_REQUEST_OK || a.answered)
+		return;
+	hex_of(root, FZN_PUBKEY_LEN, hex);
+	if (fzn_contact_asked_answered(node_apply.store, root) != FZN_CONTACT_REQUEST_OK) {
+		say(FZN_ENTRY_WARNING, "contact/request", "that %.16s answered this user's request could not be kept", hex);
+		return;
+	}
+	say(FZN_ENTRY_INFO, "contact/request", "%.16s answered this user's request: they are contacts", hex);
+	publish("contact", hex);
+}
 
 /* EVERY CONTACT DEVICE ITS OWNER REVOKED, sec 776: forgotten and
  * un-paired, so no line goes to it and none it sends speaks for its owner.
@@ -31802,7 +31823,7 @@ static void contact_talk_over(void *ctx)
 	if (ct->ok) {
 		unheard_note(ct->contact, 1);
 		/* A CONTACT THAT ANSWERS has answered any request to it, sec 619. */
-		(void)fzn_contact_asked_answered(node_apply.store, ct->contact);
+		asked_answered(ct->contact);
 		/* AND ONE DROPPED AS TAKEN OUT that answers is asked on, sec 2052. */
 		if (worded_target(ct->hosts[ct->at]))
 			heard_heard(ct->hosts[ct->at]->pairing.node, 1);

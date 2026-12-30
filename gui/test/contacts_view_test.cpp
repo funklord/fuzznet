@@ -97,6 +97,8 @@ static int silent;
 static int no_peers;
 /* This host has no address yet; one is set (sec 1539). */
 static int no_address;
+/* Alice has answered the request to her (sec 2208). */
+static int said_yes;
 static char address_set[160];
 static int checks_old;
 static char last[160];
@@ -183,6 +185,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	/* ALICE WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk,
 	 * item 5). */
+	if (!strcmp(line, "list asked 0") && said_yes)
+		return (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strcmp(line, "list asked 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
 	if (two_unnamed && !strcmp(line, "list request 0"))
@@ -681,7 +685,15 @@ int main(int argc, char **argv)
 		              && v.status().startsWith("Your card carries 203.0.113.5:4000"),
 		      "the card made after an address was chosen was not drawn to be scanned");
 	}
-
+	/* ALICE SAYS YES, sec 2208: said over the words that she was asked, once. */
+	{
+		CHECK(v.refresh() && !v.status().contains("said yes"), "an answer nobody gave was said");
+		said_yes = 1;
+		CHECK(v.refresh() && v.status() == "alice said yes: you are contacts now.", "a request's yes was not said");
+		CHECK(v.refresh() && v.status() == "alice said yes: you are contacts now.", "the yes lasted one look");
+		said_yes = 0;
+		v.refresh();
+	}
 	/* THE HOST'S BADGE on a contact's row (sec 1561), dimmed when stale. */
 	{
 		auto *table = v.findChild<QTableWidget *>();

@@ -47500,6 +47500,20 @@ SABOTAGES = [
 		"",
 		"the card made once an address is chosen is copied and not drawn for a friend's camera; contacts_view_test -- sec 2208",
 	),
+	(
+		"gui-contacts-yes-unsaid",
+		"gui/contacts_view.cpp",
+		"m_keys->waiting.contains(root) && !asked.contains(root)",
+		"0",
+		"that a friend was asked stands on after they said yes; contacts_view_test -- sec 2208",
+	),
+	(
+		"contact-yes-untold",
+		"node/daemon.c",
+		"they are contacts\", hex);\n\tpublish(\"contact\", hex);\n",
+		"they are contacts\", hex);\n",
+		"who asked somebody to be a contact is told nothing of the yes, and their window says they wait; live_typing setup -- sec 2208",
+	),
 ]
 
 

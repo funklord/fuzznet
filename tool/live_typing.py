@@ -5,6 +5,8 @@ Two stores over loopback, two users who are contacts, each host running througho
 as live_call.py's. A's client says `add typing KEY` as a window does while its user
 types to B.
 
+    -  as the two become contacts, A, who asked, is told `event contact KEY`
+       once B says yes (sec 2208)
     a  A types to B, said once though no session stands yet: B lists A typing
        within 3 s (`list typing`) and B's subscriber is told
        `event typing KEY`; A's own subscriber is told nothing of A's own saying
@@ -19,7 +21,8 @@ types to B.
     f  B turns its own message/typing off, and still sees A typing: the setting
        is what B sends, not what B is shown (the holder, 2026-12-12)
 
-Against a daemon that drops the typing word, a never lists A; against one that
+Against a daemon that says nothing of a request answered, A is never told of
+B's yes; against one that drops the typing word, a never lists A; against one that
 keeps it forever, c never forgets; against one that reads its own off as the
 other's, f fails.
 
@@ -110,16 +113,24 @@ def main(argv):
 			got = ask(socks["a"], "add contact bea " + card.split(" ", 1)[1].strip())
 			if got.strip() != "ok " + keys["b"]:
 				raise failed("setup: add contact answered %r" % got)
+			# THE ASKER IS TOLD OF THE YES, sec 2208: A's window reads its contacts
+			# again on `event contact KEY`, and said "waiting for them to answer" on.
+			heard_a = subscriber(socks["a"], "a's events")
+			if heard_a.first != "ok events":
+				raise failed("setup: get events answered %r" % heard_a.first)
 			until("setup: B never kept A's request",
 			      lambda: ask(socks["b"], "grant request %s ada" % keys["a"]) == "ok", 30.0)
 			for who in ("a", "b"):
 				started[who].wait_for(HOSTS_RE, "%s holding the other's host" % who.upper(),
 				                      within=HOSTS_S)
 			a, b = keys["a"], keys["b"]
+			yes = heard_a.lines_within(3.0).count("event contact " + b)
+			if yes != 1:
+				raise failed("setup: A's subscriber was told %d time(s) that B said yes" % yes)
+			print("livecheck: setup: A's subscriber was told once that B said yes")
 			heard_b = subscriber(socks["b"], "b's events")
-			heard_a = subscriber(socks["a"], "a's events")
-			if heard_b.first != "ok events" or heard_a.first != "ok events":
-				raise failed("setup: get events answered %r and %r" % (heard_a.first, heard_b.first))
+			if heard_b.first != "ok events":
+				raise failed("setup: get events answered %r" % heard_b.first)
 
 			def say(state=""):
 				got = ask(socks["a"], ("add typing %s %s" % (b, state)).strip())

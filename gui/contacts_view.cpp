@@ -35,6 +35,7 @@
 #include <QComboBox>
 #include <QGuiApplication>
 #include <QHash>
+#include <QSet>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -53,6 +54,7 @@ struct fzn_contacts_view::keys {
 	QVector<uint8_t> state;      /* each contact's fzn_rpc_contact_state_t */
 	QVector<QByteArray> request; /* each request's host key, 32 bytes */
 	QHash<QByteArray, quint64> checked; /* since when, by a contact's key (sec 1873) */
+	QSet<QByteArray> waiting; /* whom this user asked and who had not answered at the last look */
 };
 
 static void checked_kept(void *ctx, const uint8_t key[32], uint64_t checked_s)
@@ -818,15 +820,18 @@ bool fzn_contacts_view::refresh()
 	 * person waiting could not tell they wait. A node of before it says
 	 * nothing, and nobody waits. */
 	QHash<QByteArray, quint64> asked;
+	bool asked_read = false;
 	{
 		fzn_rpc_contact_asked_list_resp_t waiting;
 		memset(&waiting, 0, sizeof waiting);
-		if (fzn_rpc_contact_asked_list(&m_rpc->c, &waiting) == FZN_RPC_OK)
+		asked_read = fzn_rpc_contact_asked_list(&m_rpc->c, &waiting) == FZN_RPC_OK;
+		if (asked_read)
 			for (size_t i = 0; i < waiting.count; i++)
 				asked.insert(QByteArray((const char *)waiting.entries[i].root_pubkey, 32), waiting.entries[i].expires_at);
 		fzn_rpc_contact_asked_list_release(&waiting);
 	}
 	const quint64 now_s = (quint64)QDateTime::currentSecsSinceEpoch();
+	QStringList answered; /* waited for at the last look, and contacts now */
 	m_contacts->setRowCount((int)list.count);
 	m_keys->contact.clear();
 	m_keys->state.clear();
@@ -846,6 +851,8 @@ bool fzn_contacts_view::refresh()
 			const QString badge = m_badge && p->state == FZN_RPC_CONTACT_ACTIVE ? m_badge(name, &stale) : QString();
 			QString said = state_words(p->state);
 			const QByteArray root((const char *)p->root_pubkey, 32);
+			if (asked_read && said.isEmpty() && m_keys->waiting.contains(root) && !asked.contains(root))
+				answered.append(name);
 			if (said.isEmpty() && asked.contains(root))
 				said = asked.value(root) && asked.value(root) < now_s ? tr("Asked; no answer came")
 				                                                     : tr("Asked; waiting for them to answer");
@@ -898,6 +905,8 @@ bool fzn_contacts_view::refresh()
 	free(list.entries);
 	say(list.count || pending->count ? QString() : tr("No contacts yet."));
 	delete pending;
+	if (asked_read)
+		m_keys->waiting = QSet<QByteArray>(asked.keyBegin(), asked.keyEnd());
 	/* One table's row is chosen at a time; whichever was, is again. */
 	const int contact = contact_place.restore(), request = request_place.restore();
 	if (request >= 0)
@@ -905,6 +914,11 @@ bool fzn_contacts_view::refresh()
 	else
 		select_contact(contact);
 	answer.restore();
+	/* THEY SAID YES, sec 2208: over the last answer, as "asked, they answer from their
+	 * requests" would stand on beside a contact already made. */
+	if (!answered.isEmpty())
+		say(answered.size() == 1 ? tr("%1 said yes: you are contacts now.").arg(answered.first())
+		                         : tr("These said yes, and are contacts now: %1.").arg(answered.join(QStringLiteral(", "))));
 	return true;
 }
 
