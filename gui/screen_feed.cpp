@@ -685,7 +685,8 @@ void fzn_screen_feed::ask_trinity(const QString &words)
 		        QStringLiteral("dcop"), { qEnvironmentVariable("TDEDIR", QStringLiteral("/opt/trinity")) + QStringLiteral("/bin") });
 	if (dcop.isEmpty())
 		return;
-	auto *p = new QProcess;
+	/* THE OWNER'S, as one let go of ends after the feed, and the loop may have ended before it. */
+	auto *p = new QProcess(m->owner);
 	const std::shared_ptr<bool> asking = m->asking;
 
 	m->trinity = p;
