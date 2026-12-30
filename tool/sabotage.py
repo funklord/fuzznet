@@ -13764,6 +13764,13 @@ SABOTAGES = [
 		"a node that took the claim as another became the face ends, and a window starting it has none; live_face only -- sec 1940",
 	),
 	(
+		"handed-on-to-another",
+		"node/daemon.c",
+		"\t\tif (end != w && *end == ':' && pid == (long)getpid()) {\n",
+		"\t\tif (end != w && *end == ':') {\n",
+		"a node started with the environment of one before it takes that one's count and listener for its own: it ends rather than following, or closes its claim; live_face only -- sec 1940",
+	),
+	(
 		"trusted-k-not-raised",
 		"node/trusted.c",
 		"\td.k = k ? k : t->now->k;\n",
@@ -34242,8 +34249,8 @@ SABOTAGES = [
 	(
 		"restart-listener-not-kept",
 		"node/daemon.c",
-		"\tkeep = lfd >= 0 && fcntl(lfd, F_SETFD, 0) == 0 && snprintf(word, sizeof(word), \"%d\", lfd) > 0\n",
-		"\tkeep = 0 && fcntl(lfd, F_SETFD, 0) == 0 && snprintf(word, sizeof(word), \"%d\", lfd) > 0\n",
+		"\tkeep = lfd >= 0 && fcntl(lfd, F_SETFD, 0) == 0 && hand_on(FZND_LISTEN_FD, lfd);\n",
+		"\tkeep = 0 && fcntl(lfd, F_SETFD, 0) == 0 && hand_on(FZND_LISTEN_FD, lfd);\n",
 		"the socket's path is gone while the node starts again in place, and a request then finds none; live_location phase s -- sec 1259",
 	),
 	(

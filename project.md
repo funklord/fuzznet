@@ -95839,6 +95839,16 @@ follower's start, as it always did.
 **Tests:** `tool/live_face.py` e: a listener that holds no claim stands for the face that came,
 and the node starts again three times and ends. Sabotage: one entry.
 
+**What is handed on is for the same process, 2026-12-30.** fuzzypickles, 20261229T1241Z: a node started
+by `fzp node-start-again` ended at its first try, with no word of starting again. That command starts the
+new node with the environment the old one was started with, read from `/proc`, where no `unsetenv` shows:
+the old one had itself started again three times, and its count came with it. The kept listener's number
+(sec 1259) came the same way, and the new node closed whichever of its own descriptors had that number, the
+store's claim if it was that one. Both, and the mark of having refused huge pages, now say the process they
+are for, `PID:NUMBER`: an exec keeps it, and anything started anew is another. *Rejected:* that whoever
+starts a node drops these names -- every such program would have to know them. `live_face` e and f are
+started with another's; sabotage: one entry.
+
 ## 1941. What the 30 s buy, and an automatic refusal within them, 2026-12-23 {#wait-worth}
 
 Status:  settled 2026-12-23
@@ -109934,7 +109944,8 @@ sent. *Reading every stream from its beginning at each parting*: seconds of a lo
   record is longer, and the clear said the same version: every clear written before was refused, in the journal
   and as this host keeps it, so an old phone's cleared conversation stayed on a new laptop. What says a head is
   version 2 now, and what has none to say, as every group's clear, is written as first, so an older host obeys
-  it. **Left:** one with heads does nothing on a host from before until it is updated.
+  it. One with heads does nothing on a host from before until it is updated, and is obeyed as that host starts
+  updated, from a sibling's copy (3 runs of 3 against 1836b774, 2026-12-30); so it is not written twice.
 - **Read from where the stream ends now, and never from before it begins.** A device that joined after
   the first records went by their age has a place of nought and a journal that begins later. Put back
   to that place it asked for a record nobody has, and took in no line of that device's, for good.
@@ -109985,8 +109996,7 @@ order is held meanwhile, 16 to 32 bytes a line, and let go after.
 **A key nobody has** is looked for once: which place lacks one was asked at every absorb by walking the
 conversation, 20000 rows for a line. Now 7.
 
-**Left.** A clear by a build of before the head was said is not read by this one, nor this one's by that:
-they were on master for some hours, in no release. A
+**Left.** This one's clear is not read by a build of before the head was said until that is updated. A
 line sent from this device that never settled keeps its words a week past a clear, as before.
 
 ### Duplicates removed by groups found before the catalogue changed (sec 2184)

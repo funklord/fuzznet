@@ -27018,6 +27018,39 @@ static size_t admin_chain_local(fzn_origin_t origin, const fzn_request_t *reques
  * not be, having said so. */
 static void flush_held(void);
 
+/* A NUMBER FOR THE IMAGE THAT FOLLOWS IN THIS PROCESS, in the environment, with the process it
+ * is for: an exec keeps that, and a program started with this one's environment -- a node
+ * started anew with what the one before was started with, read from /proc -- is another. Such a
+ * one took the face's changes as its own and ended at the first (fuzzypickles, 20261229T1241Z),
+ * and would have closed whichever descriptor of its own had the listener's number. */
+static int hand_on(const char *name, long v)
+{
+	char word[48];
+	const int n = snprintf(word, sizeof(word), "%ld:%ld", (long)getpid(), v);
+
+	return n > 0 && (size_t)n < sizeof(word) && setenv(name, word, 1) == 0;
+}
+
+/* WHAT THE IMAGE BEFORE HANDED ON, the name taken either way; -1 for nothing, or another's. */
+static long handed_on(const char *name)
+{
+	const char *w = getenv(name);
+	long pid = 0, v = -1;
+	char *end = NULL;
+
+	if (w) {
+		pid = strtol(w, &end, 10);
+		if (end != w && *end == ':' && pid == (long)getpid()) {
+			w = end + 1;
+			v = strtol(w, &end, 10);
+			if (end == w || *end || v < 0)
+				v = -1;
+		}
+		(void)unsetenv(name);
+	}
+	return v;
+}
+
 /* THE LISTENER CARRIED ACROSS A START IN PLACE, sec 1259: its descriptor named
  * in the environment for the image that follows. */
 #define FZND_LISTEN_FD "FZND_LISTEN_FD"
@@ -27046,7 +27079,6 @@ static int start_again(int lfd, const char *sock_path)
 {
 	long fd, max = sysconf(_SC_OPEN_MAX);
 	sigset_t term, was;
-	char word[24];
 	int keep;
 
 	/* A TUNE BEING HEARD is let go, and the ways others are reached by: the new image knows
@@ -27069,8 +27101,7 @@ static int start_again(int lfd, const char *sock_path)
 	(void)setenv(FZND_TERM_HELD, "1", 1);
 	/* THE LISTENER KEPT, its path still bound: what arrives while this
 	 * starts again waits for the new image rather than finding nothing. */
-	keep = lfd >= 0 && fcntl(lfd, F_SETFD, 0) == 0 && snprintf(word, sizeof(word), "%d", lfd) > 0
-	       && setenv(FZND_LISTEN_FD, word, 1) == 0;
+	keep = lfd >= 0 && fcntl(lfd, F_SETFD, 0) == 0 && hand_on(FZND_LISTEN_FD, lfd);
 	if (!keep)
 		fzn_socket_close(lfd, sock_path);
 	if (max < 0 || max > 65536)
@@ -27103,19 +27134,13 @@ static int start_again(int lfd, const char *sock_path)
  * otherwise, and the name taken either way. */
 static int listener_kept(const char *sock_path)
 {
-	const char *w = getenv(FZND_LISTEN_FD);
+	const long v = handed_on(FZND_LISTEN_FD);
 	struct sockaddr_un a;
 	socklen_t al = sizeof(a), ll;
 	int fd = -1, listening = 0;
-	char *end = NULL;
 	size_t pl;
-	long v;
 
-	if (!w)
-		return -1;
-	v = strtol(w, &end, 10);
-	(void)unsetenv(FZND_LISTEN_FD);
-	if (!sock_path || !end || *end || v < 3 || v > 65535)
+	if (!sock_path || v < 3 || v > 65535)
 		return -1;
 	fd = (int)v;
 	ll = sizeof(listening);
@@ -68985,10 +69010,10 @@ void fzn_daemon_refuse_huge_pages(char *const *argv)
 	/* ONCE: the environment carries that this run is the second, so a
 	 * huge page the kernel still hands out -- a refusal it ignores --
 	 * never loops. */
-	if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) != 0 || getenv(FZND_THP_ONCE) || !argv
+	if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) != 0 || handed_on(FZND_THP_ONCE) >= 0 || !argv
 	    || !argv[0] || !huge_pages_held())
 		return;
-	if (setenv(FZND_THP_ONCE, "1", 1) != 0)
+	if (!hand_on(FZND_THP_ONCE, 1))
 		return;
 	execv("/proc/self/exe", argv);
 #else
@@ -70586,12 +70611,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * then had none. */
 #ifdef FZN_CLAIM_FILE_ON
 		if (serr == FZN_SOCKET_ERR_IN_USE && face_claim) {
-			const char *was = getenv(FZND_FACE_AGAIN);
-			const int again = was ? atoi(was) : 0;
-			char word[8];
+			const long was = handed_on(FZND_FACE_AGAIN), again = was < 0 ? 0 : was;
 
-			if (again < 3 && snprintf(word, sizeof(word), "%d", again + 1) > 0 && setenv(FZND_FACE_AGAIN, word, 1) == 0) {
-				say(FZN_ENTRY_NOTE, "node", "%s is served by another that became the face meanwhile: starting again to follow it (%d of 3)",
+			if (again < 3 && hand_on(FZND_FACE_AGAIN, again + 1)) {
+				say(FZN_ENTRY_NOTE, "node", "%s is served by another that became the face meanwhile: starting again to follow it (%ld of 3)",
 				    sock_path, again + 1);
 				(void)fzn_claim_release(face_claim);
 				face_claim = NULL;

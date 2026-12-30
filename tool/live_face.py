@@ -24,9 +24,11 @@ One store, two fuzznetd processes on it, each with a socket of its own.
        call and the rest as unsupported, not with its status line (sec 1421)
     e  a node that takes the claim and finds its socket served by another --
        the face changing hands as it starts (fuzzypickles, 2026-12-22) -- starts
-       again to follow it, three times at the most, and then ends saying so
+       again to follow it, three times at the most, and then ends saying so; also where
+       it was started with the environment of one that had done so (20261229T1241Z)
     f  a follower started with TERM blocked, as a start in place leaves one,
-       unblocks it, and stops on TERM, its socket removed (sec 2077)
+       unblocks it, and stops on TERM, its socket removed (sec 2077). Its face was started
+       with another's kept listener named, by the number its claim has, and holds the claim
 
 Against a daemon that takes no claim, B boots a second writer on A's store
 and phase b's `status` comes from B itself, not A. Against sec 667's
@@ -345,19 +347,32 @@ def main(argv):
 			socks["fa"] = os.path.join(sock_dir, "fa")
 			socks["fb"] = os.path.join(sock_dir, "fb")
 
-			def start_in(who, store_here, preexec=None):
+			def start_in(who, store_here, preexec=None, env=None):
 				log = open(os.path.join(scratch, who + ".err"), "w")
 				p = subprocess.Popen([fuzznetd, "--socket=" + socks[who], "--fuzznet-dir=" + store_here,
 				                      "--log-dir=" + os.path.join(scratch, "log-" + who),
 				                      "--fuzznet-service=1", "--fuzznet-product=1"],
 				                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-				                     preexec_fn=preexec)
+				                     preexec_fn=preexec, env=dict(os.environ, **(env or {})))
 				procs.append(p)
 				return p
 
 			fa = start_in("fa", f_store)
 			if not ask(socks["fa"], "status", within=30.0).startswith("ok "):
 				raise failed("f: the face did not answer")
+			claims = []
+			for n in os.listdir("/proc/%d/fd" % fa.pid):
+				try:
+					if os.readlink("/proc/%d/fd/%s" % (fa.pid, n)) == os.path.join(os.path.realpath(f_store), "claim"):
+						claims.append(n)
+				except FileNotFoundError:
+					pass # one it opened for a moment
+			if len(claims) != 1:
+				raise failed("f: the face holds its claim by %r" % claims)
+			stop(fa)
+			fa = start_in("fa", f_store, env={"FZND_LISTEN_FD": "1:" + claims[0]})
+			if not ask(socks["fa"], "status", within=30.0).startswith("ok "):
+				raise failed("f: the face did not answer, started with another's listener named")
 			fb = start_in("fb", f_store, preexec=lambda: signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM}))
 			until = time.monotonic() + 20.0
 			while "following the face" not in said("fb"):
@@ -415,7 +430,8 @@ def main(argv):
 				with open(race_log, "w") as r_log:
 					r_proc = subprocess.Popen([fuzznetd, "--socket=" + held_sock, "--fuzznet-dir=" + race_store,
 					                           "--log-dir=" + os.path.join(scratch, "log-race")],
-					                          stdout=r_log, stderr=subprocess.STDOUT, start_new_session=True)
+					                          stdout=r_log, stderr=subprocess.STDOUT, start_new_session=True,
+					                          env=dict(os.environ, FZND_FACE_AGAIN="1:3"))
 					procs.append(r_proc)
 					try:
 						rc = r_proc.wait(timeout=60.0)
