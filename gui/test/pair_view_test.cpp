@@ -91,7 +91,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	snprintf(last, sizeof last, "%s", line);
 	if (refuse_join && !strncmp(line, "add join ", 9))
-		return (size_t)snprintf(reply, cap, "error that code has run out\n");
+		return (size_t)snprintf(reply, cap, refuse_join == 2 ? "malformed that is not an invite\n" : "error that code has run out\n");
 	return (size_t)snprintf(reply, cap, "%s\n", strncmp(line, "add join ", 9) ? "ok" : join_word);
 }
 
@@ -278,6 +278,11 @@ int main(int argc, char **argv)
 	settle(&v);
 	CHECK(!strcmp(last, "add join FZI1:OLDCODE") && v.status() == "that code has run out" && !v.joining(),
 	      "a code the node refused was not said in its words");
+	refuse_join = 2;
+	CHECK(v.join("FZI1:CUTSHO"), "a code was not handed over");
+	settle(&v);
+	CHECK(v.status() == "That code is not whole. Copy it again from its first letter to its last." && !v.joining(),
+	      "of a code cut short nothing a person can act on was said");
 	refuse_join = 0;
 
 	/* BY JOIN AND BY ENTER, as a person does; Enter not again while asking. */

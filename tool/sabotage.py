@@ -47536,6 +47536,13 @@ SABOTAGES = [
 		"a code or a card carries an address this device has left, and the other end asks it for minutes; devices_view_test, contacts_view_test -- sec 2208",
 	),
 	(
+		"gui-pair-code-cut-short",
+		"gui/pair_view.cpp",
+		"\t\tif (why.contains(QStringLiteral(\"not an invite\"))",
+		"\t\tif (false && why.contains(QStringLiteral(\"not an invite\"))",
+		"a join code cut short as it was copied reads \"that is not an invite\"; pair_view_test -- sec 2208",
+	),
+	(
 		"gui-media-loaded-on-the-window",
 		"gui/media_ready.h",
 		"\t\tload.thread->start(QThread::LowPriority);\n",

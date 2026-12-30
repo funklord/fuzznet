@@ -431,7 +431,10 @@ bool fzn_pair_view::join(const QString &code)
 		uint8_t before[32];
 		int over = 0;
 		const int rc = fzn_rpc_device_join_begin_over(&rpc->c, text.constData(), (size_t)text.size(), before, &over);
-		const QString why = rc == FZN_RPC_OK ? QString() : failed_words(rpc);
+		QString why = rc == FZN_RPC_OK ? QString() : failed_words(rpc);
+		/* A CODE CUT SHORT as it was copied, sec 2208: the node reads no invite in it. */
+		if (why.contains(QStringLiteral("not an invite")) || why.contains(QStringLiteral("path is absolute")))
+			why = tr("That code is not whole. Copy it again from its first letter to its last.");
 		std::array<uint8_t, 32> kept;
 
 		memcpy(kept.data(), before, 32);
