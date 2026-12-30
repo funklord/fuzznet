@@ -23174,6 +23174,20 @@ SABOTAGES = [
 		'the best host is asked again and again for what it cannot do; tasks_test -- sec 2212',
 	),
 	(
+		'task-offers-read-past-the-facts',
+		'node/tasks.c',
+		"\t\tfor (; *p && *p != ' '; p++)\n",
+		"\t\tfor (; *p != ' '; p++)\n",
+		'what stands behind the last fact of a host is read; sancheck only, tasks_test under AddressSanitizer -- sec 2212',
+	),
+	(
+		'task-why-not-raw',
+		'cli/task_cli.c',
+		'\t\tsafe_text(": ", p->why);\n',
+		'\t\tprintf(": %s\\n", p->why);\n',
+		"a host's fact clears the screen of whoever asks for a plan; task_cli_test -- sec 2212",
+	),
+	(
 		'targets-moved-under-their-asks',
 		'node/daemon.c',
 		"\tcontact_targets_anew();\n\ttargets_followed(&were, ncontact_targets);\n",

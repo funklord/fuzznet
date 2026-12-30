@@ -611,7 +611,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
              sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c messages/test/names_test.c media/test/screen_test.c search/test/search_test.c search/test/remote_test.c \
              term/test/term_gfx_test.c \
-             sticker/test/sticker_fuzz.c node/test/records_test.c node/test/tasks_test.c node/test/duplicates_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
+             sticker/test/sticker_fuzz.c node/test/records_test.c node/test/tasks_test.c cli/test/task_cli_test.c node/test/duplicates_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
              node/test/group_fuzz.c \
              node/test/attachments_test.c \
              node/test/peer_persist_test.c \
@@ -774,6 +774,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/sticker/test/sticker_test \
              $(BUILD_DIR)/node/test/records_test \
              $(BUILD_DIR)/node/test/tasks_test \
+             $(BUILD_DIR)/cli/test/task_cli_test \
              $(BUILD_DIR)/node/test/duplicates_test \
              $(BUILD_DIR)/node/test/decisions_test \
              $(BUILD_DIR)/node/test/invite_test \
@@ -6980,6 +6981,12 @@ $(BUILD_DIR)/node/test/tasks_test: $(BUILD_DIR)/node/test/tasks_test.o \
                                      $(BUILD_DIR)/log/capture.o \
                                      $(BUILD_DIR)/local/vocabulary.o $(BUILD_DIR)/local/peer.o \
                                      $(BUILD_DIR)/constant_time/constant_time.o $(MONO_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# `fuzznet task-*` against a node played by the test, sec 2212.
+$(BUILD_DIR)/cli/test/task_cli_test: $(BUILD_DIR)/cli/test/task_cli_test.o $(BUILD_DIR)/cli/task_cli.o \
+                                     $(BUILD_DIR)/local/rpc_encoding.o $(BUILD_DIR)/hex/hex.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 

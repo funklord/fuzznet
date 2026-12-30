@@ -120,15 +120,18 @@ static void place_shown(void *ctx, const fzn_rpc_task_place_t *p)
 
 	s->n++;
 	s->called(p->host, who, sizeof(who));
-	if (s->all)
+	if (s->all) {
 		printf("%s%s\n", who, p->there ? "" : " (not heard for an hour: taken as off)");
-	else if (!p->place)
-		printf(" no  %s: %s\n", who, p->why);
-	else if (p->spent)
+	} else if (!p->place) {
+		/* WHY holds what that host says of itself. */
+		printf(" no  %s", who);
+		safe_text(": ", p->why);
+	} else if (p->spent) {
 		printf("%2u.  %s: had its turn, and is passed over\n", p->place, who);
-	else
+	} else {
 		printf("%2u.  %s: %s%s%s\n", p->place, who, p->after_ms ? "after " : "at once",
 		       p->after_ms ? length_words(p->after_ms, after) : "", p->there ? "" : ", but it is off now");
+	}
 	safe_text("       ", p->facts);
 }
 

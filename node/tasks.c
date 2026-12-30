@@ -501,10 +501,14 @@ static int came(fzn_node_tasks_t *n, size_t at, const uint8_t key[32], int there
 	size_t i = at;
 	const char *p;
 
-	for (p = facts; p && (p = strstr(p, "do.")); p++)
-		if (p == facts || p[-1] == ' ')
-			for (; *p && *p != ' '; p++)
+	/* WORD BY WORD, never past the end: what is offered may be the last a host says. */
+	for (p = facts; p && *p; p += strspn(p, " ")) {
+		const int offer = !strncmp(p, "do.", 3u);
+
+		for (; *p && *p != ' '; p++)
+			if (offer)
 				offers = (offers ^ (uint8_t)*p) * 16777619u;
+	}
 	if (i >= s->n_came || memcmp(s->came[i].key, key, 32u) != 0)
 		for (i = at; i < s->n_came && memcmp(s->came[i].key, key, 32u) != 0;)
 			i++;
