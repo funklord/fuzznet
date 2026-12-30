@@ -2352,8 +2352,8 @@ static int do_library_copies(const char *of) {
 		if (e->holders > 1) continue;
 		fzn_rpc_library_sole_entry_t key;
 		memcpy(key.root, e->root, sizeof key.root);
-		const fzn_rpc_library_sole_entry_t *s =
-			sole.count ? bsearch(&key, sole.entries, sole.count, sizeof key, sole_order) : NULL;
+		const fzn_rpc_library_sole_entry_t *s = sole.count ? bsearch(&key, sole.entries, sole.count, sizeof key, sole_order)
+		                                                   : NULL;
 		if (of && (!s || memcmp(s->host, host, 8) != 0)) continue;
 		its++;
 		const char *where = !e->holders ? "nowhere" : e->held_here ? "here" : "remote";

@@ -1612,13 +1612,11 @@ bool fzn_library_view::silent_elsewhere(const uint8_t *root, QHash<QByteArray, l
 	int here = 0;
 	bool silent = false;
 
+	const auto keep = [](void *ctx, const fzn_rpc_sibling_entry_t *e) {
+		((QHash<QByteArray, long long> *)ctx)->insert(QByteArray((const char *)e->host_pubkey, 8), e->heard_s);
+	};
 	if (heard->isEmpty())
-		(void)fzn_rpc_siblings_each(
-		        &m_rpc->c,
-		        [](void *ctx, const fzn_rpc_sibling_entry_t *e) {
-			        ((QHash<QByteArray, long long> *)ctx)->insert(QByteArray((const char *)e->host_pubkey, 8), e->heard_s);
-		        },
-		        heard);
+		(void)fzn_rpc_siblings_each(&m_rpc->c, keep, heard);
 	if (fzn_rpc_library_holders(&m_rpc->c, root, who, sizeof who / sizeof who[0], &n, &total, &here) != FZN_RPC_OK)
 		return false;
 	for (size_t i = 0; i < n; i++) {
