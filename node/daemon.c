@@ -56296,6 +56296,7 @@ static size_t call_said(const uint8_t *answer, size_t n, char *reply, size_t cap
 #define CALL_AWAY_MS 30000u
 #define CALL_HEARD_MS 10000u
 #define CALL_SAID_MS 15000u
+#define CALL_HOSTS 16u
 static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint64_t away, answered, said; /* mono_ms, 0 for never */
@@ -56305,7 +56306,7 @@ static struct {
 	 * CALL_NARROW_MS from then, as a host from before. */
 	int wide;
 	uint64_t narrow;
-} call_memory[16];
+} call_memory[CALL_HOSTS];
 
 /* HOW LONG A HOST THAT ANSWERED ONLY THE OLD WAY IS ASKED SO, sec 2082: an hour, so
  * one updated meanwhile is asked wide again within it. */
@@ -56313,7 +56314,8 @@ static struct {
 
 static size_t call_memory_of(const uint8_t host[FZN_PUBKEY_LEN])
 {
-	const size_t n = sizeof(call_memory) / sizeof(call_memory[0]);
+	/* FEWER on a faults build (FZN_TUNE_CALL_HOSTS), so a test needs no estate of seventeen. */
+	const size_t n = FZN_TUNE("CALL_HOSTS", CALL_HOSTS, CALL_HOSTS);
 	uint64_t oldest = UINT64_MAX;
 	size_t i, room = 0;
 
@@ -56493,6 +56495,9 @@ static int call_again_unclaimed(const struct pull_target *pt, size_t m)
 static void call_remember(size_t m, unsigned status)
 {
 	if (status == FZND_CALL_SILENT) {
+		say(FZN_ENTRY_DEBUG, "node/call", "%02x%02x%02x%02x left a call unanswered: a login passes it by for %u s",
+		    call_memory[m].host[0], call_memory[m].host[1], call_memory[m].host[2], call_memory[m].host[3],
+		    CALL_AWAY_MS / 1000u);
 		call_memory[m].away = mono_ms();
 		call_memory[m].answered = 0;
 	} else {
@@ -56545,13 +56550,28 @@ static void call_wide_found(size_t m, int again, unsigned status)
 	call_memory[m].narrow = mono_ms();
 }
 
+/* A CALL WAITED FOR, `*m` its host's row of `call_memory` and still so once it returns, sec
+ * 2209: the calls out already are answered while it waits, and other hosts are heard, and either
+ * may give the row to another -- which was then passed by at a login for this one's silence. */
+static unsigned call_of_row(size_t *m, size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
+                            size_t args_len, size_t room, uint8_t *got, size_t cap, size_t *n)
+{
+	uint8_t host[FZN_PUBKEY_LEN];
+	unsigned status;
+
+	memcpy(host, loop_pulls[i].pairing.node, sizeof(host));
+	status = call_once(i, name, name_len, args, args_len, room, got, cap, n);
+	*m = call_memory_of(host);
+	return status;
+}
+
 /* THE SAME, REMEMBERED (`call_memory`). */
 static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const uint8_t *args,
                           size_t args_len, uint8_t *got, size_t cap, size_t *n)
 {
-	const size_t m = call_memory_of(loop_pulls[i].pairing.node);
+	size_t m = call_memory_of(loop_pulls[i].pairing.node);
 	const size_t room = call_room_for(m, cap);
-	unsigned status = call_once(i, name, name_len, args, args_len, room, got, cap, n);
+	unsigned status = call_of_row(&m, i, name, name_len, args, args_len, room, got, cap, n);
 
 	/* ASKED WIDE, sec 2082, and asked again the old way where it went unanswered:
 	 * with the claim where the host is known to take one. */
@@ -56564,7 +56584,7 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 			if (!call_memory[m].claims)
 				call_claim[0] = '\0';
 			ask_wait_ms = ASK_WAIT_MS / 2u;
-			status = call_once(i, name, name_len, args, args_len, 0u, got, cap, n);
+			status = call_of_row(&m, i, name, name_len, args, args_len, 0u, got, cap, n);
 			ask_wait_ms = ASK_WAIT_MS;
 			memcpy(call_claim, kept, sizeof(kept));
 			call_wide_found(m, 1, status);
@@ -56583,7 +56603,7 @@ static unsigned call_pull(size_t i, const uint8_t *name, size_t name_len, const 
 		/* WITHIN WHAT A CLIENT WAITS, 5 s: with 3 s each, the client of a host that had
 		 * just joined and just gone was told nothing at all (sec 1922). */
 		ask_wait_ms = ASK_WAIT_MS / 2u;
-		status = call_once(i, name, name_len, args, args_len, 0u, got, cap, n);
+		status = call_of_row(&m, i, name, name_len, args, args_len, 0u, got, cap, n);
 		ask_wait_ms = ASK_WAIT_MS;
 		memcpy(call_claim, kept, sizeof(kept));
 	}
@@ -56966,7 +56986,7 @@ static size_t calls_room(void)
 {
 	size_t k, free_ = 0, asks;
 
-	if (!contact_table())
+	if (!contact_table() || FZN_TUNE("CALLS_NO_ROOM", 0u, 1u))
 		return 0;
 	for (k = 0; k < FZND_CALLS_WAITING; k++)
 		free_ += !calls_waiting[k].live;

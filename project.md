@@ -112741,3 +112741,73 @@ What stopped her, stood still or was not said is mended below, in the order she 
 - A host started again holds no address for a device that joined it, until that one's round or hello (sec 1607's
   heard way is in memory): what is written there meanwhile waits, 41 and 51 s measured.
 - A device joined and never named reads "no name, 9cfdfd2a" in lists; nothing asks for a name as it joins.
+
+## 2209. What is gone through in steps while it changes, 2026-12-30 {#walks-in-steps-swept}
+
+Status:  settled 2026-12-30
+Decides: walks-in-steps-swept
+
+A clear went through a conversation by a line's place and missed lines, or never ended; a folder
+listed a page at a time changed between two pages; a step held a pointer into a table a client's
+verb moved. The walks that go on over several passes of the loop, over several pages, or across
+an ask of a peer were read for that one question, but for those under *Left*: **what does it go on by, and what may change under
+it before it does.** Hosts of a table built anew under the asks out through them are sec 2211's.
+
+**Found, each with a test that failed:**
+
+| what went on by a place | what changed | what went wrong |
+|---|---|---|
+| a text fetched for a list of wants, by its row (`node/shelf.c`) | the list, by a pass while it was asked for | another text's length and key were taken for it |
+| a key given to a device, taken off as "the first so many" (`node/messages.c`) | a key noted while the gives were out | the new one was taken off ungiven |
+| a month's lines swept at a peer, by number (`node/buckets.c`) | a late line, which goes in at its written place | one was asked for twice and another never, the month called done |
+| lines that go after a time, and a done clear, from a floor up (`messages/messages.c`) | a lost device's word taken back, or a clear found to be of other lines | what came back under the floor never went, or was hidden for good |
+| a clear said anew by name, by place (`tell_step`) | a late line under it | the line at the edge was never said, and stayed on the other hosts |
+| lines looked through for this user's name (`fzn_messages_said_after`) | the key of a line passed by came | a muted group that named them was not brought back |
+| what a call found of a host, by its row (`call_pull`) | the row, given to another of more than 16 hosts during the wait | the wrong host was passed by at a login for 30 s, and the silent one waited for again |
+| a page of a key's act log (`act_log_at`) | another contact's asking for another key's | a page of one key's was answered from the other's |
+| a page of a gathered log (`log/gather.c`) | the file rotated between two pages | the rest of it, and the start of the next, were not read |
+| `add tags from N`, `add sound from N` | a file removed between two pages | the next file was passed by |
+| the line whose sticker plays (`gui/conversation_view.cpp`) | the lines drawn again | frames were drawn to a line freed |
+| "Share the 12 files shown?" (`gui/library_view.cpp`) | the files shown, before the answer | others were shared or removed than were counted |
+| the item whose words are being changed (`gui/notebook_view.cpp`) | an item taken out before it on another device | another item was written over |
+| the folder imported into or exported (`gui/notebook_view.cpp`) | the folder open, behind the dialog | another folder was |
+
+**Three ways they were mended,** in this order of liking:
+
+- **It goes on by what the thing is**, a root, a key, an id, an item's words: the fetch, the give, the
+  call, the import, the item, the question's files.
+- **What moves the list tells the walk**, where it goes by place because nothing else is as cheap: a
+  line put in under a telling moves it up one, a word taken back lowers the floors. A swept month is
+  compared by a sum of what was passed, and begun again where it is not what it was.
+- **It goes on in the list as it was at the first page**, where the list is this host's and short: the
+  files and the act log. A gather's cursor in the file being written names the segment before it,
+  so it finds the file whether or not it was rotated since. A cursor is for its own host to read, so
+  hosts of before ask as they did.
+
+A row passed by sealed is looked at again only once a key has opened one that was waiting, not at
+every asking: a key may never come.
+
+**Rejected:** a number for each list's state, refusing a walk begun under another: a conversation
+written to all day would never be gone through. Cursors by key in the paged lists of the local
+verbs: see *Left*.
+
+**Tests:** `shelf_test`, node and `messages/` `messages_test`, `buckets_test`, `files_test`,
+`contact_devices_test`, `gather_test`, `conversation_view_test` (its fault is one of memory, and seen
+under ASan), `library_view_test`, `notebook_view_test`, and `tool/live_call_rows.py`. Sabotage:
+`shelf-fetch-goes-by-the-list`, `a-give-takes-off-as-many`, `a-swept-list-taken-for-the-one-it-was`,
+`an-own-swept-list-taken-for-the-one-it-was`, `a-line-brought-back-is-not-looked-at`,
+`a-line-brought-back-stays-under-a-clear`, `a-line-hidden-wrongly-is-not-looked-at`,
+`a-telling-goes-by-the-place-it-was`, `a-line-passed-sealed-is-passed-for-good`,
+`a-silence-written-on-the-row-it-had`, `a-page-of-another-keys-act-log`,
+`a-gather-goes-by-the-file-written-to`, `a-page-of-the-files-as-they-are-since`,
+`a-playing-sticker-outlives-its-line`, `every-file-shown-when-answered`, `an-item-changed-by-its-line`,
+`an-import-into-the-folder-shown-since`, `an-export-of-the-folder-shown-since`.
+
+**Left:** the local verbs' lists that answer `FROM` a number over a list made anew for each page
+(contacts, devices, streams, notes, files, drafts and the rest) may miss a row, or say one twice, in one
+display, and are right at the next listing. Lines and `0a 97` go by a line's own place and do not.
+
+Not read: `node/tcp_way.c`, `node/pressure.c`, part of `node/contact_devices.c`, `log/pack.c` and
+`log/capture.c`, `spool/spool_file.c` and `spool/plan.c`, `roster/`, `chain/`, `session/`,
+`media/jitter.c`, `file_catalog/version.c`, `record/store_held.c`, `notes/import.c`, the
+walks `persist/` hands to drafts, groups, holdings and pairings, and the daemon's start.

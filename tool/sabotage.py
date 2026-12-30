@@ -47686,13 +47686,14 @@ SABOTAGES = [
 	 """				export_files(dir);
 """,
 	 "the folder opened behind the dialog is exported and not the one asked for; notebook_view_test 'the folder opened behind the dialog was exported' -- sec 2209"),
-	("every-file-shown-when-answered",
-	 "gui/library_view.cpp",
-	 """		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
+	("a-silence-written-on-the-row-it-had",
+	 "node/daemon.c",
+	 """	*m = call_memory_of(host);
+	return status;
 """,
-	 """		if (is_one_of(r, what) && !roots.isEmpty())
+	 """	return status;
 """,
-	 "a file that came to the library after its question was asked is shared or removed with those it was about; library_view_test 'a file that came after the question was shared' -- sec 2209"),
+	 "a host that left a call unanswered has its silence written on another, whose logins are passed by; live_call_rows.py a -- sec 2209"),
 	("a-playing-sticker-outlives-its-line",
 	 "gui/conversation_view.cpp",
 	 """	m_playing = nullptr;
@@ -47701,6 +47702,13 @@ SABOTAGES = [
 	 """	m_lines->clear();
 """,
 	 "the lines drawn again while a sticker plays leave the view drawing its frames to a line freed; conversation_view_test 'a sticker plays on in a line that is gone' -- sec 2209"),
+	("every-file-shown-when-answered",
+	 "gui/library_view.cpp",
+	 """		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))
+""",
+	 """		if (is_one_of(r, what) && !roots.isEmpty())
+""",
+	 "a file that came to the library after its question was asked is shared or removed with those it was about; library_view_test 'a file that came after the question was shared' -- sec 2209"),
 ]
 
 
