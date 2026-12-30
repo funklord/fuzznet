@@ -47451,6 +47451,20 @@ SABOTAGES = [
 		" || keep(",
 		"a trash emptied while an earlier version's text is fetched removes the file it is written to; shelf_test -- sec 2193",
 	),
+	(
+		"notes-binary-row-not-fresh",
+		"node/notes.c",
+		"\tbinary_took = 1;\n\treturn put(ctx, row, len) && took_status(put, ctx);\n",
+		"\treturn put(ctx, row, len) && binary_status(put, ctx, FZN_STATUS_OK, NULL);\n",
+		"a note added in a window reaches the person's other devices with the next minute's round; node notes_test -- sec 2208",
+	),
+	(
+		"notes-binary-write-not-fresh",
+		"node/notes.c",
+		"\tbinary_took = 1;\n\treturn binary_status(put, ctx, FZN_STATUS_OK, NULL);\n",
+		"\treturn binary_status(put, ctx, FZN_STATUS_OK, NULL);\n",
+		"a note edited in a window reaches the person's other devices with the next minute's round; node notes_test -- sec 2208",
+	),
 ]
 
 

@@ -5633,6 +5633,24 @@ static int binary_status(fzn_node_notes_put_t put, void *ctx, fzn_status_t code,
 	return len && put(ctx, out, len);
 }
 
+/* WHETHER THE REQUEST BEING ANSWERED WROTE ANYTHING, for fzn_node_notes_binary. */
+static int binary_took;
+
+/* `ok` TO A WRITE, sec 2208: said here and nowhere else, so that one is told to
+ * the caller as a verb's is, whatever it answers besides. */
+static int took_status(fzn_node_notes_put_t put, void *ctx)
+{
+	binary_took = 1;
+	return binary_status(put, ctx, FZN_STATUS_OK, NULL);
+}
+
+/* AND WITH THE ROW IT ANSWERS: written also where the asker is gone. */
+static int took_row(fzn_node_notes_put_t put, void *ctx, const uint8_t *row, size_t len)
+{
+	binary_took = 1;
+	return put(ctx, row, len) && took_status(put, ctx);
+}
+
 /* A VERB'S ANSWER AS A STATUS, sec 1218: `ok ...` ok; `denied WHY`
  * denied; anything else an error with its words -- never malformed, which a
  * client takes for a node reading no binary and asks again in text. */
@@ -5645,7 +5663,7 @@ static int verb_status(fzn_node_notes_put_t put, void *ctx, const char *reply, s
 	while (len && (reply[len - 1u] == '\n' || reply[len - 1u] == '\r'))
 		len--;
 	if (len >= 2u && memcmp(reply, "ok", 2u) == 0 && (len == 2u || reply[2] == ' '))
-		return binary_status(put, ctx, FZN_STATUS_OK, NULL);
+		return took_status(put, ctx);
 	sp = memchr(reply, ' ', len);
 	n = sp ? len - (size_t)(sp + 1 - reply) : 0u;
 	if (n > FZN_STATUS_WHY_MAX)
@@ -5759,7 +5777,7 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 		                                           &out_len)
 		               != SITU_OK)
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the note's id would not write");
-		return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+		return took_row(put, put_ctx, out, out_len);
 	}
 	/* A SHARE, sec 1220: `add|remove share SUBTREE NAME [backfill 0|1]`. */
 	if (op == FZN_NOTES_LOCAL_OP_SHARE) {
@@ -5800,7 +5818,7 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 		                                                   row_len, &out_len)
 		               != SITU_OK)
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the trash's answer would not write");
-		return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+		return took_row(put, put_ctx, out, out_len);
 	}
 	/* AN ATTACHMENT, sec 1220: `add attachment PARENT REF TITLE`, `ok ID`. */
 	if (op == FZN_NOTES_LOCAL_OP_ATTACH) {
@@ -5825,7 +5843,7 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 		                                           &out_len)
 		               != SITU_OK)
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the attachment's id would not write");
-		return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+		return took_row(put, put_ctx, out, out_len);
 	}
 	/* A NOTE'S TEXT IN PIECES, sec 1219: staged in order, then saved as
 	 * `set note ID text` would -- a checklist refused as the verb refuses
@@ -6153,6 +6171,7 @@ static int binary_lists(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 		                                                 &out_len)
 		               != SITU_OK)
 			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the page's counts would not write");
+		binary_took = 1;
 		if (!put(put_ctx, out, out_len))
 			return 0;
 		for (i = 0; i + 2u <= rr.used;) {
@@ -6283,8 +6302,8 @@ static int binary_notebook(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_pu
 	return 0;
 }
 
-int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
-                          fzn_node_notes_put_t put, void *put_ctx)
+static int answer_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
+                         fzn_node_notes_put_t put, void *put_ctx)
 {
 	static uint8_t row[FZN_NODE_NOTES_BINARY_MAX], out[FZN_NODE_NOTES_BINARY_MAX + 8u];
 	static const uint8_t zero[FZN_PUBKEY_LEN];
@@ -6543,6 +6562,21 @@ int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_
 			return 0;
 	}
 	return binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+}
+
+/* A WRITE THAT TOOK marks the notes fresh, as the text verbs do (sec 449). Until sec
+ * 2208 only they did, and a note written in a window -- which asks in binary -- went
+ * to the person's other devices with the next minute's round. */
+int fzn_node_notes_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t *msg, size_t len,
+                          fzn_node_notes_put_t put, void *put_ctx)
+{
+	int answered;
+
+	binary_took = 0;
+	answered = answer_binary(n, origin, msg, len, put, put_ctx);
+	if (binary_took && n)
+		n->fresh = 1;
+	return answered;
 }
 
 static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
@@ -7308,7 +7342,7 @@ static int binary_made(fzn_node_notes_put_t put, void *put_ctx, const char *repl
 	    || fzn_notes_local_message_build_added(out, sizeof(out), (uint8_t)FZN_CMD_NOTES, row, row_len, &out_len)
 	               != SITU_OK)
 		return binary_status(put, put_ctx, FZN_STATUS_ERROR, "the new note's id would not write");
-	return put(put_ctx, out, out_len) && binary_status(put, put_ctx, FZN_STATUS_OK, NULL);
+	return took_row(put, put_ctx, out, out_len);
 }
 
 /* THE CALENDAR AND ITS KIN ON THE LOCAL LEG, sec 1957: each as its verb

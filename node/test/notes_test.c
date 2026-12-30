@@ -1035,6 +1035,45 @@ static void test_text_in_pieces(void)
 	      "a checklist's text was set in pieces");
 }
 
+/* A WRITE IN BINARY IS TOLD TO THE CALLER, sec 2208, as the verbs' are (sec 449): a window
+ * asks so, and what it wrote waited out the minute before the person's other devices had it. */
+static void test_binary_write_is_fresh(void)
+{
+	static const uint8_t top[FZN_TREE_ID_LEN];
+	static uint8_t text[9000];
+	uint8_t row[FZN_NODE_NOTES_BINARY_MAX], msg[FZN_NODE_NOTES_BINARY_MAX], id[FZN_TREE_ID_LEN],
+	        nobody[FZN_TREE_ID_LEN];
+	uint32_t row_len = 0, msg_len = 0;
+	char hex[65];
+
+	setup(0);
+	memset(text, 'x', sizeof(text));
+	notes.fresh = 0;
+	n_said = 0;
+	CHECK(fzn_notes_local_add_build(row, sizeof(row), top, FZN_NOTE_TYPE_NOTE, (const uint8_t *)"milk", 4u, &row_len)
+	              == SITU_OK
+	              && fzn_notes_local_message_build_add(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
+	                         == SITU_OK
+	              && fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL)
+	              && status_at(1, FZN_STATUS_OK),
+	      "fixture: a note added in binary");
+	CHECK(notes.fresh, "a note added in binary was not told to the caller, and waits for the next round");
+	notes.fresh = 0;
+	CHECK(list_binary_as(FZN_ORIGIN_SAME_USER, NULL, top) && n_said == 2u && !notes.fresh,
+	      "a listing in binary was told to the caller as a write");
+	memset(nobody, 0x5e, sizeof(nobody));
+	CHECK(text_piece(nobody, text, 5u, 0u, 5u) && status_at(0, FZN_STATUS_ERROR) && !notes.fresh,
+	      "a write in binary that was refused was told to the caller as one that took");
+	CHECK(ask("add note top long") == FZN_REPLY_OK, "fixture: another note");
+	take_id(hex);
+	hex_id(hex, id);
+	notes.fresh = 0;
+	CHECK(text_piece(id, text, 9000u, 0u, 8000u) && status_at(0, FZN_STATUS_OK) && !notes.fresh,
+	      "half a text, which is no write yet, was told to the caller");
+	CHECK(text_piece(id, text, 9000u, 8000u, 1000u) && status_at(0, FZN_STATUS_OK) && notes.fresh,
+	      "a text saved in binary was not told to the caller, and waits for the next round");
+}
+
 /* SHARES, THE TRASH AND ATTACHMENTS IN BINARY, sec 1220: a share to nobody
  * this node knows refused in the verb's words; the trash emptied answered
  * as a row of what was queued; an attachment made and answered with its
@@ -6510,6 +6549,7 @@ int main(void)
 	test_list_in_binary();
 	test_writes_in_binary();
 	test_text_in_pieces();
+	test_binary_write_is_fresh();
 	test_share_trash_attach_in_binary();
 	test_note_in_binary();
 	test_whole_and_item_words_in_binary();
