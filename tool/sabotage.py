@@ -31077,8 +31077,8 @@ SABOTAGES = [
 	(
 		"messages-round-step-gives-once",
 		"node/messages.c",
-		"\t\tr->nm->n_gives -= r->n;\n",
-		"",
+		"\t\t\tdrop_key(r->nm->gives, &r->nm->n_gives, r->asked[i].contact, r->asked[i].epoch,\n\t\t\t         r->asked[i].device);\n",
+		"\t\t\t;\n",
 		"a key a member took is given again, to every member, every round -- secs 527, 636",
 	),
 	(
