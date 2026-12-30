@@ -54,7 +54,7 @@ its own (`node/daemon.h`), as fzpd will call it. One store, one daemon.
        given is not given to it, whatever it says of itself, but what its machine is given is
     c6 B calls A's procedures in binary, sec 1901: 4000 bytes of every value up and back, 4096
        down, a follower's too, and one that is shut, unknown or asked too much said so; and
-       asked wide, sec 2082, 65536 down in one call, 65537 refused there
+       asked wide (sec 2082), 65536 down in one call, 65537 refused there
     c7 what a follower declares is listed by the face and held to there, sec 1903, by a program
        of another name; and stays so when that program is not running
     c8 what B says in a session to A, whose face is fuzznetd alone, is heard by the program

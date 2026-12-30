@@ -97649,7 +97649,7 @@ lost). Sabotage: seven entries, `call-media-client-*`, `call-media-node-*` and
 `jobs-client-binary-unread`, each caught.
 
 **Left in text:** the generic text call (`fzn_rpc_node`) by design. The many typed calls the
-other workers of 2026-12-23 hold (secs 1958-1963 and their siblings) are theirs, not converted
+other workers of 2026-12-23 hold (secs 1958 to 1960 and their siblings) are theirs, not converted
 here, so the branches do not collide.
 
 ## 2003. One person's apps on a phone know each other by a list of keys, 2026-12-24 {#here-signers}
@@ -100843,8 +100843,8 @@ Decides: reading-told
 
 fuzzypickles' group of thirty (35 nodes, measured at their b2a90b8b), items 8 and 9. Item 7,
 a member who is no contact shown by a name they chose (`user/name` carried in the HOST act and
-the roster's `member_row`), is built on branch `strangers-g30c` (140d3b1b, written up there as
-sec 2041) and **waits on the holder**: whether fuzznet stores and carries a person's own name
+the roster's `member_row`), is built on branch `strangers-g30c` (140d3b1b, written up there
+as its own sec 2041, not this file's) and **waits on the holder**: whether fuzznet stores and carries a person's own name
 is an open privacy question (dirigent task 67). Nothing of it is on master -- no setting, no
 HOST payload, no roster field, no card name, no "NAME (not a contact)" -- so a member who is
 no contact is still their key's first digits.
