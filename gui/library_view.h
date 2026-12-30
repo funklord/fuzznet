@@ -191,6 +191,14 @@ private:
 	QHash<QString, int> m_kinds;
 	size_t m_alone = 0, m_nowhere = 0;
 	int m_shown = 0, m_groups = -1;
+	void fill_kinds();
+	/* WHICH DEVICE ALONE HAS A FILE, sec 2215: by root, the first bytes of its key in hex; how
+	 * many each has, their names, and the order they are offered in. */
+	void read_sole(const QString &chosen);
+	QHash<QByteArray, QByteArray> m_sole;
+	QHash<QByteArray, int> m_sole_files;
+	QHash<QByteArray, QString> m_sole_names;
+	QList<QByteArray> m_sole_order;
 	uint64_t m_groups_at = 0;
 	bool m_second = false, m_refresh_failed = false;
 	void set_row(int r, const void *entry, bool counted);

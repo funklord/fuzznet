@@ -15,6 +15,8 @@ extern "C" {
 
 static unsigned sole_files;
 static const char *sole_host = "";
+/* Or these: a root and a host in hex each, `sole_files` pairs. */
+static const char *const *sole_pairs;
 
 static inline int sole_binary(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
@@ -31,11 +33,13 @@ static inline int sole_binary(void *, const uint8_t *msg, size_t len, uint8_t *r
 	};
 
 	for (unsigned i = 0; asked && i < sole_files; i++) {
-		const QByteArray host = QByteArray::fromHex(sole_host);
+		const QByteArray host = QByteArray::fromHex(sole_pairs ? sole_pairs[2u * i + 1u] : sole_host);
 		uint8_t root[32];
 		uint32_t row_len = 0, n = 0;
 
 		memset(root, (int)(i + 1u), sizeof root);
+		if (sole_pairs)
+			memcpy(root, QByteArray::fromHex(sole_pairs[2u * i]).constData(), sizeof root);
 		if (fzn_files_local_library_sole_row_build(row, sizeof row, root, (const uint8_t *)host.constData(), &row_len) == SITU_OK
 		    && fzn_files_local_message_build_library_sole_row(out, sizeof out, (uint8_t)FZN_CMD_FILES, row, row_len, &n)
 		               == SITU_OK)

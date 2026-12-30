@@ -23,6 +23,7 @@ extern "C" {
 #include "../fetch_watch.h"
 #include "find_keys.h"
 #include "shot.h"
+#include "sole_node.h"
 #include "../duplicates_page.h"
 #include "../menu_exec.h"
 #include "../rpc_ask.h"
@@ -610,7 +611,27 @@ int main(int argc, char **argv)
 	CHECK(v.rows().size() == 2 && v.rows()[0].startsWith("movie.mkv") && v.rows()[1].startsWith("talk.webm")
 	              && v.status() == "2 of 3 files shown.",
 	      "the files on one device alone were not shown by themselves");
-	v.set_kind("");
+	/* AND WHICH DEVICE, sec 2215: offered there, and by itself. */
+	{
+		static const char *const PAIRS[] = { MOVIE, "bbbb000000000000", TALK, "aaaa000000000000" };
+
+		v.set_kind("");
+		CHECK(!v.kinds().join('|').contains(" alone ("), "which device alone has a file was asked before anybody looked");
+		sole_files = 2;
+		sole_pairs = PAIRS;
+		v.answer_binary(sole_binary, nullptr);
+		v.set_kind("alone:");
+		CHECK(v.rows().size() == 2 && v.kinds().contains("On laptop alone (1)") && v.kinds().contains("On this device alone (1)"),
+		      "which device alone has the files was not offered");
+		v.set_kind("alone:aaaa000000000000");
+		CHECK(v.rows().size() == 1 && v.rows()[0].startsWith("talk.webm") && v.kinds().contains("On this device alone (1)"),
+		      "the files on the laptop alone were not shown by themselves");
+		sole_files = 0;
+		sole_pairs = nullptr;
+		v.answer_binary(nullptr, nullptr);
+		v.set_kind("");
+		CHECK(!v.kinds().join('|').contains(" alone ("), "the devices stayed offered among the kinds");
+	}
 	CHECK(v.minimumSizeHint().width() <= 320, "the finding row made the view wider than a 320 px screen");
 
 	/* A KIND NO FILE HAS stays as it was asked for, sec 2205, and is not every kind. */

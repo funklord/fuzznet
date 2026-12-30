@@ -112434,6 +112434,10 @@ so a script can ask before a machine goes.
 **Said before a device goes:** unlinking one says how many files it alone has, at the press that asks, and marking one
 as lost says how many went with it (`fzn_rpc_library_sole_of`), read before the mark, after which it holds nothing.
 
+**In the library**, whoever looks at the files *on one device or none* is offered each device that alone has some,
+*On nas alone (37)*, the one with the most first; *All shown: get* then brings those here. It is asked only while
+somebody looks at them, being a walk of all that is held.
+
 *Rejected:* a field in `library_row`, which every program that lists the library reads, and which only this use
 wants; asking `holders` file by file, a round to the node each, 20,000 of them.
 

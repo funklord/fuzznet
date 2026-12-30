@@ -309,7 +309,12 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	/* Down only: a row of the library is chosen, not opened, and its acts
 	 * are the buttons under it. */
 	qtkit_find_by_keys(m_find, m_table);
-	connect(m_kind, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) { apply_filter(); });
+	connect(m_kind, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) {
+		/* WHICH DEVICE, sec 2215, is offered while one looks at those that one alone has. */
+		if (m_kind->currentData().toString().startsWith(QLatin1String("alone:")) == m_sole_order.isEmpty())
+			fill_kinds();
+		apply_filter();
+	});
 	select(-1);
 }
 
@@ -592,6 +597,8 @@ static QString kind_words(const QString &kind)
 {
 	if (kind == QLatin1String("alone:"))
 		return fzn_library_view::tr("On one device or none");
+	if (kind.startsWith(QLatin1String("alone:")))
+		return fzn_library_view::tr("On that device alone");
 	if (kind == QLatin1String("duplicates:"))
 		return fzn_library_view::tr("Duplicates");
 	if (!kind.endsWith(QLatin1String("/*")))
@@ -771,61 +778,114 @@ bool fzn_library_view::refresh()
 		m_groups = read_duplicates();
 		m_groups_at = m_since->groups;
 	}
-	const int groups = m_groups;
 	read_keep();
-	/* THE KINDS THE FILES HAVE NOW, the one chosen kept while a file has it. */
-	{
-		const QString chosen = m_kind->currentData().toString();
-		QStringList found = m_kinds.keys();
-
-		found.removeAll(QString());
-		found.sort();
-		QList<qtkit_combo_item> kinds;
-		const auto add_kind = [&kinds](const QString &said, const QString &data) {
-			qtkit_combo_item k;
-
-			k.text = said;
-			k.data = data;
-			kinds << k;
-		};
-		add_kind(tr("Every kind"), QString());
-		if (alone + nowhere && !m_safe.isEmpty())
-			add_kind(tr("On one device or none (%1)").arg(alone + nowhere), QStringLiteral("alone:"));
-		/* THE DUPLICATES, sec 1704: the same picture, tune or video held as
-		 * other bytes -- their page, its progress and its choices -- offered
-		 * wherever the node looks for them, found or not. */
-		if (groups >= 0)
-			add_kind(groups ? tr("Duplicates (%1)").arg(groups) : tr("Duplicates"), QStringLiteral("duplicates:"));
-		/* EVERY KIND OF A FAMILY, "audio/" and a star (sec 1493): a library holds
-		 * audio/mpeg, audio/flac and audio/ogg, and a person wants music. */
-		{
-			QStringList families;
-			for (const QString &k : found) {
-				const QString family = k.section(QLatin1Char('/'), 0, 0);
-				if (k.contains(QLatin1Char('/')) && !families.contains(family))
-					families << family;
-			}
-			for (const QString &f : families)
-				add_kind(kind_words(f + QStringLiteral("/*")), f + QStringLiteral("/*"));
-		}
-		for (const QString &k : found)
-			add_kind(k, k);
-		/* THE KIND CHOSEN STAYS CHOSEN when its last file is gone, sec 2205: it fell to
-		 * every kind unsaid. And the chooser's open list is not filled under a finger. */
-		const auto has = [&kinds](const QString &data) {
-			for (const qtkit_combo_item &k : kinds)
-				if (k.data.toString() == data)
-					return true;
-			return false;
-		};
-		if (!has(chosen))
-			add_kind(kind_words(chosen), chosen);
-		(void)qtkit_fill_combo(m_kind, kinds);
-	}
+	fill_kinds();
 	select(place.restore());
 	apply_filter(whole || regrouped ? nullptr : &changed);
 	answer.restore();
 	return true;
+}
+
+/* THE KINDS THE FILES HAVE NOW, the one chosen kept while a file has it. */
+void fzn_library_view::fill_kinds()
+{
+	const QString chosen = m_kind->currentData().toString();
+	QStringList found = m_kinds.keys();
+
+	found.removeAll(QString());
+	found.sort();
+	QList<qtkit_combo_item> kinds;
+	const auto add_kind = [&kinds](const QString &said, const QString &data) {
+		qtkit_combo_item k;
+
+		k.text = said;
+		k.data = data;
+		kinds << k;
+	};
+	const size_t alone = m_alone, nowhere = m_nowhere;
+	add_kind(tr("Every kind"), QString());
+	if (alone + nowhere && !m_safe.isEmpty())
+		add_kind(tr("On one device or none (%1)").arg(alone + nowhere), QStringLiteral("alone:"));
+	/* AND WHICH ONE, sec 2215, once a person looks at those: the disk that fails, the laptop to
+	 * be sold. Asked then alone, as it is a walk of all that is held. */
+	read_sole(chosen);
+	for (const QByteArray &host : m_sole_order)
+		add_kind(tr("On %1 alone (%2)").arg(m_sole_names.value(host)).arg(m_sole_files.value(host)),
+		         QStringLiteral("alone:") + QString::fromLatin1(host));
+	/* THE DUPLICATES, sec 1704: the same picture, tune or video held as
+	 * other bytes -- their page, its progress and its choices -- offered
+	 * wherever the node looks for them, found or not. */
+	if (m_groups >= 0)
+		add_kind(m_groups ? tr("Duplicates (%1)").arg(m_groups) : tr("Duplicates"), QStringLiteral("duplicates:"));
+	/* EVERY KIND OF A FAMILY, "audio/" and a star (sec 1493): a library holds
+	 * audio/mpeg, audio/flac and audio/ogg, and a person wants music. */
+	{
+		QStringList families;
+		for (const QString &k : found) {
+			const QString family = k.section(QLatin1Char('/'), 0, 0);
+			if (k.contains(QLatin1Char('/')) && !families.contains(family))
+				families << family;
+		}
+		for (const QString &f : families)
+			add_kind(kind_words(f + QStringLiteral("/*")), f + QStringLiteral("/*"));
+	}
+	for (const QString &k : found)
+		add_kind(k, k);
+	/* THE KIND CHOSEN STAYS CHOSEN when its last file is gone, sec 2205: it fell to
+	 * every kind unsaid. And the chooser's open list is not filled under a finger. */
+	const auto has = [&kinds](const QString &data) {
+		for (const qtkit_combo_item &k : kinds)
+			if (k.data.toString() == data)
+				return true;
+		return false;
+	};
+	if (!has(chosen))
+		add_kind(kind_words(chosen), chosen);
+	(void)qtkit_fill_combo(m_kind, kinds);
+}
+
+/* WHICH DEVICE ALONE HAS EACH FILE that one alone has, sec 2215, while `chosen` is of those; and
+ * forgotten once it is not. The device with the most of them first. */
+void fzn_library_view::read_sole(const QString &chosen)
+{
+	fzn_rpc_library_sole_t v = {};
+
+	m_sole.clear();
+	m_sole_files.clear();
+	m_sole_names.clear();
+	m_sole_order.clear();
+	if (!chosen.startsWith(QLatin1String("alone:")))
+		return;
+	/* A NODE FROM BEFORE cannot say: the files are shown together, as till now. */
+	if (fzn_rpc_library_sole(&m_rpc->c, &v) == FZN_RPC_OK) {
+		for (size_t i = 0; i < v.count; i++) {
+			const QByteArray host = QByteArray((const char *)v.entries[i].host, 8).toHex();
+
+			m_sole.insert(QByteArray((const char *)v.entries[i].root, 32), host);
+			if (!m_sole_files[host]++)
+				m_sole_order << host;
+		}
+	}
+	fzn_rpc_library_sole_release(&v);
+	if (m_sole_order.isEmpty())
+		return;
+	/* THIS DEVICE is none of its siblings. */
+	const int named = fzn_rpc_siblings_each(
+	        &m_rpc->c,
+	        [](void *ctx, const fzn_rpc_sibling_entry_t *e) {
+		        fzn_library_view *w = (fzn_library_view *)ctx;
+		        const QByteArray host = QByteArray((const char *)e->host_pubkey, 8).toHex();
+
+		        if (w->m_sole_files.contains(host))
+			        w->m_sole_names.insert(host, e->name_len ? QString::fromUtf8((const char *)e->name, (int)e->name_len)
+			                                                  : QString::fromLatin1(host.left(8)));
+	        },
+	        this);
+	for (const QByteArray &host : m_sole_order)
+		if (!m_sole_names.contains(host))
+			m_sole_names.insert(host, named == FZN_RPC_OK ? tr("this device") : QString::fromLatin1(host.left(8)));
+	std::stable_sort(m_sole_order.begin(), m_sole_order.end(),
+	                 [this](const QByteArray &a, const QByteArray &b) { return m_sole_files.value(a) > m_sole_files.value(b); });
 }
 
 /* EACH FILE SHOWN OR HIDDEN by what is being found, and said: how many of
@@ -881,6 +941,8 @@ void fzn_library_view::apply_filter(const QList<int> *only)
 		                  && (kind.isEmpty() || k == kind
 		                      || (kind == QLatin1String("alone:")
 		                          && m_table->item(at, 0)->data(ROLE_HOLDERS).toUInt() < 2u)
+		                      || (kind.size() > 6 && kind.startsWith(QLatin1String("alone:"))
+		                          && m_sole.value(m_table->item(at, 0)->data(ROLE_ROOT).toByteArray()) == kind.mid(6).toLatin1())
 		                      || (kind.endsWith(QLatin1String("/*")) && k.startsWith(kind.chopped(1))));
 		const bool was = !m_table->isRowHidden(at);
 

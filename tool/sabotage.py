@@ -5758,6 +5758,13 @@ SABOTAGES = [
 		'the picture at hand goes for a better one on a laptop not heard for a year; live_last_copy a -- sec 2216',
 	),
 	(
+		'sole-device-shows-every-one',
+		'gui/library_view.cpp',
+		"m_sole.value(m_table->item(at, 0)->data(ROLE_ROOT).toByteArray()) == kind.mid(6).toLatin1()",
+		"1",
+		'the files on the failing machine alone are shown with those on every other; library_view_test -- sec 2215',
+	),
+	(
 		'all-removed-for-the-silent',
 		'gui/library_view.cpp',
 		'		if (at.value() <= FZN_RPC_ELSE_COUNTED_S)\n',
@@ -5809,8 +5816,8 @@ SABOTAGES = [
 	(
 		'library-kind-gone-is-every',
 		'gui/library_view.cpp',
-		'\t\tif (!has(chosen))\n',
-		'\t\tif (0)\n',
+		'\tif (!has(chosen))\n',
+		'\tif (0)\n',
 		'the kind chosen falls to every kind as its last file goes; library_view_test -- sec 2205',
 	),
 	(
@@ -34031,8 +34038,8 @@ SABOTAGES = [
 	(
 		"library-view-kind-lost-on-refresh",
 		"gui/library_view.cpp",
-		"\t\t(void)qtkit_fill_combo(m_kind, kinds);\n",
-		"\t\t(void)qtkit_fill_combo(m_kind, kinds, 0);\n",
+		"\t(void)qtkit_fill_combo(m_kind, kinds);\n",
+		"\t(void)qtkit_fill_combo(m_kind, kinds, 0);\n",
 		"the kind chosen goes back to every kind at each refresh -- sec 1207",
 	),
 	(
@@ -39010,8 +39017,8 @@ SABOTAGES = [
 	(
 		"library-view-duplicates-unoffered",
 		"gui/library_view.cpp",
-		"\t\tif (groups >= 0)\n",
-		"\t\tif (0)\n",
+		"\tif (m_groups >= 0)\n",
+		"\tif (0)\n",
 		"a person is never offered the library's duplicates to look at -- sec 1704",
 	),
 	(
