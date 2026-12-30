@@ -39092,10 +39092,9 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 
 static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
-	static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
-	static size_t roots_cap;
+	static fzn_node_files_walk_t walk;
 	const uint8_t *at = request->arg, *subject, *w;
-	size_t left = request->arg_len, subject_len, w_len, held = 0, from = 0, i;
+	size_t left = request->arg_len, subject_len, w_len, from = 0, i;
 	uint8_t root[FZN_PUBKEY_LEN];
 	int put = 0, r, one = 0;
 
@@ -39120,25 +39119,14 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 	if (w_len == 4u && memcmp(w, "from", 4u) == 0) {
 		if (!next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from) || left)
 			return (size_t)snprintf(reply, cap, "malformed add tags from N\n");
-		if (fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK)
+		if (fzn_node_files_page(&files, &walk, from) != FZN_NODE_FILES_OK)
 			return (size_t)snprintf(reply, cap, "error the files did not read\n");
-		if (held > roots_cap) {
-			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(roots, held * sizeof(*more));
-
-			if (!more)
-				return (size_t)snprintf(reply, cap, "error no memory\n");
-			roots = more;
-			roots_cap = held;
-		}
-		if (held && fzn_node_files_list(&files, roots, roots_cap, &held) != FZN_NODE_FILES_OK)
-			return (size_t)snprintf(reply, cap, "error the files did not read\n");
-		if (held > roots_cap)
-			held = roots_cap;
-		if (from > held)
+		if (from > walk.n)
 			return (size_t)snprintf(reply, cap, "malformed past the last file\n");
-		for (i = from; i < held && i < from + TAGS_PER_CALL; i++)
-			if ((r = tags_of(roots[i])) > 0)
+		for (i = from; i < walk.n && i < from + TAGS_PER_CALL; i++)
+			if ((r = tags_of(walk.roots[i])) > 0)
 				put += r;
+		walk.next = i;
 	} else {
 		if (w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root) || left)
 			return (size_t)snprintf(reply, cap, "malformed add tags ROOT|from N\n");
@@ -39154,7 +39142,7 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 	}
 	if (one)
 		return (size_t)snprintf(reply, cap, "ok %d\n", put);
-	return (size_t)snprintf(reply, cap, "ok %zu %zu %d\n", i, held, put);
+	return (size_t)snprintf(reply, cap, "ok %zu %zu %d\n", i, walk.n, put);
 }
 #else
 static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
@@ -40022,10 +40010,9 @@ static void sound_stop(void)
 
 static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
 {
-	static uint8_t (*roots)[FZN_BLOB_HASH_LEN];
-	static size_t roots_cap;
+	static fzn_node_files_walk_t walk;
 	const uint8_t *at = request->arg, *subject, *w;
-	size_t left = request->arg_len, subject_len, w_len, held = 0, from = 0, i = 0, queued = 0;
+	size_t left = request->arg_len, subject_len, w_len, from = 0, i = 0, queued = 0;
 	uint8_t root[FZN_PUBKEY_LEN];
 	int one = 0;
 
@@ -40043,24 +40030,13 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	if (w_len == 4u && memcmp(w, "from", 4u) == 0) {
 		if (!next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from) || left)
 			return (size_t)snprintf(reply, cap, "malformed add sound from N\n");
-		if (fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK)
+		if (fzn_node_files_page(&files, &walk, from) != FZN_NODE_FILES_OK)
 			return (size_t)snprintf(reply, cap, "error the files did not read\n");
-		if (held > roots_cap) {
-			uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(roots, held * sizeof(*more));
-
-			if (!more)
-				return (size_t)snprintf(reply, cap, "error no memory\n");
-			roots = more;
-			roots_cap = held;
-		}
-		if (held && fzn_node_files_list(&files, roots, roots_cap, &held) != FZN_NODE_FILES_OK)
-			return (size_t)snprintf(reply, cap, "error the files did not read\n");
-		if (held > roots_cap)
-			held = roots_cap;
-		if (from > held)
+		if (from > walk.n)
 			return (size_t)snprintf(reply, cap, "malformed past the last file\n");
-		for (i = from; i < held && i < from + SOUND_PER_CALL; i++)
-			queued += (size_t)sound_queue(roots[i]);
+		for (i = from; i < walk.n && i < from + SOUND_PER_CALL; i++)
+			queued += (size_t)sound_queue(walk.roots[i]);
+		walk.next = i;
 	} else {
 		fzn_node_file_status_t st;
 
@@ -40076,7 +40052,7 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	sound_tick();
 	if (one)
 		return (size_t)snprintf(reply, cap, "ok %zu %zu\n", queued, sound_waiting + (sound_pid > 0));
-	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu\n", i, held, queued, sound_waiting + (sound_pid > 0));
+	return (size_t)snprintf(reply, cap, "ok %zu %zu %zu %zu\n", i, walk.n, queued, sound_waiting + (sound_pid > 0));
 }
 
 /* ---- the library's duplicates, sec 1704 ------------------------------------------

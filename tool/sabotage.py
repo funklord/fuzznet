@@ -47644,6 +47644,13 @@ SABOTAGES = [
 	 """	if (i == 0) {
 """,
 	 "two contacts asking for two keys' act logs by turns get pages of each other's; contact_devices_test 'a page of one key's act log was answered from another's' -- sec 2209"),
+	("a-page-of-the-files-as-they-are-since",
+	 "node/files.c",
+	 """	if (from && w->roots && from == w->next)
+""",
+	 """	if (from && !w->roots && from == w->next)
+""",
+	 "a file removed between two pages of `add tags from N` moves the rest down, and the next is never read; files_test 'a file was passed by' -- sec 2209"),
 ]
 
 

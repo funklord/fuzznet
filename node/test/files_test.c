@@ -563,6 +563,23 @@ static void test_every_file_is_listed(fzn_node_files_t *F)
 	              && fzn_node_files_list(F, NULL, 0u, &count) == FZN_NODE_FILES_OK
 	              && count == before + MANY_FILES,
 	      "a file put or deleted was not seen by the next listing");
+	/* A PAGE AT A TIME BY NUMBER, sec 2209, and one of the first page removed before the
+	 * second: the second goes on where the first ended. */
+	{
+		static fzn_node_files_walk_t walk;
+		uint8_t next[FZN_BLOB_HASH_LEN];
+
+		CHECK(fzn_node_files_page(F, &walk, 0u) == FZN_NODE_FILES_OK && walk.n > 10u, "fixture: the first page");
+		memcpy(next, walk.roots[10], sizeof(next));
+		walk.next = 10u;
+		CHECK(fzn_node_files_remove(F, walk.roots[3]) == FZN_NODE_FILES_OK && fzn_node_files_page(F, &walk, 10u) == FZN_NODE_FILES_OK
+		              && memcmp(walk.roots[10], next, sizeof(next)) == 0,
+		      "a file was passed by, one before it having gone between two pages");
+		count = walk.n;
+		CHECK(fzn_node_files_page(F, &walk, 0u) == FZN_NODE_FILES_OK && walk.n == count - 1u, "a walk begun again is of the files held before");
+		free(walk.roots);
+		memset(&walk, 0, sizeof(walk));
+	}
 	for (i = 0; i < MANY_FILES; i++)
 		(void)fzn_node_files_remove(F, made[i].root);
 	CHECK(fzn_node_files_list(F, NULL, 0u, &count) == FZN_NODE_FILES_OK && count == before,

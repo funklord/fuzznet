@@ -1118,6 +1118,32 @@ fzn_node_files_err_t fzn_node_files_list(const fzn_node_files_t *files,
 	return FZN_NODE_FILES_OK;
 }
 
+fzn_node_files_err_t fzn_node_files_page(const fzn_node_files_t *files, fzn_node_files_walk_t *w, size_t from)
+{
+	fzn_node_files_err_t err;
+	size_t held = 0;
+
+	if (!files || !w)
+		return FZN_NODE_FILES_ERR_MALFORMED;
+	if (from && w->roots && from == w->next)
+		return FZN_NODE_FILES_OK;
+	w->n = w->next = 0;
+	if ((err = fzn_node_files_list(files, NULL, 0u, &held)) != FZN_NODE_FILES_OK)
+		return err;
+	if (held > w->cap) {
+		uint8_t (*more)[FZN_BLOB_HASH_LEN] = realloc(w->roots, held * sizeof(*more));
+
+		if (!more)
+			return FZN_NODE_FILES_ERR_STORE;
+		w->roots = more;
+		w->cap = held;
+	}
+	if (held && (err = fzn_node_files_list(files, w->roots, w->cap, &held)) != FZN_NODE_FILES_OK)
+		return err;
+	w->n = held < w->cap ? held : w->cap;
+	return FZN_NODE_FILES_OK;
+}
+
 /* ---- carrying files between hosts, sec 491 ------------------------------ */
 
 static size_t say_absent(uint8_t *reply, size_t reply_cap)

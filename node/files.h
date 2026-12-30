@@ -387,6 +387,17 @@ fzn_node_files_err_t fzn_node_files_list(const fzn_node_files_t *files,
                                          uint8_t (*roots)[FZN_BLOB_HASH_LEN], size_t cap,
                                          size_t *count);
 
+/* THE SAME A PAGE AT A TIME BY NUMBER, sec 2209: `w`, zeroed to begin, holds the files as
+ * they were at the first page, and a later one, from where the last ended -- which the
+ * caller puts in `w->next` -- is of those. A file removed between two pages moved all after
+ * it down one, and the next was passed by. Any other `from` is of the files as they are
+ * now. A root of it may be gone since. */
+typedef struct fzn_node_files_walk {
+	uint8_t (*roots)[FZN_BLOB_HASH_LEN];
+	size_t n, cap, next;
+} fzn_node_files_walk_t;
+fzn_node_files_err_t fzn_node_files_page(const fzn_node_files_t *files, fzn_node_files_walk_t *w, size_t from);
+
 /* A TRANSFER'S ROOT, held busy while it runs so it is not deleted under it,
  * and let go. FULL past FZN_NODE_FILES_BUSY_MAX is MALFORMED. */
 fzn_node_files_err_t fzn_node_files_busy(fzn_node_files_t *files,
