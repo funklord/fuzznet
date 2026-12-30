@@ -183,6 +183,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("a device this one rings for no more");
 	case FZN_PERSIST_MESSAGE_SLIP:
 		return QStringLiteral("line kept");
+	case FZN_PERSIST_NOTE_ASKED:
+		return QStringLiteral("item ticked or added in another's list");
 	case FZN_PERSIST_RULE_LOAD:
 		return QStringLiteral("a rule's load, by the hour");
 	}
