@@ -159,6 +159,73 @@ int fzn_rpc_procedure_at(fzn_rpc_t *c, const uint8_t host[32], const char *name,
 int fzn_rpc_object_list(fzn_rpc_t *c, fzn_rpc_object_list_resp_t *out);
 int fzn_rpc_object_remove(fzn_rpc_t *c, const char *name);
 
+/* TASKS, fuzznet sec 2212: work any of an estate's hosts could do, done once, by the best of
+ * them, and by the next where that one fails. What a task says is `node/task.h`'s words:
+ * `do=backup needs=disk>=100 best=most:disk wake=5m until=never next=1m alive=5m longest=6h
+ * twice=harmless`, all nine of those, and `with= from= every=` where wanted. A row's
+ * strings are good for its call alone. */
+typedef enum fzn_rpc_task_state {
+	FZN_RPC_TASK_WAITING = 1, /* for its time, `since_ms` */
+	FZN_RPC_TASK_OPEN,        /* to be begun */
+	FZN_RPC_TASK_CLAIMED,     /* a host would begin it, and asks the others first */
+	FZN_RPC_TASK_WORKING,
+	FZN_RPC_TASK_DONE,
+	FZN_RPC_TASK_WRONG, /* no host could ever do it, said one that tried */
+	FZN_RPC_TASK_LATE   /* nobody began it in time */
+} fzn_rpc_task_state_t;
+typedef struct fzn_rpc_task {
+	char name[65];
+	fzn_rpc_task_state_t state;
+	uint64_t run, turn;
+	uint64_t stated_ms, since_ms, next_ms; /* next_ms: when it is to be done again, 0 never */
+	char by[65];                           /* the host whose word it stands by, "" none */
+	uint32_t able, tried;                  /* how many hosts may do it, and how many of them did try */
+	char undone[256];                      /* why nobody does it, "" where somebody does or will */
+	char said[257];                        /* what the last to end it said of it */
+	char text[4097];
+} fzn_rpc_task_t;
+typedef struct fzn_rpc_task_place {
+	char host[65];
+	uint32_t place; /* 1 the best, 0: it may not, and `why` */
+	int there, spent;
+	uint64_t after_ms;
+	char why[256];
+	char facts[8193];
+} fzn_rpc_task_place_t;
+typedef struct fzn_rpc_task_turn {
+	char name[65];
+	uint64_t run, turn, alive_ms, longest_ms;
+	char text[4097];
+} fzn_rpc_task_turn_t;
+/* STATED: the same name in the same words is the same task, and changes nothing. Words that
+ * are not a task's: FZN_RPC_ERR_MALFORMED, and all that is wrong with them into `why`. */
+int fzn_rpc_task_add(fzn_rpc_t *c, const char *name, const char *text, char *why, size_t why_cap);
+int fzn_rpc_task_again(fzn_rpc_t *c, const char *name);
+int fzn_rpc_task_drop(fzn_rpc_t *c, const char *name);
+int fzn_rpc_task_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_task_t *t), void *ctx);
+/* WHO WOULD DO IT, the best first and those who may not after, each with what is so of it:
+ * `text` before it is stated, NULL for the task as it stands. */
+int fzn_rpc_task_plan(fzn_rpc_t *c, const char *name, const char *text, char *why, size_t why_cap,
+                      void (*each)(void *ctx, const fzn_rpc_task_place_t *p), void *ctx);
+/* A PROGRAM THAT DOES `operation` asks for work, and by asking offers to do it, `places` at
+ * once: at least once a minute, `places` 0 to stop. `*found` 1: this program has the turn. */
+int fzn_rpc_task_take(fzn_rpc_t *c, const char *operation, uint32_t places, fzn_rpc_task_turn_t *turn, int *found);
+/* IT IS AT IT YET, said each third of `alive_ms` or oftener. `*over` 1: the turn is another
+ * host's now, or longer than it may be: the program stops its work. */
+int fzn_rpc_task_alive(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, int *over);
+typedef enum fzn_rpc_task_how {
+	FZN_RPC_TASK_ENDED_DONE = 3,
+	FZN_RPC_TASK_ENDED_FAILED = 4, /* this host could not: the next one is to try */
+	FZN_RPC_TASK_ENDED_LATER = 5,  /* no host could just now: again after `after_ms`, 0 its `next` */
+	FZN_RPC_TASK_ENDED_WRONG = 6   /* no host ever could: told to the person, tried no more */
+} fzn_rpc_task_how_t;
+int fzn_rpc_task_ended(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, fzn_rpc_task_how_t how,
+                       uint64_t after_ms, const char *said, int *over);
+/* WHAT IS SO OF THIS HOST, said by `source` (a program's name): words NAME=VALUE apart by
+ * spaces, "" to take them back. fuzznet says system, arch, cores, memory (MiB), power, host
+ * and name itself. */
+int fzn_rpc_fact_set(fzn_rpc_t *c, const char *source, const char *text, char *why, size_t why_cap);
+
 /* HOSTUP, fuzznet sec 1815: a machine held up while it is needed. TARGET is
  * `self`, a host's name, or sixteen hex digits or more of its key; times in
  * seconds since 1970, 0 for none. */

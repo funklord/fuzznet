@@ -1,0 +1,159 @@
+// Tasks on the local leg, in binary: project.md sec 2212 -- work any of an
+// estate's hosts could do, done once, by the best of them, and by the next
+// where that fails. A person or a program states one and asks how it stands;
+// a program that does an operation asks for work, and says how it went.
+//
+// FZN_CMD_TASKS (35, wire/cmd.h), its operation the SUBCMD, 128 to 191 as
+// every local operation's. Between hosts a task is records, so there is no
+// other. The answer is a STATUS, or rows and then a STATUS ok: a `task_row`
+// for each task, a `place_row` for each host a task would go to, at most one
+// `turn_row` for a program that asks for work.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	state     = 128, // a task, in the words node/task.h reads
+	again     = 129, // one there is, to be done once more
+	drop      = 130, // forgotten; whoever is at it stops
+	list      = 131, // every one, a `task_row` each
+	plan      = 132, // who would do it: these words, or none for the task as it stands
+	take      = 133, // a program that does an operation asks for a turn at it
+	alive     = 134, // it is at it yet
+	ended     = 135, // how it went
+	fact      = 136, // what is so of this host, from one source
+	task_row  = 137,
+	place_row = 138,
+	turn_row  = 139,
+	why_row   = 140, // before a STATUS that refuses words: all that is wrong with them
+	default   = error,
+}
+
+// A turn that is no longer this host's is said by a STATUS error of the word
+// `over`, and nothing else is said so.
+struct nothing {
+}
+
+struct named {
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+}
+
+struct worded {
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+	u16  text_len [max = 4096];
+	u8   text[text_len];
+}
+
+struct take {
+	u8   operation_len [min = 1, max = 64];
+	u8   operation[operation_len];
+	u32  places;
+}
+
+struct at {
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+	u64  run;
+	u64  turn;
+}
+
+// HOW as node/task.h says it: 3 done, 4 failed, 5 later, 6 wrong. AFTER_MS
+// with `later` alone, 0 for the task's own `next`.
+struct ended {
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+	u64  run;
+	u64  turn;
+	u8   how [min = 3, max = 6];
+	u64  after_ms;
+	u16  text_len [max = 256];
+	u8   text[text_len];
+}
+
+struct fact {
+	u8   source_len [min = 1, max = 37];
+	u8   source[source_len];
+	u16  text_len [max = 256];
+	u8   text[text_len];
+}
+
+// STATE 1 waiting for its time, 2 open, 3 claimed, 4 at it, 5 done, 6 wrong,
+// 7 nobody began it in time. BY the host whose word it stands by, zeros for
+// none, and SAID what that said last. ABLE how many hosts may do it, TRIED
+// how many of those had their turn. UNDONE why nobody does it, empty for a
+// task somebody does. Times in milliseconds since 1970, 0 for none.
+struct task_row {
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+	u8   state [min = 1, max = 7];
+	u64  run;
+	u64  turn;
+	u64  stated_ms;
+	u64  since_ms;
+	u64  next_ms;
+	u8   by[32];
+	u32  able;
+	u32  tried;
+	u8   undone_len [max = 255];
+	u8   undone[undone_len];
+	u16  said_len [max = 256];
+	u8   said[said_len];
+	u16  text_len [max = 4096];
+	u8   text[text_len];
+}
+
+// PLACE 1 the best; 0 for one that may not, WHY saying what it lacks. THERE
+// 1 where it was heard lately, SPENT 1 where it had its turn. AFTER_MS how
+// long it lets those before it have first.
+struct place_row {
+	u8   host[32];
+	u32  place;
+	u8   there [max = 1];
+	u8   spent [max = 1];
+	u64  after_ms;
+	u8   why_len [max = 255];
+	u8   why[why_len];
+	u16  facts_len [max = 8192];
+	u8   facts[facts_len];
+}
+
+struct turn_row {
+	u8   name_len [min = 1, max = 64];
+	u8   name[name_len];
+	u64  run;
+	u64  turn;
+	u64  alive_ms;
+	u64  longest_ms;
+	u16  text_len [max = 4096];
+	u8   text[text_len];
+}
+
+// All that a task's words lack is said at once, longer than a STATUS holds.
+struct why_row {
+	u16  why_len [min = 1, max = 1024];
+	u8   why[why_len];
+}
+
+struct message {
+	u8   cmd [must_eq = 35];
+	op   op;
+
+	variant body switch (op) {
+		case op.state:     worded    state;
+		case op.again:     named     again;
+		case op.drop:      named     drop;
+		case op.list:      nothing   list;
+		case op.plan:      worded    plan;
+		case op.take:      take      take;
+		case op.alive:     at        alive;
+		case op.ended:     ended     ended;
+		case op.fact:      fact      fact;
+		case op.task_row:  task_row  task_row;
+		case op.place_row: place_row place_row;
+		case op.turn_row:  turn_row  turn_row;
+		case op.why_row:   why_row   why_row;
+		default: error;
+	}
+}

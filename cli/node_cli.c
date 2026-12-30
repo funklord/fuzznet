@@ -30,6 +30,7 @@
 
 #include "../local/rpc.h" /* the typed calls: every request a command makes */
 #include "deploy.h"
+#include "task_cli.h"
 #include "../local/notes_out.h" /* a folder taken out as files */
 #include "../local/rpc_types.h"
 #include "../notes/note.h" /* fuzznet's note: types, flags, items */
@@ -796,6 +797,40 @@ static const char *const usage_pieces[] = {
 	      "  hostup-run --host H --name TAG [--seconds WAIT] -- COMMAND [ARG...]\n"
 	      "                (hold H, wait up to WAIT s (900) for it to answer, run COMMAND\n"
 	      "                while holding it, let it go; exits with COMMAND's status)\n"
+	      "  task-add --name N -- WORD=VALUE...\n"
+	      "                (work any of your hosts could do, done once: by the best of them,\n"
+	      "                and by the next one where that fails. The words, all nine:\n"
+	      "                do=OPERATION       what it is; hosts where task-run offers it may\n"
+	      "                needs=A,B | nothing  what a host must have: disk>=100, disk<=9,\n"
+	      "                                   system=linux, power!=battery, or a fact's name;\n"
+	      "                                   fact-list says what is so of each host\n"
+	      "                best=A,B | any     which is best, the first deciding first:\n"
+	      "                                   most:disk, least:load, is:power=mains\n"
+	      "                wake=5m | no       how long to wait for a better host that is off,\n"
+	      "                                   which is woken for it\n"
+	      "                until=2h | never   begun no later than this, or not at all\n"
+	      "                next=1m            how long the next host waits for the one before\n"
+	      "                alive=5m           silent this long, a host has failed\n"
+	      "                longest=6h         a turn longer than this has failed\n"
+	      "                twice=harmless | harmful   where two hosts at once would do harm,\n"
+	      "                                   most of up to five must first agree on one\n"
+	      "                and if wanted: with=ARGUMENT (each one more for the command),\n"
+	      "                every=1d, from=SECONDS since 1970)\n"
+	      "  task-plan --name N [-- WORD=VALUE...]\n"
+	      "                (who would do it, in which order, and why the others may not:\n"
+	      "                these words before they are stated, or the task as it stands)\n",
+	      "  task-list                                   (every task, who is at it, how it went)\n"
+	      "  task-again --name N | task-drop --name N    (do it once more | forget it)\n"
+	      "  task-run --name OPERATION -- COMMAND [ARG...]\n"
+	      "                (this host does OPERATION: COMMAND is run for each turn it gets,\n"
+	      "                the task's with= words after its own, by no shell. It exits 0 for\n"
+	      "                done, 75 for not now, 64 or 65 for never and nowhere, anything\n"
+	      "                else for not here: the next host then has it. Its last line is\n"
+	      "                kept. It is stopped where the turn is over. Runs until stopped)\n"
+	      "  fact-list                                   (what is so of each host)\n"
+	      "  fact-set --name SOURCE [-- NAME=VALUE...]\n"
+	      "                (what is so of this host, for a task's needs and best; none takes\n"
+	      "                back what SOURCE said)\n"
 	      "  alarm-list                                  (what is wrong on each machine)\n"
 	      "  alarm-seen --host HEX --subject S | alarm-clear --subject S\n"
 	      "  alarm-raise --subject S --kind critical|error|warning|note --text T\n"
@@ -7245,6 +7280,12 @@ static const char *machine_called(const char *key, char out[2 * FZN_RPC_PEER_NAM
 	return out;
 }
 
+static const char *task_host_called(const char *key, char *out, size_t cap) {
+	char name[2 * FZN_RPC_PEER_NAME_MAX + 24];
+	snprintf(out, cap, "%s", machine_called(key, name));
+	return out;
+}
+
 /* A ROW EACH, counted: `(none)` where nothing was listed, as other lists say. */
 static void hostup_print(void *ctx, const fzn_rpc_hostup_hold_t *h) {
 	char from[24], until[24], target[2 * FZN_RPC_PEER_NAME_MAX + 24], holder[2 * FZN_RPC_PEER_NAME_MAX + 24];
@@ -10957,6 +10998,20 @@ int fzn_node_cli_main(int argc, char **argv, const fzn_node_cli_face_t *face) {
 		if (own >= 0) return own;
 	}
 	if (!verb_known(cmd)) return no_command(cmd);
+	/* WHAT A TASK SAYS, and the command that does one, follow `--` untouched. */
+	if (strncmp(cmd, "task-", 5) == 0 || strncmp(cmd, "fact-", 5) == 0) {
+		int dash = 2;
+		while (dash < argc && strcmp(argv[dash], "--") != 0) dash++;
+		const int read = parse_options(dash, argv, cmd, &o);
+		if (read != 0) return read;
+		if (o.help) {
+			verb_help(stdout, cmd);
+			return 0;
+		}
+		if (o.at && !at_machine(o.at)) return 1;
+		if (strcmp(cmd, "task-run") != 0) machine_names_read();
+		return fzn_cli_task(&g_call, cmd, o.name, dash < argc ? argv + dash + 1 : NULL, task_host_called);
+	}
 #ifndef _WIN32
 	/* THE COMMAND hostup-run runs follows `--`, its own words untouched. */
 	if (strcmp(cmd, "hostup-run") == 0) {

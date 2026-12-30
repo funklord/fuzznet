@@ -65,6 +65,8 @@
 #include "../wire/generated/reach_local.h"
 #include "../wire/generated/reach_local_build.h"
 #include "../wire/generated/time_local.h"
+#include "../wire/generated/tasks_local.h"
+#include "../wire/generated/tasks_local_build.h"
 #include "../wire/generated/settings_local.h"
 #include "../wire/generated/settings_local_build.h"
 #include "../wire/generated/members_local.h"
@@ -27158,4 +27160,271 @@ int fzn_rpc_catalog_pull_stop(fzn_rpc_t *c, const char *root, const char *into) 
 		return encode_failed(c);
 	memset(&a, 0, sizeof a);
 	return catalog_binary(c, req, req_len, &a);
+}
+
+/* ---- tasks, fuzznet sec 2212: binary alone ------------------------------------ */
+
+struct tasks_answer {
+	void (*task)(void *ctx, const fzn_rpc_task_t *t);
+	void (*place)(void *ctx, const fzn_rpc_task_place_t *p);
+	void *ctx;
+	fzn_rpc_task_turn_t *turn;
+	int *found;
+	char *why;
+	size_t why_cap;
+	int bad, status_seen;
+	fzn_status_t code;
+	char said[FZN_STATUS_WHY_MAX + 1];
+};
+
+/* Into a field of `cap`, ended: 0 where it is longer. */
+static int task_text(char *out, size_t cap, const void *from, size_t len) {
+	if (len >= cap) return 0;
+	memcpy(out, from, len);
+	out[len] = '\0';
+	return 1;
+}
+
+static int task_row_read(struct tasks_answer *a, situ_view_t b) {
+	static const uint8_t none[32];
+	fzn_rpc_task_t *t = calloc(1, sizeof *t);
+	int ok = 0;
+	if (t && a->task
+	    && task_text(t->name, sizeof t->name, fzn_tasks_local_task_row_name_ptr(b), fzn_tasks_local_task_row_name_len(b))
+	    && task_text(t->undone, sizeof t->undone, fzn_tasks_local_task_row_undone_ptr(b), fzn_tasks_local_task_row_undone_len(b))
+	    && task_text(t->said, sizeof t->said, fzn_tasks_local_task_row_said_ptr(b), fzn_tasks_local_task_row_said_len(b))
+	    && task_text(t->text, sizeof t->text, fzn_tasks_local_task_row_text_ptr(b), fzn_tasks_local_task_row_text_len(b))) {
+		t->state = (fzn_rpc_task_state_t)fzn_tasks_local_task_row_state_get(b);
+		t->run = fzn_tasks_local_task_row_run_get(b);
+		t->turn = fzn_tasks_local_task_row_turn_get(b);
+		t->stated_ms = fzn_tasks_local_task_row_stated_ms_get(b);
+		t->since_ms = fzn_tasks_local_task_row_since_ms_get(b);
+		t->next_ms = fzn_tasks_local_task_row_next_ms_get(b);
+		t->able = fzn_tasks_local_task_row_able_get(b);
+		t->tried = fzn_tasks_local_task_row_tried_get(b);
+		if (memcmp(fzn_tasks_local_task_row_by_ptr(b), none, 32) != 0) fzn_hex_encode(fzn_tasks_local_task_row_by_ptr(b), 32, t->by);
+		a->task(a->ctx, t);
+		ok = 1;
+	}
+	free(t);
+	return ok;
+}
+
+static int place_row_read(struct tasks_answer *a, situ_view_t b) {
+	fzn_rpc_task_place_t *p = calloc(1, sizeof *p);
+	int ok = 0;
+	if (p && a->place
+	    && task_text(p->why, sizeof p->why, fzn_tasks_local_place_row_why_ptr(b), fzn_tasks_local_place_row_why_len(b))
+	    && task_text(p->facts, sizeof p->facts, fzn_tasks_local_place_row_facts_ptr(b), fzn_tasks_local_place_row_facts_len(b))) {
+		fzn_hex_encode(fzn_tasks_local_place_row_host_ptr(b), 32, p->host);
+		p->place = fzn_tasks_local_place_row_place_get(b);
+		p->there = fzn_tasks_local_place_row_there_get(b);
+		p->spent = fzn_tasks_local_place_row_spent_get(b);
+		p->after_ms = fzn_tasks_local_place_row_after_ms_get(b);
+		a->place(a->ctx, p);
+		ok = 1;
+	}
+	free(p);
+	return ok;
+}
+
+static int turn_row_read(struct tasks_answer *a, situ_view_t b) {
+	if (!a->turn || *a->found
+	    || !task_text(a->turn->name, sizeof a->turn->name, fzn_tasks_local_turn_row_name_ptr(b), fzn_tasks_local_turn_row_name_len(b))
+	    || !task_text(a->turn->text, sizeof a->turn->text, fzn_tasks_local_turn_row_text_ptr(b), fzn_tasks_local_turn_row_text_len(b)))
+		return 0;
+	a->turn->run = fzn_tasks_local_turn_row_run_get(b);
+	a->turn->turn = fzn_tasks_local_turn_row_turn_get(b);
+	a->turn->alive_ms = fzn_tasks_local_turn_row_alive_ms_get(b);
+	a->turn->longest_ms = fzn_tasks_local_turn_row_longest_ms_get(b);
+	*a->found = 1;
+	return 1;
+}
+
+static void tasks_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct tasks_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	int ok = 0;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		a->status_seen = fzn_status_read(msg, len, &a->code, &why, &why_len);
+		a->bad = !a->status_seen;
+		if (a->status_seen) (void)snprintf(a->said, sizeof a->said, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	a->bad = 1;
+	if (len > UINT32_MAX || a->status_seen) return;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_tasks_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK || fzn_tasks_local_message_validate(v) != SITU_OK) return;
+	switch (fzn_tasks_local_message_op_get(v)) {
+	case FZN_TASKS_LOCAL_OP_TASK_ROW:
+		ok = fzn_tasks_local_message_body_task_row_view(v, &b) == SITU_OK && task_row_read(a, b);
+		break;
+	case FZN_TASKS_LOCAL_OP_PLACE_ROW:
+		ok = fzn_tasks_local_message_body_place_row_view(v, &b) == SITU_OK && place_row_read(a, b);
+		break;
+	case FZN_TASKS_LOCAL_OP_TURN_ROW:
+		ok = fzn_tasks_local_message_body_turn_row_view(v, &b) == SITU_OK && turn_row_read(a, b);
+		break;
+	case FZN_TASKS_LOCAL_OP_WHY_ROW:
+		ok = fzn_tasks_local_message_body_why_row_view(v, &b) == SITU_OK;
+		if (ok && a->why && a->why_cap)
+			(void)snprintf(a->why, a->why_cap, "%.*s", (int)fzn_tasks_local_why_row_why_len(b),
+			               (const char *)fzn_tasks_local_why_row_why_ptr(b));
+		break;
+	default:
+		break;
+	}
+	a->bad = !ok;
+}
+
+/* ASKED: FZN_RPC_OK, or why not. `over` (may be NULL) takes the one refusal a program at
+ * its work goes by, which is then no failure. */
+static int tasks_ask(fzn_rpc_t *c, const uint8_t *req, size_t len, struct tasks_answer *a, int *over) {
+	int text = 0, rc;
+	if (over) *over = 0;
+	if (a->why && a->why_cap) a->why[0] = '\0';
+	rc = fzn_rpc_binary(c, req, len, tasks_each, a, &text);
+	if (rc != FZN_RPC_OK) return rc;
+	if (text) return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznetd is from before tasks: update it");
+	if (a->bad || !a->status_seen) return unreadable(c);
+	if (a->code == FZN_STATUS_OK) return FZN_RPC_OK;
+	if (over && a->code == FZN_STATUS_ERROR && !strcmp(a->said, "over")) {
+		*over = 1;
+		return FZN_RPC_OK;
+	}
+	return fail(c,
+	            a->code == FZN_STATUS_DENIED        ? FZN_RPC_ERR_NOT_AUTHORIZED
+	            : a->code == FZN_STATUS_MALFORMED   ? FZN_RPC_ERR_MALFORMED
+	            : a->code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+	                                                : FZN_RPC_ERR_STORAGE_IO,
+	            a->said[0] ? a->said : "the node refused it");
+}
+
+static int task_len(const char *text, size_t least, size_t most, uint32_t *len) {
+	const size_t n = text ? strlen(text) : 0u;
+	*len = (uint32_t)n;
+	return n >= least && n <= most;
+}
+
+static int task_worded(fzn_rpc_t *c, int plan, const char *name, const char *text, struct tasks_answer *a) {
+	uint8_t *body = malloc(2u * 4200u), *req = body ? body + 4200u : NULL;
+	uint32_t name_len, text_len, k = 0, n = 0;
+	int rc, ok;
+	if (!body) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that task");
+	ok = task_len(name, 1u, 64u, &name_len) && task_len(text, 0u, 4096u, &text_len)
+	     && fzn_tasks_local_worded_build(body, 4200u, (const uint8_t *)name, name_len, (const uint8_t *)(text ? text : ""), text_len, &k)
+	                == SITU_OK
+	     && (plan ? fzn_tasks_local_message_build_plan(req, 4200u, (uint8_t)FZN_CMD_TASKS, body, k, &n)
+	              : fzn_tasks_local_message_build_state(req, 4200u, (uint8_t)FZN_CMD_TASKS, body, k, &n)) == SITU_OK;
+	rc = ok ? tasks_ask(c, req, n, a, NULL)
+	        : node_unasked(c, FZN_RPC_ERR_MALFORMED, "a task has a name of 64 bytes at most, and 4096 of words");
+	free(body);
+	return rc;
+}
+
+int fzn_rpc_task_add(fzn_rpc_t *c, const char *name, const char *text, char *why, size_t why_cap) {
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	a.why = why;
+	a.why_cap = why_cap;
+	return task_worded(c, 0, name, text, &a);
+}
+
+int fzn_rpc_task_plan(fzn_rpc_t *c, const char *name, const char *text, char *why, size_t why_cap,
+                      void (*each)(void *ctx, const fzn_rpc_task_place_t *p), void *ctx) {
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	a.why = why;
+	a.why_cap = why_cap;
+	a.place = each;
+	a.ctx = ctx;
+	return task_worded(c, 1, name, text, &a);
+}
+
+static int task_by_name(fzn_rpc_t *c, int again, const char *name) {
+	uint8_t body[80], req[96];
+	uint32_t len, k = 0, n = 0;
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	if (!task_len(name, 1u, 64u, &len)
+	    || fzn_tasks_local_named_build(body, sizeof body, (const uint8_t *)name, len, &k) != SITU_OK
+	    || (again ? fzn_tasks_local_message_build_again(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n)
+	              : fzn_tasks_local_message_build_drop(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n)) != SITU_OK)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a task's name is 1 to 64 bytes");
+	return tasks_ask(c, req, n, &a, NULL);
+}
+
+int fzn_rpc_task_again(fzn_rpc_t *c, const char *name) { return task_by_name(c, 1, name); }
+int fzn_rpc_task_drop(fzn_rpc_t *c, const char *name) { return task_by_name(c, 0, name); }
+
+int fzn_rpc_task_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_task_t *t), void *ctx) {
+	static const uint8_t req[] = { FZN_CMD_TASKS, FZN_TASKS_LOCAL_OP_LIST };
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	a.task = each;
+	a.ctx = ctx;
+	return tasks_ask(c, req, sizeof req, &a, NULL);
+}
+
+int fzn_rpc_task_take(fzn_rpc_t *c, const char *operation, uint32_t places, fzn_rpc_task_turn_t *turn, int *found) {
+	uint8_t body[80], req[96];
+	uint32_t len, k = 0, n = 0;
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	*found = 0;
+	a.turn = turn;
+	a.found = found;
+	if (!task_len(operation, 1u, 61u, &len)
+	    || fzn_tasks_local_take_build(body, sizeof body, (const uint8_t *)operation, len, places, &k) != SITU_OK
+	    || fzn_tasks_local_message_build_take(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "an operation is 1 to 61 bytes");
+	return tasks_ask(c, req, n, &a, NULL);
+}
+
+int fzn_rpc_task_alive(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, int *over) {
+	uint8_t body[96], req[112];
+	uint32_t len, k = 0, n = 0;
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	if (!task_len(name, 1u, 64u, &len)
+	    || fzn_tasks_local_at_build(body, sizeof body, (const uint8_t *)name, len, run, turn, &k) != SITU_OK
+	    || fzn_tasks_local_message_build_alive(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a task's name is 1 to 64 bytes");
+	return tasks_ask(c, req, n, &a, over);
+}
+
+int fzn_rpc_task_ended(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, fzn_rpc_task_how_t how,
+                       uint64_t after_ms, const char *said, int *over) {
+	uint8_t body[400], req[416];
+	uint32_t len, said_len = (uint32_t)(said ? strlen(said) : 0u), k = 0, n = 0;
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	/* CUT AT A WHOLE CHARACTER: what went wrong is worth its beginning. */
+	if (said && said_len > 256u)
+		for (said_len = 256u; said_len && ((unsigned char)said[said_len] & 0xc0u) == 0x80u;) said_len--;
+	if (!task_len(name, 1u, 64u, &len)
+	    || fzn_tasks_local_ended_build(body, sizeof body, (const uint8_t *)name, len, run, turn, (uint8_t)how, after_ms,
+	                                   (const uint8_t *)(said ? said : ""), said_len, &k) != SITU_OK
+	    || fzn_tasks_local_message_build_ended(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "how a turn ended is done, failed, later or wrong");
+	return tasks_ask(c, req, n, &a, over);
+}
+
+int fzn_rpc_fact_set(fzn_rpc_t *c, const char *source, const char *text, char *why, size_t why_cap) {
+	uint8_t body[400], req[416];
+	uint32_t len, text_len, k = 0, n = 0;
+	struct tasks_answer a;
+	memset(&a, 0, sizeof a);
+	a.why = why;
+	a.why_cap = why_cap;
+	if (!task_len(source, 1u, 37u, &len) || !task_len(text, 0u, 256u, &text_len)
+	    || fzn_tasks_local_fact_build(body, sizeof body, (const uint8_t *)source, len, (const uint8_t *)(text ? text : ""), text_len, &k)
+	               != SITU_OK
+	    || fzn_tasks_local_message_build_fact(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a source is 37 bytes at most, and what it says 256");
+	return tasks_ask(c, req, n, &a, NULL);
 }

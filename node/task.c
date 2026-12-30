@@ -1,0 +1,654 @@
+/* See task.h. */
+#include "task.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "responsible.h"
+
+static int name_char(char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+}
+
+int fzn_task_name_ok(const char *name, size_t len)
+{
+	size_t i;
+
+	if (!name || !len || len > FZN_TASK_NAME_MAX)
+		return 0;
+	for (i = 0; i < len; i++)
+		if (!name_char(name[i]))
+			return 0;
+	return 1;
+}
+
+static int hex_digit(char c)
+{
+	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+/* A value with its %XX undone: 1, or 0 where it is too long or no escape. */
+static int unescaped(const char *in, size_t len, char *out, size_t cap)
+{
+	size_t i, at = 0;
+
+	for (i = 0; i < len; i++) {
+		char c = in[i];
+
+		if (c == '%') {
+			const int hi = i + 2u < len ? hex_digit(in[i + 1u]) : -1, lo = hi >= 0 ? hex_digit(in[i + 2u]) : -1;
+
+			if (lo < 0 || !(hi | lo))
+				return 0;
+			c = (char)(hi * 16 + lo);
+			i += 2u;
+		}
+		if (at + 1u >= cap)
+			return 0;
+		out[at++] = c;
+	}
+	out[at] = '\0';
+	return 1;
+}
+
+static int number_of(const char *s, size_t len, uint64_t *out)
+{
+	uint64_t v = 0;
+	size_t i;
+
+	if (!len || len > 18u)
+		return 0;
+	for (i = 0; i < len; i++) {
+		if (s[i] < '0' || s[i] > '9')
+			return 0;
+		v = v * 10u + (uint64_t)(s[i] - '0');
+	}
+	*out = v;
+	return 1;
+}
+
+/* A whole number, a `-` before it or not: what `most`, `least`, `>=` and `<=` compare. */
+static int whole(const char *s, int64_t *out)
+{
+	const size_t minus = *s == '-';
+	uint64_t v;
+
+	if (!number_of(s + minus, strlen(s + minus), &v))
+		return 0;
+	*out = minus ? -(int64_t)v : (int64_t)v;
+	return 1;
+}
+
+/* `90s`, `15m`, `4h`, `30d`, above nothing and at most ten years. */
+static int time_of(const char *s, size_t len, uint64_t *ms)
+{
+	uint64_t v, unit;
+
+	if (len < 2u || !number_of(s, len - 1u, &v))
+		return 0;
+	switch (s[len - 1u]) {
+	case 's': unit = 1000u; break;
+	case 'm': unit = 60000u; break;
+	case 'h': unit = 3600000u; break;
+	case 'd': unit = 86400000u; break;
+	default: return 0;
+	}
+	if (!v || v > 3650u * (uint64_t)86400000u / unit)
+		return 0;
+	*ms = v * unit;
+	return 1;
+}
+
+static int is(const char *s, size_t len, const char *word)
+{
+	return strlen(word) == len && !memcmp(s, word, len);
+}
+
+static int fact_name(const char *s, size_t len, char out[FZN_TASK_WORD_MAX + 1u])
+{
+	if (!fzn_task_name_ok(s, len))
+		return 0;
+	memcpy(out, s, len);
+	out[len] = '\0';
+	return 1;
+}
+
+/* One of `needs`: FACT, FACT=V, FACT!=V, FACT>=N, FACT<=N. */
+static int need_of(const char *s, size_t len, fzn_task_term_t *x)
+{
+	size_t i = 0, skip;
+
+	while (i < len && name_char(s[i]))
+		i++;
+	if (!fact_name(s, i, x->fact))
+		return 0;
+	if (i == len) {
+		x->how = '?';
+		return 1;
+	}
+	x->how = s[i];
+	skip = x->how == '=' ? 1u : 2u;
+	if ((skip == 2u && (!strchr("!<>", x->how) || i + 1u >= len || s[i + 1u] != '=')) || i + skip >= len
+	    || !unescaped(s + i + skip, len - i - skip, x->value, sizeof(x->value)))
+		return 0;
+	return (x->how != '<' && x->how != '>') || whole(x->value, &x->number);
+}
+
+/* One of `best`: most:FACT, least:FACT, is:FACT=V. */
+static int wish_of(const char *s, size_t len, fzn_task_term_t *x)
+{
+	const char *colon = memchr(s, ':', len), *eq;
+	size_t how, rest;
+
+	if (!colon)
+		return 0;
+	how = (size_t)(colon - s);
+	rest = len - how - 1u;
+	s = colon + 1;
+	if (is(colon - how, how, "most") || is(colon - how, how, "least")) {
+		x->how = how == 4u ? 'm' : 'l';
+		return fact_name(s, rest, x->fact);
+	}
+	eq = memchr(s, '=', rest);
+	x->how = 'i';
+	return is(colon - how, how, "is") && eq && fact_name(s, (size_t)(eq - s), x->fact) && eq + 1 < s + rest
+	       && unescaped(eq + 1, rest - (size_t)(eq - s) - 1u, x->value, sizeof(x->value));
+}
+
+/* A list apart by commas; `none` alone for an empty one. */
+static int terms_of(const char *s, size_t len, const char *none, int (*one)(const char *, size_t, fzn_task_term_t *),
+                    fzn_task_term_t *out, size_t *n)
+{
+	*n = 0;
+	if (is(s, len, none))
+		return 1;
+	for (;;) {
+		const char *comma = memchr(s, ',', len);
+		const size_t this = comma ? (size_t)(comma - s) : len;
+
+		if (*n == FZN_TASK_TERMS_MAX)
+			return 0;
+		memset(&out[*n], 0, sizeof(out[*n]));
+		if (!one(s, this, &out[*n]))
+			return 0;
+		++*n;
+		if (!comma)
+			return 1;
+		s += this + 1u;
+		len -= this + 1u;
+	}
+}
+
+static int voters_of(const char *s, size_t len, fzn_task_t *t)
+{
+	size_t i;
+
+	t->n_voters = 0;
+	for (;;) {
+		if (t->n_voters == FZN_TASK_VOTERS_MAX || len < 2u * FZN_TASK_ID_LEN)
+			return 0;
+		for (i = 0; i < FZN_TASK_ID_LEN; i++) {
+			const int hi = hex_digit(s[2u * i]), lo = hex_digit(s[2u * i + 1u]);
+
+			if (hi < 0 || lo < 0)
+				return 0;
+			t->voters[t->n_voters][i] = (uint8_t)(hi * 16 + lo);
+		}
+		t->n_voters++;
+		s += 2u * FZN_TASK_ID_LEN;
+		len -= 2u * FZN_TASK_ID_LEN;
+		if (!len)
+			return 1;
+		if (*s != ',')
+			return 0;
+		s++;
+		len--;
+	}
+}
+
+/* THE WORDS A TASK SAYS, with what each is for where it is missing or wrong. */
+enum { DO, NEEDS, BEST, WAKE, UNTIL, NEXT, ALIVE, LONGEST, TWICE, ASKED, WITH = ASKED, FROM, EVERY, VOTERS, KNOWN };
+static const struct {
+	const char *word, *is;
+} SAYS[KNOWN] = {
+	{ "do", "the operation, as a program offers it" },
+	{ "needs", "what a host must have to do it, or nothing" },
+	{ "best", "which of those is best, or any" },
+	{ "wake", "how long a better host that is off gets to come on, or no" },
+	{ "until", "how long after its start it is still worth beginning, or never" },
+	{ "next", "how long a host has to take it before the next one does" },
+	{ "alive", "how long a host may be silent before its turn is over" },
+	{ "longest", "how long a turn may last" },
+	{ "twice", "harmless or harmful: what two hosts at it at once would be" },
+	{ "with", "an argument" },
+	{ "from", "ms since 1970, before which it is not begun" },
+	{ "every", "a time after which it is done again, no shorter than longest" },
+	{ "voters", "the hosts asked, up to five" },
+};
+
+static int word_of(fzn_task_t *t, int which, const char *v, size_t len)
+{
+	char scratch[FZN_TASK_TEXT_MAX + 1u];
+
+	switch (which) {
+	case DO: return fact_name(v, len, t->does);
+	case NEEDS: return terms_of(v, len, "nothing", need_of, t->needs, &t->n_needs);
+	case BEST: return terms_of(v, len, "any", wish_of, t->best, &t->n_best);
+	case WAKE: return is(v, len, "no") || time_of(v, len, &t->wake_ms);
+	case UNTIL: return is(v, len, "never") || time_of(v, len, &t->until_ms);
+	case NEXT: return time_of(v, len, &t->next_ms);
+	case ALIVE: return time_of(v, len, &t->alive_ms);
+	case LONGEST: return time_of(v, len, &t->longest_ms);
+	case TWICE:
+		t->harmful = is(v, len, "harmful");
+		return t->harmful || is(v, len, "harmless");
+	case WITH: return unescaped(v, len, scratch, sizeof(scratch));
+	case FROM: return number_of(v, len, &t->from_ms);
+	case EVERY: return time_of(v, len, &t->every_ms);
+	default: return voters_of(v, len, t);
+	}
+}
+
+static int refuse(char *why, size_t cap, const char *what, size_t len, const char *is_for)
+{
+	if (why && cap)
+		(void)snprintf(why, cap, "%.*s is %s", (int)(len > 60u ? 60u : len), what, is_for);
+	return 0;
+}
+
+int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t cap)
+{
+	uint32_t had = 0;
+	size_t at = 0, i, out = 0, missing = 0;
+
+	if (why && cap)
+		why[0] = '\0';
+	if (!text || !t || len > FZN_TASK_TEXT_MAX)
+		return refuse(why, cap, "what it says", 12u, "longer than 4096 bytes");
+	t->n_needs = t->n_best = t->n_voters = 0;
+	t->from_ms = t->every_ms = t->until_ms = t->wake_ms = t->next_ms = t->alive_ms = t->longest_ms = 0;
+	t->harmful = 0;
+	t->does[0] = '\0';
+	while (at < len) {
+		const char *w = text + at, *space = memchr(w, ' ', len - at), *eq;
+		const size_t n = space ? (size_t)(space - w) : len - at;
+
+		at += n + 1u;
+		if (!n)
+			continue;
+		eq = memchr(w, '=', n);
+		for (i = 0; eq && i < KNOWN && !is(w, (size_t)(eq - w), SAYS[i].word); i++)
+			;
+		if (!eq || i == KNOWN)
+			return refuse(why, cap, w, n, "no word of a task's: do needs best wake until next alive longest twice, "
+			              "and with from every");
+		if (i != WITH && (had & 1u << i))
+			return refuse(why, cap, w, n, "said twice");
+		had |= 1u << i;
+		if (!word_of(t, (int)i, eq + 1, n - (size_t)(eq - w) - 1u))
+			return refuse(why, cap, w, n, SAYS[i].is);
+	}
+	for (i = 0; i < ASKED; i++)
+		if (!(had & 1u << i)) {
+			missing++;
+			if (why && out < cap) {
+				const int k = snprintf(why + out, cap - out, "%s%s= (%s)", out ? "; " : "it does not say ",
+				                       SAYS[i].word, SAYS[i].is);
+
+				out += k > 0 ? (size_t)k : 0u;
+			}
+		}
+	if (missing)
+		return 0;
+	if (t->alive_ms < FZN_TASK_ALIVE_LEAST_MS)
+		return refuse(why, cap, "alive", 5u, "3m at least: a word needs some rounds to reach every host");
+	if (t->next_ms < FZN_TASK_NEXT_LEAST_MS)
+		return refuse(why, cap, "next", 4u, "10s at least");
+	if (t->longest_ms < t->alive_ms)
+		return refuse(why, cap, "longest", 7u, "no shorter than alive");
+	if (t->every_ms && t->every_ms < t->longest_ms)
+		return refuse(why, cap, "every", 5u, "no shorter than longest, or a run would begin inside the last");
+	if (t->text != text) {
+		memcpy(t->text, text, len);
+		t->text[len] = '\0';
+	}
+	return 1;
+}
+
+int fzn_task_fact(const char *facts, const char *fact, char value[FZN_TASK_WORD_MAX + 1u])
+{
+	const size_t n = strlen(fact);
+	const char *p = facts;
+
+	while (p && *p) {
+		const size_t w = strcspn(p, " ");
+
+		if (w > n && p[n] == '=' && !memcmp(p, fact, n))
+			return unescaped(p + n + 1u, w - n - 1u, value, FZN_TASK_WORD_MAX + 1u);
+		p += w;
+		p += strspn(p, " ");
+	}
+	return 0;
+}
+
+static int may_not(char *why, size_t cap, const char *fmt, const char *a, const char *b)
+{
+	if (why && cap)
+		(void)snprintf(why, cap, fmt, a, b);
+	return 0;
+}
+
+int fzn_task_may(const fzn_task_t *t, const fzn_task_host_t *h, char *why, size_t cap)
+{
+	char offer[FZN_TASK_WORD_MAX + 4u], value[FZN_TASK_WORD_MAX + 1u];
+	int64_t v;
+	size_t i;
+
+	if (why && cap)
+		why[0] = '\0';
+	(void)snprintf(offer, sizeof(offer), "do.%s", t->does);
+	if (!fzn_task_fact(h->facts, offer, value) || !whole(value, &v) || v < 1)
+		return may_not(why, cap, "no program there offers %s%s", t->does, "");
+	for (i = 0; i < t->n_needs; i++) {
+		const fzn_task_term_t *const x = &t->needs[i];
+		const int has = fzn_task_fact(h->facts, x->fact, value);
+
+		/* WHAT A HOST DOES NOT SAY IT HAS, it has not: also where the need is that it be
+		 * something else, since a host that says nothing may well be just that. */
+		if (!has)
+			return may_not(why, cap, "it does not say its %s%s", x->fact, "");
+		if ((x->how == '=' && strcmp(value, x->value) != 0) || (x->how == '!' && !strcmp(value, x->value)))
+			return may_not(why, cap, "its %s is %s", x->fact, value);
+		if ((x->how == '<' || x->how == '>')
+		    && (!whole(value, &v) || (x->how == '<' ? v > x->number : v < x->number)))
+			return may_not(why, cap, "its %s is %s", x->fact, value);
+	}
+	return 1;
+}
+
+int fzn_task_better(const fzn_task_t *t, const fzn_task_host_t *a, const fzn_task_host_t *b)
+{
+	char va[FZN_TASK_WORD_MAX + 1u], vb[FZN_TASK_WORD_MAX + 1u];
+	size_t i;
+
+	for (i = 0; i < t->n_best; i++) {
+		const fzn_task_term_t *const x = &t->best[i];
+		int64_t na = 0, nb = 0;
+		int ha = fzn_task_fact(a->facts, x->fact, va), hb = fzn_task_fact(b->facts, x->fact, vb);
+
+		if (x->how == 'i') {
+			ha = ha && !strcmp(va, x->value);
+			hb = hb && !strcmp(vb, x->value);
+		} else {
+			ha = ha && whole(va, &na);
+			hb = hb && whole(vb, &nb);
+		}
+		if (ha != hb)
+			return hb - ha;
+		if (ha && na != nb)
+			return (na > nb) == (x->how == 'm') ? -1 : 1;
+	}
+	return 0;
+}
+
+struct ranked {
+	const fzn_task_t *t;
+	const fzn_task_host_t *h;
+	size_t index, score;
+};
+
+static int best_first(const void *a, const void *b)
+{
+	const struct ranked *x = a, *y = b;
+	const int c = fzn_task_better(x->t, x->h, y->h);
+
+	if (c)
+		return c;
+	if (x->h->underway != y->h->underway)
+		return x->h->underway < y->h->underway ? -1 : 1;
+	return x->score < y->score ? -1 : x->score > y->score;
+}
+
+size_t fzn_task_order(const fzn_task_t *t, uint64_t run, const fzn_hash_ops_t *hash, const fzn_task_host_t *hosts,
+                      size_t n, size_t *order)
+{
+	struct ranked *r;
+	uint8_t (*keys)[32], what[FZN_TASK_ID_LEN + 8u];
+	size_t *by_score, i, k = 0;
+
+	if (!n)
+		return 0;
+	r = calloc(n, sizeof(*r));
+	keys = calloc(n, sizeof(*keys));
+	by_score = calloc(n, sizeof(*by_score));
+	for (i = 0; r && keys && by_score && i < n; i++)
+		if (fzn_task_may(t, &hosts[i], NULL, 0)) {
+			r[k].t = t;
+			r[k].h = &hosts[i];
+			r[k].index = i;
+			memcpy(keys[k++], hosts[i].key, 32u);
+		}
+	memcpy(what, t->id, FZN_TASK_ID_LEN);
+	for (i = 0; i < 8u; i++)
+		what[FZN_TASK_ID_LEN + i] = (uint8_t)(run >> (56u - 8u * i));
+	if (!r || !keys || !by_score
+	    || !fzn_responsible_order(hash, what, sizeof(what), (const uint8_t (*)[32])keys, k, by_score)) {
+		k = SIZE_MAX;
+	} else {
+		for (i = 0; i < k; i++)
+			r[by_score[i]].score = i;
+		qsort(r, k, sizeof(*r), best_first);
+		for (i = 0; i < k; i++)
+			order[i] = r[i].index;
+	}
+	free(by_score);
+	free(keys);
+	free(r);
+	return k;
+}
+
+/* STILL AT IT: said so within `alive`, and not longer than a turn may be. */
+uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w)
+{
+	const uint64_t silent = w->said_ms + t->alive_ms, long_ = w->began_ms + t->longest_ms;
+
+	return silent < long_ ? silent : long_;
+}
+
+static int at_it(const fzn_task_word_t *w)
+{
+	return w->says == FZN_TASK_SAYS_CLAIMED || w->says == FZN_TASK_SAYS_WORKING;
+}
+
+/* THE WORD THAT DECIDES a run's newest turn. One at it goes before one that has ended: a
+ * host that gave way says so, and the turn is still the other's. */
+static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t run,
+                                      int (*better)(void *, const uint8_t *, const uint8_t *), void *ctx)
+{
+	const fzn_task_word_t *top = NULL;
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		const fzn_task_word_t *const w = &words[i];
+
+		if (w->stated_ms != t->at_ms || w->run != run)
+			continue;
+		if (w->says == FZN_TASK_SAYS_DONE || w->says == FZN_TASK_SAYS_WRONG) {
+			if (!top || w->turn >= top->turn || (top->says != FZN_TASK_SAYS_DONE && top->says != FZN_TASK_SAYS_WRONG))
+				top = w;
+			continue;
+		}
+		if (top && (top->says == FZN_TASK_SAYS_DONE || top->says == FZN_TASK_SAYS_WRONG))
+			continue;
+		if (!top || w->turn > top->turn) {
+			top = w;
+			continue;
+		}
+		if (w->turn < top->turn)
+			continue;
+		if (at_it(w) != at_it(top)) {
+			if (at_it(w))
+				top = w;
+		} else if (!at_it(w)) {
+			/* A FAILURE BEFORE A GIVING WAY, and else the later. */
+			if ((w->says == FZN_TASK_SAYS_OVER) != (top->says == FZN_TASK_SAYS_OVER) ? top->says == FZN_TASK_SAYS_OVER
+			                                                                          : w->said_ms > top->said_ms)
+				top = w;
+		} else {
+			const int c = better ? better(ctx, w->host, top->host) : 0;
+
+			if (c < 0 || (!c && memcmp(w->host, top->host, FZN_TASK_ID_LEN) > 0))
+				top = w;
+		}
+	}
+	return top;
+}
+
+void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now,
+                     int (*better)(void *ctx, const uint8_t a[FZN_TASK_ID_LEN], const uint8_t b[FZN_TASK_ID_LEN]),
+                     void *ctx, fzn_task_standing_t *out)
+{
+	const uint64_t from = t->from_ms > t->at_ms || t->every_ms ? t->from_ms ? t->from_ms : t->at_ms : t->at_ms;
+	uint64_t run = 1, start = from, newest = 0;
+	const fzn_task_word_t *w;
+	size_t i;
+
+	memset(out, 0, sizeof(*out));
+	if (t->every_ms && now >= from) {
+		run = (now - from) / t->every_ms + 1u;
+		start = from + (run - 1u) * t->every_ms;
+	}
+	/* A RUN STILL GOING when the next is due goes on; and one that a host whose clock is a
+	 * little ahead has begun is the one. */
+	for (i = 0; i < n; i++)
+		if (words[i].stated_ms == t->at_ms && words[i].run > newest)
+			newest = words[i].run;
+	if (t->every_ms && newest && newest != run && (newest > run || newest + 1u == run)) {
+		w = decides(t, words, n, newest, better, ctx);
+		if (newest > run || (w && at_it(w) && now < fzn_task_good_until(t, w))) {
+			run = newest;
+			start = from + (run - 1u) * t->every_ms;
+		}
+	}
+	out->run = run;
+	out->turn = 1;
+	out->since_ms = start > t->at_ms ? start : t->at_ms;
+	out->next_run_ms = t->every_ms ? (now < from ? from : start + t->every_ms) : now < from ? from : 0u;
+	w = decides(t, words, n, run, better, ctx);
+	out->by = w;
+	if (w) {
+		out->turn = w->turn;
+		if (w->says == FZN_TASK_SAYS_DONE || w->says == FZN_TASK_SAYS_WRONG) {
+			out->state = w->says == FZN_TASK_SAYS_DONE ? FZN_TASK_DONE : FZN_TASK_WRONG;
+			out->since_ms = w->said_ms;
+			return;
+		}
+		if (at_it(w) && now < fzn_task_good_until(t, w)) {
+			out->state = w->says == FZN_TASK_SAYS_WORKING ? FZN_TASK_WORKING : FZN_TASK_CLAIMED;
+			out->since_ms = w->began_ms;
+			return;
+		}
+		out->turn = w->turn + 1u;
+		out->since_ms = at_it(w) ? fzn_task_good_until(t, w) : w->says == FZN_TASK_SAYS_LATER ? w->again_ms : w->said_ms;
+	}
+	if (t->until_ms && now >= start + t->until_ms)
+		out->state = FZN_TASK_LATE;
+	else
+		out->state = now < out->since_ms ? FZN_TASK_WAITING : FZN_TASK_OPEN;
+}
+
+int fzn_task_spent(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s,
+                   const uint8_t host[FZN_TASK_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (words[i].stated_ms == t->at_ms && words[i].run == s->run && !memcmp(words[i].host, host, FZN_TASK_ID_LEN))
+			return words[i].says == FZN_TASK_SAYS_FAILED || (at_it(&words[i]) && words[i].turn < s->turn);
+	return 0;
+}
+
+uint64_t fzn_task_take_at(const fzn_task_t *t, const fzn_task_standing_t *s, const fzn_task_word_t *words, size_t n_words,
+                          const fzn_task_host_t *hosts, const size_t *order, size_t n_order, size_t self,
+                          uint64_t now, uint64_t there_ms)
+{
+	uint64_t at = s->since_ms;
+	size_t i;
+
+	if (s->state != FZN_TASK_OPEN)
+		return UINT64_MAX;
+	for (i = 0; i < n_order; i++) {
+		const fzn_task_host_t *const h = &hosts[order[i]];
+		char offer[FZN_TASK_WORD_MAX + 4u], value[FZN_TASK_WORD_MAX + 1u];
+		int64_t places = 0;
+
+		if (fzn_task_spent(t, words, n_words, s, h->key))
+			continue;
+		(void)snprintf(offer, sizeof(offer), "do.%s", t->does);
+		if (fzn_task_fact(h->facts, offer, value))
+			(void)whole(value, &places);
+		/* AS MUCH AS IT DOES AT ONCE: it is no better than one that is free. */
+		if ((int64_t)h->busy >= places)
+			continue;
+		if (order[i] == self)
+			return at;
+		if (h->heard_ms && h->heard_ms + there_ms >= now)
+			at = (h->from_ms > at ? h->from_ms : at) + t->next_ms;
+		else
+			at += t->wake_ms;
+	}
+	return UINT64_MAX;
+}
+
+uint64_t fzn_task_agreed(const fzn_task_t *t, const fzn_task_vote_t *votes, size_t n, const fzn_task_word_t *claim)
+{
+	uint64_t beats[FZN_TASK_VOTERS_MAX];
+	size_t i, j, k = 0;
+
+	for (i = 0; i < t->n_voters; i++) {
+		uint64_t beat = 0;
+
+		for (j = 0; j < n; j++)
+			if (!memcmp(votes[j].voter, t->voters[i], FZN_TASK_ID_LEN)
+			    && !memcmp(votes[j].claimer, claim->host, FZN_TASK_ID_LEN) && votes[j].stated_ms == claim->stated_ms
+			    && votes[j].run == claim->run && votes[j].turn == claim->turn && votes[j].beat_ms <= claim->said_ms)
+				beat = votes[j].beat_ms;
+		if (!beat)
+			continue;
+		for (j = k++; j && beats[j - 1u] < beat; j--)
+			beats[j] = beats[j - 1u];
+		beats[j] = beat;
+	}
+	return k > t->n_voters / 2u ? beats[t->n_voters / 2u] : 0u;
+}
+
+int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fzn_task_word_t *words, size_t n,
+                      const fzn_task_word_t *claim, uint64_t now)
+{
+	size_t i;
+
+	if (!mine || mine->stated_ms < claim->stated_ms) {
+		/* ANOTHER STATEMENT'S VOTE holds its claimer too: the work is the same work. */
+		if (!mine)
+			return 1;
+	} else if (mine->stated_ms > claim->stated_ms || mine->run > claim->run
+	           || (mine->run == claim->run && mine->turn > claim->turn)) {
+		return 0;
+	} else if (mine->run == claim->run && mine->turn == claim->turn
+	           && !memcmp(mine->claimer, claim->host, FZN_TASK_ID_LEN)) {
+		return 1;
+	}
+	for (i = 0; i < n; i++) {
+		const fzn_task_word_t *const w = &words[i];
+
+		if (memcmp(w->host, mine->claimer, FZN_TASK_ID_LEN) != 0)
+			continue;
+		/* ITS OWN WORD that it is not at that turn any longer. */
+		if (w->stated_ms > mine->stated_ms || w->run > mine->run || (w->run == mine->run && w->turn > mine->turn)
+		    || (w->stated_ms == mine->stated_ms && w->run == mine->run && w->turn == mine->turn && !at_it(w)))
+			return 1;
+	}
+	return now >= mine->said_ms + t->alive_ms + t->alive_ms / 4u;
+}

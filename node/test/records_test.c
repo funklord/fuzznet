@@ -1957,9 +1957,9 @@ static void test_the_alarms(void)
 		(void)fzn_node_alarms_pass_end(&a, 1);
 	}
 	{
-		fzn_retain_rule_t d[8];
+		fzn_retain_rule_t d[16];
 
-		CHECK(fzn_node_records_defaults(d, 8u) == 7u && d[1].data == FZN_RETAIN_RECORDS
+		CHECK(fzn_node_records_defaults(d, 16u) == 11u && d[1].data == FZN_RETAIN_RECORDS
 		              && d[2].data == FZN_RETAIN_RECORDS && d[3].data == FZN_RETAIN_RECORDS,
 		      "holds and alarms are not each host's newest alone by default");
 	}

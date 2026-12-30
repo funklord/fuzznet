@@ -372,6 +372,19 @@ static int probe_rule_evaluated(void *ctx, const fzn_rpc_rule_evaluated_t *r)
 	return 1;
 }
 
+/* A TASK LISTED, AND A PLACE PLANNED (sec 2212), counted. */
+static unsigned probe_tasks, probe_places;
+static void probe_task(void *ctx, const fzn_rpc_task_t *t)
+{
+	(void)ctx;
+	probe_tasks += !strcmp(t->name, "probe_task") && t->state == FZN_RPC_TASK_OPEN && !strncmp(t->text, "do=probe ", 9);
+}
+static void probe_place(void *ctx, const fzn_rpc_task_place_t *p)
+{
+	(void)ctx;
+	probe_places += strstr(p->facts, "probe.disk=9") != NULL;
+}
+
 int main(int argc, char **argv)
 {
 	static fzn_rpc_status_resp_t status;
@@ -618,6 +631,34 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_rule_evaluate, probe_rule_evaluated, NULL);
 		BINARY(fzn_rpc_rule_hold, "0123456789abcdef", FZN_RPC_RULE_KEEP);
 		BINARY(fzn_rpc_rule_hold, "0123456789abcdef", FZN_RPC_RULE_UNKEEP);
+	}
+
+	/* A TASK, sec 2212: stated, planned, listed, none of it this program's to do, and dropped. */
+	{
+		static const char SAYS[] = "do=probe needs=nothing best=any wake=no until=never next=1m alive=3m longest=1h twice=harmless";
+		static fzn_rpc_task_turn_t turn;
+		char why[1024];
+		int over = 0, got = 0;
+
+		ASK(fzn_rpc_fact_set, "probe", "probe.disk=9", why, sizeof(why));
+		ASK(fzn_rpc_task_add, "probe_task", SAYS, why, sizeof(why));
+		ASK(fzn_rpc_task_plan, "probe_task", SAYS, why, sizeof(why), probe_place, NULL);
+		ASK(fzn_rpc_task_list, probe_task, NULL);
+		ASK(fzn_rpc_task_take, "other", 1u, &turn, &got);
+		ASK(fzn_rpc_task_take, "other", 0u, &turn, &got);
+		ASK(fzn_rpc_task_alive, "probe_task", 1, 1, &over);
+		if (probe_tasks != 1u || probe_places != 1u || got || !over) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a task was listed %u time(s), %u place(s) planned, a turn of another's given %d, over %d\n",
+			        probe_tasks, probe_places, got, over);
+		}
+		if (fzn_rpc_task_add(&c, "probe_task2", "do=probe", why, sizeof(why)) != FZN_RPC_ERR_MALFORMED || !strstr(why, "needs= (")) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a task that lacks its words was not told which: %s\n", why);
+		}
+		ASK(fzn_rpc_task_again, "probe_task");
+		ASK(fzn_rpc_task_drop, "probe_task");
+		ASK(fzn_rpc_fact_set, "probe", "", why, sizeof(why));
 	}
 
 	/* AND WHAT IT IS GIVEN, read back: an object, a group, the unread. */

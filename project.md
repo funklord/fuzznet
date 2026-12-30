@@ -112306,3 +112306,98 @@ friend's device still, and does not come back. Today it is not fetched, and the 
 
 The guess here is the first: somebody who lost their only device is far more common than a thief with both backup and
 passphrase, and that thief reads what comes next in any case.
+
+## 2212. Work any host could do, done once by the best of them, 2026-12-30 {#task-done-once}
+
+Status:  settled 2026-12-30
+Decides: task-done-once
+
+The holder, 2026-12-30: "it is fuzznets job to delegate among its hundreds of nodes who does what. so it happens
+once and only the best node to do it (until failure when the task gets reassigned to the next candidate) and the
+users of fuzznet need to understand how to specify their needs accurately for custom commands etc." diskcfgd asked
+for the same that evening, for backups: what they would state, every field of it needed, and one missing refused.
+
+**A task is a statement every host holds, and each host works out for itself who does it.** There is no dispatcher:
+one host that hands out work is one more that can be off, and the estate has settled everything else without one.
+Three lists of the records carry it (sec 854): the statement (`list/task/`), each host's word of where it stands
+with it (`list/taskword/`), and what is so of each host (`list/fact/`). All hosts read the same rows and order the
+same candidates, so the best takes the turn, and the rest see that it has. A statement is known by its name: the
+same words stated twice, by two hosts or by a program at each of its starts, are one task.
+
+**A statement says nine things, and one that leaves any out is refused** with all it lacks, each with what it
+means: fuzznet cannot know that a backup fits only where the disk does, or that two at once would spoil it, and a
+default would be wrong silently.
+
+| word | what it says |
+|---|---|
+| `do=` | the operation, a name: hosts where a program offers it may |
+| `needs=` | what a host must have, by its facts: `disk>=100,system=linux`, or `nothing` |
+| `best=` | which of those is best, the first wish deciding first: `most:disk,is:power=mains`, or `any` |
+| `wake=` | how long a better host that is off is waited for, and it is woken; or `no` |
+| `until=` | begun no later than this after its time, or it is not done; or `never` |
+| `next=` | how long each host waits for the one before it to begin |
+| `alive=` | silent this long, whoever is at it has failed; 3 minutes at least |
+| `longest=` | a turn longer than this has failed |
+| `twice=` | `harmless`, or `harmful` where two at once would do harm |
+
+And where wanted `with=`, an argument for the program, as often as it has any; `every=`, to be done again;
+`from=`, not before.
+
+**The order ends in no tie.** After the wishes comes the host with the fewest tasks underway, and then
+`fzn_responsible_order` (sec 820) over the task's id and the run, so that hosts alike in every wish have the runs
+in turn. **One already at as many as its program does at once is passed over, not waited for**: a hundred tasks are
+shared out so, best first, where they would else stand behind one host with the rest of the estate idle. What only
+one host may do says so in `needs=`. Host `n` begins `n - 1` times `next` after the turn is open; one that is off counts `wake` instead. **The
+wait is counted from when a better host could take it**, not from when the turn opened: otherwise all those waiting
+for a host to be woken began beside it the moment it came on. The first test of that did so, three at once.
+
+**A failure passes the turn on, and what kind it was is the program's to say.** It could not here: the next host,
+at once. Nobody could just now, as the disk to be backed up is off: the same hosts again after `next`. Nobody ever
+could, as the volume does not exist: it is tried no more. Silence for `alive`, and a turn past `longest`, are the
+first kind. A program that hangs with its daemon well is silent too, since the daemon says a word only on the
+program's. A turn has a number, and a host that comes back from being away learns that its own is over and stops. Where it
+hears nobody yet its own clock tells it: silent for longer than `alive`, off or asleep, its turn is over whoever
+has it now, and only where nobody took it may the same host begin again. The first run with a host killed at its
+work and started again did go on with it, beside the next one.
+Where nobody is left, nobody can, or nobody began it in time, that is an alarm, said by one host (sec 2166).
+
+**Once, and what that can mean.** An estate cut in two cannot both do a task on each side and never do it twice. So
+the statement says which of the two is worse. `twice=harmless`: the other side does it too, and where they meet the
+better host goes on. `twice=harmful`: a host begins only once most of up to five named hosts have said it may, and
+stops an eighth of `alive` before their word could be given to another. A side with too few of them does not do it.
+Where too few answer for twice `alive`, as when they were scrapped since, that is an alarm too, and stated again it
+names others.
+The five are chosen as the task is stated, among the hosts there then, those on the mains first, and stand in the
+statement, so that every host counts the same ones. Estates of five to seven hosts, cut
+and joined at random, hosts dying and coming back with clocks up to 10 s wrong, never had two at it at once in
+sixty runs of `tasks_test`.
+
+**A program does the work, never the daemon.** A host runs only what a program of its own offers by asking for it:
+`fuzznet task-run --name backup -- /usr/bin/backup-one` runs that command for each turn, with the task's `with=`
+words after its own as arguments, by no shell. So what another device can bring about here is what somebody chose
+to offer here, and the command judges its arguments as it would any other device's of its owner. Another local user
+does so with `local/permit/task` (sec 852), which is how root's backup program works beside a person's node.
+A worker that can no longer reach its node stops before the others may take the turn.
+
+**What is so of a host** fuzznet says itself for `system`, `arch`, `cores`, `memory` (MiB), `power` (`mains` or
+`battery`), `host` and `name`; a program says the rest under a name of its own, `fuzznet fact-set --name store --
+disk=900`. `fact-list` shows them, so a person sees what a need can be made of.
+
+**`task-plan` answers before anything is done**: who would do it in which order, how long each lets the one before
+it have, and of every other host what it lacks. That is where a need stated wrongly is seen.
+
+The kinds are pruned to the newest of each key by the built-in rules, as holds and alarms are. The lists kept read
+in memory are 16 where they were 8: with twelve in use each pass would have read the store for some.
+
+**Not taken.** *A queue with a manager*: the holder says one may be wanted as well. Work that must go in an order,
+or has far more waiting than hosts to do it, would want one, and nothing asks for either yet; `every=` and places
+are what there is. *A default for a word left out*: above. *Free-text commands in the statement*: that would hand
+every device a shell on all of them. *Reassigning on a host merely unheard*: in a large estate each hears another
+in its turn alone (sec 2166), so a word of its own, renewed each quarter of `alive`, is what counts.
+
+**Left:** a window for tasks; free space as a fact of fuzznet's own, which moves too often to be a record as it is.
+
+**Tests:** `tasks_test`; `live_tasks`, five hosts. Golden vectors: `node/tasks_local.vectors`. Sabotage:
+`task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vote-given-to-another-at-once`,
+`task-goes-on-unagreed`, `task-agreed-on-by-the-gone-untold`,
+`task-gone-on-with-after-away`, `task-wrong-tried-elsewhere`, `task-command-left-at-it`, `task-given-back-to-who-failed`.

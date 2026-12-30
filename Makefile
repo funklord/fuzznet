@@ -273,7 +273,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/machines_local.c \
              wire/generated/logins_local.c \
              wire/generated/identity_local.c \
-             wire/generated/time_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/ring_refusal_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
+             wire/generated/time_local.c wire/generated/tasks_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/ring_refusal_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -311,7 +311,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/machines_local_vectors.c \
                  wire/generated/logins_local_vectors.c \
                  wire/generated/identity_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/ring_refusal_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/tasks_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/ring_refusal_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -340,7 +340,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              local/line.c local/socket.c local/client.c local/escape.c \
              local/rpc.c local/rpc_err.c local/rpc_describe.c local/call_sound.c local/deploy.c local/notes_out.c \
              local/rpc_encoding.c local/rpc_sticker_read.c local/rpc_media.c local/rpc_binary.c local/estate.c \
-             cli/node_cli.c cli/deploy.c term/term_gfx.c term/sticker_draw.c term/sent_smaller.c \
+             cli/node_cli.c cli/deploy.c cli/task_cli.c term/term_gfx.c term/sticker_draw.c term/sent_smaller.c \
              hex/hex.c net/own_address.c media/ulaw.c media/jitter.c media/conceal.c media/screen.c media/tags.c media/placeless.c \
              node/peer_persist.c \
              node/caller.c node/meter.c node/meter_binary.c node/rule_load.c node/opening.c node/rule_budget.c node/sync_load.c node/schema.c node/schema_files.c node/auth.c node/auth_wire.c node/challenge_mschap.c node/permit.c node/stage.c node/log_list.c node/clocks.c node/ages.c node/drafts.c node/visited.c node/backup_file.c node/clocks_binary.c \
@@ -350,7 +350,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
              node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
-             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
+             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
              log/rules.c \
              node/received.c node/members.c \
@@ -448,7 +448,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h local/notes_out.h \
              local/per_thread.h \
-             cli/node_cli.h cli/deploy.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/sent_smaller.h term/miniz_export.h \
+             cli/node_cli.h cli/deploy.h cli/task_cli.h term/term_gfx.h term/sticker_draw.h term/png_decode.h term/jpeg_decode.h term/sent_smaller.h term/miniz_export.h \
              node/peer_persist.h node/types.h \
              node/caller.h node/meter.h node/meter_binary.h node/rule_load.h node/opening.h node/rule_budget.h node/sync_load.h node/schema.h node/auth.h node/challenge_mschap.h node/stage.h node/permit.h node/log_list.h node/clocks.h node/ages.h node/drafts.h node/visited.h node/backup_file.h node/clocks_binary.h \
              net/udp.h net/ports.h net/bearer.h net/stream.h node/tcp_way.h node/schema_files.h device/device.h persist/delta.h persist/cache.h node/verify_memo.h node/pressure.h record/store_held.h fault/fault.h \
@@ -457,7 +457,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
-             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
+             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h \
              contact/contact.h \
              log/rules.h \
              node/received.h node/members.h \
@@ -611,7 +611,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
              sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c messages/test/names_test.c media/test/screen_test.c search/test/search_test.c search/test/remote_test.c \
              term/test/term_gfx_test.c \
-             sticker/test/sticker_fuzz.c node/test/records_test.c node/test/duplicates_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
+             sticker/test/sticker_fuzz.c node/test/records_test.c node/test/tasks_test.c node/test/duplicates_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
              node/test/group_fuzz.c \
              node/test/attachments_test.c \
              node/test/peer_persist_test.c \
@@ -773,6 +773,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/location/test/gpsd_test \
              $(BUILD_DIR)/sticker/test/sticker_test \
              $(BUILD_DIR)/node/test/records_test \
+             $(BUILD_DIR)/node/test/tasks_test \
              $(BUILD_DIR)/node/test/duplicates_test \
              $(BUILD_DIR)/node/test/decisions_test \
              $(BUILD_DIR)/node/test/invite_test \
@@ -842,6 +843,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/meter_local_vectors \
              $(BUILD_DIR)/wire/test/reach_local_vectors \
              $(BUILD_DIR)/wire/test/time_local_vectors \
+             $(BUILD_DIR)/wire/test/tasks_local_vectors \
              $(BUILD_DIR)/wire/test/want_vectors \
              $(BUILD_DIR)/wire/test/login_wire_vectors \
              $(BUILD_DIR)/wire/test/visit_wire_vectors \
@@ -4142,7 +4144,7 @@ RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/l
             $(BUILD_DIR)/wire/generated/machines_local.o \
             $(BUILD_DIR)/wire/generated/logins_local.o \
             $(BUILD_DIR)/wire/generated/identity_local.o \
-            $(BUILD_DIR)/wire/generated/reach_local.o $(BUILD_DIR)/wire/generated/time_local.o \
+            $(BUILD_DIR)/wire/generated/reach_local.o $(BUILD_DIR)/wire/generated/time_local.o $(BUILD_DIR)/wire/generated/tasks_local.o \
             $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/settings_local.o $(BUILD_DIR)/wire/generated/notes_local.o \
             $(BUILD_DIR)/wire/generated/search_local.o $(BUILD_DIR)/wire/generated/catalog_sync.o
 # A call's sound through a scripted node, sec 1235: the client and the codec.
@@ -5594,6 +5596,13 @@ $(BUILD_DIR)/wire/test/time_local_vectors: wire/generated/time_local_vectors.c \
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+# TASKS, ON THE LOCAL LEG, sec 2212.
+$(BUILD_DIR)/wire/test/tasks_local_vectors: wire/generated/tasks_local_vectors.c \
+                                            wire/generated/tasks_local.c wire/generated/situ.c \
+                                            $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 $(BUILD_DIR)/wire/test/want_vectors: wire/generated/want_vectors.c \
                                            wire/generated/want.c wire/generated/situ.c \
                                            $(wildcard wire/generated/*.h)
@@ -6950,6 +6959,20 @@ $(BUILD_DIR)/node/test/records_test: $(BUILD_DIR)/node/test/records_test.o \
                                      $(BUILD_DIR)/constant_time/constant_time.o $(MONO_OBJS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
+# A task done once, by the best host and then by the next, sec 2212.
+$(BUILD_DIR)/node/test/tasks_test: $(BUILD_DIR)/node/test/tasks_test.o \
+                                     $(BUILD_DIR)/node/task.o $(BUILD_DIR)/node/tasks.o $(BUILD_DIR)/node/responsible.o $(BUILD_DIR)/hex/hex.o $(BUILD_DIR)/node/records.o \
+                                   $(BUILD_DIR)/wire/generated/situ.o \
+                                     $(BUILD_DIR)/node/rate.o \
+                                     $(BUILD_DIR)/node/buckets.o $(BUILD_DIR)/wire/generated/buckets_row.o \
+                                     $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o \
+                                     $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/local/escape.o \
+                                     $(BUILD_DIR)/log/retain.o $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o \
+                                     $(BUILD_DIR)/log/capture.o \
+                                     $(BUILD_DIR)/local/vocabulary.o $(BUILD_DIR)/local/peer.o \
+                                     $(BUILD_DIR)/constant_time/constant_time.o $(MONO_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
 
 # A profile: who may change what, and what an update keeps, sec 908.
 $(BUILD_DIR)/node/test/presets_test: $(BUILD_DIR)/node/test/presets_test.o $(BUILD_DIR)/node/presets.o
@@ -7112,7 +7135,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
               $(BUILD_DIR)/node/search_binary.o $(BUILD_DIR)/wire/generated/search_local.o \
               $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/messages/attachment.o $(BUILD_DIR)/log/retain.o \
               $(BUILD_DIR)/node/file_holds.o $(BUILD_DIR)/node/attachments.o \
-              $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/login1.o $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/rrpc_binary.o $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/node/decisions.o $(BUILD_DIR)/node/decisions_binary.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/presets.o $(BUILD_DIR)/node/votes.o $(BUILD_DIR)/node/responsible.o \
+              $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/task.o $(BUILD_DIR)/node/tasks.o $(BUILD_DIR)/node/tasks_binary.o $(BUILD_DIR)/wire/generated/tasks_local.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/login1.o $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/rrpc_binary.o $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/node/decisions.o $(BUILD_DIR)/node/decisions_binary.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/presets.o $(BUILD_DIR)/node/votes.o $(BUILD_DIR)/node/responsible.o \
               $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o $(BUILD_DIR)/log/cause.o $(BUILD_DIR)/wire/generated/cause_wire.o \
               $(BUILD_DIR)/node/meter.o $(BUILD_DIR)/node/meter_binary.o $(BUILD_DIR)/node/sync_load.o $(BUILD_DIR)/fault/fault.o \
               $(BUILD_DIR)/node/rule_load.o $(BUILD_DIR)/wire/generated/rule_load_row.o $(BUILD_DIR)/node/rule_budget.o \
@@ -7225,7 +7248,7 @@ daemon-link-check: $(BUILD_DIR)/libfuzznetd.a
 # the typed client -- a note's items and the settings schema's words, with
 # the generated layouts each reads, which an archive linked without
 # --gc-sections asks for.
-NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/cli/deploy.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/state/schema.o \
+NODE_CLI_OBJS := $(BUILD_DIR)/term/term_gfx.o $(BUILD_DIR)/term/sticker_draw.o $(BUILD_DIR)/cli/node_cli.o $(BUILD_DIR)/cli/deploy.o $(BUILD_DIR)/cli/task_cli.o $(BUILD_DIR)/notes/note.o $(BUILD_DIR)/pim/person.o $(BUILD_DIR)/pim/item.o $(BUILD_DIR)/pim/item_lines.o $(BUILD_DIR)/pim/event.o $(BUILD_DIR)/pim/task.o $(BUILD_DIR)/pim/mail.o $(BUILD_DIR)/wire/generated/item.o $(BUILD_DIR)/pim/person_vcard.o $(BUILD_DIR)/pim/event_ical.o $(BUILD_DIR)/pim/task_ical.o $(BUILD_DIR)/pim/ical.o $(BUILD_DIR)/pim/content_line.o $(BUILD_DIR)/state/schema.o \
                  $(BUILD_DIR)/wire/generated/note_row.o $(BUILD_DIR)/wire/generated/settings_registry.o \
                  $(BUILD_DIR)/term/sent_smaller.o
 # A PHOTOGRAPH SENT SMALLER, sec 1794: over libjpeg-turbo where the decoder is
@@ -9737,7 +9760,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/machines_local.situ \
               node/logins_local.situ \
               node/identity_local.situ \
-              node/time_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/ring_refusal_row.situ node/login1_reply.situ node/lost_row.situ node/rule_load_row.situ node/opening_wire.situ node/backup_file.situ file_catalog/file_catalog_row.situ file_catalog/catalog_sync.situ file_catalog/catalog_journal.situ \
+              node/time_local.situ node/tasks_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/ring_refusal_row.situ node/login1_reply.situ node/lost_row.situ node/rule_load_row.situ node/opening_wire.situ node/backup_file.situ file_catalog/file_catalog_row.situ file_catalog/catalog_sync.situ file_catalog/catalog_journal.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -10206,6 +10229,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 700 python3 tool/live_estate_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@# WHAT EVERY HOST SEES, said by one of them, sec 2166.
 	@TMPDIR=/dev/shm timeout 1000 python3 tool/live_alarm_once.py $(BUILD_DIR)/faults/fuzznetd
+	@# WORK DONE ONCE BY THE BEST HOST, and by the next where it fails, sec 2212.
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_tasks.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# AN IDLE ESTATE'S MEMORY, a few MiB a daemon and no FFmpeg mapped, sec 2066.
 	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN ESTATE'S ROUND BY SUMS, ITS ROOT'S HOST IN TURNS, sec 2075.
@@ -10946,6 +10971,11 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/time_local.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_time_local \
 	         --out $(BUILD_DIR)/.gen.new node/time_local.situ node/time_local.vectors >/dev/null 2>&1
+	@# AND TASKS, ON THE LOCAL LEG, sec 2212.
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_tasks_local --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/tasks_local.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_tasks_local \
+	         --out $(BUILD_DIR)/.gen.new node/tasks_local.situ node/tasks_local.vectors >/dev/null 2>&1
 	@# AND A KEPT REPLY'S PIECES WANTED AGAIN, between hosts, sec 1214.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_want --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/want.situ >/dev/null 2>&1
@@ -11334,7 +11364,7 @@ schema:
 	          members_local_edit.h members_local_build.h members_local_vectors.c meter_local.c \
 	          meter_local.h meter_local_edit.h meter_local_build.h meter_local_vectors.c reach_local.c \
 	          reach_local.h reach_local_edit.h reach_local_build.h reach_local_vectors.c time_local.c \
-	          time_local.h time_local_build.h time_local_vectors.c want.c want.h want_build.h want_vectors.c \
+	          time_local.h time_local_build.h time_local_vectors.c tasks_local.c tasks_local.h tasks_local_build.h tasks_local_vectors.c want.c want.h want_build.h want_vectors.c \
 	          login_wire.c login_wire.h login_wire_build.h login_wire_vectors.c \
 	          visit_wire.c visit_wire.h visit_wire_build.h visit_wire_vectors.c \
 	          age_wire.c age_wire.h age_wire_build.h age_wire_vectors.c \

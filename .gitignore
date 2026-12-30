@@ -270,6 +270,7 @@
 /node/test/reconcile_test
 /node/test/buckets_test
 /node/test/records_test
+/node/test/tasks_test
 /node/test/duplicates_test
 /node/test/decisions_test
 /node/test/invite_test
@@ -532,6 +533,7 @@ __pycache__/
 /wire/test/meter_local_vectors
 /wire/test/reach_local_vectors
 /wire/test/time_local_vectors
+/wire/test/tasks_local_vectors
 /wire/test/settings_local_vectors
 /wire/test/notes_local_vectors
 /wire/test/session_frame_test

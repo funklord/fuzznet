@@ -145,6 +145,7 @@
 #include "records.h"
 #include "objects.h"
 #include "objects_binary.h"
+#include "tasks_binary.h"
 #include "hostup.h"
 #include "login1.h"
 #ifdef FZN_FLOG_ON
@@ -6962,6 +6963,9 @@ static uint64_t switch_off_ran_ms; /* when --switch-off last ran, for its alarm 
  * of this machine set to: the machine is never switched off (sec 1815). */
 static uint64_t idle_off_unacted_s;
 
+/* TASKS, sec 2212: work any host could do, done once by the best of them. */
+static fzn_node_tasks_t node_tasks;
+
 /* ALARMS, sec 1817: what is wrong here, said to the estate until it is not. */
 static fzn_node_alarms_t node_alarms;
 static void alarm_changed(void);
@@ -7143,7 +7147,11 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 			      { "list/hostoff/", "hostup" },
 			      { "list/hoston/", "hostup" },
 			      { "list/hostwoke/", "hostup" },
-			      { "list/named/", "named" } };
+			      { "list/named/", "named" },
+			      { "list/task/", "task" },
+			      { "list/taskword/", "task" },
+			      { "list/taskvote/", "task" },
+			      { "list/fact/", "fact" } };
 		size_t k;
 
 		for (k = 0; k < sizeof(LISTS) / sizeof(LISTS[0]); k++) {
@@ -7161,6 +7169,8 @@ static void record_filed(void *ctx, const fzn_setting_t *s)
 			} else {
 				if (!strcmp(LISTS[k].subject, "hostup"))
 					hostup_due = 1;
+				if (!strcmp(LISTS[k].subject, "task") || !strcmp(LISTS[k].subject, "fact"))
+					fzn_node_tasks_moved(&node_tasks);
 				(void)fzn_node_events_publish_extension(&node_events, LISTS[k].subject, "-");
 			}
 		}
@@ -14238,6 +14248,230 @@ static void hostup_pass(void)
 	hostup_idle(now);
 }
 
+/* ---- tasks, sec 2212 ---------------------------------------------------------- */
+
+/* THE HOSTS A TASK MAY GO TO: this one, then the siblings still of the estate. Who they are is
+ * read again when ten seconds old, as is when each was heard: both are reads of the store. */
+#define FZND_TASK_HOSTS_MS 10000u
+static int task_host_at(void *ctx, size_t i, uint8_t key[32], uint64_t *heard_ms, char name[FZN_TASK_WORD_MAX + 1u])
+{
+	static struct key_room room;
+	static struct task_host {
+		uint8_t key[FZN_PUBKEY_LEN];
+		uint64_t heard_ms;
+		char name[FZN_TASK_WORD_MAX + 1u];
+	} *rows;
+	static size_t n, cap;
+	static uint64_t read_ms;
+	const uint64_t now = mono_ms();
+
+	(void)ctx;
+	if (!i && (!read_ms || now - read_ms >= FZN_TUNE("TASK_HOSTS_MS", FZND_TASK_HOSTS_MS, 600000u))) {
+		uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+		size_t count = 0, j;
+
+		if (siblings_list(&room, &hosts, &count, 0u) != FZN_NODE_SIBLINGS_OK)
+			return 0;
+		if (count + 1u > cap) {
+			struct task_host *grown = realloc(rows, (count + 16u) * sizeof(*grown));
+
+			if (!grown)
+				return 0;
+			rows = grown;
+			cap = count + 16u;
+		}
+		memcpy(rows[0].key, node_tasks.self, FZN_PUBKEY_LEN);
+		for (n = 1u, j = 0; j < count; j++)
+			if (memcmp(hosts[j], node_tasks.self, FZN_PUBKEY_LEN) != 0 && !host_out(hosts[j])) {
+				memcpy(rows[n].key, hosts[j], FZN_PUBKEY_LEN);
+				rows[n++].heard_ms = peer_heard_ms(hosts[j]);
+			}
+		for (j = 0; j < n; j++) {
+			uint8_t said[FZN_SETTING_VALUE_MAX];
+			fzn_setting_rank_t rank;
+			size_t len = 0;
+
+			if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, rows[j].key, (const uint8_t *)FZN_NODE_SETTINGS_NAME_KEY,
+			                           sizeof(FZN_NODE_SETTINGS_NAME_KEY) - 1u, said, &len, &rank)
+			    || len > FZN_TASK_WORD_MAX)
+				len = 0;
+			memcpy(rows[j].name, said, len);
+			rows[j].name[len] = '\0';
+		}
+		read_ms = now ? now : 1u;
+	}
+	if (i >= n)
+		return 0;
+	memcpy(key, rows[i].key, FZN_PUBKEY_LEN);
+	*heard_ms = i ? rows[i].heard_ms : node_records.now_ms();
+	memcpy(name, rows[i].name, sizeof(rows[i].name));
+	return 1;
+}
+
+static void task_changed(void *ctx, const char *name)
+{
+	(void)ctx;
+	(void)fzn_node_events_publish_extension(&node_events, "task", name && *name ? name : "-");
+	object_round_due = 1;
+}
+
+/* KEPT ON while it is at a task, or woken for one: a hold, as anybody's. */
+static void task_keep_on(void *ctx, const uint8_t key[32], uint64_t for_ms)
+{
+	static const char TAG[] = "task";
+
+	(void)ctx;
+	if (fzn_node_hostup_add(&node_hostup, key, (const uint8_t *)TAG, sizeof(TAG) - 1u, 0, for_ms, 0) == FZN_NODE_HOSTUP_OK)
+		hostup_changed();
+	else
+		say(FZN_ENTRY_WARNING, "node/tasks", "a host is not held on for a task: the hold was not kept");
+}
+
+static void task_said(void *ctx, fzn_entry_level_t level, const char *line)
+{
+	(void)ctx;
+	say(level, "node/tasks", "%s", line);
+}
+
+static int speaks_of(const char *subject, const uint8_t about[FZN_NODE_ALARM_ID_LEN], uint64_t stood_ms);
+static uint64_t speaks_stood(const char *subject, uint64_t now);
+
+/* THE TASKS NOBODY DOES, as the last passes found them. */
+static struct task_undone {
+	char name[FZN_TASK_NAME_MAX + 1u], why[96];
+	uint8_t id[FZN_TASK_ID_LEN];
+	uint64_t found_ms;
+} *tasks_undone;
+static size_t n_tasks_undone, tasks_undone_cap;
+
+static void task_undone(void *ctx, const fzn_task_t *t, const char *why)
+{
+	size_t i = 0;
+
+	(void)ctx;
+	while (i < n_tasks_undone && strcmp(tasks_undone[i].name, t->name) != 0)
+		i++;
+	if (i == tasks_undone_cap) {
+		struct task_undone *grown = realloc(tasks_undone, (i + 16u) * sizeof(*grown));
+
+		if (!grown)
+			return;
+		tasks_undone = grown;
+		tasks_undone_cap = i + 16u;
+	}
+	if (i == n_tasks_undone)
+		n_tasks_undone++;
+	(void)snprintf(tasks_undone[i].name, sizeof(tasks_undone[i].name), "%s", t->name);
+	(void)snprintf(tasks_undone[i].why, sizeof(tasks_undone[i].why), "%s", why);
+	memcpy(tasks_undone[i].id, t->id, FZN_TASK_ID_LEN);
+	tasks_undone[i].found_ms = node_records.now_ms();
+}
+
+/* SAID BY ONE HOST, the nearest the task's id: every host finds the same. */
+static void task_alarms(uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; i < n_tasks_undone;) {
+		char subject[80];
+
+		if (now >= tasks_undone[i].found_ms && now - tasks_undone[i].found_ms > 30000u) {
+			tasks_undone[i] = tasks_undone[--n_tasks_undone];
+			continue;
+		}
+		(void)snprintf(subject, sizeof(subject), "fzn.task.%s", tasks_undone[i].name);
+		if (speaks_of(subject, tasks_undone[i].id, speaks_stood(subject, now)))
+			fzn_node_alarms_pass_say(subject, FZN_NODE_ALARM_ERROR, "%s is not done: %s", tasks_undone[i].name,
+			                         tasks_undone[i].why);
+		i++;
+	}
+}
+
+/* ON THE MAINS OR A BATTERY, as Linux has it: `battery` where one drives this machine now,
+ * `mains` where none does or there is none at all; empty where that is not to be read. A
+ * mouse's battery says `scope` Device and is not this machine's. */
+static const char *power_from(void)
+{
+	DIR *const d = opendir("/sys/class/power_supply");
+	const struct dirent *e;
+	const char *is = d ? "mains" : "";
+
+	while (d && (e = readdir(d))) {
+		static const char *const ASK[] = { "type", "scope", "status" };
+		char path[320], said[3][24] = { "", "", "" };
+		size_t i;
+
+		if (e->d_name[0] == '.')
+			continue;
+		for (i = 0; i < 3u; i++) {
+			FILE *f;
+
+			(void)snprintf(path, sizeof(path), "/sys/class/power_supply/%s/%s", e->d_name, ASK[i]);
+			if (!(f = fopen(path, "re")))
+				continue;
+			if (!fgets(said[i], (int)sizeof(said[i]), f))
+				said[i][0] = '\0';
+			(void)fclose(f);
+		}
+		if (!strncmp(said[0], "Battery", 7u) && strncmp(said[1], "Device", 6u) != 0 && !strncmp(said[2], "Discharging", 11u))
+			is = "battery";
+	}
+	if (d)
+		(void)closedir(d);
+	return is;
+}
+
+/* WHAT IS SO OF THIS HOST, for any task's `needs` and `best`: what it runs, its processor,
+ * how many cores and how much memory, and what drives it. A program says the rest. */
+static void task_facts(void)
+{
+	static int failed;
+	char text[FZN_SETTING_VALUE_MAX + 1u];
+	struct utsname u;
+	size_t at = 0, i;
+	const char *const power = power_from();
+	const long cores = sysconf(_SC_NPROCESSORS_ONLN), pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGESIZE);
+	const char *part[2];
+
+	if (uname(&u) != 0)
+		return;
+	part[0] = u.sysname;
+	part[1] = u.machine;
+	for (i = 0; i < 2u; i++) {
+		const char *p;
+
+		at += (size_t)snprintf(text + at, sizeof(text) - at, "%s=", i ? " arch" : "system");
+		for (p = part[i]; *p && p < part[i] + 32; p++)
+			text[at++] = (*p >= 'A' && *p <= 'Z') ? (char)(*p - 'A' + 'a') : *p > ' ' && *p < 0x7f && *p != '%' ? *p : '-';
+		text[at] = '\0';
+	}
+	if (cores > 0)
+		at += (size_t)snprintf(text + at, sizeof(text) - at, " cores=%ld", cores);
+	if (pages > 0 && page > 0)
+		at += (size_t)snprintf(text + at, sizeof(text) - at, " memory=%llu",
+		                       (unsigned long long)pages * (unsigned long long)page / (1024u * 1024u));
+	if (*power)
+		at += (size_t)snprintf(text + at, sizeof(text) - at, " power=%s", power);
+	i = fzn_node_tasks_fact(&node_tasks, "fuzznet", 7u, text, at, 1, NULL, 0) != FZN_NODE_TASKS_OK;
+	if (i && !failed)
+		say(FZN_ENTRY_WARNING, "node/tasks", "what is so of this host could not be written: no task goes by it");
+	failed = (int)i;
+}
+
+static void tasks_pass(void)
+{
+	static uint64_t facts_ms;
+	const uint64_t now = mono_ms();
+
+	if (!node_tasks.records || !node_tasks.self || !node_records.now_ms || !node_apply.store || !contact_hash_ops)
+		return;
+	if (!facts_ms || now - facts_ms >= FZN_TUNE("TASK_FACTS_MS", 60000u, 86400000u)) {
+		facts_ms = now ? now : 1u;
+		task_facts();
+	}
+	fzn_node_tasks_pass(&node_tasks);
+}
+
 /* ---- named files, sec 1821 -------------------------------------------------- */
 
 struct named_find {
@@ -14821,11 +15055,11 @@ static struct {
 	size_t n, cap;
 	struct speaks_row {
 		uint8_t host[FZN_NODE_ALARM_ID_LEN];
-		char subject[64];
+		char subject[80]; /* `fzn.task.` and a task's name, the longest */
 	} *said; /* the alarms standing, whoever's */
 	size_t n_said, said_cap;
 	struct speaks_seen {
-		char subject[64];
+		char subject[80];
 		uint64_t since, asked;
 	} *seen; /* what this host has found itself, and since when */
 	size_t n_seen, seen_cap;
@@ -15929,6 +16163,7 @@ static void alarms_pass(void)
 		                                     / 1000),
 		                         estate_offset_ms > 0 ? "behind" : "ahead of");
 	hostup_alarms(now);
+	task_alarms(now);
 	wave1_alarms(now);
 	named_alarms(now);
 	disk_alarms();
@@ -44489,6 +44724,33 @@ static int local_objects(int fd, fzn_origin_t origin, const fzn_peer_t *peer, co
 	return 0;
 }
 
+/* TASKS, sec 2212: the node's own user, or a caller `local/permit/task` lets read them, or
+ * change what work there is; a program of another user that does the work -- a backup is
+ * root's, the node a person's -- needs to change too, since what it says of how it went is
+ * what every host goes by. */
+static int local_tasks(int fd, fzn_origin_t origin, const fzn_peer_t *peer, const uint8_t *msg, size_t len)
+{
+	static const char KEY[] = FZN_PERMIT_KEY_PREFIX "task";
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t value_len = 0;
+
+	if (origin != FZN_ORIGIN_SAME_USER) {
+		const unsigned right = fzn_node_tasks_binary_needs(msg, len) == FZN_NODE_TASKS_READS ? FZN_PERMIT_READ
+		                                                                                     : FZN_PERMIT_CHANGE;
+
+		if (!routing_self || !peer
+		    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, routing_self, (const uint8_t *)KEY, strlen(KEY), value,
+		                              &value_len, &rank)
+		    || !fzn_node_permit_allows(value, value_len, peer, right))
+			return local_binary_status(fd, FZN_STATUS_DENIED, "tasks need this node's own user, or local/permit/task"), 0;
+		say(FZN_ENTRY_DEBUG, "local/permit", "uid %lu %s task, as granted", (unsigned long)peer->uid,
+		    right == FZN_PERMIT_READ ? "reads" : "changes");
+	}
+	(void)fzn_node_tasks_binary(&node_tasks, msg, len, local_put, &fd);
+	return 0;
+}
+
 /* EVERY CONVERSATION'S NEWEST LINE AND COUNT IN BINARY, sec 1155: the node's
  * own user's alone, as the text verbs answer them. */
 static int local_messages(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
@@ -52290,6 +52552,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_moved_more(fd, origin, msg, len);
 	if (moved_op(msg, len))
 		return local_moved(fd, origin, msg, len);
+	if (len && msg[0] == FZN_CMD_TASKS)
+		return local_tasks(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_OBJECTS)
 		return local_objects(fd, origin, peer, msg, len);
 	if (len && msg[0] == FZN_CMD_RRPC)
@@ -73893,6 +74157,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_hostup.named = hostup_named;
 				node_hostup.changed = hostup_changed;
 				node_hostup.heard = hostup_heard;
+				node_tasks.records = &node_records;
+				node_tasks.hash = &hash_ops;
+				node_tasks.self = identity.pubkey;
+				node_tasks.host_at = task_host_at;
+				node_tasks.changed = task_changed;
+				node_tasks.keep_on = task_keep_on;
+				node_tasks.undone = task_undone;
+				node_tasks.said = task_said;
 				node_alarms.records = &node_records;
 				node_alarms.self = identity.pubkey;
 				node_alarms.changed = alarm_changed;
@@ -75371,6 +75643,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)fzn_node_objects_due(&node_objects, node_records.now_ms());
 			/* HOLDS: a silent target woken, this host switched off when idle, sec 1815. */
 			hostup_pass();
+			/* TASKS: turns taken, given up and passed on, sec 2212. */
+			tasks_pass();
 			/* ALARMS: what is wrong here, raised and cleared by its checks, sec 1817. */
 			alarms_pass();
 			/* TOLD WHO HAS A SAY, as another device changes it, sec 1874. */

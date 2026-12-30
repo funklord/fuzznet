@@ -1,0 +1,490 @@
+/* See task_cli.h. */
+#define _DEFAULT_SOURCE
+#define _XOPEN_SOURCE 700
+
+#include "task_cli.h"
+
+#include "../local/rpc_encoding.h"
+#include "../local/rpc_err.h"
+
+#include <errno.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#endif
+
+#define WORDS_MAX 4096u /* what a task's text holds */
+
+typedef const char *(*called_t)(const char *key, char *out, size_t cap);
+
+struct showing {
+	called_t called;
+	size_t n;
+	int all; /* what is so of each host, and not who may do it */
+};
+
+/* A LENGTH OF TIME in the two units that say it: `1h 30m`. */
+static const char *length_words(uint64_t ms, char out[48])
+{
+	const uint64_t s = ms / 1000u;
+
+	if (s < 60u)
+		(void)snprintf(out, 48u, "%" PRIu64 " s", s);
+	else if (s < 3600u)
+		(void)snprintf(out, 48u, "%" PRIu64 " min", s / 60u);
+	else if (s < 86400u)
+		(void)snprintf(out, 48u, "%" PRIu64 " h%s", s / 3600u, s % 3600u >= 60u ? " and some" : "");
+	else
+		(void)snprintf(out, 48u, "%" PRIu64 " day(s)", s / 86400u);
+	return out;
+}
+
+static const char *time_words(uint64_t ms, char out[32])
+{
+	const time_t t = (time_t)(ms / 1000u);
+	struct tm tm;
+
+	if (!localtime_r(&t, &tm) || !strftime(out, 32u, "%Y-%m-%d %H:%M:%S", &tm))
+		(void)snprintf(out, 32u, "%" PRIu64, ms / 1000u);
+	return out;
+}
+
+/* WHAT ANOTHER HOST WROTE, made harmless to a terminal. */
+static void safe_text(const char *label, const char *text)
+{
+	const size_t room = 4u * strlen(text) + 1u;
+	char *const out = malloc(room);
+
+	if (out)
+		printf("%s%s\n", label, fzn_rpc_tty_escape(text, strlen(text), out, room));
+	free(out);
+}
+
+static void task_shown(void *ctx, const fzn_rpc_task_t *t)
+{
+	struct showing *const s = ctx;
+	char at[32], next[32], who[256];
+	const char *const by = t->by[0] ? s->called(t->by, who, sizeof(who)) : "";
+
+	s->n++;
+	printf("%s: ", t->name);
+	switch (t->state) {
+	case FZN_RPC_TASK_WAITING:
+		printf("to be done from %s", time_words(t->since_ms, at));
+		break;
+	case FZN_RPC_TASK_OPEN:
+		printf("to be done since %s, by one of %u host(s), %u of them tried", time_words(t->since_ms, at), t->able, t->tried);
+		break;
+	case FZN_RPC_TASK_CLAIMED:
+		printf("%s would do it, and asks the others first", by);
+		break;
+	case FZN_RPC_TASK_WORKING:
+		printf("%s is at it since %s", by, time_words(t->since_ms, at));
+		break;
+	case FZN_RPC_TASK_DONE:
+		printf("done by %s, %s", by, time_words(t->since_ms, at));
+		break;
+	case FZN_RPC_TASK_WRONG:
+		printf("%s found it cannot be done anywhere, and it is tried no more", by);
+		break;
+	case FZN_RPC_TASK_LATE:
+		printf("nobody began it in time");
+		break;
+	}
+	if (t->next_ms)
+		printf(", again at %s", time_words(t->next_ms, next));
+	printf("\n");
+	if (t->undone[0])
+		safe_text("    not done: ", t->undone);
+	if (t->said[0])
+		safe_text("    said: ", t->said);
+	safe_text("    ", t->text);
+}
+
+static void place_shown(void *ctx, const fzn_rpc_task_place_t *p)
+{
+	struct showing *const s = ctx;
+	char who[256], after[48];
+
+	s->n++;
+	s->called(p->host, who, sizeof(who));
+	if (s->all)
+		printf("%s%s\n", who, p->there ? "" : " (not heard for an hour: taken as off)");
+	else if (!p->place)
+		printf(" no  %s: %s\n", who, p->why);
+	else if (p->spent)
+		printf("%2u.  %s: had its turn, and is passed over\n", p->place, who);
+	else
+		printf("%2u.  %s: %s%s%s\n", p->place, who, p->after_ms ? "after " : "at once",
+		       p->after_ms ? length_words(p->after_ms, after) : "", p->there ? "" : ", but it is off now");
+	safe_text("       ", p->facts);
+}
+
+/* THE WORDS AS THE TASK HOLDS THEM: a `with=` is what was typed, spaces and all, so the program
+ * that does the work gets it whole; the rest are the task's own words, given as they are. */
+static int joined(char **words, char out[WORDS_MAX + 1u])
+{
+	size_t at = 0;
+
+	out[0] = '\0';
+	for (; words && *words; words++) {
+		const int with = !strncmp(*words, "with=", 5u);
+		const char *p;
+
+		if (at && at < WORDS_MAX)
+			out[at++] = ' ';
+		for (p = *words; *p; p++) {
+			const unsigned char ch = (unsigned char)*p;
+
+			if (at + 3u > WORDS_MAX)
+				return 0;
+			if (with && (ch <= ' ' || ch == '%' || ch == 0x7fu))
+				at += (size_t)sprintf(out + at, "%%%02x", ch);
+			else
+				out[at++] = (char)ch;
+		}
+	}
+	out[at] = '\0';
+	return 1;
+}
+
+static int failed(const fzn_rpc_t *c, const char *why)
+{
+	if (why && *why) {
+		/* ONE TO A LINE: a task that says nothing of what is asked lacks nine. */
+		const char *p = why;
+
+		while (*p) {
+			const char *const end = strstr(p, "; ");
+
+			fprintf(stderr, "%.*s\n", end ? (int)(end - p) : (int)strlen(p), p);
+			p = end ? end + 2 : p + strlen(p);
+		}
+	} else {
+		fprintf(stderr, "%s\n", c->error);
+	}
+	return 1;
+}
+
+#ifndef _WIN32
+
+static volatile sig_atomic_t stopped;
+static void on_stop(int sig)
+{
+	stopped = sig;
+}
+
+static uint64_t mono(void)
+{
+	struct timespec t;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
+}
+
+/* THE COMMAND'S WORDS, and after them each `with=` of the task: one argument each, read by no
+ * shell. */
+static char **command_with(char **command, char *text)
+{
+	size_t n = 0, k = 0, i;
+	char **argv, *w;
+
+	while (command[n])
+		n++;
+	for (w = text; (w = strstr(w, "with=")); w++)
+		k++;
+	if (!(argv = calloc(n + k + 1u, sizeof(*argv))))
+		return NULL;
+	for (i = 0; i < n; i++)
+		argv[i] = command[i];
+	for (w = strtok(text, " "); w; w = strtok(NULL, " ")) {
+		char *in = w + 5, *out = in;
+
+		if (strncmp(w, "with=", 5u) != 0)
+			continue;
+		argv[i++] = in;
+		for (; *in; out++) {
+			unsigned byte;
+
+			if (*in == '%' && sscanf(in + 1, "%2x", &byte) == 1) {
+				*out = (char)byte;
+				in += 3;
+			} else {
+				*out = *in++;
+			}
+		}
+		*out = '\0';
+	}
+	return argv;
+}
+
+/* WHAT IT PRINTS goes on to where this does, its last line kept: that is what is said of it. */
+struct last_line {
+	char line[257], building[257];
+	size_t len;
+};
+
+static int output_read(int fd, struct last_line *l)
+{
+	char buf[4096];
+	const ssize_t n = read(fd, buf, sizeof(buf));
+	ssize_t i;
+
+	if (n <= 0)
+		return n < 0 && (errno == EAGAIN || errno == EINTR);
+	(void)fwrite(buf, 1u, (size_t)n, stdout);
+	(void)fflush(stdout);
+	for (i = 0; i < n; i++) {
+		if (buf[i] == '\n') {
+			if (l->len)
+				(void)snprintf(l->line, sizeof(l->line), "%s", l->building);
+			l->len = 0;
+		} else if (l->len < sizeof(l->building) - 1u) {
+			l->building[l->len++] = (char)((unsigned char)buf[i] < ' ' ? ' ' : buf[i]);
+			l->building[l->len] = '\0';
+		}
+	}
+	return 1;
+}
+
+/* ONE TURN: the command run, said alive while it goes, stopped with all it started where the turn
+ * is over, and how it ended told. */
+static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rpc_task_turn_t *t)
+{
+	const uint64_t each = t->alive_ms / 3u < 30000u ? t->alive_ms / 3u : 30000u;
+	char **const argv = command_with(command, t->text);
+	struct last_line said;
+	uint64_t heard = mono(), next = heard + each, killed = 0, told;
+	int fds[2], status = 0, over = 0, open_yet = 1, rc;
+	const char *why = NULL;
+	fzn_rpc_task_how_t how;
+	pid_t pid = -1;
+
+	memset(&said, 0, sizeof(said));
+	if (argv && pipe(fds) == 0) {
+		(void)fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+		(void)fflush(stdout);
+		if ((pid = fork()) == 0) {
+			char run[24], turn[24];
+
+			(void)setpgid(0, 0);
+#ifdef __linux__
+			/* NOT LEFT AT IT where this program is killed: nobody would stop it as the turn ends. */
+			(void)prctl(PR_SET_PDEATHSIG, SIGKILL);
+			if (getppid() == 1)
+				_exit(1);
+#endif
+			(void)signal(SIGTERM, SIG_DFL);
+			(void)signal(SIGINT, SIG_DFL);
+			(void)dup2(fds[1], 1);
+			(void)close(fds[1]);
+			(void)snprintf(run, sizeof(run), "%" PRIu64, t->run);
+			(void)snprintf(turn, sizeof(turn), "%" PRIu64, t->turn);
+			(void)setenv("FZN_TASK", t->name, 1);
+			(void)setenv("FZN_TASK_RUN", run, 1);
+			(void)setenv("FZN_TASK_TURN", turn, 1);
+			execvp(argv[0], argv);
+			fprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
+			_exit(127);
+		}
+		(void)close(fds[1]);
+		if (pid < 0)
+			(void)close(fds[0]);
+		else
+			(void)setpgid(pid, pid);
+	}
+	if (pid < 0) {
+		free(argv);
+		(void)fzn_rpc_task_ended(c, t->name, t->run, t->turn, FZN_RPC_TASK_ENDED_FAILED, 0, "the command could not be started", &over);
+		return;
+	}
+	(void)fcntl(fds[0], F_SETFL, O_NONBLOCK);
+	fprintf(stderr, "%s, run %" PRIu64 " turn %" PRIu64 ": begun\n", t->name, t->run, t->turn);
+	for (;;) {
+		struct pollfd p = { fds[0], POLLIN, 0 };
+		const pid_t done = waitpid(pid, &status, WNOHANG);
+		uint64_t now;
+
+		if (done == pid || (done < 0 && errno == ECHILD))
+			break;
+		(void)poll(open_yet ? &p : NULL, open_yet ? 1u : 0u, 500);
+		if (open_yet && p.revents)
+			open_yet = output_read(fds[0], &said);
+		now = mono();
+		if (now >= next && !why) {
+			rc = fzn_rpc_task_alive(c, t->name, t->run, t->turn, &over);
+			if (rc == FZN_RPC_OK && !over)
+				heard = now;
+			else if (over)
+				why = "its turn is over";
+			next = now + each;
+		}
+		/* A NODE THAT DOES NOT ANSWER leaves the others hearing nothing of this turn, and one of
+		 * them has it once `alive` is over: this one stops before that. */
+		if (!why && now - heard >= t->alive_ms - t->alive_ms / 8u)
+			why = "the node here has not answered for as long as this turn may be silent";
+		if (!why && stopped)
+			why = "this program was told to stop";
+		if (why && !killed) {
+			fprintf(stderr, "%s: stopped: %s\n", t->name, why);
+			(void)kill(-pid, SIGTERM);
+			killed = now ? now : 1u;
+		} else if (killed && now - killed > 10000u) {
+			(void)kill(-pid, SIGKILL);
+		}
+	}
+	/* ALL IT STARTED too, where it was stopped; and what is left in the pipe. */
+	if (killed)
+		(void)kill(-pid, SIGKILL);
+	while (open_yet) {
+		struct pollfd p = { fds[0], POLLIN, 0 };
+
+		if (poll(&p, 1u, 200) <= 0)
+			break;
+		open_yet = output_read(fds[0], &said);
+	}
+	(void)close(fds[0]);
+	free(argv);
+	if (over)
+		return;
+	{
+		const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+		char ended[300];
+
+		how = why || code < 0  ? FZN_RPC_TASK_ENDED_FAILED
+		      : !code          ? FZN_RPC_TASK_ENDED_DONE
+		      : code == 75     ? FZN_RPC_TASK_ENDED_LATER
+		      : code == 64 || code == 65 ? FZN_RPC_TASK_ENDED_WRONG
+		                       : FZN_RPC_TASK_ENDED_FAILED;
+		if (why)
+			(void)snprintf(ended, sizeof(ended), "%s", why);
+		else if (said.len || said.line[0])
+			(void)snprintf(ended, sizeof(ended), "%s", said.len ? said.building : said.line);
+		else if (code < 0)
+			(void)snprintf(ended, sizeof(ended), "%s ended by signal %d", operation, WTERMSIG(status));
+		else
+			(void)snprintf(ended, sizeof(ended), code ? "%s exited with %d" : "%s", operation, code);
+		/* TOLD UNTIL IT IS HEARD, or the work is done again elsewhere; ten seconds where this
+		 * program is to stop, as whoever stops it waits no longer. */
+		told = mono();
+		do {
+			rc = fzn_rpc_task_ended(c, t->name, t->run, t->turn, how, 0, ended, &over);
+			if (rc != FZN_RPC_OK)
+				(void)poll(NULL, 0, 2000);
+		} while (rc == FZN_RPC_ERR_SEND_FAILED && mono() - heard < t->alive_ms && (!stopped || mono() - told < 10000u));
+		fprintf(stderr, "%s: %s: %s\n", t->name,
+		        over ? "ended, but its turn was over"
+		        : how == FZN_RPC_TASK_ENDED_DONE ? "done"
+		        : how == FZN_RPC_TASK_ENDED_LATER ? "to be tried later"
+		        : how == FZN_RPC_TASK_ENDED_WRONG ? "it can be done nowhere"
+		                                          : "it could not be done here",
+		        rc == FZN_RPC_OK ? ended : c->error);
+	}
+}
+
+/* THIS HOST DOES `operation`, by running the command for each turn it is given, until it is told
+ * to stop. */
+static int offered(fzn_rpc_t *c, const char *operation, char **command)
+{
+	fzn_rpc_task_turn_t *const t = malloc(sizeof(*t));
+	struct sigaction sa;
+	int found = 0, silent = 0, rc;
+
+	if (!t)
+		return 1;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_stop;
+	(void)sigaction(SIGINT, &sa, NULL);
+	(void)sigaction(SIGTERM, &sa, NULL);
+	while (!stopped) {
+		rc = fzn_rpc_task_take(c, operation, 1u, t, &found);
+		if (rc != FZN_RPC_OK && rc != FZN_RPC_ERR_SEND_FAILED) {
+			free(t);
+			return failed(c, NULL);
+		}
+		/* A NODE THAT IS DOWN is waited for, and said once. */
+		if (rc != FZN_RPC_OK && !silent)
+			fprintf(stderr, "%s: asked again until it answers\n", c->error);
+		silent = rc != FZN_RPC_OK;
+		if (found)
+			turn_run(c, operation, command, t);
+		else
+			(void)poll(NULL, 0, 5000);
+	}
+	(void)fzn_rpc_task_take(c, operation, 0u, t, &found);
+	free(t);
+	return 0;
+}
+#endif
+
+int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, called_t called)
+{
+	struct showing s = { called, 0, 0 };
+	char text[WORDS_MAX + 1u], why[1025] = "";
+	int rc;
+
+	if (!strcmp(cmd, "task-list")) {
+		if (fzn_rpc_task_list(c, task_shown, &s) != FZN_RPC_OK)
+			return failed(c, NULL);
+		if (!s.n)
+			printf("(none)\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "fact-list")) {
+		s.all = 1;
+		if (fzn_rpc_task_plan(c, "fact-list",
+		                      "do=fact-list needs=nothing best=any wake=no until=never next=1m alive=3m longest=1h twice=harmless",
+		                      why, sizeof(why), place_shown, &s)
+		    != FZN_RPC_OK)
+			return failed(c, why);
+		return 0;
+	}
+	if (!name) {
+		fprintf(stderr, "%s requires --name N\n", cmd);
+		return 2;
+	}
+	if (!joined(words, text)) {
+		fprintf(stderr, "a task holds %u bytes of words at most\n", WORDS_MAX);
+		return 2;
+	}
+	if (!strcmp(cmd, "task-add")) {
+		rc = fzn_rpc_task_add(c, name, text, why, sizeof(why));
+	} else if (!strcmp(cmd, "task-plan")) {
+		rc = fzn_rpc_task_plan(c, name, text, why, sizeof(why), place_shown, &s);
+		if (rc != FZN_RPC_OK)
+			return failed(c, why);
+		return 0;
+	} else if (!strcmp(cmd, "task-again")) {
+		rc = fzn_rpc_task_again(c, name);
+	} else if (!strcmp(cmd, "task-drop")) {
+		rc = fzn_rpc_task_drop(c, name);
+	} else if (!strcmp(cmd, "fact-set")) {
+		rc = fzn_rpc_fact_set(c, name, text, why, sizeof(why));
+#ifndef _WIN32
+	} else if (!strcmp(cmd, "task-run")) {
+		if (!words || !*words) {
+			fprintf(stderr, "task-run requires --name OPERATION -- COMMAND [ARG...]\n");
+			return 2;
+		}
+		return offered(c, name, words);
+#endif
+	} else {
+		return -1;
+	}
+	if (rc != FZN_RPC_OK)
+		return failed(c, why);
+	printf("ok\n");
+	return 0;
+}

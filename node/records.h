@@ -188,6 +188,11 @@ int fzn_node_records_rule_reaches(const fzn_node_records_t *nr, const struct fzn
 #define FZN_NODE_RECORDS_DEFAULT_HOSTOFF "prune records text=list/hostoff/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_HOSTON "prune records text=list/hoston/ count 1"
 #define FZN_NODE_RECORDS_DEFAULT_HOSTWOKE "prune records text=list/hostwoke/ count 1"
+/* AND FOR A TASK, where its hosts stand with it and what is so of each (sec 2212). */
+#define FZN_NODE_RECORDS_DEFAULT_TASK "prune records text=list/task/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_TASK_WORD "prune records text=list/taskword/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_TASK_VOTE "prune records text=list/taskvote/ count 1"
+#define FZN_NODE_RECORDS_DEFAULT_FACT "prune records text=list/fact/ count 1"
 size_t fzn_node_records_defaults(struct fzn_retain_rule *out, size_t room);
 
 /* LISTS, sec 854. */
@@ -213,7 +218,7 @@ typedef struct fzn_node_list_member {
  *
  * EVERY WRITER OF THE RECORDS GOES THROUGH THIS MODULE, so that is enough: a
  * store written some other way must not share a cache. */
-#define FZN_NODE_RECORDS_CACHED 8u
+#define FZN_NODE_RECORDS_CACHED 16u
 typedef struct fzn_node_records_cached {
 	char name[FZN_SETTING_KEY_MAX];
 	size_t name_len;

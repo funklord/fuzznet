@@ -247,6 +247,92 @@ shared protocol library usually looks like:
 - **Grants do not expire; commands do.** The two consumers' rules look like
   they conflict and do not. §4.3.
 
+## Work that any of your machines could do
+
+A backup, a photograph library sorted, a report made each night: work that has
+to be done once, and no matter where. State it on any one of your devices, and
+the best machine you have does it. If that one fails, falls silent or is
+switched off, the next best has it. No machine is in charge of the others, so
+none has to be on for this to work.
+
+**On each machine that could do it**, offer it, naming the command:
+
+    fuzznet fact-set --name store -- disk=900       # what a task may ask of it
+    fuzznet task-run --name backup -- /usr/local/bin/backup-home
+
+The command runs once for each turn that machine gets. `task-run` stays there
+until it is stopped, so start it as a service.
+
+**On any device**, ask first, then state:
+
+    fuzznet task-plan --name nightly -- do=backup needs="disk>=100,power=mains" \
+            best=most:disk,least:memory wake=10m until=6h next=1m \
+            alive=5m longest=4h twice=harmful every=1d with=/home
+    fuzznet task-add  --name nightly -- ...the same words...
+
+`task-plan` does nothing but answer: who would do it, in which order, and of
+every other machine what it lacks. **Read that before you state it**; a need
+written wrongly shows there and nowhere else. `fact-list` shows what is known
+of each machine, which is all that `needs=` and `best=` can ask for.
+
+**All nine words are needed, and fuzznet fills in none of them.** It cannot
+know how large your backup is or whether two at once would spoil it, and a
+guess would be wrong without telling you. How to choose each:
+
+- **`do=`** is the name that `task-run` was given.
+- **`needs=`** is what the work *cannot be done without*. Anything short of
+  that belongs in `best=`: each need is a machine that may not help when the
+  others are off. `nothing`, if any machine will do.
+- **`best=`** is what you would rather have, the most important first. Machines
+  alike in all of it take turns, and `any` leaves it at that. A machine
+  already doing as many as it can at once is passed over, not waited for.
+- **`wake=`** is how long the work may wait for a better machine that is off,
+  which is woken for it. `no`, if one that is on now is good enough.
+- **`until=`** is when it is too late to begin: a nightly backup not begun by
+  morning had better wait for the next night. `never`, if late is better than
+  not at all. Work that nobody began in time is an alarm.
+- **`next=`** is how long each machine waits for the one before it to begin.
+  A minute suits most; longer only costs time when a machine is unwell.
+- **`alive=`** is how long a machine may be silent before the work goes to the
+  next. Short finds a dead machine soon; long forgives a poor connection, and
+  has fewer words sent to all your devices, one each quarter of it. 3 minutes
+  is the least.
+- **`longest=`** is a time the work never honestly takes, two or three times
+  its usual. A command that hangs is stopped then, and the next machine tries.
+- **`twice=`** is the one to think about. If your network is cut in two, each
+  half sees the other as dead. With `harmless`, both may do the work: right
+  for anything that ends the same when done again. With `harmful`, a machine
+  begins only when most of up to five named machines agree, so it is never
+  done by two at once, and *not at all* in a half that has too few of them.
+
+Besides those, `every=1d` does it again each day, `from=` not before a time,
+and each `with=` is an argument given to the command.
+
+**What the command says by how it ends** decides what happens next, so let it
+end with the right one:
+
+| exit | means | then |
+|---|---|---|
+| 0 | done | nobody does it again until its next time |
+| 75 | not now, on any machine: the disk to be read is off | tried again after `next=` |
+| 64, 65 | never, on any machine: there is no such folder | an alarm, and not tried again |
+| other | not on this machine | the next one has it at once |
+
+Its last line of output is kept and shown by `task-list` on every device. It is
+stopped, by SIGTERM, when the work has gone to another machine or was dropped.
+`FZN_TASK` and `FZN_TASK_TURN` say which work and which turn it is: a command
+that writes where another turn may have written can put the turn in the name.
+
+When every machine that may do it has failed, that is an alarm as well. It is
+done next at its next `every=`, or when you say `task-again`, once what stood in
+the way is mended. The same command serves where the machines that were to agree
+on a `harmful` one are gone for good: it asks those you have now.
+
+A machine runs only what is offered *on it*; stating work never sends it a
+command. A program can do all this itself through `local/rpc.h`
+(`fzn_rpc_task_add`, `fzn_rpc_task_take`). `project.md`, section 2212, has the
+reasons.
+
 ## Copyright
 
     Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>

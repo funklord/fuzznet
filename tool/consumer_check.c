@@ -181,6 +181,9 @@
 #include <fuzznet/node/duplicates.h>
 #include <fuzznet/node/objects.h>
 #include <fuzznet/node/objects_binary.h>
+#include <fuzznet/node/task.h>
+#include <fuzznet/node/tasks.h>
+#include <fuzznet/node/tasks_binary.h>
 #include <fuzznet/node/hostup.h>
 #include <fuzznet/node/hostup_user.h>
 #include <fuzznet/node/load_watch.h>
@@ -266,6 +269,7 @@
 #include <fuzznet/local/rpc.h>
 #include <fuzznet/cli/node_cli.h>
 #include <fuzznet/cli/deploy.h>
+#include <fuzznet/cli/task_cli.h>
 #include <fuzznet/term/term_gfx.h>
 #include <fuzznet/term/sticker_draw.h>
 #include <fuzznet/term/png_decode.h>
@@ -549,6 +553,9 @@
 #include "node/duplicates.h"
 #include "node/objects.h"
 #include "node/objects_binary.h"
+#include "node/task.h"
+#include "node/tasks.h"
+#include "node/tasks_binary.h"
 #include "node/hostup.h"
 #include "node/hostup_user.h"
 #include "node/machine_load.h"
@@ -628,6 +635,7 @@
 #include "local/rpc.h"
 #include "cli/node_cli.h"
 #include "cli/deploy.h"
+#include "cli/task_cli.h"
 #include "term/term_gfx.h"
 #include "term/sticker_draw.h"
 #include "term/png_decode.h"

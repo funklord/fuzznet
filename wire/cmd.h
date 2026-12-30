@@ -46,5 +46,6 @@
 #define FZN_CMD_IDENTITY 32u  /* this host's identity and a join's approval, the local leg's alone (sec 2002) */
 #define FZN_CMD_CATALOG 33u   /* a file catalog granted, pulled and served (sec 2056) */
 #define FZN_CMD_OPENING 34u   /* a round's first questions, several in one message (sec 2174) */
+#define FZN_CMD_TASKS 35u     /* tasks done once by the best host, the local leg's alone (sec 2212) */
 
 #endif /* FZN_WIRE_CMD_H */
