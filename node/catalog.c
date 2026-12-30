@@ -239,6 +239,37 @@ fzn_node_catalog_err_t fzn_node_catalog_take_at(fzn_node_catalog_t *c, const uin
 	return FZN_NODE_CATALOG_OK;
 }
 
+int fzn_node_catalog_measured(const uint8_t *name, size_t name_len)
+{
+	static const char *const NAMES[] = { "printed",  "heard",       "identified",    "acoustid",    "musicbrainz_recording",
+		                             "bpm",      "beat",        "key",           "loudness",    "peak",
+		                             "print_sound", "print_picture", "print_video" };
+	size_t i;
+
+	for (i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++)
+		if (strlen(NAMES[i]) == name_len && memcmp(NAMES[i], name, name_len) == 0)
+			return 1;
+	return 0;
+}
+
+/* WHAT A HOST THAT IS OUT MEASURED, sec 2213: nobody's word any more. A stolen device could else
+ * have called every tune heard, or two photographs one, for good. */
+static int entry_void(const fzn_node_catalog_t *c, const fzn_node_catalog_entry_t *e)
+{
+	return e->live && c->issuer_gone && fzn_node_catalog_measured(e->name, e->name_len) && c->issuer_gone(e->issuer);
+}
+
+size_t fzn_node_catalog_live(const fzn_node_catalog_t *c)
+{
+	size_t i, out = 0;
+
+	if (!c)
+		return 0;
+	for (i = 0; c->issuer_gone && i < c->count; i++)
+		out += (size_t)entry_void(c, &c->entries[i]);
+	return c->live - out;
+}
+
 void fzn_node_catalog_assertion_at(const fzn_node_catalog_t *c, size_t i,
                                    fzn_catalog_assertion_t *out)
 {
@@ -259,7 +290,7 @@ void fzn_node_catalog_assertion_at(const fzn_node_catalog_t *c, size_t i,
 	out->capability = e->capability == FZN_CATALOG_CAP_HOLDER && c->issuer_gone && c->issuer_gone(e->issuer)
 	                          ? FZN_CATALOG_CAP_NONE
 	                          : e->capability;
-	out->live = e->live;
+	out->live = e->live && !entry_void(c, e);
 	out->when_ms = e->when_ms;
 }
 

@@ -77,7 +77,9 @@ typedef struct fzn_node_catalog {
 	size_t *entities; /* by entity: its newest entry + 1, 0 empty */
 	size_t slots;     /* of each table, a power of two */
 	/* WHETHER `issuer` IS NO LONGER ONE OF THE ESTATE'S, sec 2205, or NULL: what it said of a
-	 * file stands, its name and its kind, but not that the file's bytes are there. */
+	 * file stands, its name and its kind, but not that the file's bytes are there -- nor what it
+	 * measured of them (`fzn_node_catalog_measured`, sec 2213), which one of the estate's holders
+	 * measures again. */
 	int (*issuer_gone)(const uint8_t issuer[32]);
 	/* TOLD OF EACH CLAIM that changed an entry, sec 2206, or NULL: the file's root and the claim's name. */
 	void (*touched)(const uint8_t entity[32], const uint8_t *name, size_t name_len);
@@ -113,5 +115,13 @@ size_t fzn_node_catalog_count_of(const fzn_node_catalog_t *c, const uint8_t enti
 /* Entry `i` of `c->count` as an assertion, borrowing from `c`. */
 void fzn_node_catalog_assertion_at(const fzn_node_catalog_t *c, size_t i,
                                    fzn_catalog_assertion_t *out);
+
+/* WHETHER `name` IS WHAT A HOST FOUND BY LISTENING to a file or looking at it, sec 2213, and not
+ * what a person or the file says: one host does it for the estate, and the others take its word
+ * while it is one of them. */
+int fzn_node_catalog_measured(const uint8_t *name, size_t name_len);
+
+/* HOW MANY ENTRIES ARE LIVE as they are handed on: `live`, less what a host that is out measured. */
+size_t fzn_node_catalog_live(const fzn_node_catalog_t *c);
 
 #endif /* FZN_NODE_CATALOG_H */

@@ -13430,6 +13430,86 @@ static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN])
 	return at;
 }
 
+/* ---- who of many does a thing, sec 2213 ---------------------------------------------
+ *
+ * What every host of an estate could do and one of them should, is given to the hosts in an
+ * order each works out alike (node/responsible.h), and the next does it where the one before
+ * has not. Only a host HEARD LATELY has a place: with those switched off counted, the wait
+ * passed through every one of them before it came to a host that was there. */
+static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN]);
+static size_t siblings_a_round(void);
+
+#define FZND_LATELY_MS (60u * 60000u)
+#define FZND_LATELY_READ_MS 30000u
+static struct {
+	uint8_t (*keys)[FZN_PUBKEY_LEN]; /* sorted, this host not among them */
+	size_t n, cap;
+	size_t listed; /* the siblings there are, heard or not */
+	uint64_t at;   /* when read, `mono_ms` */
+	int read;
+} lately;
+
+static int lately_order(const void *a, const void *b)
+{
+	return memcmp(a, b, FZN_PUBKEY_LEN);
+}
+
+/* READ AGAIN once half a minute old: when a host was heard is a read of the store. Lately is
+ * an hour, or two turns of the siblings where those are more (sec 964): in an estate of a
+ * thousand a host asks each of the others once in two hours. */
+static void lately_read(void)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const uint64_t mono = mono_ms(), now = wall_ms();
+	uint64_t window;
+	size_t count = 0, i;
+
+	if (lately.read && mono - lately.at < FZN_TUNE("LATELY_READ_MS", FZND_LATELY_READ_MS, 3600000u))
+		return;
+	if (!contact_id || siblings_list(&room, &hosts, &count, 0u) != FZN_NODE_SIBLINGS_OK)
+		return;
+	if (!heap_room((void **)&lately.keys, &lately.cap, count, sizeof(*lately.keys))) {
+		say(FZN_ENTRY_WARNING, "node/siblings", "no memory for which of %zu hosts were heard lately: the last read stands",
+		    count);
+		return;
+	}
+	window = 2u * (count / siblings_a_round() + 1u) * FZN_TUNE("PULL_EVERY", FZND_PULL_EVERY, 86400u) * 1000u;
+	if (window < FZN_TUNE("LATELY_MS", FZND_LATELY_MS, 86400000u))
+		window = FZN_TUNE("LATELY_MS", FZND_LATELY_MS, 86400000u);
+	lately.n = lately.listed = 0;
+	for (i = 0; i < count; i++) {
+		uint64_t heard;
+
+		if (memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) == 0)
+			continue;
+		lately.listed++;
+		heard = peer_heard_ms(hosts[i]);
+		if (!heard || (now > heard && now - heard >= window) || fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL)
+		    || host_out(hosts[i]))
+			continue;
+		memcpy(lately.keys[lately.n++], hosts[i], FZN_PUBKEY_LEN);
+	}
+	if (lately.n)
+		qsort(lately.keys, lately.n, sizeof(*lately.keys), lately_order);
+	lately.at = mono;
+	lately.read = 1;
+}
+
+/* WHEN THIS HOST CAME TO BE HERE, `wall_ms`: started, or awake again. What it knows of the
+ * others is from before, until they are asked. */
+static uint64_t here_since_ms(void)
+{
+	static uint64_t since, was_up, was_mono;
+	const uint64_t up = boot_ms(), mono = mono_ms(), now = wall_ms();
+
+	if (!since || (up - was_up) - (mono - was_mono) >= 30000u)
+		since = up;
+	was_up = up;
+	was_mono = mono;
+	return up - since < now ? now - (up - since) : 0u;
+}
+
 /* ---- holds: waking a host, and switching this one off, sec 1815 ---------- */
 
 /* A TARGET NAMED as its `host/name` says: this host, or a sibling. */
@@ -37747,7 +37827,7 @@ static size_t catalog_escape(const uint8_t *b, size_t n, char *out, size_t cap)
  * the catalogue changed, for the same listing. */
 static struct {
 	int held;
-	size_t from, entry;
+	size_t from, entry, live;
 	uint64_t changed;
 } catalog_page;
 
@@ -37878,7 +37958,11 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 				live += set[i].live != 0;
 			total = n;
 		} else {
-			live = node_catalog.live;
+			/* COUNTED ONCE A LISTING, its later pages of the same catalogue taking the first's. */
+			if (from && catalog_page.held && catalog_page.changed == node_catalog.changed && catalog_page.from == from)
+				live = catalog_page.live;
+			else
+				live = fzn_node_catalog_live(&node_catalog);
 			total = node_catalog.count;
 		}
 		if (from > live)
@@ -37920,6 +38004,7 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 					catalog_page.changed = node_catalog.changed;
 					catalog_page.from = k - 1u;
 					catalog_page.entry = i;
+					catalog_page.live = live;
 				}
 				break;
 			}
@@ -38154,6 +38239,23 @@ static int catalog_says(const uint8_t root[FZN_PUBKEY_LEN], const char *name, co
 		if (set[i].live && set[i].issuer_len == FZN_PUBKEY_LEN
 		    && memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
 		    && set[i].name_len == name_len && memcmp(set[i].name, name, name_len) == 0
+		    && set[i].value_len == value_len && memcmp(set[i].value, value, value_len) == 0)
+			return 1;
+	return 0;
+}
+
+/* 1 when ANY host of the estate says `name` = `value` of `root`, sec 2213. */
+static int catalog_said(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value, size_t value_len)
+{
+	static fzn_catalog_assertion_t *set;
+	static size_t set_cap;
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, name_len = strlen(name);
+
+	if (!heap_room((void **)&set, &set_cap, n, sizeof(*set)))
+		return 0;
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n; i++)
+		if (set[i].live && set[i].name_len == name_len && memcmp(set[i].name, name, name_len) == 0
 		    && set[i].value_len == value_len && memcmp(set[i].value, value, value_len) == 0)
 			return 1;
 	return 0;
@@ -38634,6 +38736,15 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 #define SOUND_PRINTING "1"
 #define SOUND_SWEEP_PAGE 64u
 #define SOUND_SWEEP_EVERY_S 30u
+/* ONE OF ITS HOLDERS LISTENS TO A FILE, sec 2213: the next where the ones before it have said
+ * nothing of any file for a turn, longer than one file may take (SOUND_SECONDS_MAX). A file that
+ * another host holds too is left a moment even by the first, since the host it came from
+ * may be listening to it as it arrives here. */
+#define SOUND_TURN_MS (20u * 60000u)
+#define SOUND_SETTLE_MS 60000u
+/* AND WHAT A PASS LEFT TO ANOTHER is looked at again this often, whatever is known: a device
+ * marked lost takes its word with it, and moves nothing in the catalogue. */
+#define SOUND_REST_MS (60u * 60000u)
 enum { SOUND_NONE, SOUND_TUNE, SOUND_PICTURE, SOUND_VIDEO };
 
 static uint8_t (*sound_line)[FZN_PUBKEY_LEN];
@@ -38643,6 +38754,7 @@ static int sound_fd = -1;
 static time_t sound_began;
 static uint8_t sound_root[FZN_PUBKEY_LEN];
 static int sound_kind, sound_turn; /* the one in the child: SOUND_*, its EXIF orientation */
+static int sound_asking; /* and whether AcoustID is asked after it */
 /* THIS RUN OF THE QUEUE, for the estate's progress view (sec 1705): when it
  * began from empty, and how many it has finished since. */
 static uint64_t sound_run_began;
@@ -38657,7 +38769,7 @@ static char sound_key[FZN_SETTING_VALUE_MAX + 1u];
 struct sound_found {
 	fzn_media_sound_t sound;
 	fzn_media_identity_t id;
-	int looked; /* 1 when AcoustID answered, found or not */
+	int looked; /* 1 when AcoustID answered, found or not, or had nothing to be asked */
 	int lookup; /* fzn_media_lookup_result_t, or -1 where nothing was printed */
 	unsigned print_len;
 	/* sec 1704: each empty where nothing was printed. */
@@ -38782,21 +38894,126 @@ static int sound_what(const uint8_t root[FZN_PUBKEY_LEN])
 	return catalog_first(root, "duration", length, sizeof(length)) ? SOUND_TUNE : SOUND_NONE;
 }
 
+/* WHEN EACH HOST LAST SAID WHAT IT FOUND in any file, by its key: one that works through a
+ * library is there and at it, however long its own part takes. Read from the catalogue once it
+ * has moved, ten seconds apart at least. */
+static struct sound_doer {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t at; /* `wall_ms` */
+} *sound_doers;
+static size_t n_sound_doers, sound_doers_cap;
+
+static void sound_doers_read(void)
+{
+	static uint64_t changed, read_at;
+	const uint64_t mono = mono_ms(), now = wall_ms();
+	size_t i, k, last = 0;
+
+	if (read_at && (changed == node_catalog.changed || mono - read_at < 10000u))
+		return;
+	changed = node_catalog.changed;
+	read_at = mono ? mono : 1u;
+	n_sound_doers = 0;
+	for (i = 0; i < node_catalog.count; i++) {
+		const fzn_node_catalog_entry_t *e = &node_catalog.entries[i];
+
+		if (!e->live || !((e->name_len == 7u && !memcmp(e->name, "printed", 7u))
+		                  || (e->name_len == 5u && !memcmp(e->name, "heard", 5u))))
+			continue;
+		/* A HOST'S CLAIMS COME TOGETHER, so the last one found is most often this one's. */
+		if (last < n_sound_doers && !memcmp(sound_doers[last].key, e->issuer, FZN_PUBKEY_LEN))
+			k = last;
+		else
+			for (k = 0; k < n_sound_doers && memcmp(sound_doers[k].key, e->issuer, FZN_PUBKEY_LEN) != 0; k++)
+				;
+		if (k == n_sound_doers) {
+			if (!heap_room((void **)&sound_doers, &sound_doers_cap, k + 1u, sizeof(*sound_doers)))
+				return;
+			memcpy(sound_doers[n_sound_doers].key, e->issuer, FZN_PUBKEY_LEN);
+			sound_doers[n_sound_doers++].at = 0;
+		}
+		if (e->when_ms <= now && e->when_ms > sound_doers[k].at)
+			sound_doers[k].at = e->when_ms;
+		last = k;
+	}
+}
+
+/* WHETHER THIS HOST IS THE ONE to listen to `root` now, sec 2213, or in `*due` when it is, as
+ * `wall_ms`, should nobody have: of the hosts that hold it and were heard lately, in the order of
+ * its root, the first, and each next one a turn later, counted from the last that was said of the
+ * file, from this host's own start, and from when a host before it last said what it found in
+ * any. One that alone holds it does it at once. */
+static int sound_ours(const uint8_t root[FZN_PUBKEY_LEN], uint64_t *due)
+{
+	static fzn_catalog_assertion_t *set;
+	static uint8_t (*held)[FZN_PUBKEY_LEN];
+	static size_t *order;
+	static size_t set_cap, held_cap, order_cap;
+	const uint64_t now = wall_ms();
+	uint64_t from = here_since_ms();
+	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, k, holders = 0, there = 0, place = 0;
+
+	*due = now;
+	if (!heap_room((void **)&set, &set_cap, n, sizeof(*set)) || !heap_room((void **)&held, &held_cap, n + 1u, sizeof(*held)))
+		return 1;
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n; i++) {
+		if (!set[i].live || (set[i].name_len > 5u && !memcmp(set[i].name, "said/", 5u)))
+			continue;
+		if (set[i].when_ms <= now && set[i].when_ms > from)
+			from = set[i].when_ms;
+		if (set[i].capability == FZN_CATALOG_CAP_HOLDER && set[i].issuer_len == FZN_PUBKEY_LEN
+		    && memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) != 0)
+			memcpy(held[holders++], set[i].issuer, FZN_PUBKEY_LEN);
+	}
+	if (!holders)
+		return 1;
+	lately_read();
+	qsort(held, holders, sizeof(*held), lately_order);
+	for (i = 0; i < holders; i++)
+		if ((!there || memcmp(held[there - 1u], held[i], FZN_PUBKEY_LEN) != 0) && lately.n
+		    && bsearch(held[i], lately.keys, lately.n, sizeof(*lately.keys), lately_order))
+			memmove(held[there++], held[i], FZN_PUBKEY_LEN);
+	memcpy(held[there++], contact_id->pubkey, FZN_PUBKEY_LEN);
+	if (!heap_room((void **)&order, &order_cap, there, sizeof(*order))
+	    || !fzn_responsible_order(contact_hash_ops, root, FZN_PUBKEY_LEN, (const uint8_t (*)[32])held, there, order))
+		return 1;
+	sound_doers_read();
+	for (; place < there && order[place] != there - 1u; place++)
+		for (k = 0; k < n_sound_doers; k++)
+			if (!memcmp(sound_doers[k].key, held[order[place]], FZN_PUBKEY_LEN) && sound_doers[k].at > from)
+				from = sound_doers[k].at;
+	*due = from + (place ? place * FZN_TUNE("SOUND_TURN_MS", SOUND_TURN_MS, 86400000u)
+	                     : FZN_TUNE("SOUND_SETTLE_MS", SOUND_SETTLE_MS, 86400000u));
+	return now >= *due;
+}
+
+/* THE SOONEST A FILE LEFT TO ANOTHER comes to this host, `wall_ms`, since a pass began. */
+static uint64_t sound_due;
+static size_t sound_left; /* and how many it has left so */
+/* AN ACOUSTID THAT DID NOT ANSWER is asked nothing more for a turn, but where a person asks
+ * (`add sound ROOT`): the tune was heard again, whole, at each pass of the sweep, for a name
+ * nobody would give. `mono_ms`, 0 for none. */
+static uint64_t sound_unnamed_ms;
+
 static int sound_wanted(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	fzn_node_file_status_t st;
 	const int what = sound_what(root);
+	uint64_t due;
 	size_t i;
 
 	if (what == SOUND_NONE || fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole
 	    || !st.length)
 		return 0;
 	/* PRINTED, sec 1704, and a picture is no more; a tune or a video heard
-	 * too, and named where it may be. */
-	if (catalog_says(root, "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u)
+	 * too, and named where it may be -- by any host of the estate, sec 2213. */
+	if (catalog_said(root, "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u)
 	    && (what == SOUND_PICTURE
-	        || (catalog_says(root, "heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u)
-	            && (!sound_key_set() || !sound_identifiable(root) || catalog_says(root, "identified", "1", 1u)
+	        || (catalog_said(root, "heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u)
+	            && (!sound_key_set() || !sound_identifiable(root) || catalog_said(root, "identified", "1", 1u)
+	                || (sound_unnamed_ms
+	                    && mono_ms() - sound_unnamed_ms < FZN_TUNE("SOUND_TURN_MS", SOUND_TURN_MS, 86400000u))
 	                || !acoustid_delegated()))))
 		return 0;
 	if (sound_pid > 0 && memcmp(sound_root, root, FZN_PUBKEY_LEN) == 0)
@@ -38804,7 +39021,12 @@ static int sound_wanted(const uint8_t root[FZN_PUBKEY_LEN])
 	for (i = 0; i < sound_waiting; i++)
 		if (memcmp(sound_line[i], root, FZN_PUBKEY_LEN) == 0)
 			return 0;
-	return 1;
+	if (sound_ours(root, &due))
+		return 1;
+	if (!sound_due || due < sound_due)
+		sound_due = due;
+	sound_left++;
+	return 0;
 }
 
 static int sound_queue(const uint8_t root[FZN_PUBKEY_LEN])
@@ -39030,7 +39252,8 @@ static void sound_child(int fd, const fzn_node_file_ref_t *ref, int what, int or
 			            ? fzn_media_acoustid_lookup(sound_url(), sound_key, (const char *)print,
 			                                        (unsigned)(found.sound.seconds + 0.5), &found.id)
 			            : FZN_MEDIA_LOOKUP_NONE;
-			found.looked = r == FZN_MEDIA_LOOKUP_FOUND || r == FZN_MEDIA_LOOKUP_UNKNOWN;
+			/* A SOUND TOO SHORT TO HAVE A PRINT is never asked after: done with. */
+			found.looked = r == FZN_MEDIA_LOOKUP_FOUND || r == FZN_MEDIA_LOOKUP_UNKNOWN || !n || found.sound.seconds < 1.0;
 			found.lookup = (int)r;
 			found.print_len = (unsigned)n;
 		}
@@ -39055,6 +39278,10 @@ static void sound_start(void)
 		memcpy(sound_root, sound_line[0], FZN_PUBKEY_LEN);
 		memmove(sound_line[0], sound_line[1], (sound_waiting - 1u) * FZN_PUBKEY_LEN);
 		sound_waiting--;
+		/* SAID BY ANOTHER, OR ANOTHER'S TO DO, since it was put in the line, sec 2213: a line of
+		 * a thousand tunes takes hours. */
+		if (!sound_wanted(sound_root))
+			continue;
 		if (fzn_node_files_status(&files, sound_root, &st) != FZN_NODE_FILES_OK || !st.whole
 		    || !fzn_node_file_ref_get(node_apply.store, sound_root, ref_bytes)
 		    || !fzn_node_file_ref_read(ref_bytes, &ref)) {
@@ -39067,6 +39294,7 @@ static void sound_start(void)
 		 * a tune that may not be asked after. */
 		if (!sound_key_set() || !sound_identifiable(sound_root) || !acoustid_delegated())
 			sound_key[0] = '\0';
+		sound_asking = sound_key[0] != '\0';
 		sound_kind = sound_what(sound_root);
 		{
 			char turn[8];
@@ -39179,11 +39407,13 @@ static void sound_assert(const uint8_t root[FZN_PUBKEY_LEN], const struct sound_
  * queues nothing, would never be. So while nothing waits, a page of the
  * held files is looked at a turn, from where the last page ended, against
  * a list taken once a pass; a pass that queued nothing rests until the
- * catalogue changes, and no pass begins within 30 s of the last. */
+ * catalogue changes, or a file it left to another host falls to this one
+ * (sec 2213), and no pass begins within 30 s of the last. */
 static struct {
 	uint8_t (*roots)[FZN_BLOB_HASH_LEN];
 	size_t cap, held, at, queued;
 	uint64_t began, changed;
+	uint64_t ended, cuts; /* `mono_ms`; what was taken back from the estate by then */
 	int resting, passing;
 } sound_sweeping;
 
@@ -39208,8 +39438,10 @@ static void sound_sweep(void)
 	if (!sound_sweeping.passing) {
 		size_t held = 0;
 
-		if ((sound_sweeping.resting && node_catalog.changed == sound_sweeping.changed)
-		    || now < sound_sweeping.began + SOUND_SWEEP_EVERY_S || !fzn_media_decode_built()
+		if ((sound_sweeping.resting && node_catalog.changed == sound_sweeping.changed
+		     && (!sound_due || wall_ms() < sound_due) && mono_ms() - sound_sweeping.ended < SOUND_REST_MS
+		     && fzn_revocation_generation(node_apply.revocations) == sound_sweeping.cuts)
+		    || now < sound_sweeping.began + FZN_TUNE("SOUND_SWEEP_S", SOUND_SWEEP_EVERY_S, 3600u) || !fzn_media_decode_built()
 		    || fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK)
 			return;
 		/* FFMPEG LOADED ONLY ONCE A FILE IS HELD, sec 2066: an idle host maps none of it. */
@@ -39232,7 +39464,10 @@ static void sound_sweep(void)
 		sound_sweeping.at = sound_sweeping.queued = 0;
 		sound_sweeping.began = now;
 		sound_sweeping.changed = node_catalog.changed;
+		sound_sweeping.cuts = fzn_revocation_generation(node_apply.revocations);
 		sound_sweeping.resting = 0;
+		sound_due = 0;
+		sound_left = 0;
 		sound_sweeping.passing = 1;
 	}
 	for (i = 0; i < SOUND_SWEEP_PAGE && sound_sweeping.at < sound_sweeping.held; i++)
@@ -39240,6 +39475,11 @@ static void sound_sweep(void)
 	if (sound_sweeping.at >= sound_sweeping.held) {
 		sound_sweeping.passing = 0;
 		sound_sweeping.resting = !sound_sweeping.queued;
+		sound_sweeping.ended = mono_ms();
+		if (sound_left)
+			say(FZN_ENTRY_DEBUG, "sound", "%zu file(s) held here left to another of their holders to listen to; the first falls "
+			    "to this host in %llu s, if nobody has", sound_left,
+			    (unsigned long long)(sound_due > wall_ms() ? (sound_due - wall_ms()) / 1000u : 0u));
 	}
 }
 
@@ -39268,9 +39508,16 @@ static void sound_tick(void)
 			    found.sound.key, found.print_len, found.lookup, strlen(found.print_sound),
 			    strlen(found.print_picture), strlen(found.print_video));
 			sound_assert(sound_root, &found);
-		}
-		else
+		} else {
+			found.looked = 0;
 			sound_assert(sound_root, NULL);
+		}
+		if (sound_asking && sound_kind == SOUND_TUNE) {
+			if (!found.looked)
+				say(FZN_ENTRY_NOTE, "sound", "AcoustID gave no answer after %02x%02x%02x%02x: asked nothing more for %u minutes",
+				    sound_root[0], sound_root[1], sound_root[2], sound_root[3], SOUND_TURN_MS / 60000u);
+			sound_unnamed_ms = found.looked ? 0u : mono_ms();
+		}
 		close(sound_fd);
 		sound_fd = -1;
 		sound_pid = -1;
@@ -39347,6 +39594,8 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 			return (size_t)snprintf(reply, cap, "malformed add sound ROOT|from N\n");
 		if (fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || !st.whole)
 			return (size_t)snprintf(reply, cap, "error that file is not held whole here\n");
+		/* ASKED FOR BY A PERSON, AcoustID is asked again now, whatever it answered last. */
+		sound_unnamed_ms = 0;
 		queued = (size_t)sound_queue(root);
 		one = 1;
 	}
@@ -40025,7 +40274,7 @@ static void duplicates_printed(size_t *media, size_t *printed)
 		if (sound_what(roots[i]) == SOUND_NONE)
 			continue;
 		++*media;
-		*printed += (size_t)catalog_says(roots[i], "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u);
+		*printed += (size_t)catalog_said(roots[i], "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u);
 	}
 	free(roots);
 }

@@ -112466,3 +112466,49 @@ in which it matters.
 
 **Tests:** `live_keep` e1, `live_last_copy`. Sabotage: `streamed-last-copy-let-go`, `duplicate-goes-for-a-silent-one`,
 `other-copy-silent-unsaid`.
+
+## 2213. One host of an estate does what each of them did, 2026-12-30 {#done-by-one}
+
+Status:  settled 2026-12-30
+Decides: done-by-one
+
+The holder, 2026-12-30: it is fuzznet's job to delegate among its hundreds of nodes who does what, so that it
+happens once, by the best node to do it, and by the next candidate where that one fails. `list responsible`
+(sec 820) gave a program the order; nothing in fuzznet used it. Read for what every host of an estate does alike:
+
+**Listening to a file.** Each host that held a tune, a video or a picture decoded it, printed it and said the
+same thirteen things of it, and each machine asked AcoustID after it: with four hosts keeping one library, four
+times each file (measured). `catalog_says` counted this host's own claims, where its comment said once for the
+estate.
+
+- **One holder does it**: of those that hold it and were heard lately, the first in the order of the file's
+  root, so a library is shared out among its holders with no word sent. A file one host alone holds is
+  listened to at once, as before; one that others hold too a minute after it came, since the host it came from
+  may be at it.
+- **The next does it a turn later**, twenty minutes, longer than the longest a file may take. The turn is
+  counted from when a host before it last said what it found in any file: one working through ten thousand is
+  not overtaken, and one that is off, or was built with no decoder, is.
+- **Whoever said it is believed**, by the sweep, by what waits in the line for hours, and by `get duplicates`.
+  A search and the views always read whoever's word there was.
+- **But not one that is out of the estate.** What a host taken out, or marked lost, measured is handed on by
+  the catalogue as taken back (`fzn_node_catalog_measured`), as its holding is (sec 2205), and another holder
+  does it again. What it called a file, and what a person said on it, stands.
+- **An AcoustID that does not answer is let be for a turn.** Each tune was heard again whole at every pass,
+  half a minute apart, for as long as the network was away. A sound under a second, which has no print to ask
+  by, was never done with.
+
+*Heard lately* is within the hour, or two turns of the siblings where those are longer (sec 964), from what
+this host heard itself; two hosts may differ in it, and then both may do a thing, never neither.
+
+*Rejected:* the host that put the file, or the one with the lowest key -- a phone that adds photographs all day
+would print them all, and the lowest key would do every library; a claim written before the work -- a record more
+to every host for each file, and one that dies with it still needs the turn; no longer taking up another's
+measurements with a file fetched (sec 1014) -- a phone that lets its copy go takes its claims back, and the server
+would listen to every photograph again.
+
+**Tests:** `tool/live_sound_once.py`, four hosts: each file once, by its first; the next where that one is gone;
+one host's own at once; one taken out done again. `node_catalog_test`. Sabotage: `media-heard-by-each-holder`,
+`media-next-never-hears`, `media-printed-by-this-host-alone`, `catalog-measured-by-one-out-stands`.
+
+**Left:** the order knows nothing of a battery or a slow processor: a phone gets its share. What a holder took up
+of a file with its copy, from a device since taken out, is that holder's word and stands.

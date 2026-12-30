@@ -103,6 +103,22 @@ static void test_the_latest_record_stands(void)
 	      "a host out of the estate still holds a file, or its name went with it");
 	gone[0] ^= 1u;
 	CHECK(holders_of(song) == 1u, "one that is in it does not");
+	/* NOR DOES WHAT IT MEASURED STAND, sec 2213: another holder does it again. */
+	{
+		uint8_t other[32];
+		const size_t was = cat.live;
+
+		memset(other, 0x5a, sizeof(other));
+		len = attribute("printed", "1", body, sizeof(body));
+		CHECK(fzn_node_catalog_take(&cat, b, other, 20u, FZN_CATALOG_ATTRIBUTE_KIND, body, len) == FZN_NODE_CATALOG_OK
+		              && fzn_node_catalog_assertions(&cat, other, set, 8u) == 1u && set[0].live
+		              && fzn_node_catalog_live(&cat) == was + 1u,
+		      "what a host of the estate measured does not stand");
+		gone[0] ^= 1u;
+		CHECK(fzn_node_catalog_assertions(&cat, other, set, 8u) == 1u && !set[0].live && fzn_node_catalog_live(&cat) == was,
+		      "what a host taken out measured of a file still counts");
+		gone[0] ^= 1u;
+	}
 	cat.issuer_gone = NULL;
 	len = attribute("name", "back", body, sizeof(body));
 	CHECK(fzn_node_catalog_take(&cat, a, song, 7u, FZN_CATALOG_ATTRIBUTE_KIND, body, len)

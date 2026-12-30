@@ -1716,8 +1716,8 @@ SABOTAGES = [
 	(
 		"ffmpeg-loaded-holding-nothing",
 		"node/daemon.c",
-		"|| now < sound_sweeping.began + SOUND_SWEEP_EVERY_S || !fzn_media_decode_built()",
-		"|| now < sound_sweeping.began + SOUND_SWEEP_EVERY_S || !fzn_media_decode_available()",
+		"|| now < sound_sweeping.began + FZN_TUNE(\"SOUND_SWEEP_S\", SOUND_SWEEP_EVERY_S, 3600u) || !fzn_media_decode_built()",
+		"|| now < sound_sweeping.began + FZN_TUNE(\"SOUND_SWEEP_S\", SOUND_SWEEP_EVERY_S, 3600u) || !fzn_media_decode_available()",
 		"every daemon maps FFmpeg at its first sweep, holding no file, 4.3 MiB each; live_memory b -- sec 2066",
 	),
 	(
@@ -33046,6 +33046,34 @@ SABOTAGES = [
 		"\tif (mine)\n\t\treturn 1;\n\treturn stood_ms / FZN_TUNE",
 		"\tif (mine || nearer)\n\t\treturn 1;\n\treturn stood_ms / FZN_TUNE",
 		"every host of an estate says that one is silent, a record of each to all; live_alarm_once a -- sec 2166",
+	),
+	(
+		"media-heard-by-each-holder",
+		"node/daemon.c",
+		"\t*due = from + (place ? place * FZN_TUNE(\"SOUND_TURN_MS\"",
+		"\tplace = 0;\n\t*due = from + (place ? place * FZN_TUNE(\"SOUND_TURN_MS\"",
+		"every host that holds a file listens to it, each saying the same of it; live_sound_once a -- sec 2213",
+	),
+	(
+		"media-next-never-hears",
+		"node/daemon.c",
+		"\treturn now >= *due;\n",
+		"\treturn !place && now >= *due;\n",
+		"a file whose first holder is gone is never listened to by another; live_sound_once b -- sec 2213",
+	),
+	(
+		"media-printed-by-this-host-alone",
+		"node/daemon.c",
+		"\t\t*printed += (size_t)catalog_said(",
+		"\t\t*printed += (size_t)catalog_says(",
+		"get duplicates counts printed only what this host printed itself; live_sound_once a -- sec 2213",
+	),
+	(
+		"catalog-measured-by-one-out-stands",
+		"node/catalog.c",
+		"\tout->live = e->live && !entry_void(c, e);\n",
+		"\tout->live = e->live;\n",
+		"what a device taken out measured of a file stays the estate's word for it; node_catalog_test, live_sound_once d -- sec 2213",
 	),
 	(
 		"alarm-of-a-host-gone-stands",
