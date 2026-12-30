@@ -33,6 +33,7 @@ extern "C" {
 #include "shot.h"
 #include "../staged_file.h"
 #include "../combo.h"
+#include "../menu_exec.h"
 
 #include <QAccessible>
 #include <QApplication>
@@ -41,12 +42,14 @@ extern "C" {
 #include <QScrollBar>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QDir>
 #include <QComboBox>
 #include <QLabel>
 #include <QLayout>
 #include <QDateEdit>
 #include <QTimeEdit>
+#include <QTimer>
 #include <QLineEdit>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -2262,6 +2265,29 @@ static void test_a_shared_tree_reads_and_cannot_be_written(void)
 	canned_line = canned_reply = NULL;
 }
 
+/* `press` clicked, its menu's action `nth` taken, and `file` chosen in the dialog that comes
+ * once `meanwhile` has gone on behind it. */
+template <typename act> static bool chosen_in(QPushButton *press, int nth, const QString &file, act meanwhile)
+{
+	bool met = false;
+
+	fzn_menu_set_exec([nth](QMenu *menu, QWidget *, const QPoint &) { return menu->actions().value(nth); });
+	QTimer::singleShot(200, press, [&]() {
+		auto *d = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+
+		if (!d)
+			return;
+		met = true;
+		meanwhile();
+		if (auto *typed = d->findChild<QLineEdit *>(QStringLiteral("fileNameEdit")))
+			typed->setText(file);
+		static_cast<QDialog *>(d)->accept();
+	});
+	press->click();
+	fzn_menu_set_exec(nullptr);
+	return met;
+}
+
 static void test_an_export_is_imported_into_the_open_folder(void)
 {
 	static const char ics[] = "BEGIN:VCALENDAR\r\nBEGIN:VJOURNAL\r\nSUMMARY:knote\r\n"
@@ -2289,6 +2315,33 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
 	              && log.last() == QStringLiteral("Imported 0 notes; 1 was here already."),
 	      "a second import is recognised");
+	/* THE FOLDER OPEN WHEN IT WAS ASKED FOR, sec 2209, though the view shows another by the
+	 * time the file is chosen; and so out of it. */
+	{
+		static const char two[] = "BEGIN:VCALENDAR\r\nBEGIN:VJOURNAL\r\nSUMMARY:second\r\n"
+		                          "CREATED:20231115T221320Z\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n";
+		QTemporaryDir dir;
+		QFile in(dir.filePath(QStringLiteral("two.ics")));
+		const auto of = [&w](const char *words) {
+			for (QPushButton *b : w.findChildren<QPushButton *>())
+				if (b->text() == QLatin1String(words))
+					return b;
+			return static_cast<QPushButton *>(nullptr);
+		};
+		const auto leaves = [&w]() { (void)w.ascend(); };
+		QPushButton *in_button = of("Import"), *out_button = of("Export");
+
+		CHECK(in_button && out_button && in.open(QIODevice::WriteOnly) && in.write(two) > 0 && dir.isValid(), "fixture");
+		in.close();
+		if (!in_button || !out_button)
+			return;
+		CHECK(chosen_in(in_button, 0, in.fileName(), leaves) && settled(w, w.working()), "fixture: a file chosen to import");
+		CHECK(w.list()->count() == 1 && w.descend(w.listed_ids().value(0), QStringLiteral("old")) && w.list()->count() == 2,
+		      "a file imported went into the folder opened behind the dialog");
+		CHECK(chosen_in(out_button, 0, dir.path(), leaves) && settled(w, w.working()), "fixture: a place chosen to export to");
+		CHECK(QFile::exists(dir.filePath(QStringLiteral("old"))), "the folder opened behind the dialog was exported");
+		CHECK(w.descend(w.listed_ids().value(0), QStringLiteral("old")), "fixture: in it again");
+	}
 	/* BEGUN, AND REFUSED BY THE NODE when its first page is read (sec
 	 * 1710): said, nothing imported. */
 	CHECK(settled(w, w.import_file(QStringLiteral("/nonexistent.ics"))) && log.last().startsWith("Nothing"),

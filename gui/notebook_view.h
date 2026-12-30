@@ -433,7 +433,13 @@ private:
 	/* `add import` of a node-side path into the folder open, a page at a
 	 * time, what came and what did not said: import_file's and
 	 * import_part's one way in. */
-	bool import_node_path(const QString &node_path, class QTemporaryFile *staged = nullptr);
+	bool import_node_path(const QString &node_path, const QString &to, class QTemporaryFile *staged = nullptr);
+	/* INTO AND OUT OF A FOLDER NAMED, sec 2209, whichever is open: the one that was when a
+	 * dialog was put up. "top" for no folder. */
+	bool import_file(const QString &path, const QString &to);
+	bool export_folder(const QString &path, int format, const QString &folder);
+	bool export_files(const QString &dir, const QString &folder, const QString &name);
+	QString folder_name() const;
 	/* THE LONG WORK, sec 1710: one job at a time, its Stop beside the status. */
 	class fzn_long_work *m_work = nullptr;
 	class QPushButton *m_stop = nullptr;

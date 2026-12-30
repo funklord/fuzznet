@@ -1595,7 +1595,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			save_attachment(path, ref);
 	});
 	connect(m_import, &QPushButton::clicked, this, [this]() {
+		/* INTO THE FOLDER OPEN WHEN ASKED, sec 2209, as Attach: this view goes on behind
+		 * the dialog, and may open another meanwhile. */
 		const QPointer<fzn_notebook_view> here(this);
+		const QString to = parent_id();
 		QString path;
 
 #ifndef Q_OS_ANDROID
@@ -1618,7 +1621,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			                             "(*.md *.markdown *.txt *.json *.ics *.vcf *.eml *.mbox)")
 			                          + QStringLiteral(";;") + tr("All files (*)")));
 		if (here && !path.isEmpty())
-			import_file(path);
+			import_file(path, to);
 	});
 	/* THE KIND THE FOLDER HOLDS MOST OF OFFERED FIRST; the filter chosen
 	 * says which is written, a phone's picked document having no name of
@@ -1627,14 +1630,16 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		static const char *const filters[] = { "Mail (*.mbox)", "Address book (*.vcf)", "Calendar (*.ics)" };
 		static const char *const suffixes[] = { "mbox", "vcf", "ics" };
 		QStringList all;
-		QString chosen = QString::fromLatin1(filters[export_kind()]);
-		const QString name = m_location->text().section(QLatin1Char('/'), -1).trimmed();
+		QString chosen;
+		/* THE FOLDER OPEN WHEN ASKED, sec 2209, by its id and its name. */
+		const QPointer<fzn_notebook_view> here(this);
+		const QString from = parent_id(), name = folder_name();
+		const int kind = export_kind();
 		int i;
 
 #ifndef Q_OS_ANDROID
 		/* EVERYTHING IN IT, OR WHAT IS OF ONE KIND, sec 2195: notes, lists
 		 * and files had no way out. */
-		const QPointer<fzn_notebook_view> here(this);
 		QMenu menu;
 		QAction *const every = menu.addAction(tr("Everything here, as files in a folder..."));
 		menu.addAction(tr("Only mail, people or a calendar, in one file..."));
@@ -1645,20 +1650,21 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			const QString dir = QFileDialog::getExistingDirectory(this, tr("Export to a new folder in"));
 
 			if (here && !dir.isEmpty())
-				export_files(dir);
+				export_files(dir, from, name);
 			return;
 		}
 #endif
+		chosen = QString::fromLatin1(filters[kind]);
 		for (i = 0; i < 3; i++)
 			all << QString::fromLatin1(filters[i]);
 		const QString path = QFileDialog::getSaveFileName(
 		        this, QStringLiteral("Export this folder"),
 		        QStringLiteral("%1.%2").arg(name.isEmpty() ? QStringLiteral("notes") : name,
-		                                    QString::fromLatin1(suffixes[export_kind()])),
+		                                    QString::fromLatin1(suffixes[kind])),
 		        all.join(QStringLiteral(";;")), &chosen);
 
-		if (!path.isEmpty())
-			export_folder(path, (int)all.indexOf(chosen) < 0 ? export_kind() : (int)all.indexOf(chosen));
+		if (here && !path.isEmpty())
+			export_folder(path, (int)all.indexOf(chosen) < 0 ? kind : (int)all.indexOf(chosen), from);
 	});
 	/* A DAY PICKED SHOWS ITS NEWEST VERSION; "Current version" the note. */
 	connect(m_history_day, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -1987,7 +1993,7 @@ bool fzn_notebook_view::import_part(int index)
 		                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		return false;
 	}
-	return import_node_path(node_path, staged_part);
+	return import_node_path(node_path, parent_id(), staged_part);
 }
 
 bool fzn_notebook_view::save_part(int index, const QString &path)
@@ -2050,13 +2056,17 @@ int fzn_notebook_view::export_kind() const
 	return best;
 }
 
-bool fzn_notebook_view::export_files(const QString &dir)
+/* THE NAME OF THE FOLDER OPEN, nothing for the top. */
+QString fzn_notebook_view::folder_name() const { return m_location->text().section(QLatin1Char('/'), -1).trimmed(); }
+
+bool fzn_notebook_view::export_files(const QString &dir) { return !shared() && export_files(dir, parent_id(), folder_name()); }
+
+bool fzn_notebook_view::export_files(const QString &dir, const QString &folder, const QString &name)
 {
-	const QString folder = parent_id(), name = m_location->text().section(QLatin1Char('/'), -1).trimmed();
 	const bool top = folder == QLatin1String("top");
 	const QByteArray id = top ? QByteArray(32, '\0') : QByteArray::fromHex(folder.toLatin1());
 
-	if (shared() || dir.isEmpty() || id.size() != 32)
+	if (dir.isEmpty() || id.size() != 32)
 		return false;
 	if (m_work->running()) {
 		fail(QStringLiteral("Other work runs here; wait for it, or stop it."));
@@ -2118,12 +2128,16 @@ bool fzn_notebook_view::export_files(const QString &dir)
 
 bool fzn_notebook_view::export_folder(const QString &path, int format)
 {
+	return !shared() && export_folder(path, format, parent_id());
+}
+
+bool fzn_notebook_view::export_folder(const QString &path, int format, const QString &folder)
+{
 	static const char *const kinds[][2] = { { "mail", "mails" }, { "entry", "entries" }, { "item", "items" } };
-	const QString folder = parent_id();
 	QByteArray id(32, '\0');
 	QString where = path;
 
-	if (shared() || path.isEmpty() || format < FZN_RPC_FOLDER_MBOX || format > FZN_RPC_FOLDER_ICS)
+	if (path.isEmpty() || format < FZN_RPC_FOLDER_MBOX || format > FZN_RPC_FOLDER_ICS)
 		return false;
 	if (folder != QLatin1String("top"))
 		id = QByteArray::fromHex(folder.toLatin1());
@@ -4279,11 +4293,13 @@ bool fzn_notebook_view::empty_trash()
 	return true;
 }
 
-bool fzn_notebook_view::import_file(const QString &path)
+bool fzn_notebook_view::import_file(const QString &path) { return !shared() && import_file(path, parent_id()); }
+
+bool fzn_notebook_view::import_file(const QString &path, const QString &to)
 {
 	auto *staged = new QTemporaryFile(fzn_staged_template("import"));
 
-	if (shared() || path.isEmpty()) {
+	if (path.isEmpty()) {
 		delete staged;
 		return false;
 	}
@@ -4295,13 +4311,13 @@ bool fzn_notebook_view::import_file(const QString &path)
 		fail(QStringLiteral("Nothing was imported: %1 could not be read.").arg(qtkit_picked_name(path)));
 		return false;
 	}
-	return import_node_path(node_path, staged);
+	return import_node_path(node_path, to, staged);
 }
 
 /* AN IMPORT WHILE THE PERSON GOES ON, sec 1710: a page a step (sec 991)
  * from the event loop, how many read said between, its sums said when it
  * ends. `staged`, when given, is the import's to let go at its end. */
-bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFile *staged)
+bool fzn_notebook_view::import_node_path(const QString &node_path, const QString &to, QTemporaryFile *staged)
 {
 	/* IMPORTED ALREADY UNDATED REFUSED PENDING ATTACHED UPDATED, summed over the
 	 * pages, and the refused named as they came. */
@@ -4320,7 +4336,7 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, QTemporaryFil
 	}
 	auto st = std::make_shared<import>();
 	st->node_path = node_path;
-	st->parent = parent_id();
+	st->parent = to;
 	st->staged.reset(staged);
 	/* THE END, said: what came across, what did not and why. */
 	auto ended = [this, st]() {

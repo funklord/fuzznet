@@ -47658,6 +47658,20 @@ SABOTAGES = [
 	 """change_item(m_changing, words))
 """,
 	 "the words written for one item of a list go over another, a device having taken one out before it; notebook_view_test 'went over another item' -- sec 2209"),
+	("an-import-into-the-folder-shown-since",
+	 "gui/notebook_view.cpp",
+	 """			import_file(path, to);
+""",
+	 """			import_file(path);
+""",
+	 "a file chosen to import into one folder goes into the one opened behind the dialog; notebook_view_test 'a file imported went into the folder opened behind the dialog' -- sec 2209"),
+	("an-export-of-the-folder-shown-since",
+	 "gui/notebook_view.cpp",
+	 """				export_files(dir, from, name);
+""",
+	 """				export_files(dir);
+""",
+	 "the folder opened behind the dialog is exported and not the one asked for; notebook_view_test 'the folder opened behind the dialog was exported' -- sec 2209"),
 ]
 
 
