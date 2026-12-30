@@ -22882,26 +22882,33 @@ static void alarm_say(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fire
 	publish("alarm", hex);
 }
 
-/* A STEP OF THE WALL CLOCK, sec 1964: what it moved past what the monotonic clock did, beyond
+/* A STEP OF THE WALL CLOCK, sec 1964: what it moved past what `boot_ms` did, beyond
  * this many seconds, is a clock set, not time passing. */
 #define ALARM_STEP_S 60
+/* AND ONE THAT CAME WHILE THE MACHINE SLEPT, or this program stood, is said on waking where it is
+ * no older than this, sec 2214: a reminder a quarter of an hour before is of something that is
+ * not over yet, and one of last night's is. */
+#define ALARM_SLEPT_S 900
 
 static void alarm_tick(void)
 {
 	static int64_t ticked_wall;
-	static uint64_t ticked_mono;
-	int64_t now = (int64_t)wall_clock(), expected;
-	const uint64_t mono = mono_ms();
+	static uint64_t ticked_up;
+	int64_t now = (int64_t)wall_clock(), expected, away;
+	/* THE CLOCK THAT RUNS THROUGH A SLEEP: by the other a laptop's night was the clock set
+	 * forward, and the reminder it was opened for was not said. */
+	const uint64_t up = boot_ms();
 
 	if (!alarm_said) {
 		alarm_said = now;
 		ticked_wall = now;
-		ticked_mono = mono;
+		ticked_up = up;
 		return;
 	}
-	expected = ticked_wall + (int64_t)((mono - ticked_mono) / 1000u);
+	away = (int64_t)((up - ticked_up) / 1000u);
+	expected = ticked_wall + away;
 	ticked_wall = now;
-	ticked_mono = mono;
+	ticked_up = up;
 	/* SET BACK (fuzzypickles, 2026-12-24): `now > alarm_said` held no alarm of any note until
 	 * the clock caught up, an hour of silence for an hour put right. The count starts again
 	 * from the new now. */
@@ -22918,6 +22925,11 @@ static void alarm_tick(void)
 		say(FZN_ENTRY_WARNING, "notes/alarm", "the clock was set forward %lld s; alarms it passed over before the last %d s are not said",
 		    (long long)(now - expected), ALARM_STEP_S);
 		alarm_said = now - ALARM_STEP_S;
+	}
+	if (away > ALARM_SLEPT_S && now - ALARM_SLEPT_S > alarm_said) {
+		say(FZN_ENTRY_INFO, "notes/alarm", "away %lld s; alarms that came before the last %d s of it are not said",
+		    (long long)away, ALARM_SLEPT_S);
+		alarm_said = now - ALARM_SLEPT_S;
 	}
 	/* AFTER MOVES ONLY WHEN ONE IS SAID, so the notes' cache answers
 	 * every other turn without a walk. */

@@ -151,6 +151,20 @@ SABOTAGES = [
 		'a machine awake again counts what it heard before it slept; node records_test -- sec 2214',
 	),
 	(
+		'away-alarm-a-clock-set',
+		'node/daemon.c',
+		'\tconst uint64_t up = boot_ms();\n\n\tif (!alarm_said) {',
+		'\tconst uint64_t up = mono_ms();\n\n\tif (!alarm_said) {',
+		'a sleep is a clock set forward, and the reminder it was opened for is not said; live_away g -- sec 2214',
+	),
+	(
+		'away-alarm-however-old',
+		'node/daemon.c',
+		'\tif (away > ALARM_SLEPT_S && now',
+		'\tif (0 && now',
+		'every reminder of the night is said at once in the morning; live_away g -- sec 2214',
+	),
+	(
 		'away-offer-open',
 		'node/daemon.c',
 		'\treturn boot_ms() / 1000u;\n',
