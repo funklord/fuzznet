@@ -7002,6 +7002,11 @@ static int hostup_due;
 static fzn_node_back_t just_back;
 static unsigned back_asked; /* `just_back.times` as this round's journals were asked for */
 static int others_there(void);
+/* THE OTHERS HEARD FOR SO LONG, without a break, before a change of who is in charge is settled
+ * here (`roots_may_settle`): each that is on is asked many times over in it, where the first to
+ * answer may be the very one the others spoke against. */
+#define FZND_SETTLE_HEARD_MS 3600000u
+static fzn_node_hearing_t hearing;
 
 static int back_unheard(void)
 {
@@ -29159,6 +29164,8 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 	 * hull, sec 1826). NOR ONE ASKED FOR before a sleep, sec 2214. */
 	if (answered) {
 		fzn_node_back_answered(&just_back, back_asked);
+		if (back_asked == just_back.times)
+			fzn_node_hearing_answered(&hearing, boot_ms(), back_asked, lacked);
 	}
 	if (answered && just_back.heard && !node_idle.caught_up && node_records.now_ms)
 		node_idle.caught_up = node_records.now_ms();
@@ -57847,6 +57854,24 @@ static void sponsor_pinned(void)
 	    roots->pinned[0], roots->pinned[1], roots->pinned[2], roots->pinned[3]);
 }
 
+/* WHAT IS SETTLED IS NEVER GONE BACK ON, sec 2214. A host off, asleep or without a network for the
+ * month a change is to stand in settled it as it came back, before it heard that the others had
+ * spoken against it. No limit to the wait where there are others: settled late nothing is lost. */
+static int roots_may_settle(void)
+{
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	size_t n = 0, i, others = 0;
+
+	if (siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK || !contact_id)
+		return 0;
+	for (i = 0; i < n; i++)
+		others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
+	return !others
+	       || fzn_node_hearing_for(&hearing, boot_ms(), just_back.times,
+	                               FZN_TUNE("SETTLE_HEARD_MS", FZND_SETTLE_HEARD_MS, FZND_SETTLE_HEARD_MS));
+}
+
 static void roots_tended(void)
 {
 	const int unfounded = running_admin && running_admin->roots && !running_admin->roots->trusted.now;
@@ -74488,7 +74513,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		    || fzn_node_roots_init(&estate_roots, state.config.root, &sign_ops, &hash_ops)
 		               != FZN_NODE_ROOTS_OK
 		    || ((estate_roots.log = library_log()), 0)
-		    || ((estate_roots.clock_us = roots_clock_us), 0)
+		    || ((estate_roots.clock_us = roots_clock_us), (estate_roots.may_settle = roots_may_settle), 0)
 		    || roots_load(&estate_roots, store_ops, &nroots) != FZN_NODE_ROOTS_OK
 		    || fzn_node_roots_key_load(&estate_roots, store_ops, &root_seat, &root_sign_ops)
 		               != FZN_NODE_ROOTS_OK

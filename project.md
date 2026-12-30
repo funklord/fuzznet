@@ -112569,3 +112569,92 @@ of a file with its copy, from a device since taken out, is that holder's word an
   lost where that host never comes back, and the others then show it as unsent for good. Another could seal it
   after a wait, a line sent twice being one line everywhere since sec 2186.
 - *Asking the contacts each round, and telling them of a host taken out,* is each host's still.
+
+## 2214. A host that was away hears the others before it acts, 2026-12-30 {#away-hears-first}
+
+Status:  settled 2026-12-30
+Decides: away-hears-first
+
+**A host that comes back acted by what it knew when it went.** Six faults of the one shape, and a
+seventh further down, each reproduced on the code before:
+
+- **A change kept was undone everywhere** (sec 873). A change to try out, confirmed while another device was off:
+  that device came back past the deadline, had heard of no confirm, put the change back, and its putting back was
+  the newer word on every host.
+- **A machine opened by a person switched off**, for a turn-off sent hours before while it slept (sec 1827).
+- **A machine woken because something needed it switched itself off again**, having slept longer than its idle
+  time, before it had heard what needed it (sec 1815).
+- **The reminder a laptop was opened for was not said**: a sleep was taken for the clock being set (sec 1964).
+- **A spare typed in for ten minutes** (sec 1870) signed for whoever opened the laptop the next day.
+- **An offer to be found** said that it was open when the life of the code in it was over (sec 1972).
+
+**One thing says that a host is just back** (`fzn_node_back_t`, `node/clocks.h`): it started, its machine slept for
+5 s or more, or the program stood for 10 s, or 30 s in the middle of a round, as a phone stops one in the
+background. It is so until another host has answered a round begun since, and for 60 s at the most, after which it
+goes on alone. An answer to a round from before the sleep does not count. What sends lines written for later
+(sec 2186) had this for itself, and uses it.
+
+**A staged change past its deadline waits for that**, where there are others. A host that the change itself cut
+off hears nobody, and puts it back a minute later than it did; that is what the wait costs, and only a host that
+was also off or asleep pays it. The host that made the change does not wait: only it confirms, so it knows.
+
+**Who is in charge is settled only by a host that hears** (sec 1868). A
+change to who is in charge is not gone back on once it has stood 30 days where it was heard. A host that heard a
+thief's change, was off for the month, and came back with nobody answering its first round settled it there and
+then, and the others' answer to the thief counted for nothing after that. So a host settles nothing until the
+others have been heard for an hour without a break, counted from a round that was answered and brought nothing
+more; a sleep, a restart, or ten minutes with nobody answering begins the hour anew. There is no limit to the wait
+where there are others: settled late, nothing is lost. A person with one device settles as before.
+
+- *Why an hour and not one answer:* the first to answer may be the thief's own device, which will not say that it
+  was answered. In an hour every device that is on is asked some sixty times.
+- *Why not an answer from a device in charge, or one that did not sign the change:* a thief lets in devices of
+  their own, and where the only other was taken out because it was lost, nobody would be left to ask, for ever.
+- *Why hearing and not being awake:* a machine that is on with its network down for a month has the same fault.
+- *What it does not cover:* where every honest device is off in that hour, and the month before, it settles as it
+  did. A device never awake for an hour at a time settles on its sponsor's word alone (sec 1930).
+
+**A confirm writes the change once more, above its own undoing.** Waiting is not enough: a host cut off and awake
+rightly puts the change back at the deadline, and when it met the others that won over a confirm answered `ok`.
+The undoing is signed with the change, at the version after it. Every write now goes two versions past what
+stands, so a confirm, or any change after a staged one, wins over it wherever the two meet. No record's layout
+changed, and a host of before reads it all; one of before that confirms still leaves the old hole. A confirm at
+the host that made the change, where another's undoing has come in already, is answered as too late.
+
+**Awake is as started, for switching off**: what was sent while the machine slept is not obeyed, and is said in the
+log. Whether a person opened it or the estate woke it is found as at a start, and the idle time is counted from
+when it has heard another.
+
+**A reminder up to 15 minutes old is said on waking**, and older ones are not. Fifteen minutes is the commonest
+reminder there is, and what it was for is then only beginning; one of last night's is of no use in the morning. A
+sleep shorter than that says all of its. A daemon that was down says none, as before.
+
+**The spare and the offer** go by the clock that runs through a sleep. The spare's time is looked at as it signs
+too, as what is asked in the moment of waking comes before the loop looks.
+
+**Looked at for the same shape and left:**
+
+- *A group's new key after a member is taken out*: a host waking makes one at once, and another may have. The log
+  forks and settles, at the cost of a key; waiting would leave the group with the old key for longer.
+- *Lines let go by age* go by the rule as known before the sleep, so a rule made longer meanwhile is heard too
+  late for the lines due that minute. Waiting would show lines past their time instead. Not decided here.
+- *A second change to one setting within its window* (sec 1034), held as the lid shuts, is written on waking, over
+  what another device wrote meanwhile. It is what the person did last here; its time is wrong. Not mended.
+- *What a fallback signed alone* stands after a week unanswered (sec 1939), a week off among it. An answer heard
+  later still undoes it, as nothing is settled by it.
+- *Votes, decisions made apart, power notices, a restore, transfers under way*: read, and no fault found. Each
+  acts on what it would have acted on before going, or hears the others by itself.
+
+**Not taken:** the time of a confirm carried in a record of its own, which every host would have to learn; and
+putting a change back only at the host that made it, which is the one the change may have cut off.
+
+**Tests:** `tool/live_away.py`, a to h: B off, stopped, cut off and alone over a deadline; a turn-off and a hold
+sent while it was stopped; a thief's word heard before being off (h); one host asleep for half an hour by a file that the faults build reads
+(`FZN_FAULT_SLEPT_FILE`). No machine was put to sleep. `clocks_test`, `records_test`, `apply_test`,
+`trusted_test`. Sabotage:
+`away-stage-asks-nobody`, `away-confirm-under-its-revert`, `away-write-on-the-reverts-number`,
+`away-off-asleep-obeyed`, `away-woke-not-told`, `away-woke-is-heard`, `away-alarm-a-clock-set`,
+`away-alarm-however-old`, `away-spare-signs-after`, `away-spare-by-the-clock-that-stood`, `away-offer-open`,
+`away-sleep-unseen`, `away-stop-unseen`, `away-answer-of-before`, `away-waits-for-ever`, `away-settles-unheard`,
+`away-settle-asks-nobody`, `away-hearing-through-a-gap`, `away-hearing-through-a-sleep`. **Not tested:** the
+confirm answered as too late at the host that made the change.

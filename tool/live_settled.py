@@ -86,10 +86,13 @@ def main(argv):
 				if who == "a":
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 					os.environ["FZN_TUNE_TRUSTED_SETTLES_S"] = SETTLES_S
+					# AND HAVING HEARD THE OTHERS so long, an hour otherwise (sec 2214).
+					os.environ["FZN_TUNE_SETTLE_HEARD_MS"] = "5000"
 				else:
 					os.environ.pop("FZN_TUNE_TRUSTED_SETTLES_S", None)
 				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 			os.environ.pop("FZN_TUNE_TRUSTED_SETTLES_S", None)
+			os.environ.pop("FZN_TUNE_SETTLE_HEARD_MS", None)
 			does("a", "set setting host net/address 127.0.0.1 " + port["a"])
 			root = said("a", "get identity").split()[2]
 			key["a"] = said("a", "get identity").split()[1]

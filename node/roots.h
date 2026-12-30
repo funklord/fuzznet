@@ -200,6 +200,9 @@ typedef struct fzn_node_roots {
 	 * NULL, and then nothing is ever settled. */
 	fzn_node_trusted_t trusted;
 	uint64_t (*clock_us)(void);
+	/* WHETHER THIS HOST HAS HEARD THE OTHERS ENOUGH to settle what stood long, sec 2214: what
+	 * they said against it meanwhile may not have come here. NULL: it has. */
+	int (*may_settle)(void);
 	/* HOW LONG ONE PUT IN CHARGE WAITS for its say where another could object, 0 for
 	 * FZN_NODE_TRUSTED_WAITS_US: a test's, shorter (sec 1936). Never without `clock_us`. */
 	uint64_t waits_us;

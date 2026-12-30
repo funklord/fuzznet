@@ -675,6 +675,39 @@ static void test_settled(void)
 	done(h, 3u);
 }
 
+static int heard_enough;
+
+static int may_settle(void)
+{
+	return heard_enough;
+}
+
+/* OFF FOR THE MONTH, sec 2214: C's host heard B, stolen, take A out, and was off while A and B
+ * fought. On again it settles nothing until it has heard the others, so A's answer counts. */
+static void test_settled_after_hearing(void)
+{
+	struct host *h[3];
+
+	estate(h, 3u);
+	h[2]->roots.may_settle = may_settle;
+	heard_enough = 0;
+	CHECK(changes(h[1], B, 1, A) == FZN_NODE_ROOTS_OK, "fixture: B takes A out");
+	hears(h[2]);
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK, "fixture: A, which has not heard, takes B out");
+	now_us += FZN_NODE_TRUSTED_SETTLES_US;
+	(void)tends(h[2], C);
+	CHECK(!h[2]->roots.trusted.now->settled, "settled what it heard a month ago, asking nobody what came of it");
+	hears(h[2]);
+	CHECK(fzn_node_roots_in_doubt(&h[2]->roots), "on again after a month, the answer to a thief is not heard: %x in charge", standing(h[2]));
+	CHECK(changes(h[2], C, 1, B) == FZN_NODE_ROOTS_OK && standing(h[2]) == (ONE(A) | ONE(C)), "C does not settle the fight: %x",
+	      standing(h[2]));
+	heard_enough = 1;
+	now_us += FZN_NODE_TRUSTED_SETTLES_US;
+	(void)tends(h[2], C);
+	CHECK(h[2]->roots.trusted.now->settled, "never settled, having heard the others");
+	done(h, 3u);
+}
+
 /* A HOST NEW TO THE ESTATE, sec 1930: it has heard everything and settled nothing of its own,
  * and a device taken out long ago signs it another history. On the word of the host that let it
  * in, it is where that one is; without it, not. */
@@ -1231,6 +1264,7 @@ int main(void)
 	test_first_marked_lost();
 	test_what_is_taken();
 	test_settled();
+	test_settled_after_hearing();
 	test_settled_by_sponsor();
 	test_a_halt();
 	test_halt_at_k2();

@@ -439,6 +439,27 @@ int fzn_node_back_unheard(const fzn_node_back_t *b, uint64_t boot_ms, uint64_t w
 	return b && b->since && !b->heard && (boot_ms < b->since || boot_ms - b->since < wait_ms);
 }
 
+static int hearing_broken(const fzn_node_hearing_t *h, uint64_t boot_ms, unsigned times)
+{
+	return !h->since || h->times != times || boot_ms < h->last || boot_ms - h->last > FZN_NODE_HEARING_GAP_MS;
+}
+
+void fzn_node_hearing_answered(fzn_node_hearing_t *h, uint64_t boot_ms, unsigned times, size_t lacked)
+{
+	if (!h)
+		return;
+	if (hearing_broken(h, boot_ms, times)) {
+		h->since = lacked ? 0u : boot_ms ? boot_ms : 1u;
+		h->times = times;
+	}
+	h->last = boot_ms;
+}
+
+int fzn_node_hearing_for(const fzn_node_hearing_t *h, uint64_t boot_ms, unsigned times, uint64_t ms)
+{
+	return h && !hearing_broken(h, boot_ms, times) && boot_ms - h->since >= ms;
+}
+
 int64_t fzn_node_clock_look(fzn_node_clock_watch_t *w, uint64_t wall_ms, uint64_t boot_ms)
 {
 	int64_t step = 0;

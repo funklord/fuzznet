@@ -1792,7 +1792,7 @@ size_t fzn_node_roots_tend(fzn_node_roots_t *roots, const fzn_persist_ops_t *sto
 			break;
 		n++;
 	}
-	if (roots->clock_us) {
+	if (roots->clock_us && (!roots->may_settle || roots->may_settle())) {
 		settled = fzn_node_trusted_settle(&roots->trusted, roots->clock_us(), settled_saved, &s);
 		if (settled)
 			ROOTS_LOG(roots, "node/roots", FLOG_INFO, "%zu record(s) of the trusted set have stood long enough and are settled here",

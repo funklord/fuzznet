@@ -530,9 +530,29 @@ static void test_just_back(void)
 	CHECK(fzn_node_back_look(&b, 192000u, 132000u, 0) && b.times == 4u, "one stopped for half a minute in a round was not away");
 }
 
+static void test_hearing(void)
+{
+	const uint64_t gap = FZN_NODE_HEARING_GAP_MS;
+	fzn_node_hearing_t h;
+
+	memset(&h, 0, sizeof(h));
+	CHECK(!fzn_node_hearing_for(&h, 5000u, 1u, 0u), "a host that heard nobody has heard them");
+	fzn_node_hearing_answered(&h, 10000u, 1u, 3u);
+	CHECK(!fzn_node_hearing_for(&h, 10000u, 1u, 0u), "a round that brought more counts from the first");
+	fzn_node_hearing_answered(&h, 20000u, 1u, 0u);
+	fzn_node_hearing_answered(&h, 20000u + gap, 1u, 2u);
+	CHECK(fzn_node_hearing_for(&h, 20000u + gap, 1u, gap) && !fzn_node_hearing_for(&h, 20000u + gap, 1u, gap + 1u),
+	      "not heard for as long as it was, from the round that lacked nothing");
+	CHECK(!fzn_node_hearing_for(&h, 20001u + 2u * gap, 1u, gap), "with nobody answering it is heard still");
+	fzn_node_hearing_answered(&h, 20001u + 2u * gap, 1u, 0u);
+	CHECK(!fzn_node_hearing_for(&h, 20001u + 2u * gap, 1u, 1u), "a gap did not begin it anew");
+	CHECK(!fzn_node_hearing_for(&h, 20002u + 2u * gap, 2u, 1u), "what was heard before a sleep counts after it");
+}
+
 int main(void)
 {
 	test_just_back();
+	test_hearing();
 	test_the_rows();
 	test_the_verb();
 	test_the_probe();
