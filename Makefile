@@ -10231,6 +10231,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 680 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_tcp_call.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 900 python3 tool/live_friend_relay.py $(BUILD_DIR)/faults/fuzznetd
+	@# A LINE THAT WAITS ON ONE CONTACT, as the contacts change under it, sec 2211.
+	@TMPDIR=/dev/shm timeout 170 python3 tool/live_targets_moved.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_home.py $(FUZZNETD)
 	@# THREE HOSTS THAT MOVE AT ONCE, found again, sec 1914.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_together.py $(FUZZNETD)

@@ -1395,6 +1395,39 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 			CHECK(answers == 3 && failures_seen == 0 && fzn_node_asks_pending(&asks) == 0u,
 			      "the answer to a request sent by the caller did not reach its callback");
 		}
+		/* TWO CALLERS ON ONE SOCKET, sec 2211, one a copy of the other as a relay's ways are
+		 * asked: whichever the answers are read through, each has its own, and none is left
+		 * out for good. With keys of its own, it was not asked of whoever answered. */
+		{
+			fzn_caller_t beside = caller;
+			const int had = answers, failed_before = failures_seen;
+
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)
+			              && (beside.next_msg = caller.next_msg + 100u,
+			                  fzn_node_asks_send(&asks, &beside, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL))
+			              && fzn_node_asks_pending(&asks) == 2u,
+			      "fixture: two callers on one socket, each with a request out");
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&client, 1000);
+			if (answers < had + 2)
+				(void)fzn_node_run_once(&client, 1000);
+			CHECK(answers == had + 2 && failures_seen == failed_before && fzn_node_asks_pending(&asks) == 0u,
+			      "an answer read through another caller on its socket was lost, and its request out for good");
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)
+			              && (beside.next_msg = caller.next_msg + 200u,
+			                  fzn_node_asks_send(&asks, &beside, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)),
+			      "fixture: the same two again");
+			beside.send_key[0] ^= 1u;
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&client, 1000);
+			(void)fzn_node_run_once(&client, 1000);
+			CHECK(answers == had + 3 && failures_seen == failed_before + 1 && fzn_node_asks_pending(&asks) == 0u,
+			      "an answer opened under another's keys was given to one who did not ask it");
+			answers = had;
+			failures_seen = failed_before;
+		}
 		/* ANSWERED ALREADY, sec 2174: nothing is sent, and the answer is told by the
 		 * next pass, not from within the send; once, the next is sent as ever. */
 		{

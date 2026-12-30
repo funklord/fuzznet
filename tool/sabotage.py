@@ -21810,6 +21810,20 @@ SABOTAGES = [
 		"a segment signed by another key, or unsigned, is kept as the host's copy -- sec 571",
 	),
 	(
+		'targets-moved-under-their-asks',
+		'node/daemon.c',
+		"\tcontact_targets_anew();\n\ttargets_followed(&were, ncontact_targets);\n",
+		"\tcontact_targets_anew();\n\tfree(were.who);\n",
+		"a line waiting on one contact is sealed again for whoever has their place, a contact paired meanwhile; live_targets_moved a -- sec 2211",
+	),
+	(
+		'asks-beside-on-one-socket-stranded',
+		'node/asks.c',
+		"\t\tif (e->caller != caller && memcmp(e->caller->send_key, caller->send_key, sizeof(caller->send_key)) != 0) {\n\t\t\tfinish(asks, e, NULL, 0);\n\t\t\tcontinue;\n\t\t}\n",
+		"\t\tif (e->caller != caller)\n\t\t\tcontinue;\n",
+		"an answer read through another caller on its socket leaves the request out for good, and the room for contacts never grows; pair_test -- sec 2211",
+	),
+	(
 		'log-buckets-kept-under-its-month',
 		'node/log_buckets.c',
 		' || fzn_message_epoch_of(closed / 1000u) != month)',

@@ -15441,7 +15441,70 @@ static size_t siblings_a_round(void)
 	return turn ? turn : 1u;
 }
 
+/* A TABLE OF TARGETS BEFORE IT IS BUILT ANEW IN PLACE, sec 2211. A delivery, a list's change
+ * or a session asked goes on between rounds, for up to 3 s a host, and holds the target it
+ * asks: once a contact's device was paired or taken out meanwhile, the targets after it had
+ * moved up or down by one, and what was sent again, or to the contact's next host, was
+ * sealed for whoever was there now -- a line to one contact given to another, whose `ok`
+ * marked it delivered. So whose each place was is kept, and `targets_followed` gives every
+ * holder its target where it is now. */
+struct targets_were {
+	char *base;     /* the table, its rows `stride` apart, each beginning with its target */
+	size_t stride, owner_at, n;
+	uint8_t (*who)[2u * FZN_PUBKEY_LEN]; /* each one's host and its owner; NULL for no memory */
+	int kept; /* the hosts still there keep their sockets, and what is asked of them stays asked */
+};
+
+static void targets_were(struct targets_were *w, void *base, size_t stride, size_t owner_at, size_t n, int kept)
+{
+	size_t i;
+
+	w->base = base;
+	w->stride = stride;
+	w->owner_at = owner_at;
+	w->n = n;
+	w->kept = kept;
+	w->who = n ? malloc(n * sizeof(*w->who)) : NULL;
+	for (i = 0; w->who && i < n; i++) {
+		const struct pull_target *const pt = (const struct pull_target *)(const void *)(w->base + i * stride);
+
+		memcpy(w->who[i], pt->pairing.node, FZN_PUBKEY_LEN);
+		memcpy(w->who[i] + FZN_PUBKEY_LEN, w->base + i * stride + owner_at, FZN_PUBKEY_LEN);
+	}
+}
+
+static void targets_followed(struct targets_were *w, size_t n);
+
+/* THE RELAY'S ANSWER STILL AWAITED on a caller built anew, as its numbering is (sec 2211). */
+static void relay_word_carried(fzn_caller_t *to, const fzn_caller_t *from)
+{
+	to->via_set = from->via_set;
+	to->via_msg = from->via_msg;
+	to->as_msg = from->as_msg;
+	memcpy(to->via_key, from->via_key, sizeof(to->via_key));
+	memcpy(to->via_ckey, from->via_ckey, sizeof(to->via_ckey));
+}
+
+static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family,
+                            const uint8_t self[FZN_PUBKEY_LEN], const uint8_t *root,
+                            const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead,
+                            const fzn_random_ops_t *rng, int new_turn);
+
 static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family,
+                            const uint8_t self[FZN_PUBKEY_LEN], const uint8_t *root,
+                            const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead,
+                            const fzn_random_ops_t *rng, int new_turn)
+{
+	struct targets_were were;
+	size_t n;
+
+	targets_were(&were, pulls + npulls, sizeof(*pulls), offsetof(struct pull_target, node), n_sibling_targets, 1);
+	n = siblings_anew(pulls, npulls, family, self, root, hash, aead, rng, new_turn);
+	targets_followed(&were, n);
+	return n;
+}
+
+static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family,
                             const uint8_t self[FZN_PUBKEY_LEN], const uint8_t *root,
                             const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead,
                             const fzn_random_ops_t *rng, int new_turn)
@@ -15449,8 +15512,8 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 	static struct key_room hosts_room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	static struct sibling_socket kept[FZND_SIBLING_TARGETS_MAX];
-	/* LAST ROUND'S NUMBERING, sec 737, by sibling: only that, through
-	 * `fzn_caller_carry`, so no key is copied here. */
+	/* LAST ROUND'S NUMBERING, sec 737, by sibling, and a relay's answer still
+	 * awaited on it (sec 2211), whose keys are wiped at the end. */
 	static struct {
 		uint8_t key[FZN_PUBKEY_LEN];
 		fzn_caller_t numbering;
@@ -15467,6 +15530,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 		memcpy(carried[n_carried].key, pulls[npulls + i].node, FZN_PUBKEY_LEN);
 		memset(&carried[n_carried].numbering, 0, sizeof(carried[n_carried].numbering));
 		fzn_caller_carry(&carried[n_carried].numbering, &pulls[npulls + i].caller);
+		relay_word_carried(&carried[n_carried].numbering, &pulls[npulls + i].caller);
 		carried[n_carried].asked_at = pulls[npulls + i].caller.node;
 		carried[n_carried].failed = silent_peer(&pulls[npulls + i]) || missed_last_ask(&pulls[npulls + i]);
 		n_carried++;
@@ -15564,6 +15628,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			for (t = 0; t < n_carried; t++)
 				if (memcmp(carried[t].key, hosts[i], FZN_PUBKEY_LEN) == 0) {
 					fzn_caller_carry(&pt->caller, &carried[t].numbering);
+					relay_word_carried(&pt->caller, &carried[t].numbering);
 					break;
 				}
 			memcpy(kept[n_kept].key, hosts[i], FZN_PUBKEY_LEN);
@@ -15592,6 +15657,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 			say(FZN_ENTRY_DEBUG, "node/siblings", "siblings asked in turn: from %zu of %zu",
 			    sibling_from % n, n);
 	}
+	fzn_wipe(carried, sizeof(carried));
 	return built;
 }
 
@@ -16269,7 +16335,18 @@ static struct {
 } received_with;
 
 /* THIS ROUND'S TURN of the sharers opened, those of the last closed. */
+static void open_received_turn_anew(void);
+
 static void open_received_turn(void)
+{
+	struct targets_were were;
+
+	targets_were(&were, shares_in, sizeof(shares_in[0]), offsetof(struct share_target, sharer), nshares_in, 0);
+	open_received_turn_anew();
+	targets_followed(&were, nshares_in);
+}
+
+static void open_received_turn_anew(void)
 {
 	size_t i, k;
 
@@ -18638,7 +18715,19 @@ static void way_probe_tick(struct pull_target *pulls, size_t npulls, int between
 	}
 }
 
+static void contact_targets_anew(void);
+
 static void load_contact_targets(void)
+{
+	struct targets_were were;
+
+	targets_were(&were, contact_targets, sizeof(*contact_targets), offsetof(struct contact_target, contact),
+	             ncontact_targets, 1);
+	contact_targets_anew();
+	targets_followed(&were, ncontact_targets);
+}
+
+static void contact_targets_anew(void)
 {
 	static struct devices_room room;
 	fzn_contact_device_t *kept;
@@ -18664,6 +18753,7 @@ static void load_contact_targets(void)
 		if (old && contact_targets[i].pt.fd >= 0) {
 			memcpy(old[n_old].key, contact_targets[i].pt.pairing.node, FZN_PUBKEY_LEN);
 			fzn_caller_carry(&old[n_old].numbering, &contact_targets[i].pt.caller);
+			relay_word_carried(&old[n_old].numbering, &contact_targets[i].pt.caller);
 			old[n_old].asked_at = contact_targets[i].pt.caller.node;
 			old[n_old].failed = contact_targets[i].down || relayed_of(&contact_targets[i].pt, wall_clock()) >= 0;
 			old[n_old++].fd = contact_targets[i].pt.fd;
@@ -18678,6 +18768,7 @@ static void load_contact_targets(void)
 		for (j = 0; j < n_old; j++)
 			if (old[j].fd >= 0)
 				fzn_udp_close(old[j].fd);
+		fzn_wipe(old, old ? n_old * sizeof(*old) : 0u);
 		free(old);
 		return;
 	}
@@ -18756,8 +18847,10 @@ static void load_contact_targets(void)
 			if (!open_target_on(&ct->pt, fd, contact_family, contact_id->pubkey,
 			                    contact_hash_ops, contact_aead_ops, contact_rng_ops))
 				continue;
-			if (numbering)
+			if (numbering) {
 				fzn_caller_carry(&ct->pt.caller, numbering);
+				relay_word_carried(&ct->pt.caller, numbering);
+			}
 		}
 		ncontact_targets++;
 	}
@@ -18772,6 +18865,7 @@ static void load_contact_targets(void)
 	for (j = 0; j < n_old; j++)
 		if (old[j].fd >= 0)
 			fzn_udp_close(old[j].fd);
+	fzn_wipe(old, old ? n_old * sizeof(*old) : 0u);
 	free(old);
 	/* BY CONTACT, THEN METRIC: insertion, a handful at most. */
 	for (i = 1; i < ncontact_targets; i++)
@@ -32135,7 +32229,19 @@ static void groups_reread(void)
 	}
 }
 
+static void member_targets_anew(uint64_t now);
+
 static void member_targets_build(uint64_t now)
+{
+	struct targets_were were;
+
+	targets_were(&were, group_shares_in, sizeof(group_shares_in[0]), offsetof(struct share_target, sharer),
+	             ngroup_shares_in, 0);
+	member_targets_anew(now);
+	targets_followed(&were, ngroup_shares_in);
+}
+
+static void member_targets_anew(uint64_t now)
 {
 	static fzn_group_held_t ids_room;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
@@ -40893,6 +40999,7 @@ static void session_granted(void *ctx, const uint8_t *reply, size_t len);
  * host's session frames leave, and so the address the relay keys this end's way
  * on. The caller is kept for the ask's life, as the asks hold it. */
 static fzn_caller_t relay_ways_caller;
+static uint8_t relay_ways_key[FZN_PUBKEY_LEN];
 
 static void relay_ways_told(void *ctx, const uint8_t *reply, size_t len)
 {
@@ -40917,7 +41024,9 @@ static void relay_ways_ask(struct pull_target *relay, const uint8_t host[FZN_PUB
 	fzn_put_be32(request + 2 + FZN_PUBKEY_LEN + 4u, s->end.speaks_to);
 	relay_ways_caller = relay->caller;
 	relay_ways_caller.out = serving_out;
-	relay_ways_caller.out_ctx = relay->pairing.node;
+	/* ITS KEY HELD HERE: the target it is read from may be another host's by a resend. */
+	memcpy(relay_ways_key, relay->pairing.node, sizeof(relay_ways_key));
+	relay_ways_caller.out_ctx = relay_ways_key;
 	if (!fzn_node_asks_send(&round_asks, &relay_ways_caller, request, sizeof(request),
 	                        wall_clock() + 60u, FZND_SESSION_ASK_WAIT_MS, relay_ways_told, NULL))
 		relay_ways_told(NULL, NULL, 0);
@@ -62033,6 +62142,10 @@ static int relay_carry(struct pull_target *target, struct pull_target *relay,
 	uint32_t outer_msg = again ? target->caller.via_msg : 0u;
 	size_t inner_len = 0;
 
+	/* A RELAY TAKEN OUT SINCE has its socket closed and its keys wiped, and what is sealed
+	 * under none names whom it is for to everybody on the way. */
+	if (relay->fd < 0 || relay->gone)
+		return 0;
 	if ((again ? fzn_caller_seal_as(&target->caller, request, request_len, now + 300u,
 	                                target->caller.as_msg, inner, sizeof(inner), &inner_len)
 	           : fzn_caller_seal(&target->caller, request, request_len, now + 300u, msg, inner,
@@ -63387,6 +63500,85 @@ static void deliver_start(uint64_t now)
 		round_pending++;
 		deliver_host(dt);
 	}
+}
+
+/* A TARGET THAT IS NO MORE, for whoever still holds it: no socket, so nothing sent to it goes. */
+static struct pull_target target_none = { .fd = -1, .caller = { .fd = -1 } };
+
+/* WHERE `pt` IS NOW, `at` its place, once the table `w` is of was built anew with `n` in it:
+ * itself where it was never in it, and `target_none` where its host is not there any more. */
+static struct pull_target *target_followed(const struct targets_were *w, size_t n, struct pull_target *pt, long *at)
+{
+	const uintptr_t base = (uintptr_t)w->base, is = (uintptr_t)pt;
+	size_t i, was;
+
+	if (!pt || is < base || is >= base + w->n * w->stride)
+		return pt;
+	was = (is - base) / w->stride;
+	for (i = 0; w->who && i < n; i++) {
+		struct pull_target *const now = (struct pull_target *)(void *)(w->base + i * w->stride);
+
+		if (memcmp(now->pairing.node, w->who[was], FZN_PUBKEY_LEN) == 0
+		    && memcmp(w->base + i * w->stride + w->owner_at, w->who[was] + FZN_PUBKEY_LEN, FZN_PUBKEY_LEN) == 0) {
+			if (at)
+				*at = (long)i;
+			return now;
+		}
+	}
+	if (at)
+		*at = -1;
+	return &target_none;
+}
+
+/* EVERY HOLDER OF A TARGET GIVEN IT WHERE IT IS NOW, the table `w` is of built anew with `n`
+ * (sec 2211). Then what was asked of one that is no more, or whose socket was closed, is
+ * answered as by nobody: last, as each such answer asks the next. */
+static void targets_followed(struct targets_were *w, size_t n)
+{
+	size_t i, k, moved = 0;
+
+	for (i = 0; w->n && i < FZN_NODE_ASKS_MAX; i++) {
+		fzn_node_ask_t *const e = &round_asks.entries[i];
+		const uintptr_t base = (uintptr_t)w->base, is = (uintptr_t)e->caller;
+
+		if (!e->used || is < base || is >= base + w->n * w->stride)
+			continue;
+		k = (is - base) / w->stride;
+		e->caller = w->kept ? &target_followed(w, n, (struct pull_target *)(void *)(w->base + k * w->stride), NULL)->caller
+		                    : &target_none.caller;
+		moved += e->caller != (fzn_caller_t *)is;
+	}
+	for (i = 0; w->n && i < n_deliver_talks; i++) {
+		struct deliver_talk *const dt = &deliver_talks[i];
+
+		for (k = 0; k < dt->n_hosts; k++) {
+			struct pull_target *const was = dt->hosts[k].pt;
+			long at = dt->hosts[k].target;
+
+			dt->hosts[k].pt = target_followed(w, n, was, &at);
+			if (dt->hosts[k].pt == &target_none)
+				dt->hosts[k].name = "a host taken out since";
+			else if (dt->hosts[k].pt->host)
+				dt->hosts[k].name = dt->hosts[k].pt->host;
+			dt->hosts[k].target = dt->hosts[k].target < 0 ? -1 : at;
+			if (dt->m.pt == was)
+				dt->m.pt = dt->hosts[k].pt == &target_none ? NULL : dt->hosts[k].pt;
+		}
+		if (dt->at < dt->n_hosts)
+			dt->m.host = dt->hosts[dt->at].name;
+	}
+	for (i = 0; w->n && i < FZND_SESSION_ASKS; i++) {
+		session_asks[i].pt = target_followed(w, n, session_asks[i].pt, NULL);
+		session_asks[i].relay = target_followed(w, n, session_asks[i].relay, NULL);
+	}
+	for (i = 0; w->n && i < FZN_NODE_ASKS_MAX; i++)
+		time_asks[i].via = target_followed(w, n, time_asks[i].via, NULL);
+	free(w->who);
+	w->who = NULL;
+	if (moved)
+		say(FZN_ENTRY_DEBUG, "contact/devices", "%zu question(s) out to hosts whose places moved: each held to its own host",
+		    moved);
+	(void)fzn_node_asks_cancel(&round_asks, &target_none.caller);
 }
 
 /* A NOTE'S HISTORY TRIMMED BY THE RULES, sec 581, each round before the

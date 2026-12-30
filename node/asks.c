@@ -381,8 +381,16 @@ size_t fzn_node_asks_ready(fzn_node_asks_t *asks, int fd)
 		if (situ_drive_reply_to_on_key_from(drive_of(asks), situ_conv_reply_to_key(msg), peer_of(caller),
 		                                    &id)
 		            != SITU_OK
-		    || (e = entry_by_id(asks, id)) == NULL || e->caller != caller)
+		    || (e = entry_by_id(asks, id)) == NULL)
 			continue;
+		/* ANOTHER CALLER ON THE SAME SOCKET, sec 2211 -- a copy of this one, asking its
+		 * host something beside it -- has its answer, opened under the keys the two share.
+		 * With keys of its own it was not asked of whoever answered, and has none; but it is
+		 * over, as the driver has ended it, and left here it would be out for good. */
+		if (e->caller != caller && memcmp(e->caller->send_key, caller->send_key, sizeof(caller->send_key)) != 0) {
+			finish(asks, e, NULL, 0);
+			continue;
+		}
 		finish(asks, e, asks->reply, len);
 		answered++;
 	}

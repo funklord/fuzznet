@@ -111186,3 +111186,38 @@ picker's lists, a job line for each device in `gui/work_view` and up to five sha
 `gui/contacts_view` are still asked for one after another on the window's thread, a few answers at each
 look. No menu or dialog on the stack has a parent in the views read; Qt's own file dialogs return
 nothing when the page behind them closes, which `catalog_view_test` holds.
+
+## 2211. What waits on one contact goes to no other, 2026-12-30 {#targets-followed}
+
+Status:  settled 2026-12-30
+Decides: targets-followed
+
+**A line to one contact could be given to another.** A delivery goes on between rounds, and an ask holds the
+target it is of by its address in the contacts' table, for up to 3 s a host. That table is built anew in place,
+sorted by contact, whenever a contact's device is paired or taken out, or this estate takes something back. The
+targets then stood a place up or down from where they were, and what was sent again after 600 ms, or to the
+contact's next host, was sealed for whoever was there now. A line names nobody it is for, so that contact's host
+filed it. Reproduced twice in two runs: one contact's device not answering, a line to them, another who had
+asked to be a contact accepted -- and the line stood with the other in under a second. A list's change and a
+session asked through a relay were held the same way, and so were the members' hosts' and the sharers' tables.
+
+**Every holder is given its target where it is now** (`targets_were`, `targets_followed`): whose each place was
+is kept by host and owner before a table is built, and after it the asks, the deliveries, the sessions asked and
+the clocks asked through a relay are moved with their hosts. One whose host is no more is answered as by nobody,
+and the delivery goes on to the contact's next host; before, a device taken out in that moment was offered the
+line again. Waiting instead for the table to be free was the other way, and was not taken: something is nearly
+always out on a host with many contacts, so a device taken out would have stayed a target for as long.
+
+**The estate's own hosts' table had the same**, with less to lose, as an ask there carries no line: a session's
+frames could be sent by a host that does not carry them, for 300 s. It is followed too.
+
+**And an answer read through another caller on the same socket was lost, its ask out for good.** A relay is
+asked its ways by a copy of its target's caller, on that socket; the answer ended the exchange and left its
+entry in use. With one such the room for contacts never grew again (sec 1926). The answer is now its own, where
+the two share their keys.
+
+**Found by** reading for one shape: a place in a table held while something else may rebuild it.
+
+**Tests:** `live_targets_moved`; `pair_test`, two callers on one socket. Sabotage:
+`targets-moved-under-their-asks`, `asks-beside-on-one-socket-stranded`. **Not tested:** the siblings', the
+sharers' and the members' tables, which go through the same two functions.
