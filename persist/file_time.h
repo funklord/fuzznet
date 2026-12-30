@@ -25,6 +25,9 @@ typedef enum fzn_file_time {
 	FZN_FILE_TIME_PAST = 2   /* a change from now on has another time */
 } fzn_file_time_t;
 
+/* ONLY WHERE THE CLOCK IS ASKED FOR, by _POSIX_C_SOURCE: a program in strict C that has all of the
+ * installed headers would not compile for these two. */
+#ifdef CLOCK_REALTIME
 /* `changed` in nanoseconds since 1970, as `st_ctim` says it. */
 static inline fzn_file_time_t fzn_file_time_of(uint64_t changed)
 {
@@ -50,5 +53,6 @@ static inline int fzn_file_time_wait(uint64_t changed)
 		(void)nanosleep(&part, NULL);
 	return fzn_file_time_of(changed) == FZN_FILE_TIME_PAST;
 }
+#endif
 
 #endif /* FZN_PERSIST_FILE_TIME_H */
