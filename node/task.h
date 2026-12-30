@@ -113,15 +113,15 @@ int fzn_task_better(const fzn_task_t *t, const fzn_task_host_t *a, const fzn_tas
 size_t fzn_task_order(const fzn_task_t *t, uint64_t run, const fzn_hash_ops_t *hash, const fzn_task_host_t *hosts,
                       size_t n, size_t *order);
 
-/* WHAT A HOST SAID LAST of a task. */
+/* WHAT A HOST SAID LAST of a task, each a letter of its record: c w d f l x o. */
 typedef enum fzn_task_says {
-	FZN_TASK_SAYS_CLAIMED = 'c', /* it would do it, and waits for the voters */
-	FZN_TASK_SAYS_WORKING = 'w',
-	FZN_TASK_SAYS_DONE = 'd',
-	FZN_TASK_SAYS_FAILED = 'f', /* this host could not: the next one */
-	FZN_TASK_SAYS_LATER = 'l',  /* no host could just now: again after `again_ms` */
-	FZN_TASK_SAYS_WRONG = 'x',  /* no host ever could: the task itself is wrong */
-	FZN_TASK_SAYS_OVER = 'o'    /* its turn went to another */
+	FZN_TASK_SAYS_CLAIMED = 0x63, /* it would do it, and waits for the voters */
+	FZN_TASK_SAYS_WORKING = 0x77,
+	FZN_TASK_SAYS_DONE = 0x64,
+	FZN_TASK_SAYS_FAILED = 0x66, /* this host could not: the next one */
+	FZN_TASK_SAYS_LATER = 0x6c,  /* no host could just now: again after `again_ms` */
+	FZN_TASK_SAYS_WRONG = 0x78,  /* no host ever could: the task itself is wrong */
+	FZN_TASK_SAYS_OVER = 0x6f    /* its turn went to another */
 } fzn_task_says_t;
 
 typedef struct fzn_task_word {

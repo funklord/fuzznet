@@ -209,7 +209,8 @@ static int voters_of(const char *s, size_t len, fzn_task_t *t)
 }
 
 /* THE WORDS A TASK SAYS, with what each is for where it is missing or wrong. */
-enum { DO, NEEDS, BEST, WAKE, UNTIL, NEXT, ALIVE, LONGEST, TWICE, ASKED, WITH = ASKED, FROM, EVERY, VOTERS, KNOWN };
+enum { DO, NEEDS, BEST, WAKE, UNTIL, NEXT, ALIVE, LONGEST, TWICE, WITH, FROM, EVERY, VOTERS, KNOWN };
+#define ASKED WITH /* those before it are asked for, always */
 static const struct {
 	const char *word, *is;
 } SAYS[KNOWN] = {

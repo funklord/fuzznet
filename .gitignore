@@ -122,6 +122,7 @@
 /gui/test/estate_tree_test
 /gui/test/agenda_view_test
 /gui/test/tasks_view_test
+/gui/test/delegated_view_test
 /gui/test/people_view_test
 /gui/test/mail_view_test
 /gui/test/calendar_view_test

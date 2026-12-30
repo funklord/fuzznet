@@ -112395,9 +112395,25 @@ are what there is. *A default for a word left out*: above. *Free-text commands i
 every device a shell on all of them. *Reassigning on a host merely unheard*: in a large estate each hears another
 in its turn alone (sec 2166), so a word of its own, renewed each quarter of `alive`, is what counts.
 
-**Left:** a window for tasks; free space as a fact of fuzznet's own, which moves too often to be a record as it is.
+**The window is `gui/delegated_view`, and speaks of work** that any of a person's machines may do; `gui/tasks_view`
+is the to-do list. It lists each piece of work with how it stands in a sentence, what nobody does first; the chosen
+one's statement stands beside it in sentences, with its plan, and it is done again, changed or dropped there. New work
+has a form of its own. It asks for the name and the nine words, each with what it means and marked *not said yet*
+until it is. No value is there to begin with, not even whether a number is seconds or minutes, and one half said is
+refused, not left out: a condition chosen and not added would otherwise have been lost with nobody told. Operations,
+facts and the values the machines have now are offered, read out of a plan's facts. What is typed is asked of the
+node as a plan while it is typed, so that what it finds wrong stands at the field, and who would do it is seen before
+it is stated. The node judges the words; the view checks only what would not reach it as typed. A name there is
+already is replaced at a second press alone. The machines that lack the same are named together, and past twenty
+counted, since an estate of hundreds lacks one thing in most. A refresh asks for the list and one plan.
 
-**Tests:** `tasks_test`; `live_tasks`, five hosts. Golden vectors: `node/tasks_local.vectors`. Sabotage:
-`task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vote-given-to-another-at-once`,
-`task-goes-on-unagreed`, `task-agreed-on-by-the-gone-untold`,
-`task-gone-on-with-after-away`, `task-wrong-tried-elsewhere`, `task-command-left-at-it`, `task-given-back-to-who-failed`.
+**Left:** a question of its own for the operations offered and the facts there are, which `fact-list` and the window
+ask by the plan of a task that is nobody's; free space as a fact of fuzznet's own, which moves too often to be a
+record as it is.
+
+**Tests:** `tasks_test`; `live_tasks`, five hosts; `delegated_view_test`. Golden vectors: `node/tasks_local.vectors`.
+Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vote-given-to-another-at-once`,
+`task-goes-on-unagreed`, `task-given-back-to-who-failed`, `task-agreed-on-by-the-gone-untold`,
+`task-gone-on-with-after-away`, `task-wrong-tried-elsewhere`, `task-command-left-at-it`, `delegated-view-left-out-unmarked`,
+`delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
+`delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.

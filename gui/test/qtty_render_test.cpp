@@ -49,6 +49,7 @@
 #include "../retention_view.h"
 #include "../governance_view.h"
 #include "../objects_view.h"
+#include "../delegated_view.h"
 #include "../settings_view.h"
 #include "../contacts_view.h"
 #include "../devices_view.h"
@@ -533,6 +534,9 @@ static void test_every_widget_survives_a_terminal(void)
 	fzn_governance_view governance_v(empty_node, nullptr);
 	fzn_objects_view objects_v(empty_node, nullptr);
 	(void)objects_v.refresh();
+	fzn_delegated_view delegated_v(empty_node, nullptr);
+	delegated_v.answer_binary(empty_binary, nullptr);
+	(void)delegated_v.refresh();
 	fzn_settings_view settings_v(empty_node, nullptr);
 	(void)settings_v.refresh();
 	fzn_contacts_view contacts_v(empty_node, nullptr);
@@ -946,6 +950,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "governance_view", &governance_v, "needs a root" },
 			/* NO OBJECTS IS SAID, not left a blank table, sec 1102. */
 			{ "objects_view", &objects_v, "No objects." },
+			/* NO WORK IS SAID, sec 2212. */
+			{ "delegated_view", &delegated_v, "No work is stated yet." },
 			/* A NODE WITH NO SETTINGS SAYS SO, sec 1103. */
 			{ "settings_view", &settings_v, "declares no settings" },
 			/* NO CONTACTS IS SAID, sec 1107. */
