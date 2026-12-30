@@ -217,9 +217,25 @@ static void test_many_hosts(void)
 	CHECK(shown + rest == 40u && more2 == 0, "the pages after the first did not hold the rest");
 }
 
+/* TURNS, sec 2213: at any moment one has it, each in its place, and round again. */
+static void test_the_turns(void)
+{
+	size_t wrong = 0, i, k;
+
+	for (k = 0; k < 25u; k++)
+		for (i = 0; i < 5u; i++)
+			wrong += fzn_responsible_turn(i, 5u, k * 1000u + 999u, 1000u) != (i == k % 5u);
+	CHECK(!wrong, "not one of five has each turn, in their order and round again");
+	CHECK(fzn_responsible_turn(0, 1u, 0, 1000u) && fzn_responsible_turn(0, 1u, 1000000u, 1000u),
+	      "one that is alone has not every turn");
+	CHECK(!fzn_responsible_turn(1u, 1u, 1000u, 1000u) && !fzn_responsible_turn(0, 0, 0, 1000u),
+	      "one that is not among them has a turn");
+}
+
 int main(void)
 {
 	test_the_order();
+	test_the_turns();
 	test_the_verb();
 	test_many_hosts();
 	if (failures) {

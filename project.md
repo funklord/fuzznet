@@ -112497,6 +112497,26 @@ estate.
   half a minute apart, for as long as the network was away. A sound under a second, which has no print to ask
   by, was never done with.
 
+**Waking a machine.** Every machine of the estate sent one that was needed and silent a packet, or wrote its
+switch's object on, once a minute (secs 1815, 1947), since nobody could say who stood beside it. And *silent* was
+not heard here for three minutes, while a round asks eight siblings (sec 964): past nine hosts a machine that was
+up was silent to some at any moment, in an estate of a thousand to nearly all, and they woke it, and after a
+quarter of an hour said that it does not answer. Both were seen: four packets of four machines, and one that was up
+woken by two of four.
+
+- **One machine at a time wakes it**, five minutes each, in an order of the target's; after the last the first
+  again. One switch, one order. A packet reaches the network it is sent on, so there is an order for each
+  network, and one sender on each: the target's own first, where its `net/address` or its `host/wake` says which
+  that is and somebody else is on it, the others after a turn. A network is told by the first three bytes of an
+  IPv4 address, eight of an IPv6: a guess, and where it is wrong the turns come round to the right machine.
+- **Silent to one that asks it.** Whose turn it is, and who has said it does not answer, has it asked in each round,
+  the first at once, and wakes it only when that brought nothing. At most half of a round goes to such.
+- **That it was woken and does not answer is said by who woke it**, and not by the nearest of all (sec 2166),
+  which may never have looked.
+
+*Rejected:* one elected for the estate -- it may be on another network than the target; a hail through every host
+for who is beside it -- a broadcast to learn where to send one.
+
 *Heard lately* is within the hour, or two turns of the siblings where those are longer (sec 964), from what
 this host heard itself; two hosts may differ in it, and then both may do a thing, never neither.
 
@@ -112507,8 +112527,11 @@ measurements with a file fetched (sec 1014) -- a phone that lets its copy go tak
 would listen to every photograph again.
 
 **Tests:** `tool/live_sound_once.py`, four hosts: each file once, by its first; the next where that one is gone;
-one host's own at once; one taken out done again. `node_catalog_test`. Sabotage: `media-heard-by-each-holder`,
-`media-next-never-hears`, `media-printed-by-this-host-alone`, `catalog-measured-by-one-out-stands`.
+one host's own at once; one taken out done again. `node_catalog_test`.
+`tool/live_wake_once.py`, five machines: one wakes, the next where that one is gone, none where the target is up and
+seldom heard. `responsible_test`, the turns. Sabotage: `media-heard-by-each-holder`,
+`media-next-never-hears`, `media-printed-by-this-host-alone`, `catalog-measured-by-one-out-stands`, `wake-by-every-machine`,
+`wake-next-has-no-turn`, `wake-one-not-asked`, `responsible-turn-once`.
 
 **Left:** the order knows nothing of a battery or a slow processor: a phone gets its share. What a holder took up
 of a file with its copy, from a device since taken out, is that holder's word and stands.

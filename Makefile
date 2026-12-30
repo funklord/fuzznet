@@ -10240,6 +10240,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_tasks.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A FILE SEVERAL HOSTS HOLD, listened to by one of them, sec 2213.
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_sound_once.py $(BUILD_DIR)/faults/fuzznetd
+	@# A MACHINE NEEDED AND SILENT, woken by one of the others at a time, sec 2213.
+	@TMPDIR=/dev/shm timeout 480 python3 tool/live_wake_once.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN IDLE ESTATE'S MEMORY, a few MiB a daemon and no FFmpeg mapped, sec 2066.
 	@TMPDIR=/dev/shm timeout 500 python3 tool/live_memory.py $(BUILD_DIR)/faults/fuzznetd
 	@# AN ESTATE'S ROUND BY SUMS, ITS ROOT'S HOST IN TURNS, sec 2075.

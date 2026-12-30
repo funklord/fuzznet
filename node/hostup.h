@@ -147,6 +147,10 @@ uint64_t fzn_node_hostup_woken(const fzn_node_hostup_t *n, const uint8_t target[
  * be lost, and a machine takes minutes to boot. */
 #define FZN_NODE_WAKE_EVERY_MS 60000u
 
+/* ONE HOST WAKES A TARGET at a time (sec 2213), and the next where it is still silent this long
+ * after: more than a machine takes to start and answer. */
+#define FZN_NODE_WAKE_TURN_MS 300000u
+
 /* 1 WHEN A WAKE IS DUE for a held target last heard from at `heard_ms` (0
  * never), one last sent at `sent_ms` (0 never), silent once not heard for
  * `silent_ms` (FZN_NODE_WAKE_SILENT_MS but in a test). */

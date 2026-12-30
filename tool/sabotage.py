@@ -32658,8 +32658,8 @@ SABOTAGES = [
 	(
 		"wake-alarm-outlives-the-answer",
 		"node/daemon.c",
-		"\t\t\tif (heard_us / 1000u > w->first_ms) {\n",
-		"\t\t\tif (0) {\n",
+		"\t\t\tw->silent_ms = w->first_ms = w->placed_ms = 0;\n",
+		"\t\t\tw->silent_ms = w->placed_ms = 0;\n",
 		"a machine that answered stays alarmed as unwakeable while it is held; live_hostup only -- sec 1817",
 	),
 	(
@@ -33074,6 +33074,34 @@ SABOTAGES = [
 		"\tout->live = e->live && !entry_void(c, e);\n",
 		"\tout->live = e->live;\n",
 		"what a device taken out measured of a file stays the estate's word for it; node_catalog_test, live_sound_once d -- sec 2213",
+	),
+	(
+		"wake-by-every-machine",
+		"node/daemon.c",
+		"\treturn fzn_responsible_turn(w->place, w->of, waited, step);\n",
+		"\treturn 1;\n",
+		"every machine of an estate wakes one that is needed; live_wake_once a -- sec 2213",
+	),
+	(
+		"wake-next-has-no-turn",
+		"node/daemon.c",
+		"\treturn fzn_responsible_turn(w->place, w->of, waited, step);\n",
+		"\treturn !w->place;\n",
+		"a machine whose first waker cannot wake it is woken by no other; live_wake_once b -- sec 2213",
+	),
+	(
+		"wake-one-not-asked",
+		"node/daemon.c",
+		"\t\tif (lately.listed > siblings_a_round()) {\n\t\t\tint asked = 1;",
+		"\t\tif (0) {\n\t\t\tint asked = 1;",
+		"in an estate past a round's siblings a machine that is up is woken as silent; live_wake_once c -- sec 2213",
+	),
+	(
+		"responsible-turn-once",
+		"node/responsible.c",
+		"waited_ms / step_ms % n == place",
+		"waited_ms / step_ms == place",
+		"after the last had its turn at a thing nobody ever does it again; responsible_test -- sec 2213",
 	),
 	(
 		"alarm-of-a-host-gone-stands",

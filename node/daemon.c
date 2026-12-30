@@ -13743,6 +13743,11 @@ static struct hostup_woken {
 	uint64_t first_ms; /* when this silence's first wake went, 0 while heard */
 	int no_way;        /* no `host/wake` this host can use: nothing here wakes it */
 	uint64_t filed_ms; /* when a wake to it was last filed, sec 1827 */
+	/* WHOSE TURN IT IS to wake it, sec 2213: when it was first found silent here, 0 while heard, and
+	 * this machine's place among those on its own network, read a minute at most. */
+	uint64_t silent_ms, placed_ms;
+	size_t place, of;
+	int later; /* 1 where the target's own network goes first */
 } *hostup_sent;
 static size_t n_hostup_sent, hostup_sent_cap;
 
@@ -13767,9 +13772,219 @@ static struct hostup_woken *woken_of(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN])
 	return &hostup_sent[n_hostup_sent++];
 }
 
-/* EVERY HELD TARGET SILENT TOO LONG is sent a wake by this host, as its own
- * `host/wake` says: every member does the same, so one on its segment wakes it. */
 static int wake_delegated(void);
+
+/* ---- hosts asked in each round, sec 2213 ----------------------------------------------
+ *
+ * A round asks a turn of the siblings, eight of them, so in an estate of a hundred another is
+ * heard some ten minutes apart, and in one of a thousand two hours: a machine that was up was
+ * silent to most of the estate most of the time, and each of them woke it, once a minute, and
+ * after a quarter of an hour said that it does not answer. So who is to wake one, or has said it does
+ * not answer, has it asked in every round until it is known. */
+struct asked_each {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t since, until; /* `mono_ms`: first asked for, and no longer than */
+	uint64_t first, asked; /* when a round first and last had it among its own, 0 not yet */
+	int now;               /* 1 in the round under way */
+};
+static struct asked_each *asked_each;
+static size_t n_asked_each, asked_each_cap;
+#define FZND_ASKED_EACH_MS 60000u
+
+static struct asked_each *asked_each_of(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_asked_each; i++)
+		if (memcmp(asked_each[i].key, key, FZN_PUBKEY_LEN) == 0)
+			return &asked_each[i];
+	return NULL;
+}
+
+/* `key` ASKED IN EACH ROUND for a minute more, the first at once: 1 once one has asked it, a while
+ * ago enough to have answered -- or where none can, having no way to it. */
+static int ask_each_round(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const uint64_t now = mono_ms();
+	struct asked_each *a = asked_each_of(key);
+	size_t i;
+
+	if (!a || now > a->until) {
+		if (!a) {
+			for (i = 0; i < n_asked_each && now <= asked_each[i].until; i++)
+				;
+			if (i == n_asked_each) {
+				if (!heap_room((void **)&asked_each, &asked_each_cap, n_asked_each + 1u, sizeof(*asked_each)))
+					return 1;
+				n_asked_each++;
+			}
+			a = &asked_each[i];
+		}
+		memset(a, 0, sizeof(*a));
+		memcpy(a->key, key, FZN_PUBKEY_LEN);
+		a->since = now;
+		object_round_due = 1;
+	}
+	a->until = now + FZN_TUNE("ASKED_EACH_MS", FZND_ASKED_EACH_MS, 3600000u);
+	return a->first ? now - a->first >= 10000u : now - a->since >= FZN_NODE_WAKE_SILENT_MS;
+}
+
+/* THOSE OF THEM THIS ROUND ASKS, at most half a turn and the longest unasked first, so that the
+ * others' turn goes on. */
+static void asked_each_pick(size_t turn)
+{
+	const uint64_t now = mono_ms();
+	size_t i, picked;
+
+	for (i = 0; i < n_asked_each; i++)
+		asked_each[i].now = 0;
+	for (picked = 0; picked < (turn > 1u ? turn / 2u : 1u); picked++) {
+		struct asked_each *best = NULL;
+
+		for (i = 0; i < n_asked_each; i++)
+			if (!asked_each[i].now && now <= asked_each[i].until && (!best || asked_each[i].asked < best->asked))
+				best = &asked_each[i];
+		if (!best)
+			return;
+		best->now = 1;
+	}
+}
+
+/* ---- which machine wakes one, sec 2213 ------------------------------------------------ */
+
+/* THE NETWORK a host's own `net/address` is on: the first three bytes of an IPv4, the first eight
+ * of an IPv6; all zero where it says none, or a name. A guess at who a broadcast reaches, and
+ * the turns are for where it is wrong. */
+#define WAKE_NET_LEN 9u
+
+static void net_of(const char *address, uint8_t net[WAKE_NET_LEN])
+{
+	uint8_t b[16];
+
+	memset(net, 0, WAKE_NET_LEN);
+	if (inet_pton(AF_INET, address, b) == 1) {
+		net[0] = 4u;
+		memcpy(net + 1, b, 3u);
+	} else if (inet_pton(AF_INET6, address, b) == 1) {
+		net[0] = 6u;
+		memcpy(net + 1, b, 8u);
+	}
+}
+
+static void host_net(const uint8_t host[FZN_PUBKEY_LEN], uint8_t net[WAKE_NET_LEN])
+{
+	char address[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0;
+
+	memset(net, 0, WAKE_NET_LEN);
+	if (fzn_node_settings_address(&node_settings, host, address, &port))
+		net_of(address, net);
+}
+
+/* A MACHINE THAT MAY WAKE ANOTHER: what its programs share, or a host that says none its key. */
+struct waker {
+	uint8_t id[FZN_PUBKEY_LEN], net[WAKE_NET_LEN];
+};
+
+static void waker_of(const uint8_t host[FZN_PUBKEY_LEN], struct waker *w)
+{
+	memset(w, 0, sizeof(*w));
+	if (machine_kept(host, w->id) != 1)
+		memcpy(w->id, host, FZN_PUBKEY_LEN);
+	host_net(host, w->net);
+}
+
+/* ONE OF THE SAME MACHINE'S KEPT, that which says an address, which sorts last. */
+static int waker_order(const void *a, const void *b)
+{
+	const struct waker *x = a, *y = b;
+	const int c = memcmp(x->id, y->id, FZN_PUBKEY_LEN);
+
+	return c ? c : memcmp(x->net, y->net, WAKE_NET_LEN);
+}
+
+/* THIS MACHINE'S PLACE among those that may wake `target`, sec 2213. A switch any one can set, and
+ * it is one order of them all. A packet reaches the network it is sent on, so it is an order for each
+ * network, that of the target first and the others a turn after it; where nobody else is known to
+ * be on the target's, each network's begins at once. */
+static void wake_place(struct hostup_woken *w, const uint8_t target[FZN_PUBKEY_LEN], const fzn_wake_t *how, uint64_t now)
+{
+	static struct waker *all;
+	static uint8_t (*ids)[FZN_PUBKEY_LEN];
+	static size_t *order;
+	static size_t all_cap, ids_cap, order_cap;
+	uint8_t net[WAKE_NET_LEN] = { 0 };
+	struct waker me;
+	size_t n = 0, kept = 0, i, of = 0, beside = 0;
+
+	if (w->placed_ms && now >= w->placed_ms && now - w->placed_ms < FZN_TUNE("WAKE_PLACE_MS", 60000u, 3600000u))
+		return;
+	w->placed_ms = now;
+	w->place = 0;
+	w->of = 1u;
+	w->later = 0;
+	lately_read();
+	waker_of(contact_id->pubkey, &me);
+	if (!heap_room((void **)&all, &all_cap, lately.n + 1u, sizeof(*all))
+	    || !heap_room((void **)&ids, &ids_cap, lately.n + 1u, sizeof(*ids))
+	    || !heap_room((void **)&order, &order_cap, lately.n + 1u, sizeof(*order))) {
+		say(FZN_ENTRY_WARNING, "node/hostup", "no memory for the order %zu hosts wake a machine in: woken from here", lately.n);
+		return;
+	}
+	/* NEVER THE TARGET ITSELF, heard a moment before it went: `same_machine` says no of a host that
+	 * says no machine, of itself too. */
+	for (i = 0; i < lately.n; i++)
+		if (memcmp(lately.keys[i], target, FZN_PUBKEY_LEN) != 0 && !same_machine(lately.keys[i], target)
+		    && !same_machine(lately.keys[i], contact_id->pubkey))
+			waker_of(lately.keys[i], &all[n++]);
+	all[n++] = me;
+	qsort(all, n, sizeof(*all), waker_order);
+	for (i = 0; i < n; i++)
+		if (i + 1u == n || memcmp(all[i].id, all[i + 1u].id, FZN_PUBKEY_LEN) != 0)
+			all[kept++] = all[i];
+	if (how && how->kind == FZN_WAKE_LAN) {
+		/* AN ADDRESS THE WAKE NAMES, no broadcast to all, is on the target's network. */
+		if (how->address[0] != 255u) {
+			net[0] = 4u;
+			memcpy(net + 1, how->address, 3u);
+		} else {
+			host_net(target, net);
+		}
+		for (i = 0; i < kept; i++)
+			beside += net[0] && memcmp(all[i].net, net, WAKE_NET_LEN) == 0;
+		w->later = beside && memcmp(me.net, net, WAKE_NET_LEN) != 0;
+	}
+	for (i = 0; i < kept; i++)
+		if (!how || how->kind != FZN_WAKE_LAN || memcmp(all[i].net, me.net, WAKE_NET_LEN) == 0)
+			memcpy(ids[of++], all[i].id, FZN_PUBKEY_LEN);
+	if (!fzn_responsible_order(contact_hash_ops, target, FZN_PUBKEY_LEN, (const uint8_t (*)[32])ids, of, order))
+		return;
+	for (i = 0; i < of && memcmp(ids[order[i]], me.id, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	w->place = i < of ? i : 0u;
+	w->of = of;
+}
+
+/* WHETHER THIS MACHINE WAKES `target` NOW. */
+static int wake_turn(struct hostup_woken *w, const uint8_t target[FZN_PUBKEY_LEN], const fzn_wake_t *how, uint64_t now)
+{
+	const uint64_t step = FZN_TUNE("WAKE_TURN_MS", FZN_NODE_WAKE_TURN_MS, 86400000u);
+	uint64_t waited = now >= w->silent_ms ? now - w->silent_ms : 0u;
+
+	wake_place(w, target, how, now);
+	if (w->later) {
+		if (waited < step)
+			return 0;
+		waited -= step;
+	}
+	return fzn_responsible_turn(w->place, w->of, waited, step);
+}
+
+/* WHETHER ANOTHER HOST THAT IS THERE SAYS that `id` does not answer its wakes. */
+static int wake_said_by_another(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN]);
+
+/* EVERY HELD TARGET SILENT TOO LONG is sent a wake as its own `host/wake` says, by the machine
+ * whose turn it is (sec 2213), and by the next while it stays silent. */
 
 static void hostup_wake(uint64_t now)
 {
@@ -13778,6 +13993,7 @@ static void hostup_wake(uint64_t now)
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL, value[FZN_SETTING_VALUE_MAX];
 	size_t count = 0, i, j, k, wake_of, value_len;
 	fzn_setting_rank_t rank;
+	int way, mine;
 
 	held.n = 0;
 	held.now = now;
@@ -13830,19 +14046,39 @@ static void hostup_wake(uint64_t now)
 		}
 		if (!(w = woken_of(held.ids[i])))
 			continue;
-		if (!fzn_node_wake_due(now, heard_us / 1000u, w->sent_ms,
-		                       FZN_TUNE("WAKE_SILENT_MS", FZN_NODE_WAKE_SILENT_MS, 3600000u))) {
-			/* HEARD AGAIN: its next silence starts its alarm's clock afresh. */
-			if (heard_us / 1000u > w->first_ms) {
-				w->first_ms = 0;
-				w->no_way = 0;
-			}
+		/* HEARD: its next silence starts its turns and its alarm's clock afresh. */
+		if (!fzn_node_wake_due(now, heard_us / 1000u, 0, FZN_TUNE("WAKE_SILENT_MS", FZN_NODE_WAKE_SILENT_MS, 3600000u))) {
+			w->silent_ms = w->first_ms = w->placed_ms = 0;
+			w->no_way = 0;
 			continue;
 		}
-		if (!fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of],
-		                           (const uint8_t *)FZN_WAKE_KEY, sizeof(FZN_WAKE_KEY) - 1u, value,
-		                           &value_len, &rank)
-		    || !fzn_wake_parse(value, value_len, &how)) {
+		if (!w->silent_ms)
+			w->silent_ms = now;
+		way = fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, hosts[wake_of], (const uint8_t *)FZN_WAKE_KEY,
+		                            sizeof(FZN_WAKE_KEY) - 1u, value, &value_len, &rank)
+		      && fzn_wake_parse(value, value_len, &how);
+		mine = wake_turn(w, hosts[j], way ? &how : NULL, now);
+		/* ANOTHER'S TURN, and not this host's to follow: it has not found it silent itself, or
+		 * another says that it does not answer. */
+		if (!mine && w->first_ms && wake_said_by_another(held.ids[i])) {
+			w->first_ms = 0;
+			w->no_way = 0;
+		}
+		if (!mine && !w->first_ms)
+			continue;
+		/* SILENT TO WHOEVER ASKS IT, not to one that has not in a turn of the siblings. */
+		if (lately.listed > siblings_a_round()) {
+			int asked = 1;
+
+			for (k = 0; k < count; k++)
+				if (k == j || same_machine(hosts[k], hosts[j]))
+					asked &= ask_each_round(hosts[k]);
+			if (!asked)
+				continue;
+		}
+		if (!mine || (w->sent_ms && now >= w->sent_ms && now - w->sent_ms < FZN_NODE_WAKE_EVERY_MS))
+			continue;
+		if (!way) {
 			/* NO WAY TO WAKE IT: the alarm's clock starts all the same, so a
 			 * needed machine nothing here can wake is said, not waited on in
 			 * silence (sec 1815); and said here at once, the alarm being
@@ -15324,6 +15560,36 @@ static int speaks_of(const char *subject, const uint8_t about[FZN_NODE_ALARM_ID_
 	       >= (nearer < FZND_SPEAK_STEPS ? nearer : FZND_SPEAK_STEPS);
 }
 
+/* WHETHER ANOTHER SAYS `subject`, sec 2213, that is there to take it back: for what not every host
+ * looks into. The nearer of two goes on. */
+static int speaks_another(const char *subject, const uint8_t about[FZN_NODE_ALARM_ID_LEN])
+{
+	const uint8_t *const self = node_alarms.self;
+	size_t i, j;
+	int mine = 0;
+
+	for (i = 0; i < speakers.n_said; i++)
+		mine |= !strcmp(speakers.said[i].subject, subject) && !memcmp(speakers.said[i].host, self, FZN_NODE_ALARM_ID_LEN);
+	for (i = 0; i < speakers.n_said; i++) {
+		if (strcmp(speakers.said[i].subject, subject) != 0 || !memcmp(speakers.said[i].host, self, FZN_NODE_ALARM_ID_LEN)
+		    || (mine && !speaks_nearer(speakers.said[i].host, self, about)))
+			continue;
+		for (j = 0; j < speakers.n; j++)
+			if (memcmp(speakers.near[j], speakers.said[i].host, FZN_NODE_ALARM_ID_LEN) == 0)
+				return 1;
+	}
+	return 0;
+}
+
+static int wake_said_by_another(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN])
+{
+	char hex[2u * FZN_NODE_HOSTUP_ID_LEN + 1u], subject[FZN_NODE_ALARM_SUBJECT_MAX + 1u];
+
+	hex_of(id, FZN_NODE_HOSTUP_ID_LEN, hex);
+	(void)snprintf(subject, sizeof(subject), "fzn.hostup.wake.%s", hex);
+	return speaks_another(subject, id);
+}
+
 /* HOW LONG `subject` HAS STOOD HERE: from the first pass that found it, for what has no
  * time of its own. One not found for two hours begins anew. */
 static uint64_t speaks_stood(const char *subject, uint64_t now)
@@ -15376,8 +15642,8 @@ static void hostup_alarms(uint64_t now)
 			continue;
 		hex_of(hostup_sent[i].id, FZN_NODE_HOSTUP_ID_LEN, hex);
 		(void)snprintf(subject, sizeof(subject), "fzn.hostup.wake.%s", hex);
-		if (!speaks_of(subject, hostup_sent[i].id,
-		               now - hostup_sent[i].first_ms - FZN_TUNE("WAKE_ALARM_MS", FZND_WAKE_ALARM_MS, 86400000u)))
+		/* BY WHO WOKE IT, sec 2213, and not the nearest of all, who may never have looked. */
+		if (speaks_another(subject, hostup_sent[i].id))
 			continue;
 		/* NO MINUTES IN THE WORDS, sec 2198: a sentence that counts is a record to every host at
 		 * each turn, and its SINCE says as much. */
@@ -16546,15 +16812,18 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 		sibling_drawn = 1;
 	}
 	if (new_turn) {
+		asked_each_pick(turn);
 		sibling_from = sibling_next;
 		siblings_listed = n ? n - 1u : 0u;
 	}
 	/* AN INTRODUCED SIBLING FIRST, whose hole is open on its socket for
-	 * now (sec 623); then this round's turn of the rest. */
+	 * now (sec 623), and one asked in each round (sec 2213); then this
+	 * round's turn of the rest. */
 	for (pass = 0; pass < 2; pass++) {
 		for (j = 0; j < n && built < turn; j++) {
 			struct pull_target *pt = &pulls[npulls + built];
 			struct introduced *in;
+			struct asked_each *each;
 			uint16_t port = 0;
 			int fd, intro, by_hello = 0, via;
 
@@ -16563,7 +16832,10 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 			intro = in && in->until > now && in->port;
 			if (pass)
 				walked = j + 1u;
-			if ((pass == 0) != (intro != 0))
+			each = n_asked_each ? asked_each_of(hosts[i]) : NULL;
+			if (each && !each->now)
+				each = NULL;
+			if ((pass == 0) != (intro || each))
 				continue;
 			if (memcmp(hosts[i], self, FZN_PUBKEY_LEN) == 0)
 				continue;
@@ -16630,6 +16902,10 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 				}
 			memcpy(kept[n_kept].key, hosts[i], FZN_PUBKEY_LEN);
 			kept[n_kept++].fd = pt->fd;
+			if (new_turn && each)
+				each->asked = mono_ms();
+			if (new_turn && each && !each->first)
+				each->first = each->asked;
 			if (new_turn)
 				say(FZN_ENTRY_DEBUG, "node/siblings", "a sibling in this round's turn: %s port %u",
 				    sibling_hosts[built], (unsigned)port);

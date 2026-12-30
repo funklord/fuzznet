@@ -47,6 +47,11 @@
 int fzn_responsible_order(const fzn_hash_ops_t *hash, const uint8_t *key, size_t key_len,
                           const uint8_t (*members)[32], size_t n, size_t *order);
 
+/* WHOSE TURN IT IS, sec 2213, of `n` that take turns of `step_ms` each at what no one of them
+ * may be able to do: 1 where it is `place`'s, `waited_ms` after it began to be needed. The first
+ * has the first turn, and after the last it is the first's again. */
+int fzn_responsible_turn(size_t place, size_t n, uint64_t waited_ms, uint64_t step_ms);
+
 typedef struct fzn_node_responsible {
 	const fzn_hash_ops_t *hash;
 	/* THE ESTATE'S HOSTS, this node among them: the i'th into `host`, 0

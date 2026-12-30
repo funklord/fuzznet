@@ -66,6 +66,11 @@ int fzn_responsible_order(const fzn_hash_ops_t *hash, const uint8_t *key, size_t
 	return 1;
 }
 
+int fzn_responsible_turn(size_t place, size_t n, uint64_t waited_ms, uint64_t step_ms)
+{
+	return place < n && (n == 1u || !step_ms || waited_ms / step_ms % n == place);
+}
+
 static size_t say(char *reply, size_t cap, fzn_reply_t kind, const char *detail, size_t len)
 {
 	size_t out = 0;
