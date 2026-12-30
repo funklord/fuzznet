@@ -47465,6 +47465,34 @@ SABOTAGES = [
 		"\treturn binary_status(put, ctx, FZN_STATUS_OK, NULL);\n",
 		"a note edited in a window reaches the person's other devices with the next minute's round; node notes_test -- sec 2208",
 	),
+	(
+		"gui-devices-code-no-address-offered",
+		"gui/devices_view.cpp",
+		"\tif (!fzn_own_address_row::wanted(refused)) {\n",
+		"\tif (1) {\n",
+		"a new person's Make a code says that this host has no net/address, with nothing to press; devices_view_test -- sec 2208",
+	),
+	(
+		"gui-devices-address-not-followed",
+		"gui/devices_view.cpp",
+		"\treturn then && then();\n",
+		"\treturn (bool)then;\n",
+		"the address chosen for a code, no code comes; devices_view_test -- sec 2208",
+	),
+	(
+		"gui-contacts-ask-no-address-offered",
+		"gui/contacts_view.cpp",
+		"\t\t                     [this, card, name]() { return add_contact(card, name); }))\n",
+		"\t\t                     nullptr))\n",
+		"the address chosen after a friend's card was refused, this user's own card is copied and the friend not asked; contacts_view_test -- sec 2208",
+	),
+	(
+		"gui-contacts-card-undrawn",
+		"gui/contacts_view.cpp",
+		"\tm_card_qr->setVisible(m_card_qr->has_code());\n",
+		"",
+		"the card made once an address is chosen is copied and not drawn for a friend's camera; contacts_view_test -- sec 2208",
+	),
 ]
 
 

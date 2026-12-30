@@ -192,10 +192,12 @@ private:
 	class fzn_qr_view *m_card_qr = nullptr;
 	std::function<QString(const QString &)> m_veto;
 	bool vetoed(const QString &name);
-	QWidget *m_address_row = nullptr;
-	class QComboBox *m_card_address = nullptr;
-	/* The refusal and its offer, when the card has no address. */
-	bool offer_card_addresses(const QString &refused);
+	class fzn_own_address_row *m_address_row = nullptr;
+	/* The refusal and its offer, when this device has no address, and what
+	 * was asked for, done once one is written (sec 2208): the card where empty. */
+	bool offer_addresses(const QString &refused, const QString &lead, std::function<bool()> then);
+	std::function<bool()> m_address_then;
+	bool show_card(const QString &said);
 	QString m_name_for; /* the row the name box was filled for */
 	fzn_press_again m_again; /* Reject and Remove asked again, sec 1515 */
 	QLineEdit *m_card;

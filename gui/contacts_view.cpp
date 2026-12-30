@@ -7,6 +7,7 @@
 #include "count_words.h"
 #include "answer_near.h"
 #include "combo.h"
+#include "own_address_row.h"
 #include "plain_label.h"
 #include "phone_layout.h"
 #include <qtkit/qtkit_field.h>
@@ -15,10 +16,6 @@
 #include <qtkit/qtkit_refill.h>
 #include "qr_view.h"
 #include "qr_frame.h"
-
-extern "C" {
-#include "../net/own_address.h"
-}
 #include "camera_feed.h"
 #include <qtkit/qtkit_flow_layout.h>
 #include "allow_way.h"
@@ -286,20 +283,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addWidget(m_card_qr);
 	/* WHERE THIS HOST IS REACHED, offered when the card is refused for
 	 * want of it (sec 1539): one row, a choice and a button. */
-	m_address_row = new QWidget(this);
-	m_card_address = new fzn_combo_box(m_address_row);
-	m_card_address->setAccessibleName(tr("Where this host is reached"));
-	/* ONE TYPED, too (sec 1561): where nothing offered is right. */
-	m_card_address->setEditable(true);
-	{
-		auto *use = new QPushButton(tr("Use for my card"), m_address_row);
-		auto *row = new QHBoxLayout(m_address_row);
-		fzn_no_margins(row);
-		row->addWidget(m_card_address, 1);
-		row->addWidget(use);
-		connect(use, &QPushButton::clicked, [this]() { (void)use_typed_address(m_card_address->currentText()); });
-	}
-	m_address_row->hide();
+	m_address_row = new fzn_own_address_row(m_rpc, [this](const QString &typed) { (void)use_typed_address(typed); }, this);
 	col->addWidget(m_address_row);
 	/* WHAT THE CHOSEN CONTACT SEES OF YOU, set here (sec 1557). */
 	{
@@ -389,14 +373,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	});
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_my_card, &QPushButton::clicked, [this]() {
-		const QString card = my_card();
-		if (!card.isEmpty()) {
-			QGuiApplication::clipboard()->setText(card);
-			/* AND AS A CODE (sec 1555): a phone's camera reads it. */
-			m_card_qr->show_text(card, FZN_QR_LEVEL_M);
-			m_card_qr->setVisible(m_card_qr->has_code());
-			say(tr("Your card is copied: send it to whom you want as a contact."));
-		}
+		(void)show_card(tr("Your card is copied: send it to whom you want as a contact."));
 	});
 	connect(m_add, &QPushButton::clicked, [this]() {
 		m_card_row->show();
@@ -439,7 +416,7 @@ QString fzn_contacts_view::my_card()
 
 	if (fzn_rpc_card_show(&m_rpc->c, nullptr, 0u, &out) != FZN_RPC_OK) {
 		const QString refused = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
-		if (!offer_card_addresses(refused))
+		if (!offer_addresses(refused, tr("Your card needs where this device is reached."), nullptr))
 			say(refused);
 		return QString();
 	}
@@ -447,45 +424,30 @@ QString fzn_contacts_view::my_card()
 	return QString::fromUtf8((const char *)out.card_blob, (int)out.card_blob_len);
 }
 
-/* A CARD REFUSED FOR WANT OF AN ADDRESS (the node's "no card: this host
- * has no address"): the addresses peers report, then this machine's own
- * interfaces on the node's peer port, ranked by net/own_address.h (sec
- * 1561) -- a fresh host has no peers to report one, and its first card is
- * the one that matters. The box takes one typed as well. */
-bool fzn_contacts_view::offer_card_addresses(const QString &refused)
+/* THE CARD MADE, copied and drawn: a phone's camera reads it (sec 1555). By the button, and
+ * after an address was chosen for it, which left it undrawn until sec 2208. */
+bool fzn_contacts_view::show_card(const QString &said)
 {
-	fzn_rpc_addr_observe_resp_t seen;
+	const QString card = my_card();
 
-	if (!refused.contains(QStringLiteral("no address")))
+	if (card.isEmpty())
 		return false;
-	memset(&seen, 0, sizeof seen);
-	m_card_address->clear();
-	if (fzn_rpc_addr_observe(&m_rpc->c, 0, &seen) == FZN_RPC_OK)
-		for (size_t i = 0; i < seen.count; i++) {
-			const QString at = QString::fromUtf8(seen.entries[i].address, (int)seen.entries[i].address_len);
-			if (!at.isEmpty() && m_card_address->findText(at) < 0)
-				m_card_address->addItem(at);
-		}
-	{
-		fzn_rpc_status_resp_t self;
-		fzn_iface_addr_t locals[16];
-		char found[16][FZN_OWN_ADDRESS_MAX + 1];
+	QGuiApplication::clipboard()->setText(card);
+	m_card_qr->show_text(card, FZN_QR_LEVEL_M);
+	m_card_qr->setVisible(m_card_qr->has_code());
+	say(said);
+	return true;
+}
 
-		memset(&self, 0, sizeof self);
-		if (fzn_rpc_status(&m_rpc->c, &self) == FZN_RPC_OK && self.peer_port) {
-			const size_t n = fzn_local_ipv4_addresses(locals, 16u);
-			const size_t k = fzn_own_address_candidates(nullptr, locals, n, self.peer_port, found, 16u);
-			for (size_t i = 0; i < k; i++) {
-				const QString at = QString::fromUtf8(found[i]);
-				if (m_card_address->findText(at) < 0)
-					m_card_address->addItem(at);
-			}
-		}
-	}
-	m_address_row->show();
-	say(m_card_address->count()
-	            ? tr("Your card needs where this host is reached. Choose one, or type HOST:PORT.")
-	            : tr("Your card needs where this host is reached. Type it as HOST:PORT."));
+/* AN ACT REFUSED FOR WANT OF AN ADDRESS (the node's "no card: this host has no address"),
+ * and `then` done once one is written: the card shown, or the friend asked, whose request
+ * carries where this device is reached as much as a card does. */
+bool fzn_contacts_view::offer_addresses(const QString &refused, const QString &lead, std::function<bool()> then)
+{
+	if (!fzn_own_address_row::wanted(refused))
+		return false;
+	m_address_then = std::move(then);
+	say(m_address_row->offer(lead));
 	return true;
 }
 
@@ -580,6 +542,10 @@ int fzn_contacts_view::add_cards(const QString &text)
 	for (const QString &card : cards) {
 		if (add_contact(card, QString())) {
 			asked++;
+		} else if (!m_address_row->isHidden()) {
+			/* NONE CAN BE ASKED until this device has an address: all of them then. */
+			m_address_then = [this, text]() { return add_cards(text) > 0; };
+			return asked;
 		} else {
 			refused++;
 			last_refusal = status();
@@ -706,15 +672,12 @@ QString fzn_contacts_view::request_detail(int row) const
 
 QStringList fzn_contacts_view::card_addresses() const
 {
-	QStringList out;
-	for (int i = 0; m_address_row && !m_address_row->isHidden() && i < m_card_address->count(); i++)
-		out << m_card_address->itemText(i);
-	return out;
+	return m_address_row->offered();
 }
 
 bool fzn_contacts_view::use_card_address(int row)
 {
-	return use_typed_address(row >= 0 && row < m_card_address->count() ? m_card_address->itemText(row) : QString());
+	return use_typed_address(m_address_row->at(row));
 }
 
 void fzn_contacts_view::set_badge(std::function<QString(const QString &name, bool *stale)> badge)
@@ -724,30 +687,16 @@ void fzn_contacts_view::set_badge(std::function<QString(const QString &name, boo
 
 bool fzn_contacts_view::use_typed_address(const QString &typed)
 {
-	const QString address = typed.trimmed();
-	const int colon = address.lastIndexOf(QLatin1Char(':'));
+	const QString why = m_address_row->write(typed);
+	const std::function<bool()> then = std::exchange(m_address_then, nullptr);
 
-	bool port_ok = false;
-	const uint port = colon > 0 ? address.mid(colon + 1).toUInt(&port_ok) : 0u;
-
-	if (colon <= 0 || !port_ok || port == 0u || port > 65535u) {
-		say(tr("Write where this host is reached as HOST:PORT."));
+	if (!why.isEmpty()) {
+		m_address_then = then;
+		say(why);
 		return false;
 	}
-	/* WRITTEN AS THE REACH VIEW ADVERTISES ONE (sec 1196): `HOST PORT`. */
-	const QByteArray value = (address.left(colon) + QLatin1Char(' ') + address.mid(colon + 1)).toUtf8();
-	if (fzn_rpc_config_set(&m_rpc->c, "net.address", 11u, value.constData(), (size_t)value.size(), nullptr, 0,
-	                       nullptr)
-	    != FZN_RPC_OK) {
-		say(tr("%1 was refused: %2").arg(address, failed_words(m_rpc)));
-		return false;
-	}
-	const QString card = my_card();
-	if (card.isEmpty())
-		return false;
-	QGuiApplication::clipboard()->setText(card);
-	say(tr("Your card carries %1 and is copied: send it to whom you want as a contact.").arg(address));
-	return true;
+	return then ? then()
+	            : show_card(tr("Your card carries %1 and is copied: send it to whom you want as a contact.").arg(typed.trimmed()));
 }
 
 void fzn_contacts_view::name_allowed(std::function<QString(const QString &name)> veto) { m_veto = std::move(veto); }
@@ -817,9 +766,13 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	if (fzn_rpc_peer_request_send(&m_rpc->c, (const uint8_t *)text.constData(), (size_t)text.size(),
 	                              local.constData(), (size_t)local.size(), nullptr, 0u, &out)
 	    != FZN_RPC_OK) {
-		say(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+		const QString refused = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+		if (!offer_addresses(refused, tr("To answer, %1 needs where this device is reached.").arg(QString::fromUtf8(local)),
+		                     [this, card, name]() { return add_contact(card, name); }))
+			say(refused);
 		return false;
 	}
+	m_address_row->hide();
 	refresh();
 	say(tr("Asked %1 to be a contact; they answer from their requests.").arg(QString::fromUtf8(local)));
 	return true;

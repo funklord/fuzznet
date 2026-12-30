@@ -8,6 +8,7 @@
  */
 
 #include "../contacts_view.h"
+#include "../qr_view.h"
 #include "../contrast.h"
 #include "../allow_way.h"
 #include "../camera_feed.h"
@@ -172,6 +173,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		no_address = 0;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	if (!strncmp(line, "add contact ", 12) && no_address)
+		return (size_t)snprintf(reply, cap, "error no card: this host has no address and its estate no manifest entry; "
+		                                    "nothing was added\n");
 	if (!strncmp(line, "add contact ", 12)) {
 		contact_adds++;
 		snprintf(last, sizeof last, "%s", line);
@@ -599,7 +603,7 @@ int main(int argc, char **argv)
 		for (int i = 2; i < offered.size(); i++)
 			own_on_port = own_on_port && offered.at(i).endsWith(":4600");
 		CHECK(refused && offered.mid(0, 2) == QStringList({ "203.0.113.5:4000", "198.51.100.7:4100" }) && own_on_port
-		              && v.status().startsWith("Your card needs where this host is reached"),
+		              && v.status().startsWith("Your card needs where this device is reached"),
 		      "a card refused for want of an address did not offer where peers see this host, then its own");
 	}
 	/* A FRESH HOST (sec 1561): nobody has reported it, so its own
@@ -614,7 +618,7 @@ int main(int argc, char **argv)
 		for (const QString &a : offered)
 			all_own = all_own && a.endsWith(":4600");
 		CHECK(refused && (offered.size() > 0) == (own > 0) && all_own
-		              && v.status().startsWith("Your card needs where this host is reached"),
+		              && v.status().startsWith("Your card needs where this device is reached"),
 		      "a fresh host was not offered its own interfaces on the peer port");
 		CHECK(!v.use_typed_address(QStringLiteral("nowhere")) && !v.use_typed_address(QStringLiteral("192.0.2.9:port"))
 		              && v.status().contains("HOST:PORT") && no_address,
@@ -634,6 +638,50 @@ int main(int argc, char **argv)
 	              && v.status() == "Asked ada to be a contact; they answer from their requests.",
 	      "a card was not added under the name it offers, or not said");
 	last[0] = '\0';
+	/* A FRIEND'S CARD ADDED ON THE FIRST DAY, sec 2208: refused, as this device has no
+	 * address to answer to either, the address is offered here too, and the friend asked
+	 * once it is chosen -- by the button, the card theirs and not this user's. */
+	{
+		QPushButton *use = nullptr;
+		const int before = contact_adds;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->accessibleName() == "Use this address")
+				use = b;
+		no_address = 1;
+		CHECK(use && !use->isVisibleTo(&v), "an address is asked for with nothing to need one");
+		CHECK(!v.add_contact(QString::fromLatin1(ADA_CARD), QStringLiteral("Ada")) && contact_adds == before
+		              && use->isVisibleTo(&v) && v.card_addresses().value(0) == "203.0.113.5:4000"
+		              && v.status().startsWith("To answer, Ada needs where this device is reached."),
+		      "a friend's card refused for want of an address offered none");
+		last[0] = '\0';
+		use->click();
+		CHECK(!no_address && contact_adds == before + 1 && !strncmp(last, "add contact Ada ", 16) && !use->isVisibleTo(&v)
+		              && v.status() == "Asked Ada to be a contact; they answer from their requests.",
+		      "the address chosen, the friend was not asked");
+		/* THE CARDS OF SEVERAL wait for it together. */
+		no_address = 1;
+		CHECK(v.add_cards(QString::fromLatin1(ADA_CARD) + QLatin1Char(' ') + QString::fromLatin1(ADA_CARD)) == 0
+		              && use->isVisibleTo(&v) && contact_adds == before + 1,
+		      "several cards refused for want of an address offered none");
+		use->click();
+		CHECK(contact_adds == before + 3 && v.status().startsWith("Asked all 2 cards"),
+		      "the address chosen, not each of the cards was asked");
+		/* THE CARD ITSELF drawn too, as its button draws it. */
+		no_address = 1;
+		CHECK(v.my_card().isEmpty() && use->isVisibleTo(&v), "fixture: the card refused");
+		QWidget *qr = nullptr;
+		for (QWidget *w : v.findChildren<QWidget *>())
+			if (dynamic_cast<fzn_qr_view *>(w))
+				qr = w;
+		if (qr)
+			qr->hide();
+		use->click();
+		CHECK(qr && v.card_drawn() && qr->isVisibleTo(&v)
+		              && v.status().startsWith("Your card carries 203.0.113.5:4000"),
+		      "the card made after an address was chosen was not drawn to be scanned");
+	}
+
 	/* THE HOST'S BADGE on a contact's row (sec 1561), dimmed when stale. */
 	{
 		auto *table = v.findChild<QTableWidget *>();

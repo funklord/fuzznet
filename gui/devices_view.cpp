@@ -3,6 +3,7 @@
 #include "type_here.h"
 #include "answer_near.h"
 #include "compact.h"
+#include "own_address_row.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
@@ -154,6 +155,9 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	/* NO CODE CARRIED, sec 1288: on one network, the device finds this
 	 * host itself. A row of its own, a phone's width. */
 	col->addWidget(m_offer, 0, Qt::AlignLeft);
+	/* WHERE THIS DEVICE IS REACHED, sec 2208, offered where either was refused for want of it. */
+	m_address_row = new fzn_own_address_row(m_rpc, [this](const QString &typed) { (void)use_address(typed); }, this);
+	col->addWidget(m_address_row);
 	col->addWidget(m_code);
 	col->addWidget(m_qr);
 	/* OVER SSH, folded away until it is asked for: two fields and what came of it. */
@@ -413,7 +417,8 @@ bool fzn_devices_view::end_invite(int row)
 
 struct fzn_devices_view::deploying_t {
 	fzn_deploy_t d;
-	QString at;
+	QString at, users;
+	bool no_address = false; /* no code could be made, for want of one here */
 #if QT_CONFIG(process)
 	QProcess *p = nullptr;
 	QTimer *limit = nullptr;
@@ -431,6 +436,8 @@ bool fzn_devices_view::can_deploy()
 
 bool fzn_devices_view::deploying() const { return m_deploy != nullptr; }
 QStringList fzn_devices_view::deployed() const { return m_deployed; }
+
+static QString code_needs_address() { return QObject::tr("The code tells the new device where this one is reached."); }
 
 /* WHAT BECAME OF ONE USER THERE, in words. */
 static QString deploy_words(const fzn_deploy_one_t &one, const QString &at)
@@ -474,6 +481,7 @@ bool fzn_devices_view::deploy(const QString &at, const QString &users)
 		return false;
 	}
 	run->at = at.trimmed();
+	run->users = users;
 	m_deploy = run;
 	m_deployed.clear();
 	m_ssh_said->setText(tr("Asking %1...").arg(run->at));
@@ -534,6 +542,7 @@ void fzn_devices_view::deploy_took(int status)
 	m_deploy->p = nullptr;
 	if (fzn_deploy_took(&m_deploy->d, &m_rpc->c, status, out.constData(), &one)) {
 		m_deployed << deploy_words(one, m_deploy->at);
+		m_deploy->no_address |= one.what == FZN_DEPLOY_NO_INVITE && fzn_own_address_row::wanted(QString::fromUtf8(one.detail));
 		m_ssh_said->setText(m_deployed.join(QLatin1Char('\n')));
 	}
 	deploy_step();
@@ -544,12 +553,19 @@ void fzn_devices_view::deploy_took(int status)
 
 void fzn_devices_view::deploy_over()
 {
+	const QString at = m_deploy->at, users = m_deploy->users;
+	const bool no_address = m_deploy->no_address;
+
 	delete m_deploy;
 	m_deploy = nullptr;
 	m_ssh_go->setText(tr("Put it there"));
 	m_ssh_at->setEnabled(true);
 	m_ssh_users->setEnabled(true);
 	refresh_invites();
+	if (no_address) {
+		m_address_then = [this, at, users]() { return deploy(at, users); };
+		m_status->setText(m_address_row->offer(code_needs_address()));
+	}
 }
 
 void fzn_devices_view::stop_deploy()
@@ -571,15 +587,44 @@ void fzn_devices_view::stop_deploy()
 	deploy_over();
 }
 
+/* A REFUSAL SAID, and where it is for want of an address one offered (sec 2208): a new
+ * device has none, and "this host has no net/address to invite to" left nothing to press. */
+void fzn_devices_view::refused_for_address(const QString &lead, std::function<bool()> then)
+{
+	const QString refused = failed_words(m_rpc);
+
+	if (!fzn_own_address_row::wanted(refused)) {
+		m_status->setText(refused);
+		return;
+	}
+	m_address_then = std::move(then);
+	m_status->setText(m_address_row->offer(lead));
+}
+
+QStringList fzn_devices_view::addresses() const { return m_address_row->offered(); }
+
+bool fzn_devices_view::use_address(const QString &typed)
+{
+	const QString why = m_address_row->write(typed);
+
+	if (!why.isEmpty()) {
+		m_status->setText(why);
+		return false;
+	}
+	const std::function<bool()> then = std::exchange(m_address_then, nullptr);
+	return then && then();
+}
+
 bool fzn_devices_view::invite()
 {
 	char code[512];
 	const QStringList before = m_listed_ids;
 
 	if (fzn_rpc_device_invite(&m_rpc->c, code, sizeof code) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		refused_for_address(code_needs_address(), [this]() { return invite(); });
 		return false;
 	}
+	m_address_row->hide();
 	m_shown_id.clear();
 	m_code->setPlainText(QString::fromLatin1(code));
 	m_code->show();
@@ -604,9 +649,10 @@ bool fzn_devices_view::invite()
 bool fzn_devices_view::offer()
 {
 	if (fzn_rpc_device_offer(&m_rpc->c, OFFER_S) != FZN_RPC_OK) {
-		m_status->setText(failed_words(m_rpc));
+		refused_for_address(tr("A device that finds this one is told where it is reached."), [this]() { return offer(); });
 		return false;
 	}
+	m_address_row->hide();
 	m_status->setText(tr("For five minutes, a device on this network that looks for hosts finds this "
 	                     "one. It waits under \"Waiting to join\" until you let it in: compare the key "
 	                     "it shows with the one listed here."));

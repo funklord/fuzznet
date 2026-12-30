@@ -58,6 +58,9 @@ static int open_rows, for_asked, refuse_for;
 /* THE CODE ON THE PAGE as the node lists it: 0 not at all, 1 open, 2 a device
  * waits with it. */
 static int shown_state;
+/* No address to invite to yet, and what it was set to; and a second device of this user's (sec 2208). */
+static int no_address, second_device, invites_made;
+static char address_set[160];
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -67,6 +70,23 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* HOW THE JOIN STANDS, by its code, looked at beside whom this host serves as (sec 2035). */
 	if (!strncmp(line, "get join", 8))
 		return (size_t)snprintf(reply, cap, "ok asking\n");
+	if (no_address && (!strcmp(line, "add invite delegable") || !strcmp(line, "add offer 300")))
+		return (size_t)snprintf(reply, cap, "error this host has no net/address to invite to\n");
+	if (!strcmp(line, "get address"))
+		return (size_t)snprintf(reply, cap, "ok 1 1 0123456789abcdef,203.0.113.5,4000,1700000000\n");
+	if (!strcmp(line, "get schema net/address"))
+		return (size_t)snprintf(reply, cap, "ok net/address,address,host,0,253,-,-,advertised,where\n");
+	if (!strncmp(line, "set setting ", 12) && strstr(line, "net/address")) {
+		snprintf(address_set, sizeof address_set, "%s", line);
+		no_address = 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "list sibling 0"))
+		return second_device ? (size_t)snprintf(reply, cap, "ok 2 0 " DEV1 ",-,paired,-,desk " DEV2 ",-,paired,-,%s\n",
+		                                        second_device == 1 ? "-" : "phone")
+		                     : (size_t)snprintf(reply, cap, "ok 1 0 " DEV1 ",-,paired,-,desk\n");
+	if (!strcmp(line, "add invite delegable"))
+		invites_made++;
 	if (!strcmp(line, "add invite delegable") && long_code) {
 		/* A REAL CODE'S LENGTH: some 150 characters, no space. */
 		char code[160];
@@ -426,6 +446,33 @@ int main(int argc, char **argv)
 		shown_state = 0;
 		CHECK(v.refresh() && !v.code_drawn() && v.status().contains("lets nobody in now"),
 		      "a code gone from the node's list stayed on the page as if good");
+	}
+	/* NO ADDRESS ON THE FIRST DAY, sec 2208: one offered where the code was refused, and
+	 * the code made once it is chosen; and the same where the device was to be found. */
+	{
+		QPushButton *use = nullptr;
+
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->accessibleName() == "Use this address")
+				use = b;
+		CHECK(use && !use->isVisibleTo(&v), "an address is asked for with nothing to need one");
+		no_address = 1;
+		invites_made = 0;
+		CHECK(!v.invite() && use->isVisibleTo(&v) && v.addresses().value(0) == "203.0.113.5:4000"
+		              && v.status().startsWith("The code tells the new device where this one is reached."),
+		      "a code refused for want of an address offered none");
+		CHECK(!v.use_address("nowhere") && no_address && v.status().contains("HOST:PORT") && use->isVisibleTo(&v),
+		      "an address typed without a port was taken");
+		use->click();
+		CHECK(!no_address && strstr(address_set, "203.0.113.5 4000") && invites_made == 1 && v.code_drawn()
+		              && !use->isVisibleTo(&v) && v.status() == "Give this code to the new device within ten minutes.",
+		      "the address chosen, the code was not made");
+		no_address = 1;
+		CHECK(!v.offer() && use->isVisibleTo(&v), "being found, refused for want of an address, offered none");
+		use->click();
+		CHECK(invites_made == 1 && v.status().startsWith("For five minutes, a device on this network"),
+		      "the address chosen, this device cannot be found");
+		(void)v.end_offer();
 	}
 
 	/* THE CODES NOBODY HAS USED, sec 1897: the one that waits is in the other list,

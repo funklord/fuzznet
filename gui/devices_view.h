@@ -33,6 +33,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 class QCheckBox;
 class QImage;
 class QLabel;
@@ -57,6 +59,11 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	bool invite();
+	/* WHERE THIS DEVICE IS REACHED, sec 2208: what is offered where a code, or being
+	 * found, was refused for want of it; and one of them, or one typed, HOST:PORT,
+	 * written and the refused act done again. Whether that was done. */
+	QStringList addresses() const;
+	bool use_address(const QString &typed);
 	bool set_confirm(bool on);
 	void select_waiting(int row);
 	bool answer(bool let_in);
@@ -135,6 +142,10 @@ private:
 	QLabel *m_ssh_said = nullptr;
 	QStringList m_deployed;
 	struct fzn_gui_rpc *m_rpc;
+	class fzn_own_address_row *m_address_row = nullptr;
+	/* What was refused, done once an address is written. */
+	std::function<bool()> m_address_then;
+	void refused_for_address(const QString &lead, std::function<bool()> then);
 	struct keys;
 	keys *m_keys; /* each waiting device's full key */
 
