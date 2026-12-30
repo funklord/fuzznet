@@ -6386,11 +6386,22 @@ static int cleared_floor_lower(const fzn_messages_t *m, const uint8_t contact[FZ
 	return !cleared_of(m, contact) || letgo_number(m, "floor", contact) <= p || letgo_number_save(m, "floor", contact, p);
 }
 
+/* HOW FAR a clear's lines have been said by name, from the newest: gone at a restart, which
+ * says them again. */
+static struct {
+	const fzn_persist_ops_t *store;
+	uint8_t act[32], contact[FZN_PUBKEY_LEN];
+	uint64_t at;
+} telling;
+
 /* A LINE IS TO GO IN AT `p`, and every place from there on is one more: a walk that has
  * not come that far down has one more to look at, or the line on its boundary, moved up
- * past it, was never erased and nothing was due for it. */
+ * past it, was never erased and nothing was due for it. So with a telling, sec 2209, whose
+ * line there was never said by name, and stays on the other hosts. */
 static void walk_shifted(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p)
 {
+	if (telling.store == m->store && memcmp(telling.contact, contact, FZN_PUBKEY_LEN) == 0 && p < telling.at)
+		telling.at++;
 	if (!walk.on || walk.store != m->store || memcmp(walk.contact, contact, FZN_PUBKEY_LEN) != 0)
 		return;
 	walk.moved = 1;
@@ -7501,14 +7512,6 @@ static int clear_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t no
 	return due_save(m, k, d);
 }
 
-/* HOW FAR a clear's lines have been said by name, from the newest: gone at a restart, which
- * says them again. */
-static struct {
-	const fzn_persist_ops_t *store;
-	uint8_t act[32];
-	uint64_t at;
-} telling;
-
 /* A CLEAR OF THIS HOST'S OWN SAID ANEW, sec 2184: its lines were of a stream since taken back,
  * and it went to where that ends. Its places first, as they are now and of its own time, then
  * each line that went off its number, by name. */
@@ -7552,6 +7555,7 @@ static int tell_step(const fzn_messages_t *m, uint32_t k, due_t *d, uint64_t now
 	if (telling.store != m->store || memcmp(telling.act, d->act, 32u) != 0) {
 		telling.store = m->store;
 		memcpy(telling.act, d->act, 32u);
+		memcpy(telling.contact, d->contact, FZN_PUBKEY_LEN);
 		telling.at = count_of(m, d->contact);
 	}
 	for (looked = said = 0; telling.at > 0u && looked < STEP_ENTRIES && said < STEP_ERASED; telling.at--, looked++) {

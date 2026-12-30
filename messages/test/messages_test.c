@@ -5228,6 +5228,58 @@ static void test_a_clear_made_alone(void)
 	X[FZN_PUBKEY_LEN - 1u] = was;
 }
 
+/* AND OF MANY LINES, said by name over several steps, while late ones come in under those
+ * gone through, sec 2209: each is said. */
+static void test_a_clear_told_while_lines_come(void)
+{
+	static struct rec true_line[4], alone[80];
+	const uint8_t was = X[FZN_PUBKEY_LEN - 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN], named[61] = { 0 };
+	size_t n_true, n_alone, k, missed = 0;
+	fzn_message_let_go_t g;
+	uint64_t next = 0, early;
+	fzn_record_t rec;
+	int written = 0;
+	uint8_t n;
+
+	setup_two();
+	X[FZN_PUBKEY_LEN - 1u] = (uint8_t)(was + 0x74u);
+	CHECK(write_line(&B, X, FZN_MESSAGE_OUT, 99u, "before"), "fixture: before");
+	early = clock_ms - 1000u;
+	both();
+	parted();
+	clock_ms += 1000u;
+	CHECK(write_line(&before, X, FZN_MESSAGE_OUT, 98u, "true"), "fixture: the true line");
+	n_true = taken_out(1u, true_line, 4u);
+	clock_ms += 1000u;
+	for (n = 1u; n <= 60u; n++)
+		CHECK(write_line(&B, X, FZN_MESSAGE_OUT, n, "alone"), "fixture: alone");
+	CHECK(fzn_messages_clear(&B.m, X, NULL, 0u) == FZN_MESSAGES_OK && all_of(&B, X) == 0u, "fixture: cleared alone");
+	n_alone = taken_out(1u, alone, 80u);
+	b_again();
+	CHECK(fzn_messages_taken_back(&B.m, B.pub, 1u) == FZN_MESSAGES_OK, "fixture: taken back");
+	learnt(true_line, n_true);
+	b_again();
+	sync_b();
+	CHECK(n_alone == 61u && written_again(alone, n_alone), "fixture: written again");
+	sync_b();
+	for (k = 0; k < 2000u && fzn_messages_let_go_step(&B.m, &next); k++) {
+		id_of(id, (uint8_t)(100u + k));
+		if (k < 20u)
+			CHECK(fzn_messages_import(&B.m, X, FZN_MESSAGE_IN, id, early + k, "late", 4u, &written) == FZN_MESSAGES_OK && written,
+			      "fixture: a late line");
+	}
+	for (k = 0; k < n_recs; k++)
+		if (memcmp(recs[k].issuer, B.pub, FZN_PUBKEY_LEN) == 0
+		    && fzn_record_open(recs[k].bytes, recs[k].len, &rec) == FZN_RECORD_OK && fzn_record_kind(rec) == FZN_MESSAGE_LET_GO_KIND
+		    && fzn_message_let_go_read(fzn_record_body(rec), fzn_record_body_len(rec), &g) && g.id[0] <= 60u)
+			named[g.id[0]] = 1u;
+	for (n = 1u; n <= 60u; n++)
+		missed += !named[n];
+	CHECK(missed == 0u, "a line of a clear was not said by name, others having come in under it");
+	X[FZN_PUBKEY_LEN - 1u] = was;
+}
+
 /* A CLEAR BROUGHT BACK, its device lost, after one of its lines went off its number. */
 static void test_a_clear_undone_after_a_mending(void)
 {
@@ -6555,6 +6607,7 @@ int main(void)
 	test_many_lines_under_one_number();
 	test_a_clear_at_a_third_device();
 	test_a_clear_made_alone();
+	test_a_clear_told_while_lines_come();
 	test_a_clear_undone_after_a_mending();
 	test_a_clear_waits_for_its_record();
 	test_a_missing_key_costs_once();

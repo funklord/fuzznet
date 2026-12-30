@@ -47592,6 +47592,15 @@ SABOTAGES = [
 """,
 	 "this node's lines put where others were let go are not pushed in six hours; "
 	 "test_a_bucket_swept_between_two_rounds -- sec 2209"),
+	("a-telling-goes-by-the-place-it-was",
+	 "messages/messages.c",
+	 """&& p < telling.at)
+		telling.at++;
+""",
+	 """&& p < telling.at && !telling.at)
+		telling.at++;
+""",
+	 "a late line put in under those a clear is saying by name moves the next one past it, unsaid; messages_test 'a line of a clear was not said by name' -- sec 2209"),
 ]
 
 
