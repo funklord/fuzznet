@@ -49040,6 +49040,20 @@ SABOTAGES = [
 		"\tif (0 && key_len > FZN_NODE_LIST_PREFIX_LEN && !memcmp(key, ",
 		"records_test: whoever may add records changes any list, and an object's value unchecked -- sec 2223",
 	),
+	(
+		"auth-contact-device-gone-as-itself",
+		"node/daemon.c",
+		"\tif (contact_device_gone(key)) {\n",
+		"\tif (contact_device_gone(key) && 0) {\n",
+		"a contact's stolen phone, taken back by them, logs in by the grant made to its key; live_first_host f only -- sec 2223",
+	),
+	(
+		"auth-contact-device-gone-for-good",
+		"node/daemon.c",
+		"FZN_CONTACT_DEVICE_OK)\n\t       && contact_device_revoked(&d);\n",
+		"FZN_CONTACT_DEVICE_OK)\n\t       && (contact_device_revoked(&d) || 1);\n",
+		"a contact's device that is not their first is nobody's while it stands, and is let in nowhere; live_first_host a only -- sec 2223",
+	),
 ]
 
 

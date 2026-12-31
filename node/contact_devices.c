@@ -327,6 +327,12 @@ fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, 
 	               : FZN_CONTACT_DEVICE_ERR_BACKEND;
 }
 
+fzn_contact_device_err_t fzn_contact_heard_get(const fzn_persist_ops_t *store, const uint8_t key[FZN_PUBKEY_LEN],
+                                               fzn_contact_device_t *out)
+{
+	return device_get_in(store, FZN_PERSIST_CONTACT_HEARD, key, out);
+}
+
 fzn_contact_device_err_t fzn_contact_heard_list(const fzn_persist_ops_t *store, fzn_contact_device_t *out, size_t cap,
                                                 size_t *count)
 {

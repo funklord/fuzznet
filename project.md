@@ -113441,6 +113441,14 @@ its chain was asked as well, which this estate had not revoked: the contact's st
 `fuzznet:000...`. Nobody is refused before any grant is looked at; so is the estate's first host where it is its
 machine's own (sec 1900). One marked lost here was refused already, by the mark on its chain.
 
+**So was a contact's device that is not their first, once they took it back.** This host drops such a device from the
+contact (sec 776), and its key then stood for a person of its own, whom that grant let in: a friend's stolen phone, with
+a login granted to it, had the wifi for as long as the grant stood. It is nobody's now, judged by its person's records
+from the entry it was dropped with, which is kept (sec 2032); put back by them, it is let in again as theirs.
+
+*Rejected:* any key a contact's records revoke. A contact may sign a revocation of whatever key they like, and would
+shut out somebody else's: only one known here as theirs, by a chain of theirs, is judged by them.
+
 **One decider of two could say who had logged in.** With `k=2`, admits were counted whoever they named, and the first
 heard was the verdict: a stolen decider asked first answered *the boss, with the admins' network*, the honest one *a
 guest*, and that made two. K voices are now for one principal with one set of attributes; past one that says otherwise
@@ -113457,13 +113465,15 @@ other still go by the later, and in one ms by the greater host.
 `add listed` refuses for objects (sec 948): a value the lamp may not have, and without a grant on `object`. The same for
 a list of who is let in, for alarms and for tasks. `add record` refuses a list's key and names the verb to use.
 
-**Tests:** `admin_test`, `auth_test`, `records_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`,
-`lost-again-line-drawn-anew`, `lost-again-counts-nothing`, `auth-nobody-let-in-by-a-grant`, `auth-k-of-any-answer`,
-`auth-apart-own-copy`, `listed-behind-the-clock`, `record-writes-a-list`.
+**Tests:** `admin_test`, `auth_test`, `records_test`, `contact_devices_test`, `live_first_host` f. Sabotage:
+`rekey-line-word-unread`, `rekey-line-drawn-anew`, `lost-again-line-drawn-anew`, `lost-again-counts-nothing`,
+`auth-nobody-let-in-by-a-grant`, `auth-k-of-any-answer`, `auth-apart-own-copy`, `listed-behind-the-clock`,
+`record-writes-a-list`, `auth-contact-device-gone-as-itself`, `auth-contact-device-gone-for-good`.
 
 **Left:** a time said twice (`since=`) is read by the times the acts carry, so acts a thief dates back are kept by a
-second press as by a first (sec 1831). Read and not tried: a contact's device that is not their first, revoked by them, is still let in
-where it was itself granted a login here; and a record dated at the end of time by a member decides its list for good.
+second press as by a first (sec 1831). A host that never knew a contact's device as theirs, one that joined after they
+took it back, still lets it in by a grant to its key. Read and not tried: a record dated at the end of time by a member
+decides its list for good.
 
 ## 2224. What a pack, a mail and a peer's lists cost and lose, 2026-12-31 {#parsers-read-whole}
 

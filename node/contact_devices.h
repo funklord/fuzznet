@@ -169,6 +169,8 @@ fzn_contact_device_err_t fzn_contact_device_remove(const fzn_persist_ops_t *stor
  * and kept again where the estate's own outcome puts it back -- else the records by which
  * the person won are heard by nobody here. The list as `fzn_contact_device_list`'s. */
 fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, const fzn_contact_device_t *d);
+fzn_contact_device_err_t fzn_contact_heard_get(const fzn_persist_ops_t *store, const uint8_t key[FZN_PUBKEY_LEN],
+                                               fzn_contact_device_t *out);
 fzn_contact_device_err_t fzn_contact_heard_list(const fzn_persist_ops_t *store, fzn_contact_device_t *out, size_t cap,
                                                 size_t *count);
 /* ABSENT when none was heard. */

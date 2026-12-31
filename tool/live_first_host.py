@@ -16,8 +16,11 @@ F2 the next and F3 one let in later.
     e  S, a stranger, is handed F3's card: F3's chain runs from F1, taken back, through F2's
        invite, and S, knowing nothing of that, takes it, asks, and once funk lets S in, has F3
        as funk's (sec 1927)
+    f  F3, not funk's first, is granted a login at M1 itself, by its key. F2 takes it back:
+       that grant lets it in no more, nor after M1 starts anew. F2 undoes it, and it is let
+       in again (sec 2223)
 
-Every wait ends: 680 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 1000 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -33,7 +36,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 680.0
+live_trim.DEADLINE = time.monotonic() + 1000.0
 WHO = ("m1", "f1", "f2", "f3", "s")
 
 
@@ -167,6 +170,28 @@ def main(argv):
 			does("f3", "grant request %s stranger" % key("s"))
 			until("e: S never had F3 as funk's", lambda: f3 in ask(socks["s"], "list device funk"), 140.0)
 			print("livecheck: e: a stranger takes the card of a host let in after the first was taken back")
+
+			# f: A LOGIN GRANTED TO F3's OWN KEY, for an audience nobody else has one for.
+			def let_in():
+				return ask(socks["m1"], "ask login network key " + f3).split()
+
+			does("m1", "grant login network " + f3)
+			until("f: F3 is not let in by the grant made to it", lambda: let_in()[:3] == ["ok", "admit", "fuzznet:" + f1], 60.0)
+			does("f2", "revoke peer " + f3)
+			until("f: M1 never dropped F3 as funk's", lambda: f3 not in ask(socks["m1"], "list device funk"), 140.0)
+			got = let_in()
+			if got[:2] != ["ok", "refuse"]:
+				raise failed("f: F3, which funk took back, is let in by the grant to its key: %r" % got)
+			started["m1"].stop()
+			os.environ["FZN_MACHINE_ID"] = "first-m1"
+			started["m1"] = daemon(run, "m1", dirs["m1"], socks["m1"], extra=["--udp-port=" + port["m1"]])
+			got = let_in()
+			if got[:2] != ["ok", "refuse"]:
+				raise failed("f: started anew, M1 lets F3 in by the grant to its key: %r" % got)
+			print("livecheck: f: a device its person took back is let in by no grant to its key")
+			does("f2", "remove revocation " + f3)
+			until("f: F3, put back, is not let in", lambda: let_in()[:3] == ["ok", "admit", "fuzznet:" + f1], 140.0)
+			print("livecheck: f: and put back, it is let in as funk again")
 			print("livecheck: a first host taken back: passed")
 			return 0
 		finally:

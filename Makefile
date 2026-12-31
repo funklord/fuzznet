@@ -10433,7 +10433,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A MEMBER'S HOST THAT MOVED, FOUND BY ONE OUTSIDE ITS TURN, sec 2053.
 	@TMPDIR=/dev/shm timeout 560 python3 tool/live_group_moved_turns.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.
-	@timeout 700 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@timeout 1020 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A CARD WITH NO CHAIN FROM THE FIRST KEY, taken by a stranger on its word, sec 1995.
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_far_card.py $(BUILD_DIR)/faults/fuzznetd
 	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1977.

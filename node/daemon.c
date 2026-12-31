@@ -7568,6 +7568,7 @@ static int lost_here(const uint8_t key[FZN_PUBKEY_LEN])
 }
 
 static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+static int contact_device_gone(const uint8_t key[FZN_PUBKEY_LEN]);
 
 /* A HOST THAT IS ITS MACHINE'S OWN, sec 1900, as the estate says of it: a member, and
  * nobody's device. */
@@ -7605,7 +7606,12 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 	}
 	/* A CONTACT'S DEVICE is the contact's, as node/auth.h says of any fuzznet
 	 * person: without it each of their devices was somebody else, and a login
-	 * given to them let none in (sec 1835). */
+	 * given to them let none in (sec 1835). ONE THEY TOOK BACK IS NOBODY, sec 2223: as
+	 * itself, a login granted to its own key let it in still. */
+	if (contact_device_gone(key)) {
+		memset(root, 0, FZN_PUBKEY_LEN);
+		return 1;
+	}
 	return running_admin && fzn_node_admin_contact_of(running_admin, key, root);
 }
 
@@ -18608,6 +18614,22 @@ static int contact_device_revoked(const fzn_contact_device_t *d)
 	e = estate_of(d->owner);
 	return e ? fzn_contact_estate_revoked(e, d)
 	         : fzn_contact_device_revoked(d, &contact_revoked, node_apply.capability);
+}
+
+/* A CONTACT'S DEVICE THEIR ESTATE TOOK BACK, by its key, sec 2223: judged from the entry
+ * kept of it, or from the one it was dropped with (sec 2032), so one put back is no longer
+ * gone. ONLY ONE KNOWN HERE AS THEIRS, by a chain of theirs that held: a contact may sign a
+ * revocation of any key there is, and must not shut out somebody else's by it. A contact's
+ * own first key is `contact_first_gone`'s to judge. */
+static int contact_device_gone(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_contact_device_t d;
+
+	if (!running_admin || !node_apply.store || fzn_node_admin_contact_stands(running_admin, key))
+		return 0;
+	return (fzn_contact_device_get(node_apply.store, key, &d) == FZN_CONTACT_DEVICE_OK
+	        || fzn_contact_heard_get(node_apply.store, key, &d) == FZN_CONTACT_DEVICE_OK)
+	       && contact_device_revoked(&d);
 }
 
 /* THE CONTACTS WHOSE OWN FIRST HOST IS GONE, sec 1864, gathered when a row of any

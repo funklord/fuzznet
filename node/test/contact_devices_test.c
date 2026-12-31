@@ -2041,8 +2041,12 @@ static void test_heard_and_told(void)
 	      "a device dropped as taken out does not read back whole");
 	CHECK(fzn_contact_device_list(&STORE, list, 4u, &count) == FZN_CONTACT_DEVICE_OK && count == 0u,
 	      "a device dropped as taken out is listed among those kept");
+	CHECK(fzn_contact_heard_get(&STORE, phone, &list[1]) == FZN_CONTACT_DEVICE_OK && !memcmp(&list[1], &list[0], sizeof(d))
+	              && fzn_contact_device_get(&STORE, phone, &list[1]) == FZN_CONTACT_DEVICE_ERR_ABSENT,
+	      "a device dropped as taken out is not found by its key, or is found as one kept");
 	CHECK(fzn_contact_heard_remove(&STORE, phone) == FZN_CONTACT_DEVICE_OK
 	              && fzn_contact_heard_remove(&STORE, phone) == FZN_CONTACT_DEVICE_ERR_ABSENT
+	              && fzn_contact_heard_get(&STORE, phone, &list[1]) == FZN_CONTACT_DEVICE_ERR_ABSENT
 	              && fzn_contact_heard_list(&STORE, list, 4u, &count) == FZN_CONTACT_DEVICE_OK && count == 0u,
 	      "a device dropped as taken out is not let go, or let go twice");
 	memset(record, 0x5c, sizeof(record));
