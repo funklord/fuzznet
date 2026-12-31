@@ -62,8 +62,10 @@ size_t fzn_mail_body_at(const uint8_t *msg, size_t len)
 	return len;
 }
 
-int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t index, char *out, size_t cap,
-                    size_t *out_len)
+/* What `fzn_mail_header` reads; with `cut`, as much of a longer value as
+ * there is room for, where it is otherwise none. */
+static int header_of(const uint8_t *head, size_t len, const char *name, size_t index, int cut, char *out, size_t cap,
+                     size_t *out_len)
 {
 	size_t at = 0, from, n, k = 0;
 	int in = 0;
@@ -78,8 +80,11 @@ int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t in
 			/* A FOLDED LINE: the line break goes, the white space
 			 * that folded it stays (RFC 5322 section 2.2.3). */
 			if (in) {
-				if (k + n > cap)
-					return 0;
+				if (n > cap - k) {
+					if (!cut)
+						return 0;
+					n = cap - k;
+				}
 				memcpy(out + k, l, n);
 				k += n;
 			}
@@ -105,10 +110,13 @@ int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t in
 		in = 1;
 		for (colon++; colon < n && is_wsp(l[colon]); colon++)
 			;
-		if (n - colon > cap)
-			return 0;
-		memcpy(out, l + colon, n - colon);
 		k = n - colon;
+		if (k > cap) {
+			if (!cut)
+				return 0;
+			k = cap;
+		}
+		memcpy(out, l + colon, k);
 	}
 	if (!in)
 		return 0;
@@ -116,6 +124,21 @@ int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t in
 		k--;
 	*out_len = k;
 	return 1;
+}
+
+int fzn_mail_header(const uint8_t *head, size_t len, const char *name, size_t index, char *out, size_t cap,
+                    size_t *out_len)
+{
+	return header_of(head, len, name, index, 0, out, cap, out_len);
+}
+
+/* WHAT A PART IS, sec 2224: its Content-Type or Content-Disposition, as far as
+ * there is room. What it is stands first and its parameters after, so one
+ * with a long name is still an attachment, or a photo; read as no header at
+ * all, a file was the mail's text. */
+static int header_begins(const uint8_t *head, size_t len, const char *name, char *out, size_t cap, size_t *out_len)
+{
+	return header_of(head, len, name, 0, 1, out, cap, out_len);
 }
 
 /* ---- charsets ------------------------------------------------------------ */
@@ -728,7 +751,7 @@ static int entity_text(const uint8_t *e, size_t len, unsigned depth, char *out, 
 	if (depth > FZN_MAIL_DEPTH_MAX)
 		return 0;
 	/* WITH NO Content-Type, text/plain in US-ASCII (RFC 2045 section 5.2). */
-	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+	if (!header_begins(e, head, "content-type", v, sizeof(v), &n))
 		n = 0;
 	(void)first_word(v, n, type, sizeof(type));
 	if (!n)
@@ -738,7 +761,7 @@ static int entity_text(const uint8_t *e, size_t len, unsigned depth, char *out, 
 		char d[256];
 		size_t dn = 0;
 
-		if (fzn_mail_header(e, head, "content-disposition", 0, d, sizeof(d), &dn)
+		if (header_begins(e, head, "content-disposition", d, sizeof(d), &dn)
 		    && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment"))
 			return 0;
 	}
@@ -844,7 +867,7 @@ static int split_entity(const uint8_t *e, size_t len, unsigned depth, int root, 
 
 	if (depth > FZN_MAIL_DEPTH_MAX)
 		return 0;
-	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+	if (!header_begins(e, head, "content-type", v, sizeof(v), &n))
 		n = 0;
 	(void)first_word(v, n, type, sizeof(type));
 	if (!n)
@@ -853,7 +876,7 @@ static int split_entity(const uint8_t *e, size_t len, unsigned depth, int root, 
 		char d[256];
 		size_t dn = 0;
 
-		attachment = fzn_mail_header(e, head, "content-disposition", 0, d, sizeof(d), &dn)
+		attachment = header_begins(e, head, "content-disposition", d, sizeof(d), &dn)
 		             && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment");
 	}
 	if (!strncmp(type, "multipart/", 10u) && param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) && bn) {
@@ -952,7 +975,7 @@ static int join_entity(const uint8_t *e, size_t len, unsigned depth, fzn_mail_fe
 
 	if (depth > FZN_MAIL_DEPTH_MAX)
 		return 0;
-	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+	if (!header_begins(e, head, "content-type", v, sizeof(v), &n))
 		n = 0;
 	(void)first_word(v, n, type, sizeof(type));
 	if (!strncmp(type, "multipart/", 10u) && param_of(v, n, "boundary", boundary, sizeof(boundary), &bn) && bn) {
@@ -1171,12 +1194,12 @@ static void attach_entity(const uint8_t *e, size_t len, unsigned depth, struct a
 
 	if (aw->stop || depth > FZN_MAIL_DEPTH_MAX)
 		return;
-	if (!fzn_mail_header(e, head, "content-type", 0, v, sizeof(v), &n))
+	if (!header_begins(e, head, "content-type", v, sizeof(v), &n))
 		n = 0;
 	(void)first_word(v, n, type, sizeof(type));
 	if (!n || !type[0])
 		strcpy(type, "text/plain");
-	if (!fzn_mail_header(e, head, "content-disposition", 0, d, sizeof(d), &dn))
+	if (!header_begins(e, head, "content-disposition", d, sizeof(d), &dn))
 		dn = 0;
 	attachment = dn && first_word(d, dn, word, sizeof(word)) && !strcmp(word, "attachment");
 	if (!strncmp(type, "multipart/", 10u)) {

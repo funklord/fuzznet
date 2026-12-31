@@ -308,6 +308,61 @@ static int attachment_seen(void *ctx, const fzn_mail_attachment_t *a)
 	return ctx == NULL;
 }
 
+/* A HEADER PAST THE ROOM IT IS READ INTO, sec 2224: a name of forty letters
+ * of Cyrillic, percent-encoded as RFC 2231 has it, is 240 bytes of a
+ * Content-Disposition. What it is stands first in it, and is read. */
+static void test_a_long_name_is_an_attachment_still(void)
+{
+	static uint8_t split[16384], joined[16384];
+	static char mail[16384];
+	static const unsigned LETTERS[] = { 20u, 60u, 160u, 400u };
+	size_t i, k, at, n = 0, j = 0, parts, wrong_text = 0, wrong_split = 0, wrong_seen = 0;
+
+	for (i = 0; i < sizeof(LETTERS) / sizeof(LETTERS[0]); i++) {
+		at = (size_t)snprintf(mail, sizeof(mail),
+		                      "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+		                      "--x\r\nContent-Type: text/html\r\n\r\n<p>hi</p>\r\n"
+		                      "--x\r\nContent-Type: text/plain\r\n"
+		                      "Content-Disposition: attachment; filename*=UTF-8''");
+		for (k = 0; k < LETTERS[i]; k++)
+			at += (size_t)snprintf(mail + at, sizeof(mail) - at, "%%D0%%B0");
+		at += (size_t)snprintf(mail + at, sizeof(mail) - at, "\r\n\r\nthe file\r\n--x--\r\n");
+		wrong_text += fzn_mail_text((const uint8_t *)mail, at, out, sizeof(out), &out_len) != 0;
+		kept_n = 0;
+		parts = 0;
+		wrong_split += !fzn_mail_split((const uint8_t *)mail, at, keep, NULL, split, sizeof(split), &n, &parts)
+		               || parts != 2u || memmem(split, n, "the file", 8u)
+		               || !fzn_mail_join(split, n, fetch, NULL, joined, sizeof(joined), &j) || j != at
+		               || memcmp(joined, mail, at) != 0;
+		seen_len = 0;
+		wrong_seen += fzn_mail_attachments_each((const uint8_t *)mail, at, attachment_seen, (void *)1) != 1u;
+	}
+	CHECK(wrong_text == 0u, "a file attached under a long name was shown as the mail's text");
+	CHECK(wrong_split == 0u, "a file attached under a long name was not set aside, or not joined back");
+	CHECK(wrong_seen == 0u, "a file attached under a long name was not listed");
+}
+
+/* THE SAME OF A Content-Type: a photo whose type is followed by more than is
+ * read of it is a photo, not text. */
+static void test_a_long_type_is_that_type_still(void)
+{
+	static uint8_t split[8192];
+	static char mail[8192];
+	size_t at, n = 0, parts = 0;
+
+	at = (size_t)snprintf(mail, sizeof(mail),
+	                      "Content-Type: multipart/mixed; boundary=x\r\n\r\n"
+	                      "--x\r\nContent-Type: image/jpeg; name=\"%01500d.jpg\"\r\n\r\nJFIF\r\n"
+	                      "--x\r\nContent-Type: text/plain\r\n\r\nthe text\r\n--x--\r\n",
+	                      0);
+	CHECK(fzn_mail_text((const uint8_t *)mail, at, out, sizeof(out), &out_len) && is("the text"),
+	      "a photo of a long name was read as the mail's text");
+	kept_n = 0;
+	CHECK(fzn_mail_split((const uint8_t *)mail, at, keep, NULL, split, sizeof(split), &n, &parts) && parts == 1u
+	              && !memmem(split, n, "JFIF", 4u),
+	      "a photo of a long name was not set aside");
+}
+
 static void test_attachments(void)
 {
 	static const char photo[] =
@@ -514,6 +569,8 @@ int main(void)
 	test_mime();
 	test_split();
 	test_attachments();
+	test_a_long_name_is_an_attachment_still();
+	test_a_long_type_is_that_type_still();
 	test_mboxrd();
 	test_thread_ids();
 	test_seen();

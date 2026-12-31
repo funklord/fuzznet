@@ -113481,3 +113481,10 @@ be, a million stickers in 64 MiB, takes 0.7 s and 20 MiB beside the file, on a m
 *Rejected:* a cap on stickers, which sec 702 has none of; keeping `fzn_sticker_entry_t` smaller, which every client reads.
 **Tests:** `files_test`, `sticker_test`. Sabotage: `sticker-count-past-its-bytes`,
 `sticker-walk-hands-over-one-id-twice`, `sticker-pack-room-for-every-sticker`.
+
+**A file attached under a long name was the mail's text.** What a part is was read from its `Content-Disposition` into 256
+bytes, and one that did not fit was no header at all. A name of forty Cyrillic letters does not, percent-encoded as
+RFC 2231 has it. So of a mail in HTML with a text file attached, the file was shown as what was written; and
+brought in whole, the file was not set aside, so a large mail was refused for its size. The same
+of a `Content-Type` past 1024 bytes, whose photo was text. What a part is stands first in either, and is read however
+long the rest. **Tests:** `mail_test`; `mail_fuzz` under the sanitizers. Sabotage: `mail-long-name-is-no-attachment`.

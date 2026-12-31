@@ -6020,6 +6020,13 @@ SABOTAGES = [
 		"a contact's small pack takes a thousand times its size in memory; files_test -- sec 2224",
 	),
 	(
+		"mail-long-name-is-no-attachment",
+		"pim/mail.c",
+		"\treturn header_of(head, len, name, 0, 1, out, cap, out_len);\n",
+		"\treturn header_of(head, len, name, 0, 0, out, cap, out_len);\n",
+		"a file attached under a long name is shown as the mail's text; mail_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",
