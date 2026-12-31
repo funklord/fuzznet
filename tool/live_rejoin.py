@@ -429,6 +429,7 @@ def main(argv):
 				finally:
 					b.stop()
 				expect(a_sock, "a", "set setting estate x/away 1", "ok")
+				expect(a_sock, "a", "set setting estate x/after 1", "ok")
 				reply = ask(a_sock, "add note top away-note")
 				if not reply.startswith("ok"):
 					raise failed("a: add note answered %r" % reply)

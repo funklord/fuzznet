@@ -132,6 +132,8 @@ def main(argv):
 					finally:
 						m.stop()
 				expect(socks["a"], "a", "set setting estate x/away 1", "ok")
+				# ONE MORE, sec 2203: a cut leaves a stream's last record, which W would hold and tell truly.
+				expect(socks["a"], "a", "set setting estate x/after 1", "ok")
 				w = daemon(run, "w1", dirs["w"], socks["w"], fake=fake, extra=w_args)
 				try:
 					w.wait_for(RECONCILE_RE, "reconcile pass")
