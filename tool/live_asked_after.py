@@ -6,7 +6,7 @@ answer, every round for as long as it was off, and each refusal was a warning
 there: half a million in one log (diskcfgd's machines, 2026-12-31).
 
     a  C of A, B and C is switched off: in OFF_S of rounds of 2 s B asks A the
-       way to it AT_MOST times, and A warns of none
+       way to it AT_MOST times, and A warns of none; B warns once that C is off
     b  C is back where it was, and what is set at B is there in SOON_S
 
     live_asked_after.py PATH_TO_FAULTS_FUZZNETD
@@ -109,6 +109,12 @@ def main(argv):
 			print("livecheck: a: %s off for %.0f s, the way to it asked %d time(s), warned of %d" % (key, OFF_S, asked, warned))
 			if not 1 <= asked <= AT_MOST or warned:
 				raise failed("a: the way to one that is off was asked %d time(s), and warned of %d" % (asked, warned))
+
+			# AND THAT IT IS OFF is a warning once, of a dozen rounds that found it so (sec 2255).
+			off = [line for line in started["b"].log().splitlines() if "did not answer; passed over this round" in line]
+			loud = [line for line in off if " W journal " in line]
+			if len(loud) != 1 or len(off) < 4:
+				raise failed("a: that C is off was warned of %d time(s) at B, of the %d it was said" % (len(loud), len(off)))
 
 			# b
 			up("c", "c2")

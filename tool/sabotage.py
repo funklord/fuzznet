@@ -35962,6 +35962,13 @@ SABOTAGES = [
 		"the way to a host that is off is asked of four others every round; live_asked_after -- sec 2254",
 	),
 	(
+		"said-of-a-host-every-round",
+		"node/daemon.c",
+		"\t\t\tif (now - said[i].at_ms < FZND_SAID_AGAIN_MS)\n\t\t\t\treturn FZN_ENTRY_DEBUG;\n",
+		"",
+		"a host that is off is warned of every round; live_asked_after -- sec 2255",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
@@ -46907,8 +46914,8 @@ SABOTAGES = [
 	(
 		"reconcile-bucket-from-its-start",
 		"node/reconcile.c",
-		"\t\t\tif (t->item.err != FZN_RECONCILE_OK) {\n\t\t\t\ttake_through(f);\n",
-		"\t\t\tif (t->item.err != FZN_RECONCILE_OK) {\n",
+		"\t\t\tif (t->item.err != FZN_RECONCILE_OK) {\n\t\t\t\tmany_withheld(t);\n\t\t\t\ttake_through(f);\n",
+		"\t\t\tif (t->item.err != FZN_RECONCILE_OK) {\n\t\t\t\tmany_withheld(t);\n",
 		"a bucket broken off is gone through again from its first id; buckets_test -- sec 2130",
 	),
 	(

@@ -4369,6 +4369,39 @@ static void out_heard(const char *host, const uint8_t *reply, size_t reply_len)
 	(void)snprintf(told_out_by, sizeof(told_out_by), "%s", host ? host : "a peer");
 }
 
+/* WHAT IS SO OF A HOST EVERY ROUND, sec 2255 -- it is off, or older and refuses what it does not
+ * know -- is a warning once an hour, and the times between at debug: one machine's log was 103 MB
+ * of three such lines. By the host and the words; the one said longest ago gives its place up. */
+#define FZND_SAID_AGAIN_MS 3600000u
+static fzn_entry_level_t said_lately(const char *host, const char *what, size_t what_len)
+{
+	static struct {
+		uint64_t of, at_ms;
+	} said[256];
+	const uint64_t now = mono_ms() + 1u;
+	uint64_t of = 14695981039346656037u;
+	size_t i, at = 0;
+
+	for (i = 0; host[i]; i++)
+		of = (of ^ (uint8_t)host[i]) * 1099511628211u;
+	of = (of ^ 0xffu) * 1099511628211u;
+	for (i = 0; i < what_len; i++)
+		of = (of ^ (uint8_t)what[i]) * 1099511628211u;
+	for (i = 0; i < sizeof(said) / sizeof(said[0]); i++) {
+		if (said[i].at_ms && said[i].of == of) {
+			if (now - said[i].at_ms < FZND_SAID_AGAIN_MS)
+				return FZN_ENTRY_DEBUG;
+			at = i;
+			break;
+		}
+		if (said[i].at_ms < said[at].at_ms)
+			at = i;
+	}
+	said[at].of = of;
+	said[at].at_ms = now;
+	return FZN_ENTRY_WARNING;
+}
+
 static void said_refusal(const char *host, const uint8_t *reply, size_t reply_len)
 {
 	const uint8_t *detail = NULL;
@@ -4377,8 +4410,9 @@ static void said_refusal(const char *host, const uint8_t *reply, size_t reply_le
 
 	/* A STATUS, sec 1076: the refusals moved off text say so in binary. */
 	if (status_refused(reply, reply_len)) {
-		say(FZN_ENTRY_WARNING, "node/peer", "%s refused: %s", host ? host : "a peer",
-		    status_said(reply, reply_len, said, sizeof(said)));
+		(void)status_said(reply, reply_len, said, sizeof(said));
+		say(said_lately(host ? host : "a peer", said, strlen(said)), "node/peer", "%s refused: %s", host ? host : "a peer",
+		    said);
 		return;
 	}
 
@@ -4386,8 +4420,8 @@ static void said_refusal(const char *host, const uint8_t *reply, size_t reply_le
 		len--;
 	if (len && reply[0] >= 'a' && reply[0] <= 'z'
 	    && fzn_reply_of(reply, len, &detail, &detail_len) != FZN_REPLY_OK)
-		say(FZN_ENTRY_WARNING, "node/peer", "%s refused: %.*s", host ? host : "a peer",
-		        (int)(len > 200u ? 200u : len), (const char *)reply);
+		say(said_lately(host ? host : "a peer", (const char *)reply, len > 200u ? 200u : len), "node/peer",
+		    "%s refused: %.*s", host ? host : "a peer", (int)(len > 200u ? 200u : len), (const char *)reply);
 }
 
 /* THE NODE BEING SERVED, once the loop is about to serve it: a request
@@ -11738,9 +11772,12 @@ static void journal_settle(struct pull_target *pulls, size_t npulls, uint64_t no
 				round_missed_live = 1;
 			/* PASSED OVER FOR THE REST OF THE ROUND, sec 587 -- or asked
 			 * again, having answered this round or the last, sec 742. */
-			say(FZN_ENTRY_WARNING, "journal", "%s did not answer; %s", host,
-			    silent_peer(&pulls[jt->t]) ? "passed over this round"
-			                               : "asked again, having answered lately");
+			{
+				static const char over[] = "passed over this round", again[] = "asked again, having answered lately";
+				const char *const then = silent_peer(&pulls[jt->t]) ? over : again;
+
+				say(said_lately(host, then, strlen(then)), "journal", "%s did not answer; %s", host, then);
+			}
 			continue;
 		}
 		onward_note(&pulls[jt->t].caller.node, tally->learned);

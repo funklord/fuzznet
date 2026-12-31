@@ -114343,3 +114343,18 @@ In 90 s of rounds of 5 s: 17 asks before, 7 now. *Not changed:* a contact's host
 unanswered (sec 698).
 
 **Tests:** `live_asked_after`. Sabotage: `asked-after-every-round`.
+
+## 2255. What is so of a host every round is a warning once an hour, 2026-12-31 {#said-of-a-host-hourly}
+Status:  settled 2026-12-31
+Decides: said-of-a-host-hourly
+
+After the introductions (sec 2254) two lines were most of the same 103 MB log: that a host "did not answer; passed over this
+round", once a round for each that is off, and that one "refused: unsupported", twice a round of an older host beside a newer.
+Neither is news the second time, and the warnings that are stood among 8000 of them.
+
+- **Said of the same host in the same words within the hour, it is at debug.** The first is a warning as before, and another
+  reason is another line. 256 of them are remembered, the one said longest ago giving way.
+
+*Rejected:* debug from the start. That a host is off or older is the first thing a person looks for in the log.
+
+**Tests:** `live_asked_after` a. Sabotage: `said-of-a-host-every-round`.
