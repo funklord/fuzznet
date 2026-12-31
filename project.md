@@ -113280,3 +113280,19 @@ saying that it holds nothing (sec 803's way), and is given all anew; three times
 rubbish may be the one to seal it again. Nothing new travels.
 
 **Tests:** `groups_test`, a box that does not open. Sabotage: `group-box-unopened-unsaid`, `group-box-unopened-said-for-ever`.
+
+**An act dated years ahead kept all but one host from keying the group until then.** Whose turn it is not waits some minutes from
+the newest act's time (sec 2040), which is its signer's word: a member whose clock is wrong, or who means it, and the one
+whose turn it is gone, left the group with no key. Where that time is still to come, the wait counts from when this host first
+saw the act. In memory: a start begins the wait again.
+
+**Tests:** `groups_test`, an act dated far ahead. Sabotage: `group-act-far-ahead-waited-for`, `group-act-far-ahead-keyed-at-once`.
+
+**Open, and shown: a member taken out can put themselves back.** Of two acts at one place in a group's log the lower hash stands (sec
+626). Someone taken out may sign an act of their own at the place of their removal, as they had standing there, and try
+times until its hash is lower: two tries on average. Every host takes it, the removal goes, and the host that made it makes
+it again at the next place, where the same is done again: six times in a row in a harness, each time a member once more.
+If the host that removed them is gone, the removal
+is undone for good. Sec 2051 stops a device its own person took out, and no member. Not mended here: a removal that beats its
+subject's acts at that place is not enough, as they can fork one place earlier, and hosts that heard in different orders
+would part. It wants a rule for whole tails, which changes what every build makes of the same acts.

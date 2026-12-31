@@ -44693,6 +44693,20 @@ SABOTAGES = [
 		"a member's line from a host whose HOST act is not here yet is marked filed and never comes; make livecheck-faults' live_group_newcomer b -- sec 2039",
 	),
 	(
+		'group-act-far-ahead-waited-for',
+		'node/groups.c',
+		'\treturn g->clock() >= head_made(g, held, newest) +',
+		'\treturn g->clock() >= newest +',
+		'an act dated years ahead keeps every host but the one whose turn it is from keying the group until then; groups_test -- sec 2221',
+	),
+	(
+		'group-act-far-ahead-keyed-at-once',
+		'node/groups.c',
+		'\tif (i < n)\n\t\treturn seen[i].seen;\n',
+		'\tif (i < n)\n\t\treturn now;\n',
+		'an act dated years ahead restarts the wait at each look, so nobody else ever keys; groups_test -- sec 2221',
+	),
+	(
 		'group-box-unopened-unsaid',
 		'node/groups.c',
 		'\tif (holds_given(g, held, me))\n\t\treturn 0;\n',

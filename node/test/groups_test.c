@@ -1290,6 +1290,29 @@ static void test_a_box_that_does_not_open(void)
 	CHECK(named == 3u, "a device given nothing but rubbish says so other than three times an epoch");
 }
 
+/* AN ACT OF A TIME NOT COME, sec 2221, its signer's clock wrong: the others wait their turn from when
+ * it is first seen here, and not until then. */
+static void test_an_act_dated_far_ahead(void)
+{
+	struct user *a = &users[0], *b = &users[1];
+	uint8_t id[FZN_GROUP_ID_LEN];
+
+	test_now = 9000u;
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	sync(a, b, id);
+	/* B NAMES ITSELF by a clock thirty years ahead, and A, whose turn it is, is gone. */
+	test_now = 1000000000u;
+	CHECK(fzn_node_groups_act(&b->groups, FZN_GROUP_ACT_HOST, id, b->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK,
+	      "fixture: B's act far ahead");
+	test_now = 9100u;
+	CHECK(tend(b, id) == 0u, "one whose turn it is not keyed at once");
+	test_now = 9100u + 600u;
+	CHECK(tend(b, id) >= 1u && holds(b, id, epoch_of(b, id)), "an act dated far ahead keeps the others from ever keying");
+}
+
 /* THE LAST ADMIN'S LEAVE, sec 688: refused with the two ways out, and let
  * through once another member is an admin. */
 static void test_the_last_admin_is_told_the_ways_out(void)
@@ -2820,6 +2843,7 @@ int main(void)
 	test_a_host_taken_out_by_its_person();
 	test_a_device_nothing_can_be_sealed_to();
 	test_a_box_that_does_not_open();
+	test_an_act_dated_far_ahead();
 	test_a_device_listed_for_another_names_itself();
 	test_a_device_taken_out_as_anothers();
 	test_whose_a_device_is_in_every_order();

@@ -1044,6 +1044,47 @@ uint64_t fzn_node_groups_duty_wait(const fzn_node_groups_t *g, const fzn_group_t
 	return DUTY_WAIT_S + fzn_responsible_wait(place * (held->n_members ? held->n_members : 1u) + whose, held->n_hosts, DUTY_STAGGER_S);
 }
 
+/* WHEN THE ACT AT THE HEAD OF `held`'s LOG, dated `at`, counts as made: then, or when it was first
+ * seen here where that is still to come, sec 2221 -- its signer's clock is wrong, and waiting for
+ * the date kept a group from being keyed by anybody but the one whose turn it was. In memory:
+ * a start begins the wait again, which only such an act's costs. */
+static uint64_t head_made(const fzn_node_groups_t *g, const fzn_group_t *held, uint64_t at)
+{
+	static struct ahead {
+		uint8_t head[32];
+		uint64_t seen;
+	} *seen;
+	static size_t n, room, next;
+	const uint64_t now = g->clock();
+	size_t i;
+
+	if (at <= now)
+		return at;
+	for (i = 0; i < n && memcmp(seen[i].head, held->head, sizeof(seen[i].head)) != 0; i++)
+		;
+	if (i < n)
+		return seen[i].seen;
+	/* ROOM FOR MORE THAN ARE LIKELY, the oldest giving way past it or without memory. */
+	if (n == room) {
+		struct ahead *const more = room < 4096u ? realloc(seen, (room + 64u) * sizeof(*seen)) : NULL;
+
+		if (more) {
+			seen = more;
+			room += 64u;
+		} else if (!n) {
+			return now;
+		}
+	}
+	i = n < room ? n++ : next++ % n;
+	memcpy(seen[i].head, held->head, sizeof(seen[i].head));
+	seen[i].seen = now;
+	say_log(g, FZN_ENTRY_WARNING,
+	        "group %02x%02x%02x%02x: its newest act is dated %llu s ahead of this host's clock: whoever is to key the "
+	        "group next waits from now, not from then",
+	        held->id[0], held->id[1], held->id[2], held->id[3], (unsigned long long)(at - now));
+	return now;
+}
+
 /* WHETHER THIS HOST KEYS NOW, by the rule above. */
 static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t *self)
 {
@@ -1072,7 +1113,7 @@ static int keys_now(const fzn_node_groups_t *g, const fzn_group_t *held, const u
 	 * before it, which keys at once (sec 2076's test). */
 	if ((memcmp(keyer, self, FZN_PUBKEY_LEN) == 0 && !FZN_TUNE("GROUP_KEYER_WAITS", 0u, 1u)) || !g->clock)
 		return 1;
-	return g->clock() >= newest + fzn_node_groups_duty_wait(g, held, self);
+	return g->clock() >= head_made(g, held, newest) + fzn_node_groups_duty_wait(g, held, self);
 }
 
 fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
