@@ -19120,11 +19120,17 @@ static int kept_at(void *ctx, size_t i, fzn_contact_device_t *out)
 	return 1;
 }
 
+static int ours(const uint8_t key[FZN_PUBKEY_LEN]);
+
 /* WHETHER `root` IS A CONTACT STANDING HERE and, `held` given, that entry still one of theirs, sec
- * 2221: judged as it would be were it offered now. */
+ * 2221: judged as it would be were it offered now. Without `held`, the device's own key is asked
+ * about, and ONE OF THIS ESTATE'S is nobody else's either: a contact who named this user's own
+ * tablet as theirs had it among their devices, and what was for them sent to it. */
 static int device_theirs(void *ctx, const uint8_t root[FZN_PUBKEY_LEN], const fzn_contact_device_t *held)
 {
 	(void)ctx;
+	if (!held && ours(root))
+		return 1;
 	return fzn_node_admin_contact_stands(running_admin, root)
 	       && (!held
 	           || (fzn_contact_estate_device_verify(estate_of(root), held, contact_id->sign, node_apply.capability,
@@ -19159,7 +19165,7 @@ static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_de
 	if (err == FZN_CONTACT_DEVICE_ERR_ANOTHERS)
 		say(FZN_ENTRY_WARNING, "contact/devices",
 		    "the device %.16s was named as %.2x%.2x%.2x%.2x's, and is %s here: not taken, as it has not said so itself", hex,
-		    owner[0], owner[1], owner[2], owner[3], moved ? "another contact's" : "a contact in its own right");
+		    owner[0], owner[1], owner[2], owner[3], ours(fzn_contact_device_key(d)) ? "this user's own" : moved ? "another contact's" : "a contact in its own right");
 	else if (moved && err == FZN_CONTACT_DEVICE_OK)
 		say(FZN_ENTRY_NOTE, "contact/devices",
 		    "the device %.16s, kept as %.2x%.2x%.2x%.2x's, is %.2x%.2x%.2x%.2x's from here on: %s", hex, was.owner[0],

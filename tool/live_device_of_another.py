@@ -2,8 +2,8 @@
 """A device named by a contact who does not own it: `make livecheck-faults`,
 sec 2221.
 
-Four stores over loopback on the faults build, A (al), M (mel), V (vic) and W (wes),
-each its own person's. M, started with FZN_TUNE_OFFER_ANOTHERS=1, offers
+Five stores over loopback on the faults build, A (al), M (mel), V (vic) and W (wes),
+each its own person's, and T, A's tablet. M, started with FZN_TUNE_OFFER_ANOTHERS=1, offers
 every device its contacts have as its own, under a chain it signs itself,
 which anybody can.
 
@@ -21,6 +21,8 @@ which anybody can.
        its own at A by what it offers over its session alone
     b  M starts again, offering V's device as before. A must refuse it by
        name, and V's device stay V's, and a line V then writes come as V's
+    c  T joins A's estate, and M, told of it as any contact is, offers it as
+       its own. A must refuse that by name, and list T as none of M's
 
 BOUNDED FROM INSIDE as live_group_newcomer.py is: one deadline, each daemon
 in its own process group, and every daemon checked gone.
@@ -77,8 +79,8 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = free_slot(56100, 4, 60, 4)
-	name = {"a": "al", "m": "mel", "v": "vic", "w": "wes"}
+	base = free_slot(56100, 5, 48, 5)
+	name = {"a": "al", "m": "mel", "v": "vic", "w": "wes", "t": "al"}
 	port = {k: str(base + i) for i, k in enumerate(name)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -126,13 +128,15 @@ def main(argv):
 			keys = {}
 			for who in port:
 				os.mkdir(dirs[who])
+				if who == "t":
+					continue
 				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				keys[who] = command(run, ["--fuzznet-dir=" + dirs[who], "--prekey"], None)[PREKEY_HOST]
 			a = up("a")
 			up("v", LATE)
 			up("w")
 			m = up("m", OFFER)
-			for who in port:
+			for who in started:
 				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who], "ok")
 
 			# a: M OFFERS V'S DEVICE before A knows V.
@@ -187,6 +191,21 @@ def main(argv):
 			if filed("mel", "still_vic"):
 				raise failed("b: V's line is filed as M's too")
 			print("livecheck: b: M's offer of V's device was refused, and V's words stayed V's")
+
+			# c: AND A'S OWN TABLET.
+			up("t", {"FZN_MACHINE_ID": "another-t"})
+			code = ask(socks["a"], "add invite delegable").split()[1]
+			until("c: T never joined A", lambda: ask(socks["t"], "add join " + code).startswith("ok"), 20.0)
+			until("c: T is not of A's estate", lambda: ask(socks["t"], "get identity").split()[2]
+			      == ask(socks["a"], "get identity").split()[2])
+			tablet = ask(socks["t"], "get identity").split()[1]
+			expect(socks["t"], "t", "set setting host net/address 127.0.0.1 " + port["t"], "ok")
+			until(lambda: "c: A never refused its own tablet as M's: M's %r; A's log%s" % (devices("m"), tail(a)),
+			      lambda: re.search(r"the device %s was named as .*'s, and is this user's own here: not taken"
+			                        % tablet[:16], a.log()) or tablet in devices("m"))
+			if tablet in devices("m"):
+				raise failed("c: A's own tablet is listed as M's: %r" % devices("m"))
+			print("livecheck: c: M's offer of A's own tablet was refused")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

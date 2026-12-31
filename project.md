@@ -113187,7 +113187,8 @@ denied, its lines were passed over, and M could take it out for good.
 
 - **Whose a device is, is the device's own word.** One held for a contact who stands is another's only when the device says so
   itself, which its key shows: its offer of itself over its own session, its answer when it is asked, or its signed request to
-  be a contact. So is a contact's own first key. Said by anybody else it is refused and logged. One whose earlier person
+  be a contact. So is a contact's own first key, and so are this user's own hosts: a contact who named their tablet
+  had it among their own devices, and what was for them was sent to it. Said by anybody else it is refused and logged. One whose earlier person
   stands here no more, or has revoked it, or whose chain no longer holds, is taken from anybody, as before.
 - **A person who gives the same device another account moves it by that**: after a re-key, a hand-over or a restore its next offer
   says whose it is, to each of a friend's hosts from itself, and an older record, as a restored one has, is no bar. What a
@@ -113210,7 +113211,7 @@ device keeping it (then a false claim, made first, stands for ever).
 **Tests:** `contact_devices_test` "A DEVICE NAMED BY ANOTHER"; `groups_test`, a device listed for another, taken out as another's,
 and whose it is in every order; `live_device_of_another` (`make livecheck-faults`), with a knob of the faults build by which M
 offers its contacts' devices, `FZN_TUNE_OFFER_ANOTHERS`, and one by which V's names itself in a group late,
-`FZN_TUNE_GROUP_NAME_LATE`. Sabotage: `contact-device-anothers-taken`,
+`FZN_TUNE_GROUP_NAME_LATE`. Sabotage: `contact-device-anothers-taken`, `contact-device-own-member-taken`,
 `contact-device-own-word-unheard`, `contact-first-key-anothers`, `contact-device-given-up-kept`, `contact-device-moved-too-old`,
 `group-host-rehome-denied`, `group-host-rehome-keeps-epochs`,
 `group-host-out-anothers-bars`, `group-host-out-undoes-anothers`, `group-tend-listed-elsewhere`,

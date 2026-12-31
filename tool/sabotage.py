@@ -45224,6 +45224,13 @@ SABOTAGES = [
 		'the list of conversations dates one a year ahead; node/test/messages_test -- sec 2221',
 	),
 	(
+		"contact-device-own-member-taken",
+		"node/daemon.c",
+		"	if (!held && ours(root))\n",
+		"	if (!held && 0 && ours(root))\n",
+		"a contact who names this user's own tablet as theirs has it among their devices; live_device_of_another c -- sec 2221",
+	),
+	(
 		'contact-device-anothers-taken',
 		'node/contact_devices.c',
 		'\tif (!by_itself && theirs(ctx, held.owner, &held))\n',
