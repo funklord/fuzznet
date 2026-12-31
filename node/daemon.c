@@ -20008,6 +20008,36 @@ static int take_offered(void *ctx, const fzn_contact_device_t *d)
 
 static void hex_of(const uint8_t *b, size_t n, char *out);
 
+/* WHOM A REQUEST WAS SENT TO since this program started: sent again after a start, while it
+ * lasts. */
+static uint8_t (*asked_sent)[FZN_PUBKEY_LEN];
+static size_t n_asked_sent, asked_sent_cap;
+
+static int asked_was_sent(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_asked_sent && memcmp(asked_sent[i], root, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	return i < n_asked_sent;
+}
+
+static void asked_sent_note(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	if (asked_was_sent(root))
+		return;
+	if (n_asked_sent == asked_sent_cap) {
+		const size_t cap = asked_sent_cap ? asked_sent_cap * 2u : 8u;
+		uint8_t(*more)[FZN_PUBKEY_LEN] = realloc(asked_sent, cap * sizeof(*more));
+
+		if (!more)
+			return;
+		asked_sent = more;
+		asked_sent_cap = cap;
+	}
+	memcpy(asked_sent[n_asked_sent++], root, FZN_PUBKEY_LEN);
+}
+
 /* A REQUEST THIS USER SENT IS ANSWERED, and the windows told the first time, sec 2208:
  * nothing was, so whoever asked read "waiting for them to answer" until something else
  * had their lists read again. */
@@ -20019,6 +20049,13 @@ static void asked_answered(const uint8_t root[FZN_PUBKEY_LEN])
 	if (fzn_contact_asked_get(node_apply.store, root, &a) != FZN_CONTACT_REQUEST_OK || a.answered)
 		return;
 	hex_of(root, FZN_PUBKEY_LEN, hex);
+	/* NOT BEFORE IT WAS SENT, sec 2246: they may hold this host for a device of somebody else's
+	 * who named it so, and tell it theirs for that. Taken for the answer the request never went,
+	 * and nobody there was asked. */
+	if (!asked_was_sent(root) && a.request.expires_at >= wall_clock()) {
+		say(FZN_ENTRY_DEBUG, "contact/request", "%.16s speaks to this host before this user's request went: not the answer to it", hex);
+		return;
+	}
 	if (fzn_contact_asked_answered(node_apply.store, root) != FZN_CONTACT_REQUEST_OK) {
 		say(FZN_ENTRY_WARNING, "contact/request", "that %.16s answered this user's request could not be kept", hex);
 		return;
@@ -21630,8 +21667,8 @@ static void contact_targets_anew(void)
 		}
 }
 
-/* A REQUEST THIS USER SENT, its card's host not yet known to be the asked's: taken on its
- * word again, as after a restart, while the request lasts. */
+/* A REQUEST THIS USER SENT, its card's host not yet known to be the asked's, or named by another
+ * contact as their own (sec 2246): taken on its word again, as after a restart, while the request lasts. */
 static int worded_from_asked(void *ctx, const fzn_contact_asked_t *asked)
 {
 	fzn_contact_device_t held;
@@ -21639,8 +21676,9 @@ static int worded_from_asked(void *ctx, const fzn_contact_asked_t *asked)
 
 	if (asked->request.expires_at > now
 	    && fzn_node_admin_contact_stands(running_admin, asked->card.host.owner)
-	    && fzn_contact_device_get(node_apply.store, fzn_contact_device_key(&asked->card.host), &held)
-	               != FZN_CONTACT_DEVICE_OK)
+	    && (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(&asked->card.host), &held)
+	                != FZN_CONTACT_DEVICE_OK
+	        || memcmp(held.owner, asked->card.host.owner, FZN_PUBKEY_LEN) != 0))
 		(void)worded_take(&asked->card.host, asked->request.expires_at);
 	return 1;
 }
@@ -21854,7 +21892,9 @@ static void load_heard_targets(void)
 		if (!fzn_node_admin_contact_stands(running_admin, d->owner))
 			continue;
 		hex_of(fzn_contact_device_key(d), FZN_PUBKEY_LEN, hex);
-		if (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
+		/* BY WHOEVER TOOK IT OUT, and not because another contact names it as theirs. */
+		if (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK
+		    && memcmp(held.owner, d->owner, FZN_PUBKEY_LEN) == 0) {
 			(void)fzn_contact_heard_remove(node_apply.store, fzn_contact_device_key(d));
 			/* ITS LINES TOLD AFRESH should it be taken out again, sec 2043. */
 			(void)fzn_contact_lines_told_forget(node_apply.store, contact_hash_ops, fzn_contact_device_key(d));
@@ -21947,8 +21987,11 @@ static void load_worded_targets(uint64_t now)
 		const fzn_contact_device_t *d = &worded[i].d;
 		fzn_contact_device_t held;
 
+		/* KEPT AS THEIRS, not as another's who named it first: that one's word stands till the
+		 * host says whose it is, and it says so where it is asked, sec 2246. */
 		if (worded[i].until <= now || !fzn_node_admin_contact_stands(running_admin, d->owner)
-		    || fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
+		    || (fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK
+		        && memcmp(held.owner, d->owner, FZN_PUBKEY_LEN) == 0)) {
 			say(FZN_ENTRY_DEBUG, "contact/devices", "a host taken on its card's word is %s",
 			    worded[i].until <= now ? "past its request's life, and let go"
 			                           : "kept, or of no contact now, and asked no more as one");
@@ -22996,8 +23039,10 @@ static int send_one_asked(void *ctx, const fzn_contact_asked_t *asked)
 		fzn_udp_addr_t to;
 
 		if (port && fzn_udp_resolve(contact_family, host, port, &to) == FZN_UDP_OK
-		    && send_box(*sa->fd, &to, c->host.record + FZN_PREKEY_OFF_PREKEY, box, box_len))
+		    && send_box(*sa->fd, &to, c->host.record + FZN_PREKEY_OFF_PREKEY, box, box_len)) {
 			sa->sent++;
+			asked_sent_note(c->host.owner);
+		}
 	}
 	return 1;
 }

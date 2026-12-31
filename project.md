@@ -114110,3 +114110,26 @@ when.
 
 **Tests:** `fresh_test`, `pair_test` (asks); `live_fresh`: made, renewed, a host killed, one back with its clock wrong, one from
 before. Sabotage: `fresh-*`, `asks-*`.
+
+## 2246. Whose a device is, said by it, and an ask that went, 2026-12-31 {#asked-once-sent}
+Status:  settled 2026-12-31
+Decides: asked-once-sent
+
+`live_device_of_another`, where M names other people's devices as its own (sec 2221), failed in about one run of six, by two
+faults:
+
+- **A device a contact's card names, kept here as another contact's, was never asked whose it is.** A round let go of a host
+  "taken on its card's word" (sec 1995) once a record of its device was kept, whoever's. It stays now until the record is
+  that contact's own.
+- **The same mistake in two more places**, found by looking for its shape: a request sent before this host started again was
+  asked of its card's host only where no record of that was kept, and a contact's device taken out of their estate was taken
+  for back once anybody else named it. Both ask whose the record is now.
+- **A request to be contacts was taken for answered before it had been sent.** The asked person's host, holding this one for
+  M's device, told it of itself, which reads as an approval. The request never went and nobody there saw it, while the
+  asker read "they are contacts". What comes before the request was sent answers nothing now.
+
+*Left:* a request whose only datagram is lost while the other tells of itself in the same second is still taken for answered.
+That takes a third person who named one of the two devices as theirs.
+
+**Tests:** `live_device_of_another`, fourteen of fourteen at once, where 5 of 12 failed with the first mended alone.
+Sabotage: `worded-dropped-as-anothers`, `asked-answered-unsent`.

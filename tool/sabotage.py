@@ -35738,6 +35738,20 @@ SABOTAGES = [
 		"a call waits for its keys through a wait of the loop's own, and ends unsent: caught by pair_test -- sec 2245",
 	),
 	(
+		"worded-dropped-as-anothers",
+		"node/daemon.c",
+		"\n\t\t        && memcmp(held.owner, d->owner, FZN_PUBKEY_LEN) == 0)) {\n",
+		")) {\n",
+		"a contact's host another named first is never asked whose it is: live_device_of_another, in about one run of six -- sec 2246",
+	),
+	(
+		"asked-answered-unsent",
+		"node/daemon.c",
+		"\tif (!asked_was_sent(root) && a.request.expires_at >= wall_clock()) {\n",
+		"\tif (0) {\n",
+		"a request to be contacts is taken for answered before it went: live_device_of_another, in about five runs of twelve -- sec 2246",
+	),
+	(
 		"away-never-noted",
 		"node/daemon.c",
 		"\t\tif (!silent_peer(&pulls[i])) {\n\t\t\tif (a",
