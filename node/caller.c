@@ -452,6 +452,7 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 	for (;;) {
 		uint8_t in[FZN_UDP_DATAGRAM_MAX];
 		size_t in_len = 0;
+		fzn_udp_addr_t from;
 		fzn_opened_t opened;
 		fzn_partial_t *done = NULL;
 		fzn_reasm_err_t rerr;
@@ -465,7 +466,8 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 				return FZN_CALLER_ERR_TIMEOUT;
 			wait_at_most(caller->fd, until - now);
 		}
-		if (fzn_udp_recv(caller->fd, in, sizeof(in), &in_len, NULL) !=
+		memset(&from, 0, sizeof(from));
+		if (fzn_udp_recv(caller->fd, in, sizeof(in), &in_len, &from) !=
 		    FZN_UDP_OK)
 			return FZN_CALLER_ERR_TIMEOUT;
 		caller->heard++;
@@ -522,6 +524,7 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 		 * taken by one waiting for any of its own (sec 494). */
 		memcpy(caller->answerer, opened.sender, FZN_SENDER_LEN);
 		caller->answerer_known = 1;
+		caller->answered_from = from;
 		if (!any && opened.msg != *msg) {
 			caller->elsewhere++;
 			continue;

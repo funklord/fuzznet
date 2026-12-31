@@ -113967,3 +113967,32 @@ test on a loaded machine; a phone waking on a poor network does the same.
   refused, and `make arrangements` builds it. It had not compiled since the library came.
 
 **Tests:** `live_ring_ways` e. Sabotage: `ring-heard-again-refused`.
+
+## 2240. A machine at a new address is found by one that only asks, 2026-12-31 {#found-on-the-network}
+Status:  settled 2026-12-31
+Decides: found-on-the-network
+
+diskcfgd's desk joined the estate by its NAS and serves no port. The router gave the NAS another address, and the desk asked
+at the old one for good. A host that moved says hello from where it is, and so is met again (secs 1907, 1914, 2218), but nobody
+can say hello to a host with no port: a desk of diskcfgd's or netcfgd's as they are installed, and any program that only
+looks.
+
+- **Such a host looks for the one that stopped answering on its own network**: an ask like any other, sealed, sent to the
+  network's broadcast address and the port that host was at. It alone opens it, and its answer comes from where it is. That is
+  the way it was last heard, so the desk pulls there at once, and what it pulls has the new `net/address`. Found in the
+  first round that goes unanswered, so within a minute or so.
+- **After a round that got no answer, then after 1, 2, 4, 8 and each 16 minutes**, and from the start again when this host is on
+  another network. Nothing with `net/discovery` off. A round waits for a look that is out, 3 s at most.
+- **A network with no router has no way to 255.255.255.255**, and the probe there, this one and that of a serving host, went
+  nowhere. Each interface's own broadcast address is used then, reckoned from its mask.
+- **A change that missed the only other host was asked round for every ten seconds for as long as that host was off**, and since
+  each such round puts off the timed one, none came. It is asked for a round's length now, as sec 1149 meant it to be.
+
+*Rejected:* a port for every member. A desk that opens none is a choice its program made, and a firewall may hold it to that.
+The address written into the member's own list by who admitted it: it is the old one that is there.
+
+**Tests:** `live_root_moved`, in network namespaces; `udp_test`. Sabotage: `moved-root-*`, `lan-probe-needs-a-router`,
+`missed-change-asked-for-good`.
+
+**Left:** a contact's host that moved, asked by one that serves no port, is learnt of from the person's other devices or not
+at all. Away from home nothing on the network can answer.

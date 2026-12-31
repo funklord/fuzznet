@@ -272,6 +272,9 @@ int main(void)
 			fzn_udp_close(fd);
 		ok(fzn_udp_way_out(again) == way && !strcmp(out, again), "it moved between one look and the next");
 		ok(fzn_udp_way_out(NULL) == FZN_UDP_ERR_ADDR, "nowhere to say it");
+		ok(fzn_udp_way_to("127.0.0.1", out) == FZN_UDP_OK && !strcmp(out, "127.0.0.1"), "no way to this very machine");
+		ok(fzn_udp_way_to("nowhere at all", out) == FZN_UDP_ERR_ADDR, "a way to no address");
+		ok(fzn_udp_way_to(NULL, out) == FZN_UDP_ERR_ADDR, "a way to nothing");
 	}
 
 	/* Oversize send: one byte past the maximum is refused, not

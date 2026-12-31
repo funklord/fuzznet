@@ -7228,6 +7228,10 @@ static int round_by_change;
 static int round_missed_live;
 static int round_missed_any;
 static int change_undelivered;
+/* SINCE WHEN, sec 2240, monotonic, 0 for no change that missed anybody. Asked again for as long as
+ * a timed round takes to come, which each of these puts off by another: a laptop with the only
+ * other host off asked every ten seconds for good, and never had its timed round. */
+static uint64_t change_missed_ms;
 
 static void hex_of(const uint8_t *b, size_t n, char *out);
 
@@ -17181,6 +17185,7 @@ static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *as
  * said, one heard, one introduced and `net/address`. */
 static fzn_last_ways_t last_ways;
 static int contact_family;
+static void way_found(const uint8_t key[FZN_PUBKEY_LEN]);
 
 static fzn_last_way_t *last_way_of(const uint8_t host[FZN_PUBKEY_LEN])
 {
@@ -21191,6 +21196,169 @@ static void way_probe_tick(struct pull_target *pulls, size_t npulls, int between
 		if (fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)
 			return;
 	}
+}
+
+/* WHERE A PROBE FOR THE LAN GOES, sec 2240, into `out` as `port` there: `address`, and where that is
+ * everybody's and no way leads to it -- a network with no router has none -- the broadcast address
+ * of each interface. How many. */
+#define LAN_ADDRESSES_MAX 8u
+static size_t lan_addresses(const char *address, uint16_t port, fzn_udp_addr_t out[LAN_ADDRESSES_MAX])
+{
+	char near[FZN_UDP_HOST_MAX];
+	size_t n = 0;
+
+	if (fzn_udp_resolve(contact_family, address, port, &out[0]) != FZN_UDP_OK)
+		return 0;
+	if (strcmp(address, "255.255.255.255") != 0)
+		return 1;
+	if (fzn_udp_way_to(address, near) == FZN_UDP_OK)
+		return 1;
+#ifndef _WIN32
+	{
+		struct ifaddrs *all = NULL, *a;
+		char text[INET_ADDRSTRLEN];
+
+		if (getifaddrs(&all) != 0)
+			return 1;
+		for (a = all; a && n < LAN_ADDRESSES_MAX; a = a->ifa_next) {
+			struct in_addr all_of;
+
+			if (!a->ifa_addr || !a->ifa_netmask || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP)
+			    || !(a->ifa_flags & IFF_BROADCAST))
+				continue;
+			/* FROM ITS MASK: `ip addr add` with no `brd` leaves the interface's own unset. */
+			all_of.s_addr = ((const struct sockaddr_in *)(const void *)a->ifa_addr)->sin_addr.s_addr
+			                | ~((const struct sockaddr_in *)(const void *)a->ifa_netmask)->sin_addr.s_addr;
+			if (inet_ntop(AF_INET, &all_of, text, sizeof(text)) && fzn_udp_resolve(contact_family, text, port, &out[n]) == FZN_UDP_OK)
+				n++;
+		}
+		freeifaddrs(all);
+	}
+#endif
+	return n ? n : 1u;
+}
+
+/* A HOST THAT STOPPED ANSWERING, LOOKED FOR ON THIS NETWORK, sec 2240, by one that serves no port:
+ * a machine that moved says hello from where it is now, and nobody can say one to a host with no
+ * port. A desk that joined a home's NAS asked it at its old address for good once the router gave it
+ * another. The ask is a sealed one, the time, sent to the network's broadcast address and the
+ * port the host was at: it alone opens it, and its answer comes from where it is.
+ *
+ * After a round that it did not answer, then at twice the time each, up to `LOOK_MOST_MS`, and
+ * from the start again as this host moves. Nothing where `net/discovery` is off, as with the
+ * probe of one that does serve (`lan_probe`). */
+#define LOOK_FIRST_MS 60000u
+#define LOOK_MOST_MS (16u * 60000u)
+static struct looked_for {
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t next_ms, gap_ms;
+} *looked_for;
+static size_t n_looked_for, looked_for_cap;
+/* ONE OUT AT A TIME, by the target's own caller. */
+static fzn_caller_t *look_out;
+static uint8_t look_key[FZN_PUBKEY_LEN];
+
+static void look_answered(void *ctx, const uint8_t *reply, size_t reply_len)
+{
+	fzn_caller_t *const c = look_out;
+	fzn_last_way_t *last;
+	char at[FZN_UDP_HOST_MAX];
+	uint16_t port = 0;
+
+	(void)ctx;
+	(void)reply_len;
+	look_out = NULL;
+	if (!c || !reply || !c->answered_from.len || fzn_udp_addr_text(&c->answered_from, at, &port) != FZN_UDP_OK)
+		return;
+	say(FZN_ENTRY_NOTE, "net/lan", "%02x%02x%02x%02x, which did not answer where it was, is found on this network at %s port %u: "
+	    "asked there from now", look_key[0], look_key[1], look_key[2], look_key[3], at, (unsigned)port);
+	/* TAKEN AT ONCE: what is written seldom is a host heard at two ways, not one found again. */
+	if ((last = last_way_of(look_key)) != NULL)
+		last->heard_ms = last->written_ms = 0;
+	last_way_note(look_key, &c->answered_from, 0);
+	way_found(look_key);
+}
+
+static void look_tick(struct pull_target *pulls, size_t npulls, int between)
+{
+	const uint64_t ms = mono_ms(), now = wall_clock();
+	uint8_t value[FZN_SETTING_VALUE_MAX], nonce[FZN_NODE_TIME_NONCE_LEN], ask[FZN_NODE_TIME_ASK_LEN];
+	uint8_t frame[FZN_UDP_DATAGRAM_MAX];
+	char to[FZN_UDP_HOST_MAX] = "255.255.255.255";
+	fzn_udp_addr_t at[LAN_ADDRESSES_MAX];
+	fzn_setting_rank_t rank;
+	size_t i, k, n_at, frame_len = 0, len = 0;
+
+	if (!between || look_out || !contact_id || (serving_state && serving_state->udp_fd >= 0)
+	    || fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u)
+		return;
+	for (i = 0; i < npulls; i++) {
+		struct pull_target *const pt = &pulls[i];
+		const fzn_random_ops_t *const rng = pt->caller.rng;
+		struct looked_for *l;
+		uint32_t msg = 0;
+		int sent = 0;
+
+		for (k = 0; k < n_looked_for && memcmp(looked_for[k].key, pt->pairing.node, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (pt->gone || pt->resting || !pt->port || pt->fd < 0 || pt->caller.fd < 0 || !rng || !rng->fill
+		    || !silent_peer(pt) || answered_this_round(pt)) {
+			/* ANSWERING AGAIN: the next silence looked into at once. */
+			if (k < n_looked_for && answered_this_round(pt))
+				looked_for[k] = looked_for[--n_looked_for];
+			continue;
+		}
+		if (k == n_looked_for) {
+			if (!heap_room((void **)&looked_for, &looked_for_cap, n_looked_for + 1u, sizeof(*looked_for)))
+				return;
+			memset(&looked_for[k], 0, sizeof(looked_for[k]));
+			memcpy(looked_for[k].key, pt->pairing.node, FZN_PUBKEY_LEN);
+			looked_for[k].gap_ms = LOOK_FIRST_MS;
+			n_looked_for++;
+		}
+		l = &looked_for[k];
+		if (ms < l->next_ms)
+			continue;
+		l->next_ms = ms + l->gap_ms;
+		l->gap_ms = l->gap_ms < LOOK_MOST_MS / 2u ? l->gap_ms * 2u : LOOK_MOST_MS;
+		if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)"net/discovery", 13u,
+		                          value, &len, &rank)
+		    && len > 0u && len < sizeof(to)) {
+			memcpy(to, value, len);
+			to[len] = '\0';
+		}
+		if (strcmp(to, "off") == 0 || !(n_at = lan_addresses(to, (uint16_t)pt->port, at))
+		    || !rng->fill(rng->ctx, nonce, sizeof(nonce)) || !(len = fzn_node_time_ask(nonce, ask, sizeof(ask)))
+		    || fzn_caller_seal(&pt->caller, ask, len, now + 60u, &msg, frame, sizeof(frame), &frame_len) != FZN_CALLER_OK)
+			continue;
+		(void)fzn_udp_broadcast(pt->caller.fd);
+		for (k = 0; k < n_at; k++)
+			sent |= fzn_udp_send(pt->caller.fd, &at[k], frame, frame_len) == FZN_UDP_OK;
+		memcpy(look_key, pt->pairing.node, sizeof(look_key));
+		if (sent && fzn_node_asks_await(&round_asks, &pt->caller, msg, 3000u, look_answered, NULL))
+			look_out = &pt->caller;
+		say(FZN_ENTRY_DEBUG, "net/lan", "%02x%02x%02x%02x does not answer at %s port %ld and this host serves no port to be told "
+		    "at: looked for on this network, at %s: %s, and again in %llu s unless it answers", look_key[0], look_key[1],
+		    look_key[2], look_key[3], pt->host, pt->port, to, look_out ? "asked" : "it would not send",
+		    (unsigned long long)((l->next_ms - ms) / 1000u));
+		return;
+	}
+}
+
+/* BEFORE THE TARGETS ARE BUILT ANEW: the one out given up, its caller going with them. */
+static void look_end(void)
+{
+	fzn_caller_t *const c = look_out;
+
+	look_out = NULL;
+	if (c)
+		(void)fzn_node_asks_cancel(&round_asks, c);
+}
+
+/* THIS HOST ON ANOTHER NETWORK: whoever is silent may be on it. */
+static void look_again(void)
+{
+	n_looked_for = 0;
 }
 
 static void contact_targets_anew(void);
@@ -67929,6 +68097,7 @@ static int own_way_tend(void)
 			hello_due = 1;
 			members_hello_due = 1;
 			news_round_due = 1;
+			look_again();
 			relayed_forgotten();
 			/* AND THE LAN PROBED, sec 1914: where every host moved at once -- a home's
 			 * router renumbering it, netcfgd's change on three -- each hello goes where
@@ -68415,11 +68584,11 @@ static size_t lan_probe(const char **why, char *out, size_t out_cap)
 	fzn_put_be64(probe + FZN_NODE_PROBE_OFF_CLOCK, wall_ms());
 	(void)fzn_udp_broadcast(st->udp_fd);
 	for (i = 0; i < nports; i++) {
-		fzn_udp_addr_t to;
+		fzn_udp_addr_t to[LAN_ADDRESSES_MAX];
+		const size_t n_to = lan_addresses(address, ports[i], to);
 
-		if (fzn_udp_resolve(contact_family, address, ports[i], &to) == FZN_UDP_OK
-		    && fzn_udp_send(st->udp_fd, &to, probe, sizeof(probe)) == FZN_UDP_OK)
-			sent++;
+		for (k = 0; k < n_to; k++)
+			sent += fzn_udp_send(st->udp_fd, &to[k], probe, sizeof(probe)) == FZN_UDP_OK;
 	}
 	say(FZN_ENTRY_INFO, "net/lan", "%zu LAN probe(s) sent to %s", sent, address);
 	if (!sent)
@@ -74477,6 +74646,18 @@ static void way_turned(const uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES])
 	}
 }
 
+/* `key` JUST FOUND at the way it is now last heard at, sec 2240: asked there, and not in turn with
+ * where it was -- the way before that may have been the last heard one as well. */
+static void way_found(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls && i < FZND_ROUND_TARGETS_MAX; i++)
+		if (memcmp(loop_pulls[i].pairing.node, key, FZN_PUBKEY_LEN) == 0)
+			base_ways[i].by_last = 0;
+	way_turned(key);
+}
+
 /* THIS HOST'S OWN PORT, looked at every two seconds: taken up, changed and given up as its
  * setting says. */
 static void tcp_tend(void)
@@ -77910,7 +78091,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (group_seal_due && !round_step)
 				group_seal_written();
 			followups_given_back(now);
-			if (!round_step
+			/* NOT UNDER A LOOK FOR A HOST THAT MOVED (sec 2240): a round builds its targets anew, and
+			 * the answer comes in milliseconds or, in 3 s, not at all. */
+			if (!round_step && !look_out
 			    && (now >= next_pull || next_pull > now + pull_every
 			        || (object_round_due && now >= round_now + FZND_OBJECT_ROUND_GAP_S)
 			        || (news_round_due && news_followups < FZND_NEWS_FOLLOWUPS_MAX
@@ -77923,6 +78106,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				round_missed_any = 0;
 				if (!round_by_change) {
 					change_undelivered = 0;
+					change_missed_ms = 0;
 				}
 				/* ASKED AGAIN ANYWAY, news goes with it and is not counted. */
 				else if (missed_round_due && missed_followups < FZND_NEWS_FOLLOWUPS_MAX)
@@ -77993,6 +78177,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					way_probes_ending = 1;
 					load_asks_end();
 					way_probes_end();
+					look_end();
 					here_named();
 					near_probe();
 #ifdef FZN_RECORD_STORE_FILE_ON
@@ -78323,8 +78508,11 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					next_pull = wall_clock() + pull_every;
 					/* A CHANGE'S ROUND THAT MISSED A LIVE PEER asks again
 					 * soon, sec 1149, within news's follow-ups. */
+					if (round_by_change && round_missed_any && !change_missed_ms)
+						change_missed_ms = mono_ms();
 					if (round_by_change && round_missed_any
-					    && (round_missed_live || change_undelivered)) {
+					    && (round_missed_live || change_undelivered)
+					    && mono_ms() - change_missed_ms < pull_every * 1000u) {
 						say(FZN_ENTRY_DEBUG, "node/round",
 						    "a peer that answered lately missed this round's change; "
 						    "asking again soon");
@@ -78332,6 +78520,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						missed_round_due = 1;
 					} else if (!round_missed_any) {
 						change_undelivered = 0;
+						change_missed_ms = 0;
 					}
 					/* THE ROUND'S END, said: a round answers between its
 					 * steps, so what it produced is read once this is
@@ -78695,6 +78884,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("ring_tick", ring_tick());
 			LOOP_TIMED("way_probe_tick", way_probe_tick(pulls, npulls, !round_step));
+			LOOP_TIMED("look_tick", look_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("shares_pass", shares_pass(!npulls));
 			LOOP_TIMED("apart_tick", apart_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("apart_carry_tick", apart_carry_tick(!round_step));

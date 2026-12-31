@@ -153,6 +153,9 @@ fzn_udp_err_t fzn_udp_addr_text(const fzn_udp_addr_t *addr, char host[FZN_UDP_HO
  * `out`: the kernel's choice of way and no packet. ERR_ADDR where it has no way out. It
  * changes as a phone leaves one network for another, and not as a bridge comes and goes. */
 fzn_udp_err_t fzn_udp_way_out(char out[FZN_UDP_HOST_MAX]);
+/* AND TO `to`, an IPv4 address as text: ERR_ADDR where no way leads there, as to 255.255.255.255
+ * on a network with no router. */
+fzn_udp_err_t fzn_udp_way_to(const char *to, char out[FZN_UDP_HOST_MAX]);
 
 /* A BEARER OVER THIS SOCKET, to one address, for `device/device.h` on a host (sec
  * 935): frames go whole. `link` is the bearer's context and outlives it. */

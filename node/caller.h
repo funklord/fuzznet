@@ -151,6 +151,9 @@ typedef struct fzn_caller {
 	 * table that may be shared. */
 	uint8_t answerer[FZN_SENDER_LEN];
 	int answerer_known;
+	/* AND WHERE THAT CAME FROM, sec 2240: `len` 0 until something has. An ask sent to a network's
+	 * broadcast address is answered from the one address on it that could. */
+	fzn_udp_addr_t answered_from;
 	/* WHAT THIS CALLER SENT AND HEARD, counted up and never reset, sec
 	 * 737: requests sent (a resend is one more), datagrams read, those
 	 * that did not open under this session, those that opened as no answer
