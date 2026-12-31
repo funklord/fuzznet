@@ -114219,3 +114219,28 @@ The last of the five is not pinned by a test: it needs an estate of that size.
 which the best has its clock two days on. Sabotage: `task-last-line-as-printed`, `task-word-of-the-future-*`,
 `task-turn-lost-with-the-clock`, `task-given-once-though-unheard`, `task-unspoken-is-a-failure`,
 `task-newer-words-passed-over`, `task-by-this-clock-alone`.
+
+## 2250. Whose silence it is, and what never gave its place back, 2026-12-31 {#whose-silence}
+Status:  settled 2026-12-31
+Decides: whose-silence
+
+Six faults a review found in how a host goes by who answers, the first two shown by running the daemon's own lines:
+
+- **Silence was kept by address, not by device.** One switched off whose address another has since -- a home's router gives
+  them out again -- shared one row with it: each answer of the second cleared the misses of the first, which was waited for
+  3 s at every step of every round, and two misses of the first made the second a silent host. The row is of a device at an
+  address, and so is how much of a journal one request asks for.
+- **A place among those to be introduced was never given back.** There are sixteen; the seventeenth host behind a NAT was
+  introduced by nobody until the daemon was begun again. One whose ten minutes are over goes, and one that nobody could
+  introduce for two rounds.
+- **The devices of contacts could take every place there is to ask in.** Each round asks each of them the time, those that
+  are off too, and with two hundred of them the round had nowhere to ask its own estate's hosts for 3 s, and took the lack
+  of room for their silence. They take half at most, and the next round goes on where this one stopped.
+- **Ways are weighed by when each was learnt, by this device's clock.** Put back by an hour, it had each host asked for an hour
+  where it had been before. Where hosts were heard, are introduced and are relayed to moves with the clock.
+- **A host just found by a broadcast was asked at the old address until the round ended**, where it is a sibling asked in turn.
+- **A device that wakes looks for the silent anew** (sec 2240), as one that changed its network does; it may have woken on another.
+
+**Tests:** `reach_test`, `relay_test`; `live_introduce`, `live_away`, `live_contacts`, `live_moved` as before. Sabotage:
+`ways-as-old-by-a-clock-put-back`, `ways-with-no-end-given-one`, `hellos-in-time-to-come`. The tables of silence and of
+introductions are the daemon's own and no test reads them: these two were run by themselves before and after.

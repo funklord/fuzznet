@@ -49,6 +49,32 @@ int fzn_reach_full(const fzn_reach_t *r, uint64_t now)
 	return 1;
 }
 
+/* 0 is none, and stays so. */
+static uint64_t moved_by(uint64_t at, int64_t step_s)
+{
+	if (!at)
+		return 0;
+	if (step_s >= 0)
+		return at + (uint64_t)step_s;
+	return at > (uint64_t)-step_s ? at - (uint64_t)-step_s : 1u;
+}
+
+void fzn_reach_clock_moved(fzn_reach_t *r, int64_t step_s)
+{
+	size_t i;
+
+	for (i = 0; r && r->pairs && i < r->top; i++) {
+		fzn_reach_pair_t *const p = &r->pairs[i];
+
+		if (!p->used)
+			continue;
+		p->learnt = moved_by(p->learnt, step_s);
+		p->until = moved_by(p->until, step_s);
+		p->first = moved_by(p->first, step_s);
+		p->previous = moved_by(p->previous, step_s);
+	}
+}
+
 int fzn_reach_use(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap)
 {
 	if (!r || !pairs || cap < r->cap)

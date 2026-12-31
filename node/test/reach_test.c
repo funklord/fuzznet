@@ -557,8 +557,33 @@ static void test_wide(void)
 	free(r.pairs);
 }
 
+/* THE CLOCK PUT BACK, sec 2250: where a host was heard before is no newer than where it is since. */
+static void test_clock_moved(void)
+{
+	static fzn_reach_pair_t pairs[8];
+	fzn_reach_t r;
+	fzn_reach_pair_t p;
+	uint8_t b[FZN_PUBKEY_LEN];
+	fzn_udp_addr_t was = at(7), now_at = at(8), told = at(9);
+
+	memset(b, 0xbd, sizeof(b));
+	fzn_reach_init(&r, pairs, 8u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &was, FZN_REACH_HELLO, 90000u);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &told, FZN_REACH_ADVERTISED, 90000u);
+	fzn_reach_clock_moved(&r, -3600);
+	fzn_reach_learn(&r, b, FZN_REACH_SERVING, &now_at, FZN_REACH_HELLO, 86410u);
+	CHECK(fzn_reach_best(&r, b, 86411u, &p) && p.remote.storage[0] == 8u, "a clock put back has the way a host left go before its new one");
+	fzn_reach_clock_moved(&r, 3600);
+	CHECK(fzn_reach_best(&r, b, 90011u, &p) && p.remote.storage[0] == 8u && p.learnt == 90010u, "a clock put on lets the ways lapse");
+	/* ONE HELD UNTIL REPLACED has no end, and gets none. */
+	CHECK(fzn_reach_best(&r, b, 90011u + 10u * FZN_REACH_HELLO_S, &p) && p.remote.storage[0] == 9u, "a way with no end was given one");
+	fzn_reach_clock_moved(&r, -900000);
+	CHECK(fzn_reach_best(&r, b, 5u, &p), "put back past its own time a way is lost");
+}
+
 int main(void)
 {
+	test_clock_moved();
 	test_grown();
 	test_wide();
 	test_beside();

@@ -142,6 +142,10 @@ int fzn_node_relay_session_to(fzn_node_relay_t *r, const fzn_udp_addr_t *from, u
 void fzn_node_relay_saw(fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],
                         const fzn_udp_addr_t *at, uint64_t now);
 
+/* THE CLOCK THESE TIMES ARE BY was put `step_s` seconds on, or back: where each was seen is of the
+ * same moment as before, sec 2250. */
+void fzn_node_relay_clock_moved(fzn_node_relay_t *r, int64_t step_s);
+
 /* WHERE `key` WAS LAST SEEN, into `at` and `*when`: 1 when it was. */
 int fzn_node_relay_where(const fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],
                          fzn_udp_addr_t *at, uint64_t *when);

@@ -78,6 +78,10 @@ typedef struct fzn_reach {
 /* `pairs`, `cap` of them, cleared: the caller's, outliving `r`. */
 void fzn_reach_init(fzn_reach_t *r, fzn_reach_pair_t *pairs, size_t cap);
 
+/* THE CLOCK ITS TIMES ARE BY WAS PUT `step_s` SECONDS ON, or back: every way is of the same moment
+ * as before, or one learnt before it was put back went before any learnt since (sec 2250). */
+void fzn_reach_clock_moved(fzn_reach_t *r, int64_t step_s);
+
 /* 1 WHEN A WAY LEARNT AT `now` COULD PUT ANOTHER OUT: every pair held. A
  * caller growing its table grows it then (sec 2066), so the oldest goes only
  * at the size it would have had from the start. */

@@ -117,6 +117,10 @@ static void test_where_peers_said_hello(void)
 	CHECK(noted == 3u, "each hello heard was not told of");
 	CHECK(fzn_node_relay_where(&r, key, &got, &when) && same(&got, &b) && when == 20u,
 	      "a peer's latest hello did not replace its earlier");
+	fzn_node_relay_clock_moved(&r, 3600);
+	CHECK(fzn_node_relay_where(&r, key, &got, &when) && when == 3620u, "a clock put on makes a hello older");
+	fzn_node_relay_clock_moved(&r, -7200);
+	CHECK(fzn_node_relay_where(&r, key, &got, &when) && when == 0u, "a clock put back past a hello puts it in time to come");
 	fzn_node_relay_init(&r);
 	for (i = 0; i < FZN_NODE_RELAY_SEEN_MAX; i++) {
 		memset(key, (int)(i + 1u), sizeof(key));

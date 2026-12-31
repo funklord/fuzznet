@@ -5291,6 +5291,9 @@ static const int address_plan[] = { ROUND_ADDRESS, ROUND_ADDRESS_SETTLE, 0 };
  * round counts because a round's first ask lost was a miss before any
  * answer, and passed the peer over just the same. */
 static struct silent_row {
+	/* WHOSE, sec 2250: two devices are at one address, one after the other or behind one NAT's
+	 * port, and one switched off was the silence of the other. */
+	uint8_t key[FZN_PUBKEY_LEN];
 	char host[FZN_UDP_HOST_MAX + 1u];
 	long port;
 	int heard;
@@ -5312,7 +5315,8 @@ static size_t silent_find(const struct pull_target *pt)
 	size_t i;
 
 	for (i = 0; i < n_silent; i++)
-		if (silent[i].port == pt->port && strcmp(silent[i].host, pt->host) == 0)
+		if (silent[i].port == pt->port && memcmp(silent[i].key, pt->pairing.node, FZN_PUBKEY_LEN) == 0
+		    && strcmp(silent[i].host, pt->host) == 0)
 			return i;
 	return n_silent;
 }
@@ -5353,14 +5357,14 @@ static int missed_last_ask(const struct pull_target *pt)
 	return i < n_silent && (silent[i].misses > 0u || silent[i].missed_last);
 }
 
-/* The row of the peer at `host` and `port`, made when it has none;
+/* The row of the peer `key` at `host` and `port`, made when it has none;
  * (size_t)-1 when none can be made. */
-static size_t silent_row(const char *host, long port)
+static size_t silent_row(const uint8_t key[FZN_PUBKEY_LEN], const char *host, long port)
 {
 	size_t i;
 
 	for (i = 0; i < n_silent; i++)
-		if (silent[i].port == port && strcmp(silent[i].host, host) == 0)
+		if (silent[i].port == port && memcmp(silent[i].key, key, FZN_PUBKEY_LEN) == 0 && strcmp(silent[i].host, host) == 0)
 			return i;
 	if (strlen(host) >= sizeof(silent[0].host))
 		return (size_t)-1;
@@ -5374,6 +5378,7 @@ static size_t silent_row(const char *host, long port)
 		silent_room = room;
 	}
 	memset(&silent[i], 0, sizeof(silent[i]));
+	memcpy(silent[i].key, key, FZN_PUBKEY_LEN);
 	strcpy(silent[i].host, host);
 	silent[i].port = port;
 	n_silent++;
@@ -5382,7 +5387,7 @@ static size_t silent_row(const char *host, long port)
 
 static void silent_mark(const struct pull_target *pt)
 {
-	size_t i = silent_row(pt->host, pt->port);
+	size_t i = silent_row(pt->pairing.node, pt->host, pt->port);
 
 	if (i < n_silent)
 		silent[i].misses++;
@@ -5407,11 +5412,11 @@ static void silent_round_start(void)
 	n_silent = kept;
 }
 
-/* AN ANSWER from the peer at `host` and `port`, sec 742: its misses start
+/* AN ANSWER from the peer `key` at `host` and `port`, sec 742: its misses start
  * again from none. */
-static void silent_heard_at(const char *host, long port)
+static void silent_heard_at(const uint8_t key[FZN_PUBKEY_LEN], const char *host, long port)
 {
-	size_t i = silent_row(host, port);
+	size_t i = silent_row(key, host, port);
 
 	if (i < n_silent) {
 		silent[i].heard = 1;
@@ -5422,7 +5427,7 @@ static void silent_heard_at(const char *host, long port)
 
 static void silent_heard(const struct pull_target *pt)
 {
-	silent_heard_at(pt->host, pt->port);
+	silent_heard_at(pt->pairing.node, pt->host, pt->port);
 }
 
 /* A PEER'S JOURNAL WINDOW, sec 708: how many records one request of its
@@ -5432,9 +5437,10 @@ static void silent_heard(const struct pull_target *pt)
  * cent loss a request for 64 records, some twenty datagrams, was answered
  * about one time in three; a pull asks several, and once a stream held
  * that much the estate stopped converging, every round failing alike.
- * Kept by host and port across rounds, as `silent` is within one, with the
+ * Kept by key, host and port across rounds, as `silent` is within one, with the
  * host copied: a round rebuilds its sibling targets. */
 static struct journal_window {
+	uint8_t key[FZN_PUBKEY_LEN];
 	char host[FZN_UDP_HOST_MAX + 1u];
 	long port;
 	uint32_t window;
@@ -5457,7 +5463,8 @@ static struct journal_window *journal_row(const struct pull_target *pt)
 	if (strlen(pt->host) > FZN_UDP_HOST_MAX)
 		return NULL;
 	for (i = 0; i < n_journal_windows; i++)
-		if (journal_windows[i].port == pt->port && strcmp(journal_windows[i].host, pt->host) == 0)
+		if (journal_windows[i].port == pt->port && memcmp(journal_windows[i].key, pt->pairing.node, FZN_PUBKEY_LEN) == 0
+		    && strcmp(journal_windows[i].host, pt->host) == 0)
 			return &journal_windows[i];
 	if (n_journal_windows == journal_windows_room) {
 		size_t room = journal_windows_room ? journal_windows_room * 2u : FZND_ROUND_TARGETS_MAX;
@@ -5469,6 +5476,7 @@ static struct journal_window *journal_row(const struct pull_target *pt)
 		journal_windows_room = room;
 	}
 	i = n_journal_windows++;
+	memcpy(journal_windows[i].key, pt->pairing.node, FZN_PUBKEY_LEN);
 	memcpy(journal_windows[i].host, pt->host, strlen(pt->host) + 1u);
 	journal_windows[i].port = pt->port;
 	journal_windows[i].window = FZN_NODE_JOURNAL_WINDOW;
@@ -5654,7 +5662,8 @@ static int talk_start_over(fzn_node_talk_t *talk, struct meter *m, const struct 
 		return 1;
 	}
 	leg_answered(m->leg, m->began, 0, 1);
-	if (m->silences)
+	/* NO ROOM HERE TO ASK IT IN is no silence of its, sec 2250. */
+	if (m->silences && fzn_node_asks_pending(&round_asks) < FZN_NODE_ASKS_MAX)
 		silent_mark(pt);
 	return 0;
 }
@@ -11319,6 +11328,8 @@ static void clock_doubted(uint64_t was)
 }
 
 /* A CLOCK MOVED, seen each pass, and said. */
+static void ways_clock_moved(int64_t step_s);
+
 static void clock_moved_tick(void)
 {
 	static int read;
@@ -11339,6 +11350,8 @@ static void clock_moved_tick(void)
 	fzn_node_offsets_stepped(&node_offsets, step);
 	say(FZN_ENTRY_WARNING, "node/clock", "this device's clock was put %lld s %s", (long long)((step < 0 ? -step : step) / 1000),
 	    step < 0 ? "back" : "forward");
+	/* AND THE WAYS TO THE OTHERS, sec 2250, whose times are by it. */
+	ways_clock_moved(step / 1000);
 	clock_judged();
 	clock_doubted(was);
 }
@@ -11371,7 +11384,7 @@ static void time_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 	                                  time_asks[i].sent_ms, wall_ms(), &offset, &rtt))
 		return;
 	if (time_asks[i].target)
-		silent_heard_at(time_asks[i].host, time_asks[i].port);
+		silent_heard_at(time_asks[i].peer, time_asks[i].host, time_asks[i].port);
 	err = fzn_node_offsets_note(&node_offsets, time_asks[i].peer, time_asks[i].estate, offset,
 	                            rtt, wall_clock());
 	if (err == FZN_NODE_CLOCKS_ROOM) {
@@ -13671,20 +13684,34 @@ static struct introduced {
 	uint16_t port;
 	uint64_t until;
 	int due;
+	uint64_t due_ms; /* since when, `mono_ms` */
 } introduced[FZND_INTRO_MAX];
+/* ONE NOBODY COULD INTRODUCE for two rounds and more gives its place up to another. */
+#define FZND_INTRO_DUE_MS 150000u
 
 static struct introduced *intro_of(const uint8_t key[FZN_PUBKEY_LEN], int make)
 {
-	size_t i, free_one = FZND_INTRO_MAX;
+	const uint64_t now = make ? wall_clock() : 0u;
+	size_t i, free_one = FZND_INTRO_MAX, lapsed = FZND_INTRO_MAX, waits = FZND_INTRO_MAX;
 
 	for (i = 0; i < FZND_INTRO_MAX; i++) {
 		if (introduced[i].until || introduced[i].due) {
 			if (memcmp(introduced[i].key, key, FZN_PUBKEY_LEN) == 0)
 				return &introduced[i];
+			if (!introduced[i].due && introduced[i].until <= now)
+				lapsed = i;
+			else if (introduced[i].until <= now && (waits == FZND_INTRO_MAX || introduced[i].due_ms < introduced[waits].due_ms))
+				waits = i;
 		} else if (free_one == FZND_INTRO_MAX) {
 			free_one = i;
 		}
 	}
+	/* A PLACE IS GIVEN BACK, sec 2250: once its ten minutes are over, or where nobody introduced it.
+	 * Held for good, the seventeenth host behind a NAT was never introduced until a restart. */
+	if (free_one == FZND_INTRO_MAX)
+		free_one = lapsed;
+	if (free_one == FZND_INTRO_MAX && make && waits < FZND_INTRO_MAX && mono_ms() - introduced[waits].due_ms > FZND_INTRO_DUE_MS)
+		free_one = waits;
 	if (!make || free_one == FZND_INTRO_MAX)
 		return NULL;
 	memset(&introduced[free_one], 0, sizeof(introduced[free_one]));
@@ -18307,6 +18334,8 @@ static void intro_note_silent(struct pull_target *pulls, size_t from, size_t to)
 		if (silent_peer(&pulls[i]) && !pulls[i].resting) {
 			struct introduced *in = intro_of(pulls[i].node, 1);
 
+			if (in && !in->due)
+				in->due_ms = mono_ms();
 			if (in)
 				in->due = 1;
 		}
@@ -19193,11 +19222,22 @@ static int time_ask_relayed(size_t t, uint64_t now);
 
 static void time_ask_contacts(uint64_t now)
 {
-	size_t t;
+	/* HALF THE PLACES AT MOST, sec 2250, and the next round goes on from there: some two hundred
+	 * devices of contacts, most of them off, held every place for 3 s, and the round had none to
+	 * ask this estate's own hosts in. */
+	static size_t from;
+	size_t k;
 
-	for (t = 0; t < ncontact_targets; t++)
-		if (!time_ask_one(&contact_targets[t].pt, 0, 0, now) || !time_ask_relayed(t, now))
+	for (k = 0; k < ncontact_targets; k++) {
+		const size_t t = (from + k) % ncontact_targets;
+
+		if (fzn_node_asks_pending(&round_asks) >= FZN_NODE_ASKS_MAX / 2u || !time_ask_one(&contact_targets[t].pt, 0, 0, now)
+		    || !time_ask_relayed(t, now)) {
+			from = t;
 			return;
+		}
+	}
+	from = 0;
 }
 
 static const uint8_t *estate_owner(void)
@@ -69285,6 +69325,23 @@ static void relayed_carried(const struct pull_target *pt, int carried)
 		relayed[q].directly = !carried;
 }
 
+/* THIS DEVICE'S CLOCK PUT `step_s` ON, or back, sec 2250: put back by an hour, where a host had been
+ * heard before it went before where it said hello since, for that hour. */
+static void ways_clock_moved(int64_t step_s)
+{
+	size_t i;
+
+	fzn_reach_clock_moved(&reach_table, step_s);
+	reach_version++;
+	fzn_node_relay_clock_moved(&relay_tables, step_s);
+	for (i = 0; i < FZND_INTRO_MAX; i++)
+		if (introduced[i].until)
+			introduced[i].until += (uint64_t)step_s;
+	for (i = 0; relayed && i < ct_cap; i++)
+		if (relayed[i].until)
+			relayed[i].until += (uint64_t)step_s;
+}
+
 /* `key` SAYS HELLO from `at`: reached there, unless that is where it went unanswered. */
 static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at)
 {
@@ -69491,8 +69548,11 @@ static void deliver_unanswered(long ti, uint64_t now)
 {
 	struct introduced *in = intro_of(contact_targets[ti].pt.pairing.node, 1);
 
-	if (in && in->until <= now)
+	if (in && in->until <= now) {
+		if (!in->due)
+			in->due_ms = mono_ms();
 		in->due = 1;
+	}
 }
 
 /* THE NEXT HOST DIRECTLY, or past the last, THROUGH A RELAY, sec 622:
@@ -75246,6 +75306,13 @@ static void way_turned(const uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES])
 			pt->host = sibling_hosts[i - base];
 			pt->port = (long)port;
 			pt->caller.node = node;
+		} else if (heard_way(pt->pairing.node, &pt->caller.node, silent_peer(pt), host, &port)
+		           && fzn_udp_resolve(contact_family, host, port, &node) == FZN_UDP_OK) {
+			/* AND WHERE IT WAS HEARD since, sec 2250, else a round went on at the old address. */
+			(void)snprintf(sibling_hosts[i - base], sizeof(sibling_hosts[0]), "%s", host);
+			pt->host = sibling_hosts[i - base];
+			pt->port = (long)port;
+			pt->caller.node = node;
 		}
 		at = silent_find(pt);
 		if (at < n_silent)
@@ -78687,6 +78754,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					object_round_due = 1;
 				else
 					next_pull = 0;
+				/* AND WHO IS SILENT IS LOOKED FOR ANEW, sec 2250: it may have woken elsewhere. */
+				look_again();
 				if (node_records.now_ms)
 					fzn_node_idle_woke(&node_idle, node_records.now_ms());
 			}

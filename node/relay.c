@@ -215,6 +215,16 @@ void fzn_node_relay_saw(fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],
 	r->seen[pick].used = 1;
 }
 
+void fzn_node_relay_clock_moved(fzn_node_relay_t *r, int64_t step_s)
+{
+	const uint64_t by = (uint64_t)(step_s < 0 ? -step_s : step_s);
+	size_t i;
+
+	for (i = 0; r && i < r->seen_cap; i++)
+		if (r->seen[i].used)
+			r->seen[i].when = step_s >= 0 ? r->seen[i].when + by : r->seen[i].when > by ? r->seen[i].when - by : 0u;
+}
+
 int fzn_node_relay_where(const fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],
                          fzn_udp_addr_t *at, uint64_t *when)
 {

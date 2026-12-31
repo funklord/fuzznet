@@ -35850,6 +35850,27 @@ SABOTAGES = [
 		"a host with a wrong clock does what is due two days from now, and nothing of today's: live_tasks_clock -- sec 2249",
 	),
 	(
+		"ways-as-old-by-a-clock-put-back",
+		"node/reach.c",
+		"\t\tp->learnt = moved_by(p->learnt, step_s);\n",
+		"",
+		"after a clock is put back a host is asked where it was before it moved, for as long as the clock was put back: reach_test -- sec 2250",
+	),
+	(
+		"ways-with-no-end-given-one",
+		"node/reach.c",
+		"\tif (!at)\n\t\treturn 0;\n\tif (step_s >= 0)\n",
+		"\tif (step_s >= 0)\n",
+		"an advertised address lapses once the clock was put on: reach_test -- sec 2250",
+	),
+	(
+		"hellos-in-time-to-come",
+		"node/relay.c",
+		"\t\t\tr->seen[i].when = step_s >= 0 ?",
+		"\t\t\tr->seen[i].when = 1 ? r->seen[i].when : step_s >= 0 ?",
+		"a hello heard before the clock was put back stays the newest: relay_test -- sec 2250",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
