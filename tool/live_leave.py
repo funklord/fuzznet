@@ -159,13 +159,16 @@ def main(argv):
 			until("c: A has C in charge or listed still", lambda: not in_charge("a", "c") and not lists("a", "c"), 30.0)
 			print("livecheck: c: one in charge said what only it had, and left without it when told to")
 
-			does("a", "set quorum 2")
+			does("a", "set trusted-k 2")
 			for who in "de":
-				until("%s never knew two are to agree" % who, lambda: said(who, "list root").split()[1] == "2")
+				until("%s never knew two are to agree" % who, lambda: said(who, "get trusted-k").split()[1] == "2")
+			# WITH E OFF, the word that is wanted beside A's can only be D's own.
+			started["e"].stop()
 			rc, words = leaves("d", "--value", "yes")
 			if rc or "is out of your estate" not in words:
 				raise failed("d: D's leaving ended %d: %r; %r" % (rc, words[-500:], [x for x in started["d"].log().splitlines() if "apart" in x][-6:]))
 			ended("d")
+			up("e")
 			for who in "ae":
 				until("d: %s has D in charge or listed still" % who, lambda: not in_charge(who, "d") and not lists(who, "d"), 60.0)
 			print("livecheck: d: where two are to agree, the one leaving is the second")

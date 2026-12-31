@@ -114383,6 +114383,8 @@ is no more.
 - **Where k devices are to agree** (sec 1868) they still are, before one in charge goes: the device asked signs, the one
   leaving signs its own going, and where that is not enough it waits two minutes for others and says how many are lacking.
   Nothing is wiped until it is out.
+  Its own word is the one act its journal takes while it leaves: refused with the rest at first, it could never leave
+  there, and the test had set the k of votes (`set quorum`) for that of who is in charge (`set trusted-k`).
 - **It is answered first and taken out 4 s later**: taken out at once, an answer lost on the way would have been the last
   it could hear, and it would not know whether to let its keys go. Asked again in that time it is told the same.
 - **A host alone in its estate is told so at once.** A reset is what there is.

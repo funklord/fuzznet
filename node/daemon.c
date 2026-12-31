@@ -71134,9 +71134,14 @@ static void apart_out(struct peer_asking *asking)
 		/* THIS HOST'S OWN WORD COUNTS as one of those in charge. */
 		if (!apart.own_said) {
 			char got[512];
+			int signed_it;
 
 			apart.own_said = 1;
-			if (host_charge_out(contact_id->pubkey, got, sizeof(got)))
+			/* THE ONE ACT OF ITS OWN while it leaves, when its journal takes no other. */
+			node_journal.leaving = 0;
+			signed_it = host_charge_out(contact_id->pubkey, got, sizeof(got));
+			node_journal.leaving = 1;
+			if (signed_it)
 				say(FZN_ENTRY_INFO, "node/apart", "this host signs its own going out of charge too");
 			else
 				say(FZN_ENTRY_INFO, "node/apart", "this host's own word on its going does not count: %s", got);

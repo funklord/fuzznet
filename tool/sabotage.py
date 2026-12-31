@@ -36109,6 +36109,13 @@ SABOTAGES = [
 		"a line whose time has come waits for its key with nothing said; messages_test -- sec 2259",
 	),
 	(
+		"leave-own-word-shut-out",
+		"node/daemon.c",
+		"\t\t\tnode_journal.leaving = 0;\n\t\t\tsigned_it",
+		"\t\t\tsigned_it",
+		"where two are to agree a host that leaves cannot write its own word, and never leaves; live_leave d -- sec 2256",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
