@@ -528,6 +528,10 @@ fzn_messages_err_t fzn_messages_read_up_to(const fzn_messages_t *m,
                                            const uint8_t contact[FZN_PUBKEY_LEN],
                                            const uint8_t id[FZN_MESSAGE_ID_LEN]);
 
+/* A READING NAMING A TIME this much after it is told, ms, counts as told of that moment, sec 2221;
+ * less is this user's own hosts' clocks apart, which the daemon warns of from the same. */
+#define FZN_MESSAGE_SEEN_AHEAD_MS 60000u
+
 /* THE CONTACT READ UP TO A LINE, sec 1269: told by the contact's node,
  * written as a record the user's other devices take in, and kept as the
  * conversation's seen position -- the newest by the line's time wins, so a

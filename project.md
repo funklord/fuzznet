@@ -113245,3 +113245,11 @@ which puts a right line too early.
 `message-far-stamp-cut-put-twice`, `message-far-stamp-old-store-left`, `message-far-stamp-old-store-in-between`,
 `message-far-stamp-old-store-on-top`, `message-far-stamp-stops-edits`, `message-far-stamp-leads-the-list`,
 `message-far-stamp-shown-in-the-list`.
+
+**A contact who said they read up to a year from now had read all that was written to them until then.** A group's member's reading
+was bounded in sec 2203; one to one it was not. A reading named more than a minute after it is told
+(`FZN_MESSAGE_SEEN_AHEAD_MS`) counts as told of that moment, both as it is heard and as another of this user's hosts tells
+of it, by that record's time. One an older program kept is answered as of when it was told, and is no bar to a true one.
+
+**Tests:** `messages_test`, a reading far ahead. Sabotage: `message-read-far-ahead`, `message-read-far-ahead-bars`,
+`message-read-far-ahead-shown`.

@@ -1318,6 +1318,34 @@ static void test_far_stamps_do_not_stop_a_walk(void)
 	CHECK(gone == 3u && ids_are(&A, ""), "a line stamped far ahead stays past its time, and those after it");
 }
 
+/* A READING OF A TIME NOT COME counts as told now, and what is written after it is unread. */
+static void test_a_reading_far_ahead(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN], row[32], b[64];
+	uint64_t at = 0;
+	size_t len = 0;
+
+	setup();
+	id_of(id, 1u);
+	CHECK(fzn_messages_seen(&A.m, X, id, clock_ms + YEAR_MS) == FZN_MESSAGES_OK && fzn_messages_seen_at(&A.m, X, &at)
+	              && at <= clock_ms,
+	      "a contact's reading a year ahead reads what is not written yet");
+	sync_b();
+	CHECK(fzn_messages_seen_at(&B.m, X, &at) && at <= clock_ms, "and on another of the user's hosts");
+	CHECK(fzn_messages_seen(&A.m, X, id, clock_ms + 5000u) == FZN_MESSAGES_OK && fzn_messages_seen_at(&A.m, X, &at)
+	              && at > clock_ms,
+	      "a reading by a clock seconds apart is not taken as said");
+	/* KEPT BY A PROGRAM FROM BEFORE. */
+	CHECK(index_row_of("seen", X, row) && mem_load(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len) && len == 32u,
+	      "fixture: the row");
+	b[16] = 0x0f;
+	CHECK(mem_save(&A.store, FZN_PERSIST_MESSAGE_INDEX, row, b, len) && fzn_messages_seen_at(&A.m, X, &at) && at <= clock_ms,
+	      "a reading kept far ahead stands");
+	at = clock_ms + 10000u;
+	CHECK(fzn_messages_seen(&A.m, X, id, at) == FZN_MESSAGES_OK && fzn_messages_seen_at(&A.m, X, &at) && at > clock_ms,
+	      "a reading kept far ahead bars every later one");
+}
+
 /* A LINE WRITTEN BEFORE EVERY ONE HELD, however many, sec 1987: placed
  * oldest, once. Before, an insertion looked back over a conversation's
  * last 64 (sec 725) and a line written before all of them was appended,
@@ -6876,6 +6904,7 @@ int main(void)
 	test_a_line_put_back_and_cut();
 	test_far_stamps_from_before();
 	test_far_stamps_do_not_stop_a_walk();
+	test_a_reading_far_ahead();
 	test_a_backlog_in_its_place();
 	test_no_reindex_from_a_window();
 	test_the_newest_mark_wins();

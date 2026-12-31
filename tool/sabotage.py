@@ -44693,6 +44693,27 @@ SABOTAGES = [
 		"a member's line from a host whose HOST act is not here yet is marked filed and never comes; make livecheck-faults' live_group_newcomer b -- sec 2039",
 	),
 	(
+		'message-read-far-ahead',
+		'messages/messages.c',
+		'\treturn stime > told && stime - told > FZN_MESSAGE_SEEN_AHEAD_MS ? told : stime;',
+		'\treturn stime > told && stime - told > UINT64_MAX / 2u ? told : stime;',
+		'a contact who says they read up to a year from now has read every line written to them until then; messages_test -- sec 2221',
+	),
+	(
+		'message-read-far-ahead-bars',
+		'messages/messages.c',
+		'\t\tif (seen_by(before, now) != before)\n',
+		'\t\tif (0)\n',
+		'a reading a year ahead that an older program kept bars every one that is true; messages_test -- sec 2221',
+	),
+	(
+		'message-read-far-ahead-shown',
+		'messages/messages.c',
+		'\tif (seen_by(*stime, m->now()) != *stime)\n',
+		'\tif (0)\n',
+		'a reading a year ahead that an older program kept has new lines shown as read; messages_test -- sec 2221',
+	),
+	(
 		'message-far-stamp-places',
 		'messages/messages.c',
 		'\treturn stime > written_at && stime - written_at > FZN_MESSAGE_AHEAD_MAX_MS ? written_at : stime;',

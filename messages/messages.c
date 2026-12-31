@@ -3231,6 +3231,14 @@ static uint64_t told_when(const fzn_messages_t *m, const uint8_t conversation[FZ
 	return i ? now : was;
 }
 
+/* A READING OF A TIME NOT COME, told at `told`, counts as up to then, sec 2221, as a group's
+ * member's does (sec 2203): what a contact read is a line of this user's, written by now.
+ * Kept as said, one a year ahead had every line written to them until then read. */
+static uint64_t seen_by(uint64_t stime, uint64_t told)
+{
+	return stime > told && stime - told > FZN_MESSAGE_SEEN_AHEAD_MS ? told : stime;
+}
+
 /* KEPT where newer by the line's time than the one held. */
 static int keep_seen(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime, uint64_t now)
@@ -3239,12 +3247,17 @@ static int keep_seen(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	uint64_t before = 0, was = 0;
 	size_t len = 0;
 
+	stime = seen_by(stime, now);
 	if (!index_row(m, "seen", contact, 0u, row))
 		return 0;
 	if (m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, held, sizeof(held), &len)
 	    && (len == SEEN_ROW_LEN || len == SEEN_ROW_OLD)) {
 		before = fzn_get_be64(held + FZN_MESSAGE_ID_LEN);
 		was = len == SEEN_ROW_LEN ? fzn_get_be64(held + SEEN_ROW_OLD) : 0u;
+		/* AS KEPT BY A PROGRAM FROM BEFORE, of a time not come yet: up to when it was told,
+		 * and none where that is not said. */
+		if (seen_by(before, now) != before)
+			before = was;
 		if (before >= stime)
 			return 1;
 	}
@@ -3266,7 +3279,9 @@ static int seen_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LE
 		return 0;
 	*stime = fzn_get_be64(held + FZN_MESSAGE_ID_LEN);
 	*told = len == SEEN_ROW_LEN ? fzn_get_be64(held + SEEN_ROW_OLD) : 0u;
-	return 1;
+	if (seen_by(*stime, m->now()) != *stime)
+		*stime = *told;
+	return *stime != 0u;
 }
 
 int fzn_messages_seen_at(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t *stime)
@@ -3280,19 +3295,23 @@ fzn_messages_err_t fzn_messages_seen(const fzn_messages_t *m, const uint8_t cont
                                      const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime)
 {
 	uint8_t body[FZN_MESSAGE_SEEN_LEN];
-	uint64_t before, held = 0;
+	uint64_t before, held = 0, now;
 
-	if (!ready(m) || !contact || !id || !fzn_message_seen_write(id, stime, body))
+	if (!ready(m) || !contact || !id)
+		return FZN_MESSAGES_ERR_MALFORMED;
+	now = m->now();
+	stime = seen_by(stime, now);
+	if (!fzn_message_seen_write(id, stime, body))
 		return FZN_MESSAGES_ERR_MALFORMED;
 	/* HELD ALREADY, or a later one: no record for what moves nothing. */
 	if (fzn_messages_seen_at(m, contact, &held) && held >= stime)
 		return FZN_MESSAGES_OK;
 	before = own_head(m);
 	if (fzn_node_journal_append_on(m->journal, m->issuer, FZN_MESSAGE_STREAM, m->sign, FZN_MESSAGE_SEEN_KIND,
-	                               contact, body, sizeof(body), m->now(), NULL)
+	                               contact, body, sizeof(body), now, NULL)
 	    != FZN_NODE_JOURNAL_OK)
 		return FZN_MESSAGES_ERR_JOURNAL;
-	if (!keep_seen(m, contact, id, stime, m->now()) || (took_own(m, before) && !set_cursor(m, m->issuer, own_head(m))))
+	if (!keep_seen(m, contact, id, stime, now) || (took_own(m, before) && !set_cursor(m, m->issuer, own_head(m))))
 		return FZN_MESSAGES_ERR_BACKEND;
 	return FZN_MESSAGES_OK;
 }
