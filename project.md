@@ -113889,6 +113889,9 @@ one round took 98 s. A person's old phones and laptops stay listed for as long a
   The others are tried first, as they stand; then the quiet, whoever was asked longest ago first. In a round begun for news
   one quiet device is tried, of a contact none of whose others answers.
 - **After the first that gives no answer the rest are asked at once** whether they are there, so the second wait is the last.
+  *Those past the first eight with them, 2026-12-31 later*: they were left until the eight were through, and their first was
+  then waited for alone and the others after it, so with the one that is on among the last four a line took 11 to 12 s in half
+  of the runs, on the build this section was written with too.
 - **Past the first eight** the rest that are not known to be quiet are tried too.
 - **Who was found quiet is not waited for again in the round**: not for the contact's exchange, the delivery, or a group's
   acts and lines. Two waits are the most, so that one lost datagram is not taken for a device that is off. Four steps each

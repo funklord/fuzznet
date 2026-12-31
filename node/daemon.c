@@ -69613,6 +69613,35 @@ static void deliver_unanswered(long ti, uint64_t now)
 	}
 }
 
+/* A HOST OF THE CONTACT'S BESIDE THOSE THE TALK TRIES, not known to be quiet: place `i` of the
+ * shares in and the contacts' targets, or NULL. */
+static struct pull_target *deliver_rest(const struct deliver_talk *dt, size_t i)
+{
+	struct pull_target *const t = i < nshares_in ? &shares_in[i].pt : &contact_targets[i - nshares_in].pt;
+	size_t k;
+
+	for (k = 0; k < dt->n_hosts; k++)
+		if (dt->hosts[k].pt == t)
+			return NULL;
+	return memcmp(host_place_contact(i), dt->contact, FZN_PUBKEY_LEN) != 0 || host_quiet_ms(t) ? NULL : t;
+}
+
+/* WHICH OF THE CONTACT'S OTHERS ARE THERE, asked of them all at once -- those past the first so
+ * many among them, whose first was else waited for alone again -- so that the next wait is the
+ * last. */
+static void deliver_look(struct deliver_talk *dt)
+{
+	struct pull_target *t;
+	size_t i;
+
+	for (i = dt->at; i < dt->n_hosts; i++)
+		if (!host_quiet_ms(dt->hosts[i].pt) && !time_ask_as(dt->hosts[i].pt, 0, 0, 1, dt->now))
+			return;
+	for (i = 0; i < nshares_in + ncontact_targets; i++)
+		if ((t = deliver_rest(dt, i)) && !time_ask_as(t, 0, 0, 1, dt->now))
+			return;
+}
+
 /* THE NEXT HOST DIRECTLY, or past the last, THROUGH A RELAY, sec 622:
  * each host that did not answer asked through another of the contact's
  * that did. */
@@ -69621,12 +69650,9 @@ static void deliver_direct_next(struct deliver_talk *dt)
 	size_t i;
 
 	dt->at++;
-	/* THE FIRST GAVE NO ANSWER: which of the others are there is asked of them all at once, so
-	 * that the next wait is the last. Who was found quiet meanwhile waits. */
-	for (i = dt->at; dt->at == 1u && i < dt->n_hosts; i++)
-		if (quiet_host_of(dt->hosts[0].pt->pairing.node) && !host_quiet_ms(dt->hosts[i].pt)
-		    && !time_ask_as(dt->hosts[i].pt, 0, 0, 1, dt->now))
-			break;
+	/* THE FIRST GAVE NO ANSWER: who was found quiet meanwhile waits. */
+	if (dt->at == 1u && !dt->more && quiet_host_of(dt->hosts[0].pt->pairing.node))
+		deliver_look(dt);
 	for (i = dt->at; i < dt->n_hosts && host_quiet_ms(dt->hosts[i].pt); i++)
 		;
 	if (i > dt->at && i < dt->n_hosts) {
@@ -69643,15 +69669,13 @@ static void deliver_direct_next(struct deliver_talk *dt)
 	 * are quiet, and wait for the next. */
 	if (!dt->more) {
 		struct deliver_place rest[FZND_DELIVER_HOSTS];
-		size_t n = 0, k;
+		size_t n = 0;
 
 		dt->more = 1;
 		for (i = 0; i < nshares_in + ncontact_targets && n < FZND_DELIVER_HOSTS; i++) {
-			struct pull_target *const t = i < nshares_in ? &shares_in[i].pt : &contact_targets[i - nshares_in].pt;
+			struct pull_target *const t = deliver_rest(dt, i);
 
-			for (k = 0; k < dt->n_hosts && dt->hosts[k].pt != t; k++)
-				;
-			if (k < dt->n_hosts || memcmp(host_place_contact(i), dt->contact, FZN_PUBKEY_LEN) != 0 || host_quiet_ms(t))
+			if (!t)
 				continue;
 			rest[n].pt = t;
 			rest[n].name = i < nshares_in ? shares_in[i].host : contact_targets[i - nshares_in].host;
