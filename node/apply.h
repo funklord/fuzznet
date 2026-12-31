@@ -133,6 +133,9 @@ typedef struct fzn_node_apply {
 	 * the table's, else every grant is scanned as before. */
 	const fzn_node_grant_t *indexed_grants;
 	size_t indexed_used, indexed_cap;
+	/* THE REVOCATIONS' GENERATION the votes were last put in order at, sec 2220
+	 * (`fzn_node_votes_settle`): 0 for never. */
+	uint64_t votes_at;
 	fzn_node_grant_t grants_own[FZN_NODE_APPLY_GRANTS_MAX];
 } fzn_node_apply_t;
 

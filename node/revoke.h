@@ -206,9 +206,19 @@ fzn_persist_err_t fzn_node_revocations_load(const fzn_persist_ops_t *store,
                                             const fzn_hash_ops_t *hash, size_t *count);
 
 /* THE ROWS A LOAD READS: `*entries` in slot 9 and the votes, each at most
- * one entry of the store's, and `*confirms` the confirmations. */
+ * one entry of the store's, and `*confirms` the confirmations. `*kept`, unless NULL,
+ * the records that make: those rows, and the earlier ones beside them (sec 2220). */
 fzn_persist_err_t fzn_node_revocations_rows(const fzn_persist_ops_t *store, size_t *entries,
-                                            size_t *confirms);
+                                            size_t *confirms, size_t *kept);
+
+/* THE VOTES IN FORCE IN THEIR ROWS, sec 2220, for a store that keeps every record
+ * (`fzn_revocation_store_set_kept`): where a root was taken out at a line, what it signed after
+ * is no longer the word this host reads at a start and hands others, but what it had said
+ * before -- and the other way about once the root is back. Both stay kept. To be asked when who
+ * is in charge has changed; `*changed`, unless NULL, how many rows were. 0 when one would not
+ * be saved. */
+int fzn_node_votes_settle(const fzn_persist_ops_t *store, const fzn_revocation_store_t *revocations,
+                          const fzn_hash_ops_t *hash, size_t *changed);
 
 /* The revocation this node issued for `grantee`, into `record`, from slot 9.
  * 1 when one is held. */

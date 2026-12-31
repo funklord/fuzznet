@@ -121,7 +121,7 @@ int main(void)
 			                        FZN_PERSIST_OWN_IDENTITY,
 			                        FZN_PERSIST_PAIRED_NODE,
 			                        FZN_PERSIST_ISSUED_REVOCATION,
-			                        FZN_PERSIST_VOTE,
+			                        FZN_PERSIST_VOTE, FZN_PERSIST_VOTE_KEPT,
 			                        FZN_PERSIST_ROOT_CHANGE,
 			                        FZN_PERSIST_OWN_ROOT,
 			                        FZN_PERSIST_ADMIN_CONFIRM,

@@ -466,6 +466,28 @@ typedef struct fzn_revocation_confirm {
 	uint8_t act[FZN_REVOCATION_ID_LEN];
 } fzn_revocation_confirm_t;
 
+/* ONE RECORD OF ONE ENTRY, sec 2220, revocation or withdrawal: its own hash, the
+ * one it names (`supersedes`), its line and its epoch. An entry alone holds the
+ * last word heard, and the last word may be one that does not count: a root taken
+ * out at a line signed it after that line, whoever had its key by then. What it
+ * said before is what still stands, and an entry that had written over that had
+ * nothing left to stand on -- a device the root revoked while it was trusted was
+ * let in again by whoever stole the root. */
+typedef struct fzn_revocation_kept {
+	uint8_t held[FZN_REVOCATION_ID_LEN];
+	uint8_t names[FZN_REVOCATION_ID_LEN];
+	uint8_t cut[FZN_REVOCATION_ID_LEN];
+	uint64_t epoch;
+	uint32_t next;       /* one past the next of the same entry's, 0 for none */
+	uint32_t withdrawal; /* 1 for one */
+} fzn_revocation_kept_t;
+
+/* AS MANY FOR ONE ENTRY, and the last of them a revocation: thirty-two times a
+ * device is let in again by one hand, and then it stays out until it has another
+ * key. Nothing gives way for a later one, so whoever has a stolen key and goes on
+ * and on cannot push out what was said before. */
+#define FZN_REVOCATION_KEPT_MAX 64u
+
 /* THE ROOT SET, AS A STORE ASKS IT. sec 406. `member` is 1 for a key that is
  * a root, removed or not; `counts` is 1 when the record whose hash is `act`,
  * signed by root `root`, still counts -- always for a standing root, and for
@@ -546,6 +568,11 @@ struct fzn_revocation_store {
 	 * then nothing a revoked key did stands -- what a revocation meant
 	 * before votes carried a cut. Set with `fzn_revocation_store_set_acts`. */
 	const fzn_act_log_ops_t *acts;
+	/* EVERY RECORD OF EVERY ENTRY, sec 2220: NULL for a store that holds each
+	 * entry's last word alone. Set with `fzn_revocation_store_set_kept`. */
+	fzn_revocation_kept_t *kept;
+	size_t kept_capacity;
+	size_t kept_used;
 };
 
 fzn_chain_err_t fzn_revocation_store_init(fzn_revocation_store_t *store, fzn_revocation_t *entries,
@@ -560,6 +587,25 @@ fzn_chain_err_t fzn_revocation_store_init(fzn_revocation_store_t *store, fzn_rev
  * a cache may hold a pointer into the old table. */
 fzn_chain_err_t fzn_revocation_store_use(fzn_revocation_store_t *store, fzn_revocation_t *entries,
                                          size_t capacity);
+/* KEEP EVERY RECORD in `table` of `capacity`, sec 2220: one for each record an entry has
+ * had, so a little more than there are entries. Before any entry is held; MALFORMED after.
+ * With it an entry says what all its records say together, whatever order they came in,
+ * and what a removed root signed past its line is passed over for what it had said before. */
+fzn_chain_err_t fzn_revocation_store_set_kept(fzn_revocation_store_t *store, fzn_revocation_kept_t *table,
+                                              size_t capacity);
+/* A larger table for them, as the two beside it. */
+fzn_chain_err_t fzn_revocation_store_use_kept(fzn_revocation_store_t *store, fzn_revocation_kept_t *table,
+                                              size_t capacity);
+
+/* THE RECORD ENTRY `at` RESTS ON NOW, by its hash into `held`: the last that counts, where
+ * its issuer is a root taken out at a line. 0 where none of them counts, or `at` is no entry. */
+int fzn_revocation_in_force(const fzn_revocation_store_t *store, size_t at, uint8_t held[FZN_REVOCATION_ID_LEN]);
+/* Whether entry `at` keeps the record whose hash is `held`. */
+int fzn_revocation_keeps(const fzn_revocation_store_t *store, size_t at, const uint8_t held[FZN_REVOCATION_ID_LEN]);
+/* The entry of one triple, or `store->used` for none. */
+size_t fzn_revocation_entry_of(const fzn_revocation_store_t *store, const uint8_t issuer[FZN_PUBKEY_LEN],
+                               const fzn_cap_id_t *capability, const uint8_t grantee[FZN_PUBKEY_LEN]);
+
 fzn_chain_err_t fzn_revocation_store_use_confirmations(fzn_revocation_store_t *store,
                                                        fzn_revocation_confirm_t *table,
                                                        size_t capacity);

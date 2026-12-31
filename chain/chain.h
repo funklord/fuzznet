@@ -676,6 +676,14 @@ typedef struct fzn_revocation {
 	 * undid: the last act of the grantee's the issuer still trusts, zero
 	 * for none. sec 496. */
 	uint8_t cut[FZN_REVOCATION_ID_LEN];
+
+	/* WHERE THIS ENTRY'S RECORDS ARE, sec 2220, in a store that keeps them
+	 * (`fzn_revocation_store_set_kept`): one past the place of the first in the
+	 * store's table, 0 for a store that keeps none; and how many of them are
+	 * revocations nothing known has undone or followed. The fields above are
+	 * then worked out from those, and are written by nobody else. */
+	uint32_t kept;
+	uint32_t lives;
 } fzn_revocation_t;
 
 /* The store, DECLARED here and DEFINED in revocation.h.

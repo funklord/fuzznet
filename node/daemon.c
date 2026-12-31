@@ -21473,7 +21473,30 @@ static struct {
 	size_t capacity;
 	fzn_revocation_confirm_t *confirms;
 	size_t confirm_capacity;
+	/* Every record of every entry, sec 2220. */
+	fzn_revocation_kept_t *kept;
+	size_t kept_capacity;
 } revocation_heap;
+
+/* The same for the kept records: `live` as in `revocations_grow`. */
+static int revocations_kept_grow(fzn_revocation_store_t *store, size_t records, int live)
+{
+	fzn_revocation_kept_t *k;
+
+	if (records < REVOCATIONS_FIRST)
+		records = REVOCATIONS_FIRST;
+	if (records <= revocation_heap.kept_capacity)
+		return 1;
+	k = calloc(records, sizeof(*k));
+	if (!k || (live && fzn_revocation_store_use_kept(store, k, records) != FZN_CHAIN_OK)) {
+		free(k);
+		return 0;
+	}
+	free(revocation_heap.kept);
+	revocation_heap.kept = k;
+	revocation_heap.kept_capacity = records;
+	return 1;
+}
 
 /* Room for `entries` and `confirms`, or the first room where that is less:
  * before the store exists (`live` 0) only allocated; after, the store moved
@@ -21527,6 +21550,14 @@ static void revocations_room(fzn_revocation_store_t *store)
 	int entries = 4u * store->used >= 3u * store->capacity;
 	int confirms = store->confirms && 4u * store->confirms_used >= 3u * store->confirm_capacity;
 	static int admins_said;
+
+	if (store->kept && 4u * store->kept_used >= 3u * store->kept_capacity) {
+		if (revocations_kept_grow(store, 2u * store->kept_capacity, 1))
+			say(FZN_ENTRY_INFO, "revoke", "the revocations' records have room for %zu", store->kept_capacity);
+		else
+			say(FZN_ENTRY_WARNING, "revoke", "the revocations' records are full at %zu and would not grow",
+			    store->kept_capacity);
+	}
 
 	/* THE ADMINS' TABLE DOES NOT GROW: said once, as an admin past it is not
 	 * counted, neither its revocations nor its confirmations (sec 2163). */
@@ -21625,6 +21656,8 @@ static int room_for_round(void)
 		                                 ? 2u * rs->confirm_capacity
 		                                 : 0u,
 		                         1);
+	if (rs && rs->kept && rs->kept_used >= rs->kept_capacity)
+		grew |= revocations_kept_grow(rs, 2u * rs->kept_capacity, 1);
 	if (roster_on && fzn_node_roster_wants(&node_roster, &a, &b))
 		grew |= roster_room_now(NULL, &node_roster);
 	if (round_roots && fzn_node_roots_wants(round_roots, &a, &b, &c))
@@ -74850,7 +74883,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * is loaded, since an admin admitted before it could never be
 		 * confirmed. */
 		static fzn_revocation_admin_t *admins;
-		size_t loaded = 0, nrevoked = 0, nroots = 0, rows = 0, confirm_rows = 0;
+		size_t loaded = 0, nrevoked = 0, nroots = 0, rows = 0, confirm_rows = 0, records = 0;
 
 		/* THE REVOCATIONS THIS NODE ISSUED, admitted again before any
 		 * peer is served -- a node that served first and remembered
@@ -74869,10 +74902,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			fprintf(stderr, "fuzznetd: no memory for the admins' table\n");
 			return 1;
 		}
-		if (fzn_node_revocations_rows(store_ops, &rows, &confirm_rows) != FZN_PERSIST_OK
+		if (fzn_node_revocations_rows(store_ops, &rows, &confirm_rows, &records) != FZN_PERSIST_OK
 		    || !revocations_grow(&revoked, 2u * rows, 2u * confirm_rows, 0)
+		    || !revocations_kept_grow(&revoked, 2u * records, 0)
 		    || fzn_revocation_store_init(&revoked, revocation_heap.entries,
 		                                 revocation_heap.capacity) != FZN_CHAIN_OK
+		    || (fzn_revocation_store_set_log(&revoked, library_log()), 0)
+		    || fzn_revocation_store_set_kept(&revoked, revocation_heap.kept, revocation_heap.kept_capacity)
+		               != FZN_CHAIN_OK
 		    || fzn_revocation_store_set_quorum(&revoked, (size_t)quorum,
 		                                       state.config.has_admin
 		                                               ? &state.config.admin_capability

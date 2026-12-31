@@ -1109,5 +1109,12 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 		tally->applied += taken;
 		tally->ways += taken;
 	}
+	/* AND THE VOTES IN FORCE where they are read from and served, sec 2220: who is in
+	 * charge may have changed with this round, and with it which record counts. */
+	if (ap->votes_at != fzn_revocation_generation(ap->revocations)) {
+		if (!fzn_node_votes_settle(ap->store, ap->revocations, ap->hash, NULL))
+			return FZN_NODE_PULL_NOT_SAVED;
+		ap->votes_at = fzn_revocation_generation(ap->revocations);
+	}
 	return FZN_NODE_PULL_OK;
 }

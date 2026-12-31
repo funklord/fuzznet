@@ -11,6 +11,7 @@
 #include "../settings.h"
 #include "../holdings.h"
 #include "../journal.h"
+#include "../revoke.h"
 #include "../contact_devices.h"
 #ifdef FZN_FLOG_ON
 #include "flog.h"
@@ -64,7 +65,7 @@ static int count_up(void *ctx, uint8_t *out, size_t len)
 
 static const fzn_random_ops_t RNG = { count_up, NULL };
 
-#define ROWS 64u
+#define ROWS 160u
 struct store {
 	struct {
 		int used;
@@ -144,7 +145,7 @@ static struct act {
 	int by;
 	uint8_t bytes[FZN_RECORD_BODY_MAX];
 	size_t len;
-} acts[64];
+} acts[128];
 static size_t n_acts;
 static fzn_node_journal_t journal;
 
@@ -248,7 +249,7 @@ static unsigned standing(const struct host *h)
 #define ONE(x) (1u << (x))
 
 /* OTHER KEYS FOR EACH CASE, so that no act of one lies in another's streams. */
-static uint8_t used[32u * KEYS][FZN_PUBKEY_LEN];
+static uint8_t used[64u * KEYS][FZN_PUBKEY_LEN];
 static size_t n_used;
 
 static void new_keys(void)
@@ -261,6 +262,7 @@ static void new_keys(void)
 
 		memset(seed, 0x30 + i, sizeof(seed));
 		seed[0] = (uint8_t)n_used;
+		seed[1] = (uint8_t)(n_used >> 8);
 		fzn_sign_monocypher_init(&who[i].sign, &who[i].state);
 		fzn_sign_monocypher_seat_init(&seat, &who[i].state);
 		CHECK(n_used < sizeof(used) / sizeof(used[0]) && seat.install(seat.ctx, seed, who[i].pub)
@@ -1243,12 +1245,13 @@ struct judging {
 	fzn_revocation_t entries[16];
 	fzn_revocation_admin_t admins[16];
 	fzn_revocation_confirm_t confirms[8];
+	fzn_revocation_kept_t kept[128];
 	fzn_node_settings_t settings;
 	fzn_node_apply_t ap;
 };
 
 /* WHAT WAS MADE, for hosts to hear in one order and another. */
-static struct act made[24];
+static struct act made[96];
 static size_t n_made;
 static size_t base_acts; /* of `acts`, those every host has heard first */
 static fzn_cap_id_t member_cap, admin_cap;
@@ -1260,15 +1263,11 @@ static uint64_t secs(void)
 	return 2000u;
 }
 
-static struct judging *judging_new(void)
+/* THE TABLES, empty, beside `j->h`. */
+static void judging_made(struct judging *j)
 {
-	struct judging *const j = calloc(1, sizeof(*j));
-
-	if (!j)
-		exit(2);
-	j->h = host_new(A);
-	hears_to(j->h, base_acts);
 	CHECK(fzn_revocation_store_init(&j->revs, j->entries, 16u) == FZN_CHAIN_OK
+	              && fzn_revocation_store_set_kept(&j->revs, j->kept, 128u) == FZN_CHAIN_OK
 	              && fzn_revocation_store_set_quorum(&j->revs, say_k, &admin_cap, j->admins, 16u) == FZN_CHAIN_OK
 	              && fzn_revocation_store_set_confirmations(&j->revs, j->confirms, 8u, &hash) == FZN_CHAIN_OK
 	              && fzn_node_roots_attach(&j->h->roots, &j->revs) == FZN_NODE_ROOTS_OK,
@@ -1289,7 +1288,31 @@ static struct judging *judging_new(void)
 	j->ap.sign = &who[A].sign;
 	j->ap.hash = &hash;
 	j->ap.now = secs;
+}
+
+static struct judging *judging_new(void)
+{
+	struct judging *const j = calloc(1, sizeof(*j));
+
+	if (!j)
+		exit(2);
+	j->h = host_new(A);
+	hears_to(j->h, base_acts);
+	judging_made(j);
 	return j;
+}
+
+/* STARTED AGAIN from what it saved: the votes in fresh tables, the set as it was. */
+static void judging_again(struct judging *j)
+{
+	size_t count = 0;
+
+	memset(j->entries, 0xa5, sizeof(j->entries));
+	memset(j->admins, 0xa5, sizeof(j->admins));
+	memset(j->kept, 0xa5, sizeof(j->kept));
+	judging_made(j);
+	CHECK(fzn_node_revocations_load(&j->h->store.ops, &j->revs, who[A].pub, NULL, NULL, &who[A].sign, &hash, &count) == FZN_PERSIST_OK,
+	      "the votes would not load again");
 }
 
 static void judging_free(struct judging *j)
@@ -1319,6 +1342,43 @@ static void say_revoke_at(int by, int whom, const fzn_cap_id_t *cap, const uint8
 
 	CHECK(fzn_revocation_issue(who[by].pub, cap, who[whom].pub, 1500u, 1u, cut, &who[by].sign, b) == FZN_CHAIN_OK, "fixture: a vote");
 	say_made(by, b, sizeof(b));
+}
+
+/* `by` undoes its own act `of`, a revocation among those made; or, with `again`, revokes
+ * once more after it, naming it, in the epoch after. */
+static void say_after(int by, size_t of, int again)
+{
+	uint8_t b[FZN_REVOCATION_LEN], id[FZN_REVOCATION_ID_LEN];
+	fzn_revocation_record_t r;
+	const int opened = of < n_made && fzn_revocation_open(made[of].bytes, made[of].len, &r) == FZN_CHAIN_OK
+	                   && hash.hash(hash.ctx, id, sizeof(id), made[of].bytes, made[of].len);
+
+	CHECK(opened, "fixture: act %zu is no revocation", of);
+	if (!opened)
+		return;
+	CHECK((again ? fzn_revocation_reissue(who[by].pub, fzn_revocation_capability(r), fzn_revocation_grantee(r), 1600u,
+	                                      fzn_revocation_epoch(r) + 1u, id, NULL, &who[by].sign, b)
+	             : fzn_revocation_issue_withdrawal(who[by].pub, fzn_revocation_capability(r), fzn_revocation_grantee(r), 1600u,
+	                                               fzn_revocation_epoch(r), id, &who[by].sign, b))
+	              == FZN_CHAIN_OK,
+	      "fixture: what follows act %zu", of);
+	say_made(by, b, sizeof(b));
+}
+
+/* `by` takes the root `whom` out, at the last act of its there is now, or at `cut`. */
+static void say_out(struct host *h, int by, int whom, const uint8_t *cut)
+{
+	uint8_t head[FZN_ROOT_ACT_ID_LEN];
+	const size_t was = n_acts;
+
+	h->heard = n_acts;
+	CHECK((cut || fzn_node_journal_head(&journal, who[whom].pub, head))
+	              && fzn_node_roots_change(&h->roots, &h->store.ops, who[by].pub, &who[by].sign, 1, who[whom].pub, cut ? cut : head)
+	                         == FZN_NODE_ROOTS_OK
+	              && n_acts == was + 1u,
+	      "fixture: a root taken out");
+	h->heard = n_acts;
+	made[n_made++] = acts[n_acts - 1u];
 }
 
 static void say_revoke(int by, int whom, const fzn_cap_id_t *cap)
@@ -1440,6 +1500,42 @@ static void ask_ranks(struct judging *j, char out[SAID])
 	(void)snprintf(out, SAID, "D %s E %s", d, e);
 }
 
+/* Whether T, let in by A, is revoked: 1 or 0. */
+static int out_now(const struct judging *j)
+{
+	uint8_t from[1][FZN_PUBKEY_LEN], to[1][FZN_PUBKEY_LEN], revoked[FZN_CHAIN_MAX_HOPS] = { 0 };
+
+	memcpy(from[0], who[A].pub, FZN_PUBKEY_LEN);
+	memcpy(to[0], who[T].pub, FZN_PUBKEY_LEN);
+	fzn_revocation_covers_links(&j->revs, (const uint8_t (*)[FZN_PUBKEY_LEN])from, (const uint8_t (*)[FZN_PUBKEY_LEN])to, 1u, &member_cap,
+	                            revoked);
+	return revoked[0];
+}
+
+/* The one record a host hands another of what B said of T, and a build of before reads at its
+ * start: R or W, or - for none. */
+static char row_now(const struct judging *j)
+{
+	fzn_revocation_record_t r;
+	size_t i;
+
+	for (i = 0; i < ROWS; i++)
+		if (j->h->store.rows[i].used && j->h->store.rows[i].slot == FZN_PERSIST_VOTE
+		    && fzn_revocation_open(j->h->store.rows[i].bytes + FZN_PERSIST_HEAD_LEN, FZN_REVOCATION_LEN, &r) == FZN_CHAIN_OK
+		    && memcmp(fzn_revocation_grantee(r), who[T].pub, FZN_PUBKEY_LEN) == 0)
+			return fzn_revocation_is_withdrawal(r) ? 'W' : 'R';
+	return '-';
+}
+
+static void ask_tablet(struct judging *j, char out[SAID])
+{
+	const int now = out_now(j);
+	const char row = row_now(j);
+
+	judging_again(j);
+	(void)snprintf(out, SAID, "out %d, row %c, started again %d", now, row, out_now(j));
+}
+
 static void ask_settings(struct judging *j, char out[SAID])
 {
 	uint8_t value[FZN_SETTING_VALUE_MAX];
@@ -1499,6 +1595,71 @@ static void test_an_admin_voted_out(void)
 	done(h, 1u);
 }
 
+/* WHAT A ROOT SAID BEFORE ITS LINE STANDS, whatever was signed with its key after. B revokes a
+ * tablet; B is stolen, and whoever has it undoes that; A takes B out at the last thing B did
+ * itself. The undo does not count, and what it was written over was the only copy of what does:
+ * the tablet was let in again at every host that had heard the thief, for good. */
+static void test_what_was_said_before_the_line(void)
+{
+	struct host *h[1];
+	uint8_t line[FZN_ROOT_ACT_ID_LEN];
+
+	say_start(h, 1u);
+	say_revoke(B, T, &member_cap);
+	CHECK(fzn_node_journal_head(&journal, who[B].pub, line), "fixture: B's last act");
+	say_in_every_order("B's word", ask_tablet, "out 1, row R, started again 1");
+	say_after(B, 0u, 0);
+	say_in_every_order("the thief's undo, before anybody knows", ask_tablet, "out 0, row W, started again 0");
+	say_out(h[0], A, B, line);
+	say_in_every_order("B out at its line", ask_tablet, "out 1, row R, started again 1");
+	/* AND HOWEVER MUCH THE THIEF SAID, of which the last is again an undo. */
+	say_after(B, 0u, 1);
+	say_after(B, 3u, 0);
+	say_in_every_order("B out, and the thief going on", ask_tablet, "out 1, row R, started again 1");
+	done(h, 1u);
+
+	/* THE OTHER WAY ABOUT: B undid it itself, and the thief revokes the tablet anew. */
+	say_start(h, 1u);
+	say_revoke(B, T, &member_cap);
+	say_after(B, 0u, 0);
+	CHECK(fzn_node_journal_head(&journal, who[B].pub, line), "fixture: B's last act");
+	say_after(B, 0u, 1);
+	say_in_every_order("revoked anew", ask_tablet, "out 1, row R, started again 1");
+	say_out(h[0], A, B, line);
+	say_in_every_order("B out at its undo", ask_tablet, "out 0, row W, started again 0");
+	done(h, 1u);
+
+	/* AND A THIEF WHO GOES ON FOR EIGHTY: more than is kept of one device. Nothing B said gives
+	 * way for it, the device ends as revoked, and a host started again says the same. */
+	say_start(h, 1u);
+	say_revoke(B, T, &member_cap);
+	say_after(B, 0u, 0);
+	CHECK(fzn_node_journal_head(&journal, who[B].pub, line), "fixture: B's last act");
+	{
+		size_t order[sizeof(made) / sizeof(made[0])], i;
+		struct judging *j;
+		char said[SAID];
+
+		for (i = 0; i < 40u; i++) {
+			say_after(B, 2u * i, 1);
+			say_after(B, 2u * i + 2u, 0);
+		}
+		for (i = 0; i < sizeof(order) / sizeof(order[0]); i++)
+			order[i] = i;
+		j = judging_new();
+		say_hear(j, order);
+		ask_tablet(j, said);
+		CHECK(strcmp(said, "out 1, row R, started again 1") == 0 && j->revs.kept_used == FZN_REVOCATION_KEPT_MAX,
+		      "eighty things said of one device: %s, %zu kept", said, j->revs.kept_used);
+		say_out(h[0], A, B, line);
+		say_hear(j, order);
+		ask_tablet(j, said);
+		CHECK(strcmp(said, "out 0, row W, started again 0") == 0, "a thief who went on long enough pushed out what B said: %s", said);
+		judging_free(j);
+	}
+	done(h, 1u);
+}
+
 static void cleared(const char *dir)
 {
 	static const char HEX[] = "0123456789abcdef";
@@ -1546,6 +1707,7 @@ int main(void)
 	test_a_contact();
 	test_far_from_the_first();
 	test_an_admin_voted_out();
+	test_what_was_said_before_the_line();
 	cleared(dir);
 	CHECK(rmdir(empty) == 0, "the quiet journal wrote something");
 	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);

@@ -500,13 +500,19 @@ typedef enum fzn_persist_slot {
 	 * elsewhere. STORE: lost, it is met when it says hello here.
 	 * `node/last_way.h` keeps it. sec 2218. */
 	FZN_PERSIST_LAST_WAY = 87u,
+	/* Per record, keyed by its hash: a revocation or withdrawal of a triple that has
+	 * had more than one, beside the one in force in ISSUED_REVOCATION or VOTE, packed as
+	 * a vote is. CORE: lost, what a root said before the line it was taken out at is lost
+	 * with it. A build of before reads those two as it did. `node/revoke.h` keeps it. sec
+	 * 2220. */
+	FZN_PERSIST_VOTE_KEPT = 88u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 88u
+#define FZN_PERSIST_SLOT_END 89u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

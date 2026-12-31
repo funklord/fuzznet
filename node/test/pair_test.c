@@ -5231,7 +5231,7 @@ static void test_revocations_of_thousands(const fzn_cap_id_t *cap)
 	                                           &hash_ops, &count) == FZN_PERSIST_ERR_ROOM,
 	      "a load of 1000 into 256 was not told it wants room");
 	room = NULL;
-	CHECK(fzn_node_revocations_rows(&many, &rows, &confirms) == FZN_PERSIST_OK && rows == 1000u
+	CHECK(fzn_node_revocations_rows(&many, &rows, &confirms, NULL) == FZN_PERSIST_OK && rows == 1000u
 	              && confirms == 0u && (room = calloc(rows, sizeof(*room))) != NULL
 	              && fzn_revocation_store_init(&sized, room, rows) == FZN_CHAIN_OK
 	              && fzn_node_revocations_load(&many, &sized, r.id.pubkey, NULL, NULL, &r.sign,

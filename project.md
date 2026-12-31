@@ -113066,5 +113066,24 @@ votes on a profile, who seals another host's values) says no to one demoted; and
 to the estate's settings before it is written, rather than written and passed over.
 *Rejected:* `fzn_node_apply_holds` in the callers: it asks of one capability, and each of them wants the rank.
 
+**What a root had said was lost under what a thief said after.** Of one key's word on one device a host kept the last
+record alone. A root revokes a tablet, is itself stolen, and whoever has it undoes the revocation; the root is taken out at
+the last thing it did itself. The undo then counts for nothing, as it should, and nothing was left under it: the tablet
+was let in again at every host that had heard the thief, for good, while a host that had not heard the thief kept it out.
+**Every record is kept now, and what they say together is worked out from the ones that count** (`fzn_revocation_kept_t`):
+revoked while one revocation has nothing after it, by what each record names. Nothing new travels between hosts. On disk
+the record in force is where it was, in the row an older build reads and hands others, and the ones beside it are in a
+slot of their own (`FZN_PERSIST_VOTE_KEPT`) which an older build never opens: it believes what it did before. When who is
+in charge changes, the row in force is changed with it (`fzn_node_votes_settle`), so a host paired after the theft is
+handed what counts. A record that comes before what it names, or after what follows it, is taken all the same, which is
+what makes the answer one whatever the order.
+Of one hand on one device 64 records are kept, the last always a revocation, and none gives way for a later one: a thief
+who goes on for ever cannot push out what was said before. The price is that a device let in again thirty-one times by one
+hand stays out until it has another key.
+*Rejected:* one place more for the record before: a thief signs three and it is gone. Refusing the record of a root
+already taken out: at most hosts it comes before the root is out.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
-`an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`.
+`an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
+from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
+`the-vote-in-force-is-not-put-in-its-row`, `the-last-thing-kept-is-an-undo`.

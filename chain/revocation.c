@@ -128,6 +128,9 @@ int fzn_revocation_store_sound(const fzn_revocation_store_t *store)
 	if (store->confirms_used > store->confirm_capacity
 	    || (store->confirms_used > 0u && !store->confirms))
 		return 0;
+	/* And for the kept records, sec 2220. */
+	if (store->kept_used > store->kept_capacity || (store->kept_used > 0u && !store->kept))
+		return 0;
 	return 1;
 }
 
@@ -328,7 +331,37 @@ fzn_chain_err_t fzn_revocation_store_init(fzn_revocation_store_t *store, fzn_rev
 	store->confirm_hash = NULL;
 	/* No act log: nothing a revoked key did stands, sec 496. */
 	store->acts = NULL;
+	/* Each entry's last word alone, until sec 2220's table is given. */
+	store->kept = NULL;
+	store->kept_capacity = 0;
+	store->kept_used = 0;
 
+	return FZN_CHAIN_OK;
+}
+
+fzn_chain_err_t fzn_revocation_store_set_kept(fzn_revocation_store_t *store, fzn_revocation_kept_t *table,
+                                              size_t capacity)
+{
+	/* BEFORE ANY ENTRY: one held already has no records to show for itself. */
+	if (!store || !table || capacity == 0u || store->used || store->kept)
+		return FZN_CHAIN_ERR_MALFORMED;
+	store->kept = table;
+	store->kept_capacity = capacity < UINT32_MAX ? capacity : UINT32_MAX - 1u;
+	store->kept_used = 0;
+	store->generation++;
+	return FZN_CHAIN_OK;
+}
+
+fzn_chain_err_t fzn_revocation_store_use_kept(fzn_revocation_store_t *store, fzn_revocation_kept_t *table,
+                                              size_t capacity)
+{
+	if (!store || !table || capacity == 0u || !store->kept || corrupt(store) || capacity < store->kept_used)
+		return FZN_CHAIN_ERR_MALFORMED;
+	if (table != store->kept && store->kept_used)
+		memmove(table, store->kept, store->kept_used * sizeof(*table));
+	store->kept = table;
+	store->kept_capacity = capacity < UINT32_MAX ? capacity : UINT32_MAX - 1u;
+	store->generation++;
 	return FZN_CHAIN_OK;
 }
 
@@ -646,6 +679,161 @@ static size_t find_admin(const fzn_revocation_store_t *store, const uint8_t *key
 	return a;
 }
 
+/* ---- what an entry's records say together, sec 2220 ------------------------ */
+
+/* The kept record at `at`, one past its place: NULL at the end, and for a place past the table. */
+static fzn_revocation_kept_t *kept_at(const fzn_revocation_store_t *store, uint32_t at)
+{
+	return at && at <= store->kept_used ? &store->kept[at - 1u] : NULL;
+}
+
+static int is_id(const uint8_t *a, const uint8_t *b)
+{
+	return fzn_ct_memeq(a, b, FZN_REVOCATION_ID_LEN);
+}
+
+/* WHETHER `s` COMES AFTER THE REVOCATION `r` in what their issuer said: it undoes it, or
+ * follows it. By what a record names and nothing else -- not by the time it states, which
+ * its signer writes and nothing bounds (`fzn_revocation_issued_at`). */
+static int comes_after(const fzn_revocation_kept_t *s, const fzn_revocation_kept_t *r)
+{
+	return s != r && is_id(s->names, r->held);
+}
+
+/* WHAT THE RECORDS OF `entry` SAY, into `out`'s last-word fields, in whatever order they came:
+ * REVOKED while one of its revocations has nothing after it, and otherwise undone by the
+ * withdrawal nothing follows. With `counting` only those a removed root's line leaves it.
+ * `lives` (NULL for nobody asking) is given the revocations left standing, whose lines all
+ * hold. 0 when none of the records is one to go by. */
+static int records_say(const fzn_revocation_store_t *store, const fzn_revocation_t *entry, int counting,
+                       fzn_revocation_t *out, const fzn_revocation_kept_t *lives[FZN_REVOCATION_KEPT_MAX])
+{
+	const fzn_revocation_kept_t *said[FZN_REVOCATION_KEPT_MAX], *k, *best = NULL;
+	size_t n = 0, i, j;
+	uint32_t at;
+
+	for (at = entry->kept; (k = kept_at(store, at)) != NULL && n < FZN_REVOCATION_KEPT_MAX; at = k->next)
+		if (!counting || store->roots->counts(store->roots->ctx, entry->issuer, k->held))
+			said[n++] = k;
+	out->lives = 0;
+	for (i = 0; i < n; i++) {
+		int after = 0;
+
+		if (said[i]->withdrawal)
+			continue;
+		for (j = 0; j < n && !after; j++)
+			/* A WITHDRAWAL IS OF ITS TARGET'S EPOCH, sec 400, or of nothing. */
+			after = comes_after(said[j], said[i]) && (!said[j]->withdrawal || said[j]->epoch == said[i]->epoch);
+		if (after)
+			continue;
+		if (lives)
+			lives[out->lives] = said[i];
+		out->lives++;
+		/* ONE TO NAME, the same at every host that holds these. */
+		if (!best || said[i]->epoch > best->epoch
+		    || (said[i]->epoch == best->epoch && memcmp(said[i]->held, best->held, FZN_REVOCATION_ID_LEN) > 0))
+			best = said[i];
+	}
+	if (best) {
+		memcpy(out->id, best->held, FZN_REVOCATION_ID_LEN);
+		memcpy(out->held, best->held, FZN_REVOCATION_ID_LEN);
+		memcpy(out->cut, best->cut, FZN_REVOCATION_ID_LEN);
+		out->epoch = best->epoch;
+		out->withdrawn = 0;
+		return 1;
+	}
+	for (i = 0; i < n; i++) {
+		int after = 0;
+
+		if (!said[i]->withdrawal)
+			continue;
+		/* FOLLOWED by a revocation naming the one it undid: that one is undone in turn. */
+		for (j = 0; j < n && !after; j++)
+			after = !said[j]->withdrawal && is_id(said[j]->names, said[i]->names);
+		if (after)
+			continue;
+		if (!best || said[i]->epoch > best->epoch
+		    || (said[i]->epoch == best->epoch && memcmp(said[i]->held, best->held, FZN_REVOCATION_ID_LEN) > 0))
+			best = said[i];
+	}
+	if (!best)
+		return 0;
+	memcpy(out->id, best->names, FZN_REVOCATION_ID_LEN);
+	memcpy(out->held, best->held, FZN_REVOCATION_ID_LEN);
+	out->epoch = best->epoch;
+	out->withdrawn = 1;
+	/* THE LINE OF THE VOTE IT UNDID, once that is here, before the undo or after it. */
+	memset(out->cut, 0, FZN_REVOCATION_ID_LEN);
+	for (i = 0; i < n; i++)
+		if (is_id(said[i]->held, best->names))
+			memcpy(out->cut, said[i]->cut, FZN_REVOCATION_ID_LEN);
+	return 1;
+}
+
+/* AN ENTRY AS IT STANDS NOW: itself, or, where its issuer is a root whose last word does not
+ * count, `was` holding the last that does. An issuer no root is judged whole elsewhere. */
+static const fzn_revocation_t *as_it_stands(const fzn_revocation_store_t *store, const fzn_revocation_t *entry,
+                                            fzn_revocation_t *was)
+{
+	if (!entry->kept || !store->roots || !store->roots->member(store->roots->ctx, entry->issuer)
+	    || (entry->lives <= 1u && store->roots->counts(store->roots->ctx, entry->issuer, entry->held)))
+		return entry;
+	*was = *entry;
+	return records_say(store, entry, 1, was, NULL) ? was : entry;
+}
+
+size_t fzn_revocation_entry_of(const fzn_revocation_store_t *store, const uint8_t issuer[FZN_PUBKEY_LEN],
+                               const fzn_cap_id_t *capability, const uint8_t grantee[FZN_PUBKEY_LEN])
+{
+	if (!store || corrupt(store) || !store->entries || !issuer || !capability || !grantee)
+		return store ? store->used : 0u;
+	return find_entry(store, issuer, capability, grantee);
+}
+
+int fzn_revocation_keeps(const fzn_revocation_store_t *store, size_t at, const uint8_t held[FZN_REVOCATION_ID_LEN])
+{
+	const fzn_revocation_kept_t *k;
+	uint32_t next;
+
+	if (!store || !held || corrupt(store) || !store->entries || at >= store->used)
+		return 0;
+	for (next = store->entries[at].kept; (k = kept_at(store, next)) != NULL; next = k->next)
+		if (is_id(k->held, held))
+			return 1;
+	return !store->entries[at].kept && is_id(store->entries[at].held, held);
+}
+
+int fzn_revocation_in_force(const fzn_revocation_store_t *store, size_t at, uint8_t held[FZN_REVOCATION_ID_LEN])
+{
+	const fzn_revocation_t *entry;
+	fzn_revocation_t was;
+
+	if (!store || !held || corrupt(store) || !store->entries || at >= store->used)
+		return 0;
+	entry = as_it_stands(store, &store->entries[at], &was);
+	memcpy(held, entry->held, FZN_REVOCATION_ID_LEN);
+	return !store->roots || !store->roots->member(store->roots->ctx, entry->issuer)
+	       || store->roots->counts(store->roots->ctx, entry->issuer, entry->held);
+}
+
+/* WHETHER `act` STANDS UNDER THE LINES `entry` DRAWS: every one of them, where more than one
+ * of its revocations has nothing after it. */
+static int under_its_lines(const fzn_revocation_store_t *store, const fzn_revocation_t *entry,
+                           const uint8_t *grantee, const uint8_t *act)
+{
+	const fzn_revocation_kept_t *lives[FZN_REVOCATION_KEPT_MAX];
+	const int root = store->roots && store->roots->member(store->roots->ctx, entry->issuer);
+	fzn_revocation_t was = *entry;
+	size_t i;
+
+	if (entry->withdrawn || entry->lives <= 1u || !records_say(store, entry, root, &was, lives))
+		return !all_zero(entry->cut, FZN_REVOCATION_ID_LEN) && store->acts->stands(store->acts->ctx, grantee, entry->cut, act);
+	for (i = 0; i < was.lives; i++)
+		if (all_zero(lives[i]->cut, FZN_REVOCATION_ID_LEN) || !store->acts->stands(store->acts->ctx, grantee, lives[i]->cut, act))
+			return 0;
+	return 1;
+}
+
 /* WHICH ENTRIES A HOP COUNTS: those naming its capability and grantee, from
  * an issuer entitled to revoke it -- the root or an ancestor, the grantor of
  * hop `j` for some `j <= i`, the smallest-j rule sec 13c settled -- or an
@@ -667,6 +855,18 @@ struct hop_question {
 	uint64_t floor;
 };
 
+/* ENTRY `e` AS IT STANDS NOW, for a question about its hop; NULL for one about another. */
+static const fzn_revocation_t *asked(const fzn_revocation_store_t *store, size_t e, const struct hop_question *h,
+                                     fzn_revocation_t *was)
+{
+	const fzn_revocation_t *entry = &store->entries[e];
+
+	if (!fzn_ct_memeq(entry->capability.b, h->capability->b, FZN_CAP_ID_LEN)
+	    || !fzn_ct_memeq(entry->grantee, h->grantees[h->i], FZN_PUBKEY_LEN))
+		return NULL;
+	return as_it_stands(store, entry, was);
+}
+
 /* WHETHER AN ENTRY IS A ROOT'S THAT COUNTS. With a root set, sec 406: a
  * member root whose record the set says still counts -- the record held now,
  * so a removed root's withdrawal after its cut counts no more than its
@@ -685,8 +885,8 @@ static int counts(const fzn_revocation_store_t *store, const fzn_revocation_t *e
 {
 	size_t j;
 
-	if (!fzn_ct_memeq(entry->capability.b, h->capability->b, FZN_CAP_ID_LEN)
-	    || !fzn_ct_memeq(entry->grantee, h->grantees[h->i], FZN_PUBKEY_LEN))
+	/* `asked` said no: another capability's, or another key's. */
+	if (!entry)
 		return 0;
 	if (h->has_floor && entry->epoch <= h->floor)
 		return 0;
@@ -729,7 +929,8 @@ static int epoch_closed(const fzn_revocation_store_t *store, const struct hop_qu
 	size_t e, left = 0;
 
 	for (e = 0; e < store->used; e++) {
-		const fzn_revocation_t *entry = &store->entries[e];
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, h, &was);
 
 		if (counts(store, entry, h)
 		    && (entry->epoch > epoch || (entry->epoch == epoch && entry->withdrawn)))
@@ -760,7 +961,8 @@ static uint64_t open_epoch(const fzn_revocation_store_t *store, const struct hop
 	have = !epoch_closed(store, h, first, q);
 
 	for (e = 0; e < store->used; e++) {
-		const fzn_revocation_t *entry = &store->entries[e];
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, h, &was);
 
 		if (!counts(store, entry, h))
 			continue;
@@ -795,7 +997,8 @@ static int root_pass(const fzn_revocation_store_t *store, struct hop_question *h
 	if (!root_key && !store->roots)
 		return 0;
 	for (e = 0; e < store->used; e++) {
-		const fzn_revocation_t *entry = &store->entries[e];
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, h, &was);
 
 		if (!counts(store, entry, h) || !root_entry(store, entry, root_key))
 			continue;
@@ -836,10 +1039,13 @@ static enum hop_verdict judge_votes(const fzn_revocation_store_t *store, struct 
 	if (root_pass(store, h, root_key))
 		return HOP_ROOT;
 	for (e = 0; e < store->used; e++) {
-		if (!counts(store, &store->entries[e], h))
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, h, &was);
+
+		if (!counts(store, entry, h))
 			continue;
 		total++;
-		if (!store->entries[e].withdrawn)
+		if (!entry->withdrawn)
 			live++;
 	}
 	if (live >= q)
@@ -850,7 +1056,8 @@ static enum hop_verdict judge_votes(const fzn_revocation_store_t *store, struct 
 		return HOP_FREE;
 	epoch = open_epoch(store, h, q);
 	for (e = 0; e < store->used; e++) {
-		const fzn_revocation_t *entry = &store->entries[e];
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, h, &was);
 
 		if (!counts(store, entry, h) || entry->epoch != epoch)
 			continue;
@@ -1256,9 +1463,10 @@ int fzn_revocation_act_stands(const fzn_revocation_store_t *store,
 	h.has_floor = 0;
 	h.floor = 0;
 	for (e = 0; e < store->used; e++) {
-		const fzn_revocation_t *entry = &store->entries[e];
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, &h, &was);
 
-		if (entry->withdrawn && counts(store, entry, &h) && root_entry(store, entry, grantors[0])
+		if (counts(store, entry, &h) && entry->withdrawn && root_entry(store, entry, grantors[0])
 		    && (!h.has_floor || entry->epoch > h.floor)) {
 			h.floor = entry->epoch;
 			h.has_floor = 1;
@@ -1267,15 +1475,15 @@ int fzn_revocation_act_stands(const fzn_revocation_store_t *store,
 	if (!store->acts)
 		return 0;
 	for (e = 0; e < store->used; e++) {
-		const fzn_revocation_t *entry = &store->entries[e];
+		fzn_revocation_t was;
+		const fzn_revocation_t *const entry = asked(store, e, &h, &was);
 
 		if (!counts(store, entry, &h))
 			continue;
 		if (entry->withdrawn && !(verdict == HOP_LATCHED && entry->epoch == current))
 			continue;
 		binding++;
-		if (all_zero(entry->cut, FZN_REVOCATION_ID_LEN)
-		    || !store->acts->stands(store->acts->ctx, grantees[i], entry->cut, act))
+		if (!under_its_lines(store, entry, grantees[i], act))
 			return 0;
 	}
 	return binding > 0u;
@@ -1464,6 +1672,91 @@ static fzn_chain_err_t entitled_as_admin(fzn_revocation_store_t *store,
 	return FZN_CHAIN_OK;
 }
 
+/* ADMISSION WHERE EVERY RECORD IS KEPT, sec 2220: nothing is refused for coming before what
+ * it names or after what follows it. It is put with the others of its entry, and what they
+ * say together is worked out again, so two hosts holding the same records say the same. */
+static fzn_chain_err_t admit_kept(fzn_revocation_store_t *store, fzn_revocation_record_t record,
+                                  const uint8_t id[FZN_REVOCATION_ID_LEN], size_t at, fzn_manifest_state_t *manifest)
+{
+	const uint32_t withdrawal = fzn_revocation_is_withdrawal(record) ? 1u : 0u;
+	fzn_revocation_kept_t *k, *last = NULL;
+	uint32_t next, n = 0;
+	fzn_revocation_t *entry;
+
+	for (next = at < store->used ? store->entries[at].kept : 0u; (k = kept_at(store, next)) != NULL && n <= FZN_REVOCATION_KEPT_MAX;
+	     next = k->next, n++) {
+		if (is_id(k->held, id)) {
+			/* HELD ALREADY, however often a peer that is behind says it again. */
+			if (!withdrawal)
+				fzn_manifest_satisfy(manifest, fzn_revocation_issuer(record), fzn_revocation_capability(record),
+				                     fzn_revocation_grantee(record));
+			return FZN_CHAIN_OK;
+		}
+		/* A WITHDRAWAL CARRIES ITS TARGET'S EPOCH, sec 400. */
+		if (withdrawal && !k->withdrawal && is_id(k->held, fzn_revocation_supersedes(record))
+		    && k->epoch != fzn_revocation_epoch(record))
+			return FZN_CHAIN_ERR_UNKNOWN_TARGET;
+		last = k;
+	}
+	if ((at == store->used && store->used >= store->capacity)
+	    || (n < FZN_REVOCATION_KEPT_MAX && store->kept_used >= store->kept_capacity)) {
+		REV_LOG(store, "chain/revocation", FLOG_CRIT,
+		        "revocation store full at %zu of %zu entries and %zu of %zu records, and nothing here expires, so "
+		        "a %s could not be admitted",
+		        store->used, store->capacity, store->kept_used, store->kept_capacity, withdrawal ? "withdrawal" : "revocation");
+		return FZN_CHAIN_ERR_STORE_FULL;
+	}
+	if (at == store->used) {
+		memset(&store->entries[at], 0, sizeof(store->entries[at]));
+		store->entries[at].capability = *fzn_revocation_capability(record);
+		memcpy(store->entries[at].grantee, fzn_revocation_grantee(record), FZN_PUBKEY_LEN);
+		memcpy(store->entries[at].issuer, fzn_revocation_issuer(record), FZN_PUBKEY_LEN);
+		store->used++;
+	}
+	entry = &store->entries[at];
+	if (n >= FZN_REVOCATION_KEPT_MAX)
+		goto said_enough;
+	k = &store->kept[store->kept_used++];
+	if (last)
+		last->next = (uint32_t)store->kept_used;
+	else
+		entry->kept = (uint32_t)store->kept_used;
+	memcpy(k->held, id, FZN_REVOCATION_ID_LEN);
+	memcpy(k->names, fzn_revocation_supersedes(record), FZN_REVOCATION_ID_LEN);
+	memcpy(k->cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);
+	k->epoch = fzn_revocation_epoch(record);
+	k->withdrawal = withdrawal;
+	k->next = 0;
+	(void)records_say(store, entry, 0, entry, NULL);
+	/* THE LAST PLACE IS NOT AN UNDO'S. By what the whole says, not by which came last, so
+	 * that a host reading these rows again in another order reads them all. */
+	if (n + 1u == FZN_REVOCATION_KEPT_MAX && entry->withdrawn && last) {
+		last->next = 0;
+		store->kept_used--;
+		(void)records_say(store, entry, 0, entry, NULL);
+		goto said_enough;
+	}
+	if (entry->lives > 1u)
+		REV_LOG(store, "chain/revocation", FLOG_NOTE,
+		        "%u revocations of %02x%02x%02x%02x by %02x%02x%02x%02x stand with nothing here to say which came last: all "
+		        "their lines hold, and all are to be undone",
+		        entry->lives, entry->grantee[0], entry->grantee[1], entry->grantee[2], entry->grantee[3], entry->issuer[0],
+		        entry->issuer[1], entry->issuer[2], entry->issuer[3]);
+	store->generation++;
+	if (!withdrawal)
+		fzn_manifest_satisfy(manifest, fzn_revocation_issuer(record), fzn_revocation_capability(record),
+		                     fzn_revocation_grantee(record));
+	return FZN_CHAIN_OK;
+
+said_enough:
+	REV_LOG(store, "chain/revocation", FLOG_WARN,
+	        "key %02x%02x%02x%02x has said %u things of %02x%02x%02x%02x, as many as are kept: another %s of its is not taken, "
+	        "and the device stays revoked by it",
+	        entry->issuer[0], entry->issuer[1], entry->issuer[2], entry->issuer[3], n, entry->grantee[0], entry->grantee[1],
+	        entry->grantee[2], entry->grantee[3], withdrawal ? "withdrawal" : "revocation");
+	return withdrawal ? FZN_CHAIN_ERR_UNKNOWN_TARGET : FZN_CHAIN_OK;
+}
+
 fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
                                 fzn_revocation_offer_t offer,
                                 const uint8_t root[FZN_PUBKEY_LEN],
@@ -1585,6 +1878,11 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 	at = find_entry(store, fzn_revocation_issuer(record),
 	                fzn_revocation_capability(record), fzn_revocation_grantee(record));
 
+	/* WHERE EVERY RECORD IS KEPT, sec 2220, none has to come in its turn. What
+	 * follows is a store holding each entry's last word alone. */
+	if (store->kept)
+		return corrupt(store) ? FZN_CHAIN_ERR_MALFORMED : admit_kept(store, record, id, at, manifest);
+
 	/* A WITHDRAWAL FOR A TRIPLE THIS STORE HAS NEVER HELD IS STORED AS A
 	 * TOMBSTONE, and this refused it until 2026-09-03.
 	 *
@@ -1652,6 +1950,8 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 			/* A tombstone undid a vote this host never saw, so it
 			 * keeps no line of that vote's. */
 			memset(store->entries[store->used].cut, 0, FZN_REVOCATION_ID_LEN);
+			store->entries[store->used].kept = 0;
+			store->entries[store->used].lives = 0;
 			store->used++;
 			store->generation++;
 			return FZN_CHAIN_OK;
@@ -1905,6 +2205,8 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 	store->entries[store->used].epoch = fzn_revocation_epoch(record);
 	memcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);
 	memcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);
+	store->entries[store->used].kept = 0;
+	store->entries[store->used].lives = 0;
 	store->used++;
 	/* An answer this store gives may now differ; sec 354. */
 	store->generation++;

@@ -1811,7 +1811,7 @@ static void test_delegate(void)
 	{
 		fzn_revocation_t rev;
 		fzn_revocation_store_t revs = { &rev, 1, 1, NULL, 0, 1, 0, { { 0 } }, NULL, 0, 0,
-			                        NULL, NULL, NULL, 0, 0, NULL, NULL };
+			                        NULL, NULL, NULL, 0, 0, NULL, NULL, NULL, 0, 0 };
 
 		memset(&rev, 0, sizeof(rev));
 		cap_id(&rev.capability, 0xc0);

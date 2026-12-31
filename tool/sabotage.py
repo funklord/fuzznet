@@ -48276,6 +48276,34 @@ SABOTAGES = [
 		"\t\t\tif (fzn_revocation_admin_stands(ap->revocations, key)) {\n",
 		"what an admin set while it stood is refused by whoever hears it after the vote, so two hosts hold two settings; trusted_test -- sec 2220",
 	),
+	(
+		"what-a-root-said-before-its-line-is-gone",
+		"chain/revocation.c",
+		"\t*was = *entry;\n\treturn records_say(store, entry, 1, was, NULL) ? was : entry;\n",
+		"\treturn entry;\n",
+		"whoever stole a root undoes what it had revoked while it was trusted, and taking the root out does not bring it back; trusted_test -- sec 2220",
+	),
+	(
+		"what-a-root-said-before-is-not-saved",
+		"node/revoke.c",
+		"\tif (revocations->kept && load_vote(store, subject, old, old_hops, &n) && memcmp(old, record, sizeof(old)) != 0\n",
+		"\tif (0 && load_vote(store, subject, old, old_hops, &n) && memcmp(old, record, sizeof(old)) != 0\n",
+		"after a restart only the thief's last word is there, and the device it let in is let in again; trusted_test -- sec 2220",
+	),
+	(
+		"the-vote-in-force-is-not-put-in-its-row",
+		"node/apply.c",
+		"\tif (ap->votes_at != fzn_revocation_generation(ap->revocations)) {\n",
+		"\tif (0) {\n",
+		"a host that comes later is handed the thief's undo and never what the root said, so it alone lets the device in; trusted_test -- sec 2220",
+	),
+	(
+		"the-last-thing-kept-is-an-undo",
+		"chain/revocation.c",
+		"\tif (n + 1u == FZN_REVOCATION_KEPT_MAX && entry->withdrawn && last) {\n",
+		"\tif (0 && last) {\n",
+		"a device let in and out by one hand as often as is kept ends as let in, and can be revoked by it no more; trusted_test -- sec 2220",
+	),
 ]
 
 

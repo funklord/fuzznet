@@ -37,6 +37,7 @@ static const struct {
 
 	/* WHO IS WHO, so that nothing said here is unsaid by leaving. */
 	{ FZN_PERSIST_VOTE, FZN_HANDOVER_THERE, "revocations" },
+	{ FZN_PERSIST_VOTE_KEPT, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_ROOT_CHANGE, FZN_HANDOVER_THERE, "devices in charge" },
 	{ FZN_PERSIST_TRUSTED, FZN_HANDOVER_THERE, "devices in charge" },
 	{ FZN_PERSIST_GRANT, FZN_HANDOVER_THERE, "devices" },

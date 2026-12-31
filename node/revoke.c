@@ -15,6 +15,19 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Diagnostics through flog, vendored and possibly absent (sec 209), in the category the
+ * revocation store was given. */
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#define REVOKE_LOG(revocations, sev, ...)                                                             \
+	do {                                                                                          \
+		if ((revocations)->log)                                                               \
+			flog_printf((revocations)->log, "node/revoke", sev, FLOG_MSG_NONE, __VA_ARGS__); \
+	} while (0)
+#else
+#define REVOKE_LOG(revocations, sev, ...) ((void)0)
+#endif
+
 #define BLOB_LEN ((size_t)FZN_PERSIST_HEAD_LEN + FZN_REVOCATION_LEN)
 
 const char *fzn_node_revoke_err_str(fzn_node_revoke_err_t err)
@@ -107,6 +120,12 @@ static int open_authority(const fzn_node_authority_t *authority,
 			return 0;
 	return 1;
 }
+
+static int keep_vote(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
+                     const uint8_t record[FZN_REVOCATION_LEN],
+                     const uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t hop_count);
+static int holds_exactly(const fzn_revocation_store_t *revocations, const fzn_hash_ops_t *hash,
+                         const uint8_t record[FZN_REVOCATION_LEN], fzn_revocation_record_t rec);
 
 /* Revoke, or with `withdraw` undo the revocation held for `grantee`: one
  * path, so standing, admission and the save are the same for both. A
@@ -208,8 +227,16 @@ static fzn_node_revoke_err_t issue(struct fzn_node_roots *roots, const fzn_node_
 	                                                                   authority->hop_count)
 	                                      : fzn_revocation_offer_root(rec),
 	                            root, id->sign, id->hash, NULL)
-	               != FZN_CHAIN_OK)
+	               != FZN_CHAIN_OK
+	    || !holds_exactly(revocations, id->hash, record, rec))
 		return FZN_NODE_REVOKE_STORE_REFUSED;
+	/* WHAT THIS HOST SAID BEFORE STAYS, sec 2220, before the row it is in is written over. */
+	if (held && revocations->kept) {
+		static const uint8_t NO_HOPS[1][FZN_HOP_LEN];
+
+		if (!keep_vote(store, id->hash, previous, authority ? authority->hops : NO_HOPS, authority ? authority->hop_count : 0u))
+			return FZN_NODE_REVOKE_NOT_SAVED;
+	}
 
 	{
 		uint32_t wrote = 0;
@@ -332,6 +359,9 @@ int fzn_node_issued_revocation(const fzn_persist_ops_t *store,
 	return load_slot(store, FZN_PERSIST_ISSUED_REVOCATION, grantee, record);
 }
 
+static int load_vote_of(const fzn_persist_ops_t *store, fzn_persist_slot_t slot,
+                        const uint8_t subject[FZN_PUBKEY_LEN], uint8_t record[FZN_REVOCATION_LEN],
+                        uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count);
 static int load_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
                      uint8_t record[FZN_REVOCATION_LEN],
                      uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count);
@@ -456,6 +486,37 @@ static int vote_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 	return 1;
 }
 
+/* WHAT WAS SAID BEFORE THE RECORD IN FORCE, sec 2220. One that will not admit is passed over,
+ * where a row above would stop the start: what is in force is read already, and nothing beside
+ * it takes a revocation back. */
+static int kept_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	static uint8_t vote_hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	struct revocations_walk *w = arg;
+	uint8_t record[FZN_REVOCATION_LEN];
+	fzn_chain_hop_t opened[FZN_CHAIN_MAX_HOPS];
+	fzn_revocation_record_t rec;
+	fzn_chain_err_t cerr = FZN_CHAIN_ERR_SHAPE;
+	size_t n = 0, h;
+
+	if (load_vote_of(w->store, FZN_PERSIST_VOTE_KEPT, subject, record, vote_hops, &n)
+	    && fzn_revocation_open(record, sizeof(record), &rec) == FZN_CHAIN_OK) {
+		for (h = 0; h < n && fzn_hop_open(vote_hops[h], FZN_HOP_LEN, &opened[h]) == FZN_CHAIN_OK; h++)
+			;
+		if (h == n)
+			cerr = fzn_revocation_admit(w->revocations,
+			                            n ? fzn_revocation_offer_chain(rec, opened, n)
+			                              : fzn_revocation_offer_root(rec),
+			                            w->root, w->sign, w->hash, NULL);
+	}
+	if (cerr == FZN_CHAIN_ERR_STORE_FULL)
+		return walk_failed(w, cerr);
+	if (cerr != FZN_CHAIN_OK)
+		REVOKE_LOG(w->revocations, FLOG_WARN, "the earlier revocation %02x%02x%02x%02x was not taken back in (%s): what is in "
+		           "force stands without it", subject[0], subject[1], subject[2], subject[3], fzn_chain_err_str(cerr));
+	return 1;
+}
+
 static int confirm_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 {
 	static uint8_t confirm_hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
@@ -547,6 +608,8 @@ fzn_persist_err_t fzn_node_revocations_load(const fzn_persist_ops_t *store,
 	 * store that changed underneath this node. sec 399. */
 	if (err == FZN_PERSIST_OK)
 		err = walk_slot(&w, FZN_PERSIST_VOTE, vote_walked);
+	if (err == FZN_PERSIST_OK && revocations->kept)
+		err = walk_slot(&w, FZN_PERSIST_VOTE_KEPT, kept_walked);
 	/* THE CONFIRMATIONS, sec 415, as fatally as the votes -- each admitted
 	 * once and saved because it was -- and only into a store that keeps a
 	 * table for them. One that does not skips them; they stay stored, and
@@ -570,15 +633,20 @@ static int row_counted(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 }
 
 fzn_persist_err_t fzn_node_revocations_rows(const fzn_persist_ops_t *store, size_t *entries,
-                                            size_t *confirms)
+                                            size_t *confirms, size_t *kept)
 {
+	size_t earlier = 0;
+
 	if (!store || !entries || !confirms)
 		return FZN_PERSIST_ERR_MALFORMED;
 	*entries = *confirms = 0;
 	if (!fzn_persist_each(store, FZN_PERSIST_ISSUED_REVOCATION, row_counted, entries)
 	    || !fzn_persist_each(store, FZN_PERSIST_VOTE, row_counted, entries)
+	    || !fzn_persist_each(store, FZN_PERSIST_VOTE_KEPT, row_counted, &earlier)
 	    || !fzn_persist_each(store, FZN_PERSIST_ADMIN_CONFIRM, row_counted, confirms))
 		return FZN_PERSIST_ERR_BACKEND;
+	if (kept)
+		*kept = *entries + earlier;
 	return FZN_PERSIST_OK;
 }
 
@@ -859,9 +927,9 @@ int fzn_node_estate_cut_held(const fzn_persist_ops_t *store, const uint8_t key[F
 	return h.held;
 }
 
-static int load_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
-                     uint8_t record[FZN_REVOCATION_LEN],
-                     uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
+static int load_vote_of(const fzn_persist_ops_t *store, fzn_persist_slot_t slot,
+                        const uint8_t subject[FZN_PUBKEY_LEN], uint8_t record[FZN_REVOCATION_LEN],
+                        uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
 {
 	uint8_t blob[VOTE_BLOB_MAX];
 	const uint8_t *body = blob + FZN_PERSIST_HEAD_LEN, *run = NULL;
@@ -874,7 +942,7 @@ static int load_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_P
 
 	/* READ AS THE SCHEMA SAYS, sec 1397: the body EXACTLY its record and
 	 * at most seven hops, under the head; then through its view. */
-	if (!store->load(store->ctx, FZN_PERSIST_VOTE, subject, blob, sizeof(blob), &len)
+	if (!store->load(store->ctx, slot, subject, blob, sizeof(blob), &len)
 	    || len < FZN_PERSIST_HEAD_LEN + FZN_REVOCATION_LEN + 1u
 	    || fzn_persist_wire_fzn_persist_vote_body_required(body, (uint32_t)(len - FZN_PERSIST_HEAD_LEN), &need)
 	               != SITU_OK
@@ -903,9 +971,16 @@ static int load_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_P
 	return 1;
 }
 
-static int save_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
-                     const uint8_t record[FZN_REVOCATION_LEN],
-                     const uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t hop_count)
+static int load_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
+                     uint8_t record[FZN_REVOCATION_LEN],
+                     uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t *hop_count)
+{
+	return load_vote_of(store, FZN_PERSIST_VOTE, subject, record, hops, hop_count);
+}
+
+static int save_vote_in(const fzn_persist_ops_t *store, fzn_persist_slot_t slot,
+                        const uint8_t subject[FZN_PUBKEY_LEN], const uint8_t record[FZN_REVOCATION_LEN],
+                        const uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t hop_count)
 {
 	uint8_t blob[VOTE_BLOB_MAX];
 	size_t body = FZN_REVOCATION_LEN + 1u + (hop_count * FZN_HOP_LEN);
@@ -920,8 +995,92 @@ static int save_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_P
 	                                                    &hops[0][0], (uint32_t)(hop_count * FZN_HOP_LEN), &wrote)
 	               != SITU_OK)
 		return 0;
-	return store->save(store->ctx, FZN_PERSIST_VOTE, subject, blob,
+	return store->save(store->ctx, slot, subject, blob,
 	                   (size_t)FZN_PERSIST_HEAD_LEN + body);
+}
+
+static int save_vote(const fzn_persist_ops_t *store, const uint8_t subject[FZN_PUBKEY_LEN],
+                     const uint8_t record[FZN_REVOCATION_LEN],
+                     const uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t hop_count)
+{
+	return save_vote_in(store, FZN_PERSIST_VOTE, subject, record, hops, hop_count);
+}
+
+/* KEPT BESIDE THE ONE IN FORCE, sec 2220: under its own hash, so one record is one row. */
+static int keep_vote(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash,
+                     const uint8_t record[FZN_REVOCATION_LEN],
+                     const uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t hop_count)
+{
+	uint8_t id[FZN_PUBKEY_LEN];
+
+	return hash->hash(hash->ctx, id, sizeof(id), record, FZN_REVOCATION_LEN)
+	       && save_vote_in(store, FZN_PERSIST_VOTE_KEPT, id, record, hops, hop_count);
+}
+
+/* `record` IN FORCE in its triple's row, what was there kept first, so that a stop between the
+ * two loses neither. */
+static int put_in_force(const fzn_persist_ops_t *store, const fzn_revocation_store_t *revocations,
+                        const fzn_hash_ops_t *hash, const uint8_t subject[FZN_PUBKEY_LEN],
+                        const uint8_t record[FZN_REVOCATION_LEN],
+                        const uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], size_t hop_count)
+{
+	static uint8_t old_hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	uint8_t old[FZN_REVOCATION_LEN];
+	size_t n = 0;
+
+	if (revocations->kept && load_vote(store, subject, old, old_hops, &n) && memcmp(old, record, sizeof(old)) != 0
+	    && !keep_vote(store, hash, old, (const uint8_t (*)[FZN_HOP_LEN])old_hops, n))
+		return 0;
+	return save_vote(store, subject, record, hops, hop_count);
+}
+
+int fzn_node_votes_settle(const fzn_persist_ops_t *store, const fzn_revocation_store_t *revocations,
+                          const fzn_hash_ops_t *hash, size_t *changed)
+{
+	static uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	size_t e, n_changed = 0;
+
+	if (changed)
+		*changed = 0;
+	if (!store || !store->load || !store->save || !revocations || !hash || !hash->hash)
+		return 0;
+	if (!revocations->kept || !revocations->roots)
+		return 1;
+	for (e = 0; e < revocations->used; e++) {
+		const fzn_revocation_t *const entry = &revocations->entries[e];
+		uint8_t held[FZN_REVOCATION_ID_LEN], record[FZN_REVOCATION_LEN], mine[FZN_REVOCATION_ID_LEN];
+		uint8_t subject[FZN_PUBKEY_LEN];
+		fzn_revocation_record_t rec;
+		size_t n = 0;
+
+		/* ONE RECORD IS IN FORCE WHOEVER SAYS WHAT, and an admin's all fall together. */
+		if (!entry->kept || entry->kept > revocations->kept_used || !revocations->kept[entry->kept - 1u].next
+		    || !revocations->roots->member(revocations->roots->ctx, entry->issuer)
+		    || !fzn_revocation_in_force(revocations, e, held)
+		    || !load_vote_of(store, FZN_PERSIST_VOTE_KEPT, held, record, hops, &n)
+		    || fzn_revocation_open(record, sizeof(record), &rec) != FZN_CHAIN_OK
+		    || !vote_subject(hash, rec, subject))
+			continue;
+		{
+			static uint8_t now_hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+			uint8_t now[FZN_REVOCATION_LEN];
+			size_t now_n = 0;
+
+			if (load_vote(store, subject, now, now_hops, &now_n)
+			    && hash->hash(hash->ctx, mine, sizeof(mine), now, sizeof(now)) && memcmp(mine, held, sizeof(held)) == 0)
+				continue;
+		}
+		if (!put_in_force(store, revocations, hash, subject, record, (const uint8_t (*)[FZN_HOP_LEN])hops, n))
+			return 0;
+		n_changed++;
+		REVOKE_LOG(revocations, FLOG_NOTE, "what %02x%02x%02x%02x said last of %02x%02x%02x%02x does not count, or counts again: the %s "
+		           "of its that does is in force", entry->issuer[0], entry->issuer[1], entry->issuer[2], entry->issuer[3],
+		           entry->grantee[0], entry->grantee[1], entry->grantee[2], entry->grantee[3],
+		           fzn_revocation_is_withdrawal(rec) ? "withdrawal" : "revocation");
+	}
+	if (changed)
+		*changed = n_changed;
+	return 1;
 }
 
 /* Is what `revocations` holds for `rec`'s triple exactly `rec`? A revocation
@@ -934,6 +1093,16 @@ static int holds_exactly(const fzn_revocation_store_t *revocations, const fzn_ha
 	uint8_t id[FZN_REVOCATION_ID_LEN], mine[FZN_REVOCATION_ID_LEN];
 	int withdrawn = 0;
 
+	/* WHERE EVERY RECORD IS KEPT the one in force is told by its own hash, sec 2220. */
+	if (revocations->kept) {
+		const size_t at = fzn_revocation_entry_of(revocations, fzn_revocation_issuer(rec),
+		                                          fzn_revocation_capability(rec), fzn_revocation_grantee(rec));
+
+		if (!hash->hash(hash->ctx, mine, sizeof(mine), record, FZN_REVOCATION_LEN) || at >= revocations->used)
+			return 0;
+		(void)fzn_revocation_in_force(revocations, at, id);
+		return memcmp(id, mine, sizeof(id)) == 0;
+	}
 	if (!fzn_revocation_lookup(revocations, fzn_revocation_issuer(rec),
 	                           fzn_revocation_capability(rec), fzn_revocation_grantee(rec), id,
 	                           &withdrawn))
@@ -943,6 +1112,19 @@ static int holds_exactly(const fzn_revocation_store_t *revocations, const fzn_ha
 	if (!hash->hash(hash->ctx, mine, sizeof(mine), record, FZN_REVOCATION_LEN))
 		return 0;
 	return !withdrawn && memcmp(id, mine, sizeof(id)) == 0;
+}
+
+/* Whether `record` is among those kept of its triple, in force or not. */
+static int kept_beside(const fzn_revocation_store_t *revocations, const fzn_hash_ops_t *hash,
+                       const uint8_t record[FZN_REVOCATION_LEN], fzn_revocation_record_t rec)
+{
+	uint8_t mine[FZN_REVOCATION_ID_LEN];
+
+	return revocations->kept && hash->hash(hash->ctx, mine, sizeof(mine), record, FZN_REVOCATION_LEN)
+	       && fzn_revocation_keeps(revocations,
+	                               fzn_revocation_entry_of(revocations, fzn_revocation_issuer(rec),
+	                                                       fzn_revocation_capability(rec), fzn_revocation_grantee(rec)),
+	                               mine);
 }
 
 /* ---- admin confirmations, sec 415 ------------------------------------ */
@@ -1163,13 +1345,22 @@ static fzn_node_pull_err_t finish_vote(fzn_node_vote_pull_t *pull,
 	                           root, sign, hash, NULL);
 	if (err == FZN_CHAIN_ERR_STORE_FULL && !admins_full(revocations, err))
 		return FZN_NODE_PULL_REFUSED;
-	if (err != FZN_CHAIN_OK || !holds_exactly(revocations, hash, pull->record, rec)) {
+	if (err != FZN_CHAIN_OK
+	    || (!holds_exactly(revocations, hash, pull->record, rec) && !kept_beside(revocations, hash, pull->record, rec))) {
 		pull->refused++;
 		return FZN_NODE_PULL_OK;
 	}
+	/* NOT IN FORCE, AND KEPT ALL THE SAME, sec 2220: what follows it is here already, and may
+	 * yet turn out not to count. */
+	if (!holds_exactly(revocations, hash, pull->record, rec)) {
+		if (!keep_vote(store, hash, pull->record, (const uint8_t (*)[FZN_HOP_LEN])pull->hops, pull->hop_count))
+			return FZN_NODE_PULL_NOT_SAVED;
+		pull->learned++;
+		return FZN_NODE_PULL_OK;
+	}
 	if (!vote_subject(hash, rec, subject)
-	    || !save_vote(store, subject, pull->record,
-	                  (const uint8_t (*)[FZN_HOP_LEN])pull->hops, pull->hop_count))
+	    || !put_in_force(store, revocations, hash, subject, pull->record,
+	                     (const uint8_t (*)[FZN_HOP_LEN])pull->hops, pull->hop_count))
 		return FZN_NODE_PULL_NOT_SAVED;
 	pull->learned++;
 	return FZN_NODE_PULL_OK;
