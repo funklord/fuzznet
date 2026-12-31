@@ -113578,3 +113578,19 @@ had read its root as it started and went on in the estate it was in: a setting m
 are `--new-root` and `--set-admin`, which put aside what the daemon takes up at its next start, and say so.
 
 **Tests:** `live_join` a2. Sabotage: `join-into-served-store`.
+
+## 2228. A call's lost device is waited for only where there was one, 2026-12-31 {#call-device-none}
+Status:  settled 2026-12-31
+Decides: call-device-none
+
+**A call where the machine has no microphone lost its sound for good once its speaker went away for
+a moment.** Sec 2105 opens the devices again after one was lost, and called the microphone lost
+where none was open afterwards. Where there had never been one -- a desktop with loudspeakers, a
+headset's plug pulled and put back -- it was looked for once a second to the end of the call: the
+speaker closed and opened each time, *Your phone has taken the call's sound* on the screen, and the
+other end told that nobody was there. The same with a microphone and no speaker.
+
+Which of the two there were is noted as one is lost, and only those are waited for. One that is
+there by then all the same is opened too.
+
+**Tests:** `call_audio_test`. Sabotage: `call-sound-waits-for-none`.

@@ -340,6 +340,9 @@ struct fzn_call_audio_engine {
 	 * other end. `lost_at` when it went, `told_failing` once its first
 	 * reopening failed, so a second's retry is not logged each time. */
 	bool in_lost = false, out_lost = false, told_failing = false;
+	/* WHICH OF THEM THERE WERE as one was lost, sec 2228: the other, never here, is not waited
+	 * for. */
+	bool had_in = false, had_out = false;
 	uint64_t lost_at = 0;
 	/* A DEVICE AWAY, by the above; THE PHONE IN A TELEPHONE CALL (sec
 	 * 2110), read once a second through `phone_in_call` where the phone
@@ -608,6 +611,8 @@ void fzn_call_audio_engine::mend_devices(uint64_t now)
 			return;
 		in_lost = !in_why.isEmpty();
 		out_lost = !out_why.isEmpty();
+		had_in = hearing();
+		had_out = playing();
 		lost_at = now;
 		told_failing = false;
 		device_away = true;
@@ -626,8 +631,8 @@ void fzn_call_audio_engine::mend_devices(uint64_t now)
 	close();
 	say_trouble(QString());
 	open(true, true);
-	in_lost = may_record && !hearing();
-	out_lost = !playing();
+	in_lost = had_in && may_record && !hearing();
+	out_lost = had_out && !playing();
 	if (!in_lost && !out_lost) {
 		device_away = false;
 		log(QObject::tr("The call's sound was opened again after %1 ms.").arg(now - lost_at));
@@ -861,6 +866,8 @@ bool fzn_call_audio::start(const QString &id)
 	e->test_sink = m_test_sink;
 	e->test_alive = m_test_alive;
 	e->test_reopen = m_test_reopen;
+	e->test_in_up = !test || m_test_source;
+	e->test_out_up = !test || m_test_sink;
 	/* THE PHONE IN A TELEPHONE CALL, read once a second (sec 2110): the
 	 * test's word, or the phone's. */
 	e->phone_in_call = m_test_phone_call;

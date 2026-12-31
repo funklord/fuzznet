@@ -35220,6 +35220,13 @@ SABOTAGES = [
 		"--pair writes into a store a running daemon serves, which never sees the device; live_device -- beerssh 2026-11-18",
 	),
 	(
+		"call-sound-waits-for-none",
+		"gui/call_audio.cpp",
+		"	in_lost = had_in && may_record && !hearing();\n	out_lost = had_out && !playing();\n",
+		"	in_lost = may_record && !hearing();\n	out_lost = !playing();\n",
+		"with no microphone, a speaker lost and back is opened again each second and the other end told nobody hears; call_audio_test -- sec 2228",
+	),
+	(
 		"join-into-served-store",
 		"node/daemon.c",
 		"\tif ((pair_hex || (accept_text && join)) && store_dir) {\n",

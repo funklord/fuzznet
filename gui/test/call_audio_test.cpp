@@ -453,6 +453,35 @@ int main(int argc, char **argv)
 		ida.stop();
 	}
 
+	/* A SPEAKER LOST WHERE THERE IS NO MICROPHONE (sec 2228), and the other way round: opened
+	 * again once, and that is the end of it. */
+	for (const bool speaker : { true, false }) {
+		fzn_call_audio may(node, nullptr);
+		bool alive = true;
+		int tries = 0;
+		uint64_t t = 50000;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		may.set_test_io(speaker ? fzn_call_audio::source_fn() : [](int16_t *, size_t) { return (size_t)0; },
+		                speaker ? [](const int16_t *, size_t) {} : fzn_call_audio::sink_fn());
+		may.set_test_devices([&alive](bool) { return alive; },
+		                     [&alive, &tries, speaker](bool input) {
+			                     if (input == speaker)
+				                     return false; /* there is none */
+			                     tries++;
+			                     return alive = true;
+		                     });
+		CHECK(may.start(CALL), "a call with one device did not start");
+		for (int i = 0; i < 60; i++, t += 20)
+			may.tick(t);
+		alive = false;
+		for (int i = 0; i < 200; i++, t += 20)
+			may.tick(t);
+		CHECK(tries == 1 && !may.away() && may.trouble().isEmpty(),
+		      "the one device of a call, back, was opened over and over for the one there never was");
+		may.stop();
+	}
+
 	/* A DEVICE LOST WHILE THE NODE REFUSES (sec 2128): opened again once a
 	 * second as ever, at whichever turn the refusals began. */
 	for (int first : { 25, 40 }) {
