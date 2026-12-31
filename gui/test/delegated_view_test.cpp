@@ -60,7 +60,7 @@ struct machine {
 	int there;
 };
 static std::vector<machine> machines = {
-	{ 0xaa, "nas", "do.backup=1 do.thumbs=2 disk=900 system=linux power=mains memory=32000 name=nas", 1 },
+	{ 0xaa, "nas", "do.backup=1 do.thumbs=2 disk=900 system=linux power=mains memory=32000 free=810 name=nas", 1 },
 	{ 0xbb, "laptop", "do.backup=1 disk=120 system=linux power=battery memory=16000 name=laptop", 1 },
 	{ 0xcc, "tower", "do.backup=1 disk=400 system=linux power=mains memory=64000 name=tower", 0 },
 	{ 0xdd, "phone", "disk=40 system=android power=battery memory=6000 room=two%20words name=phone", 1 },
@@ -562,6 +562,10 @@ int main(int argc, char **argv)
 		CHECK(value->findText("900") >= 0 && says(&v, "Now: 900 on nas, 120 on this device, 400 on tower, 40 on phone.")
 		              && says(&v, "so count as not having it: 1."),
 		      "what the machines say of the fact was not shown");
+		fact->setEditText("free");
+		CHECK(says(&v, "Now, in GiB, to about an eighth, where that machine's user keeps files: 810 on nas."),
+		      "what the space free is counted in was not said");
+		fact->setEditText("disk");
 	}
 	/* STATED TOO EARLY: nothing goes to the node, and the first thing lacking is gone to. */
 	{

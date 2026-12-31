@@ -23260,8 +23260,8 @@ SABOTAGES = [
 	(
 		'task-seconds-taken-for-ms',
 		'node/task.c',
-		'\t\treturn t->from_ms >= FROM_LEAST_MS;\n',
-		'\t\treturn 1;\n',
+		'\t\tif (t->from_ms >= FROM_LEAST_MS)\n',
+		'\t\tif (1)\n',
 		'from= in seconds is a moment of 1970, and the work is begun at once; tasks_test -- sec 2212',
 	),
 	(
@@ -23424,6 +23424,41 @@ SABOTAGES = [
 		'\t    && !w->until_ms && w->says == how && ',
 		'\t    && 0 && w->says == how && ',
 		'an end whose answer was lost is told to be over; tasks_test -- sec 2212',
+	),
+	(
+		'task-refusal-names-no-sign',
+		'node/task.c',
+		': no(w, "write >= or <=, not %c", x->how);',
+		': no(w, "say what a host must have%.0s", "");',
+		'a need written with > is refused in the words for any other fault; tasks_test -- sec 2212',
+	),
+	(
+		'task-number-without-a-unit',
+		'node/task.c',
+		'\tif (number_of(s, len, &v))\n\t\treturn no(x,',
+		'\tif (0)\n\t\treturn no(x,',
+		'wake=10 is refused without a word of its unit; tasks_test -- sec 2212',
+	),
+	(
+		'task-free-said-each-minute',
+		'node/task.c',
+		'\treturn said != UINT64_MAX && mib',
+		'\treturn 0 && said != UINT64_MAX && mib',
+		'what is free is a record to every host each time it moved; tasks_test -- sec 2212',
+	),
+	(
+		'task-free-flickers-at-a-whole-one',
+		'node/task.c',
+		'room = said * 128u > 256u ? said * 128u : 256u;',
+		'room = said * 128u > 256u ? said * 128u : 0u;',
+		'a disk that stands at one whole GiB is said at each look; tasks_test -- sec 2212',
+	),
+	(
+		'delegated-view-free-without-a-unit',
+		'gui/delegated_view.cpp',
+		': fact == QLatin1String("free") ? tr(',
+		': false ? tr(',
+		'nobody is told that what is free is counted in GiB; delegated_view_test -- sec 2212',
 	),
 	(
 		'targets-moved-under-their-asks',

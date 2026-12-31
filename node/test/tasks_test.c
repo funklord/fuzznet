@@ -100,8 +100,32 @@ static void test_what_it_says(void)
 		"from=now", "from=5", "from=2:00", "from=24:00", "from=02:60", "from=2027-02-29T02:00", "from=2027-1-05T02:00",
 		"from=2027-01-05", "phase=x", "every=", "with=%zz", "with=%", "with=%4", "voters=12", "whatever=1", "word",
 	};
+	static const char *const SAID[][2] = {
+		{ "needs=disk>100", "needs=disk>100: write >= or <=, not >" },
+		{ "needs=system=linux,disk<9", "needs=disk<9: write >= or <=, not <" },
+		{ "needs=os!linux", "needs=os!linux: write !=, not !" },
+		{ "needs=os==linux", "needs=os==linux: write = once" },
+		{ "needs=disk>=100GB", "needs=disk>=100GB: 100GB is no whole number, in the unit that fact-list shows: 100, not 100GB" },
+		{ "needs=disk>=", "needs=disk>=: disk>= what?" },
+		{ "needs=", "needs=: say what a host must have, a comma between two, or nothing" },
+		{ "best=disk", "best=disk: the most of it or the least? most:disk, least:disk, or is:disk=VALUE" },
+		{ "best=any:disk", "best=any:disk: before the colon comes most, least or is, not any" },
+		{ "best=is:power", "best=is:power: is what? as is:power=mains" },
+		{ "wake=10", "wake=10: 10 what? 10s, 10m, 10h or 1d" },
+		{ "wake=yes", "wake=yes: write a whole number and s, m, h or d, as 90s, 10m, 4h or 1d; or no" },
+		{ "until=0h", "until=0h: that is no time at all: write never" },
+		{ "longest=9999d", "longest=9999d: 3650d is the most" },
+		{ "twice=no", "twice=no: write harmless, or harmful where two hosts at it at once would do harm" },
+		{ "from=2:00", "from=2:00: write 02:00, not 2:00" },
+		{ "from=24:00", "from=24:00: no clock says 24:00: 00:00 to 23:59" },
+		{ "from=2027-02-29T02:00", "from=2027-02-29T02:00: there is no such day" },
+		{ "from=2027-01-05", "from=2027-01-05: at what time of that day? 2027-01-05T02:00" },
+		{ "do=Backup", "do=Backup: write the name that task-run was given, a-z 0-9 . _ - to 64 bytes" },
+		{ "with=100%", "with=100%: a % in it is written %25, and a space %20" },
+		{ "do=backup nightly", "nightly: a word of a task's is WORD=VALUE" },
+	};
 	static fzn_task_t t;
-	char why[1024], text[FZN_TASK_TEXT_MAX + 64u];
+	char why[1024] = "", text[FZN_TASK_TEXT_MAX + 64u];
 	const char *all;
 	size_t i;
 
@@ -123,6 +147,14 @@ static void test_what_it_says(void)
 		CHECK(!reads(text, &t, why) && strstr(why, name) && !strchr(why, ';'), text);
 		all += n + (all[n] != '\0');
 	}
+	/* WHAT IS WRONG WITH WHAT WAS TYPED, and what to type for it. */
+	for (i = 0; i < sizeof(SAID) / sizeof(SAID[0]); i++) {
+		char got[1100];
+
+		(void)reads(SAID[i][0], &t, why);
+		(void)snprintf(got, sizeof(got), "%s <-- %s", why, SAID[i][0]);
+		CHECK(!strcmp(why, SAID[i][1]), got);
+	}
 	for (i = 0; i < sizeof(NOT) / sizeof(NOT[0]); i++) {
 		CHECK(!reads(NOT[i], &t, why) && !strstr(why, "does not say"), NOT[i]);
 	}
@@ -138,6 +170,30 @@ static void test_what_it_says(void)
 	CHECK(reads(ALL " from=2028-02-29T23:59 phase=1835477940000", &t, why) && t.clock.year == 2028 && t.clock.month == 2 && t.clock.day == 29
 	              && t.clock.hour == 23 && t.from_ms == 1835477940000u,
 	      "a day and its time were not read, or which moment the host that took it said that is");
+}
+
+/* WHAT IS FREE IS SAID SELDOM: a disk in use is never as it was a minute ago. */
+static void test_how_much_is_free(void)
+{
+	const uint64_t gib = 1ull << 30;
+	uint64_t said = fzn_task_free_said(UINT64_MAX, 803u * gib);
+	unsigned times = 0;
+	uint64_t i;
+
+	CHECK(said == 803u && fzn_task_free_said(said, 703u * gib) == 803u && fzn_task_free_said(said, 904u * gib) == 803u,
+	      "what is free is said again before an eighth of it came or went");
+	CHECK(fzn_task_free_said(said, 702u * gib) == 702u && fzn_task_free_said(said, 905u * gib) == 905u,
+	      "an eighth of what was free is gone, or free again, and is not said");
+	/* NEARLY FULL, on either side of a whole one, and none at all. */
+	for (i = 0, said = 1u; i < 100u; i++) {
+		const uint64_t now = fzn_task_free_said(said, i % 2u ? gib - 1u : gib);
+
+		times += now != said;
+		said = now;
+	}
+	CHECK(!times, "one that stands at a whole GiB is said at each look");
+	CHECK(fzn_task_free_said(1u, gib / 2u) == 0 && fzn_task_free_said(0, gib / 2u) == 0 && fzn_task_free_said(0, 2u * gib) == 2u,
+	      "a full disk is not said to be full, or for good");
 }
 
 static void test_who_may(void)
@@ -1495,6 +1551,7 @@ int main(int argc, char **argv)
 	tzset();
 	trace = argc == 2 || argc > 3;
 	test_what_it_says();
+	test_how_much_is_free();
 	test_who_may();
 	test_a_vote_held();
 	test_once_and_by_the_best();

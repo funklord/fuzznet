@@ -141,11 +141,21 @@ def main(argv):
 				tool(k, "fact-set", "--name", "store", "--", "disk=%d" % size)
 				offer(k)
 
+			# WHAT fuzznet SAYS OF A HOST by itself.
+			until(lambda: "a: how much is free is not said: %s" % tool("r", "fact-list"),
+			      lambda: len(re.findall(r"\bfree=\d+", tool("r", "fact-list"))) == len(WHO), 60.0)
+
 			# a: before anything is stated.
 			said = tool("r", "task-add", "--name", "empty", rc=1)
 			lacks = [w for w in ("do=", "needs=", "best=", "wake=", "until=", "next=", "alive=", "longest=", "twice=") if w not in said]
 			if lacks:
 				raise failed("a: a task that says nothing is not told that it lacks %s: %s" % (lacks, said))
+			said = tool("r", "task-add", "--name", "typo", *says("harmless", "from=1798700000"), rc=1)
+			if "is seconds, by its size" not in said:
+				raise failed("a: what is wrong with a time in seconds is not said: %s" % said)
+			said = tool("r", "task-plan", "--name", "night", *says("harmless", "every=1d", "from=02:00"))
+			if not re.search(r"to be done from \d{4}-\d\d-\d\d 02:00", said):
+				raise failed("a: from=02:00 is not told as the day it is: %s" % said)
 
 			def planned():
 				return re.findall(r"^ *(\d+)\.  (\w+)", tool("r", "task-plan", "--name", "x", *says()), re.M)

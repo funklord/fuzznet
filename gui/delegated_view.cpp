@@ -687,8 +687,10 @@ private:
 		QString words = said.mid(0, NAMED_MOST / 2).join(QObject::tr(", "));
 		if (said.size() > NAMED_MOST / 2)
 			words = tr("%1 and %n more", nullptr, (int)said.size() - NAMED_MOST / 2).arg(words);
-		/* WHAT fuzznet COUNTS IT IN, the one fact of its own with a unit. */
-		words = fact == QLatin1String("memory") ? tr("Now, in MiB: %1.").arg(words) : tr("Now: %1.").arg(words);
+		/* WHAT fuzznet COUNTS IT IN, the two facts of its own with a unit. */
+		words = fact == QLatin1String("memory") ? tr("Now, in MiB: %1.").arg(words)
+		        : fact == QLatin1String("free") ? tr("Now, in GiB, to about an eighth, where that machine's user keeps files: %1.").arg(words)
+		                                        : tr("Now: %1.").arg(words);
 		if (m_machines > by.size())
 			words += QLatin1Char(' ')
 			         + tr("Machines that do not say it, and so count as not having it: %1.").arg(m_machines - (int)by.size());
@@ -889,7 +891,8 @@ public:
 		wanted("with", tr("What the operation is given"),
 		       tr("Each argument as it is to reach the program, such as a folder. None: the program gets none."), m_with,
 		       m_with->first(), [this]() { return m_with->half(); });
-		length("every", tr("Done again each"), tr("Counted from its time. Left empty, it is done once."), &m_every, false);
+		length("every", tr("Done again each"), tr("Counted from its time. A day is 24 hours, so what is done at two is done at three in summer. "
+		                                         "Left empty, it is done once."), &m_every, false);
 		auto *from = new QWidget(held);
 		auto *from_row = new qtkit_flow_layout(from, 0);
 		m_later = new QCheckBox(tr("Not before:"), from);

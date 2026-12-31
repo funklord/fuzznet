@@ -257,7 +257,6 @@ none has to be on for this to work.
 
 **On each machine that could do it**, offer it, naming the command:
 
-    fuzznet fact-set --name store -- disk=900       # what a task may ask of it
     fuzznet task-run --name backup -- /usr/local/bin/backup-home
 
 The command runs once for each turn that machine gets. `task-run` stays there
@@ -265,15 +264,20 @@ until it is stopped, so start it as a service.
 
 **On any device**, ask first, then state:
 
-    fuzznet task-plan --name nightly -- do=backup needs="disk>=100,power=mains" \
-            best=most:disk,least:memory wake=10m until=6h next=1m \
-            alive=5m longest=4h twice=harmful every=1d with=/home
+    fuzznet task-plan --name nightly -- do=backup needs="free>=100,power=mains" \
+            best=most:free,least:memory wake=10m until=4h next=1m \
+            alive=5m longest=4h twice=harmful from=02:00 every=1d with=/home
     fuzznet task-add  --name nightly -- ...the same words...
 
 `task-plan` does nothing but answer: who would do it, in which order, and of
 every other machine what it lacks. **Read that before you state it**; a need
 written wrongly shows there and nowhere else. `fact-list` shows what is known
-of each machine, which is all that `needs=` and `best=` can ask for.
+of each machine, which is all that `needs=` and `best=` can ask for. fuzznet
+says `system`, `arch`, `cores`, `memory` (MiB), `power` (`mains` or `battery`)
+and `free`: the GiB free, to about an eighth, on the disk of the home folder of
+whoever runs it there. Say the rest yourself, on the machine it is true of:
+
+    fuzznet fact-set --name store -- photos=yes scanner=a4
 
 **All nine words are needed, and fuzznet fills in none of them.** It cannot
 know how large your backup is or whether two at once would spoil it, and a
@@ -282,7 +286,8 @@ guess would be wrong without telling you. How to choose each:
 - **`do=`** is the name that `task-run` was given.
 - **`needs=`** is what the work *cannot be done without*. Anything short of
   that belongs in `best=`: each need is a machine that may not help when the
-  others are off. `nothing`, if any machine will do.
+  others are off. `nothing`, if any machine will do. It is looked at as the
+  work begins and not after: a laptop unplugged at it goes on.
 - **`best=`** is what you would rather have, the most important first. Machines
   alike in all of it take turns, and `any` leaves it at that. A machine
   already doing as many as it can at once is passed over, not waited for.
@@ -306,7 +311,22 @@ guess would be wrong without telling you. How to choose each:
   done by two at once, and *not at all* in a half that has too few of them.
 
 Besides those, `every=1d` does it again each day, `from=` not before a time,
-and each `with=` is an argument given to the command.
+and each `with=` is an argument given to the command. `from=` is `02:00`, the
+next one there is by the clock of the machine you state it on,
+`2027-01-05T02:00`, or ms since 1970. A day is 24 hours to `every=`, so what is
+done at two is done at three once summer time begins.
+
+What people often need, and how to say it:
+
+| only | say |
+|---|---|
+| at night | `from=02:00 every=1d until=4h`: begun between two and six, or not that night |
+| not on battery | `needs=power=mains`; a desktop says that too |
+| where there is room | `needs="free>=100"`, quoted, since a shell reads `>` as its own |
+| where a folder is | on the machines that have it, `fact-set --name photos -- photos=yes`, and `needs=photos`; or offer the work there alone |
+| on a machine nobody sits at | no such fact is known: let a script there say `fact-set --name desk -- idle=yes` or `idle=no` as that changes, and ask `needs=idle=yes` |
+| three pieces of work, one at a time | on one machine, one `task-run` for all three (one operation, told apart by `with=`), which does one at a time. On all your machines together it cannot be said |
+| after another piece of work | it cannot be said. Let one command do both, or the first state the second as it ends: `fuzznet task-add` |
 
 **What the command says by how it ends** decides what happens next, so let it
 end with the right one:
@@ -315,8 +335,11 @@ end with the right one:
 |---|---|---|
 | 0 | done | nobody does it again until its next time |
 | 75 | not now, on any machine: the disk to be read is off | tried again after `next=` |
-| 64, 65 | never, on any machine: there is no such folder | an alarm, and not tried again |
+| 64, 65 | never, on any machine: there is no such folder | an alarm, and not tried again; with `every=`, not until its next time |
 | other | not on this machine | the next one has it at once |
+
+A command that starts something in the background and ends is done as it ends,
+whatever is still running; let it wait for what it started.
 
 Its last line of output is kept and shown by `task-list` on every device. It is
 stopped, by SIGTERM, when the work has gone to another machine or was dropped.

@@ -112435,8 +112435,14 @@ again elsewhere. An end heard and told again is as it was. The command reads not
 That a machine slept is tested by stopping `task-run` for longer than `alive`, not by a sleep.
 
 **What is so of a host** fuzznet says itself for `system`, `arch`, `cores`, `memory` (MiB), `power` (`mains` or
-`battery`), `host` and `name`; a program says the rest under a name of its own, `fuzznet fact-set --name store --
-disk=900`. `fact-list` shows them, so a person sees what a need can be made of.
+`battery`), `host` and `name`, and `free`, the GiB free on the disk of the home folder of who runs the daemon, or
+of the store where they have none. That one moves all the time, and a fact is a record sent to every host: it is
+written anew once an eighth of what was said has come or gone, and a quarter of a GiB at the least, so that a disk
+standing at a whole number is not said at each look. A program says the rest under a name of its own,
+`fuzznet fact-set --name store -- photos=yes`. `fact-list` shows them, so a person sees what a need can be made of.
+
+**A refusal says what is wrong with what was typed**, and what to type: `needs=disk>100: write >= or <=, not >`;
+`wake=10: 10 what? 10s, 10m, 10h or 1d`. It had said what the word is for, which whoever typed it knew.
 
 **`task-plan` answers before anything is done**: who would do it in which order, how long each lets the one before
 it have, and of every other host what it lacks. That is where a need stated wrongly is seen.
@@ -112463,8 +112469,18 @@ already is replaced at a second press alone. The machines that lack the same are
 counted, since an estate of hundreds lacks one thing in most. A refresh asks for the list and one plan.
 
 **Left:** a question of its own for the operations offered and the facts there are, which `fact-list` and the window
-ask by the plan of a task that is nobody's; free space as a fact of fuzznet's own, which moves too often to be a
-record as it is.
+ask by the plan of a task that is nobody's. What cannot be said: work after other work, at most so many of one kind
+over all hosts, and that nobody sits at a machine, which a script there may say as a fact; README has a table.
+
+**What a review of it found**, before anybody had it (2026-12-30), and what each cost, as measured. *A second program
+beside the first*, though the work was harmful: at 615 s of a `longest` of ten minutes, 4 s after it was stated in
+other words, and by the old program's end taken for the new one's. *Done again*: by the best host 1 s after it was
+back, before it had heard that another did it; and once more by the same words stated on two hosts. *Nobody told*:
+200 hours of *not now*, of runs gone by, and of an offer no program kept. *Cost*: half a second of processor each five
+for 200 tasks not due yet among 1000 hosts, and 1440 records in an hour for two machines that were off. *Words*:
+`--help` gave `from=` in seconds, which were read as ms. And a read past the end of a host's last fact, and that
+host's text printed raw to a terminal. No refusal of a `longest` too short for the 15 s that `task-run` stops early
+was needed: `longest` is no shorter than `alive`, and that 3 minutes at least.
 
 **Tests:** `tasks_test`; `task_cli_test`; `live_tasks`, five hosts; `delegated_view_test`. Golden vectors: `node/tasks_local.vectors`.
 Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vote-given-to-another-at-once`,
@@ -112480,7 +112496,9 @@ Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vo
 `task-waiting-weighed-each-pass`, `task-of-others-never-weighed`, `task-words-of-the-gone-kept`,
 `task-votes-of-the-gone-at-once`, `task-run-killed-leaves-all-at-it`, `task-run-given-time-beside-another`,
 `task-run-typed-at-its-command`, `task-run-ends-with-a-slow-node`, `task-run-told-once`,
-`task-run-stopped-is-a-failure`, `task-end-said-again-is-over`, `delegated-view-left-out-unmarked`,
+`task-run-stopped-is-a-failure`, `task-end-said-again-is-over`, `task-refusal-names-no-sign`,
+`task-number-without-a-unit`, `task-free-said-each-minute`, `task-free-flickers-at-a-whole-one`,
+`delegated-view-free-without-a-unit`, `delegated-view-left-out-unmarked`,
 `delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
 `delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.
 

@@ -14913,11 +14913,36 @@ static const char *power_from(void)
 	return is;
 }
 
+/* WHAT IS FREE where whoever runs this daemon keeps their files, or where its store is if they
+ * have no home here: 1, or 0 where neither is to be read. */
+static int home_free(uint64_t *bytes)
+{
+	const char *dirs[2] = { getenv("HOME"), state_core_dir };
+	struct passwd pw, *found = NULL;
+	char buf[1024];
+	size_t i;
+
+	if ((!dirs[0] || !*dirs[0]) && getpwuid_r(geteuid(), &pw, buf, sizeof(buf), &found) == 0 && found)
+		dirs[0] = found->pw_dir;
+	for (i = 0; i < 2u; i++) {
+		struct statvfs v;
+
+		if (!dirs[i] || !*dirs[i] || statvfs(dirs[i], &v) != 0 || !v.f_blocks)
+			continue;
+		*bytes = (uint64_t)v.f_bavail * v.f_frsize;
+		return 1;
+	}
+	return 0;
+}
+
 /* WHAT IS SO OF THIS HOST, for any task's `needs` and `best`: what it runs, its processor,
- * how many cores and how much memory, and what drives it. A program says the rest. */
+ * how many cores and how much memory, what drives it, and how much is free. A program says the
+ * rest. */
 static void task_facts(void)
 {
 	static int failed;
+	static uint64_t free_said = UINT64_MAX;
+	uint64_t free_bytes;
 	char text[FZN_SETTING_VALUE_MAX + 1u];
 	struct utsname u;
 	size_t at = 0, i;
@@ -14944,6 +14969,14 @@ static void task_facts(void)
 		                       (unsigned long long)pages * (unsigned long long)page / (1024u * 1024u));
 	if (*power)
 		at += (size_t)snprintf(text + at, sizeof(text) - at, " power=%s", power);
+	if (home_free(&free_bytes)) {
+		const uint64_t had = free_said;
+
+		free_said = fzn_task_free_said(had, free_bytes);
+		if (free_said != had)
+			say(FZN_ENTRY_DEBUG, "node/tasks", "this host says that %llu GiB are free where its user's files are", (unsigned long long)free_said);
+		at += (size_t)snprintf(text + at, sizeof(text) - at, " free=%llu", (unsigned long long)free_said);
+	}
 	i = fzn_node_tasks_fact(&node_tasks, "fuzznet", 7u, text, at, 1, NULL, 0) != FZN_NODE_TASKS_OK;
 	if (i && !failed)
 		say(FZN_ENTRY_WARNING, "node/tasks", "what is so of this host could not be written: no task goes by it");

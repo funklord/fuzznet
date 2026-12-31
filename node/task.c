@@ -2,6 +2,7 @@
 #include "task.h"
 
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,22 +83,50 @@ static int whole(const char *s, int64_t *out)
 	return 1;
 }
 
-/* `90s`, `15m`, `4h`, `30d`, above nothing and at most ten years. */
-static int time_of(const char *s, size_t len, uint64_t *ms)
+/* WHAT IS WRONG with what was typed, and with which of a list: `needs=disk>100: write >= or <=,
+ * not >`. What the word is for tells nobody which sign of theirs is refused. */
+struct wrong {
+	char text[200];
+	const char *at; /* the one of a list, or NULL for all that the word says */
+	size_t len;
+};
+
+#if defined(__GNUC__)
+__attribute__((format(printf, 2, 3)))
+#endif
+static int no(struct wrong *x, const char *format, ...)
+{
+	va_list ap;
+
+	va_start(ap, format);
+	(void)vsnprintf(x->text, sizeof(x->text), format, ap);
+	va_end(ap);
+	return 0;
+}
+
+/* AS MUCH OF IT as a sentence can hold. */
+#define SHOWN(s, len) (int)((len) > 40u ? 40u : (len)), (s)
+
+/* `90s`, `15m`, `4h`, `30d`, above nothing and at most ten years; `instead`, what may be said in
+ * place of a time, or NULL. */
+static int time_of(const char *s, size_t len, const char *instead, uint64_t *ms, struct wrong *x)
 {
 	uint64_t v, unit;
 
-	if (len < 2u || !number_of(s, len - 1u, &v))
-		return 0;
-	switch (s[len - 1u]) {
+	if (number_of(s, len, &v))
+		return no(x, "%" PRIu64 " what? %" PRIu64 "s, %" PRIu64 "m, %" PRIu64 "h or 1d", v, v, v, v);
+	switch (len > 1u && number_of(s, len - 1u, &v) ? s[len - 1u] : '\0') {
 	case 's': unit = 1000u; break;
 	case 'm': unit = 60000u; break;
 	case 'h': unit = 3600000u; break;
 	case 'd': unit = 86400000u; break;
-	default: return 0;
+	default:
+		return no(x, "write a whole number and s, m, h or d, as 90s, 10m, 4h or 1d%s%s", instead ? "; or " : "", instead ? instead : "");
 	}
-	if (!v || v > 3650u * (uint64_t)86400000u / unit)
-		return 0;
+	if (!v)
+		return no(x, "that is no time at all%s%s", instead ? ": write " : "", instead ? instead : "");
+	if (v > 3650u * (uint64_t)86400000u / unit)
+		return no(x, "3650d is the most");
 	*ms = v * unit;
 	return 1;
 }
@@ -116,51 +145,72 @@ static int fact_name(const char *s, size_t len, char out[FZN_TASK_WORD_MAX + 1u]
 	return 1;
 }
 
+#define NAMES "a-z 0-9 . _ -"
+#define ESCAPES "a value is 64 bytes at most, and a % in it is written %25"
+
 /* One of `needs`: FACT, FACT=V, FACT!=V, FACT>=N, FACT<=N. */
-static int need_of(const char *s, size_t len, fzn_task_term_t *x)
+static int need_of(const char *s, size_t len, fzn_task_term_t *x, struct wrong *w)
 {
 	size_t i = 0, skip;
 
 	while (i < len && name_char(s[i]))
 		i++;
+	if (!len)
+		return no(w, "say what a host must have, a comma between two, or nothing");
 	if (!fact_name(s, i, x->fact))
-		return 0;
+		return no(w, "begin with a fact's name, %s, as fact-list shows them", NAMES);
 	if (i == len) {
 		x->how = '?';
 		return 1;
 	}
 	x->how = s[i];
 	skip = x->how == '=' ? 1u : 2u;
-	if ((skip == 2u && (!strchr("!<>", x->how) || i + 1u >= len || s[i + 1u] != '=')) || i + skip >= len
-	    || !unescaped(s + i + skip, len - i - skip, x->value, sizeof(x->value)))
-		return 0;
-	return (x->how != '<' && x->how != '>') || whole(x->value, &x->number);
+	if (!strchr("=!<>", x->how))
+		return no(w, "after %s comes >=, <=, = or !=", x->fact);
+	if (skip == 2u && (i + 1u >= len || s[i + 1u] != '='))
+		return x->how == '!' ? no(w, "write !=, not !") : no(w, "write >= or <=, not %c", x->how);
+	if (i + skip < len && s[i + skip] == '=')
+		return no(w, "write %.*s once", (int)skip, s + i);
+	if (i + skip >= len)
+		return no(w, "%.*s what?", SHOWN(s, len));
+	if (!unescaped(s + i + skip, len - i - skip, x->value, sizeof(x->value)))
+		return no(w, "%s", ESCAPES);
+	if ((x->how == '<' || x->how == '>') && !whole(x->value, &x->number))
+		return no(w, "%.*s is no whole number, in the unit that fact-list shows: 100, not 100GB", SHOWN(s + i + skip, len - i - skip));
+	return 1;
 }
 
 /* One of `best`: most:FACT, least:FACT, is:FACT=V. */
-static int wish_of(const char *s, size_t len, fzn_task_term_t *x)
+static int wish_of(const char *s, size_t len, fzn_task_term_t *x, struct wrong *w)
 {
 	const char *colon = memchr(s, ':', len), *eq;
 	size_t how, rest;
 
+	if (!len)
+		return no(w, "say what is best, a comma between two, or any");
 	if (!colon)
-		return 0;
+		return fact_name(s, len, x->fact) ? no(w, "the most of it or the least? most:%s, least:%s, or is:%s=VALUE", x->fact, x->fact, x->fact)
+		                                  : no(w, "write most:FACT, least:FACT or is:FACT=VALUE");
 	how = (size_t)(colon - s);
 	rest = len - how - 1u;
 	s = colon + 1;
 	if (is(colon - how, how, "most") || is(colon - how, how, "least")) {
 		x->how = how == 4u ? 'm' : 'l';
-		return fact_name(s, rest, x->fact);
+		return fact_name(s, rest, x->fact) || no(w, "write the fact's name after the colon, %s, as %.*s:memory", NAMES, (int)how, colon - how);
 	}
+	if (!is(colon - how, how, "is"))
+		return no(w, "before the colon comes most, least or is, not %.*s", SHOWN(colon - how, how));
 	eq = memchr(s, '=', rest);
 	x->how = 'i';
-	return is(colon - how, how, "is") && eq && fact_name(s, (size_t)(eq - s), x->fact) && eq + 1 < s + rest
-	       && unescaped(eq + 1, rest - (size_t)(eq - s) - 1u, x->value, sizeof(x->value));
+	if (!eq || !fact_name(s, (size_t)(eq - s), x->fact) || eq + 1 == s + rest)
+		return no(w, "is what? as is:power=mains");
+	return unescaped(eq + 1, rest - (size_t)(eq - s) - 1u, x->value, sizeof(x->value)) || no(w, "%s", ESCAPES);
 }
 
 /* A list apart by commas; `none` alone for an empty one. */
-static int terms_of(const char *s, size_t len, const char *none, int (*one)(const char *, size_t, fzn_task_term_t *),
-                    fzn_task_term_t *out, size_t *n)
+static int terms_of(const char *s, size_t len, const char *none,
+                    int (*one)(const char *, size_t, fzn_task_term_t *, struct wrong *), fzn_task_term_t *out, size_t *n,
+                    struct wrong *w)
 {
 	*n = 0;
 	if (is(s, len, none))
@@ -170,10 +220,13 @@ static int terms_of(const char *s, size_t len, const char *none, int (*one)(cons
 		const size_t this = comma ? (size_t)(comma - s) : len;
 
 		if (*n == FZN_TASK_TERMS_MAX)
-			return 0;
+			return no(w, "%u are the most", (unsigned)FZN_TASK_TERMS_MAX);
 		memset(&out[*n], 0, sizeof(out[*n]));
-		if (!one(s, this, &out[*n]))
+		w->at = s;
+		w->len = this;
+		if (!one(s, this, &out[*n], w))
 			return 0;
+		w->at = NULL;
 		++*n;
 		if (!comma)
 			return 1;
@@ -225,14 +278,15 @@ static const struct {
 	{ "longest", "how long a turn may last" },
 	{ "twice", "harmless or harmful: what two hosts at it at once would be" },
 	{ "with", "an argument" },
-	{ "from", "no time: 02:00, the next one there is; 2027-01-05T02:00; or ms since 1970" },
-	{ "every", "a time after which it is done again, no shorter than longest" },
-	{ "phase", "ms since 1970, put there by the host that takes the task" },
-	{ "voters", "the hosts asked, up to five" },
+	{ "from", "the time before which it is not begun" },
+	{ "every", "how long after a run begins the next one does" },
+	{ "phase", "" },
+	{ "voters", "" },
 };
 
 /* SOONER THAN THIS is no time anybody means, in ms: it is seconds, or a slip. */
 #define FROM_LEAST_MS 100000000000u
+#define FROM_FORMS "write 02:00, the next one there is, 2027-01-05T02:00, or ms since 1970"
 
 static int two_digits(const char *s, int least, int most, int *out)
 {
@@ -245,51 +299,66 @@ static int two_digits(const char *s, int least, int most, int *out)
 }
 
 /* `02:00`, `2027-01-05T02:00` or ms since 1970. */
-static int from_of(const char *s, size_t len, fzn_task_t *t)
+static int from_of(const char *s, size_t len, fzn_task_t *t, struct wrong *x)
 {
 	static const int DAYS[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 	uint64_t year;
 
 	memset(&t->clock, 0, sizeof(t->clock));
-	if (number_of(s, len, &t->from_ms))
-		return t->from_ms >= FROM_LEAST_MS;
+	if (number_of(s, len, &t->from_ms)) {
+		if (t->from_ms >= FROM_LEAST_MS)
+			return 1;
+		/* SECONDS, as `date +%s` says them, are a moment of January 1970 in ms. */
+		if (t->from_ms >= FROM_LEAST_MS / 1000u)
+			return no(x, "that is seconds, by its size: in ms it is from=%" PRIu64 "000, and 02:00 or 2027-01-05T02:00 is taken as well",
+			          t->from_ms);
+		return no(x, "%s", FROM_FORMS);
+	}
+	if (len == 10u && number_of(s, 4u, &year) && s[4] == '-' && s[7] == '-')
+		return no(x, "at what time of that day? %.*sT02:00", (int)len, s);
+	if (len == 4u && s[1] == ':')
+		return no(x, "write 0%.*s, not %.*s", (int)len, s, (int)len, s);
 	if (len == 16u) {
-		if (!number_of(s, 4u, &year) || year < 1974u || s[4] != '-' || !two_digits(s + 5, 1, 12, &t->clock.month) || s[7] != '-'
-		    || !two_digits(s + 8, 1, 31, &t->clock.day) || s[10] != 'T')
-			return 0;
+		if (!number_of(s, 4u, &year) || s[4] != '-' || s[7] != '-' || s[10] != 'T')
+			return no(x, "%s", FROM_FORMS);
+		if (year < 1974u || !two_digits(s + 5, 1, 12, &t->clock.month) || !two_digits(s + 8, 1, 31, &t->clock.day))
+			return no(x, "there is no such day");
 		t->clock.year = (int)year;
 		if (t->clock.day > DAYS[t->clock.month - 1]
 		                           + (t->clock.month == 2 && (year % 4u == 0 && (year % 100u != 0 || year % 400u == 0))))
-			return 0;
+			return no(x, "there is no such day");
 		s += 11;
 		len = 5u;
 	}
-	t->clock.said = len == 5u && s[2] == ':' && two_digits(s, 0, 23, &t->clock.hour) && two_digits(s + 3, 0, 59, &t->clock.minute);
-	return t->clock.said;
+	if (len != 5u || s[2] != ':')
+		return no(x, "%s", FROM_FORMS);
+	t->clock.said = two_digits(s, 0, 23, &t->clock.hour) && two_digits(s + 3, 0, 59, &t->clock.minute);
+	return t->clock.said || no(x, "no clock says %.*s: 00:00 to 23:59", (int)len, s);
 }
 
-static int word_of(fzn_task_t *t, int which, const char *v, size_t len)
+static int word_of(fzn_task_t *t, int which, const char *v, size_t len, struct wrong *x)
 {
 	char scratch[FZN_TASK_TEXT_MAX + 1u];
 	uint64_t phase_ms;
 
 	switch (which) {
-	case DO: return fact_name(v, len, t->does);
-	case NEEDS: return terms_of(v, len, "nothing", need_of, t->needs, &t->n_needs);
-	case BEST: return terms_of(v, len, "any", wish_of, t->best, &t->n_best);
-	case WAKE: return is(v, len, "no") || time_of(v, len, &t->wake_ms);
-	case UNTIL: return is(v, len, "never") || time_of(v, len, &t->until_ms);
-	case NEXT: return time_of(v, len, &t->next_ms);
-	case ALIVE: return time_of(v, len, &t->alive_ms);
-	case LONGEST: return time_of(v, len, &t->longest_ms);
+	case DO: return fact_name(v, len, t->does) || no(x, "write the name that task-run was given, %s to %u bytes", NAMES, (unsigned)FZN_TASK_NAME_MAX);
+	case NEEDS: return terms_of(v, len, "nothing", need_of, t->needs, &t->n_needs, x);
+	case BEST: return terms_of(v, len, "any", wish_of, t->best, &t->n_best, x);
+	case WAKE: return is(v, len, "no") || time_of(v, len, "no", &t->wake_ms, x);
+	case UNTIL: return is(v, len, "never") || time_of(v, len, "never", &t->until_ms, x);
+	case NEXT: return time_of(v, len, NULL, &t->next_ms, x);
+	case ALIVE: return time_of(v, len, NULL, &t->alive_ms, x);
+	case LONGEST: return time_of(v, len, NULL, &t->longest_ms, x);
 	case TWICE:
 		t->harmful = is(v, len, "harmful");
-		return t->harmful || is(v, len, "harmless");
-	case WITH: return unescaped(v, len, scratch, sizeof(scratch));
-	case FROM: return from_of(v, len, t);
-	case EVERY: return time_of(v, len, &t->every_ms);
-	case PHASE: return (t->phased = number_of(v, len, &phase_ms) && phase_ms) != 0;
-	default: return voters_of(v, len, t);
+		return t->harmful || is(v, len, "harmless")
+		       || no(x, "write harmless, or harmful where two hosts at it at once would do harm");
+	case WITH: return unescaped(v, len, scratch, sizeof(scratch)) || no(x, "a %% in it is written %%25, and a space %%20");
+	case FROM: return from_of(v, len, t, x);
+	case EVERY: return time_of(v, len, NULL, &t->every_ms, x);
+	case PHASE: return (t->phased = number_of(v, len, &phase_ms) && phase_ms) != 0 || no(x, "the host that takes a task says it, in ms");
+	default: return voters_of(v, len, t) || no(x, "the host that takes a task names them");
 	}
 }
 
@@ -305,6 +374,7 @@ int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t
 	uint32_t had = 0;
 	size_t at = 0, i, out = 0, missing = 0;
 	uint64_t phase = 0;
+	struct wrong wrong;
 
 	if (why && cap)
 		why[0] = '\0';
@@ -325,21 +395,26 @@ int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t
 		eq = memchr(w, '=', n);
 		for (i = 0; eq && i < KNOWN && !is(w, (size_t)(eq - w), SAYS[i].word); i++)
 			;
-		if (!eq || i == KNOWN)
+		if (!eq) {
+			if (why && cap)
+				(void)snprintf(why, cap, "%.*s: a word of a task's is WORD=VALUE", SHOWN(w, n));
+			return 0;
+		}
+		if (i == KNOWN)
 			return refuse(why, cap, w, n, "no word of a task's: do needs best wake until next alive longest twice, "
 			              "and with from every");
 		if (i != WITH && (had & 1u << i))
 			return refuse(why, cap, w, n, "said twice");
 		had |= 1u << i;
-		if (!word_of(t, (int)i, eq + 1, n - (size_t)(eq - w) - 1u)) {
-			/* SECONDS, as `date +%s` says them, are a moment of January 1970 in ms. */
-			if (i == FROM && t->from_ms >= FROM_LEAST_MS / 1000u) {
-				if (why && cap)
-					(void)snprintf(why, cap, "from=%" PRIu64 " is seconds, by its size: in ms it is from=%" PRIu64
-					               "000, and 02:00 or 2027-01-05T02:00 is taken as well", t->from_ms, t->from_ms);
-				return 0;
+		memset(&wrong, 0, sizeof(wrong));
+		if (!word_of(t, (int)i, eq + 1, n - (size_t)(eq - w) - 1u, &wrong)) {
+			if (!wrong.at) {
+				wrong.at = eq + 1;
+				wrong.len = n - (size_t)(eq - w) - 1u;
 			}
-			return refuse(why, cap, w, n, SAYS[i].is);
+			if (why && cap)
+				(void)snprintf(why, cap, "%s=%.*s: %s", SAYS[i].word, SHOWN(wrong.at, wrong.len), wrong.text);
+			return 0;
 		}
 		if (i == PHASE)
 			(void)number_of(eq + 1, n - (size_t)(eq - w) - 1u, &phase);
@@ -364,9 +439,9 @@ int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t
 	if (t->next_ms < FZN_TASK_NEXT_LEAST_MS)
 		return refuse(why, cap, "next", 4u, "10s at least");
 	if (t->longest_ms < t->alive_ms)
-		return refuse(why, cap, "longest", 7u, "no shorter than alive");
+		return refuse(why, cap, "longest", 7u, "shorter than alive: it is how long all of it may last, and alive how long a host may be silent");
 	if (t->every_ms && t->every_ms < t->longest_ms)
-		return refuse(why, cap, "every", 5u, "no shorter than longest, or a run would begin inside the last");
+		return refuse(why, cap, "every", 5u, "shorter than longest: a run would begin inside the last");
 	if (t->text != text) {
 		memcpy(t->text, text, len);
 		t->text[len] = '\0';
@@ -781,4 +856,11 @@ int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fz
 		}
 	}
 	return now >= mine->held_ms;
+}
+
+uint64_t fzn_task_free_said(uint64_t said, uint64_t free_bytes)
+{
+	const uint64_t mib = free_bytes >> 20, gib = mib >> 10, room = said * 128u > 256u ? said * 128u : 256u;
+
+	return said != UINT64_MAX && mib + room >= said * 1024u && mib < said * 1024u + 1024u + room ? said : gib;
 }

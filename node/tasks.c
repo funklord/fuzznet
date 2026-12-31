@@ -2196,8 +2196,16 @@ fzn_node_tasks_err_t fzn_node_tasks_fact(fzn_node_tasks_t *n, const char *source
 		size_t len;
 		const char *const w = next_word(&p, end, &len), *const eq = memchr(w, '=', len);
 
-		if (!eq || !fzn_task_name_ok(w, (size_t)(eq - w)) || eq + 1 == w + len || (size_t)(w + len - eq - 1) > FZN_TASK_WORD_MAX)
-			return refused(why, cap, "facts are NAME=VALUE apart by single spaces, a name a-z 0-9 . _ - and a value to 64");
+		if (!eq || !fzn_task_name_ok(w, (size_t)(eq - w)) || eq + 1 == w + len || (size_t)(w + len - eq - 1) > FZN_TASK_WORD_MAX) {
+			char is[200];
+
+			(void)snprintf(is, sizeof(is), "%.*s: %s", (int)(len > 60u ? 60u : len), w,
+			               !eq                                   ? "a fact is NAME=VALUE; one that is merely so is NAME=yes"
+			               : !fzn_task_name_ok(w, (size_t)(eq - w)) ? "a fact's name is a-z 0-9 . _ - to 64 bytes"
+			               : eq + 1 == w + len                     ? "is what? a fact with no value is left out"
+			                                                       : "a value is 64 bytes at most");
+			return refused(why, cap, is);
+		}
 		if (!own && (!strncmp(w, "do.", 3u) || !strncmp(w, "host=", 5u) || !strncmp(w, "name=", 5u)))
 			return refused(why, cap, "do., host and name are fuzznet's own to say");
 	}

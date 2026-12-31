@@ -111,6 +111,11 @@ typedef struct fzn_task_host {
 /* `fact` OF `facts`: 1 with its value unescaped, 0 where there is none. */
 int fzn_task_fact(const char *facts, const char *fact, char value[FZN_TASK_WORD_MAX + 1u]);
 
+/* HOW MUCH IS FREE, as this host is to say it, GiB: `said` again, what it said last (UINT64_MAX
+ * nothing yet), until an eighth of that has come or gone, or a quarter of a GiB where that is more.
+ * A disk in use never stands still, and each change is a record sent to every host. */
+uint64_t fzn_task_free_said(uint64_t said, uint64_t free_bytes);
+
 /* WHETHER `h` MAY DO IT, and `why` not where it may not (may be NULL). */
 int fzn_task_may(const fzn_task_t *t, const fzn_task_host_t *h, char *why, size_t cap);
 
