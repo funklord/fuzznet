@@ -215,10 +215,12 @@ typedef struct fzn_node_files {
 		enum fzn_node_files_suspect state;
 	} suspect;
 	/* THE LAST CHECK ENDED, sec 2179: of `root`, `tree_mended` where its tree
-	 * was damaged and made again, for a caller to say; the caller clears it. */
+	 * was damaged and made again, and `unread` the leaves let go as the disk would
+	 * not read them (sec 2222), for a caller to say; the caller clears both. */
 	struct {
 		uint8_t root[FZN_BLOB_HASH_LEN];
 		int tree_mended;
+		uint64_t unread;
 	} checked;
 	/* THE FETCH RUNNING HERE, sec 1601: the spool its leaves are placed in,
 	 * by root. Its bitmap reaches the sidecar only when the fetch's turn

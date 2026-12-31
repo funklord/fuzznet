@@ -67653,15 +67653,17 @@ static void scrub_files(uint64_t now)
 		    fzn_node_files_err_str(err));
 	else if (dropped && (files.fresh = 1))
 		say(FZN_ENTRY_WARNING, "files/scrub",
-		    "file %02x%02x%02x%02x failed its check at rest; %llu leaf(s) are fetched again",
+		    "file %02x%02x%02x%02x failed its check at rest; %llu leaf(s) are fetched again, %llu of them as the disk would not read them",
 		    files.checked.root[0], files.checked.root[1], files.checked.root[2],
-		    files.checked.root[3], (unsigned long long)dropped);
+		    files.checked.root[3], (unsigned long long)dropped, (unsigned long long)files.checked.unread);
 	/* This check's, or one a person asked for. */
 	if (files.checked.tree_mended)
 		say(FZN_ENTRY_WARNING, "files/scrub",
 		    "the tree of file %02x%02x%02x%02x was damaged on the disk, and is made again from its bytes, which are whole",
 		    files.checked.root[0], files.checked.root[1], files.checked.root[2], files.checked.root[3]);
 	files.checked.tree_mended = 0;
+	/* A slice of a check not over leaves none: it is counted as one ends. */
+	files.checked.unread = 0;
 }
 
 static void scrub_shelf(uint64_t now)

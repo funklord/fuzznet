@@ -2469,11 +2469,45 @@ struct fzn_node_files_verifying {
 	/* WHICH LEAVES DIFFER from the tree, a bit each, once one does: what the
 	 * repair lets go, with no second pass to find them (sec 2171). */
 	uint8_t *differs;
+	/* HOW MANY OF THOSE WOULD NOT READ, sec 2222: with one, what was read
+	 * folds to nothing. */
+	uint64_t unread;
+	/* A LEAF'S HASH IN THE TREE WOULD NOT: the tree is made again, where the leaves fold. */
+	int tree_unread;
 	/* THE TREE MADE AGAIN, in steps too, where it alone is wrong. */
 	fzn_node_files_tree_t again;
 	/* SOMEBODY ASKED for it, sec 2189: its end is kept for them. */
 	int asked;
 };
+
+/* WHETHER A READ REFUSED IS THE FAULT OF WHAT IS READ: the medium's, a checksum's, or, with no
+ * error at all, a file that ends before it. Any other -- no memory, a handle gone -- says nothing
+ * of the leaf. */
+static int of_the_leaf(int error)
+{
+	switch (error) {
+	case 0:
+	case EIO:
+#ifdef ENODATA
+	case ENODATA:
+#endif
+#ifdef EBADMSG
+	case EBADMSG:
+#endif
+#ifdef EUCLEAN
+	case EUCLEAN:
+#endif
+#ifdef EILSEQ
+	case EILSEQ:
+#endif
+#ifdef EREMOTEIO
+	case EREMOTEIO:
+#endif
+		return 1;
+	default:
+		return 0;
+	}
+}
 
 /* THE BUILDER'S WRITES, compared with what is kept there instead. */
 struct node_compare {
@@ -2489,8 +2523,14 @@ static int compare_node(void *ctx, uint64_t offset, const uint8_t *bytes, size_t
 	/* THE LEVEL OF LEAVES is where these came from. */
 	if (offset < c->leaves * FZN_BLOB_HASH_LEN)
 		return 1;
-	if (len != sizeof(kept) || !fd_read(&c->fd, offset, kept, len))
+	errno = 0;
+	if (len != sizeof(kept))
 		return 0;
+	/* A NODE THAT WILL NOT READ is a wrong one, sec 2222. */
+	if (!fd_read(&c->fd, offset, kept, len)) {
+		c->wrong++;
+		return of_the_leaf(errno);
+	}
 	c->wrong += memcmp(kept, bytes, len) != 0;
 	return 1;
 }
@@ -2702,6 +2742,28 @@ fzn_node_files_err_t fzn_node_files_verify_begin(fzn_node_files_t *files, const 
 	return FZN_NODE_FILES_OK;
 }
 
+/* LEAF `i` AS IT IS ON THE DISK, read a second time where the first was refused: 1; 0 for one that
+ * would not read either time by a fault of its own, which is not held, whatever the sidecar says
+ * -- taken for the disk refusing the check, it stayed held and the file broken for good, with
+ * whole copies a fetch away (sec 2222); -1 for a refusal that is not the leaf's. */
+static int leaf_at_rest(const held_t *h, uint64_t i, uint8_t *sealed, size_t cap)
+{
+	unsigned tries;
+
+	for (tries = 0; tries < 2u; tries++) {
+		size_t got = 0;
+		fzn_spool_err_t err;
+
+		errno = 0;
+		err = fzn_spool_read(&h->spool, i, sealed, cap, &got);
+		if (err == FZN_SPOOL_OK && got >= sealed_len_of(h, i))
+			return 1;
+		if ((err != FZN_SPOOL_OK && err != FZN_SPOOL_ERR_BACKEND) || !of_the_leaf(errno))
+			return -1;
+	}
+	return 0;
+}
+
 /* THE CHECK RUNNING STOPPED BY `err` before a leaf was looked at, whoever asked for it told
  * so: only an end was kept, and an asker whose check the scrub was on when the disk refused
  * heard that it had begun again. */
@@ -2726,7 +2788,6 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 	fzn_blob_levels_t levels;
 	fzn_node_files_err_t err;
 	uint64_t i, spent = 0;
-	size_t got = 0;
 	int tree_fd = -1, tree_ok, leaves_ok, tree_mended = 0;
 
 	if (!files || !finished || !dropped || !files->verifying || budget == 0u)
@@ -2772,14 +2833,31 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 		goto out;
 	}
 	for (; v->i < h.leaves && spent < budget && err == FZN_NODE_FILES_OK; v->i++, spent++) {
-		if (fzn_spool_read(&h.spool, v->i, sealed, sizeof(sealed), &got) != FZN_SPOOL_OK
-		    || got < sealed_len_of(&h, v->i)
-		    || fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(&h, v->i), leaf) != FZN_BLOB_OK
-		    || fzn_blob_levels_leaf(&levels, v->i, kept) != FZN_BLOB_OK
+		const int read = leaf_at_rest(&h, v->i, sealed, sizeof(sealed));
+
+		/* ONE THAT WOULD NOT READ is as one that changed, by a hash no leaf has here. */
+		memset(leaf, 0, sizeof(leaf));
+		v->unread += read == 0;
+		errno = 0;
+		if (fzn_blob_levels_leaf(&levels, v->i, kept) != FZN_BLOB_OK) {
+			if (!of_the_leaf(errno)) {
+				err = FZN_NODE_FILES_ERR_STORE;
+				break;
+			}
+			v->tree_unread = 1;
+			memset(kept, 0, sizeof(kept));
+		}
+		/* BOTH FILES REFUSED is the disk's, and nothing is let go for it. */
+		if (v->unread && v->tree_unread) {
+			err = FZN_NODE_FILES_ERR_STORE;
+			break;
+		}
+		if (read < 0
+		    || (read && fzn_blob_leaf_hash(files->hash, sealed, sealed_len_of(&h, v->i), leaf) != FZN_BLOB_OK)
 		    || fzn_blob_tree_push(files->hash, &v->leaves_tree, leaf) != FZN_BLOB_OK
 		    || fzn_blob_levels_push(files->hash, &v->from_tree, &compare, kept) != FZN_BLOB_OK)
 			err = FZN_NODE_FILES_ERR_STORE;
-		else if (memcmp(leaf, kept, sizeof(leaf)) != 0) {
+		else if (!read || memcmp(leaf, kept, sizeof(leaf)) != 0) {
 			if (!v->differs && !(v->differs = calloc(1u, FZN_SPOOL_BITMAP_LEN(h.leaves)))) {
 				err = FZN_NODE_FILES_ERR_STORE;
 				break;
@@ -2792,11 +2870,11 @@ fzn_node_files_err_t fzn_node_files_verify_step(fzn_node_files_t *files, uint64_
 	if (err != FZN_NODE_FILES_OK || v->i < h.leaves)
 		goto out;
 	*finished = 1;
-	leaves_ok = fzn_blob_tree_root(files->hash, &v->leaves_tree, folded) == FZN_BLOB_OK
+	leaves_ok = !v->unread && fzn_blob_tree_root(files->hash, &v->leaves_tree, folded) == FZN_BLOB_OK
 	            && memcmp(folded, v->root, FZN_BLOB_HASH_LEN) == 0;
-	tree_ok = fzn_blob_levels_root(files->hash, &v->from_tree, by_tree) == FZN_BLOB_OK
+	tree_ok = !v->tree_unread && fzn_blob_levels_root(files->hash, &v->from_tree, by_tree) == FZN_BLOB_OK
 	          && memcmp(by_tree, v->root, FZN_BLOB_HASH_LEN) == 0;
-	if (leaves_ok && v->differ == 0u && v->wrong_nodes == 0u)
+	if (leaves_ok && !v->tree_unread && v->differ == 0u && v->wrong_nodes == 0u)
 		goto out;
 	if (leaves_ok) {
 		/* ONLY THE TREE IS WRONG: made again from leaves that fold. */
@@ -2834,6 +2912,8 @@ out:
 	if (*finished || err != FZN_NODE_FILES_OK) {
 		verify_told(files, v->root, err == FZN_NODE_FILES_OK && (tree_mended || *dropped != 0u),
 		            err == FZN_NODE_FILES_OK && tree_mended);
+		if (err == FZN_NODE_FILES_OK)
+			files->checked.unread += v->unread;
 		if (v->asked)
 			ended_keep(files, v->root, *dropped, err);
 		verify_end(files);

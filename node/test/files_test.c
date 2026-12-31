@@ -12,6 +12,7 @@
  */
 
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE 1 /* preadv */
 
 #include "../files.h"
 #include "../stickers.h"
@@ -33,11 +34,39 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
 static int failures;
 static int checks;
+
+/* A DISK THAT WILL NOT READ, sec 2222: of the files with these inodes, any read that meets the
+ * bytes FROM up to TO is refused with ERROR, for the first TIMES of them. */
+static struct {
+	ino_t inode;
+	long from, to;
+	int error;
+	unsigned times;
+} bad[2];
+
+ssize_t pread(int fd, void *buf, size_t len, off_t at)
+{
+	struct iovec v;
+	struct stat st;
+	size_t i;
+
+	for (i = 0; i < 2u; i++)
+		if (bad[i].times && fstat(fd, &st) == 0 && st.st_ino == bad[i].inode && at < bad[i].to
+		    && at + (off_t)len > bad[i].from) {
+			bad[i].times--;
+			errno = bad[i].error;
+			return -1;
+		}
+	v.iov_base = buf;
+	v.iov_len = len;
+	return preadv(fd, &v, 1, at);
+}
 
 static void check_at(int ok, int line, const char *what)
 {
@@ -878,6 +907,7 @@ static void test_checks_that_lost_an_answer(fzn_node_files_t *files, const char 
 	char ask[200], reply[256], path[FZN_SPOOL_FILE_PATH_MAX], away[FZN_SPOOL_FILE_PATH_MAX + 8u];
 	const size_t two_slices = (size_t)FZN_NODE_FILES_CHECK_SLICE * 5u / 2u * 1024u;
 	unsigned long far[CHECKS_AT_ONCE], done;
+	struct stat st;
 	uint64_t gone = 0;
 	int checked = 0, ended = 0, again = 0;
 	size_t i, round;
@@ -900,7 +930,8 @@ static void test_checks_that_lost_an_answer(fzn_node_files_t *files, const char 
 	              && make_source(src_path, two_slices)
 	              && fzn_node_files_put_keyed(files, src_path, key, &large) == FZN_NODE_FILES_OK,
 	      "fixture: the first set aside, its file removed, and here again");
-	for (i = 0; i < 20u; i++) {
+	/* AS MANY ASKS AS IT TAKES: a slice ends by the clock too, and this machine may be busy. */
+	for (i = 0; i < 2000u; i++) {
 		check_words(ask, &large, 0);
 		(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
 		if (!checking(reply))
@@ -918,7 +949,7 @@ static void test_checks_that_lost_an_answer(fzn_node_files_t *files, const char 
 	      "fixture: a leaf changed since, and the scrub on it");
 	check_words(ask, &large, 0);
 	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
-	for (i = 0; i < 20u && (done = checking(reply)) != 0u; i++) {
+	for (i = 0; i < 2000u && (done = checking(reply)) != 0u; i++) {
 		check_words(ask, &large, done);
 		(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
 	}
@@ -931,9 +962,13 @@ static void test_checks_that_lost_an_answer(fzn_node_files_t *files, const char 
 		done = checking(reply);
 	}
 	(void)snprintf(path, sizeof(path), "%s/%.*s", in, (int)(2u * FZN_BLOB_HASH_LEN), ask + 5);
-	CHECK(done != 0u && truncate(path, (long)(done + 10u) * 1056L) == 0
+	memset(bad, 0, sizeof(bad));
+	CHECK(done != 0u && stat(path, &st) == 0
+	              && (bad[0].inode = st.st_ino, bad[0].from = (long)(done + 10u) * 1056L, bad[0].to = LONG_MAX,
+	                  bad[0].error = ENOMEM, bad[0].times = UINT_MAX)
 	              && fzn_node_files_scrub_slice(files, FZN_NODE_FILES_CHECK_SLICE, &checked, &gone) != FZN_NODE_FILES_OK,
-	      "fixture: the scrub met a file cut short");
+	      "fixture: the scrub met a read refused");
+	memset(bad, 0, sizeof(bad));
 	check_words(ask, &other, done);
 	(void)said(files, FZN_VERB_GET, ask, reply, sizeof(reply));
 	CHECK(!strncmp(reply, "error ", 6u), "a check the disk stopped under the scrub was begun again, its asker told nothing");
@@ -1217,7 +1252,7 @@ static void test_a_large_file_let_go(fzn_node_files_t *files)
 
 static int copy_file(const char *from, const char *to)
 {
-	static uint8_t bytes[1u << 16];
+	static uint8_t bytes[1u << 19];
 	FILE *a = fopen(from, "rb"), *b = fopen(to, "wb");
 	size_t n = a ? fread(bytes, 1u, sizeof(bytes), a) : 0u;
 	int ok = a && b && n != 0u && n < sizeof(bytes) && fwrite(bytes, 1u, n, b) == n;
@@ -1239,6 +1274,93 @@ static int serves(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]
 		return -1;
 	got = fzn_node_files_answer(files, want, len, reply, sizeof(reply));
 	return got == 6u && memcmp(reply, "absent", 6u) == 0 ? 0 : got != 0u ? 1 : -1;
+}
+
+/* A LEAF THE DISK WILL NOT READ, sec 2222: let go and fetched again as one that changed is, where
+ * the check gave up each time it met it and the file stayed held, broken for good. */
+static void test_a_leaf_that_will_not_read(fzn_node_files_t *B, const fzn_node_file_ref_t *big, const char *in,
+                                           struct peer *from)
+{
+	char data[300], tree[300], kept[300];
+	uint64_t dropped = 9, length = 0, placed = 0;
+	struct stat st, over;
+
+	part_path(data, sizeof(data), in, big->root, "");
+	part_path(tree, sizeof(tree), in, big->root, ".tree");
+	(void)snprintf(kept, sizeof(kept), "%s/kept-data", top);
+	CHECK(copy_file(data, kept) && stat(data, &st) == 0 && stat(tree, &over) == 0, "fixture: the file kept beside");
+	memset(bad, 0, sizeof(bad));
+	bad[0].inode = st.st_ino;
+	bad[0].from = 30L * 1056L + 512L;
+	bad[0].to = bad[0].from + 512L;
+	bad[0].error = EIO;
+	bad[0].times = UINT_MAX;
+	B->checked.unread = 0;
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 1u && B->checked.unread == 1u
+	              && fzn_node_files_held(B, big->root, &length) == FZN_NODE_FILES_ERR_ABSENT
+	              && fzn_node_files_wanted(B, NULL, NULL, 0) == 1u,
+	      "a leaf that will not read stayed held, and its file whole");
+	/* WRITTEN AGAIN, a sector is another. */
+	memset(bad, 0, sizeof(bad));
+	CHECK(fzn_node_files_fetch(B, big->root, peer_ask, from, 1000u, &placed) == FZN_NODE_FILES_OK && placed == 1u
+	              && same_files(data, kept),
+	      "the leaf that would not read was not fetched back alone");
+	/* THE FILE'S END GONE: the leaves past it, and no others. */
+	B->checked.unread = 0;
+	CHECK(truncate(data, 298L * 1056L + 9L) == 0 && fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK
+	              && dropped == 3u && B->checked.unread == 3u
+	              && fzn_node_files_fetch(B, big->root, peer_ask, from, 1000u, &placed) == FZN_NODE_FILES_OK && placed == 3u
+	              && same_files(data, kept),
+	      "a file cut short was not mended");
+	/* REFUSED ONCE and read the second time: nothing let go. */
+	bad[0].inode = st.st_ino;
+	bad[0].from = 0;
+	bad[0].to = LONG_MAX;
+	bad[0].error = EIO;
+	bad[0].times = 1u;
+	B->checked.unread = 0;
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 0u && !B->checked.unread
+	              && !bad[0].times,
+	      "a leaf read the second time was let go");
+	/* NOT THE LEAF'S OWN: nothing let go, and said to be the store's. */
+	bad[0].error = ENOMEM;
+	bad[0].times = UINT_MAX;
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_ERR_STORE
+	              && fzn_node_files_held(B, big->root, &length) == FZN_NODE_FILES_OK,
+	      "a leaf was let go for want of memory");
+	/* ITS TREE'S LEAF, OR A NODE OVER THEM, THAT WILL NOT READ: made again. */
+	memset(bad, 0, sizeof(bad));
+	bad[0].inode = over.st_ino;
+	bad[0].from = 7L * 32L;
+	bad[0].to = bad[0].from + 32L;
+	bad[0].error = EIO;
+	bad[0].times = UINT_MAX;
+	B->checked.tree_mended = 0;
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 0u && B->checked.tree_mended
+	              && fzn_node_files_held(B, big->root, &length) == FZN_NODE_FILES_OK && stat(tree, &over) == 0,
+	      "a tree with a leaf that will not read was not made again");
+	bad[0].inode = over.st_ino;
+	bad[0].from = 305L * 32L;
+	bad[0].to = bad[0].from + 32L;
+	B->checked.tree_mended = 0;
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 0u && B->checked.tree_mended
+	              && stat(tree, &over) == 0,
+	      "a tree with a node that will not read was not made again");
+	/* BOTH REFUSED EVERYWHERE is a disk gone, and no leaf's own: nothing let go. */
+	bad[0].inode = over.st_ino;
+	bad[0].from = 0;
+	bad[0].to = LONG_MAX;
+	bad[1] = bad[0];
+	bad[1].inode = st.st_ino;
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_ERR_STORE && is_there(tree)
+	              && fzn_node_files_held(B, big->root, &length) == FZN_NODE_FILES_OK,
+	      "a file was let go as the whole disk refused");
+	memset(bad, 0, sizeof(bad));
+	CHECK(fzn_node_files_verify(B, big->root, &dropped) == FZN_NODE_FILES_OK && dropped == 0u && same_files(data, kept),
+	      "the file is not as it was once the disk reads again");
+	B->checked.unread = 0;
+	B->checked.tree_mended = 0;
+	(void)remove(kept);
 }
 
 /* A NODE OVER THE LEAVES CHANGED ON THE DISK, sec 2179: every one of them
@@ -2975,6 +3097,7 @@ int main(void)
 					e = fzn_node_files_scrub_slice(&B, 100u, &checked, &gone);
 				CHECK(e == FZN_NODE_FILES_OK && checked && gone == 0u, "the scrub did not finish the check it took on");
 			}
+			test_a_leaf_that_will_not_read(&B, &big, dir_b, &a_peer);
 			/* ONLY THE TREE CHANGED: rebuilt, nothing dropped. */
 			CHECK(flip(dir_b, big.root, ".tree", 7L * 32L)
 			              && fzn_node_files_verify(&B, big.root, &dropped) == FZN_NODE_FILES_OK

@@ -113323,3 +113323,19 @@ the backup at its next start, all of it.
 
 *Rejected:* a mark beside `.restored` that says it is not wanted: a second name to be read by every start, and one of before
 this would not know it.
+
+**A file with a sector that will not read was broken for good, and said to be whole.** The daily check, and the one asked for,
+ended there with "the disk refused": nothing was let go, so the file stood as held and was given to whoever asked, every
+export and backup of it failed, and no whole copy at another host was ever fetched. A file cut short on the disk was the same.
+Of a file of 300 leaves with one such, 0 were let go; now that one is, and it alone is fetched, into its place, which is what
+makes a drive give the sector another.
+
+- **A leaf that will not read is one that changed**, where the fault is its own: the medium's error, a checksum's, or the
+  file's end. It is read twice before that, a drive in trouble often giving on the second. An error that says nothing of the
+  leaf -- no memory, a handle gone -- ends the check with nothing let go, as before.
+- **So is a hash of its tree**, and the tree is made again from the leaves, where they fold to the root.
+- **Both refusing at once is the disk**, and nothing is let go for it: a cable pulled in the middle of a check would have
+  every file fetched anew.
+- The log says how many of the leaves let go would not read, beside how many differed: the first is a drive to replace.
+
+*Rejected:* giving zeros for what will not read, as `ddrescue` does: whoever asked would have a file that looks whole.
