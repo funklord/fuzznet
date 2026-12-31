@@ -35220,6 +35220,13 @@ SABOTAGES = [
 		"--pair writes into a store a running daemon serves, which never sees the device; live_device -- beerssh 2026-11-18",
 	),
 	(
+		"join-into-served-store",
+		"node/daemon.c",
+		"\tif ((pair_hex || (accept_text && join)) && store_dir) {\n",
+		"\tif (pair_hex && store_dir) {\n",
+		"a store joins an estate under the daemon that serves it, which goes on in the old one and loses what is set there; live_join a2 -- sec 2227",
+	),
+	(
 		"pair-lets-the-claim-go",
 		"node/daemon.c",
 		"\t\tif (taken == FZN_CLAIM_OK)\n\t\t\t(void)fzn_claim_release(&pair_claim);\n\t\tif (opened)\n\t\t\t(void)fzn_claim_file_close(&pair_claim_file);\n",

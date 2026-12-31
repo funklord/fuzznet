@@ -113563,3 +113563,18 @@ that needs the first one's machine is one command.
 **Tests:** `tasks_test`, `live_tasks` h, `delegated_view_test`. Sabotage: `task-after-begun-before`,
 `task-after-while-done-again`, `task-after-ring-taken`, `task-after-gone-untold`, `task-after-passed-untold`,
 `delegated-view-after-lost`.
+
+## 2227. A store in use joins an estate through its daemon alone, 2026-12-31 {#join-under-a-daemon}
+
+Status:  settled 2026-12-31
+Decides: join-under-a-daemon
+
+`fuzznetd --accept=CARD --join` on a store that a running fuzznetd served said *joined* and ended with 0. The daemon
+had read its root as it started and went on in the estate it was in: a setting made there a second later was answered
+`ok`, and at the next start, which was in the other estate, it was gone. It is refused now, as `--pair` is since sec
+1349, and names what does it on a running host, `add join CARD` (sec 638), which starts it again in place.
+
+`--accept` without `--join` still is not: it keeps a pairing that only the commands which ask that host read. Nor
+are `--new-root` and `--set-admin`, which put aside what the daemon takes up at its next start, and say so.
+
+**Tests:** `live_join` a2. Sabotage: `join-into-served-store`.

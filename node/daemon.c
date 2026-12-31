@@ -73971,9 +73971,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	 * refused: that daemon loads its peers at start, so the device it was
 	 * paired for could not reach it until it started again, and both
 	 * processes would write the store's journal. A running host lets a
-	 * device in by its invite (sec 1250). Otherwise --pair holds the claim
-	 * while it writes, so no daemon starts on the store under it. */
-	if (pair_hex && store_dir) {
+	 * device in by its invite (sec 1250). SO IS JOINING AN ESTATE UNDER IT, sec
+	 * 2227: that daemon went on in the one it was in, and what was set there was
+	 * answered `ok` and gone at its next start. */
+	if ((pair_hex || (accept_text && join)) && store_dir) {
 		static fzn_claim_file_t pair_claim_file;
 		static fzn_claim_ops_t pair_claim_ops;
 		static fzn_claim_t pair_claim;
@@ -73995,6 +73996,12 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		if (opened)
 			(void)fzn_claim_file_close(&pair_claim_file);
 		if (taken == FZN_CLAIM_ERR_HELD) {
+			if (!pair_hex) {
+				fprintf(stderr, "fuzznetd: %s is served by a running fuzznetd, which would go on in the "
+				                "estate it is in: nothing was joined; ask that one instead -- `add join CARD`\n",
+				        store_dir);
+				return 1;
+			}
 			fprintf(stderr,
 			        "fuzznetd: %s is served by a running fuzznetd, which would not see this pairing "
 			        "until it started again: let the device in through the running host instead -- "

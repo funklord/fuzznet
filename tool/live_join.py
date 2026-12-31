@@ -11,6 +11,8 @@ client drives it -- no one-shot command, no daemon stopped by its client.
        has a `net/address` says nowhere, and B's `add join PATH` with it
        is refused, joining nothing; A sets its address and the next card
        says where A is (sec 671)
+    a2 the same card given to `fuzznetd --accept=CARD --join` on B's store,
+       which B's daemon serves, joins nothing and names `add join` (sec 2227)
     b  B, given `add join PATH` -- the card in a file, no HOST PORT --,
        answers A's key and starts again in place -- the same process, its
        socket back -- and its first round reads a setting A made before B
@@ -51,7 +53,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
+from live_rejoin import CAPABILITY, ROUND_DONE_RE, command, daemon, expect, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_rpc import binary  # noqa: E402
 import live_trim  # noqa: E402
@@ -143,6 +145,13 @@ def main(argv):
 				raise failed("a: straight after add peer, A's list grant answered %r" % granted)
 			print("livecheck: a: B said its prekey, A answered a card for it, and a card "
 			      "made before A had an address joined nothing")
+
+			# a2: not under the daemon that serves the store.
+			under = subprocess.run([run.fuzznetd, "--fuzznet-dir=" + dirs["b"], "--accept=" + card[1], "--join"]
+			                       + CAPABILITY, capture_output=True, text=True, timeout=60)
+			if under.returncode != 1 or "`add join CARD`" not in under.stderr:
+				raise failed("a2: joined under its running daemon: %d %r" % (under.returncode, under.stderr[-300:]))
+			print("livecheck: a2: a store in use is joined through the daemon that serves it alone")
 
 			# b: B joins, by a verb, and starts again in place.
 			pid = started["b"].proc.pid
