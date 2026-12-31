@@ -143,6 +143,8 @@ struct chain_walk {
 	uint32_t walk;
 	const uint8_t *first; /* the one root to end at, or NULL for any */
 	int now; /* the key asked about as it stands now */
+	int counted; /* only by a grant that counts, where a root made it: sec 2220 */
+	int passed;  /* one was passed over that does not */
 };
 
 static int dead_at(const struct chain_walk *w, const uint8_t *key, size_t left)
@@ -187,6 +189,20 @@ static void mark_dead(struct chain_walk *w, const uint8_t *key, size_t left)
 	}
 }
 
+/* WHETHER `hop`, granted by the root `by`, COUNTS NOW: one taken out at a line grants nothing
+ * past it. The first grant found decided before, whoever made it, so a device let in by a root
+ * since stolen, and let in again by another, was still nobody -- at the hosts that had heard
+ * the first grant first. sec 2220. */
+static int root_grant_counts(const fzn_node_apply_t *ap, const uint8_t *by, const uint8_t *hop)
+{
+	uint8_t act[FZN_REVOCATION_ID_LEN];
+
+	if (!ap->roots || !ap->roots->ops.counts || !ap->hash || !ap->hash->hash || stands_now(ap, by))
+		return 1;
+	return ap->hash->hash(ap->hash->ctx, act, sizeof(act), hop, FZN_HOP_LEN)
+	       && ap->roots->ops.counts(ap->roots->ops.ctx, by, act);
+}
+
 /* From `at`, `depth` hops walked: 1 with the chain in `walked` and its length
  * in `*depth_out`. A GRANT THAT MAY BE PASSED ON FIRST, sec 579: a member
  * holds its join grant, delegable, and since siblings pair one another a
@@ -202,8 +218,12 @@ static int walk_up(struct chain_walk *w, const uint8_t *at, size_t depth, size_t
 	 * grantor above it by what it was when it granted. */
 	if (w->first ? fzn_ct_memeq(at, w->first, FZN_PUBKEY_LEN)
 	             : depth == 0u && w->now ? stands_now(ap, at) : is_root(ap, at)) {
-		*depth_out = depth;
-		return 1;
+		if (!w->counted || !depth || root_grant_counts(ap, at, w->walked[depth - 1u])) {
+			*depth_out = depth;
+			return 1;
+		}
+		/* NOT AS A ROOT, and perhaps by who let IT in. */
+		w->passed = 1;
 	}
 	/* A chain may carry FZN_CHAIN_MAX_HOPS - 1 hops when offered beside a
 	 * vote. */
@@ -251,8 +271,20 @@ static int chain_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN
 	w.walk = walks;
 	w.now = now;
 	w.first = first;
-	if (!walk_up(&w, key, 0, &depth))
-		return 0;
+	/* A CHAIN WHOSE ROOT'S GRANT COUNTS, where there is one, sec 2220; failing that the one
+	 * there is, which its reader finds wanting, as before. */
+	w.counted = 1;
+	w.passed = 0;
+	if (!walk_up(&w, key, 0, &depth)) {
+		if (!w.passed)
+			return 0;
+		if (++walks == 0u)
+			walks = 1u;
+		w.walk = walks;
+		w.counted = 0;
+		if (!walk_up(&w, key, 0, &depth))
+			return 0;
+	}
 	/* ROOT FIRST, as a chain is read. */
 	for (i = 0; i < depth; i++)
 		memcpy(hops[i], w.walked[depth - 1u - i], FZN_HOP_LEN);
@@ -1035,6 +1067,35 @@ static int unpark_judged(void *ctx, const uint8_t *bytes, size_t len)
 	return 1;
 }
 
+/* AN ADMIN THAT DOES NOT STAND BY THE CHAINS HELD shows whichever it has now, sec 2220: who is in
+ * charge may have changed with this round, or a grant come of an admin whose votes are here
+ * already, and nobody shows a chain again for a vote that is. */
+static void admins_again(fzn_node_apply_t *ap)
+{
+	fzn_revocation_store_t *const rs = ap->revocations;
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], key[FZN_PUBKEY_LEN];
+	fzn_chain_hop_t opened[FZN_CHAIN_MAX_HOPS];
+	const size_t held = rs->admins_used;
+	size_t a, b, i, n = 0;
+
+	if (!ap->admin_capability || !ap->root || !ap->sign
+	    || (ap->votes_at == fzn_revocation_generation(rs) && ap->admins_of == ap->grants_used))
+		return;
+	ap->admins_of = ap->grants_used;
+	for (a = 0; a < held; a++) {
+		memcpy(key, rs->admins[a].key, sizeof(key));
+		for (b = 0; b < a && memcmp(rs->admins[b].key, key, sizeof(key)) != 0; b++)
+			;
+		if (b < a || fzn_revocation_admin_stands(rs, key)
+		    || !chain_of(ap, key, ap->admin_capability, 1, NULL, hops, &n) || !n)
+			continue;
+		for (i = 0; i < n && fzn_hop_open(hops[i], FZN_HOP_LEN, &opened[i]) == FZN_CHAIN_OK; i++)
+			;
+		if (i == n)
+			(void)fzn_revocation_admin_admit(rs, key, opened, n, ap->root, ap->sign);
+	}
+}
+
 fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_tally_t *tally)
 {
 	static uint8_t buf[FZN_RECORD_MAX_LEN];
@@ -1109,6 +1170,7 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 		tally->applied += taken;
 		tally->ways += taken;
 	}
+	admins_again(ap);
 	/* AND THE VOTES IN FORCE where they are read from and served, sec 2220: who is in
 	 * charge may have changed with this round, and with it which record counts. */
 	if (ap->votes_at != fzn_revocation_generation(ap->revocations)) {

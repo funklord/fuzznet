@@ -1626,6 +1626,43 @@ static void test_an_admin_voted_out(void)
 	done(h, 1u);
 }
 
+/* A DEVICE LET IN TWICE. The thief who has B's key makes D a member and an admin, or B's person
+ * did on the day it was stolen; B is taken out at a line before that, and A lets D in itself. A
+ * host that had heard B's grants first went on judging D by them: no member and no admin, and its
+ * revocation of T counted for nothing there, for good. */
+static void ask_twice(struct judging *j, char out[SAID])
+{
+	fzn_node_apply_tally_t t = { 0 };
+	const int now = out_now(j);
+	char d[3];
+
+	say_rank(j, D, d);
+	judging_again(j);
+	CHECK(fzn_node_apply_round(&j->ap, &t) == FZN_NODE_PULL_OK, "a round failed");
+	(void)snprintf(out, SAID, "D %s, T out %d, started again %d", d, now, out_now(j));
+}
+
+static void test_a_device_let_in_twice(void)
+{
+	struct host *h[1];
+	uint8_t line[FZN_ROOT_ACT_ID_LEN];
+
+	say_start(h, 1u);
+	say_grant(B, E, &member_cap, 900u);
+	CHECK(fzn_node_journal_head(&journal, who[B].pub, line), "fixture: B's last act");
+	say_grant(B, D, &member_cap, 1000u);
+	say_grant(B, D, &admin_cap, 1001u);
+	say_revoke(D, T, &member_cap);
+	say_in_every_order("let in by B", ask_twice, "D aa, T out 1, started again 1");
+	say_out(h[0], A, B, line);
+	say_in_every_order("B out at a line before that", ask_twice, "D --, T out 0, started again 0");
+	say_grant(A, D, &member_cap, 1700u);
+	say_in_every_order("let in by A, as a member", ask_twice, "D h-, T out 0, started again 0");
+	say_grant(A, D, &admin_cap, 1701u);
+	say_in_every_order("and as an admin", ask_twice, "D aa, T out 1, started again 1");
+	done(h, 1u);
+}
+
 /* A HOST THAT WAS OFF WHILE THE LINE WAS MOVED. A revokes the tablet T, moves the line back to
  * before it was stolen, revokes it whole, and lets it in again when it is found. Each names the
  * one before; `gap` is one that never comes to this host. It refused the third for naming one it
@@ -1772,6 +1809,7 @@ int main(void)
 	test_an_admin_voted_out();
 	test_what_was_said_before_the_line();
 	test_a_line_moved_unheard();
+	test_a_device_let_in_twice();
 	cleared(dir);
 	CHECK(rmdir(empty) == 0, "the quiet journal wrote something");
 	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);

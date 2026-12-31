@@ -443,7 +443,9 @@ struct flog_t;
 
 /* AN ADMIN AS THE STORE REMEMBERS IT: a key that showed a chain for the
  * store's admin capability, kept as each hop's grantor and grantee so the
- * store can ask later whether that chain has itself been revoked. sec 397. */
+ * store can ask later whether that chain has itself been revoked. sec 397.
+ * A key shown by two chains has two rows, and stands while one of them does:
+ * sec 2220. */
 typedef struct fzn_revocation_admin {
 	uint8_t key[FZN_PUBKEY_LEN];
 	size_t hop_count;

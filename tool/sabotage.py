@@ -12053,11 +12053,11 @@ SABOTAGES = [
 		"any admin's chain would let anybody vote as an admin by stapling it to their own record -- sec 397",
 	),
 	(
-		"revocation-admin-second-chain-conflicts",
+		"revocation-admin-second-chain-is-dropped",
 		"chain/revocation.c",
-		"\t\treturn memcmp(&store->admins[a], &ad, sizeof(ad)) == 0 ? FZN_CHAIN_OK\n\t\t                                                        : FZN_CHAIN_ERR_CHAIN_INVALID;\n",
-		"\t\treturn FZN_CHAIN_OK;\n",
-		"an admin shown on two chains keeps whichever arrived first, so whether its vote survives a revocation of one road depends on arrival order -- sec 397",
+		"\tif (its)\n",
+		"\tif (its)\n\t\treturn FZN_CHAIN_OK;\n\tif (its)\n",
+		"an admin shown on two chains keeps whichever arrived first, so whether its vote survives a revocation of one road depends on arrival order; revocation_test, trusted_test -- secs 397, 2220",
 	),
 	(
 		"revocation-quorum-refuses-zero",
@@ -48324,6 +48324,20 @@ SABOTAGES = [
 		"\tif (entry->withdrawn || entry->lives <= 1u || !records_say(store, entry, root, &was, lives))\n",
 		"\tif (1)\n",
 		"where two revocations stand and nothing says which came last, what the stolen device did between their lines counts by the name of one; revocation_test -- sec 2220",
+	),
+	(
+		"a-grant-that-does-not-count-is-taken",
+		"node/apply.c",
+		"\tw.counted = 1;\n",
+		"\tw.counted = 0;\n",
+		"a device let in by a root since stolen, and again by another in charge, is nobody at the hosts that heard the first grant first; trusted_test -- sec 2220",
+	),
+	(
+		"an-admin-shows-no-second-chain",
+		"node/apply.c",
+		"\tadmins_again(ap);\n",
+		"\t;\n",
+		"an admin made one again by another in charge has no say at a host that held its first chain; trusted_test -- sec 2220",
 	),
 ]
 

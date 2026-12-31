@@ -113111,10 +113111,27 @@ whatever it names, and nothing it signs pushes out what was said before.
 *Rejected:* the later time stated wins, which hands the choice to a thief who writes a later one. *Rejected:* a host
 fetches the record it lacks: it comes by itself, and until it does the host must say something.
 
+**A device let in a second time was still judged by who let it in first.** Whoever stole a root lets a device in, or its
+person had on the day; the root is taken out at a line before that, and another in charge lets the device in themselves.
+A host that had heard the first grant first took that one whenever it asked by whom the device is in, and it counts for
+nothing: no member and no admin there, and what it had voted counted nowhere it was heard in that order. Two places
+decided by who came first. The way up from a key (`node/apply.c` `walk_up`) stopped at the first grant that any root ever
+made; it passes one over now that does not count, and falls back to it only where there is no other. And the store held an
+admin to the first chain it was shown. Sec 397 refuses a second *"rather than silently replacing the first: letting the
+later arrival win would make that depend on arrival order"*. The first winning depends on it as much, so what that section
+wants is had by neither: **both chains are held, and an admin stands while one of them does**. No chain is replaced, a vote
+is still one a key, and where the key itself is voted out every chain of it ends at the key and falls. When who is in charge
+changes, an admin that does not stand by what is held shows what it has now (`admins_again`), since nobody shows a chain
+again for a vote that is here.
+*Left as it was:* a device let in by a *member* since voted out, and by another as well, is judged by the first of the two
+its host heard of; to pass that over a host would judge the whole chain for each grant there is, and hosts that pair one
+another have a grant from each.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
 `an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
 from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
 `the-vote-in-force-is-not-put-in-its-row`, `the-last-thing-kept-is-an-undo`. `test_a_fallbacks_word_settled`,
 `trusted_set_test` with the model's cases, `make model`: `a-late-answer-undoes-what-is-settled`. `revocation_test`
 `test_one_hands_words_in_any_order`, 400 histories of up to ten heard in part, in any order, twice over, and
-`test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `votes_fuzz` keeps every record too.
+`test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `test_a_device_let_in_twice`, `revocation_test`:
+`a-grant-that-does-not-count-is-taken`, `an-admin-shows-no-second-chain`, `revocation-admin-second-chain-is-dropped`. `votes_fuzz` keeps every record too.

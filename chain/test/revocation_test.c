@@ -4396,12 +4396,12 @@ static void test_k_of_n_revokes_and_latches(void)
 /* WHO IS AN ADMIN. A store with no admin capability admits no admin vote --
  * the offered chain is not an ancestor's, so it is refused as it always was.
  * A chain naming somebody other than the issuer is refused. The same key on
- * a second, different chain is a conflict rather than a replacement. A full
- * table says so. */
+ * a second, different chain stands on either, sec 2220, neither replacing the
+ * other nor refused for it. A full table says so. */
 static void test_an_admin_is_named_by_its_chain(void)
 {
 	struct fixture f;
-	fzn_revocation_admin_t admins[1];
+	fzn_revocation_admin_t admins[2];
 	uint8_t hop_a[FZN_HOP_LEN], hop_b[FZN_HOP_LEN], via[2][FZN_HOP_LEN];
 	uint8_t rev[FZN_REVOCATION_LEN];
 	uint8_t revoked[FZN_CHAIN_MAX_HOPS];
@@ -4424,7 +4424,7 @@ static void test_an_admin_is_named_by_its_chain(void)
 	      "an admin vote was admitted by a store that names no admin capability");
 	CHECK(f.store.used == 0u, "it was recorded anyway");
 
-	CHECK(fzn_revocation_store_set_quorum(&f.store, 1u, &adm, admins, 1u) == FZN_CHAIN_OK,
+	CHECK(fzn_revocation_store_set_quorum(&f.store, 1u, &adm, admins, 2u) == FZN_CHAIN_OK,
 	      "set_quorum refused a sound request");
 	CHECK(vote(&f, rev, 6, &cap, 2, &admin5, NULL) == FZN_CHAIN_ERR_CHAIN_INVALID,
 	      "a vote on somebody else's admin chain was not refused as invalid");
@@ -4442,12 +4442,16 @@ static void test_an_admin_is_named_by_its_chain(void)
 		issue_keys(&f, rev, &r, five, &cap, one);
 		CHECK(fzn_revocation_admit(&f.store, fzn_revocation_offer_chain(r, admin5_via6, 2),
 		                           f.root, &f.sign, &HASH_OPS, NULL) ==
-		      FZN_CHAIN_ERR_CHAIN_INVALID,
-		      "a second chain for one admin was not refused as a conflict");
+		      FZN_CHAIN_OK && f.store.admins_used == 2u,
+		      "a second chain for one admin was refused");
+		CHECK(fzn_revocation_admin_admit(&f.store, five, admin5_via6, 2, f.root, &f.sign) == FZN_CHAIN_OK
+		              && fzn_revocation_admin_admit(&f.store, five, &admin5, 1, f.root, &f.sign) == FZN_CHAIN_OK
+		              && f.store.admins_used == 2u,
+		      "a chain shown again took another row");
 	}
 	CHECK(vote(&f, rev, 6, &cap, 2, &admin6, NULL) == FZN_CHAIN_ERR_STORE_FULL,
-	      "a second admin in a table of one was not refused as full");
-	CHECK(f.store.used == 1u, "used %zu, wanted 1", f.store.used);
+	      "a third chain in a table of two was not refused as full");
+	CHECK(f.store.used == 2u, "used %zu, wanted 2", f.store.used);
 }
 
 /* THE TWO STRATA. Admins 5 and 6 each revoke the other's admin capability at

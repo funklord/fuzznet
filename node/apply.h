@@ -136,6 +136,7 @@ typedef struct fzn_node_apply {
 	/* THE REVOCATIONS' GENERATION the votes were last put in order at, sec 2220
 	 * (`fzn_node_votes_settle`): 0 for never. */
 	uint64_t votes_at;
+	size_t admins_of; /* the grants there were when admins' chains were last looked at */
 	fzn_node_grant_t grants_own[FZN_NODE_APPLY_GRANTS_MAX];
 } fzn_node_apply_t;
 

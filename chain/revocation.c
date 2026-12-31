@@ -668,7 +668,7 @@ int fzn_revocation_known(const fzn_revocation_store_t *store,
 	return find_entry(store, issuer, capability, grantee) < store->used;
 }
 
-/* The admin-table slot for `key`, or `admins_used` for none. */
+/* The first of `key`'s rows in the admin table, or `admins_used` for none. */
 static size_t find_admin(const fzn_revocation_store_t *store, const uint8_t *key)
 {
 	size_t a;
@@ -679,7 +679,29 @@ static size_t find_admin(const fzn_revocation_store_t *store, const uint8_t *key
 	return a;
 }
 
+/* WHETHER ONE OF THE CHAINS `key` IS AN ADMIN BY is marked in `ok`, and in `too` where that is
+ * asked (NULL: every one is). sec 2220. */
+static int one_of_its(const fzn_revocation_store_t *store, const uint8_t *key, const uint8_t *ok, const uint8_t *too)
+{
+	size_t a;
+
+	for (a = 0; a < store->admins_used; a++)
+		if ((!ok || ok[a]) && (!too || too[a]) && fzn_ct_memeq(store->admins[a].key, key, FZN_PUBKEY_LEN))
+			return 1;
+	return 0;
+}
+
 /* ---- what an entry's records say together, sec 2220 ------------------------ */
+
+/* WHETHER TWO ROWS ARE OF ONE CHAIN: the same keys and grants, as far as both say which. */
+static int same_chain(const fzn_revocation_admin_t *a, const fzn_revocation_admin_t *b)
+{
+	return a->hop_count == b->hop_count && fzn_ct_memeq(a->key, b->key, FZN_PUBKEY_LEN)
+	       && !memcmp(a->grantor, b->grantor, sizeof(a->grantor)) && !memcmp(a->grantee, b->grantee, sizeof(a->grantee))
+	       && !memcmp(a->hop_id, b->hop_id, sizeof(a->hop_id))
+	       && (fzn_ct_memeq(a->first_act, b->first_act, FZN_REVOCATION_ID_LEN) || all_zero(a->first_act, FZN_REVOCATION_ID_LEN)
+	           || all_zero(b->first_act, FZN_REVOCATION_ID_LEN));
+}
 
 /* The kept record at `at`, one past its place: NULL at the end, and for a place past the table. */
 static fzn_revocation_kept_t *kept_at(const fzn_revocation_store_t *store, uint32_t at)
@@ -913,9 +935,8 @@ static int counts(const fzn_revocation_store_t *store, const fzn_revocation_t *e
 	if (h->any_issuer) {
 		if (h->admin_ok && store->has_admin
 		    && !(store->roots && store->roots->member(store->roots->ctx, entry->issuer))) {
-			size_t a = find_admin(store, entry->issuer);
-
-			if (a < store->admins_used && !h->admin_ok[a])
+			if (find_admin(store, entry->issuer) < store->admins_used
+			    && !one_of_its(store, entry->issuer, h->admin_ok, NULL))
 				return 0;
 		}
 		return 1;
@@ -927,12 +948,7 @@ static int counts(const fzn_revocation_store_t *store, const fzn_revocation_t *e
 	for (j = 0; j <= h->i; j++)
 		if (fzn_ct_memeq(h->grantors[j], entry->issuer, FZN_PUBKEY_LEN))
 			return 1;
-	if (store->has_admin) {
-		size_t a = find_admin(store, entry->issuer);
-
-		return a < store->admins_used && (!h->admin_ok || h->admin_ok[a]);
-	}
-	return 0;
+	return store->has_admin && one_of_its(store, entry->issuer, h->admin_ok, NULL);
 }
 
 /* AN EPOCH IS CLOSED when `q` counted issuers have left it: withdrawn in it,
@@ -1223,13 +1239,12 @@ static void confirm_admins(const fzn_revocation_store_t *store, const uint8_t *e
 					continue;
 				for (c = 0; c < store->confirms_used && !by_root && count < need; c++) {
 					const fzn_revocation_confirm_t *cf = &store->confirms[c];
-					size_t b;
 
-					/* NOT ITS GRANTOR. Its grantee needs no clause:
-					 * one row per key, and a confirmer must stand, so
-					 * a grantee counts here only once this hop stood
-					 * without it -- measured, the clause's sabotage
-					 * survived. */
+					/* NOT ITS GRANTOR. Its grantee needs no clause: a
+					 * confirmer must stand, so a grantee counts here
+					 * only while it stands without this hop, and then
+					 * this hop is not what it stands by -- measured,
+					 * the clause's sabotage survived. */
 					if (!fzn_ct_memeq(cf->grant, ad->hop_id[h], FZN_REVOCATION_ID_LEN)
 					    || fzn_ct_memeq(cf->confirmer, ad->grantor[h], FZN_PUBKEY_LEN))
 						continue;
@@ -1237,9 +1252,7 @@ static void confirm_admins(const fzn_revocation_store_t *store, const uint8_t *e
 						by_root = 1;
 						continue;
 					}
-					b = find_admin(store, cf->confirmer);
-					if (b >= store->admins_used || !confirmed[b]
-					    || (eligible && !eligible[b]))
+					if (!one_of_its(store, cf->confirmer, confirmed, eligible))
 						continue;
 					/* ONE PER KEY: a confirmer is kept once per grant,
 					 * and this guards a table filled by hand. */
@@ -1311,17 +1324,15 @@ int fzn_revocation_admin_stands(const fzn_revocation_store_t *store,
                                 const uint8_t key[FZN_PUBKEY_LEN])
 {
 	uint8_t admin_ok[REVOCATION_ADMINS_MAX];
-	size_t a;
 
 	/* A STORE THAT CANNOT BE READ stands nobody up: this answers "may this
 	 * key act as an admin", and the side that refuses is the safe one. */
 	if (!store || !key || corrupt(store) || !store->has_admin)
 		return 0;
-	a = find_admin(store, key);
-	if (a >= store->admins_used)
+	if (find_admin(store, key) >= store->admins_used)
 		return 0;
 	standing_admins(store, admin_ok);
-	return admin_ok[a] != 0u;
+	return one_of_its(store, key, admin_ok, NULL);
 }
 
 int fzn_revocation_confirmed(const fzn_revocation_store_t *store,
@@ -1348,15 +1359,13 @@ int fzn_revocation_confirmed(const fzn_revocation_store_t *store,
 	standing_admins(store, admin_ok);
 	for (c = 0; c < store->confirms_used && count < need; c++) {
 		const fzn_revocation_confirm_t *cf = &store->confirms[c];
-		size_t b;
 
 		if (!fzn_ct_memeq(cf->grant, act, FZN_REVOCATION_ID_LEN)
 		    || fzn_ct_memeq(cf->confirmer, issuer, FZN_PUBKEY_LEN))
 			continue;
 		if (root_confirms(store, cf->confirmer, root, cf->act))
 			return 1;
-		b = find_admin(store, cf->confirmer);
-		if (b >= store->admins_used || !admin_ok[b])
+		if (!one_of_its(store, cf->confirmer, admin_ok, NULL))
 			continue;
 		for (j = 0; j < count; j++)
 			if (fzn_ct_memeq(seen[j], cf->confirmer, FZN_PUBKEY_LEN))
@@ -1638,7 +1647,7 @@ static fzn_chain_err_t entitled_as_admin(fzn_revocation_store_t *store,
 	fzn_revocation_admin_t ad;
 	fzn_chain_t verdict;
 	fzn_chain_err_t err;
-	size_t i, a;
+	size_t i, a, its = 0;
 
 	if (hop_count >= (size_t)FZN_CHAIN_MAX_HOPS || (hop_count && !hops[0].base))
 		return FZN_CHAIN_ERR_MALFORMED;
@@ -1672,16 +1681,29 @@ static fzn_chain_err_t entitled_as_admin(fzn_revocation_store_t *store,
 		                                  FZN_REVOCATION_ID_LEN, hops[i].base, FZN_HOP_LEN))
 			return FZN_CHAIN_ERR_MALFORMED;
 	}
-	/* ONE ROW PER ADMIN KEY. A second chain for a key already held is
-	 * refused as a conflict rather than silently replacing the first: which
-	 * chain an admin stands on decides whether its votes count, and letting
-	 * the later arrival win would make that depend on arrival order. */
-	a = find_admin(store, ad.key);
-	if (a < store->admins_used)
-		return memcmp(&store->admins[a], &ad, sizeof(ad)) == 0 ? FZN_CHAIN_OK
-		                                                        : FZN_CHAIN_ERR_CHAIN_INVALID;
+	/* ONE ROW PER CHAIN, sec 2220, and an admin stands while one of its does: neither the
+	 * first to come nor the last decides, which sec 397 refused a second chain to avoid.
+	 * Refused, the first one decided: an admin made by a root since stolen, and made one
+	 * again by another, had no say at a host that had heard the first. */
+	for (a = 0; a < store->admins_used; a++) {
+		if (same_chain(&store->admins[a], &ad)) {
+			/* ITS ROOT'S ACT, where it was shown first by one with no hash to give. */
+			if (all_zero(store->admins[a].first_act, FZN_REVOCATION_ID_LEN)
+			    && !all_zero(ad.first_act, FZN_REVOCATION_ID_LEN)) {
+				memcpy(store->admins[a].first_act, ad.first_act, FZN_REVOCATION_ID_LEN);
+				store->generation++;
+			}
+			return FZN_CHAIN_OK;
+		}
+		its += fzn_ct_memeq(store->admins[a].key, ad.key, FZN_PUBKEY_LEN) ? 1u : 0u;
+	}
 	if (store->admins_used >= store->admin_capacity)
 		return FZN_CHAIN_ERR_STORE_FULL;
+	if (its)
+		REV_LOG(store, "chain/revocation", FLOG_INFO,
+		        "admin %02x%02x%02x%02x has another chain, from %02x%02x%02x%02x, beside the %zu held: it stands while one of "
+		        "them does", ad.key[0], ad.key[1], ad.key[2], ad.key[3], ad.grantor[0][0], ad.grantor[0][1], ad.grantor[0][2],
+		        ad.grantor[0][3], its);
 	store->admins[store->admins_used++] = ad;
 	store->generation++;
 	return FZN_CHAIN_OK;
