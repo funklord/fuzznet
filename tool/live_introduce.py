@@ -194,6 +194,13 @@ def main(argv):
 				f.write(os.urandom(PAYLOAD_LEN))
 			started.pop("b").stop()
 			started.pop("c").stop()
+			# WHERE B LAST HEARD C, sec 2218, let go of: with it B needs no one to
+			# introduce them.
+			ways = [n for n in os.listdir(dirs["b"]) if re.fullmatch("87-[0-9a-f]{64}", n)]
+			if not ways:
+				raise failed("c: B kept no way to a host it had heard")
+			for n in ways:
+				os.unlink(os.path.join(dirs["b"], n))
 			started["c"] = daemon(run, "c-c", dirs["c"], socks["c"], fake=skews.get("c"),
 			                      extra=args["c"])
 			started["c"].wait_for(RECONCILE_RE, "C's reconcile pass")
