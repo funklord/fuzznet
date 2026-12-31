@@ -194,11 +194,18 @@ static void on_stop(int sig)
 	stopped = sig;
 }
 
+/* TIME ASLEEP COUNTS, where the system tells it: the other hosts did not sleep. */
+#ifdef CLOCK_BOOTTIME
+#define CLOCK_OF_TURNS CLOCK_BOOTTIME
+#else
+#define CLOCK_OF_TURNS CLOCK_MONOTONIC
+#endif
+
 static uint64_t mono(void)
 {
 	struct timespec t;
 
-	(void)clock_gettime(CLOCK_MONOTONIC, &t);
+	(void)clock_gettime(CLOCK_OF_TURNS, &t);
 	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
@@ -267,6 +274,88 @@ static int output_read(int fd, struct last_line *l)
 	return 1;
 }
 
+/* THE KEEPER, a process of its own that does nothing but wait: where this program is gone without a
+ * word, killed or crashed, it kills the command and all that one started, as nobody else would while
+ * the next host is at it. The end of the pipe that this program holds says that it is gone. Told to
+ * stop with it, by a terminal or whoever runs it, it stays: what it is for is what comes after. */
+static pid_t keeper_begun(pid_t command, int *held)
+{
+	int fds[2];
+	pid_t pid;
+
+	*held = -1;
+	if (pipe(fds) != 0)
+		return -1;
+	(void)fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	if ((pid = fork()) == 0) {
+		const int none = open("/dev/null", O_RDWR);
+		char byte;
+		ssize_t n;
+
+		(void)setsid();
+		(void)signal(SIGTERM, SIG_IGN);
+		(void)signal(SIGINT, SIG_IGN);
+		(void)signal(SIGHUP, SIG_IGN);
+		/* NOTHING ELSE IS HELD OPEN, or who reads what this program prints waits for the keeper. */
+		(void)dup2(fds[0], 3);
+		for (int fd = 0; fd < 3; fd++)
+			(void)dup2(none, fd);
+		for (long fd = 4, most = sysconf(_SC_OPEN_MAX); fd < (most > 0 && most < 4096 ? most : 4096); fd++)
+			(void)close((int)fd);
+		while ((n = read(3, &byte, 1u)) < 0 && errno == EINTR)
+			;
+		if (n != 1)
+			(void)kill(-command, SIGKILL);
+		_exit(0);
+	}
+	(void)close(fds[0]);
+	if (pid < 0)
+		(void)close(fds[1]);
+	else
+		*held = fds[1];
+	return pid;
+}
+
+static void keeper_ended(pid_t keeper, int held)
+{
+	if (keeper <= 0)
+		return;
+	/* TOLD, it ends; and one that was killed itself is no reason to end with it. */
+	{
+		struct sigaction none, had;
+
+		memset(&none, 0, sizeof(none));
+		none.sa_handler = SIG_IGN;
+		(void)sigaction(SIGPIPE, &none, &had);
+		if (write(held, "", 1u) != 1)
+			fprintf(stderr, "what would have stopped the command, had this program been killed, was gone\n");
+		(void)sigaction(SIGPIPE, &had, NULL);
+	}
+	(void)close(held);
+	while (waitpid(keeper, NULL, 0) < 0 && errno == EINTR)
+		;
+}
+
+/* WHETHER ASKING AGAIN CAN HELP: a node that is slow, down or not ready yet will answer another
+ * time; one that does not let this program, or does not know the question, will not. */
+static int to_ask_again(int rc)
+{
+	return rc != FZN_RPC_OK && rc != FZN_RPC_ERR_NOT_AUTHORIZED && rc != FZN_RPC_ERR_MALFORMED
+	       && rc != FZN_RPC_ERR_UNSUPPORTED_VERSION && rc != FZN_RPC_ERR_UNKNOWN_MSG_TYPE;
+}
+
+/* TOLD UNTIL IT IS HEARD, or the work is done again elsewhere: `for_ms`, and ten seconds where this
+ * program is to stop, as whoever stops it waits no longer. */
+static int end_told(fzn_rpc_t *c, const fzn_rpc_task_turn_t *t, fzn_rpc_task_how_t how, const char *text, uint64_t for_ms, int *over)
+{
+	const uint64_t since = mono();
+	int rc;
+
+	while (to_ask_again(rc = fzn_rpc_task_ended(c, t, how, 0, text, over)) && !*over && mono() - since < (stopped ? 10000u : for_ms))
+		(void)poll(NULL, 0, 2000);
+	return rc;
+}
+
 /* ONE TURN: the command run, said alive while it goes, stopped with all it started where the turn
  * is over, and how it ended told. */
 static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rpc_task_turn_t *t)
@@ -279,11 +368,12 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 	const uint64_t longest = !harmful ? UINT64_MAX : t->left_ms > room ? t->left_ms - room : 0u;
 	char **const argv = command_with(command, t->text);
 	struct last_line said;
-	uint64_t heard = begun, next = heard + each, killed = 0, told;
-	int fds[2], status = 0, over = 0, open_yet = 1, rc;
+	uint64_t heard = begun, next = heard + each, killed = 0;
+	const pid_t self = getpid();
+	int fds[2], status = 0, over = 0, open_yet = 1, to_stop = 0, held = -1, rc;
 	const char *why = NULL;
 	fzn_rpc_task_how_t how;
-	pid_t pid = -1;
+	pid_t pid = -1, keeper = -1;
 
 	memset(&said, 0, sizeof(said));
 	if (argv && pipe(fds) == 0) {
@@ -296,13 +386,20 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 #ifdef __linux__
 			/* NOT LEFT AT IT where this program is killed: nobody would stop it as the turn ends. */
 			(void)prctl(PR_SET_PDEATHSIG, SIGKILL);
-			if (getppid() == 1)
+			if (getppid() != self)
 				_exit(1);
+#else
+			(void)self;
 #endif
 			(void)signal(SIGTERM, SIG_DFL);
 			(void)signal(SIGINT, SIG_DFL);
 			(void)dup2(fds[1], 1);
 			(void)close(fds[1]);
+			/* NOT WHAT IS TYPED HERE, nor a wait for it: nobody sits at a task. */
+			if ((fds[1] = open("/dev/null", O_RDONLY)) > 0) {
+				(void)dup2(fds[1], 0);
+				(void)close(fds[1]);
+			}
 			(void)snprintf(run, sizeof(run), "%" PRIu64, t->run);
 			(void)snprintf(turn, sizeof(turn), "%" PRIu64, t->turn);
 			(void)setenv("FZN_TASK", t->name, 1);
@@ -320,9 +417,11 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 	}
 	if (pid < 0) {
 		free(argv);
-		(void)fzn_rpc_task_ended(c, t, FZN_RPC_TASK_ENDED_FAILED, 0, "the command could not be started", &over);
+		(void)end_told(c, t, FZN_RPC_TASK_ENDED_FAILED, "the command could not be started", t->alive_ms, &over);
 		return;
 	}
+	if ((keeper = keeper_begun(pid, &held)) < 0)
+		fprintf(stderr, "%s: nothing would stop all of it, were this program killed: %s\n", t->name, strerror(errno));
 	(void)fcntl(fds[0], F_SETFL, O_NONBLOCK);
 	fprintf(stderr, "%s, run %" PRIu64 " turn %" PRIu64 ": begun\n", t->name, t->run, t->turn);
 	for (;;) {
@@ -350,19 +449,24 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 			why = "the node here has not answered for as long as this turn may be silent";
 		if (!why && now - begun >= longest)
 			why = "it took longer than it may";
-		if (!why && stopped)
+		if (!why && stopped) {
 			why = "this program was told to stop";
+			to_stop = 1;
+		}
 		if (why && !killed) {
 			fprintf(stderr, "%s: stopped: %s\n", t->name, why);
 			(void)kill(-pid, SIGTERM);
 			killed = now ? now : 1u;
-		} else if (killed && now - killed > STOPS_MS) {
+		}
+		/* NO TIME TO STOP WELL where another host may be at it by now, as after this one slept. */
+		if (killed && (now - killed > STOPS_MS || now - heard >= t->alive_ms || (harmful && now - begun >= t->left_ms))) {
 			(void)kill(-pid, SIGKILL);
 		}
 	}
 	/* ALL IT STARTED too, where it was stopped; and what is left in the pipe. */
 	if (killed)
 		(void)kill(-pid, SIGKILL);
+	keeper_ended(keeper, held);
 	while (open_yet) {
 		struct pollfd p = { fds[0], POLLIN, 0 };
 
@@ -374,14 +478,18 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 	free(argv);
 	/* THAT IT HAS STOPPED, so that nobody need wait for as long as it might have gone on. */
 	if (over) {
-		(void)fzn_rpc_task_ended(c, t, FZN_RPC_TASK_ENDED_FAILED, 0, "stopped", &over);
+		over = 0;
+		(void)end_told(c, t, FZN_RPC_TASK_ENDED_FAILED, "stopped", t->alive_ms, &over);
 		return;
 	}
 	{
 		const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 		char ended[300];
 
-		how = why || code < 0  ? FZN_RPC_TASK_ENDED_FAILED
+		/* STOPPED WITH THIS PROGRAM it did not fail: a machine that is switched off, or a service
+		 * begun anew. */
+		how = to_stop          ? FZN_RPC_TASK_ENDED_LATER
+		      : why || code < 0 ? FZN_RPC_TASK_ENDED_FAILED
 		      : !code          ? FZN_RPC_TASK_ENDED_DONE
 		      : code == 75     ? FZN_RPC_TASK_ENDED_LATER
 		      : code == 64 || code == 65 ? FZN_RPC_TASK_ENDED_WRONG
@@ -394,14 +502,7 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 			(void)snprintf(ended, sizeof(ended), "%s ended by signal %d", operation, WTERMSIG(status));
 		else
 			(void)snprintf(ended, sizeof(ended), code ? "%s exited with %d" : "%s", operation, code);
-		/* TOLD UNTIL IT IS HEARD, or the work is done again elsewhere; ten seconds where this
-		 * program is to stop, as whoever stops it waits no longer. */
-		told = mono();
-		do {
-			rc = fzn_rpc_task_ended(c, t, how, 0, ended, &over);
-			if (rc != FZN_RPC_OK)
-				(void)poll(NULL, 0, 2000);
-		} while (rc == FZN_RPC_ERR_SEND_FAILED && mono() - heard < t->alive_ms && (!stopped || mono() - told < 10000u));
+		rc = end_told(c, t, how, ended, t->alive_ms, &over);
 		fprintf(stderr, "%s: %s: %s\n", t->name,
 		        over ? "ended, but its turn was over"
 		        : how == FZN_RPC_TASK_ENDED_DONE ? "done"
@@ -429,7 +530,7 @@ static int offered(fzn_rpc_t *c, const char *operation, char **command)
 	(void)sigaction(SIGTERM, &sa, NULL);
 	while (!stopped) {
 		rc = fzn_rpc_task_take(c, operation, 1u, t, &found);
-		if (rc != FZN_RPC_OK && rc != FZN_RPC_ERR_SEND_FAILED) {
+		if (rc != FZN_RPC_OK && !to_ask_again(rc)) {
 			free(t);
 			return failed(c, NULL);
 		}
@@ -437,9 +538,9 @@ static int offered(fzn_rpc_t *c, const char *operation, char **command)
 		if (rc != FZN_RPC_OK && !silent)
 			fprintf(stderr, "%s: asked again until it answers\n", c->error);
 		silent = rc != FZN_RPC_OK;
-		if (found)
+		if (rc == FZN_RPC_OK && found)
 			turn_run(c, operation, command, t);
-		else
+		else if (!stopped)
 			(void)poll(NULL, 0, 5000);
 	}
 	(void)fzn_rpc_task_take(c, operation, 0u, t, &found);

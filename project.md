@@ -112424,6 +112424,16 @@ to offer here, and the command judges its arguments as it would any other device
 does so with `local/permit/task` (sec 852), which is how root's backup program works beside a person's node.
 A worker that can no longer reach its node stops before the others may take the turn.
 
+**`task-run` leaves nothing at it.** Killed, it had left what its command started running, beside the next host: a
+kernel ends the command with its parent, and not that one's children. A keeper, a process of its own that only waits
+on a pipe, kills the whole group where `task-run` is gone without a word. Time asleep counts, by `CLOCK_BOOTTIME`,
+and where the silence has lasted all of `alive` the command gets no ten seconds to stop well: another host may be at
+it by then. A command stopped with `task-run`, by a service begun anew or a machine switched off, is *not now* and
+no failure of the host's. How a turn ended is told until it is heard for as long as `alive`, whatever the node
+answered but that this program may not ask; it had been told once where the node was slow, and the work was done
+again elsewhere. An end heard and told again is as it was. The command reads nothing that is typed at `task-run`.
+That a machine slept is tested by stopping `task-run` for longer than `alive`, not by a sleep.
+
 **What is so of a host** fuzznet says itself for `system`, `arch`, `cores`, `memory` (MiB), `power` (`mains` or
 `battery`), `host` and `name`; a program says the rest under a name of its own, `fuzznet fact-set --name store --
 disk=900`. `fact-list` shows them, so a person sees what a need can be made of.
@@ -112468,7 +112478,9 @@ Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vo
 `task-put-off-untold`, `task-put-off-counted-by-one-host`, `task-run-passed-untold`, `task-all-off-untold`,
 `task-claim-past-its-time`, `task-offer-of-before-kept`, `task-plan-says-no-date`, `delegated-view-clock-time-lost`, `task-two-woken-by-turns`,
 `task-waiting-weighed-each-pass`, `task-of-others-never-weighed`, `task-words-of-the-gone-kept`,
-`task-votes-of-the-gone-at-once`, `delegated-view-left-out-unmarked`,
+`task-votes-of-the-gone-at-once`, `task-run-killed-leaves-all-at-it`, `task-run-given-time-beside-another`,
+`task-run-typed-at-its-command`, `task-run-ends-with-a-slow-node`, `task-run-told-once`,
+`task-run-stopped-is-a-failure`, `task-end-said-again-is-over`, `delegated-view-left-out-unmarked`,
 `delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
 `delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.
 

@@ -1199,6 +1199,13 @@ static void test_other_words_at_work(void)
 	CHECK(fzn_node_tasks_ended(&hosts[1].tasks, "nightly", 7u, old.stated_ms, old.run, old.turn, FZN_TASK_SAYS_DONE, 0, "old", 3u) == FZN_NODE_TASKS_OVER
 	              && state_at(1) == FZN_TASK_WORKING,
 	      "the end of what the task said before is taken for the end of what it says now");
+	/* SAID AGAIN, its answer lost: it was heard the first time, and is not told to be over. */
+	as(1);
+	(void)fzn_node_tasks_take(&hosts[1].tasks, "backup", 6u, 2u, &old, &hosts[1].at);
+	CHECK(fzn_node_tasks_ended(&hosts[1].tasks, "nightly", 7u, old.stated_ms, old.run, old.turn, FZN_TASK_SAYS_DONE, 0, "", 0u) == FZN_NODE_TASKS_OK
+	              && fzn_node_tasks_ended(&hosts[1].tasks, "nightly", 7u, old.stated_ms, old.run, old.turn, FZN_TASK_SAYS_DONE, 0, "", 0u) == FZN_NODE_TASKS_OK
+	              && fzn_node_tasks_ended(&hosts[1].tasks, "nightly", 7u, old.stated_ms, old.run, old.turn, FZN_TASK_SAYS_FAILED, 0, "", 0u) == FZN_NODE_TASKS_OVER,
+	      "an end said again, its answer lost, is told to be over, or said otherwise is taken");
 }
 
 /* A PROGRAM THAT IS SLOW TO HEAR, where two at once would harm: nobody begins beside it, whether

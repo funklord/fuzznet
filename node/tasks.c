@@ -2155,6 +2155,7 @@ fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name,
 {
 	const fzn_task_word_t *w;
 	const fzn_task_t *t;
+	uint8_t id[FZN_TASK_ID_LEN];
 	fzn_node_tasks_err_t err;
 
 	if (how != FZN_TASK_SAYS_DONE && how != FZN_TASK_SAYS_FAILED && how != FZN_TASK_SAYS_LATER && how != FZN_TASK_SAYS_WRONG)
@@ -2162,6 +2163,10 @@ fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name,
 	if (!state_of(n))
 		return FZN_NODE_TASKS_BACKEND;
 	err = held(n, name, name_len, stated_ms, run, turn, &t, &w);
+	/* SAID AGAIN, its answer having been lost: it is as it was said. */
+	if (err == FZN_NODE_TASKS_OVER && fzn_task_name_ok(name, name_len) && digest(n, name, name_len, id) && (w = last_word(n, id))
+	    && !w->until_ms && w->says == how && w->stated_ms == stands_for(n->state, id, stated_ms) && w->run == run && w->turn == turn)
+		return FZN_NODE_TASKS_OK;
 	if (err == FZN_NODE_TASKS_OVER)
 		stopped(n, name, name_len, stated_ms, run, turn);
 	if (err != FZN_NODE_TASKS_OK)
