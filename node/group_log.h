@@ -142,11 +142,20 @@ typedef struct fzn_group_commit {
 	uint8_t commit[32];
 } fzn_group_commit_t;
 
+/* WHAT A WHOLE LINE OF A GROUP'S LOG WEIGHS, sec 2230: how often a majority of the admins
+ * took an admin out, and how often an admin took a member out. Neither ever falls as acts
+ * are added. */
+typedef struct fzn_group_weight {
+	uint32_t admins_out;
+	uint32_t members_out;
+} fzn_group_weight_t;
+
 typedef struct fzn_group {
 	uint8_t id[FZN_GROUP_ID_LEN];
 	uint32_t seq; /* acts applied: the next act's place */
 	uint8_t head[32];
 	uint32_t epoch;
+	fzn_group_weight_t weight; /* its whole line's, sec 2230 */
 	uint8_t backfill;
 	/* THE NAME AN ADMIN GAVE IT, sec 2142; none, of length 0, until one does
 	 * -- the maker's is in the CREATE act. */
@@ -178,6 +187,14 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
  * group is 7 MiB whole and a few kilobytes used, sec 2040. What lies past a
  * count in `to` is left as it was, and nothing reads it. */
 void fzn_group_copy(fzn_group_t *to, const fzn_group_t *from);
+
+/* WHICH OF TWO LINES OF ONE GROUP'S LOG WEIGHS MORE, sec 2230: above 0 for `a`, below 0 for
+ * `b`, 0 where they weigh the same. The one with more admins taken out by a majority, then
+ * the one with more members taken out by an admin. Counted over the whole of each: two
+ * lines share all before the place they part, so it is their ends that are compared. Where
+ * they weigh the same the lower hash at that place stands. A removal counts each time its
+ * member was in; one signed by a device its own person's group acts took out does not. */
+int fzn_group_outweighs(const fzn_group_weight_t *a, const fzn_group_weight_t *b);
 
 int fzn_group_is_member(const fzn_group_t *g, const uint8_t root[FZN_PUBKEY_LEN]);
 /* The host `key`, or NULL when the group does not list it. */
@@ -214,7 +231,8 @@ typedef struct fzn_group_log_ops {
 	const fzn_cap_id_t *member;
 	/* EACH ACT A FORK DROPS, as its bytes, the one it lost to first: so a
 	 * host can make its own again on the kept head (sec 626). NULL when
-	 * nobody asks. */
+	 * nobody asks. Told before the log is written, so a stop between
+	 * leaves an act kept to make again, never one lost. */
 	void (*dropped)(void *ctx, const uint8_t *bytes, size_t len);
 	void *dropped_ctx;
 	/* THE SIGNER AS ITS PERSON'S, sec 2051. `device` judges the signer and an ADD's
@@ -236,13 +254,47 @@ typedef enum fzn_group_offer {
 	FZN_GROUP_OFFER_TAKEN = 1,    /* applied at the head */
 	FZN_GROUP_OFFER_HELD = 2,     /* this very act is already in the log */
 	FZN_GROUP_OFFER_REPLACED = 3, /* it won a fork: the acts from its place on went */
-	FZN_GROUP_OFFER_LOST = 4      /* it lost a fork to the act already there */
+	FZN_GROUP_OFFER_LOST = 4,     /* it lost a fork to the act already there */
+	FZN_GROUP_OFFER_ASIDE = 5     /* of another line, kept in a tail until that is judged */
 } fzn_group_offer_t;
 
-/* OFFER an act's bytes to the log: decoded, verified, and judged as the
- * header says. On REPLACED `*dropped` counts the acts that went. NOT_NEXT,
- * DENIED and MOOT for an act that cannot stand where it says; GAP for one
- * past the head, whose predecessors are to be fetched first. */
+/* THE END OF ANOTHER LINE OF A GROUP'S LOG, sec 2230, from the first act of it this host
+ * does not hold: collected here, since what it weighs is known only once it is read, and
+ * judged whole by `fzn_group_log_settle`. Zeroed to begin; one group's at a time; let go
+ * by `fzn_group_tail_free`, which settling does too unless more of it may come. */
+#define FZN_GROUP_TAIL_MAX ((size_t)8u << 20)
+typedef struct fzn_group_tail {
+	int on;          /* acts of a line are in it */
+	int ended;       /* an act that may not stand, or its bound, was met: no more is taken */
+	uint32_t from;   /* the place of its first act */
+	uint32_t held;   /* how many are in it */
+	uint64_t at;     /* when its last act says it was made */
+	fzn_group_t *g;  /* the group as that line says it, id and head included */
+	uint8_t *bytes;  /* the acts, each after its length in two octets */
+	size_t len, cap;
+} fzn_group_tail_t;
+
+void fzn_group_tail_free(fzn_group_tail_t *tail);
+
+/* TAKE an act's bytes: decoded, verified, and applied where it is the next of the log
+ * held -- TAKEN -- or found there already, HELD. One that parts from the log held begins
+ * `tail`, and the next of that line goes on it: ASIDE, the log untouched. NOT_NEXT,
+ * DENIED and MOOT for an act that cannot stand where it says; GAP for one past the head
+ * and the tail's, whose predecessors are to be fetched first; FULL past FZN_GROUP_TAIL_MAX. */
+fzn_group_log_err_t fzn_group_log_take(const fzn_group_log_ops_t *ops, fzn_group_tail_t *tail,
+                                       const uint8_t *bytes, size_t len, fzn_group_offer_t *did);
+
+/* JUDGE `tail` against the log held: REPLACED where its line stands, and the log is that line
+ * from here on, or TAKEN where the log held was that line's beginning; HELD where all of it
+ * is held by now; LOST where the log held stands. `whole`: no more of that line will come.
+ * Without it one that does not stand as far as it is read is ASIDE, and kept: a line only
+ * ever gains by what follows, so one that stands is taken at once. `*from` the first place
+ * that changed, `*dropped` how many acts went, each told to `ops->dropped`. */
+fzn_group_log_err_t fzn_group_log_settle(const fzn_group_log_ops_t *ops, fzn_group_tail_t *tail, int whole,
+                                         fzn_group_offer_t *did, uint32_t *from, size_t *dropped);
+
+/* OFFER one act's bytes to the log, a line that ends with it: taken and settled in one. On
+ * REPLACED `*dropped` counts the acts that went. */
 fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const uint8_t *bytes,
                                         size_t len, fzn_group_offer_t *did, size_t *dropped);
 

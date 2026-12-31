@@ -15,7 +15,6 @@
 #include "../../session/aead_monocypher.h"
 #include "../../session/agree_monocypher.h"
 #include "../../session/hash_monocypher.h"
-#include "../../session/random_system.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,7 +34,29 @@ static int checks, failures;
 static fzn_agree_ops_t AGREE;
 static fzn_hash_ops_t HASH;
 static fzn_aead_ops_t AEAD;
-static fzn_random_ops_t RNG;
+
+/* DRAWN THE SAME AT EVERY RUN, from `rng_state`: a group's id, its secrets and so each act's
+ * hash decide which fork stands, and by the system's numbers the orders below reached what
+ * they are for at some runs and not at others. */
+static uint64_t rng_state = 1u;
+static uint32_t draw_state; /* the drawings' own, below */
+
+static int rng_fill(void *ctx, uint8_t *out, size_t len)
+{
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < len; i++) {
+		uint64_t x = rng_state += 0x9e3779b97f4a7c15u;
+
+		x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9u;
+		x = (x ^ (x >> 27)) * 0x94d049bb133111ebu;
+		out[i] = (uint8_t)(x >> 56);
+	}
+	return 1;
+}
+
+static const fzn_random_ops_t RNG = { rng_fill, NULL };
 
 static void mac(uint8_t out[FZN_SIG_LEN], uint8_t key, const uint8_t *msg, size_t len)
 {
@@ -281,22 +302,27 @@ static void user_up(struct user *u, uint8_t first)
 	u->groups.agree_secret = &u->agree_secret;
 }
 
-/* EVERY ACT `from` HOLDS OF GROUP `id`, offered to `to`, in order: what a
- * sync carries. */
+/* EVERY ACT `from` HOLDS OF GROUP `id`, offered to `to`, in order, and the line judged once
+ * all of it is read: what a sync carries. */
 static void sync(const struct user *from, struct user *to, const uint8_t *id)
 {
 	static uint8_t bytes[FZN_GROUP_ACT_MAX];
 	static fzn_group_t g;
+	fzn_group_tail_t tail;
 	fzn_group_offer_t did;
 	size_t n = 0, dropped = 0;
-	uint32_t s;
+	uint32_t s, at = 0;
 
+	memset(&tail, 0, sizeof(tail));
 	if (fzn_group_log_get(&from->ops, id, &g) != FZN_GROUP_LOG_OK)
 		return;
 	for (s = 0; s < g.seq; s++)
 		if (fzn_group_log_act(&from->groups.log, id, s, bytes, sizeof(bytes), &n)
 		    == FZN_GROUP_LOG_OK)
-			(void)fzn_group_log_offer(&to->groups.log, bytes, n, &did, &dropped);
+			(void)fzn_group_log_take(&to->groups.log, &tail, bytes, n, &did);
+	if (tail.on)
+		(void)fzn_group_log_settle(&to->groups.log, &tail, 1, &did, &at, &dropped);
+	fzn_group_tail_free(&tail);
 }
 
 static int same_secret(struct user *a, struct user *b, const uint8_t *id, uint32_t epoch)
@@ -2543,6 +2569,7 @@ static void misknows(struct user *at, const struct user *who)
 
 static void cast_up(void)
 {
+	rng_state = test_now * 2654435761u + draw_state;
 	user_up(&cast[AS_A], 0x11u);
 	user_up(&cast[AS_M], 0x22u);
 	user_up(&cast[AS_V], 0x33u);
@@ -2665,8 +2692,6 @@ static void test_a_device_taken_out_as_anothers(void)
 	      "an admin's letting back left it out for somebody");
 }
 
-static uint32_t draw_state;
-
 static uint32_t draw(uint32_t below)
 {
 	draw_state = draw_state * 1664525u + 1013904223u;
@@ -2678,8 +2703,59 @@ static uint32_t draw(uint32_t below)
 static struct {
 	uint8_t bytes[FZN_GROUP_ACT_MAX];
 	size_t len;
+	uint32_t seq;
+	uint8_t hash[32], prev[32];
 } kept_acts[KEPT_ACTS];
 static size_t n_kept_acts;
+
+/* THE LINE THAT ENDS WITH KEPT ACT `last`, from the group's making on, given to `to` as a
+ * host that holds it would. 0 where an act of it was not kept. */
+static int kept_line(size_t last, struct user *to)
+{
+	static size_t line[KEPT_ACTS];
+	fzn_group_tail_t tail;
+	fzn_group_offer_t did;
+	size_t n = 0, i, dropped = 0;
+	uint32_t at = 0;
+
+	for (;;) {
+		line[n++] = last;
+		if (kept_acts[last].seq == 0u)
+			break;
+		for (i = 0; i < n_kept_acts && memcmp(kept_acts[i].hash, kept_acts[last].prev, 32u) != 0; i++)
+			;
+		if (i == n_kept_acts || n == KEPT_ACTS)
+			return 0;
+		last = i;
+	}
+	memset(&tail, 0, sizeof(tail));
+	while (n--)
+		(void)fzn_group_log_take(&to->groups.log, &tail, kept_acts[line[n]].bytes, kept_acts[line[n]].len, &did);
+	if (tail.on)
+		(void)fzn_group_log_settle(&to->groups.log, &tail, 1, &did, &at, &dropped);
+	fzn_group_tail_free(&tail);
+	return 1;
+}
+
+/* EVERY LINE KEPT, GIVEN TO `to` IN AN ORDER DRAWN ANEW, each once. */
+static int kept_lines_drawn(struct user *to)
+{
+	static size_t order[KEPT_ACTS];
+	size_t i;
+	int whole = 1;
+
+	for (i = 0; i < n_kept_acts; i++)
+		order[i] = i;
+	for (i = n_kept_acts; i > 1u; i--) {
+		const size_t with = draw((uint32_t)i), was = order[i - 1u];
+
+		order[i - 1u] = order[with];
+		order[with] = was;
+	}
+	for (i = 0; i < n_kept_acts; i++)
+		whole &= kept_line(order[i], to);
+	return whole;
+}
 
 static void acts_kept(const struct user *u, const uint8_t *id)
 {
@@ -2696,8 +2772,14 @@ static void acts_kept(const struct user *u, const uint8_t *id)
 		for (i = 0; i < n_kept_acts && (kept_acts[i].len != n || memcmp(kept_acts[i].bytes, bytes, n) != 0); i++)
 			;
 		if (i == n_kept_acts && i < KEPT_ACTS) {
+			static fzn_group_act_t a;
+
 			memcpy(kept_acts[i].bytes, bytes, n);
 			kept_acts[i].len = n;
+			(void)fzn_group_act_decode(bytes, n, &a);
+			(void)HASH.hash(HASH.ctx, kept_acts[i].hash, 32u, bytes, n);
+			memcpy(kept_acts[i].prev, a.prev, 32u);
+			kept_acts[i].seq = a.seq;
 			n_kept_acts++;
 		}
 	}
@@ -2706,8 +2788,8 @@ static void acts_kept(const struct user *u, const uint8_t *id)
 /* EVERY HOST ALIKE WHATEVER THE ORDER, seeds fixed. Five hosts act at random -- V2 named for M
  * by A's add, naming itself, taken out by M, by V or by A and let back, B added and removed --
  * and hear each other at random, their acts forking; then all hear all, and each log is one.
- * Every act any of them made, offered to an empty host in an order drawn anew, over and over
- * until nothing is taken, gives the same group again. */
+ * Every line any of them held, given to an empty host once each in an order drawn anew, gives
+ * the same group again. */
 static void test_whose_a_device_is_in_every_order(void)
 {
 	static fzn_group_t want, got;
@@ -2715,12 +2797,12 @@ static void test_whose_a_device_is_in_every_order(void)
 	uint32_t seed, step;
 	size_t ends_v = 0, ends_out = 0, forked = 0;
 
-	/* AT LEAST 24, AND ON UNTIL EVERY CASE WAS MET, 240 at most: the acts are drawn by the seed,
+	/* AT LEAST 48, AND ON UNTIL EVERY CASE WAS MET, 240 at most: the acts are drawn by the seed,
 	 * and which of two tied ones stands by the keys, which are new each run, so that one run of
 	 * ten met too few. */
-	for (seed = 1u; seed <= 24u || (seed <= 240u && !(ends_v > 4u && ends_out > 1u && forked > 12u)); seed++) {
+	for (seed = 1u; seed <= 48u || (seed <= 240u && !(ends_v > 4u && ends_out > 1u && forked > 12u)); seed++) {
 		uint8_t id[FZN_GROUP_ID_LEN];
-		size_t i, j, took;
+		size_t i, j;
 		int same = 1, orders = 1;
 
 		draw_state = seed * 7919u;
@@ -2780,29 +2862,7 @@ static void test_whose_a_device_is_in_every_order(void)
 		/* THE SAME ACTS IN ANOTHER ORDER. */
 		for (step = 0; step < 4u; step++) {
 			user_up(&fresh, 0x66u);
-			do {
-				took = 0;
-				for (i = n_kept_acts; i > 1u; i--) {
-					const size_t with = draw((uint32_t)i);
-					static uint8_t swap[FZN_GROUP_ACT_MAX];
-					const size_t swap_len = kept_acts[i - 1u].len;
-
-					memcpy(swap, kept_acts[i - 1u].bytes, swap_len);
-					memcpy(kept_acts[i - 1u].bytes, kept_acts[with].bytes, kept_acts[with].len);
-					kept_acts[i - 1u].len = kept_acts[with].len;
-					memcpy(kept_acts[with].bytes, swap, swap_len);
-					kept_acts[with].len = swap_len;
-				}
-				for (i = 0; i < n_kept_acts; i++) {
-					fzn_group_offer_t did = FZN_GROUP_OFFER_HELD;
-					size_t dropped = 0;
-
-					if (fzn_group_log_offer(&fresh.groups.log, kept_acts[i].bytes, kept_acts[i].len, &did, &dropped)
-					            == FZN_GROUP_LOG_OK
-					    && (did == FZN_GROUP_OFFER_TAKEN || did == FZN_GROUP_OFFER_REPLACED))
-						took++;
-				}
-			} while (took);
+			orders &= kept_lines_drawn(&fresh);
 			orders &= fzn_group_log_get(&fresh.ops, id, &got) == FZN_GROUP_LOG_OK && got.seq == want.seq
 			          && memcmp(got.head, want.head, 32u) == 0 && got.n_hosts == want.n_hosts
 			          && memcmp(got.hosts, want.hosts, want.n_hosts * sizeof(want.hosts[0])) == 0
@@ -2819,7 +2879,560 @@ static void test_whose_a_device_is_in_every_order(void)
 			CHECK(v2_owner(&cast[AS_V2], id) == 0x33u, "a device is another's after all was heard");
 		}
 	}
-	CHECK(ends_v > 4u && ends_out > 1u && forked > 12u, "the orders drawn did not reach what they are for");
+	CHECK(ends_v > 8u && ends_out > 1u && forked > 24u, "the orders drawn did not reach what they are for");
+	test_now = 5000u;
+}
+
+/* ---- a member taken out stays out, sec 2230 ------------------------------- */
+
+static struct user as_was, as_taken_out;
+
+static int is_in(struct user *u, const uint8_t *id, const struct user *who)
+{
+	static fzn_group_t g;
+
+	return fzn_group_log_get(&u->ops, id, &g) == FZN_GROUP_LOG_OK && fzn_group_is_member(&g, who->device.owner);
+}
+
+/* C'S DEVICE BACK AS IT WAS BEFORE IT HEARD, a HOST act signed there, and again a second
+ * on until its hash is below that of the act at its place on `at`'s log. How many tries. */
+static unsigned puts_itself_back(struct user *c, const struct user *was, const struct user *at, const uint8_t *id)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_t g;
+	uint8_t mine[32], theirs[32];
+	unsigned tries;
+	size_t n = 0;
+
+	for (tries = 1u; tries < 200u; tries++) {
+		c->store = was->store;
+		test_now++;
+		(void)fzn_group_log_get(&c->ops, id, &g);
+		if (fzn_node_groups_act(&c->groups, FZN_GROUP_ACT_HOST, id, c->device.owner, 0u, 0u, NULL) != FZN_GROUP_LOG_OK
+		    || fzn_group_log_act(&c->groups.log, id, g.seq, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
+		    || !HASH.hash(HASH.ctx, mine, 32u, bytes, n)
+		    || fzn_group_log_act(&at->groups.log, id, g.seq, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
+		    || !HASH.hash(HASH.ctx, theirs, 32u, bytes, n))
+			return 0u;
+		if (memcmp(mine, theirs, 32u) < 0)
+			return tries;
+	}
+	return 0u;
+}
+
+/* A MEMBER TAKEN OUT PUTS THEMSELVES BACK, six times over: their device keeps the log as it
+ * was before the removal and signs acts of its own at the removal's place until one has the
+ * lower hash. Everybody took it, the member was in again and was sealed the next epoch. */
+static void test_a_member_taken_out_stays_out(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	uint8_t id[FZN_GROUP_ID_LEN];
+	size_t back = 0, round, lower = 0;
+
+	test_now = 5000u;
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	user_up(c, 0x33u);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+	sync(a, b, id);
+	sync(a, c, id);
+	for (round = 0; round < 6u; round++) {
+		as_was = *c;
+		(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_REMOVE, id, c->device.owner, 0u, 0u, NULL);
+		sync(a, b, id);
+		CHECK(!is_in(b, id, c), "fixture: taken out where it was heard");
+		lower += puts_itself_back(c, &as_was, a, id) != 0u;
+		sync(c, b, id);
+		sync(c, a, id);
+		back += is_in(b, id, c) || is_in(a, id, c);
+		as_taken_out = *a;
+		sync(a, c, id);
+		/* IN AGAIN, for the next time. */
+		if (!is_in(a, id, c))
+			(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+		sync(a, b, id);
+		sync(a, c, id);
+	}
+	CHECK(lower == 6u, "fixture: six acts of the lower hash");
+	CHECK(back == 0u, "a member taken out put themselves back in");
+	if (back)
+		fprintf(stderr, "  %zu of 6 removals undone by the member taken out\n", back);
+	test_now = 5000u;
+}
+
+/* THE LINE OF `from`'s, its first `acts` acts, OFFERED TO `to`: what taking it did. */
+static fzn_group_offer_t line_to(const struct user *from, struct user *to, const uint8_t *id, uint32_t acts)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_t g;
+	fzn_group_tail_t tail;
+	fzn_group_offer_t did = FZN_GROUP_OFFER_HELD;
+	size_t n = 0, dropped = 0;
+	uint32_t s, at = 0;
+
+	memset(&tail, 0, sizeof(tail));
+	if (fzn_group_log_get(&from->ops, id, &g) != FZN_GROUP_LOG_OK)
+		return did;
+	for (s = 0; s < g.seq && s < acts; s++)
+		if (fzn_group_log_act(&from->groups.log, id, s, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK)
+			(void)fzn_group_log_take(&to->groups.log, &tail, bytes, n, &did);
+	if (tail.on && fzn_group_log_settle(&to->groups.log, &tail, 1, &did, &at, &dropped) != FZN_GROUP_LOG_OK)
+		did = FZN_GROUP_OFFER_HELD;
+	fzn_group_tail_free(&tail);
+	return did;
+}
+
+/* THE ACTS OF EACH ONE'S OWN A LINE THAT STANDS DROPPED, as the daemon keeps them. */
+static fzn_node_groups_lost_t lost_of[5];
+
+static void on_cast_dropped(void *ctx, const uint8_t *bytes, size_t len)
+{
+	struct user *u = ctx;
+
+	(void)fzn_node_groups_lost_keep(&u->groups, &lost_of[u - cast], bytes, len);
+}
+
+static size_t made_again(size_t who)
+{
+	size_t tried = 0;
+
+	return fzn_node_groups_lost_redo(&cast[who].groups, &lost_of[who], &tried);
+}
+
+static fzn_group_log_err_t does(size_t who, uint8_t kind, const uint8_t *id, size_t whom)
+{
+	return fzn_node_groups_act(&cast[who].groups, kind, id, cast[whom].device.owner, 0u, 0u, NULL);
+}
+
+/* FIVE PEOPLE, a host each, all in a group the first made, every act `heard` by all. */
+static void five_up(uint8_t *id, int listed)
+{
+	size_t i;
+
+	rng_state = test_now * 2654435761u + draw_state;
+	for (i = 0; i < 5u; i++) {
+		user_up(&cast[i], (uint8_t)(0x11u * (i + 1u)));
+		cast[i].groups.log.dropped = on_cast_dropped;
+		cast[i].groups.log.dropped_ctx = &cast[i];
+		free(lost_of[i].acts);
+		memset(&lost_of[i], 0, sizeof(lost_of[i]));
+	}
+	(void)fzn_node_groups_act(&cast[0].groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	for (i = 1; i < 5u && listed; i++)
+		(void)does(0, FZN_GROUP_ACT_ADD, id, i);
+	for (i = 1; i < 5u; i++)
+		sync(&cast[0], &cast[i], id);
+}
+
+static void all_hear_all(const uint8_t *id, size_t rounds)
+{
+	size_t i, j;
+
+	while (rounds--) {
+		for (i = 0; i < 5u; i++)
+			for (j = 0; j < 5u; j++)
+				sync(&cast[i], &cast[j], id);
+		for (i = 0; i < 5u; i++)
+			(void)made_again(i);
+	}
+}
+
+static int all_alike(const uint8_t *id)
+{
+	static fzn_group_t want, got;
+	size_t i;
+	int same = fzn_group_log_get(&cast[0].ops, id, &want) == FZN_GROUP_LOG_OK;
+
+	for (i = 1; i < 5u; i++)
+		same &= fzn_group_log_get(&cast[i].ops, id, &got) == FZN_GROUP_LOG_OK && got.seq == want.seq
+		        && memcmp(got.head, want.head, 32u) == 0 && got.weight.admins_out == want.weight.admins_out
+		        && got.weight.members_out == want.weight.members_out;
+	return same;
+}
+
+/* FROM ANY PLACE THEY WERE A MEMBER AT, sec 2230, and with whoever took them out gone: the
+ * member's device parts from the log one, two and more places before the removal, with as
+ * many acts of its own as it likes, and the one host that heard keeps to the removal. */
+static void test_one_taken_out_parts_from_further_back(void)
+{
+	static struct user kept[5];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	size_t back, k;
+	unsigned tries = 0;
+
+	test_now = 5000u;
+	five_up(id, 1);
+	/* UNRELATED ACTS BEFORE THE REMOVAL, the device's copies between them. */
+	for (k = 0; k < 5u; k++) {
+		sync(&cast[0], &cast[2], id);
+		kept[k] = cast[2];
+		(void)fzn_node_groups_act(&cast[0].groups, FZN_GROUP_ACT_SET, id, NULL, FZN_GROUP_SETTING_BACKFILL, k & 1u, NULL);
+	}
+	CHECK(does(0, FZN_GROUP_ACT_REMOVE, id, 2) == FZN_GROUP_LOG_OK, "fixture: taken out");
+	sync(&cast[0], &cast[1], id);
+	/* A IS GONE from here on. */
+	for (back = 0; back < 5u; back++) {
+		cast[2] = kept[4u - back];
+		tries += puts_itself_back(&cast[2], &kept[4u - back], &cast[1], id) != 0u;
+		for (k = 0; k < 9u; k++) {
+			test_now++;
+			(void)does(2, FZN_GROUP_ACT_HOST, id, 2);
+		}
+		(void)fzn_group_log_get(&cast[2].ops, id, &g);
+		CHECK(line_to(&cast[2], &cast[1], id, UINT32_MAX) == FZN_GROUP_OFFER_LOST && !is_in(&cast[1], id, &cast[2]),
+		      "one taken out put themselves back from further back than the removal");
+		/* AND THE DEVICE ITSELF comes to the line that stands, told it. */
+		CHECK(line_to(&cast[1], &cast[2], id, UINT32_MAX) == FZN_GROUP_OFFER_REPLACED
+		              && !is_in(&cast[2], id, &cast[2]),
+		      "one taken out kept to their own line once told");
+		CHECK(made_again(2) == 0u && !is_in(&cast[2], id, &cast[2]),
+		      "an act of one the standing line took out was made again on it");
+	}
+	CHECK(tries == 5u, "fixture: each parted with the lower hash");
+	test_now = 5000u;
+}
+
+/* WHAT WEIGHS, sec 2230: a member taken out by an admin, once each time they were one; not one
+ * leaving, nor a removal by an admin's device their own person took out of the group, which a
+ * thief holding it could sign as many of as they liked. */
+static void test_what_weighs(void)
+{
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+
+	test_now = 5000u;
+	cast_up();
+	chained(&cast[AS_V2].device, &cast[AS_A]);
+	(void)fzn_node_groups_act(&cast[AS_A].groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)does(AS_A, FZN_GROUP_ACT_ADD, id, AS_M);
+	(void)does(AS_A, FZN_GROUP_ACT_ADD, id, AS_V);
+	(void)does(AS_A, FZN_GROUP_ACT_ADD, id, AS_B);
+	sync(&cast[AS_A], &cast[AS_M], id);
+	(void)does(AS_M, FZN_GROUP_ACT_LEAVE, id, AS_M);
+	sync(&cast[AS_M], &cast[AS_A], id);
+	(void)fzn_group_log_get(&cast[AS_A].ops, id, &g);
+	CHECK(!fzn_group_is_member(&g, cast[AS_M].device.owner) && g.weight.members_out == 0u && g.weight.admins_out == 0u,
+	      "a member who left weighs as one taken out");
+	(void)does(AS_A, FZN_GROUP_ACT_REMOVE, id, AS_V);
+	CHECK(does(AS_A, FZN_GROUP_ACT_REMOVE, id, AS_V) == FZN_GROUP_LOG_ERR_MOOT
+	              && fzn_group_log_get(&cast[AS_A].ops, id, &g) == FZN_GROUP_LOG_OK && g.weight.members_out == 1u,
+	      "a member taken out twice over weighs twice");
+	(void)does(AS_A, FZN_GROUP_ACT_ADD, id, AS_V);
+	(void)does(AS_A, FZN_GROUP_ACT_REMOVE, id, AS_V);
+	(void)fzn_group_log_get(&cast[AS_A].ops, id, &g);
+	CHECK(g.weight.members_out == 2u, "a member taken out again does not weigh again");
+	/* A'S SECOND DEVICE, taken out by A, and then used. */
+	sync(&cast[AS_A], &cast[AS_V2], id);
+	(void)does(AS_V2, FZN_GROUP_ACT_HOST, id, AS_V2);
+	sync(&cast[AS_V2], &cast[AS_A], id);
+	CHECK(out_or_in(&cast[AS_A], id, 1u) == FZN_GROUP_LOG_OK, "fixture: A's second device out of the group");
+	sync(&cast[AS_A], &cast[AS_V2], id);
+	CHECK(does(AS_V2, FZN_GROUP_ACT_REMOVE, id, AS_B) == FZN_GROUP_LOG_OK
+	              && fzn_group_log_get(&cast[AS_V2].ops, id, &g) == FZN_GROUP_LOG_OK && g.weight.members_out == 2u,
+	      "a removal by a device the group was told is out weighs as any");
+	test_now = 5000u;
+}
+
+/* A REMOVAL BESIDE HONEST ACTS made at the same time: B, an admin too, adds D and sets the
+ * group's backfill while A takes C out. The removal stands whatever the hashes, and what B
+ * did is made again upon it. */
+static void test_a_removal_beside_honest_acts(void)
+{
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	unsigned round;
+	size_t out = 0, kept = 0, alike = 0;
+
+	for (round = 0; round < 12u; round++) {
+		test_now = 5000u + round * 100u;
+		five_up(id, 1);
+		(void)does(0, FZN_GROUP_ACT_REMOVE, id, 3);
+		(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 1);
+		all_hear_all(id, 1);
+		(void)does(0, FZN_GROUP_ACT_REMOVE, id, 2);
+		(void)does(1, FZN_GROUP_ACT_ADD, id, 3);
+		(void)fzn_node_groups_act(&cast[1].groups, FZN_GROUP_ACT_SET, id, NULL, FZN_GROUP_SETTING_BACKFILL, 0u, NULL);
+		test_now += 9u;
+		all_hear_all(id, 3);
+		(void)fzn_group_log_get(&cast[4].ops, id, &g);
+		out += !fzn_group_is_member(&g, cast[2].device.owner);
+		kept += fzn_group_is_member(&g, cast[3].device.owner) && g.backfill == 0u;
+		alike += (size_t)all_alike(id);
+	}
+	CHECK(out == 12u, "a removal was undone by an honest act made beside it");
+	CHECK(kept == 12u, "an honest act made beside a removal was lost");
+	CHECK(alike == 12u, "hosts that heard every act hold different lines");
+	test_now = 5000u;
+}
+
+/* AN ADMIN TAKEN OUT cannot outbid their removal, sec 2230: a majority took them out as an
+ * admin, and theirs is the only signature they have. They part before it and take out person
+ * after person of their own making, and the line of the majority stands. TWO TAKING OUT EACH
+ * OTHER, a third agreeing with both, end alike everywhere: one of the two is out. */
+static void test_an_admin_taken_out_stays_out(void)
+{
+	static struct user was;
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN], puppet[FZN_PUBKEY_LEN];
+	size_t k, alike = 0, one = 0;
+
+	test_now = 5000u;
+	five_up(id, 1);
+	(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 1);
+	sync(&cast[0], &cast[1], id);
+	(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 2);
+	sync(&cast[0], &cast[1], id);
+	(void)does(1, FZN_GROUP_ACT_ADMIN_ADD, id, 2);
+	all_hear_all(id, 2);
+	(void)fzn_group_log_get(&cast[2].ops, id, &g);
+	CHECK(g.n_admins == 3u && g.weight.admins_out == 0u, "fixture: three admins");
+	was = cast[2];
+	(void)does(0, FZN_GROUP_ACT_ADMIN_REMOVE, id, 2);
+	sync(&cast[0], &cast[1], id);
+	(void)does(1, FZN_GROUP_ACT_ADMIN_REMOVE, id, 2);
+	(void)does(1, FZN_GROUP_ACT_REMOVE, id, 2);
+	(void)fzn_group_log_get(&cast[1].ops, id, &g);
+	CHECK(g.weight.admins_out == 1u && g.weight.members_out == 1u && !fzn_group_is_member(&g, cast[2].device.owner),
+	      "fixture: an admin taken out by the two others");
+	cast[2] = was;
+	for (k = 0; k < 20u; k++) {
+		memset(puppet, (int)(0x80u + k), sizeof(puppet));
+		(void)fzn_node_groups_act(&cast[2].groups, FZN_GROUP_ACT_ADD, id, puppet, 0u, 0u, NULL);
+		(void)fzn_node_groups_act(&cast[2].groups, FZN_GROUP_ACT_REMOVE, id, puppet, 0u, 0u, NULL);
+	}
+	(void)fzn_group_log_get(&cast[2].ops, id, &g);
+	CHECK(g.weight.members_out == 20u && g.weight.admins_out == 0u, "a line's removals were not counted");
+	CHECK(line_to(&cast[2], &cast[1], id, UINT32_MAX) == FZN_GROUP_OFFER_LOST && !is_in(&cast[1], id, &cast[2]),
+	      "an admin taken out by a majority outbid it with removals of their own");
+	for (k = 0; k < 8u; k++) {
+		test_now = 6000u + 50u * k;
+		five_up(id, 1);
+		(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 1);
+		sync(&cast[0], &cast[1], id);
+		(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 2);
+		sync(&cast[0], &cast[1], id);
+		(void)does(1, FZN_GROUP_ACT_ADMIN_ADD, id, 2);
+		all_hear_all(id, 2);
+		/* C HEARS A'S PROPOSAL and agrees, and from a copy B's, and agrees. */
+		was = cast[2];
+		(void)does(0, FZN_GROUP_ACT_ADMIN_REMOVE, id, 1);
+		sync(&cast[0], &cast[2], id);
+		(void)does(2, FZN_GROUP_ACT_ADMIN_REMOVE, id, 1);
+		sync(&cast[2], &cast[0], id);
+		(void)does(0, FZN_GROUP_ACT_REMOVE, id, 1);
+		cast[2] = was;
+		(void)does(1, FZN_GROUP_ACT_ADMIN_REMOVE, id, 0);
+		sync(&cast[1], &cast[2], id);
+		(void)does(2, FZN_GROUP_ACT_ADMIN_REMOVE, id, 0);
+		sync(&cast[2], &cast[1], id);
+		(void)does(1, FZN_GROUP_ACT_REMOVE, id, 0);
+		all_hear_all(id, 3);
+		alike += (size_t)all_alike(id);
+		one += is_in(&cast[4], id, &cast[0]) != is_in(&cast[4], id, &cast[1]);
+	}
+	CHECK(alike == 8u && one == 8u, "two admins taking out each other did not end with one of them, alike everywhere");
+	test_now = 5000u;
+}
+
+/* A LINE READ IN PIECES, sec 2230: kept aside while it does not stand, the log untouched, and
+ * taken at once when it does; its beginning no longer held, or all of it held by then, judged
+ * for what it is; past its bound no more is read. */
+static void test_a_line_read_in_pieces(void)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static struct user was;
+	static fzn_group_t g, before;
+	fzn_group_tail_t tail;
+	fzn_group_offer_t did = FZN_GROUP_OFFER_HELD;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	size_t n = 0, dropped = 0;
+	uint32_t s, at = 0, parts;
+	unsigned k;
+	int untouched = 1, aside = 1;
+
+	test_now = 5000u;
+	five_up(id, 1);
+	was = cast[3];
+	(void)fzn_group_log_get(&cast[0].ops, id, &g);
+	parts = g.seq;
+	/* D'S LINE of the lower hash, and A's that takes C out only at its fourth act. */
+	for (k = 0; k < 3u; k++)
+		(void)fzn_node_groups_act(&cast[0].groups, FZN_GROUP_ACT_SET, id, NULL, FZN_GROUP_SETTING_BACKFILL, k & 1u, NULL);
+	(void)does(0, FZN_GROUP_ACT_REMOVE, id, 2);
+	(void)does(0, FZN_GROUP_ACT_ADD, id, 2);
+	CHECK(puts_itself_back(&cast[3], &was, &cast[0], id) != 0u, "fixture: D's act is of the lower hash");
+	(void)fzn_group_log_get(&cast[3].ops, id, &before);
+	memset(&tail, 0, sizeof(tail));
+	for (s = 0; s < parts + 4u; s++) {
+		(void)fzn_group_log_act(&cast[0].groups.log, id, s, bytes, sizeof(bytes), &n);
+		if (fzn_group_log_take(&cast[3].groups.log, &tail, bytes, n, &did) != FZN_GROUP_LOG_OK
+		    || did != (s < parts ? FZN_GROUP_OFFER_HELD : FZN_GROUP_OFFER_ASIDE))
+			aside = 0;
+		if (s >= parts && s < parts + 3u)
+			untouched &= fzn_group_log_settle(&cast[3].groups.log, &tail, 0, &did, &at, &dropped) == FZN_GROUP_LOG_OK
+			             && did == FZN_GROUP_OFFER_ASIDE && tail.on && fzn_group_log_get(&cast[3].ops, id, &g) == FZN_GROUP_LOG_OK
+			             && memcmp(g.head, before.head, 32u) == 0;
+	}
+	CHECK(aside && untouched, "a line not yet known to stand was not kept aside, or moved the log");
+	CHECK(fzn_group_log_settle(&cast[3].groups.log, &tail, 0, &did, &at, &dropped) == FZN_GROUP_LOG_OK
+	              && did == FZN_GROUP_OFFER_REPLACED && at == parts && dropped == before.seq - parts && !tail.on
+	              && !is_in(&cast[3], id, &cast[2]),
+	      "a line that stands as far as it is read was not taken at once");
+	/* THE LOG HELD CAME TO IT MEANWHILE. */
+	cast[3] = was;
+	(void)puts_itself_back(&cast[3], &was, &cast[0], id);
+	for (s = parts; s < parts + 2u; s++) {
+		(void)fzn_group_log_act(&cast[0].groups.log, id, s, bytes, sizeof(bytes), &n);
+		(void)fzn_group_log_take(&cast[3].groups.log, &tail, bytes, n, &did);
+	}
+	CHECK(tail.on && tail.held == 2u, "fixture: two acts aside");
+	sync(&cast[0], &cast[3], id);
+	CHECK(fzn_group_log_settle(&cast[3].groups.log, &tail, 0, &did, &at, &dropped) == FZN_GROUP_LOG_OK
+	              && did == FZN_GROUP_OFFER_HELD && tail.on,
+	      "a line held by the time it is judged was judged otherwise");
+	/* AND WHERE WHAT IT STANDS ON IS GONE, it is of no line held. */
+	(void)fzn_group_log_get(&cast[3].ops, id, &g);
+	g.seq = 1u;
+	(void)fzn_group_log_put(&cast[3].ops, &g);
+	CHECK(fzn_group_log_settle(&cast[3].groups.log, &tail, 0, &did, &at, &dropped) == FZN_GROUP_LOG_OK
+	              && did == FZN_GROUP_OFFER_LOST && !tail.on,
+	      "a line whose beginning is not held was judged by the log held");
+	/* PAST ITS BOUND: no more read, and what was is all there is of it. */
+	cast[3] = was;
+	(void)puts_itself_back(&cast[3], &was, &cast[0], id);
+	(void)fzn_group_log_act(&cast[0].groups.log, id, parts, bytes, sizeof(bytes), &n);
+	(void)fzn_group_log_take(&cast[3].groups.log, &tail, bytes, n, &did);
+	tail.len = FZN_GROUP_TAIL_MAX - 1u;
+	(void)fzn_group_log_act(&cast[0].groups.log, id, parts + 1u, bytes, sizeof(bytes), &n);
+	CHECK(fzn_group_log_take(&cast[3].groups.log, &tail, bytes, n, &did) == FZN_GROUP_LOG_ERR_FULL && tail.ended
+	              && fzn_group_log_take(&cast[3].groups.log, &tail, bytes, n, &did) == FZN_GROUP_LOG_ERR_NOT_NEXT,
+	      "a line past its bound was read on");
+	fzn_group_tail_free(&tail);
+	/* A STOP WHILE IT IS TAKEN: what this host made is kept to make again, and the line
+	 * offered once more is taken whole. */
+	{
+		long refused;
+		int whole = 1;
+
+		for (refused = 0; refused < 7; refused++) {
+			cast[3] = was;
+			free(lost_of[3].acts);
+			memset(&lost_of[3], 0, sizeof(lost_of[3]));
+			(void)puts_itself_back(&cast[3], &was, &cast[0], id);
+			saves_left = refused;
+			(void)line_to(&cast[0], &cast[3], id, UINT32_MAX);
+			saves_left = -1;
+			free(lost_of[3].acts);
+			memset(&lost_of[3], 0, sizeof(lost_of[3]));
+			(void)line_to(&cast[0], &cast[3], id, UINT32_MAX);
+			(void)fzn_node_groups_lost_load(&cast[3].groups, &lost_of[3]);
+			(void)fzn_group_log_get(&cast[0].ops, id, &before);
+			whole &= fzn_group_log_get(&cast[3].ops, id, &g) == FZN_GROUP_LOG_OK && g.seq == before.seq
+			         && memcmp(g.head, before.head, 32u) == 0 && lost_of[3].n == 1u;
+		}
+		CHECK(whole, "a stop while another line was taken left the log short, or an act of this host's lost");
+	}
+	test_now = 5000u;
+}
+
+/* EVERY HOST ALIKE AT THE END, whatever was done and heard in what order, seeds fixed: five
+ * people, some of them admins, add and take out each other and themselves, propose and
+ * approve, tend their epochs, and put back an older copy of their own device; heard at
+ * random, in two halves for a while that do not hear each other, some lines heard in part.
+ * Then all hear all, each making again what a line that stands dropped. And every line any
+ * of them held, given to an empty host in an order drawn anew, ends at the heaviest. */
+static void test_removals_in_every_order(void)
+{
+	static struct user older[5], fresh;
+	static fzn_group_t want, got;
+	uint32_t seed, step;
+	size_t forked = 0, removed = 0, demoted = 0, i;
+
+	for (seed = 1u; seed <= 40u; seed++) {
+		uint8_t id[FZN_GROUP_ID_LEN];
+		int orders = 1;
+
+		draw_state = seed * 104729u;
+		test_now = 5000u;
+		n_kept_acts = 0;
+		five_up(id, 1);
+		(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 1);
+		sync(&cast[0], &cast[1], id);
+		(void)does(0, FZN_GROUP_ACT_ADMIN_ADD, id, 2);
+		sync(&cast[0], &cast[1], id);
+		(void)does(1, FZN_GROUP_ACT_ADMIN_ADD, id, 2);
+		for (i = 0; i < 5u; i++) {
+			sync(&cast[1], &cast[i], id);
+			older[i] = cast[i];
+		}
+		for (step = 0; step < 50u; step++) {
+			const size_t u = draw(5u), v = draw(5u);
+			size_t made = 0;
+
+			test_now += draw(5u);
+			switch (draw(12u)) {
+			case 0:
+			case 1:
+			case 2:
+				/* IN HALVES for the middle of it. */
+				if (step < 15u || step > 35u || (u < 2u) == (v < 2u))
+					sync(&cast[v], &cast[u], id);
+				break;
+			case 3:
+				(void)line_to(&cast[v], &cast[u], id, 6u + draw(20u));
+				break;
+			case 4:
+				(void)fzn_node_groups_tend(&cast[u].groups, id, &made);
+				break;
+			case 5:
+			case 6:
+				(void)does(draw(3u), FZN_GROUP_ACT_REMOVE, id, v);
+				break;
+			case 7:
+				(void)does(draw(3u), FZN_GROUP_ACT_ADD, id, v);
+				break;
+			case 8:
+				(void)does(draw(3u), draw(3u) ? FZN_GROUP_ACT_ADMIN_REMOVE : FZN_GROUP_ACT_ADMIN_ADD, id, v);
+				break;
+			case 9:
+				(void)does(u, FZN_GROUP_ACT_HOST, id, u);
+				break;
+			case 10:
+				if (draw(2u))
+					cast[u].store = older[u].store;
+				else
+					older[u].store = cast[u].store;
+				break;
+			case 11:
+				if (draw(3u) == 0u)
+					(void)does(u, FZN_GROUP_ACT_LEAVE, id, u);
+				else
+					(void)made_again(u);
+				break;
+			}
+			for (i = 0; i < 5u; i++)
+				acts_kept(&cast[i], id);
+		}
+		all_hear_all(id, 8);
+		CHECK(all_alike(id), "hosts that heard every line hold different ones");
+		(void)fzn_group_log_get(&cast[0].ops, id, &want);
+		removed += want.weight.members_out;
+		demoted += want.weight.admins_out;
+		forked += n_kept_acts > want.seq;
+		for (step = 0; step < 3u; step++) {
+			user_up(&fresh, 0x66u);
+			orders &= kept_lines_drawn(&fresh) && fzn_group_log_get(&fresh.ops, id, &got) == FZN_GROUP_LOG_OK;
+			if (step)
+				orders &= got.seq == want.seq && memcmp(got.head, want.head, 32u) == 0;
+			want = got;
+		}
+		CHECK(orders, "the same lines in another order ended at another");
+	}
+	CHECK(forked == 40u && removed > 40u && demoted > 1u && n_kept_acts < KEPT_ACTS,
+	      "the orders drawn did not reach what they are for");
 	test_now = 5000u;
 }
 
@@ -2838,7 +3451,6 @@ int main(void)
 	fzn_agree_monocypher_init(&AGREE);
 	fzn_hash_monocypher_init(&HASH);
 	fzn_aead_monocypher_init(&AEAD);
-	fzn_random_system_init(&RNG);
 	memset(member.b, 0x44, sizeof(member.b));
 	test_a_sync_in_pages();
 	test_the_suite_can_tell_pass_from_fail();
@@ -2850,6 +3462,12 @@ int main(void)
 	test_a_device_listed_for_another_names_itself();
 	test_a_device_taken_out_as_anothers();
 	test_whose_a_device_is_in_every_order();
+	test_a_member_taken_out_stays_out();
+	test_one_taken_out_parts_from_further_back();
+	test_a_removal_beside_honest_acts();
+	test_an_admin_taken_out_stays_out();
+	test_a_line_read_in_pieces();
+	test_removals_in_every_order();
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();
 	test_acts_a_fork_dropped_come_back();
 	test_a_line_is_read_by_members_alone();
@@ -2873,6 +3491,7 @@ int main(void)
 	test_a_leavers_epoch_is_keyed_by_the_first_host();
 	test_an_epoch_owed_falls_to_one_at_a_time();
 
+	test_what_weighs();
 	test_a_group_id_by_its_name();
 	if (failures) {
 		fprintf(stderr, "node groups_test: %d of %d checks failed\n", failures, checks);

@@ -33684,8 +33684,6 @@ static size_t group_sync_request(const uint8_t (*ids)[FZN_GROUP_ID_LEN], size_t 
 	return 3u + entries * FZND_GROUP_ENTRY_LEN;
 }
 
-/* A GROUP_ACTS answer taken into the log: how many acts were; -1 when it is
- * not one. */
 /* WHAT AN ACT TAKEN FROM ANOTHER HOST TELLS, sec 1985: a change of who is in
  * the group or runs it is `event roster ID` at once -- clients read the roster
  * every ten seconds for it, and the member taken out heard nothing at all --
@@ -33830,56 +33828,134 @@ static void removed_told(struct removed_seen *removed)
 	removed->n = 0;
 }
 
+/* WHAT AN ANSWER'S ACTS DID, as they are taken: which groups' rosters were told of, and this
+ * user's own takings out, told once all of it is read. */
+struct acts_taken {
+	long taken;
+	uint8_t told[FZN_GROUP_ID_LEN];
+	int told_any;
+	struct removed_seen *removed;
+};
+
+/* THE OTHER LINE OF A GROUP'S LOG IN `tail` JUDGED, sec 2230, and what came of it said and
+ * told; `whole` where no more of it comes. What it did. */
+static fzn_group_offer_t group_line_judged(fzn_group_tail_t *tail, int whole, struct acts_taken *t)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	const uint32_t theirs_admins = tail->g->weight.admins_out, theirs_members = tail->g->weight.members_out, acts = tail->held;
+	fzn_group_offer_t did = FZN_GROUP_OFFER_LOST;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	char hex[2u * FZN_GROUP_ID_LEN + 1u];
+	size_t dropped = 0, n = 0;
+	uint32_t from = 0, s;
+	fzn_group_log_err_t err;
+
+	memcpy(id, tail->g->id, FZN_GROUP_ID_LEN);
+	hex_of(id, FZN_GROUP_ID_LEN, hex);
+	err = fzn_group_log_settle(&node_groups.log, tail, whole, &did, &from, &dropped);
+	if (err != FZN_GROUP_LOG_OK || !g || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "another line of group %.16s's log, %lu act(s) of it, not judged: %s", hex,
+		    (unsigned long)acts, fzn_group_log_err_str(err));
+		fzn_group_tail_free(tail);
+		return FZN_GROUP_OFFER_LOST;
+	}
+	if (did == FZN_GROUP_OFFER_LOST)
+		say(FZN_ENTRY_INFO, "node/groups",
+		    "another line of group %.16s's log parts from this host's at place %lu and does not stand: %lu admin(s) and "
+		    "%lu member(s) taken out on it, %lu and %lu on this host's",
+		    hex, (unsigned long)from, (unsigned long)theirs_admins, (unsigned long)theirs_members,
+		    (unsigned long)g->weight.admins_out, (unsigned long)g->weight.members_out);
+	if (did != FZN_GROUP_OFFER_TAKEN && did != FZN_GROUP_OFFER_REPLACED)
+		return did;
+	t->taken += (long)(g->seq - from);
+	if (did == FZN_GROUP_OFFER_REPLACED)
+		say(FZN_ENTRY_INFO, "node/groups",
+		    "group %.16s's log forked at place %lu; another line stands, %lu admin(s) and %lu member(s) taken out on it, "
+		    "%zu act(s) of this host's dropped",
+		    hex, (unsigned long)from, (unsigned long)g->weight.admins_out, (unsigned long)g->weight.members_out, dropped);
+	group_named(id);
+	for (s = from; s < g->seq; s++)
+		if (fzn_group_log_act(&node_groups.log, id, s, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK
+		    && fzn_group_act_decode(bytes, n, &a) == FZN_GROUP_ACT_OK)
+			roster_told(&a, id, t->told, &t->told_any, t->removed);
+	/* WHO IS IN IT may have changed by the acts that went alone. */
+	if (did == FZN_GROUP_OFFER_REPLACED && (!t->told_any || memcmp(t->told, id, FZN_GROUP_ID_LEN) != 0)) {
+		memcpy(t->told, id, FZN_GROUP_ID_LEN);
+		t->told_any = 1;
+		publish("roster", hex);
+	}
+	return did;
+}
+
+/* ONE ACT AN ANSWER CARRIES, taken into the log or put in `tail`. */
+static void group_act_take(const uint8_t *bytes, size_t len, fzn_group_tail_t *tail, struct acts_taken *t)
+{
+	static fzn_group_act_t a;
+	fzn_group_offer_t did = FZN_GROUP_OFFER_HELD;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	fzn_group_log_err_t err;
+
+	/* ANOTHER GROUP'S: all this answer had of the line before is read. */
+	if (tail->on && (fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK || memcmp(a.group, tail->g->id, FZN_GROUP_ID_LEN) != 0))
+		(void)group_line_judged(tail, 1, t);
+	err = fzn_group_log_take(&node_groups.log, tail, bytes, len, &did);
+	if (err == FZN_GROUP_LOG_ERR_OUT && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK) {
+		char group[2u * FZN_GROUP_ID_LEN + 1u], device[2u * FZN_PUBKEY_LEN + 1u];
+
+		hex_of(a.group, FZN_GROUP_ID_LEN, group);
+		hex_of(fzn_contact_device_key(&a.signer), FZN_PUBKEY_LEN, device);
+		say(FZN_ENTRY_INFO, "node/groups",
+		    "an act (kind %u, place %lu) of group %.16s signed by %.16s, a device its person took out, "
+		    "refused",
+		    (unsigned)a.kind, (unsigned long)a.seq, group, device);
+	}
+	if (err == FZN_GROUP_LOG_ERR_FULL && tail->on)
+		say(FZN_ENTRY_WARNING, "node/groups",
+		    "another line of a group's log is past the %zu bytes read of one, or lists more than a group may: judged by its "
+		    "first %lu act(s)",
+		    FZN_GROUP_TAIL_MAX, (unsigned long)tail->held);
+	if (err != FZN_GROUP_LOG_OK || did != FZN_GROUP_OFFER_TAKEN || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
+		return;
+	t->taken++;
+	if (a.kind == FZN_GROUP_ACT_CREATE)
+		(void)fzn_group_act_hash(&a, node_groups.log.hash, id);
+	else
+		memcpy(id, a.group, FZN_GROUP_ID_LEN);
+	group_named(id);
+	roster_told(&a, id, t->told, &t->told_any, t->removed);
+}
+
+/* A GROUP_ACTS answer taken into the log: how many acts were; -1 when it is
+ * not one. */
 static long group_acts_take(const uint8_t *reply, size_t len)
 {
 	static struct removed_seen removed;
+	struct acts_taken t;
+	fzn_group_tail_t tail;
 	size_t count, k, at;
-	long taken = 0;
-	uint8_t told[FZN_GROUP_ID_LEN];
-	int told_any = 0;
 
 	if (!reply || len < 4u || reply[0] != FZN_CMD_GROUPS || reply[1] != FZN_SUBCMD_GROUPS_ACTS)
 		return -1;
+	memset(&t, 0, sizeof(t));
+	memset(&tail, 0, sizeof(tail));
+	t.removed = &removed;
 	count = fzn_get_be16(reply + 2);
 	for (k = 0, at = 4u; k < count && at + 2u <= len; k++) {
-		size_t act_len = fzn_get_be16(reply + at);
-		fzn_group_log_err_t act_offered;
-		fzn_group_offer_t did;
-		size_t dropped = 0;
-		fzn_group_act_t a;
-		uint8_t id[FZN_GROUP_ID_LEN];
+		const size_t act_len = fzn_get_be16(reply + at);
 
 		if (at + 2u + act_len > len)
 			break;
-		act_offered = fzn_group_log_offer(&node_groups.log, reply + at + 2u, act_len, &did, &dropped);
-		if (act_offered == FZN_GROUP_LOG_ERR_OUT && fzn_group_act_decode(reply + at + 2u, act_len, &a) == FZN_GROUP_ACT_OK) {
-			char group[2u * FZN_GROUP_ID_LEN + 1u], device[2u * FZN_PUBKEY_LEN + 1u];
-
-			hex_of(a.group, FZN_GROUP_ID_LEN, group);
-			hex_of(fzn_contact_device_key(&a.signer), FZN_PUBKEY_LEN, device);
-			say(FZN_ENTRY_INFO, "node/groups",
-			    "an act (kind %u, place %lu) of group %.16s signed by %.16s, a device its person took out, "
-			    "refused",
-			    (unsigned)a.kind, (unsigned long)a.seq, group, device);
-		}
-		if (act_offered == FZN_GROUP_LOG_OK && (did == FZN_GROUP_OFFER_TAKEN || did == FZN_GROUP_OFFER_REPLACED)) {
-			taken++;
-			if (fzn_group_act_decode(reply + at + 2u, act_len, &a) == FZN_GROUP_ACT_OK) {
-				if (a.kind == FZN_GROUP_ACT_CREATE)
-					(void)fzn_group_act_hash(&a, node_groups.log.hash, id);
-				else
-					memcpy(id, a.group, FZN_GROUP_ID_LEN);
-				group_named(id);
-				roster_told(&a, id, told, &told_any, &removed);
-			}
-			if (did == FZN_GROUP_OFFER_REPLACED)
-				say(FZN_ENTRY_INFO, "node/groups",
-				    "a group's log forked; the lower act kept, %zu act(s) dropped", dropped);
-		}
+		group_act_take(reply + at + 2u, act_len, &tail, &t);
 		at += 2u + act_len;
 	}
+	if (tail.on)
+		(void)group_line_judged(&tail, 1, &t);
 	removed_told(&removed);
-	return taken;
+	return t.taken;
 }
 
 /* ONE HOST of user `owner` -- this estate's own when `own` -- asked for the

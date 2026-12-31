@@ -256,11 +256,17 @@ int fzn_node_groups_lost_keep(const fzn_node_groups_t *g, fzn_node_groups_lost_t
                               const uint8_t *bytes, size_t len)
 {
 	uint8_t held[FZN_PUBKEY_LEN];
+	size_t i;
 	int kept;
 
 	memset(held, 0, sizeof(held));
 	if (g && g->log.hash && bytes)
 		(void)g->log.hash->hash(g->log.hash->ctx, held, FZN_PUBKEY_LEN, bytes, len);
+	/* ONE KEPT ALREADY is not made twice: it is told again where taking the line that
+	 * dropped it was cut short, sec 2230. */
+	for (i = 0; lost && i < lost->n; i++)
+		if (memcmp(lost->acts[i].held, held, FZN_PUBKEY_LEN) == 0)
+			return 1;
 	kept = lost_row(g, lost, bytes, len, held);
 	if (kept < 0)
 		return 0;

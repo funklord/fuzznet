@@ -44932,9 +44932,10 @@ group it derives (slot 53, `FZN_PERSIST_GROUP`), both core.
   carries once more than half have proposed or approved it, a proposal
   made again counting as an approval, and a change of the admin set ends
   every open proposal.
-- **A fork -- two acts at one place -- keeps the lower hash**, wherever
-  it arrives first; the other's tail goes. Settled with no coordination,
-  so every host ends on the same log.
+- **Of two lines that part at one place the one with more removals
+  stands** (sec 2230), and of two with as many the one with the lower hash
+  there, wherever it arrives first; the other's tail goes. Settled with no
+  coordination, so every host ends on the same log.
 - **The epoch** moves with every change of membership, for step 5b.
 - **Bounds**: 256 members, 16 admins, 8 open proposals, 256 groups held.
 
@@ -113290,14 +113291,7 @@ saw the act. In memory: a start begins the wait again.
 
 **Tests:** `groups_test`, an act dated far ahead. Sabotage: `group-act-far-ahead-waited-for`, `group-act-far-ahead-keyed-at-once`.
 
-**Open, and shown: a member taken out can put themselves back.** Of two acts at one place in a group's log the lower hash stands (sec
-626). Someone taken out may sign an act of their own at the place of their removal, as they had standing there, and try
-times until its hash is lower: two tries on average. Every host takes it, the removal goes, and the host that made it makes
-it again at the next place, where the same is done again: six times in a row in a harness, each time a member once more.
-If the host that removed them is gone, the removal
-is undone for good. Sec 2051 stops a device its own person took out, and no member. Not mended here: a removal that beats its
-subject's acts at that place is not enough, as they can fork one place earlier, and hosts that heard in different orders
-would part. It wants a rule for whole tails, which changes what every build makes of the same acts.
+**A member taken out could put themselves back**, found here and shown: sec 2230.
 
 ## 2222. What a second reading of the files' code found, 2026-12-31 {#a-dropped-restore}
 
@@ -113682,6 +113676,71 @@ same call's sound started again is muted still, from its first turn. Muting ever
 one was the other way: nobody hears a person who answers, and it is they who must notice.
 
 **Tests:** `call_bar_test`. Sabotage: `call-mute-outlives-its-call`.
+
+## 2230. A member taken out stays out, 2026-12-31 {#removed-stays-out}
+
+Status:  settled 2026-12-31
+Decides: removed-stays-out
+
+Amends sec 626's rule for a fork, and closes what sec 2221 found and left.
+
+**Somebody taken out of a group could put themselves back.** Of two acts at one place in a group's log the lower hash stood. Whoever
+was taken out had standing at the place of their removal, so their device could sign an act of its own there, and try
+times until its hash was lower: two tries on average. Every host took it, and the removal went. The host that had made the
+removal made it again a place on, where the same was done once more: six of six in a harness. With that host gone it was
+undone for good.
+
+**Lines are weighed whole.** What a line of the log weighs is counted as it is read, and kept with the group:
+
+1. how often a majority of the admins took an admin out on it;
+2. how often an admin took a member out on it: not somebody leaving, not a device taken out by its own person, not a removal by a
+   device the log itself was told is out. Once each time they were a member: a removal of one who is not is no act at all.
+
+The line that weighs more stands, by the first and then the second. Only of two that weigh the same does the lower hash where
+they part stand, as before; and a line that goes on from the other's end is the better of the two.
+
+- **Every host ends on one line, in whatever order it hears them.** The weight is the line's own, whoever compares it with what:
+  so lines stand in one order, and the better of two and a third is the best of three. Two lines share all before they
+  part, so to weigh what comes after is to weigh the whole. An act only ever adds, so a line that stands while it is read
+  stands when it is read out. Nothing of a log is cut short or summed up. An act that may not stand ends its line, and what
+  comes before it is weighed.
+- **A line is judged once it is read, not at its first act** (`fzn_group_log_take`, `fzn_group_log_settle`): the act where it parts may
+  have the higher hash and the removal come later. It is kept beside the log until then, 8 MiB of it at the most, and the
+  log is not touched. Single acts offered one by one, as before, ended apart in 11 of 40 drawings.
+- **The admins taken out come first** because an admin who is to be taken out can otherwise go back to before it and take out more
+  than the others did. A majority of the others is what they cannot sign. One admin alone cannot be taken out by another at
+  all (sec 626), so this is the case there is.
+- **An act of a line that lost is made again by its maker**, as before, on the line that stands; whoever that line has taken out is
+  refused by it.
+
+**What is kept.** A group's row takes version 6, the two counts at its end. An older one is read anew from its acts once, at the
+start; one whose acts this build does not all read is kept as it is and weighs what could be read.
+
+**Two builds.** What an act is has not changed, and an older host takes any line this one makes. Where two lines part it goes by the lower
+hash alone, so it may keep the other line: then the heads the two compare differ, each keeps its own, and members and
+epochs differ between them until it is updated, when it takes the heavier at its first round. A removal undone before the
+update is not brought back by it, as its line is held nowhere: it is made again by hand.
+
+*Rejected:* a removal that beats only its subject's acts at that place (they go back one place further); the founder's or an estate's
+rank as the first weight (the founder leaves, and an estate's ranks are not the group's to read); another admin's host
+signing a removal again that was lost with its maker gone (it would be made by nobody's decision).
+
+**Tests:** `groups_test`: six removals each answered by an act of the lower hash; one taken out going back one to five places, the
+remover gone; a removal beside honest acts; an admin taken out who goes back and removes three; a line read in pieces, and
+a stop at every write; forty drawings of removals, additions, votes, partitions, older copies put back and lines heard in
+part, every host equal at the end. `group_log_test`: a group kept by an older build. Sabotage: `group-fork-heavier-stands`,
+`group-weight-counts-removals`, `group-weight-not-by-a-device-out`, `group-weight-counts-admins-first`,
+`group-weight-kept-in-the-row`, `group-weight-old-row-read-anew`.
+
+**Left:**
+
+- **Whoever was the only admin at some place, its maker first of all, can go back to it** and make admins of accounts of their own there,
+  take them out by the majority they then are, and outweigh the group. So can a majority of the admins that means it. Both
+  could do as much by plain acts while they were in.
+- **Two lines as heavy, one removal each**: the lower hash stands, and the other line's removal is made again by its maker's host once it
+  hears. If that host is gone, the removal is gone with it.
+- **A device its person took out at a time unknown here** (sec 2051) is refused by whoever has heard so and stands where it was taken
+  before, so two hosts can weigh one line differently until both have heard.
 
 ## 2231. A late member is given nothing older by the sharer's other devices, 2026-12-31 {#share-late-member}
 Status:  settled 2026-12-31

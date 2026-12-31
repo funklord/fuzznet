@@ -84,6 +84,15 @@ static void drop_at(uint8_t (*keys)[FZN_PUBKEY_LEN], size_t *n, size_t i)
 	(*n)--;
 }
 
+int fzn_group_outweighs(const fzn_group_weight_t *a, const fzn_group_weight_t *b)
+{
+	if (a->admins_out != b->admins_out)
+		return a->admins_out > b->admins_out ? 1 : -1;
+	if (a->members_out != b->members_out)
+		return a->members_out > b->members_out ? 1 : -1;
+	return 0;
+}
+
 int fzn_group_is_member(const fzn_group_t *g, const uint8_t root[FZN_PUBKEY_LEN])
 {
 	return g && root
@@ -566,6 +575,12 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 	err = judge(next, a, hash);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
+	/* WHAT IT ADDS TO THE LINE'S WEIGHT, sec 2230. An admin's own leaving is no taking
+	 * out, nor is a removal by a device the group was told is out. */
+	if (a->kind == FZN_GROUP_ACT_REMOVE)
+		next->weight.members_out += !fzn_group_out_of(g, a->signer.owner, fzn_contact_device_key(&a->signer));
+	else if (a->kind != FZN_GROUP_ACT_LEAVE)
+		next->weight.admins_out += next->n_admins < g->n_admins;
 	memcpy(next->head, hash, 32u);
 	next->seq++;
 	fzn_group_copy(g, next);
@@ -578,16 +593,18 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
  * none. 4 is 3's layout, written by a build that reads an ADD's hosts (sec
  * 2040): a group kept at 2 or 3 is read anew from its acts once, sec 2076.
  * 5 adds the name an admin gave it (sec 2142) at the end; a 4 has none, no
- * build that wrote one having taken such an act, and is not read anew. */
-#define GROUP_VERSION 5u
-#define GROUP_VERSION_REREAD 4u
+ * build that wrote one having taken such an act, and is not read anew.
+ * 6 adds what the line weighs (sec 2230) at the end; one before it is read
+ * anew, its acts being what says. */
+#define GROUP_VERSION 6u
+#define GROUP_VERSION_REREAD 6u
 #define HOST_LEN (2u * FZN_PUBKEY_LEN + 4u * 4u)
 #define PROPOSAL_LEN (32u + 1u + FZN_PUBKEY_LEN + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN)
 #define GROUP_BYTES_MAX                                                                    \
 	(1u + FZN_GROUP_ID_LEN + 4u + 32u + 4u + 1u + 2u + FZN_GROUP_MEMBERS_MAX * FZN_PUBKEY_LEN \
 	 + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN + 1u + FZN_GROUP_PROPOSALS_MAX * PROPOSAL_LEN \
 	 + 2u + FZN_GROUP_HOSTS_MAX * HOST_LEN + 1u + FZN_GROUP_EPOCHS_KEPT * (4u + 32u)            \
-	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN + 1u + FZN_GROUP_NAME_MAX)
+	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN + 1u + FZN_GROUP_NAME_MAX + 2u * 4u)
 
 static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 {
@@ -655,6 +672,9 @@ static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 	out[at++] = g->name_len;
 	memcpy(out + at, g->name, g->name_len);
 	at += g->name_len;
+	fzn_put_be32(out + at, g->weight.admins_out);
+	fzn_put_be32(out + at + 4u, g->weight.members_out);
+	at += 2u * 4u;
 	return at;
 }
 
@@ -774,6 +794,12 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g, uint8_t *
 		memcpy(g->name, in + at, n);
 		g->name_len = (uint8_t)n;
 		at += n;
+	}
+	if (version >= 6u) {
+		NEED(2u * 4u);
+		g->weight.admins_out = fzn_get_be32(in + at);
+		g->weight.members_out = fzn_get_be32(in + at + 4u);
+		at += 2u * 4u;
 	}
 #undef NEED
 	return at == len;
@@ -995,28 +1021,65 @@ static fzn_group_log_err_t replay(const fzn_group_log_ops_t *ops, const uint8_t 
 	return FZN_GROUP_LOG_OK;
 }
 
+/* WHEN THE ACT `a` STANDS ON says it was made, as the log held has it; 0 for none. */
+static uint64_t made_before(const fzn_group_log_ops_t *ops, const fzn_group_act_t *a)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t before;
+	size_t n = 0;
+
+	return a->kind != FZN_GROUP_ACT_CREATE && a->seq > 0u
+	                       && fzn_group_log_act(ops, a->group, a->seq - 1u, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK
+	                       && fzn_group_act_decode(bytes, n, &before) == FZN_GROUP_ACT_OK
+	               ? before.at
+	               : 0u;
+}
+
 /* WHETHER `a` IS PAST WHERE ITS SIGNER WAS TAKEN OUT, sec 2051: its person's records took
  * the device out at `since`, and the act was made then or later, or stands on one that
  * was -- an act cannot have been made before the one it names. Each host that holds the
  * records judges alike, and a log that is all from before reads to a member joining
  * later. A device taken out at no known time: refused where it is offered new, and never
- * as one `held`, which then stands as any. */
-static int signer_out(const fzn_group_log_ops_t *ops, const fzn_group_act_t *a, int held)
+ * as one `held`, which then stands as any. `before` is when the act it stands on says it
+ * was made, 0 for none. */
+static int signer_out(const fzn_group_log_ops_t *ops, const fzn_group_act_t *a, uint64_t before, int held)
 {
-	static uint8_t bytes[FZN_GROUP_ACT_MAX];
-	static fzn_group_act_t before;
 	uint64_t since = 0;
-	size_t n = 0;
 
 	if (!ops->out || !ops->out(ops->judge_ctx, &a->signer, &since))
 		return 0;
 	if (!since)
 		return !held;
-	if (a->at >= since)
-		return 1;
-	return a->kind != FZN_GROUP_ACT_CREATE && a->seq > 0u
-	       && fzn_group_log_act(ops, a->group, a->seq - 1u, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK
-	       && fzn_group_act_decode(bytes, n, &before) == FZN_GROUP_ACT_OK && before.at >= since;
+	return a->at >= since || before >= since;
+}
+
+/* THE FIRST ACT OF GROUP `id` PAST ITS SIGNER'S CUT, from place `floor` up to `end`: `end`
+ * for none. A signer found standing is not asked again for the acts of its that follow. */
+static uint32_t first_out(const fzn_group_log_ops_t *ops, const uint8_t *id, uint32_t floor, uint32_t end)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	uint8_t stood[FZN_PUBKEY_LEN];
+	uint64_t since = 0;
+	uint32_t s;
+	size_t n = 0;
+	int standing = 0;
+
+	if (!ops->out)
+		return end;
+	for (s = floor; s < end; s++) {
+		if (fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(bytes, n, &a) != FZN_GROUP_ACT_OK
+		    || (standing && memcmp(fzn_contact_device_key(&a.signer), stood, FZN_PUBKEY_LEN) == 0))
+			continue;
+		if (!ops->out(ops->judge_ctx, &a.signer, &since)) {
+			memcpy(stood, fzn_contact_device_key(&a.signer), FZN_PUBKEY_LEN);
+			standing = 1;
+		} else if (signer_out(ops, &a, made_before(ops, &a), 1)) {
+			return s;
+		}
+	}
+	return end;
 }
 
 fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN],
@@ -1027,12 +1090,9 @@ fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const 
 	static fzn_group_t *rolled_room; /* 7 MiB, allocated at first use (sec 1826) */
 	fzn_group_t *const rolled = group_room(&rolled_room);
 	static uint8_t bytes[FZN_GROUP_ACT_MAX];
-	static fzn_group_act_t a;
-	uint8_t subject[FZN_PUBKEY_LEN], stood[FZN_PUBKEY_LEN];
-	uint64_t since = 0;
+	uint8_t subject[FZN_PUBKEY_LEN];
 	uint32_t s, first;
 	size_t n = 0;
-	int standing = 0;
 	fzn_group_log_err_t err;
 
 	if (!ops || !ops->store || !ops->store->load || !ops->store->save || !ops->hash || !id || !cut || !judged)
@@ -1046,23 +1106,9 @@ fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const 
 	*judged = g->seq;
 	if (!ops->out)
 		return FZN_GROUP_LOG_OK;
-	/* THE FIRST PAST ITS CUT, from the floor up: the place 0 act makes the group, and
-	 * a group its maker made past their cut is nobody's to cut. A signer found standing
-	 * is not asked again for the acts of its that follow. */
-	first = g->seq;
-	for (s = floor ? floor : 1u; s < g->seq; s++) {
-		if (fzn_group_log_act(ops, id, s, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK
-		    || fzn_group_act_decode(bytes, n, &a) != FZN_GROUP_ACT_OK
-		    || (standing && memcmp(fzn_contact_device_key(&a.signer), stood, FZN_PUBKEY_LEN) == 0))
-			continue;
-		if (!ops->out(ops->judge_ctx, &a.signer, &since)) {
-			memcpy(stood, fzn_contact_device_key(&a.signer), FZN_PUBKEY_LEN);
-			standing = 1;
-		} else if (signer_out(ops, &a, 1)) {
-			first = s;
-			break;
-		}
-	}
+	/* FROM THE FLOOR UP: the place 0 act makes the group, and a group its maker made past
+	 * their cut is nobody's to cut. */
+	first = first_out(ops, id, floor ? floor : 1u, g->seq);
 	if (first == g->seq)
 		return FZN_GROUP_LOG_OK;
 	/* ROLLED BACK FIRST, then the tail removed: as a fork's, every cut leaves a log
@@ -1128,6 +1174,7 @@ fzn_group_log_err_t fzn_group_log_reread(const fzn_group_log_ops_t *ops, const u
 		    || fzn_group_act_hash(&a, ops->hash, hash) != FZN_GROUP_ACT_OK) {
 			*did = FZN_GROUP_REREAD_KEPT;
 			*at = s;
+			was->weight = now->weight;
 			return group_save(ops->store, was);
 		}
 		if ((err = fzn_group_apply(now, &a, hash)) != FZN_GROUP_LOG_OK)
@@ -1160,28 +1207,63 @@ fzn_group_log_err_t fzn_group_log_reread(const fzn_group_log_ops_t *ops, const u
 	return FZN_GROUP_LOG_OK;
 }
 
-fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const uint8_t *bytes,
-                                        size_t len, fzn_group_offer_t *did, size_t *dropped)
+/* ---- another line of the log, sec 2230 ----------------------------------- */
+
+void fzn_group_tail_free(fzn_group_tail_t *tail)
 {
-	static fzn_group_act_t a, there;
+	if (!tail)
+		return;
+	free(tail->g);
+	free(tail->bytes);
+	memset(tail, 0, sizeof(*tail));
+}
+
+/* `a` PUT ON THE TAIL, which it follows. */
+static fzn_group_log_err_t tail_add(const fzn_group_log_ops_t *ops, fzn_group_tail_t *tail, const fzn_group_act_t *a,
+                                    const uint8_t hash[32], const uint8_t *bytes, size_t len)
+{
+	fzn_group_log_err_t err;
+
+	if (signer_out(ops, a, tail->at, 0))
+		return FZN_GROUP_LOG_ERR_OUT;
+	if (tail->len + 2u + len > FZN_GROUP_TAIL_MAX)
+		return FZN_GROUP_LOG_ERR_FULL;
+	if (tail->len + 2u + len > tail->cap) {
+		const size_t cap = 2u * tail->cap + 2u + FZN_GROUP_ACT_MAX;
+		uint8_t *more = realloc(tail->bytes, cap);
+
+		if (!more)
+			return FZN_GROUP_LOG_ERR_BACKEND;
+		tail->bytes = more;
+		tail->cap = cap;
+	}
+	err = fzn_group_apply(tail->g, a, hash);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	fzn_put_be16(tail->bytes + tail->len, (uint16_t)len);
+	memcpy(tail->bytes + tail->len + 2u, bytes, len);
+	tail->len += 2u + len;
+	tail->held++;
+	tail->at = a->at;
+	return FZN_GROUP_LOG_OK;
+}
+
+fzn_group_log_err_t fzn_group_log_take(const fzn_group_log_ops_t *ops, fzn_group_tail_t *tail,
+                                       const uint8_t *bytes, size_t len, fzn_group_offer_t *did)
+{
+	static fzn_group_act_t a;
 	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
 	fzn_group_t *const g = group_room(&g_room);
-	static fzn_group_t *before_room; /* 7 MiB, allocated at first use (sec 1826) */
-	fzn_group_t *const before = group_room(&before_room);
-	static fzn_group_t *rolled_room; /* 7 MiB, allocated at first use (sec 1826) */
-	fzn_group_t *const rolled = group_room(&rolled_room);
 	static uint8_t held[FZN_GROUP_ACT_MAX];
-	uint8_t hash[32], held_hash[32], subject[FZN_PUBKEY_LEN];
+	uint8_t hash[32];
 	size_t n = 0;
-	uint32_t s;
 	fzn_group_log_err_t err;
 
 	if (!ops || !ops->store || !ops->store->load || !ops->store->save || !ops->hash
-	    || !ops->sign || !ops->member || !bytes || !did || !dropped)
+	    || !ops->sign || !ops->member || !tail || !bytes || !did || len > FZN_GROUP_ACT_MAX)
 		return FZN_GROUP_LOG_ERR_MALFORMED;
-	if (!g || !before || !rolled)
+	if (!g)
 		return FZN_GROUP_LOG_ERR_BACKEND;
-	*dropped = 0;
 	if (fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK
 	    || fzn_group_act_verify_judged(&a, ops->sign, ops->member, ops->device, ops->judge_ctx)
 	               != FZN_GROUP_ACT_OK
@@ -1192,7 +1274,7 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 			*did = FZN_GROUP_OFFER_HELD;
 			return FZN_GROUP_LOG_OK;
 		}
-		if (signer_out(ops, &a, 0))
+		if (signer_out(ops, &a, 0u, 0))
 			return FZN_GROUP_LOG_ERR_OUT;
 		err = fzn_group_apply(g, &a, hash);
 		if (err == FZN_GROUP_LOG_OK)
@@ -1203,17 +1285,32 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 			*did = FZN_GROUP_OFFER_TAKEN;
 		return err;
 	}
+	/* ON THE LINE BEING READ, whatever the log held has there by now. */
+	if (tail->on && memcmp(tail->g->id, a.group, FZN_GROUP_ID_LEN) == 0 && a.seq >= tail->from) {
+		if (tail->ended || a.seq < tail->g->seq)
+			return FZN_GROUP_LOG_ERR_NOT_NEXT;
+		if (a.seq > tail->g->seq)
+			return FZN_GROUP_LOG_ERR_GAP;
+		err = tail_add(ops, tail, &a, hash, bytes, len);
+		/* WHAT COMES BEFORE AN ACT THAT MAY NOT STAND is a line still, and all
+		 * of it there is. */
+		if (err != FZN_GROUP_LOG_OK)
+			tail->ended = 1;
+		else
+			*did = FZN_GROUP_OFFER_ASIDE;
+		return err;
+	}
 	err = fzn_group_log_get(ops->store, a.group, g);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
 	if (a.seq > g->seq)
 		return FZN_GROUP_LOG_ERR_GAP;
-	/* A DEVICE ITS PERSON TOOK OUT acts as them no more, sec 2051: a member who heard
-	 * it was taken out refuses it however the act reaches them -- a member who has
-	 * not heard yet takes it from the device and hands it on. */
-	if (a.seq == g->seq && signer_out(ops, &a, 0))
-		return FZN_GROUP_LOG_ERR_OUT;
 	if (a.seq == g->seq) {
+		/* A DEVICE ITS PERSON TOOK OUT acts as them no more, sec 2051: a member who
+		 * heard it was taken out refuses it however the act reaches them -- a member
+		 * who has not heard yet takes it from the device and hands it on. */
+		if (signer_out(ops, &a, made_before(ops, &a), 0))
+			return FZN_GROUP_LOG_ERR_OUT;
 		err = fzn_group_apply(g, &a, hash);
 		if (err == FZN_GROUP_LOG_OK)
 			err = act_save(ops, g->id, a.seq, bytes, len);
@@ -1223,58 +1320,202 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 			*did = FZN_GROUP_OFFER_TAKEN;
 		return err;
 	}
-	/* AT A PLACE ALREADY FILLED: the same act, or a fork. */
-	if (a.seq == 0u
-	    || fzn_group_log_act(ops, a.group, a.seq, held, sizeof(held), &n) != FZN_GROUP_LOG_OK
-	    || fzn_group_act_decode(held, n, &there) != FZN_GROUP_ACT_OK
-	    || fzn_group_act_hash(&there, ops->hash, held_hash) != FZN_GROUP_ACT_OK)
+	/* AT A PLACE ALREADY FILLED: the same act, or where another line parts. */
+	if (a.seq == 0u || fzn_group_log_act(ops, a.group, a.seq, held, sizeof(held), &n) != FZN_GROUP_LOG_OK)
 		return FZN_GROUP_LOG_ERR_BACKEND;
-	if (memcmp(hash, held_hash, 32u) == 0) {
+	if (n == len && memcmp(held, bytes, len) == 0) {
 		*did = FZN_GROUP_OFFER_HELD;
 		return FZN_GROUP_LOG_OK;
 	}
-	/* NOR DOES IT WIN A FORK, sec 2051; and one held that it made past its cut loses to
-	 * any act that stands, whatever the hashes, so a host that took it before it
-	 * heard comes to the log the others kept. */
-	if (signer_out(ops, &a, 0))
-		return FZN_GROUP_LOG_ERR_OUT;
-	err = replay(ops, a.group, a.seq, before);
-	if (err != FZN_GROUP_LOG_OK)
+	/* ONE LINE IS READ AT A TIME: the caller settles the other group's first. */
+	if (tail->on)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	if (!(tail->g = malloc(sizeof(*tail->g))))
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	tail->from = a.seq;
+	tail->at = made_before(ops, &a);
+	err = replay(ops, a.group, a.seq, tail->g);
+	if (err == FZN_GROUP_LOG_OK)
+		err = tail_add(ops, tail, &a, hash, bytes, len);
+	if (err != FZN_GROUP_LOG_OK) {
+		fzn_group_tail_free(tail);
 		return err;
-	fzn_group_copy(rolled, before);
-	err = fzn_group_apply(before, &a, hash);
-	if (err != FZN_GROUP_LOG_OK)
-		return err;
-	/* THE LOWER HASH STANDS, wherever it arrived first. */
-	if (!signer_out(ops, &there, 1) && memcmp(held_hash, hash, 32u) < 0) {
-		*did = FZN_GROUP_OFFER_LOST;
+	}
+	tail->on = 1;
+	*did = FZN_GROUP_OFFER_ASIDE;
+	return FZN_GROUP_LOG_OK;
+}
+
+/* THE LOG HELD MADE THE TAIL'S LINE from place `p`, where they part, `at` its first act's
+ * offset there; `g` the group held.
+ *
+ * THIS HOST'S OWN ACTS KEPT FIRST, to be made again: a stop after it leaves them made twice
+ * over at worst, which the log calls moot. THEN THE GROUP ROLLED BACK TO THE PLACE, then the
+ * acts of the line that stands and the group it says, then what is past its end: an act past
+ * the head is never read, and is overwritten when its place is filled again. So every cut
+ * leaves a log that agrees with its acts -- shorter, or whole -- and the line offered again
+ * is taken from there (sec 844). Written the kept act first, a crash before the group left
+ * it stored under the group of the act it replaced: offered again it read as held, and this
+ * host served a chain whose tail named a head it no longer had. */
+static fzn_group_log_err_t tail_stands(const fzn_group_log_ops_t *ops, const fzn_group_tail_t *tail,
+                                       const fzn_group_t *g, uint32_t p, size_t at)
+{
+	static fzn_group_t *rolled_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const rolled = group_room(&rolled_room);
+	static uint8_t held[FZN_GROUP_ACT_MAX];
+	uint8_t subject[FZN_PUBKEY_LEN];
+	size_t n = 0;
+	uint32_t s;
+	fzn_group_log_err_t err = FZN_GROUP_LOG_OK;
+
+	if (!rolled)
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	for (s = p; ops->dropped && s < g->seq; s++)
+		if (fzn_group_log_act(ops, g->id, s, held, sizeof(held), &n) == FZN_GROUP_LOG_OK)
+			ops->dropped(ops->dropped_ctx, held, n);
+	if (p < g->seq) {
+		err = replay(ops, g->id, p, rolled);
+		if (err == FZN_GROUP_LOG_OK)
+			err = group_save(ops->store, rolled);
+	}
+	for (s = p; err == FZN_GROUP_LOG_OK && s < tail->g->seq; s++) {
+		n = fzn_get_be16(tail->bytes + at);
+		err = act_save(ops, g->id, s, tail->bytes + at + 2u, n);
+		at += 2u + n;
+	}
+	if (err == FZN_GROUP_LOG_OK)
+		err = group_save(ops->store, tail->g);
+	for (s = tail->g->seq; err == FZN_GROUP_LOG_OK && s < g->seq; s++)
+		if (ops->store->remove && act_subject(ops, g->id, s, subject))
+			(void)ops->store->remove(ops->store->ctx, FZN_PERSIST_GROUP_ACT, subject);
+	return err;
+}
+
+/* WHETHER THE TAIL'S LINE IS THE BETTER, as far as it is read, parting from the log held at
+ * `p` with the act whose hash is `hash`: the heavier, and of two as heavy the lower hash
+ * there. THE LOG HELD COUNTS UP TO AN ACT ITS SIGNER MADE PAST THEIR CUT, sec 2051, as
+ * `fzn_group_log_cut_out` cuts it, so a host that took one before it heard comes to the
+ * line the others kept. */
+static fzn_group_log_err_t tail_better(const fzn_group_log_ops_t *ops, const fzn_group_tail_t *tail,
+                                       const fzn_group_t *g, uint32_t p, const uint8_t hash[32], int *better)
+{
+	static fzn_group_t *cut_room; /* 7 MiB, allocated at first use (sec 1826) */
+	static uint8_t held[FZN_GROUP_ACT_MAX];
+	const uint32_t end = first_out(ops, g->id, p, g->seq);
+	uint8_t held_hash[32];
+	size_t n = 0;
+	int weighs;
+
+	*better = 1;
+	/* NOTHING OF THE LOG HELD past where they part. */
+	if (end == p)
+		return FZN_GROUP_LOG_OK;
+	if (end < g->seq) {
+		fzn_group_t *const cut = group_room(&cut_room);
+		const fzn_group_log_err_t err = cut ? replay(ops, g->id, end, cut) : FZN_GROUP_LOG_ERR_BACKEND;
+
+		if (err != FZN_GROUP_LOG_OK)
+			return err;
+		weighs = fzn_group_outweighs(&tail->g->weight, &cut->weight);
+	} else {
+		weighs = fzn_group_outweighs(&tail->g->weight, &g->weight);
+	}
+	if (weighs) {
+		*better = weighs > 0;
 		return FZN_GROUP_LOG_OK;
 	}
-	/* THE GROUP ROLLED BACK TO THE PLACE FIRST, then the kept act and the
-	 * group it says, then the lost tail: an act past the head is never read,
-	 * and is overwritten when its place is filled again. So every cut leaves
-	 * a log that agrees with its acts -- shorter, or whole -- and the act
-	 * offered again is taken as any next act is (sec 844). Written the kept
-	 * act first, a crash before the group left it stored under the group of
-	 * the act it replaced: offered again it read as held, and this host
-	 * served a chain whose tail named a head it no longer had. */
-	err = group_save(ops->store, rolled);
-	if (err == FZN_GROUP_LOG_OK)
-		err = act_save(ops, a.group, a.seq, bytes, len);
-	if (err == FZN_GROUP_LOG_OK)
-		err = group_save(ops->store, before);
+	if (fzn_group_log_act(ops, g->id, p, held, sizeof(held), &n) != FZN_GROUP_LOG_OK
+	    || !ops->hash->hash(ops->hash->ctx, held_hash, sizeof(held_hash), held, n))
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	*better = memcmp(hash, held_hash, 32u) < 0;
+	return FZN_GROUP_LOG_OK;
+}
+
+fzn_group_log_err_t fzn_group_log_settle(const fzn_group_log_ops_t *ops, fzn_group_tail_t *tail, int whole,
+                                         fzn_group_offer_t *did, uint32_t *from, size_t *dropped)
+{
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
+	static fzn_group_act_t first;
+	static uint8_t held[FZN_GROUP_ACT_MAX];
+	uint8_t hash[32];
+	size_t n = 0, len = 0, at = 0;
+	uint32_t p;
+	int better = 0;
+	fzn_group_log_err_t err;
+
+	if (!ops || !ops->store || !ops->store->load || !ops->store->save || !ops->hash || !tail || !tail->on
+	    || !did || !from || !dropped)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	*dropped = 0;
+	*from = tail->from;
+	if (!g)
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	err = fzn_group_log_get(ops->store, tail->g->id, g);
 	if (err != FZN_GROUP_LOG_OK)
 		return err;
-	*dropped = g->seq - a.seq;
-	if (ops->dropped)
-		ops->dropped(ops->dropped_ctx, held, n);
-	for (s = a.seq + 1u; s < g->seq; s++) {
-		if (ops->dropped
-		    && fzn_group_log_act(ops, a.group, s, held, sizeof(held), &n) == FZN_GROUP_LOG_OK)
-			ops->dropped(ops->dropped_ctx, held, n);
-		if (ops->store->remove && act_subject(ops, a.group, s, subject))
-			(void)ops->store->remove(ops->store->ctx, FZN_PERSIST_GROUP_ACT, subject);
+	/* WHAT IT STANDS ON MAY BE GONE: another host's line taken meanwhile, parting before
+	 * this one does. Then it is of a line not held at all, to be read again from where
+	 * that one is. */
+	if (fzn_group_act_decode(tail->bytes + 2u, fzn_get_be16(tail->bytes), &first) != FZN_GROUP_ACT_OK
+	    || g->seq < tail->from
+	    || fzn_group_log_act(ops, g->id, tail->from - 1u, held, sizeof(held), &n) != FZN_GROUP_LOG_OK
+	    || !ops->hash->hash(ops->hash->ctx, hash, sizeof(hash), held, n) || memcmp(hash, first.prev, 32u) != 0) {
+		*did = FZN_GROUP_OFFER_LOST;
+		fzn_group_tail_free(tail);
+		return FZN_GROUP_LOG_OK;
 	}
-	*did = FZN_GROUP_OFFER_REPLACED;
+	/* WHERE THEY PART NOW, which may be further on for the same reason. */
+	for (p = tail->from; p < tail->g->seq && p < g->seq; p++) {
+		len = fzn_get_be16(tail->bytes + at);
+		if (fzn_group_log_act(ops, g->id, p, held, sizeof(held), &n) != FZN_GROUP_LOG_OK)
+			return FZN_GROUP_LOG_ERR_BACKEND;
+		if (n != len || memcmp(held, tail->bytes + at + 2u, len) != 0)
+			break;
+		at += 2u + len;
+	}
+	*from = p;
+	if (p == tail->g->seq) {
+		*did = FZN_GROUP_OFFER_HELD;
+		if (whole || tail->ended)
+			fzn_group_tail_free(tail);
+		return FZN_GROUP_LOG_OK;
+	}
+	len = fzn_get_be16(tail->bytes + at);
+	if (!ops->hash->hash(ops->hash->ctx, hash, sizeof(hash), tail->bytes + at + 2u, len))
+		return FZN_GROUP_LOG_ERR_BACKEND;
+	err = tail_better(ops, tail, g, p, hash, &better);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	if (!better) {
+		*did = whole || tail->ended ? FZN_GROUP_OFFER_LOST : FZN_GROUP_OFFER_ASIDE;
+		if (*did == FZN_GROUP_OFFER_LOST)
+			fzn_group_tail_free(tail);
+		return FZN_GROUP_LOG_OK;
+	}
+	err = tail_stands(ops, tail, g, p, at);
+	if (err != FZN_GROUP_LOG_OK)
+		return err;
+	*dropped = g->seq - p;
+	*did = p == g->seq ? FZN_GROUP_OFFER_TAKEN : FZN_GROUP_OFFER_REPLACED;
+	fzn_group_tail_free(tail);
 	return FZN_GROUP_LOG_OK;
+}
+
+fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const uint8_t *bytes,
+                                        size_t len, fzn_group_offer_t *did, size_t *dropped)
+{
+	fzn_group_tail_t tail;
+	uint32_t from = 0;
+	fzn_group_log_err_t err;
+
+	if (!did || !dropped)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	*dropped = 0;
+	memset(&tail, 0, sizeof(tail));
+	err = fzn_group_log_take(ops, &tail, bytes, len, did);
+	if (err == FZN_GROUP_LOG_OK && tail.on)
+		err = fzn_group_log_settle(ops, &tail, 1, did, &from, dropped);
+	fzn_group_tail_free(&tail);
+	return err;
 }

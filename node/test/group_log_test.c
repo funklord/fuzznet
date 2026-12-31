@@ -951,7 +951,7 @@ static size_t group_row(const uint8_t *id)
 
 /* `g` KEPT AS A BUILD BEFORE THIS ONE KEPT IT, sec 2076: at version 3, the layout
  * 4 shares, or at 2, without the hosts taken out; none of them had the name an
- * admin gives (sec 2142), at the end. */
+ * admin gives (sec 2142), which 5 has at the end, nor what the line weighs (sec 2230). */
 static void keep_as_before(const fzn_group_t *g, uint8_t version)
 {
 	size_t r;
@@ -961,7 +961,9 @@ static void keep_as_before(const fzn_group_t *g, uint8_t version)
 	if (r == ROWS)
 		return;
 	rows[r].bytes[0] = version;
-	rows[r].len -= 1u + g->name_len;
+	rows[r].len -= 2u * 4u;
+	if (version < 5u)
+		rows[r].len -= 1u + g->name_len;
 	if (version == 2u && g->n_outs == 0u)
 		rows[r].len -= 2u;
 }
@@ -982,7 +984,7 @@ static void name_act(fzn_group_act_t *a, const fzn_group_t *g, uint8_t user, cha
 
 /* THE NAME AN ADMIN GIVES, sec 2142: kept with the group, by the length alone,
  * so every host reads the log alike; a build before had none, and what it kept
- * is read as having none and not judged anew. */
+ * is read as having none until its acts are read anew. */
 static void test_an_admin_gives_a_group_a_name(void)
 {
 	fzn_group_act_t create, a;
@@ -1026,12 +1028,12 @@ static void test_an_admin_gives_a_group_a_name(void)
 	      "a shorter name after it was not kept whole, or the longer one's end stayed");
 	name_act(&a, &g, 0x11u, 'y', 3u, 0u, FZN_GROUP_NAME_VERSION);
 	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MOOT, "the name it has was given again");
-	/* KEPT AT 4 by a build before: no name, and not read anew. */
+	/* KEPT AT 4 by a build before: no name, until it is read anew from its acts. */
 	keep_as_before(&g, 4u);
 	CHECK(fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && g.name_len == 0u && g.n_members == 2u
 	              && fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
-	              && reread == FZN_GROUP_REREAD_NONE,
-	      "a group kept at 4 did not read as one with no name given, or was read anew");
+	              && reread == FZN_GROUP_REREAD_READ && was.name_len == 0u && now.name_len == 3u,
+	      "a group kept at 4 did not read as one with no name given, or its acts did not name it");
 }
 
 /* ACT `a` FILED AT ITS PLACE as a build before this one took it, unjudged. */
