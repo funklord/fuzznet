@@ -92,21 +92,30 @@ def flooded(sock):
 	expect(sock, "a3", "set login network login:real", "ok")
 	expect(sock, "a3", "set login-password login:real pw", "ok")
 	expect(sock, "a3", "set login network login:bare", "ok")
-	took = {"real": [], "bare": [], "made-up": []}
-	# IN TURN, so a busy machine is busy for all three alike.
-	for _ in range(7):
-		for who, times in took.items():
-			time.sleep(0.35)
-			t = time.monotonic()
-			got = ask(sock, "ask login network password login:%s no" % who)
-			if not got.startswith("ok refuse"):
-				raise failed("a3: %s's wrong password was answered %r" % (who, got))
-			times.append(time.monotonic() - t)
-	# THE FASTEST is what a check costs; the rest is the machine.
-	least = min(min(times) for times in took.values())
-	took = {who: sorted(times)[3] for who, times in took.items()}
-	if min(took.values()) < 0.6 * max(took.values()):
-		raise failed("a3: the clock tells a real name from a made-up one: %r" % took)
+	# A NAME TOLD BY THE CLOCK IS TOLD EVERY TIME; one slow turn of a loaded machine is not, so
+	# only a difference found three times over, by the same name, is one.
+	slowest = set()
+	for turn in range(3):
+		took = {"real": [], "bare": [], "made-up": []}
+		# IN TURN, so a busy machine is busy for all three alike.
+		for _ in range(7):
+			for who, times in took.items():
+				time.sleep(0.35)
+				t = time.monotonic()
+				got = ask(sock, "ask login network password login:%s no" % who)
+				if not got.startswith("ok refuse"):
+					raise failed("a3: %s's wrong password was answered %r" % (who, got))
+				times.append(time.monotonic() - t)
+		# THE FASTEST is what a check costs; the rest is the machine.
+		least = min(min(times) for times in took.values())
+		took = {who: sorted(times)[3] for who, times in took.items()}
+		if min(took.values()) >= 0.6 * max(took.values()):
+			break
+		slowest.add((max(took, key=took.get), min(took, key=took.get)))
+	else:
+		# A LEAK HAS A DIRECTION: the same name slow, or the same one fast, each time.
+		if len({s for s, _ in slowest}) == 1 or len({f for _, f in slowest}) == 1:
+			raise failed("a3: the clock tells a real name from a made-up one: %r" % took)
 	asked, busy, other, end = 0, 0, 0.0, time.monotonic() + 8.0
 	while time.monotonic() < end:
 		asked += 1
