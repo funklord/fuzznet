@@ -7042,6 +7042,10 @@ static int others_there(void);
 #define FZND_SETTLE_HEARD_MS 3600000u
 static fzn_node_hearing_t hearing;
 
+/* THE RECORDS OF ANOTHER since it came back so many times, sec 2212: asked and answered in one
+ * round's reconciliation, which is after that round's journal has made it heard. */
+static unsigned back_records;
+
 static int back_unheard(void)
 {
 	return fzn_node_back_unheard(&just_back, boot_ms(), FZN_TUNE("BACK_HEAR_MS", FZND_BACK_HEAR_MS, 600000u));
@@ -9484,6 +9488,9 @@ static void reconcile_part_over(struct reconcile_peer *rp, fzn_reconcile_err_t e
 	case RECONCILE_RECORDS_IN:
 		if (err != FZN_RECONCILE_OK)
 			say(FZN_ENTRY_WARNING, "reconcile", "records from %s: %s", pt->host, fzn_reconcile_err_str(err));
+		/* NOT WHERE IT SLEPT in the middle of the round: they may be from before that. */
+		else if (back_asked == just_back.times)
+			back_records = just_back.times;
 		reconcile_pass.nothing += bt->nothing;
 		if (err == FZN_RECONCILE_OK && (bt->applied || bt->refused))
 			say(bt->refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "reconcile",
@@ -14799,6 +14806,17 @@ static void task_keep_on(void *ctx, const uint8_t key[32], uint64_t for_ms)
 		hostup_changed();
 	else
 		say(FZN_ENTRY_WARNING, "node/tasks", "a host is not held on for a task: the hold was not kept");
+}
+
+/* JUST BACK, sec 2214, and no other host's records had since: a task may have been done meanwhile. */
+static uint64_t task_unheard_ms(void *ctx)
+{
+	const uint64_t now = boot_ms();
+
+	(void)ctx;
+	if (!just_back.since || back_records == just_back.times || !others_there())
+		return 0;
+	return now > just_back.since ? now - just_back.since + 1u : 1u;
 }
 
 static void task_said(void *ctx, fzn_entry_level_t level, const char *line)
@@ -75013,6 +75031,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_tasks.host_at = task_host_at;
 				node_tasks.changed = task_changed;
 				node_tasks.keep_on = task_keep_on;
+				node_tasks.unheard_ms = task_unheard_ms;
 				node_tasks.undone = task_undone;
 				node_tasks.said = task_said;
 				node_alarms.records = &node_records;

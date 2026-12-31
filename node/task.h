@@ -131,6 +131,9 @@ typedef struct fzn_task_word {
 	uint64_t stated_ms; /* of the statement it is about: of another, it says nothing */
 	uint64_t run, turn; /* from 1 */
 	uint64_t began_ms, said_ms, again_ms;
+	/* A PROGRAM MAY BE AT IT until then, by that host's clock, and for no longer: also after the
+	 * word itself says it is over, where the program has not said so. 0: none is. */
+	uint64_t until_ms;
 	char text[FZN_TASK_WORD_MAX * 2u + 1u];
 } fzn_task_word_t;
 
@@ -138,7 +141,7 @@ typedef struct fzn_task_vote {
 	uint8_t task[FZN_TASK_ID_LEN], voter[FZN_TASK_ID_LEN], claimer[FZN_TASK_ID_LEN];
 	uint64_t stated_ms, run, turn;
 	uint64_t beat_ms; /* the claimer's word it answers, by its `said_ms` */
-	uint64_t said_ms; /* by the voter's clock */
+	uint64_t held_ms; /* until when the voter holds to it, by its own clock */
 } fzn_task_vote_t;
 
 typedef enum fzn_task_state {
@@ -159,7 +162,8 @@ typedef struct fzn_task_standing {
 	uint64_t next_run_ms;      /* 0: none */
 } fzn_task_standing_t;
 
-/* UNTIL WHEN `w`, of a host at it, holds: `alive` from its last word, not past `longest`. */
+/* UNTIL WHEN `w`, of a host at it, holds: `alive` from its last word, not past `longest`, which
+ * a host that waits for the voters has not begun to use. */
 uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w);
 
 /* WHERE IT STANDS by its hosts' words. `better`, for two hosts at one turn as an
@@ -185,10 +189,19 @@ uint64_t fzn_task_take_at(const fzn_task_t *t, const fzn_task_standing_t *s, con
  * its words that most voters answered: that word's time, or 0 where most have not. */
 uint64_t fzn_task_agreed(const fzn_task_t *t, const fzn_task_vote_t *votes, size_t n, const fzn_task_word_t *claim);
 
+/* UNTIL WHEN A VOTER HOLDS to a vote given at `now`: what the claimer may go on for by it, and
+ * a quarter of `alive` to spare. */
+uint64_t fzn_task_vote_until(const fzn_task_t *t, uint64_t now);
+
+/* UNTIL WHEN A PROGRAM MAY BE AT AN OLDER STATEMENT of the same task, by the words of hosts
+ * other than `self`, with that to spare: 0 where none is. */
+uint64_t fzn_task_older_until(const fzn_task_t *t, const fzn_task_word_t *words, size_t n,
+                              const uint8_t self[FZN_TASK_ID_LEN]);
+
 /* WHETHER A VOTER whose last vote is `mine` (NULL for none) may answer `claim`: its own
- * claimer again; or another, once the one it answered has said that it is done or lost its
- * turn, or cannot any longer hold it by this vote, by a quarter of `alive` to spare. A turn
- * behind the one voted for is never answered. */
+ * claimer again; or another, once the program of the one it answered has said that it is over,
+ * or cannot be at it any longer. A turn behind the one voted for is never answered, nor any
+ * while a program may be at an older statement. */
 int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fzn_task_word_t *words, size_t n,
                       const fzn_task_word_t *claim, uint64_t now);
 

@@ -112327,7 +112327,10 @@ one host that hands out work is one more that can be off, and the estate has set
 Three lists of the records carry it (sec 854): the statement (`list/task/`), each host's word of where it stands
 with it (`list/taskword/`), and what is so of each host (`list/fact/`). All hosts read the same rows and order the
 same candidates, so the best takes the turn, and the rest see that it has. A statement is known by its name: the
-same words stated twice, by two hosts or by a program at each of its starts, are one task.
+same words stated twice, by two hosts or by a program at each of its starts, are one task. Each host's statement has
+rows of its own, and names the one it puts itself in place of: where two did so in the same words before they had
+heard each other the earlier stands, and what was said of the later counts for it. Rows that others stand in place of
+are taken back by who wrote them, an hour later.
 
 **A statement says nine things, and one that leaves any out is refused** with all it lacks, each with what it
 means: fuzznet cannot know that a backup fits only where the disk does, or that two at once would spoil it, and a
@@ -112364,6 +112367,10 @@ program's. A turn has a number, and a host that comes back from being away learn
 hears nobody yet its own clock tells it: silent for longer than `alive`, off or asleep, its turn is over whoever
 has it now, and only where nobody took it may the same host begin again. The first run with a host killed at its
 work and started again did go on with it, beside the next one.
+**Just back, a host begins nothing before it has been answered**: a round's records from any other, or, where none
+is there to answer, `next`. The best host of three had done over again, 1 s after its start, a run done while it was
+off. A program says which statement it was given for with its every word, since the end of one stated in other words
+meanwhile had been taken for the new one's.
 Where nobody is left, nobody can, or nobody began it in time, that is an alarm, said by one host (sec 2166).
 
 **Once, and what that can mean.** An estate cut in two cannot both do a task on each side and never do it twice. So
@@ -112373,9 +112380,18 @@ stops an eighth of `alive` before their word could be given to another. A side w
 Where too few answer for twice `alive`, as when they were scrapped since, that is an alarm too, and stated again it
 names others.
 The five are chosen as the task is stated, among the hosts there then, those on the mains first, and stand in the
-statement, so that every host counts the same ones. Estates of five to seven hosts, cut
-and joined at random, hosts dying and coming back with clocks up to 10 s wrong, never had two at it at once in
-sixty runs of `tasks_test`.
+statement, so that every host counts the same ones; stated anew it keeps them where most of them are there, since they
+know what is under way.
+
+**A turn being over is not its program being gone.** So a host's word says until when a program may be at it, also
+after the turn was called over, and the program says so itself as it ends, to be told that the turn is not its any
+more. No voter answers another before that, nor while the word of an older statement of the task says a program may be
+at that one. The program is told how much of `longest` it has left, and `task-run` stops a harmful command 15 s before
+that is over, 10 s of it for a command that does not heed it. A claim that waits for its voters has used none of
+`longest`. Before this a second program had begun beside the first at 615 s of a `longest` of ten minutes, and 4 s
+after the task was stated in other words. Estates of five to seven hosts, cut and joined at random, hosts dying and
+coming back with clocks up to 10 s wrong, the task stated anew at any time and programs slow to stop or never told,
+never had two at it at once in 170 runs of `tasks_test`.
 
 **A program does the work, never the daemon.** A host runs only what a program of its own offers by asking for it:
 `fuzznet task-run --name backup -- /usr/bin/backup-one` runs that command for each turn, with the task's `with=`
@@ -112416,10 +112432,14 @@ counted, since an estate of hundreds lacks one thing in most. A refresh asks for
 ask by the plan of a task that is nobody's; free space as a fact of fuzznet's own, which moves too often to be a
 record as it is.
 
-**Tests:** `tasks_test`; `live_tasks`, five hosts; `delegated_view_test`. Golden vectors: `node/tasks_local.vectors`.
+**Tests:** `tasks_test`; `task_cli_test`; `live_tasks`, five hosts; `delegated_view_test`. Golden vectors: `node/tasks_local.vectors`.
 Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vote-given-to-another-at-once`,
 `task-goes-on-unagreed`, `task-given-back-to-who-failed`, `task-agreed-on-by-the-gone-untold`,
-`task-gone-on-with-after-away`, `task-wrong-tried-elsewhere`, `task-command-left-at-it`, `delegated-view-left-out-unmarked`,
+`task-gone-on-with-after-away`, `task-wrong-tried-elsewhere`, `task-command-left-at-it`,
+`task-offers-read-past-the-facts`, `task-why-not-raw`, `task-end-of-the-old-taken-for-the-new`,
+`task-over-long-goes-on-beside-the-next`, `task-unheard-end-frees-the-voters`, `task-voted-beside-the-old-words`,
+`task-begun-before-anybody-is-heard`, `task-waits-to-hear-for-good`, `task-claim-used-up-as-work`,
+`task-stated-by-two-done-twice`, `task-other-voters-when-stated-anew`, `delegated-view-left-out-unmarked`,
 `delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
 `delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.
 

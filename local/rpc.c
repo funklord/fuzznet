@@ -27307,10 +27307,11 @@ static int turn_row_read(struct tasks_answer *a, situ_view_t b) {
 	    || !task_text(a->turn->name, sizeof a->turn->name, fzn_tasks_local_turn_row_name_ptr(b), fzn_tasks_local_turn_row_name_len(b))
 	    || !task_text(a->turn->text, sizeof a->turn->text, fzn_tasks_local_turn_row_text_ptr(b), fzn_tasks_local_turn_row_text_len(b)))
 		return 0;
+	a->turn->stated_ms = fzn_tasks_local_turn_row_stated_ms_get(b);
 	a->turn->run = fzn_tasks_local_turn_row_run_get(b);
 	a->turn->turn = fzn_tasks_local_turn_row_turn_get(b);
 	a->turn->alive_ms = fzn_tasks_local_turn_row_alive_ms_get(b);
-	a->turn->longest_ms = fzn_tasks_local_turn_row_longest_ms_get(b);
+	a->turn->left_ms = fzn_tasks_local_turn_row_left_ms_get(b);
 	*a->found = 1;
 	return 1;
 }
@@ -27459,20 +27460,21 @@ int fzn_rpc_task_take(fzn_rpc_t *c, const char *operation, uint32_t places, fzn_
 	return tasks_ask(c, req, n, &a, NULL);
 }
 
-int fzn_rpc_task_alive(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, int *over) {
-	uint8_t body[96], req[112];
+int fzn_rpc_task_alive(fzn_rpc_t *c, const fzn_rpc_task_turn_t *turn, int *over) {
+	uint8_t body[104], req[120];
 	uint32_t len, k = 0, n = 0;
 	struct tasks_answer a;
 	memset(&a, 0, sizeof a);
-	if (!task_len(name, 1u, 64u, &len)
-	    || fzn_tasks_local_at_build(body, sizeof body, (const uint8_t *)name, len, run, turn, &k) != SITU_OK
+	if (!task_len(turn->name, 1u, 64u, &len)
+	    || fzn_tasks_local_at_build(body, sizeof body, (const uint8_t *)turn->name, len, turn->stated_ms, turn->run, turn->turn, &k)
+	               != SITU_OK
 	    || fzn_tasks_local_message_build_alive(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a task's name is 1 to 64 bytes");
 	return tasks_ask(c, req, n, &a, over);
 }
 
-int fzn_rpc_task_ended(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, fzn_rpc_task_how_t how,
-                       uint64_t after_ms, const char *said, int *over) {
+int fzn_rpc_task_ended(fzn_rpc_t *c, const fzn_rpc_task_turn_t *turn, fzn_rpc_task_how_t how, uint64_t after_ms,
+                       const char *said, int *over) {
 	uint8_t body[400], req[416];
 	uint32_t len, said_len = (uint32_t)(said ? strlen(said) : 0u), k = 0, n = 0;
 	struct tasks_answer a;
@@ -27480,9 +27482,9 @@ int fzn_rpc_task_ended(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t tu
 	/* CUT AT A WHOLE CHARACTER: what went wrong is worth its beginning. */
 	if (said && said_len > 256u)
 		for (said_len = 256u; said_len && ((unsigned char)said[said_len] & 0xc0u) == 0x80u;) said_len--;
-	if (!task_len(name, 1u, 64u, &len)
-	    || fzn_tasks_local_ended_build(body, sizeof body, (const uint8_t *)name, len, run, turn, (uint8_t)how, after_ms,
-	                                   (const uint8_t *)(said ? said : ""), said_len, &k) != SITU_OK
+	if (!task_len(turn->name, 1u, 64u, &len)
+	    || fzn_tasks_local_ended_build(body, sizeof body, (const uint8_t *)turn->name, len, turn->stated_ms, turn->run,
+	                                   turn->turn, (uint8_t)how, after_ms, (const uint8_t *)(said ? said : ""), said_len, &k) != SITU_OK
 	    || fzn_tasks_local_message_build_ended(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "how a turn ended is done, failed, later or wrong");
 	return tasks_ask(c, req, n, &a, over);

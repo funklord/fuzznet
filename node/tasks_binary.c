@@ -114,8 +114,8 @@ static int turn_row(struct answer *a, const fzn_node_task_turn_t *t)
 {
 	uint32_t row_len = 0, n = 0;
 
-	return fzn_tasks_local_turn_row_build(row, sizeof(row), (const uint8_t *)t->name, cut(t->name, 64u), t->run, t->turn,
-	                                      t->alive_ms, t->longest_ms, (const uint8_t *)t->text, cut(t->text, FZN_TASK_TEXT_MAX),
+	return fzn_tasks_local_turn_row_build(row, sizeof(row), (const uint8_t *)t->name, cut(t->name, 64u), t->stated_ms, t->run,
+	                                      t->turn, t->alive_ms, t->left_ms, (const uint8_t *)t->text, cut(t->text, FZN_TASK_TEXT_MAX),
 	                                      &row_len)
 	               == SITU_OK
 	       && fzn_tasks_local_message_build_turn_row(message, sizeof(message), (uint8_t)FZN_CMD_TASKS, row, row_len, &n) == SITU_OK
@@ -194,12 +194,14 @@ int fzn_node_tasks_binary(fzn_node_tasks_t *n, const uint8_t *msg, size_t len, f
 	case FZN_TASKS_LOCAL_OP_ALIVE:
 		if (fzn_tasks_local_message_body_alive_view(v, &b) == SITU_OK)
 			err = fzn_node_tasks_alive(n, (const char *)fzn_tasks_local_at_name_ptr(b), fzn_tasks_local_at_name_len(b),
-			                           fzn_tasks_local_at_run_get(b), fzn_tasks_local_at_turn_get(b));
+			                           fzn_tasks_local_at_stated_ms_get(b), fzn_tasks_local_at_run_get(b),
+			                           fzn_tasks_local_at_turn_get(b));
 		break;
 	case FZN_TASKS_LOCAL_OP_ENDED:
 		if (fzn_tasks_local_message_body_ended_view(v, &b) == SITU_OK)
 			err = fzn_node_tasks_ended(n, (const char *)fzn_tasks_local_ended_name_ptr(b), fzn_tasks_local_ended_name_len(b),
-			                           fzn_tasks_local_ended_run_get(b), fzn_tasks_local_ended_turn_get(b),
+			                           fzn_tasks_local_ended_stated_ms_get(b), fzn_tasks_local_ended_run_get(b),
+			                           fzn_tasks_local_ended_turn_get(b),
 			                           how_of(fzn_tasks_local_ended_how_get(b)), fzn_tasks_local_ended_after_ms_get(b),
 			                           (const char *)fzn_tasks_local_ended_text_ptr(b), fzn_tasks_local_ended_text_len(b));
 		break;

@@ -281,6 +281,7 @@ static inline situ_err_t fzn_tasks_local_at_build(
 		uint32_t situ_cap,
 		const uint8_t *name_,
 		uint32_t name__len,
+		uint64_t stated_ms,
 		uint64_t run,
 		uint64_t turn,
 		uint32_t *situ_wrote)
@@ -314,6 +315,13 @@ static inline situ_err_t fzn_tasks_local_at_build(
 		situ_put(situ_out + situ_at, name_, name__len);
 	}
 	situ_at += name__len;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)stated_ms);
+	situ_at += 8u;
 
 	if (situ_cap - situ_at < 8u) {
 		return SITU_ERR_BOUNDS;
@@ -363,6 +371,7 @@ static inline situ_err_t fzn_tasks_local_ended_build(
 		uint32_t situ_cap,
 		const uint8_t *name_,
 		uint32_t name__len,
+		uint64_t stated_ms,
 		uint64_t run,
 		uint64_t turn,
 		uint8_t how,
@@ -400,6 +409,13 @@ static inline situ_err_t fzn_tasks_local_ended_build(
 		situ_put(situ_out + situ_at, name_, name__len);
 	}
 	situ_at += name__len;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)stated_ms);
+	situ_at += 8u;
 
 	if (situ_cap - situ_at < 8u) {
 		return SITU_ERR_BOUNDS;
@@ -914,10 +930,11 @@ static inline situ_err_t fzn_tasks_local_turn_row_build(
 		uint32_t situ_cap,
 		const uint8_t *name_,
 		uint32_t name__len,
+		uint64_t stated_ms,
 		uint64_t run,
 		uint64_t turn,
 		uint64_t alive_ms,
-		uint64_t longest_ms,
+		uint64_t left_ms,
 		const uint8_t *text_,
 		uint32_t text__len,
 		uint32_t *situ_wrote)
@@ -956,6 +973,13 @@ static inline situ_err_t fzn_tasks_local_turn_row_build(
 		return SITU_ERR_BOUNDS;
 	}
 	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)stated_ms);
+	situ_at += 8u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
 	              (uint64_t)run);
 	situ_at += 8u;
 
@@ -977,7 +1001,7 @@ static inline situ_err_t fzn_tasks_local_turn_row_build(
 		return SITU_ERR_BOUNDS;
 	}
 	situ_put_be64(situ_out + situ_at,
-	              (uint64_t)longest_ms);
+	              (uint64_t)left_ms);
 	situ_at += 8u;
 
 	/* text_len: the length of `text_`, which the schema states. */

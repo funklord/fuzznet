@@ -21,15 +21,17 @@ target buffer
 enum op : u8 unknown=error
   state=128 again=129 drop=130 list=131 plan=132 take=133 alive=134 ended=135 fact=136 task_row=137 place_row=138 turn_row=139 why_row=140
 
-struct at size=18..81
+struct at size=26..89
   @0x0000   1         u8         name_len  min=1 max=64
   @0x0001   1..64     u8         name  sized-by=name_len
+  ~         8         u64        stated_ms  big
   ~         8         u64        run  big
   ~         8         u64        turn  big
 
-struct ended size=29..348
+struct ended size=37..356
   @0x0000   1         u8         name_len  min=1 max=64
   @0x0001   1..64     u8         name  sized-by=name_len
+  ~         8         u64        stated_ms  big
   ~         8         u64        run  big
   ~         8         u64        turn  big
   ~         1         u8         how  min=3 max=6
@@ -104,13 +106,14 @@ struct task_row size=88..4758
   ~         2         u16        text_len  big max=4096
   ~         0..4096   u8         text  sized-by=text_len
 
-struct turn_row size=36..4195
+struct turn_row size=44..4203
   @0x0000   1         u8         name_len  min=1 max=64
   @0x0001   1..64     u8         name  sized-by=name_len
+  ~         8         u64        stated_ms  big
   ~         8         u64        run  big
   ~         8         u64        turn  big
   ~         8         u64        alive_ms  big
-  ~         8         u64        longest_ms  big
+  ~         8         u64        left_ms  big
   ~         2         u16        text_len  big max=4096
   ~         0..4096   u8         text  sized-by=text_len
 

@@ -26,6 +26,8 @@
 #endif
 
 #define WORDS_MAX 4096u /* what a task's text holds */
+#define STOPS_MS 10000u /* a command told to stop is killed after so long */
+#define SPARE_MS 5000u  /* and is dead, all of it, so long before anybody else may begin */
 
 typedef const char *(*called_t)(const char *key, char *out, size_t cap);
 
@@ -267,9 +269,14 @@ static int output_read(int fd, struct last_line *l)
 static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rpc_task_turn_t *t)
 {
 	const uint64_t each = t->alive_ms / 3u < 30000u ? t->alive_ms / 3u : 30000u;
+	/* WHERE TWO AT ONCE WOULD HARM it is dead before its time is over, since the next host begins
+	 * then; else the node says that it is over, and it stops. */
+	const uint64_t room = STOPS_MS + SPARE_MS, begun = mono();
+	const int harmful = !strncmp(t->text, "twice=harmful", 13u) || strstr(t->text, " twice=harmful");
+	const uint64_t longest = !harmful ? UINT64_MAX : t->left_ms > room ? t->left_ms - room : 0u;
 	char **const argv = command_with(command, t->text);
 	struct last_line said;
-	uint64_t heard = mono(), next = heard + each, killed = 0, told;
+	uint64_t heard = begun, next = heard + each, killed = 0, told;
 	int fds[2], status = 0, over = 0, open_yet = 1, rc;
 	const char *why = NULL;
 	fzn_rpc_task_how_t how;
@@ -310,7 +317,7 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 	}
 	if (pid < 0) {
 		free(argv);
-		(void)fzn_rpc_task_ended(c, t->name, t->run, t->turn, FZN_RPC_TASK_ENDED_FAILED, 0, "the command could not be started", &over);
+		(void)fzn_rpc_task_ended(c, t, FZN_RPC_TASK_ENDED_FAILED, 0, "the command could not be started", &over);
 		return;
 	}
 	(void)fcntl(fds[0], F_SETFL, O_NONBLOCK);
@@ -327,7 +334,7 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 			open_yet = output_read(fds[0], &said);
 		now = mono();
 		if (now >= next && !why) {
-			rc = fzn_rpc_task_alive(c, t->name, t->run, t->turn, &over);
+			rc = fzn_rpc_task_alive(c, t, &over);
 			if (rc == FZN_RPC_OK && !over)
 				heard = now;
 			else if (over)
@@ -338,13 +345,15 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 		 * them has it once `alive` is over: this one stops before that. */
 		if (!why && now - heard >= t->alive_ms - t->alive_ms / 8u)
 			why = "the node here has not answered for as long as this turn may be silent";
+		if (!why && now - begun >= longest)
+			why = "it took longer than it may";
 		if (!why && stopped)
 			why = "this program was told to stop";
 		if (why && !killed) {
 			fprintf(stderr, "%s: stopped: %s\n", t->name, why);
 			(void)kill(-pid, SIGTERM);
 			killed = now ? now : 1u;
-		} else if (killed && now - killed > 10000u) {
+		} else if (killed && now - killed > STOPS_MS) {
 			(void)kill(-pid, SIGKILL);
 		}
 	}
@@ -360,8 +369,11 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 	}
 	(void)close(fds[0]);
 	free(argv);
-	if (over)
+	/* THAT IT HAS STOPPED, so that nobody need wait for as long as it might have gone on. */
+	if (over) {
+		(void)fzn_rpc_task_ended(c, t, FZN_RPC_TASK_ENDED_FAILED, 0, "stopped", &over);
 		return;
+	}
 	{
 		const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 		char ended[300];
@@ -383,7 +395,7 @@ static void turn_run(fzn_rpc_t *c, const char *operation, char **command, fzn_rp
 		 * program is to stop, as whoever stops it waits no longer. */
 		told = mono();
 		do {
-			rc = fzn_rpc_task_ended(c, t->name, t->run, t->turn, how, 0, ended, &over);
+			rc = fzn_rpc_task_ended(c, t, how, 0, ended, &over);
 			if (rc != FZN_RPC_OK)
 				(void)poll(NULL, 0, 2000);
 		} while (rc == FZN_RPC_ERR_SEND_FAILED && mono() - heard < t->alive_ms && (!stopped || mono() - told < 10000u));
@@ -407,6 +419,7 @@ static int offered(fzn_rpc_t *c, const char *operation, char **command)
 
 	if (!t)
 		return 1;
+	stopped = 0;
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_stop;
 	(void)sigaction(SIGINT, &sa, NULL);

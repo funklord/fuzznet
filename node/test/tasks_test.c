@@ -182,6 +182,7 @@ static void test_a_vote_held(void)
 	const uint64_t now = 1798700000000ull;
 
 	CHECK(reads(ALL, &t, why), "the fixture was not read");
+	t.at_ms = 5u;
 	memset(&mine, 0, sizeof(mine));
 	memset(&first, 0, sizeof(first));
 	memset(first.host, 1, sizeof(first.host));
@@ -197,7 +198,8 @@ static void test_a_vote_held(void)
 	memcpy(mine.claimer, first.host, sizeof(mine.claimer));
 	mine.stated_ms = 5u;
 	mine.run = mine.turn = 1u;
-	mine.beat_ms = mine.said_ms = now;
+	mine.beat_ms = now;
+	mine.held_ms = fzn_task_vote_until(&t, now);
 	CHECK(fzn_task_may_vote(&t, &mine, &first, 1u, &first, now + 60000u), "a vote was not given again to who has it");
 	CHECK(!fzn_task_may_vote(&t, &mine, &first, 1u, &other, now + t.alive_ms), "a vote went to a second host while the first may be at it");
 	CHECK(fzn_task_may_vote(&t, &mine, &first, 1u, &other, now + 2u * t.alive_ms), "a vote is held for a host unheard for twice as long as it may be");
@@ -206,6 +208,17 @@ static void test_a_vote_held(void)
 	other.turn = 1u;
 	mine.turn = 2u;
 	CHECK(!fzn_task_may_vote(&t, &mine, &first, 1u, &other, now + 9u * t.alive_ms), "a vote went back to a turn that is over");
+	/* IT HAS LOST ITS TURN, and its program has not said that it has stopped. */
+	mine.turn = 1u;
+	other.turn = 2u;
+	first.until_ms = now + t.alive_ms;
+	CHECK(!fzn_task_may_vote(&t, &mine, &first, 1u, &other, now + t.alive_ms), "a vote went to a second host while the first one's program may be at it");
+	CHECK(fzn_task_may_vote(&t, &mine, &first, 1u, &other, first.until_ms + t.alive_ms / 4u), "a vote is held for a program that cannot be at it any more");
+	/* AT WHAT THE TASK SAID BEFORE, by the word of one this voter never agreed on. */
+	first.says = FZN_TASK_SAYS_WORKING;
+	first.stated_ms = 4u;
+	CHECK(!fzn_task_may_vote(&t, NULL, &first, 1u, &other, now), "a vote was given while a program may be at the task as it was stated before");
+	CHECK(fzn_task_may_vote(&t, NULL, &first, 1u, &other, first.until_ms + t.alive_ms / 4u), "a vote is held for what was stated before for good");
 }
 
 /* ---- an estate ----------------------------------------------------------------- */
@@ -244,6 +257,10 @@ static struct host {
 	int offers;
 	int frozen; /* it does its work and says nothing any longer */
 	int at, does_fail;
+	uint64_t asks_ms; /* it says that it is alive so often; 0, at every step */
+	uint64_t dies_ms; /* and takes so long to stop */
+	uint64_t asked, heard_ok, stops;
+	uint64_t back;    /* on again since then, nobody's records heard yet; 0 where they were */
 	fzn_node_task_turn_t turn;
 	uint64_t began, takes, kept_on;
 	unsigned done;
@@ -359,6 +376,23 @@ static void keep_on(void *ctx, const uint8_t key[32], uint64_t for_ms)
 	hosts[key[0] - 1u].kept_on++;
 }
 
+static uint64_t unheard_ms(void *ctx)
+{
+	const struct host *const h = ctx;
+
+	return h->back && n_hosts > 1 ? true_ms - h->back + 1u : 0u;
+}
+
+/* ON AGAIN, its daemon begun anew, with what it held as it went off. */
+static void on_again(int i)
+{
+	current = i;
+	fzn_node_tasks_free(&hosts[i].tasks);
+	hosts[i].on = 1;
+	hosts[i].at = 0;
+	hosts[i].back = true_ms;
+}
+
 static void on_undone(void *ctx, const fzn_task_t *t, const char *why)
 {
 	(void)ctx;
@@ -419,6 +453,7 @@ static void carried(void)
 				continue;
 			current = b;
 			hosts[b].heard[a] = now_ms();
+			hosts[b].back = 0;
 			for (i = 0; i < n_sent; i++) {
 				uint8_t subject[FZN_PUBKEY_LEN];
 				uint32_t month;
@@ -467,6 +502,7 @@ static void estate(int n)
 		h->tasks.host_at = host_at;
 		h->tasks.keep_on = keep_on;
 		h->tasks.undone = on_undone;
+		h->tasks.unheard_ms = unheard_ms;
 		h->tasks.said = on_said;
 		h->tasks.ctx = h;
 		h->on = 1;
@@ -526,21 +562,45 @@ static void steps(uint64_t ms, uint64_t step)
 			fzn_node_tasks_pass(&h->tasks);
 			if (h->frozen)
 				continue;
-			if (h->at) {
+			if (h->at && h->stops) {
+				if (true_ms >= h->stops) {
+					(void)fzn_node_tasks_ended(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.stated_ms, h->turn.run,
+					                           h->turn.turn, FZN_TASK_SAYS_FAILED, 0, "stopped", 7u);
+					h->at = 0;
+				}
+			} else if (h->at) {
 				if (true_ms - h->began >= work_ms) {
-					h->done += fzn_node_tasks_ended(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.run, h->turn.turn,
-					                                h->does_fail ? (fzn_task_says_t)h->does_fail : FZN_TASK_SAYS_DONE, 0, "that was it", 11u)
+					h->done += fzn_node_tasks_ended(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.stated_ms, h->turn.run,
+					                                h->turn.turn, h->does_fail ? (fzn_task_says_t)h->does_fail : FZN_TASK_SAYS_DONE, 0,
+					                                "that was it", 11u)
 					                   == FZN_NODE_TASKS_OK && !h->does_fail;
 					h->at = 0;
-				} else if (fzn_node_tasks_alive(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.run, h->turn.turn)
-				           == FZN_NODE_TASKS_OVER) {
+				} else if (true_ms - h->asked >= h->asks_ms) {
+					const fzn_node_tasks_err_t err = fzn_node_tasks_alive(&h->tasks, h->turn.name, strlen(h->turn.name),
+					                                                      h->turn.stated_ms, h->turn.run, h->turn.turn);
+
+					h->asked = true_ms;
+					if (err == FZN_NODE_TASKS_OK)
+						h->heard_ok = true_ms;
+					if (err == FZN_NODE_TASKS_OVER)
+						h->stops = true_ms + h->dies_ms;
+				}
+				/* AS node/tasks.h HAS IT STOP of itself. */
+				if (h->at && !h->stops
+				    && (true_ms - h->heard_ok >= h->turn.alive_ms - h->turn.alive_ms / 8u
+				        || (strstr(h->turn.text, "twice=harmful") && true_ms - h->began + 15000u >= h->turn.left_ms)))
+					h->stops = true_ms + h->dies_ms;
+				if (h->stops && !h->dies_ms) {
+					(void)fzn_node_tasks_ended(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.stated_ms, h->turn.run,
+					                           h->turn.turn, FZN_TASK_SAYS_FAILED, 0, "stopped", 7u);
 					h->at = 0;
 				}
 			}
 			if (h->offers && !h->at
 			    && fzn_node_tasks_take(&h->tasks, "backup", 6u, 1u, &turn, &found) == FZN_NODE_TASKS_OK && found) {
 				h->turn = turn;
-				h->began = true_ms;
+				h->began = h->asked = h->heard_ok = true_ms;
+				h->stops = 0;
 				h->at = 1;
 				h->takes++;
 			}
@@ -654,6 +714,8 @@ static void test_the_next_where_one_fails(void)
 	/* THE FIRST BACK, late: it is told that its turn is over and does not begin again. */
 	hosts[1].on = 1;
 	hosts[1].at = 1;
+	hosts[1].stops = 0;
+	hosts[1].asked = hosts[1].heard_ok = true_ms;
 	steps(5000u, 1000u);
 	CHECK(!hosts[1].at && at_it() == 1, "one that comes back goes on with what another has now");
 	steps(3600000u, 1000u);
@@ -868,6 +930,239 @@ static void test_again_each_day(void)
 	CHECK(done_all() == 3u && !state_at(2), "a task dropped is still done, or still there");
 }
 
+/* WHAT A TURN IS OF: the words the task had as it was given. */
+static void test_other_words_at_work(void)
+{
+	fzn_node_task_turn_t old;
+
+	estate(3);
+	facts(3);
+	work_ms = 1800000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(20000u, 1000u);
+	CHECK(hosts[1].at, "nobody is at it");
+	old = hosts[1].turn;
+	/* STATED ANEW, and the same host has the first turn of its first run again. */
+	hosts[1].frozen = 1;
+	as(1);
+	CHECK(fzn_node_tasks_take(&hosts[1].tasks, "backup", 6u, 2u, &hosts[1].turn, &hosts[1].at) == FZN_NODE_TASKS_OK, "an offer of two at once was not taken");
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless with=/new")), "a task in other words was not taken");
+	steps(20000u, 1000u);
+	CHECK(state_at(1) == FZN_TASK_WORKING && seen.by[0] == 2u && seen.stands.run == old.run && seen.stands.turn == old.turn, "the fixture: the same host has it again");
+	as(1);
+	CHECK(fzn_node_tasks_alive(&hosts[1].tasks, "nightly", 7u, old.stated_ms, old.run, old.turn) == FZN_NODE_TASKS_OVER,
+	      "a program at what the task said before is told to go on");
+	CHECK(fzn_node_tasks_ended(&hosts[1].tasks, "nightly", 7u, old.stated_ms, old.run, old.turn, FZN_TASK_SAYS_DONE, 0, "old", 3u) == FZN_NODE_TASKS_OVER
+	              && state_at(1) == FZN_TASK_WORKING,
+	      "the end of what the task said before is taken for the end of what it says now");
+}
+
+/* A PROGRAM THAT IS SLOW TO HEAR, where two at once would harm: nobody begins beside it, whether
+ * its turn grew too long, its daemon lost it, or the task was stated anew. */
+static unsigned overlaps(uint64_t ms)
+{
+	const uint64_t end = true_ms + ms;
+	unsigned n = 0;
+
+	while (true_ms < end) {
+		steps(1000u, 1000u);
+		n += at_it() > 1;
+	}
+	return n;
+}
+
+static void test_no_second_beside_one_unheard(void)
+{
+	static const char *const POWER[3] = { "power=mains", "power=mains", "power=mains" };
+	char voters[128];
+	int i;
+
+	/* TOO LONG AT IT: its own margin has it gone before its turn is over. */
+	estate(3);
+	facts(3);
+	work_ms = 86400000u;
+	for (i = 0; i < 3; i++) {
+		hosts[i].asks_ms = 30000u;
+		hosts[i].dies_ms = 10000u;
+	}
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", "do=backup needs=nothing best=most:disk until=never next=10s alive=3m longest=10m wake=no twice=harmful"), "a whole task was not taken");
+	CHECK(!overlaps(1500000u), "a second host began beside one whose turn grew too long");
+	CHECK(hosts[1].takes && hosts[2].takes, "the next one did not get it after one that took too long");
+
+	/* STATED ANEW beside it by a host that would name others to agree. */
+	estate(5);
+	facts(5);
+	for (i = 0; i < 3; i++) {
+		as(i);
+		CHECK(fzn_node_tasks_fact(&hosts[i].tasks, "power", 5u, POWER[i], strlen(POWER[i]), 0, NULL, 0) == FZN_NODE_TASKS_OK, "a fact was not kept");
+	}
+	work_ms = 86400000u;
+	for (i = 0; i < 5; i++) {
+		hosts[i].asks_ms = 30000u;
+		hosts[i].dies_ms = 10000u;
+	}
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmful")), "a whole task was not taken");
+	steps(35000u, 1000u);
+	CHECK(hosts[1].at, "nobody is at it");
+	for (i = 0; i < 5; i++) {
+		as(i);
+		CHECK(fzn_node_tasks_fact(&hosts[i].tasks, "power", 5u, i < 3 ? "power=battery" : "power=mains", i < 3 ? 13u : 11u, 0, NULL, 0) == FZN_NODE_TASKS_OK, "a fact was not kept");
+		CHECK(fzn_node_tasks_fact(&hosts[i].tasks, "store", 5u, i == 2 ? "disk=9000" : "disk=1", i == 2 ? 9u : 6u, 0, NULL, 0) == FZN_NODE_TASKS_OK, "a fact was not kept");
+	}
+	steps(5000u, 1000u);
+	CHECK(state_on(4, "nightly", SAYS("wake=no twice=harmful with=/new")), "a task in other words was not taken");
+	CHECK(!overlaps(600000u), "stated anew, a second host began while the first was at the old one");
+	CHECK(hosts[2].at, "stated anew, nobody has begun it");
+
+	/* THE SAME ARE ASKED, though others would be chosen now: they know what is under way. */
+	estate(7);
+	for (i = 0; i < 7; i++) {
+		as(i);
+		CHECK(fzn_node_tasks_fact(&hosts[i].tasks, "power", 5u, i < 5 ? "power=mains" : "power=battery", i < 5 ? 11u : 13u, 0, NULL, 0) == FZN_NODE_TASKS_OK, "a fact was not kept");
+	}
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmful")), "a whole task was not taken");
+	CHECK(state_at(0) && strstr(seen.task->text, " voters="), "the voters do not stand in the statement");
+	(void)snprintf(voters, sizeof(voters), "%s", strstr(seen.task->text, " voters="));
+	for (i = 0; i < 3; i++) {
+		as(i);
+		CHECK(fzn_node_tasks_fact(&hosts[i].tasks, "power", 5u, "power=battery", 13u, 0, NULL, 0) == FZN_NODE_TASKS_OK, "a fact was not kept");
+	}
+	steps(5000u, 1000u);
+	CHECK(state_on(6, "nightly", SAYS("wake=no twice=harmful with=/new")), "a task in other words was not taken");
+	CHECK(state_at(6) && strstr(seen.task->text, voters), "stated anew, others are to agree than those who know what is under way");
+}
+
+/* HOSTS THAT WERE OFF while it was done, on again with what they held then. */
+static void test_back_with_old_records(void)
+{
+	estate(3);
+	facts(3);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless from=1798700100000")), "a whole task was not taken");
+	steps(20000u, 1000u);
+	hosts[1].on = 0;
+	steps(600000u, 1000u);
+	CHECK(done_all() == 1u && !hosts[1].takes, "the fixture: done by another while the best is off");
+	on_again(1);
+	side[1] = 1;
+	steps(40000u, 1000u);
+	CHECK(!hosts[1].takes, "one back from being off began what was done meanwhile, before it had heard anybody");
+	side[1] = 0;
+	steps(120000u, 1000u);
+	CHECK(done_all() == 1u, "it was done twice");
+	/* AND WHERE NOBODY IS TO BE HEARD, it begins all the same after a while. */
+	estate(3);
+	facts(3);
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless from=1798700100000")), "a whole task was not taken");
+	steps(20000u, 1000u);
+	hosts[0].on = hosts[1].on = hosts[2].on = 0;
+	steps(600000u, 1000u);
+	on_again(1);
+	steps(70000u, 1000u);
+	CHECK(hosts[1].takes == 1u, "one that is alone, and hears nobody, waits for good");
+}
+
+/* OFF IN THE MIDDLE OF IT and back: its program died with it, and the others wait no longer for
+ * that one's end than they would have for the host. */
+static void test_back_from_a_crash(void)
+{
+	estate(3);
+	facts(3);
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmful")), "a whole task was not taken");
+	steps(30000u, 1000u);
+	CHECK(hosts[1].at, "nobody is at it");
+	hosts[1].on = hosts[1].at = 0;
+	hosts[0].offers = hosts[2].offers = 0;
+	steps(250000u, 1000u);
+	on_again(1);
+	hosts[0].offers = hosts[2].offers = 1;
+	steps(130000u, 1000u);
+	CHECK(at_it() == 1, "one back from a crash has the others wait anew for a program that is gone");
+}
+
+/* VOTERS AWAY for longer than a turn may be: whoever would do it has done nothing yet, and does
+ * it as they come back. */
+static void test_voters_away_for_long(void)
+{
+	int i;
+
+	estate(5);
+	facts(5);
+	hosts[0].offers = hosts[2].offers = hosts[3].offers = hosts[4].offers = 0;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", "do=backup needs=nothing best=most:disk until=never next=10s alive=3m longest=10m wake=no twice=harmful from=1798700100000"), "a whole task was not taken");
+	steps(20000u, 1000u);
+	for (i = 0; i < 5; i++)
+		if (i != 1)
+			hosts[i].on = 0;
+	steps(3000000u, 2000u);
+	CHECK(!hosts[1].takes && state_at(1) == FZN_TASK_CLAIMED, "one that waits for the voters has given up");
+	for (i = 0; i < 5; i++)
+		if (i != 1)
+			on_again(i);
+	steps(60000u, 1000u);
+	CHECK(hosts[1].takes == 1u, "the voters are back, and it is not begun");
+}
+
+/* THE SAME WORDS BY TWO who have not heard each other: one task, done once. */
+static void test_stated_by_two(void)
+{
+	int i;
+
+	estate(4);
+	facts(4);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	side[2] = side[3] = 1;
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(3000u, 1000u);
+	hosts[2].offers = hosts[3].offers = 0;
+	CHECK(state_on(3, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	hosts[2].offers = hosts[3].offers = 1;
+	steps(200000u, 1000u);
+	CHECK(hosts[1].done == 1u && hosts[2].done == 1u, "the fixture: each side does its own");
+	side[2] = side[3] = 0;
+	steps(600000u, 1000u);
+	CHECK(done_all() == 2u, "joined, it is done once more though both sides had done it");
+	for (i = 0; i < 4; i++)
+		CHECK(state_at(i) == FZN_TASK_DONE, "stated by two, it is not one task done");
+	/* DONE BY THE SIDE THAT STATED IT LATER, before the other has begun: its word counts. */
+	estate(4);
+	facts(4);
+	work_ms = 5000u;
+	hosts[0].offers = hosts[1].offers = 0;
+	steps(100000u, 1000u);
+	side[2] = side[3] = 1;
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(2000u, 1000u);
+	CHECK(state_on(3, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(30000u, 1000u);
+	CHECK(done_all() == 1u, "the fixture: one side has done it, and the other cannot");
+	side[2] = side[3] = 0;
+	hosts[0].offers = hosts[1].offers = 1;
+	steps(300000u, 1000u);
+	CHECK(done_all() == 1u, "what the later of two that stated it had done is done again");
+	/* AND STATED AGAIN, or in other words, it is another. */
+	as(2);
+	CHECK(fzn_node_tasks_again(&hosts[2].tasks, "nightly", 7u, NULL, 0) == FZN_NODE_TASKS_OK, "a task could not be stated again");
+	steps(300000u, 1000u);
+	CHECK(done_all() == 2u, "a task two had stated is not done again when stated again");
+	steps(4200000u, 5000u);
+	CHECK(done_all() == 2u && state_at(0) == FZN_TASK_DONE, "the statements before took over again");
+	as(1);
+	CHECK(fzn_node_tasks_drop(&hosts[1].tasks, "nightly", 7u) == FZN_NODE_TASKS_OK, "a task could not be dropped");
+	steps(10000u, 1000u);
+	for (i = 0; i < 4; i++)
+		CHECK(!state_at(i), "dropped, what another host had stated is there yet");
+}
+
 /* CUT IN TWO, and joined again, over and over, hosts dying and coming back: never two at it
  * where that would harm, and it is done all the same. */
 static uint32_t dice_state;
@@ -888,11 +1183,16 @@ static void test_never_two(uint32_t seed, int harmful, unsigned *twice, unsigned
 	facts(n_hosts);
 	for (i = 0; i < n_hosts; i++)
 		hosts[i].clock = (int64_t)dice(20000u) - 10000;
+	/* PROGRAMS THAT ARE TOLD LATE and take their time to stop. */
+	for (i = 0; i < n_hosts; i++) {
+		hosts[i].asks_ms = 5000u + dice(25000u);
+		hosts[i].dies_ms = dice(10000u);
+	}
 	work_ms = 900000u;
 	steps(20000u, 2000u);
 	CHECK(state_on(0, "nightly", harmful ? SAYS("wake=no twice=harmful") : SAYS("wake=no twice=harmless")), "a whole task was not taken");
 	for (k = 0; k < 40; k++) {
-		const uint32_t what = dice(5u);
+		const uint32_t what = dice(6u);
 
 		if (what < 2u)
 			for (i = 0; i < n_hosts; i++)
@@ -900,9 +1200,20 @@ static void test_never_two(uint32_t seed, int harmful, unsigned *twice, unsigned
 		else if (what == 2u)
 			for (i = 0; i < n_hosts; i++)
 				side[i] = 0;
-		else if ((i = (int)dice((uint32_t)n_hosts)) >= 0) {
-			hosts[i].on = !hosts[i].on;
-			hosts[i].at = 0;
+		else if (what == 5u) {
+			/* STATED AGAIN in the middle of it, or in other words. */
+			i = (int)dice((uint32_t)n_hosts);
+			as(i);
+			if (hosts[i].on && dice(2u))
+				(void)fzn_node_tasks_again(&hosts[i].tasks, "nightly", 7u, NULL, 0);
+			else if (hosts[i].on)
+				(void)state_on(i, "nightly", harmful ? dice(2u) ? SAYS("wake=no twice=harmful with=x") : SAYS("wake=no twice=harmful")
+				                                     : SAYS("wake=no twice=harmless with=x"));
+		} else if ((i = (int)dice((uint32_t)n_hosts)) >= 0) {
+			if (hosts[i].on)
+				hosts[i].on = hosts[i].at = 0;
+			else
+				on_again(i);
 		}
 		for (i = 0; i < 40; i++) {
 			steps(5000u, 5000u);
@@ -911,7 +1222,8 @@ static void test_never_two(uint32_t seed, int harmful, unsigned *twice, unsigned
 	}
 	for (i = 0; i < n_hosts; i++) {
 		side[i] = 0;
-		hosts[i].on = 1;
+		if (!hosts[i].on)
+			on_again(i);
 	}
 	for (i = 0; i < 1500 && state_at(0) != FZN_TASK_DONE; i++) {
 		steps(5000u, 5000u);
@@ -937,6 +1249,12 @@ int main(int argc, char **argv)
 	test_who_is_off();
 	test_nobody_agrees();
 	test_again_each_day();
+	test_other_words_at_work();
+	test_no_second_beside_one_unheard();
+	test_back_with_old_records();
+	test_back_from_a_crash();
+	test_voters_away_for_long();
+	test_stated_by_two();
 	for (seed = from; seed <= to; seed++) {
 		const unsigned had = twice;
 

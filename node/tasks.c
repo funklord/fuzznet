@@ -19,12 +19,35 @@ struct offer {
 	uint64_t until_ms;
 };
 
-/* A TURN THIS HOST HAS, and the program at it. */
+/* A TURN THIS HOST HAS, or had last, and the program at it. */
 struct turn {
 	uint8_t id[FZN_TASK_ID_LEN];
-	uint64_t stated_ms, run, turn;
+	uint64_t stated_ms, run, turn, alive_ms;
 	uint64_t beat_ms; /* when the program last spoke, or when the turn was taken */
-	int given;
+	int given;        /* to a program, which has not said that it is over */
+	int unsure;       /* found in the records as this daemon began: a program may have it */
+	uint64_t unsure_ms; /* and for no longer than until then */
+	uint64_t before_ms; /* a program may be at an earlier turn until then */
+};
+
+/* WHAT ONE HOST STATED, as its parts are read. */
+struct statement {
+	fzn_task_t *task;
+	uint8_t host[FZN_TASK_ID_LEN];
+	uint64_t over_ms; /* the statement it was put in place of, by its time; 0 for none */
+};
+
+/* THE SAME WORDS STATED BY TWO, neither having heard the other: one task, and what is said of
+ * the later is of the earlier. */
+struct same {
+	uint8_t id[FZN_TASK_ID_LEN];
+	uint64_t stated_ms, is_ms;
+};
+
+/* A STATEMENT OF THIS HOST'S that another stands in place of since `since_ms`. */
+struct old {
+	uint8_t id[FZN_TASK_ID_LEN];
+	uint64_t since_ms;
 };
 
 struct woken {
@@ -50,6 +73,14 @@ struct fzn_node_tasks_state {
 	/* WHAT THE RECORDS SAY, read anew when something moved. */
 	fzn_task_t **tasks;
 	size_t n_tasks, cap_tasks;
+	struct statement *statements;
+	size_t n_statements, cap_statements;
+	struct same *same;
+	size_t n_same, cap_same;
+	struct old *old;
+	size_t n_old, cap_old;
+	uint8_t (*ids)[FZN_TASK_ID_LEN]; /* of every task a part is held of, read or not */
+	size_t n_ids, cap_ids;
 	fzn_task_word_t *words;
 	fzn_task_vote_t *votes;
 	size_t n_words, cap_words, n_votes, cap_votes;
@@ -65,12 +96,13 @@ struct fzn_node_tasks_state {
 	struct came *came; /* by the place of `hosts` */
 	size_t n_came, cap_came;
 	/* READING: a statement's parts as they come, in order. */
-	uint8_t part_id[FZN_TASK_ID_LEN];
+	uint8_t part_id[FZN_TASK_ID_LEN], part_host[FZN_TASK_ID_LEN];
 	unsigned part_next, part_of;
-	uint64_t part_stated;
+	uint64_t part_stated, part_over;
 	char part_digest[HEX_ID + 1u], part_text[FZN_TASK_TEXT_MAX + FZN_TASK_NAME_MAX + 16u];
 	size_t part_len;
 	int part_bad, failed;
+	int waits; /* that it waits to hear another was said */
 };
 
 #if defined(__GNUC__)
@@ -275,7 +307,8 @@ static void part_ended(fzn_node_tasks_t *n)
 	if (!fzn_task_name_ok(s->part_text, name_len) || !digest(n, s->part_text, name_len, is)
 	    || memcmp(is, s->part_id, sizeof(is)) != 0)
 		goto out;
-	if (!grown((void **)&s->tasks, &s->cap_tasks, s->n_tasks, sizeof(*s->tasks)) || !(t = calloc(1, sizeof(*t)))) {
+	if (!grown((void **)&s->statements, &s->cap_statements, s->n_statements, sizeof(*s->statements))
+	    || !(t = calloc(1, sizeof(*t)))) {
 		s->failed = 1;
 		goto out;
 	}
@@ -290,7 +323,9 @@ static void part_ended(fzn_node_tasks_t *n)
 	t->name[name_len] = '\0';
 	memcpy(t->id, is, sizeof(is));
 	t->at_ms = s->part_stated;
-	s->tasks[s->n_tasks++] = t;
+	s->statements[s->n_statements].task = t;
+	s->statements[s->n_statements].over_ms = s->part_over;
+	memcpy(s->statements[s->n_statements++].host, s->part_host, FZN_TASK_ID_LEN);
 out:
 	s->part_next = 0;
 	s->part_bad = 0;
@@ -302,15 +337,24 @@ static void part_read(void *ctx, const fzn_node_list_member_t *m)
 	fzn_node_tasks_t *const n = ctx;
 	struct fzn_node_tasks_state *const s = n->state;
 	const char *p = (const char *)m->value, *const end = p + m->value_len, *w;
-	uint8_t id[FZN_TASK_ID_LEN];
-	uint64_t at, of, stated;
+	uint8_t id[FZN_TASK_ID_LEN], host[FZN_TASK_ID_LEN];
+	uint64_t at, of, stated, over;
 	size_t len;
 
-	if (!m->in || !id_of(m->member, m->member_len, id))
+	if (!m->in || m->member_len != 2u * HEX_ID + 4u || !id_of(m->member, HEX_ID, id) || m->member[HEX_ID] != '.'
+	    || !id_of(m->member + HEX_ID + 1u, HEX_ID, host))
 		return;
-	if (s->part_next && memcmp(id, s->part_id, sizeof(id)) != 0)
+	if (!s->n_ids || memcmp(s->ids[s->n_ids - 1u], id, sizeof(id)) != 0) {
+		if (!grown((void **)&s->ids, &s->cap_ids, s->n_ids, sizeof(*s->ids))) {
+			s->failed = 1;
+			return;
+		}
+		memcpy(s->ids[s->n_ids++], id, sizeof(id));
+	}
+	if (s->part_next && (memcmp(id, s->part_id, sizeof(id)) != 0 || memcmp(host, s->part_host, sizeof(host)) != 0))
 		part_ended(n);
-	if (!next_number(&p, end, &at) || !next_number(&p, end, &of) || !next_number(&p, end, &stated))
+	if (!next_number(&p, end, &at) || !next_number(&p, end, &of) || !next_number(&p, end, &stated)
+	    || !next_number(&p, end, &over))
 		return;
 	w = next_word(&p, end, &len);
 	/* ONE LEFT OF A LONGER STATEMENT BEFORE has another time or digest, and its number is
@@ -319,8 +363,10 @@ static void part_read(void *ctx, const fzn_node_list_member_t *m)
 		return;
 	if (!s->part_next) {
 		memcpy(s->part_id, id, sizeof(id));
+		memcpy(s->part_host, host, sizeof(host));
 		s->part_of = (unsigned)of;
 		s->part_stated = stated;
+		s->part_over = over;
 		memcpy(s->part_digest, w, HEX_ID);
 		s->part_digest[HEX_ID] = '\0';
 		s->part_bad = at != 0;
@@ -339,6 +385,93 @@ static void part_read(void *ctx, const fzn_node_list_member_t *m)
 	}
 	memcpy(s->part_text + s->part_len, p, (size_t)(end - p));
 	s->part_len += (size_t)(end - p);
+}
+
+/* AS A PERSON SAID IT, without what the host that took it put there. */
+static size_t said_len(const char *text)
+{
+	const char *const put = strstr(text, " voters=");
+
+	return put ? (size_t)(put - text) : strlen(text);
+}
+
+static int same_words(const fzn_task_t *a, const fzn_task_t *b)
+{
+	const size_t len = said_len(a->text);
+
+	return len == said_len(b->text) && !memcmp(a->text, b->text, len);
+}
+
+/* WHICH STATEMENT STANDS of those `n` hosts made of one task: the latest. Where others in the
+ * same words were put in place of the same one, by hosts that had not heard of each other, all
+ * those are one and the earliest stands, what is said of any being of it. */
+static void one_stands(fzn_node_tasks_t *n, struct statement *of, size_t k)
+{
+	struct fzn_node_tasks_state *const s = n->state;
+	size_t i, last = 0, first;
+
+	for (i = 1; i < k; i++)
+		if (of[i].task->at_ms > of[last].task->at_ms)
+			last = i;
+	first = last;
+	for (i = 0; i < k; i++)
+		if (of[i].over_ms == of[last].over_ms && same_words(of[i].task, of[last].task)
+		    && of[i].task->at_ms < of[first].task->at_ms)
+			first = i;
+	for (i = 0; i < k; i++) {
+		if (i == first)
+			continue;
+		if (of[i].over_ms == of[first].over_ms && same_words(of[i].task, of[first].task)) {
+			if (!grown((void **)&s->same, &s->cap_same, s->n_same, sizeof(*s->same))) {
+				s->failed = 1;
+				continue;
+			}
+			memcpy(s->same[s->n_same].id, of[i].task->id, FZN_TASK_ID_LEN);
+			s->same[s->n_same].stated_ms = of[i].task->at_ms;
+			s->same[s->n_same++].is_ms = of[first].task->at_ms;
+		} else if (!memcmp(of[i].host, n->self, FZN_TASK_ID_LEN)) {
+			if (!grown((void **)&s->old, &s->cap_old, s->n_old, sizeof(*s->old))) {
+				s->failed = 1;
+				continue;
+			}
+			memcpy(s->old[s->n_old].id, of[i].task->id, FZN_TASK_ID_LEN);
+			s->old[s->n_old++].since_ms = of[first].task->at_ms;
+		}
+	}
+	if (!grown((void **)&s->tasks, &s->cap_tasks, s->n_tasks, sizeof(*s->tasks))) {
+		s->failed = 1;
+		return;
+	}
+	s->tasks[s->n_tasks++] = of[first].task;
+	of[first].task = NULL;
+}
+
+/* THE STATEMENTS READ, which are in the order of their members and so each task's together. */
+static void all_stand(fzn_node_tasks_t *n)
+{
+	struct fzn_node_tasks_state *const s = n->state;
+	size_t i, k;
+
+	for (i = 0; i < s->n_statements; i += k) {
+		for (k = 1; i + k < s->n_statements
+		            && !memcmp(s->statements[i + k].task->id, s->statements[i].task->id, FZN_TASK_ID_LEN);)
+			k++;
+		one_stands(n, s->statements + i, k);
+	}
+	for (i = 0; i < s->n_statements; i++)
+		free(s->statements[i].task);
+	s->n_statements = 0;
+}
+
+/* THE STATEMENT that one of `stated_ms` is taken for. */
+static uint64_t stands_for(const struct fzn_node_tasks_state *s, const uint8_t id[FZN_TASK_ID_LEN], uint64_t stated_ms)
+{
+	size_t i;
+
+	for (i = 0; i < s->n_same; i++)
+		if (s->same[i].stated_ms == stated_ms && !memcmp(s->same[i].id, id, FZN_TASK_ID_LEN))
+			return s->same[i].is_ms;
+	return stated_ms;
 }
 
 /* `ID.HOST`, written by that host itself. */
@@ -361,8 +494,9 @@ static void word_read(void *ctx, const fzn_node_list_member_t *m)
 	says = next_word(&p, end, &len);
 	if (len != 1u || !strchr("cwdflxo", *says) || !next_number(&p, end, &w.stated_ms) || !next_number(&p, end, &w.run)
 	    || !next_number(&p, end, &w.turn) || !next_number(&p, end, &w.began_ms) || !next_number(&p, end, &w.said_ms)
-	    || !next_number(&p, end, &w.again_ms) || !w.run || !w.turn)
+	    || !next_number(&p, end, &w.again_ms) || !next_number(&p, end, &w.until_ms) || !w.run || !w.turn)
 		return;
+	w.stated_ms = stands_for(s, w.task, w.stated_ms);
 	w.says = (fzn_task_says_t)*says;
 	len = (size_t)(end - p) < sizeof(w.text) - 1u ? (size_t)(end - p) : sizeof(w.text) - 1u;
 	memcpy(w.text, p, len);
@@ -384,8 +518,9 @@ static void vote_read(void *ctx, const fzn_node_list_member_t *m)
 		return;
 	w = next_word(&p, end, &len);
 	if (len != HEX_ID || !id_of(w, len, v.claimer) || !next_number(&p, end, &v.stated_ms) || !next_number(&p, end, &v.run)
-	    || !next_number(&p, end, &v.turn) || !next_number(&p, end, &v.beat_ms) || !next_number(&p, end, &v.said_ms))
+	    || !next_number(&p, end, &v.turn) || !next_number(&p, end, &v.beat_ms) || !next_number(&p, end, &v.held_ms))
 		return;
+	v.stated_ms = stands_for(s, v.task, v.stated_ms);
 	if (grown((void **)&s->votes, &s->cap_votes, s->n_votes, sizeof(v)))
 		s->votes[s->n_votes++] = v;
 	else
@@ -435,7 +570,10 @@ static void let_go(struct fzn_node_tasks_state *s)
 		free(s->tasks[i]);
 	for (i = 0; i < s->n_facts; i++)
 		free(s->facts[i].text);
+	for (i = 0; i < s->n_statements; i++)
+		free(s->statements[i].task);
 	s->n_tasks = s->n_words = s->n_votes = s->n_facts = s->n_hosts = 0;
+	s->n_statements = s->n_same = s->n_old = s->n_ids = 0;
 }
 
 void fzn_node_tasks_free(fzn_node_tasks_t *n)
@@ -449,6 +587,10 @@ void fzn_node_tasks_free(fzn_node_tasks_t *n)
 	free(s->turns);
 	free(s->woken);
 	free(s->tasks);
+	free(s->statements);
+	free(s->same);
+	free(s->old);
+	free(s->ids);
 	free(s->words);
 	free(s->votes);
 	free(s->facts);
@@ -595,6 +737,7 @@ static int records_read(fzn_node_tasks_t *n)
 	                                part_read, n))
 		return 0;
 	part_ended(n);
+	all_stand(n);
 	if (!fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_TASK_WORD_LIST,
 	                                sizeof(FZN_NODE_TASK_WORD_LIST) - 1u, word_read, n)
 	    || !fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_TASK_VOTE_LIST,
@@ -716,22 +859,23 @@ static void count_busy(struct fzn_node_tasks_state *s, const fzn_task_t *t, uint
 
 /* ---- written ---------------------------------------------------------------- */
 
-static int word_written(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t *w)
+static int word_written(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const char *name, const fzn_task_word_t *w)
 {
 	char member[2u * HEX_ID + 2u], value[FZN_SETTING_VALUE_MAX + 1u];
 	int k;
 
-	hex_of(t->id, FZN_TASK_ID_LEN, member);
+	hex_of(id, FZN_TASK_ID_LEN, member);
 	member[HEX_ID] = '.';
 	hex_of(n->self, FZN_TASK_ID_LEN, member + HEX_ID + 1u);
-	k = snprintf(value, sizeof(value), "%c %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %s",
-	             (char)w->says, w->stated_ms, w->run, w->turn, w->began_ms, w->said_ms, w->again_ms, w->text);
+	k = snprintf(value, sizeof(value),
+	             "%c %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %s", (char)w->says,
+	             w->stated_ms, w->run, w->turn, w->began_ms, w->said_ms, w->again_ms, w->until_ms, w->text);
 	if (k < 0 || (size_t)k >= sizeof(value) || !change(n, FZN_NODE_TASK_WORD_LIST, member, value)) {
 		say(n, FZN_ENTRY_WARNING, "%s: what this host says of it (%c, run %" PRIu64 " turn %" PRIu64 ") was not kept",
-		            t->name, (char)w->says, w->run, w->turn);
+		            name, (char)w->says, w->run, w->turn);
 		return 0;
 	}
-	told(n, t->name);
+	told(n, name);
 	return 1;
 }
 
@@ -748,15 +892,23 @@ static void line_of(const char *text, size_t len, char *out, size_t cap)
 	out[at] = '\0';
 }
 
-static fzn_task_word_t *my_word(fzn_node_tasks_t *n, const fzn_task_t *t)
+/* WHAT THIS HOST SAID LAST of the task `id`, of this statement or an older one. */
+static fzn_task_word_t *last_word(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN])
 {
 	size_t k, i;
-	fzn_task_word_t *const w = words_of(n->state, t->id, &k);
+	fzn_task_word_t *const w = words_of(n->state, id, &k);
 
 	for (i = 0; i < k; i++)
-		if (!memcmp(w[i].host, n->self, FZN_TASK_ID_LEN) && w[i].stated_ms == t->at_ms)
+		if (!memcmp(w[i].host, n->self, FZN_TASK_ID_LEN))
 			return &w[i];
 	return NULL;
+}
+
+static fzn_task_word_t *my_word(fzn_node_tasks_t *n, const fzn_task_t *t)
+{
+	fzn_task_word_t *const w = last_word(n, t->id);
+
+	return w && w->stated_ms == t->at_ms ? w : NULL;
 }
 
 static struct turn *my_turn(struct fzn_node_tasks_state *s, const uint8_t id[FZN_TASK_ID_LEN])
@@ -769,12 +921,27 @@ static struct turn *my_turn(struct fzn_node_tasks_state *s, const uint8_t id[FZN
 	return NULL;
 }
 
+/* UNTIL WHEN THE PROGRAM of a turn may be at it, by when it was last told that it may: it stops of
+ * itself where it hears nothing for `alive`. 0 where none has it. */
+static uint64_t program_until(const struct turn *r)
+{
+	return !r ? 0u : r->given ? r->beat_ms + r->alive_ms : r->unsure ? r->unsure_ms : 0u;
+}
+
+/* THE SAME FOR A WORD said at `now`: a program is told that it may go on for a quarter of `alive`
+ * more before the next is written. */
+static uint64_t word_until(const fzn_task_t *t, uint64_t now)
+{
+	return now + t->alive_ms + t->alive_ms / 4u;
+}
+
 /* THE TURN THIS HOST HAS by its word, and when the program at it last spoke: after a start of
- * the daemon, from then. */
-static struct turn *turn_of_word(fzn_node_tasks_t *n, const fzn_task_word_t *w, uint64_t now)
+ * the daemon, from then, and a program may have it that this daemon knows nothing of. */
+static struct turn *turn_of_word(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t *w, uint64_t now)
 {
 	struct fzn_node_tasks_state *const s = n->state;
-	struct turn *r = my_turn(s, w->task), *more;
+	struct turn *r = my_turn(s, t->id), *more;
+	const fzn_task_word_t *had;
 
 	if (!r) {
 		more = realloc(s->turns, (s->n_turns + 1u) * sizeof(*more));
@@ -783,24 +950,65 @@ static struct turn *turn_of_word(fzn_node_tasks_t *n, const fzn_task_word_t *w, 
 		s->turns = more;
 		r = &s->turns[s->n_turns++];
 		memset(r, 0, sizeof(*r));
-		memcpy(r->id, w->task, FZN_TASK_ID_LEN);
+		memcpy(r->id, t->id, FZN_TASK_ID_LEN);
+		had = last_word(n, t->id);
+		if (had && (had->stated_ms != w->stated_ms || had->run != w->run || had->turn != w->turn))
+			r->before_ms = had->until_ms;
 	}
 	if (r->stated_ms != w->stated_ms || r->run != w->run || r->turn != w->turn) {
+		if (program_until(r) > r->before_ms)
+			r->before_ms = program_until(r);
 		r->stated_ms = w->stated_ms;
 		r->run = w->run;
 		r->turn = w->turn;
+		r->alive_ms = t->alive_ms;
 		r->beat_ms = now;
 		r->given = 0;
+		r->unsure = w->says == FZN_TASK_SAYS_WORKING;
+		/* NOT FROM NOW ON: only this daemon tells it that it may go on. A host back from a crash
+		 * kept the others waiting for a program that had died with it. */
+		r->unsure_ms = w->until_ms;
 	}
 	return r;
 }
 
-/* THIS HOST'S TURN ENDED, by itself or by the program. */
-static int ended(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t *mine, fzn_task_says_t how,
+/* BEGUN HERE NOW: no program has it yet. */
+static void turn_begun(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t *w, uint64_t now)
+{
+	struct turn *const r = turn_of_word(n, t, w, now);
+
+	if (r) {
+		r->beat_ms = now;
+		r->given = r->unsure = 0;
+	}
+}
+
+/* UNTIL WHEN A PROGRAM OF THIS HOST'S may be at a turn of the task `id` that is over. */
+static uint64_t program_here_until(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN])
+{
+	const struct turn *const r = my_turn(n->state, id);
+	const fzn_task_word_t *const w = last_word(n, id);
+	uint64_t until = program_until(r);
+
+	if (r && r->before_ms > until)
+		until = r->before_ms;
+	/* NOTHING BUT THE RECORD, where the daemon was begun anew since. */
+	if (!r && w && w->until_ms > until)
+		until = w->until_ms;
+	return until;
+}
+
+/* THIS HOST'S TURN ENDED, by the program or, `told` 0, without its having said so: it may then be
+ * at it yet, for as long as it may be silent. */
+static int ended(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t *mine, fzn_task_says_t how, int told_so,
                  uint64_t again_ms, const char *text, size_t len)
 {
+	struct turn *const r = my_turn(n->state, t->id);
 	fzn_task_word_t w = *mine;
 
+	if (told_so && r)
+		r->given = r->unsure = 0;
+	w.until_ms = told_so || mine->says == FZN_TASK_SAYS_CLAIMED ? 0u : program_until(r);
 	w.says = how;
 	w.said_ms = now_of(n);
 	w.again_ms = again_ms;
@@ -812,7 +1020,7 @@ static int ended(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t
 	            : how == FZN_TASK_SAYS_FAILED ? "failed"
 	                                          : "given up to another",
 	            (w.said_ms - w.began_ms) / 1000u, w.text[0] ? w.text : "nothing said of it");
-	return word_written(n, t, &w);
+	return word_written(n, t->id, t->name, &w);
 }
 
 static struct offer *offer_of(struct fzn_node_tasks_state *s, const char *operation, uint64_t now)
@@ -896,7 +1104,7 @@ static void vote(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_word_t
 	hex_of(n->self, FZN_TASK_ID_LEN, member + HEX_ID + 1u);
 	hex_of(claim->host, FZN_TASK_ID_LEN, who);
 	(void)snprintf(value, sizeof(value), "%s %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64, who, claim->stated_ms,
-	               claim->run, claim->turn, claim->said_ms, now);
+	               claim->run, claim->turn, claim->said_ms, fzn_task_vote_until(t, now));
 	say(n, FZN_ENTRY_DEBUG, "%s, run %" PRIu64 " turn %" PRIu64 ": this host agrees that %s is at it", t->name,
 	            claim->run, claim->turn, who);
 	if (change(n, FZN_NODE_TASK_VOTE_LIST, member, value))
@@ -984,6 +1192,8 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 {
 	struct fzn_node_tasks_state *const s = n->state;
 	const uint64_t there = n->there_ms ? n->there_ms : FZN_NODE_TASKS_THERE_MS;
+	const uint64_t unheard = n->unheard_ms ? n->unheard_ms(n->ctx) : 0u;
+	uint64_t until;
 	size_t n_words, n_votes, n_order, i, tried = 0;
 	const fzn_task_word_t *const words = words_of(s, t->id, &n_words);
 	fzn_task_word_t *const mine = my_word(n, t);
@@ -993,24 +1203,25 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 
 	stands(s, t, words, n_words, now, &st);
 	if (mine && at_it(mine)) {
-		struct turn *const r = turn_of_word(n, mine, now);
+		struct turn *const r = turn_of_word(n, t, mine, now);
 
 		if (st.by != mine) {
-			(void)ended(n, t, mine, FZN_TASK_SAYS_OVER, 0, "another host has it", 19u);
+			(void)ended(n, t, mine, FZN_TASK_SAYS_OVER, 0, 0, "another host has it", 19u);
 			return;
 		}
 		/* AWAY LONGER THAN A HOST MAY BE SILENT, off or asleep: the turn is over, though who has
 		 * it now is not heard yet. No failure of this host's: where nobody has, it may be again. */
-		if (now >= fzn_task_good_until(t, mine) && now < mine->began_ms + t->longest_ms) {
-			(void)ended(n, t, mine, FZN_TASK_SAYS_LATER, now + t->next_ms, "its host was away longer than it may be", 39u);
+		if (now >= mine->said_ms + t->alive_ms) {
+			(void)ended(n, t, mine, FZN_TASK_SAYS_LATER, 0, now + t->next_ms, "its host was away longer than it may be", 39u);
 			return;
 		}
-		if (now >= mine->began_ms + t->longest_ms) {
-			(void)ended(n, t, mine, FZN_TASK_SAYS_FAILED, 0, "it took longer than it may", 26u);
+		/* A CLAIM IS NO WORK: one that waits long for the voters has used none of it. */
+		if (mine->says == FZN_TASK_SAYS_WORKING && now >= mine->began_ms + t->longest_ms) {
+			(void)ended(n, t, mine, FZN_TASK_SAYS_FAILED, 0, 0, "it took longer than it may", 26u);
 			return;
 		}
 		if (mine->says == FZN_TASK_SAYS_WORKING && r && now >= r->beat_ms + t->alive_ms / 2u) {
-			(void)ended(n, t, mine, FZN_TASK_SAYS_FAILED, 0,
+			(void)ended(n, t, mine, FZN_TASK_SAYS_FAILED, 0, 0,
 			            r->given ? "the program doing it fell silent" : "no program came for it", r->given ? 32u : 22u);
 			return;
 		}
@@ -1027,16 +1238,19 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 		if (mine->says == FZN_TASK_SAYS_WORKING) {
 			/* AN EIGHTH BEFORE THE OTHERS MAY AGREE ON ANOTHER, so that this one has stopped. */
 			if (now >= agreed + t->alive_ms - t->alive_ms / 8u)
-				(void)ended(n, t, mine, FZN_TASK_SAYS_OVER, 0, "most of the hosts asked no longer answer", 40u);
+				(void)ended(n, t, mine, FZN_TASK_SAYS_OVER, 0, 0, "most of the hosts asked no longer answer", 40u);
 		} else if (agreed && now < agreed + t->alive_ms / 2u) {
 			w.says = FZN_TASK_SAYS_WORKING;
 			w.began_ms = w.said_ms = now;
+			w.until_ms = word_until(t, now);
+			turn_begun(n, t, &w, now);
 			say(n, FZN_ENTRY_INFO, "%s, run %" PRIu64 " turn %" PRIu64 ": most of its %zu voters agree, and it is begun here",
 			    t->name, w.run, w.turn, t->n_voters);
-			(void)word_written(n, t, &w);
+			(void)word_written(n, t->id, t->name, &w);
 		} else if (now >= mine->said_ms + t->alive_ms / 4u) {
 			w.said_ms = now;
-			(void)word_written(n, t, &w);
+			w.until_ms = word_until(t, now);
+			(void)word_written(n, t->id, t->name, &w);
 		}
 		return;
 	}
@@ -1065,15 +1279,48 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 	}
 	if (!offer_of(s, t->does, now) || fzn_task_take_at(t, &st, words, n_words, s->hosts, order, n_order, s->self_at, now, there) > now)
 		return;
+	/* JUST BACK, off or asleep until now: it holds what was so before, and another may have done it,
+	 * or be at it. Until it has heard one, or has had the time each host is given to take it. */
+	if (unheard && unheard <= t->next_ms) {
+		if (!s->waits)
+			say(n, FZN_ENTRY_INFO, "%s, run %" PRIu64 ": this host is just back and has heard no other yet: not begun "
+			    "before it has, or for %" PRIu64 " s", t->name, st.run, (t->next_ms - unheard) / 1000u);
+		s->waits = 1;
+		return;
+	}
+	/* A PROGRAM MAY BE AT IT YET, of this host's turn before or of what the task said before. */
+	if (t->harmful && ((until = program_here_until(n, t->id)) > now
+	                   || (until = fzn_task_older_until(t, words, n_words, n->self)) > now)) {
+		say(n, FZN_ENTRY_DEBUG, "%s, run %" PRIu64 " turn %" PRIu64 ": a program may be at it yet, for %" PRIu64 " s at the most",
+		    t->name, st.run, st.turn, (until - now) / 1000u);
+		return;
+	}
 	memset(&w, 0, sizeof(w));
 	w.says = t->harmful ? FZN_TASK_SAYS_CLAIMED : FZN_TASK_SAYS_WORKING;
 	w.stated_ms = t->at_ms;
 	w.run = st.run;
 	w.turn = st.turn;
 	w.began_ms = w.said_ms = now;
+	w.until_ms = word_until(t, now);
+	turn_begun(n, t, &w, now);
 	say(n, FZN_ENTRY_INFO, "%s, run %" PRIu64 " turn %" PRIu64 ": %s here, %zu host(s) may do it and %zu of them have failed",
 	    t->name, w.run, w.turn, t->harmful ? "to be agreed on, and then begun" : "begun", n_order, tried);
-	(void)word_written(n, t, &w);
+	(void)word_written(n, t->id, t->name, &w);
+}
+
+static int stated(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const char *text, size_t len, uint64_t at,
+                  uint64_t over);
+
+/* WHAT THIS HOST STATED ONCE and another put other words in place of: taken back, but not before
+ * those have reached every host, or one that has heard the first alone would hold no task. */
+static void old_taken_back(fzn_node_tasks_t *n, uint64_t now)
+{
+	struct fzn_node_tasks_state *const s = n->state;
+	size_t i;
+
+	for (i = 0; i < s->n_old; i++)
+		if (now >= s->old[i].since_ms + FZN_NODE_TASKS_OLD_MS && stated(n, s->old[i].id, NULL, 0, 0, 0))
+			s->moved = 1;
 }
 
 void fzn_node_tasks_pass(fzn_node_tasks_t *n)
@@ -1104,6 +1351,9 @@ void fzn_node_tasks_pass(fzn_node_tasks_t *n)
 	}
 	if (lapsed)
 		offers_written(n, now);
+	if (n->unheard_ms && !n->unheard_ms(n->ctx))
+		s->waits = 0;
+	old_taken_back(n, now);
 	/* WHAT ONE TASK WROTE IS READ before the next is looked at, since a turn taken counts
 	 * against the places; so the hosts may be more by then, and `order` is made anew. */
 	for (i = 0; i < s->n_tasks; i++) {
@@ -1141,7 +1391,8 @@ static int steady_first(const void *a, const void *b)
 
 /* THE HOSTS ASKED where two at once would harm: an odd number of those there, on the mains
  * before a battery. Named in the statement, so that every host counts the same ones. */
-static size_t voters_named(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], uint64_t now, char *out, size_t cap)
+static size_t voters_named(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const fzn_task_t *had, uint64_t now,
+                           char *out, size_t cap)
 {
 	struct fzn_node_tasks_state *const s = n->state;
 	const uint64_t there = n->there_ms ? n->there_ms : FZN_NODE_TASKS_THERE_MS;
@@ -1150,6 +1401,27 @@ static size_t voters_named(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN
 	size_t *order = calloc(s->n_hosts, sizeof(*order)), i, k = 0, want = 0, at = 0;
 	char value[FZN_TASK_WORD_MAX + 1u];
 
+	/* THE SAME AS BEFORE where most of those are there: what they agreed on last may be under way
+	 * where this host has not heard of it, and others would know no more. */
+	for (i = 0; had && i < had->n_voters; i++) {
+		const fzn_task_host_t *const h = host_of(s, had->voters[i]);
+
+		k += h && h->heard_ms && h->heard_ms + there >= now;
+	}
+	if (had && k > had->n_voters / 2u) {
+		for (i = 0; i < had->n_voters && at + HEX_ID + 2u < cap; i++) {
+			if (at)
+				out[at++] = ',';
+			hex_of(had->voters[i], FZN_TASK_ID_LEN, out + at);
+			at += HEX_ID;
+		}
+		out[at] = '\0';
+		free(rows);
+		free(keys);
+		free(order);
+		return i;
+	}
+	k = 0;
 	for (i = 0; rows && keys && order && i < s->n_hosts; i++)
 		if (s->hosts[i].heard_ms && s->hosts[i].heard_ms + there >= now) {
 			rows[k].index = i;
@@ -1176,9 +1448,10 @@ static size_t voters_named(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN
 }
 
 /* `text` WRITTEN in parts, and what an older statement had past them taken back. */
-static int stated(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const char *text, size_t len, uint64_t at)
+static int stated(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const char *text, size_t len, uint64_t at,
+                  uint64_t over)
 {
-	char member[HEX_ID + 8u], value[FZN_SETTING_VALUE_MAX + 1u], hex[HEX_ID + 1u];
+	char member[2u * HEX_ID + 8u], value[FZN_SETTING_VALUE_MAX + 1u], hex[HEX_ID + 1u];
 	uint8_t is[FZN_TASK_ID_LEN];
 	size_t starts[PARTS_MAX + 2u], parts = 0, i, p = 0;
 
@@ -1200,13 +1473,15 @@ static int stated(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const 
 		starts[parts] = len;
 	}
 	hex_of(id, FZN_TASK_ID_LEN, member);
+	member[HEX_ID] = '.';
+	hex_of(n->self, FZN_TASK_ID_LEN, member + HEX_ID + 1u);
 	for (i = 0; i < PARTS_MAX; i++) {
 		fzn_node_list_member_t m;
 
-		(void)snprintf(member + HEX_ID, sizeof(member) - HEX_ID, ".%02u", (unsigned)i);
+		(void)snprintf(member + 2u * HEX_ID + 1u, sizeof(member) - 2u * HEX_ID - 1u, ".%02u", (unsigned)i);
 		if (i < parts) {
-			(void)snprintf(value, sizeof(value), "%u %u %" PRIu64 " %s %.*s", (unsigned)i, (unsigned)parts, at, hex,
-			               (int)(starts[i + 1u] - starts[i]), text + starts[i]);
+			(void)snprintf(value, sizeof(value), "%u %u %" PRIu64 " %" PRIu64 " %s %.*s", (unsigned)i, (unsigned)parts, at,
+			               over, hex, (int)(starts[i + 1u] - starts[i]), text + starts[i]);
 			if (!change(n, FZN_NODE_TASK_LIST, member, value))
 				return 0;
 		} else if (member_of(n, FZN_NODE_TASK_LIST, member, &m) && m.in
@@ -1215,6 +1490,47 @@ static int stated(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN], const 
 		}
 	}
 	return 1;
+}
+
+/* EVERY PART OF A TASK, whoever stated it, as it is dropped. */
+struct every_part {
+	uint8_t id[FZN_TASK_ID_LEN];
+	char (*members)[2u * HEX_ID + 5u];
+	size_t n, cap;
+	int failed;
+};
+
+static void every_part(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct every_part *const e = ctx;
+	uint8_t id[FZN_TASK_ID_LEN];
+
+	if (!m->in || !id_of(m->member, m->member_len, id) || memcmp(id, e->id, sizeof(id)) != 0
+	    || m->member_len >= sizeof(*e->members))
+		return;
+	if (!grown((void **)&e->members, &e->cap, e->n, sizeof(*e->members))) {
+		e->failed = 1;
+		return;
+	}
+	memcpy(e->members[e->n], m->member, m->member_len);
+	e->members[e->n++][m->member_len] = '\0';
+}
+
+static int none_stated(fzn_node_tasks_t *n, const uint8_t id[FZN_TASK_ID_LEN])
+{
+	struct every_part e;
+	size_t i;
+	int ok;
+
+	memset(&e, 0, sizeof(e));
+	memcpy(e.id, id, sizeof(e.id));
+	ok = fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_TASK_LIST, sizeof(FZN_NODE_TASK_LIST) - 1u,
+	                                every_part, &e)
+	     && !e.failed;
+	for (i = 0; ok && i < e.n; i++)
+		ok = change(n, FZN_NODE_TASK_LIST, e.members[i], NULL);
+	free(e.members);
+	return ok;
 }
 
 static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size_t name_len, const char *text,
@@ -1227,7 +1543,6 @@ static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size
 	uint8_t id[FZN_TASK_ID_LEN];
 	size_t len, n_voters = 0;
 	uint64_t now, at;
-	const char *cut;
 
 	if (!s)
 		return FZN_NODE_TASKS_BACKEND;
@@ -1243,11 +1558,8 @@ static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size
 		text = had->text;
 		text_len = strlen(text);
 	}
-	/* WHAT A PERSON SAID, without the hosts put to it here. */
-	cut = NULL;
 	if (had) {
-		cut = strstr(had->text, " voters=");
-		len = cut ? (size_t)(cut - had->text) : strlen(had->text);
+		len = said_len(had->text);
 		if (again)
 			text_len = len;
 		else if (len == text_len && !memcmp(had->text, text, len))
@@ -1267,7 +1579,7 @@ static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size
 	if (t->harmful && len + voters_at + 8u + FZN_TASK_VOTERS_MAX * (HEX_ID + 1u) < room) {
 		char voters[FZN_TASK_VOTERS_MAX * (HEX_ID + 1u) + 1u];
 
-		n_voters = voters_named(n, id, now, voters, sizeof(voters));
+		n_voters = voters_named(n, id, had, now, voters, sizeof(voters));
 		if (n_voters)
 			len += (size_t)snprintf(whole + len, room - len, " voters=%s", voters);
 	}
@@ -1277,7 +1589,7 @@ static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size
 	/* LATER THAN THE ONE BEFORE, whatever this host's clock says: the hosts' words are of
 	 * one statement by its time. */
 	at = had && had->at_ms >= now ? had->at_ms + 1u : now;
-	if (!stated(n, id, whole, len, at))
+	if (!stated(n, id, whole, len, at, had ? had->at_ms : 0u))
 		return refused(why, cap, "the task was not kept"), FZN_NODE_TASKS_BACKEND;
 	say(n, FZN_ENTRY_INFO, "%.*s is stated%s%s: %.*s", (int)name_len, name, again ? " again" : had ? " in other words" : "",
 	    n_voters ? ", most of the voters to agree on who does it" : "", (int)(text_len > 300u ? 300u : text_len), text);
@@ -1316,7 +1628,7 @@ fzn_node_tasks_err_t fzn_node_tasks_drop(fzn_node_tasks_t *n, const char *name, 
 		return FZN_NODE_TASKS_ABSENT;
 	memcpy(id, t->id, sizeof(id));
 	memcpy(named, t->name, sizeof(named));
-	if (!stated(n, id, NULL, 0, 0))
+	if (!none_stated(n, id))
 		return FZN_NODE_TASKS_BACKEND;
 	say(n, FZN_ENTRY_INFO, "%s is dropped: whoever is at it is told to stop", named);
 	told(n, named);
@@ -1477,16 +1789,22 @@ fzn_node_tasks_err_t fzn_node_tasks_take(fzn_node_tasks_t *n, const char *operat
 		const fzn_task_word_t *const w = strlen(t->does) == len && !memcmp(t->does, operation, len) ? my_word(n, t) : NULL;
 		struct turn *r;
 
-		if (!w || w->says != FZN_TASK_SAYS_WORKING || now >= fzn_task_good_until(t, w) || !(r = turn_of_word(n, w, now)) || r->given)
+		if (!w || w->says != FZN_TASK_SAYS_WORKING || now >= fzn_task_good_until(t, w) || !(r = turn_of_word(n, t, w, now))
+		    || r->given)
+			continue;
+		/* ONE MAY HAVE IT that this daemon has not heard since it began: it says so within a third
+		 * of `alive`, or there is none. */
+		if (t->harmful && r->unsure && now < r->beat_ms + t->alive_ms / 3u)
 			continue;
 		r->given = 1;
 		r->beat_ms = now;
 		memset(turn, 0, sizeof(*turn));
 		memcpy(turn->name, t->name, sizeof(turn->name));
+		turn->stated_ms = w->stated_ms;
 		turn->run = w->run;
 		turn->turn = w->turn;
 		turn->alive_ms = t->alive_ms;
-		turn->longest_ms = t->longest_ms;
+		turn->left_ms = w->began_ms + t->longest_ms - now;
 		turn->text = t->text;
 		*found = 1;
 		say(n, FZN_ENTRY_DEBUG, "%s, run %" PRIu64 " turn %" PRIu64 ": given to the program that asked for %s", t->name, w->run,
@@ -1497,23 +1815,69 @@ fzn_node_tasks_err_t fzn_node_tasks_take(fzn_node_tasks_t *n, const char *operat
 }
 
 /* THE TURN A PROGRAM SPEAKS OF, if this host still has it. */
-static fzn_node_tasks_err_t held(fzn_node_tasks_t *n, const char *name, size_t len, uint64_t run, uint64_t turn,
-                                 const fzn_task_t **t, const fzn_task_word_t **w)
+static fzn_node_tasks_err_t held(fzn_node_tasks_t *n, const char *name, size_t len, uint64_t stated_ms, uint64_t run,
+                                 uint64_t turn, const fzn_task_t **t, const fzn_task_word_t **w)
 {
 	const uint64_t now = now_of(n);
+	uint8_t id[FZN_TASK_ID_LEN];
+	size_t i;
 
-	if (!records_read(n))
+	if (!records_read(n) || !digest(n, name, len, id))
 		return FZN_NODE_TASKS_BACKEND;
 	*t = task_named(n, name, len);
 	*w = *t ? my_word(n, *t) : NULL;
-	if (!*w || (*w)->run != run || (*w)->turn != turn || (*w)->says != FZN_TASK_SAYS_WORKING
-	    || now >= (*w)->began_ms + (*t)->longest_ms || now >= fzn_task_good_until(*t, *w))
+	/* PARTS OF IT ARE HERE and none makes a whole: other words are on their way, and nothing is
+	 * known yet of the turn. */
+	for (i = 0; !*t && i < n->state->n_ids; i++)
+		if (!memcmp(n->state->ids[i], id, sizeof(id)))
+			return FZN_NODE_TASKS_BACKEND;
+	/* OF THE STATEMENT IT WAS GIVEN FOR: the words may be others since, and its turn another's. */
+	if (!*w || (*w)->stated_ms != stands_for(n->state, id, stated_ms) || (*w)->run != run || (*w)->turn != turn
+	    || (*w)->says != FZN_TASK_SAYS_WORKING || now >= fzn_task_good_until(*t, *w))
 		return FZN_NODE_TASKS_OVER;
 	return FZN_NODE_TASKS_OK;
 }
 
-fzn_node_tasks_err_t fzn_node_tasks_alive(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t run,
-                                          uint64_t turn)
+/* THE PROGRAM OF A TURN THAT IS OVER HAS STOPPED: whoever waits for that need not any longer. */
+static void stopped(fzn_node_tasks_t *n, const char *name, size_t len, uint64_t stated_ms, uint64_t run, uint64_t turn)
+{
+	struct fzn_node_tasks_state *const s = n->state;
+	char named[FZN_TASK_NAME_MAX + 1u];
+	uint8_t id[FZN_TASK_ID_LEN];
+	const fzn_task_word_t *mine;
+	fzn_task_word_t w;
+	struct turn *r;
+
+	if (!fzn_task_name_ok(name, len) || !digest(n, name, len, id))
+		return;
+	stated_ms = stands_for(s, id, stated_ms);
+	r = my_turn(s, id);
+	mine = last_word(n, id);
+	if (r && r->stated_ms == stated_ms && r->run == run && r->turn == turn)
+		r->given = r->unsure = 0;
+	if (r && !r->given && !r->unsure)
+		r->before_ms = 0;
+	if (!mine || mine->stated_ms != stated_ms || mine->run != run || mine->turn != turn || !mine->until_ms)
+		return;
+	w = *mine;
+	w.until_ms = 0;
+	if (at_it(&w)) {
+		const fzn_task_t *const t = task_named(n, name, len);
+
+		/* TOO LONG AT IT is a failure of this host's, as where the pass finds it first. */
+		w.said_ms = now_of(n);
+		w.says = t && t->at_ms == stated_ms && w.said_ms >= w.began_ms + t->longest_ms ? FZN_TASK_SAYS_FAILED : FZN_TASK_SAYS_OVER;
+		if (w.says == FZN_TASK_SAYS_FAILED)
+			line_of("it took longer than it may", 26u, w.text, sizeof(w.text));
+	}
+	memcpy(named, name, len);
+	named[len] = '\0';
+	say(n, FZN_ENTRY_INFO, "%s, run %" PRIu64 " turn %" PRIu64 ": its program has stopped, its turn being over", named, run, turn);
+	(void)word_written(n, id, named, &w);
+}
+
+fzn_node_tasks_err_t fzn_node_tasks_alive(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t stated_ms,
+                                          uint64_t run, uint64_t turn)
 {
 	const fzn_task_word_t *w;
 	const fzn_task_t *t;
@@ -1524,14 +1888,15 @@ fzn_node_tasks_err_t fzn_node_tasks_alive(fzn_node_tasks_t *n, const char *name,
 
 	if (!state_of(n))
 		return FZN_NODE_TASKS_BACKEND;
-	err = held(n, name, name_len, run, turn, &t, &w);
+	err = held(n, name, name_len, stated_ms, run, turn, &t, &w);
 	if (err != FZN_NODE_TASKS_OK)
 		return err;
 	now = now_of(n);
-	r = turn_of_word(n, w, now);
+	r = turn_of_word(n, t, w, now);
 	if (r) {
 		r->beat_ms = now;
 		r->given = 1;
+		r->unsure = 0;
 	}
 	/* A PROGRAM AT ITS WORK ASKS FOR NONE, and offers it all the same. */
 	for (size_t i = 0; i < state_of(n)->n_offers; i++) {
@@ -1545,14 +1910,15 @@ fzn_node_tasks_err_t fzn_node_tasks_alive(fzn_node_tasks_t *n, const char *name,
 		return FZN_NODE_TASKS_OK;
 	said = *w;
 	said.said_ms = now;
+	said.until_ms = word_until(t, now);
 	if (n->keep_on)
 		n->keep_on(n->ctx, n->self, t->alive_ms);
-	return word_written(n, t, &said) ? FZN_NODE_TASKS_OK : FZN_NODE_TASKS_BACKEND;
+	return word_written(n, t->id, t->name, &said) ? FZN_NODE_TASKS_OK : FZN_NODE_TASKS_BACKEND;
 }
 
-fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t run,
-                                          uint64_t turn, fzn_task_says_t how, uint64_t after_ms, const char *text,
-                                          size_t text_len)
+fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t stated_ms,
+                                          uint64_t run, uint64_t turn, fzn_task_says_t how, uint64_t after_ms,
+                                          const char *text, size_t text_len)
 {
 	const fzn_task_word_t *w;
 	const fzn_task_t *t;
@@ -1562,10 +1928,12 @@ fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name,
 		return FZN_NODE_TASKS_MALFORMED;
 	if (!state_of(n))
 		return FZN_NODE_TASKS_BACKEND;
-	err = held(n, name, name_len, run, turn, &t, &w);
+	err = held(n, name, name_len, stated_ms, run, turn, &t, &w);
+	if (err == FZN_NODE_TASKS_OVER)
+		stopped(n, name, name_len, stated_ms, run, turn);
 	if (err != FZN_NODE_TASKS_OK)
 		return err;
-	return ended(n, t, w, how, how == FZN_TASK_SAYS_LATER ? now_of(n) + (after_ms ? after_ms : t->next_ms) : 0u, text, text_len)
+	return ended(n, t, w, how, 1, how == FZN_TASK_SAYS_LATER ? now_of(n) + (after_ms ? after_ms : t->next_ms) : 0u, text, text_len)
 	               ? FZN_NODE_TASKS_OK
 	               : FZN_NODE_TASKS_BACKEND;
 }

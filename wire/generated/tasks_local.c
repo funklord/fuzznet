@@ -258,6 +258,13 @@ situ_err_t fzn_tasks_local_at_check(situ_view_t view, uint32_t *which)
 		*which = FZN_TASKS_LOCAL_AT_NAME_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* at.stated_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_tasks_local_at_stated_ms_offset(view), 8u)) {
+		*which = FZN_TASKS_LOCAL_AT_STATED_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
 	/* at.run: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
@@ -322,6 +329,13 @@ situ_err_t fzn_tasks_local_ended_check(situ_view_t view, uint32_t *which)
 	 * message that does not fit is called malformed. */
 	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
 		*which = FZN_TASKS_LOCAL_ENDED_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ended.stated_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_tasks_local_ended_stated_ms_offset(view), 8u)) {
+		*which = FZN_TASKS_LOCAL_ENDED_STATED_MS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	/* ended.run: its offset is a sum of lengths the message
@@ -739,6 +753,13 @@ situ_err_t fzn_tasks_local_turn_row_check(situ_view_t view, uint32_t *which)
 		*which = FZN_TASKS_LOCAL_TURN_ROW_NAME_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* turn_row.stated_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_tasks_local_turn_row_stated_ms_offset(view), 8u)) {
+		*which = FZN_TASKS_LOCAL_TURN_ROW_STATED_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
 	/* turn_row.run: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
@@ -760,11 +781,11 @@ situ_err_t fzn_tasks_local_turn_row_check(situ_view_t view, uint32_t *which)
 		*which = FZN_TASKS_LOCAL_TURN_ROW_ALIVE_MS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* turn_row.longest_ms: its offset is a sum of lengths the message
+	/* turn_row.left_ms: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
-	if (!situ_in_bounds(view, fzn_tasks_local_turn_row_longest_ms_offset(view), 8u)) {
-		*which = FZN_TASKS_LOCAL_TURN_ROW_LONGEST_MS_CHECK;
+	if (!situ_in_bounds(view, fzn_tasks_local_turn_row_left_ms_offset(view), 8u)) {
+		*which = FZN_TASKS_LOCAL_TURN_ROW_LEFT_MS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	/* turn_row.text_len: its offset is a sum of lengths the message
@@ -1140,6 +1161,7 @@ static situ_err_t fzn_tasks_local_ended_check_fast(situ_view_t view, uint32_t *w
 {
 	(void)depth;
 	uint32_t at = 0u;
+	uint32_t o_stated_ms = 0u;
 	uint32_t o_run = 0u;
 	uint32_t o_turn = 0u;
 	uint32_t o_how = 0u;
@@ -1161,6 +1183,11 @@ static situ_err_t fzn_tasks_local_ended_check_fast(situ_view_t view, uint32_t *w
 		return SITU_ERR_BOUNDS;
 	}
 	at = at + term;
+	o_stated_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
 	o_run = at;
 	if (8u > situ_remaining_u32(view.limit, at)) {
 		return SITU_ERR_BOUNDS;
@@ -1229,6 +1256,13 @@ static situ_err_t fzn_tasks_local_ended_check_fast(situ_view_t view, uint32_t *w
 	 * message that does not fit is called malformed. */
 	if (situ_remaining_u32(view.limit, 1u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])))) {
 		*which = FZN_TASKS_LOCAL_ENDED_NAME_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* ended.stated_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_stated_ms, 8u)) {
+		*which = FZN_TASKS_LOCAL_ENDED_STATED_MS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	/* ended.run: its offset is a sum of lengths the message
@@ -1580,10 +1614,11 @@ static situ_err_t fzn_tasks_local_turn_row_check_fast(situ_view_t view, uint32_t
 {
 	(void)depth;
 	uint32_t at = 0u;
+	uint32_t o_stated_ms = 0u;
 	uint32_t o_run = 0u;
 	uint32_t o_turn = 0u;
 	uint32_t o_alive_ms = 0u;
-	uint32_t o_longest_ms = 0u;
+	uint32_t o_left_ms = 0u;
 	uint32_t o_text_len = 0u;
 	uint32_t o_text = 0u;
 	uint32_t term;
@@ -1601,6 +1636,11 @@ static situ_err_t fzn_tasks_local_turn_row_check_fast(situ_view_t view, uint32_t
 		return SITU_ERR_BOUNDS;
 	}
 	at = at + term;
+	o_stated_ms = at;
+	if (8u > situ_remaining_u32(view.limit, at)) {
+		return SITU_ERR_BOUNDS;
+	}
+	at = at + 8u;
 	o_run = at;
 	if (8u > situ_remaining_u32(view.limit, at)) {
 		return SITU_ERR_BOUNDS;
@@ -1616,7 +1656,7 @@ static situ_err_t fzn_tasks_local_turn_row_check_fast(situ_view_t view, uint32_t
 		return SITU_ERR_BOUNDS;
 	}
 	at = at + 8u;
-	o_longest_ms = at;
+	o_left_ms = at;
 	if (8u > situ_remaining_u32(view.limit, at)) {
 		return SITU_ERR_BOUNDS;
 	}
@@ -1671,6 +1711,13 @@ static situ_err_t fzn_tasks_local_turn_row_check_fast(situ_view_t view, uint32_t
 		*which = FZN_TASKS_LOCAL_TURN_ROW_NAME_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
+	/* turn_row.stated_ms: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, o_stated_ms, 8u)) {
+		*which = FZN_TASKS_LOCAL_TURN_ROW_STATED_MS_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
 	/* turn_row.run: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
@@ -1692,11 +1739,11 @@ static situ_err_t fzn_tasks_local_turn_row_check_fast(situ_view_t view, uint32_t
 		*which = FZN_TASKS_LOCAL_TURN_ROW_ALIVE_MS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* turn_row.longest_ms: its offset is a sum of lengths the message
+	/* turn_row.left_ms: its offset is a sum of lengths the message
 	 * chose, so the frame is not known to contain it. The accessor
 	 * answers safely; this is where the message is called malformed. */
-	if (!situ_in_bounds(view, o_longest_ms, 8u)) {
-		*which = FZN_TASKS_LOCAL_TURN_ROW_LONGEST_MS_CHECK;
+	if (!situ_in_bounds(view, o_left_ms, 8u)) {
+		*which = FZN_TASKS_LOCAL_TURN_ROW_LEFT_MS_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
 	/* turn_row.text_len: its offset is a sum of lengths the message

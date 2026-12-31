@@ -52,9 +52,12 @@ struct take {
 	u32  places;
 }
 
+// STATED_MS as its `turn_row` had it: the words may be others since, and its
+// run and turn the same.
 struct at {
 	u8   name_len [min = 1, max = 64];
 	u8   name[name_len];
+	u64  stated_ms;
 	u64  run;
 	u64  turn;
 }
@@ -64,6 +67,7 @@ struct at {
 struct ended {
 	u8   name_len [min = 1, max = 64];
 	u8   name[name_len];
+	u64  stated_ms;
 	u64  run;
 	u64  turn;
 	u8   how [min = 3, max = 6];
@@ -119,13 +123,15 @@ struct place_row {
 	u8   facts[facts_len];
 }
 
+// LEFT_MS of `longest`, as it is given.
 struct turn_row {
 	u8   name_len [min = 1, max = 64];
 	u8   name[name_len];
+	u64  stated_ms;
 	u64  run;
 	u64  turn;
 	u64  alive_ms;
-	u64  longest_ms;
+	u64  left_ms;
 	u16  text_len [max = 4096];
 	u8   text[text_len];
 }

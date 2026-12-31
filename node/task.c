@@ -455,7 +455,7 @@ uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w)
 {
 	const uint64_t silent = w->said_ms + t->alive_ms, long_ = w->began_ms + t->longest_ms;
 
-	return silent < long_ ? silent : long_;
+	return silent < long_ || w->says == FZN_TASK_SAYS_CLAIMED ? silent : long_;
 }
 
 static int at_it(const fzn_task_word_t *w)
@@ -496,6 +496,10 @@ static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t
 			/* A FAILURE BEFORE A GIVING WAY, and else the later. */
 			if ((w->says == FZN_TASK_SAYS_OVER) != (top->says == FZN_TASK_SAYS_OVER) ? top->says == FZN_TASK_SAYS_OVER
 			                                                                          : w->said_ms > top->said_ms)
+				top = w;
+		} else if (w->says != top->says) {
+			/* ONE THAT HAS BEGUN before one that would, better or not. */
+			if (w->says == FZN_TASK_SAYS_WORKING)
 				top = w;
 		} else {
 			const int c = better ? better(ctx, w->host, top->host) : 0;
@@ -553,6 +557,9 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 		}
 		out->turn = w->turn + 1u;
 		out->since_ms = at_it(w) ? fzn_task_good_until(t, w) : w->says == FZN_TASK_SAYS_LATER ? w->again_ms : w->said_ms;
+		/* ITS PROGRAM MAY BE AT IT YET, where no end of it was heard. */
+		if (t->harmful && w->until_ms > out->since_ms)
+			out->since_ms = w->until_ms;
 	}
 	if (t->until_ms && now >= start + t->until_ms)
 		out->state = FZN_TASK_LATE;
@@ -625,15 +632,38 @@ uint64_t fzn_task_agreed(const fzn_task_t *t, const fzn_task_vote_t *votes, size
 	return k > t->n_voters / 2u ? beats[t->n_voters / 2u] : 0u;
 }
 
+uint64_t fzn_task_vote_until(const fzn_task_t *t, uint64_t now)
+{
+	return now + t->alive_ms + t->alive_ms / 4u;
+}
+
+/* HOW FAR ONE HOST'S CLOCK MAY BE FROM ANOTHER'S, and to spare. */
+static uint64_t spare(const fzn_task_t *t)
+{
+	return t->alive_ms / 4u;
+}
+
+uint64_t fzn_task_older_until(const fzn_task_t *t, const fzn_task_word_t *words, size_t n,
+                              const uint8_t self[FZN_TASK_ID_LEN])
+{
+	uint64_t until = 0;
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (words[i].stated_ms != t->at_ms && words[i].until_ms && memcmp(words[i].host, self, FZN_TASK_ID_LEN) != 0
+		    && words[i].until_ms + spare(t) > until)
+			until = words[i].until_ms + spare(t);
+	return until;
+}
+
 int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fzn_task_word_t *words, size_t n,
                       const fzn_task_word_t *claim, uint64_t now)
 {
 	size_t i;
 
 	if (!mine || mine->stated_ms < claim->stated_ms) {
-		/* ANOTHER STATEMENT'S VOTE holds its claimer too: the work is the same work. */
-		if (!mine)
-			return 1;
+		/* ANOTHER STATEMENT'S CLAIMER is held to as well: the work is the same work. */
+		;
 	} else if (mine->stated_ms > claim->stated_ms || mine->run > claim->run
 	           || (mine->run == claim->run && mine->turn > claim->turn)) {
 		return 0;
@@ -641,15 +671,23 @@ int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fz
 	           && !memcmp(mine->claimer, claim->host, FZN_TASK_ID_LEN)) {
 		return 1;
 	}
+	if (now < fzn_task_older_until(t, words, n, claim->host))
+		return 0;
+	if (!mine)
+		return 1;
 	for (i = 0; i < n; i++) {
 		const fzn_task_word_t *const w = &words[i];
 
 		if (memcmp(w->host, mine->claimer, FZN_TASK_ID_LEN) != 0)
 			continue;
-		/* ITS OWN WORD that it is not at that turn any longer. */
-		if (w->stated_ms > mine->stated_ms || w->run > mine->run || (w->run == mine->run && w->turn > mine->turn)
-		    || (w->stated_ms == mine->stated_ms && w->run == mine->run && w->turn == mine->turn && !at_it(w)))
+		/* ITS OWN WORD that it is not at that turn any longer, and no program there. */
+		if (w->stated_ms == mine->stated_ms && w->run == mine->run && w->turn == mine->turn) {
+			if (!at_it(w) && (!w->until_ms || now >= w->until_ms + spare(t)))
+				return 1;
+		} else if (w->stated_ms > mine->stated_ms || w->run > mine->run || (w->run == mine->run && w->turn > mine->turn)) {
+			/* AT ANOTHER SINCE, which it begins only where its last one is over. */
 			return 1;
+		}
 	}
-	return now >= mine->said_ms + t->alive_ms + t->alive_ms / 4u;
+	return now >= mine->held_ms;
 }

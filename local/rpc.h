@@ -194,7 +194,9 @@ typedef struct fzn_rpc_task_place {
 } fzn_rpc_task_place_t;
 typedef struct fzn_rpc_task_turn {
 	char name[65];
-	uint64_t run, turn, alive_ms, longest_ms;
+	uint64_t stated_ms, run, turn;
+	uint64_t alive_ms;
+	uint64_t left_ms; /* of the time it may take, as it is given */
 	char text[4097];
 } fzn_rpc_task_turn_t;
 /* STATED: the same name in the same words is the same task, and changes nothing. Words that
@@ -210,17 +212,22 @@ int fzn_rpc_task_plan(fzn_rpc_t *c, const char *name, const char *text, char *wh
 /* A PROGRAM THAT DOES `operation` asks for work, and by asking offers to do it, `places` at
  * once: at least once a minute, `places` 0 to stop. `*found` 1: this program has the turn. */
 int fzn_rpc_task_take(fzn_rpc_t *c, const char *operation, uint32_t places, fzn_rpc_task_turn_t *turn, int *found);
-/* IT IS AT IT YET, said each third of `alive_ms` or oftener. `*over` 1: the turn is another
- * host's now, or longer than it may be: the program stops its work. */
-int fzn_rpc_task_alive(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, int *over);
+/* IT IS AT `turn` YET, said each third of `alive_ms` or oftener. `*over` 1: the turn is another
+ * host's now, or longer than it may be, or of what the task said before: the program stops its
+ * work. IT STOPS OF ITSELF, and is gone, before `alive_ms` have passed since this last said that
+ * it may go on, and where the task says twice=harmful before `left_ms` have since it was given:
+ * another host begins after that. */
+int fzn_rpc_task_alive(fzn_rpc_t *c, const fzn_rpc_task_turn_t *turn, int *over);
 typedef enum fzn_rpc_task_how {
 	FZN_RPC_TASK_ENDED_DONE = 3,
 	FZN_RPC_TASK_ENDED_FAILED = 4, /* this host could not: the next one is to try */
 	FZN_RPC_TASK_ENDED_LATER = 5,  /* no host could just now: again after `after_ms`, 0 its `next` */
 	FZN_RPC_TASK_ENDED_WRONG = 6   /* no host ever could: told to the person, tried no more */
 } fzn_rpc_task_how_t;
-int fzn_rpc_task_ended(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, fzn_rpc_task_how_t how,
-                       uint64_t after_ms, const char *said, int *over);
+/* HOW `turn` ENDED, said of one that is `*over` too, once its program has stopped: nobody begins
+ * what two may never do at once beside a program that may be at it yet. */
+int fzn_rpc_task_ended(fzn_rpc_t *c, const fzn_rpc_task_turn_t *turn, fzn_rpc_task_how_t how, uint64_t after_ms,
+                       const char *said, int *over);
 /* WHAT IS SO OF THIS HOST, said by `source` (a program's name): words NAME=VALUE apart by
  * spaces, "" to take them back. fuzznet says system, arch, cores, memory (MiB), power, host
  * and name itself. */

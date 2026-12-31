@@ -1,13 +1,16 @@
 /* cli task_cli_test -- `fuzznet task-*` against a node played here, sec 2212: what other hosts
- * wrote reaches a terminal harmless. */
+ * wrote reaches a terminal harmless; and `task-run` runs its command for as long as the turn is this
+ * host's, and says how it ended. */
 #define _DEFAULT_SOURCE
 #define _XOPEN_SOURCE 700
 
 #include "../task_cli.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int failures, checks;
@@ -22,6 +25,16 @@ static int failures, checks;
 	} while (0)
 
 /* ---- the node -------------------------------------------------------------- */
+
+/* THE ONE TURN IT GIVES, and what it was told of it. */
+static struct {
+	int given, over_at; /* `over_at`: the how-many'th alive is told that it is over; 0 none */
+	int alives, ends;
+	uint64_t left_ms, alive_ms;
+	const char *text;
+	fzn_rpc_task_how_t how;
+	char said[257];
+} node;
 
 int fzn_rpc_task_add(fzn_rpc_t *c, const char *name, const char *text, char *why, size_t why_cap)
 {
@@ -94,33 +107,44 @@ int fzn_rpc_task_take(fzn_rpc_t *c, const char *operation, uint32_t places, fzn_
 {
 	(void)c;
 	(void)operation;
-	(void)places;
-	(void)turn;
 	*found = 0;
+	if (!places)
+		return 0;
+	if (node.given++) {
+		/* THE ONE TURN IS OVER: `task-run` is stopped as a person stops it. */
+		(void)raise(SIGTERM);
+		return 0;
+	}
+	memset(turn, 0, sizeof(*turn));
+	(void)snprintf(turn->name, sizeof(turn->name), "nightly");
+	turn->stated_ms = 5u;
+	turn->run = turn->turn = 1u;
+	turn->alive_ms = node.alive_ms;
+	turn->left_ms = node.left_ms;
+	(void)snprintf(turn->text, sizeof(turn->text), "%s", node.text);
+	*found = 1;
 	return 0;
 }
 
-int fzn_rpc_task_alive(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, int *over)
+int fzn_rpc_task_alive(fzn_rpc_t *c, const fzn_rpc_task_turn_t *turn, int *over)
 {
 	(void)c;
-	(void)name;
-	(void)run;
-	(void)turn;
-	*over = 0;
+	node.alives++;
+	CHECK(turn->stated_ms == 5u && turn->run == 1u, "a program said it is alive at a turn it was not given");
+	*over = node.over_at && node.alives >= node.over_at;
 	return 0;
 }
 
-int fzn_rpc_task_ended(fzn_rpc_t *c, const char *name, uint64_t run, uint64_t turn, fzn_rpc_task_how_t how,
-                       uint64_t after_ms, const char *said, int *over)
+int fzn_rpc_task_ended(fzn_rpc_t *c, const fzn_rpc_task_turn_t *turn, fzn_rpc_task_how_t how, uint64_t after_ms,
+                       const char *said, int *over)
 {
 	(void)c;
-	(void)name;
-	(void)run;
 	(void)turn;
-	(void)how;
 	(void)after_ms;
-	(void)said;
-	*over = 0;
+	node.ends++;
+	node.how = how;
+	(void)snprintf(node.said, sizeof(node.said), "%s", said);
+	*over = node.over_at && node.alives >= node.over_at;
 	return 0;
 }
 
@@ -173,9 +197,42 @@ static void test_nothing_acts_on_the_terminal(void)
 	CHECK(rc == 0 && strstr(is, "nightly: ") && !strchr(is, '\033'), "what a host says reached the terminal as it is, by a list");
 }
 
+/* `task-run` with `script` for one turn: how long it took, s. */
+static double ran(const char *text, uint64_t alive_ms, uint64_t left_ms, int over_at, const char *script)
+{
+	char *command[] = { (char *)(uintptr_t)"/bin/sh", (char *)(uintptr_t)"-c", (char *)(uintptr_t)script, NULL };
+	struct timespec a, b;
+	int rc = -9;
+
+	memset(&node, 0, sizeof(node));
+	node.text = text;
+	node.alive_ms = alive_ms;
+	node.left_ms = left_ms;
+	node.over_at = over_at;
+	(void)clock_gettime(CLOCK_MONOTONIC, &a);
+	(void)printed("task-run", "backup", command, &rc);
+	(void)clock_gettime(CLOCK_MONOTONIC, &b);
+	CHECK(rc == 0 && node.ends == 1, "how a turn ended was not told once");
+	return (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9;
+}
+
+static void test_when_a_command_is_stopped(void)
+{
+	/* TWO AT ONCE WOULD HARM: gone 15 s before its time is over, by itself. */
+	CHECK(ran("do=backup twice=harmful", 180000u, 16000u, 0, "exec sleep 14") < 12.0 && node.how == FZN_RPC_TASK_ENDED_FAILED
+	              && strstr(node.said, "longer than it may"),
+	      "a harmful command goes on until its time is over, and is stopped beside the next");
+	CHECK(ran("do=backup twice=harmless", 180000u, 16000u, 0, "sleep 2; echo well") < 12.0 && node.how == FZN_RPC_TASK_ENDED_DONE
+	              && !strcmp(node.said, "well"),
+	      "a harmless command is not left its whole time, or what it said last is not told");
+	/* ITS TURN OVER, it is stopped, and that it has stopped is told. */
+	CHECK(ran("do=backup twice=harmful", 1500u, 3600000u, 1, "exec sleep 14") < 12.0, "a command goes on after its turn");
+}
+
 int main(void)
 {
 	test_nothing_acts_on_the_terminal();
+	test_when_a_command_is_stopped();
 	if (failures) {
 		fprintf(stderr, "cli task_cli_test: %d of %d checks failed\n", failures, checks);
 		return 1;

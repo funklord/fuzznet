@@ -7,12 +7,15 @@
  * reach every host and nothing here is a second store. ID is the first eight
  * bytes of the SHA-256 of the task's name, HOST of a host's key, in hex:
  *
- *     task      ID.NN      `N M STATED DIGEST TEXT`: the Nth of M parts of what
- *                          it says, as a record holds 256 bytes. Read once
- *                          all of one statement are there
- *     taskword  ID.HOST    `SAYS STATED RUN TURN BEGAN SAID AGAIN TEXT`: what
- *                          that host said last of it (`fzn_task_word_t`)
- *     taskvote  ID.HOST    `CLAIMER STATED RUN TURN BEAT SAID`, a voter's
+ *     task      ID.HOST.NN `N M STATED OVER DIGEST TEXT`: the Nth of M parts of
+ *                          what that host stated, as a record holds 256
+ *                          bytes, and OVER the statement it put it in place
+ *                          of. Read once all of it are there. The latest
+ *                          stands; the same words put in place of the same
+ *                          statement by two hosts are one, the earlier
+ *     taskword  ID.HOST    `SAYS STATED RUN TURN BEGAN SAID AGAIN UNTIL TEXT`:
+ *                          what that host said last of it (`fzn_task_word_t`)
+ *     taskvote  ID.HOST    `CLAIMER STATED RUN TURN BEAT HELD`, a voter's
  *     fact      HOST.SOURCE  `NAME=VALUE ...`: what is so of that host, by
  *                          `fuzznet` itself, by `do` for what is offered
  *                          there, and by any program under its own name
@@ -44,6 +47,8 @@
 /* A HOST NOT HEARD THIS LONG is off: in a large estate each is heard from in its
  * turn alone, as sec 2166 has it. */
 #define FZN_NODE_TASKS_THERE_MS 3600000u
+/* WORDS THAT OTHERS STAND IN PLACE OF are taken back after so long. */
+#define FZN_NODE_TASKS_OLD_MS 3600000u
 
 typedef struct fzn_node_tasks {
 	const fzn_node_records_t *records; /* its `now_ms` is the clock */
@@ -56,6 +61,9 @@ typedef struct fzn_node_tasks {
 	void (*changed)(void *ctx, const char *name); /* written here, or a turn to hand out: may be NULL */
 	/* `key` KEPT ON, or woken, for `for_ms`: may be NULL. */
 	void (*keep_on)(void *ctx, const uint8_t key[32], uint64_t for_ms);
+	/* FOR HOW LONG THIS HOST IS BACK, started or awake again, and has the records of no other
+	 * since, in ms and 1 at least; 0 where it has heard one, or there is none. May be NULL. */
+	uint64_t (*unheard_ms)(void *ctx);
 	/* A TASK NOBODY DOES, told at every pass for as long as it is so: may be NULL. */
 	void (*undone)(void *ctx, const fzn_task_t *t, const char *why);
 	/* WHAT WAS DECIDED, a line for the caller's log: may be NULL. */
@@ -114,7 +122,9 @@ fzn_node_tasks_err_t fzn_node_tasks_plan(fzn_node_tasks_t *n, const char *name, 
 
 typedef struct fzn_node_task_turn {
 	char name[FZN_TASK_NAME_MAX + 1u];
-	uint64_t run, turn, alive_ms, longest_ms;
+	uint64_t stated_ms, run, turn; /* said with every word of it, or it is another turn's */
+	uint64_t alive_ms;
+	uint64_t left_ms; /* of `longest`, as it is given */
 	const char *text; /* what the task says, its `with` words in order */
 } fzn_node_task_turn_t;
 
@@ -123,13 +133,17 @@ typedef struct fzn_node_task_turn {
  * FZN_NODE_TASKS_OFFER_MS; `places` 0 takes the offer back. */
 fzn_node_tasks_err_t fzn_node_tasks_take(fzn_node_tasks_t *n, const char *operation, size_t len, uint32_t places,
                                          fzn_node_task_turn_t *turn, int *found);
-/* STILL AT IT, to be said each third of `alive`: OVER, and the program stops. */
-fzn_node_tasks_err_t fzn_node_tasks_alive(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t run,
-                                          uint64_t turn);
-/* HOW IT ENDED: DONE, FAILED, LATER with `after_ms`, or WRONG, and a line about it. */
-fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t run,
-                                          uint64_t turn, fzn_task_says_t how, uint64_t after_ms, const char *text,
-                                          size_t text_len);
+/* STILL AT IT, to be said each third of `alive`: OVER, and the program stops. IT STOPS OF ITSELF,
+ * and is gone, before `alive` has passed since this last said OK, and where the task says
+ * `twice=harmful` before `left_ms` has since it was given: the others begin after that. */
+fzn_node_tasks_err_t fzn_node_tasks_alive(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t stated_ms,
+                                          uint64_t run, uint64_t turn);
+/* HOW IT ENDED: DONE, FAILED, LATER with `after_ms`, or WRONG, and a line about it. To be said of
+ * a turn that is over too, OVER the answer: nobody begins a harmful one beside a program that
+ * may be at it yet. */
+fzn_node_tasks_err_t fzn_node_tasks_ended(fzn_node_tasks_t *n, const char *name, size_t name_len, uint64_t stated_ms,
+                                          uint64_t run, uint64_t turn, fzn_task_says_t how, uint64_t after_ms,
+                                          const char *text, size_t text_len);
 
 /* WHAT IS SO OF THIS HOST, by `source`: words NAME=VALUE, none to take them back. `own` 1
  * for the daemon's own, which alone may use the sources `fuzznet` and `do`. */

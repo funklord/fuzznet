@@ -681,8 +681,8 @@ situ_err_t fzn_tasks_local_take_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct at ---- */
 
-#define FZN_TASKS_LOCAL_AT_SIZE_MIN   18u
-#define FZN_TASKS_LOCAL_AT_SIZE_MAX   81u
+#define FZN_TASKS_LOCAL_AT_SIZE_MIN   26u
+#define FZN_TASKS_LOCAL_AT_SIZE_MAX   89u
 
 /* INVALIDATION: a at view, and every view derived from
  * it, is invalidated by writing `name_len` -- those decide where the
@@ -746,6 +746,37 @@ static inline uint8_t *fzn_tasks_local_at_name_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+/** at.stated_ms : u64  at Dynamic
+ * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_tasks_local_at_stated_ms_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint64_t fzn_tasks_local_at_stated_ms_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_tasks_local_at_stated_ms_offset(view), 8u)
+		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_tasks_local_at_stated_ms_offset(view)) + 0u))
+		: (uint64_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_tasks_local_at_stated_ms_set(situ_view_t view, uint64_t value)
+{
+	if (situ_in_bounds(view, fzn_tasks_local_at_stated_ms_offset(view), 8u)) {
+		situ_put_be64((situ_base(view) + fzn_tasks_local_at_stated_ms_offset(view)) + 0u, (uint64_t)value);
+	}
+}
+
 /** at.run : u64  at Dynamic
  * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
@@ -753,6 +784,7 @@ static inline uint32_t fzn_tasks_local_at_run_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (8u), view.limit);
 
 	return offset;
 }
@@ -784,7 +816,7 @@ static inline uint32_t fzn_tasks_local_at_turn_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (8u), view.limit);
+	offset = situ_advance_u32(offset, (16u), view.limit);
 
 	return offset;
 }
@@ -817,13 +849,13 @@ static inline void fzn_tasks_local_at_turn_set(situ_view_t view, uint64_t value)
  */
 static inline uint32_t fzn_tasks_local_at_extent(situ_view_t view)
 {
-	uint8_t padded[17];
+	uint8_t padded[25];
 
-	if (!situ_in_bounds(view, 0u, 17u)) {
-		view = situ_view_padded(view, padded, 17u);
+	if (!situ_in_bounds(view, 0u, 25u)) {
+		view = situ_view_padded(view, padded, 25u);
 	}
 
-	uint32_t extent = 17u;
+	uint32_t extent = 25u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	return extent;
 }
@@ -839,7 +871,7 @@ static inline uint32_t fzn_tasks_local_at_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_tasks_local_at_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 17u;
+	uint32_t at = 25u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -892,13 +924,14 @@ situ_err_t fzn_tasks_local_at_validate(situ_view_t view);
 situ_err_t fzn_tasks_local_at_check(situ_view_t view, uint32_t *which);
 #define FZN_TASKS_LOCAL_AT_NAME_LEN_CHECK 0u
 #define FZN_TASKS_LOCAL_AT_NAME_CHECK 1u
-#define FZN_TASKS_LOCAL_AT_RUN_CHECK 2u
-#define FZN_TASKS_LOCAL_AT_TURN_CHECK 3u
+#define FZN_TASKS_LOCAL_AT_STATED_MS_CHECK 2u
+#define FZN_TASKS_LOCAL_AT_RUN_CHECK 3u
+#define FZN_TASKS_LOCAL_AT_TURN_CHECK 4u
 
 /* ---- struct ended ---- */
 
-#define FZN_TASKS_LOCAL_ENDED_SIZE_MIN   29u
-#define FZN_TASKS_LOCAL_ENDED_SIZE_MAX   348u
+#define FZN_TASKS_LOCAL_ENDED_SIZE_MIN   37u
+#define FZN_TASKS_LOCAL_ENDED_SIZE_MAX   356u
 
 /* INVALIDATION: a ended view, and every view derived from
  * it, is invalidated by writing `name_len`, `text_len` -- those decide where the
@@ -962,6 +995,37 @@ static inline uint8_t *fzn_tasks_local_ended_name_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+/** ended.stated_ms : u64  at Dynamic
+ * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_tasks_local_ended_stated_ms_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint64_t fzn_tasks_local_ended_stated_ms_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_tasks_local_ended_stated_ms_offset(view), 8u)
+		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_tasks_local_ended_stated_ms_offset(view)) + 0u))
+		: (uint64_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_tasks_local_ended_stated_ms_set(situ_view_t view, uint64_t value)
+{
+	if (situ_in_bounds(view, fzn_tasks_local_ended_stated_ms_offset(view), 8u)) {
+		situ_put_be64((situ_base(view) + fzn_tasks_local_ended_stated_ms_offset(view)) + 0u, (uint64_t)value);
+	}
+}
+
 /** ended.run : u64  at Dynamic
  * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
@@ -969,6 +1033,7 @@ static inline uint32_t fzn_tasks_local_ended_run_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (8u), view.limit);
 
 	return offset;
 }
@@ -1000,7 +1065,7 @@ static inline uint32_t fzn_tasks_local_ended_turn_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (8u), view.limit);
+	offset = situ_advance_u32(offset, (16u), view.limit);
 
 	return offset;
 }
@@ -1035,7 +1100,7 @@ static inline uint32_t fzn_tasks_local_ended_how_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (16u), view.limit);
+	offset = situ_advance_u32(offset, (24u), view.limit);
 
 	return offset;
 }
@@ -1075,7 +1140,7 @@ static inline uint32_t fzn_tasks_local_ended_after_ms_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (17u), view.limit);
+	offset = situ_advance_u32(offset, (25u), view.limit);
 
 	return offset;
 }
@@ -1109,7 +1174,7 @@ static inline uint32_t fzn_tasks_local_ended_text_len_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (25u), view.limit);
+	offset = situ_advance_u32(offset, (33u), view.limit);
 
 	return offset;
 }
@@ -1135,7 +1200,7 @@ static inline uint32_t fzn_tasks_local_ended_text_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (27u), view.limit);
+	offset = situ_advance_u32(offset, (35u), view.limit);
 
 	return offset;
 }
@@ -1167,13 +1232,13 @@ static inline uint8_t *fzn_tasks_local_ended_text_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_tasks_local_ended_extent(situ_view_t view)
 {
-	uint8_t padded[28];
+	uint8_t padded[36];
 
-	if (!situ_in_bounds(view, 0u, 28u)) {
-		view = situ_view_padded(view, padded, 28u);
+	if (!situ_in_bounds(view, 0u, 36u)) {
+		view = situ_view_padded(view, padded, 36u);
 	}
 
-	uint32_t extent = 28u;
+	uint32_t extent = 36u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_tasks_local_ended_text_len_get(view)))));
 	return extent;
@@ -1190,7 +1255,7 @@ static inline uint32_t fzn_tasks_local_ended_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_tasks_local_ended_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 28u;
+	uint32_t at = 36u;
 	uint32_t pos = 1u;
 	situ_view_t view;
 
@@ -1213,7 +1278,7 @@ static inline situ_err_t fzn_tasks_local_ended_required(const uint8_t *data, uin
 		at = situ_need_u32(at, len);
 		pos = situ_need_u32(pos, len);
 	}
-	pos = situ_need_u32(pos, 27u);
+	pos = situ_need_u32(pos, 35u);
 
 	/* ended.text: reading its length means reading bytes that
 	 * have to be here first. */
@@ -1266,12 +1331,13 @@ situ_err_t fzn_tasks_local_ended_validate(situ_view_t view);
 situ_err_t fzn_tasks_local_ended_check(situ_view_t view, uint32_t *which);
 #define FZN_TASKS_LOCAL_ENDED_NAME_LEN_CHECK 0u
 #define FZN_TASKS_LOCAL_ENDED_NAME_CHECK 1u
-#define FZN_TASKS_LOCAL_ENDED_RUN_CHECK 2u
-#define FZN_TASKS_LOCAL_ENDED_TURN_CHECK 3u
-#define FZN_TASKS_LOCAL_ENDED_HOW_CHECK 4u
-#define FZN_TASKS_LOCAL_ENDED_AFTER_MS_CHECK 5u
-#define FZN_TASKS_LOCAL_ENDED_TEXT_LEN_CHECK 6u
-#define FZN_TASKS_LOCAL_ENDED_TEXT_CHECK 7u
+#define FZN_TASKS_LOCAL_ENDED_STATED_MS_CHECK 2u
+#define FZN_TASKS_LOCAL_ENDED_RUN_CHECK 3u
+#define FZN_TASKS_LOCAL_ENDED_TURN_CHECK 4u
+#define FZN_TASKS_LOCAL_ENDED_HOW_CHECK 5u
+#define FZN_TASKS_LOCAL_ENDED_AFTER_MS_CHECK 6u
+#define FZN_TASKS_LOCAL_ENDED_TEXT_LEN_CHECK 7u
+#define FZN_TASKS_LOCAL_ENDED_TEXT_CHECK 8u
 
 /* ---- struct fact ---- */
 
@@ -2567,8 +2633,8 @@ situ_err_t fzn_tasks_local_place_row_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct turn_row ---- */
 
-#define FZN_TASKS_LOCAL_TURN_ROW_SIZE_MIN   36u
-#define FZN_TASKS_LOCAL_TURN_ROW_SIZE_MAX   4195u
+#define FZN_TASKS_LOCAL_TURN_ROW_SIZE_MIN   44u
+#define FZN_TASKS_LOCAL_TURN_ROW_SIZE_MAX   4203u
 
 /* INVALIDATION: a turn_row view, and every view derived from
  * it, is invalidated by writing `name_len`, `text_len` -- those decide where the
@@ -2632,6 +2698,37 @@ static inline uint8_t *fzn_tasks_local_turn_row_name_ptr(situ_view_t view)
  *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
  */
 
+/** turn_row.stated_ms : u64  at Dynamic
+ * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_tasks_local_turn_row_stated_ms_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint64_t fzn_tasks_local_turn_row_stated_ms_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_tasks_local_turn_row_stated_ms_offset(view), 8u)
+		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_tasks_local_turn_row_stated_ms_offset(view)) + 0u))
+		: (uint64_t)0;
+}
+/** Does nothing where the member does not fit the view: its offset is a
+ * sum of lengths the message chose, and writing past the frame is
+ * somebody else's data. `validate` reports such a message (26.27).
+ */
+static inline void fzn_tasks_local_turn_row_stated_ms_set(situ_view_t view, uint64_t value)
+{
+	if (situ_in_bounds(view, fzn_tasks_local_turn_row_stated_ms_offset(view), 8u)) {
+		situ_put_be64((situ_base(view) + fzn_tasks_local_turn_row_stated_ms_offset(view)) + 0u, (uint64_t)value);
+	}
+}
+
 /** turn_row.run : u64  at Dynamic
  * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
@@ -2639,6 +2736,7 @@ static inline uint32_t fzn_tasks_local_turn_row_run_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+	offset = situ_advance_u32(offset, (8u), view.limit);
 
 	return offset;
 }
@@ -2670,7 +2768,7 @@ static inline uint32_t fzn_tasks_local_turn_row_turn_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (8u), view.limit);
+	offset = situ_advance_u32(offset, (16u), view.limit);
 
 	return offset;
 }
@@ -2702,7 +2800,7 @@ static inline uint32_t fzn_tasks_local_turn_row_alive_ms_offset(situ_view_t view
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (16u), view.limit);
+	offset = situ_advance_u32(offset, (24u), view.limit);
 
 	return offset;
 }
@@ -2727,14 +2825,14 @@ static inline void fzn_tasks_local_turn_row_alive_ms_set(situ_view_t view, uint6
 	}
 }
 
-/** turn_row.longest_ms : u64  at Dynamic
+/** turn_row.left_ms : u64  at Dynamic
  * size=Fixed(8) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
-static inline uint32_t fzn_tasks_local_turn_row_longest_ms_offset(situ_view_t view)
+static inline uint32_t fzn_tasks_local_turn_row_left_ms_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (24u), view.limit);
+	offset = situ_advance_u32(offset, (32u), view.limit);
 
 	return offset;
 }
@@ -2742,20 +2840,20 @@ static inline uint32_t fzn_tasks_local_turn_row_longest_ms_offset(situ_view_t vi
  * lengths the message chose, so the frame is not known to hold it, and
  * `validate` reports such a message as malformed (26.27).
  */
-static inline uint64_t fzn_tasks_local_turn_row_longest_ms_get(situ_view_t view)
+static inline uint64_t fzn_tasks_local_turn_row_left_ms_get(situ_view_t view)
 {
-	return situ_in_bounds(view, fzn_tasks_local_turn_row_longest_ms_offset(view), 8u)
-		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_tasks_local_turn_row_longest_ms_offset(view)) + 0u))
+	return situ_in_bounds(view, fzn_tasks_local_turn_row_left_ms_offset(view), 8u)
+		? (uint64_t)(situ_get_be64((situ_base(view) + fzn_tasks_local_turn_row_left_ms_offset(view)) + 0u))
 		: (uint64_t)0;
 }
 /** Does nothing where the member does not fit the view: its offset is a
  * sum of lengths the message chose, and writing past the frame is
  * somebody else's data. `validate` reports such a message (26.27).
  */
-static inline void fzn_tasks_local_turn_row_longest_ms_set(situ_view_t view, uint64_t value)
+static inline void fzn_tasks_local_turn_row_left_ms_set(situ_view_t view, uint64_t value)
 {
-	if (situ_in_bounds(view, fzn_tasks_local_turn_row_longest_ms_offset(view), 8u)) {
-		situ_put_be64((situ_base(view) + fzn_tasks_local_turn_row_longest_ms_offset(view)) + 0u, (uint64_t)value);
+	if (situ_in_bounds(view, fzn_tasks_local_turn_row_left_ms_offset(view), 8u)) {
+		situ_put_be64((situ_base(view) + fzn_tasks_local_turn_row_left_ms_offset(view)) + 0u, (uint64_t)value);
 	}
 }
 
@@ -2768,7 +2866,7 @@ static inline uint32_t fzn_tasks_local_turn_row_text_len_offset(situ_view_t view
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (32u), view.limit);
+	offset = situ_advance_u32(offset, (40u), view.limit);
 
 	return offset;
 }
@@ -2794,7 +2892,7 @@ static inline uint32_t fzn_tasks_local_turn_row_text_offset(situ_view_t view)
 {
 	uint32_t offset = 1u;
 	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
-	offset = situ_advance_u32(offset, (34u), view.limit);
+	offset = situ_advance_u32(offset, (42u), view.limit);
 
 	return offset;
 }
@@ -2826,13 +2924,13 @@ static inline uint8_t *fzn_tasks_local_turn_row_text_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_tasks_local_turn_row_extent(situ_view_t view)
 {
-	uint8_t padded[35];
+	uint8_t padded[43];
 
-	if (!situ_in_bounds(view, 0u, 35u)) {
-		view = situ_view_padded(view, padded, 35u);
+	if (!situ_in_bounds(view, 0u, 43u)) {
+		view = situ_view_padded(view, padded, 43u);
 	}
 
-	uint32_t extent = 35u;
+	uint32_t extent = 43u;
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_tasks_local_turn_row_text_len_get(view)))));
 	return extent;
@@ -2849,7 +2947,7 @@ static inline uint32_t fzn_tasks_local_turn_row_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_tasks_local_turn_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 35u;
+	uint32_t at = 43u;
 	uint32_t pos = 1u;
 	situ_view_t view;
 
@@ -2872,7 +2970,7 @@ static inline situ_err_t fzn_tasks_local_turn_row_required(const uint8_t *data, 
 		at = situ_need_u32(at, len);
 		pos = situ_need_u32(pos, len);
 	}
-	pos = situ_need_u32(pos, 34u);
+	pos = situ_need_u32(pos, 42u);
 
 	/* turn_row.text: reading its length means reading bytes that
 	 * have to be here first. */
@@ -2925,12 +3023,13 @@ situ_err_t fzn_tasks_local_turn_row_validate(situ_view_t view);
 situ_err_t fzn_tasks_local_turn_row_check(situ_view_t view, uint32_t *which);
 #define FZN_TASKS_LOCAL_TURN_ROW_NAME_LEN_CHECK 0u
 #define FZN_TASKS_LOCAL_TURN_ROW_NAME_CHECK 1u
-#define FZN_TASKS_LOCAL_TURN_ROW_RUN_CHECK 2u
-#define FZN_TASKS_LOCAL_TURN_ROW_TURN_CHECK 3u
-#define FZN_TASKS_LOCAL_TURN_ROW_ALIVE_MS_CHECK 4u
-#define FZN_TASKS_LOCAL_TURN_ROW_LONGEST_MS_CHECK 5u
-#define FZN_TASKS_LOCAL_TURN_ROW_TEXT_LEN_CHECK 6u
-#define FZN_TASKS_LOCAL_TURN_ROW_TEXT_CHECK 7u
+#define FZN_TASKS_LOCAL_TURN_ROW_STATED_MS_CHECK 2u
+#define FZN_TASKS_LOCAL_TURN_ROW_RUN_CHECK 3u
+#define FZN_TASKS_LOCAL_TURN_ROW_TURN_CHECK 4u
+#define FZN_TASKS_LOCAL_TURN_ROW_ALIVE_MS_CHECK 5u
+#define FZN_TASKS_LOCAL_TURN_ROW_LEFT_MS_CHECK 6u
+#define FZN_TASKS_LOCAL_TURN_ROW_TEXT_LEN_CHECK 7u
+#define FZN_TASKS_LOCAL_TURN_ROW_TEXT_CHECK 8u
 
 /* ---- struct why_row ---- */
 
@@ -3385,7 +3484,7 @@ static inline situ_err_t fzn_tasks_local_message_body_alive_view(situ_view_t vie
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_tasks_local_at_extent(whole);
-	if (size < 18u) {
+	if (size < 26u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -3423,7 +3522,7 @@ static inline situ_err_t fzn_tasks_local_message_body_ended_view(situ_view_t vie
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_tasks_local_ended_extent(whole);
-	if (size < 29u) {
+	if (size < 37u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);
@@ -3596,7 +3695,7 @@ static inline situ_err_t fzn_tasks_local_message_body_turn_row_view(situ_view_t 
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_tasks_local_turn_row_extent(whole);
-	if (size < 36u) {
+	if (size < 44u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);

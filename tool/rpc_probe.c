@@ -646,7 +646,10 @@ int main(int argc, char **argv)
 		ASK(fzn_rpc_task_list, probe_task, NULL);
 		ASK(fzn_rpc_task_take, "other", 1u, &turn, &got);
 		ASK(fzn_rpc_task_take, "other", 0u, &turn, &got);
-		ASK(fzn_rpc_task_alive, "probe_task", 1, 1, &over);
+		memset(&turn, 0, sizeof(turn));
+		memcpy(turn.name, "probe_task", 11u);
+		turn.stated_ms = turn.run = turn.turn = 1u;
+		ASK(fzn_rpc_task_alive, &turn, &over);
 		if (probe_tasks != 1u || probe_places != 1u || got || !over) {
 			failed++;
 			fprintf(stderr, "rpc_probe: a task was listed %u time(s), %u place(s) planned, a turn of another's given %d, over %d\n",
