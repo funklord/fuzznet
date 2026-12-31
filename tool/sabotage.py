@@ -35584,6 +35584,13 @@ SABOTAGES = [
 		"with the only other host off, a change is asked round for every ten seconds without end, and no timed round comes: caught by live_root_moved e -- sec 2240",
 	),
 	(
+		"gui-own-choices-out-of-sight",
+		"gui/location_view.cpp",
+		"\t\t\t\tarea->ensureWidgetVisible(m_sample, 0, 2 * fontMetrics().height());\n",
+		"\t\t\t\t(void)area;\n",
+		"the notice that a position is kept opens where to stop it out of sight, below a phone's screen -- sec 2241",
+	),
+	(
 		"away-never-noted",
 		"node/daemon.c",
 		"\t\tif (!silent_peer(&pulls[i])) {\n\t\t\tif (a",

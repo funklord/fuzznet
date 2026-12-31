@@ -35,6 +35,7 @@ extern "C" {
 #include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QTableWidget>
@@ -389,6 +390,16 @@ void fzn_location_view::show_own_choices()
 {
 	m_more->setChecked(true);
 	m_sample->setFocus(Qt::OtherFocusReason);
+	/* AND INTO SIGHT, sec 2241, in whatever page scrolls it: on a phone it is far below, and the
+	 * focus scrolls nothing. Once what just opened is laid out. */
+	QTimer::singleShot(0, m_sample, [this] {
+		for (QWidget *up = parentWidget(); up; up = up->parentWidget())
+			if (auto *area = qobject_cast<QScrollArea *>(up)) {
+				if (area->widget() && area->widget()->layout())
+					area->widget()->layout()->activate();
+				area->ensureWidgetVisible(m_sample, 0, 2 * fontMetrics().height());
+			}
+	});
 }
 
 bool fzn_location_view::samples() const { return m_sample->isChecked(); }

@@ -113996,3 +113996,13 @@ The address written into the member's own list by who admitted it: it is the old
 
 **Left:** a contact's host that moved, asked by one that serves no port, is learnt of from the person's other devices or not
 at all. Away from home nothing on the network can answer.
+
+## 2241. Where the position is stopped is scrolled to, 2026-12-31 {#own-choices-in-sight}
+Status:  settled 2026-12-31
+Decides: own-choices-in-sight
+
+`fzn_location_view::show_own_choices`, what the notice that this device keeps its position leads to, opened *More choices* and
+gave the switch the focus, and on a phone the page stayed at its top with the switch below (fuzzypickles, API 36). Whatever
+page scrolls the view is scrolled to it now, once what opened is laid out; a program that did so itself need not.
+
+**Tests:** `location_view_test`. Sabotage: `gui-own-choices-out-of-sight`.

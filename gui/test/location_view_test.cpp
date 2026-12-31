@@ -27,6 +27,8 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QThread>
 #include <QTimer>
@@ -640,6 +642,26 @@ int main(int argc, char **argv)
 				keeps = c;
 		CHECK(more && more->isChecked() && keeps && keeps->isVisible() && v.focusWidget() == keeps,
 		      "where the position is stopped was not shown and ready to be pressed");
+		/* AND IN SIGHT on a page a phone scrolls, sec 2241: the focus alone left it below. */
+		if (more && keeps) {
+			QScrollArea page;
+
+			more->setChecked(false);
+			page.setWidgetResizable(true);
+			page.resize(412, 300);
+			page.setWidget(&v);
+			page.show();
+			QApplication::processEvents();
+			v.show_own_choices();
+			for (int i = 0; i < 5; i++)
+				QApplication::processEvents();
+			const QRect at(keeps->mapTo(page.viewport(), QPoint(0, 0)), keeps->size());
+
+			CHECK(page.verticalScrollBar()->maximum() > 0, "fixture: the page does not scroll");
+			CHECK(page.viewport()->rect().contains(at.center()), "where the position is stopped was opened out of sight");
+			page.takeWidget();
+			v.setParent(nullptr);
+		}
 		v.hide();
 	}
 	/* A CHOICE REFUSED IS SAID, never "keeps its position now" over it. */
