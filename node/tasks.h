@@ -58,7 +58,10 @@
 #define FZN_NODE_TASKS_OLD_MS 3600000u
 
 typedef struct fzn_node_tasks {
-	const fzn_node_records_t *records; /* its `now_ms` is the clock */
+	const fzn_node_records_t *records;
+	/* THE CLOCK TASKS GO BY, ms: the estate's time where there is one (sec 2249), as each host's
+	 * own word is weighed by the others' clocks. NULL: the records'. */
+	uint64_t (*now_ms)(void);
 	const fzn_hash_ops_t *hash;
 	const uint8_t *self; /* this host's key */
 	/* THE ESTATE'S HOSTS, this one among them: the i'th, when it was last heard
@@ -77,6 +80,7 @@ typedef struct fzn_node_tasks {
 	void (*said)(void *ctx, fzn_entry_level_t level, const char *line);
 	void *ctx;
 	uint64_t there_ms; /* 0: FZN_NODE_TASKS_THERE_MS */
+	int clock_known;   /* 1 where `now_ms` is the estate's time by the word of others */
 	struct fzn_node_tasks_state *state; /* this module's, NULL at first */
 } fzn_node_tasks_t;
 
@@ -91,6 +95,9 @@ typedef enum fzn_node_tasks_err {
 } fzn_node_tasks_err_t;
 
 void fzn_node_tasks_free(fzn_node_tasks_t *n);
+/* `now_ms` WAS PUT `step_ms` ON, or back: this host's turns and offers are of the same moments by
+ * it as before, and what is under way here goes on. */
+void fzn_node_tasks_clock_moved(fzn_node_tasks_t *n, int64_t step_ms);
 /* A RECORD OF THESE LISTS CAME from another host: looked at in the next pass. */
 void fzn_node_tasks_moved(fzn_node_tasks_t *n);
 

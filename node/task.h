@@ -203,13 +203,18 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 
 /* WHEN `t` WAS LAST DONE, by its hosts' words: of its latest run, and where two did that one the
  * first of them. 0 where it was not, or a later run was begun and is not done. */
-uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, size_t n);
+uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now);
+
+/* SAID BY A CLOCK THAT WAS WRONG, sec 2249: `w` is of a time, or of a run whose time, is ahead of
+ * `now` by more than clocks set alike may be apart -- a quarter of `alive`, a minute at least. It
+ * says nothing yet. */
+int fzn_task_ahead(const fzn_task_t *t, const fzn_task_word_t *w, uint64_t now);
 
 /* THE NEWEST WORD of this statement, of any run: NULL for none. */
-const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_t *words, size_t n);
+const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now);
 
 /* WHETHER THE RUN BEFORE the one it is at went by with nobody having begun it, nor this one yet. */
-int fzn_task_passed(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s);
+int fzn_task_passed(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s, uint64_t now);
 
 /* WHETHER `host` HAD ITS TURN in this run and lost it: it is passed over. */
 int fzn_task_spent(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s,

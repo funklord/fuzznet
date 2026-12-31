@@ -114182,3 +114182,40 @@ last is kept with the mark now, and an answer to what went to the device itself 
 It is older than the keys of sec 2245, whose first exchange with a host just started made it likelier.
 
 **Tests:** `live_road_back` c, which failed in four runs of seven. Sabotage: `relayed-answered-itself`.
+
+## 2249. A task is done once whatever its program says and a clock reads, 2026-12-31 {#task-once-whatever}
+Status:  settled 2026-12-31
+Decides: task-once-whatever
+
+A review of the tasks (sec 2212) ran against them what can go wrong around one, and found five ways in which work was done
+more than once or not at all. Each was shown by a run before it was mended.
+
+- **A last line that is no clean text had the work done again on every host.** The program's last line is told with how it
+  ended, and a record holds nothing but whole UTF-8, 256 bytes of it. `caf\xe9 copied`, or a long line cut inside a character,
+  was refused, and with it the word that the work was done. What is no character is told as `?`; and where the line cannot be
+  kept for any reason, how it ended is kept without it.
+- **One host's clock ahead stopped a repeating task for the whole estate.** Its word "done, run 961" stood before all that
+  were due for two days. Two things now: tasks go by the estate's time where the others have said what it is (sec 719), not by
+  the host's own clock; and a word of a time, or of a run, further ahead than clocks may be apart (a quarter of `alive`, a
+  minute at least) says nothing until then. A host that learns that its clock was wrong takes such words of its own back, or
+  the runs would be passed over as done when their time came. A clock put right in the middle of a turn does not end it.
+- **A turn whose giving was lost counted as a failure of that host's.** The daemon had given it, the answer never reached
+  the program, and the host was passed over as one that had tried. The program asks again within seconds and is given it
+  again, once 45 s have passed in which one at work would have said so; not where two at once would harm, but then it is put
+  off and no failure.
+- **A task stated anew in words that an older build cannot read went on there in the old ones**, beside the new. The
+  statement stands though it is not read: that host has nothing to do with it, and a program at it is told that its turn is
+  over. It can be stated again or dropped from there.
+- **Past some 480 hosts, live ones were taken for off**: a host unheard for an hour was, and in an estate that large each is
+  asked less often than that. The time is now the one the rest of the daemon goes by, two turns of the siblings (sec 964).
+
+*Rejected:* to refuse a word from a wrong clock as it comes. It would have to come again once it is right, and nothing sends
+it twice.
+
+*Left:* a host that said a run of the future was done, and was never seen again, has that one run passed over when it comes.
+The last of the five is not pinned by a test: it needs an estate of that size.
+
+**Tests:** `tasks_test` (each by itself, with three days of runs after a clock is put right); `live_tasks_clock`, four hosts of
+which the best has its clock two days on. Sabotage: `task-last-line-as-printed`, `task-word-of-the-future-*`,
+`task-turn-lost-with-the-clock`, `task-given-once-though-unheard`, `task-unspoken-is-a-failure`,
+`task-newer-words-passed-over`, `task-by-this-clock-alone`.

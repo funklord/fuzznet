@@ -10313,6 +10313,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 1000 python3 tool/live_alarm_once.py $(BUILD_DIR)/faults/fuzznetd
 	@# WORK DONE ONCE BY THE BEST HOST, and by the next where it fails, sec 2212.
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_tasks.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# AND EACH TIME IT IS DUE, though one host's clock is two days on, sec 2249.
+	@TMPDIR=/dev/shm timeout 400 python3 tool/live_tasks_clock.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A FILE SEVERAL HOSTS HOLD, listened to by one of them, sec 2213.
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_sound_once.py $(BUILD_DIR)/faults/fuzznetd
 	@# A LINE WHOSE TIME HAS COME, sent by one of many devices, sec 2213.

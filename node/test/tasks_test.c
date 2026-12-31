@@ -329,6 +329,8 @@ static struct host {
 	uint64_t asks_ms; /* it says that it is alive so often; 0, at every step */
 	uint64_t dies_ms; /* and takes so long to stop */
 	uint64_t asked, heard_ok, stops;
+	const char *says; /* its last line; NULL "that was it" */
+	unsigned loses;   /* so many answers that gave it a turn are lost on their way */
 	uint64_t back;    /* on again since then, nobody's records heard yet; 0 where they were */
 	fzn_node_task_turn_t turn;
 	uint64_t began, takes, kept_on;
@@ -650,7 +652,7 @@ static void steps(uint64_t ms, uint64_t step)
 					}
 					h->done += fzn_node_tasks_ended(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.stated_ms, h->turn.run,
 					                                h->turn.turn, h->does_fail ? (fzn_task_says_t)h->does_fail : FZN_TASK_SAYS_DONE, 0,
-					                                "that was it", 11u)
+					                                h->says ? h->says : "that was it", h->says ? strlen(h->says) : 11u)
 					                   == FZN_NODE_TASKS_OK && !h->does_fail;
 					h->at = 0;
 				} else if (true_ms - h->asked >= h->asks_ms) {
@@ -675,7 +677,8 @@ static void steps(uint64_t ms, uint64_t step)
 				}
 			}
 			if (h->offers && !h->at
-			    && fzn_node_tasks_take(&h->tasks, "backup", 6u, 1u, &turn, &found) == FZN_NODE_TASKS_OK && found) {
+			    && fzn_node_tasks_take(&h->tasks, "backup", 6u, 1u, &turn, &found) == FZN_NODE_TASKS_OK && found
+			    && !(h->loses && h->loses--)) {
 				h->turn = turn;
 				h->began = h->asked = h->heard_ok = true_ms;
 				h->stops = 0;
@@ -1086,11 +1089,11 @@ static void test_one_after_another(void)
 		w[0].host[0] = 1u, w[0].run = 1u, w[0].says = FZN_TASK_SAYS_DONE, w[0].said_ms = 100u;
 		w[1].host[0] = 2u, w[1].run = 2u, w[1].says = FZN_TASK_SAYS_DONE, w[1].said_ms = 300u;
 		w[2].host[0] = 3u, w[2].run = 2u, w[2].says = FZN_TASK_SAYS_DONE, w[2].said_ms = 250u;
-		CHECK(fzn_task_done_ms(&t, w, 1u) == 100u && fzn_task_done_ms(&t, w, 3u) == 250u, "when it was last done is not the first of its latest run");
+		CHECK(fzn_task_done_ms(&t, w, 1u, 1000u) == 100u && fzn_task_done_ms(&t, w, 3u, 1000u) == 250u, "when it was last done is not the first of its latest run");
 		w[2].run = 3u, w[2].says = FZN_TASK_SAYS_WORKING;
-		CHECK(!fzn_task_done_ms(&t, w, 3u), "while it is being done again it is taken as done");
+		CHECK(!fzn_task_done_ms(&t, w, 3u, 1000u), "while it is being done again it is taken as done");
 		w[2].stated_ms = 6u;
-		CHECK(fzn_task_done_ms(&t, w, 3u) == 300u, "a word of what it said before counts");
+		CHECK(fzn_task_done_ms(&t, w, 3u, 1000u) == 300u, "a word of what it said before counts");
 	}
 
 	estate(4);
@@ -1687,6 +1690,172 @@ static void test_never_two(uint32_t seed, int harmful, unsigned *twice, unsigned
 	*undone_at_all += state_at(0) != FZN_TASK_DONE;
 }
 
+/* ---- by the review of 2026-12-31, sec 2249 -------------------------------------- */
+
+static void test_any_last_line(void)
+{
+	static const char *const SAID[][2] = {
+		{ "caf\xe9 copied", "caf? copied" }, { "\xff\xfe\x80", "??" }, { "cut \xe2\x82", "cut ?" }, { "\xc3\xa9t\xc3\xa9\tok", "\xc3\xa9t\xc3\xa9 ok" },
+	};
+	char longest[400];
+	size_t i;
+
+	for (i = 0; i < sizeof(SAID) / sizeof(SAID[0]); i++) {
+		estate(3);
+		facts(3);
+		steps(10000u, 1000u);
+		hosts[0].says = hosts[1].says = hosts[2].says = SAID[i][0];
+		CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+		steps(1800000u, 1000u);
+		CHECK(done_all() == 1u && takes_all() == 1u, "work whose last line is no clean text was done by more than one");
+		CHECK(state_at(2) == FZN_TASK_DONE && !strcmp(seen.stands.by->text, SAID[i][1]), "what it said last is not told as it can be");
+	}
+	/* LONGER THAN A WORD HOLDS, a character of three bytes at every place it may be cut. */
+	for (i = 0; i < 3u; i++) {
+		size_t at = i;
+
+		memset(longest, 'x', i);
+		while (at + 3u < sizeof(longest)) {
+			memcpy(longest + at, "\xe2\x82\xac", 3u);
+			at += 3u;
+		}
+		longest[at] = '\0';
+		estate(2);
+		facts(2);
+		steps(10000u, 1000u);
+		hosts[0].says = hosts[1].says = longest;
+		CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+		steps(1800000u, 1000u);
+		CHECK(done_all() == 1u && takes_all() == 1u, "work whose last line is long was done by more than one");
+	}
+}
+
+static void test_a_clock_far_ahead(void)
+{
+	const char *const DAY = SAYS("wake=no twice=harmless every=1h");
+	unsigned had;
+
+	/* ITS CLOCK THREE DAYS AHEAD, and it the best: what it says of runs to come counts for nobody. */
+	estate(4);
+	facts(4);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", DAY), "a whole task was not taken");
+	steps(1200000u, 2000u);
+	CHECK(done_all() == 1u, "the first run was not done once");
+	hosts[1].clock = 3 * 86400000;
+	steps(600000u, 2000u);
+	had = hosts[0].done + hosts[2].done + hosts[3].done;
+	steps(4u * 3600000u, 5000u);
+	CHECK(hosts[0].done + hosts[2].done + hosts[3].done >= had + 3u, "one host's clock ahead stops what is done each hour, for the others too");
+	/* PUT RIGHT, by the word of the others: what it said before its time is taken back, and it is done
+	 * once an hour, three days from now as well. */
+	hosts[1].clock = 0;
+	as(1);
+	fzn_node_tasks_clock_moved(&hosts[1].tasks, -3 * (int64_t)86400000);
+	hosts[1].tasks.clock_known = 1;
+	/* AND DOES IT NO MORE, so that no later word takes the place of the last it said. */
+	hosts[1].offers = 0;
+	steps(3600000u, 2000u);
+	had = done_all();
+	steps(3u * 86400000u + 7200000u, 20000u);
+	CHECK(done_all() == had + 74u, "once its clock was right, runs were passed over or done twice");
+
+	/* PUT BACK AND ON AGAIN, nobody hearing it meanwhile, while this host is at it: it goes on. */
+	estate(3);
+	facts(3);
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(120000u, 1000u);
+	CHECK(who() == 1, "the best is not at it");
+	side[1] = 1;
+	hosts[1].clock = -7200000;
+	as(1);
+	fzn_node_tasks_clock_moved(&hosts[1].tasks, -7200000);
+	steps(5000u, 1000u);
+	hosts[1].clock = 0;
+	as(1);
+	fzn_node_tasks_clock_moved(&hosts[1].tasks, 7200000);
+	side[1] = 0;
+	steps(1200000u, 1000u);
+	CHECK(done_all() == 1u && takes_all() == 1u, "a host whose clock was put on and back lost the turn it had");
+}
+
+static void test_an_answer_lost(void)
+{
+	/* THE ONE THAT GAVE THE TURN: its program asks once more, and has it within the minute. */
+	estate(3);
+	facts(3);
+	hosts[1].loses = 1;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(110000u, 1000u);
+	CHECK(who() == 1 && at_it() == 1, "a turn whose giving was lost is not given again");
+	steps(1200000u, 1000u);
+	CHECK(done_all() == 1u, "it was not done once");
+	/* WHERE TWO WOULD HARM it is not given again; and it is no failure of that host's. */
+	estate(3);
+	facts(3);
+	hosts[0].offers = hosts[2].offers = 0;
+	hosts[1].loses = 1;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmful")), "a whole task was not taken");
+	steps(3600000u, 1000u);
+	CHECK(done_all() == 1u, "a host given a turn that it never heard of is held to have failed at it");
+}
+
+/* AS node/tasks.c WRITES a statement of one part, the text not read first. */
+static void stated_by_newer(int i, const char *name, const char *text)
+{
+	char whole[512], member[4u * FZN_TASK_ID_LEN + 8u], value[512], is_hex[2u * FZN_TASK_ID_LEN + 1u];
+	uint8_t id[32], is[32];
+	size_t k;
+
+	as(i);
+	(void)snprintf(whole, sizeof(whole), "%s %s", name, text);
+	CHECK(strlen(whole) < 160u, "the fixture states in one part alone");
+	(void)mix_hash(NULL, id, 32u, (const uint8_t *)name, strlen(name));
+	(void)mix_hash(NULL, is, 32u, (const uint8_t *)whole, strlen(whole));
+	for (k = 0; k < FZN_TASK_ID_LEN; k++) {
+		(void)snprintf(member + 2u * k, 3u, "%02x", id[k]);
+		(void)snprintf(member + 2u * FZN_TASK_ID_LEN + 1u + 2u * k, 3u, "%02x", hosts[i].id.pubkey[k]);
+		(void)snprintf(is_hex + 2u * k, 3u, "%02x", is[k]);
+	}
+	member[2u * FZN_TASK_ID_LEN] = '.';
+	(void)snprintf(member + 4u * FZN_TASK_ID_LEN + 1u, 4u, ".00");
+	(void)snprintf(value, sizeof(value), "0 1 %" PRIu64 " 0 %s %.160s", now_ms(), is_hex, whole);
+	CHECK(fzn_node_records_list_change(&hosts[i].nr, (const uint8_t *)FZN_NODE_TASK_LIST, strlen(FZN_NODE_TASK_LIST),
+	                                   (const uint8_t *)member, strlen(member), 1, (const uint8_t *)value, strlen(value))
+	              == FZN_NODE_RECORDS_OK,
+	      "the fixture could not state in newer words");
+	fzn_node_tasks_moved(&hosts[i].tasks);
+}
+
+static void test_words_of_a_newer_build(void)
+{
+	/* AT IT, and stated again in words this build does not know: it stops, and nobody goes on. */
+	estate(3);
+	facts(3);
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(120000u, 1000u);
+	CHECK(at_it() == 1, "nobody is at it");
+	stated_by_newer(2, "nightly", "do=backup moon=full");
+	steps(60000u, 1000u);
+	CHECK(!at_it(), "a host goes on with a task as it was stated before, where it cannot read what it says now");
+	steps(3600000u, 1000u);
+	CHECK(!done_all() && !at_it(), "a task is done as it said before");
+	/* AND STATED IN WORDS IT KNOWS here, it is done; or dropped. */
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless every=9h")), "a task in newer words cannot be stated again");
+	steps(1200000u, 1000u);
+	CHECK(done_all() == 1u, "a task stated over one in newer words is not done");
+	stated_by_newer(2, "nightly", "do=backup moon=new");
+	steps(5000u, 1000u);
+	as(0);
+	CHECK(fzn_node_tasks_drop(&hosts[0].tasks, "nightly", 7u) == FZN_NODE_TASKS_OK, "a task in newer words cannot be dropped");
+	CHECK(fzn_node_tasks_drop(&hosts[0].tasks, "nightlx", 7u) == FZN_NODE_TASKS_ABSENT, "a task there is not was dropped");
+}
+
 int main(int argc, char **argv)
 {
 	unsigned twice = 0, never = 0;
@@ -1720,6 +1889,10 @@ int main(int argc, char **argv)
 	test_back_from_a_crash();
 	test_voters_away_for_long();
 	test_stated_by_two();
+	test_any_last_line();
+	test_a_clock_far_ahead();
+	test_an_answer_lost();
+	test_words_of_a_newer_build();
 	for (seed = from; seed <= to; seed++) {
 		const unsigned had = twice;
 

@@ -190,7 +190,7 @@ static void place_shown(void *ctx, const fzn_rpc_task_place_t *p)
 		printf("to be done from %s\n", time_words(p->since_ms, at));
 	s->called(p->host, who, sizeof(who));
 	if (s->all) {
-		printf("%s%s\n", who, p->there ? "" : " (not heard for an hour: taken as off)");
+		printf("%s%s\n", who, p->there ? "" : " (not heard lately: taken as off)");
 	} else if (!p->place) {
 		/* WHY holds what that host says of itself. */
 		printf(" no  %s", who);

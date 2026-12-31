@@ -596,6 +596,17 @@ uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w)
 	return silent < long_ || w->says == FZN_TASK_SAYS_CLAIMED ? silent : long_;
 }
 
+int fzn_task_ahead(const fzn_task_t *t, const fzn_task_word_t *w, uint64_t now)
+{
+	const uint64_t apart = t->alive_ms / 4u > 60000u ? t->alive_ms / 4u : 60000u;
+	/* THE TIME OF ITS RUN: of a task after another it is the run's number itself. */
+	const uint64_t of = t->after[0]     ? w->run
+	                    : t->every_ms ? (t->from_ms ? t->from_ms : t->at_ms) + (w->run - 1u) * t->every_ms
+	                                  : 0u;
+
+	return w->said_ms > now + apart || of > now + apart;
+}
+
 static int at_it(const fzn_task_word_t *w)
 {
 	return w->says == FZN_TASK_SAYS_CLAIMED || w->says == FZN_TASK_SAYS_WORKING;
@@ -603,7 +614,7 @@ static int at_it(const fzn_task_word_t *w)
 
 /* THE WORD THAT DECIDES a run's newest turn. One at it goes before one that has ended: a
  * host that gave way says so, and the turn is still the other's. */
-static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t run,
+static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t run, uint64_t now,
                                       int (*better)(void *, const uint8_t *, const uint8_t *), void *ctx)
 {
 	const fzn_task_word_t *top = NULL;
@@ -612,7 +623,7 @@ static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t
 	for (i = 0; i < n; i++) {
 		const fzn_task_word_t *const w = &words[i];
 
-		if (w->stated_ms != t->at_ms || w->run != run)
+		if (w->stated_ms != t->at_ms || w->run != run || fzn_task_ahead(t, w, now))
 			continue;
 		if (w->says == FZN_TASK_SAYS_DONE || w->says == FZN_TASK_SAYS_WRONG) {
 			if (!top || w->turn >= top->turn || (top->says != FZN_TASK_SAYS_DONE && top->says != FZN_TASK_SAYS_WRONG))
@@ -649,7 +660,7 @@ static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t
 	return top;
 }
 
-uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, size_t n)
+uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now)
 {
 	uint64_t run = 0, at = 0;
 	size_t i;
@@ -657,7 +668,7 @@ uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, siz
 	for (i = 0; i < n; i++) {
 		const fzn_task_word_t *const w = &words[i];
 
-		if (w->stated_ms != t->at_ms || w->run < run)
+		if (w->stated_ms != t->at_ms || w->run < run || fzn_task_ahead(t, w, now))
 			continue;
 		/* A LATER RUN SPOKEN OF by anybody is under way or failed: the one before it counts no more. */
 		if (w->run > run)
@@ -674,7 +685,7 @@ uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, siz
 static int after_run(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now, uint64_t newest,
                      int (*better)(void *, const uint8_t *, const uint8_t *), void *ctx, uint64_t *run)
 {
-	const fzn_task_word_t *const w = newest ? decides(t, words, n, newest, better, ctx) : NULL;
+	const fzn_task_word_t *const w = newest ? decides(t, words, n, newest, now, better, ctx) : NULL;
 
 	*run = t->after_ms;
 	/* BEGUN BY A HOST THAT HAS HEARD MORE than this one; or being done yet, as the other was done
@@ -701,12 +712,13 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 		start = from + (run - 1u) * t->every_ms;
 	}
 	/* A RUN STILL BEING DONE when the next is due goes on, one only to be agreed on not; and one that a host whose clock is a
-	 * little ahead has begun is the one. */
+	 * little ahead has begun is the one. By one far ahead, sec 2249, the next day's was begun, and
+	 * taken for done until that day had passed. */
 	for (i = 0; i < n; i++)
-		if (words[i].stated_ms == t->at_ms && words[i].run > newest)
+		if (words[i].stated_ms == t->at_ms && words[i].run > newest && !fzn_task_ahead(t, &words[i], now))
 			newest = words[i].run;
 	if (t->every_ms && newest && newest != run && (newest > run || newest + 1u == run)) {
-		w = decides(t, words, n, newest, better, ctx);
+		w = decides(t, words, n, newest, now, better, ctx);
 		if (newest > run || (w && w->says == FZN_TASK_SAYS_WORKING && now < fzn_task_good_until(t, w))) {
 			run = newest;
 			start = from + (run - 1u) * t->every_ms;
@@ -716,7 +728,7 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 		if (!after_run(t, words, n, now, newest, better, ctx, &run)) {
 			out->state = FZN_TASK_WAITING;
 			out->run = out->turn = 1;
-			out->by = newest ? decides(t, words, n, newest, better, ctx) : NULL;
+			out->by = newest ? decides(t, words, n, newest, now, better, ctx) : NULL;
 			return;
 		}
 		start = run;
@@ -727,7 +739,7 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 	 * is that run to be done now, and not one that is late. */
 	out->since_ms = due = start > t->at_ms ? start : t->at_ms;
 	out->next_run_ms = t->every_ms ? (now < from ? from : start + t->every_ms) : now < from ? from : 0u;
-	w = decides(t, words, n, run, better, ctx);
+	w = decides(t, words, n, run, now, better, ctx);
 	out->by = w;
 	if (w) {
 		out->turn = w->turn;
@@ -758,7 +770,7 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 		out->state = now < out->since_ms ? FZN_TASK_WAITING : FZN_TASK_OPEN;
 }
 
-const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_t *words, size_t n)
+const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now)
 {
 	const fzn_task_word_t *top = NULL;
 	size_t i;
@@ -766,14 +778,14 @@ const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_
 	for (i = 0; i < n; i++) {
 		const fzn_task_word_t *const w = &words[i];
 
-		if (w->stated_ms == t->at_ms
+		if (w->stated_ms == t->at_ms && !fzn_task_ahead(t, w, now)
 		    && (!top || w->run > top->run || (w->run == top->run && (w->turn > top->turn || (w->turn == top->turn && w->said_ms > top->said_ms)))))
 			top = w;
 	}
 	return top;
 }
 
-int fzn_task_passed(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s)
+int fzn_task_passed(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s, uint64_t now)
 {
 	size_t i;
 
@@ -781,7 +793,8 @@ int fzn_task_passed(const fzn_task_t *t, const fzn_task_word_t *words, size_t n,
 	if (!t->every_ms || s->run < 2u || (t->from_ms ? t->from_ms : t->at_ms) + (s->run - 1u) * t->every_ms <= t->at_ms)
 		return 0;
 	for (i = 0; i < n; i++)
-		if (words[i].stated_ms == t->at_ms && words[i].run + 1u >= s->run && words[i].says != FZN_TASK_SAYS_CLAIMED && words[i].began_ms)
+		if (words[i].stated_ms == t->at_ms && words[i].run + 1u >= s->run && words[i].says != FZN_TASK_SAYS_CLAIMED && words[i].began_ms
+		    && !fzn_task_ahead(t, &words[i], now))
 			return 0;
 	return 1;
 }

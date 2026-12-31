@@ -13987,6 +13987,15 @@ static int lately_order(const void *a, const void *b)
 	return memcmp(a, b, FZN_PUBKEY_LEN);
 }
 
+/* HOW LONG AGO IS LATELY, for `count` siblings: an hour, or two turns of them where those are more. */
+static uint64_t lately_window(size_t count)
+{
+	const uint64_t turns = 2u * (count / siblings_a_round() + 1u) * FZN_TUNE("PULL_EVERY", FZND_PULL_EVERY, 86400u) * 1000u;
+	const uint64_t least = FZN_TUNE("LATELY_MS", FZND_LATELY_MS, 86400000u);
+
+	return turns > least ? turns : least;
+}
+
 /* READ AGAIN once half a minute old: when a host was heard is a read of the store. Lately is
  * an hour, or two turns of the siblings where those are more (sec 964): in an estate of a
  * thousand a host asks each of the others once in two hours. */
@@ -14007,9 +14016,7 @@ static void lately_read(void)
 		    count);
 		return;
 	}
-	window = 2u * (count / siblings_a_round() + 1u) * FZN_TUNE("PULL_EVERY", FZND_PULL_EVERY, 86400u) * 1000u;
-	if (window < FZN_TUNE("LATELY_MS", FZND_LATELY_MS, 86400000u))
-		window = FZN_TUNE("LATELY_MS", FZND_LATELY_MS, 86400000u);
+	window = lately_window(count);
 	lately.n = lately.listed = 0;
 	for (i = 0; i < count; i++) {
 		uint64_t heard;
@@ -15243,7 +15250,8 @@ static int task_host_at(void *ctx, size_t i, uint8_t key[32], uint64_t *heard_ms
 	if (i >= n)
 		return 0;
 	memcpy(key, rows[i].key, FZN_PUBKEY_LEN);
-	*heard_ms = i ? rows[i].heard_ms : node_records.now_ms();
+	/* BY THE CLOCK THAT TASKS GO BY: a host is heard by this device's own. */
+	*heard_ms = i ? (rows[i].heard_ms ? rows[i].heard_ms + (uint64_t)estate_offset_ms : 0u) : estate_ms();
 	memcpy(name, rows[i].name, sizeof(rows[i].name));
 	return 1;
 }
@@ -15445,14 +15453,30 @@ static void task_facts(void)
 static void tasks_pass(void)
 {
 	static uint64_t facts_ms;
+	static int64_t apart;
+	static int apart_read;
 	const uint64_t now = mono_ms();
+	int64_t is;
 
 	if (!node_tasks.records || !node_tasks.self || !node_records.now_ms || !node_apply.store || !contact_hash_ops)
 		return;
 	if (!facts_ms || now - facts_ms >= FZN_TUNE("TASK_FACTS_MS", 60000u, 86400000u)) {
 		facts_ms = now ? now : 1u;
 		task_facts();
+		/* HOW LONG A HOST UNHEARD IS THERE, as the rest of the daemon has it: past some five hundred
+		 * each is asked less often than once an hour, and an hour had hosts that were on for off. */
+		lately_read();
+		node_tasks.there_ms = lately_window(lately.listed);
 	}
+	/* THE ESTATE'S TIME PUT ON OR BACK, by this device's clock or by what the others say of it:
+	 * measured against one that nobody sets. */
+	is = (int64_t)(estate_ms() - boot_ms());
+	if (apart_read && (is - apart > 3000 || apart - is > 3000))
+		fzn_node_tasks_clock_moved(&node_tasks, is - apart);
+	if (!apart_read || is - apart > 3000 || apart - is > 3000)
+		apart = is;
+	apart_read = 1;
+	node_tasks.clock_known = clock_state != FZN_NODE_CLOCK_UNSURE;
 	fzn_node_tasks_pass(&node_tasks);
 }
 
@@ -77982,6 +78006,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_tasks.records = &node_records;
 				node_tasks.hash = &hash_ops;
 				node_tasks.self = identity.pubkey;
+				node_tasks.now_ms = estate_ms; /* sec 2249 */
 				node_tasks.host_at = task_host_at;
 				node_tasks.changed = task_changed;
 				node_tasks.keep_on = task_keep_on;
