@@ -1157,8 +1157,8 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 
 		/* NAMED LATE, in the faults build alone: FZN_TUNE_GROUP_NAME_LATE seconds after it
 		 * is first seen, so that a line can come from it before (sec 2221). */
-		if (elsewhere) {
-			const uint64_t late = FZN_TUNE("GROUP_NAME_LATE", 0u, 3600u);
+		const uint64_t late = FZN_TUNE("GROUP_NAME_LATE", 0u, 3600u);
+		if (elsewhere && late) {
 			static uint64_t since;
 
 			if (!since)
