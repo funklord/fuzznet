@@ -43,6 +43,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("issued revocation");
 	case FZN_PERSIST_VOTE:
 		return QStringLiteral("learned vote");
+	case FZN_PERSIST_VOTE_KEPT:
+		return QStringLiteral("vote beside the one in force");
 	case FZN_PERSIST_ROOT_CHANGE:
 		return QStringLiteral("root change");
 	case FZN_PERSIST_OWN_ROOT:
