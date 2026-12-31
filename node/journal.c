@@ -774,11 +774,13 @@ static int file_state(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
 }
 
 /* AS IT IS ABOUT TO BE READ, once the clock has ticked past it, which it has but for a file
- * written a moment ago: not known where a change could still leave its time alone. */
+ * written a moment ago: not known where a change could still leave its time alone. NOT FOR AN EMPTY
+ * ONE, which vouches for nothing: each stream's is made as it is first followed, and a tick waited
+ * for at each held the first start of a host with 300 devices for half a minute. */
 static void file_as_read(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream,
                          fzn_journal_file_state_t *out)
 {
-	if (!file_state(nj, key, stream, 0, out) || !fzn_file_time_wait(out->changed)
+	if (!file_state(nj, key, stream, 0, out) || !out->size || !fzn_file_time_wait(out->changed)
 	    || !file_state(nj, key, stream, 0, out))
 		memset(out, 0, sizeof(*out));
 }

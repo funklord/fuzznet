@@ -111303,6 +111303,11 @@ and its cache dropped, the store of 100000 lines. "Now" is a start with nothing 
 
 The first start after the upgrade is as before. No idle machine and no phone was to be had.
 
+**A stream followed for the first time has an empty file, and is not waited for** (2026-12-31). It is
+made in that moment, so the wait for the clock to tick past a file's time was made at each: 1200 for a
+host with 300 devices, whose first start took 28 s where it had taken 2 to 4. An empty file vouches
+for nothing. `live_faults` f and `live_contact_scale` saw it; the count of waits is now checked.
+
 **Tests:** `journal_place_test` counts records read and signatures checked: nothing new, killed, a backup put
 back with its own files and with later ones, an older build that added, cut and mended between, a
 record changed or gone; a stop half way through the reading, a file cut short at every length; and with

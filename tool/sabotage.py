@@ -47709,6 +47709,11 @@ SABOTAGES = [
 	 """	m_lines->clear();
 """,
 	 "the lines drawn again while a sticker plays leave the view drawing its frames to a line freed; conversation_view_test 'a sticker plays on in a line that is gone' -- sec 2209"),
+	("journal-place-waits-for-an-empty-file",
+	 "node/journal.c",
+	 "if (!file_state(nj, key, stream, 0, out) || !out->size || !fzn_file_time_wait(out->changed)",
+	 "if (!file_state(nj, key, stream, 0, out) || !fzn_file_time_wait(out->changed)",
+	 "the first start of a host with 300 devices takes half a minute; journal_place_test 'waited for the clock at each device' -- sec 2178"),
 	("every-file-shown-when-answered",
 	 "gui/library_view.cpp",
 	 """		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))

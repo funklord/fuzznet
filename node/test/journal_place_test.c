@@ -780,6 +780,33 @@ static void test_times_that_say_nothing(void)
 	(void)stopped(0);
 }
 
+/* STREAMS NEVER FOLLOWED BEFORE, each with a file made for it a moment ago and nothing in it. */
+static void test_many_new_and_empty(void)
+{
+	uint8_t key[FZN_PUBKEY_LEN] = { 0 };
+	char file[sizeof(path[0]) + 80u];
+	size_t k, i, at, ok = 0;
+
+	CHECK(store_of(MANY) && started(1), "fixture: a store");
+	waits = 0;
+	for (k = 0; k < 50u; k++) {
+		key[0] = 0x77u;
+		key[1] = (uint8_t)k;
+		ok += fzn_node_journal_follow_stream(&nj, key, LINES, NULL) == FZN_NODE_JOURNAL_OK;
+	}
+	CHECK(ok == 50u, "fixture: fifty more followed");
+	CHECK(waits == 0u, "a start waited for the clock at each device it had nothing of yet");
+	(void)stopped(1);
+	for (k = 0; k < 50u; k++) {
+		key[1] = (uint8_t)k;
+		at = (size_t)snprintf(file, sizeof(file), "%s/", dir);
+		for (i = 0; i < sizeof(key); i++)
+			at += (size_t)snprintf(file + at, sizeof(file) - at, "%02x", key[i]);
+		(void)snprintf(file + at, sizeof(file) - at, "-%08lx.rec", (unsigned long)LINES);
+		CHECK(unlink(file) == 0, "fixture: its file taken away");
+	}
+}
+
 /* A SYNC WAITS FOR A DISK: as many a call as were asked, and what is not synced when the
  * places are saved is not said to be known. */
 static void test_a_few_synced_at_a_time(void)
@@ -1285,6 +1312,7 @@ int main(void)
 	test_a_stop_in_the_middle();
 	test_a_medium_that_lost_a_byte();
 	test_times_that_say_nothing();
+	test_many_new_and_empty();
 	test_a_few_synced_at_a_time();
 	test_followed_late();
 	test_an_own_record_broken();
