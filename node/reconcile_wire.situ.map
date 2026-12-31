@@ -252,6 +252,16 @@ struct fzn_reconcile_items_query size=139 repr=ValueConverted atomic=NonAtomic
 struct fzn_reconcile_kind size=1
   fzn_reconcile_kind.kind                offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
+struct fzn_reconcile_leave size=4
+  fzn_reconcile_leave.version            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_leave.type               offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_leave.said               offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_leave.more               offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
+struct fzn_reconcile_leave_query size=2
+  fzn_reconcile_leave_query.version      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_leave_query.type         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
 struct fzn_reconcile_object size=5..2050 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_object.len               offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_reconcile_object.object            offset=AbsoluteStatic(0x02) size=Bounded(3, 2048) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

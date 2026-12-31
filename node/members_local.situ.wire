@@ -76,7 +76,7 @@ struct apart_left size=33..252
   @0x0021   0..219    u8         visit  sized-by=visit_len
 
 struct apart_row size=74..273
-  @0x0000   1         u8         state  max=6
+  @0x0000   1         u8         state  max=7
   @0x0001   8         u64        count  big
   @0x0009   32        u8         was  big
   @0x0029   32        u8         host  big

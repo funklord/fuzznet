@@ -1688,6 +1688,99 @@ static void test_an_admin_voted_out_is_said(void)
 	judging_free(j);
 	done(h, 1u);
 }
+static int filed_again;
+
+static int refile_heard(flog_t *p, const flog_msg_t *m)
+{
+	(void)p;
+	filed_again += m->subsystem && !strcmp(m->subsystem, "node/apply") && m->type == FLOG_INFO && m->text
+	               && strstr(m->text, "count at another rank");
+	return 0;
+}
+
+/* `by`'s own name, `value`, given as `rank` at `at`. */
+static void say_name(int by, const char *value, uint64_t at, fzn_setting_rank_t rank)
+{
+	uint8_t b[FZN_SETTING_MAX];
+	size_t len = 0;
+
+	CHECK(fzn_setting_issue_ranked(who[by].pub, &who[by].sign, FZN_SCOPE_HOST, who[by].pub, at, (const uint8_t *)"host/name", 9u, 1,
+	                               (const uint8_t *)value, strlen(value), rank, b, &len) == FZN_SETTING_OK,
+	      "fixture: a name");
+	say_made(by, b, len);
+}
+
+static int named(const struct judging *j, int key, const char *want, fzn_setting_rank_t at)
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank = FZN_SETTING_RANK_ADMIN;
+	size_t len = 0;
+
+	return fzn_node_settings_get(&j->settings, FZN_SCOPE_HOST, who[key].pub, (const uint8_t *)"host/name", 9u, value, &len, &rank) == 1
+	       && len == strlen(want) && !memcmp(value, want, len) && rank == at;
+}
+
+/* A HOST'S NAME FROM BEFORE IT JOINED, sec 2257, when it was its own root: what it says after stands
+ * over it whichever comes first, and as it is put in charge and out again each host files the
+ * one that counts at the same rank. */
+static void test_a_name_from_before_the_join(void)
+{
+	static const size_t ORDERS[][3] = { { 0, 1, 2 }, { 0, 2, 1 } };
+	struct host *h[1];
+	flog_t log;
+	size_t i;
+
+	init_flog_t(&log);
+	log.output_func = refile_heard;
+	log.accepted_msg_type = FLOG_ACCEPT_ALL;
+	for (i = 0; i < sizeof(ORDERS) / sizeof(ORDERS[0]); i++) {
+		struct judging *j;
+		int later;
+
+		say_start(h, 1u);
+		say_grant(A, D, &member_cap, 1000u);
+		say_name(D, "first", 10u, FZN_SETTING_RANK_ROOT);
+		say_name(D, "second", 20u, FZN_SETTING_RANK_HOST);
+		j = judging_new();
+		fzn_revocation_store_set_log(&j->revs, &log);
+		say_hear(j, ORDERS[i]);
+		CHECK(named(j, D, "second", FZN_SETTING_RANK_HOST), "%zu: a member goes by the name it had before it joined", i);
+		CHECK(changes(j->h, A, 0, D) == FZN_NODE_ROOTS_OK, "fixture: D put in charge");
+		j->h->heard = n_acts;
+		say_hear(j, ORDERS[i]);
+		CHECK(named(j, D, "second", FZN_SETTING_RANK_HOST), "%zu: put in charge, it goes by the name it had before", i);
+		n_made = 1u;
+		later = (int)n_made;
+		say_name(D, "third", 30u, FZN_SETTING_RANK_ROOT);
+		say_hear(j, (const size_t[]){ 0, 1 });
+		CHECK(later == 1 && named(j, D, "third", FZN_SETTING_RANK_ROOT), "%zu: what it says in charge is not a root's", i);
+		fzn_revocation_store_set_log(&j->revs, NULL);
+		judging_free(j);
+		done(h, 1u);
+	}
+	/* HEARD WHILE NO MORE THAN A MEMBER, and at a root's rank once it is known to be one. */
+	{
+		struct judging *j;
+
+		say_start(h, 1u);
+		say_grant(A, D, &member_cap, 1000u);
+		say_name(D, "only", 10u, FZN_SETTING_RANK_ROOT);
+		j = judging_new();
+		fzn_revocation_store_set_log(&j->revs, &log);
+		say_hear(j, (const size_t[]){ 0, 1 });
+		filed_again = 0;
+		CHECK(named(j, D, "only", FZN_SETTING_RANK_HOST), "a root's word of one that is none is a root's");
+		CHECK(changes(j->h, A, 0, D) == FZN_NODE_ROOTS_OK, "fixture: D put in charge");
+		j->h->heard = n_acts;
+		n_made = 0;
+		say_hear(j, (const size_t[]){ 0 });
+		CHECK(named(j, D, "only", FZN_SETTING_RANK_ROOT) && filed_again == 1,
+		      "a setting heard before its host was in charge is filed below one heard after, or nothing says it moved (%d)", filed_again);
+		fzn_revocation_store_set_log(&j->revs, NULL);
+		judging_free(j);
+		done(h, 1u);
+	}
+}
 #endif
 
 static void test_an_admin_voted_out(void)
@@ -1917,6 +2010,7 @@ int main(void)
 	test_an_admin_voted_out();
 #ifdef FZN_FLOG_ON
 	test_an_admin_voted_out_is_said();
+	test_a_name_from_before_the_join();
 #endif
 	test_what_was_said_before_the_line();
 	test_a_line_moved_unheard();
