@@ -9,9 +9,12 @@ N and R are two people's hosts, contacts of each other, and L is N's second devi
     b  made again while they are used, and what is said meanwhile comes through
     c  R killed and started again has none of them: N hears that, says the same again, and the two
        make new ones; a line written then is at R in seconds
-    d  R as a host from before all this, put back to it while N has keys with it: it cannot say
-       that it has not, and N asks once nothing is answered; refused, said once, and a line
-       comes through all the same
+    d  R killed and back with its clock two hours fast, as from a flat battery: whatever N seals
+       by R's old clock is stale there, and only a time ask by the lasting key says what it reads
+       (sec 2247)
+    e  R as a host from before all this, its clock right again, put back to it while N has keys
+       with it: it cannot say that it has not, and N asks once nothing is answered; refused, said
+       once, and a line comes through all the same
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script, scratch removed.
 Exit 0 on a pass, 1 on a failure.
@@ -27,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_groups import KEPT_RE, PREKEY_HOST  # noqa: E402
+from live_later import LIBFAKETIME  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 240.0
@@ -154,17 +158,30 @@ def main(argv):
 			print("livecheck: c: killed and started again, told so and given new keys: a line there %.1f s after it was "
 			      "written, %.1f s after the start" % (took, time.monotonic() - started_at))
 
+			if os.path.exists(LIBFAKETIME):
+				started["r"].proc.kill()
+				started.pop("r").stop()
+				os.environ.update(LD_PRELOAD=LIBFAKETIME, FAKETIME="+7200s", FAKETIME_DONT_FAKE_MONOTONIC="1")
+				start("r")
+				for k in ("LD_PRELOAD", "FAKETIME", "FAKETIME_DONT_FAKE_MONOTONIC"):
+					os.environ.pop(k)
+				took = line(25, "byitsclock", "d", 30.0)
+				print("livecheck: d: back with its clock two hours fast: a line there %.1f s after it was "
+				      "written" % took)
+			else:
+				print("livecheck: SKIPPED d: no libfaketime here")
+
 			started.pop("r").stop()
 			os.environ["FZN_TUNE_FRESH_NONE"] = "1"
 			start("r")
 			os.environ.pop("FZN_TUNE_FRESH_NONE")
-			line(30, "tooldforit", "d", 40.0)
-			logged("n", REFUSED % short("r"), "d")
-			line(31, "andagain", "d")
+			line(30, "tooldforit", "e", 40.0)
+			logged("n", REFUSED % short("r"), "e")
+			line(31, "andagain", "e")
 			time.sleep(5.0)
 			if count("n", REFUSED % short("r")) != 1:
-				raise failed("d: a host that makes no keys was asked %d times" % count("n", REFUSED % short("r")))
-			print("livecheck: d: a host from before them is talked to as before")
+				raise failed("e: a host that makes no keys was asked %d times" % count("n", REFUSED % short("r")))
+			print("livecheck: e: a host from before them is talked to as before")
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

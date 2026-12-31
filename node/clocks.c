@@ -251,6 +251,14 @@ fzn_node_clocks_err_t fzn_node_offsets_note(fzn_node_offsets_t *o,
 		memcpy(r->peer, peer, FZN_PUBKEY_LEN);
 		made = FZN_NODE_CLOCKS_NEW;
 	}
+	/* ITS CLOCK WAS MOVED since the last sample: the ones before say nothing of it now. */
+	if (r->n) {
+		const int64_t last = r->offset_ms[(r->next + FZN_NODE_OFFSET_SAMPLES - 1u) % FZN_NODE_OFFSET_SAMPLES];
+
+		if (offset_ms - last >= FZN_NODE_CLOCK_WRONG_MS || last - offset_ms >= FZN_NODE_CLOCK_WRONG_MS)
+			r->n = r->next = 0;
+	}
+	r->missed = 0;
 	r->offset_ms[r->next] = offset_ms;
 	r->rtt_ms[r->next] = rtt_ms;
 	r->next = (r->next + 1u) % FZN_NODE_OFFSET_SAMPLES;
@@ -327,6 +335,22 @@ uint64_t fzn_node_offsets_at(const fzn_node_offsets_t *o, const uint8_t peer[FZN
 	const fzn_node_offset_t *r = offset_row(o, peer);
 
 	return r ? r->at : 0u;
+}
+
+void fzn_node_offsets_missed(fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; o && peer && i < o->used; i++)
+		if (memcmp(o->rows[i].peer, peer, FZN_PUBKEY_LEN) == 0)
+			o->rows[i].missed = 1;
+}
+
+int fzn_node_offsets_with_others(const fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBKEY_LEN])
+{
+	const fzn_node_offset_t *r = offset_row(o, peer);
+
+	return r && r->at && !r->missed;
 }
 
 size_t fzn_node_offsets_local(fzn_node_offsets_t *o, fzn_origin_t origin,

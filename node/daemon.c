@@ -10800,9 +10800,10 @@ static int opening_begin(const struct pull_target *pt, uint8_t *message, size_t 
 	}
 	/* AND ITS CLOCK, where it has been read before: one never read is asked
 	 * alone, which a host whose clock is far off answers and this it would not
-	 * (sec 757). Another trip a minute is what it saves; the time the answer
-	 * takes to make is in the sample's trip, which the offsets weigh. */
-	if (fzn_node_offsets_at(&node_offsets, pt->pairing.node)
+	 * (sec 757), and so is one that did not answer it here (sec 2247). Another
+	 * trip a minute is what it saves; the time the answer takes to make is in
+	 * the sample's trip, which the offsets weigh. */
+	if (fzn_node_offsets_with_others(&node_offsets, pt->pairing.node)
 	    && fzn_node_offsets_at(&node_offsets, pt->pairing.node) + TIME_ASK_EVERY <= wall_clock()) {
 		uint8_t ask[FZN_NODE_TIME_ASK_LEN];
 		size_t ask_len = 0;
@@ -11357,6 +11358,8 @@ static void time_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 	if (i >= FZN_NODE_ASKS_MAX || !time_asks[i].used)
 		return;
 	time_asks[i].used = 0;
+	if (!reply)
+		fzn_node_offsets_missed(&node_offsets, time_asks[i].peer);
 	/* WHICH OF OTHER PEOPLE'S HOSTS ARE THERE, sec 2235, learnt of all of them at once. */
 	if (!time_asks[i].estate && !time_asks[i].via) {
 		if (reply)
@@ -46534,6 +46537,10 @@ static int fresh_begin(const uint8_t lasting[FZN_AEAD_KEY_LEN])
 	sent = fzn_node_asks_send(&round_asks, &pt->caller, request, sizeof(request), wall_clock() + 60u, FZND_FRESH_WAIT_MS,
 	                          fresh_answered, out);
 	fresh_beginning = 0;
+	/* AND WHAT ITS CLOCK SAYS, sec 2247, where it started again or has gone quiet: one that
+	 * was put right or wrong meanwhile refuses the ask for keys itself until this is known. */
+	if (sent && row->now.made_ms && (out->unknown || row->silent_ms))
+		(void)time_ask_as(pt, peer_in_estate(pt), 0, 1, wall_clock());
 	if (!sent)
 		fresh_answered(out, NULL, 0);
 	return sent;

@@ -214,6 +214,15 @@ static void test_the_offsets(void)
 		(void)fzn_node_offsets_note(&o, a, 1, 6000 + (int64_t)i, 50, 103);
 	CHECK(fzn_node_offsets_of(&o, a, &off, &rtt) && off == 6007 && rtt == 50u,
 	      "samples past the window were not let go, or of equals not the newest kept");
+	/* ITS CLOCK MOVED, two hours on and back: what it says now, whatever the trip took. */
+	(void)fzn_node_offsets_note(&o, a, 1, 7206007, 900, 103);
+	CHECK(fzn_node_offsets_of(&o, a, &off, &rtt) && off == 7206007 && rtt == 900u,
+	      "a clock that was moved is gone by as it read before");
+	fzn_node_offsets_missed(&o, a);
+	CHECK(!fzn_node_offsets_with_others(&o, a), "a clock not answered for is asked with other things again");
+	(void)fzn_node_offsets_note(&o, a, 1, 6007, 50, 103);
+	CHECK(fzn_node_offsets_of(&o, a, &off, &rtt) && off == 6007 && rtt == 50u && fzn_node_offsets_with_others(&o, a),
+	      "a clock put right is gone by as it read while wrong, or not asked with other things again");
 	CHECK(fzn_node_offsets_note(&o, b, 1, -2000, 3, 104) == FZN_NODE_CLOCKS_ROOM,
 	      "a second peer in a table of one was not ROOM");
 	CHECK(fzn_node_offsets_use(&o, big, 64)

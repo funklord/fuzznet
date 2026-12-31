@@ -138,6 +138,7 @@ typedef struct fzn_node_offset {
 	size_t n, next;     /* samples held, and where the next goes */
 	uint64_t at;        /* when last sampled, this node's clock, seconds */
 	int estate;         /* 1: a device of this node's own estate, counted in its time */
+	int missed;         /* 1: asked among other things since, and not answered */
 } fzn_node_offset_t;
 
 typedef struct fzn_node_offsets {
@@ -154,7 +155,10 @@ int fzn_node_offsets_use(fzn_node_offsets_t *o, fzn_node_offset_t *rows, size_t 
  * this node's own estate, whose clock estate time is made of, 0 for any
  * other peer -- a contact's never moves it (sec 719). Rows not sampled
  * since `now - FZN_NODE_CLOCKS_KEEP_S` are forgotten first. OK, NEW for a
- * peer not held before, ROOM to grow and note again. */
+ * peer not held before, ROOM to grow and note again. A sample a minute or more
+ * from those before it is of a clock that was put right, or wrong, and they are
+ * let go (sec 2247): the filter would go by the best of them for as long as it
+ * is held, eight samples on. */
 fzn_node_clocks_err_t fzn_node_offsets_note(fzn_node_offsets_t *o,
                                             const uint8_t peer[FZN_PUBKEY_LEN], int estate,
                                             int64_t offset_ms, uint64_t rtt_ms, uint64_t now);
@@ -170,6 +174,13 @@ int fzn_node_offsets_of(const fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBK
 
 /* When `peer` was last sampled, 0 for never. */
 uint64_t fzn_node_offsets_at(const fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBKEY_LEN]);
+
+/* ITS CLOCK WAS ASKED WITH OTHER THINGS AND NOTHING CAME, sec 2247: what goes with others is
+ * refused where the clocks have moved apart, and a time ask alone is answered then too. */
+void fzn_node_offsets_missed(fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBKEY_LEN]);
+
+/* Whether it may be asked with others: sampled, and no such ask unanswered since. */
+int fzn_node_offsets_with_others(const fzn_node_offsets_t *o, const uint8_t peer[FZN_PUBKEY_LEN]);
 
 /* `list offset [FROM]` -> `ok TOTAL FROM KEY,OFFSET_MS,RTT_MS,AT ...`: every
  * peer sampled, its filtered offset (its clock less this one's, signed),

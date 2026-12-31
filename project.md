@@ -114147,3 +114147,24 @@ That takes a third person who named one of the two devices as theirs.
 
 **Tests:** `live_device_of_another`, fourteen of fourteen at once, where 5 of 12 failed with the first mended alone.
 Sabotage: `worded-dropped-as-anothers`, `asked-answered-unsent`.
+
+## 2247. A host whose clock was moved is gone by at once, 2026-12-31 {#clock-moved}
+Status:  settled 2026-12-31
+Decides: clock-moved
+
+A request says until when it is good by the clock of the host it is for (sec 719), so whoever talks to a host needs what its
+clock reads. Where that clock is put right, or comes back wrong from a flat battery, all it is told is refused in silence. A
+time ask alone is answered then. Three things kept the answer from helping:
+
+- **The filter went by the sample with the shortest trip of the last eight, one a minute**, so the first right sample
+  changed nothing until the old ones were gone, about eight minutes. A sample a minute or more from the one before is of a
+  clock that was moved, and the old ones are let go.
+- **A device of the own estate was asked for its time among its other questions**, to save a trip (sec 757), and refused
+  them together. One that did not answer there is asked alone.
+- **A host's time was asked under keys it no longer had** (sec 2245), and nothing would have reached it until those were a
+  day old. That was in no build anybody had: a review found it, and `live_fresh` d showed it three times of three. A time ask
+  goes under the pair's lasting key, and is sent beside the ask for new keys to a host that started again or has gone quiet.
+
+A line for a host back with its clock two hours fast is there about 2 s after it is written.
+
+**Tests:** `clocks_test`; `live_fresh` d and e. Sabotage: `clock-*`, `fresh-time-asked-under-them`.
