@@ -54,7 +54,7 @@ struct fzn_delegated_place {
 	QString host, why, facts;
 	quint32 place;
 	bool there, spent;
-	quint64 after_ms;
+	quint64 since_ms, after_ms;
 };
 
 /* WHAT THE NODE SAID to words asked of it: `why` what is wrong with them, in its own words. */
@@ -161,6 +161,15 @@ static QHash<QString, QStringList> words_of(const QString &text)
 	return out;
 }
 
+/* THE MOMENT `from=` IS, ms since 1970: what the machine that took the statement says it is, `phase`,
+ * where that is a time of the clock; 0 where nobody has said yet. */
+static qint64 moment_of(const QHash<QString, QStringList> &said)
+{
+	const QString from = said.value(QStringLiteral("from")).value(0), phase = said.value(QStringLiteral("phase")).value(0);
+
+	return from.isEmpty() ? 0 : phase.isEmpty() ? from.toLongLong() : phase.toLongLong();
+}
+
 /* A STATEMENT IN SENTENCES, one for each thing said, in the order the form asks them: read
  * back so, a person sees whether it says what they meant. */
 static QStringList statement_words(const QString &text)
@@ -208,7 +217,8 @@ static QStringList statement_words(const QString &text)
 		                              "agree before one begins."));
 	if (!(v = one("from")).isEmpty())
 		out << QObject::tr("It is not begun before %1.")
-		               .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(v.toLongLong()), QLocale::ShortFormat));
+		               .arg(moment_of(said) ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(moment_of(said)), QLocale::ShortFormat)
+		                                    : v);
 	if (!(v = one("every")).isEmpty())
 		out << QObject::tr("It is done again and again, %1 apart.").arg(length_words(v));
 	return out;
@@ -256,6 +266,11 @@ static QString plan_words(const fzn_delegated_plan &plan, const std::function<QS
 	if (may > order.size())
 		order << QObject::tr("And after them %n more.", nullptr, may - (int)order.size());
 	out << (may ? order.join(QLatin1Char('\n')) : QObject::tr("None of your machines may do it as things stand."));
+	/* WHEN, where that is to come: a time of the clock is read back as the day it is. */
+	const quint64 since = plan.places.isEmpty() ? 0 : plan.places.first().since_ms;
+	if (may && since > (quint64)QDateTime::currentMSecsSinceEpoch())
+		out << QObject::tr("That is from %1.")
+		               .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch((qint64)since), QLocale::ShortFormat));
 	for (const QString &why : reasons) {
 		const QStringList &names = lacking[why];
 		QString who = names.mid(0, NAMED_MOST).join(QObject::tr(", "));
@@ -958,7 +973,7 @@ public:
 	/* THE TIME AS IT WAS STATED while nobody sets another: the fields hold whole minutes. */
 	QString from_text() const
 	{
-		const QDateTime at(m_date->date(), m_time->time()), was = QDateTime::fromMSecsSinceEpoch(m_from.toLongLong());
+		const QDateTime at(m_date->date(), m_time->time()), was = QDateTime::fromMSecsSinceEpoch(m_from_ms);
 
 		return !m_from.isEmpty() && at.date() == was.date() && at.time().hour() == was.time().hour()
 		                       && at.time().minute() == was.time().minute()
@@ -975,7 +990,7 @@ public:
 		const auto one = [&said](const char *word) { return said.value(QLatin1String(word)).value(0); };
 		const qint64 hour = 3600000, now = QDateTime::currentMSecsSinceEpoch();
 		const QString from = one("from");
-		const QDateTime at = QDateTime::fromMSecsSinceEpoch(from.isEmpty() ? (now / hour + 1) * hour : from.toLongLong());
+		const QDateTime at = QDateTime::fromMSecsSinceEpoch(from.isEmpty() ? (now / hour + 1) * hour : moment_of(said));
 
 		changes = named;
 		m_name->setText(named);
@@ -994,6 +1009,7 @@ public:
 		m_date->setDate(at.date());
 		m_time->setTime(QTime(at.time().hour(), at.time().minute()));
 		m_from = from;
+		m_from_ms = moment_of(said);
 		m_later->setChecked(!from.isEmpty());
 		m_date->setVisible(!from.isEmpty());
 		m_time->setVisible(!from.isEmpty());
@@ -1234,6 +1250,7 @@ private:
 	QMap<QString, QStringList> m_offers;
 	bool m_known = false;
 	QString m_from;
+	qint64 m_from_ms = 0;
 	QLabel *m_title, *m_note, *m_offered, *m_said, *m_plan;
 	QScrollArea *m_scroll, *m_beside;
 	QVBoxLayout *m_col;
@@ -1587,7 +1604,7 @@ static void place_kept(void *ctx, const fzn_rpc_task_place_t *p)
 {
 	static_cast<QList<fzn_delegated_place> *>(ctx)->append({ QString::fromLatin1(p->host), QString::fromUtf8(p->why),
 	                                                         QString::fromUtf8(p->facts), p->place, p->there != 0, p->spent != 0,
-	                                                         p->after_ms });
+	                                                         p->since_ms, p->after_ms });
 }
 
 fzn_delegated_plan fzn_delegated_view::ask_plan(const QString &name, const QString &text)

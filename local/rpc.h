@@ -182,13 +182,14 @@ typedef struct fzn_rpc_task {
 	uint32_t able, tried;                  /* how many hosts may do it, and how many of them did try */
 	char undone[256];                      /* why nobody does it, "" where somebody does or will */
 	char said[257];                        /* what the last to end it said of it */
-	char text[4097];
+	char text[4097];                       /* as stated, and after that ` phase=MS`, when `from=` is, and ` voters=` */
 } fzn_rpc_task_t;
 typedef struct fzn_rpc_task_place {
 	char host[65];
 	uint32_t place; /* 1 the best, 0: it may not, and `why` */
 	int there, spent;
-	uint64_t after_ms;
+	uint64_t since_ms; /* when the task is to be done, or was */
+	uint64_t after_ms; /* and how long after that its turn comes */
 	char why[256];
 	char facts[8193];
 } fzn_rpc_task_place_t;

@@ -109,13 +109,15 @@ struct task_row {
 }
 
 // PLACE 1 the best; 0 for one that may not, WHY saying what it lacks. THERE
-// 1 where it was heard lately, SPENT 1 where it had its turn. AFTER_MS how
-// long it lets those before it have first.
+// 1 where it was heard lately, SPENT 1 where it had its turn. SINCE_MS when
+// the task is to be done, or was, AFTER_MS how long this one then lets those
+// before it have first.
 struct place_row {
 	u8   host[32];
 	u32  place;
 	u8   there [max = 1];
 	u8   spent [max = 1];
+	u64  since_ms;
 	u64  after_ms;
 	u8   why_len [max = 255];
 	u8   why[why_len];

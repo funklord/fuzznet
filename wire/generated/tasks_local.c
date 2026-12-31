@@ -678,7 +678,7 @@ situ_err_t fzn_tasks_local_place_row_check(situ_view_t view, uint32_t *which)
 	/* place_row.why: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
-	if (situ_remaining_u32(view.limit, 47u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[46u])))) {
+	if (situ_remaining_u32(view.limit, 55u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u])))) {
 		*which = FZN_TASKS_LOCAL_PLACE_ROW_WHY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}

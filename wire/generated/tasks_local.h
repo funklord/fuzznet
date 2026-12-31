@@ -2329,8 +2329,8 @@ situ_err_t fzn_tasks_local_task_row_check(situ_view_t view, uint32_t *which);
 
 /* ---- struct place_row ---- */
 
-#define FZN_TASKS_LOCAL_PLACE_ROW_SIZE_MIN   49u
-#define FZN_TASKS_LOCAL_PLACE_ROW_SIZE_MAX   8496u
+#define FZN_TASKS_LOCAL_PLACE_ROW_SIZE_MIN   57u
+#define FZN_TASKS_LOCAL_PLACE_ROW_SIZE_MAX   8504u
 
 /* INVALIDATION: a place_row view, and every view derived from
  * it, is invalidated by writing `facts_len`, `why_len` -- those decide where the
@@ -2413,47 +2413,59 @@ static inline void fzn_tasks_local_place_row_spent_set(situ_view_t view, uint8_t
 	(situ_base(view))[37u] = (uint8_t)value;
 }
 
-/** place_row.after_ms : u64  at AbsoluteStatic(0x26)
+/** place_row.since_ms : u64  at AbsoluteStatic(0x26)
  * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
-static inline uint64_t fzn_tasks_local_place_row_after_ms_get(situ_view_t view)
+static inline uint64_t fzn_tasks_local_place_row_since_ms_get(situ_view_t view)
 {
 	return (uint64_t)(situ_get_be64(situ_base(view) + 38u));
 }
-static inline void fzn_tasks_local_place_row_after_ms_set(situ_view_t view, uint64_t value)
+static inline void fzn_tasks_local_place_row_since_ms_set(situ_view_t view, uint64_t value)
 {
 	situ_put_be64(situ_base(view) + 38u, (uint64_t)value);
 }
 
+/** place_row.after_ms : u64  at AbsoluteStatic(0x2E)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_tasks_local_place_row_after_ms_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 46u));
+}
+static inline void fzn_tasks_local_place_row_after_ms_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 46u, (uint64_t)value);
+}
+
 #define FZN_TASKS_LOCAL_PLACE_ROW_WHY_LEN_VALUE_MAX 255u
 
-/** place_row.why_len : u8  at AbsoluteStatic(0x2E)
+/** place_row.why_len : u8  at AbsoluteStatic(0x36)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint8_t fzn_tasks_local_place_row_why_len_get(situ_view_t view)
 {
-	return (uint8_t)((uint8_t)(situ_base(view))[46u]);
+	return (uint8_t)((uint8_t)(situ_base(view))[54u]);
 }
 static inline uint8_t *fzn_tasks_local_place_row_why_len_ptr(situ_view_t view)
 {
-	return (uint8_t *)(situ_base(view) + 46u);
+	return (uint8_t *)(situ_base(view) + 54u);
 }
 /* No plain setter: `why_len` decides where later members
  * start, so writing it must invalidate outstanding views. Use
  * fzn_tasks_local_place_row_why_len_set(),
  * which takes the message and bumps its generation. */
 
-/** place_row.why : u8  at AbsoluteStatic(0x2F)
+/** place_row.why : u8  at AbsoluteStatic(0x37)
  * size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
  */
 static inline uint32_t fzn_tasks_local_place_row_why_len(situ_view_t view)
 {
-	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[46u])),
-		situ_remaining_u32(view.limit, 47u));
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u])),
+		situ_remaining_u32(view.limit, 55u));
 }
 static inline uint8_t *fzn_tasks_local_place_row_why_ptr(situ_view_t view)
 {
-	return situ_base(view) + 47u;
+	return situ_base(view) + 55u;
 }
 
 /* No setter: mutate is Shifting.
@@ -2469,8 +2481,8 @@ static inline uint8_t *fzn_tasks_local_place_row_why_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_tasks_local_place_row_facts_len_offset(situ_view_t view)
 {
-	uint32_t offset = 47u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[46u]))), view.limit);
+	uint32_t offset = 55u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u]))), view.limit);
 
 	return offset;
 }
@@ -2494,8 +2506,8 @@ static inline uint16_t fzn_tasks_local_place_row_facts_len_get(situ_view_t view)
  */
 static inline uint32_t fzn_tasks_local_place_row_facts_offset(situ_view_t view)
 {
-	uint32_t offset = 47u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[46u]))), view.limit);
+	uint32_t offset = 55u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u]))), view.limit);
 	offset = situ_advance_u32(offset, (2u), view.limit);
 
 	return offset;
@@ -2528,14 +2540,14 @@ static inline uint8_t *fzn_tasks_local_place_row_facts_ptr(situ_view_t view)
  */
 static inline uint32_t fzn_tasks_local_place_row_extent(situ_view_t view)
 {
-	uint8_t padded[49];
+	uint8_t padded[57];
 
-	if (!situ_in_bounds(view, 0u, 49u)) {
-		view = situ_view_padded(view, padded, 49u);
+	if (!situ_in_bounds(view, 0u, 57u)) {
+		view = situ_view_padded(view, padded, 57u);
 	}
 
-	uint32_t extent = 49u;
-	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[46u]))));
+	uint32_t extent = 57u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[54u]))));
 	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_tasks_local_place_row_facts_len_get(view)))));
 	return extent;
 }
@@ -2551,8 +2563,8 @@ static inline uint32_t fzn_tasks_local_place_row_extent(situ_view_t view)
  */
 static inline situ_err_t fzn_tasks_local_place_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 49u;
-	uint32_t pos = 47u;
+	uint32_t at = 57u;
+	uint32_t pos = 55u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -2564,12 +2576,12 @@ static inline situ_err_t fzn_tasks_local_place_row_required(const uint8_t *data,
 
 	/* place_row.why: reading its length means reading bytes that
 	 * have to be here first. */
-	if (have < 47u) {
+	if (have < 55u) {
 		*need = at;
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[46u]));
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[54u]));
 
 		at = situ_need_u32(at, len);
 		pos = situ_need_u32(pos, len);
@@ -2607,7 +2619,7 @@ static inline void fzn_tasks_local_place_row_facts_len_set(situ_msg_t *msg, situ
 }
 static inline void fzn_tasks_local_place_row_why_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
 {
-	(situ_base(view))[46u] = (uint8_t)value;
+	(situ_base(view))[54u] = (uint8_t)value;
 	situ_msg_touch(msg);
 }
 
@@ -3181,7 +3193,7 @@ situ_err_t fzn_tasks_local_why_row_check(situ_view_t view, uint32_t *which);
 /* ---- struct message ---- */
 
 #define FZN_TASKS_LOCAL_MESSAGE_SIZE_MIN   2u
-#define FZN_TASKS_LOCAL_MESSAGE_SIZE_MAX   8498u
+#define FZN_TASKS_LOCAL_MESSAGE_SIZE_MAX   8506u
 
 /* INVALIDATION: a message view, and every view derived from
  * it, is invalidated by writing `op` -- those decide where the
@@ -3239,7 +3251,7 @@ static inline fzn_tasks_local_op_t fzn_tasks_local_message_op_get(situ_view_t vi
  * which takes the message and bumps its generation. */
 
 /* message.body : variant  at AbsoluteStatic(0x02)
- * size=Bounded(0, 8496) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ * size=Bounded(0, 8504) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
 /* `body` is a variant: exactly one of `state`, `again`, `drop`, `list`, `plan`, `take`, `alive`, `ended`, `fact`, `task_row`, `place_row`, `turn_row`, `why_row` is
  * present, and which one is in the discriminant. The variant has no
@@ -3652,7 +3664,7 @@ static inline situ_err_t fzn_tasks_local_message_body_place_row_view(situ_view_t
 		return SITU_ERR_BOUNDS;
 	}
 	const uint32_t size = fzn_tasks_local_place_row_extent(whole);
-	if (size < 49u) {
+	if (size < 57u) {
 		return SITU_ERR_BOUNDS;
 	}
 	return situ_view_sub(view, 2u, size, out);

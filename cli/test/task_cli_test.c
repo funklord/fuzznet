@@ -30,7 +30,7 @@ static int failures, checks;
 static struct {
 	int given, over_at; /* `over_at`: the how-many'th alive is told that it is over; 0 none */
 	int alives, ends;
-	uint64_t left_ms, alive_ms;
+	uint64_t left_ms, alive_ms, begins;
 	const char *text;
 	fzn_rpc_task_how_t how;
 	char said[257];
@@ -60,6 +60,7 @@ int fzn_rpc_task_plan(fzn_rpc_t *c, const char *name, const char *text, char *wh
 	(void)snprintf(p.host, sizeof(p.host), "ab");
 	(void)snprintf(p.why, sizeof(p.why), "its os is \033[2Jx");
 	(void)snprintf(p.facts, sizeof(p.facts), "os=\033[2Jx");
+	p.since_ms = node.begins;
 	each(ctx, &p);
 	return 0;
 }
@@ -193,6 +194,11 @@ static void test_nothing_acts_on_the_terminal(void)
 	is = printed("task-plan", "nightly", none, &rc);
 	CHECK(rc == 0 && strstr(is, "no  host-ab: its os is ^["), "why a host may not is not told");
 	CHECK(!strchr(is, '\033'), "what a host says of itself reached the terminal as it is, by a plan");
+	/* WHEN, as a date. */
+	CHECK(!strstr(is, "to be done from"), "what is to be done now is told to wait");
+	node.begins = 1900000040000u;
+	is = printed("task-plan", "nightly", none, &rc);
+	CHECK(rc == 0 && !strncmp(is, "to be done from 2030-03-17 ", 27u), "from when it is to be done is not told as a date");
 	is = printed("task-list", NULL, none, &rc);
 	CHECK(rc == 0 && strstr(is, "nightly: ") && !strchr(is, '\033'), "what a host says reached the terminal as it is, by a list");
 }

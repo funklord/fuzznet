@@ -34,6 +34,7 @@ typedef const char *(*called_t)(const char *key, char *out, size_t cap);
 struct showing {
 	called_t called;
 	size_t n;
+	uint64_t now_ms;
 	int all; /* what is so of each host, and not who may do it */
 };
 
@@ -118,9 +119,11 @@ static void task_shown(void *ctx, const fzn_rpc_task_t *t)
 static void place_shown(void *ctx, const fzn_rpc_task_place_t *p)
 {
 	struct showing *const s = ctx;
-	char who[256], after[48];
+	char who[256], after[48], at[32];
 
-	s->n++;
+	/* WHEN, before who: a time typed as `from=02:00` is read back as the day it is. */
+	if (!s->n++ && !s->all && p->since_ms > s->now_ms)
+		printf("to be done from %s\n", time_words(p->since_ms, at));
 	s->called(p->host, who, sizeof(who));
 	if (s->all) {
 		printf("%s%s\n", who, p->there ? "" : " (not heard for an hour: taken as off)");
@@ -447,7 +450,7 @@ static int offered(fzn_rpc_t *c, const char *operation, char **command)
 
 int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, called_t called)
 {
-	struct showing s = { called, 0, 0 };
+	struct showing s = { called, 0, (uint64_t)time(NULL) * 1000u, 0 };
 	char text[WORDS_MAX + 1u], why[1025] = "";
 	int rc;
 

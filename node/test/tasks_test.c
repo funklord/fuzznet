@@ -4,6 +4,8 @@
  * carried where they are joined: hosts die, are cut off and come back, and the count of who is
  * at it at one time is what is tested. */
 
+#define _POSIX_C_SOURCE 200809L
+
 #include "../task.h"
 #include "../tasks.h"
 #include "../../messages/line.h"
@@ -13,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int failures, checks;
 
@@ -91,7 +94,8 @@ static void test_what_it_says(void)
 	static const char *const NOT[] = {
 		"do=Backup", "do=backup do=backup", "needs=", "needs=disk>=many", "needs=a,,b", "best=disk", "best=most:",
 		"best=is:power", "wake=yes", "until=5", "next=0s", "alive=4x", "longest=99999d", "twice=maybe",
-		"from=now", "every=", "with=%zz", "with=%", "with=%4", "voters=12", "whatever=1", "word",
+		"from=now", "from=5", "from=2:00", "from=24:00", "from=02:60", "from=2027-02-29T02:00", "from=2027-1-05T02:00",
+		"from=2027-01-05", "phase=x", "every=", "with=%zz", "with=%", "with=%4", "voters=12", "whatever=1", "word",
 	};
 	static fzn_task_t t;
 	char why[1024], text[FZN_TASK_TEXT_MAX + 64u];
@@ -123,8 +127,14 @@ static void test_what_it_says(void)
 	              && strstr(why, "alive"),
 	      "a host was to be called silent before its word could have come");
 	CHECK(!reads(ALL " every=10m", &t, why) && strstr(why, "every"), "a run was to begin inside the last");
-	CHECK(reads(ALL " with=a%20b with=c every=1d from=5", &t, why) && t.every_ms == 86400000u && t.from_ms == 5u,
+	CHECK(reads(ALL " with=a%20b with=c every=1d from=1900000012345", &t, why) && t.every_ms == 86400000u && t.from_ms == 1900000012345u,
 	      "arguments, a time to begin and one to go again were not read");
+	CHECK(!reads(ALL " from=1798700000", &t, why) && strstr(why, "from=1798700000000"), "seconds were taken for ms, or what they are in ms is not said");
+	CHECK(reads(ALL " from=02:05", &t, why) && t.clock.said && !t.clock.year && t.clock.hour == 2 && t.clock.minute == 5 && !t.from_ms,
+	      "a time of the clock was not read");
+	CHECK(reads(ALL " from=2028-02-29T23:59 phase=1835477940000", &t, why) && t.clock.year == 2028 && t.clock.month == 2 && t.clock.day == 29
+	              && t.clock.hour == 23 && t.from_ms == 1835477940000u,
+	      "a day and its time were not read, or which moment the host that took it said that is");
 }
 
 static void test_who_may(void)
@@ -930,6 +940,163 @@ static void test_again_each_day(void)
 	CHECK(done_all() == 3u && !state_at(2), "a task dropped is still done, or still there");
 }
 
+#define DAILY "do=backup needs=nothing best=most:disk next=1m alive=4m longest=1h wake=no twice=harmless "
+
+static int says_undone(int i, const char *what)
+{
+	(void)state_at(i);
+	return seen.undone && strstr(seen.undone, what);
+}
+
+/* THE HOUR AND THE MINUTE of a moment, by this machine's clock. */
+static int clock_of(uint64_t ms)
+{
+	const time_t t = (time_t)(ms / 1000u);
+	struct tm tm;
+
+	return localtime_r(&t, &tm) ? tm.tm_hour * 100 + tm.tm_min : -1;
+}
+
+/* AT TWO EACH NIGHT, as a person says it; and over again in the morning, the nights stay. */
+static void test_at_night(void)
+{
+	uint64_t first;
+
+	estate(3);
+	facts(3);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "night", DAILY "from=02:00 every=1d until=4h"), "a time of the clock was not taken");
+	CHECK(state_at(0) == FZN_TASK_WAITING && clock_of(seen.stands.since_ms) == 200 && seen.stands.since_ms > now_ms()
+	              && seen.stands.since_ms <= now_ms() + 86400000u,
+	      "from=02:00 is not the next time that the clock says two");
+	first = seen.stands.since_ms;
+	as(0);
+	CHECK(fzn_node_tasks_state(&hosts[0].tasks, "night", 5u, DAILY "from=02:00 every=1d until=4h", strlen(DAILY "from=02:00 every=1d until=4h"), NULL, 0)
+	              == FZN_NODE_TASKS_SAME,
+	      "the same words again are another task, once a clock's time is in them");
+	steps(5000u, 1000u);
+	true_ms = first - 5000u;
+	steps(200000u, 1000u);
+	CHECK(done_all() == 1u && state_at(2) == FZN_TASK_DONE, "it was not done at two");
+	/* DONE OVER at noon: now, though it is ten hours past two; and the next night at two again. */
+	true_ms = first + 36000000u;
+	steps(10000u, 1000u);
+	as(1);
+	CHECK(fzn_node_tasks_again(&hosts[1].tasks, "night", 5u, NULL, 0) == FZN_NODE_TASKS_OK, "a task could not be stated again");
+	steps(200000u, 1000u);
+	CHECK(done_all() == 2u, "stated again long after its time, it is too late at once");
+	CHECK(state_at(0) == FZN_TASK_DONE && seen.stands.next_run_ms == first + 86400000u, "stated again, its next run is no longer at two");
+	true_ms = first + 86400000u - 5000u;
+	steps(200000u, 1000u);
+	CHECK(done_all() == 3u, "the night after it was not done at two");
+	/* AND ONE THAT IS TO BEGIN NOW, each so often, keeps its phase as well. */
+	estate(2);
+	facts(2);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "often", DAILY "every=2h until=never"), "a whole task was not taken");
+	first = true_ms;
+	steps(3600000u, 5000u);
+	as(0);
+	CHECK(fzn_node_tasks_again(&hosts[0].tasks, "often", 5u, NULL, 0) == FZN_NODE_TASKS_OK, "a task could not be stated again");
+	CHECK(state_at(0) && seen.stands.next_run_ms == first + 7200000u, "stated again, its next run is counted from then");
+}
+
+/* WHAT IS NEVER DONE and never was told: each of these went by in silence. */
+static void test_nobody_is_told(void)
+{
+	int i;
+
+	/* NOT JUST NOW, for days. */
+	estate(3);
+	facts(3);
+	work_ms = 2000u;
+	hosts[1].does_fail = FZN_TASK_SAYS_LATER;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(400000u, 1000u);
+	CHECK(hosts[1].takes > 4u && !undone[0], "one put off some times is told already");
+	hosts[1].offers = 0;
+	hosts[2].does_fail = FZN_TASK_SAYS_LATER;
+	steps(1200000u, 1000u);
+	CHECK(strstr(undone, "nightly: each of the last 1") && strstr(undone, "put off") && strstr(undone, ": that was it"),
+	      "one put off again and again, by one host and then another, is told to nobody, or not what the program said");
+	hosts[2].does_fail = 0;
+	steps(120000u, 1000u);
+	CHECK(done_all() == 1u && state_at(0) == FZN_TASK_DONE && !seen.undone, "done after all, it is told yet");
+
+	/* A RUN NOBODY BEGAN, where the next is due as the last grows late. */
+	estate(3);
+	facts(3);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "daily", DAILY "every=2h until=2h"), "a whole task was not taken");
+	steps(600000u, 2000u);
+	CHECK(done_all() == 1u, "the fixture: the first run is done");
+	for (i = 0; i < 3; i++)
+		hosts[i].offers = 0;
+	steps(7200000u, 5000u);
+	undone[0] = '\0';
+	steps(7200000u, 5000u);
+	CHECK(says_undone(0, "the last time it was due"), "a run nobody began is told to nobody");
+	for (i = 0; i < 3; i++)
+		hosts[i].offers = 1;
+	steps(300000u, 2000u);
+	CHECK(done_all() == 2u && !says_undone(0, ""), "a later run begun, the one that was not is told yet");
+
+	/* THOSE THAT MAY ARE ALL OFF. */
+	estate(3);
+	facts(3);
+	hosts[0].offers = 0;
+	steps(10000u, 1000u);
+	hosts[1].on = hosts[2].on = 0;
+	steps(7200000u, 5000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=5m twice=harmless")), "a whole task was not taken");
+	steps(240000u, 1000u);
+	CHECK(!says_undone(0, ""), "that they are off is told before they could have come on");
+	steps(300000u, 1000u);
+	CHECK(says_undone(0, "is off") && strstr(undone, "is off"), "that every host that may do it is off is told to nobody");
+
+	/* TOO FEW TO AGREE until it is too late, and again at the next. */
+	estate(5);
+	facts(5);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "daily", "do=backup needs=nothing best=most:disk next=1m alive=4m longest=1h wake=no twice=harmful every=2h until=20m"),
+	      "a whole task was not taken");
+	steps(120000u, 1000u);
+	CHECK(done_all() == 1u, "the fixture: the first run is done");
+	side[0] = side[1] = 1;
+	side[2] = 2;
+	side[3] = 3;
+	side[4] = 4;
+	steps(10800000u, 5000u);
+	CHECK(state_at(1) == FZN_TASK_LATE, "one that would do it waits for others to agree long after it is too late");
+	for (i = 0; i < 5; i++)
+		side[i] = 0;
+	steps(7200000u, 5000u);
+	CHECK(state_at(0) == FZN_TASK_DONE && done_all() >= 2u, "the run after one too few agreed on is not done");
+}
+
+/* A PROGRAM GONE while the daemon was: what it offered is taken back. */
+static void test_an_offer_nobody_keeps(void)
+{
+	estate(2);
+	facts(2);
+	steps(10000u, 1000u);
+	hosts[1].offers = 0;
+	on_again(1);
+	steps(5000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmless")), "a whole task was not taken");
+	steps(20000u, 1000u);
+	CHECK(!hosts[1].takes && state_at(1) != 0 && seen.able == 2u, "the fixture: what is offered there is not known any more");
+	CHECK(!seen.stands.by || memcmp(seen.stands.by->host, hosts[1].id.pubkey, FZN_TASK_ID_LEN) != 0,
+	      "work was begun for a program that has not asked since the daemon began");
+	steps(120000u, 1000u);
+	CHECK(state_at(0) != 0 && seen.able == 1u, "what no program does any more is offered for good, its daemon begun anew");
+}
+
 /* WHAT A TURN IS OF: the words the task had as it was given. */
 static void test_other_words_at_work(void)
 {
@@ -1240,6 +1407,9 @@ int main(int argc, char **argv)
 	const uint32_t to = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 12u;
 	uint32_t seed;
 
+	/* A CLOCK THAT MOVES AN HOUR each spring and autumn, whatever machine this is. */
+	(void)setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+	tzset();
 	trace = argc == 2 || argc > 3;
 	test_what_it_says();
 	test_who_may();
@@ -1249,6 +1419,9 @@ int main(int argc, char **argv)
 	test_who_is_off();
 	test_nobody_agrees();
 	test_again_each_day();
+	test_at_night();
+	test_nobody_is_told();
+	test_an_offer_nobody_keeps();
 	test_other_words_at_work();
 	test_no_second_beside_one_unheard();
 	test_back_with_old_records();

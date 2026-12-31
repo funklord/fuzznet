@@ -45,10 +45,10 @@ struct fact size=4..296
   ~         2         u16        text_len  big max=256
   ~         0..256    u8         text  sized-by=text_len
 
-struct message size=2..8498
+struct message size=2..8506
   @0x0000   1         u8         cmd  must_eq=35
   @0x0001   1         op         op
-  @0x0002   0..8496   variant    body
+  @0x0002   0..8504   variant    body
   body switch: op
   body case 128: state worded -
   body case 129: again named -
@@ -71,14 +71,15 @@ struct named size=2..65
 
 struct nothing size=0
 
-struct place_row size=49..8496
+struct place_row size=57..8504
   @0x0000   32        u8         host  big
   @0x0020   4         u32        place  big
   @0x0024   1         u8         there  max=1
   @0x0025   1         u8         spent  max=1
-  @0x0026   8         u64        after_ms  big
-  @0x002e   1         u8         why_len  max=255
-  @0x002f   0..255    u8         why  sized-by=why_len
+  @0x0026   8         u64        since_ms  big
+  @0x002e   8         u64        after_ms  big
+  @0x0036   1         u8         why_len  max=255
+  @0x0037   0..255    u8         why  sized-by=why_len
   ~         2         u16        facts_len  big max=8192
   ~         0..8192   u8         facts  sized-by=facts_len
 

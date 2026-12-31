@@ -78,11 +78,14 @@ static fzn_task_says_t how_of(uint8_t how)
 static void task_row(void *ctx, const fzn_node_task_row_t *r)
 {
 	struct answer *const a = ctx;
-	const char *const undone = r->undone ? r->undone : "", *const said = r->stands.by ? r->stands.by->text : "";
+	const char *const undone = r->undone ? r->undone : "", *said = r->stands.by ? r->stands.by->text : "";
 	uint32_t row_len = 0, n = 0;
 
 	if (!a->ok)
 		return;
+	/* WHILE IT IS AT IT, what was said is of the try before: told with why it is not done. */
+	if (r->stands.state == FZN_TASK_WORKING || r->stands.state == FZN_TASK_CLAIMED)
+		said = "";
 	a->ok = fzn_tasks_local_task_row_build(row, sizeof(row), (const uint8_t *)r->task->name, cut(r->task->name, 64u),
 	                                       (uint8_t)r->stands.state, r->stands.run, r->stands.turn, r->task->at_ms,
 	                                       r->stands.since_ms, r->stands.next_run_ms, r->by, (uint32_t)r->able, (uint32_t)r->tried,
@@ -102,7 +105,7 @@ static void place_row(void *ctx, const fzn_node_task_place_t *p)
 	if (!a->ok)
 		return;
 	a->ok = fzn_tasks_local_place_row_build(row, sizeof(row), p->host, (uint32_t)p->place, (uint8_t)(p->there ? 1 : 0),
-	                                        (uint8_t)(p->spent ? 1 : 0), p->after_ms, (const uint8_t *)p->why, cut(p->why, 255u),
+	                                        (uint8_t)(p->spent ? 1 : 0), p->since_ms, p->after_ms, (const uint8_t *)p->why, cut(p->why, 255u),
 	                                        (const uint8_t *)p->facts, cut(p->facts, FACTS_MAX), &row_len)
 	                == SITU_OK
 	        && fzn_tasks_local_message_build_place_row(message, sizeof(message), (uint8_t)FZN_CMD_TASKS, row, row_len, &n)

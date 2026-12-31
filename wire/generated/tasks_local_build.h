@@ -802,6 +802,7 @@ static inline situ_err_t fzn_tasks_local_place_row_build(
 		uint32_t place,
 		uint8_t there,
 		uint8_t spent,
+		uint64_t since_ms,
 		uint64_t after_ms,
 		const uint8_t *why_,
 		uint32_t why__len,
@@ -845,6 +846,13 @@ static inline situ_err_t fzn_tasks_local_place_row_build(
 	}
 	situ_out[situ_at] = (uint8_t)spent;
 	situ_at += 1u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)since_ms);
+	situ_at += 8u;
 
 	if (situ_cap - situ_at < 8u) {
 		return SITU_ERR_BOUNDS;

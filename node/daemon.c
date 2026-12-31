@@ -14830,7 +14830,7 @@ static uint64_t speaks_stood(const char *subject, uint64_t now);
 
 /* THE TASKS NOBODY DOES, as the last passes found them. */
 static struct task_undone {
-	char name[FZN_TASK_NAME_MAX + 1u], why[96];
+	char name[FZN_TASK_NAME_MAX + 1u], why[256];
 	uint8_t id[FZN_TASK_ID_LEN];
 	uint64_t found_ms;
 } *tasks_undone;

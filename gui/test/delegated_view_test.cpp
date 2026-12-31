@@ -122,6 +122,8 @@ static void task_row(framing *f, const kept &t)
 	frame_one(f, msg, n);
 }
 
+static uint64_t begins; /* when what is planned is to be done, ms since 1970 */
+
 static void place_row(framing *f, const machine &m, unsigned place, int spent, uint64_t after, const char *why)
 {
 	static uint8_t row[1024], msg[1040];
@@ -129,8 +131,8 @@ static void place_row(framing *f, const machine &m, unsigned place, int spent, u
 	uint8_t key[32];
 
 	memset(key, m.first, sizeof(key));
-	(void)fzn_tasks_local_place_row_build(row, sizeof(row), key, place, (uint8_t)m.there, (uint8_t)spent, after, (const uint8_t *)why,
-	                                      (uint32_t)strlen(why), (const uint8_t *)m.facts, (uint32_t)strlen(m.facts), &row_len);
+	(void)fzn_tasks_local_place_row_build(row, sizeof(row), key, place, (uint8_t)m.there, (uint8_t)spent, begins,
+	                                      after, (const uint8_t *)why, (uint32_t)strlen(why), (const uint8_t *)m.facts, (uint32_t)strlen(m.facts), &row_len);
 	(void)fzn_tasks_local_message_build_place_row(msg, sizeof(msg), (uint8_t)FZN_CMD_TASKS, row, row_len, &n);
 	frame_one(f, msg, n);
 }
@@ -679,6 +681,20 @@ int main(int argc, char **argv)
 	stated_text.clear();
 	state->click();
 	CHECK(stated_text == PLAIN " from=1900000012345", "the time of work opened to change was rounded");
+	/* A TIME OF THE CLOCK, as a person states it, is a day in words, and stays what they said. */
+	tasks.push_back({ "night", PLAIN " from=02:00 every=1d phase=1900000040000", FZN_RPC_TASK_WAITING, 1900000040000u, 1900000040000u, 0, 1, 0, "", "", 0 });
+	(void)v.refresh();
+	begins = 1900000040000u;
+	v.select(row_of("night"));
+	CHECK(v.statement().contains("not begun before " + QLocale().toString(QDateTime::fromMSecsSinceEpoch(1900000040000), QLocale::ShortFormat)),
+	      "from=02:00 is not told as the day it is");
+	CHECK(v.plan().contains("That is from " + QLocale().toString(QDateTime::fromMSecsSinceEpoch(1900000040000), QLocale::ShortFormat)),
+	      "the plan does not say from when");
+	begins = 0;
+	button(&v, "Change...")->click();
+	stated_text.clear();
+	state->click();
+	CHECK(stated_text == PLAIN " every=1d from=02:00", "a time of the clock, opened to change, was stated as another");
 	/* A NAME THERE IS ALREADY takes that work's place, which is asked first. */
 	fresh->click();
 	CHECK(by_name<QLineEdit>(&v, NAME_FIELD)->text().isEmpty(), "new work began with the words of the last");

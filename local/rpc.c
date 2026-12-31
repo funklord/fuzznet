@@ -27294,6 +27294,7 @@ static int place_row_read(struct tasks_answer *a, situ_view_t b) {
 		p->place = fzn_tasks_local_place_row_place_get(b);
 		p->there = fzn_tasks_local_place_row_there_get(b);
 		p->spent = fzn_tasks_local_place_row_spent_get(b);
+		p->since_ms = fzn_tasks_local_place_row_since_ms_get(b);
 		p->after_ms = fzn_tasks_local_place_row_after_ms_get(b);
 		a->place(a->ctx, p);
 		ok = 1;

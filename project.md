@@ -112349,7 +112349,14 @@ default would be wrong silently.
 | `twice=` | `harmless`, or `harmful` where two at once would do harm |
 
 And where wanted `with=`, an argument for the program, as often as it has any; `every=`, to be done again;
-`from=`, not before.
+`from=`, not before: `02:00`, the next one by the clock of the host that takes the statement, `2027-01-05T02:00`, or
+ms since 1970. That host says which moment it is, `phase=`, after the person's words, so that every host counts the
+same runs wherever it is and the words stay what was typed. A number too small to be a time in ms is refused, with
+the ms it is where it is seconds: `date +%s` typed there was a moment of January 1970, and the work begun at once.
+`every=` counts steps of so long and not days of a calendar, so what is done at two is done at three in summer.
+
+**Stated again, the runs to come stay where they were**, and the one it is done over for counts its `until` from
+then: done over at noon, what is done each night at two had been ten hours late, and so not done at all.
 
 **The order ends in no tie.** After the wishes comes the host with the fewest tasks underway, and then
 `fzn_responsible_order` (sec 820) over the task's id and the run, so that hosts alike in every wish have the runs
@@ -112372,6 +112379,15 @@ is there to answer, `next`. The best host of three had done over again, 1 s afte
 off. A program says which statement it was given for with its every word, since the end of one stated in other words
 meanwhile had been taken for the new one's.
 Where nobody is left, nobody can, or nobody began it in time, that is an alarm, said by one host (sec 2166).
+
+**So is what is put off for good.** Three ways of never being done had told nobody. *Not just now* is no failure,
+and a disk that was mounted on no day was asked after for 200 hours: more than twelve such answers in a row, whichever
+hosts gave them, are an alarm, with what the program said last. A run that nobody began while the next was not due
+was late, but with `until` as long as `every` the next is always due by then: a run gone by unbegun is an alarm until
+a later one is begun. And where every host that may do it is off, so is that, once `wake` has been waited out. A
+claim is no beginning: too few to agree on it before `until` is late like any other, and holds up no later run.
+A program offers by asking, and what it offered is a record: a daemon begun anew reads its own, and takes back what
+no program asks for within a minute and a half, where that had stood for good.
 
 **Once, and what that can mean.** An estate cut in two cannot both do a task on each side and never do it twice. So
 the statement says which of the two is worse. `twice=harmless`: the other side does it too, and where they meet the
@@ -112439,7 +112455,10 @@ Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vo
 `task-offers-read-past-the-facts`, `task-why-not-raw`, `task-end-of-the-old-taken-for-the-new`,
 `task-over-long-goes-on-beside-the-next`, `task-unheard-end-frees-the-voters`, `task-voted-beside-the-old-words`,
 `task-begun-before-anybody-is-heard`, `task-waits-to-hear-for-good`, `task-claim-used-up-as-work`,
-`task-stated-by-two-done-twice`, `task-other-voters-when-stated-anew`, `delegated-view-left-out-unmarked`,
+`task-stated-by-two-done-twice`, `task-other-voters-when-stated-anew`, `task-crash-waited-out-anew`,
+`task-seconds-taken-for-ms`, `task-clock-time-gone-by`, `task-again-moves-its-runs`, `task-late-as-stated-again`,
+`task-put-off-untold`, `task-put-off-counted-by-one-host`, `task-run-passed-untold`, `task-all-off-untold`,
+`task-claim-past-its-time`, `task-offer-of-before-kept`, `task-plan-says-no-date`, `delegated-view-clock-time-lost`, `delegated-view-left-out-unmarked`,
 `delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
 `delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.
 

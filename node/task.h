@@ -29,9 +29,13 @@
  *                        hosts named as its `voters` to agree
  *
  *     with=ARG           an argument of the operation; as many as there are
- *     from=MS            not before, ms since 1970; when it was stated
+ *     from=02:00         not before: the next such time by the clock of the host that takes
+ *          |2027-01-05T02:00  the statement, or that day's; or ms since 1970. Else when it
+ *          |MS           was stated
  *     every=TIME         again each so often, counted from `from`
- *     voters=ID,...      put there by the host that takes the statement
+ *     phase=MS           put there by the host that takes the statement: what `from` was for it,
+ *                        or, stated again, what the runs were counted from before
+ *     voters=ID,...      put there by it as well
  *
  * TIME is a number and s, m, h or d. AND WITH NOTHING THAT TIES: hosts equal
  * by every wish are ordered by `fzn_responsible_order` of the task and run, so
@@ -70,6 +74,12 @@ typedef struct fzn_task {
 	fzn_task_term_t needs[FZN_TASK_TERMS_MAX], best[FZN_TASK_TERMS_MAX];
 	size_t n_needs, n_best;
 	uint64_t from_ms, every_ms, until_ms, wake_ms, next_ms, alive_ms, longest_ms; /* 0: none */
+	/* `from` AS A CLOCK HAS IT, for whoever takes the statement to say which moment that is;
+	 * `from_ms` is 0 until `phase` says it. The day is 0 where only the time is said. */
+	struct fzn_task_clock {
+		int said, year, month, day, hour, minute;
+	} clock;
+	int phased; /* `phase` is there */
 	int harmful;
 	uint8_t voters[FZN_TASK_VOTERS_MAX][FZN_TASK_ID_LEN];
 	size_t n_voters;
@@ -130,10 +140,13 @@ typedef struct fzn_task_word {
 	fzn_task_says_t says;
 	uint64_t stated_ms; /* of the statement it is about: of another, it says nothing */
 	uint64_t run, turn; /* from 1 */
-	uint64_t began_ms, said_ms, again_ms;
+	uint64_t began_ms, said_ms, again_ms; /* `began_ms` 0: a claim given up, nothing begun */
 	/* A PROGRAM MAY BE AT IT until then, by that host's clock, and for no longer: also after the
 	 * word itself says it is over, where the program has not said so. 0: none is. */
 	uint64_t until_ms;
+	/* HOW MANY TIMES IN A ROW a program has said LATER by then, whichever host's, in this run and
+	 * those before; `text` is the last's, also while the next try is under way. */
+	uint64_t put_off;
 	char text[FZN_TASK_WORD_MAX * 2u + 1u];
 } fzn_task_word_t;
 
@@ -151,7 +164,7 @@ typedef enum fzn_task_state {
 	FZN_TASK_WORKING,
 	FZN_TASK_DONE,
 	FZN_TASK_WRONG,
-	FZN_TASK_LATE /* not begun within its `until` */
+	FZN_TASK_LATE /* not begun within its `until`, of its time or of its statement, the later */
 } fzn_task_state_t;
 
 typedef struct fzn_task_standing {
@@ -172,6 +185,12 @@ uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w);
 void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now,
                      int (*better)(void *ctx, const uint8_t a[FZN_TASK_ID_LEN], const uint8_t b[FZN_TASK_ID_LEN]),
                      void *ctx, fzn_task_standing_t *out);
+
+/* THE NEWEST WORD of this statement, of any run: NULL for none. */
+const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_t *words, size_t n);
+
+/* WHETHER THE RUN BEFORE the one it is at went by with nobody having begun it, nor this one yet. */
+int fzn_task_passed(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s);
 
 /* WHETHER `host` HAD ITS TURN in this run and lost it: it is passed over. */
 int fzn_task_spent(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, const fzn_task_standing_t *s,

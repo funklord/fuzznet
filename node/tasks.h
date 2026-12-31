@@ -13,7 +13,7 @@
  *                          of. Read once all of it are there. The latest
  *                          stands; the same words put in place of the same
  *                          statement by two hosts are one, the earlier
- *     taskword  ID.HOST    `SAYS STATED RUN TURN BEGAN SAID AGAIN UNTIL TEXT`:
+ *     taskword  ID.HOST    `SAYS STATED RUN TURN BEGAN SAID AGAIN UNTIL PUTOFF TEXT`:
  *                          what that host said last of it (`fzn_task_word_t`)
  *     taskvote  ID.HOST    `CLAIMER STATED RUN TURN BEAT HELD`, a voter's
  *     fact      HOST.SOURCE  `NAME=VALUE ...`: what is so of that host, by
@@ -42,6 +42,8 @@
 #define FZN_NODE_FACT_LIST "fact"
 #define FZN_NODE_FACT_SOURCE_MAX 37u /* what a record's key has left */
 
+/* SO MANY TIMES IN A ROW a program may say that it cannot be done just now, before a person is told. */
+#define FZN_NODE_TASKS_PUT_OFF_MOST 12u
 /* A PROGRAM that has not asked for work this long offers it no longer. */
 #define FZN_NODE_TASKS_OFFER_MS 90000u
 /* A HOST NOT HEARD THIS LONG is off: in a large estate each is heard from in its
@@ -86,11 +88,12 @@ void fzn_node_tasks_free(fzn_node_tasks_t *n);
 /* A RECORD OF THESE LISTS CAME from another host: looked at in the next pass. */
 void fzn_node_tasks_moved(fzn_node_tasks_t *n);
 
-/* STATED: `text` as `node/task.h` has it, without `voters`. The same name again in the
+/* STATED: `text` as `node/task.h` has it, without `phase` and `voters`. The same name again in the
  * same words is the same task and changes nothing; in others it begins anew. */
 fzn_node_tasks_err_t fzn_node_tasks_state(fzn_node_tasks_t *n, const char *name, size_t name_len, const char *text,
                                           size_t text_len, char *why, size_t cap);
-/* STATED AGAIN in the words it has: a task done, or that nobody could do, is to be done. */
+/* STATED AGAIN in the words it has: a task done, or that nobody could do, is to be done now, and
+ * one of `every` after that when it would have been. */
 fzn_node_tasks_err_t fzn_node_tasks_again(fzn_node_tasks_t *n, const char *name, size_t name_len, char *why, size_t cap);
 fzn_node_tasks_err_t fzn_node_tasks_drop(fzn_node_tasks_t *n, const char *name, size_t name_len);
 
@@ -109,7 +112,8 @@ typedef struct fzn_node_task_place {
 	uint8_t host[32];
 	size_t place;   /* 1 the best, 0 for one that may not */
 	int there, spent;
-	uint64_t after_ms; /* how long after it is open its turn comes */
+	uint64_t since_ms; /* when the task is open, or was */
+	uint64_t after_ms; /* how long after that its turn comes */
 	const char *why;   /* it may not, or "" */
 	const char *facts;
 } fzn_node_task_place_t;
