@@ -194,13 +194,14 @@ def main(argv):
 				f.write(os.urandom(PAYLOAD_LEN))
 			started.pop("b").stop()
 			started.pop("c").stop()
-			# WHERE B LAST HEARD C, sec 2218, let go of: with it B needs no one to
-			# introduce them.
-			ways = [n for n in os.listdir(dirs["b"]) if re.fullmatch("87-[0-9a-f]{64}", n)]
-			if not ways:
-				raise failed("c: B kept no way to a host it had heard")
-			for n in ways:
-				os.unlink(os.path.join(dirs["b"], n))
+			# WHERE EACH LAST HEARD THE OTHER, sec 2218, let go of: with either way
+			# one calls the other, and needs no one to introduce them.
+			for who in ("b", "c"):
+				ways = [n for n in os.listdir(dirs[who]) if re.fullmatch("87-[0-9a-f]{64}", n)]
+				if not ways:
+					raise failed("c: %s kept no way to a host it had heard" % who.upper())
+				for n in ways:
+					os.unlink(os.path.join(dirs[who], n))
 			started["c"] = daemon(run, "c-c", dirs["c"], socks["c"], fake=skews.get("c"),
 			                      extra=args["c"])
 			started["c"].wait_for(RECONCILE_RE, "C's reconcile pass")
