@@ -139,6 +139,11 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_reset_typed->setAccessibleName(tr("This host's name, typed to reset it"));
 	m_reset = new QPushButton(tr("Reset this host"), this);
 	m_reset->setEnabled(false);
+	m_leave = new QPushButton(tr("Leave my hosts"), this);
+	m_leave->setAccessibleDescription(tr("This host is taken out by another of your devices, and then reset"));
+	m_leave->setEnabled(false);
+	m_leave_timer = new QTimer(this);
+	m_leave_timer->setInterval(700);
 	m_make_admin = new QPushButton(tr("Make admin"), this);
 	m_unlink = new QPushButton(tr("Unlink this host..."), this);
 	m_ring = new QPushButton(tr("Make it ring"), this);
@@ -420,6 +425,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	reset->addWidget(m_reset_typed, 1);
 	reset->addWidget(m_reset);
 	more->addLayout(reset);
+	auto *leave = new QHBoxLayout;
+	leave->addStretch(1);
+	leave->addWidget(m_leave);
+	more->addLayout(leave);
 	auto *grant = new QHBoxLayout;
 	grant->addWidget(m_unlink);
 	grant->addWidget(m_make_admin);
@@ -505,7 +514,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_spare_drop, &QPushButton::clicked, [this]() { (void)take_out_unseen_spare(); });
 	connect(m_reset_typed, &QLineEdit::textChanged, [this](const QString &t) {
 		m_reset->setEnabled(!m_reset_phrase.isEmpty() && t == m_reset_phrase);
+		m_leave->setEnabled(m_reset->isEnabled() && !m_leaving);
 	});
+	connect(m_leave, &QPushButton::clicked, [this]() { leave_estate(); });
+	connect(m_leave_timer, &QTimer::timeout, [this]() { look_at_leaving(); });
 	connect(m_reset, &QPushButton::clicked, [this]() { reset_host(); });
 	select(-1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
@@ -528,10 +540,13 @@ void fzn_hosts_view::read_self()
 	m_reset_note->setText(
 	        m_user_known
 	                ? tr("Resetting wipes this host's keys and everything it holds, and stops it. It cannot "
-	                     "be undone: back it up first. To reset it, type its name, %1, here.")
+	                     "be undone: back it up first. Your other devices go on listing it, unless it leaves "
+	                     "them: then one of them is asked first whether it has everything that is here, and "
+	                     "takes this host out. For either, type its name, %1, here.")
 	                          .arg(m_reset_phrase)
 	                : tr("Resetting this host is not offered while the node does not say who it is."));
 	m_reset->setEnabled(m_user_known && m_reset_typed->text() == m_reset_phrase);
+	m_leave->setEnabled(m_reset->isEnabled() && !m_leaving);
 	/* ITS NAME AS SET, sec 1714 -- or, set nowhere, the plain one it goes
 	 * by shown faint -- unless the person is typing a new one. */
 	{
@@ -629,6 +644,87 @@ bool fzn_hosts_view::reset_host()
 	m_reset_typed->clear();
 	say(tr("This host was reset: %1 wiped, and its node has stopped.").arg(fzn_count_words(out.files, "file", "files")));
 	return true;
+}
+
+/* HOW LEAVING ENDED, short of being out: said, and the button there again. */
+void fzn_hosts_view::leave_over(const QString &words)
+{
+	m_leave_timer->stop();
+	m_leaving = 0;
+	m_leave->setText(m_leave_anyway ? tr("Leave without them") : tr("Leave my hosts"));
+	m_leave->setEnabled(m_user_known && m_reset_typed->text() == m_reset_phrase);
+	say(words);
+}
+
+bool fzn_hosts_view::leave_estate()
+{
+	if (m_leaving)
+		return false;
+	if (!m_user_known || m_reset_typed->text() != m_reset_phrase) {
+		say(m_user_known ? tr("Type this host's name, %1, to have it leave.").arg(m_reset_phrase)
+		                 : tr("The node did not say who this host is."));
+		return false;
+	}
+	if ((m_leave_anyway ? fzn_rpc_apart_out(&m_rpc->c, 1) : fzn_rpc_apart_ask(&m_rpc->c, nullptr)) != FZN_RPC_OK) {
+		/* ASKED FROM ELSEWHERE SINCE, or started again: what is lacking is asked anew. */
+		m_leave_anyway = false;
+		leave_over(failed_words(m_rpc));
+		return false;
+	}
+	m_leaving = m_leave_anyway ? 2 : 1;
+	m_leave_anyway = false;
+	m_leave->setEnabled(false);
+	m_leave_timer->start();
+	say(m_leaving == 2 ? tr("Leaving...") : tr("Asking another of your devices what it has of here..."));
+	return true;
+}
+
+void fzn_hosts_view::look_at_leaving()
+{
+	fzn_rpc_apart_t at;
+
+	if (fzn_rpc_apart(&m_rpc->c, &at) != FZN_RPC_OK) {
+		leave_over(m_leaving == 2 ? tr("The node stopped answering while this host was leaving: see on another of "
+		                               "your devices whether it is out.")
+		                          : failed_words(m_rpc));
+		return;
+	}
+	switch (at.state) {
+	case FZN_RPC_APART_ASKING:
+		return;
+	case FZN_RPC_APART_OUT:
+		m_reset_typed->clear();
+		leave_over(tr("This host has left your others. Everything on it is wiped, and its node stops."));
+		return;
+	case FZN_RPC_APART_ALL:
+		if (m_leaving == 1) {
+			if (fzn_rpc_apart_out(&m_rpc->c, 0) != FZN_RPC_OK) {
+				leave_over(failed_words(m_rpc));
+				return;
+			}
+			m_leaving = 2;
+			say(tr("Your other device has everything that is here. Leaving..."));
+			return;
+		}
+		break;
+	case FZN_RPC_APART_LACKING: {
+		QStringList kinds;
+
+		for (size_t i = 0; i < at.kind_count; i++)
+			kinds << QStringLiteral("%1 %2").arg((qulonglong)at.kinds[i].count).arg(QString::fromUtf8(at.kinds[i].what));
+		m_leave_anyway = true;
+		leave_over(tr("Nothing was done: this is only here -- %1. It goes over by itself in a while, but for "
+		              "files, which you fetch there. Press again to leave without it: it is then gone for good.")
+		                   .arg(kinds.join(QStringLiteral(", "))));
+		return;
+	}
+	case FZN_RPC_APART_FAILED:
+		leave_over(QString::fromUtf8(at.why));
+		return;
+	default:
+		break;
+	}
+	leave_over(tr("The node was started again meanwhile: try once more."));
 }
 
 void fzn_hosts_view::set_governance_page(const QString &name) { m_governance = name; }

@@ -502,7 +502,8 @@ enum fzn_rpc_apart_state {
 	FZN_RPC_APART_LACKING = 3, /* `host` lacks `lacking`, by kind */
 	FZN_RPC_APART_FAILED = 4,  /* `why` */
 	FZN_RPC_APART_IS = 5,	   /* it has left: it was `was`, with `left` still to be told */
-	FZN_RPC_APART_ENDING = 6   /* what it held as `was` goes: `asked` files so far */
+	FZN_RPC_APART_ENDING = 6,  /* what it held as `was` goes: `asked` files so far */
+	FZN_RPC_APART_OUT = 7	   /* out of the estate by `host`, and its node stops: sec 2256 */
 };
 #define FZN_RPC_APART_KINDS 24
 typedef struct fzn_rpc_apart {
@@ -527,6 +528,12 @@ int fzn_rpc_apart_ask(fzn_rpc_t *there, const char *host);
  * again in a moment it is taken, and nothing is wrong. */
 int fzn_rpc_apart_waits(const fzn_rpc_t *there);
 int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char visit[FZN_RPC_APART_CODE_MAX + 1]);
+/* THIS HOST OUT OF ITS ESTATE FOR GOOD, sec 2256, and not on as another: asked once more
+ * whether the device `fzn_rpc_apart_ask` asked has everything, taken out by it, and reset,
+ * its node stopping. `anyway` where that device lacks something, which goes with it. Taken
+ * only after an asking that ended ALL, or LACKING with `anyway`; `fzn_rpc_apart` says how it
+ * goes on, FAILED with why and nothing let go, or OUT, once, before the node stops. */
+int fzn_rpc_apart_out(fzn_rpc_t *there, int anyway);
 int fzn_rpc_apart_back(fzn_rpc_t *there);
 int fzn_rpc_apart_end(fzn_rpc_t *there);
 

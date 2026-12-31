@@ -24181,7 +24181,7 @@ static int estate_apart_row(void *ctx, unsigned op, situ_view_t v) {
 		const size_t count = (size_t)fzn_members_local_apart_row_count_get(b);
 		static const int STATE[] = { FZN_RPC_APART_NONE,    FZN_RPC_APART_ASKING, FZN_RPC_APART_ALL,
 		                             FZN_RPC_APART_LACKING, FZN_RPC_APART_FAILED, FZN_RPC_APART_IS,
-		                             FZN_RPC_APART_ENDING };
+		                             FZN_RPC_APART_ENDING,  FZN_RPC_APART_OUT };
 		out->state = STATE[st];
 		estate_hex_or_none(fzn_members_local_apart_row_was_ptr(b), out->was);
 		estate_hex_or_none(fzn_members_local_apart_row_host_ptr(b), out->host);
@@ -24251,6 +24251,11 @@ int fzn_rpc_apart(fzn_rpc_t *there, fzn_rpc_apart_t *out) {
 			return unreadable(there);
 		out->state = FZN_RPC_APART_IS;
 		out->left = (size_t)v;
+		return FZN_RPC_OK;
+	}
+	if (n == 3 && memcmp(w, "out", 3) == 0) {
+		if (!apart_word(&p, end, &w, &n) || !apart_hex(w, n, out->host)) return unreadable(there);
+		out->state = FZN_RPC_APART_OUT;
 		return FZN_RPC_OK;
 	}
 	const int all = n == 3 && memcmp(w, "all", 3) == 0;
@@ -24360,6 +24365,11 @@ int fzn_rpc_apart_leave(fzn_rpc_t *there, const char *code, char key[65], char v
 static int estate_apart_back(fzn_rpc_t *there, int old, int *text) {
 	const uint8_t req[] = { FZN_CMD_MEMBERS, FZN_MEMBERS_LOCAL_OP_APART_BACK, (uint8_t)(old ? 1 : 0) };
 	return estate_ask(there, req, sizeof req, NULL, NULL, text);
+}
+
+int fzn_rpc_apart_out(fzn_rpc_t *there, int anyway) {
+	char key[65], visit[FZN_RPC_APART_CODE_MAX + 1];
+	return fzn_rpc_apart_leave(there, anyway ? "out-anyway" : "out", key, visit);
 }
 
 int fzn_rpc_apart_back(fzn_rpc_t *there) {

@@ -69,7 +69,10 @@ typedef enum fzn_reconcile_type {
 	FZN_RECONCILE_OPENING = 28,
 	/* Many items of one bucket in one ask, sec 2253. */
 	FZN_RECONCILE_ITEMS_QUERY = 29,
-	FZN_RECONCILE_ITEMS = 30
+	FZN_RECONCILE_ITEMS = 30,
+	/* A host's own going, sec 2256: `node/handover.h`'s. */
+	FZN_RECONCILE_LEAVE_QUERY = 31,
+	FZN_RECONCILE_LEAVE = 32
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s

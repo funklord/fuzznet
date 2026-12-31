@@ -54,6 +54,8 @@ typedef enum fzn_reconcile_wire_fzn_reconcile_type {
 	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_OPENING = 28,
 	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEMS_QUERY = 29,
 	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEMS = 30,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_LEAVE_QUERY = 31,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_LEAVE = 32,
 } fzn_reconcile_wire_fzn_reconcile_type_t;
 
 /** Whether a value names a member of fzn_reconcile_type (section 8.7).
@@ -91,6 +93,30 @@ static inline int fzn_reconcile_wire_fzn_reconcile_type_is_known(fzn_reconcile_w
 	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_OPENING:
 	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEMS_QUERY:
 	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEMS:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_LEAVE_QUERY:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_LEAVE:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/** enum fzn_reconcile_leaves : u8 -- unknown values are error
+ */
+typedef enum fzn_reconcile_wire_fzn_reconcile_leaves {
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVES_OUT = 0,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVES_WAITS = 1,
+	FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVES_NOT_MINE = 2,
+} fzn_reconcile_wire_fzn_reconcile_leaves_t;
+
+/** Whether a value names a member of fzn_reconcile_leaves (section 8.7).
+ */
+static inline int fzn_reconcile_wire_fzn_reconcile_leaves_is_known(fzn_reconcile_wire_fzn_reconcile_leaves_t value)
+{
+	switch (value) {
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVES_OUT:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVES_WAITS:
+	case FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVES_NOT_MINE:
 		return 1;
 	default:
 		return 0;
@@ -6611,6 +6637,199 @@ situ_err_t fzn_reconcile_wire_fzn_reconcile_row_put_check(situ_view_t view, uint
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_ROW_PUT_TYPE_CHECK 1u
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_ROW_PUT_LEN_CHECK 2u
 #define FZN_RECONCILE_WIRE_FZN_RECONCILE_ROW_PUT_BYTES_CHECK 3u
+
+/* ---- struct fzn_reconcile_leave_query ---- */
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_SIZE_FIXED 2u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_SIZE_MIN   2u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_SIZE_MAX   2u
+
+/* INVALIDATION: nothing invalidates a fzn_reconcile_leave_query view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_query_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_SIZE_FIXED, out);
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_VERSION_VALUE_MIN 6u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_VERSION_VALUE_MAX 6u
+
+/** fzn_reconcile_leave_query.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_leave_query_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_leave_query_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_leave_query_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_TYPE_VALUE_MIN 31u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_TYPE_VALUE_MAX 31u
+
+/** fzn_reconcile_leave_query.type : fzn_reconcile_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_reconcile_wire_fzn_reconcile_type_t fzn_reconcile_wire_fzn_reconcile_leave_query_type_get(situ_view_t view)
+{
+	return (fzn_reconcile_wire_fzn_reconcile_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_leave_query_type_set(situ_view_t view, fzn_reconcile_wire_fzn_reconcile_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `fzn_reconcile_leave_query` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_query_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_SIZE_FIXED;
+	return have >= FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_query_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_query_check(situ_view_t view, uint32_t *which);
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_VERSION_CHECK 0u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_QUERY_TYPE_CHECK 1u
+
+/* ---- struct fzn_reconcile_leave ---- */
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SIZE_FIXED 4u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SIZE_MIN   4u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SIZE_MAX   4u
+
+/* INVALIDATION: nothing invalidates a fzn_reconcile_leave view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SIZE_FIXED, out);
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_VERSION_VALUE_MIN 6u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_VERSION_VALUE_MAX 6u
+
+/** fzn_reconcile_leave.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_leave_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_leave_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_leave_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_TYPE_VALUE_MIN 32u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_TYPE_VALUE_MAX 32u
+
+/** fzn_reconcile_leave.type : fzn_reconcile_type  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_reconcile_wire_fzn_reconcile_type_t fzn_reconcile_wire_fzn_reconcile_leave_type_get(situ_view_t view)
+{
+	return (fzn_reconcile_wire_fzn_reconcile_type_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_leave_type_set(situ_view_t view, fzn_reconcile_wire_fzn_reconcile_type_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_reconcile_leave.said : fzn_reconcile_leaves  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline fzn_reconcile_wire_fzn_reconcile_leaves_t fzn_reconcile_wire_fzn_reconcile_leave_said_get(situ_view_t view)
+{
+	return (fzn_reconcile_wire_fzn_reconcile_leaves_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_leave_said_set(situ_view_t view, fzn_reconcile_wire_fzn_reconcile_leaves_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_reconcile_leave.more : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_reconcile_wire_fzn_reconcile_leave_more_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[3u]);
+}
+static inline uint8_t *fzn_reconcile_wire_fzn_reconcile_leave_more_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 3u);
+}
+static inline void fzn_reconcile_wire_fzn_reconcile_leave_more_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[3u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `fzn_reconcile_leave` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SIZE_FIXED;
+	return have >= FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_reconcile_wire_fzn_reconcile_leave_check(situ_view_t view, uint32_t *which);
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_VERSION_CHECK 0u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_TYPE_CHECK 1u
+#define FZN_RECONCILE_WIRE_FZN_RECONCILE_LEAVE_SAID_CHECK 2u
 
 #ifdef __cplusplus
 }

@@ -47,6 +47,14 @@ fzn_handover_rule_t fzn_handover_rule(unsigned slot);
 /* What a person would call what `slot` holds, "notes"; "" for one not asked. */
 const char *fzn_handover_word(unsigned slot);
 
+/* WHAT A DEVICE IN CHARGE SAYS to a host of its estate that is to leave it:
+ * `node/reconcile_wire.situ`'s fzn_reconcile_leaves. */
+typedef enum fzn_handover_leaves {
+	FZN_HANDOVER_LEAVES_OUT = 0,
+	FZN_HANDOVER_LEAVES_WAITS = 1,
+	FZN_HANDOVER_LEAVES_NOT_MINE = 2
+} fzn_handover_leaves_t;
+
 /* ---- answering ------------------------------------------------------------- */
 
 typedef struct fzn_handover_server {
@@ -61,10 +69,13 @@ typedef struct fzn_handover_server {
 	 * judged and filed as one that came any other way, and 1 where it is held
 	 * now. NULL takes none. */
 	int (*take)(void *ctx, unsigned slot, const uint8_t *bytes, size_t len);
+	/* THE HOST ASKING IS TO LEAVE, sec 2256, and is to be taken out: how that
+	 * went, `*more` the others whose word it waits for. NULL takes nobody out. */
+	fzn_handover_leaves_t (*leave)(void *ctx, unsigned *more);
 	void *ctx;
 } fzn_handover_server_t;
 
-/* One HELD_QUERY, CARD_QUERY or ROW_PUT of a host of this estate, answered; 0 for any
+/* One HELD_QUERY, CARD_QUERY, ROW_PUT or LEAVE_QUERY of a host of this estate, answered; 0 for any
  * other message, and for a slot that is nobody's to ask about. */
 size_t fzn_handover_answer(const fzn_handover_server_t *srv, const uint8_t *request, size_t request_len,
                            uint8_t *reply, size_t reply_cap);
@@ -125,6 +136,11 @@ fzn_handover_err_t fzn_handover_step(fzn_handover_t *h, fzn_reconcile_ask_t ask,
 /* ITS CONTACT CARD, asked: into `out`, `*len` bytes of at most `cap`. */
 fzn_handover_err_t fzn_handover_card(fzn_reconcile_ask_t ask, void *ask_ctx, uint8_t *out, size_t cap,
                                      size_t *len, uint8_t *reply, size_t reply_cap);
+
+/* THIS HOST'S OWN GOING, asked of a device in charge, sec 2256: `*said`, and `*more` where it
+ * waits. ERR_SHAPE from a host of before this. Asked again it is answered the same. */
+fzn_handover_err_t fzn_handover_leave(fzn_reconcile_ask_t ask, void *ask_ctx, fzn_handover_leaves_t *said,
+                                      unsigned *more, uint8_t *reply, size_t reply_cap);
 
 /* The walk's memory given back. */
 void fzn_handover_free(fzn_handover_t *h);

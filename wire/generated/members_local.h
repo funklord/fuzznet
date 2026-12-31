@@ -4202,7 +4202,7 @@ static inline situ_err_t fzn_members_local_apart_row_view(const situ_msg_t *msg,
 	return situ_view_at(msg, offset, length, out);
 }
 
-#define FZN_MEMBERS_LOCAL_APART_ROW_STATE_VALUE_MAX 6u
+#define FZN_MEMBERS_LOCAL_APART_ROW_STATE_VALUE_MAX 7u
 
 /** apart_row.state : u8  at AbsoluteStatic(0x00)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -12476,7 +12476,7 @@ static inline situ_err_t fzn_members_local_message_body_apart_row_view(situ_view
 	return situ_view_sub(view, 2u, size, out);
 }
 
-#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_APART_ROW_STATE_VALUE_MAX 6u
+#define FZN_MEMBERS_LOCAL_MESSAGE_BODY_APART_ROW_STATE_VALUE_MAX 7u
 
 #define FZN_MEMBERS_LOCAL_MESSAGE_BODY_APART_ROW_WHY_LEN_VALUE_MAX 199u
 

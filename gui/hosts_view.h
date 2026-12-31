@@ -206,6 +206,12 @@ public:
 	void set_reset_text(const QString &typed);
 	QString reset_phrase() const;
 	bool reset_host();
+	/* THIS HOST OUT OF THE ESTATE by its own word, sec 2256: another device in charge asked
+	 * whether it has everything here, then to take this one out, and then a reset. Behind
+	 * the same typed name. Where something is only here it says what, and the button then
+	 * leaves without it. Whether it was begun; `leaving` while it goes on. */
+	bool leave_estate();
+	bool leaving() const { return m_leaving != 0; }
 	bool make_admin();
 	/* UNLINK THE CHOSEN HOST, sec 1595, or link an unlinked one again: the
 	 * first press on a linked host says what unlinking does not do, the
@@ -320,6 +326,12 @@ private:
 	bool pass_ok(const QString &pass, const QString &again);
 	QLineEdit *m_reset_typed;
 	QPushButton *m_reset;
+	QPushButton *m_leave;
+	class QTimer *m_leave_timer;
+	int m_leaving = 0;	 /* 1 asking what the other has, 2 going */
+	bool m_leave_anyway = false; /* what is only here was said, and the next press lets it go */
+	void look_at_leaving();
+	void leave_over(const QString &words);
 	QLabel *m_reset_note;
 	QLabel *m_lost;
 	QString m_governance;

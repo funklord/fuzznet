@@ -10462,6 +10462,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_share_late.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON AND THEIR MACHINES IN ONE ESTATE, taken apart, sec 1883.
 	@timeout 590 python3 tool/live_apart.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A HOST OUT OF ITS ESTATE BY ITS OWN ACT, sec 2256.
+	@TMPDIR=/dev/shm timeout 460 python3 tool/live_leave.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT SOMEBODY MAY DO, said once for every machine, sec 1871.
 	@timeout 680 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_tcp_call.py $(BUILD_DIR)/faults/fuzznetd

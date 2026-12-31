@@ -346,12 +346,12 @@ struct machine_waiting {
 	u32  wants;
 }
 
-// STATE as `fzn_rpc_apart_t` has it, 0 none to 6 ending; COUNT what was
+// STATE as `fzn_rpc_apart_t` has it, 0 none to 7 out; COUNT what was
 // asked so far, or lacking, or still to be told, as the state says; WAS the
 // key it had, HOST the device asked of, FAILED too (sec 2189), zeros for none;
 // WHY why it failed.
 struct apart_row {
-	u8   state [max = 6];
+	u8   state [max = 7];
 	u64  count;
 	u8   was[32];
 	u8   host[32];

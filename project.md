@@ -114358,3 +114358,40 @@ Neither is news the second time, and the warnings that are stood among 8000 of t
 *Rejected:* debug from the start. That a host is off or older is the first thing a person looks for in the log.
 
 **Tests:** `live_asked_after` a. Sabotage: `said-of-a-host-every-round`.
+
+## 2256. A host leaves its estate by one act of its own, 2026-12-31 {#host-leaves}
+
+Status:  settled 2026-12-31
+Decides: host-leaves
+
+**A person who wanted a host out of their estate, sitting at it, was refused**: "that is this host" was all the unlink said
+(the user, asking why). Taking a host out is another device's act (`host-gone`), and what was left here a reset (sec 620):
+two devices and two commands, in an order that mattered, as a reset first left the others listing for good a host that
+is no more.
+
+    host-leave                  another device in charge is asked whether it has everything that is here
+    host-leave --value yes      and then takes this host out, and this host is wiped and stops
+    host-leave --value anyway   though something is only here, which goes with it
+
+- **The host asks; a device in charge acts.** `add apart out`, after `fetch apart` as for a machine that leaves for an estate of
+  its own (sec 1883): the same rows asked in the same way, and nothing written meanwhile. Then LEAVE_QUERY, which names
+  nobody: it is of whoever sent it, whom its session proves. So whoever has a host's key can take out that host and no
+  other, which is what its person would do next.
+- *Rejected:* a record signed by the host alone, that every host would obey. The rules of who stands in an estate would
+  have two sources, and a host taken over could still have to be judged by both; here a leaving is a taking out like
+  any other, kept, carried and read as those are.
+- **Where k devices are to agree** (sec 1868) they still are, before one in charge goes: the device asked signs, the one
+  leaving signs its own going, and where that is not enough it waits two minutes for others and says how many are lacking.
+  Nothing is wiped until it is out.
+- **It is answered first and taken out 4 s later**: taken out at once, an answer lost on the way would have been the last
+  it could hear, and it would not know whether to let its keys go. Asked again in that time it is told the same.
+- **A host alone in its estate is told so at once.** A reset is what there is.
+- **In a window**: *Leave my hosts*, beside the reset and behind the same typed name (`hosts_view`). What is only here is
+  said by kind, and the button then says that it leaves without it.
+
+*Left:* the last device in charge cannot leave while others are not in charge, as nobody could go on: it is told that no
+device in charge is reached, and is to put one in charge first. A device of a build from before does not know the
+question, and the host that asks says to take it out there.
+
+**Tests:** `handover_test`, `hosts_view_test`, `tool/live_leave.py`: a member, one in charge with a file of its own, and one
+of three where two are to agree. Sabotage: `leave-*`.

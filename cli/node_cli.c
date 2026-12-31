@@ -182,6 +182,11 @@ static const char *const usage_pieces[] = {
 	      "  machine-apart-back --at MACHINE            (as it was, whole)\n"
 	      "  machine-apart-end --at MACHINE --value yes (what it kept of yours let go,\n"
 	      "                 for good, and its old key out of your hosts)\n"
+	      "  host-leave [--value yes|anyway]            (THIS host out of your estate, by its\n"
+	      "                own word: first another device in charge is asked whether it\n"
+	      "                has everything that is here. With --value yes it then takes this\n"
+	      "                host out, and everything here is wiped and the daemon stops;\n"
+	      "                with anyway, though something is only here, which goes with it)\n",
 	      "  backup --out FILE                          (this host whole, in one new file\n"
 	      "                sealed by a passphrase asked for here, or one line of a pipe)\n"
 	      "  restore --from FILE --value yes            (a backup's host, on one nobody has\n"
@@ -10710,6 +10715,64 @@ static void apart_lacks(const fzn_rpc_apart_t *a) {
 	for (size_t i = 0; i < a->kind_count; i++) say("  %zu %s\n", a->kinds[i].count, a->kinds[i].what);
 }
 
+/* THIS HOST OUT OF ITS ESTATE BY ITS OWN ACT, sec 2256. */
+static int do_host_leave(const cli_opts_t *o) {
+	static fzn_rpc_apart_t a;
+	const int anyway = o->value && strcmp(o->value, "anyway") == 0;
+	const int go = anyway || (o->value && strcmp(o->value, "yes") == 0);
+	int rc, going = 0;
+	if (o->value && !go) {
+		say("host-leave takes --value yes, or --value anyway where something is only here\n");
+		return 2;
+	}
+	if ((rc = fzn_rpc_apart_ask(&g_call, NULL)) != FZN_RPC_OK) return call_failed(rc);
+	for (const time_t began = time(NULL);;) {
+		nanosleep(&(struct timespec){ 0, 300000000 }, NULL);
+		rc = fzn_rpc_apart(&g_call, &a);
+		if (rc != FZN_RPC_OK) {
+			(void)call_failed(rc);
+			if (going) say("this host was leaving: see on another of your devices whether it is out\n");
+			return 1;
+		}
+		if (a.state == FZN_RPC_APART_ASKING) {
+			if (time(NULL) - began < 600) continue;
+			say("it has not got to the end of it in ten minutes: ask how it stands later, with the same again\n");
+			return 1;
+		}
+		if (a.state == FZN_RPC_APART_OUT) {
+			printf("this host is out of your estate, everything on it is wiped, and the daemon stops\n");
+			printf("start it again for a new identity\n");
+			return 0;
+		}
+		if (a.state != FZN_RPC_APART_ALL && a.state != FZN_RPC_APART_LACKING) {
+			say("%s\n", a.state == FZN_RPC_APART_FAILED ? a.why : "this host was started again meanwhile: once more");
+			return 1;
+		}
+		/* WHAT IS ONLY HERE, before anything is let go of. Come to light since it was asked, too. */
+		if (a.state == FZN_RPC_APART_LACKING && (!anyway || !going)) {
+			say("%zu thing(s) here are not on %.16s yet:\n", a.lacking, a.host);
+			apart_lacks(&a);
+		}
+		if (!go) {
+			if (a.state == FZN_RPC_APART_ALL) printf("%.16s has everything that is here: %zu thing(s)\n", a.host, a.asked);
+			printf("this host would be taken out of your estate and everything on it wiped, with no way back: "
+			       "the same again with --value %s\n",
+			       a.state == FZN_RPC_APART_ALL ? "yes" : "yes once they are there, or anyway to let them go");
+			return 0;
+		}
+		if (a.state == FZN_RPC_APART_LACKING && !anyway) {
+			say("so nothing was done: they come over by themselves in a while, but for files, which are fetched there\n");
+			return 1;
+		}
+		if (going) {
+			say("this host stopped leaving: once more\n");
+			return 1;
+		}
+		if ((rc = fzn_rpc_apart_out(&g_call, anyway)) != FZN_RPC_OK) return call_failed(rc);
+		going = 1;
+	}
+}
+
 static int do_machine_apart(const cli_opts_t *o) {
 	static fzn_rpc_apart_move_t m;
 	static fzn_rpc_at_t beside_at;
@@ -11056,6 +11119,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "host-found") == 0) return do_host_lost(o, 1);
 	if (strcmp(cmd, "host-gone") == 0) return do_host_gone(o);
 	if (strcmp(cmd, "host-hand-over") == 0) return do_host_hand_over(o);
+	if (strcmp(cmd, "host-leave") == 0) return do_host_leave(o);
 	if (strcmp(cmd, "machine-apart") == 0) return do_machine_apart(o);
 	if (strcmp(cmd, "machine-apart-back") == 0) return do_machine_apart_back(o);
 	if (strcmp(cmd, "machine-apart-end") == 0) return do_machine_apart_end(o);

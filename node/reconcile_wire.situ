@@ -42,6 +42,15 @@ enum fzn_reconcile_type : u8 {
 	opening       = 28,  // "Each of those, as it is answered alone."
 	items_query   = 29,  // "Those items of that bucket, from this one." sec 2253.
 	items         = 30,  // "Of each: its bytes, or nothing, or ask for it alone."
+	leave_query   = 31,  // "Take me out of the estate, for good." sec 2256.
+	leave         = 32,  // "You are out", or what it waits for, or no.
+}
+
+// What a device in charge says to a host of its estate that is to leave it.
+enum fzn_reconcile_leaves : u8 {
+	out          = 0,   // it is out, or is in a moment: nothing more is needed
+	waits        = 1,   // `more` others in charge are to sign its going too
+	not_mine     = 2,   // this device is not in charge, or would not
 }
 
 // What a receiver says of an item pushed to it, sec 569.
@@ -428,4 +437,18 @@ struct fzn_reconcile_row_put {
 	u8                  slot;
 	u16                 len     [min = 1, max = 2048];
 	u8                  bytes[len];
+}
+
+// A HOST'S OWN GOING, sec 2256: of whoever sends it and nobody else, so there
+// is no name in it.
+struct fzn_reconcile_leave_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = leave_query];
+}
+
+struct fzn_reconcile_leave {
+	u8                    version [must_eq = 6];
+	fzn_reconcile_type    type    [must_eq = fzn_reconcile_type.leave];
+	fzn_reconcile_leaves  said;
+	u8                    more;               // 0 unless `waits`
 }

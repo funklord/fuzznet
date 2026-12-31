@@ -216,6 +216,25 @@ static size_t answer_card(const fzn_handover_server_t *srv, size_t request_len, 
 	return wrote;
 }
 
+static size_t answer_leave(const fzn_handover_server_t *srv, size_t request_len, uint8_t *reply, size_t reply_cap)
+{
+	uint32_t wrote = 0;
+	unsigned more = 0;
+	fzn_handover_leaves_t said;
+
+	if (request_len != 2u || !srv->leave)
+		return 0;
+	said = srv->leave(srv->ctx, &more);
+	if (said != FZN_HANDOVER_LEAVES_WAITS)
+		more = 0;
+	if (fzn_reconcile_wire_fzn_reconcile_leave_build(reply, (uint32_t)reply_cap, (uint8_t)FZN_CMD_RECONCILE,
+	                                                 FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_LEAVE, (uint8_t)said,
+	                                                 (uint8_t)(more > 255u ? 255u : more), &wrote)
+	    != SITU_OK)
+		return 0;
+	return wrote;
+}
+
 static size_t answer_put(const fzn_handover_server_t *srv, const uint8_t *request, size_t request_len,
                          uint8_t *reply, size_t reply_cap)
 {
@@ -257,6 +276,8 @@ size_t fzn_handover_answer(const fzn_handover_server_t *srv, const uint8_t *requ
 		return 0;
 	if (request[1] == (uint8_t)FZN_RECONCILE_CARD_QUERY)
 		return answer_card(srv, request_len, reply, reply_cap);
+	if (request[1] == (uint8_t)FZN_RECONCILE_LEAVE_QUERY)
+		return answer_leave(srv, request_len, reply, reply_cap);
 	if (request[1] == (uint8_t)FZN_RECONCILE_ROW_PUT)
 		return answer_put(srv, request, request_len, reply, reply_cap);
 	if (request[1] != (uint8_t)FZN_RECONCILE_HELD_QUERY || request_len > QUERY_MAX)
@@ -505,5 +526,28 @@ fzn_handover_err_t fzn_handover_card(fzn_reconcile_ask_t ask, void *ask_ctx, uin
 		return FZN_HANDOVER_ERR_SHAPE;
 	memcpy(out, fzn_reconcile_wire_fzn_reconcile_card_bytes_ptr(v), n);
 	*len = n;
+	return FZN_HANDOVER_DONE;
+}
+
+fzn_handover_err_t fzn_handover_leave(fzn_reconcile_ask_t ask, void *ask_ctx, fzn_handover_leaves_t *said,
+                                      unsigned *more, uint8_t *reply, size_t reply_cap)
+{
+	const uint8_t request[2] = { (uint8_t)FZN_CMD_RECONCILE, (uint8_t)FZN_RECONCILE_LEAVE_QUERY };
+	size_t reply_len = 0;
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!ask || !said || !more || !reply)
+		return FZN_HANDOVER_ERR_MALFORMED;
+	*said = FZN_HANDOVER_LEAVES_NOT_MINE;
+	*more = 0;
+	if (!ask(ask_ctx, request, sizeof(request), reply, reply_cap, &reply_len))
+		return FZN_HANDOVER_ERR_NO_ANSWER;
+	situ_msg_init(&m, reply, (uint32_t)reply_len);
+	if (reply_len != 4u || fzn_reconcile_wire_fzn_reconcile_leave_view(&m, 0u, &v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_leave_validate(v) != SITU_OK)
+		return FZN_HANDOVER_ERR_SHAPE;
+	*said = (fzn_handover_leaves_t)fzn_reconcile_wire_fzn_reconcile_leave_said_get(v);
+	*more = fzn_reconcile_wire_fzn_reconcile_leave_more_get(v);
 	return FZN_HANDOVER_DONE;
 }

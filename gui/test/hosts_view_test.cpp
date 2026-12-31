@@ -62,6 +62,8 @@ static int checks, failures;
 
 #define ROOT "0c0c000000000000000000000000000000000000000000000000000000000003"
 
+static const char *leave_state;
+static int leave_lacks, leaves, leaves_anyway;
 static int silent, resets, phone_unlinked, unlinks, relinks, estate_unlinks, estate_relinks;
 static char last[200];
 static int granted;
@@ -227,6 +229,21 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		resets++;
 		return (size_t)snprintf(reply, cap, "ok 12\n");
 	}
+	/* LEAVING, sec 2256: asked of whichever is in charge. */
+	if (!strcmp(line, "fetch apart")) {
+		leave_state = leave_lacks ? "lacking " PHONE " 1 0:1:files" : "all " PHONE " 40";
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "add apart out", 13)) {
+		if (!strcmp(line + 13, "-anyway"))
+			leaves_anyway++;
+		else
+			leaves++;
+		leave_state = "out " PHONE;
+		return (size_t)snprintf(reply, cap, "ok " DESK " -\n");
+	}
+	if (leave_state && !strcmp(line, "get apart"))
+		return (size_t)snprintf(reply, cap, "ok %s\n", leave_state);
 	if (!strcmp(line, "fetch apart " PHONE)) {
 		if (hand_busy > 0 && hand_busy--)
 			return (size_t)snprintf(reply, cap, "error another device is being asked already: in a moment\n");
@@ -1121,6 +1138,45 @@ int main(int argc, char **argv)
 	CHECK(!v.apply_chain() && v.status() == "that chain does not verify", "a bad chain was not refused in the node's words");
 	v.set_chain_text("");
 	CHECK(!v.apply_chain(), "an empty chain was applied");
+
+	/* LEAVING THE ESTATE, sec 2256: behind the same name; what is only here said first, and
+	 * let go of only on another press. */
+	{
+		const auto over = [&v] {
+			for (int i = 0; i < 100 && v.leaving(); i++) {
+				QEventLoop wait;
+
+				QTimer::singleShot(50, &wait, &QEventLoop::quit);
+				wait.exec();
+			}
+			return !v.leaving();
+		};
+		const auto button = [&v](const char *text) {
+			for (QPushButton *b : v.findChildren<QPushButton *>())
+				if (b->text() == text)
+					return b;
+			return (QPushButton *)nullptr;
+		};
+
+		CHECK(v.refresh() && button("Leave my hosts") && !button("Leave my hosts")->isEnabled(),
+		      "leaving was offered before the name was typed");
+		v.set_reset_text("des");
+		CHECK(!v.leave_estate() && !leave_state && v.status().contains("Type this host's name"),
+		      "leaving went ahead on part of the host's name");
+		v.set_reset_text("desk");
+		leave_lacks = 1;
+		CHECK(button("Leave my hosts")->isEnabled() && v.leave_estate() && over() && !leaves && !leaves_anyway
+		              && v.status().contains("only here -- 1 files") && button("Leave without them"),
+		      "what is only here was not said, or was let go of unasked");
+		CHECK(v.leave_estate() && over() && leaves_anyway == 1 && !leaves && v.status().contains("has left your others"),
+		      "leaving without it was not done and said");
+		leave_lacks = 0;
+		v.set_reset_text("desk");
+		CHECK(button("Leave my hosts") && v.leave_estate() && over() && leaves == 1 && leaves_anyway == 1
+		              && v.status().contains("has left your others"),
+		      "leaving, with nothing only here, was not done and said");
+		leave_state = nullptr;
+	}
 
 	/* RESET, sec 1215: not until the host's name is typed in full; then
 	 * its keys wiped and its node stopped, said. */

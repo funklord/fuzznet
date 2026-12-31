@@ -751,7 +751,9 @@ static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char
 /* A MACHINE'S HOST OUT OF ITS PERSON'S ESTATE, sec 1883: its verbs, and what
  * one leaving asks this one. */
 static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
-static size_t apart_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap);
+static size_t apart_answer(const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
+                           size_t reply_cap);
+static void leaving_tick(void);
 /* STARTED WITH ITS ESTATE ON THE COMMAND LINE, which the host it became would
  * be started with too. */
 static int apart_bound;
@@ -8229,7 +8231,7 @@ static size_t holdings_remote(void *ctx, const uint8_t *sender, const uint8_t *r
 	}
 #endif
 	/* ONE OF THIS ESTATE about to leave it, sec 1883. */
-	if ((n = apart_answer(request, request_len, reply, reply_cap)) != 0)
+	if ((n = apart_answer(sender, request, request_len, reply, reply_cap)) != 0)
 		return n;
 	memset(&srv, 0, sizeof(srv));
 	srv.store = ap->store;
@@ -9412,7 +9414,7 @@ static size_t routing_remote(void *ctx, const uint8_t *sender, int contact,
 /* WHAT A PASS OF RECONCILIATION MOVED, by message and by the class or kind it
  * names, sec 2093: the meter counts the family whole, and at 300 hosts that
  * family was most of a round with nothing to say which of its messages. */
-#define RECONCILE_TYPES 32u
+#define RECONCILE_TYPES 40u
 #define RECONCILE_SUBS 16u
 static struct {
 	uint64_t asked, answered;
@@ -28456,6 +28458,22 @@ static int own_line_at(char *line, size_t room, const uint8_t host[FZN_PUBKEY_LE
 	return own_line(line, said, cap);
 }
 
+/* A HOST'S REMOVAL FROM CHARGE SIGNED here: 1, or 0 with `said`. */
+static int host_charge_out(const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t cap)
+{
+	char line[24u + 2u * FZN_PUBKEY_LEN + 2u * FZN_REVOCATION_ID_LEN];
+	uint8_t head[FZN_REVOCATION_ID_LEN];
+
+	/* ITS ACTS KEPT to the last this host holds; holding none, there is
+	 * nothing of its to keep, and `none` says so. */
+	memcpy(line, "remove root ", 12u);
+	hex_of(host, FZN_PUBKEY_LEN, line + 12);
+	if (!fzn_node_roots_head(running_admin->roots, host, head)
+	    && !fzn_root_view_hand_cut(&running_admin->roots->view, host))
+		memcpy(line + 12u + 2u * FZN_PUBKEY_LEN, " none", 6u);
+	return own_line_at(line, sizeof(line), host, said, cap);
+}
+
 /* A HOST VOTED OUT, its standing as a root with it: 1, or 0 with `said`. */
 static int host_voted_out(const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t cap)
 {
@@ -28467,18 +28485,9 @@ static int host_voted_out(const uint8_t host[FZN_PUBKEY_LEN], char *said, size_t
 	/* ONE WHO WAS in charge too: gone already, this host and its spare say so beside whoever
 	 * did, sec 1881. */
 	if (charged || fzn_node_roots_member(running_admin->roots, host)) {
-		uint8_t head[FZN_REVOCATION_ID_LEN];
-
-		/* ITS ACTS KEPT to the last this host holds; holding none, there is
-		 * nothing of its to keep, and `none` says so. */
-		memcpy(line, "remove root ", 12u);
-		hex_of(host, FZN_PUBKEY_LEN, line + 12);
-		if (!fzn_node_roots_head(running_admin->roots, host, head)
-		    && !fzn_root_view_hand_cut(&running_admin->roots->view, host))
-			memcpy(line + 12u + 2u * FZN_PUBKEY_LEN, " none", 6u);
 		/* REFUSED, as for a host that is no root itself: the vote is still
 		 * worth casting, and the refusal is what is told. */
-		root_stays = !own_line_at(line, sizeof(line), host, said, cap) && charged;
+		root_stays = !host_charge_out(host, said, cap) && charged;
 		if (root_stays)
 			(void)snprintf(why, sizeof(why), "%s", said);
 	}
@@ -50408,7 +50417,7 @@ static int estate_machines(int fd, const char *reply, size_t r)
  * HOST LEFT`, or `all|lacking HOST N [SLOT:COUNT:WORDS,...]`. */
 static int estate_apart(int fd, const char *reply, size_t r)
 {
-	static const char *const STATES[] = { "none", "asking", "all", "lacking", "failed", "apart", "ending" };
+	static const char *const STATES[] = { "none", "asking", "all", "lacking", "failed", "apart", "ending", "out" };
 	uint8_t row[320], was[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN], what[48];
 	uint32_t row_len = 0;
 	unsigned long long count = 0;
@@ -50420,9 +50429,9 @@ static int estate_apart(int fd, const char *reply, size_t r)
 	memset(was, 0, sizeof(was));
 	memset(host, 0, sizeof(host));
 	n = gov_word(&p, &w);
-	for (st = 0; st < 7u && (strlen(STATES[st]) != n || memcmp(w, STATES[st], n)); st++)
+	for (st = 0; st < 8u && (strlen(STATES[st]) != n || memcmp(w, STATES[st], n)); st++)
 		;
-	if (st == 7u)
+	if (st == 8u)
 		return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
 	if (st == 4u) {
 		while (*p == ' ')
@@ -50438,6 +50447,9 @@ static int estate_apart(int fd, const char *reply, size_t r)
 	} else if (st == 5u) {
 		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, was) || gov_word(&p, &w) != 64u || !gov_key(w, 64u, host)
 		    || !gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
+	} else if (st == 7u) {
+		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, host))
 			return local_binary_status(fd, FZN_STATUS_ERROR, "how it stands did not read"), 0;
 	} else if (st == 2u || st == 3u) {
 		if (gov_word(&p, &w) != 64u || !gov_key(w, 64u, host) || !gov_word(&p, &w) || sscanf(w, "%llu", &count) != 1)
@@ -70462,6 +70474,12 @@ static int files_also_shared(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
  *                          or in that of the machine whose invite CODE is. `ok
  *                          KEY CODE`, the new host's and what it is visited by,
  *                          `-` where this one has no address
+ *   add apart out          sec 2256: not as another host but out of the estate, for good:
+ *                          asked once more in the same way, taken out by the device that
+ *                          has everything, and then reset (`remove identity`). `ok KEY -`,
+ *                          its key until then, and `get apart` is `ok out HOST` for a
+ *                          moment before the node stops. `add apart out-anyway`: though
+ *                          something here is lacking there, which goes with it
  *   remove apart           back as it was
  *   remove apart old       what was set aside let go, for good, from here on: `ok`,
  *                          and `get apart` is `ok ending FILES WAS` until it has gone
@@ -70476,11 +70494,16 @@ static int files_also_shared(void *ctx, const uint8_t root[FZN_BLOB_HASH_LEN],
 #define FZND_APART_UNLOOKED_MS 10000u
 #define FZND_APART_TRIES 4u
 
-enum apart_at { APART_IDLE, APART_ASKING, APART_ALL, APART_LACKING, APART_FAILED };
+enum apart_at { APART_IDLE, APART_ASKING, APART_ALL, APART_LACKING, APART_FAILED, APART_OUT };
 
 static struct {
 	enum apart_at at;
 	int going;      /* `add apart`: to leave where nothing is lacking */
+	int out;        /* and out of the estate for good, sec 2256: 2, whatever is lacking */
+	int own_said;   /* its own word given that it is out of charge */
+	uint64_t again_ms; /* asked again to be taken out, no sooner */
+	uint64_t none_ms;  /* whether anyone else is in the estate looked at again */
+	uint64_t out_ms;   /* when it was */
 	int named;      /* HOST was said */
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint8_t key[FZN_PUBKEY_LEN]; /* the new host's */
@@ -70578,11 +70601,109 @@ static size_t apart_offer(void *ctx, unsigned slot, const uint8_t subject[32], u
 	               : 0u;
 }
 
-static size_t apart_answer(const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap)
+/* ONE THAT ASKED TO BE TAKEN OUT, sec 2256, and is, a few seconds after it was answered:
+ * taken out at once, an answer lost on the way was the last it could hear, and it would
+ * not know whether to let its keys go. */
+#define FZND_LEAVING_MAX 16u
+#define FZND_LEAVING_MS 4000u
+static struct {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint64_t at_ms; /* 0: none */
+} leaving_soon[FZND_LEAVING_MAX];
+
+static void leaver_out(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	char said[512] = "", hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	hex_of(host, FZN_PUBKEY_LEN, hex);
+	if (host_voted_out(host, said, sizeof(said))) {
+		say(FZN_ENTRY_NOTE, "node/apart", "%.16s left this estate by its own word, and is taken out", hex);
+		news_round_due = 1;
+	} else {
+		say(FZN_ENTRY_ERROR, "node/apart",
+		    "%.16s left this estate by its own word and could not be taken out: %s; it holds no key any more, and is "
+		    "listed until it is taken out by hand",
+		    hex, said);
+	}
+}
+
+static void leaving_tick(void)
+{
+	const uint64_t now = mono_ms();
+	uint8_t host[FZN_PUBKEY_LEN];
+	size_t i;
+
+	for (i = 0; i < FZND_LEAVING_MAX; i++)
+		if (leaving_soon[i].at_ms && now >= leaving_soon[i].at_ms) {
+			memcpy(host, leaving_soon[i].host, sizeof(host));
+			leaving_soon[i].at_ms = 0;
+			leaver_out(host);
+		}
+}
+
+/* A HOST OF THIS ESTATE ASKS TO BE TAKEN OUT OF IT, sec 2256. Its own word is enough: a session
+ * proves whose it is, and it can say it of nobody but itself, so whoever holds its key gains
+ * nothing by it but its going. Where the rules want more than one device in charge to take out
+ * another, they are waited for all the same. */
+static fzn_handover_leaves_t apart_leaver(void *ctx, unsigned *more)
+{
+	const uint8_t *const host = (const uint8_t *)ctx, *root = NULL;
+	const fzn_sign_ops_t *signs = NULL;
+	char said[512] = "", hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t i, wants, at = FZND_LEAVING_MAX;
+	int ours;
+
+	if (!host || !contact_id || !running_admin || !running_admin->roots || !node_apply.store
+	    || !memcmp(host, contact_id->pubkey, FZN_PUBKEY_LEN))
+		return FZN_HANDOVER_LEAVES_NOT_MINE;
+	hex_of(host, FZN_PUBKEY_LEN, hex);
+	for (i = 0; i < FZND_LEAVING_MAX; i++) {
+		if (leaving_soon[i].at_ms && !memcmp(leaving_soon[i].host, host, FZN_PUBKEY_LEN))
+			return FZN_HANDOVER_LEAVES_OUT;
+		if (!leaving_soon[i].at_ms)
+			at = i;
+	}
+	ours = node_apply.capability && fzn_node_apply_holds(&node_apply, host, node_apply.capability);
+	if (!ours
+	    || !fzn_node_roots_acting(running_admin->roots, contact_id->pubkey, running_admin->id->sign, &root, &signs)) {
+		say(FZN_ENTRY_NOTE, "node/apart", "%.16s asks to be taken out of its estate, which this host is not to do: %s", hex,
+		    !ours ? "it is none of this estate" : "this host is not in charge");
+		return FZN_HANDOVER_LEAVES_NOT_MINE;
+	}
+	if (fzn_node_roots_in_charge(running_admin->roots, host)) {
+		const int signed_it = host_charge_out(host, said, sizeof(said));
+
+		if (fzn_node_roots_in_charge(running_admin->roots, host)) {
+			wants = fzn_node_trusted_out_wants(&running_admin->roots->trusted, host, NULL, NULL);
+			if (!signed_it && !wants) {
+				say(FZN_ENTRY_WARNING, "node/apart", "%.16s asks to be taken out, and stays in charge: %s", hex, said);
+				return FZN_HANDOVER_LEAVES_NOT_MINE;
+			}
+			*more = wants ? (unsigned)wants : 1u;
+			news_round_due = 1;
+			say(FZN_ENTRY_NOTE, "node/apart",
+			    "%.16s asks to be taken out: signed here, and it waits for %u more of those in charge", hex, *more);
+			return FZN_HANDOVER_LEAVES_WAITS;
+		}
+	}
+	if (at == FZND_LEAVING_MAX) {
+		leaver_out(host);
+		return FZN_HANDOVER_LEAVES_OUT;
+	}
+	memcpy(leaving_soon[at].host, host, FZN_PUBKEY_LEN);
+	leaving_soon[at].at_ms = mono_ms() + FZND_LEAVING_MS;
+	say(FZN_ENTRY_INFO, "node/apart", "%.16s asks to be taken out of this estate: in %u s", hex, FZND_LEAVING_MS / 1000u);
+	return FZN_HANDOVER_LEAVES_OUT;
+}
+
+static size_t apart_answer(const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
+                           size_t reply_cap)
 {
 	fzn_handover_server_t srv;
 
 	memset(&srv, 0, sizeof(srv));
+	srv.leave = apart_leaver;
+	srv.ctx = (void *)(uintptr_t)sender;
 	srv.store = node_apply.store;
 	srv.hash = node_apply.hash;
 	srv.blob = apart_blob_held;
@@ -70658,7 +70779,7 @@ static void apart_lacked(void *ctx, unsigned slot, const uint8_t subject[32])
 static void apart_over(enum apart_at at, const char *why)
 {
 	apart.at = at;
-	apart.going = 0;
+	apart.going = apart.out = 0;
 	apart.unread = 1;
 	node_journal.leaving = 0;
 	(void)snprintf(apart.why, sizeof(apart.why), "%s", why ? why : "");
@@ -70943,6 +71064,83 @@ static void apart_go(struct peer_asking *asking)
 	restart_due();
 }
 
+/* THIS HOST OUT OF ITS ESTATE for good, sec 2256: `apart.host`, in charge, asked to take it out,
+ * which it hears before anything here is let go. */
+#define FZND_APART_OUT_WAIT_MS 120000u
+static void apart_out(struct peer_asking *asking)
+{
+	static uint8_t reply[FZN_RECONCILE_REPLY_MIN];
+	fzn_handover_leaves_t said;
+	unsigned more = 0;
+	char why[160];
+	fzn_handover_err_t err;
+
+	if (mono_ms() < apart.again_ms)
+		return;
+	err = fzn_handover_leave(peer_ask, asking, &said, &more, reply, sizeof(reply));
+	apart.again_ms = mono_ms() + 3000u;
+	if (err == FZN_HANDOVER_ERR_NO_ANSWER) {
+		/* IT MAY HAVE DONE IT, its word lost: said, as this host is then out and holds
+		 * everything still. */
+		if (++apart.missed >= FZND_APART_TRIES)
+			apart_over(APART_FAILED, "that device answers no more, so whether it took this host out is not known: look "
+			                         "there, and reset this host if it is gone from the list");
+		return;
+	}
+	apart.missed = 0;
+	if (err != FZN_HANDOVER_DONE || said == FZN_HANDOVER_LEAVES_NOT_MINE) {
+		apart_over(APART_FAILED, err == FZN_HANDOVER_DONE
+		                                 ? "that device would not take this host out: take it out there"
+		                                 : "that device is of before a host could leave by itself: take this host out "
+		                                   "there, then reset it");
+		return;
+	}
+	if (said == FZN_HANDOVER_LEAVES_WAITS) {
+		/* THIS HOST'S OWN WORD COUNTS as one of those in charge. */
+		if (!apart.own_said) {
+			char got[512];
+
+			apart.own_said = 1;
+			if (host_charge_out(contact_id->pubkey, got, sizeof(got)))
+				say(FZN_ENTRY_INFO, "node/apart", "this host signs its own going out of charge too");
+			else
+				say(FZN_ENTRY_INFO, "node/apart", "this host's own word on its going does not count: %s", got);
+			news_round_due = 1;
+		}
+		if (mono_ms() - apart.began_ms < FZN_TUNE("APART_OUT_WAIT_MS", FZND_APART_OUT_WAIT_MS, 600000u))
+			return;
+		(void)snprintf(why, sizeof(why),
+		               "%u more of your devices in charge are to take this host out too: once they have, leave again", more);
+		apart_over(APART_FAILED, why);
+		return;
+	}
+	say(FZN_ENTRY_NOTE, "node/apart",
+	    "%02x%02x%02x%02x takes this host out of the estate: what it holds is let go, and it stops", apart.host[0],
+	    apart.host[1], apart.host[2], apart.host[3]);
+	apart.at = APART_OUT;
+	apart.unread = 1;
+	apart.out_ms = mono_ms();
+	/* STILL `leaving`: nothing is written from here on. */
+}
+
+/* OUT, AND WIPED once whoever asked has been told, or has not come for it. */
+#define FZND_APART_SAID_MS 5000u
+static void apart_out_tick(void)
+{
+	const char *why = NULL;
+	size_t wiped = 0;
+
+	if (apart.at != APART_OUT || identity_reset || (apart.unread && mono_ms() - apart.out_ms < FZND_APART_SAID_MS))
+		return;
+	/* AS `remove identity`, which wipes once more as it stops. */
+	if (!fzn_state_dir_wipe(state_core_dir, &wiped, &why)
+	    || (state_bulk_dir && !fzn_state_dir_wipe(state_bulk_dir, &wiped, &why)))
+		say(FZN_ENTRY_ERROR, "node/identity", "out of the estate, and the wipe of what was held stopped short: %s", why);
+	else
+		say(FZN_ENTRY_WARNING, "node/identity", "out of the estate, and this host's identity with all it held wiped: it stops");
+	identity_reset = 1;
+}
+
 /* A FEW ASKS, between rounds. */
 static void apart_tick(struct pull_target *pulls, size_t npulls, int between)
 {
@@ -70952,8 +71150,28 @@ static void apart_tick(struct pull_target *pulls, size_t npulls, int between)
 	const uint64_t began = mono_ms();
 	size_t i;
 
+	apart_out_tick();
 	if (apart.at != APART_ASKING || !between)
 		return;
+	/* NOBODY ELSE IS IN IT, sec 2256: told at once, not after waiting for one to be reached. */
+	if (began >= apart.none_ms) {
+		static struct key_room room;
+		uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+		size_t n = 0, others = 0;
+
+		apart.none_ms = began + 5000u;
+		if (siblings_list(&room, &hosts, &n, 0u) == FZN_NODE_SIBLINGS_OK) {
+			for (i = 0; i < n; i++)
+				/* ONE TAKEN OUT is listed still, and is nobody to leave. */
+				others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0
+				          && (!node_apply.capability || fzn_node_apply_holds(&node_apply, hosts[i], node_apply.capability));
+			if (!others) {
+				apart_over(APART_FAILED, "no other device is in this estate, so there is nothing to leave: a reset "
+				                         "makes this host another");
+				return;
+			}
+		}
+	}
 	for (i = 0; i < npulls; i++)
 		if (apart_may_ask(&pulls[i]) && (!apart.named || !memcmp(apart_key_of(&pulls[i]), apart.host, FZN_PUBKEY_LEN)))
 			break;
@@ -70973,6 +71191,12 @@ static void apart_tick(struct pull_target *pulls, size_t npulls, int between)
 	asking.caller = &pulls[i].caller;
 	asking.now = wall_clock();
 	asking.host = pulls[i].host;
+	/* SOMETHING IS LACKING THERE and the person said to go all the same, or it was asked
+	 * already and what is waited for is to be taken out. */
+	if (apart.out > 1) {
+		apart_out(&asking);
+		return;
+	}
 	while (err == FZN_HANDOVER_MORE && mono_ms() - began < FZND_APART_MS)
 		err = fzn_handover_step(&apart.walk, peer_ask, &asking, reply, sizeof(reply));
 	if (err == FZN_HANDOVER_MORE) {
@@ -70991,7 +71215,10 @@ static void apart_tick(struct pull_target *pulls, size_t npulls, int between)
 	    apart.host[0], apart.host[1], apart.host[2], apart.host[3], apart.walk.lacking_all, apart.walk.asked);
 	if (apart.walk.lacking_all)
 		apart_over(APART_LACKING, NULL);
-	else if (apart.going)
+	else if (apart.out) {
+		apart.out = 2;
+		apart_out(&asking);
+	} else if (apart.going)
 		apart_go(&asking);
 	else
 		apart_over(APART_ALL, NULL);
@@ -71001,6 +71228,8 @@ static void apart_begin(const uint8_t *host, int going)
 {
 	apart.at = APART_ASKING;
 	apart.going = going;
+	apart.out = apart.own_said = 0;
+	apart.again_ms = apart.none_ms = 0;
 	apart.named = host != NULL;
 	if (host)
 		memcpy(apart.host, host, FZN_PUBKEY_LEN);
@@ -71149,6 +71378,8 @@ static size_t apart_told(char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, apart.named ? "ok failed %s [%s]\n" : "ok failed %s\n", apart.why, hex);
 	case APART_ALL:
 		return (size_t)snprintf(reply, cap, "ok all %s %zu\n", hex, apart.walk.asked);
+	case APART_OUT:
+		return (size_t)snprintf(reply, cap, "ok out %s\n", hex);
 	case APART_LACKING:
 		break;
 	}
@@ -71333,8 +71564,24 @@ static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	if (apart_bound)
 		return (size_t)snprintf(reply, cap, "error this host is started with --root-at or --pull-from, which names the "
 		                                    "estate it would leave: start it without\n");
-	if (apart.at != APART_ALL)
-		return (size_t)snprintf(reply, cap, "error ask first whether another device has everything here: fetch apart\n");
+	{
+		const int anyway = a && a_len == 10u && !memcmp(a, "out-anyway", 10u);
+
+		if (apart.at != APART_ALL && !(anyway && apart.at == APART_LACKING))
+			return (size_t)snprintf(reply, cap, "error ask first whether another device has everything here: fetch apart\n");
+		/* OUT OF THE ESTATE, sec 2256, and no other host after it. */
+		if (anyway || (a && a_len == 3u && !memcmp(a, "out", 3u))) {
+			char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+			memcpy(key, apart.host, sizeof(key));
+			apart_begin(key, 1);
+			apart.out = anyway ? 2 : 1;
+			hex_of(contact_id->pubkey, FZN_PUBKEY_LEN, hex);
+			say(FZN_ENTRY_NOTE, "node/apart", "to leave this estate for good, taken out by %02x%02x%02x%02x%s", key[0], key[1],
+			    key[2], key[3], anyway ? ", with what is lacking there let go" : "");
+			return (size_t)snprintf(reply, cap, "ok %s -\n", hex);
+		}
+	}
 	apart.code[0] = '\0';
 	if (a) {
 		fzn_invite_t in;
@@ -79736,6 +79983,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("apart_tick", apart_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("apart_carry_tick", apart_carry_tick(!round_step));
 			LOOP_TIMED("apart_ending_tick", apart_ending_tick());
+			LOOP_TIMED("leaving_tick", leaving_tick());
 			session_probe_direct();
 			LOOP_TIMED("sessions_renew_tick", sessions_renew_tick());
 			LOOP_TIMED("fresh_tick", fresh_tick());

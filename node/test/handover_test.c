@@ -296,8 +296,18 @@ static void test_walk(void)
 	fzn_handover_free(&h);
 }
 
+static fzn_handover_leaves_t leave_said = FZN_HANDOVER_LEAVES_OUT;
+static fzn_handover_leaves_t mem_leave(void *ctx, unsigned *more)
+{
+	(void)ctx;
+	*more = 3u;
+	return leave_said;
+}
+
 static void test_answer(void)
 {
+	fzn_handover_leaves_t said;
+	unsigned more;
 	uint8_t request[4u + 64u] = { FZN_CMD_RECONCILE, FZN_RECONCILE_HELD_QUERY, FZN_PERSIST_NOTE, 1u };
 	uint8_t card[8];
 	size_t len = 0;
@@ -322,6 +332,27 @@ static void test_answer(void)
 	      "its card");
 	CHECK(fzn_handover_card(ask, NULL, card, 3u, &len, reply, sizeof(reply)) == FZN_HANDOVER_ERR_SHAPE && len == 0u,
 	      "a card there is no room for");
+	CHECK(fzn_handover_leave(ask, NULL, &said, &more, reply, sizeof(reply)) != FZN_HANDOVER_DONE,
+	      "a device that takes nobody out said it did");
+	server.leave = mem_leave;
+	CHECK(fzn_handover_leave(ask, NULL, &said, &more, reply, sizeof(reply)) == FZN_HANDOVER_DONE
+	              && said == FZN_HANDOVER_LEAVES_OUT && more == 0u,
+	      "out, with nobody waited for");
+	leave_said = FZN_HANDOVER_LEAVES_WAITS;
+	CHECK(fzn_handover_leave(ask, NULL, &said, &more, reply, sizeof(reply)) == FZN_HANDOVER_DONE
+	              && said == FZN_HANDOVER_LEAVES_WAITS && more == 3u,
+	      "how many more are waited for");
+	leave_said = FZN_HANDOVER_LEAVES_NOT_MINE;
+	CHECK(fzn_handover_leave(ask, NULL, &said, &more, reply, sizeof(reply)) == FZN_HANDOVER_DONE
+	              && said == FZN_HANDOVER_LEAVES_NOT_MINE && more == 0u,
+	      "one that would not");
+	{
+		const uint8_t longer[3] = { (uint8_t)FZN_CMD_RECONCILE, (uint8_t)FZN_RECONCILE_LEAVE_QUERY, 0u };
+
+		CHECK(fzn_handover_answer(&server, longer, sizeof(longer), reply, sizeof(reply)) == 0u
+		              && fzn_handover_answer(&server, longer, 2u, reply, 3u) == 0u,
+		      "a leaving with more in it, or no room for its answer");
+	}
 	server.card = NULL;
 	CHECK(fzn_handover_card(ask, NULL, card, sizeof(card), &len, reply, sizeof(reply)) != FZN_HANDOVER_DONE,
 	      "a host with none to give");
