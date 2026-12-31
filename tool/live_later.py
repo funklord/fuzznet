@@ -117,14 +117,15 @@ def main(argv):
 			os.replace(clock + ".new", clock)
 
 		def rows(who, where=""):
-			"""What waits at WHO: {id's last two digits: (state, words, due, went)}."""
+			"""What waits at WHO: {id, without the zeros before it: (state, words, due, went)}."""
 			got = {}
 			n = 0
 			while True:
 				words = does(who, "list message later %s%d" % (where, n)).split()
 				for w in words[3:]:
 					f = w.split(",")
-					got[f[2][-2:]] = (f[4], f[7], int(f[3]), int(f[5]))
+					# An id drawn by a command may end as another does: by all of it.
+					got["%02x" % int(f[2], 16)] = (f[4], f[7], int(f[3]), int(f[5]))
 				n += len(words[3:])
 				if n >= int(words[1]) or not words[3:]:
 					return got
@@ -227,8 +228,9 @@ def main(argv):
 			due = soon(14)
 			write("n", "rae", 20, due, "whilenisoff")
 			write("n", "@" + crew, 21, due, "crewwhilenisoff")
-			follows("l", 20)
-			follows("l", 21)
+			# WITH ITS WORDS: L learns that a line waits before it has the key to it, which N alone gives.
+			follows("l", 20, word="whilenisoff")
+			follows("l", 21, word="crewwhilenisoff")
 			stop("n")
 			once("b", "nan", "whilenisoff", due + 6000)
 			once("b", "@crew", "crewwhilenisoff", due + 6000)
@@ -273,7 +275,7 @@ def main(argv):
 					raise failed("c: --later put %s %d s ahead" % (f[7], ahead))
 			mine = [f[2] for f in whole if f[7] == "bycommand"][0]
 			commanded("n", "message-later-change", "--id", mine, "--text", "bycommandchanged")
-			follows("l", int(mine[-2:], 16), word="bycommandchanged")
+			follows("l", int(mine, 16), word="bycommandchanged")
 			for f in whole:
 				commanded("n", "message-later-withdraw", "--id", f[2])
 			nothing_waits("c", ("n", "l"))
@@ -336,8 +338,8 @@ def main(argv):
 			due = soon(8)
 			write("n", "rae", 50, due, "verylate")
 			write("n", "@" + crew, 51, due, "crewverylate")
-			follows("l", 50)
-			follows("l", 51)
+			follows("l", 50, word="verylate")
+			follows("l", 51, word="crewverylate")
 			stop("n")
 			stop("l")
 			time.sleep(max(0.0, due / 1000 + 125 - time.time()))
@@ -366,8 +368,10 @@ def main(argv):
 				until(lambda: "f: N does not say it waits for the clock: %s" % rows("n"),
 				      lambda: [rows("n").get(k, ("sent",))[0] for k in ("3c", "3d")] == ["clock", "clock"], 20.0)
 				log = started["n"].log()
-				if "clock was put 864" not in log or "lines written for a time wait 864" not in log:
-					raise failed("f: N's log does not say its clock was put forward and that lines wait for it")
+				# A DAY, or a hair less: it is told in whole seconds.
+				if not any("clock was put %d s" % s in log and "lines written for a time wait %d s" % s in log for s in range(86390, 86500)):
+					raise failed("f: N's log does not say its clock was put forward and that lines wait for it: %r" %
+					             [x[-300:] for x in log.splitlines() if "clock" in x][-6:])
 				time.sleep(5.0)
 				if lines("n", "rae", "notadayearly"):
 					raise failed("f: a line was sent a day early by a clock put forward")

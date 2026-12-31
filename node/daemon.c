@@ -20654,7 +20654,7 @@ static int others_there(void)
 static void messages_later_tick(void)
 {
 	static uint64_t looked;
-	static size_t unsure, others_said;
+	static size_t unsure, others_said, closed_said;
 	const uint64_t up = boot_ms();
 	fzn_node_later_turn_t turn;
 	fzn_node_later_tally_t did;
@@ -20664,7 +20664,7 @@ static void messages_later_tick(void)
 		return;
 	looked = up;
 	if (!fzn_messages_slip_list(&node_messages.m, FZN_MESSAGE_SLIP_LATER, &waiting) || !waiting) {
-		unsure = 0;
+		unsure = closed_said = 0;
 		return;
 	}
 	memset(&turn, 0, sizeof(turn));
@@ -20709,6 +20709,12 @@ static void messages_later_tick(void)
 		    "there: left to the device each was written on",
 		    did.others);
 	others_said = did.others;
+	if (did.closed && !closed_said)
+		say(FZN_ENTRY_WARNING, "messages/later",
+		    "%zu line(s) whose time has come cannot go from this device: the key to their words has not come from the device "
+		    "each was written on. It is asked for in each round, and they go once it is here",
+		    did.closed);
+	closed_said = did.closed;
 	if (did.failed)
 		say(FZN_ENTRY_WARNING, "messages/later", "%zu line(s) whose time has come would not be written, and wait still", did.failed);
 	if (did.unsure && !unsure)

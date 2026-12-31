@@ -4374,6 +4374,18 @@ static void test_a_line_sent_at_its_time(void)
 		CHECK(n && fzn_node_messages_later(&A.nm, X, mine, DUE, 0, NULL, edit, n, &why) == -1 && why, "a change to a line waits for a time");
 	}
 
+	/* ITS WORDS' KEY NOT COME, sec 2259: it waits, and that is said. */
+	{
+		fzn_node_messages_tally_t took;
+		const uint64_t then = clock_ms;
+
+		synced(&B);
+		(void)fzn_node_messages_absorb(&B.nm, &took);
+		clock_ms = DUE + 40000u;
+		CHECK(!strcmp(later_turn(&B, 30000u, 0u, &did), "0 0 0 0 0 0") && did.closed == 2u && !did.failed,
+		      "lines whose words this device cannot open are passed over with nothing said");
+		clock_ms = then;
+	}
 	/* ON THE OTHER DEVICE, and changed from it: other words, another time. */
 	later_both();
 	CHECK(LATER(&B, "list message later") && replied("ok 2 0 5858") && strstr(reply, "good%20morning") && strstr(reply, "a.txt"),

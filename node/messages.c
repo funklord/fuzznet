@@ -2833,8 +2833,10 @@ int fzn_node_messages_later_step(fzn_node_messages_t *nm, const fzn_node_later_t
 					tally->next_ms = at;
 				continue;
 			}
-			if (!l[i].opened)
+			if (!l[i].opened) {
+				tally->closed++;
 				continue;
+			}
 		}
 		if (seen++ >= nm->later_passed)
 			due[k++] = l[i];

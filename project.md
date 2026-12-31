@@ -113951,9 +113951,9 @@ word at either end: the sender sees silence, which is also what a host that is o
 - **Each is said at level info, once for each sender and reason in ten minutes**, with how many came since. Whom a frame names
   is not proved, so only one paired here or a member is said, and whether a key is a member's is looked up once a second.
 
-**The ten minutes are not explained.** 77 members let in 0.1 to 3.6 s after the founder's first start were each heard within a
-second, among them on machines booted 5 to 30 s before and with clocks up to 100 s apart either way. If it comes again the
-founder's log says which of the two it was, or that no frame came at all.
+**The ten minutes were not fuzznet's.** Two of diskcfgd's gates ran at once on one segment with the same addresses, so the
+joining machine's frames went to the other gate's founder (diskcfgd, 2026-12-31). What told them was this: the founder's log said
+nothing dropped, so no frame had come.
 
 *Not pinned:* the line for a member not paired with.
 
@@ -114452,3 +114452,20 @@ records let go of, 2.2 s in that step and more in those after. Three things made
 
 **Tests:** `buckets_test` (a walk over what is let go), `records_test` (the trim in parts), `tool/live_trimmed_away.py`. Sabotage:
 `trim-*`, `walk-*`.
+
+## 2259. A line for later whose words are not here yet is said to wait, 2026-12-31 {#later-closed}
+
+Status:  settled 2026-12-31
+Decides: later-closed
+
+**A line written for a time (sec 2186) reaches the writer's other devices in two steps: that it waits, then the key to its
+words.** The device it was written on switched off between the two, and the others know when it is due and cannot send it. That
+is right: the words are nowhere else. But nothing said so, and to whoever looked, a line had not gone for no reason. It is one
+warning now, and goes as soon as the key comes.
+
+Found by `tool/live_later.py` b, which switched the writer off once the line was listed at the other device and failed in two runs
+of three beside others: it waits for the words now.
+
+*Left:* a device does not hold back its own stopping until the key is given. It is given in the round after, a second or two.
+
+**Tests:** `messages_test`, `tool/live_later.py`. Sabotage: `later-closed-unsaid`.

@@ -10158,7 +10158,7 @@ livecheck-versions: $(FUZZNETD) $(BUILD_DIR)/fuzznet
 # failure is read: some scripts read words that are said otherwise since.
 TURN ?= 0
 livecheck-mixed: $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
-                 $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults $(BUILD_DIR)/local/test/rpc_threads_test
+                 $(BUILD_DIR)/fuzznet-duplicates fuzznetd-faults $(BUILD_DIR)/local/test/rpc_threads_test $(BUILD_DIR)/tool/year_probe
 	@test -n "$(OLD_BUILD)" || { echo "livecheck-mixed: OLD_BUILD must name a build holding fuzznetd and faults/fuzznetd" >&2; exit 2; }
 	@MAKE="$(MAKE_UNMARKED)" python3 tool/live_mixed.py $(BUILD_DIR) $(OLD_BUILD) $(TURN) $(LIVE_JOBS)
 

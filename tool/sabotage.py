@@ -36102,6 +36102,13 @@ SABOTAGES = [
 		"a walk begun part way gives what is before it; buckets_test -- sec 2258",
 	),
 	(
+		"later-closed-unsaid",
+		"node/messages.c",
+		"\t\t\t\ttally->closed++;\n",
+		"",
+		"a line whose time has come waits for its key with nothing said; messages_test -- sec 2259",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

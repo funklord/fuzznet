@@ -712,6 +712,7 @@ typedef struct fzn_node_later_tally {
 	size_t already;             /* another device's had come: ended without a second line */
 	size_t gone, barred, out;   /* not sent, and said so */
 	size_t unsure, failed;      /* left to the next step */
+	size_t closed;              /* whose time has come and whose words are not opened here yet: the key is asked for */
 	size_t others;              /* that cannot go from here, for the device it was written on to say */
 	size_t refused;             /* that say what no line for later may */
 	uint64_t latest_ms;         /* how late the latest of `late` was */
