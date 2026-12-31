@@ -572,7 +572,9 @@ def main(argv):
 
 			# j: a host's records, sec 814.
 			def records(who):
-				reply = ask(socks[who], "list record")
+				# THIS SCRIPT'S ALONE: the first page of every record held ends before
+				# B's where B's key sorts after A's, as it does every other run.
+				reply = ask(socks[who], "list record under seen/")
 				if not reply.startswith("ok "):
 					raise failed("j: %s's list record answered %r" % (who.upper(), reply))
 				return reply.split()[4:]
