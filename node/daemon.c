@@ -33927,12 +33927,18 @@ static int line_kept_apart(const uint8_t *host, const uint8_t *id)
 	return l && l->since_ms && l->rounds >= FZND_LINE_APART_ROUNDS;
 }
 
-/* `host` ANSWERED with another line of group `id` that does not stand here. */
-static void line_apart_met(const uint8_t *host, const uint8_t *id)
+/* `host` ANSWERED with another line of group `g` that does not stand here. One of somebody
+ * taken out is met for as long as they like and says nothing about the group. */
+static void line_apart_met(const uint8_t *host, const fzn_group_t *g)
 {
-	struct line_apart *l = line_apart_of(host, id, 1);
+	const uint8_t *const id = g->id;
+	uint8_t owner[FZN_PUBKEY_LEN];
+	struct line_apart *l;
+	int own = 0;
 
-	if (!l)
+	if ((group_owner_of(host, owner, &own) || member_host_owner(host, owner)) && !own && !fzn_group_is_member(g, owner))
+		return;
+	if (!(l = line_apart_of(host, id, 1)))
 		return;
 	if (!l->since_ms) {
 		l->since_ms = mono_ms();
@@ -33944,9 +33950,9 @@ static void line_apart_met(const uint8_t *host, const uint8_t *id)
 		return;
 	l->said = 1;
 	say(FZN_ENTRY_NOTE, "node/groups",
-	    "host %02x%02x%02x%02x keeps another line of group %02x%02x%02x%02x's log, which this host's outweighs, %u answers "
-	    "on: it is of a build from before removals weighed, or cannot hear this host, and until it is updated or can the "
-	    "two may differ in who is in the group",
+	    "host %02x%02x%02x%02x keeps another line of group %02x%02x%02x%02x's log, which does not stand here, %u answers "
+	    "on: it is of an older build that judges a log otherwise, or cannot hear this host, and until it is updated or "
+	    "can the two may differ in who is in the group",
 	    host[0], host[1], host[2], host[3], id[0], id[1], id[2], id[3], l->rounds);
 }
 
@@ -34037,12 +34043,13 @@ static fzn_group_offer_t group_line_judged(fzn_group_tail_t *tail, int whole, st
 	}
 	if (did == FZN_GROUP_OFFER_LOST)
 		say(FZN_ENTRY_INFO, "node/groups",
-		    "another line of group %.16s's log parts from this host's at place %lu and does not stand: %lu admin(s) and "
-		    "%lu member(s) taken out on it, %lu and %lu on this host's",
-		    hex, (unsigned long)from, (unsigned long)theirs_admins, (unsigned long)theirs_members,
+		    "another line of group %.16s's log, of host %02x%02x%02x%02x, parts from this host's at place %lu and does not "
+		    "stand: %lu admin(s) and %lu member(s) taken out on it, %lu and %lu on this host's",
+		    hex, t->host[0], t->host[1], t->host[2], t->host[3], (unsigned long)from,
+		    (unsigned long)theirs_admins, (unsigned long)theirs_members,
 		    (unsigned long)g->weight.admins_out, (unsigned long)g->weight.members_out);
 	if (did == FZN_GROUP_OFFER_LOST)
-		line_apart_met(t->host, id);
+		line_apart_met(t->host, g);
 	if (did != FZN_GROUP_OFFER_TAKEN && did != FZN_GROUP_OFFER_REPLACED)
 		return did;
 	t->taken += (long)(g->seq - from);
@@ -34153,6 +34160,9 @@ static long group_acts_take(const uint8_t *host, const uint8_t *reply, size_t le
 	if (tail.on)
 		(void)group_line_judged(&tail, 1, &t);
 	removed_told(&removed);
+	if (count)
+		say(FZN_ENTRY_DEBUG, "node/groups", "host %02x%02x%02x%02x gave %zu act(s) of groups' logs in %zu bytes, %ld taken", host[0],
+		    host[1], host[2], host[3], count, len, t.taken);
 	return t.taken;
 }
 

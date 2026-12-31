@@ -20,8 +20,8 @@ short by FZN_TUNE_GROUP_ACTS_PAGE, so a line is read to where it parts by asks.
 On a daemon where the lower hash of two acts at one place stands, C is in the
 group again at both within a round or two.
 
-With OLD_FUZZNETD, a build from before sec 2230 (`make livecheck-upgrade
-OLD_BUILD=DIR`), B runs that and nothing is cut short:
+With OLD_FUZZNETD, a build from before sec 2230 (`make livecheck-out-upgrade
+OLD_BUILD=DIR`), B runs that, the log is short and nothing is cut:
 
     c  B takes C's line, whose act hashes lower. A must keep C out, and say
        within 420 s that B keeps another line of the log. Then B is started
@@ -167,7 +167,8 @@ def main(argv):
 					raise failed("c: C is in crew again at A, by the old B's word; A's log%s" % tail(started["a"]))
 				return said in started["a"].log()
 
-			took = until(lambda: "c: A never said that the old B keeps another line; A's log%s" % tail(started["a"]), told,
+			took = until(lambda: "c: A never said that the old B keeps another line; B has %r; A's log%s\nB's log%s"
+			             % (held("b"), tail(started["a"]), tail(started["b"])), told,
 			             TRIES_WITHIN)
 			started["b"].stop()
 			up("b")
@@ -201,7 +202,8 @@ def main(argv):
 				raise failed("add group crew answered %r" % made)
 			expect(socks["a"], "a", "add member crew bea", "ok")
 			expect(socks["a"], "a", "add member crew cyn", "ok")
-			for i in range(ACTS):
+			# FEW ENOUGH FOR ONE ANSWER where B is old, which gives no more.
+			for i in range(0 if old else ACTS):
 				expect(socks["a"], "a", "set group crew backfill %d" % (i % 2), "ok")
 			for who in ("b", "c"):
 				until("fixture: %s never held crew's secret" % who.upper(),

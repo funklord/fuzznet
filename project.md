@@ -113748,7 +113748,7 @@ a stop at every write; forty drawings of removals, additions, votes, partitions,
 part, every host equal at the end, and forty with each line read by asks; a line read by asks, claimed heavier, gone silent,
 changed meanwhile, told in part. `group_log_test`: a group kept by an older build. `live_taken_out_stays` (`make
 livecheck-faults`): a knob of the faults build, `FZN_TUNE_GROUP_PUT_SELF_BACK`, has the host of one taken out go back to before
-it at every round, and `FZN_TUNE_GROUP_ACTS_PAGE` cuts an answer short; and in `livecheck-upgrade` with a host of an older
+it at every round, and `FZN_TUNE_GROUP_ACTS_PAGE` cuts an answer short; and in `livecheck-out-upgrade` with a host of an older
 build, then updated. Sabotage: `group-fork-heavier-stands`,
 `group-weight-counts-removals`, `group-weight-not-by-a-device-out`, `group-weight-counts-admins-first`,
 `group-weight-kept-in-the-row`, `group-weight-old-row-read-anew`, `group-line-not-read-on`, `group-line-places-from-the-start`,
@@ -113766,6 +113766,9 @@ with 2 and the revision to build.
   could do as much by plain acts while they were in.
 - **Two lines as heavy, one removal each**: the lower hash stands, and the other line's removal is made again by its maker's host once it
   hears. If that host is gone, the removal is gone with it.
+- **A host from before sec 2040 can part in silence**: it stands still at an act of the log it does not know and gives a few acts
+  that make no line here, so the note above is not sure to be written of it. Against such a build the live case failed in
+  about half its runs; against the one before this section it is what `livecheck-out-upgrade` asks for.
 - **A device its person took out at a time unknown here** (sec 2051) is refused by whoever has heard so and stands where it was taken
   before, so two hosts can weigh one line differently until both have heard.
 

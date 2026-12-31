@@ -2734,7 +2734,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d $(QTTY_VIEW_OBJS:.o=.d)
 
-.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all livecheck-mixed check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all livecheck-mixed check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-out-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -10158,7 +10158,14 @@ livecheck-upgrade: fuzznetd-faults
 	@test -n "$(OLD_BUILD)" && test -x "$(OLD_BUILD)/fuzznetd" \
 	 || { echo "livecheck-upgrade: OLD_BUILD must name a build of $(UPGRADE_OLD_REV) holding fuzznetd; the Makefile says how" >&2; exit 2; }
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_group_upgrade.py $(BUILD_DIR)/faults/fuzznetd $(OLD_BUILD)/fuzznetd
-	@# ONE TAKEN OUT WHO PUTS THEMSELVES BACK at a host from before sec 2230.
+
+# ONE TAKEN OUT WHO PUTS THEMSELVES BACK at a host from before sec 2230, and that host
+# updated. OLD_BUILD as above, built from OUT_OLD_REV or a commit not long before it: one
+# from before sec 2040 stands still at an act of the log it does not know, and tells nothing.
+OUT_OLD_REV ?= fcb98eb9
+livecheck-out-upgrade: fuzznetd-faults
+	@test -n "$(OLD_BUILD)" && test -x "$(OLD_BUILD)/fuzznetd" \
+	 || { echo "livecheck-out-upgrade: OLD_BUILD must name a build of $(OUT_OLD_REV) holding fuzznetd; the Makefile says how" >&2; exit 2; }
 	@TMPDIR=/dev/shm timeout 1160 python3 tool/live_taken_out_stays.py $(BUILD_DIR)/faults/fuzznetd $(OLD_BUILD)/fuzznetd
 
 # THE EMBEDDED PROFILE, sec 922: nearly everything off, `FZN_NOTES=1` and its like
