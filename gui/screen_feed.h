@@ -63,7 +63,13 @@ public:
 
 	/* WHETHER this device has a screen this build can show. */
 	static bool offered();
-	/* THE HOST'S MANIFEST names Qt's screen capture service. */
+	/* THE SYSTEM ASKS THE PERSON after `start`, in a window of its own, and
+	 * nothing is seen before the yes: Android, and Wayland's portal. */
+	static bool asks();
+	/* THE HOST'S MANIFEST names Qt's screen capture service,
+	 * `org.qtproject.qt.android.multimedia.qffmpeg.QtScreenCaptureService`: Qt's
+	 * documentation leaves out `qffmpeg`. Its notification is number 1, so a
+	 * host whose own service has 1 loses its own to it, and takes another. */
 	static void allow_android(bool allowed);
 	/* WHAT CAN BE SHOWN NOW: each screen, then each window. */
 	static std::vector<choice> choices();
@@ -87,6 +93,7 @@ public:
 	/* WHETHER THE SCREEN IS LOCKED, in place of the desktop's answer. */
 	static void set_test_locked(std::function<bool()> locked);
 	static void set_test_holes(bool holes);
+	static void set_test_asks(bool asks);
 	void frame(const QImage &picture);
 	/* THE SECOND'S LOOK at the lock, the timer's, public for a test. */
 	void look_at_lock();

@@ -574,6 +574,34 @@ int main(int argc, char **argv)
 	CHECK(!ada->screen_shown() && !l.tiles && !l.others && !l.small && !l.over,
 	      "something of the screen went before one was chosen");
 
+	/* WHERE THE SYSTEM ASKS FIRST, Android's own question: not said to be shown, nor that an older
+	 * program shows it small, before there is a picture; and a no leaves the camera on, as it was. */
+	{
+		QPushButton *camera = ada->findChild<QPushButton *>("call_bar_camera");
+		const auto has = [&](const char *words) { return ada->buttons().contains(QLatin1String(words)); };
+
+		fzn_screen_feed::set_test_asks(true);
+		answer = 1;
+		camera->click();
+		CHECK(has("Stop camera"), "fixture: the camera on");
+		button->click();
+		CHECK(ada->screen_said() == "Nothing is shown to bob yet: this device asks you first." && has("Camera"),
+		      "a screen is said to be shown while the system asks whether it may be");
+		l.run(6500);
+		CHECK(!ada->screen_said().contains("Nothing there has said"), "bob is said to have an older program, as nothing was sent");
+		ada->findChild<QPushButton *>("call_bar_unshow")->click();
+		CHECK(!ada->screen_shown() && has("Stop camera"), "the question let go of, the camera that was on is off");
+		button->click();
+		give(shown);
+		CHECK(l.run(3000, [&]() { return ada->screen_said().startsWith("Your screen is shown to bob"); }),
+		      "a screen that is shown after the yes is not said to be");
+		ada->findChild<QPushButton *>("call_bar_unshow")->click();
+		CHECK(!ada->screen_shown() && has("Camera"), "the camera came on by itself after a screen was shown");
+		fzn_screen_feed::set_test_asks(false);
+		CHECK(l.run(15000, [&]() { return !bob->their_screen() || bob->their_screen()->isHidden(); }), "fixture: bob sees it no more");
+		l.forget();
+	}
+
 	/* CHOSEN: said in red, to whom and what, in the bar and above every other
 	 * window; and bob sees it, each pixel. */
 	answer = 1;

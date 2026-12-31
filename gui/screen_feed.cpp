@@ -241,11 +241,12 @@ static QImage x11_window(xcb_connection_t *c, xcb_window_t w, const QRect &only,
 
 static std::vector<fzn_screen_feed::choice> test_choices;
 static std::function<bool()> test_locked;
-static bool android_allowed, test_holes;
+static bool android_allowed, test_holes, test_asks;
 
 void fzn_screen_feed::set_test_choices(const std::vector<choice> &choices) { test_choices = choices; }
 void fzn_screen_feed::set_test_locked(std::function<bool()> locked) { test_locked = std::move(locked); }
 void fzn_screen_feed::set_test_holes(bool holes) { test_holes = holes; }
+void fzn_screen_feed::set_test_asks(bool asks) { test_asks = asks; }
 void fzn_screen_feed::allow_android(bool allowed) { android_allowed = allowed; }
 
 #ifdef FZN_SCREEN_ON
@@ -325,6 +326,13 @@ bool fzn_screen_feed::offered()
 #else
 	return false;
 #endif
+}
+
+bool fzn_screen_feed::asks()
+{
+	const QString on = QGuiApplication::platformName();
+
+	return test_asks || on == QLatin1String("android") || on.startsWith(QLatin1String("wayland"));
 }
 
 std::vector<fzn_screen_feed::choice> fzn_screen_feed::choices()

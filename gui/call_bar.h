@@ -258,6 +258,10 @@ private:
 	QString m_strip_name; /* the screen shown, by its name; empty for a window */
 	unsigned m_strip_manager = 0; /* the one it was made under */
 	QRect m_strip_on;     /* where the screen the strip is on was */
+	/* THE SYSTEM ASKS THE PERSON and nothing is seen yet; and the camera was on until then,
+	 * and is on again where the answer is no. */
+	bool m_screen_waits = false, m_screen_camera = false;
+	void screen_refused();
 	uint32_t m_screen_at = 0, m_unshown_at = 0, m_undrawn = 0;
 	QString m_undrawn_in; /* the call that was said of */
 	fzn_screen_view *m_theirs;

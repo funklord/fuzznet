@@ -110180,6 +110180,12 @@ its own. The camera goes off when the screen begins and is not turned on again a
 is best spent on the one looked at, the window has one place for a picture, and stream 2 is needed
 for programs from before.
 
+**Where the system asks the person itself** (Android, Wayland's portal; fuzzypickles, 2026-12-31), the bar said that
+the screen was shown while the question still stood, and 5 s later that nothing there had said that it shows it.
+It says *Nothing is shown to bob yet: this device asks you first* until the first picture. After a no, the camera is
+on again if it was, since nothing took its place; after a screen that was shown it stays off, as above.
+Qt's own service on Android shows its notification under the number 1: a program whose own has 1 loses it.
+
 **On the wire: tiles, on stream 3** (`media/screen_wire.situ`, `media/screen.h`), as VNC does it.
 The screen is cut into tiles of 256 by 128. One is sent when what is in it changed, as a PNG where
 that fits a frame, so that letters arrive as they are, else as a JPEG. Once a second the showing end

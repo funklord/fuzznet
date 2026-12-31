@@ -908,7 +908,8 @@ bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
 	if (screen_shown())
 		stop_screen();
 	m_unshown.clear();
-	if (m_camera->isChecked())
+	const bool camera = m_camera->isChecked();
+	if (camera)
 		set_camera(false);
 	m_screen_what = what.words;
 	m_screen_call = m_up_id;
@@ -918,10 +919,17 @@ bool fzn_call_bar::show_screen(const fzn_screen_feed::choice &what)
 		m_unshown_at = now();
 		log(tr("The screen is not shown: %1").arg(m_unshown));
 		say_screen();
+		if (camera)
+			set_camera(true);
 		say_shown();
 		return false;
 	}
-	log(tr("The screen is shown to %1: %2").arg(m_seen.value(m_up_id).who, what.words));
+	m_screen_waits = fzn_screen_feed::asks();
+	m_screen_camera = m_screen_waits && camera;
+	if (m_screen_waits)
+		log(tr("This device asks whether the screen may be shown to %1: %2").arg(m_seen.value(m_up_id).who, what.words));
+	else
+		log(tr("The screen is shown to %1: %2").arg(m_seen.value(m_up_id).who, what.words));
 #ifndef Q_OS_ANDROID
 	/* ABOVE EVERY OTHER WINDOW, at the top of the screen that is shown: the
 	 * bar is behind what the person now does there. Android says it itself,
@@ -971,8 +979,23 @@ void fzn_call_bar::stop_screen()
 	if (m_video)
 		m_video->stop_screen();
 	if (was)
-		log(tr("The screen is shown no more."));
+		log(m_screen_waits ? tr("The screen was not shown.") : tr("The screen is shown no more."));
+	screen_refused();
 	say_screen();
+}
+
+/* NOTHING WAS SHOWN, the system's question answered with no or let go: the camera is as it was
+ * before Screen... was pressed. One the screen was shown in place of stays off (sec 2182). */
+void fzn_call_bar::screen_refused()
+{
+	const bool camera = m_screen_waits && m_screen_camera && m_screen_call == m_up_id && !m_up_id.isEmpty()
+	                    && !m_hung.contains(m_up_id);
+
+	m_screen_waits = m_screen_camera = false;
+	if (camera && m_video && !m_video->screen_shown() && m_video->running()) {
+		log(tr("The camera is on again, as nothing was shown in its place."));
+		set_camera(true);
+	}
 }
 
 /* ENDED WITH NOBODY HERE STOPPING IT: said why. */
@@ -980,7 +1003,9 @@ void fzn_call_bar::screen_ended()
 {
 	m_unshown = m_video->screen_trouble();
 	m_unshown_at = now();
-	log(tr("The screen is shown no more: %1").arg(m_unshown.isEmpty() ? tr("the call's picture stopped") : m_unshown));
+	log((m_screen_waits ? tr("The screen is not shown: %1") : tr("The screen is shown no more: %1"))
+	            .arg(m_unshown.isEmpty() ? tr("the call's picture stopped") : m_unshown));
+	screen_refused();
 	say_screen();
 	if (!m_id.isEmpty())
 		say_shown();
@@ -1038,6 +1063,20 @@ void fzn_call_bar::say_shown_row()
 	const QString whom = !s.group.isEmpty()    ? tr("everyone in %1").arg(s.group)
 	                     : !s.others.isEmpty() ? s.others
 	                                           : s.who;
+	/* THE SYSTEM'S QUESTION STANDS, and nothing is seen until it has its yes. */
+	if (m_screen_waits && !m_video->screen()->own().isNull()) {
+		m_screen_waits = m_screen_camera = false;
+		m_screen_at = now();
+		log(tr("The screen is shown to %1: %2").arg(s.who, m_screen_what));
+	}
+	if (m_screen_waits) {
+		const QString line = tr("Nothing is shown to %1 yet: this device asks you first.").arg(whom);
+
+		m_shown->setText(line);
+		if (m_strip)
+			place_strip(line);
+		return;
+	}
 	const QFontMetrics fm = m_shown->fontMetrics();
 	const int room = qMin(60 * fm.averageCharWidth(),
 	                      width() - m_unshow->sizeHint().width() - m_shown_row->layout()->spacing() - 40);
