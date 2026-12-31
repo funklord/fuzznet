@@ -253,6 +253,54 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
                                             void *may_go_ctx, size_t *removed,
                                             size_t *repacked);
 
+/*
+ * THE SAME PASS IN STEPS, AND ONLY WHERE SOMETHING IS DUE, sec 2219, for a
+ * daemon that applies its rules every minute: with a rule over entries each
+ * closed segment was read, unpacked, hashed and judged in one call, 64 MiB of
+ * them holding the loop for near a second, every round, with nothing to go.
+ *
+ * JUDGED is what one directory's passes have found, kept by the caller
+ * between them: of each segment, by its name, size and time, when a line of
+ * it is next to be judged. A segment whose time has not come is not read; one
+ * that is new, has changed, or whose marks or the program's rules have, is.
+ * Where a rule goes by the number or bytes of entries the segments hang
+ * together, and all are read when one is to be. So a line goes up to
+ * FZN_RETAIN_LAG (log/retain.h) after its age. NULL for a pass that reads
+ * all of them.
+ *
+ * BEGIN takes the chain's lock and plans, reading no segment; each STEP does
+ * about `budget` bytes of reading, hashing, judging, packing or checking, and
+ * sets `*done` once every segment is through or one failed, its answer the
+ * pass's. `*report` counts so far. END lets go of a pass, done or not, and of
+ * its memory: what it had judged is then forgotten if it was not done. The
+ * rules and `may_go`'s context are the caller's until END; and as with
+ * packing in steps no other call of this file is to be made on the program
+ * meanwhile.
+ */
+typedef struct fzn_log_pack_judged fzn_log_pack_judged_t;
+typedef struct fzn_log_pack_retaining fzn_log_pack_retaining_t;
+
+typedef struct fzn_log_pack_retained {
+	size_t removed;  /* segments gone whole */
+	size_t repacked; /* packed again without some of their lines */
+	size_t read;     /* read and judged, of those that stay or go */
+	size_t passed;   /* not read, nothing in them being due */
+} fzn_log_pack_retained_t;
+
+fzn_log_pack_judged_t *fzn_log_pack_judged_new(void); /* NULL when memory is short */
+void fzn_log_pack_judged_free(fzn_log_pack_judged_t *judged);
+
+/* `*out` is the pass, NULL unless OK. */
+fzn_log_pack_err_t fzn_log_pack_retain_begin(fzn_log_pack_retaining_t **out, const char *dir,
+                                             const char *program, const fzn_retain_rule_t *rules,
+                                             size_t n_rules, const fzn_hash_ops_t *hash,
+                                             const fzn_log_pack_signer_t *signer, uint64_t now_us,
+                                             fzn_log_pack_may_go_t may_go, void *may_go_ctx,
+                                             fzn_log_pack_judged_t *judged);
+fzn_log_pack_err_t fzn_log_pack_retain_step(fzn_log_pack_retaining_t *pass, uint64_t budget,
+                                            int *done, fzn_log_pack_retained_t *report);
+void fzn_log_pack_retain_end(fzn_log_pack_retaining_t *pass);
+
 /* THE SEGMENTS THE RULES WOULD REMOVE WHOLE from `program` in `dir`, sec
  * 592, by name into `names` (at most `max`), `*count` of them: the
  * segment plan, nothing read and nothing removed. */

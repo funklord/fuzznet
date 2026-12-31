@@ -1106,61 +1106,33 @@ done:
 	return 1;
 }
 
-/* The chain over `n` bytes from `prev`, in the packer's chunks. */
-static int chain_over(const fzn_hash_ops_t *hash, const uint8_t prev[FZN_LOG_PACK_HASH_LEN],
-                      const uint8_t *b, size_t n, uint8_t out[FZN_LOG_PACK_HASH_LEN])
+/* A VERSION-2 TRAILER as a line, its newline with it: its length, 0 when it will not be made. */
+static size_t repacked_trailer(const trailer_t *tr, const fzn_log_pack_signer_t *signer,
+                               char line[TRAILER_MAX])
 {
-	size_t at = 0;
-
-	memcpy(out, prev, FZN_LOG_PACK_HASH_LEN);
-	while (at < n) {
-		size_t take = n - at < FZN_LOG_PACK_CHUNK ? n - at : FZN_LOG_PACK_CHUNK;
-
-		if (!fold_chunk(hash, out, b + at, take))
-			return 0;
-		at += take;
-	}
-	return 1;
-}
-
-/* `content` and a version-2 trailer packed into `tmp`. */
-static int write_repacked(const char *tmp, const uint8_t *content, size_t n, const trailer_t *tr,
-                          const fzn_log_pack_signer_t *signer)
-{
-	char line[TRAILER_MAX], ph[65], hh[65], wh[65];
-	ZSTD_CCtx *cc = ZSTD_createCCtx();
-	FILE *out = fopen(tmp, "wb");
-	int ok = 0, k;
+	char ph[65], hh[65], wh[65];
+	int k;
 
 	to_hex(tr->prev, FZN_LOG_PACK_HASH_LEN, ph);
 	to_hex(tr->hash, FZN_LOG_PACK_HASH_LEN, hh);
 	to_hex(tr->was, FZN_LOG_PACK_HASH_LEN, wh);
-	k = snprintf(line, sizeof(line), "#fuzznet-log-trailer 2 prev=%s hash=%s was=%s dropped=%llu",
+	k = snprintf(line, TRAILER_MAX, "#fuzznet-log-trailer 2 prev=%s hash=%s was=%s dropped=%llu",
 	             ph, hh, wh, (unsigned long long)tr->dropped);
-	if (k <= 0 || (size_t)k + SIG_SUFFIX_LEN + 2u > sizeof(line))
-		k = -1;
+	if (k <= 0 || (size_t)k + SIG_SUFFIX_LEN + 2u > TRAILER_MAX)
+		return 0;
 	/* RE-SIGNED BY THE REPACKER, sec 482: the old signature was over the
 	 * old line, and the host that thinned its own log signs what is left. */
-	else if (signer && !sign_line(signer, line, (size_t)k, line + k))
-		k = -1;
-	else if (signer)
+	if (signer && !sign_line(signer, line, (size_t)k, line + k))
+		return 0;
+	if (signer)
 		k += (int)SIG_SUFFIX_LEN;
-	if (k > 0)
-		line[k++] = '\n';
-	if (cc && out && k > 0 && (size_t)k < sizeof(line)
-	    && !ZSTD_isError(ZSTD_CCtx_setParameter(cc, ZSTD_c_checksumFlag, 1))
-	    && compress_into(cc, out, content, n, ZSTD_e_continue)
-	    && compress_into(cc, out, (const uint8_t *)line, (size_t)k, ZSTD_e_end)
-	    && fflush(out) == 0 && fsync(fileno(out)) == 0)
-		ok = 1;
-	ZSTD_freeCCtx(cc);
-	if (out && fclose(out) != 0)
-		ok = 0;
-	return ok;
+	line[k++] = '\n';
+	return (size_t)k;
 }
 
 struct held {
 	uint64_t at;
+	uint64_t changed_ns; /* the file's own time */
 	int packed;
 	char name[256];
 };
@@ -1196,6 +1168,11 @@ static void held_free(struct held_list *l)
 	memset(l, 0, sizeof(*l));
 }
 
+static uint64_t changed_ns(const struct stat *st)
+{
+	return ((uint64_t)st->st_mtim.tv_sec * 1000000000u) + (uint64_t)st->st_mtim.tv_nsec;
+}
+
 static fzn_log_pack_err_t held_scan(const char *dir, const char *program,
                                     const fzn_retain_rule_t *rules, size_t n_rules,
                                     uint64_t now_us, struct held_list *l)
@@ -1215,6 +1192,7 @@ static fzn_log_pack_err_t held_scan(const char *dir, const char *program,
 		h.at = segment_at(e->d_name, program, &h.packed);
 		if (h.at == 0u || strlen(e->d_name) >= sizeof(h.name))
 			continue;
+		h.changed_ns = 0;
 		if (l->n == cap) {
 			struct held *grown;
 
@@ -1246,7 +1224,9 @@ static fzn_log_pack_err_t held_scan(const char *dir, const char *program,
 
 		(void)snprintf(path, sizeof(path), "%s/%s", dir, l->segs[i].name);
 		l->sizes[i].closed_us = l->segs[i].at;
+		memset(&st, 0, sizeof(st));
 		l->sizes[i].bytes = stat(path, &st) == 0 && st.st_size > 0 ? (uint64_t)st.st_size : 0u;
+		l->segs[i].changed_ns = changed_ns(&st);
 	}
 	if (fzn_retain_marks(program, l->sizes, l->n, rules, n_rules, now_us, l->marks)
 	    != FZN_RETAIN_OK) {
@@ -1256,42 +1236,71 @@ static fzn_log_pack_err_t held_scan(const char *dir, const char *program,
 	return FZN_LOG_PACK_OK;
 }
 
-/* One segment's lines judged, newest first; `drop[i]` per line, and the
- * step a line that stays is thinned by in `step[i]` (sec 1615). 1 when
- * every line goes. Headers go only with the whole. */
-static int judge(fzn_retain_walk_t *walk, uint8_t mark, const uint8_t *b, size_t n,
-                 const size_t *starts, size_t lines, uint8_t *drop, uint64_t *step,
-                 size_t *dropped)
+/* ONE SEGMENT IN HAND: its bytes, its lines and what is said of each. */
+struct segment_read {
+	uint8_t *b;
+	size_t len, cap, body; /* `body` without the trailer */
+	size_t *starts, lines, cap_lines;
+	uint8_t *drop;
+	uint64_t *step; /* what a line that stays is thinned by, sec 1615 */
+	char **repl;    /* a summary in its place */
+	size_t *repl_len;
+	size_t dropped, kept_other;
+	trailer_t tr;
+};
+
+static void segment_read_free(struct segment_read *g)
+{
+	size_t i;
+
+	for (i = 0; g->repl && i < g->lines; i++)
+		free(g->repl[i]);
+	free(g->repl);
+	free(g->repl_len);
+	free(g->step);
+	free(g->drop);
+	free(g->starts);
+	free(g->b);
+	memset(g, 0, sizeof(*g));
+}
+
+static size_t line_end(const struct segment_read *g, size_t i)
+{
+	return i + 1u < g->lines ? g->starts[i + 1u] : g->body;
+}
+
+/* The lines before `*at` judged, newest first, until `budget` bytes of them
+ * are; `*at` is 0 once all are. Headers go only with the whole. */
+static void judge(fzn_retain_walk_t *walk, uint8_t mark, struct segment_read *g, size_t *at,
+                  uint64_t budget, uint64_t *worked)
 {
 	static uint8_t text[FZN_ENTRY_TEXT_MAX];
 	static const uint8_t no_machine[FZN_ENTRY_MACHINE_LEN] = { 0 };
 	const int whole = mark == FZN_RETAIN_MARK_PRUNED;
-	size_t i, kept_other = 0;
 
-	*dropped = 0;
-	for (i = lines; i-- > 0u;) {
-		size_t end = i + 1u < lines ? starts[i + 1u] : n, len = end - starts[i];
-		const char *line = (const char *)b + starts[i];
+	while (*at > 0u && *worked < budget) {
+		const size_t i = --*at, len = line_end(g, i) - g->starts[i];
+		const char *line = (const char *)g->b + g->starts[i];
 		char host[FZN_ENTRY_WORD_MAX + 1u];
 		fzn_entry_t e;
 
-		drop[i] = 0;
-		step[i] = 0;
+		*worked += len;
+		g->drop[i] = 0;
+		g->step[i] = 0;
 		if (line[0] == '#')
 			continue;
 		if (fzn_entry_classic_parse(line, len, no_machine, &e, host, text, sizeof(text))
 		    == FZN_ENTRY_OK)
-			drop[i] = (uint8_t)fzn_retain_walk_judge(walk, mark, e.time_us, e.level,
-			                                         e.subsystem, e.text, e.text_len, len,
-			                                         &step[i]);
+			g->drop[i] = (uint8_t)fzn_retain_walk_judge(walk, mark, e.time_us, e.level,
+			                                            e.subsystem, e.text, e.text_len, len,
+			                                            &g->step[i]);
 		else
-			drop[i] = (uint8_t)whole;
-		if (drop[i])
-			(*dropped)++;
+			g->drop[i] = (uint8_t)whole;
+		if (g->drop[i])
+			g->dropped++;
 		else
-			kept_other++;
+			g->kept_other++;
 	}
-	return kept_other == 0u && (*dropped > 0u || whole);
 }
 
 /* ---- thinning, sec 1615 ------------------------------------------------- */
@@ -1387,14 +1396,13 @@ static void thin_table_free(struct thin_table *t)
 			free(t->slot[i]);
 		}
 	free(t->slot);
+	memset(t, 0, sizeof(*t));
 }
 
 /* THE STEP'S LINES, two or more, as one: its summary in place of the first,
  * the rest dropped. Fewer, or a summary past what a line holds, and the
  * lines stay as written. 0 only when memory is short. */
-static int thin_flush(struct thin_stream *s, const uint8_t *b, size_t body, const size_t *starts,
-                      size_t lines, uint8_t *drop, char **repl, size_t *repl_len,
-                      size_t *thinned)
+static int thin_flush(struct thin_stream *s, struct segment_read *g)
 {
 	static uint8_t text[FZN_ENTRY_TEXT_MAX];
 	static char summary[FZN_ENTRY_TEXT_MAX + 1u], line[FZN_ENTRY_LINE_MAX + 1u];
@@ -1408,66 +1416,60 @@ static int thin_flush(struct thin_stream *s, const uint8_t *b, size_t body, cons
 		return 1;
 	}
 	first = s->members[0];
-	end = first + 1u < lines ? starts[first + 1u] : body;
+	end = line_end(g, first);
 	if (fzn_thin_text(&s->acc, s->step, summary, sizeof(summary), &n)
-	    && fzn_entry_classic_parse((const char *)b + starts[first], end - starts[first],
+	    && fzn_entry_classic_parse((const char *)g->b + g->starts[first], end - g->starts[first],
 	                               no_machine, &e, host, text, sizeof(text))
 	               == FZN_ENTRY_OK) {
 		e.text = (const uint8_t *)summary;
 		e.text_len = n;
 		e.time_us = s->acc.from_us;
 		if (fzn_entry_classic(&e, host, line, sizeof(line), &n) == FZN_ENTRY_OK) {
-			if (!(repl[first] = malloc(n)))
+			if (!(g->repl[first] = malloc(n)))
 				return 0;
-			memcpy(repl[first], line, n);
-			repl_len[first] = n;
+			memcpy(g->repl[first], line, n);
+			g->repl_len[first] = n;
 			for (k = 1; k < s->n_members; k++)
-				drop[s->members[k]] = 1;
-			*thinned += s->n_members - 1u;
+				g->drop[s->members[k]] = 1;
+			g->dropped += s->n_members - 1u;
 		}
 	}
 	s->n_members = 0;
 	return 1;
 }
 
-/* The lines `step` names summed up by it, oldest first: a summary written
- * into `repl` for each step of two lines or more, the rest set in `drop`,
- * `*thinned` counting them. 0 only when memory is short. */
-static int thin_pass(const uint8_t *b, size_t body, const size_t *starts, size_t lines,
-                     const uint64_t *step, uint8_t *drop, char **repl, size_t *repl_len,
-                     size_t *thinned)
+/* The lines `step` names from `*at` on summed up by it, oldest first, until
+ * `budget` bytes are gone through: a summary written into `repl` for each step
+ * of two lines or more, the rest set in `drop`. `*at` is past the last once
+ * all are, and `t` let go of. 0 only when memory is short. */
+static int thin_lines(struct thin_table *t, struct segment_read *g, size_t *at, uint64_t budget,
+                      uint64_t *worked)
 {
 	static uint8_t text[FZN_ENTRY_TEXT_MAX];
 	static const uint8_t no_machine[FZN_ENTRY_MACHINE_LEN] = { 0 };
-	struct thin_table t = { NULL, 0, 0 };
-	size_t i;
-	int ok = 1;
+	size_t k;
 
-	*thinned = 0;
-	for (i = 0; i < lines && ok; i++) {
-		size_t end = i + 1u < lines ? starts[i + 1u] : body, key_len;
+	for (; *at < g->lines && *worked < budget; ++*at) {
+		const size_t i = *at, end = line_end(g, i);
+		size_t key_len;
 		char host[FZN_ENTRY_WORD_MAX + 1u];
 		const uint8_t *key;
 		struct thin_stream *s;
 		fzn_entry_t e;
 		uint64_t bucket;
 
-		if (!step[i] || drop[i]
-		    || fzn_entry_classic_parse((const char *)b + starts[i], end - starts[i], no_machine,
-		                               &e, host, text, sizeof(text))
+		*worked += end - g->starts[i];
+		if (!g->step[i] || g->drop[i]
+		    || fzn_entry_classic_parse((const char *)g->b + g->starts[i], end - g->starts[i],
+		                               no_machine, &e, host, text, sizeof(text))
 		               != FZN_ENTRY_OK
 		    || !fzn_thin_key(e.text, e.text_len, &key, &key_len))
 			continue;
-		if (!(s = thin_find(&t, step[i], e.subsystem, key, key_len))) {
-			ok = 0;
-			break;
-		}
-		bucket = e.time_us / step[i];
-		if (s->n_members && s->bucket != bucket
-		    && !thin_flush(s, b, body, starts, lines, drop, repl, repl_len, thinned)) {
-			ok = 0;
-			break;
-		}
+		if (!(s = thin_find(t, g->step[i], e.subsystem, key, key_len)))
+			return 0;
+		bucket = e.time_us / g->step[i];
+		if (s->n_members && s->bucket != bucket && !thin_flush(s, g))
+			return 0;
 		if (!s->n_members) {
 			fzn_thin_init(&s->acc);
 			s->bucket = bucket;
@@ -1478,79 +1480,689 @@ static int thin_pass(const uint8_t *b, size_t body, const size_t *starts, size_t
 			size_t cap = s->cap_members ? s->cap_members * 2u : 8u;
 			size_t *m = realloc(s->members, cap * sizeof(*m));
 
-			if (!m) {
-				ok = 0;
-				break;
-			}
+			if (!m)
+				return 0;
 			s->members = m;
 			s->cap_members = cap;
 		}
 		s->members[s->n_members++] = i;
 	}
-	for (i = 0; ok && i < t.cap; i++)
-		if (t.slot[i] && !thin_flush(t.slot[i], b, body, starts, lines, drop, repl, repl_len, thinned))
-			ok = 0;
-	thin_table_free(&t);
-	return ok;
+	if (*at < g->lines)
+		return 1;
+	for (k = 0; k < t->cap; k++)
+		if (t->slot[k] && !thin_flush(t->slot[k], g))
+			return 0;
+	thin_table_free(t);
+	return 1;
 }
 
-/* A packed segment repacked without the lines `drop` names, and with a
- * summary in place of each line `repl` names (sec 1615; NULL for none). */
-static fzn_log_pack_err_t repack(const char *path, const char *tmp, const uint8_t *b, size_t n,
-                                 size_t body, const size_t *starts, size_t lines,
-                                 const uint8_t *drop, char *const *repl, const size_t *repl_len,
-                                 size_t dropped, const trailer_t *old,
-                                 const fzn_hash_ops_t *hash,
-                                 const fzn_log_pack_signer_t *signer)
+/* ---- what was judged, kept between passes, sec 2219 ---------------------- */
+
+struct judged_segment {
+	char name[256];
+	uint64_t bytes, changed_ns, next_us;
+	uint8_t mark;
+};
+
+struct judged_program {
+	struct judged_program *next;
+	char program[FZN_ENTRY_WORD_MAX + 1u];
+	uint64_t rules;
+	struct judged_segment *segs; /* newest first, as the pass went */
+	size_t n;
+};
+
+struct fzn_log_pack_judged {
+	struct judged_program *first;
+};
+
+fzn_log_pack_judged_t *fzn_log_pack_judged_new(void)
 {
-	uint8_t *kept, carry[FZN_LOG_PACK_HASH_LEN];
-	size_t used = 0, i, room = body;
-	trailer_t tr;
+	return calloc(1u, sizeof(fzn_log_pack_judged_t));
+}
 
-	for (i = 0; repl && i < lines; i++)
-		if (repl[i])
-			room += repl_len[i];
-	if (!(kept = malloc(room ? room : 1u)))
+void fzn_log_pack_judged_free(fzn_log_pack_judged_t *judged)
+{
+	while (judged && judged->first) {
+		struct judged_program *p = judged->first;
+
+		judged->first = p->next;
+		free(p->segs);
+		free(p);
+	}
+	free(judged);
+}
+
+/* The rules as one number, so that other rules are seen to be: a rule is
+ * parsed into zeroed room and copied whole, so equal ones are equal bytes;
+ * where they are not, everything is read once more. */
+static uint64_t rules_print(const fzn_retain_rule_t *rules, size_t n)
+{
+	const uint8_t *b = (const uint8_t *)rules;
+	uint64_t h = 1469598103934665603u;
+	size_t i;
+
+	for (i = 0; i < n * sizeof(*rules); i++)
+		h = (h ^ b[i]) * 1099511628211u;
+	return h;
+}
+
+static struct judged_program *judged_find(fzn_log_pack_judged_t *judged, const char *program)
+{
+	struct judged_program *p = judged ? judged->first : NULL;
+
+	while (p && strcmp(p->program, program) != 0)
+		p = p->next;
+	return p;
+}
+
+/* ---- the pass over a program's segments ---------------------------------- */
+
+enum retain_phase {
+	RETAIN_NEXT,  /* the next segment, opened where it is to be read */
+	RETAIN_READ,  /* its bytes */
+	RETAIN_CHAIN, /* the chain over a packed one's */
+	RETAIN_LINES, /* where its lines start */
+	RETAIN_JUDGE, /* each judged */
+	RETAIN_THIN,  /* those to be thinned summed up */
+	RETAIN_WHOLE, /* it goes, stays, or is packed again */
+	RETAIN_WRITE, /* what stays, beside it */
+	RETAIN_CHECK, /* and unpacked again to be checked */
+	RETAIN_THROUGH
+};
+
+struct fzn_log_pack_retaining {
+	int fd; /* the chain's file, locked; -1 where another instance has it */
+	char dir[PATH_MAX_], program[FZN_ENTRY_WORD_MAX + 1u];
+	const fzn_retain_rule_t *rules;
+	size_t n_rules;
+	const fzn_hash_ops_t *hash;
+	fzn_log_pack_signer_t signer;
+	int has_signer;
+	uint64_t now_us;
+	fzn_log_pack_may_go_t may_go;
+	void *may_go_ctx;
+	fzn_log_pack_judged_t *judged;
+	fzn_retain_walk_t walk;
+	struct held_list l;
+	uint8_t *due;        /* of each segment, whether it is read */
+	uint64_t *next;      /* and when it is next to be */
+	int entries;
+	fzn_log_pack_retained_t report;
+
+	enum retain_phase phase;
+	size_t i; /* the segment in hand */
+	char path[PATH_MAX_], tmp[PATH_MAX_];
+	int readable, all;
+	struct segment_read g;
+	size_t at; /* how far the phase has come: bytes or lines */
+	FILE *in, *out;
+	ZSTD_DCtx *dc;
+	ZSTD_CCtx *cc;
+	size_t last, in_pos, in_size;
+	int out_full; /* zstd may hold more than it had room to give */
+	uint8_t state[FZN_LOG_PACK_HASH_LEN];
+	struct thin_table thin;
+	uint8_t *kept; /* what is packed again */
+	size_t n_kept;
+	int part; /* `tmp` is ours, and not in place yet */
+	uint8_t inbuf[1u << 16];
+	fzn_log_pack_verifying_t check;
+};
+
+/* The segment in hand let go of, and a part-written file with it. */
+static void retain_let_go(fzn_log_pack_retaining_t *r)
+{
+	if (r->in)
+		(void)fclose(r->in);
+	if (r->out)
+		(void)fclose(r->out);
+	r->in = r->out = NULL;
+	ZSTD_freeDCtx(r->dc);
+	ZSTD_freeCCtx(r->cc);
+	r->dc = NULL;
+	r->cc = NULL;
+	fzn_log_pack_verify_end(&r->check);
+	if (r->part)
+		(void)remove(r->tmp);
+	r->part = 0;
+	free(r->kept);
+	r->kept = NULL;
+	r->n_kept = 0;
+	thin_table_free(&r->thin);
+	segment_read_free(&r->g);
+}
+
+void fzn_log_pack_retain_end(fzn_log_pack_retaining_t *pass)
+{
+	struct flock lk;
+
+	if (!pass)
+		return;
+	retain_let_go(pass);
+	held_free(&pass->l);
+	free(pass->due);
+	free(pass->next);
+	if (pass->fd >= 0) {
+		memset(&lk, 0, sizeof(lk));
+		lk.l_type = F_UNLCK;
+		lk.l_whence = SEEK_SET;
+		(void)fcntl(pass->fd, F_SETLK, &lk);
+		(void)close(pass->fd);
+	}
+	free(pass);
+}
+
+/* WHICH SEGMENTS ARE READ: those of which nothing is known, or something is
+ * due; all where one is and the rules count across them. */
+static void retain_due(fzn_log_pack_retaining_t *r)
+{
+	const struct judged_program *known = judged_find(r->judged, r->program);
+	int any;
+	size_t i, k;
+
+	if (known && known->rules != rules_print(r->rules, r->n_rules))
+		known = NULL;
+	any = !known || known->n != r->l.n;
+	for (i = 0; i < r->l.n; i++) {
+		const struct judged_segment *was = NULL;
+
+		/* THE SAME PLACE, or a little on: both lists are newest first. */
+		for (k = 0; known && !was && k < known->n; k++)
+			if (!strcmp(known->segs[(i + k) % known->n].name, r->l.segs[i].name))
+				was = &known->segs[(i + k) % known->n];
+		r->due[i] = !was || was->bytes != r->l.sizes[i].bytes || was->changed_ns != r->l.segs[i].changed_ns
+		            || was->mark != r->l.marks[i] || r->now_us >= was->next_us;
+		r->next[i] = was ? was->next_us : 0;
+		any |= r->due[i];
+	}
+	if (any && fzn_retain_counts_entries(r->program, r->rules, r->n_rules))
+		memset(r->due, 1, r->l.n);
+}
+
+/* WHAT THIS PASS FOUND, for the next: only of a pass that got through. */
+static void retain_remember(fzn_log_pack_retaining_t *r)
+{
+	struct judged_program *p = judged_find(r->judged, r->program);
+	struct judged_segment *segs;
+	size_t i, n = 0;
+
+	if (!r->judged || !r->entries || !(segs = calloc(r->l.n ? r->l.n : 1u, sizeof(*segs))))
+		return;
+	if (!p) {
+		if (!(p = calloc(1u, sizeof(*p)))) {
+			free(segs);
+			return;
+		}
+		(void)snprintf(p->program, sizeof(p->program), "%s", r->program);
+		p->next = r->judged->first;
+		r->judged->first = p;
+	}
+	for (i = 0; i < r->l.n; i++) {
+		if (!r->l.segs[i].name[0])
+			continue;
+		memcpy(segs[n].name, r->l.segs[i].name, sizeof(segs[n].name));
+		segs[n].bytes = r->l.sizes[i].bytes;
+		segs[n].changed_ns = r->l.segs[i].changed_ns;
+		segs[n].next_us = r->next[i];
+		segs[n].mark = r->l.marks[i];
+		n++;
+	}
+	free(p->segs);
+	p->segs = segs;
+	p->n = n;
+	p->rules = rules_print(r->rules, r->n_rules);
+}
+
+fzn_log_pack_err_t fzn_log_pack_retain_begin(fzn_log_pack_retaining_t **out, const char *dir,
+                                             const char *program, const fzn_retain_rule_t *rules,
+                                             size_t n_rules, const fzn_hash_ops_t *hash,
+                                             const fzn_log_pack_signer_t *signer, uint64_t now_us,
+                                             fzn_log_pack_may_go_t may_go, void *may_go_ctx,
+                                             fzn_log_pack_judged_t *judged)
+{
+	fzn_log_pack_retaining_t *r;
+	char chain_path[PATH_MAX_];
+	fzn_log_pack_err_t err;
+	struct flock lk;
+	int k;
+
+	if (out)
+		*out = NULL;
+	if (!out || !dir || !program || !program[0] || strchr(program, '/') || (!rules && n_rules) || !hash
+	    || !hash->hash || strlen(dir) >= sizeof(r->dir) || strlen(program) >= sizeof(r->program))
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	k = snprintf(chain_path, sizeof(chain_path), "%s/%s.chain", dir, program);
+	if (k <= 0 || (size_t)k >= sizeof(chain_path))
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	if (!(r = calloc(1u, sizeof(*r))))
 		return FZN_LOG_PACK_ERR_FILE;
-	for (i = 0; i < lines; i++) {
-		size_t end = i + 1u < lines ? starts[i + 1u] : body;
+	strcpy(r->dir, dir);
+	strcpy(r->program, program);
+	r->rules = rules;
+	r->n_rules = n_rules;
+	r->hash = hash;
+	if (signer) {
+		r->signer = *signer;
+		r->has_signer = 1;
+	}
+	r->now_us = now_us;
+	r->may_go = may_go;
+	r->may_go_ctx = may_go_ctx;
+	r->judged = judged;
+	r->fd = open(chain_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (r->fd < 0) {
+		fzn_log_pack_retain_end(r);
+		return FZN_LOG_PACK_ERR_FILE;
+	}
+	memset(&lk, 0, sizeof(lk));
+	lk.l_type = F_WRLCK;
+	lk.l_whence = SEEK_SET;
+	if (fcntl(r->fd, F_SETLK, &lk) != 0) {
+		const int busy = errno == EACCES || errno == EAGAIN;
 
-		if (repl && repl[i]) {
-			memcpy(kept + used, repl[i], repl_len[i]);
-			used += repl_len[i];
-		} else if (!drop[i]) {
-			memcpy(kept + used, b + starts[i], end - starts[i]);
-			used += end - starts[i];
+		(void)close(r->fd);
+		r->fd = -1;
+		if (busy) {
+			r->phase = RETAIN_THROUGH;
+			*out = r;
+			return FZN_LOG_PACK_OK;
+		}
+		fzn_log_pack_retain_end(r);
+		return FZN_LOG_PACK_ERR_FILE;
+	}
+	err = held_scan(dir, program, rules, n_rules, now_us, &r->l);
+	if (err == FZN_LOG_PACK_OK
+	    && fzn_retain_walk_init(&r->walk, program, rules, n_rules, now_us) != FZN_RETAIN_OK)
+		err = FZN_LOG_PACK_ERR_MALFORMED;
+	if (err == FZN_LOG_PACK_OK) {
+		r->due = calloc(r->l.n ? r->l.n : 1u, 1u);
+		r->next = calloc(r->l.n ? r->l.n : 1u, sizeof(*r->next));
+		if (!r->due || !r->next)
+			err = FZN_LOG_PACK_ERR_FILE;
+	}
+	if (err != FZN_LOG_PACK_OK) {
+		fzn_log_pack_retain_end(r);
+		return err;
+	}
+	r->entries = fzn_retain_reads_entries(program, rules, n_rules);
+	if (r->entries)
+		retain_due(r);
+	*out = r;
+	return FZN_LOG_PACK_OK;
+}
+
+/* The next segment. */
+static fzn_log_pack_err_t retain_next(fzn_log_pack_retaining_t *r)
+{
+	const struct held *h;
+
+	if (r->i == r->l.n) {
+		retain_remember(r);
+		r->phase = RETAIN_THROUGH;
+		return FZN_LOG_PACK_OK;
+	}
+	h = &r->l.segs[r->i];
+	if (snprintf(r->path, sizeof(r->path), "%s/%s", r->dir, h->name) >= (int)sizeof(r->path)
+	    || snprintf(r->tmp, sizeof(r->tmp), "%s/%s.new", r->dir, h->name) >= (int)sizeof(r->tmp))
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	if (r->entries && !r->due[r->i]) {
+		r->report.passed++;
+		r->i++;
+		return FZN_LOG_PACK_OK;
+	}
+	/* NO ENTRY RULE: the whole-segment plan, unread. */
+	r->all = r->l.marks[r->i] == FZN_RETAIN_MARK_PRUNED;
+	r->readable = 0;
+	r->phase = RETAIN_WHOLE;
+	r->next[r->i] = UINT64_MAX;
+	if (!r->entries)
+		return FZN_LOG_PACK_OK;
+	r->report.read++;
+	r->walk.next_us = UINT64_MAX;
+	r->last = r->in_pos = r->in_size = 0;
+	r->out_full = 0;
+	r->g.cap = sizeof(r->inbuf);
+	r->g.b = malloc(r->g.cap);
+	r->in = fopen(r->path, "rb");
+	if (h->packed)
+		r->dc = ZSTD_createDCtx();
+	if (r->g.b && r->in && (!h->packed || r->dc))
+		r->phase = RETAIN_READ;
+	return FZN_LOG_PACK_OK;
+}
+
+/* Its bytes, unpacked where it is packed, at most FZN_LOG_PACK_RETAIN_READ_MAX. */
+static void retain_read(fzn_log_pack_retaining_t *r, uint64_t budget, uint64_t *worked)
+{
+	const int packed = r->l.segs[r->i].packed;
+	struct segment_read *g = &r->g;
+
+	r->phase = RETAIN_WHOLE; /* unread, unless it is read to its end */
+	while (*worked < budget) {
+		const size_t had = g->len;
+
+		if (r->in_pos == r->in_size && !r->out_full) {
+			r->in_size = fread(r->inbuf, 1u, sizeof(r->inbuf), r->in);
+			r->in_pos = 0;
+			if (!r->in_size) {
+				if (ferror(r->in) || (packed && r->last != 0u))
+					return;
+				g->body = g->len;
+				r->readable = 1;
+				r->at = 0;
+				r->phase = packed ? RETAIN_CHAIN : RETAIN_LINES;
+				return;
+			}
+		}
+		if (g->len == g->cap) {
+			uint8_t *grown;
+
+			if (g->cap >= FZN_LOG_PACK_RETAIN_READ_MAX || !(grown = realloc(g->b, g->cap * 2u)))
+				return;
+			g->b = grown;
+			g->cap *= 2u;
+		}
+		if (packed) {
+			ZSTD_inBuffer src = { r->inbuf, r->in_size, r->in_pos };
+			ZSTD_outBuffer dst = { g->b + g->len, g->cap - g->len, 0 };
+
+			if (dst.size > budget - *worked)
+				dst.size = (size_t)(budget - *worked);
+			r->last = ZSTD_decompressStream(r->dc, &dst, &src);
+			if (ZSTD_isError(r->last))
+				return;
+			r->in_pos = src.pos;
+			r->out_full = dst.pos == dst.size;
+			g->len += dst.pos;
+		} else {
+			size_t take = r->in_size - r->in_pos;
+
+			if (take > g->cap - g->len)
+				take = g->cap - g->len;
+			memcpy(g->b + g->len, r->inbuf + r->in_pos, take);
+			r->in_pos += take;
+			g->len += take;
+		}
+		*worked += g->len - had;
+	}
+	r->phase = RETAIN_READ;
+}
+
+/* A PACKED ONE IS READ ONLY WHOLE AND SOUND: its trailer the last line, the
+ * chain over the rest from its own prev. */
+static void retain_chain(fzn_log_pack_retaining_t *r, uint64_t budget, uint64_t *worked)
+{
+	struct segment_read *g = &r->g;
+
+	if (!r->at) {
+		for (g->body = g->len ? g->len - 1u : 0u; g->body > 0u && g->b[g->body - 1u] != '\n'; g->body--)
+			;
+		if (g->len < 2u || g->len - g->body > TRAILER_MAX
+		    || !parse_trailer(g->b + g->body, g->len - g->body, &g->tr))
+			goto unsound;
+		memcpy(r->state, g->tr.prev, sizeof(r->state));
+	}
+	while (r->at < g->body && *worked < budget) {
+		const size_t take = g->body - r->at < FZN_LOG_PACK_CHUNK ? g->body - r->at : FZN_LOG_PACK_CHUNK;
+
+		if (!fold_chunk(r->hash, r->state, g->b + r->at, take))
+			goto unsound;
+		r->at += take;
+		*worked += take;
+	}
+	if (r->at < g->body)
+		return;
+	if (memcmp(r->state, g->tr.hash, FZN_LOG_PACK_HASH_LEN) != 0)
+		goto unsound;
+	r->at = 0;
+	r->phase = RETAIN_LINES;
+	return;
+unsound:
+	r->readable = 0;
+	r->phase = RETAIN_WHOLE;
+}
+
+/* Where each line starts. */
+static void retain_lines(fzn_log_pack_retaining_t *r, uint64_t budget, uint64_t *worked)
+{
+	struct segment_read *g = &r->g;
+
+	while (r->at < g->body && *worked < budget) {
+		const uint8_t *nl = memchr(g->b + r->at, '\n', g->body - r->at);
+		const size_t end = nl ? (size_t)(nl - g->b) + 1u : g->body;
+
+		if (g->lines == g->cap_lines) {
+			const size_t cap = g->cap_lines ? g->cap_lines * 2u : 1024u;
+			size_t *grown = realloc(g->starts, cap * sizeof(*grown));
+
+			if (!grown)
+				goto unread;
+			g->starts = grown;
+			g->cap_lines = cap;
+		}
+		g->starts[g->lines++] = r->at;
+		*worked += end - r->at;
+		r->at = end;
+	}
+	if (r->at < g->body)
+		return;
+	g->drop = malloc(g->lines ? g->lines : 1u);
+	g->step = malloc((g->lines ? g->lines : 1u) * sizeof(*g->step));
+	if (g->drop && g->step) {
+		r->at = g->lines;
+		r->phase = RETAIN_JUDGE;
+		return;
+	}
+unread:
+	r->readable = 0;
+	r->phase = RETAIN_WHOLE;
+}
+
+/* Every line judged: whether it all goes, and whether some is thinned. */
+static fzn_log_pack_err_t retain_judged(fzn_log_pack_retaining_t *r)
+{
+	struct segment_read *g = &r->g;
+	size_t j = 0;
+
+	r->all = g->kept_other == 0u
+	         && (g->dropped > 0u || r->l.marks[r->i] == FZN_RETAIN_MARK_PRUNED);
+	r->phase = RETAIN_WHOLE;
+	/* THINNED, sec 1615: a packed segment's lines a thin rule reached,
+	 * summed up by their step. */
+	while (!r->all && r->l.segs[r->i].packed && j < g->lines && !g->step[j])
+		j++;
+	if (r->all || !r->l.segs[r->i].packed || j == g->lines)
+		return FZN_LOG_PACK_OK;
+	g->repl = calloc(g->lines, sizeof(*g->repl));
+	g->repl_len = calloc(g->lines, sizeof(*g->repl_len));
+	r->at = j;
+	r->phase = RETAIN_THIN;
+	return g->repl && g->repl_len ? FZN_LOG_PACK_OK : FZN_LOG_PACK_ERR_FILE;
+}
+
+/* PACKED AGAIN without the lines dropped, and with a summary in place of each
+ * line that has one: begun. */
+static fzn_log_pack_err_t retain_repack(fzn_log_pack_retaining_t *r)
+{
+	struct segment_read *g = &r->g;
+	size_t i, room = g->body;
+
+	for (i = 0; g->repl && i < g->lines; i++)
+		if (g->repl[i])
+			room += g->repl_len[i];
+	if (!(r->kept = malloc(room ? room : 1u)))
+		return FZN_LOG_PACK_ERR_FILE;
+	for (i = 0; i < g->lines; i++) {
+		const size_t len = line_end(g, i) - g->starts[i];
+
+		if (g->repl && g->repl[i]) {
+			memcpy(r->kept + r->n_kept, g->repl[i], g->repl_len[i]);
+			r->n_kept += g->repl_len[i];
+		} else if (!g->drop[i]) {
+			memcpy(r->kept + r->n_kept, g->b + g->starts[i], len);
+			r->n_kept += len;
 		}
 	}
-	(void)n;
+	r->out = fopen(r->tmp, "wb");
+	r->part = r->out != NULL;
+	r->cc = ZSTD_createCCtx();
+	if (!r->out || !r->cc || ZSTD_isError(ZSTD_CCtx_setParameter(r->cc, ZSTD_c_checksumFlag, 1)))
+		return FZN_LOG_PACK_ERR_FILE;
+	memcpy(r->state, g->tr.prev, sizeof(r->state));
+	r->at = 0;
+	r->phase = RETAIN_WRITE;
+	return FZN_LOG_PACK_OK;
+}
+
+static fzn_log_pack_err_t retain_write(fzn_log_pack_retaining_t *r, uint64_t budget, uint64_t *worked)
+{
+	char line[TRAILER_MAX];
+	const trailer_t *old = &r->g.tr;
+	trailer_t tr;
+	size_t n;
+	FILE *out;
+
+	while (r->at < r->n_kept && *worked < budget) {
+		const size_t take = r->n_kept - r->at < FZN_LOG_PACK_CHUNK ? r->n_kept - r->at : FZN_LOG_PACK_CHUNK;
+
+		if (!fold_chunk(r->hash, r->state, r->kept + r->at, take))
+			return FZN_LOG_PACK_ERR_CHAIN;
+		if (!compress_into(r->cc, r->out, r->kept + r->at, take, ZSTD_e_continue))
+			return FZN_LOG_PACK_ERR_FILE;
+		r->at += take;
+		*worked += take;
+	}
+	if (r->at < r->n_kept)
+		return FZN_LOG_PACK_OK;
 	memset(&tr, 0, sizeof(tr));
 	tr.repacked = 1;
 	memcpy(tr.prev, old->prev, FZN_LOG_PACK_HASH_LEN);
+	memcpy(tr.hash, r->state, FZN_LOG_PACK_HASH_LEN);
 	memcpy(tr.was, carried(old), FZN_LOG_PACK_HASH_LEN);
-	tr.dropped = old->dropped + dropped;
-	if (!chain_over(hash, tr.prev, kept, used, tr.hash)) {
-		free(kept);
-		return FZN_LOG_PACK_ERR_CHAIN;
-	}
-	/* WRITTEN BESIDE, VERIFIED, RENAMED: the chain it carries must be the
-	 * one it carried before. */
-	if (!write_repacked(tmp, kept, used, &tr, signer)) {
-		free(kept);
-		(void)remove(tmp);
+	tr.dropped = old->dropped + r->g.dropped;
+	n = repacked_trailer(&tr, r->has_signer ? &r->signer : NULL, line);
+	if (!n || !compress_into(r->cc, r->out, (const uint8_t *)line, n, ZSTD_e_end) || fflush(r->out) != 0
+	    || fsync(fileno(r->out)) != 0)
 		return FZN_LOG_PACK_ERR_FILE;
-	}
-	free(kept);
-	if (fzn_log_pack_verify(tmp, tr.prev, hash, carry) != FZN_LOG_PACK_OK
-	    || memcmp(carry, carried(old), FZN_LOG_PACK_HASH_LEN) != 0) {
-		(void)remove(tmp);
-		return FZN_LOG_PACK_ERR_CHAIN;
-	}
-	if (rename(tmp, path) != 0) {
-		(void)remove(tmp);
+	out = r->out;
+	r->out = NULL;
+	if (fclose(out) != 0)
 		return FZN_LOG_PACK_ERR_FILE;
+	r->phase = RETAIN_CHECK;
+	return fzn_log_pack_verify_begin(&r->check, r->tmp, tr.prev, r->hash, NULL, UINT64_MAX);
+}
+
+/* WRITTEN BESIDE, VERIFIED, RENAMED: the chain it carries must be the one it
+ * carried before. */
+static fzn_log_pack_err_t retain_check(fzn_log_pack_retaining_t *r, uint64_t budget, uint64_t *worked)
+{
+	uint8_t carry[FZN_LOG_PACK_HASH_LEN];
+	const uint64_t before = r->check.unpacked;
+	int done = 0, is_signed = 0;
+	struct stat st;
+
+	if (fzn_log_pack_verify_step(&r->check, budget - *worked, &done, carry, &is_signed, NULL) != FZN_LOG_PACK_OK)
+		return FZN_LOG_PACK_ERR_CHAIN;
+	*worked += r->check.unpacked - before;
+	if (!done)
+		return FZN_LOG_PACK_OK;
+	if (memcmp(carry, carried(&r->g.tr), FZN_LOG_PACK_HASH_LEN) != 0)
+		return FZN_LOG_PACK_ERR_CHAIN;
+	if (rename(r->tmp, r->path) != 0)
+		return FZN_LOG_PACK_ERR_FILE;
+	r->part = 0;
+	r->report.repacked++;
+	/* AS IT IS NOW, for the next pass to know it by. */
+	if (stat(r->path, &st) == 0) {
+		r->l.sizes[r->i].bytes = (uint64_t)st.st_size;
+		r->l.segs[r->i].changed_ns = changed_ns(&st);
 	}
+	r->phase = RETAIN_NEXT;
 	return FZN_LOG_PACK_OK;
+}
+
+/* What becomes of it. */
+static fzn_log_pack_err_t retain_whole(fzn_log_pack_retaining_t *r)
+{
+	if (r->readable)
+		r->next[r->i] = r->walk.next_us;
+	/* HELD BACK BY THE CALLER, sec 592: a fossil short of its replicas. It
+	 * is asked of again at the next pass. */
+	if (r->all && r->may_go && !r->may_go(r->may_go_ctx, r->l.segs[r->i].name)) {
+		r->all = 0;
+		r->next[r->i] = 0;
+	}
+	if (r->all) {
+		/* GONE ALREADY is another instance's pass, and fine. */
+		if (remove(r->path) != 0 && errno != ENOENT)
+			return FZN_LOG_PACK_ERR_FILE;
+		r->report.removed++;
+		r->l.segs[r->i].name[0] = '\0';
+	} else if (r->readable && r->g.dropped && r->l.segs[r->i].packed) {
+		return retain_repack(r);
+	}
+	r->phase = RETAIN_NEXT;
+	return FZN_LOG_PACK_OK;
+}
+
+fzn_log_pack_err_t fzn_log_pack_retain_step(fzn_log_pack_retaining_t *pass, uint64_t budget,
+                                            int *done, fzn_log_pack_retained_t *report)
+{
+	fzn_log_pack_err_t err = FZN_LOG_PACK_OK;
+	uint64_t worked = 0;
+
+	if (!pass || !done || !report)
+		return FZN_LOG_PACK_ERR_MALFORMED;
+	while (err == FZN_LOG_PACK_OK && pass->phase != RETAIN_THROUGH && worked < budget) {
+		const enum retain_phase was = pass->phase;
+
+		switch (pass->phase) {
+		case RETAIN_NEXT:
+			err = retain_next(pass);
+			break;
+		case RETAIN_READ:
+			retain_read(pass, budget, &worked);
+			break;
+		case RETAIN_CHAIN:
+			retain_chain(pass, budget, &worked);
+			break;
+		case RETAIN_LINES:
+			retain_lines(pass, budget, &worked);
+			break;
+		case RETAIN_JUDGE:
+			judge(&pass->walk, pass->l.marks[pass->i], &pass->g, &pass->at, budget, &worked);
+			if (!pass->at)
+				err = retain_judged(pass);
+			break;
+		case RETAIN_THIN:
+			if (!thin_lines(&pass->thin, &pass->g, &pass->at, budget, &worked))
+				err = FZN_LOG_PACK_ERR_FILE;
+			else if (pass->at == pass->g.lines)
+				pass->phase = RETAIN_WHOLE;
+			break;
+		case RETAIN_WHOLE:
+			err = retain_whole(pass);
+			break;
+		case RETAIN_WRITE:
+			err = retain_write(pass, budget, &worked);
+			break;
+		case RETAIN_CHECK:
+			err = retain_check(pass, budget, &worked);
+			break;
+		case RETAIN_THROUGH:
+			break;
+		}
+		if (err != FZN_LOG_PACK_OK || (was != RETAIN_NEXT && pass->phase == RETAIN_NEXT)) {
+			retain_let_go(pass);
+			pass->i++;
+		}
+	}
+	if (err != FZN_LOG_PACK_OK)
+		pass->phase = RETAIN_THROUGH;
+	*report = pass->report;
+	*done = pass->phase == RETAIN_THROUGH;
+	return err;
 }
 
 fzn_log_pack_err_t fzn_log_pack_retain(const char *dir, const char *program,
@@ -1563,6 +2175,7 @@ fzn_log_pack_err_t fzn_log_pack_retain(const char *dir, const char *program,
 	                                NULL, removed, repacked);
 }
 
+/* ONE CALL: every segment read, in steps without a budget. */
 fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program,
                                             const fzn_retain_rule_t *rules, size_t n_rules,
                                             const fzn_hash_ops_t *hash,
@@ -1571,129 +2184,22 @@ fzn_log_pack_err_t fzn_log_pack_retain_held(const char *dir, const char *program
                                             void *may_go_ctx, size_t *removed,
                                             size_t *repacked)
 {
-	static fzn_retain_walk_t walk;
-	struct held_list l = { NULL, NULL, NULL, 0 };
-	char chain_path[PATH_MAX_], path[PATH_MAX_], tmp[PATH_MAX_];
-	fzn_log_pack_err_t err = FZN_LOG_PACK_OK;
-	struct flock lk;
-	size_t i;
-	int fd, k, entries;
+	fzn_log_pack_retained_t report = { 0, 0, 0, 0 };
+	fzn_log_pack_retaining_t *pass;
+	fzn_log_pack_err_t err;
+	int done = 0;
 
-	if (!dir || !program || !program[0] || strchr(program, '/') || (!rules && n_rules) || !hash
-	    || !hash->hash || !removed || !repacked)
+	if (!removed || !repacked)
 		return FZN_LOG_PACK_ERR_MALFORMED;
 	*removed = 0;
 	*repacked = 0;
-	k = snprintf(chain_path, sizeof(chain_path), "%s/%s.chain", dir, program);
-	if (k <= 0 || (size_t)k >= sizeof(chain_path))
-		return FZN_LOG_PACK_ERR_MALFORMED;
-	fd = open(chain_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-	if (fd < 0)
-		return FZN_LOG_PACK_ERR_FILE;
-	memset(&lk, 0, sizeof(lk));
-	lk.l_type = F_WRLCK;
-	lk.l_whence = SEEK_SET;
-	if (fcntl(fd, F_SETLK, &lk) != 0) {
-		(void)close(fd);
-		return (errno == EACCES || errno == EAGAIN) ? FZN_LOG_PACK_OK : FZN_LOG_PACK_ERR_FILE;
-	}
-	err = held_scan(dir, program, rules, n_rules, now_us, &l);
-	if (err != FZN_LOG_PACK_OK)
-		goto done;
-	if (fzn_retain_walk_init(&walk, program, rules, n_rules, now_us) != FZN_RETAIN_OK) {
-		err = FZN_LOG_PACK_ERR_MALFORMED;
-		goto done;
-	}
-	entries = fzn_retain_reads_entries(program, rules, n_rules);
-	for (i = 0; i < l.n && err == FZN_LOG_PACK_OK; i++) {
-		uint8_t *b = NULL, *drop = NULL;
-		uint64_t *step = NULL;
-		char **repl = NULL;
-		size_t *starts = NULL, *repl_len = NULL, len = 0, body, lines = 0, dropped = 0, j;
-		trailer_t tr;
-		int all, readable;
-
-		if (snprintf(path, sizeof(path), "%s/%s", dir, l.segs[i].name) >= (int)sizeof(path)
-		    || snprintf(tmp, sizeof(tmp), "%s/%s.new", dir, l.segs[i].name) >= (int)sizeof(tmp)) {
-			err = FZN_LOG_PACK_ERR_MALFORMED;
-			break;
-		}
-		/* NO ENTRY RULE: the whole-segment plan, unread. */
-		readable = entries && read_all(path, l.segs[i].packed, &b, &len);
-		body = len;
-		/* A PACKED ONE IS READ ONLY WHOLE AND SOUND: its trailer the last
-		 * line, the chain over the rest from its own prev. */
-		if (readable && l.segs[i].packed) {
-			uint8_t check[FZN_LOG_PACK_HASH_LEN];
-
-			for (body = len ? len - 1u : 0u; body > 0u && b[body - 1u] != '\n'; body--)
-				;
-			readable = len >= 2u && len - body <= TRAILER_MAX
-			           && parse_trailer(b + body, len - body, &tr)
-			           && chain_over(hash, tr.prev, b, body, check)
-			           && memcmp(check, tr.hash, FZN_LOG_PACK_HASH_LEN) == 0;
-		}
-		if (readable) {
-			for (j = 0; j < body; j++)
-				if (j == 0u || b[j - 1u] == '\n')
-					lines++;
-			starts = malloc((lines ? lines : 1u) * sizeof(*starts));
-			drop = malloc(lines ? lines : 1u);
-			step = malloc((lines ? lines : 1u) * sizeof(*step));
-			readable = starts && drop && step;
-		}
-		if (!readable) {
-			all = l.marks[i] == FZN_RETAIN_MARK_PRUNED;
-		} else {
-			for (j = 0, lines = 0; j < body; j++)
-				if (j == 0u || b[j - 1u] == '\n')
-					starts[lines++] = j;
-			all = judge(&walk, l.marks[i], b, body, starts, lines, drop, step, &dropped);
-			/* THINNED, sec 1615: a packed segment's lines a thin rule
-			 * reached, summed up by their step. */
-			for (j = 0; !all && l.segs[i].packed && j < lines && !step[j]; j++)
-				;
-			if (!all && l.segs[i].packed && j < lines) {
-				size_t thinned = 0;
-
-				repl = calloc(lines, sizeof(*repl));
-				repl_len = calloc(lines, sizeof(*repl_len));
-				if (!repl || !repl_len
-				    || !thin_pass(b, body, starts, lines, step, drop, repl, repl_len, &thinned))
-					err = FZN_LOG_PACK_ERR_FILE;
-				dropped += thinned;
-			}
-		}
-		/* HELD BACK BY THE CALLER, sec 592: a fossil short of its replicas. */
-		if (all && may_go && !may_go(may_go_ctx, l.segs[i].name))
-			all = 0;
-		if (all) {
-			/* GONE ALREADY is another instance's pass, and fine. */
-			if (remove(path) != 0 && errno != ENOENT)
-				err = FZN_LOG_PACK_ERR_FILE;
-			else
-				(*removed)++;
-		} else if (readable && dropped && l.segs[i].packed) {
-			if (err == FZN_LOG_PACK_OK)
-				err = repack(path, tmp, b, len, body, starts, lines, drop, repl, repl_len,
-				             dropped, &tr, hash, signer);
-			if (err == FZN_LOG_PACK_OK)
-				(*repacked)++;
-		}
-		for (j = 0; repl && j < lines; j++)
-			free(repl[j]);
-		free(repl);
-		free(repl_len);
-		free(step);
-		free(b);
-		free(starts);
-		free(drop);
-	}
-done:
-	held_free(&l);
-	lk.l_type = F_UNLCK;
-	(void)fcntl(fd, F_SETLK, &lk);
-	(void)close(fd);
+	err = fzn_log_pack_retain_begin(&pass, dir, program, rules, n_rules, hash, signer, now_us, may_go,
+	                                may_go_ctx, NULL);
+	while (err == FZN_LOG_PACK_OK && !done)
+		err = fzn_log_pack_retain_step(pass, UINT64_MAX, &done, &report);
+	fzn_log_pack_retain_end(pass);
+	*removed = report.removed;
+	*repacked = report.repacked;
 	return err;
 }
 

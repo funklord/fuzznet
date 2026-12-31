@@ -1190,6 +1190,122 @@ static void test_cut_short(void)
 	CHECK(rmdir(dir) == 0, "the directory of the passes cut short did not empty");
 }
 
+/* THE RULES WHERE SOMETHING IS DUE, sec 2219: a segment is read once, and
+ * again only as a line of it falls due, as it changes, or as the rules do;
+ * in steps that each do a budget's worth; and what goes is what goes in one
+ * call. */
+static int rules_pass(const char *dir, fzn_log_pack_judged_t *judged, const char *const *lines, size_t n,
+                      uint64_t now, uint64_t budget, size_t *steps, fzn_log_pack_retained_t *got)
+{
+	fzn_retain_rule_t rules[4];
+	fzn_log_pack_retaining_t *pass;
+	fzn_log_pack_err_t err;
+	int done = 0;
+	size_t i;
+
+	memset(got, 0, sizeof(*got));
+	for (i = 0; i < n; i++)
+		if (fzn_retain_parse(lines[i], strlen(lines[i]), &rules[i]) != FZN_RETAIN_OK)
+			return 0;
+	err = fzn_log_pack_retain_begin(&pass, dir, "netcfgd", rules, n, &HASH, NULL, now, NULL, NULL, judged);
+	for (*steps = 0; err == FZN_LOG_PACK_OK && !done && *steps < 100000u; ++*steps)
+		err = fzn_log_pack_retain_step(pass, budget, &done, got);
+	fzn_log_pack_retain_end(pass);
+	return err == FZN_LOG_PACK_OK && done;
+}
+
+static void test_rules_where_due(void)
+{
+	static struct line_spec many[2000];
+	const uint64_t now = 100u * DAY, hour = DAY / 24u;
+	const char *const debug[] = { "prune netcfgd level=D age 10d" };
+	const char *const info[] = { "prune netcfgd level=I age 60d" };
+	const char *const counted[] = { "prune netcfgd level=D age 10d", "prune netcfgd level=I count 3000" };
+	fzn_log_pack_judged_t *judged = fzn_log_pack_judged_new();
+	fzn_log_pack_retained_t got;
+	fzn_log_pack_report_t report;
+	fzn_log_pack_retaining_t *pass;
+	fzn_retain_rule_t rule;
+	char dir[96], path[4][160], z[4][168], chain_path[128], part[180];
+	size_t packed = 0, steps = 0, i, k;
+	const uint64_t closed[4] = { now - 40u * DAY, now - 5u * DAY, now - DAY, now - 2u * hour };
+	int ok = 1, done = 0;
+
+	snprintf(dir, sizeof(dir), "%s/due", top);
+	snprintf(chain_path, sizeof(chain_path), "%s/netcfgd.chain", dir);
+	CHECK(judged && mkdir(dir, 0700) == 0, "fixture: a directory of its own");
+	for (i = 0; i < 4u; i++) {
+		snprintf(path[i], sizeof(path[i]), "%s/netcfgd.%llu.%zu.log", dir, (unsigned long long)closed[i], i);
+		snprintf(z[i], sizeof(z[i]), "%s/netcfgd.%llu.%zu.log.zst", dir, (unsigned long long)closed[i], i);
+	}
+#define SEGMENT(at)                                                                            \
+	do {                                                                                   \
+		for (k = 0; k < 2000u; k++) {                                                  \
+			many[k].level = k % 2u ? FZN_ENTRY_INFO : FZN_ENTRY_DEBUG;             \
+			many[k].subsystem = "apply";                                           \
+			many[k].text = k % 2u ? "an info" : "a debug";                         \
+			many[k].time_us = closed[at] - 1000000u + k;                           \
+		}                                                                              \
+		ok = ok && write_classic(path[at], many, 2000u, 0u);                           \
+	} while (0)
+	for (i = 0; i < 3u; i++)
+		SEGMENT(i);
+	CHECK(ok && fzn_log_pack_dir(dir, "netcfgd", &HASH, NULL, now, 1000u, &packed) == FZN_LOG_PACK_OK && packed == 3u,
+	      "fixture: three segments, forty days old, five and one");
+
+	/* LET GO PART WAY, as it packs one again: nothing left, and nothing known. */
+	CHECK(fzn_retain_parse(debug[0], strlen(debug[0]), &rule) == FZN_RETAIN_OK
+	              && fzn_log_pack_retain_begin(&pass, dir, "netcfgd", &rule, 1u, &HASH, NULL, now, NULL, NULL, judged)
+	                         == FZN_LOG_PACK_OK,
+	      "a pass begun");
+	snprintf(part, sizeof(part), "%s/netcfgd.%llu.0.log.zst.new", dir, (unsigned long long)closed[0]);
+	while (!done && !exists(part) && fzn_log_pack_retain_step(pass, 1000u, &done, &got) == FZN_LOG_PACK_OK)
+		;
+	CHECK(!done && exists(part), "fixture: the oldest part packed again");
+	fzn_log_pack_retain_end(pass);
+	CHECK(!exists(part) && exists(z[0]) && strstr(packed_text(z[0]), "a debug"), "a pass let go part way left something");
+
+	CHECK(rules_pass(dir, judged, debug, 1u, now, 1000u, &steps, &got) && got.read == 3u && got.repacked == 1u
+	              && !got.removed,
+	      "not every segment was read the first time");
+	CHECK(steps > 500u, "a step did more than its budget");
+	CHECK(!strstr(packed_text(z[0]), "a debug") && strstr((char *)back, "an info")
+	              && strstr((char *)back, "dropped=1000\n") && strstr(packed_text(z[1]), "a debug"),
+	      "in steps, other lines went than in one call");
+	CHECK(fzn_log_pack_check(dir, "netcfgd", &HASH, &SIGN, &report) == FZN_LOG_PACK_OK && report.segments == 3u,
+	      "the chain does not hold after a pass in steps");
+	CHECK(rules_pass(dir, judged, debug, 1u, now + 1000u, 1000u, &steps, &got) && !got.read && got.passed == 3u
+	              && steps == 1u,
+	      "with nothing due, segments were read");
+	/* TEN DAYS after the second's lines, and an hour's lag. */
+	CHECK(rules_pass(dir, judged, debug, 1u, now + 5u * DAY + hour / 2u, 1000u, &steps, &got) && !got.read,
+	      "a segment was read for its first line due, and would be for each of them");
+	CHECK(rules_pass(dir, judged, debug, 1u, now + 5u * DAY + hour + 1u, 1000u, &steps, &got) && got.read == 1u
+	              && got.passed == 2u && got.repacked == 1u && !strstr(packed_text(z[1]), "a debug")
+	              && strstr(packed_text(z[2]), "a debug"),
+	      "a segment was not read when a line of it was due, or others were");
+	CHECK(rules_pass(dir, judged, info, 1u, now, 1000u, &steps, &got) && got.read == 3u, "other rules were not applied");
+	CHECK(rules_pass(dir, judged, counted, 2u, now, 1000u, &steps, &got) && got.read == 3u && !got.repacked,
+	      "rules that count were not applied");
+	CHECK(rules_pass(dir, judged, counted, 2u, now, 1000u, &steps, &got) && !got.read, "nor remembered");
+	SEGMENT(3);
+	CHECK(ok && rules_pass(dir, judged, counted, 2u, now, 1000u, &steps, &got) && got.read == 4u && got.removed == 1u
+	              && !exists(z[0]),
+	      "a new segment did not move the count over the older ones");
+	CHECK(rules_pass(dir, judged, debug, 1u, now, 1000u, &steps, &got) && got.read == 3u
+	              && fzn_log_pack_dir(dir, "netcfgd", &HASH, NULL, now, 1000u, &packed) == FZN_LOG_PACK_OK && packed == 1u
+	              && rules_pass(dir, judged, debug, 1u, now, 1000u, &steps, &got) && got.read == 1u && got.passed == 2u,
+	      "one packed since was not read, or the others were");
+	fzn_log_pack_judged_free(judged);
+#undef SEGMENT
+	for (i = 0; i < 4u; i++) {
+		(void)remove(path[i]);
+		(void)remove(z[i]);
+	}
+	(void)remove(chain_path);
+	CHECK(rmdir(dir) == 0, "the directory of the rules did not empty");
+}
+
 int main(void)
 {
 	(void)snprintf(top, sizeof(top), "/tmp/fzn-pack-test-XXXXXX");
@@ -1206,6 +1322,7 @@ int main(void)
 	test_three_hundred_segments();
 	test_steps();
 	test_cut_short();
+	test_rules_where_due();
 	CHECK(rmdir(top) == 0, "the scratch directory is empty, and goes");
 
 	if (failures) {

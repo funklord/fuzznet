@@ -1022,6 +1022,18 @@ int fzn_retain_reads_entries(const char *program, const fzn_retain_rule_t *rules
 	return 0;
 }
 
+int fzn_retain_counts_entries(const char *program, const fzn_retain_rule_t *rules,
+                              size_t n_rules)
+{
+	size_t r;
+
+	for (r = 0; program && rules && r < n_rules; r++)
+		if (matches(&rules[r], program) && fzn_retain_rule_selects_entries(&rules[r])
+		    && rules[r].limit != FZN_RETAIN_AGE)
+			return 1;
+	return 0;
+}
+
 fzn_retain_err_t fzn_retain_plan(const char *program, const fzn_retain_segment_t *segments,
                                  size_t n, const fzn_retain_rule_t *rules, size_t n_rules,
                                  uint64_t now_us, uint8_t *remove)
@@ -1128,7 +1140,19 @@ fzn_retain_err_t fzn_retain_walk_init(fzn_retain_walk_t *walk, const char *progr
 	walk->rules = rules;
 	walk->n_rules = n_rules;
 	walk->now_us = now_us;
+	walk->next_us = UINT64_MAX;
 	return FZN_RETAIN_OK;
+}
+
+/* WHEN `rule`, by age, no longer covers what was written at `time_us`: the
+ * first microsecond past it, and the lag. */
+static uint64_t uncovered_at(const fzn_retain_rule_t *rule, uint64_t time_us)
+{
+	const uint64_t lag = FZN_RETAIN_LAG(rule->value) + 1u;
+
+	return time_us > UINT64_MAX - lag || rule->value > UINT64_MAX - lag - time_us
+	               ? UINT64_MAX
+	               : time_us + rule->value + lag;
 }
 
 /* `text` holds `match`. */
@@ -1182,6 +1206,8 @@ int fzn_retain_walk_judge(fzn_retain_walk_t *walk, uint8_t mark, uint64_t time_u
 		switch (rule->limit) {
 		case FZN_RETAIN_AGE:
 			in = time_us >= walk->now_us || walk->now_us - time_us <= rule->value;
+			if (in && uncovered_at(rule, time_us) < walk->next_us)
+				walk->next_us = uncovered_at(rule, time_us);
 			break;
 		case FZN_RETAIN_SIZE:
 			in = walk->bytes[r] < rule->value;

@@ -2117,7 +2117,8 @@ static int log_upkeep_ours(void)
  * and nothing was answered meanwhile. A round's end now begins a pass over
  * the programs, and every pass of the loop does at most a slice of it;
  * the rules over the directory, which would take the chain's lock from
- * under the pass (sec 474), run once it is done. */
+ * under the pass (sec 474), run once it is done -- and a slice at a time
+ * too, sec 2219, where they judge what the segments hold. */
 #define FZND_LOG_PACK_SLICE_MS 20u
 static struct {
 	int on;
@@ -2125,10 +2126,24 @@ static struct {
 	char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
 	size_t n_programs, at, packed;
 	uint64_t began_ms, slices, longest_ms;
+	/* THE RULES OVER WHAT THEY HOLD, after the packing: the pass under way, and
+	 * what each pass finds, so that the next reads only where a line is due. */
+	int judging;
+	fzn_log_pack_retaining_t *rules;
+	fzn_log_pack_judged_t *judged;
+	size_t n_read, n_passed;
 } log_packing;
+
+/* A round's rules, gathered once: those of this host, and every one's. */
+static fzn_retain_rule_t log_rules_here[FZN_RETAIN_RULES_MAX], log_rules_all[FZN_RETAIN_RULES_MAX];
+static size_t n_log_rules_here, n_log_rules_all;
 #endif
 
 static void log_rules(void);
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+static void log_rules_whole(void);
+static void log_rules_copies(void);
+#endif
 
 static void log_round(void)
 {
@@ -2150,6 +2165,7 @@ static void log_round(void)
 	if (dlog.hash) {
 		log_packing.n_programs = log_programs(log_packing.programs);
 		log_packing.at = 0;
+		log_packing.judging = 0;
 		log_packing.packed = 0;
 		log_packing.slices = 0;
 		log_packing.longest_ms = 0;
@@ -2163,6 +2179,50 @@ static void log_round(void)
 }
 
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+/* A STEP OF THE RULES over one program's segments, sec 2219; the copies' once
+ * every program is through. */
+static void log_judge_step(void)
+{
+	fzn_log_pack_retained_t got = { 0, 0, 0, 0 };
+	fzn_log_pack_err_t err = FZN_LOG_PACK_OK;
+	const char *program;
+	int done = 0;
+
+	if (log_packing.at >= log_packing.n_programs || !n_log_rules_here) {
+		if (log_packing.n_read || log_packing.n_passed)
+			say(FZN_ENTRY_DEBUG, "log", "the log's rules read %zu segment(s) and passed over %zu with nothing due, "
+			    "%llu slice(s) so far, the longest %llu ms", log_packing.n_read, log_packing.n_passed,
+			    (unsigned long long)log_packing.slices, (unsigned long long)log_packing.longest_ms);
+		log_packing.on = log_packing.judging = 0;
+		log_rules_copies();
+		return;
+	}
+	program = log_packing.programs[log_packing.at];
+	if (!log_packing.judged && !(log_packing.judged = fzn_log_pack_judged_new()))
+		say(FZN_ENTRY_WARNING, "log", "no memory to keep what the log's rules found: each round reads every segment");
+	/* THE RULES OVER ENTRIES TOO, sec 474: a packed segment some of whose
+	 * lines go is repacked without them. */
+	if (!log_packing.rules)
+		err = fzn_log_pack_retain_begin(&log_packing.rules, dlog.logger.dir, program, log_rules_here, n_log_rules_here,
+		                                dlog.hash, dlog.has_signer ? &dlog.signer : NULL, log_now_us(), NULL, NULL,
+		                                log_packing.judged);
+	if (err == FZN_LOG_PACK_OK)
+		err = fzn_log_pack_retain_step(log_packing.rules, FZN_LOG_PACK_CHUNK, &done, &got);
+	if (err == FZN_LOG_PACK_OK && !done)
+		return;
+	if (err != FZN_LOG_PACK_OK)
+		log_failures_now++, say(FZN_ENTRY_WARNING, "log", "the log rules could not all be applied to %s: %s", program,
+		    fzn_log_pack_err_str(err));
+	else if (got.removed || got.repacked)
+		say(FZN_ENTRY_INFO, "log", "%zu segment(s) of %s removed and %zu repacked by the rules", got.removed, program,
+		    got.repacked);
+	log_packing.n_read += got.read;
+	log_packing.n_passed += got.passed;
+	fzn_log_pack_retain_end(log_packing.rules);
+	log_packing.rules = NULL;
+	log_packing.at++;
+}
+
 /* A SLICE OF THE PASS, every pass of the loop: a chunk at a time until
  * FZND_LOG_PACK_SLICE_MS are spent, each program's settled segments in
  * turn, and the rules once every program is done. */
@@ -2179,14 +2239,21 @@ static void log_pack_pump(void)
 		size_t n = 0;
 		int done = 0;
 
+		if (log_packing.judging) {
+			log_judge_step();
+			continue;
+		}
 		if (log_packing.at >= log_packing.n_programs) {
 			took = mono_ms() - log_packing.began_ms;
 			say(FZN_ENTRY_DEBUG, "log", "the log's pass packed %zu segment(s) of %zu program(s) over %llu ms "
 			    "in %llu slice(s), the longest %llu ms", log_packing.packed, log_packing.n_programs,
 			    (unsigned long long)took, (unsigned long long)log_packing.slices,
 			    (unsigned long long)log_packing.longest_ms);
-			log_packing.on = 0;
-			log_rules();
+			log_packing.judging = 1;
+			log_packing.at = 0;
+			log_packing.n_read = log_packing.n_passed = 0;
+			log_rules_whole();
+			log_packing.n_programs = log_programs(log_packing.programs);
 			break;
 		}
 		program = log_packing.programs[log_packing.at];
@@ -2233,7 +2300,11 @@ static void log_pack_stop(void)
 		say(FZN_ENTRY_DEBUG, "log", "stopping with %s part packed: it is packed whole at the next start",
 		    log_packing.programs[log_packing.at]);
 	fzn_log_pack_dir_end(&log_packing.pass);
-	log_packing.on = 0;
+	fzn_log_pack_retain_end(log_packing.rules);
+	fzn_log_pack_judged_free(log_packing.judged);
+	log_packing.rules = NULL;
+	log_packing.judged = NULL;
+	log_packing.on = log_packing.judging = 0;
 }
 #else
 static void log_pack_pump(void)
@@ -2251,49 +2322,132 @@ static void log_pack_stop(void)
 #endif
 
 /* THE RULES OVER THE LOG DIRECTORY, after its pass has packed what settled. */
-static void log_rules(void)
-{
 #ifdef FZN_LOG_FILE_ON
-	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX], all_rules[FZN_RETAIN_RULES_MAX];
-	static char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
-	size_t n = 0, n_rules = 0, n_all = 0, n_programs, pi;
+/* The flight recorders left behind, one a process: 65 stood in one
+ * account's directory after two weeks, and nothing took them away
+ * (fuzzypickles, inbox 20261215T0910Z). */
+static void log_rules_rings(const fzn_retain_rule_t *rules, size_t n_rules)
+{
+	size_t n = 0;
 
-	n_programs = log_programs(programs);
-	n_rules = gather_rules(rules);
-	/* ONLY THE RULES THAT REACH THIS NODE, sec 480: a rule scoped to
-	 * another host or machine is that one's. */
-	n_all = n_rules;
-	memcpy(all_rules, rules, n_all * sizeof(rules[0]));
-	n_rules = fzn_retain_select_here(rules, n_rules, dlog.has_host ? dlog.host : NULL,
-	                                 dlog.logger.self.machine, rules);
-	/* THE FLIGHT RECORDERS left behind, one a process: 65 stood in one
-	 * account's directory after two weeks, and nothing took them away
-	 * (fuzzypickles, inbox 20261215T0910Z). */
 	if (fzn_logger_retain_rings(dlog.logger.dir, "fuzznetd", rules, n_rules, log_now_us(), &n) != FZN_LOGGER_OK)
 		log_failures_now++, say(FZN_ENTRY_WARNING, "log", "the flight recorders left behind could not all be pruned");
 	else if (n)
 		say(FZN_ENTRY_INFO, "log", "%zu flight recorder(s) of processes gone were removed", n);
-#ifdef FZN_LOG_PACK_ON
+}
+#endif
+
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
+/* WHAT GOES BY WHOLE FILES, and the round's rules gathered. */
+static void log_rules_whole(void)
+{
+	static char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
+	size_t n_programs = log_programs(programs);
+
+	n_log_rules_all = gather_rules(log_rules_all);
+	/* ONLY THE RULES THAT REACH THIS NODE, sec 480: a rule scoped to
+	 * another host or machine is that one's. */
+	n_log_rules_here = fzn_retain_select_here(log_rules_all, n_log_rules_all, dlog.has_host ? dlog.host : NULL,
+	                                          dlog.logger.self.machine, log_rules_here);
+	log_rules_rings(log_rules_here, n_log_rules_here);
 	/* THE FOSSIL CLASS FIRST, sec 588: a packed segment an archive rule
 	 * marks is moved before the rules over entries could take it. */
-	archive_round(rules, n_rules, all_rules, n_all, programs, n_programs);
-	/* THE RULES OVER ENTRIES TOO, sec 474: a packed segment some of whose
-	 * lines go is repacked without them. */
-	for (pi = 0; pi < n_programs && n_rules && dlog.hash; pi++) {
-		size_t gone = 0, repacked = 0;
+	archive_round(log_rules_here, n_log_rules_here, log_rules_all, n_log_rules_all, programs, n_programs);
+}
 
-		if (fzn_log_pack_retain(dlog.logger.dir, programs[pi], rules, n_rules, dlog.hash,
-		                        dlog.has_signer ? &dlog.signer : NULL, log_now_us(), &gone,
-		                        &repacked)
-		    != FZN_LOG_PACK_OK)
-			log_failures_now++, say(FZN_ENTRY_WARNING, "log", "the log rules could not all be applied to %s",
-			    programs[pi]);
-		else if (gone || repacked)
-			say(FZN_ENTRY_INFO, "log",
-			    "%zu segment(s) of %s removed and %zu repacked by the rules", gone,
-			    programs[pi], repacked);
+/* THE COPIES' RULES, sec 483: each copy directory planned whole by the
+ * rules naming `copy`, every copy a source host's bytes under its
+ * signature -- and of those, by the ones naming no source or naming
+ * the directory's, sec 487. EVERY PROGRAM A COPY DIRECTORY HOLDS, sec
+ * 573: the bucket exchange brings a host's every program, where
+ * `--log-copy` named the few it fetched. */
+static void log_rules_copies(void)
+{
+	static fzn_retain_rule_t copy_rules[FZN_RETAIN_RULES_MAX];
+	static fzn_retain_rule_t source_rules[FZN_RETAIN_RULES_MAX];
+	char copies[FZN_LOGGER_PATH_MAX + 8u];
+	size_t n_copy = fzn_retain_select_copies(log_rules_all, n_log_rules_all,
+	                                         dlog.has_host ? dlog.host : NULL,
+	                                         dlog.logger.self.machine, copy_rules);
+	struct dirent *e;
+	DIR *d;
+
+	if (n_copy && snprintf(copies, sizeof(copies), "%s/copy", dlog.logger.dir)
+	                      < (int)sizeof(copies)
+	    && (d = opendir(copies)) != NULL) {
+		while ((e = readdir(d)) != NULL) {
+			char sub[FZN_LOGGER_PATH_MAX + 80u];
+			uint8_t source[32];
+			static char held[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
+			size_t gone = 0, p, n_source, n_held = 0;
+
+			if (strlen(e->d_name) != 64u
+			    || strspn(e->d_name, "0123456789abcdef") != 64u
+			    || !hex_bytes(e->d_name, source, sizeof(source))
+			    || snprintf(sub, sizeof(sub), "%s/%s", copies, e->d_name)
+			               >= (int)sizeof(sub))
+				continue;
+			n_source = fzn_retain_select_source(copy_rules, n_copy, source,
+			                                    source_rules);
+			if (!n_source
+			    || fzn_logger_programs(sub, held, FZND_LOG_PROGRAMS_MAX, &n_held)
+			               != FZN_LOGGER_OK)
+				continue;
+			for (p = 0; p < n_held; p++) {
+				/* THE FOSSIL CLASS FOR COPIES, sec 590, before their
+				 * rules: archive/copy/HOSTHEX/. */
+				if (has_archive_rule(source_rules, n_source)) {
+					char where[FZN_LOGGER_PATH_MAX + 8u], arch[FZN_LOGGER_PATH_MAX + 96u];
+					size_t moved = 0;
+
+					archive_where(where, sizeof(where));
+					(void)mkdir(where, 0700);
+					if (snprintf(arch, sizeof(arch), "%s/copy", where) < (int)sizeof(arch))
+						(void)mkdir(arch, 0700);
+					if (snprintf(arch, sizeof(arch), "%s/copy/%s", where, e->d_name)
+					            >= (int)sizeof(arch)
+					    || fzn_log_pack_archive(sub, held[p], source_rules, n_source,
+					                            arch, log_now_us(), &moved)
+					               != FZN_LOG_PACK_OK)
+						log_failures_now++, say(FZN_ENTRY_WARNING, "log/copy", "copies of %s of %.8s could not "
+						    "all be archived", held[p], e->d_name);
+					else if (moved)
+						say(FZN_ENTRY_INFO, "log/copy",
+						    "%zu copied segment(s) of %s of %.8s archived", moved, held[p],
+						    e->d_name);
+				}
+				if (fzn_logger_retain(sub, held[p], source_rules, n_source, log_now_us(),
+				                      &gone)
+				    != FZN_LOGGER_OK)
+					log_failures_now++, say(FZN_ENTRY_WARNING, "log/copy", "the copy rules could not all "
+					    "be applied to %s of %.8s", held[p], e->d_name);
+				else if (gone)
+					say(FZN_ENTRY_INFO, "log/copy",
+					    "%zu copied segment(s) of %s of %.8s removed", gone, held[p],
+					    e->d_name);
+			}
+		}
+		(void)closedir(d);
 	}
+}
+
+/* WITHOUT A HASH nothing is packed, and no segment's lines are judged. */
+static void log_rules(void)
+{
+	log_rules_whole();
+	log_rules_copies();
+}
 #else
+static void log_rules(void)
+{
+#ifdef FZN_LOG_FILE_ON
+	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
+	static char programs[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
+	size_t n = 0, n_rules = gather_rules(rules), n_programs = log_programs(programs), pi;
+
+	n_rules = fzn_retain_select_here(rules, n_rules, dlog.has_host ? dlog.host : NULL,
+	                                 dlog.logger.self.machine, rules);
+	log_rules_rings(rules, n_rules);
 	for (pi = 0; pi < n_programs && n_rules; pi++) {
 		if (fzn_logger_retain(dlog.logger.dir, programs[pi], rules, n_rules, log_now_us(), &n)
 		    != FZN_LOGGER_OK)
@@ -2304,84 +2458,8 @@ static void log_rules(void)
 			    programs[pi]);
 	}
 #endif
-#ifdef FZN_LOG_PACK_ON
-	/* THE COPIES' RULES, sec 483: each copy directory planned whole by the
-	 * rules naming `copy`, every copy a source host's bytes under its
-	 * signature -- and of those, by the ones naming no source or naming
-	 * the directory's, sec 487. EVERY PROGRAM A COPY DIRECTORY HOLDS, sec
-	 * 573: the bucket exchange brings a host's every program, where
-	 * `--log-copy` named the few it fetched. */
-	{
-		static fzn_retain_rule_t copy_rules[FZN_RETAIN_RULES_MAX];
-		static fzn_retain_rule_t source_rules[FZN_RETAIN_RULES_MAX];
-		char copies[FZN_LOGGER_PATH_MAX + 8u];
-		size_t n_copy = fzn_retain_select_copies(all_rules, n_all,
-		                                         dlog.has_host ? dlog.host : NULL,
-		                                         dlog.logger.self.machine, copy_rules);
-		struct dirent *e;
-		DIR *d;
-
-		if (n_copy && snprintf(copies, sizeof(copies), "%s/copy", dlog.logger.dir)
-		                      < (int)sizeof(copies)
-		    && (d = opendir(copies)) != NULL) {
-			while ((e = readdir(d)) != NULL) {
-				char sub[FZN_LOGGER_PATH_MAX + 80u];
-				uint8_t source[32];
-				static char held[FZND_LOG_PROGRAMS_MAX][FZN_ENTRY_WORD_MAX + 1u];
-				size_t gone = 0, p, n_source, n_held = 0;
-
-				if (strlen(e->d_name) != 64u
-				    || strspn(e->d_name, "0123456789abcdef") != 64u
-				    || !hex_bytes(e->d_name, source, sizeof(source))
-				    || snprintf(sub, sizeof(sub), "%s/%s", copies, e->d_name)
-				               >= (int)sizeof(sub))
-					continue;
-				n_source = fzn_retain_select_source(copy_rules, n_copy, source,
-				                                    source_rules);
-				if (!n_source
-				    || fzn_logger_programs(sub, held, FZND_LOG_PROGRAMS_MAX, &n_held)
-				               != FZN_LOGGER_OK)
-					continue;
-				for (p = 0; p < n_held; p++) {
-					/* THE FOSSIL CLASS FOR COPIES, sec 590, before their
-					 * rules: archive/copy/HOSTHEX/. */
-					if (has_archive_rule(source_rules, n_source)) {
-						char where[FZN_LOGGER_PATH_MAX + 8u], arch[FZN_LOGGER_PATH_MAX + 96u];
-						size_t moved = 0;
-
-						archive_where(where, sizeof(where));
-						(void)mkdir(where, 0700);
-						if (snprintf(arch, sizeof(arch), "%s/copy", where) < (int)sizeof(arch))
-							(void)mkdir(arch, 0700);
-						if (snprintf(arch, sizeof(arch), "%s/copy/%s", where, e->d_name)
-						            >= (int)sizeof(arch)
-						    || fzn_log_pack_archive(sub, held[p], source_rules, n_source,
-						                            arch, log_now_us(), &moved)
-						               != FZN_LOG_PACK_OK)
-							log_failures_now++, say(FZN_ENTRY_WARNING, "log/copy", "copies of %s of %.8s could not "
-							    "all be archived", held[p], e->d_name);
-						else if (moved)
-							say(FZN_ENTRY_INFO, "log/copy",
-							    "%zu copied segment(s) of %s of %.8s archived", moved, held[p],
-							    e->d_name);
-					}
-					if (fzn_logger_retain(sub, held[p], source_rules, n_source, log_now_us(),
-					                      &gone)
-					    != FZN_LOGGER_OK)
-						log_failures_now++, say(FZN_ENTRY_WARNING, "log/copy", "the copy rules could not all "
-						    "be applied to %s of %.8s", held[p], e->d_name);
-					else if (gone)
-						say(FZN_ENTRY_INFO, "log/copy",
-						    "%zu copied segment(s) of %s of %.8s removed", gone, held[p],
-						    e->d_name);
-				}
-			}
-			(void)closedir(d);
-		}
-	}
-#endif
-#endif
 }
+#endif
 
 #ifdef FZN_LOG_FILE_ON
 /* A MEMBER GATHERING THIS HOST'S LOG, sec 463: answered at estate scope,

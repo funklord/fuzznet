@@ -10273,8 +10273,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 800 python3 tool/live_rules_read.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 330 python3 tool/live_sync_load.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 150 python3 tool/live_loop_held.py $(BUILD_DIR)/faults/fuzznetd
-	@# A CLOSED SEGMENT OF 96 MiB PACKED while `status` is answered, sec 2085.
-	@TMPDIR=/dev/shm timeout 330 python3 tool/live_log_pack.py $(BUILD_DIR)/faults/fuzznetd
+	@# A CLOSED SEGMENT OF 96 MiB PACKED while `status` is answered, sec 2085, and
+	@# the rules over the lines of others applied, sec 2219.
+	@TMPDIR=/dev/shm timeout 510 python3 tool/live_log_pack.py $(BUILD_DIR)/faults/fuzznetd
 	@# A ROUND'S PARTS, sec 2108: they add up to the round, and a sibling's late
 	@# reconciliation reads as a wait, not as work.
 	@TMPDIR=/dev/shm timeout 280 python3 tool/live_round_parts.py $(BUILD_DIR)/faults/fuzznetd

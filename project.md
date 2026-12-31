@@ -112929,7 +112929,7 @@ now, so there is nothing to wait for.
 Status:  settled 2026-12-31
 Decides: in-place-by-its-holder
 
-Read through for walks in steps that something else changes meanwhile (sec 2209), four faults were found and shown.
+Read through for walks in steps that something else changes meanwhile (sec 2209), six faults were found and shown.
 
 **A command that opened the store and ended took a restore away.** A backup is unpacked beside the state by the host that
 runs, for a minute where there is much of it, and put in place at that host's next start. Whatever opened the store did the
@@ -112957,8 +112957,25 @@ not been, and the segment removed; where it does not, the segment is packed over
 
 *Rejected:* the chain written before the renaming: cut short there, it names a segment that is nowhere.
 
+**The rules over a log's lines read the whole log at every round.** With one rule such as `prune fuzznetd level=D age 1d` each
+closed segment was read, unpacked, hashed and judged each minute, in one call, whether or not anything was due: 64 MiB of
+them took 3.0 s at a load of 108, 0.8 s of it work, and nothing was answered meanwhile.
+
+- **What a pass finds is remembered**: of each segment, when a line of it is next to be judged. One whose time has not come
+  is not read; one that is new or has changed is, and all are where the rules have. A rule by number or size counts across
+  the segments, so with one of those all are read when any is.
+- **A line goes up to a twenty-fourth of its age late, an hour at most** (`FZN_RETAIN_LAG`). In a log written all the time one
+  falls due every second, and its segment would be packed again at each round.
+- **And the pass is made in slices of 20 ms**, as the packing before it is (sec 2085), down to the packing again and its
+  check. What it remembers is in memory alone: after a start each segment is read once.
+
+*Rejected:* the times kept in a file beside the log: one more thing to be wrong after a crash, to save one read a start.
+
 **Tests:** `backup_file_test` "THE CLAIM IS THE PROCESS'S"; `apart_test`; `live_road_back` b, a command run over and over
 while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`, `store-read-while-another-is-put-in-place`,
 `restore-clears-the-claim`, `restore-puts-an-old-claim-back`, `backup-holds-the-claim`;
 `pack_test` `test_cut_short`: `log-pack-again-what-is-packed`, `log-pack-found-chain-not-moved`,
-`log-pack-found-of-another-name`.
+`log-pack-found-of-another-name`;
+`pack_test` `test_rules_where_due`, `live_log_pack` e: `log-rules-read-what-is-not-due`, `log-rules-miss-what-is-due`,
+`log-rules-count-one-segment-alone`, `log-rules-of-before-kept`, `log-rules-part-left`, `log-rules-no-lag`,
+`log-rules-in-one-slice`, `log-rules-forget-each-round`.

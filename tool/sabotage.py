@@ -20692,8 +20692,8 @@ SABOTAGES = [
 	(
 		"pack-retain-verifies-before-repack",
 		"log/pack.c",
-		"\t\t\t           && memcmp(check, tr.hash, FZN_LOG_PACK_HASH_LEN) == 0;\n",
-		"\t\t\t           ;\n",
+		"\tif (memcmp(r->state, g->tr.hash, FZN_LOG_PACK_HASH_LEN) != 0)\n\t\tgoto unsound;\n",
+		"",
 		"a packed segment that does not verify is repacked under a fresh valid trailer, laundering whatever changed it -- sec 474",
 	),
 	(
@@ -20706,8 +20706,8 @@ SABOTAGES = [
 	(
 		"pack-retain-plain-waits",
 		"log/pack.c",
-		"\t\t} else if (readable && dropped && l.segs[i].packed) {\n",
-		"\t\t} else if (readable && dropped) {\n",
+		"\t} else if (r->readable && r->g.dropped && r->l.segs[r->i].packed) {\n",
+		"\t} else if (r->readable && r->g.dropped) {\n",
 		"a segment not yet packed is packed under a version-2 trailer out of turn, chaining from a prev it never had -- sec 474",
 	),
 	(
@@ -26903,8 +26903,8 @@ SABOTAGES = [
 	(
 		"pack-retain-held-back",
 		"log/pack.c",
-		"\t\tif (all && may_go && !may_go(may_go_ctx, l.segs[i].name))\n\t\t\tall = 0;\n",
-		"",
+		"\tif (r->all && r->may_go && !r->may_go(r->may_go_ctx, r->l.segs[r->i].name)) {\n",
+		"\tif (0) {\n",
 		"a fossil short of its replicas is pruned whatever the count said -- sec 592",
 	),
 	(
@@ -45369,6 +45369,62 @@ SABOTAGES = [
 		"\t\t\tsound = sound && (!s->check.named[0] || strcmp(s->check.named, name) == 0);\n",
 		"",
 		"a packed file of another segment is taken for this one's, and its lines are removed; pack_test's test_cut_short -- sec 2219",
+	),
+	(
+		"log-rules-read-what-is-not-due",
+		"log/pack.c",
+		"\tif (r->entries && !r->due[r->i]) {\n",
+		"\tif (0) {\n",
+		"every round reads, unpacks and judges every closed segment, with nothing due in any; pack_test's test_rules_where_due, live_log_pack e -- sec 2219",
+	),
+	(
+		"log-rules-miss-what-is-due",
+		"log/pack.c",
+		" || r->now_us >= was->next_us;\n",
+		";\n",
+		"a segment once read is never read again, and a line past its age stays for good; pack_test's test_rules_where_due -- sec 2219",
+	),
+	(
+		"log-rules-count-one-segment-alone",
+		"log/pack.c",
+		"\tif (any && fzn_retain_counts_entries(r->program, r->rules, r->n_rules))\n\t\tmemset(r->due, 1, r->l.n);\n",
+		"",
+		"a rule by number counts the new segment's lines alone, and the older ones' stay; pack_test's test_rules_where_due -- sec 2219",
+	),
+	(
+		"log-rules-of-before-kept",
+		"log/pack.c",
+		"\tif (known && known->rules != rules_print(r->rules, r->n_rules))\n\t\tknown = NULL;\n",
+		"",
+		"a rule set today is not applied to what yesterday's were; pack_test's test_rules_where_due -- sec 2219",
+	),
+	(
+		"log-rules-part-left",
+		"log/pack.c",
+		"\tif (r->part)\n\t\t(void)remove(r->tmp);\n",
+		"",
+		"a pass let go part way leaves half a segment beside the whole one; pack_test's test_rules_where_due -- sec 2219",
+	),
+	(
+		"log-rules-no-lag",
+		"log/retain.h",
+		"#define FZN_RETAIN_LAG(age) ((age) / 24u < FZN_RETAIN_LAG_MAX ? (age) / 24u : FZN_RETAIN_LAG_MAX)\n",
+		"#define FZN_RETAIN_LAG(age) ((age) * 0u)\n",
+		"in a log written all the time a segment is read and packed again at every round, a line a time; pack_test's test_rules_where_due -- sec 2219",
+	),
+	(
+		"log-rules-in-one-slice",
+		"node/daemon.c",
+		"\t\terr = fzn_log_pack_retain_step(log_packing.rules, FZN_LOG_PACK_CHUNK, &done, &got);\n",
+		"\t\terr = fzn_log_pack_retain_step(log_packing.rules, UINT64_MAX, &done, &got);\n",
+		"the daemon judges a program's whole log in one slice, `status` waiting out all of it; live_log_pack e -- sec 2219",
+	),
+	(
+		"log-rules-forget-each-round",
+		"node/daemon.c",
+		"\t\t                                log_packing.judged);\n",
+		"\t\t                                NULL);\n",
+		"the daemon reads its whole log at every round; live_log_pack e -- sec 2219",
 	),
 	(
 		"log-pass-in-one-slice",

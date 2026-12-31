@@ -399,7 +399,23 @@ typedef struct fzn_retain_walk {
 	int applies[FZN_RETAIN_RULES_MAX];
 	uint64_t seen[FZN_RETAIN_RULES_MAX];  /* entries the rule selected so far */
 	uint64_t bytes[FZN_RETAIN_RULES_MAX]; /* and their bytes */
+	/* WHEN AN ENTRY JUDGED IS NEXT TO BE JUDGED, sec 2219: the earliest that an
+	 * age rule stops covering one, FZN_RETAIN_LAG later; UINT64_MAX for never.
+	 * A caller sets it to that before the entries it asks about. */
+	uint64_t next_us;
 } fzn_retain_walk_t;
+
+/* HOW LATE an entry's age may be seen to have passed `age` microseconds, where
+ * the caller goes by `next_us`: a twenty-fourth of it, an hour at most. In a
+ * log written all the time some line passes it every second, and a segment
+ * would be read and packed again for each. */
+#define FZN_RETAIN_LAG_MAX (3600ull * 1000000ull)
+#define FZN_RETAIN_LAG(age) ((age) / 24u < FZN_RETAIN_LAG_MAX ? (age) / 24u : FZN_RETAIN_LAG_MAX)
+
+/* Whether any rule for `program` selects entries by their number or bytes:
+ * then what is newer than an entry says whether it goes. */
+int fzn_retain_counts_entries(const char *program, const fzn_retain_rule_t *rules,
+                              size_t n_rules);
 
 fzn_retain_err_t fzn_retain_walk_init(fzn_retain_walk_t *walk, const char *program,
                                       const fzn_retain_rule_t *rules, size_t n_rules,
