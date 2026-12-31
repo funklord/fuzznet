@@ -113384,3 +113384,8 @@ pulled is right, and so is every restore of it; only the history has a seam in i
 *Rejected:* the source refusing a puller whose version it did not make: it knows its own by marks that a store copied or
 restored may lack, and would refuse a good one. A field for the catalog's own id: an old source sends none, and that is the
 one there is to be told apart.
+
+**A scan let in after another had ended lost all that it read.** The store's newest version was looked for as the store was
+opened, and the lock was had later; a scan that ended between, a timer's beside a person's, had made the next number, and the
+second, the whole tree read, could not put its own under it: "the disk refused". The newest is looked for again under the
+lock, by a scan and by a pull.

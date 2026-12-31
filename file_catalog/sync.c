@@ -1193,6 +1193,7 @@ fzn_file_catalog_err_t fzn_file_catalog_pull_begin(fzn_file_catalog_pull_t *p, c
 		fzn_file_catalog_pull_end(p);
 		return err;
 	}
+	fzn_file_catalog_store_look(&p->into);
 	/* A STORE KEEPS ONE ROOT, as a scanned one does. */
 	if (!kept_root(p, kept, sizeof(kept)) || (kept[0] && strcmp(kept, root) != 0)) {
 		SYNC_LOG(log, "file_catalog/pull", FLOG_WARN, "not pulling %s into %s, which keeps the catalog of %s", root,

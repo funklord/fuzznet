@@ -17967,6 +17967,13 @@ SABOTAGES = [
 		"a part cut out of the catalog before is sent as the new one's; catalog_sync_test -- sec 2222",
 	),
 	(
+		"scan-newest-before-the-lock",
+		'file_catalog/scan.c',
+		"\tfzn_file_catalog_store_look(store);\n",
+		"",
+		"a scan let in after another ended reads the whole tree and loses it, its version's number being taken; file_catalog_test -- sec 2222",
+	),
+	(
 		"files-scrub-drops-only-what-differs",
 		"node/files.c",
 		"\t\t\tif (v->differs[i >> 3] & (1u << (i & 7u)))\n",

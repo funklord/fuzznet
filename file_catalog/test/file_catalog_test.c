@@ -880,6 +880,28 @@ static void on_scan_unread(void *ctx, const char *path, int step, int error)
 	((struct scan_stepping *)ctx)->unread++;
 }
 
+/* TWO SCANS OF ONE STORE, the second begun before the first ended and let in after it, sec 2222:
+ * a timer's beside a person's. It read the whole tree and then lost it, its version's number being
+ * the first's. */
+static void test_a_scan_that_waited(void)
+{
+	fzn_file_catalog_store_t first, second;
+	fzn_file_catalog_scan_result_t res;
+	fzn_file_catalog_err_t err;
+
+	(void)mkdir(at("waited"), 0755);
+	put("waited/a", "one", 3);
+	CHECK(open_store(&first, "waited-store") && open_store(&second, "waited-store"), "fixture: a store opened twice");
+	memset(&res, 0, sizeof(res));
+	CHECK(scan(&first, "waited", 0, &err, &res) == 1u && err == FZN_FILE_CATALOG_OK, "fixture: the first scan");
+	put("waited/b", "two", 3);
+	memset(&res, 0, sizeof(res));
+	CHECK(scan(&second, "waited", 0, &err, &res) == 2u && err == FZN_FILE_CATALOG_OK,
+	      "a scan let in after another had ended lost what it read");
+	fzn_file_catalog_store_close(&first);
+	fzn_file_catalog_store_close(&second);
+}
+
 static void test_scan_stepped(void)
 {
 	static uint8_t large[5u * 1048576u];
@@ -1343,6 +1365,7 @@ int main(void)
 	test_stepped();
 	test_link_groups_unbounded();
 	test_scan_stepped();
+	test_a_scan_that_waited();
 	test_own_store();
 	test_deltas();
 	test_part();

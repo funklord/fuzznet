@@ -430,6 +430,21 @@ fzn_file_catalog_err_t fzn_file_catalog_store_open(fzn_file_catalog_store_t *sto
 	return FZN_FILE_CATALOG_OK;
 }
 
+void fzn_file_catalog_store_look(fzn_file_catalog_store_t *store)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 32u];
+	uint64_t was;
+
+	if (!store || !fzn_file_catalog_store_path(store, path, sizeof(path), "versions"))
+		return;
+	was = store->latest;
+	store->latest = latest_version(store, path);
+	if (store->latest != was)
+		CATALOG_LOG(store->log, "file_catalog/store", FLOG_INFO,
+		            "the version %llu of %s was made while its lock was waited for; it was %llu as the store was opened",
+		            (unsigned long long)store->latest, store->dir, (unsigned long long)was);
+}
+
 void fzn_file_catalog_store_close(fzn_file_catalog_store_t *store)
 {
 	if (store)

@@ -44,6 +44,10 @@ typedef struct fzn_file_catalog_writer {
 	char root[4097];
 } fzn_file_catalog_writer_t;
 
+/* THE STORE'S NEWEST VERSION LOOKED FOR AGAIN, `store->latest`, once its lock is held, sec 2222:
+ * the one read as the store was opened is older than a scan that ended before the lock was had. */
+void fzn_file_catalog_store_look(fzn_file_catalog_store_t *store);
+
 int fzn_file_catalog_writer_open(fzn_file_catalog_writer_t *w, const fzn_file_catalog_store_t *store, uint64_t number, uint64_t made_us,
                    uint64_t device, const char *root);
 /* THE NEXT VERSION, `number`, read against `base` (0 for none): a delta

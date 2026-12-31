@@ -1602,6 +1602,9 @@ fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *s
 		free(s);
 		return busy ? FZN_FILE_CATALOG_ERR_BUSY : FZN_FILE_CATALOG_ERR_STORE;
 	}
+	/* THE NEWEST VERSION UNDER THE LOCK: a scan that ended since the store was opened had this one
+	 * read all of the tree and then lose it, its number being taken. */
+	fzn_file_catalog_store_look(store);
 	if ((root_fd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0 || fstat(root_fd, &st) != 0) {
 		/* errno KEPT BEFORE THE LOG, which may change it, sec 2065. */
 		const int why = errno;
