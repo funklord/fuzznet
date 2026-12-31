@@ -48339,6 +48339,13 @@ SABOTAGES = [
 		"\t;\n",
 		"an admin made one again by another in charge has no say at a host that held its first chain; trusted_test -- sec 2220",
 	),
+	(
+		"a-vote-made-again-is-no-news",
+		"chain/revocation.c",
+		"\t\t\tstore->generation++;\n\t\t}\n\n\t\t/* SETTLED HERE TOO",
+		"\t\t}\n\n\t\t/* SETTLED HERE TOO",
+		"a cache of verdicts goes on answering by the vote before, where one made again is in a later epoch; revocation_test -- sec 2220",
+	),
 ]
 
 

@@ -4087,6 +4087,40 @@ static void test_a_revoked_keys_acts_stand_to_the_cut(void)
 	}
 }
 
+/* EVERY RECORD AN ENTRY COMES TO REST ON moves the generation, sec 2220, and one heard twice
+ * does not: a cache of verdicts asks nothing else. With every record kept and without. */
+static void test_a_reissue_is_news_to_a_cache(void)
+{
+	struct fixture f;
+	fzn_revocation_kept_t kept[8];
+	fzn_chain_hop_t first;
+	fzn_cap_id_t cap;
+	uint8_t hop[FZN_HOP_LEN], one[FZN_REVOCATION_ID_LEN], two[FZN_REVOCATION_ID_LEN];
+	uint64_t was;
+	int how;
+
+	for (how = 0; how < 2; how++) {
+		fixture_init(&f);
+		capability_id(&cap, 0xd3);
+		mint_hop(&f, hop, &first, 0, 1, &cap, 1000, FZN_NO_EXPIRY, 1);
+		CHECK(!how || fzn_revocation_store_set_kept(&f.store, kept, 8u) == FZN_CHAIN_OK, "fixture: the records' table");
+		CHECK(vote_cut(&f, 0, &cap, &first, NULL, NULL, one) == FZN_CHAIN_OK, "fixture: a vote");
+		was = fzn_revocation_generation(&f.store);
+		CHECK(vote_cut(&f, 0, &cap, &first, NULL, one, two) == FZN_CHAIN_OK
+		              && !memcmp(f.store.entries[0].held, two, sizeof(two)),
+		      "fixture: the vote made again, at the same line");
+		CHECK(fzn_revocation_generation(&f.store) != was, "a vote made again was no news to a cache (%d)", how);
+		was = fzn_revocation_generation(&f.store);
+		CHECK(vote_cut(&f, 0, &cap, &first, NULL, one, two) == FZN_CHAIN_OK && fzn_revocation_generation(&f.store) == was,
+		      "a vote heard twice was news (%d)", how);
+		CHECK(unvote(&f, 0, &cap, 2, two, NULL) == FZN_CHAIN_OK && fzn_revocation_generation(&f.store) != was,
+		      "an undo was no news to a cache (%d)", how);
+		was = fzn_revocation_generation(&f.store);
+		CHECK(unvote(&f, 0, &cap, 2, two, NULL) == FZN_CHAIN_OK && fzn_revocation_generation(&f.store) == was,
+		      "an undo heard twice was news (%d)", how);
+	}
+}
+
 /* A ROOT THAT IS NOBODY'S ANCESTOR, sec 406. Genesis root 0 adds root 9,
  * which grants key 5 directly and revokes key 2 on the chain 0 -> 1 -> 2.
  * With the set on the store: root 9's grant verifies against a store pinned
@@ -4987,6 +5021,7 @@ int main(void)
 	test_a_device_removed_by_hand();
 	test_the_cut_is_a_signed_field();
 	test_a_revoked_keys_acts_stand_to_the_cut();
+	test_a_reissue_is_news_to_a_cache();
 	test_a_roots_undo_overrides_a_member_at_k_1();
 	test_a_quorum_is_one_or_more();
 	test_admins_past_thirty_two();

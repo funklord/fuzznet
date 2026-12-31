@@ -1165,7 +1165,8 @@ int fzn_revocation_store_sound(const fzn_revocation_store_t *store);
  * changes nothing a lookup can see, and bumping there would throw a cache
  * away for every retransmission on a lossy link -- which is the traffic the
  * cache exists to survive. What bumps it is a slot being appended or an entry
- * being marked withdrawn.
+ * coming to rest on another record: withdrawn, or reissued, with the same cut or
+ * another (sec 2220).
  *
  * IT STARTS AT ONE, so that a memo entry left zero by `memset` can never
  * match a live generation. A cache whose "never recorded" and "recorded at

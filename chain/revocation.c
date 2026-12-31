@@ -2011,8 +2011,8 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 		 * writes the same 1 over the same 1, and bumping there throws
 		 * a cache away for a record carrying no news -- which is the
 		 * traffic the generation is meant to let a cache survive. */
-		memcpy(store->entries[at].held, id, FZN_REVOCATION_ID_LEN);
-		if (!store->entries[at].withdrawn) {
+		if (!store->entries[at].withdrawn || !fzn_ct_memeq(store->entries[at].held, id, FZN_REVOCATION_ID_LEN)) {
+			memcpy(store->entries[at].held, id, FZN_REVOCATION_ID_LEN);
 			store->entries[at].withdrawn = 1;
 			store->generation++;
 		}
@@ -2165,12 +2165,12 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 			/* A REISSUE MAY MOVE THE LINE, sec 496: how a voter
 			 * who learns more about a theft says so without first
 			 * undoing its vote. The answers change with it. */
-			if (!fzn_ct_memeq(entry->cut, fzn_revocation_cut(record),
-			                  FZN_REVOCATION_ID_LEN)) {
-				memcpy(entry->cut, fzn_revocation_cut(record),
-				       FZN_REVOCATION_ID_LEN);
-				store->generation++;
-			}
+			memcpy(entry->cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);
+			/* AND WITH ITS EPOCH, which says whose votes count with it, and
+			 * its hash, by which a removed root's line tells whether it
+			 * counts: sec 2220. Told of a new cut alone, a cache went on
+			 * answering by the vote before. */
+			store->generation++;
 		}
 
 		/* SETTLED HERE TOO, AND NOT ONLY WHERE SOMETHING IS STORED.

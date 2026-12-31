@@ -113127,11 +113127,19 @@ again for a vote that is here.
 its host heard of; to pass that over a host would judge the whole chain for each grant there is, and hosts that pair one
 another have a grant from each.
 
+**A vote made again at the same line told no cache.** A store counts what changed in it, and `chain/memo.h` asks
+again only when that count has moved. It moved for a new line and not for the same line said again, though such a vote may
+be in a later epoch, and has another hash, by which a removed root's line tells whether it counts. A daemon keeps every
+record and counted each; a store without that table did not. It does now, and still not for a record heard twice.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
 `an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
 from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
 `the-vote-in-force-is-not-put-in-its-row`, `the-last-thing-kept-is-an-undo`. `test_a_fallbacks_word_settled`,
 `trusted_set_test` with the model's cases, `make model`: `a-late-answer-undoes-what-is-settled`. `revocation_test`
 `test_one_hands_words_in_any_order`, 400 histories of up to ten heard in part, in any order, twice over, and
-`test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `test_a_device_let_in_twice`, `revocation_test`:
-`a-grant-that-does-not-count-is-taken`, `an-admin-shows-no-second-chain`, `revocation-admin-second-chain-is-dropped`. `votes_fuzz` keeps every record too.
+`test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `trusted_test`
+`test_a_device_let_in_twice`, `revocation_test`: `a-grant-that-does-not-count-is-taken`, `an-admin-shows-no-second-chain`,
+`revocation-admin-second-chain-is-dropped`.
+`test_a_reissue_is_news_to_a_cache`: `a-vote-made-again-is-no-news`.
+`votes_fuzz` keeps every record too.
