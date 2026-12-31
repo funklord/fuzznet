@@ -137,6 +137,52 @@ static void test_held_to_a_target(void)
 	CHECK(gaps < 0.001 && delay < 110.0, "60 ms of jitter was heard with gaps, or too late");
 }
 
+/* THE OTHER END'S WINDOW STARTED AGAIN, sec 2224: twenty seconds into a call it is
+ * gone for two and then numbers its frames from the first again. It is heard within a
+ * fifth of a second, in order. And what comes that far behind while the call is heard
+ * -- a way that held frames and let them go at once -- begins nothing anew. */
+static void test_a_sender_begun_again(void)
+{
+	static fzn_jitter_t j;
+	uint32_t s, heard = 0, wrong = 0, k;
+	int last = -1, got;
+
+	fzn_jitter_init(&j);
+	for (s = 0; s < 1000u; s++) {
+		(void)put(&j, s);
+		(void)pulled(&j);
+	}
+	for (s = 0; s < 100u; s++)
+		(void)pulled(&j);
+	for (s = 0; s < 150u; s++) {
+		(void)put(&j, s);
+		got = pulled(&j);
+		if (got >= 0) {
+			heard++;
+			wrong += last >= 0 && got != last + 1;
+			last = got;
+		}
+	}
+	CHECK(heard >= 140u && wrong == 0u, "an end whose window was started again was not heard, or not in order");
+
+	fzn_jitter_init(&j);
+	heard = 0;
+	last = -1;
+	for (s = 500; s < 1500u; s++) {
+		if (s == 1000u)
+			for (k = 600; k < 650u; k++)
+				(void)put(&j, k);
+		(void)put(&j, s);
+		got = pulled(&j);
+		if (got >= 0) {
+			heard++;
+			wrong += last >= 0 && got != ((last + 1) & 0xff);
+			last = got;
+		}
+	}
+	CHECK(heard >= 980u && wrong == 0u, "frames held on the way and let go late took the call back to them");
+}
+
 /* A LOST FRAME CONCEALED, sec 1792: a voiced sound -- eight harmonics of a
  * pitch that divides no frame -- losing one frame in ten, at 8 and 48 kHz:
  * what is made up is within a tenth of the error silence would leave; the
@@ -306,6 +352,7 @@ int main(void)
 	}
 
 	test_held_to_a_target();
+	test_a_sender_begun_again();
 	test_a_lost_frame_concealed();
 	CHECK(0, "deliberate");
 	failures--;

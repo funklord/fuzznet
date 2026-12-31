@@ -113507,3 +113507,10 @@ lines cost 107 MB to list where it takes 3.2, with each peer, whenever it is gon
 and each six hours where the two let different lines go. The buckets are listed each round. A page is used whole now, kept
 until it is gone through; what is asked and answered is as it was. **Tests:** `buckets_test`, in bytes listed. Sabotage:
 `reconcile-ids-page-cut`, `reconcile-buckets-page-cut`.
+
+**Whose window came back to a call was not heard.** A call outlives its window by 30 s so that one started again takes it up
+where it was (sec 2151). That window numbers its frames from the first again, and the other end took each for one that came
+late: ten minutes into a call, ten minutes of silence from them, with both bars saying the call was well. Where no frame was
+taken for half a second and three come from further back than the buffer reaches, playing starts over from them, and the log
+says so. Frames a way held and let go at once, while the call is heard, begin nothing. **Tests:** `media_test`. Sabotage:
+`jitter-sender-begun-again-late`, `jitter-held-frames-begin-anew`.

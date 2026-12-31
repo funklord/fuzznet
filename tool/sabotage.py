@@ -6057,6 +6057,21 @@ SABOTAGES = [
 		"the list of months is sent over and over, each round; buckets_test -- sec 2224",
 	),
 	(
+		"jitter-sender-begun-again-late",
+		"media/jitter.c",
+		"\tif (j->playing && before(seq, j->next) && !begun_again(j, seq)) {\n",
+		"\tif (j->playing && before(seq, j->next)) {\n",
+		"an end whose window is started again in a call is not heard for as long as the call had lasted; "
+		"media_test -- sec 2224",
+	),
+	(
+		"jitter-held-frames-begin-anew",
+		"media/jitter.c",
+		" || j->quiet < FZN_JITTER_SILENT\n",
+		"\n",
+		"frames a way held and let go at once take the call back to them; media_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",

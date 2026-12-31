@@ -108,6 +108,25 @@ static void catch_up(fzn_jitter_t *j)
 	j->next = keep_from;
 }
 
+/* WHETHER `seq`, before what plays next, is of a sender begun again (sec 2224),
+ * and if so the buffer empty, playing to start over from it. */
+static int begun_again(fzn_jitter_t *j, uint32_t seq)
+{
+	size_t i;
+
+	if ((uint32_t)(j->next - seq) <= FZN_JITTER_SLOTS || j->quiet < FZN_JITTER_SILENT
+	    || ++j->behind < FZN_JITTER_START)
+		return 0;
+	for (i = 0; i < FZN_JITTER_SLOTS; i++)
+		j->entries[i].used = 0;
+	j->playing = 0;
+	j->grow = 0;
+	j->pulls = 0;
+	j->low = (unsigned)-1;
+	j->begun++;
+	return 1;
+}
+
 int fzn_jitter_take(fzn_jitter_t *j, uint32_t seq, const uint8_t *frame, size_t len)
 {
 	fzn_jitter_slot_t *s;
@@ -116,7 +135,7 @@ int fzn_jitter_take(fzn_jitter_t *j, uint32_t seq, const uint8_t *frame, size_t 
 		return 0;
 	/* LATE IS LOST: one already played past is not taken -- and the target
 	 * rises, so the next is not late too (sec 1791). */
-	if (j->playing && before(seq, j->next)) {
+	if (j->playing && before(seq, j->next) && !begun_again(j, seq)) {
 		j->late++;
 		if (!j->late_now++ && j->target < FZN_JITTER_TARGET_MAX) {
 			j->target++;
@@ -143,6 +162,7 @@ int fzn_jitter_take(fzn_jitter_t *j, uint32_t seq, const uint8_t *frame, size_t 
 	if (len)
 		memcpy(s->frame, frame, len);
 	s->used = 1;
+	j->quiet = j->behind = 0;
 	if (j->playing)
 		catch_up(j);
 	return 1;
@@ -191,6 +211,8 @@ int fzn_jitter_pull(fzn_jitter_t *j, uint8_t *frame, size_t cap, size_t *len)
 			return 0;
 		j->playing = 1;
 	}
+	if (j->quiet < FZN_JITTER_SILENT)
+		j->quiet++;
 	s = &j->entries[j->next % FZN_JITTER_SLOTS];
 	/* WAITING, sec 1791: to make room the target rose for, or with the next
 	 * frame not here and nothing after it -- a sender running slow, or a

@@ -28,6 +28,12 @@
  * A frame dropped or waited for is 20 ms of sound; roc-toolkit resamples
  * instead, which a codec-blind buffer cannot -- a front end that can may.
  *
+ * A SENDER THAT NUMBERS FROM ITS FIRST FRAME ANEW, its window started again
+ * in the call (sec 2151 keeps the call for that), is behind all it said
+ * before: each frame was late, and it was not heard for as long as the call
+ * had lasted. Where nothing was taken for FZN_JITTER_SILENT pulls and what
+ * comes is further behind than the slots reach, playing starts over from it.
+ *
  * SEQUENCE NUMBERS COMPARED SERIALLY, so a call that runs past 2^32 frames
  * keeps its order, where fuzzypickles' ordered map put frame 0 before frame
  * 2^32 - 1. Fixed size, nothing allocated.
@@ -50,6 +56,7 @@ extern "C" {
 #define FZN_JITTER_TARGET_MAX 8u
 #define FZN_JITTER_WINDOW 50u      /* pulls: a second of 20 ms frames */
 #define FZN_JITTER_CALM 10u        /* windows without a late frame */
+#define FZN_JITTER_SILENT 25u      /* pulls with no frame taken: half a second */
 
 typedef struct fzn_jitter_slot {
 	uint32_t seq;
@@ -68,6 +75,10 @@ typedef struct fzn_jitter {
 	/* HELD TO ITS TARGET (sec 1791). */
 	unsigned target, grow, late_now, calm, pulls, low;
 	uint64_t late, waited, trimmed;
+	/* A SENDER BEGUN AGAIN, sec 2224: pulls since a frame was taken, the frames
+	 * come since from further back than the slots reach, and how often that was
+	 * taken for one that numbers from its first frame anew. */
+	unsigned quiet, behind, begun;
 } fzn_jitter_t;
 
 void fzn_jitter_init(fzn_jitter_t *j);

@@ -303,6 +303,8 @@ struct fzn_call_audio_engine {
 	 * speaker opens, and a test's source is not read. */
 	bool may_record = true;
 	uint64_t ticks = 0;
+	/* How often the other end's sound began anew, as far as said (sec 2224). */
+	unsigned begun_said = 0;
 	/* Told to the window's log, on the window's thread. */
 	std::function<void(const QString &)> log;
 
@@ -755,6 +757,11 @@ void fzn_call_audio_engine::tick(uint64_t now)
 	 * microphone refused, a codec holding a frame back. */
 	if (fzn_call_sound_receive(&sound, &rpc.c) < 0 && ended_at_node())
 		return;
+	if (sound.jitter.begun + sound.coded.begun != begun_said) {
+		begun_said = sound.jitter.begun + sound.coded.begun;
+		log(QObject::tr("The other end's sound numbers its frames from the first again, as one started anew in the call: "
+		                "it is played from there."));
+	}
 	other_away = fzn_call_sound_away(&sound, now) == 1;
 	/* HOW IT IS HEARD, once a second (sec 1026). */
 	if (ticks % 50u == 0u && fzn_call_sound_quality(&sound, &rpc.c, now) == 1) {
