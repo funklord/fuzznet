@@ -19,10 +19,10 @@ struct fzn_setting size=144..464 mutate=Shifting address=Unstable repr=ValueConv
   fzn_setting.about                      offset=AbsoluteStatic(0x23) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   fzn_setting.version_no                 offset=AbsoluteStatic(0x43) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   fzn_setting.key_len                    offset=AbsoluteStatic(0x4B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  fzn_setting.key                        offset=AbsoluteStatic(0x4C) size=Bounded(1, 64) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  fzn_setting.key                        offset=AbsoluteStatic(0x4C) size=Bounded(1, 64) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   fzn_setting.op                         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   fzn_setting.value_len                  offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  fzn_setting.value                      offset=Dynamic size=Bounded(0, 256) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  fzn_setting.value                      offset=Dynamic size=Bounded(0, 256) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   fzn_setting.tail                       offset=Dynamic size=Bounded(64, 65) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   fzn_setting.tail.ranked                offset=Dynamic size=Fixed(65) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
   fzn_setting.tail.ranked.rank           offset=FrameStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord address=FrameStable

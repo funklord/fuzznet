@@ -19,8 +19,8 @@ struct visited size=86..323 mutate=Shifting address=Unstable repr=ValueConverted
   visited.box                            offset=AbsoluteStatic(0x2D) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   visited.port                           offset=AbsoluteStatic(0x4D) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   visited.where_len                      offset=AbsoluteStatic(0x4F) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  visited.where                          offset=AbsoluteStatic(0x50) size=Bounded(1, 64) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  visited.where                          offset=AbsoluteStatic(0x50) size=Bounded(1, 64) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   visited.principal_len                  offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
-  visited.principal                      offset=Dynamic size=Bounded(3, 113) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  visited.principal                      offset=Dynamic size=Bounded(3, 113) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   visited.name_len                       offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
-  visited.name                           offset=Dynamic size=Bounded(0, 64) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  visited.name                           offset=Dynamic size=Bounded(0, 64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable

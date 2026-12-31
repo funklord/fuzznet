@@ -14,13 +14,13 @@
 struct fzn_message_keys_file size=73..1350565961 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fzn_message_keys_file.version          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_message_keys_file.n_marks          offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  fzn_message_keys_file.marks            offset=AbsoluteStatic(0x05) size=Bounded(0, 75497472) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_message_keys_file.marks            offset=AbsoluteStatic(0x05) size=Bounded(0, 75497472) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   fzn_message_keys_file.marks[]          offset=FrameStatic(0x00) size=Fixed(72) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
   fzn_message_keys_file.marks[].device   offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_message_keys_file.marks[].seq      offset=FrameStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_message_keys_file.marks[].id       offset=FrameStatic(0x28) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_message_keys_file.n_places         offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  fzn_message_keys_file.places           offset=Dynamic size=Bounded(0, 1275068416) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  fzn_message_keys_file.places           offset=Dynamic size=Bounded(0, 1275068416) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   fzn_message_keys_file.places[]         offset=FrameStatic(0x00) size=Fixed(76) align=Aligned(8) repr=ValueConverted atomic=NonAtomic address=FrameStable
   fzn_message_keys_file.places[].contact offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic address=FrameStable
   fzn_message_keys_file.places[].epoch   offset=FrameStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord address=FrameStable

@@ -22,7 +22,7 @@ struct fzn_msg_data size=23.. mutate=Shifting address=Unstable repr=ValueConvert
   fzn_msg_data.siblings[]                offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_msg_data.siblings[].hash           offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_msg_data.leaf_len                  offset=Dynamic size=Bounded(0, 256) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
-  fzn_msg_data.payload                   offset=Dynamic size=Unbounded align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  fzn_msg_data.payload                   offset=Dynamic size=Unbounded align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
 
 struct fzn_msg_have size=60..4156 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_msg_have.version                   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -31,7 +31,7 @@ struct fzn_msg_have size=60..4156 mutate=Shifting repr=ValueConverted atomic=Non
   fzn_msg_have.leaf_count                offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   fzn_msg_have.cookie                    offset=AbsoluteStatic(0x2A) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   fzn_msg_have.range_count               offset=AbsoluteStatic(0x3A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  fzn_msg_have.ranges                    offset=AbsoluteStatic(0x3C) size=Bounded(0, 4096) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_msg_have.ranges                    offset=AbsoluteStatic(0x3C) size=Bounded(0, 4096) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   fzn_msg_have.ranges[]                  offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
   fzn_msg_have.ranges[].first            offset=FrameStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_msg_have.ranges[].count            offset=FrameStatic(0x08) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

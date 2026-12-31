@@ -75,7 +75,7 @@ struct tkhd_v1 size=32 repr=ValueConverted
   tkhd_v1.reserved                       offset=AbsoluteStatic(0x14) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   tkhd_v1.duration                       offset=AbsoluteStatic(0x18) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
 
-struct xyz size=4..65539 mutate=Shifting repr=ValueConverted
+struct xyz size=4..65539 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   xyz.length                             offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   xyz.language                           offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  xyz.text                               offset=AbsoluteStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  xyz.text                               offset=AbsoluteStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

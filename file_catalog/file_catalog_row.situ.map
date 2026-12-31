@@ -50,13 +50,13 @@ struct entry size=134..70274 mutate=Shifting address=Unstable repr=ValueConverte
   entry.extents                          offset=AbsoluteStatic(0x76) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   entry.pieces                           offset=AbsoluteStatic(0x7A) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   entry.user_len                         offset=AbsoluteStatic(0x7E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  entry.user                             offset=AbsoluteStatic(0x7F) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  entry.user                             offset=AbsoluteStatic(0x7F) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   entry.group_len                        offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
-  entry.group                            offset=Dynamic size=Bounded(0, 255) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  entry.group                            offset=Dynamic size=Bounded(0, 255) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   entry.target_len                       offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  entry.target                           offset=Dynamic size=Bounded(0, 4095) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  entry.target                           offset=Dynamic size=Bounded(0, 4095) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   entry.path_len                         offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  entry.path                             offset=Dynamic size=Bounded(0, 65535) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  entry.path                             offset=Dynamic size=Bounded(0, 65535) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
 
 struct extent size=16 repr=ValueConverted
   extent.offset                          offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
@@ -65,11 +65,11 @@ struct extent size=16 repr=ValueConverted
 struct frame size=5..200005 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   frame.what                             offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   frame.body_len                         offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  frame.body                             offset=AbsoluteStatic(0x05) size=Bounded(0, 200000) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  frame.body                             offset=AbsoluteStatic(0x05) size=Bounded(0, 200000) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct gone size=4..65539 mutate=Shifting repr=ValueConverted
+struct gone size=4..65539 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   gone.path_len                          offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  gone.path                              offset=AbsoluteStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  gone.path                              offset=AbsoluteStatic(0x04) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct head size=36..4131 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   head.magic                             offset=AbsoluteStatic(0x00) size=Fixed(8) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -78,7 +78,7 @@ struct head size=36..4131 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   head.made_us                           offset=AbsoluteStatic(0x11) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   head.device                            offset=AbsoluteStatic(0x19) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   head.root_len                          offset=AbsoluteStatic(0x21) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  head.root                              offset=AbsoluteStatic(0x23) size=Bounded(1, 4096) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  head.root                              offset=AbsoluteStatic(0x23) size=Bounded(1, 4096) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct piece size=105 repr=ValueConverted atomic=NonAtomic
   piece.present                          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -91,10 +91,10 @@ struct unread size=9..65544 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   unread.error                           offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   unread.step                            offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
   unread.path_len                        offset=AbsoluteStatic(0x05) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  unread.path                            offset=AbsoluteStatic(0x09) size=Bounded(0, 65535) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  unread.path                            offset=AbsoluteStatic(0x09) size=Bounded(0, 65535) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct xattr size=6..65796 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   xattr.name_len                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
-  xattr.name                             offset=AbsoluteStatic(0x01) size=Bounded(1, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  xattr.name                             offset=AbsoluteStatic(0x01) size=Bounded(1, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   xattr.value_len                        offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  xattr.value                            offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  xattr.value                            offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable

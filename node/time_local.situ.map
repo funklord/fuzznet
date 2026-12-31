@@ -26,7 +26,7 @@ struct estate_row size=14 repr=ValueConverted atomic=NonAtomic
 struct message size=2..51 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 49) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 49) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.clocks                    offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.clock_row                 offset=AbsoluteStatic(0x02) size=Fixed(49) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.clock_row.key             offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic

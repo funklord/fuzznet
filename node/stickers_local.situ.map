@@ -20,7 +20,7 @@ struct art_ask size=85..1107 mutate=Shifting repr=ValueConverted atomic=NonAtomi
   art_ask.sticker.id                     offset=AbsoluteStatic(0x49) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   art_ask.role                           offset=AbsoluteStatic(0x51) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   art_ask.path_len                       offset=AbsoluteStatic(0x52) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  art_ask.path                           offset=AbsoluteStatic(0x54) size=Bounded(1, 1023) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  art_ask.path                           offset=AbsoluteStatic(0x54) size=Bounded(1, 1023) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct drawn_row size=13 repr=ValueConverted atomic=NonAtomic
   drawn_row.format                       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -43,7 +43,7 @@ struct item_row size=36..291 mutate=Shifting repr=ValueConverted atomic=NonAtomi
   item_row.main_w                        offset=AbsoluteStatic(0x1F) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   item_row.main_h                        offset=AbsoluteStatic(0x21) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   item_row.desc_len                      offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  item_row.desc                          offset=AbsoluteStatic(0x24) size=Bounded(0, 255) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  item_row.desc                          offset=AbsoluteStatic(0x24) size=Bounded(0, 255) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct keep_ask size=72 repr=ValueConverted atomic=NonAtomic
   keep_ask.root                          offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -56,21 +56,21 @@ struct kept_row size=33 atomic=NonAtomic
 
 struct match_ask size=4..1284 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   match_ask.context_len                  offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  match_ask.context                      offset=AbsoluteStatic(0x02) size=Bounded(0, 256) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  match_ask.context                      offset=AbsoluteStatic(0x02) size=Bounded(0, 256) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   match_ask.typed_len                    offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  match_ask.typed                        offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  match_ask.typed                        offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
 
 struct match_row size=45..300 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   match_row.root                         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   match_row.id                           offset=AbsoluteStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   match_row.score                        offset=AbsoluteStatic(0x28) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   match_row.description_len              offset=AbsoluteStatic(0x2C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
-  match_row.description                  offset=AbsoluteStatic(0x2D) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  match_row.description                  offset=AbsoluteStatic(0x2D) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct message size=2..1286 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 1284) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 1284) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.packs                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.pack_row                  offset=AbsoluteStatic(0x02) size=Bounded(43, 298) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.pack_row.root             offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
@@ -78,7 +78,7 @@ struct message size=2..1286 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.pack_row.held             offset=AbsoluteStatic(0x2A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.pack_row.estate           offset=AbsoluteStatic(0x2B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   message.body.pack_row.name_len         offset=AbsoluteStatic(0x2C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
-  message.body.pack_row.name             offset=AbsoluteStatic(0x2D) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.pack_row.name             offset=AbsoluteStatic(0x2D) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.items                     offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.items.root                offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.item_row                  offset=AbsoluteStatic(0x02) size=Bounded(36, 291) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
@@ -96,7 +96,7 @@ struct message size=2..1286 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.item_row.main_w           offset=AbsoluteStatic(0x21) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.item_row.main_h           offset=AbsoluteStatic(0x23) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.item_row.desc_len         offset=AbsoluteStatic(0x25) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  message.body.item_row.desc             offset=AbsoluteStatic(0x26) size=Bounded(0, 255) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.item_row.desc             offset=AbsoluteStatic(0x26) size=Bounded(0, 255) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.keep                      offset=AbsoluteStatic(0x02) size=Fixed(72) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.keep.root                 offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.keep.key                  offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
@@ -114,10 +114,10 @@ struct message size=2..1286 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.reference.sticker.length  offset=AbsoluteStatic(0x43) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.reference.sticker.id      offset=AbsoluteStatic(0x4B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.reference.words_len       offset=AbsoluteStatic(0x53) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  message.body.reference.words           offset=AbsoluteStatic(0x54) size=Bounded(0, 84) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.reference.words           offset=AbsoluteStatic(0x54) size=Bounded(0, 84) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.referenced                offset=AbsoluteStatic(0x02) size=Bounded(3, 514) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.referenced.ref_len        offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  message.body.referenced.ref            offset=AbsoluteStatic(0x04) size=Bounded(1, 512) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.referenced.ref            offset=AbsoluteStatic(0x04) size=Bounded(1, 512) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.art                       offset=AbsoluteStatic(0x02) size=Bounded(85, 1107) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.art.sticker               offset=AbsoluteStatic(0x02) size=Fixed(81) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.art.sticker.has_key       offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
@@ -127,7 +127,7 @@ struct message size=2..1286 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.art.sticker.id            offset=AbsoluteStatic(0x4B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.art.role                  offset=AbsoluteStatic(0x53) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   message.body.art.path_len              offset=AbsoluteStatic(0x54) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
-  message.body.art.path                  offset=AbsoluteStatic(0x56) size=Bounded(1, 1023) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.art.path                  offset=AbsoluteStatic(0x56) size=Bounded(1, 1023) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.drawn                     offset=AbsoluteStatic(0x02) size=Fixed(13) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.drawn.format              offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.drawn.width               offset=AbsoluteStatic(0x03) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
@@ -135,24 +135,24 @@ struct message size=2..1286 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.drawn.bytes               offset=AbsoluteStatic(0x07) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.put                       offset=AbsoluteStatic(0x02) size=Bounded(3, 1025) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.put.path_len              offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  message.body.put.path                  offset=AbsoluteStatic(0x04) size=Bounded(1, 1023) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.put.path                  offset=AbsoluteStatic(0x04) size=Bounded(1, 1023) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.recent                    offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.recent_row                offset=AbsoluteStatic(0x02) size=Bounded(41, 296) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.recent_row.root           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.recent_row.id             offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.recent_row.description_len offset=AbsoluteStatic(0x2A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  message.body.recent_row.description    offset=AbsoluteStatic(0x2B) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.recent_row.description    offset=AbsoluteStatic(0x2B) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.match                     offset=AbsoluteStatic(0x02) size=Bounded(4, 1284) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.match.context_len         offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  message.body.match.context             offset=AbsoluteStatic(0x04) size=Bounded(0, 256) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.match.context             offset=AbsoluteStatic(0x04) size=Bounded(0, 256) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.match.typed_len           offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  message.body.match.typed               offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  message.body.match.typed               offset=Dynamic size=Bounded(0, 1024) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.match_row                 offset=AbsoluteStatic(0x02) size=Bounded(45, 300) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.match_row.root            offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.match_row.id              offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.match_row.score           offset=AbsoluteStatic(0x2A) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.match_row.description_len offset=AbsoluteStatic(0x2E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  message.body.match_row.description     offset=AbsoluteStatic(0x2F) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  message.body.match_row.description     offset=AbsoluteStatic(0x2F) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.pack_id                   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.pack_id.root              offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.pack_id_row               offset=AbsoluteStatic(0x02) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
@@ -172,17 +172,17 @@ struct pack_row size=43..298 mutate=Shifting repr=ValueConverted atomic=NonAtomi
   pack_row.held                          offset=AbsoluteStatic(0x28) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   pack_row.estate                        offset=AbsoluteStatic(0x29) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
   pack_row.name_len                      offset=AbsoluteStatic(0x2A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  pack_row.name                          offset=AbsoluteStatic(0x2B) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  pack_row.name                          offset=AbsoluteStatic(0x2B) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct put_ask size=3..1025 mutate=Shifting repr=ValueConverted
+struct put_ask size=3..1025 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   put_ask.path_len                       offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  put_ask.path                           offset=AbsoluteStatic(0x02) size=Bounded(1, 1023) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  put_ask.path                           offset=AbsoluteStatic(0x02) size=Bounded(1, 1023) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct recent_row size=41..296 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   recent_row.root                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   recent_row.id                          offset=AbsoluteStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   recent_row.description_len             offset=AbsoluteStatic(0x28) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
-  recent_row.description                 offset=AbsoluteStatic(0x29) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  recent_row.description                 offset=AbsoluteStatic(0x29) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct reference_ask size=82..166 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   reference_ask.sticker                  offset=AbsoluteStatic(0x00) size=Fixed(81) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
@@ -192,11 +192,11 @@ struct reference_ask size=82..166 mutate=Shifting repr=ValueConverted atomic=Non
   reference_ask.sticker.length           offset=AbsoluteStatic(0x41) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   reference_ask.sticker.id               offset=AbsoluteStatic(0x49) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   reference_ask.words_len                offset=AbsoluteStatic(0x51) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  reference_ask.words                    offset=AbsoluteStatic(0x52) size=Bounded(0, 84) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  reference_ask.words                    offset=AbsoluteStatic(0x52) size=Bounded(0, 84) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct referenced_row size=3..514 mutate=Shifting repr=ValueConverted
+struct referenced_row size=3..514 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   referenced_row.ref_len                 offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  referenced_row.ref                     offset=AbsoluteStatic(0x02) size=Bounded(1, 512) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  referenced_row.ref                     offset=AbsoluteStatic(0x02) size=Bounded(1, 512) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct sticker_ask size=81 repr=ValueConverted atomic=NonAtomic
   sticker_ask.has_key                    offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord

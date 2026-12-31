@@ -20,7 +20,7 @@ struct answer size=46..4141 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   answer.device                          offset=AbsoluteStatic(0x1B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   answer.inode                           offset=AbsoluteStatic(0x23) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   answer.root_len                        offset=AbsoluteStatic(0x2B) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  answer.root                            offset=AbsoluteStatic(0x2D) size=Bounded(1, 4096) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  answer.root                            offset=AbsoluteStatic(0x2D) size=Bounded(1, 4096) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct ask size=9 repr=ValueConverted atomic=NonAtomic
   ask.what                               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -42,7 +42,7 @@ struct head size=53..4148 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   head.device                            offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   head.inode                             offset=AbsoluteStatic(0x2A) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   head.root_len                          offset=AbsoluteStatic(0x32) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
-  head.root                              offset=AbsoluteStatic(0x34) size=Bounded(1, 4096) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  head.root                              offset=AbsoluteStatic(0x34) size=Bounded(1, 4096) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct lost size=1
   lost.why                               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
@@ -50,9 +50,9 @@ struct lost size=1
 struct mark size=5..65540 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   mark.kind                              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   mark.path_len                          offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  mark.path                              offset=AbsoluteStatic(0x05) size=Bounded(0, 65535) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  mark.path                              offset=AbsoluteStatic(0x05) size=Bounded(0, 65535) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct record size=5..70005 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   record.what                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   record.body_len                        offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  record.body                            offset=AbsoluteStatic(0x05) size=Bounded(0, 70000) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  record.body                            offset=AbsoluteStatic(0x05) size=Bounded(0, 70000) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

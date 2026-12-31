@@ -16,4 +16,4 @@ struct last_way size=13..57 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   last_way.since_us                      offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   last_way.port                          offset=AbsoluteStatic(0x09) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   last_way.address_len                   offset=AbsoluteStatic(0x0B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  last_way.address                       offset=AbsoluteStatic(0x0C) size=Bounded(1, 45) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  last_way.address                       offset=AbsoluteStatic(0x0C) size=Bounded(1, 45) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

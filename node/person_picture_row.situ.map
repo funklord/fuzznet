@@ -16,4 +16,4 @@ struct person_picture size=43..49195 mutate=Shifting repr=ValueConverted atomic=
   person_picture.at                      offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   person_picture.hash                    offset=AbsoluteStatic(0x09) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   person_picture.bytes_len               offset=AbsoluteStatic(0x29) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  person_picture.bytes                   offset=AbsoluteStatic(0x2B) size=Bounded(0, 49152) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  person_picture.bytes                   offset=AbsoluteStatic(0x2B) size=Bounded(0, 49152) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

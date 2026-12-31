@@ -20,4 +20,4 @@ struct power_row size=77..277 mutate=Shifting repr=ValueConverted atomic=NonAtom
   power_row.key                          offset=AbsoluteStatic(0x0C) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
   power_row.by                           offset=AbsoluteStatic(0x2C) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
   power_row.text_len                     offset=AbsoluteStatic(0x4C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
-  power_row.text                         offset=AbsoluteStatic(0x4D) size=Bounded(0, 200) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  power_row.text                         offset=AbsoluteStatic(0x4D) size=Bounded(0, 200) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

@@ -22,19 +22,19 @@ struct head size=16 repr=ValueConverted
 
 struct inhibitor size=28..262184 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   inhibitor.what_len                     offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  inhibitor.what                         offset=AbsoluteStatic(0x04) size=Bounded(0, 65536) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  inhibitor.what                         offset=AbsoluteStatic(0x04) size=Bounded(0, 65536) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   inhibitor.what_end                     offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   inhibitor.<pad>                        offset=Dynamic size=Bounded(0, 3) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   inhibitor.who_len                      offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  inhibitor.who                          offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  inhibitor.who                          offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   inhibitor.who_end                      offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   inhibitor.<pad2>                       offset=Dynamic size=Bounded(0, 3) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   inhibitor.why_len                      offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  inhibitor.why                          offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  inhibitor.why                          offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   inhibitor.why_end                      offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   inhibitor.<pad3>                       offset=Dynamic size=Bounded(0, 3) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   inhibitor.mode_len                     offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
-  inhibitor.mode                         offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  inhibitor.mode                         offset=Dynamic size=Bounded(0, 65536) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   inhibitor.mode_end                     offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   inhibitor.<pad4>                       offset=Dynamic size=Bounded(0, 3) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
   inhibitor.uid                          offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable

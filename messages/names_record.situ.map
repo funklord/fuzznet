@@ -19,7 +19,7 @@ struct fzn_message_name size=19 repr=ValueConverted atomic=NonAtomic
 struct fzn_message_names size=21..192 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_message_names.version              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_message_names.count                offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  fzn_message_names.mark                 offset=AbsoluteStatic(0x02) size=Bounded(19, 190) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_message_names.mark                 offset=AbsoluteStatic(0x02) size=Bounded(19, 190) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   fzn_message_names.mark[]               offset=FrameStatic(0x00) size=Fixed(19) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
   fzn_message_names.mark[].at            offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_message_names.mark[].len           offset=FrameStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord

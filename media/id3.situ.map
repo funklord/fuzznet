@@ -29,19 +29,19 @@ struct id3_header size=10 repr=ValueConverted atomic=NonAtomic
   id3_header.<reserved4>                 offset=AbsoluteStatic(0x09) size=Fixed(1bit) align=Unaligned repr=ValueConverted atomic=NonAtomic
   id3_header.size_3                      offset=AbsoluteStatic(0x09:1) size=Fixed(7bit) align=Unaligned repr=ValueConverted atomic=NonAtomic
 
-struct id3_text size=1.. mutate=Shifting
+struct id3_text size=1.. mutate=Shifting atomic=NonAtomic
   id3_text.encoding                      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
-  id3_text.text                          offset=AbsoluteStatic(0x01) size=Unbounded align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  id3_text.text                          offset=AbsoluteStatic(0x01) size=Unbounded align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct id3v23_extended size=4..14 mutate=Shifting repr=ValueConverted
+struct id3v23_extended size=4..14 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   id3v23_extended.size                   offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  id3v23_extended.rest                   offset=AbsoluteStatic(0x04) size=Bounded(0, 10) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  id3v23_extended.rest                   offset=AbsoluteStatic(0x04) size=Bounded(0, 10) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct id3v23_frame size=10..4294967305 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   id3v23_frame.identifier                offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   id3v23_frame.size                      offset=AbsoluteStatic(0x04) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   id3v23_frame.flags                     offset=AbsoluteStatic(0x08) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
-  id3v23_frame.content                   offset=AbsoluteStatic(0x0A) size=Bounded(0, 4294967295) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  id3v23_frame.content                   offset=AbsoluteStatic(0x0A) size=Bounded(0, 4294967295) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct id3v24_extended size=6..15 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   id3v24_extended.<reserved0>            offset=AbsoluteStatic(0x00) size=Fixed(1bit) align=Unaligned repr=ValueConverted atomic=NonAtomic

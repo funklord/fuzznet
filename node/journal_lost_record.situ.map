@@ -14,7 +14,7 @@
 struct fzn_journal_lost_file size=69..2365587525 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fzn_journal_lost_file.version          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_journal_lost_file.count            offset=AbsoluteStatic(0x01) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
-  fzn_journal_lost_file.rows             offset=AbsoluteStatic(0x05) size=Bounded(0, 2365587456) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_journal_lost_file.rows             offset=AbsoluteStatic(0x05) size=Bounded(0, 2365587456) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   fzn_journal_lost_file.rows[]           offset=FrameStatic(0x00) size=Fixed(141) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
   fzn_journal_lost_file.rows[].key       offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_journal_lost_file.rows[].stream    offset=FrameStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

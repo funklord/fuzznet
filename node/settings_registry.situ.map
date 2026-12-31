@@ -13,44 +13,44 @@
 
 struct address size=2.. access=Sequential mutate=Shifting address=Unstable repr=TextConverted atomic=NonAtomic canonical=NonCanonical
   address.lead                           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
-  address.host                           offset=AbsoluteStatic(0x01) size=Bounded(1, 252) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  address.host                           offset=AbsoluteStatic(0x01) size=Bounded(1, 252) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   address.port                           offset=Scanned size=Unbounded align=Unaligned repr=TextConverted atomic=NonAtomic access=Sequential mutate=Shifting address=Unstable canonical=NonCanonical
 
-struct count size=0.. mutate=Shifting repr=TextConverted canonical=NonCanonical
-  count.value                            offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=TextConverted atomic=AtomicWord mutate=Shifting canonical=NonCanonical
+struct count size=0.. mutate=Shifting repr=TextConverted atomic=NonAtomic canonical=NonCanonical
+  count.value                            offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=TextConverted atomic=NonAtomic mutate=Shifting canonical=NonCanonical
 
-struct duplicates size=0.. mutate=Shifting
-  duplicates.word                        offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct duplicates size=0.. mutate=Shifting atomic=NonAtomic
+  duplicates.word                        offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct duplicates_by size=0.. mutate=Shifting
-  duplicates_by.word                     offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct duplicates_by size=0.. mutate=Shifting atomic=NonAtomic
+  duplicates_by.word                     offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct duration size=1.. mutate=Shifting address=Unstable repr=TextConverted atomic=NonAtomic canonical=NonCanonical
-  duration.count                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=TextConverted atomic=AtomicWord mutate=Shifting canonical=NonCanonical
+  duration.count                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=TextConverted atomic=NonAtomic mutate=Shifting canonical=NonCanonical
   duration.unit                          offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
   duration.value                         let u64 = count * ((unit == time_unit.d) * 86400 + (unit == time_unit.h) * 3600 + (unit == time_unit.m) * 60 + (unit == time_unit.s))
 
-struct flag size=0.. mutate=Shifting
-  flag.word                              offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct flag size=0.. mutate=Shifting atomic=NonAtomic
+  flag.word                              offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   flag.value                             let u8 = word == flag_word.on | word == flag_word.one
 
-struct keep size=0.. mutate=Shifting
-  keep.word                              offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct keep size=0.. mutate=Shifting atomic=NonAtomic
+  keep.word                              offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct log_level size=0.. mutate=Shifting
-  log_level.word                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct log_level size=0.. mutate=Shifting atomic=NonAtomic
+  log_level.word                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct log_scope size=0.. mutate=Shifting
-  log_scope.word                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct log_scope size=0.. mutate=Shifting atomic=NonAtomic
+  log_scope.word                         offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct pressure_rank size=0.. mutate=Shifting
-  pressure_rank.word                     offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct pressure_rank size=0.. mutate=Shifting atomic=NonAtomic
+  pressure_rank.word                     offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct text size=0.. mutate=Shifting
-  text.bytes                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct text size=0.. mutate=Shifting atomic=NonAtomic
+  text.bytes                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct trump size=0.. mutate=Shifting
-  trump.word                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct trump size=0.. mutate=Shifting atomic=NonAtomic
+  trump.word                             offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
-struct words size=0.. mutate=Shifting
-  words.bytes                            offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+struct words size=0.. mutate=Shifting atomic=NonAtomic
+  words.bytes                            offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

@@ -20,7 +20,7 @@ struct door size=168..183 mutate=Shifting address=Unstable repr=ValueConverted a
   door.cookie                            offset=AbsoluteStatic(0x52) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   door.for_s                             offset=AbsoluteStatic(0x62) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   door.audience_len                      offset=AbsoluteStatic(0x66) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
-  door.audience                          offset=AbsoluteStatic(0x67) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  door.audience                          offset=AbsoluteStatic(0x67) size=Bounded(1, 16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   door.signature                         offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
 struct enter size=74..548 mutate=Shifting address=Unstable atomic=NonAtomic
@@ -31,11 +31,11 @@ struct enter size=74..548 mutate=Shifting address=Unstable atomic=NonAtomic
   enter.cookie                           offset=AbsoluteStatic(0x32) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   enter.method                           offset=AbsoluteStatic(0x42) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   enter.principal_len                    offset=AbsoluteStatic(0x43) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  enter.principal                        offset=AbsoluteStatic(0x44) size=Bounded(3, 113) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+  enter.principal                        offset=AbsoluteStatic(0x44) size=Bounded(3, 113) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   enter.credential_len                   offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
-  enter.credential                       offset=Dynamic size=Bounded(1, 128) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  enter.credential                       offset=Dynamic size=Bounded(1, 128) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
   enter.pad_len                          offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
-  enter.pad                              offset=Dynamic size=Bounded(0, 237) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=Shifting address=Unstable
+  enter.pad                              offset=Dynamic size=Bounded(0, 237) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
 
 struct entered size=71 repr=ValueConverted atomic=NonAtomic
   entered.kind                           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
