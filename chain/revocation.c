@@ -1984,8 +1984,8 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 			store->entries[store->used].withdrawn = 1;
 			store->entries[store->used].epoch = fzn_revocation_epoch(record);
 			memcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);
-			/* A tombstone undid a vote this host never saw, so it
-			 * keeps no line of that vote's. */
+			/* A tombstone undid a vote this host has not seen: that
+			 * vote's line is not known until it comes. */
 			memset(store->entries[store->used].cut, 0, FZN_REVOCATION_ID_LEN);
 			store->entries[store->used].kept = 0;
 			store->entries[store->used].lives = 0;
@@ -2040,6 +2040,14 @@ fzn_chain_err_t fzn_revocation_admit(fzn_revocation_store_t *store,
 			 * peer is behind. Reporting an error would make an
 			 * alarm out of the network converging. */
 			if (fzn_ct_memeq(id, entry->id, FZN_REVOCATION_ID_LEN)) {
+				/* ITS LINE, where the undo came first and had none to
+				 * keep, sec 2220: the vote may count still, with others
+				 * that have not undone theirs, and what it let stand is
+				 * not to hang on which of the two was heard first. */
+				if (!fzn_ct_memeq(entry->cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN)) {
+					memcpy(entry->cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);
+					store->generation++;
+				}
 				/* AND THE DEFICIT DRAINS, which is not obvious
 				 * and is what stops a loop. A peer that has not
 				 * heard the withdrawal keeps naming this pair

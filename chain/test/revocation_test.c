@@ -4087,6 +4087,43 @@ static void test_a_revoked_keys_acts_stand_to_the_cut(void)
 	}
 }
 
+/* AN UNDO HEARD BEFORE THE VOTE IT UNDOES, sec 2220: the vote's line is there all the same once
+ * the vote has come, as at a host that heard them in the order they were made. Without it an act
+ * the vote had let stand stood at one host and not at another, while other votes held. */
+static void test_an_undo_before_its_vote_keeps_the_line(void)
+{
+	struct fixture f;
+	fzn_revocation_kept_t kept[8];
+	fzn_revocation_t in_order;
+	fzn_chain_hop_t first;
+	fzn_cap_id_t cap;
+	uint8_t hop[FZN_HOP_LEN], one[FZN_REVOCATION_ID_LEN], line[FZN_REVOCATION_ID_LEN];
+	int how;
+
+	memset(line, 0x5a, sizeof(line));
+	for (how = 0; how < 2; how++) {
+		fixture_init(&f);
+		capability_id(&cap, 0xd4);
+		mint_hop(&f, hop, &first, 0, 1, &cap, 1000, FZN_NO_EXPIRY, 1);
+		CHECK(!how || fzn_revocation_store_set_kept(&f.store, kept, 8u) == FZN_CHAIN_OK, "fixture: the records' table");
+		CHECK(vote_cut(&f, 1, &cap, &first, line, NULL, one) == FZN_CHAIN_OK
+		              && unvote(&f, 1, &cap, 2, one, &first) == FZN_CHAIN_OK && f.store.used == 1u,
+		      "fixture: a vote and its undo");
+		in_order = f.entries[0];
+		CHECK(fzn_revocation_store_init(&f.store, f.entries, 4) == FZN_CHAIN_OK
+		              && (!how || fzn_revocation_store_set_kept(&f.store, kept, 8u) == FZN_CHAIN_OK)
+		              && unvote(&f, 1, &cap, 2, one, &first) == FZN_CHAIN_OK
+		              && vote_cut(&f, 1, &cap, &first, line, NULL, one) == FZN_CHAIN_OK && f.store.used == 1u,
+		      "fixture: the undo, and then the vote");
+		CHECK(f.entries[0].withdrawn && in_order.withdrawn && f.entries[0].epoch == in_order.epoch
+		              && !memcmp(f.entries[0].id, in_order.id, sizeof(in_order.id))
+		              && !memcmp(f.entries[0].held, in_order.held, sizeof(in_order.held))
+		              && !memcmp(f.entries[0].cut, in_order.cut, sizeof(in_order.cut))
+		              && !memcmp(in_order.cut, line, sizeof(line)),
+		      "an undo heard first leaves another entry than one heard last (%d)", how);
+	}
+}
+
 /* EVERY RECORD AN ENTRY COMES TO REST ON moves the generation, sec 2220, and one heard twice
  * does not: a cache of verdicts asks nothing else. With every record kept and without. */
 static void test_a_reissue_is_news_to_a_cache(void)
@@ -5022,6 +5059,7 @@ int main(void)
 	test_the_cut_is_a_signed_field();
 	test_a_revoked_keys_acts_stand_to_the_cut();
 	test_a_reissue_is_news_to_a_cache();
+	test_an_undo_before_its_vote_keeps_the_line();
 	test_a_roots_undo_overrides_a_member_at_k_1();
 	test_a_quorum_is_one_or_more();
 	test_admins_past_thirty_two();

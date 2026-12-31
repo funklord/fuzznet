@@ -113132,6 +113132,12 @@ again only when that count has moved. It moved for a new line and not for the sa
 be in a later epoch, and has another hash, by which a removed root's line tells whether it counts. A daemon keeps every
 record and counted each; a store without that table did not. It does now, and still not for a record heard twice.
 
+**An undo heard before the vote it undoes lost that vote's line.** At k above 1 a vote taken back counts on beside the
+others until as many have taken theirs back, and its line holds with it. A host that heard the undo first had no line for
+it, took that for *nothing it did counts*, and never filled it in when the vote came: what the device did before the line
+stood at one host and not at another. The line comes with the vote now, in a store that keeps every record and in one that
+does not. Until the vote is there, nothing of the device's stands by it, as before: that errs to out.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
 `an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
 from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
@@ -113141,5 +113147,6 @@ from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-roo
 `test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `trusted_test`
 `test_a_device_let_in_twice`, `revocation_test`: `a-grant-that-does-not-count-is-taken`, `an-admin-shows-no-second-chain`,
 `revocation-admin-second-chain-is-dropped`.
-`test_a_reissue_is_news_to_a_cache`: `a-vote-made-again-is-no-news`.
+`test_a_reissue_is_news_to_a_cache`: `a-vote-made-again-is-no-news`. `test_an_undo_before_its_vote_keeps_the_line`: `an-undo-first-leaves-no-line`,
+`a-kept-undo-has-no-line`.
 `votes_fuzz` keeps every record too.

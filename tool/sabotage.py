@@ -48346,6 +48346,20 @@ SABOTAGES = [
 		"\t\t}\n\n\t\t/* SETTLED HERE TOO",
 		"a cache of verdicts goes on answering by the vote before, where one made again is in a later epoch; revocation_test -- sec 2220",
 	),
+	(
+		"an-undo-first-leaves-no-line",
+		"chain/revocation.c",
+		"\t\t\t\tif (!fzn_ct_memeq(entry->cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN)) {\n",
+		"\t\t\t\tif (0) {\n",
+		"what a device did before the line stands at one host and not at another, by which heard the undo of a vote before the vote; revocation_test -- sec 2220",
+	),
+	(
+		"a-kept-undo-has-no-line",
+		"chain/revocation.c",
+		"\t\tif (is_id(said[i]->held, best->names))\n\t\t\tmemcpy(out->cut",
+		"\t\tif (0)\n\t\t\tmemcpy(out->cut",
+		"a vote taken back while others hold lets nothing stand that its line did; revocation_test -- sec 2220",
+	),
 ]
 
 
