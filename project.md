@@ -113453,6 +113453,14 @@ reached them all, as a login just made already was. With `k=1` nothing differs: 
 are written past the newest held (sec 948), and these two were not. They are now; two hosts that have not heard each
 other still go by the later, and in one ms by the greater host.
 
+**Whoever was granted `record` could change every list.** `add record list/object-value/lamp ...` wrote what
+`add listed` refuses for objects (sec 948): a value the lamp may not have, and without a grant on `object`. The same for
+a list of who is let in, for alarms and for tasks. `add record` refuses a list's key and names the verb to use.
+
 **Tests:** `admin_test`, `auth_test`, `records_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`,
 `lost-again-line-drawn-anew`, `lost-again-counts-nothing`, `auth-nobody-let-in-by-a-grant`, `auth-k-of-any-answer`,
-`auth-apart-own-copy`, `listed-behind-the-clock`.
+`auth-apart-own-copy`, `listed-behind-the-clock`, `record-writes-a-list`.
+
+**Left:** a time said twice (`since=`) is read by the times the acts carry, so acts a thief dates back are kept by a
+second press as by a first (sec 1831). Read and not tried: a contact's device that is not their first, revoked by them, is still let in
+where it was itself granted a login here; and a record dated at the end of time by a member decides its list for good.

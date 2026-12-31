@@ -48873,6 +48873,13 @@ SABOTAGES = [
 		"\t\t                        0u);\n",
 		"records_test: a member taken off a list by a clock set back is answered ok and stays on it -- sec 2223",
 	),
+	(
+		"record-writes-a-list",
+		"node/records.c",
+		"\tif (key_len > FZN_NODE_LIST_PREFIX_LEN && !memcmp(key, ",
+		"\tif (0 && key_len > FZN_NODE_LIST_PREFIX_LEN && !memcmp(key, ",
+		"records_test: whoever may add records changes any list, and an object's value unchecked -- sec 2223",
+	),
 ]
 
 

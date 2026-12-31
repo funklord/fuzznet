@@ -636,6 +636,11 @@ static size_t add_record(const fzn_node_records_t *nr, const uint8_t *at, size_t
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	if (!nr->id)
 		return say(reply, cap, FZN_REPLY_UNSUPPORTED, "this node writes no records");
+	/* A LIST'S RECORD IS NOT WRITTEN THIS WAY, sec 2223: whoever is granted `record`
+	 * is not granted the lists, nor what is kept in them -- an object's value, an
+	 * alarm, a task -- each of which its own verb checks. */
+	if (key_len > FZN_NODE_LIST_PREFIX_LEN && !memcmp(key, FZN_NODE_LIST_PREFIX, FZN_NODE_LIST_PREFIX_LEN))
+		return say(reply, cap, FZN_REPLY_DENIED, "a list is changed by `add listed`, or by the verbs it is kept for");
 	/* HELD TO ITS WINDOW, sec 1049: a reading fed faster than its window -- a
 	 * sensor on a misconfigured timer -- is kept no oftener, its newest standing. */
 	if (nr->rate && nr->now_ms

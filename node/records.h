@@ -28,7 +28,8 @@
  * THE VERBS, this node's own user only:
  *
  *     add record KEY VALUE          this host observes: VALUE the rest of the
- *                                   line, %XX undone
+ *                                   line, %XX undone; never a list's record,
+ *                                   `list/...` (sec 2223)
  *     list record [HOST] [under PREFIX] [FROM]
  *                                   ok FROM SHOWN MORE, then each record held
  *                                   as HOST,KEY,AT,VALUE -- one host's, or

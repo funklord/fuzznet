@@ -770,6 +770,14 @@ static void lists_with(fzn_node_records_cache_t *cache)
 	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "remove listed allow aa-bb why")
 	              && replied("malformed"),
 	      "a removal with a value was taken");
+	/* A LIST'S RECORD IS THE LIST VERBS', sec 2223: `add record` would pass
+	 * the grant that names lists, and the object verbs' own. */
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add record list/object-value/lamp on") && replied("denied")
+	              && said(&nr, FZN_ORIGIN_SAME_USER, "add record list/allow/cc on") && replied("denied")
+	              && said(&nr, FZN_ORIGIN_SAME_USER, "get listed allow cc") && replied("ok out"),
+	      "a list was changed by `add record`");
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add record lists/allow 1") && replied("ok"),
+	      "a record of no list was refused as one");
 }
 
 /* A KEEP NAMING A LIST, sec 855: the records whose key holds a member in
