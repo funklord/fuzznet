@@ -6041,6 +6041,22 @@ SABOTAGES = [
 		"a clock a year ahead put right is a year of not asking again; buckets_test -- sec 2224",
 	),
 	(
+		"reconcile-ids-page-cut",
+		"node/reconcile.c",
+		"\t\tf->count = fzn_reconcile_wire_fzn_reconcile_bucket_ids_count_get(v);\n",
+		"\t\tf->count = fzn_reconcile_wire_fzn_reconcile_bucket_ids_count_get(v);\n"
+		"\t\tif (f->count > 64u)\n\t\t\tf->count = 64u;\n",
+		"a month's ids are sent thirty times to be read once; buckets_test -- sec 2224",
+	),
+	(
+		"reconcile-buckets-page-cut",
+		"node/reconcile.c",
+		"\t\tf->count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);\n",
+		"\t\tf->count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);\n"
+		"\t\tif (f->count > 32u)\n\t\t\tf->count = 32u;\n",
+		"the list of months is sent over and over, each round; buckets_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",

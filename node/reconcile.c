@@ -1145,9 +1145,6 @@ enum { STEP_DONE = 0, STEP_ASK = 1 };
 		return STEP_DONE;                                                             \
 	} while (0)
 
-/* Buckets and ids taken from a reply before the next request reuses it. */
-#define BUCKETS_PER 32u
-#define IDS_PER 64u
 /* A PEER'S IDS OF ONE BUCKET sifted once they are this many, 128 KiB: past any
  * bucket but a busy conversation's month. */
 #define PEER_IDS_SIFT 4096u
@@ -1209,7 +1206,6 @@ struct take_frame {
 	uint8_t subject[FZN_PUBKEY_LEN];
 	uint32_t month;
 	fzn_reconcile_bucket_tally_t *tally;
-	uint8_t ids[IDS_PER][FZN_BUCKETS_ID_LEN];
 	uint64_t from, total, through;
 	size_t count, i, skipped;
 	uint8_t last[FZN_BUCKETS_ID_LEN], through_sum[FZN_BUCKETS_ID_LEN];
@@ -1224,12 +1220,6 @@ struct buckets_frame {
 	fzn_buckets_kind_t kind;
 	const fzn_reconcile_filer_t *filer;
 	fzn_reconcile_bucket_tally_t *tally;
-	struct {
-		uint8_t subject[FZN_PUBKEY_LEN];
-		uint32_t month;
-		uint64_t count;
-		uint8_t digest[FZN_BUCKETS_ID_LEN];
-	} page[BUCKETS_PER];
 	uint64_t from, total;
 	size_t count, i, lacked_before, nothing_before;
 	fzn_bucket_t mine;
@@ -1315,6 +1305,13 @@ struct fzn_reconcile_talk {
 	size_t own_room, peer_room;
 	uint8_t (*peer_ids)[FZN_BUCKETS_ID_LEN];
 	size_t peer_ids_room;
+	/* A PAGE OF THE PEER'S BUCKETS, AND OF ONE'S IDS, gone through while other
+	 * answers come: the whole of what it sent, 67 KiB from a node, since what is
+	 * left of a page is sent again with the next (sec 2224). */
+	fzn_bucket_t *listed_buckets;
+	size_t listed_buckets_room;
+	uint8_t (*listed_ids)[FZN_BUCKETS_ID_LEN];
+	size_t listed_ids_room;
 	struct round_frame round;
 	struct fetch_frame fetch;
 	struct buckets_frame buckets;
@@ -1612,6 +1609,8 @@ void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t)
 	free(t->opening);
 	free(t->peer_buckets);
 	free(t->peer_ids);
+	free(t->listed_buckets);
+	free(t->listed_ids);
 	free(t);
 }
 
@@ -1620,6 +1619,8 @@ size_t fzn_reconcile_talk_room(const fzn_reconcile_talk_t *t)
 	return t ? t->lacked_room * sizeof(*t->lacked) + t->took_room * sizeof(*t->took)
 	                   + t->held_ids_room * sizeof(*t->ids_buf) + t->own_room * sizeof(*t->own_buckets)
 	                   + t->peer_room * sizeof(*t->peer_buckets) + t->peer_ids_room * sizeof(*t->peer_ids)
+	                   + t->listed_buckets_room * sizeof(*t->listed_buckets)
+	                   + t->listed_ids_room * sizeof(*t->listed_ids)
 	         : 0u;
 }
 
@@ -2606,6 +2607,26 @@ static void take_through(const struct take_frame *f)
 	}
 }
 
+/* `list` (room `*room`) grown to hold `want` of `size` bytes each: the
+ * list, moved or not, or NULL when it cannot grow, `list` then kept. */
+static void *grown(void *list, size_t *room, size_t want, size_t size)
+{
+	size_t n = *room ? *room : 64u;
+	void *more;
+
+	if (want <= *room)
+		return list;
+	while (n < want) {
+		if (n > SIZE_MAX / 2u)
+			return NULL;
+		n *= 2u;
+	}
+	if (n > SIZE_MAX / size || !(more = realloc(list, n * size)))
+		return NULL;
+	*room = n;
+	return more;
+}
+
 /* ONE OF THE PEER'S BUCKETS that differs from this node's: its ids paged,
  * and each this node lacks fetched, checked against its id, and filed. */
 /* THE PLACE OF THE ID GONE THROUGH in `take_go`, counted from 1. */
@@ -2618,6 +2639,9 @@ static int take_go(fzn_reconcile_talk_t *t)
 	situ_msg_t m;
 	situ_view_t v;
 	const uint8_t *listed;
+	/* THE ID gone through: set where each is begun, and as a step resumes, from
+	 * the frame's place. */
+	const uint8_t *listed_id = t->listed_ids && f->i < f->count ? t->listed_ids[f->i] : NULL;
 	struct fzn_reconcile_through *far;
 	uint8_t id[FZN_BUCKETS_ID_LEN];
 	fzn_node_apply_outcome_t outcome;
@@ -2663,24 +2687,30 @@ static int take_go(fzn_reconcile_talk_t *t)
 		 * since is asked again next round. */
 		if (f->count == 0u)
 			break;
-		if (f->count > IDS_PER)
-			f->count = IDS_PER;
-		memcpy(f->ids, listed, f->count * FZN_BUCKETS_ID_LEN);
+		{
+			uint8_t(*page)[FZN_BUCKETS_ID_LEN] = grown(t->listed_ids, &t->listed_ids_room, f->count, sizeof(*t->listed_ids));
+
+			if (!page)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			t->listed_ids = page;
+			memcpy(page, listed, f->count * FZN_BUCKETS_ID_LEN);
+		}
 		f->from += f->count;
 		for (f->i = 0; f->i < f->count; f->i++) {
-			walked_add(&f->walked, TAKE_AT, f->ids[f->i], f->b, f->kind, f->subject, f->month);
-			if (fzn_buckets_has(f->b, f->kind, f->ids[f->i]) || settled(filer->settled, SETTLED_ITEM, f->ids[f->i], NULL)) {
+			listed_id = t->listed_ids[f->i];
+			walked_add(&f->walked, TAKE_AT, listed_id, f->b, f->kind, f->subject, f->month);
+			if (fzn_buckets_has(f->b, f->kind, listed_id) || settled(filer->settled, SETTLED_ITEM, listed_id, NULL)) {
 				/* NOTHING BEFORE IT LACKING: the next round starts here. */
 				if (f->clean && TAKE_AT > f->through) {
 					f->through = TAKE_AT;
-					memcpy(f->last, f->ids[f->i], sizeof(f->last));
+					memcpy(f->last, listed_id, sizeof(f->last));
 					memcpy(f->through_sum, f->walked.sum, sizeof(f->through_sum));
 				}
 				continue;
 			}
 			/* ANOTHER PEER'S TALK FETCHES IT this pass, sec 2116: lacking here
 			 * still, so the next round does not start past it. */
-			if (!claim(t, CLAIM_KIND(f->kind), f->ids[f->i])) {
+			if (!claim(t, CLAIM_KIND(f->kind), listed_id)) {
 				f->skipped++;
 				f->clean = 0;
 				continue;
@@ -2688,7 +2718,7 @@ static int take_go(fzn_reconcile_talk_t *t)
 			tally->lacked++;
 			memset(&t->item, 0, sizeof(t->item));
 			t->item.kind = f->kind;
-			memcpy(t->item.id, f->ids[f->i], FZN_BUCKETS_ID_LEN);
+			memcpy(t->item.id, listed_id, FZN_BUCKETS_ID_LEN);
 			t->item.filer = filer;
 			t->item.subject = f->subject;
 			t->item.month = f->month;
@@ -2711,10 +2741,10 @@ static int take_go(fzn_reconcile_talk_t *t)
 				/* LISTED AND NO LONGER THERE, let go by the peer's rules. */
 				if (len == 0u) {
 					tally->nothing++;
-					settle(filer->settled, SETTLED_ITEM, f->ids[f->i], NULL);
+					settle(filer->settled, SETTLED_ITEM, listed_id, NULL);
 					if (f->clean && TAKE_AT > f->through) {
 						f->through = TAKE_AT;
-						memcpy(f->last, f->ids[f->i], sizeof(f->last));
+						memcpy(f->last, listed_id, sizeof(f->last));
 						memcpy(f->through_sum, f->walked.sum, sizeof(f->through_sum));
 					}
 					continue;
@@ -2723,8 +2753,8 @@ static int take_go(fzn_reconcile_talk_t *t)
 				 * large one the kind checked in FINISH. */
 				if (!fzn_buckets_id(f->b->hash, t->fetched_item, len, id))
 					STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
-				if (memcmp(id, f->ids[f->i], sizeof(id)) != 0) {
-					withhold(t, CLAIM_KIND(f->kind), f->ids[f->i]);
+				if (memcmp(id, listed_id, sizeof(id)) != 0) {
+					withhold(t, CLAIM_KIND(f->kind), listed_id);
 					f->clean = 0;
 					tally->refused++;
 					continue;
@@ -2736,10 +2766,10 @@ static int take_go(fzn_reconcile_talk_t *t)
 				/* NOT TAKEN AS THIS PEER LISTS IT, under a bucket that is not
 				 * its own perhaps: another's list of it is still tried. */
 				if (outcome != FZN_NODE_APPLY_NOT_SAVED)
-					withhold(t, CLAIM_KIND(f->kind), f->ids[f->i]);
+					withhold(t, CLAIM_KIND(f->kind), listed_id);
 			} else if (f->clean && TAKE_AT > f->through) {
 				f->through = TAKE_AT;
-				memcpy(f->last, f->ids[f->i], sizeof(f->last));
+				memcpy(f->last, listed_id, sizeof(f->last));
 				memcpy(f->through_sum, f->walked.sum, sizeof(f->through_sum));
 			}
 			if (outcome == FZN_NODE_APPLY_NOT_SAVED)
@@ -2776,6 +2806,9 @@ static int buckets_go(fzn_reconcile_talk_t *t)
 	fzn_reconcile_bucket_tally_t *tally = f->tally;
 	situ_msg_t m;
 	situ_view_t v;
+	fzn_bucket_t *page;
+	/* THE BUCKET gone through, set as `take_go` sets its id. */
+	const fzn_bucket_t *listed = t->listed_buckets && f->i < f->count ? &t->listed_buckets[f->i] : NULL;
 	size_t i;
 
 	STEP_BEGIN(f);
@@ -2794,69 +2827,65 @@ static int buckets_go(fzn_reconcile_talk_t *t)
 		f->count = fzn_reconcile_wire_fzn_reconcile_buckets_count_get(v);
 		if (f->count == 0u)
 			break;
-		if (f->count > BUCKETS_PER)
-			f->count = BUCKETS_PER;
-		for (i = 0; i < f->count; i++) {
-			fzn_bucket_t one;
-
-			if (!bucket_at(v, i, &one))
+		page = grown(t->listed_buckets, &t->listed_buckets_room, f->count, sizeof(*t->listed_buckets));
+		if (!page)
+			STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+		t->listed_buckets = page;
+		for (i = 0; i < f->count; i++)
+			if (!bucket_at(v, i, &page[i]))
 				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_SHAPE);
-			memcpy(f->page[i].subject, one.subject, FZN_PUBKEY_LEN);
-			f->page[i].month = one.month;
-			f->page[i].count = one.count;
-			memcpy(f->page[i].digest, one.digest, FZN_BUCKETS_ID_LEN);
-		}
 		f->from += f->count;
 		for (f->i = 0; f->i < f->count; f->i++) {
-			if (f->page[f->i].count == 0u)
+			listed = &t->listed_buckets[f->i];
+			if (listed->count == 0u)
 				continue;
-			if (fzn_buckets_gone(f->b, f->kind, f->page[f->i].subject, f->page[f->i].month)) {
+			if (fzn_buckets_gone(f->b, f->kind, listed->subject, listed->month)) {
 				tally->passed++;
 				continue;
 			}
-			if (fzn_buckets_bucket(f->b, f->kind, f->page[f->i].subject, f->page[f->i].month, &f->mine)
+			if (fzn_buckets_bucket(f->b, f->kind, listed->subject, listed->month, &f->mine)
 			    != FZN_BUCKETS_OK)
 				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
-			if (f->mine.count == f->page[f->i].count
-			    && memcmp(f->mine.digest, f->page[f->i].digest, FZN_BUCKETS_ID_LEN) == 0)
+			if (f->mine.count == listed->count
+			    && memcmp(f->mine.digest, listed->digest, FZN_BUCKETS_ID_LEN) == 0)
 				continue;
 			/* THE RULES ARE ASKED ONLY OF A BUCKET THAT DIFFERS: asking costs
 			 * the kind a walk of what it holds, and one that agrees needs
 			 * nothing fetched either way. sec 566. */
-			if (filer->wanted && !filer->wanted(filer->ctx, f->page[f->i].subject, f->page[f->i].month)) {
+			if (filer->wanted && !filer->wanted(filer->ctx, listed->subject, listed->month)) {
 				if (filer->passed_over)
-					filer->passed_over(filer->ctx, f->page[f->i].subject, f->page[f->i].month,
-					                   f->page[f->i].count);
+					filer->passed_over(filer->ctx, listed->subject, listed->month,
+					                   listed->count);
 				tally->passed++;
 				continue;
 			}
 			/* GONE THROUGH ALREADY, both as they are now. */
-			if (settled(filer->settled, SETTLED_TAKEN, f->page[f->i].digest, f->mine.digest))
+			if (settled(filer->settled, SETTLED_TAKEN, listed->digest, f->mine.digest))
 				continue;
 			tally->buckets++;
 			f->lacked_before = tally->lacked;
 			f->nothing_before = tally->nothing;
 			if (filer->taking)
-				filer->taking(filer->ctx, f->page[f->i].subject, f->page[f->i].month, 1);
+				filer->taking(filer->ctx, listed->subject, listed->month, 1);
 			memset(&t->take, 0, sizeof(t->take));
 			t->take.b = f->b;
 			t->take.kind = f->kind;
 			t->take.filer = filer;
-			memcpy(t->take.subject, f->page[f->i].subject, FZN_PUBKEY_LEN);
-			t->take.month = f->page[f->i].month;
+			memcpy(t->take.subject, listed->subject, FZN_PUBKEY_LEN);
+			t->take.month = listed->month;
 			t->take.tally = tally;
-			t->take.walked.count = f->page[f->i].count;
-			memcpy(t->take.walked.digest, f->page[f->i].digest, FZN_BUCKETS_ID_LEN);
+			t->take.walked.count = listed->count;
+			memcpy(t->take.walked.digest, listed->digest, FZN_BUCKETS_ID_LEN);
 			STEP_AWAIT(f, take_go);
 			if (filer->taking)
-				filer->taking(filer->ctx, f->page[f->i].subject, f->page[f->i].month, 0);
+				filer->taking(filer->ctx, listed->subject, listed->month, 0);
 			if (t->take.err != FZN_RECONCILE_OK)
 				STEP_DONE_WITH(f, t->take.err);
 			/* NOTHING TO TAKE, every id accounted for -- none left to another
 			 * peer's talk (sec 2116). */
 			if (tally->lacked - f->lacked_before == tally->nothing - f->nothing_before && !t->take.skipped
 			    && t->take.walked.all)
-				settle(filer->settled, SETTLED_TAKEN, f->page[f->i].digest, f->mine.digest);
+				settle(filer->settled, SETTLED_TAKEN, listed->digest, f->mine.digest);
 		}
 	} while (f->from < f->total);
 	STEP_END(f);
@@ -2903,26 +2932,6 @@ fzn_reconcile_err_t fzn_reconcile_buckets(const fzn_buckets_t *b, fzn_buckets_ki
 }
 
 /* ---- push, the pusher's half, sec 569 ------------------------------------- */
-
-/* `list` (room `*room`) grown to hold `want` of `size` bytes each: the
- * list, moved or not, or NULL when it cannot grow, `list` then kept. */
-static void *grown(void *list, size_t *room, size_t want, size_t size)
-{
-	size_t n = *room ? *room : 64u;
-	void *more;
-
-	if (want <= *room)
-		return list;
-	while (n < want) {
-		if (n > SIZE_MAX / 2u)
-			return NULL;
-		n *= 2u;
-	}
-	if (n > SIZE_MAX / size || !(more = realloc(list, n * size)))
-		return NULL;
-	*room = n;
-	return more;
-}
 
 static int by_id(const void *a, const void *b)
 {

@@ -113500,3 +113500,10 @@ and it goes too once it reads. The log says how many as that number changes. **T
 gone through with nothing to do, is noted for six hours by the wall clock. A machine that started a year ahead and had its
 clock set back held to it for the year, or until it was started again: a line the peer has found since was never asked for.
 A note that ends further on than one can is over. **Tests:** `buckets_test`. Sabotage: `reconcile-settled-past-the-clock`.
+
+**A month's list was sent thirty times to be read once.** A host answers a question for a bucket's ids, or for the buckets it
+has, with 67 KiB of them; the asker kept 64 ids of the 2100, or 32 buckets, and asked again from there. A month of 100 000
+lines cost 107 MB to list where it takes 3.2, with each peer, whenever it is gone through from its start: at a first meeting,
+and each six hours where the two let different lines go. The buckets are listed each round. A page is used whole now, kept
+until it is gone through; what is asked and answered is as it was. **Tests:** `buckets_test`, in bytes listed. Sabotage:
+`reconcile-ids-page-cut`, `reconcile-buckets-page-cut`.

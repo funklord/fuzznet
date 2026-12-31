@@ -2183,6 +2183,79 @@ static void test_a_push_past_16384_ids(void)
 	big_clear(&big_b);
 }
 
+/* A answering in room as large as a node's, its ids' and buckets' bytes counted. */
+static size_t wide_bytes;
+
+static int ask_wide(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap,
+                    size_t *reply_len)
+{
+	fzn_reconcile_server_t srv;
+
+	(void)ctx;
+	memset(&srv, 0, sizeof(srv));
+	srv.store = &store_a;
+	srv.hash = &HASH;
+	*reply_len = fzn_reconcile_serve(&srv, request, request_len, reply, reply_cap);
+	if (*reply_len && (reply[1] == FZN_RECONCILE_BUCKET_IDS || reply[1] == FZN_RECONCILE_BUCKETS))
+		wide_bytes += *reply_len;
+	return *reply_len != 0u;
+}
+
+/* WHAT A PAGE BRINGS IS USED, sec 2224: a node answers in 67 KiB, and what was not
+ * taken of a page was asked for again. A list is sent about once, not thirty
+ * times, for a month of many items and for many months of one. */
+#define WIDE_ITEMS 3000u
+#define WIDE_MONTHS 300u
+static void test_a_page_is_used_whole(void)
+{
+	static uint8_t reply[67u * 1024u];
+	const fzn_persist_ops_t kept_a = store_a, kept_b = store_b;
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_bucket_tally_t t;
+	uint8_t s1[FZN_PUBKEY_LEN], s2[FZN_PUBKEY_LEN];
+	fzn_reconcile_err_t err;
+	unsigned i;
+	int all = 1;
+
+	big_a.rows = calloc(BIG_SLOTS, sizeof(struct big_row));
+	big_b.rows = calloc(BIG_SLOTS, sizeof(struct big_row));
+	if (!big_a.rows || !big_b.rows) {
+		CHECK(0, "fixture: the big stores");
+		big_clear(&big_a);
+		big_clear(&big_b);
+		return;
+	}
+	store_a.load = big_load;
+	store_a.save = big_save;
+	store_a.list = NULL;
+	store_a.remove = big_remove;
+	store_a.ctx = &big_a;
+	store_a.each = big_each;
+	store_b = store_a;
+	store_b.ctx = &big_b;
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	subject_of(s1, 60);
+	subject_of(s2, 61);
+	for (i = 0; i < WIDE_ITEMS; i++)
+		all &= add_n(&A, s1, 780u, i, 25u) && (i % 50u == 0u || add_n(&B, s1, 780u, i, 25u));
+	CHECK(all, "fixture: a month of three thousand, sixty of them lacking");
+	wide_bytes = 0;
+	err = fzn_reconcile_buckets(&B, FZN_BUCKETS_MESSAGES, &filer, ask_wide, NULL, reply, sizeof(reply), &t);
+	CHECK(err == FZN_RECONCILE_OK && t.applied == WIDE_ITEMS / 50u && same_buckets(),
+	      "a month of many was not brought up");
+	CHECK(wide_bytes < 2u * WIDE_ITEMS * FZN_BUCKETS_ID_LEN, "a month's ids were sent over and over");
+	for (i = 0; i < WIDE_MONTHS; i++)
+		all &= add_n(&A, s2, 1u + i, WIDE_ITEMS + i, 25u);
+	wide_bytes = 0;
+	err = fzn_reconcile_buckets(&B, FZN_BUCKETS_MESSAGES, &filer, ask_wide, NULL, reply, sizeof(reply), &t);
+	CHECK(all && err == FZN_RECONCILE_OK && t.applied == WIDE_MONTHS, "many months were not brought up");
+	CHECK(wide_bytes < 2u * WIDE_MONTHS * 150u, "the list of months was sent over and over");
+	store_a = kept_a;
+	store_b = kept_b;
+	big_clear(&big_a);
+	big_clear(&big_b);
+}
+
 /* ---- two talks at once, sec 2116 ------------------------------------------ */
 
 /* WHAT TWO TALKS ASKED, by type, and the turns in which both had a request
@@ -2928,6 +3001,7 @@ int main(void)
 	test_items_are_swept_out();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();
+	test_a_page_is_used_whole();
 	test_two_talks_at_once();
 	test_a_failed_talk_s_claims();
 	test_a_round_opened_in_one_message();
