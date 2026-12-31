@@ -358,14 +358,48 @@ fzn_node_settings_err_t fzn_node_settings_unpark(const fzn_node_settings_t *ns,
 	return err;
 }
 
-fzn_node_settings_err_t fzn_node_settings_learn(const fzn_node_settings_t *ns,
-                                                const uint8_t *bytes, size_t len,
-                                                fzn_setting_rank_t rank)
+/* THE SAME SETTER'S OTHER WORDS FOR A CELL, sec 2257. What one key says of a cell is one thing,
+ * whatever rank it held as it said it: a host that was its own root before it joined, or was in
+ * charge for a while, has a setting at each, and the older at the higher rank won over what it
+ * had said since. `*newer` where one standing at another rank is, or is this very setting at a
+ * higher one; and with `drop`, those `s` replaces are let go. `from` is a rank not looked at,
+ * -1 for none. 0 where the store would not. */
+static int other_ranks(const fzn_node_settings_t *ns, const uint8_t cell[FZN_SUBJECT_LEN], fzn_setting_rank_t rank, int from,
+                       const fzn_setting_t *s, const uint8_t *bytes, size_t len, int drop, int *newer)
+{
+	static uint8_t buf[ROW_MAX];
+	uint8_t row[FZN_PUBKEY_LEN];
+	fzn_setting_t t;
+	size_t t_len = 0, at = 0;
+	int r, same;
+
+	*newer = 0;
+	for (r = 0; r < (int)FZN_SETTING_RANKS; r++) {
+		if (r == (int)rank || r == from || !standing(ns, cell, (fzn_setting_rank_t)r, buf, &t, &t_len, &at)
+		    || !fzn_ct_memeq(t.setter, s->setter, FZN_PUBKEY_LEN))
+			continue;
+		same = t_len == len && memcmp(buf + at, bytes, len) == 0;
+		if (same ? r > (int)rank : fzn_setting_supersedes(&t, s)) {
+			*newer = 1;
+			return 1;
+		}
+		if (drop && ns->store->remove
+		    && (!row_of(ns, cell, (fzn_setting_rank_t)r, row)
+		        || !ns->store->remove(ns->store->ctx, FZN_PERSIST_SETTING, row)))
+			return 0;
+	}
+	return 1;
+}
+
+/* `from` the rank it is filed at now and is on its way out of, -1 for a new one. */
+static fzn_node_settings_err_t learn_from(const fzn_node_settings_t *ns, const uint8_t *bytes, size_t len,
+                                          fzn_setting_rank_t rank, int from)
 {
 	static uint8_t held_buf[ROW_MAX];
 	uint8_t cell[FZN_SUBJECT_LEN], row[FZN_PUBKEY_LEN];
 	fzn_setting_t s, held;
 	size_t held_len = 0, held_at = 0;
+	int newer = 0;
 
 	if (!ready(ns) || !bytes || (unsigned)rank >= FZN_SETTING_RANKS)
 		return FZN_NODE_SETTINGS_MALFORMED;
@@ -380,13 +414,132 @@ fzn_node_settings_err_t fzn_node_settings_learn(const fzn_node_settings_t *ns,
 		if (!fzn_setting_supersedes(&s, &held))
 			return FZN_NODE_SETTINGS_STALE;
 	}
+	if (!other_ranks(ns, cell, rank, from, &s, bytes, len, 0, &newer) || newer)
+		return newer ? FZN_NODE_SETTINGS_STALE : FZN_NODE_SETTINGS_BACKEND;
 	if (!row_of(ns, cell, rank, row))
 		return FZN_NODE_SETTINGS_BACKEND;
-	if (!row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len))
+	/* THE NEW ONE FIRST: a stop between the two leaves both, which the next
+	 * `fzn_node_settings_refile` settles. */
+	if (!row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len)
+	    || !other_ranks(ns, cell, rank, from, &s, bytes, len, 1, &newer))
 		return FZN_NODE_SETTINGS_BACKEND;
 	if (ns->kept)
 		ns->kept(ns->kept_ctx, &s);
 	return FZN_NODE_SETTINGS_OK;
+}
+
+fzn_node_settings_err_t fzn_node_settings_learn(const fzn_node_settings_t *ns,
+                                                const uint8_t *bytes, size_t len,
+                                                fzn_setting_rank_t rank)
+{
+	return learn_from(ns, bytes, len, rank, -1);
+}
+
+/* ONE ROW TO LOOK AT: its setting states a rank other than the one it is filed at, or root in
+ * the setter's own host's cell, which it may be taken down from. Or to settle: the cell has a
+ * row at a lower rank. */
+struct refile_walk {
+	const fzn_node_settings_t *ns;
+	uint8_t (*rows)[FZN_PUBKEY_LEN];
+	size_t n, cap;
+	int out_of_room;
+};
+
+static int refile_walked(void *arg, const uint8_t row[FZN_PUBKEY_LEN])
+{
+	static uint8_t buf[ROW_MAX], other[ROW_MAX];
+	struct refile_walk *w = arg;
+	const fzn_node_settings_t *ns = w->ns;
+	uint8_t cell[FZN_SUBJECT_LEN], at_rank[FZN_PUBKEY_LEN];
+	fzn_setting_rank_t rank;
+	fzn_setting_t s;
+	uint64_t learned;
+	size_t len = 0, at = 0, other_len;
+	int r, look;
+
+	if (!ns->store->load(ns->store->ctx, FZN_PERSIST_SETTING, row, buf, sizeof(buf), &len)
+	    || !row_read(buf, len, &rank, &learned, &at)
+	    || fzn_setting_open(buf + at, len - at, ns->verify, &s) != FZN_SETTING_OK || !fzn_setting_cell(&s, ns->hash, cell))
+		return 1;
+	look = s.rank >= 0 && (s.rank != (int)rank
+	                       || (rank == FZN_SETTING_RANK_ROOT && s.scope == FZN_SCOPE_HOST
+	                           && fzn_ct_memeq(s.about, s.setter, FZN_PUBKEY_LEN)));
+	for (r = 0; r < (int)rank && !look; r++) {
+		other_len = 0;
+		look = row_of(ns, cell, (fzn_setting_rank_t)r, at_rank)
+		       && ns->store->load(ns->store->ctx, FZN_PERSIST_SETTING, at_rank, other, sizeof(other), &other_len);
+	}
+	if (!look)
+		return 1;
+	if (w->n == w->cap) {
+		const size_t want = w->cap ? w->cap * 2u : 16u;
+		uint8_t (*grown)[FZN_PUBKEY_LEN] = realloc(w->rows, want * sizeof(*w->rows));
+
+		if (!grown) {
+			w->out_of_room = 1;
+			return 0;
+		}
+		w->rows = grown;
+		w->cap = want;
+	}
+	memcpy(w->rows[w->n++], row, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+fzn_node_settings_err_t fzn_node_settings_refile(const fzn_node_settings_t *ns, fzn_node_settings_rank_fn belongs, void *ctx,
+                                                 size_t *moved)
+{
+	static uint8_t buf[ROW_MAX];
+	struct refile_walk w;
+	fzn_node_settings_err_t err = FZN_NODE_SETTINGS_OK;
+	size_t i;
+
+	if (moved)
+		*moved = 0;
+	if (!ready(ns) || !belongs || !ns->store->remove)
+		return FZN_NODE_SETTINGS_MALFORMED;
+	memset(&w, 0, sizeof(w));
+	w.ns = ns;
+	if (!fzn_persist_each(ns->store, FZN_PERSIST_SETTING, refile_walked, &w) || w.out_of_room) {
+		free(w.rows);
+		return FZN_NODE_SETTINGS_BACKEND;
+	}
+	for (i = 0; i < w.n && err == FZN_NODE_SETTINGS_OK; i++) {
+		uint8_t cell[FZN_SUBJECT_LEN], act[FZN_SUBJECT_LEN];
+		fzn_setting_rank_t rank, to;
+		fzn_setting_t s;
+		uint64_t learned;
+		size_t len = 0, at = 0;
+		int newer = 0;
+
+		/* GONE since, with one settled before it. */
+		if (!ns->store->load(ns->store->ctx, FZN_PERSIST_SETTING, w.rows[i], buf, sizeof(buf), &len)
+		    || !row_read(buf, len, &rank, &learned, &at)
+		    || fzn_setting_open(buf + at, len - at, ns->verify, &s) != FZN_SETTING_OK || !fzn_setting_cell(&s, ns->hash, cell)
+		    || !ns->hash->hash(ns->hash->ctx, act, sizeof(act), buf + at, len - at))
+			continue;
+		to = belongs(ctx, &s, act, rank);
+		if (to != rank && (unsigned)to < FZN_SETTING_RANKS) {
+			/* THERE FIRST, so a stop between the two loses nothing; stale there, it is
+			 * replaced already. */
+			err = learn_from(ns, buf + at, len - at, to, (int)rank);
+			if (err == FZN_NODE_SETTINGS_OK && moved)
+				(*moved)++;
+			err = err == FZN_NODE_SETTINGS_BACKEND
+			                      || !ns->store->remove(ns->store->ctx, FZN_PERSIST_SETTING, w.rows[i])
+			              ? FZN_NODE_SETTINGS_BACKEND
+			              : FZN_NODE_SETTINGS_OK;
+			continue;
+		}
+		if (!standing(ns, cell, rank, buf, &s, &len, &at))
+			continue;
+		if (!other_ranks(ns, cell, rank, -1, &s, buf + at, len, 0, &newer)
+		    || (newer ? !ns->store->remove(ns->store->ctx, FZN_PERSIST_SETTING, w.rows[i])
+		              : !other_ranks(ns, cell, rank, -1, &s, buf + at, len, 1, &newer)))
+			err = FZN_NODE_SETTINGS_BACKEND;
+	}
+	free(w.rows);
+	return err;
 }
 
 /* THE RANK IN FORCE for `cell`: the highest whose standing setting sets a

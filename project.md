@@ -114395,3 +114395,33 @@ question, and the host that asks says to take it out there.
 
 **Tests:** `handover_test`, `hosts_view_test`, `tool/live_leave.py`: a member, one in charge with a file of its own, and one
 of three where two are to agree. Sabotage: `leave-*`.
+
+## 2257. A key's newest word for a setting counts, whatever rank it held, 2026-12-31 {#setters-newest-word}
+
+Status:  settled 2026-12-31
+Decides: setters-newest-word
+
+**A host put in charge went back to the name it had before it joined.** It had been its own root then, so that name was stated
+at a root's rank (sec 728); the one it took as a member was the host's, a rank below. Put in charge, its older word was a
+root's again and stood over the newer, at every host. The same held for any setting of its own, and for one a host gave
+itself while in charge: out of charge again, it could change it no more. Found by a host that would not leave (sec 2256):
+the one in charge lacked settings that others held, and never came to have them.
+
+There were two rows for it because a setting stands apart at each rank (sec 540), so that a root's word goes over an
+admin's. That is between people of different standing, and one key is one person's device. Now:
+
+- **What one key says of a cell is one thing.** A newer word of its replaces its older at whatever rank either is, and an older
+  come late is stale. Another key's word at a higher rank stands over both, as before.
+- **A host's word on itself given as a root is filed at that rank where the key is known to be or have been one and the act
+  counts, and as the host's otherwise.** It was judged once, as it came: a host it reached before its setter was put in
+  charge had it at one rank for good and a host after at another, so the two never held the same. When the root
+  records are others than they were, and at each start, the rows are filed again (`fzn_node_settings_refile`), which settles a
+  store from before too.
+
+*Rejected:* leaving a host's own cell out of the ranks. An admin's rule for a host is to stand over what the host says, and a
+root's over the admin's, the host's own among them where it is in charge.
+
+*Left:* a host of a build from before keeps both rows and shows the older until it is updated. A word given before the host
+joined still goes over an admin's for that host, once it is put in charge.
+
+**Tests:** `apply_test` (one setter's words at two ranks), `tool/live_name_kept.py`. Sabotage: `setting-*-rank*`.

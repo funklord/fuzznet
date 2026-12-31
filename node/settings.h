@@ -194,6 +194,19 @@ fzn_node_settings_err_t fzn_node_settings_unpark(const fzn_node_settings_t *ns,
                                                  fzn_node_settings_judge_fn judge, void *ctx,
                                                  size_t *taken);
 
+/* THE RANK `s` BELONGS AT, filed at `rank` now: `act` is what its setter's
+ * standing is judged of. `rank` itself where nothing is known to change it. */
+typedef fzn_setting_rank_t (*fzn_node_settings_rank_fn)(void *ctx, const fzn_setting_t *s,
+                                                        const uint8_t act[FZN_SUBJECT_LEN], fzn_setting_rank_t rank);
+
+/* THE ROWS FILED AGAIN, sec 2257, as who is in charge is another: each at the rank `belongs`
+ * says, which was not known when it came; and of one setter's words for a cell at two ranks the
+ * newest is left. So every host has each setting
+ * at one rank, whichever of the two came to it first. `*moved` (may be NULL) counts the ones
+ * at another rank now. OK, or BACKEND. */
+fzn_node_settings_err_t fzn_node_settings_refile(const fzn_node_settings_t *ns, fzn_node_settings_rank_fn belongs,
+                                                 void *ctx, size_t *moved);
+
 /*
  * KEEP `bytes` (a setting, `len` bytes) at `rank`, already judged: OK when it
  * now stands at that rank or is the very setting standing, STALE when the one

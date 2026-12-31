@@ -2441,6 +2441,112 @@ static void test_settings_at_thousands(void)
 	clock_at = 1000u;
 }
 
+static fzn_setting_rank_t belongs_at;
+static size_t belongs_asked;
+static int belongs_stay;
+static fzn_setting_rank_t belongs(void *ctx, const fzn_setting_t *s, const uint8_t act[FZN_SUBJECT_LEN], fzn_setting_rank_t rank)
+{
+	(void)ctx;
+	(void)s;
+	(void)act;
+	belongs_asked++;
+	return belongs_stay ? rank : belongs_at;
+}
+
+static size_t many_held(void)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < MANY_ROWS; i++)
+		n += (size_t)many_rows[i].used;
+	return n;
+}
+
+/* ONE KEY'S WORDS FOR A CELL, sec 2257: the newest counts, whatever rank it held as it gave
+ * each -- a host that was its own root before it joined went back to the name it had then,
+ * the moment it was put in charge. */
+static void test_one_setters_words_at_two_ranks(void)
+{
+	static fzn_node_settings_t ns;
+	static uint8_t kept[FZN_SETTING_MAX + 64u];
+	fzn_persist_ops_t store;
+	uint8_t who[FZN_PUBKEY_LEN], other[FZN_PUBKEY_LEN], first[FZN_SETTING_MAX], second[FZN_SETTING_MAX], theirs[FZN_SETTING_MAX];
+	uint8_t row[FZN_PUBKEY_LEN];
+	size_t first_len = 0, second_len = 0, their_len = 0, kept_len = 0, moved = 9u, i;
+
+	memset(many_rows, 0, sizeof(many_rows));
+	memset(&store, 0, sizeof(store));
+	store.load = many_load;
+	store.save = many_save;
+	store.remove = many_remove;
+	store.each = many_each;
+	key(who, 0x92);
+	key(other, 0x93);
+	memset(&ns, 0, sizeof(ns));
+	ns.store = &store;
+	ns.hash = &HASH;
+	ns.verify = &SIGN;
+	ns.estate = other;
+	ns.now = clock_now;
+	signing_as = 0x92;
+	CHECK(fzn_setting_issue_ranked(who, &SIGN, FZN_SCOPE_HOST, who, 10u, (const uint8_t *)"host/name", 9u, 1,
+	                               (const uint8_t *)"first", 5u, FZN_SETTING_RANK_ROOT, first, &first_len)
+	                      == FZN_SETTING_OK
+	              && fzn_setting_issue_ranked(who, &SIGN, FZN_SCOPE_HOST, who, 20u, (const uint8_t *)"host/name", 9u, 1,
+	                                          (const uint8_t *)"second", 6u, FZN_SETTING_RANK_HOST, second, &second_len)
+	                         == FZN_SETTING_OK,
+	      "fixture: two names by one host");
+	signing_as = 0x93;
+	CHECK(fzn_setting_issue_ranked(other, &SIGN, FZN_SCOPE_HOST, who, 15u, (const uint8_t *)"host/name", 9u, 1,
+	                               (const uint8_t *)"theirs", 6u, FZN_SETTING_RANK_ADMIN, theirs, &their_len)
+	              == FZN_SETTING_OK,
+	      "fixture: and one by another");
+
+	CHECK(fzn_node_settings_learn(&ns, first, first_len, FZN_SETTING_RANK_ROOT) == FZN_NODE_SETTINGS_OK
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "first", FZN_SETTING_RANK_ROOT) && many_held() == 1u,
+	      "the first is not in force");
+	for (i = 0; i < MANY_ROWS; i++)
+		if (many_rows[i].used) {
+			memcpy(row, many_rows[i].subject, sizeof(row));
+			kept_len = many_rows[i].len;
+			memcpy(kept, many_rows[i].bytes, kept_len);
+		}
+	CHECK(fzn_node_settings_learn(&ns, second, second_len, FZN_SETTING_RANK_HOST) == FZN_NODE_SETTINGS_OK
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "second", FZN_SETTING_RANK_HOST) && many_held() == 1u,
+	      "a host's later word does not stand over its earlier one at a higher rank");
+	CHECK(fzn_node_settings_learn(&ns, first, first_len, FZN_SETTING_RANK_ROOT) == FZN_NODE_SETTINGS_STALE
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "second", FZN_SETTING_RANK_HOST) && many_held() == 1u,
+	      "the earlier one, come late, stands over the later");
+	CHECK(fzn_node_settings_learn(&ns, theirs, their_len, FZN_SETTING_RANK_ADMIN) == FZN_NODE_SETTINGS_OK
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "theirs", FZN_SETTING_RANK_ADMIN) && many_held() == 2u,
+	      "what another of a higher rank says no longer stands over the host's own");
+
+	/* A STORE FROM BEFORE has both, and is settled. */
+	CHECK(many_save(NULL, FZN_PERSIST_SETTING, row, kept, kept_len)
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "first", FZN_SETTING_RANK_ROOT),
+	      "fixture: a store with both");
+	belongs_stay = 1;
+	CHECK(fzn_node_settings_refile(&ns, belongs, NULL, &moved) == FZN_NODE_SETTINGS_OK && !moved && many_held() == 2u
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "theirs", FZN_SETTING_RANK_ADMIN),
+	      "the earlier word is left in a store that has both");
+
+	/* AND ONE FILED LOW, its setter not known to be in charge as it came, goes up; and down. */
+	memset(many_rows, 0, sizeof(many_rows));
+	belongs_asked = 0;
+	belongs_stay = 0;
+	belongs_at = FZN_SETTING_RANK_ROOT;
+	CHECK(fzn_node_settings_learn(&ns, first, first_len, FZN_SETTING_RANK_HOST) == FZN_NODE_SETTINGS_OK
+	              && fzn_node_settings_refile(&ns, belongs, NULL, &moved) == FZN_NODE_SETTINGS_OK && moved == 1u
+	              && belongs_asked == 1u && many_held() == 1u
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "first", FZN_SETTING_RANK_ROOT),
+	      "a setting filed low is not filed at the rank it belongs at");
+	belongs_at = FZN_SETTING_RANK_HOST;
+	CHECK(fzn_node_settings_refile(&ns, belongs, NULL, &moved) == FZN_NODE_SETTINGS_OK && moved == 1u && many_held() == 1u
+	              && in_force(&ns, FZN_SCOPE_HOST, 0x92, "host/name", "first", FZN_SETTING_RANK_HOST)
+	              && fzn_node_settings_refile(&ns, NULL, NULL, &moved) == FZN_NODE_SETTINGS_MALFORMED,
+	      "a root's word that counts no more is not the host's");
+}
+
 /* A GRANT IS ITS GRANTOR'S ACT, sec 700: one carried in another key's
  * stream is not indexed, however it is signed -- R's own properly signed
  * grant included, since a grant travels in its grantor's stream -- and nor
@@ -3082,6 +3188,7 @@ int main(void)
 	test_a_capability_held();
 	test_a_grant_is_its_grantors();
 	test_settings_at_thousands();
+	test_one_setters_words_at_two_ranks();
 	test_a_full_roster_waits();
 	test_a_full_succession_set_waits();
 	test_an_index_of_thousands();

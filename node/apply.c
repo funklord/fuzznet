@@ -755,6 +755,21 @@ static int stated_holds(const fzn_node_apply_t *ap, const uint8_t *signer,
 	return 1;
 }
 
+/* THE RANK A SETTING BELONGS AT, sec 2257: a host's word on itself, given as a root, is filed as
+ * the host's where that is not known, or no longer counts. */
+static fzn_setting_rank_t refile_rank(void *ctx, const fzn_setting_t *s, const uint8_t act[FZN_SUBJECT_LEN],
+                                      fzn_setting_rank_t rank)
+{
+	const fzn_node_apply_t *ap = ctx;
+
+	if (s->rank != (int)FZN_SETTING_RANK_ROOT || s->scope != FZN_SCOPE_HOST
+	    || !fzn_ct_memeq(s->about, s->setter, FZN_PUBKEY_LEN))
+		return rank;
+	return ever_root(ap, s->setter) && fzn_node_apply_act_stands(ap, s->setter, FZN_SETTING_RANK_ROOT, act)
+	               ? FZN_SETTING_RANK_ROOT
+	               : FZN_SETTING_RANK_HOST;
+}
+
 /* A SETTING, sec 540: judged by its setter's standing, then kept at that
  * rank. Its setter must be the record's signer: no setting rides another
  * key's stream. */
@@ -798,8 +813,16 @@ static enum outcome take_setting(fzn_node_apply_t *ap, const uint8_t *body, size
 		 * which `judged` already found: a device that was its own root
 		 * before it joined wrote its address at root rank, and parked, the
 		 * address never reached the estate's other hosts or its contacts. */
-		if (!stated_holds(ap, signer, stated, rank)) {
-			if (s.scope == FZN_SCOPE_HOST && fzn_ct_memeq(s.about, signer, FZN_PUBKEY_LEN))
+		const int own = s.scope == FZN_SCOPE_HOST && fzn_ct_memeq(s.about, signer, FZN_PUBKEY_LEN);
+		uint8_t act[FZN_SUBJECT_LEN];
+
+		/* AND AS THE HOST'S where its word as a root counts no more, sec 2257: filed at the
+		 * root's rank it stood for nothing, where a host it came to sooner has it. */
+		if (own && stated == FZN_SETTING_RANK_ROOT && stated_holds(ap, signer, stated, rank)
+		    && ap->hash->hash(ap->hash->ctx, act, sizeof(act), body, len)) {
+			stated = refile_rank(ap, &s, act, stated);
+		} else if (!stated_holds(ap, signer, stated, rank)) {
+			if (own)
 				stated = rank;
 			else
 				return fzn_node_settings_park(ap->settings, body, len)
@@ -1170,6 +1193,21 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 			return FZN_NODE_PULL_NOT_SAVED;
 		tally->applied += taken;
 		tally->ways += taken;
+	}
+	/* AND FILED AGAIN where who is or was in charge is another than when it was, sec 2257. */
+	if (ap->settings && ap->roots) {
+		const size_t roots = ap->roots->set.used + ap->roots->trusted.count + 1u;
+		size_t moved = 0;
+
+		if (ap->roots_at != roots) {
+			if (fzn_node_settings_refile(ap->settings, refile_rank, ap, &moved) == FZN_NODE_SETTINGS_BACKEND)
+				return FZN_NODE_PULL_NOT_SAVED;
+			ap->roots_at = roots;
+			if (moved)
+				APPLY_LOG(ap, "node/apply", FLOG_INFO,
+				          "who is in charge is another: %zu setting(s) of hosts about themselves count at another rank",
+				          moved);
+		}
 	}
 	admins_again(ap);
 	/* AND THE VOTES IN FORCE where they are read from and served, sec 2220: who is in

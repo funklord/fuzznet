@@ -26876,8 +26876,8 @@ SABOTAGES = [
 	(
 		"settings-learning-is-stamped",
 		"node/settings.c",
-		"\tif (!row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len))",
-		"\tif (!row_save(ns, row, rank, 0u, bytes, len))",
+		"\tif (!row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len)\n",
+		"\tif (!row_save(ns, row, rank, 0u, bytes, len)\n",
 		"every setting reads as learned at a time not known, and no clear is ever forgotten -- sec 549",
 	),
 	(
@@ -28474,8 +28474,8 @@ SABOTAGES = [
 	(
 		"setting-stated-rank-parked",
 		"node/apply.c",
-		"\t\tif (!stated_holds(ap, signer, stated, rank)) {\n",
-		"\t\tif (0 && !stated_holds(ap, signer, stated, rank)) {\n",
+		"\t\t} else if (!stated_holds(ap, signer, stated, rank)) {\n",
+		"\t\t} else if (0 && !stated_holds(ap, signer, stated, rank)) {\n",
 		"a setting stating a rank its setter is not known to hold is filed at it -- sec 728",
 	),
 	(
@@ -36023,6 +36023,41 @@ SABOTAGES = [
 		"\t\tm_leave_anyway = true;\n\t\tleave_over(",
 		"\t\tm_leaving = fzn_rpc_apart_out(&m_rpc->c, 1) == FZN_RPC_OK ? 2 : 0;\n\t\treturn;\n\t\tleave_over(",
 		"what is only here is let go with nothing said; hosts_view_test -- sec 2256",
+	),
+	(
+		"setting-older-word-at-a-higher-rank",
+		"node/settings.c",
+		"\t\t\t*newer = 1;\n\t\t\treturn 1;\n",
+		"\t\t\t*newer = 0;\n\t\t\treturn 1;\n",
+		"a key's older word at a higher rank stands over its newer; apply_test -- sec 2257",
+	),
+	(
+		"setting-other-rank-kept",
+		"node/settings.c",
+		"\t\tif (drop && ns->store->remove\n",
+		"\t\tif (0 && drop && ns->store->remove\n",
+		"both of a key's words for a setting are kept, and the older counts; apply_test -- sec 2257",
+	),
+	(
+		"setting-of-another-at-another-rank",
+		"node/settings.c",
+		"\n\t\t    || !fzn_ct_memeq(t.setter, s->setter, FZN_PUBKEY_LEN))\n\t\t\tcontinue;\n\t\tsame =",
+		")\n\t\t\tcontinue;\n\t\tsame =",
+		"an admin's rule for a host goes as the host says something; apply_test -- sec 2257",
+	),
+	(
+		"setting-moved-from-its-rank-is-its-own-newer",
+		"node/settings.c",
+		"(int)rank || r == from || !standing(",
+		"(int)rank || !standing(",
+		"a setting on its way down a rank is let go; apply_test -- sec 2257",
+	),
+	(
+		"setting-rank-judged-once",
+		"node/apply.c",
+		"\t\tif (ap->roots_at != roots) {",
+		"\t\tif (0 && ap->roots_at != roots) {",
+		"a setting is filed for good as its setter stood when it came; live_name_kept c -- sec 2257",
 	),
 	(
 		"machine-named-a-minute-late",
