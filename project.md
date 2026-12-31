@@ -113044,3 +113044,27 @@ thousand is all of them at once. `net/address` written for the host by whoever h
 
 **Left:** where both devices have moved since either heard the other, neither has a way: they are met again on one
 network by its probe, or by a third that knows both.
+
+## 2220. Whoever is taken out has no say, and what they said while in stays said, 2026-12-31 {#removed-has-no-say}
+
+Status:  settled 2026-12-31
+Decides: removed-has-no-say
+
+`chain/`, `node/apply.c` and `node/trusted.c` read whole, for whether every host answers the same about who is in charge
+once somebody has been taken out, whatever order it heard in.
+
+**An admin voted out went on ranking as one.** `fzn_node_apply_rank` asked whether the chain that made a key an admin is
+well signed, which it is for good, and never whether the admins and roots had voted it out since. So the device most worth
+voting out kept its place where a plain member voted out beside it had none: other hosts sealed values to it, paired
+with it, took its votes on a host's profile and its remote calls at an admin's level. What a key ranks as **now** asks
+`fzn_revocation_admin_stands` too. One that does not stand is judged by its member chain, so an admin demoted keeps a
+member's say, and one nobody has confirmed yet at k = 2 is the member it was. What was signed **earlier** is judged as
+before, by the line the vote drew (secs 706 and 728), so a setting made while its admin stood stays at every host.
+What changes for the callers: the daemon's *is it one of ours* (siblings, relays, groups, cards, probes, rules, the
+settle of messages) says no to an admin wholly voted out; its *does it hold an admin's word* (a staged setting put back,
+votes on a profile, who seals another host's values) says no to one demoted; and a host demoted is refused its own write
+to the estate's settings before it is written, rather than written and passed over.
+*Rejected:* `fzn_node_apply_holds` in the callers: it asks of one capability, and each of them wants the rank.
+
+**Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
+`an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`.

@@ -48262,6 +48262,20 @@ SABOTAGES = [
 		")",
 		"a device in touch by its own asking is said to be out of reach; hosts_view_test -- sec 2218",
 	),
+	(
+		"an-admin-voted-out-ranks-as-one",
+		"node/apply.c",
+		"\t\t\tif (!now || fzn_revocation_admin_stands(ap->revocations, key)) {\n",
+		"\t\t\tif (1) {\n",
+		"an admin voted out keeps an admin's say at every host, over the estate and over each host's own settings; trusted_test -- sec 2220",
+	),
+	(
+		"an-act-of-before-asks-who-stands-now",
+		"node/apply.c",
+		"\t\t\tif (!now || fzn_revocation_admin_stands(ap->revocations, key)) {\n",
+		"\t\t\tif (fzn_revocation_admin_stands(ap->revocations, key)) {\n",
+		"what an admin set while it stood is refused by whoever hears it after the vote, so two hosts hold two settings; trusted_test -- sec 2220",
+	),
 ]
 
 

@@ -221,8 +221,9 @@ int fzn_node_apply_holds(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKE
  * A SETTER'S RANK for a setting of `scope` about `about`, sec 540, as it stands
  * now (an act already made is judged here by what its signer was): ROOT for a
  * root; ADMIN for a key whose admin chain, from the index, the revocation
- * store admits; HOST for a key setting its own host-scoped cell whose member
- * chain verifies. 1 with `*rank` set; 0 when no chain reaches a root yet, so
+ * store admits and who stands as one (`fzn_revocation_admin_stands`: voted out
+ * or not confirmed, it is judged as the member it may still be, sec 2220); HOST
+ * for a key setting its own host-scoped cell whose member chain verifies. 1 with `*rank` set; 0 when no chain reaches a root yet, so
  * the setting waits; -1 when a chain is here and grants neither. A node's own
  * write is judged by this before it is written (`node/settings.h`).
  */

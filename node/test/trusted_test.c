@@ -6,7 +6,9 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include "../apply.h"
 #include "../roots.h"
+#include "../settings.h"
 #include "../holdings.h"
 #include "../journal.h"
 #include "../contact_devices.h"
@@ -1230,6 +1232,273 @@ static void test_far_from_the_first(void)
 	done(h, 2u);
 }
 
+/* ---- who has a say, in every order, sec 2220 ------------------------------------- */
+
+/* A HOST THAT JUDGES EVERYTHING: the estate's set, the votes, the grants and the parked, as a
+ * daemon wires them. Its own journal is empty, so it holds only what a case gives it, in the
+ * order it is given; what an act stands under is asked of the journal every host shares. */
+struct judging {
+	struct host *h;
+	fzn_revocation_store_t revs;
+	fzn_revocation_t entries[16];
+	fzn_revocation_admin_t admins[16];
+	fzn_revocation_confirm_t confirms[8];
+	fzn_node_settings_t settings;
+	fzn_node_apply_t ap;
+};
+
+/* WHAT WAS MADE, for hosts to hear in one order and another. */
+static struct act made[24];
+static size_t n_made;
+static size_t base_acts; /* of `acts`, those every host has heard first */
+static fzn_cap_id_t member_cap, admin_cap;
+static unsigned say_k;
+static fzn_node_journal_t quiet;
+
+static uint64_t secs(void)
+{
+	return 2000u;
+}
+
+static struct judging *judging_new(void)
+{
+	struct judging *const j = calloc(1, sizeof(*j));
+
+	if (!j)
+		exit(2);
+	j->h = host_new(A);
+	hears_to(j->h, base_acts);
+	CHECK(fzn_revocation_store_init(&j->revs, j->entries, 16u) == FZN_CHAIN_OK
+	              && fzn_revocation_store_set_quorum(&j->revs, say_k, &admin_cap, j->admins, 16u) == FZN_CHAIN_OK
+	              && fzn_revocation_store_set_confirmations(&j->revs, j->confirms, 8u, &hash) == FZN_CHAIN_OK
+	              && fzn_node_roots_attach(&j->h->roots, &j->revs) == FZN_NODE_ROOTS_OK,
+	      "fixture: the votes beside the set");
+	j->settings.store = &j->h->store.ops;
+	j->settings.hash = &hash;
+	j->settings.verify = &who[A].sign;
+	j->settings.apply = &j->ap;
+	j->settings.estate = who[A].pub;
+	j->ap.journal = &quiet;
+	j->ap.revocations = &j->revs;
+	j->ap.roots = &j->h->roots;
+	j->ap.settings = &j->settings;
+	j->ap.store = &j->h->store.ops;
+	j->ap.root = who[A].pub;
+	j->ap.capability = &member_cap;
+	j->ap.admin_capability = &admin_cap;
+	j->ap.sign = &who[A].sign;
+	j->ap.hash = &hash;
+	j->ap.now = secs;
+	return j;
+}
+
+static void judging_free(struct judging *j)
+{
+	host_free(j->h);
+	free(j);
+}
+
+/* AN ACT OF `by`, logged and kept for the hosts to hear. */
+static void say_made(int by, const uint8_t *bytes, size_t len)
+{
+	CHECK(n_made < sizeof(made) / sizeof(made[0]) && logged(NULL, who[by].pub, &who[by].sign, 0, NULL, bytes, len), "fixture: an act of %d", by);
+	made[n_made++] = acts[n_acts - 1u];
+}
+
+static void say_grant(int by, int to, const fzn_cap_id_t *cap, uint64_t at)
+{
+	uint8_t b[FZN_HOP_LEN];
+
+	CHECK(fzn_chain_mint(who[by].pub, who[to].pub, cap, at, FZN_NO_EXPIRY, 1, &who[by].sign, b) == FZN_CHAIN_OK, "fixture: a grant");
+	say_made(by, b, sizeof(b));
+}
+
+static void say_revoke_at(int by, int whom, const fzn_cap_id_t *cap, const uint8_t *cut)
+{
+	uint8_t b[FZN_REVOCATION_LEN];
+
+	CHECK(fzn_revocation_issue(who[by].pub, cap, who[whom].pub, 1500u, 1u, cut, &who[by].sign, b) == FZN_CHAIN_OK, "fixture: a vote");
+	say_made(by, b, sizeof(b));
+}
+
+static void say_revoke(int by, int whom, const fzn_cap_id_t *cap)
+{
+	say_revoke_at(by, whom, cap, NULL);
+}
+
+/* `by` sets `key` of the estate as an admin. */
+static void say_set(int by, const char *key)
+{
+	uint8_t b[FZN_SETTING_MAX];
+	size_t len = 0;
+
+	CHECK(fzn_setting_issue_ranked(who[by].pub, &who[by].sign, FZN_SCOPE_ESTATE, who[A].pub, 1u, (const uint8_t *)key, strlen(key), 1,
+	                               (const uint8_t *)"on", 2u, FZN_SETTING_RANK_ADMIN, b, &len) == FZN_SETTING_OK,
+	      "fixture: a setting");
+	say_made(by, b, len);
+}
+
+/* A CASE: an estate of A, B and C, and nothing made in it yet. */
+static void say_start(struct host **h, unsigned k)
+{
+	estate(h, 1u);
+	base_acts = n_acts;
+	n_made = 0;
+	say_k = k;
+	memset(member_cap.b, 0x61, sizeof(member_cap.b));
+	memset(admin_cap.b, 0x62, sizeof(admin_cap.b));
+}
+
+/* ONE HOST HEARS WHAT WAS MADE in `order`, what waited again, as a round does. */
+static void say_hear(struct judging *j, const size_t *order)
+{
+	uint8_t taken[sizeof(made) / sizeof(made[0])] = { 0 };
+	fzn_node_apply_tally_t t = { 0 };
+	size_t i, news = 1u;
+
+	while (news) {
+		news = 0;
+		for (i = 0; i < n_made; i++) {
+			const struct act *const a = &made[order[i]];
+
+			if (taken[order[i]] || fzn_node_apply_object(&j->ap, a->bytes, a->len, &t) != FZN_NODE_APPLY_APPLIED)
+				continue;
+			taken[order[i]] = 1u;
+			news++;
+		}
+		CHECK(fzn_node_apply_round(&j->ap, &t) == FZN_NODE_PULL_OK, "a round failed");
+	}
+}
+
+#define SAID 128u
+typedef void (*say_fn)(struct judging *j, char out[SAID]);
+
+/* THE SAME ANSWER AT EVERY HOST, whatever order it heard in: every order of up to six acts,
+ * and 720 of more, from a fixed seed. Each is asked a second time from what it kept. */
+static void say_in_every_order(const char *what, say_fn ask, const char *expected)
+{
+	size_t order[sizeof(made) / sizeof(made[0])], at[sizeof(made) / sizeof(made[0])] = { 0 }, i, n = 0, wrong = 0;
+	uint64_t seed = 0x2220u;
+	char said[SAID], first[SAID] = "";
+
+	for (i = 0; i < n_made; i++)
+		order[i] = i;
+	for (;;) {
+		struct judging *const j = judging_new();
+
+		say_hear(j, order);
+		ask(j, said);
+		judging_free(j);
+		if (strcmp(said, expected) != 0 && !wrong++)
+			(void)snprintf(first, sizeof(first), "%s", said);
+		if (++n == 720u)
+			break;
+		if (n_made > 6u) {
+			for (i = n_made - 1u; i; i--) {
+				size_t with, was = order[i];
+
+				seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+				with = (size_t)(seed >> 33) % (i + 1u);
+				order[i] = order[with];
+				order[with] = was;
+			}
+			continue;
+		}
+		/* THE NEXT ORDER, by Heap's algorithm. */
+		for (i = 1u; i < n_made && at[i] >= i; i++)
+			at[i] = 0;
+		if (i >= n_made)
+			break;
+		{
+			const size_t with = i & 1u ? at[i] : 0u, was = order[i];
+
+			order[i] = order[with];
+			order[with] = was;
+			at[i]++;
+		}
+	}
+	CHECK(!wrong, "%s: %zu of %zu orders ended elsewhere: '%s', not '%s'", what, wrong, n, first, expected);
+}
+
+/* What `key` ranks as over its own cells and over the estate's: r, a, h or - each. */
+static void say_rank(struct judging *j, int key, char out[3])
+{
+	static const char OF[] = { [FZN_SETTING_RANK_HOST] = 'h', [FZN_SETTING_RANK_ADMIN] = 'a', [FZN_SETTING_RANK_ROOT] = 'r' };
+	fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
+
+	out[0] = fzn_node_apply_rank(&j->ap, who[key].pub, FZN_SCOPE_HOST, who[key].pub, &rank) == 1 ? OF[rank] : '-';
+	out[1] = fzn_node_apply_rank(&j->ap, who[key].pub, FZN_SCOPE_ESTATE, who[A].pub, &rank) == 1 ? OF[rank] : '-';
+	out[2] = '\0';
+}
+
+static void ask_ranks(struct judging *j, char out[SAID])
+{
+	char d[3], e[3];
+
+	say_rank(j, D, d);
+	say_rank(j, E, e);
+	(void)snprintf(out, SAID, "D %s E %s", d, e);
+}
+
+static void ask_settings(struct judging *j, char out[SAID])
+{
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	fzn_setting_rank_t rank;
+	size_t len = 0;
+	const int before = fzn_node_settings_get(&j->settings, FZN_SCOPE_ESTATE, who[A].pub, (const uint8_t *)"t/before", 8u, value, &len, &rank);
+	const int after = fzn_node_settings_get(&j->settings, FZN_SCOPE_ESTATE, who[A].pub, (const uint8_t *)"t/after", 7u, value, &len, &rank);
+	char d[3];
+
+	say_rank(j, D, d);
+	(void)snprintf(out, SAID, "D %s before %d after %d", d, before == 1, after == 1);
+}
+
+/* AN ADMIN VOTED OUT HAS AN ADMIN'S SAY NO MORE: its chain is as well signed as ever, and was
+ * all that was asked of it, so the one device most worth voting out went on ranking as an
+ * admin where a plain member voted out beside it was nobody. */
+static void test_an_admin_voted_out(void)
+{
+	struct host *h[1];
+
+	say_start(h, 1u);
+	say_grant(A, D, &member_cap, 1000u);
+	say_grant(A, D, &admin_cap, 1001u);
+	say_grant(A, E, &member_cap, 1002u);
+	say_in_every_order("before any vote", ask_ranks, "D aa E h-");
+	say_revoke(A, D, &admin_cap);
+	say_in_every_order("an admin's say taken, a member still", ask_ranks, "D h- E h-");
+	say_revoke(A, D, &member_cap);
+	say_revoke(A, E, &member_cap);
+	say_in_every_order("both voted out", ask_ranks, "D -- E --");
+	done(h, 1u);
+
+	/* AT k = 2 ONE ADMIN'S WORD MAKES NO ADMIN, and neither did it before: the grantee is
+	 * the member it was until a second confirms. */
+	say_start(h, 2u);
+	say_grant(A, D, &member_cap, 1000u);
+	say_grant(A, D, &admin_cap, 1001u);
+	say_grant(A, E, &member_cap, 1002u);
+	say_grant(D, E, &admin_cap, 1003u);
+	say_in_every_order("an admin nobody confirmed", ask_ranks, "D aa E h-");
+	done(h, 1u);
+
+	/* AND WHAT IT DID WHILE IT STOOD stays, at a host that hears of it after the vote as at one
+	 * that heard before: the line the vote drew decides, and the rank it has now does not. */
+	say_start(h, 1u);
+	say_grant(A, D, &member_cap, 1000u);
+	say_grant(A, D, &admin_cap, 1001u);
+	say_set(D, "t/before");
+	{
+		uint8_t cut[FZN_RECORD_ID_LEN];
+
+		CHECK(fzn_node_journal_head(&journal, who[D].pub, cut), "fixture: D's last act");
+		say_set(D, "t/after");
+		say_revoke_at(A, D, &admin_cap, cut);
+	}
+	say_in_every_order("what it set while it stood", ask_settings, "D h- before 1 after 0");
+	done(h, 1u);
+}
+
 static void cleared(const char *dir)
 {
 	static const char HEX[] = "0123456789abcdef";
@@ -1250,11 +1519,12 @@ static void cleared(const char *dir)
 
 int main(void)
 {
-	char dir[] = "/tmp/fzn-trusted.XXXXXX";
+	char dir[] = "/tmp/fzn-trusted.XXXXXX", empty[] = "/tmp/fzn-trusted-quiet.XXXXXX";
 
 	fzn_hash_monocypher_init(&hash);
 	fzn_sign_monocypher_init(&who[A].sign, &who[A].state);
 	CHECK(mkdtemp(dir) && fzn_node_journal_init(&journal, dir, &who[A].sign, &hash) == FZN_NODE_JOURNAL_OK, "fixture: a journal");
+	CHECK(mkdtemp(empty) && fzn_node_journal_init(&quiet, empty, &who[A].sign, &hash) == FZN_NODE_JOURNAL_OK, "fixture: a quiet journal");
 	test_an_ordinary_life();
 	test_two_at_once();
 	test_one_stolen();
@@ -1275,7 +1545,9 @@ int main(void)
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();
+	test_an_admin_voted_out();
 	cleared(dir);
+	CHECK(rmdir(empty) == 0, "the quiet journal wrote something");
 	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures != 0;
 }

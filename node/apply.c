@@ -10,6 +10,19 @@
 
 #include <string.h>
 
+/* Diagnostics through flog, vendored and possibly absent (sec 209), in the category the
+ * revocation store was given: what is judged here is judged by it. */
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#define APPLY_LOG(ap, sub, sev, ...)                                                                 \
+	do {                                                                                         \
+		if ((ap)->revocations && (ap)->revocations->log)                                     \
+			flog_printf((ap)->revocations->log, sub, sev, FLOG_MSG_NONE, __VA_ARGS__);    \
+	} while (0)
+#else
+#define APPLY_LOG(ap, sub, sev, ...) ((void)0)
+#endif
+
 /* What applying one object came to. FULL is a store with no room: the object
  * is not marked applied, since the next round may have room, and nothing
  * after it is asked this round, since it would meet the same store. */
@@ -600,8 +613,19 @@ static int rank_of(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN]
 		if (i == n
 		    && fzn_revocation_admin_admit(ap->revocations, key, opened, n, ap->root, ap->sign)
 		               == FZN_CHAIN_OK) {
-			*rank = FZN_SETTING_RANK_ADMIN;
-			return 1;
+			/* AND STANDING, where the question is what the key is NOW, sec 2220:
+			 * admission asks who signed the chain and never who has revoked it
+			 * since, so an admin voted out ranked as one for good. Not standing it
+			 * falls to what its member chain gives, which is refused below where
+			 * that is revoked too. */
+			if (!now || fzn_revocation_admin_stands(ap->revocations, key)) {
+				*rank = FZN_SETTING_RANK_ADMIN;
+				return 1;
+			}
+			APPLY_LOG(ap, "node/apply", FLOG_DEBUG,
+			          "key %02x%02x%02x%02x has an admin's chain and does not stand as one (revoked, "
+			          "not confirmed, or let in by one taken out): judged as a member",
+			          key[0], key[1], key[2], key[3]);
 		}
 	}
 	/* THE HOST ITSELF, for its own host-scoped cells alone. */
