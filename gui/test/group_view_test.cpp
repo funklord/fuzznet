@@ -78,7 +78,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                                                 : "ok 2 0 5 " BOB ",x,5,y " DAN ",x,3,y\n");
 	if (phone && !strcmp(line, "get group family host 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 " SELF "," SELF ",4,in bob," BOB_PHONE ",3,%s\n",
-		                        phone == 1 ? "taken-out" : "out");
+		                        phone == 3 ? "unsealable" : phone == 1 ? "taken-out" : "out");
 	if (phone == 1 && !strcmp(line, "set group family host " BOB_PHONE " out")) {
 		phone = 2;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -410,7 +410,20 @@ int main(int argc, char **argv)
 		                               "now on.",
 		      "the second press did not take bob's device out of the group, or did not say so");
 	}
+	/* ONE NOTHING CAN BE SEALED TO, sec 2221: said, with nothing here to press. */
+	phone = 3;
+	{
+		int told = 0, take = 0;
+		(void)v.refresh();
+		for (QLabel *l : v.findChildren<QLabel *>())
+			told += !l->isHidden()
+			        && l->text().startsWith("bob's device b0b0f0e000000000 can read nothing said here: the key it gave");
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			take += b->text() == "Take it out" && !b->isHidden();
+		CHECK(told == 1 && !take, "a member's device that can read nothing is not said, or is offered to be taken out");
+	}
 	phone = 0;
+	(void)v.refresh();
 	/* RENAMED, sec 2142: an admin's button shows a line holding the name; a name
 	 * another group has is refused in words, the line left; one taken is said,
 	 * the host told, and the view goes on with it. A member who is no admin has

@@ -169,13 +169,14 @@ struct host_page {
 // NAME the host's member by this user's contact name, else its key in hex;
 // HOST the host's key; KEYED the newest epoch sealed to it, 0 for none;
 // STATE 0 listed, 1 listed though its own person took it out (as this host
-// judges it: sealed nothing here, to be taken out), 2 taken out by the log.
+// judges it: sealed nothing here, to be taken out), 2 taken out by the log,
+// 3 listed and nothing can be sealed to the key it named (sec 2221).
 struct host_row {
 	u8   name_len [max = 64];
 	u8   name[name_len];
 	u8   host[32];
 	u32  keyed;
-	u8   state [max = 2];
+	u8   state [max = 3];
 }
 
 struct message {

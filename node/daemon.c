@@ -50412,7 +50412,7 @@ static int moved_water(int fd, fzn_origin_t origin, situ_view_t v, char *arg, si
 }
 
 /* `get group NAME host FROM`, sec 2052: its page as a row, each host as a row, then ok. A
- * row's MEMBER,HOST,KEYED,STATE, the state `in`, `taken-out` or `out`. */
+ * row's MEMBER,HOST,KEYED,STATE, the state `in`, `taken-out`, `unsealable` or `out`. */
 static int moved_hosts(int fd, fzn_origin_t origin, situ_view_t v, char *arg, size_t arg_cap, char *reply,
                        size_t reply_cap)
 {
@@ -50461,7 +50461,8 @@ static int moved_hosts(int fd, fzn_origin_t origin, situ_view_t v, char *arg, si
 		hexkey[2u * FZN_PUBKEY_LEN] = '\0';
 		state = end - c3 - 1 == 2 && memcmp(c3 + 1, "in", 2u) == 0          ? 0u
 		        : end - c3 - 1 == 9 && memcmp(c3 + 1, "taken-out", 9u) == 0 ? 1u
-		                                                                    : 2u;
+		        : end - c3 - 1 == 10 && memcmp(c3 + 1, "unsealable", 10u) == 0 ? 3u
+		                                                                       : 2u;
 		if (!hex_bytes(hexkey, host, sizeof(host)) || sscanf(c2 + 1, "%lu", &keyed) != 1
 		    || fzn_groups_local_host_row_build(row, sizeof(row), (const uint8_t *)p, (uint32_t)(c1 - p), host,
 		                                       (uint32_t)keyed, state, &row_len)

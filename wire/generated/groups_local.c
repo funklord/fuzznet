@@ -675,8 +675,8 @@ situ_err_t fzn_groups_local_host_row_check(situ_view_t view, uint32_t *which)
 		*which = FZN_GROUPS_LOCAL_HOST_ROW_STATE_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* host_row.state [max = 2] */
-	if (fzn_groups_local_host_row_state_get(view) > 2) {
+	/* host_row.state [max = 3] */
+	if (fzn_groups_local_host_row_state_get(view) > 3) {
 		*which = FZN_GROUPS_LOCAL_HOST_ROW_STATE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

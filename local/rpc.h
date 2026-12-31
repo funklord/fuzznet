@@ -1565,8 +1565,14 @@ int fzn_rpc_group_admin(fzn_rpc_t *c, const char *group, size_t group_len, const
  * taken out. MEMBER this user's contact name for its member, else their key
  * in hex; KEYED the newest epoch sealed to it; STATE listed, listed though
  * its own person took it out (sealed nothing at this node, to be taken out
- * of the group), or taken out by the group's log. */
-enum { FZN_RPC_GROUP_HOST_IN = 0, FZN_RPC_GROUP_HOST_TAKEN_OUT = 1, FZN_RPC_GROUP_HOST_OUT = 2 };
+ * of the group), taken out by the group's log, or listed and unable to read
+ * what is said, as nothing can be sealed to the key it named (sec 2221). */
+enum {
+	FZN_RPC_GROUP_HOST_IN = 0,
+	FZN_RPC_GROUP_HOST_TAKEN_OUT = 1,
+	FZN_RPC_GROUP_HOST_OUT = 2,
+	FZN_RPC_GROUP_HOST_UNSEALABLE = 3
+};
 typedef struct fzn_rpc_group_host {
 	char member[65];
 	uint8_t host[32];

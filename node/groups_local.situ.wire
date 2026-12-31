@@ -50,7 +50,7 @@ struct host_row size=38..102
   @0x0001   0..64     u8         name  sized-by=name_len
   ~         32        u8         host  big
   ~         4         u32        keyed  big
-  ~         1         u8         state  max=2
+  ~         1         u8         state  max=3
 
 struct hosts_ask size=5..69
   @0x0000   1         u8         name_len  max=64

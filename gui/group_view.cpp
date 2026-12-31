@@ -88,6 +88,9 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_taken_note = fzn_plain_label(this);
 	m_taken_note->setWordWrap(true);
 	m_take_out = new QPushButton(tr("Take it out"), this);
+	m_unsealable_note = fzn_plain_label(this);
+	m_unsealable_note->setWordWrap(true);
+	m_unsealable_note->hide();
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
@@ -107,6 +110,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addLayout(member_row);
 	col->addWidget(m_taken_note);
 	col->addWidget(m_take_out, 0, Qt::AlignLeft);
+	col->addWidget(m_unsealable_note);
 	col->addLayout(add_row);
 	col->addWidget(m_earlier);
 	auto *group_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
@@ -199,6 +203,7 @@ void fzn_group_view::set_group(const QString &name)
 		m_earlier_known = false;
 		m_taken_keys.clear();
 		m_taken_said.clear();
+		m_unsealable_said.clear();
 		m_id.clear();
 		show_naming(false);
 		enable();
@@ -322,17 +327,23 @@ bool fzn_group_view::refresh()
 	 * the water is; a node that cannot say offers nothing. */
 	m_taken_keys.clear();
 	m_taken_said.clear();
+	m_unsealable_said.clear();
 	{
 		fzn_rpc_group_host_t *hosts = nullptr;
 		size_t n = 0;
 
-		if (fzn_rpc_group_hosts(&m_rpc->c, group.constData(), (size_t)group.size(), &hosts, &n) == FZN_RPC_OK)
-			for (i = 0; i < n; i++)
+		if (fzn_rpc_group_hosts(&m_rpc->c, group.constData(), (size_t)group.size(), &hosts, &n) == FZN_RPC_OK) {
+			for (i = 0; i < n; i++) {
 				if (hosts[i].state == FZN_RPC_GROUP_HOST_TAKEN_OUT) {
 					const QString key = QString::fromLatin1(QByteArray((const char *)hosts[i].host, 32).toHex());
 					m_taken_keys << key;
 					m_taken_said << tr("%1's device %2").arg(QString::fromUtf8(hosts[i].member), key.left(16));
+				} else if (hosts[i].state == FZN_RPC_GROUP_HOST_UNSEALABLE) {
+					const QString key = QString::fromLatin1(QByteArray((const char *)hosts[i].host, 32).toHex());
+					m_unsealable_said << tr("%1's device %2").arg(QString::fromUtf8(hosts[i].member), key.left(16));
 				}
+			}
+		}
 		free(hosts);
 	}
 	m_status->setText(m_admin ? QString() : tr("Only the group's admins change who is in it."));
@@ -388,6 +399,18 @@ void fzn_group_view::enable()
 		                                   "is said here until you take them out of the group, one at a time.")
 		                                        .arg(m_taken_said.first())
 		                                        .arg(m_taken_said.size() - 1));
+	/* SAID TO EVERY MEMBER: only the device's own person can do anything about it. */
+	m_unsealable_note->setVisible(!m_unsealable_said.isEmpty());
+	if (!m_unsealable_said.isEmpty())
+		m_unsealable_note->setText(
+		        m_unsealable_said.size() == 1
+		                ? tr("%1 can read nothing said here: the key it gave the group cannot be used. It can again "
+		                     "once it gives another.")
+		                          .arg(m_unsealable_said.first())
+		                : tr("%1 and %2 more devices can read nothing said here: the keys they gave the group "
+		                     "cannot be used. Each can again once it gives another.")
+		                          .arg(m_unsealable_said.first())
+		                          .arg(m_unsealable_said.size() - 1));
 }
 
 bool fzn_group_view::take_out_device()

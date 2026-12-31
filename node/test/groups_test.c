@@ -1140,6 +1140,83 @@ static size_t verb(struct user *u, const char *line, char *reply, size_t cap)
 	return fzn_node_groups_local(&u->groups, &r, reply, cap);
 }
 
+static size_t lines_said;
+static char last_said[512];
+
+static void said_here(void *ctx, fzn_entry_level_t level, const char *line)
+{
+	(void)ctx;
+	(void)level;
+	lines_said++;
+	(void)snprintf(last_said, sizeof(last_said), "%s", line);
+}
+
+/* ONE MEMBER'S DEVICE NOTHING CAN BE SEALED TO, sec 2221: the others are keyed, it is said to be
+ * so, and it is given all it lacks once it names a good key. The whole act failed, so nobody
+ * held the epoch it was added in, each with a secret of their own. */
+static void test_a_device_nothing_can_be_sealed_to(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN], none[FZN_AGREE_PUBLIC_LEN];
+	char reply[1024];
+	const uint8_t *key;
+	uint32_t e;
+
+	test_now = 9000u;
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	user_up(c, 0x33u);
+	a->groups.said = said_here;
+	lines_said = 0;
+	memset(none, 0, sizeof(none));
+	(void)fzn_prekey_issue(c->device.owner, none, 1000u, &c->sign, c->device.record);
+	key = fzn_contact_device_key(&c->device);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)tend(b, id);
+	sync(b, a, id);
+	(void)tend(a, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+	sync(a, c, id);
+	CHECK(fzn_node_groups_act(&c->groups, FZN_GROUP_ACT_HOST, id, c->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK,
+	      "fixture: C's device in the group");
+	sync(c, a, id);
+	e = epoch_of(a, id);
+	CHECK(tend(a, id) >= 1u, "a member's device with a bad key kept the epoch from everybody");
+	sync(a, b, id);
+	(void)tend(b, id);
+	CHECK(same_secret(a, b, id, e), "B does not hold the epoch a device with a bad key was added in");
+	CHECK(fzn_group_log_get(&a->ops, id, &g) == FZN_GROUP_LOG_OK && fzn_group_host(&g, key)
+	              && fzn_group_host(&g, key)->keyed_epoch == 0u,
+	      "a device nothing can be sealed to is listed as given the epoch");
+	CHECK(lines_said == 1u && strstr(last_said, "nothing can be sealed"), "nothing says why a device reads nothing");
+	test_now += 100000u;
+	CHECK(tend(a, id) == 0u && tend(b, id) == 0u && lines_said == 1u, "a device with a bad key is owed for ever");
+	CHECK(fzn_node_group_rename(&a->ops, id, "team", 4u) == FZN_CONTACT_OK
+	              && verb(a, "get group team host", reply, sizeof(reply)) && strstr(reply, ",0,unsealable")
+	              && !strstr(strstr(reply, ",0,unsealable") + 5, "unsealable"),
+	      "get group host does not say which device nothing can be sealed to");
+	/* A GOOD KEY NAMED: it has what it lacked, the group's older words too. */
+	(void)fzn_prekey_issue(c->device.owner, fzn_agree_secret_public(&c->agree_secret), 2000u, &c->sign, c->device.record);
+	sync(a, c, id);
+	CHECK(tend(c, id) == 1u, "a device with a new key did not name it");
+	sync(c, a, id);
+	CHECK(tend(a, id) >= 1u, "a device that named a good key is not given the epoch");
+	sync(a, c, id);
+	(void)tend(c, id);
+	CHECK(same_secret(a, c, id, e) && same_secret(a, c, id, e - 1u), "a device that named a good key does not read the group");
+	CHECK(verb(a, "get group team host", reply, sizeof(reply)) && !strstr(reply, "unsealable"),
+	      "a device that named a good key is said to be unable to read");
+	/* ALONE, with a key of its own nothing can be sealed to: no act, and no failure. */
+	user_up(b, 0x22u);
+	(void)fzn_prekey_issue(b->device.owner, none, 1000u, &b->sign, b->device.record);
+	(void)fzn_node_groups_act(&b->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	CHECK(tend(b, id) == 0u && !holds(b, id, 1u), "a secret was kept for an epoch nobody could be given");
+}
+
 /* THE LAST ADMIN'S LEAVE, sec 688: refused with the two ways out, and let
  * through once another member is an admin. */
 static void test_the_last_admin_is_told_the_ways_out(void)
@@ -2668,6 +2745,7 @@ int main(void)
 	test_the_suite_can_tell_pass_from_fail();
 	test_epochs_reach_members_and_no_one_else();
 	test_a_host_taken_out_by_its_person();
+	test_a_device_nothing_can_be_sealed_to();
 	test_a_device_listed_for_another_names_itself();
 	test_a_device_taken_out_as_anothers();
 	test_whose_a_device_is_in_every_order();

@@ -13272,6 +13272,7 @@ int fzn_rpc_group_hosts(fzn_rpc_t *c, const char *group, size_t group_len, fzn_r
 			const size_t state_len = (size_t)(row + row_len - c3 - 1);
 			const uint8_t state = state_len == 2 && memcmp(c3 + 1, "in", 2) == 0          ? FZN_RPC_GROUP_HOST_IN
 			                      : state_len == 9 && memcmp(c3 + 1, "taken-out", 9) == 0 ? FZN_RPC_GROUP_HOST_TAKEN_OUT
+			                      : state_len == 10 && memcmp(c3 + 1, "unsealable", 10) == 0 ? FZN_RPC_GROUP_HOST_UNSEALABLE
 			                                                                             : FZN_RPC_GROUP_HOST_OUT;
 			if (!group_host_keep(out, count, &cap, row, (size_t)(c1 - row), host, (uint32_t)keyed, state))
 				return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");

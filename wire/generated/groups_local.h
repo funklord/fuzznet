@@ -2270,7 +2270,7 @@ static inline void fzn_groups_local_host_row_keyed_set(situ_view_t view, uint32_
 	}
 }
 
-#define FZN_GROUPS_LOCAL_HOST_ROW_STATE_VALUE_MAX 2u
+#define FZN_GROUPS_LOCAL_HOST_ROW_STATE_VALUE_MAX 3u
 
 /** host_row.state : u8  at Dynamic
  * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -2918,7 +2918,7 @@ static inline situ_err_t fzn_groups_local_message_body_host_row_view(situ_view_t
 
 #define FZN_GROUPS_LOCAL_MESSAGE_BODY_HOST_ROW_NAME_LEN_VALUE_MAX 64u
 
-#define FZN_GROUPS_LOCAL_MESSAGE_BODY_HOST_ROW_STATE_VALUE_MAX 2u
+#define FZN_GROUPS_LOCAL_MESSAGE_BODY_HOST_ROW_STATE_VALUE_MAX 3u
 
 /** How many bytes a whole `message` needs, given `have` of them.
  *

@@ -7170,6 +7170,8 @@ static int do_group_hosts(const cli_opts_t *o, const char *cmd) {
 			printf("%s  %-20s  epoch %lu  %s\n", hex, hosts[i].member, (unsigned long)hosts[i].keyed,
 			       hosts[i].state == FZN_RPC_GROUP_HOST_IN          ? "in"
 			       : hosts[i].state == FZN_RPC_GROUP_HOST_TAKEN_OUT ? "TAKEN OUT by its person: still reads the group"
+			       : hosts[i].state == FZN_RPC_GROUP_HOST_UNSEALABLE
+			               ? "READS NOTHING: the key it gave the group cannot be used; it has to give another"
 			                                                        : "out of the group");
 		}
 		if (!n) printf("the group names no device\n");

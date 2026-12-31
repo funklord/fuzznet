@@ -885,28 +885,6 @@ static int sealed_nothing(const fzn_node_groups_t *g, const fzn_group_t *held, c
 	return g->host_out && g->host_out(g->host_out_ctx, held, h);
 }
 
-/* How many backfill acts one tend makes at most: the rest next time. */
-#define BACKFILL_PER_TEND 8u
-
-/* THE NEXT EPOCH A BACKFILL GIVES, to whichever host is furthest from it, while
- * this host holds it; 0 for none. */
-static uint32_t backfill_epoch(const fzn_node_groups_t *g, const fzn_group_t *held)
-{
-	uint32_t e = 0;
-	size_t i;
-
-	for (i = 0; i < held->n_hosts; i++) {
-		/* THE NEXT WITH A SECRET, an epoch never keyed stepped over (sec 1523). */
-		uint32_t want = fzn_group_backfill_next(held, &held->hosts[i]);
-
-		if (want > e && (held->backfill || want >= held->hosts[i].joined_epoch)
-		    && !sealed_nothing(g, held, &held->hosts[i])
-		    && secret_held(g, held, want))
-			e = want;
-	}
-	return e;
-}
-
 /* ONE LINE OF WHAT WAS DECIDED, to whoever asked to hear it. */
 #if defined(__GNUC__)
 static void say_log(const fzn_node_groups_t *g, fzn_entry_level_t level, const char *fmt, ...)
@@ -923,6 +901,79 @@ static void say_log(const fzn_node_groups_t *g, fzn_entry_level_t level, const c
 	(void)vsnprintf(line, sizeof(line), fmt, ap);
 	va_end(ap);
 	g->said(g->said_ctx, level, line);
+}
+
+/* WHETHER A SECRET CAN BE SEALED TO `h`, sec 2221: its act reads, and the prekey it carries is a
+ * point that agrees with a key. One that does not -- all zeros, or any of the few of low
+ * order -- agrees with nobody's, so this host's own tells. */
+static int sealable(const fzn_node_groups_t *g, const fzn_group_t *held, const fzn_group_host_t *h)
+{
+	static fzn_contact_device_t d;
+	uint8_t shared[FZN_AGREE_SHARED_LEN];
+	int ok;
+
+	if (!g->agree || !g->agree_secret)
+		return 1;
+	ok = fzn_group_log_host_device(&g->log, held, h, &d) == FZN_GROUP_LOG_OK
+	     && fzn_agree_shared(g->agree_secret, g->agree, d.record + FZN_PREKEY_OFF_PREKEY, shared) == FZN_AGREE_OK;
+	fzn_wipe(shared, sizeof(shared));
+	return ok;
+}
+
+/* `h` PASSED BY where a secret is sealed: taken out by its person, or nothing can be sealed to it.
+ * That was once the end of the whole act, so one member's device with a bad prekey kept a
+ * group's next epoch from everybody. It is asked again each time, and so given all it
+ * lacks once it names a good one. Said once for each listing of it. */
+static int passed_by(const fzn_node_groups_t *g, const fzn_group_t *held, const fzn_group_host_t *h)
+{
+	static struct {
+		uint8_t host[FZN_PUBKEY_LEN], group[FZN_GROUP_ID_LEN];
+		uint32_t seq;
+	} said[32];
+	static size_t at;
+	size_t i;
+
+	if (sealed_nothing(g, held, h))
+		return 1;
+	if (sealable(g, held, h))
+		return 0;
+	for (i = 0; i < 32u; i++)
+		if (said[i].seq == h->seq && memcmp(said[i].host, h->key, FZN_PUBKEY_LEN) == 0
+		    && memcmp(said[i].group, held->id, FZN_GROUP_ID_LEN) == 0)
+			return 1;
+	memcpy(said[at].host, h->key, FZN_PUBKEY_LEN);
+	memcpy(said[at].group, held->id, FZN_GROUP_ID_LEN);
+	said[at].seq = h->seq;
+	at = (at + 1u) % 32u;
+	say_log(g, FZN_ENTRY_WARNING,
+	        "group %02x%02x%02x%02x: nothing can be sealed to the key the device %02x%02x%02x%02x of member "
+	        "%02x%02x%02x%02x named in the act at %lu, so it reads nothing said here until it names another; the "
+	        "others are given the group's keys without it",
+	        held->id[0], held->id[1], held->id[2], held->id[3], h->key[0], h->key[1], h->key[2], h->key[3], h->owner[0],
+	        h->owner[1], h->owner[2], h->owner[3], (unsigned long)h->seq);
+	return 1;
+}
+
+/* How many backfill acts one tend makes at most: the rest next time. */
+#define BACKFILL_PER_TEND 8u
+
+/* THE NEXT EPOCH A BACKFILL GIVES, to whichever host is furthest from it, while
+ * this host holds it; 0 for none. */
+static uint32_t backfill_epoch(const fzn_node_groups_t *g, const fzn_group_t *held)
+{
+	uint32_t e = 0;
+	size_t i;
+
+	for (i = 0; i < held->n_hosts; i++) {
+		/* THE NEXT WITH A SECRET, an epoch never keyed stepped over (sec 1523). */
+		uint32_t want = fzn_group_backfill_next(held, &held->hosts[i]);
+
+		if (want > e && (held->backfill || want >= held->hosts[i].joined_epoch)
+		    && !passed_by(g, held, &held->hosts[i])
+		    && secret_held(g, held, want))
+			e = want;
+	}
+	return e;
 }
 
 /* WHO KEYS AN EPOCH, sec 2040: the host whose act began it -- the maker, the adder,
@@ -1065,20 +1116,24 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 		int owes = !fzn_group_commit(held, cur) || backfill_epoch(g, held) != 0;
 
 		for (i = 0; !owes && secret_held(g, held, cur) && i < held->n_hosts; i++)
-			owes = held->hosts[i].keyed_epoch != cur && !sealed_nothing(g, held, &held->hosts[i]);
+			owes = held->hosts[i].keyed_epoch != cur && !passed_by(g, held, &held->hosts[i]);
 		if (!owes || !keys_now(g, held, self))
 			return FZN_GROUP_LOG_OK;
 	}
 	/* THE CURRENT EPOCH: drawn here if nobody has, else sealed to whoever
 	 * lacks it, when this host holds it. */
 	if (!fzn_group_commit(held, cur)) {
+		/* THOSE IT CAN BE SEALED TO, before one is drawn: a secret kept for an act never
+		 * made is no epoch's. */
+		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
+			if (!passed_by(g, held, &held->hosts[i]))
+				to[n++] = &held->hosts[i];
+		if (!n)
+			return FZN_GROUP_LOG_OK;
 		if (!g->rng->fill(g->rng->ctx, secret, sizeof(secret))
 		    || !fzn_group_epoch_commit(g->log.hash, id, cur, secret, commit)
 		    || !secret_keep(g, id, cur, secret))
 			return FZN_GROUP_LOG_ERR_BACKEND;
-		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
-			if (!sealed_nothing(g, held, &held->hosts[i]))
-				to[n++] = &held->hosts[i];
 		err = seal_keys(g, held, cur, secret, commit, to, n);
 		memset(secret, 0, sizeof(secret));
 		if (err != FZN_GROUP_LOG_OK)
@@ -1089,7 +1144,7 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 	}
 	if (secret_of(g, held, cur, secret)) {
 		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
-			if (held->hosts[i].keyed_epoch != cur && !sealed_nothing(g, held, &held->hosts[i]))
+			if (held->hosts[i].keyed_epoch != cur && !passed_by(g, held, &held->hosts[i]))
 				to[n++] = &held->hosts[i];
 		err = n ? seal_keys(g, held, cur, secret, fzn_group_commit(held, cur), to, n)
 		        : FZN_GROUP_LOG_OK;
@@ -1114,7 +1169,7 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 		for (i = 0, n = 0; i < held->n_hosts && n < FZN_GROUP_KEYS_PER_ACT; i++)
 			if (fzn_group_backfill_next(held, &held->hosts[i]) == e
 			    && (held->backfill || e >= held->hosts[i].joined_epoch)
-			    && !sealed_nothing(g, held, &held->hosts[i]))
+			    && !passed_by(g, held, &held->hosts[i]))
 				to[n++] = &held->hosts[i];
 		err = seal_keys(g, held, e, secret, fzn_group_commit(held, e), to, n);
 		memset(secret, 0, sizeof(secret));
@@ -1622,7 +1677,8 @@ static size_t get_group_water(const fzn_node_groups_t *g, const uint8_t *id, con
  * `MEMBER,HOST,KEYED,STATE`: its member by this user's contact name, else
  * their key in hex; its key; the newest epoch sealed to it, 0 for none; and
  * `in`, `taken-out` (listed still, though its own person took it out, by this
- * host's judgement) or `out` (the log took it out). */
+ * host's judgement), `unsealable` (sec 2221: nothing can be sealed to the key it
+ * named, so it reads nothing until it names another) or `out` (the log took it out). */
 static size_t get_group_hosts(const fzn_node_groups_t *g, const uint8_t *id, const uint8_t *word,
                               size_t word_len, char *reply, size_t cap)
 {
@@ -1669,6 +1725,7 @@ static size_t get_group_hosts(const fzn_node_groups_t *g, const uint8_t *id, con
 		             listed ? (unsigned long)held->hosts[i].keyed_epoch : 0ul,
 		             !listed                                   ? "out"
 		             : sealed_nothing(g, held, &held->hosts[i]) ? "taken-out"
+		             : !sealable(g, held, &held->hosts[i])      ? "unsealable"
 		                                                        : "in");
 		if (k < 0 || limit - used < (size_t)k)
 			break;

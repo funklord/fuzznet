@@ -129,6 +129,9 @@ private:
 	QLabel *m_taken_note;
 	QPushButton *m_take_out;
 	QStringList m_taken_keys, m_taken_said;
+	/* THE DEVICES THAT CAN READ NOTHING, sec 2221, and what is said of them. */
+	QStringList m_unsealable_said;
+	QLabel *m_unsealable_note;
 	fzn_press_again m_again; /* Leave, Remove and the admin acts asked again, secs 1515, 1720 */
 	QLabel *m_status;
 };

@@ -113255,3 +113255,21 @@ of it, by that record's time. One an older program kept is answered as of when i
 
 **Tests:** `messages_test`, a reading far ahead. Sabotage: `message-read-far-ahead`, `message-read-far-ahead-bars`,
 `message-read-far-ahead-shown`.
+
+**One member's device with a prekey nothing can be sealed to kept a group's next epoch from everybody.** A host's prekey is signed
+by it and nobody judges whether it is a key: all zeros agrees with no secret. The act that seals an epoch to thirty devices
+failed at that one, after the secret was drawn and kept: no act was made, and each host went on under a secret of its own.
+**Such a host is passed by** (`passed_by`): the others are given theirs, it stands as given nothing, and is asked again at each
+tend, so it has all it lacks as soon as it names a good key. Where none is left no secret is drawn.
+
+- **And it is said**: once in the log; `get group NAME host` gives its state `unsealable`, the terminal "READS NOTHING: the key it
+  gave the group cannot be used", and the Members page the same of whose device it is, to every member, with nothing to
+  press: only its person can mend it.
+- **On the local leg `host_row`'s state may be 3** (`FZN_RPC_GROUP_HOST_UNSEALABLE`). A client from before beside a daemon from
+  after finds the list of a group's hosts unreadable while such a host is in it, and only then. Nothing between hosts changed.
+
+*Rejected:* the HOST or ADD act refused for such a key (an older build takes it, and the logs would part).
+
+**Tests:** `groups_test`, a device nothing can be sealed to; `group_view_test`. Sabotage: `group-unsealable-host-fails-all`,
+`group-unsealable-host-not-said`, `group-unsealable-said-each-round`, `group-secret-kept-for-nobody`,
+`group-view-unsealable-not-shown`.
