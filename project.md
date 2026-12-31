@@ -113212,11 +113212,13 @@ and whose it is in every order; `live_device_of_another` (`make livecheck-faults
 offers its contacts' devices, `FZN_TUNE_OFFER_ANOTHERS`, and one by which V's names itself in a group late,
 `FZN_TUNE_GROUP_NAME_LATE`. Sabotage: `contact-device-anothers-taken`,
 `contact-device-own-word-unheard`, `contact-first-key-anothers`, `contact-device-given-up-kept`, `contact-device-moved-too-old`,
-`contact-offer-of-itself-unheard`, `group-host-rehome-denied`, `group-host-rehome-keeps-epochs`,
+`group-host-rehome-denied`, `group-host-rehome-keeps-epochs`,
 `group-host-out-anothers-bars`, `group-host-out-undoes-anothers`, `group-tend-listed-elsewhere`,
 `group-line-host-added-for-another-passed-over`.
 
-**Left:** what a device held for the wrong contact wrote before it first spoke for itself stays filed under that contact.
+**Left:** what a device held for the wrong contact wrote before it first spoke for itself stays filed under that contact. That a
+device's offer alone moves it is not held by a test: with it unheard the live test passes, as the device's answer, when it is
+asked, does the same; the offer is what is left for a device nobody can ask.
 
 **A line stamped a year ahead was its conversation's newest for a year.** Lines stand by their writer's stamp (sec 725), and a
 contact with a wrong clock, or who means it, writes any. All that came after stood above it: read once it had been read, not

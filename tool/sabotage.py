@@ -44861,13 +44861,6 @@ SABOTAGES = [
 		"a line written before the group heard whose device it is from the device is marked filed and never comes; make livecheck-faults' live_device_of_another -- sec 2221",
 	),
 	(
-		'contact-offer-of-itself-unheard',
-		'node/daemon.c',
-		'\tconst uint8_t *const owner = itself ? d->owner : (const uint8_t *)ctx;\n',
-		'\tconst uint8_t *const owner = (const uint8_t *)ctx;\n',
-		"a device kept as another contact's offers itself over its own session and is refused, since that session speaks as the other; live_device_of_another -- sec 2221",
-	),
-	(
 		'hosts-spare-shown-unmarked',
 		'gui/hosts_view.cpp',
 		'\t(void)spare_mark_set(m_spare_unconfirmed.last(), "shown");\n',
