@@ -113353,8 +113353,10 @@ of clock on a busy machine, in which the host answered nobody. Now it is 10 ms, 
   the instant it was asked for until the alarm rings, while the same occurrences are moved out of the series, and for a day at
   most, for the zones' sake. A clock set back has it found again. After a note written that one is read, and walked with the
   series whose occurrence it is, and no other.
-- **There is a row for each event and task of the last walk**, so never more than there are notes; one trashed, purged or gone
-  has none.
+- **There is a row for each event and task of the last walk**, so never more than are held; one trashed, purged or gone has
+  none. An event changed on two devices at once is two versions, and each has its own row, being kept by the body's root as
+  much as by the id: by the id alone, as it was first written, one version's alarm was told for both, the other's never rang,
+  and both were read again at every walk.
 
 *Rejected:* beginning a series' walk near the clock rather than at its start: a rule's COUNT, and which weeks an interval
 takes, are counted from the first. So a long series still costs its 16 ms when it is itself written, once.
@@ -113398,13 +113400,13 @@ between the two, it is wanted as before: left, as a stop there is told from a wa
 **Tests:** backup_file_test, `killed_everywhere`, stopped at every write, rename and unlink; files_test, `test_a_leaf_that_will_not_read`
 and its neighbours, and `test_a_put_refused_at_its_names`; alarm_test, `test_a_zone_read_once`; notes_test,
 `test_alarms_kept_as_walked`, 400 random rules, zones, steps of the clock and edits beside a walk made anew by a process that
-keeps nothing; catalog_sync_test, `test_a_catalog_begun_again` and `test_held_by_its_head`; file_catalog_test,
+keeps nothing, and `test_alarms_of_two_versions`; catalog_sync_test, `test_a_catalog_begun_again` and `test_held_by_its_head`; file_catalog_test,
 `test_a_scan_that_waited`; live_catalog_pull, phase l. *Sabotage:* restore-dropped-under-its-name, restore-dropped-name-not-synced,
 restore-over-one-waiting-store-first, restore-left-over-stays, backup-holds-a-restore-let-go, restore-in-place-not-synced;
 files-scrub-unread-leaf-is-the-disk, files-scrub-unread-leaf-for-want-of-memory, files-scrub-reads-a-leaf-once,
 files-scrub-unread-tree-is-the-disk, files-scrub-unread-node-is-the-disk, files-scrub-dead-disk-lets-all-go;
 alarm-zone-read-for-each, alarm-zone-of-another, alarms-kept-past-their-ring, alarms-kept-over-a-step-back,
-alarms-kept-as-a-week-moves, alarms-kept-for-ever, alarms-kept-of-notes-gone, alarms-walked-all-anew, alarms-of-the-old-text,
-alarms-read-all-anew; catalog-pull-by-the-number, catalog-pull-older-newest-taken, catalog-pull-the-rest-left,
+alarms-kept-as-a-week-moves, alarms-kept-for-ever, alarms-kept-of-notes-gone, alarms-walked-all-anew, alarms-read-all-anew,
+alarms-kept-one-of-two-versions; catalog-pull-by-the-number, catalog-pull-older-newest-taken, catalog-pull-the-rest-left,
 catalog-pull-head-never-seen, catalog-serve-ready-of-the-one-before, catalog-serve-part-of-the-one-before;
 scan-newest-before-the-lock; files-put-refused-stays-wanted, files-put-refused-wants-no-more: each caught.

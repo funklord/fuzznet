@@ -25780,18 +25780,18 @@ SABOTAGES = [
 		"a note written has every event of ten years walked again, seconds of it at each; notes_test -- sec 2222",
 	),
 	(
-		"alarms-of-the-old-text",
-		'node/notes.c',
-		"(!memcmp(row->root, meta.content.root, sizeof(row->root))\n",
-		"(1\n",
-		"a meeting moved to another hour rings at its old one; notes_test -- sec 2222",
-	),
-	(
 		"alarms-read-all-anew",
 		'node/notes.c',
-		"(!memcmp(row->root, meta.content.root, sizeof(row->root))\n",
-		"(0\n",
+		"\t\tif ((row = item_of(node, &meta, before)) != NULL) {\n",
+		"\t\tif ((row = item_of(node, &meta, 0u)) != NULL) {\n",
 		"a note written has every event and task of the calendar read again; notes_test -- sec 2222",
+	),
+	(
+		"alarms-kept-one-of-two-versions",
+		'node/notes.c',
+		"\tif ((c = memcmp(a->id, b->id, sizeof(a->id))) != 0 || (c = memcmp(a->root, b->root, sizeof(a->root))) != 0)\n",
+		"\tif ((c = memcmp(a->id, b->id, sizeof(a->id))) != 0)\n",
+		"an event changed on two devices at once rings at one version's time, the other's never, and a meeting moved to another hour at its old one; notes_test -- sec 2222",
 	),
 	(
 		"alarms-kept-of-notes-gone",

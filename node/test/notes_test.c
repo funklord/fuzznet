@@ -18,6 +18,7 @@
 #include "group_fixture.h"
 #include "../../notes/received.h"
 #include "../../notes/text.h"
+#include "../../pim/event.h"
 #include "../../notes/test/blob_stub.h"
 #include "../../notes/test/chain_stub.h"
 #include "../../wire/cmd.h"
@@ -6749,34 +6750,89 @@ static void test_alarms_kept_as_walked(void)
 		              && fzn_node_notes_alarms_walked == walked + 1u,
 		      "and then walked for again");
 	}
-	/* A DAY AT MOST, so that a zone's new rules are read. */
-	{
-		static const char far_off[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20400101T090000Z\r\nSUMMARY:Far off\r\n"
-		                              "BEGIN:VALARM\r\nTRIGGER:PT0S\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-		int64_t fire = 0;
-		uint8_t id[FZN_TREE_ID_LEN];
-		size_t which, walked;
-
-		setup(0);
-		notes.store.stamp = written_stamp;
-		notes_written++;
-		CHECK(ask("add folder top Calendar") == FZN_REPLY_OK, "fixture: a folder of one");
-		take_id(folder);
-		snprintf(line, sizeof(line), "add import %s %s", folder, path);
-		CHECK(put_file(path, far_off, sizeof(far_off) - 1u) && ask(line) == FZN_REPLY_OK
-		              && fzn_node_notes_alarm_next(&notes, 1767225600, &fire, id, &which) && fire == 2209021200,
-		      "fixture: an event far off");
-		walked = fzn_node_notes_alarms_walked;
-		CHECK(fzn_node_notes_alarm_next(&notes, 1767225600 + 86399, &fire, id, &which) && fire == 2209021200
-		              && fzn_node_notes_alarms_walked == walked,
-		      "its alarm is kept for a day");
-		CHECK(fzn_node_notes_alarm_next(&notes, 1767225600 + 86400, &fire, id, &which) && fire == 2209021200
-		              && fzn_node_notes_alarms_walked == walked + 1u,
-		      "and then walked for again");
-	}
 	(void)unlink(path);
 	notes.store.stamp = NULL;
 	clock_ms = was;
+}
+
+static uint8_t event_text[2048];
+static size_t event_text_len;
+
+static int event_taken(void *ctx, const uint8_t *summary, size_t summary_len, const uint8_t *labels, size_t labels_len,
+                       const uint8_t *text, size_t text_len, size_t left_out)
+{
+	(void)left_out, (void)ctx, (void)summary, (void)summary_len, (void)labels, (void)labels_len;
+	if (text_len > sizeof(event_text))
+		return 1;
+	memcpy(event_text, text, text_len);
+	event_text_len = text_len;
+	return 0;
+}
+
+/* AN EVENT CHANGED ON TWO DEVICES AT ONCE, sec 2222: two versions of one note, each with its own
+ * alarm. Kept by the note alone, one's was told for both and the other's never rang. */
+static void test_alarms_of_two_versions(void)
+{
+	static const char ics[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:two@example.org\r\nDTSTART:20260110T%s0000Z\r\n"
+	                          "SUMMARY:Dentist\r\nBEGIN:VALARM\r\nTRIGGER:PT0S\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+	                          "END:VCALENDAR\r\n";
+	const int64_t after = 1767225600, nine = after + 9 * 86400 + 9 * 3600;
+	static fzn_notes_writer_t peer_only;
+	fzn_notes_author_t other;
+	fzn_note_t with;
+	struct alarms_all kept = { 0 }, anew;
+	char path[96], text[1024], line[256], folder[65], event[65];
+	uint8_t id[FZN_TREE_ID_LEN], found[FZN_TREE_ID_LEN];
+	int64_t fire = 0;
+	size_t which, read, walked, i;
+
+	setup(1);
+	notes.store.stamp = written_stamp;
+	notes_written++;
+	snprintf(path, sizeof(path), "/tmp/fzn-notes-two-%ld.ics", (long)getpid());
+	CHECK(ask("add folder top Calendar") == FZN_REPLY_OK, "fixture: a folder");
+	take_id(folder);
+	snprintf(text, sizeof(text), ics, "09");
+	snprintf(line, sizeof(line), "add import %s %s", folder, path);
+	CHECK(put_file(path, text, strlen(text)) && ask(line) == FZN_REPLY_OK
+	              && fzn_node_notes_alarm_next(&notes, after, &fire, id, &which) && fire == nine,
+	      "fixture: an event at nine");
+	(void)unlink(path);
+	for (i = 0; i < FZN_TREE_ID_LEN; i++)
+		snprintf(event + 2u * i, 3u, "%02x", id[i]);
+	snprintf(text, sizeof(text), ics, "07");
+	CHECK(fzn_event_from_ical((const uint8_t *)text, strlen(text), event_taken, NULL, NULL, NULL) == 1,
+	      "fixture: the event at seven");
+	/* APART: a writer that names no version of this host's, as in the test of a place disputed. */
+	other = notes.author;
+	other.issuer = PEER;
+	other.sign = &PEER_SIGN;
+	memcpy(peer_only.key, PEER, FZN_PUBKEY_LEN);
+	other.policy = fzn_notes_policy_writers(&peer_only, 1u);
+	memset(&with, 0, sizeof(with));
+	with.text = event_text;
+	with.text_len = event_text_len;
+	CHECK(fzn_notes_edit(&other, id, FZN_NOTES_EDIT_TEXT, &with, 0u, 0u, now_ms()) == FZN_NOTES_OK,
+	      "fixture: the other device's version, not having this one's");
+	notes_written++;
+	snprintf(line, sizeof(line), "get note %s", event);
+	CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 "), "fixture: two versions");
+	CHECK(fzn_node_notes_alarm_next(&notes, after, &fire, found, &which) && fire == nine - 7200
+	              && !memcmp(found, id, sizeof(id)),
+	      "the sooner of two versions' alarms is not the next");
+	CHECK(fzn_node_notes_alarm_next(&notes, nine - 7200, &fire, found, &which) && fire == nine,
+	      "the later of two versions' alarms never rings");
+	CHECK(fzn_node_notes_alarms_due(&notes, after, ALARMS_END, alarm_folded, &kept) == 2u, "two versions' alarms were not both due");
+	CHECK(alarms_anew(after, &kept, &anew) && anew.count == 2u && anew.mark == kept.mark && kept.kept == 2u && anew.kept == 2u,
+	      "what is kept of two versions is not what a walk made anew finds, or not two rows");
+	/* AND A WALK AFTER another note is written reads neither again. */
+	read = fzn_node_notes_items_read;
+	walked = fzn_node_notes_alarms_walked;
+	notes_written++;
+	CHECK(fzn_node_notes_alarms_due(&notes, after, ALARMS_END, alarm_folded, &kept) == 2u
+	              && fzn_node_notes_items_read == read && fzn_node_notes_alarms_walked == walked,
+	      "two versions of an event were read again at a walk with neither changed");
+	notes.store.stamp = NULL;
 }
 
 int main(void)
@@ -6829,6 +6885,7 @@ int main(void)
 	test_a_partner_seen_in_the_future_ages_from_now();
 	test_search();
 	test_alarms_kept_as_walked();
+	test_alarms_of_two_versions();
 
 	if (failures) {
 		fprintf(stderr, "notes_test: %d of %d checks failed\n", failures, checks);

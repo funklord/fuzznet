@@ -6620,8 +6620,9 @@ static struct {
  * changed since: any note written, and any record that came, had every one read and walked through
  * all it had been, seconds of it where a calendar holds twenty daily events of ten years.
  *
- * By the note's id and its body's root, under which the bytes never change (sec 522). One row a
- * note seen in the last walk, in order of id, so there are never more than there are notes; the
+ * By the note's id and its body's root, under which the bytes never change (sec 522), and by both:
+ * a note changed on two devices at once is two versions in the view, each with its own alarm. A row
+ * for each version seen in the last walk, in that order, so there are never more than are held; the
  * next firing kept is good for any instant from the one it was asked for until it rings, there
  * being none between, while the same occurrences are moved out of it. A day at most, so that a
  * zone the host is given new rules for is read again. */
@@ -6675,9 +6676,14 @@ static int item_uid(const uint8_t *body, size_t len, int task, const uint8_t **u
 	return 0;
 }
 
-static int by_item_id(const void *a, const void *b)
+static int by_item(const void *pa, const void *pb)
 {
-	return memcmp(((const struct item_kept *)a)->id, ((const struct item_kept *)b)->id, FZN_TREE_ID_LEN);
+	const struct item_kept *a = pa, *b = pb;
+	int c;
+
+	if ((c = memcmp(a->id, b->id, sizeof(a->id))) != 0 || (c = memcmp(a->root, b->root, sizeof(a->root))) != 0)
+		return c;
+	return (int)a->task - (int)b->task;
 }
 
 static int by_moved(const void *pa, const void *pb)
@@ -6692,23 +6698,18 @@ static int by_moved(const void *pa, const void *pb)
 	return a->at < b->at ? -1 : a->at > b->at;
 }
 
-/* The row of `id` among the first `count`, or NULL. */
-static struct item_kept *item_of(const uint8_t id[FZN_TREE_ID_LEN], size_t count)
+/* The row of the version `node` is, `meta` its own, among the first `count`, or NULL. */
+static struct item_kept *item_of(const fzn_tree_node_t *node, const fzn_note_meta_t *meta, size_t count)
 {
-	size_t lo = 0, hi = count;
+	struct item_kept one;
 
-	while (lo < hi) {
-		const size_t mid = lo + (hi - lo) / 2u;
-		const int c = memcmp(item_table.rows[mid].id, id, FZN_TREE_ID_LEN);
-
-		if (!c)
-			return &item_table.rows[mid];
-		if (c < 0)
-			lo = mid + 1u;
-		else
-			hi = mid;
-	}
-	return NULL;
+	if (!count)
+		return NULL;
+	memset(&one, 0, sizeof(one));
+	memcpy(one.id, node->id, sizeof(one.id));
+	memcpy(one.root, meta->content.root, sizeof(one.root));
+	one.task = node->content_type == FZN_NOTE_TYPE_TASK;
+	return bsearch(&one, item_table.rows, count, sizeof(one), by_item);
 }
 
 /* AN EVENT OR A TASK the walks are for: held where the root reaches it, neither being purged nor
@@ -6736,17 +6737,14 @@ static int item_row_read(fzn_node_notes_t *n, const fzn_tree_node_t *node, struc
 	if (read_note(n, &n->store, node, &meta, &note) != FZN_NOTES_OK)
 		return 0;
 	fzn_node_notes_items_read++;
-	free(row->uid);
 	memset(row, 0, sizeof(*row));
 	memcpy(row->id, node->id, sizeof(row->id));
 	memcpy(row->root, meta.content.root, sizeof(row->root));
 	row->task = node->content_type == FZN_NOTE_TYPE_TASK;
 	row->stands_in = (uint8_t)(fzn_item_recurrence_id(note.text, note.text_len, row->task, host_zone(), &row->moved_at) != 0);
 	if (item_uid(note.text, note.text_len, row->task, &uid, &uid_len) && uid_len <= MOVED_UID_MAX) {
-		if (!(row->uid = malloc(uid_len))) {
-			memset(row->root, 0, sizeof(row->root));
+		if (!(row->uid = malloc(uid_len)))
 			return 0;
-		}
 		memcpy(row->uid, uid, uid_len);
 		row->uid_len = (uint16_t)uid_len;
 	}
@@ -6770,11 +6768,8 @@ static int items_load(fzn_node_notes_t *n)
 
 		if (!item_live(&n->store, i, &meta))
 			continue;
-		row = item_of(node->id, before);
-		if (row) {
-			row->here = (uint8_t)((!memcmp(row->root, meta.content.root, sizeof(row->root))
-			                       && row->task == (node->content_type == FZN_NOTE_TYPE_TASK))
-			                      || item_row_read(n, node, row));
+		if ((row = item_of(node, &meta, before)) != NULL) {
+			row->here = 1;
 			continue;
 		}
 		if (item_table.count == item_table.cap) {
@@ -6794,7 +6789,7 @@ static int items_load(fzn_node_notes_t *n)
 		fresh.here = 1;
 		item_table.rows[item_table.count++] = fresh;
 	}
-	/* THOSE GONE let go of, so there are no more than there are notes. */
+	/* THOSE GONE let go of, so there are no more than are held. */
 	for (i = k = 0; i < item_table.count; i++) {
 		if (item_table.rows[i].here)
 			item_table.rows[k++] = item_table.rows[i];
@@ -6802,8 +6797,17 @@ static int items_load(fzn_node_notes_t *n)
 			free(item_table.rows[i].uid);
 	}
 	item_table.count = k;
-	if (k)
-		qsort(item_table.rows, k, sizeof(*item_table.rows), by_item_id);
+	if (!k)
+		return whole;
+	qsort(item_table.rows, k, sizeof(*item_table.rows), by_item);
+	/* ONE ROW FOR TWO VERSIONS OF ONE BODY, a note put in two places at once: both were read. */
+	for (i = k = 1; i < item_table.count; i++) {
+		if (by_item(&item_table.rows[k - 1u], &item_table.rows[i]) != 0)
+			item_table.rows[k++] = item_table.rows[i];
+		else
+			free(item_table.rows[i].uid);
+	}
+	item_table.count = k;
 	return whole;
 }
 
@@ -6953,7 +6957,7 @@ static size_t alarm_walk(fzn_node_notes_t *n, int64_t after, int64_t until,
 		struct item_kept *row;
 		fzn_note_meta_t meta;
 
-		if (!item_live(store, i, &meta) || !(row = item_of(node->id, item_table.count)) || !item_alarm(n, node, row, after)
+		if (!item_live(store, i, &meta) || !(row = item_of(node, &meta, item_table.count)) || !item_alarm(n, node, row, after)
 		    || !row->found)
 			continue;
 		if (due && row->fire <= until) {
