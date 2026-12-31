@@ -1678,6 +1678,50 @@ static void test_large_items_pulled_and_pushed(void)
 	      "a receiver that would not stage kept the large item");
 }
 
+/* A LARGE ITEM WHOSE FILE IS GONE, or is short of its end, sec 2224: a disk's bad
+ * sector or a file taken away by hand. It is passed over and said, and all after it
+ * is pushed; and it goes too once it can be read. */
+static void test_an_unreadable_item_keeps_nothing_back(void)
+{
+	static uint8_t reply[8192];
+	uint8_t s1[FZN_PUBKEY_LEN], item[64], id[FZN_BUCKETS_ID_LEN];
+	fzn_reconcile_settled_t settled;
+	fzn_reconcile_filer_t pushing = LARGE_A;
+	fzn_reconcile_bucket_tally_t t;
+	size_t gone;
+
+	memset(&receiving, 0, sizeof(receiving));
+	receiving.taking = 1;
+	for (gone = 0; gone < 2u; gone++) {
+		large_fresh();
+		memset(&settled, 0, sizeof(settled));
+		settled.hash = &HASH;
+		settled.now = 1000u;
+		pushing.settled = &settled;
+		CHECK(large_fixture(s1, id)
+		              && fzn_buckets_add(&A, FZN_BUCKETS_LOGS, s1, 791u, item, item_of(item, 8u, 40u), NULL)
+		                         == FZN_BUCKETS_OK,
+		      "fixture: a large item, a small one beside it and one a month on");
+		if (gone)
+			large_a.items[0].used = 0;
+		else
+			large_a.items[0].len = LARGE_LEN / 2u;
+		CHECK(fzn_reconcile_push(&A, FZN_BUCKETS_LOGS, NULL, &pushing, NULL, large_to_b, NULL, reply,
+		                         FZN_RECONCILE_REPLY_MIN, &t)
+		                      == FZN_RECONCILE_OK
+		              && t.sent == 2u && t.unread == 1u && !fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id),
+		      "an item whose file would not read kept what is after it from the peer, or was not said");
+		large_a.items[0].used = 1;
+		large_a.items[0].len = LARGE_LEN;
+		CHECK(fzn_reconcile_push(&A, FZN_BUCKETS_LOGS, NULL, &pushing, NULL, large_to_b, NULL, reply,
+		                         FZN_RECONCILE_REPLY_MIN, &t)
+		                      == FZN_RECONCILE_OK
+		              && t.sent == 1u && t.unread == 0u && fzn_buckets_has(&B, FZN_BUCKETS_LOGS, id),
+		      "an item whose file reads again was not pushed");
+		fzn_reconcile_settled_free(&settled);
+	}
+}
+
 /* LET GO ONE ITEM, sec 572: its id stays counted and held, the digest
  * unchanged; it is served as not held, never taken back, and a peer
  * lacking it fetches nothing. */
@@ -2846,6 +2890,7 @@ int main(void)
 	test_ids_served_leave_the_buckets_room();
 	test_what_a_push_does_not_leave();
 	test_large_items_pulled_and_pushed();
+	test_an_unreadable_item_keeps_nothing_back();
 	test_an_item_let_go();
 	test_items_are_swept_out();
 	test_past_any_fixed_room();

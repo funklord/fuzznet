@@ -3009,6 +3009,12 @@ static int put_go(fzn_reconcile_talk_t *t)
 		if (!filer || !filer->read
 		    || fzn_buckets_ref(f->b, f->kind, f->id, f->ref, &f->ref_len, &f->size) != FZN_BUCKETS_OK)
 			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+		/* ITS FILE GONE, or short of its end: this one passed over and
+		 * counted, and the push goes on (sec 2224). */
+		if (!readable(filer, f->ref, f->ref_len, f->size)) {
+			tally->unread++;
+			STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+		}
 		f->len = (size_t)f->size;
 		f->large = 1;
 	} else if (got != FZN_BUCKETS_OK) {
@@ -3040,8 +3046,10 @@ static int put_go(fzn_reconcile_talk_t *t)
 		fzn_reconcile_wire_fzn_reconcile_item_put_len_set(&m, v, (uint16_t)f->n);
 		if (f->large) {
 			if (f->n && !filer->read(filer->ctx, f->ref, f->ref_len, f->offset,
-			                         fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), f->n))
-				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			                         fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), f->n)) {
+				tally->unread++;
+				STEP_DONE_WITH(f, FZN_RECONCILE_OK);
+			}
 		} else {
 			memcpy(fzn_reconcile_wire_fzn_reconcile_item_put_bytes_ptr(v), t->pushed_item + f->offset, f->n);
 		}

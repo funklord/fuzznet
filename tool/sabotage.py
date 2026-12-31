@@ -6027,6 +6027,13 @@ SABOTAGES = [
 		"a file attached under a long name is shown as the mail's text; mail_test -- sec 2224",
 	),
 	(
+		"reconcile-unreadable-stops-the-push",
+		"node/reconcile.c",
+		"\t\t\ttally->unread++;\n\t\t\tSTEP_DONE_WITH(f, FZN_RECONCILE_OK);\n",
+		"\t\t\ttally->unread++;\n\t\t\tSTEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);\n",
+		"one file gone keeps every later month of its kind from a peer; buckets_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",

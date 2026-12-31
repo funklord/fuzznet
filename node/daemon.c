@@ -9445,6 +9445,8 @@ static struct {
 	size_t lines_lacked, lines_filed, lines_passed, lines_pushed;
 	size_t segments_taken, segments_refused, segments_pushed;
 	size_t pieces_taken, pieces_pushed, pieces_refused;
+	/* Kept here and not readable, the most that any one peer lacks (sec 2224). */
+	size_t segments_unread, pieces_unread;
 	/* Requests out now, and at most together. */
 	size_t out, most_out, talks;
 	/* ITS OWN WORK in its steps, between the round's -- the round's parts
@@ -9604,6 +9606,8 @@ static void reconcile_part_over(struct reconcile_peer *rp, fzn_reconcile_err_t e
 			say(FZN_ENTRY_WARNING, "log/copy", "logs to %s: %s", pt->host, fzn_reconcile_err_str(err));
 		else
 			reconcile_pass.segments_pushed += bt->sent;
+		if (bt->unread > reconcile_pass.segments_unread)
+			reconcile_pass.segments_unread = bt->unread;
 		if (bt->unnamed_peer)
 			say(FZN_ENTRY_DEBUG, "node/rule-load", "logs pushed to %s counted for no rule: it runs a fuzznet "
 			    "from before that names none, and was pushed to as ever", pt->host);
@@ -9621,6 +9625,8 @@ static void reconcile_part_over(struct reconcile_peer *rp, fzn_reconcile_err_t e
 		if (err != FZN_RECONCILE_OK)
 			say(FZN_ENTRY_WARNING, "log/copy", "pieces to %s: %s", pt->host, fzn_reconcile_err_str(err));
 		else {
+			if (bt->unread > reconcile_pass.pieces_unread)
+				reconcile_pass.pieces_unread = bt->unread;
 			reconcile_pass.pieces_pushed += bt->sent;
 			reconcile_pass.pieces_refused += bt->refused;
 		}
@@ -10079,6 +10085,8 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
  * at once it asked. */
 static void reconcile_settle(void)
 {
+	/* What was said of the unreadable last. */
+	static size_t segments_unread, pieces_unread;
 	size_t left;
 
 	filing_from = NULL;
@@ -10095,6 +10103,18 @@ static void reconcile_settle(void)
 		say(reconcile_pass.pieces_refused ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "log/copy",
 		    "pieces of archived segments: %zu taken, %zu pushed, %zu refused there", reconcile_pass.pieces_taken,
 		    reconcile_pass.pieces_pushed, reconcile_pass.pieces_refused);
+	/* SAID AS IT CHANGES, not each minute for as long as the file is gone. */
+	if (reconcile_pass.segments_unread != segments_unread || reconcile_pass.pieces_unread != pieces_unread) {
+		segments_unread = reconcile_pass.segments_unread;
+		pieces_unread = reconcile_pass.pieces_unread;
+		if (segments_unread || pieces_unread)
+			say(FZN_ENTRY_WARNING, "log/copy",
+			    "%zu log segment(s) and %zu piece(s) kept here would not be read to give to a peer that lacks them: "
+			    "their files are gone or the disk refused; passed over, and all others given", segments_unread,
+			    pieces_unread);
+		else
+			say(FZN_ENTRY_NOTE, "log/copy", "every log segment and piece a peer lacked could be read again");
+	}
 #endif
 	/* EVERY PASS THAT RAN SAYS SO, at debug, as the trim's and the cut's do. */
 	say(FZN_ENTRY_DEBUG, "reconcile",

@@ -113488,3 +113488,10 @@ RFC 2231 has it. So of a mail in HTML with a text file attached, the file was sh
 brought in whole, the file was not set aside, so a large mail was refused for its size. The same
 of a `Content-Type` past 1024 bytes, whose photo was text. What a part is stands first in either, and is read however
 long the rest. **Tests:** `mail_test`; `mail_fuzz` under the sanitizers. Sabotage: `mail-long-name-is-no-attachment`.
+
+**One log file gone kept every later one from a peer.** What a host pushes of its logs, and of the pieces of its archive, it
+reads from their files as each is sent. One that would not read -- removed by hand, or a disk's bad sector -- ended the push
+of that kind to that peer, each round and at the same place, so no month after it ever went there: a piece's keeper
+with one bad sector gave its peers nothing more, which is when a copy elsewhere is wanted. It is passed over now, the rest go,
+and it goes too once it reads. The log says how many as that number changes. **Tests:** `buckets_test`. Sabotage:
+`reconcile-unreadable-stops-the-push`.

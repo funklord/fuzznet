@@ -364,6 +364,7 @@ typedef struct fzn_reconcile_bucket_tally {
 	size_t refused;  /* items judged and refused, or not their id */
 	size_t full;     /* 1 when either side has too many buckets to list */
 	size_t moved;    /* buckets whose ids moved while gone through: from their start next (sec 2209) */
+	size_t unread;   /* items kept by their kind whose bytes would not read here, passed over (push, sec 2224) */
 	/* PUSHED FOR THE PEER'S RULES, sec 2102: pieces whose answer named the
 	 * rule that took them, and 1 where the peer answered ITEM_PUT_RULED in
 	 * words, a host from before. */
