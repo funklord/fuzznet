@@ -167,21 +167,37 @@ void fzn_record_held_init(fzn_record_held_t *h, const fzn_record_store_ops_t *ba
 	h->ops.cut = base->cut ? held_cut : NULL;
 }
 
+/* Whether `r` is of a stream that `refused`, `n` of them, has a record of. */
+static int refused_of(const row_t *const *refused, size_t n, const row_t *r)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (refused[i]->stream == r->stream && memcmp(refused[i]->issuer, r->issuer, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
 size_t fzn_record_held_flush(fzn_record_held_t *h)
 {
-	size_t done = 0;
+	const row_t *refused[FZN_RECORD_HELD_REFUSALS];
+	size_t done = 0, n = 0;
+	row_t *r = h->oldest;
 
-	while (h->oldest) {
-		row_t *r = h->oldest;
+	while (r && n < FZN_RECORD_HELD_REFUSALS) {
+		row_t *next = r->newer;
 
-		if (!h->base->put(h->base->ctx, r->issuer, r->stream, r->seq, r->bytes, r->len)) {
-			h->stuck = 1;
-			return done;
+		if (!refused_of(refused, n, r)) {
+			if (h->base->put(h->base->ctx, r->issuer, r->stream, r->seq, r->bytes, r->len)) {
+				drop_row(h, r);
+				done++;
+			} else {
+				refused[n++] = r;
+			}
 		}
-		drop_row(h, r);
-		done++;
+		r = next;
 	}
-	h->stuck = 0;
+	h->stuck = n != 0u;
 	return done;
 }
 

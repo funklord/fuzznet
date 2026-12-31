@@ -46,8 +46,12 @@ typedef struct fzn_record_held {
  * and `h` must not move. */
 void fzn_record_held_init(fzn_record_held_t *h, const fzn_record_store_ops_t *base, size_t budget);
 
-/* WRITE WHAT IS HELD to the store beneath, oldest first, stopping at the first
- * it refuses. How many went. */
+/* WRITE WHAT IS HELD to the store beneath, oldest first, each stream up to the
+ * first of its records that is refused. How many went. A stream is a file of its
+ * own, sec 2219: one that will not open for good -- another user's, a bad sector
+ * -- kept every other's records in RAM too, to be lost at the next stop. A disk
+ * that takes nothing is told by FZN_RECORD_HELD_REFUSALS of them. */
+#define FZN_RECORD_HELD_REFUSALS 8u
 size_t fzn_record_held_flush(fzn_record_held_t *h);
 
 void fzn_record_held_free(fzn_record_held_t *h);

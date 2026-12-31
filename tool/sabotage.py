@@ -40885,9 +40885,23 @@ SABOTAGES = [
 	(
 		"held-flush-drops",
 		"record/store_held.c",
-		"\t\t\th->stuck = 1;\n\t\t\treturn done;\n",
-		"\t\t\th->stuck = 1;\n",
+		"\t\t\t\trefused[n++] = r;\n",
+		"\t\t\t\tdrop_row(h, r);\n",
 		"a record the store refused is dropped as though it were written -- sec 917",
+	),
+	(
+		"held-one-stream-stops-all",
+		"record/store_held.h",
+		"#define FZN_RECORD_HELD_REFUSALS 8u\n",
+		"#define FZN_RECORD_HELD_REFUSALS 1u\n",
+		"one stream whose file will not open keeps every other's records in RAM until the host stops and they are lost; held_test -- sec 2219",
+	),
+	(
+		"held-refused-stream-asked-again",
+		"record/store_held.c",
+		"\t\tif (!refused_of(refused, n, r)) {\n",
+		"\t\tif (1) {\n",
+		"a disk that takes a stream's later records and not its first leaves them out of order; held_test -- sec 2219",
 	),
 	(
 		"pressure-falls-at-once",

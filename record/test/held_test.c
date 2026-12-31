@@ -18,6 +18,7 @@ static int failures, checks;
 	} while (0)
 
 static int refusing, refuse_after = -1, puts_seen, cut_asked;
+static uint32_t refuse_stream; /* 0 for none */
 static uint64_t written[64];
 static size_t n_written;
 
@@ -26,11 +27,10 @@ static int b_put(void *ctx, const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t strea
 {
 	(void)ctx;
 	(void)issuer;
-	(void)stream;
 	(void)bytes;
 	(void)len;
 	puts_seen++;
-	if (refusing || refuse_after == 0)
+	if (refusing || refuse_after == 0 || (refuse_stream && stream == refuse_stream))
 		return 0;
 	if (refuse_after > 0)
 		refuse_after--;
@@ -118,6 +118,29 @@ int main(void)
 	refuse_after = -1;
 	(void)fzn_record_held_flush(&h);
 	CHECK(h.rows == 0u && !h.stuck, "a flush left rows");
+
+	/* ONE STREAM'S FILE THAT WILL NOT OPEN, sec 2219: the others' records go. */
+	refuse_stream = 4u;
+	n_written = 0;
+	CHECK(h.ops.put(h.ops.ctx, issuer, 4u, 1u, (const uint8_t *)"a", 1u)
+	              && h.ops.put(h.ops.ctx, issuer, 4u, 2u, (const uint8_t *)"b", 1u)
+	              && h.ops.put(h.ops.ctx, issuer, 1u, 7u, (const uint8_t *)"c", 1u)
+	              && h.ops.put(h.ops.ctx, issuer, 1u, 8u, (const uint8_t *)"d", 1u) && h.rows == 4u,
+	      "fixture: two of a stream refused for good, and two of another");
+	puts_seen = 0;
+	CHECK(fzn_record_held_flush(&h) == 2u && n_written == 2u && written[0] == 7u && written[1] == 8u && h.rows == 2u,
+	      "one stream refused kept another's records from the disk");
+	CHECK(puts_seen == 3 && h.stuck, "a refused stream was asked twice, or the refusal forgotten");
+	refuse_stream = 0;
+	CHECK(fzn_record_held_flush(&h) == 2u && written[2] == 1u && written[3] == 2u && !h.stuck, "the rest did not go");
+	/* A DISK THAT TAKES NOTHING is asked for some streams, not for each. */
+	refusing = 1;
+	h.budget = 1000u;
+	for (len = 0; len < 40u; len++)
+		(void)h.ops.put(h.ops.ctx, issuer, 10u + (uint32_t)len, 1u, (const uint8_t *)"e", 1u);
+	puts_seen = 0;
+	CHECK(fzn_record_held_flush(&h) == 0u && puts_seen == (int)FZN_RECORD_HELD_REFUSALS && h.rows == 40u,
+	      "a disk that takes nothing was asked once a stream");
 	fzn_record_held_free(&h);
 
 	printf("held_test: %d checks, %d failure(s)\n", checks, failures);

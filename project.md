@@ -112976,6 +112976,13 @@ seconds, and one of that title and time is taken for it (sec 2195). `house/readm
 are of one second: the second was counted as here already. Such a file is now another note where its text is not the held
 one's, unless that was changed here since, which cannot be told from it and is left as it is.
 
+**One stream's file that would not open kept every record off the disk.** What the disk refuses is held in memory and written
+back oldest first, up to the first refusal (sec 917). Where that was one stream's own file -- another user's, after a run as
+root, or a bad sector -- every other stream's records waited behind it for as long as the host ran, and went with it. Each
+stream is now written up to its own first refusal, and eight that refuse are a disk that takes nothing. The settings' rows
+(`persist/delta.c`) still stop at the first, as sec 917 has it: they are files put in place by name, one directory takes them
+all or none, and a store that fills partway is to hold what came first.
+
 **Tests:** `backup_file_test` "THE CLAIM IS THE PROCESS'S"; `apart_test`; `live_road_back` b, a command run over and over
 while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`, `store-read-while-another-is-put-in-place`,
 `restore-clears-the-claim`, `restore-puts-an-old-claim-back`, `backup-holds-the-claim`;
@@ -112984,4 +112991,5 @@ while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`,
 `pack_test` `test_rules_where_due`, `live_log_pack` e: `log-rules-read-what-is-not-due`, `log-rules-miss-what-is-due`,
 `log-rules-count-one-segment-alone`, `log-rules-of-before-kept`, `log-rules-part-left`, `log-rules-no-lag`,
 `log-rules-in-one-slice`, `log-rules-forget-each-round`;
-`notes_store_test`: `import-one-of-two-of-a-name`, `import-again-what-was-changed-here`.
+`notes_store_test`: `import-one-of-two-of-a-name`, `import-again-what-was-changed-here`;
+`held_test`: `held-one-stream-stops-all`, `held-refused-stream-asked-again`.
