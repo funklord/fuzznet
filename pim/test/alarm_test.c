@@ -11,10 +11,13 @@
 #include "../person.h"
 #include "../event.h"
 #include "../task.h"
+#include "../tz.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int checks, failures;
 
@@ -26,6 +29,18 @@ static int checks, failures;
 			fprintf(stderr, "  FAIL alarm_test.c:%d: %s\n", __LINE__, what); \
 		}                                                                       \
 	} while (0)
+
+/* THE FILES OPENED, the zones' being the only ones: counted here, `pim/tz.c` having no use for it. */
+static size_t opened;
+
+FILE *fopen(const char *path, const char *mode)
+{
+	const int fd = open(path, O_RDONLY);
+
+	(void)mode;
+	opened++;
+	return fd < 0 ? NULL : fdopen(fd, "rb");
+}
 
 static uint8_t body[8192];
 static size_t body_len;
@@ -673,6 +688,67 @@ static void test_prefixed_zone(void)
 /* A daily lunch with an alarm fifteen minutes before and one at its end:
  * put off ten minutes as the first rings, the snooze rings and the end's
  * alarm still does; dismissed, the snooze is gone; the next day rings. */
+/* A ZONE IS READ ONCE A WALK, sec 2222, where it was read for each occurrence: a daily event of ten
+ * years opened its zone's file four thousand times at each note written. An item of more zones than
+ * a walk keeps has each time in its own, as `pim/tz.h` says it. */
+static void test_a_zone_read_once(void)
+{
+	static const char *const zones[] = { "Europe/Stockholm",
+		                             "America/New_York",
+		                             "Asia/Kolkata",
+		                             "Australia/Sydney",
+		                             "/example.org/1/Europe/Stockholm",
+		                             "/example.org/2/Australia/Sydney",
+		                             "Nowhere/None" };
+	const size_t count = sizeof(zones) / sizeof(zones[0]);
+	char ics[2048];
+	size_t at, i, k, round;
+	int64_t fire = 0;
+	size_t which = 9;
+	fzn_tz_t home;
+
+	CHECK(item("BEGIN:VEVENT\r\nDTSTART;TZID=Europe/Stockholm:20160104T090000\r\n"
+	           "DTEND;TZID=Europe/Stockholm:20160104T091500\r\nRRULE:FREQ=DAILY\r\n"
+	           "EXDATE;TZID=Europe/Stockholm:20261214T090000\r\n"
+	           "BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\n",
+	           0),
+	      "fixture: a daily event of ten years");
+	opened = 0;
+	CHECK(fzn_alarm_next(body, body_len, 0, NULL, 1797235200, &fire, &which) && fire == 1797320700 && opened == 1u,
+	      "its next alarm, the 14th passed over, and its zone's file opened once");
+	opened = 0;
+	told = 0;
+	CHECK(fzn_item_occurrences(body, body_len, 0, NULL, 1797235200, 1797494400, occurrence, NULL) == 2u && opened == 1u,
+	      "and once for its days on the agenda");
+	CHECK(fzn_tz_load("America/New_York", &home) == FZN_TZ_OK, "fixture: a floating zone");
+	at = (size_t)snprintf(ics, sizeof(ics), "BEGIN:VEVENT\r\nDTSTART;TZID=Asia/Kolkata:20250101T000000\r\n");
+	for (round = 0; round < 2u; round++)
+		for (i = 0; i < count; i++)
+			at += (size_t)snprintf(ics + at, sizeof(ics) - at, "RDATE;TZID=%s:2025%02u%02uT1%u3000\r\n", zones[i],
+			                       (unsigned)(round * 6u + 1u), (unsigned)(i + 2u), (unsigned)i);
+	(void)snprintf(ics + at, sizeof(ics) - at, "END:VEVENT\r\n");
+	told = 0;
+	CHECK(item(ics, 0)
+	              && fzn_item_occurrences(body, body_len, 0, &home, 1735600000, 1767200000, occurrence, NULL)
+	                         == 1u + 2u * count,
+	      "an event's extra dates in seven zones, each summer and winter");
+	for (k = 1u, round = 0; round < 2u; round++)
+		for (i = 0; i < count && k < told; i++, k++) {
+			const char *name = i == 4u ? zones[0] : i == 5u ? zones[3] : i == 6u ? "America/New_York" : zones[i];
+			/* 2025-01-01, and 2025-07-01, at 10:30 and an hour later each. */
+			const int64_t wall = (round ? 1751328000 : 1735689600) + (int64_t)(i + 1u) * 86400
+			                     + (int64_t)(10u + i) * 3600 + 1800;
+			fzn_tz_t zone;
+			char what[96];
+
+			(void)snprintf(what, sizeof(what), "its date in %s, %s", zones[i], round ? "July" : "January");
+			CHECK(fzn_tz_load(name, &zone) == FZN_TZ_OK, "fixture: the zone");
+			CHECK(starts[k] == fzn_tz_to_utc(&zone, wall), what);
+			fzn_tz_free(&zone);
+		}
+	fzn_tz_free(&home);
+}
+
 static void test_put_off(void)
 {
 	static const char lunch[] =
@@ -858,6 +934,7 @@ int main(void)
 	test_detach();
 	test_split();
 	test_other_zone();
+	test_a_zone_read_once();
 	test_put_off();
 	test_prefixed_zone();
 	test_task_advance();

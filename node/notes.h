@@ -520,6 +520,13 @@ typedef void (*fzn_node_notes_alarm_fn)(void *ctx, const uint8_t id[FZN_TREE_ID_
 size_t fzn_node_notes_alarms_due(fzn_node_notes_t *n, int64_t after, int64_t until, fzn_node_notes_alarm_fn due,
                                  void *ctx);
 
+/* The events and tasks read for the two above since start, and those walked for their next alarm:
+ * after a note written, that note and its series, sec 2222. For a suite to see. */
+extern size_t fzn_node_notes_items_read, fzn_node_notes_alarms_walked;
+
+/* What is kept of them let go of, so the next is asked of the notes anew: how many were. */
+size_t fzn_node_notes_items_forget(void);
+
 /* The verbs above, for `node/admin.h`'s hook. 0 when `request` is not one. */
 size_t fzn_node_notes_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                             char *reply, size_t reply_cap);

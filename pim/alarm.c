@@ -90,39 +90,85 @@ static int wall_of(const fzn_content_time_t *t, int64_t *wall)
 	return *wall != 0 || (t->year == 1970u && t->month == 1u && t->day == 1u);
 }
 
+/* THE ZONES A WALK PLACES ITS TIMES IN, sec 2222: the floating one, the caller's, and those its
+ * item names, each read once for as long as the walk is. Read for each time instead, a daily event
+ * of ten years was its zone's file opened four thousand times, and that at every note written.
+ * No longer than the walk, so that a zone changed on this host is read at the next. */
+#define ZONES_KEPT 4u
+struct zones {
+	const fzn_tz_t *floating;
+	size_t count, turn;
+	struct {
+		char name[130];
+		fzn_tz_t zone;
+		int held; /* 0 for a name this host holds no zone by */
+	} kept[ZONES_KEPT];
+};
+
+static void zones_begin(struct zones *z, const fzn_tz_t *floating)
+{
+	z->floating = floating;
+	z->count = z->turn = 0;
+}
+
+static void zones_end(struct zones *z)
+{
+	size_t i;
+
+	for (i = 0; i < z->count; i++)
+		if (z->kept[i].held)
+			fzn_tz_free(&z->kept[i].zone);
+	z->count = 0;
+}
+
+/* The zone a TZID names, or NULL for none. */
+static const fzn_tz_t *zone_of(struct zones *z, const uint8_t *tzid, size_t tzid_len)
+{
+	const char *tail;
+	size_t i;
+
+	for (i = 0; i < z->count; i++)
+		if (strlen(z->kept[i].name) == tzid_len && !memcmp(z->kept[i].name, tzid, tzid_len))
+			return z->kept[i].held ? &z->kept[i].zone : NULL;
+	/* AN ITEM OF MORE ZONES THAN ARE KEPT has the oldest's place taken. */
+	if (z->count < ZONES_KEPT) {
+		i = z->count++;
+	} else {
+		i = z->turn++ % ZONES_KEPT;
+		if (z->kept[i].held)
+			fzn_tz_free(&z->kept[i].zone);
+	}
+	memcpy(z->kept[i].name, tzid, tzid_len);
+	z->kept[i].name[tzid_len] = '\0';
+	z->kept[i].held = 0;
+	/* A GLOBALLY UNIQUE TZID, sec 1667 (RFC 5545 sec 3.2.19's `/`
+	 * prefix): a vendor's path ending in the zone's IANA name, as
+	 * `/freeassociation.sourceforge.net/Europe/Stockholm` (Evolution,
+	 * libical) or `/mozilla.org/20070129_1/Europe/Berlin`. Each
+	 * shorter tail is tried, longest first, until one is a zone. */
+	for (tail = z->kept[i].name; tail && !z->kept[i].held;) {
+		z->kept[i].held = fzn_tz_load(tail, &z->kept[i].zone) == FZN_TZ_OK;
+		tail = z->kept[i].name[0] == '/' ? strchr(tail + 1, '/') : NULL;
+		if (tail)
+			tail++;
+	}
+	return z->kept[i].held ? &z->kept[i].zone : NULL;
+}
+
 /* A wall-clock time in `tzid` (empty for the caller's floating zone, or
  * UTC where it ends `Z`) as an instant. */
 static int64_t instant(const fzn_content_time_t *t, int64_t wall, const uint8_t *tzid, size_t tzid_len,
-                       const fzn_tz_t *floating)
+                       struct zones *zones)
 {
-	char name[130];
-	fzn_tz_t zone;
-	int64_t at;
+	const fzn_tz_t *zone = NULL;
 
 	if (t->utc)
 		return wall;
-	if (tzid_len && tzid_len < sizeof(name)) {
-		const char *tail = name;
-
-		memcpy(name, tzid, tzid_len);
-		name[tzid_len] = '\0';
-		/* A GLOBALLY UNIQUE TZID, sec 1667 (RFC 5545 sec 3.2.19's `/`
-		 * prefix): a vendor's path ending in the zone's IANA name, as
-		 * `/freeassociation.sourceforge.net/Europe/Stockholm` (Evolution,
-		 * libical) or `/mozilla.org/20070129_1/Europe/Berlin`. Each
-		 * shorter tail is tried, longest first, until one is a zone. */
-		while (tail) {
-			if (fzn_tz_load(tail, &zone) == FZN_TZ_OK) {
-				at = fzn_tz_to_utc(&zone, wall);
-				fzn_tz_free(&zone);
-				return at;
-			}
-			tail = name[0] == '/' ? strchr(tail + 1, '/') : NULL;
-			if (tail)
-				tail++;
-		}
-	}
-	return floating ? fzn_tz_to_utc(floating, wall) : wall;
+	if (tzid_len && tzid_len < sizeof(zones->kept[0].name) && !memchr(tzid, '\0', tzid_len))
+		zone = zone_of(zones, tzid, tzid_len);
+	if (!zone)
+		zone = zones->floating;
+	return zone ? fzn_tz_to_utc(zone, wall) : wall;
 }
 
 struct item {
@@ -166,7 +212,7 @@ static int read_item(const uint8_t *body, size_t len, int task, struct item *it)
  * of 03:30 UTC took out an RDATE at 03:30 in Stockholm too. A floating
  * time, no TZID and no `Z`, is read in the floating zone, as a floating
  * RDATE is (`extra_after`), so a skip of one finds it. */
-static int excluded(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t wall, int64_t at)
+static int excluded(const uint8_t *body, size_t len, int task, struct zones *zones, int64_t wall, int64_t at)
 {
 	fzn_item_field_t f;
 	size_t i, k, start;
@@ -184,7 +230,7 @@ static int excluded(const uint8_t *body, size_t len, int task, const fzn_tz_t *f
 			if (k < f.value_len && f.value[k] != ',')
 				continue;
 			if (fzn_content_line_time(f.value + start, k - start, &t) && wall_of(&t, &w)) {
-				if (!t.has_time ? w == wall - (wall % 86400) : instant(&t, w, f.type, f.type_len, floating) == at)
+				if (!t.has_time ? w == wall - (wall % 86400) : instant(&t, w, f.type, f.type_len, zones) == at)
 					return 1;
 			}
 			start = k + 1u;
@@ -200,7 +246,7 @@ static int excluded(const uint8_t *body, size_t len, int task, const fzn_tz_t *f
  * value is a date, a date-time, or a PERIOD (`start/end`, `start/PT2H`),
  * placed in its own TZID, floating without one. Scanned afresh each time,
  * so an item's dates need no table, however many it gives. */
-static int extra_after(const uint8_t *body, size_t len, const fzn_tz_t *floating, int any, int64_t after,
+static int extra_after(const uint8_t *body, size_t len, struct zones *zones, int any, int64_t after,
                        fzn_content_time_t *out, int64_t *out_wall, int64_t *out_at, int64_t *out_len)
 {
 	fzn_item_field_t f;
@@ -220,7 +266,7 @@ static int extra_after(const uint8_t *body, size_t len, const fzn_tz_t *floating
 			for (slash = start; slash < at && f.value[slash] != '/'; slash++)
 				;
 			if (fzn_content_line_time(f.value + start, slash - start, &t) && wall_of(&t, &w)) {
-				when = instant(&t, w, f.type, f.type_len, floating);
+				when = instant(&t, w, f.type, f.type_len, zones);
 				if (slash < at) {
 					/* A PERIOD: its end, or its length. */
 					const uint8_t *p = f.value + slash + 1u;
@@ -230,7 +276,7 @@ static int extra_after(const uint8_t *body, size_t len, const fzn_tz_t *floating
 						if (!fzn_alarm_duration(p, pn, &length) || length < 0)
 							length = -1;
 					} else if (fzn_content_line_time(p, pn, &e) && wall_of(&e, &ew)) {
-						length = instant(&e, ew, f.type, f.type_len, floating) - when;
+						length = instant(&e, ew, f.type, f.type_len, zones) - when;
 						if (length < 0)
 							length = -1;
 					}
@@ -255,7 +301,7 @@ static int extra_after(const uint8_t *body, size_t len, const fzn_tz_t *floating
 struct occurrences {
 	const uint8_t *body;
 	size_t len;
-	const fzn_tz_t *floating;
+	struct zones *zones;
 	const uint8_t *tz;
 	size_t tz_len;
 	fzn_content_time_t anchor;
@@ -288,7 +334,7 @@ static void rule_pull(struct occurrences *o)
 		if (!wall_of(&t, &o->rule_wall))
 			continue;
 		o->rule_t = t;
-		o->rule_at = instant(&t, o->rule_wall, o->tz, o->tz_len, o->floating);
+		o->rule_at = instant(&t, o->rule_wall, o->tz, o->tz_len, o->zones);
 		/* IN ORDER, so the first past the UNTIL ends the rule. */
 		if (o->until_by_instant && o->rule_at > o->until_at)
 			return;
@@ -302,13 +348,13 @@ static void extra_pull(struct occurrences *o)
 	int64_t last = o->extra_at;
 
 	o->have_extra = o->extras
-	                && extra_after(o->body, o->len, o->floating, o->extra_any, last, &o->extra_t, &o->extra_wall,
+	                && extra_after(o->body, o->len, o->zones, o->extra_any, last, &o->extra_t, &o->extra_wall,
 	                               &o->extra_at, &o->extra_len);
 	o->extra_any = 0;
 }
 
 static void occurrences_begin(struct occurrences *o, const uint8_t *body, size_t len, int task,
-                              const fzn_tz_t *floating, const fzn_content_time_t *anchor, const uint8_t *tz,
+                              struct zones *zones, const fzn_content_time_t *anchor, const uint8_t *tz,
                               size_t tz_len, const uint8_t *rule, size_t rule_len)
 {
 	fzn_recur_rule_t r;
@@ -316,7 +362,7 @@ static void occurrences_begin(struct occurrences *o, const uint8_t *body, size_t
 	memset(o, 0, sizeof(*o));
 	o->body = body;
 	o->len = len;
-	o->floating = floating;
+	o->zones = zones;
 	o->anchor = *anchor;
 	o->tz = tz;
 	o->tz_len = tz_len;
@@ -442,8 +488,8 @@ int fzn_alarm_next(const uint8_t *body, size_t len, int task, const fzn_tz_t *fl
 	return fzn_alarm_next_except(body, len, task, floating, after, NULL, NULL, fire, which);
 }
 
-int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
-                          fzn_item_moved_fn moved, void *moved_ctx, int64_t *fire, size_t *which)
+static int alarm_next_except_in(const uint8_t *body, size_t len, int task, struct zones *zones, int64_t after,
+                                fzn_item_moved_fn moved, void *moved_ctx, int64_t *fire, size_t *which)
 {
 	struct item it;
 	fzn_item_field_t f;
@@ -463,8 +509,8 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 		int64_t end_wall;
 
 		if (wall_of(&end, &end_wall))
-			length = instant(&end, end_wall, it.end_tz, it.end_tz_len, floating)
-			         - instant(&start, start_wall, it.start_tz, it.start_tz_len, floating);
+			length = instant(&end, end_wall, it.end_tz, it.end_tz_len, zones)
+			         - instant(&start, start_wall, it.start_tz, it.start_tz_len, zones);
 	} else if (have_start && it.duration) {
 		(void)fzn_alarm_duration(it.duration, it.duration_len, &length);
 	}
@@ -489,7 +535,7 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 
 			if (!have_end || !wall_of(&end, &due_wall))
 				continue;
-			at = instant(&end, due_wall, it.end_tz, it.end_tz_len, floating) + value;
+			at = instant(&end, due_wall, it.end_tz, it.end_tz_len, zones) + value;
 			if (at <= floor)
 				continue;
 		} else if (have_start) {
@@ -498,11 +544,11 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 			struct occurrences o;
 			int64_t wall, when, own;
 
-			occurrences_begin(&o, body, len, task, floating, &start, it.start_tz, it.start_tz_len, it.rule,
+			occurrences_begin(&o, body, len, task, zones, &start, it.start_tz, it.start_tz_len, it.rule,
 			                  it.rule_len);
 			at = 0;
 			while (occurrences_next(&o, &t, &wall, &when, &own)) {
-				if (excluded(body, len, task, floating, wall, when))
+				if (excluded(body, len, task, zones, wall, when))
 					continue;
 				/* MOVED OUT, sec 1660: the occurrence standing in for
 				 * it rings for itself. */
@@ -530,6 +576,18 @@ int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_t
 	return found;
 }
 
+int fzn_alarm_next_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t after,
+                          fzn_item_moved_fn moved, void *moved_ctx, int64_t *fire, size_t *which)
+{
+	struct zones zones;
+	int told;
+
+	zones_begin(&zones, floating);
+	told = alarm_next_except_in(body, len, task, &zones, after, moved, moved_ctx, fire, which);
+	zones_end(&zones);
+	return told;
+}
+
 /* ---- occurrences, sec 1637 ----------------------------------------------- */
 
 size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t from,
@@ -538,9 +596,9 @@ size_t fzn_item_occurrences(const uint8_t *body, size_t len, int task, const fzn
 	return fzn_item_occurrences_except(body, len, task, floating, from, to, NULL, NULL, fn, ctx);
 }
 
-size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating,
-                                   int64_t from, int64_t to, fzn_item_moved_fn moved, void *moved_ctx,
-                                   fzn_item_occurrence_fn fn, void *ctx)
+static size_t item_occurrences_except_in(const uint8_t *body, size_t len, int task, struct zones *zones,
+                                         int64_t from, int64_t to, fzn_item_moved_fn moved, void *moved_ctx,
+                                         fzn_item_occurrence_fn fn, void *ctx)
 {
 	struct item it;
 	fzn_content_time_t anchor, end, t;
@@ -570,8 +628,8 @@ size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, co
 		int64_t end_wall;
 
 		if (wall_of(&end, &end_wall))
-			length = instant(&end, end_wall, it.end_tz, it.end_tz_len, floating)
-			         - instant(&anchor, anchor_wall, tz, tz_len, floating);
+			length = instant(&end, end_wall, it.end_tz, it.end_tz_len, zones)
+			         - instant(&anchor, anchor_wall, tz, tz_len, zones);
 	} else if (!task && it.duration) {
 		(void)fzn_alarm_duration(it.duration, it.duration_len, &length);
 	}
@@ -580,7 +638,7 @@ size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, co
 	if (length < 0)
 		length = 0;
 	/* ITS RULE'S AND ITS RDATEs' (sec 1664), in order. */
-	occurrences_begin(&o, body, len, task, floating, &anchor, tz, tz_len, it.start ? it.rule : NULL,
+	occurrences_begin(&o, body, len, task, zones, &anchor, tz, tz_len, it.start ? it.rule : NULL,
 	                  it.rule_len);
 	while (occurrences_next(&o, &t, &wall, &start, &own)) {
 		int64_t span = own >= 0 ? own : length;
@@ -588,13 +646,26 @@ size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, co
 		/* IN ORDER: past the window, nothing later is in it. */
 		if (start >= to)
 			break;
-		if (excluded(body, len, task, floating, wall, start) || start + (span ? span : 1) <= from
+		if (excluded(body, len, task, zones, wall, start) || start + (span ? span : 1) <= from
 		    || (moved && moved(moved_ctx, start)))
 			continue;
 		told++;
 		if (fn(ctx, start, start + span, all_day))
 			break;
 	}
+	return told;
+}
+
+size_t fzn_item_occurrences_except(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating,
+                                   int64_t from, int64_t to, fzn_item_moved_fn moved, void *moved_ctx,
+                                   fzn_item_occurrence_fn fn, void *ctx)
+{
+	struct zones zones;
+	size_t told;
+
+	zones_begin(&zones, floating);
+	told = item_occurrences_except_in(body, len, task, &zones, from, to, moved, moved_ctx, fn, ctx);
+	zones_end(&zones);
 	return told;
 }
 
@@ -634,6 +705,7 @@ int fzn_item_cancelled(const uint8_t *body, size_t len, int task)
 
 int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_tz_t *floating, int64_t *at)
 {
+	struct zones zones;
 	fzn_item_field_t f;
 	size_t i;
 
@@ -664,7 +736,9 @@ int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_
 		}
 		if (!fzn_content_line_time(f.value, f.value_len, &t) || !wall_of(&t, &wall))
 			return 0;
-		*at = instant(&t, wall, tz, tz_len, floating);
+		zones_begin(&zones, floating);
+		*at = instant(&t, wall, tz, tz_len, &zones);
+		zones_end(&zones);
 		return 1;
 	}
 	return 0;
@@ -674,6 +748,7 @@ int fzn_item_recurrence_id(const uint8_t *body, size_t len, int task, const fzn_
 
 int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t *due)
 {
+	struct zones zones;
 	struct item it;
 	fzn_content_time_t t;
 	int64_t wall;
@@ -681,7 +756,9 @@ int fzn_task_due(const uint8_t *body, size_t len, const fzn_tz_t *floating, int6
 	if (!due || !read_item(body, len, 1, &it) || !it.end || !fzn_content_line_time(it.end, it.end_len, &t)
 	    || !wall_of(&t, &wall))
 		return 0;
-	*due = instant(&t, wall, it.end_tz, it.end_tz_len, floating);
+	zones_begin(&zones, floating);
+	*due = instant(&t, wall, it.end_tz, it.end_tz_len, &zones);
+	zones_end(&zones);
 	return 1;
 }
 
@@ -835,7 +912,7 @@ int fzn_task_advance(const uint8_t *body, size_t len, uint8_t *scratch, size_t s
  * named the wrong instant wherever the two zones differ. `form` takes the
  * `utc` and `has_time` to write; `tz` the TZID, none for a floating or
  * UTC one. */
-static void occurrence_form(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, int64_t wall,
+static void occurrence_form(const uint8_t *body, size_t len, struct zones *zones, int64_t at, int64_t wall,
                             const struct item *it, const fzn_content_time_t *anchor, fzn_content_time_t *form,
                             const uint8_t **tz, size_t *tz_len)
 {
@@ -859,7 +936,7 @@ static void occurrence_form(const uint8_t *body, size_t len, const fzn_tz_t *flo
 			for (slash = start; slash < k && f.value[slash] != '/'; slash++)
 				;
 			if (fzn_content_line_time(f.value + start, slash - start, &e) && wall_of(&e, &w) && w == wall
-			    && instant(&e, w, f.type, f.type_len, floating) == at) {
+			    && instant(&e, w, f.type, f.type_len, zones) == at) {
 				form->utc = e.utc;
 				form->has_time = e.has_time;
 				*tz = f.type;
@@ -879,8 +956,8 @@ static int zone_is_start(const fzn_item_field_t *f, const struct item *it)
 
 /* ---- one occurrence skipped, sec 1670 ------------------------------------ */
 
-int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
-                  size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+static int item_skip_in(const uint8_t *body, size_t len, struct zones *zones, int64_t at, uint8_t *scratch,
+                        size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
 {
 	struct occurrences o;
 	struct item it;
@@ -903,11 +980,11 @@ int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int
 		return -1;
 	/* THE OCCURRENCE AS THE AGENDA GAVE IT: walked in order, so one past
 	 * `at` ends the search. */
-	occurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
+	occurrences_begin(&o, body, len, 0, zones, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
 	while (occurrences_next(&o, &t, &wall, &start, &own)) {
 		if (start > at)
 			break;
-		if (start == at && !excluded(body, len, 0, floating, wall, start)) {
+		if (start == at && !excluded(body, len, 0, zones, wall, start)) {
 			found = 1;
 			break;
 		}
@@ -916,7 +993,7 @@ int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int
 		return 0;
 	/* AS THE OCCURRENCE IS WRITTEN: the same wall-clock form, its `Z` or
 	 * a date, in the start's zone or its RDATE's (sec 1686). */
-	occurrence_form(body, len, floating, at, wall, &it, &anchor, &form, &tz, &tz_len);
+	occurrence_form(body, len, zones, at, wall, &it, &anchor, &form, &tz, &tz_len);
 	t.utc = form.utc;
 	t.has_time = form.has_time;
 	if (!(value_len = shifted(&t, 0, value)))
@@ -926,6 +1003,18 @@ int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int
 		fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, f.value, f.value_len);
 	fzn_item_add(&b, FZN_EVENT_EXDATE, 0u, tz, tz_len, (const uint8_t *)value, value_len);
 	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -2;
+}
+
+int fzn_item_skip(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                  size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+{
+	struct zones zones;
+	int told;
+
+	zones_begin(&zones, floating);
+	told = item_skip_in(body, len, &zones, at, scratch, scratch_cap, out, cap, out_len);
+	zones_end(&zones);
+	return told;
 }
 
 /* ---- one occurrence made its own, sec 1684 ------------------------------- */
@@ -953,8 +1042,8 @@ static size_t moved_by(const fzn_content_time_t *t, int64_t seconds, char out[17
 	return shifted(&u, days, out);
 }
 
-int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
-                    size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+static int item_detach_in(const uint8_t *body, size_t len, struct zones *zones, int64_t at, uint8_t *scratch,
+                          size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
 {
 	struct occurrences o;
 	struct item it;
@@ -980,18 +1069,18 @@ int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, i
 		return -1;
 	if (!named)
 		return -3;
-	occurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
+	occurrences_begin(&o, body, len, 0, zones, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
 	while (occurrences_next(&o, &t, &wall, &start, &own)) {
 		if (start > at)
 			break;
-		if (start == at && !excluded(body, len, 0, floating, wall, start)) {
+		if (start == at && !excluded(body, len, 0, zones, wall, start)) {
 			found = 1;
 			break;
 		}
 	}
 	if (!found)
 		return 0;
-	occurrence_form(body, len, floating, at, wall, &it, &anchor, &form, &tz, &tz_len);
+	occurrence_form(body, len, zones, at, wall, &it, &anchor, &form, &tz, &tz_len);
 	t.utc = form.utc;
 	t.has_time = form.has_time;
 	if (!(value_len = shifted(&t, 0, value)))
@@ -1028,6 +1117,18 @@ int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, i
 	}
 	fzn_item_add(&b, FZN_EVENT_OTHER, 0u, (const uint8_t *)head, head_len, (const uint8_t *)value, value_len);
 	return fzn_item_finish(&b, out, cap, out_len) ? 1 : -2;
+}
+
+int fzn_item_detach(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                    size_t scratch_cap, uint8_t *out, size_t cap, size_t *out_len)
+{
+	struct zones zones;
+	int told;
+
+	zones_begin(&zones, floating);
+	told = item_detach_in(body, len, &zones, at, scratch, scratch_cap, out, cap, out_len);
+	zones_end(&zones);
+	return told;
 }
 
 /* ---- a series split at one occurrence, sec 1685 -------------------------- */
@@ -1071,7 +1172,7 @@ static size_t rule_ended(const uint8_t *rule, size_t len, int drop_until, const 
  * the occurrence itself is the tail's start -- into `out`, comma
  * separated. Its length, 0 for none kept, or -1 for one that does not
  * read or fit. */
-static long dates_cut(const uint8_t *v, size_t n, const uint8_t *tz, size_t tz_len, const fzn_tz_t *floating,
+static long dates_cut(const uint8_t *v, size_t n, const uint8_t *tz, size_t tz_len, struct zones *zones,
                       int64_t at, int later, uint8_t *out, size_t cap)
 {
 	size_t from = 0, end, k = 0;
@@ -1084,7 +1185,7 @@ static long dates_cut(const uint8_t *v, size_t n, const uint8_t *tz, size_t tz_l
 			;
 		if (!fzn_content_line_time(v + from, end - from, &t) || !wall_of(&t, &w))
 			return -1;
-		when = instant(&t, w, tz, tz_len, floating);
+		when = instant(&t, w, tz, tz_len, zones);
 		if (later ? when > at : when < at) {
 			if (k + 1u + (end - from) > cap)
 				return -1;
@@ -1098,9 +1199,9 @@ static long dates_cut(const uint8_t *v, size_t n, const uint8_t *tz, size_t tz_l
 	return (long)k;
 }
 
-int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
-                   size_t scratch_cap, uint8_t *head, size_t head_cap, size_t *head_len, uint8_t *tail,
-                   size_t tail_cap, size_t *tail_len)
+static int item_split_in(const uint8_t *body, size_t len, struct zones *zones, int64_t at, uint8_t *scratch,
+                         size_t scratch_cap, uint8_t *head, size_t head_cap, size_t *head_len, uint8_t *tail,
+                         size_t tail_cap, size_t *tail_len)
 {
 	static fzn_recur_walk_t walk;
 	static uint8_t cut[FZN_ITEM_TEXT_MAX];
@@ -1129,23 +1230,23 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 			repeats = 1;
 	if (!repeats)
 		return -1;
-	occurrences_begin(&o, body, len, 0, floating, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
+	occurrences_begin(&o, body, len, 0, zones, &anchor, it.start_tz, it.start_tz_len, it.rule, it.rule_len);
 	while (occurrences_next(&o, &t, &w, &start, &own)) {
 		if (start > at)
 			break;
-		if (start == at && !excluded(body, len, 0, floating, w, start)) {
+		if (start == at && !excluded(body, len, 0, zones, w, start)) {
 			found = 1;
 			wall = w;
 			break;
 		}
-		if (start < at && !excluded(body, len, 0, floating, w, start))
+		if (start < at && !excluded(body, len, 0, zones, w, start))
 			before = 1;
 	}
 	if (!found)
 		return 0;
 	if (!before)
 		return -4;
-	occurrence_form(body, len, floating, at, wall, &it, &anchor, &form, &tz, &tz_len);
+	occurrence_form(body, len, zones, at, wall, &it, &anchor, &form, &tz, &tz_len);
 	t.utc = form.utc;
 	t.has_time = form.has_time;
 	if (!(value_len = shifted(&t, 0, value)))
@@ -1167,7 +1268,7 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 		if (fzn_recur_begin(&walk, &walked, &anchor) != FZN_RECUR_OK)
 			return -2;
 		while (fzn_recur_next(&walk, &r) && wall_of(&r, &w)) {
-			const int64_t when = instant(&r, w, it.start_tz, it.start_tz_len, floating);
+			const int64_t when = instant(&r, w, it.start_tz, it.start_tz_len, zones);
 
 			if (until_by_instant && when > until_at)
 				break;
@@ -1253,7 +1354,7 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 				fzn_item_add(&b, f.kind, f.pref, f.type, f.type_len, cut, n);
 			} else if (f.kind == FZN_EVENT_RDATE || f.kind == FZN_EVENT_EXDATE) {
 				/* AN RDATE SPLIT AT stays one where the tail starts later. */
-				if ((kept = dates_cut(f.value, f.value_len, f.type, f.type_len, floating,
+				if ((kept = dates_cut(f.value, f.value_len, f.type, f.type_len, zones,
 				                      half && f.kind == FZN_EVENT_RDATE && !from_rule && have_next ? at - 1 : at,
 				                      half, cut, sizeof(cut)))
 				    < 0)
@@ -1283,6 +1384,19 @@ int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, in
 			return -2;
 	}
 	return 1;
+}
+
+int fzn_item_split(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t at, uint8_t *scratch,
+                   size_t scratch_cap, uint8_t *head, size_t head_cap, size_t *head_len, uint8_t *tail,
+                   size_t tail_cap, size_t *tail_len)
+{
+	struct zones zones;
+	int told;
+
+	zones_begin(&zones, floating);
+	told = item_split_in(body, len, &zones, at, scratch, scratch_cap, head, head_cap, head_len, tail, tail_cap, tail_len);
+	zones_end(&zones);
+	return told;
 }
 
 /* ---- birthdays, sec 1648 -------------------------------------------------- */
@@ -1339,6 +1453,7 @@ static int leap(int y)
 size_t fzn_person_birthdays(const uint8_t *body, size_t len, const fzn_tz_t *floating, int64_t from, int64_t to,
                             fzn_item_occurrence_fn fn, void *ctx)
 {
+	struct zones zones;
 	static const uint8_t days_in[12] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 	fzn_item_field_t f;
 	size_t i, told = 0;
@@ -1371,8 +1486,9 @@ size_t fzn_person_birthdays(const uint8_t *body, size_t len, const fzn_tz_t *flo
 		t.day = (uint8_t)d;
 		if (!wall_of(&t, &wall))
 			continue;
-		start = instant(&t, wall, NULL, 0u, floating);
-		end = instant(&t, wall + 86400, NULL, 0u, floating);
+		zones_begin(&zones, floating); /* it names none of its own */
+		start = instant(&t, wall, NULL, 0u, &zones);
+		end = instant(&t, wall + 86400, NULL, 0u, &zones);
 		if (start >= to || end <= from)
 			continue;
 		told++;

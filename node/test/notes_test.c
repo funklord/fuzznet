@@ -6525,6 +6525,260 @@ static void test_search(void)
 	}
 }
 
+/* ---- the alarms kept from walk to walk, sec 2222 ------------------------- */
+
+static uint32_t dice_state = 2222u;
+
+static uint32_t dice(uint32_t sides)
+{
+	dice_state = dice_state * 1103515245u + 12345u;
+	return (dice_state >> 16) % sides;
+}
+
+/* EVERY ITEM's next alarm after `after`, folded into one number, and how many. */
+struct alarms_all {
+	uint64_t mark;
+	uint64_t count;
+	uint64_t kept; /* items kept as it was answered */
+	char last[65]; /* one of them, for the next step to act on */
+};
+
+static void alarm_folded(void *ctx, const uint8_t id[FZN_TREE_ID_LEN], int64_t fire, size_t which)
+{
+	struct alarms_all *a = ctx;
+	uint8_t told[8];
+
+	fnv(id, FZN_TREE_ID_LEN, (const uint8_t *)&fire, sizeof(fire), told, sizeof(told));
+	a->mark = (a->mark ^ told[0] ^ ((uint64_t)told[4] << 8) ^ (uint64_t)fire ^ which) * 0x100000001b3ull;
+	if (!a->count++ || !dice(3u)) {
+		size_t i;
+
+		for (i = 0; i < FZN_TREE_ID_LEN; i++)
+			snprintf(a->last + 2u * i, 3u, "%02x", id[i]);
+	}
+}
+
+#define ALARMS_END ((int64_t)1 << 40)
+
+/* THE SAME ASKED ANEW, in a process that kept nothing, so that this one's keeps growing old. */
+static int alarms_anew(int64_t after, struct alarms_all *kept, struct alarms_all *anew)
+{
+	int fds[2], status = 0;
+	pid_t pid;
+	ssize_t got;
+
+	memset(anew, 0, sizeof(*anew));
+	fflush(NULL);
+	if (pipe(fds) != 0 || (pid = fork()) < 0)
+		return 0;
+	if (!pid) {
+		kept->kept = fzn_node_notes_items_forget();
+		(void)fzn_node_notes_alarms_due(&notes, after, ALARMS_END, alarm_folded, anew);
+		anew->kept = fzn_node_notes_items_forget();
+		_exit(write(fds[1], anew, sizeof(*anew)) == (ssize_t)sizeof(*anew)
+		              && write(fds[1], &kept->kept, sizeof(kept->kept)) == (ssize_t)sizeof(kept->kept)
+		      ? 0 : 1);
+	}
+	close(fds[1]);
+	got = read(fds[0], anew, sizeof(*anew));
+	got = got == (ssize_t)sizeof(*anew) ? read(fds[0], &kept->kept, sizeof(kept->kept)) : 0;
+	close(fds[0]);
+	return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && !WEXITSTATUS(status)
+	       && got == (ssize_t)sizeof(kept->kept);
+}
+
+/* WHAT IS KEPT ANSWERS AS A WALK MADE ANEW DOES: random rules, zones and alarms, weeks moved out of
+ * their series and called off, trashed and brought back, purged, and a clock that steps both ways,
+ * the two compared at each. And it reads no more than was written: the note, and the series whose
+ * week it is. */
+static void test_alarms_kept_as_walked(void)
+{
+	static const char *const zones[] = { "TZID=Europe/Stockholm:", "TZID=America/New_York:", "TZID=Asia/Kolkata:",
+		                             "TZID=/example.org/7/Australia/Sydney:", "TZID=Nowhere/None:", "" };
+	static const char *const rules[] = { "FREQ=DAILY", "FREQ=DAILY;INTERVAL=3;COUNT=400", "FREQ=WEEKLY;BYDAY=MO,WE,FR",
+		                             "FREQ=MONTHLY;BYDAY=-1SU", "FREQ=DAILY;UNTIL=20260301T000000Z", "" };
+	const uint64_t was = clock_ms;
+	int64_t after = 1767225600; /* 1 January 2026 */
+	struct {
+		unsigned day, hour, zone, revision;
+		int daily;
+	} series[12];
+	char path[96], ics[1024], line[256], folder[65], trashed[65] = "";
+	int steps, wrong = 0, reads = 0, walks = 0, more = 0, wrote = 0, moved = 0, back = 0, purged = 0;
+	size_t most = 0;
+
+	setup(0);
+	memset(series, 0, sizeof(series));
+	notes.store.stamp = written_stamp;
+	clock_ms = 1767225600000u;
+	snprintf(path, sizeof(path), "/tmp/fzn-notes-kept-%ld.ics", (long)getpid());
+	CHECK(ask("add folder top Calendar") == FZN_REPLY_OK, "fixture: a folder");
+	take_id(folder);
+	for (steps = 0; steps < 400; steps++) {
+		struct alarms_all kept = { 0 }, anew;
+		const size_t read_was = fzn_node_notes_items_read, walked_was = fzn_node_notes_alarms_walked;
+		const uint32_t what = dice(10u);
+		int stepped = 0, held = 0;
+		size_t i;
+
+		for (i = 0; i < MEM_ROWS; i++)
+			held += rows[i].used;
+		if (held > (int)MEM_ROWS - 24) {
+			/* THE STORE IS FULL: all of it gone at once, and begun again. */
+			setup(0);
+			notes.store.stamp = written_stamp;
+			notes_written++;
+			memset(series, 0, sizeof(series));
+			trashed[0] = '\0';
+			stepped = 1;
+			CHECK(ask("add folder top Calendar") == FZN_REPLY_OK, "fixture: a folder again");
+			take_id(folder);
+		} else if (what < 5u) {
+			/* AN EVENT WRITTEN, or written again otherwise, or a week of one moved. */
+			const unsigned u = dice(12u);
+			const int week = series[u].revision && series[u].daily && !dice(2u);
+			char moves[96] = "";
+
+			if (week) {
+				/* A DAY OF IT, by the time it had: one of the next three by the clock. */
+				const time_t day = (time_t)(after + (int64_t)dice(3u) * 86400);
+				struct tm on;
+
+				(void)gmtime_r(&day, &on);
+				snprintf(moves, sizeof(moves), "RECURRENCE-ID%s%s%04d%02d%02dT%02u0000\r\n",
+				         zones[series[u].zone][0] ? ";" : ":", zones[series[u].zone], on.tm_year + 1900, on.tm_mon + 1,
+				         on.tm_mday, series[u].hour);
+				moved++;
+			} else {
+				series[u].day = 1u + dice(28u);
+				series[u].hour = dice(24u);
+				series[u].zone = dice(6u);
+			}
+			series[u].revision++;
+			{
+				const uint32_t rule = week ? 5u : dice(6u);
+
+				if (!week)
+					series[u].daily = rule == 0u;
+				snprintf(ics, sizeof(ics),
+				         "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:kept%u@example.org\r\nSEQUENCE:%u\r\n%s"
+				         "DTSTART%s%s20%02u01%02uT%02u0000\r\n%s%s%s%sSUMMARY:Event %d\r\n"
+				         "BEGIN:VALARM\r\nTRIGGER:-PT%uM\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+				         u, series[u].revision, moves, zones[series[u].zone][0] ? ";" : ":", zones[series[u].zone],
+				         week ? 26u : 24u + dice(4u), week ? 1u + dice(28u) : series[u].day,
+				         week ? dice(24u) : series[u].hour, rules[rule][0] ? "RRULE:" : "", rules[rule],
+				         rules[rule][0] ? "\r\n" : "", week && !dice(4u) ? "STATUS:CANCELLED\r\n" : "", steps,
+				         5u * (1u + dice(20u)));
+			}
+			snprintf(line, sizeof(line), "add import %s %s", folder, path);
+			CHECK(put_file(path, ics, strlen(ics)) && ask(line) == FZN_REPLY_OK, "fixture: an event written");
+			wrote++;
+		} else if (what < 7u) {
+			/* THE CLOCK, on by minutes, days or a year, or back. */
+			static const int64_t by[] = { 600, 86400, 3 * 86400, 370 * 86400, -3600, -20 * 86400 };
+
+			int64_t fire = 0;
+			uint8_t id[FZN_TREE_ID_LEN];
+			size_t which;
+
+			/* ONE TIME IN TWO, TO THE SOONEST: it rang, and its next is asked. */
+			if (dice(2u) && fzn_node_notes_alarm_next(&notes, after, &fire, id, &which))
+				after = fire;
+			else
+				after += by[dice(6u)];
+			stepped = 1;
+		} else if (trashed[0] && what == 7u) {
+			snprintf(line, sizeof(line), dice(3u) ? "set note %s untrash" : "remove note trash", trashed);
+			if (ask(line) == FZN_REPLY_OK) {
+				back += line[0] == 's';
+				purged += line[0] == 'r';
+			}
+			trashed[0] = '\0';
+		} else {
+			struct alarms_all one = { 0 };
+
+			(void)fzn_node_notes_alarms_due(&notes, after, ALARMS_END, alarm_folded, &one);
+			if (one.count) {
+				memcpy(trashed, one.last, sizeof(trashed));
+				snprintf(line, sizeof(line), dice(3u) ? "set note %s trash" : "set note %s snooze 7200", trashed);
+				clock_ms = (uint64_t)after * 1000u;
+				(void)ask(line);
+			}
+		}
+		(void)fzn_node_notes_alarms_due(&notes, after, ALARMS_END, alarm_folded, &kept);
+		if (!stepped && fzn_node_notes_items_read - read_was > 1u)
+			reads++;
+		if (!stepped && fzn_node_notes_alarms_walked - walked_was > 2u)
+			walks++;
+		CHECK(alarms_anew(after, &kept, &anew), "fixture: asked anew");
+		if (kept.count != anew.count || kept.mark != anew.mark) {
+			if (!wrong++)
+				fprintf(stderr, "    step %d, after %lld: kept told %llu, a walk %llu\n", steps, (long long)after,
+				        (unsigned long long)kept.count, (unsigned long long)anew.count);
+		}
+		more += kept.kept != anew.kept;
+		most = anew.count > most ? (size_t)anew.count : most;
+	}
+	CHECK(!wrong, "what is kept tells the alarms a walk made anew tells, at each of 400 steps");
+	CHECK(!reads, "after a note written, that one is read and no other");
+	CHECK(!walks, "and it is walked, with the series whose week it is, and no other");
+	CHECK(!more, "no more are kept than there are");
+	CHECK(most > 5u && wrote > 100 && moved > 10 && back > 3 && purged > 0, "fixture: enough was met on the way");
+	/* A DAY AT MOST, so that a zone's new rules are read. */
+	{
+		static const char far_off[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20400101T090000Z\r\nSUMMARY:Far off\r\n"
+		                              "BEGIN:VALARM\r\nTRIGGER:PT0S\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		int64_t fire = 0;
+		uint8_t id[FZN_TREE_ID_LEN];
+		size_t which, walked;
+
+		setup(0);
+		notes.store.stamp = written_stamp;
+		notes_written++;
+		CHECK(ask("add folder top Calendar") == FZN_REPLY_OK, "fixture: a folder of one");
+		take_id(folder);
+		snprintf(line, sizeof(line), "add import %s %s", folder, path);
+		CHECK(put_file(path, far_off, sizeof(far_off) - 1u) && ask(line) == FZN_REPLY_OK
+		              && fzn_node_notes_alarm_next(&notes, 1767225600, &fire, id, &which) && fire == 2209021200,
+		      "fixture: an event far off");
+		walked = fzn_node_notes_alarms_walked;
+		CHECK(fzn_node_notes_alarm_next(&notes, 1767225600 + 86399, &fire, id, &which) && fire == 2209021200
+		              && fzn_node_notes_alarms_walked == walked,
+		      "its alarm is kept for a day");
+		CHECK(fzn_node_notes_alarm_next(&notes, 1767225600 + 86400, &fire, id, &which) && fire == 2209021200
+		              && fzn_node_notes_alarms_walked == walked + 1u,
+		      "and then walked for again");
+	}
+	/* A DAY AT MOST, so that a zone's new rules are read. */
+	{
+		static const char far_off[] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20400101T090000Z\r\nSUMMARY:Far off\r\n"
+		                              "BEGIN:VALARM\r\nTRIGGER:PT0S\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		int64_t fire = 0;
+		uint8_t id[FZN_TREE_ID_LEN];
+		size_t which, walked;
+
+		setup(0);
+		notes.store.stamp = written_stamp;
+		notes_written++;
+		CHECK(ask("add folder top Calendar") == FZN_REPLY_OK, "fixture: a folder of one");
+		take_id(folder);
+		snprintf(line, sizeof(line), "add import %s %s", folder, path);
+		CHECK(put_file(path, far_off, sizeof(far_off) - 1u) && ask(line) == FZN_REPLY_OK
+		              && fzn_node_notes_alarm_next(&notes, 1767225600, &fire, id, &which) && fire == 2209021200,
+		      "fixture: an event far off");
+		walked = fzn_node_notes_alarms_walked;
+		CHECK(fzn_node_notes_alarm_next(&notes, 1767225600 + 86399, &fire, id, &which) && fire == 2209021200
+		              && fzn_node_notes_alarms_walked == walked,
+		      "its alarm is kept for a day");
+		CHECK(fzn_node_notes_alarm_next(&notes, 1767225600 + 86400, &fire, id, &which) && fire == 2209021200
+		              && fzn_node_notes_alarms_walked == walked + 1u,
+		      "and then walked for again");
+	}
+	(void)unlink(path);
+	notes.store.stamp = NULL;
+	clock_ms = was;
+}
+
 int main(void)
 {
 	memset(SELF, 0x51, sizeof(SELF));
@@ -6574,6 +6828,7 @@ int main(void)
 	test_empty_trash_among_many();
 	test_a_partner_seen_in_the_future_ages_from_now();
 	test_search();
+	test_alarms_kept_as_walked();
 
 	if (failures) {
 		fprintf(stderr, "notes_test: %d of %d checks failed\n", failures, checks);

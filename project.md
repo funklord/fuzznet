@@ -113339,3 +113339,22 @@ makes a drive give the sector another.
 - The log says how many of the leaves let go would not read, beside how many differed: the first is a drive to replace.
 
 *Rejected:* giving zeros for what will not read, as `ddrescue` does: whoever asked would have a file that looks whole.
+
+**A calendar of old daily events stopped the host at every note written.** Any note written, and any record that came, had the
+next alarm found again from nothing: every event and task read, each walked through all the days it had been, and the zone's
+file opened and read for each of those days. Twenty daily events of ten years took 4040 ms of processor at each note, and 14 s
+of clock on a busy machine, in which the host answered nobody. Now it is 10 ms, or none that shows. One such event walked was
+81 ms.
+
+- **A zone is read once a walk**, four of them kept while it lasts: 16 ms for the same event. No longer than the walk, so a
+  zone the host is given new rules for is read at the next.
+- **Only what changed is read and walked.** What a walk finds of an event or a task -- its next alarm, the occurrence it stands
+  in for, its UID -- is kept by the note's id and its body's root, under which the bytes never change (sec 522). It holds from
+  the instant it was asked for until the alarm rings, while the same occurrences are moved out of the series, and for a day at
+  most, for the zones' sake. A clock set back has it found again. After a note written that one is read, and walked with the
+  series whose occurrence it is, and no other.
+- **There is a row for each event and task of the last walk**, so never more than there are notes; one trashed, purged or gone
+  has none.
+
+*Rejected:* beginning a series' walk near the clock rather than at its start: a rule's COUNT, and which weeks an interval
+takes, are counted from the first. So a long series still costs its 16 ms when it is itself written, once.
