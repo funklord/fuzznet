@@ -113515,6 +113515,11 @@ taken for half a second and three come from further back than the buffer reaches
 says so. Frames a way held and let go at once, while the call is heard, begin nothing. **Tests:** `media_test`. Sabotage:
 `jitter-sender-begun-again-late`, `jitter-held-frames-begin-anew`.
 
+What that window sent was counted by the same numbers for the loss both ends show (sec 1021): each of its frames, from far
+back, took one off the count lost, and none missing was counted. A frame from further back than the 64 kept, captured after
+the highest, is of a sender begun again, and counting goes on from it. **Tests:** `live_test`. Sabotage:
+`live-loss-of-one-begun-again`.
+
 **A host that joined an old estate never followed those who had written most in it.** A stream whose older acts were cut is
 followed from a bridge of the ids of them all, from the first a host lacks (sec 552), and a bridge was taken up to 4096
 entries. An estate whose first host has said more than that, a few acts a day over some years, gave a new host its state and

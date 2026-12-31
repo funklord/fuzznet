@@ -253,12 +253,20 @@ void fzn_live_count(fzn_live_stats_t *st, uint32_t seq, uint32_t at_ms, uint64_t
 	if (!st->started) {
 		st->started = 1;
 		st->highest = seq;
+		st->highest_at = at_ms;
+		st->seen = 1u;
+	} else if (seq < st->highest && st->highest - seq >= 64u && (int32_t)(at_ms - st->highest_at) > 0) {
+		/* BEGUN AGAIN, not late: each of its frames took one off the count
+		 * lost, and none missing was counted. */
+		st->highest = seq;
+		st->highest_at = at_ms;
 		st->seen = 1u;
 	} else if (seq > st->highest) {
 		const uint32_t ahead = seq - st->highest;
 
 		st->lost += ahead - 1u;
 		st->highest = seq;
+		st->highest_at = at_ms;
 		st->seen = ahead >= 64u ? 1u : st->seen << ahead | 1u;
 	} else {
 		const uint32_t back = st->highest - seq;

@@ -35227,6 +35227,13 @@ SABOTAGES = [
 		"the call after a muted one shows Unmute while its microphone is on, and whoever trusts it is heard; call_bar_test -- sec 2229",
 	),
 	(
+		"live-loss-of-one-begun-again",
+		"node/live.c",
+		"st->highest - seq >= 64u && (int32_t)(at_ms - st->highest_at) > 0)",
+		"st->highest - seq >= 64u && 0)",
+		"a call's loss reads as none after the other end's window was started again; live_test -- sec 2224",
+	),
+	(
 		"call-sound-waits-for-none",
 		"gui/call_audio.cpp",
 		"	in_lost = had_in && may_record && !hearing();\n	out_lost = had_out && !playing();\n",

@@ -185,6 +185,10 @@ typedef struct fzn_live_stats {
 	 * 1793), or a picture's further pieces, each of which took one off the
 	 * count lost. */
 	uint64_t seen;
+	/* THE AT OF `highest`: a frame from further back than `seen` reaches and
+	 * captured after it is of a sender that numbers anew -- its window started
+	 * again in the call (sec 2224) -- and counting goes on from there. */
+	uint32_t highest_at;
 } fzn_live_stats_t;
 
 /* FRAME `seq`, a piece of it captured at `at_ms` and arrived at `now_ms`,

@@ -250,6 +250,14 @@ static void test_reports(void)
 	fzn_live_count(&st, 200u, 4800u, 9000u);
 	fzn_live_count(&st, 199u, 4780u, 9001u);
 	CHECK(st.received == 7u && st.lost == 184u, "a frame far ahead, then one before it come late, was counted wrong");
+	/* FROM FAR BACK AND SAID EARLIER, it is late still, and fills a gap. */
+	fzn_live_count(&st, 100u, 2800u, 9002u);
+	CHECK(st.received == 8u && st.lost == 183u && st.highest == 200u, "a frame very late was taken for a sender begun again");
+	/* SAID LATER THAN THE HIGHEST (sec 2224): the sender's window started again, its loss counted as before. */
+	fzn_live_count(&st, 0u, 6000u, 10200u);
+	fzn_live_count(&st, 1u, 6020u, 10220u);
+	fzn_live_count(&st, 4u, 6080u, 10280u);
+	CHECK(st.received == 11u && st.lost == 185u, "the frames of a sender that numbers anew hid what was lost");
 }
 
 static size_t gone_n;

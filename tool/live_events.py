@@ -549,9 +549,13 @@ def main(argv):
 				jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
 				if "exporting %s 300 entries" % first[4] not in jobs or "many-out.mbox" not in jobs:
 					raise failed("g4: the export part way was not among the jobs: %r" % jobs[:300])
-				rest = ask(sock, "get note %s mbox %s %s" % (many[1], first[4], out)).split()
-				if len(rest) != 5 or rest[0] != "ok" or rest[4] != "0":
-					raise failed("g4: the last export page answered %r" % rest)
+				# A PAGE ENDS AFTER 50 ms TOO, however few it wrote: on a loaded host there are more.
+				at = first[4]
+				while at != "0":
+					rest = ask(sock, "get note %s mbox %s %s" % (many[1], at, out)).split()
+					if len(rest) != 5 or rest[0] != "ok" or (rest[4] != "0" and int(rest[4]) <= int(at)):
+						raise failed("g4: the export page from %s answered %r" % (at, rest))
+					at = rest[4]
 				jobs = ask(sock, "rrpc jobs").replace("%20", " ").replace("%0a", "\n")
 				if "exporting" in jobs:
 					raise failed("g4: the export ended was still among the jobs: %r" % jobs[:300])
