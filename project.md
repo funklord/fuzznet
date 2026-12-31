@@ -113495,3 +113495,8 @@ of that kind to that peer, each round and at the same place, so no month after i
 with one bad sector gave its peers nothing more, which is when a copy elsewhere is wanted. It is passed over now, the rest go,
 and it goes too once it reads. The log says how many as that number changes. **Tests:** `buckets_test`. Sabotage:
 `reconcile-unreadable-stops-the-push`.
+
+**A clock put right after running ahead kept things from being asked for.** What a peer listed and did not have, and what was
+gone through with nothing to do, is noted for six hours by the wall clock. A machine that started a year ahead and had its
+clock set back held to it for the year, or until it was started again: a line the peer has found since was never asked for.
+A note that ends further on than one can is over. **Tests:** `buckets_test`. Sabotage: `reconcile-settled-past-the-clock`.

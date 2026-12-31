@@ -6034,6 +6034,13 @@ SABOTAGES = [
 		"one file gone keeps every later month of its kind from a peer; buckets_test -- sec 2224",
 	),
 	(
+		"reconcile-settled-past-the-clock",
+		"node/reconcile.c",
+		"\treturn until > now && until - now <= FZN_RECONCILE_SETTLED_S;\n",
+		"\treturn until > now;\n",
+		"a clock a year ahead put right is a year of not asking again; buckets_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",

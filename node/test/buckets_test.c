@@ -1722,6 +1722,38 @@ static void test_an_unreadable_item_keeps_nothing_back(void)
 	}
 }
 
+/* THE CLOCK SET BACK, sec 2224: a machine that started a year ahead and was put right.
+ * What was noted in that year is no more than FZN_RECONCILE_SETTLED_S old to it, and
+ * is not held to for the year. */
+static void test_what_is_settled_ends_when_the_clock_goes_back(void)
+{
+	fzn_reconcile_settled_t settled;
+	uint8_t s[FZN_PUBKEY_LEN], item[64], id[FZN_BUCKETS_ID_LEN];
+	fzn_reconcile_bucket_tally_t t;
+
+	fresh();
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	memset(&settled, 0, sizeof(settled));
+	settled.hash = &HASH;
+	settled.now = 1000u + 31536000u;
+	remembering = &settled;
+	wanted_months_below = 0;
+	asked.lie = 0;
+	subject_of(s, 62);
+	CHECK(add_n(&A, s, 780u, 1u, 25u) && add_n(&A, s, 780u, 2u, 25u)
+	              && fzn_buckets_id(&HASH, item, item_of(item, 1u, 25u), id)
+	              && fzn_buckets_let_go(&A, FZN_BUCKETS_MESSAGES, id) == FZN_BUCKETS_OK
+	              && round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.nothing == 1u && t.applied == 1u,
+	      "fixture: an item listed and not there, noted a year ahead");
+	/* FOUND AGAIN AT A, its digest as it was. */
+	settled.now = 1000u;
+	CHECK(add_n(&A, s, 780u, 1u, 25u) && round_b_from_a(&t, 0u) == FZN_RECONCILE_OK && t.applied == 1u
+	              && fzn_buckets_has(&B, FZN_BUCKETS_MESSAGES, id),
+	      "what was noted before the clock was set back is held to until that time comes again");
+	remembering = NULL;
+	fzn_reconcile_settled_free(&settled);
+}
+
 /* LET GO ONE ITEM, sec 572: its id stays counted and held, the digest
  * unchanged; it is served as not held, never taken back, and a peer
  * lacking it fetches nothing. */
@@ -2891,6 +2923,7 @@ int main(void)
 	test_what_a_push_does_not_leave();
 	test_large_items_pulled_and_pushed();
 	test_an_unreadable_item_keeps_nothing_back();
+	test_what_is_settled_ends_when_the_clock_goes_back();
 	test_an_item_let_go();
 	test_items_are_swept_out();
 	test_past_any_fixed_room();

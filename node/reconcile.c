@@ -1014,6 +1014,14 @@ static int settled_key(const fzn_reconcile_settled_t *s, uint8_t what, const uin
 	return s->hash->hash(s->hash->ctx, key, 32u, in, sizeof(in));
 }
 
+/* WHETHER WHAT WAS NOTED `until` still holds at `now`. Nothing is noted further on
+ * than FZN_RECONCILE_SETTLED_S, so what ends later was noted before the clock was set
+ * back, and is over: held to, a year ahead put right was a year of not asking (sec 2224). */
+static int holds(uint64_t until, uint64_t now)
+{
+	return until > now && until - now <= FZN_RECONCILE_SETTLED_S;
+}
+
 /* Where `key` is, or the empty place it would go. The table is never full. */
 static size_t settled_at(const struct fzn_reconcile_settled_row *rows, size_t cap, const uint8_t key[32])
 {
@@ -1032,7 +1040,7 @@ static int settled(const fzn_reconcile_settled_t *s, uint8_t what, const uint8_t
 
 	if (!s || !s->cap || !settled_key(s, what, a, b, key))
 		return 0;
-	return s->rows[settled_at(s->rows, s->cap, key)].until > s->now;
+	return holds(s->rows[settled_at(s->rows, s->cap, key)].until, s->now);
 }
 
 static void settle(fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32], const uint8_t b[32])
@@ -1047,7 +1055,7 @@ static void settle(fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32]
 		size_t live = 0, cap = 256u;
 
 		for (i = 0; i < s->cap; i++)
-			live += s->rows[i].until > s->now;
+			live += (size_t)holds(s->rows[i].until, s->now);
 		/* PAST SETTLED_MAX ALL FORGOTTEN, as `through` is: a row is noted for
 		 * what a peer lists, and one listing ids without end is to grow no table
 		 * here without end. */
@@ -1065,7 +1073,7 @@ static void settle(fzn_reconcile_settled_t *s, uint8_t what, const uint8_t a[32]
 			s->used = 0;
 		} else {
 			for (i = 0; i < s->cap; i++)
-				if (s->rows[i].until > s->now)
+				if (holds(s->rows[i].until, s->now))
 					more[settled_at(more, cap, s->rows[i].key)] = s->rows[i];
 			free(s->rows);
 			s->rows = more;
@@ -2480,7 +2488,7 @@ static struct fzn_reconcile_through *through_of(fzn_reconcile_settled_t *s, uint
 		return NULL;
 	for (i = 0; i < s->through_used; i++)
 		if (memcmp(s->through[i].key, key, sizeof(key)) == 0) {
-			if (s->through[i].until > s->now)
+			if (holds(s->through[i].until, s->now))
 				return &s->through[i];
 			t = &s->through[i];
 			break;
