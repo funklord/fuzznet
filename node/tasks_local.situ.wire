@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  state=128 again=129 drop=130 list=131 plan=132 take=133 alive=134 ended=135 fact=136 task_row=137 place_row=138 turn_row=139 why_row=140
+  state=128 again=129 drop=130 list=131 plan=132 take=133 alive=134 ended=135 fact=136 task_row=137 place_row=138 turn_row=139 why_row=140 again_unless=141
 
 struct at size=26..89
   @0x0000   1         u8         name_len  min=1 max=64
@@ -63,6 +63,7 @@ struct message size=2..8506
   body case 138: place_row place_row -
   body case 139: turn_row turn_row -
   body case 140: why_row why_row -
+  body case 141: again_unless named -
   body case default: error
 
 struct named size=2..65

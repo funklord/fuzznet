@@ -1955,6 +1955,35 @@ fzn_node_tasks_err_t fzn_node_tasks_again(fzn_node_tasks_t *n, const char *name,
 	return state_it(n, name, name_len, "", 0, 1, why, cap);
 }
 
+struct looked_at {
+	const char *name;
+	size_t name_len;
+	int under_way;
+};
+
+static void look_at(void *ctx, const fzn_node_task_row_t *r)
+{
+	struct looked_at *const l = ctx;
+
+	/* ONE THAT NOBODY WILL DO is open as well, and doing it again is what it waits for. */
+	if (strlen(r->task->name) == l->name_len && !memcmp(r->task->name, l->name, l->name_len))
+		l->under_way = r->stands.state == FZN_TASK_CLAIMED || r->stands.state == FZN_TASK_WORKING
+		               || (r->stands.state == FZN_TASK_OPEN && !r->undone);
+}
+
+fzn_node_tasks_err_t fzn_node_tasks_again_unless(fzn_node_tasks_t *n, const char *name, size_t name_len, char *why, size_t cap)
+{
+	struct looked_at l = { name, name_len, 0 };
+
+	if (!name || !fzn_node_tasks_each(n, look_at, &l))
+		return FZN_NODE_TASKS_BACKEND;
+	if (l.under_way) {
+		say(n, FZN_ENTRY_INFO, "%.*s was asked for once more, and is under way already: left at it", (int)name_len, name);
+		return FZN_NODE_TASKS_UNDER_WAY;
+	}
+	return fzn_node_tasks_again(n, name, name_len, why, cap);
+}
+
 fzn_node_tasks_err_t fzn_node_tasks_drop(fzn_node_tasks_t *n, const char *name, size_t name_len)
 {
 	struct fzn_node_tasks_state *const s = state_of(n);

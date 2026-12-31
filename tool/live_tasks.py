@@ -10,7 +10,8 @@ there and nowhere else.
        first, and of those that may not says why
     b  stated on a host that cannot do it: done once, by the one with the largest disk, its
        arguments whole; stated again elsewhere in the same words it is done no more, and
-       `task-again` has it done once more
+       `task-again` has it done once more; and a script is told how it stands, and does not
+       begin anew what is under way
     c  a command that fails there is done by the next best at once
     d  one that says it can never be done is tried once, and an alarm of one host says so
     e  the best, killed with its program at the work, is silent: the next best takes over once
@@ -161,9 +162,8 @@ def main(argv):
 				return re.findall(r"^ *(\d+)\.  (\w+)", tool("r", "task-plan", "--name", "x", *says()), re.M)
 			until(lambda: "a: the plan is not the largest disk first: %r" % tool("r", "task-plan", "--name", "x", *says()),
 			      lambda: [k for _, k in planned()] == ["large", "middle", "small"], 60.0)
-			said = tool("r", "task-plan", "--name", "x", *says())
-			if "no  none: no program there offers backup" not in said:
-				raise failed("a: why a host may not do it is not said: %s" % said)
+			until(lambda: "a: why a host may not do it is not said: %s" % tool("r", "task-plan", "--name", "x", *says()),
+			      lambda: "no  none: no program there offers backup" in tool("r", "task-plan", "--name", "x", *says()), 60.0)
 			print("livecheck: a: all nine words asked for at once, and who would do it, best first")
 
 			# b: once, by the best, its argument whole.
@@ -177,7 +177,16 @@ def main(argv):
 			time.sleep(15.0)
 			if done("once") != ["large begins the whole 100% of it", "large ends"]:
 				raise failed("b: not done once, by the best, with its argument whole: %r" % done("once"))
+			if not re.match(r"done host=[0-9a-f]{64} since=\d+ next=0 run=1 turn=1 ", tool("r", "task-state", "--name", "once")):
+				raise failed("b: a script is not told that it is done: %s" % tool("r", "task-state", "--name", "once"))
+			free = tool("r", "fact-list", "--name", "free").split("\n")[:-1]
+			if len(free) != len(WHO) or not all(re.fullmatch(r"[0-9a-f]{64} \d+", l) for l in free):
+				raise failed("b: one fact of each host is not a line each: %r" % free)
 			tool("small", "task-again", "--name", "once")
+			# AT ONCE AGAIN, as an hourly cron does: left alone, sec 2242.
+			said = tool("small", "task-again", "--name", "once", "--", "unless=under-way")
+			if said != "under way already\n":
+				raise failed("b: due already, it was begun anew: %s" % said)
 			until("b: stated again, it was not done again", lambda: done("once").count("large ends") == 2, 40.0)
 			print("livecheck: b: done once, by the best; again when stated again")
 

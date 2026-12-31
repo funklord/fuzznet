@@ -39,6 +39,9 @@ static struct {
 	uint64_t left_ms, alive_ms, begins;
 	const char *text;
 	fzn_rpc_task_how_t how;
+	fzn_rpc_task_state_t state; /* of its one task; 0 open */
+	const char *facts; /* of its one host; NULL some that act on a terminal */
+	int agains; /* how often it was asked for once more, whatever is under way */
 	char said[257];
 } node;
 
@@ -65,7 +68,7 @@ int fzn_rpc_task_plan(fzn_rpc_t *c, const char *name, const char *text, char *wh
 	memset(&p, 0, sizeof(p));
 	(void)snprintf(p.host, sizeof(p.host), "ab");
 	(void)snprintf(p.why, sizeof(p.why), "its os is \033[2Jx");
-	(void)snprintf(p.facts, sizeof(p.facts), "os=\033[2Jx");
+	(void)snprintf(p.facts, sizeof(p.facts), "%s", node.facts ? node.facts : "os=\033[2Jx");
 	p.since_ms = node.begins;
 	each(ctx, &p);
 	return 0;
@@ -78,7 +81,8 @@ int fzn_rpc_task_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_task_t
 	(void)c;
 	memset(&t, 0, sizeof(t));
 	(void)snprintf(t.name, sizeof(t.name), "nightly");
-	t.state = FZN_RPC_TASK_OPEN;
+	t.state = node.state ? node.state : FZN_RPC_TASK_OPEN;
+	t.since_ms = 1900000040999u;
 	(void)snprintf(t.undone, sizeof(t.undone), "\033]0;x");
 	(void)snprintf(t.said, sizeof(t.said), "\033[31m");
 	(void)snprintf(t.text, sizeof(t.text), "do=backup best=is:os=\033[2J");
@@ -90,6 +94,15 @@ int fzn_rpc_task_again(fzn_rpc_t *c, const char *name)
 {
 	(void)c;
 	(void)name;
+	node.agains++;
+	return 0;
+}
+
+int fzn_rpc_task_again_unless(fzn_rpc_t *c, const char *name, int *under_way)
+{
+	(void)c;
+	(void)name;
+	*under_way = node.state == FZN_RPC_TASK_WORKING;
 	return 0;
 }
 
@@ -218,6 +231,46 @@ static void test_nothing_acts_on_the_terminal(void)
 	CHECK(rc == 0 && !strncmp(is, "to be done from 2030-03-17 ", 27u), "from when it is to be done is not told as a date");
 	is = printed("task-list", NULL, none, &rc);
 	CHECK(rc == 0 && strstr(is, "nightly: ") && !strchr(is, '\033'), "what a host says reached the terminal as it is, by a list");
+}
+
+/* WHAT A SCRIPT ASKS, sec 2242: by the exit status, and a line it can take apart. */
+static void test_what_a_script_reads(void)
+{
+	char *none[] = { NULL };
+	char *unless[] = { (char *)(uintptr_t)"unless=under-way", NULL }, *other[] = { (char *)(uintptr_t)"unless=", NULL };
+	const char *is;
+	int rc = -9;
+
+	memset(&node, 0, sizeof(node));
+	node.state = FZN_RPC_TASK_WORKING;
+	is = printed("task-state", "nightly", none, &rc);
+	CHECK(rc == 3 && !strcmp(is, "working host=- since=1900000040 next=0 run=0 turn=0 able=0 tried=0\n"), "one at work is not told for a script");
+	is = printed("task-again", "nightly", unless, &rc);
+	CHECK(rc == 0 && !node.agains && !strcmp(is, "under way already\n"), "asked for unless it is under way, it was begun anew");
+	(void)printed("task-again", "nightly", other, &rc);
+	CHECK(rc == 2 && !node.agains, "words task-again does not know were passed over");
+	(void)printed("task-again", "nightly", none, &rc);
+	CHECK(rc == 0 && node.agains == 1, "asked for once more, it was not");
+	node.state = FZN_RPC_TASK_DONE;
+	is = printed("task-state", "nightly", none, &rc);
+	CHECK(rc == 0 && !strncmp(is, "done ", 5u), "one done does not exit 0");
+	node.state = FZN_RPC_TASK_LATE;
+	is = printed("task-state", "nightly", none, &rc);
+	CHECK(rc == 4 && !strncmp(is, "late ", 5u), "one nobody will do reads as one to wait for");
+	(void)printed("task-state", "night", none, &rc);
+	CHECK(rc == 1, "a task there is not has a state");
+	is = printed("task-list", "nightly", none, &rc);
+	CHECK(rc == 0 && !strncmp(is, "nightly: ", 9u), "one task is not listed alone");
+	is = printed("task-list", "night", none, &rc);
+	CHECK(rc == 1 && !*is, "another task was listed for the one asked");
+
+	node.facts = "os=linux free=12 freed=9 a=\033[2J";
+	is = printed("fact-list", "free", none, &rc);
+	CHECK(rc == 0 && !strcmp(is, "ab 12\n"), "one fact is not told as host and value");
+	is = printed("fact-list", "a", none, &rc);
+	CHECK(rc == 0 && !strncmp(is, "ab ", 3u) && !strchr(is, '\033'), "a fact's value reached the terminal as it is");
+	is = printed("fact-list", "fre", none, &rc);
+	CHECK(rc == 1 && !*is, "a fact nobody says was told by another's name");
 }
 
 /* `task-run` with `script` for one turn, `node` told what it does: how long it took, s. */
@@ -358,6 +411,7 @@ int main(void)
 {
 	(void)setenv("TZ", "UTC", 1);
 	test_nothing_acts_on_the_terminal();
+	test_what_a_script_reads();
 	test_when_a_command_is_stopped();
 	test_what_a_turn_is_told_to_be();
 	test_nothing_is_left_at_it();

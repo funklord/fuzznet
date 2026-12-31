@@ -771,6 +771,22 @@ static void test_once_and_by_the_best(void)
 	CHECK(fzn_node_tasks_again(&hosts[3].tasks, "nightly", 7u, NULL, 0) == FZN_NODE_TASKS_OK, "a task could not be stated again");
 	steps(1200000u, 1000u);
 	CHECK(done_all() == 2u, "stated again, it was not done again");
+	/* AND UNLESS IT IS UNDER WAY, sec 2242, asked at another host than the one that is at it: then
+	 * nothing changes; before it is under way, and once it is over, it is done once more. */
+	as(2);
+	CHECK(fzn_node_tasks_again_unless(&hosts[2].tasks, "nightly", 7u, NULL, 0) == FZN_NODE_TASKS_OK, "one done is not begun again");
+	CHECK(fzn_node_tasks_again_unless(&hosts[2].tasks, "nightly", 7u, NULL, 0) == FZN_NODE_TASKS_UNDER_WAY,
+	      "one that is to be done now is stated once more");
+	for (int i = 0; i < 200 && at_it() != 1; i++)
+		steps(1000u, 1000u);
+	steps(3000u, 1000u);
+	as(3);
+	CHECK(at_it() == 1 && fzn_node_tasks_again_unless(&hosts[3].tasks, "nightly", 7u, NULL, 0) == FZN_NODE_TASKS_UNDER_WAY,
+	      "one that another host is at is begun anew");
+	steps(1200000u, 1000u);
+	CHECK(done_all() == 3u, "asked for while it was under way, it was not done just once");
+	as(3);
+	CHECK(fzn_node_tasks_again_unless(&hosts[3].tasks, "nightlx", 7u, NULL, 0) == FZN_NODE_TASKS_ABSENT, "a task there is not is under way");
 }
 
 static void test_the_next_where_one_fails(void)
@@ -858,6 +874,10 @@ static void test_the_next_where_one_fails(void)
 	steps(600000u, 1000u);
 	CHECK(takes_all() == 3u && !strcmp(undone, "nightly: every host that may do it has failed"),
 	      "a task every host failed is tried for ever, or nobody is told");
+	/* WHAT NOBODY WILL DO ANY MORE is not under way, sec 2242: a script that asks for it once more has it. */
+	as(0);
+	CHECK(fzn_node_tasks_again_unless(&hosts[0].tasks, "nightly", 7u, NULL, 0) == FZN_NODE_TASKS_OK,
+	      "one that every host failed at counts as under way");
 
 	/* NOT NOW, FOR NOBODY: tried again after a while, by the best again. */
 	estate(3);

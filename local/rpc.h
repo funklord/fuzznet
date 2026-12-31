@@ -204,6 +204,9 @@ typedef struct fzn_rpc_task_turn {
  * are not a task's: FZN_RPC_ERR_MALFORMED, and all that is wrong with them into `why`. */
 int fzn_rpc_task_add(fzn_rpc_t *c, const char *name, const char *text, char *why, size_t why_cap);
 int fzn_rpc_task_again(fzn_rpc_t *c, const char *name);
+/* AND ONLY WHERE THAT ENDS NOTHING: `*under_way` 1, and nothing changed, where it is to be done
+ * already or somebody is at it. For what asks each hour, as cron does. */
+int fzn_rpc_task_again_unless(fzn_rpc_t *c, const char *name, int *under_way);
 int fzn_rpc_task_drop(fzn_rpc_t *c, const char *name);
 int fzn_rpc_task_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_task_t *t), void *ctx);
 /* WHO WOULD DO IT, the best first and those who may not after, each with what is so of it:

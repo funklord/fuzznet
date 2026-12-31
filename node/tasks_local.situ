@@ -26,6 +26,7 @@ enum op : u8 {
 	place_row = 138,
 	turn_row  = 139,
 	why_row   = 140, // before a STATUS that refuses words: all that is wrong with them
+	again_unless = 141, // as `again`, but left as it is where it is under way: STATUS ok, `under way`
 	default   = error,
 }
 
@@ -152,6 +153,7 @@ struct message {
 		case op.state:     worded    state;
 		case op.again:     named     again;
 		case op.drop:      named     drop;
+		case op.again_unless: named  again_unless;
 		case op.list:      nothing   list;
 		case op.plan:      worded    plan;
 		case op.take:      take      take;

@@ -36,6 +36,8 @@ struct showing {
 	size_t n;
 	uint64_t now_ms;
 	int all; /* what is so of each host, and not who may do it */
+	const char *only; /* this task alone, or this fact, or NULL */
+	int stands;       /* a task: how it does */
 };
 
 /* A LENGTH OF TIME in the two units that say it: `1h 30m`. */
@@ -88,6 +90,45 @@ static int comes_after(const char *text, char out[80])
 	return out[0] != '\0';
 }
 
+/* FOR A PROGRAM TO READ, sec 2242: a word, then `name=value` each, and nothing another host wrote
+ * among them. Times in seconds since 1970, 0 for none, as `date +%s` and `test` have them. */
+static const char *const STATE_WORDS[] = { "?", "waiting", "open", "claimed", "working", "done", "wrong", "late" };
+
+static void state_said(void *ctx, const fzn_rpc_task_t *t)
+{
+	struct showing *const s = ctx;
+	const size_t at = (size_t)t->state < sizeof(STATE_WORDS) / sizeof(*STATE_WORDS) ? (size_t)t->state : 0u;
+
+	if (strcmp(t->name, s->only) != 0)
+		return;
+	s->n++;
+	s->stands = (int)t->state;
+	printf("%s host=%s since=%" PRIu64 " next=%" PRIu64 " run=%" PRIu64 " turn=%" PRIu64 " able=%u tried=%u\n", STATE_WORDS[at],
+	       t->by[0] ? t->by : "-", t->since_ms / 1000u, t->next_ms / 1000u, t->run, t->turn, t->able, t->tried);
+}
+
+/* ONE FACT of a host, each source's of that name: `HOST VALUE`, the value as whoever set it did. */
+static void fact_said(void *ctx, const fzn_rpc_task_place_t *p)
+{
+	struct showing *const s = ctx;
+	const size_t len = strlen(s->only);
+	const char *w = p->facts;
+
+	while (*w) {
+		const size_t n = strcspn(w, " ");
+
+		if (n > len && w[len] == '=' && !memcmp(w, s->only, len)) {
+			char value[1100], safe[4u * sizeof(value)];
+
+			(void)snprintf(value, sizeof(value), "%.*s", (int)(n - len - 1u), w + len + 1u);
+			printf("%s %s\n", p->host, fzn_rpc_tty_escape(value, strlen(value), safe, sizeof(safe)));
+			s->n++;
+		}
+		w += n;
+		w += strspn(w, " ");
+	}
+}
+
 static void task_shown(void *ctx, const fzn_rpc_task_t *t)
 {
 	struct showing *const s = ctx;
@@ -95,6 +136,8 @@ static void task_shown(void *ctx, const fzn_rpc_task_t *t)
 	const int follows = comes_after(t->text, other);
 	const char *const by = t->by[0] ? s->called(t->by, who, sizeof(who)) : "";
 
+	if (s->only && strcmp(t->name, s->only) != 0)
+		return;
 	s->n++;
 	printf("%s: ", t->name);
 	switch (t->state) {
@@ -143,7 +186,7 @@ static void place_shown(void *ctx, const fzn_rpc_task_place_t *p)
 	/* WHEN, before who: a time typed as `from=02:00` is read back as the day it is. */
 	if (!s->n++ && !s->all && !p->since_ms)
 		printf("to be done once the task it comes after has been\n");
-	else if (s->n == 1u && !s->all && p->since_ms > s->now_ms)
+	else if (s->n == 1u && !s->all && p->since_ms > s->now_ms + 2000u) /* what is due now is so a moment later */
 		printf("to be done from %s\n", time_words(p->since_ms, at));
 	s->called(p->host, who, sizeof(who));
 	if (s->all) {
@@ -572,13 +615,15 @@ static int offered(fzn_rpc_t *c, const char *operation, char **command)
 
 int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, called_t called)
 {
-	struct showing s = { called, 0, (uint64_t)time(NULL) * 1000u, 0 };
+	struct showing s = { called, 0, (uint64_t)time(NULL) * 1000u, 0, name, 0 };
 	char text[WORDS_MAX + 1u], why[1025] = "";
-	int rc;
+	int rc, under_way = 0;
 
 	if (!strcmp(cmd, "task-list")) {
 		if (fzn_rpc_task_list(c, task_shown, &s) != FZN_RPC_OK)
 			return failed(c, NULL);
+		if (!s.n && name)
+			return failed(c, "no such task");
 		if (!s.n)
 			printf("(none)\n");
 		return 0;
@@ -587,10 +632,10 @@ int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, 
 		s.all = 1;
 		if (fzn_rpc_task_plan(c, "fact-list",
 		                      "do=fact-list needs=nothing best=any wake=no until=never next=1m alive=3m longest=1h twice=harmless",
-		                      why, sizeof(why), place_shown, &s)
+		                      why, sizeof(why), name ? fact_said : place_shown, &s)
 		    != FZN_RPC_OK)
 			return failed(c, why);
-		return 0;
+		return name && !s.n ? failed(c, "no host says that of itself") : 0;
 	}
 	if (!name) {
 		fprintf(stderr, "%s requires --name N\n", cmd);
@@ -600,6 +645,14 @@ int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, 
 		fprintf(stderr, "a task holds %u bytes of words at most\n", WORDS_MAX);
 		return 2;
 	}
+	if (!strcmp(cmd, "task-state")) {
+		if (fzn_rpc_task_list(c, state_said, &s) != FZN_RPC_OK)
+			return failed(c, NULL);
+		if (!s.n)
+			return failed(c, "no such task");
+		/* 0 DONE, 3 NOT YET, 4 not unless somebody says so again. */
+		return s.stands == FZN_RPC_TASK_DONE ? 0 : s.stands == FZN_RPC_TASK_WRONG || s.stands == FZN_RPC_TASK_LATE ? 4 : 3;
+	}
 	if (!strcmp(cmd, "task-add")) {
 		rc = fzn_rpc_task_add(c, name, text, why, sizeof(why));
 	} else if (!strcmp(cmd, "task-plan")) {
@@ -608,7 +661,12 @@ int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, 
 			return failed(c, why);
 		return 0;
 	} else if (!strcmp(cmd, "task-again")) {
-		rc = fzn_rpc_task_again(c, name);
+		/* `-- unless=under-way`, for what asks each hour whatever became of the hour before. */
+		if (text[0] && strcmp(text, "unless=under-way") != 0) {
+			fprintf(stderr, "task-again takes unless=under-way after --, and nothing else\n");
+			return 2;
+		}
+		rc = text[0] ? fzn_rpc_task_again_unless(c, name, &under_way) : fzn_rpc_task_again(c, name);
 	} else if (!strcmp(cmd, "task-drop")) {
 		rc = fzn_rpc_task_drop(c, name);
 	} else if (!strcmp(cmd, "fact-set")) {
@@ -626,6 +684,6 @@ int fzn_cli_task(fzn_rpc_t *c, const char *cmd, const char *name, char **words, 
 	}
 	if (rc != FZN_RPC_OK)
 		return failed(c, why);
-	printf("ok\n");
+	printf(under_way ? "under way already\n" : "ok\n");
 	return 0;
 }

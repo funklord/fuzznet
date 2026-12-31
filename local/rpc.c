@@ -27546,21 +27546,30 @@ int fzn_rpc_task_plan(fzn_rpc_t *c, const char *name, const char *text, char *wh
 	return task_worded(c, 1, name, text, &a);
 }
 
-static int task_by_name(fzn_rpc_t *c, int again, const char *name) {
+enum task_named { TASK_DROP, TASK_AGAIN, TASK_AGAIN_UNLESS };
+static int task_by_name(fzn_rpc_t *c, enum task_named what, const char *name, int *under_way) {
+	static situ_err_t (*const BUILD[])(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *) = {
+		fzn_tasks_local_message_build_drop, fzn_tasks_local_message_build_again, fzn_tasks_local_message_build_again_unless
+	};
+	int rc;
 	uint8_t body[80], req[96];
 	uint32_t len, k = 0, n = 0;
 	struct tasks_answer a;
 	memset(&a, 0, sizeof a);
 	if (!task_len(name, 1u, 64u, &len)
 	    || fzn_tasks_local_named_build(body, sizeof body, (const uint8_t *)name, len, &k) != SITU_OK
-	    || (again ? fzn_tasks_local_message_build_again(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n)
-	              : fzn_tasks_local_message_build_drop(req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n)) != SITU_OK)
+	    || BUILD[what](req, sizeof req, (uint8_t)FZN_CMD_TASKS, body, k, &n) != SITU_OK)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a task's name is 1 to 64 bytes");
-	return tasks_ask(c, req, n, &a, NULL);
+	rc = tasks_ask(c, req, n, &a, NULL);
+	if (under_way) *under_way = rc == FZN_RPC_OK && !strcmp(a.said, "under way");
+	return rc;
 }
 
-int fzn_rpc_task_again(fzn_rpc_t *c, const char *name) { return task_by_name(c, 1, name); }
-int fzn_rpc_task_drop(fzn_rpc_t *c, const char *name) { return task_by_name(c, 0, name); }
+int fzn_rpc_task_again(fzn_rpc_t *c, const char *name) { return task_by_name(c, TASK_AGAIN, name, NULL); }
+int fzn_rpc_task_again_unless(fzn_rpc_t *c, const char *name, int *under_way) {
+	return task_by_name(c, TASK_AGAIN_UNLESS, name, under_way);
+}
+int fzn_rpc_task_drop(fzn_rpc_t *c, const char *name) { return task_by_name(c, TASK_DROP, name, NULL); }
 
 int fzn_rpc_task_list(fzn_rpc_t *c, void (*each)(void *ctx, const fzn_rpc_task_t *t), void *ctx) {
 	static const uint8_t req[] = { FZN_CMD_TASKS, FZN_TASKS_LOCAL_OP_LIST };

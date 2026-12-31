@@ -114006,3 +114006,27 @@ gave the switch the focus, and on a phone the page stayed at its top with the sw
 page scrolls the view is scrolled to it now, once what opened is laid out; a program that did so itself need not.
 
 **Tests:** `location_view_test`. Sabotage: `gui-own-choices-out-of-sight`.
+
+## 2242. What a script needs of tasks, 2026-12-31 {#tasks-for-scripts}
+Status:  settled 2026-12-31
+Decides: tasks-for-scripts
+
+diskcfgd has scripts ask for work, and three things were in the way. `task-again` over a turn at work ends it and
+begins anew, so an hourly cron never let work of 70 minutes be done. What became of one task had to be read from words
+meant for people, and so had one fact of each host.
+
+- **`again_unless`**, an operation of its own on the local leg: `under way` and nothing changed where the task is due or
+  somebody is at it, as the host asked knows. One that every host failed at is due as well and nobody will do it, so that one
+  is begun anew. `fuzznet task-again --name N -- unless=under-way`.
+- **`task-state --name N`**: one line, the state's word first, and the exit status 0 done, 3 not yet, 4 not until somebody
+  says so again. No text another host wrote is on it. `task-list` takes `--name` too.
+- **`fact-list --name FACT`**: `KEY VALUE` to a line.
+
+Asked at two hosts at the same moment both may begin it anew, and the later statement stands: one turn is lost, and it
+is done once.
+
+*Rejected:* `task-again` that does so by itself. Doing it over because what it reads has changed is the commoner wish of a
+person, who is asked first in the window.
+
+**Tests:** `tasks_test`, `task_cli_test`, `live_tasks`. Sabotage: `task-again-ends-the-one-at-work`,
+`task-again-not-where-nobody-will`, `task-state-late-reads-as-to-wait-for`, `fact-by-the-start-of-its-name`.

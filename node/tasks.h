@@ -83,6 +83,7 @@ typedef struct fzn_node_tasks {
 typedef enum fzn_node_tasks_err {
 	FZN_NODE_TASKS_OK = 0,
 	FZN_NODE_TASKS_SAME = 1,       /* stated already, in the same words */
+	FZN_NODE_TASKS_UNDER_WAY = 2,  /* left as it is */
 	FZN_NODE_TASKS_MALFORMED = -1, /* `why` says what */
 	FZN_NODE_TASKS_ABSENT = -2,
 	FZN_NODE_TASKS_BACKEND = -3,
@@ -100,6 +101,9 @@ fzn_node_tasks_err_t fzn_node_tasks_state(fzn_node_tasks_t *n, const char *name,
 /* STATED AGAIN in the words it has: a task done, or that nobody could do, is to be done now, and
  * one of `every` after that when it would have been. */
 fzn_node_tasks_err_t fzn_node_tasks_again(fzn_node_tasks_t *n, const char *name, size_t name_len, char *why, size_t cap);
+/* AND ONLY WHERE THAT ENDS NOTHING, sec 2242: UNDER_WAY, and nothing changed, where it is to be
+ * done already or somebody is at it, as this host knows. */
+fzn_node_tasks_err_t fzn_node_tasks_again_unless(fzn_node_tasks_t *n, const char *name, size_t name_len, char *why, size_t cap);
 fzn_node_tasks_err_t fzn_node_tasks_drop(fzn_node_tasks_t *n, const char *name, size_t name_len);
 
 typedef struct fzn_node_task_row {

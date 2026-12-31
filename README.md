@@ -358,6 +358,14 @@ done next at its next `every=`, or when you say `task-again`, once what stood in
 the way is mended. The same command serves where the machines that were to agree
 on a `harmful` one are gone for good: it asks those you have now.
 
+**From a script**, `task-state --name copy` prints one line that starts with
+`done`, `waiting`, `open`, `claimed`, `working`, `wrong` or `late`, and then which
+machine (`host=`) and since when. It exits 0 for done, 3 for not yet, and 4 where
+nobody will do it until you say so again. `task-again --name copy --
+unless=under-way` is the one for cron: said while the work is still being done,
+it leaves it alone, where `task-again` by itself ends it and begins anew.
+`fact-list --name free` gives one fact of each machine, `KEY VALUE` to a line.
+
 A machine runs only what is offered *on it*; stating work never sends it a
 command. A program can do all this itself through `local/rpc.h`
 (`fzn_rpc_task_add`, `fzn_rpc_task_take`). `project.md`, section 2212, has the

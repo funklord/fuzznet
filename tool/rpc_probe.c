@@ -660,6 +660,11 @@ int main(int argc, char **argv)
 			fprintf(stderr, "rpc_probe: a task that lacks its words was not told which: %s\n", why);
 		}
 		ASK(fzn_rpc_task_again, "probe_task");
+		ASK(fzn_rpc_task_again_unless, "probe_task", &got);
+		if (!got && !c.held) {
+			failed++;
+			fprintf(stderr, "rpc_probe: a task that is to be done now was not told as under way\n");
+		}
 		ASK(fzn_rpc_task_drop, "probe_task");
 		ASK(fzn_rpc_fact_set, "probe", "", why, sizeof(why));
 	}

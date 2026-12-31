@@ -39,6 +39,8 @@ static int refused(struct answer *a, fzn_node_tasks_err_t err, const char *why)
 		return status(a, FZN_STATUS_OK, NULL);
 	case FZN_NODE_TASKS_SAME:
 		return status(a, FZN_STATUS_OK, "stated already");
+	case FZN_NODE_TASKS_UNDER_WAY:
+		return status(a, FZN_STATUS_OK, "under way");
 	case FZN_NODE_TASKS_MALFORMED:
 		/* ALL THAT IS WRONG WITH THE WORDS, which a STATUS would cut. */
 		if (*why
@@ -169,6 +171,11 @@ int fzn_node_tasks_binary(fzn_node_tasks_t *n, const uint8_t *msg, size_t len, f
 		if (fzn_tasks_local_message_body_again_view(v, &b) == SITU_OK)
 			err = fzn_node_tasks_again(n, (const char *)fzn_tasks_local_named_name_ptr(b), fzn_tasks_local_named_name_len(b), why,
 			                           sizeof(why));
+		break;
+	case FZN_TASKS_LOCAL_OP_AGAIN_UNLESS:
+		if (fzn_tasks_local_message_body_again_unless_view(v, &b) == SITU_OK)
+			err = fzn_node_tasks_again_unless(n, (const char *)fzn_tasks_local_named_name_ptr(b), fzn_tasks_local_named_name_len(b),
+			                                  why, sizeof(why));
 		break;
 	case FZN_TASKS_LOCAL_OP_DROP:
 		if (fzn_tasks_local_message_body_drop_view(v, &b) == SITU_OK)
