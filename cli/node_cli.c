@@ -1443,6 +1443,9 @@ static int import_directory(const char *dir, int *saw_keep, int *saw_knotes, int
 
 /* The one call state of a run: every request goes to this node. */
 static fzn_rpc_t g_call;
+/* And under --at the one through this node, which `g_call` then asks the other
+ * machine by (sec 1834). */
+static fzn_rpc_t g_through;
 
 /* The last call's failure, as a person reads it: the node's own words where
  * it gave some, otherwise what went wrong getting an answer at all. */
@@ -1454,7 +1457,10 @@ static fzn_rpc_t g_call;
 static void say_if_node_replaced(void) {
 	char program[4096];
 	int fd = -1;
-	const fzn_client_err_t c = g_call.node_socket[0] ? fzn_client_connect(g_call.node_socket, &fd)
+	/* THIS MACHINE'S OWN NODE, asked of another too: a call at another names no socket, and the
+	 * default one may be another program's. */
+	const char *own = g_call.node_socket[0] ? g_call.node_socket : g_through.node_socket;
+	const fzn_client_err_t c = own[0] ? fzn_client_connect(own, &fd)
 	                                                 : fzn_client_connect_default(&fd);
 	if (c != FZN_CLIENT_OK) return;
 	const int replaced = fzn_peer_program_replaced(fd, program, sizeof program);
@@ -10040,7 +10046,6 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 /* The command named, or -1 for one that is not. */
 /* ANOTHER OF THIS USER'S MACHINES, sec 1834, by its name or key: every
  * command after is asked of it, through this machine's node. */
-static fzn_rpc_t g_through;
 static fzn_rpc_at_t g_at;
 
 struct at_seek {
