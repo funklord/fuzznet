@@ -878,13 +878,6 @@ static int holds_given(const fzn_node_groups_t *g, const fzn_group_t *held,
 	return 1;
 }
 
-/* WHETHER `h` IS SEALED NOTHING HERE, sec 2052: its own person took it out, by
- * this host's judgement, and the log has not yet. Said once a tend. */
-static int sealed_nothing(const fzn_node_groups_t *g, const fzn_group_t *held, const fzn_group_host_t *h)
-{
-	return g->host_out && g->host_out(g->host_out_ctx, held, h);
-}
-
 /* ONE LINE OF WHAT WAS DECIDED, to whoever asked to hear it. */
 #if defined(__GNUC__)
 static void say_log(const fzn_node_groups_t *g, fzn_entry_level_t level, const char *fmt, ...)
@@ -901,6 +894,46 @@ static void say_log(const fzn_node_groups_t *g, fzn_entry_level_t level, const c
 	(void)vsnprintf(line, sizeof(line), fmt, ap);
 	va_end(ap);
 	g->said(g->said_ctx, level, line);
+}
+
+/* WHETHER THIS HOST SAYS AGAIN THAT IT HOLDS NOTHING, sec 2221: the log has it given an epoch whose
+ * box does not open here, so nobody gives it another -- by a member whose program is broken, or
+ * who means it. Naming itself again, holding nothing, has it given all anew. NAMES_AN_EPOCH
+ * times between one epoch's beginning and the next, as whoever sealed that may go on. */
+#define NAMES_AN_EPOCH 3u
+
+static int says_again(const fzn_node_groups_t *g, const fzn_group_t *held, const fzn_group_host_t *me)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	size_t len = 0, times = 0;
+	uint32_t s;
+
+	if (holds_given(g, held, me))
+		return 0;
+	for (s = held->seq; s-- > 0u && times < NAMES_AN_EPOCH;) {
+		if (fzn_group_log_act(&g->log, held->id, s, bytes, sizeof(bytes), &len) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
+			return 0;
+		if (a.kind == FZN_GROUP_ACT_CREATE || a.kind == FZN_GROUP_ACT_ADD || a.kind == FZN_GROUP_ACT_REMOVE
+		    || a.kind == FZN_GROUP_ACT_LEAVE || (a.kind == FZN_GROUP_ACT_HOST_OUT && a.value == 1u))
+			break;
+		times += a.kind == FZN_GROUP_ACT_HOST && memcmp(fzn_contact_device_key(&a.signer), me->key, FZN_PUBKEY_LEN) == 0;
+	}
+	if (times == NAMES_AN_EPOCH)
+		return 0;
+	say_log(g, FZN_ENTRY_WARNING,
+	        "group %02x%02x%02x%02x: a key sealed to this device up to epoch %lu does not open here: it says that it holds "
+	        "none, to be given them again",
+	        held->id[0], held->id[1], held->id[2], held->id[3], (unsigned long)me->keyed_epoch);
+	return 1;
+}
+
+/* WHETHER `h` IS SEALED NOTHING HERE, sec 2052: its own person took it out, by
+ * this host's judgement, and the log has not yet. Said once a tend. */
+static int sealed_nothing(const fzn_node_groups_t *g, const fzn_group_t *held, const fzn_group_host_t *h)
+{
+	return g->host_out && g->host_out(g->host_out_ctx, held, h);
 }
 
 /* WHETHER A SECRET CAN BE SEALED TO `h`, sec 2221: its act reads, and the prekey it carries is a
@@ -1110,6 +1143,18 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 		}
 	}
 	(void)take_secrets(g, held, self);
+	{
+		const fzn_group_host_t *me = fzn_group_host(held, self);
+
+		if (me && says_again(g, held, me)) {
+			err = fzn_node_groups_act(g, FZN_GROUP_ACT_HOST, id, own.owner, 0u, 0u, NULL);
+			if (err != FZN_GROUP_LOG_OK)
+				return err;
+			(*made)++;
+			if (fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK)
+				return FZN_GROUP_LOG_ERR_BACKEND;
+		}
+	}
 	cur = held->epoch;
 	/* NOTHING OWED, or this host's to key now (sec 2040). */
 	{

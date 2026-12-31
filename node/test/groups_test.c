@@ -1217,6 +1217,79 @@ static void test_a_device_nothing_can_be_sealed_to(void)
 	CHECK(tend(b, id) == 0u && !holds(b, id, 1u), "a secret was kept for an epoch nobody could be given");
 }
 
+/* A HOST WHOSE BOXES OPEN FOR NOBODY: what it seals is under another secret than agreed. */
+static int agree_wrong(void *ctx, uint8_t shared[FZN_AGREE_SHARED_LEN], const uint8_t secret[FZN_AGREE_SECRET_LEN],
+                       const uint8_t peer[FZN_AGREE_PUBLIC_LEN])
+{
+	const int ok = AGREE.agree(ctx, shared, secret, peer);
+
+	shared[0] ^= 1u;
+	return ok;
+}
+
+/* A BOX THAT DOES NOT OPEN, sec 2221: who it was sealed to is listed as given the epoch, so nobody
+ * gives it again. It says it holds nothing, and is given it; three times an epoch, so that a
+ * member who seals nothing but rubbish does not have it write for ever. */
+static void test_a_box_that_does_not_open(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	static fzn_group_t g;
+	fzn_agree_ops_t wrong = AGREE;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	uint32_t e;
+	size_t i, named = 0;
+
+	wrong.agree = agree_wrong;
+	test_now = 9000u;
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	user_up(c, 0x33u);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)tend(b, id);
+	sync(b, a, id);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, c->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, b, id);
+	(void)tend(b, id);
+	sync(a, c, id);
+	(void)fzn_node_groups_act(&c->groups, FZN_GROUP_ACT_HOST, id, c->device.owner, 0u, 0u, NULL);
+	sync(c, b, id);
+	sync(c, a, id);
+	e = epoch_of(b, id);
+	/* B GIVES IT TO C, and none of it opens. */
+	b->groups.agree = &wrong;
+	test_now += 100000u;
+	CHECK(tend(b, id) >= 1u, "fixture: B seals to C");
+	b->groups.agree = &AGREE;
+	sync(b, c, id);
+	CHECK(fzn_group_log_get(&c->ops, id, &g) == FZN_GROUP_LOG_OK
+	              && fzn_group_host(&g, fzn_contact_device_key(&c->device))->keyed_epoch == e,
+	      "fixture: C is listed as given the epoch");
+	CHECK(tend(c, id) == 1u && !holds(c, id, e), "a device given a box that does not open does not say so");
+	sync(c, a, id);
+	test_now += 100000u;
+	(void)tend(a, id);
+	sync(a, c, id);
+	CHECK(tend(c, id) == 0u && same_secret(a, c, id, e), "a device that said its box does not open is not given another");
+	/* AND A MEMBER WHO GOES ON: not for ever. */
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_REMOVE, id, b->device.owner, 0u, 0u, NULL);
+	a->groups.agree = &wrong;
+	for (i = 0; i < 8u; i++) {
+		test_now += 100000u;
+		(void)tend(a, id);
+		sync(a, c, id);
+		named += tend(c, id);
+		sync(c, a, id);
+	}
+	a->groups.agree = &AGREE;
+	CHECK(named == 3u, "a device given nothing but rubbish says so other than three times an epoch");
+}
+
 /* THE LAST ADMIN'S LEAVE, sec 688: refused with the two ways out, and let
  * through once another member is an admin. */
 static void test_the_last_admin_is_told_the_ways_out(void)
@@ -2746,6 +2819,7 @@ int main(void)
 	test_epochs_reach_members_and_no_one_else();
 	test_a_host_taken_out_by_its_person();
 	test_a_device_nothing_can_be_sealed_to();
+	test_a_box_that_does_not_open();
 	test_a_device_listed_for_another_names_itself();
 	test_a_device_taken_out_as_anothers();
 	test_whose_a_device_is_in_every_order();

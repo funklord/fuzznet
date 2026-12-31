@@ -44693,6 +44693,20 @@ SABOTAGES = [
 		"a member's line from a host whose HOST act is not here yet is marked filed and never comes; make livecheck-faults' live_group_newcomer b -- sec 2039",
 	),
 	(
+		'group-box-unopened-unsaid',
+		'node/groups.c',
+		'\tif (holds_given(g, held, me))\n\t\treturn 0;\n',
+		'\tif (holds_given(g, held, me) || 1)\n\t\treturn 0;\n',
+		'a device given a box that does not open is listed as given the epoch and never reads it; groups_test -- sec 2221',
+	),
+	(
+		'group-box-unopened-said-for-ever',
+		'node/groups.c',
+		'\tif (times == NAMES_AN_EPOCH)\n\t\treturn 0;\n',
+		'\tif (0)\n\t\treturn 0;\n',
+		"a member who seals nothing but rubbish has another's device write in the group's log at every round; groups_test -- sec 2221",
+	),
+	(
 		'group-unsealable-host-fails-all',
 		'node/groups.c',
 		'\tif (sealable(g, held, h))\n\t\treturn 0;\n',

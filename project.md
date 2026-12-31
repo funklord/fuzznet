@@ -113273,3 +113273,10 @@ tend, so it has all it lacks as soon as it names a good key. Where none is left 
 **Tests:** `groups_test`, a device nothing can be sealed to; `group_view_test`. Sabotage: `group-unsealable-host-fails-all`,
 `group-unsealable-host-not-said`, `group-unsealable-said-each-round`, `group-secret-kept-for-nobody`,
 `group-view-unsealable-not-shown`.
+
+**A device given a box that does not open never got the epoch.** The log lists it as given, whatever is in the box, so nobody gave
+it another, and it said nothing. Shown with a member who seals under a secret nobody agreed. It now names itself again,
+saying that it holds nothing (sec 803's way), and is given all anew; three times an epoch at most, as whoever sealed the
+rubbish may be the one to seal it again. Nothing new travels.
+
+**Tests:** `groups_test`, a box that does not open. Sabotage: `group-box-unopened-unsaid`, `group-box-unopened-said-for-ever`.
