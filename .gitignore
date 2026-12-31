@@ -513,6 +513,7 @@ __pycache__/
 /node/test/journal_place_test
 /node/test/journal_stop_test
 /node/test/sessions_test
+/node/test/fresh_test
 /node/test/live_test
 /node/test/reach_test
 /node/test/rate_test

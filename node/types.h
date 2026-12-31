@@ -121,6 +121,14 @@
  * that does not know the first answers nothing. */
 #define FZN_SUBCMD_GROUPS_LOG_ASK 75u
 #define FZN_SUBCMD_GROUPS_LOG_PART 76u
+/* THE KEYS OF FULL FRAMES MADE ANEW, sec 2245 (`node/fresh.h`): version 2, the type, and
+ * a public half of 32 bytes, both under the pair's lasting key; the grant has the half it
+ * answers after its own. */
+#define FZN_SUBCMD_SESSION_FRESH_ASK 77u
+#define FZN_SUBCMD_SESSION_FRESH_GRANT 78u
+/* A FRAME UNDER A KEY THIS HOST HAS NOT, having started again: the type and the frame's
+ * nonce, under the pair's lasting key and the frame's own message number. */
+#define FZN_SUBCMD_SESSION_FRESH_UNOPENED 79u
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u

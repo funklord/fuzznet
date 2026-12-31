@@ -113,6 +113,9 @@ static const struct {
 	{ "call wide", FZN_CMD_RRPC, FZN_SUBCMD_RRPC_ASK_WIDE },
 	{ "session ask", FZN_CMD_SESSION, FZN_SUBCMD_SESSION_ASK },
 	{ "session grant", FZN_CMD_SESSION, FZN_SUBCMD_SESSION_GRANT },
+	{ "fresh ask", FZN_CMD_SESSION, FZN_SUBCMD_SESSION_FRESH_ASK },
+	{ "fresh grant", FZN_CMD_SESSION, FZN_SUBCMD_SESSION_FRESH_GRANT },
+	{ "fresh unopened", FZN_CMD_SESSION, FZN_SUBCMD_SESSION_FRESH_UNOPENED },
 	{ "relay session", FZN_CMD_REACH, FZN_SUBCMD_REACH_RELAY_SESSION },
 	{ "address", FZN_CMD_REACH, FZN_SUBCMD_REACH_ADDRESS },
 	{ "address ask", FZN_CMD_REACH, FZN_SUBCMD_REACH_ADDRESS_ASK },
@@ -165,7 +168,7 @@ static void test_no_two_subcmds_are_one(void)
 		if (shared[i].cmd == FZN_CMD_NOTES && (shared[i].subcmd == 13u || shared[i].subcmd == 14u))
 			retired++;
 	}
-	CHECK(SHARED_N == 79u, "the table is not the 79 SUBCMDs the registry lists");
+	CHECK(SHARED_N == 82u, "the table is not the 82 SUBCMDs the registry lists");
 	CHECK(clash == 0, "two SUBCMDs of one CMD are one number");
 	CHECK(extension == 0, "fuzznet allocated a SUBCMD in the extension's CMD");
 	CHECK(retired == 0, "a retired notes SUBCMD, 13 or 14, was reused");

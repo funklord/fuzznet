@@ -46,6 +46,18 @@ struct fzn_session_once {
 	u8   once[32];
 }
 
+// THE KEYS OF FULL FRAMES MADE ANEW, sec 2245 (node/fresh.h): asked and answered
+// with a public half each, as above, and what a host says to a frame under one it
+// has not, naming the frame by its nonce.
+struct fzn_fresh_grant {
+	u8   once[32];
+	u8   asked[32]; // the half it answers
+}
+
+struct fzn_fresh_unopened {
+	u8   nonce[24];
+}
+
 // THE COUNTER WINDOW, one per session and the session's to keep: a counter
 // heard once, and none more than 64 below the highest heard. Checked before
 // the tag, so a replay costs no AEAD work; recorded after it, so a forgery

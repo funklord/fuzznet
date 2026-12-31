@@ -103,6 +103,7 @@ static situ_err_t resend(void *ctx, uint32_t id, const uint8_t *data, uint32_t l
 	 * back in time. The driver counts it all the same; nothing follows it. */
 	if (asks->stepping_ms + FZN_CALLER_RESEND_PART_MS / 2u >= e->deadline_ms)
 		return SITU_OK;
+	e->unsent = 0;
 	if (e->again)
 		e->again(e->again_ctx);
 	else if (e->request && !want_instead(e))
@@ -209,6 +210,7 @@ static fzn_node_ask_t *track(fzn_node_asks_t *asks, fzn_caller_t *caller, uint32
 	e->again_ctx = NULL;
 	e->wanted = 0;
 	e->missing_at_want = 0;
+	e->unsent = 0;
 	e->used = 1;
 	/* PART OF ITS REPLY IN ALREADY -- a relayed request's, which another
 	 * host sent before this one awaited it -- puts it on the sooner
@@ -302,6 +304,7 @@ int fzn_node_asks_send(fzn_node_asks_t *asks, fzn_caller_t *caller, const uint8_
 	uint32_t msg = 0;
 	uint8_t *kept;
 	fzn_node_ask_t *e;
+	int unsent;
 
 	/* ROOM FIRST: a request sent with nowhere to await its answer would be
 	 * answered to nobody. */
@@ -310,11 +313,17 @@ int fzn_node_asks_send(fzn_node_asks_t *asks, fzn_caller_t *caller, const uint8_
 		return 0;
 	if (answered_already(asks, caller, request, request_len, done, ctx))
 		return 1;
-	if (fzn_caller_send(caller, request, request_len, expires_at, &msg) != FZN_CALLER_OK)
-		return 0;
 	/* KEPT TO SEND AGAIN, sec 737. Without the memory it is awaited all the
 	 * same, only not resent. */
 	kept = request_len ? malloc(request_len) : NULL;
+	/* OR SENT ONCE ITS KEYS ARE MADE, sec 2245. */
+	unsent = kept && asks->hold && asks->hold(asks->hold_ctx, caller, request, request_len);
+	if (unsent) {
+		msg = fzn_caller_number(caller);
+	} else if (fzn_caller_send(caller, request, request_len, expires_at, &msg) != FZN_CALLER_OK) {
+		free(kept);
+		return 0;
+	}
 	if ((e = track(asks, caller, msg, timeout_ms, done, ctx, kept != NULL)) == NULL) {
 		free(kept);
 		return 0;
@@ -324,8 +333,53 @@ int fzn_node_asks_send(fzn_node_asks_t *asks, fzn_caller_t *caller, const uint8_
 		e->request = kept;
 		e->request_len = request_len;
 		e->expires_at = expires_at;
+		e->unsent = unsent;
+		e->unsent_ms = asks->clock_ms();
 	}
 	return 1;
+}
+
+static void sent_now(fzn_node_ask_t *e)
+{
+	e->unsent = 0;
+	(void)fzn_caller_resend(e->caller, e->request, e->request_len, e->expires_at, e->msg);
+}
+
+size_t fzn_node_asks_release(fzn_node_asks_t *asks, const uint8_t lasting[FZN_AEAD_KEY_LEN], int again)
+{
+	size_t i, n = 0;
+
+	for (i = 0; asks && lasting && i < FZN_NODE_ASKS_MAX; i++) {
+		fzn_node_ask_t *e = &asks->entries[i];
+
+		if (!e->used || !e->request || !(e->unsent || again)
+		    || memcmp(e->caller->send_key, lasting, FZN_AEAD_KEY_LEN) != 0)
+			continue;
+		sent_now(e);
+		n++;
+	}
+	return n;
+}
+
+size_t fzn_node_asks_unsent_due(fzn_node_asks_t *asks, long *next_ms)
+{
+	const uint64_t now = asks && asks->clock_ms ? asks->clock_ms() : 0u;
+	size_t i, n = 0;
+
+	*next_ms = -1;
+	for (i = 0; asks && asks->clock_ms && i < FZN_NODE_ASKS_MAX; i++) {
+		fzn_node_ask_t *e = &asks->entries[i];
+
+		if (!e->used || !e->unsent || !e->request)
+			continue;
+		if (now >= e->unsent_ms + FZN_CALLER_RESEND_MS) {
+			sent_now(e);
+			n++;
+		} else if (*next_ms < 0 || (uint64_t)*next_ms > e->unsent_ms + FZN_CALLER_RESEND_MS - now) {
+			*next_ms = (long)(e->unsent_ms + FZN_CALLER_RESEND_MS - now);
+		}
+	}
+	return n;
 }
 
 size_t fzn_node_asks_fds(const fzn_node_asks_t *asks, int *fds, size_t cap)

@@ -9472,9 +9472,9 @@ run, recorded under sec 15c.
   per-message from the ratchet above it, and initiator-side per-session
   from the ephemeral. Composition tested rather than assumed -- one ratchet
   step on each side, message keys required to match.
-  **Of the library, that is, and no running program uses it**: a node seals
-  under one key a pair for as long as the pairing stands. A session's keys
-  are made for it alone since sec 2243; full frames are not covered.
+  **Of the library, that is, and no running program uses it**: a node sealed
+  under one key a pair for as long as the pairing stood. A session's keys
+  are made for it alone since sec 2243, and those of full frames made anew hourly since sec 2245.
 
   **The consumer's arithmetic reversed twice and ended somewhere neither
   tree predicted.** Their phase-1 sentence went from "38 bytes for relay,
@@ -114058,7 +114058,55 @@ library has had the means against this since sec 20, which no program used.
 only what is older than the last change, and needs each peer told. It is still what would guard what is sent to a host that
 is off.
 
-**Not covered:** all that goes in full frames, so messages, notes and settings on their way. A device taken while it
-runs, during the call.
+**Not covered:** all that goes in full frames, so messages, notes and settings on their way, until sec 2245. A device
+taken while it runs, during the call.
 
 **Tests:** `sessions_test`, `live_call` y, `live_call_versions` p against a build from before. Sabotage: `session-once-*`.
+
+## 2245. The keys two hosts talk under are made anew, 2026-12-31 {#keys-made-anew}
+Status:  settled 2026-12-31
+Decides: keys-made-anew
+
+Sec 2243 for everything else. Each full frame between two hosts -- a line, a note, a setting, a piece of a file -- was
+sealed under the one key of their pairing, which is on the disk of both for as long as they are paired. Whoever recorded
+what passed and came by either device later read all of it, what had since been deleted from the device too.
+
+- **The asker asks for keys, and the asked answers**, a public half of 32 bytes each way, under the pairing's lasting key.
+  The answer names the half it answers, so it is taken wherever it is read, also by a wait of the loop's own for something
+  else, and a late one gives nothing.
+  What the two agree on, hashed with the lasting key, is what the asker's frames and their answers go under, and the secrets
+  are wiped. Each direction of asking has its own (`node/fresh.h`). They are in memory alone, renewed about hourly while they
+  are used and gone after a day at most.
+- **What is said first waits for them**, one trip there and back, or for 600 ms where no answer comes, after which it goes
+  under the lasting key: a host that is slow to answer is not talked to later for this.
+- **A host started again has none**, cannot open the frame, and says so under the lasting key with the frame's nonce. The
+  asker asks for others at once and says the same again under those: a line was there 1.2 to 1.5 s after it was written.
+  **It lets nothing go for that word**, which proves little. Anybody between the two can spoil a copy of a frame and so have
+  the other say this of one it could open. The first build dropped its keys there and could be put back on the lasting key
+  at will, by a relay too; a review found it. It listens only where the frame is one of its last 32 messages' first.
+  Until it has given others nothing it is told arrives, so it is asked every few seconds, not after the minute one waits
+  for a host that did not answer.
+- **A host that was off is asked at its first word**, however long the wait after an ask it did not answer had become, or
+  all that had gathered for it would go under the lasting key. One that speaks and does not answer the ask is left to the
+  wait.
+- **A host from before this refuses the ask** and is talked to as it was, asked again after an hour. One put back to such a
+  build while the other has keys with it cannot say that it has not. So keys nothing is answered under for ten seconds are
+  asked for anew by the lasting key, a minute to ten apart while the host is off, and a refusal lets them go. `live_fresh` d
+  found it: the host would have heard nothing for a day.
+
+*Rejected:* to go back to the lasting key at any word that a frame did not open, which whoever sits between the two could
+bring about whenever they liked. A key for each request, which costs a trip each time. A prekey changed now and then, for
+the reasons in sec 2243.
+
+**What this made of the asks (`node/asks.h`).** 192 may be out where it was 64, since a first word takes two places, and
+keys are asked for while fewer than 128 are. An answer that lay in its socket through a long step of the loop is read
+before the deadline that passed in that step is looked at. What waits
+for keys through a wait of the loop's own is sent without after the 600 ms.
+
+**Not covered:** what goes under the lasting key, which is where a host is (a hello), a time ask, what is first said to a
+host that takes longer than 600 ms, and all to a small device, which has no X25519. What is on a device's disk, which is
+the disk's encryption to guard. A device taken while it runs, and what passed in the hour before. Who talks to whom, and
+when.
+
+**Tests:** `fresh_test`, `pair_test` (asks); `live_fresh`: made, renewed, a host killed, one back with its clock wrong, one from
+before. Sabotage: `fresh-*`, `asks-*`.

@@ -652,6 +652,9 @@ static uint64_t mono_ms(void);
 static void loop_waited(uint64_t began);
 static fzn_node_auth_t node_auth;
 static long calls_waiting_due_in(void);
+/* AND WHAT WAITS FOR ITS KEYS, sec 2245, whose grant only the loop reads: sent without where it
+ * has waited as long as a resend. How long until one has, or -1. */
+static long fresh_unsent_step(void);
 static void calls_waiting_step(void);
 /* AND A CALL OF A HOST LOGGED IN AT, sec 2050: `fd` -1 for every one. */
 static long visit_calls_due_in(void);
@@ -681,8 +684,13 @@ static int wait_answering(int fd, unsigned ms)
 	for (;;) {
 		const uint64_t spent = mono_ms() - began;
 		const unsigned left = spent < ms ? ms - (unsigned)spent : 0u;
-		const long due = calls_waiting_due_in();
-		const unsigned part = due >= 0 && (unsigned long)due < left ? (unsigned)due : left;
+		long due = calls_waiting_due_in();
+		const long unsent = fresh_unsent_step();
+		unsigned part;
+
+		if (unsent >= 0 && (due < 0 || unsent < due))
+			due = unsent;
+		part = due >= 0 && (unsigned long)due < left ? (unsigned)due : left;
 
 		heard = fzn_node_wait_answering(answering, fd, part, answering_local);
 		calls_waiting_step();
@@ -13482,6 +13490,96 @@ static int open_target(struct pull_target *pt, int family, const uint8_t self[FZ
 static uint8_t *slot_of(const struct pull_target *pt);
 static fzn_reasm_t *contact_table(void);
 
+/* ---- the keys two hosts talk under, made anew, sec 2245 (node/fresh.h) ----------------
+ *
+ * WHOM THIS HOST ASKS, and who asks it. A caller seals under what stands here beside the pair's
+ * lasting key, where something does. */
+static fzn_node_fresh_t fresh_asked, fresh_askers;
+
+static int fresh_nth(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], unsigned n, const uint8_t **key, const uint8_t **ckey)
+{
+	const fzn_node_fresh_pair_t *pair = fzn_node_fresh_pair(fzn_node_fresh_row(&fresh_asked, lasting, 0), n);
+
+	(void)ctx;
+	if (!pair)
+		return 0;
+	*key = pair->key;
+	*ckey = pair->ckey;
+	return 1;
+}
+
+static void fresh_sent(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], const uint8_t nonce[FZN_AEAD_NONCE_LEN])
+{
+	(void)ctx;
+	fzn_node_fresh_sent(fzn_node_fresh_row(&fresh_asked, lasting, 0), nonce, mono_ms());
+}
+
+/* THE NEXT LOOK at who is to be asked for keys, 0 for the coming pass. */
+static uint64_t fresh_next;
+
+/* HEARD FROM: one that was off when it was last asked for keys is not left to its wait, or all
+ * that had gathered for it would go under the lasting key. */
+static void fresh_back(fzn_node_fresh_row_t *row)
+{
+	row->heard_ms = mono_ms();
+	if (!row->off)
+		return;
+	row->off = 0;
+	row->wait_ms = row->put_off_ms = 0;
+}
+
+static void fresh_heard(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN])
+{
+	fzn_node_fresh_row_t *row = fzn_node_fresh_row(&fresh_asked, lasting, 0);
+
+	(void)ctx;
+	if (!row)
+		return;
+	row->silent_ms = 0;
+	fresh_back(row);
+}
+
+/* THE SIDES THAT AGREE ON A KEY, for a session's and for these. */
+static const fzn_agree_ops_t *session_agree_ops;
+
+/* THE KEYS A GRANT GIVES, in use from here: 1 where `payload` is one of the ask that is out. */
+static int fresh_grant_taken(fzn_node_fresh_row_t *row, const uint8_t *payload, size_t len)
+{
+	if (!row || len != 2u + FZN_NODE_FRESH_GRANT_LEN || payload[0] != FZN_CMD_SESSION || payload[1] != FZN_SUBCMD_SESSION_FRESH_GRANT
+	    || !fzn_node_fresh_granted(row, payload + 2, contact_hash_ops, session_agree_ops, mono_ms()))
+		return 0;
+	row->wait_ms = row->put_off_ms = row->silent_ms = 0;
+	row->wanted = 0;
+	return 1;
+}
+
+/* AN ANSWER UNDER THE LASTING KEY: whoever it is of is there and has no keys made anew with this
+ * host, and is asked for some. Or it says that it could not open a frame under those this host
+ * has: they stay until it has given others, which it is asked for at once, and what was said
+ * under them is said again. */
+static int fresh_lasting(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], const uint8_t *payload, size_t len)
+{
+	fzn_node_fresh_row_t *row = fzn_node_fresh_row(&fresh_asked, lasting, 1);
+	const int unopened = len == 2u + FZN_AEAD_NONCE_LEN && payload[0] == FZN_CMD_SESSION
+	                     && payload[1] == FZN_SUBCMD_SESSION_FRESH_UNOPENED;
+
+	(void)ctx;
+	if (row)
+		fresh_back(row);
+	if (unopened && fzn_node_fresh_unopened(row, payload + 2)) {
+		row->wanted = 1;
+		fresh_next = 0;
+		say(FZN_ENTRY_DEBUG, "node/fresh", "a host has not the keys it was asked under, having started again: asked for new ones");
+	}
+	/* A GRANT IS TAKEN WHEREVER IT IS READ, as a wait on the same socket for something else
+	 * passes it over. */
+	if (!fresh_grant_taken(row, payload, len) && row && !row->now.made_ms && !row->asking)
+		row->wanted = 1;
+	return unopened;
+}
+
+static const fzn_caller_keys_t fresh_keys = { fresh_nth, fresh_sent, fresh_heard, fresh_lasting, NULL };
+
 /* `fd` an open socket to keep using, or -1 to bind a new one. */
 static int open_target_on(struct pull_target *pt, int fd, int family,
                           const uint8_t self[FZN_PUBKEY_LEN], const fzn_hash_ops_t *hash,
@@ -13515,6 +13613,7 @@ static int open_target_on(struct pull_target *pt, int fd, int family,
 	pt->caller.sent = caller_sent;
 	pt->caller.answered = caller_answered;
 	pt->caller.noticed = age_heard;
+	pt->caller.keys = &fresh_keys;
 	pt->caller.out = caller_out;
 	pt->caller.out_ctx = NULL;
 	stamp_offset(&pt->caller, pt->pairing.node);
@@ -46080,7 +46179,6 @@ static struct session_asking {
 /* HOSTS THAT TAKE NO KEY FOR A SESSION ALONE, sec 2243, by their refusing one: of a build
  * from before it. Asked without for an hour, and then with one again. Grown on the heap. */
 #define FZND_SESSION_PLAIN_MS 3600000u
-static const fzn_agree_ops_t *session_agree_ops;
 static struct session_plain {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint64_t until_ms;
@@ -46241,6 +46339,223 @@ static struct pull_target *target_of(const uint8_t host[FZN_PUBKEY_LEN])
 		if (memcmp(contact_targets[i].pt.pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			return &contact_targets[i].pt;
 	return NULL;
+}
+
+/* ---- keys made anew: asked for, sec 2245 ---------------------------------------------- */
+
+/* ABOUT HOURLY WHERE THEY ARE USED, and a day at most where they are not, so that two hosts of a
+ * large estate, which talk every other hour, have some when they do. */
+#define FZND_FRESH_RENEW_MS 3600000u
+/* NOT ASKED AGAIN for a minute where nobody answered, then two and on to ten; and of a host from
+ * before this, which refuses it, an hour. */
+#define FZND_FRESH_AGAIN_MS 60000u
+#define FZND_FRESH_AGAIN_MAX_MS 600000u
+#define FZND_FRESH_PLAIN_MS 3600000u
+#define FZND_FRESH_WAIT_MS 3000u
+#define FZND_FRESH_SOON_MS 2000u
+/* NOTHING SAID UNDER A KEY ANSWERED for so long: asked for another, by the lasting key. The host
+ * is most likely off, but one put back to a build from before this hears that alone. */
+#define FZND_FRESH_SILENT_MS 10000u
+/* THE REST OF THE TABLE is the round's. */
+#define FZND_FRESH_ROOM (FZN_NODE_ASKS_MAX * 2u / 3u)
+
+static int fresh_beginning;
+
+/* THE TARGET whose frames go under `lasting`, with a socket and an address. */
+static struct pull_target *target_under(const uint8_t lasting[FZN_AEAD_KEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
+		if (loop_pulls[i].fd >= 0 && fzn_ct_memeq(loop_pulls[i].pairing.send_key, lasting, FZN_AEAD_KEY_LEN))
+			return &loop_pulls[i];
+	for (i = 0; i < ncontact_targets; i++)
+		if (contact_targets[i].pt.fd >= 0 && fzn_ct_memeq(contact_targets[i].pt.pairing.send_key, lasting, FZN_AEAD_KEY_LEN))
+			return &contact_targets[i].pt;
+	/* THOSE WHO SHARE A NOTE OR A FILE with this user, and a group's members who are no contacts. */
+	for (i = 0; i < nshares_in; i++)
+		if (shares_in[i].pt.fd >= 0 && fzn_ct_memeq(shares_in[i].pt.pairing.send_key, lasting, FZN_AEAD_KEY_LEN))
+			return &shares_in[i].pt;
+	for (i = 0; i < ngroup_shares_in; i++)
+		if (group_shares_in[i].pt.fd >= 0 && fzn_ct_memeq(group_shares_in[i].pt.pairing.send_key, lasting, FZN_AEAD_KEY_LEN))
+			return &group_shares_in[i].pt;
+	return NULL;
+}
+
+struct fresh_out {
+	uint8_t lasting[FZN_AEAD_KEY_LEN], host[4];
+	int unknown; /* asked as the host has not the keys in use */
+};
+
+static void fresh_answered(void *ctx, const uint8_t *reply, size_t len)
+{
+	struct fresh_out *out = ctx;
+	fzn_node_fresh_row_t *row = fzn_node_fresh_row(&fresh_asked, out->lasting, 0);
+	const uint64_t now = mono_ms();
+	const uint8_t *h = out->host;
+	/* WHAT IS OUT WENT UNDER KEYS THE HOST HAS NOT, by its own word, and is said again. */
+	const int again = out->unknown;
+
+	/* TAKEN AS IT WAS READ, by `fresh_lasting`. */
+	if (row && row->now.made_ms >= row->asked_ms) {
+		say(FZN_ENTRY_DEBUG, "node/fresh", "what is said to %02x%02x%02x%02x goes under keys made just now, in the memory of the two "
+		    "alone", h[0], h[1], h[2], h[3]);
+	} else if (row) {
+		row->asking = 0;
+		row->off = !reply && row->heard_ms <= row->asked_ms;
+		fzn_wipe(row->secret, sizeof(row->secret));
+		if (reply && !(len > 1u && reply[0] == FZN_CMD_SESSION && reply[1] == FZN_SUBCMD_SESSION_FRESH_GRANT)) {
+			row->wanted = 0;
+			row->wait_ms = now + FZND_FRESH_PLAIN_MS;
+			fzn_node_fresh_drop(row);
+			say(FZN_ENTRY_INFO, "node/fresh", "%02x%02x%02x%02x refused an ask for keys to talk under, its fuzznet being from before "
+			    "this one's or itself a small device, so what is said to it is sealed by the pair's lasting key only", h[0], h[1], h[2], h[3]);
+		} else if (now - row->asked_ms < FZND_FRESH_WAIT_MS) {
+			/* ITS SOCKET CLOSED UNDER IT, or no room: no silence of the host's. */
+			row->wait_ms = now + FZND_FRESH_SOON_MS;
+		} else {
+			/* WHERE THE HOST HAS NOT THE KEYS THIS ONE SEALS UNDER nothing it is told arrives until it
+			 * has others, so it is asked for them soon. */
+			const uint64_t first = row->wanted && row->now.made_ms ? FZND_FRESH_SOON_MS : FZND_FRESH_AGAIN_MS;
+
+			row->put_off_ms = !row->put_off_ms ? first
+			                  : row->put_off_ms >= FZND_FRESH_AGAIN_MAX_MS / 2u ? FZND_FRESH_AGAIN_MAX_MS
+			                                                                    : row->put_off_ms * 2u;
+			row->wait_ms = now + row->put_off_ms;
+			if (!row->now.made_ms)
+				row->wanted = 0;
+			say(FZN_ENTRY_DEBUG, "node/fresh", "%02x%02x%02x%02x did not answer an ask for keys to talk under: asked again in %llu s",
+			    h[0], h[1], h[2], h[3], (unsigned long long)(row->put_off_ms / 1000u));
+		}
+	}
+	(void)fzn_node_asks_release(&round_asks, out->lasting, again);
+	fzn_wipe(out, sizeof(*out));
+	free(out);
+}
+
+/* KEYS ASKED FOR of whoever is under `lasting`: 1 where an ask is out. By the target's own
+ * caller, so it goes the way all else to it does, a relay's included, and is followed where the
+ * targets move -- never by a copy of it, which goes when its own asking is over. */
+static int fresh_begin(const uint8_t lasting[FZN_AEAD_KEY_LEN])
+{
+	uint8_t request[2u + FZN_SESSION_ONCE_LEN];
+	fzn_node_fresh_row_t *row = fzn_node_fresh_row(&fresh_asked, lasting, 1);
+	struct pull_target *pt;
+	struct fresh_out *out;
+	int sent;
+
+	if (!row || row->asking)
+		return row != NULL;
+	if (!session_agree_ops || !contact_rng_ops || mono_ms() < row->wait_ms || fzn_node_asks_pending(&round_asks) >= FZND_FRESH_ROOM)
+		return 0;
+	/* OF NOBODY A ROUND ASKS -- one asked once, a card's host -- it is not asked; and keys such
+	 * a one has not, or answers nothing under, are let go, as none can be had in their place. */
+	if (!(pt = target_under(lasting))) {
+		if (row->wanted || row->silent_ms)
+			fzn_node_fresh_drop(row);
+		row->wanted = 0;
+		return 0;
+	}
+	if (!(out = malloc(sizeof(*out))))
+		return 0;
+	if (!fzn_node_fresh_ask(row, contact_rng_ops, session_agree_ops, request + 2)) {
+		free(out);
+		return 0;
+	}
+	row->asked_ms = mono_ms();
+	memcpy(out->lasting, lasting, sizeof(out->lasting));
+	memcpy(out->host, pt->pairing.node, sizeof(out->host));
+	out->unknown = row->wanted && row->now.made_ms;
+	request[0] = FZN_CMD_SESSION;
+	request[1] = FZN_SUBCMD_SESSION_FRESH_ASK;
+	fresh_beginning = 1;
+	sent = fzn_node_asks_send(&round_asks, &pt->caller, request, sizeof(request), wall_clock() + 60u, FZND_FRESH_WAIT_MS,
+	                          fresh_answered, out);
+	fresh_beginning = 0;
+	if (!sent)
+		fresh_answered(out, NULL, 0);
+	return sent;
+}
+
+/* WHETHER `row` IS TO BE ASKED FOR now: none and wanted, or what it has is not known at the other
+ * end, or is an hour old and used, or nothing under it has been answered for a while. */
+static int fresh_due(const fzn_node_fresh_row_t *row, uint64_t now)
+{
+	const uint64_t renew = FZN_TUNE("FRESH_RENEW_MS", FZND_FRESH_RENEW_MS, 86400000u);
+
+	if (!row->used || row->asking || now < row->wait_ms)
+		return 0;
+	return row->wanted
+	       || (row->now.made_ms
+	           && ((now - row->now.made_ms >= renew && row->sent_ms >= row->now.made_ms + renew)
+	               || (row->silent_ms && now - row->silent_ms >= FZND_FRESH_SILENT_MS)));
+}
+
+/* THE FIRST THING SAID TO A HOST waits for its keys, a trip there and back, or it would be under
+ * the lasting one each time either starts. So does what would go under keys the host has said it
+ * has not. Not the clock's, whose wait is what it measures. */
+static int fresh_hold(void *ctx, const fzn_caller_t *caller, const uint8_t *request, size_t request_len)
+{
+	const fzn_node_fresh_row_t *row;
+
+	(void)ctx;
+	if (fresh_beginning || caller->keys != &fresh_keys || (request_len && request[0] == FZN_CMD_TIME))
+		return 0;
+	row = fzn_node_fresh_row(&fresh_asked, caller->send_key, 0);
+	if (!fzn_node_fresh_sealing(row) || row->wanted)
+		return fresh_begin(caller->send_key);
+	if (fresh_due(row, mono_ms()))
+		(void)fresh_begin(caller->send_key);
+	return 0;
+}
+
+static long fresh_unsent_step(void)
+{
+	long next = -1;
+
+	(void)fzn_node_asks_unsent_due(&round_asks, &next);
+	return next;
+}
+
+static void fresh_tick(void)
+{
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	if (now < fresh_next)
+		return;
+	fresh_next = now + 1000u;
+	fzn_node_fresh_age(&fresh_asked, now, FZN_NODE_FRESH_MOST_MS);
+	fzn_node_fresh_age(&fresh_askers, now, FZN_NODE_FRESH_ASKED_MOST_MS);
+	for (i = 0; i < fresh_asked.cap; i++) {
+		const fzn_node_fresh_row_t *row = &fresh_asked.rows[i];
+		uint8_t lasting[FZN_AEAD_KEY_LEN];
+
+		if (!fresh_due(row, now))
+			continue;
+		/* THE TABLE MAY MOVE at the asking. */
+		memcpy(lasting, row->lasting, sizeof(lasting));
+		(void)fresh_begin(lasting);
+		fzn_wipe(lasting, sizeof(lasting));
+	}
+}
+
+/* AN ASKER ANSWERED, or told that its frame did not open. */
+static void fresh_told(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], int unopened)
+{
+	const struct pull_target *const pt = unopened ? NULL : target_of(sender);
+	fzn_node_fresh_row_t *const row = pt ? fzn_node_fresh_row(&fresh_asked, pt->pairing.send_key, 0) : NULL;
+
+	(void)ctx;
+	/* IT IS THERE, whatever it did not answer while it was off. */
+	if (row)
+		fresh_back(row);
+	if (unopened)
+		say(FZN_ENTRY_DEBUG, "node/fresh", "a frame of %02x%02x%02x%02x is under keys this host has not, and it is told so", sender[0],
+		    sender[1], sender[2], sender[3]);
+	else
+		say(FZN_ENTRY_DEBUG, "node/fresh", "%02x%02x%02x%02x asked for keys to talk under, and has them", sender[0], sender[1],
+		    sender[2], sender[3]);
 }
 
 static void session_ask_close(struct session_asking *a)
@@ -75982,6 +76297,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	state.clock = wall_clock;
 	state.clock_ms = wall_ms;
 	state.sessions = &granted_sessions;
+	/* AS A HOST FROM BEFORE THEM, in the live test alone. */
+	state.fresh = FZN_TUNE("FRESH_NONE", 0u, 1u) ? NULL : &fresh_askers;
+	state.on_fresh = fresh_told;
 	state.agree = &agree_ops;
 	state.on_said = said_remote;
 
@@ -78130,6 +78448,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			pt->caller.sent = caller_sent;
 			pt->caller.answered = caller_answered;
 			pt->caller.noticed = age_heard;
+			pt->caller.keys = &fresh_keys;
 			pt->caller.out = caller_out;
 			pt->caller.out_ctx = NULL;
 		}
@@ -78159,6 +78478,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		/* WHAT A ROUND'S OPENING ANSWERED is not asked again, sec 2174. */
 		round_asks.known = opening_known;
 		round_asks.learn = opening_learn;
+		/* AND WHAT IS SAID FIRST WAITS FOR ITS KEYS, sec 2245. */
+		round_asks.hold = fresh_hold;
 		opening_hash = &hash_ops;
 		state.asks = &round_asks;
 		/* AND A REQUEST ASKED IN TURN ANSWERS PEERS WHILE IT WAITS, sec
@@ -79070,6 +79391,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("apart_ending_tick", apart_ending_tick());
 			session_probe_direct();
 			LOOP_TIMED("sessions_renew_tick", sessions_renew_tick());
+			LOOP_TIMED("fresh_tick", fresh_tick());
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)
 				(void)fzn_node_objects_due(&node_objects, node_records.now_ms());

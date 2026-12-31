@@ -18,6 +18,13 @@
 endian big
 target buffer
 
+struct fzn_fresh_grant size=64
+  @0x0000   32        u8         once  big
+  @0x0020   32        u8         asked  big
+
+struct fzn_fresh_unopened size=24
+  @0x0000   24        u8         nonce  big
+
 struct fzn_session_ask size=20
   @0x0000   16        u8         random  big
   @0x0010   4         u32        handle  big

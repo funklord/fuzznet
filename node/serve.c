@@ -48,13 +48,15 @@ int fzn_node_frame_opens(const fzn_node_state_t *state, const fzn_node_peer_t *p
                          const uint8_t *frame, size_t flen)
 {
 	static uint8_t trial[FZN_UDP_DATAGRAM_MAX];
+	const fzn_node_fresh_pair_t *anew;
 	fzn_opened_t opened;
 
 	if (!state || !peer || !frame || !state->hash || !state->aead || flen > sizeof(trial))
 		return 0;
 	memcpy(trial, frame, flen);
-	return fzn_seal_open(trial, flen, peer->recv_key, peer->recv_ckey, state->hash, state->aead,
-	                     &opened)
+	anew = fzn_node_fresh_of(fzn_node_fresh_row(state->fresh, peer->recv_key, 0), frame, flen, state->hash);
+	return fzn_seal_open(trial, flen, anew ? anew->key : peer->recv_key, anew ? anew->ckey : peer->recv_ckey,
+	                     state->hash, state->aead, &opened)
 	       == FZN_SEAL_OK;
 }
 
@@ -423,7 +425,7 @@ static void serve_reply(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 /* A PEER ASKS FOR A SESSION, its full frame having opened and passed: granted, in
  * a full frame, or not answered at all, when it stays on full frames. */
 static void serve_session_ask(fzn_node_state_t *state, const fzn_node_peer_t *peer,
-                              const fzn_udp_addr_t *from, const fzn_opened_t *opened, uint64_t now)
+                              const uint8_t lasting[FZN_AEAD_KEY_LEN], const fzn_udp_addr_t *from, const fzn_opened_t *opened, uint64_t now)
 {
 	uint8_t grant[2u + FZN_SESSION_GRANT_MAX];
 	uint64_t now_ms = state->clock_ms ? state->clock_ms() : now * 1000u;
@@ -434,7 +436,7 @@ static void serve_session_ask(fzn_node_state_t *state, const fzn_node_peer_t *pe
 	grant[0] = FZN_CMD_SESSION;
 	grant[1] = FZN_SUBCMD_SESSION_GRANT;
 	if (!ask
-	    || !fzn_node_sessions_grant_once(state->sessions, peer->sender, opened->capability, peer->recv_key,
+	    || !fzn_node_sessions_grant_once(state->sessions, peer->sender, opened->capability, lasting,
 	                                     ask, once, now_ms, state->hash, state->rng, state->agree,
 	                                     grant + 2u, grant + 2u + FZN_SESSION_GRANT_LEN))
 		return;
@@ -443,6 +445,55 @@ static void serve_session_ask(fzn_node_state_t *state, const fzn_node_peer_t *pe
 	if (s && !s->made_ms)
 		s->made_ms = monotonic_ms();
 	send_reply(state, peer, from, opened, grant, once ? sizeof(grant) : 2u + FZN_SESSION_GRANT_LEN, 0);
+}
+
+/* KEYS ASKED FOR, sec 2245, by a peer whose frame opened and passed: this end's half, under
+ * the key the ask came under. `lasting` is the pair's own. Not answered, it stays with what
+ * it has. */
+static void serve_fresh_ask(fzn_node_state_t *state, const fzn_node_peer_t *peer, const uint8_t lasting[FZN_AEAD_KEY_LEN],
+                            const fzn_udp_addr_t *from, const fzn_opened_t *opened, const uint8_t *once)
+{
+	uint8_t grant[2u + FZN_NODE_FRESH_GRANT_LEN];
+	fzn_node_fresh_row_t *row = fzn_node_fresh_row(state->fresh, lasting, 1);
+
+	grant[0] = FZN_CMD_SESSION;
+	grant[1] = FZN_SUBCMD_SESSION_FRESH_GRANT;
+	if (!row || !fzn_node_fresh_grant(row, once, state->hash, state->rng, state->agree, monotonic_ms(), grant + 2u))
+		return;
+	if (state->on_fresh)
+		state->on_fresh(state->on_fresh_ctx, peer->sender, 0);
+	send_reply(state, peer, from, opened, grant, sizeof(grant), 0);
+}
+
+/* A PEER'S FRAME UNDER A KEY THIS NODE HAS NOT, sec 2245: having started again, most likely.
+ * Told so under the lasting key, with the frame's nonce, by which the peer knows it for one
+ * it sent; and a few a second at most, as anybody may name a peer in a frame of rubbish. */
+static void fresh_unopened(fzn_node_state_t *state, const fzn_node_peer_t *peer, const fzn_udp_addr_t *from,
+                           const uint8_t *frame, size_t flen, uint64_t now)
+{
+	uint8_t said[2u + FZN_AEAD_NONCE_LEN], out[FZN_UDP_DATAGRAM_MAX];
+	size_t out_len = 0;
+	fzn_peek_t head;
+
+	/* ONCE A MESSAGE, by its first piece, which is also all the asker remembers. */
+	if (!state->fresh || !state->rng || fzn_seal_peek(frame, flen, &head) != FZN_SEAL_OK || head.index != 0u)
+		return;
+	if (state->notices_at != now) {
+		state->notices_at = now;
+		state->notices = 0;
+	}
+	if (state->notices >= FZN_NODE_NOTICES_A_SECOND)
+		return;
+	state->notices++;
+	said[0] = FZN_CMD_SESSION;
+	said[1] = FZN_SUBCMD_SESSION_FRESH_UNOPENED;
+	memcpy(said + 2, head.nonce, FZN_AEAD_NONCE_LEN);
+	if (fzn_node_seal_reply(peer, state->node_pubkey, said, sizeof(said), head.msg, 0u, state->hash, state->rng,
+	                        state->aead, out, sizeof(out), &out_len) != 0
+	    || fzn_udp_send(state->udp_fd, from, out, out_len) != FZN_UDP_OK)
+		return;
+	if (state->on_fresh)
+		state->on_fresh(state->on_fresh_ctx, peer->sender, 1);
 }
 
 /* A SESSION FRAME, sec 932. What its handle finds says who it is from; the
@@ -604,6 +655,9 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	fzn_opened_t opened;
 	fzn_node_remote_result_t result;
 	uint64_t now;
+	const fzn_node_fresh_pair_t *anew;
+	uint8_t lasting[FZN_AEAD_KEY_LEN];
+	const uint8_t *once;
 
 	uint8_t dscp = 0;
 
@@ -712,6 +766,14 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	 * peer copied by value is self-contained (`remote.h`). */
 	held = *peer;
 	peer = &held;
+	/* UNDER KEYS MADE ANEW, sec 2245, where the frame says so: the copy's are those from here,
+	 * so its answer goes under what it came under. */
+	memcpy(lasting, held.recv_key, sizeof(lasting));
+	anew = fzn_node_fresh_of(fzn_node_fresh_row(state->fresh, lasting, 0), frame, flen, state->hash);
+	if (anew) {
+		memcpy(held.recv_key, anew->key, sizeof(held.recv_key));
+		memcpy(held.recv_ckey, anew->ckey, sizeof(held.recv_ckey));
+	}
 	memset(&opened, 0, sizeof(opened));
 	result = fzn_node_serve_datagram(&state->config, peer, state->hash,
 	                                 state->aead, state->sign, state->replay,
@@ -723,8 +785,14 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	    && (opened.expires_at <= now || opened.expires_at > now + state->replay->max_ahead))
 		state->on_stale(state->on_stale_ctx, peer->sender, opened.expires_at, now,
 		                state->replay->max_ahead);
-	if (result == FZN_NODE_REMOTE_DROPPED && !opened.expires_at && state->on_shut)
-		state->on_shut(state->on_shut_ctx, peer->sender);
+	if (result == FZN_NODE_REMOTE_DROPPED && !opened.expires_at) {
+		if (!anew)
+			fresh_unopened(state, peer, &from, frame, flen, now);
+		if (state->on_shut)
+			state->on_shut(state->on_shut_ctx, peer->sender);
+	}
+	if (anew && result != FZN_NODE_REMOTE_DROPPED)
+		fzn_node_fresh_heard(fzn_node_fresh_row(state->fresh, lasting, 0), held.recv_ckey, monotonic_ms());
 	/* THE HOP BYTE, outside the seal and so still as it came, for the
 	 * handler (sec 622). */
 	state->asking_hops = flen > 1u ? frame[1] : 0u;
@@ -749,7 +817,16 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	if (result != FZN_NODE_REMOTE_DROPPED
 	    && fzn_node_session_ask_body(opened.payload, opened.payload_len)) {
 		if (result == FZN_NODE_REMOTE_GRANTED && state->sessions)
-			serve_session_ask(state, peer, &from, &opened, now);
+			serve_session_ask(state, peer, lasting, &from, &opened, now);
+		state->asking_hops = 0;
+		return;
+	}
+	/* KEYS ASKED FOR, sec 2245, the same way. A denied one is told nothing. Where this node
+	 * keeps none the ask goes on as any it does not know, and is refused as one. */
+	if (result != FZN_NODE_REMOTE_DROPPED && state->fresh
+	    && (once = fzn_node_fresh_ask_body(opened.payload, opened.payload_len)) != NULL) {
+		if (result == FZN_NODE_REMOTE_GRANTED)
+			serve_fresh_ask(state, peer, lasting, &from, &opened, once);
 		state->asking_hops = 0;
 		return;
 	}
@@ -999,14 +1076,16 @@ int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms)
 	state->held_ms = 0;
 	state->held_what[0] = '\0';
 	state->held_what_ms = 0;
-	/* PAST ITS DEADLINE, whatever the poll said. */
+	/* WHAT HAS COME IS TAKEN FIRST: an answer that lay in its socket through a long step of the
+	 * loop is one, though its deadline passed in that step. Then what is past its deadline,
+	 * whatever the poll said. */
+	for (s = 0; r > 0 && s < n_ask; s++)
+		if (fds[first_ask + s].revents & POLLIN)
+			handled += (int)fzn_node_asks_ready(state->asks, awaited[s]);
 	if (state->asks)
 		handled += (int)fzn_node_asks_expire(state->asks);
 	if (r <= 0)
 		return handled;	/* a timeout or an interrupted poll; the caller loops */
-	for (s = 0; s < n_ask; s++)
-		if (fds[first_ask + s].revents & POLLIN)
-			handled += (int)fzn_node_asks_ready(state->asks, awaited[s]);
 	for (s = 0; s < n_own; s++)
 		if (fds[first_own + s].revents & (POLLIN | POLLHUP | POLLERR)) {
 			state->own_ready(state->own_ctx, own[s]);

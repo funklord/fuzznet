@@ -67,6 +67,23 @@ typedef enum fzn_caller_err {
 
 const char *fzn_caller_err_str(fzn_caller_err_t err);
 
+/* THE KEYS MADE ANEW BESIDE A PAIR'S LASTING ONE, sec 2245 (`node/fresh.h`), of whoever
+ * keeps them: a caller knows a pair by its lasting key and asks here what to seal under.
+ * `nth` gives the pair in use for 0, which is what is sealed under, and then the others an
+ * answer may be under; 0 past the last, and the lasting key is what is left. `sent` is told
+ * the nonce of each message's first frame that went under one of them, and `heard` of each answer under one.
+ * An ask for such keys, and one for the time, goes under the lasting one all the same. `lasting` is told of each answer that
+ * opened under the lasting key, and says 1 where it is no answer but a word about the
+ * keys, which the caller then passes over. */
+typedef struct fzn_caller_keys {
+	int (*nth)(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], unsigned n, const uint8_t **key,
+	           const uint8_t **ckey);
+	void (*sent)(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], const uint8_t nonce[FZN_AEAD_NONCE_LEN]);
+	void (*heard)(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN]);
+	int (*lasting)(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], const uint8_t *payload, size_t len);
+	void *ctx;
+} fzn_caller_keys_t;
+
 /* Everything one caller needs to talk to one node. Caller-owned, as
  * everything here is; `reasm` in particular is the caller's table and its
  * slots, so this allocates nothing. */
@@ -90,6 +107,8 @@ typedef struct fzn_caller {
 	const fzn_hash_ops_t *hash;
 	const fzn_aead_ops_t *aead;
 	const fzn_random_ops_t *rng;
+	/* The keys made anew, or NULL for the lasting one alone, sec 2245. */
+	const fzn_caller_keys_t *keys;
 	fzn_reasm_t *reasm;
 	/* The next message id. Incremented per ask, so a late reply to an
 	 * earlier question is recognised and skipped rather than returned as
@@ -210,6 +229,10 @@ typedef struct fzn_caller {
 fzn_caller_err_t fzn_caller_send(fzn_caller_t *caller, const uint8_t *payload,
                                  size_t payload_len, uint64_t expires_at,
                                  uint32_t *msg);
+
+/* A MESSAGE NUMBER TAKEN for a request not sent yet, sec 2245: `fzn_caller_resend` sends it
+ * under it. */
+uint32_t fzn_caller_number(fzn_caller_t *caller);
 
 /* SEAL ONE REQUEST WITHOUT SENDING IT, sec 622: what `fzn_caller_send`
  * would send, wrapped as it would be, as one frame into `out` (`cap`

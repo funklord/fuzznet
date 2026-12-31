@@ -32,6 +32,7 @@
 #include "../chunk/reassembly.h"
 #include "../frame/freshness.h"
 #include "../session/agree.h"
+#include "fresh.h"
 
 /* A LAN PROBE'S FIRST BYTE, sec 624: a frame's is its version, 1, and a
  * box's 0xFB (`session/box.h`). A probe is padded to the length of the
@@ -205,6 +206,12 @@ typedef struct fzn_node_state {
 	 * and a session frame is served as a full frame would be, its answer in
 	 * one when it fits. NULL asks are dropped and session frames unread. */
 	struct fzn_node_sessions *sessions;
+	/* THE KEYS ITS PEERS ASKED TO TALK UNDER, sec 2245 (`node/fresh.h`), or NULL: an ask for
+	 * them goes unanswered, and every frame is under the pair's lasting key. With them,
+	 * `agree` and `clock_ms` are needed too; `on_fresh` is told of each asker answered. */
+	fzn_node_fresh_t *fresh;
+	void (*on_fresh)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], int unopened);
+	void *on_fresh_ctx;
 	/* A SESSION FRAME WITH NO MESSAGE, sec 935: said, and answered by nothing, from
 	 * a peer whose capability stands. NULL drops them. */
 	void (*on_said)(void *ctx, const fzn_opened_t *said);

@@ -312,6 +312,7 @@
 #include <fuzznet/net/stream.h>
 #include <fuzznet/node/verify_memo.h>
 #include <fuzznet/node/sessions.h>
+#include <fuzznet/node/fresh.h>
 #include <fuzznet/node/live.h>
 #include <fuzznet/node/reach.h>
 #include <fuzznet/node/rate.h>
@@ -676,6 +677,7 @@
 #include "net/bearer.h"
 #include "node/verify_memo.h"
 #include "node/sessions.h"
+#include "node/fresh.h"
 #include "node/live.h"
 #include "node/reach.h"
 #include "node/rate.h"

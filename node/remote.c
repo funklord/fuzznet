@@ -35,6 +35,25 @@ const uint8_t *fzn_node_session_ask_body(const uint8_t *payload, size_t len)
 	return NULL;
 }
 
+static int fresh_is_ask(const uint8_t *payload, size_t len)
+{
+	return payload && len == 2u + FZN_SESSION_ONCE_LEN && payload[0] == FZN_CMD_SESSION
+	       && payload[1] == FZN_SUBCMD_SESSION_FRESH_ASK;
+}
+
+const uint8_t *fzn_node_fresh_ask_body(const uint8_t *payload, size_t len)
+{
+	fzn_entry_name_t cause, origin;
+	const uint8_t *in = NULL;
+	size_t in_len = 0;
+
+	if (fresh_is_ask(payload, len))
+		return payload + 2;
+	if (payload && fzn_cause_unwrap(payload, len, &cause, &origin, &in, &in_len) == FZN_CAUSE_OK && fresh_is_ask(in, in_len))
+		return in + 2;
+	return NULL;
+}
+
 const uint8_t *fzn_node_session_ask_once(const uint8_t *body, const uint8_t *payload, size_t len)
 {
 	/* THE ASK IS THE LAST IN ITS PAYLOAD, enveloped or not. */

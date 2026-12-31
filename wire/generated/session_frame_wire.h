@@ -385,6 +385,125 @@ situ_err_t fzn_session_frame_wire_fzn_session_once_validate(situ_view_t view);
  */
 situ_err_t fzn_session_frame_wire_fzn_session_once_check(situ_view_t view, uint32_t *which);
 
+/* ---- struct fzn_fresh_grant ---- */
+
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_FIXED 64u
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_MIN   64u
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_MAX   64u
+
+/* INVALIDATION: nothing invalidates a fzn_fresh_grant view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_session_frame_wire_fzn_fresh_grant_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_FIXED, out);
+}
+
+/** fzn_fresh_grant.once : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_ONCE_COUNT 32u
+static inline uint8_t *fzn_session_frame_wire_fzn_fresh_grant_once_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** fzn_fresh_grant.asked : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_ASKED_COUNT 32u
+static inline uint8_t *fzn_session_frame_wire_fzn_fresh_grant_asked_ptr(situ_view_t view)
+{
+	return situ_base(view) + 32u;
+}
+
+/** How many bytes a whole `fzn_fresh_grant` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_session_frame_wire_fzn_fresh_grant_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_FIXED;
+	return have >= FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_session_frame_wire_fzn_fresh_grant_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_session_frame_wire_fzn_fresh_grant_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct fzn_fresh_unopened ---- */
+
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_FIXED 24u
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_MIN   24u
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_MAX   24u
+
+/* INVALIDATION: nothing invalidates a fzn_fresh_unopened view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_session_frame_wire_fzn_fresh_unopened_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_FIXED, out);
+}
+
+/** fzn_fresh_unopened.nonce : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_NONCE_COUNT 24u
+static inline uint8_t *fzn_session_frame_wire_fzn_fresh_unopened_nonce_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `fzn_fresh_unopened` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_session_frame_wire_fzn_fresh_unopened_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_FIXED;
+	return have >= FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_session_frame_wire_fzn_fresh_unopened_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_session_frame_wire_fzn_fresh_unopened_check(situ_view_t view, uint32_t *which);
+
 #ifdef __cplusplus
 }
 #endif

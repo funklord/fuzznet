@@ -108,6 +108,10 @@ int fzn_node_session_is_ask(const uint8_t *payload, size_t len);
  * length that has one: `body` as `fzn_node_session_ask_body` gave it from `payload`. */
 const uint8_t *fzn_node_session_ask_once(const uint8_t *body, const uint8_t *payload, size_t len);
 
+/* AN ASK FOR KEYS MADE ANEW, sec 2245 (`node/fresh.h`), enveloped or not: the asker's
+ * half, or NULL where `payload` is none. */
+const uint8_t *fzn_node_fresh_ask_body(const uint8_t *payload, size_t len);
+
 /* THE ASK'S BODY in `payload`, bare or in the cause envelope a daemon puts round
  * what it sends (sec 1018); NULL when it is no ask. */
 const uint8_t *fzn_node_session_ask_body(const uint8_t *payload, size_t len);

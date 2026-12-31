@@ -4,6 +4,7 @@
 
 #include "ages.h"
 #include "caller.h"
+#include "types.h"
 
 #include "../wire/cmd.h"
 #include "../wire/generated/want.h"
@@ -221,9 +222,66 @@ fzn_caller_err_t fzn_caller_want(fzn_caller_t *caller, uint32_t msg, uint64_t ex
 	return err;
 }
 
+/* WHAT GOES UNDER THE LASTING KEY whatever else there is, sec 2245, as the other end has that:
+ * an ask for such keys itself, which is of public halves alone; and a time ask, which alone
+ * passes a host whose clock is off, and without which none of the rest would again. */
+static int under_the_lasting(const uint8_t *payload, size_t len)
+{
+	return payload && len > 1u
+	       && (payload[0] == FZN_CMD_TIME || (payload[0] == FZN_CMD_SESSION && payload[1] == FZN_SUBCMD_SESSION_FRESH_ASK));
+}
+
+/* WHAT TO SEAL UNDER, sec 2245: the pair in use of those made anew, or the lasting one. */
+static int sealing_under(const fzn_caller_t *caller, int lasting, const uint8_t **key, const uint8_t **ckey)
+{
+	if (!lasting && caller->keys && caller->keys->nth(caller->keys->ctx, caller->send_key, 0u, key, ckey))
+		return 1;
+	*key = caller->send_key;
+	*ckey = caller->send_ckey;
+	return 0;
+}
+
+/* A FRAME WENT UNDER ONE OF THOSE: its nonce kept, as the other end may say it has none. */
+static void sealed_under(const fzn_caller_t *caller, const uint8_t *frame, size_t len)
+{
+	fzn_peek_t head;
+
+	if (fzn_seal_peek(frame, len, &head) == FZN_SEAL_OK && head.index == 0u)
+		caller->keys->sent(caller->keys->ctx, caller->send_key, head.nonce);
+}
+
+/* A FRAME OPENED under any key the pair of `lasting` has: those made anew, then that one,
+ * when `*by_lasting` is 1. One whose commitment is another key's is as it came. */
+static fzn_seal_err_t open_any(const fzn_caller_t *caller, uint8_t *in, size_t len, const uint8_t *lasting,
+                               const uint8_t *lasting_ckey, fzn_opened_t *opened, int *by_lasting)
+{
+	const uint8_t *key, *ckey;
+	fzn_seal_err_t err;
+	unsigned n;
+
+	*by_lasting = 0;
+	for (n = 0; caller->keys && caller->keys->nth(caller->keys->ctx, lasting, n, &key, &ckey); n++)
+		if ((err = fzn_seal_open(in, len, key, ckey, caller->hash, caller->aead, opened)) != FZN_SEAL_ERR_COMMITMENT) {
+			if (err == FZN_SEAL_OK)
+				caller->keys->heard(caller->keys->ctx, lasting);
+			return err;
+		}
+	*by_lasting = 1;
+	return fzn_seal_open(in, len, lasting, lasting_ckey, caller->hash, caller->aead, opened);
+}
+
+/* AN ANSWER UNDER THE LASTING KEY: told, and 1 where it is a word about the keys alone. */
+static int about_the_keys(const fzn_caller_t *caller, const uint8_t *lasting, const fzn_opened_t *opened)
+{
+	return caller->keys && caller->keys->lasting(caller->keys->ctx, lasting, opened->payload, opened->payload_len);
+}
+
 static fzn_caller_err_t send_sealed(fzn_caller_t *caller, const uint8_t *payload, size_t payload_len,
                                     uint64_t expires_at, uint32_t msg, int wrap)
 {
+	const int lasting = under_the_lasting(payload, payload_len);
+	const uint8_t *key, *ckey;
+	int anew;
 	uint8_t frame[FZN_UDP_DATAGRAM_MAX];
 	size_t frame_len = 0;
 	fzn_send_t what;
@@ -268,6 +326,7 @@ static fzn_caller_err_t send_sealed(fzn_caller_t *caller, const uint8_t *payload
 	 * zero-length request is one empty piece -- `fzn_split_plan` refuses a
 	 * total of zero, so the length is nudged to 1 for the PLAN and the
 	 * payload sent is still what the caller gave. */
+	anew = sealing_under(caller, lasting, &key, &ckey);
 	for (i = 0; i < plan.chunks; i++) {
 		size_t off = 0, len = 0;
 
@@ -288,9 +347,11 @@ static fzn_caller_err_t send_sealed(fzn_caller_t *caller, const uint8_t *payload
 		what.kind = (plan.chunks == 1u) ? FZN_KIND_UNIT : FZN_KIND_CHUNK;
 		what.hops = caller->hops;
 		if (fzn_seal_build(frame, sizeof(frame), &frame_len, &what,
-		                   caller->send_key, caller->send_ckey, caller->hash,
+		                   key, ckey, caller->hash,
 		                   caller->rng, caller->aead) != FZN_SEAL_OK)
 			return FZN_CALLER_ERR_SEAL;
+		if (anew)
+			sealed_under(caller, frame, frame_len);
 		/* BY ANOTHER WAY where one is set, sec 1036. */
 		if (caller->out ? !caller->out(caller->out_ctx, caller, msg, frame, frame_len)
 		                : fzn_udp_send(caller->fd, &caller->node, frame, frame_len)
@@ -458,6 +519,7 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 		fzn_reasm_err_t rerr;
 		const uint8_t *whole;
 		size_t whole_len;
+		int by_lasting;
 
 		if (timeout_ms) {
 			uint64_t now = since_boot_ms();
@@ -481,14 +543,14 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 		 * Failing on the first would let anyone able to send a packet to
 		 * this port turn every request into an error; the timeout is
 		 * what bounds the wait instead. */
-		if (fzn_seal_open(in, in_len, caller->send_key, caller->send_ckey,
-		                  caller->hash, caller->aead, &opened) != FZN_SEAL_OK) {
+		if (open_any(caller, in, in_len, caller->send_key, caller->send_ckey, &opened, &by_lasting) != FZN_SEAL_OK) {
 			/* THE RELAY ANSWERING FOR THE TARGET, sec 754: its refusal, one
 			 * piece under its own session, is the answer awaited. Not
 			 * named the answerer: nothing of it is held for reassembly. */
 			if (caller->via_set
-			    && fzn_seal_open(in, in_len, caller->via_key, caller->via_ckey, caller->hash,
-			                     caller->aead, &opened) == FZN_SEAL_OK
+			    && open_any(caller, in, in_len, caller->via_key, caller->via_ckey, &opened, &by_lasting)
+			               == FZN_SEAL_OK
+			    && !(by_lasting && no_capability(opened.capability) && about_the_keys(caller, caller->via_key, &opened))
 			    && opened.kind != FZN_KIND_NOP && no_capability(opened.capability)
 			    && opened.msg == caller->via_msg && opened.chunks == 1u
 			    && opened.index == 0u && opened.payload_len
@@ -517,6 +579,10 @@ static fzn_caller_err_t receive(fzn_caller_t *caller, int any, uint32_t *msg, ui
 		 * have been its answer. Checked before `answerer` is set, which
 		 * names whoever answers. */
 		if (opened.kind == FZN_KIND_NOP || !no_capability(opened.capability)) {
+			caller->unasked++;
+			continue;
+		}
+		if (by_lasting && about_the_keys(caller, caller->send_key, &opened)) {
 			caller->unasked++;
 			continue;
 		}
@@ -689,7 +755,10 @@ static fzn_caller_err_t seal_one(fzn_caller_t *caller, const uint8_t *payload,
                                  size_t payload_len, uint64_t expires_at, int given,
                                  uint32_t *msg, uint8_t *out, size_t cap, size_t *out_len)
 {
+	const int lasting = under_the_lasting(payload, payload_len);
+	const uint8_t *key, *ckey;
 	fzn_send_t what;
+	int anew;
 
 	if (!caller || !caller->hash || !caller->aead || !caller->rng || !msg || !out || !out_len
 	    || (!payload && payload_len))
@@ -723,15 +792,26 @@ static fzn_caller_err_t seal_one(fzn_caller_t *caller, const uint8_t *payload,
 	what.chunks = 1;
 	what.kind = FZN_KIND_UNIT;
 	what.hops = caller->hops;
-	if (fzn_seal_build(out, cap, out_len, &what, caller->send_key, caller->send_ckey,
-	                   caller->hash, caller->rng, caller->aead)
-	    != FZN_SEAL_OK)
+	anew = sealing_under(caller, lasting, &key, &ckey);
+	if (fzn_seal_build(out, cap, out_len, &what, key, ckey, caller->hash, caller->rng, caller->aead) != FZN_SEAL_OK)
 		return FZN_CALLER_ERR_SEAL;
+	if (anew)
+		sealed_under(caller, out, *out_len);
 	if (caller->sent)
 		caller->sent(caller->traffic_ctx, caller, *msg, payload, payload_len);
 	return FZN_CALLER_OK;
 }
 
+uint32_t fzn_caller_number(fzn_caller_t *caller)
+{
+	if (!caller)
+		return 0;
+	start_numbering(caller);
+	return caller->next_msg++;
+}
+
+/* UNDER THE LASTING KEY, sec 2245, as it says nothing but where its sender is: one that a host
+ * started again could not open would leave it not knowing that. */
 fzn_caller_err_t fzn_caller_hello(fzn_caller_t *caller, int fd, uint64_t expires_at)
 {
 	uint8_t frame[FZN_UDP_DATAGRAM_MAX];

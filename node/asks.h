@@ -26,7 +26,7 @@
 
 #include "caller.h"
 
-#define FZN_NODE_ASKS_MAX 64u
+#define FZN_NODE_ASKS_MAX 192u
 
 /* AN ANSWER, or with `reply` NULL none -- the deadline passed, or the
  * request was cancelled. `reply` is borrowed for the call. */
@@ -63,6 +63,10 @@ typedef struct fzn_node_ask {
 	 * at the next `fzn_node_asks_expire`, as of one that came. */
 	uint8_t *held;
 	size_t held_len;
+	/* NOT SENT YET, sec 2245: waiting for the keys it is to go under, and sent when they
+	 * are there, or as the first resend comes due, whichever is first. */
+	int unsent;
+	uint64_t unsent_ms; /* since when */
 } fzn_node_ask_t;
 
 /* WHETHER `request` THROUGH `caller` WAS ANSWERED ALREADY, sec 2174, in a
@@ -102,6 +106,10 @@ typedef struct fzn_node_asks {
 	 * is; or NULL. */
 	void (*learn)(void *ctx, const uint8_t *request, size_t request_len, const uint8_t *reply, size_t reply_len);
 	int known_now;
+	/* WHETHER TO WAIT WITH ONE, sec 2245, or NULL: 1 where the keys `caller` seals under are
+	 * being made, and `fzn_node_asks_release` or the first resend sends it. */
+	int (*hold)(void *ctx, const fzn_caller_t *caller, const uint8_t *request, size_t request_len);
+	void *hold_ctx;
 	uint64_t drive[FZN_NODE_ASKS_DRIVE_WORDS];
 } fzn_node_asks_t;
 
@@ -138,6 +146,15 @@ size_t fzn_node_asks_ready(fzn_node_asks_t *asks, int fd);
 
 /* EVERY REQUEST PAST ITS DEADLINE failed, its callback told so. How many. */
 size_t fzn_node_asks_expire(fzn_node_asks_t *asks);
+
+/* WHAT WAITED FOR THE KEYS of the pair whose lasting key is `lasting`, sent now, sec 2245:
+ * there or not to be had. With `again`, what is out too, which went under keys the other end
+ * has not. How many. */
+size_t fzn_node_asks_release(fzn_node_asks_t *asks, const uint8_t lasting[FZN_AEAD_KEY_LEN], int again);
+
+/* WHERE THE LOOP IS HELD in a wait of its own, so that nothing resends: what has waited as long
+ * as a resend for its keys is sent without. `*next_ms` how long until one is due, or -1. */
+size_t fzn_node_asks_unsent_due(fzn_node_asks_t *asks, long *next_ms);
 
 /* EVERY REQUEST THROUGH `caller` failed now: before its socket closes. */
 size_t fzn_node_asks_cancel(fzn_node_asks_t *asks, const fzn_caller_t *caller);

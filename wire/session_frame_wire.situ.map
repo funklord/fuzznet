@@ -11,6 +11,13 @@
 # A struct's size is a bare number where it is fixed, `min..max` where
 # it is bounded, and `min..` where nothing bounds it.
 
+struct fzn_fresh_grant size=64 atomic=NonAtomic
+  fzn_fresh_grant.once                   offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_fresh_grant.asked                  offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_fresh_unopened size=24 atomic=NonAtomic
+  fzn_fresh_unopened.nonce               offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
 struct fzn_session_ask size=20 repr=ValueConverted atomic=NonAtomic
   fzn_session_ask.random                 offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   fzn_session_ask.handle                 offset=AbsoluteStatic(0x10) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

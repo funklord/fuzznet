@@ -665,6 +665,13 @@ static uint64_t ask_clock(void)
 	return ask_now;
 }
 
+static int hold_all(void *ctx, const fzn_caller_t *caller, const uint8_t *request, size_t request_len)
+{
+	(void)ctx;
+	(void)caller;
+	return request && request_len;
+}
+
 /* WHAT IS ANSWERED ALREADY, sec 2174: the next `known_left` requests, with PONG. */
 static int known_left, learnt;
 
@@ -760,7 +767,7 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
                                     const fzn_cap_id_t *cap)
 {
 	static fzn_node_peer_t peers[2];
-	static fzn_replay_entry_t entries[64];
+	static fzn_replay_entry_t entries[128];
 	fzn_replay_window_t replay;
 	fzn_node_pairing_t pairing;
 	fzn_node_state_t state = { 0 };
@@ -785,7 +792,7 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 	              && fzn_udp_resolve(AF_INET, "127.0.0.1", port_of(node_fd), &node_addr)
 	                         == FZN_UDP_OK,
 	      "fixture: loopback sockets would not bind");
-	CHECK(fzn_replay_init(&replay, entries, 64, 100000u) == FZN_FRESH_OK
+	CHECK(fzn_replay_init(&replay, entries, 128, 100000u) == FZN_FRESH_OK
 	              && fzn_reasm_slot_init(&slots[0], slot_buf[0], sizeof(slot_buf[0]))
 	                         == FZN_REASM_OK
 	              && fzn_reasm_init(&table, slots, 1, 1u, 60u) == FZN_REASM_OK,
@@ -1394,6 +1401,48 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 			(void)fzn_node_run_once(&client, 1000);
 			CHECK(answers == 3 && failures_seen == 0 && fzn_node_asks_pending(&asks) == 0u,
 			      "the answer to a request sent by the caller did not reach its callback");
+		}
+		/* ANSWERED WHILE THE LOOP WAS HELD past its deadline: read before that is looked at. */
+		{
+			const int had = answers;
+
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL),
+			      "fixture: a request out");
+			(void)fzn_node_run_once(&state, 1000);
+			ask_now += 5000u;
+			(void)fzn_node_run_once(&client, 1000);
+			CHECK(answers == had + 1 && failures_seen == 0 && fzn_node_asks_pending(&asks) == 0u,
+			      "an answer that lay in its socket past the deadline was failed unread");
+			answers = had;
+		}
+		/* WAITING FOR ITS KEYS, sec 2245: nothing goes till they are there, and then it does;
+		 * where nobody says so, after a resend's wait. */
+		{
+			const int had = answers;
+			const unsigned long sent = caller.sends;
+			long due = 0;
+
+			asks.hold = hold_all;
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)
+			              && caller.sends == sent && fzn_node_asks_pending(&asks) == 1u,
+			      "a request went before its keys were there");
+			CHECK(fzn_node_asks_release(&asks, peers[0].sender, 0) == 0u && fzn_node_asks_release(&asks, caller.send_key, 0) == 1u
+			              && fzn_node_asks_release(&asks, caller.send_key, 0) == 0u,
+			      "not sent once, for its own keys alone");
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&client, 1000);
+			CHECK(answers == had + 1 && fzn_node_asks_pending(&asks) == 0u, "a request that waited was not answered");
+			CHECK(fzn_node_asks_send(&asks, &caller, PING, sizeof(PING), 3500u, 2000u, on_answer, NULL)
+			              && fzn_node_asks_unsent_due(&asks, &due) == 0u && due == FZN_CALLER_RESEND_MS,
+			      "a request sent without its keys at once, or not said when it is due");
+			ask_now += FZN_CALLER_RESEND_MS;
+			CHECK(fzn_node_asks_unsent_due(&asks, &due) == 1u && due == -1, "a request left waiting for keys nobody gives");
+			(void)fzn_node_run_once(&state, 1000);
+			(void)fzn_node_run_once(&client, 1000);
+			CHECK(answers == had + 2 && failures_seen == 0 && fzn_node_asks_pending(&asks) == 0u,
+			      "a request sent without its keys was not answered");
+			asks.hold = NULL;
+			answers = had;
 		}
 		/* TWO CALLERS ON ONE SOCKET, sec 2211, one a copy of the other as a relay's ways are
 		 * asked: whichever the answers are read through, each has its own, and none is left

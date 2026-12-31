@@ -162,3 +162,61 @@ situ_err_t fzn_session_frame_wire_fzn_session_once_validate(situ_view_t view)
 	return fzn_session_frame_wire_fzn_session_once_check(view, NULL);
 }
 
+situ_err_t fzn_session_frame_wire_fzn_fresh_grant_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_SESSION_FRAME_WIRE_FZN_FRESH_GRANT_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_session_frame_wire_fzn_fresh_grant_validate(situ_view_t view)
+{
+	return fzn_session_frame_wire_fzn_fresh_grant_check(view, NULL);
+}
+
+situ_err_t fzn_session_frame_wire_fzn_fresh_unopened_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_SESSION_FRAME_WIRE_FZN_FRESH_UNOPENED_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	(void)view;
+	return SITU_OK;
+}
+
+situ_err_t fzn_session_frame_wire_fzn_fresh_unopened_validate(situ_view_t view)
+{
+	return fzn_session_frame_wire_fzn_fresh_unopened_check(view, NULL);
+}
+
