@@ -14135,6 +14135,13 @@ static int hostup_named(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_P
 
 static int same_machine(const uint8_t a[FZN_PUBKEY_LEN], const uint8_t b[FZN_PUBKEY_LEN]);
 
+/* THIS HOST'S CLOCK AGAINST THE ESTATE'S for the holds, sec 2251: 0 where it is right, so that a
+ * hold's end does not move with each measure. */
+static int64_t hostup_ahead_ms(void)
+{
+	return clock_state == FZN_NODE_CLOCK_WRONG ? estate_offset_ms : 0;
+}
+
 /* HOW LONG SINCE A TARGET'S MACHINE WAS HEARD: this one's at once; a peer's,
  * the newest of every peer sharing its `host/machine`. */
 static int hostup_heard(void *ctx, const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], uint64_t *ago_s)
@@ -78070,6 +78077,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_hostup.named = hostup_named;
 				node_hostup.changed = hostup_changed;
 				node_hostup.heard = hostup_heard;
+				node_hostup.ahead_ms = hostup_ahead_ms;
 				node_tasks.records = &node_records;
 				node_tasks.hash = &hash_ops;
 				node_tasks.self = identity.pubkey;

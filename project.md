@@ -114244,3 +114244,20 @@ Six faults a review found in how a host goes by who answers, the first two shown
 **Tests:** `reach_test`, `relay_test`; `live_introduce`, `live_away`, `live_contacts`, `live_moved` as before. Sabotage:
 `ways-as-old-by-a-clock-put-back`, `ways-with-no-end-given-one`, `hellos-in-time-to-come`. The tables of silence and of
 introductions are the daemon's own and no test reads them: these two were run by themselves before and after.
+
+## 2251. A hold is of the estate's time, 2026-12-31 {#hold-by-the-estate}
+Status:  settled 2026-12-31
+Decides: hold-by-the-estate
+
+Found by looking for the shape of sec 2249's second fault. What holds a machine on (sec 1815) says from when and for how
+long, by the clock of whoever made it, and was read by the clock of the machine held. Made on a host an hour behind, a hold of
+ten minutes was over before it arrived, and the machine could be switched off in the middle of a backup; made on one two days
+ahead, it held nothing now and woke the machine in two days for nothing.
+
+A host whose clock is known to be wrong (sec 717) files its holds by the estate's time, and reads all of them so. One whose
+clock is right goes by its own as before: a hold's end would else move by some milliseconds with every measure.
+
+*Not so for on and off.* Those are told apart by the time they carry, and one whose time moved would be a new one: a machine
+switched off once for a request would be switched off for it again. Sec 1950 has them hold at any clock already.
+
+**Tests:** `records_test`. Sabotage: `hold-by-a-wrong-clock-*`.

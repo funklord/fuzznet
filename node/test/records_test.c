@@ -1466,6 +1466,13 @@ static int named_backup(void *ctx, const uint8_t *w, size_t n, uint8_t key[FZN_P
 	return 1;
 }
 
+static int64_t hostup_ahead;
+
+static int64_t hostup_ahead_ms(void)
+{
+	return hostup_ahead;
+}
+
 static void test_the_hostup_holds(void)
 {
 	fzn_node_records_cache_t cache;
@@ -1546,6 +1553,26 @@ static void test_the_hostup_holds(void)
 	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 1u
 	              && st.until == start + 86400000u + 600000u,
 	      "a nightly hold did not stand the next night");
+
+	/* BY A CLOCK THAT IS WRONG, sec 2251, and known to be: read by the estate's time, and written by it.
+	 * This host an hour behind, what was made at `start` stands now, and what it makes is of now. */
+	clock_ms = start - 3600000u;
+	hostup_ahead = 3600000;
+	n.ahead_ms = hostup_ahead_ms;
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 2u && st.until == clock_ms + 3600000u,
+	      "a host whose clock is behind does not see the holds that stand");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "add hostup backup03 short 600") && replied("ok"), "a hold was not taken");
+	clock_ms = start + 1000u;
+	n.ahead_ms = NULL;
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 3u, "a hold made by a clock an hour behind is over before it is read");
+	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "remove hostup backup03 short") && replied("ok"), "a hold was not let go");
+	/* AND AHEAD. */
+	clock_ms = start + 7200000u;
+	hostup_ahead = -7200000;
+	n.ahead_ms = hostup_ahead_ms;
+	CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 2u && st.until == clock_ms + 3600000u,
+	      "a host whose clock is ahead does not see the holds that stand");
+	n.ahead_ms = NULL;
 
 	/* LET GO: this host's, then the other's, though its clock was ahead. */
 	clock_ms = start + 1000u;

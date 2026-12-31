@@ -82,6 +82,12 @@ static int u64_of(const uint8_t *w, size_t n, uint64_t *out)
 	return 1;
 }
 
+/* `at` ms put `by` ms on, or back. */
+static uint64_t shifted(uint64_t at, uint64_t by, int on)
+{
+	return on ? at + by : at > by ? at - by : 0u;
+}
+
 /* A LIST MEMBER as a hold: 1 when it is one, written and in. */
 static int hold_of(const fzn_node_list_member_t *m, fzn_node_hostup_hold_t *h)
 {
@@ -214,6 +220,13 @@ fzn_node_hostup_err_t fzn_node_hostup_add(const fzn_node_hostup_t *n,
 		return FZN_NODE_HOSTUP_MALFORMED;
 	if (!from_ms)
 		from_ms = n->records->now_ms ? n->records->now_ms() : 0u;
+	/* BY THE ESTATE'S TIME, sec 2251: made on a host an hour behind, one for ten minutes was over before
+	 * its target read it, and made two days ahead it woke that machine in two days, for nothing. */
+	if (n->ahead_ms) {
+		const int64_t ahead = n->ahead_ms();
+
+		from_ms = shifted(from_ms, ahead < 0 ? (uint64_t)-ahead : (uint64_t)ahead, ahead >= 0);
+	}
 	/* THE ONE LIMIT: the times and the tag within the record's value. */
 	len = snprintf(value, sizeof(value), "%llu %llu %llu %.*s", (unsigned long long)from_ms,
 	               (unsigned long long)for_ms, (unsigned long long)every_ms, (int)tag_len, (const char *)tag);
@@ -239,6 +252,7 @@ fzn_node_hostup_err_t fzn_node_hostup_remove(const fzn_node_hostup_t *n,
 struct walk {
 	void (*each)(void *ctx, const fzn_node_hostup_hold_t *h);
 	void *ctx;
+	int64_t ahead;
 };
 
 static void walk_one(void *ctx, const fzn_node_list_member_t *m)
@@ -246,8 +260,10 @@ static void walk_one(void *ctx, const fzn_node_list_member_t *m)
 	struct walk *w = ctx;
 	fzn_node_hostup_hold_t h;
 
-	if (hold_of(m, &h))
-		w->each(w->ctx, &h);
+	if (!hold_of(m, &h))
+		return;
+	h.from_ms = shifted(h.from_ms, w->ahead < 0 ? (uint64_t)-w->ahead : (uint64_t)w->ahead, w->ahead < 0);
+	w->each(w->ctx, &h);
 }
 
 int fzn_node_hostup_each(const fzn_node_hostup_t *n, void (*each)(void *ctx, const fzn_node_hostup_hold_t *h),
@@ -259,6 +275,7 @@ int fzn_node_hostup_each(const fzn_node_hostup_t *n, void (*each)(void *ctx, con
 		return 0;
 	w.each = each;
 	w.ctx = ctx;
+	w.ahead = n->ahead_ms ? n->ahead_ms() : 0;
 	return fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_HOSTUP_LIST,
 	                                  sizeof(FZN_NODE_HOSTUP_LIST) - 1u, walk_one, &w);
 }

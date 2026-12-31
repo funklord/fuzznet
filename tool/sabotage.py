@@ -35871,6 +35871,20 @@ SABOTAGES = [
 		"a hello heard before the clock was put back stays the newest: relay_test -- sec 2250",
 	),
 	(
+		"hold-by-a-wrong-clock-read",
+		"node/hostup.c",
+		"\th.from_ms = shifted(h.from_ms,",
+		"\th.from_ms = 1 ? h.from_ms : shifted(h.from_ms,",
+		"a host whose clock is wrong goes off under what holds it: records_test -- sec 2251",
+	),
+	(
+		"hold-by-a-wrong-clock-made",
+		"node/hostup.c",
+		"\t\tfrom_ms = shifted(from_ms, ahead < 0",
+		"\t\tfrom_ms = 1 ? from_ms : shifted(from_ms, ahead < 0",
+		"a hold made by a clock an hour behind is over before its target reads it: records_test -- sec 2251",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

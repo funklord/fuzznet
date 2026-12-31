@@ -81,6 +81,9 @@ typedef struct fzn_node_hostup {
 	 * never or not known. May be NULL: `get hostup` then says `-`. */
 	int (*heard)(void *ctx, const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], uint64_t *ago_s);
 	void *heard_ctx;
+	/* WHAT THE ESTATE'S TIME IS AHEAD of `records->now_ms`, ms, less than 0 for behind, sec 2251: a hold
+	 * is filed by the estate's time and told by this host's. NULL: by this host's as it is. */
+	int64_t (*ahead_ms)(void);
 } fzn_node_hostup_t;
 
 typedef struct fzn_node_hostup_hold {
