@@ -72,8 +72,9 @@ public:
 	fzn_call_audio &operator=(const fzn_call_audio &) = delete;
 
 	/* Carry the sound of call `id` (16 hex); stop. Running for it already
-	 * is a no-op but for `look_again`. Whether it started. */
-	bool start(const QString &id);
+	 * is a no-op but for `look_again`. MUTED from its first turn, or not.
+	 * Whether it started. */
+	bool start(const QString &id, bool muted = false);
 	void stop();
 	bool running() const { return !m_id.isEmpty(); }
 	QString id() const { return m_id; }

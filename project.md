@@ -113594,3 +113594,18 @@ Which of the two there were is noted as one is lost, and only those are waited f
 there by then all the same is opened too.
 
 **Tests:** `call_audio_test`. Sabotage: `call-sound-waits-for-none`.
+
+## 2229. Mute is one call's, 2026-12-31 {#call-mute-one-calls}
+Status:  settled 2026-12-31
+Decides: call-mute-one-calls
+
+**The call after a muted one showed *Unmute* while its microphone was on.** The sound of each call
+starts unmuted, and the bar's button kept what it was pressed to in the call before: whoever saw it
+took themselves for muted, and was heard. The camera had the same fault (sec 2113), the other way
+round.
+
+A call now comes up unmuted and says *Mute*, as a phone's does, whatever the one before it was. The
+same call's sound started again is muted still, from its first turn. Muting every call after a muted
+one was the other way: nobody hears a person who answers, and it is they who must notice.
+
+**Tests:** `call_bar_test`. Sabotage: `call-mute-outlives-its-call`.

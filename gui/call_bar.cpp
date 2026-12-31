@@ -242,9 +242,15 @@ void fzn_call_bar::carry(const QString &id, bool up)
 	/* THE SAME CALL: a microphone refused looked at again, sec 2100 --
 	 * allowed in the phone's settings during the call, nobody heard the
 	 * person for the rest of it (fuzzypickles' Android walk). */
-	if (m_audio->id() != id || !m_audio->running())
-		(void)m_audio->start(id);
-	else
+	if (m_audio->id() != id || !m_audio->running()) {
+		/* MUTE IS ONE CALL'S, sec 2229: the button stood at Unmute in the next
+		 * one, whose microphone was on. The same call's sound started again
+		 * is muted still, and before its first turn. */
+		const bool muted = m_mute->isChecked() && m_mute_call == id;
+
+		(void)m_audio->start(id, muted);
+		set_muted(muted);
+	} else
 		m_audio->look_again();
 	/* THE CAMERA IS ONE CALL'S, sec 2113: turned on in one call and
 	 * another answered over it, the camera was on in the new one unasked
@@ -838,6 +844,7 @@ bool fzn_call_bar::hang_up()
 void fzn_call_bar::set_muted(bool muted)
 {
 	m_audio->set_muted(muted);
+	m_mute_call = muted ? m_up_id : QString();
 	m_mute->blockSignals(true);
 	m_mute->setChecked(muted);
 	m_mute->blockSignals(false);

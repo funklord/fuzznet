@@ -232,6 +232,8 @@ private:
 	/* THE CALL THE CAMERA WAS TURNED ON FOR (sec 2113): another call is
 	 * not sent this one's picture unasked. */
 	QString m_camera_call;
+	/* AND THE CALL THAT WAS MUTED (sec 2229). */
+	QString m_mute_call;
 	/* THE CALL WHOSE SPEAKER WAS CHOSEN FOR IT, once, as it came up. */
 	QString m_speaker_begun;
 	std::function<void(const QString &)> m_log_told;

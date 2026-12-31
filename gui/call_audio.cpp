@@ -840,7 +840,7 @@ bool fzn_call_audio::microphone_allowed() const
 	return true;
 }
 
-bool fzn_call_audio::start(const QString &id)
+bool fzn_call_audio::start(const QString &id, bool muted)
 {
 	if (id == m_id && running()) {
 		look_again();
@@ -856,6 +856,7 @@ bool fzn_call_audio::start(const QString &id)
 	}
 	delete m_engine;
 	m_engine = e;
+	e->muted = muted;
 	fzn_gui_rpc_init(&e->rpc, m_ask, m_ask_ctx);
 	m_id = id;
 	m_trouble.clear();

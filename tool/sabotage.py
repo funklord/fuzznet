@@ -35220,6 +35220,13 @@ SABOTAGES = [
 		"--pair writes into a store a running daemon serves, which never sees the device; live_device -- beerssh 2026-11-18",
 	),
 	(
+		"call-mute-outlives-its-call",
+		"gui/call_bar.cpp",
+		"		set_muted(muted);\n	} else\n",
+		"	} else\n",
+		"the call after a muted one shows Unmute while its microphone is on, and whoever trusts it is heard; call_bar_test -- sec 2229",
+	),
+	(
 		"call-sound-waits-for-none",
 		"gui/call_audio.cpp",
 		"	in_lost = had_in && may_record && !hearing();\n	out_lost = had_out && !playing();\n",
@@ -37925,8 +37932,8 @@ SABOTAGES = [
 	(
 		"call-bar-refresh-looks-not",
 		"gui/call_bar.cpp",
-		"\telse\n\t\tm_audio->look_again();\n",
-		"\telse\n\t\t(void)0;\n",
+		"\t} else\n\t\tm_audio->look_again();\n",
+		"\t} else\n\t\t(void)0;\n",
 		"a refresh never looks at a microphone refused again; call_bar_test -- sec 2100",
 	),
 	(

@@ -383,6 +383,22 @@ int main(int argc, char **argv)
 		CHECK(bar.hang_up() && bar.up_id().isEmpty() && !strcmp(live, "0"), "Hang up did not end the call up");
 	}
 
+	/* MUTE IS THE CALL'S IT WAS PRESSED IN (sec 2229): its sound started again is muted still, and
+	 * the next call says Mute with its microphone on. */
+	{
+		snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
+		ended_in[0] = '\0';
+		CHECK(bar.refresh() && !bar.audio()->muted(), "a call came up muted");
+		bar.set_muted(true);
+		bar.audio()->stop();
+		CHECK(bar.refresh() && bar.audio()->running() && bar.audio()->muted() && bar.buttons().contains("Unmute"),
+		      "a muted call's sound, started again, was heard");
+		snprintf(live, sizeof live, "1 " SECOND ",up,1," CLEO);
+		CHECK(bar.refresh() && bar.audio()->id() == SECOND && !bar.audio()->muted()
+		              && bar.buttons() == QStringList({ "Mute", "Hang up" }),
+		      "a call after a muted one said Unmute while its microphone was on");
+	}
+
 	/* OF TWO, THE ONE RINGING HERE. */
 	snprintf(live, sizeof live, "2 " OUT ",up,1," BOB " " IN ",ringing-in,1," BOB);
 	CHECK(bar.refresh() && bar.shown_id() == IN
