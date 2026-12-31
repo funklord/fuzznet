@@ -191,8 +191,9 @@ def main(argv):
 			until("c: M2's door never opened", lambda: ask(socks["m2"], "get visit-code").startswith("ok "))
 			code2 = does("m2", "get visit-code").split()[1]
 			until("c: M2 never learned that F2 is funk's", lambda: visits("f2", code2), 120.0)
-			if not at("f2", m2, CHANGE).startswith("ok ok"):
-				raise failed("c: funk changes nothing at M2: %r" % at("f2", m2, CHANGE))
+			# THE DOOR OPENS WITH THE FIRST of the three lines M1 wrote, and who may change things is the
+			# second: a word asked between them is refused, rightly.
+			until("c: funk changes nothing at M2", lambda: at("f2", m2, CHANGE).startswith("ok ok"), 60.0)
 			print("livecheck: c: at the second machine the grants were said again, by the first")
 
 			note = does("f1", "add note %s funks-own" % ("0" * 64)).split()[1]
