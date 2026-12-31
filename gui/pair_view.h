@@ -116,6 +116,13 @@ public:
 	 * and handed over or taken. A frame with no code says nothing, as a camera
 	 * hands over many of those; one with another kind of code says so. */
 	bool scan_frame(const QImage &frame);
+	/* WHAT THIS DEVICE IS CALLED, sec 2208: beside the code, so that its other
+	 * hosts list it by a name and not by its key. What the system calls it is
+	 * offered; what it is called here already is shown instead and left alone.
+	 * A program that asks for a name itself hides the field. */
+	QString name_text() const;
+	void set_name_text(const QString &name);
+	void show_name_field(bool on);
 	/* A picture from a file, scanned the same way; one with no code in it
 	 * says so, being one picture rather than a stream. */
 	bool scan_file(const QString &path);
@@ -138,6 +145,9 @@ public:
 	QString user_key() const;
 	QString host_key() const;
 
+protected:
+	void showEvent(QShowEvent *event) override;
+
 private:
 	struct keys;
 	keys *m_keys;
@@ -148,6 +158,9 @@ private:
 	QString m_where;
 	QLabel *m_intro;
 	QLineEdit *m_code;
+	QWidget *m_name_row;
+	QLineEdit *m_name;
+	bool m_name_on = true, m_name_read = false;
 	QPushButton *m_join;
 	QPushButton *m_scan_camera;
 	QPushButton *m_scan_file;
@@ -159,6 +172,7 @@ private:
 	int m_join_looks = 0; /* looks left before the node's fifteen minutes are up */
 	int m_frames = 0;     /* the camera's, since it started */
 	void asking(bool on);
+	void read_name();
 	bool offered(const QByteArray &code);
 	void looked();
 	void given_up();

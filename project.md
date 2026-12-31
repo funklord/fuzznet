@@ -112846,7 +112846,11 @@ What stopped her, stood still or was not said is mended below, in the order she 
   ("this setter may not set that"), as it is not in charge.
 - A host started again holds no address for a device that joined it, until that one's round or hello (sec 1607's
   heard way is in memory): what is written there meanwhile waits, 41 and 51 s measured.
-- A device joined and never named reads "no name, 9cfdfd2a" in lists; nothing asks for a name as it joins.
+- **A name is asked where a device joins** (2026-12-31, was left here): one never named read "no name, 9cfdfd2a" on
+  every other. `fzn_pair_view` has it beside the code, filled with what the system calls the device (Android's own
+  device name or the model, a host name elsewhere), or with the name it has. It is set before the code is handed
+  over, as a name set before a join is kept over it, so the code's host names it within seconds. One it has gives
+  way only to one typed there. A program that asks for a name itself hides the field (`show_name_field`).
 
 ## 2209. What is gone through in steps while it changes, 2026-12-30 {#walks-in-steps-swept}
 

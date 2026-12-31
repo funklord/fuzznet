@@ -185,6 +185,31 @@ template <class T> static T *named(QWidget *v, const char *name)
 	return nullptr;
 }
 
+/* A NODE WITH A NAME OR NONE, sec 2208: what it is told in order, and its name as set. */
+static QStringList named_lines;
+static QString named_as;
+
+static size_t named_node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	const QString said = QString::fromUtf8(line);
+
+	(void)ctx;
+	if (said.startsWith("get schema host/name"))
+		return (size_t)snprintf(reply, cap, "ok host/name,text,host,1,32,-,-,safe,name\n");
+	if (said.startsWith("get setting here host/name"))
+		return named_as.isEmpty() ? (size_t)snprintf(reply, cap, "ok absent\n")
+		                          : (size_t)snprintf(reply, cap, "ok host host %s\n", qPrintable(named_as));
+	if (said == "get identity")
+		return (size_t)snprintf(reply, cap, "ok %s %s\n", HOST, HOST);
+	if (said.startsWith("set setting host host/name ")) {
+		named_as = said.mid(27);
+		named_lines << "name " + named_as;
+	}
+	if (said.startsWith("add join"))
+		named_lines << "join";
+	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -541,6 +566,54 @@ int main(int argc, char **argv)
 #ifndef FZN_CAMERA_ON
 		CHECK(!v.scan_camera() && v.status().contains("no camera"), "a build without a camera did not say so");
 #endif
+	}
+
+	/* A NAME BEFORE THE CODE, sec 2208: what is in the field is set first, so that the code's host
+	 * lists this device by it at once. */
+	{
+		fzn_pair_view fresh(named_node, nullptr);
+
+		fresh.set_name_text("anna");
+		CHECK(fresh.join("FZI1:NAMED"), "a code was not handed over");
+		settle(&fresh);
+		CHECK(named_lines == QStringList({ "name anna", "join" }), qPrintable("not named, then joined: " + named_lines.join(" | ")));
+
+		/* ONE IT HAS ALREADY is shown, and not written over by what the system calls it. */
+		named_lines.clear();
+		named_as = "bosse";
+		fzn_pair_view again(named_node, nullptr);
+		again.show();
+		settle(&again);
+		CHECK(again.name_text() == "bosse", qPrintable("its own name was not shown: " + again.name_text()));
+		CHECK(again.join("FZI1:AGAIN"), "a code was not handed over");
+		settle(&again);
+		CHECK(named_lines == QStringList("join") && named_as == "bosse", "a device with a name was named again");
+
+		/* ONE WHOSE NAME WAS NEVER READ keeps it too: a code scanned before the view was shown. */
+		named_lines.clear();
+		fzn_pair_view unseen(named_node, nullptr);
+		CHECK(unseen.join("FZI1:UNSEEN"), "a code was not handed over");
+		settle(&unseen);
+		CHECK(named_lines == QStringList("join"), "the system's name was put over the one it had");
+
+		/* TOO LONG is said, and nothing sent; none is no reason not to join; and a program that asks
+		 * for a name itself has no field. */
+		named_lines.clear();
+		fzn_pair_view other(named_node, nullptr);
+		other.set_name_text(QString(33, QLatin1Char('x')));
+		CHECK(!other.join("FZI1:LONG") && other.status().contains("at most 32") && named_lines.isEmpty(),
+		      "a name too long was not said");
+		other.set_name_text(QString());
+		CHECK(other.join("FZI1:NONE"), "a device with no name could not join");
+		settle(&other);
+		CHECK(named_lines == QStringList("join"), "an empty name was set");
+		named_lines.clear();
+		fzn_pair_view hidden(named_node, nullptr);
+		hidden.set_name_text("nobody");
+		hidden.show_name_field(false);
+		CHECK(hidden.join("FZI1:HIDDEN"), "a code was not handed over");
+		settle(&hidden);
+		CHECK(named_lines == QStringList("join"), "a field not shown named the device");
 	}
 
 	/* THE SCRIPTED NODE IS A PROGRAM'S OWN ASK, never said safe on other

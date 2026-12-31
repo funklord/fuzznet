@@ -22,6 +22,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSysInfo>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -34,6 +35,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QtCore/qcoreapplication_platform.h>
+#endif
 
 #include <string.h>
 
@@ -61,6 +67,12 @@ extern "C" {
 /* THE KEYS A JOB IS KEPT BY: one hand-over of a code and one look at a time. */
 #define JOB_BEGIN QStringLiteral("begin")
 #define JOB_LOOK QStringLiteral("look")
+#define JOB_NAME QStringLiteral("name")
+
+/* THE SETTING a device's name is, sec 848, and its length at the most. */
+#define NAME_KEY "host.name"
+#define NAME_KEY_LEN 9u
+#define NAME_BYTES_MAX 32
 
 struct fzn_pair_view::keys {
 	uint8_t before[32]; /* whom this host served as when the join began */
@@ -105,6 +117,46 @@ static QString hex_words(const uint8_t key[32])
 	return QString::fromLatin1(hex, 64);
 }
 
+/* CUT TO WHAT A NAME HOLDS, between two characters. */
+static QString name_that_fits(QString name)
+{
+	name = name.simplified();
+	while (name.toUtf8().size() > NAME_BYTES_MAX) {
+		name.chop(1);
+		if (!name.isEmpty() && name.back().isHighSurrogate())
+			name.chop(1);
+	}
+	return name.trimmed();
+}
+
+/* WHAT THE SYSTEM CALLS THIS DEVICE: on Android the name its owner gave it or its model, as the
+ * host name there is "localhost" on every one; elsewhere the host name without its domain. */
+static QString system_name()
+{
+#ifdef Q_OS_ANDROID
+	const QJniObject context = QNativeInterface::QAndroidApplication::context();
+	const QJniObject resolver =
+	        context.isValid()
+	                ? context.callObjectMethod("getContentResolver", "()Landroid/content/ContentResolver;")
+	                : QJniObject();
+	QString name;
+
+	if (resolver.isValid())
+		name = QJniObject::callStaticObjectMethod(
+		               "android/provider/Settings$Global", "getString",
+		               "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;",
+		               resolver.object(), QJniObject::fromString(QStringLiteral("device_name")).object<jstring>())
+		               .toString();
+	if (name.isEmpty())
+		name = QJniObject::getStaticObjectField<jstring>("android/os/Build", "MODEL").toString();
+	return name_that_fits(name);
+#else
+	const QString name = QSysInfo::machineHostName().section(QLatin1Char('.'), 0, 0);
+
+	return name == QLatin1String("localhost") ? QString() : name_that_fits(name);
+#endif
+}
+
 fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_keys(new keys), m_ask(ask), m_ask_ctx(ask_ctx), m_reader(new fzn_qr_frame_reader),
       m_life(std::make_shared<life>())
@@ -122,6 +174,12 @@ fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	 * it (netcfgd's pairing page). */
 	m_code->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase | Qt::ImhPreferLatin);
 	qtkit_enter_key(m_code, Qt::EnterKeyGo);
+	m_name_row = new QWidget(this);
+	m_name = new QLineEdit(system_name(), m_name_row);
+	m_name->setAccessibleName(tr("What this device is called"));
+	m_name->setPlaceholderText(tr("anna's phone"));
+	auto *name_label = fzn_plain_label(tr("This device is called"), m_name_row);
+	name_label->setBuddy(m_name);
 	m_join = new QPushButton(tr("Join"), this);
 	m_join->setAccessibleName(tr("Join with that code"));
 	m_scan_camera = new QPushButton(tr("Scan with the camera"), this);
@@ -170,6 +228,11 @@ fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	auto *scan_row = new qtkit_flow_layout(nullptr, 0);
 
 	col->addWidget(m_intro);
+	/* THE NAME FIRST, sec 2208: a code scanned joins at once, and asks for nothing after. */
+	auto *name_flow = new qtkit_flow_layout(m_name_row, 0);
+	name_flow->addWidget(name_label);
+	name_flow->addWidget(m_name);
+	col->addWidget(m_name_row);
 	join_row->addWidget(m_code, 1);
 	join_row->addWidget(m_join);
 	scan_row->addWidget(m_scan_camera);
@@ -213,6 +276,7 @@ fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 		if (!path.isEmpty())
 			scan_file(path);
 	});
+	setTabOrder(m_name, m_code);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
 }
@@ -230,6 +294,47 @@ fzn_pair_view::~fzn_pair_view()
 	delete m_camera;
 	delete m_reader;
 	delete m_keys;
+}
+
+QString fzn_pair_view::name_text() const { return m_name->text(); }
+
+void fzn_pair_view::set_name_text(const QString &name)
+{
+	m_name->setText(name);
+	m_name->setModified(true);
+}
+
+void fzn_pair_view::show_name_field(bool on)
+{
+	m_name_on = on;
+	m_name_row->setVisible(on);
+}
+
+void fzn_pair_view::showEvent(QShowEvent *event)
+{
+	QWidget::showEvent(event);
+	read_name();
+}
+
+/* WHAT IT IS CALLED ALREADY, in place of what the system calls it, unless one is being typed. */
+void fzn_pair_view::read_name()
+{
+	if (!m_name_on || m_name_read || m_jobs.contains(JOB_NAME))
+		return;
+	m_name_read = true;
+	(void)run(JOB_NAME, [this](fzn_gui_rpc *rpc) -> std::function<void()> {
+		fzn_rpc_config_get_resp_t own;
+
+		memset(&own, 0, sizeof own);
+		if (fzn_rpc_config_get(&rpc->c, NAME_KEY, NAME_KEY_LEN, &own) != FZN_RPC_OK || !own.set_at)
+			return []() {};
+		const QString name = QString::fromUtf8(own.value, (int)own.value_len);
+
+		return [this, name]() {
+			if (!m_name->isModified())
+				m_name->setText(name);
+		};
+	});
 }
 
 void fzn_pair_view::on_joined(joined_t joined) { m_joined = std::move(joined); }
@@ -427,9 +532,28 @@ bool fzn_pair_view::join(const QString &code)
 		m_status->setText(tr("That is not a join code (FZI1:...). Type %1.").arg(m_where));
 		return false;
 	}
-	const bool begun = run(JOB_BEGIN, [this, text](fzn_gui_rpc *rpc) -> std::function<void()> {
+	/* ITS NAME GOES BEFORE THE CODE, so that whoever made the code hears of it by name. */
+	const QByteArray name = m_name_on ? m_name->text().trimmed().toUtf8() : QByteArray();
+	const bool name_typed = m_name->isModified();
+
+	if (name.size() > NAME_BYTES_MAX) {
+		m_status->setText(tr("A device's name is at most %1 bytes; that one is %2.").arg(NAME_BYTES_MAX).arg(name.size()));
+		return false;
+	}
+	const bool begun = run(JOB_BEGIN, [this, text, name, name_typed](fzn_gui_rpc *rpc) -> std::function<void()> {
 		uint8_t before[32];
 		int over = 0;
+		/* NAMED FIRST: the node may join and start again as soon as it has the code, and a name
+		 * set before is kept over that. One it has already gives way only to one typed here. Not
+		 * named is no reason not to join: it can be named after. */
+		if (!name.isEmpty()) {
+			fzn_rpc_config_get_resp_t own;
+
+			memset(&own, 0, sizeof own);
+			if (name_typed || fzn_rpc_config_get(&rpc->c, NAME_KEY, NAME_KEY_LEN, &own) != FZN_RPC_OK || !own.set_at)
+				(void)fzn_rpc_config_set(&rpc->c, NAME_KEY, NAME_KEY_LEN, name.constData(), (size_t)name.size(),
+				                         nullptr, 0, nullptr);
+		}
 		const int rc = fzn_rpc_device_join_begin_over(&rpc->c, text.constData(), (size_t)text.size(), before, &over);
 		QString why = rc == FZN_RPC_OK ? QString() : failed_words(rpc);
 		/* A CODE CUT SHORT as it was copied, sec 2208: the node reads no invite in it. */
