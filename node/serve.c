@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -403,6 +404,10 @@ static void serve_reply(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 		return;
 	}
 	state->asking_from = from;
+	memcpy(state->asked_of, opened->sender, sizeof(state->asked_of));
+	state->asked_type[0] = opened->payload_len ? opened->payload[0] : 0u;
+	state->asked_type[1] = opened->payload_len > 1u ? opened->payload[1] : 0u;
+	state->asked = 1;
 	reply_len = state->on_remote(state->on_remote_ctx, result, opened,
 	                             reply, reply_cap);
 	state->asking_from = NULL;
@@ -954,7 +959,21 @@ static unsigned serve_ready_datagrams(fzn_node_state_t *state, uint64_t began)
 	struct pollfd more;
 
 	do {
+		const uint64_t from_ms = monotonic_ms();
+		uint64_t took;
+
+		state->asked = 0;
 		serve_ready_datagram(state);
+		took = monotonic_ms() - from_ms;
+		if (took >= state->held_what_ms) {
+			if (state->asked)
+				(void)snprintf(state->held_what, sizeof(state->held_what), "request %u.%u of %02x%02x%02x%02x",
+				               state->asked_type[0], state->asked_type[1], state->asked_of[0], state->asked_of[1],
+				               state->asked_of[2], state->asked_of[3]);
+			else
+				memcpy(state->held_what, "a datagram", sizeof("a datagram"));
+			state->held_what_ms = took;
+		}
 		more.fd = state->udp_fd;
 		more.events = POLLIN;
 		more.revents = 0;
@@ -1111,15 +1130,7 @@ int fzn_node_run_once(fzn_node_state_t *state, int timeout_ms)
 		handled++;
 	}
 	if (ui >= 0 && (fds[ui].revents & POLLIN)) {
-		uint64_t began = monotonic_ms(), took;
-
-		handled += (int)serve_ready_datagrams(state, began) - 1;
-		took = monotonic_ms() - began;
-		if (took >= state->held_what_ms) {
-			memcpy(state->held_what, "a datagram", sizeof("a datagram"));
-			state->held_what_ms = took;
-		}
-		handled++;
+		handled += (int)serve_ready_datagrams(state, monotonic_ms());
 	}
 	state->held_ms = monotonic_ms() - now_ms;
 	return handled;

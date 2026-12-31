@@ -114471,3 +114471,31 @@ of three beside others: it waits for the words now.
 *Left:* a device does not hold back its own stopping until the key is given. It is given in the round after, a second or two.
 
 **Tests:** `messages_test`, `tool/live_later.py`. Sabotage: `later-closed-unsaid`.
+
+## 2260. A view of a machine that is off starts few rounds, and the log says what a node was busy with, 2027-01-01 {#busy-with-what}
+
+Status:  settled 2027-01-01
+Decides: busy-with-what
+
+**The ml350's node went round every five seconds for days, was held a second at a time some hundreds of times a day, and let go
+of 83,000 records in five hours.** Its log, 105 MB, had none of the reasons. One was found by reading it beside the code: a
+program that asks a host switched off is refused at once, and starts a round to look for it (sec 1763), 15 s apart. A window
+left open on such a machine asks every few seconds, so that round was a whole one with every sibling, four a minute, for good.
+
+- **A host gone is looked for again after half as long as it has been silent**, 15 s at the least. One that is back says so
+  itself (sec 2008). In 150 s of a view asking each second: 10 rounds before, 5 now, two or three of them the timed ones.
+- **What started a round before its time is counted and said once an hour**, where they were more than the timed ones: "240
+  round(s) in 3600 s did not wait for their time: a host asked of and gone 200, an alarm 40".
+- **What held the loop is named past "a datagram"**: the type of what was asked and whose it was ("request 34.1 of 9b68d0d9"),
+  with how many rows the store read and wrote meanwhile and how long the writing took. The disk or the processor is the first
+  question there, and it took a sampler to answer it.
+- **A trim says what it let go of**, by the first two words of the keys: "1286 record(s) trimmed by the rules: list/hostup 1200,
+  list/fact 86". That says who writes them.
+
+*Rejected:* a hello to the one host in place of a round. It would be the third way a silent sibling is looked for, beside the
+timed round and the introduction (sec 2254).
+
+*Left:* who writes a record a minute on those machines: an estate alone writes none, and the next log will say.
+
+**Tests:** `live_gone_view`, `records_test` (the trim in parts), `persist_file_test`. Sabotage: `gone-host-looked-for-by-the-quarter`,
+`rounds-before-time-unsaid`, `held-by-a-datagram-of-nobody`, `rows-*`, `trimmed-of-what-unsaid`.

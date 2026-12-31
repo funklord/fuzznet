@@ -31,6 +31,9 @@ typedef struct fzn_persist_file {
 	struct flog_t *log;
 	/* WHAT THE DIRECTORY HOLDS, once `fzn_persist_file_index_on` is asked. */
 	struct fzn_persist_file_index *index;
+	/* WHAT IT DID since it was opened, sec 2260: rows read, rows written, and how long the
+	 * writing took, most of it a wait for the disk. For whoever asks what held it. */
+	uint64_t rows_read, rows_written, writing_us;
 } fzn_persist_file_t;
 
 /*

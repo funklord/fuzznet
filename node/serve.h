@@ -355,9 +355,13 @@ typedef struct fzn_node_state {
 	uint64_t held_ms;
 	/* AND WHICH LOCAL REQUEST TOOK LONGEST OF IT, sec 994: its first two
 	 * words, verb and subject -- never what follows, which may be a secret
-	 * -- or "a datagram"; empty when nothing was answered. */
+	 * -- or a datagram, by the type of what it asked and the first of its sender's key, sec
+	 * 2260: "request 34.1 of 9b68d0d9"; empty when nothing was answered. */
 	char held_what[40];
 	uint64_t held_what_ms;
+	/* THE LAST REQUEST a handler was given: whose, and its type; `asked` 0 for none yet. */
+	uint8_t asked_of[4], asked_type[2];
+	int asked;
 	/* HOW MANY DATAGRAMS A PASS READS FROM `udp_fd` while more are waiting,
 	 * sec 1594: 0 for FZN_NODE_DATAGRAMS_A_PASS, which is what a daemon
 	 * wants; 1 for a fixture stepping a request's pieces one at a time. */

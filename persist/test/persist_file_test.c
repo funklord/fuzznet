@@ -624,6 +624,27 @@ static void test_a_slot_stamped(void)
 }
 
 /* sec 936: what the directory holds, kept in memory, says what the directory says. */
+/* WHAT IT DID IS COUNTED, sec 2260: rows read and written, and the time the writing took. */
+static void test_what_it_did(void)
+{
+	static fzn_persist_file_t f;
+	const fzn_persist_ops_t *ops = fzn_persist_file_init(&f, dir);
+	uint8_t subject[FZN_PUBKEY_LEN], got[8];
+	size_t len = 0;
+
+	memset(subject, 0x6e, sizeof(subject));
+	expect(ops && f.rows_read == 0u && f.rows_written == 0u && f.writing_us == 0u, "a store just opened has done something");
+	if (!ops)
+		return;
+	expect(!ops->load(ops->ctx, FZN_PERSIST_BUCKET, subject, got, sizeof(got), &len) && f.rows_read == 0u,
+	       "a row that is not there was counted as read");
+	expect(ops->save(ops->ctx, FZN_PERSIST_BUCKET, subject, (const uint8_t *)"abc", 3u) && f.rows_written == 1u && f.writing_us > 0u,
+	       "a row written was not counted, or took no time");
+	expect(ops->load(ops->ctx, FZN_PERSIST_BUCKET, subject, got, sizeof(got), &len) && len == 3u && f.rows_read == 1u,
+	       "a row read was not counted once");
+	expect(ops->remove(ops->ctx, FZN_PERSIST_BUCKET, subject), "the row would not go");
+}
+
 static void test_the_directory_held(void)
 {
 	static char where[320], path[448];
@@ -787,6 +808,7 @@ int main(void)
 
 	test_a_slot_walked_past_any_list();
 	test_the_directory_held();
+	test_what_it_did();
 	test_a_slot_stamped();
 
 	for (i = 0; i < sizeof(in); i++)

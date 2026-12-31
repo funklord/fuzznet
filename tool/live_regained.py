@@ -115,15 +115,14 @@ def main(argv):
 			got = ask(socks["p"], "rrpc ask at %s auth none" % c)
 			if "did not answer" not in got:
 				raise failed("b: with C away, P was told %r" % got)
-
-			def rounds():
-				return sum("a round with " in l for l in up["p"].log().splitlines())
-			had, end = rounds(), time.monotonic() + 40.0
+			# ONCE NOW, AND AGAIN AFTER HALF AS LONG AS IT HAS BEEN SILENT, sec 2260.
+			end = time.monotonic() + 40.0
 			while time.monotonic() < end:
 				ask(socks["p"], "rrpc ask at %s auth none" % c)
 				time.sleep(2.0)
-			if rounds() - had < 2:
-				raise failed("b: asked of C for 40 s, P looked for it %d time(s)" % (rounds() - had))
+			looks = up["p"].log().count("a round before its time, for a host asked of and gone")
+			if not 1 <= looks <= 2:
+				raise failed("b: asked of C for 40 s, P looked for it %d time(s)" % looks)
 			start("c")
 			until("b: C is back, and 25 s later P still says it is gone", lambda: answers("p", "c"), 25.0)
 			print("livecheck: b: a host back after a minute away is reached as soon as it is asked of")

@@ -5103,7 +5103,7 @@ SABOTAGES = [
 	(
 		"live-gone-until-the-round",
 		"node/daemon.c",
-		"\t\ttried = mono_ms();\n\t\tobject_round_due = 1;\n",
+		"\t\ttried = mono_ms();\n\t\tround_soon(\"a host asked of and gone\");\n",
 		"\t\ttried = mono_ms();\n",
 		"live_regained b only: a host switched on is gone for a minute more -- sec 1763",
 	),
@@ -29440,8 +29440,8 @@ SABOTAGES = [
 	(
 		"pulled-member-waits",
 		"node/daemon.c",
-		"\t\t\t\t\t\tif (apply_journal())\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
-		"\t\t\t\t\t\tif (apply_journal() && 0)\n\t\t\t\t\t\t\tobject_round_due = 1;\n",
+		"\t\t\t\t\t\tif (apply_journal())\n\t\t\t\t\t\t\tround_soon(\"a new member\");\n",
+		"\t\t\t\t\t\tif (apply_journal() && 0)\n\t\t\t\t\t\t\tround_soon(\"a new member\");\n",
 		"a machine that joined just before another is unanswered by it for a minute; live_together 0 only -- sec 1917",
 	),
 	(
@@ -34284,7 +34284,7 @@ SABOTAGES = [
 	(
 		"object-waits-for-a-round",
 		"node/daemon.c",
-		"\"object\", hex);\n\tobject_round_due = 1;\n",
+		"\"object\", hex);\n\tround_soon(\"an object\");\n",
 		"\"object\", hex);\n\tobject_round_due = 0;\n",
 		"a change waits out a round, 60 s for a lamp; live_objects only, as a round is the loop's -- sec 948",
 	),
@@ -36114,6 +36114,48 @@ SABOTAGES = [
 		"\t\t\tnode_journal.leaving = 0;\n\t\t\tsigned_it",
 		"\t\t\tsigned_it",
 		"where two are to agree a host that leaves cannot write its own word, and never leaves; live_leave d -- sec 2256",
+	),
+	(
+		"gone-host-looked-for-by-the-quarter",
+		"node/daemon.c",
+		"\tif (apart < FZND_GONE_AGAIN_MS)\n\t\tapart = FZND_GONE_AGAIN_MS;\n\tif (!tried",
+		"\tapart = FZND_GONE_AGAIN_MS;\n\tif (!tried",
+		"a view of a host that is off starts a round every 15 s for good; live_gone_view a -- sec 2260",
+	),
+	(
+		"rounds-before-time-unsaid",
+		"node/daemon.c",
+		"\tround_whys[i].n++;\n",
+		"",
+		"what starts rounds before their time is not said; live_gone_view a -- sec 2260",
+	),
+	(
+		"held-by-a-datagram-of-nobody",
+		"node/serve.c",
+		"\tstate->asked = 1;\n",
+		"",
+		"what held the loop is a datagram and no more; live_gone_view c -- sec 2260",
+	),
+	(
+		"rows-written-uncounted",
+		"persist/persist_file.c",
+		"\tstore->rows_written++;\n",
+		"",
+		"what a store writes is not counted -- sec 2260",
+	),
+	(
+		"rows-read-counted-of-none",
+		"persist/persist_file.c",
+		"\tstore->rows_read++;\n",
+		"",
+		"what a store reads is not counted -- sec 2260",
+	),
+	(
+		"trimmed-of-what-unsaid",
+		"node/records.c",
+		"\t\twhats_add(&whats, &all[i]);\n",
+		"",
+		"what a trim lets go of is a number alone -- sec 2260",
 	),
 	(
 		"machine-named-a-minute-late",
@@ -40305,8 +40347,8 @@ SABOTAGES = [
 	(
 		"daemon-rrpc-waits-on-silent",
 		"node/daemon.c",
-		"\tif (call_gone(i)) {\n\t\tcall_gone_looked_for();\n\t\treturn",
-		"\tif (0 && call_gone(i)) {\n\t\tcall_gone_looked_for();\n\t\treturn",
+		"\tif (call_gone(i)) {\n\t\tcall_gone_looked_for(host);\n\t\treturn",
+		"\tif (0 && call_gone(i)) {\n\t\tcall_gone_looked_for(host);\n\t\treturn",
 		"a call to a sibling switched off holds the asker the whole 3 s -- sec 1710",
 	),
 	(

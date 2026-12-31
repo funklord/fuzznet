@@ -47,6 +47,7 @@
 #include <dirent.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -156,7 +157,7 @@ static void say_failed(const fzn_persist_file_t *store, const char *what, const 
 static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
                      size_t cap, size_t *len)
 {
-	const fzn_persist_file_t *store = (const fzn_persist_file_t *)ctx;
+	fzn_persist_file_t *store = (fzn_persist_file_t *)ctx;
 	char path[PATH_MAX_LEN];
 	FILE *f;
 	size_t got;
@@ -188,6 +189,7 @@ static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 			say_failed(store, "open for reading", path, err);
 		return 0;
 	}
+	store->rows_read++;
 	got = fread(out, 1u, cap, f);
 	/* A FILE LARGER THAN THE CALLER'S BUFFER IS A REFUSAL, not a
 	 * truncation. `persist.c` checks an exact length, so a truncated read
@@ -222,10 +224,21 @@ static void index_before(const fzn_persist_file_t *store);
 static void index_wrote(const fzn_persist_file_t *store, fzn_persist_slot_t slot,
                         const uint8_t *subject, int kept);
 
+/* SINCE THE MACHINE STARTED, in microseconds; 0 where it cannot be read. */
+static uint64_t us_now(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
 static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
                      const uint8_t *bytes, size_t len)
 {
-	const fzn_persist_file_t *store = (const fzn_persist_file_t *)ctx;
+	fzn_persist_file_t *store = (fzn_persist_file_t *)ctx;
+	uint64_t began;
 	char path[PATH_MAX_LEN];
 	char temp[PATH_MAX_LEN];
 	FILE *f;
@@ -264,6 +277,8 @@ static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 		}
 	}
 
+	began = us_now();
+	store->rows_written++;
 	index_before(store);
 	/* 0600 AT CREATION. `fopen` would use the umask, which a daemon does
 	 * not control and which has left secrets group-readable in worse
@@ -335,6 +350,7 @@ static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	/* AND AFTER THE MOVE, before a caller has heard it worked. */
 	FZN_FAULT_POINT("persist.renamed");
 	index_wrote(store, slot, subject, 1);
+	store->writing_us += us_now() - began;
 	return 1;
 }
 
@@ -948,6 +964,7 @@ const fzn_persist_ops_t *fzn_persist_file_init(fzn_persist_file_t *store, const 
 	 * above cannot be reported through this field. */
 	store->log = NULL;
 	store->index = NULL;
+	store->rows_read = store->rows_written = store->writing_us = 0;
 	store->ops.load = file_load;
 	store->ops.save = file_save;
 	store->ops.list = file_list;

@@ -10,8 +10,8 @@
 
 Against a daemon that leaves a host its rounds found silent alone until a round
 of its own hears it, the call is refused "did not answer its last rounds" until
-the next round A starts for being asked of it, 15 s after the last at the
-soonest, or its timed one, up to a minute.
+the next round A starts for being asked of it, half as long after the last as B
+has been silent (sec 2260), or its timed one, up to a minute.
 
 BOUNDED: one deadline; each daemon in its own process group, stopped on every
 path out.
@@ -116,8 +116,8 @@ def main(argv):
 			      lambda: "did not answer its last rounds" in call_b(), 120.0)
 			# THE ROUND THAT BEING ASKED STARTS, which misses B, and its end.
 			had = rounds()
-			until("fixture: asked of B, A looked for it no sooner than its round",
-			      lambda: "did not answer its last rounds" in call_b() and round_ended(had), 30.0, 1.0)
+			until("fixture: asked of B, A never looked for it",
+			      lambda: "did not answer its last rounds" in call_b() and round_ended(had), 90.0, 1.0)
 			time.sleep(AFTER_S)
 			start("b")
 			began = time.monotonic()

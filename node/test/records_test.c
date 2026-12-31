@@ -640,6 +640,7 @@ static void test_the_trim_in_parts(void)
 	rules[0] = rule("prune records text=list/ count 1");
 	CHECK(fzn_node_records_trim_weigh(&nr, rules, 1u, clock_ms, &t) == FZN_NODE_RECORDS_OK && t.n == 5u && t.at == 0u,
 	      "five of six were not marked to go");
+	CHECK(strcmp(t.what, "list/held 5") == 0, "what goes is not said to be five of the list's");
 	memset(&rules[0], 0, sizeof(rules[0]));
 	nr.on_gone = note_gone;
 	gone_told = 0;

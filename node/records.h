@@ -163,10 +163,14 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
  * let go answered nobody for two seconds. What is written meanwhile is weighed the next
  * time; what stood second to another when weighed still does. Zeroed to begin with, and
  * empty again once all of it went or `fzn_node_records_trim_free` is called: `n` says. */
+#define FZN_NODE_RECORDS_WHAT_MAX 200u
 typedef struct fzn_node_records_trimming {
 	struct fzn_node_records_going *rows;
 	size_t n, at;
 	struct fzn_retain_rule *rules; /* as weighed by, for `on_gone` */
+	/* WHAT THEY WERE, sec 2260, "list/hostup 1400, list/fact 56": by a key's first two words,
+	 * the most first. */
+	char what[FZN_NODE_RECORDS_WHAT_MAX];
 } fzn_node_records_trimming_t;
 
 fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr, const struct fzn_retain_rule *rules, size_t n,

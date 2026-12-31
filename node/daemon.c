@@ -887,7 +887,7 @@ static const uint8_t *places_own;
  * the store's: `persist/file_names.h` makes it and keeps the names there. sec 2178. */
 #define FZND_START_DIR "start"
 static fzn_file_names_file_t core_names, bulk_names;
-static fzn_persist_file_t *core_kept;
+static fzn_persist_file_t *core_kept, *bulk_kept;
 
 /* A FILE OF THIS PROGRAM'S BESIDE THE STORE'S ROWS made, moved or removed, said to the
  * index first: it would take the directory for changed by another and read all of it. */
@@ -3837,20 +3837,46 @@ static void loop_waited(uint64_t began)
 	loop_free_ms = mono_ms();
 }
 
+/* WHAT THE STORE DID since it was last asked here, sec 2260, in words: one row written waits for
+ * the disk, and a disk busy with somebody else's writes held a host for seconds that had
+ * nothing of its own to do. */
+static const char *loop_store_did(void)
+{
+	static uint64_t read_was, written_was, us_was;
+	static char said[96];
+	uint64_t read_now = 0, written = 0, us = 0;
+	const fzn_persist_file_t *const both[] = { core_kept, bulk_kept };
+	size_t i;
+
+	for (i = 0; i < 2u; i++)
+		if (both[i]) {
+			read_now += both[i]->rows_read;
+			written += both[i]->rows_written;
+			us += both[i]->writing_us;
+		}
+	(void)snprintf(said, sizeof(said), "%llu row(s) read, %llu written in %llu ms", (unsigned long long)(read_now - read_was),
+	               (unsigned long long)(written - written_was), (unsigned long long)((us - us_was) / 1000u));
+	read_was = read_now;
+	written_was = written;
+	us_was = us;
+	return said;
+}
+
 /* Before a pass waits to answer: the loop's own work since it last did. */
 static void loop_before_answering(void)
 {
 	const uint64_t limit = FZN_TUNE("LOOP_HELD_MS", FZND_LOOP_HELD_MS, 600000u);
 	uint64_t held = loop_free_ms ? mono_ms() - loop_free_ms : 0u;
+	const char *const store_did = loop_store_did();
 
 	if (held < loop_gap_ms)
 		held = loop_gap_ms;
 	loop_gap_ms = 0;
 	if (held >= limit)
 		say(FZN_ENTRY_WARNING, "node",
-		    "the loop's own work held it %llu ms between answers, %s the longest, %llu ms",
+		    "the loop's own work held it %llu ms between answers, %s the longest, %llu ms; %s",
 		    (unsigned long long)held, loop_longest ? loop_longest : "nothing timed",
-		    (unsigned long long)loop_longest_ms);
+		    (unsigned long long)loop_longest_ms, store_did);
 	loop_longest = NULL;
 	loop_longest_ms = 0;
 }
@@ -3859,13 +3885,14 @@ static void loop_before_answering(void)
 static void loop_after_answering(const fzn_node_state_t *s)
 {
 	const uint64_t limit = FZN_TUNE("LOOP_HELD_MS", FZND_LOOP_HELD_MS, 600000u);
+	const char *const store_did = loop_store_did();
 
 	if (s->held_ms >= limit)
 		say(FZN_ENTRY_WARNING, "node", "answering what came in held the loop %llu ms, %s%s%s "
-		    "the longest, %llu ms",
+		    "the longest, %llu ms; %s",
 		    (unsigned long long)s->held_ms, s->held_what[0] ? "`" : "",
 		    s->held_what[0] ? s->held_what : "nothing named", s->held_what[0] ? "`" : "",
-		    (unsigned long long)s->held_what_ms);
+		    (unsigned long long)s->held_what_ms, store_did);
 	loop_free_ms = mono_ms();
 }
 
@@ -7152,6 +7179,63 @@ static int votes_due = 1;
 static fzn_node_objects_t node_objects;
 static int object_round_due;
 
+/* WHAT STARTED THE ROUNDS THAT DID NOT WAIT FOR THEIR TIME, sec 2260: a node went round every
+ * five seconds for days, and nothing it wrote said for what. Counted by what asked for each
+ * first, and said once an hour where they were more than the timed ones. */
+#define FZND_ROUND_WHYS 32u
+static const char *round_why;
+static struct {
+	const char *why;
+	unsigned n;
+} round_whys[FZND_ROUND_WHYS];
+
+/* A ROUND AS SOON AS THE GAP LETS, for `why`. */
+static void round_soon(const char *why)
+{
+	if (!object_round_due)
+		round_why = why;
+	object_round_due = 1;
+}
+
+/* A ROUND BEGUN BEFORE ITS TIME, for `why`. */
+static void round_early(const char *why)
+{
+	size_t i;
+
+	say(FZN_ENTRY_DEBUG, "node/round", "a round before its time, for %s", why);
+	for (i = 0; i < FZND_ROUND_WHYS - 1u && round_whys[i].why && strcmp(round_whys[i].why, why) != 0; i++)
+		;
+	if (!round_whys[i].why)
+		round_whys[i].why = i == FZND_ROUND_WHYS - 1u ? "what else" : why;
+	round_whys[i].n++;
+}
+
+/* THE HOUR'S, said and begun anew. */
+static void round_early_say(uint64_t now_ms, uint64_t every_s)
+{
+	static uint64_t since;
+	const uint64_t hour = FZN_TUNE("ROUNDS_SAID_MS", 3600000u, 86400000u);
+	char text[600];
+	size_t i, at = 0;
+	unsigned n = 0;
+
+	if (!since)
+		since = now_ms;
+	if (now_ms - since < hour)
+		return;
+	for (i = 0; i < FZND_ROUND_WHYS && round_whys[i].why; i++) {
+		n += round_whys[i].n;
+		if (at < sizeof(text))
+			at += (size_t)snprintf(text + at, sizeof(text) - at, "%s%s %u", i ? ", " : "", round_whys[i].why,
+			                       round_whys[i].n);
+	}
+	if (n > (now_ms - since) / 1000u / every_s)
+		say(FZN_ENTRY_INFO, "node/round", "%u round(s) in %llu s did not wait for their time: %s", n,
+		    (unsigned long long)((now_ms - since) / 1000u), text);
+	memset(round_whys, 0, sizeof(round_whys));
+	since = now_ms;
+}
+
 /* HOLDS, sec 1815: a host kept on by what needs it, woken by any member while
  * held and silent, and switched off by its own command once idle. */
 static fzn_node_hostup_t node_hostup;
@@ -7342,7 +7426,7 @@ static void object_changed(const uint8_t *name, size_t name_len)
 		return;
 	hex_of(name, name_len, hex);
 	(void)fzn_node_events_publish_extension(&node_events, "object", hex);
-	object_round_due = 1;
+	round_soon("an object");
 }
 
 static int onward_any(const fzn_udp_addr_t *from);
@@ -7357,7 +7441,7 @@ static void listed_goes_on(void)
 	const fzn_udp_addr_t *const from = filing_from ? filing_from : asking_now();
 
 	if (from && onward_any(from))
-		object_round_due = 1;
+		round_soon("sent on from here");
 }
 
 static void record_filed(void *ctx, const fzn_setting_t *s)
@@ -11108,7 +11192,8 @@ static int journal_give_step(struct journal_talk *jt, const uint8_t *reply, size
 		    jt->give.key[0], jt->give.key[1], jt->give.key[2], jt->give.key[3], own ? ", this device's own" : "", jt->m.host,
 		    jt->give.gone ? ", at the end of it" : "");
 		journal_arrived = 1;
-		object_round_due |= jt->give.gone;
+		if (jt->give.gone)
+			round_soon("records lost here");
 	} else {
 		say(FZN_ENTRY_DEBUG, "journal", "%llu record(s) from %llu of stream %lu of %02x%02x%02x%02x, lost here: %s has them not%s",
 		    (unsigned long long)jt->give_n, (unsigned long long)jt->give.seq, (unsigned long)jt->give.stream,
@@ -11191,7 +11276,7 @@ static void journal_followed(struct journal_talk *jt)
 		    "is in it, and more; taken back to %llu",
 		    (unsigned long)f->stream, who, jt->m.host, (unsigned long long)f->apart);
 		stream_back(f->issuer, f->stream, f->apart);
-		object_round_due = 1;
+		round_soon("a fork followed");
 	} else {
 		say(f->result == FZN_FORK_FOLLOW_KEPT ? FZN_ENTRY_INFO : FZN_ENTRY_DEBUG, "journal",
 		    "stream %lu of %s... forked, and %s's line not followed: %s", (unsigned long)f->stream, who,
@@ -12130,10 +12215,12 @@ static void records_trim_tick(void)
 {
 	const uint64_t began = mono_ms();
 	fzn_node_records_err_t err;
+	char what[FZN_NODE_RECORDS_WHAT_MAX];
 	size_t gone = 0;
 
 	if (!records_going.n)
 		return;
+	memcpy(what, records_going.what, sizeof(what));
 	err = fzn_node_records_trim_on(&node_records, &records_going, trim_slice_on, (void *)(uintptr_t)&began, &gone);
 	records_went += gone;
 	if (records_went && !records_going.n)
@@ -12143,7 +12230,7 @@ static void records_trim_tick(void)
 	else if (records_going.n)
 		return;
 	else
-		say(FZN_ENTRY_INFO, "records", "%zu record(s) trimmed by the rules", records_went);
+		say(FZN_ENTRY_INFO, "records", "%zu record(s) trimmed by the rules: %s", records_went, what);
 	records_went = 0;
 }
 
@@ -12555,7 +12642,7 @@ static void journal_lost_tick(void)
 		    (unsigned long long)(node_journal.found_lost - said), (unsigned long long)node_journal.found_at,
 		    (unsigned long)node_journal.found_stream);
 		said = node_journal.found_lost;
-		object_round_due = 1;
+		round_soon("records lost here");
 	}
 	if ((!node_journal.over && !node_journal.bridge) || again_more || node_journal.catching_up || node_journal.leaving
 	    || now < next)
@@ -12566,7 +12653,7 @@ static void journal_lost_tick(void)
 		    "%lu, are written again at the end of it: the numbers are those of what this user's other devices hold",
 		    n, (unsigned long long)b.seq, (unsigned long)b.stream);
 		journal_arrived = 1;
-		object_round_due = 1;
+		round_soon("records written again");
 	}
 	if (fzn_node_journal_bridge(&node_journal))
 		news_round_due = 1;
@@ -14275,7 +14362,7 @@ static int hostup_heard(void *ctx, const uint8_t id[FZN_NODE_HOSTUP_ID_LEN], uin
 static void hostup_changed(void)
 {
 	(void)fzn_node_events_publish_extension(&node_events, "hostup", "-");
-	object_round_due = 1;
+	round_soon("a hold or a switch");
 	hostup_due = 1;
 }
 
@@ -14506,7 +14593,7 @@ static int ask_each_round(const uint8_t key[FZN_PUBKEY_LEN])
 		memset(a, 0, sizeof(*a));
 		memcpy(a->key, key, FZN_PUBKEY_LEN);
 		a->since = now;
-		object_round_due = 1;
+		round_soon("a host asked after");
 	}
 	a->until = now + FZN_TUNE("ASKED_EACH_MS", FZND_ASKED_EACH_MS, 3600000u);
 	return a->first ? now - a->first >= 10000u : now - a->since >= FZN_NODE_WAKE_SILENT_MS;
@@ -15386,7 +15473,7 @@ static void task_changed(void *ctx, const char *name)
 {
 	(void)ctx;
 	(void)fzn_node_events_publish_extension(&node_events, "task", name && *name ? name : "-");
-	object_round_due = 1;
+	round_soon("a task");
 }
 
 /* KEPT ON while it is at a task, or woken for one: a hold, as anybody's. */
@@ -15661,7 +15748,7 @@ static int named_write(const char *name, const char *value)
 	    != FZN_NODE_RECORDS_OK)
 		return 0;
 	(void)fzn_node_events_publish_extension(&node_events, "named", name);
-	object_round_due = 1;
+	round_soon("a named file");
 	return 1;
 }
 
@@ -16136,7 +16223,7 @@ static void named_pass(void)
 static void alarm_changed(void)
 {
 	(void)fzn_node_events_publish_extension(&node_events, "alarm", "-");
-	object_round_due = 1;
+	round_soon("an alarm");
 }
 
 /* THE REPLAY WINDOW GROWN BEFORE IT FILLS (sec 1825; the holder: no
@@ -30876,7 +30963,7 @@ static void caught_up(const char *how, size_t others)
 	if (n)
 		journal_arrived = 1;
 	if (n || names_wait)
-		object_round_due = 1;
+		round_soon("a backup restored");
 	names_wait = 0;
 }
 
@@ -30930,7 +31017,7 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 	else if (mono_ms() - catching_up_since > FZN_TUNE("CATCH_UP_S", FZND_CATCH_UP_S, 3600u) * 1000u)
 		caught_up("no other device answered: what this one wrote after the backup is not known", others);
 	else
-		object_round_due = 1;
+		round_soon("catching up");
 }
 
 static int one_row(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
@@ -32189,7 +32276,7 @@ static void near_tick(void)
 		found_next = (found_next + 1u) % FZN_PORTS_ALL;
 		say(FZN_ENTRY_DEBUG, "node/round", "a host of this machine found at %s %u", host,
 		    (unsigned)port);
-		object_round_due = 1;
+		round_soon("a host of this machine's found");
 	}
 }
 
@@ -38048,7 +38135,7 @@ static void setting_decided(void *ctx, const uint8_t *key, size_t key_len, const
 	/* A PERSON CHANGED IT, sec 1758, and has the other device in the other
 	 * hand: a round soon, as an object's, not at the minute. Not one of
 	 * news's few a minute, which a peer gone or a joining spends. */
-	object_round_due = 1;
+	round_soon("a decision");
 	if (!node_records.b || key_len > FZN_NODE_DECIDED_SUBJECT_MAX
 	    || !fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate,
 	                                      key, key_len, &version, setter))
@@ -67815,15 +67902,20 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 
 /* A HOST CALLED AND FOUND GONE, LOOKED FOR AGAIN NOW, sec 1763, not at the next timed
  * round: one switched on again was said to be gone for up to a minute more. The asker is
- * not held. FZND_GONE_AGAIN_MS apart, as a view asks this every few seconds of a device
- * switched off for good. */
-static void call_gone_looked_for(void)
+ * not held. FZND_GONE_AGAIN_MS apart at the least, and half as long as it has been silent:
+ * a view asks this every few seconds of a device switched off for good, and a whole round
+ * went for it every 15 s, sec 2260. One that is back says so itself. */
+static void call_gone_looked_for(const uint8_t host[FZN_PUBKEY_LEN])
 {
 	static uint64_t tried;
+	const uint64_t heard = peer_heard_ms(host), now = wall_ms();
+	uint64_t apart = heard ? (now > heard ? (now - heard) / 2u : 0u) : FZND_INTRO_AGAIN_MS;
 
-	if (!tried || mono_ms() - tried >= FZND_GONE_AGAIN_MS) {
+	if (apart < FZND_GONE_AGAIN_MS)
+		apart = FZND_GONE_AGAIN_MS;
+	if (!tried || mono_ms() - tried >= apart) {
 		tried = mono_ms();
-		object_round_due = 1;
+		round_soon("a host asked of and gone");
 	}
 }
 
@@ -67940,7 +68032,7 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	 * refresh froze its window that long for every device switched off.
 	 * One heard from again is asked again after its next round. */
 	if (call_gone(i)) {
-		call_gone_looked_for();
+		call_gone_looked_for(host);
 		return (size_t)snprintf(reply, cap, "error the host did not answer its last rounds\n");
 	}
 	/* ANSWERED WHEN IT IS, sec 2020: the line's connection taken, and the loop
@@ -68006,7 +68098,7 @@ static size_t call_elsewhere(const uint8_t host[FZN_PUBKEY_LEN], const fzn_peer_
 		return 0;
 	}
 	if (call_gone(i)) {
-		call_gone_looked_for();
+		call_gone_looked_for(host);
 		*why = "the host did not answer its last rounds";
 		return 0;
 	}
@@ -75465,7 +75557,7 @@ static void tcp_round(const uint8_t host[FZN_PUBKEY_LEN], int answered)
 	stood = h->way.answered;
 	at_once = fzn_tcp_way_round(&h->way, answered, mono_ms());
 	if (at_once)
-		object_round_due = 1;
+		round_soon("a way over TCP");
 	if (h->way.tcp && !was)
 		say(FZN_ENTRY_INFO, "node/tcp", "%02x%02x%02x%02x answers nothing over UDP: asked over TCP", host[0], host[1], host[2],
 		    host[3]);
@@ -75724,7 +75816,7 @@ static void way_turned(const uint8_t about[FZN_NODE_SETTINGS_VIA_BYTES])
 	uint16_t port = 0;
 	size_t i, at, base;
 
-	object_round_due = 1;
+	round_soon("a way that turned");
 	for (i = 0; i < sizeof(call_memory) / sizeof(call_memory[0]); i++)
 		if (!memcmp(call_memory[i].host, about, FZN_NODE_SETTINGS_VIA_BYTES))
 			call_memory[i].away = 0;
@@ -77150,6 +77242,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (route.store != route.core)
 				(void)fzn_file_names_load(&bulk_names, &bulk_file, &hash_ops);
 			core_kept = &core_file;
+			bulk_kept = &bulk_file;
 		}
 		fzn_persist_route_ops(&route, &routed);
 		/* THE CONTACTS AND NOTES IN RAM, sec 926, 928: walked often. */
@@ -79198,7 +79291,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				    (unsigned long long)(just_back.away_ms / 1000u));
 				/* AFTER THE ONE IT SLEPT IN, whose answers may be from before. */
 				if (round_step)
-					object_round_due = 1;
+					round_soon("awake again");
 				else
 					next_pull = 0;
 				/* AND WHO IS SILENT IS LOOKED FOR ANEW, sec 2250: it may have woken elsewhere. */
@@ -79236,6 +79329,13 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			            && now >= round_now + FZND_NEWS_ROUND_GAP_S)
 			        || (typing_round_due && now >= round_now + FZND_NEWS_ROUND_GAP_S))) {
 				round_by_change = !(now >= next_pull || next_pull > now + pull_every);
+				round_early_say(mono_ms(), pull_every);
+				if (round_by_change)
+					round_early(object_round_due ? round_why
+					            : missed_round_due && missed_followups < FZND_NEWS_FOLLOWUPS_MAX
+					                    ? "a peer that missed one"
+					            : typing_round_due ? "one typing"
+					                               : "a line or a group's act");
 				round_missed_live = 0;
 				round_missed_any = 0;
 				if (!round_by_change) {
@@ -79390,7 +79490,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						 * just before this one waited out its timed round, a
 						 * minute, to be answered. */
 						if (apply_journal())
-							object_round_due = 1;
+							round_soon("a new member");
 						roots_tended();
 					}
 #endif
@@ -79451,7 +79551,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						 * step gone by: another round soon, or a host just started
 						 * waits a minute to be told what it missed. */
 						if (npulls > had)
-							object_round_due = 1;
+							round_soon("a sibling found");
 					}
 					/* AND THEIR CLOCKS, sec 719: a sibling found this round is
 					 * measured in it, not a round later -- three devices took
@@ -79893,11 +79993,11 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					/* A SIBLING'S WAY OR PREKEY, sec 2031: asked from a round soon, not
 					 * from the timed one a minute on. A grant's round does it below. */
 					if (way_came && !grants && sibling_unasked(pulls, npulls, identity.pubkey, state.config.root))
-						object_round_due = 1;
+						round_soon("a way that came");
 					way_came = 0;
 					if (grants) {
 						follow_estate(identity.pubkey, &state, running_roots);
-						object_round_due = 1;
+						round_soon("a grant");
 						/* WHERE IT IS, if it is a program of this machine's. */
 						here_named();
 						near_probe();

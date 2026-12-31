@@ -489,6 +489,66 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 	return err == FZN_NODE_RECORDS_OK ? fzn_node_records_trim_on(nr, &t, NULL, NULL, gone) : err;
 }
 
+/* WHAT GOES, by the first two words of its key, sec 2260: a node let go of 83,000 records in
+ * five hours, and nothing it wrote said of what, nor so who wrote them. */
+#define WHATS 24u
+struct whats {
+	struct {
+		const uint8_t *key;
+		size_t len, n;
+	} of[WHATS];
+	size_t n, more;
+};
+
+static void whats_add(struct whats *w, const struct held *h)
+{
+	size_t len = 0, i;
+	int words = 0;
+
+	while (len < h->key_len && (h->key[len] != '/' || ++words < 2))
+		len++;
+	for (i = 0; i < w->n && !(w->of[i].len == len && memcmp(w->of[i].key, h->key, len) == 0); i++)
+		;
+	if (i == WHATS) {
+		w->more++;
+		return;
+	}
+	if (i == w->n) {
+		w->of[i].key = h->key;
+		w->of[i].len = len;
+		w->of[i].n = 0;
+		w->n++;
+	}
+	w->of[i].n++;
+}
+
+/* The four most, and the rest as one. */
+static void whats_text(struct whats *w, char out[FZN_NODE_RECORDS_WHAT_MAX])
+{
+	size_t shown, i, k, at = 0, more = w->more;
+
+	out[0] = '\0';
+	for (shown = 0; shown < 4u; shown++) {
+		size_t most = 0;
+
+		for (i = 1; i < w->n; i++)
+			if (w->of[i].n > w->of[most].n)
+				most = i;
+		if (!w->n || !w->of[most].n)
+			break;
+		at += (size_t)snprintf(out + at, FZN_NODE_RECORDS_WHAT_MAX - at, "%s", at ? ", " : "");
+		/* A KEY IS A PEER'S WORD: what a log would show amiss is a dot. */
+		for (k = 0; k < w->of[most].len && k < 24u; k++)
+			out[at++] = w->of[most].key[k] > ' ' && w->of[most].key[k] < 0x7fu ? (char)w->of[most].key[k] : '.';
+		at += (size_t)snprintf(out + at, FZN_NODE_RECORDS_WHAT_MAX - at, " %zu", w->of[most].n);
+		w->of[most].n = 0;
+	}
+	for (i = 0; i < w->n; i++)
+		more += w->of[i].n;
+	if (more)
+		(void)snprintf(out + at, FZN_NODE_RECORDS_WHAT_MAX - at, ", others %zu", more);
+}
+
 fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr, const fzn_retain_rule_t *rules, size_t n,
                                                    uint64_t now_ms, fzn_node_records_trimming_t *t)
 {
@@ -498,7 +558,9 @@ fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr,
 	size_t room = 0, n_buckets = 0, n_all = 0, i, r, cap = 0;
 	int drops;
 	fzn_node_records_err_t err = FZN_NODE_RECORDS_OK;
+	struct whats whats;
 
+	memset(&whats, 0, sizeof(whats));
 	fzn_node_records_trim_free(t);
 	if (!nr || !nr->b || !nr->verify || (n && !rules) || !t)
 		return FZN_NODE_RECORDS_MALFORMED;
@@ -591,7 +653,9 @@ fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr,
 		memcpy(t->rows[t->n].id, all[i].id, FZN_BUCKETS_ID_LEN);
 		t->rows[t->n].len = all[i].len;
 		t->rows[t->n++].by = by ? (size_t)(by - rules) : 0u;
+		whats_add(&whats, &all[i]);
 	}
+	whats_text(&whats, t->what);
 	free(all);
 	for (r = 0; r < n; r++)
 		free(ms[r].m);
