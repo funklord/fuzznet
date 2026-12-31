@@ -35560,14 +35560,14 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\t\tif (strcmp(to, \"off\") == 0 || !(n_at = lan_addresses(to, (uint16_t)pt->port, at))",
 		"\t\tif (strcmp(to, \"off\") == 0)\n\t\t\t(void)snprintf(to, sizeof(to), \"255.255.255.255\");\n\t\tif (!(n_at = lan_addresses(to, (uint16_t)pt->port, at))",
-		"a person who turned the network's looking off is broadcast for all the same: caught by live_root_moved d -- sec 2240",
+		"a person who turned the network's looking off is broadcast for all the same: caught by live_root_moved e -- sec 2240",
 	),
 	(
 		"moved-root-found-and-not-asked",
 		"node/daemon.c",
 		"\t\t\tbase_ways[i].by_last = 0;\n\tway_turned(key);\n",
 		"\t\t\t;\n",
-		"a machine found at its new address is asked at the old one: caught by live_root_moved b -- sec 2240",
+		"a machine found at its new address is asked at the old one: caught by live_root_moved -- sec 2240",
 	),
 	(
 		"lan-probe-needs-a-router",
@@ -35581,7 +35581,7 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\t\t\t\t\t    && mono_ms() - change_missed_ms < pull_every * 1000u) {\n",
 		"\t\t\t\t\t    && 1) {\n",
-		"with the only other host off, a change is asked round for every ten seconds without end, and no timed round comes: caught by live_root_moved e -- sec 2240",
+		"with the only other host off, a change is asked round for every ten seconds without end, and no timed round comes: caught by live_root_moved d -- sec 2240",
 	),
 	(
 		"gui-own-choices-out-of-sight",

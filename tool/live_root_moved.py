@@ -12,16 +12,17 @@ network namespace. Then the NAS's address changes under it, as its router's DHCP
        two rounds, with nobody typing anything. The desk, which nobody can say hello to, looks
        for it on the network
     c  the NAS's `net/address` is the new one at both, and their lists of hosts give it
-    d  `net/discovery` off at the desk, and the NAS moved again: the desk does not look
-    e  what the desk writes with the NAS out of reach is asked round for a minute or so and no
+       and the NAS moved once more is found by the first look
+    d  what the desk writes with the NAS out of reach is asked round for a minute or so and no
        longer: of the rounds after that none is for the change it missed. It was every ten
        seconds for as long as the NAS was off, and no timed round came
+    e  `net/discovery` off at the desk, and the NAS moved again: the desk does not look
 
 In network namespaces of its own, made by an ordinary user (`unshare -Urnm`): nothing of this
 machine's network is touched, and all of it goes with the script. Where that is not to be had
 it says so and passes nothing: exit 0, "skipped".
 
-Every wait ends: 620 s for the whole, less for each. Daemons are ended by the script and die
+Every wait ends: 760 s for the whole, less for each. Daemons are ended by the script and die
 with it.
 """
 
@@ -38,7 +39,7 @@ from live_rejoin import daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 620.0
+live_trim.DEADLINE = time.monotonic() + 760.0
 WHO = ("nas", "desk", "laptop")
 PORT = 39870
 MOVED_S = 150.0
@@ -138,7 +139,7 @@ def main(argv):
 				run.fuzznetd = path
 				started[who] = daemon(run, who, dirs, socks[who], extra=[] if who == "desk" else ["--udp-port=%d" % PORT])
 				until("%s: up" % who, lambda: ask(socks[who], "status").startswith("ok "), 30.0)
-			nas = does("nas", "get identity").split()[1]
+			nas, desk = (does(w, "get identity").split()[1] for w in ("nas", "desk"))
 			does("nas", "set setting host net/address 192.0.2.10 %d" % PORT)
 			for who in WHO[1:]:
 				key = does(who, "get prekey").split()[1]
@@ -162,29 +163,42 @@ def main(argv):
 				until("c: the %s's list of hosts gave it" % who, lambda: "192.0.2.77" in ask(socks[who], "list sibling"), 60.0)
 			print("livecheck: c: both have the NAS's new address, and give it", flush=True)
 
-			does("desk", "set setting host net/discovery off")
-			before = started["desk"].log().count(LOOKED)
-			gone = lambda: started["desk"].log().count(" did not answer; ")
-			silent = gone()
-			moves(77, 78)
-			until("d: the desk's round went unanswered",
-			      lambda: gone() > silent + 1, 200.0)
-			time.sleep(3.0)
-			if started["desk"].log().count(LOOKED) != before:
-				raise failed("d: the desk looked for the NAS with `net/discovery` off")
-			print("livecheck: d: with `net/discovery` off the desk asked nobody but where the NAS was", flush=True)
+			# AND ONCE MORE, from a way that is itself the last heard one: found by the first look, or
+			# what was found was not where it was asked next.
+			moves(77, 79)
+			print("livecheck: c: at a third address, and what is set there reached %s" % reaches("c", "fourth", 110.0), flush=True)
 
+			# A TIMED ROUND FIRST that the NAS answers: a change is asked round for again only where
+			# its host answered lately, and just found it may have missed an ask.
+			whole = lambda: started["desk"].log().count("a round's end")
+			had = whole()
+			until("d: the desk had a timed round with the NAS", lambda: whole() > had, 100.0)
 			sh("ip -n nas link set eth0 down")
 			does("desk", "set setting host app/word third")
+			does("desk", "add object lamp on off")
 			time.sleep(75.0)
 			soon = lambda: started["desk"].log().count("asking again soon")
 			rounds = lambda: started["desk"].log().count("a round with 1 peer(s)")
 			before, had = soon(), rounds()
 			time.sleep(65.0)
 			if soon() != before or rounds() - had > 2:
-				raise failed("e: with the NAS off for over a minute the desk still asked for its change, %d time(s) in 65 s, "
+				raise failed("d: with the NAS off for over a minute the desk still asked for its change, %d time(s) in 65 s, "
 				             "in %d round(s)" % (soon() - before, rounds() - had))
-			print("livecheck: e: with the NAS off the desk's rounds are its timed ones, %d in 65 s" % (rounds() - had))
+			print("livecheck: d: with the NAS off the desk's rounds are its timed ones, %d in 65 s" % (rounds() - had), flush=True)
+			sh("ip -n nas link set eth0 up")
+			until("d: the desk reached the NAS that is back", lambda: "third" in ask(socks["nas"], "get setting host=%s app/word" % desk), 100.0)
+
+			does("desk", "set setting host net/discovery off")
+			before = started["desk"].log().count(LOOKED)
+			gone = lambda: started["desk"].log().count(" did not answer; ")
+			silent = gone()
+			moves(79, 78)
+			until("e: the desk's round went unanswered",
+			      lambda: gone() > silent + 1, 200.0)
+			time.sleep(3.0)
+			if started["desk"].log().count(LOOKED) != before:
+				raise failed("e: the desk looked for the NAS with `net/discovery` off")
+			print("livecheck: e: with `net/discovery` off the desk asked nobody but where the NAS was", flush=True)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who, d in started.items():

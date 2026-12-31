@@ -414,11 +414,16 @@ def main(argv):
 			r2.wait_for(PASS_RE, "R2's contact pass")
 			expect(socks["r2"], "r2", "add message %s out %s revoked" % (keys["s"], LINE_4),
 			       "ok")
-			# AN OFFER NOBODY TOOK: refused or unanswered, none delivered -- not
-			# a restart's settlement offer of a line already held (sec 615).
-			r2.wait_for(re.compile(r"line\(s\) offered to 127\.0\.0\.1: 0 delivered, \d+ "
-			                       r"settled, (?:[1-9]\d* refused|\d+ refused, [1-9]\d* "
-			                       r"unanswered)"), "R2's offer, revoked", within=60.0)
+			# A ROUND BEGUN AND ENDED WITH THE LINE HERE, and it at nobody's: S and S2 answer R2
+			# nothing, so a round that found them silent twice offers it to neither (sec 2235).
+			had = r2.log().count("a round's end")
+			until = time.monotonic() + 160.0
+			while r2.log().count("a round's end") < had + 2 and time.monotonic() < until:
+				time.sleep(0.5)
+			if r2.log().count("a round's end") < had + 2:
+				raise failed("e: R2 had no two rounds with its line%s" % said(r2))
+			if re.search(r"line\(s\) offered to 127\.0\.0\.1: [1-9]\d* delivered", r2.log()):
+				raise failed("e: R2, revoked, delivered a line%s" % said(r2))
 			for who in ("s", "s2"):
 				if LINE_4 in lines(socks[who], who, keys["r"]):
 					raise failed("e: %s filed a line R2 wrote once revoked" % who.upper())

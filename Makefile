@@ -10454,7 +10454,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 170 python3 tool/live_targets_moved.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_home.py $(FUZZNETD)
 	@# THE MACHINE THAT LET ANOTHER IN AT A NEW ADDRESS, sec 2240, found by one that serves no port.
-	@TMPDIR=/dev/shm timeout 650 python3 tool/live_root_moved.py $(BUILD_DIR)/faults/fuzznetd
+	@TMPDIR=/dev/shm timeout 790 python3 tool/live_root_moved.py $(BUILD_DIR)/faults/fuzznetd
 	@# THREE HOSTS THAT MOVE AT ONCE, found again, sec 1914.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_together.py $(FUZZNETD)
 	@# A CONTACT'S HOST HELD AT TWO WAYS, the unused one measured, sec 2146.
