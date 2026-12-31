@@ -1770,9 +1770,10 @@ static int spine_get(const fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_
 	return memcmp(entry, NONE, FZN_RECORD_ID_LEN) != 0;
 }
 
-/* Put `entry` (SPINE_ENTRY bytes) as `key`'s spine entry `seq`. */
+/* Put `n` entries of SPINE_ENTRY bytes, `seq` and on, all of one row of
+ * `key`'s spine. */
 static fzn_node_journal_err_t spine_put(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
-                                        uint64_t seq, const uint8_t entry[SPINE_ENTRY])
+                                        uint64_t seq, const uint8_t *entries, size_t n)
 {
 	uint8_t row[FZN_PUBKEY_LEN], bytes[SPINE_ROW];
 	size_t len = 0;
@@ -1782,7 +1783,7 @@ static fzn_node_journal_err_t spine_put(fzn_node_journal_t *nj, const uint8_t ke
 	if (!nj->keep->load(nj->keep->ctx, FZN_PERSIST_JOURNAL_SPINE, row, bytes, sizeof(bytes), &len)
 	    || len != SPINE_ROW)
 		memset(bytes, 0, sizeof(bytes));
-	memcpy(bytes + ((size_t)((seq - 1u) % SPINE_CHUNK) * SPINE_ENTRY), entry, SPINE_ENTRY);
+	memcpy(bytes + ((size_t)((seq - 1u) % SPINE_CHUNK) * SPINE_ENTRY), entries, n * SPINE_ENTRY);
 	return nj->keep->save(nj->keep->ctx, FZN_PERSIST_JOURNAL_SPINE, row, bytes, sizeof(bytes))
 	               ? FZN_NODE_JOURNAL_OK
 	               : FZN_NODE_JOURNAL_STORE;
@@ -1827,7 +1828,7 @@ fzn_node_journal_err_t fzn_node_journal_spine_keep(fzn_node_journal_t *nj,
 		return FZN_NODE_JOURNAL_MALFORMED;
 	if (!entry_of_record(nj, key, seq, entry))
 		return FZN_NODE_JOURNAL_STORE;
-	return spine_put(nj, key, seq, entry);
+	return spine_put(nj, key, seq, entry, 1u);
 }
 
 int fzn_node_journal_spine_entry(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN],
@@ -1897,7 +1898,7 @@ fzn_node_journal_err_t fzn_node_journal_rebase(fzn_node_journal_t *nj,
 	fzn_journal_entry_t *e;
 	fzn_node_journal_err_t err;
 	uint64_t own_base, held, seq;
-	size_t i;
+	size_t i, n;
 
 	if (!nj || !key || !below || !nj->keep || !nj->keep->load || !nj->keep->save
 	    || !(e = entry_of(nj, key, stream)) || e->forked || base < 2u)
@@ -1930,9 +1931,13 @@ fzn_node_journal_err_t fzn_node_journal_rebase(fzn_node_journal_t *nj,
 		for (seq = own_base; seq <= held; seq++)
 			if ((err = fzn_node_journal_spine_keep(nj, key, seq)) != FZN_NODE_JOURNAL_OK)
 				return err;
-		for (i = 0; i < n_entries; i++)
-			if ((err = spine_put(nj, key, held + 1u + i, entries[i])) != FZN_NODE_JOURNAL_OK)
+		/* A ROW AT A TIME, each written once: a store may sync each write. */
+		for (i = 0; i < n_entries; i += n) {
+			n = SPINE_CHUNK - (size_t)((held + i) % SPINE_CHUNK);
+			n = n < n_entries - i ? n : n_entries - i;
+			if ((err = spine_put(nj, key, held + 1u + i, entries[i], n)) != FZN_NODE_JOURNAL_OK)
 				return err;
+		}
 	}
 	if ((err = base_write(nj, key, stream, base, below)) != FZN_NODE_JOURNAL_OK)
 		return err;

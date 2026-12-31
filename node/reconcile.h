@@ -124,8 +124,10 @@ typedef enum fzn_reconcile_has {
 /* Pushes a receiver holds part of at once, one per sender and item; past
  * it the oldest is let go and resent from its start. */
 #define FZN_RECONCILE_STAGED_MAX 8u
-/* The longest bridge of spine entries a rebase takes. */
-#define FZN_RECONCILE_BRIDGE_MAX 4096u
+/* The longest bridge of spine entries a rebase takes, 25 MB of them, asked for
+ * and held a page at a time: a host that joins needs one for every act cut
+ * since the stream began, which 4096 did not reach (sec 2224). */
+#define FZN_RECONCILE_BRIDGE_MAX 262144u
 
 /* The most ids one OBJECTS_QUERY names. */
 #define FZN_RECONCILE_ASK_MAX 32u

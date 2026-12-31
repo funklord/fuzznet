@@ -113514,3 +113514,14 @@ late: ten minutes into a call, ten minutes of silence from them, with both bars 
 taken for half a second and three come from further back than the buffer reaches, playing starts over from them, and the log
 says so. Frames a way held and let go at once, while the call is heard, begin nothing. **Tests:** `media_test`. Sabotage:
 `jitter-sender-begun-again-late`, `jitter-held-frames-begin-anew`.
+
+**A host that joined an old estate never followed those who had written most in it.** A stream whose older acts were cut is
+followed from a bridge of the ids of them all, from the first a host lacks (sec 552), and a bridge was taken up to 4096
+entries. An estate whose first host has said more than that, a few acts a day over some years, gave a new host its state and
+never its acts as they come: a warning each round, and each round from the start. It holds what comes in room that
+grows, up to 262144 entries, 25 MB, and writes each row of the ids once, where it was written for each of its sixteen.
+**Tests:** `reconcile_test`, five thousand acts. Sabotage: `reconcile-bridge-4096`, `journal-bridge-row-each-entry`.
+
+**Left:** a bridge is begun again from its start where the round ends within it, and its rows are written in one go, some
+hundreds for five thousand acts, the loop waiting for the disk. A bucket is gone through again each six hours where two
+hosts have let different lines go, as sec 1882 decided.

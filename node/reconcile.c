@@ -3522,8 +3522,28 @@ fzn_reconcile_err_t fzn_reconcile_push(const fzn_buckets_t *b, fzn_buckets_kind_
 
 /* ---- a stream behind a peer's base ------------------------------------- */
 
-static uint8_t bridge[FZN_RECONCILE_BRIDGE_MAX][FZN_NODE_JOURNAL_SPINE_ENTRY];
-static uint8_t witnessed[FZN_RECONCILE_BRIDGE_MAX][FZN_NODE_JOURNAL_SPINE_ENTRY];
+/* A BRIDGE AS IT COMES, grown by what a peer sent and not by what it says is
+ * to come: sec 2224. */
+struct bridge {
+	uint8_t (*entries)[FZN_NODE_JOURNAL_SPINE_ENTRY];
+	size_t room;
+};
+
+static int bridge_grown(struct bridge *b, size_t want)
+{
+	size_t room = b->room ? b->room : 256u;
+	void *more;
+
+	if (want <= b->room)
+		return 1;
+	while (room < want)
+		room *= 2u;
+	if (!(more = realloc(b->entries, room * sizeof(*b->entries))))
+		return 0;
+	b->entries = more;
+	b->room = room;
+	return 1;
+}
 
 /* ONE PEER'S BRIDGE for `issuer`'s `stream` from `held` + 1: its base and the
  * id below it into `*base` and `below`, and up to `want` entries -- or, with
@@ -3534,7 +3554,7 @@ static fzn_reconcile_err_t bridge_of(fzn_reconcile_ask_t ask, void *ask_ctx,
                                      uint64_t held, uint64_t want, uint8_t *reply,
                                      size_t reply_cap, uint64_t *base,
                                      uint8_t below[FZN_RECORD_ID_LEN],
-                                     uint8_t (*out)[FZN_NODE_JOURNAL_SPINE_ENTRY], size_t *n)
+                                     struct bridge *out, size_t *n)
 {
 	uint8_t request[FZN_RECONCILE_BASE_QUERY_LEN];
 	size_t have = 0;
@@ -3591,8 +3611,10 @@ static fzn_reconcile_err_t bridge_of(fzn_reconcile_ask_t ask, void *ask_ctx,
 			count = (size_t)(want - have);
 		if (count && fzn_reconcile_wire_fzn_reconcile_base_entries_at(v, 0u, &e) != SITU_OK)
 			return FZN_RECONCILE_ERR_SHAPE;
+		if (!bridge_grown(out, have + count))
+			return FZN_RECONCILE_ERR_STORE;
 		if (count)
-			memcpy(out[have], situ_base(e), count * FZN_NODE_JOURNAL_SPINE_ENTRY);
+			memcpy(out->entries[have], situ_base(e), count * FZN_NODE_JOURNAL_SPINE_ENTRY);
 		have += count;
 		*n = have;
 		if (have >= want || count == 0u)
@@ -3600,11 +3622,11 @@ static fzn_reconcile_err_t bridge_of(fzn_reconcile_ask_t ask, void *ask_ctx,
 	}
 }
 
-fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconcile_ask_t ask,
-                                         void *ask_ctx, const fzn_reconcile_witness_t *witnesses,
-                                         size_t n_witnesses, const uint8_t issuer[FZN_PUBKEY_LEN],
-                                         uint32_t stream, uint8_t *reply, size_t reply_cap,
-                                         uint64_t *base, size_t *confirmed)
+static fzn_reconcile_err_t rebase_by(struct bridge *bridge, struct bridge *witnessed, fzn_node_journal_t *journal,
+                                     fzn_reconcile_ask_t ask, void *ask_ctx,
+                                     const fzn_reconcile_witness_t *witnesses, size_t n_witnesses,
+                                     const uint8_t issuer[FZN_PUBKEY_LEN], uint32_t stream, uint8_t *reply,
+                                     size_t reply_cap, uint64_t *base, size_t *confirmed)
 {
 	uint8_t below[FZN_RECORD_ID_LEN], their_below[FZN_RECORD_ID_LEN];
 	uint64_t held, theirs = 0, other = 0;
@@ -3651,7 +3673,7 @@ fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconc
 		    || got == 0u)
 			continue;
 		for (i = 0; i < got; i++)
-			if (memcmp(witnessed[i], bridge[i], FZN_NODE_JOURNAL_SPINE_ENTRY) != 0)
+			if (memcmp(witnessed->entries[i], bridge->entries[i], FZN_NODE_JOURNAL_SPINE_ENTRY) != 0)
 				return FZN_RECONCILE_ERR_CONFLICT;
 		agreed++;
 		if (confirmed)
@@ -3668,10 +3690,25 @@ fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconc
 	            : n_witnesses && !agreed)
 		return FZN_RECONCILE_ERR_UNSHOWN;
 	if (fzn_node_journal_rebase(journal, issuer, stream, theirs, below,
-	                            (const uint8_t(*)[FZN_NODE_JOURNAL_SPINE_ENTRY])bridge, have)
+	                            (const uint8_t(*)[FZN_NODE_JOURNAL_SPINE_ENTRY])bridge->entries, have)
 	    != FZN_NODE_JOURNAL_OK)
 		return FZN_RECONCILE_ERR_STORE;
 	if (base)
 		*base = theirs;
 	return FZN_RECONCILE_OK;
+}
+
+fzn_reconcile_err_t fzn_reconcile_rebase(fzn_node_journal_t *journal, fzn_reconcile_ask_t ask,
+                                         void *ask_ctx, const fzn_reconcile_witness_t *witnesses,
+                                         size_t n_witnesses, const uint8_t issuer[FZN_PUBKEY_LEN],
+                                         uint32_t stream, uint8_t *reply, size_t reply_cap,
+                                         uint64_t *base, size_t *confirmed)
+{
+	struct bridge bridge = { NULL, 0 }, witnessed = { NULL, 0 };
+	const fzn_reconcile_err_t err = rebase_by(&bridge, &witnessed, journal, ask, ask_ctx, witnesses, n_witnesses,
+	                                          issuer, stream, reply, reply_cap, base, confirmed);
+
+	free(bridge.entries);
+	free(witnessed.entries);
+	return err;
 }

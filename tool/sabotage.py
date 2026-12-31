@@ -6072,6 +6072,22 @@ SABOTAGES = [
 		"frames a way held and let go at once take the call back to them; media_test -- sec 2224",
 	),
 	(
+		"reconcile-bridge-4096",
+		"node/reconcile.h",
+		"#define FZN_RECONCILE_BRIDGE_MAX 262144u\n",
+		"#define FZN_RECONCILE_BRIDGE_MAX 4096u\n",
+		"a host that joins where more than 4096 of a key's acts were cut never follows that key; "
+		"reconcile_test -- sec 2224",
+	),
+	(
+		"journal-bridge-row-each-entry",
+		"node/journal.c",
+		"\t\t\tn = SPINE_CHUNK - (size_t)((held + i) % SPINE_CHUNK);\n",
+		"\t\t\tn = 1u;\n",
+		"a bridge writes each row of the spine sixteen times, each synced, the loop waiting; "
+		"reconcile_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",

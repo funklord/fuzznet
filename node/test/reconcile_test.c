@@ -87,7 +87,7 @@ static void key(uint8_t out[FZN_PUBKEY_LEN], uint8_t seed)
 /* ---- a store per node ---------------------------------------------------- */
 
 /* ROOM FOR A CLASS PAST ITS FIRST BUCKETS, sec 2093: 200 settings and more. */
-#define ROWS 256
+#define ROWS 1024
 
 struct row {
 	int used;
@@ -134,11 +134,14 @@ static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, 
 	return 1;
 }
 
+static unsigned saves; /* how often a store was asked to write */
+
 static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
                     const uint8_t *bytes, size_t len)
 {
 	struct row *r;
 
+	saves++;
 	if (len > sizeof(r->bytes))
 		return 0;
 	r = row_of((struct mem *)ctx, slot, subject, 1);
@@ -640,6 +643,56 @@ static void test_a_stream_behind_a_peers_base(void)
 	      "a notes stream behind A's base did not move up with no bridge");
 }
 
+/* A HOST JOINING AN ESTATE THAT IS YEARS OLD, sec 2224: V has written five thousand acts
+ * and A holds the last few, the rest cut. B, which has none of them, takes a bridge of
+ * all those that went and pulls on from there, the store asked to write each row of the
+ * spine once. */
+static void test_a_long_bridge(void)
+{
+	static node_t a, b;
+	static struct recs ra, rb;
+	static fzn_node_journal_t ja, jb;
+	static const fzn_record_store_ops_t OPS_A = { rec_put, rec_get, &ra, rec_cut };
+	static const fzn_record_store_ops_t OPS_B = { rec_put, rec_get, &rb, rec_cut };
+	struct peer pa = { &a, 32768u, 0, 0 };
+	uint8_t v[FZN_PUBKEY_LEN], e[FZN_NODE_JOURNAL_SPINE_ENTRY], f[FZN_NODE_JOURNAL_SPINE_ENTRY];
+	fzn_exchange_tally_t t;
+	uint64_t base = 0, seq;
+	size_t n = 0, i, same = 0;
+	int ok = 1;
+
+	key(v, 0x5c);
+	CHECK(node_up(&a) && node_up(&b)
+	              && fzn_node_journal_init_store(&ja, &OPS_A, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_init_store(&jb, &OPS_B, &SIGN, &HASH) == FZN_NODE_JOURNAL_OK,
+	      "fixture: two nodes with journals");
+	ja.keep = &a.store;
+	jb.keep = &b.store;
+	a.ap.journal = &ja;
+	b.ap.journal = &jb;
+	for (i = 1; ok && i <= 100u; i++)
+		ok = append_n(&ja, 0x5c, FZN_NODE_JOURNAL_STREAM, 50u)
+		     && fzn_node_journal_cut(&ja, v, FZN_NODE_JOURNAL_STREAM, i * 50u - 2u, &n) == FZN_NODE_JOURNAL_OK;
+	CHECK(ok, "fixture: five thousand of V's acts at A, all but the last few cut");
+	CHECK(fzn_node_journal_follow(&jb, v, NULL) == FZN_NODE_JOURNAL_OK
+	              && fzn_node_journal_pull(&jb, journal_ask, &ja, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && t.missing == 1u,
+	      "fixture: B finds V's stream cut");
+	saves = 0;
+	CHECK(fzn_reconcile_rebase(&jb, ask, &pa, NULL, 0u, v, FZN_NODE_JOURNAL_STREAM, reply, sizeof(reply), &base,
+	                           NULL) == FZN_RECONCILE_OK
+	              && base == 4998u,
+	      "a host joining where five thousand acts were cut did not move up to where they begin");
+	CHECK(saves < 400u, "a bridge's row of the spine was written more than once");
+	for (seq = 1; seq < base; seq++)
+		same += fzn_node_journal_spine_entry(&ja, v, seq, e) && fzn_node_journal_spine_entry(&jb, v, seq, f)
+		        && memcmp(e, f, sizeof(e)) == 0;
+	CHECK(base && same == base - 1u, "the spine B took is not A's, entry for entry");
+	CHECK(fzn_node_journal_pull(&jb, journal_ask, &ja, reply, sizeof(reply), &t) == FZN_EXCHANGE_OK
+	              && t.learned == 3u && t.missing == 0u,
+	      "B did not pull on from where A begins");
+}
+
 /* WHERE A STREAM BEGINS, CLAIMED BY A PEER, sec 2203: A holds five notes of V's and
  * cuts below the fourth, B has the first. A peer that says it begins a thousand on is
  * not believed while another peer is there, asked or not, and B takes V's next all the
@@ -1013,6 +1066,7 @@ int main(void)
 	test_a_dishonest_peer();
 	test_a_vote_reconciled();
 	test_a_stream_behind_a_peers_base();
+	test_a_long_bridge();
 	test_note_claims();
 	test_a_bridge_witnessed();
 	test_a_base_nobody_signed();
