@@ -713,12 +713,30 @@ static void lists_with(fzn_node_records_cache_t *cache)
 	              && replied("ok out"),
 	      "another host's newer removal did not take the member out");
 	/* AND A TIE, ONE MS: the greater host decides, here 0x55's clear over
-	 * 0x44's add of the same moment. */
+	 * 0x44's add of the same moment, neither having read the other's. */
 	signing_as = 0x44;
-	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add listed allow aa-bb") && replied("ok")
+	clock_ms += 1000u;
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add listed allow aa-bb") && replied("ok"),
+	      "a member taken out by another host was not added again");
+	len = a_clear(item, 0x55, clock_ms, "list/allow/aa-bb");
+	signing_as = 0x44;
+	CHECK(fzn_node_records_file(&nr, other, fzn_message_epoch_of(clock_ms), item, len)
+	              == FZN_NODE_APPLY_APPLIED
 	              && said(&nr, FZN_ORIGIN_SAME_USER, "get listed allow aa-bb")
 	              && replied("ok out"),
 	      "of two changes in one ms, the lesser host's won");
+	/* ASKED AFTER READING, sec 2223, it takes: in the same ms, and by a
+	 * clock behind the one that wrote what stands. */
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add listed allow aa-bb") && replied("ok")
+	              && said(&nr, FZN_ORIGIN_SAME_USER, "get listed allow aa-bb")
+	              && replied("ok in"),
+	      "a member added in the ms of another's removal was answered ok and not in");
+	clock_ms -= 900000u;
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "remove listed allow aa-bb") && replied("ok")
+	              && said(&nr, FZN_ORIGIN_SAME_USER, "get listed allow aa-bb")
+	              && replied("ok out"),
+	      "a member removed by a clock set back was answered ok and still in");
+	clock_ms += 900000u;
 	clock_ms += 1000u;
 	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add listed allow aa-bb") && replied("ok")
 	              && said(&nr, FZN_ORIGIN_SAME_USER, "get listed allow aa-bb")
@@ -726,8 +744,8 @@ static void lists_with(fzn_node_records_cache_t *cache)
 	      "a member added again after its removal was not in");
 
 	/* A LIST IS NEVER TRIMMED AWAY: a drop policy takes the superseded
-	 * records and leaves each member's deciding one. aa-bb's four (two
-	 * here, one of 0x55's, one more here) leave one; cc's two leave one. */
+	 * records and leaves each member's deciding one. aa-bb's several (this
+	 * host's and 0x55's) leave one; cc's two leave one. */
 	rules[0] = rule("policy records drop");
 	CHECK(fzn_node_records_trim(&nr, rules, 1, clock_ms, &gone) == FZN_NODE_RECORDS_OK
 	              && held_of(&nr, "list/allow/aa-bb") == 1u && held_of(&nr, "list/allow/cc") == 1u

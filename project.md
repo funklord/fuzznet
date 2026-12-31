@@ -113448,6 +113448,11 @@ another is asked, while there are enough. Where no K agree it is refused, "the d
 own copy is not asked instead. **So a login just changed is refused where it takes every decider**, until the change has
 reached them all, as a login just made already was. With `k=1` nothing differs: that one is trusted alone.
 
-**Tests:** `admin_test`, `auth_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`,
+**Taken off a list by a host whose clock was behind, a station stayed on it, and the answer was `ok`.** `add listed` and
+`remove listed` wrote at the host's clock, and a list goes by the newest record. An object's set, a hold and an alarm
+are written past the newest held (sec 948), and these two were not. They are now; two hosts that have not heard each
+other still go by the later, and in one ms by the greater host.
+
+**Tests:** `admin_test`, `auth_test`, `records_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`,
 `lost-again-line-drawn-anew`, `lost-again-counts-nothing`, `auth-nobody-let-in-by-a-grant`, `auth-k-of-any-answer`,
-`auth-apart-own-copy`.
+`auth-apart-own-copy`, `listed-behind-the-clock`.

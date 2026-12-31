@@ -48866,6 +48866,13 @@ SABOTAGES = [
 		"\tif (0) {\n",
 		"auth_test: deciders that do not agree are read as too few, and this host lets in by its own copy -- sec 2223",
 	),
+	(
+		"listed-behind-the-clock",
+		"node/records.c",
+		"\t\t                        l.found ? l.one.at : 0u);\n",
+		"\t\t                        0u);\n",
+		"records_test: a member taken off a list by a clock set back is answered ok and stays on it -- sec 2223",
+	),
 ]
 
 

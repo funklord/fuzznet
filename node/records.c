@@ -83,18 +83,19 @@ fzn_node_apply_outcome_t fzn_node_records_file(const fzn_node_records_t *nr,
 
 static fzn_node_records_err_t write_record(const fzn_node_records_t *nr, const uint8_t *key,
                                            size_t key_len, int set, const uint8_t *value,
-                                           size_t value_len);
+                                           size_t value_len, uint64_t after);
 
 fzn_node_records_err_t fzn_node_records_write(const fzn_node_records_t *nr, const uint8_t *key,
                                               size_t key_len, const uint8_t *value,
                                               size_t value_len)
 {
-	return write_record(nr, key, key_len, 1, value, value_len);
+	return write_record(nr, key, key_len, 1, value, value_len, 0u);
 }
 
+/* AT THIS HOST'S CLOCK, or just past `after` where that is later. */
 static fzn_node_records_err_t write_record(const fzn_node_records_t *nr, const uint8_t *key,
                                            size_t key_len, int set, const uint8_t *value,
-                                           size_t value_len)
+                                           size_t value_len, uint64_t after)
 {
 	uint8_t bytes[FZN_SETTING_MAX];
 	size_t len = 0;
@@ -102,9 +103,11 @@ static fzn_node_records_err_t write_record(const fzn_node_records_t *nr, const u
 	fzn_buckets_err_t err;
 
 	if (!nr || !nr->b || !nr->id || !nr->id->sign || !nr->now_ms || !key
-	    || !fzn_setting_key_ok(key, key_len))
+	    || !fzn_setting_key_ok(key, key_len) || after == UINT64_MAX)
 		return FZN_NODE_RECORDS_MALFORMED;
 	now = nr->now_ms();
+	if (now <= after)
+		now = after + 1u;
 	/* HOST SCOPE ABOUT ITSELF, at the host's own rank: what a host may
 	 * always say of itself, and all a record ever is. */
 	switch (fzn_setting_issue_ranked(nr->id->pubkey, nr->id->sign, FZN_SCOPE_HOST,
@@ -943,11 +946,9 @@ static size_t list_key(const uint8_t *name, size_t name_len, const uint8_t *memb
 	return n;
 }
 
-fzn_node_records_err_t fzn_node_records_list_change(const fzn_node_records_t *nr,
-                                                    const uint8_t *name, size_t name_len,
-                                                    const uint8_t *member, size_t member_len,
-                                                    int in, const uint8_t *value,
-                                                    size_t value_len)
+static fzn_node_records_err_t list_change_after(const fzn_node_records_t *nr, const uint8_t *name,
+                                                size_t name_len, const uint8_t *member, size_t member_len,
+                                                int in, const uint8_t *value, size_t value_len, uint64_t after)
 {
 	uint8_t key[FZN_SETTING_KEY_MAX];
 	size_t key_len;
@@ -956,7 +957,16 @@ fzn_node_records_err_t fzn_node_records_list_change(const fzn_node_records_t *nr
 	    || (!in && value_len)
 	    || !(key_len = list_key(name, name_len, member, member_len, key)))
 		return FZN_NODE_RECORDS_MALFORMED;
-	return write_record(nr, key, key_len, in ? 1 : 0, value, value_len);
+	return write_record(nr, key, key_len, in ? 1 : 0, value, value_len, after);
+}
+
+fzn_node_records_err_t fzn_node_records_list_change(const fzn_node_records_t *nr,
+                                                    const uint8_t *name, size_t name_len,
+                                                    const uint8_t *member, size_t member_len,
+                                                    int in, const uint8_t *value,
+                                                    size_t value_len)
+{
+	return list_change_after(nr, name, name_len, member, member_len, in, value, value_len, 0u);
 }
 
 /* ONE ROW A MEMBER, the newest of every host's, ties by the greater host:
@@ -1274,8 +1284,15 @@ static size_t listed(const fzn_node_records_t *nr, fzn_verb_t verb, const uint8_
 
 		if (!nr->id)
 			return say(reply, cap, FZN_REPLY_UNSUPPORTED, "this node writes no records");
-		err = fzn_node_records_list_change(nr, name, name_len, member, member_len,
-		                                   verb == FZN_VERB_ADD, value, value_len);
+		/* PAST THE NEWEST RECORD OF THE MEMBER, sec 2223, as an object's set is
+		 * (sec 948): by a clock behind the one that wrote it, or in the same ms,
+		 * a station taken off a list was answered ok and stayed on it. */
+		l.member = member;
+		l.member_len = member_len;
+		if (!fzn_node_records_list_each(nr, name, name_len, list_one, &l))
+			return say(reply, cap, FZN_REPLY_ERROR, "the list could not be read");
+		err = list_change_after(nr, name, name_len, member, member_len, verb == FZN_VERB_ADD, value, value_len,
+		                        l.found ? l.one.at : 0u);
 		if (err == FZN_NODE_RECORDS_MALFORMED)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "a list's name and member are one "
 			                                            "key together, at most 64 bytes");
