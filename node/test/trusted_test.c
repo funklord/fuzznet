@@ -831,6 +831,37 @@ static void test_fallback(void)
 	done(h, 2u);
 }
 
+/* A MACHINE THAT TOOK OVER FROM A LOST PHONE, sec 2220. A is the only phone, D the machine as a
+ * fallback. The phone is lost, D lets E in, and it stands a week and then a month. A year on
+ * somebody finds the phone, which heard none of it, and makes a change of their own: an answer
+ * to D's, and all that followed D's fell with it, for the finder's. */
+static void test_a_fallbacks_word_settled(void)
+{
+	struct host *h[2];
+	size_t mark;
+
+	estate(h, 2u);
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && changes(h[0], A, 1, C) == FZN_NODE_ROOTS_OK
+	              && fzn_node_roots_fallback(&h[0]->roots, &h[0]->store.ops, who[D].pub, who[A].pub, &who[A].sign) == FZN_NODE_ROOTS_OK,
+	      "fixture: A alone, and D for when it is gone");
+	hears(h[1]);
+	CHECK(changes(h[1], D, 0, E) == FZN_NODE_ROOTS_OK, "fixture: D lets E in");
+	now_us += FZN_NODE_TRUSTED_FALLBACK_US + 2000000u;
+	(void)tends(h[1], D);
+	CHECK(changes(h[1], E, 1, A) == FZN_NODE_ROOTS_OK && standing(h[1]) == (ONE(D) | ONE(E)), "fixture: E takes the lost phone out: %x",
+	      standing(h[1]));
+	now_us += FZN_NODE_TRUSTED_SETTLES_US + 1000000u;
+	(void)tends(h[1], E);
+	(void)tends(h[1], E);
+	CHECK(h[1]->roots.trusted.now->settled, "fixture: what has stood a month is not settled");
+	mark = n_acts;
+	CHECK(changes(h[0], A, 0, T) == FZN_NODE_ROOTS_OK, "fixture: whoever found the phone lets T in");
+	h[1]->heard = mark;
+	hears(h[1]);
+	CHECK(standing(h[1]) == (ONE(D) | ONE(E)), "a phone lost a year ago took the estate back: %x in charge", standing(h[1]));
+	done(h, 2u);
+}
+
 /* A HOST LET IN BY A SECOND DEVICE IN CHARGE, before the set reaches it (sec 1937): its sponsor
  * counts in charge on its own word, and nobody else; once the set is here, the set decides. */
 static void test_sponsor_pinned(void)
@@ -1703,6 +1734,7 @@ int main(void)
 	test_k_raised();
 	test_sponsor_pinned();
 	test_fallback();
+	test_a_fallbacks_word_settled();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

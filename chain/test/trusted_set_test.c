@@ -114,7 +114,7 @@ static int judged(const made_t *m, size_t n, int *doubt)
 static size_t against_the_model(void)
 {
 	static made_t m[RECORDS];
-	unsigned members, k, after, after_k, signers, round, halt, fb, after_fb, aged;
+	unsigned members, k, after, after_k, signers, round, halt, fb, after_fb, aged, settled;
 	int parent, want, want_doubt, doubt, got;
 	size_t n, cases = 0, apart = 0;
 	char sep[2];
@@ -122,9 +122,12 @@ static size_t against_the_model(void)
 	while (scanf("%u %u %u |", &members, &k, &fb) == 3) {
 		make_as(&m[0], NULL, members, k, members, 0, 0, fb, 1);
 		for (n = 1; n < RECORDS
-		            && scanf("%d %u %u %u %u %u %u %u", &parent, &after, &after_k, &signers, &round, &halt, &after_fb, &aged) == 8;
-		     n++)
+		            && scanf("%d %u %u %u %u %u %u %u %u", &parent, &after, &after_k, &signers, &round, &halt, &after_fb, &aged,
+		                     &settled) == 9;
+		     n++) {
 			make_as(&m[n], &m[parent + 1], after, after_k, signers, round, halt != 0u, after_fb, aged != 0u);
+			m[n].r.settled = settled != 0u;
+		}
 		if (scanf(" %1[>] %d %d", sep, &want, &want_doubt) != 3)
 			break;
 		got = judged(m, n, &doubt) - 1;

@@ -38,6 +38,9 @@ SLOW: it goes only once it has stood a week where it is judged (`aged`), and nev
 somebody else in the set has answered it -- any change following the same record with a
 signature of one who is no fallback. A halt by fallbacks alone is no halt.
 
+SETTLED (sec 1868) is a record that has stood where it is judged for long enough: it is what
+follows, whatever comes later, and the answer to a fallback is one of those things (sec 2220).
+
 BOUNDED: every loop is over the subsets of at most five keys; no files, no processes.
 """
 
@@ -57,11 +60,13 @@ def subsets(keys, least=1):
 class Change:
 	"""`parent`: an index into the records, -1 the founding. `order` stands for the id."""
 
-	def __init__(self, parent, members, k, signers, round_=0, order=0, halt=False, fallback=(), aged=True):
+	def __init__(self, parent, members, k, signers, round_=0, order=0, halt=False, fallback=(), aged=True, settled=False):
 		self.parent, self.members, self.k = parent, frozenset(members), k
 		self.signers, self.round, self.order, self.halt = frozenset(signers), round_, order, halt
 		# THE FALLBACKS OF THE SET AFTER IT, and whether it has stood a week where judged.
 		self.fallback, self.aged = frozenset(fallback) & self.members, aged
+		# WHETHER IT HAS STOOD where judged for good: one at the most of those that follow another.
+		self.settled = settled
 
 
 def leaves_out(a, b):
@@ -103,6 +108,10 @@ def judge(members, k, changes, fallback=()):
 	while True:
 		able = [(i, c, len(c.signers & now)) for i, c in enumerate(changes)
 		        if c.parent == at and c.members and 1 <= c.k <= len(c.members) and len(c.signers & now) >= need]
+		stood = [(i, c) for i, c, _ in able if c.settled and not c.halt]
+		if stood:
+			at, now, need, fb = stood[0][0], stood[0][1].members, stood[0][1].k, stood[0][1].fallback
+			continue
 		# SLOW, what fallbacks alone sign: a week, and nobody else answering it.
 		answered = any(c.parent == at and (c.signers & now) - fb for c in changes)
 		able = [x for x in able if not (x[1].signers & now) <= fb
@@ -285,6 +294,11 @@ def fallbacks():
 	# P ITSELF, and M halting alone.
 	at, _ = judge(members, 1, [Change(-1, (0, 1, 4), 1, (0,), 0, 1, False, fb, False)], fb)
 	out[("P lets a device in", False, False)] = "at once" if at == 0 else "not"
+	# THE PERSON'S LOST DEVICE FOUND BY SOMEBODY, a year after M let a new one in.
+	for settled in (False, True):
+		at, _ = judge(members, 1, [Change(-1, (1, 2), 1, (1,), 0, 1, False, fb, True, settled),
+		                           Change(-1, (0, 3), 1, (0,), 0, 2)], fb)
+		out[("P lost and found, M's change " + ("settled" if settled else "a week old"), True, True)] = "M's" if at == 0 else "P's answer"
 	_, doubt = judge(members, 1, [Change(-1, members, 1, (1,), 0, 1, True, fb, True)], fb)
 	out[("M halts alone", True, False)] = "silent" if doubt else "not heard"
 	return out
@@ -293,9 +307,9 @@ def fallbacks():
 # ---- cases for the C ---------------------------------------------------------------------
 
 def cases(count=3000, seed=1863):
-	"""MEMBERS K FALLBACKS | PARENT MEMBERS K SIGNERS ROUND HALT FALLBACKS AGED ... > AT DOUBT, sets
+	"""MEMBERS K FALLBACKS | PARENT MEMBERS K SIGNERS ROUND HALT FALLBACKS AGED SETTLED ... > AT DOUBT, sets
 	as bit masks. Where two go by their id alone the C's ids are hashes, so such a case is left
-	out. One record in five is a halt, of the set it follows as that set is. One case in three has
+	out. One in four that could have stood for good has (sec 2220). One record in five is a halt, of the set it follows as that set is. One case in three has
 	fallbacks (sec 1939), and then a record is a week old or not by the toss of a coin."""
 	rng = random.Random(seed)
 	mask = lambda s: sum(1 << x for x in s)
@@ -319,7 +333,10 @@ def cases(count=3000, seed=1863):
 				continue
 			after = tuple(x for x in range(KEYS) if rng.random() < (0.8 if x in base else 0.3)) or (0,)
 			changes.append(Change(parent, after, rng.choice((1, len(after) // 2 + 1)), signers, rng.randint(0, 1), i, False,
-			                      pick_fb(after), aged))
+			                      pick_fb(after), aged,
+			                      # WITH ALL BEFORE IT, and one alone of those that follow the same.
+			                      (parent < 0 or changes[parent].settled) and rng.random() < 0.25
+			                      and not any(c.parent == parent and c.settled for c in changes)))
 		one = judge(members, k, changes, founded_fb)
 		for c in changes:
 			c.order = -c.order
@@ -330,8 +347,8 @@ def cases(count=3000, seed=1863):
 			continue
 		made += 1
 		yield "%d %d %d | %s > %d %d" % (mask(members), k, mask(founded_fb),
-		                                 " ".join("%d %d %d %d %d %d %d %d" % (c.parent, mask(c.members), c.k, mask(c.signers), c.round,
-		                                                                       int(c.halt), mask(c.fallback), int(c.aged))
+		                                 " ".join("%d %d %d %d %d %d %d %d %d" % (c.parent, mask(c.members), c.k, mask(c.signers), c.round,
+		                                                                       int(c.halt), mask(c.fallback), int(c.aged), int(c.settled))
 		                                          for c in changes), one[0], one[1])
 
 
@@ -353,7 +370,7 @@ def show(t):
 		print("pressed by %-5s %-30s %s" % (who, name, r))
 	print("set: a person's device P and the machine's own key M as a fallback, at k 1:")
 	for (name, aged, answered), r in t["fallback"].items():
-		print("%-34s %-14s %-14s %s" % (name, "a week on" if aged else "at once", "P answered" if answered else "", r))
+		print("%-46s %-14s %-14s %s" % (name, "a week on" if aged else "at once", "P answered" if answered else "", r))
 	print("set: the keys of devices long gone, signing another history:")
 	for (old, kept), r in t["long after"].items():
 		print("%d of 3 old keys, the first change %-24s %s" % (old, "let stand for good" if kept else "open for ever", r))
@@ -392,6 +409,8 @@ def moved(t):
 		out.append("set: a fallback alone changes the set before its week: %r" % f)
 	if f[("P lets a device in", False, False)] != "at once" or f[("M halts alone", True, False)] != "not heard":
 		out.append("set: a person waits beside a fallback, or a fallback alone halts: %r" % f)
+	if f[("P lost and found, M's change settled", True, True)] != "M's":
+		out.append("set: a lost device undoes what a fallback changed and has stood for good: %r" % f)
 	if [p for p, r in t["honest"].items() if r == "a fight"] != [("takes out the other", "takes out the other")]:
 		out.append("set: an ordinary day is a fight: %r" % t["honest"])
 	return out

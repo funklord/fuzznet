@@ -535,8 +535,10 @@ static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *r
 	size_t i, least = now->k, toward = 0;
 	int odds, halted, any = 0;
 
+	/* WHAT HAS STOOD HERE FOR GOOD GOES, whatever came later -- an answer to what a fallback
+	 * alone signed too, sec 2220: that had its week, and its month after. */
 	for (i = 0; i < count; i++)
-		if (records[i].settled && !records[i].halt && follows(records, count, &records[i], now, least))
+		if (records[i].settled && !records[i].halt && follows_by_id(&records[i], now) && signed_by(&records[i], now) >= least)
 			return &records[i];
 	/* HALTED, and nothing lifts it: silence. A HALT FURTHER ON freezes the line to it: off it
 	 * only what a lift wants goes, and two lines each to a halt are silence. */

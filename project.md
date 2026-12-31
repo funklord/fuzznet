@@ -113083,7 +113083,16 @@ hand stays out until it has another key.
 *Rejected:* one place more for the record before: a thief signs three and it is gone. Refusing the record of a root
 already taken out: at most hosts it comes before the root is out.
 
+**A phone found a year later took the estate back.** The only phone is lost, the machine's own key lets a new one in as
+the fallback it is (sec 1939), and that stands its week, and then the month after which it is settled (sec 1868): not gone
+back on. Whoever finds the old phone has it make a change; it follows the same record, and is thereby an answer to what the
+machine signed, for which the machine's word had to give way -- a year on too, with everything built on it. **What is
+settled goes, whatever comes later**, an answer included; the week and the month are the time to answer in. The model
+(`tool/auth_set.py`) did not know of settling, which is why no case had this: one record in four of those that could have
+stood for good has now, and the C judges all 3000 as the model does.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
 `an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
 from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
-`the-vote-in-force-is-not-put-in-its-row`, `the-last-thing-kept-is-an-undo`.
+`the-vote-in-force-is-not-put-in-its-row`, `the-last-thing-kept-is-an-undo`. `test_a_fallbacks_word_settled`,
+`trusted_set_test` with the model's cases, `make model`: `a-late-answer-undoes-what-is-settled`.
