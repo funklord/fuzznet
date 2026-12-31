@@ -113358,3 +113358,29 @@ of clock on a busy machine, in which the host answered nobody. Now it is 10 ms, 
 
 *Rejected:* beginning a series' walk near the clock rather than at its start: a rule's COUNT, and which weeks an interval
 takes, are counted from the first. So a long series still costs its 16 ms when it is itself written, once.
+
+**A catalog begun again at its source was never pulled again, and each pull said that all was well.** The puller asked for the
+newest version and, holding one of that number, called it held already. Where the source's store had been lost, or its disk
+changed, its scans count from 1 again; so a backup of forty versions pulled nothing for forty nights, and then began to put
+the new catalog's versions among the old one's. Shown with three: versions 1 to 3 "held here already", 0 bytes pulled, and
+the file made since in no backup.
+
+- **A version is known by when it was made**, which its head says, and which is the same whether it came whole or as a delta.
+  The source's head is fetched before the version here is called the same: 68 KB of a version file of 2.9 MB. Where what was
+  pulled before is that file, it is here already and nothing is asked.
+- **Another catalog's fails the pull**, in words that say so and what to do: this store keeps what it has, and another directory
+  takes the new catalog. So does a newest version older than the one here, which would have stood under it, unseen, with every
+  restore taking the old. `fuzznet catalog-pull` ends with 1 and those words, and the host logs a warning, as for any pull that
+  fails; it no longer adds there that asking again goes on from it, which is said only where something came.
+- **The source too went by the number**: a host that ran on over the loss of its store named the version it had had ready, and a
+  part cut out of the old catalog was sent as the new one's. Both are held to when the version was made.
+
+**Nothing that travels has changed**, nor anything stored: a puller of this build learns it of any source, and an older one
+goes on as it did, with either.
+
+Left: a source begun again whose newest is past the version held here is pulled as the next version of the old. What is
+pulled is right, and so is every restore of it; only the history has a seam in it that nothing names.
+
+*Rejected:* the source refusing a puller whose version it did not make: it knows its own by marks that a store copied or
+restored may lack, and would refuse a good one. A field for the catalog's own id: an old source sends none, and that is the
+one there is to be told apart.

@@ -1069,8 +1069,12 @@ static int pull_wait(fzn_rpc_t *node, const opts_t *o)
 			return 1;
 		}
 		if (p.stage == FZN_RPC_CATALOG_FAILED) {
-			say(tr("the pull of %s stopped: %s; what came is kept, and asking again goes on from it\n"), o->root,
-			    p.why);
+			/* NOTHING CAME where no piece was named: asked again it ends the same way. */
+			if (p.pieces)
+				say(tr("the pull of %s stopped: %s; what came is kept, and asking again goes on from it\n"), o->root,
+				    p.why);
+			else
+				say(tr("the pull of %s stopped: %s\n"), o->root, p.why);
 			return 1;
 		}
 		if (p.stage != said.stage || p.fetched != said.fetched

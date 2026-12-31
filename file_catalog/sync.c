@@ -659,6 +659,24 @@ static void mark_sent(fzn_file_catalog_serve_t *s)
 	         (unsigned long long)s->number, s->root, (unsigned)depth);
 }
 
+/* A PART OR A DELTA MADE BEFORE, at `s->path`, is of the version in hand: one of a catalog the store
+ * kept before it was begun again (sec 2222) is let go, to be made anew. */
+static int made_before(fzn_file_catalog_serve_t *s)
+{
+	struct stat st;
+	uint64_t made = 0;
+
+	if (stat(s->path, &st) != 0)
+		return 0;
+	if (fzn_file_catalog_version_made(&s->part, s->number, &made) == FZN_FILE_CATALOG_OK && made == s->made_us)
+		return 1;
+	SYNC_LOG(s->log, "file_catalog/serve", FLOG_NOTE,
+	         "what was made of version %llu of %s before is of another catalog, or does not read: made anew",
+	         (unsigned long long)s->number, s->root);
+	(void)unlink(s->path);
+	return 0;
+}
+
 /* THE VERSION'S FILE BEGUN BEING MADE READY AS A DELTA on the one the
  * asker holds (sec 2104), `s->reader` open on the version asked: 1, or 0
  * where it is sent whole -- the asker's version is not one this store sent
@@ -669,7 +687,6 @@ static int delta_begin(fzn_file_catalog_serve_t *s, const char *root)
 	const size_t outer = strlen(s->reader.root);
 	const char *rel = strcmp(s->reader.root, root) == 0 ? "" : root + (outer == 1u ? 1u : outer + 1u);
 	size_t key_len;
-	struct stat st;
 
 	if (!s->have || s->have >= s->number || s->have_depth + 1u > FZN_FILE_CATALOG_DELTAS_LIMIT)
 		return 0;
@@ -690,7 +707,7 @@ static int delta_begin(fzn_file_catalog_serve_t *s, const char *root)
 	s->part.delta_share = UINT32_MAX;
 	s->delta = 1;
 	/* MADE BEFORE for this asker's version: a version never changes. */
-	if (stat(s->path, &st) == 0) {
+	if (made_before(s)) {
 		fzn_file_catalog_reader_close(&s->reader);
 		s->reading = 0;
 		s->stage = 2;
@@ -731,7 +748,6 @@ static int delta_begin(fzn_file_catalog_serve_t *s, const char *root)
 static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t number, uint64_t have,
                        const uint8_t have_digest[32], uint32_t have_depth, int as_delta, const char **why)
 {
-	struct stat st;
 	fzn_file_catalog_err_t err;
 
 	serve_reset(s);
@@ -747,6 +763,7 @@ static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t n
 		return 0;
 	}
 	s->reading = 1;
+	s->made_us = s->reader.made_us;
 	if (!fzn_file_catalog_sync_within(s->reader.root, root)) {
 		*why = "that path is not in the catalog the grant names";
 		serve_reset(s);
@@ -783,7 +800,7 @@ static int serve_begin(fzn_file_catalog_serve_t *s, const char *root, uint64_t n
 		}
 		/* MADE BEFORE, for this part and number: a version is never changed,
 		 * so neither is a part cut out of one. */
-		if (stat(s->path, &st) == 0) {
+		if (made_before(s)) {
 			fzn_file_catalog_reader_close(&s->reader);
 			s->reading = 0;
 		} else {
@@ -948,7 +965,7 @@ size_t fzn_file_catalog_serve_version_from(fzn_file_catalog_serve_t *s, const fz
 {
 	const char *why = NULL;
 	fzn_file_catalog_err_t err;
-	uint64_t number;
+	uint64_t number, made = 0;
 	int idle;
 
 	if (!s || !grant || !root || !reply)
@@ -969,6 +986,15 @@ size_t fzn_file_catalog_serve_version_from(fzn_file_catalog_serve_t *s, const fz
 		                                                            : "the catalog's store here would not open");
 	}
 	number = at ? at : s->store.latest;
+	/* WHAT IS READY IS OF ANOTHER CATALOG, sec 2222, where the store was begun again since, and this
+	 * host has run on: its reference was named as the new version's. */
+	if (s->stage == 4 && number == s->number
+	    && (fzn_file_catalog_version_made(&s->store, number, &made) != FZN_FILE_CATALOG_OK || made != s->made_us)) {
+		SYNC_LOG(s->log, "file_catalog/serve", FLOG_NOTE,
+		         "version %llu of %s made ready here is not the store's any more: its catalog was begun again",
+		         (unsigned long long)number, s->root);
+		serve_reset(s);
+	}
 	if (!number)
 		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "that catalog has no version here yet");
 	if (!digest)
@@ -1084,6 +1110,14 @@ size_t fzn_file_catalog_serve_answer(fzn_file_catalog_serve_t *s, const fzn_file
 }
 
 /* ----------------------------------------------------------------- pulling */
+
+/* THE HEAD OF A VERSION'S FILE, to be compared: its root's path is at most FZN_FILE_CATALOG_SYNC_ROOT_MAX. */
+#define HEAD_COMPARED ((uint64_t)FZN_FILE_CATALOG_SYNC_ROOT_MAX + 4096u)
+
+/* WHAT A PERSON IS TO DO of a source whose catalog is another than the one pulled before. */
+#define BEGUN_AGAIN(what)                                                                                        \
+	what ": its catalog was begun again there. This store keeps what it has; pull into another directory "    \
+	     "to have the source's from now on"
 
 /* A FETCH OF THE PULL'S ENDED: its pace's share given back, what it placed
  * in `*placed`, node/files' word on whether its blob is whole. */
@@ -1326,6 +1360,62 @@ static void version_arrived(fzn_file_catalog_pull_t *p)
 	p->stage = FZN_FILE_CATALOG_PULL_LISTING;
 }
 
+/* WHETHER THE VERSION HELD UNDER THE SOURCE'S NUMBER IS THE SOURCE'S, sec 2222, off the head of its
+ * file, which is here before the rest: made at the same instant, it is. A number alone says it of a
+ * catalog that was begun again there -- its store lost, or the directory's -- and whose first
+ * versions were then called held here, with nothing pulled, for as many scans as there had been.
+ * 1 once the pull is over with it, 0 while the head is not here. */
+static int compared(fzn_file_catalog_pull_t *p)
+{
+	const uint64_t n = p->version_ref.length < HEAD_COMPARED ? p->version_ref.length : HEAD_COMPARED;
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	uint64_t here = 0, there = 0, length = 0;
+	fzn_file_catalog_err_t err;
+	fzn_node_files_err_t ferr;
+	int whole = 0;
+
+	if (!incoming(p, &p->incoming) || !fzn_file_catalog_version_path(&p->incoming, path, sizeof(path), p->number)) {
+		pull_fail(p, "the store's incoming directory could not be made");
+		return 1;
+	}
+	(void)unlink(path);
+	ferr = fzn_node_files_read_range(&p->into.files, &p->version_ref, 0, n, path, &whole);
+	if (ferr == FZN_NODE_FILES_ERR_ABSENT)
+		return 0;
+	if (ferr != FZN_NODE_FILES_OK) {
+		pull_fail(p, "the head of the source's version would not open here: %s", fzn_node_files_err_str(ferr));
+		return 1;
+	}
+	err = fzn_file_catalog_version_made(&p->incoming, p->number, &there);
+	(void)unlink(path);
+	if (err != FZN_FILE_CATALOG_OK) {
+		pull_fail(p, "the version pulled does not read: %s", fzn_file_catalog_err_str(err));
+		return 1;
+	}
+	if ((err = fzn_file_catalog_version_made(&p->into, p->number, &here)) != FZN_FILE_CATALOG_OK) {
+		pull_fail(p, "version %llu held here does not read: %s", (unsigned long long)p->number,
+		          fzn_file_catalog_err_str(err));
+		return 1;
+	}
+	if (here != there) {
+		pull_fail(p, BEGUN_AGAIN("the source's version %llu is not the version %llu held here"),
+		          (unsigned long long)p->number, (unsigned long long)p->number);
+	} else {
+		pull_halt(p);
+		(void)snprintf(p->why, sizeof(p->why), "version %llu was held here already", (unsigned long long)p->number);
+		p->stage = FZN_FILE_CATALOG_PULL_DONE;
+		SYNC_LOG(p->log, "file_catalog/pull", FLOG_INFO, "version %llu of %s is held here already; nothing pulled",
+		         (unsigned long long)p->number, p->root);
+	}
+	/* THE HEAD ALONE WAS WANTED: what came of the rest is let go. */
+	if (fzn_node_files_held(&p->into.files, p->version_ref.root, &length) != FZN_NODE_FILES_OK
+	    && (ferr = fzn_node_files_remove(&p->into.files, p->version_ref.root)) != FZN_NODE_FILES_OK)
+		SYNC_LOG(p->log, "file_catalog/pull", FLOG_NOTE,
+		         "what came of the source's version %llu of %s, only its head being wanted, would not go: %s",
+		         (unsigned long long)p->number, p->root, fzn_node_files_err_str(ferr));
+	return 1;
+}
+
 /* A STEP OF THE VERSION'S FILE, LAY_STEP of it, opened out of its blob, sec 2135: of a million
  * paths the whole took three seconds, and the node's loop stood for them. Its
  * bytes are sent on to the disk as they come, so that the flush before the
@@ -1534,7 +1624,10 @@ static void fetch_over(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t 
 		s->failures = 0;
 		if (s->piece == FZN_FILE_CATALOG_PULL_OWN) {
 			s->piece = FZN_FILE_CATALOG_PULL_FREE;
-			version_arrived(p);
+			if (!p->comparing)
+				version_arrived(p);
+			else if (!compared(p))
+				pull_fail(p, "the source's version %llu came, and its head is not here", (unsigned long long)p->number);
 			return;
 		}
 		if (s->piece < p->n_pieces) {
@@ -1706,6 +1799,11 @@ int fzn_file_catalog_pull_next(fzn_file_catalog_pull_t *p, uint64_t now_ms, int 
 			}
 		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
 			continue;
+		if (p->comparing && p->places[0].on && p->places[0].fetching.placed != p->compared_at) {
+			p->compared_at = p->places[0].fetching.placed;
+			if (compared(p))
+				return 0;
+		}
 		if (may_fetch)
 			fill(p);
 		if (p->stage != FZN_FILE_CATALOG_PULL_VERSION && p->stage != FZN_FILE_CATALOG_PULL_PIECES)
@@ -1848,11 +1946,14 @@ static void version_taken(fzn_file_catalog_pull_t *p, const uint8_t *reply, size
 		char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
 		struct stat st;
 
-		if (fzn_file_catalog_version_path(&p->into, path, sizeof(path), p->number) && stat(path, &st) == 0) {
-			(void)snprintf(p->why, sizeof(p->why), "version %llu was held here already", (unsigned long long)p->number);
-			p->stage = FZN_FILE_CATALOG_PULL_DONE;
-			SYNC_LOG(p->log, "file_catalog/pull", FLOG_INFO, "version %llu of %s is held here already; nothing pulled",
-			         (unsigned long long)p->number, p->root);
+		p->comparing = fzn_file_catalog_version_path(&p->into, path, sizeof(path), p->number) && stat(path, &st) == 0;
+		p->compared_at = 0;
+		/* ITS NEWEST, OLDER THAN THE ONE HERE, and not here: put in, it would
+		 * stand under a newer one of another catalog, which every list and
+		 * restore goes on taking. One asked for by its number is taken. */
+		if (!p->comparing && !p->at && p->number < p->into.latest) {
+			pull_fail(p, BEGUN_AGAIN("the source's newest version is %llu, and here is %llu"),
+			          (unsigned long long)p->number, (unsigned long long)p->into.latest);
 			return;
 		}
 	}

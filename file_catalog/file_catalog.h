@@ -268,6 +268,11 @@ int fzn_file_catalog_reader_next(fzn_file_catalog_reader_t *r, fzn_file_catalog_
 int fzn_file_catalog_reader_at(fzn_file_catalog_reader_t *r, uint64_t offset, fzn_file_catalog_entry_t **e);
 void fzn_file_catalog_reader_close(fzn_file_catalog_reader_t *r);
 
+/* WHEN VERSION `number` WAS MADE, off its head alone: two of one number made at another time are of
+ * two catalogs, sec 2222; one made whole or as a delta is the same. OK, or as reader_open answers. */
+fzn_file_catalog_err_t fzn_file_catalog_version_made(const fzn_file_catalog_store_t *store, uint64_t number,
+                                                     uint64_t *made_us);
+
 /* WHAT VERSION `number` COSTS ON DISK: its own file's bytes, and those of
  * every version under it a reading of it opens; how many deltas stand on
  * its whole version (0 where it is one). OK, or as reader_open answers. */

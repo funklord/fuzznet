@@ -32,6 +32,8 @@ tree (`fuzznet catalog-scan`, sec 2049) -- every kind of path, and bulk files be
        the store; asked again it goes on from what came
     k  S adds NAMES empty files and scans again; P, quiet, pulls that directory: its list is read
        a step a pass of the loop with no wait between, not one a second
+    l  S's store is lost and its catalog begun again at version 1 (sec 2222): P's pull fails in
+       words that say so and what to do, its store as it was, and into another directory it pulls
     g  S takes the grant back, and P's next ask is refused at once
 
 At master it fails at once: `fuzznet: no command catalog-grant`.
@@ -44,6 +46,7 @@ memory, as `make livecheck` runs it. Exit 0 on a pass, 1 on a failure.
 import glob
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -517,6 +520,30 @@ def main(argv):
 			      lambda: glob.glob(os.path.join(p_names, "versions", "*4")), float(NAMES_WITHIN), 0.1)
 			took = time.monotonic() - began
 			print("livecheck: k: %d names with no bytes pulled in %.1f s" % (NAMES, took), flush=True)
+
+			# l  S's STORE LOST, sec 2222, and its catalog begun again at 1: P holds
+			# another version 1, and in the part's store only a newer one.
+			shutil.rmtree(s_store)
+			scan = cli("s", "catalog-scan", "--store", s_store, src)
+			if scan.returncode or "version 1 of" not in scan.stdout:
+				raise failed("l: S's scan into a new store did not make version 1: %r %r"
+				             % (scan.stdout[-300:], scan.stderr[-300:]))
+			kept = sorted(os.listdir(os.path.join(p_store, "versions")))
+			for root, into, words in ((src, p_store, "version 1 is not the version 1 held here"),
+			                          (sub_root, two_b, "newest version is 1, and here is 3")):
+				gone = pull("p", root, into)
+				if gone.returncode != 1 or words not in gone.stderr or "pull into another directory" not in gone.stderr \
+				   or "goes on from it" in gone.stderr:
+					raise failed("l: a catalog begun again was not told from the one held in %s: %r %r"
+					             % (into, gone.stdout[-300:], gone.stderr[-600:]))
+			if sorted(os.listdir(os.path.join(p_store, "versions"))) != kept:
+				raise failed("l: the store pulled into before lost or gained a version")
+			anew = pull("p", sub_root, os.path.join(scratch, "p-anew"))
+			if anew.returncode or ("version 1 of %s pulled" % sub_root) not in anew.stdout:
+				raise failed("l: the new catalog did not pull into another directory: %r %r"
+				             % (anew.stdout[-300:], anew.stderr[-300:]))
+			print("livecheck: l: S's catalog begun again, said so to P by its version's head and by its number; "
+			      "pulled anew into another directory", flush=True)
 
 			# g  TAKEN BACK, at once.
 			rv = cli("s", "catalog-grant", "--to", key["p"], "--root", src, "--store", s_store, "--revoke")

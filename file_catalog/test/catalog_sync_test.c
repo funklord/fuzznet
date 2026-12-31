@@ -1100,6 +1100,180 @@ static void test_delta_pull(void)
 	fzn_file_catalog_pull_end(&p);
 }
 
+/* A SOURCE WHOSE CATALOG IS BEGUN AGAIN, sec 2222: its store lost, and its next scans numbered from 1.
+ * Its versions 1 to 3 were called held already by a store that has others of those numbers, so what
+ * was pulled each night stood still while the pulls said all was well. */
+static void test_a_catalog_begun_again(void)
+{
+	static fzn_file_catalog_pull_t p;
+	static fzn_file_catalog_serve_t s;
+	fzn_file_catalog_grants_t g;
+	fzn_file_catalog_grant_t one;
+	char root[512], name[64];
+	uint8_t blob[32];
+	uint64_t length = 0;
+	run_t r;
+
+	(void)snprintf(root, sizeof(root), "%s", at("src"));
+	memset(&one, 0, sizeof(one));
+	memcpy(one.host, STRANGER, 32u);
+	(void)snprintf(one.root, sizeof(one.root), "%s", at("src"));
+	(void)snprintf(one.store, sizeof(one.store), "%s", at("born"));
+	CHECK(fzn_file_catalog_grants_load(&g, at("grants-born"), LOG_OF) == FZN_FILE_CATALOG_OK
+	              && fzn_file_catalog_grants_put(&g, &one, 1) == FZN_FILE_CATALOG_OK,
+	      "fixture: a grant of the store");
+	fzn_file_catalog_serve_init(&s, &hash, &aead, &rng, LOG_OF);
+	for (unsigned v = 1; v <= 3u; v++) {
+		(void)snprintf(name, sizeof(name), "src/born%u", v);
+		put(name, 5000u, 90u + v);
+		CHECK(scan_into("born") == v, "fixture: a version of the first catalog");
+		memset(&r, 0, sizeof(r));
+		r.sender = STRANGER;
+		CHECK(pull_of(&p, "kept", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull of it");
+		drive(&p, &s, &g, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == v && p.delta == (v > 1u),
+		      p.why[0] ? p.why : "fixture: a version pulled");
+		fzn_file_catalog_pull_end(&p);
+	}
+	/* HELD AS A DELTA, and the source's whole: the same version for all that, by its head. */
+	for (int old = 0; old < 2; old++) {
+		memset(&r, 0, sizeof(r));
+		r.sender = STRANGER;
+		r.old_source = old;
+		CHECK(pull_of(&p, "kept", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull with nothing new");
+		drive(&p, &s, &g, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && strstr(p.why, "held here already"),
+		      p.why[0] ? p.why : "a version held as a delta was not known for the source's");
+		fzn_file_catalog_pull_end(&p);
+	}
+	memset(&r, 0, sizeof(r));
+	r.sender = STRANGER;
+	CHECK(pull_of(&p, "late", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a store of the third alone");
+	drive(&p, &s, &g, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE, "fixture: the third alone");
+	fzn_file_catalog_pull_end(&p);
+
+	/* ITS STORE LOST, its third version ready to be pulled and its host running on. What it had cut
+	 * out of the first catalog's versions is kept beside, and put back for the last pull. */
+	CHECK(rename(at("born/parts"), at("born-parts")) == 0, "fixture: the parts made of the first catalog");
+	(void)nftw(at("born"), open_up, 32, FTW_PHYS);
+	(void)nftw(at("born"), rm_one, 32, FTW_PHYS | FTW_DEPTH);
+	for (unsigned v = 1; v <= 3u; v++) {
+		(void)snprintf(name, sizeof(name), "src/reborn%u", v);
+		put(name, 5000u, 100u + v);
+		CHECK(scan_into("born") == v, "fixture: a version of the catalog begun again");
+	}
+	for (unsigned i = 0; i < 5u; i++) {
+		static const uint64_t ats[] = { 3, 0, 2, 1, 0 };
+
+		if (i == 4u) {
+			fzn_file_catalog_serve_close(&s);
+			fzn_file_catalog_serve_init(&s, &hash, &aead, &rng, LOG_OF);
+			(void)nftw(at("born/parts"), open_up, 32, FTW_PHYS);
+			(void)nftw(at("born/parts"), rm_one, 32, FTW_PHYS | FTW_DEPTH);
+			CHECK(rename(at("born-parts"), at("born/parts")) == 0, "fixture: the first catalog's parts back");
+		}
+		memset(&r, 0, sizeof(r));
+		r.sender = STRANGER;
+		r.old_source = i == 3u;
+		CHECK(pull_of(&p, "kept", root, ats[i]) == FZN_FILE_CATALOG_OK, "fixture: a pull of the new one");
+		drive(&p, &s, &g, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_FAILED && strstr(p.why, "begun again")
+		              && strstr(p.why, "pull into another directory"),
+		      i == 0u   ? "what was ready of the catalog before was named as the new one's version"
+		      : i == 4u ? "a part cut out of the catalog before was sent as the new one's"
+		                : "another catalog's version was called held already, or put beside those kept");
+		memcpy(blob, p.version_ref.root, sizeof(blob));
+		CHECK(fzn_node_files_held(&p.into.files, blob, &length) == FZN_NODE_FILES_OK
+		              || fzn_node_files_status(&p.into.files, blob, &(fzn_node_file_status_t){ 0 })
+		                         == FZN_NODE_FILES_ERR_ABSENT,
+		      "what came of a version not taken stayed half here");
+		fzn_file_catalog_pull_end(&p);
+	}
+	CHECK(restore_from("kept", 3, "restored-kept") && exists("restored-kept/born3") && !exists("restored-kept/reborn1"),
+	      "the store no longer has what it had");
+	/* ITS NEWEST OLDER than the one here, and none of that number here. */
+	CHECK(rename(at("born/versions/000000000003"), at("born-third")) == 0, "fixture: the third not made yet");
+	fzn_file_catalog_serve_close(&s);
+	fzn_file_catalog_serve_init(&s, &hash, &aead, &rng, LOG_OF);
+	memset(&r, 0, sizeof(r));
+	r.sender = STRANGER;
+	CHECK(pull_of(&p, "late", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull into the store of the third alone");
+	drive(&p, &s, &g, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_FAILED && strstr(p.why, "newest version is 2") && strstr(p.why, "begun again"),
+	      "another catalog's version was put under a newer one, which every restore goes on taking");
+	fzn_file_catalog_pull_end(&p);
+	/* INTO ANOTHER DIRECTORY, as it says. */
+	memset(&r, 0, sizeof(r));
+	r.sender = STRANGER;
+	CHECK(pull_of(&p, "anew", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull into another directory");
+	drive(&p, &s, &g, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == 2u, "the new catalog could not be pulled anew");
+	fzn_file_catalog_pull_end(&p);
+	fzn_file_catalog_serve_close(&s);
+	fzn_file_catalog_grants_free(&g);
+}
+
+/* A VERSION HELD AS A DELTA IS KNOWN BY THE HEAD OF THE SOURCE'S WHOLE ONE, sec 2222, and not by all of
+ * it; and what came of the rest is let go. */
+static void test_held_by_its_head(void)
+{
+	static fzn_file_catalog_pull_t p;
+	fzn_file_catalog_grants_t one;
+	fzn_file_catalog_grant_t g;
+	fzn_file_catalog_store_t st;
+	fzn_file_catalog_scan_result_t res;
+	fzn_node_file_status_t status;
+	run_t r;
+	char root[512], name[160], filler[91];
+
+	memset(filler, 'x', sizeof(filler) - 1u);
+	filler[sizeof(filler) - 1u] = '\0';
+	(void)mkdir(at("long"), 0755);
+	for (unsigned i = 0; i < 12000u; i++) {
+		(void)snprintf(name, sizeof(name), "long/%05u%s", i, filler);
+		put(name, 0u, 0u);
+	}
+	(void)snprintf(root, sizeof(root), "%s", at("long"));
+	memset(&g, 0, sizeof(g));
+	memcpy(g.host, PULLER, 32u);
+	(void)snprintf(g.root, sizeof(g.root), "%s", root);
+	(void)snprintf(g.store, sizeof(g.store), "%s", at("source-long"));
+	memset(&one, 0, sizeof(one));
+	one.list = &g;
+	one.n = one.cap = 1u;
+	for (unsigned v = 1; v <= 3u; v++) {
+		(void)snprintf(name, sizeof(name), "long/new%u", v);
+		if (v < 3u)
+			put(name, 100u, v);
+		memset(&st, 0, sizeof(st));
+		memset(&res, 0, sizeof(res));
+		if (v < 3u)
+			CHECK(fzn_file_catalog_store_open(&st, at("source-long"), 1, &hash, &aead, &rng) == FZN_FILE_CATALOG_OK
+			              && fzn_file_catalog_scan(&st, root, 0, NULL, NULL, &res) == FZN_FILE_CATALOG_OK
+			              && res.number == v,
+			      "fixture: a source of long names");
+		fzn_file_catalog_store_close(&st);
+		memset(&r, 0, sizeof(r));
+		CHECK(pull_of(&p, "long-into", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull of long names");
+		drive(&p, &serve, &one, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == (v < 3u ? v : 2u),
+		      p.why[0] ? p.why : "fixture: long names pulled");
+		if (v == 2u)
+			CHECK(p.delta, "fixture: the second held as a delta");
+		if (v == 3u) {
+			CHECK(strstr(p.why, "held here already") && p.version_ref.length > 2000000u
+			              && r.blob_bytes * 2u < p.version_ref.length,
+			      "a version held was fetched again to learn that it is");
+			CHECK(fzn_node_files_status(&p.into.files, p.version_ref.root, &status) == FZN_NODE_FILES_ERR_ABSENT,
+			      "what came beside the head stayed, half here and wanted");
+			printf("  a version held as a delta known by %llu bytes of its %llu\n", (unsigned long long)r.blob_bytes,
+			       (unsigned long long)p.version_ref.length);
+		}
+		fzn_file_catalog_pull_end(&p);
+	}
+}
+
 static void test_list_steps(void)
 {
 	static fzn_file_catalog_pull_t p;
@@ -1179,6 +1353,8 @@ int main(void)
 	test_small_pieces();
 	test_list_steps();
 	test_delta_pull();
+	test_a_catalog_begun_again();
+	test_held_by_its_head();
 	fzn_file_catalog_serve_close(&serve);
 	fzn_file_catalog_grants_free(&grants);
 #ifdef FZN_FLOG_ON

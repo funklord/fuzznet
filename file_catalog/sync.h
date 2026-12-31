@@ -131,6 +131,9 @@ typedef struct fzn_file_catalog_serve {
 	 * out, 2 digesting, 3 sealing, 4 ready. */
 	int stage;
 	uint64_t number;
+	/* WHEN IT WAS MADE, sec 2222: what is ready stands while the store's
+	 * version of its number is that one. */
+	uint64_t made_us;
 	char root[FZN_FILE_CATALOG_SYNC_ROOT_MAX + 1u];
 	char path[FZN_FILE_CATALOG_DIR_MAX + 128u];
 	fzn_file_catalog_store_t part;
@@ -257,6 +260,11 @@ typedef struct fzn_file_catalog_pull {
 	uint8_t have_digest[32];
 	uint32_t have_depth;
 	int whole_only, based, delta;
+	/* THE VERSION NAMED IS HELD BY ITS NUMBER, sec 2222: the head of the
+	 * source's is fetched, and `compared` with the one here, tried at each
+	 * of `compared_at` leaves placed, before it is called the same. */
+	int comparing;
+	uint64_t compared_at;
 	/* THE VERSION ASK: out, and when to ask again; how many in a row went
 	 * unanswered, FZN_FILE_CATALOG_SYNC_UNANSWERED ending the pull. */
 	int asking;

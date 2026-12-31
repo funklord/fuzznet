@@ -1224,6 +1224,22 @@ fzn_file_catalog_err_t fzn_file_catalog_reader_open(const fzn_file_catalog_store
 	return open_whole(store, path, number, r, 0u);
 }
 
+fzn_file_catalog_err_t fzn_file_catalog_version_made(const fzn_file_catalog_store_t *store, uint64_t number,
+                                                     uint64_t *made_us)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+	fzn_file_catalog_reader_t r;
+	fzn_file_catalog_err_t err;
+
+	if (!store || !number || !made_us || !fzn_file_catalog_version_path(store, path, sizeof(path), number))
+		return FZN_FILE_CATALOG_ERR_MALFORMED;
+	if ((err = open_file(store, path, number, &r, HEAD_AHEAD)) != FZN_FILE_CATALOG_OK)
+		return err;
+	*made_us = r.made_us;
+	fzn_file_catalog_reader_close(&r);
+	return FZN_FILE_CATALOG_OK;
+}
+
 fzn_file_catalog_err_t fzn_file_catalog_version_size(const fzn_file_catalog_store_t *store, uint64_t number,
                                                      uint64_t *own, uint64_t *read, uint32_t *depth)
 {
