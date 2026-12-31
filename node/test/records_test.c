@@ -602,6 +602,72 @@ static void test_the_trim(void)
 	}
 }
 
+static int some_more(void *ctx)
+{
+	size_t *const left = ctx;
+
+	return (*left)-- > 0u;
+}
+
+static size_t list_rows_loaded;
+
+static int row_load_counted(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t cap, size_t *len)
+{
+	list_rows_loaded += slot == FZN_PERSIST_BUCKET_ITEM;
+	return mem_load(ctx, slot, subject, out, cap, len);
+}
+
+/* A PART AT A TIME, sec 2258: weighed once, as many let go of as there is time for and the rest
+ * later, what was written meanwhile left; and a list resolved before is still held after. */
+static void test_the_trim_in_parts(void)
+{
+	static const fzn_persist_ops_t counted = { row_load_counted, mem_save, mem_list, mem_remove, &node, NULL, NULL };
+	static const fzn_buckets_t b = { &counted, &HASH };
+	static fzn_node_records_cache_t cache;
+	fzn_node_records_t nr = { &b, &SIGN, &me, now_ms, NULL, NULL, &cache, NULL, NULL, NULL, NULL };
+	fzn_node_records_trimming_t t = { 0 };
+	fzn_retain_rule_t rules[1];
+	size_t gone = 0, i, some;
+
+	memset(&node, 0, sizeof(node));
+	memset(me.pubkey, 0x44, sizeof(me.pubkey));
+	me.sign = &SIGN;
+	signing_as = 0x44;
+	clock_ms = 1793500000000ull;
+	for (i = 0; i < 6u; i++, clock_ms += 1000u)
+		(void)said(&nr, FZN_ORIGIN_SAME_USER, "add listed held pump on");
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "get listed held pump") && replied("ok"), "fixture: the list");
+	rules[0] = rule("prune records text=list/ count 1");
+	CHECK(fzn_node_records_trim_weigh(&nr, rules, 1u, clock_ms, &t) == FZN_NODE_RECORDS_OK && t.n == 5u && t.at == 0u,
+	      "five of six were not marked to go");
+	memset(&rules[0], 0, sizeof(rules[0]));
+	nr.on_gone = note_gone;
+	gone_told = 0;
+	some = 2u;
+	CHECK(fzn_node_records_trim_on(&nr, &t, some_more, &some, &gone) == FZN_NODE_RECORDS_OK && gone == 2u && t.n == 5u && t.at == 2u,
+	      "two of five did not go, and the rest wait");
+	(void)said(&nr, FZN_ORIGIN_SAME_USER, "add listed held pump off");
+	CHECK(fzn_node_records_trim_on(&nr, &t, NULL, NULL, &gone) == FZN_NODE_RECORDS_OK && gone == 3u && !t.n && !t.rows && !t.rules
+	              && gone_told == 5u && gone_by.limit == FZN_RETAIN_COUNT,
+	      "the rest did not go, each told with its rule");
+	list_rows_loaded = 0;
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "get listed held pump") && replied("ok in off") && list_rows_loaded == 0u,
+	      "a list was read again for a trim that changes none, or is wrong after");
+	/* AND ONE THAT FAILS PART WAY leaves nothing thought known. */
+	CHECK(fzn_node_records_trim_weigh(&nr, (rules[0] = rule("prune records text=list/ count 1"), rules), 1u, clock_ms, &t) == FZN_NODE_RECORDS_OK
+	              && t.n == 1u,
+	      "the one written meanwhile is not weighed the next time");
+	node.saves = 0;
+	node.fail_at = 1;
+	CHECK(fzn_node_records_trim_on(&nr, &t, NULL, NULL, &gone) == FZN_NODE_RECORDS_BACKEND && !gone && !t.n,
+	      "a store that would not write was not said");
+	node.fail_at = 0;
+	list_rows_loaded = 0;
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "get listed held pump") && replied("ok in off") && list_rows_loaded > 0u,
+	      "after a failed write a list resolved before was believed");
+	fzn_node_records_cache_free(&cache);
+}
+
 /* UNDER A KEY'S PREFIX, sec 861: one interface's stations, not every
  * record held; FROM counts what the prefix selects. */
 static void test_a_listing_under_a_prefix(void)
@@ -2133,6 +2199,7 @@ int main(void)
 	test_named_objects_in_binary();
 	test_a_record_held_to_its_window();
 	test_the_trim();
+	test_the_trim_in_parts();
 	test_the_rules();
 	test_the_lists();
 	test_a_keep_by_list();

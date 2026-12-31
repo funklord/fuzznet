@@ -1843,6 +1843,72 @@ static void test_an_item_let_go(void)
 }
 
 
+/* WHAT IS LET GO IS READ ONCE, sec 2258: a walk gives what is held, in the order of its places,
+ * from any of them, and what it has met let go it does not read again -- until one comes back. */
+static size_t item_loads;
+
+static int load_counted(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t cap, size_t *len)
+{
+	item_loads += slot == FZN_PERSIST_BUCKET_ITEM;
+	return mem_load(ctx, slot, subject, out, cap, len);
+}
+
+/* How many items a walk from place `from` of the bucket gives; `*sum` the ids it gave. */
+static size_t walked(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, const uint8_t *s, uint64_t from, uint64_t *last)
+{
+	fzn_buckets_walk_t w;
+	uint8_t id[FZN_BUCKETS_ID_LEN], out[FZN_BUCKETS_ITEM_MAX], is[FZN_BUCKETS_ID_LEN];
+	size_t len = 0, n = 0;
+	int got;
+
+	*last = 0;
+	item_loads = 0;
+	fzn_buckets_walk_begin(&w, FZN_BUCKETS_MESSAGES, s, 800u, from);
+	while ((got = fzn_buckets_walk_next(b, memo, &w, id, out, sizeof(out), &len)) > 0) {
+		if (!fzn_buckets_id(&HASH, out, len, is) || memcmp(is, id, sizeof(id)) != 0 || w.at <= *last)
+			return (size_t)-1;
+		*last = w.at;
+		n++;
+	}
+	return got < 0 ? (size_t)-1 : n;
+}
+
+static void test_a_walk_over_what_is_let_go(void)
+{
+	static const fzn_persist_ops_t counted = { load_counted, mem_save, mem_list, mem_remove, &mem_a, NULL, NULL };
+	static const fzn_buckets_t b = { &counted, &HASH };
+	fzn_buckets_let_go_memo_t memo = { 0 };
+	uint8_t s1[FZN_PUBKEY_LEN], item[64], id[FZN_BUCKETS_ID_LEN];
+	uint64_t last = 0;
+	size_t i, len, first, again;
+
+	fresh();
+	subject_of(s1, 41);
+	for (i = 0; i < 150u; i++)
+		CHECK(add_n(&A, s1, 800u, (uint8_t)i, 30u), "fixture: item");
+	for (i = 0; i < 150u; i++) {
+		len = item_of(item, (uint8_t)i, 30u);
+		if (i % 50u != 7u)
+			CHECK(fzn_buckets_id(&HASH, item, len, id) && fzn_buckets_let_go(&A, FZN_BUCKETS_MESSAGES, id) == FZN_BUCKETS_OK,
+			      "fixture: item");
+	}
+	first = walked(&b, &memo, s1, 0u, &last);
+	CHECK(first == 3u && last == 108u && item_loads == 150u, "a walk did not give the 3 held, the last at 108, for 150 read");
+	again = walked(&b, &memo, s1, 0u, &last);
+	/* THE 3 HELD, and the 22 of a chunk still being filled. */
+	CHECK(again == 3u && last == 108u && item_loads == 3u + 22u, "what is let go was read again");
+	CHECK(walked(&b, NULL, s1, 0u, &last) == 3u && item_loads == 150u, "with no memo a walk does not read each");
+	CHECK(walked(&b, &memo, s1, 8u, &last) == 2u && last == 108u && walked(&b, &memo, s1, 58u, &last) == 1u
+	              && walked(&b, &memo, s1, 108u, &last) == 0u && walked(&b, &memo, s1, 900u, &last) == 0u,
+	      "a walk begun part way does not go on from there");
+	len = item_of(item, 20u, 30u);
+	CHECK(fzn_buckets_add(&A, FZN_BUCKETS_MESSAGES, s1, 800u, item, len, NULL) == FZN_BUCKETS_OK
+	              && walked(&b, &memo, s1, 0u, &last) == 4u && walked(&b, &memo, s1, 0u, &last) == 4u && item_loads == 4u + 22u,
+	      "an item let go and taken again is not walked");
+	fzn_buckets_let_go_free(&memo);
+	CHECK(memo.rows == NULL && memo.n == 0u, "what a memo held is not let go of");
+}
+
 /* ---- items taken out, sec 2158 ------------------------------------------------ */
 
 /* Stays but for the items of an odd number: `item_of` writes it first. */
@@ -3113,6 +3179,7 @@ int main(void)
 	test_an_unreadable_item_keeps_nothing_back();
 	test_what_is_settled_ends_when_the_clock_goes_back();
 	test_an_item_let_go();
+	test_a_walk_over_what_is_let_go();
 	test_items_are_swept_out();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();

@@ -158,6 +158,23 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
                                              const struct fzn_retain_rule *rules, size_t n,
                                              uint64_t now_ms, size_t *gone);
 
+/* THE SAME A PART AT A TIME, sec 2258: weighed once, then let go of while `on` says to go on,
+ * asked before each, NULL for all of it. Each is a row written, and a host that had 1300 to
+ * let go answered nobody for two seconds. What is written meanwhile is weighed the next
+ * time; what stood second to another when weighed still does. Zeroed to begin with, and
+ * empty again once all of it went or `fzn_node_records_trim_free` is called: `n` says. */
+typedef struct fzn_node_records_trimming {
+	struct fzn_node_records_going *rows;
+	size_t n, at;
+	struct fzn_retain_rule *rules; /* as weighed by, for `on_gone` */
+} fzn_node_records_trimming_t;
+
+fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr, const struct fzn_retain_rule *rules, size_t n,
+                                                   uint64_t now_ms, fzn_node_records_trimming_t *t);
+fzn_node_records_err_t fzn_node_records_trim_on(const fzn_node_records_t *nr, fzn_node_records_trimming_t *t,
+                                                int (*on)(void *ctx), void *ctx, size_t *gone);
+void fzn_node_records_trim_free(fzn_node_records_trimming_t *t);
+
 /* EVERY RECORD HELD, TOLD, sec 2138, for a rule's weighing: `id` its host and
  * `name` its key, a host's key's together and newest first. 1, or 0 where the
  * store would not read. */
@@ -252,6 +269,8 @@ typedef struct fzn_node_records_cache {
 	size_t next;      /* the one a list not held takes */
 	uint64_t written; /* records written, filed or let go through it */
 	fzn_node_records_page_t page;
+	/* WHICH ARE LET GO, sec 2258, so that they are not read again. */
+	fzn_buckets_let_go_memo_t let_go;
 } fzn_node_records_cache_t;
 
 /* What the cache holds let go. It may be used again after. */

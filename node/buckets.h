@@ -109,6 +109,48 @@ int fzn_buckets_digest_of(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const
 int fzn_buckets_id(const fzn_hash_ops_t *hash, const uint8_t *item, size_t len,
                    uint8_t id[FZN_BUCKETS_ID_LEN]);
 
+/* THE ITEMS A BUCKET HOLDS, one after another, sec 2258. An item let go leaves its id for good
+ * (sec 572), and a walk that asked of each had 65 rows to read for every 64 ever let go: a
+ * host whose records are renewed each minute read all it had ever written at every trim. So
+ * `let_go`, the caller's, remembers of each full chunk of ids which are let go, by what the
+ * chunk is, so a chunk written anew is another. Zeroed to begin with; one store's alone; what
+ * it holds is let go of with `fzn_buckets_let_go_free`. */
+#define FZN_BUCKETS_CHUNK_NAME 16u
+typedef struct fzn_buckets_spent {
+	uint8_t chunk[FZN_BUCKETS_CHUNK_NAME]; /* of the hash of its ids */
+	uint64_t items;                        /* a bit each, 0 an empty place */
+} fzn_buckets_spent_t;
+
+typedef struct fzn_buckets_let_go_memo {
+	fzn_buckets_spent_t *rows;
+	size_t n, cap;    /* a power of two, or 0 */
+	uint64_t revived; /* the count of items that came back when it was filled */
+} fzn_buckets_let_go_memo_t;
+
+typedef struct fzn_buckets_walk {
+	fzn_buckets_kind_t kind;
+	uint8_t subject[FZN_PUBKEY_LEN];
+	uint32_t month;
+	uint64_t at; /* the place after the item last given */
+	/* THE CHUNK READ, and where the next is in it. */
+	uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	size_t n, k;
+	uint8_t chunk[FZN_BUCKETS_CHUNK_NAME];
+	int named;
+	uint64_t items;
+} fzn_buckets_walk_t;
+
+/* FROM PLACE `from` of a bucket. */
+void fzn_buckets_walk_begin(fzn_buckets_walk_t *w, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                            uint32_t month, uint64_t from);
+
+/* THE NEXT ITEM HELD AS BYTES, into `out`, its id into `id`: 1, 0 at the end, -1 where the store
+ * would not read. One that is large, or does not read, is passed. `memo` may be NULL. */
+int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
+                          uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len);
+
+void fzn_buckets_let_go_free(fzn_buckets_let_go_memo_t *memo);
+
 /* TAKE AN ITEM into (kind, subject, month). `*added` (may be NULL) is 1
  * when it was not held, 0 when it was. GONE for a bucket let go, nothing
  * kept. The caller has judged the item: this keeps bytes. */

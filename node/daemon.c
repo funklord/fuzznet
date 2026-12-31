@@ -12115,6 +12115,38 @@ static void streams_trim(uint64_t now);
 
 static void weigh_walk_tick(void);
 
+#define FZND_TRIM_SLICE_MS 100u /* let go of between two answers, at most */
+
+static fzn_node_records_trimming_t records_going;
+static size_t records_went;
+
+static int trim_slice_on(void *ctx)
+{
+	return mono_ms() - *(const uint64_t *)ctx < FZN_TUNE("TRIM_SLICE_MS", FZND_TRIM_SLICE_MS, 60000u);
+}
+
+/* WHAT WAS WEIGHED LET GO, a slice in each pass of the loop, sec 2258. */
+static void records_trim_tick(void)
+{
+	const uint64_t began = mono_ms();
+	fzn_node_records_err_t err;
+	size_t gone = 0;
+
+	if (!records_going.n)
+		return;
+	err = fzn_node_records_trim_on(&node_records, &records_going, trim_slice_on, (void *)(uintptr_t)&began, &gone);
+	records_went += gone;
+	if (records_went && !records_going.n)
+		fzn_node_decisions_forget();
+	if (err != FZN_NODE_RECORDS_OK)
+		say(FZN_ENTRY_WARNING, "records", "trimming by the rules failed (%d) after %zu record(s)", (int)err, records_went);
+	else if (records_going.n)
+		return;
+	else
+		say(FZN_ENTRY_INFO, "records", "%zu record(s) trimmed by the rules", records_went);
+	records_went = 0;
+}
+
 static void records_trim(uint64_t now)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
@@ -12123,7 +12155,8 @@ static void records_trim(uint64_t now)
 	size_t gathered;
 
 	weigh_walk_tick();
-	if (!node_records.b || (now < next_trim && next_trim <= now + every))
+	/* THE LAST ONE UNDER WAY goes on in the ticks. */
+	if (!node_records.b || records_going.n || (now < next_trim && next_trim <= now + every))
 		return;
 	next_trim = now + every;
 	gathered = gather_rules(rules);
@@ -12131,20 +12164,16 @@ static void records_trim(uint64_t now)
 		static fzn_retain_rule_t mine[FZN_RETAIN_RULES_MAX];
 		size_t n_mine = fzn_retain_select_records(rules, gathered,
 		                                          dlog.has_host ? dlog.host : NULL,
-		                                          here_machine(), mine),
-		       gone = 0;
+		                                          here_machine(), mine);
 		fzn_node_records_err_t rerr;
 
 		/* AND THE DEFAULTS, sec 963: an object's older values. */
 		n_mine += fzn_node_records_defaults(mine + n_mine, FZN_RETAIN_RULES_MAX - n_mine);
-		rerr = fzn_node_records_trim(&node_records, mine, n_mine, wall_ms(), &gone);
+		rerr = fzn_node_records_trim_weigh(&node_records, mine, n_mine, wall_ms(), &records_going);
 
-		if (gone)
-			fzn_node_decisions_forget();
 		if (rerr != FZN_NODE_RECORDS_OK)
-			say(FZN_ENTRY_WARNING, "records", "trimming by the rules failed (%d)", (int)rerr);
-		else if (gone)
-			say(FZN_ENTRY_INFO, "records", "%zu record(s) trimmed by the rules", gone);
+			say(FZN_ENTRY_WARNING, "records", "weighing the records by the rules failed (%d)", (int)rerr);
+		records_trim_tick();
 		say(FZN_ENTRY_DEBUG, "records", "trim pass: %zu of %zu rule(s) over records", n_mine,
 		    gathered);
 	}
@@ -79904,6 +79933,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			if (state.reassembly)
 				(void)fzn_reasm_expire(state.reassembly, wall_clock());
 			LOOP_TIMED("pressure_tick", pressure_tick());
+			LOOP_TIMED("records_trim_tick", records_trim_tick());
 			/* gpsd's newest fix, when sampling is on, sec 678. */
 			LOOP_TIMED("location_tick", location_tick());
 			LOOP_TIMED("stages_tick", stages_tick());

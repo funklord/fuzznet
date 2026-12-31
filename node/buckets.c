@@ -330,6 +330,10 @@ static int item_save(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 	       && b->store->save(b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row, bytes, len);
 }
 
+/* ITEMS LET GO AND TAKEN AGAIN in this process, whichever store: a memo of what is let go that
+ * was filled before is worth nothing after. */
+static uint64_t items_revived;
+
 /* Chunk `c` of a bucket's ids, into `out` (CHUNK_BYTES): its length in
  * bytes, or -1. */
 static long chunk_load(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
@@ -409,6 +413,7 @@ static fzn_buckets_err_t take(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 		set_indexed(row_bytes, row_len, 1u);
 		if (!item_save(b, kind, id, row_bytes, row_len))
 			return FZN_BUCKETS_BACKEND;
+		items_revived++;
 		if (added)
 			*added = 1;
 		return FZN_BUCKETS_OK;
@@ -850,6 +855,124 @@ fzn_buckets_err_t fzn_buckets_ids(const fzn_buckets_t *b, fzn_buckets_kind_t kin
 	}
 	*count = got;
 	return FZN_BUCKETS_OK;
+}
+
+/* ---- the items held, sec 2258 ---------------------------------------------- */
+
+void fzn_buckets_let_go_free(fzn_buckets_let_go_memo_t *memo)
+{
+	if (!memo)
+		return;
+	free(memo->rows);
+	memset(memo, 0, sizeof(*memo));
+}
+
+/* THE PLACE OF `chunk` among `rows`: its own, or the empty one it would have. The name is a
+ * hash's bytes, so any of them spread it. */
+static fzn_buckets_spent_t *spent_at(fzn_buckets_spent_t *rows, size_t cap, const uint8_t chunk[FZN_BUCKETS_CHUNK_NAME])
+{
+	size_t at = (size_t)fzn_get_be32(chunk) & (cap - 1u);
+
+	while (rows[at].items && memcmp(rows[at].chunk, chunk, FZN_BUCKETS_CHUNK_NAME) != 0)
+		at = (at + 1u) & (cap - 1u);
+	return &rows[at];
+}
+
+static uint64_t spent_of(fzn_buckets_let_go_memo_t *memo, const uint8_t chunk[FZN_BUCKETS_CHUNK_NAME])
+{
+	if (memo->revived != items_revived)
+		fzn_buckets_let_go_free(memo);
+	memo->revived = items_revived;
+	return memo->cap ? spent_at(memo->rows, memo->cap, chunk)->items : 0u;
+}
+
+/* With no room it is not remembered, and is read again. */
+static void spent_set(fzn_buckets_let_go_memo_t *memo, const uint8_t chunk[FZN_BUCKETS_CHUNK_NAME], uint64_t items)
+{
+	fzn_buckets_spent_t *row;
+
+	if (memo->n * 2u >= memo->cap) {
+		const size_t want = memo->cap ? memo->cap * 2u : 64u;
+		fzn_buckets_spent_t *grown = want <= SIZE_MAX / 2u / sizeof(*grown) ? calloc(want, sizeof(*grown)) : NULL;
+		size_t i;
+
+		if (!grown)
+			return;
+		for (i = 0; i < memo->cap; i++)
+			if (memo->rows[i].items)
+				*spent_at(grown, want, memo->rows[i].chunk) = memo->rows[i];
+		free(memo->rows);
+		memo->rows = grown;
+		memo->cap = want;
+	}
+	row = spent_at(memo->rows, memo->cap, chunk);
+	if (!row->items) {
+		memcpy(row->chunk, chunk, FZN_BUCKETS_CHUNK_NAME);
+		memo->n++;
+	}
+	row->items = items;
+}
+
+void fzn_buckets_walk_begin(fzn_buckets_walk_t *w, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
+                            uint32_t month, uint64_t from)
+{
+	memset(w, 0, sizeof(*w));
+	w->kind = kind;
+	memcpy(w->subject, subject, FZN_PUBKEY_LEN);
+	w->month = month;
+	w->at = from;
+}
+
+int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
+                          uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len)
+{
+	static uint8_t bytes[ROW_MAX];
+
+	if (!w || !id || !out || !len || !ready(b, w->kind))
+		return -1;
+	for (;;) {
+		size_t n = 0;
+		row_read_t r;
+		int what;
+
+		if (w->k == w->n) {
+			const uint64_t first = w->at - w->at % FZN_BUCKETS_CHUNK;
+			uint8_t name[FZN_BUCKETS_ID_LEN];
+			uint64_t total = 0;
+
+			if (fzn_buckets_ids(b, w->kind, w->subject, w->month, first, w->ids, FZN_BUCKETS_CHUNK, &w->n, &total)
+			    != FZN_BUCKETS_OK)
+				return -1;
+			w->k = (size_t)(w->at - first);
+			if (w->k >= w->n) {
+				w->k = w->n = 0;
+				return 0;
+			}
+			/* A FULL ONE ALONE: what is still filled is another with each item, and would
+			 * leave one behind each time. */
+			w->items = 0;
+			w->named = memo && w->n == FZN_BUCKETS_CHUNK
+			           && b->hash->hash(b->hash->ctx, name, sizeof(name), &w->ids[0][0], sizeof(w->ids));
+			if (w->named) {
+				memcpy(w->chunk, name, sizeof(w->chunk));
+				w->items = spent_of(memo, w->chunk);
+			}
+		}
+		memcpy(id, w->ids[w->k], FZN_BUCKETS_ID_LEN);
+		w->at++;
+		if (w->items >> w->k++ & 1u)
+			continue;
+		what = row_load(b, w->kind, id, bytes, &n, &r);
+		if (what == 3 && w->named) {
+			w->items |= (uint64_t)1u << (w->k - 1u);
+			spent_set(memo, w->chunk, w->items);
+		}
+		if (what != 1 || r.indexed != 1u || r.data_len > cap)
+			continue;
+		memcpy(out, r.data, r.data_len);
+		*len = r.data_len;
+		return 1;
+	}
 }
 
 fzn_buckets_err_t fzn_buckets_drop(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

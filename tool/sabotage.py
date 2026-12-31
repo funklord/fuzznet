@@ -11874,8 +11874,8 @@ SABOTAGES = [
 	(
 		"records-listed-under-a-prefix",
 		"node/records.c",
-		"\t\t\t\t    || (prefix && (s.key_len < prefix_len\n\t\t\t\t                   || memcmp(s.key, prefix, prefix_len) != 0)))",
-		"\t\t\t\t    )",
+		"\t\t\t    || (prefix && (s.key_len < prefix_len\n\t\t\t                   || memcmp(s.key, prefix, prefix_len) != 0)))",
+		"\t\t\t    )",
 		"a listing under a prefix pages every record held -- sec 861",
 	),
 	(
@@ -23716,7 +23716,7 @@ SABOTAGES = [
 	(
 		'buckets-let-go-is-restored-by-its-kind',
 		'node/buckets.c',
-		'\t\tset_indexed(row_bytes, row_len, 1u);\n\t\tif (!item_save(b, kind, id, row_bytes, row_len))\n\t\t\treturn FZN_BUCKETS_BACKEND;\n\t\tif (added)\n\t\t\t*added = 1;\n\t\treturn FZN_BUCKETS_OK;',
+		'\t\tset_indexed(row_bytes, row_len, 1u);\n\t\tif (!item_save(b, kind, id, row_bytes, row_len))\n\t\t\treturn FZN_BUCKETS_BACKEND;\n\t\titems_revived++;\n\t\tif (added)\n\t\t\t*added = 1;\n\t\treturn FZN_BUCKETS_OK;',
 		'\t\tif (added)\n\t\t\t*added = 1;\n\t\treturn FZN_BUCKETS_OK;',
 		"a log directory moved away and back leaves this host's own segments served as not held for good -- sec 572",
 	),
@@ -36058,6 +36058,48 @@ SABOTAGES = [
 		"\t\tif (ap->roots_at != roots) {",
 		"\t\tif (0 && ap->roots_at != roots) {",
 		"a setting is filed for good as its setter stood when it came; live_name_kept c -- sec 2257",
+	),
+	(
+		"trim-in-one-piece",
+		"node/records.c",
+		"\twhile (t->at < t->n && (!on || on(ctx))) {",
+		"\twhile (t->at < t->n && (!on || on(ctx) || 1)) {",
+		"a trim of a thousand records holds the loop for all of them; records_test -- sec 2258",
+	),
+	(
+		"trim-throws-the-lists-away",
+		"node/records.c",
+		"\tif (err != FZN_NODE_RECORDS_OK)\n\t\tforget_lists(nr);\n\telse if (went",
+		"\tif (went || err != FZN_NODE_RECORDS_OK)\n\t\tforget_lists(nr);\n\telse if (went",
+		"every list is resolved again after each trim; records_test -- sec 2258",
+	),
+	(
+		"trim-failed-lists-believed",
+		"node/records.c",
+		"\tif (err != FZN_NODE_RECORDS_OK)\n\t\tforget_lists(nr);\n\telse if (went",
+		"\tif (0 && err != FZN_NODE_RECORDS_OK)\n\t\tforget_lists(nr);\n\telse if (went",
+		"a list is believed after a write that failed; records_test -- sec 2258",
+	),
+	(
+		"walk-reads-what-is-let-go",
+		"node/buckets.c",
+		"\t\tif (w->items >> w->k++ & 1u)",
+		"\t\tif ((w->items >> w->k++ & 1u) && 0)",
+		"every record ever let go is read at each walk; buckets_test -- sec 2258",
+	),
+	(
+		"walk-forgets-what-came-back",
+		"node/buckets.c",
+		"\tif (memo->revived != items_revived)",
+		"\tif (0 && memo->revived != items_revived)",
+		"an item let go and taken again is missing from every walk; buckets_test -- sec 2258",
+	),
+	(
+		"walk-from-the-chunk",
+		"node/buckets.c",
+		"\t\t\tw->k = (size_t)(w->at - first);",
+		"\t\t\tw->k = 0;",
+		"a walk begun part way gives what is before it; buckets_test -- sec 2258",
 	),
 	(
 		"machine-named-a-minute-late",

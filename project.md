@@ -114425,3 +114425,30 @@ root's over the admin's, the host's own among them where it is in charge.
 joined still goes over an admin's for that host, once it is put in charge.
 
 **Tests:** `apply_test` (one setter's words at two ranks), `tool/live_name_kept.py`. Sabotage: `setting-*-rank*`.
+
+## 2258. Records trimmed a part at a time, and what is gone not read again, 2026-12-31 {#trim-in-parts}
+
+Status:  settled 2026-12-31
+Decides: trim-in-parts
+
+**A host answered nobody for up to eleven seconds an hour, as it trimmed its records.** From this machine's own log: 1300
+records let go of, 2.2 s in that step and more in those after. Three things made it up, measured on a disk of this machine:
+
+| | before | after |
+|---|---|---|
+| letting go of 1300 records, about 1 ms each to write | in one piece | 100 ms at most between two answers |
+| going through 10,000 records let go of long ago | 105 ms each time | 3 ms, but the first time after a start |
+| each list a trim had thrown away, resolved again | a walk over all of it, each | not thrown away |
+
+- **Weighed once, let go of in slices** (`fzn_node_records_trim_weigh`, `fzn_node_records_trim_on`), in the loop's ticks. What is
+  written meanwhile is weighed an hour later.
+- **A walk remembers what is let go**, 64 ids to a row, by the hash of the chunk (`fzn_buckets_walk_next`): an id let go of
+  stays listed for good (sec 572), so each read of a list, a record or a trim opened every record ever written.
+- **A trim keeps the lists resolved.** It never lets go of what decides a member (sec 854), so nothing resolved changes.
+
+*Rejected:* taking the ids out of their chunk once let go. A peer that still has the record would hand it back.
+
+*Left:* the first walk after a start reads every head, 10 us each. The logs' own walk (`node/log_buckets.c`) is as before.
+
+**Tests:** `buckets_test` (a walk over what is let go), `records_test` (the trim in parts), `tool/live_trimmed_away.py`. Sabotage:
+`trim-*`, `walk-*`.

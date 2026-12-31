@@ -32,6 +32,13 @@ int fzn_node_records_place(const fzn_node_records_t *nr, const uint8_t *item, si
 	return 1;
 }
 
+/* THE NEXT RECORD HELD of the bucket `w` goes through: 1, 0 at its end, -1 where it does not read. */
+static int next_record(const fzn_node_records_t *nr, fzn_buckets_walk_t *w, uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *item,
+                       size_t cap, size_t *len)
+{
+	return fzn_buckets_walk_next(nr->b, nr->cache ? &nr->cache->let_go : NULL, w, id, item, cap, len);
+}
+
 static void note_listed(const fzn_node_records_t *nr, const uint8_t subject[FZN_PUBKEY_LEN],
                         const fzn_setting_t *s);
 
@@ -55,6 +62,7 @@ void fzn_node_records_cache_free(fzn_node_records_cache_t *cache)
 		return;
 	for (i = 0; i < FZN_NODE_RECORDS_CACHED; i++)
 		free(cache->lists[i].rows);
+	fzn_buckets_let_go_free(&cache->let_go);
 	memset(cache, 0, sizeof(*cache));
 }
 
@@ -321,61 +329,51 @@ static int within(const fzn_retain_rule_t *r, const struct held *h, uint64_t now
 static fzn_node_records_err_t gather_held(const fzn_node_records_t *nr, const fzn_bucket_t *list,
                                           size_t n_buckets, struct held **all, size_t *n_all)
 {
-	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	static fzn_buckets_walk_t walk;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
 	static uint8_t item[FZN_BUCKETS_ITEM_MAX];
+	size_t len = 0;
 	struct held *held = NULL;
-	size_t n = 0, cap = 0, i, j;
+	size_t n = 0, cap = 0, i;
 
 	*all = NULL;
 	*n_all = 0;
 	for (i = 0; i < n_buckets; i++) {
-		uint64_t pos = 0, total = 0;
+		int got = 0;
 
-		do {
-			size_t got = 0;
+		fzn_buckets_walk_begin(&walk, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month, 0);
+		while ((got = next_record(nr, &walk, id, item, sizeof(item), &len)) > 0) {
+			uint8_t subject[FZN_PUBKEY_LEN];
+			uint32_t month = 0;
+			fzn_setting_t s;
 
-			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
-			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
-			    != FZN_BUCKETS_OK) {
-				free(held);
-				return FZN_NODE_RECORDS_BACKEND;
-			}
-			for (j = 0; j < got; j++) {
-				uint8_t subject[FZN_PUBKEY_LEN];
-				uint32_t month = 0;
-				size_t len = 0;
-				fzn_setting_t s;
+			/* A RECORD ALREADY LET GO reads as not held, and is passed. */
+			if (!fzn_node_records_place(nr, item, len, subject, &month, &s))
+				continue;
+			if (n == cap) {
+				struct held *more;
 
-				/* A RECORD ALREADY LET GO reads as not held, and is passed. */
-				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
-				                     &len, NULL, NULL)
-				            != FZN_BUCKETS_OK
-				    || !fzn_node_records_place(nr, item, len, subject, &month, &s))
-					continue;
-				if (n == cap) {
-					struct held *more;
-
-					cap = cap ? cap * 2u : 64u;
-					more = realloc(held, cap * sizeof(*more));
-					if (!more) {
-						free(held);
-						return FZN_NODE_RECORDS_BACKEND;
-					}
-					held = more;
+				cap = cap ? cap * 2u : 64u;
+				more = realloc(held, cap * sizeof(*more));
+				if (!more) {
+					free(held);
+					return FZN_NODE_RECORDS_BACKEND;
 				}
-				memcpy(held[n].id, ids[j], FZN_BUCKETS_ID_LEN);
-				memcpy(held[n].host, subject, FZN_PUBKEY_LEN);
-				memcpy(held[n].key, s.key, s.key_len);
-				held[n].key_len = s.key_len;
-				held[n].version = s.version;
-				held[n].resolves = 0;
-				held[n].len = len;
-				n++;
+				held = more;
 			}
-			pos += got;
-			if (!got)
-				break;
-		} while (pos < total);
+			memcpy(held[n].id, id, FZN_BUCKETS_ID_LEN);
+			memcpy(held[n].host, subject, FZN_PUBKEY_LEN);
+			memcpy(held[n].key, s.key, s.key_len);
+			held[n].key_len = s.key_len;
+			held[n].version = s.version;
+			held[n].resolves = 0;
+			held[n].len = len;
+			n++;
+		}
+		if (got < 0) {
+			free(held);
+			return FZN_NODE_RECORDS_BACKEND;
+		}
 	}
 	*all = held;
 	*n_all = n;
@@ -427,20 +425,82 @@ int fzn_node_records_rule_reaches(const fzn_node_records_t *nr, const fzn_retain
 	return is;
 }
 
+struct fzn_node_records_going {
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	size_t len, by; /* its bytes, and among the rules */
+};
+
+void fzn_node_records_trim_free(fzn_node_records_trimming_t *t)
+{
+	if (!t)
+		return;
+	free(t->rows);
+	free(t->rules);
+	memset(t, 0, sizeof(*t));
+}
+
+fzn_node_records_err_t fzn_node_records_trim_on(const fzn_node_records_t *nr, fzn_node_records_trimming_t *t,
+                                                int (*on)(void *ctx), void *ctx, size_t *gone)
+{
+	fzn_node_records_err_t err = FZN_NODE_RECORDS_OK;
+	size_t went = 0;
+
+	if (gone)
+		*gone = 0;
+	if (!nr || !nr->b || !t)
+		return FZN_NODE_RECORDS_MALFORMED;
+	while (t->at < t->n && (!on || on(ctx))) {
+		const struct fzn_node_records_going *const g = &t->rows[t->at];
+
+		if (fzn_buckets_let_go(nr->b, FZN_BUCKETS_RECORDS, g->id) != FZN_BUCKETS_OK) {
+			err = FZN_NODE_RECORDS_BACKEND;
+			break;
+		}
+		t->at++;
+		went++;
+		if (nr->on_gone)
+			nr->on_gone(nr->on_gone_ctx, &t->rules[g->by], g->len);
+	}
+	/* NO LIST IS READ AGAIN FOR IT: what decides each member is kept (sec 854), so what a list
+	 * resolved to still holds. Read again they were, all of them after each trim. A page of
+	 * `list record` is another, and a write that failed leaves nothing known. */
+	if (err != FZN_NODE_RECORDS_OK)
+		forget_lists(nr);
+	else if (went && nr->cache)
+		nr->cache->written++;
+	if (t->at == t->n || err != FZN_NODE_RECORDS_OK)
+		fzn_node_records_trim_free(t);
+	if (gone)
+		*gone = went;
+	return err;
+}
+
 fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
                                              const fzn_retain_rule_t *rules, size_t n,
                                              uint64_t now_ms, size_t *gone)
 {
-	static struct members ms[FZN_RETAIN_RULES_MAX];
-	fzn_bucket_t *list = NULL;
-	struct held *all = NULL;
-	size_t room = 0, n_buckets = 0, n_all = 0, i, r, went = 0;
-	int drops;
-	fzn_node_records_err_t err = FZN_NODE_RECORDS_OK;
+	fzn_node_records_trimming_t t;
+	fzn_node_records_err_t err;
 
 	if (gone)
 		*gone = 0;
-	if (!nr || !nr->b || !nr->verify || (n && !rules))
+	memset(&t, 0, sizeof(t));
+	err = fzn_node_records_trim_weigh(nr, rules, n, now_ms, &t);
+	return err == FZN_NODE_RECORDS_OK ? fzn_node_records_trim_on(nr, &t, NULL, NULL, gone) : err;
+}
+
+fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr, const fzn_retain_rule_t *rules, size_t n,
+                                                   uint64_t now_ms, fzn_node_records_trimming_t *t)
+{
+	static struct members ms[FZN_RETAIN_RULES_MAX];
+	fzn_bucket_t *list = NULL;
+	struct held *all = NULL;
+	size_t room = 0, n_buckets = 0, n_all = 0, i, r, cap = 0;
+	int drops;
+	fzn_node_records_err_t err = FZN_NODE_RECORDS_OK;
+
+	fzn_node_records_trim_free(t);
+	if (!nr || !nr->b || !nr->verify || (n && !rules) || !t)
 		return FZN_NODE_RECORDS_MALFORMED;
 	if (!n)
 		return FZN_NODE_RECORDS_OK;
@@ -515,23 +575,35 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
 		}
 		if (kept || (!pruned && !drops))
 			continue;
-		if (fzn_buckets_let_go(nr->b, FZN_BUCKETS_RECORDS, all[i].id) != FZN_BUCKETS_OK) {
-			err = FZN_NODE_RECORDS_BACKEND;
-			break;
+		if (t->n == cap) {
+			const size_t want = cap ? cap * 2u : 64u;
+			struct fzn_node_records_going *const more = realloc(t->rows, want * sizeof(*more));
+
+			if (!more) {
+				err = FZN_NODE_RECORDS_BACKEND;
+				break;
+			}
+			t->rows = more;
+			cap = want;
 		}
-		went++;
-		if (nr->on_gone)
-			nr->on_gone(nr->on_gone_ctx, by ? by : fzn_retain_drop_of(rules, n, FZN_RETAIN_RECORDS), all[i].len);
+		if (!by)
+			by = fzn_retain_drop_of(rules, n, FZN_RETAIN_RECORDS);
+		memcpy(t->rows[t->n].id, all[i].id, FZN_BUCKETS_ID_LEN);
+		t->rows[t->n].len = all[i].len;
+		t->rows[t->n++].by = by ? (size_t)(by - rules) : 0u;
 	}
-	/* NOT NEEDED, as a trim keeps what decides each member: emptied all
-	 * the same, once in a pass, so the cache never depends on that. */
-	if (went || err != FZN_NODE_RECORDS_OK)
-		forget_lists(nr);
 	free(all);
 	for (r = 0; r < n; r++)
 		free(ms[r].m);
-	if (gone)
-		*gone = went;
+	if (t->n && err == FZN_NODE_RECORDS_OK) {
+		t->rules = malloc(n * sizeof(*t->rules));
+		if (t->rules)
+			memcpy(t->rules, rules, n * sizeof(*t->rules));
+		else
+			err = FZN_NODE_RECORDS_BACKEND;
+	}
+	if (err != FZN_NODE_RECORDS_OK)
+		fzn_node_records_trim_free(t);
 	return err;
 }
 
@@ -658,10 +730,12 @@ static size_t list_records(const fzn_node_records_t *nr, const uint8_t *at, size
 {
 	static const char USAGE[] = "list record [HOST] [under PREFIX] [FROM]";
 	static char items[FZN_REPLY_MAX], detail[FZN_REPLY_MAX];
-	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	static fzn_buckets_walk_t walk;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
 	static uint8_t item[FZN_BUCKETS_ITEM_MAX];
+	size_t len = 0;
 	fzn_bucket_t *list = NULL;
-	size_t room = 0, n_buckets = 0, from = 0, seen = 0, shown = 0, used = 0, limit, i, j, k;
+	size_t room = 0, n_buckets = 0, from = 0, seen = 0, shown = 0, used = 0, limit, i, k;
 	size_t first = 0, stop_bucket = 0;
 	uint64_t first_item = 0, stop_item = 0;
 	uint8_t host[FZN_PUBKEY_LEN] = { 0 };
@@ -725,68 +799,55 @@ static size_t list_records(const fzn_node_records_t *nr, const uint8_t *at, size
 		seen = from;
 	}
 	for (i = first; i < n_buckets && !more; i++) {
-		uint64_t pos = i == first ? first_item : 0, total = 0;
+		int got = 0;
 
 		if (one && memcmp(list[i].subject, host, FZN_PUBKEY_LEN) != 0)
 			continue;
-		do {
-			size_t got = 0;
+		fzn_buckets_walk_begin(&walk, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month, i == first ? first_item : 0);
+		while (!more && (got = next_record(nr, &walk, id, item, sizeof(item), &len)) > 0) {
+			char line[2u + 2u * FZN_PUBKEY_LEN + FZN_SETTING_KEY_MAX + 24u
+			          + 3u * FZN_SETTING_VALUE_MAX];
+			uint8_t subject[FZN_PUBKEY_LEN];
+			uint32_t month = 0;
+			size_t n = 0, wrote = 0;
+			fzn_setting_t s;
+			int c;
 
-			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
-			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
-			    != FZN_BUCKETS_OK)
-				break;
-			for (j = 0; j < got && !more; j++) {
-				char line[2u + 2u * FZN_PUBKEY_LEN + FZN_SETTING_KEY_MAX + 24u
-				          + 3u * FZN_SETTING_VALUE_MAX];
-				uint8_t subject[FZN_PUBKEY_LEN];
-				uint32_t month = 0;
-				size_t len = 0, n = 0, wrote = 0;
-				fzn_setting_t s;
-				int c;
-
-				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
-				                     &len, NULL, NULL)
-				            != FZN_BUCKETS_OK
-				    || !fzn_node_records_place(nr, item, len, subject, &month, &s)
-				    || (prefix && (s.key_len < prefix_len
-				                   || memcmp(s.key, prefix, prefix_len) != 0)))
-					continue;
-				if (seen++ < from)
-					continue;
-				line[n++] = ' ';
-				for (k = 0; k < FZN_PUBKEY_LEN; k++) {
-					fzn_hex_byte(subject[k], line + n);
-					n += 2u;
-				}
-				line[n++] = ',';
-				memcpy(line + n, s.key, s.key_len);
-				n += s.key_len;
-				c = snprintf(line + n, sizeof(line) - n, ",%llu,",
-				             (unsigned long long)s.version);
-				if (c < 0)
-					continue;
-				n += (size_t)c;
-				if (fzn_escape(s.value, s.value_len, line + n, sizeof(line) - n, &wrote)
-				    != s.value_len)
-					continue;
-				n += wrote;
-				/* A RECORD GOES IN WHOLE OR NOT AT ALL: the page ends where
-				 * the next does not fit. */
-				if (used + n > limit) {
-					more = 1;
-					stop_bucket = i;
-					stop_item = pos + j;
-					break;
-				}
-				memcpy(items + used, line, n);
-				used += n;
-				shown++;
+			if (!fzn_node_records_place(nr, item, len, subject, &month, &s)
+			    || (prefix && (s.key_len < prefix_len
+			                   || memcmp(s.key, prefix, prefix_len) != 0)))
+				continue;
+			if (seen++ < from)
+				continue;
+			line[n++] = ' ';
+			for (k = 0; k < FZN_PUBKEY_LEN; k++) {
+				fzn_hex_byte(subject[k], line + n);
+				n += 2u;
 			}
-			pos += got;
-			if (!got)
+			line[n++] = ',';
+			memcpy(line + n, s.key, s.key_len);
+			n += s.key_len;
+			c = snprintf(line + n, sizeof(line) - n, ",%llu,",
+			             (unsigned long long)s.version);
+			if (c < 0)
+				continue;
+			n += (size_t)c;
+			if (fzn_escape(s.value, s.value_len, line + n, sizeof(line) - n, &wrote)
+			    != s.value_len)
+				continue;
+			n += wrote;
+			/* A RECORD GOES IN WHOLE OR NOT AT ALL: the page ends where
+			 * the next does not fit. */
+			if (used + n > limit) {
+				more = 1;
+				stop_bucket = i;
+				stop_item = walk.at - 1u;
 				break;
-		} while (pos < total && !more);
+			}
+			memcpy(items + used, line, n);
+			used += n;
+			shown++;
+		}
 	}
 	if (page) {
 		page->held = more;
@@ -822,10 +883,12 @@ static size_t get_record(const fzn_node_records_t *nr, const uint8_t *at, size_t
                          char *reply, size_t cap)
 {
 	static const char USAGE[] = "get record KEY [HOST]";
-	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	static fzn_buckets_walk_t walk;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	size_t len = 0;
 	static uint8_t item[FZN_BUCKETS_ITEM_MAX], best[FZN_BUCKETS_ITEM_MAX];
 	fzn_bucket_t *list = NULL;
-	size_t room = 0, n_buckets = 0, i, j, k, key_len, w_len, best_len = 0, n = 0, wrote = 0;
+	size_t room = 0, n_buckets = 0, i, k, key_len, w_len, best_len = 0, n = 0, wrote = 0;
 	uint8_t host[FZN_PUBKEY_LEN], best_host[FZN_PUBKEY_LEN] = { 0 };
 	const uint8_t *key, *w;
 	uint64_t best_at = 0;
@@ -850,42 +913,28 @@ static size_t get_record(const fzn_node_records_t *nr, const uint8_t *at, size_t
 		return say(reply, cap, FZN_REPLY_ERROR, "the records could not be listed");
 	}
 	for (i = 0; i < n_buckets; i++) {
-		uint64_t pos = 0, total = 0;
+		int got = 0;
 
 		if (one && memcmp(list[i].subject, host, FZN_PUBKEY_LEN) != 0)
 			continue;
-		do {
-			size_t got = 0;
+		fzn_buckets_walk_begin(&walk, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month, 0);
+		while ((got = next_record(nr, &walk, id, item, sizeof(item), &len)) > 0) {
+			uint8_t subject[FZN_PUBKEY_LEN];
+			uint32_t month = 0;
 
-			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
-			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
-			    != FZN_BUCKETS_OK)
-				break;
-			for (j = 0; j < got; j++) {
-				uint8_t subject[FZN_PUBKEY_LEN];
-				uint32_t month = 0;
-				size_t len = 0;
-
-				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
-				                     &len, NULL, NULL)
-				            != FZN_BUCKETS_OK
-				    || !fzn_node_records_place(nr, item, len, subject, &month, &s)
-				    || s.key_len != key_len || memcmp(s.key, key, key_len) != 0)
-					continue;
-				if (found && (s.version < best_at
-				              || (s.version == best_at
-				                  && memcmp(subject, best_host, FZN_PUBKEY_LEN) <= 0)))
-					continue;
-				found = 1;
-				best_at = s.version;
-				memcpy(best_host, subject, FZN_PUBKEY_LEN);
-				memcpy(best, item, len);
-				best_len = len;
-			}
-			pos += got;
-			if (!got)
-				break;
-		} while (pos < total);
+			if (!fzn_node_records_place(nr, item, len, subject, &month, &s)
+			    || s.key_len != key_len || memcmp(s.key, key, key_len) != 0)
+				continue;
+			if (found && (s.version < best_at
+			              || (s.version == best_at
+			                  && memcmp(subject, best_host, FZN_PUBKEY_LEN) <= 0)))
+				continue;
+			found = 1;
+			best_at = s.version;
+			memcpy(best_host, subject, FZN_PUBKEY_LEN);
+			memcpy(best, item, len);
+			best_len = len;
+		}
 	}
 	free(list);
 	if (!found)
@@ -1039,8 +1088,10 @@ int fzn_node_records_list_each(const fzn_node_records_t *nr, const uint8_t *name
                                void (*each)(void *ctx, const fzn_node_list_member_t *m),
                                void *ctx)
 {
-	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	static fzn_buckets_walk_t walk;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
 	static uint8_t item[FZN_BUCKETS_ITEM_MAX];
+	size_t len = 0;
 	uint8_t prefix[FZN_SETTING_KEY_MAX];
 	fzn_node_list_member_t *rows = NULL;
 	fzn_bucket_t *list = NULL;
@@ -1071,39 +1122,25 @@ int fzn_node_records_list_each(const fzn_node_records_t *nr, const uint8_t *name
 		return 0;
 	}
 	for (i = 0; i < n_buckets && ok; i++) {
-		uint64_t pos = 0, total = 0;
+		int got = 0;
 
-		do {
-			size_t got = 0;
+		fzn_buckets_walk_begin(&walk, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month, 0);
+		while ((got = next_record(nr, &walk, id, item, sizeof(item), &len)) > 0) {
+			uint8_t subject[FZN_PUBKEY_LEN];
+			uint32_t month = 0;
+			fzn_setting_t s;
 
-			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
-			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
-			    != FZN_BUCKETS_OK) {
+			if (!fzn_node_records_place(nr, item, len, subject, &month, &s)
+			    || s.key_len <= prefix_len || memcmp(s.key, prefix, prefix_len) != 0
+			    || !list_word_ok(s.key + prefix_len, s.key_len - prefix_len))
+				continue;
+			if (take(&rows, &n_rows, &cap_rows, subject, &s, prefix_len) < 0) {
 				ok = 0;
 				break;
 			}
-			for (j = 0; j < got; j++) {
-				uint8_t subject[FZN_PUBKEY_LEN];
-				uint32_t month = 0;
-				size_t len = 0;
-				fzn_setting_t s;
-
-				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
-				                     &len, NULL, NULL)
-				            != FZN_BUCKETS_OK
-				    || !fzn_node_records_place(nr, item, len, subject, &month, &s)
-				    || s.key_len <= prefix_len || memcmp(s.key, prefix, prefix_len) != 0
-				    || !list_word_ok(s.key + prefix_len, s.key_len - prefix_len))
-					continue;
-				if (take(&rows, &n_rows, &cap_rows, subject, &s, prefix_len) < 0) {
-					ok = 0;
-					break;
-				}
-			}
-			pos += got;
-			if (!got)
-				break;
-		} while (pos < total && ok);
+		}
+		if (got < 0)
+			ok = 0;
 	}
 	free(list);
 	if (!ok) {
@@ -1136,10 +1173,12 @@ int fzn_node_records_list_each(const fzn_node_records_t *nr, const uint8_t *name
 int fzn_node_records_under(const fzn_node_records_t *nr, const uint8_t *prefix, size_t prefix_len,
                            void (*each)(void *ctx, const struct fzn_setting *s), void *ctx)
 {
-	static uint8_t ids[FZN_BUCKETS_CHUNK][FZN_BUCKETS_ID_LEN];
+	static fzn_buckets_walk_t walk;
+	uint8_t id[FZN_BUCKETS_ID_LEN];
 	static uint8_t item[FZN_BUCKETS_ITEM_MAX];
+	size_t len = 0;
 	fzn_bucket_t *list = NULL;
-	size_t room = 0, n_buckets = 0, i, j;
+	size_t room = 0, n_buckets = 0, i;
 	int ok = 1;
 
 	if (!nr || !nr->b || !nr->verify || !each || (prefix_len && !prefix))
@@ -1150,35 +1189,21 @@ int fzn_node_records_under(const fzn_node_records_t *nr, const uint8_t *prefix, 
 		return 0;
 	}
 	for (i = 0; i < n_buckets && ok; i++) {
-		uint64_t pos = 0, total = 0;
+		int got = 0;
 
-		do {
-			size_t got = 0;
+		fzn_buckets_walk_begin(&walk, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month, 0);
+		while ((got = next_record(nr, &walk, id, item, sizeof(item), &len)) > 0) {
+			uint8_t subject[FZN_PUBKEY_LEN];
+			uint32_t month = 0;
+			fzn_setting_t s;
 
-			if (fzn_buckets_ids(nr->b, FZN_BUCKETS_RECORDS, list[i].subject, list[i].month,
-			                    pos, ids, FZN_BUCKETS_CHUNK, &got, &total)
-			    != FZN_BUCKETS_OK) {
-				ok = 0;
-				break;
-			}
-			for (j = 0; j < got; j++) {
-				uint8_t subject[FZN_PUBKEY_LEN];
-				uint32_t month = 0;
-				size_t len = 0;
-				fzn_setting_t s;
-
-				if (fzn_buckets_item(nr->b, FZN_BUCKETS_RECORDS, ids[j], item, sizeof(item),
-				                     &len, NULL, NULL)
-				            != FZN_BUCKETS_OK
-				    || !fzn_node_records_place(nr, item, len, subject, &month, &s)
-				    || s.key_len < prefix_len || memcmp(s.key, prefix, prefix_len) != 0)
-					continue;
-				each(ctx, &s);
-			}
-			pos += got;
-			if (!got)
-				break;
-		} while (pos < total && ok);
+			if (!fzn_node_records_place(nr, item, len, subject, &month, &s)
+			    || s.key_len < prefix_len || memcmp(s.key, prefix, prefix_len) != 0)
+				continue;
+			each(ctx, &s);
+		}
+		if (got < 0)
+			ok = 0;
 	}
 	free(list);
 	return ok;
