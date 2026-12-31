@@ -7,10 +7,13 @@
 #include "../backup_file.h"
 
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "../../session/aead_monocypher.h"
@@ -28,6 +31,82 @@ static int checks, failures;
 			fprintf(stderr, "  FAIL backup_file_test.c:%d: %s\n", __LINE__, what); \
 		}                                                                         \
 	} while (0)
+
+/* A PROCESS KILLED AT ANY CALL THAT CHANGES WHAT IS ON THE DISK, sec 2222: each such call of what
+ * is under test comes here first, and the `die_at`th is not made, the process ending there. By
+ * `unsynced`, how often something was deleted while a name just given was not on the disk: a power
+ * cut there may keep the one and lose the other. 0 for the test's own calls. */
+static unsigned die_at, calls, unsynced;
+static int name_given;
+
+static void changes(int deletes)
+{
+	if (!die_at)
+		return;
+	if (deletes && name_given)
+		unsynced++;
+	if (++calls == die_at)
+		_exit(7);
+}
+
+int rename(const char *from, const char *to)
+{
+	changes(0);
+	if (die_at)
+		name_given = 1;
+	return renameat(AT_FDCWD, from, AT_FDCWD, to);
+}
+
+int unlink(const char *path)
+{
+	changes(1);
+	return unlinkat(AT_FDCWD, path, 0);
+}
+
+int rmdir(const char *path)
+{
+	changes(1);
+	return unlinkat(AT_FDCWD, path, AT_REMOVEDIR);
+}
+
+int mkdir(const char *path, mode_t mode)
+{
+	changes(0);
+	return mkdirat(AT_FDCWD, path, mode);
+}
+
+int open(const char *path, int flags, ...)
+{
+	mode_t mode = 0;
+
+	if (flags & O_CREAT) {
+		va_list ap;
+
+		va_start(ap, flags);
+		mode = (mode_t)va_arg(ap, unsigned);
+		va_end(ap);
+		changes(0);
+	}
+	return openat(AT_FDCWD, path, flags, mode);
+}
+
+ssize_t write(int fd, const void *bytes, size_t n)
+{
+	union {
+		const void *in;
+		void *out;
+	} p = { bytes };
+	const struct iovec v = { p.out, n };
+
+	changes(0);
+	return writev(fd, &v, 1);
+}
+
+int fsync(int fd)
+{
+	name_given = 0;
+	return fdatasync(fd);
+}
 
 static char base[256];
 
@@ -186,6 +265,193 @@ static void bent(const char *from, const char *to, size_t i, size_t cut)
 	if (i < n)
 		all[i] ^= 1u;
 	put(to, all, cut && cut < n ? cut : n);
+}
+
+/* ---- killed at every call, sec 2222 -------------------------------------- */
+
+/* THE THREE STATES there may be after a start, each four files: the host as it was, the backup
+ * put aside, and an older one that was waiting. */
+static void state_put(const char *core, const char *apart, const char *who)
+{
+	static const char *const F[] = { "identity", "rows/a", "rows/b", "line" };
+	char rel[128], text[64];
+	size_t i;
+
+	(void)mkdir(at(core), 0700);
+	(void)snprintf(rel, sizeof(rel), "%s/rows", core);
+	(void)mkdir(at(rel), 0700);
+	(void)mkdir(at(apart), 0700);
+	for (i = 0; i < 4u; i++) {
+		(void)snprintf(rel, sizeof(rel), "%s/%s", i == 3u ? apart : core, F[i]);
+		(void)snprintf(text, sizeof(text), "%s %s", who, F[i]);
+		put(rel, text, strlen(text));
+	}
+	/* AND ONE ONLY IT HAS, which a mixture would show. */
+	(void)snprintf(rel, sizeof(rel), "%s/only-%s", core, who);
+	put(rel, who, strlen(who));
+}
+
+static int state_is(const char *core, const char *apart, const char *who)
+{
+	static const char *const F[] = { "identity", "rows/a", "rows/b", "line" };
+	static const char *const WHO[] = { "was", "new", "older" };
+	char rel[128], text[64];
+	size_t i;
+
+	for (i = 0; i < 4u; i++) {
+		(void)snprintf(rel, sizeof(rel), "%s/%s", i == 3u ? apart : core, F[i]);
+		(void)snprintf(text, sizeof(text), "%s %s", who, F[i]);
+		if (!holds(rel, text, strlen(text)))
+			return 0;
+	}
+	for (i = 0; i < 3u; i++) {
+		(void)snprintf(rel, sizeof(rel), "%s/only-%s", core, WHO[i]);
+		if (there(rel) != !strcmp(WHO[i], who))
+			return 0;
+	}
+	return 1;
+}
+
+/* WHAT NO START LEAVES: a restore's own directories, in either. */
+static int state_tidy(const char *core, const char *apart)
+{
+	static const char *const D[] = { ".restore-new", ".restore-old", ".restored", ".restoring" };
+	char rel[128];
+	size_t i;
+
+	for (i = 0; i < 8u; i++) {
+		(void)snprintf(rel, sizeof(rel), "%s/%s", i < 4u ? core : apart, D[i % 4u]);
+		if (there(rel))
+			return 0;
+	}
+	return 1;
+}
+
+/* `dir` and all under it gone, by the names these tests give and no other. */
+static void state_gone(const char *core, const char *apart)
+{
+	static const char *const IN[] = { "", "/.restore-new", "/.restore-old", "/.restored", "/.restoring" };
+	static const char *const F[] = { "identity", "rows/a", "rows/b", "rows", "line", "only-was", "only-new", "only-older",
+		                         ".backup-made", ".restored-fresh" };
+	char rel[160];
+	size_t i, k;
+
+	for (i = sizeof(IN) / sizeof(IN[0]); i--;) {
+		for (k = 0; k < 2u * (sizeof(F) / sizeof(F[0])); k++) {
+			(void)snprintf(rel, sizeof(rel), "%s%s/%s", k & 1u ? apart : core, IN[i], F[k / 2u]);
+			(void)unlinkat(AT_FDCWD, at(rel), !strcmp(F[k / 2u], "rows") ? AT_REMOVEDIR : 0);
+		}
+		(void)snprintf(rel, sizeof(rel), "%s%s", core, IN[i]);
+		(void)rmdir(at(rel));
+		(void)snprintf(rel, sizeof(rel), "%s%s", apart, IN[i]);
+		(void)rmdir(at(rel));
+	}
+}
+
+enum killed_in { KILLED_UNPACKING, KILLED_DROPPING, KILLED_SETTLING };
+
+/* A HOST WITH `waiting` a backup put aside, killed at the `n`th call of what `in` says: 1 while
+ * there is an `n`th. `*ends` counts what the start after it came to: the host as it was, or one
+ * of the backups, and 0 for anything between. */
+static int killed_at(const fzn_backup_t *like, enum killed_in in, int two, int waiting, unsigned n, unsigned ends[4],
+                     unsigned *cut_short)
+{
+	char core[300], apart[300];
+	fzn_backup_t b = *like;
+	int status = 0, died;
+	pid_t pid;
+
+	state_put("kill", two ? "kill-store" : "kill", "was");
+	(void)snprintf(core, sizeof(core), "%s/kill", base);
+	(void)snprintf(apart, sizeof(apart), "%s/kill-store", base);
+	b.core = core;
+	b.apart = two ? apart : NULL;
+	if (waiting)
+		CHECK(unpack(&b, two ? "kill-older-2" : "kill-older-1", "pass"), "fixture: a backup put aside");
+	pid = fork();
+	if (!pid) {
+		int ok;
+
+		die_at = n;
+		ok = in == KILLED_UNPACKING ? unpack(&b, two ? "kill-new-2" : "kill-new-1", "pass")
+		     : in == KILLED_DROPPING
+		             ? fzn_backup_file_drop(core, b.apart)
+		             : fzn_backup_file_settle(core, b.apart, &why) == 1;
+		_exit(!ok ? 9 : unsynced ? 8 : 0);
+	}
+	if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status)) {
+		CHECK(0, "fixture: the process to be killed did not run");
+		return 0;
+	}
+	died = WEXITSTATUS(status) == 7;
+	*cut_short += WEXITSTATUS(status) == 8;
+	CHECK(WEXITSTATUS(status) != 9, "fixture: what was not killed did not end well");
+	/* THE NEXT START, and the one after it finds nothing more to do. */
+	if (fzn_backup_file_settle(core, b.apart, &why) < 0 || fzn_backup_file_settle(core, b.apart, &why) != 0
+	    || !state_tidy("kill", two ? "kill-store" : "kill"))
+		ends[0]++;
+	else if (state_is("kill", two ? "kill-store" : "kill", "was"))
+		ends[1]++;
+	else if (state_is("kill", two ? "kill-store" : "kill", "new"))
+		ends[2]++;
+	else if (state_is("kill", two ? "kill-store" : "kill", "older"))
+		ends[3]++;
+	else
+		ends[0]++;
+	state_gone("kill", "kill-store");
+	CHECK(!there("kill") && !there("kill-store"), "fixture: something a host killed left was not known by name");
+	return died;
+}
+
+static void killed_everywhere(const fzn_backup_t *like)
+{
+	static const char *const MADE[] = { "kill-older-1", "kill-older-2", "kill-new-1", "kill-new-2" };
+	char core[300], apart[300];
+	unsigned i, n;
+	int two;
+
+	(void)snprintf(core, sizeof(core), "%s/from", base);
+	(void)snprintf(apart, sizeof(apart), "%s/from-store", base);
+	for (i = 0; i < 4u; i++) {
+		fzn_backup_t b = *like;
+		uint64_t bytes = 0;
+
+		two = (int)(i & 1u);
+		state_put("from", two ? "from-store" : "from", i < 2u ? "older" : "new");
+		b.core = core;
+		b.apart = two ? apart : NULL;
+		CHECK(fzn_backup_file_make(&b, at(MADE[i]), (const uint8_t *)"pass", 4u, &files, &bytes, &why),
+		      "fixture: a backup of four files");
+		state_gone("from", "from-store");
+	}
+	for (two = 0; two < 2; two++) {
+		unsigned ends[4], cut = 0;
+
+		/* A RESTORE'S HOST USED WHILE IT WAS UNPACKED: let go, and killed in it. Deleted under
+		 * the name that says it is whole, half of it was put in the host's place. */
+		memset(ends, 0, sizeof(ends));
+		for (n = 1u; killed_at(like, KILLED_DROPPING, two, 1, n, ends, &cut); n++)
+			;
+		CHECK(n > 5u && !ends[0], "a host killed as it let a restore go started as half a backup");
+		CHECK(ends[1] && !ends[2] && ends[3] == 1u, "a restore let go was put in place all the same");
+
+		/* A SECOND RESTORE over one that waits. */
+		memset(ends, 0, sizeof(ends));
+		for (n = 1u; killed_at(like, KILLED_UNPACKING, two, 1, n, ends, &cut); n++)
+			;
+		CHECK(n > 20u && !ends[0], "a host killed as one restore went for another started as half of one");
+		CHECK(ends[2] && ends[1] && ends[3], "a restore over another did not take its place whole");
+
+		/* AND PUT IN PLACE: gone on with, whatever it was killed at. */
+		memset(ends, 0, sizeof(ends));
+		for (n = 1u; killed_at(like, KILLED_SETTLING, two, 1, n, ends, &cut); n++)
+			;
+		CHECK(n > 10u && !ends[0] && !ends[1] && !ends[2] && ends[3] == n,
+		      "a host killed as it put a restore in place did not end as the backup");
+		CHECK(!cut, "something was deleted before the name that lets it go was on the disk");
+	}
+	for (i = 0; i < 4u; i++)
+		(void)unlink(at(MADE[i]));
 }
 
 int main(void)
@@ -386,12 +652,16 @@ int main(void)
 
 		put("new/claim", "", 0u);
 		put("old/claim", "", 0u);
+		(void)mkdir(at("old/.restore-old"), 0700); /* what is left of a restore let go */
+		put("old/.restore-old/half", "half", 4u);
 		CHECK(stat(at("new/claim"), &held) == 0
 		              && fzn_backup_file_make(&(fzn_backup_t){ .core = core, .stretch = b.stretch, .aead = b.aead, .rng = b.rng,
 		                                                       .kib = b.kib, .passes = b.passes },
 		                                      at("claimed"), (const uint8_t *)"pass", 4u, &files, &bytes, &why)
 		              && files == 3u,
-		      "a backup holds the claim of the host it is of");
+		      "a backup holds the claim of the host it is of, or half a restore");
+		(void)unlink(at("old/.restore-old/half"));
+		(void)rmdir(at("old/.restore-old"));
 		CHECK(unpack(&b, "claimed", "pass") && !there("new/.restored/claim")
 		              && fzn_backup_file_settle(other, NULL, &why) == 1 && stat(at("new/claim"), &after) == 0
 		              && after.st_ino == held.st_ino,
@@ -530,6 +800,8 @@ int main(void)
 			(void)rmdir(goes_to);
 		}
 	}
+
+	killed_everywhere(&b);
 
 	/* ENTRIES ENDING JUST WHERE A PIECE DOES: the last piece is then empty. */
 	(void)mkdir(at("edge"), 0700);

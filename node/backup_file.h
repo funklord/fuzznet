@@ -82,8 +82,11 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_t *password, size_t len,
                            size_t *files, const char **why);
 
-/* WHAT WAS UNPACKED and is not wanted after all: gone. */
-void fzn_backup_file_drop(const char *core, const char *apart);
+/* WHAT WAS UNPACKED and is not wanted after all: gone, by its name first and then its files, so
+ * that a host killed anywhere in it starts as what it is and never as half of a backup (sec 2222).
+ * 1; 0 where the name would not go, and all of it is there still, for the next start to put in
+ * place. */
+int fzn_backup_file_drop(const char *core, const char *apart);
 
 /* AT A START, before anything in either is opened: what was unpacked put in
  * place of what is there. 1 when there was one, 0 when not, -1 with `*why` when

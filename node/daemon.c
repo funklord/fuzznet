@@ -29954,7 +29954,7 @@ static int backup_stood(void)
 
 static void backup_tick(void)
 {
-	char reply[400];
+	char reply[600];
 	size_t n;
 	int got;
 
@@ -29975,8 +29975,21 @@ static void backup_tick(void)
 	/* A RESTORE'S HOST USED WHILE IT WAS UNPACKED is a person's by now, and stays theirs; and one
 	 * told to stop just as it ended has nobody who waits for it. */
 	if (got > 0 && backup_job.got.kind == BACKUP_DONE && !backup_job.making && (backup_job.to < 0 || host_used())) {
-		fzn_backup_file_drop(state_core_dir, state_bulk_dir);
-		n = (size_t)snprintf(reply, sizeof(reply), "error %s\n", backup_job.to < 0 ? "it was stopped" : BACKUP_USED);
+		const char *const words = backup_job.to < 0 ? "it was stopped" : BACKUP_USED;
+
+		if (fzn_backup_file_drop(state_core_dir, state_bulk_dir)) {
+			say(FZN_ENTRY_NOTE, "node/identity", "what was restored is let go and this host stays as it is: %s", words);
+			n = (size_t)snprintf(reply, sizeof(reply), "error %s\n", words);
+		} else {
+			/* STILL WHOLE THERE, and the next start puts it in place of what a person has begun
+			 * here (sec 2222): said, with what keeps it from happening. */
+			say(FZN_ENTRY_ERROR, "node/identity",
+			    "what was restored would not be let go (%s), and this host starts as the backup next time unless %s/.restored is removed: %s",
+			    strerror(errno), state_core_dir, words);
+			n = (size_t)snprintf(reply, sizeof(reply),
+			                     "error %s; what was restored would not be let go all the same, and takes this device's place at its next start unless %.200s/.restored is removed\n",
+			                     words, state_core_dir);
+		}
 	} else if (got > 0 && backup_job.got.kind == BACKUP_DONE) {
 		n = backup_job.making ? backup_made((size_t)backup_job.got.a, backup_job.got.b, backup_job.since, reply, sizeof(reply))
 		                      : backup_restored((size_t)backup_job.got.a, reply, sizeof(reply));

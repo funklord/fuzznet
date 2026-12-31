@@ -36,6 +36,9 @@
  * the state it replaces still there; and that one gone, this moving in. */
 #define UNPACKING ".restore-new"
 #define UNPACKED ".restored"
+/* ONE LET GO, on its way out: no longer whole by its name, so what is left of it is never put in
+ * place, however much of it is deleted (sec 2222). */
+#define DROPPED ".restore-old"
 #define MOVING ".restoring"
 #define FRESH ".restored-fresh"
 /* THE FILE A HOST'S CLAIM ON ITS STATE IS A LOCK ON, sec 2219: the process's and no part of the
@@ -248,8 +251,8 @@ static int put_file(struct making *m, int fd, const struct stat *st, int apart, 
 /* WHETHER THIS ENTRY OF THE TWO DIRECTORIES IS A BACKUP'S OWN or a mending's, which none holds. */
 static int not_ours(const char *name)
 {
-	return !strcmp(name, UNPACKING) || !strcmp(name, UNPACKED) || !strcmp(name, MOVING) || !strcmp(name, FRESH)
-	       || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT) || !strcmp(name, CLAIM)
+	return !strcmp(name, UNPACKING) || !strcmp(name, UNPACKED) || !strcmp(name, DROPPED) || !strcmp(name, MOVING)
+	       || !strcmp(name, FRESH) || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT) || !strcmp(name, CLAIM)
 	       || !strncmp(name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u);
 }
 
@@ -816,6 +819,36 @@ static int named(char *out, size_t cap, const char *dir, const char *name)
 	return (size_t)snprintf(out, cap, "%s/%s", dir, name) < cap;
 }
 
+/* THE ONE WAITING IN `dir`, IF ANY, NO LONGER WHOLE: its name goes first and that is on the disk
+ * before a file of it is deleted. Deleted under its name, what was left when a host was killed
+ * there was put in place at its next start as the whole of a backup, over all the host had
+ * (sec 2222). 1, also for none; 0 where the name would not go, and it waits as before. */
+static int let_go(const char *dir)
+{
+	char whole[PATH_ROOM], out[PATH_ROOM];
+	struct stat st;
+
+	if (!named(whole, sizeof(whole), dir, UNPACKED) || !named(out, sizeof(out), dir, DROPPED))
+		return 0;
+	if (lstat(whole, &st) != 0)
+		return errno == ENOENT;
+	if (!cleared(out, NULL, 0u) || rename(whole, out) != 0)
+		return 0;
+	dir_synced(out);
+	return 1;
+}
+
+/* WHAT IS LEFT OF THOSE LET GO: what will not go now goes at a start. */
+static void let_go_cleared(const char *core, const char *apart)
+{
+	char out[PATH_ROOM];
+
+	if (core && named(out, sizeof(out), core, DROPPED))
+		(void)cleared(out, NULL, 0u);
+	if (apart && named(out, sizeof(out), apart, DROPPED))
+		(void)cleared(out, NULL, 0u);
+}
+
 static int unpack_all(struct reading *r, const char *core, const char *apart, size_t *files)
 {
 	char path[PATH_ROOM], place[PLACE_MAX + 1u];
@@ -983,14 +1016,25 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 		 * for its next start. */
 		if (ok && b->step && !b->step(b->step_ctx, r->total, r->total, 0))
 			ok = no(why, "it was stopped");
-		/* THE STATE DIRECTORY'S LAST, since its name is what says it is whole. */
-		if (ok && b->apart
-		    && (!named(to, sizeof(to), b->apart, UNPACKED) || !cleared(to, NULL, 0u) || rename(apart, to) != 0))
-			ok = no(why, "what was unpacked would not be put aside");
-		if (ok && (!named(to, sizeof(to), b->core, UNPACKED) || !cleared(to, NULL, 0u) || rename(core, to) != 0))
-			ok = no(why, "what was unpacked would not be put aside");
-		if (ok)
-			dir_synced(to);
+		/* ONE THAT WAITED BEFORE goes first, the state directory's before the other's: this
+		 * one's store under that one's state would be put in place as whole. */
+		if (ok && (!let_go(b->core) || (b->apart && !let_go(b->apart))))
+			ok = no(why, "one restored before would not make way for it");
+		/* THE STATE DIRECTORY'S LAST, since its name is what says it is whole, and once the
+		 * other's is on the disk. */
+		if (ok && b->apart) {
+			if (!named(to, sizeof(to), b->apart, UNPACKED) || rename(apart, to) != 0)
+				ok = no(why, "what was unpacked would not be put aside");
+			else
+				dir_synced(to);
+		}
+		if (ok) {
+			if (!named(to, sizeof(to), b->core, UNPACKED) || rename(core, to) != 0)
+				ok = no(why, "what was unpacked would not be put aside");
+			else
+				dir_synced(to);
+		}
+		let_go_cleared(b->core, b->apart);
 		if (!ok) {
 			(void)cleared(core, NULL, 0u);
 			if (b->apart)
@@ -1004,14 +1048,16 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 	return ok;
 }
 
-void fzn_backup_file_drop(const char *core, const char *apart)
+int fzn_backup_file_drop(const char *core, const char *apart)
 {
-	char path[PATH_ROOM];
-
-	if (core && named(path, sizeof(path), core, UNPACKED))
-		(void)cleared(path, NULL, 0u);
-	if (apart && named(path, sizeof(path), apart, UNPACKED))
-		(void)cleared(path, NULL, 0u);
+	/* THE STATE DIRECTORY'S FIRST: without it there is none, and what a start finds of the
+	 * other's goes there. */
+	if (core && !let_go(core))
+		return 0;
+	if (apart)
+		(void)let_go(apart);
+	let_go_cleared(core, apart);
+	return 1;
 }
 
 /* ---- put in place ------------------------------------------------------- */
@@ -1056,8 +1102,14 @@ static int moved_in(const char *dir)
 	if (lstat(moving, &st) != 0) {
 		if (lstat(from, &st) != 0)
 			return 1;
-		if (!cleared(dir, UNPACKED, 0u) || rename(from, moving) != 0)
+		if (!cleared(dir, UNPACKED, 0u))
 			return 0;
+		/* EACH STEP ON THE DISK BEFORE THE NEXT, sec 2222: what was here gone before the name
+		 * that says so, and that before what moves in by it. */
+		dir_synced(from);
+		if (rename(from, moving) != 0)
+			return 0;
+		dir_synced(moving);
 	}
 	if (!(d = opendir(moving)))
 		return 0;
@@ -1074,7 +1126,12 @@ static int moved_in(const char *dir)
 			ok = 0;
 	}
 	closedir(d);
-	return ok && rmdir(moving) == 0;
+	/* ALL OF IT IN PLACE, AND THAT ON THE DISK, before the directory that says it is not yet. */
+	dir_synced(moving);
+	if (!ok || rmdir(moving) != 0)
+		return 0;
+	dir_synced(moving);
+	return 1;
 }
 
 int fzn_backup_file_pending(const char *core)
@@ -1102,6 +1159,7 @@ int fzn_backup_file_settle(const char *core, const char *apart, const char **why
 			(void)cleared(left, NULL, 0u);
 		if (apart && named(left, sizeof(left), apart, UNPACKED))
 			(void)cleared(left, NULL, 0u);
+		let_go_cleared(core, apart);
 		return 0;
 	}
 	/* MARKED WHERE IT IS MOVED FROM, so the mark comes with the rest. */

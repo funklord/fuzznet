@@ -113296,3 +113296,30 @@ If the host that removed them is gone, the removal
 is undone for good. Sec 2051 stops a device its own person took out, and no member. Not mended here: a removal that beats its
 subject's acts at that place is not enough, as they can fork one place earlier, and hosts that heard in different orders
 would part. It wants a rule for whole tails, which changes what every build makes of the same acts.
+
+## 2222. What a second reading of the files' code found, 2026-12-31 {#a-dropped-restore}
+
+Status:  settled 2026-12-31
+Decides: a-dropped-restore
+
+Four faults in what is kept on the disk and in what walks it, each shown before it was mended.
+
+**A restore let go was put in place all the same, by half.** A backup is unpacked as `.restored`, a name that says all of it is
+there, and the next start puts it in place of the state. Where somebody had begun to use the host while it was unpacked, or
+nobody waited for it any more, it was deleted under that name: a host killed there started on what was left of it. Of a
+state of 3000 files, killed half way, 1496 were put in place, with neither the host's own identity nor the backup's. A second
+restore over one that waited deleted the first in the same way.
+
+- **The name goes before the files.** One let go is renamed `.restore-old`, that is on the disk, and then it is deleted; what a
+  kill leaves goes at the next start. With a store apart the state directory's goes first, as its name is the one that says
+  there is a restore; and of a second restore the store is named only once the first one's state has made way, or the new
+  store would have stood under the old state.
+- **Each step of the putting in place is on the disk before the next**, or a power cut could keep the later and lose the earlier.
+- **A name that will not go** leaves the restore whole: the answer and the log say that the next start takes it, and what to
+  remove.
+
+Left: a restore has its name before the host hears that it is there, so a host used in the last second and killed in it is
+the backup at its next start, all of it.
+
+*Rejected:* a mark beside `.restored` that says it is not wanted: a second name to be read by every start, and one of before
+this would not know it.
