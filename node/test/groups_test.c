@@ -2715,7 +2715,10 @@ static void test_whose_a_device_is_in_every_order(void)
 	uint32_t seed, step;
 	size_t ends_v = 0, ends_out = 0, forked = 0;
 
-	for (seed = 1u; seed <= 24u; seed++) {
+	/* AT LEAST 24, AND ON UNTIL EVERY CASE WAS MET, 240 at most: the acts are drawn by the seed,
+	 * and which of two tied ones stands by the keys, which are new each run, so that one run of
+	 * ten met too few. */
+	for (seed = 1u; seed <= 24u || (seed <= 240u && !(ends_v > 4u && ends_out > 1u && forked > 12u)); seed++) {
 		uint8_t id[FZN_GROUP_ID_LEN];
 		size_t i, j, took;
 		int same = 1, orders = 1;
