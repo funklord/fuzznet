@@ -244,6 +244,18 @@ int fzn_sticker_pack_id(const fzn_sticker_manifest_t *m,
 int fzn_sticker_pack_open(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *out,
                           const uint8_t **data, size_t *data_len);
 
+/* GONE THROUGH A STICKER AT A TIME, sec 2224, for a pack somebody else made:
+ * a sticker is 64 bytes in a pack and 68 KiB in `entries`, so one of 64 MiB
+ * asks for 68 GiB of room to be opened whole. The pack is checked first as
+ * `fzn_sticker_pack_open` does, and `head` filled with all but its entries;
+ * then each sticker, in order, is handed to `each`, NULL for the checking
+ * alone. `e` is one entry used for all of them, good until `each` answers:
+ * 1 to go on, 0 for enough. `each` opens no other pack. 1, or 0 for no pack,
+ * nothing handed over. */
+typedef int (*fzn_sticker_each_t)(void *ctx, size_t i, const fzn_sticker_entry_t *e);
+int fzn_sticker_pack_walk(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *head, const uint8_t **data,
+                          size_t *data_len, fzn_sticker_each_t each, void *ctx);
+
 /* The rendition of `role`, or the nearest it has -- inline, main, thumb,
  * then the popup art -- never none for an entry with renditions. */
 const fzn_sticker_rendition_t *fzn_sticker_pick(const fzn_sticker_entry_t *e,

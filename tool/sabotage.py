@@ -5998,6 +5998,28 @@ SABOTAGES = [
 		"a mail cut right after a delimiter has an empty text; mail_test -- sec 2184",
 	),
 	(
+		"sticker-count-past-its-bytes",
+		"sticker/pack.c",
+		"count == 0u || count > rd.left / ENTRY_LEAST)\n",
+		"count == 0u)\n",
+		"a pack's count asks for room its bytes could never fill; sticker_test -- sec 2224",
+	),
+	(
+		"sticker-walk-hands-over-one-id-twice",
+		"sticker/pack.c",
+		"ok = ok && (!ids || distinct(ids, count));\n",
+		"ok = ok && (!ids || distinct(ids, 1u));\n",
+		"two stickers of one id make a reference name either; sticker_test -- sec 2224",
+	),
+	(
+		"sticker-pack-room-for-every-sticker",
+		"node/stickers.c",
+		"\tif (!(w.into = m->entries = calloc(1u, sizeof(*m->entries))))\n",
+		"\tif (!(w.into = m->entries = malloc(m->count * sizeof(*m->entries)))\n"
+		"\t    || !memset(w.into, 1, m->count * sizeof(*m->entries)))\n",
+		"a contact's small pack takes a thousand times its size in memory; files_test -- sec 2224",
+	),
+	(
 		"stickers-listed-to-256",
 		"node/stickers.c",
 		"\tif (k <= 0 || (size_t)k >= sizeof(row) || l->count++ < l->from || l->full)\n",

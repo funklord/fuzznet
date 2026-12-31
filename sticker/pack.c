@@ -7,6 +7,7 @@
 #include "../hex/hex.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---- bytes in and out ------------------------------------------------- */
@@ -192,7 +193,7 @@ static void write_pack(writer_t *w, const fzn_sticker_manifest_t *m,
 	}
 }
 
-static int open_pack(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *out,
+static int open_pack(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *out, int keep,
                      const uint8_t **data, size_t *data_len);
 
 int fzn_sticker_pack_why(const fzn_sticker_manifest_t *m,
@@ -314,7 +315,7 @@ int fzn_sticker_pack_build(const fzn_sticker_manifest_t *m,
 	/* OPENED AGAIN: a pack built is a pack accepted, or nothing is said to
 	 * have been built -- a sound flag with no sound, or a message sticker
 	 * with no box, stops here, not in somebody's conversation. */
-	if (w.over || !open_pack(out, w.len, NULL, NULL, NULL)) {
+	if (w.over || !open_pack(out, w.len, NULL, 0, NULL, NULL)) {
 		/* NOTHING HALF-BUILT LEFT for a caller to take for a pack. */
 		memset(out, 0, w.len <= cap ? w.len : cap);
 		return 0;
@@ -337,13 +338,21 @@ static int type_ok(unsigned v)
 	return v >= FZN_STICKER_STATIC && v <= FZN_STICKER_EMOJI;
 }
 
-/* ONE STICKER read into `e`: 1, or 0. */
+/* THE LEAST A STICKER TAKES IN A PACK: no description, no phrase, one
+ * rendition. A count past what the bytes left could hold is no pack's. */
+#define ENTRY_LEAST 64u
+
+/* ONE STICKER read into `e`: 1, or 0. All of `e` but its phrases is cleared,
+ * and each phrase it has is ended by a NUL: the phrases are 65 KiB, and
+ * clearing them for each sticker of a pack of a million was most of reading
+ * it (sec 2224). */
 static int read_entry(reader_t *rd, fzn_sticker_entry_t *e)
 {
 	const uint8_t *b;
 	size_t k, r;
 
-	memset(e, 0, sizeof(*e));
+	memset(e, 0, offsetof(fzn_sticker_entry_t, keywords));
+	memset(&e->keyword_count, 0, sizeof(*e) - offsetof(fzn_sticker_entry_t, keyword_count));
 	e->id = get64(rd);
 	e->line_id = get64(rd);
 	e->type = (uint8_t)get8(rd);
@@ -365,6 +374,7 @@ static int read_entry(reader_t *rd, fzn_sticker_entry_t *e)
 		    || !(b = take(rd, e->keyword_lens[k])))
 			return 0;
 		memcpy(e->keywords[k], b, e->keyword_lens[k]);
+		e->keywords[k][e->keyword_lens[k]] = '\0';
 		if (!text_ok(e->keywords[k], e->keyword_lens[k]))
 			return 0;
 	}
@@ -410,33 +420,59 @@ static int read_entry(reader_t *rd, fzn_sticker_entry_t *e)
 	return !rd->bad;
 }
 
-/* EVERY RANGE OF `e` INSIDE THE DATA, in 64 bits so a sum cannot wrap. */
-static int inside(const fzn_sticker_entry_t *e, uint32_t dl)
+/* HOW FAR INTO THE DATA `e` reaches, in 64 bits so a sum cannot wrap. */
+static uint64_t reach_of(const fzn_sticker_entry_t *e)
 {
+	uint64_t most = e->audio_len ? (uint64_t)e->audio_offset + e->audio_len : 0u;
 	size_t r;
 
-	if (e->audio_len && (uint64_t)e->audio_offset + e->audio_len > dl)
-		return 0;
-	for (r = 0; r < e->rendition_count; r++)
-		if ((uint64_t)e->renditions[r].offset + e->renditions[r].len > dl)
+	for (r = 0; r < e->rendition_count; r++) {
+		uint64_t end = (uint64_t)e->renditions[r].offset + e->renditions[r].len;
+
+		if (end > most)
+			most = end;
+	}
+	return most;
+}
+
+static int by_id(const void *a, const void *b)
+{
+	uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+
+	return (x > y) - (x < y);
+}
+
+/* `n` IDS EACH THEIR OWN: 1, or 0. Sorted in place: compared each with each,
+ * a pack of a million held its reader for hours (sec 2224). */
+static int distinct(uint64_t *ids, size_t n)
+{
+	size_t i;
+
+	qsort(ids, n, sizeof(ids[0]), by_id);
+	for (i = 1; i < n; i++)
+		if (ids[i] == ids[i - 1u])
 			return 0;
 	return 1;
 }
 
-/* THE PACK OPENED, into `out`'s room -- or, `out` NULL, only checked, each
- * sticker read into one entry here and let go, which is how a build checks
- * what it wrote with no room of its own (fuzzypickles' 140d719 does so).
+/* ONE STICKER'S ROOM, for a pack gone through a sticker at a time. */
+static FZN_PER_THREAD fzn_sticker_entry_t one;
+
+/* THE PACK OPENED: what it says of itself into `out`, and with `keep` its
+ * stickers into `out`'s room. Without, each is read into one entry here and
+ * let go, which is how a pack is gone through and how a build checks what it
+ * wrote with no room of its own, `out` NULL (fuzzypickles' 140d719 does so).
  * Version 5 only: an older pack is `tool/sticker_convert.c`'s (sec 1278). */
-static int open_pack(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *out,
+static int open_pack(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *out, int keep,
                      const uint8_t **data, size_t *data_len)
 {
-	static FZN_PER_THREAD fzn_sticker_entry_t one;
-	reader_t rd, first;
+	reader_t rd;
 	const uint8_t *b;
 	uint32_t dl;
-	uint64_t line_package = 0, pack_id = 0;
-	size_t name_len, count, i, j;
+	uint64_t line_package = 0, pack_id = 0, reach = 0, *ids = NULL;
+	size_t name_len, count, i;
 	unsigned v;
+	int ok = 1;
 
 	if (!pack || len > FZN_STICKER_PACK_MAX_LEN)
 		return 0;
@@ -464,38 +500,38 @@ static int open_pack(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *ou
 		out->name[name_len] = '\0';
 	}
 	count = get32(&rd);
-	if (rd.bad || count == 0u)
+	/* MORE THAN ITS BYTES COULD HOLD is no pack, before room is made for
+	 * them: a file of 30 bytes could ask for 290 TB (sec 2224). */
+	if (rd.bad || count == 0u || count > rd.left / ENTRY_LEAST)
 		return 0;
 	/* NO ROOM FOR THEM is said, never a truncated pack: the count needed. */
 	if (out) {
 		out->count = count;
-		if (count > out->cap || !out->entries)
+		if (keep && (count > out->cap || !out->entries))
 			return 0;
 	}
-	first = rd;
-	for (i = 0; i < count; i++)
-		if (!read_entry(&rd, out ? &out->entries[i] : &one))
-			return 0;
-	dl = get32(&rd);
-	if (rd.bad || !(b = take(&rd, dl)) || rd.left)
+	if (out && !(ids = malloc(count * sizeof(ids[0]))))
 		return 0;
-	if (out) {
-		for (i = 0; i < count; i++)
-			if (!inside(&out->entries[i], dl))
-				return 0;
-	} else {
-		/* READ AGAIN, now the data's length is known. */
-		for (i = 0; i < count; i++)
-			if (!read_entry(&first, &one) || !inside(&one, dl))
-				return 0;
+	for (i = 0; ok && i < count; i++) {
+		fzn_sticker_entry_t *e = keep ? &out->entries[i] : &one;
+		uint64_t end;
+
+		if (!(ok = read_entry(&rd, e)))
+			break;
+		if (ids)
+			ids[i] = e->id;
+		if ((end = reach_of(e)) > reach)
+			reach = end;
 	}
 	/* A REFERENCE NAMES A STICKER BY ID: distinct, or a reference is
 	 * ambiguous. Descriptions may repeat, being optional. */
-	if (out)
-		for (i = 0; i < count; i++)
-			for (j = i + 1u; j < count; j++)
-				if (out->entries[i].id == out->entries[j].id)
-					return 0;
+	ok = ok && (!ids || distinct(ids, count));
+	free(ids);
+	if (!ok)
+		return 0;
+	dl = get32(&rd);
+	if (rd.bad || !(b = take(&rd, dl)) || rd.left || reach > dl)
+		return 0;
 	if (data)
 		*data = b;
 	if (data_len)
@@ -516,13 +552,41 @@ int fzn_sticker_pack_open(const uint8_t *pack, size_t len, fzn_sticker_manifest_
 	memset(out, 0, sizeof(*out));
 	out->entries = entries;
 	out->cap = cap;
-	if (open_pack(pack, len, out, data, data_len))
+	if (open_pack(pack, len, out, 1, data, data_len))
 		return 1;
 	/* WANTING ROOM ALONE keeps the count asked for; anything else is no
 	 * pack, and says nothing to size. */
 	if (!(out->count > out->cap))
 		out->count = 0;
 	return 0;
+}
+
+int fzn_sticker_pack_walk(const uint8_t *pack, size_t len, fzn_sticker_manifest_t *head, const uint8_t **data,
+                          size_t *data_len, fzn_sticker_each_t each, void *ctx)
+{
+	reader_t rd;
+	size_t i;
+
+	if (!pack || !head || !data || !data_len)
+		return 0;
+	memset(head, 0, sizeof(*head));
+	if (!open_pack(pack, len, head, 0, data, data_len)) {
+		head->count = 0;
+		return 0;
+	}
+	/* THE SAME BYTES AGAIN, found to be a pack above: past the version, the
+	 * two ids, the name and the count, to the first sticker. */
+	rd.p = pack;
+	rd.left = len;
+	rd.bad = 0;
+	(void)take(&rd, 1u + 8u + 8u + 1u + head->name_len + 4u);
+	for (i = 0; each && i < head->count; i++) {
+		if (!read_entry(&rd, &one))
+			return 0;
+		if (!each(ctx, i, &one))
+			break;
+	}
+	return 1;
 }
 
 int fzn_sticker_derive_ids(fzn_sticker_manifest_t *m,

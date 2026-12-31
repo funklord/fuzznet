@@ -199,9 +199,10 @@ static void scratch_path(const fzn_node_stickers_t *st, char *out, size_t cap)
 	(void)snprintf(out, cap, "%s/.sticker.%ld.%u", st->files->dir, (long)getpid(), n++);
 }
 
-/* THE PACK `ref` NAMES, opened into `m`, its entries allocated for as many
- * stickers as it holds -- no cap of 64 since sec 702 -- and freed by
- * `pack_done`: NULL when it is not held, or is no pack. What it says of its
+/* THE PACK `ref` NAMES, checked, and what it says of itself in `m`: its bytes,
+ * freed by `pack_done`, or NULL when it is not held, or is no pack. Its
+ * stickers are gone through by `fzn_sticker_pack_walk`, never kept all at
+ * once (sec 2224): the pack is anybody's who sent a line. What it says of its
  * stickers alone is read, sec 2179: a pack is 64 MiB at most, a second to
  * open, and nearly all of it art. The buffer is the pack's length, the art's
  * part of it untouched until `pack_part` reads some. */
@@ -213,7 +214,6 @@ static uint8_t *pack_of(const fzn_node_stickers_t *st, const fzn_node_file_ref_t
 	uint8_t *bytes;
 	size_t len, have = 0, want = PACK_HEAD;
 	uint64_t held = 0;
-	int ok;
 
 	memset(m, 0, sizeof(*m));
 	if (ref->length == 0u || ref->length > FZN_STICKER_PACK_MAX_LEN
@@ -229,16 +229,9 @@ static uint8_t *pack_of(const fzn_node_stickers_t *st, const fzn_node_file_ref_t
 		    || bytes[0] != FZN_STICKER_VERSION)
 			break;
 		have = want;
-		/* ASKED ITS COUNT FIRST, with no room, then read into room for it. */
-		ok = fzn_sticker_pack_open(bytes, len, m, data, data_len);
-		if (!ok && FZN_STICKER_TOO_SMALL(m) && (m->entries = calloc(m->count, sizeof(m->entries[0])))) {
-			m->cap = m->count;
-			ok = fzn_sticker_pack_open(bytes, len, m, data, data_len);
-		}
 		/* READ NO FURTHER THAN WHAT IS HERE: past it are zeros, not the pack. */
-		if (ok && (size_t)(*data - bytes) <= have)
+		if (fzn_sticker_pack_walk(bytes, len, m, data, data_len, NULL, NULL) && (size_t)(*data - bytes) <= have)
 			return bytes;
-		free(m->entries);
 		memset(m, 0, sizeof(*m));
 		if (have == len)
 			break;
@@ -401,18 +394,8 @@ static size_t put_pack_file(const fzn_node_stickers_t *st, const uint8_t *bytes,
 	const uint8_t *data;
 	size_t data_len;
 
-	memset(&m, 0, sizeof(m));
-	/* OPENED WHOLE, every sticker read: asked its count with no room,
-	 * then read into room for it. */
-	if (!fzn_sticker_pack_open(bytes, len, &m, &data, &data_len) && FZN_STICKER_TOO_SMALL(&m)
-	    && (m.entries = calloc(m.count, sizeof(m.entries[0])))) {
-		m.cap = m.count;
-		if (!fzn_sticker_pack_open(bytes, len, &m, &data, &data_len))
-			m.name_len = 0, m.count = 0;
-		free(m.entries);
-		m.entries = NULL;
-	}
-	if (!m.count)
+	/* CHECKED WHOLE, every sticker read. */
+	if (!fzn_sticker_pack_walk(bytes, len, &m, &data, &data_len, NULL, NULL))
 		return bytes[0] < FZN_STICKER_VERSION
 		       ? REPLY("malformed that pack is of version %u; sticker_convert makes it %u\n",
 		               (unsigned)bytes[0], FZN_STICKER_VERSION)
@@ -781,54 +764,66 @@ static size_t list_saved(const fzn_node_stickers_t *st, size_t from, char *reply
 	return REPLY("ok %zu %zu%.*s\n", l.count, from, (int)l.len, rows);
 }
 
+/* One page of a pack's stickers as it is written: from `from`, `at` bytes of
+ * `reply`'s `cap`. */
+struct pack_page {
+	size_t from, at, cap;
+	char *reply;
+};
+
+static int pack_row(void *ctx, size_t i, const fzn_sticker_entry_t *e)
+{
+	struct pack_page *p = ctx;
+	const fzn_sticker_rendition_t *mr = fzn_sticker_pick(e, FZN_STICKER_MAIN);
+	char desc[3u * FZN_STICKER_DESC_MAX + 1u], row[ROW_MAX];
+	size_t d = 0, n;
+
+	if (i < p->from)
+		return 1;
+	(void)fzn_escape((const uint8_t *)e->description, e->description_len, desc, sizeof(desc) - 1u, &d);
+	desc[d] = '\0';
+	/* ITS BOX'S LIMIT LAST, sec 841, 0 for none: after the
+	 * description, which is escaped, so a reader of four fields
+	 * still reads its four. THEN THE BOX ITSELF, sec 864, appended
+	 * so a reader of five still reads five: X Y W H in the main
+	 * rendition's pixels, the fill and ink as the spec writes them,
+	 * the turn, and the main rendition's size the box is measured
+	 * against -- what a client needs to paint the sender's words
+	 * onto the art. */
+	(void)snprintf(row, sizeof(row), "%llu,%u,%u,%s,%u,%u,%u,%u,%u,%08lX,%08lX,%u,%u,%u",
+	               (unsigned long long)e->id, (unsigned)e->type, (unsigned)e->flags, desc,
+	               (unsigned)e->text_limit, (unsigned)e->text_x, (unsigned)e->text_y, (unsigned)e->text_w,
+	               (unsigned)e->text_h, (unsigned long)e->text_fill, (unsigned long)e->text_ink,
+	               (unsigned)e->text_turn, mr ? (unsigned)mr->width : 0u, mr ? (unsigned)mr->height : 0u);
+	n = strlen(row);
+	/* ROOM FOR THE ROW, its space and the newline, as `page` leaves it. */
+	if (p->at + 1u + n + 1u >= p->cap)
+		return 0;
+	p->reply[p->at++] = ' ';
+	memcpy(p->reply + p->at, row, n);
+	p->at += n;
+	return 1;
+}
+
+/* A ROW A STICKER, as many as it holds (sec 702), from `from` on those that
+ * fit the reply. */
 static size_t list_pack(const fzn_node_stickers_t *st, const fzn_node_file_ref_t *ref,
                         size_t from, char *reply, size_t cap)
 {
+	struct pack_page p = { from, 0, cap, reply };
 	fzn_sticker_manifest_t m;
-	char (*rows)[ROW_MAX];
 	const uint8_t *data;
-	size_t data_len, i, out;
+	size_t data_len;
 	uint8_t *bytes = pack_of(st, ref, &m, &data, &data_len);
 
 	if (!bytes)
 		return REPLY("error that pack is not here whole, or is no pack\n");
-	/* A ROW A STICKER, as many as it holds (sec 702). */
-	if (!(rows = calloc(m.count, sizeof(*rows)))) {
-		pack_done(&m, bytes);
-		return REPLY("error no memory to list %zu stickers\n", m.count);
-	}
-	for (i = 0; i < m.count; i++) {
-		char desc[3u * FZN_STICKER_DESC_MAX + 1u];
-		size_t d = 0;
-
-		(void)fzn_escape((const uint8_t *)m.entries[i].description, m.entries[i].description_len,
-		                 desc, sizeof(desc) - 1u, &d);
-		desc[d] = '\0';
-		/* ITS BOX'S LIMIT LAST, sec 841, 0 for none: after the
-		 * description, which is escaped, so a reader of four fields
-		 * still reads its four. THEN THE BOX ITSELF, sec 864, appended
-		 * so a reader of five still reads five: X Y W H in the main
-		 * rendition's pixels, the fill and ink as the spec writes them,
-		 * the turn, and the main rendition's size the box is measured
-		 * against -- what a client needs to paint the sender's words
-		 * onto the art. */
-		{
-			const fzn_sticker_entry_t *e = &m.entries[i];
-			const fzn_sticker_rendition_t *mr = fzn_sticker_pick(e, FZN_STICKER_MAIN);
-
-			(void)snprintf(rows[i], ROW_MAX, "%llu,%u,%u,%s,%u,%u,%u,%u,%u,%08lX,%08lX,%u,%u,%u",
-			               (unsigned long long)e->id, (unsigned)e->type, (unsigned)e->flags,
-			               desc, (unsigned)e->text_limit, (unsigned)e->text_x,
-			               (unsigned)e->text_y, (unsigned)e->text_w, (unsigned)e->text_h,
-			               (unsigned long)e->text_fill, (unsigned long)e->text_ink,
-			               (unsigned)e->text_turn, mr ? (unsigned)mr->width : 0u,
-			               mr ? (unsigned)mr->height : 0u);
-		}
-	}
-	out = page(rows, m.count, from, reply, cap);
-	free(rows);
+	p.at = REPLY("ok %zu %zu", m.count, from);
+	(void)fzn_sticker_pack_walk(bytes, (size_t)ref->length, &m, &data, &data_len, pack_row, &p);
 	pack_done(&m, bytes);
-	return out;
+	reply[p.at++] = '\n';
+	reply[p.at] = '\0';
+	return p.at;
 }
 
 /* ---- the search while typing, sec 1272 --------------------------------- */
@@ -869,53 +864,63 @@ static void said_free(said_pack_t *p)
 	memset(p, 0, sizeof(*p));
 }
 
+/* One sticker's words kept, into the pack `ctx`: `count` is how many are, so
+ * that a pack given up part way frees those. */
+static int said_sticker(void *ctx, size_t i, const fzn_sticker_entry_t *e)
+{
+	said_pack_t *out = ctx;
+	said_sticker_t *w = &out->stickers[i];
+	size_t total = e->description_len, at, k;
+
+	for (k = 0; k < e->keyword_count; k++)
+		total += e->keyword_lens[k];
+	out->count = i + 1u;
+	w->id = e->id;
+	w->words = malloc(total ? total : 1u);
+	w->phrases = calloc(e->keyword_count ? e->keyword_count : 1u, sizeof(*w->phrases));
+	w->lens = calloc(e->keyword_count ? e->keyword_count : 1u, sizeof(*w->lens));
+	if (!w->words || !w->phrases || !w->lens)
+		return 0;
+	memcpy(w->words, e->description, e->description_len);
+	w->desc_len = e->description_len;
+	at = e->description_len;
+	for (k = 0; k < e->keyword_count; k++) {
+		memcpy(w->words + at, e->keywords[k], e->keyword_lens[k]);
+		w->phrases[k] = w->words + at;
+		w->lens[k] = e->keyword_lens[k];
+		at += e->keyword_lens[k];
+	}
+	w->count = e->keyword_count;
+	return 1;
+}
+
 /* A PACK'S WORDS, read once from its file. 0 where it would not read. */
 static int said_read(const fzn_node_stickers_t *st, const uint8_t root[FZN_BLOB_HASH_LEN], said_pack_t *out)
 {
 	fzn_node_file_ref_t ref;
 	fzn_sticker_manifest_t m;
 	const uint8_t *data;
-	size_t data_len, i, k;
+	size_t data_len;
 	uint8_t *bytes;
+	int whole;
 
 	memset(out, 0, sizeof(*out));
 	memcpy(out->root, root, FZN_BLOB_HASH_LEN);
 	if (!fzn_node_stickers_saved(st, root, &ref) || !(bytes = pack_of(st, &ref, &m, &data, &data_len)))
 		return 0;
-	if (m.count && !(out->stickers = calloc(m.count, sizeof(*out->stickers)))) {
+	if (!(out->stickers = calloc(m.count, sizeof(*out->stickers)))) {
 		pack_done(&m, bytes);
 		return 0;
 	}
-	out->count = m.count;
-	for (i = 0; i < m.count; i++) {
-		const fzn_sticker_entry_t *e = &m.entries[i];
-		said_sticker_t *w = &out->stickers[i];
-		size_t total = e->description_len, at;
-
-		for (k = 0; k < e->keyword_count; k++)
-			total += e->keyword_lens[k];
-		w->id = e->id;
-		w->words = malloc(total ? total : 1u);
-		w->phrases = calloc(e->keyword_count ? e->keyword_count : 1u, sizeof(*w->phrases));
-		w->lens = calloc(e->keyword_count ? e->keyword_count : 1u, sizeof(*w->lens));
-		if (!w->words || !w->phrases || !w->lens) {
-			pack_done(&m, bytes);
-			said_free(out);
-			return 0;
-		}
-		memcpy(w->words, e->description, e->description_len);
-		w->desc_len = e->description_len;
-		at = e->description_len;
-		for (k = 0; k < e->keyword_count; k++) {
-			memcpy(w->words + at, e->keywords[k], e->keyword_lens[k]);
-			w->phrases[k] = w->words + at;
-			w->lens[k] = e->keyword_lens[k];
-			at += e->keyword_lens[k];
-		}
-		w->count = e->keyword_count;
-	}
+	/* WHOLE OR NOT AT ALL: with no memory for the last sticker's words, what
+	 * was kept of the others is let go, and the next search reads it anew. */
+	whole = fzn_sticker_pack_walk(bytes, (size_t)ref.length, &m, &data, &data_len, said_sticker, out)
+	        && out->count == m.count && out->stickers[m.count - 1u].words
+	        && out->stickers[m.count - 1u].phrases && out->stickers[m.count - 1u].lens;
 	pack_done(&m, bytes);
-	return 1;
+	if (!whole)
+		said_free(out);
+	return whole;
 }
 
 struct said_walk {
@@ -1120,14 +1125,39 @@ static int from_of(const uint8_t *w, size_t n, size_t *from)
 	return 1;
 }
 
-static const fzn_sticker_entry_t *entry_of(const fzn_sticker_manifest_t *m, uint64_t id)
-{
-	size_t i;
+/* The sticker looked for, and where it is copied. */
+struct wanted {
+	uint64_t id;
+	fzn_sticker_entry_t *into;
+	int found;
+};
 
-	for (i = 0; i < m->count; i++)
-		if (m->entries[i].id == id)
-			return &m->entries[i];
-	return NULL;
+static int entry_is(void *ctx, size_t i, const fzn_sticker_entry_t *e)
+{
+	struct wanted *w = ctx;
+
+	(void)i;
+	if (e->id != w->id)
+		return 1;
+	*w->into = *e;
+	w->found = 1;
+	return 0;
+}
+
+/* THE STICKER OF `id` in the pack `bytes`, in room `pack_done` frees with the
+ * rest of `m`; NULL where it has none, or there is no memory for one. */
+static const fzn_sticker_entry_t *entry_of(fzn_sticker_manifest_t *m, const uint8_t *bytes, size_t len, uint64_t id)
+{
+	struct wanted w = { id, NULL, 0 };
+	fzn_sticker_manifest_t head;
+	const uint8_t *data;
+	size_t data_len;
+
+	if (!(w.into = m->entries = calloc(1u, sizeof(*m->entries))))
+		return NULL;
+	m->cap = 1u;
+	(void)fzn_sticker_pack_walk(bytes, len, &head, &data, &data_len, entry_is, &w);
+	return w.found ? w.into : NULL;
 }
 
 /* A STICKER'S ID, 64 bits since sec 702, as a reference spells it: no
@@ -1177,7 +1207,7 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 		return REPLY("malformed get sticker PACK [ID [ROLE PATH]]\n");
 	if (!(bytes = pack_of(st, ref, &m, &data, &data_len)))
 		return REPLY("error that pack is not here whole, or is no pack\n");
-	if (!(e = entry_of(&m, id))) {
+	if (!(e = entry_of(&m, bytes, (size_t)ref->length, id))) {
 		pack_done(&m, bytes);
 		return REPLY("error that pack has no sticker %llu\n", (unsigned long long)id);
 	}
@@ -1407,26 +1437,38 @@ size_t fzn_node_stickers_local(void *ctx, fzn_origin_t origin, const fzn_request
 	return get_sticker(st, &ref, &at, &left, reply, cap);
 }
 
+struct items_walk {
+	void (*each)(void *ctx, const struct fzn_sticker_entry *e, unsigned main_w, unsigned main_h);
+	void *ctx;
+};
+
+static int item_of(void *ctx, size_t i, const fzn_sticker_entry_t *e)
+{
+	const struct items_walk *w = ctx;
+	const fzn_sticker_rendition_t *mr = fzn_sticker_pick(e, FZN_STICKER_MAIN);
+
+	(void)i;
+	w->each(w->ctx, e, mr ? (unsigned)mr->width : 0u, mr ? (unsigned)mr->height : 0u);
+	return 1;
+}
+
 int fzn_node_stickers_items(const fzn_node_stickers_t *st, const uint8_t root[FZN_BLOB_HASH_LEN],
                             void (*each)(void *ctx, const struct fzn_sticker_entry *e, unsigned main_w,
                                          unsigned main_h),
                             void *ctx)
 {
 	fzn_node_file_ref_t ref;
+	struct items_walk w = { each, ctx };
 	fzn_sticker_manifest_t m;
 	const uint8_t *data;
-	size_t data_len, i;
+	size_t data_len;
 	uint8_t *bytes;
 
 	if (!st || !root || !each || !st->files || !st->settings || !fzn_node_stickers_saved(st, root, &ref))
 		return 0;
 	if (!(bytes = pack_of(st, &ref, &m, &data, &data_len)))
 		return -1;
-	for (i = 0; i < m.count; i++) {
-		const fzn_sticker_rendition_t *mr = fzn_sticker_pick(&m.entries[i], FZN_STICKER_MAIN);
-
-		each(ctx, &m.entries[i], mr ? (unsigned)mr->width : 0u, mr ? (unsigned)mr->height : 0u);
-	}
+	(void)fzn_sticker_pack_walk(bytes, (size_t)ref.length, &m, &data, &data_len, item_of, &w);
 	pack_done(&m, bytes);
 	return 1;
 }

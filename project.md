@@ -113464,3 +113464,20 @@ a list of who is let in, for alarms and for tasks. `add record` refuses a list's
 **Left:** a time said twice (`since=`) is read by the times the acts carry, so acts a thief dates back are kept by a
 second press as by a first (sec 1831). Read and not tried: a contact's device that is not their first, revoked by them, is still let in
 where it was itself granted a login here; and a record dated at the end of time by a member decides its list for good.
+
+## 2224. What a pack, a mail and a peer's lists cost and lose, 2026-12-31 {#parsers-read-whole}
+
+Status:  settled 2026-12-31
+Decides: parsers-read-whole
+
+A review of code nobody had read as a whole: stickers, mail, the jitter buffer, captured output, pressure and
+reconciliation.
+
+**A contact's sticker could end the daemon.** A pack a line names is fetched by itself, to be shown, and was opened with
+room for every sticker it holds: 68 KiB for each, where 64 bytes in the file is enough for one. A pack of 1 MiB asked for
+1 GiB, one of the 64 MiB allowed for 68; and its ids were compared each with each. A pack is now gone through one sticker at a
+time (`fzn_sticker_pack_walk`), its ids sorted, and a count its bytes could not hold is no pack. The worst there can
+be, a million stickers in 64 MiB, takes 0.7 s and 20 MiB beside the file, on a machine at load 160.
+*Rejected:* a cap on stickers, which sec 702 has none of; keeping `fzn_sticker_entry_t` smaller, which every client reads.
+**Tests:** `files_test`, `sticker_test`. Sabotage: `sticker-count-past-its-bytes`,
+`sticker-walk-hands-over-one-id-twice`, `sticker-pack-room-for-every-sticker`.

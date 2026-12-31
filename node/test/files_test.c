@@ -2290,6 +2290,103 @@ static void test_a_large_pack_reads_only_what_is_asked(fzn_node_files_t *files, 
 	(void)fzn_node_files_remove(files, apart.ref.root);
 }
 
+/* WHAT ONE STICKER TAKES IN A PACK at its least: 64 bytes, no phrase, one
+ * rendition of the data's one byte. */
+static size_t least_sticker(uint8_t *at, uint64_t id)
+{
+	memset(at, 0, 64u);
+	fzn_put_be64(at, id);
+	at[16] = FZN_STICKER_STATIC;
+	at[49] = 1u;
+	at[50] = FZN_STICKER_MAIN;
+	at[51] = FZN_STICKER_PNG;
+	at[53] = at[55] = 8u;
+	at[63] = 1u;
+	return 64u;
+}
+
+/* The resident set at its largest so far, in KiB. */
+static long rss_most(void)
+{
+	struct rusage u;
+
+	return getrusage(RUSAGE_SELF, &u) == 0 ? u.ru_maxrss : 0;
+}
+
+static struct {
+	size_t n, wrong;
+} walked;
+
+static void count_one(void *ctx, const struct fzn_sticker_entry *e, unsigned main_w, unsigned main_h)
+{
+	(void)ctx;
+	walked.n++;
+	walked.wrong += e->id != walked.n || e->keyword_count != 0u || main_w != 8u || main_h != 8u;
+}
+
+/* A PACK OF MANY SMALL STICKERS, sec 2224: a quarter of a MiB a contact sends
+ * is read in room of its own size, not in 68 KiB for each of its stickers. */
+#define MANY_SMALL 4000u
+static void test_many_small_stickers_take_no_room(fzn_node_files_t *files)
+{
+	static uint8_t pack[22u + MANY_SMALL * 64u + 5u];
+	static char reply[FZN_REPLY_MAX + 2u];
+	static uint8_t estate[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN];
+	static fzn_node_settings_t ns;
+	uint8_t raw[FZN_NODE_FILE_REF_LEN];
+	fzn_node_file_ref_t ref;
+	fzn_node_stickers_t st;
+	char arg[400], hex[2u * FZN_NODE_FILE_REF_LEN + 1u];
+	size_t at = 22u, i;
+	long before;
+	FILE *f;
+
+	memset(cells, 0, sizeof(cells));
+	memset(estate, 0xe5, sizeof(estate));
+	memset(host, 0x40, sizeof(host));
+	ns.estate = estate;
+	memset(&st, 0, sizeof(st));
+	st.files = files;
+	st.settings = &ns;
+	st.host = host;
+	st.hash = &HASH;
+	pack[0] = FZN_STICKER_VERSION;
+	pack[8] = 7u;
+	fzn_put_be32(pack + 18, MANY_SMALL);
+	for (i = 0; i < MANY_SMALL; i++)
+		at += least_sticker(pack + at, i + 1u);
+	fzn_put_be32(pack + at, 1u);
+	CHECK((f = fopen(src_path, "wb")) != NULL && fwrite(pack, 1u, sizeof(pack), f) == sizeof(pack) && fclose(f) == 0
+	              && fzn_node_files_put_keyed(files, src_path, (const uint8_t *)"a third key of this test's, 32 b.", &ref)
+	                         == FZN_NODE_FILES_OK,
+	      "fixture: a pack of many small stickers");
+	fzn_node_file_ref_write(&ref, raw);
+	for (i = 0; i < sizeof(raw); i++)
+		(void)snprintf(hex + 2u * i, 3u, "%02x", raw[i]);
+
+	before = rss_most();
+	(void)snprintf(arg, sizeof(arg), "sticker %s 4000", hex);
+	CHECK(said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "ok fzn:sticker", 14u),
+	      "a sticker of many was not given");
+	(void)snprintf(arg, sizeof(arg), "sticker %s 4001", hex);
+	CHECK(said_stickers(&st, FZN_VERB_GET, arg, reply, sizeof(reply)) && !strncmp(reply, "error that pack has no", 22u),
+	      "a sticker the pack has not was given");
+	(void)snprintf(arg, sizeof(arg), "sticker %s 3999", hex);
+	CHECK(said_stickers(&st, FZN_VERB_LIST, arg, reply, sizeof(reply))
+	              && !strcmp(reply, "ok 4000 3999 4000,1,0,,0,0,0,0,0,00000000,00000000,0,8,8\n"),
+	      "the last sticker of many was not listed");
+	(void)snprintf(arg, sizeof(arg), "sticker %s", hex);
+	CHECK(said_stickers(&st, FZN_VERB_LIST, arg, reply, sizeof(reply)) && !strncmp(reply, "ok 4000 0 1,1,0,,", 17u)
+	              && reply[strlen(reply) - 1u] == '\n',
+	      "the first page of many stickers was not listed");
+	CHECK(said_stickers(&st, FZN_VERB_ADD, arg, reply, sizeof(reply)) && !strncmp(reply, "ok ", 3u)
+	              && fzn_node_stickers_items(&st, ref.root, count_one, NULL) == 1 && walked.n == MANY_SMALL
+	              && walked.wrong == 0u,
+	      "a pack of many stickers kept was not gone through, each once and in order");
+	CHECK(rss_most() - before < 32L * 1024L, "a pack of a quarter of a MiB was read in tens of MiB of memory");
+	(void)fzn_node_files_remove(files, ref.root);
+}
+
 /* EVERY PACK KEPT IS LISTED, sec 2184: three hundred, a page at a time, each
  * once and the total true on every page. The list ended at 256 and said so many. */
 static void test_every_pack_kept_is_listed(fzn_node_files_t *files)
@@ -3504,6 +3601,7 @@ int main(void)
 		test_the_sticker_verbs_are_this_users(&F);
 		test_a_range_is_read_into_memory(&F, dir);
 		test_a_large_pack_reads_only_what_is_asked(&F, dir);
+		test_many_small_stickers_take_no_room(&F);
 		test_a_key_from_the_content(&F);
 		test_a_pack_file_is_kept_by_its_bytes(&F);
 		test_every_pack_kept_is_listed(&F);

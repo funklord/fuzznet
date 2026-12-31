@@ -878,6 +878,60 @@ static void test_more_than_64(void)
 	CHECK(fzn_sticker_spec_parse(SPEC, sizeof(SPEC) - 1u, &m, err, sizeof(err)), err);
 }
 
+/* What a walk was handed, and where it was to stop. */
+struct walked {
+	size_t n, stop, wrong;
+};
+
+static int walk_one(void *ctx, size_t i, const fzn_sticker_entry_t *e)
+{
+	struct walked *w = ctx;
+
+	w->wrong += i != w->n || e->id != back.entries[i].id || e->keyword_count != back.entries[i].keyword_count
+	            || (e->keyword_count && strcmp(e->keywords[0], back.entries[i].keywords[0]) != 0);
+	return ++w->n != w->stop;
+}
+
+/* A STICKER AT A TIME, sec 2224: the same stickers as opened whole, in order,
+ * ended where the caller says; nothing handed over of what is no pack; and a
+ * count past what the bytes could hold is no pack, never a room to make. */
+static void test_a_pack_gone_through(void)
+{
+	static uint8_t copy[sizeof(pack)];
+	fzn_sticker_manifest_t head, none = { "", 0, 0, NULL, 0, 0, 0 };
+	struct walked w = { 0, 0, 0 };
+	const uint8_t *data;
+	size_t data_len, at;
+	char err[96];
+
+	CHECK(fzn_sticker_spec_parse(SPEC, sizeof(SPEC) - 1u, &m, err, sizeof(err)) && (m.id = 5u) != 0u
+	              && (fill_art(&m), build(&m)) && fzn_sticker_pack_open(pack, pack_len, &back, &data, &data_len)
+	              && back.count > 2u,
+	      "fixture: a pack to go through");
+	CHECK(fzn_sticker_pack_walk(pack, pack_len, &head, &data, &data_len, walk_one, &w) && w.n == back.count
+	              && w.wrong == 0u && head.count == back.count && !head.entries && head.id == 5u
+	              && head.name_len == back.name_len && !strcmp(head.name, back.name),
+	      "a pack gone through was not the pack opened");
+	memset(&w, 0, sizeof(w));
+	w.stop = 2u;
+	CHECK(fzn_sticker_pack_walk(pack, pack_len, &head, &data, &data_len, walk_one, &w) && w.n == 2u,
+	      "a walk told enough went on");
+	/* THE SECOND STICKER WITH THE FIRST'S ID, 64 bits: found, and said of
+	 * no sticker before it is. */
+	memcpy(copy, pack, pack_len);
+	for (at = 0; at + 8u < pack_len && fzn_get_be64(copy + at) != back.entries[1].id; at++)
+		;
+	fzn_put_be64(copy + at, back.entries[0].id);
+	memset(&w, 0, sizeof(w));
+	CHECK(!fzn_sticker_pack_walk(copy, pack_len, &head, &data, &data_len, walk_one, &w) && w.n == 0u
+	              && head.count == 0u,
+	      "a pack of two stickers of one id was gone through");
+	memcpy(copy, pack, pack_len);
+	fzn_put_be32(copy + 18u + back.name_len, 0xfffffff0u);
+	CHECK(!fzn_sticker_pack_open(copy, pack_len, &none, &data, &data_len) && !FZN_STICKER_TOO_SMALL(&none),
+	      "a count its bytes could not hold was answered as wanting room");
+}
+
 /* EVERY TEXT AS LONG AS ITS BYTE SAYS, sec 1278: a name and a description
  * of 255 bytes, and 255 phrases of 255, written as 5 and read back whole;
  * a 256th phrase, or a phrase of 256 bytes, refused by the spec. */
@@ -1010,6 +1064,7 @@ int main(void)
 	test_ids_from_the_art();
 	test_the_pack_id_and_the_paint();
 	test_more_than_64();
+	test_a_pack_gone_through();
 	test_phrases_as_complete_as_written();
 	test_the_search_while_typing();
 	test_kinds_and_picks();
