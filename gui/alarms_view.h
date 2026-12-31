@@ -6,6 +6,9 @@
  * word as well as by weight, never by colour alone -- and since when. Unseen
  * ones first and in bold; "Mark seen" quiets the chosen one.
  *
+ * A BAD ONE CHOSEN SAYS WHAT WOULD GO WITH THE MACHINE, sec 2215: how many
+ * files of the library it alone has, asked as a person chooses the row.
+ *
  * NOTHING HERE CLEARS AN ALARM. The holder's rule: an alarm goes when the
  * machine that raised it finds the problem gone. Seen is all a person adds,
  * and an alarm raised again later is unseen again.
@@ -58,18 +61,23 @@ public:
 	QStringList rows() const;
 	int unseen() const;
 	QString status() const;
+	/* The binary asks answered by a test, as fzn_photo_view's. */
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
 
 private:
 	void said_rows();
+	void read_alone(int row);
 	struct row {
 		/* key: the raiser's 16 hex digits; host: the machine it is about, by name; by: the
-		 * raiser's name where that is another (sec 2198). */
-		QString key, host, by, subject, level, text;
+		 * raiser's name where that is another (sec 2198); about: that machine's own digits. */
+		QString key, host, by, subject, level, text, about;
 		qint64 since_s;
 		bool seen;
 		bool operator==(const row &o) const
 		{
-			return key == o.key && host == o.host && by == o.by && subject == o.subject && level == o.level && text == o.text
+			return key == o.key && host == o.host && by == o.by && about == o.about && subject == o.subject && level == o.level && text == o.text
 			       && since_s == o.since_s && seen == o.seen;
 		}
 	};
@@ -78,6 +86,8 @@ private:
 	QPushButton *m_seen, *m_refresh;
 	QLabel *m_status;
 	QList<row> m_rows;
+	QString m_alone_on, m_alone; /* the machine asked about, and the words for what it alone has */
+	bool m_filling = false;
 	/* THE MACHINES' NAMES, asked again only for a machine not asked of
 	 * before or after NAMES_KEPT_S (sec 2007): asked at every refresh, a
 	 * machine nobody here named cost a request a contact each time. */

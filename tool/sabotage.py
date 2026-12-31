@@ -48164,6 +48164,16 @@ SABOTAGES = [
 		answer = 1;
 """,
 	 "two stickers chosen, one press of Send sends both; sticker_picker_view_test 'two stickers went with the words of one' -- sec 1515"),
+	("alarm-of-a-machine-says-no-files",
+	 "gui/alarms_view.cpp",
+	 "		if (!m_filling)\n			read_alone(r);\n",
+	 "",
+	 "a machine's disk fails and nothing says which files go with it; alarms_view_test 'nothing said what only it has' -- sec 2215"),
+	("alarm-any-says-files",
+	 "gui/alarms_view.cpp",
+	 "if (row >= 0 && row < m_rows.size() && level_rank(m_rows[row].level) < 2) {",
+	 "if (row >= 0 && row < m_rows.size()) {",
+	 "a clock that is off reads as files about to go; alarms_view_test 'said to put files at risk' -- sec 2215"),
 	("every-file-shown-when-answered",
 	 "gui/library_view.cpp",
 	 """		if (can_be(r, what) && roots.contains(m_table->item(r, 0)->data(ROLE_ROOT).toByteArray()))

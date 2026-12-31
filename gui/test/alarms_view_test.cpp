@@ -8,6 +8,7 @@
 
 #include "../alarms_view.h"
 #include "shot.h"
+#include "sole_node.h"
 
 #include <QApplication>
 #include <QPushButton>
@@ -154,6 +155,31 @@ int main(int argc, char **argv)
 		CHECK(w.refresh() && w.rows().size() == 3 && w.unseen() == 1 && t->item(0, 1) != first,
 		      "an alarm seen elsewhere was not shown at the next refresh");
 		wake_seen = 0;
+	}
+	/* WHAT WOULD GO WITH THE MACHINE, sec 2215: said of one that is critical, as it is chosen, and
+	 * of no other; it stands through a refresh, and goes with the choice. */
+	{
+		fzn_alarms_view w(node, nullptr);
+
+		w.answer_binary(sole_binary, nullptr);
+		sole_files = 3;
+		sole_host = BACKUP;
+		CHECK(w.refresh() && w.rows().value(2).contains("RAID") && !w.status().contains("alone has"),
+		      "what a machine alone has was said before one was chosen");
+		w.select(2);
+		CHECK(w.status().contains("backup03 alone has 3 files of your library"),
+		      "a machine's RAID fails, and nothing said what only it has");
+		raid_unseen = 1;
+		CHECK(w.refresh() && w.status().contains("not yet seen") && w.status().contains("backup03 alone has 3 files"),
+		      "a refresh took what the chosen machine alone has off the screen");
+		raid_unseen = 0;
+		sole_host = LAPTOP;
+		CHECK(w.refresh() && w.rows().value(1).contains("clock"), "fixture: the clock second");
+		w.select(1);
+		CHECK(!w.status().contains("alone has"), "a clock that is off was said to put files at risk");
+		w.select(2);
+		CHECK(!w.status().contains("alone has"), "another machine's files were said to go with this one");
+		sole_files = 0;
 	}
 	/* THE ALARM CHOSEN, NOT ITS MACHINE's FIRST, sec 2025: kept by the
 	 * machine's name, the clock's chosen and a refill that moved the RAID

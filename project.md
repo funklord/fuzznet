@@ -112527,6 +112527,10 @@ as lost says how many went with it (`fzn_rpc_library_sole_of`), read before the 
 *On nas alone (37)*, the one with the most first; *All shown: get* then brings those here. It is asked only while
 somebody looks at them, being a walk of all that is held.
 
+**Where an alarm says that a machine is in a bad way** (2026-12-31), a disk that fails first of all, choosing it in the
+alarms view says so too, *backup03 alone has 3 files of your library*, while it can still give them. Of an alarm that
+is critical or an error, and asked as one is chosen, not at each refresh.
+
 *Rejected:* a field in `library_row`, which every program that lists the library reads, and which only this use
 wants; asking `holders` file by file, a round to the node each, 20,000 of them.
 

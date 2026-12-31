@@ -54,7 +54,11 @@ fzn_alarms_view::fzn_alarms_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addLayout(buttons);
 	col->addWidget(m_status);
 
-	connect(m_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) { select(r); });
+	connect(m_table, &QTableWidget::currentCellChanged, [this](int r, int, int, int) {
+		select(r);
+		if (!m_filling)
+			read_alone(r);
+	});
 	qtkit_choose_by_screen_reader(m_table, nullptr);
 	connect(m_seen, &QPushButton::clicked, [this]() { mark_seen(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
@@ -126,8 +130,8 @@ bool fzn_alarms_view::refresh()
 		rows.append({ QString::fromLatin1(a.host), fzn_host_named(m_names, about_of(a)),
 		              about_of(a) == QString::fromLatin1(a.host) ? QString() : fzn_host_named(m_names, QString::fromLatin1(a.host)),
 		              QString::fromUtf8(a.subject),
-		              QString::fromUtf8(a.level), QString::fromUtf8(a.text), (qint64)a.since_s,
-		              a.seen != 0 });
+		              QString::fromUtf8(a.level), QString::fromUtf8(a.text), about_of(a),
+		              (qint64)a.since_s, a.seen != 0 });
 	/* UNSEEN FIRST, then the worst, then the oldest: what needs a person on top. */
 	std::stable_sort(rows.begin(), rows.end(), [](const row &x, const row &y) {
 		if (x.seen != y.seen)
@@ -143,6 +147,7 @@ bool fzn_alarms_view::refresh()
 		return true;
 	}
 	m_rows = rows;
+	m_filling = true;
 	/* THE ALARM CHOSEN KEPT BY ITS RAISER's KEY AND SUBJECT, sec 2025: kept
 	 * by the machine's name, a refill chose that machine's first alarm,
 	 * and Mark seen marked it. One gone leaves nothing chosen. */
@@ -169,6 +174,7 @@ bool fzn_alarms_view::refresh()
 	}
 	m_table->resizeRowsToContents();
 	place.restore();
+	m_filling = false;
 	said_rows();
 	select(m_table->currentRow());
 	return true;
@@ -186,7 +192,31 @@ void fzn_alarms_view::said_rows()
 	else
 		m_status->setText(tr("%1, all seen. Each goes by itself once its machine finds the problem gone.")
 		                          .arg(fzn_count_words(m_rows.size(), "alarm", "alarms")));
+	const int r = m_table->currentRow();
+	if (r >= 0 && r < m_rows.size() && !m_alone.isEmpty() && m_rows[r].about == m_alone_on)
+		m_status->setText(m_status->text() + QLatin1Char(' ') + m_alone);
 	fzn_keep_answer::said(m_status);
+}
+
+/* WHAT WOULD GO WITH THE MACHINE, sec 2215: said of one that is critical or in error, a disk that
+ * fails first of all, while there is still time. A node that cannot say adds nothing. */
+void fzn_alarms_view::read_alone(int row)
+{
+	const bool said = !m_alone.isEmpty();
+
+	m_alone_on.clear();
+	m_alone.clear();
+	if (row >= 0 && row < m_rows.size() && level_rank(m_rows[row].level) < 2) {
+		const QByteArray host = QByteArray::fromHex(m_rows[row].about.toLatin1()).leftJustified(32, '\0', true);
+		const size_t files = fzn_rpc_library_sole_of(&m_rpc->c, (const uint8_t *)host.constData());
+
+		m_alone_on = m_rows[row].about;
+		if (files)
+			m_alone = tr("%1 alone has %2 of your library: get them on another device while it can still give them.")
+			                  .arg(m_rows[row].host, fzn_count_words((long long)files, "file", "files"));
+	}
+	if (said || !m_alone.isEmpty())
+		said_rows();
 }
 
 void fzn_alarms_view::select(int row)
@@ -231,6 +261,14 @@ int fzn_alarms_view::unseen() const
 	for (const row &r : m_rows)
 		n += r.seen ? 0 : 1;
 	return n;
+}
+
+void fzn_alarms_view::answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+                                                  size_t *reply_len),
+                                    void *ctx)
+{
+	m_rpc->c.binary_answer = answer;
+	m_rpc->c.binary_ctx = ctx;
 }
 
 QString fzn_alarms_view::status() const { return m_status->text(); }
