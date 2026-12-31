@@ -18259,7 +18259,9 @@ static size_t sibling_link_local(fzn_origin_t origin, int unlink, const uint8_t 
 	if (!node_apply.store || !routing_self)
 		return (size_t)snprintf(reply, cap, "error this node keeps no estate\n");
 	if (memcmp(key, routing_self, FZN_PUBKEY_LEN) == 0)
-		return (size_t)snprintf(reply, cap, "error that is this host\n");
+		return (size_t)snprintf(reply, cap, "error that is this host, which sends itself nothing: unlink it from another "
+		                                    "of your devices, or revoke it there to end what it may do; to clear this "
+		                                    "one, take it out there first and then reset it here\n");
 	if (!unlink) {
 		if (!fzn_node_siblings_unlinked(node_apply.store, key, NULL))
 			return (size_t)snprintf(reply, cap, "error that host is not unlinked here\n");
