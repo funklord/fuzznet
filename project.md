@@ -44980,8 +44980,9 @@ groups its user is in.
 - ~~**A removed member learns nothing more**, its removal included: acts
   are served only to members.~~ It is told its removal since sec 649. A
   leave is its own act, so a leaver knows.
-- **A log is served whole when heads disagree**, from place 1, bounded by
-  one reply: a fork deep in a log longer than a reply does not resolve.
+- ~~**A log is served whole when heads disagree**, from place 1, bounded by
+  one reply: a fork deep in a log longer than a reply does not resolve.~~
+  It is read to its end since sec 2230.
 - **A left group's log is kept for good**, within the 256 held.
 - **Members who are not each other's contacts** learn acts only through
   a host that knows both; B and C in the live test learn from A.
@@ -113716,21 +113717,39 @@ they part stand, as before; and a line that goes on from the other's end is the 
 **What is kept.** A group's row takes version 6, the two counts at its end. An older one is read anew from its acts once, at the
 start; one whose acts this build does not all read is kept as it is and weighs what could be read.
 
+**A line longer than an answer is read to its end.** The heads two hosts compare say that their lines differ, and not which stands; and
+the answer was one message from the log's start, so a line that parted later than that was never seen to its end, and the
+two stayed apart (sec 626). A full answer is now followed by asks, one group at a time:
+
+- `fzn_group_log_ask` (CMD GROUPS 13, SUBCMD 75, `node/group_act_record.situ`): places of the asker's line, the head first and each
+  twice as far back, with the hash there, and what the line weighs. `fzn_group_log_part` (76): how long the answerer's line
+  is, its last hash, what it weighs, and its acts after the highest place in common. An asker whose line weighs more is
+  sent none, and the answerer asks back soon. Whoever was taken out is answered as far as their removal.
+- **A host that lies is bounded.** One line is 256 asks and 8 MiB at the most, and another person's host has the time a talk with an
+  outsider has, four such at once. What it says its line weighs is a claim: where the acts do not bear it out, or a line of
+  more than eight asks comes to nothing, that host is read no further than one answer for ten minutes, then twenty, up to six
+  hours. One who is no member as the group stands here is never read past one answer, and starts no round here by asking.
+
 **Two builds.** What an act is has not changed, and an older host takes any line this one makes. Where two lines part it goes by the lower
 hash alone, so it may keep the other line: then the heads the two compare differ, each keeps its own, and members and
 epochs differ between them until it is updated, when it takes the heavier at its first round. A removal undone before the
-update is not brought back by it, as its line is held nowhere: it is made again by hand.
+update is not brought back by it, as its line is held nowhere: it is made again by hand. An older build answers the new ask with
+nothing, and a long line of its is then judged by its first answer. **The log says it**: a host that goes on
+bringing a line that does not stand, over three answers and two and a half minutes, is named with the group at level note,
+once, and once more when it has stopped. Meanwhile neither's asking calls the other to a round out of its turn.
 
 *Rejected:* a removal that beats only its subject's acts at that place (they go back one place further); the founder's or an estate's
 rank as the first weight (the founder leaves, and an estate's ranks are not the group's to read); another admin's host
 signing a removal again that was lost with its maker gone (it would be made by nobody's decision).
 
 **Tests:** `groups_test`: six removals each answered by an act of the lower hash; one taken out going back one to five places, the
-remover gone; a removal beside honest acts; an admin taken out who goes back and removes three; a line read in pieces, and
+remover gone; a removal beside honest acts; an admin taken out who goes back and removes twenty; a line read in pieces, and
 a stop at every write; forty drawings of removals, additions, votes, partitions, older copies put back and lines heard in
-part, every host equal at the end. `group_log_test`: a group kept by an older build. Sabotage: `group-fork-heavier-stands`,
+part, every host equal at the end, and forty with each line read by asks; a line read by asks, claimed heavier, gone silent,
+changed meanwhile, told in part. `group_log_test`: a group kept by an older build. Sabotage: `group-fork-heavier-stands`,
 `group-weight-counts-removals`, `group-weight-not-by-a-device-out`, `group-weight-counts-admins-first`,
-`group-weight-kept-in-the-row`, `group-weight-old-row-read-anew`.
+`group-weight-kept-in-the-row`, `group-weight-old-row-read-anew`, `group-line-not-read-on`, `group-line-places-from-the-start`,
+`group-line-behind-not-said`, `group-line-lie-not-seen`, `group-line-told-past-a-removal`, `group-line-of-another-group`.
 
 **Left:**
 

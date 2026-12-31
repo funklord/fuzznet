@@ -53,3 +53,49 @@ struct fzn_group_act_host {
 	u16  len;
 	u8   entry[len] [holds = fzn_contact_device];   // an fzn_contact_device
 }
+
+// ANOTHER HOST'S LINE OF A GROUP'S LOG, READ TO ITS END, sec 2230 (CMD GROUPS
+// 13, SUBCMD 75, answered 76). The heads GROUP_SYNC compares say that two
+// lines differ and not which stands, and its answer is one message whatever
+// the log's length: a line past it was never read to its end, and the two
+// hosts stayed apart. The asker names places of its own line, the newest
+// first, each further back than the one before, and what that line weighs;
+// it is answered from the highest the two have in common, a message at a
+// time. A host from before sec 2230 answers nothing, and its lines are judged
+// by GROUP_SYNC's one message as before.
+struct fzn_group_log_ask {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 75];
+	u8   version [must_eq = 1];
+	u8   group[32];
+	u32  admins_out;                        // on the asker's line, of admins by a majority
+	u32  members_out;                       // and of members by an admin
+	u8   count [min = 1, max = 24];
+	fzn_group_log_place places[count];
+}
+
+struct fzn_group_log_place {
+	u32  place [min = 1];                   // how many acts of the line
+	u8   hash[32];                          // the last of them's
+}
+
+// THE ANSWER: what the answerer's own line is, and the acts of it past the
+// place in common, in order, as many as fit; none where the asker's weighs
+// more. What it says its line weighs is a claim, held against the acts.
+struct fzn_group_log_part {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 76];
+	u8   version [must_eq = 1];
+	u8   group[32];
+	u32  seq [min = 1];                     // how many acts its line has
+	u8   head[32];                          // the last of them's hash
+	u32  admins_out;
+	u32  members_out;
+	u16  count [max = 1024];
+	fzn_group_log_entry acts[count];
+}
+
+struct fzn_group_log_entry {
+	u16  len;
+	u8   act[len];                          // a fzn_group_act, opened as it is taken
+}

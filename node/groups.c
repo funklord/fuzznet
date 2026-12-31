@@ -1,5 +1,6 @@
 /* Groups as a host uses them: project.md sec 626, and the header. */
 #include "groups.h"
+#include "../wire/bytes.h"
 #include "responsible.h"
 
 #include <stdarg.h>
@@ -346,6 +347,186 @@ size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_los
 	free(lost->acts);
 	memset(lost, 0, sizeof(*lost));
 	return made;
+}
+
+/* ---- another host's line read to its end, sec 2230 ------------------------ */
+
+void fzn_node_groups_read_free(fzn_node_groups_reading_t *r)
+{
+	if (r)
+		fzn_group_tail_free(&r->tail);
+}
+
+static int read_over(fzn_node_groups_reading_t *r, fzn_node_groups_read_end_t end)
+{
+	fzn_group_tail_free(&r->tail);
+	r->end = end;
+	return 0;
+}
+
+/* THE NEXT ASK: from the end of what is read of theirs, or from `r->reached` of the log
+ * held; the first names places further and further back. */
+static size_t read_ask(const fzn_node_groups_t *g, fzn_node_groups_reading_t *r, const fzn_group_t *held, uint8_t *request,
+                       size_t cap)
+{
+	static fzn_group_log_ask_t ask;
+
+	memcpy(ask.group, r->group, FZN_GROUP_ID_LEN);
+	ask.weight = held->weight;
+	ask.n = 1u;
+	if (r->tail.on) {
+		ask.places[0].place = r->tail.g->seq;
+		memcpy(ask.places[0].hash, r->tail.g->head, 32u);
+	} else if (!r->reached) {
+		ask.n = fzn_group_log_places(&g->log, held, ask.places);
+	} else if (!fzn_group_log_place_of(&g->log, r->group, r->reached, &ask.places[0])) {
+		return 0;
+	}
+	r->asks++;
+	return fzn_group_log_ask_write(&ask, request, cap);
+}
+
+size_t fzn_node_groups_read_begin(const fzn_node_groups_t *g, fzn_node_groups_reading_t *r,
+                                  const uint8_t id[FZN_GROUP_ID_LEN], uint8_t *request, size_t cap)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *held_room;
+	fzn_group_t *const held = group_room(&held_room);
+
+	if (!g || !r || !r->take || !r->judge || !id || !request || !held)
+		return 0;
+	fzn_group_tail_free(&r->tail);
+	r->reached = 0;
+	r->asks = 0;
+	r->claimed = 0;
+	r->end = FZN_NODE_GROUPS_READ_ON;
+	memcpy(r->group, id, FZN_GROUP_ID_LEN);
+	if (fzn_group_log_get(g->log.store, id, held) != FZN_GROUP_LOG_OK)
+		return 0;
+	return read_ask(g, r, held, request, cap);
+}
+
+int fzn_node_groups_read_step(const fzn_node_groups_t *g, fzn_node_groups_reading_t *r, const uint8_t *reply,
+                              size_t reply_len, uint8_t *request, size_t cap, size_t *request_len)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *held_room;
+	fzn_group_t *held = group_room(&held_room);
+	fzn_group_log_part_t part;
+	fzn_group_offer_t did;
+	size_t at, i, took = 0;
+	uint32_t reached;
+	int heavier, whole;
+
+	if (!held || fzn_group_log_get(g->log.store, r->group, held) != FZN_GROUP_LOG_OK)
+		return read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+	if (!reply || !fzn_group_log_part_read(reply, reply_len, &part) || memcmp(part.group, r->group, FZN_GROUP_ID_LEN) != 0)
+		return read_over(r, FZN_NODE_GROUPS_READ_SILENT);
+	heavier = fzn_group_outweighs(&part.weight, &held->weight);
+	if (r->asks == 1u)
+		r->claimed = heavier > 0;
+	for (i = 0, at = 0; i < part.n; i++) {
+		const size_t len = fzn_get_be16(part.acts + at);
+
+		if (r->take(r->ctx, part.acts + at + 2u, len, &r->tail) != FZN_GROUP_LOG_OK)
+			break;
+		at += 2u + len;
+		took++;
+	}
+	if (r->tail.on) {
+		/* NOTHING PUT TO WHAT IS READ OF IT: they have another line by now. */
+		if (part.n && !took && !r->tail.ended)
+			return read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+		/* ALL THAT WILL COME, or all that is worth it: a line that says itself it
+		 * weighs less cannot stand. */
+		whole = took < part.n || !part.n || r->tail.ended || r->tail.g->seq >= part.seq || heavier < 0
+		        || r->asks >= FZN_NODE_GROUPS_READ_ASKS;
+		did = r->judge(r->ctx, &r->tail, whole);
+		if (did == FZN_GROUP_OFFER_LOST)
+			return read_over(r, r->claimed ? FZN_NODE_GROUPS_READ_UNPROVED : FZN_NODE_GROUPS_READ_LOST);
+		if (whole)
+			return read_over(r, FZN_NODE_GROUPS_READ_SAME);
+		if (did != FZN_GROUP_OFFER_ASIDE) {
+			/* TAKEN AS FAR AS IT WAS READ, and the rest goes on it at the head. */
+			if (!(held = group_room(&held_room)) || fzn_group_log_get(g->log.store, r->group, held) != FZN_GROUP_LOG_OK)
+				return read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+			r->reached = did == FZN_GROUP_OFFER_HELD ? r->reached : held->seq;
+		}
+	} else {
+		static fzn_group_act_t a;
+
+		/* ALL OF IT ON THE LOG HELD so far: on from the last of it. */
+		if (!part.n)
+			return read_over(r, heavier < 0   ? FZN_NODE_GROUPS_READ_LOST
+			                    : heavier > 0 ? FZN_NODE_GROUPS_READ_UNPROVED
+			                                  : FZN_NODE_GROUPS_READ_SAME);
+		if (took < part.n || fzn_group_log_get(g->log.store, r->group, held) != FZN_GROUP_LOG_OK)
+			return read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+		for (i = 0, at = 0; i + 1u < part.n; i++)
+			at += 2u + fzn_get_be16(part.acts + at);
+		if (fzn_group_act_decode(part.acts + at + 2u, fzn_get_be16(part.acts + at), &a) != FZN_GROUP_ACT_OK)
+			return read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+		reached = a.seq + 1u;
+		if (reached >= part.seq || r->asks >= FZN_NODE_GROUPS_READ_ASKS)
+			return read_over(r, FZN_NODE_GROUPS_READ_SAME);
+		if (reached <= r->reached)
+			return read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+		r->reached = reached;
+	}
+	*request_len = read_ask(g, r, held, request, cap);
+	return *request_len ? 1 : read_over(r, FZN_NODE_GROUPS_READ_MOVED);
+}
+
+size_t fzn_node_groups_read_answer(const fzn_node_groups_t *g, const fzn_group_log_ask_t *ask, uint32_t until,
+                                   uint8_t *reply, size_t cap, int *behind)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *held_room;
+	fzn_group_t *const held = group_room(&held_room);
+	fzn_group_log_part_t part;
+	fzn_group_log_place_t mine;
+	uint32_t from = 1u, end;
+	uint8_t *acts = NULL;
+	size_t i, n = 0, wrote;
+
+	if (!g || !ask || !reply || !behind)
+		return 0;
+	*behind = 0;
+	if (!held || fzn_group_log_get(g->log.store, ask->group, held) != FZN_GROUP_LOG_OK)
+		return 0;
+	end = until && until < held->seq ? until : held->seq;
+	memset(&part, 0, sizeof(part));
+	if (!fzn_group_log_place_of(&g->log, held->id, end, &mine))
+		return 0;
+	memcpy(part.group, held->id, FZN_GROUP_ID_LEN);
+	memcpy(part.head, mine.hash, 32u);
+	part.seq = end;
+	/* ONE CUT SHORT claims nothing: what the whole weighs its first part does not show. */
+	part.weight = end < held->seq ? ask->weight : held->weight;
+	*behind = fzn_group_outweighs(&ask->weight, &held->weight) > 0;
+	for (i = 0; i < ask->n; i++)
+		if (ask->places[i].place > from && ask->places[i].place <= end
+		    && fzn_group_log_place_of(&g->log, held->id, ask->places[i].place, &mine)
+		    && memcmp(mine.hash, ask->places[i].hash, 32u) == 0)
+			from = mine.place;
+	if (!*behind && from < end && cap > FZN_GROUP_LOG_PART_HEAD) {
+		const size_t room = cap - FZN_GROUP_LOG_PART_HEAD;
+
+		if (!(acts = malloc(room)))
+			return 0;
+		while (from < end && part.n < FZN_GROUP_LOG_ACTS_MAX && room - part.acts_len > 2u
+		       && fzn_group_log_act(&g->log, held->id, from, acts + part.acts_len + 2u, room - part.acts_len - 2u, &n)
+		                  == FZN_GROUP_LOG_OK) {
+			fzn_put_be16(acts + part.acts_len, (uint16_t)n);
+			part.acts_len += 2u + n;
+			part.n++;
+			from++;
+		}
+		part.acts = acts;
+	}
+	wrote = fzn_group_log_part_write(&part, reply, cap);
+	free(acts);
+	return wrote;
 }
 
 /* `at` 0 is now. */

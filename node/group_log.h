@@ -298,6 +298,49 @@ fzn_group_log_err_t fzn_group_log_settle(const fzn_group_log_ops_t *ops, fzn_gro
 fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const uint8_t *bytes,
                                         size_t len, fzn_group_offer_t *did, size_t *dropped);
 
+/* ---- another host's line, asked for and answered, sec 2230 ---------------- */
+
+/* A PLACE OF A LINE: after how many acts, and the last of them's hash. */
+typedef struct fzn_group_log_place {
+	uint32_t place;
+	uint8_t hash[32];
+} fzn_group_log_place_t;
+
+#define FZN_GROUP_LOG_PLACES_MAX 24u
+#define FZN_GROUP_LOG_ACTS_MAX 1024u
+#define FZN_GROUP_LOG_ASK_MAX (3u + FZN_GROUP_ID_LEN + 9u + FZN_GROUP_LOG_PLACES_MAX * 36u)
+#define FZN_GROUP_LOG_PART_HEAD (3u + FZN_GROUP_ID_LEN + 4u + 32u + 8u + 2u)
+
+/* `node/group_act_record.situ`'s `fzn_group_log_ask` and `fzn_group_log_part`, as read. */
+typedef struct fzn_group_log_ask {
+	uint8_t group[FZN_GROUP_ID_LEN];
+	fzn_group_weight_t weight;
+	size_t n;
+	fzn_group_log_place_t places[FZN_GROUP_LOG_PLACES_MAX];
+} fzn_group_log_ask_t;
+
+typedef struct fzn_group_log_part {
+	uint8_t group[FZN_GROUP_ID_LEN];
+	uint32_t seq;
+	uint8_t head[32];
+	fzn_group_weight_t weight;
+	size_t n;            /* how many acts it carries */
+	const uint8_t *acts; /* each after its length in two octets, in the message */
+	size_t acts_len;
+} fzn_group_log_part_t;
+
+size_t fzn_group_log_ask_write(const fzn_group_log_ask_t *ask, uint8_t *out, size_t cap);
+int fzn_group_log_ask_read(const uint8_t *bytes, size_t len, fzn_group_log_ask_t *out);
+size_t fzn_group_log_part_write(const fzn_group_log_part_t *part, uint8_t *out, size_t cap);
+int fzn_group_log_part_read(const uint8_t *bytes, size_t len, fzn_group_log_part_t *out);
+
+/* THE PLACE after the first `place` acts of the log held of group `id`; 0 when not held. */
+int fzn_group_log_place_of(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN], uint32_t place,
+                           fzn_group_log_place_t *out);
+/* PLACES OF `g`'S LOG for an ask: its head, and further back by twice as much each time. */
+size_t fzn_group_log_places(const fzn_group_log_ops_t *ops, const fzn_group_t *g,
+                            fzn_group_log_place_t places[FZN_GROUP_LOG_PLACES_MAX]);
+
 /* WHAT A DEVICE ITS PERSON TOOK OUT DID PAST ITS CUT, TAKEN BEFORE THIS HOST HEARD, sec
  * 2051: the acts of group `id` from place `floor` (1 at least) to the head judged by
  * `ops->out` as one held is, and the log cut back to the first found -- it and every act

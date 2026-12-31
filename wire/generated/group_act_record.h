@@ -8656,6 +8656,870 @@ situ_err_t fzn_group_act_record_fzn_group_act_hosts_check(situ_view_t view, uint
 #define FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_COUNT_CHECK 0u
 #define FZN_GROUP_ACT_RECORD_FZN_GROUP_ACT_HOSTS_ENTRIES_CHECK 1u
 
+/* ---- struct fzn_group_log_place ---- */
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_FIXED 36u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_MIN   36u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_MAX   36u
+
+/* INVALIDATION: nothing invalidates a fzn_group_log_place view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_place_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_FIXED, out);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_PLACE_VALUE_MIN 1u
+
+/** fzn_group_log_place.place : u32  at AbsoluteStatic(0x00)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_place_place_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 0u));
+}
+static inline void fzn_group_act_record_fzn_group_log_place_place_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 0u, (uint32_t)value);
+}
+
+/** fzn_group_log_place.hash : u8  at AbsoluteStatic(0x04)
+ * size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_HASH_COUNT 32u
+static inline uint8_t *fzn_group_act_record_fzn_group_log_place_hash_ptr(situ_view_t view)
+{
+	return situ_base(view) + 4u;
+}
+
+/** How many bytes a whole `fzn_group_log_place` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_place_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_FIXED;
+	return have >= FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_place_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_place_check(situ_view_t view, uint32_t *which);
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_PLACE_CHECK 0u
+
+/* ---- struct fzn_group_log_ask ---- */
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_SIZE_MIN   80u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_SIZE_MAX   908u
+
+/* INVALIDATION: a fzn_group_log_ask view, and every view derived from
+ * it, is invalidated by writing `count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_ask_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_CMD_VALUE_MIN 13u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_CMD_VALUE_MAX 13u
+
+/** fzn_group_log_ask.cmd : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_ask_cmd_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_ask_cmd_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_group_act_record_fzn_group_log_ask_cmd_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_SUBCMD_VALUE_MIN 75u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_SUBCMD_VALUE_MAX 75u
+
+/** fzn_group_log_ask.subcmd : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_ask_subcmd_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_ask_subcmd_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_group_act_record_fzn_group_log_ask_subcmd_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_VERSION_VALUE_MIN 1u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_VERSION_VALUE_MAX 1u
+
+/** fzn_group_log_ask.version : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_ask_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_ask_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_group_act_record_fzn_group_log_ask_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_group_log_ask.group : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_GROUP_COUNT 32u
+static inline uint8_t *fzn_group_act_record_fzn_group_log_ask_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 3u;
+}
+
+/** fzn_group_log_ask.admins_out : u32  at AbsoluteStatic(0x23)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_ask_admins_out_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 35u));
+}
+static inline void fzn_group_act_record_fzn_group_log_ask_admins_out_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 35u, (uint32_t)value);
+}
+
+/** fzn_group_log_ask.members_out : u32  at AbsoluteStatic(0x27)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_ask_members_out_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 39u));
+}
+static inline void fzn_group_act_record_fzn_group_log_ask_members_out_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 39u, (uint32_t)value);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_COUNT_VALUE_MIN 1u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_COUNT_VALUE_MAX 24u
+
+/** fzn_group_log_ask.count : u8  at AbsoluteStatic(0x2B)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_ask_count_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[43u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_ask_count_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 43u);
+}
+/* No plain setter: `count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_group_act_record_fzn_group_log_ask_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_group_log_ask.places : fzn_group_log_place  at AbsoluteStatic(0x2C)
+ * size=Bounded(36, 864) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_ask_places_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[43u]));
+}
+static inline situ_err_t fzn_group_act_record_fzn_group_log_ask_places_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PLACE_SIZE_FIXED;
+	const uint32_t base   = 44u;
+
+	if (index >= fzn_group_act_record_fzn_group_log_ask_places_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_PLACES_PLACE_VALUE_MIN 1u
+
+/** How many bytes a whole `fzn_group_log_ask` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 44u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_group_log_ask.places: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 44u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[43u])), 36u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_group_act_record_fzn_group_log_ask_count_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[43u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_ask_check(situ_view_t view, uint32_t *which);
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_CMD_CHECK 0u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_SUBCMD_CHECK 1u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_VERSION_CHECK 2u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_COUNT_CHECK 3u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ASK_PLACES_CHECK 4u
+
+/* ---- struct fzn_group_log_entry ---- */
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ENTRY_SIZE_MIN   2u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ENTRY_SIZE_MAX   65537u
+
+/* INVALIDATION: a fzn_group_log_entry view, and every view derived from
+ * it, is invalidated by writing `len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_entry_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ENTRY_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** fzn_group_log_entry.len : u16  at AbsoluteStatic(0x00)
+ * size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_group_act_record_fzn_group_log_entry_len_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 0u));
+}
+/* No plain setter: `len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_group_act_record_fzn_group_log_entry_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_group_log_entry.act : u8  at AbsoluteStatic(0x02)
+ * size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_entry_act_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u))),
+		situ_remaining_u32(view.limit, 2u));
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_entry_act_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `fzn_group_log_entry` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_entry_extent(situ_view_t view)
+{
+	uint8_t padded[3];
+
+	if (!situ_in_bounds(view, 0u, 3u)) {
+		view = situ_view_padded(view, padded, 3u);
+	}
+
+	uint32_t extent = 2u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 0u)))));
+	return extent;
+}
+
+/** How many bytes a whole `fzn_group_log_entry` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_entry_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 2u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_group_log_entry.act: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 2u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 0u)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_group_act_record_fzn_group_log_entry_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 0u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_entry_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_entry_check(situ_view_t view, uint32_t *which);
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ENTRY_ACT_CHECK 0u
+
+/* ---- struct fzn_group_log_part ---- */
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SIZE_MIN   81u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SIZE_MAX   67109969u
+
+/* INVALIDATION: a fzn_group_log_part view, and every view derived from
+ * it, is invalidated by writing `count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_part_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_CMD_VALUE_MIN 13u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_CMD_VALUE_MAX 13u
+
+/** fzn_group_log_part.cmd : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_part_cmd_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_part_cmd_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_group_act_record_fzn_group_log_part_cmd_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SUBCMD_VALUE_MIN 76u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SUBCMD_VALUE_MAX 76u
+
+/** fzn_group_log_part.subcmd : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_part_subcmd_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_part_subcmd_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_group_act_record_fzn_group_log_part_subcmd_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_VERSION_VALUE_MIN 1u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_VERSION_VALUE_MAX 1u
+
+/** fzn_group_log_part.version : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_act_record_fzn_group_log_part_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_group_act_record_fzn_group_log_part_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_group_act_record_fzn_group_log_part_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_group_log_part.group : u8  at AbsoluteStatic(0x03)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_GROUP_COUNT 32u
+static inline uint8_t *fzn_group_act_record_fzn_group_log_part_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 3u;
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SEQ_VALUE_MIN 1u
+
+/** fzn_group_log_part.seq : u32  at AbsoluteStatic(0x23)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_part_seq_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 35u));
+}
+static inline void fzn_group_act_record_fzn_group_log_part_seq_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 35u, (uint32_t)value);
+}
+
+/** fzn_group_log_part.head : u8  at AbsoluteStatic(0x27)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_HEAD_COUNT 32u
+static inline uint8_t *fzn_group_act_record_fzn_group_log_part_head_ptr(situ_view_t view)
+{
+	return situ_base(view) + 39u;
+}
+
+/** fzn_group_log_part.admins_out : u32  at AbsoluteStatic(0x47)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_part_admins_out_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 71u));
+}
+static inline void fzn_group_act_record_fzn_group_log_part_admins_out_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 71u, (uint32_t)value);
+}
+
+/** fzn_group_log_part.members_out : u32  at AbsoluteStatic(0x4B)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_part_members_out_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 75u));
+}
+static inline void fzn_group_act_record_fzn_group_log_part_members_out_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 75u, (uint32_t)value);
+}
+
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_COUNT_VALUE_MAX 1024u
+
+/** fzn_group_log_part.count : u16  at AbsoluteStatic(0x4F)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_group_act_record_fzn_group_log_part_count_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 79u));
+}
+/* No plain setter: `count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_group_act_record_fzn_group_log_part_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_group_log_part.acts : fzn_group_log_entry  at AbsoluteStatic(0x51)
+ * size=Bounded(0, 67109888) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_part_acts_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 79u)));
+}
+/** Element `index`, walked: these have no single size, so
+ * there is no stride to index by.
+ *
+ * O(index). A loop calling this for every element is
+ * O(n^2); walk the run with `fzn_group_act_record_fzn_group_log_part_acts_next` instead.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_part_acts_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	uint32_t at = 81u;
+	uint32_t n  = 0u;
+
+	if (index >= fzn_group_act_record_fzn_group_log_part_acts_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_group_act_record_fzn_group_log_entry_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (n == index) {
+			return situ_view_sub(view, at, size, out);
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return SITU_ERR_BOUNDS;
+}
+
+/** The element after the one `cursor` last handed out, or the
+ * first for a zeroed cursor: SITU_OK with *out set, SITU_ERR_BOUNDS
+ * once the run is over. `_at` walks from the start on every call;
+ * this walks from where the last call stopped, so a pass over the
+ * whole run is linear. */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_part_acts_next(situ_view_t view, situ_cursor_t *cursor, situ_view_t *out)
+{
+	const uint32_t index = cursor->n;
+	uint32_t at = index == 0u ? 81u : cursor->at;
+	uint32_t n  = index == 0u ? 0u : index - 1u;
+
+	if (index == 0u) {
+		cursor->total = fzn_group_act_record_fzn_group_log_part_acts_count(view);
+	}
+	if (index >= cursor->total) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	while (at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_group_act_record_fzn_group_log_entry_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			/* A zero-extent element would walk here forever, and one
+			 * running past the limit was never in this frame. */
+			break;
+		}
+		if (n == index) {
+			cursor->at = at;
+			cursor->n  = index + 1u;
+			return situ_view_sub(view, at, size, out);
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return SITU_ERR_BOUNDS;
+}
+
+/** How far the whole run reaches. The count says how many elements there
+ * are and each one says how long it is, so this is the same walk with no
+ * index to stop at -- and it is what places every member after the run.
+ *
+ * Without it the run fell through to the counted-array branch, which
+ * multiplies the count by an element width: a run of `n` variable
+ * records was measured as `n` bytes, and whatever followed it read the
+ * middle of the run. The other three backends declined the member
+ * instead, so the four disagreed about the schema as well (26.46).
+ */
+static inline uint32_t fzn_group_act_record_fzn_group_log_part_acts_span_from(situ_view_t view, uint32_t start)
+{
+	uint32_t at = start;
+	uint32_t n  = 0u;
+	const uint32_t total = fzn_group_act_record_fzn_group_log_part_acts_count(view);
+
+	while (n < total && at < view.limit) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element) != SITU_OK) {
+			break;
+		}
+		size = fzn_group_act_record_fzn_group_log_entry_extent(element);
+		if (size == 0u || size > situ_remaining_u32(view.limit, at)) {
+			break;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return at - start;
+}
+
+static inline uint32_t fzn_group_act_record_fzn_group_log_part_acts_span(situ_view_t view)
+{
+	return fzn_group_act_record_fzn_group_log_part_acts_span_from(view, 81u);
+}
+
+/** Whether every one of `fzn_group_log_part.acts`'s declared elements is inside
+ * the frame. `check` asks this; a run's span cannot answer it, being
+ * summed into the enclosing extent (26.676).
+ *
+ * A zero extent is a `[depth]` cap or a degenerate element rather than a
+ * short frame, so the walk stopping there answers yes and leaves the
+ * message to the nesting guard above.
+ */
+static inline int fzn_group_act_record_fzn_group_log_part_acts_fits(situ_view_t view)
+{
+	const uint32_t total = fzn_group_act_record_fzn_group_log_part_acts_count(view);
+	uint32_t at = 81u;
+	uint32_t n  = 0u;
+
+	while (n < total) {
+		situ_view_t element;
+		uint32_t    size;
+
+		if (at >= view.limit) {
+			return 0;
+		}
+		if (situ_view_sub(view, at, situ_remaining_u32(view.limit, at), &element)
+				!= SITU_OK) {
+			return 0;
+		}
+		size = fzn_group_act_record_fzn_group_log_entry_extent(element);
+		if (size == 0u) {
+			return 0;
+		}
+		if (size > situ_remaining_u32(view.limit, at)) {
+			return 0;
+		}
+		at = at + size;
+		n  = n + 1u;
+	}
+	return 1;
+}
+
+/** How many bytes a whole `fzn_group_log_part` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_group_act_record_fzn_group_log_part_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 81u;
+	uint32_t pos = 81u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_group_log_part.acts: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 81u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+
+	/* fzn_group_log_part.acts: a run of `fzn_group_log_entry`, framed one element at
+	 * a time. The walk the accessors use stops at the end of the bytes
+	 * as readily as at the end of the run; this asks each element whether
+	 * it is whole, which is the same question one level down. */
+	{
+		uint32_t n = 0u;
+		for (;;) {
+			uint32_t   part;
+			situ_err_t e;
+
+			if (n >= situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 79u)))) {
+				break;
+			}
+			if (have < pos) {
+				/* Not one byte of this element yet, and the count
+				 * is read: each element still owed is at least its
+				 * floor (26.946). */
+				*need = situ_need_u32(at,
+				        situ_need_mul_u32(situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 79u))) - n, 2u));
+				return SITU_ERR_TRUNCATED;
+			}
+			e = fzn_group_act_record_fzn_group_log_entry_required(data + pos, situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				/* The element is short, so its own lower bound is part of
+				 * this run's -- and so is a minimum for each element the
+				 * count still promises after it. That minimum is the
+				 * STRUCTURAL one, every value constraint ignored, because
+				 * it has to agree with what each of those elements will
+				 * itself report once reached -- FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_ENTRY_SIZE_MIN is derived from
+				 * the constraints and made this total fall as bytes arrived
+				 * (26.724). */
+				*need = situ_need_u32(at, part);
+				*need = situ_need_u32(*need, situ_need_mul_u32(situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 79u))) - n - 1u, 2u));
+				return SITU_ERR_TRUNCATED;
+			}
+			at  = situ_need_u32(at, part);
+			pos = situ_need_u32(pos, part);
+			n = n + 1u;
+		}
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_group_act_record_fzn_group_log_part_count_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 79u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_part_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_act_record_fzn_group_log_part_check(situ_view_t view, uint32_t *which);
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_CMD_CHECK 0u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SUBCMD_CHECK 1u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_VERSION_CHECK 2u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_SEQ_CHECK 3u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_COUNT_CHECK 4u
+#define FZN_GROUP_ACT_RECORD_FZN_GROUP_LOG_PART_ACTS_CHECK 5u
+
 #ifdef __cplusplus
 }
 #endif

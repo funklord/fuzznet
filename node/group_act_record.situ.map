@@ -292,3 +292,39 @@ struct fzn_group_act_hosts size=1..1572889 access=Sequential mutate=Shifting rep
   fzn_group_act_hosts.entries[]          offset=FrameStatic(0x00) size=Bounded(2, 65537) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
   fzn_group_act_hosts.entries[].len      offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_group_act_hosts.entries[].entry    offset=FrameStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_group_log_ask size=80..908 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_ask.cmd                  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_ask.subcmd               offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_ask.version              offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_ask.group                offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_log_ask.admins_out           offset=AbsoluteStatic(0x23) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_ask.members_out          offset=AbsoluteStatic(0x27) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_ask.count                offset=AbsoluteStatic(0x2B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_ask.places               offset=AbsoluteStatic(0x2C) size=Bounded(36, 864) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_group_log_ask.places[]             offset=FrameStatic(0x00) size=Fixed(36) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_ask.places[].place       offset=FrameStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_group_log_ask.places[].hash        offset=FrameStatic(0x04) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_group_log_entry size=2..65537 mutate=Shifting repr=ValueConverted
+  fzn_group_log_entry.len                offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_group_log_entry.act                offset=AbsoluteStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_group_log_part size=81..67109969 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_part.cmd                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_part.subcmd              offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_part.version             offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_log_part.group               offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_log_part.seq                 offset=AbsoluteStatic(0x23) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_part.head                offset=AbsoluteStatic(0x27) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_log_part.admins_out          offset=AbsoluteStatic(0x47) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_part.members_out         offset=AbsoluteStatic(0x4B) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_part.count               offset=AbsoluteStatic(0x4F) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_part.acts                offset=AbsoluteStatic(0x51) size=Bounded(0, 67109888) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_group_log_part.acts[]              offset=FrameStatic(0x00) size=Bounded(2, 65537) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_group_log_part.acts[].len          offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_group_log_part.acts[].act          offset=FrameStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+
+struct fzn_group_log_place size=36 repr=ValueConverted atomic=NonAtomic
+  fzn_group_log_place.place              offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_group_log_place.hash               offset=AbsoluteStatic(0x04) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic

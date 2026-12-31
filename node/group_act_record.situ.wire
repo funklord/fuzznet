@@ -267,3 +267,33 @@ struct fzn_group_act_host size=2..65537
 struct fzn_group_act_hosts size=1..1572889
   @0x0000   1         u8         count  max=24
   @0x0001   0..1572888 fzn_group_act_host entries  sized-by=count
+
+struct fzn_group_log_ask size=80..908
+  @0x0000   1         u8         cmd  must_eq=13
+  @0x0001   1         u8         subcmd  must_eq=75
+  @0x0002   1         u8         version  must_eq=1
+  @0x0003   32        u8         group  big
+  @0x0023   4         u32        admins_out  big
+  @0x0027   4         u32        members_out  big
+  @0x002b   1         u8         count  min=1 max=24
+  @0x002c   36..864   fzn_group_log_place places  big sized-by=count
+
+struct fzn_group_log_entry size=2..65537
+  @0x0000   2         u16        len  big
+  @0x0002   0..65535  u8         act  sized-by=len
+
+struct fzn_group_log_part size=81..67109969
+  @0x0000   1         u8         cmd  must_eq=13
+  @0x0001   1         u8         subcmd  must_eq=76
+  @0x0002   1         u8         version  must_eq=1
+  @0x0003   32        u8         group  big
+  @0x0023   4         u32        seq  big min=1
+  @0x0027   32        u8         head  big
+  @0x0047   4         u32        admins_out  big
+  @0x004b   4         u32        members_out  big
+  @0x004f   2         u16        count  big max=1024
+  @0x0051   0..67109888 fzn_group_log_entry acts  sized-by=count
+
+struct fzn_group_log_place size=36
+  @0x0000   4         u32        place  big min=1
+  @0x0004   32        u8         hash  big

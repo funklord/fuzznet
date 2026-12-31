@@ -302,6 +302,59 @@ static void user_up(struct user *u, uint8_t first)
 	u->groups.agree_secret = &u->agree_secret;
 }
 
+/* `from`'S LINE READ BY `to` as another host reads it, sec 2230: an ask and an answer at a
+ * time, the smallest there is, `line_bent` for one that is not what `from` holds. How it
+ * ended, and in how many asks. */
+static int (*line_bent)(uint8_t *reply, size_t *len, size_t ask);
+
+static fzn_group_log_err_t read_take(void *ctx, const uint8_t *bytes, size_t len, fzn_group_tail_t *tail)
+{
+	fzn_group_offer_t did;
+
+	return fzn_group_log_take(&((struct user *)ctx)->groups.log, tail, bytes, len, &did);
+}
+
+static fzn_group_offer_t read_judge(void *ctx, fzn_group_tail_t *tail, int whole)
+{
+	fzn_group_offer_t did = FZN_GROUP_OFFER_LOST;
+	size_t dropped = 0;
+	uint32_t at = 0;
+
+	(void)fzn_group_log_settle(&((struct user *)ctx)->groups.log, tail, whole, &did, &at, &dropped);
+	return did;
+}
+
+static size_t read_asks;
+static int read_behind;
+
+static fzn_node_groups_read_end_t read_line(const struct user *from, struct user *to, const uint8_t *id, uint32_t until)
+{
+	static uint8_t request[FZN_GROUP_LOG_ASK_MAX], reply[FZN_GROUP_LOG_PART_HEAD + 2u + FZN_GROUP_ACT_MAX];
+	static fzn_group_log_ask_t ask;
+	fzn_node_groups_reading_t r;
+	size_t len, n, asks = 0;
+
+	memset(&r, 0, sizeof(r));
+	r.take = read_take;
+	r.judge = read_judge;
+	r.ctx = to;
+	read_behind = 0;
+	len = fzn_node_groups_read_begin(&to->groups, &r, id, request, sizeof(request));
+	do {
+		CHECK(len && fzn_group_log_ask_read(request, len, &ask), "an ask for a line does not read back");
+		n = fzn_node_groups_read_answer(&from->groups, &ask, until, reply, sizeof(reply), &read_behind);
+		asks++;
+		if (line_bent && !line_bent(reply, &n, asks))
+			n = 0;
+	} while (fzn_node_groups_read_step(&to->groups, &r, n ? reply : NULL, n, request, sizeof(request), &len) && asks < 1000u);
+	CHECK(!r.tail.on && !r.tail.bytes, "a line read to its end is held still");
+	read_asks = asks;
+	fzn_node_groups_read_free(&r);
+	return r.end;
+}
+
+static int sync_by_asks;
+
 /* EVERY ACT `from` HOLDS OF GROUP `id`, offered to `to`, in order, and the line judged once
  * all of it is read: what a sync carries. */
 static void sync(const struct user *from, struct user *to, const uint8_t *id)
@@ -313,6 +366,10 @@ static void sync(const struct user *from, struct user *to, const uint8_t *id)
 	size_t n = 0, dropped = 0;
 	uint32_t s, at = 0;
 
+	if (sync_by_asks && fzn_group_log_get(&to->ops, id, &g) == FZN_GROUP_LOG_OK) {
+		(void)read_line(from, to, id, 0u);
+		return;
+	}
 	memset(&tail, 0, sizeof(tail));
 	if (fzn_group_log_get(&from->ops, id, &g) != FZN_GROUP_LOG_OK)
 		return;
@@ -3344,7 +3401,7 @@ static void test_a_line_read_in_pieces(void)
  * random, in two halves for a while that do not hear each other, some lines heard in part.
  * Then all hear all, each making again what a line that stands dropped. And every line any
  * of them held, given to an empty host in an order drawn anew, ends at the heaviest. */
-static void test_removals_in_every_order(void)
+static void removals_in_every_order(void)
 {
 	static struct user older[5], fresh;
 	static fzn_group_t want, got;
@@ -3436,6 +3493,182 @@ static void test_removals_in_every_order(void)
 	test_now = 5000u;
 }
 
+static void test_removals_in_every_order(void)
+{
+	removals_in_every_order();
+}
+
+/* AND EACH LINE READ BY ASKS. */
+static void test_removals_read_by_asks(void)
+{
+	sync_by_asks = 1;
+	removals_in_every_order();
+	sync_by_asks = 0;
+}
+
+/* ---- another host's line read by asks, sec 2230 --------------------------- */
+
+static size_t bent_at;
+
+static int bent_weight(uint8_t *reply, size_t *len, size_t ask)
+{
+	(void)ask;
+	if (*len >= FZN_GROUP_LOG_PART_HEAD)
+		fzn_put_be32(reply + FZN_GROUP_LOG_PART_HEAD - 6u, 99u);
+	return 1;
+}
+
+static int bent_silent(uint8_t *reply, size_t *len, size_t ask)
+{
+	(void)reply;
+	(void)len;
+	return ask != bent_at;
+}
+
+static int bent_group(uint8_t *reply, size_t *len, size_t ask)
+{
+	(void)len;
+	(void)ask;
+	reply[3]++;
+	return 1;
+}
+
+static const uint8_t *moving_id;
+
+/* THEY WENT TO ANOTHER LINE between two answers. */
+static int bent_moves(uint8_t *reply, size_t *len, size_t ask)
+{
+	(void)reply;
+	(void)len;
+	if (ask == 1u) {
+		cast[1] = as_was;
+		(void)does(1, FZN_GROUP_ACT_HOST, moving_id, 1);
+	}
+	return 1;
+}
+
+static void test_a_line_is_read_by_asks(void)
+{
+	static struct user was;
+	static fzn_group_t g, h;
+	static uint8_t bytes[FZN_GROUP_LOG_ASK_MAX + 1u];
+	static fzn_group_log_ask_t ask, back;
+	fzn_group_log_part_t part;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	size_t len, k;
+	unsigned read = 0;
+
+	test_now = 5000u;
+	five_up(id, 1);
+	as_was = cast[1];
+	/* A LONG LINE OF A'S that takes C out at its end alone, and B's, longer, that does not. */
+	for (k = 0; k < 60u; k++) {
+		(void)fzn_node_groups_act(&cast[0].groups, FZN_GROUP_ACT_SET, id, NULL, FZN_GROUP_SETTING_BACKFILL, k & 1u, NULL);
+		test_now++;
+		(void)does(1, FZN_GROUP_ACT_HOST, id, 1);
+		(void)does(3, FZN_GROUP_ACT_HOST, id, 3);
+	}
+	(void)does(0, FZN_GROUP_ACT_REMOVE, id, 2);
+	was = cast[1];
+	CHECK(read_line(&cast[1], &cast[0], id, 0u) == FZN_NODE_GROUPS_READ_LOST && read_asks == 1u && read_behind
+	              && !is_in(&cast[0], id, &cast[2]),
+	      "a line that weighs less was read, or did not tell its host that it is behind");
+	CHECK(read_line(&cast[0], &cast[1], id, 0u) == FZN_NODE_GROUPS_READ_SAME && read_asks > 3u && read_asks < 30u
+	              && !read_behind,
+	      "a line longer than an answer was not read to its end");
+	(void)fzn_group_log_get(&cast[0].ops, id, &g);
+	(void)fzn_group_log_get(&cast[1].ops, id, &h);
+	CHECK(g.seq == h.seq && memcmp(g.head, h.head, 32u) == 0, "a line read by asks is not the one its host holds");
+	CHECK(read_line(&cast[0], &cast[1], id, 0u) == FZN_NODE_GROUPS_READ_SAME && read_asks == 1u,
+	      "a line held already was read again");
+	/* ON FROM THE END OF ONE'S OWN. */
+	cast[1] = as_was;
+	CHECK(read_line(&cast[0], &cast[1], id, 0u) == FZN_NODE_GROUPS_READ_SAME && !is_in(&cast[1], id, &cast[2]),
+	      "a log behind was not brought to its end");
+	/* AS HEAVY, read from both sides: one stands. */
+	cast[1] = as_was;
+	for (k = 0; k < 30u; k++) {
+		test_now++;
+		(void)does(1, FZN_GROUP_ACT_HOST, id, 1);
+	}
+	(void)read_line(&cast[3], &cast[1], id, 0u);
+	(void)read_line(&cast[1], &cast[3], id, 0u);
+	(void)fzn_group_log_get(&cast[1].ops, id, &g);
+	(void)fzn_group_log_get(&cast[3].ops, id, &h);
+	CHECK(g.weight.members_out == 0u && g.seq == h.seq && memcmp(g.head, h.head, 32u) == 0,
+	      "of two lines as heavy, read by asks, not one stood");
+	/* ONE THAT CLAIMS MORE THAN IT HOLDS. */
+	cast[1] = was;
+	line_bent = bent_weight;
+	CHECK(read_line(&cast[1], &cast[0], id, 0u) == FZN_NODE_GROUPS_READ_UNPROVED && read_asks == 1u,
+	      "a line said to weigh more, of which nothing comes, was not taken for a lie");
+	(void)fzn_group_log_get(&cast[1].ops, id, &g);
+	(void)fzn_group_log_get(&cast[3].ops, id, &h);
+	{
+		const int on = fzn_group_log_place_of(&cast[1].groups.log, id, 6u, &ask.places[0])
+		               && fzn_group_log_place_of(&cast[3].groups.log, id, 6u, &ask.places[1])
+		               && memcmp(ask.places[0].hash, ask.places[1].hash, 32u) < 0;
+		const size_t lower = on ? 1u : 3u;
+
+		CHECK(read_line(&cast[4u - lower], &cast[lower], id, 0u) == FZN_NODE_GROUPS_READ_UNPROVED && read_asks > 1u,
+		      "a line said to weigh more that does not was not taken for a lie once read");
+	}
+	line_bent = NULL;
+	/* SILENCE, at once and in the middle; and an answer of another group. */
+	for (bent_at = 1u; bent_at < 4u; bent_at++) {
+		cast[1] = was;
+		line_bent = bent_silent;
+		read += read_line(&cast[0], &cast[1], id, 0u) == FZN_NODE_GROUPS_READ_SILENT && read_asks == bent_at
+		        && is_in(&cast[1], id, &cast[2]);
+	}
+	line_bent = bent_group;
+	CHECK(read_line(&cast[0], &cast[1], id, 0u) == FZN_NODE_GROUPS_READ_SILENT, "an answer of another group was read");
+	line_bent = NULL;
+	CHECK(read == 3u, "a host that says no more was not left, or part of its line taken");
+	/* A LINE CHANGED WHILE IT IS READ: left, and nothing of it taken; read again it is one. */
+	cast[1] = was;
+	moving_id = id;
+	line_bent = bent_moves;
+	cast[2] = as_was;
+	for (k = 0; k < 40u; k++)
+		(void)does(3, FZN_GROUP_ACT_HOST, id, 3);
+	CHECK(read_line(&cast[1], &cast[3], id, 0u) != FZN_NODE_GROUPS_READ_ON, "a line that changed was read for ever");
+	line_bent = NULL;
+	/* TOLD ONLY UP TO A PLACE, as one taken out is. */
+	cast[1] = as_was;
+	(void)fzn_group_log_get(&cast[1].ops, id, &g);
+	CHECK(read_line(&cast[0], &cast[1], id, g.seq + 1u) == FZN_NODE_GROUPS_READ_SAME && read_asks == 1u
+	              && fzn_group_log_get(&cast[1].ops, id, &h) == FZN_GROUP_LOG_OK && h.seq == g.seq + 1u,
+	      "one told of a line up to a place got more or less of it");
+	/* THE MESSAGES, cut short or long. */
+	memset(&ask, 0, sizeof(ask));
+	memcpy(ask.group, id, sizeof(id));
+	ask.weight.members_out = 7u;
+	(void)fzn_group_log_get(&cast[0].ops, id, &g);
+	ask.n = fzn_group_log_places(&cast[0].groups.log, &g, ask.places);
+	len = fzn_group_log_ask_write(&ask, bytes, sizeof(bytes));
+	CHECK(ask.n > 6u && ask.n < 10u && ask.places[0].place == g.seq && ask.places[ask.n - 1u].place * 2u <= g.seq + 1u && len
+	              && fzn_group_log_ask_read(bytes, len, &back) && back.n == ask.n && back.weight.members_out == 7u
+	              && memcmp(back.places, ask.places, ask.n * sizeof(ask.places[0])) == 0,
+	      "an ask did not read back, or names the wrong places");
+	for (k = 0, read = 0; k < len; k++)
+		read += (unsigned)fzn_group_log_ask_read(bytes, k, &back);
+	read += (unsigned)fzn_group_log_ask_read(bytes, len + 1u, &back);
+	memset(&part, 0, sizeof(part));
+	part.seq = 9u;
+	part.n = 2u;
+	part.acts = (const uint8_t *)"\0\3abc\0\1d";
+	part.acts_len = 8u;
+	len = fzn_group_log_part_write(&part, bytes, sizeof(bytes));
+	CHECK(len == FZN_GROUP_LOG_PART_HEAD + 8u && fzn_group_log_part_read(bytes, len, &part) && part.n == 2u && part.acts_len == 8u,
+	      "an answer did not read back");
+	for (k = 0; k < len; k++)
+		read += (unsigned)fzn_group_log_part_read(bytes, k, &part);
+	read += (unsigned)fzn_group_log_part_read(bytes, len + 1u, &part);
+	CHECK(read == 0u, "a message cut short or gone on past its end was read");
+	test_now = 5000u;
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -3492,6 +3725,8 @@ int main(void)
 	test_an_epoch_owed_falls_to_one_at_a_time();
 
 	test_what_weighs();
+	test_a_line_is_read_by_asks();
+	test_removals_read_by_asks();
 	test_a_group_id_by_its_name();
 	if (failures) {
 		fprintf(stderr, "node groups_test: %d of %d checks failed\n", failures, checks);

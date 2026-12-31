@@ -10587,6 +10587,7 @@ static const struct opening_kind {
 	{ FZN_CMD_NOTES, FZN_NOTES_SYNC_PURGES_QUERY, 1 },
 	{ FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_SYNC, 1 },
 	{ FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_LINES_SYNC, 1 },
+	{ FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_LOG_ASK, 0 },
 	{ FZN_CMD_OPENING, FZN_OPENING_QUERY, 0 },
 	{ FZN_CMD_TIME, FZN_SUBCMD_TIME_ASK, 0 },
 	{ FZN_CMD_EXCHANGE, FZN_EXCHANGE_BUCKETS_QUERY, 0 },
@@ -33479,6 +33480,15 @@ static uint32_t group_removal_end(const uint8_t *id, const fzn_group_t *g, const
 	return end;
 }
 
+/* HOW MUCH ONE ANSWER ABOUT GROUPS holds of `cap`: less by FZN_TUNE_GROUP_ACTS_PAGE, the faults
+ * build's alone, so a short log is longer than an answer. */
+static size_t group_page(size_t cap)
+{
+	const size_t most = (size_t)FZN_TUNE("GROUP_ACTS_PAGE", FZND_PULL_REPLY_MAX, FZND_PULL_REPLY_MAX);
+
+	return cap < most ? cap : most;
+}
+
 /* THE ACTS AN ASKER LACKS of group `id`, from the head it gave -- or
  * whole -- appended to `reply` as length and bytes while they fit; none
  * at or past `until` when it is not 0. */
@@ -33551,6 +33561,7 @@ static size_t group_acts_from(const uint8_t *id, const uint8_t *asked, uint8_t *
 }
 
 static int member_host_owner(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN]);
+static int line_kept_apart(const uint8_t *host, const uint8_t *id);
 
 /* GROUP_SYNC ANSWERED: the acts of every group held that the asker's user
  * is in -- every group, for this estate's own hosts. The asker is a host of
@@ -33566,7 +33577,7 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 	fzn_group_t *const g = group_room(&g_room);
 	uint8_t owner[FZN_PUBKEY_LEN];
 	size_t n = 0, i, k, entries, at = 4u, count = 0;
-	size_t cap = reply_cap < FZND_PULL_REPLY_MAX ? reply_cap : FZND_PULL_REPLY_MAX;
+	size_t cap = group_page(reply_cap);
 	int own;
 	if (!g)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
@@ -33606,8 +33617,11 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 		for (k = 0; k < entries && !asked; k++)
 			if (memcmp(request + 3u + k * FZND_GROUP_ENTRY_LEN, ids[i], FZN_GROUP_ID_LEN) == 0)
 				asked = request + 3u + k * FZND_GROUP_ENTRY_LEN;
-		/* THE ASKER AHEAD, or forked from here: asked back soon (sec 1004). */
-		if (asked && (fzn_get_be32(asked + FZN_GROUP_ID_LEN) > g->seq
+		/* THE ASKER AHEAD, or forked from here: asked back soon (sec 1004). Not for one
+		 * taken out, sec 2230, whose own line never stands here and who may ask as
+		 * often as they like, nor for one that keeps another line than stands: the two
+		 * would call each other to a round for as long as it does. */
+		if (asked && !until && !line_kept_apart(sender, ids[i]) && (fzn_get_be32(asked + FZN_GROUP_ID_LEN) > g->seq
 		              || (fzn_get_be32(asked + FZN_GROUP_ID_LEN) == g->seq
 		                  && memcmp(asked + FZN_GROUP_ID_LEN + 4u, g->head, 32u) != 0)))
 			news_round_due = 1;
@@ -33617,6 +33631,41 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 	reply[1] = FZN_SUBCMD_GROUPS_ACTS;
 	fzn_put_be16(reply + 2, (uint16_t)count);
 	return at;
+}
+
+/* A LINE OF A GROUP'S LOG READ TO ITS END by another host, sec 2230, answered as GROUP_SYNC
+ * is: to whom, and up to where. */
+static size_t group_log_remote(const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
+                               size_t reply_cap)
+{
+	static fzn_group_log_ask_t ask;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	const size_t cap = group_page(reply_cap);
+	uint8_t owner[FZN_PUBKEY_LEN];
+	uint32_t until = 0;
+	size_t n;
+	int own, behind = 0;
+
+	if (!g)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
+	if (!fzn_group_log_ask_read(request, request_len, &ask))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "a group log ask");
+	if (!node_apply.store || !node_groups.log.store
+	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
+	    || fzn_group_log_get(node_apply.store, ask.group, g) != FZN_GROUP_LOG_OK
+	    || (!own && !fzn_group_is_member(g, owner) && !(until = group_removal_end(ask.group, g, owner))))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "groups only to members");
+	if (!(n = fzn_node_groups_read_answer(&node_groups, &ask, until, reply, cap, &behind)))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the group did not read");
+	if (behind && !until && !line_kept_apart(sender, ask.group)) {
+		say(FZN_ENTRY_DEBUG, "node/groups",
+		    "a line of group %02x%02x%02x%02x was asked for by %02x%02x%02x%02x, who says its own weighs more: asked back "
+		    "soon", ask.group[0], ask.group[1], ask.group[2], ask.group[3], sender[0], sender[1], sender[2], sender[3]);
+		news_round_due = 1;
+	}
+	return n;
 }
 
 /* A GROUP LEARNED FROM ANOTHER HOST is named here by the name its maker
@@ -33828,6 +33877,128 @@ static void removed_told(struct removed_seen *removed)
 	removed->n = 0;
 }
 
+/* ANOTHER HOST'S LINE THAT DOES NOT STAND HERE, sec 2230, by host and group. One it goes on
+ * offering is told of once: such a host judges as builds before sec 2230 did, by the lower
+ * hash alone, or cannot hear this one, and the two hold different groups until that ends.
+ * And one that was said to weigh more than this host's and did not, or was long and came to
+ * nothing, is not read past one answer again for a time that doubles, so a host that lies
+ * costs an answer a round. */
+#define FZND_LINE_APART_ROUNDS 3u
+#define FZND_LINE_APART_MS 150000u
+#define FZND_LINE_LEFT_MS 600000u
+#define FZND_LINE_LEFT_MOST_MS 21600000u
+/* ASKS A LINE THAT DOES NOT STAND may take and be read again the next round. */
+#define FZND_LINE_ASKS_FREE 8u
+/* HOW MANY OF OTHER PEOPLE'S LINES are read past an answer at once; the rest the next round. */
+#define FZND_LINES_READ_MAX 4u
+struct line_apart {
+	uint8_t host[FZN_PUBKEY_LEN], group[FZN_GROUP_ID_LEN];
+	uint64_t since_ms; /* when it was first met, 0 for not now */
+	unsigned rounds;   /* how often since */
+	int said, met;
+	uint64_t left_ms;  /* not read on until then */
+	uint64_t wait_ms;  /* how long the last time */
+	int silent;        /* it answered no ask for the rest of one, once; 2 for said so */
+};
+static struct line_apart *lines_apart;
+static size_t n_lines_apart, lines_apart_cap;
+
+static struct line_apart *line_apart_of(const uint8_t *host, const uint8_t *id, int made)
+{
+	size_t i;
+
+	for (i = 0; i < n_lines_apart; i++)
+		if (memcmp(lines_apart[i].host, host, FZN_PUBKEY_LEN) == 0
+		    && memcmp(lines_apart[i].group, id, FZN_GROUP_ID_LEN) == 0)
+			return &lines_apart[i];
+	if (!made || !heap_room((void **)&lines_apart, &lines_apart_cap, n_lines_apart + 1u, sizeof(*lines_apart)))
+		return NULL;
+	memset(&lines_apart[n_lines_apart], 0, sizeof(*lines_apart));
+	memcpy(lines_apart[n_lines_apart].host, host, FZN_PUBKEY_LEN);
+	memcpy(lines_apart[n_lines_apart].group, id, FZN_GROUP_ID_LEN);
+	return &lines_apart[n_lines_apart++];
+}
+
+/* WHETHER `host` GOES ON KEEPING another line of group `id`, by what it answered lately. */
+static int line_kept_apart(const uint8_t *host, const uint8_t *id)
+{
+	const struct line_apart *l = line_apart_of(host, id, 0);
+
+	return l && l->since_ms && l->rounds >= FZND_LINE_APART_ROUNDS;
+}
+
+/* `host` ANSWERED with another line of group `id` that does not stand here. */
+static void line_apart_met(const uint8_t *host, const uint8_t *id)
+{
+	struct line_apart *l = line_apart_of(host, id, 1);
+
+	if (!l)
+		return;
+	if (!l->since_ms) {
+		l->since_ms = mono_ms();
+		l->rounds = 0;
+	}
+	l->rounds++;
+	l->met = 1;
+	if (l->said || l->rounds < FZND_LINE_APART_ROUNDS || mono_ms() - l->since_ms < FZND_LINE_APART_MS)
+		return;
+	l->said = 1;
+	say(FZN_ENTRY_NOTE, "node/groups",
+	    "host %02x%02x%02x%02x keeps another line of group %02x%02x%02x%02x's log, which this host's outweighs, %u answers "
+	    "on: it is of a build from before removals weighed, or cannot hear this host, and until it is updated or can the "
+	    "two may differ in who is in the group",
+	    host[0], host[1], host[2], host[3], id[0], id[1], id[2], id[3], l->rounds);
+}
+
+/* ALL `host` ANSWERS TO THIS ROUND IS READ: a line it did not bring this time is not kept by it any more, and
+ * a row that says nothing is let go of. */
+static void lines_apart_read(const uint8_t *host)
+{
+	size_t i;
+
+	for (i = 0; i < n_lines_apart;) {
+		struct line_apart *l = &lines_apart[i];
+
+		if (memcmp(l->host, host, FZN_PUBKEY_LEN) != 0) {
+			i++;
+			continue;
+		}
+		if (!l->met) {
+			if (l->said)
+				say(FZN_ENTRY_NOTE, "node/groups", "host %02x%02x%02x%02x keeps another line of group "
+				    "%02x%02x%02x%02x's log no more", host[0], host[1], host[2], host[3], l->group[0], l->group[1],
+				    l->group[2], l->group[3]);
+			l->since_ms = 0;
+			l->said = 0;
+			/* THE WAIT REMEMBERED as long again as it was, so that one more lie doubles it. */
+			if (mono_ms() >= l->left_ms + l->wait_ms) {
+				lines_apart[i] = lines_apart[--n_lines_apart];
+				continue;
+			}
+		}
+		l->met = 0;
+		i++;
+	}
+}
+
+static void line_left(const uint8_t *host, const uint8_t *id, const char *why, int again)
+{
+	struct line_apart *l = line_apart_of(host, id, 1);
+
+	if (!l)
+		return;
+	l->wait_ms = again && l->wait_ms ? 2u * l->wait_ms : FZND_LINE_LEFT_MS;
+	if (l->wait_ms > FZND_LINE_LEFT_MOST_MS)
+		l->wait_ms = FZND_LINE_LEFT_MOST_MS;
+	l->left_ms = mono_ms() + l->wait_ms;
+	/* ONE THAT NEVER SAYS THE REST is asked again and again, and said once. */
+	say(l->silent == 2 && !again ? FZN_ENTRY_DEBUG : FZN_ENTRY_NOTE, "node/groups",
+	    "host %02x%02x%02x%02x's line of group %02x%02x%02x%02x's log %s: read no further than one answer for %llu s",
+	    host[0], host[1], host[2], host[3], id[0], id[1], id[2], id[3], why, (unsigned long long)(l->wait_ms / 1000u));
+	if (!again)
+		l->silent = 2;
+}
+
 /* WHAT AN ANSWER'S ACTS DID, as they are taken: which groups' rosters were told of, and this
  * user's own takings out, told once all of it is read. */
 struct acts_taken {
@@ -33835,6 +34006,7 @@ struct acts_taken {
 	uint8_t told[FZN_GROUP_ID_LEN];
 	int told_any;
 	struct removed_seen *removed;
+	const uint8_t *host; /* whose answer it is */
 };
 
 /* THE OTHER LINE OF A GROUP'S LOG IN `tail` JUDGED, sec 2230, and what came of it said and
@@ -33869,6 +34041,8 @@ static fzn_group_offer_t group_line_judged(fzn_group_tail_t *tail, int whole, st
 		    "%lu member(s) taken out on it, %lu and %lu on this host's",
 		    hex, (unsigned long)from, (unsigned long)theirs_admins, (unsigned long)theirs_members,
 		    (unsigned long)g->weight.admins_out, (unsigned long)g->weight.members_out);
+	if (did == FZN_GROUP_OFFER_LOST)
+		line_apart_met(t->host, id);
 	if (did != FZN_GROUP_OFFER_TAKEN && did != FZN_GROUP_OFFER_REPLACED)
 		return did;
 	t->taken += (long)(g->seq - from);
@@ -33892,7 +34066,7 @@ static fzn_group_offer_t group_line_judged(fzn_group_tail_t *tail, int whole, st
 }
 
 /* ONE ACT AN ANSWER CARRIES, taken into the log or put in `tail`. */
-static void group_act_take(const uint8_t *bytes, size_t len, fzn_group_tail_t *tail, struct acts_taken *t)
+static fzn_group_log_err_t group_act_take(const uint8_t *bytes, size_t len, fzn_group_tail_t *tail, struct acts_taken *t)
 {
 	static fzn_group_act_t a;
 	fzn_group_offer_t did = FZN_GROUP_OFFER_HELD;
@@ -33919,7 +34093,7 @@ static void group_act_take(const uint8_t *bytes, size_t len, fzn_group_tail_t *t
 		    "first %lu act(s)",
 		    FZN_GROUP_TAIL_MAX, (unsigned long)tail->held);
 	if (err != FZN_GROUP_LOG_OK || did != FZN_GROUP_OFFER_TAKEN || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK)
-		return;
+		return err;
 	t->taken++;
 	if (a.kind == FZN_GROUP_ACT_CREATE)
 		(void)fzn_group_act_hash(&a, node_groups.log.hash, id);
@@ -33927,12 +34101,28 @@ static void group_act_take(const uint8_t *bytes, size_t len, fzn_group_tail_t *t
 		memcpy(id, a.group, FZN_GROUP_ID_LEN);
 	group_named(id);
 	roster_told(&a, id, t->told, &t->told_any, t->removed);
+	return FZN_GROUP_LOG_OK;
 }
 
-/* A GROUP_ACTS answer taken into the log: how many acts were; -1 when it is
- * not one. */
-static long group_acts_take(const uint8_t *reply, size_t len)
+/* THE LEAST AN ANSWER IS CUT AT, by a host that keeps no files: one within an act of it may
+ * have more behind it. */
+static size_t acts_full(void)
 {
+	const size_t page = group_page(FZN_NOTES_SYNC_REPLY_MAX);
+
+	return page > FZN_GROUP_ACT_MAX + 2u ? page - FZN_GROUP_ACT_MAX - 2u : 0u;
+}
+/* HOW MANY GROUPS of a full answer are asked on about: any of them may be the one cut short,
+ * a later one's smaller act having fitted still. */
+#define FZND_ACTS_ON_MAX 16u
+
+/* A GROUP_ACTS answer of `host`'s taken into the log: how many acts were; -1 when it is
+ * not one. Where it is full, the last `*n_on` groups of it into `on`: their acts may go on
+ * past it. */
+static long group_acts_take(const uint8_t *host, const uint8_t *reply, size_t len,
+                            uint8_t on[FZND_ACTS_ON_MAX][FZN_GROUP_ID_LEN], size_t *n_on)
+{
+	static fzn_group_act_t a;
 	static struct removed_seen removed;
 	struct acts_taken t;
 	fzn_group_tail_t tail;
@@ -33943,13 +34133,21 @@ static long group_acts_take(const uint8_t *reply, size_t len)
 	memset(&t, 0, sizeof(t));
 	memset(&tail, 0, sizeof(tail));
 	t.removed = &removed;
+	t.host = host;
+	*n_on = 0;
 	count = fzn_get_be16(reply + 2);
 	for (k = 0, at = 4u; k < count && at + 2u <= len; k++) {
 		const size_t act_len = fzn_get_be16(reply + at);
 
 		if (at + 2u + act_len > len)
 			break;
-		group_act_take(reply + at + 2u, act_len, &tail, &t);
+		(void)group_act_take(reply + at + 2u, act_len, &tail, &t);
+		if (len > acts_full() && fzn_group_act_decode(reply + at + 2u, act_len, &a) == FZN_GROUP_ACT_OK
+		    && a.kind != FZN_GROUP_ACT_CREATE && (!*n_on || memcmp(on[*n_on - 1u], a.group, FZN_GROUP_ID_LEN) != 0)) {
+			if (*n_on == FZND_ACTS_ON_MAX)
+				memmove(on[0], on[1], (size_t)(--*n_on) * FZN_GROUP_ID_LEN);
+			memcpy(on[(*n_on)++], a.group, FZN_GROUP_ID_LEN);
+		}
 		at += 2u + act_len;
 	}
 	if (tail.on)
@@ -33970,11 +34168,103 @@ struct group_sync_talk {
 	size_t i, taken;
 	const uint8_t *owner;
 	int own;
-	uint8_t request[3u + FZND_GROUP_SYNC_MAX * FZND_GROUP_ENTRY_LEN];
+	/* ONE GROUP'S LINE READ PAST THE ANSWER THAT WAS FULL, sec 2230: 15 MiB while it is, so
+	 * only so many of other people's at once. */
+	int reading;
+	uint8_t on[FZND_ACTS_ON_MAX][FZN_GROUP_ID_LEN]; /* what is left to read on about */
+	size_t n_on;
+	fzn_node_groups_reading_t line;
+	struct acts_taken acts;
+	struct removed_seen removed;
+	uint8_t request[FZN_GROUP_LOG_ASK_MAX];
 };
+_Static_assert(FZN_GROUP_LOG_ASK_MAX >= 3u + FZND_GROUP_SYNC_MAX * FZND_GROUP_ENTRY_LEN,
+               "a talk's request has room for either ask");
 /* FZND_ROUND_TARGETS_MAX + ct_cap + FZND_GROUP_SHARES_MAX */
 static struct group_sync_talk *group_sync_talks;
 static size_t n_group_sync_talks;
+
+static fzn_group_log_err_t line_take(void *ctx, const uint8_t *bytes, size_t len, fzn_group_tail_t *tail)
+{
+	return group_act_take(bytes, len, tail, &((struct group_sync_talk *)ctx)->acts);
+}
+
+static fzn_group_offer_t line_judge(void *ctx, fzn_group_tail_t *tail, int whole)
+{
+	return group_line_judged(tail, whole, &((struct group_sync_talk *)ctx)->acts);
+}
+
+/* THE LINE OF GROUP `id` THE ASKED HOST HOLDS, read from where it parts from this host's, or
+ * past where its answer was full: of a member as the group is held here, or this user's own
+ * -- one taken out is heard for one answer and no more -- and not of one left alone. The
+ * first ask's length into the talk, 0 for none. */
+static size_t line_read_begin(struct group_sync_talk *gt, const uint8_t id[FZN_GROUP_ID_LEN], uint8_t *request, size_t cap)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint8_t *const host = gt->m.pt->pairing.node;
+	const struct line_apart *l;
+	size_t n, i, reading = 0;
+
+	if (!g || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK
+	    || (!gt->own && !fzn_group_is_member(g, gt->owner)))
+		return 0;
+	for (i = 0; i < n_group_sync_talks; i++)
+		reading += group_sync_talks[i].reading && !group_sync_talks[i].own;
+	if (!gt->own && reading >= FZND_LINES_READ_MAX)
+		return 0;
+	if ((l = line_apart_of(host, id, 0)) != NULL && mono_ms() < l->left_ms)
+		return 0;
+	gt->line.take = line_take;
+	gt->line.judge = line_judge;
+	gt->line.ctx = gt;
+	memset(&gt->acts, 0, sizeof(gt->acts));
+	gt->acts.removed = &gt->removed;
+	gt->acts.host = host;
+	n = fzn_node_groups_read_begin(&node_groups, &gt->line, id, request, cap);
+	if (!n)
+		return 0;
+	gt->reading = 1;
+	/* ANOTHER PERSON'S HOST decides how long it is, and the round waits for it. */
+	if (!gt->own)
+		fzn_node_talk_bound(&gt->talk, outsider_talk_ms());
+	return n;
+}
+
+/* A LINE READ TO ITS END, or left: what it did told, and a host that is not to be read soon
+ * again kept as that. */
+static void line_read_over(struct group_sync_talk *gt, int cut)
+{
+	const uint8_t *const host = gt->m.pt->pairing.node, *const id = gt->line.group;
+
+	gt->reading = 0;
+	gt->taken += (size_t)gt->acts.taken;
+	removed_told(&gt->removed);
+	say(FZN_ENTRY_DEBUG, "node/groups", "group %02x%02x%02x%02x's log read from %s in %zu ask(s): %ld act(s) taken, end %d",
+	    id[0], id[1], id[2], id[3], gt->m.host, gt->line.asks, gt->acts.taken, (int)gt->line.end);
+	if (gt->acts.taken)
+		return;
+	if (gt->line.end == FZN_NODE_GROUPS_READ_UNPROVED)
+		line_left(host, id, "weighs less than it was said to", 1);
+	else if (gt->line.end == FZN_NODE_GROUPS_READ_SILENT && cut)
+		line_left(host, id, "was not read in the time one has", 1);
+	else if (gt->line.asks > FZND_LINE_ASKS_FREE)
+		line_left(host, id, "was long and came to nothing", 1);
+	else if (gt->line.end == FZN_NODE_GROUPS_READ_SILENT) {
+		/* ONCE MAY BE A LOST ANSWER. */
+		struct line_apart *const l = line_apart_of(host, id, 1);
+
+		if (l && !l->silent) {
+			l->silent = 1;
+			l->left_ms = mono_ms();
+			l->wait_ms = FZND_LINE_LEFT_MS;
+		} else {
+			line_left(host, id, "is longer than one answer, and it does not say the rest: a build from before a log "
+			          "was read to its end", 0);
+		}
+	}
+}
 
 static int group_sync_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                            size_t cap, size_t *request_len)
@@ -33982,13 +34272,29 @@ static int group_sync_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 	struct group_sync_talk *gt = ctx;
 	long got;
 
-	(void)cap;
 	meter_answer(&gt->m, reply, reply_len);
-	if ((got = group_acts_take(reply, reply_len)) < 0)
+	if (gt->reading) {
+		if (fzn_node_groups_read_step(&node_groups, &gt->line, reply, reply_len, request, cap, request_len)) {
+			meter_asked(&gt->m, *request_len);
+			return 1;
+		}
+		line_read_over(gt, gt->talk.cut);
+		if (gt->talk.cut)
+			return 0;
+	} else {
+		if ((got = group_acts_take(gt->m.pt->pairing.node, reply, reply_len, gt->on, &gt->n_on)) < 0)
+			return 0;
+		gt->taken += (size_t)got;
+	}
+	while (gt->n_on)
+		if ((*request_len = line_read_begin(gt, gt->on[--gt->n_on], request, cap)) != 0u) {
+			meter_asked(&gt->m, *request_len);
+			return 1;
+		}
+	if (gt->i >= gt->held.n) {
+		lines_apart_read(gt->m.pt->pairing.node);
 		return 0;
-	gt->taken += (size_t)got;
-	if (gt->i >= gt->held.n)
-		return 0;
+	}
 	*request_len = group_sync_request((const uint8_t (*)[FZN_GROUP_ID_LEN])gt->held.ids,
 	                                  gt->held.n, &gt->i, gt->owner, gt->own, request);
 	meter_asked(&gt->m, *request_len);
@@ -34006,6 +34312,9 @@ static void group_sync_start(struct pull_target *pt, const uint8_t *owner, int o
 		return;
 	gt = &group_sync_talks[n_group_sync_talks];
 	gt->i = gt->taken = 0;
+	fzn_node_groups_read_free(&gt->line);
+	gt->reading = 0;
+	gt->n_on = 0;
 	gt->owner = owner;
 	gt->own = own;
 	if (fzn_group_log_held(node_apply.store, &gt->held) != FZN_GROUP_LOG_OK)
@@ -66816,6 +67125,9 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
 	    && request[1] == FZN_SUBCMD_GROUPS_SYNC)
 		return group_sync_remote(sender, request, request_len, reply, reply_cap);
+	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
+	    && request[1] == FZN_SUBCMD_GROUPS_LOG_ASK)
+		return group_log_remote(sender, request, request_len, reply, reply_cap);
 	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
 	    && request[1] == FZN_SUBCMD_GROUPS_LINES_SYNC)
 		return group_lines_remote(sender, request, request_len, reply, reply_cap);

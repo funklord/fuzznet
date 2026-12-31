@@ -181,6 +181,53 @@ typedef struct {
 	size_t n, cap;
 } fzn_node_groups_lost_t;
 
+/* ---- another host's line read to its end, sec 2230 ------------------------ */
+
+/* HOW MANY ASKS one line is read in at the most: its bound in bytes, FZN_GROUP_TAIL_MAX,
+ * is met before it where each answer is full. */
+#define FZN_NODE_GROUPS_READ_ASKS 256u
+
+typedef enum fzn_node_groups_read_end {
+	FZN_NODE_GROUPS_READ_ON = 0,       /* more is asked */
+	FZN_NODE_GROUPS_READ_SAME = 1,     /* the two hold one line, or theirs is taken */
+	FZN_NODE_GROUPS_READ_LOST = 2,     /* this host's stands, and theirs says it weighs no more */
+	FZN_NODE_GROUPS_READ_UNPROVED = 3, /* theirs was said to weigh more than this host's, and does not */
+	FZN_NODE_GROUPS_READ_MOVED = 4,    /* they went to another line meanwhile: read again another time */
+	FZN_NODE_GROUPS_READ_SILENT = 5    /* no answer, or none that reads: a build from before sec 2230 */
+} fzn_node_groups_read_end_t;
+
+/* ONE GROUP'S LINE AS ANOTHER HOST HOLDS IT, being read. `take` is handed each act that
+ * comes, `judge` the tail when some more of it is read, both as `fzn_group_log_take` and
+ * `fzn_group_log_settle` say -- so the caller tells what they did. Zeroed to begin, with
+ * those two set. */
+typedef struct fzn_node_groups_reading {
+	fzn_group_log_err_t (*take)(void *ctx, const uint8_t *bytes, size_t len, fzn_group_tail_t *tail);
+	fzn_group_offer_t (*judge)(void *ctx, fzn_group_tail_t *tail, int whole);
+	void *ctx;
+	uint8_t group[FZN_GROUP_ID_LEN];
+	fzn_group_tail_t tail;
+	uint32_t reached; /* the place read to, of the log held */
+	size_t asks;
+	int claimed;      /* theirs was said to weigh more */
+	fzn_node_groups_read_end_t end;
+} fzn_node_groups_reading_t;
+
+/* THE FIRST ASK for group `id`, into `request`: its length, 0 where the group is not held. */
+size_t fzn_node_groups_read_begin(const fzn_node_groups_t *g, fzn_node_groups_reading_t *r,
+                                  const uint8_t id[FZN_GROUP_ID_LEN], uint8_t *request, size_t cap);
+/* AN ANSWER, or NULL for none: 1 and the next ask, or 0 when it is over, `r->end` saying how. */
+int fzn_node_groups_read_step(const fzn_node_groups_t *g, fzn_node_groups_reading_t *r, const uint8_t *reply,
+                              size_t reply_len, uint8_t *request, size_t cap, size_t *request_len);
+/* LET GO of, wherever it was. */
+void fzn_node_groups_read_free(fzn_node_groups_reading_t *r);
+
+/* AN ASK ANSWERED from the log held, told no act at or past `until` where that is not 0: the
+ * acts past the highest place in common, or none where the asker's line weighs more, and
+ * `*behind` is then set. The answer's length, 0 for an ask that does not read, or of a group
+ * not held. Whether the asker may be told is the caller's to have judged. */
+size_t fzn_node_groups_read_answer(const fzn_node_groups_t *g, const fzn_group_log_ask_t *ask, uint32_t until,
+                                   uint8_t *reply, size_t cap, int *behind);
+
 /* A DROPPED ACT, as the log's `dropped` hands it: kept if it is this host's,
  * in memory and on disk. 0 when it is and memory ran out, and it will not be
  * made again; one not written to disk is made again unless the host stops. */

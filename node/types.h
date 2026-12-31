@@ -116,6 +116,11 @@
  * node/rrpc_local.situ's `ask_wide`. A host that does not know it answers no RESULT,
  * and the asker asks again the old way, of 4096 bytes at most. */
 #define FZN_SUBCMD_RRPC_ASK_WIDE 74u
+/* ANOTHER HOST'S LINE OF A GROUP'S LOG read to its end, and a part of it, sec 2230:
+ * node/group_act_record.situ's `fzn_group_log_ask` and `fzn_group_log_part`. A host
+ * that does not know the first answers nothing. */
+#define FZN_SUBCMD_GROUPS_LOG_ASK 75u
+#define FZN_SUBCMD_GROUPS_LOG_PART 76u
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u

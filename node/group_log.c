@@ -6,7 +6,9 @@
 #include <string.h>
 
 #include "../wire/bytes.h"
+#include "../wire/generated/group_act_record_build.h"
 #include "scratch.h"
+#include "types.h"
 
 /* A GROUP'S ROOM, allocated at its function's first call and kept (sec
  * 1826): fzn_group_t is 7 MiB, and a static one each in the daemon's
@@ -1518,4 +1520,120 @@ fzn_group_log_err_t fzn_group_log_offer(const fzn_group_log_ops_t *ops, const ui
 		err = fzn_group_log_settle(ops, &tail, 1, did, &from, dropped);
 	fzn_group_tail_free(&tail);
 	return err;
+}
+
+/* ---- another host's line, asked for and answered, sec 2230 ---------------- */
+
+#define PLACE_LEN 36u
+
+size_t fzn_group_log_ask_write(const fzn_group_log_ask_t *ask, uint8_t *out, size_t cap)
+{
+	uint8_t run[FZN_GROUP_LOG_PLACES_MAX * PLACE_LEN];
+	uint32_t wrote = 0;
+	size_t i;
+
+	if (!ask || !out || !ask->n || ask->n > FZN_GROUP_LOG_PLACES_MAX || cap > UINT32_MAX)
+		return 0;
+	for (i = 0; i < ask->n; i++) {
+		fzn_put_be32(run + i * PLACE_LEN, ask->places[i].place);
+		memcpy(run + i * PLACE_LEN + 4u, ask->places[i].hash, 32u);
+	}
+	return fzn_group_act_record_fzn_group_log_ask_build(out, (uint32_t)cap, FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_LOG_ASK, 1u,
+	                                                    ask->group, ask->weight.admins_out, ask->weight.members_out, run,
+	                                                    (uint32_t)(ask->n * PLACE_LEN), &wrote)
+	                       == SITU_OK
+	               ? wrote
+	               : 0u;
+}
+
+int fzn_group_log_ask_read(const uint8_t *bytes, size_t len, fzn_group_log_ask_t *out)
+{
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+	const uint8_t *at;
+	size_t i;
+
+	if (!bytes || !out || len > UINT32_MAX
+	    || fzn_group_act_record_fzn_group_log_ask_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
+	if (fzn_group_act_record_fzn_group_log_ask_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_group_act_record_fzn_group_log_ask_validate(v) != SITU_OK)
+		return 0;
+	memcpy(out->group, fzn_group_act_record_fzn_group_log_ask_group_ptr(v), FZN_GROUP_ID_LEN);
+	out->weight.admins_out = fzn_group_act_record_fzn_group_log_ask_admins_out_get(v);
+	out->weight.members_out = fzn_group_act_record_fzn_group_log_ask_members_out_get(v);
+	out->n = fzn_group_act_record_fzn_group_log_ask_count_get(v);
+	at = bytes + len - out->n * PLACE_LEN;
+	for (i = 0; i < out->n; i++, at += PLACE_LEN) {
+		out->places[i].place = fzn_get_be32(at);
+		memcpy(out->places[i].hash, at + 4u, 32u);
+	}
+	return 1;
+}
+
+size_t fzn_group_log_part_write(const fzn_group_log_part_t *part, uint8_t *out, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	if (!part || !out || part->n > FZN_GROUP_LOG_ACTS_MAX || (part->acts_len && !part->acts) || cap > UINT32_MAX
+	    || part->acts_len > UINT32_MAX)
+		return 0;
+	return fzn_group_act_record_fzn_group_log_part_build(out, (uint32_t)cap, FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_LOG_PART,
+	                                                     1u, part->group, part->seq, part->head, part->weight.admins_out,
+	                                                     part->weight.members_out, part->acts, (uint32_t)part->acts_len, &wrote)
+	                       == SITU_OK
+	               ? wrote
+	               : 0u;
+}
+
+int fzn_group_log_part_read(const uint8_t *bytes, size_t len, fzn_group_log_part_t *out)
+{
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+
+	if (!bytes || !out || len > UINT32_MAX
+	    || fzn_group_act_record_fzn_group_log_part_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
+	if (fzn_group_act_record_fzn_group_log_part_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_group_act_record_fzn_group_log_part_validate(v) != SITU_OK)
+		return 0;
+	memcpy(out->group, fzn_group_act_record_fzn_group_log_part_group_ptr(v), FZN_GROUP_ID_LEN);
+	out->seq = fzn_group_act_record_fzn_group_log_part_seq_get(v);
+	memcpy(out->head, fzn_group_act_record_fzn_group_log_part_head_ptr(v), 32u);
+	out->weight.admins_out = fzn_group_act_record_fzn_group_log_part_admins_out_get(v);
+	out->weight.members_out = fzn_group_act_record_fzn_group_log_part_members_out_get(v);
+	out->n = fzn_group_act_record_fzn_group_log_part_count_get(v);
+	out->acts = bytes + FZN_GROUP_LOG_PART_HEAD;
+	out->acts_len = len - FZN_GROUP_LOG_PART_HEAD;
+	return 1;
+}
+
+int fzn_group_log_place_of(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN], uint32_t place,
+                           fzn_group_log_place_t *out)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	size_t n = 0;
+
+	if (!out || !place || fzn_group_log_act(ops, id, place - 1u, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK)
+		return 0;
+	out->place = place;
+	return ops->hash->hash(ops->hash->ctx, out->hash, 32u, bytes, n);
+}
+
+size_t fzn_group_log_places(const fzn_group_log_ops_t *ops, const fzn_group_t *g,
+                            fzn_group_log_place_t places[FZN_GROUP_LOG_PLACES_MAX])
+{
+	uint32_t back = 1u;
+	size_t n = 0;
+
+	if (!g || !places || !fzn_group_log_place_of(ops, g->id, g->seq, &places[n]))
+		return 0;
+	for (n = 1u; n < FZN_GROUP_LOG_PLACES_MAX && back < g->seq; n++, back *= 2u)
+		if (!fzn_group_log_place_of(ops, g->id, g->seq - back, &places[n]))
+			break;
+	return n;
 }
