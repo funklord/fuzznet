@@ -35752,6 +35752,13 @@ SABOTAGES = [
 		"a request to be contacts is taken for answered before it went: live_device_of_another, in about five runs of twelve -- sec 2246",
 	),
 	(
+		"machine-named-a-minute-late",
+		"node/daemon.c",
+		"\t\tnext = now + MACHINE_ALONE_MS;\n",
+		"",
+		"two programs of one machine are two to each other for up to a minute after one joins, and each leaves a wake to the other: live_hostup q -- sec 2244",
+	),
+	(
 		"away-never-noted",
 		"node/daemon.c",
 		"\t\tif (!silent_peer(&pulls[i])) {\n\t\t\tif (a",

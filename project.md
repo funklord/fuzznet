@@ -114063,6 +114063,20 @@ taken while it runs, during the call.
 
 **Tests:** `sessions_test`, `live_call` y, `live_call_versions` p against a build from before. Sabotage: `session-once-*`.
 
+## 2244. A program names its machine as it joins, 2026-12-31 {#machine-named-at-the-join}
+Status:  settled 2026-12-31
+Decides: machine-named-at-the-join
+
+`live_hostup` q, where one of two programs on a machine stops and the other is to wake a host in its place, failed in seven
+runs of twelve at once. A program names the machine it is on once it is in an estate with another (sec 430), and looked
+whether it was once a minute. Until then the two were two machines to each other, so each left the wake to the other for the
+five minutes a machine is given. It looks each three seconds while it is alone, and is named within seconds of joining.
+
+Whose turn it is to wake a silent host is said once a silence, with how many machines come before this one: nothing said why
+nothing was sent.
+
+**Tests:** `live_hostup` q, six of six at once; `live_here`. Sabotage: `machine-named-a-minute-late`.
+
 ## 2245. The keys two hosts talk under are made anew, 2026-12-31 {#keys-made-anew}
 Status:  settled 2026-12-31
 Decides: keys-made-anew

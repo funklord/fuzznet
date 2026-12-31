@@ -674,6 +674,17 @@ def main(argv):
 			polled("b", "get hostup backup", lambda g: g.startswith("ok held "), "A's hold on R never reached B", 90.0)
 			polled("b", "get setting host=%s host/wake" % r_full, lambda g: g.startswith("ok ") and " lan%20" in g,
 			       "R's host/wake never reached B", 60.0)
+			# AND WHICH MACHINE THE OTHER IS ON, each way, sec 2244: until both read one name, A and B
+			# take each other for two machines, and one waits the other's turn, 5 minutes.
+			full = {k: said(k, "get identity").split()[1] for k in ("a", "b")}
+			until = time.monotonic() + 130.0 # two rounds, R between them
+			while True:
+				names = [said(k, "get setting host=%s host/machine" % full[o]) for k in ("a", "b") for o in ("a", "b")]
+				if len(set(names)) == 1 and re.search(r"[0-9a-f]{16}", names[0]):
+					break
+				if time.monotonic() > until:
+					raise failed("q: a and b, two programs of one machine, never both read it as one: %r" % names)
+				time.sleep(0.2)
 			catch.setblocking(False)
 			try:
 				while True:
@@ -688,7 +699,9 @@ def main(argv):
 			started.pop("r").stop()
 			packets = 0
 			began = time.monotonic()
-			while time.monotonic() - began < 25.0:
+			# 25 s, or longer where the last wake was sent just before R stopped: one goes out a
+			# minute at most, and at load R may have been silent 5 s while it was there.
+			while time.monotonic() - began < 25.0 or (not packets and time.monotonic() - began < 80.0):
 				try:
 					if catch.recv(256) == b"\xff" * 6 + MAC * 16:
 						packets += 1
@@ -709,17 +722,19 @@ def main(argv):
 				raise failed("q: R silent, %s holding the claim woke it %d time(s), %s %d, and %d packet(s) came"
 				             % (holder, woke[holder], other, woke[other], packets))
 			print("livecheck: q: R held and silent, of two programs of A's machine %s woke it (%d packet(s) "
-			      "in 25 s, each its own) and %s left it to it" % (holder, packets, other))
+			      "meanwhile, each its own) and %s left it to it" % (holder, packets, other))
 			started.pop(holder).stop()
 			began = time.monotonic()
 			packet = b""
-			while time.monotonic() - began < 30.0 and packet != b"\xff" * 6 + MAC * 16:
+			while time.monotonic() - began < 80.0 and packet != b"\xff" * 6 + MAC * 16:
 				try:
 					packet = catch.recv(256)
 				except socket.timeout:
 					pass
 			if packet != b"\xff" * 6 + MAC * 16:
-				raise failed("q: %s stopped, %s sent R no wake in 30 s" % (holder, other))
+				# WHAT IT SAID MEANWHILE, for why.
+				lines = [l.strip()[-170:] for l in started[other].log().split("\n") if re.search(r"hostup|claim|wake", l)]
+				raise failed("q: %s stopped, %s sent R no wake in 80 s; it said: %s" % (holder, other, " | ".join(lines[-14:])))
 			started[other].wait_for(mine_re, "%s taking the wake claim over" % other, 10.0)
 			started[other].wait_for(woke_re, "%s waking R" % other, 10.0)
 			print("livecheck: q2: %s stopped, %s took the claim and woke R in %.0f s"

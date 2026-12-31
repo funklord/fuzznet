@@ -14293,6 +14293,7 @@ static struct hostup_woken {
 	 * this machine's place among those on its own network, read a minute at most. */
 	uint64_t silent_ms, placed_ms;
 	size_t place, of;
+	uint64_t told_ms; /* the silence whose turns were said */
 	int later; /* 1 where the target's own network goes first */
 } *hostup_sent;
 static size_t n_hostup_sent, hostup_sent_cap;
@@ -14649,6 +14650,14 @@ static void hostup_wake(uint64_t now)
 		                            sizeof(FZN_WAKE_KEY) - 1u, value, &value_len, &rank)
 		      && fzn_wake_parse(value, value_len, &how);
 		mine = wake_turn(w, hosts[j], way ? &how : NULL, now);
+		/* WHOSE TURN IT IS, said once a silence: nothing else says why nothing was sent. */
+		if (!mine && w->told_ms != w->silent_ms) {
+			w->told_ms = w->silent_ms;
+			hex_of(held.ids[i], FZN_NODE_HOSTUP_ID_LEN, hex);
+			say(FZN_ENTRY_INFO, "node/hostup", "host %s, held for %s, is silent: %zu of the %zu machine(s) heard lately come "
+			    "before this one%s, and it wakes it if they have not", hex, held.tags[i], w->place, w->of,
+			    w->later ? ", as do those on its network" : "");
+		}
 		/* ANOTHER'S TURN, and not this host's to follow: it has not found it silent itself, or
 		 * another says that it does not answer. */
 		if (!mine && w->first_ms && wake_said_by_another(held.ids[i])) {
@@ -28360,7 +28369,8 @@ static void program_replaced(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t m
  * Once its estate stands it writes the derived id, which every program of
  * this machine in this estate works out alike; a name already given stays,
  * and a program alone in its own estate names nothing.
- * Tried once a minute until it holds one. */
+ * Tried once a minute until it holds one, and each few seconds while alone. */
+#define MACHINE_ALONE_MS 3000u
 static void machine_tick(void)
 {
 	static uint64_t next;
@@ -28375,8 +28385,15 @@ static void machine_tick(void)
 	/* NOT WHILE ALONE: a fresh program is its own estate until it joins
 	 * one, and a name derived from that would outlive the joining (live_here
 	 * phase e found it). Named once another host is a sibling. */
-	if (!contact_id || machine_of(contact_id->pubkey, machine) || !siblings_gather(&hosts, &n_hosts)
-	    || n_hosts < 2u || !machine_derived(machine))
+	if (!contact_id || machine_of(contact_id->pubkey, machine))
+		return;
+	/* AND WITHIN SECONDS OF THAT, sec 2244: tried a minute after its start's try, it was taken for a
+	 * machine of its own till then, and a program beside it left it the wake it had left this one. */
+	if (!siblings_gather(&hosts, &n_hosts) || n_hosts < 2u) {
+		next = now + MACHINE_ALONE_MS;
+		return;
+	}
+	if (!machine_derived(machine))
 		return;
 	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)MACHINE_KEY,
 	                            sizeof(MACHINE_KEY) - 1u, 1, machine, sizeof(machine))
