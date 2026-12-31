@@ -10425,6 +10425,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_face_off.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon
 	@# WHAT ONE DEVICE SHARES, shared by the others when it is gone, sec 1885.
 	@timeout 430 python3 tool/live_share_outlives.py $(BUILD_DIR)/faults/fuzznetd
+	@timeout 430 python3 tool/live_share_late.py $(BUILD_DIR)/faults/fuzznetd
 	@# A PERSON AND THEIR MACHINES IN ONE ESTATE, taken apart, sec 1883.
 	@timeout 590 python3 tool/live_apart.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT SOMEBODY MAY DO, said once for every machine, sec 1871.

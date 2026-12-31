@@ -25182,9 +25182,13 @@ static size_t ext_remote(void *ctx, const uint8_t *sender, int contact, const ui
  * A FILE SENT IN A CONVERSATION has no setting, as there are as many as lines. Each
  * device knows the line, and serves by it, unless the share was ended by hand.
  *
+ * WITH WHEN IT WAS SHARED, sec 2231: a group's later member is given what was shared after it
+ * joined, so a device that hears of a share late must not take it for a late one.
+ *
  * A host that may not set the estate's shares what it holds itself, as before. */
 #define SHARE_KEY_LEN (11u + 32u)
-#define SHARE_VALUE_MAX (2u * 64u + 4u)
+#define SHARE_SINCE_LEN 17u /* a space and 16 hex, ms */
+#define SHARE_VALUE_MAX (2u * 64u + 14u + SHARE_SINCE_LEN)
 #define SHARES_CARRIED_A_PASS 64u
 
 static int share_cell(int file, const uint8_t what[32], const uint8_t whom[32], uint8_t key[SHARE_KEY_LEN])
@@ -25217,23 +25221,52 @@ static int share_standing(int file, const uint8_t what[32], const uint8_t whom[3
 	return !(*len == 3u && !memcmp(value, "off", 3u));
 }
 
-/* SAID TO THE OTHERS: 1 where it stands as said, 0 where this host may not say. */
-static int share_say(int file, const uint8_t *what, const uint8_t *whom, int on, uint8_t catch_up)
+/* WHEN IT WAS SHARED, from a setting's value: 0 for one that does not say, by a device of before
+ * sec 2231. */
+static uint64_t share_since(const uint8_t *v, size_t len, int file)
+{
+	const size_t before = file ? 129u : 131u;
+	uint64_t at = 0;
+	size_t i;
+
+	if (len != before + SHARE_SINCE_LEN || v[before] != ' ')
+		return 0u;
+	for (i = before + 1u; i < len; i++) {
+		const uint8_t c = v[i];
+
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+			return 0u;
+		at = at << 4 | (uint64_t)(c <= '9' ? c - '0' : c - 'a' + 10);
+	}
+	return at;
+}
+
+/* SAID TO THE OTHERS, shared at `since` or as the setting says already: 1 where it stands as
+ * said, 0 where this host may not say. */
+static int share_say(int file, const uint8_t *what, const uint8_t *whom, int on, uint8_t catch_up, uint64_t since)
 {
 	uint8_t key[SHARE_KEY_LEN], held[FZN_SETTING_VALUE_MAX];
-	char value[SHARE_VALUE_MAX] = "off", a[65], b[65];
+	char value[SHARE_VALUE_MAX + 1u] = "off", a[65], b[65];
 	size_t held_len = 0, n;
 	fzn_node_settings_err_t err;
+	const int stands = share_standing(file, what, whom, held, &held_len);
 
 	if (!node_settings.store || !node_settings.estate || !share_cell(file, what, whom, key))
 		return 0;
 	if (on) {
+		const uint64_t said = stands > 0 ? share_since(held, held_len, file) : 0u;
+
+		if (said)
+			since = said;
 		hex_of(what, 32u, a);
 		hex_of(whom, 32u, b);
-		(void)snprintf(value, sizeof(value), file ? "%s %s" : "%s %s %u", a, b, (unsigned)catch_up);
+		if (file)
+			(void)snprintf(value, sizeof(value), "%s %s %016llx", a, b, (unsigned long long)since);
+		else
+			(void)snprintf(value, sizeof(value), "%s %s %u %016llx", a, b, (unsigned)catch_up, (unsigned long long)since);
 	}
 	n = strlen(value);
-	if (share_standing(file, what, whom, held, &held_len) >= 0 && held_len == n && !memcmp(held, value, n))
+	if (stands >= 0 && held_len == n && !memcmp(held, value, n))
 		return 1;
 	err = fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, key, sizeof(key), 1,
 	                              (const uint8_t *)value, n);
@@ -25249,16 +25282,34 @@ static int share_say(int file, const uint8_t *what, const uint8_t *whom, int on,
 
 static void share_given(const uint8_t whom[FZN_PUBKEY_LEN]);
 
+/* WHEN A FILE'S ROW HERE says it was shared, or now. */
+static uint64_t file_shared_at(const uint8_t *root, const uint8_t *whom)
+{
+#ifdef FZN_FILES_ON
+	uint64_t at = 0;
+
+	if (files_on && fzn_node_files_share_made(&files, root, whom, &at))
+		return at;
+#else
+	(void)root;
+	(void)whom;
+#endif
+	return estate_ms();
+}
+
 static void note_share_told(const uint8_t *subtree, const uint8_t *whom, int add, uint8_t catch_up)
 {
-	(void)share_say(0, subtree, whom, add, catch_up);
+	fzn_notes_share_t one;
+
+	(void)share_say(0, subtree, whom, add, catch_up,
+	                add && fzn_notes_share_of(&node_notes.store, subtree, whom, &one) == FZN_NOTES_OK ? one.shared_at_ms : estate_ms());
 	if (add)
 		share_given(whom);
 }
 
 static void file_share_told(const uint8_t *root, const uint8_t *whom, int add)
 {
-	(void)share_say(1, root, whom, add, 0u);
+	(void)share_say(1, root, whom, add, 0u, file_shared_at(root, whom));
 }
 
 /* WHETHER `root` WAS SENT TO `sender`, or in a group it is in, and is theirs still. A
@@ -25299,7 +25350,8 @@ static int sent_to(const uint8_t *root, const uint8_t *sender)
 struct shares_said {
 	struct share_said {
 		uint8_t what[32], whom[32], catch_up;
-		uint8_t file, on;
+		uint8_t file, on, undated;
+		uint64_t since;
 	} *rows;
 	size_t n, cap;
 	int short_of_room;
@@ -25307,7 +25359,9 @@ struct shares_said {
 
 static int share_value_read(const uint8_t *v, size_t len, int file, struct share_said *s)
 {
-	if (len != (file ? 129u : 131u) || v[64] != ' ' || !unhex32(v, 64u, s->what) || !unhex32(v + 65, 64u, s->whom)
+	const size_t before = file ? 129u : 131u;
+
+	if ((len != before && !share_since(v, len, file)) || v[64] != ' ' || !unhex32(v, 64u, s->what) || !unhex32(v + 65, 64u, s->whom)
 	    || (!file && (v[129] != ' ' || v[130] < '0' || v[130] > '0' + (int)FZN_NOTES_SHARE_CATCH_UP_NO)))
 		return 0;
 	s->catch_up = file ? 0u : (uint8_t)(v[130] - '0');
@@ -25326,6 +25380,12 @@ static void share_gathered(void *ctx, const fzn_setting_t *t, fzn_setting_rank_t
 	one.file = memcmp(t->key + 6, "file/", 5u) == 0;
 	if (!share_value_read(t->value, t->value_len, one.file, &one))
 		return;
+	/* ONE THAT DOES NOT SAY WHEN is of no later than it was said, a setting's version being the
+	 * estate's time in seconds. */
+	one.since = share_since(t->value, t->value_len, one.file);
+	one.undated = !one.since;
+	if (one.undated)
+		one.since = t->version > UINT64_MAX / 1000u ? UINT64_MAX : t->version * 1000u;
 	if (all->n == all->cap) {
 		const size_t cap = all->cap ? all->cap * 2u : 64u;
 		struct share_said *more = realloc(all->rows, cap * sizeof(*more));
@@ -25391,7 +25451,7 @@ static size_t shares_here(int tell)
 			if (on == 0)
 				(void)fzn_notes_share_remove(&node_notes.store, rows[i].subtree, rows[i].contact);
 			else if (on < 0 && tell && told < SHARES_CARRIED_A_PASS
-			         && share_say(0, rows[i].subtree, rows[i].contact, 1, rows[i].catch_up))
+			         && share_say(0, rows[i].subtree, rows[i].contact, 1, rows[i].catch_up, rows[i].shared_at_ms))
 				told++;
 		}
 #ifdef FZN_FILES_ON
@@ -25413,7 +25473,7 @@ static size_t shares_here(int tell)
 					(void)fzn_node_files_share(&files, root, whom, 0, wall_ms());
 				else if (on < 0 && tell && told < SHARES_CARRIED_A_PASS
 				         && !fzn_attachments_received(&node_attachments, root, conversation, name, &name_len)
-				         && share_say(1, root, whom, 1, 0u))
+				         && share_say(1, root, whom, 1, 0u, file_shared_at(root, whom)))
 					told++;
 			}
 	}
@@ -25462,12 +25522,25 @@ static void shares_pass(int alone)
 		    && fzn_node_group_name(node_apply.store, r->whom, name, &len) != FZN_CONTACT_OK)
 			continue;
 		if (!r->file && notes_on) {
-			made += fzn_notes_share_add(&node_notes.store, r->what, r->whom, wall_ms()) == FZN_NOTES_OK
-			        && fzn_notes_share_set_catch_up(&node_notes.store, r->what, r->whom, r->catch_up) == FZN_NOTES_OK;
+			fzn_notes_share_t one;
+			const int ok = fzn_notes_share_add(&node_notes.store, r->what, r->whom, r->since) == FZN_NOTES_OK
+			               && fzn_notes_share_since(&node_notes.store, r->what, r->whom, r->since) == FZN_NOTES_OK
+			               && fzn_notes_share_set_catch_up(&node_notes.store, r->what, r->whom, r->catch_up) == FZN_NOTES_OK;
+
+			made += ok != 0;
+			/* SAID AGAIN WITH ITS TIME, once, for a device that hears of it later. */
+			if (ok && r->undated && tell && fzn_notes_share_of(&node_notes.store, r->what, r->whom, &one) == FZN_NOTES_OK)
+				(void)share_say(0, r->what, r->whom, 1, r->catch_up, one.shared_at_ms);
 		}
 #ifdef FZN_FILES_ON
-		else if (r->file && files_on)
-			made += fzn_node_files_share(&files, r->what, r->whom, 1, wall_ms()) == FZN_NODE_FILES_OK;
+		else if (r->file && files_on) {
+			const int ok = fzn_node_files_share(&files, r->what, r->whom, 1, r->since) == FZN_NODE_FILES_OK
+			               && fzn_node_files_share_since(&files, r->what, r->whom, r->since);
+
+			made += ok != 0;
+			if (ok && r->undated && tell)
+				(void)share_say(1, r->what, r->whom, 1, 0u, file_shared_at(r->what, r->whom));
+		}
 #endif
 	}
 	if (all.n)
@@ -25486,7 +25559,7 @@ static int shares_forget(void *ctx, const uint8_t *id)
 	if (notes_on && fzn_notes_share_all(&node_notes.store, &rows, &room, &n) == FZN_NOTES_OK)
 		for (i = 0; i < n; i++)
 			if (memcmp(rows[i].contact, id, FZN_PUBKEY_LEN) == 0)
-				(void)share_say(0, rows[i].subtree, id, 0, 0u);
+				(void)share_say(0, rows[i].subtree, id, 0, 0u, 0u);
 #ifdef FZN_FILES_ON
 	if (files_on) {
 		static uint8_t (*keys)[FZN_PUBKEY_LEN];
@@ -25499,7 +25572,7 @@ static int shares_forget(void *ctx, const uint8_t *id)
 			for (i = 0; i < n; i++)
 				if (fzn_node_files_share_read(&files, keys[i], root, whom) && !memcmp(whom, id, FZN_PUBKEY_LEN)
 				    && share_standing(1, root, whom, value, &len) > 0)
-					(void)share_say(1, root, id, 0, 0u);
+					(void)share_say(1, root, id, 0, 0u, 0u);
 	}
 #endif
 	return fzn_node_admin_group_forget(ctx, id);
@@ -25538,7 +25611,7 @@ static void sticker_seen(void *ctx, const uint8_t *contact, uint8_t direction,
 		if (direction == FZN_MESSAGE_OUT
 		    && fzn_node_files_share(&files, ref.root, contact, 1, wall_ms())
 		               == FZN_NODE_FILES_OK
-		    && share_say(1, ref.root, contact, 1, 0u))
+		    && share_say(1, ref.root, contact, 1, 0u, file_shared_at(ref.root, contact)))
 			say(FZN_ENTRY_DEBUG, "sticker", "pack %02x%02x%02x%02x granted to %02x%02x%02x%02x",
 			    ref.root[0], ref.root[1], ref.root[2], ref.root[3], contact[0], contact[1],
 			    contact[2], contact[3]);
@@ -76431,6 +76504,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					files.store = store_ops;
 					files.also_shared = files_also_shared;
 					files.share_told = file_share_told;
+					files.now_ms = estate_ms;
 					files.export_later = export_later;
 					files.put_later = put_later;
 					/* What a run before this one had not let go, too. */

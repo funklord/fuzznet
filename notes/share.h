@@ -78,6 +78,16 @@ fzn_notes_err_t fzn_notes_share_set_catch_up(const fzn_notes_store_t *store,
                                              const uint8_t contact[FZN_PUBKEY_LEN],
                                              uint8_t catch_up);
 
+/* THE SHARE WAS MADE AT `at_ms`, or before what its row says, sec 2231: a row's time is set back
+ * to it and never on, as a later member's floor is judged against it and what was withheld stays
+ * so. ABSENT when it was not shared. */
+fzn_notes_err_t fzn_notes_share_since(const fzn_notes_store_t *store, const uint8_t subtree[FZN_TREE_ID_LEN],
+                                      const uint8_t contact[FZN_PUBKEY_LEN], uint64_t at_ms);
+
+/* The share of `subtree` with `contact`: ABSENT where there is none. */
+fzn_notes_err_t fzn_notes_share_of(const fzn_notes_store_t *store, const uint8_t subtree[FZN_TREE_ID_LEN],
+                                   const uint8_t contact[FZN_PUBKEY_LEN], fzn_notes_share_t *out);
+
 /* Unshare. ABSENT when it was not shared. What the contact already fetched
  * stays with it. */
 fzn_notes_err_t fzn_notes_share_remove(const fzn_notes_store_t *store,

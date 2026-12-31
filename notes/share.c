@@ -271,6 +271,36 @@ fzn_notes_err_t fzn_notes_share_set_catch_up(const fzn_notes_store_t *store,
 	return FZN_NOTES_OK;
 }
 
+fzn_notes_err_t fzn_notes_share_of(const fzn_notes_store_t *store, const uint8_t subtree[FZN_TREE_ID_LEN],
+                                   const uint8_t contact[FZN_PUBKEY_LEN], fzn_notes_share_t *out)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	fzn_notes_err_t err;
+
+	if (!store || !store->ops || !subtree || !contact || !out)
+		return FZN_NOTES_ERR_MALFORMED;
+	err = share_key(store, subtree, contact, key);
+	return err == FZN_NOTES_OK ? share_get(store, key, out) : err;
+}
+
+fzn_notes_err_t fzn_notes_share_since(const fzn_notes_store_t *store, const uint8_t subtree[FZN_TREE_ID_LEN],
+                                      const uint8_t contact[FZN_PUBKEY_LEN], uint64_t at_ms)
+{
+	uint8_t key[FZN_PUBKEY_LEN], blob[BLOB_LEN];
+	fzn_notes_share_t held;
+	fzn_notes_err_t err = fzn_notes_share_of(store, subtree, contact, &held);
+
+	if (err != FZN_NOTES_OK || held.shared_at_ms <= at_ms)
+		return err;
+	err = share_key(store, subtree, contact, key);
+	if (err != FZN_NOTES_OK)
+		return err;
+	if (!share_build(blob, subtree, contact, at_ms, held.catch_up))
+		return FZN_NOTES_ERR_MALFORMED;
+	return store->ops->save(store->ops->ctx, FZN_PERSIST_NOTE_SHARE, key, blob, sizeof(blob)) ? FZN_NOTES_OK
+	                                                                                           : FZN_NOTES_ERR_BACKEND;
+}
+
 fzn_notes_err_t fzn_notes_share_remove(const fzn_notes_store_t *store,
                                        const uint8_t subtree[FZN_TREE_ID_LEN],
                                        const uint8_t contact[FZN_PUBKEY_LEN])

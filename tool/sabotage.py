@@ -28957,8 +28957,8 @@ SABOTAGES = [
 	(
 		"share-ended-is-kept-as-off",
 		"node/daemon.c",
-		"\tchar value[SHARE_VALUE_MAX] = \"off\", a[65], b[65];\n",
-		"\tchar value[SHARE_VALUE_MAX] = \"\", a[65], b[65];\n",
+		"\tchar value[SHARE_VALUE_MAX + 1u] = \"off\", a[65], b[65];\n",
+		"\tchar value[SHARE_VALUE_MAX + 1u] = \"\", a[65], b[65];\n",
 		"a share ended at one device goes on at the others; live_share_outlives only -- sec 1885",
 	),
 	(
@@ -35225,6 +35225,34 @@ SABOTAGES = [
 		"		set_muted(muted);\n	} else\n",
 		"	} else\n",
 		"the call after a muted one shows Unmute while its microphone is on, and whoever trusts it is heard; call_bar_test -- sec 2229",
+	),
+	(
+		"share-dated-when-heard",
+		"node/daemon.c",
+		"fzn_notes_share_add(&node_notes.store, r->what, r->whom, r->since) == FZN_NOTES_OK\n			               && fzn_notes_share_since(&node_notes.store, r->what, r->whom, r->since)",
+		"fzn_notes_share_add(&node_notes.store, r->what, r->whom, wall_ms())",
+		"a device new to the estate gives a late member every note from before it; live_share_late only -- sec 2231",
+	),
+	(
+		"file-share-dated-when-heard",
+		"node/daemon.c",
+		"fzn_node_files_share(&files, r->what, r->whom, 1, r->since) == FZN_NODE_FILES_OK\n			               && fzn_node_files_share_since(&files, r->what, r->whom, r->since)",
+		"fzn_node_files_share(&files, r->what, r->whom, 1, wall_ms()) == FZN_NODE_FILES_OK",
+		"a device new to the estate gives a late member every file from before it; live_share_late only -- sec 2231",
+	),
+	(
+		"share-since-moves-on",
+		"notes/share.c",
+		"if (err != FZN_NOTES_OK || held.shared_at_ms <= at_ms)",
+		"if (err != FZN_NOTES_OK)",
+		"a share said later than it was made gives a late member what was withheld; notes_sync_test -- sec 2231",
+	),
+	(
+		"file-share-since-moves-on",
+		"node/files.c",
+		"return held <= at_ms || (",
+		"return (",
+		"a file's share said later than it was made is given to a late member; files_test -- sec 2231",
 	),
 	(
 		"live-loss-of-one-begun-again",

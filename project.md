@@ -113681,3 +113681,35 @@ same call's sound started again is muted still, from its first turn. Muting ever
 one was the other way: nobody hears a person who answers, and it is they who must notice.
 
 **Tests:** `call_bar_test`. Sabotage: `call-mute-outlives-its-call`.
+
+## 2231. A late member is given nothing older by the sharer's other devices, 2026-12-31 {#share-late-member}
+Status:  settled 2026-12-31
+Decides: share-late-member
+
+**A note withheld from whoever joined the group later was given to them by the sharer's next
+device.** A share that does not catch up a later member (sec 655), and a file granted to a group
+whose history is not given (sec 905), are judged by whether the member joined after the share was
+made. Each of the sharer's devices keeps a row of the share (sec 1885), and dated it by when it
+heard of it. So a device that joined the estate after the member did, or that was slow to hear,
+took the member for an earlier one and gave them all of it. `live_group_skew` met it at a high
+load, in up to 7 runs of 12; a device added to the estate did it every time.
+
+- **The setting says when**, 16 hex of milliseconds after the rest of its value, as the device that
+  shared it dated it. Every device's row is of that time.
+- **A row is set back and never on.** Two devices that disagree withhold what either would.
+- **A share of before says no time**: it is taken as made no later than it was said, which the
+  setting's version tells, and is said again with its time by the first device updated.
+- **A file's share is dated by the estate's time**, as a note's is and as the joining is: a machine
+  whose clock ran ahead gave files from before.
+
+An older build does not take a share that says its time: it goes on giving what it had been told
+of, and gives nothing newly shared until it is updated.
+
+**What a member was given before this stays with them**: nobody can take it back.
+
+**Left:** a file sent in a conversation is given to any member who asks for it by its whole
+reference. A later member with no history was never told the reference.
+
+**Tests:** `live_share_late` (fails on a build of before at the note), `live_group_skew`,
+`notes_sync_test`, `files_test`. Sabotage: `share-dated-when-heard`, `file-share-dated-when-heard`,
+`share-since-moves-on`, `file-share-since-moves-on`.

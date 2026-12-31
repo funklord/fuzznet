@@ -889,6 +889,14 @@ static void test_share_table(void)
 		if (memcmp(all[i].subtree, f, FZN_TREE_ID_LEN) == 0
 		    && memcmp(all[i].contact, key_c, FZN_PUBKEY_LEN) == 0)
 			CHECK(all[i].shared_at_ms == 5u, "and keeps when it was shared");
+	CHECK(fzn_notes_share_set_catch_up(&store_a, f, key_c, FZN_NOTES_SHARE_CATCH_UP_NO) == FZN_NOTES_OK
+	              && fzn_notes_share_since(&store_a, f, key_c, 9u) == FZN_NOTES_OK
+	              && fzn_notes_share_of(&store_a, f, key_c, &all[0]) == FZN_NOTES_OK && all[0].shared_at_ms == 5u
+	              && fzn_notes_share_since(&store_a, f, key_c, 3u) == FZN_NOTES_OK
+	              && fzn_notes_share_of(&store_a, f, key_c, &all[0]) == FZN_NOTES_OK && all[0].shared_at_ms == 3u
+	              && all[0].catch_up == FZN_NOTES_SHARE_CATCH_UP_NO
+	              && fzn_notes_share_since(&store_a, g, KEY_B, 3u) == FZN_NOTES_ERR_ABSENT,
+	      "a share's time is set back to when another device made it, never on, and nothing else of it");
 	CHECK(fzn_notes_share_with(&store_a, key_c, with, 4u, &n) == FZN_NOTES_OK && n == 2u
 	              && has_id((const uint8_t (*)[FZN_TREE_ID_LEN])with, n, f)
 	              && has_id((const uint8_t (*)[FZN_TREE_ID_LEN])with, n, g),

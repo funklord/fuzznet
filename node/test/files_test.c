@@ -3450,6 +3450,17 @@ int main(void)
 		              && fzn_node_files_shares_of(&F, t.root, NULL, 0, &n) == FZN_NODE_FILES_OK
 		              && n == 2u,
 		      "shared with the group, carol in it could not fetch it");
+		{
+			uint64_t made = 0, then = 0;
+
+			CHECK(fzn_node_files_share_made(&F, t.root, fam, &made) && made > 9u
+			              && fzn_node_files_share_since(&F, t.root, fam, made + 9u)
+			              && fzn_node_files_share_made(&F, t.root, fam, &then) && then == made
+			              && fzn_node_files_share_since(&F, t.root, fam, 9u)
+			              && fzn_node_files_share_made(&F, t.root, fam, &then) && then == 9u
+			              && !fzn_node_files_share_since(&F, t.root, FZN_NODE_FILES_EVERY_CONTACT, 9u),
+			      "a file's share is set back to when another device made it, and never on");
+		}
 		CHECK(fzn_node_files_forget(&F, fam, &n) == FZN_NODE_FILES_OK && n == 1u
 		              && !fzn_node_files_shared_with(&F, t.root, carol)
 		              && fzn_node_files_shared_with(&F, t.root, bob),

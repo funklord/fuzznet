@@ -3292,12 +3292,56 @@ static int row_held(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_H
 	       && share_read(files, key, r, g);
 }
 
+/* A ROW WRITTEN, its body by the generated builder, sec 1398. */
+static int share_save(const fzn_node_files_t *files, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t root[FZN_BLOB_HASH_LEN],
+                      const uint8_t grantee[FZN_PUBKEY_LEN], uint64_t at_ms)
+{
+	uint8_t blob[SHARE_BLOB];
+	uint32_t wrote = 0;
+
+	return fzn_persist_head_write(blob, sizeof(blob), SHARE_BODY, FZN_PERSIST_BLOB_FILE_SHARE) == FZN_PERSIST_OK
+	       && fzn_persist_wire_fzn_persist_file_share_body_build(blob + FZN_PERSIST_HEAD_LEN, SHARE_BODY, root, grantee, at_ms,
+	                                                             &wrote)
+	                  == SITU_OK
+	       && files->store->save(files->store->ctx, FZN_PERSIST_FILE_SHARE, key, blob, sizeof(blob));
+}
+
+int fzn_node_files_share_made(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN],
+                              const uint8_t grantee[FZN_PUBKEY_LEN], uint64_t *at_ms)
+{
+	uint8_t key[FZN_PUBKEY_LEN], blob[SHARE_BLOB];
+	size_t len = 0;
+	situ_msg_t m;
+	situ_view_t b;
+
+	if (!files || !root || !grantee || !at_ms || !files->store || !files->store->load || !share_key(files, root, grantee, key)
+	    || !files->store->load(files->store->ctx, FZN_PERSIST_FILE_SHARE, key, blob, sizeof(blob), &len)
+	    || fzn_persist_head_check(blob, len, SHARE_BODY, FZN_PERSIST_BLOB_FILE_SHARE) != FZN_PERSIST_OK)
+		return 0;
+	situ_msg_init(&m, blob, (uint32_t)len);
+	if (fzn_persist_wire_fzn_persist_file_share_body_view(&m, FZN_PERSIST_HEAD_LEN, &b) != SITU_OK)
+		return 0;
+	*at_ms = fzn_persist_wire_fzn_persist_file_share_body_shared_at_ms_get(b);
+	return 1;
+}
+
+int fzn_node_files_share_since(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN],
+                               const uint8_t grantee[FZN_PUBKEY_LEN], uint64_t at_ms)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	uint64_t held = 0;
+
+	if (!fzn_node_files_share_made(files, root, grantee, &held))
+		return 0;
+	return held <= at_ms || (files->store->save && share_key(files, root, grantee, key) && share_save(files, key, root, grantee, at_ms));
+}
+
 fzn_node_files_err_t fzn_node_files_share(fzn_node_files_t *files,
                                           const uint8_t root[FZN_BLOB_HASH_LEN],
                                           const uint8_t grantee[FZN_PUBKEY_LEN], int add,
                                           uint64_t now_ms)
 {
-	uint8_t key[FZN_PUBKEY_LEN], blob[SHARE_BLOB], r[FZN_BLOB_HASH_LEN], g[FZN_PUBKEY_LEN];
+	uint8_t key[FZN_PUBKEY_LEN], r[FZN_BLOB_HASH_LEN], g[FZN_PUBKEY_LEN];
 	uint64_t length = 0;
 	struct fzn_node_files_shares *x;
 
@@ -3329,18 +3373,7 @@ fzn_node_files_err_t fzn_node_files_share(fzn_node_files_t *files,
 	if (x->n >= FZN_NODE_FILES_SHARES_MAX)
 		return FZN_NODE_FILES_ERR_FULL;
 #endif
-	{
-		uint32_t wrote = 0;
-
-		/* THE BODY BUILT BY THE GENERATED BUILDER, sec 1398. */
-		if (fzn_persist_head_write(blob, sizeof(blob), SHARE_BODY, FZN_PERSIST_BLOB_FILE_SHARE)
-		            != FZN_PERSIST_OK
-		    || fzn_persist_wire_fzn_persist_file_share_body_build(blob + FZN_PERSIST_HEAD_LEN, SHARE_BODY, root, grantee, now_ms,
-		                                              &wrote)
-		               != SITU_OK)
-			return FZN_NODE_FILES_ERR_STORE;
-	}
-	if (!files->store->save(files->store->ctx, FZN_PERSIST_FILE_SHARE, key, blob, sizeof(blob)))
+	if (!share_save(files, key, root, grantee, now_ms))
 		return FZN_NODE_FILES_ERR_STORE;
 	if (!index_add(x, root, grantee))
 		index_forget(files);
@@ -3382,8 +3415,8 @@ static int group_reaches(const fzn_node_files_t *files, const uint8_t root[FZN_B
 {
 	static fzn_group_t *held_room; /* 7 MiB, allocated at first use (sec 1826) */
 	fzn_group_t *const held = group_room(&held_room);
-	uint8_t key[FZN_PUBKEY_LEN], blob[SHARE_BLOB];
-	size_t len = 0;
+	uint64_t made = 0;
+
 	if (!held)
 		return 0;
 
@@ -3391,22 +3424,8 @@ static int group_reaches(const fzn_node_files_t *files, const uint8_t root[FZN_B
 		return 0;
 	if (held->backfill)
 		return 1;
-	if (!share_key(files, root, id, key)
-	    || !files->store->load(files->store->ctx, FZN_PERSIST_FILE_SHARE, key, blob, sizeof(blob),
-	                           &len)
-	    || fzn_persist_head_check(blob, len, SHARE_BODY, FZN_PERSIST_BLOB_FILE_SHARE)
-	               != FZN_PERSIST_OK)
-		return 0;
-	{
-		situ_msg_t m;
-		situ_view_t b;
-
-		situ_msg_init(&m, blob, (uint32_t)len);
-		if (fzn_persist_wire_fzn_persist_file_share_body_view(&m, FZN_PERSIST_HEAD_LEN, &b) != SITU_OK)
-			return 0;
-		return fzn_persist_wire_fzn_persist_file_share_body_shared_at_ms_get(b)
-		       >= fzn_node_group_joined_ms(files->store, files->hash, id, held, sender);
-	}
+	return fzn_node_files_share_made(files, root, id, &made)
+	       && made >= fzn_node_group_joined_ms(files->store, files->hash, id, held, sender);
 }
 
 /* THE ROWS THAT COULD LET `sender` HAVE `root`, each read by its key: the
@@ -3916,9 +3935,14 @@ static uint64_t files_mono_ms(void)
 	return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
-static uint64_t files_now_ms(void)
+static uint64_t files_now_ms(const fzn_node_files_t *files)
 {
 	struct timespec ts;
+
+	/* THE ESTATE'S TIME where the node says it, sec 2231: a group's later member is judged
+	 * against it. */
+	if (files->now_ms)
+		return files->now_ms();
 
 	if (clock_gettime(CLOCK_REALTIME, &ts) != 0 || ts.tv_sec < 0)
 		return 0u;
@@ -3953,7 +3977,7 @@ static size_t change_share(fzn_node_files_t *files, fzn_verb_t verb, const uint8
 		else
 			return answer(reply, cap, FZN_REPLY_MALFORMED, "set file ROOT public|private");
 		memcpy(grantee, FZN_NODE_FILES_EVERY_CONTACT, sizeof(grantee));
-		err = fzn_node_files_share(files, root, grantee, add, files_now_ms());
+		err = fzn_node_files_share(files, root, grantee, add, files_now_ms(files));
 		/* PRIVATE ALREADY is what was asked for. */
 		if (!add && err == FZN_NODE_FILES_ERR_ABSENT)
 			err = FZN_NODE_FILES_OK;
@@ -3983,7 +4007,7 @@ static size_t change_share(fzn_node_files_t *files, fzn_verb_t verb, const uint8
 				              fzn_contact_err_str(cerr));
 			memcpy(grantee, contact.key, sizeof(grantee));
 		}
-		err = fzn_node_files_share(files, root, grantee, add, files_now_ms());
+		err = fzn_node_files_share(files, root, grantee, add, files_now_ms(files));
 		/* ONE SENT THEM IN A CONVERSATION is theirs to fetch with no row, and what
 		 * ends that is the telling. */
 		if (!add && err == FZN_NODE_FILES_ERR_ABSENT && files->share_told && files->also_shared
@@ -4137,7 +4161,7 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 		err = fzn_node_files_put(files, path, &ref);
 		if (err == FZN_NODE_FILES_OK && public_)
 			err = fzn_node_files_share(files, ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1,
-			                           files_now_ms());
+			                           files_now_ms(files));
 		if (err == FZN_NODE_FILES_OK && public_ && files->share_told)
 			files->share_told(ref.root, FZN_NODE_FILES_EVERY_CONTACT, 1);
 		{

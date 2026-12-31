@@ -235,6 +235,8 @@ typedef struct fzn_node_files {
 	void *also_shared_ctx;
 	/* SHARED OR UNSHARED BY HAND with `grantee`, sec 1885: told once the row is
 	 * written or gone, for the user's other devices to hear. NULL tells nobody. */
+	/* The estate's time in ms, or null for this machine's. */
+	uint64_t (*now_ms)(void);
 	void (*share_told)(const uint8_t root[FZN_BLOB_HASH_LEN], const uint8_t grantee[FZN_PUBKEY_LEN], int add);
 	/* WHAT A VERB ASKED THAT TAKES LONG, sec 2171, offered to the node's loop
 	 * before it is done in the one call: an export or a range of one, `len`
@@ -540,6 +542,13 @@ fzn_node_files_err_t fzn_node_files_share(fzn_node_files_t *files,
                                           const uint8_t root[FZN_BLOB_HASH_LEN],
                                           const uint8_t grantee[FZN_PUBKEY_LEN], int add,
                                           uint64_t now_ms);
+
+/* WHEN THE SHARE WAS MADE, 0 where there is none; and the row's time set back to `at_ms` where it
+ * says a later one, as `fzn_notes_share_since` does, sec 2231. */
+int fzn_node_files_share_made(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN],
+                              const uint8_t grantee[FZN_PUBKEY_LEN], uint64_t *at_ms);
+int fzn_node_files_share_since(const fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN],
+                               const uint8_t grantee[FZN_PUBKEY_LEN], uint64_t at_ms);
 
 /* THE SHARE filed as `row`, sec 1883: 1 with what is shared and with whom. */
 int fzn_node_files_share_read(const fzn_node_files_t *files, const uint8_t row[FZN_PUBKEY_LEN],
