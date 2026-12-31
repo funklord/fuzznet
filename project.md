@@ -113952,3 +113952,18 @@ founder's log says which of the two it was, or that no frame came at all.
 *Not pinned:* the line for a member not paired with.
 
 **Tests:** `serve_test`, `live_ring_ways` d. Sabotage: `shut-frame-*`.
+
+## 2239. A contact heard again is rung, 2026-12-31 {#heard-again-rung}
+Status:  settled 2026-12-31
+Decides: heard-again-rung
+
+A contact's device that missed one answer stayed marked as down until it was next asked, up to a minute, and in that time a
+call to them was refused: *is no contact whose host is reached*, though it had said hello since. Seen once in twelve runs of a
+test on a loaded machine; a phone waking on a poor network does the same.
+
+- **One heard since it went unanswered is rung.** The table of sec 2235 says so: a frame of theirs takes them out of it.
+- **One not heard since is refused as before**, at once, unless a relay might reach it (sec 1898).
+- **A build without files is one without the catalogue**, which lists them: `FZN_FILES=0` turns it off, asking for both is
+  refused, and `make arrangements` builds it. It had not compiled since the library came.
+
+**Tests:** `live_ring_ways` e. Sabotage: `ring-heard-again-refused`.

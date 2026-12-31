@@ -211,7 +211,17 @@ STICKERS_ON := 1
 else ifneq ($(FZN_STICKERS),0)
 $(error FZN_STICKERS must be 1 or 0 -- got "$(FZN_STICKERS)")
 endif
-FZN_CATALOG ?= 1
+FZN_FILES ?= 1
+ifeq ($(FZN_FILES),1)
+CPPFLAGS += -DFZN_FILES_ON
+else ifneq ($(FZN_FILES),0)
+$(error FZN_FILES must be 1 or 0 -- got "$(FZN_FILES)")
+endif
+# THE CATALOGUE IS OF FILES, sec 2239: off with them, and not asked for without them.
+ifeq ($(FZN_FILES)$(FZN_CATALOG),01)
+$(error FZN_CATALOG=1 needs FZN_FILES=1: it lists the files kept here)
+endif
+FZN_CATALOG ?= $(FZN_FILES)
 ifeq ($(FZN_CATALOG),1)
 CPPFLAGS += -DFZN_CATALOG_ON
 CATALOG_ON := 1
@@ -248,12 +258,6 @@ ifeq ($(FZN_MESSAGES),1)
 CPPFLAGS += -DFZN_MESSAGES_ON
 else ifneq ($(FZN_MESSAGES),0)
 $(error FZN_MESSAGES must be 1 or 0 -- got "$(FZN_MESSAGES)")
-endif
-FZN_FILES ?= 1
-ifeq ($(FZN_FILES),1)
-CPPFLAGS += -DFZN_FILES_ON
-else ifneq ($(FZN_FILES),0)
-$(error FZN_FILES must be 1 or 0 -- got "$(FZN_FILES)")
 endif
 LEAN_SERVICES := FZN_STICKERS=0 FZN_CATALOG=0 FZN_NOTES=0 FZN_GROUPS=0 FZN_SEARCH=0
 
@@ -8744,7 +8748,7 @@ cites:
 # `check` builds `all` once with each off, in a directory of its own beside
 # the sanitizer's.
 ARRANGEMENTS ?= FZN_LOG_PACK=0 FZN_LOG_FILE=0 FZN_SPOOL_FILE=0 FZN_CLAIM_FILE=0 \
-                $(LEAN_SERVICES)
+                FZN_FILES=0 $(LEAN_SERVICES)
 
 arrangements:
 	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }

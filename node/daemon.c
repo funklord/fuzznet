@@ -1002,15 +1002,22 @@ static void duplicates_tick(void);
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
 /* The duplicates not kept up with what the catalogue says, sec 2206, and those not found once yet. */
 static int duplicates_behind(void);
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
 static int duplicates_filling(void);
+#endif
 /* A REFERENCE HAS COME: files whose length nobody could say are read again. */
 static int dups_refs_came;
 static void ref_ask_first(const uint8_t root[FZN_BLOB_HASH_LEN]);
 /* THE CATALOGUE'S STATE the references were last asked for by, and a round called for by. */
-static uint64_t refs_asked_of, refs_called_of;
+#ifdef FZN_CATALOG_ON
+static uint64_t refs_asked_of;
+#endif
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+static uint64_t refs_called_of;
 /* FILES TO KEEP HERE that a walk found no reference to. */
 static size_t keep_keyless;
 static char keep_keyless_first[17];
+#endif
 /* A REFERENCE HAS COME since the files kept were last gone through, so they are again now. */
 static int file_refs_came;
 static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -5990,7 +5997,7 @@ static int messages_on;
 #endif
 static int messages_devices_room(fzn_node_messages_t *nm, size_t want);
 
-#if defined(FZND_STICKERS) && defined(FZN_MESSAGES_ON)
+#if defined(FZND_STICKERS) && defined(FZN_MESSAGES_ON) && defined(FZN_FILES_ON)
 /* THE STICKERS THIS USER SENT LATELY, sec 1317: of the newest 500 lines,
  * enough for twenty distinct stickers in any likely use and a bounded
  * walk; none while the lines are off. */
@@ -10102,8 +10109,10 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
  * at once it asked. */
 static void reconcile_settle(void)
 {
+#if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
 	/* What was said of the unreadable last. */
 	static size_t segments_unread, pieces_unread;
+#endif
 	size_t left;
 
 	filing_from = NULL;
@@ -25534,11 +25543,14 @@ static void note_share_told(const uint8_t *subtree, const uint8_t *whom, int add
 		share_given(whom);
 }
 
+#if defined(FZN_FILES_ON)
 static void file_share_told(const uint8_t *root, const uint8_t *whom, int add)
 {
 	(void)share_say(1, root, whom, add, 0u, file_shared_at(root, whom));
 }
+#endif
 
+#if defined(FZN_FILES_ON)
 /* WHETHER `root` WAS SENT TO `sender`, or in a group it is in, and is theirs still. A
  * fetch asks many times over, so the last few answers are kept a while. */
 static int sent_to(const uint8_t *root, const uint8_t *sender)
@@ -25572,6 +25584,7 @@ static int sent_to(const uint8_t *root, const uint8_t *sender)
 	next = (next + 1u) % (sizeof(known) / sizeof(known[0]));
 	return yes;
 }
+#endif
 
 /* THE SHARES THE ESTATE SAYS, gathered: a row is written and not while they are walked. */
 struct shares_said {
@@ -30451,6 +30464,7 @@ static void backup_made_tick(void)
 	    (unsigned long long)made);
 }
 
+#if defined(FZN_FILES_ON)
 /* WHETHER A CLIENT HAS HUNG UP, both ways: one that only said it would write no more is
  * waiting still. */
 static int client_gone(int fd)
@@ -30459,6 +30473,7 @@ static int client_gone(int fd)
 
 	return fd < 0 || (poll(&p, 1u, 0) > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL)));
 }
+#endif
 
 /* MADE BY NOW, the backup of `began`: said, with the one before kept for `remove backup`. */
 static void backup_said(uint64_t began)
@@ -42943,11 +42958,6 @@ static int duplicates_letting(void)
 	return 0;
 }
 
-static int duplicates_filling(void)
-{
-	return 0;
-}
-
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	(void)root;
@@ -42956,7 +42966,7 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 #endif
 
 /* THE LIBRARY'S PART, which has the files' binary verbs: named here, before the first that asks. */
-#if defined(FZN_CATALOG_ON) && defined(FZN_SPOOL_FILE_ON)
+#if defined(FZN_CATALOG_ON) && defined(FZN_SPOOL_FILE_ON) && defined(FZN_FILES_ON)
 #define FZND_LIBRARY 1
 #endif
 
@@ -56961,12 +56971,15 @@ static void live_pump(void)
  * own home, every contact's host is silent, and each rings by way of home (sec 1898). Whether
  * another of theirs answers says nothing of it, sec 1907: a phone at home behind its router
  * answers nobody directly, and with its server up the server alone was rung. One switched off
- * costs the few words a ring is said in. */
+ * costs the few words a ring is said in. AND ONE HEARD SINCE IT WENT UNANSWERED, sec 2239: `down`
+ * stands until it is next asked, up to a minute, and a friend who missed one answer and had spoken
+ * since was said not to be reached. */
 static int contact_rung(const uint8_t who[FZN_PUBKEY_LEN], size_t t)
 {
 	if (memcmp(contact_targets[t].contact, who, FZN_PUBKEY_LEN) != 0)
 		return 0;
-	return !contact_targets[t].down || (contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL);
+	return !contact_targets[t].down || !host_quiet_ms(&contact_targets[t].pt)
+	       || (contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL);
 }
 
 /* THE HOST TO RING for contact `who`: its first that answers this one, or its first that a
@@ -70609,7 +70622,9 @@ static const fzn_hash_ops_t *file_catalog_hash;
 static const fzn_aead_ops_t *file_catalog_aead;
 static const fzn_random_ops_t *file_catalog_rng;
 static fzn_file_catalog_grants_t file_catalog_grants;
+#if defined(FZN_FILES_ON)
 static fzn_file_catalog_serve_t file_catalog_serve;
+#endif
 static int file_catalog_on;
 static fzn_file_catalog_pull_t file_catalog_pull;
 static uint8_t file_catalog_pull_host[FZN_PUBKEY_LEN];
@@ -70621,6 +70636,7 @@ static char file_catalog_pull_into[FZN_FILE_CATALOG_DIR_MAX];
 static struct fetch_leg file_catalog_leg = { .fd = -1 };
 static uint64_t file_catalog_pull_began_ms;
 
+#if defined(FZN_FILES_ON)
 static void file_catalog_ready(const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead, const fzn_random_ops_t *rng)
 {
 	file_catalog_hash = hash;
@@ -70629,6 +70645,7 @@ static void file_catalog_ready(const fzn_hash_ops_t *hash, const fzn_aead_ops_t 
 	fzn_file_catalog_serve_init(&file_catalog_serve, hash, aead, rng, library_log());
 	file_catalog_on = 1;
 }
+#endif
 
 /* THE GRANTS AS THEY ARE ON DISK NOW: 1, or 0 with nothing granted. */
 static int file_catalog_grants_read(void)
@@ -70644,6 +70661,7 @@ static int file_catalog_grants_read(void)
 	       && fzn_file_catalog_grants_load(&file_catalog_grants, path, library_log()) == FZN_FILE_CATALOG_OK;
 }
 
+#if defined(FZN_FILES_ON)
 /* A MEMBER'S CATALOG REQUEST, the admin's hook: answered as the grants
  * read now say. */
 static size_t file_catalog_remote(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len,
@@ -70659,6 +70677,7 @@ static size_t file_catalog_remote(void *ctx, const uint8_t *sender, const uint8_
 	return fzn_file_catalog_serve_answer(&file_catalog_serve, &file_catalog_grants, sender, request, request_len, reply,
 	                                     reply_cap);
 }
+#endif
 
 /* THE PULL'S SOURCE among the hosts the loop reaches, or NULL. */
 static struct pull_target *file_catalog_source(void)

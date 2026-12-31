@@ -29244,8 +29244,8 @@ SABOTAGES = [
 	(
 		"tcp-call-out-refused",
 		"node/daemon.c",
-		"\treturn !contact_targets[t].down || (contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL);\n",
-		"\treturn !contact_targets[t].down;\n",
+		"\t       || (contact_targets[t].pt.fd >= 0 && session_relay_of(&contact_targets[t].pt) != NULL);\n",
+		"\t       ;\n",
 		"from a network that lets no UDP out nobody can be called, and a phone at home is not rung; live_tcp_call, live_home e -- secs 1898, 1907",
 	),
 	(
@@ -35540,6 +35540,13 @@ SABOTAGES = [
 		"\tif (rows[i].said_ms[shut] && now - rows[i].said_ms[shut] < FRAME_DROPPED_SAID_MS)\n\t\treturn;\n",
 		"",
 		"a line in the log for each datagram anybody sends under a peer's name: caught by live_ring_ways d -- sec 2238",
+	),
+	(
+		"ring-heard-again-refused",
+		"node/daemon.c",
+		"\treturn !contact_targets[t].down || !host_quiet_ms(&contact_targets[t].pt)\n",
+		"\treturn !contact_targets[t].down\n",
+		"a call to a contact heard again since it missed an answer is refused until the next round: caught by live_ring_ways e -- sec 2239",
 	),
 	(
 		"away-never-noted",

@@ -17,6 +17,9 @@ mapping alone. B says hello every second (FZN_TUNE_HELLO_EVERY_S, the fault buil
 
     d  a frame of B's changed on the way, twice over: A says once that a frame naming B did not
        open and was dropped, where it said nothing and nor did B (sec 2238)
+    e  a line for B goes unanswered while the box is shut, and B is then heard again: a call
+       to it rings at once. It was refused as not reached until A's next round, up to a minute
+       (sec 2239)
 
 Against a daemon that says each ring only where the session's last frame came from, b
 waits out its 4 s and fails, and c's call has ended as gone at both ends.
@@ -67,6 +70,7 @@ class box(threading.Thread):
 		self.lock = threading.Lock()
 		self.from_a, self.from_b = [], []
 		self.last = None
+		self.shut = False
 		self.done = False
 
 	@staticmethod
@@ -96,6 +100,8 @@ class box(threading.Thread):
 					data, _ = s.recvfrom(65536)
 					now = time.monotonic()
 					with self.lock:
+						if self.shut:
+							continue
 						if s is self.inside:
 							self.from_b.append((now, which, data[0] if data else -1))
 							if len(data) > 100 and data[0] != SESSION_FRAME_MARK:
@@ -242,6 +248,26 @@ def main(argv):
 			if started["a"].log().count(said) != 1:
 				raise failed("d: A said %d times that B's frames did not open" % started["a"].log().count(said))
 			print("livecheck: d: three frames of B's changed on the way, and A said once that they did not open")
+
+			# e: ASKED IN VAIN, HEARD AGAIN, and rung before A has asked it once more.
+			quiet = "%s gave no answer: tried after others" % keys["b"][:8]
+			before = started["a"].log().count(quiet)
+			nat.shut = True
+			if not ask(socks["a"], "add message bea out %032x are%%20you%%20there" % 0x300).startswith("ok"):
+				raise failed("e: A did not take a line for B")
+			until("e: A's line to B went unanswered", lambda: started["a"].log().count(quiet) > before, 30.0)
+			until("e: A held B as not reached",
+			      lambda: ask(socks["a"], "add call bea audio").startswith("error"), 10.0)
+			shut = time.monotonic()
+			nat.shut = False
+			until("e: B was heard again", lambda: nat.first(nat.from_b, 1, None, shut), 5.0)
+			rung = until("e: a call to B, heard again, was taken",
+			             lambda: (lambda got: got if got[:1] == ["ok"] else None)
+			             (ask(socks["a"], "add call bea audio").split()), 5.0)
+			until("e: B never held the call ringing in",
+			      lambda: calls(socks["b"]).get(rung[1]) == "ringing-in", 5.0)
+			print("livecheck: e: B gave no answer, was heard again, and a call to it rang %.1f s after"
+			      % (time.monotonic() - shut))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
