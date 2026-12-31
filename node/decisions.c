@@ -1,6 +1,7 @@
 /* See decisions.h. */
 
 #include "decisions.h"
+#include "word.h"
 
 #include "../local/escape.h"
 #include "../state/setting.h"
@@ -387,25 +388,6 @@ static size_t say(char *reply, size_t cap, fzn_reply_t kind, const char *detail)
 	return answer(reply, cap, kind, detail, detail ? strlen(detail) : 0u);
 }
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
 {
 	return w_len == strlen(s) && memcmp(w, s, w_len) == 0;
@@ -475,7 +457,7 @@ static size_t list_fork(const fzn_node_records_t *nr, const uint8_t *at, size_t 
 
 	rows_begin(&r, items, sizeof(items), cap);
 	r.subject = 1;
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || r.from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, "list fork [FROM]");
@@ -501,7 +483,7 @@ static size_t get_decided(const fzn_node_records_t *nr, const uint8_t *at, size_
 	long heads;
 	int c;
 
-	if (!word(&at, &left, &subject, &subject_len) || !subject_ok(subject, subject_len))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len) || !subject_ok(subject, subject_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "get decided SUBJECT");
 	rows_begin(&r, items, sizeof(items), cap);
 	heads = fzn_node_decisions_heads(nr, subject, subject_len, row, &r);
@@ -526,11 +508,11 @@ static size_t add_decided(const fzn_node_records_t *nr, const uint8_t *at, size_
 	size_t subject_len, w_len, rest_left, value_len = 0, grounds_len = 0;
 	fzn_node_records_err_t err;
 
-	if (!word(&at, &left, &subject, &subject_len) || !subject_ok(subject, subject_len))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len) || !subject_ok(subject, subject_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	rest = at;
 	rest_left = left;
-	if (word(&rest, &rest_left, &w, &w_len) && w_len > sizeof(GROUNDS) - 1u
+	if (fzn_next_word(&rest, &rest_left, &w, &w_len) && w_len > sizeof(GROUNDS) - 1u
 	    && memcmp(w, GROUNDS, sizeof(GROUNDS) - 1u) == 0) {
 		grounds = w + sizeof(GROUNDS) - 1u;
 		grounds_len = w_len - (sizeof(GROUNDS) - 1u);
@@ -566,7 +548,7 @@ size_t fzn_node_decisions_local(void *ctx, fzn_origin_t origin, const fzn_reques
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
 	fork = is_word(subject, subject_len, "fork") && request->parsed == FZN_VERB_LIST;
 	decided = is_word(subject, subject_len, "decided")

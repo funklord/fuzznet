@@ -1,6 +1,7 @@
 /* See admin.h. */
 
 #include "admin.h"
+#include "word.h"
 #include "../constant_time/constant_time.h"
 #include "../state/schema.h"
 #include "types.h"
@@ -44,7 +45,6 @@
 
 static int log_grant(struct fzn_node_admin *admin, const uint8_t device[FZN_PUBKEY_LEN]);
 static fzn_persist_err_t reload_peers(fzn_node_admin_t *admin, size_t *loaded);
-static int next_word(const uint8_t **rest, size_t *rest_len, const uint8_t **w, size_t *w_len);
 
 /* `ok ` and the whole card text must fit one reply line, or `add peer` is a
  * verb this node cannot answer. Pinned at TWO hops -- a card from the root,
@@ -181,12 +181,12 @@ static size_t add_peer(fzn_node_admin_t *admin, const uint8_t *hex, size_t hex_l
 	/* `delegable` AFTER THE RECORD, as `fuzznetd --pair --delegable`: a
 	 * member that may pair devices of its own, which is what a device
 	 * joining the estate needs (sec 638). */
-	if (!next_word(&rest, &rest_len, &word, &word_len))
+	if (!fzn_next_word(&rest, &rest_len, &word, &word_len))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a prekey record");
 	hex = word;
 	hex_len = word_len;
 	if (rest_len) {
-		if (!next_word(&rest, &rest_len, &word, &word_len) || rest_len || word_len != 9u
+		if (!fzn_next_word(&rest, &rest_len, &word, &word_len) || rest_len || word_len != 9u
 		    || memcmp(word, "delegable", 9u) != 0)
 			return answer_text(reply, cap, FZN_REPLY_MALFORMED,
 			                   "after the record, only `delegable`");
@@ -599,10 +599,10 @@ static size_t revoke_peer(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 	uint64_t now;
 	int named, marked = 0;
 
-	if (!next_word(&rest, &rest_len, &hex, &hex_len)
+	if (!fzn_next_word(&rest, &rest_len, &hex, &hex_len)
 	    || !unhex(hex, hex_len, grantee, sizeof(grantee)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a peer key");
-	named = next_word(&rest, &rest_len, &line, &line_len);
+	named = fzn_next_word(&rest, &rest_len, &line, &line_len);
 	if (named && !(line_len == 4u && memcmp(line, "none", 4u) == 0)
 	    && !unhex(line, line_len, cut, sizeof(cut)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
@@ -884,14 +884,14 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 
 	if (!admin->successions || !admin->revocations)
 		return answer_text(reply, cap, FZN_REPLY_ERROR, "this node keeps no successions");
-	if (!next_word(&rest, &rest_len, &old_hex, &old_len)
+	if (!fzn_next_word(&rest, &rest_len, &old_hex, &old_len)
 	    || !unhex(old_hex, old_len, old, sizeof(old)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a peer key");
-	if (!next_word(&rest, &rest_len, &prekey_hex, &prekey_len))
+	if (!fzn_next_word(&rest, &rest_len, &prekey_hex, &prekey_len))
 		return confirm_succession(admin, old, old_hex, old_len, reply, cap);
 	/* THE LINE'S WORD READ FIRST, NULL for none: read among the arguments of the
 	 * call that takes it, its length was passed before it was known. */
-	if (!next_word(&rest, &rest_len, &line, &line_len))
+	if (!fzn_next_word(&rest, &rest_len, &line, &line_len))
 		line = NULL;
 	/* A SUCCESSOR ALREADY JOINED, sec 1716: named by its key. */
 	if (prekey_len == 2u * FZN_PUBKEY_LEN) {
@@ -1089,7 +1089,7 @@ static size_t list_votes(fzn_node_admin_t *admin, const uint8_t *rest, size_t re
 
 	if (!store)
 		return answer_text(reply, cap, FZN_REPLY_ERROR, "this node keeps no revocations");
-	if (!next_word(&rest, &rest_len, &hex, &hex_len) || rest_len
+	if (!fzn_next_word(&rest, &rest_len, &hex, &hex_len) || rest_len
 	    || !unhex(hex, hex_len, key, sizeof(key)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "list vote KEY");
 	for (i = 0; i < store->used; i++)
@@ -1175,10 +1175,10 @@ static size_t change_root(fzn_node_admin_t *admin, int remove, const uint8_t *te
 	fzn_node_roots_err_t err;
 	size_t rest_len = text_len, key_len = 0, word_len = 0;
 
-	if (!next_word(&rest, &rest_len, &key, &key_len)
+	if (!fzn_next_word(&rest, &rest_len, &key, &key_len)
 	    || !unhex(key, key_len, subject, sizeof(subject)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a root key");
-	if (rest_len && (!remove || !next_word(&rest, &rest_len, &word, &word_len) || rest_len))
+	if (rest_len && (!remove || !fzn_next_word(&rest, &rest_len, &word, &word_len) || rest_len))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a cut");
 	if (remove && !line_of(admin, subject, word, word_len, cut, &drawn))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a cut");
@@ -1308,8 +1308,8 @@ static size_t change_lost(fzn_node_admin_t *admin, int found, const uint8_t *tex
 	int named = 0;
 	const uint8_t *marked;
 
-	if (!next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key))
-	    || (rest_len && (found || !next_word(&rest, &rest_len, &word, &word_len) || rest_len)))
+	if (!fzn_next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key))
+	    || (rest_len && (found || !fzn_next_word(&rest, &rest_len, &word, &word_len) || rest_len)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED,
 		                   found ? "remove lost KEY" : "add lost KEY [none|since=SECONDS|CUT]");
 	if (found) {
@@ -1610,26 +1610,6 @@ static int is_member(const fzn_node_admin_t *admin, const uint8_t key[FZN_PUBKEY
 	return 0;
 }
 
-/* The next space-separated word of `rest`, moving it on. */
-static int next_word(const uint8_t **rest, size_t *rest_len, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*rest_len && **rest == ' ') {
-		(*rest)++;
-		(*rest_len)--;
-	}
-	if (!*rest_len)
-		return 0;
-	while (i < *rest_len && (*rest)[i] != ' ')
-		i++;
-	*w = *rest;
-	*w_len = i;
-	*rest += i;
-	*rest_len -= i;
-	return 1;
-}
-
 int fzn_node_admin_is_member(const fzn_node_admin_t *admin, const uint8_t key[FZN_PUBKEY_LEN])
 {
 	return admin && admin->id && admin->state && key && is_member(admin, key);
@@ -1722,8 +1702,8 @@ static size_t add_contact(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 	const char *why = NULL;
 	int r;
 
-	if (!next_word(&rest, &rest_len, &name, &name_len)
-	    || !next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key)))
+	if (!fzn_next_word(&rest, &rest_len, &name, &name_len)
+	    || !fzn_next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key)))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "add contact NAME KEY");
 	/* THE NAME AS ONE ESCAPED WORD, sec 2017: `Our%20family`. */
 	if (!fzn_contact_name_word(name, name_len, plain, &name_len))
@@ -1790,7 +1770,7 @@ static size_t remove_contact(fzn_node_admin_t *admin, const uint8_t *rest, size_
 	const char *why = NULL;
 	int r;
 
-	if (!next_word(&rest, &rest_len, &name, &name_len))
+	if (!fzn_next_word(&rest, &rest_len, &name, &name_len))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "remove contact NAME");
 	err = fzn_contact_find(admin->store, (const char *)name, name_len, &c);
 	if (err != FZN_CONTACT_OK)
@@ -1911,7 +1891,7 @@ static size_t list_contacts(fzn_node_admin_t *admin, const uint8_t *rest, size_t
 	size_t w_len;
 	int n;
 
-	if (next_word(&rest, &rest_len, &w, &w_len))
+	if (fzn_next_word(&rest, &rest_len, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > ((size_t)1 << 30))
 				return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -2315,8 +2295,8 @@ static size_t grant_share(fzn_node_admin_t *admin, const uint8_t *rest, size_t r
 
 	if (!admin->state->config.has_share)
 		return answer_text(reply, cap, FZN_REPLY_ERROR, "this node does not share notes");
-	if (!next_word(&rest, &rest_len, &name, &name_len)
-	    || !next_word(&rest, &rest_len, &hex, &hex_len))
+	if (!fzn_next_word(&rest, &rest_len, &name, &name_len)
+	    || !fzn_next_word(&rest, &rest_len, &hex, &hex_len))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "grant share NAME PREKEY");
 	if (!unhex(hex, hex_len, record_bytes, sizeof(record_bytes))
 	    || fzn_prekey_open(record_bytes, sizeof(record_bytes), &record) != FZN_PREKEY_OK)
@@ -2382,10 +2362,10 @@ static size_t accept_share(fzn_node_admin_t *admin, const uint8_t *rest, size_t 
 
 	if (!admin->state->config.has_share)
 		return answer_text(reply, cap, FZN_REPLY_ERROR, "this node keeps no notes to share");
-	if (!next_word(&rest, &rest_len, &name, &name_len)
-	    || !next_word(&rest, &rest_len, &host, &host_len)
-	    || !next_word(&rest, &rest_len, &port_w, &port_len)
-	    || !next_word(&rest, &rest_len, &path, &path_len) || port_len > 5u
+	if (!fzn_next_word(&rest, &rest_len, &name, &name_len)
+	    || !fzn_next_word(&rest, &rest_len, &host, &host_len)
+	    || !fzn_next_word(&rest, &rest_len, &port_w, &port_len)
+	    || !fzn_next_word(&rest, &rest_len, &path, &path_len) || port_len > 5u
 	    || path_len >= sizeof(file) || memchr(path, '\0', path_len)
 	    || !fzn_node_received_host_ok((const char *)host, host_len))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "add received NAME HOST PORT PATH");
@@ -2503,7 +2483,7 @@ static size_t remove_received(fzn_node_admin_t *admin, const uint8_t *rest, size
 	fzn_contact_err_t cerr;
 	fzn_node_received_err_t rerr;
 
-	if (!next_word(&rest, &rest_len, &name, &name_len))
+	if (!fzn_next_word(&rest, &rest_len, &name, &name_len))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "remove received NAME");
 	cerr = fzn_contact_find(admin->store, (const char *)name, name_len, &contact);
 	if (cerr != FZN_CONTACT_OK)

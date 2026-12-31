@@ -21,6 +21,7 @@
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
 #include "scratch.h"
+#include "word.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -79,30 +80,6 @@ static size_t refuse(char *reply, size_t cap, fzn_messages_err_t err)
 	                   ? FZN_REPLY_MALFORMED
 	                   : FZN_REPLY_ERROR,
 	           fzn_messages_err_str(err));
-}
-
-/* The next space-separated word, and what follows it. */
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	if (*left) {
-		(*at)++;
-		(*left)--;
-	}
-	return 1;
 }
 
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
@@ -2003,9 +1980,9 @@ static int line_of(const fzn_node_messages_t *nm, const uint8_t **at, size_t *le
 	const uint8_t *w;
 	size_t w_len;
 
-	return word(at, left, &w, &w_len) && who(nm, w, w_len, contact)
-	       && word(at, left, &w, &w_len) && direction_of(w, w_len, direction)
-	       && word(at, left, &w, &w_len) && parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN);
+	return fzn_next_word_before_text(at, left, &w, &w_len) && who(nm, w, w_len, contact)
+	       && fzn_next_word_before_text(at, left, &w, &w_len) && direction_of(w, w_len, direction)
+	       && fzn_next_word_before_text(at, left, &w, &w_len) && parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN);
 }
 
 static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
@@ -2027,9 +2004,9 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	rest = at;
 	rest_left = left;
 	/* ALONE EITHER IS WHAT THE LINE SAYS: a person writes "later". */
-	if (word(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "at") || is_word(w, w_len, "later")) && rest_left) {
+	if (fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "at") || is_word(w, w_len, "later")) && rest_left) {
 		later = is_word(w, w_len, "later");
-		if (!word(&rest, &rest_left, &w, &w_len) || w_len == 0u || w_len > 19u || !rest_left
+		if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) || w_len == 0u || w_len > 19u || !rest_left
 		    || (later && direction != FZN_MESSAGE_OUT))
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		for (stime = 0, i = 0; i < w_len; i++) {
@@ -2042,7 +2019,7 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	}
 	rest = at;
 	rest_left = left;
-	first = word(&rest, &rest_left, &w, &w_len);
+	first = fzn_next_word_before_text(&rest, &rest_left, &w, &w_len);
 	if (first && is_word(w, w_len, "file")) {
 		char name[512];
 		FILE *f;
@@ -2071,9 +2048,9 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		int replying = 0;
 
 		memset(&a, 0, sizeof(a));
-		if (!word(&rest, &rest_left, &w, &w_len)
+		if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
 		    || !parse_hex(w, w_len, a.root, sizeof(a.root))
-		    || !word(&rest, &rest_left, &w, &w_len)
+		    || !fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
 		    || !unescape(w, w_len, a.name, FZN_ATTACHMENT_NAME_MAX, &a.name_len))
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		/* IN REPLY TO A LINE, sec 1395, fuzzypickles' ask: `reply LINE`
@@ -2081,8 +2058,8 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		 * reference, as a sticker sent in reply is (sec 1355), so it is
 		 * granted and fetched as the plain line is. */
 		if (rest_left) {
-			if (!word(&rest, &rest_left, &w, &w_len) || !is_word(w, w_len, "reply")
-			    || !word(&rest, &rest_left, &w, &w_len)
+			if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) || !is_word(w, w_len, "reply")
+			    || !fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
 			    || !parse_hex(w, w_len, answers, sizeof(answers)) || rest_left)
 				return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 			replying = 1;
@@ -2230,7 +2207,7 @@ static size_t fade_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY
 
 	if (!nm->fade_get || !nm->fade_put)
 		return say(reply, cap, FZN_REPLY_DENIED, "lines stay here: this build lets none go after a time");
-	if (!word(&at, &left, &w, &w_len) || left || w_len > 8u)
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || left || w_len > 8u)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "set message WHO fade SECONDS, 0 to keep them");
 	for (len = 0; len < w_len; len++) {
 		if (w[len] < '0' || w[len] > '9')
@@ -2276,7 +2253,7 @@ static size_t disown(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_L
 	int group;
 	long asked;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	/* A GROUP'S LINE BY THE ID THE LISTING GIVES, or by its own (sec 1285), as `remove
 	 * message` takes one: the member is asked by its own, which they file it by a hash of. */
@@ -2369,10 +2346,10 @@ static size_t keep_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY
 	const uint8_t *w;
 	int group, sent;
 
-	if (!word(&at, &left, &w, &w_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	direction = is_word(w, w_len, "out") ? FZN_MESSAGE_OUT : is_word(w, w_len, "in") ? FZN_MESSAGE_IN : 0u;
-	if (!direction || !word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+	if (!direction || !fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	/* SO ALREADY: `ok unchanged`, as a line read again says, which is published to nobody. */
 	if (kept_named(nm, contact, direction, id, own) == keep)
@@ -3077,9 +3054,9 @@ static size_t later_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKE
 	uint64_t ms = 0;
 	int did;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN)
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN)
 	    || (withdraw ? left != 0u
-	                 : !word(&at, &left, &w, &w_len) || left
+	                 : !fzn_next_word_before_text(&at, &left, &w, &w_len) || left
 	                           || (!is_word(w, w_len, "now") && (!all_digits(w, w_len) || w_len > 19u))))
 		return say(reply, cap, FZN_REPLY_MALFORMED, usage);
 	for (i = 0; !withdraw && !is_word(w, w_len, "now") && i < w_len; i++)
@@ -3108,11 +3085,11 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	fzn_messages_err_t err;
 
 	/* `WHO read ID`: the conversation read up to that line. sec 528. */
-	if (word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
-	    && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "read")) {
+	if (fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	    && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "read")) {
 		uint8_t held[FZN_MESSAGE_ID_LEN];
 
-		if (!word(&rest, &rest_left, &w, &w_len)
+		if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
 		    || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || rest_left)
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		/* THIS USER'S OWN GROUP LINE BY THE ID THE LISTING GIVES, sec 1354:
@@ -3137,21 +3114,21 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		    && memcmp(held, id, FZN_MESSAGE_ID_LEN) == 0)
 			return say(reply, cap, FZN_REPLY_OK, "unchanged");
 		err = fzn_messages_read_up_to(&nm->m, contact, id);
-	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
-	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "disown")) {
+	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "disown")) {
 		return disown(nm, contact, rest, rest_left, reply, cap);
-	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
-	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "fade")) {
+	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "fade")) {
 		return fade_set(nm, contact, rest, rest_left, reply, cap);
-	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
-	           && word(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "keep") || is_word(w, w_len, "keep-no-more"))) {
+	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "keep") || is_word(w, w_len, "keep-no-more"))) {
 		return keep_set(nm, contact, is_word(w, w_len, "keep"), rest, rest_left, reply, cap);
-	} else if (rest = at, rest_left = left, word(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
-	           && word(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "later")) {
+	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "later")) {
 		return later_set(nm, contact, 0, rest, rest_left, reply, cap);
 	} else {
 		if (!line_of(nm, &at, &left, contact, &direction, id)
-		    || !word(&at, &left, &w, &w_len) || !state_of(w, w_len, &state) || left)
+		    || !fzn_next_word_before_text(&at, &left, &w, &w_len) || !state_of(w, w_len, &state) || left)
 			return who_refused(reply, cap, USAGE);
 		err = fzn_messages_mark(&nm->m, contact, direction, id, state);
 	}
@@ -3260,7 +3237,7 @@ static size_t get(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 		return get_owed(nm, reply, cap);
 	if (left == 9u && memcmp(at, "held-back", 9u) == 0)
 		return get_held_back(nm, NULL, reply, cap);
-	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !word(&at, &left, &w, &w_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !fzn_next_word_before_text(&at, &left, &w, &w_len))
 		return who_refused(reply, cap, "get message WHO unread|held-back|fade|export PATH, owed, or held-back");
 	/* THE CONVERSATION WRITTEN OUT, sec 1991: PATH the rest of the line. */
 	if (is_word(w, w_len, "export"))
@@ -4785,7 +4762,7 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 		size_t u_left = left, uw_len, ufrom = 0, i2;
 
 		/* `newest` THE SAME WAY, sec 1136: every conversation's newest line. */
-		if (word(&u, &u_left, &uw, &uw_len)
+		if (fzn_next_word_before_text(&u, &u_left, &uw, &uw_len)
 		    && (is_word(uw, uw_len, "unread") || is_word(uw, uw_len, "newest") || is_word(uw, uw_len, "named")
 		        || is_word(uw, uw_len, "kept") || is_word(uw, uw_len, "later"))) {
 			const int unread = is_word(uw, uw_len, "unread"), named = is_word(uw, uw_len, "named"),
@@ -4796,15 +4773,15 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 			                    : later ? "list message later [FROM], or list message later in WHO [FROM]"
 			                            : "list message newest [FROM]";
 
-			int more_words = word(&u, &u_left, &uw, &uw_len), one = 0;
+			int more_words = fzn_next_word_before_text(&u, &u_left, &uw, &uw_len), one = 0;
 
 			if (more_words && (kept || later) && is_word(uw, uw_len, "in")) {
-				if (!word(&u, &u_left, &uw, &uw_len))
+				if (!fzn_next_word_before_text(&u, &u_left, &uw, &uw_len))
 					return say(reply, cap, FZN_REPLY_MALFORMED, usage);
 				if (!who(nm, uw, uw_len, contact))
 					return who_refused(reply, cap, usage);
 				one = 1;
-				more_words = word(&u, &u_left, &uw, &uw_len);
+				more_words = fzn_next_word_before_text(&u, &u_left, &uw, &uw_len);
 			}
 			if (more_words) {
 				if (!all_digits(uw, uw_len) || u_left)
@@ -4830,12 +4807,12 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 		const uint8_t *u = at, *uw;
 		size_t u_left = left, uw_len, ufrom = 0, i2;
 
-		if (word(&u, &u_left, &uw, &uw_len) && is_word(uw, uw_len, "readers")) {
-			if (!word(&u, &u_left, &uw, &uw_len))
+		if (fzn_next_word_before_text(&u, &u_left, &uw, &uw_len) && is_word(uw, uw_len, "readers")) {
+			if (!fzn_next_word_before_text(&u, &u_left, &uw, &uw_len))
 				return say(reply, cap, FZN_REPLY_MALFORMED, READERS_USAGE);
 			if (!who(nm, uw, uw_len, contact))
 				return who_refused(reply, cap, READERS_USAGE);
-			if (word(&u, &u_left, &uw, &uw_len)) {
+			if (fzn_next_word_before_text(&u, &u_left, &uw, &uw_len)) {
 				if (!all_digits(uw, uw_len) || uw_len > 9u || u_left)
 					return say(reply, cap, FZN_REPLY_MALFORMED, READERS_USAGE);
 				for (i2 = 0; i2 < uw_len; i2++)
@@ -4852,12 +4829,12 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 	 * One conversation pages at any depth (sec 790), and everyone's
 	 * together too, a FROM costing the lines before it (sec 2006): a
 	 * reader paging far asks `0a 97` from a place instead. */
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len)) {
 		if (!all_digits(w, w_len) || w_len == 2u * FZN_PUBKEY_LEN) {
 			if (!who(nm, w, w_len, contact))
 				return who_refused(reply, cap, USAGE);
 			filter = contact;
-			if (!word(&at, &left, &w, &w_len))
+			if (!fzn_next_word_before_text(&at, &left, &w, &w_len))
 				w_len = 0;
 		}
 		for (i = 0; i < w_len; i++) {
@@ -4987,7 +4964,7 @@ static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUB
 	fzn_messages_err_t err;
 	const int group = fzn_node_group_name(nm->m.store, contact, group_name, &group_name_len) == FZN_CONTACT_OK;
 
-	if (!word(&at, &left, &w, &w_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "remove message WHO here out|in ID, or here all");
 	if (is_word(w, w_len, "all") && !left) {
 		if (group && !sealed_places(nm, contact, &places, &n))
@@ -5009,7 +4986,7 @@ static size_t let_go_here(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUB
 		return say(reply, cap, FZN_REPLY_OK, NULL);
 	}
 	direction = is_word(w, w_len, "out") ? FZN_MESSAGE_OUT : is_word(w, w_len, "in") ? FZN_MESSAGE_IN : 0u;
-	if (!direction || !word(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+	if (!direction || !fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "remove message WHO here out|in ID, or here all");
 	if (fzn_messages_let_go_is(&nm->m, contact, direction, id))
 		return say(reply, cap, FZN_REPLY_OK, NULL);
@@ -5042,7 +5019,7 @@ static size_t take_back(fzn_node_messages_t *nm, const uint8_t *at, size_t left,
 	uint64_t now = nm->m.now(), stime = 0;
 	fzn_messages_err_t err;
 
-	if (!word(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !word(&at, &left, &w, &w_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !who(nm, w, w_len, contact) || !fzn_next_word_before_text(&at, &left, &w, &w_len))
 		return who_refused(reply, cap, USAGE);
 	if (is_word(w, w_len, "here"))
 		return let_go_here(nm, contact, at, left, reply, cap);
@@ -5096,7 +5073,7 @@ size_t fzn_node_messages_local(void *ctx, fzn_origin_t origin, const fzn_request
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "message"))
+	if (!fzn_next_word_before_text(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "message"))
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_SET
 	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_GET

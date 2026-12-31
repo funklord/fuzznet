@@ -183,6 +183,7 @@
 #include <fuzznet/node/objects_binary.h>
 #include <fuzznet/node/task.h>
 #include <fuzznet/node/tasks.h>
+#include <fuzznet/node/word.h>
 #include <fuzznet/node/tasks_binary.h>
 #include <fuzznet/node/hostup.h>
 #include <fuzznet/node/hostup_user.h>
@@ -558,6 +559,7 @@
 #include "node/objects_binary.h"
 #include "node/task.h"
 #include "node/tasks.h"
+#include "node/word.h"
 #include "node/tasks_binary.h"
 #include "node/hostup.h"
 #include "node/hostup_user.h"

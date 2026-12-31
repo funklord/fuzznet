@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "named.h"
+#include "word.h"
 #include "../hex/hex.h"
 #include "../local/escape.h"
 #include "../wire/generated/rule_load_row.h"
@@ -451,23 +452,6 @@ size_t fzn_rule_load_line(const fzn_rule_load_row_t *row, uint64_t now_s, char *
 	return row && out && cap ? row_text(row, now_s, ' ', out, cap) : 0u;
 }
 
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*n = (size_t)(*at - *w);
-	return 1;
-}
-
 static int from_of(const uint8_t *w, size_t n, size_t *from)
 {
 	size_t i;
@@ -538,7 +522,7 @@ size_t fzn_rule_load_local(const fzn_rule_load_t *t, uint64_t now_s, fzn_origin_
 	size_t left = request ? request->arg_len : 0u, n, from = 0;
 	int list;
 
-	if (!at || !next_word(&at, &left, &w, &n))
+	if (!at || !fzn_next_word(&at, &left, &w, &n))
 		return 0;
 	if (request->parsed == FZN_VERB_LIST && n == 9u && memcmp(w, "rule-load", 9u) == 0)
 		list = 1;
@@ -553,11 +537,11 @@ size_t fzn_rule_load_local(const fzn_rule_load_t *t, uint64_t now_s, fzn_origin_
 	if (!t)
 		return REPLY("error this node counts no rule's load\n");
 	if (!list) {
-		if (!next_word(&at, &left, &w, &n) || left)
+		if (!fzn_next_word(&at, &left, &w, &n) || left)
 			return REPLY("malformed get rule-cost ID\n");
 		return cost(t, now_s, w, n, reply, cap);
 	}
-	if (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
+	if (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
 		return REPLY("malformed list rule-load [FROM]\n");
 	return list_rows(t, now_s, from, reply, cap);
 }

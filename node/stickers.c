@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "stickers.h"
+#include "word.h"
 #include "../search/search.h"
 #include "../wire/bytes.h"
 
@@ -55,23 +56,6 @@ static int unhex(const uint8_t *in, size_t n, uint8_t *out)
 		else
 			out[i / 2u] = (uint8_t)(out[i / 2u] | v);
 	}
-	return 1;
-}
-
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*n = (size_t)(*at - *w);
 	return 1;
 }
 
@@ -1101,7 +1085,7 @@ static size_t list_answer(const fzn_node_stickers_t *st, const uint8_t *at, size
 	const uint8_t *w;
 	size_t n, context_len = 0;
 
-	if (!next_word(&at, &left, &w, &n)
+	if (!fzn_next_word(&at, &left, &w, &n)
 	    || !fzn_unescape(w, n, (uint8_t *)context, sizeof(context) - 1u, &context_len))
 		return REPLY("malformed list sticker answer CONTEXT [TEXT], CONTEXT escaped\n");
 	if (!fzn_node_stickers_answer(st, context, context_len, (const char *)at, left, match_row, &r))
@@ -1203,7 +1187,7 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 		pack_done(&m, bytes);
 		return REPLY("ok %llu\n", (unsigned long long)id);
 	}
-	if (!next_word(at, left, &w, &n) || !id_of(w, n, &id))
+	if (!fzn_next_word(at, left, &w, &n) || !id_of(w, n, &id))
 		return REPLY("malformed get sticker PACK [ID [ROLE PATH]]\n");
 	if (!(bytes = pack_of(st, ref, &m, &data, &data_len)))
 		return REPLY("error that pack is not here whole, or is no pack\n");
@@ -1217,14 +1201,14 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 	{
 		const uint8_t *word = NULL;
 		size_t word_len = 0;
-		int more = next_word(at, left, &w, &n);
+		int more = fzn_next_word(at, left, &w, &n);
 
 		if (more && n == 4u && memcmp(w, "text", 4u) == 0) {
 			const uint8_t *extra;
 			size_t extra_len;
 
-			if (!next_word(at, left, &word, &word_len)
-			    || next_word(at, left, &extra, &extra_len)) {
+			if (!fzn_next_word(at, left, &word, &word_len)
+			    || fzn_next_word(at, left, &extra, &extra_len)) {
 				pack_done(&m, bytes);
 				return REPLY("malformed get sticker PACK ID text WORDS\n");
 			}
@@ -1281,7 +1265,7 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 		char path[1024];
 		unsigned long long sound_len;
 
-		if (!next_word(at, left, &p, &p_len) || *left || p_len >= sizeof(path) || p[0] != '/') {
+		if (!fzn_next_word(at, left, &p, &p_len) || *left || p_len >= sizeof(path) || p[0] != '/') {
 			pack_done(&m, bytes);
 			return REPLY("malformed get sticker PACK ID sound PATH, PATH absolute\n");
 		}
@@ -1316,7 +1300,7 @@ static size_t get_sticker(const fzn_node_stickers_t *st, const fzn_node_file_ref
 		size_t p_len;
 		char path[1024];
 
-		if (i == 4u || !next_word(at, left, &p, &p_len) || *left || p_len >= sizeof(path)
+		if (i == 4u || !fzn_next_word(at, left, &p, &p_len) || *left || p_len >= sizeof(path)
 		    || p[0] != '/') {
 			pack_done(&m, bytes);
 			return REPLY("malformed get sticker PACK ID ROLE PATH, ROLE thumb, inline, main "
@@ -1387,7 +1371,7 @@ size_t fzn_node_stickers_local(void *ctx, fzn_origin_t origin, const fzn_request
 	size_t left = request->arg_len, subject_len, n;
 	fzn_node_file_ref_t ref;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len) || subject_len != 7u
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len) || subject_len != 7u
 	    || memcmp(subject, "sticker", 7u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_PUT && request->parsed != FZN_VERB_LIST
@@ -1403,7 +1387,7 @@ size_t fzn_node_stickers_local(void *ctx, fzn_origin_t origin, const fzn_request
 	if (request->parsed == FZN_VERB_LIST) {
 		size_t from = 0;
 
-		if (!next_word(&at, &left, &w, &n))
+		if (!fzn_next_word(&at, &left, &w, &n))
 			return list_saved(st, 0, reply, cap);
 		if (n == 6u && !memcmp(w, "recent", 6u))
 			return left ? REPLY("malformed list sticker recent\n") : list_recent(st, reply, cap);
@@ -1416,11 +1400,11 @@ size_t fzn_node_stickers_local(void *ctx, fzn_origin_t origin, const fzn_request
 			                                     : REPLY("malformed list sticker [PACK] [FROM]\n");
 		if (!pack_named(st, w, n, &ref))
 			return REPLY("error no such pack\n");
-		if (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
+		if (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
 			return REPLY("malformed list sticker [PACK] [FROM]\n");
 		return list_pack(st, &ref, from, reply, cap);
 	}
-	if (!next_word(&at, &left, &w, &n))
+	if (!fzn_next_word(&at, &left, &w, &n))
 		return REPLY("malformed %s sticker ...\n", request->parsed == FZN_VERB_PUT   ? "put"
 		                                           : request->parsed == FZN_VERB_GET ? "get"
 		                                           : request->parsed == FZN_VERB_ADD ? "add"

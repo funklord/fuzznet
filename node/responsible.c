@@ -1,6 +1,7 @@
 /* See responsible.h. */
 
 #include "responsible.h"
+#include "word.h"
 
 #include "../local/escape.h"
 #include "../hex/hex.h"
@@ -86,25 +87,6 @@ static size_t said(char *reply, size_t cap, fzn_reply_t kind, const char *detail
 	return say(reply, cap, kind, detail, strlen(detail));
 }
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 size_t fzn_node_responsible_local(const fzn_node_responsible_t *nr, fzn_origin_t origin,
                                   const fzn_request_t *request, char *reply, size_t reply_cap)
 {
@@ -120,16 +102,16 @@ size_t fzn_node_responsible_local(const fzn_node_responsible_t *nr, fzn_origin_t
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &w, &w_len) || w_len != 11u || memcmp(w, "responsible", 11u) != 0)
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 11u || memcmp(w, "responsible", 11u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return said(reply, reply_cap, FZN_REPLY_DENIED, "this node's own user only");
 	if (!nr->hash || !nr->host_at)
 		return said(reply, reply_cap, FZN_REPLY_UNSUPPORTED, "this node lists no hosts");
-	if (!word(&at, &left, &k, &k_len)
+	if (!fzn_next_word(&at, &left, &k, &k_len)
 	    || !fzn_unescape(k, k_len, key, sizeof(key), &key_len) || !key_len)
 		return said(reply, reply_cap, FZN_REPLY_MALFORMED, USAGE);
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > ((size_t)1 << 30))
 				return said(reply, reply_cap, FZN_REPLY_MALFORMED, USAGE);

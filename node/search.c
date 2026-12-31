@@ -12,6 +12,7 @@
 #include "../wire/bytes.h"
 #include "../hex/hex.h"
 #include "scratch.h"
+#include "word.h"
 #include "../search/filter.h"
 
 #include <limits.h>
@@ -565,23 +566,6 @@ size_t fzn_node_search_stores(fzn_node_search_t *s, fzn_search_store_t out[FZN_N
 
 /* ---- the verb -------------------------------------------------------------- */
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ')
-		(*at)++, (*left)--;
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*n = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 static int is(const uint8_t *w, size_t n, const char *s)
 {
 	return n == strlen(s) && !memcmp(w, s, n);
@@ -664,9 +648,9 @@ static int parse(const fzn_node_search_t *s, const uint8_t *at, size_t left, siz
 		size_t save_left = left;
 
 		/* THE LINE ENDED ON ITS OPTIONS: no words, a listing (sec 1582). */
-		if (!word(&at, &left, &w, &n))
+		if (!fzn_next_word(&at, &left, &w, &n))
 			break;
-		if (is(w, n, "with") && !*has_with && word(&at, &left, &w, &n)) {
+		if (is(w, n, "with") && !*has_with && fzn_next_word(&at, &left, &w, &n)) {
 			fzn_contact_t c;
 
 			/* `@GROUP`, sec 1399, a group by its name; any other word a
@@ -691,14 +675,14 @@ static int parse(const fzn_node_search_t *s, const uint8_t *at, size_t left, siz
 			*has_with = 1;
 			continue;
 		}
-		if (is(w, n, "in") && n_names < FZN_SEARCH_ASK_STORES_MAX && word(&at, &left, &w, &n)
+		if (is(w, n, "in") && n_names < FZN_SEARCH_ASK_STORES_MAX && fzn_next_word(&at, &left, &w, &n)
 		    && n <= FZN_SEARCH_STORE_NAME_MAX) {
 			memcpy(a->names[n_names], w, n);
 			a->stores[n_names] = a->names[n_names];
 			n_names++;
 			continue;
 		}
-		if (is(w, n, "after") && !has_after && word(&at, &left, &w, &n) && cursor_of(w, n, &a->after)) {
+		if (is(w, n, "after") && !has_after && fzn_next_word(&at, &left, &w, &n) && cursor_of(w, n, &a->after)) {
 			has_after = 1;
 			continue;
 		}
@@ -707,7 +691,7 @@ static int parse(const fzn_node_search_t *s, const uint8_t *at, size_t left, siz
 		if ((is(w, n, "where") || is(w, n, "not")) && left) {
 			const int negated = is(w, n, "not");
 
-			if (!word(&at, &left, &w, &n) || !fzn_search_filter_word(&f, negated, (const char *)w, n))
+			if (!fzn_next_word(&at, &left, &w, &n) || !fzn_search_filter_word(&f, negated, (const char *)w, n))
 				return 0;
 			continue;
 		}
@@ -1005,7 +989,7 @@ size_t fzn_node_search_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &w, &n) || !is(w, n, "search"))
+	if (!fzn_next_word(&at, &left, &w, &n) || !is(w, n, "search"))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied a search is this node's own user's\n");
@@ -1016,7 +1000,7 @@ size_t fzn_node_search_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		size_t asked = 0, answered = 0, late = 0, i;
 		unsigned id = 0;
 
-		if (word(&at, &left, &w, &n)) {
+		if (fzn_next_word(&at, &left, &w, &n)) {
 			for (i = 0; i < n && w[i] >= '0' && w[i] <= '9' && id <= (UINT_MAX - 9u) / 10u; i++)
 				id = id * 10u + (unsigned)(w[i] - '0');
 			if (i != n || !id || left)

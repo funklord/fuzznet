@@ -1,6 +1,7 @@
 /* See records.h. */
 
 #include "records.h"
+#include "word.h"
 
 #include "../local/escape.h"
 #include "../messages/line.h"
@@ -551,25 +552,6 @@ static size_t say(char *reply, size_t cap, fzn_reply_t kind, const char *detail)
 	return answer(reply, cap, kind, detail, detail ? strlen(detail) : 0u);
 }
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
 {
 	return w_len == strlen(s) && memcmp(w, s, w_len) == 0;
@@ -626,7 +608,7 @@ static size_t add_record(const fzn_node_records_t *nr, const uint8_t *at, size_t
 	size_t key_len, value_len = 0;
 	fzn_node_records_err_t err;
 
-	if (!word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
+	if (!fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	while (left && *at == ' ') {
 		at++;
@@ -688,7 +670,7 @@ static size_t list_records(const fzn_node_records_t *nr, const uint8_t *at, size
 	int one = 0, more = 0;
 	fzn_node_records_page_t *page = nr->cache ? &nr->cache->page : NULL;
 
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		if (is_word(w, w_len, "self") && nr->id) {
 			memcpy(host, nr->id->pubkey, FZN_PUBKEY_LEN);
 			one = 1;
@@ -701,9 +683,9 @@ static size_t list_records(const fzn_node_records_t *nr, const uint8_t *at, size
 		/* UNDER A KEY'S PREFIX, sec 861: the records whose key opens with
 		 * it -- `seen/wlan0/` for one interface's stations -- so a reader
 		 * pages its own and not every record held. */
-		if (word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			if (is_word(w, w_len, "under")) {
-				if (!word(&at, &left, &prefix, &prefix_len)
+				if (!fzn_next_word(&at, &left, &prefix, &prefix_len)
 				    || !fzn_setting_key_ok(prefix, prefix_len))
 					return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 			} else {
@@ -711,7 +693,7 @@ static size_t list_records(const fzn_node_records_t *nr, const uint8_t *at, size
 				at -= w_len;
 			}
 		}
-		if (word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			for (i = 0; i < w_len; i++) {
 				if (w[i] < '0' || w[i] > '9' || from > ((size_t)1 << 30))
 					return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
@@ -851,9 +833,9 @@ static size_t get_record(const fzn_node_records_t *nr, const uint8_t *at, size_t
 	char detail[2u * FZN_PUBKEY_LEN + FZN_SETTING_KEY_MAX + 24u + 3u * FZN_SETTING_VALUE_MAX];
 	fzn_setting_t s;
 
-	if (!word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
+	if (!fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		if (is_word(w, w_len, "self") && nr->id)
 			memcpy(host, nr->id->pubkey, FZN_PUBKEY_LEN);
 		else if (!hex_key(w, w_len, host))
@@ -1257,7 +1239,7 @@ static size_t listed(const fzn_node_records_t *nr, fzn_verb_t verb, const uint8_
 	struct listing l;
 
 	memset(&l, 0, sizeof(l));
-	if (!word(&at, &left, &name, &name_len) || !list_word_ok(name, name_len))
+	if (!fzn_next_word(&at, &left, &name, &name_len) || !list_word_ok(name, name_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	/* AN OBJECT'S LISTS, sec 948: read here, and written by `set object` alone,
 	 * which checks a value and which a `listed` grant is not. */
@@ -1265,7 +1247,7 @@ static size_t listed(const fzn_node_records_t *nr, fzn_verb_t verb, const uint8_
 	    && (is_word(name, name_len, "object") || is_word(name, name_len, "object-value")))
 		return say(reply, cap, FZN_REPLY_DENIED, "that list is the object verbs'");
 	if (verb != FZN_VERB_LIST
-	    && (!word(&at, &left, &member, &member_len) || !list_word_ok(member, member_len)))
+	    && (!fzn_next_word(&at, &left, &member, &member_len) || !list_word_ok(member, member_len)))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	if (verb == FZN_VERB_ADD) {
 		while (left && *at == ' ') {
@@ -1276,7 +1258,7 @@ static size_t listed(const fzn_node_records_t *nr, fzn_verb_t verb, const uint8_
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		left = 0;
 	}
-	if (verb == FZN_VERB_LIST && word(&at, &left, &w, &w_len))
+	if (verb == FZN_VERB_LIST && fzn_next_word(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || l.from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
@@ -1351,7 +1333,7 @@ size_t fzn_node_records_local(void *ctx, fzn_origin_t origin, const fzn_request_
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
 	if (is_word(subject, subject_len, "listed")) {
 		if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_REMOVE

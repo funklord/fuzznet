@@ -1,7 +1,9 @@
 /* node/types.h, sec 674: the registry of remote request heads, checked
  * against every owner's own constant -- the CMDs apart (sec 1085), no two
- * SUBCMDs of one CMD one, and none in the extension's CMD. */
+ * SUBCMDs of one CMD one, and none in the extension's CMD. And node/word.h, the one
+ * reader of a request's words. */
 #include "../types.h"
+#include "../word.h"
 #include "../members.h"
 #include "../messages.h"
 #include "../contact_devices.h"
@@ -13,6 +15,7 @@
 #include "../../record/exchange.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static int failures;
 static int checks;
@@ -168,6 +171,28 @@ static void test_no_two_subcmds_are_one(void)
 	CHECK(retired == 0, "a retired notes SUBCMD, 13 or 14, was reused");
 }
 
+static void test_words(void)
+{
+	static const uint8_t text[] = "  add  group%20x   ";
+	const uint8_t *at = text, *w = text;
+	size_t left = sizeof(text) - 1u, n = 7u;
+
+	CHECK(fzn_next_word(&at, &left, &w, &n) && n == 3u && !memcmp(w, "add", 3u), "the first word, past its spaces");
+	CHECK(at == text + 5 && left == sizeof(text) - 6u, "left at the space that ends it");
+	CHECK(fzn_next_word(&at, &left, &w, &n) && n == 9u && !memcmp(w, "group%20x", 9u), "the second");
+	CHECK(!fzn_next_word(&at, &left, &w, &n) && !w && !n && !left, "none left: no word, and no length of the last one");
+	w = text;
+	n = 7u;
+	CHECK(!fzn_next_word_before_text(&at, &left, &w, &n) && !w && !n, "nor before a text");
+	at = text;
+	left = sizeof(text) - 1u;
+	CHECK(fzn_next_word_before_text(&at, &left, &w, &n) && n == 3u && at == text + 6 && *at == ' ',
+	      "one space goes with it, and the text keeps its own");
+	at = (const uint8_t *)"a";
+	left = 1u;
+	CHECK(fzn_next_word_before_text(&at, &left, &w, &n) && n == 1u && !left, "a word that ends the text takes nothing past it");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -182,6 +207,7 @@ int main(void)
 {
 	test_the_cmds();
 	test_no_two_subcmds_are_one();
+	test_words();
 	test_the_suite_can_tell_pass_from_fail();
 
 	printf("types_test: %d checks, %d failure(s)\n", checks, failures);

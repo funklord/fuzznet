@@ -1,6 +1,7 @@
 /* See hostup.h. */
 
 #include "hostup.h"
+#include "word.h"
 #include "named.h" /* fzn_sha256 */
 #include "../hex/hex.h"
 
@@ -81,25 +82,6 @@ static int u64_of(const uint8_t *w, size_t n, uint64_t *out)
 	return 1;
 }
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 /* A LIST MEMBER as a hold: 1 when it is one, written and in. */
 static int hold_of(const fzn_node_list_member_t *m, fzn_node_hostup_hold_t *h)
 {
@@ -114,10 +96,10 @@ static int hold_of(const fzn_node_list_member_t *m, fzn_node_hostup_hold_t *h)
 	    || !id_of_hex((const uint8_t *)m->member, ID_HEX, h->target)
 	    || !id_of_hex((const uint8_t *)m->member + ID_HEX + 1u, ID_HEX, h->holder))
 		return 0;
-	if (!word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->from_ms)
-	    || !word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->for_ms)
-	    || !word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->every_ms) || !h->for_ms
-	    || !word(&v, &left, &w, &w_len) || !tag_ok(w, w_len) || w_len > FZN_NODE_HOSTUP_TAG_MAX)
+	if (!fzn_next_word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->from_ms)
+	    || !fzn_next_word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->for_ms)
+	    || !fzn_next_word(&v, &left, &w, &w_len) || !u64_of(w, w_len, &h->every_ms) || !h->for_ms
+	    || !fzn_next_word(&v, &left, &w, &w_len) || !tag_ok(w, w_len) || w_len > FZN_NODE_HOSTUP_TAG_MAX)
 		return 0;
 	/* THE KEY IS THIS TAG'S: a value under another's key is none. */
 	(void)member_of(h->target, h->holder, w, w_len, again);
@@ -466,7 +448,7 @@ static size_t list_holds(const fzn_node_hostup_t *n, const uint8_t *at, size_t l
 	int c;
 
 	memset(&p, 0, sizeof(p));
-	if (word(&at, &left, &w, &w_len) && (!u64_of(w, w_len, &from) || from > ((size_t)1 << 30)))
+	if (fzn_next_word(&at, &left, &w, &w_len) && (!u64_of(w, w_len, &from) || from > ((size_t)1 << 30)))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "list hostup [FROM]");
 	room = fzn_reply_ok_room(cap);
 	if (room > sizeof(detail))
@@ -526,7 +508,7 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "hostup"))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "hostup"))
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_GET
 	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE
@@ -538,20 +520,20 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return say(reply, reply_cap, FZN_REPLY_UNSUPPORTED, "no store for records");
 	if (request->parsed == FZN_VERB_LIST)
 		return list_holds(n, at, left, reply, reply_cap);
-	if (!word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 	if (!target_of(n, w, w_len, id))
 		return say(reply, reply_cap, FZN_REPLY_ERROR, "no such host");
 	if (request->parsed == FZN_VERB_GET)
-		return word(&at, &left, &w, &w_len) ? say(reply, reply_cap, FZN_REPLY_MALFORMED, usage)
+		return fzn_next_word(&at, &left, &w, &w_len) ? say(reply, reply_cap, FZN_REPLY_MALFORMED, usage)
 		                                    : get_hostup(n, id, reply, reply_cap);
 	/* THE PLAIN SWITCH, sec 1827: on holds it with no end of its own; off lets
 	 * that go and asks it to switch off once nothing else holds it. */
 	if (request->parsed == FZN_VERB_SET) {
 		int on;
 
-		if (!word(&at, &left, &w, &w_len) || !((on = is_word(w, w_len, "on")) || is_word(w, w_len, "off"))
-		    || word(&at, &left, &w, &w_len))
+		if (!fzn_next_word(&at, &left, &w, &w_len) || !((on = is_word(w, w_len, "on")) || is_word(w, w_len, "off"))
+		    || fzn_next_word(&at, &left, &w, &w_len))
 			return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 		err = on ? fzn_node_hostup_on(n, id) : fzn_node_hostup_off(n, id);
 		if (err != FZN_NODE_HOSTUP_OK)
@@ -570,11 +552,11 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		}
 		return say(reply, reply_cap, FZN_REPLY_OK, NULL);
 	}
-	if (!word(&at, &left, &tag, &tag_len))
+	if (!fzn_next_word(&at, &left, &tag, &tag_len))
 		return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 	if (request->parsed == FZN_VERB_REMOVE) {
-		if (word(&at, &left, &w, &w_len)) {
-			if (!id_of_hex(w, w_len, holder) || word(&at, &left, &w, &w_len))
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
+			if (!id_of_hex(w, w_len, holder) || fzn_next_word(&at, &left, &w, &w_len))
 				return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 			has_holder = 1;
 		}
@@ -582,9 +564,9 @@ size_t fzn_node_hostup_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return err == FZN_NODE_HOSTUP_OK ? say(reply, reply_cap, FZN_REPLY_OK, NULL)
 		                               : refused(reply, reply_cap, err);
 	}
-	if (!word(&at, &left, &w, &w_len) || !u64_of(w, w_len, &secs) || !secs)
+	if (!fzn_next_word(&at, &left, &w, &w_len) || !u64_of(w, w_len, &secs) || !secs)
 		return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
-	while (word(&at, &left, &w, &w_len)) {
+	while (fzn_next_word(&at, &left, &w, &w_len)) {
 		if (w_len > 3u && memcmp(w, "at=", 3u) == 0 && u64_of(w + 3, w_len - 3u, &from) && from)
 			continue;
 		if (w_len > 6u && memcmp(w, "every=", 6u) == 0 && u64_of(w + 6, w_len - 6u, &every))

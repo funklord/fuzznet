@@ -51,6 +51,7 @@
 #include "../persist/delta.h"
 #include "pressure.h"
 #include "types.h"
+#include "word.h"
 #include "serve.h"
 #include "sessions.h"
 #include "live.h"
@@ -1107,7 +1108,6 @@ static const fzn_ring_t *own_ring(void)
 #endif
 }
 
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len);
 static size_t drafts_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -1167,7 +1167,7 @@ static size_t event_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "event", 5u) != 0)
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "event", 5u) != 0)
 		return 0;
 	/* A NOTE's PARENT IS NOT A SUBJECT, sec 1631: `add event PARENT
 	 * SUMMARY` makes a calendar event (sec 1628), its PARENT a note's id
@@ -1179,7 +1179,7 @@ static size_t event_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		const uint8_t *peek = at, *p;
 		size_t peek_left = left, p_len, i;
 
-		if (next_word(&peek, &peek_left, &p, &p_len)) {
+		if (fzn_next_word(&peek, &peek_left, &p, &p_len)) {
 			if (p_len == 3u && !memcmp(p, "top", 3u))
 				return 0;
 			for (i = 0; p_len == 64u && i < 64u
@@ -1192,13 +1192,13 @@ static size_t event_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	}
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied events are published by this node's own user\n");
-	if (next_word(&at, &left, &s, &s_len) && !next_word(&at, &left, &nm, &nm_len)) {
+	if (fzn_next_word(&at, &left, &s, &s_len) && !fzn_next_word(&at, &left, &nm, &nm_len)) {
 		/* NO NAME: `next_word` may point past the end with no word. */
 		nm = NULL;
 		nm_len = 0;
 	}
 	if (!s || s_len > FZN_NODE_EVENTS_SUBJECT_MAX || nm_len > FZN_NODE_EVENTS_NAME_MAX
-	    || next_word(&at, &left, &w, &w_len))
+	    || fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed add event SUBJECT [NAME], SUBJECT a-z and -, "
 		                                    "NAME lowercase hex\n");
 	memcpy(subject, s, s_len);
@@ -3890,7 +3890,6 @@ static size_t leg_of(const fzn_udp_addr_t *at)
 	return n_leg_meters++;
 }
 
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len);
 static int word_number(const uint8_t *w, size_t n, long long lo, long long hi, long long *out);
 
 /* ONE ROW OF `list leg`, ` HOST:PORT,LATENCY,...`: its length, 0 for a
@@ -4113,10 +4112,10 @@ static size_t leg_local(fzn_origin_t origin, const fzn_request_t *request, char 
 	long long from = -1;
 	char row[LEG_ROW_MAX];
 
-	if (request->parsed != FZN_VERB_LIST || !at || !next_word(&at, &left, &w, &w_len)
+	if (request->parsed != FZN_VERB_LIST || !at || !fzn_next_word(&at, &left, &w, &w_len)
 	    || w_len != 3u || memcmp(w, "leg", 3u) != 0)
 		return 0;
-	if (next_word(&at, &left, &fw, &fw_len)
+	if (fzn_next_word(&at, &left, &fw, &fw_len)
 	    && (left || !word_number(fw, fw_len, 0, 1000000000, &from)))
 		return (size_t)snprintf(reply, cap, "malformed list leg [FROM]\n");
 	/* THIS NODE'S OWN USER'S, sec 763: every peer's address. */
@@ -22740,22 +22739,6 @@ static void send_asked(void)
 		    sa.sent);
 }
 
-/* The next word of `*at`, `*left` bytes left. */
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*w_len = (size_t)(*at - *w);
-	return *w_len > 0u;
-}
-
 static int unhex32(const uint8_t *w, size_t n, uint8_t out[FZN_PUBKEY_LEN])
 {
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
@@ -23063,12 +23046,12 @@ static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, c
 	uint8_t root[FZN_PUBKEY_LEN];
 	int card;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len))
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
-	(void)next_word(&at, &left, &a1, &n1);
-	(void)next_word(&at, &left, &a2, &n2);
-	(void)next_word(&at, &left, &a3, &n3);
-	(void)next_word(&at, &left, &a4, &n4);
+	(void)fzn_next_word(&at, &left, &a1, &n1);
+	(void)fzn_next_word(&at, &left, &a2, &n2);
+	(void)fzn_next_word(&at, &left, &a3, &n3);
+	(void)fzn_next_word(&at, &left, &a4, &n4);
 	card = request->parsed == FZN_VERB_ADD && subject_len == 7u
 	       && memcmp(subject, "contact", 7u) == 0 && n2 > 0u
 	       && !(n2 == 2u * FZN_PUBKEY_LEN && unhex32(a2, n2, root));
@@ -23739,7 +23722,7 @@ static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	size_t left = request->arg_len, w_len, i;
 	const uint64_t now = offer_clock_s();
 
-	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "offer", 5u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "offer", 5u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied an offer is this node's own user's\n");
@@ -23753,7 +23736,7 @@ static size_t offer_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		size_t n, got;
 		int fd = -1;
 
-		if (next_word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			for (life = 0, i = 0; i < w_len && life <= FZN_OFFER_LIFE_MAX_S; i++) {
 				if (w[i] < '0' || w[i] > '9')
 					return (size_t)snprintf(reply, cap, "malformed add offer [SECONDS]\n");
@@ -24234,7 +24217,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	int is_set = request->parsed == FZN_VERB_SET, is_add = request->parsed == FZN_VERB_ADD,
 	    is_list = request->parsed == FZN_VERB_LIST;
 
-	if ((!is_set && !is_add && !is_list) || !at || !next_word(&at, &left, &w, &w_len)
+	if ((!is_set && !is_add && !is_list) || !at || !fzn_next_word(&at, &left, &w, &w_len)
 	    || !((is_add && w_len == 7u && memcmp(w, "confirm", 7u) == 0)
 	         || (!is_add && w_len == 6u && memcmp(w, "staged", 6u) == 0)))
 		return 0;
@@ -24255,7 +24238,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		uint8_t token[FZN_STAGE_TOKEN_LEN], obj[FZN_STAGE_MAX];
 		size_t len = 0, i;
 
-		if (!next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_STAGE_TOKEN_LEN || left)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_STAGE_TOKEN_LEN || left)
 			return (size_t)snprintf(reply, cap, "malformed add confirm TOKEN\n");
 		for (i = 0; i < FZN_STAGE_TOKEN_LEN; i++) {
 			int hi = nibble_of(w[2u * i]), lo = nibble_of(w[2u * i + 1u]);
@@ -24332,7 +24315,7 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		fzn_node_settings_err_t err;
 		char hex[2u * FZN_STAGE_TOKEN_LEN + 1u];
 
-		if (!next_word(&at, &left, &w, &w_len) || w_len > 5u)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || w_len > 5u)
 			return (size_t)snprintf(reply, cap, "malformed set staged SECONDS SCOPE KEY VALUE\n");
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9')
@@ -24341,9 +24324,9 @@ static size_t staged_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			seconds = seconds * 10u + (unsigned long)(w[i] - '0');
 		}
 		if (!seconds || seconds * 1000u > FZN_STAGE_WINDOW_MAX_MS
-		    || !next_word(&at, &left, &w, &w_len)
+		    || !fzn_next_word(&at, &left, &w, &w_len)
 		    || !fzn_node_settings_scope_of(&node_settings, w, w_len, &scope, about)
-		    || !next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
+		    || !fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 			return (size_t)snprintf(reply, cap, "malformed set staged SECONDS SCOPE KEY VALUE, "
 			                                    "SECONDS 1 to 86400\n");
 		while (left && *at == ' ') {
@@ -24925,7 +24908,7 @@ static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	uint8_t group[FZN_SUBJECT_LEN], value[FZN_SETTING_VALUE_MAX], copy[FZN_SETTING_KEY_MAX];
 	int r;
 
-	if (request->parsed != FZN_VERB_SET || !at || !next_word(&at, &left, &w, &w_len) || w_len != 6u
+	if (request->parsed != FZN_VERB_SET || !at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 6u
 	    || memcmp(w, "sealed", 6u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -24933,9 +24916,9 @@ static size_t sealed_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	if (!contact_id || !contact_id->agree_secret || !contact_aead_ops || !contact_rng_ops
 	    || !node_apply.store || !node_settings.id)
 		return (size_t)snprintf(reply, cap, "unsupported this node seals nothing\n");
-	if (!next_word(&at, &left, &w, &w_len) || w_len <= 6u || memcmp(w, "group=", 6u) != 0
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len <= 6u || memcmp(w, "group=", 6u) != 0
 	    || !fzn_scope_group_id(w + 6, w_len - 6u, group) || auth_group_is(group)
-	    || !next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
+	    || !fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 		return (size_t)snprintf(reply, cap, "malformed set sealed group=NAME KEY VALUE\n");
 	if (!(copy_len = sealed_copy_key(group, key, key_len, copy)))
 		return (size_t)snprintf(reply, cap, "malformed the group's name and the key together "
@@ -26926,7 +26909,7 @@ static size_t vote_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return (size_t)snprintf(reply, cap, "denied only an admin or a root votes\n");
 	at = request->arg + sizeof(HEAD) - 1u;
 	left = request->arg_len - (sizeof(HEAD) - 1u);
-	if (!next_word(&at, &left, &w, &w_len) || !next_word(&at, &left, &key, &key_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || !fzn_next_word(&at, &left, &key, &key_len))
 		return (size_t)snprintf(reply, cap, "malformed add vote setting HOST KEY VALUE\n");
 	if (w_len == 4u && memcmp(w, "self", 4u) == 0) {
 		memcpy(host, node_settings.id->pubkey, FZN_PUBKEY_LEN);
@@ -27631,10 +27614,10 @@ static size_t mute_local(int on, const uint8_t *at, size_t left, char *reply, si
 	uint64_t for_s = 0;
 	size_t n, i;
 
-	if (!next_word(&at, &left, &w, &n) || !conversation_name(w, n, name))
+	if (!fzn_next_word(&at, &left, &w, &n) || !conversation_name(w, n, name))
 		return (size_t)snprintf(reply, cap, "malformed %s\n", on ? "set mute KEY [for SECONDS]" : "remove mute KEY");
-	if (on && next_word(&at, &left, &w, &n)) {
-		if (n != 3u || memcmp(w, "for", 3u) != 0 || !next_word(&at, &left, &w, &n) || n > 9u)
+	if (on && fzn_next_word(&at, &left, &w, &n)) {
+		if (n != 3u || memcmp(w, "for", 3u) != 0 || !fzn_next_word(&at, &left, &w, &n) || n > 9u)
 			return (size_t)snprintf(reply, cap, "malformed set mute KEY [for SECONDS]\n");
 		for (i = 0; i < n; i++) {
 			if (w[i] < '0' || w[i] > '9')
@@ -27683,11 +27666,11 @@ static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char
 	const struct mark_one *pin;
 	fzn_node_settings_err_t err;
 
-	if (!at || (!on && request->parsed != FZN_VERB_REMOVE) || !next_word(&at, &left, &w, &n))
+	if (!at || (!on && request->parsed != FZN_VERB_REMOVE) || !fzn_next_word(&at, &left, &w, &n))
 		return 0;
 	if (n == 7u && !memcmp(w, "setting", 7u)) {
-		if (origin != FZN_ORIGIN_SAME_USER || !next_word(&at, &left, &host, &host_len) || host_len != 4u
-		    || memcmp(host, "host", 4u) != 0 || !next_word(&at, &left, &w, &n))
+		if (origin != FZN_ORIGIN_SAME_USER || !fzn_next_word(&at, &left, &host, &host_len) || host_len != 4u
+		    || memcmp(host, "host", 4u) != 0 || !fzn_next_word(&at, &left, &w, &n))
 			return 0;
 		while (left && *at == ' ') {
 			at++;
@@ -27703,7 +27686,7 @@ static size_t away_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied what is put away is this node's own user's\n");
-	if (!next_word(&at, &left, &w, &n) || left || (on && n != 2u * FZN_PUBKEY_LEN) || !conversation_name(w, n, name))
+	if (!fzn_next_word(&at, &left, &w, &n) || left || (on && n != 2u * FZN_PUBKEY_LEN) || !conversation_name(w, n, name))
 		return (size_t)snprintf(reply, cap, "malformed %s away KEY, a contact's or a group's in hex\n", on ? "set" : "remove");
 	if (!contact_id || !node_messages.m.store)
 		return (size_t)snprintf(reply, cap, "error this node keeps no messages\n");
@@ -27788,7 +27771,7 @@ static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	size_t left = request ? request->arg_len : 0u, n, i, which;
 	struct muted_listing l;
 
-	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n))
+	if (!at || request->parsed != FZN_VERB_LIST || !fzn_next_word(&at, &left, &w, &n))
 		return 0;
 	for (which = 0; which < LISTED_KINDS; which++)
 		if (n == strlen(LISTED_NOUN[which]) && !memcmp(w, LISTED_NOUN[which], n))
@@ -27798,7 +27781,7 @@ static size_t muted_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied what is %s is this node's own user's\n", LISTED_NOUN[which]);
 	memset(&l, 0, sizeof(l));
-	if (next_word(&at, &left, &w, &n)) {
+	if (fzn_next_word(&at, &left, &w, &n)) {
 		if (left || n > 9u)
 			return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", LISTED_NOUN[which]);
 		for (i = 0; i < n; i++) {
@@ -28497,7 +28480,7 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 	static char list[FZN_REPLY_MAX];
 	int alone, one_more;
 
-	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "machine", 7u) != 0
+	if (!at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "machine", 7u) != 0
 	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REVOKE))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -28522,7 +28505,7 @@ static size_t machine_local(fzn_origin_t origin, const fzn_request_t *request, c
 		}
 		return (size_t)snprintf(reply, cap, "ok %zu%.*s\n", rows, (int)out, list);
 	}
-	if (!next_word(&at, &left, &w, &w_len) || left || !unhex32(w, w_len, key))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || left || !unhex32(w, w_len, key))
 		return (size_t)snprintf(reply, cap, "malformed revoke machine HOST\n");
 	alone = !machine_of(key, machine);
 	for (i = 0; i < n && memcmp(hosts[i], key, FZN_PUBKEY_LEN) != 0; i++)
@@ -28591,9 +28574,9 @@ static size_t revoke_local(fzn_authz_verdict_t verdict, fzn_origin_t origin, con
 	char said[512] = "", hex[2u * FZN_PUBKEY_LEN + 1u];
 	int voted;
 
-	if (request->parsed != FZN_VERB_REVOKE || !at || !next_word(&at, &left, &w, &w_len) || w_len != 4u
+	if (request->parsed != FZN_VERB_REVOKE || !at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 4u
 	    || memcmp(w, "peer", 4u) != 0 || origin != FZN_ORIGIN_SAME_USER || !running_admin
-	    || !running_admin->roots || !contact_id || !next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, key)
+	    || !running_admin->roots || !contact_id || !fzn_next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, key)
 	    || !fzn_node_roots_in_charge(running_admin->roots, key) || !memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN))
 		return 0;
 	n = fzn_node_admin_handle(running_admin, verdict, origin, peer, request, reply, cap);
@@ -28632,9 +28615,9 @@ static size_t succession_local(fzn_authz_verdict_t verdict, fzn_origin_t origin,
 	char said[512] = "", old_hex[2u * FZN_PUBKEY_LEN + 1u];
 	int voted;
 
-	if (request->parsed != FZN_VERB_ADD || !at || !next_word(&at, &left, &w, &w_len) || w_len != 10u
+	if (request->parsed != FZN_VERB_ADD || !at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 10u
 	    || memcmp(w, "succession", 10u) != 0 || origin != FZN_ORIGIN_SAME_USER || !running_admin
-	    || !running_admin->roots || !contact_id || !next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, old))
+	    || !running_admin->roots || !contact_id || !fzn_next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, old))
 		return 0;
 	n = fzn_node_admin_handle(running_admin, verdict, origin, peer, request, reply, cap);
 	own_acts_applied(running_admin, reply, n);
@@ -28678,14 +28661,14 @@ static size_t lost_machine_local(fzn_origin_t origin, const fzn_request_t *reque
 	char why[700] = "", here[8] = "-";
 	int alone, seen = 0;
 
-	if ((request->parsed != FZN_VERB_ADD && !found) || !at || !next_word(&at, &left, &w, &w_len) || w_len != 4u
-	    || memcmp(w, "lost", 4u) != 0 || !next_word(&at, &left, &w, &w_len) || w_len != 7u
+	if ((request->parsed != FZN_VERB_ADD && !found) || !at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 4u
+	    || memcmp(w, "lost", 4u) != 0 || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 7u
 	    || memcmp(w, "machine", 7u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied changing this node needs its own user\n");
-	if (!next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, key)
-	    || (left && (found || !next_word(&at, &left, &word, &word_len) || left || word_len > 64u)))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || !unhex32(w, w_len, key)
+	    || (left && (found || !fzn_next_word(&at, &left, &word, &word_len) || left || word_len > 64u)))
 		return (size_t)snprintf(reply, cap, found ? "malformed remove lost machine HOST\n"
 		                                          : "malformed add lost machine HOST [none|since=SECONDS]\n");
 	if (!contact_id || !running_admin || !running_admin->roots || !node_apply.store
@@ -29400,7 +29383,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	char machine[FZN_INVITE_NAME_MAX + 1u] = "";
 	uint8_t key[FZN_PUBKEY_LEN];
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len))
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
 	if (subject_len == 4u && memcmp(subject, "join", 4u) == 0 && request->parsed == FZN_VERB_GET) {
 		static const char *const STANDS[] = { "idle", "asking", "refused ", "unanswered", "replaced" };
@@ -29408,7 +29391,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 
 		w = NULL;
 		w_len = 0;
-		if (left && (!next_word(&at, &left, &w, &w_len) || left))
+		if (left && (!fzn_next_word(&at, &left, &w, &w_len) || left))
 			return (size_t)snprintf(reply, cap, "malformed get join [CODE]\n");
 		state = join_stands(w, w_len);
 		return (size_t)snprintf(reply, cap, "ok %s%s\n", STANDS[state], state == 2u ? join_ended.why : "");
@@ -29430,10 +29413,10 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		if (left) {
 			size_t from = 0;
 
-			if (!next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "open", 4u) != 0)
+			if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "open", 4u) != 0)
 				return (size_t)snprintf(reply, cap, "malformed list invite [open [FROM]]\n");
 			if (left) {
-				if (!next_word(&at, &left, &w, &w_len) || left || w_len > 9u)
+				if (!fzn_next_word(&at, &left, &w, &w_len) || left || w_len > 9u)
 					return (size_t)snprintf(reply, cap, "malformed list invite open [FROM]\n");
 				for (i = 0; i < w_len; i++) {
 					if (w[i] < '0' || w[i] > '9')
@@ -29459,7 +29442,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	    || (request->parsed == FZN_VERB_REMOVE && left)) {
 		fzn_invite_open_t *r;
 
-		if (!next_word(&at, &left, &w, &w_len) || left)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || left)
 			return (size_t)snprintf(reply, cap, "malformed grant invite KEY, or remove invite [KEY|CODE|ID]\n");
 		if (request->parsed == FZN_VERB_REMOVE && w_len != 2u * FZN_PUBKEY_LEN)
 			return invite_end(w, w_len, reply, cap);
@@ -29497,7 +29480,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	}
 	if (!running_admin || !contact_id || !contact_rng_ops)
 		return (size_t)snprintf(reply, cap, "error this node pairs nobody\n");
-	while (next_word(&at, &left, &w, &w_len)) {
+	while (fzn_next_word(&at, &left, &w, &w_len)) {
 		if (w_len == 9u && memcmp(w, "delegable", 9u) == 0) {
 			delegable = 1;
 			continue;
@@ -29507,7 +29490,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			continue;
 		}
 		if (here && w_len == 2u && memcmp(w, "as", 2u) == 0) {
-			if (!next_word(&at, &left, &w, &w_len) || !program_ok(w, w_len))
+			if (!fzn_next_word(&at, &left, &w, &w_len) || !program_ok(w, w_len))
 				return (size_t)snprintf(reply, cap, "malformed NAME is 1 to %u of a-z, A-Z, 0-9, "
 				                                    "`.`, `_` and `-`\n", (unsigned)FZN_INVITE_PROGRAM_MAX);
 			memcpy(program, w, w_len);
@@ -29520,7 +29503,7 @@ static size_t invite_local(fzn_origin_t origin, const fzn_request_t *request, ch
 			continue;
 		}
 		if (w_len == 3u && memcmp(w, "for", 3u) == 0) {
-			if (!next_word(&at, &left, &w, &w_len) || !program_ok(w, w_len) || w_len > FZN_INVITE_NAME_MAX)
+			if (!fzn_next_word(&at, &left, &w, &w_len) || !program_ok(w, w_len) || w_len > FZN_INVITE_NAME_MAX)
 				return (size_t)snprintf(reply, cap, "malformed for MACHINE, as it calls itself, 1 to %u of a-z, A-Z, 0-9, "
 				                                    "`.`, `_` and `-`\n", (unsigned)FZN_INVITE_NAME_MAX);
 			memcpy(machine, w, w_len);
@@ -29687,7 +29670,7 @@ static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char
 	size_t card_len = 0, i;
 	unsigned long port = 0;
 
-	if (request->parsed != FZN_VERB_ADD || !at || !next_word(&at, &left, &subject, &subject_len)
+	if (request->parsed != FZN_VERB_ADD || !at || !fzn_next_word(&at, &left, &subject, &subject_len)
 	    || subject_len != 4u || memcmp(subject, "join", 4u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -29701,15 +29684,15 @@ static size_t join_local(fzn_origin_t origin, const fzn_request_t *request, char
 		size_t peek_left = left, n_peek = 0;
 		const uint8_t *w_peek = NULL;
 
-		if (next_word(&peek, &peek_left, &w_peek, &n_peek) && !peek_left
+		if (fzn_next_word(&peek, &peek_left, &w_peek, &n_peek) && !peek_left
 		    && n_peek > FZN_INVITE_TEXT_PREFIX_LEN
 		    && memcmp(w_peek, FZN_INVITE_TEXT_PREFIX, FZN_INVITE_TEXT_PREFIX_LEN) == 0)
 			return join_invited(w_peek, n_peek, reply, cap);
 	}
 	/* HOST AND PORT TOGETHER OR NEITHER: told, they win over the card's. */
-	if (!next_word(&at, &left, &w_card, &n_card) || n_card >= sizeof(text)
-	    || (left && (!next_word(&at, &left, &w_host, &n_host)
-	                 || !next_word(&at, &left, &w_port, &n_port) || left
+	if (!fzn_next_word(&at, &left, &w_card, &n_card) || n_card >= sizeof(text)
+	    || (left && (!fzn_next_word(&at, &left, &w_host, &n_host)
+	                 || !fzn_next_word(&at, &left, &w_port, &n_port) || left
 	                 || n_host >= FZN_UDP_HOST_MAX || n_port > 5u)))
 		return (size_t)snprintf(reply, cap, "malformed add join CARD|PATH [HOST PORT]\n");
 	for (i = 0; i < n_port; i++) {
@@ -29769,7 +29752,7 @@ static size_t admin_chain_local(fzn_origin_t origin, const fzn_request_t *reques
 	fzn_node_revoke_err_t rerr;
 	const char *p;
 
-	if (request->parsed != FZN_VERB_SET || !at || !next_word(&at, &left, &subject, &subject_len)
+	if (request->parsed != FZN_VERB_SET || !at || !fzn_next_word(&at, &left, &subject, &subject_len)
 	    || subject_len != 5u || memcmp(subject, "admin", 5u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -29777,7 +29760,7 @@ static size_t admin_chain_local(fzn_origin_t origin, const fzn_request_t *reques
 	if (!running_admin || !running_admin->state || !running_admin->state->config.has_admin
 	    || !joining.id || !joining.store)
 		return (size_t)snprintf(reply, cap, "error this node keeps no admin capability\n");
-	if (!next_word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed set admin CHAIN|PATH\n");
 	/* THE CHAIN, or A FILE HOLDING IT: a hex hop or an `h` begins a chain,
 	 * anything else names a file. The rest of the line is the chain. */
@@ -30016,7 +29999,7 @@ static size_t identity_local(fzn_origin_t origin, const fzn_request_t *request, 
 	char path[1024];
 	int backup;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len))
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
 	/* `get identity`, sec 648: `ok HOST ROOT` -- this host's key and its
 	 * user's, the root a group lists it under, which `get prekey`'s host
@@ -30056,7 +30039,7 @@ static size_t identity_local(fzn_origin_t origin, const fzn_request_t *request, 
 		return (size_t)snprintf(reply, cap, "denied this node's identity is its own user's\n");
 	if (!state_core_dir)
 		return (size_t)snprintf(reply, cap, "error this node keeps no state directory\n");
-	(void)next_word(&at, &left, &a1, &n1);
+	(void)fzn_next_word(&at, &left, &a1, &n1);
 	if (!a1 || n1 >= sizeof(path))
 		return (size_t)snprintf(reply, cap, backup ? "malformed put backup DIR\n"
 		                                           : "malformed remove identity KEY\n");
@@ -30679,7 +30662,7 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 	uint64_t bytes = 0;
 	int make;
 
-	if (!at || !next_word(&at, &left, &w, &n))
+	if (!at || !fzn_next_word(&at, &left, &w, &n))
 		return 0;
 	if (request->parsed == FZN_VERB_GET && n == sizeof(WHEN) - 1u && !memcmp(w, WHEN, n)) {
 		if (origin != FZN_ORIGIN_SAME_USER)
@@ -30727,7 +30710,7 @@ static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *reques
 		return (size_t)snprintf(reply, cap, "denied this node's identity is its own user's\n");
 	if (!state_core_dir || !contact_id || !contact_aead_ops || !contact_rng_ops)
 		return (size_t)snprintf(reply, cap, "error this node keeps no state directory\n");
-	if (!next_word(&at, &left, &w_path, &n_path) || !next_word(&at, &left, &w_pass, &n_pass) || left
+	if (!fzn_next_word(&at, &left, &w_path, &n_path) || !fzn_next_word(&at, &left, &w_pass, &n_pass) || left
 	    || !fzn_unescape(w_path, n_path, path, sizeof(path) - 1u, &path_len)
 	    || !fzn_unescape(w_pass, n_pass, pass, sizeof(pass), &pass_len) || memchr(path, '\0', path_len))
 		return (size_t)snprintf(reply, cap, "malformed put %s PATH PASSPHRASE\n", make ? MAKE : RESTORE);
@@ -30871,7 +30854,7 @@ static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	fzn_node_roots_err_t err;
 	const char *why;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "spare", 5u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "spare", 5u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_PUT
 	    && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GET)
@@ -31224,7 +31207,7 @@ static size_t secret_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	uint32_t steps;
 	uint64_t began;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "secret", 6u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "secret", 6u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_PUT && request->parsed != FZN_VERB_GET
 	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE)
@@ -31326,7 +31309,7 @@ static size_t halt_local(fzn_origin_t origin, const fzn_request_t *request, char
 	fzn_node_roots_err_t err;
 	size_t wants;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "halt", 4u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "halt", 4u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_GET)
 		return 0;
@@ -31381,14 +31364,14 @@ static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request,
 	unsigned long k = 0;
 	fzn_node_roots_err_t err;
 
-	if (!at || !next_word(&at, &left, &w, &n))
+	if (!at || !fzn_next_word(&at, &left, &w, &n))
 		return 0;
 	/* `add fallback KEY`, sec 1939: a machine's own key put in charge as a fallback. */
 	if (n == 8u && !memcmp(w, "fallback", 8u) && request->parsed == FZN_VERB_ADD) {
 		uint8_t key[FZN_PUBKEY_LEN];
 		char text[2u * FZN_PUBKEY_LEN + 1u];
 
-		if (!next_word(&at, &left, &w, &n) || left || n != 2u * FZN_PUBKEY_LEN)
+		if (!fzn_next_word(&at, &left, &w, &n) || left || n != 2u * FZN_PUBKEY_LEN)
 			return (size_t)snprintf(reply, cap, "malformed add fallback KEY\n");
 		memcpy(text, w, n);
 		text[n] = '\0';
@@ -31437,7 +31420,7 @@ static size_t trusted_k_local(fzn_origin_t origin, const fzn_request_t *request,
 		                                                                    ? roots->trusted.now->member_count - 1u
 		                                                                    : 0u));
 	}
-	if (!next_word(&at, &left, &w, &n) || left || n > 3u)
+	if (!fzn_next_word(&at, &left, &w, &n) || left || n > 3u)
 		return (size_t)snprintf(reply, cap, "malformed set trusted-k K\n");
 	for (i = 0; i < n; i++) {
 		if (w[i] < '0' || w[i] > '9')
@@ -37636,7 +37619,7 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 	fzn_contact_t c;
 	int on = 0;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 13u || memcmp(w, "contact-check", 13u) != 0
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 13u || memcmp(w, "contact-check", 13u) != 0
 	    || (request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET && request->parsed != FZN_VERB_LIST))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -37649,7 +37632,7 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 		size_t from = 0, met = 0, shown = 0, all = 0, i, r = 0;
 		char hex[65];
 
-		if (next_word(&at, &left, &w, &n))
+		if (fzn_next_word(&at, &left, &w, &n))
 			for (i = 0; i < n; i++) {
 				if (w[i] < '0' || w[i] > '9' || from > 100000000u)
 					return (size_t)snprintf(reply, cap, "malformed list contact-check [FROM]\n");
@@ -37667,7 +37650,7 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 		n = (size_t)snprintf(reply, cap, "ok %zu %zu %d%.*s\n", from, shown, i < all, (int)r, rows);
 		return n < cap ? n : 0u;
 	}
-	if (!next_word(&at, &left, &w, &n))
+	if (!fzn_next_word(&at, &left, &w, &n))
 		return (size_t)snprintf(reply, cap, "malformed get contact-check NAME\n");
 	cerr = fzn_contact_find(node_apply.store, (const char *)w, n, &c);
 	if (cerr != FZN_CONTACT_OK)
@@ -37679,7 +37662,7 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 		return (size_t)snprintf(reply, cap, "error there is no number to compare with them\n");
 	if (request->parsed == FZN_VERB_GET)
 		return (size_t)snprintf(reply, cap, "ok %s %llu\n", digits, (unsigned long long)since);
-	if (next_word(&at, &left, &w, &n))
+	if (fzn_next_word(&at, &left, &w, &n))
 		on = n == 3u && memcmp(w, "yes", 3u) == 0 ? 1 : n == 2u && memcmp(w, "no", 2u) == 0 ? 0 : -1;
 	else
 		on = -1;
@@ -38548,12 +38531,12 @@ static size_t device_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	size_t seen;
 	fzn_contact_t c;
 
-	if (request->parsed != FZN_VERB_LIST || !at || !next_word(&at, &left, &subject, &subject_len)
+	if (request->parsed != FZN_VERB_LIST || !at || !fzn_next_word(&at, &left, &subject, &subject_len)
 	    || subject_len != 6u || memcmp(subject, "device", 6u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied devices need this node's own user\n");
-	if (!next_word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed list device CONTACT|KEY [FROM]\n");
 	/* A NAME, or THE USER'S KEY as 64 hex: names are this host's alone
 	 * (sec 516), and a sibling keeps a contact's devices it has no name
@@ -38578,7 +38561,7 @@ static size_t device_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	}
 	if (!node_apply.store)
 		return (size_t)snprintf(reply, cap, "error this node keeps no devices\n");
-	if (next_word(&at, &left, &w, &w_len))
+	if (fzn_next_word(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > ((size_t)1 << 30))
 				return (size_t)snprintf(reply, cap, "malformed not an index\n");
@@ -39238,7 +39221,7 @@ static size_t location_local(fzn_origin_t origin, const fzn_request_t *request, 
 	const uint8_t *at = request->arg, *subject, *w, *v;
 	size_t left = request->arg_len, subject_len, w_len, v_len;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len) || subject_len != 8u
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len) || subject_len != 8u
 	    || memcmp(subject, "location", 8u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST
@@ -39280,16 +39263,16 @@ static size_t location_local(fzn_origin_t origin, const fzn_request_t *request, 
 
 		memset(&fix, 0, sizeof(fix));
 		fix.acc_e = fix.acc_n = (uint8_t)FZN_LOCATION_ACC_UNKNOWN;
-		if (!next_word(&at, &left, &w, &w_len)
+		if (!fzn_next_word(&at, &left, &w, &w_len)
 		    || !fzn_location_degrees_parse((const char *)w, w_len, FZN_LOCATION_LAT_E7_MAX,
 		                                   &fix.lat_e7)
-		    || !next_word(&at, &left, &w, &w_len)
+		    || !fzn_next_word(&at, &left, &w, &w_len)
 		    || !fzn_location_degrees_parse((const char *)w, w_len, FZN_LOCATION_LON_E7_MAX,
 		                                   &fix.lon_e7))
 			return (size_t)snprintf(reply, cap, "malformed add location LAT LON, in degrees\n");
 		fix.utc_s = (uint32_t)wall_clock();
-		while (next_word(&at, &left, &w, &w_len)) {
-			if (!next_word(&at, &left, &v, &v_len))
+		while (fzn_next_word(&at, &left, &w, &w_len)) {
+			if (!fzn_next_word(&at, &left, &v, &v_len))
 				return (size_t)snprintf(reply, cap, "malformed %.*s without its value\n",
 				                        (int)w_len, (const char *)w);
 			if (w_len == 3u && memcmp(w, "alt", 3u) == 0
@@ -39302,7 +39285,7 @@ static size_t location_local(fzn_origin_t origin, const fzn_request_t *request, 
 				fix.has_bearing = 1;
 			} else if (w_len == 3u && memcmp(w, "acc", 3u) == 0
 			           && word_number(v, v_len, 0, 0xffffffffLL, &n1)
-			           && next_word(&at, &left, &v, &v_len)
+			           && fzn_next_word(&at, &left, &v, &v_len)
 			           && word_number(v, v_len, 0, 0xffffffffLL, &n2)) {
 				fix.acc_e = fzn_location_acc_encode((uint32_t)n1);
 				fix.acc_n = fzn_location_acc_encode((uint32_t)n2);
@@ -39359,7 +39342,7 @@ static size_t location_local(fzn_origin_t origin, const fzn_request_t *request, 
 		size_t fw_len;
 		char row[160];
 
-		if (next_word(&at, &left, &fw, &fw_len)
+		if (fzn_next_word(&at, &left, &fw, &fw_len)
 		    && (left || !word_number(fw, fw_len, 0, 1000000000, &from)))
 			return (size_t)snprintf(reply, cap, "malformed list location [FROM]\n");
 		if (stream_origins(&heads_room, FZND_LOCATION_STREAM, FZND_LOCATION_STREAM_LEN, &heads,
@@ -39495,7 +39478,7 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 	uint8_t who[FZN_PUBKEY_LEN];
 	int group = 0;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len) || subject_len != 6u
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len) || subject_len != 6u
 	    || memcmp(subject, "stream", 6u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_GRANT
@@ -39506,12 +39489,12 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "denied %s\n", fzn_streams_refuse_local(origin));
 	if (!node_streams.store || !contact_id)
 		return (size_t)snprintf(reply, cap, "error this node keeps no streams\n");
-	if (!next_word(&at, &left, &name, &name_len)
+	if (!fzn_next_word(&at, &left, &name, &name_len)
 	    || !fzn_stream_name_ok((const char *)name, name_len))
 		return (size_t)snprintf(reply, cap, "malformed name a stream, [a-z0-9_]\n");
 	if (request->parsed == FZN_VERB_ADD) {
 		memset(&r, 0, sizeof(r));
-		while (next_word(&at, &left, &w, &w_len)) {
+		while (fzn_next_word(&at, &left, &w, &w_len)) {
 			if (r.levels == FZN_STREAM_LEVELS_MAX || w_len % 2u
 			    || w_len / 2u > FZN_STREAM_RENDITION_MAX)
 				return (size_t)snprintf(reply, cap, "malformed at most %u renditions of %u bytes\n",
@@ -39546,9 +39529,9 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 			const uint8_t *ahead = at;
 			size_t ahead_left = left;
 
-			if (next_word(&ahead, &ahead_left, &w, &w_len) && w_len == 7u
+			if (fzn_next_word(&ahead, &ahead_left, &w, &w_len) && w_len == 7u
 			    && memcmp(w, "granted", 7u) == 0) {
-				if (next_word(&ahead, &ahead_left, &w, &w_len)
+				if (fzn_next_word(&ahead, &ahead_left, &w, &w_len)
 				    && (ahead_left || !word_number(w, w_len, 0, 1000000000, &from)))
 					return (size_t)snprintf(reply, cap,
 					                        "malformed list stream NAME granted [FROM]\n");
@@ -39558,7 +39541,7 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 		}
 		/* `list stream NAME [FROM]`, sec 770, paged as `list location` is:
 		 * two records of four full renditions passed a reply. */
-		if (next_word(&at, &left, &w, &w_len)
+		if (fzn_next_word(&at, &left, &w, &w_len)
 		    && (left || !word_number(w, w_len, 0, 1000000000, &from)))
 			return (size_t)snprintf(reply, cap, "malformed list stream NAME [FROM]\n");
 		/* EVERY HOST HELD: this one's own, and each fetched from. */
@@ -39595,7 +39578,7 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 	}
 	/* WHO: a contact's name, or @GROUP; absent for fetch, this user's own. */
 	memset(who, 0, sizeof(who));
-	if (next_word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		fzn_contact_t c;
 		fzn_contact_err_t cerr;
 
@@ -39671,7 +39654,7 @@ static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, c
 			journal_pushed = 1;
 			return (size_t)snprintf(reply, cap, "ok\n");
 		}
-		if (!next_word(&at, &left, &w, &w_len) || w_len != 1u || w[0] < '0'
+		if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 1u || w[0] < '0'
 		    || w[0] >= (int)('0' + FZN_STREAM_LEVELS_MAX))
 			return (size_t)snprintf(reply, cap, "malformed grant stream NAME WHO LEVEL\n");
 		value = w[0];
@@ -40012,7 +39995,7 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 	uint8_t root[FZN_PUBKEY_LEN];
 	int have_root = 0, fact = 0;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len) || subject_len != 7u
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len) || subject_len != 7u
 	    || memcmp(subject, "catalog", 7u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_REMOVE
@@ -40022,7 +40005,7 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 		return (size_t)snprintf(reply, cap, "denied the catalogue needs this node's own user\n");
 	if (!journal_on || !contact_id)
 		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue\n");
-	if (next_word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		/* A LISTING'S FROM, digits alone, sec 652: `list catalog [ROOT]
 		 * [FROM]`, a page at a time as `list contact` is. */
 		if (request->parsed == FZN_VERB_LIST && catalog_from(w, w_len, &from))
@@ -40033,15 +40016,15 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 			have_root = 1;
 	}
 	if (request->parsed == FZN_VERB_LIST) {
-		if (have_root && next_word(&at, &left, &w, &w_len) && !catalog_from(w, w_len, &from))
+		if (have_root && fzn_next_word(&at, &left, &w, &w_len) && !catalog_from(w, w_len, &from))
 			return (size_t)snprintf(reply, cap, "malformed list catalog [ROOT] [FROM]\n");
 	} else {
-		(void)next_word(&at, &left, &name, &name_len);
-		(void)next_word(&at, &left, &value, &value_len);
+		(void)fzn_next_word(&at, &left, &name, &name_len);
+		(void)fzn_next_word(&at, &left, &value, &value_len);
 	}
 	/* NOTHING PAST THE LAST WORD: a value is one escaped word, sec 652 --
 	 * `name Holiday Movie.mp4` kept "Holiday" and dropped the rest. */
-	if (next_word(&at, &left, &w, &w_len))
+	if (fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed a value is one word, a space %%20\n");
 	index_catalog();
 	if (request->parsed == FZN_VERB_GET) {
@@ -40677,8 +40660,8 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 	char said[48];
 	int known = 0;
 
-	if (!next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root)
-	    || !next_word(&at, &left, &name, &name_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root)
+	    || !fzn_next_word(&at, &left, &name, &name_len))
 		return (size_t)snprintf(reply, cap, setting ? "malformed set tag ROOT NAME VALUE\n"
 		                                            : "malformed remove tag ROOT NAME\n");
 	for (i = 0; i < sizeof(tag_words) / sizeof(tag_words[0]); i++)
@@ -40696,7 +40679,7 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 			return (size_t)snprintf(reply, cap, "malformed set tag ROOT NAME VALUE, the value escaped\n");
 		if (name_len == 5u && !memcmp(name, "taken", 5u) && !tag_taken_ok(plain, plain_len))
 			return (size_t)snprintf(reply, cap, "malformed a time taken is YYYY-MM-DDTHH:MM:SS\n");
-	} else if (next_word(&at, &left, &w, &w_len)) {
+	} else if (fzn_next_word(&at, &left, &w, &w_len)) {
 		return (size_t)snprintf(reply, cap, "malformed remove tag ROOT NAME\n");
 	}
 	/* A FILE THE CATALOGUE KNOWS: a word on nothing is refused. */
@@ -40757,7 +40740,7 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 	uint8_t root[FZN_PUBKEY_LEN];
 	int put = 0, r, one = 0;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len))
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
 	if (subject_len == 3u && !memcmp(subject, "tag", 3u)
 	    && (request->parsed == FZN_VERB_SET || request->parsed == FZN_VERB_REMOVE)) {
@@ -40773,10 +40756,10 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return (size_t)snprintf(reply, cap, "denied the catalogue needs this node's own user\n");
 	if (!journal_on || !contact_id || !files_on)
 		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue of files\n");
-	if (!next_word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed add tags ROOT|from N\n");
 	if (w_len == 4u && memcmp(w, "from", 4u) == 0) {
-		if (!next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from) || left)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from) || left)
 			return (size_t)snprintf(reply, cap, "malformed add tags from N\n");
 		if (fzn_node_files_page(&files, &walk, from) != FZN_NODE_FILES_OK)
 			return (size_t)snprintf(reply, cap, "error the files did not read\n");
@@ -41675,7 +41658,7 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	uint8_t root[FZN_PUBKEY_LEN];
 	int one = 0;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len) || subject_len != 5u
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len) || subject_len != 5u
 	    || memcmp(subject, "sound", 5u) != 0 || request->parsed != FZN_VERB_ADD)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -41684,10 +41667,10 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		return (size_t)snprintf(reply, cap, "error this node keeps no catalogue of files\n");
 	if (!fzn_media_decode_available())
 		return (size_t)snprintf(reply, cap, "error this host was built with no decoder\n");
-	if (!next_word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed add sound ROOT|from N\n");
 	if (w_len == 4u && memcmp(w, "from", 4u) == 0) {
-		if (!next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from) || left)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from) || left)
 			return (size_t)snprintf(reply, cap, "malformed add sound from N\n");
 		if (fzn_node_files_page(&files, &walk, from) != FZN_NODE_FILES_OK)
 			return (size_t)snprintf(reply, cap, "error the files did not read\n");
@@ -42550,11 +42533,11 @@ static size_t duplicates_keep(const uint8_t *at, size_t left, int set, char *rep
 	uint8_t root[FZN_PUBKEY_LEN];
 	const char *word = NULL;
 
-	if (!next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "kept", 4u) != 0
-	    || !next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "kept", 4u) != 0
+	    || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 2u * FZN_PUBKEY_LEN || !unhex32(w, w_len, root))
 		return (size_t)snprintf(reply, cap, "malformed set duplicates kept ROOT this|only, remove duplicates kept ROOT\n");
 	if (set) {
-		if (!next_word(&at, &left, &w, &w_len) || left || (w_len != 4u)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || left || (w_len != 4u)
 		    || (memcmp(w, "this", 4u) != 0 && memcmp(w, "only", 4u) != 0))
 			return (size_t)snprintf(reply, cap, "malformed set duplicates kept ROOT this|only\n");
 		word = w[0] == 't' ? "this" : "only";
@@ -42588,7 +42571,7 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 	size_t left = request->arg_len, w_len, from = 0, n, i, group = 0, shown = 0;
 	int copies = 0;
 
-	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 10u || memcmp(w, "duplicates", 10u) != 0
+	if (!at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 10u || memcmp(w, "duplicates", 10u) != 0
 	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET
 	        && request->parsed != FZN_VERB_REMOVE))
 		return 0;
@@ -42600,10 +42583,10 @@ static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request
 		return left ? (size_t)snprintf(reply, cap, "malformed get duplicates\n") : duplicates_said(reply, cap);
 	if (request->parsed == FZN_VERB_SET || request->parsed == FZN_VERB_REMOVE)
 		return duplicates_keep(at, left, request->parsed == FZN_VERB_SET, reply, cap);
-	if (next_word(&at, &left, &w, &w_len) && w_len == 6u && !memcmp(w, "copies", 6u)) {
+	if (fzn_next_word(&at, &left, &w, &w_len) && w_len == 6u && !memcmp(w, "copies", 6u)) {
 		copies = 1;
 		w_len = 0;
-		if (left && !next_word(&at, &left, &w, &w_len))
+		if (left && !fzn_next_word(&at, &left, &w, &w_len))
 			w_len = 0;
 	}
 	if (w_len && (!catalog_from(w, w_len, &from) || left))
@@ -44540,7 +44523,7 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	fzn_request_t req = *request;
 	char hex[2u * FZN_NODE_FILE_REF_LEN + 1u];
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len))
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len))
 		return fzn_node_files_local(ctx, origin, request, reply, reply_cap);
 #ifdef FZN_FILES_ON
 	/* A PUT A STEP AT A TIME, sec 1707. */
@@ -44557,7 +44540,7 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	    && memcmp(subject, "reference", 9u) == 0) {
 		if (origin != FZN_ORIGIN_SAME_USER)
 			return (size_t)snprintf(reply, reply_cap, "denied references are this user's\n");
-		if (!next_word(&at, &left, &w, &w_len) || !unhex_n(w, w_len, root, sizeof(root)))
+		if (!fzn_next_word(&at, &left, &w, &w_len) || !unhex_n(w, w_len, root, sizeof(root)))
 			return (size_t)snprintf(reply, reply_cap, "malformed get reference ROOT\n");
 		if (!fzn_node_file_ref_get(node_apply.store, root, ref))
 			return (size_t)snprintf(reply, reply_cap, "error no reference held for it\n");
@@ -44565,7 +44548,7 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 		return (size_t)snprintf(reply, reply_cap, "ok %s\n", hex);
 	}
 	if (subject_len != 4u || memcmp(subject, "file", 4u) != 0 || origin != FZN_ORIGIN_SAME_USER
-	    || !node_apply.store || !next_word(&at, &left, &w, &w_len))
+	    || !node_apply.store || !fzn_next_word(&at, &left, &w, &w_len))
 		return fzn_node_files_local(ctx, origin, request, reply, reply_cap);
 	/* `get file shared CONTACT [FROM]`: what a contact may fetch from this host,
 	 * sec 1028 -- every file held that is shared with it, with a group it is in,
@@ -44580,11 +44563,11 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 		size_t cw_len, total = 0, from = 0, i, used;
 		int r;
 
-		if (!next_word(&at, &left, &cw, &cw_len))
+		if (!fzn_next_word(&at, &left, &cw, &cw_len))
 			return (size_t)snprintf(reply, reply_cap, "malformed get file shared CONTACT [FROM]\n");
 		if (!files_shared_who(cw, cw_len, who))
 			return (size_t)snprintf(reply, reply_cap, "error no such contact\n");
-		if (next_word(&at, &left, &cw, &cw_len)) {
+		if (fzn_next_word(&at, &left, &cw, &cw_len)) {
 			for (i = 0; i < cw_len; i++) {
 				if (cw[i] < '0' || cw[i] > '9' || from > ((size_t)1 << 30))
 					return (size_t)snprintf(reply, reply_cap,
@@ -44622,7 +44605,7 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 		size_t f_len = left - 7u, fw_len, total = 0, from = 0, i, used;
 		int r;
 
-		if (next_word(&f, &f_len, &fw, &fw_len)) {
+		if (fzn_next_word(&f, &f_len, &fw, &fw_len)) {
 			for (i = 0; i < fw_len; i++) {
 				if (fw[i] < '0' || fw[i] > '9' || from > ((size_t)1 << 30))
 					return (size_t)snprintf(reply, reply_cap,
@@ -50361,9 +50344,9 @@ static size_t load_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "load", 4u) != 0)
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 4u || memcmp(w, "load", 4u) != 0)
 		return 0;
-	if (next_word(&at, &left, &w, &w_len))
+	if (fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed get load takes nothing more\n");
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied what this machine does is its own user's\n");
@@ -56930,14 +56913,14 @@ static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left
 	if (!g)
 		return (size_t)snprintf(reply, cap, "error no memory for the group\n");
 
-	if (!next_word(&at, &left, &w, &n) || n < 2u
+	if (!fzn_next_word(&at, &left, &w, &n) || n < 2u
 	    || fzn_node_group_find(node_apply.store, (const char *)w + 1, n - 1u, g->id) != FZN_CONTACT_OK
 	    || fzn_group_log_get(node_apply.store, g->id, g) != FZN_GROUP_LOG_OK)
 		return (size_t)snprintf(reply, cap, "error no such group\n");
 	if (!groups_signer(NULL, &own) || !fzn_group_is_member(g, own.owner))
 		return (size_t)snprintf(reply, cap, "error this user is not in the group\n");
 	if (verb == FZN_VERB_LIST) {
-		if (next_word(&at, &left, &w, &n)) {
+		if (fzn_next_word(&at, &left, &w, &n)) {
 			if (left || n > 9u)
 				return (size_t)snprintf(reply, cap, "malformed list typing @GROUP [FROM]\n");
 			for (i = 0; i < n; i++) {
@@ -56960,8 +56943,8 @@ static size_t typing_group_local(fzn_verb_t verb, const uint8_t *at, size_t left
 		free(who);
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
-	if (next_word(&at, &left, &w, &n)) {
-		if (n != 7u || memcmp(w, "stopped", 7u) != 0 || next_word(&at, &left, &w, &n))
+	if (fzn_next_word(&at, &left, &w, &n)) {
+		if (n != 7u || memcmp(w, "stopped", 7u) != 0 || fzn_next_word(&at, &left, &w, &n))
 			return (size_t)snprintf(reply, cap, "malformed add typing @GROUP [stopped]\n");
 		typing = 0;
 	}
@@ -57005,7 +56988,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	int typing = 1;
 
 	if (!at || (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST)
-	    || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "typing", 6u) != 0)
+	    || !fzn_next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "typing", 6u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied typing is this user's\n");
@@ -57017,7 +57000,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		const uint8_t *peek = at, *p;
 		size_t peek_left = left, p_len;
 
-		if (next_word(&peek, &peek_left, &p, &p_len) && p[0] == '@')
+		if (fzn_next_word(&peek, &peek_left, &p, &p_len) && p[0] == '@')
 			return typing_group_local(request->parsed, at, left, reply, cap);
 		/* `list typing groups [FROM]`: each group somebody is typing in, by
 		 * its id, so a list of conversations asks once for all of them. */
@@ -57029,7 +57012,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 
 			at = peek;
 			left = peek_left;
-			if (next_word(&at, &left, &w, &n)) {
+			if (fzn_next_word(&at, &left, &w, &n)) {
 				if (left || n > 9u)
 					return (size_t)snprintf(reply, cap, "malformed list typing groups [FROM]\n");
 				for (i = 0; i < n; i++) {
@@ -57057,7 +57040,7 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	if (request->parsed == FZN_VERB_LIST) {
 		size_t from = 0;
 
-		if (next_word(&at, &left, &w, &n)) {
+		if (fzn_next_word(&at, &left, &w, &n)) {
 			if (left || n > 9u)
 				return (size_t)snprintf(reply, cap, "malformed list typing [FROM]\n");
 			for (i = 0; i < n; i++) {
@@ -57075,10 +57058,10 @@ static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		}
 		return n + (size_t)snprintf(reply + n, cap - n, "\n");
 	}
-	if (!next_word(&at, &left, &w, &n) || !unhex32(w, n, who))
+	if (!fzn_next_word(&at, &left, &w, &n) || !unhex32(w, n, who))
 		return (size_t)snprintf(reply, cap, "malformed add typing KEY [stopped]\n");
-	if (next_word(&at, &left, &w, &n)) {
-		if (n != 7u || memcmp(w, "stopped", 7u) != 0 || next_word(&at, &left, &w, &n))
+	if (fzn_next_word(&at, &left, &w, &n)) {
+		if (n != 7u || memcmp(w, "stopped", 7u) != 0 || fzn_next_word(&at, &left, &w, &n))
 			return (size_t)snprintf(reply, cap, "malformed add typing KEY [stopped]\n");
 		typing = 0;
 	}
@@ -57397,7 +57380,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	fzn_live_call_t *c;
 	size_t n;
 
-	if (!at || !next_word(&at, &left, &subject, &subject_len)
+	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len)
 	    || !((subject_len == 4u && memcmp(subject, "call", 4u) == 0)
 	         || (subject_len == 5u && memcmp(subject, "frame", 5u) == 0)))
 		return 0;
@@ -57439,16 +57422,16 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 
 		const char *refused;
 
-		if (!next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "history", 7u) != 0)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "history", 7u) != 0)
 			return (size_t)snprintf(reply, cap, "malformed list call [history [NAME|@GROUP|from N]]\n");
-		const int named = next_word(&at, &left, &w, &w_len);
+		const int named = fzn_next_word(&at, &left, &w, &w_len);
 		if (!named || left) {
 			static char words[FZN_REPLY_MAX + 1u];
 			struct past_rows p = { .reply = words, .cap = cap < sizeof(words) ? cap - 60u : sizeof(words) - 60u };
 			uint64_t from = 0;
 			size_t total = 0;
 
-			if (named && (w_len != 4u || memcmp(w, "from", 4u) != 0 || !next_word(&at, &left, &w, &w_len) || left
+			if (named && (w_len != 4u || memcmp(w, "from", 4u) != 0 || !fzn_next_word(&at, &left, &w, &w_len) || left
 			              || !fzn_schema_count(w, w_len, 0, UINT32_MAX, &from)))
 				return (size_t)snprintf(reply, cap, "malformed list call [history [NAME|@GROUP|from N]]\n");
 			words[0] = '\0';
@@ -57521,9 +57504,9 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		const uint8_t *names, *name, *end;
 		size_t names_len;
 
-		if (!next_word(&at, &left, &names, &names_len))
+		if (!fzn_next_word(&at, &left, &names, &names_len))
 			return (size_t)snprintf(reply, cap, "error no such contact\n");
-		if (next_word(&at, &left, &subject, &subject_len))
+		if (fzn_next_word(&at, &left, &subject, &subject_len))
 			kinds = subject_len == 5u && memcmp(subject, "audio", 5u) == 0   ? FZN_LIVE_AUDIO
 			        : subject_len == 5u && memcmp(subject, "video", 5u) == 0 ? FZN_LIVE_VIDEO
 			        : subject_len == 4u && memcmp(subject, "both", 4u) == 0
@@ -57645,7 +57628,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		hex_of(call, sizeof(call), id);
 		return (size_t)snprintf(reply, cap, "ok %s\n", id);
 	}
-	if (!next_word(&at, &left, &w, &w_len) || !unhex_n(w, w_len, call, sizeof(call)))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || !unhex_n(w, w_len, call, sizeof(call)))
 		return (size_t)snprintf(reply, cap, "error no such call\n");
 	if (!(c = fzn_live_find(&node_calls, call))) {
 		/* ENDED IN THE LAST 30 s, sec 1082: `get call ID` says why. */
@@ -57660,7 +57643,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	if (request->parsed == FZN_VERB_SET && subject_len == 4u) {
 		memset(&lw, 0, sizeof(lw));
 		memcpy(lw.call, call, sizeof(call));
-		if (!next_word(&at, &left, &w, &w_len))
+		if (!fzn_next_word(&at, &left, &w, &w_len))
 			w_len = 0;
 		lw.kind = w_len == 6u && memcmp(w, "answer", 6u) == 0    ? FZN_LIVE_ANSWER
 		          : w_len == 7u && memcmp(w, "decline", 7u) == 0 ? FZN_LIVE_DECLINE
@@ -57716,7 +57699,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	 * call's frames is -- at the hub its participants, at a participant those the hub named.
 	 * 0, the caller, is the call's other end and is not listed. */
 	if (request->parsed == FZN_VERB_GET && subject_len == 4u
-	    && next_word(&at, &left, &w, &w_len) && w_len == 12u && memcmp(w, "participants", 12u) == 0) {
+	    && fzn_next_word(&at, &left, &w, &w_len) && w_len == 12u && memcmp(w, "participants", 12u) == 0) {
 		struct live_kept *k = kept_of(call, 0);
 		size_t total = k ? (k->n_participants ? k->n_participants : k->n_named) : 0u;
 
@@ -57739,7 +57722,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		unsigned long index = 0;
 		size_t got;
 
-		if (next_word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			for (i = 0; i < w_len && w[i] >= '0' && w[i] <= '9' && index < 100000u; i++)
 				index = index * 10u + (unsigned long)(w[i] - '0');
 			if (i != w_len)
@@ -57774,7 +57757,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		for (i = 0; i < 5u; i++) {
 			char num[24], *end = NULL;
 
-			if (!next_word(&at, &left, &w, &w_len) || w_len >= sizeof(num))
+			if (!fzn_next_word(&at, &left, &w, &w_len) || w_len >= sizeof(num))
 				return (size_t)snprintf(reply, cap, "malformed add frame ID STREAM SEQ AT "
 				                                    "PIECE PIECES HEX\n");
 			memcpy(num, w, w_len);
@@ -57785,7 +57768,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 				return (size_t)snprintf(reply, cap, "malformed add frame ID STREAM SEQ AT "
 				                                    "PIECE PIECES HEX\n");
 		}
-		if (!next_word(&at, &left, &w, &w_len) || w_len % 2u
+		if (!fzn_next_word(&at, &left, &w, &w_len) || w_len % 2u
 		    || w_len / 2u > sizeof(media) - FZN_LIVE_FRAME_HEAD_LEN
 		    || !unhex_n(w, w_len, media, w_len / 2u))
 			return (size_t)snprintf(reply, cap, "malformed the media, hex, at most %u bytes\n",
@@ -57807,7 +57790,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		struct live_kept *k = kept_of(call, 0);
 		uint64_t from = 0, total = k ? k->total : 0u;
 
-		if (next_word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			for (i = 0; i < w_len && w[i] >= '0' && w[i] <= '9'; i++)
 				from = from * 10u + (uint64_t)(w[i] - '0');
 			if (i != w_len)
@@ -57917,7 +57900,7 @@ static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, ch
 	fzn_prekey_record_t opened;
 	const char *why = NULL;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "client", 6u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "client", 6u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE)
 		return 0;
@@ -57947,7 +57930,7 @@ static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, ch
 		}
 		return out < cap ? out + (size_t)snprintf(reply + out, cap - out, "\n") : (size_t)snprintf(reply, cap, "error too many apps to say\n");
 	}
-	if (!next_word(&at, &left, &w, &n) || n >= sizeof(word))
+	if (!fzn_next_word(&at, &left, &w, &n) || n >= sizeof(word))
 		return (size_t)snprintf(reply, cap, request->parsed == FZN_VERB_ADD ? "malformed add client PREKEY LIST\n"
 		                                                                     : "malformed remove client KEY\n");
 	memcpy(word, w, n);
@@ -59444,7 +59427,7 @@ static size_t ring_barred(int bar, const uint8_t *at, size_t left, uint64_t now,
 	size_t n = 0, count = 0, i;
 	int known = 0;
 
-	if (!next_word(&at, &left, &w, &n) || left || n != 2u * FZN_PUBKEY_LEN || !unhex32(w, n, key))
+	if (!fzn_next_word(&at, &left, &w, &n) || left || n != 2u * FZN_PUBKEY_LEN || !unhex32(w, n, key))
 		return (size_t)snprintf(reply, cap, "malformed set ring barred|allowed KEY, one of the device's keys, 64 hex digits\n");
 	if (!bar) {
 		rings_let(key);
@@ -59489,7 +59472,7 @@ static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char
 	fzn_ring_out_t *o;
 	int insist = 0;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "ring", 4u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "ring", 4u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_REMOVE && request->parsed != FZN_VERB_LIST
 	    && request->parsed != FZN_VERB_SET)
@@ -59504,7 +59487,7 @@ static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char
 		long long from = 0;
 		int full = 0;
 
-		if (next_word(&at, &left, &w, &n) && (left || !word_number(w, n, 0, 1000000000, &from)))
+		if (fzn_next_word(&at, &left, &w, &n) && (left || !word_number(w, n, 0, 1000000000, &from)))
 			return (size_t)snprintf(reply, cap, "malformed list ring [FROM]\n");
 		for (i = 0; i < rings_here.n + rings_out.n; i++) {
 			const int here = i < rings_here.n;
@@ -59537,14 +59520,14 @@ static size_t ring_local(fzn_origin_t origin, const fzn_request_t *request, char
 		return (size_t)snprintf(reply, cap, "ok %lld %zu %zu%.*s\n", from, shown,
 		                        total > (size_t)from + shown ? total - (size_t)from - shown : (size_t)0, (int)used, rows);
 	}
-	if (!next_word(&at, &left, &w, &n))
+	if (!fzn_next_word(&at, &left, &w, &n))
 		return (size_t)snprintf(reply, cap, "malformed " RING_USAGE "\n");
 	if (request->parsed == FZN_VERB_SET && ((n == 6u && memcmp(w, "barred", 6u) == 0) || (n == 7u && memcmp(w, "allowed", 7u) == 0)))
 		return ring_barred(n == 6u, at, left, now, reply, cap);
 	if (left && request->parsed == FZN_VERB_ADD) {
 		const uint8_t *more;
 
-		if (next_word(&at, &left, &more, &len))
+		if (fzn_next_word(&at, &left, &more, &len))
 			insist = len == 6u && memcmp(more, "insist", 6u) == 0 ? 1 : -1;
 	}
 	if (left || insist < 0)
@@ -61101,11 +61084,11 @@ static size_t rule_why(const uint8_t *at, size_t left, char *reply, size_t cap)
 	unsigned rights;
 	int open;
 
-	if (!next_word(&at, &left, &w, &n) || !fzn_unescape(w, n, who, sizeof(who) - 1u, &len) || !len || memchr(who, '\0', len))
+	if (!fzn_next_word(&at, &left, &w, &n) || !fzn_unescape(w, n, who, sizeof(who) - 1u, &len) || !len || memchr(who, '\0', len))
 		return (size_t)snprintf(reply, cap, "malformed get rule WHO [WHAT]\n");
 	who[len] = '\0';
 	if (left) {
-		if (!next_word(&at, &left, &w, &n) || left || n > FZN_PERMIT_SUBJECT_MAX || !fzn_node_permit_subject_ok((const char *)w, n))
+		if (!fzn_next_word(&at, &left, &w, &n) || left || n > FZN_PERMIT_SUBJECT_MAX || !fzn_node_permit_subject_ok((const char *)w, n))
 			return (size_t)snprintf(reply, cap, "malformed WHAT is a subject somebody may be let do\n");
 		memcpy(what, w, n);
 		what[n] = '\0';
@@ -61288,14 +61271,14 @@ static size_t power_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	uint64_t number = 0;
 	const fzn_power_t *c = NULL;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "power", 5u) != 0
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 5u || memcmp(w, "power", 5u) != 0
 	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_SET))
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied who has a say is told this node's own user\n");
-	if (request->parsed == FZN_VERB_SET && (!next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "seen", 4u) != 0 || !left))
+	if (request->parsed == FZN_VERB_SET && (!fzn_next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "seen", 4u) != 0 || !left))
 		return (size_t)snprintf(reply, cap, "malformed set power seen AT\n");
-	if (next_word(&at, &left, &w, &n))
+	if (fzn_next_word(&at, &left, &w, &n))
 		for (i = 0; i < n; i++) {
 			if (w[i] < '0' || w[i] > '9' || number > 1000000000000u)
 				return (size_t)snprintf(reply, cap, "malformed list power [FROM], or set power seen AT\n");
@@ -61522,11 +61505,11 @@ static int machine_setting_votes(int fd, fzn_origin_t origin, char *reply)
 			return machine_refused(fd, reply, r);
 		at = (const uint8_t *)rest;
 		left = rest_len;
-		if (!next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &start) || !next_word(&at, &left, &w, &n)
-		    || !machine_u64(w, n, 0, &shown) || !next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &more)
+		if (!fzn_next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &start) || !fzn_next_word(&at, &left, &w, &n)
+		    || !machine_u64(w, n, 0, &shown) || !fzn_next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &more)
 		    || start != from)
 			return local_binary_status(fd, FZN_STATUS_ERROR, "the votes' listing did not read"), 0;
-		for (i = 0; i < shown && next_word(&at, &left, &w, &n); i++) {
+		for (i = 0; i < shown && fzn_next_word(&at, &left, &w, &n); i++) {
 			const uint8_t *f[4];
 			size_t fl[4], k = 0, from_at = 0, j;
 			uint64_t version = 0;
@@ -61608,7 +61591,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		const uint8_t *t = NULL;
 		size_t t_len = 0;
 
-		rc = next_word(&at, &left, &t, &t_len) && t_len && t_len <= 63u && next_word(&at, &left, &w, &n)
+		rc = fzn_next_word(&at, &left, &t, &t_len) && t_len && t_len <= 63u && fzn_next_word(&at, &left, &w, &n)
 		     && machine_hex32(w, n, key)
 		     && fzn_members_local_spare_made_row_build(row, sizeof(row), t, (uint32_t)t_len, key, &row_len)
 		                == SITU_OK;
@@ -61624,11 +61607,11 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		/* `ok N KEY,MADE ...` */
 		uint64_t i;
 
-		if (!next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &a)) {
+		if (!fzn_next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &a)) {
 			rc = 0;
 			break;
 		}
-		for (i = 0; i < a && rc && next_word(&at, &left, &w, &n); i++) {
+		for (i = 0; i < a && rc && fzn_next_word(&at, &left, &w, &n); i++) {
 			rc = n > 65u && w[64] == ',' && machine_hex32(w, 64u, key) && machine_u64(w + 65, n - 65u, 0, &b)
 			     && fzn_members_local_spare_row_build(row, sizeof(row), key, b, &row_len) == SITU_OK;
 			if (rc && !MACHINE_SEND(fd, spare_row, row, row_len))
@@ -61638,8 +61621,8 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 	}
 	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_SPARE_HELD:
 		/* `ok held S` or `ok none`. */
-		if (next_word(&at, &left, &w, &n) && n == 4u && !memcmp(w, "held", 4u))
-			rc = next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a)
+		if (fzn_next_word(&at, &left, &w, &n) && n == 4u && !memcmp(w, "held", 4u))
+			rc = fzn_next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a)
 			     && fzn_members_local_spare_held_row_build(row, sizeof(row), 1u, a, &row_len) == SITU_OK;
 		else
 			rc = n == 4u && !memcmp(w, "none", 4u)
@@ -61650,12 +61633,12 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_HALTED:
 		/* `ok none` or `ok halted KEY`. */
 		memset(key, 0, sizeof(key));
-		if (!next_word(&at, &left, &w, &n))
+		if (!fzn_next_word(&at, &left, &w, &n))
 			rc = 0;
 		else if (n == 4u && !memcmp(w, "none", 4u))
 			rc = fzn_members_local_halted_row_build(row, sizeof(row), 0u, key, &row_len) == SITU_OK;
 		else
-			rc = n == 6u && !memcmp(w, "halted", 6u) && next_word(&at, &left, &w, &n) && machine_hex32(w, n, key)
+			rc = n == 6u && !memcmp(w, "halted", 6u) && fzn_next_word(&at, &left, &w, &n) && machine_hex32(w, n, key)
 			     && fzn_members_local_halted_row_build(row, sizeof(row), 1u, key, &row_len) == SITU_OK;
 		if (rc && !MACHINE_SEND(fd, halted_row, row, row_len))
 			return 0;
@@ -61667,7 +61650,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		if (rc) {
 			at = (const uint8_t *)rest + 18;
 			left = rest_len - 18u;
-			rc = next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a)
+			rc = fzn_next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a)
 			     && fzn_members_local_secret_steps_row_build(row, sizeof(row), (const uint8_t *)rest, 17u, a,
 			                                                 &row_len)
 			                == SITU_OK;
@@ -61685,7 +61668,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 		unsigned s;
 
 		memset(key, 0, sizeof(key));
-		rc = next_word(&at, &left, &w, &n);
+		rc = fzn_next_word(&at, &left, &w, &n);
 		for (s = 0; rc && s < 7u; s++)
 			if (strlen(STATES[s]) == n && !memcmp(w, STATES[s], n))
 				break;
@@ -61694,10 +61677,10 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 			break;
 		}
 		if (s == 1u || s == 2u)
-			rc = next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a) && next_word(&at, &left, &w, &n)
-			     && machine_u64(w, n, 0, &b) && next_word(&at, &left, &w, &n) && machine_hex32(w, n, key);
+			rc = fzn_next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a) && fzn_next_word(&at, &left, &w, &n)
+			     && machine_u64(w, n, 0, &b) && fzn_next_word(&at, &left, &w, &n) && machine_hex32(w, n, key);
 		else if (s == 3u || s == 4u)
-			rc = next_word(&at, &left, &w, &n) && machine_hex32(w, n, key);
+			rc = fzn_next_word(&at, &left, &w, &n) && machine_hex32(w, n, key);
 		rc = rc && fzn_members_local_secret_row_build(row, sizeof(row), (uint8_t)s, a, b, key, &row_len) == SITU_OK;
 		if (rc && !MACHINE_SEND(fd, secret_row, row, row_len))
 			return 0;
@@ -61705,9 +61688,9 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 	}
 	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_TRUSTED_K:
 		/* `ok K N OFFERED [FEWER]`. */
-		rc = next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a) && a <= 255u && next_word(&at, &left, &w, &n)
-		     && machine_u64(w, n, 0, &b) && next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &d) && d <= 255u;
-		if (rc && !(next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &e) && e <= 255u))
+		rc = fzn_next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &a) && a <= 255u && fzn_next_word(&at, &left, &w, &n)
+		     && machine_u64(w, n, 0, &b) && fzn_next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &d) && d <= 255u;
+		if (rc && !(fzn_next_word(&at, &left, &w, &n) && machine_u64(w, n, 0, &e) && e <= 255u))
 			e = d;
 		rc = rc
 		     && fzn_members_local_trusted_k_row_build(row, sizeof(row), (uint8_t)a, b, (uint8_t)d, (uint8_t)e, &row_len)
@@ -61719,7 +61702,7 @@ static int machine_ask(int fd, fzn_origin_t origin, unsigned what, char *reply)
 	case FZN_MEMBERS_LOCAL_MACHINE_WHAT_UNHALT:
 		/* `ok` or `ok waiting N`, sec 2034: signed, and wanting N more of those in charge,
 		 * said in the status as a removal's is (sec 2026). */
-		if (next_word(&at, &left, &w, &n) && n == 7u && !memcmp(w, "waiting", 7u)) {
+		if (fzn_next_word(&at, &left, &w, &n) && n == 7u && !memcmp(w, "waiting", 7u)) {
 			static char why[FZN_STATUS_WHY_MAX + 1u];
 
 			(void)snprintf(why, sizeof(why), "%.*s", (int)rest_len, rest);
@@ -61817,10 +61800,10 @@ static int local_machine(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 			return machine_refused(fd, reply, r);
 		at = (const uint8_t *)rest;
 		left = rest_len;
-		if (!next_word(&at, &left, &w, &n) || !((held = n == 4u && !memcmp(w, "held", 4u)) || (n == 4u && !memcmp(w, "idle", 4u)))
-		    || !next_word(&at, &left, &w, &n) || !machine_u64(w, n, 1, held ? &until : &next)
-		    || (held && (!next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &count)))
-		    || !next_word(&at, &left, &w, &n))
+		if (!fzn_next_word(&at, &left, &w, &n) || !((held = n == 4u && !memcmp(w, "held", 4u)) || (n == 4u && !memcmp(w, "idle", 4u)))
+		    || !fzn_next_word(&at, &left, &w, &n) || !machine_u64(w, n, 1, held ? &until : &next)
+		    || (held && (!fzn_next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &count)))
+		    || !fzn_next_word(&at, &left, &w, &n))
 			return local_binary_status(fd, FZN_STATUS_ERROR, "the verb's answer did not read"), 0;
 		heard_known = !(n == 1u && w[0] == '-');
 		if ((heard_known && !machine_u64(w, n, 0, &heard))
@@ -61882,7 +61865,7 @@ static int local_machine(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 
 			at = (const uint8_t *)rest;
 			left = rest_len;
-			if (!next_word(&at, &left, &w, &n) || !machine_hex32(w, n, sha) || !next_word(&at, &left, &w, &n)
+			if (!fzn_next_word(&at, &left, &w, &n) || !machine_hex32(w, n, sha) || !fzn_next_word(&at, &left, &w, &n)
 			    || !machine_u64(w, n, 0, &a)
 			    || fzn_members_local_named_row_build(row, sizeof(row), sha, a, &row_len) != SITU_OK)
 				return local_binary_status(fd, FZN_STATUS_ERROR, "the verb's answer did not read"), 0;
@@ -61906,7 +61889,7 @@ static int local_machine(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 		if (machine_ok(reply, r, &rest, &rest_len)) {
 			at = (const uint8_t *)rest;
 			left = rest_len;
-			if (!next_word(&at, &left, &w, &n) || !machine_hex32(w, n, key) || !next_word(&at, &left, &w, &n)
+			if (!fzn_next_word(&at, &left, &w, &n) || !machine_hex32(w, n, key) || !fzn_next_word(&at, &left, &w, &n)
 			    || !machine_u64(w, n, 0, &a)
 			    || fzn_members_local_spare_used_row_build(row, sizeof(row), key, a, &row_len) != SITU_OK)
 				return local_binary_status(fd, FZN_STATUS_ERROR, "the verb's answer did not read"), 0;
@@ -61925,7 +61908,7 @@ static int local_machine(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 		if (machine_ok(reply, r, &rest, &rest_len)) {
 			at = (const uint8_t *)rest;
 			left = rest_len;
-			if (!next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &a)
+			if (!fzn_next_word(&at, &left, &w, &n) || !machine_u64(w, n, 0, &a)
 			    || fzn_members_local_secret_steps_row_build(row, sizeof(row), NULL, 0u, a, &row_len) != SITU_OK)
 				return local_binary_status(fd, FZN_STATUS_ERROR, "the verb's answer did not read"), 0;
 			if (!MACHINE_SEND(fd, secret_steps_row, row, row_len))
@@ -62283,7 +62266,7 @@ static size_t rule_local(fzn_origin_t origin, const fzn_request_t *request, char
 	fzn_rule_t rule;
 	const char *why;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "rule", 4u) != 0
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 4u || memcmp(w, "rule", 4u) != 0
 	    || (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE
 	        && request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET))
 		return 0;
@@ -63180,12 +63163,12 @@ static size_t weigh_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	const char *why;
 	int estate, malformed;
 
-	if (!request || request->parsed != FZN_VERB_GET || !at || !next_word(&at, &left, &w, &n) || n != 5u
+	if (!request || request->parsed != FZN_VERB_GET || !at || !fzn_next_word(&at, &left, &w, &n) || n != 5u
 	    || memcmp(w, "weigh", 5u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied what a rule weighs is this node's own user's\n");
-	if (!next_word(&at, &left, &w, &n) || !((n == 9u && !memcmp(w, "retention", 9u)) || (n == 16u && !memcmp(w, "estate-retention", 16u))))
+	if (!fzn_next_word(&at, &left, &w, &n) || !((n == 9u && !memcmp(w, "retention", 9u)) || (n == 16u && !memcmp(w, "estate-retention", 16u))))
 		return (size_t)snprintf(reply, cap, "malformed get weigh retention|estate-retention RULE\n");
 	estate = n == 16u;
 	while (left && *at == ' ')
@@ -64222,7 +64205,7 @@ static size_t rule_budget_local(fzn_origin_t origin, const fzn_request_t *reques
 	enum { LIST_BUDGET, LIST_EVALUATE, SUSPEND, KEEP } what;
 	int add = request && request->parsed == FZN_VERB_ADD;
 
-	if (!request || !at || !next_word(&at, &left, &w, &n))
+	if (!request || !at || !fzn_next_word(&at, &left, &w, &n))
 		return 0;
 	if (request->parsed == FZN_VERB_LIST && n == 11u && !memcmp(w, "rule-budget", 11u))
 		what = LIST_BUDGET;
@@ -64240,7 +64223,7 @@ static size_t rule_budget_local(fzn_origin_t origin, const fzn_request_t *reques
 	if (what == LIST_BUDGET || what == LIST_EVALUATE) {
 		size_t from = 0, k;
 
-		if (next_word(&at, &left, &w, &n)) {
+		if (fzn_next_word(&at, &left, &w, &n)) {
 			if (left || n > 9u)
 				return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n",
 				                        what == LIST_BUDGET ? "rule-budget" : "rule-evaluate");
@@ -64253,7 +64236,7 @@ static size_t rule_budget_local(fzn_origin_t origin, const fzn_request_t *reques
 		}
 		return what == LIST_BUDGET ? rule_budget_list(from, reply, cap) : rule_evaluate_list(from, reply, cap);
 	}
-	if (!next_word(&at, &left, &w, &n) || left || !fzn_rule_id_parse((const char *)w, n, id))
+	if (!fzn_next_word(&at, &left, &w, &n) || left || !fzn_rule_id_parse((const char *)w, n, id))
 		return (size_t)snprintf(reply, cap, "malformed %s %s ID, ID 16 hex\n", add ? "add" : "remove",
 		                        what == SUSPEND ? "rule-suspend" : "rule-keep");
 	if (what == SUSPEND) {
@@ -64817,14 +64800,14 @@ static int login_opens_door(const fzn_request_t *request)
 	long count, i;
 
 	if (request->parsed == FZN_VERB_GET || request->parsed == FZN_VERB_LIST || request->parsed == FZN_VERB_STATUS
-	    || !at || !next_word(&at, &left, &w, &w_len) || w_len < 5u || memcmp(w, "login", 5u) != 0)
+	    || !at || !fzn_next_word(&at, &left, &w, &w_len) || w_len < 5u || memcmp(w, "login", 5u) != 0)
 		return 0;
 	if (w_len == 5u) {
-		if (!next_word(&at, &left, &w, &w_len) || w_len > FZN_AUTH_AUDIENCE_MAX)
+		if (!fzn_next_word(&at, &left, &w, &w_len) || w_len > FZN_AUTH_AUDIENCE_MAX)
 			return 1;
 		memcpy(of, w, w_len);
 		of[w_len] = '\0';
-	} else if (!next_word(&at, &left, &w, &w_len)
+	} else if (!fzn_next_word(&at, &left, &w, &w_len)
 	           || !fzn_unescape(w, w_len, (uint8_t *)principal, FZN_AUTH_PRINCIPAL_MAX, &p_len)) {
 		return 1;
 	} else {
@@ -64857,7 +64840,7 @@ static int visit_subject_ok(const fzn_request_t *request)
 	const uint8_t *at = request->arg, *w;
 	size_t left = request->arg_len, w_len;
 
-	return at && next_word(&at, &left, &w, &w_len)
+	return at && fzn_next_word(&at, &left, &w, &w_len)
 	       && (fzn_node_visit_subject_ok((const char *)w, w_len,
 	                                     request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_LIST
 	                                             && request->parsed != FZN_VERB_STATUS)
@@ -65893,8 +65876,8 @@ static int load_visit_said(struct load_visit *lv, const char *got, size_t n, uin
 	size_t left = strcspn(got, "\n") < n ? strcspn(got, "\n") : n, w_len, name_len = 0;
 	uint8_t *kept;
 
-	if (!next_word(&at, &left, &w, &w_len) || w_len != 2u || memcmp(w, "ok", 2u) != 0
-	    || !next_word(&at, &left, &w, &w_len) || w_len % 2u || w_len / 2u > sizeof(sample)
+	if (!fzn_next_word(&at, &left, &w, &w_len) || w_len != 2u || memcmp(w, "ok", 2u) != 0
+	    || !fzn_next_word(&at, &left, &w, &w_len) || w_len % 2u || w_len / 2u > sizeof(sample)
 	    || !unhex_n(w, w_len, sample, w_len / 2u) || !fzn_load_sample_ok(sample, w_len / 2u))
 		return 0;
 	if (!(kept = realloc(lv->sample, w_len / 2u)))
@@ -65904,7 +65887,7 @@ static int load_visit_said(struct load_visit *lv, const char *got, size_t n, uin
 	lv->sample_len = w_len / 2u;
 	lv->heard_ms = ms ? ms : 1u;
 	lv->silences = 0;
-	if (next_word(&at, &left, &w, &w_len) && !(w_len == 1u && w[0] == '-')
+	if (fzn_next_word(&at, &left, &w, &w_len) && !(w_len == 1u && w[0] == '-')
 	    && fzn_unescape(w, w_len, name, sizeof(name) - 1u, &name_len) && !memchr(name, '\0', name_len)) {
 		memcpy(lv->name, name, name_len);
 		lv->name[name_len] = '\0';
@@ -66105,7 +66088,7 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 	uint8_t key[FZN_PUBKEY_LEN];
 
 	/* A MACHINE BY ITS KEY is one they were let in at before (sec 1845). */
-	if (!next_word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed add visit CODE|HOST PRINCIPAL PASSWORD\n");
 	if (unhex32(w, w_len, key)) {
 		if (!fzn_node_visited_find(node_apply.store, contact_id->hash, uid, key, &code, NULL))
@@ -66122,7 +66105,7 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 		return (size_t)snprintf(reply, cap, "error this node can visit nobody now\n");
 	}
 	v->fd = -1;
-	if (!next_word(&at, &left, &w, &w_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len))
 		w_len = 0;
 	if (w_len == 3u && !memcmp(w, "key", 3u) && uid != (uint32_t)getuid()) {
 		/* THIS NODE'S KEY is its own user's, and nobody else here goes in by it. */
@@ -66130,14 +66113,14 @@ static size_t visit_add(uint32_t uid, const uint8_t *at, size_t left, char *repl
 		return (size_t)snprintf(reply, cap, "denied this node's key is its own user's: log in with a name and a "
 		                                    "password\n");
 	}
-	if (w_len == 3u && !memcmp(w, "key", 3u) && !next_word(&at, &left, &w, &w_len)) {
+	if (w_len == 3u && !memcmp(w, "key", 3u) && !fzn_next_word(&at, &left, &w, &w_len)) {
 		/* AS ONESELF: whose devices this one is of, as that host may know. */
 		hex_of(estate_owner() ? estate_owner() : contact_id->pubkey, FZN_PUBKEY_LEN, host);
 		(void)snprintf(v->principal, sizeof(v->principal), "fuzznet:%s", host);
 	} else if (!w_len || !fzn_unescape(w, w_len, (uint8_t *)v->principal, FZN_AUTH_PRINCIPAL_MAX, &p_len)
-	           || !fzn_node_auth_principal_ok(v->principal, p_len) || !next_word(&at, &left, &w, &w_len)
+	           || !fzn_node_auth_principal_ok(v->principal, p_len) || !fzn_next_word(&at, &left, &w, &w_len)
 	           || !fzn_unescape(w, w_len, v->password, sizeof(v->password), &v->password_len) || !v->password_len
-	           || next_word(&at, &left, &w, &w_len)) {
+	           || fzn_next_word(&at, &left, &w, &w_len)) {
 		visits_drop(v);
 		return (size_t)snprintf(reply, cap, "malformed add visit CODE|HOST PRINCIPAL PASSWORD, the last two %%XX escaped, or "
 		                                    "add visit CODE|HOST key\n");
@@ -66413,13 +66396,13 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 	long long number;
 	int mine, known;
 
-	if (!at || !next_word(&at, &left, &w, &w_len))
+	if (!at || !fzn_next_word(&at, &left, &w, &w_len))
 		return 0;
 	if (w_len == 10u && !memcmp(w, "visit-code", 10u)) {
 		char text[FZN_VISIT_TEXT_MAX], where[FZN_PROVISION_HOST_MAX + 1u], audience[FZN_AUTH_AUDIENCE_MAX + 1u];
 		fzn_visit_code_t code;
 
-		const int fresh = request->parsed == FZN_VERB_SET && next_word(&at, &left, &w, &w_len) && w_len == 3u
+		const int fresh = request->parsed == FZN_VERB_SET && fzn_next_word(&at, &left, &w, &w_len) && w_len == 3u
 		                  && !memcmp(w, "new", 3u);
 
 		if (request->parsed != FZN_VERB_GET && !fresh)
@@ -66467,7 +66450,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 			return (size_t)snprintf(reply, cap, "denied visits are this node's own user's\n");
 		/* OF ONE PERSON: every subject granted to them here, a follower's
 		 * among them, so that taking away misses none. */
-		if (next_word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			struct visit_named v = { rows, sizeof(rows), 0, name };
 			size_t e = 0;
 
@@ -66492,7 +66475,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 	if (known)
 		return fzn_node_visited_local(node_apply.store, contact_id->hash, uid, request, reply, cap);
 	if (request->parsed == FZN_VERB_LIST) {
-		if (next_word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word(&at, &left, &w, &w_len)) {
 			if (!word_number(w, w_len, 0, 1000000000, &number))
 				return (size_t)snprintf(reply, cap, "malformed list %s [FROM]\n", mine ? "visit" : "visitor");
 			from = (size_t)number;
@@ -66544,7 +66527,7 @@ static size_t visit_local(fzn_origin_t origin, const fzn_peer_t *peer, const fzn
 		return visit_add(uid, at, left, reply, cap);
 	if (mine && visits_busy)
 		return (size_t)snprintf(reply, cap, "error the node is waiting on a peer; ask again\n");
-	if (request->parsed != FZN_VERB_REMOVE || !next_word(&at, &left, &w, &w_len))
+	if (request->parsed != FZN_VERB_REMOVE || !fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, mine ? "malformed add visit CODE PRINCIPAL PASSWORD, list visit, or remove visit HOST|all\n"
 		                                         : "malformed list visitor, or remove visitor PRINCIPAL|all\n");
 	{
@@ -66615,7 +66598,7 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied calls are this node's own user's, or "
 		                                    "granted\n");
-	if (!at || !next_word(&at, &left, &name, &name_len) || !call_name_ok(name, name_len))
+	if (!at || !fzn_next_word(&at, &left, &name, &name_len) || !call_name_ok(name, name_len))
 		return (size_t)snprintf(reply, cap, "malformed call NAME [at HOST] [ARGS], NAME a-z "
 		                                    "and 0-9\n");
 	args = at;
@@ -66624,11 +66607,11 @@ static size_t call_local_claimed(fzn_origin_t origin, const fzn_peer_t *peer,
 		const uint8_t *save = at;
 		size_t save_left = left;
 
-		if (next_word(&at, &left, &w, &w_len) && w_len == 2u && memcmp(w, "at", 2u) == 0) {
+		if (fzn_next_word(&at, &left, &w, &w_len) && w_len == 2u && memcmp(w, "at", 2u) == 0) {
 			uint8_t group[FZN_SUBJECT_LEN];
 
 			/* MANY HOSTS AT ONCE, sec 872. */
-			if (next_word(&at, &left, &w, &w_len)
+			if (fzn_next_word(&at, &left, &w, &w_len)
 			    && ((w_len == 6u && memcmp(w, "estate", 6u) == 0)
 			        || (w_len > 6u && memcmp(w, "group=", 6u) == 0
 			            && fzn_scope_group_id(w + 6, w_len - 6u, group)))) {
@@ -69923,16 +69906,16 @@ static size_t apart_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	const char *why = "";
 	int state;
 
-	if (!at || !next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "apart", 5u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "apart", 5u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return (size_t)snprintf(reply, cap, "denied whose this machine is, is its own person's to say\n");
 	if (!state_core_dir || !contact_id || !estate_owner() || !node_apply.store || !journal_on)
 		return (size_t)snprintf(reply, cap, "error this host keeps no state to set aside\n");
 	/* NO WORD leaves `next_word` pointing past the end. */
-	if (!next_word(&at, &left, &a, &a_len))
+	if (!fzn_next_word(&at, &left, &a, &a_len))
 		a = NULL;
-	if (a && next_word(&at, &left, &w, &w_len))
+	if (a && fzn_next_word(&at, &left, &w, &w_len))
 		return (size_t)snprintf(reply, cap, "malformed one word at most after apart\n");
 	state = fzn_apart_state(state_core_dir);
 	if (request->parsed == FZN_VERB_GET)
@@ -71196,7 +71179,7 @@ static size_t catalog_watch_local(fzn_origin_t origin, const fzn_request_t *requ
 	size_t left = request ? request->arg_len : 0u, n, used;
 	const uint64_t now = mono_ms();
 
-	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n) || n != 13u
+	if (!at || request->parsed != FZN_VERB_LIST || !fzn_next_word(&at, &left, &w, &n) || n != 13u
 	    || memcmp(w, "catalog-watch", 13u) != 0)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
@@ -72487,12 +72470,12 @@ static int follower_setting_here(const uint8_t *key, size_t key_len, uint8_t *va
 	}
 	left = got;
 	/* `ok absent`, `ok WHERE RANK VALUE`, or anything else: refused. */
-	if (next_word(&at, &left, &w, &w_len) && w_len == 2u && memcmp(w, "ok", 2u) == 0
-	    && next_word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len) && w_len == 2u && memcmp(w, "ok", 2u) == 0
+	    && fzn_next_word(&at, &left, &w, &w_len)) {
 		if (w_len == 6u && memcmp(w, "absent", 6u) == 0) {
 			here = 0;
-		} else if (next_word(&at, &left, &w, &w_len)
-		           && (!next_word(&at, &left, &w, &w_len)
+		} else if (fzn_next_word(&at, &left, &w, &w_len)
+		           && (!fzn_next_word(&at, &left, &w, &w_len)
 		               || fzn_unescape(w, w_len, plain, sizeof(plain), &n))) {
 			if (n <= cap) {
 				memcpy(value, plain, n);
@@ -72857,25 +72840,25 @@ static void offer_serve(void)
 		at += 5;
 		left -= 5u;
 		(void)close(fd);
-		if (daemon_ext && daemon_ext->said && next_word(&at, &left, &from, &from_len) && unhex32(from, from_len, caller)
-		    && (!next_word(&at, &left, &esc, &esc_len) || fzn_unescape(esc, esc_len, args, sizeof(args), &args_len)))
+		if (daemon_ext && daemon_ext->said && fzn_next_word(&at, &left, &from, &from_len) && unhex32(from, from_len, caller)
+		    && (!fzn_next_word(&at, &left, &esc, &esc_len) || fzn_unescape(esc, esc_len, args, sizeof(args), &args_len)))
 			daemon_ext->said(daemon_ext->ctx, caller, args, args_len);
 		return;
 	}
-	if (!left || !next_word(&at, &left, &name, &name_len) || name_len != 4u
+	if (!left || !fzn_next_word(&at, &left, &name, &name_len) || name_len != 4u
 	    || (memcmp(name, "rrpc", 4u) != 0
-	        && (memcmp(name, "wide", 4u) != 0 || !next_word(&at, &left, &name, &name_len)
+	        && (memcmp(name, "wide", 4u) != 0 || !fzn_next_word(&at, &left, &name, &name_len)
 	            || !word_number(name, name_len, 1, (long long)FZND_CALL_LOCAL_ANSWER_MAX, &room)))
-	    || !next_word(&at, &left, &name, &name_len)
-	    || !call_name_ok(name, name_len) || !next_word(&at, &left, &from, &from_len)
-	    || !next_word(&at, &left, &uid_w, &uid_len) || !next_word(&at, &left, &gid_w, &gid_len)
+	    || !fzn_next_word(&at, &left, &name, &name_len)
+	    || !call_name_ok(name, name_len) || !fzn_next_word(&at, &left, &from, &from_len)
+	    || !fzn_next_word(&at, &left, &uid_w, &uid_len) || !fzn_next_word(&at, &left, &gid_w, &gid_len)
 	    || (from_len != 1u && !unhex32(from, from_len, caller)
 	        && !(visiting = offer_visitor_read(from, from_len, visitor, &about)))) {
 		say_to(fd, "failed\n");
 		(void)close(fd);
 		return;
 	}
-	if (next_word(&at, &left, &esc, &esc_len)
+	if (fzn_next_word(&at, &left, &esc, &esc_len)
 	    && !fzn_unescape(esc, esc_len, args, sizeof(args), &args_len)) {
 		say_to(fd, "failed\n");
 		(void)close(fd);

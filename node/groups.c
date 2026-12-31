@@ -12,6 +12,7 @@
 #include "../hex/hex.h"
 #include "../fault/fault.h"
 #include "scratch.h"
+#include "word.h"
 
 /* A GROUP'S ROOM, allocated at its function's first call and kept (sec
  * 1826): fzn_group_t is 7 MiB, and a static one each in a dozen functions
@@ -1457,25 +1458,6 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 
 /* ---- the verbs ------------------------------------------------------------ */
 
-static int next_word(const uint8_t **rest, size_t *rest_len, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*rest_len && **rest == ' ') {
-		(*rest)++;
-		(*rest_len)--;
-	}
-	if (!*rest_len)
-		return 0;
-	while (i < *rest_len && (*rest)[i] != ' ')
-		i++;
-	*w = *rest;
-	*w_len = i;
-	*rest += i;
-	*rest_len -= i;
-	return 1;
-}
-
 static int is_word(const uint8_t *w, size_t len, const char *want)
 {
 	return len == strlen(want) && memcmp(w, want, len) == 0;
@@ -1779,7 +1761,7 @@ static size_t list_groups(const fzn_node_groups_t *g, const uint8_t *rest, size_
 	size_t w_len;
 	int n;
 
-	if (next_word(&rest, &rest_len, &w, &w_len))
+	if (fzn_next_word(&rest, &rest_len, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > 100000000u)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -2143,7 +2125,7 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 		return 0;
 	rest = request->arg;
 	rest_len = request->arg_len;
-	if (!next_word(&rest, &rest_len, &subject, &subject_len))
+	if (!fzn_next_word(&rest, &rest_len, &subject, &subject_len))
 		return 0;
 	add = request->parsed == FZN_VERB_ADD;
 	if (is_word(subject, subject_len, "group")) {
@@ -2161,9 +2143,9 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 	} else {
 		return 0;
 	}
-	(void)next_word(&rest, &rest_len, &name, &name_len);
-	(void)next_word(&rest, &rest_len, &other, &other_len);
-	(void)next_word(&rest, &rest_len, &value, &value_len);
+	(void)fzn_next_word(&rest, &rest_len, &name, &name_len);
+	(void)fzn_next_word(&rest, &rest_len, &other, &other_len);
+	(void)fzn_next_word(&rest, &rest_len, &value, &value_len);
 	if (!name)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "name the group");
 	/* A WORD MORE IS REFUSED, not passed over: `add group book club` made
@@ -2220,7 +2202,7 @@ size_t fzn_node_groups_local(const fzn_node_groups_t *g, const fzn_request_t *re
 			const uint8_t *how = NULL;
 			size_t how_len = 0;
 
-			(void)next_word(&rest, &rest_len, &how, &how_len);
+			(void)fzn_next_word(&rest, &rest_len, &how, &how_len);
 			return set_group_host(g, id, value, value_len, how, how_len, reply, cap);
 		}
 		/* `set group GROUP name NAME`, sec 2142. */

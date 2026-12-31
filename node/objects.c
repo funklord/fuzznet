@@ -1,6 +1,7 @@
 /* See objects.h. */
 
 #include "objects.h"
+#include "word.h"
 #include "../hex/hex.h"
 
 #include <stdio.h>
@@ -347,25 +348,6 @@ static size_t say(char *reply, size_t cap, fzn_reply_t kind, const char *detail)
 	return answer(reply, cap, kind, detail, detail ? strlen(detail) : 0u);
 }
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
 {
 	return w_len == strlen(s) && memcmp(w, s, w_len) == 0;
@@ -458,7 +440,7 @@ static size_t list_objects(const fzn_node_objects_t *o, const uint8_t *at, size_
 	int c;
 
 	memset(&p, 0, sizeof(p));
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || p.from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, "list object [FROM]");
@@ -535,7 +517,7 @@ size_t fzn_node_objects_local(void *ctx, fzn_origin_t origin, const fzn_request_
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "object"))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "object"))
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_SET
 	    && request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_LIST
@@ -547,13 +529,13 @@ size_t fzn_node_objects_local(void *ctx, fzn_origin_t origin, const fzn_request_
 		return say(reply, reply_cap, FZN_REPLY_UNSUPPORTED, "no store for records");
 	if (request->parsed == FZN_VERB_LIST)
 		return list_objects(o, at, left, reply, reply_cap);
-	if (!word(&at, &left, &name, &name_len))
+	if (!fzn_next_word(&at, &left, &name, &name_len))
 		return say(reply, reply_cap, FZN_REPLY_MALFORMED,
 		           "add object NAME [VALUE...], set object NAME VALUE, get object NAME, "
 		           "list object [FROM], remove object NAME");
 	switch (request->parsed) {
 	case FZN_VERB_ADD:
-		while (word(&at, &left, &w, &w_len)) {
+		while (fzn_next_word(&at, &left, &w, &w_len)) {
 			if (allowed_len + w_len + 1u > sizeof(allowed))
 				return say(reply, reply_cap, FZN_REPLY_MALFORMED, "too many values");
 			if (allowed_len)
@@ -566,7 +548,7 @@ size_t fzn_node_objects_local(void *ctx, fzn_origin_t origin, const fzn_request_
 		err = fzn_node_object_add(o, name, name_len, allowed, allowed_len);
 		break;
 	case FZN_VERB_SET:
-		if (!word(&at, &left, &w, &w_len) || word(&at, &left, &subject, &subject_len))
+		if (!fzn_next_word(&at, &left, &w, &w_len) || fzn_next_word(&at, &left, &subject, &subject_len))
 			return say(reply, reply_cap, FZN_REPLY_MALFORMED, "set object NAME VALUE");
 		err = fzn_node_object_set(o, name, name_len, w, w_len, NULL);
 		/* TAKEN, AND HELD TO ITS WINDOW, sec 1034: written when it passes. */
@@ -601,15 +583,15 @@ size_t fzn_node_object_call(const fzn_node_objects_t *o, const uint8_t *caller,
 	const uint8_t *verb, *name, *value = NULL, *extra;
 	size_t verb_len, name_len, value_len = 0, extra_len;
 
-	if (!o || !o->records || !args || !word(&args, &args_len, &verb, &verb_len)
-	    || !word(&args, &args_len, &name, &name_len))
+	if (!o || !o->records || !args || !fzn_next_word(&args, &args_len, &verb, &verb_len)
+	    || !fzn_next_word(&args, &args_len, &name, &name_len))
 		return 0;
 	if (is_word(verb, verb_len, "set")) {
 		fzn_node_object_err_t err;
 
 		/* HELD TO ITS WINDOW is taken too, sec 1034: the device is answered the
 		 * value standing until it is written. */
-		if (!word(&args, &args_len, &value, &value_len)
+		if (!fzn_next_word(&args, &args_len, &value, &value_len)
 		    || ((err = fzn_node_object_set(o, name, name_len, value, value_len, caller))
 		                != FZN_NODE_OBJECT_OK
 		        && err != FZN_NODE_OBJECT_HELD))
@@ -617,7 +599,7 @@ size_t fzn_node_object_call(const fzn_node_objects_t *o, const uint8_t *caller,
 	} else if (!is_word(verb, verb_len, "get")) {
 		return 0;
 	}
-	if (word(&args, &args_len, &extra, &extra_len)
+	if (fzn_next_word(&args, &args_len, &extra, &extra_len)
 	    || fzn_node_object_get(o, name, name_len, &x) != FZN_NODE_OBJECT_OK)
 		return 0;
 	/* NONE SET IS `-`, as a listing says: an empty answer is a failed call. */

@@ -10,6 +10,7 @@
 #include "../local/escape.h"
 #include "groups.h"
 #include "records.h"
+#include "word.h"
 #include "../notes/received.h"
 #include "../search/filter.h"
 #include "../notes/share.h"
@@ -90,30 +91,6 @@ static size_t refuse(char *reply, size_t cap, fzn_notes_err_t err)
 	return say(reply, cap,
 	           err == FZN_NOTES_ERR_MALFORMED ? FZN_REPLY_MALFORMED : FZN_REPLY_ERROR,
 	           fzn_notes_err_str(err));
-}
-
-/* The next space-separated word, and what follows it. */
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	if (*left) {
-		(*at)++;
-		(*left)--;
-	}
-	return 1;
 }
 
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
@@ -346,9 +323,9 @@ static int take_seen(fzn_node_notes_t *n, const uint8_t **at, size_t *left)
 	const uint8_t *a = *at, *w;
 	size_t l = *left, w_len, i;
 
-	if (!word(&a, &l, &w, &w_len) || !is_word(w, w_len, "seen"))
+	if (!fzn_next_word_before_text(&a, &l, &w, &w_len) || !is_word(w, w_len, "seen"))
 		return 0;
-	if (!word(&a, &l, &w, &w_len) || w_len != 2u * FZN_NOTE_BASE_LEN)
+	if (!fzn_next_word_before_text(&a, &l, &w, &w_len) || w_len != 2u * FZN_NOTE_BASE_LEN)
 		return -1;
 	for (i = 0; i < w_len; i++) {
 		const int h = fzn_hex_digit_lower(w[i]);
@@ -375,9 +352,9 @@ static int take_row(fzn_node_notes_t *n, const uint8_t **at, size_t *left)
 	const uint8_t *a = *at, *w;
 	size_t l = *left, w_len, row = 0, i;
 
-	if (!word(&a, &l, &w, &w_len) || !is_word(w, w_len, "row"))
+	if (!fzn_next_word_before_text(&a, &l, &w, &w_len) || !is_word(w, w_len, "row"))
 		return take_seen(n, at, left);
-	if (!word(&a, &l, &w, &w_len) || w_len == 0u || w_len > 6u)
+	if (!fzn_next_word_before_text(&a, &l, &w, &w_len) || w_len == 0u || w_len > 6u)
 		return -1;
 	for (i = 0; i < w_len; i++) {
 		if (w[i] < '0' || w[i] > '9')
@@ -647,7 +624,7 @@ static size_t add(fzn_node_notes_t *n, uint16_t type, const uint8_t *at, size_t 
 
 	if (r)
 		return r;
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add note PARENT TITLE");
 	memset(&note, 0, sizeof(note));
 	note.title = at;
@@ -714,8 +691,8 @@ static size_t add_attachment(fzn_node_notes_t *n, const uint8_t *at, size_t left
 
 	if (r)
 		return r;
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent)
-	    || !word(&at, &left, &w, &w_len) || w_len != 2u * sizeof(ref) || !left)
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent)
+	    || !fzn_next_word_before_text(&at, &left, &w, &w_len) || w_len != 2u * sizeof(ref) || !left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	for (i = 0; i < 2u * sizeof(ref); i++) {
 		const int h = fzn_hex_digit_lower(w[i]);
@@ -936,8 +913,8 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 	if (r)
 		return r;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || take_row(n, &at, &left) < 0
-	    || !word(&at, &left, &field, &field_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || take_row(n, &at, &left) < 0
+	    || !fzn_next_word_before_text(&at, &left, &field, &field_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID [row N] [seen HASH] FIELD [VALUE]");
 	/* ONE OF TWO VERSIONS KEPT, sec 1987: `set note ID row N keep` writes
 	 * that version again as it is, naming the other as what it is written
@@ -1043,7 +1020,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		int got;
 
 		if (is_word(field, field_len, "snooze")) {
-			if (!word(&at, &left, &w, &w_len) || left || w_len > 8u)
+			if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || left || w_len > 8u)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID snooze SECONDS");
 			for (k = 0; k < w_len; k++) {
 				if (w[k] < '0' || w[k] > '9')
@@ -1092,7 +1069,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		int64_t start = 0, moved_from;
 		int got;
 
-		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || left || w_len > 12u)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID skip START");
 		for (k = 0; k < w_len; k++) {
 			if (w[k] < '0' || w[k] > '9')
@@ -1176,7 +1153,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		int64_t start = 0, moved_from;
 		int got;
 
-		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || left || w_len > 12u)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID detach START");
 		for (k = 0; k < w_len; k++) {
 			if (w[k] < '0' || w[k] > '9')
@@ -1263,7 +1240,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		size_t idx = 0, kept_len, merged_len = 0;
 		int k;
 
-		if (!word(&at, &left, &w, &w_len) || left || !parse_id(w, w_len, other))
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || left || !parse_id(w, w_len, other))
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID merge OTHER");
 		if (!memcmp(other, id, FZN_TREE_ID_LEN))
 			return say(reply, cap, FZN_REPLY_ERROR, "an entry is merged with another");
@@ -1318,7 +1295,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		int64_t start = 0, moved_from;
 		int got;
 
-		if (!word(&at, &left, &w, &w_len) || left || w_len > 12u)
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || left || w_len > 12u)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID split START");
 		for (k = 0; k < w_len; k++) {
 			if (w[k] < '0' || w[k] > '9')
@@ -1431,7 +1408,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		static uint8_t title[FZN_NOTE_TITLE_MAX];
 		size_t title_len = 0;
 
-		if (!word(&at, &left, &w, &w_len) || !left || !fzn_unescape(w, w_len, title, sizeof(title), &title_len) || !title_len)
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !left || !fzn_unescape(w, w_len, title, sizeof(title), &title_len) || !title_len)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID whole TITLE PATH, TITLE one escaped word");
 		if (!read_file(at, left, text, sizeof(text), &len))
 			return say(reply, cap, FZN_REPLY_ERROR, "cannot read that file");
@@ -1448,7 +1425,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		static uint8_t labels[FZN_NOTE_LABELS_MAX];
 		size_t used = 0, one = 0;
 
-		while (word(&at, &left, &w, &w_len)) {
+		while (fzn_next_word_before_text(&at, &left, &w, &w_len)) {
 			if (used && used == sizeof(labels))
 				return say(reply, cap, FZN_REPLY_MALFORMED, "labels past their bound");
 			if (used)
@@ -1471,7 +1448,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 	if (is_word(field, field_len, "colour")) {
 		uint32_t colour = 0;
 
-		if (!word(&at, &left, &w, &w_len) || w_len != 8u || left)
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || w_len != 8u || left)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID colour RRGGBBAA");
 		for (i = 0; i < 8u; i++) {
 			int d = w[i] >= '0' && w[i] <= '9'   ? w[i] - '0'
@@ -1490,7 +1467,7 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		                           : refuse(reply, cap, err);
 	}
 	if (is_word(field, field_len, "parent")) {
-		if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent))
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent))
 			return say(reply, cap, FZN_REPLY_MALFORMED, "set note ID parent PARENT");
 		err = fzn_notes_move(author_of(n), id, parent, now(n));
 		return err == FZN_NOTES_OK ? say(reply, cap, FZN_REPLY_OK, NULL)
@@ -1681,9 +1658,9 @@ static size_t list(const fzn_node_notes_t *n, const fzn_notes_store_t *store, in
 	int k;
 	fzn_notes_err_t err;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, parent))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "list note PARENT [FROM]");
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTES_MAX)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -2394,7 +2371,7 @@ static size_t folder_written(fzn_node_notes_t *n, const fzn_notes_store_t *store
 		const uint8_t *w;
 		size_t w_len, i;
 
-		(void)word(&at, &left, &w, &w_len);
+		(void)fzn_next_word_before_text(&at, &left, &w, &w_len);
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTES_MAX)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "get note FOLDER mbox|vcf|ics [FROM] PATH");
@@ -2429,7 +2406,7 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	if (pending)
 		memset(&note, 0, sizeof(note));
 
-	if (!word(&at, &left, &field, &field_len)) {
+	if (!fzn_next_word_before_text(&at, &left, &field, &field_len)) {
 		/* THE FIELDS: type, flags, created, edited, parent, `blob` and
 		 * the text's length -- or `pending` and the sealed payload's,
 		 * with no title -- then whether it is reachable and contested,
@@ -2500,7 +2477,7 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		return answer(reply, cap, FZN_REPLY_OK, detail, (size_t)head + wrote2);
 	}
 	if (is_word(field, field_len, "text")) {
-		if (word(&at, &left, &w, &w_len))
+		if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 			for (i = 0; i < w_len; i++) {
 				if (w[i] < '0' || w[i] > '9' || from > FZN_NOTE_TEXT_MAX)
 					return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -2537,7 +2514,7 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		                                note.text_len, card, sizeof(card), &card_len))
 			return say(reply, cap, FZN_REPLY_ERROR, ical ? "the event does not write as iCalendar"
 			                                             : "the entry does not write as a vCard");
-		if (word(&at, &left, &w, &w_len))
+		if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 			for (i = 0; i < w_len; i++) {
 				if (w[i] < '0' || w[i] > '9' || from > sizeof(card))
 					return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -2561,7 +2538,7 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 
 		if (node->content_type != FZN_NOTE_TYPE_MAIL)
 			return say(reply, cap, FZN_REPLY_ERROR, "not a mail");
-		if (word(&at, &left, &w, &w_len))
+		if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 			for (i = 0; i < w_len; i++) {
 				if (w[i] < '0' || w[i] > '9' || from > FZN_NOTE_PAYLOAD_MAX)
 					return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID parts [FROM]");
@@ -2590,7 +2567,7 @@ static size_t answer_note(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 		char name[512];
 		size_t index = 0;
 
-		if (!word(&at, &left, &w, &w_len) || w_len > 9u)
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || w_len > 9u)
 			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID part N PATH, PATH absolute");
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9')
@@ -2690,14 +2667,14 @@ static size_t get(fzn_node_notes_t *n, const fzn_notes_store_t *store, const uin
 	const fzn_tree_node_t *node;
 	fzn_notes_err_t err;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, id))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox|vcf|ics PATH | parts [FROM] | part N PATH]");
 	/* THE ROOT HAS NO NOTE, but it holds what a folder does (secs
 	 * 1655-1656). */
 	if (fzn_tree_is_root(id)) {
 		enum folder_format format;
 
-		if (store != &n->store || !word(&at, &left, &w, &w_len) || !folder_field(w, w_len, &format))
+		if (store != &n->store || !fzn_next_word_before_text(&at, &left, &w, &w_len) || !folder_field(w, w_len, &format))
 			return say(reply, cap, FZN_REPLY_MALFORMED, "get note ID [text [FROM] | vcard [FROM] | ical [FROM] | file PATH | message PATH | mbox|vcf|ics PATH | parts [FROM] | part N PATH]");
 		err = fzn_notes_view_load(store, view);
 		if (err != FZN_NOTES_OK)
@@ -2974,9 +2951,9 @@ static size_t history_list(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 	fzn_notes_err_t err;
 	int k;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, id))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "list history ID [FROM]");
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTES_HISTORY_MAX)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -3034,8 +3011,8 @@ static size_t history_get(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	fzn_tree_node_t node;
 	fzn_notes_err_t err;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id)
-	    || !word(&at, &left, &w, &w_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, id)
+	    || !fzn_next_word_before_text(&at, &left, &w, &w_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	for (i = 0; i < w_len; i++) {
 		if (w[i] < '0' || w[i] > '9' || nth > FZN_NOTES_HISTORY_MAX)
@@ -3545,7 +3522,7 @@ static size_t get_items(fzn_node_notes_t *n, const fzn_notes_store_t *store,
 	fzn_note_t note;
 	int k;
 
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTE_TEXT_MAX)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -3976,8 +3953,8 @@ static size_t set_item(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], c
 	size_t w_len, how_len, which = 0, r;
 	static const char USAGE[] = "set note ID item N check|uncheck|text TEXT";
 
-	if (!word(&at, &left, &w, &w_len) || !parse_index(w, w_len, &which)
-	    || !word(&at, &left, &how, &how_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_index(w, w_len, &which)
+	    || !fzn_next_word_before_text(&at, &left, &how, &how_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	r = shared_item(n, id, is_word(how, how_len, "check") ? 2u : is_word(how, how_len, "uncheck") ? 3u : 0u, which, NULL, 0u,
 	                reply, cap);
@@ -4005,11 +3982,11 @@ static size_t change_item(fzn_node_notes_t *n, int add, const uint8_t *at, size_
 	r = no_content_store(n, reply, cap);
 	if (r)
 		return r;
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id))
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           add ? "add item ID TEXT" : "remove item ID N");
 	if (!add) {
-		if (!word(&at, &left, &w, &w_len) || !parse_index(w, w_len, &which))
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_index(w, w_len, &which))
 			return say(reply, cap, FZN_REPLY_MALFORMED, "remove item ID N");
 		r = shared_item(n, id, 0u, which, NULL, 0u, reply, cap);
 		return r ? r : rewrite_items(n, id, which, 1, 0, 0u, NULL, 0u, reply, cap);
@@ -4148,20 +4125,20 @@ static size_t change_share(fzn_node_notes_t *n, int add, const uint8_t *at, size
 	fzn_notes_err_t err;
 	int found = 0, catch_up = -1;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, subtree)
-	    || !word(&at, &left, &name, &name_len))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, subtree)
+	    || !fzn_next_word_before_text(&at, &left, &name, &name_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           add ? "add share SUBTREE NAME [backfill 0|1]" : "remove share SUBTREE NAME");
 	/* `backfill 0|1`, sec 655: whether a group share catches up a member
 	 * who joins later -- the holder's of 2026-10-20, per share, its
 	 * default the group's own setting. A group's alone, and an add's. */
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len)) {
 		const uint8_t *v;
 		size_t v_len;
 
 		if (!add || !is_word(w, w_len, "backfill") || name_len < 2u || name[0] != '@'
-		    || !word(&at, &left, &v, &v_len) || v_len != 1u || (v[0] != '0' && v[0] != '1')
-		    || word(&at, &left, &w, &w_len))
+		    || !fzn_next_word_before_text(&at, &left, &v, &v_len) || v_len != 1u || (v[0] != '0' && v[0] != '1')
+		    || fzn_next_word_before_text(&at, &left, &w, &w_len))
 			return say(reply, cap, FZN_REPLY_MALFORMED,
 			           "add share SUBTREE @GROUP [backfill 0|1], backfill a group's alone");
 		catch_up = v[0] == '1' ? FZN_NOTES_SHARE_CATCH_UP_YES : FZN_NOTES_SHARE_CATCH_UP_NO;
@@ -4268,7 +4245,7 @@ static size_t list_shares(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	fzn_notes_err_t err;
 	int m;
 
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, "not an index");
@@ -5055,14 +5032,14 @@ static size_t import(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *
 	size_t w_len, from = 0, r;
 	int k;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, folder))
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, folder))
 		return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH");
 	/* A PAGE AT A TIME, sec 991: FROM, all digits, where the last answer's
 	 * NEXT said; a path is absolute, so the two are told apart. */
 	if (left && at[0] >= '0' && at[0] <= '9') {
 		size_t i;
 
-		if (!word(&at, &left, &w, &w_len))
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len))
 			return say(reply, cap, FZN_REPLY_MALFORMED, "add import PARENT [FROM] PATH");
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > FZN_NOTES_MAX)
@@ -5181,11 +5158,11 @@ static size_t list_sharers(fzn_node_notes_t *n, const uint8_t *at, size_t left, 
 	int m, have_word, malformed = 0;
 	const char *refused;
 
-	have_word = word(&at, &left, &w, &w_len);
+	have_word = fzn_next_word_before_text(&at, &left, &w, &w_len);
 	if (have_word && w_len > 1u && w[0] == '@') {
 		group = w + 1;
 		group_len = w_len - 1u;
-		have_word = word(&at, &left, &w, &w_len);
+		have_word = fzn_next_word_before_text(&at, &left, &w, &w_len);
 	}
 	if (have_word)
 		for (i = 0; i < w_len; i++) {
@@ -5268,7 +5245,7 @@ static size_t read_shared(fzn_node_notes_t *n, int listing, const uint8_t *at, s
 	const uint8_t *name;
 	size_t name_len;
 
-	if (!word(&at, &left, &name, &name_len))
+	if (!fzn_next_word_before_text(&at, &left, &name, &name_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED,
 		           listing ? "list shared NAME PARENT [FROM]" : "get shared NAME ID ...");
 	if (name_len == ID_HEX && parse_id(name, name_len, contact.key))
@@ -7084,7 +7061,7 @@ static int number_word(const uint8_t **at, size_t *left, int64_t *v)
 	const uint8_t *w;
 	size_t w_len, i;
 
-	if (!word(at, left, &w, &w_len) || !w_len || w_len > 18u)
+	if (!fzn_next_word_before_text(at, left, &w, &w_len) || !w_len || w_len > 18u)
 		return 0;
 	for (*v = 0, i = 0; i < w_len; i++) {
 		if (w[i] < '0' || w[i] > '9')
@@ -7462,9 +7439,9 @@ static size_t list_tasks(fzn_node_notes_t *n, const uint8_t *at, size_t left, ch
 	const char *why;
 	int all = 0, m;
 
-	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "all")) {
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len) && is_word(w, w_len, "all")) {
 		all = 1;
-		if (!word(&at, &left, &w, &w_len))
+		if (!fzn_next_word_before_text(&at, &left, &w, &w_len))
 			w_len = 0;
 	}
 	if (w_len) {
@@ -7845,7 +7822,7 @@ static size_t list_people(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	const char *why;
 	int m;
 
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || index > FZN_NOTES_MAX)
 				return say(reply, cap, FZN_REPLY_MALFORMED, "list people [INDEX]");
@@ -8367,8 +8344,8 @@ static size_t set_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, char
 	fzn_node_records_t past;
 	int want, has, wrote;
 
-	if (!word(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id)
-	    || !word(&at, &left, &w, &w_len) || left)
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_id(w, w_len, id) || fzn_tree_is_root(id)
+	    || !fzn_next_word_before_text(&at, &left, &w, &w_len) || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, usage);
 	if (is_word(w, w_len, "read"))
 		want = 1;
@@ -8416,7 +8393,7 @@ static size_t mail_unread(fzn_node_notes_t *n, const uint8_t *at, size_t left, c
 	struct read_set s;
 	char detail[24];
 
-	if (!word(&at, &left, &w, &w_len) || !is_word(w, w_len, "unread") || left)
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !is_word(w, w_len, "unread") || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "get mail unread");
 	if (!view && !(view = calloc(1u, sizeof(*view))))
 		return say(reply, cap, FZN_REPLY_ERROR, "no memory for the mail");
@@ -8543,10 +8520,10 @@ static size_t list_mail(fzn_node_notes_t *n, const uint8_t *at, size_t left, cha
 	int m, threads = 0;
 
 	/* IN CONVERSATIONS, sec 1662: `list mail threads [INDEX]`. */
-	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "threads")) {
+	if (fzn_next_word_before_text(&at, &left, &w, &w_len) && is_word(w, w_len, "threads")) {
 		threads = 1;
 		w_len = 0;
-		(void)word(&at, &left, &w, &w_len);
+		(void)fzn_next_word_before_text(&at, &left, &w, &w_len);
 	}
 	if (w_len)
 		for (i = 0; i < w_len; i++) {
@@ -8674,7 +8651,7 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len))
+	if (!fzn_next_word_before_text(&at, &left, &subject, &subject_len))
 		return 0;
 	/* `get notes`: a number that moves with every write the notes could be
 	 * in, 0 where none is kept (sec 1006) -- so a view refreshed on a timer
@@ -8705,7 +8682,7 @@ static size_t local_verbs(fzn_node_notes_t *n, fzn_origin_t origin,
 			return 0;
 		if (origin != FZN_ORIGIN_SAME_USER)
 			return say(reply, reply_cap, FZN_REPLY_DENIED, "notes need this node's own user");
-		if (word(&at, &left, &w, &w_len)) {
+		if (fzn_next_word_before_text(&at, &left, &w, &w_len)) {
 			if (left || w_len > 18u)
 				return say(reply, reply_cap, FZN_REPLY_MALFORMED, "get alarm [AFTER]");
 			for (after = 0, i = 0; i < w_len; i++) {

@@ -4,6 +4,7 @@
 #include "ring_held.h"
 #include "wake_words.h"
 #include "rule.h"
+#include "word.h"
 #include "../state/scope.h"
 #include "../local/escape.h"
 #include "../wire/generated/settings_registry.h"
@@ -650,23 +651,6 @@ const char *fzn_node_schema_refused(const fzn_schema_entry_t *extra, size_t n)
 	return NULL;
 }
 
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*n = (size_t)(*at - *w);
-	return 1;
-}
-
 static int all_digits(const uint8_t *w, size_t n)
 {
 	size_t i;
@@ -817,7 +801,7 @@ size_t fzn_node_schema_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	size_t left = request ? request->arg_len : 0u, n, prefix_len = 0, from = 0, i;
 
 	(void)origin;
-	if (!at || !next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "schema", 6u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 6u || memcmp(w, "schema", 6u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_GET)
 		return 0;
@@ -827,7 +811,7 @@ size_t fzn_node_schema_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		const fzn_schema_entry_t *e;
 		char row[900];
 
-		if (!next_word(&at, &left, &w, &n) || left)
+		if (!fzn_next_word(&at, &left, &w, &n) || left)
 			return REPLY("malformed get schema KEY\n");
 		e = fzn_node_schema_find(schema, w, n);
 		if (!e)
@@ -836,11 +820,11 @@ size_t fzn_node_schema_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return n && n + 4u < cap ? REPLY("ok %s\n", row) : REPLY("error the row does not fit\n");
 	}
 	/* `list schema [PREFIX] [FROM]`: a FROM is all digits. */
-	if (next_word(&at, &left, &w, &n)) {
+	if (fzn_next_word(&at, &left, &w, &n)) {
 		if (!all_digits(w, n)) {
 			prefix = w;
 			prefix_len = n;
-			if (!next_word(&at, &left, &w, &n))
+			if (!fzn_next_word(&at, &left, &w, &n))
 				return list_schema(schema, prefix, prefix_len, 0u, reply, cap);
 		}
 		if (left || !all_digits(w, n))

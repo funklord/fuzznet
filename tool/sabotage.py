@@ -24192,8 +24192,8 @@ SABOTAGES = [
 	(
 		"parts-of-not-a-mail",
 		'node/notes.c',
-		"\t\tif (node->content_type != FZN_NOTE_TYPE_MAIL)\n\t\t\treturn say(reply, cap, FZN_REPLY_ERROR, \"not a mail\");\n\t\tif (word(&at, &left, &w, &w_len))",
-		"\t\tif (word(&at, &left, &w, &w_len))",
+		"\t\tif (node->content_type != FZN_NOTE_TYPE_MAIL)\n\t\t\treturn say(reply, cap, FZN_REPLY_ERROR, \"not a mail\");\n\t\tif (fzn_next_word_before_text(&at, &left, &w, &w_len))",
+		"\t\tif (fzn_next_word_before_text(&at, &left, &w, &w_len))",
 		"a note that is no mail is answered as a mail without attachments -- sec 1643",
 	),
 	(
@@ -28339,8 +28339,8 @@ SABOTAGES = [
 	(
 		"clocks-own-user-alone",
 		"node/clocks.c",
-		"\tif (origin != FZN_ORIGIN_SAME_USER)\n\t\treturn REPLY(\"denied clocks are this node's own user's\\n\");\n\tif (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))\n\t\treturn REPLY(\"malformed list clock",
-		"\tif (0 && origin != FZN_ORIGIN_SAME_USER)\n\t\treturn REPLY(\"denied clocks are this node's own user's\\n\");\n\tif (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))\n\t\treturn REPLY(\"malformed list clock",
+		"\tif (origin != FZN_ORIGIN_SAME_USER)\n\t\treturn REPLY(\"denied clocks are this node's own user's\\n\");\n\tif (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))\n\t\treturn REPLY(\"malformed list clock",
+		"\tif (0 && origin != FZN_ORIGIN_SAME_USER)\n\t\treturn REPLY(\"denied clocks are this node's own user's\\n\");\n\tif (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))\n\t\treturn REPLY(\"malformed list clock",
 		"another local user reads which peers' clocks disagree -- sec 717",
 	),
 	(
@@ -35428,6 +35428,27 @@ SABOTAGES = [
 		"if (of_away && t->news && asked)",
 		"if (of_away && t->news)",
 		"a host whose siblings all went quiet once sends its news to none of them; responsible_test -- sec 2234",
+	),
+	(
+		"word-none-keeps-the-last",
+		"node/word.h",
+		"\t*w = NULL;\n\t*w_len = 0;\n",
+		"",
+		"with no word left a caller is given the last one again -- sec 2237",
+	),
+	(
+		"word-text-loses-its-own-spaces",
+		"node/word.h",
+		"\tif (*left) {\n",
+		"\twhile (*left && **at == ' ') {\n",
+		"a text after a word loses the spaces it begins with -- sec 2237",
+	),
+	(
+		"word-text-past-its-end",
+		"node/word.h",
+		"\tif (*left) {\n",
+		"\tif (1) {\n",
+		"a word that ends the request reads past it -- sec 2237",
 	),
 	(
 		"away-never-noted",
@@ -49204,8 +49225,8 @@ SABOTAGES = [
 	(
 		"rekey-line-word-unread",
 		"node/admin.c",
-		"\tif (!next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n",
-		"\tif (!next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n\tline_len = 0;\n",
+		"\tif (!fzn_next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n",
+		"\tif (!fzn_next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n\tline_len = 0;\n",
 		"admin_test: a line said with a re-key is refused as no line -- sec 2223",
 	),
 	(

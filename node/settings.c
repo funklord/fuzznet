@@ -5,6 +5,7 @@
 #include "schema.h"
 
 #include "apply.h"
+#include "word.h"
 #include "../log/rules.h"
 #include "../wire/bytes.h"
 #include "../constant_time/constant_time.h"
@@ -938,26 +939,6 @@ static size_t refuse(char *reply, size_t cap, fzn_node_settings_err_t err)
 	           fzn_node_settings_err_str(err));
 }
 
-/* The next space-separated word, and what follows it. */
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
 {
 	return w_len == strlen(s) && memcmp(w, s, w_len) == 0;
@@ -1217,8 +1198,8 @@ static size_t set_setting(const fzn_node_settings_t *ns, int set, const uint8_t 
 	fzn_node_settings_err_t err;
 	int own, follows = 0;
 
-	if (!word(&at, &left, &w, &w_len) || !scope_of(ns, w, w_len, &scope, about)
-	    || !word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
+	if (!fzn_next_word(&at, &left, &w, &w_len) || !scope_of(ns, w, w_len, &scope, about)
+	    || !fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	while (left && *at == ' ') {
 		at++;
@@ -1343,13 +1324,13 @@ static size_t get_setting(const fzn_node_settings_t *ns, const uint8_t *at, size
 	fzn_scope_t scope;
 	int whole = 0, k;
 
-	if (word(&at, &left, &w, &w_len) && is_word(w, w_len, "here")) {
-		if (!word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
+	if (fzn_next_word(&at, &left, &w, &w_len) && is_word(w, w_len, "here")) {
+		if (!fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		return get_here(ns, key, key_len, reply, cap);
 	}
 	if (!w || !scope_of(ns, w, w_len, &scope, about)
-	    || !word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
+	    || !fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 	if (!fzn_node_settings_get(ns, scope, about, key, key_len, value, &value_len, &rank))
 		return say(reply, cap, FZN_REPLY_OK, "absent");
@@ -1377,7 +1358,7 @@ static size_t get_by(const fzn_node_settings_t *ns, const uint8_t *at, size_t le
 	size_t key_len, value_len = 0, n, i;
 	int k;
 
-	if (!word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
+	if (!fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len) || left)
 		return say(reply, cap, FZN_REPLY_MALFORMED, "get setting-by KEY");
 	/* A SEALED VALUE THIS HOST CANNOT OPEN is set all the same: whose word it is, is no secret. */
 	if (!fzn_node_settings_here(ns, key, key_len, value, &value_len, &rank, &scope, about)
@@ -1447,7 +1428,7 @@ static size_t list_settings(const fzn_node_settings_t *ns, const uint8_t *at, si
 	int k;
 
 	memset(&l, 0, sizeof(l));
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || l.from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, "list setting [FROM]");
@@ -1560,9 +1541,9 @@ static size_t list_holders(const fzn_node_settings_t *ns, const uint8_t *at, siz
 	uint64_t version = 0, seq = 0, floor = 0;
 	int more = 0, k;
 
-	if (!word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
+	if (!fzn_next_word(&at, &left, &key, &key_len) || !fzn_setting_key_ok(key, key_len))
 		return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
-	if (word(&at, &left, &w, &w_len)) {
+	if (fzn_next_word(&at, &left, &w, &w_len)) {
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
@@ -1628,7 +1609,7 @@ size_t fzn_node_settings_local(void *ctx, fzn_origin_t origin, const fzn_request
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len))
 		return 0;
 	if (is_word(subject, subject_len, "setting-holders") && request->parsed == FZN_VERB_LIST) {
 		if (origin != FZN_ORIGIN_SAME_USER)

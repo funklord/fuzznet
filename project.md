@@ -113873,3 +113873,23 @@ In memory only: a host just started finds out again who is there.
 
 **Tests:** `responsible_test`, `live_later_many`, `live_estate_turns`. Sabotage: `sibling-turn-*`, `away-never-noted`,
 `keys-asked-of-each-that-is-off`.
+
+## 2237. One reader of a request's words, 2026-12-31 {#next-word}
+Status:  settled 2026-12-31
+Decides: next-word
+
+Twenty modules each had a copy of the function that takes the next word of what a client typed, in four spellings. They
+are `node/word.h` now: `fzn_next_word`, and `fzn_next_word_before_text`, which takes the one space after the word too, for
+messages and notes, whose text keeps its own.
+
+- **With no word left it gives none**: NULL, and length 0. The copies left what the caller had, all but two, and of a
+  caller that did not look the word before was read again.
+- `grant request ROOT` with no name says how it is written; its check for a missing word never held.
+
+**Five others stay apart**, as they read another form: `node/rule.c`, `node/drafts.c`, `node/tasks.c` and `local/estate.c`
+count each space, so that nothing but what they wrote reads back, and `node/client.c` reads a file with comments.
+
+The old and new were run beside each other over every text of up to fourteen letters and spaces: no reader of the twenty
+differed but in what it gives when there is no word.
+
+**Tests:** `types_test`. Sabotage: `word-none-keeps-the-last`, `word-text-*`.

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "log_list.h"
+#include "word.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -13,23 +14,6 @@
 /* An entry's text in a reply, escaped: as much as leaves room for the
  * reply's head and the entry's other fields, so one entry always fits. */
 #define TEXT_MAX (FZN_REPLY_MAX - 192u)
-
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*n = (size_t)(*at - *w);
-	return 1;
-}
 
 static int from_of(const uint8_t *w, size_t n, size_t *from)
 {
@@ -120,16 +104,16 @@ size_t fzn_node_log_list_local(const fzn_ring_t *ring, fzn_origin_t origin,
 	fzn_entry_level_t level = FZN_ENTRY_INFO;
 	struct walk walk;
 
-	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n) || n != 3u
+	if (!at || request->parsed != FZN_VERB_LIST || !fzn_next_word(&at, &left, &w, &n) || n != 3u
 	    || memcmp(w, "log", 3u) != 0)
 		return 0;
 	if (!reply || cap < 2u)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return REPLY("denied this node's log is its own user's\n");
-	if (next_word(&at, &left, &w, &n) && !from_of(w, n, &from))
+	if (fzn_next_word(&at, &left, &w, &n) && !from_of(w, n, &from))
 		return REPLY("malformed list log [FROM] [LEVEL]\n");
-	if (next_word(&at, &left, &w, &n) && (left || !(level = level_of(w, n))))
+	if (fzn_next_word(&at, &left, &w, &n) && (left || !(level = level_of(w, n))))
 		return REPLY("malformed list log [FROM] [LEVEL], a level one of C E W N I V D T\n");
 	if (!ring)
 		return REPLY("error this node keeps no log to read\n");

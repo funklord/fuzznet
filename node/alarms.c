@@ -1,6 +1,7 @@
 /* See alarms.h. */
 
 #include "alarms.h"
+#include "word.h"
 #include "../hex/hex.h"
 #include "../local/escape.h"
 #include "named.h" /* fzn_sha256 */
@@ -531,25 +532,6 @@ size_t fzn_node_alarms_pass_end(const fzn_node_alarms_t *a, int clear)
 
 /* ---- the verbs ------------------------------------------------------- */
 
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *w_len)
-{
-	size_t i = 0;
-
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	while (i < *left && (*at)[i] != ' ')
-		i++;
-	*w = *at;
-	*w_len = i;
-	*at += i;
-	*left -= i;
-	return 1;
-}
-
 static int is_word(const uint8_t *w, size_t w_len, const char *s)
 {
 	return w_len == strlen(s) && memcmp(w, s, w_len) == 0;
@@ -735,7 +717,7 @@ static size_t list_alarms(const fzn_node_alarms_t *a, const uint8_t *at, size_t 
 	int c;
 
 	memset(&p, 0, sizeof(p));
-	if (word(&at, &left, &w, &w_len))
+	if (fzn_next_word(&at, &left, &w, &w_len))
 		for (i = 0; i < w_len; i++) {
 			if (w[i] < '0' || w[i] > '9' || p.from > ((size_t)1 << 30))
 				return say(reply, cap, FZN_REPLY_MALFORMED, "list alarm [FROM]");
@@ -805,7 +787,7 @@ size_t fzn_node_alarms_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 		return 0;
 	at = request->arg;
 	left = request->arg_len;
-	if (!word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "alarm"))
+	if (!fzn_next_word(&at, &left, &subject, &subject_len) || !is_word(subject, subject_len, "alarm"))
 		return 0;
 	if (request->parsed != FZN_VERB_ADD && request->parsed != FZN_VERB_SET
 	    && request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE)
@@ -817,12 +799,12 @@ size_t fzn_node_alarms_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	if (request->parsed == FZN_VERB_LIST)
 		return list_alarms(a, at, left, reply, reply_cap);
 	if (request->parsed == FZN_VERB_SET) {
-		if (!word(&at, &left, &w, &w_len) || !word(&at, &left, &s, &s_len) || !word(&at, &left, &l, &l_len)
-		    || !is_word(l, l_len, "seen") || word(&at, &left, &l, &l_len))
+		if (!fzn_next_word(&at, &left, &w, &w_len) || !fzn_next_word(&at, &left, &s, &s_len) || !fzn_next_word(&at, &left, &l, &l_len)
+		    || !is_word(l, l_len, "seen") || fzn_next_word(&at, &left, &l, &l_len))
 			return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 		return mark_seen(a, w, w_len, s, s_len, reply, reply_cap);
 	}
-	if (!word(&at, &left, &s, &s_len) || s_len > FZN_NODE_ALARM_SUBJECT_MAX)
+	if (!fzn_next_word(&at, &left, &s, &s_len) || s_len > FZN_NODE_ALARM_SUBJECT_MAX)
 		return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 	memcpy(subject_text, s, s_len);
 	subject_text[s_len] = '\0';
@@ -831,11 +813,11 @@ size_t fzn_node_alarms_local(void *ctx, fzn_origin_t origin, const fzn_request_t
 	if (strncmp(subject_text, OWN_PREFIX, sizeof(OWN_PREFIX) - 1u) == 0)
 		return say(reply, reply_cap, FZN_REPLY_DENIED, "fzn. alarms are fuzznet's own checks'");
 	if (request->parsed == FZN_VERB_REMOVE) {
-		if (word(&at, &left, &w, &w_len))
+		if (fzn_next_word(&at, &left, &w, &w_len))
 			return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 		rc = fzn_node_alarm_clear(a, subject_text);
 	} else {
-		if (!word(&at, &left, &l, &l_len) || (level = level_of(l, l_len)) == FZN_NODE_ALARM_CLEAR)
+		if (!fzn_next_word(&at, &left, &l, &l_len) || (level = level_of(l, l_len)) == FZN_NODE_ALARM_CLEAR)
 			return say(reply, reply_cap, FZN_REPLY_MALFORMED, usage);
 		while (left && *at == ' ') {
 			at++;

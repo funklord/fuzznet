@@ -1,6 +1,7 @@
 #include "meter.h"
 
 #include "types.h"
+#include "word.h"
 #include "../log/cause.h"
 #include "../spool/message.h"
 #include "../hex/hex.h"
@@ -286,23 +287,6 @@ void fzn_meter_family_totals(const fzn_meter_t *m, fzn_meter_family_t family, ui
 	}
 }
 
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*n = (size_t)(*at - *w);
-	return 1;
-}
-
 static int from_of(const uint8_t *w, size_t n, size_t *from)
 {
 	size_t i;
@@ -527,7 +511,7 @@ size_t fzn_meter_local(const fzn_meter_t *m, fzn_origin_t origin, const fzn_requ
 	const uint8_t *at = request ? request->arg : NULL, *w;
 	size_t left = request ? request->arg_len : 0u, n, from = 0;
 
-	if (!at || !next_word(&at, &left, &w, &n) || n != 8u || memcmp(w, "transfer", 8u) != 0)
+	if (!at || !fzn_next_word(&at, &left, &w, &n) || n != 8u || memcmp(w, "transfer", 8u) != 0)
 		return 0;
 	if (request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_LIST)
 		return 0;
@@ -538,9 +522,9 @@ size_t fzn_meter_local(const fzn_meter_t *m, fzn_origin_t origin, const fzn_requ
 	if (!m)
 		return REPLY("error this node meters nothing\n");
 	if (request->parsed == FZN_VERB_GET)
-		return next_word(&at, &left, &w, &n) ? REPLY("malformed get transfer\n")
+		return fzn_next_word(&at, &left, &w, &n) ? REPLY("malformed get transfer\n")
 		                                     : totals(m, reply, cap);
-	if (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
+	if (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
 		return REPLY("malformed list transfer [FROM]\n");
 	return list_rows(m, from, reply, cap);
 }

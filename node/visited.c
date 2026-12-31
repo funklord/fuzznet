@@ -1,6 +1,7 @@
 /* Where somebody here has logged in: node/visited.h, sec 1845. */
 
 #include "visited.h"
+#include "word.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,16 +138,6 @@ static int key_of(const uint8_t *w, size_t n, uint8_t out[FZN_PUBKEY_LEN])
 	return 1;
 }
 
-/* THE NEXT WORD of `*at`: 1 with it, 0 at the end. */
-static int word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ')
-		(*at)++, (*left)--;
-	for (*w = *at, *n = 0; *left && **at != ' '; (*at)++, (*left)--)
-		(*n)++;
-	return *n != 0u;
-}
-
 struct walk {
 	const fzn_persist_ops_t *store;
 	uint32_t uid;
@@ -270,13 +261,13 @@ size_t fzn_node_visited_local(const fzn_persist_ops_t *store, const fzn_hash_ops
 	const int verb = request ? (int)request->parsed : 0;
 	struct known k;
 
-	if (!at || !reply || cap < 2u || !word(&at, &left, &w, &n) || n != 7u || memcmp(w, "visited", 7u) != 0
+	if (!at || !reply || cap < 2u || !fzn_next_word(&at, &left, &w, &n) || n != 7u || memcmp(w, "visited", 7u) != 0
 	    || (verb != FZN_VERB_LIST && verb != FZN_VERB_SET && verb != FZN_VERB_REMOVE))
 		return 0;
 	if (!ready(store, hash))
 		return SAY("error this node keeps no machines logged in at\n");
 	if (verb == FZN_VERB_LIST) {
-		if (word(&at, &left, &w, &n)) {
+		if (fzn_next_word(&at, &left, &w, &n)) {
 			for (i = 0; i < n && n <= 9u && w[i] >= '0' && w[i] <= '9'; i++)
 				from = from * 10u + (size_t)(w[i] - '0');
 			if (i != n || left)
@@ -284,7 +275,7 @@ size_t fzn_node_visited_local(const fzn_persist_ops_t *store, const fzn_hash_ops
 		}
 		return list(store, uid, from, reply, cap);
 	}
-	if (!word(&at, &left, &w, &n))
+	if (!fzn_next_word(&at, &left, &w, &n))
 		return SAY("malformed set visited HOST [NAME], or remove visited HOST|all\n");
 	if (verb == FZN_VERB_REMOVE && n == 3u && !memcmp(w, "all", 3u) && !left)
 		return forget_all(store, uid, reply, cap);
@@ -300,7 +291,7 @@ size_t fzn_node_visited_local(const fzn_persist_ops_t *store, const fzn_hash_ops
 		return SAY("ok 1\n");
 	}
 	k.name_len = 0;
-	if (word(&at, &left, &w, &n)) {
+	if (fzn_next_word(&at, &left, &w, &n)) {
 		if (left || !fzn_unescape(w, n, k.name, sizeof(k.name), &k.name_len))
 			return SAY("malformed NAME is one escaped word of at most 64 bytes\n");
 		for (i = 0; i < k.name_len; i++)

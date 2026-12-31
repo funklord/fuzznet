@@ -1,5 +1,6 @@
 #include "clocks.h"
 #include "types.h"
+#include "word.h"
 #include "../hex/hex.h"
 #include "../wire/bytes.h"
 
@@ -70,23 +71,6 @@ fzn_node_clocks_err_t fzn_node_clocks_note(fzn_node_clocks_t *c,
 	return FZN_NODE_CLOCKS_NEW;
 }
 
-static int next_word(const uint8_t **at, size_t *left, const uint8_t **w, size_t *n)
-{
-	while (*left && **at == ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	if (!*left)
-		return 0;
-	*w = *at;
-	while (*left && **at != ' ') {
-		(*at)++;
-		(*left)--;
-	}
-	*n = (size_t)(*at - *w);
-	return 1;
-}
-
 static int from_of(const uint8_t *w, size_t n, size_t *from)
 {
 	size_t i;
@@ -119,14 +103,14 @@ size_t fzn_node_clocks_local(fzn_node_clocks_t *c, fzn_origin_t origin,
 	const uint8_t *at = request ? request->arg : NULL, *w;
 	size_t left = request ? request->arg_len : 0u, n, from = 0, out, i, k;
 
-	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n) || n != 5u
+	if (!at || request->parsed != FZN_VERB_LIST || !fzn_next_word(&at, &left, &w, &n) || n != 5u
 	    || memcmp(w, "clock", 5u) != 0)
 		return 0;
 	if (!reply || cap < 2u)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return REPLY("denied clocks are this node's own user's\n");
-	if (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
+	if (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
 		return REPLY("malformed list clock [FROM]\n");
 	if (!c)
 		return REPLY("error this node keeps no clocks\n");
@@ -352,14 +336,14 @@ size_t fzn_node_offsets_local(fzn_node_offsets_t *o, fzn_origin_t origin,
 	const uint8_t *at = request ? request->arg : NULL, *w;
 	size_t left = request ? request->arg_len : 0u, n, from = 0, out, i, k;
 
-	if (!at || request->parsed != FZN_VERB_LIST || !next_word(&at, &left, &w, &n) || n != 6u
+	if (!at || request->parsed != FZN_VERB_LIST || !fzn_next_word(&at, &left, &w, &n) || n != 6u
 	    || memcmp(w, "offset", 6u) != 0)
 		return 0;
 	if (!reply || cap < 2u)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return REPLY("denied clocks are this node's own user's\n");
-	if (next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
+	if (fzn_next_word(&at, &left, &w, &n) && (left || !from_of(w, n, &from)))
 		return REPLY("malformed list offset [FROM]\n");
 	if (!o)
 		return REPLY("error this node keeps no offsets\n");
@@ -617,14 +601,14 @@ size_t fzn_node_clock_local(const fzn_node_offsets_t *o, fzn_origin_t origin,
 	fzn_node_clock_state_t state;
 	int64_t offset = 0;
 
-	if (!at || request->parsed != FZN_VERB_GET || !next_word(&at, &left, &w, &n) || n != 5u
+	if (!at || request->parsed != FZN_VERB_GET || !fzn_next_word(&at, &left, &w, &n) || n != 5u
 	    || memcmp(w, "clock", 5u) != 0)
 		return 0;
 	if (!reply || cap < 2u)
 		return 0;
 	if (origin != FZN_ORIGIN_SAME_USER)
 		return REPLY("denied clocks are this node's own user's\n");
-	if (next_word(&at, &left, &w, &n))
+	if (fzn_next_word(&at, &left, &w, &n))
 		return REPLY("malformed get clock\n");
 	state = fzn_node_clock_estate(o, now, &offset, &devices);
 	return REPLY("ok %lld %zu %s\n", (long long)offset, devices, fzn_node_clock_state_str(state));
