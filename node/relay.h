@@ -88,7 +88,9 @@ typedef struct fzn_node_relay {
 	void *on_saw_ctx;
 	fzn_node_relay_route_t own_routes[FZN_NODE_RELAY_ROUTES_MAX];
 	fzn_node_relay_seen_t own_seen[FZN_NODE_RELAY_SEEN_MAX];
-	fzn_node_relay_session_t sessions[FZN_NODE_RELAY_SESSIONS_MAX];
+	fzn_node_relay_session_t own_sessions[FZN_NODE_RELAY_SESSIONS_MAX];
+	fzn_node_relay_session_t *sessions;
+	size_t sessions_cap, sessions_top; /* room, and how far it has been used: looked through for every frame */
 } fzn_node_relay_t;
 
 void fzn_node_relay_init(fzn_node_relay_t *r);
@@ -99,6 +101,10 @@ void fzn_node_relay_init(fzn_node_relay_t *r);
  * is used (sec 1770). 0 for room smaller than the tables' own. */
 int fzn_node_relay_use(fzn_node_relay_t *r, fzn_node_relay_route_t *routes, size_t routes_cap,
                        fzn_node_relay_seen_t *seen, size_t seen_cap);
+
+/* AS THAT FOR THE SESSIONS RELAYED, sec 2252: two of `cap` to a session. With the 32 of its own a
+ * seventeenth took the place of one that was talking, which asked again and took another's. */
+int fzn_node_relay_use_sessions(fzn_node_relay_t *r, fzn_node_relay_session_t *sessions, size_t cap);
 
 /* ROUTE `target`'s answers to message `msg` back to `back` until `now` +
  * FZN_NODE_RELAY_ROUTE_S: replacing a route for the same pair, else an

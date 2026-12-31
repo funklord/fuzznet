@@ -187,8 +187,30 @@ static void test_zeroed_rows_untouched(void)
 	CHECK(r.rows == slots && r.cap == 4u, "fzn_rate_init_zeroed did not take its rows");
 }
 
+/* A CLOCK TWO DAYS AHEAD, PUT RIGHT, sec 2252: a value goes on passing, and what is held comes back. */
+static void test_a_clock_put_back(void)
+{
+	static fzn_rate_slot_t slots[4];
+	const uint64_t right = 1793500000000ull, ahead = right + 2u * 86400000u;
+	fzn_rate_t r;
+	unsigned i, passed = 0;
+
+	fzn_rate_init(&r, slots, 4u);
+	CHECK(offer(&r, "object/lamp", "on", 1000u, ahead, NULL) == FZN_RATE_NOW, "the first value did not pass");
+	for (i = 1; i <= 3u * FZN_RATE_NAME_BURST; i++)
+		passed += offer(&r, "object/lamp", "on", 1000u, right + i * 600000u, NULL) == FZN_RATE_NOW;
+	CHECK(passed == 3u * FZN_RATE_NAME_BURST, "a value stood still after the clock was put back");
+	for (i = 0; i <= FZN_RATE_NAME_BURST; i++)
+		(void)offer(&r, "object/fan", "on", 1000u, ahead, NULL);
+	dues = 0;
+	(void)fzn_rate_due(&r, right, (const uint8_t *)"object/fan", 10u, on_due, NULL);
+	CHECK(fzn_rate_due(&r, right + 600000u, (const uint8_t *)"object/fan", 10u, on_due, NULL) == 1u,
+	      "a value held by a clock ahead waits until that time comes round");
+}
+
 int main(void)
 {
+	test_a_clock_put_back();
 	test_zeroed_rows_untouched();
 	test_a_flood();
 	test_ceilings();

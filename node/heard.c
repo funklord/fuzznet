@@ -47,15 +47,14 @@ fzn_heard_err_t fzn_heard_when(const fzn_persist_ops_t *store, const uint8_t hos
 	return FZN_HEARD_OK;
 }
 
-fzn_heard_err_t fzn_heard_mark(const fzn_persist_ops_t *store, const uint8_t host[32],
-                               uint64_t at_us)
+static fzn_heard_err_t mark(const fzn_persist_ops_t *store, const uint8_t host[32], uint64_t at_us, uint64_t ahead_us)
 {
 	uint8_t row[HEARD_LEN];
 	uint64_t was = 0;
 
 	if (!store || !store->load || !store->save || !host)
 		return FZN_HEARD_MALFORMED;
-	if (fzn_heard_when(store, host, &was) == FZN_HEARD_OK && was >= at_us)
+	if (fzn_heard_when(store, host, &was) == FZN_HEARD_OK && was >= at_us && was - at_us < ahead_us)
 		return FZN_HEARD_OK;
 	{
 		uint32_t wrote = 0;
@@ -66,4 +65,15 @@ fzn_heard_err_t fzn_heard_mark(const fzn_persist_ops_t *store, const uint8_t hos
 	return store->save(store->ctx, FZN_PERSIST_HOST_HEARD, host, row, sizeof(row))
 	               ? FZN_HEARD_OK
 	               : FZN_HEARD_BACKEND;
+}
+
+fzn_heard_err_t fzn_heard_mark(const fzn_persist_ops_t *store, const uint8_t host[32],
+                               uint64_t at_us)
+{
+	return mark(store, host, at_us, UINT64_MAX);
+}
+
+fzn_heard_err_t fzn_heard_mark_right(const fzn_persist_ops_t *store, const uint8_t host[32], uint64_t at_us)
+{
+	return mark(store, host, at_us, FZN_HEARD_AHEAD_US);
 }

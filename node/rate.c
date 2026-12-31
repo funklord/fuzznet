@@ -42,7 +42,11 @@ static void earn(fzn_rate_slot_t *s, uint64_t now_ms)
 {
 	uint64_t windows;
 
-	if (now_ms <= s->earned_ms || !s->window_ms)
+	/* A CLOCK PUT BACK, sec 2252: counted on from now. Counted from the time it had been ahead, no
+	 * pass was earned before that came round, and a lamp stood still for two days. */
+	if (now_ms < s->earned_ms)
+		s->earned_ms = now_ms;
+	if (now_ms == s->earned_ms || !s->window_ms)
 		return;
 	windows = (now_ms - s->earned_ms) / s->window_ms;
 	if (!windows)

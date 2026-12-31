@@ -3515,6 +3515,25 @@ static uint64_t estate_ms(void)
 	return raw > (uint64_t)-estate_offset_ms ? raw - (uint64_t)-estate_offset_ms : 0u;
 }
 
+/* A HOST HEARD IN A TIME TO COME, sec 2252, was heard by a clock that was ahead -- where this one is
+ * known to be right, by the estate or for having been put back. It went for one heard just now until
+ * that time came round, and a copy could be let go for one in a drawer. */
+static int clock_put_back;
+static fzn_node_clock_state_t clock_state;
+
+static int heard_by_a_wrong_clock(uint64_t at_ms)
+{
+	return (clock_put_back || clock_state == FZN_NODE_CLOCK_RIGHT) && at_ms > wall_ms() + FZN_NODE_CLOCK_WRONG_MS;
+}
+
+static void heard_marked(const uint8_t host[FZN_PUBKEY_LEN], uint64_t now_us)
+{
+	if (clock_put_back || clock_state == FZN_NODE_CLOCK_RIGHT)
+		(void)fzn_heard_mark_right(node_apply.store, host, now_us);
+	else
+		(void)fzn_heard_mark(node_apply.store, host, now_us);
+}
+
 /* Estate time in seconds, for the consumers that stamp in seconds. */
 static uint64_t estate_clock(void)
 {
@@ -8492,7 +8511,7 @@ static size_t move_gone(struct pull_target *pulls, size_t npulls, uint64_t now,
 		if (memcmp(keepers[i], dlog.host, FZN_PUBKEY_LEN) == 0 || ((answered >> i) & 1u))
 			continue;
 		if (fzn_heard_when(node_apply.store, keepers[i], &heard) != FZN_HEARD_OK) {
-			(void)fzn_heard_mark(node_apply.store, keepers[i], now_us);
+			heard_marked(keepers[i], now_us);
 			continue;
 		}
 		if (now_us > heard && (now_us - heard) / 1000000u > gone_s)
@@ -8547,7 +8566,7 @@ static size_t move_gone(struct pull_target *pulls, size_t npulls, uint64_t now,
 		if (!((gone >> i) & 1u) || memcmp(cut_for[i], keepers[i], FZN_PUBKEY_LEN) == 0)
 			continue;
 		moved++;
-		(void)fzn_heard_mark(node_apply.store, cut_for[i], now_us);
+		heard_marked(cut_for[i], now_us);
 		if (!fzn_piece_buckets_piece_id(&node_pieces, id, i, piece_id, NULL)
 		    || fzn_buckets_item(&logs_store, FZN_BUCKETS_PIECES, piece_id, scratch,
 		                        sizeof(scratch), &len, subject, &month)
@@ -9119,7 +9138,7 @@ static void mark_heard(struct pull_target *pulls, size_t npulls)
 		if (!peer_in_estate(&pulls[t]))
 			continue;
 		if (!silent_peer(&pulls[t]))
-			(void)fzn_heard_mark(node_apply.store, pulls[t].pairing.node, now_us);
+			heard_marked(pulls[t].pairing.node, now_us);
 		/* AND WHERE, sec 2218: not one whose answer a relay carried, nor one out of reach there. */
 		if (!pulls[t].gone && !pulls[t].resting && answered_lately(&pulls[t]) && !missed_last_ask(&pulls[t])
 		    && !pulls[t].caller.via_set && pulls[t].caller.node.len)
@@ -13660,6 +13679,7 @@ static fzn_node_sessions_t granted_sessions;
  * was last seen. Any sender fills them, so they are bounded. sec 704. */
 #define FZND_RELAY_ROUTES 1024u
 #define FZND_RELAY_SEEN 4096u
+#define FZND_RELAY_WAYS 4096u /* two a session, sec 2252 */
 #define FZND_RELAY_SEEN_S 300u
 
 /* A SIBLING'S SOCKET, KEPT ACROSS ROUNDS: a hole a NAT opens is opened for
@@ -13975,7 +13995,8 @@ static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN])
 	uint64_t at_us = 0, at = 0;
 	size_t k;
 
-	if (node_apply.store && fzn_heard_when(node_apply.store, key, &at_us) == FZN_HEARD_OK)
+	if (node_apply.store && fzn_heard_when(node_apply.store, key, &at_us) == FZN_HEARD_OK
+	    && !heard_by_a_wrong_clock(at_us / 1000u))
 		at = at_us / 1000u;
 	for (k = 0; k < n_siblings_heard; k++)
 		if (memcmp(siblings_heard[k].key, key, FZN_PUBKEY_LEN) == 0 && siblings_heard[k].at_ms > at)
@@ -22196,9 +22217,12 @@ static int device_gone(const uint8_t key[FZN_PUBKEY_LEN], uint64_t now_us, uint6
 	if (fzn_node_apply_rank(&node_apply, key, FZN_SCOPE_HOST, key, &rank) != 1)
 		return 1;
 	if (fzn_heard_when(node_apply.store, key, &at) != FZN_HEARD_OK) {
-		(void)fzn_heard_mark(node_apply.store, key, now_us);
+		heard_marked(key, now_us);
 		return 0;
 	}
+	/* HEARD IN A TIME TO COME, sec 2252, by a clock since put right: counted from now. */
+	if (at > now_us)
+		heard_marked(key, now_us);
 	return at + gone_us < now_us;
 }
 
@@ -41067,16 +41091,16 @@ static int catalog_said(const uint8_t root[FZN_PUBKEY_LEN], const char *name, co
  * claim here is but a received file's while it is on its way (sec 1574),
  * which `catalog_put_as` makes with no capability. */
 static int catalog_put_as(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
-                          size_t value_len, fzn_catalog_capability_t capability);
+                          size_t value_len, fzn_catalog_capability_t capability, uint64_t when_ms);
 
 static int catalog_put(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
                        size_t value_len)
 {
-	return catalog_put_as(root, name, value, value_len, FZN_CATALOG_CAP_HOLDER);
+	return catalog_put_as(root, name, value, value_len, FZN_CATALOG_CAP_HOLDER, wall_ms());
 }
 
 static int catalog_put_as(const uint8_t root[FZN_PUBKEY_LEN], const char *name, const char *value,
-                          size_t value_len, fzn_catalog_capability_t capability)
+                          size_t value_len, fzn_catalog_capability_t capability, uint64_t when_ms)
 {
 	static uint8_t body[FZN_RECORD_MAX_LEN];
 	fzn_catalog_assertion_t a;
@@ -41103,7 +41127,7 @@ static int catalog_put_as(const uint8_t root[FZN_PUBKEY_LEN], const char *name, 
 	       && fzn_catalog_attribute_encode(&a, body, sizeof(body), &len) == FZN_CATALOG_OK
 	       && fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM,
 	                                     contact_id->sign, FZN_CATALOG_ATTRIBUTE_KIND, root, body, len,
-	                                     wall_ms(), NULL)
+	                                     when_ms, NULL)
 	                  == FZN_NODE_JOURNAL_OK;
 }
 
@@ -41338,6 +41362,7 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 	static uint8_t plain[FZN_NODE_CATALOG_VALUE_MAX];
 	const int setting = request->parsed == FZN_VERB_SET;
 	const uint8_t *w, *name = NULL;
+	uint64_t when_ms;
 	size_t w_len, name_len = 0, plain_len = 0, n, i;
 	uint8_t root[FZN_PUBKEY_LEN];
 	char said[48];
@@ -41378,6 +41403,12 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 		set_cap = n;
 	}
 	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	/* PAST THE NEWEST WORD THERE IS, sec 2252: the newest stands by its time, and one said by a clock two
+	 * days ahead stood over every correction made since. */
+	when_ms = wall_ms();
+	for (i = 0; i < n; i++)
+		if (set[i].name_len == strlen(said) && !memcmp(set[i].name, said, set[i].name_len) && set[i].when_ms >= when_ms)
+			when_ms = set[i].when_ms + 1u;
 	/* NOTHING TO TAKE BACK where no host gave a word on NAME: nothing said. */
 	if (!setting) {
 		for (i = 0; i < n; i++)
@@ -41404,7 +41435,7 @@ static size_t tag_word_local(const fzn_request_t *request, const uint8_t *at, si
 	/* NEVER A HOLDING: a word outlives the copy (catalog_retract_own
 	 * keeps it), and as a holder's claim it went on naming this host a
 	 * holder of a file it had let go (live_catalog d, sec 1715). */
-	if (!catalog_put_as(root, said, (const char *)plain, setting ? plain_len : 0u, FZN_CATALOG_CAP_NONE)) {
+	if (!catalog_put_as(root, said, (const char *)plain, setting ? plain_len : 0u, FZN_CATALOG_CAP_NONE, when_ms)) {
 		index_catalog();
 		catalog_hushed = 0;
 		return (size_t)snprintf(reply, cap, "error the journal would not take it\n");
@@ -41864,11 +41895,11 @@ static int received_claim(const uint8_t root[FZN_PUBKEY_LEN], const char *name, 
 		    || memcmp(set[i].name, name, name_len) != 0)
 			continue;
 		if (set[i].value_len == value_len && !memcmp(set[i].value, value, value_len))
-			return set[i].capability != capability && catalog_put_as(root, name, value, value_len, capability);
+			return set[i].capability != capability && catalog_put_as(root, name, value, value_len, capability, wall_ms());
 		if (strcmp(name, "from") != 0)
 			return 0;
 	}
-	return catalog_put_as(root, name, value, value_len, capability);
+	return catalog_put_as(root, name, value, value_len, capability, wall_ms());
 }
 
 /* IN THIS HOST'S LIBRARY ON ITS OWN, sec 1576: a live claim of this
@@ -42906,7 +42937,9 @@ static size_t held_by_one_heard(const uint8_t root[FZN_PUBKEY_LEN], size_t *afte
 		                               ? peer_heard_ms(who[i].issuer)
 		                               : 0u;
 
-		if (!heard || (now > heard && now - heard > FZN_TUNE("HOLDER_HEARD_MS", HOLDER_HEARD_MS, HOLDER_HEARD_MS)))
+		/* NOR ONE HEARD IN A TIME TO COME, sec 2252, whichever clock was wrong. */
+		if (!heard || heard > now + FZN_NODE_CLOCK_WRONG_MS
+		    || (now > heard && now - heard > FZN_TUNE("HOLDER_HEARD_MS", HOLDER_HEARD_MS, HOLDER_HEARD_MS)))
 			continue;
 		n++;
 		if (after)
@@ -43238,7 +43271,7 @@ static size_t duplicates_keep(const uint8_t *at, size_t left, int set, char *rep
 		if (k != i && dups.ix.group[k] == dups.ix.group[i])
 			(void)duplicates_unsay(dups.ix.files[k].root, "kept");
 	(void)duplicates_unsay(root, "kept");
-	if (set && !catalog_put_as(root, "kept", word, 4u, FZN_CATALOG_CAP_NONE)) {
+	if (set && !catalog_put_as(root, "kept", word, 4u, FZN_CATALOG_CAP_NONE, wall_ms())) {
 		catalog_hushed = 0;
 		return (size_t)snprintf(reply, cap, "error the word was not written\n");
 	}
@@ -44520,6 +44553,9 @@ static void stream_sweep(uint64_t now, unsigned classes)
 			stream_forget(root);
 			continue;
 		}
+		/* PLAYED IN A TIME TO COME, sec 2252, is idle from now. */
+		if (streamed[i].last > now)
+			streamed[i].last = now;
 		if (st.busy || now - streamed[i].last < stream_idle_s()) {
 			i++;
 			continue;
@@ -46402,17 +46438,18 @@ static void session_relay_unmark(const uint8_t host[FZN_PUBKEY_LEN])
  * a relay chosen for an outage would otherwise outlive it, since a session does
  * not lapse. Each is asked directly again every FZND_SESSION_RELAY_S; granted
  * so, the direct session takes its place. */
+#define FZND_SESSIONS_RELAYED 64u
 static struct {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint64_t since;
 	int used;
-} session_relayed[FZND_SESSION_ASKS];
+} session_relayed[FZND_SESSIONS_RELAYED];
 
 static void session_relayed_note(const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
 {
 	size_t i, at = 0;
 
-	for (i = 0; i < FZND_SESSION_ASKS; i++) {
+	for (i = 0; i < FZND_SESSIONS_RELAYED; i++) {
 		if (session_relayed[i].used
 		    && memcmp(session_relayed[i].host, host, FZN_PUBKEY_LEN) == 0) {
 			at = i;
@@ -46431,7 +46468,7 @@ static void session_relayed_forget(const uint8_t host[FZN_PUBKEY_LEN])
 {
 	size_t i;
 
-	for (i = 0; i < FZND_SESSION_ASKS; i++)
+	for (i = 0; i < FZND_SESSIONS_RELAYED; i++)
 		if (session_relayed[i].used
 		    && memcmp(session_relayed[i].host, host, FZN_PUBKEY_LEN) == 0)
 			session_relayed[i].used = 0;
@@ -47232,7 +47269,6 @@ static void shares_told(void)
  * EACH ASKED OF ONE HOST OF THE SHARER'S AT A TIME, the next one where that did not
  * answer: two of them writing the same tick would be two versions of the list. Asked
  * again after two seconds, then four, and so on to a minute, for as long as it is kept. */
-#define FZND_LIST_ASKS 64u
 #define FZND_LIST_ASK_AGAIN_MS 2000u
 #define FZND_LIST_ASK_AGAIN_MAX_MS 60000u
 static struct list_ask {
@@ -47241,7 +47277,8 @@ static struct list_ask {
 	unsigned tries;
 	size_t hosts; /* the sharer's, when it was asked last */
 	int used, out, seen;
-} list_asks[FZND_LIST_ASKS];
+} *list_asks; /* AS MANY AS WAIT, sec 2252: 64 for a friend who was away held up every other's */
+static size_t n_list_asks, list_asks_cap;
 
 static void list_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
@@ -47316,29 +47353,36 @@ static void list_asks_sent(void)
 	/* NOT ONE WHOSE ANSWER IS STILL TO COME, sec 2211: the answer finds its row by its
 	 * place, and was taken for the change asked from there next. */
 	if (!fzn_node_notes_asks_settle(&node_notes)) {
-		for (i = 0; i < FZND_LIST_ASKS; i++)
+		for (i = 0; i < n_list_asks; i++)
 			if (!list_asks[i].out)
 				list_asks[i].used = 0;
 		return;
 	}
-	for (i = 0; i < FZND_LIST_ASKS; i++)
+	for (i = 0; i < n_list_asks; i++)
 		list_asks[i].seen = 0;
 	for (at = 0; fzn_node_notes_ask_next(&node_notes, at, key, sharer, request, sizeof(request), &len); at++) {
 		struct list_ask *a = NULL;
 		fzn_caller_t *to;
 
-		for (i = 0; i < FZND_LIST_ASKS; i++)
+		for (i = 0; i < n_list_asks; i++)
 			if (list_asks[i].used && !memcmp(list_asks[i].key, key, FZN_PUBKEY_LEN))
 				a = &list_asks[i];
-		for (i = 0; !a && i < FZND_LIST_ASKS; i++)
-			if (!list_asks[i].used) {
+		for (i = 0; !a && i < n_list_asks; i++)
+			if (!list_asks[i].used)
 				a = &list_asks[i];
-				memset(a, 0, sizeof(*a));
-				memcpy(a->key, key, FZN_PUBKEY_LEN);
-				a->used = 1;
+		if (!a) {
+			if (!heap_room((void **)&list_asks, &list_asks_cap, n_list_asks + 1u, sizeof(*list_asks))) {
+				say(FZN_ENTRY_WARNING, "notes/asked", "no memory to ask for more than %zu changes at once: the rest wait",
+				    n_list_asks);
+				break;
 			}
-		if (!a)
-			continue; /* as many as are asked at once */
+			a = &list_asks[n_list_asks++];
+		}
+		if (!a->used) {
+			memset(a, 0, sizeof(*a));
+			memcpy(a->key, key, FZN_PUBKEY_LEN);
+			a->used = 1;
+		}
 		a->seen = 1;
 		if (a->out || a->again_ms > now_ms || !(to = list_host(sharer, a->tries, &a->hosts)))
 			continue;
@@ -47352,7 +47396,7 @@ static void list_asks_sent(void)
 		a->tries++;
 	}
 	/* A ROW WHOSE CHANGE IS LET GO is another's, though one that nobody answers still waits. */
-	for (i = 0; i < FZND_LIST_ASKS; i++)
+	for (i = 0; i < n_list_asks; i++)
 		if (!list_asks[i].seen && !list_asks[i].out)
 			list_asks[i].used = 0;
 }
@@ -47488,7 +47532,7 @@ static void session_probe_direct(void)
 	uint64_t now = wall_clock();
 	size_t i;
 
-	for (i = 0; i < FZND_SESSION_ASKS; i++) {
+	for (i = 0; i < FZND_SESSIONS_RELAYED; i++) {
 		if (!session_relayed[i].used || session_relayed[i].since + FZN_TUNE("SESSION_RELAY_S", FZND_SESSION_RELAY_S, 3600u) > now)
 			continue;
 		session_relayed[i].since = now;
@@ -56444,7 +56488,7 @@ static void live_ringing(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t call[
  * with one datagram, and the other end rang or held the call on until its own
  * time ran out. Said now and twice more a second apart; the far end, having
  * ended the call, takes the repeats as nothing (sec 1039). */
-#define FZND_LIVE_ENDINGS 16u
+#define FZND_LIVE_ENDINGS 256u /* one to each somebody of a call is held with, sec 2252 */
 static struct live_ending {
 	uint8_t host[FZN_PUBKEY_LEN];
 	uint8_t word[FZN_LIVE_HEAD_LEN];
@@ -57505,7 +57549,7 @@ static int session_is_relayed(const uint8_t host[FZN_PUBKEY_LEN])
 {
 	size_t i;
 
-	for (i = 0; i < FZND_SESSION_ASKS; i++)
+	for (i = 0; i < FZND_SESSIONS_RELAYED; i++)
 		if (session_relayed[i].used && memcmp(session_relayed[i].host, host, FZN_PUBKEY_LEN) == 0)
 			return 1;
 	return 0;
@@ -69338,6 +69382,13 @@ static void ways_clock_moved(int64_t step_s)
 {
 	size_t i;
 
+	if (step_s < 0)
+		clock_put_back = 1;
+	for (i = 0; i < n_siblings_heard; i++)
+		if (siblings_heard[i].at_ms)
+			siblings_heard[i].at_ms += (uint64_t)step_s * 1000u;
+	for (i = 0; i < n_frames_heard; i++)
+		frames_heard[i].at_ms += (uint64_t)step_s * 1000u;
 	fzn_reach_clock_moved(&reach_table, step_s);
 	reach_version++;
 	fzn_node_relay_clock_moved(&relay_tables, step_s);
@@ -78195,6 +78246,15 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					free(seen);
 					say(FZN_ENTRY_WARNING, "node/relay", "the relay's tables stay at %u",
 					    (unsigned)FZN_NODE_RELAY_SEEN_MAX);
+				}
+			}
+			{
+				fzn_node_relay_session_t *ways = calloc(FZND_RELAY_WAYS, sizeof(*ways));
+
+				if (!ways || !fzn_node_relay_use_sessions(&relay_tables, ways, FZND_RELAY_WAYS)) {
+					free(ways);
+					say(FZN_ENTRY_WARNING, "node/relay", "no memory to relay more than %u sessions at once",
+					    (unsigned)FZN_NODE_RELAY_SESSIONS_MAX / 2u);
 				}
 			}
 			admin.relay_remote = relay_remote;

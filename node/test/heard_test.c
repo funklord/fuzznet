@@ -79,12 +79,13 @@ static fzn_persist_ops_t STORE = { mem_load, mem_save, NULL, NULL, NULL, NULL, N
 
 int main(void)
 {
-	uint8_t a[32], b[32];
+	uint8_t a[32], b[32], c[32];
 	uint64_t at = 9;
 	struct row *r;
 
 	memset(a, 0xaa, sizeof(a));
 	memset(b, 0xbb, sizeof(b));
+	memset(c, 0xcc, sizeof(c));
 	CHECK(fzn_heard_when(&STORE, a, &at) == FZN_HEARD_ABSENT && at == 0u,
 	      "a host never heard from was heard");
 	CHECK(fzn_heard_mark(&STORE, a, 1000u) == FZN_HEARD_OK
@@ -96,6 +97,14 @@ int main(void)
 	CHECK(fzn_heard_mark(&STORE, a, 500u) == FZN_HEARD_OK
 	          && fzn_heard_when(&STORE, a, &at) == FZN_HEARD_OK && at == 1000u,
 	      "an earlier time moved a host's back");
+	/* BUT BY A CLOCK KNOWN TO BE RIGHT, sec 2252, one of a time to come gives way, and one near does not. */
+	CHECK(fzn_heard_mark(&STORE, c, FZN_HEARD_AHEAD_US + 5000u) == FZN_HEARD_OK
+	          && fzn_heard_mark_right(&STORE, c, 5001u) == FZN_HEARD_OK && fzn_heard_when(&STORE, c, &at) == FZN_HEARD_OK
+	          && at == FZN_HEARD_AHEAD_US + 5000u,
+	      "a time less than a minute ahead gave way");
+	CHECK(fzn_heard_mark_right(&STORE, c, 5000u) == FZN_HEARD_OK && fzn_heard_when(&STORE, c, &at) == FZN_HEARD_OK
+	          && at == 5000u,
+	      "a host heard in a time to come stays heard then");
 	CHECK(fzn_heard_mark(&STORE, a, 2000u) == FZN_HEARD_OK
 	          && fzn_heard_when(&STORE, a, &at) == FZN_HEARD_OK && at == 2000u,
 	      "a later time did not move a host's on");

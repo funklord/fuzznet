@@ -8,6 +8,7 @@ line that is no clean text. The best of them by its disk is begun with its clock
        that host says of runs two days from now passes for none that are due
     b  and each time by one host alone, its last line no matter
     c  the host with the wrong clock does its share, by the time the others have
+    d  what is said of a song there, and put right at another, stays put right: sec 2252
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses.
 
@@ -135,6 +136,24 @@ def main(argv):
 			if not [k for n, k in said if k == "best"]:
 				raise failed("c: the host with the wrong clock never did it: %r" % said)
 			print("livecheck: c: and the best of them did it, by the others' time")
+			# d: THE NEWEST WORD ON A SONG STANDS, sec 2252, though the one before it is of a time to come.
+			song = os.path.join(scratch, "song")
+			with open(song, "wb") as f:
+				f.write(os.urandom(3000))
+			root = ask(socks["best"], "put file " + song).split()[1][:64]
+			expect(socks["best"], "best", "add catalog %s kind audio/mpeg" % root, "ok")
+			expect(socks["best"], "best", "set tag %s title Wrong" % root, "ok")
+
+			def titles(k):
+				return [line for line in tool(k, "music-list").splitlines() if root in line]
+
+			def says_all(title):
+				until(lambda: "d: %r is not what each says of the song: %r" % (title, [titles(k) for k in WHO]),
+				      lambda: all(any(" %s  " % title in line for line in titles(k)) for k in WHO), 90.0)
+			says_all("Wrong")
+			expect(socks["r"], "r", "set tag %s title Right" % root, "ok")
+			says_all("Right")
+			print("livecheck: d: a song's title put right stands over the one said by the clock that is ahead")
 			return 0
 		except (failed, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e)

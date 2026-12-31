@@ -114261,3 +114261,35 @@ clock is right goes by its own as before: a hold's end would else move by some m
 switched off once for a request would be switched off for it again. Sec 1950 has them hold at any clock already.
 
 **Tests:** `records_test`. Sabotage: `hold-by-a-wrong-clock-*`.
+
+## 2252. What a clock leaves behind once it is right, and tables a few fill, 2026-12-31 {#left-by-a-clock}
+Status:  settled 2026-12-31
+Decides: left-by-a-clock
+
+Found by looking for the shapes of secs 2249 to 2251: a time written by a clock since put right, and a place lent and
+not given back.
+
+- **How often a value is stored** (sec 704) counts from when a pass was last earned. Put back two days, the clock earned none
+  until that time came round: a lamp was answered `held` for two days, and nothing went out. It counts on from now.
+- **When a host was heard** (sec 601) never went back, so a time to come stood until it came. A host in a drawer went for one
+  heard just now, and a duplicate or a streamed copy could be let go because it was there to be had. Where this host's clock
+  is known to be right -- by the estate, or for having been put back while it ran -- a time a minute and more ahead gives way
+  to the next, and is not read; and no copy is let go for one heard in a time to come, whichever clock was wrong. A clock
+  that jumps to 1970 at a start is not known to be right, so nobody then goes for long gone. What is held in memory moves
+  with the clock.
+- **A person's word on a song** stands by when it was said (sec 1715). Said by a clock two days ahead, it stood over every
+  correction. A word is now dated past the newest there is, as alarms and named files are.
+- **Changes asked of a shared list** (sec 2195) had 64 places, held for as long as a friend is away: with that many waiting
+  for one, none went to any other. There are as many as wait.
+- **A relay carried 16 sessions**, and the next cut one that was talking, which asked again and cut another. It has room for
+  2048, looked through only as far as they have been used, and a clock put forward ends none of them.
+- **Hosts held through a relay and asked directly again** were 8, and the goodbyes said again at the end of a call 16. They
+  are 64 and 256.
+
+*Left:* a group keeps 8 proposals for who is to be admin; full of ones nobody approves, it takes no other until
+one is enacted. Letting a newer one replace an older is a rule every host has to read alike, so it wants a design of its own.
+Old lines, records and attachments are let go by this host's clock as it is, wrong or not, against months.
+
+**Tests:** `rate_test`, `heard_test`, `relay_test`, `live_tasks_clock` d. Sabotage: `rate-clock-put-back`,
+`heard-in-a-time-to-come`, `relay-sixteen-sessions`, `relay-sessions-clock-moved`, `tag-of-a-time-to-come`. Not pinned: the
+list's places, the 64 and the 256, and what `peer_heard_ms` leaves out.

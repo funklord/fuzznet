@@ -397,6 +397,30 @@ static void test_a_session_relayed(void)
 		              && same(&got, &last),
 		      "a full table gave way a way just made");
 	}
+	/* ROOM OF THE CALLER'S, sec 2252: a hundred talk at once and none is cut, what was held is kept, and a
+	 * clock put forward ends none. */
+	{
+		static fzn_node_relay_session_t ways[400];
+		fzn_udp_addr_t last = addr_of("127.0.0.1", (uint16_t)(6000u + FZN_NODE_RELAY_SESSIONS_MAX - 1u));
+		uint32_t cut = 0;
+
+		CHECK(fzn_node_relay_use_sessions(&r, ways, 400u)
+		              && fzn_node_relay_session_to(&r, &last, 0x2000u + FZN_NODE_RELAY_SESSIONS_MAX - 1u, 440u, &got, NULL),
+		      "larger room lost what was held");
+		for (i = 0; i < 100u; i++) {
+			fzn_udp_addr_t x = addr_of("127.0.0.1", (uint16_t)(7000u + i));
+
+			(void)fzn_node_relay_session(&r, &x, 0x3000u + i, &c, 0x4000u + i, 500u, NULL);
+		}
+		fzn_node_relay_clock_moved(&r, 86400);
+		for (i = 0; i < 100u; i++) {
+			fzn_udp_addr_t x = addr_of("127.0.0.1", (uint16_t)(7000u + i));
+
+			cut += !fzn_node_relay_session_to(&r, &x, 0x4000u + i, 86901u, &got, NULL)
+			       || !fzn_node_relay_session_to(&r, &c, 0x3000u + i, 86901u, &got, NULL);
+		}
+		CHECK(!cut && r.sessions_top <= 250u, "of a hundred sessions relayed some were cut, or ended places were not used again");
+	}
 }
 
 static void test_the_suite_can_tell_pass_from_fail(void)

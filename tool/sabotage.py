@@ -5748,8 +5748,8 @@ SABOTAGES = [
 	(
 		'duplicate-goes-for-a-silent-one',
 		'node/daemon.c',
-		'\t\tif (!heard || (now > heard && now - heard > FZN_TUNE("HOLDER_HEARD_MS", HOLDER_HEARD_MS, HOLDER_HEARD_MS)))\n',
-		'\t\tif (0)\n',
+		'\t\t    || (now > heard && now - heard > FZN_TUNE("HOLDER_HEARD_MS", HOLDER_HEARD_MS, HOLDER_HEARD_MS)))\n',
+		'\t\t    || 0)\n',
 		'the picture at hand goes for a better one on a laptop not heard for a year; live_last_copy a -- sec 2216',
 	),
 	(
@@ -27345,7 +27345,7 @@ SABOTAGES = [
 	(
 		"heard-never-earlier",
 		"node/heard.c",
-		"\tif (fzn_heard_when(store, host, &was) == FZN_HEARD_OK && was >= at_us)\n\t\treturn FZN_HEARD_OK;\n",
+		"\tif (fzn_heard_when(store, host, &was) == FZN_HEARD_OK && was >= at_us && was - at_us < ahead_us)\n\t\treturn FZN_HEARD_OK;\n",
 		"",
 		"a clock stepped back makes a keeper heard long ago, and its piece moves off a host that answered -- sec 601",
 	),
@@ -35885,6 +35885,41 @@ SABOTAGES = [
 		"a hold made by a clock an hour behind is over before its target reads it: records_test -- sec 2251",
 	),
 	(
+		"rate-clock-put-back",
+		"node/rate.c",
+		"\tif (now_ms < s->earned_ms)\n\t\ts->earned_ms = now_ms;",
+		"\tif (0)\n\t\ts->earned_ms = now_ms;",
+		"a lamp stands still for as long as the clock was ahead: rate_test -- sec 2252",
+	),
+	(
+		"heard-in-a-time-to-come",
+		"node/heard.c",
+		"&& was - at_us < ahead_us)",
+		")",
+		"a host in a drawer is heard just now for as long as the clock was ahead: heard_test -- sec 2252",
+	),
+	(
+		"relay-sixteen-sessions",
+		"node/relay.c",
+		"\tif (r->sessions_top < r->sessions_cap)",
+		"\tif (r->sessions_top < FZN_NODE_RELAY_SESSIONS_MAX)",
+		"a relay's seventeenth session cuts one that is talking: relay_test -- sec 2252",
+	),
+	(
+		"relay-sessions-clock-moved",
+		"node/relay.c",
+		"\t\t\tr->sessions[i].until += (uint64_t)step_s;",
+		"\t\t\tr->sessions[i].until += 0u;",
+		"a clock put forward cuts every session relayed: relay_test -- sec 2252",
+	),
+	(
+		"tag-of-a-time-to-come",
+		"node/daemon.c",
+		"\t\t\twhen_ms = set[i].when_ms + 1u;",
+		"\t\t\twhen_ms = wall_ms();",
+		"a song's title said by a clock that is ahead stands over every correction: live_tasks_clock.py d -- sec 2252",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
@@ -40601,8 +40636,8 @@ SABOTAGES = [
 	(
 		"tag-word-claims-holding",
 		"node/daemon.c",
-		"setting ? plain_len : 0u, FZN_CATALOG_CAP_NONE)) {",
-		"setting ? plain_len : 0u, FZN_CATALOG_CAP_HOLDER)) {",
+		"setting ? plain_len : 0u, FZN_CATALOG_CAP_NONE, when_ms)) {",
+		"setting ? plain_len : 0u, FZN_CATALOG_CAP_HOLDER, when_ms)) {",
 		"a word given on a held file names its host a holder after the copy goes -- live_catalog d, sec 1715",
 	),
 	(

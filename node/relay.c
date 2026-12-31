@@ -9,6 +9,8 @@ void fzn_node_relay_init(fzn_node_relay_t *r)
 		return;
 	memset(r, 0, sizeof(*r));
 	r->routes = r->own_routes;
+	r->sessions = r->own_sessions;
+	r->sessions_cap = FZN_NODE_RELAY_SESSIONS_MAX;
 	r->seen = r->own_seen;
 	r->routes_cap = FZN_NODE_RELAY_ROUTES_MAX;
 	r->seen_cap = FZN_NODE_RELAY_SEEN_MAX;
@@ -26,6 +28,16 @@ int fzn_node_relay_use(fzn_node_relay_t *r, fzn_node_relay_route_t *routes, size
 	r->seen = seen;
 	r->routes_cap = routes_cap;
 	r->seen_cap = seen_cap;
+	return 1;
+}
+
+int fzn_node_relay_use_sessions(fzn_node_relay_t *r, fzn_node_relay_session_t *sessions, size_t cap)
+{
+	if (!r || !r->sessions || !sessions || cap < r->sessions_cap)
+		return 0;
+	memcpy(sessions, r->sessions, r->sessions_top * sizeof(*sessions));
+	r->sessions = sessions;
+	r->sessions_cap = cap;
 	return 1;
 }
 
@@ -118,17 +130,19 @@ static fzn_node_relay_session_t *way_place(fzn_node_relay_t *r, const fzn_udp_ad
 	fzn_node_relay_session_t *pick = NULL;
 	size_t i;
 
-	for (i = 0; i < FZN_NODE_RELAY_SESSIONS_MAX && !pick; i++)
+	for (i = 0; i < r->sessions_top && !pick; i++)
 		if (r->sessions[i].used && r->sessions[i].handle == handle
 		    && same_at(&r->sessions[i].from, from))
 			pick = &r->sessions[i];
-	for (i = 0; i < FZN_NODE_RELAY_SESSIONS_MAX && !pick; i++)
+	for (i = 0; i < r->sessions_top && !pick; i++)
 		if (&r->sessions[i] != keep && (!r->sessions[i].used || r->sessions[i].until <= now))
 			pick = &r->sessions[i];
 	if (pick)
 		return pick;
+	if (r->sessions_top < r->sessions_cap)
+		return &r->sessions[r->sessions_top++];
 	/* NONE FREE: the nearest its end. */
-	for (i = 0; i < FZN_NODE_RELAY_SESSIONS_MAX; i++)
+	for (i = 0; i < r->sessions_top; i++)
 		if (&r->sessions[i] != keep && (!pick || r->sessions[i].until < pick->until))
 			pick = &r->sessions[i];
 	return pick;
@@ -169,7 +183,7 @@ int fzn_node_relay_session_to(fzn_node_relay_t *r, const fzn_udp_addr_t *from, u
 
 	if (!r || !from || !to)
 		return 0;
-	for (i = 0; i < FZN_NODE_RELAY_SESSIONS_MAX; i++) {
+	for (i = 0; i < r->sessions_top; i++) {
 		fzn_node_relay_session_t *w = &r->sessions[i];
 
 		if (w->used && w->until > now && w->handle == handle && same_at(&w->from, from)) {
@@ -223,6 +237,10 @@ void fzn_node_relay_clock_moved(fzn_node_relay_t *r, int64_t step_s)
 	for (i = 0; r && i < r->seen_cap; i++)
 		if (r->seen[i].used)
 			r->seen[i].when = step_s >= 0 ? r->seen[i].when + by : r->seen[i].when > by ? r->seen[i].when - by : 0u;
+	/* AND THE SESSIONS, sec 2252: put forward, the clock ended every one that was talking. */
+	for (i = 0; r && i < r->sessions_top; i++)
+		if (r->sessions[i].used)
+			r->sessions[i].until += (uint64_t)step_s;
 }
 
 int fzn_node_relay_where(const fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN],

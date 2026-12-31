@@ -31,6 +31,11 @@ const char *fzn_heard_err_str(fzn_heard_err_t err);
 fzn_heard_err_t fzn_heard_mark(const fzn_persist_ops_t *store, const uint8_t host[32],
                                uint64_t at_us);
 
+/* AS THAT, BY A CLOCK KNOWN TO BE RIGHT, sec 2252: a time kept that is a minute and more ahead of
+ * `at_us` was a wrong clock's, and gives way. */
+#define FZN_HEARD_AHEAD_US 60000000u
+fzn_heard_err_t fzn_heard_mark_right(const fzn_persist_ops_t *store, const uint8_t host[32], uint64_t at_us);
+
 /* WHEN `host` WAS LAST HEARD FROM, into `*at_us`; ABSENT when never. */
 fzn_heard_err_t fzn_heard_when(const fzn_persist_ops_t *store, const uint8_t host[32],
                                uint64_t *at_us);
