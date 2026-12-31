@@ -72,6 +72,11 @@
 #define FZN_SESSION_ASK_LEN (FZN_SESSION_RANDOM_LEN + 4u)
 #define FZN_SESSION_GRANT_LEN (FZN_SESSION_RANDOM_LEN + 4u + 8u)
 
+/* A KEY FOR THIS SESSION ALONE, after either body, sec 2243: its public half. */
+#define FZN_SESSION_ONCE_LEN 32u
+#define FZN_SESSION_ASK_MAX (FZN_SESSION_ASK_LEN + FZN_SESSION_ONCE_LEN)
+#define FZN_SESSION_GRANT_MAX (FZN_SESSION_GRANT_LEN + FZN_SESSION_ONCE_LEN)
+
 /* HOW FAR BEHIND THE NEWEST A FRAME MAY ARRIVE AND STILL BE TAKEN. */
 #define FZN_SESSION_WINDOW 64u
 
@@ -113,6 +118,15 @@ int fzn_session_end_derive(fzn_session_end_t *end, const fzn_hash_ops_t *hash,
                            const uint8_t root[FZN_AEAD_KEY_LEN],
                            const uint8_t ask[FZN_SESSION_ASK_LEN],
                            const uint8_t grant[FZN_SESSION_GRANT_LEN], int initiator);
+
+/* THE ROOT OF A SESSION WHOSE ENDS EACH MADE A KEY FOR IT, sec 2243, for
+ * `fzn_session_end_derive` in place of `root`: from `root`, so only the pair can
+ * have made it, and from `shared`, what the two one-time keys agree on, so whoever
+ * comes by `root` later cannot make it again. 1, or 0 when the hash refused. */
+int fzn_session_root_once(uint8_t out[FZN_AEAD_KEY_LEN], const fzn_hash_ops_t *hash,
+                          const uint8_t root[FZN_AEAD_KEY_LEN], const uint8_t shared[32],
+                          const uint8_t ask_once[FZN_SESSION_ONCE_LEN],
+                          const uint8_t grant_once[FZN_SESSION_ONCE_LEN]);
 
 /* WHETHER `frame` IS ONE, and the handle it names. */
 int fzn_session_frame_handle(const uint8_t *frame, size_t frame_len, uint32_t *handle);

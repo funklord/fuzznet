@@ -425,17 +425,24 @@ static void serve_reply(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 static void serve_session_ask(fzn_node_state_t *state, const fzn_node_peer_t *peer,
                               const fzn_udp_addr_t *from, const fzn_opened_t *opened, uint64_t now)
 {
-	uint8_t grant[2u + FZN_SESSION_GRANT_LEN];
+	uint8_t grant[2u + FZN_SESSION_GRANT_MAX];
 	uint64_t now_ms = state->clock_ms ? state->clock_ms() : now * 1000u;
 	const uint8_t *ask = fzn_node_session_ask_body(opened->payload, opened->payload_len);
+	const uint8_t *once = fzn_node_session_ask_once(ask, opened->payload, opened->payload_len);
+	fzn_node_session_t *s;
 
 	grant[0] = FZN_CMD_SESSION;
 	grant[1] = FZN_SUBCMD_SESSION_GRANT;
-	if (ask
-	    && fzn_node_sessions_grant(state->sessions, peer->sender, opened->capability,
-	                               peer->recv_key, ask, now_ms, state->hash, state->rng,
-	                               grant + 2u))
-		send_reply(state, peer, from, opened, grant, sizeof(grant), 0);
+	if (!ask
+	    || !fzn_node_sessions_grant_once(state->sessions, peer->sender, opened->capability, peer->recv_key,
+	                                     ask, once, now_ms, state->hash, state->rng, state->agree,
+	                                     grant + 2u, grant + 2u + FZN_SESSION_GRANT_LEN))
+		return;
+	/* WHEN IT WAS MADE, which how long its keys are kept is judged by. */
+	s = fzn_node_sessions_find(state->sessions, fzn_get_be32(grant + 2u + FZN_SESSION_RANDOM_LEN));
+	if (s && !s->made_ms)
+		s->made_ms = monotonic_ms();
+	send_reply(state, peer, from, opened, grant, once ? sizeof(grant) : 2u + FZN_SESSION_GRANT_LEN, 0);
 }
 
 /* A SESSION FRAME, sec 932. What its handle finds says who it is from; the

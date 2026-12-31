@@ -9472,6 +9472,9 @@ run, recorded under sec 15c.
   per-message from the ratchet above it, and initiator-side per-session
   from the ephemeral. Composition tested rather than assumed -- one ratchet
   step on each side, message keys required to match.
+  **Of the library, that is, and no running program uses it**: a node seals
+  under one key a pair for as long as the pairing stands. A session's keys
+  are made for it alone since sec 2243; full frames are not covered.
 
   **The consumer's arithmetic reversed twice and ended somewhere neither
   tree predicted.** Their phase-1 sentence went from "38 bytes for relay,
@@ -59881,7 +59884,7 @@ key and all of that, one key a direction. **Both randoms are why a counter may s
 a device that crashed has a key it never used. **The grant says the time,** so the clock probe
 left the device: its first call is one exchange fewer, 5 units up and 6 down at 51 bytes against
 8 and 8. A device still has no Ed25519 and no X25519, so a session has the pair key's strength
-and no forward secrecy of its own.
+and no forward secrecy of its own, until sec 2243 gave each session keys made for it alone.
 
 **A revoked host's next frame is refused** (sec 349): `fzn_node_serve_authorise` runs on every
 session frame, from the peer as it stands. Authorising was split out of `fzn_node_serve_datagram`
@@ -114030,3 +114033,32 @@ person, who is asked first in the window.
 
 **Tests:** `tasks_test`, `task_cli_test`, `live_tasks`. Sabotage: `task-again-ends-the-one-at-work`,
 `task-again-not-where-nobody-will`, `task-state-late-reads-as-to-wait-for`, `fact-by-the-start-of-its-name`.
+
+## 2243. A session's keys are made for it alone, 2026-12-31 {#session-once}
+Status:  settled 2026-12-31
+Decides: session-once
+
+A session's keys were a hash of the pair's key and of two randoms sent under that key (sec 932), and nothing in a node
+renews the pair's key: it is as old as the pairing and lies on both ends' disks. So whoever had recorded a call could hear it
+once they came by either device, months later. A call is the one thing said here that no device keeps a copy of, and the
+library has had the means against this since sec 20, which no program used.
+
+- **Each end makes a key for the session**, an X25519 pair, whose public half goes after the ask and after the grant (32
+  bytes each). The session's keys come from what the two agree on as well as from the pair's, and both secrets are wiped once
+  they are derived. The pair's key still says who it is; it no longer says what was said.
+- **The keys are let go, too.** They are in the memory of both ends while the session stands, and one does not lapse. Its
+  asker asks another three seconds after a call it carried and each hour otherwise. The one replaced is wiped at the first
+  word in the new one, or after a minute where none comes. An asker nobody grants lets go after ten minutes; the end that
+  granted lets go of one a day old.
+- **A host from before this refuses the longer ask**, by itself or through a relay, and is asked without for an hour, which
+  its log says. A small device, which has no X25519 (sec 912), asks without as before, and its session is as strong as the
+  key in its image.
+
+*Rejected:* a new prekey now and then, which is sec 4.5's design. It moves every pin, card and box sealed to it, protects
+only what is older than the last change, and needs each peer told. It is still what would guard what is sent to a host that
+is off.
+
+**Not covered:** all that goes in full frames, so messages, notes and settings on their way. A device taken while it
+runs, during the call.
+
+**Tests:** `sessions_test`, `live_call` y, `live_call_versions` p against a build from before. Sabotage: `session-once-*`.

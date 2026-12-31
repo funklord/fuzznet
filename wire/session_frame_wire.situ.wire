@@ -32,6 +32,9 @@ struct fzn_session_grant size=28
   @0x0010   4         u32        handle  big
   @0x0014   8         u64        now_ms  big
 
+struct fzn_session_once size=32
+  @0x0000   32        u8         once  big
+
 struct fzn_session_text size=8
   @0x0000   4         u32        msg  big
   @0x0004   4         u32        expires  big

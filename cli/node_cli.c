@@ -310,7 +310,7 @@ static const char *const usage_pieces[] = {
 	      "  notes-share --id HEX (--to NAME | --to-group NAME) [--backfill]\n"
 	      "                 (publish a note and everything under it, read-only. Live: notes\n"
 	      "                 added under it later are published too. --to-group sends under\n"
-	      "                 the group's own ratchet, so removing a member stops their\n"
+	      "                 the group's own keys, so removing a member stops their\n"
 	      "                 access without anything else being done. --backfill also sends\n"
 	      "                 it to anyone who JOINS the group later; without it they see\n"
 	      "                 only what follows their joining)\n"

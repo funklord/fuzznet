@@ -104,6 +104,10 @@ fzn_node_remote_result_t fzn_node_serve_authorise(const fzn_node_config_t *confi
 /* WHETHER `payload` ASKS FOR A SESSION, sec 932. */
 int fzn_node_session_is_ask(const uint8_t *payload, size_t len);
 
+/* THE KEY FOR THE SESSION ALONE after the ask's body, sec 2243, where the ask is of the
+ * length that has one: `body` as `fzn_node_session_ask_body` gave it from `payload`. */
+const uint8_t *fzn_node_session_ask_once(const uint8_t *body, const uint8_t *payload, size_t len);
+
 /* THE ASK'S BODY in `payload`, bare or in the cause envelope a daemon puts round
  * what it sends (sec 1018); NULL when it is no ask. */
 const uint8_t *fzn_node_session_ask_body(const uint8_t *payload, size_t len);

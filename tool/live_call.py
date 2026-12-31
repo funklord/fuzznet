@@ -32,6 +32,9 @@ contact's. Each host's own client is a caller on its socket.
        nobody else rung (the seventh field `-`, sec 2054); the
        caller hangs up and the callee holds it no more. A ring said once and lost
        was a call never rung (sec 1039): fuzzypickles saw one in three missed
+    y  the call over, whichever end asked the session it ran in asks another, made
+       with keys of its own, and lets the call's go (sec 2243); the next call
+       rings in it
     x  A and B ring each other at once; A answers B's, every word of the answer lost
        but what B's ring said again brings (sec 2236): A's own ring ends at both
        ends as `crossed`, and neither keeps it in its history (sec 1997)
@@ -240,12 +243,14 @@ def main(argv):
 				# A LOSES EACH SAYING OF ITS ANSWERS but what a ring brings, sec 2236
 				# (phase x). B LOSES ITS ANSWER'S FIRST SAYING, sec 1498, in the fault
 				# build: phase b's call goes up from the repeat alone.
+				os.environ["FZN_TUNE_SESSION_OLD_MS"] = "4000"
 				os.environ["FZN_TUNE_LOSE_ANSWER"] = "2" if who == "a" else "1"
 				if who == "b":
 					# AND CLOSES A CHANNEL nobody reads sooner than 15 s (e7).
 					os.environ["FZN_TUNE_MEDIA_FULL_MS"] = "6000"
 				started[who] = daemon(run, who, dirs[who], socks[who],
 				                      extra=["--udp-port=" + port[who]])
+				os.environ.pop("FZN_TUNE_SESSION_OLD_MS", None)
 				os.environ.pop("FZN_TUNE_LOSE_ANSWER", None)
 				os.environ.pop("FZN_TUNE_MEDIA_FULL_MS", None)
 				expect(socks[who], who, "set setting host net/address 127.0.0.1 " + port[who],
@@ -623,6 +628,28 @@ def main(argv):
 				   or not any(r.startswith(theirs[1] + ",") and r.split(",")[3] == "answered" for r in got[2:]):
 					raise failed("x: %s's history kept the crossed ring, or not the call: %r" % (who.upper(), got))
 			print("livecheck: x: A and B rang each other; A answered, and its own ring ended crossed at both, in no history")
+
+			# y: THE CALL'S KEYS LET GO, sec 2243. The asker is whichever end the session was
+			# asked by, so either log may have it.
+			def since(what):
+				return {who: len(re.findall(what, started[who].log())) for who in ("a", "b")}
+
+			anew = r"asked anew, so that the keys of the call it carried are let go"
+			alone = r"asked and granted, its keys made for it alone"
+			gone = r"says nothing in either session: the keys of the one replaced are let go"
+			until("y: no end asked a session anew after a call", lambda: any(since(anew).values()), 15.0)
+			asker = [who for who, n in since(anew).items() if n][0]
+			until("y: %s was never granted another" % asker.upper(),
+			      lambda: re.search(anew + r".*?" + alone, started[asker].log(), re.S), 15.0)
+			until("y: %s kept the keys of the session it replaced" % asker.upper(), lambda: since(gone)[asker], 20.0)
+			rung = ask(socks[asker], "add call %s audio" % ("bea" if asker == "a" else "ada")).split()
+			to = "b" if asker == "a" else "a"
+			until("y: no ring reached %s in the new session" % to.upper(),
+			      lambda: calls(socks[to]).get(rung[1]) == "ringing-in", 10.0)
+			expect(socks[asker], asker, "set call %s hangup" % rung[1], "ok")
+			until("y: %s still held the call hung up" % to.upper(), lambda: rung[1] not in calls(socks[to]))
+			print("livecheck: y: the calls over, %s asked a session with keys of its own, let the old ones go, and rang in it"
+			      % asker.upper())
 
 			# i: RINGING IS A STATE BOTH ENDS CHECK, sec 1062. B rings A and is stopped
 			# while it rings: A, ringing in, drops the call within a few seconds of

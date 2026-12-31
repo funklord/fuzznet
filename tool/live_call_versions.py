@@ -21,6 +21,9 @@ the group and then by `reached`, sec 1997).
        group and `reached`. The first B hangs up while it rings: A keeps it
        missed, B its unanswered, not failed. The second A answers: both up,
        both keep it answered
+    p  B (new), started again, has no session with A (old) and asks one with a
+       key made for it alone, which A refuses: B says so, asks without, and has
+       it (sec 2243)
 
 A group's call to an old host is not rung: its ring keeps the group, and such a
 host refuses it (sec 2021). Not tested here.
@@ -191,6 +194,26 @@ def main(argv):
 					until("%s: %s never kept the call answered" % (phase, who.upper()),
 					      lambda: history(socks[who], names[other]).get(call) == (way, "answered"))
 				print("livecheck: %s: answered, up at both, ended, and kept answered at both" % phase)
+
+			# p: B HAS TO ASK, started again without the session the two had, sec 2243.
+			started.pop("b").stop()
+			started["b"] = daemon(run_new, "b", dirs["b"], socks["b"], extra=["--udp-port=" + port["b"]])
+			started["b"].wait_for(HOSTS_RE, "B holding A's host again", within=HOSTS_S)
+			rung = ask(socks["b"], "add call ada audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("p: B's add call answered %r" % rung)
+			call = rung[1]
+			until("p: A never held the ring", lambda: calls(socks["a"]).get(call) == "ringing-in")
+			expect(socks["a"], "a", "set call %s answer" % call, "ok")
+			until("p: B never held the call up", lambda: calls(socks["b"]).get(call) == "up")
+			until("p: B has no session the old host takes",
+			      lambda: ask(socks["b"], "add frame %s 1 7 1234 0 1 c0ffee" % call)
+			      and re.search(r"a session with [0-9a-f]{8}, asked and granted[;,](?! its keys)",
+			                    started["b"].log()))
+			if not re.search(r"takes no key made for a session alone", started["b"].log()):
+				raise failed("p: B did not say that the old host takes no key made for a session alone")
+			expect(socks["b"], "b", "set call %s hangup" % call, "ok")
+			print("livecheck: p: B, asking, was refused the longer ask, said so, and has a session without")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

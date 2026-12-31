@@ -23513,7 +23513,7 @@ SABOTAGES = [
 	(
 		'task-plan-says-no-date',
 		'cli/task_cli.c',
-		'\telse if (s->n == 1u && !s->all && p->since_ms > s->now_ms)\n',
+		'\telse if (s->n == 1u && !s->all && p->since_ms > s->now_ms + 2000u) /* what is due now is so a moment later */\n',
 		'\telse if (0)\n',
 		'a time typed as 02:00 is not read back as the day it is; task_cli_test -- sec 2212',
 	),
@@ -35619,6 +35619,48 @@ SABOTAGES = [
 		"a script that asks what is free is told what was freed -- sec 2242",
 	),
 	(
+		"session-once-not-in-the-keys",
+		"wire/session_frame.c",
+		"\tmemcpy(in + at, shared, 32u);\n",
+		"\tmemset(in + at, 0, 32u);\n",
+		"the one-time keys agree on nothing that counts, and a recorded call opens to a stolen disk: caught by sessions_test -- sec 2243",
+	),
+	(
+		"session-once-secret-kept",
+		"node/sessions.c",
+		"\tfzn_wipe(s->secret, sizeof(s->secret));\n",
+		"",
+		"what made the session's keys stays beside them: caught by sessions_test -- sec 2243",
+	),
+	(
+		"session-once-grant-without-taken",
+		"node/sessions.c",
+		"!(s = asking(t, peer)) || s->once != (once != NULL))",
+		"!(s = asking(t, peer)))",
+		"a grant without a key passes for one with: caught by sessions_test -- sec 2243",
+	),
+	(
+		"session-once-not-renewed-after-a-call",
+		"node/daemon.c",
+		"\t\tif (!(s->carried && now - s->ended_ms >= FZND_SESSION_AFTER_CALL_MS) && now - s->made_ms < hour)\n",
+		"\t\tif (now - s->made_ms < hour)\n",
+		"a call's keys stay in memory for an hour after it: caught by live_call y -- sec 2243",
+	),
+	(
+		"session-once-the-replaced-kept",
+		"node/daemon.c",
+		"\t\t\t\t    \"replaced are let go\", host[0], host[1], host[2], host[3]);\n\t\t\t\tfzn_node_sessions_drop(s);\n",
+		"\t\t\t\t    \"replaced stay\", host[0], host[1], host[2], host[3]);\n",
+		"the session replaced is kept until its other end speaks, which may be never: caught by live_call y -- sec 2243",
+	),
+	(
+		"session-once-refused-and-given-up",
+		"node/daemon.c",
+		"\tif (reply && a->once && status_refused(reply, len)) {",
+		"\tif (0 && reply && a->once && status_refused(reply, len)) {",
+		"a host from before one-time keys is never called: caught by live_call_versions p -- sec 2243",
+	),
+	(
 		"away-never-noted",
 		"node/daemon.c",
 		"\t\tif (!silent_peer(&pulls[i])) {\n\t\t\tif (a",
@@ -41565,8 +41607,8 @@ SABOTAGES = [
 	(
 		"sessions-ask-again-granted-anew",
 		"node/sessions.c",
-		"\t\t\tmemcpy(grant_out, s->grant, FZN_SESSION_GRANT_LEN);\n\t\t\treturn 1;\n",
-		"\t\t\tfzn_node_sessions_drop(s);\n\t\t\tcontinue;\n",
+		"\t\t\tmemcpy(grant_out, s->grant, FZN_SESSION_GRANT_LEN);\n\t\t\tif (once)\n",
+		"\t\t\tfzn_node_sessions_drop(s);\n\t\t\tcontinue;\n\t\t\tif (once)\n",
 		"a resent ask granted afresh: the grant a device heard no longer stands -- sec 932",
 	),
 	(

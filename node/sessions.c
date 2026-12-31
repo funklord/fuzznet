@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../constant_time/constant_time.h"
 #include "../wire/bytes.h"
 
 #define HANDLE_AT FZN_SESSION_RANDOM_LEN
@@ -13,7 +14,7 @@
 void fzn_node_sessions_drop(fzn_node_session_t *s)
 {
 	if (s)
-		memset(s, 0, sizeof(*s));
+		fzn_wipe(s, sizeof(*s));
 }
 
 /* A FREE SLOT, the table grown if there is none. Its index, or `SIZE_MAX`. */
@@ -28,14 +29,45 @@ static size_t free_slot(fzn_node_sessions_t *t)
 	cap = t->cap ? t->cap * 2u : FIRST_CAP;
 	if (cap > (size_t)FZN_NODE_SESSION_SLOT_MASK + 1u)
 		return SIZE_MAX;
-	more = realloc(t->table, cap * sizeof(*more));
-	if (!more)
+	/* NO `realloc`, which would leave the keys in the memory it gives back. */
+	if (!(more = calloc(cap, sizeof(*more))))
 		return SIZE_MAX;
-	memset(more + t->cap, 0, (cap - t->cap) * sizeof(*more));
+	if (t->cap) {
+		memcpy(more, t->table, t->cap * sizeof(*more));
+		fzn_wipe(t->table, t->cap * sizeof(*t->table));
+	}
+	free(t->table);
 	t->table = more;
 	i = t->cap;
 	t->cap = cap;
 	return i;
+}
+
+/* A KEY FOR ONE SESSION: its secret and public half. */
+static int once_made(const fzn_random_ops_t *rng, const fzn_agree_ops_t *agree,
+                     uint8_t secret[FZN_AGREE_SECRET_LEN], uint8_t public_out[FZN_SESSION_ONCE_LEN])
+{
+	return agree && agree->public_of && agree->agree && rng->fill(rng->ctx, secret, FZN_AGREE_SECRET_LEN)
+	       && agree->public_of(agree->ctx, public_out, secret);
+}
+
+/* `s`'S KEYS, from the exchange as it stands in it: from the pair's key, and from what
+ * the two keys made for it agree on, where they were made. The secret is gone after. */
+static int keys_derived(fzn_node_session_t *s, const fzn_hash_ops_t *hash, const fzn_agree_ops_t *agree)
+{
+	uint8_t shared[FZN_AGREE_SHARED_LEN], root[FZN_AEAD_KEY_LEN];
+	const uint8_t *theirs = s->initiator ? s->grant_once : s->ask_once;
+	int ok;
+
+	if (!s->once)
+		return fzn_session_end_derive(&s->end, hash, s->root, s->ask, s->grant, s->initiator);
+	ok = agree && agree->agree && agree->agree(agree->ctx, shared, s->secret, theirs)
+	     && fzn_session_root_once(root, hash, s->root, shared, s->ask_once, s->grant_once)
+	     && fzn_session_end_derive(&s->end, hash, root, s->ask, s->grant, s->initiator);
+	fzn_wipe(s->secret, sizeof(s->secret));
+	fzn_wipe(shared, sizeof(shared));
+	fzn_wipe(root, sizeof(root));
+	return ok;
 }
 
 int fzn_node_sessions_grant(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUBKEY_LEN],
@@ -45,12 +77,26 @@ int fzn_node_sessions_grant(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUB
                             const fzn_hash_ops_t *hash, const fzn_random_ops_t *rng,
                             uint8_t grant_out[FZN_SESSION_GRANT_LEN])
 {
+	return fzn_node_sessions_grant_once(t, sender, capability, root, ask, NULL, now_ms, hash, rng,
+	                                    NULL, grant_out, NULL);
+}
+
+int fzn_node_sessions_grant_once(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUBKEY_LEN],
+                                 const uint8_t capability[FZN_CAP_ID_LEN],
+                                 const uint8_t root[FZN_AEAD_KEY_LEN],
+                                 const uint8_t ask[FZN_SESSION_ASK_LEN],
+                                 const uint8_t once[FZN_SESSION_ONCE_LEN], uint64_t now_ms,
+                                 const fzn_hash_ops_t *hash, const fzn_random_ops_t *rng,
+                                 const fzn_agree_ops_t *agree,
+                                 uint8_t grant_out[FZN_SESSION_GRANT_LEN],
+                                 uint8_t once_out[FZN_SESSION_ONCE_LEN])
+{
 	fzn_node_session_t *s;
 	uint32_t drawn;
 	size_t i;
 
 	if (!t || !sender || !capability || !root || !ask || !hash || !rng || !rng->fill
-	    || !grant_out)
+	    || !grant_out || (once && !once_out))
 		return 0;
 	for (i = 0; i < t->cap; i++) {
 		s = &t->table[i];
@@ -60,8 +106,11 @@ int fzn_node_sessions_grant(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUB
 		/* THE SAME ASK AGAIN: its answer was lost, and the first grant
 		 * is the one it may yet hear. */
 		if (memcmp(s->ask, ask, FZN_SESSION_ASK_LEN) == 0
-		    && memcmp(s->root, root, FZN_AEAD_KEY_LEN) == 0) {
+		    && memcmp(s->root, root, FZN_AEAD_KEY_LEN) == 0 && s->once == (once != NULL)
+		    && (!once || memcmp(s->ask_once, once, FZN_SESSION_ONCE_LEN) == 0)) {
 			memcpy(grant_out, s->grant, FZN_SESSION_GRANT_LEN);
+			if (once)
+				memcpy(once_out, s->grant_once, FZN_SESSION_ONCE_LEN);
 			return 1;
 		}
 		/* ANOTHER: one unconfirmed a sender, the newest. */
@@ -70,19 +119,30 @@ int fzn_node_sessions_grant(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUB
 	if ((i = free_slot(t)) == SIZE_MAX)
 		return 0;
 	s = &t->table[i];
-	if (!rng->fill(rng->ctx, grant_out, FZN_SESSION_RANDOM_LEN)
-	    || !rng->fill(rng->ctx, (uint8_t *)&drawn, sizeof(drawn)))
+	if (!rng->fill(rng->ctx, s->grant, FZN_SESSION_RANDOM_LEN)
+	    || !rng->fill(rng->ctx, (uint8_t *)&drawn, sizeof(drawn))
+	    || (once && !once_made(rng, agree, s->secret, s->grant_once))) {
+		fzn_node_sessions_drop(s);
 		return 0;
-	fzn_put_be32(grant_out + HANDLE_AT,
+	}
+	fzn_put_be32(s->grant + HANDLE_AT,
 	             (drawn & ~FZN_NODE_SESSION_SLOT_MASK) | (uint32_t)i);
-	fzn_put_be64(grant_out + HANDLE_AT + 4u, now_ms);
-	if (!fzn_session_end_derive(&s->end, hash, root, ask, grant_out, 0))
-		return 0;
+	fzn_put_be64(s->grant + HANDLE_AT + 4u, now_ms);
 	memcpy(s->sender, sender, FZN_PUBKEY_LEN);
 	memcpy(s->capability, capability, FZN_CAP_ID_LEN);
 	memcpy(s->root, root, FZN_AEAD_KEY_LEN);
 	memcpy(s->ask, ask, FZN_SESSION_ASK_LEN);
-	memcpy(s->grant, grant_out, FZN_SESSION_GRANT_LEN);
+	if (once) {
+		s->once = 1;
+		memcpy(s->ask_once, once, FZN_SESSION_ONCE_LEN);
+	}
+	if (!keys_derived(s, hash, agree)) {
+		fzn_node_sessions_drop(s);
+		return 0;
+	}
+	memcpy(grant_out, s->grant, FZN_SESSION_GRANT_LEN);
+	if (once)
+		memcpy(once_out, s->grant_once, FZN_SESSION_ONCE_LEN);
 	s->used = 1;
 	s->confirmed = 0;
 	return 1;
@@ -105,14 +165,26 @@ int fzn_node_sessions_ask(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_
                           const uint8_t root[FZN_AEAD_KEY_LEN], const fzn_random_ops_t *rng,
                           uint8_t ask_out[FZN_SESSION_ASK_LEN])
 {
+	return fzn_node_sessions_ask_once(t, peer, capability, root, rng, NULL, ask_out, NULL);
+}
+
+int fzn_node_sessions_ask_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
+                               const uint8_t capability[FZN_CAP_ID_LEN],
+                               const uint8_t root[FZN_AEAD_KEY_LEN], const fzn_random_ops_t *rng,
+                               const fzn_agree_ops_t *agree, uint8_t ask_out[FZN_SESSION_ASK_LEN],
+                               uint8_t once_out[FZN_SESSION_ONCE_LEN])
+{
 	fzn_node_session_t *s;
 	uint32_t drawn;
 	size_t i;
 
-	if (!t || !peer || !capability || !root || !rng || !rng->fill || !ask_out)
+	if (!t || !peer || !capability || !root || !rng || !rng->fill || !ask_out || (agree && !once_out))
 		return 0;
-	if ((s = asking(t, peer)) != NULL && memcmp(s->root, root, FZN_AEAD_KEY_LEN) == 0) {
+	if ((s = asking(t, peer)) != NULL && memcmp(s->root, root, FZN_AEAD_KEY_LEN) == 0
+	    && s->once == (agree != NULL)) {
 		memcpy(ask_out, s->ask, FZN_SESSION_ASK_LEN);
+		if (agree)
+			memcpy(once_out, s->ask_once, FZN_SESSION_ONCE_LEN);
 		return 1;
 	}
 	if (s)
@@ -121,8 +193,15 @@ int fzn_node_sessions_ask(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_
 		return 0;
 	s = &t->table[i];
 	if (!rng->fill(rng->ctx, ask_out, FZN_SESSION_RANDOM_LEN)
-	    || !rng->fill(rng->ctx, (uint8_t *)&drawn, sizeof(drawn)))
+	    || !rng->fill(rng->ctx, (uint8_t *)&drawn, sizeof(drawn))
+	    || (agree && !once_made(rng, agree, s->secret, s->ask_once))) {
+		fzn_node_sessions_drop(s);
 		return 0;
+	}
+	if (agree) {
+		s->once = 1;
+		memcpy(once_out, s->ask_once, FZN_SESSION_ONCE_LEN);
+	}
 	fzn_put_be32(ask_out + HANDLE_AT, (drawn & ~FZN_NODE_SESSION_SLOT_MASK) | (uint32_t)i);
 	memcpy(s->sender, peer, FZN_PUBKEY_LEN);
 	memcpy(s->capability, capability, FZN_CAP_ID_LEN);
@@ -140,16 +219,26 @@ int fzn_node_sessions_asked(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKE
                             const uint8_t grant[FZN_SESSION_GRANT_LEN], const fzn_hash_ops_t *hash,
                             const uint8_t *to, unsigned to_len)
 {
+	return fzn_node_sessions_asked_once(t, peer, grant, NULL, hash, NULL, to, to_len);
+}
+
+int fzn_node_sessions_asked_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
+                                 const uint8_t grant[FZN_SESSION_GRANT_LEN],
+                                 const uint8_t once[FZN_SESSION_ONCE_LEN], const fzn_hash_ops_t *hash,
+                                 const fzn_agree_ops_t *agree, const uint8_t *to, unsigned to_len)
+{
 	fzn_node_session_t *s;
 
 	if (!t || !peer || !grant || !hash || (to_len && !to) || to_len > sizeof(s->from)
-	    || !(s = asking(t, peer)))
+	    || !(s = asking(t, peer)) || s->once != (once != NULL))
 		return 0;
-	if (!fzn_session_end_derive(&s->end, hash, s->root, s->ask, grant, 1)) {
+	memcpy(s->grant, grant, FZN_SESSION_GRANT_LEN);
+	if (once)
+		memcpy(s->grant_once, once, FZN_SESSION_ONCE_LEN);
+	if (!keys_derived(s, hash, agree)) {
 		fzn_node_sessions_drop(s);
 		return 0;
 	}
-	memcpy(s->grant, grant, FZN_SESSION_GRANT_LEN);
 	if (to_len)
 		memcpy(s->from, to, to_len);
 	s->from_len = to_len;
@@ -201,6 +290,7 @@ void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
 			continue;
 		if (keep && other->confirmed && !other->old) {
 			other->old = 1;
+			other->renew_ms = 0;
 			s->replaced = 1;
 			continue;
 		}
@@ -220,7 +310,7 @@ void fzn_node_sessions_release(fzn_node_sessions_t *t)
 	if (!t)
 		return;
 	if (t->table)
-		memset(t->table, 0, t->cap * sizeof(*t->table));
+		fzn_wipe(t->table, t->cap * sizeof(*t->table));
 	free(t->table);
 	t->table = NULL;
 	t->cap = 0;

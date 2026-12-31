@@ -4,12 +4,15 @@
 
 #include <string.h>
 
+#include "../constant_time/constant_time.h"
 #include "bytes.h"
 #include "generated/session_frame_wire.h"
 #include "generated/session_frame_wire_replay.h"
 
 #define DOMAIN "fuzznet session frame 1"
 #define DOMAIN_LEN (sizeof(DOMAIN) - 1u)
+#define ONCE_DOMAIN "fuzznet session once 1"
+#define ONCE_DOMAIN_LEN (sizeof(ONCE_DOMAIN) - 1u)
 #define HANDLE_AT 1u
 #define COUNTER_AT 5u
 #define ASK_HANDLE_AT FZN_SESSION_RANDOM_LEN
@@ -45,8 +48,33 @@ int fzn_session_end_derive(fzn_session_end_t *end, const fzn_hash_ops_t *hash,
 		end->hears_as = initiator ? ask_handle : grant_handle;
 		end->speaks_to = initiator ? grant_handle : ask_handle;
 	}
-	memset(keys, 0, sizeof(keys));
-	memset(in, 0, sizeof(in));
+	fzn_wipe(keys, sizeof(keys));
+	fzn_wipe(in, sizeof(in));
+	return ok;
+}
+
+int fzn_session_root_once(uint8_t out[FZN_AEAD_KEY_LEN], const fzn_hash_ops_t *hash,
+                          const uint8_t root[FZN_AEAD_KEY_LEN], const uint8_t shared[32],
+                          const uint8_t ask_once[FZN_SESSION_ONCE_LEN],
+                          const uint8_t grant_once[FZN_SESSION_ONCE_LEN])
+{
+	uint8_t in[ONCE_DOMAIN_LEN + FZN_AEAD_KEY_LEN + 32u + 2u * FZN_SESSION_ONCE_LEN];
+	size_t at = ONCE_DOMAIN_LEN;
+	int ok;
+
+	if (!out || !hash || !hash->hash || !root || !shared || !ask_once || !grant_once)
+		return 0;
+	memcpy(in, ONCE_DOMAIN, ONCE_DOMAIN_LEN);
+	memcpy(in + at, root, FZN_AEAD_KEY_LEN);
+	at += FZN_AEAD_KEY_LEN;
+	memcpy(in + at, shared, 32u);
+	at += 32u;
+	memcpy(in + at, ask_once, FZN_SESSION_ONCE_LEN);
+	at += FZN_SESSION_ONCE_LEN;
+	memcpy(in + at, grant_once, FZN_SESSION_ONCE_LEN);
+	at += FZN_SESSION_ONCE_LEN;
+	ok = hash->hash(hash->ctx, out, FZN_AEAD_KEY_LEN, in, at) != 0;
+	fzn_wipe(in, sizeof(in));
 	return ok;
 }
 

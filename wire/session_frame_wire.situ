@@ -38,6 +38,14 @@ struct fzn_session_grant {
 	u64  now_ms;                     // the granter's clock
 }
 
+// AFTER EITHER BODY, where its sender makes one, sec 2243: the public half of a
+// key made for this session alone, whose secret is wiped once the session's keys
+// are derived. An ask with one is granted with one, and an ask without, a
+// small device's or an older host's, without.
+struct fzn_session_once {
+	u8   once[32];
+}
+
 // THE COUNTER WINDOW, one per session and the session's to keep: a counter
 // heard once, and none more than 64 below the highest heard. Checked before
 // the tag, so a replay costs no AEAD work; recorded after it, so a forgery

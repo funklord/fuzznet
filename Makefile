@@ -5497,7 +5497,7 @@ $(BUILD_DIR)/node/test/verify_memo_test: $(BUILD_DIR)/node/test/verify_memo_test
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
-SESSION_FRAME_TEST_OBJS := $(BUILD_DIR)/wire/session_frame.o \
+SESSION_FRAME_TEST_OBJS := $(BUILD_DIR)/wire/session_frame.o $(BUILD_DIR)/constant_time/constant_time.o \
                            $(BUILD_DIR)/wire/generated/session_frame_wire.o $(BUILD_DIR)/wire/generated/situ.o \
                            $(BUILD_DIR)/session/aead_monocypher.o \
                            $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/monocypher.o
@@ -6163,6 +6163,7 @@ $(BUILD_DIR)/node/test/live_test: $(BUILD_DIR)/node/test/live_test.o $(BUILD_DIR
 
 $(BUILD_DIR)/node/test/sessions_test: $(BUILD_DIR)/node/test/sessions_test.o \
                                       $(BUILD_DIR)/node/sessions.o $(SESSION_FRAME_TEST_OBJS) \
+                                      $(BUILD_DIR)/session/agree_monocypher.o \
                                       $(BUILD_DIR)/session/random.o \
                                       $(BUILD_DIR)/session/random_linux.o
 	@mkdir -p $(dir $@)

@@ -4,6 +4,7 @@
 #include "../sessions.h"
 #include "../../session/aead_monocypher.h"
 #include "../../session/hash_monocypher.h"
+#include "../../session/agree_monocypher.h"
 #include "../../session/random_system.h"
 #include "../../wire/bytes.h"
 
@@ -70,6 +71,98 @@ static void first_frame(const uint8_t *ask, const uint8_t *g)
 	CHECK(fzn_session_frame_open(&s->end, frame, n, &aead, &got) == FZN_SESSION_FRAME_OK,
 	      "the two ends do not agree");
 	fzn_node_sessions_confirm(&table, s);
+}
+
+static int all_zero(const uint8_t *bytes, size_t len)
+{
+	uint8_t any = 0;
+
+	while (len--)
+		any |= *bytes++;
+	return any == 0u;
+}
+
+/* A WORD FROM `end` OPENED at `to`: 1. */
+static int opens(fzn_session_end_t *end, fzn_session_end_t *to)
+{
+	uint8_t frame[FZN_SESSION_FRAME_MAX];
+	fzn_session_opened_t got;
+	size_t n = 0;
+
+	return fzn_session_frame_seal(end, 0u, 9u, (const uint8_t *)"hi", 2u, frame, sizeof(frame), &n, &aead)
+	               == FZN_SESSION_FRAME_OK
+	       && fzn_session_frame_open(to, frame, n, &aead, &got) == FZN_SESSION_FRAME_OK && got.payload_len == 2u;
+}
+
+/* A KEY MADE FOR THE SESSION ALONE, sec 2243. Whoever recorded the ask and the grant, and has
+ * the pair's key as a stolen disk gives it, opens nothing said in the session; both ends open
+ * each other's, and neither keeps the secret that made it so. */
+static void test_a_key_for_the_session_alone(void)
+{
+	static fzn_node_sessions_t a_table, b_table;
+	fzn_agree_ops_t agree;
+	uint8_t a_key[FZN_PUBKEY_LEN], b_key[FZN_PUBKEY_LEN], to[4] = { 1, 2, 3, 4 };
+	uint8_t ask[FZN_SESSION_ASK_LEN], g[FZN_SESSION_GRANT_LEN], again[FZN_SESSION_GRANT_LEN];
+	uint8_t a_once[FZN_SESSION_ONCE_LEN], b_once[FZN_SESSION_ONCE_LEN], once_again[FZN_SESSION_ONCE_LEN];
+	uint8_t none[FZN_SESSION_ONCE_LEN] = { 0 }, plain_ask[FZN_SESSION_ASK_LEN];
+	fzn_session_end_t thief;
+	fzn_node_session_t *at_a, *at_b;
+	size_t i, n;
+
+	fzn_agree_monocypher_init(&agree);
+	memset(a_key, 0xAA, sizeof(a_key));
+	memset(b_key, 0xBB, sizeof(b_key));
+	CHECK(fzn_node_sessions_ask_once(&a_table, b_key, capability, root, &rng, &agree, ask, a_once)
+	              && !all_zero(a_once, sizeof(a_once)),
+	      "an ask with a key of its own was not made");
+	CHECK(fzn_node_sessions_ask_once(&a_table, b_key, capability, root, &rng, &agree, again, once_again)
+	              && memcmp(again, ask, sizeof(ask)) == 0 && memcmp(once_again, a_once, sizeof(a_once)) == 0,
+	      "the ask made again was another");
+	/* ONE THAT AGREES ON NOTHING, as every such pair's secret would be the same. */
+	CHECK(!fzn_node_sessions_grant_once(&b_table, a_key, capability, root, ask, none, 1u, &hash, &rng, &agree, g, b_once),
+	      "a key every secret agrees with alike was granted a session");
+	for (i = 0, n = 0; i < b_table.cap; i++)
+		n += b_table.table[i].used || !all_zero(b_table.table[i].secret, FZN_AGREE_SECRET_LEN);
+	CHECK(n == 0u, "a grant refused left something behind");
+	CHECK(!fzn_node_sessions_grant_once(&b_table, a_key, capability, root, ask, a_once, 1u, &hash, &rng, NULL, g, b_once),
+	      "a key was agreed with nothing to agree by");
+	CHECK(fzn_node_sessions_grant_once(&b_table, a_key, capability, root, ask, a_once, 1u, &hash, &rng, &agree, g, b_once),
+	      "the ask was not granted");
+	CHECK(fzn_node_sessions_grant_once(&b_table, a_key, capability, root, ask, a_once, 2u, &hash, &rng, &agree, again,
+	                                   once_again)
+	              && memcmp(again, g, sizeof(g)) == 0 && memcmp(once_again, b_once, sizeof(b_once)) == 0,
+	      "the ask heard again was granted another session");
+	at_b = fzn_node_sessions_find(&b_table, handle_of(g));
+	CHECK(at_b && at_b->once && all_zero(at_b->secret, sizeof(at_b->secret)), "the granter kept its secret");
+	CHECK(!fzn_node_sessions_asked(&a_table, b_key, g, &hash, to, sizeof(to)),
+	      "a grant without a key was taken for an ask with one");
+	CHECK(fzn_node_sessions_asked_once(&a_table, b_key, g, b_once, &hash, &agree, to, sizeof(to)), "the grant was not taken");
+	at_a = fzn_node_sessions_of(&a_table, b_key);
+	CHECK(at_a && at_a->once && all_zero(at_a->secret, sizeof(at_a->secret)), "the asker kept its secret");
+	if (!at_a || !at_b)
+		return;
+	CHECK(opens(&at_a->end, &at_b->end) && opens(&at_b->end, &at_a->end), "the two ends do not agree");
+	CHECK(fzn_session_end_derive(&thief, &hash, root, ask, g, 0) && !opens(&at_a->end, &thief),
+	      "the pair's key and what was sent opened the session");
+	/* AND ONE WHO KNOWS HOW IT IS DONE, and lacks only what the two keys agree on. */
+	{
+		uint8_t shared[2][32] = { { 0 }, { 1 } }, roots[2][FZN_AEAD_KEY_LEN];
+
+		CHECK(fzn_session_root_once(roots[0], &hash, root, shared[0], a_once, b_once)
+		              && fzn_session_root_once(roots[1], &hash, root, shared[1], a_once, b_once)
+		              && memcmp(roots[0], roots[1], sizeof(roots[0])) != 0,
+		      "what the two keys agree on is no part of the session's root");
+		CHECK(fzn_session_end_derive(&thief, &hash, roots[0], ask, g, 0) && !opens(&at_a->end, &thief),
+		      "all but what the two keys agree on opened the session");
+	}
+	/* AN ASK WITHOUT, the one with a key let go: another ask, and no key's grant taken for it. */
+	CHECK(fzn_node_sessions_ask_once(&a_table, b_key, capability, root, &rng, &agree, ask, a_once)
+	              && fzn_node_sessions_ask(&a_table, b_key, capability, root, &rng, plain_ask)
+	              && memcmp(plain_ask, ask, sizeof(ask)) != 0
+	              && !fzn_node_sessions_asked_once(&a_table, b_key, g, b_once, &hash, &agree, to, sizeof(to)),
+	      "a grant with a key was taken for an ask without");
+	fzn_node_sessions_release(&a_table);
+	fzn_node_sessions_release(&b_table);
 }
 
 /* TWO HOSTS, sec 1018: A asks a session of B, B grants it, and each says a word the
@@ -322,6 +415,7 @@ int main(void)
 	CHECK(!table.table && !table.cap, "a table let go still holds");
 	test_a_host_asks_a_host();
 	test_asked_anew();
+	test_a_key_for_the_session_alone();
 	printf("sessions_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

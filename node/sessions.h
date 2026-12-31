@@ -22,6 +22,13 @@
  * is met with silence, as nothing may be said to a sender nobody can name, and
  * the sender asks again.
  *
+ * A KEY MADE FOR THE SESSION ALONE, sec 2243, at each end that can: the pair's key
+ * is as old as the pairing and is on the disk of both, so what was said under
+ * keys derived from it alone is open to whoever recorded it and comes by either
+ * disk later. The asker's half waits here for the grant and the granter's is gone
+ * before the grant is sent. What such a session was said in goes with it, so its
+ * asker asks another now and then and after a call.
+ *
  * THE HANDLE IS THE PLACE: its low bits a slot, its high bits drawn, so a frame
  * finds its session in one step and a slot reused does not answer to the old
  * handle. The tag is what proves anything; the high bits only keep a stale
@@ -34,6 +41,7 @@
 #include <stdint.h>
 
 #include "../chain/chain.h"
+#include "../session/agree.h"
 #include "../session/random.h"
 #include "../wire/session_frame.h"
 
@@ -67,6 +75,15 @@ typedef struct fzn_node_session {
 	/* WHEN A FRAME OF IT LAST CAME, and it was last asked anew, sec 1904, in the
 	 * monotonic milliseconds of whoever writes them: 0 for never. */
 	uint64_t heard_ms, asked_ms;
+	/* THE KEYS MADE FOR IT ALONE, sec 2243, `once` 1 where both ends made one:
+	 * this end's secret until the keys are derived, and both public halves. */
+	uint8_t once;
+	uint8_t secret[FZN_AGREE_SECRET_LEN];
+	uint8_t ask_once[FZN_SESSION_ONCE_LEN], grant_once[FZN_SESSION_ONCE_LEN];
+	/* WHEN IT WAS MADE, of the same clock and by the same writer; that it carried a
+	 * call, and when that ended; and since when another is asked for in its place. */
+	uint64_t made_ms, ended_ms, renew_ms;
+	uint8_t carried;
 } fzn_node_session_t;
 
 typedef struct fzn_node_sessions {
@@ -85,6 +102,19 @@ int fzn_node_sessions_grant(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUB
                             const fzn_hash_ops_t *hash, const fzn_random_ops_t *rng,
                             uint8_t grant_out[FZN_SESSION_GRANT_LEN]);
 
+/* THE SAME WITH A KEY OF EACH END'S FOR THE SESSION ALONE: `once` what came with
+ * the ask, and `once_out` this end's, to go after the grant. Refused, 0, where
+ * `once` agrees on nothing. A NULL `once` is the call above. */
+int fzn_node_sessions_grant_once(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUBKEY_LEN],
+                                 const uint8_t capability[FZN_CAP_ID_LEN],
+                                 const uint8_t root[FZN_AEAD_KEY_LEN],
+                                 const uint8_t ask[FZN_SESSION_ASK_LEN],
+                                 const uint8_t once[FZN_SESSION_ONCE_LEN], uint64_t now_ms,
+                                 const fzn_hash_ops_t *hash, const fzn_random_ops_t *rng,
+                                 const fzn_agree_ops_t *agree,
+                                 uint8_t grant_out[FZN_SESSION_GRANT_LEN],
+                                 uint8_t once_out[FZN_SESSION_ONCE_LEN]);
+
 /* WHAT `handle` NAMES, or NULL. Good until the table next grants. */
 fzn_node_session_t *fzn_node_sessions_find(fzn_node_sessions_t *t, uint32_t handle);
 
@@ -101,6 +131,15 @@ int fzn_node_sessions_ask(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_
                           const uint8_t root[FZN_AEAD_KEY_LEN], const fzn_random_ops_t *rng,
                           uint8_t ask_out[FZN_SESSION_ASK_LEN]);
 
+/* THE SAME WITH A KEY FOR THE SESSION ALONE, its public half to `once_out`, to go
+ * after the ask. A NULL `agree` is the call above; and an ask waiting made the
+ * other way is let go, as its grant would not be the one looked for. */
+int fzn_node_sessions_ask_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
+                               const uint8_t capability[FZN_CAP_ID_LEN],
+                               const uint8_t root[FZN_AEAD_KEY_LEN], const fzn_random_ops_t *rng,
+                               const fzn_agree_ops_t *agree, uint8_t ask_out[FZN_SESSION_ASK_LEN],
+                               uint8_t once_out[FZN_SESSION_ONCE_LEN]);
+
 /* `peer`'S GRANT TO THIS HOST'S ASK, taken: both keys derived, and the session
  * standing, said to `to` until a frame of `peer`'s says where it is. The one it
  * replaces is kept to hear in, as `peer` speaks in it until a frame of the new
@@ -109,6 +148,13 @@ int fzn_node_sessions_ask(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_
 int fzn_node_sessions_asked(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
                             const uint8_t grant[FZN_SESSION_GRANT_LEN], const fzn_hash_ops_t *hash,
                             const uint8_t *to, unsigned to_len);
+
+/* THE SAME, `once` what came after the grant or NULL. An ask with a key for the
+ * session alone takes no grant without one, nor the other way round. */
+int fzn_node_sessions_asked_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
+                                 const uint8_t grant[FZN_SESSION_GRANT_LEN],
+                                 const uint8_t once[FZN_SESSION_ONCE_LEN], const fzn_hash_ops_t *hash,
+                                 const fzn_agree_ops_t *agree, const uint8_t *to, unsigned to_len);
 
 /* A FRAME OF `s` OPENED. Its first, and it stands, and whatever `sender` held
  * before goes; one of a session this host asked, and the one it replaced goes,

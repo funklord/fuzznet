@@ -15,8 +15,8 @@
  * handler looks through it later. */
 int fzn_node_session_is_ask(const uint8_t *payload, size_t len)
 {
-	return payload && len == 2u + FZN_SESSION_ASK_LEN && payload[0] == FZN_CMD_SESSION
-	       && payload[1] == FZN_SUBCMD_SESSION_ASK;
+	return payload && (len == 2u + FZN_SESSION_ASK_LEN || len == 2u + FZN_SESSION_ASK_MAX)
+	       && payload[0] == FZN_CMD_SESSION && payload[1] == FZN_SUBCMD_SESSION_ASK;
 }
 
 const uint8_t *fzn_node_session_ask_body(const uint8_t *payload, size_t len)
@@ -33,6 +33,14 @@ const uint8_t *fzn_node_session_ask_body(const uint8_t *payload, size_t len)
 	    && fzn_node_session_is_ask(in, in_len))
 		return in + 2;
 	return NULL;
+}
+
+const uint8_t *fzn_node_session_ask_once(const uint8_t *body, const uint8_t *payload, size_t len)
+{
+	/* THE ASK IS THE LAST IN ITS PAYLOAD, enveloped or not. */
+	return body && payload && body > payload && (size_t)(body - payload) + FZN_SESSION_ASK_MAX == len
+	               ? body + FZN_SESSION_ASK_LEN
+	               : NULL;
 }
 
 static int time_ask(const fzn_opened_t *opened)

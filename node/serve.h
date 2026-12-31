@@ -31,6 +31,7 @@
 #include "../chunk/split.h"
 #include "../chunk/reassembly.h"
 #include "../frame/freshness.h"
+#include "../session/agree.h"
 
 /* A LAN PROBE'S FIRST BYTE, sec 624: a frame's is its version, 1, and a
  * box's 0xFB (`session/box.h`). A probe is padded to the length of the
@@ -99,6 +100,9 @@ typedef struct fzn_node_state {
 	fzn_replay_window_t *replay;
 	/* The current time, for command expiry and chain validity. */
 	uint64_t (*clock)(void);
+	/* KEY AGREEMENT, sec 2243, for a session asked with a key of its own; NULL and
+	 * such an ask goes unanswered. */
+	const fzn_agree_ops_t *agree;
 	/* The random source and this node's identity, needed to seal a reply.
 	 * Leave rng NULL and no reply is sent even if the handler returns one. */
 	const fzn_random_ops_t *rng;

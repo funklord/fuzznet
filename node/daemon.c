@@ -46072,7 +46072,57 @@ static struct session_asking {
 	/* THROUGH A RELAY, sec 1045: the round target asked through `relay`. */
 	struct pull_target *pt, *relay;
 	int relayed;
+	/* ASKED WITH A KEY FOR THE SESSION ALONE, sec 2243, and that a relay has said it
+	 * carried the ask: a refusal after that is the host's own. */
+	int once, carried;
 } session_asks[FZND_SESSION_ASKS];
+
+/* HOSTS THAT TAKE NO KEY FOR A SESSION ALONE, sec 2243, by their refusing one: of a build
+ * from before it. Asked without for an hour, and then with one again. Grown on the heap. */
+#define FZND_SESSION_PLAIN_MS 3600000u
+static const fzn_agree_ops_t *session_agree_ops;
+static struct session_plain {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint64_t until_ms;
+} *session_plain;
+static size_t n_session_plain, session_plain_cap;
+
+static int session_plain_only(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_session_plain; i++)
+		if (session_plain[i].until_ms > mono_ms() && memcmp(session_plain[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+static void session_plain_mark(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	for (i = 0; i < n_session_plain; i++)
+		if (session_plain[i].until_ms <= now || memcmp(session_plain[i].host, host, FZN_PUBKEY_LEN) == 0)
+			break;
+	if (i == n_session_plain) {
+		if (!heap_room((void **)&session_plain, &session_plain_cap, n_session_plain + 1u, sizeof(*session_plain)))
+			return;
+		n_session_plain++;
+	}
+	memcpy(session_plain[i].host, host, FZN_PUBKEY_LEN);
+	session_plain[i].until_ms = now + FZND_SESSION_PLAIN_MS;
+	say(FZN_ENTRY_INFO, "node/session", "%02x%02x%02x%02x takes no key made for a session alone, so what is said to it is "
+	    "sealed by the pair's lasting key only: its fuzznet is from before this one's", host[0], host[1], host[2], host[3]);
+}
+
+/* A GRANT, with or without the key that goes after it. */
+static int session_grant_len(size_t len)
+{
+	return len == 2u + FZN_SESSION_GRANT_LEN || len == 2u + FZN_SESSION_GRANT_MAX;
+}
+
+static int session_ask(const uint8_t host[FZN_PUBKEY_LEN]);
 
 /* HOSTS WHOSE SESSION IS ASKED THROUGH A RELAY, sec 1045: one asked directly and
  * unanswered, for FZND_SESSION_RELAY_S. */
@@ -46254,6 +46304,7 @@ static void session_relayed_answered(void *ctx, const uint8_t *reply, size_t len
 	struct session_asking *a = ctx;
 
 	if (a->pt && status_is(reply, len, FZN_STATUS_OK)) {
+		a->carried = 1;
 		if (!fzn_node_asks_await(&round_asks, &a->pt->caller, a->pt->caller.as_msg,
 		                         FZND_SESSION_ASK_WAIT_MS, session_relayed_answered, a))
 			session_ask_close(a);
@@ -46265,12 +46316,22 @@ static void session_relayed_answered(void *ctx, const uint8_t *reply, size_t len
 		say(FZN_ENTRY_DEBUG, "node/session", "a session asked of %02x%02x%02x%02x through a "
 		    "relay: %s", a->host[0], a->host[1], a->host[2], a->host[3],
 		    status_said(reply, len, said, sizeof(said)));
+		/* REFUSED BY THE HOST ITSELF, the relay having carried it: asked again without. */
+		if (reply && a->once && a->carried) {
+			uint8_t host[FZN_PUBKEY_LEN];
+
+			memcpy(host, a->host, sizeof(host));
+			session_plain_mark(host);
+			session_ask_close(a);
+			(void)session_ask(host);
+			return;
+		}
 		session_relay_unmark(a->host);
 		session_relay_turn++;
 		session_ask_close(a);
 		return;
 	}
-	if (a->relay && reply && len == 2u + FZN_SESSION_GRANT_LEN) {
+	if (a->relay && reply && session_grant_len(len)) {
 		memcpy(a->to, a->relay->caller.node.storage, a->relay->caller.node.len);
 		a->to_len = (unsigned)a->relay->caller.node.len;
 	}
@@ -46339,23 +46400,36 @@ static void session_granted(void *ctx, const uint8_t *reply, size_t len)
 				friends_asked_for(t, wall_clock());
 	}
 
-	if (!reply || len != 2u + FZN_SESSION_GRANT_LEN)
+	if (!reply || !session_grant_len(len))
 		say(FZN_ENTRY_DEBUG, "node/session", "a session asked of %02x%02x%02x%02x: %s %.*s",
 		    a->host[0], a->host[1], a->host[2], a->host[3],
 		    reply ? "answered with no grant:" : "no answer", reply ? (int)(len < 60u ? len : 60u) : 0,
 		    reply ? (const char *)reply : "");
-	if (reply && len == 2u + FZN_SESSION_GRANT_LEN && reply[0] == FZN_CMD_SESSION
+	if (reply && a->once && status_refused(reply, len)) {
+		uint8_t host[FZN_PUBKEY_LEN];
+
+		memcpy(host, a->host, sizeof(host));
+		session_plain_mark(host);
+		session_ask_close(a);
+		(void)session_ask(host);
+		return;
+	}
+	if (reply && session_grant_len(len) && reply[0] == FZN_CMD_SESSION
 	    && reply[1] == FZN_SUBCMD_SESSION_GRANT
-	    && fzn_node_sessions_asked(&granted_sessions, a->host, reply + 2, contact_hash_ops,
-	                               a->to, a->to_len)
+	    && fzn_node_sessions_asked_once(&granted_sessions, a->host, reply + 2,
+	                                    len == 2u + FZN_SESSION_GRANT_MAX ? reply + 2u + FZN_SESSION_GRANT_LEN : NULL,
+	                                    contact_hash_ops, session_agree_ops, a->to, a->to_len)
 	    && (session_relayed_forget(a->host), 1)) {
 		/* AN EMPTY WORD AT ONCE, sec 2005: the host speaks in the session it had until a
 		 * frame of this one reaches it, and that one is heard in here till then. Sealed as
 		 * any word is, so nobody else can move it, and heard by no program there. */
 		const int moved = serving_state && fzn_node_serve_say(serving_state, a->host, NULL, 0u);
+		fzn_node_session_t *s = fzn_node_sessions_of(&granted_sessions, a->host);
 
-		say(FZN_ENTRY_DEBUG, "node/session", "a session with %02x%02x%02x%02x, asked and granted%s",
-		    a->host[0], a->host[1], a->host[2], a->host[3],
+		if (s)
+			s->made_ms = mono_ms();
+		say(FZN_ENTRY_DEBUG, "node/session", "a session with %02x%02x%02x%02x, asked and granted%s%s",
+		    a->host[0], a->host[1], a->host[2], a->host[3], s && s->once ? ", its keys made for it alone" : "",
 		    moved ? ", and an empty word said in it" : "; no empty word could be said in it, so it moves at the next word");
 	}
 	session_ask_close(a);
@@ -46860,7 +46934,8 @@ static int session_ask(const uint8_t host[FZN_PUBKEY_LEN]) { return session_ask_
  * relay tried too soon costs less than a second more of nothing. */
 static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_ms)
 {
-	uint8_t request[2u + FZN_SESSION_ASK_LEN];
+	uint8_t request[2u + FZN_SESSION_ASK_MAX];
+	size_t request_len;
 	struct session_asking *a = NULL;
 	struct pull_target *pt;
 	fzn_reasm_t *table;
@@ -46884,7 +46959,7 @@ static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_
 	}
 	a->fd = -1;
 	a->pt = a->relay = NULL;
-	a->relayed = 0;
+	a->relayed = a->carried = 0;
 	/* A HOST THAT SERVES NO SOCKET holds no session, sec 1038: a session's words
 	 * are said and heard on the serving socket alone (fzn_node_serve_say), so one
 	 * granted here could carry nothing, and was asked again every pass. */
@@ -46899,11 +46974,14 @@ static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_
 		    != FZN_UDP_OK)
 			return 0;
 	}
-	if (!fzn_node_sessions_ask(&granted_sessions, host, pt->pairing.capability.b,
-	                           pt->pairing.send_key, contact_rng_ops, request + 2)) {
+	a->once = session_agree_ops && !session_plain_only(host);
+	if (!fzn_node_sessions_ask_once(&granted_sessions, host, pt->pairing.capability.b, pt->pairing.send_key,
+	                                contact_rng_ops, a->once ? session_agree_ops : NULL, request + 2,
+	                                request + 2u + FZN_SESSION_ASK_LEN)) {
 		session_ask_close(a);
 		return 0;
 	}
+	request_len = a->once ? sizeof(request) : 2u + FZN_SESSION_ASK_LEN;
 	request[0] = FZN_CMD_SESSION;
 	request[1] = FZN_SUBCMD_SESSION_ASK;
 	fzn_caller_branch(&a->caller, &pt->caller, a->fd, table);
@@ -46923,7 +47001,7 @@ static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_
 			a->pt = pt;
 			a->relay = relay;
 			a->relayed = 1;
-			if (!relay_send(pt, relay, request, sizeof(request), wall_clock(), &msg)
+			if (!relay_send(pt, relay, request, request_len, wall_clock(), &msg)
 			    || !fzn_node_asks_await(&round_asks, &pt->caller, msg, FZND_SESSION_ASK_WAIT_MS,
 			                            session_relayed_answered, a)) {
 				session_ask_close(a);
@@ -46938,7 +47016,7 @@ static int session_ask_within(const uint8_t host[FZN_PUBKEY_LEN], unsigned wait_
 	 * target's address is a hello's way the ask leaves from the serving socket and
 	 * its answer is routed back here -- once this function's own branch, measured
 	 * on hull by sec 1031's journey. */
-	if (!fzn_node_asks_send(&round_asks, &a->caller, request, sizeof(request),
+	if (!fzn_node_asks_send(&round_asks, &a->caller, request, request_len,
 	                        wall_clock() + 60u, wait_ms, session_granted, a)) {
 		session_ask_close(a);
 		return 0;
@@ -56976,6 +57054,105 @@ static int session_is_relayed(const uint8_t host[FZN_PUBKEY_LEN])
 		if (session_relayed[i].used && memcmp(session_relayed[i].host, host, FZN_PUBKEY_LEN) == 0)
 			return 1;
 	return 0;
+}
+
+/* WHETHER A CALL IS ON BETWEEN THIS HOST AND `host`, ringing or up, or a sibling's here. */
+static int live_call_with(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i, m;
+
+	for (i = 0; i < node_calls.cap; i++)
+		if (node_calls.rows[i].used && memcmp(node_calls.rows[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	for (i = 0; i < live_kept_cap; i++) {
+		if (!live_kept[i].used)
+			continue;
+		if (live_kept[i].has_sibling && memcmp(live_kept[i].sibling, host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+		for (m = 0; m < live_kept[i].n_participants; m++)
+			if ((live_kept[i].participants[m].ringing || live_kept[i].participants[m].joined)
+			    && memcmp(live_kept[i].participants[m].host, host, FZN_PUBKEY_LEN) == 0)
+				return 1;
+	}
+	return 0;
+}
+
+/* A SESSION'S KEYS LET GO, sec 2243, so that what was said under them can be opened by nobody
+ * afterwards. Made for the session alone, they are only in the memory of its two ends, but a
+ * session does not lapse, and a device taken while it runs has its memory. So its asker asks
+ * another, which replaces it at both ends: a little after a call it carried, and each hour
+ * where none is on. Unanswered for ten minutes it is let go here, and asked when next wanted.
+ * The end that granted it waits to be asked, and lets go of one a day old. */
+#define FZND_SESSION_RENEW_MS 3600000u
+#define FZND_SESSION_AFTER_CALL_MS 3000u
+#define FZND_SESSION_RENEW_TRY_MS 60000u
+#define FZND_SESSION_OLD_MS 60000u
+
+static void sessions_renew_tick(void)
+{
+	static uint64_t next;
+	const uint64_t now = mono_ms(), hour = FZN_TUNE("SESSION_RENEW_MS", FZND_SESSION_RENEW_MS, 86400000u);
+	size_t i, asked = 0;
+
+	if (now < next)
+		return;
+	next = now + 1000u;
+	for (i = 0; i < granted_sessions.cap; i++) {
+		fzn_node_session_t *s = &granted_sessions.table[i];
+		uint8_t host[FZN_PUBKEY_LEN];
+
+		if (!s->used || !s->once || !s->confirmed || !s->made_ms)
+			continue;
+		memcpy(host, s->sender, sizeof(host));
+		if (s->old) {
+			/* HEARD IN UNTIL THE OTHER END MOVES, and it was told by a word at once:
+			 * told again, and not waited for past a minute. */
+			if (!s->renew_ms)
+				s->renew_ms = now;
+			if (now - s->renew_ms >= FZN_TUNE("SESSION_OLD_MS", FZND_SESSION_OLD_MS, 600000u)) {
+				say(FZN_ENTRY_DEBUG, "node/session", "%02x%02x%02x%02x says nothing in either session: the keys of the one "
+				    "replaced are let go", host[0], host[1], host[2], host[3]);
+				fzn_node_sessions_drop(s);
+			} else if ((now - s->renew_ms) / 1000u % 10u == 9u && serving_state)
+				(void)fzn_node_serve_say(serving_state, host, NULL, 0u);
+			continue;
+		}
+		if (live_call_with(host)) {
+			s->carried = 1;
+			s->ended_ms = 0;
+			continue;
+		}
+		if (s->carried && !s->ended_ms)
+			s->ended_ms = now;
+		if (!s->initiator) {
+			if (now - s->made_ms >= 24u * hour) {
+				say(FZN_ENTRY_DEBUG, "node/session", "a session with %02x%02x%02x%02x a day old, and none asked since: "
+				    "its keys are let go", host[0], host[1], host[2], host[3]);
+				fzn_node_sessions_drop(s);
+			}
+			continue;
+		}
+		if (!(s->carried && now - s->ended_ms >= FZND_SESSION_AFTER_CALL_MS) && now - s->made_ms < hour)
+			continue;
+		if (!s->renew_ms)
+			s->renew_ms = now;
+		if (now - s->renew_ms >= 10u * FZND_SESSION_RENEW_TRY_MS) {
+			say(FZN_ENTRY_DEBUG, "node/session", "%02x%02x%02x%02x grants no new session: the old one's keys are let go, and "
+			    "one is asked when there is a word for it", host[0], host[1], host[2], host[3]);
+			fzn_node_sessions_drop(s);
+			continue;
+		}
+		if ((s->asked_ms && s->asked_ms >= s->renew_ms && now - s->asked_ms < FZND_SESSION_RENEW_TRY_MS) || asked >= 2u)
+			continue;
+		say(FZN_ENTRY_DEBUG, "node/session", "a session with %02x%02x%02x%02x asked anew, so that the keys of %s are let go",
+		    host[0], host[1], host[2], host[3], s->carried ? "the call it carried" : "the hour behind");
+		s->asked_ms = now;
+		if (session_is_relayed(host))
+			session_relay_mark(host, wall_clock() + FZND_SESSION_RELAY_S);
+		asked++;
+		/* THE TABLE MAY MOVE at the asking: `s` is read no more. */
+		(void)session_ask(host);
+	}
 }
 
 /* THE BETTER OF TWO WAYS, sec 1880 (`node/way.h`): by the sound's losses, or the picture's
@@ -75805,6 +75982,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	state.clock = wall_clock;
 	state.clock_ms = wall_ms;
 	state.sessions = &granted_sessions;
+	state.agree = &agree_ops;
 	state.on_said = said_remote;
 
 	/* THE CAPABILITY THE REMOTE HOP REQUIRES, which this main never set.
@@ -77967,6 +78145,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		contact_hash_ops = &hash_ops;
 		contact_aead_ops = &aead_ops;
 		contact_rng_ops = &rng_ops;
+		session_agree_ops = &agree_ops;
 		load_contact_revocations(store_ops);
 		/* THE ROUND'S TABLES, sec 704, which the pulls' talks need even with
 		 * no contact: made now, or the daemon does not serve. */
@@ -78890,6 +79069,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("apart_carry_tick", apart_carry_tick(!round_step));
 			LOOP_TIMED("apart_ending_tick", apart_ending_tick());
 			session_probe_direct();
+			LOOP_TIMED("sessions_renew_tick", sessions_renew_tick());
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)
 				(void)fzn_node_objects_due(&node_objects, node_records.now_ms());
