@@ -669,6 +669,9 @@ def main(argv):
 			if started["b"].proc.pid != pid:
 				raise failed("q: b: did not start again in place")
 			polled("b", "list capability", lambda g: "member,1,1,0" in g.split()[2:], "not a member", 60.0)
+			# ITS MACHINE NAMED within seconds of that, sec 2244, not at the next minute's try.
+			polled("b", "get setting host=%s host/machine" % said("b", "get identity").split()[1],
+			       lambda g: re.search(r"[0-9a-f]{16}", g) is not None, "its machine not named within seconds", 20.0)
 			expect(socks["b"], "b", "set setting host net/address 127.0.0.1 " + port["b"], "ok")
 			expect(socks["a"], "a", "add hostup backup twin 600", "ok")
 			polled("b", "get hostup backup", lambda g: g.startswith("ok held "), "A's hold on R never reached B", 90.0)
