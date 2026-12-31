@@ -207,6 +207,7 @@
 #include <fuzznet/node/stage.h>
 #include <fuzznet/node/permit.h>
 #include <fuzznet/node/responsible.h>
+#include <fuzznet/node/sibling_turn.h>
 #include <fuzznet/messages/messages.h>
 #include <fuzznet/node/messages.h>
 #include <fuzznet/node/messages_binary.h>
@@ -576,6 +577,7 @@
 #include "node/stage.h"
 #include "node/permit.h"
 #include "node/responsible.h"
+#include "node/sibling_turn.h"
 #include "messages/messages.h"
 #include "node/messages.h"
 #include "node/messages_binary.h"

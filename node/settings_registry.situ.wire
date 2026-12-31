@@ -162,8 +162,8 @@ registry node
   key="rule/suspend/after" cell=duration default="1h" display=advanced max=604800 min=0 scope=estate
   key="rule/suspend/over" cell=count default="10" display=advanced max=1000000 min=0 scope=estate
   key="rule/suspended/" cell=text family display=verb max_size=200 min_size=1 scope=estate
-  key="share/file/" cell=text family display=verb max_size=129 min_size=3 scope=estate
-  key="share/note/" cell=text family display=verb max_size=131 min_size=3 scope=estate
+  key="share/file/" cell=text family display=verb max_size=146 min_size=3 scope=estate
+  key="share/note/" cell=text family display=verb max_size=148 min_size=3 scope=estate
   key="spare/written/" cell=text family display=advanced max_size=7 min_size=5 scope=host
   key="sticker/" cell=text family display=verb max_size=256 min_size=1 scope=estate\x20|\x20host
   key="stream/grant/" cell=count family display=verb max=3 min=0 scope=estate
