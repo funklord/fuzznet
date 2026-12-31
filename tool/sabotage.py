@@ -35787,6 +35787,13 @@ SABOTAGES = [
 		"a host back with its clock moved is not reached until a minute's round asks its time: live_fresh d -- sec 2247",
 	),
 	(
+		"relayed-answered-itself",
+		"node/daemon.c",
+		"\tif (q >= 0 && relayed[q].directly) {\n",
+		"\tif (0) {\n",
+		"a friend's device back after both of theirs were off gets no line for ten minutes, though it answers: caught by live_road_back c, in about half of its runs -- sec 2248",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

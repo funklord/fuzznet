@@ -114168,3 +114168,17 @@ time ask alone is answered then. Three things kept the answer from helping:
 A line for a host back with its clock two hours fast is there about 2 s after it is written.
 
 **Tests:** `clocks_test`; `live_fresh` d and e. Sabotage: `clock-*`, `fresh-time-asked-under-them`.
+
+## 2248. A device that answers itself is not reached by others alone, 2026-12-31 {#answers-itself}
+Status:  settled 2026-12-31
+Decides: answers-itself
+
+A device that gives no answer is asked by a relay for ten minutes, where another of the same person's can carry it (secs 699,
+1908). Two devices of a person off at once were each marked as reached by the other. The one that came back, at the address
+it had, was asked itself, there being no relay left, and answered at every round. The answer was taken for one by a relay,
+which keeps the mark, and lines, which pass over a marked device, did not go to it for ten minutes. Which way it was asked
+last is kept with the mark now, and an answer to what went to the device itself ends it.
+
+It is older than the keys of sec 2245, whose first exchange with a host just started made it likelier.
+
+**Tests:** `live_road_back` c, which failed in four runs of seven. Sabotage: `relayed-answered-itself`.

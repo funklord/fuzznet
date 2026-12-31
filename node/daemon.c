@@ -68492,6 +68492,8 @@ static int relay_carry(struct pull_target *target, struct pull_target *relay,
 	return 1;
 }
 
+static void relayed_carried(const struct pull_target *pt, int carried);
+
 /* THE SAME OF A FRAME SEALED ALREADY, for what a round asks a contact's host: its devices, what
  * was taken back, a group's acts and its lines were asked directly alone, so two people each at
  * home, whose lines a relay carried, never learned of each other's groups. Only for a target
@@ -68512,7 +68514,11 @@ static int relayed_out(const fzn_caller_t *caller, uint32_t msg, const uint8_t *
 	for (i = 0; i < ngroup_shares_in && !pt; i++)
 		if (&group_shares_in[i].pt.caller == caller)
 			pt = &group_shares_in[i].pt;
-	if (!pt || len > FZN_UDP_DATAGRAM_MAX || relayed_of(pt, wall_clock()) < 0 || !(relay = session_relay_of(pt)))
+	if (!pt || len > FZN_UDP_DATAGRAM_MAX || relayed_of(pt, wall_clock()) < 0)
+		return -1;
+	relay = session_relay_of(pt);
+	relayed_carried(pt, relay != NULL);
+	if (!relay)
 		return -1;
 	outer[0] = FZN_CMD_REACH;
 	outer[1] = FZN_SUBCMD_REACH_RELAY;
@@ -69232,6 +69238,7 @@ static struct {
 	uint64_t until;
 	uint64_t set_ms, ended_ms; /* 0 for never */
 	int serves;                /* it answered by a relay since it was last asked by one in vain */
+	int directly;              /* what it was asked last went to it itself, no relay being there */
 } *relayed;
 
 /* `pt`'s place in `relayed` while it is relayed to first, else -1. */
@@ -69243,6 +69250,15 @@ static long relayed_of(const struct pull_target *pt, uint64_t now)
 		if (relayed[i].until > now && memcmp(relayed[i].key, pt->pairing.node, FZN_PUBKEY_LEN) == 0)
 			return (long)i;
 	return -1;
+}
+
+/* `pt`, MARKED, ASKED SOMETHING: by a relay, or itself where there is none now. */
+static void relayed_carried(const struct pull_target *pt, int carried)
+{
+	const long q = relayed_of(pt, wall_clock());
+
+	if (q >= 0)
+		relayed[q].directly = !carried;
 }
 
 /* `key` SAYS HELLO from `at`: reached there, unless that is where it went unanswered. */
@@ -69262,14 +69278,21 @@ static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_
 	}
 }
 
-/* `pt` ANSWERED what was asked of it, by a relay where it is marked. */
+/* `pt` ANSWERED what was asked of it: by a relay where it is marked, or itself where there was
+ * none to ask by, sec 2248, and then it is there and the mark over. Both devices of a person
+ * off at once were marked as each reached by the other; the one that came back answered every
+ * round, was taken for relayed to, and no line went to it for ten minutes. */
 static void way_answered(const struct pull_target *pt)
 {
 	const long q = relayed_of(pt, wall_clock());
 
 	quiet_ended(pt->pairing.node);
-	if (q >= 0)
+	if (q >= 0 && relayed[q].directly) {
+		say(FZN_ENTRY_DEBUG, "contact/devices", "%s answers itself: no longer reached by others alone", pt->host);
+		relayed[q].until = 0;
+	} else if (q >= 0) {
 		relayed[q].serves = 1;
+	}
 }
 
 /* `pt` relayed to first from `now`, in its own place or the one that ends
@@ -69296,6 +69319,7 @@ static void relayed_set(const struct pull_target *pt, uint64_t now)
 	(void)snprintf(relayed[at].host, sizeof(relayed[at].host), "%s", pt->host);
 	relayed[at].port = pt->port;
 	relayed[at].until = now + FZND_RELAYED_S;
+	relayed[at].directly = 0;
 	relayed[at].set_ms = mono_ms();
 }
 
