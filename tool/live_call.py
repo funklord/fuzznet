@@ -32,7 +32,8 @@ contact's. Each host's own client is a caller on its socket.
        nobody else rung (the seventh field `-`, sec 2054); the
        caller hangs up and the callee holds it no more. A ring said once and lost
        was a call never rung (sec 1039): fuzzypickles saw one in three missed
-    x  A and B ring each other at once; A answers B's: A's own ring ends at both
+    x  A and B ring each other at once; A answers B's, every word of the answer lost
+       but what B's ring said again brings (sec 2236): A's own ring ends at both
        ends as `crossed`, and neither keeps it in its history (sec 1997)
     i  B rings A and is stopped while ringing: A drops the call within seconds, not
        45; A rings B, gone, listed `unreached` while it rings (sec 1997), and
@@ -236,10 +237,11 @@ def main(argv):
 				             % (r.returncode, r.stdout + r.stderr))
 			print("livecheck: w: call-watch with no host there ended with status 1")
 			for who in port:
-				# B LOSES ITS ANSWER'S FIRST SAYING, sec 1498, in the fault
+				# A LOSES EACH SAYING OF ITS ANSWERS but what a ring brings, sec 2236
+				# (phase x). B LOSES ITS ANSWER'S FIRST SAYING, sec 1498, in the fault
 				# build: phase b's call goes up from the repeat alone.
+				os.environ["FZN_TUNE_LOSE_ANSWER"] = "2" if who == "a" else "1"
 				if who == "b":
-					os.environ["FZN_TUNE_LOSE_ANSWER"] = "1"
 					# AND CLOSES A CHANNEL nobody reads sooner than 15 s (e7).
 					os.environ["FZN_TUNE_MEDIA_FULL_MS"] = "6000"
 				started[who] = daemon(run, who, dirs[who], socks[who],

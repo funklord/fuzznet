@@ -113874,6 +113874,46 @@ In memory only: a host just started finds out again who is there.
 **Tests:** `responsible_test`, `live_later_many`, `live_estate_turns`. Sabotage: `sibling-turn-*`, `away-never-noted`,
 `keys-asked-of-each-that-is-off`.
 
+## 2235. A line reaches the device of a contact's that is there, 2026-12-31 {#contact-who-is-there}
+Status:  settled 2026-12-31
+Decides: contact-who-is-there
+
+**A line to a contact with twelve devices, eleven of them switched off, never arrived unless the one that was on stood among
+the first eight.** Only those were ever tried. Among the first eight it came, 3 s later for each that was off before it, and
+one round took 98 s. A person's old phones and laptops stay listed for as long as nobody takes them out.
+
+- **A contact's device that gave no answer is *quiet* until it answers or a frame of its own opens here**, in memory only.
+  The others are tried first, as they stand; then the quiet, whoever was asked longest ago first. In a round begun for news
+  one quiet device is tried, of a contact none of whose others answers.
+- **After the first that gives no answer the rest are asked at once** whether they are there, so the second wait is the last.
+- **Past the first eight** the rest that are not known to be quiet are tried too.
+- **Who was found quiet is not waited for again in the round**: not for the contact's exchange, the delivery, or a group's
+  acts and lines. Two waits are the most, so that one lost datagram is not taken for a device that is off. Four steps each
+  waited their own 3 s before.
+- **A quiet device is no relay** to the contact's others.
+
+The first line takes 1 to 7 s, one after it a second or two, and the first of a node just started 3 s. With all twelve off a
+round takes 3 to 6 s, and the line goes at the next in which one is heard.
+
+*Rejected:* keeping who is quiet on disk. A start finds it again in one wait, and what was kept would be wrong of the devices
+switched on meanwhile.
+
+*Not pinned:* that a group's lines and shares are not asked of a quiet device; only its acts are.
+
+**Tests:** `live_deliver_there`. Sabotage: `contact-host-quiet-never`, `contact-hosts-in-no-order`,
+`contact-hosts-not-looked-for-at-once`, `contact-host-waited-for-a-third-time`, `contact-talk-*`, `deliver-first-eight-alone`,
+`deliver-waits-for-the-quiet`, `relay-by-one-that-is-quiet`, `group-log-asked-of-the-quiet`.
+
+## 2236. A ring still said of a call answered is told so again, 2026-12-31 {#answer-to-a-ring}
+Status:  settled 2026-12-31
+Decides: answer-to-a-ring
+
+An answer is said three times (sec 1498), and the first sound heard counts as one too. With all three lost, and an end that
+has no microphone, the caller rang on until it gave up while the other sat in the call. The caller's ring, said each second, is
+now itself answered with *answered* where the call is up here.
+
+**Tests:** `live_call` b and x. Sabotage: `live-answer-not-said-to-a-ring`, `live-answer-said-once`.
+
 ## 2237. One reader of a request's words, 2026-12-31 {#next-word}
 Status:  settled 2026-12-31
 Decides: next-word

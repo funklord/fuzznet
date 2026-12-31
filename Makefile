@@ -10303,6 +10303,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_sound_once.py $(BUILD_DIR)/faults/fuzznetd
 	@# A LINE WHOSE TIME HAS COME, sent by one of many devices, sec 2213.
 	@TMPDIR=/dev/shm timeout 540 python3 tool/live_later_many.py $(BUILD_DIR)/faults/fuzznetd
+	@# A LINE TO A CONTACT eleven of whose twelve devices are off, sec 2235.
+	@TMPDIR=/dev/shm timeout 500 python3 tool/live_deliver_there.py $(BUILD_DIR)/faults/fuzznetd
 	@# A MACHINE NEEDED AND SILENT, woken by one of the others at a time, sec 2213.
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_wake_once.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 480 python3 tool/live_wake_again.py $(BUILD_DIR)/faults/fuzznetd
