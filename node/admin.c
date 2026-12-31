@@ -854,6 +854,10 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a peer key");
 	if (!next_word(&rest, &rest_len, &prekey_hex, &prekey_len))
 		return confirm_succession(admin, old, old_hex, old_len, reply, cap);
+	/* THE LINE'S WORD READ FIRST, NULL for none: read among the arguments of the
+	 * call that takes it, its length was passed before it was known. */
+	if (!next_word(&rest, &rest_len, &line, &line_len))
+		line = NULL;
 	/* A SUCCESSOR ALREADY JOINED, sec 1716: named by its key. */
 	if (prekey_len == 2u * FZN_PUBKEY_LEN) {
 		uint8_t successor[FZN_PUBKEY_LEN];
@@ -865,9 +869,7 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 		if (!fzn_node_admin_is_member(admin, successor))
 			return answer_text(reply, cap, FZN_REPLY_DENIED,
 			                   "that key has not joined this estate; join it first, or give its prekey");
-		if (!line_of(admin, old,
-		             next_word(&rest, &rest_len, &line, &line_len) ? line : NULL, line_len, cut,
-		             &drawn))
+		if (!line_of(admin, old, line, line_len, cut, &drawn))
 			return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
 		why = vote_at(admin, old, drawn);
 		if (why) {
@@ -894,9 +896,7 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 	if (memcmp(record.host, old, FZN_PUBKEY_LEN) == 0)
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED,
 		                   "a key is not its own successor");
-	if (!line_of(admin, old,
-	             next_word(&rest, &rest_len, &line, &line_len) ? line : NULL, line_len, cut,
-	             &drawn))
+	if (!line_of(admin, old, line, line_len, cut, &drawn))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
 
 	/* THE NEW KEY'S GRANT FIRST, answered with its card -- one it may pass

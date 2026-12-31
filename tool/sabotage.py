@@ -48817,6 +48817,13 @@ SABOTAGES = [
 		"\t\t\tn += !t->records[i].settled\n",
 		"one stolen key's changes keep out those that take it out; trusted_test -- sec 2220",
 	),
+	(
+		"rekey-line-word-unread",
+		"node/admin.c",
+		"\tif (!next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n",
+		"\tif (!next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n\tline_len = 0;\n",
+		"admin_test: a line said with a re-key is refused as no line -- sec 2223",
+	),
 ]
 
 

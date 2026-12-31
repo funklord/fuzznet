@@ -981,7 +981,7 @@ int main(void)
 	admin.rng = &rng_ops;
 	admin.card_lifetime = 86400u;
 	{
-		static fzn_revocation_t revoked_entries[8];
+		static fzn_revocation_t revoked_entries[16];
 		static fzn_revocation_store_t revoked;
 
 		static fzn_revocation_admin_t admins[8];
@@ -989,7 +989,7 @@ int main(void)
 
 		/* THE ADMIN CAPABILITY AND ITS TABLES, sec 416, at quorum 1 so
 		 * nothing else here changes. */
-		CHECK(fzn_revocation_store_init(&revoked, revoked_entries, 8) == FZN_CHAIN_OK
+		CHECK(fzn_revocation_store_init(&revoked, revoked_entries, 16) == FZN_CHAIN_OK
 		              && fzn_service_capability(7u, 3u, (const uint8_t *)FZN_NODE_ADMIN_NAME,
 		                                        sizeof(FZN_NODE_ADMIN_NAME) - 1u, &hash_ops,
 		                                        &state.config.admin_capability) == FZN_CHAIN_OK
@@ -1746,6 +1746,66 @@ int main(void)
 				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
 				              && says(detail, detail_len, want),
 				      "list succession did not name the re-key to a joined successor");
+			}
+			/* A LINE SAID WITH THE RE-KEY, sec 2223, is the one it draws. */
+			{
+				static struct node stolen, heir;
+				static uint8_t held[FZN_REVOCATION_LEN];
+				char h[(FZN_PREKEY_LEN_TOTAL * 2u) + 1u], old_key[(FZN_PUBKEY_LEN * 2u) + 1u],
+				        heir_key[(FZN_PUBKEY_LEN * 2u) + 1u];
+				uint8_t act[FZN_ROOT_ADD_LEN], before[FZN_ROOT_ACT_ID_LEN], after[FZN_ROOT_ACT_ID_LEN];
+				static const uint8_t NOTHING[FZN_REVOCATION_ID_LEN] = { 0 };
+				fzn_revocation_record_t vote;
+				size_t used;
+
+				CHECK(node_up(&stolen) && node_up(&heir), "fixture: a stolen device and its successor");
+				hex(stolen.id.prekey_record, FZN_PREKEY_LEN_TOTAL, h);
+				snprintf(line, sizeof(line), "add peer %s", h);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+				      "fixture: the stolen device paired");
+				hex(heir.id.prekey_record, FZN_PREKEY_LEN_TOTAL, h);
+				snprintf(line, sizeof(line), "add peer %s", h);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+				      "fixture: its successor paired");
+				hex(stolen.id.pubkey, FZN_PUBKEY_LEN, old_key);
+				hex(heir.id.pubkey, FZN_PUBKEY_LEN, heir_key);
+				CHECK(fzn_root_add_issue(stolen.id.pubkey, node.id.pubkey, &stolen.sign, act)
+				                      == FZN_ROOT_LOG_OK
+				              && fzn_node_journal_append_object(&journal, stolen.id.pubkey, &stolen.sign,
+				                                                act, sizeof(act), 2002u, NULL)
+				                         == FZN_NODE_JOURNAL_OK
+				              && fzn_node_journal_head(&journal, stolen.id.pubkey, before),
+				      "fixture: an act of its own");
+				snprintf(line, sizeof(line), "revoke peer %s", old_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && fzn_node_issued_revocation(admin.store, stolen.id.pubkey, held)
+				              && fzn_revocation_open(held, sizeof(held), &vote) == FZN_CHAIN_OK
+				              && memcmp(fzn_revocation_cut(vote), before, sizeof(before)) == 0,
+				      "fixture: voted out at its last act");
+				CHECK(fzn_root_add_issue(stolen.id.pubkey, heir.id.pubkey, &stolen.sign, act)
+				                      == FZN_ROOT_LOG_OK
+				              && fzn_node_journal_append_object(&journal, stolen.id.pubkey, &stolen.sign,
+				                                                act, sizeof(act), 2003u, NULL)
+				                         == FZN_NODE_JOURNAL_OK
+				              && fzn_node_journal_head(&journal, stolen.id.pubkey, after)
+				              && memcmp(before, after, sizeof(before)) != 0,
+				      "fixture: an act of the thief's");
+				used = ns.set.used;
+				snprintf(line, sizeof(line), "add succession %s %s", old_key, heir_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && ns.set.used == used + 1u,
+				      "fixture: re-keyed with no line said");
+				snprintf(line, sizeof(line), "add succession %s %s none", old_key, heir_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_node_issued_revocation(admin.store, stolen.id.pubkey, held)
+				              && fzn_revocation_open(held, sizeof(held), &vote) == FZN_CHAIN_OK
+				              && memcmp(fzn_revocation_cut(vote), NOTHING, sizeof(NOTHING)) == 0,
+				      "a line said with the re-key did not move the vote's");
+				ns.set.used = used + 1u;
 			}
 			/* A SUCCESSOR JOINS AS ITS PREDECESSOR DID, sec 707: a key paired
 			 * delegable is re-keyed by a card its successor can join by, and

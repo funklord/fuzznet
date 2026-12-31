@@ -113410,3 +113410,18 @@ alarms-kept-as-a-week-moves, alarms-kept-for-ever, alarms-kept-of-notes-gone, al
 alarms-kept-one-of-two-versions; catalog-pull-by-the-number, catalog-pull-older-newest-taken, catalog-pull-the-rest-left,
 catalog-pull-head-never-seen, catalog-serve-ready-of-the-one-before, catalog-serve-part-of-the-one-before;
 scan-newest-before-the-lock; files-put-refused-stays-wanted, files-put-refused-wants-no-more: each caught.
+
+## 2223. A line drawn stays drawn, and who is let in by what, 2026-12-31 {#line-stays-drawn}
+
+Status:  settled 2026-12-31
+Decides: line-stays-drawn
+
+`node/admin.c`, `node/auth.c` and `node/records.c` read whole as an adversary would. What was proved, each
+by a test that failed first:
+
+**A line said with a re-key was always refused.** `add succession OLD NEW none`, or with a record's id, answered
+"not a log entry id, nor none" (sec 499 has the word). It was read among the arguments of the call that took it,
+and its length passed before it was known: C leaves that order to the compiler, and ours takes the last first. So
+nobody could say of a stolen device re-keyed that none of its acts were to be kept. The word is read first now.
+
+**Tests:** `admin_test`. Sabotage: `rekey-line-word-unread`.
