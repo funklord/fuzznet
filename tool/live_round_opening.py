@@ -251,6 +251,10 @@ def main(argv):
 				     lambda: at in ask(socks["m4"], "get setting host=%s net/address" % keys["m0"]))
 				# M0 HELD STILL meanwhile: a hello of its own from loopback first, and m4 asks it there.
 				started["m4"].stop()
+				# WHERE M4 LAST HEARD IT let go of (sec 2218): silent at its address, m0 would be asked there.
+				for name in os.listdir(dirs["m4"]):
+					if re.fullmatch("87-[0-9a-f]{64}", name):
+						os.unlink(os.path.join(dirs["m4"], name))
 				os.kill(started["m0"].proc.pid, signal.SIGSTOP)
 				try:
 					up("m4")
