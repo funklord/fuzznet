@@ -72,7 +72,8 @@ struct fzn_node_tasks_state {
 	struct woken *woken;
 	size_t n_offers, n_turns, n_woken;
 	int moved, offers_known;
-	uint64_t looked_ms, started_ms;
+	uint64_t looked_ms, weighed_ms, started_ms;
+	int weigh; /* in this pass, also what is not offered here */
 	/* WHAT THE RECORDS SAY, read anew when something moved. */
 	fzn_task_t **tasks;
 	size_t n_tasks, cap_tasks;
@@ -1178,10 +1179,11 @@ static void wake(fzn_node_tasks_t *n, const fzn_task_t *t, const fzn_task_standi
 
 	if (!n->keep_on)
 		return;
+	/* ONCE FOR A TURN, each of those that are off: with one kept for a task, two that were better took
+	 * each other's place, and both were woken at each pass, 1440 times in an hour. */
 	for (i = 0; i < s->n_woken; i++)
-		if (!memcmp(s->woken[i].id, t->id, FZN_TASK_ID_LEN)) {
-			if (s->woken[i].run == st->run && s->woken[i].turn == st->turn
-			    && !memcmp(s->woken[i].host, key, FZN_TASK_ID_LEN))
+		if (!memcmp(s->woken[i].id, t->id, FZN_TASK_ID_LEN) && !memcmp(s->woken[i].host, key, FZN_TASK_ID_LEN)) {
+			if (s->woken[i].run == st->run && s->woken[i].turn == st->turn)
 				return;
 			break;
 		}
@@ -1364,6 +1366,14 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 	}
 	if (st.state == FZN_TASK_CLAIMED || st.state == FZN_TASK_WORKING)
 		return;
+	/* WHO MAY AND IN WHICH ORDER is asked of every host's facts, and only for what is to be taken. */
+	if (st.state != FZN_TASK_OPEN) {
+		if (n->undone && (why = undone_of(t, words, n_words, &st, &able, now, why_not)))
+			n->undone(n->ctx, t, why);
+		return;
+	}
+	if (!s->weigh && !offer_of(s, t->does, now))
+		return;
 	count_busy(s, t, now);
 	n_order = fzn_task_order(t, st.run, n->hash, s->hosts, s->n_hosts, order);
 	if (n_order == SIZE_MAX)
@@ -1373,8 +1383,6 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 	/* JUST BACK, it knows nothing yet of what the others did. */
 	if (why && n->undone && !(unheard && unheard <= t->next_ms))
 		n->undone(n->ctx, t, why);
-	if (st.state != FZN_TASK_OPEN)
-		return;
 	/* THE BEST THERE IS, OFF, is woken; and those better than this one that are on go first. */
 	for (i = 0; t->wake_ms && i < n_order; i++) {
 		const fzn_task_host_t *const h = &s->hosts[order[i]];
@@ -1437,6 +1445,51 @@ static void old_taken_back(fzn_node_tasks_t *n, uint64_t now)
 			s->moved = 1;
 }
 
+static int by_id(const void *a, const void *b)
+{
+	return memcmp(a, b, FZN_TASK_ID_LEN);
+}
+
+static int stated_yet(const struct fzn_node_tasks_state *s, const uint8_t id[FZN_TASK_ID_LEN])
+{
+	return s->n_ids && bsearch(id, s->ids, s->n_ids, sizeof(*s->ids), by_id) != NULL;
+}
+
+/* WHAT IS LEFT OF TASKS THERE ARE NO MORE: who was woken for them, and this host's words and votes,
+ * which were kept for good. Not at once: a vote binds, and a program may be at it yet. */
+static void gone_taken_back(fzn_node_tasks_t *n, uint64_t now)
+{
+	struct fzn_node_tasks_state *const s = n->state;
+	char member[2u * HEX_ID + 2u];
+	size_t i, k = 0;
+
+	for (i = 0; i < s->n_woken;) {
+		if (stated_yet(s, s->woken[i].id))
+			i++;
+		else
+			s->woken[i] = s->woken[--s->n_woken];
+	}
+	for (i = 0; i < s->n_words + s->n_votes; i++) {
+		const int word = i < s->n_words;
+		const uint8_t *const id = word ? s->words[i].task : s->votes[i - s->n_words].task;
+		const uint8_t *const by = word ? s->words[i].host : s->votes[i - s->n_words].voter;
+		const uint64_t last = word ? s->words[i].said_ms > s->words[i].until_ms ? s->words[i].said_ms : s->words[i].until_ms
+		                           : s->votes[i - s->n_words].held_ms;
+
+		if (memcmp(by, n->self, FZN_TASK_ID_LEN) != 0 || stated_yet(s, id) || now < last + FZN_NODE_TASKS_GONE_MS)
+			continue;
+		hex_of(id, FZN_TASK_ID_LEN, member);
+		member[HEX_ID] = '.';
+		hex_of(n->self, FZN_TASK_ID_LEN, member + HEX_ID + 1u);
+		if (change(n, word ? FZN_NODE_TASK_WORD_LIST : FZN_NODE_TASK_VOTE_LIST, member, NULL))
+			k++;
+	}
+	if (k) {
+		say(n, FZN_ENTRY_DEBUG, "%zu word(s) and votes of this host's are taken back, their tasks being gone for a week", k);
+		s->moved = 1;
+	}
+}
+
 void fzn_node_tasks_pass(fzn_node_tasks_t *n)
 {
 	struct fzn_node_tasks_state *const s = state_of(n);
@@ -1445,7 +1498,8 @@ void fzn_node_tasks_pass(fzn_node_tasks_t *n)
 	int lapsed = 0;
 
 	/* NOTHING ANYBODY STATED OR OFFERS: no host is asked after, which costs most. */
-	if (s && !s->moved && !s->n_tasks && !s->n_offers)
+	/* AND WHAT IS LEFT OF TASKS THERE WERE is looked at now and then. */
+	if (s && !s->moved && !s->n_tasks && !s->n_offers && (!(s->n_words + s->n_votes) || now < s->weighed_ms + 3600000u))
 		return;
 
 	/* AT ONCE WHERE SOMETHING CAME, but once a second at most; else each five seconds. */
@@ -1468,6 +1522,11 @@ void fzn_node_tasks_pass(fzn_node_tasks_t *n)
 	if (n->unheard_ms && !n->unheard_ms(n->ctx))
 		s->waits = 0;
 	old_taken_back(n, now);
+	s->weigh = now < s->weighed_ms || now >= s->weighed_ms + FZN_NODE_TASKS_WEIGH_MS;
+	if (s->weigh) {
+		s->weighed_ms = now;
+		gone_taken_back(n, now);
+	}
 	/* WHAT ONE TASK WROTE IS READ before the next is looked at, since a turn taken counts
 	 * against the places; so the hosts may be more by then, and `order` is made anew. */
 	for (i = 0; i < s->n_tasks; i++) {
@@ -1801,7 +1860,7 @@ int fzn_node_tasks_each(fzn_node_tasks_t *n, void (*each)(void *ctx, const fzn_n
 	const uint64_t now = s ? now_of(n) : 0u;
 	const uint64_t there = n && n->there_ms ? n->there_ms : FZN_NODE_TASKS_THERE_MS;
 	char why[WHY_MAX];
-	size_t *order, i, k, n_words;
+	size_t *order, i, j, k, n_words;
 
 	if (!s || !records_read(n))
 		return 0;
@@ -1817,8 +1876,11 @@ int fzn_node_tasks_each(fzn_node_tasks_t *n, void (*each)(void *ctx, const fzn_n
 		memset(&row, 0, sizeof(row));
 		row.task = s->tasks[i];
 		stands(s, row.task, words, n_words, now, &row.stands);
-		k = fzn_task_order(row.task, row.stands.run, n->hash, s->hosts, s->n_hosts, order);
-		able = able_of(s, row.task, words, n_words, &row.stands, order, k == SIZE_MAX ? 0u : k, now, there);
+		/* HOW MANY, in no order: that is for a plan. */
+		for (j = k = 0; j < s->n_hosts; j++)
+			if (fzn_task_may(row.task, &s->hosts[j], NULL, 0))
+				order[k++] = j;
+		able = able_of(s, row.task, words, n_words, &row.stands, order, k, now, there);
 		row.able = able.able;
 		row.tried = able.tried;
 		row.undone = undone_of(row.task, words, n_words, &row.stands, &able, now, why);

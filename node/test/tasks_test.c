@@ -62,12 +62,15 @@ static int stub_verify(void *ctx, const uint8_t pk[FZN_PUBKEY_LEN], const uint8_
 
 static const fzn_sign_ops_t SIGN = { stub_verify, stub_sign, NULL };
 
+static uint64_t hashed; /* how often: a host weighed for a task is a hash */
+
 static int mix_hash(void *ctx, uint8_t *out, size_t out_len, const uint8_t *in, size_t in_len)
 {
 	uint64_t h = 0x84222325cbf29ce4ull;
 	size_t i;
 
 	(void)ctx;
+	hashed++;
 	for (i = 0; i < in_len; i++)
 		h = (h ^ in[i]) * 0x100000001b3ull;
 	for (i = 0; i < out_len; i++) {
@@ -1097,6 +1100,79 @@ static void test_an_offer_nobody_keeps(void)
 	CHECK(state_at(0) != 0 && seen.able == 1u, "what no program does any more is offered for good, its daemon begun anew");
 }
 
+/* WHAT IT COSTS to have work that waits, and work of others: both were weighed at every pass. */
+static void test_what_waits_costs(void)
+{
+	uint64_t had;
+	char name[8];
+	int i;
+
+	/* TWO BETTER ONES OFF, woken once each. */
+	estate(3);
+	facts(3);
+	hosts[0].offers = hosts[1].offers = hosts[2].offers = 1;
+	steps(10000u, 1000u);
+	hosts[1].on = hosts[2].on = 0;
+	steps(7200000u, 5000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=1h twice=harmless")), "a whole task was not taken");
+	steps(3000000u, 5000u);
+	CHECK(hosts[1].kept_on == 1u && hosts[2].kept_on == 1u, "each of two better hosts that are off is not woken once for the turn");
+
+	estate(5);
+	facts(5);
+	steps(10000u, 1000u);
+	for (i = 0; i < 20; i++) {
+		(void)snprintf(name, sizeof(name), "w%d", i);
+		CHECK(state_on(0, name, SAYS("wake=no twice=harmless from=1800000000000")), "a whole task was not taken");
+	}
+	steps(30000u, 1000u);
+	had = hashed;
+	steps(600000u, 5000u);
+	CHECK(hashed - had < 100u, "every host is weighed at each pass for work whose time is to come");
+	for (i = 0; i < 20; i++) {
+		(void)snprintf(name, sizeof(name), "w%d", i);
+		CHECK(state_on(0, name, "do=other needs=nothing best=any until=never next=1m alive=4m longest=1h wake=no twice=harmless"), "a whole task was not taken");
+	}
+	steps(30000u, 1000u);
+	CHECK(strstr(undone, "no host of the estate may do it") == NULL, "that nobody offers it is told at once");
+	steps(60000u, 1000u);
+	CHECK(strstr(undone, "no host of the estate may do it") != NULL, "that nobody offers it is told to nobody");
+}
+
+/* WHAT IS LEFT OF A TASK DROPPED: each host's word and each voter's vote, for good. */
+static size_t n_left;
+static void one_left(void *ctx, const fzn_node_list_member_t *m)
+{
+	(void)ctx;
+	n_left += m->in != 0;
+}
+
+static size_t left_of(int i, const char *list)
+{
+	current = i;
+	n_left = 0;
+	(void)fzn_node_records_list_each(&hosts[i].nr, (const uint8_t *)list, strlen(list), one_left, NULL);
+	return n_left;
+}
+
+static void test_what_is_dropped_goes(void)
+{
+	estate(3);
+	facts(3);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "nightly", SAYS("wake=no twice=harmful")), "a whole task was not taken");
+	steps(200000u, 1000u);
+	CHECK(done_all() == 1u && left_of(0, "taskword") == 1u && left_of(0, "taskvote") == 3u, "the fixture: done, and agreed on by three");
+	as(0);
+	CHECK(fzn_node_tasks_drop(&hosts[0].tasks, "nightly", 7u) == FZN_NODE_TASKS_OK, "a task could not be dropped");
+	hosts[0].offers = hosts[1].offers = hosts[2].offers = 0;
+	steps(86400000u, 60000u);
+	CHECK(left_of(0, "taskvote") == 3u, "what a voter agreed to is forgotten while it may bind");
+	steps(604800000u, 600000u);
+	CHECK(!left_of(0, "taskword") && !left_of(0, "taskvote"), "what was said of a task that is gone is kept for good");
+}
+
 /* WHAT A TURN IS OF: the words the task had as it was given. */
 static void test_other_words_at_work(void)
 {
@@ -1422,6 +1498,8 @@ int main(int argc, char **argv)
 	test_at_night();
 	test_nobody_is_told();
 	test_an_offer_nobody_keeps();
+	test_what_waits_costs();
+	test_what_is_dropped_goes();
 	test_other_words_at_work();
 	test_no_second_beside_one_unheard();
 	test_back_with_old_records();

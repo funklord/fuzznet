@@ -44,6 +44,11 @@
 
 /* SO MANY TIMES IN A ROW a program may say that it cannot be done just now, before a person is told. */
 #define FZN_NODE_TASKS_PUT_OFF_MOST 12u
+/* WORK THAT IS NOT OFFERED HERE is weighed so seldom: for who is to be woken, and whether it is nobody's.
+ * Every host weighs every task, against every host. */
+#define FZN_NODE_TASKS_WEIGH_MS 15000u
+/* WHAT THIS HOST SAID OF A TASK there is no more is taken back after so long. */
+#define FZN_NODE_TASKS_GONE_MS 604800000u
 /* A PROGRAM that has not asked for work this long offers it no longer. */
 #define FZN_NODE_TASKS_OFFER_MS 90000u
 /* A HOST NOT HEARD THIS LONG is off: in a large estate each is heard from in its

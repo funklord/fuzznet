@@ -112389,6 +112389,14 @@ claim is no beginning: too few to agree on it before `until` is late like any ot
 A program offers by asking, and what it offered is a record: a daemon begun anew reads its own, and takes back what
 no program asks for within a minute and a half, where that had stood for good.
 
+**What waits costs nothing.** Every host weighed every task against every host each five seconds, the ones not due
+till tomorrow too: 200 of those among 1000 hosts were half a second of processor a pass, a tenth of one all day, on
+each machine. The hosts are weighed for work that is to be begun and offered here, and each 15 seconds for what is
+offered elsewhere, which this host only wakes others for or says that nobody does; the same pass is under a
+hundredth of a second. Who was woken is remembered for each host and no longer one for a task, where two better
+machines that were off took each other's place: 1440 holds in an hour, each a record sent to all, and two now. A
+host takes back its own words and votes of a task that was dropped, a week after they last could bind.
+
 **Once, and what that can mean.** An estate cut in two cannot both do a task on each side and never do it twice. So
 the statement says which of the two is worse. `twice=harmless`: the other side does it too, and where they meet the
 better host goes on. `twice=harmful`: a host begins only once most of up to five named hosts have said it may, and
@@ -112458,7 +112466,9 @@ Sabotage: `task-hosts-begin-as-the-better-comes`, `task-agreed-by-few`, `task-vo
 `task-stated-by-two-done-twice`, `task-other-voters-when-stated-anew`, `task-crash-waited-out-anew`,
 `task-seconds-taken-for-ms`, `task-clock-time-gone-by`, `task-again-moves-its-runs`, `task-late-as-stated-again`,
 `task-put-off-untold`, `task-put-off-counted-by-one-host`, `task-run-passed-untold`, `task-all-off-untold`,
-`task-claim-past-its-time`, `task-offer-of-before-kept`, `task-plan-says-no-date`, `delegated-view-clock-time-lost`, `delegated-view-left-out-unmarked`,
+`task-claim-past-its-time`, `task-offer-of-before-kept`, `task-plan-says-no-date`, `delegated-view-clock-time-lost`, `task-two-woken-by-turns`,
+`task-waiting-weighed-each-pass`, `task-of-others-never-weighed`, `task-words-of-the-gone-kept`,
+`task-votes-of-the-gone-at-once`, `delegated-view-left-out-unmarked`,
 `delegated-view-half-said-stated`, `delegated-view-wrong-not-at-its-field`, `delegated-view-plan-of-other-words`,
 `delegated-view-replaces-unasked`, `delegated-view-names-asked-each-time`.
 
