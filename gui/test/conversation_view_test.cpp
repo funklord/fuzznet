@@ -29,6 +29,7 @@
 #include "../draft_keeper.h"
 #include "../rpc_ask.h"
 #include "shot.h"
+#include "picture_node.h"
 #include "packed_picture.h"
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
@@ -5181,6 +5182,45 @@ int main(int argc, char **argv)
 		crew_on = 0;
 	}
 
+	/* THEIR PICTURE AT THE HEAD, sec 2225: bob's once it came, none of a group, and given to a
+	 * host whose own page names the conversation in place of the title. */
+	{
+		fzn_conversation_view w(node, nullptr);
+		picture_node pictures;
+		auto *face = w.findChild<QLabel *>("conversation_face");
+		int told = 0;
+		const auto shown = [&](const QPixmap &pm) {
+			const QImage i = pm.toImage();
+
+			return i.isNull() ? QColor() : i.pixelColor(i.width() * 3 / 4, i.height() / 2);
+		};
+
+		typing_contacts = 1;
+		pictures.add(QByteArray::fromHex(BOB), picture_bytes(QColor(0, 90, 0)));
+		w.answer_binary(picture_node::answer, &pictures);
+		w.on_face([&told]() { told++; });
+		w.resize(320, 480);
+		w.show();
+		CHECK(w.open("bob") && face && face->isVisible() && face->accessibleName() == "The picture of bob"
+		              && shown(face->pixmap(Qt::ReturnByValue)) != QColor(0, 90, 0),
+		      "no initial at the head of a conversation");
+		CHECK(picture_until([&]() { return shown(face->pixmap(Qt::ReturnByValue)) == QColor(0, 90, 0); }) && told == 1,
+		      "bob's picture did not come to the head of his conversation");
+		fzn_test_shot(&w, "conversation_view_face");
+		{
+			const fzn_test_dark dark(true);
+
+			app.processEvents();
+			fzn_test_shot(&w, "conversation_view_face_dark");
+		}
+		app.processEvents();
+		w.set_title_shown(false);
+		CHECK(!face->isVisible() && shown(w.face(40)) == QColor(0, 90, 0), "with the title hidden a face stood alone, or the host got none");
+		w.set_title_shown(true);
+		CHECK(face->isVisible() && w.open("uma") && shown(face->pixmap(Qt::ReturnByValue)) != QColor(0, 90, 0), "uma's conversation shows bob");
+		CHECK(w.open("@crew") && !face->isVisible() && w.face(40).isNull(), "a group's conversation shows a person");
+		typing_contacts = 0;
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "conversation_view");

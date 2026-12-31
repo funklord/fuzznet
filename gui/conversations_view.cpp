@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "fade_words.h"
+#include "face.h"
 #include "conversations_view.h"
 #include "type_here.h"
 #include "contrast.h"
@@ -314,7 +315,8 @@ static bool place_of(const QTreeWidget *tree, QTreeWidgetItem *item, bool flat, 
 
 fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                                QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_now(0)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc),
+      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_now(0)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -501,7 +503,11 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	fzn_answer_near(this, m_status);
 }
 
-fzn_conversations_view::~fzn_conversations_view() { delete m_rpc; }
+fzn_conversations_view::~fzn_conversations_view()
+{
+	delete m_faces;
+	delete m_rpc;
+}
 
 /* A CONVERSATION WRITTEN OUT AS TEXT, sec 1991: what was written said. */
 bool fzn_conversations_view::export_to(const QString &conversation, const QString &path)
@@ -918,49 +924,27 @@ void fzn_conversations_view::set_badge(std::function<QString(const QString &, bo
 
 QString fzn_conversations_view::refused(const QString &action) const { return m_refused.value(action); }
 
-/* A HUE DARKENED until white on it reads (WCAG's 4.5:1), and no further. */
-static QColor under_white(int hue) { return qtkit_readable(QColor::fromHsl(hue, 150, 100), Qt::white); }
+QColor fzn_conversations_view::initial_colour(const QString &name) { return fzn_face_colour(name, QByteArray()); }
 
-QColor fzn_conversations_view::initial_colour(const QString &name)
+QColor fzn_conversations_view::key_colour(const QByteArray &key) { return fzn_face_colour(QString(), key); }
+
+int fzn_conversations_view::face_px() const { return fzn_face_row_px(fontMetrics(), m_flat && qtkit_touch()); }
+
+/* EVERY CONTACT'S FACE DRAWN, the rows left where they are: what a picture that came changes. */
+void fzn_conversations_view::draw_faces()
 {
-	/* A HUE FROM THE NAME by FNV-1a, stable across runs where qHash is
-	 * seeded per process; then darkened until white on it clears 4.5:1. */
-	uint32_t h = 2166136261u;
-	for (const QChar ch : name.toCaseFolded())
-		h = (h ^ ch.unicode()) * 16777619u;
-	return under_white((int)(h % 360u));
+	for (QTreeWidgetItemIterator it(m_tree); *it; ++it) {
+		QTreeWidgetItem *item = *it;
+
+		if (item->data(0, ROLE_KIND).toInt() == ROW_CONTACT && item->data(0, ROLE_KEY).toByteArray().size() == 32)
+			item->setIcon(0, m_faces->icon(item->text(0).left(item->data(0, ROLE_NAME_LEN).toInt()),
+			                               item->data(0, ROLE_KEY).toByteArray(), face_px(), devicePixelRatioF()));
+	}
 }
 
-QColor fzn_conversations_view::key_colour(const QByteArray &key)
-{
-	/* A HUE FROM THE KEY'S FIRST BYTES, darkened as `initial_colour`. */
-	const uint32_t h = key.size() >= 4 ? ((uint32_t)(uint8_t)key[0] << 8 | (uint8_t)key[1]) : 0u;
-	return under_white((int)(h % 360u));
-}
+void fzn_conversations_view::picture_event(const QString &) { m_faces->picture_event(); }
 
-static QIcon initial_icon(const QString &name, const QByteArray &key)
-{
-	const int px = 32;
-	QPixmap pm(px, px);
-	QPainter p;
-	QFont f;
-
-	pm.fill(Qt::transparent);
-	p.begin(&pm);
-	p.setRenderHint(QPainter::Antialiasing);
-	p.setPen(Qt::NoPen);
-	/* BY KEY where there is one (sec 1496): two contacts called Anna. */
-	p.setBrush(key.size() == 32 ? fzn_conversations_view::key_colour(key)
-	                            : fzn_conversations_view::initial_colour(name));
-	p.drawEllipse(0, 0, px, px);
-	f.setBold(true);
-	f.setPixelSize(px / 2);
-	p.setFont(f);
-	p.setPen(Qt::white);
-	p.drawText(QRect(0, 0, px, px), Qt::AlignCenter, name.left(1).toUpper());
-	p.end();
-	return QIcon(pm);
-}
+void fzn_conversations_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
 
 /* HOW LONG A LINE HAS WAITED, in the largest unit that says it. */
 static QString waited_words(uint32_t s)
@@ -973,11 +957,12 @@ static QString waited_words(uint32_t s)
 
 /* A GROUP'S MARK in the one list a phone shows, sec 1245: two heads, in
  * the text's own colour. */
-static QIcon group_icon(const QPalette &pal)
+static QIcon group_icon(const QPalette &pal, int px, qreal dpr)
 {
-	QPixmap pm(16, 16);
+	QPixmap pm(qRound(px * dpr), qRound(px * dpr));
 	pm.fill(Qt::transparent);
 	QPainter p(&pm);
+	p.scale(pm.width() / 16.0, pm.height() / 16.0);
 	p.setRenderHint(QPainter::Antialiasing, true);
 	p.setPen(Qt::NoPen);
 	p.setBrush(pal.color(QPalette::Text));
@@ -985,6 +970,8 @@ static QIcon group_icon(const QPalette &pal)
 	p.drawEllipse(QRectF(9, 2, 6, 6));
 	p.drawRoundedRect(QRectF(0, 9, 8, 6), 2, 2);
 	p.drawRoundedRect(QRectF(8, 9, 8, 6), 2, 2);
+	p.end();
+	pm.setDevicePixelRatio(dpr);
 	return QIcon(pm);
 }
 
@@ -1012,6 +999,7 @@ void fzn_conversations_view::lay_out()
 	qtkit_keep_place place(m_tree, 0, ROLE_PLACE);
 	m_laying = true;
 	m_tree->clear();
+	m_tree->setIconSize(QSize(face_px(), face_px()));
 	QTreeWidgetItem *contacts = nullptr, *group_head = nullptr, *away = nullptr;
 	size_t away_unread = 0;
 	/* WHICH OF COLUMNS 1-4 HOLD ANYTHING: an empty one takes no width
@@ -1059,11 +1047,11 @@ void fzn_conversations_view::lay_out()
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, ROLE_NAME_LEN, r.name_len);
 		if (m_flat && is_group) {
-			item->setIcon(0, group_icon(palette()));
+			item->setIcon(0, group_icon(palette(), face_px(), devicePixelRatioF()));
 			item->setData(0, Qt::AccessibleDescriptionRole, tr("a group"));
-		} else if (m_flat) {
-			/* A PICTURE FOR A CONTACT, its initial (sec 1264). */
-			item->setIcon(0, initial_icon(r.name, r.key));
+		} else if (!is_group && r.key.size() == 32) {
+			/* THE PICTURE THEY CHOSE, or their initial (secs 1264, 2225). */
+			item->setIcon(0, m_faces->icon(r.name, r.key, face_px(), devicePixelRatioF()));
 		}
 		/* THE UNREAD COUNT AS A MARK, bold in the highlight's colour, and
 		 * said in words to a screen reader. */
@@ -1245,6 +1233,7 @@ bool fzn_conversations_view::create_group(const QString &name)
 
 bool fzn_conversations_view::refresh()
 {
+	m_faces->look();
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	size_t room = m_room ? m_room : CONVERSATIONS_FIRST;
 	auto *newest = (fzn_rpc_newest_entry_t *)calloc(room, sizeof(fzn_rpc_newest_entry_t));

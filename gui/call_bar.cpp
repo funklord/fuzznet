@@ -1,5 +1,6 @@
 /* One line for the call that matters: call_bar.h, fuzznet sec 1238. */
 #include "call_bar.h"
+#include "face.h"
 #include "plain_label.h"
 #include "call_audio.h"
 #include "clock_words.h"
@@ -83,7 +84,8 @@ protected:
 
 fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QString &node_socket, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_audio(new fzn_call_audio(ask, ask_ctx)),
-      m_video(node_socket.isEmpty() ? nullptr : new fzn_call_video(node_socket, this))
+      m_video(node_socket.isEmpty() ? nullptr : new fzn_call_video(node_socket, this)),
+      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_face(); }))
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	/* NAMED, so a host or a test finds each widget (sec 1491). */
@@ -138,7 +140,17 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_col->addWidget(m_picture);
 	m_row = new QBoxLayout(QBoxLayout::LeftToRight);
 	m_col->addLayout(m_row);
-	m_row->addWidget(m_said, 1);
+	/* WHO IT IS WITH, their picture or initial beside the words (sec 2225). */
+	m_face = fzn_plain_label(this);
+	m_face->setObjectName(QStringLiteral("call_bar_face"));
+	m_face->setAlignment(Qt::AlignCenter);
+	m_face->hide();
+	m_named = new QWidget(this);
+	m_named_row = new QBoxLayout(QBoxLayout::LeftToRight, m_named);
+	fzn_no_margins(m_named_row);
+	m_named_row->addWidget(m_face);
+	m_named_row->addWidget(m_said, 1);
+	m_row->addWidget(m_named, 1);
 	/* DECLINE ON THE LEFT, ANSWER ON THE RIGHT, as a phone's own dialer
 	 * has them -- side by side in the bar and on the screen alike. */
 	/* WHAT ANSWER ENDS, above the two at a phone's width (sec 2101). */
@@ -216,6 +228,7 @@ fzn_call_bar::~fzn_call_bar()
 	delete m_window;
 	delete m_video;
 	delete m_audio;
+	delete m_faces;
 	delete m_rpc;
 }
 
@@ -275,6 +288,29 @@ void fzn_call_bar::carry(const QString &id, bool up)
 	}
 	if (m_video && !m_video->running())
 		(void)m_video->start(id);
+}
+
+void fzn_call_bar::picture_event(const QString &) { m_faces->picture_event(); }
+
+void fzn_call_bar::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
+
+/* LARGE WHILE IT RINGS OVER THE WHOLE SCREEN, two lines tall beside the words, and gone where
+ * the call's own picture stands. */
+void fzn_call_bar::draw_face()
+{
+	const bool shown = m_whose.size() == 32 && m_picture->isHidden() && !m_theirs_shown;
+	const int px = fontMetrics().height() * (m_screen_on ? 6 : 2);
+
+	m_face->setPixmap(shown ? m_faces->face(m_who, m_whose, px, devicePixelRatioF()) : QPixmap());
+	m_face->setAccessibleName(shown ? tr("The picture of %1").arg(m_who) : QString());
+	m_face->setVisible(shown);
+	/* THE TWO IN THE MIDDLE TOGETHER over the whole screen. */
+	const bool above = shown && m_screen_on;
+	m_named_row->setStretchFactor(m_face, above ? 1 : 0);
+	m_face->setAlignment(above ? Qt::AlignHCenter | Qt::AlignBottom : Qt::AlignCenter);
+	m_said->setAlignment(above          ? Qt::AlignHCenter | Qt::AlignTop
+	                     : m_screen_on ? Qt::AlignCenter
+	                                   : Qt::AlignLeft | Qt::AlignVCenter);
 }
 
 bool fzn_call_bar::refresh()
@@ -405,6 +441,12 @@ bool fzn_call_bar::refresh()
 			m_ended = tr("The call with %1: %2.").arg(it->who, QString::fromUtf8(fzn_rpc_ended_words(reason)));
 		m_ended_at = t;
 	}
+	/* THE CALLER'S, or whom a call of two is with; none of a group's. */
+	m_whose = chosen && chosen->has_user && (chosen->state == FZN_RPC_RINGING_IN || !chosen->has_group)
+	                  ? QByteArray((const char *)chosen->user, 32)
+	                  : QByteArray();
+	if (chosen)
+		m_faces->look();
 	m_id = chosen ? QString::fromLatin1(chosen->id) : QString();
 	m_state = chosen ? chosen->state : 0;
 	m_who = chosen ? m_seen.value(m_id).who : QString();
@@ -467,6 +509,7 @@ bool fzn_call_bar::refresh()
 		if (m_ringing_told)
 			m_ringing_told(ringing);
 	}
+	draw_face();
 	/* HIDDEN WHILE THERE IS NOTHING TO SAY. */
 	setVisible(!m_said->text().isEmpty());
 	return true;
@@ -518,17 +561,17 @@ void fzn_call_bar::resizeEvent(QResizeEvent *event)
  * Android 16). Beside them again at a desktop's. */
 void fzn_call_bar::place_words()
 {
-	const bool beside = m_row->indexOf(m_said) >= 0;
+	const bool beside = m_row->indexOf(m_named) >= 0;
 
 	if (m_phone && beside) {
-		m_row->removeWidget(m_said);
-		m_col->insertWidget(m_col->indexOf(m_picture) + 1, m_said);
+		m_row->removeWidget(m_named);
+		m_col->insertWidget(m_col->indexOf(m_picture) + 1, m_named);
 		/* AND A FIFTH BUTTON under the four, which fill the width. */
 		m_row->removeWidget(m_screen);
 		m_col->addWidget(m_screen);
 	} else if (!m_phone && !beside) {
-		m_col->removeWidget(m_said);
-		m_row->insertWidget(0, m_said, 1);
+		m_col->removeWidget(m_named);
+		m_row->insertWidget(0, m_named, 1);
 		m_col->removeWidget(m_screen);
 		m_row->insertWidget(m_row->indexOf(m_camera) + 1, m_screen);
 	}
@@ -660,6 +703,7 @@ void fzn_call_bar::show_pictures()
 	if ((m_remote.isNull() && m_own.isNull()) || m_theirs_shown) {
 		m_picture->clear();
 		m_picture->hide();
+		draw_face();
 		return;
 	}
 	QImage canvas(320, 240, QImage::Format_RGB32);
@@ -686,6 +730,7 @@ void fzn_call_bar::show_pictures()
 	p.end();
 	m_picture->setPixmap(QPixmap::fromImage(canvas));
 	m_picture->show();
+	draw_face();
 }
 
 void fzn_call_bar::log(const QString &line)
@@ -727,7 +772,8 @@ void fzn_call_bar::as_screen(bool on)
 	m_row->setDirection(on ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
 	const QFont big = on ? scaled(font(), 1.8) : font();
 	m_said->setFont(big);
-	m_said->setAlignment(on ? Qt::AlignCenter : Qt::AlignLeft | Qt::AlignVCenter);
+	m_named_row->setDirection(on ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+	draw_face();
 	for (QPushButton *b : { m_answer, m_decline }) {
 		b->setFont(big);
 		b->setMinimumHeight(on ? 4 * QFontMetrics(big).height() : 0);

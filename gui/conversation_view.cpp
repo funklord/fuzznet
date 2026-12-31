@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "fade_words.h"
+#include "face.h"
 #include "conversation_view.h"
 #include "type_here.h"
 #include <qtkit/qtkit_style.h>
@@ -796,7 +797,12 @@ static QString both_drafts(const QString &first, const QString &second)
 
 fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                              QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0), m_held(new held)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0),
+      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() {
+	      draw_face();
+	      if (m_face_changed)
+		      m_face_changed();
+      })), m_held(new held)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -983,7 +989,17 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	qtkit_choose_by_screen_reader(m_suggest, [this](const QModelIndex &at) { (void)send_suggested(at.row()); });
 	auto *col = new QVBoxLayout(this);
-	col->addWidget(m_title);
+	/* THEIR PICTURE beside their name, sec 2225. */
+	m_face = fzn_plain_label(this);
+	m_face->setObjectName(QStringLiteral("conversation_face"));
+	m_face->hide();
+	{
+		auto *head = new QHBoxLayout;
+
+		head->addWidget(m_face);
+		head->addWidget(m_title, 1);
+		col->addLayout(head);
+	}
 	col->addWidget(m_lines, 1);
 	auto *older = new QHBoxLayout;
 	older->addWidget(m_older);
@@ -1291,6 +1307,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	delete m_voice;
 	qDeleteAll(m_kept);
 	delete m_copies;
+	delete m_faces;
 	delete m_rpc;
 }
 
@@ -1402,6 +1419,8 @@ bool fzn_conversation_view::open(const QString &contact)
 	/* WHETHER THEY ARE TYPING, said as the conversation opens rather than at
 	 * the watch's next look (sec 1785). */
 	(void)look_typing();
+	m_faces->look();
+	draw_face();
 	m_send->setEnabled(!contact.isEmpty());
 	m_find_open->setEnabled(!contact.isEmpty());
 	m_send_file->setEnabled(!contact.isEmpty());
@@ -2124,6 +2143,7 @@ void fzn_conversation_view::set_title_shown(bool shown)
 {
 	m_title_shown = shown;
 	m_title->setVisible(m_title_shown && !m_low);
+	draw_face();
 }
 
 void fzn_conversation_view::set_watch_ms(int ms)
@@ -2355,6 +2375,30 @@ void fzn_conversation_view::typing_stop()
 	(void)(m_typing_group ? fzn_rpc_typing_group : fzn_rpc_typing)(&m_rpc->c,
 	                                                             (const uint8_t *)m_typing_key.constData(), 0,
 	                                                             nullptr);
+}
+
+void fzn_conversation_view::picture_event(const QString &) { m_faces->picture_event(); }
+
+void fzn_conversation_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
+
+QPixmap fzn_conversation_view::face(int px)
+{
+	const QByteArray key = typing_key();
+
+	return key.size() == 32 && !m_typing_group ? m_faces->face(m_contact, key, px, devicePixelRatioF()) : QPixmap();
+}
+
+void fzn_conversation_view::on_face(std::function<void()> changed) { m_face_changed = std::move(changed); }
+
+/* NONE OF A GROUP, whose icon it keeps elsewhere, nor where the host's page names whom it is
+ * with: it draws `face` itself. */
+void fzn_conversation_view::draw_face()
+{
+	const QPixmap pm = m_title->isHidden() ? QPixmap() : face(2 * fontMetrics().height());
+
+	m_face->setPixmap(pm);
+	m_face->setAccessibleName(pm.isNull() ? QString() : tr("The picture of %1").arg(m_contact));
+	m_face->setVisible(!pm.isNull());
 }
 
 void fzn_conversation_view::typing_event(const QString &name)
@@ -6058,6 +6102,7 @@ void fzn_conversation_view::apply_touch()
 	 * well, and that is when stickers are suggested. */
 	m_low = m_bubbles->narrow && width() >= 2 * height();
 	m_title->setVisible(m_title_shown && !m_low);
+	draw_face();
 	m_suggest->setVisible(m_suggest->count() > 0 && !m_low);
 	/* AND WHERE ITS BUTTONS WOULD CROWD IT: a host pinning touch off at a
 	 * phone's width, or a font twice as large, left the line 40 to 70 px

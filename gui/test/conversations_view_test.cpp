@@ -13,6 +13,7 @@
 #include "../contrast.h"
 #include "../later_lines.h"
 #include "shot.h"
+#include "picture_node.h"
 #include "../menu_exec.h"
 
 #include <QAccessible>
@@ -1899,6 +1900,49 @@ int main(int argc, char **argv)
 			place->click();
 		CHECK(went == "bob" && !w.later()->opened(), "a line that waits did not lead to its chat");
 		later_waits = 0;
+	}
+	/* THE PICTURE BOB CHOSE on his row, at a phone's width and at a desktop's, sec 2225, the
+	 * rows left where they are; another contact keeps the initial. */
+	{
+		fzn_conversations_view w(node, nullptr);
+		picture_node pictures;
+		const QByteArray bob = QByteArray::fromHex(BOB);
+		auto *tree = w.findChild<QTreeWidget *>();
+		const auto on_row = [&](const char *who) {
+			for (QTreeWidgetItemIterator it(tree); *it; ++it)
+				if ((*it)->text(0).startsWith(who) && !(*it)->icon(0).isNull()) {
+					const QImage i = (*it)->icon(0).pixmap(tree->iconSize()).toImage();
+
+					return i.pixelColor(i.width() * 3 / 4, i.height() / 2);
+				}
+			return QColor();
+		};
+
+		pictures.add(bob, picture_bytes(QColor(0, 90, 0)));
+		w.answer_binary(picture_node::answer, &pictures);
+		w.resize(320, 600);
+		w.show();
+		CHECK(w.refresh() && w.flat() && on_row("bob").isValid() && on_row("bob") != QColor(0, 90, 0), "fixture: bob's initial");
+		QTreeWidgetItem *const row = tree->topLevelItem(0);
+		CHECK(picture_until([&]() { return on_row("bob") == QColor(0, 90, 0); }), "bob's picture did not come to his row");
+		CHECK(tree->topLevelItem(0) == row, "a picture that came filled the list again under the hand");
+		CHECK(on_row("dan").isValid() && on_row("dan") != QColor(0, 90, 0), "dan, who chose none, has no initial");
+		w.resize(800, 600);
+		app.processEvents();
+		CHECK(!w.flat() && on_row("bob") == QColor(0, 90, 0), "a desktop's list shows no picture");
+		pictures.add(bob, picture_bytes(QColor(0, 0, 120)));
+		w.picture_event("bob");
+		CHECK(picture_until([&]() { return on_row("bob") == QColor(0, 0, 120); }), "told of a change, his row kept the picture before it");
+		CHECK(!pictures.on_window, "the pictures were asked for on the window's thread");
+		w.picture_event("own");
+		fzn_test_shot(&w, "conversations_view_faces");
+		{
+			const fzn_test_dark dark(true);
+
+			app.processEvents();
+			fzn_test_shot(&w, "conversations_view_faces_dark");
+		}
+		app.processEvents();
 	}
 	CHECK(0, "deliberate");
 	failures--;

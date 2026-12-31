@@ -11,6 +11,8 @@
 #include "../call_video.h"
 #include "../contrast.h"
 #include "../rpc_ask.h"
+#include "shot.h"
+#include "picture_node.h"
 
 #include <QApplication>
 #include <QColor>
@@ -399,6 +401,45 @@ int main(int argc, char **argv)
 		      "a call after a muted one said Unmute while its microphone was on");
 	}
 
+	/* WHO CALLS, AS THE PICTURE THEY CHOSE, sec 2225: beside the words, large over the whole
+	 * screen, gone with the call; a group's call shows the caller while it rings. */
+	{
+		fzn_call_bar w(node, nullptr);
+		picture_node pictures;
+		QLabel *face = w.findChild<QLabel *>("call_bar_face");
+		const auto shown = [&]() {
+			const QImage i = face->pixmap(Qt::ReturnByValue).toImage();
+
+			return face->isHidden() || i.isNull() ? QColor() : i.pixelColor(i.width() * 3 / 4, i.height() / 2);
+		};
+
+		pictures.add(QByteArray::fromHex(BOB), picture_bytes(QColor(0, 90, 0)));
+		w.answer_binary(picture_node::answer, &pictures);
+		snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB);
+		CHECK(w.refresh() && face && shown().isValid() && face->accessibleName() == "The picture of bob", "no face beside who calls");
+		CHECK(picture_until([&]() { return shown() == QColor(0, 90, 0); }), "bob calls, and his picture is not shown");
+		const int beside = face->pixmap(Qt::ReturnByValue).height();
+		w.resize(360, 640);
+		fzn_test_shot(&w, "call_bar_face");
+		{
+			const fzn_test_dark dark(true);
+
+			app.processEvents();
+			fzn_test_shot(&w, "call_bar_face_dark");
+		}
+		app.processEvents();
+		w.set_screen(true);
+		CHECK(w.refresh() && w.screen() && face->pixmap(Qt::ReturnByValue).height() >= 3 * beside, "over the whole screen his picture is no larger");
+		if (const char *dir = getenv("FZN_SHOT_DIR")) {
+			w.resize(320, 640);
+			w.show();
+			app.processEvents();
+			(void)w.grab().save(QString::fromUtf8(dir) + "/call_bar_face-screen.png");
+		}
+		snprintf(live, sizeof live, "0");
+		CHECK(w.refresh() && !shown().isValid(), "a face stood in the bar with no call");
+	}
+
 	/* OF TWO, THE ONE RINGING HERE. */
 	snprintf(live, sizeof live, "2 " OUT ",up,1," BOB " " IN ",ringing-in,1," BOB);
 	CHECK(bar.refresh() && bar.shown_id() == IN
@@ -659,9 +700,11 @@ int main(int argc, char **argv)
 		QCoreApplication::processEvents();
 		{
 			const QLabel *words = thin.findChild<QLabel *>("call_bar_text");
+			/* IN THE BAR, whatever line they stand in within it. */
+			const auto at = [&]() { return QRect(words->mapTo(&thin, QPoint(0, 0)), words->size()); };
 			QStringList wrong;
 			for (QPushButton *b : thin.findChildren<QPushButton *>())
-				if (b->isVisible() && words && words->geometry().bottom() >= b->geometry().top())
+				if (b->isVisible() && words && at().bottom() >= b->geometry().top())
 					wrong << QStringLiteral("not above %1").arg(b->text());
 			if (words && words->width() < 300)
 				wrong << QStringLiteral("%1 wide").arg(words->width());
@@ -675,8 +718,8 @@ int main(int argc, char **argv)
 			thin.resize(900, 200);
 			QCoreApplication::processEvents();
 			const QPushButton *hang = thin.findChild<QPushButton *>("call_bar_hangup");
-			CHECK(words && hang && words->geometry().right() < hang->geometry().left()
-			              && words->geometry().bottom() >= hang->geometry().top(),
+			CHECK(words && hang && at().right() < hang->geometry().left()
+			              && at().bottom() >= hang->geometry().top(),
 			      "at a desktop's width the bar's words were not beside the buttons again");
 		}
 		thin.hide();

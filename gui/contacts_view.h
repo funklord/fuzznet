@@ -134,6 +134,22 @@ public:
 	bool allow_camera_offered() const;
 	bool camera_running() const;
 
+	/* THIS USER'S PICTURE, sec 2225: whether one can be chosen, which a node of before it does
+	 * not say; the one there is, empty for none; one chosen from a file, made small and plain
+	 * off the window's thread and given to the node; and taken away. False where it is not begun:
+	 * what came of it is said on the status line. */
+	bool picture_offered() const;
+	QByteArray my_picture() const;
+	bool set_picture(const QString &path);
+	bool clear_picture();
+	/* A PERSON'S PICTURE CHANGED: a host subscribed to fuzznetd's events calls this on
+	 * `event picture WHOSE`; without it the view looks again as it refreshes, at most each
+	 * half minute. The pictures are asked for in binary, which a test answers. */
+	void picture_event(const QString &whose);
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
+
 	/* WHAT IS ON SCREEN: each contact as NAME KEY16, each request as
 	 * PROPOSED KEY16, the name line, and the status line. */
 	QStringList contacts() const;
@@ -158,6 +174,13 @@ private:
 	QWidget *m_answer_row = nullptr;
 	struct fzn_gui_rpc *m_rpc;
 	class fzn_ask_aside *m_aside;
+	/* The pictures, and this user's own being given or taken away. */
+	class fzn_faces *m_faces;
+	class fzn_ask_aside *m_giving;
+	QWidget *m_picture_box = nullptr;
+	QLabel *m_picture = nullptr, *m_picture_said = nullptr;
+	QPushButton *m_picture_choose = nullptr, *m_picture_clear = nullptr;
+	void draw_faces();
 	struct keys;
 	keys *m_keys; /* each row's full key, contacts' and requests' */
 

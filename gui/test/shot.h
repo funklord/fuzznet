@@ -20,9 +20,11 @@
 #include <QApplication>
 #include <QCalendarWidget>
 #include <QCoreApplication>
+#include <QFont>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLayout>
+#include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -52,6 +54,31 @@ static void fzn_test_mends(void)
 	(void)qtkit_style::install(*app);
 }
 Q_COREAPP_STARTUP_FUNCTION(fzn_test_mends)
+
+/* A DARK DESKTOP, or a dark phone with its words half as large again (`large`), while this
+ * lives: the program's colours and font are put back after. */
+struct fzn_test_dark {
+	explicit fzn_test_dark(bool large = false) : m_palette(QApplication::palette()), m_font(QApplication::font())
+	{
+		QFont font = m_font;
+
+		QApplication::setPalette(QPalette(QColor(49, 54, 59), QColor(35, 38, 41)));
+		if (large)
+			font.setPointSizeF(font.pointSizeF() * 1.5);
+		QApplication::setFont(font);
+	}
+	~fzn_test_dark()
+	{
+		QApplication::setFont(m_font);
+		QApplication::setPalette(m_palette);
+	}
+	fzn_test_dark(const fzn_test_dark &) = delete;
+	fzn_test_dark &operator=(const fzn_test_dark &) = delete;
+
+private:
+	QPalette m_palette;
+	QFont m_font;
+};
 
 /* A FINGER'S SIZES while this lives, as a phone's program has them (qtkit_set_touch):
  * made before the view it is for. There has to be a finger, or qtkit keeps a mouse's. */

@@ -360,6 +360,18 @@ public:
 	 * Whom the view shows typing to this user now -- the open conversation's
 	 * contact or nobody -- and whether this user's typing is being told. */
 	void typing_event(const QString &name);
+	/* A PERSON'S PICTURE CHANGED, sec 2225: a host subscribed to fuzznetd's events calls this
+	 * on `event picture WHOSE`; without it the view looks again as it refreshes, at most each
+	 * half minute. The pictures are asked for in binary, which a test answers. */
+	void picture_event(const QString &whose);
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
+	/* THEIR PICTURE, or their initial, `px` across: for a host whose own page names the
+	 * conversation in place of the title, told by `on_face` when it is another. Null for a
+	 * group and where none is open. */
+	class QPixmap face(int px);
+	void on_face(std::function<void()> changed);
 	bool look_typing();
 	QString typing_shown() const;
 	bool typing_told() const { return m_typing_on; }
@@ -694,6 +706,10 @@ private:
 	uint32_t m_now;
 
 	QLabel *m_title;
+	QLabel *m_face = nullptr;
+	class fzn_faces *m_faces;
+	std::function<void()> m_face_changed;
+	void draw_face();
 	/* "NAME is typing", under the lines (sec 1785). */
 	QLabel *m_typing = nullptr;
 	/* THIS USER'S TYPING TOLD TO the open contact: its key, read once a

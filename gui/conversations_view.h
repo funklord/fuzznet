@@ -203,6 +203,13 @@ public:
 	 * empty where it can. As `actions` last offered it. */
 	QString refused(const QString &action) const;
 
+	/* A PERSON'S PICTURE CHANGED, sec 2225: a host subscribed to fuzznetd's events calls this
+	 * on `event picture WHOSE`; without it the view looks again as it refreshes, at most each
+	 * half minute. The pictures are asked for in binary, which a test answers. */
+	void picture_event(const QString &whose);
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
 	/* A CONTACT'S PICTURE WHERE THERE IS NONE, sec 1264, fuzzypickles' walk
 	 * against LINE: the name's initial in a circle of a colour the name
 	 * picks, the same everywhere for one name, dark enough that its white
@@ -305,6 +312,9 @@ private:
 	QHash<QString, QString> m_refused;
 
 	struct fzn_gui_rpc *m_rpc;
+	class fzn_faces *m_faces; /* their pictures */
+	int face_px() const;
+	void draw_faces();
 	std::function<void(const QString &)> m_open;
 	std::function<void(const QString &, const QString &)> m_act;
 	uint32_t m_now;

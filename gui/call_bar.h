@@ -76,6 +76,13 @@ public:
 	 * once up, and say an ending. Whether the node answered. A microphone
  * refused is looked at again (sec 2100). */
 	bool refresh();
+	/* A PERSON'S PICTURE CHANGED, sec 2225: a host subscribed to fuzznetd's events calls this
+	 * on `event picture WHOSE`; without it the view looks again as it refreshes, at most each
+	 * half minute. The pictures are asked for in binary, which a test answers. */
+	void picture_event(const QString &whose);
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
 
 	/* RING `who` -- a contact's name, or several joined by commas -- with
 	 * `kinds`, FZN_RPC_AUDIO and FZN_RPC_VIDEO (sec 1491): the bar names
@@ -191,6 +198,13 @@ private:
 	struct fzn_gui_rpc *m_rpc;
 	fzn_call_audio *m_audio;
 	fzn_call_video *m_video;
+	/* WHO IT IS WITH, as a picture: whose, and the words' line it stands in. */
+	class fzn_faces *m_faces;
+	QByteArray m_whose;
+	QWidget *m_named = nullptr;
+	class QBoxLayout *m_named_row = nullptr;
+	QLabel *m_face = nullptr;
+	void draw_face();
 	uint32_t m_now = 0;
 	QString m_id, m_who, m_group, m_others;
 	int m_state = 0;

@@ -14,6 +14,7 @@
 #include "../camera_feed.h"
 #include "../check_view.h"
 #include "shot.h"
+#include "picture_node.h"
 #include "../qr_frame.h"
 extern "C" {
 #include "../../net/own_address.h"
@@ -22,7 +23,9 @@ extern "C" {
 #include "../../qr/qr.h"
 }
 
+#include <QFile>
 #include <QLabel>
+#include <QTemporaryDir>
 #include <QMouseEvent>
 #include <QHeaderView>
 #include <QApplication>
@@ -937,6 +940,89 @@ int main(int argc, char **argv)
 		v.resize(800, 600);
 		QApplication::processEvents();
 		CHECK(copy && add && add->y() == copy->y(), "at room for both the card buttons were not side by side");
+	}
+
+	/* THIS USER'S PICTURE, sec 2225: chosen from a file, given to the node small and plain, shown,
+	 * and taken away; and each contact's on their row. */
+	{
+		fzn_contacts_view w(node, nullptr);
+		picture_node pictures;
+		const QByteArray bob = QByteArray::fromHex(BOB), own(32, '\0');
+		QTemporaryDir dir;
+		const QString file = dir.filePath("me.png");
+		QPushButton *choose = nullptr, *away = nullptr;
+		auto *mine = w.findChild<QLabel *>("contacts_my_picture");
+		QTableWidget *list = nullptr;
+
+		for (QPushButton *b : w.findChildren<QPushButton *>()) {
+			choose = b->accessibleName() == "Choose a picture of you" ? b : choose;
+			away = b->accessibleName() == "Take your picture away" ? b : away;
+		}
+		for (QTableWidget *t : w.findChildren<QTableWidget *>())
+			list = t->accessibleName() == "Contacts" ? t : list;
+		w.show();
+		CHECK(w.refresh() && choose && away && mine && list && !choose->isVisible() && !w.picture_offered(),
+		      "a picture can be chosen on a node that has said nothing of them");
+		pictures.add(bob, picture_bytes(QColor(0, 90, 0)));
+		w.answer_binary(picture_node::answer, &pictures);
+		w.picture_event("own");
+		CHECK(picture_until([&]() { return w.picture_offered(); }) && choose->isVisible() && !away->isVisible()
+		              && mine->accessibleName() == "No picture of you is chosen",
+		      "with none chosen, one is not offered to be, or is to be taken away");
+		{
+			const QImage i = list->item(0, 0)->icon().pixmap(list->iconSize()).toImage();
+
+			CHECK(!i.isNull() && i.pixelColor(i.width() * 3 / 4, i.height() / 2) == QColor(0, 90, 0), "bob's picture is not on his row");
+			CHECK(!list->item(1, 0)->icon().isNull(), "a contact with no picture has no initial");
+		}
+		fzn_test_shot(&w, "contacts_view_no_picture");
+
+		QFile out(file);
+		CHECK(out.open(QIODevice::WriteOnly) && out.write(picture_bytes(QColor(0, 0, 120), 900)) > 0, "fixture: a picture's file");
+		out.close();
+		CHECK(w.set_picture(file) && !w.set_picture(file) && w.status().startsWith("The picture before it"), "one was not begun, or two at once");
+		CHECK(picture_until([&]() { return !w.my_picture().isEmpty(); }) && QImage::fromData(w.my_picture()).size() == QSize(256, 256)
+		              && w.my_picture() == pictures.at(own) && !pictures.on_window,
+		      "the picture chosen was not given to the node small, or on the window's thread");
+		CHECK(w.status() == "Your picture is chosen: your devices and your contacts get it." && away->isVisible()
+		              && mine->accessibleName() == "Your picture" && choose->text() == "Choose another...",
+		      "a picture chosen is not said to be");
+		fzn_test_shot(&w, "contacts_view_picture");
+		/* A PHONE, dark, its words half as large again: nothing wider than its screen. */
+		{
+			const fzn_test_dark dark(true);
+			const fzn_test_touch finger;
+			fzn_contacts_view phone(node, nullptr);
+
+			phone.answer_binary(picture_node::answer, &pictures);
+			phone.resize(320, 900);
+			phone.show();
+			CHECK(phone.refresh() && picture_until([&]() { return !phone.my_picture().isEmpty(); }), "fixture: a phone's contacts view");
+			phone.resize(320, qMax(900, phone.heightForWidth(320)));
+			app.processEvents();
+			CHECK(phone.minimumSizeHint().width() <= 320, "at a phone's large words the picture's row is wider than its screen");
+			for (QTableWidget *t : phone.findChildren<QTableWidget *>())
+				CHECK(t->accessibleName() != "Contacts" || t->iconSize().height() <= t->rowHeight(0), "a face is taller than its row, and cut");
+			for (QPushButton *b : phone.findChildren<QPushButton *>())
+				CHECK(!b->isVisible() || b->width() >= b->sizeHint().width(), qPrintable("cut at a phone's large words: " + b->text()));
+			if (const char *to = getenv("FZN_SHOT_DIR"))
+				(void)phone.grab().save(QString::fromUtf8(to) + "/contacts_view_picture-dark.png");
+		}
+
+		/* WHAT IS NONE, and what the node will not have, said; the one before stays. */
+		CHECK(out.open(QIODevice::WriteOnly) && out.write("a letter, and no picture of anybody") > 0, "fixture: a letter");
+		out.close();
+		CHECK(w.set_picture(file) && picture_until([&]() { return w.status().startsWith("That file is no picture"); }), "a letter was taken for a picture");
+		CHECK(!w.set_picture(dir.filePath("none.png")) && w.status().startsWith("The picture could not be opened"), "a file that is not there");
+		pictures.refuses = true;
+		CHECK(out.open(QIODevice::WriteOnly) && out.write(picture_bytes(Qt::red)) > 0, "fixture: another");
+		out.close();
+		CHECK(w.set_picture(file) && picture_until([&]() { return w.status() == "Your picture was not kept: not kept here"; })
+		              && QImage::fromData(pictures.at(own)).size() == QSize(256, 256),
+		      "the node's refusal of a picture is not said");
+		CHECK(w.clear_picture() && picture_until([&]() { return w.my_picture().isEmpty() && !away->isVisible(); }) && pictures.at(own).isEmpty()
+		              && w.status() == "Your picture is taken away: your contacts see your initial again.",
+		      "the picture was not taken away");
 	}
 
 	silent = 1;

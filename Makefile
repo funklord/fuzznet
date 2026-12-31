@@ -1651,7 +1651,7 @@ CHECK_HDRS = $(if $(QR_DECODE_ON),,qr/decode.h)
 VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
-            gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/ask_aside.h gui/asked.h \
+            gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/ask_aside.h gui/face.h gui/asked.h \
             gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
@@ -1664,7 +1664,7 @@ GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp gui/test/kept_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
-            gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp gui/test/picture_load_test.cpp \
+            gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp gui/test/picture_load_test.cpp gui/test/face_test.cpp \
             gui/test/share_view_test.cpp \
             gui/test/call_bar_test.cpp gui/test/ring_here_test.cpp gui/test/place_notice_test.cpp gui/test/clock_notice_test.cpp gui/test/new_group_view_test.cpp \
             gui/test/group_view_test.cpp \
@@ -1852,6 +1852,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/screen_feed_test \
               $(BUILD_DIR)/gui/test/call_screen_test \
               $(BUILD_DIR)/gui/test/picture_load_test \
+              $(BUILD_DIR)/gui/test/face_test \
               $(BUILD_DIR)/gui/test/call_bar_test \
               $(BUILD_DIR)/gui/test/ring_here_test \
               $(BUILD_DIR)/gui/test/place_notice_test \
@@ -6860,6 +6861,13 @@ $(BUILD_DIR)/node/test/person_picture_test: $(BUILD_DIR)/node/test/person_pictur
                                    $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(NODE_APPLY_LINK)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
+
+# A person's picture (sec 2225), held to the node's own rule for one.
+$(BUILD_DIR)/gui/test/face_test: $(sort $(BUILD_DIR)/gui/test/face_test.o \
+                              $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o \
+                              $(NODE_APPLY_LINK) $(RPC_LINK_OBJS) $(QTKIT_OBJS))
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 
 $(BUILD_DIR)/node/test/reconcile_test: $(BUILD_DIR)/node/test/reconcile_test.o \
                                        $(BUILD_DIR)/node/reconcile.o $(BUILD_DIR)/wire/generated/reconcile_wire.o $(NODE_APPLY_LINK)

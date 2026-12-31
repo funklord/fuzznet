@@ -1,5 +1,6 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
+#include "face.h"
 #include "type_here.h"
 #include "ask_aside.h"
 #include "contrast.h"
@@ -12,6 +13,7 @@
 #include "phone_layout.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_activity.h>
 #include "keep_place.h"
 #include <qtkit/qtkit_refill.h>
 #include "qr_view.h"
@@ -33,6 +35,7 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QComboBox>
+#include <QFileDialog>
 #include <QGuiApplication>
 #include <QHash>
 #include <QSet>
@@ -103,7 +106,9 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 }
 
 fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_aside(new fzn_ask_aside(this, ask, ask_ctx)), m_keys(new keys)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_aside(new fzn_ask_aside(this, ask, ask_ctx)),
+      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_giving(new fzn_ask_aside(this, ask, ask_ctx)),
+      m_keys(new keys)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -276,6 +281,39 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_check_open, &QPushButton::clicked, [this](bool on) { open_check(on); });
 	col->addWidget(m_check_open, 0, Qt::AlignLeft);
 	col->addWidget(m_check);
+	/* THIS USER'S PICTURE (sec 2225), beside their card: what a contact sees of them. Hidden
+	 * until the node has said that it knows of pictures. */
+	m_picture_box = new QWidget(this);
+	{
+		auto *row = new QHBoxLayout(m_picture_box);
+		auto *side = new QVBoxLayout;
+		auto *acts = new qtkit_flow_layout(nullptr, 0, -1, -1);
+
+		fzn_no_margins(row);
+		m_picture = fzn_plain_label(m_picture_box);
+		m_picture->setObjectName(QStringLiteral("contacts_my_picture"));
+		m_picture_said = fzn_plain_label(m_picture_box);
+		m_picture_said->setWordWrap(true);
+		m_picture_choose = new QPushButton(tr("Choose a picture..."), m_picture_box);
+		m_picture_choose->setAccessibleName(tr("Choose a picture of you"));
+		m_picture_clear = new QPushButton(tr("Take it away"), m_picture_box);
+		m_picture_clear->setAccessibleName(tr("Take your picture away"));
+		acts->addWidget(m_picture_choose);
+		acts->addWidget(m_picture_clear);
+		side->addWidget(m_picture_said);
+		side->addLayout(acts);
+		row->addWidget(m_picture, 0, Qt::AlignTop);
+		row->addLayout(side, 1);
+	}
+	m_picture_box->hide();
+	col->addWidget(m_picture_box);
+	connect(m_picture_choose, &QPushButton::clicked, [this]() {
+		const QString path = QFileDialog::getOpenFileName(this, tr("A picture of you"), QString(),
+		                                                  qtkit_name_filter(tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.heic *.bmp)")));
+		if (!path.isEmpty())
+			(void)set_picture(path);
+	});
+	connect(m_picture_clear, &QPushButton::clicked, [this]() { (void)clear_picture(); });
 	col->addLayout(cards);
 	col->addWidget(m_card_row);
 	/* MY CARD AS A CODE TO SCAN (sec 1555), shown with Copy my card. */
@@ -391,6 +429,8 @@ fzn_contacts_view::~fzn_contacts_view()
 	delete m_camera;
 	delete m_reader;
 	delete m_aside;
+	delete m_faces;
+	delete m_giving;
 	delete m_keys;
 	delete m_rpc;
 }
@@ -789,6 +829,7 @@ bool fzn_contacts_view::refresh()
 	auto *pending = new fzn_rpc_peer_request_list_resp_t;
 	fzn_keep_answer answer(m_status);
 
+	m_faces->look();
 	/* NOTHING MOVES UNDER A FINGER, sec 1989: the rows are filled in
 	 * place, so a contact added above the one pressed put another under
 	 * the finger before it was let go. The refill waits for the release,
@@ -869,6 +910,7 @@ bool fzn_contacts_view::refresh()
 		m_keys->contact.append(QByteArray((const char *)p->root_pubkey, 32));
 		m_keys->state.append(p->state);
 	}
+	draw_faces();
 	m_requests->setRowCount((int)pending->count);
 	m_requests_box->setVisible(pending->count > 0);
 	m_answer_row->setVisible(pending->count > 0);
@@ -1245,6 +1287,92 @@ void fzn_contacts_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(
 /* A PHONE'S WIDTH, sec 1558 -- below sec 1271's line, or as the host pins
  * it: the key column folds away, choosing a row saying the whole key
  * (secs 1546, 1556). */
+/* EVERY FACE DRAWN, the rows left where they are, and this user's own with what can be done to it. */
+void fzn_contacts_view::draw_faces()
+{
+	const int px = fzn_face_row_px(fontMetrics(), qtkit_touch()), own = 4 * fontMetrics().height();
+	const bool has = m_faces->has(fzn_faces::own());
+
+	m_contacts->setIconSize(QSize(px, px));
+	for (int i = 0; i < m_contacts->rowCount() && i < m_keys->contact.size(); i++)
+		if (QTableWidgetItem *item = m_contacts->item(i, 0))
+			item->setIcon(m_faces->icon(item->text(), m_keys->contact.at(i), px, devicePixelRatioF()));
+	m_picture->setPixmap(m_faces->face(QString(), fzn_faces::own(), own, devicePixelRatioF()));
+	m_picture->setAccessibleName(has ? tr("Your picture") : tr("No picture of you is chosen"));
+	m_picture_said->setText(has ? tr("Your contacts see this picture of you, and nobody else does.")
+	                            : tr("Your contacts see the first letter of your name. They will see the picture you choose "
+	                                 "in its place, and nobody else will."));
+	m_picture_choose->setText(has ? tr("Choose another...") : tr("Choose a picture..."));
+	m_picture_clear->setVisible(has);
+	m_picture_box->setVisible(m_faces->known());
+}
+
+void fzn_contacts_view::picture_event(const QString &) { m_faces->picture_event(); }
+
+void fzn_contacts_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
+
+bool fzn_contacts_view::picture_offered() const { return m_faces->known(); }
+
+QByteArray fzn_contacts_view::my_picture() const { return m_faces->bytes(fzn_faces::own()); }
+
+bool fzn_contacts_view::set_picture(const QString &path)
+{
+	QFile in(path);
+
+	if (m_giving->busy()) {
+		say(tr("The picture before it is still on its way."));
+		return false;
+	}
+	if (!fzn_open_picked(in, QIODevice::ReadOnly)) {
+		say(tr("The picture could not be opened: %1").arg(in.errorString()));
+		return false;
+	}
+	if (in.size() > (qint64)FZN_PICTURE_BYTES_MAX) {
+		say(tr("That picture's file is too large to read."));
+		return false;
+	}
+	const QByteArray file = in.readAll();
+	const auto pointed = m_faces->point();
+	const bool begun = m_giving->start([this, file, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		const QByteArray made = fzn_face_made(file);
+		QString why;
+
+		pointed(rpc);
+		if (made.isEmpty())
+			why = tr("That file is no picture that can be read here.");
+		else if (fzn_rpc_picture_set(&rpc->c, (const uint8_t *)made.constData(), (size_t)made.size()) != FZN_RPC_OK)
+			why = tr("Your picture was not kept: %1").arg(failed_words(rpc));
+		return [this, why]() {
+			say(why.isEmpty() ? tr("Your picture is chosen: your devices and your contacts get it.") : why);
+			m_faces->picture_event();
+		};
+	});
+	if (begun)
+		m_status->setText(tr("Making your picture ready..."));
+	return begun;
+}
+
+bool fzn_contacts_view::clear_picture()
+{
+	const auto pointed = m_faces->point();
+
+	if (m_giving->busy()) {
+		say(tr("The picture before it is still on its way."));
+		return false;
+	}
+	return m_giving->start([this, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		QString why;
+
+		pointed(rpc);
+		if (fzn_rpc_picture_clear(&rpc->c) != FZN_RPC_OK)
+			why = tr("Your picture was not taken away: %1").arg(failed_words(rpc));
+		return [this, why]() {
+			say(why.isEmpty() ? tr("Your picture is taken away: your contacts see your initial again.") : why);
+			m_faces->picture_event();
+		};
+	});
+}
+
 void fzn_contacts_view::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
