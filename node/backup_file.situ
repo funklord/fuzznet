@@ -8,9 +8,13 @@ endian big;
 // text does not pass. KIB and PASSES are what the passphrase was stretched with,
 // Argon2id's, kept here so that a file made at one cost opens after the default
 // has moved. SALT is drawn for each file, so no two have one key.
+//
+// FORM 2, sec 2192, names what went as the host went on (`.backup-went`) and may hold
+// a place twice, the later one to stand. A build that knows form 1 alone would give
+// back what was deleted, so it is to refuse the file; this one reads both.
 struct head {
 	u8   magic[8];
-	u8   form   [must_eq = 1];
+	u8   form   [min = 1, max = 2];
 	u32  kib    [min = 8, max = 1048576];
 	u32  passes [min = 1, max = 64];
 	u8   salt[16];

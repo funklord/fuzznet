@@ -70,7 +70,7 @@ static inline uint8_t *fzn_backup_file_head_magic_ptr(situ_view_t view)
 }
 
 #define FZN_BACKUP_FILE_HEAD_FORM_VALUE_MIN 1u
-#define FZN_BACKUP_FILE_HEAD_FORM_VALUE_MAX 1u
+#define FZN_BACKUP_FILE_HEAD_FORM_VALUE_MAX 2u
 
 /** head.form : u8  at AbsoluteStatic(0x08)
  * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed

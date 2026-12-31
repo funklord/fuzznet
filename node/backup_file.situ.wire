@@ -30,7 +30,7 @@ struct entry size=12..4108
 
 struct head size=33
   @0x0000   8         u8         magic  big
-  @0x0008   1         u8         form  must_eq=1
+  @0x0008   1         u8         form  min=1 max=2
   @0x0009   4         u32        kib  big min=8 max=1048576
   @0x000d   4         u32        passes  big min=1 max=64
   @0x0011   16        u8         salt  big

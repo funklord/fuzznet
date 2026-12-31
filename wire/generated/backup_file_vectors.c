@@ -111,9 +111,34 @@ static inline int situ_check_run(const struct situ_check_case *cases,
 
 #include "backup_file.h"
 
+/* head / of_before */
+static const uint8_t vector_head_of_before[FZN_BACKUP_FILE_HEAD_SIZE_FIXED] = {
+	0x46, 0x5A, 0x4E, 0x42, 0x4B, 0x55, 0x50, 0x0A, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+};
+
+static void test_head_of_before(void **state)
+{
+	uint8_t     buf[FZN_BACKUP_FILE_HEAD_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_head_of_before, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_BACKUP_FILE_HEAD_SIZE_FIXED);
+	situ_check_eq(fzn_backup_file_head_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_backup_file_head_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_backup_file_head_form_set(view, fzn_backup_file_head_form_get(view));
+	fzn_backup_file_head_kib_set(view, fzn_backup_file_head_kib_get(view));
+	fzn_backup_file_head_passes_set(view, fzn_backup_file_head_passes_get(view));
+	situ_check_bytes(buf, vector_head_of_before, sizeof(buf));
+}
+
 /* head / made */
 static const uint8_t vector_head_made[FZN_BACKUP_FILE_HEAD_SIZE_FIXED] = {
-	0x46, 0x5A, 0x4E, 0x42, 0x4B, 0x55, 0x50, 0x0A, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+	0x46, 0x5A, 0x4E, 0x42, 0x4B, 0x55, 0x50, 0x0A, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
 };
 
 static void test_head_made(void **state)
@@ -215,6 +240,7 @@ static void test_entry_end(void **state)
 int main(void)
 {
 	const struct situ_check_case tests[] = {
+		situ_check_case(test_head_of_before),
 		situ_check_case(test_head_made),
 		situ_check_case(test_piece_last_two),
 		situ_check_case(test_entry_a_file),

@@ -28,8 +28,13 @@ situ_err_t fzn_backup_file_head_check(situ_view_t view, uint32_t *which)
 		*which = 0xFFFFFFFFu;
 		return SITU_ERR_BOUNDS;
 	}
-	/* head.form [must_eq = 1] */
-	if (fzn_backup_file_head_form_get(view) != 1) {
+	/* head.form [min = 1] */
+	if (fzn_backup_file_head_form_get(view) < 1) {
+		*which = FZN_BACKUP_FILE_HEAD_FORM_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* head.form [max = 2] */
+	if (fzn_backup_file_head_form_get(view) > 2) {
 		*which = FZN_BACKUP_FILE_HEAD_FORM_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

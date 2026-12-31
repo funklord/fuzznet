@@ -48,6 +48,8 @@
 #define OF ".backup-of"
 /* WHAT IS NOT AS IT WAS SEALED FIRST, gone or sealed again after this: each place and a NUL. */
 #define WENT ".backup-went"
+/* THE FORM WRITTEN: one that knows the first alone gives back what WENT says is gone, so it is to refuse this. */
+#define FORM 2u
 #define BLOCK 4096u
 /* HOW OFTEN IT IS SAID HOW FAR, in bytes and in files, as most files are a row of a few hundred. */
 #define STEP_BYTES (4u << 20)
@@ -512,7 +514,7 @@ int fzn_backup_file_make(const fzn_backup_t *b, const char *path, const uint8_t 
 	else if (!b->rng->fill(b->rng->ctx, salt, sizeof(salt)))
 		ok = no(why, "no randomness");
 	else if (!b->stretch(password, len, salt, kib, passes, m->key)
-	         || fzn_backup_file_head_build(head, sizeof(head), MAGIC, 1u, kib, passes, salt, &wrote) != SITU_OK)
+	         || fzn_backup_file_head_build(head, sizeof(head), MAGIC, FORM, kib, passes, salt, &wrote) != SITU_OK)
 		ok = no(why, "the passphrase would not be stretched: no memory?");
 	else
 		ok = 1;
@@ -946,7 +948,7 @@ int fzn_backup_file_unpack(const fzn_backup_t *b, const char *path, const uint8_
 	if (ok) {
 		situ_msg_init(&msg, head, sizeof(head));
 		if (fzn_backup_file_head_view(&msg, 0u, &v) != SITU_OK || fzn_backup_file_head_validate(v) != SITU_OK)
-			ok = no(why, "the backup is of a form this version does not know");
+			ok = no(why, "the backup is of a form this version does not know: update this device first");
 		else if (!b->stretch(password, len, fzn_backup_file_head_salt_ptr(v), fzn_backup_file_head_kib_get(v),
 		                     fzn_backup_file_head_passes_get(v), r->key))
 			ok = no(why, "the passphrase would not be stretched: no memory?");

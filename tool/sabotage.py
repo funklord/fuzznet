@@ -41541,6 +41541,13 @@ SABOTAGES = [
 		"a backup is given up on at ten seconds while the node goes on; caught by rpc_test -- sec 1979",
 	),
 	(
+		"backup-of-the-first-form",
+		"node/backup_file.c",
+		"#define FORM 2u\n",
+		"#define FORM 1u\n",
+		"a build of before takes a backup whose list of what went it cannot read, and gives back what was deleted; backup_file_test -- sec 2192",
+	),
+	(
 		"backup-made-unmarked",
 		"node/backup_file.c",
 		"\t\tif (ok && !made_marked(r, core))\n",

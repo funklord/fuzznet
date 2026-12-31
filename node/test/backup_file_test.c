@@ -422,6 +422,15 @@ int main(void)
 		              && went_on == 1 && files == 4u && bytes == sizeof(big) + 5u + 3u + 3u,
 		      "a backup of a host that goes on was not made, or counted what is not in it");
 		CHECK(last_total && last_done == bytes, "how far it is was not said");
+		/* ITS FORM, the byte after the magic: a build of before gives back what went, so it is to refuse this;
+		 * one of the first, `forged`, is read yet. */
+		{
+			FILE *const f = fopen(at("goes-file"), "rb");
+
+			CHECK(f && fseek(f, 8, SEEK_SET) == 0 && fgetc(f) == 2, "a backup that names what went has the form of one that cannot");
+			if (f)
+				(void)fclose(f);
+		}
 		CHECK(stat(at("goes-file"), &st) == 0 && (size_t)st.st_size < sizeof(big) + 1000u,
 		      "what had not changed was sealed twice");
 		moves_on = 0;

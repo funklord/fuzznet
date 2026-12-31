@@ -112228,6 +112228,10 @@ it too, and nothing is left of it, nor is it counted as a backup.
 restore is refused before anything is written where the disk has no room, with both numbers, or where a
 newer version made it. A file of a build from before says none of that, and the time on the file stands for when.
 
+**The file is of form 2** (2026-12-31), and a build from before this refuses it as *of a form this version does not
+know*. Both of form 1, such a build failed on the first place sealed twice with *a file would not be made*, and with
+none sealed twice gave back what `.backup-went` says was deleted. `livecheck-mixed` found it. This one reads both.
+
 **What is not in it is said.** Nothing on a restored device showed that anything was missing. Now it says "as it was at"
 and the day, that what came after is not in it, and that lines since then with friends are not lost but at the
 friends', which this device does not fetch; and whoever restores is told when the device answers again, as the one
