@@ -184,8 +184,11 @@ def main(argv):
 			does("s", "set note %s item 0 check" % foods)
 			does("r", "set note %s item 1 check" % foods)
 			does("r", "add item %s jam" % foods)
-			if at_r()[1:] != ["129,eggs", "0,bread", "128,jam"]:
-				raise failed("f: what R did is not shown at once: %s" % at_r())
+			shown = at_r()[1:]
+			# S MAY HAVE ANSWERED ALREADY, and one it answered is waited for no longer.
+			if len(shown) != 3 or shown[0] not in ("129,eggs", "1,eggs") or shown[1] != "0,bread" \
+			   or shown[2] not in ("128,jam", "0,jam"):
+				raise failed("f: what R did is not shown at once: %s" % shown)
 			want = ["1,milk", "1,eggs", "0,bread", "0,jam"]
 			until(lambda: "f: both ticked at once: S has %s" % at_s(), lambda: at_s() == want, SOON_S)
 			until(lambda: "f: both ticked at once: R has %s" % at_r(), lambda: at_r() == want, SOON_S)
