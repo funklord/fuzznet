@@ -90856,6 +90856,9 @@ designed it, with what this tree knows better said here.
   that hold. raidcfgd asked for no buttons of the tree's own; these are
   in the context menu beside the program's, as a machine's power is
   fuzznet's to say.
+- **The reader's place is kept over a refill** (netcfgd, 2026-12-31): each answer of a round makes the list anew,
+  and had every machine open again and a long list back at its top. A row is known by its key, as two machines
+  may have one name. A finger folds a machine by its row, not by the arrow alone.
 - **Left for later:** `fzn_connect_view` (a remote peer by login) and a
   machine id each peer derives itself (both sec 1816).
 

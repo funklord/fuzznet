@@ -2,6 +2,7 @@
 #include "estate_tree.h"
 #include "type_here.h"
 #include "keep_place.h"
+#include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_announce.h>
 #include "contrast.h"
 #include <qtkit/qtkit_finger.h>
@@ -477,6 +478,8 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 			m_on_chosen(m_chosen_machine, m_chosen_peer);
 	});
 	qtkit_choose_by_screen_reader(m_tree, nullptr);
+	/* A FINGER HAS THE ROW, not the arrow of 20 pixels alone. */
+	qtkit_open_by_tap(m_tree);
 	connect(m_tree, &QTreeWidget::customContextMenuRequested, [this](const QPoint &at) { open_menu(at); });
 	/* A PRESS HELD (sec 1541): a phone's long press sends no context-menu
 	 * request (fuzzypickles, inbox 20261214T0125Z: on a phone none of the
@@ -1220,6 +1223,10 @@ void fzn_estate_tree::show_machines_only(bool only)
 	rebuild();
 }
 
+/* A ROW'S OWN KEY: the machine's, or the peer's behind a mark, as one naming no machine has its own
+ * for both. */
+static const int ROW_KEY = Qt::UserRole + 2;
+
 void fzn_estate_tree::rebuild()
 {
 	QStringList headers{ tr("Name"), tr("State"), tr("Alarms") };
@@ -1231,6 +1238,9 @@ void fzn_estate_tree::rebuild()
 	const int asked_column = m_answers.isEmpty() ? -1 : (int)headers.size();
 	if (asked_column >= 0)
 		headers << tr("Asked");
+	/* THE READER'S PLACE KEPT, sec 1820: a machine folded was open again at the next answer of a
+	 * round, and a long list back at its top. Known by its key, as two machines may have one name. */
+	qtkit_keep_place place(m_tree, 0, ROW_KEY);
 	/* THE CHOSEN KEPT across the refill: clearing would report no item chosen,
 	 * and forget it. */
 	{
@@ -1301,6 +1311,7 @@ void fzn_estate_tree::rebuild()
 		auto *all = new qtkit_sorted_item(m_tree, QStringList{ tr("All machines") });
 		all->setData(0, Qt::UserRole, QString());
 		all->setData(0, Qt::UserRole + 1, QString());
+		all->setData(0, ROW_KEY, QStringLiteral("*"));
 	}
 	if (m_peer_view) {
 		for (const fzn_estate_row &r : m_rows) {
@@ -1311,6 +1322,7 @@ void fzn_estate_tree::rebuild()
 			                                                    r.program, r.address });
 			it->setData(0, Qt::UserRole, machine_key(r));
 			it->setData(0, Qt::UserRole + 1, r.peer);
+			it->setData(0, ROW_KEY, QLatin1Char('+') + r.peer);
 			own_cells(it, r.peer);
 		}
 	} else {
@@ -1342,6 +1354,7 @@ void fzn_estate_tree::rebuild()
 			                                                     machine_state(peers), alarms_words(alarms, worst) });
 			top->setData(0, Qt::UserRole, m);
 			top->setData(0, Qt::UserRole + 1, QString());
+			top->setData(0, ROW_KEY, m);
 			top->setToolTip(0, top->text(0));
 			own_cells(top, m, &peers);
 			for (const fzn_estate_row &r : peers) {
@@ -1351,6 +1364,7 @@ void fzn_estate_tree::rebuild()
 				                                                 alarms_words(r.alarms, r.worst) });
 				it->setData(0, Qt::UserRole, m);
 				it->setData(0, Qt::UserRole + 1, r.peer);
+				it->setData(0, ROW_KEY, QLatin1Char('+') + r.peer);
 				own_cells(it, r.peer);
 				/* ANOTHER PROGRAM'S PEER, greyed under its machine. */
 				if (!m_program.isEmpty() && r.program != m_program)
@@ -1378,6 +1392,7 @@ void fzn_estate_tree::rebuild()
 		                                : tr("%1, %2").arg(machines, well_words(seen)));
 	}
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
+	place.restore();
 	if (!m_chosen_machine.isEmpty() || !m_chosen_peer.isEmpty())
 		choose(m_chosen_peer.isEmpty() ? m_chosen_machine : m_chosen_peer);
 }

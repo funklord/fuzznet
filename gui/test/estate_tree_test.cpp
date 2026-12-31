@@ -26,6 +26,7 @@
 #include <QMouseEvent>
 #include <QElapsedTimer>
 #include <QHeaderView>
+#include <QScrollBar>
 #include <QThread>
 #include <QTimer>
 #include <QMenu>
@@ -599,7 +600,6 @@ int main(int argc, char **argv)
 		tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());
 		CHECK(shown.contains("Turn on") && !shown.contains("Lost or stolen..."), "this machine is offered to be marked lost");
 		v.choose(BACKUP_M);
-		const qint64 now = QDateTime::currentSecsSinceEpoch();
 		last_hold[0] = '\0';
 		CHECK(!v.take_out() && !last_hold[0], "one nobody marked lost is taken out");
 		/* WHAT IT ALONE HAD, sec 2215. */
@@ -612,7 +612,9 @@ int main(int argc, char **argv)
 		CHECK(settle(v.mark_lost(0)) && !v.status().contains("alone had") && settle(v.mark_found()),
 		      "another device's files were said to be lost with this one");
 		v.answer_binary(nullptr, nullptr);
-		CHECK(settle(v.mark_lost(3600)) && qAbs(QString(last_hold).section("since=", 1).toLongLong() - (now - 3600)) < 5
+		const qint64 before = QDateTime::currentSecsSinceEpoch();
+		CHECK(settle(v.mark_lost(3600)) && QString(last_hold).section("since=", 1).toLongLong() >= before - 3601
+		              && QString(last_hold).section("since=", 1).toLongLong() <= QDateTime::currentSecsSinceEpoch() - 3599
 		              && settle(v.mark_found()),
 		      "an hour out of hand is not a time an hour ago");
 
@@ -1471,6 +1473,41 @@ int main(int argc, char **argv)
 		join_asked[0] = '\0';
 		w.show_join(false);
 		CHECK(off_window > 0, "an ask said safe on threads was never called from one");
+	}
+	/* A MACHINE FOLDED STAYS SO, and a list scrolled stays there, over the answers of a round
+	 * (netcfgd): each made the list anew, every machine open and the list at its top. */
+	{
+		fzn_estate_tree w(node, nullptr);
+		auto *t = w.findChild<QTreeWidget *>();
+		const auto named = [&](const char *name) -> QTreeWidgetItem * {
+			for (int i = 0; t && i < t->topLevelItemCount(); i++)
+				if (t->topLevelItem(i)->text(0).contains(QLatin1String(name)))
+					return t->topLevelItem(i);
+			return nullptr;
+		};
+
+		w.resize(400, 300);
+		w.show();
+		CHECK(w.refresh() && t && named("backup03") && t->topLevelItemCount() >= 2 && named("backup03")->isExpanded(),
+		      "fixture: two machines, opened");
+		if (named("backup03")) {
+			named("backup03")->setExpanded(false);
+			t->setCurrentItem(named("backup03"));
+		}
+		no_alarm = !no_alarm;
+		CHECK(w.refresh() && named("backup03") && !named("backup03")->isExpanded(), "a machine folded was opened by a refresh");
+		CHECK(t && t->currentItem() == named("backup03"), "the machine chosen was let go of by a refresh");
+		int open = 0;
+		for (int i = 0; t && i < t->topLevelItemCount(); i++)
+			open += t->topLevelItem(i)->isExpanded();
+		CHECK(t && open == t->topLevelItemCount() - 1, "one machine folded has folded others");
+		no_alarm = !no_alarm;
+		t->setCurrentItem(nullptr);
+		t->setFixedHeight(t->header()->height() + 2 * t->visualItemRect(t->topLevelItem(0)).height());
+		app.processEvents();
+		t->verticalScrollBar()->setValue(t->verticalScrollBar()->maximum());
+		const int at = t->verticalScrollBar()->value();
+		CHECK(at > 0 && w.refresh() && t->verticalScrollBar()->value() == at, "a refresh put a list scrolled back at its top");
 	}
 	if (failures) {
 		fprintf(stderr, "estate_tree_test: %d of %d checks failed\n", failures, checks);
