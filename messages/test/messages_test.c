@@ -1316,6 +1316,29 @@ static void test_far_stamps_do_not_stop_a_walk(void)
 		gone += one;
 	}
 	CHECK(gone == 3u && ids_are(&A, ""), "a line stamped far ahead stays past its time, and those after it");
+	/* NOR THE LOOK FOR A LINE'S LAST CHANGE, a long one stamped far ahead between them. */
+	{
+		static const char LONG[] = "a line as long as a change of one is, so that it is looked at for one and passed, "
+		                           "and longer still";
+		static char edit[FZN_MESSAGE_TEXT_MAX], now[FZN_MESSAGE_TEXT_MAX];
+		uint8_t id[FZN_MESSAGE_ID_LEN], other[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN];
+		size_t len = 0, n;
+
+		setup();
+		id_of(id, 1u);
+		id_of(other, 5u);
+		n = fzn_message_edit_write(id, "changed", 7u, edit, sizeof(edit));
+		CHECK(file_line(&A, 1u, WRITTEN_NOW)
+		              && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, other, clock_ms + YEAR_MS, LONG, sizeof(LONG) - 1u)
+		                         == FZN_MESSAGES_OK,
+		      "fixture: a line, and one far ahead");
+		id_of(other, 6u);
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, other, WRITTEN_NOW, edit, n) == FZN_MESSAGES_OK,
+		      "fixture: the change");
+		CHECK(fzn_messages_line_now(&A.m, X, FZN_MESSAGE_IN, id, NULL, NULL, own, now, &len) && len == 7u
+		              && memcmp(now, "changed", 7u) == 0,
+		      "a line stamped far ahead hides a later change of one before it");
+	}
 }
 
 /* A READING OF A TIME NOT COME counts as told now, and what is written after it is unread. */

@@ -113244,7 +113244,7 @@ which puts a right line too early.
 
 **Tests:** `messages_test`, from "a contact's line stamped far ahead"; `node/test/messages_test`, the list. Sabotage:
 `message-far-stamp-places`, `message-far-stamp-first-filing-unheard`, `message-far-stamp-moved-not-said`,
-`message-far-stamp-cut-put-twice`, `message-far-stamp-old-store-left`, `message-far-stamp-old-store-in-between`,
+`message-far-stamp-moved-stands-twice`, `message-far-stamp-old-store-left`, `message-far-stamp-old-store-in-between`,
 `message-far-stamp-old-store-on-top`, `message-far-stamp-stops-edits`, `message-far-stamp-leads-the-list`,
 `message-far-stamp-shown-in-the-list`.
 

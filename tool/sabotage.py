@@ -44798,11 +44798,11 @@ SABOTAGES = [
 		'a line put back to its first filing is looked for by its later one, and the lines put in after it stand wrong; messages_test -- sec 2221',
 	),
 	(
-		'message-far-stamp-cut-put-twice',
+		'message-far-stamp-moved-stands-twice',
 		'messages/messages.c',
-		'\tif (!(index_entry(m, contact, p, &there) && same_line(&there, &e))\n',
-		'\tif (!(0 && index_entry(m, contact, p, &there) && same_line(&there, &e))\n',
-		'a line half put back when the host was cut is put in once more; messages_test -- sec 2221',
+		'\t       && entry_write(m, contact, q, &there);\n',
+		'\t       && entry_write(m, contact, q, &e);\n',
+		'a line put back where it was filed first stands where it was too; messages_test -- sec 2221',
 	),
 	(
 		'message-far-stamp-old-store-left',
