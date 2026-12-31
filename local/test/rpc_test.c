@@ -2697,6 +2697,94 @@ static void rest_file8(struct bscript8 *b, size_t i, uint8_t op, const uint8_t *
 	"cd00000000000000000000000000000000000000000000000000000000000000"                                         \
 	"0000000000001388"
 
+/* A NODE WRITING A FILE OUT in parts, sec 2233: what bscripted8 says, the
+ * file made as its first part is answered, and, where `other`, another file
+ * put in its place before the third. */
+struct out_node {
+	struct bscript8 b;
+	const char *path;
+	int other;
+};
+
+static void out_file(const char *path, const char *words)
+{
+	FILE *f = fopen(path, "wb");
+
+	CHECK(f && fputs(words, f) >= 0 && fclose(f) == 0, "fixture: a file written");
+}
+
+static int out_node_answer(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+                           size_t *reply_len)
+{
+	struct out_node *n = ctx;
+
+	if (n->b.at == 1u)
+		out_file(n->path, "part");
+	if (n->b.at == 2u && n->other) {
+		char kept[64];
+
+		snprintf(kept, sizeof(kept), "%s.was", n->path);
+		CHECK(rename(n->path, kept) == 0, "fixture: the file moved away");
+		out_file(n->path, "another's");
+	}
+	return bscripted8(&n->b, msg, len, reply, reply_cap, reply_len);
+}
+
+/* A WHOLE FILE WRITTEN OUT, sec 2233: in parts where it is large, each on
+ * where the last ended; one that fails leaves nothing of its own. */
+static void test_export_whole_in_parts(void)
+{
+	static struct out_node n;
+	const uint64_t mib = 1024u * 1024u;
+	fzn_rpc_blob_export_resp_t out;
+	uint8_t root[32], key[32], row[300];
+	uint32_t row_len = 0;
+	char path[48], kept[64];
+	struct stat st;
+	int round;
+
+	memset(root, 0xab, sizeof(root));
+	memset(key, 0xcd, sizeof(key));
+	snprintf(path, sizeof(path), "/tmp/fzn-rpc-out-%ld", (long)getpid());
+	snprintf(kept, sizeof(kept), "%s.was", path);
+	CHECK(fzn_files_local_reference_row_build(row, sizeof(row), root, key, 5u * mib, &row_len) == SITU_OK,
+	      "fixture: a reference");
+	for (round = 0; round < 3; round++) {
+		memset(&n, 0, sizeof(n));
+		n.path = path;
+		n.other = round == 2;
+		rest_file8(&n.b, 0, FZN_FILES_LOCAL_OP_REFERENCE_ROW, row, row_len);
+		status8(&n.b, 0, FZN_STATUS_OK, NULL);
+		status8(&n.b, 1, FZN_STATUS_OK, NULL);
+		status8(&n.b, 2, round ? FZN_STATUS_DENIED : FZN_STATUS_OK, round ? "no room" : NULL);
+		status8(&n.b, 3, FZN_STATUS_OK, NULL);
+		fzn_rpc_init(&c);
+		c.binary_answer = out_node_answer;
+		c.binary_ctx = &n;
+		if (!round) {
+			CHECK(fzn_rpc_blob_export(&c, root, NULL, path, strlen(path), &out) == FZN_RPC_OK
+			              && out.byte_len == 5u * mib && n.b.at == 4u && stat(path, &st) == 0,
+			      "a large file was not written out whole");
+			/* THE OFFSET AND THE LENGTH, after the reference's root, key and length. */
+			CHECK(n.b.asked[2][2 + 64 + 8 + 5] == 0x20 && n.b.asked[3][2 + 64 + 8 + 5] == 0x40
+			              && n.b.asked[3][2 + 64 + 16 + 5] == 0x10,
+			      "a large file was not written out a part a request, each on where the last ended");
+			CHECK(remove(path) == 0, "fixture: the file removed");
+			continue;
+		}
+		CHECK(fzn_rpc_blob_export(&c, root, NULL, path, strlen(path), &out) != FZN_RPC_OK
+		              && !strcmp(c.error, "no room"),
+		      "a file that could not be written out whole was said to be");
+		if (round == 1) {
+			CHECK(stat(path, &st) != 0, "half a file was left where a whole one was asked for");
+		} else {
+			CHECK(stat(path, &st) == 0, "another's file was removed with the half that failed");
+			(void)remove(path);
+			(void)remove(kept);
+		}
+	}
+}
+
 /* A FILE FETCHED, PUT, WRITTEN OUT AND REFERENCED IN BINARY, sec 2000:
  * each request's bytes, the rows read, and each asked again by its verb on
  * a node of before. */
@@ -10052,6 +10140,7 @@ int main(void)
 	test_rest_contacts_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();
+	test_export_whole_in_parts();
 	test_rest_request_send_in_binary();
 	test_backup_waited_on();
 	test_silence_is_a_timeout();

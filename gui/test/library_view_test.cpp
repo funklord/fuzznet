@@ -1220,17 +1220,19 @@ int main(int argc, char **argv)
 		fzn_on_open_file(nullptr);
 		v.select(1);
 	}
-	/* A LARGE FILE A PART A REQUEST (sec 1706): 68 MiB as 32, 32 and 4, how
-	 * much is out said between them, and the whole said at the end. */
+	/* A LARGE FILE A PART A REQUEST (sec 1706): 68 MiB as thirty-four of 2, no part more than a
+	 * slow card writes while a call waits (sec 2233), how much is out said between them, and
+	 * the whole said at the end. */
 	{
 		const unsigned long long mib = 1024ull * 1024ull;
+		QStringList in_twos;
+
+		for (unsigned long long at = 0; at < 68u; at += 2u)
+			in_twos << QStringLiteral("%1+%2").arg(at * mib).arg(2 * mib);
 		song_big = 1;
 		saving_view = &v;
-		CHECK(v.save_to("/tmp/fzn-song-big.ogg") && (settle(v), true)
-		              && parts_asked == QStringList({ QStringLiteral("0+%1").arg(32 * mib),
-		                                              QStringLiteral("%1+%2").arg(32 * mib).arg(32 * mib),
-		                                              QStringLiteral("%1+%2").arg(64 * mib).arg(4 * mib) })
-		              && said_parts.value(1) == "Saving song.ogg: 32.0 MB of 68.0 MB..."
+		CHECK(v.save_to("/tmp/fzn-song-big.ogg") && (settle(v), true) && parts_asked == in_twos
+		              && said_parts.value(1) == "Saving song.ogg: 2.0 MB of 68.0 MB..."
 		              && v.status() == "Saved 68.0 MB to /tmp/fzn-song-big.ogg.",
 		      "a large file was not saved a part a request, or how far it had got not said");
 		if (failures)

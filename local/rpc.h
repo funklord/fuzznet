@@ -911,8 +911,12 @@ int fzn_rpc_contact_hosts(fzn_rpc_t *c, const char *who, size_t who_len, char ho
  * from `offset`, the first part a new file at `path` and each after it
  * continuing it, so a large file goes out a part a request and the node
  * answers others between. `*next` is the offset to ask with next, 0 when
- * the file is all out. Start at 0, with no file at `path`. */
-#define FZN_RPC_BLOB_EXPORT_PART (32u * 1024u * 1024u)
+ * the file is all out. Start at 0, with no file at `path`.
+ *
+ * SMALL ENOUGH FOR A SLOW CARD: a part is answered once it is written, and a call waits 10 s,
+ * so at 32 MiB one failed below 3.3 MB a second (sec 2233). `fzn_rpc_blob_export` goes by the
+ * same parts, returning when the whole is out. */
+#define FZN_RPC_BLOB_EXPORT_PART (2u * 1024u * 1024u)
 int fzn_rpc_blob_export_part(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], const uint8_t *key,
                              const char *path, size_t path_len, uint64_t offset, uint64_t *next,
                              fzn_rpc_blob_export_resp_t *out);

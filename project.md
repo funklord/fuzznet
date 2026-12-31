@@ -86148,8 +86148,9 @@ file is regular, this user's, and exactly OFFSET long; any other file is
 still refused, and a first range is never written over one. A
 continuation that fails is cut back to OFFSET, leaving what the parts
 before wrote. `fzn_rpc_blob_export_part` writes up to
-`FZN_RPC_BLOB_EXPORT_PART` (32 MiB) from an offset and says where to go
-on; `fzn_rpc_blob_export` stays, for its callers. The library view saves
+`FZN_RPC_BLOB_EXPORT_PART` (32 MiB; 2 MiB since sec 2233) from an offset and says where to go
+on; `fzn_rpc_blob_export` stays, for its callers (by the same parts
+since sec 2233). The library view saves
 a whole file a part a request, saying how much is out between them.
 
 **Measured after:** the same 512 MB in 16 parts took 4.56 s (8% more), and
@@ -113733,3 +113734,24 @@ minute.
 
 **Tests:** `group_view_test`, `call_view_test`. Sabotage: `gui-group-face-own`,
 `gui-group-face-event-lost`, `gui-call-face-of-a-group`, `gui-call-face-live`.
+
+## 2233. A file written out takes as long as it takes, 2026-12-31 {#export-by-parts}
+Status:  settled 2026-12-31
+Decides: export-by-parts
+
+`fuzznet blob-export`, `file-save` and the two others that write a file out asked for the whole file
+in one request, answered when it was written, while a call waits 10 s. So any file the disk took
+longer over was said to have failed, *is there and did not answer in time*, at about 1 GB here and
+at 100 MB on a slow card. The views went by parts since sec 1706, of 32 MiB, and failed below
+3.3 MB a second.
+
+- **`fzn_rpc_blob_export` goes by parts itself**, so all its callers do. A file of one part is
+  asked for as before.
+- **A part is 2 MiB**, which allows a card of 0.2 MB a second. Each part is synced, so smaller ones
+  cost: 128 MiB to this server's disk took 3.1 s in one, 3.4 at 4 MiB a part and 4.0 at 1.
+- **One that fails part way is removed**, if the file there is still the one this call made.
+
+*Rejected:* a longer wait. A node that has stopped answering would be found out as late.
+
+**Tests:** `rpc_test`, `library_view_test`, `live_file_loop`, which failed at its phase c wherever
+the machine was busy. Sabotage: `export-*`.

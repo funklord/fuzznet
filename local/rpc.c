@@ -3178,38 +3178,69 @@ static int node_file_ref(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *ke
 	return FZN_RPC_OK;
 }
 
+/* `get file REF OFFSET LENGTH PATH`, one part of an export (sec 1706): the
+ * first part a new file, each after it continuing the file the parts before
+ * made, so a large file goes out a part a request and the node answers its
+ * other callers between. `*next` is where to go on, 0 when it is all out. */
+static int node_file_part(fzn_rpc_t *c, const char ref[145], uint64_t length, const char *full, uint64_t offset,
+                          uint64_t *next) {
+	const uint64_t len = length - offset < FZN_RPC_BLOB_EXPORT_PART ? length - offset : FZN_RPC_BLOB_EXPORT_PART;
+	char arg[FZN_REQUEST_MAX];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	/* IN BINARY, sec 2000. */
+	int text = 0;
+	int rc = file_part_binary(c, ref, offset, len, full, &text);
+	if (text) {
+		const int arg_len = snprintf(arg, sizeof arg, "file %.144s %llu %llu %s", ref, (unsigned long long)offset,
+		                             (unsigned long long)len, full);
+		if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
+		rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	}
+	if (rc != FZN_RPC_OK) return rc;
+	*next = offset + len < length ? offset + len : 0;
+	return FZN_RPC_OK;
+}
+
+/* THE WHOLE FILE, a part a request where it is more than one (sec 2233): the
+ * node answers once it is written, and in one request a file taking longer
+ * than a call waits was said to have failed. One that fails part way leaves
+ * nothing of what this call made, and what it did not make alone. */
 static int node_file_export(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key,
                             const char *path, size_t path_len, fzn_rpc_blob_export_resp_t *out) {
 	memset(out, 0, sizeof(*out));
 	char ref[145];
-	uint64_t length = 0;
+	uint64_t length = 0, next = 0;
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	int rc0 = node_file_ref(c, root, key, ref, &length);
-	if (rc0 != FZN_RPC_OK) return rc0;
+	struct stat made, now;
+	int rc = node_file_ref(c, root, key, ref, &length);
+	if (rc != FZN_RPC_OK) return rc;
 	char arg[FZN_REQUEST_MAX], full[FZN_REQUEST_MAX];
 	if (!node_abs_path(path, path_len, full, sizeof full)) return encode_failed(c);
-	const int arg_len = snprintf(arg, sizeof arg, "file %.144s %s", ref, full);
-	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
-	const int rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (length <= FZN_RPC_BLOB_EXPORT_PART) {
+		const int arg_len = snprintf(arg, sizeof arg, "file %.144s %s", ref, full);
+		if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
+		rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	} else {
+		rc = node_file_part(c, ref, length, full, 0, &next);
+		const int known = rc == FZN_RPC_OK && lstat(full, &made) == 0;
+		while (rc == FZN_RPC_OK && next) rc = node_file_part(c, ref, length, full, next, &next);
+		if (rc != FZN_RPC_OK && known && lstat(full, &now) == 0 && now.st_dev == made.st_dev && now.st_ino == made.st_ino)
+			(void)unlink(full);
+	}
 	if (rc != FZN_RPC_OK) return rc;
 	out->byte_len = length;
 	return FZN_RPC_OK;
 }
 
-/* `get file REF OFFSET LENGTH PATH`, one part of an export (sec 1706): the
- * first part a new file, each after it continuing the file the parts before
- * made, so a large file goes out a part a request and the node answers its
- * other callers between. `*next` is where to go on, 0 when it is all out. */
 static int node_file_export_part(fzn_rpc_t *c, const uint8_t root[32], const uint8_t *key,
                                  const char *path, size_t path_len, uint64_t offset, uint64_t *next,
                                  fzn_rpc_blob_export_resp_t *out) {
 	memset(out, 0, sizeof(*out));
 	*next = 0;
-	char ref[145];
+	char ref[145], full[FZN_REQUEST_MAX];
 	uint64_t length = 0;
-	const char *rest = NULL;
-	size_t rest_len = 0;
 	int rc = node_file_ref(c, root, key, ref, &length);
 	if (rc != FZN_RPC_OK) return rc;
 	/* NOTHING TO PAGE: an empty file goes out whole. */
@@ -3217,29 +3248,10 @@ static int node_file_export_part(fzn_rpc_t *c, const uint8_t root[32], const uin
 		if (offset) return encode_failed(c);
 		return node_file_export(c, root, key, path, path_len, out);
 	}
-	if (offset >= length) return encode_failed(c);
-	const uint64_t len = length - offset < FZN_RPC_BLOB_EXPORT_PART ? length - offset : FZN_RPC_BLOB_EXPORT_PART;
-	char arg[FZN_REQUEST_MAX], full[FZN_REQUEST_MAX];
-	if (!node_abs_path(path, path_len, full, sizeof full)) return encode_failed(c);
-	{
-		/* IN BINARY, sec 2000. */
-		int text = 0;
-		rc = file_part_binary(c, ref, offset, len, full, &text);
-		if (!text) {
-			if (rc != FZN_RPC_OK) return rc;
-			const uint64_t after = offset + len;
-			out->byte_len = length;
-			*next = after < length ? after : 0;
-			return FZN_RPC_OK;
-		}
-	}
-	const int arg_len = snprintf(arg, sizeof arg, "file %.144s %llu %llu %s", ref, (unsigned long long)offset,
-	                             (unsigned long long)len, full);
-	if (arg_len < 0 || (size_t)arg_len > FZN_REQUEST_MAX - 5u) return encode_failed(c);
-	rc = fzn_rpc_node(c, "get", arg, (size_t)arg_len, &rest, &rest_len);
+	if (offset >= length || !node_abs_path(path, path_len, full, sizeof full)) return encode_failed(c);
+	rc = node_file_part(c, ref, length, full, offset, next);
 	if (rc != FZN_RPC_OK) return rc;
 	out->byte_len = length;
-	*next = offset + len < length ? offset + len : 0;
 	return FZN_RPC_OK;
 }
 
