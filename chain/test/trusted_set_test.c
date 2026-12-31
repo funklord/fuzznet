@@ -6,6 +6,8 @@
  * compares its verdict with the model's (`make model`).
  */
 #include "../trusted_set.h"
+
+#include <time.h>
 #include "../sign_monocypher.h"
 #include "../../session/hash_monocypher.h"
 
@@ -217,6 +219,66 @@ static void test_an_ordinary_day(void)
 }
 
 /* LET STAND, by the host's word: no more signatures on another go back on it. */
+/* WHOEVER HAS A KEY SIGNS A THOUSAND, sec 2220, each at odds with the next, and a host judges
+ * after each that comes. Two hundred took a quarter of a second to judge, four hundred two and a
+ * half, eight hundred over a minute and a half. The bound here is far above what it takes, and
+ * far below that. THE ANSWER is that of the two in charge who take the thief out. */
+static void test_a_thousand_of_one_signer(void)
+{
+	enum { MANY = 1500 };
+	static fzn_trusted_set_record_t r[MANY + 3];
+	static uint8_t ids[MANY][FZN_TRUSTED_SET_ID_LEN], kept[MANY][3u * FZN_PUBKEY_LEN];
+	static made_t m[3];
+	const fzn_trusted_set_record_t *at = NULL, *out = NULL;
+	clock_t began;
+	int doubt = 0, how;
+	size_t i;
+
+	make(&m[0], NULL, 7u, 1u, 7u, 0);
+	make(&m[1], &m[0], 15u, 1u, 1u, 0);
+	make(&m[2], &m[0], 6u, 1u, 6u, 0);
+	for (how = 0; how < 3; how++) {
+		for (i = 0; i < MANY; i++) {
+			r[i] = m[1].r;
+			memcpy(ids[i], m[1].r.id, sizeof(ids[i]));
+			ids[i][0] = (uint8_t)i;
+			ids[i][1] = (uint8_t)(i >> 8);
+			memcpy(r[i].id, ids[i], sizeof(r[i].id));
+			/* WHOM EACH KEEPS: itself, and one or none of the others. */
+			memcpy(kept[i], who[0].pub, FZN_PUBKEY_LEN);
+			memcpy(kept[i] + FZN_PUBKEY_LEN, who[1u + i % 4u].pub, FZN_PUBKEY_LEN);
+			r[i].members = kept[i];
+			r[i].member_count = 2u;
+			/* HALTS among them, and a line of them, one on another. */
+			r[i].halt = how == 1 && i % 2u;
+			if (r[i].halt) {
+				r[i].members = m[0].r.members;
+				r[i].member_count = m[0].r.member_count;
+			}
+			if (how == 2 && i && i < MANY / 2u) {
+				r[i].follows = ids[i - 1u];
+				r[i].after = i;
+			}
+			/* AND ON EACH OF THE LINE a halt, which freezes the way to it. */
+			if (how == 2 && i >= MANY / 2u) {
+				r[i].halt = 1;
+				r[i].follows = ids[i - MANY / 2u];
+				r[i].after = i - MANY / 2u + 1u;
+				r[i].members = kept[i - MANY / 2u];
+			}
+		}
+		r[MANY] = m[0].r;
+		r[MANY + 1] = m[2].r;
+		began = clock();
+		at = fzn_trusted_set_judge(r, MANY + 2u, m[0].r.id, &doubt);
+		CHECK(at == &r[MANY + 1] && !doubt, "of %d by a thief and one by two in charge, %ld is in force%s", MANY, at ? (long)(at - r) : -1L,
+		      doubt ? ", in doubt" : "");
+		(void)fzn_trusted_set_suspended(r, MANY + 2u, &r[MANY], who[1].pub, &out);
+		CHECK((double)(clock() - began) / CLOCKS_PER_SEC < 5.0, "%d records of one signer took %.1f s to judge", MANY,
+		      (double)(clock() - began) / CLOCKS_PER_SEC);
+	}
+}
+
 static void test_what_is_settled_stays(void)
 {
 	static made_t m[3];
@@ -364,6 +426,7 @@ int main(int argc, char **argv)
 	test_an_ordinary_day();
 	test_a_halt();
 	test_what_is_settled_stays();
+	test_a_thousand_of_one_signer();
 	test_signatures_gathered();
 	test_strangers_count_for_nothing();
 	test_k_goes_down_by_its_own_k();

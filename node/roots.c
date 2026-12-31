@@ -70,6 +70,8 @@ const char *fzn_node_roots_err_str(fzn_node_roots_err_t err)
 	case FZN_NODE_ROOTS_WAS_ONE:
 		return "that key was taken out before, and a key taken out stays out: its device joins anew with "
 		       "a new one";
+	case FZN_NODE_ROOTS_MANY:
+		return "whoever signed it has signed too many changes of who is in charge, none of them settled";
 	case FZN_NODE_ROOTS_LAST:
 		return "it is the only one left in charge: put another in charge first";
 	}
@@ -601,6 +603,20 @@ fzn_node_roots_err_t fzn_node_roots_learn_trusted(fzn_node_roots_t *roots, const
 	    && (fzn_trusted_set_open(bytes, len, roots->sign, roots->hash, &r) != FZN_TRUSTED_SET_OK || r.signature_count != 1u
 	        || !fzn_ct_memeq(r.signatures, signer, FZN_PUBKEY_LEN)))
 		return FZN_NODE_ROOTS_REFUSED;
+	if (fzn_trusted_set_open(bytes, len, roots->sign, roots->hash, &r) == FZN_TRUSTED_SET_OK) {
+		const fzn_node_trusted_many_t many = fzn_node_trusted_many(&roots->trusted, &r);
+
+		/* ONCE A KEY: what waits is offered again at every round. */
+		if (many != FZN_NODE_TRUSTED_FEW && !fzn_ct_memeq(roots->many_told, r.signatures, FZN_PUBKEY_LEN)) {
+			memcpy(roots->many_told, r.signatures, FZN_PUBKEY_LEN);
+			ROOTS_LOG(roots, "node/roots", FLOG_WARNING,
+			          "key %02x%02x%02x%02x has signed %u changes to who is in charge that are not settled here: another of "
+			          "its %s, and nobody else's does", r.signatures[0], r.signatures[1], r.signatures[2], r.signatures[3],
+			          FZN_NODE_TRUSTED_EACH_MAX, many == FZN_NODE_TRUSTED_WAITS ? "waits" : "is not kept");
+		}
+		if (many != FZN_NODE_TRUSTED_FEW)
+			return many == FZN_NODE_TRUSTED_WAITS ? FZN_NODE_ROOTS_MANY : FZN_NODE_ROOTS_REFUSED;
+	}
 	if (roots->trusted.now)
 		memcpy(was, roots->trusted.now->id, sizeof(was));
 	switch (fzn_node_trusted_take(&roots->trusted, roots->set.genesis, bytes, len, roots->sign, roots->hash, &at)) {

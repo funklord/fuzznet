@@ -349,12 +349,13 @@ static int fuzz_one(const uint8_t *data, size_t len, struct coverage *cov)
 	 * be told -- see chain.h. */
 	/* The NULL after the counts is the log added in sec 211, and the 0
 	 * after it the generation; the empty tail is the admins, the roots,
-	 * the confirmations and the act log. A positional initialiser names
-	 * every field or the compiler says so -- once, in the build after the
-	 * header changes, which is how five fields went unnamed here. */
+	 * the confirmations, the act log and the records kept. A positional
+	 * initialiser names every field or the compiler says so -- once, in the
+	 * build after the header changes, which is how five fields went unnamed
+	 * here, and three more. */
 	fzn_revocation_store_t rev_store = { revs, MAX_REVS, 0, NULL, 0,
 	                                     1, 0, { { 0 } }, NULL, 0, 0, NULL, NULL,
-	                                     NULL, 0, 0, NULL, NULL };
+	                                     NULL, 0, 0, NULL, NULL, NULL, 0, 0 };
 	uint8_t root[FZN_PUBKEY_LEN];
 	fzn_cap_id_t cap;
 	struct stub stub = { 0, 0 };

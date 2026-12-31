@@ -2824,9 +2824,13 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 		goto fail;
 	fzn_root_view_ops(&e->view, &e->ops);
 	for (i = 0; i < e->n_items; i++) {
+		fzn_trusted_set_record_t r;
 		size_t at = 0;
 
+		/* A CONTACT'S HOST may tell as many as it likes of one signer, sec 2220. */
 		if (e->items[i].kind == FZN_CONTACT_ESTATE_TRUSTED
+		    && !(fzn_trusted_set_open(e->items[i].record, e->items[i].record_len, sign, hash, &r) == FZN_TRUSTED_SET_OK
+		         && fzn_node_trusted_many(&e->trusted, &r) != FZN_NODE_TRUSTED_FEW)
 		    && fzn_node_trusted_take(&e->trusted, owner, e->items[i].record, e->items[i].record_len, sign, hash, &at)
 		               == FZN_NODE_TRUSTED_ROOM)
 			goto fail;

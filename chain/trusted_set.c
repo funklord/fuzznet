@@ -312,45 +312,70 @@ int fzn_trusted_set_fallback(const fzn_trusted_set_record_t *record, const uint8
 	return 0;
 }
 
-/* WHETHER `c` IS SIGNED, of `now`'s members, by fallbacks alone: slow (sec 1939). */
-static int by_fallbacks_alone(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
+/* ---- the members of a set as bits, sec 2220 ------------------------------------ */
+
+/* ONE BIT A MEMBER of the set being followed, at the most 255 of them. What follows a set is
+ * judged by who of ITS members signed it and whom of them it keeps, and one who signs a
+ * thousand records is to cost a thousand of these, not a thousand times a thousand. */
+#define KEY_WORDS 4u
+struct keys {
+	uint64_t w[KEY_WORDS];
+};
+
+static void add_key(struct keys *k, size_t at)
 {
-	size_t i, n = 0;
-
-	for (i = 0; i < c->signature_count; i++) {
-		const uint8_t *const key = c->signatures + i * FZN_TRUSTED_SIGNATURE_LEN;
-
-		if (!fzn_trusted_set_member(now, key))
-			continue;
-		if (!fzn_trusted_set_fallback(now, key))
-			return 0;
-		n++;
-	}
-	return n > 0u;
+	k->w[at / 64u] |= (uint64_t)1 << (at % 64u);
 }
 
-/* HOW MANY of `now`'s members signed `c`. */
-static size_t signed_by(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
-{
-	size_t i, n = 0;
-
-	for (i = 0; i < c->signature_count; i++)
-		n += (size_t)fzn_trusted_set_member(now, c->signatures + i * FZN_TRUSTED_SIGNATURE_LEN);
-	return n;
-}
-
-/* WHETHER `a` leaves out a member of `now` who signed `b`. */
-static int leaves_out(const fzn_trusted_set_record_t *a, const fzn_trusted_set_record_t *b, const fzn_trusted_set_record_t *now)
+static int all_in(const struct keys *a, const struct keys *b)
 {
 	size_t i;
 
-	for (i = 0; i < b->signature_count; i++) {
-		const uint8_t *const key = b->signatures + i * FZN_TRUSTED_SIGNATURE_LEN;
+	for (i = 0; i < KEY_WORDS; i++)
+		if (a->w[i] & ~b->w[i])
+			return 0;
+	return 1;
+}
 
-		if (fzn_trusted_set_member(now, key) && !fzn_trusted_set_member(a, key))
-			return 1;
-	}
-	return 0;
+static int same_keys(const struct keys *a, const struct keys *b)
+{
+	return all_in(a, b) && all_in(b, a);
+}
+
+static size_t how_many(const struct keys *k)
+{
+	size_t i, n = 0;
+	uint64_t w;
+
+	for (i = 0; i < KEY_WORDS; i++)
+		for (w = k->w[i]; w; w &= w - 1u)
+			n++;
+	return n;
+}
+
+/* `now`'s members among `n` keys of `each` bytes at `list`. */
+static struct keys keys_of(const fzn_trusted_set_record_t *now, const uint8_t *list, size_t n, size_t each)
+{
+	struct keys out = { { 0 } };
+	size_t i, j;
+
+	for (i = 0; i < n; i++)
+		for (j = 0; j < now->member_count && j < KEY_WORDS * 64u; j++)
+			if (memcmp(now->members + j * FZN_PUBKEY_LEN, list + i * each, FZN_PUBKEY_LEN) == 0) {
+				add_key(&out, j);
+				break;
+			}
+	return out;
+}
+
+static struct keys signers_of(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
+{
+	return keys_of(now, c->signatures, c->signature_count, FZN_TRUSTED_SIGNATURE_LEN);
+}
+
+static struct keys kept_by(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
+{
+	return keys_of(now, c->members, c->member_count, FZN_PUBKEY_LEN);
 }
 
 static int follows_by_id(const fzn_trusted_set_record_t *c, const fzn_trusted_set_record_t *now)
@@ -358,28 +383,58 @@ static int follows_by_id(const fzn_trusted_set_record_t *c, const fzn_trusted_se
 	return !c->founding && memcmp(c->follows, now->id, sizeof(now->id)) == 0;
 }
 
-/* SLOW AND NOT YET, sec 1939: signed by fallbacks alone, and a halt, or not a week old here, or
- * answered -- another following `now` signed by one of its members who is no fallback. */
-static int held_back(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
-                     const fzn_trusted_set_record_t *c)
-{
-	size_t i;
+/* ---- what may follow a set ------------------------------------------------------- */
 
-	if (!now->fallback_count || !by_fallbacks_alone(c, now))
-		return 0;
-	if (c->halt || !c->aged)
-		return 1;
-	for (i = 0; i < count; i++)
-		if (follows_by_id(&records[i], now) && signed_by(&records[i], now) && !by_fallbacks_alone(&records[i], now))
-			return 1;
-	return 0;
+/* HOW `may` JUDGES, sec 1931: as ever; under a halt on `now`, lifts alone; with one further on,
+ * what a lift wants and no less, or failing any, what leads to it. */
+enum { AS_EVER, LIFTS_ONLY, STRONG_ONLY, TOWARD_ONLY };
+
+/* WHAT IS ASKED OF EACH RECORD that follows `now`, worked out once for all of them. */
+struct after {
+	const fzn_trusted_set_record_t *records, *now;
+	size_t count;
+	struct keys fallbacks;
+	int answered;       /* one who is no fallback signed something that follows it, sec 1939 */
+	int mode;
+	struct keys pressed; /* who signed a halt on it */
+	const fzn_trusted_set_record_t *toward; /* what leads to a halt further on, where one alone does */
+};
+
+/* SIGNED, of `now`'s members, by fallbacks alone: slow (sec 1939). */
+static int slow(const struct after *f, const struct keys *signers)
+{
+	return f->now->fallback_count && how_many(signers) && all_in(signers, &f->fallbacks);
 }
 
-/* ONE THAT MAY FOLLOW `now`, with `least` signatures at the least, and not held back. */
-static int follows(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *c,
-                   const fzn_trusted_set_record_t *now, size_t least)
+static struct after after_set(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now)
 {
-	return follows_by_id(c, now) && signed_by(c, now) >= least && !held_back(records, count, now, c);
+	struct after f;
+	size_t i;
+
+	memset(&f, 0, sizeof(f));
+	f.records = records;
+	f.count = count;
+	f.now = now;
+	if (!now->fallback_count)
+		return f;
+	f.fallbacks = keys_of(now, now->fallbacks, now->fallback_count, FZN_PUBKEY_LEN);
+	for (i = 0; i < count && !f.answered; i++)
+		if (follows_by_id(&records[i], now)) {
+			const struct keys by = signers_of(&records[i], now);
+
+			f.answered = how_many(&by) && !slow(&f, &by);
+		}
+	return f;
+}
+
+/* ONE THAT MAY FOLLOW `now`, with `least` signatures at the least: `by` who signed it. What
+ * fallbacks alone signed is held back while it is a halt, or not a week old here, or answered. */
+static int follows(const struct after *f, const fzn_trusted_set_record_t *c, size_t least, struct keys *by)
+{
+	if (!follows_by_id(c, f->now))
+		return 0;
+	*by = signers_of(c, f->now);
+	return how_many(by) >= least && !(slow(f, by) && (c->halt || !c->aged || f->answered));
 }
 
 /* THE SET AS IT IS: `c` has `now`'s members and k. */
@@ -395,175 +450,236 @@ static int same_set(const fzn_trusted_set_record_t *c, const fzn_trusted_set_rec
 	return 1;
 }
 
-static int a_halt(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *c,
-                  const fzn_trusted_set_record_t *now)
+static int a_halt(const struct after *f, const fzn_trusted_set_record_t *c, struct keys *by)
 {
-	return c->halt && follows(records, count, c, now, now->k) && same_set(c, now);
+	return c->halt && follows(f, c, f->now->k, by) && same_set(c, f->now);
 }
 
 const fzn_trusted_set_record_t *fzn_trusted_set_halted(const fzn_trusted_set_record_t *records, size_t count,
                                                        const fzn_trusted_set_record_t *now)
 {
+	struct after f;
+	struct keys by;
 	size_t i;
 
-	for (i = 0; records && now && i < count; i++)
-		if (a_halt(records, count, &records[i], now))
+	if (!records || !now)
+		return NULL;
+	/* NO HALT IS SLOW, so who answered whom is not asked. */
+	memset(&f, 0, sizeof(f));
+	f.now = now;
+	if (now->fallback_count)
+		f.fallbacks = keys_of(now, now->fallbacks, now->fallback_count, FZN_PUBKEY_LEN);
+	for (i = 0; i < count; i++)
+		if (records[i].halt && a_halt(&f, &records[i], &by))
 			return &records[i];
 	return NULL;
 }
 
-static int signed_it(const fzn_trusted_set_record_t *c, const uint8_t *key)
+/* THE RECORD OF THE LINE TO `n` that follows `now`: `n` itself, one before it, or NULL. */
+static const fzn_trusted_set_record_t *first_after(const fzn_trusted_set_record_t *records, size_t count,
+                                                   const fzn_trusted_set_record_t *now, const fzn_trusted_set_record_t *n)
 {
-	size_t i;
-
-	for (i = 0; i < c->signature_count; i++)
-		if (memcmp(c->signatures + i * FZN_TRUSTED_SIGNATURE_LEN, key, FZN_PUBKEY_LEN) == 0)
-			return 1;
-	return 0;
-}
-
-/* WHETHER `c` LIFTS the halt on `now`: signed by more than one device can give, or by every
- * member who signed a halt, with the set as it was. */
-static int lifts(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
-                 const fzn_trusted_set_record_t *c)
-{
-	size_t i, j;
-
-	if (signed_by(c, now) >= (now->k > 2u ? now->k : 2u))
-		return 1;
-	if (!same_set(c, now))
-		return 0;
-	for (i = 0; i < count; i++)
-		for (j = 0; a_halt(records, count, &records[i], now) && j < records[i].signature_count; j++) {
-			const uint8_t *const key = records[i].signatures + j * FZN_TRUSTED_SIGNATURE_LEN;
-
-			if (fzn_trusted_set_member(now, key) && !signed_it(c, key))
-				return 0;
-		}
-	return 1;
-}
-
-/* WHETHER `x` IS `n`, or one before it. */
-static int on_line(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *x,
-                   const fzn_trusted_set_record_t *n)
-{
+	const fzn_trusted_set_record_t *before;
 	size_t steps;
 
-	for (steps = 0; n && steps <= count; steps++, n = fzn_trusted_set_before(records, count, n))
-		if (n == x)
-			return 1;
-	return 0;
+	for (steps = 0; n && steps <= count; steps++, n = before) {
+		before = fzn_trusted_set_before(records, count, n);
+		if (before == now)
+			return n;
+	}
+	return NULL;
 }
 
-/* WHETHER A HALT FURTHER ON, after `now` and not on it, has `c` on its line: NULL `c` for any
- * at all. */
-static int toward_halt(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
-                       const fzn_trusted_set_record_t *c)
+/* WHAT IS ASKED UNDER A HALT, on `now` or further on, sec 1931: `f->mode`, and what that wants.
+ * How many records after `now` lead to one further on into `*toward`, two standing for more. */
+static void halts_after(struct after *f, size_t *toward)
 {
 	size_t i;
 
-	for (i = 0; i < count; i++) {
-		const fzn_trusted_set_record_t *const p = records[i].halt ? fzn_trusted_set_before(records, count, &records[i]) : NULL;
+	*toward = 0;
+	for (i = 0; i < f->count; i++) {
+		const fzn_trusted_set_record_t *const h = &f->records[i], *p, *c;
+		struct after on;
+		struct keys by;
 
-		if (p && p != now && a_halt(records, count, &records[i], p) && on_line(records, count, now, p) && (!c || on_line(records, count, c, p)))
-			return 1;
+		if (!h->halt)
+			continue;
+		if (a_halt(f, h, &by)) {
+			size_t j;
+
+			f->mode = LIFTS_ONLY;
+			for (j = 0; j < KEY_WORDS; j++)
+				f->pressed.w[j] |= by.w[j];
+			continue;
+		}
+		p = fzn_trusted_set_before(f->records, f->count, h);
+		if (!p || p == f->now || !(c = first_after(f->records, f->count, f->now, p)))
+			continue;
+		memset(&on, 0, sizeof(on));
+		on.now = p;
+		if (p->fallback_count)
+			on.fallbacks = keys_of(p, p->fallbacks, p->fallback_count, FZN_PUBKEY_LEN);
+		if (!a_halt(&on, h, &by))
+			continue;
+		if (f->mode == AS_EVER)
+			f->mode = STRONG_ONLY;
+		if (c->halt || !follows(f, c, f->now->k, &by) || c == f->toward)
+			continue;
+		(*toward)++;
+		f->toward = c;
 	}
-	return 0;
 }
 
-/* HOW `may` JUDGES, sec 1931: as ever; under a halt on `now`, lifts alone; with one further on,
- * what a lift wants and no less, or failing any, what leads to it. */
-enum { AS_EVER, LIFTS_ONLY, STRONG_ONLY, TOWARD_ONLY };
-
-/* ONE THAT MAY GO after `now`: never a halt. */
-static int may(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least, int mode,
-               const fzn_trusted_set_record_t *c)
+/* ONE THAT MAY GO after `now`, signed `by`: never a halt. */
+static int may(const struct after *f, const fzn_trusted_set_record_t *c, size_t least, struct keys *by)
 {
-	if (c->halt || !follows(records, count, c, now, least))
+	const size_t strong = f->now->k > 2u ? f->now->k : 2u;
+
+	if (c->halt || !follows(f, c, least, by))
 		return 0;
-	switch (mode) {
+	switch (f->mode) {
 	case LIFTS_ONLY:
-		return lifts(records, count, now, c);
+		/* BY MORE THAN ONE DEVICE CAN GIVE, or by every member who signed a halt, with the set
+		 * as it was. */
+		return how_many(by) >= strong || (same_set(c, f->now) && all_in(&f->pressed, by));
 	case STRONG_ONLY:
-		return signed_by(c, now) >= (now->k > 2u ? now->k : 2u);
+		return how_many(by) >= strong;
 	case TOWARD_ONLY:
-		return toward_halt(records, count, now, c);
+		return c == f->toward;
 	default:
 		return 1;
 	}
 }
 
-/* WHETHER `c` GIVES WAY to one signed by as many: it leaves out a signer of `c`, and
- * `c` none of its. */
-static int gives_way(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least,
-                     int halted, const fzn_trusted_set_record_t *c)
+/* THOSE THAT MAY GO, BY WHO SIGNED THEM: for each hand, or hands together, whom every one of
+ * theirs keeps. As many as a table holds; past that each record is held against each. */
+#define HANDS_MAX 256u
+struct hands {
+	struct keys by[HANDS_MAX], all_keep[HANDS_MAX];
+	size_t n;
+	int over;
+};
+
+static void gather_hands(const struct after *f, size_t least, struct hands *h)
+{
+	size_t i, j, w;
+
+	h->n = 0;
+	h->over = 0;
+	for (i = 0; i < f->count; i++) {
+		struct keys by, keeps;
+
+		if (!may(f, &f->records[i], least, &by))
+			continue;
+		keeps = kept_by(&f->records[i], f->now);
+		for (j = 0; j < h->n && !same_keys(&h->by[j], &by); j++)
+			;
+		if (j == HANDS_MAX) {
+			h->over = 1;
+			return;
+		}
+		if (j == h->n) {
+			h->by[h->n] = by;
+			h->all_keep[h->n++] = keeps;
+		}
+		for (w = 0; w < KEY_WORDS; w++)
+			h->all_keep[j].w[w] &= keeps.w[w];
+	}
+}
+
+/* WHETHER ONE SIGNED `by` THAT KEEPS `keeps` GIVES WAY to one signed by as many: that leaves
+ * out a signer of its, and it none of that one's. */
+static int gives_way(const struct after *f, size_t least, const struct hands *h, const struct keys *by, const struct keys *keeps)
 {
 	size_t i;
 
-	for (i = 0; i < count; i++)
-		if (&records[i] != c && may(records, count, now, least, halted, &records[i]) && leaves_out(&records[i], c, now)
-		    && !leaves_out(c, &records[i], now))
+	for (i = 0; !h->over && i < h->n; i++)
+		if (!all_in(by, &h->all_keep[i]) && all_in(&h->by[i], keeps))
 			return 1;
+	for (i = 0; h->over && i < f->count; i++) {
+		struct keys other, others;
+
+		if (!may(f, &f->records[i], least, &other) || !all_in(&other, keeps))
+			continue;
+		others = kept_by(&f->records[i], f->now);
+		if (!all_in(by, &others))
+			return 1;
+	}
 	return 0;
 }
 
-/* WHETHER ANY TWO that may follow `now` are at odds, those that give way left aside
- * where `standing`; none standing at all is a ring, and as bad. */
-static int any_at_odds(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now, size_t least,
-                       int halted, int standing)
+/* WHETHER ANY TWO that may follow `now` are at odds -- one leaves out a signer of the other --
+ * those that give way left aside where `h`; none standing at all is a ring, and as bad.
+ * By counting who signed how many, and not by twos. */
+static int any_at_odds(const struct after *f, size_t least, const struct hands *h)
 {
-	size_t i, j, n = 0;
+	size_t signed_n[KEY_WORDS * 64u] = { 0 };
+	size_t i, k, n = 0;
+	int pass;
 
-	for (i = 0; i < count; i++) {
-		if (!may(records, count, now, least, halted, &records[i])
-		    || (standing && gives_way(records, count, now, least, halted, &records[i])))
-			continue;
-		n++;
-		for (j = i + 1u; j < count; j++)
-			if (may(records, count, now, least, halted, &records[j])
-			    && !(standing && gives_way(records, count, now, least, halted, &records[j]))
-			    && (leaves_out(&records[i], &records[j], now) || leaves_out(&records[j], &records[i], now)))
-				return 1;
-	}
-	return n == 0u && standing;
+	for (pass = 0; pass < 2; pass++)
+		for (i = 0; i < f->count; i++) {
+			struct keys by, keeps;
+
+			if (!may(f, &f->records[i], least, &by))
+				continue;
+			keeps = kept_by(&f->records[i], f->now);
+			if (h && gives_way(f, least, h, &by, &keeps))
+				continue;
+			n++;
+			for (k = 0; k < f->now->member_count && k < KEY_WORDS * 64u; k++) {
+				const size_t its = (size_t)(by.w[k / 64u] >> (k % 64u) & 1u);
+
+				if (!pass)
+					signed_n[k] += its;
+				else if (!(keeps.w[k / 64u] >> (k % 64u) & 1u) && signed_n[k] > its)
+					return 1;
+			}
+		}
+	return n == 0u && h;
 }
 
 static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *records, size_t count,
                                                const fzn_trusted_set_record_t *now, int *in_doubt)
 {
+	struct after f = after_set(records, count, now);
 	const fzn_trusted_set_record_t *best = NULL;
+	struct hands hands;
 	size_t i, least = now->k, toward = 0;
-	int odds, halted, any = 0;
+	struct keys by, keeps;
+	int odds, any = 0;
 
 	/* WHAT HAS STOOD HERE FOR GOOD GOES, whatever came later -- an answer to what a fallback
 	 * alone signed too, sec 2220: that had its week, and its month after. */
 	for (i = 0; i < count; i++)
-		if (records[i].settled && !records[i].halt && follows_by_id(&records[i], now) && signed_by(&records[i], now) >= least)
-			return &records[i];
+		if (records[i].settled && !records[i].halt && follows_by_id(&records[i], now)) {
+			by = signers_of(&records[i], now);
+			if (how_many(&by) >= least)
+				return &records[i];
+		}
 	/* HALTED, and nothing lifts it: silence. A HALT FURTHER ON freezes the line to it: off it
 	 * only what a lift wants goes, and two lines each to a halt are silence. */
-	halted = fzn_trusted_set_halted(records, count, now) ? LIFTS_ONLY : toward_halt(records, count, now, NULL) ? STRONG_ONLY : AS_EVER;
-	for (i = 0; halted != AS_EVER && !any && i < count; i++)
-		any = may(records, count, now, least, halted, &records[i]);
-	if (halted == LIFTS_ONLY && !any) {
+	halts_after(&f, &toward);
+	for (i = 0; f.mode != AS_EVER && !any && i < count; i++)
+		any = may(&f, &records[i], least, &by);
+	if (f.mode == LIFTS_ONLY && !any) {
 		*in_doubt = 1;
 		return NULL;
 	}
-	if (halted == STRONG_ONLY && !any) {
-		halted = TOWARD_ONLY;
-		for (i = 0; i < count; i++)
-			toward += (size_t)may(records, count, now, least, halted, &records[i]);
+	if (f.mode == STRONG_ONLY && !any) {
+		f.mode = TOWARD_ONLY;
 		if (toward > 1u) {
 			*in_doubt = 1;
 			return NULL;
 		}
 	}
-	odds = any_at_odds(records, count, now, least, halted, 0);
+	odds = any_at_odds(&f, least, NULL);
 	if (odds) {
 		for (i = 0; i < count; i++)
-			if (may(records, count, now, least, halted, &records[i]))
-				least = signed_by(&records[i], now);
-		if (any_at_odds(records, count, now, least, halted, 1)) {
+			if (may(&f, &records[i], least, &by))
+				least = how_many(&by);
+		gather_hands(&f, least, &hands);
+		if (any_at_odds(&f, least, &hands)) {
 			*in_doubt = 1;
 			return NULL;
 		}
@@ -571,7 +687,10 @@ static const fzn_trusted_set_record_t *next_of(const fzn_trusted_set_record_t *r
 	for (i = 0; i < count; i++) {
 		const fzn_trusted_set_record_t *const c = &records[i];
 
-		if (may(records, count, now, least, halted, c) && !(odds && gives_way(records, count, now, least, halted, c))
+		if (!may(&f, c, least, &by))
+			continue;
+		keeps = kept_by(c, now);
+		if (!(odds && gives_way(&f, least, &hands, &by, &keeps))
 		    && (!best || c->round > best->round
 		        || (c->round == best->round && memcmp(c->id, best->id, sizeof(c->id)) < 0)))
 			best = c;
@@ -583,6 +702,7 @@ const fzn_trusted_set_record_t *fzn_trusted_set_judge(const fzn_trusted_set_reco
                                                       const uint8_t founding[FZN_TRUSTED_SET_ID_LEN], int *in_doubt)
 {
 	const fzn_trusted_set_record_t *now = NULL, *next;
+	struct keys by;
 	size_t i, steps;
 
 	if (!records || !founding || !in_doubt)
@@ -591,7 +711,10 @@ const fzn_trusted_set_record_t *fzn_trusted_set_judge(const fzn_trusted_set_reco
 	for (i = 0; i < count && !now; i++)
 		if (records[i].founding && memcmp(records[i].id, founding, sizeof(records[i].id)) == 0)
 			now = &records[i];
-	if (!now || signed_by(now, now) < now->k)
+	if (!now)
+		return NULL;
+	by = signers_of(now, now);
+	if (how_many(&by) < now->k)
 		return NULL;
 	/* EACH IS FOLLOWED ONCE AT THE MOST: an id holds the one before it, so there is no
 	 * way round, and `steps` is there for a hash that is not one. */
@@ -607,6 +730,8 @@ const fzn_trusted_set_record_t *fzn_trusted_set_judge(const fzn_trusted_set_reco
 int fzn_trusted_set_suspended(const fzn_trusted_set_record_t *records, size_t count, const fzn_trusted_set_record_t *now,
                               const uint8_t key[FZN_PUBKEY_LEN], const fzn_trusted_set_record_t **out)
 {
+	struct after f;
+	struct keys by;
 	size_t i, most = 0;
 
 	if (!records || !now || !key || !out || !fzn_trusted_set_member(now, key))
@@ -614,11 +739,12 @@ int fzn_trusted_set_suspended(const fzn_trusted_set_record_t *records, size_t co
 	/* A HALT LEAVES EVERYBODY WITHOUT A SAY, each act kept to its cut in the halt. */
 	if ((*out = fzn_trusted_set_halted(records, count, now)) != NULL)
 		return 1;
+	f = after_set(records, count, now);
 	for (i = 0; i < count; i++)
-		if (!records[i].halt && follows(records, count, &records[i], now, now->k) && signed_by(&records[i], now) > most)
-			most = signed_by(&records[i], now);
+		if (!records[i].halt && follows(&f, &records[i], now->k, &by) && how_many(&by) > most)
+			most = how_many(&by);
 	for (i = 0; most && i < count; i++)
-		if (!records[i].halt && follows(records, count, &records[i], now, most) && !fzn_trusted_set_member(&records[i], key)) {
+		if (!records[i].halt && follows(&f, &records[i], most, &by) && !fzn_trusted_set_member(&records[i], key)) {
 			*out = &records[i];
 			return 1;
 		}
@@ -642,6 +768,9 @@ const fzn_trusted_set_record_t *fzn_trusted_set_before(const fzn_trusted_set_rec
 
 	if (!records || !record || record->founding)
 		return NULL;
+	/* WHERE IT WAS FOUND BEFORE, if it is there still. */
+	if (record->after && record->after <= count && memcmp(records[record->after - 1u].id, record->follows, sizeof(record->id)) == 0)
+		return &records[record->after - 1u];
 	for (i = 0; i < count; i++)
 		if (memcmp(records[i].id, record->follows, sizeof(records[i].id)) == 0)
 			return &records[i];

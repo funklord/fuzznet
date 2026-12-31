@@ -48360,6 +48360,27 @@ SABOTAGES = [
 		"\t\tif (0)\n\t\t\tmemcpy(out->cut",
 		"a vote taken back while others hold lets nothing stand that its line did; revocation_test -- sec 2220",
 	),
+	(
+		"one-signer-has-no-end-of-room",
+		"node/trusted.c",
+		"\treturn behind ? FZN_NODE_TRUSTED_NEVER : FZN_NODE_TRUSTED_WAITS;\n",
+		"\treturn FZN_NODE_TRUSTED_FEW;\n",
+		"whoever has one key in charge fills every host with changes to who is, and each is judged against the rest; trusted_test -- sec 2220",
+	),
+	(
+		"what-is-left-behind-waits-for-ever",
+		"node/trusted.c",
+		"\treturn behind ? FZN_NODE_TRUSTED_NEVER : FZN_NODE_TRUSTED_WAITS;\n",
+		"\treturn FZN_NODE_TRUSTED_WAITS;\n",
+		"a signer's stream stops for good at a change that can never be in force, with all it signed after; trusted_test -- sec 2220",
+	),
+	(
+		"one-signers-room-is-everybodys",
+		"node/trusted.c",
+		"\t\t\tn += !t->records[i].settled && signed_it(&t->records[i], key)\n",
+		"\t\t\tn += !t->records[i].settled\n",
+		"one stolen key's changes keep out those that take it out; trusted_test -- sec 2220",
+	),
 ]
 
 

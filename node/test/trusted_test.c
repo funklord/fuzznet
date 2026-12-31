@@ -65,7 +65,8 @@ static int count_up(void *ctx, uint8_t *out, size_t len)
 
 static const fzn_random_ops_t RNG = { count_up, NULL };
 
-#define ROWS 160u
+/* `top` of them have been in use, and none past it is looked at. */
+#define ROWS 500u
 struct store {
 	struct {
 		int used;
@@ -73,6 +74,7 @@ struct store {
 		uint8_t subject[FZN_PUBKEY_LEN], bytes[4096];
 		size_t len;
 	} rows[ROWS];
+	size_t top;
 	int refuses;
 	fzn_persist_ops_t ops;
 };
@@ -81,9 +83,9 @@ static size_t row_at(const struct store *s, fzn_persist_slot_t slot, const uint8
 {
 	size_t i;
 
-	for (i = 0; i < ROWS && !(s->rows[i].used && s->rows[i].slot == slot && !memcmp(s->rows[i].subject, subject, FZN_PUBKEY_LEN)); i++)
+	for (i = 0; i < s->top && !(s->rows[i].used && s->rows[i].slot == slot && !memcmp(s->rows[i].subject, subject, FZN_PUBKEY_LEN)); i++)
 		;
-	return i;
+	return i < s->top ? i : ROWS;
 }
 
 static int mem_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t cap, size_t *len)
@@ -110,6 +112,7 @@ static int mem_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, 
 			;
 	if (i == ROWS)
 		return 0;
+	s->top = i >= s->top ? i + 1u : s->top;
 	s->rows[i].used = 1;
 	s->rows[i].slot = slot;
 	memcpy(s->rows[i].subject, subject, FZN_PUBKEY_LEN);
@@ -134,7 +137,7 @@ static int mem_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t max
 	size_t i;
 
 	*count = 0;
-	for (i = 0; i < ROWS && *count < max; i++)
+	for (i = 0; i < s->top && *count < max; i++)
 		if (s->rows[i].used && s->rows[i].slot == slot)
 			memcpy(out + (*count)++ * FZN_PUBKEY_LEN, s->rows[i].subject, FZN_PUBKEY_LEN);
 	return 1;
@@ -859,6 +862,65 @@ static void test_a_fallbacks_word_settled(void)
 	h[1]->heard = mark;
 	hears(h[1]);
 	CHECK(standing(h[1]) == (ONE(D) | ONE(E)), "a phone lost a year ago took the estate back: %x in charge", standing(h[1]));
+	done(h, 2u);
+}
+
+/* B IS STOLEN, and whoever has it signs change after change of who is in charge, sec 2220. A host
+ * takes so many of one signer's and lets the rest wait; it takes A's all the same, and does what A
+ * says, whichever it heard first. When A's has settled, B's are left behind and count no more. */
+static void test_one_signer_and_no_end(void)
+{
+	static uint8_t bytes[FZN_NODE_TRUSTED_EACH_MAX + 40u][FZN_NODE_TRUSTED_MAX];
+	static size_t len[FZN_NODE_TRUSTED_EACH_MAX + 40u];
+	struct host *h[2];
+	size_t i, k, theft, taken, waits;
+
+	estate(h, 2u);
+	theft = n_acts;
+	CHECK(changes(h[0], A, 1, B) == FZN_NODE_ROOTS_OK && n_acts == theft + 1u, "fixture: A takes B out");
+	for (i = 0; i < sizeof(len) / sizeof(len[0]); i++) {
+		uint8_t members[2][FZN_PUBKEY_LEN];
+		fzn_trusted_set_draft_t d;
+
+		memset(&d, 0, sizeof(d));
+		memset(members[0], 0x11, sizeof(members[0]));
+		members[0][0] = (uint8_t)i;
+		members[0][1] = (uint8_t)(i >> 8);
+		memcpy(members[1], who[B].pub, FZN_PUBKEY_LEN);
+		/* THE FOUNDING BOTH FOLLOW, and B alone kept of it. */
+		memcpy(d.follows, h[1]->roots.trusted.now->id, sizeof(d.follows));
+		d.k = 1u;
+		d.members = members;
+		d.member_count = 2u;
+		CHECK(fzn_trusted_set_write(&d, bytes[i], sizeof(bytes[i]), &len[i]) == FZN_TRUSTED_SET_OK
+		              && fzn_trusted_set_sign(bytes[i], sizeof(bytes[i]), &len[i], who[B].pub, &who[B].sign) == FZN_TRUSTED_SET_OK,
+		      "fixture: change %zu of B's", i);
+	}
+	/* ONE HOST HAS A'S FIRST, the other B's. */
+	for (k = 0; k < 2u; k++) {
+		for (i = 0, taken = 0, waits = 0; i < sizeof(len) / sizeof(len[0]); i++) {
+			const fzn_node_roots_err_t err = fzn_node_roots_learn_trusted(&h[k]->roots, &h[k]->store.ops, bytes[i], len[i], who[B].pub);
+
+			taken += err == FZN_NODE_ROOTS_OK;
+			waits += err == FZN_NODE_ROOTS_MANY;
+		}
+		CHECK(taken == FZN_NODE_TRUSTED_EACH_MAX && waits == sizeof(len) / sizeof(len[0]) - taken,
+		      "host %zu took %zu changes of one signer's and has %zu waiting", k, taken, waits);
+	}
+	CHECK(changes(h[0], C, 1, B) == FZN_NODE_ROOTS_OK, "C, who agrees with A, had no room for saying so");
+	hears(h[1]);
+	for (k = 0; k < 2u; k++)
+		CHECK(standing(h[k]) == (ONE(A) | ONE(C)), "at host %zu, %x in charge after B was taken out by two", k, standing(h[k]));
+	now_us += FZN_NODE_TRUSTED_SETTLES_US + 1000000u;
+	for (k = 0; k < 2u; k++) {
+		(void)tends(h[k], A);
+		CHECK(h[k]->roots.trusted.now->settled
+		              && fzn_node_roots_learn_trusted(&h[k]->roots, &h[k]->store.ops, bytes[sizeof(len) / sizeof(len[0]) - 1u],
+		                                              len[sizeof(len) / sizeof(len[0]) - 1u], who[B].pub)
+		                         == FZN_NODE_ROOTS_REFUSED
+		              && standing(h[k]) == (ONE(A) | ONE(C)),
+		      "what B signed waits for ever at host %zu, and its stream with it", k);
+	}
 	done(h, 2u);
 }
 
@@ -1803,6 +1865,7 @@ int main(void)
 	test_sponsor_pinned();
 	test_fallback();
 	test_a_fallbacks_word_settled();
+	test_one_signer_and_no_end();
 	test_a_spare();
 	test_a_contact();
 	test_far_from_the_first();

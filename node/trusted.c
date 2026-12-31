@@ -47,6 +47,66 @@ static size_t row_of(const fzn_node_trusted_t *t, const uint8_t id[FZN_TRUSTED_S
 	return i;
 }
 
+/* WHETHER `key` SIGNED `r`. */
+static int signed_it(const fzn_trusted_set_record_t *r, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < r->signature_count; i++)
+		if (memcmp(r->signatures + i * FZN_TRUSTED_SIGNATURE_LEN, key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* ROW `at` KNOWS WHERE the one it follows lies, and those that follow it know where it does. */
+static void link_row(fzn_node_trusted_t *t, size_t at)
+{
+	fzn_trusted_set_record_t *const r = &t->records[at];
+	size_t i;
+
+	for (i = 0; i < t->count; i++) {
+		if (!r->founding && memcmp(t->records[i].id, r->follows, FZN_TRUSTED_SET_ID_LEN) == 0)
+			r->after = i + 1u;
+		if (!t->records[i].founding && memcmp(t->records[i].follows, r->id, FZN_TRUSTED_SET_ID_LEN) == 0)
+			t->records[i].after = at + 1u;
+	}
+}
+
+/* WHETHER `r` IS LEFT BEHIND by what is settled: back from it lies the founding, and not that. */
+static int left_behind(const fzn_node_trusted_t *t, const fzn_trusted_set_record_t *r, const fzn_trusted_set_record_t *settled)
+{
+	const fzn_trusted_set_record_t *before;
+	size_t steps;
+
+	for (steps = 0; settled && r != settled && !r->founding && steps <= t->count; steps++, r = before)
+		if ((before = fzn_trusted_set_before(t->records, t->count, r)) == NULL)
+			return 0;
+	return settled && r != settled && r->founding;
+}
+
+fzn_node_trusted_many_t fzn_node_trusted_many(const fzn_node_trusted_t *t, const fzn_trusted_set_record_t *r)
+{
+	const fzn_trusted_set_record_t *settled;
+	size_t s, i, n;
+	int behind;
+
+	if (!t || !r || row_of(t, r->id) < t->count)
+		return FZN_NODE_TRUSTED_FEW;
+	for (settled = t->now; settled && !settled->settled; settled = fzn_trusted_set_before(t->records, t->count, settled))
+		;
+	behind = left_behind(t, r, settled);
+	for (s = 0; s < r->signature_count; s++) {
+		const uint8_t *const key = r->signatures + s * FZN_TRUSTED_SIGNATURE_LEN;
+
+		for (i = 0, n = 0; i < t->count && n < FZN_NODE_TRUSTED_EACH_MAX; i++)
+			n += !t->records[i].settled && signed_it(&t->records[i], key)
+			     && left_behind(t, &t->records[i], settled) == behind;
+		if (n < FZN_NODE_TRUSTED_EACH_MAX)
+			return FZN_NODE_TRUSTED_FEW;
+	}
+	return behind ? FZN_NODE_TRUSTED_NEVER : FZN_NODE_TRUSTED_WAITS;
+}
+
 fzn_node_trusted_took_t fzn_node_trusted_take(fzn_node_trusted_t *t, const uint8_t genesis[FZN_PUBKEY_LEN], const uint8_t *bytes,
                                               size_t len, const fzn_sign_ops_t *sign, const fzn_hash_ops_t *hash, size_t *at)
 {
@@ -97,6 +157,7 @@ fzn_node_trusted_took_t fzn_node_trusted_take(fzn_node_trusted_t *t, const uint8
 	if (fzn_trusted_set_open(t->rows[i].bytes, t->rows[i].len, sign, hash, &t->records[i]) != FZN_TRUSTED_SET_OK)
 		return FZN_NODE_TRUSTED_REFUSED;
 	t->records[i].settled = t->rows[i].settled;
+	link_row(t, i);
 	free(t->kept[i]);
 	t->kept[i] = NULL;
 	return FZN_NODE_TRUSTED_KEPT;
@@ -178,6 +239,7 @@ static int read_without(fzn_node_trusted_t *t, size_t at, const fzn_root_hand_t 
 	}
 	free(t->kept[at]);
 	t->kept[at] = copy;
+	link_row(t, at);
 	if (!copy)
 		return 1;
 	/* SETTLED BY A THIEF'S WORD ALONE is not settled. */
@@ -185,6 +247,7 @@ static int read_without(fzn_node_trusted_t *t, size_t at, const fzn_root_hand_t 
 	    != FZN_TRUSTED_SET_OK)
 		return 0;
 	t->records[at].settled = row->settled && t->records[at].signature_count > 0u;
+	link_row(t, at);
 	return 1;
 }
 
@@ -257,17 +320,6 @@ int fzn_node_trusted_stands(const fzn_node_trusted_t *t, const uint8_t key[FZN_P
 
 	return t && t->now && fzn_trusted_set_member(t->now, key)
 	       && !(t->in_doubt && fzn_trusted_set_suspended(t->records, t->count, t->now, key, &out));
-}
-
-/* WHETHER `key` SIGNED `r`. */
-static int signed_it(const fzn_trusted_set_record_t *r, const uint8_t key[FZN_PUBKEY_LEN])
-{
-	size_t i;
-
-	for (i = 0; i < r->signature_count; i++)
-		if (memcmp(r->signatures + i * FZN_TRUSTED_SIGNATURE_LEN, key, FZN_PUBKEY_LEN) == 0)
-			return 1;
-	return 0;
 }
 
 int fzn_node_trusted_waiting(const fzn_node_trusted_t *t, const uint8_t key[FZN_PUBKEY_LEN], uint64_t now_us, uint64_t waits_us,

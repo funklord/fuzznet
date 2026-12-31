@@ -113138,6 +113138,21 @@ it, took that for *nothing it did counts*, and never filled it in when the vote 
 stood at one host and not at another. The line comes with the vote now, in a store that keeps every record and in one that
 does not. Until the vote is there, nothing of the device's stands by it, as before: that errs to out.
 
+**One stolen key could keep every host at work.** Whoever has the key of a device in charge signs a new change to who is
+in charge as fast as it can, each following the same set. Every one that came was judged against every other, and that for
+each halt: 200 took a quarter of a second at each record that came, 400 two and a half, 800 more than a minute and a half,
+on the thread that answers everything else. It is a bit a member now, and what those who signed as one keep together, so
+that it grows as the records do; where more than 256 hands signed, by that number too. Each record remembers where the
+one before it lies, which no answer hangs on: 1500 in a line, halts among them, took a second without it and 0.2 with. The rules are not touched: 400,000
+sets drawn at random got one answer from the old judge and the new, and the model's 3000 cases theirs. And **a host takes
+256 of one signer's that are not settled**: another waits, in its signer's own stream, until something settles. It is
+counted by who signed, so nothing one signs is in the way of what another does, and one that somebody else signs as well
+comes in on that one's count. Those that what is settled has left behind are counted apart, 256 again, and past that
+let go: they can never be in force (`a-late-answer-undoes-what-is-settled`), and the stream goes on past them.
+*What is left to the thief:* the stream of the key it has, which then waits with whatever its owner signs after; that key
+is to be taken out, by another. *Rejected:* dropping the oldest, or the newest, of one signer's: which are left would hang
+on what came first.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
 `an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
 from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
@@ -113147,6 +113162,9 @@ from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-roo
 `test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `trusted_test`
 `test_a_device_let_in_twice`, `revocation_test`: `a-grant-that-does-not-count-is-taken`, `an-admin-shows-no-second-chain`,
 `revocation-admin-second-chain-is-dropped`.
-`test_a_reissue_is_news_to_a_cache`: `a-vote-made-again-is-no-news`. `test_an_undo_before_its_vote_keeps_the_line`: `an-undo-first-leaves-no-line`,
-`a-kept-undo-has-no-line`.
+`test_a_reissue_is_news_to_a_cache`: `a-vote-made-again-is-no-news`.
+`test_an_undo_before_its_vote_keeps_the_line`: `an-undo-first-leaves-no-line`,
+`a-kept-undo-has-no-line`. `trusted_set_test` `test_a_thousand_of_one_signer`, 1500 within five seconds, and `trusted_test`
+`test_one_signer_and_no_end`: `one-signer-has-no-end-of-room`, `what-is-left-behind-waits-for-ever`,
+`one-signers-room-is-everybodys`.
 `votes_fuzz` keeps every record too.

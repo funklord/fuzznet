@@ -105,7 +105,10 @@ typedef enum fzn_node_roots_err {
 	 * it signed since is nobody's to sort. Its device makes a new one. */
 	FZN_NODE_ROOTS_WAS_ONE = -10,
 	/* It would leave the estate with nobody in charge. */
-	FZN_NODE_ROOTS_LAST = -11
+	FZN_NODE_ROOTS_LAST = -11,
+	/* Whoever signed it has FZN_NODE_TRUSTED_EACH_MAX records here that are not settled:
+	 * not taken now, and to be offered again. sec 2220. */
+	FZN_NODE_ROOTS_MANY = -12
 } fzn_node_roots_err_t;
 
 const char *fzn_node_roots_err_str(fzn_node_roots_err_t err);
@@ -117,6 +120,8 @@ typedef struct fzn_node_roots {
 	fzn_root_change_t changes[FZN_ROOT_SET_MAX];
 	uint8_t *view_flags;
 	size_t view_capacity;
+	/* Whose changes were last said in the log to be too many, sec 2220. */
+	uint8_t many_told[FZN_PUBKEY_LEN];
 	fzn_root_view_t view;
 	fzn_root_ops_t ops;
 	/* The log asked about any key's acts, sec 497 -- the journal's since

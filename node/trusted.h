@@ -67,6 +67,11 @@ typedef struct fzn_node_trusted {
 	uint64_t (*clock_us)(void);
 } fzn_node_trusted_t;
 
+/* AS MANY RECORDS OF ONE SIGNER as are taken in while none of them is settled, sec 2220: a set
+ * changes a few times a year, and whoever has a key can sign a new change of it as fast as it
+ * writes. One settled is not counted, and what a settled one has left behind is counted apart. */
+#define FZN_NODE_TRUSTED_EACH_MAX 256u
+
 /* WHAT TAKING ONE CAME TO. */
 typedef enum fzn_node_trusted_took {
 	FZN_NODE_TRUSTED_KEPT = 0,	/* new here, or with a signature that was: to be saved */
@@ -74,6 +79,19 @@ typedef enum fzn_node_trusted_took {
 	FZN_NODE_TRUSTED_REFUSED = 2,	/* no record, or a founding that is not `genesis`'s */
 	FZN_NODE_TRUSTED_ROOM = 3	/* no memory for it, or past FZN_NODE_TRUSTED_MAX */
 } fzn_node_trusted_took_t;
+
+/* WHETHER THERE IS ROOM for `r`, by who signed it, so nobody's is spent by another. */
+typedef enum fzn_node_trusted_many {
+	FZN_NODE_TRUSTED_FEW = 0,
+	/* every one who signed it has as many here already: it is to be offered again */
+	FZN_NODE_TRUSTED_WAITS = 1,
+	/* as many of theirs are here that what is settled left behind, and it is another: it
+	 * can never be in force, and nothing is lost with it */
+	FZN_NODE_TRUSTED_NEVER = 2
+} fzn_node_trusted_many_t;
+
+/* FOR A CALLER TO ASK before it takes one from outside; one held already is always `FEW`. */
+fzn_node_trusted_many_t fzn_node_trusted_many(const fzn_node_trusted_t *t, const fzn_trusted_set_record_t *r);
 
 /* TAKE a record, its signatures checked; `*at` its row where it is held then. The set is
  * judged again by `fzn_node_trusted_judge`, once all there are have been taken. */

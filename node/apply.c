@@ -848,6 +848,7 @@ static enum outcome roots_outcome(fzn_node_roots_err_t rerr)
 	return rerr == FZN_NODE_ROOTS_OK ? APPLIED
 	       : rerr == FZN_NODE_ROOTS_NOT_SAVED ? NOT_SAVED
 	       : rerr == FZN_NODE_ROOTS_FULL ? FULL
+	       : rerr == FZN_NODE_ROOTS_MANY ? WAIT
 	                                     : REFUSED;
 }
 

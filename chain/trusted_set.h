@@ -126,6 +126,9 @@ typedef struct fzn_trusted_set_record {
 	/* STOOD A WEEK where it is judged, 1 as read: the judge's caller says otherwise. What
 	 * fallbacks alone signed goes only where this is 1 and nobody else answered it. */
 	int aged;
+	/* WHERE AMONG THOSE JUDGED the one it follows was found, plus one; 0 as read, and then it
+	 * is looked for. Asked again each time, so one that lies no more spoils nothing. */
+	size_t after;
 } fzn_trusted_set_record_t;
 
 /* Read one and check every signature in it. */
