@@ -68,6 +68,21 @@ ssize_t pread(int fd, void *buf, size_t len, off_t at)
 	return preadv(fd, &v, 1, at);
 }
 
+/* A NAME THE DISK WILL NOT GIVE, sec 2222: a file renamed to a root with this after it is refused, and
+ * one renamed to a put's working name is not. */
+static const char *no_name;
+
+int rename(const char *from, const char *to)
+{
+	const char *name = strrchr(to, '/') ? strrchr(to, '/') + 1 : to;
+
+	if (no_name && strlen(name) > 2u * FZN_BLOB_HASH_LEN && !strcmp(name + 2u * FZN_BLOB_HASH_LEN, no_name)) {
+		errno = ENOSPC;
+		return -1;
+	}
+	return renameat(AT_FDCWD, from, AT_FDCWD, to);
+}
+
 static void check_at(int ok, int line, const char *what)
 {
 	checks++;
@@ -1278,6 +1293,42 @@ static int serves(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN]
 
 /* A LEAF THE DISK WILL NOT READ, sec 2222: let go and fetched again as one that changed is, where
  * the check gave up each time it met it and the file stayed held, broken for good. */
+/* A PUT THE DISK REFUSES AT ITS LAST NAMES, sec 2222, leaves nothing wanted: its length was there
+ * already, and one with no sidecar is a file to be fetched, which no other host has. One wanted
+ * before the put is wanted after it. */
+static void test_a_put_refused_at_its_names(fzn_node_files_t *files, const char *src)
+{
+	static const char *const ends[] = { ".tree", ".bits" };
+	const size_t wants = fzn_node_files_wanted(files, NULL, NULL, 0);
+	uint8_t key[FZN_BLOB_KEY_LEN];
+	fzn_node_file_ref_t ref;
+	uint64_t length = 0;
+	size_t i;
+
+	memset(key, 0x5c, sizeof(key));
+	CHECK(make_source(src, 5000u), "fixture: a file to put");
+	for (i = 0; i < 2u; i++) {
+		no_name = ends[i];
+		CHECK(fzn_node_files_put_keyed(files, src, key, &ref) == FZN_NODE_FILES_ERR_STORE, "fixture: the names refused");
+		no_name = NULL;
+		CHECK(fzn_node_files_wanted(files, NULL, NULL, 0) == wants, "a file whose put the disk refused is wanted of others");
+	}
+	CHECK(fzn_node_files_put_keyed(files, src, key, &ref) == FZN_NODE_FILES_OK
+	              && fzn_node_files_remove(files, ref.root) == FZN_NODE_FILES_OK
+	              && fzn_node_files_want(files, ref.root, ref.length) == FZN_NODE_FILES_OK,
+	      "fixture: the same file wanted");
+	no_name = ".bits";
+	CHECK(fzn_node_files_put_keyed(files, src, key, &ref) == FZN_NODE_FILES_ERR_STORE
+	              && fzn_node_files_wanted(files, NULL, NULL, 0) == wants + 1u,
+	      "a file wanted before a put of it was refused is not wanted any more");
+	no_name = NULL;
+	CHECK(fzn_node_files_put_keyed(files, src, key, &ref) == FZN_NODE_FILES_OK
+	              && fzn_node_files_held(files, ref.root, &length) == FZN_NODE_FILES_OK && length == 5000u
+	              && fzn_node_files_remove(files, ref.root) == FZN_NODE_FILES_OK
+	              && fzn_node_files_wanted(files, NULL, NULL, 0) == wants,
+	      "and put once the disk takes it, it is held");
+}
+
 static void test_a_leaf_that_will_not_read(fzn_node_files_t *B, const fzn_node_file_ref_t *big, const char *in,
                                            struct peer *from)
 {
@@ -3444,6 +3495,7 @@ int main(void)
 		test_the_tree_is_kept(&F, &stepped);
 		test_an_export_in_steps(&F);
 		test_a_check_is_told_to_whoever_asked(&F, dir);
+		test_a_put_refused_at_its_names(&F, src_path);
 		test_checks_that_lost_an_answer(&F, dir);
 		test_a_listing_opens_what_is_new(&F, dir);
 		test_a_large_file_let_go(&F);

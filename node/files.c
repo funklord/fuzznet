@@ -667,10 +667,12 @@ fzn_node_files_err_t fzn_node_files_put_lane_step(fzn_node_files_t *files, fzn_n
 	size_t span_len[PUT_SPAN], sealed_len = 0;
 	uint8_t leaf[FZN_BLOB_HASH_LEN], proof[FZN_BLOB_MAX_DEPTH * FZN_BLOB_HASH_LEN];
 	char name[FZN_SPOOL_FILE_PATH_MAX], bits[FZN_SPOOL_FILE_PATH_MAX], tree_name[FZN_SPOOL_FILE_PATH_MAX];
+	char len_name[FZN_SPOOL_FILE_PATH_MAX];
 	struct fzn_node_files_put *p;
 	fzn_node_files_err_t err = FZN_NODE_FILES_OK;
 	unsigned siblings = 0;
 	uint64_t spent = 0, n, k;
+	int wanted;
 
 	if (!files || !finished || !ref || !files->put[lane] || budget == 0u)
 		return FZN_NODE_FILES_ERR_MALFORMED;
@@ -775,10 +777,22 @@ fzn_node_files_err_t fzn_node_files_put_lane_step(fzn_node_files_t *files, fzn_n
 	/* THE LENGTH, THE TREE AND THE LEAVES, THEN THE SIDECAR: a blob is held
 	 * from the moment its sidecar appears under its root, so that is last. */
 	if (!path_of(files, p->root, "", name) || !path_of(files, p->root, ".bits", bits)
-	    || !path_of(files, p->root, ".tree", tree_name) || !write_length(files, p->root, p->length)
-	    || rename(p->work_tree, tree_name) != 0 || rename(p->work, name) != 0
-	    || rename(p->work_bits, bits) != 0)
+	    || !path_of(files, p->root, ".tree", tree_name) || !path_of(files, p->root, ".len", len_name))
 		goto failed;
+	wanted = access(len_name, F_OK) == 0;
+	if (!write_length(files, p->root, p->length) || rename(p->work_tree, tree_name) != 0
+	    || rename(p->work, name) != 0 || rename(p->work_bits, bits) != 0) {
+		/* A LENGTH WITH NO SIDECAR IS A FILE WANTED, sec 2222: of one no other host has, asked for
+		 * at each round from then on. What was put under the root is taken away again, but not
+		 * from a file that was wanted already. */
+		if (!wanted) {
+			(void)remove(len_name);
+			(void)remove(tree_name);
+			(void)remove(name);
+			files->wants++;
+		}
+		goto failed;
+	}
 	memcpy(ref->root, p->root, sizeof(p->root));
 	memcpy(ref->key, p->key, sizeof(p->key));
 	ref->length = p->length;

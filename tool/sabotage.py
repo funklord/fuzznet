@@ -17974,6 +17974,20 @@ SABOTAGES = [
 		"a scan let in after another ended reads the whole tree and loses it, its version's number being taken; file_catalog_test -- sec 2222",
 	),
 	(
+		"files-put-refused-stays-wanted",
+		'node/files.c',
+		"\t\tif (!wanted) {\n\t\t\t(void)remove(len_name);",
+		"\t\tif (0) {\n\t\t\t(void)remove(len_name);",
+		"a file whose put the disk refused at its end is asked of the other hosts at each round for ever; files_test -- sec 2222",
+	),
+	(
+		"files-put-refused-wants-no-more",
+		'node/files.c',
+		"\t\tif (!wanted) {\n\t\t\t(void)remove(len_name);",
+		"\t\tif (1) {\n\t\t\t(void)remove(len_name);",
+		"a file wanted before is forgotten as a put of it is refused; files_test -- sec 2222",
+	),
+	(
 		"files-scrub-drops-only-what-differs",
 		"node/files.c",
 		"\t\t\tif (v->differs[i >> 3] & (1u << (i & 7u)))\n",

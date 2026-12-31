@@ -113389,3 +113389,22 @@ one there is to be told apart.
 opened, and the lock was had later; a scan that ended between, a timer's beside a person's, had made the next number, and the
 second, the whole tree read, could not put its own under it: "the disk refused". The newest is looked for again under the
 lock, by a scan and by a pull.
+
+**A file put as the disk filled was wanted for ever.** Its length goes on the disk before its other names do, and a length with
+nothing beside it is what a file to be fetched looks like. So where the disk refused those names the host asked every other,
+at each round, for a file that no host has. What was put is taken away again, but for a file that was wanted before. Killed
+between the two, it is wanted as before: left, as a stop there is told from a want by nothing on the disk.
+
+**Tests:** backup_file_test, `killed_everywhere`, stopped at every write, rename and unlink; files_test, `test_a_leaf_that_will_not_read`
+and its neighbours, and `test_a_put_refused_at_its_names`; alarm_test, `test_a_zone_read_once`; notes_test,
+`test_alarms_kept_as_walked`, 400 random rules, zones, steps of the clock and edits beside a walk made anew by a process that
+keeps nothing; catalog_sync_test, `test_a_catalog_begun_again` and `test_held_by_its_head`; file_catalog_test,
+`test_a_scan_that_waited`; live_catalog_pull, phase l. *Sabotage:* restore-dropped-under-its-name, restore-dropped-name-not-synced,
+restore-over-one-waiting-store-first, restore-left-over-stays, backup-holds-a-restore-let-go, restore-in-place-not-synced;
+files-scrub-unread-leaf-is-the-disk, files-scrub-unread-leaf-for-want-of-memory, files-scrub-reads-a-leaf-once,
+files-scrub-unread-tree-is-the-disk, files-scrub-unread-node-is-the-disk, files-scrub-dead-disk-lets-all-go;
+alarm-zone-read-for-each, alarm-zone-of-another, alarms-kept-past-their-ring, alarms-kept-over-a-step-back,
+alarms-kept-as-a-week-moves, alarms-kept-for-ever, alarms-kept-of-notes-gone, alarms-walked-all-anew, alarms-of-the-old-text,
+alarms-read-all-anew; catalog-pull-by-the-number, catalog-pull-older-newest-taken, catalog-pull-the-rest-left,
+catalog-pull-head-never-seen, catalog-serve-ready-of-the-one-before, catalog-serve-part-of-the-one-before;
+scan-newest-before-the-lock; files-put-refused-stays-wanted, files-put-refused-wants-no-more: each caught.
