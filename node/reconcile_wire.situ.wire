@@ -19,10 +19,13 @@ endian big
 target buffer
 
 enum fzn_reconcile_type : u8 unknown=error
-  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24 item_put_ruled=25 item_took_ruled=26 opening_query=27 opening=28
+  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24 item_put_ruled=25 item_took_ruled=26 opening_query=27 opening=28 items_query=29 items=30
 
 enum fzn_reconcile_took : u8 unknown=error
   more=0 kept=1 held=2 refused=3 not_wanted=4
+
+enum fzn_reconcile_many : u8 unknown=error
+  nothing=0 whole=1 alone=2
 
 enum fzn_reconcile_has : u8 unknown=error
   no=0 another=1 same=2
@@ -221,6 +224,24 @@ struct fzn_reconcile_item_took_ruled size=49
   @0x0028   1         u8         ruled  max=1
   @0x0029   8         u8         rule  big
 
+struct fzn_reconcile_items size=9..33555465
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=30
+  @0x0002   1         u8         kind  max=3
+  @0x0003   4         u32        from  big
+  @0x0007   2         u16        count  big max=512
+  @0x0009   0..33555456 fzn_reconcile_one items  sized-by=count
+
+struct fzn_reconcile_items_query size=139
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=29
+  @0x0002   1         u8         kind  max=3
+  @0x0003   32        u8         subject  big
+  @0x0023   4         u32        month  big
+  @0x0027   4         u32        from  big
+  @0x002b   32        u8         first  big
+  @0x004b   64        u8         want  big
+
 struct fzn_reconcile_kind size=1
   @0x0000   1         u8         kind  max=3
 
@@ -241,6 +262,11 @@ struct fzn_reconcile_objects_query size=36..1028
   @0x0002   1         u8         class  max=8
   @0x0003   1         u8         count  min=1 max=32
   @0x0004   32..1024  fzn_reconcile_id ids  big sized-by=count
+
+struct fzn_reconcile_one size=3..65538
+  @0x0000   1         fzn_reconcile_many what
+  @0x0001   2         u16        len  big
+  @0x0003   0..65535  u8         bytes  sized-by=len
 
 struct fzn_reconcile_opening size=7..21474836498
   @0x0000   1         u8         version  must_eq=6

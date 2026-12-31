@@ -638,6 +638,77 @@ static struct staged {
 } staged[FZN_RECONCILE_STAGED_MAX];
 static uint64_t staged_clock;
 
+/* MANY ITEMS OF ONE BUCKET, sec 2253: of each place wanted its bytes, or that nothing is behind
+ * it -- let go by this host's rules, or not the caller's to have -- or that it is asked for
+ * alone. As many as fit. A listed id let go was one ask to be told so, and an item was one ask
+ * to be given it. */
+static size_t answer_items(const fzn_buckets_t *b, const fzn_reconcile_gate_t *gate, const uint8_t *request,
+                           size_t request_len, uint8_t *reply, size_t reply_cap)
+{
+	static uint8_t ids[FZN_RECONCILE_MANY_MAX][FZN_BUCKETS_ID_LEN];
+	uint8_t subject[FZN_PUBKEY_LEN];
+	const uint8_t *want;
+	size_t at = FZN_RECONCILE_ITEMS_HEAD_LEN, n = 0, i, count = 0;
+	uint64_t total = 0;
+	situ_msg_t m, out;
+	situ_view_t q, v;
+	fzn_buckets_kind_t kind;
+
+	if (request_len != FZN_RECONCILE_ITEMS_QUERY_LEN || reply_cap < FZN_RECONCILE_ITEMS_HEAD_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (fzn_reconcile_wire_fzn_reconcile_items_query_view(&m, 0u, &q) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_items_query_validate(q) != SITU_OK)
+		return 0;
+	kind = (fzn_buckets_kind_t)fzn_reconcile_wire_fzn_reconcile_items_query_kind_get(q);
+	want = fzn_reconcile_wire_fzn_reconcile_items_query_want_ptr(q);
+	if (fzn_buckets_ids(b, kind, fzn_reconcile_wire_fzn_reconcile_items_query_subject_ptr(q),
+	                    fzn_reconcile_wire_fzn_reconcile_items_query_month_get(q),
+	                    fzn_reconcile_wire_fzn_reconcile_items_query_from_get(q), ids, FZN_RECONCILE_MANY_MAX, &n, &total)
+	    != FZN_BUCKETS_OK)
+		return 0;
+	/* ANOTHER LIST than the caller was given: none of it. */
+	if (n && memcmp(ids[0], fzn_reconcile_wire_fzn_reconcile_items_query_first_ptr(q), FZN_BUCKETS_ID_LEN) != 0)
+		n = 0;
+	for (i = 0; i < n; i++) {
+		fzn_reconcile_wire_fzn_reconcile_many_t what = FZN_RECONCILE_WIRE_FZN_RECONCILE_MANY_WHOLE;
+		fzn_buckets_err_t err;
+		size_t len = 0;
+
+		if (!(want[i / 8u] >> (i % 8u) & 1u))
+			continue;
+		err = fzn_buckets_item(b, kind, ids[i], served_item, sizeof(served_item), &len, subject, NULL);
+		if (err == FZN_BUCKETS_ABSENT
+		    || (err == FZN_BUCKETS_OK && !served(gate, (uint8_t)kind, subject)
+		        && !(gate && gate->serves_item && gate->serves_item(gate->ctx, kind, subject, ids[i])))) {
+			what = FZN_RECONCILE_WIRE_FZN_RECONCILE_MANY_NOTHING;
+			len = 0;
+		} else if (err != FZN_BUCKETS_OK || len > 0xffffu
+		           || FZN_RECONCILE_ITEMS_HEAD_LEN + FZN_RECONCILE_ONE_HEAD_LEN + len > reply_cap) {
+			what = FZN_RECONCILE_WIRE_FZN_RECONCILE_MANY_ALONE;
+			len = 0;
+		}
+		if (at + FZN_RECONCILE_ONE_HEAD_LEN + len > reply_cap)
+			break;
+		reply[at] = (uint8_t)what;
+		fzn_put_be16(reply + at + 1u, (uint16_t)len);
+		if (len)
+			memcpy(reply + at + FZN_RECONCILE_ONE_HEAD_LEN, served_item, len);
+		at += FZN_RECONCILE_ONE_HEAD_LEN + len;
+		count++;
+	}
+	/* THE HEAD WRITTEN THROUGH ITS VIEW, the items already in their places. */
+	situ_msg_init(&out, reply, (uint32_t)at);
+	if (fzn_reconcile_wire_fzn_reconcile_items_view(&out, 0u, (uint32_t)at, &v) != SITU_OK)
+		return 0;
+	fzn_reconcile_wire_fzn_reconcile_items_version_set(v, (uint8_t)FZN_CMD_RECONCILE);
+	fzn_reconcile_wire_fzn_reconcile_items_type_set(v, FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEMS);
+	fzn_reconcile_wire_fzn_reconcile_items_kind_set(v, (uint8_t)kind);
+	fzn_reconcile_wire_fzn_reconcile_items_from_set(v, fzn_reconcile_wire_fzn_reconcile_items_query_from_get(q));
+	fzn_reconcile_wire_fzn_reconcile_items_count_set(&out, v, (uint16_t)count);
+	return at;
+}
+
 /* HOW A PUSH IS ANSWERED, sec 2102: ITEM_TOOK to an ITEM_PUT; ITEM_TOOK_RULED
  * to an ITEM_PUT_RULED, naming the rule its kind took the piece for where it
  * took it. */
@@ -965,6 +1036,8 @@ size_t fzn_reconcile_serve(const fzn_reconcile_server_t *srv, const uint8_t *req
 			return answer_bucket_ids(&b, gate, request, request_len, reply, reply_cap);
 		if (request[1] == (uint8_t)FZN_RECONCILE_ITEM_QUERY)
 			return answer_item(srv, &b, gate, request, request_len, reply, reply_cap);
+		if (request[1] == (uint8_t)FZN_RECONCILE_ITEMS_QUERY)
+			return answer_items(&b, gate, request, request_len, reply, reply_cap);
 		if (request[1] == (uint8_t)FZN_RECONCILE_ITEM_PUT || request[1] == (uint8_t)FZN_RECONCILE_ITEM_PUT_RULED)
 			return answer_put(srv, request, request_len, reply, reply_cap);
 	}
@@ -976,7 +1049,7 @@ size_t fzn_reconcile_serve(const fzn_reconcile_server_t *srv, const uint8_t *req
 /* ---- what need not be done again, sec 1882 ------------------------------- */
 
 enum { SETTLED_ITEM = 1, SETTLED_TAKEN = 2, SETTLED_PUSHED = 3, SETTLED_OBJECT = 4, THROUGH_TAKEN = 5, THROUGH_PUSHED = 6,
-       SETTLED_CLASS = 7, SETTLED_WITHHELD = 8 };
+       SETTLED_CLASS = 7, SETTLED_WITHHELD = 8, SETTLED_SINGLY = 9 };
 
 /* ROWS LIVE AT MOST, 40 bytes each: 262144 judgements in six hours is an estate
  * of thousands whole, some 20 MB; past it all are judged again once. */
@@ -1208,6 +1281,11 @@ struct take_frame {
 	fzn_reconcile_bucket_tally_t *tally;
 	uint64_t from, total, through;
 	size_t count, i, skipped;
+	/* THE PLACES OF THE PAGE asked for at once, sec 2253, from `many_at`; and whether the rest of
+	 * this page is asked for one by one. */
+	size_t many_at;
+	uint8_t many[FZN_RECONCILE_MANY_MAX / 8u];
+	int singly;
 	uint8_t last[FZN_BUCKETS_ID_LEN], through_sum[FZN_BUCKETS_ID_LEN];
 	struct walked walked;
 	int seen, clean;
@@ -1312,6 +1390,17 @@ struct fzn_reconcile_talk {
 	size_t listed_buckets_room;
 	uint8_t (*listed_ids)[FZN_BUCKETS_ID_LEN];
 	size_t listed_ids_room;
+	/* WHAT CAME OF THAT PAGE'S ITEMS, many in one answer (sec 2253): the answer, and of each
+	 * place what it says, 0 for nothing yet. `singly`: this peer answers no such ask. */
+	uint8_t *many;
+	size_t many_room;
+	struct came {
+		uint32_t at;
+		uint16_t len;
+		uint8_t what;
+	} *came;
+	size_t came_room;
+	int singly;
 	struct round_frame round;
 	struct fetch_frame fetch;
 	struct buckets_frame buckets;
@@ -1611,6 +1700,8 @@ void fzn_reconcile_talk_free(fzn_reconcile_talk_t *t)
 	free(t->peer_ids);
 	free(t->listed_buckets);
 	free(t->listed_ids);
+	free(t->many);
+	free(t->came);
 	free(t);
 }
 
@@ -1620,7 +1711,8 @@ size_t fzn_reconcile_talk_room(const fzn_reconcile_talk_t *t)
 	                   + t->held_ids_room * sizeof(*t->ids_buf) + t->own_room * sizeof(*t->own_buckets)
 	                   + t->peer_room * sizeof(*t->peer_buckets) + t->peer_ids_room * sizeof(*t->peer_ids)
 	                   + t->listed_buckets_room * sizeof(*t->listed_buckets)
-	                   + t->listed_ids_room * sizeof(*t->listed_ids)
+	                   + t->listed_ids_room * sizeof(*t->listed_ids) + t->many_room
+	                   + t->came_room * sizeof(*t->came)
 	         : 0u;
 }
 
@@ -2627,6 +2719,121 @@ static void *grown(void *list, size_t *room, size_t want, size_t size)
 	return more;
 }
 
+/* WHAT AN ITEM ASKED FOR WITH MANY came to: `came`'s `what`. */
+enum { CAME_NOTHING = 1, CAME_WHOLE, CAME_ALONE };
+
+/* THE PLACES OF THE PAGE FROM THE ONE GONE THROUGH that this node lacks and no other talk
+ * fetches, asked for at once: how many, the ask in `t->request`. Fewer than two are not worth
+ * one, nor the kinds whose items are files, asked for alone whatever was answered. */
+static size_t many_query(fzn_reconcile_talk_t *t)
+{
+	struct take_frame *f = &t->take;
+	situ_msg_t m;
+	situ_view_t v;
+	size_t n = 0, i;
+
+	if (t->singly || f->singly || (f->kind != FZN_BUCKETS_MESSAGES && f->kind != FZN_BUCKETS_RECORDS))
+		return 0;
+	memset(f->many, 0, sizeof(f->many));
+	f->many_at = f->i;
+	for (i = 0; i < FZN_RECONCILE_MANY_MAX && f->i + i < f->count; i++) {
+		const uint8_t *id = t->listed_ids[f->i + i];
+
+		if (i && (fzn_buckets_has(f->b, f->kind, id) || settled(f->filer->settled, SETTLED_ITEM, id, NULL)
+		          || !claim(t, CLAIM_KIND(f->kind), id)))
+			continue;
+		f->many[i / 8u] |= (uint8_t)(1u << (i % 8u));
+		n++;
+	}
+	if (n < 2u)
+		return 0;
+	memset(t->request, 0, FZN_RECONCILE_ITEMS_QUERY_LEN);
+	situ_msg_init(&m, t->request, FZN_RECONCILE_ITEMS_QUERY_LEN);
+	if (fzn_reconcile_wire_fzn_reconcile_items_query_view(&m, 0u, &v) != SITU_OK)
+		return 0;
+	fzn_reconcile_wire_fzn_reconcile_items_query_version_set(v, (uint8_t)FZN_CMD_RECONCILE);
+	fzn_reconcile_wire_fzn_reconcile_items_query_type_set(v, FZN_RECONCILE_WIRE_FZN_RECONCILE_TYPE_ITEMS_QUERY);
+	fzn_reconcile_wire_fzn_reconcile_items_query_kind_set(v, (uint8_t)f->kind);
+	memcpy(fzn_reconcile_wire_fzn_reconcile_items_query_subject_ptr(v), f->subject, FZN_PUBKEY_LEN);
+	fzn_reconcile_wire_fzn_reconcile_items_query_month_set(v, f->month);
+	fzn_reconcile_wire_fzn_reconcile_items_query_from_set(v, (uint32_t)(f->from - f->count + f->i));
+	memcpy(fzn_reconcile_wire_fzn_reconcile_items_query_first_ptr(v), t->listed_ids[f->i], FZN_BUCKETS_ID_LEN);
+	memcpy(fzn_reconcile_wire_fzn_reconcile_items_query_want_ptr(v), f->many, sizeof(f->many));
+	return n;
+}
+
+/* THOSE ASKED FOR AT ONCE AND NOT GIVEN, from the one gone through: noted as one asked for alone
+ * is, sec 2130. All of them are claimed, so a peer that lists and never gives would else keep
+ * them, bar one a pass, from the peer beside it. */
+static void many_withheld(fzn_reconcile_talk_t *t)
+{
+	const struct take_frame *f = &t->take;
+	size_t i;
+
+	if (!t->with)
+		return;
+	for (i = f->i > f->many_at ? f->i - f->many_at : 0u; i < FZN_RECONCILE_MANY_MAX && f->many_at + i < f->count; i++)
+		if ((f->many[i / 8u] >> (i % 8u) & 1u) && !t->came[f->many_at + i].what)
+			withhold(t, CLAIM_KIND(f->kind), t->listed_ids[f->many_at + i]);
+}
+
+/* ITS ANSWER, kept, and what it says of each place: 1, or 0 where it is no such answer --
+ * an older host's -- and nothing is noted. */
+static int many_came(fzn_reconcile_talk_t *t)
+{
+	struct take_frame *f = &t->take;
+	situ_cursor_t c = { 0 };
+	situ_msg_t m;
+	situ_view_t v, one;
+	uint32_t need = 0;
+	size_t i, n;
+	uint8_t *kept;
+
+	if (!is(t->reply, t->reply_len, (uint8_t)FZN_RECONCILE_ITEMS) || t->reply_len < FZN_RECONCILE_ITEMS_HEAD_LEN
+	    || t->reply_len > UINT32_MAX
+	    || fzn_reconcile_wire_fzn_reconcile_items_required(t->reply, (uint32_t)t->reply_len, &need) != SITU_OK
+	    || need != t->reply_len)
+		return 0;
+	kept = grown(t->many, &t->many_room, t->reply_len, 1u);
+	if (!kept)
+		return 0;
+	t->many = kept;
+	memcpy(kept, t->reply, t->reply_len);
+	situ_msg_init(&m, kept, (uint32_t)t->reply_len);
+	if (fzn_reconcile_wire_fzn_reconcile_items_view(&m, 0u, (uint32_t)t->reply_len, &v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_items_validate(v) != SITU_OK
+	    || fzn_reconcile_wire_fzn_reconcile_items_kind_get(v) != (uint8_t)f->kind
+	    || fzn_reconcile_wire_fzn_reconcile_items_from_get(v) != (uint32_t)(f->from - f->count + f->many_at))
+		return 0;
+	n = fzn_reconcile_wire_fzn_reconcile_items_count_get(v);
+	/* NONE OF WHAT WAS WANTED: its list is another now. */
+	if (!n)
+		f->singly = 1;
+	for (i = 0; n && i < FZN_RECONCILE_MANY_MAX && f->many_at + i < f->count; i++) {
+		struct came *to = &t->came[f->many_at + i];
+
+		if (!(f->many[i / 8u] >> (i % 8u) & 1u))
+			continue;
+		if (fzn_reconcile_wire_fzn_reconcile_items_items_next(v, &c, &one) != SITU_OK)
+			return 0;
+		n--;
+		switch (fzn_reconcile_wire_fzn_reconcile_one_what_get(one)) {
+		case FZN_RECONCILE_WIRE_FZN_RECONCILE_MANY_NOTHING:
+			to->what = CAME_NOTHING;
+			break;
+		case FZN_RECONCILE_WIRE_FZN_RECONCILE_MANY_WHOLE:
+			to->len = fzn_reconcile_wire_fzn_reconcile_one_len_get(one);
+			to->at = (uint32_t)(fzn_reconcile_wire_fzn_reconcile_one_bytes_ptr(one) - kept);
+			to->what = to->len && to->len <= FZN_BUCKETS_ITEM_MAX ? CAME_WHOLE : CAME_ALONE;
+			break;
+		case FZN_RECONCILE_WIRE_FZN_RECONCILE_MANY_ALONE:
+			to->what = CAME_ALONE;
+			break;
+		}
+	}
+	return 1;
+}
+
 /* ONE OF THE PEER'S BUCKETS that differs from this node's: its ids paged,
  * and each this node lacks fetched, checked against its id, and filed. */
 /* THE PLACE OF THE ID GONE THROUGH in `take_go`, counted from 1. */
@@ -2646,6 +2853,7 @@ static int take_go(fzn_reconcile_talk_t *t)
 	uint8_t id[FZN_BUCKETS_ID_LEN];
 	fzn_node_apply_outcome_t outcome;
 	size_t len;
+	struct came *came;
 
 	STEP_BEGIN(f);
 	far = through_of(filer->settled, THROUGH_TAKEN, f->kind, f->subject, f->month, 0);
@@ -2694,6 +2902,13 @@ static int take_go(fzn_reconcile_talk_t *t)
 				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
 			t->listed_ids = page;
 			memcpy(page, listed, f->count * FZN_BUCKETS_ID_LEN);
+			memset(f->many, 0, sizeof(f->many));
+			came = grown(t->came, &t->came_room, f->count, sizeof(*t->came));
+			if (!came)
+				STEP_DONE_WITH(f, FZN_RECONCILE_ERR_STORE);
+			t->came = came;
+			memset(came, 0, f->count * sizeof(*came));
+			f->singly = 0;
 		}
 		f->from += f->count;
 		for (f->i = 0; f->i < f->count; f->i++) {
@@ -2716,6 +2931,19 @@ static int take_go(fzn_reconcile_talk_t *t)
 				continue;
 			}
 			tally->lacked++;
+			/* WITH THE OTHERS LACKING ON THIS PAGE, sec 2253. */
+			if (!t->came[f->i].what && many_query(t)) {
+				STEP_ASK_FOR(f, FZN_RECONCILE_ITEMS_QUERY_LEN);
+				if (!t->reply) {
+					many_withheld(t);
+					take_through(f);
+					STEP_DONE_WITH(f, FZN_RECONCILE_ERR_NO_ANSWER);
+				}
+				if (!many_came(t)) {
+					t->singly = 1;
+					settle(filer->settled, SETTLED_SINGLY, no_id, NULL);
+				}
+			}
 			memset(&t->item, 0, sizeof(t->item));
 			t->item.kind = f->kind;
 			memcpy(t->item.id, listed_id, FZN_BUCKETS_ID_LEN);
@@ -2723,10 +2951,19 @@ static int take_go(fzn_reconcile_talk_t *t)
 			t->item.subject = f->subject;
 			t->item.month = f->month;
 			t->item.large = FZN_NODE_APPLY_REFUSED;
+			came = &t->came[f->i];
+			if (came->what == CAME_NOTHING) {
+				t->item.line = -1;
+			} else if (came->what == CAME_WHOLE) {
+				t->item.line = -1;
+				t->item.len = t->item.got = t->item.total = came->len;
+				memcpy(t->fetched_item, t->many + came->at, came->len);
+			}
 			STEP_AWAIT(f, item_go);
 			item_ended(t);
 			stager_let_go(t);
 			if (t->item.err != FZN_RECONCILE_OK) {
+				many_withheld(t);
 				take_through(f);
 				STEP_DONE_WITH(f, t->item.err);
 			}
@@ -2904,6 +3141,8 @@ fzn_reconcile_err_t fzn_reconcile_buckets_begin(fzn_reconcile_talk_t *t, const f
 	t->buckets.kind = kind;
 	t->buckets.filer = filer;
 	t->buckets.tally = tally;
+	/* A PEER THAT ANSWERED NO ASK FOR MANY, an older host: not asked so again for a while. */
+	t->singly = settled(filer->settled, SETTLED_SINGLY, no_id, NULL);
 	talk_begin(t, buckets_go, &t->buckets.err);
 	return FZN_RECONCILE_OK;
 }

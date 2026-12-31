@@ -66,7 +66,10 @@ typedef enum fzn_reconcile_type {
 	FZN_RECONCILE_ITEM_TOOK_RULED = 26,
 	/* A round's first questions in one message, sec 2141. */
 	FZN_RECONCILE_OPENING_QUERY = 27,
-	FZN_RECONCILE_OPENING = 28
+	FZN_RECONCILE_OPENING = 28,
+	/* Many items of one bucket in one ask, sec 2253. */
+	FZN_RECONCILE_ITEMS_QUERY = 29,
+	FZN_RECONCILE_ITEMS = 30
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s
@@ -104,6 +107,11 @@ typedef enum fzn_reconcile_has {
 #define FZN_RECONCILE_BUCKET_IDS_HEAD_LEN 49u
 #define FZN_RECONCILE_ITEM_QUERY_LEN 39u
 #define FZN_RECONCILE_ITEM_HEAD_LEN 45u
+#define FZN_RECONCILE_ITEMS_QUERY_LEN 139u
+#define FZN_RECONCILE_ITEMS_HEAD_LEN 9u
+#define FZN_RECONCILE_ONE_HEAD_LEN 3u
+/* The places of a bucket one ITEMS_QUERY covers, a bit each. */
+#define FZN_RECONCILE_MANY_MAX 512u
 #define FZN_RECONCILE_ITEM_PUT_HEAD_LEN 81u
 #define FZN_RECONCILE_ITEM_TOOK_LEN 40u
 #define FZN_RECONCILE_ITEM_TOOK_RULED_LEN 49u

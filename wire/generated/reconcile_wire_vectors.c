@@ -565,6 +565,60 @@ static void test_fzn_reconcile_opening_two(void **state)
 	situ_check_bytes(buf, vector_fzn_reconcile_opening_two, sizeof(buf));
 }
 
+/* fzn_reconcile_items_query / two */
+static const uint8_t vector_fzn_reconcile_items_query_two[FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEMS_QUERY_SIZE_FIXED] = {
+	0x06, 0x1D, 0x00, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_fzn_reconcile_items_query_two(void **state)
+{
+	uint8_t     buf[FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEMS_QUERY_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_reconcile_items_query_two, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_RECONCILE_WIRE_FZN_RECONCILE_ITEMS_QUERY_SIZE_FIXED);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_items_query_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_items_query_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_reconcile_wire_fzn_reconcile_items_query_version_set(view, fzn_reconcile_wire_fzn_reconcile_items_query_version_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_query_type_set(view, fzn_reconcile_wire_fzn_reconcile_items_query_type_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_query_kind_set(view, fzn_reconcile_wire_fzn_reconcile_items_query_kind_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_query_month_set(view, fzn_reconcile_wire_fzn_reconcile_items_query_month_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_query_from_set(view, fzn_reconcile_wire_fzn_reconcile_items_query_from_get(view));
+	situ_check_bytes(buf, vector_fzn_reconcile_items_query_two, sizeof(buf));
+}
+
+/* fzn_reconcile_items / two */
+static const uint8_t vector_fzn_reconcile_items_two[17u] = {
+	0x06, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x61, 0x62,
+};
+
+static void test_fzn_reconcile_items_two(void **state)
+{
+	uint8_t     buf[17u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_reconcile_items_two, sizeof(buf));
+	situ_msg_init(&msg, buf, 17u);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_items_view(&msg, 0, 17u, &view), SITU_OK);
+	situ_check_eq(fzn_reconcile_wire_fzn_reconcile_items_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_reconcile_wire_fzn_reconcile_items_version_set(view, fzn_reconcile_wire_fzn_reconcile_items_version_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_type_set(view, fzn_reconcile_wire_fzn_reconcile_items_type_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_kind_set(view, fzn_reconcile_wire_fzn_reconcile_items_kind_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_from_set(view, fzn_reconcile_wire_fzn_reconcile_items_from_get(view));
+	fzn_reconcile_wire_fzn_reconcile_items_count_set(&msg, view, fzn_reconcile_wire_fzn_reconcile_items_count_get(view));
+	situ_check_bytes(buf, vector_fzn_reconcile_items_two, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -585,6 +639,8 @@ int main(void)
 		situ_check_case(test_fzn_reconcile_item_took_ruled_kept),
 		situ_check_case(test_fzn_reconcile_opening_query_two_kinds),
 		situ_check_case(test_fzn_reconcile_opening_two),
+		situ_check_case(test_fzn_reconcile_items_query_two),
+		situ_check_case(test_fzn_reconcile_items_two),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

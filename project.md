@@ -114296,3 +114296,30 @@ Old lines, records and attachments are let go by this host's clock as it is, wro
 **Tests:** `rate_test`, `heard_test`, `relay_test`, `live_tasks_clock` d. Sabotage: `rate-clock-put-back`,
 `heard-in-a-time-to-come`, `relay-sixteen-sessions`, `relay-sessions-clock-moved`, `tag-of-a-time-to-come`. Not pinned: the
 list's places, the 64 and the 256, and what `peer_heard_ms` leaves out.
+
+## 2253. Many items in one ask, 2026-12-31 {#many-items}
+Status:  settled 2026-12-31
+Decides: many-items
+
+**A backup box back after its sleep never got to the end of a round with anyone** (diskcfgd, on the holder's machines): "not over
+after 120014 ms and 5994 ask(s)", with every peer, every round, and then the ways, the notes and the journal behind it went
+unasked. Each host writes some 1400 records a day of which its rules let go nearly all. An item let go of stays listed, so that
+it is not fetched again (sec 572); a host that lacks it asked for it alone, 25 a second, and was told that nothing is behind it.
+What was so learnt is in memory, and the box is started anew each evening.
+A task waited its whole ten minutes there too: a host just back has heard another once one's records are gone through (sec 2214).
+
+- **`ITEMS_QUERY`**: up to 512 places of one bucket from a given one, a bit each, with the first's id, so that a list changed
+  meanwhile gives nothing rather than others. **`ITEMS`**: of each, in order and as many as fit, its bytes, or that nothing is
+  behind it, or that it is asked for alone, being too long. The asker checks each against its id as ever.
+- **Of messages and records only**: the items of the other kinds are files, with pieces of their own.
+- **An older host answers no such ask**, and is asked one by one, and for many again six hours later.
+- **Who is asked and gives nothing keeps none of them from a peer beside it** (sec 2130): each asked for is noted, not the first
+  alone.
+
+1200 records let go of cost 1211 asks, and now 11. A host that lacks a month of lines gets them in as few.
+
+*Rejected:* keeping on disk what each peer was found not to have: a row per item and peer, for what one ask in a hundred says
+again. Listing what was let go apart from what is held: a host from before would lack the ids and fetch them from others.
+
+**Tests:** `buckets_test` (`test_many_items_at_once`, `test_a_peer_that_withholds`, the gate's), the golden vectors,
+`live_trimmed_away`. Sabotage: `many-items-*`.

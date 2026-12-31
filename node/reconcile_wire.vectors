@@ -7,6 +7,8 @@
 # 11s, hashing to 22s, is held, and that another is; and a card of 2 bytes;
 # and a version of 2 bytes put. Then, sec 2102: the same push asking for
 # the rule that takes it, and the answer that it was kept for the rule 44s.
+# Then, sec 2253: the first and the third items of that bucket from its first,
+# 33s; and that nothing is behind the one, and the other's 2 bytes.
 
 fzn_reconcile_buckets_query messages 06 09 00 00 00 00 00
 fzn_reconcile_buckets one 06 0A 00 00 00 00 01 00 00 00 00 00 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 00 02 00 00 00 00 00 00 00 01 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22
@@ -25,3 +27,5 @@ fzn_reconcile_item_put_ruled two 06 19 00 11 11 11 11 11 11 11 11 11 11 11 11 11
 fzn_reconcile_item_took_ruled kept 06 1A 00 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 01 00 00 00 02 01 44 44 44 44 44 44 44 44
 fzn_reconcile_opening_query two_kinds 06 1B 02 00 03
 fzn_reconcile_opening two 06 1C 02 00 00 00 03 06 02 00 00 00 00 00
+fzn_reconcile_items_query two 06 1D 00 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 00 02 00 00 00 00 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+fzn_reconcile_items two 06 1E 00 00 00 00 00 00 02 00 00 00 01 00 02 61 62

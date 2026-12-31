@@ -2434,6 +2434,347 @@ static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_item_build(
 	return SITU_OK;
 }
 
+/** Build a fzn_reconcile_items_query into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_reconcile_items_query
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_items_query_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		fzn_reconcile_wire_fzn_reconcile_type_t type,
+		uint8_t kind,
+		const uint8_t *subject,
+		uint32_t month,
+		uint32_t from,
+		const uint8_t *first,
+		const uint8_t *want,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)type;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)kind;
+	situ_at += 1u;
+
+	if (subject == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, subject, 32u);
+	situ_at += 32u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)month);
+	situ_at += 4u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)from);
+	situ_at += 4u;
+
+	if (first == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, first, 32u);
+	situ_at += 32u;
+
+	if (want == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 64u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, want, 64u);
+	situ_at += 64u;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_reconcile_wire_fzn_reconcile_items_query_view(&situ_msg, 0, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_reconcile_wire_fzn_reconcile_items_query_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a fzn_reconcile_one into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_reconcile_one
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_one_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		fzn_reconcile_wire_fzn_reconcile_many_t what,
+		const uint8_t *bytes,
+		uint32_t bytes_len,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)what;
+	situ_at += 1u;
+
+	/* len: the length of `bytes`, which the schema states. */
+	if (bytes_len > 65535u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)bytes_len);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < bytes_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (bytes_len != 0u) {
+		if (bytes == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, bytes, bytes_len);
+	}
+	situ_at += bytes_len;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_reconcile_wire_fzn_reconcile_one_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_reconcile_wire_fzn_reconcile_one_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
+/** Build a fzn_reconcile_items into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_reconcile_items
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_reconcile_wire_fzn_reconcile_items_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		fzn_reconcile_wire_fzn_reconcile_type_t type,
+		uint8_t kind,
+		uint32_t from,
+		const uint8_t *items,
+		uint32_t items_len,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+	uint32_t    situ_count = 0u;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)type;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)kind;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)from);
+	situ_at += 4u;
+
+	/* items: a run of `fzn_reconcile_one` the caller
+	 * built. Walked with the element's own `_required`, because
+	 * only it can say where one ends -- and the walk is what
+	 * establishes these bytes are a whole number of them. */
+	if (items_len != 0u && items == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	{
+		uint32_t situ_scan = 0u;
+
+		situ_count = 0u;
+
+		situ_msg_init(&situ_msg, (uint8_t *)(uintptr_t)items,
+		              items_len);
+		while (situ_scan < items_len) {
+			uint32_t situ_need = 0u;
+			int situ_tail = 0;
+
+			if (fzn_reconcile_wire_fzn_reconcile_one_required(items + situ_scan,
+			                      items_len - situ_scan,
+			                      &situ_need) != SITU_OK) {
+				/* THE CALLER'S BUFFER ENDS HERE, and for an element
+				 * that ends `before` a byte it does not own that end
+				 * IS the separator. `_required` cannot know that: it
+				 * frames a stream, where more bytes may extend the
+				 * element, so it answers TRUNCATED and is right to.
+				 *
+				 * sexpr's `symbol` is the case: `symbol_required`
+				 * has always refused a `b` with no separator after
+				 * it, while `sexpr_required` accepted one -- a struct
+				 * disagreeing with its own arm, which 26.684 fixed by
+				 * making the variant ask the arm. This walk relied on
+				 * the optimistic answer and refused to build `(a b)`
+				 * once it was gone.
+				 *
+				 * Taking the rest as one element is CONFIRMED rather
+				 * than assumed: the validate below is what decides,
+				 * and it is the same call every other element gets.
+				 * A genuinely short element fails it -- a fixed one
+				 * at the view, whose own minimum refuses a short
+				 * frame, and a variable one at its constraints. */
+				situ_need = items_len - situ_scan;
+				situ_tail = 1;
+			}
+			if (situ_need == 0u) {
+				/* What stops the loop. A zero-byte element would
+				 * otherwise never advance it. */
+				return SITU_ERR_CONSTRAINT;
+			}
+			if (fzn_reconcile_wire_fzn_reconcile_one_view(&situ_msg, situ_scan, items_len - situ_scan, &situ_view) != SITU_OK) {
+				return SITU_ERR_CONSTRAINT;
+			}
+			situ_err = fzn_reconcile_wire_fzn_reconcile_one_validate(situ_view);
+			if (situ_err != SITU_OK) {
+				return situ_tail ? SITU_ERR_CONSTRAINT : situ_err;
+			}
+			situ_scan += situ_need;
+			situ_count++;
+		}
+	}
+	/* count: how many the walk found. */
+	if (situ_count > 65535u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)situ_count);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < items_len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (items_len != 0u) {
+		if (items == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, items, items_len);
+	}
+	situ_at += items_len;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_reconcile_wire_fzn_reconcile_items_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_reconcile_wire_fzn_reconcile_items_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
 /** Build a fzn_reconcile_item_put into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *

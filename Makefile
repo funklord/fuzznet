@@ -10031,6 +10031,8 @@ endif
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_call_rows.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 280 python3 tool/live_device.py $(FUZZNETD) $(BRIDGE) $(DEVICE_SIM) $(BUILD_DIR)/fuzznet
 	@timeout 310 python3 tool/live_objects.py $(FUZZNETD)
+	@# WHAT A PEER'S RULES LET GO OF IS ASKED OF IN A FEW ASKS, sec 2253.
+	@TMPDIR=/dev/shm timeout 310 python3 tool/live_trimmed_away.py $(FUZZNETD)
 	@# NAMED FILES landed where wanted, sec 1821; the faults build, so one
 	@# that cannot land is an alarm in seconds.
 	@timeout 440 python3 tool/live_named.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

@@ -40,6 +40,8 @@ enum fzn_reconcile_type : u8 {
 	item_took_ruled = 26, // "Of it I hold so much -- and took this piece for this rule."
 	opening_query = 27,  // "What do you hold, and your buckets of these kinds?" sec 2141.
 	opening       = 28,  // "Each of those, as it is answered alone."
+	items_query   = 29,  // "Those items of that bucket, from this one." sec 2253.
+	items         = 30,  // "Of each: its bytes, or nothing, or ask for it alone."
 }
 
 // What a receiver says of an item pushed to it, sec 569.
@@ -243,6 +245,45 @@ struct fzn_reconcile_item {
 	u32                 offset;             // echoed
 	u16                 len;
 	u8                  bytes[len];
+}
+
+// ---- many items at once, sec 2253 -----------------------------------------
+//
+// Items lacked of one listed bucket, by their places in it: bit i of `want`,
+// the lowest of each byte first, is the id at `from` + i. `first` is the id at
+// `from` as the caller was given it: where another stands there now, the answer
+// has no items, and each is asked for alone.
+struct fzn_reconcile_items_query {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = items_query];
+	u8                  kind    [max = 3];
+	u8                  subject[32];
+	u32                 month;
+	u32                 from;
+	u8                  first[32];
+	u8                  want[64];
+}
+
+enum fzn_reconcile_many : u8 {
+	nothing      = 0,   // not held: let go by the peer's rules, as `item`'s 0 of 0
+	whole        = 1,   // its bytes
+	alone        = 2,   // too long for here: `item_query` brings it
+}
+
+struct fzn_reconcile_one {
+	fzn_reconcile_many  what;
+	u16                 len;                // 0 but for `whole`
+	u8                  bytes[len];
+}
+
+// One of each wanted, in their order, as many as fit: the rest are asked again.
+struct fzn_reconcile_items {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = fzn_reconcile_type.items];
+	u8                  kind    [max = 3];
+	u32                 from;               // echoed
+	u16                 count   [max = 512];
+	fzn_reconcile_one   items[count];
 }
 
 // ---- push, sec 569: the same items, sent rather than fetched -------------
