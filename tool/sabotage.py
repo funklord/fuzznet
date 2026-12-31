@@ -48845,6 +48845,13 @@ SABOTAGES = [
 		"\tpast = w->held ? 0 : ",
 		"admin_test: marked lost again, the acts past the line are not said -- sec 2223",
 	),
+	(
+		"auth-nobody-let-in-by-a-grant",
+		"node/auth.c",
+		"\t\tif (!key_principal(auth, k, v->principal)) {\n",
+		"\t\tif (!key_principal(auth, k, v->principal) && 0) {\n",
+		"auth_test: a key that is nobody's now logs in by the grant made to it -- sec 2223",
+	),
 ]
 
 

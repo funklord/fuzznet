@@ -255,8 +255,9 @@ static void refuse(fzn_node_auth_verdict_t *v, const char *why)
 	(void)snprintf(v->why, sizeof(v->why), "%s", why);
 }
 
-/* WHOSE `key` IS, as a principal: `fuzznet:ROOTHEX`. */
-static void key_principal(const fzn_node_auth_t *auth, const uint8_t key[FZN_PUBKEY_LEN],
+/* WHOSE `key` IS, as a principal: `fuzznet:ROOTHEX`. 0 for one that is
+ * nobody's now, which `whose` answers with zeros. */
+static int key_principal(const fzn_node_auth_t *auth, const uint8_t key[FZN_PUBKEY_LEN],
                           char out[FZN_AUTH_PRINCIPAL_MAX + 1u])
 {
 	static const char hex[] = "0123456789abcdef";
@@ -271,6 +272,9 @@ static void key_principal(const fzn_node_auth_t *auth, const uint8_t key[FZN_PUB
 		out[p + 2u * i + 1u] = hex[root[i] & 15u];
 	}
 	out[p + 2u * FZN_PUBKEY_LEN] = '\0';
+	for (i = 0; i < FZN_PUBKEY_LEN && !root[i]; i++)
+		;
+	return i < FZN_PUBKEY_LEN;
 }
 
 static int nibble(uint8_t c)
@@ -739,7 +743,12 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 		}
 	}
 	if (keyed) {
-		key_principal(auth, k, v->principal);
+		/* NOBODY'S, sec 2223: whatever was granted to the key itself, or it
+		 * would be let in after its person's other hosts took it back. */
+		if (!key_principal(auth, k, v->principal)) {
+			refuse(v, "that key is nobody's now");
+			return;
+		}
 		/* THE CAPABILITY GRAPH FIRST: a key granted the audience's login
 		 * capability, by a chain that verifies now, is admitted by it. */
 		{

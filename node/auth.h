@@ -351,7 +351,8 @@ typedef struct fzn_node_auth {
 	/* WHOSE DEVICE `key` IS: 1 with the person's identity root in `root`,
 	 * or 0 for nobody this host knows, when the key is itself a person, as a
 	 * login may name it; a key refused here is answered 1 with zeros, which is
-	 * nobody's login. NULL: a key is its own root only. */
+	 * nobody's login, and let in by no grant to the key itself either (sec
+	 * 2223). NULL: a key is its own root only. */
 	int (*whose)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN]);
 	/* WHETHER `key` HOLDS `capability` -- fzn_node_auth_login_capability's
 	 * -- by a chain that verifies now. NULL: no chain admits. */

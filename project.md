@@ -113435,5 +113435,11 @@ the last act held (sec 1831). Pressed again, or sent again by a caller that had 
 what the thief had done since, where no vote held it. With nothing said and a mark there, its line and its time stay,
 and the answer counts the acts past it as they are now. A time, a line or `none` moves it, as before.
 
-**Tests:** `admin_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`, `lost-again-line-drawn-anew`,
-`lost-again-counts-nothing`.
+**A key that is nobody's now was let in by the grant to it.** A contact's first device that their others took back is
+answered as nobody, whose login is refused (sec 1855). But where `fuzznet.login/AUDIENCE` was given to that key itself,
+its chain was asked as well, which this estate had not revoked: the contact's stolen phone went on getting the wifi, as
+`fuzznet:000...`. Nobody is refused before any grant is looked at; so is the estate's first host where it is its
+machine's own (sec 1900). One marked lost here was refused already, by the mark on its chain.
+
+**Tests:** `admin_test`, `auth_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`,
+`lost-again-line-drawn-anew`, `lost-again-counts-nothing`, `auth-nobody-let-in-by-a-grant`.

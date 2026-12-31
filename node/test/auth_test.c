@@ -47,7 +47,7 @@ static struct {
 
 static fzn_hash_ops_t hash;
 static uint8_t device[32], person[32], stranger[32], self[32];
-static int device_granted, device_lost, outside_asked, told;
+static int device_granted, device_lost, device_nobody, outside_asked, told;
 /* THE OTHER HOSTS, stage 2: A and B decide; C may not answer. */
 static uint8_t host_a[32], host_b[32], host_c[32], host_d[32];
 static size_t group_n;
@@ -120,6 +120,10 @@ static int whose(void *ctx, const uint8_t key[32], uint8_t root[32])
 	if (device_lost)
 		return 0;
 	(void)ctx;
+	if (device_nobody && !memcmp(key, device, 32)) {
+		memset(root, 0, 32);
+		return 1;
+	}
 	if (memcmp(key, device, 32) != 0)
 		return 0;
 	memcpy(root, person, 32);
@@ -584,6 +588,12 @@ int main(void)
 		      "a device its owner revoked stands by the owner's login");
 		device_lost = 0;
 	}
+	/* NOBODY'S NOW, sec 2223 -- marked lost here, or taken back by its
+	 * person's others -- while a grant to its own key still stands. */
+	device_nobody = 1;
+	(void)snprintf(want, sizeof(want), "ok refuse that%%20key%%20is%%20nobody's%%20now %s\n", self_hex);
+	CHECK(said(line, want), "a key that is nobody's now was let in by the grant to it");
+	device_nobody = 0;
 	/* REVOKED, the chain no longer verifies: the kept row still admits,
 	 * said as kept; without it, nothing would. */
 	device_granted = 0;
