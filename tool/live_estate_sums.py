@@ -43,12 +43,14 @@ import live_trim  # noqa: E402
 live_trim.DEADLINE = time.monotonic() + 600.0
 
 MEMBERS = 11
+NAMED = "named this program's machine"
 ROUND_S = "3"
 TURN = "3"
 WINDOW_ROUNDS = 12
 # KiB a member a round of the journal and the members together, standing
-# still: sums, and a bucket now and then. Measured 2026-12-25 (sec 2075).
-SUMS_KIB = 12.0
+# still: sums, and a bucket now and then. 3.0 measured 2026-12-31 on a machine
+# at load 160, once what a start sends is over; 12.0 allowed for that burst.
+SUMS_KIB = 6.0
 # THE ROOT'S HOST ASKED against a sibling, by requests on its leg: asked every
 # round it is asked about three times as often as a sibling in turns of three
 # among ten; in its turn, about as often.
@@ -128,6 +130,8 @@ def main(argv):
 			extra = ["--udp-port=%d" % port[k]]
 			if k != "r":
 				extra += ["--root-at", "127.0.0.1", str(port["r"])]
+			# A MACHINE OF ITS OWN each: programs of one tell all, over some minutes, whom they heard on it.
+			os.environ["FZN_MACHINE_ID"] = "sums-" + k
 			started[k] = daemon(run, k, dirs[k], socks[k], extra=extra)
 
 		def asked(k):
@@ -174,7 +178,17 @@ def main(argv):
 			      % (MEMBERS, MEMBERS - 1, TURN, time.monotonic() - began))
 
 			# b: standing still, over twelve rounds of every member's.
-			time.sleep(3 * float(ROUND_S))
+			# EACH HOST NAMES ITS MACHINE a minute after its start, and that goes to all, once: what is
+			# measured begins when all have, and nobody has had a record of another's for a while.
+			until = time.monotonic() + 300.0
+			quiet, had = time.monotonic(), None
+			while time.monotonic() - quiet < 15.0:
+				if time.monotonic() > until:
+					raise failed("b: records moved still 300 s after every member had asked every other")
+				now = {k: started[k].log().count(" record(s) from ") for k in who}
+				if now != had or not all(NAMED in started[k].log() for k in who):
+					quiet, had = time.monotonic(), now
+				time.sleep(1.0)
 			x0 = {k: transfer(socks[k]) for k in members}
 			j0 = {k: asked_by_port(socks[k]) for k in members}
 			r0 = {k: rounds(k) for k in members}

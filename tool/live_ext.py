@@ -156,6 +156,12 @@ def outside_asked(tag, sock, decider):
 	                       "ok refuse no%20login%20for%20that%20principal "),
 	                      ("login:gone", "x", "ok refuse no%20login%20for%20that%20principal ")):
 		got = ask(sock, "ask login network password %s %s" % (who, pw))
+		# BUSY SAYS WHEN TO ASK AGAIN, as it may on a loaded machine: a login is slow on purpose.
+		for _ in range(10):
+			if not got.startswith("ok busy "):
+				break
+			time.sleep(min(5, int(got.split()[2])))
+			got = ask(sock, "ask login network password %s %s" % (who, pw))
 		if not got.startswith(want) or (decider and decider not in got):
 			raise failed("%s: %s with %s was answered %r" % (tag, who, pw, got))
 		if who.endswith("bob") and pw == "hunter" and not got.endswith(" vlan=30%20zone=corp"):

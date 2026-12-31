@@ -244,8 +244,15 @@ def main(argv):
 						raise
 			if loss:
 				print("livecheck: b: the cut came in B's round %d" % (attempt + 1))
-			if got.group(1) != str(len(fossils)):
-				raise failed("b: B cut %s of its %d fossil(s)" % (got.group(1), len(fossils)))
+			# EIGHT A ROUND (FZND_CUTS_PER_ROUND), and a slow machine's log is packed into more.
+			cut = int(got.group(1))
+			while cut < len(fossils):
+				some = int(round_all("b-more%d" % cut, CUT_RE).group(1))
+				if not some:
+					break
+				cut += some
+			if cut != len(fossils):
+				raise failed("b: B cut %d of its %d fossil(s)" % (cut, len(fossils)))
 			print("livecheck: b: B cut its %d fossil(s) into 4 + 2 pieces over six hosts"
 			      % len(fossils))
 
@@ -269,16 +276,19 @@ def main(argv):
 			got = round_all("d", COUNTED_RE)
 			# UNDER LOSS, ROUNDS UNTIL C HOLDS ITS PIECES AGAIN, and then what
 			# a later round put back is not this round's count (sec 737).
-			for attempt in range(0 if not loss else 7):
+			# The same where C lost more than one round puts back, eight (FZND_REPAIRS_PER_ROUND).
+			rounds = loss or len(lost) > 8
+			for attempt in range(7 if rounds else 0):
 				if pieces("c") == lost:
 					break
 				got = round_all("d%d" % attempt, COUNTED_RE)
 			# C's PIECES BACK IS THE PROOF: no other host held them, so only
 			# B's rebuild could put them there. B holding them too is a
 			# round's state, which a later count lets go.
-			if loss and pieces("c") == lost:
+			if rounds and pieces("c") == lost:
 				print("livecheck: d: C lost its %d piece(s); B fetched from the other keepers, "
-				      "rebuilt each fossil and put them back, under loss" % len(lost))
+				      "rebuilt each fossil and put them back, %s"
+				      % (len(lost), "under loss" if loss else "eight a round"))
 				lost = None
 			# REBUILT, NOT PUSHED FROM A COPY: B let its copies of C's pieces
 			# go in phase c, so it holds them again only because it rebuilt
